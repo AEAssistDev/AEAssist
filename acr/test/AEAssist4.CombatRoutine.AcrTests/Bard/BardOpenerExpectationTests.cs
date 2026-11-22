@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 ///
 /// <para>
 /// 这里钉两件事：**目标拍**（双团辅只在那里）与**猛者窗口**（前一拍或再前一拍）。
-/// 不钉"第几步打哪个动作"——那正是要删掉的东西，钉它等于把序列又写回来一遍。
+/// 不钉"第几步打哪个动作"——钉它等于把序列又写回来一遍。
 /// </para>
 /// </summary>
 public class BardOpenerExpectationTests

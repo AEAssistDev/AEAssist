@@ -11,7 +11,7 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个副本的一次 测量：读参考集 → 逐 parse 重放（canonical / direct / identity / shift300）→
+/// 一个副本的一次测量：读参考集 → 逐 parse 重放（canonical / direct / identity / shift300）→
 /// 汇总 cast、DoT、buff、damage 与失配原因。只读；不改世界、不改包。
 ///
 /// canonical 臂 = `ProcScriptDeriver` 的运气脚本 + `DirectWorldReplay` 的 500 ms 队列接受，
@@ -109,15 +109,14 @@ public static class FidelityFightRunner
         var damageAutoAttacks = 0;
         var damageActions = new SortedDictionary<uint, (int Log, int World, int Matched)>();
         var damageUnmapped = new SortedDictionary<uint, int>();
-        // 三项都按逐条事件累加，不按数量：报告里的 `unmatchedLog` / `unmatchedWorld` /
-        // `excluded` 数的是列表长度，早先这里累加的是 `int` 计数、构造 `StrictMatch` 时又把
-        // 列表位置填成字面量 `[]` ⇒ 整场汇总的这三个读数恒为 0，而 m2s 实际有几百发
+        // 三项都按逐条事件累加，不按数量：报告里的 `unmatchedLog` / `unmatchedWorld` / `excluded`
+        // 数的是列表长度，用 `int` 计数再给列表位置填 `[]` 会让这三个读数恒为 0，而实际有几百发
         // 世界侧 cast 没配上。数字看起来"干净"恰恰因为它丢掉了要说的话。
         var strictUnmatchedLog = new List<FidelityStrictMatcher.StrictLogEvent>();
         var strictUnmatchedWorld = new List<FidelityStrictMatcher.StrictWorldEvent>();
         var strictExcluded = new List<FidelityStrictMatcher.StrictExclusion>();
         // 行级对账表在整场这一层仍然逐条保留（不合并、不抽样）：它的价值就在"能翻到第几行"，
-        // 汇总成计数以后它与上面的三个列表没有区别。默认不序列化，代价只落在开了开关的那次运行上。
+        // 汇总成计数之后它与上面的三个列表没有区别。默认不序列化，代价只落在开了开关的那次运行上。
         var castLedger = new List<FidelityCastLedgerRow>();
         var dotWindows = 0;
         var dotPassed = 0;
@@ -521,19 +520,18 @@ public static class FidelityFightRunner
     /// 把日志里的真实目标 actor 回填进参考序列的 <see cref="FflogsReferenceSequence.ActionRow.ActorTarget"/>。
     ///
     /// <para>
-    /// `reference-102` 里的 `reference-sequences.jsonl` 是在 <c>actorTarget</c> 这一列加进 schema 之前
-    /// 生成的，反序列化后每一行都是 0——重放因此永远走不进"按 actor 分配落点"那条路，路由把
-    /// `party` 桶里打在小怪身上的 GCD 全送进主目标格，再由世界正确地拒掉，账面读起来像是"世界错了"。
-    /// 实测这一条让 m2s 的 `casts` 从 0.9950 掉到 0.9112，而 `[339900,392900)` 那 290 发是全部差额。
+    /// `reference-102` 里的 `reference-sequences.jsonl` 生成时还没有 <c>actorTarget</c> 这一列，
+    /// 反序列化后每一行都是 0——重放因此永远走不进"按 actor 分配落点"那条路，路由把 `party`
+    /// 桶里打在小怪身上的 GCD 全送进主目标格，再由世界正确地拒掉，账面读起来像是"世界错了"。
     /// </para>
     /// <para>
-    /// 回填靠 `(abilityGuid, 相对时刻)` 这个精确连接：诗人 cast 事件与参考序列同源，实测 20 份
-    /// parse 全部命中、0 缺失。不回写磁盘——`reference-sequences.jsonl` 是生成的产物，改它等于让
-    /// 缓存与生成器脱钩；这里每次加载时补，生成器那边仍然是唯一的写入方。
+    /// 回填靠 `(abilityGuid, 相对时刻)` 这个精确连接：诗人 cast 事件与参考序列同源。
+    /// 不回写磁盘——`reference-sequences.jsonl` 是生成的产物，改它等于让缓存与生成器脱钩；
+    /// 这里每次加载时补，生成器那边仍然是唯一的写入方。
     /// </para>
     /// <para>
-    /// 已经带 `actorTarget` 的行不动：以后重新导入时这些值来自 `FflogsV2Importer`，与这里的连接
-    /// 同源同值；只在为 0 时补，避免两套口径互相覆盖。
+    /// 已经带 `actorTarget` 的行不动：重新导入后这些值来自 `FflogsV2Importer`，与这里的连接
+    /// 同源同值，只在为 0 时补，避免两套口径互相覆盖。
     /// </para>
     /// </summary>
     private static void BackfillActorTargets(FflogsReferenceSequence parse, FidelityLogData log)
@@ -600,33 +598,15 @@ public static class FidelityFightRunner
             ? ProcScriptDeriver.DeriveFromGrants(parse.Actions, log.ProcGrants).Script
             : ProcScriptDeriver.Derive(parse.Actions, acceptedPrefix: null);
 
-        // 第二个落点由数据决定，默认开：m2s 是两个 boss 交替，22.8 % 的诗人施法落在另一个
-        // boss 上（20 份 parse 共 7591 发里 1731 发）。单目标世界把它们全算到主 boss 头上，
-        // 于是"这个 DoT 挂在谁身上"表达不出来，`dot.offTarget` 只能在旁边挂窗口。
+        // 第二个落点由数据决定，默认开（`SECOND_TARGET=0` 才是关）：m2s 是两个 boss 交替，
+        // 22.8 % 的诗人施法落在另一个 boss 上（20 份 parse 共 7591 发里 1731 发）。
+        // 单目标世界把它们全算到主 boss 头上，"这个 DoT 挂在谁身上"就表达不出来。
+        // 默认关与「不能把 add 合并为 boss」是同一个违反，只是方向相反；小怪落点就是默认开的。
         //
-        // 但做对它之后读数更差（`SECOND_TARGET=1` 与不设逐位相同）：
-        //  * 只把主目标窗口计入门：298/426 = 70.0 %（单目标重放是 316/426 = 74.2 %）；
-        //  * 两个 boss 的窗口都计入门：480/805 = 59.6 %，其中主目标 298/426、第二个 boss
-        //   182/379 = 48 %。
-        // 主目标自己也掉了 4.2 个点。但这不等于"双目标更差"——量清了才知道：
-        // 单落点那一臂把每一发 DoT 都砸在主目标身上（20 份 m2s 共 815 发、第二落点 0 发），
-        // 而日志把其中 371 发算在另一个 boss 上；双落点那臂按日志分派（主 444 / 第二 345）。
-        // 两臂的 DoT 总时长几乎一样（21.16 M → 20.98 M ms，−0.86 %）⇒ 不是"窗口变短"、
-        // 更不是"资源被分摊"（脚本重放从不重选 GCD，两臂 cast 逐位相同）。
-        // 两个数不是好/差，是两套口径：`=0` 会白送主目标一批本属于另一个 boss 的施加。
-        // 所以别用 74.2 > 70.0 论证"双落点更差"；要不要为 DoT 认目标身份是口径决定。
-        //
-        // 这一层默认开（`SECOND_TARGET=0` 才是关）：默认关的后果是把第二个 boss
-        // 的 DoT 施加全砸在主 boss 身上，那与「不能把 add 合并为 boss」是同一个违反，只是方向相反。
-        // 小怪落点早就是默认开的，第二个 boss 没有理由例外。
-        //
-        // 代价（实测，20 份 m2s）：主目标口径 `dot-windows-main-target` 从 318/426 = 74.65 %
-        // 掉到 300/426 = 70.42 %——掉的这 4.2 个点正是先前"借"来的那批施加；世界侧主目标
-        // `worldTicks` 4 982 → 4 651。`dot-all-targets` 同时从 320/490 涨到 484/869 = 55.70 %
-        // 且 `offTargetWindows` 归 0（残差清零）。两个数不是好/差，是两套口径，所以
-        // `config/fidelity-thresholds.json` 的 m2s `dot` 按契约的机械规则重定到 0.684
-        // （`floor(0.7042 − 2 pp, 0.1 %)`），而不是把开关退回去——退回等于为了守住一个数字
-        // 保留一处已知的判据违反。
+        // 代价是主目标口径的读数下降（`dot-windows-main-target` 74.65 % → 70.42 %，掉的正是
+        // 先前被算到主 boss 头上的那批施加，世界侧主目标跳 4 982 → 4 651），所以
+        // `config/fidelity-thresholds.json` 的 m2s `dot` 按机械规则重定到 0.684
+        // （`floor(0.7042 − 2 pp, 0.1 %)`）：两个数不是好/差，是两套口径。
         var secondTarget = SecondTargetEnabled(Environment.GetEnvironmentVariable("SECOND_TARGET"))
                            && DirectWorldReplay.NeedsSecondTarget(parse);
         // 小怪落点：默认开（它是「不能把 add 合并为 boss」的直接修复），
@@ -692,8 +672,7 @@ public static class FidelityFightRunner
 
         // `dot`：主目标口径，指标名就是 `dot-windows-main-target`，它的分母只能数主目标
         // （`secondBossActorId` 在 `SECOND_TARGET=1` 时才非 0，那是它自己的口径记录）。把小怪窗口
-        // 塞进这个数会改掉一个长期受门的指标的分母而不改名——读数会从 90.2 % 掉到 83.5 %，
-        // 看起来像"退步"，实际只是换了问题。
+        // 塞进这个数，等于换掉一个长期受门的指标的分母、却仍用同一个名字，读起来像"退步"，实际只是换了问题。
         var dot = FidelityMeasurement.MeasureDotWindows(
             log.DotWindows, log.DotTicks, worldTicks, parse.BossActorId, untargetable,
             new HashSet<long>(log.BossActorIds));
@@ -915,26 +894,21 @@ public static class FidelityFightRunner
                 continue;
             }
 
-            // 日志没记目标的施法（`target: none`）不能排除——量出来的不对称：
-            // 排除表只削减日志侧分母，而世界侧对同一发照样提交、照样留在 `worldTotal` 里，
-            // 于是 precision 被"日志侧已经赦免过的那些事件"扣分。实测 lindwurm 20 份 parse 共
-            // 361 条 `target: none`（全是 118/25785/7405/7408 这几个自身 buff 与少量 7409），
-            // 它们在世界侧 346 条能配上 ⇒ 只砍日志分母这一件事就让 precision 从 96.52 % 掉到 90.65 %，
-            // 而 recall 一分不涨（95.75 % vs 95.76 %）。
+            // 日志没记目标的施法（`target: none`）不能排除：排除表只削减日志侧分母，而世界侧
+            // 对同一发照样提交、照样留在 `worldTotal` 里，precision 就会被"日志侧已经赦免过的
+            // 那些事件"扣分，recall 一分不涨。
             //
-            // 正确做法是用世界同一条规则补目标：`DirectWorldReplay` 对敌对动作落
-            // 主目标/第二落点/小怪格、对非敌对动作落队友，与日志里记没记目标无关（见 `:56-58`）。
-            // 这里照抄那条规则 ⇒ 两侧目标口径一致。风险是"敌对动作的 `target: none` 其实是打在
-            // boss2/add 上"，此时它会落主目标、配不上、留在残差里——保守方向，不会白涨分。
+            // 所以按世界同一条规则补目标：`DirectWorldReplay` 对敌对动作落主目标/第二落点/小怪格、
+            // 对非敌对动作落队友，与日志里记没记目标无关（见 `:56-58`）。风险是"敌对动作的
+            // `target: none` 其实是打在 boss2/add 上"，此时它会落主目标、配不上、留在残差里——
+            // 保守方向，不会白涨分。
             var hostile = HostileAction((uint)action.Id);
             // 目标必须用世界同一条规则算，不能在这里另写一份。`HostileTargetFor` 是重放真正用的
             // 那一个（`DirectWorldReplay.cs` 里 `ResolvedActionTarget.ForObjectId(HostileTargetFor(...))`），
             // 它按参考序列这一行的 `Target`/`ActorTarget` 决定落主目标、第二 boss 还是某一格小怪。
-            // 这里以前自己拼 `secondBoss`/`add` 两条特例，只对 `7406/7407/3560` 开小怪口子；而
-            // 小怪落点对所有 `party` 上的动作生效（`actorTarget` 回填之后），
-            // 于是日志侧说"打主目标 7"、世界侧说"打小怪格 9"——同一发在严格口径里同时算漏打和
-            // 多发。实测这一处不一致就是 m2s `casts` 卡在 0.911 的全部原因（`unmatchedLog=666`
-            // 里绝大多数是 `[339900,392900)` 那段打在小怪身上的 GCD）。
+            // 在这里另写一份目标特例会立刻分叉：小怪落点对所有 `party` 上的动作生效
+            // （`actorTarget` 回填之后），自己拼出来的 `secondBoss`/`add` 只覆盖几个 id，于是
+            // 日志侧说"打主目标 7"、世界侧说"打小怪格 9"，同一发在严格口径里既算漏打又算多发。
             log.Add(new FidelityStrictMatcher.StrictLogEvent(
                 (uint)action.Id,
                 action.Kind == "gcd",
@@ -1153,9 +1127,9 @@ public static class FidelityFightRunner
     //  * 日志侧给的是 cast 边。配对比的是"同一发有没有被复现"，那就得两边比同一只边；
     //   拿生效时刻比，等于要求世界的排队延迟也逐毫秒复现，而那不是这指标在问的事。
     //  * 真机的 500 ms 队列让生效时刻本来就该晚于 cast 边（`CombatScheduler.ActionQueueWindowMs`）。
-    //   以前这里传 `SubmittedAtMs`，于是为了让排队成功的那 32–41 % 还能配上，配对容差不得不放到
-    //   100 ms——一个容差同时替两种口径兜底，正是"同一个窗口两个答案"。
-    // 现在两侧都落在 cast 边上（`SubmittedAtMs − QueuedMs`），误差是 0，容差才能收到 1 ms。
+    //    拿 `SubmittedAtMs` 去比，就得把容差放大到 100 ms 才能接住排队成功的那部分——一个容差
+    //    同时替两种口径兜底，正是"同一个窗口两个答案"。
+    // 两侧都落在 cast 边上（`SubmittedAtMs − QueuedMs`），误差是 0，容差才能收到 1 ms。
     private static FidelityMeasurement.ExecutedCast[] Executed(DirectWorldReplay.Result run)
     {
         var accepted = new List<FidelityMeasurement.ExecutedCast>(run.Attempts.Count);
@@ -1175,17 +1149,14 @@ public static class FidelityFightRunner
     /// 第二个敌对落点是否启用。默认开，只有环境变量显式写成 <c>0</c> 才关。
     ///
     /// <para>
-    /// 这里以前是"默认关、`SECOND_TARGET=1` 才开"，理由是"两个口径哪个算真还没裁定"。
-    /// 那个理由站不住：默认关会把日志算在另一个 boss 上的 DoT 施加全砸到主 boss 头上，那与
-    /// 「不能把 add 合并为 boss」是同一个违反，只是方向相反。小怪落点早就是
-    /// 默认开的，第二个 boss 没有理由例外。
+    /// 默认关会把日志算在另一个 boss 上的 DoT 施加全砸到主 boss 头上，那与「不能把 add
+    /// 合并为 boss」是同一个违反，只是方向相反。
     /// </para>
     /// <para>
-    /// 代价是可测的（20 份 m2s）：主目标口径 74.65 % → 70.42 %，掉的那 4.2 个点正是先前"借"来的
-    /// 那批施加（世界侧主目标 `worldTicks` 4 982 → 4 651）；`dot-all-targets` 的残差 383 → 0，率也从
-    /// 65.31 % 变到 55.70 %。两个数不是好/差，是两套口径，所以 `config/fidelity-thresholds.json`
-    /// 的 m2s `dot` 按契约的机械规则重定到 0.684，而不是把开关退回去——退回等于为了守住一个数字
-    /// 保留一处已知的判据违反。
+    /// 代价是可测的（20 份 m2s）：主目标口径 74.65 % → 70.42 %，掉的那 4.2 个点正是被算到
+    /// 主 boss 头上的那批施加（世界侧主目标 `worldTicks` 4 982 → 4 651）；`dot-all-targets`
+    /// 的残差 383 → 0，率也从 65.31 % 变到 55.70 %。两个数不是好/差，是两套口径，所以
+    /// `config/fidelity-thresholds.json` 的 m2s `dot` 按机械规则重定到 0.684。
     /// </para>
     /// </summary>
     /// <param name="configured">环境变量原值（<c>null</c> / 空串表示没设）。</param>
@@ -1196,12 +1167,10 @@ public static class FidelityFightRunner
     /// 这次重放里第二个落点对应日志侧的哪个 actor；<c>0</c> 表示没有第二落点。
     ///
     /// <para>
-    /// 判据是日志自己把 DoT 挂在哪，不是"`actors.json` 里第二个 `subType=Boss`"。第一版用的是后者，
-    /// 在 20 份 m2s 里错了 18 份：那些 parse 的 `subType=Boss` 有 3–18 条（换阶段、召唤物、场景对象都
-    /// 带着 Boss 标签），而 `bossActorIds` 按 id 排好序，于是"第一个不等于主 boss 的 id"多数时候是
-    /// 个只出现 2–4 次 DoT 的杂兵，真正的第二个副本（主 boss 之外 DoT 第二多的那个，20 份里都有
-    /// 16–24 次施加）被漏掉。读数表现是 `otherBossWindows` 仍挂 200 个、率从 74.2 % 掉到 63.1 %——
-    /// 看起来像"双目标更差"，实际是认错了第二个 boss。
+    /// 判据是日志自己把 DoT 挂在哪，不是"`actors.json` 里第二个 `subType=Boss`"：那些 parse 的
+    /// `subType=Boss` 有 3–18 条（换阶段、召唤物、场景对象都带着 Boss 标签），而 `bossActorIds`
+    /// 按 id 排好序，"第一个不等于主 boss 的 id"多数时候是个只出现 2–4 次 DoT 的杂兵，真正的
+    /// 第二个副本（主 boss 之外 DoT 第二多的那个，20 份 m2s 里都有 16–24 次施加）反而被漏掉。
     /// </para>
     /// <para>
     /// 取"DoT 窗口数最多的非主 boss 目标"是数据自证的：日志里每个窗口的 `TargetId` 就是施加时刻的
@@ -1244,10 +1213,9 @@ public static class FidelityFightRunner
     /// 第二个 boss 在日志侧的 actor id；0 表示这次重放没有第二个落点。
     ///
     /// <para>
-    /// 每个跳必须按它自己的目标换算，不能一律记成主 boss。双落点刚接上时这里
-    /// 仍只传一个 `bossActorId`，于是第二个落点的跳全被贴成主 boss 的 id，主目标那些窗口凭空
-    /// 多出 1400 多个世界跳 ⇒ `coverageExcess` 146/148 个窗口、DoT 覆盖率从 74.2 % 塌到 24.9 %。
-    /// 读数看起来像"双目标把 DoT 弄坏了"，实际是串目标——正是「不能把 add 合并为 boss」明令禁止的那件事。
+    /// 每个跳必须按它自己的目标换算，不能一律记成主 boss：那样第二个落点的跳全被贴成主 boss
+    /// 的 id，主目标那些窗口会凭空多出世界跳，读数塌成"双目标把 DoT 弄坏了"的样子——实际是
+    /// 串目标，正是「不能把 add 合并为 boss」明令禁止的那件事。
     /// </para>
     /// </param>
     /// <summary>
@@ -1462,7 +1430,7 @@ public static class FidelityFightRunner
             events.Add(entry);
         }
 
-        // `StatusTimeline` 现在保证按时刻有序（同刻保持记录顺序），这里不再二次排序。
+        // `StatusTimeline` 保证按时刻有序（同刻保持记录顺序），不用二次排序。
         var open = new Dictionary<uint, long>();
         var intervals = new List<FidelityBuffInterval>();
         for (var index = 0; index < events.Count; index++)
@@ -1513,7 +1481,7 @@ public static class FidelityFightRunner
             events.Add(entry);
         }
 
-        // `StatusTimeline` 现在保证按时刻有序（同刻保持记录顺序），这里不再二次排序。
+        // `StatusTimeline` 保证按时刻有序（同刻保持记录顺序），不用二次排序。
         var windows = new List<FidelityDotWindow>();
         for (var index = 0; index < events.Count; index++)
         {
@@ -1861,8 +1829,8 @@ public sealed record FidelityParseMeasurement(
     double DirectDamageRatio)
 {
     /// <summary>
-    /// 直伤映射读数。放在 `init` 而不是主构造参数上，是为了不让既有夹具的
-    /// 位置参数一个接一个地失配（这条记录有 15 个参数，再加一个就没人读得懂调用点了）。
+    /// 直伤映射读数。放在 `init` 而不是主构造参数上：这条记录已经有 15 个位置参数，
+    /// 再加一个就读不出调用点了。
     /// </summary>
     public FidelityMeasurement.DamageMatch Damage { get; init; }
 
@@ -1878,8 +1846,8 @@ public sealed record FidelityParseMeasurement(
     ///
     /// <para>
     /// 与 <see cref="Dot"/> 并存，不是替换。`Dot` 是 `dot-windows-main-target` 的分母，
-    /// 小数点后面每一位都已经进了受门读数；把 add 窗口悄悄塞进去等于改了一个长期受门的指标的分母
-    /// 而不改名，读起来会像"退步"。
+    /// 小数点后面每一位都已经进了受门读数；把 add 窗口悄悄塞进去，等于换掉一个长期受门的指标的分母
+    /// 却仍用同一个名字，读起来会像"退步"。
     /// </para>
     /// </summary>
     public FidelityMeasurement.DotMatch DotAll { get; init; }

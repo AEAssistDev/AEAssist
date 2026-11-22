@@ -132,7 +132,7 @@ tracker 要报职业专属读数就在同一行后面自己追加 `:字段=值`�
 | 探针行 | 触发一次动作，断言 `WORLD` 行里有本职业的 token | 同上（照 `SimulatedGaugeRuleTests` 的形状） |
 | 时间轴字段 | 一条 `jobGauge` 条件读到本职业字段；读不到时判 `Unknown` | `acr/test/AEAssist4.CombatRoutine.AcrTests/` |
 | 量谱映射 | 真机读数 → 载荷的槽位与派生值 | 宿主 `test/AEAssist4.CombatRoutine.Tests/Contracts/JobGaugeMappingTests.cs` |
-| 事实哈希 | `IJobPack.FactsHash` 等于自己事实算出来的值 | `acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:110` |
+| 事实哈希 | `IJobPack.FactsHash` 等于自己事实算出来的值 | `acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:21` |
 | 世界不变量 | 两个世界的量谱互不影响 | `acr/test/AEAssist4.CombatRoutine.AcrTests/World/SimulatedGaugeEffectTests.cs` |
 
 宿主的合成包 `test/AEAssist4.HostTestKit/TestJobPack.cs:12` 是最小实现的参考：它还钉着"宿主机制测试不许依赖真实职业"。

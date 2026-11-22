@@ -6,7 +6,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 单场 episode 的两条出口：`trace`（逐发时间线）与 `run`（按 seed 跑通用 episode）。
+/// 单场 episode 的两条出口：`trace`（逐发时间轴）与 `run`（按 seed 跑通用 episode）。
 /// 入口是 `EpisodeCommands.Trace` / `RunEpisode`，由 `Program.Main` 分发；评估一律走 `EpisodeEvaluation`。
 /// </summary>
 internal static class EpisodeCommands

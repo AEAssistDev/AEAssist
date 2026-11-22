@@ -7,9 +7,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 ///
 /// <para>
 /// 取数必须是 <see cref="ScenarioRunner"/> 为 `eval scenario --window` 算出来的那一个字段
-/// （<see cref="ScenarioReplicaReading.PolicyWindowPotency"/>）。这里曾经另有一份 `DamageLog` 求和
-/// （旧 `DeviationPotency.Prefix`）：两边的过滤条件与取数当时恰好相同、读数也相同，但两份实现各自
-/// 演化以后，「A 手比 B 手多 +305 威力」就会在两个工具里变成两句话。现在只有一条路径。
+/// （<see cref="ScenarioReplicaReading.PolicyWindowPotency"/>）：若这里另起一份求和，两边的过滤条件
+/// 一旦各自演化，「A 手比 B 手多 +305 威力」就会在两个工具里变成两句话。所以只转发，不自己算。
 /// </para>
 /// </summary>
 internal static class DeviationPrefix

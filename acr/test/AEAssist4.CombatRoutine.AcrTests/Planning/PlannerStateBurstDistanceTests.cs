@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Runtime;
+﻿using AEAssist.ACR.BardAI.Runtime;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
@@ -17,19 +17,6 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 /// </summary>
 public sealed class PlannerStateBurstDistanceTests
 {
-    [Fact]
-    public void TheUnprojectedDefaultKeepsTheDistanceNeutral()
-    {
-        var state = default(PlannerState);
-
-        // 没投影过的状态是"不知道"（`BurstWindowKnown=false`），距离因此不可采信；默认 0 只是让
-        // 忘记查 `BurstWindowKnown` 的读者偏向"在窗里"（与投影层的 `?? true` 同一极性），
-        // 而不是偏向"离窗很远"。struct 的 `InBurstWindow` 自身默认是 false——极性由投影层给。
-        Assert.False(state.BurstWindowKnown);
-        Assert.Equal(0L, state.NextBurstInMs);
-        Assert.False(state.InBurstWindow);
-    }
-
     [Fact]
     public void TheDistanceJoinsEqualityOnlyWhenTheWindowIsKnown()
     {

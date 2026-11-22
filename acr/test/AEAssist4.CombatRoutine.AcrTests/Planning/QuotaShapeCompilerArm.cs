@@ -3,10 +3,8 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
-// Falsified offline arm, kept ONLY as a negative-result fixture. This compiler
-// was moved out of the production package after S4 door 2 measured 0.4512 x
-// the production arm's objective on one runway. It must never be wired into
-// BardAiRotationEntry.Create. See the S4 gate verdict in the construction doc.
+// 被证伪的离线臂，只作为负结果夹具保留。在一条 runway 上它的 objective 只有生产臂的
+// 0.4512 倍，所以它不进生产包，也绝不能接进 `BardAiRotationEntry.Create`。
 
 /// <summary>编译步骤的语义角色。动作身份不在编译产物里：由宿主按事实表的语义特征解析。</summary>
 public enum CompiledStepRole : byte

@@ -40,7 +40,7 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 /// </summary>
 internal static class ScenarioEvalCommand
 {
-    // 报告写盘用的 JSON 选项；`internal` 只为让测试用同一份选项断言字段形状（null 必须写出来）。
+    // 报告落盘用的 JSON 选项；`internal` 只为让测试用同一份选项断言字段形状（null 必须写出来）。
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -218,10 +218,10 @@ internal static class ScenarioEvalCommand
                 + $"dotPhaseMs={summary.DotPhaseMsMin}..{summary.DotPhaseMsMax}(n={summary.DotPhaseMsDistinct}) "
                 + $"refPotency={summary.ReferencePotency:0.##} policyPotency={summary.PolicyPotency:0.##} "
                 + $"refPer120s={summary.ReferencePer120s:0.##} policyPer120s={summary.PolicyPer120s:0.##}"));
-            // 策略侧的轴读数单独一行：`timelineEvents` 是峰值（0 = 策略一格都没读到轴，接线前就是 0），
+            // 策略侧的轴读数单独一行：`timelineEvents` 是峰值（0 = 策略一格都没读到轴，没接线时也是 0），
             // `combatEndEvent` 是轴声明的终点在事件表里的落点（空 = 轴没写总长或终点已过）。
             // 标量 `combatEndMs` 与它并列：声明总长仍在未来时两者同值（标量来源 `Estimated`）；重放越过
-            // 声明终点后标量回到空，而 `combatEndEvent` 记的是曾经落过的时刻（不回落）。
+            // 声明终点后标量回到空，而 `combatEndEvent` 记的是落过的时刻（不回落）。
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"scenario timeline set={summary.Set} "
@@ -268,7 +268,7 @@ internal static class ScenarioEvalCommand
                 + $"suppressed=untargetable:{summary.Replicas.Sum(replica => replica.SuppressedUntargetable)} "
                 + $"invulnerable:{summary.Replicas.Sum(replica => replica.SuppressedInvulnerable)} "
                 + $"actionLocked:{summary.Replicas.Sum(replica => replica.SuppressedActionLocked)}"));
-            // 参考序列的提交账（objective-v2 §6）：账不闭合或提交率 < 90 % 时 aiRatio 不能直接读。
+            // 参考序列的提交账：账不闭合或提交率 < 90 % 时 aiRatio 不能直接读。
             // 这一行是"能不能读这一集的 R"的唯一凭据，所以它恒打印，不藏进 --verbose。
             var replayReadable = summary.ReferenceSubmissionRate >= ScenarioConstants.ReferenceSubmissionFloor;
             Console.WriteLine(string.Create(

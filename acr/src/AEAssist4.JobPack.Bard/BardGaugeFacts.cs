@@ -94,7 +94,7 @@ public static class BardGaugeFacts
     ///
     /// <para>
     /// 仅供 <c>facts.json</c> 的 <c>procCycleLength</c> / <c>procSuccessesPerCycle</c> 字段导出；
-    /// 裁决读 <see cref="ProcPermille"/>。删掉常量会让导出链断掉。
+    /// 裁决读 <see cref="ProcPermille"/>。去掉常量会让导出链断掉。
     /// </para>
     /// <para>
     /// 这是"长期频率等于 80 %"的确定性近似，不是概率，消费方不许把它当 0.8 去乘。

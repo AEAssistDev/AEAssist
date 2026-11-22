@@ -4,11 +4,11 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.Framework.Windows;
 
-// 布局 reconcile：把"磁盘上那一份"与"作者今天声明的窗格"对起来。纯函数，无 I/O、无 ImGui。
+// 布局 reconcile：把"磁盘上那一份"与"作者这一版声明的窗格"对起来。纯函数，无 I/O、无 ImGui。
 //
 // 语义是三句话：
 // ①**用户的改动一律保留**（顺序、显隐、位置、尺寸、锁定、透明度）；
-// ②删掉的项静默退出（从 `Order` 里滤掉、从 `Hidden` 里求交掉），删掉的窗格整份丢弃；
+// ②不再被声明的项静默退出（从 `Order` 里过滤、与 `Hidden` 求交），整份消失的窗格丢弃；
 // ③新项按**声明序追加到末尾**，新窗格用声明里的默认版式新建、位置排在已有窗格右侧（不重叠）。
 //
 // 为什么不复用 `RotationUiService.Reconcile`：那个管"值按 kind 校验并回退默认"，这个管
@@ -21,7 +21,7 @@ internal static class OverlayLayoutReconcile
     internal static OverlayLayout Apply(OverlayLayout? stored, IReadOnlyList<OverlayPane> declared, SettingsOwner owner)
     {
         // 存档里的窗格按 key 索引。重复 key 取最后一条：文件是可信输入里最不可信的那一类，
-        // 与其抛（会让整份布局退成默认），不如按"后来的覆盖先前的"这一条最不意外的规则收敛。
+        // 与其抛（会让整份布局退成默认），不如按"后出现的覆盖先出现的"这一条最不意外的规则收敛。
         var storedPanes = new Dictionary<string, OverlayPaneLayout>(StringComparer.Ordinal);
         if (stored is not null)
             foreach (var pane in stored.Panes)

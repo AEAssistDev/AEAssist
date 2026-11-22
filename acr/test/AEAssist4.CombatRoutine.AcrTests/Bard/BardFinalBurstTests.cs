@@ -12,7 +12,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// <para>
 /// 副本快结束时攒着的资源要尽快花，"快结束"大部分情况就是**主要敌对目标
 /// 快死了**；而多首领副本里前面几场首领死亡时**不许**进终局爆发，所以 `FinalEncounter` 一旦是
-/// `false` 就整条否掉。这里逐条钉住，免得以后把"快死了"改成"血量低于 X"时顺手把多首领的护栏拆了。
+/// `false` 就整条否掉。这里逐条钉住：把"快死了"改成"血量低于 X"时最容易被顺手拆掉的就是多首领护栏。
 /// </para>
 /// </summary>
 public sealed class BardFinalBurstTests
@@ -26,7 +26,7 @@ public sealed class BardFinalBurstTests
 
     /// <summary>
     /// 终局爆发是**急救**，窗口就是 7 秒；8 秒以上一律按正常循环，
-    /// 不提前铺、不提前清资源。这条钉住窗口只许是急救尺度，别再被放宽成"提前开爆发"。
+    /// 不提前铺、不提前清资源。这条钉住窗口只许是急救尺度，不许放宽成"提前开爆发"。
     /// </summary>
     [Fact]
     public void TheWindowIsAnEmergencyDumpNotAPlanningWindow()

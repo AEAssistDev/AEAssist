@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <para>
 /// 四次跑世界之外没有任何副作用：不写配置、不动生产策略、不改世界。保真门那一步喂给模型的是
 /// 基线**实际提交**的序列（<see cref="RoutineHost.DecisionLog"/>，带每一步观测到的灵魂之声/诗心），
-/// 不是"理论上该打什么"；只有这样才能把模型与世界放在同一条时间线上比。
+/// 不是"理论上该打什么"；只有这样才能把模型与世界放在同一条 时间轴 上比。
 /// </para>
 /// </summary>
 internal sealed class PriorityModelExperiment

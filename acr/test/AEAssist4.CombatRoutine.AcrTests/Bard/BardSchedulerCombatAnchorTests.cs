@@ -11,8 +11,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// 第二次锚点会把四件团辅整段后移一个窗口），只有 `Reset`（换场）才重新武装。
 ///
 /// <para>
-/// 第二层钉的是"锚点 → 落地拍"的换算：落点 = 锚点 + 排班表的 offset 个 GCD 槽。出厂排班现在是
-/// 猛者 0 / 战斗之声 1 / 光明神 1 / 纷乱箭 3（P5.2 采纳的搜索冠军），N 只由
+/// 第二层钉的是"锚点 → 落地拍"的换算：落点 = 锚点 + 排班表的 offset 个 GCD 槽。出厂排班是
+/// 猛者 0 / 战斗之声 1 / 光明神 1 / 纷乱箭 3，N 只由
 /// <see cref="BardScheduler.PartyWindowStartMs"/> 决定，排班表本身不随 N 变
 /// （这样一档排班就能服务 2G/3G/4G，不必生成三份表）。
 /// </para>
@@ -62,8 +62,8 @@ public class BardSchedulerCombatAnchorTests
 
     // 四件团辅的到期时刻：按出厂排班的 offset 逐拍交齐，N 由窗口起点推出（2G/3G/4G 各一遍）。
     //
-    // 落点不在这里手抄：期望值从 `SchedulePlan.Default.BurstHead` 读出来算，排班重钉一次（P5.2 把
-    // 0/0/1/1 改成 0/1/1/3）就自动跟着走，这条测试钉的是"offset × GCD 槽 + 锚点"这条换算本身。
+    // 落点不在这里手抄：期望值从 `SchedulePlan.Default.BurstHead` 读出来算，改排班表不必改这里，
+    // 这条测试钉的是"offset × GCD 槽 + 锚点"这条换算本身。
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
@@ -100,7 +100,7 @@ public class BardSchedulerCombatAnchorTests
         Assert.False(scheduler.TryDue(state, out _));
     }
 
-    // 没有时间轴、也没见过第一拍时，锚点退回"当帧"（旧行为），不因为多了这条路径就锁死。
+    // 没有时间轴、也没见过第一拍时，锚点退回"当帧"，不因为多了这条路径就锁死。
     [Fact]
     public void WithoutAFirstBeatTheAnchorFallsBackToNow()
     {
@@ -123,7 +123,7 @@ public class BardSchedulerCombatAnchorTests
             PartyWindowStartMs = BardPartyWindow.StartMsFor(burstStartGcd),
         };
 
-    // 木桩场（没有时间轴）的一帧：`BurstWindowKnown = false` 走"开打第一拍 + (N-1) 槽"这条锚点。
+    // 假人场（没有时间轴）的一帧：`BurstWindowKnown = false` 走"开打第一拍 + (N-1) 槽"这条锚点。
     private static PlannerState Steady(long nowMs) => new()
     {
         NowMs = nowMs,

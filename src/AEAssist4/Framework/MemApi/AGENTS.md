@@ -6,17 +6,17 @@
 
 一个文件一个适配器，除 `MemApiTexture` 外都标 `[Service(typeof(IMemApiXxx))]` + `internal sealed`：
 
-`MemApiClient`（职业、死亡）、`MemApiData`（爆发药清单）、`MemApiTextures` / `MemApiTexture`（取图入口 / 取到的纹理）、`MemApiAction`（冷却/GCD/充能/连击/读条/射程/速度）、`MemApiAura`（战斗/读图/被占用）、`MemApiTarget`（护盾、身位；成员全真实现）、`MemApiCombat`（移动/职能/Boss）、`MemApiDuty`（副本/天气/PvP）、`MemApiIcon`、`MemApiCountdown`、`MemApiJobGauge`（20 职业量谱；唯一做枚举镜像与摊平）、`MemApiCombatFrameSnapshotSource`（帧快照）、`MemApiTargetFacts`（`ITargetFacts` 线上实现）、`RecastAdvanceDetector`、`JobGaugeMapping`、`RecastGroupBaseline`、`RecastGroupSnapshot`。
+`MemApiClient`（职业、死亡）、`MemApiData`（爆发药清单）、`MemApiTextures` / `MemApiTexture`（取图入口 / 纹理）、`MemApiAction`（冷却/GCD/充能/连击/读条/射程/速度）、`MemApiAura`（战斗/读图/被占用）、`MemApiTarget`（护盾、身位）、`MemApiCombat`（移动/职能/Boss）、`MemApiDuty`（副本/天气/PvP）、`MemApiIcon`、`MemApiCountdown`、`MemApiJobGauge`（20 职业量谱；唯一做枚举镜像与摊平）、`MemApiCombatFrameSnapshotSource`（帧快照）、`MemApiTargetFacts`（`ITargetFacts` 线上实现）、`RecastAdvanceDetector`、`JobGaugeMapping`、`RecastGroupBaseline`、`RecastGroupSnapshot`。
 
-- `MemApiEnemyActionEffects` 通过 `IMemApiEnemyActionEffects` 提供群攻采集用的有界结算队列。`ActionEffectCaptureMemory` 检查原生入口是否可执行，并有界复制 SDK 动作效果结构。采集状态由宿主战斗帧控制，原生监听在关闭记录或卸载时释放。
+- `MemApiEnemyActionEffects` 经 `IMemApiEnemyActionEffects` 提供群攻采集的有界结算队列；`ActionEffectCaptureMemory` 检查原生入口可执行并有界复制动作效果结构，采集状态由宿主战斗帧控制，关闭记录或卸载时释放原生监听。
 
 只有 `MemApiAction` 实现 `IFrameworkUpdate`（优先级 3）：`AnimationLock`、技能/咏唱速度、暴击/直击/信念最多落后一帧；属性读 `UIState.Instance()->PlayerState.Attributes`（`PlayerAttribute`：CriticalHit 27 / DirectHitRate 22 / Determination 44 / SkillSpeed 45 / SpellSpeed 46），与 `ActionManager` 分开判空。`MemApiDuty` 的 `IPartyList` 只为判人数，`Length` 不含自己。
 
 ## 接口层（`MemApiInterface/`）
 
-只有声明、没有实现：17 个 `.cs` 全是接口/枚举/纯值，没有 `unsafe`、没有 FFXIVClientStructs；唯一裸句柄是 `IMemApiTexture.ImGuiHandle` 的 `nint`。接口文件 `IMemApiAction` / `IMemApiAura` / `IMemApiClient` / `IMemApiCombat` / `IMemApiCountdown` / `IMemApiData` / `IMemApiDuty` / `IMemApiIcon` / `IMemApiJobGauge` / `IMemApiTarget` / `IMemApiTargetOutline` / `IMemApiTexture` / `IMemApiTextures` / `ITargetFacts`，纯值 `PlayerInfo` / `PotionItemInfo` / `ActionTarget`。
+只有声明、没有实现：17 个 `.cs` 全是接口/枚举/纯值，无 `unsafe`、无 FFXIVClientStructs；唯一裸句柄是 `IMemApiTexture.ImGuiHandle` 的 `nint`。接口一律 `IMemApiXxx`（另有 `ITargetFacts`），纯值 `PlayerInfo` / `PotionItemInfo` / `ActionTarget`。
 
-- 接口 `IMemApiXxx`，值类型不加 `MemApi` 前缀；量谱直接返回契约类型，不另开 `<职业>GaugeData`。具体类型不进容器，Simulator 替换的必须是接口。
+- 值类型不加 `MemApi` 前缀；量谱直接返回契约类型，不另开 `<职业>GaugeData`。Simulator 替换的必须是接口。
 - 公开成员写中文 XML 注释，必须说清"读不到"长什么样（null / 默认值 / Unavailable）；纯值里没有就填默认值，不用乐观值伪装可用。
 - `IMemApiTexture` 与 `IMemApiTextures` 只差一个 s，是两个不同的东西；`MemApiTexture.Dispose()` 是空实现（包的是共享缓存 wrap，所有权不在调用方）。
 - `FrozenDataId` 是"锁定那一刻的同一性佐证"：`ObjectId` 会被回收。`ValidateLive` 在它有值时要求实时 `DataId` 一致，否则报 `TargetUnavailable`——不重新解析、不改打另一个；地面坐标形态留 null。
@@ -45,12 +45,11 @@
 
 ## 敌对列表
 
-- 实体表和用户选中目标共用分类：非小队的战斗 NPC 读取游戏的 `StatusFlags.Hostile`，训练木桩仍单独标成可攻击目标；不能把可选中的宠物、召唤物或助战 NPC 算成敌人。
-- `MemApiTargetOutline` 根据实例 ID 和 DataId 每帧重查原生模型。清理时只撤下同一模型上由它设置的颜色。目标上方的标记位置按这一帧的活动相机投影，传给浮层绘制的是可空的视口坐标。
+- 实体表和用户选中目标共用分类：非小队的战斗 NPC 读游戏的 `StatusFlags.Hostile`，训练假人仍单独标成可攻击目标；可选中与可攻击是两回事，别把宠物、召唤物或助战 NPC 算成敌人。
 - 帧上的敌对列表只从 `UIState.Instance()->Hater` 读（32 槽，每槽只有 `EntityId` 与 `Enmity`）：**没有** `IsTargetable`/距离/血量，所以"这个目标现在能不能打"要回到帧实体分区与 `CheckActionRange` 判。不要用 `AgentHUD` 的 `CurrentTargetId`/`HudPartyMemberEnmity`——那是队友仇恨条 HUD，不是敌方列表。
-- 它是 `ICombatFrameSnapshotSource` 的成员（`SupportsEnemyList` + `TryCopyEnemyList`），不是新开接口：替身要能转发，放新接口就会绕开 `SimulatorEnvironment` 的三张表。
-- 地址读不到/未登录的语义与其它分区一致：不支持报 `Unavailable`，支持但这一帧失败返回 false → 发布器整帧跳过，绝不发一份"敌人数量为零"的可信帧。
-- `MemApiTarget.TrySetHostileTarget` 只按候选的 EntityId 查询一个实时对象，复核 BaseId、敌对性、存活和可选状态，并要求当前硬目标仍与采样一致。写入后读回确认。
+- 它是 `ICombatFrameSnapshotSource` 的成员（`SupportsEnemyList` + `TryCopyEnemyList`），不是新开接口：替身要能转发，放新接口就会绕开 `SimulatorEnvironment` 的三张表。地址读不到/未登录时与其它分区一致——不支持报 `Unavailable`，支持但这一帧失败返回 false，发布器整帧跳过，绝不发"敌人数量为零"的可信帧。
+- `MemApiTarget.TrySetHostileTarget` 只按候选的 EntityId 查一个实时对象，复核 BaseId、敌对性、存活和可选状态，并要求当前硬目标仍与采样一致；写入后读回确认。
+- `MemApiTargetOutline` 每帧按实例 ID 与 DataId 重查原生模型，清理时只撤下自己在同一模型上设的颜色；浮层标记位置按这一帧的活动相机投影，传出去的是可空视口坐标。
 
 ## 射程、充能、读条
 
@@ -70,9 +69,8 @@
 
 ## 约定
 
-1. 指针读取封装在 `unsafe` 方法内，接口不暴露指针；`[Service]` 只出现在 `MemApi/`。
-2. 适配器 `MemApiXxx`、接口 `IMemApiXxx`，命名空间共用。
-3. 接口允许 `IBattleChara` / `IGameObject` 与 Core 纯值；能只传标量就别塞 `IBattleChara`。
+1. 指针读取封装在 `unsafe` 方法内，接口不暴露指针；`[Service]` 只出现在 `MemApi/`；能只传标量就别塞 `IBattleChara`。
+2. 适配器 `MemApiXxx`、接口 `IMemApiXxx`，命名空间共用；具体类型不进容器。
 
 ## 验证
 

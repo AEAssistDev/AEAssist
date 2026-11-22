@@ -4,7 +4,6 @@ namespace AEAssist4.CombatRoutine;
 
 /// <summary>action sampler 的声明项：candidate prepare 时从 action catalog 冻结出的每动作采样条目（宿主内部，非 ABI）。</summary>
 public readonly record struct ActionSamplerEntry(
-    // 动作声明键。
     ActionCatalogKey Key,
     // 规范动作 id。
     uint CanonicalId,

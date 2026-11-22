@@ -50,7 +50,7 @@
 
 ### Requirement: 作者 API 用按用途命名的术语
 
-包 ABI SHALL 用 rotation UI、UI control、setting、settings snapshot、action catalog、sequence、request 与 binding 这些术语来描述运行期的作者控件与值。它 SHALL NOT 暴露 `AuthoringDefinition`、`ICombatRoutinePackageRotation`、Core 的运行时类型、renderer 对象、宿主服务、可变队列或槽位类型，也 SHALL NOT 暴露任意 ImGui 回调。
+包 ABI SHALL 用 rotation UI、UI control、setting、settings snapshot、action catalog、sequence、request 与 binding 这些术语来描述运行期的作者控件与值。它 SHALL NOT 暴露宿主侧的包会话 key（`PackageSessionKey`）、Core 的运行时类型、renderer 对象、宿主服务、可变队列或槽位类型，也 SHALL NOT 暴露任意 ImGui 回调。
 
 #### Scenario: 回调读一个设置
 - **WHEN** resolver 读一个运行期开关或有序歌曲设置
@@ -58,7 +58,7 @@
 
 ### Requirement: 外部时间轴加载与 rotation 声明名单交叉校验
 
-外部时间轴的 action 目标与 condition 引用 SHALL 在加载期对照当前 rotation 的声明名单校验（加载期指：从插件配置目录读出 `Timelines/{territoryId}/*.json`，场景目录不存在时取 `Timelines/default/`，并按每份文件顶层的 `acrId` 过滤出属于当前 rotation 的那些之后）：`NamedPlanRequestAction` 的目标 SHALL 命中已声明的 Plan binding；`NamedCommandInvocationAction` 的目标 SHALL 命中已声明的 Command；`SettingMutationAction` 的目标 SHALL 命中已声明的 `NamedSettingMutation`；`TimelineVariableMutationAction` 的目标 SHALL 命中同一次 publication 声明的 timeline 变量；`HotkeyInvocationAction` 的目标 SHALL 命中 `RotationUi.Hotkeys` 的 key 集合；`TimelineActionCondition` 的目标 SHALL 命中当前 rotation 的 action catalog 键（含 `not`/`all`/`any` 的整棵条件树）；`TimelineFactCondition` 的目标 SHALL 命中当前 rotation 用 `Rotation.Facts` 声明的命名事实名。任一未命中 SHALL 使该次加载以 `InvalidReference` 失败，且不发布该时间轴。
+外部时间轴的 action 目标与 condition 引用 SHALL 在加载期对照当前 rotation 的声明名单校验（加载期指：从插件配置目录读出 `Timelines/{territoryId}/*.json`，场景目录不存在时取 `Timelines/default/`，并按每份文件顶层的 `acrId` 过滤出属于当前 rotation 的那些之后）：`NamedCommandInvocationAction` 的目标 SHALL 命中已声明的 Command；`SettingMutationAction` 的目标 SHALL 命中已声明的 `NamedSettingMutation`；`TimelineVariableMutationAction` 的目标 SHALL 命中同一次 publication 声明的 timeline 变量；`HotkeyInvocationAction` 的目标 SHALL 命中 `RotationUi.Hotkeys` 的 key 集合；`TimelineActionCondition` 的目标 SHALL 命中当前 rotation 的 action catalog 键（含 `not`/`all`/`any` 的整棵条件树）；`TimelineFactCondition` 的目标 SHALL 命中当前 rotation 用 `Rotation.Facts` 声明的命名事实名。任一未命中 SHALL 使该次加载以 `InvalidReference` 失败，且不发布该时间轴。
 
 `TimelineInterpreter.Publish(TimelinePublication, PackageSessionKey)` SHALL 校验 publication 的归属会话键与传入的当前包会话键一致，不一致 SHALL 以"归属已过期"拒绝（`TimelineRejectionReason.StaleOwner`）。时间轴里的 `HotkeyInvocationAction` SHALL 在该帧的求值里被取走，并由 `IBindingDispatcher` 当场派发——**不经过该热键自身的条件与开关**，与物理热键按同一个口径派发；同一帧里的 `SettingMutationAction` SHALL 经控件会话的 `ApplyMutation` 应用。宿主 SHALL NOT 为时间轴触发保留独立的待派发队列，也 SHALL NOT 把它顺延到下一帧。
 

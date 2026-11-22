@@ -98,7 +98,7 @@ public static class ReferenceManifestBuilder
                 Mapped = pair.Value.Mapped,
                 Count = pair.Value.Count,
             })
-            // count 降序、同数按 id 升序：两趟稳定排序，与化石版的可读性一致。
+            // count 降序、同数按 id 升序：两趟稳定排序，输出可逐字节复现。
             .OrderByDescending(static guid => guid.Count)
             .ThenBy(static guid => guid.Id)
             .ToList();
@@ -129,7 +129,7 @@ public static class ReferenceManifestBuilder
     ///
     /// <para>
     /// 它回答的是"这份清单用的是哪张表"，而且是本工具能自己复算的那种。
-    /// 不要拿它跟 `MechanicsProfileHash`（`test/AEAssist4.Simulation/Profiles` 里那个）比：
+    /// 不要拿它跟 `MechanicsProfileHash`（训练库 `Profiles/` 里那个）比：
     /// 那个哈希把前提、施加状态、量谱效果全串进去了，本工具只算 id 与类别。两者用途不同，
     /// 混用会让"参考集换了"与"机制描述换了"看起来是同一件事。
     /// </para>

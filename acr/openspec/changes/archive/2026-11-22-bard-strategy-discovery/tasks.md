@@ -54,8 +54,8 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 - [x] **T4.2 猛者偏移**：`SchedulePlan` 的 `Raging@0` → `@1`/`@2` 的配对实验（`acr/config/search-space-burst-head.json` 只声明四槽位，其余七维钉单值）。
   验收：`buffOverlap` 第一窗从 16.5 秒到 20 秒；selection 读数不退化。**`2026-11-22` 否证**：256 格点穷举冠军 `101@0 / 118@2 / 25785@0 / 107@2` 让 selection 涨到 `22883.78`，但 `reference-101` 中位为负（−0.066%）且采纳会新增 `FAIL(noteSkipped:lindwurm)`，默认槽位不动。
 - [x] **T4.3 窗尾 IJ 排班项**：锚点 = 窗尾 − 1 GCD，窗头未交齐时由 `BardPruneRules` 扣住。
-  验收：`dotSnapshot` 的 1.40 桶每窗 ≥1 次（1.15 桶一分没涨，判据改用 1.40 桶，见 [negative-results.md](../../docs/ai-acr/negative-results.md)）；`dotUptime` 不降。**`2026-11-22` 否证**：六格读数退化到同一点，默认保持 `null`。
-- [x] **T4.4 PP 持层 gate**：3 层必交；2 层按「诗心判定落在 `gcdRemain+guard` 内」持有（「下一 GCD 自带诗心来源」那一半属新分支族，未做，见 [recovery 专题](../../docs/ai-acr/strategy-discovery.md)）。
+  验收：`dotSnapshot` 的 1.40 桶每窗 ≥1 次（1.15 桶一分没涨，判据改用 1.40 桶，见 [negative-results.md](../../../../docs/ai-acr/negative-results.md)）；`dotUptime` 不降。**`2026-11-22` 否证**：六格读数退化到同一点，默认保持 `null`。
+- [x] **T4.4 PP 持层 gate**：3 层必交；2 层按「诗心判定落在 `gcdRemain+guard` 内」持有（「下一 GCD 自带诗心来源」那一半属新分支族，未做，见 [recovery 专题](../../../../docs/ai-acr/strategy-discovery.md)）。
   验收：`ppStacks` 分布不劣化（3 层次数不降、2 层次数不升）；PP 平均层数上移；`selection` 不退化。**`2026-11-22` 否证**：`ppStacks` 上移成立（`1:9 2:4 3:1` → `1:6 2:1 3:3`），但 selection 五格全负（−41…−63）且 `reference-101` 中位为负，两个参数留 `0`。
 - [x] **T4.5 负结果归档**：每条被否的基因写进 `negative-results.md`。
   验收：文件里每条都有配对读数、三集变化与日期。

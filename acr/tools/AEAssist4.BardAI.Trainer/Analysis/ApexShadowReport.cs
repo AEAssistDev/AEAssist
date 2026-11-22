@@ -43,7 +43,7 @@ internal sealed class ApexShadowReport
     /// <summary>判定。</summary>
     public required ApexShadowVerdictRow Verdict { get; init; }
 
-    /// <summary>口径与代差说明。</summary>
+    /// <summary>口径说明。</summary>
     public required string[] Notes { get; init; }
 }
 

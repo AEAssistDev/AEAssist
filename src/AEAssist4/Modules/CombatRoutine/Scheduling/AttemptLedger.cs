@@ -3,12 +3,12 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine;
 
-// attempt 状态迁移回调：ledger 更新完 attempt 状态后调用（index 指向刚更新的 attempt）。
+// attempt 状态变化回调：ledger 更新完 attempt 状态后调用（index 指向刚更新的 attempt）。
 // 宿主编排层在此挂优先级请求绑定结算、警告日志、执行历史与事件投递。
 internal delegate void AttemptTransitioned(int index, ActionAttemptState state, ContractErrorCode evidence);
 
 // attempt ledger：进行中/已结束 attempt 的有界列表、事件关联（确定性 FIFO 匹配 + 批内去重）、超时结算与执行历史。
-// 只做记账；迁移副作用（请求历史/投递/警告）由 onTransitioned 回调的编排层负责。
+// 只做记账；状态变化的副作用（请求历史/投递/警告）由 onTransitioned 回调的编排层负责。
 internal sealed class AttemptLedger
 {
     private readonly List<ActionAttempt> _attempts = [];
@@ -53,7 +53,7 @@ internal sealed class AttemptLedger
     }
 
     // 消费事件批：仅 epoch、提交边界、actor、实际身份兼容且双方 target 相同的 Submitted attempt 被确认/拒绝；
-    // 一个事件最多完成一个 attempt，重复 batch event 不产生第二次迁移；未匹配事件记录 External。
+    // 一个事件最多完成一个 attempt，重复 batch event 不产生第二次状态变化；未匹配事件记录 External。
     public void Correlate(CombatEventBatch batch, long epoch, AttemptTransitioned onTransitioned)
     {
         foreach (var item in batch.Events.Span)

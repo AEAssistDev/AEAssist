@@ -1,6 +1,6 @@
 ---
 name: aeassist-refactor
-description: 对 AEAssist4 的 C# 代码做「删减 + 工程规范重构」时使用——引用/可达性统计找死代码，保真抽取真复用成员，不动点迭代删除，同步文档网与 AGENTS.md，精简注释，最后跑完整构建与发布门禁。适用于单个 ACR 包、训练器或全仓一视同仁的删减。
+description: 对 AEAssist4 的 C# 代码做「删减 + 工程规范重构」时使用——引用/可达性统计找死代码，保真抽取真复用成员，不动点迭代删除，同步文档与 AGENTS.md，精简注释，最后跑完整构建与发布门禁。适用于单个 ACR 包、训练器或全仓一视同仁的删减。
 ---
 
 # AEAssist4 C# 删减重构指导
@@ -90,19 +90,11 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 
 父节点被删后，原本被判 KEEP 的假阳性会自然浮出（例：删掉 `PickSecondaryTarget` 后 `BardTarget.IsAttackable` 才变成真死代码）。**迭代到候选为 0（或只剩明确保护的入口/扩展方法宿主）**，每轮都构建。删错随时 `git checkout -- <path>` 或 `git show HEAD:<path>` 找回。
 
-## 6. 同步文档网（红了只有一种解释：代码改了文档没改）
-
-五张网在 `test/AEAssist4.CombatRoutine.Tests/DocsNets/`：
-
-| 网 | 判据 | 删代码后要做什么 |
-|---|---|---|
-| `DocReferenceTests` | `` `<path>.<ext>:<line>` `` 引用文件存在、行号不越界；软项（CI 用 `DOC_REFERENCE_SOFT=1` 转硬）要求标识符落在标称行 ±15 行内 | 删文件后扫 docs/openspec 里指向已删文件名的引用；**散文提及不算硬引用**，但引用了已删命令/类型名的现役文档要改 |
-| `TermGlossaryTests` | 禁用旧用词清单在 `docs/conventions/comments-and-i18n.md` | 不动术语表 |
-| `SpecLanguageTests` | `openspec/specs/` 散文汉字占比 ≥0.6、Purpose ≥50 字符 | 一般不触发 |
-| `AgentsTypeInventoryTests` | **只扫 `src/` 下自带 `AGENTS.md` 的目录**，要求该目录 `.cs` 里每个顶层类型名在 `AGENTS.md` 正文出现 | 删 `src/` 下类型必须同步该目录 `AGENTS.md`；删 `tools/` 下文件不触发 |
-| `DirectoryNavigationTests` | 只要求 `test/AEAssist4.CombatRoutine.Tests` 每个含直属 `.cs` 的子目录被最近祖先 `AGENTS.md` 点名；有扫描面自检下限，别删断言 | 删空测试子目录后从 AGENTS.md 目录表移除对应行 |
+## 6. 同步文档与 `AGENTS.md`（没有机械网，改完自己扫）
 
 另外必查：目标工程的 `AGENTS.md` 目录表（删掉的目录行、已下线命令描述）、`docs/ai-acr/README.md` 索引、`negative-results.md` / `oracle.md` / `prefix-replay.md` / `window-hold-plan.md` 里指向已删实现的句子、`readings.md` 里记录的 `Program.cs` 行数、文档里提到的改名前后类型名（如 `TwoLayerRoutineHost` → `RoutineHost`、`TwoLayerReplicaRunner` → `ScenarioRunner`、`eval two-layer` → `eval scenario`）。
+
+改完 grep 一遍被删的类型名、文件路径与命令：活树里不该再有指向它们的条目。`AGENTS.md`、目录表与文档对不上不会报错，只能自己扫。
 
 **历史归档文档不删**，加一句「该方向已关闭，命令与实现均已下线」即可；`readings.md` 里明确标为「历史读数、命令已删」的记录保留不改。
 
@@ -130,10 +122,8 @@ dotnet build AEAssist4.sln -c Experimental -p:Platform=x64   # CI 最后一步
 本机 `dotnet test` 起不来 testhost（`System.ComponentModel.Win32Exception (5): 拒绝访问。`），绕法：先把 `$env:TEMP`/`$env:TMP` 指到 `.tmp\ae4test`，再直接跑 exe：
 
 ```powershell
-$env:DOC_REFERENCE_SOFT="1"
 test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.exe -noColor
 test/AEAssist4.CombatRoutine.Fidelity/bin/x64/Release/AEAssist4.CombatRoutine.Fidelity.exe -noColor
-test/AEAssist4.Analyzers.Tests/bin/x64/Release/AEAssist4.Analyzers.Tests.exe -noColor
 dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
 ```
 
@@ -152,9 +142,9 @@ dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
 - 引用数低 ≠ 死代码：嵌套 DTO、扩展方法宿主、反射入口都只出现一次却必须保留；**编译器是最终 oracle**。扩展方法按成员名调用，类型名可以全仓零命中（见第 2 节第 3 条），删前必须按成员名反查一次。
 - 整条研究链常与生产共用几个常量/工具，直接删整目录会 `CS0246` / `CS1061` 一片；**先抽取再删**。
 - 两套同名 RNG/bootstrap 口径不可合并，会静默改行为读数。
-- 删 `src/` 下类型不同步 `AGENTS.md` 会挂 `AgentsTypeInventoryTests`；删空测试子目录不同步目录表会挂 `DirectoryNavigationTests`。
+- 删 `src/` 下类型或测试子目录，不同步 `AGENTS.md` 与目录表不会报错，只能自己扫一遍。
 - 文档里的 `路径:行号` 硬引用要单独扫；散文提及不会红但会误导读者。
-- **冻结行号**：docs 里以 `` `<path>.cs:NN` `` 引用的文件（本仓 45 个），注释精简时总行数必须不变（只做同行文字替换或整份跳过），否则 `DocReferenceTests` 硬项行号越界、软项标识符 ±15 行落空。扫描器要同时收 `` `File.cs:NN` `` 裸文件名与同行裸 `` `:NN` ``。
+- **冻结行号**：docs 里以 `` `<path>.cs:NN` `` 引用的文件（本仓 45 个），注释精简时总行数尽量不变（只做同行文字替换或整份跳过）；行号漂了不会报错，但读者按图索骥会找错地方。扫描器要同时收 `` `File.cs:NN` `` 裸文件名与同行裸 `` `:NN` ``。
 - PowerShell here-string 内联 Python 会被引号解析破坏（`print("==",tag,"==")` → `print(==,tag,==)`），多行脚本一律先写文件。
 - `.dsh/codemap/index.json` 的 `files` 是 dict（path → 信息），不是 list。
 - 别把「历史归档」文档当死文档删：负结果结论是下一次不再踩坑的唯一依据。
@@ -166,7 +156,7 @@ dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
 - **先提交**已完成的部分（用户明确要求「先把本地的东西提交了」再并行），工作树干净后再派发。
 - 共享简报写死硬禁令：**禁 build/test**（并发互踩 `Output/`/`obj/`/`bin/`）、**禁 `mcp__codemap__codemap op=index`**（并发写索引）、**禁任何 git 写操作**、禁改 `docs/`/`openspec/`/`.github/`/根级/`*.csproj`、禁新建 `.cs`；只允许改 SCOPE 内 `AGENTS.md`。
 - **主次分明**：主任务是精简注释，删文件只允许 1 个 Agent 做（其余只报告不删）；带 `[Fact]`/`[Theory]`/断言特性的方法一律不删（xUnit 反射发现，词法统计会把它们全判成死码）。给出每 SCOPE 的冻结文件清单、严口径命中、成员死码候选、已确认假阳性。
-- **术语门禁预警**：`TermGlossaryTests` 扫 `docs|src|test|openspec|.github` 的 `.cs`/`.md` 注释，改写注释时别写下禁用词；纯删除不会引入违规，`tools/` 不在扫描面。
+- **术语表预警**：禁用词清单在 `docs/conventions/comments-and-i18n.md`，改写注释时照那份表核对，别把裁掉的旧用词写回来；没有测试会拦，`tools/` 不在清单的范围内。
 - 每个 Agent 用 `.tmp/refactor/agentN/` 放临时脚本；汇报固定格式（SCOPE / DELETED / MODIFIED / KEPT-BUT-SUSPICIOUS / CROSS-SCOPE DANGLING REFS / SELF-CHECK）。**给「控制规模、务必收尾」的硬话**：大 SCOPE 首跑容易跑到一半失败且不留收尾消息。
 - 主 Agent 收尾必做：①全仓 `dotnet build`（抓扩展方法漏网）②`verify_after.py` 式六项只读核查（删除/引用/cref/冻结行号/编码/文档散文）③禁用词新增行扫描 ④完整 Release 门禁 ⑤一次提交。
 

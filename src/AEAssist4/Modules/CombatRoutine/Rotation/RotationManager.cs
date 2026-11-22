@@ -173,7 +173,7 @@ public sealed class RotationManager : IDisposable
     // 注销翻译表和聊天指令 → 释放 package root → Unload），再从磁盘读新 DLL。
     //
     // 两段的顺序不能反：旧会话是按**名字**反注册翻译 overlay 和聊天指令的，一旦它晚于新会话
-    // 注册才关，就会把新会话刚装上的同名资源一起删掉——make-before-break 正是这样把新包
+    // 注册才关，就会把新会话刚装上的同名资源一起抹掉——make-before-break 正是这样把新包
     // 的翻译整片抹掉的。先关完再建，这个冲突才从根上不存在。
     //
     // 返回 true 表示这一次确实加载成功了。
@@ -222,7 +222,7 @@ public sealed class RotationManager : IDisposable
         PackageAssemblyLoadContext? context = null;
         var sessionRegistered = false;
         // entry / hostAbilities 必须声明在 try 外面：注册进 registry 的那个清理闭包要在注册那一刻
-        // 就捕获它们。原来的写法把 entry 放在 `is not IRoutinePackage entry` 的模式变量里，作用域
+        // 就捕获它们。若把 entry 放在 `is not IRoutinePackage entry` 的模式变量里，作用域
         // 困在 try 内，于是"Start 调过了但 Stop 没调"——失败清理会漏掉 Stop/Dispose/翻译注销。
         IRoutinePackage? entry = null;
         CombatRoutineHostAbilitiesFacade? hostAbilities = null;
@@ -308,7 +308,7 @@ public sealed class RotationManager : IDisposable
                 var rotation = entry.CreateRotation(definition.RotationId);
                 if (rotation == null)
                     throw new CandidateException(PackageResultReason.InvalidDefinition);
-                // v5：Freeze 现在校验跨引用（hotkey→binding、timeline→mutation/variable）与每个声明的 handler 非空；
+                // Freeze 校验跨引用（hotkey→binding、timeline→mutation/variable）与每个声明的 handler 非空；
                 // 任一失败抛 InvalidOperationException，这里统一映射为 InvalidDefinition 整目录回滚。
                 FrozenRotation frozen;
                 try { frozen = rotation.Freeze(); }
@@ -413,7 +413,7 @@ public sealed class RotationManager : IDisposable
 
     private PackageCallbackMap RegisterCallbacks(PackageSessionKey sessionKey, FrozenRotation rotation)
     {
-        // v5 delegate-first：每个 resolver key / command name / plan key 各注册一个 cell；
+        // delegate-first：每个 resolver key / command name / plan key 各注册一个 cell；
         // 三个生命周期时机各一个 cell（作者没声明的时机就是 null），execution-event 仍是单 cell。
         // 所有 cell 的 owner 是本 session。
         var resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal);
@@ -610,7 +610,7 @@ public sealed class RotationManager : IDisposable
             CloseSession(session);
     }
     // 追加一条诊断记录：构造一份新的、整体换上去（见 `_records` 的注释）。
-    // 容量与"挤掉最旧的"语义与就地改那版逐字一致：上限 200，满了丢最旧的。
+    // 容量与"挤掉最旧的"语义：上限 200，满了丢最旧的；与"整体替换、不就地改"的发布方式配套。
     private void AddRecord(string folder, string path, string? assembly, RotationLoadState state, string message, PackageSessionKey sessionKey, PackageResultReason reason)
     {
         var records = Volatile.Read(ref _records);

@@ -258,7 +258,7 @@
 | `idle-aligned` 的无参考兜底 | untested（阈值） | 「到下一个爆发窗起点的等待」不在采样面里；A6 有参考集后改用 `R` |
 | `abc-uptime` 的参考侧 | untested（掩码） | 用玩家自己的 GCD 间隔反推有效复唱是自指（稳定 3.4 s 一发也读 1.0）；要重建得先有技能速度 / 加速模型（C 阶段）。线上侧不受影响 |
 | 多目标轴的 DoT 刷新判定 | approximate | 帧行只带**当前目标**的两条 DoT 剩余，不带目标身份；换当前目标造成的剩余抬升会被当成刷新。v1 的 `eval kpi` 默认四场都是单目标；多目标轴（C 阶段）之前不拿它判红。参考侧的帧只跟"施加次数最多的那个 boss"（主目标），见「参考侧输入（A5）」 |
-| 参考侧（FFLogs）读数 | 已接 | A5：v2 事件 + 重放铺同一 `KpiInput` 形状、调同一个计算器。参考侧拿不到的事实逐条掩码成 `untested`（见下节），不补 0 |
+| 参考侧（FFLogs）读数 | 已接 | A5：v2 事件 + 重放铺同一 `BardKpiInput` 形状、调同一个计算器。参考侧拿不到的事实逐条掩码成 `untested`（见下节），不补 0 |
 
 **未测的写法**：`status = "untested"`，`value = null`，`detail` 写原因。**不许写 0**，也不许把近似值标成 measured。
 
@@ -321,7 +321,7 @@
 1. **不进目标**：任何 KPI 值都不参与 `ObjectiveValue`、搜索、候选门或训练。KPI 只做门与审计。
 2. **未测不补零**：`untested` 的价值在于它说「这条现在不能判」；补 0 会让门静默放行。
 3. **同 seed 两次采样逐位相同**：世界无随机、采样无墙钟、帧按时间排序。
-4. **参考侧同一计算器**：参考侧从 FFLogs v2 事件 + 重放重建同一个 `KpiInput`，调用同一个 `BardKpiCalculator`；参考侧的复唱/充能是重放近似，报告里标 `approximate`，不用线上值顶替。拿不到的事实掩码成 `untested`（见「参考侧输入（A5）」），不补 0。
+4. **参考侧同一计算器**：参考侧从 FFLogs v2 事件 + 重放重建同一个 `BardKpiInput`，调用同一个 `BardKpiCalculator`；参考侧的复唱/充能是重放近似，报告里标 `approximate`，不用线上值顶替。拿不到的事实掩码成 `untested`（见「参考侧输入（A5）」），不补 0。
 5. **门槛不在这里**：相对门槛 `R`（每副本、每指标、样本数、日期）由 A6 落 `artifacts/reports/kpi/thresholds-<version>.json`（一份文件含三个副本）并镜像进 `config/thresholds-<version>.json`，字段与规则见 [brd-thresholds-v1.md](brd-thresholds-v1.md)；本文只定义指标与方向。
 6. **口径改动要升版本**：分母、窗口、加权方式任一项变化 = `brd-kpi-v2`，旧读数保留并标旧版本。
 

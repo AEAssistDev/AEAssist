@@ -53,7 +53,8 @@ public sealed record OverlayLayout(
 // 渲染器与设置页只读这里的常量——同一个区间写第二遍就必然写歪一次。
 internal static class OverlayLayoutLimits
 {
-    // 载荷格式当前版本。旧版本多余字段反序列化时忽略。
+    // 载荷格式版本，写入时取这个常量；读取端不校验它。反序列化**不忽略**多余字段
+    // （`UnmappedMemberHandling.Disallow`），字段对不上的文件按损坏处理，回退备份或默认值。
     internal const int SchemaVersion = 2;
 
     // 每行个数的区间。

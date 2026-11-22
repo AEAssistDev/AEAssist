@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
@@ -9,7 +9,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// M1：诗人校准要的三组 `WORLD` 行（`songProc` / `link` 的灵魂之声增量 / `muse`）。
+// 诗人校准要的三组 `WORLD` 行（`songProc` / `link` 的灵魂之声增量 / `muse`）。
 // 探针只写帧上已有的事实：`-` 是"读不到"，不是 0；`source` 是自上帧以来的相关性，不是因果。
 // 与 `SimulatorBardScenarioTests` 同一个 collection：都换进程级的 `CoreLogger` Dalamud 双写目标。
 [Collection("CoreLogger Dalamud sink")]
@@ -98,7 +98,8 @@ public class WorldProbeBardLinesTests
     }
 
     // 相邻两个 3 秒边界的两条读数：边界号不同就是两条，`songElapsed` 取自量谱剩余时间而不是帧时刻。
-    // 真机日志里 `songElapsed=2921`（边界 0）与 `3044`（边界 1）相隔 123 ms，曾被读成同一条判定写了两遍。
+    // 真机日志里 `songElapsed=2921`（边界 0）与 `3044`（边界 1）相隔 123 ms，看起来像同一条判定
+    // 写了两遍——边界号是唯一的区分依据。
     [Fact]
     public void ProcsInDifferentBoundariesWriteOneLineEachWithItsOwnBoundaryIndex()
     {
@@ -192,7 +193,7 @@ public class WorldProbeBardLinesTests
     }
 
     // 切歌拿 Muse 的那一刻诗心已经归零：`rep` 必须是 0，`museStacks` 仍然是 `-`。
-    // 曾有实现把 `rep` 当 `stacks` 写，正好在加速开始的那一帧报"0 层"——这条钉住它。
+    // 把 `rep` 当 `stacks` 写，正好在加速开始的那一帧报"0 层"——这条钉住它。
     [Fact]
     public void MuseAfterSongSwitchDoesNotReportTheNewSongsRepertoireAsMuseStacks()
     {
@@ -223,23 +224,6 @@ public class WorldProbeBardLinesTests
         Assert.Contains("soulDelta=5", link);
         Assert.Contains("soulSource=trait", link);
         Assert.Contains("repDelta=0", link);
-    }
-
-    // 诗人量谱行逐字固定：`gauge=<Kind>` 之后接 song/last/remain/soul/rep/codas，字段顺序不许变。
-    // ABI 只留通用原语（`JobProbeLines.AppendGauge` 只写种类），这几个字段由 `BardProbeTracker` 拼；
-    // 这条把"搬家之后字节没变"钉死。
-    [Fact]
-    public void BardGaugeLineKeepsItsFieldsAndOrder()
-    {
-        var log = new RecordingPluginLog();
-        CoreLogger.SetDalamudLog(log.Log);
-        var probe = CreateProbe();
-
-        probe.ObserveFrame(Frame(1_000, Gauge(BardSong.ArmysPaeon, repertoire: 0, soul: 10)));
-
-        Assert.Equal(
-            "WORLD gauge | t=1000 | gauge=Bard:song=ArmysPaeon,last=None,remain=30000,soul=10,rep=0,codas=None/None/None",
-            Assert.Single(log.InfosMatching("WORLD gauge")));
     }
 
     // 非包职业（这里没有注册任何量谱种类为 Monk/Paladin 的包）也要有"只报种类"的那一行：

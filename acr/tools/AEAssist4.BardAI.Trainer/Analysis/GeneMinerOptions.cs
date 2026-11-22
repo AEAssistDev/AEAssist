@@ -3,7 +3,7 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze gene-miner` 的参数面：门槛、模式条数上限、候选上限、账本回放口径、视野对照档、
+/// `analyze gene-miner` 的参数面：门槛、模式条数上限、候选上限、ledger 回放口径、视野对照档、
 /// 诊断档条数、扰动种子与报告落点。
 ///
 /// <para>
@@ -24,7 +24,7 @@ internal sealed class GeneMinerOptions
     /// <summary>主回放的视野长度（与 `analyze priority-model` 的默认同一档）。</summary>
     public const int MainHorizon = 8;
 
-    /// <summary>研究门：这条命令会跑账本回放 + 每个候选六场配对，没有它不许跑。</summary>
+    /// <summary>研究门：这条命令会跑 ledger 回放 + 每个候选六场配对，没有它不许跑。</summary>
     public bool AllowResearch { get; set; }
 
     /// <summary>支持度门（可评条目数）。</summary>
@@ -48,7 +48,7 @@ internal sealed class GeneMinerOptions
     /// <summary>配对时的扰动种子；null = 关（与评估路径同口径）。</summary>
     public int? PerturbSeed { get; set; }
 
-    /// <summary>账本回放用哪个参考集。</summary>
+    /// <summary>ledger 回放用哪个参考集。</summary>
     public string Set { get; set; } = "reference-101";
 
     /// <summary>集里第几条副本（按 Rank，1 起）。</summary>
@@ -76,8 +76,8 @@ internal sealed class GeneMinerOptions
     }
 
     /// <summary>
-    /// 账本回放的参数：车道固定 `Gcd+Ogcd`（只有这一档记账），续打固定 1（主判据那一档）。
-    /// 关掉 beam 续打那一次回放只是为了省一遍世界——它不改主账本一条读数。
+    /// ledger 回放的参数：车道固定 `Gcd+Ogcd`（只有这一档记账），续打固定 1（主判据那一档）。
+    /// 关掉 beam 续打那一次回放只是为了省一遍世界——它不改主 ledger 一条读数。
     /// </summary>
     /// <param name="horizon">视野长度（默认主视野 8）。</param>
     public PriorityModelOptions ToPriorityModelOptions(int horizon = MainHorizon) => new()

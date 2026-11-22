@@ -36,7 +36,7 @@ public static class BardDamageModel
     private const float PotionMultiplier = 1.10f;
 
     // 夹取上下界：世界的表加起来最高是 1.15 × 1.06 × 1.15 × 1.10 ≈ 1.542，2.0 只用来兜住
-    // "以后技能表加了新 buff"这类改动，不让倍率无界放大。
+    // 技能表加新 buff 的情形，不让倍率无界放大。
     private const float LowerBound = 1f;
     private const float UpperBound = 2f;
 

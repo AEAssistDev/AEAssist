@@ -41,7 +41,7 @@
 - **THEN** 状态与计数不变，并记录一条有界的重复终态原因
 
 #### Scenario: rotation 重载时关闭作者侧特性
-- **WHEN** 活动的 RotationSession 被替换
+- **WHEN** 活动的 rotation 会话被替换
 - **THEN** 诊断记录 revoke/drain/request 与 plan 的取消/sampler 更换/ID 清理，同时保留有界的生命周期历史
 
 ### Requirement: 诊断失败不破坏调度

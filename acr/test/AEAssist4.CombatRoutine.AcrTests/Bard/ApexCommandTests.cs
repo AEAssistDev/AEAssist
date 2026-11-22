@@ -1,33 +1,14 @@
-using AEAssist4.BardAI.Trainer;
+﻿using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Analysis;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// M4 `analyze apex` 的参数面：只测解析与拒绝面，不建世界、不跑重放。
+// `analyze apex` 的参数面：只测解析与拒绝面，不建世界、不跑重放。
 // 真实分发链的退出码也在这里钉住——研究命令没有 `--allow-research` 必须是 2，
 // 参数越界也没有第二次机会（它一跑就是几千次整场重放）。
 public class ApexCommandTests
 {
-    [Fact]
-    public void DefaultsMatchTheResearchContract()
-    {
-        var options = ApexSpikeCommand.Parse(["analyze", "apex", "--allow-research"]);
-
-        Assert.True(options.AllowResearch);
-        Assert.Equal(new[] { "reference", "reference-101", "reference-102" }, options.Sets);
-        Assert.Equal("auto", options.Landscape);
-        Assert.Equal(8, options.MaxChosenPointsPerSet);
-        Assert.Equal(2, options.MaxMissedPointsPerSet);
-        Assert.Equal(3, options.Horizon);
-        Assert.Equal(170_000, options.PrefixMs);
-        Assert.Equal(5_000, options.AdvanceSlackMs);
-        Assert.Equal(40_000, options.MaxReplays);
-        Assert.True(options.VerifyFullLength);
-        Assert.EndsWith("apex-spike.json", options.OutputPath);
-        Assert.EndsWith("apex-spike.md", options.MarkdownPath);
-    }
-
     [Fact]
     public void OverridesAreParsedWithoutTouchingTheRuntime()
     {

@@ -5,12 +5,10 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 // 参考序列的 target 分类（`FflogsSequenceImporter.ClassifyTarget`）。
 //
-// 存在的理由：日志的 `party` 档分不出第二 boss 与小怪，曾是双目标重放的前置问题。
-// 但 `actors.json` 里本来就带 `subType == "Boss"`，数据层面分得出来，
-// 缺的只是把这份清单接进分类器。
+// 日志的 `party` 档分不出第二 boss 与小怪，`actors.json` 里的 `subType == "Boss"` 分得出，
+// 分类器按它把目标判成 boss / boss2 / add。
 //
-// 这一组测试钉的是分类器本身（含 null 回退），不是"下游有没有用它"；
-// 到重放侧真的按 boss2 选目标之前，它不改变任何已冻结的读数。
+// 这一组测试只钉分类器本身（含 null 回退），不碰重放侧怎么用这份分类。
 public sealed class TargetClassificationTests
 {
     private static readonly int Bard = (int)JobIds.Current.Actor("targetClassification", "bard");

@@ -37,8 +37,8 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// <b>为什么表在代码里而不是在事实表里</b>：与 <see cref="BardHitScalings"/> 同一个理由——
 /// <c>facts.json</c> 的导出器只导 `Potency/RecastMs/Charges/.../ConsumedStatuses`，不含分段；
 /// 把分段塞进事实表要改导出器、codegen 模板、生成产物与 `factsHash`，代价不划算。
-/// 这里按"内核侧规则 + 世界侧对账"的方式写，由 <c>BardPotencyScalingParityTests</c> 钉住
-/// 两边一致：哪一侧漂了，那条测试先红。
+/// 这里按"内核侧规则 + 世界侧对账"的方式写，两侧的档位表
+/// 必须逐位一致。
 /// </para>
 /// </summary>
 public static class BardPotencyScalings
@@ -83,7 +83,7 @@ public static class BardPotencyScalings
     /// 投影里都是"读不到则未知"，但"未知"在这里**不等于**"值为 0"会给奖励 NaN 传染整条
     /// 路径；奖励模型对真正未知的量有明确的 NaN 纪律（见 <c>BardRewardModel</c> 的注释），
     /// 而档位是一个**下界近似**：退回基础档至少不会让一发动作变成"无价值"。
-    /// 这个取舍写在 <c>BardPotencyScalingParityTests</c> 里，由它钉住"未声明档位的动作恒等于基础档"。
+    /// 这个取舍的判据是"未声明档位的动作恒等于基础档"。
     /// </para>
     /// </summary>
     public static float PotencyOf(in PlannerState state, int actionId, float basePotency)

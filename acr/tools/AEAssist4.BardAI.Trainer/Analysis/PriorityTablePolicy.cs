@@ -4,10 +4,10 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// S3 的表策略：每个决策点按当帧真实投影状态算桶，再从表里取"当帧真的可选"的第一条。
+/// 表策略：每个决策点按当帧真实投影状态算桶，再从表里取"当帧真的可选"的第一条。
 ///
 /// <para>
-/// 与 <see cref="PriorityStatePolicy"/> 的差别只在表的来源：那个的表是从 S2 前瞻模型的求解轨迹投影出来的，
+/// 与 <see cref="PriorityStatePolicy"/> 的差别只在表的来源：那个的表是从前瞻模型的求解轨迹投影出来的，
 /// 这个的表是用**模拟器当裁判**爬山学出来的。执行语义完全相同——所以"表好不好"与"表能不能执行"分得开：
 /// 任何一次退回都会计数（桶缺失 / 候选里没有），<see cref="PriorityTableEvaluator"/> 每次重放后把
 /// <see cref="Gcd"/> 与 <see cref="Ogcd"/> 的计数抄进 <see cref="PriorityReplayStats"/>，报告据此印出

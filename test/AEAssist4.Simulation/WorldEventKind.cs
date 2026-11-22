@@ -2,8 +2,8 @@ namespace AEAssist4.Simulation;
 
 // 世界事件种类。序号即同一时刻的消费顺序：值是全序里的第二段（见 `WorldEventQueue.Compare`）。
 //
-// 为什么不复用 `AEAssist4.CombatRoutine.Ai.Planning.PlanEventOrder`：那一份是 planner 的 ABI 契约
-// （`ContractsSurface` 基线 + 边界测试），而这里有一半事件（排队窗口、诗心判定、时间轴边、死亡）
+// 为什么不复用 `AEAssist4.CombatRoutine.Ai.Planning.PlanEventOrder`：那一份是 planner 事件的全序，
+// 而这里有一半事件（排队窗口、诗心判定、时间轴边、死亡）
 // 在那边没有语义位置。两边共用的只是"按 (时刻, 种类序, 来源序号) 排"这个形状。
 public enum WorldEventKind : byte
 {

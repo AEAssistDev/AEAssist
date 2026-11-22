@@ -5,7 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 复活后要不要把没交的开关保持到下一窗：判据是"补交能叠多久 vs 会漂多久"这三个数字的比较。
-// 三个采样点取自 design §6 的表：窗内剩 15 秒（补交）、窗内剩 3 秒（保持）、窗前 10 秒（保持/防御分支）。
+// 三个采样点是三条判据的边界：窗内剩 15 秒（补交）、窗内剩 3 秒（保持）、窗前 10 秒（保持/防御分支）。
 public sealed class RecoveryBurstHoldTests
 {
     private const long WindowStartMs = 3_200;
@@ -17,14 +17,14 @@ public sealed class RecoveryBurstHoldTests
     [Fact]
     public void WindowStillOpenWithMoreBehindThanAheadReleasesImmediately()
     {
-        // 复活在 12 秒：窗还剩 11.2 秒、已经漂掉 8.8 秒 ⇒ 补交拿回来的更多，立刻补交。
+        // 复活在 12 秒：窗还剩 11.2 秒、窗头已经过去 8.8 秒 ⇒ 补交拿回来的更多，立刻补交。
         Assert.False(Hold(nowMs: 12_000));
     }
 
     [Fact]
     public void WindowStillOpenWithLessAheadThanBehindHoldsUntilTheNextWindow()
     {
-        // 复活在 18 秒：窗只剩 5.2 秒、已经漂掉 14.8 秒 ⇒ 补上去盖不住什么，保持到下一窗。
+        // 复活在 18 秒：窗只剩 5.2 秒、窗头已经过去 14.8 秒 ⇒ 补上去盖不住什么，保持到下一窗。
         Assert.True(Hold(nowMs: 18_000));
     }
 

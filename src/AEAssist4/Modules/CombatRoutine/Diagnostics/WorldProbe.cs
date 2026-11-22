@@ -625,8 +625,8 @@ public sealed class WorldProbe : IWorldProbe
         return _tracker;
     }
 
-    // 职业无关的量谱行：首帧、或量谱种类变化时写一行 `gauge=<Kind>`（无包也写——这是 P2 之前的旧行为，
-    // "其余职业只报种类"那一行不能因为包体系缺席就整体消失）。职业专属字段（诗人的 song/last/…）
+    // 职业无关的量谱行：首帧、或量谱种类变化时写一行 `gauge=<Kind>`。无包也写：
+    // "其余职业只报种类"那一行不能因为包体系缺席就整体消失。职业专属字段（诗人的 song/last/…）
     // 由包 tracker 写；本帧 tracker 已经发过 `gauge` 行时不再补，否则同一帧会出现两行。
     private void EmitGaugeKindLine(in CombatFrame frame, long now)
     {

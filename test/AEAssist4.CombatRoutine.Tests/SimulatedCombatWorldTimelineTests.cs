@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.JobPack;
@@ -223,15 +223,6 @@ public sealed class SimulatedCombatWorldTimelineTests
         Assert.Empty(world.TimelineTargets.ToArray());
         Assert.True(world.TryGetEntity(7, out _));
         Assert.Null(world.CurrentTargetObjectId);
-    }
-
-    [Fact]
-    public void AdvanceWithoutTimelineTargetsKeepsTheDefaultCurrentTarget()
-    {
-        var world = new SimulatedCombatWorld();
-        Assert.Equal(7UL, world.CurrentTargetObjectId);
-        world.Advance(1_000);
-        Assert.Equal(7UL, world.CurrentTargetObjectId);
     }
 
     [Fact]

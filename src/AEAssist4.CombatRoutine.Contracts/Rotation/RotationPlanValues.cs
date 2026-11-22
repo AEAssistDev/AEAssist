@@ -197,7 +197,7 @@ public enum PlanCancellationReason : byte
     CountdownCancelled
 }
 
-/// <summary>plan 状态迁移种类。</summary>
+/// <summary>plan 状态变化种类。</summary>
 public enum PlanTransitionKind : byte
 {
     /// <summary>激活。</summary>
@@ -224,11 +224,11 @@ public enum PlanTransitionKind : byte
     Cancelled
 }
 
-/// <summary>一次 plan 状态迁移记录。</summary>
+/// <summary>一次 plan 状态变化记录。</summary>
 public readonly record struct PlanTransition(
     // 全局递增序号。
     long Sequence,
-    // 迁移时刻毫秒。
+    // 变化时刻毫秒。
     long OccurredAtMs,
     // 激活 id。
     ActivationId ActivationId,
@@ -236,7 +236,7 @@ public readonly record struct PlanTransition(
     string PlanKey,
     // 步骤键。
     string StepKey,
-    // 迁移种类。
+    // 变化种类。
     PlanTransitionKind Kind,
     // 重试计数。
     int RetryCount,
@@ -276,7 +276,7 @@ public readonly record struct PlanActivationSnapshot(
     PlanAbortReason AbortReason,
     // 取消原因。
     PlanCancellationReason CancellationReason,
-    // 历史迁移列表。
+    // 状态变化记录（按发生顺序）。
     IReadOnlyList<PlanTransition> History);
 
 // ─────────────────────────── 命名命令 ───────────────────────────

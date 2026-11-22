@@ -10,10 +10,9 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 /// 只读磁盘、零网络，把 `<report>/f<fight>/{meta,actors,events}` 归一成参考序列。
 ///
 /// <para>
-/// 它替代的是手写下载通道里的那一半：`fflogs-v2-import`（Trainer）既下载又归一，
-/// 那一步既下载又归一，"已有缓存重新归一"因此要经过带下载器的程序集。本工具只做归一，
-/// 判据（kind / target / boss 众数）与 Trainer 侧逐条同源：kind 来自 facts.json（技能表的导出产物），
-/// target 的五档规则与 `FflogsSequenceImporter.ClassifyTarget` 一致。
+/// 本工具只做归一，不下载：缓存已经落盘，重新归一不该依赖带下载器的程序集，
+/// 也就不存在两条各自限流的下载路径。判据（kind / target / boss 众数）与 Trainer 侧逐条同源：
+/// kind 来自 facts.json（技能表的导出产物），target 的五档规则与 `FflogsSequenceImporter.ClassifyTarget` 一致。
 /// </para>
 /// <para>
 /// 不含：停手窗口（`downtimeWindows` 写空数组，与 v2 通道同口径）、aDPS/rDPS/名次/版本

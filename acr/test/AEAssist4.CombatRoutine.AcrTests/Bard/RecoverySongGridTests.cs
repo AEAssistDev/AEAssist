@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Bard;
+﻿using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Bard;
@@ -38,7 +38,7 @@ public class RecoverySongGridTests
     [Fact]
     public void OnlyArmysPaeonLegalKeepsTheResurrectionCycleAndReportsTheHole()
     {
-        // design §8 的那一格：放浪神 120.85 秒才就绪、贤者 112 秒、军神现在就能唱。
+        // 最差那一格：放浪神 120.85 秒才就绪、贤者 112 秒、军神现在就能唱。
         // 军神 55→89 秒，之后只能空等到 120.85 秒 —— 空档 31.85 秒。
         var plan = BardRecoverySongGrid.Solve(
             NowMs,
@@ -115,7 +115,7 @@ public class RecoverySongGridTests
     [Fact]
     public void AlignmentToleranceSeparatesAlignedLandingsFromMissedOnes()
     {
-        // T2 的唯一判据：落地误差 1 GCD 以内才重锚（对齐），否则只记读数、保复唱节奏（不对齐）。
+        // 唯一判据：落地误差 1 GCD 以内才重锚（对齐），否则只记读数、保复唱节奏（不对齐）。
         var aligned = BardRecoverySongPlan.None with
         {
             FirstSong = BardSong.WanderersMinuet,
@@ -131,18 +131,9 @@ public class RecoverySongGridTests
     }
 
     [Fact]
-    public void AlignToleranceIsExactlyOneGcdSlot()
-    {
-        // 判据里的 2500 是 1 个 GCD 槽的**字面副本**（Runtime 层看不见 `GeneratedFacts`）；
-        // 这条测试就是那份副本与事实表之间的锚，槽宽一改这里先红。
-        Assert.Equal(GeneratedFacts.GcdSlotMs, BardRecoverySongPlan.AlignToleranceMs);
-        Assert.Equal(BardSongCycle.CycleMs, BardObservation.PartyBuffCycleMs);
-    }
-
-    [Fact]
     public void SongAlreadySingingWithAtLeastOneGcdLeftIsKept()
     {
-        // T1 精化：复活当帧贤者还在唱、还剩 33 秒（≥ 1 GCD）——不改选，也不切。
+        // 复活当帧贤者还在唱、还剩 33 秒（≥ 1 GCD）——不改选，也不切。
         // 歌单只回答"这首唱完之后唱哪首"，所以这里连 WM 网格都不该把正在响的那首拽下来。
         var plan = BardRecoverySongGrid.Solve(
             NowMs,

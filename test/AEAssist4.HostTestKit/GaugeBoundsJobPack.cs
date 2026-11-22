@@ -5,8 +5,8 @@ namespace AEAssist4.HostTestKit;
 
 // 合成钳位包：只提供"量谱字段上界 + 两个字段读数"，用来测宿主的"离谱读数只报不拦"。
 //
-// 上界 4 / 100 就是诗人那两个数曾经写死在宿主里的值。现在它们是包给的（`IJobClient.GaugeBounds`），
-// 宿主不再认识 `Repertoire` / `SoulVoice` 这两个名字——所以测这条链路必须有一个包，本地不引 ACR。
+// 上界 4 / 100 由包自报（`IJobClient.GaugeBounds`）：宿主不认识 `Repertoire` / `SoulVoice`
+// 这两个名字，所以测这条链路必须有一个包，本地不引 ACR。
 // 它不注册进 `JobPackRegistry`：测试自己把它注入 `CombatFramePublisher` 的 resolver，
 // 避免全局注册表在并行测试里互相覆盖。
 public sealed class GaugeBoundsJobPack : IJobPack

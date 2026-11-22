@@ -61,7 +61,7 @@
 - `Window` 子类（`MainWindow` / `ConfigWindow`）必须 `internal sealed` + `[Service]` + `AEAssist4.Framework.Windows`（AEAS0005）；标题固定：`"AEAssist4##MainWindow"`、`"AEAssist4 Settings###ConfigWindow"`，`###` 之后才是窗口 ID。
 - `WindowSystem.Draw()` 进程外永久阻塞（无异常无日志）→ `IWindowHost` 可替换；窗口清单只有 `CoreEntry` 一处。`ConfigWindow` 改动立刻 `_configuration.Save`，调试开关改完当帧 `Start()` / `Stop()`。
 - `RotationOverlayRenderer` 是唯一非 `Window` 的 `[Service]` 渲染器：落盘节流 ≥500ms 且只在框架线程（`OverlayLayoutFlush`），绝不在 `Draw()` 里落盘；`OverlayGrid.Split` 列数至少 1；`Omitted` 静默不画；GCD 复唱与 `ActionId == 0` 不画冷却与充能。
-- `HotkeyIconSkin` 是浮层与面板热键页**共用**的格子外观（图标 + 三张边框图 + 底部键位角标）；它不 `using` 模块命名空间，所以放在这里不越 `FrameworkModuleBoundaryTests` 的边界。新增格子外观改它，不要在两处各画一遍。
+- `HotkeyIconSkin` 是浮层与面板热键页**共用**的格子外观（图标 + 三张边框图 + 底部键位角标）；它不 `using` 模块命名空间，所以放在这里不越过 Framework 与 Modules 的分界。新增格子外观改它，不要在两处各画一遍。
 - 用 `ImRaii` / `ImGuiEx.Primitives` 管 Begin/End（AEAS0009）；构造注入 `Configuration`，不用 `[PluginService]`。
 
 ## Extension

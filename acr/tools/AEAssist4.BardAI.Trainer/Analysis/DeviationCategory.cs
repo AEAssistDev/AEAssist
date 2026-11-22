@@ -18,7 +18,7 @@ internal static class DeviationCategory
     /// <summary>爆发窗内的 GCD 槽。</summary>
     public const string BurstGcd = "burst-gcd";
 
-    /// <summary>DoT 刷新（铁颚 / 毒咬 / 暴风咬）。</summary>
+    /// <summary>DoT 刷新（铁颚 / 烈毒咬箭 / 狂风蚀箭）。</summary>
     public const string DotRefresh = "dot-refresh";
 
     /// <summary>绝峰箭与爆裂箭。</summary>
@@ -33,7 +33,7 @@ internal static class DeviationCategory
     /// <summary>oGCD 编织（碎心箭与 PP 出口的取舍）。</summary>
     public const string OgcdWeave = "ogcd-weave";
 
-    /// <summary>填充 GCD（上下文类别，不属于 M4 的六类小问题）。</summary>
+    /// <summary>填充 GCD（上下文类别，不属于六类小问题）。</summary>
     public const string FillerGcd = "filler-gcd";
 
     /// <summary>报告里的固定行序：先六类小问题，再上下文类别。</summary>

@@ -17,7 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// </summary>
 public class BardPartyWindowPhaseTests
 {
-    // 三档的窗口区间：起点 = N×2500，长度 20 000 不变（设计 §2.1 的规则表）。
+    // 三档的窗口区间：起点 = N×2500，长度 20 000 不变。
     [Theory]
     [InlineData(2L)]
     [InlineData(3L)]

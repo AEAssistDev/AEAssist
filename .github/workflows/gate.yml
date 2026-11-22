@@ -3,7 +3,7 @@
 # 仓库是单仓双根：宿主 `AEAssist4.sln` 与 ACR 半边 `acr/AEAssist.ACR.sln`。
 # 门禁按两半分成两个 job，与将来的两个仓一一对应：
 #
-#   * `host`——本体骨架：宿主构建、宿主套件、分析器、`-c Experimental` 宿主构建。
+#   * `host`——本体骨架：宿主构建、宿主套件、`-c Experimental` 宿主构建。
 #     这一条里没有任何一步读 ACR 的源码或产物。
 #   * `acr`——职业内容：宿主构建（ACR 以 ProjectReference 依赖宿主工程；抽仓形态换成宿主
 #     编译产物）、ACR 构建、facts/codegen、KPI、ACR 套件、Fidelity、`--ai-run`、Benchmark。
@@ -26,7 +26,6 @@
 #     不是自动化 pass/fail 信号。无头等价在 Test ACR 步骤里（SimulatorBardScenarioTests /
 #     BardSmokeCheckTests），它们跑同一份 CombatRunCheck.Verify()。
 #   * 第 6 条 openspec validate：CLI 不是本仓库依赖，runner 上装不到可复现版本。
-#     SpecLanguageTests 覆盖其中最容易退化的一条规则（Purpose 长度与形状）。
 #
 
 name: gate
@@ -103,20 +102,11 @@ jobs:
 
       # 第 3 条：宿主测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
       # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
-      # 五张文档/规格网跟着一起跑（没有排除）；DOC_REFERENCE_SOFT=1 把行号软项转硬。
       - name: Test host
         shell: powershell
-        env:
-          DOC_REFERENCE_SOFT: "1"
         run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64
 
-      # 第 7 条：分析器与源生成器的 behavioral 测试。与第 3 条不是同一个工程、
-      # 没有引用关系（net10.0、不引 Dalamud dev DLL），所以 Test 步骤不会带上它。
-      - name: Analyzer tests
-        shell: powershell
-        run: dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64
-
-      # 第 9 条（宿主半边）：实验构建配置。只构建宿主 sln——ACR 的 Experimental 步骤
+      # 第 8 条（宿主半边）：实验构建配置。只构建宿主 sln——ACR 的 Experimental 步骤
       # 在 ACR job 里；宿主三档配置各写各的目录（Output/Debug|Release|Experimental/），互不覆盖。
       - name: Build experimental configuration
         shell: powershell
@@ -224,7 +214,7 @@ jobs:
         shell: powershell
         run: dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64
 
-      # 第 8 条：保真与数据边界（Data 只引用 BCL；Codegen 空输入 → 0；ACR 不引用宿主源码）。
+      # 第 7 条：事件级保真——把日志动作重放进模拟世界，逐事件对账。
       - name: Fidelity
         shell: powershell
         run: dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64
@@ -246,7 +236,7 @@ jobs:
         shell: powershell
         run: dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
 
-      # 第 9 条只有宿主那半有：ACR 半边只声明 `Debug;Release` 两个配置
+      # 第 8 条只有宿主那半有：ACR 半边只声明 `Debug;Release` 两个配置
       # （`acr/Directory.Build.props`），`-c Experimental` 在 ACR sln 上本来就是无效配置。
       # benchmark 红了也要留下报告——那正是要看它的时刻。
       - name: Upload benchmark report

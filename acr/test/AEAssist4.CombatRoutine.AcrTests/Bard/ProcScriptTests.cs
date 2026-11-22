@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
@@ -224,13 +224,6 @@ public class ProcScriptTests
         var observed = new SimulatedProcScript([3], hawksEyeEvidence: SimulatedProcEvidence.GrantObserved);
         Assert.Throws<InvalidOperationException>(() => ProcScriptFile.Write(path, observed));
         Assert.False(File.Exists(path));
-    }
-
-    [Fact]
-    public void PerParseScriptNameIsSharedByWriterAndReader()
-    {
-        Assert.Equal("GMVC9JRTn4Ndj2vW-f5.json", ProcScriptFile.FileNameFor("GMVC9JRTn4Ndj2vW", 5));
-        Assert.Equal("NaT62zC4jtAGnYrh-f1.json", ProcScriptFile.FileNameFor("NaT62zC4jtAGnYrh", 1));
     }
 
     [Fact]

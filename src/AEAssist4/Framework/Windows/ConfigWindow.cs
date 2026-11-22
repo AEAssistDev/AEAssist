@@ -72,7 +72,7 @@ internal sealed class ConfigWindow : Window
     // 开关改完立刻落盘，**当帧生效**（探针每次调用都重读配置，不需要重启）。
     private void DrawProbeSection()
     {
-        // 旧配置文件可能没有这一段（或被人手改成了 null）：渲染路径不许因此崩，补一份默认值。
+        // 配置文件可能没有这一段（或被人手动改成 null）：渲染路径不许因此崩，补一份默认值。
         _configuration.Probe ??= new ProbeSettings();
         UiLayout.Divider();
         UiText.Label(App.Loc("config.probe_section")); // 世界探针

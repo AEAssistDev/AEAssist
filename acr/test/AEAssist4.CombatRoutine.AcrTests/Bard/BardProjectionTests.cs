@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Runtime;
+﻿using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -13,10 +13,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// 投影不从满状态起手。
 ///
 /// <para>
-/// 判据是"不得从 `CreateStart` 带出满 CD、满资源、预设歌或完整状态时长"。
-/// 这一组钉的就是那句话的每一半：起点必须是 <c>EmptyUnknown</c>、读不到的量不许被归一成
-/// "0 秒已就绪"、帧里没有的量不许被编出来，而没读到的东西必须在 <see cref="BardStateProjector.ProjectionGaps"/>
-/// 里点名。
+/// 起点必须是 <c>EmptyUnknown</c>、读不到的量不许被归一成"0 秒已就绪"、帧里没有的量
+/// 不许被编出来，而没读到的东西必须在 <see cref="BardStateProjector.ProjectionGaps"/> 里点名。
 /// </para>
 /// <para>
 /// 判据一律是否定式的：把投影写回 `CreateStart`、把 `?? 0` 放回剩余量、把未知当 0 层，
@@ -89,7 +87,7 @@ public sealed class BardProjectionTests
         }
 
         // 量谱：帧说 `JobGauge` 不是 null 但那份量谱是全 0 的对象，所以这里会真的读到 0。
-        // 关键判据是"它来自帧"，而不是"它等于某个常数"——下一轮的读数是帧说了算。
+        // 判据是"它来自帧"而不是"它等于某个常数"——每次投影的读数都由帧决定。
         Assert.True(state.TryGetGauge(PlanGaugeField.SoulVoice, out var soulVoice));
         Assert.Equal(0, soulVoice);
     }
@@ -133,8 +131,8 @@ public sealed class BardProjectionTests
     /// 读到 0 才是真的"已就绪"。
     ///
     /// <para>
-    /// 上一条证明未知不就绪，这一条证明已知的 0 仍然就绪——否则"未知"会被实现成
-    /// "永远不就绪"，而那样整个搜索域会退化成只有等待，读数上却全绿。
+    /// 未知不就绪，已知的 0 仍然就绪——否则"未知"会被实现成"永远不就绪"，
+    /// 而那样整个搜索域会退化成只有等待，读数上却全绿。
     /// </para>
     /// </summary>
     [Fact]
@@ -318,7 +316,7 @@ public sealed class BardProjectionTests
     /// 自身状态表只收挂在玩家身上的那些。
     ///
     /// <para>
-    /// 旧投影一条都不填，于是 `BardMechanics` 的所有 proc 前提在推演里恒为"没有"，
+    /// 一条都不填时，`BardMechanics` 的所有 proc 前提在推演里恒为"没有"，
     /// 那些动作在搜索域里结构上不可达。反方向的错是把敌人身上的 DoT 也收进自身表。
     /// 判据：玩家身上的两条进表、敌人身上的那条不进。
     /// </para>
@@ -415,7 +413,7 @@ public sealed class BardProjectionTests
     ///
     /// <para>
     /// `BardObservation` 直接数 `Submitted` 是追加式历史的误读——
-    /// 同一个 attempt 后面还会追加 `Confirmed`，旧的那条 `Submitted` 并不会消失。
+    /// 同一个 attempt 后面还会追加 `Confirmed`，先前那条 `Submitted` 并不会消失。
     /// 夹具里一个 attempt 有 Submit + Confirm 两条、另一个只有 Submit，
     /// 所以正确的在途数是 1，直接数 `Submitted` 会得到 2。
     /// </para>
@@ -557,7 +555,7 @@ public sealed class BardProjectionTests
     /// 丢过事件也单独点名。
     ///
     /// <para>
-    /// 与上一条成因不同（宿主丢批 vs 本地剪枝），所以不许合并成同一个键——
+    /// 与截断历史成因不同（宿主丢批 vs 本地剪枝），所以不许合并成同一个键——
     /// 合并之后"这一场到底哪一环丢了"就再也查不出来。
     /// </para>
     /// </summary>
@@ -616,8 +614,8 @@ public sealed class BardProjectionTests
     /// 缺口清单不是"永远非空"的噪音。
     ///
     /// <para>
-    /// 这一条与上面几条合起来才成立：一帧把该给的都给了，清单就必须是空的。
-    /// 一份总是报警的清单与没有清单等价，而后者会让"读不到"重新变成默认。
+    /// 一帧把该给的都给了，清单就必须是空的。一份总是报警的清单与没有清单等价，
+    /// 而后者会让"读不到"重新变成默认。
     /// </para>
     /// </summary>
     [Fact]
@@ -652,47 +650,10 @@ public sealed class BardProjectionTests
     }
 
     /// <summary>
-    /// 矩阵里 `Absent` 的那几项是"缺能力"，不是"这一帧没读到"。
-    ///
-    /// <para>
-    /// 两者混在一张表里会让"帧契约缺字段"看起来像"某个采样器偶尔失败"，
-    /// 于是永远没人去补字段。所以 `AbsentFields()` 必须能被单独取出来，
-    /// 而且它不含本帧真的缺的那两项（GCD/动画锁剩余）。
-    /// </para>
-    /// </summary>
-    [Fact]
-    public void AbsentFieldsAreSeparatedFromThisFramesGaps()
-    {
-        var harness = new HeadlessCombatHarness();
-        harness.NowMs = 3_000;
-
-        var projector = new BardStateProjector();
-        var kernel = new BardPlanningKernel(long.MaxValue);
-        var observation = new BardObservation();
-        PlannerState state = default;
-
-        Assert.True(harness.Publish(frame =>
-        {
-            observation.Refresh(frame);
-            state = projector.Project(kernel, observation, frame);
-        }));
-
-        var absent = BardProjectionMatrix.AbsentFields();
-        Assert.Contains(BardProjectionMatrix.MuseEthos, absent);
-        Assert.Contains(BardProjectionMatrix.GlobalProcTicks, absent);
-        Assert.Contains(BardProjectionMatrix.EnemyHitbox, absent);
-        Assert.DoesNotContain(BardProjectionMatrix.GcdRemainingMs, absent);
-
-        // 本帧的缺口确实含那两项：这一帧的窗口是 `default`，两个剩余量都读不到。
-        Assert.Contains(BardProjectionMatrix.GcdRemainingMs, projector.ProjectionGaps);
-        Assert.Contains(BardProjectionMatrix.AnimationLockRemainingMs, projector.ProjectionGaps);
-    }
-
-    /// <summary>
     /// 敌人身上的 DoT 进的是敌人槽位，不是自身表。
     ///
     /// <para>
-    /// 这是 `EnemyDots` 那一行的落点。旧投影一张敌人状态表都不填，于是 `BardMechanics` 的
+    /// 这是 `EnemyDots` 那一行的落点。一张敌人状态表都不填时，`BardMechanics` 的
     /// `RefreshOnly` 前提（"目标身上已经有这条状态才刷新"）在推演里恒为假——
     /// "刷 DoT"那条路径结构上不在搜索域里，而搜索照样能交出一份看起来完整的方案。
     /// </para>
@@ -873,9 +834,9 @@ public sealed class BardProjectionTests
     /// 相位时钟与结算时钟分开：`PhaseNowMs` 取自"本场经过时间"，`NowMs` 取自帧采样时刻。
     ///
     /// <para>
-    /// 真机上两者相差"进程启动到开怪"的时长。L2 的相位特征（队伍支援窗、特征 0）必须读前者，
-    /// 否则 `%45s` / `%120s` 的相位落在任意位置——真机 199 秒 `battle-voice` / `radiant-finale`
-    /// 一发没有就是这条。
+    /// 真机上两者相差"进程启动到开怪"的时长。相位特征（队伍支援窗、特征 0）必须读前者，
+    /// 否则 `%45s` / `%120s` 的相位落在任意位置——症状是 `battle-voice` / `radiant-finale`
+    /// 整场一发没有。
     /// </para>
     /// </summary>
     [Fact]

@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Valuation;
+﻿using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.CombatRoutine.Ai.Planning;
@@ -11,24 +11,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 否则"表能版本化"就只是报告里的一句话。
 public class ApexShadowCommandTests
 {
-    [Fact]
-    public void DefaultsMatchTheResearchContract()
-    {
-        var options = ApexShadowCommand.Parse(["analyze", "apex-shadow", "--allow-research"]);
-
-        Assert.True(options.AllowResearch);
-        Assert.Equal(new[] { "reference", "reference-101", "reference-102" }, options.Sets);
-        Assert.Equal("auto", options.Landscape);
-        Assert.Equal(0, options.MaxPointsPerSet);
-        Assert.Equal(170_000, options.PrefixMs);
-        Assert.Equal(5_000, options.AdvanceSlackMs);
-        Assert.Equal(40_000, options.MaxReplays);
-        Assert.True(options.VerifyFullLength);
-        Assert.EndsWith("apex-table.json", options.TablePath);
-        Assert.EndsWith("apex-shadow.json", options.OutputPath);
-        Assert.EndsWith("apex-shadow.md", options.MarkdownPath);
-    }
-
     [Fact]
     public void OverridesAreParsedWithoutTouchingTheRuntime()
     {

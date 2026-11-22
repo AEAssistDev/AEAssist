@@ -144,7 +144,7 @@ for p, a, b in bad_freeze:
 # false "LF -> CRLF" change. The only real corruption is MIXED line endings within
 # one file (some lines CRLF, some bare LF) — that breaks text tooling and is what
 # a careless byte-level rewrite produces. Pure-LF and pure-CRLF are both fine for
-# the build and for DocReferenceTests (line numbers are counted on '\n').
+# the build (doc line numbers are counted on '\n').
 def enc_kind(b: bytes) -> str:
     lone = len(re.findall(rb"(?<!\r)\n", b))
     crlf = b.count(b"\r\n")

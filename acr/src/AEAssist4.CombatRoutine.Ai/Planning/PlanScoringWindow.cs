@@ -10,10 +10,10 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 /// </para>
 ///
 /// <para>
-/// <b>为什么不能只是"不写 `CombatEndMs`"。</b> 试过那条路：`BardRewardModel.TerminalValue`
-/// 在"战斗还会继续"时返回 `NaN`，于是每一个走到视界的末端都读不出分数，搜索连一个 incumbent
-/// 都交不出来（实测 <c>PlanDeadlineSearchTests</c> 与 <c>PlanCheckpointTests</c> 共 10 条红）。
-/// 这个内核**没有 `V(h)` 的估计**（统一 G+V 与"叶子 V 进比较"尚未接线），
+/// <b>为什么不能只是"不写 `CombatEndMs`"。</b> `BardRewardModel.TerminalValue` 在"战斗还会继续"时
+/// 返回 `NaN`，于是每一个走到视界的末端都读不出分数，搜索连一个 incumbent 都交不出来
+/// 任何走到视界末端的路径都会撞上这个 `NaN`，没有例外。
+/// 这个内核**没有 `V(h)` 的估计**（统一 G+V 与"叶子 V 进比较"都还不存在），
 /// 所以它只能在 `h` 处把分数收住，用"累计 + 区间剩余"当**下界**。
 /// </para>
 ///
@@ -30,7 +30,7 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 ///
 /// <para>
 /// 判据刻意用"<c>CombatEndMs</c> 是否已知且 ≤ `h`"而不是"`CombatEndMs == h`"：
-/// 后来的 `PlanOracle.Solve` 会把 `CombatEndMs` 收成 `min(CombatEndMs, h)`，
+/// `PlanOracle.Solve` 会把 `CombatEndMs` 收成 `min(CombatEndMs, h)`，
 /// 若只认相等，第二次经过这里就会把一次真实终局误报成截断。已知值可以来自时间轴的声明总长
 /// （`Inferred`/`Estimated`）：那仍是"这一集到此为止"的声明，只是不是观测到的击杀时刻。
 /// </para>

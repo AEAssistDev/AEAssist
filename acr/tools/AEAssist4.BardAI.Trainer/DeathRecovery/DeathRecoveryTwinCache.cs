@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 孪生的**按轴缓存**（T7 的成本控制）：键 = `(boss, 目标数, 长度, 运气脚本)`。
+/// 孪生的**按轴缓存**（成本控制）：键 = `(boss, 目标数, 长度, 运气脚本)`。
 ///
 /// <para>
 /// 为什么键里没有死亡时刻与死亡窗：孪生就是"把死亡段去掉"的那一场，它本身没有死亡，所以同一
@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <para>
 /// 运气脚本目前只有一份：矩阵里的场景都不显式给 `ProcScript`，全部走
 /// <c>EpisodeScenarios</c> 的默认运气档，所以键里的运气段是常量
-/// <see cref="DefaultLuck"/>——它在那里是为了让"以后换成多档运气"时不必改键的形状。
+/// <see cref="DefaultLuck"/>——把运气放进键里，是为了多档运气共用这一个缓存类时不必改键的形状。
 /// </para>
 /// </summary>
 internal sealed class DeathRecoveryTwinCache

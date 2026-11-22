@@ -19,7 +19,7 @@
 | 读数 | 数据来源 | 定义 |
 |---|---|---|
 | `songLapse` | 歌切换事件 | 每次「上一首到期 → 下一首落地」的毫秒差；按切点分组（`WM→MB`、`MB→AP`、`AP→WM`）
-| `recastMargin` | 切点 due 时刻与该歌「上次施放 + 120 秒」的差 | 正 = 复唱已就绪，负 = 抢在复唱前（会触发 `NoteSkipped`，`BardScheduler.cs:180`）
+| `recastMargin` | 切点 due 时刻与该歌「上次施放 + 120 秒」的差 | 正 = 复唱已就绪，负 = 抢在复唱前（会触发 `NoteSkipped`，`BardScheduler.cs:402`）
 | `dotSnapshot` | DoT 施加/刷新的快照倍率（`PlanStatusSlot.DotSnapshot`） | 每条 DoT 的存活时间按**原始倍率**直方图（1.00 / 1.01 / 1.10 / 1.15 / 1.22 / 1.32 …，两位小数、ε=0.005 归并），不并区间——药水 1.10 与支援 1.15 必须分开
 | `ppStacks` | 大地神的层数（PP 会清空全部诗心，取施放前一帧） | 每次 PP 的层数分布；不做「溢出层数」（世界量谱的上限截断不在本读数里）
 | `coda` | `PlanCoda`/`radiant-finale` 的层数 | 每次终章的 Coda 数与 Encore 档位（`BardPotencyScalings.cs:102-111`）；无策略状态时 `rf*` 输出 `n/a`，`enc*` 仍读世界 `3863`
@@ -103,7 +103,7 @@ objective = 加权 objective + worst-case + λ·方差惩罚
 - 硬下限默认 **advisory**：只打一行 `PASS/FAIL` 并点名未过场次，不改 `Score`、不改退出码；`eval --fail-on-floors` 才以退出码 1 阻断。`dotUptime` 排除 `DotBlocked` 场次（那种场次按定义没 DoT），读数里标出有效场次。
 - 场景新增 `phase` 族：GCD 2415/2500、团辅窗 ±2 秒、DoT 相位 ±1 秒；`startState` 族、`length` 族、`targetLife` 族。
 - `phase` 族里**只有 GCD 与 DoT 两轴带适应度压力**：目标函数是原始威力（`EpisodeResult.cs:185`），团辅窗只乘进世界伤害（`SimulatedCombatWorld.Party.cs:94-107`），策略侧相位又只按 `elapsedMs` 算（`BardObservation.cs:703-711`），所以团辅窗平移只改 `expected`/`buffOverlap`/`dotSnapshot` 与 `damage`，不动 `objective`。这轴降级为诊断，报告须显式标注。
-- 死亡场景族用 `lossVsTwin`（见 [death-recovery-reanchor](../death-recovery-reanchor/proposal.md)），不用绝对 potency。
+- 死亡场景族用 `lossVsTwin`（见 [death-recovery-reanchor](../2026-11-22-death-recovery-reanchor/proposal.md)），不用绝对 potency。
 
 ## 7 实测读数（本变更的依据）
 
@@ -120,16 +120,16 @@ objective = 加权 objective + worst-case + λ·方差惩罚
 | 歌段（秒） | 43.25 / 43.50 / 33.94 / 45.0 | 42.70 / 42.50 / 39.30 |
 | 第二圈猛者（秒） | 123.5 | 125.7 |
 
-歌轴分岔的机制：`WM 43 + MB 43 + AP 34 = 120` = 歌复唱周期 → 切点余量 0–0.7 秒（`BardScheduler.TryDueSong`）；实战 AP→WM 晚 0.69 秒 → WM2→MB 差 0.36 秒 → 5 秒搁置（`BardScheduler.NoteSkipped` 的歌分支）→ 1.49 秒无歌、MB 晚 4.3 秒；模拟 AP→WM 差 1.6 秒 → 5 秒搁置 → AP 39.3 秒、第二圈 +4.5 秒。**这一条已修**：歌分支的搁置改由 `SongCutRetryMs = 1000` 决定（爆发项仍用 `BurstStepSkipGraceMs`），`2026-11-22` 起生产 trace `songLapse=0ms/0`、selection `floors` 由 `FAIL(songLapse:lindwurm)` 转 `PASS`。六档实测在 [policy-values.md](../../docs/ai-acr/policy-values.md)：`0` 档 phase 的搁置段数涨到 5（越过 `NoteSkippedSongFloor = 2`）被否证，`2500` 掉档，`5000` 留 `songLapse`，默认取 `1000`。
+歌轴分岔的机制：`WM 43 + MB 43 + AP 34 = 120` = 歌复唱周期 → 切点余量 0–0.7 秒（`BardScheduler.TryDueSong`）；实战 AP→WM 晚 0.69 秒 → WM2→MB 差 0.36 秒 → 5 秒搁置（`BardScheduler.NoteSkipped` 的歌分支）→ 1.49 秒无歌、MB 晚 4.3 秒；模拟 AP→WM 差 1.6 秒 → 5 秒搁置 → AP 39.3 秒、第二圈 +4.5 秒。**这一条已修**：歌分支的搁置改由 `SongCutRetryMs = 1000` 决定（爆发项仍用 `BurstStepSkipGraceMs`），`2026-11-22` 起生产 trace `songLapse=0ms/0`、selection `floors` 由 `FAIL(songLapse:lindwurm)` 转 `PASS`。六档实测在 [policy-values.md](../../../../docs/ai-acr/policy-values.md)：`0` 档 phase 的搁置段数涨到 5（越过 `NoteSkippedSongFloor = 2`）被否证，`2500` 掉档，`5000` 留 `songLapse`，默认取 `1000`。
 
 ## 8 生产化
 
 | 产物 | 落点 | 验收 |
 |---|---|---|
-| 切歌余量 | `BardPolicyParameters.SongCutRetryMs`（歌分支的搁置改由它决定，默认 `1000`），爆发项仍用 `BurstStepSkipGraceMs` | 生产 trace `songLapse == 0`（已达成：两档 GCD 都是 `0ms/0`）；`recastMargin` 允许为负（`−1600ms@AP>WM` 是构造性的，负余量与断档已解耦，读数改按 `songLapse` 判，见 [policy-values.md](../../docs/ai-acr/policy-values.md)） |
-| 猛者偏移 | `SchedulePlan` 的 `BurstHead` 槽位（`4⁴ = 256` 点格点，`acr/config/search-space-burst-head.json`） | `2026-11-22` 三集配对复核否证（`reference-101` 中位 −0.066 %、`p = 0.82`；三集合计 +0.112 %、`p = 0.016` 但采纳会新增 `FAIL(noteSkipped:lindwurm)`），默认保持 `0/1/1/2`，见 [negative-results.md](../../docs/ai-acr/negative-results.md)「窗头槽位格点」 |
-| 窗尾 IJ | `SchedulePlan` 新排班项（锚点 = 窗尾 − 1 GCD），由 `BardPruneRules` 在窗头未交齐前扣住 | `dotSnapshot` 里 **1.40** 桶覆盖 ≥ 1 次/窗（窗尾刷出的是「猛者 × 队伍支援 × 尾声」乘积，1.15 桶一分没涨，判据按 1.40 桶）。`2026-11-22` 否证：两轴六格读数退化到同一点（selection −30.74、phase −30.00、配对合计中位 0/p = 0.66），默认保持 `null`，见 [negative-results.md](../../docs/ai-acr/negative-results.md) |
-| PP 持层 | 新 gate（3 层必交；2 层按 §3 的检测条件） | `ppStacks` 的层数分布上移且不退化、PP 每发层数分布上移。`2026-11-22` 否证：`ppStacks` 上移成立（`1:9 2:4 3:1` → `1:6 2:1 3:3`），但 selection 五格全负（−41…−63）且 `reference-101` 配对中位 −0.038 %，两个默认值都留 `0`，见 [negative-results.md](../../docs/ai-acr/negative-results.md) |
+| 切歌余量 | `BardPolicyParameters.SongCutRetryMs`（歌分支的搁置改由它决定，默认 `1000`），爆发项仍用 `BurstStepSkipGraceMs` | 生产 trace `songLapse == 0`（已达成：两档 GCD 都是 `0ms/0`）；`recastMargin` 允许为负（`−1600ms@AP>WM` 是构造性的，负余量与断档已解耦，读数改按 `songLapse` 判，见 [policy-values.md](../../../../docs/ai-acr/policy-values.md)） |
+| 猛者偏移 | `SchedulePlan` 的 `BurstHead` 槽位（`4⁴ = 256` 点格点，`acr/config/search-space-burst-head.json`） | `2026-11-22` 三集配对复核否证（`reference-101` 中位 −0.066 %、`p = 0.82`；三集合计 +0.112 %、`p = 0.016` 但采纳会新增 `FAIL(noteSkipped:lindwurm)`），默认保持 `0/1/1/2`，见 [negative-results.md](../../../../docs/ai-acr/negative-results.md)「窗头槽位格点」 |
+| 窗尾 IJ | `SchedulePlan` 新排班项（锚点 = 窗尾 − 1 GCD），由 `BardPruneRules` 在窗头未交齐前扣住 | `dotSnapshot` 里 **1.40** 桶覆盖 ≥ 1 次/窗（窗尾刷出的是「猛者 × 队伍支援 × 尾声」乘积，1.15 桶一分没涨，判据按 1.40 桶）。`2026-11-22` 否证：两轴六格读数退化到同一点（selection −30.74、phase −30.00、配对合计中位 0/p = 0.66），默认保持 `null`，见 [negative-results.md](../../../../docs/ai-acr/negative-results.md) |
+| PP 持层 | 新 gate（3 层必交；2 层按 §3 的检测条件） | `ppStacks` 的层数分布上移且不退化、PP 每发层数分布上移。`2026-11-22` 否证：`ppStacks` 上移成立（`1:9 2:4 3:1` → `1:6 2:1 3:3`），但 selection 五格全负（−41…−63）且 `reference-101` 配对中位 −0.038 %，两个默认值都留 `0`，见 [negative-results.md](../../../../docs/ai-acr/negative-results.md) |
 | 被否方向 | `negative-results.md` | 每条带配对读数 |
 
 ## 9 与现有契约/门禁的关系

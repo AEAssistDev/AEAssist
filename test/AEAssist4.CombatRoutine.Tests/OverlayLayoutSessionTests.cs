@@ -81,7 +81,7 @@ public sealed class OverlayLayoutSessionTests
     // 这一条只能钉在会话层：函数层的网（`OverlayPaneContractTests.EmptyPanesSynthesizeTwoPanes`）直接调
     // `SynthesizePanes`，所以它对"构造函数里那一行有没有接线"完全瞎——把 `Panes = SynthesizePanes(Definition)`
     // 换成 `Panes = Definition.Panes`，函数单测照样全绿，而线上"不声明窗格的 ACR"从此一格浮层都没有
-    // （浮层开着、界面上一片空白，正是用户抱怨过的那个形态）。变异法实测见 task-9-11-report.md 的 fix round 1。
+    // （浮层开着、界面上一片空白，正是用户抱怨过的那个形态）。
     [Fact]
     public async Task ASessionWithoutDeclaredPanesSynthesizesTheTwoDefaultPanes()
     {

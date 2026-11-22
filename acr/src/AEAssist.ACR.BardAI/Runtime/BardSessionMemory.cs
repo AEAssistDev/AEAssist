@@ -24,7 +24,7 @@ public sealed class BardSessionMemory
 
     private long _lastGcdAtMs;
 
-    // ── W1：两条 DoT 的**快照倍率**（跨帧事实） ───────────────────────────────────────────
+    // ── 两条 DoT 的**快照倍率**（跨帧事实） ───────────────────────────────────────────────
     // 世界在 DoT **施加/刷新那一刻**锁住增伤倍率，之后每跳都用那份快照（"刷新 = 重拍"）。这里记
     // "身上那条 DoT 被哪份倍率锁住了"，每帧投影进本帧事实；**从未观察到 = 1.0**（保守：倾向于刷）。
     private float _causticSnapshotMultiplier = 1f;
@@ -75,7 +75,7 @@ public sealed class BardSessionMemory
     /// </summary>
     public float CausticSnapshotMultiplier => _causticSnapshotMultiplier;
 
-    /// <summary>狂风蚀箭身上那份快照的增伤倍率（W1，语义同上）。</summary>
+    /// <summary>狂风蚀箭身上那份快照的增伤倍率（语义同上）。</summary>
     public float StormSnapshotMultiplier => _stormSnapshotMultiplier;
 
     /// <summary>新一场清空：上一发 GCD、爆发窗起点、两条 DoT 的快照与观察时刻、执行历史基线、起手基址。</summary>
@@ -161,7 +161,7 @@ public sealed class BardSessionMemory
                 continue;
             // 历史的时刻是帧时间轴，换成策略的战斗时刻。**早于首次观测的那几发落到 0**：
             // 起手 plan 的前几拍（预铺 DoT、开怪 GCD）就发生在策略第一次求值之前，它们属于本场，
-            // 只是"已经多久以前"无从谈起——记成 0 相当于"开打那一刻刚发生"，比丢掉它们更接近事实。
+            // 只是"已经过去多久"无从谈起——记成 0 相当于"开打那一刻刚发生"，比丢掉它们更接近事实。
             var occurredAtMs = state.ElapsedMs - (now - entry.OccurredAtMs);
             if (occurredAtMs < 0)
                 occurredAtMs = 0;

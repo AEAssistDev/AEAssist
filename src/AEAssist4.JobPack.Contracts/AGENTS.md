@@ -2,7 +2,7 @@
 
 独立 ABI 程序集（`net10.0-windows`，命名空间 `AEAssist4.JobPack`）：职业包对宿主暴露的全部类型都在这里——三个接口（`IJobPack` / `IJobWorld` / `IJobClient`）、量谱来源 `IJobGaugeSource`、诊断面 `IJobProbeTracker` 一族、`WORLD` 行的职业中立骨架 `JobProbeLines`、注册表 `JobPackRegistry`，以及从模拟世界搬过来的纯世界数据模型。
 
-不引用 Core、不引用 `test/AEAssist4.Simulation`、不碰 Dalamud：csproj 的两个 `ProjectReference` 只有 `AEAssist4.CombatRoutine.Contracts` 与 AEAS 分析器。契约里**没有版本号**；兼容性靠共享源码与编译期，外加一份公开面快照 `test/AEAssist4.CombatRoutine.Tests/JobPackContractsSurface.txt`（`JobPackContractsSurfaceTests` 钉住，重生成命令见 `test/AEAssist4.CombatRoutine.Tests/AGENTS.md`）。改签名等于改 ABI，同批要改两个职业包、这份快照与 `test/AEAssist4.HostTestKit/TestJobPack.cs`。
+不引用 Core、不引用 `test/AEAssist4.Simulation`、不碰 Dalamud：csproj 的两个 `ProjectReference` 只有 `AEAssist4.CombatRoutine.Contracts` 与 AEAS 分析器。契约里**没有版本号**；兼容性靠共享源码与编译期。改签名等于改 ABI，同批要改两个职业包与 `test/AEAssist4.HostTestKit/TestJobPack.cs`，漏改哪一边都编译不过。
 
 逐成员语义见 `docs/contracts/job-pack-v1.md`；加职业的步骤见 `docs/simulation-add-a-job.md`。
 

@@ -3,7 +3,7 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 死亡族的**孪生损失口径**（T9）：死亡场不能用绝对威力比（不同轴长度不可比、死亡掉的秒数也不是
+/// 死亡族的**孪生损失口径**：死亡场不能用绝对威力比（不同轴长度不可比、死亡掉的秒数也不是
 /// 策略能选的东西），所以每格同时跑一遍同轴无死亡孪生，报 `twin.objective − cell.objective`。
 ///
 /// <para>

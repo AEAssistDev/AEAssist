@@ -3,7 +3,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <summary>
 /// 指标方向：<see cref="Higher"/> = 越大越好，<see cref="Lower"/> = 越小越好，
 /// <see cref="Report"/> = 只报读数、不判优劣（例如分项拆解的 <c>resource-waste</c>）。
-/// 方向不参与计算，只给报告与将来的相对门槛判"劣化"用。
+/// 方向不参与计算，只给报告与相对门槛判"劣化"用。
 /// </summary>
 public enum BardKpiDirection
 {

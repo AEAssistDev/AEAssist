@@ -119,7 +119,7 @@ solve(r, lastCast, W, episodeEnd):
 
 - 死亡场景进 `startState`/`phase` 族，被动注入，**不新增搜索维度**。
 - 目标函数在死亡族上用 `lossVsTwin = twin_objective − episode_objective`，不用绝对 potency。
-- regret ledger（[bard-strategy-discovery](../bard-strategy-discovery/design.md) §5）在死亡族上直接给出「该补交还是该留」「先唱哪首」的 regret，结论写成 gate 条件或恢复判据，不写进基因组。
+- regret ledger（[bard-strategy-discovery](../2026-11-22-bard-strategy-discovery/design.md) §5）在死亡族上直接给出「该补交还是该留」「先唱哪首」的 regret，结论写成 gate 条件或恢复判据，不写进基因组。
 - 三个关键采样点（窗口内 / 窗口前 10 秒 / 贤者刚落地）必须各自有格，不允许用平均值代表。
 
 ## 11 诊断与门的分界

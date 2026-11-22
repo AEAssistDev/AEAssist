@@ -2,7 +2,7 @@
 
 > 代码行号会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 现行形态：候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`），包内不再有 L2 位策略、教师蒸馏或十余道手写优先级门。当下形状的入口是 [decision-path.md](decision-path.md)。[negative-results.md](negative-results.md) 只收录当前架构下仍能表达、且已用配对或读数复核过的排除项；实现已删除的方向不在那里。
+> 现行形态：候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`）。包的形状入口是 [decision-path.md](decision-path.md)。[negative-results.md](negative-results.md) 只收录当前架构下仍能表达、且已用配对或读数复核过的排除项；实现已删除的方向不在那里。
 
 
 # AI 诗人 ACR 文档索引
@@ -58,30 +58,25 @@
 | KPI 的指标 id、公式、分母、采样时机与 JSON | [brd-kpi-v1.md](../contracts/brd-kpi-v1.md) | [evaluation.md](evaluation.md) 只写人读定义 |
 | 相对门槛阈值 JSON（`R`、样本下限、bootstrap） | [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) | [evaluation.md](evaluation.md) 只写判定规则，`R` 由 `eval kpi-thresholds` 现取 |
 | 职业事实 JSON（动作 / 状态 / 量谱、`factsHash`） | [brd-facts-v1.md](../contracts/brd-facts-v1.md) | 代码对账见契约本身 |
-| 影子价格 JSON（五个系数、NNLS、`pricesHash`） | 无（当前执行面没有这条链） | — |
-| 续期价值 JSON（44 个特征、拟合值迭代、`utilityHash`） | 无（当前执行面没有这条链） | — |
 | 默认通道与装配入口 | [decision-path.md](decision-path.md)「目标架构与装配」 | 其余文档只给链接 |
 | 负结果的读法 | [negative-results.md](negative-results.md) 开头横幅 | 按主题归并；每条写方向 / 做法 / 结论，证据等级只有配对与读数两种 |
 | 歌轴切歌时刻 | [valuation.md](valuation.md)「战歌覆盖」 | `AGENTS.md` 只给链接 |
-| 团辅权重 θ | 无（不在当前参数面） | `valuation.md` 不引用 |
-| DoT 倍率比阈值 R | 无（不在当前参数面） | `valuation.md` 用 `BardDotRefreshGate` 的净威力核算 |
-| 开窗死区 D | 无（不在当前参数面） | `valuation.md` 不引用 |
 | 开发流程的阶段、顺序与退出判据 | [workflow.md](workflow.md) | 各专题文档只给链接，不重复阶段表 |
 | 基线与门禁命令 | [verification.md](verification.md)、`combat-routine-release-baseline.md` | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
 | 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 只留复核时的那一组配对读数 |
 | 排班项与五个标量的取值依据 | [policy-values.md](policy-values.md) | `AGENTS.md`、`tuning.md` 只给链接 |
-| 训练目标函数（每 120 秒的加权威力、`WeightedPotency` 含哪些倍率、v2→v3 为什么不可比） | [objective-v3.md](../contracts/objective-v3.md)（旧契约存档 [objective-v2.md](../contracts/objective-v2.md)） | [workflow.md](workflow.md) 的 S3 只写「这一步该跑哪一档」；[evaluation.md](evaluation.md) 只写人读定义；换代账在 `openspec/changes/archive/2026-11-22-weighted-potency-objective/` |
+| 训练目标函数（每 120 秒的加权威力、`WeightedPotency` 含哪些倍率、v2→v3 为什么不可比） | [objective-v3.md](../contracts/objective-v3.md)（上一代契约 [objective-v2.md](../contracts/objective-v2.md)，读数不可互比） | [workflow.md](workflow.md) 的 S3 只写「这一步该跑哪一档」；[evaluation.md](evaluation.md) 只写人读定义 |
 | 策略基因组的维度与两个优化器的搜索面 | [strategy-discovery.md](strategy-discovery.md)、`acr/config/README.md` | [search.md](search.md) 写判据与闸门，不重复维度表 |
 
-生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与 12 位位策略都不在代码中。**策略基因组在训练器侧落地**（`Genome/StrategyGenome.cs`：31 维声明、15 维有消费者可搜、16 维待接线），但它是离线搜索维，不参与生产决策——生产包内不装载任何模型。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件、窗头未交齐前扣住的 DoT 续期），加上 `BardPolicyParameters` 的五个标量（三个执行面容差 `SongCutWeaveLeadMs` / `BurstStepSkipGraceMs` / `SongCutRetryMs`，两个措施面 gate `PpMinStacksToHold` / `PpProcGuardMs`），以及一个可选排班项 `WindowTailDot`；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/archive/2026-11-22-autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集，也没有权重文件或模型文件（决策层没有线性策略、没有位策略）。**策略基因组在训练器侧落地**（`Genome/StrategyGenome.cs`：31 维声明、15 维有消费者可搜、16 维待接线），但它是离线搜索维，不参与生产决策——生产包内不装载任何模型。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件、窗头未交齐前扣住的 DoT 续期），加上 `BardPolicyParameters` 的五个标量（三个执行面容差 `SongCutWeaveLeadMs` / `BurstStepSkipGraceMs` / `SongCutRetryMs`，两个措施面 gate `PpMinStacksToHold` / `PpProcGuardMs`），以及一个可选排班项 `WindowTailDot`；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。排除理由见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 
 本目录只接受三种事实，其余一律删掉或改写成这三种之一：
 
 1. **代码事实**：`GreedyCandidates.Collect` 的判据只有车道、可替换性、合法性与覆盖数（`Decision/GreedyCandidates.cs`）；织入上限 `MaxWeavesPerCycle = 2`（`Runtime/BardResolver.cs`）。
-2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，日期，本机，范围/场次）；单副本读数是 `eval scenario --allow-research` 的 `R` 中位。现值一律由命令现取，不落文档。
+2. **命令读数**：`aggregate objective=<值>`（`eval --suite=selection --allow-research`，本机，范围/场次）；单副本读数是 `eval scenario --allow-research` 的 `R` 中位。现值一律由命令现取，不落文档。
 3. **测试断言**：`BardSafetyPolicy.TryGetForcedRefresh` 在双 DoT 只剩安全冗余时为真（军神段放宽到安全冗余）（`IronJawsOverrides` 计数在 `BardSafetyLayerTests`），命中即改判成判据指定的那一个。
 
-会随 A8/B 改动的代码只写符号名，不写行号；行号的有效期与重钉清单见各文档顶部的锚定横幅。不写无出处的判断、不写演化史、不把同一读数抄两处。
+会随重构失效的代码只写符号名，不写行号；个别需要行号的地方按文档顶部的锚定横幅处理。不写无出处的判断、不写演化史、不把同一读数抄两处。
 

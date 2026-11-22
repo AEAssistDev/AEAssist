@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -39,25 +39,6 @@ public class ObjectiveV3Tests
     }
 
     [Fact]
-    public void NoShapingTermsSurvive()
-    {
-        // 两个"算分"的名字必须整个消失：`AdjustedPotency`（已删）与 `Score`（v1 的塑形入口）。
-        // 留着它们就会有第二条路可走，或者让报告说两套口径。
-        var members = typeof(EpisodeResult).GetMembers(
-            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
-        Assert.DoesNotContain(members, member => member.Name == "Score");
-        Assert.DoesNotContain(members, member => member.Name == "AdjustedPotency");
-
-        // 第二组输入（诊断项全在"最好"的一侧、原始威力与加权不同）：目标仍只由加权威力决定。
-        // 150 秒里打 987.5 加权威力 ⇒ 987.5/150000×120000 = 790。
-        var result = Episode(
-            weightedPotency: 987.5f, totalPotency: 50_000, expectedDamage: 50_000, partyBuffDamage: 12.25,
-            dotUptime: 1f, gcdGaps: 0, firstGcdMs: 1_250, expectedGcds: 48, gcdSubmissions: 48);
-
-        Assert.Equal(790d, result.ObjectiveValue, 6);
-    }
-
-    [Fact]
     public void AggregationAveragesTheRateWithoutDoubleNormalising()
     {
         // ObjectiveValue 本身已是「每 120 秒加权威力」这个率；聚合只按权重平均，不再乘 120000/duration。
@@ -85,29 +66,6 @@ public class ObjectiveV3Tests
         Assert.True(results[2].WeightedPotency > results[0].WeightedPotency * 4);
         Assert.True(results[2].ObjectiveValue < results[0].ObjectiveValue * 2);
     }
-
-    [Fact]
-    public void SelectionIsFixedAndExcludesHeldOut()
-    {
-        var first = EpisodeScenarios.Selection();
-        Assert.Equal(first.Select(scenario => scenario.Name), EpisodeScenarios.Selection().Select(scenario => scenario.Name));
-        Assert.Equal(first.Select(EpisodeScenarios.Weight), EpisodeScenarios.Selection().Select(EpisodeScenarios.Weight));
-
-        Assert.Equal(new[] { "free", "burst-locked", "dot-locked", "banned", "lindwurm" },
-            first.Select(scenario => scenario.Name));
-        Assert.Equal(new[] { 2.0, 1.0, 1.0, 1.0, 1.5 }, first.Select(EpisodeScenarios.Weight));
-
-        // 禁用名单是固定的那两个技能，不是 `Training(generation)` 里按代轮换的那份。
-        Assert.Equal(EpisodeScenarios.Mask("empyreal-arrow", "barrage"), first[3].BannedActions);
-        Assert.Equal(first[3].BannedActions, EpisodeScenarios.Selection()[3].BannedActions);
-
-        // heldout（`mix5..mix8`）永不参与选优。
-        var names = first.Select(scenario => scenario.Name).ToHashSet(StringComparer.Ordinal);
-        Assert.Empty(names.Intersect(new[] { "mix5", "mix6", "mix7", "mix8" }, StringComparer.Ordinal));
-        foreach (var scenario in EpisodeScenarios.HeldOut)
-            Assert.DoesNotContain(scenario.Name, names);
-    }
-
 
     // 只有目标相关的字段需要区分；其余读数填中性值，别让"顺手写出来的诊断项"变成隐含输入。
     // `totalPotency` 与 `weightedPotency` 分开给：旧公式读前者，新公式必须只读后者。

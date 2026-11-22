@@ -74,9 +74,9 @@ public struct PlanInFlightEntry
     /// 是否已经确认（本地看到了效果）。
     ///
     /// <para>
-    /// <b>在今天的在途表里恒假</b>——原因见 <see cref="ObservedConfirmedAtMs"/> 的裁决说明：
-    /// 已确认的 attempt 不进在途表。保留这个属性是为了让"将来改成双表"时调用点不必改；
-    /// 但它今天<b>不是一个可用的判据</b>，读它永远得到 false。
+    /// <b>在在途表里恒假</b>——原因见 <see cref="ObservedConfirmedAtMs"/> 的裁决说明：
+    /// 已确认的 attempt 不进在途表。留着这个属性只是为了让调用点不必按状态分叉；
+    /// 但它<b>不是一个可用的判据</b>，读它永远得到 false。
     /// </para>
     /// </summary>
     public readonly bool IsConfirmed => State == PlanInFlightState.Confirmed;

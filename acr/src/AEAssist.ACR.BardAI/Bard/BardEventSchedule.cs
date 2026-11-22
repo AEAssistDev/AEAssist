@@ -147,8 +147,8 @@ public static class BardEventSchedule
         // 差别是它缺得更彻底——`PullAtMs` 是**推导出来的**（`NowMs + CountdownRemainingMs`），
         // 不是状态里一个独立的计时器，所以没有任何东西会自动给它报一个边界。
         //
-        // 读数与两种被否掉的改法写在 `PlanEventKind.PullBoundary` 的文档里：
-        // 节点预算抬 80 倍、加成价值按开怪起算，两种改法都逐位不变。
+        // 两种被否掉的改法（节点预算抬 80 倍、加成价值按开怪起算）都逐位不变，
+        // 判据写在 `PlanEventKind.PullBoundary` 的文档里。
         //
         // **归零之后不报**：`CountdownRemainingMs == 0` 时那个"边界"就是现在，
         // 而 `Offer` 本来就挡 `dueAtMs <= NowMs`；`InCountdown` 为 false 时整段跳过，

@@ -127,21 +127,17 @@ public class Card
         // 在父窗口 DrawList 上绘制卡片框架
         var cardEnd = new Vector2(start.X + width, bodyTop + bodyHeight + padY);
 
-        // 背景
         drawList.AddRectFilled(start, cardEnd,
             ImGui.ColorConvertFloat4ToU32(BackgroundColor), rounding);
 
-        // 边框
         drawList.AddRect(start, cardEnd,
             ImGui.ColorConvertFloat4ToU32(AccentColor with { W = 0.3f }), rounding);
 
         if (hasLabel)
         {
-            // 标题文字
             drawList.AddText(new Vector2(start.X + padX, start.Y + padY),
                 ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 1)), Label);
 
-            // 分隔线
             drawList.AddLine(
                 new Vector2(start.X + padX, dividerY),
                 new Vector2(cardEnd.X - padX, dividerY),

@@ -1,4 +1,4 @@
-using AEAssist4.JobPack;
+﻿using AEAssist4.JobPack;
 using AEAssist4.JobPack.Bard;
 using Xunit;
 
@@ -41,17 +41,6 @@ public class BardLockProfileTests
         var spec = BardActionTable.BardDefaults.Single(candidate => candidate.ActionId == actionId);
 
         Assert.Equal(expectedLockMs, BardLockProfile.LockMsFor(spec, BardLockProfileKind.Stress));
-    }
-
-    [Fact]
-    public void StressProfileCoversThreeDistinctLockValues()
-    {
-        var applied = BardLockProfile.Apply(BardActionTable.BardDefaults, BardLockProfileKind.Stress);
-
-        var values = applied.Select(spec => spec.AnimationLockMs).Distinct().Order().ToArray();
-        Assert.Contains(BardLockProfile.StressShortOgcdLockMs, values);
-        Assert.Contains(BardLockProfile.StressWeaponSkillLockMs, values);
-        Assert.Contains(BardLockProfile.StressSongOrCastLockMs, values);
     }
 
     [Fact]

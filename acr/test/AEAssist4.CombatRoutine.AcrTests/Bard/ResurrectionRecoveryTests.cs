@@ -8,15 +8,15 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// S7：复活后的恢复必须能测。`EpisodeResult` 原先只有整场口径，答不了"死一次之后多快回到正轨"；
+// 复活后的恢复必须能测。`EpisodeResult` 只有整场口径，答不了"死一次之后多快回到正轨"；
 // 死亡窗口本来就存在（`mix1/mix3` 训练、`mix5/mix7` 留出各一次 6~10 秒），所以这里用一条合成的
-// `[5s, 11s)` `PlayerDead` 窗口把复活边钉在 11_000ms，再核 30 秒恢复窗里的两本账。
+// `[5s, 11s)` `PlayerDead` 窗口把复活边钉在 11_000ms，再核 30 秒恢复窗里的两项读数。
 //
-// 关键语义：策略是无状态的，"恢复"只能从世界的复活边量起（`SimulatedCombatWorld.LastResurrectionAtMs`），
+// 语义：策略是无状态的，"恢复"只能从世界的复活边量起（`SimulatedCombatWorld.LastResurrectionAtMs`），
 // 不是从包里的任何状态。读数本身是诊断，不进 `ObjectiveValue`。
 public class ResurrectionRecoveryTests
 {
-    // 起手 plan key 的字面量：手写包删掉之后不能再引用 `BardPlans.ThreeG100`（共享源码 `BardOpeners` 里那个常量就是它）。
+    // 起手 plan key 的字面量：对应的常量在共享源码 `BardOpeners` 里，测试不引用手写包。
     private const string Opener3G100 = "opener.3g100";
 
     static ResurrectionRecoveryTests() => TrainingWorld.Configure(allowResearch: true);
@@ -25,7 +25,7 @@ public class ResurrectionRecoveryTests
     private const long ResurrectionMs = 11_000;
     private const long RecoveryWindowMs = 30_000;
 
-    // 死亡场跑两次：恢复窗刚关 1 秒（11_000 + 30_000 + 1_000）与窗后又打了十几秒。恢复账必须逐位相同。
+    // 死亡场跑两次：恢复窗刚关 1 秒（11_000 + 30_000 + 1_000）与窗后又打了十几秒。恢复读数必须逐位相同。
     private static readonly Lazy<EpisodeResult> Death42 =
         new(() => RunWithDeath((int)(ResurrectionMs + RecoveryWindowMs + 1_000)));
 
@@ -59,7 +59,7 @@ public class ResurrectionRecoveryTests
         var shortRun = Death42.Value;
         var longRun = Death55.Value;
 
-        // 恢复窗在 11_000 + 30_000 = 41_000ms 关闭：42 秒与 55 秒两场的恢复账必须逐位相同。
+        // 恢复窗在 11_000 + 30_000 = 41_000ms 关闭：42 秒与 55 秒两场的恢复读数必须逐位相同。
         Assert.Equal(RecoveryWindowMs, SimulatedCombatWorld.RecoveryWindowMs);
         Assert.Equal(ResurrectionMs, shortRun.ResurrectedAtMs);
         Assert.Equal(shortRun.ResurrectedAtMs, longRun.ResurrectedAtMs);
@@ -80,7 +80,7 @@ public class ResurrectionRecoveryTests
         Assert.Equal(first.ResurrectedAtMs, second.ResurrectedAtMs);
         Assert.Equal(first.PostResurrectionGcds, second.PostResurrectionGcds);
         Assert.Equal(first.PostResurrectionPotency, second.PostResurrectionPotency);
-        // 恢复账与整场账一起对齐，排除"两场都跑空"这种假绿。
+        // 恢复读数与整场读数一起对齐，排除"两场都跑空"这种假绿。
         Assert.Equal(first.GcdSubmissions, second.GcdSubmissions);
         Assert.Equal(first.TotalPotency, second.TotalPotency);
     }

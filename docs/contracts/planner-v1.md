@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答模型驱动规划器的**机读语义**——时间与时钟、状态、动作、约束与义务、三态结果、收益与标签、样本与产物、随机信息边界、固定团队模板；读者是写内核 / 状态估计 / 执行桥 / 教师 / 训练器的人。不回答在线预算与验收门槛、不回答诗人职业事实的出处（见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md)）。
 
-> 状态：**P0 冻结**。本文件里的类型名与语义是后续所有阶段（P1–P6）的契约；改它们等于改契约，必须同步改共享源码、测试与本节状态行。模型产物、认证、MLP 与训练损失那条链已从代码库下线，文中相关类型名只保留历史语义，不代表当前实现。
+> 状态：**现行契约**。本文件里的类型名与语义就是内核的机读语义；改它们等于改契约，必须同步改共享源码、测试与本文。文中只写当前实现里存在的类型，模型产物、认证、MLP 与训练损失不在代码库里，本文件不描述它们。
 
 # 落点与身份
 
@@ -18,9 +18,9 @@ acr/src/AEAssist4.CombatRoutine.Ai/        规划内核工程（net10.0，只含
 生产环境内核与包在同一目录，类型身份仍然唯一。
 
 职业事实**不在本工程**：`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs` 随职业内容一起住在 ACR 半边的
-`acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/`（宿主的 `AEAssist4.CombatRoutine.JobFacts`
-工程已删除）。宿主运行期经 `JobPackRegistry` 拿到包，不编译期引用这两个工程；导出与生成
-（`acr/tools/AEAssist4.JobFacts.Codegen`）都归 ACR 半边，默认写回包内 `Generated/Facts.g.cs`。
+`acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/`。宿主运行期经 `JobPackRegistry` 拿到包，
+不编译期引用这两个工程；导出与生成（`acr/tools/AEAssist4.JobFacts.Codegen`）都归 ACR 半边，默认写回包内
+`Generated/Facts.g.cs`。
 
 命名空间 `AEAssist4.CombatRoutine.Ai.Planning`（目录不参与命名空间）。职业机制扩展放
 `AEAssist4.CombatRoutine.Ai.Planning.Jobs.<Job>`，一个职业一组文件。
@@ -93,8 +93,7 @@ PlanTransitionResult AdvanceTo  (in PlannerState, long toMs,     in PlanRandomOu
   （交回 `RandomRequest` 与 `NextState` = 入口状态，半条转移不提交），后者是剪枝。
   混成一个会让搜索把"还不知道"读成"不可能"，带随机的分支整体消失且无断言可见。
 - **两份采样互为契约**。世界（`SimulatedProcSampler`）与规划（`PlanRandomSampler`）各有一份
-  逐位相同的实现——刻意不共享源码，避免链接类型在测试编译里撞名——由
-  `BardProcSamplingTests` 逐键对拍钉住"两份一致"。
+  逐位相同的实现——刻意不共享源码，避免链接类型在测试编译里撞名——两份必须逐键一致。
 - **`CycleOfTrials` 是历史形状，不再参与裁决**：保留它只为让产物能读出世界走了哪条路；
   裁决器读到它抛 `NotSupportedException`，`Probability` 读它抛 `InvalidOperationException`。
 
@@ -102,7 +101,7 @@ PlanTransitionResult AdvanceTo  (in PlannerState, long toMs,     in PlanRandomOu
 
 `PlannerState` 是内核唯一可变结构，**必须可纯值复制**（复制后两份互不影响），且复制不分配堆内存。
 
-必须包含（P1 逐项落地，字段缺失就是缺口，不得用乐观默认值顶替）：
+必须包含（字段缺失就是缺口，不得用乐观默认值顶替）：
 
 | 组 | 内容 |
 |---|---|
@@ -122,7 +121,7 @@ PlanTransitionResult AdvanceTo  (in PlannerState, long toMs,     in PlanRandomOu
 
 投影层保证 `BurstWindowKnown == false ⇒ NextBurstInMs == -1`。但 `default(PlannerState)` 的 `0` 只表示"没被投影"
 （教师、离线标签、内核测试走这条），**消费前必须先查 `BurstWindowKnown`**；这是唯一一处读 `0` 会拿到"在窗里"的地方，
-与投影层未声明时的 `InBurstWindow = true` 同向。行为与加这个字段之前逐位一致：内核与包不读它做决策，
+与投影层未声明时的 `InBurstWindow = true` 同向。内核与包不读它做决策，
 但 `BurstWindowKnown == true` 时它参与 `ValueEquals`/`ComputeCheapKey`（状态身份的一部分）；
 唯一读它做决策的是 Trainer 的 `PriorityBucket`（窗距离档），候选域与生产决策不因它变化。
 
@@ -144,7 +143,7 @@ PlanConstraint     { Kind, Hardness, Ownership, Subject, StartMs, EndMs, Source,
 - 另有 `TargetObligation`（**敌对目标面义务**）：窗口内至少 N 次效果落在**某个敌人**身上，
   `Subject` 是 N 而**不是动作 id**。
   - 它存在的理由是一条硬约束：`ActionObligation` 按定义必须点名一个动作 id，而"课程/教师不提供
-    职业优先级或固定爆发顺序"（计划 §10.2）禁止点名。用点名的方式逼出带目标动作，得到的证据
+    职业优先级或固定爆发顺序"这条约定禁止点名。用点名的方式逼出带目标动作，得到的证据
     是伪造的——把 subject 换成域里不存在的 id，"方案里有带目标动作"立刻回到假。
   - **判据必须是"瞄的是不是敌人"，不能是"这一发有没有目标"。** 每个技能使用时都需要目标，
     所以后者恒为真、什么也筛不出来。目标形式至少有：以自己为目标、以某个敌人为目标、
@@ -440,7 +439,7 @@ schema + version + factsHash + 产物 hash + 结构校验全对才返回，
 
 模型 bundle 是一份**冻结的、可被拒载的**产物，不是一组"能读出数就先用着"的权重。三件事必须分开看：
 
-**一、特征是一张定序表，不是一串想写什么写什么的值。** 特征是一张定序表，维度 165 维（32 总览 + 13 量谱 + 8 敌人槽 × 12 + 8 自身状态槽 × 3；68 维的设计按维度扩展消掉），每个下标都是具名常量。两条约束跟着它走：
+**一、特征是一张定序表，不是一串想写什么写什么的值。** 特征是定序表，维度 165 维（32 总览 + 13 量谱 + 8 敌人槽 × 12 + 8 自身状态槽 × 3），每个下标都是具名常量。两条约束跟着它走：
 
 | 约束 | 为什么 |
 |---|---|

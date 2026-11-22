@@ -299,7 +299,7 @@ public static class FflogsV2Command
     // `--actor` 给了就认它（哪怕 gameID 认不出职业：备用 actor id 是合法输入）；
     // 没给就按"诗人"找，0 个或 2 个都把候选人列出来——猜一个会静默分析错人。
     //
-    // 两种站点形状都要认（2026-11-19）：国际服 `subType = "Player"` + `gameID = 23`；
+    // 两种站点形状都要认：国际服 `subType = "Player"` + `gameID = 23`；
     // 国服 `type = "Player"` + `subType = "Bard"`（职业名）。只认前一种时，国服报告在
     // 不传 `--actor` 的路径上恒报 `0 match job 23`，把矛盾推给调用方去手工查 actor id。
     // 判定本身在 `FflogsBardActorPicker`（纯函数、可单测），这里只做转接。

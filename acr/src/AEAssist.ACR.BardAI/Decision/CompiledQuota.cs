@@ -38,7 +38,7 @@ public sealed class CompiledQuota
 
     /// <summary>
     /// 查表 + 观察谓词：返回当前相位下、状态允许时仍应保留的资源类别。
-    /// 谓词不成立或该相位尚未有绑定时返回 null，交给稳态策略。
+    /// 谓词不成立、或该相位没有绑定时返回 null，交给稳态策略。
     /// </summary>
     public QuotaResource? ResourceAt(in PlannerState state, long phaseMs)
     {

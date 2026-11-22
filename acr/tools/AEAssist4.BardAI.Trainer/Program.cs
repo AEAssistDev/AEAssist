@@ -5,7 +5,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 训练器入口：只保留生产两层链路、发布门禁与数据管道所需的子命令。
-/// 已下线方向的负结果与结论见 <c>docs/ai-acr/negative-results.md</c>，本工程不再保留对应命令与实现。
+/// 判负方向的结论见 <c>docs/ai-acr/negative-results.md</c>，对应的命令与实现不在本工程。
 /// </summary>
 internal static class Program
 {
@@ -77,11 +77,11 @@ internal static class Program
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("priority-model", StringComparison.OrdinalIgnoreCase))
             return Analysis.PriorityModelCommand.Run(args);
 
-        // `analyze gene-miner`：从悔值账本挖模式 → 基因候选 → 逐候选配对验证（只读研究路径）。
+        // `analyze gene-miner`：从悔值 ledger 挖模式 → 基因候选 → 逐候选配对验证（只读研究路径）。
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("gene-miner", StringComparison.OrdinalIgnoreCase))
             return Analysis.GeneMinerCommand.Run(args);
 
-        // `analyze death-loss`：T10 兜底损失归因（死亡网格 × 孪生，按相位/保持/首曲分组；只读）。
+        // `analyze death-loss`：死亡网格 × 孪生的损失归因（按相位/保持/首曲分组；只读）。
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("death-loss", StringComparison.OrdinalIgnoreCase))
             return Analysis.DeathLossCommand.Run(args);
 

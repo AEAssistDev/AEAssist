@@ -30,7 +30,7 @@ namespace AEAssist4.Framework.Windows;
 // （`MeasureItem` 量出整格统一的格宽/格高）。用户能摆的只有位置、显隐、每行个数、透明度与锁定；
 // "按钮多宽 / 字体多大"不再进布局存档——那些手动项只会让"内容变多之后装不下"变成用户的活。
 //
-// **它是第二个 `IFrameworkUpdate` 生产实现，而这与"每帧只有一个驱动入口"不冲突**：
+// **它是 `IFrameworkUpdate` 生产实现，而这与"每帧只有一个驱动入口"不冲突**：
 // 那条规矩管的是**战斗决策**（`CombatRoutineFrameCoordinator` 一个入口，否则同一帧会有两套决策
 // 各推一次）。本类的 `OnFrameworkUpdate` 只做一件事：把渲染器攒下的窗格位置节流后交给会话落盘。
 // 它不读帧、不选意图、不提交动作，也不产生任何战斗结果——所以它是安全的。
@@ -48,7 +48,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
     // 又会把写循环排满；500ms 是"松手之后很快就存下了"与"拖的过程中不刷盘"的交点。
     public const long LayoutFlushThrottleMs = 500;
 
-    // 按下高亮沿用旧框架的 600ms。边框图与键位角标在 `HotkeyIconSkin` 里（与面板热键页共用一份）。
+    // 按下高亮持续 600ms。边框图与键位角标在 `HotkeyIconSkin` 里（与面板热键页共用一份）。
     private const long HotkeyActiveMs = 600;
     // "这个复唱就是当前 GCD"的判定容差（毫秒）：两者差得比这更小，就不把 GCD 画成冷却。
     private const float GcdCooldownToleranceMs = 250f;
@@ -216,7 +216,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
         if (windowLayout.Locked)
             flags |= ImGuiWindowFlags.NoMove;
         // 鼠标穿透：`NoInputs` 让整个窗口不吃输入——按钮点不动，窗格也拖不动。
-        // 这与旧窗口的 `AllowClickthrough` 是同一件事的裸 ImGui 等价物，界面文案里必须说清。
+        // 界面文案里必须说清：穿透开着时浮层上的按钮点不动。
         if (layout.Clickthrough)
             flags |= ImGuiWindowFlags.NoInputs;
 
@@ -343,7 +343,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
     {
         // 三分判据在 `Framework/Windows/OverlayItemKind.Classify`；这里只按分类画。`Omitted` 已经在
         // `DrawItems` 里被 `Renderable` 挡掉（网格连占位都不给它），所以 `default` 什么都不画：
-        // 走到了就说明"网格数的"和"画的时候选的"不一致，那是一条第内部不变量，不该留半个按钮。
+        // 走到了就说明"网格数的"和"画的时候选的"不一致——内部不变量被破坏，不该留半个按钮。
         switch (item.RenderKind)
         {
             case OverlayItemRenderKind.Toggle:
@@ -429,7 +429,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
         if (remainingMs <= 0f)
             remainingMs = _action.GetCooldownMs(item.ActionId);
         // GCD 技能自己的"复唱"就是当前这一格 GCD：它每 2.5 秒都会非零，照着画会让每个 GCD
-        // 图标上永远挂着一个 2 秒倒计时。旧框架 `DrawSpellInfo` 也是拿剩余量和 GCD 窗口比过才画。
+        // 图标上永远挂着一个 2 秒倒计时，所以先拿剩余量与 GCD 窗口比过再画。
         if (remainingMs > 0f && MathF.Abs(remainingMs - _action.GetRemainingGCDMs()) < GcdCooldownToleranceMs)
             remainingMs = 0f;
         if (remainingMs > 0f)
@@ -538,7 +538,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
     //
     // 三分判据在 `Framework/Windows/OverlayItemKind.Classify`（纯函数、无头可测），这里只做"查声明"。
     //
-    // `internal` 是为了让那条判据能被无头断言（`OverlayItemKindTests`）：它只在换会话时跑一次，
+    // `internal` 是为了让那条判据能在无头环境里直接调用：它只在换会话时跑一次，
     // 不在每帧热路径上，所以放开可见性没有性能含义。
     public static Dictionary<string, OverlayItem> BuildItems(OverlayPane pane, IReadOnlyList<UiControl> controls, IReadOnlyList<RotationHotkey> hotkeys)
     {
@@ -583,7 +583,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
     }
 
     // 每次使用前重新借当前帧的纹理，不把句柄放进跨帧存在的项表。
-    // 动作 id 是声明的一部分，已在换会话时解析；图标暂时不可用则退回文字。
+    // 动作 id 是声明的一部分，已在换会话时解析；图标取不到则退回文字。
     public ImTextureID? ResolveIcon(OverlayItem item)
     {
         if (!item.IsHotkey || !item.Renderable)

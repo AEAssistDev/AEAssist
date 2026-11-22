@@ -13,7 +13,7 @@ namespace AEAssist4.BardAI.Trainer.Genome;
 /// 那说明搜索维度与基因组建模不是同一份世界。
 /// </para>
 /// <para>
-/// 待接线维永远不会出现在这里：<see cref="Genome"/> 的 pending 维没有旋钮，本类也不提供按名字取域的入口。
+/// 未接线维永远不会出现在这里：<see cref="Genome"/> 的 pending 维没有旋钮，本类也不提供按名字取域的入口。
 /// </para>
 /// </summary>
 internal sealed class StrategyGenomeSpace
@@ -64,8 +64,8 @@ internal sealed class StrategyGenomeSpace
     ///
     /// <para>
     /// 为什么要在 <see cref="SearchSpace.Load"/> 之前先看一眼：pending 维不是 <see cref="SearchKnob"/>，
-    /// 直接交给空间解析器只会得到一句 `unknown knob`——那句话是给拼错的旋钮用的，把「design 里写了、消费者在 M4」
-    /// 与「你打错字了」混成一句，是最容易让人把待接线维度当成已被搜的那种误导。
+    /// 直接交给空间解析器只会得到一句 `unknown knob`——那句话是给拼错的旋钮用的，把「声明了、消费者还没接」
+    /// 与「你打错字了」混成一句，是最容易让人把未接线维度当成已被搜的那种误导。
     /// </para>
     /// </summary>
     /// <param name="path">space 文件路径（经 <see cref="RepositoryPath"/> 解析）。</param>

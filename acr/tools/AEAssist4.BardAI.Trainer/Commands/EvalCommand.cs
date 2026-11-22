@@ -155,7 +155,7 @@ internal static class EvalCommand
                        + $"resurrected={result.ResurrectedAtMs}ms recovery={result.PostResurrectionGcds}gcd/{result.PostResurrectionPotency:0}pot";
 
             Console.WriteLine(line);
-            // 逐场九项观测读数：与 `trace`/`eval` 的 summary 同一份口径（M0 观测层）。
+            // 逐场九项观测读数：与 `trace`/`eval` 的 summary 同一份口径。
             Console.WriteLine($"  {result.ObservabilitySuffix()}");
             EpisodeEvaluation.ReportViolations(result);
             if (leadReports is not null)
@@ -172,7 +172,7 @@ internal static class EvalCommand
                           + $"partyBuff={Stats.Mean(partyBuff),6:0} [{Stats.Min(partyBuff):0}..{Stats.Max(partyBuff):0}]");
         var aggregate = EpisodeSuite.Aggregate(scenarios, results);
         Console.WriteLine($"aggregate objective={aggregate:0.##} (120s-normalised)");
-        // 尾部读数（T3.1）：均值 + 最差一场 + 加权总体标准差 + 四条硬下限门。
+        // 尾部读数：均值 + 最差一场 + 加权总体标准差 + 四条硬下限门。
         // 只打印、不进目标：`tail score=` 不是第二个 objective，门不过也不改退出码
         // （退出码仍只由 `--fail-below` 判 aggregate）。两个系数只影响这一行。
         var tail = SuiteTailScore.Compute(scenarios, results, options.WorstWeight, options.StdevWeight);
@@ -181,11 +181,11 @@ internal static class EvalCommand
         // +15% 窗口」，两者都进 `ObjectiveValue = WeightedPotency / ActiveMs × 120_000`
         //（`EpisodeResult.cs`）。策略侧 `BardObservation.PartyBuffPhase` 仍只按 elapsedMs 与常量算
         //（`Runtime/BardObservation.cs:703`），所以这根轴当前测的是"世界窗口动了、读数跟着动"，
-        // 不是"策略会把爆发挪过去"——后者是 P2 的事。
+        // 不是"策略会把爆发挪过去"——后者要观测层先认相位，不在这一族里做。
         if (string.Equals(suiteName, "phase", StringComparison.Ordinal))
             Console.WriteLine("phase axes fitness=gcd,dot,party");
         Console.WriteLine(tail.DescribeFloorsLine());
-        // 死亡族的孪生损失口径（T9）：每格同时跑一遍同轴无死亡孪生，追加一块 loss 读数。
+        // 死亡族的孪生损失口径：每格同时跑一遍同轴无死亡孪生，追加一块 loss 读数。
         // 只追加——`aggregate objective=` / `tail score=` / `floors` 三行一个字不动，
         // 损失也不进 `--fail-below` 与 `--fail-on-floors` 的判定（见 DeathTwinLoss 的类注释）。
         if (string.Equals(suiteName, "death", StringComparison.Ordinal))

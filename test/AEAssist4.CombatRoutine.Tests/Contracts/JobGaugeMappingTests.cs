@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Reflection;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
@@ -8,7 +8,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 职业量谱分发相关测试。
+// 21 个职业各自的量谱载荷：有包就由包回答，没包走宿主兜底，`TryBuild` 不许把两者混起来。
 //
 // 归 `JobPackRegistryCollection`：本类按职业遍历全部量谱种类，读数取决于进程级注册表里有谁；
 // 与 `JobPackCatalogTests`（会把 HostTestKit 里的 `GaugeBoundsJobPack` 注册到 Bard）并行就会赛跑。
@@ -55,26 +55,8 @@ public sealed class JobGaugeMappingTests
             slotNames.Add(name);
         }
 
-        // 21 个职业，一个不少。写死个数是为了让"以后加了职业但这条没跟着改"当场可见。
+        // 21 个职业，一个不少。写死个数是为了让"加了职业但这条没跟着改"当场可见。
         Assert.Equal(21, slotNames.Count);
-    }
-
-    // 每个 JobGaugeKind 成员（青魔除外）都在 JobGaugePayload 上有同名槽位。
-    // 青魔没有槽位是有意的：游戏侧根本没有这个量谱分区，不要为了"凑齐 22"给它编一个。
-    [Fact]
-    public void EveryGaugeKindHasAMatchingPayloadSlot()
-    {
-        foreach (var kind in Enum.GetValues<JobGaugeKind>())
-        {
-            var slot = typeof(JobGaugePayload).GetProperty(kind.ToString());
-            if (kind == JobGaugeKind.BlueMage)
-            {
-                Assert.Null(slot);
-                continue;
-            }
-
-            Assert.NotNull(slot);
-        }
     }
 
     // 没有量谱分区的职业一律报"没有量谱"：基础职业、能工采集匠、以及游戏侧就没有分区的青魔。

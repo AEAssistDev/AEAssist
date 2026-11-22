@@ -57,7 +57,7 @@ public sealed class TimelineInterpreterTests
     [Fact]
     public void RiseEdgeNeedsTheConditionToHaveBeenFalseFirst()
     {
-        // "先见假、再见真" 是旧版 OnRise 的表达方式：起手就为真时不该触发。
+        // "先见假、再见真"：上升沿要的是一次真变化，起手就为真时不该触发。
         var timeline = Loaded(
             new TimelineSequenceNode(
             [
@@ -114,7 +114,7 @@ public sealed class TimelineInterpreterTests
             ]));
 
         Assert.Equal(["fast"], Names(Frame(timeline)));
-        // 赢家已定，慢分支作废：它的条件后来成立也不再派发。
+        // 赢家已定，慢分支作废：它的条件之后再成立也不派发。
         Assert.Empty(Frame(timeline, territoryId: 2));
     }
 
@@ -137,8 +137,7 @@ public sealed class TimelineInterpreterTests
     public void AFiniteLoopBurnsNoFrameWhenItsDelayHasAlreadyElapsed()
     {
         // 一个 delay(0) 的三轮循环在同一帧里跑完：delay 的判定是"进入该节点之后经过指定毫秒"，
-        // 0 毫秒在第一轮就已经满足，第 2、3 轮没有理由再各等一帧。本条取代了原先的
-        // `FiniteLoopRepeatsTheBodyExactlyTimesTimes`——那条断言恰好把"每轮烧一帧"这个错误行为钉住了。
+        // 0 毫秒在第一轮就已经满足，第 2、3 轮没有理由再各等一帧。
         var timeline = Loaded(
             new TimelineLoopNode(3,
             [
@@ -146,8 +145,8 @@ public sealed class TimelineInterpreterTests
                 Action(new NamedCommandInvocationAction("round"))
             ]));
 
-        // 同一帧内派发三次，而且是同一次 Tick 里跑完的。旧行为下这里只有一个 "round"：
-        // 第 2 轮起被上一轮记下的"本帧已触发"挡下，于是三轮要跨三帧（实测：旧代码三帧，新代码一帧）。
+        // 同一帧内派发三次，而且是同一次 Tick 里跑完的。若第 2 轮起被上一轮记下的"本帧已触发"
+        // 挡下，三轮就要跨三帧。
         Assert.Equal(["round", "round", "round"], Names(Frame(timeline)));
 
         // 三轮已经走完：下一帧什么都不再派发。这条是"一帧跑完"的另一半——只看第一帧的
@@ -159,8 +158,8 @@ public sealed class TimelineInterpreterTests
     public void EveryRoundOfAFiniteLoopWaitsItsOwnDelay()
     {
         // delay 的每一轮都按自己的毫秒数阻塞，而不是"第 2 轮起 deadline 根本不参与判断"。
-        // 旧代码把截止时刻只记在第一轮，且第 2 轮起被 `_firedFrame` 挡下——那份 deadline
-        // 于是从来没被读过第二次，与文档写的"阻塞到进入该节点之后经过指定毫秒"对不上。
+        // 若截止时刻只记在第一轮、且第 2 轮起被 `_firedFrame` 挡下，那份 deadline 就再没被读过，
+        // 与文档写的"阻塞到进入该节点之后经过指定毫秒"对不上。
         //
         // 注意"进入第 2 轮"这个时刻：第 1 轮的 delay 到点时那一帧翻轮就发生在同一帧，
         // 所以第 2 轮的 50ms 是从 150 起算、到 200 到点，而不是从 200 起算。断言按这个口径写。

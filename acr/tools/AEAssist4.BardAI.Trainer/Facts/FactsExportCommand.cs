@@ -105,8 +105,8 @@ public static class FactsExportCommand
         var actions = BardActionTable.BardDefaults.Select(ToAction).ToArray();
         var statuses = BuildStatuses(actions);
         // gauge 的每个数都读 `BardGaugeFacts`——那是量谱模型自己也在读的那一份。
-        // 以前这里是一串字面量，模型里另有一串，于是"改 gauge 会改 DoT 窗口，却不会改 factsHash"
-        // 这条缺口存在了很久：导出器根本不知道世界用的是哪个数。现在同源，并且下面进哈希。
+        // 这里若自己抄一串字面量、模型里另有一串，就会出现"改 gauge 会改 DoT 窗口，却不会改 factsHash"
+        // 这条缺口：导出器根本不知道世界用的是哪个数。所以两处同源，并且下面进哈希。
         var gauge = new FactsGauge(
             BardGaugeFacts.SongDurationMs,
             BardGaugeFacts.SongCycleMs,
@@ -119,7 +119,7 @@ public static class FactsExportCommand
                 ["armysPaeon"] = BardGaugeFacts.MaxRepertoireFor(BardSong.ArmysPaeon),
                 ["wanderersMinuet"] = BardGaugeFacts.MaxRepertoireFor(BardSong.WanderersMinuet),
             },
-            // 长期频率就是成功率本身：R1.2 起世界按独立伯努利裁决，不再走 4/5 网格。
+            // 长期频率就是成功率本身：世界按独立伯努利裁决，不走 4/5 网格。
             // 仍从 `ProcPermille` 折回比例，不另写一遍 0.8——两个数必须同源。
             BardGaugeFacts.ProcPermille / 1_000d)
         {
@@ -265,7 +265,7 @@ public static class FactsExportCommand
         return byId.Values.ToArray();
     }
 }
-
+/// <summary>导出的 facts 整份文档：头信息 + 动作 / 状态 / gauge / 证据四段。</summary>
 public sealed record FactsDocument(
     string Schema,
     int Version,
@@ -275,9 +275,9 @@ public sealed record FactsDocument(
     FactsStatus[] Statuses,
     FactsGauge Gauge,
     FactsEvidence[] Evidence);
-
+/// <summary>被哈希的那一段（动作 + 状态 + gauge），不含头信息与证据。</summary>
 public sealed record FactsPayload(FactsAction[] Actions, FactsStatus[] Statuses, FactsGauge Gauge);
-
+/// <summary>一个动作的 facts：威力、复唱、使用条件、施加的状态与量谱效果。</summary>
 public sealed record FactsAction(
     uint Id,
     uint CanonicalId,
@@ -299,11 +299,11 @@ public sealed record FactsAction(
     FactsGaugeEffect[] GaugeEffects,
     uint[] ConsumedStatuses,
     bool ConsumeOnlyFirstAvailableStatus = false);
-
+/// <summary>一个状态的 facts：时长、每跳威力、跳间隔。</summary>
 public sealed record FactsStatus(uint Id, string Key, long DurationMs, float PotencyPerTick, long TickIntervalMs);
-
+/// <summary>一条使用条件：动作能否打取决于哪个状态或字段、与阈值怎么比。</summary>
 public sealed record FactsCondition(string Kind, uint StatusId, string Field, int Value);
-
+/// <summary>动作施加的一个状态：时长、层数、proc 率，以及它自己的附加条件。</summary>
 public sealed record FactsAppliedStatus(
     uint StatusId,
     long DurationMs,
@@ -317,7 +317,7 @@ public sealed record FactsAppliedStatus(
     bool RefreshOnly,
     string Proc,
     FactsCondition? Condition);
-
+/// <summary>动作对量谱的一次改动：哪个字段、加多少、持续多久。</summary>
 public sealed record FactsGaugeEffect(
     string Kind,
     string Field,
@@ -325,7 +325,7 @@ public sealed record FactsGaugeEffect(
     int Delta,
     long DurationMs,
     FactsCondition? Condition);
-
+/// <summary>诗人量谱的 facts：歌长与周期、DoT 节拍、灵魂之声与诗心上限。</summary>
 public sealed record FactsGauge(
     long SongDurationMs,
     long SongCycleMs,
@@ -389,6 +389,6 @@ public sealed record FactsGauge(
     /// <summary>上面那条提前多少毫秒。默认 -1 = 没写。</summary>
     public long BalladRecastReductionMs { get; init; } = -1;
 }
-
+/// <summary>一条证据：facts 里的某个数从哪来、由多少样本得到。</summary>
 public sealed record FactsEvidence(string Area, string Kind, string Reference, int Samples);
 

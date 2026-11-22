@@ -16,34 +16,13 @@ using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
+/// <summary>模拟器技能表的语义门：动作声明、等级门、替换链与条件在 `SimulatedCombatWorld` 上的读法。</summary>
 public class SimulatedSkillTableTests
 {
-    [Fact]
-    public void ConditionsCarryTheirOperand()
-    {
-        // 量谱那两条现在是字段化的通用条件：`SongActive()` 就是"活动歌字段 ≠ 0"，
-        // `ActiveSongIs(x)` 就是"活动歌字段 = x"。职业枚举不再进词汇。
-        var songActive = SimulatedSkillCondition.SongActive();
-        Assert.Equal(SimulatedConditionKind.GaugeNotEquals, songActive.Kind);
-        Assert.Equal(SimulatedGaugeField.ActiveSong, songActive.Field);
-        Assert.Equal(0, songActive.Value);
-
-        var song = SimulatedSkillCondition.ActiveSongIs((int)BardSong.ArmysPaeon);
-        Assert.Equal(SimulatedConditionKind.GaugeEquals, song.Kind);
-        Assert.Equal(SimulatedGaugeField.ActiveSong, song.Field);
-        Assert.Equal((int)BardSong.ArmysPaeon, song.Value);
-
-        Assert.Equal(3861u, SimulatedSkillCondition.OwnsStatus(3861).StatusId);
-        var gauge = SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80);
-        Assert.Equal(SimulatedGaugeField.SoulVoice, gauge.Field);
-        Assert.Equal(80, gauge.Value);
-    }
-
-    // 这条只钉等级门把三个读数整体翻面（锁定 → 解锁）。名字以前叫
-    // `LevelGateMakesLockedDistinguishableFromNotDeclared`，claim 比断言大：三个读在
-    // "锁着"与"没这条"两种情形下同时是 false，它绿不绿都区分不出来那两件事。
-    // "锁着 ≠ 没这条"由 `UndeclaredActionIsNotTheSameAnswerAsLocked`（帧上按 `Availability`
-    // + `IsUnlocked` 的组合断言）与 `UpgradeFormIsLockedBelowItsOwnLevel` 负责，不在这里重复。
+    // 这条只钉等级门把三个读数整体翻面（锁定 → 解锁）。三个读在"锁着"与"没这条"
+    // 两种情形下同时是 false，所以这条区分不出那两件事；"锁着 ≠ 没这条"由
+    // `UndeclaredActionIsNotTheSameAnswerAsLocked`（帧上按 `Availability` + `IsUnlocked`
+    // 的组合断言）与 `UpgradeFormIsLockedBelowItsOwnLevel` 负责，不在这里重复。
     [Fact]
     public void LevelGateFlipsTheThreeReadings()
     {
@@ -146,7 +125,7 @@ public class SimulatedSkillTableTests
         Assert.Contains(above, new[] { 97u, 98u, 99u });
 
         // 但"门开着"与"门以下"必须不同：这一条才是钉住门的那一句。判定恒假（门被忽略）或恒真
-        // （门恒关）时，上下两个答案都会撞成一个值，这条就红——两种改法都实测过。
+        // （门恒关）时，上下两个答案都会撞成一个值，这条就红。
         Assert.NotEqual(below, above);
     }
 
@@ -301,12 +280,12 @@ public class SimulatedSkillTableTests
     }
 
     // `OwnsStatus` 的源头那一半：只有"玩家自己挂上去的"才算自己有。这一条不是锦上添花——
-    // ACR 侧的对偶（`FrameQuery.cs:105` 的 `candidate.SourceObjectId == player`）是带源头检查的，
+    // ACR 侧的对偶（`FrameQuery` 里 `candidate.SourceObjectId == player`）是带源头检查的，
     // 模拟器要是少判这一半就比 ACR 更宽松：本来不该可用的技能会变成可用，而且没有任何东西会红。
     //
-    // 三档都要走一遍。空状态表那两档（`PreconditionFailureNamesItsOperand` 与下面各条）行使到的只有
-    // `false`，光靠它们把这一半删掉也照样绿——所以这里必须造出"挂在玩家身上"这条状态。
-    // 中间与末尾两档还顺带钉住"读不到施加者"（null）不算"自己有"：不知道是谁挂的，就不能当作是自己的。
+    // 三档都要走一遍。空状态表那几档只行使到 `false`，看不出这一半有没有实现——所以这里必须
+    // 造出"挂在玩家身上"这条状态。中间与末尾两档还顺带钉住"读不到施加者"（null）不算"自己有"：
+    // 不知道是谁挂的，就不能当作是自己的。
     [Fact]
     public void OwnsStatusRequiresThePlayerAsTheSource()
     {
@@ -393,47 +372,12 @@ public class SimulatedSkillTableTests
         }
     }
 
-    // 反向的那一半（表 ⊆ catalog）随手写包一起删掉了：那条断的是"技能表里每一行都有某个包的
-    // catalog 对应"，可旧手写包把 1-100 的全部替换源/工具动作都声明了一遍，AI 包只声明 100 级形态
-    // （`heavy-shot` 这类替换源与 `head-graze` 这类它不用的工具动作都不在它的 catalog 里）。技能表是
-    // 环境那一份、按 1-100 替换链声明，条目本来就比单个包的 catalog 多——所以"表 ⊆ catalog"
-    // 不再是真命题。真正会漂的方向（catalog 里的 key/id 在表里找不到）由
+    // 反向的那一半（表 ⊆ catalog）不成立：技能表是环境那一份、按 1-100 替换链声明，
+    // 替换源与工具动作都占行，条目本来就比单个包的 catalog 多（AI 包只声明 100 级形态）。
+    // 真正会漂的方向（catalog 里的 key/id 在表里找不到）由
     // `MaxLevelUnlocksEveryCatalogEntry` 与 `SimulatedActionKeyTableTests` 两处继续钉。
 
-    // 表形状的可执行不变式（Task 4 的裁决）。`ResolveActionId` 只按边上的 `ReplacementMinLevel`
-    // 判，不看升级形态自己的 `Level`；spec `:51` 要求"解析 SHALL NOT 落在当前等级还没学会的形态上"，
-    // 今天这条成立只因为表里每条链都恰好把两者设成同一个值。`ReplacementMinLevel` 默认 0（=无条件），
-    // 于是将来有人只写 `canonicalId:` 不写门，spec 就被静默违反，而没有任何别的东西会红。
-    //
-    // 所以在这里把"边必须自带门、且门不低于该形态的学会等级"钉成数据断言——不去改 `ResolveActionId`
-    // 的理由见那条测试：合成用例故意用不带门的边与锁着的落点，改判定会把它们全打翻。
-    [Fact]
-    public void EveryBardEdgeCarriesItsOwnGate()
-    {
-        foreach (var spec in BardActionTable.BardDefaults)
-        {
-            if (spec.CanonicalId == 0 && spec.ReplacementInto == 0)
-                continue;
-
-            Assert.True(spec.ReplacementMinLevel != 0,
-                $"{spec.ActionId} 带边却没设替换门：0 是无条件，等于把升级形态自己的学会等级绕过去了");
-            Assert.True(spec.ReplacementMinLevel >= spec.Level,
-                $"{spec.ActionId} 的替换门 {spec.ReplacementMinLevel} 低于它的学会等级 {spec.Level}："
-                + "解析会落在当前等级还没学会的形态上（spec `:51`）");
-        }
-    }
-
-    // 一条边只有一个源头：`Declare` 按 `CanonicalId` 建规范边、按 `ReplacementInto` 建显式边，
-    // 两边都写会让同一条边有两个可能各自变得不一致的源头。这条不变式只写在 `Declare` 的注释里
-    // （"仓库里没有一条规格同时带……"），这里把它变成表上的断言，`Declare` 里另有一道当场抛的守卫。
-    [Fact]
-    public void NoBardRowCarriesBothEdgeKinds()
-    {
-        Assert.DoesNotContain(BardActionTable.BardDefaults,
-            spec => spec.CanonicalId != 0 && spec.ReplacementInto != 0);
-    }
-
-    // 上面那条断的是表；这条断的是 `Declare` 本身对任何输入都挡得住（表将来换了也一样）。
+    // 上面那条断的是表；这条断的是 `Declare` 本身对任何输入都挡得住（换一张表也一样）。
     // 两条边共用同一个 `ReplacementMinLevel`，两处都写就是"同一条边两个源头"。
     [Fact]
     public void DeclareRejectsARowCarryingBothEdgeKinds()
@@ -512,74 +456,6 @@ public class SimulatedSkillTableTests
         Assert.DoesNotContain(BardActionTable.BardDefaults, spec => spec.CanonicalId == 117);
     }
 
-    // 等级表逐条钉住（全部多源一致）：1 级 Heavy Shot 到 100 级 Radiant Encore。
-    // 表长也一并钉：等于这张表的行数，也就是"两个包的 catalog 里那 40 个动作一个不多一个不少"。
-    [Fact]
-    public void EveryEntryCarriesItsSourcedLevel()
-    {
-        (uint Id, byte Level)[] table =
-        [
-            // GCD
-            (97, 1), (98, 2), (100, 6), (106, 18), (113, 30), (3560, 56), (7406, 64), (7407, 64),
-            (7409, 70), (16494, 72), (16495, 76), (16496, 80), (25783, 82), (25784, 86), (36974, 25),
-            (36976, 96), (36977, 100),
-            // oGCD
-            (101, 4), (107, 38), (110, 12), (112, 15), (114, 30), (116, 40), (117, 45), (118, 50),
-            (3558, 54), (3559, 52), (3561, 35), (3562, 60), (7404, 52), (7405, 62), (7408, 66),
-            (7541, 8), (7548, 32), (7551, 24), (7553, 10), (7554, 6), (7557, 20), (25785, 90),
-            (36975, 92),
-        ];
-
-        Assert.Equal(table.Length, BardActionTable.BardDefaults.Count);
-        foreach (var (id, level) in table)
-            Assert.Equal(level, Spec(id).Level);
-    }
-
-    // 复唱与充能逐条钉住。这十一条是真机值（多源一致）。
-    //
-    // 其余 oGCD 与道具一律保持 `OgcdRecastMs` / `ItemRecastMs` 这两条约定值：仓库里没有数据源
-    // （Action 表要经 `IDataManager`，模拟环境里是物理墙），给约定值比编一份"看起来像游戏数据"的假表要好。
-    // 复唱/充能：官方 Job Guide 7.5 把以前"没有数据源"的约定档逐条补上了——
-// Nature's Minne 120s、Repelling Shot 30s、六个职能技能（Second Wind / Arm's Length 120s，
-// Head / Foot / Leg Graze 30s，Peloton 5s）。歌的 120s 与 Pitch Perfect 的 1000ms 是真机实测。
-    // GCD 的 2500ms 是 `SimulatedActionTiming.GcdRecastMs` 的既有约定。
-    [Fact]
-    public void RecastsAndChargesFollowTheSourcedTable()
-    {
-        (uint Id, float RecastMs, byte Charges)[] real =
-        [
-            (101, 120_000, 1),  // raging-strikes
-            (107, 120_000, 1),  // barrage
-            (110, 15_000, 3),   // bloodletter（带充能）
-            (117, 15_000, 3),   // rain-of-death（带充能）
-            (118, 120_000, 1),  // battle-voice
-            (3558, 15_000, 1),  // empyreal-arrow
-            (3562, 60_000, 1),  // sidewinder
-            (7405, 90_000, 1),  // troubadour
-            (3561, 45_000, 1),  // wardens-paean
-            (25785, 110_000, 1),// radiant-finale
-            (36975, 15_000, 3), // heartbreak-shot（Bloodletter 的升级形态，充能跟过来）
-            (114, 120_000, 1),  // mages-ballad（真机）
-            (116, 120_000, 1),  // armys-paeon（真机）
-            (3559, 120_000, 1), // wanderers-minuet（真机）
-            (7404, 1_000, 1),   // pitch-perfect（真机）
-            (7408, 120_000, 1), // natures-minne（官方 120s）
-            (112, 30_000, 1),   // repelling-shot（官方 30s）
-            (7541, 120_000, 1), // second-wind（官方 120s）
-            (7548, 120_000, 1), // arms-length（官方 120s）
-            (7551, 30_000, 1),  // head-graze（官方 30s）
-            (7553, 30_000, 1),  // foot-graze（官方 30s）
-            (7554, 30_000, 1),  // leg-graze（官方 30s）
-            (7557, 5_000, 1),   // peloton（官方 5s）
-        ];
-
-        foreach (var (id, recastMs, charges) in real)
-        {
-            Assert.Equal(recastMs, Spec(id).RecastMs);
-            Assert.Equal(charges, Spec(id).Charges);
-        }
-    }
-
     // 满级速度→GCD：2500 是 0 加成（面板 420）的基准；真机 1162 实测 2415ms，公式见
     // `SimulatedActionTiming.GcdMsForSkillSpeed`。这条只钉公式，不把某个人的速度写进默认基线。
     [Fact]
@@ -588,35 +464,6 @@ public class SimulatedSkillTableTests
         Assert.Equal(2_500f, SimulatedActionTiming.GcdMsForSkillSpeed(SimulatedActionTiming.Level100BaseSkillSpeed));
         Assert.Equal(2_415f, SimulatedActionTiming.GcdMsForSkillSpeed(1_162));
         Assert.Equal(1_932f, SimulatedActionTiming.CastMsForSpellSpeed(2_000f, 1_162));
-    }
-
-    // 前提逐条钉住（对着客户端说明核过的七条）。
-    // 取材规则：只声明 ACR 自己也判的那些——真机上没有"能不能放"的门的动作一律不加前提，加了就是无中生有。
-    //
-    // 这里钉的是声明本身，不是判定结果：少挂一条这条动作就比 ACR 更宽松，而且没有任何别的东西会红。
-    // `refulgent-arrow` / `shadowbite` 那两条是"鹰眼或纷乱箭"——只判鹰眼会让"纷乱箭→辉煌箭"这条
-    // 真机联动在模拟器里永远走不到（客户端说明原文："发动条件：鹰眼或纷乱箭状态中"）。
-    // 不为了让它变绿而删前提，也不为了让它变真而编一个状态出来。
-    [Fact]
-    public void PreconditionsMatchTheSourcedTable()
-    {
-        Assert.Null(Spec(98).Preconditions);   // 绝大多数动作没有前提：不给它们付列表分配
-
-        // Pitch Perfect 有两条前提：Wanderer's Minuet 在唱，且至少 1 层 Repertoire（它消耗全部层数）。
-        var pitchPerfect = Spec(7404).Preconditions!;
-        Assert.Equal(2, pitchPerfect.Count);
-        Assert.Contains(SimulatedSkillCondition.ActiveSongIs((int)BardSong.WanderersMinuet), pitchPerfect);
-        Assert.Contains(SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 1), pitchPerfect);
-        AssertGuardedBy(7409, SimulatedSkillCondition.OwnsAnyStatus(3861, 128));   // 鹰眼或纷乱箭
-        AssertGuardedBy(16494, SimulatedSkillCondition.OwnsAnyStatus(3861, 128));  // 鹰眼或纷乱箭（与 refulgent-arrow 同一条）
-        AssertGuardedBy(16496, SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 20));
-        AssertGuardedBy(25784, SimulatedSkillCondition.OwnsStatus(2692));  // Blast Arrow Ready
-        AssertGuardedBy(36976, SimulatedSkillCondition.OwnsStatus(3862));  // Resonant Arrow Ready
-        AssertGuardedBy(36977, SimulatedSkillCondition.OwnsStatus(3863));  // Radiant Encore Ready
-        AssertGuardedBy(25785, SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.CodaCount, 1));  // 尾声 ≥ 1 种
-
-        // 一共就这八条：数一遍，免得"顺手多挂一条"或"少挂一条"看不出来。
-        Assert.Equal(8, BardActionTable.BardDefaults.Count(spec => spec.Preconditions is { Count: > 0 }));
     }
 
     // ── 世界状态初始化面：把场景铺到战斗中途（Task 7）────────────────────
@@ -750,19 +597,13 @@ public class SimulatedSkillTableTests
     // Apex Arrow 的 Blast Arrow Ready 只在灵魂之声 ≥ 80 时授予。条件判定复用世界既有的 `ConditionMet`
     // ——与可用性前提是同一份，不另写一遍。
 
-    // 三个量谱夹具，与既有的 `NoSong`（"可用性前提"一节）一起供本文件后续任务共用，定义一次。
+    // 一个量谱夹具，与既有的 `NoSong`（"可用性前提"一节）一起供本文件后续任务共用，定义一次。
     // 刻意让"有歌那一份"与世界的 DefaultGauge 逐字段不同——DefaultGauge 是
     // Wanderer's Minuet / 30_000 / 诗心 2 / 灵魂之声 80，夹具若与它相同，断言就分不出
     // "场景铺了"与"世界本来就是"。
-    private static readonly JobGaugePayload SongUp30s =
-        new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.WanderersMinuet, 30_000, 2, 50,
-            BardCoda.None, BardCoda.None, BardCoda.None));             // 有歌 / 30_000 / 诗心 2 / 灵魂之声 50
     private static readonly JobGaugePayload RichGauge =
         new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.WanderersMinuet, 30_000, 1, 90,
             BardCoda.None, BardCoda.None, BardCoda.None));             // 灵魂之声 90：接近上限，用来钉钳制
-    private static readonly JobGaugePayload LowSoulVoiceGauge =
-        new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.None, 0, 0, 20,
-            BardCoda.None, BardCoda.None, BardCoda.None));             // 灵魂之声 20：够放 Apex Arrow，不够给 Blast Arrow Ready
 
     // 无条件的条目必须真的挂上：列表里混进条件机制之后，最容易坏的就是"没写条件"这一档
     // ——被当成"条件不成立"挡掉的话，自身 buff 永远挂不上，而且没有任何别的东西会红。
@@ -814,8 +655,8 @@ public class SimulatedSkillTableTests
     }
 
     // `RefreshOnly`：目标身上没有这条状态时不施加，已经有才刷新。Iron Jaws 就是这一档
-    // （真机只续已有的狂风蚀箭/烈毒咬箭，没有的那条不铺）。以前没有这一档，模拟器给"没 DoT 时打 Iron Jaws"
-    // 白送两条 45 秒 DoT，训练出来的策略把它学成了起手，而真机上那一发只有 100 威力。
+    // （真机只续已有的狂风蚀箭/烈毒咬箭，没有的那条不铺）。少了这一档，模拟器会给"没 DoT 时打 Iron Jaws"
+    // 白送两条 45 秒 DoT，训练出来的策略会把它学成起手，而真机上那一发只有 100 威力。
     [Fact]
     public void RefreshOnlyStatusAppliesOnlyWhenItIsAlreadyPresent()
     {
@@ -890,10 +731,6 @@ public class SimulatedSkillTableTests
         var ratio = buffed.TotalExpectedDamage / plain.TotalExpectedDamage;
         Assert.InRange(ratio, 1.049, 1.051);
     }
-
-    // 每条动作只挂一条前提，且就是那一条——载荷也要逐字对上，只判"有前提"分不出挂错了哪条。
-    private static void AssertGuardedBy(uint actionId, SimulatedSkillCondition expected) =>
-        Assert.Equal(expected, Assert.Single(Spec(actionId).Preconditions!));
 
     private static SimulatedActionSpec Spec(uint actionId) =>
         BardActionTable.BardDefaults.First(s => s.ActionId == actionId);

@@ -81,7 +81,7 @@ internal static class BardAiPlans
     /// <para>
     /// 药水/道具由宿主解析（`CanonicalId = 0`），不在 `BardAction` 决策空间里，所以这一层
     /// **没有**关于它们的判据——放行是如实的"我不知道"，而不是"跳过复检"。
-    /// 守卫位置仍在药水短路**之前**，将来有判据只需改这里。
+    /// 守卫位置仍在药水短路**之前**，判据要加就加在这个位置。
     /// </para>
     /// </summary>
     private static Func<ActionCatalogKey, bool> GuardFor(BardControl? control)

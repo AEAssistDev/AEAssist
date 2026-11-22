@@ -9,12 +9,12 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 死亡/复活恢复的策略侧门禁。世界侧的复活边与 30 秒恢复账已经由
-// `ResurrectionRecoveryTests` 钉过；这里量的是策略有没有识别边沿、清掉死前计划、
+// 死亡/复活恢复的策略侧门禁。世界侧的复活边与 30 秒恢复窗口由
+// `ResurrectionRecoveryTests` 钉；这里量的是策略有没有识别边沿、清掉死前计划、
 // 按死前相位恢复，而不是把恢复写成固定起手重放。
 public class DeathRecoveryPolicyTests
 {
-    // 起手 plan key 的字面量：手写包删掉之后不能再引用 `BardPlans.ThreeG100`（共享源码 `BardOpeners` 里那个常量就是它）。
+    // 起手 plan key 的字面量：对应的常量在共享源码 `BardOpeners` 里，测试不引用手写包。
     private const string Opener3G100 = "opener.3g100";
 
     static DeathRecoveryPolicyTests() => TrainingWorld.Configure(allowResearch: true);
@@ -32,18 +32,13 @@ public class DeathRecoveryPolicyTests
     [Theory]
     [InlineData(10_000, 20_000, BardBurstPhase.BurstJustOpened)]
     [InlineData(60_000, 70_000, BardBurstPhase.BurstPassed)]
-    // 125 000 改成 118 000：owner 的爆发周期整体提前了约 2.5 秒。
+    // 这三档钉的是"死前那一帧的相位判定"。
+    // 四件爆发开关由 owner 每帧自算，落点是 3 200 / 8 200 / 10 700 / 13 200 ms
+    // 往后每 120 秒一轮：120 秒那一格是 `BurstNotYet`，125 秒起变成 `BurstJustOpened`。
+    // 取 120 000，两侧各 5 秒都不在窗口里，所以它钉的是"这个相位存在"，
+    // 不是"这一毫秒碰巧还在里面"。
     //
-    // 这三档钉的是"死前那一帧的相位判定"，死亡时刻按固定起手的节奏挑。
-    // 固定起手摘掉、改由 owner 每帧自算之后，四件爆发开关的实际落点是
-    // 3 200 / 8 200 / 10 700 / 13 200 ms 往后每 120 秒一轮，于是 125 秒那一格
-    // 从"下一轮爆发还没到"变成了"刚开完爆发"（121 300 的 25785 + 123 800 的 101）。
-    // 实测（扫 100–145 与 220–240 秒、每 5 秒一档，带 8 秒死亡段）：`BurstNotYet` 只在
-    // 120 000 那一格出现，125 000 起变 `BurstJustOpened`。取 120 000，两侧各 5 秒都不在窗口里，
-    // 所以它钉的是"这个相位存在"，不是"这一毫秒碰巧还在里面"。
-    //
-    // 这不是"把测试改绿"：改的是夹具的时间点，判据（死前帧判相位、快照取活着那一帧）
-    // 一个字没动。把它改成 `BurstJustOpened` 才是改判据。
+    // 判据是死前帧判相位、快照取活着那一帧；改判据要连夹具时间点一起看。
     [InlineData(120_000, 130_000, BardBurstPhase.BurstNotYet)]
     public void DeathEdgeClassifiesTheBurstPhaseFromTheLastLiveFrame(
         int deathStartMs, int durationMs, BardBurstPhase expected)
@@ -56,7 +51,7 @@ public class DeathRecoveryPolicyTests
         Assert.Equal(1, policy.ResurrectionCount);
         // 死亡边沿按帧观测：世界 100ms 一步、发布器在玩家状态换代时还会跳帧，所以窗口起点之后的
         // 0~几帧都可能被记成边沿。这里钉的是"窗口一开就判死、复活也在窗口结尾附近"，不是逐毫秒相等
-        // ——起手改动让 125 秒那一格从 125 000 变成 125 300（同样的死前相位、同样的复活时长）。
+        // ——别指望逐毫秒相等：起手不同会让 125 秒那一格落成 125 300（同样的死前相位、同样的复活时长）。
         Assert.InRange(policy.DeathAtMs, deathStartMs, deathStartMs + DeathEdgeToleranceMs);
         Assert.InRange(policy.ResurrectedAtMs,
             deathStartMs + DeathDurationMs, deathStartMs + DeathDurationMs + DeathEdgeToleranceMs);
@@ -69,11 +64,10 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void NoActionIsSubmittedWhileDead()
     {
-        // 20 000 改成 26 000：复活在 18 000，20 000 只剩 2 秒跑道。
+        // 复活在 18 000，跑到 26 000 才有 8 秒跑道。
         //
         // 下面那条 `PostResurrectionGcds > 0` 要的是"复活之后马上回到循环"，那需要
-        // 至少一格 GCD 的时间。旧夹具的 20 000 能过，是因为旧起手在复活瞬间就会把
-        // 预排的一发放出来；新 owner 要先重算方案再交，2 秒不够。延长跑道不改判据。
+        // 至少一格 GCD 的时间：owner 要先重算方案再交，2 秒不够不放出一发。
         var policy = BardPolicy.Create();
         var result = Run(policy, deathStartMs: 10_000, durationMs: 26_000);
 

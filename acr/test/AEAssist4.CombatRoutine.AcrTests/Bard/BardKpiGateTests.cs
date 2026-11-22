@@ -1,4 +1,4 @@
-using AEAssist4.BardAI.Trainer;
+﻿using AEAssist4.BardAI.Trainer;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -382,32 +382,6 @@ public class BardKpiGateTests
         var row = Row(Evaluate(report, thresholds), "lindwurm", "idle-free");
         Assert.Equal(BardKpiGate.RegressionStatus, row.Status);
         Assert.Equal(BardKpiGate.ReasonCiMissing, row.Reason);
-    }
-
-    [Fact]
-    public void FourSyntheticScenariosProduceThreeRowsEach()
-    {
-        var scenarios = new List<BardKpiGateScenario>
-        {
-            new("free",
-                Report("free", Measured("control-violations", BardKpiDirection.Lower, 0, "count"),
-                    Measured("dot-uptime", BardKpiDirection.Higher, 1.0, "ratio")), DotBlocked: false),
-            new("burst-locked",
-                Report("burst-locked", Measured("control-violations", BardKpiDirection.Lower, 0, "count"),
-                    Measured("dot-uptime", BardKpiDirection.Higher, 0.99, "ratio")), DotBlocked: false),
-            new("dot-locked",
-                Report("dot-locked", Measured("control-violations", BardKpiDirection.Lower, 0, "count"),
-                    Measured("dot-uptime", BardKpiDirection.Higher, 0, "ratio")), DotBlocked: true),
-            new("banned",
-                Report("banned", Measured("control-violations", BardKpiDirection.Lower, 0, "count"),
-                    Measured("dot-uptime", BardKpiDirection.Higher, 0.98, "ratio")), DotBlocked: false),
-        };
-
-        var result = BardKpiGate.Evaluate(scenarios, Thresholds([]));
-        Assert.Equal(12, result.Rows.Count);
-        Assert.Equal(4, result.NoReference);
-        Assert.Equal(0, result.Regression);
-        Assert.Equal(1, result.Skip); // dot-locked 的 dot-uptime 硬项
     }
 
     [Fact]

@@ -119,9 +119,7 @@ public static class Top20CacheScan
                                 matched.Add((bucket, guid));
                         }
 
-                        // 物品使用：guid 高于技能表上限的都是道具（爆发药）。技能表全是五位数以下，
-                        // 所以这条判据不是名单而是分界。Trainer 侧 `FflogsSequenceImporter.ItemGuidFloor`
-                        // 是同一个数，但本工程只许引用 BCL，只能各写一份并由语料实测对齐。
+                        // 物品使用：guid 高于技能表上限的都是道具（爆发药）。
                         if (ability is { } itemId && itemId >= ItemGuidFloor)
                             itemUses.Add(new Top20ItemUse(timestamp - meta.StartTime, itemId));
                     }

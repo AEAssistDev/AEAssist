@@ -2,7 +2,7 @@
 
 ## Purpose
 
-规定经 `RotationContext` 暴露给外部 ACR rotation 的宿主安全执行服务，这些服务用于生产路径。
+规定经 `Rotation` 链与各 `ICallbackContext` 子接口暴露给外部 ACR rotation 的宿主安全执行服务，这些服务用于生产路径。
 
 ## Requirements
 
@@ -42,10 +42,10 @@ Resolver、Plan、Plan binding、`NamedCommand`、生命周期、execution-event
 - **THEN** 第 N 帧的决策仍读旧值，第 N+1 帧的回调自动读到新的发布
 
 ### Requirement: 命名输入绑定到当前的发布
-`NamedPlan` SHALL 直接提交 `PlanRequest`；`NamedCommand` SHALL 只产生 `Completed`、`Rejected` 或 `RequestPlan`。每次调用 SHALL 解析当前的发布，并在替换、停止或关闭之后失效；调用方 SHALL NOT 提供任意动作、目标、intent 或委托。
+plan 请求 SHALL 只经两条路径提交：resolver 返回的 `ResolverResult.RequestPlan(PlanRequest)`，或具名命令回调返回的 `NamedCommandResult.Request(PlanRequest)`；具名命令的其余结果 SHALL 只有 `Completed` 与 `Rejected`。每次调用 SHALL 解析当前的发布，并在替换、停止或关闭之后失效；调用方 SHALL NOT 提供任意动作、目标、intent 或委托。
 
 #### Scenario: 发布在调用之前变更
-- **WHEN** 调用方使用旧的发布身份调用 `NamedPlan`
+- **WHEN** 调用方拿着旧的发布身份请求 plan
 - **THEN** 请求被拒绝，且既不调用旧定义也不调用新定义
 
 ### Requirement: 运行时设置随作者选用的 UI 一起提供

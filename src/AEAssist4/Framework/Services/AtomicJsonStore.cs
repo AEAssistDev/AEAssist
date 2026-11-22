@@ -18,11 +18,8 @@ public enum AtomicJsonRecoveryKind : byte
 
 // 原子 JSON 加载结果：载荷 + 修订号 + 恢复路径。
 public readonly record struct AtomicJsonLoadResult<T>(
-    // 载荷。
     T Payload,
-    // 修订号。
     long Revision,
-    // 实际恢复路径。
     AtomicJsonRecoveryKind Recovery);
 
 // 原子 JSON 保存结果类别。
@@ -38,16 +35,12 @@ public enum AtomicJsonSaveKind : byte
 
 // 原子 JSON 保存结果：类别 + 修订号。
 public readonly record struct AtomicJsonSaveResult(
-    // 保存类别。
     AtomicJsonSaveKind Kind,
-    // 本次写入的修订号。
     long Revision);
 
 // 原子 JSON 存储的持久化状态（供 UI 展示上次成功/失败修订）。
 public readonly record struct AtomicJsonStoreState(
-    // 上次成功保存的修订号。
     long LastSavedRevision,
-    // 上次失败的修订号。
     long LastFailedRevision,
     // 上次失败原因；无失败为 null。
     string? LastFailure)
@@ -114,7 +107,7 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
         }
     }
 
-    // 该兼容辅助方法会等待整条排队写入序列完成，而不把可能出错的 writer 任务暴露给调用方。
+    // 等整条排队写入序列写完，不把可能出错的 writer 任务交给调用方。
     internal async ContextFreeTask SaveAsync(T payload, long revision, CancellationToken cancellationToken = default)
     {
         QueueSave(payload, revision, cancellationToken);
@@ -177,16 +170,16 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
                     };
                 }
 
-                // 失败状态发生迁移时打一条 Error（带文件路径与异常类型）。这是用户唯一的线索：
+                // 失败状态变化时打一条 Error（带文件路径与异常类型）。这是用户唯一的线索：
                 // `QueueSave` 在落盘之前就返回 Accepted，内存快照里还是刚改的新值，界面看起来
                 // 一切正常，重启才发现设置回退了——没有这条日志，失败与成功无从区分。
                 //
-                // 迁移的键是"哪个文件 + 哪种失败"这一对（`FailureKey`），取的是上一次记录下来的状态，
-                // 而不是另设一个"已经报过了"的布尔位：布尔位会把"先 IOException、后 JsonException"
-                // 这第二次**不同的**失败一起吞掉。同类型的重复失败只降到 Debug——每次编辑都会重新
-                // 拉起写循环，不挡就是刷屏，而主日志的 async sink 满了是静默丢行，会把别的线索一起
-                // 丢掉。成功一次后 LastFailure 被清成 null，下一次失败自然又是一次迁移，不需要额外
-                // 复位门控。
+                // 判"要不要打"的键是"哪个文件 + 哪种失败"这一对（`FailureKey`），取的是上一次
+                // 记录下来的状态，而不是另设一个"已经报过了"的布尔位：布尔位会把"先 IOException、
+                // 后 JsonException"这第二次**不同的**失败一起吞掉。同类型的重复失败只降到 Debug——
+                // 每次编辑都会重新拉起写循环，不挡就是刷屏，而主日志的 async sink 满了是静默丢行，
+                // 会把别的线索一起丢掉。成功一次后 LastFailure 被清成 null，下一次失败自然又算一次
+                // 变化，不需要额外复位门控。
                 //
                 // 日志在锁外打：Error 那一路 sink 是**同步落盘**的，握着 _gate 打会让框架线程上的
                 // `QueueSave` 跟着一起等。
@@ -198,9 +191,8 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
         }
     }
 
-    // 失败迁移的键："哪个文件 + 哪种失败"。`_main` 在实例生命周期里不变，所以这一对实际只会因失败
-    // 类型变化而变化——写全是为了不让读者以为这条日志只认类型，也是为了让"状态哪天变成共享的"这类
-    // 改动退化成静默丢日志时能被测试抓住。
+    // 失败去重的键："哪个文件 + 哪种失败"。`_main` 在实例生命周期里不变，所以这一对实际只会因
+    // 失败类型变化而变化——带上路径是为了让"状态变成共享的"这类改动退化成静默丢日志时能被测试抓住。
     //
     // 两个文件是**两个 store 实例、两份 `_state`**，因此各自的第一条失败都会各打一条 Error（同一个
     // 异常类型也一样）：回归网 `RotationUiTests.TwoFilesFailingWithTheSameExceptionEachGetTheirOwnErrorLine`。
@@ -254,19 +246,13 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
     }
     // 内部结构：落盘 JSON 的信封。
     private sealed record Envelope(
-        // 数据格式版本。
         int FormatVersion,
-        // 修订号。
         long Revision,
-        // 载荷。
         T Payload);
 
     // 内部结构：待写回候选。
     private sealed record Candidate(
-        // 载荷。
         T Payload,
-        // 修订号。
         long Revision,
-        // 取消令牌。
         CancellationToken CancellationToken);
 }

@@ -91,7 +91,7 @@ public class FflogsV2ImporterTests
     public void GaugeOwnedByADifferentBardActorStaysDerived()
     {
         // data1 低字节是 23，但报告里唯一的 23 号职业 actor 不是 meta.BardActorId：
-        // 这份量谱不能当成本次 parse 的诗心。
+        // 这份量谱不属于这次解析，不能当诗心用。
         var dataset = BardOwnedDataset() with
         {
             Actors = [new FflogsActor { GameId = 23, Id = 9, Name = "Other Bard", SubType = "Player" }]

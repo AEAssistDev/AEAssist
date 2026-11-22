@@ -13,7 +13,7 @@
 | `BardAiPackageEntry` | 同名 | 唯一 `IRoutinePackage`；`CreateRotation` 只装配策略，不装载任何模型文件 |
 | `BardAiRotationEntry` | 同名 | 动作目录、两条 lane 的 resolver、命令与 UI；**唯一装配入口**是 `BardAiRotationEntry.Create`，策略经 `BardPolicy.Create` + `BardPolicyOptions` 装配 |
 | `BardResolver` | `Runtime/BardResolver.cs` | 每帧执行面：刷新 → 投影 → 约束重建 → 候选展开 → `IPolicyProvider` 选择 → 提交；`BardPolicy` 只有一行转发 |
-| `BardFrameFacts` | `BardObservation` + `BardState` | 一帧只读事实：State / Timeline / Control |
+| `BardObservation` / `BardState` | `BardObservation.Refresh` → `BardStateProjector.Project` | 一帧只读事实：State / Timeline / Control |
 | `BardStateProjector` | 同名 | world → `PlannerState` 的唯一投影入口（宿主的伤口径都在这里） |
 | `BardSessionMemory` | 同名 | 上一发 GCD、窗起点、DoT 刷新与快照、历史水位 |
 | `BardRecoveryController` | 同名 | 死亡 / 复活、补歌、补 DoT、爆发开关保持 |
@@ -39,7 +39,7 @@
 | — | — | 没有可调参数集：收益算术是闭式的，选择规则由 `IPolicyProvider` 提供 |
 | `BardDiagnostics` | 同名 | 诊断；热路径一次 null 判断；`IBardOgcdCommitObserver` 是提交测量接缝 |
 
-**默认值**：全部是常量，没有外部参数文件。装配入口只有 `BardPolicy.Create`，它只收 `BardPolicyOptions`：训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。V1 的显式策略数据（排班项与标量参数）尚未落地，见 `openspec/changes/archive/2026-11-22-autonomous-planning-acr/design.md` §8.1。
+**默认值**：全部是常量，没有外部参数文件。装配入口只有 `BardPolicy.Create`，它只收 `BardPolicyOptions`：训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。显式策略数据（排班项与标量参数）都在 `BardPolicyOptions` 与 `BardPolicyParameters` 里，没有外部参数文件。
 
 # 判据归属
 
@@ -49,7 +49,7 @@
 |---|---|---|
 | 等级 / 复唱 / 射程 / 前提 / 织入槽 / 预拉 | 游戏事实 | `BardPlanningKernel.IsLegal`（`IsLegalIgnoringConstraints` 是同一段的"不查约束"入口，给候选展开用） |
 | 玩家禁用 / 关爆发 / 关 DoT（含定时抑制） | 玩家意图 | `BardConstraintSource.ContributeMerged` → 内核约束集（硬） |
-| 死亡 / 复活期间禁用 DoT 动作、保持爆发开关 | 产品行为 | `BardRecoveryController.BlocksDotAfterResurrection`（硬，l约束源）/ `CollectHeldBurstSwitches`（软裁剪，lledger） |
+| 死亡 / 复活期间禁用 DoT 动作、保持爆发开关 | 产品行为 | `BardRecoveryController` 的 DoT 门（硬，进约束集）/ 爆发开关的软裁剪（进 ledger） |
 | 无可攻击目标不出手 | 环境事实 | `FrameQuery.HasAttackableTarget`（`BardResolver.ResolveGcd`） |
 | 零威力动作什么时候交 | 策略实现 | 收益算术给不出正值；`IPolicyProvider` 的替代实现可以在指定时刻交出 |
 | DoT 必须续期 | 安全冗余（用户设置） | `BardSafetyPolicy.TryGetForcedRefresh(in BardState, long, out BardAction)`，命中即改判（加价不行） |

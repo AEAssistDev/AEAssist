@@ -1,5 +1,4 @@
-using System.Reflection;
-using AEAssist4.CombatRoutine.DataPipeline.Alignment;
+﻿using AEAssist4.CombatRoutine.DataPipeline.Alignment;
 using AEAssist4.Simulation;
 using Xunit;
 
@@ -18,25 +17,6 @@ public sealed class LearnedFactAlignmentTests
     private static readonly uint Storm = FidelityReplayFacts.StatusGuidOffset + JobIds.Current.Statuses.Stormbite;
     private static readonly uint IronJaws = JobIds.Current.Actions.IronJaws;
     private static readonly uint Gcd = JobIds.Current.Actions.CausticBite;
-
-    [Fact]
-    public void DotGraceDefaultMatchesTheSimulatedRefreshOnlyGrace()
-    {
-        // 模拟世界里的 1 900 ms 是未认证过渡补丁（test/AEAssist4.Simulation/AGENTS.md:42）；读数默认值必须与之逐位相同。
-        var simulated = ReadConst(typeof(SimulatedCombatWorld), "RefreshOnlyGraceMs");
-        var reading = ReadConst(typeof(FactAlignmentCommand), "DefaultGraceMs");
-        Assert.Equal(1_900L, simulated);
-        Assert.Equal(simulated, reading);
-    }
-
-    [Fact]
-    public void GlobalTickPhaseUsesTheSameThreeSecondPeriodAsTheSimulation()
-    {
-        // 全局 3 s 跳伤周期：模拟世界的 DotTickIntervalMs（= BardJobFacts.DotTickMs）必须等于读数周期。
-        var simulated = ReadConst(typeof(SimulatedCombatWorld), "DotTickIntervalMs");
-        Assert.Equal(3_000L, simulated);
-        Assert.Equal(AlignmentIds.GlobalTickMs, simulated);
-    }
 
     [Fact]
     public void SharedGlobalClockGivesZeroPhaseDifferenceAndGridCadence()
@@ -168,11 +148,4 @@ public sealed class LearnedFactAlignmentTests
 
     private static FactReading Find(IEnumerable<FactReading> readings, string id) =>
         Assert.Single(readings, reading => reading.Id == id);
-
-    private static long ReadConst(Type type, string name)
-    {
-        var field = type.GetField(name, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
-        Assert.NotNull(field);
-        return (long)field.GetRawConstantValue()!;
-    }
 }

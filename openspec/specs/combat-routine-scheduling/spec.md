@@ -9,7 +9,7 @@
 ### Requirement: 每帧按固定全序运行一次完整决策管线
 战斗循环 SHALL 只有一个逐帧决策入口，且每帧 SHALL 按固定顺序运行同一套管线、只运行一次。顺序为：先处理作者交互输入，再发布本帧的帧/事件/attempt，随后求值时间轴并把本帧待派发的作者绑定派发出去，最后执行一次决策——结算上一帧提交的 attempt → 从真实 GCD 时间轴推导本帧执行窗口 → 运行生命周期回调 → 选择意图 → 提交。作者交互输入 SHALL 独立于帧发布处理：跳帧时输入仍被消费。
 
-NamedCommand/NamedPlan 派发、Plan、resolver 与宿主 utility 产生的候选 SHALL 只在对应 lane 的执行窗口开放时才可能提交；窗口关闭是正常等待，不是错误。时间轴 SHALL NOT 定义第二条决策入口、绕过执行窗口闸或直接提交动作。整条管线 SHALL 在单一所有权下串行：上一帧的决策尚未返回时再次进入逐帧入口 SHALL 直接返回，本帧不得产生重复的决策或提交。
+NamedCommand 派发、Plan、resolver 与宿主 utility 产生的候选 SHALL 只在对应 lane 的执行窗口开放时才可能提交；窗口关闭是正常等待，不是错误。时间轴 SHALL NOT 定义第二条决策入口、绕过执行窗口闸或直接提交动作。整条管线 SHALL 在单一所有权下串行：上一帧的决策尚未返回时再次进入逐帧入口 SHALL 直接返回，本帧不得产生重复的决策或提交。
 
 #### Scenario: 帧开始时已暂停
 - **WHEN** 帧头观察到暂停
@@ -61,7 +61,7 @@ Plan、resolver 与 Sprint/Potion/Item SHALL 共用调度器唯一的提交闸�
 - **THEN** 本帧 resolver 和 utility 不得再提交第二个请求
 
 ### Requirement: 生命周期事件与执行事件恰好投递一次
-一次游戏动作请求返回 true 后，宿主 SHALL 创建唯一 attempt 并按状态机投递 `Submitted`，随后仅可恰好一次进入 `Confirmed`、`Rejected`、`TimedOut` 或 `Cancelled` 终态。活动中的 RotationSession SHALL 按执行顺序接收 attempt 转换、Plan 终态、具名请求终态与适用的生命周期纯值事件；接受请求 SHALL NOT 等同确认。stop、会话替换或持有者关闭 SHALL 取消仍为 `Submitted` 的 attempt；晚到事件 SHALL NOT 改写终态。
+一次游戏动作请求返回 true 后，宿主 SHALL 创建唯一 attempt 并按状态机投递 `Submitted`，随后仅可恰好一次进入 `Confirmed`、`Rejected`、`TimedOut` 或 `Cancelled` 终态。活动中的 rotation 会话 SHALL 按执行顺序接收 attempt 转换、Plan 终态、具名请求终态与适用的生命周期纯值事件；接受请求 SHALL NOT 等同确认。stop、会话替换或持有者关闭 SHALL 取消仍为 `Submitted` 的 attempt；晚到事件 SHALL NOT 改写终态。
 
 #### Scenario: 动作在下一帧被确认
 - **WHEN** 第 N 帧提交且第 N+1 帧收到确认

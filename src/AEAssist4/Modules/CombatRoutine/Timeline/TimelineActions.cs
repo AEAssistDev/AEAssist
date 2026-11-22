@@ -14,7 +14,6 @@ public abstract record TimelineTriggerAction
 
 /// <summary>调用命名命令的动作。</summary>
 public sealed record NamedCommandInvocationAction(
-    // 命令名。
     string Name) : TimelineTriggerAction;
 
 /// <summary>写入时间轴变量的动作。写入在下一个 Tick 生效。</summary>
@@ -26,7 +25,6 @@ public sealed record TimelineVariableMutationAction(
 
 /// <summary>变更作者设置的动作（按 mutation 键执行对应绑定）。</summary>
 public sealed record SettingMutationAction(
-    // 设置变更键。
     string MutationKey) : TimelineTriggerAction;
 
 /// <summary>触发已声明的 hotkey binding；派发时不检查该热键的条件与启用状态——时间轴触发视为强制执行。</summary>

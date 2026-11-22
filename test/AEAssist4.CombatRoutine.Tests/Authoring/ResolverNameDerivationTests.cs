@@ -4,7 +4,7 @@ using C = AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// ResolverNameDerivation相关测试。
+// resolver 的命名与去重：同 lane 重名或重实现注册即抛，显式名字要合法。
 public sealed class ResolverNameDerivationTests
 {
 

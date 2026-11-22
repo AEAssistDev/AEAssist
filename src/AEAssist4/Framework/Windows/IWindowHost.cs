@@ -6,7 +6,7 @@ namespace AEAssist4.Framework.Windows;
 //
 // 为什么它是一层接口而不是让 `CoreEntry` 直接拿 `WindowSystem`：`WindowSystem.Draw()` 会去问
 // Dalamud 自己的服务容器（`Service<DalamudConfiguration>.GetNullable(ExceptionPropagationMode)`），
-// 而在 Dalamud 进程之外那个调用**永久阻塞**——实测 5 秒不返回、在模拟器里表现为第一帧就停住，
+// 而在 Dalamud 进程之外那个调用**永久阻塞**：在模拟器里表现为第一帧就停住，
 // 没有异常也没有日志（`Service<T>` 是 internal，宿主外连"它抛什么"都问不出来）。
 // 所以"窗口壳怎么画"必须是可替换的；模拟器给的就是一份能跑的替身（`MockWindowHost`）。
 //

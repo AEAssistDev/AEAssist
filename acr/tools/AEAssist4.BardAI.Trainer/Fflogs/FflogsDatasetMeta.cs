@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一份下载的元信息。写全"这次是什么"：报告 code、fight、站点、窗口、诗人 actor、抓取时刻、
+/// 一份下载的元信息。写全"这次是什么"：报告 code、fight、站点、窗口、诗人 actor、捕获时刻、
 /// 事件数、请求数。没有这几项，`artifacts/fflogs/v2/` 下的一个目录过两周就没人知道它是什么。
 /// </summary>
 public sealed record FflogsDatasetMeta
@@ -47,7 +47,7 @@ public sealed record FflogsDatasetMeta
     [JsonPropertyName("kill")]
     public bool? Kill { get; init; }
 
-    /// <summary>抓取时刻（UTC）。</summary>
+    /// <summary>捕获时刻（UTC）。</summary>
     [JsonPropertyName("fetchedAtUtc")]
     public DateTimeOffset FetchedAtUtc { get; init; }
 
@@ -56,7 +56,7 @@ public sealed record FflogsDatasetMeta
     public int EventCount { get; init; }
 
     /// <summary>
-    /// 抓取花掉的 GraphQL 请求数（配额的一阶近似）：`fights` + `actors` + 事件页，不是只有事件页。
+    /// 捕获花掉的 GraphQL 请求数（配额的一阶近似）：`fights` + `actors` + 事件页，不是只有事件页。
     /// 老缓存里这个键可能还只是事件页数。
     /// </summary>
     [JsonPropertyName("requests")]

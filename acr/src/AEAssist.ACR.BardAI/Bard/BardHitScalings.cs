@@ -24,8 +24,8 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// <c>facts-export</c> 从 <c>SimulatedActionSpecs</c> 导出，但它导的是
 /// `Potency/RecastMs/Charges/.../ConsumedStatuses` 这些字段，**不含分段**。
 /// 把分段塞进事实表要改导出器、codegen 模板、生成产物与 `factsHash`，代价不划算。
-/// 所以这里按"内核侧规则 + 世界侧对账"的方式写，
-/// 由 <c>BardHitScalingParityTests</c> 钉住两边一致：哪一侧漂了，那条测试先红。
+/// 所以这里按"内核侧规则 + 世界侧对账"的方式写，两侧的分段表
+/// 必须逐位一致。
 /// </para>
 /// </summary>
 public static class BardHitScalings

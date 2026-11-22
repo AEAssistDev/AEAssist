@@ -31,7 +31,7 @@ internal sealed class DeviationOptions
 
     /// <summary>
     /// 前缀口径的截止时刻（毫秒，从战斗开始算）：只统计这段内的伤害，重放仍跑副本原长。
-    /// 0 = 整场。默认 170000（覆盖开场爆发与第二轮爆发）。
+    /// 0 = 整场。默认 170000（覆盖开场爆发与之后的爆发窗）。
     /// </summary>
     public int PrefixMs { get; set; } = 170_000;
 

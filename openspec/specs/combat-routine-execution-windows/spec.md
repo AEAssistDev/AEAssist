@@ -46,7 +46,7 @@
 - **THEN** 已确认计数只反映当前 cycle，预算不被上一 cycle 扣减，oGCD lane 照常开放
 
 ### Requirement: `ExecutionWindow` 把 GCD 与 oGCD 的可用性分开
-`ExecutionWindow` SHALL 提供 `CanSubmitGcd`、oGCD 队列事实（`OgcdQueueOpen`）与受策略上限约束的 `CanSubmitOgcd`、当前真实的 GCD cycle 身份、GCD 剩余时间/时长/排队开放毫秒、动画锁剩余毫秒、延迟与安全余量、每插锁预算（`WeaveLockBudgetMs`）、按时间推导的物理容量（`WeavesThatFit`）、受策略上限约束的 `AllowedWeaves`、已确认与已提交的插数、精确的剩余插预算（`RemainingWeaveCapacity`）、后半段相位（`SecondHalfOpen`）以及周期关闸（`ClosedForCycle`）。插槽时机 SHALL 是一个封闭的双值枚举 `WeaveTiming`（`Asap` 有位置就放 / `SecondHalf` 等后半段）；它 SHALL NOT 改动宿主的插计数器，也不把已关闭的窗口强行打开。宿主 SHALL 使用当前动画锁、GCD 排队窗口、读条、Submitted 预留、延迟、安全余量与时间推导容量计算这些值。尚未获得足够确认信息的 Submitted 动作 SHALL 保留预留，并关闭可能冲突的 lane，直到事件、动画锁观测或终态允许重新计算。序数式的 first/second 插资格 SHALL 删除：同窗口多插的顺序由单帧单提交与预留保证，不再由枚举表达。容量、三插资格与跨周期关闸 SHALL NOT 与时机混在同一个值里。
+`ExecutionWindow` SHALL 提供 `CanSubmitGcd`、oGCD 队列事实（`OgcdQueueOpen`）与受策略上限约束的 `CanSubmitOgcd`、当前真实的 GCD cycle 身份、GCD 剩余时间/时长/排队开放毫秒、动画锁剩余毫秒、延迟与安全余量、每插锁预算（`WeaveLockBudgetMs`）、按时间推导的物理容量（`WeavesThatFit`）、受策略上限约束的 `AllowedWeaves`、已确认与已提交的插数、精确的剩余插预算（`RemainingWeaveCapacity`）、后半段相位（`SecondHalfOpen`）以及周期关闸（`ClosedForCycle`）。插槽时机 SHALL 是一个封闭的双值枚举 `WeaveTiming`（`Asap` 有位置就放 / `SecondHalf` 等后半段）；它 SHALL NOT 改动宿主的插计数器，也不把已关闭的窗口强行打开。宿主 SHALL 使用当前动画锁、GCD 排队窗口、读条、Submitted 预留、延迟、安全余量与时间推导容量计算这些值。尚未获得足够确认信息的 Submitted 动作 SHALL 保留预留，并关闭可能冲突的 lane，直到事件、动画锁观测或终态允许重新计算。同窗口多插的顺序 SHALL 由单帧单提交与预留保证，SHALL NOT 由序数式的 first/second 插资格表达。容量、三插资格与跨周期关闸 SHALL NOT 与时机混在同一个值里。
 
 #### Scenario: Submitted 动作尚未确认
 - **WHEN** 请求已成功，但尚无足够事件或动画锁观测确定下一窗口
@@ -91,7 +91,7 @@
 - **THEN** `AllowedWeaves` 与 `RemainingWeaveCapacity` 以策略上限封顶，常规意图的第三插不可用
 
 ### Requirement: 后半段的插以 GCD 后半段为闸
-`WeaveTiming` SHALL 只有 `Asap`（默认）与 `SecondHalf` 两个值。意图 SHALL 仅在 `OgcdQueueOpen`、容量足够且（`Weave == Asap` 或 `SecondHalfOpen`）时放行，其中 `SecondHalfOpen` 为 `GcdRemaining ≤ (GcdDuration − GCD 后摇估计) / 2`。后半段 SHALL 被定义为本 GCD 插槽序列的分界点：相位开启后本周期剩余插槽都按 `Asap` 处理，因此只有段首动作需要标 `SecondHalf`。窗口未到 SHALL 是正常等待：不产生 `ErrorCode`、不创建 attempt、不跨帧保留意图（resolver 下一帧重新决策）。`WindowPreference`、`AnySafe`、`PolicyThirdWeave` 与 `WaitUntilNextGcd` SHALL 删除；第三插与跨周期等待 SHALL NOT 由时机枚举表达。
+`WeaveTiming` SHALL 只有 `Asap`（默认）与 `SecondHalf` 两个值。意图 SHALL 仅在 `OgcdQueueOpen`、容量足够且（`Weave == Asap` 或 `SecondHalfOpen`）时放行，其中 `SecondHalfOpen` 为 `GcdRemaining ≤ (GcdDuration − GCD 后摇估计) / 2`。后半段 SHALL 被定义为本 GCD 插槽序列的分界点：相位开启后本周期剩余插槽都按 `Asap` 处理，因此只有段首动作需要标 `SecondHalf`。窗口未到 SHALL 是正常等待：不产生 `ErrorCode`、不创建 attempt、不跨帧保留意图（resolver 下一帧重新决策）。第三插与跨周期等待 SHALL NOT 由时机枚举表达。
 
 #### Scenario: 爆发 buff 在窗口前半段
 - **WHEN** 2.5s GCD 剩余 1.4s 时提交 `SecondHalf` 意图

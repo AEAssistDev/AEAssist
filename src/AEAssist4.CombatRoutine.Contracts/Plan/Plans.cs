@@ -75,10 +75,10 @@ public readonly record struct UtilityRequest(
     // 请求来源标识。
     string Source);
 
-/// <summary>执行事件种类（宿主在尝试/流程状态机迁移时通知作者）。</summary>
+/// <summary>执行事件种类（宿主在尝试/流程状态发生变化时通知作者）。</summary>
 public enum ExecutionEventKind : byte
 {
-    /// <summary>动作尝试状态迁移（提交→确认/拒绝/超时/取消）。</summary>
+    /// <summary>动作尝试状态变化（提交→确认/拒绝/超时/取消）。</summary>
     AttemptTransition,
     /// <summary>plan 结束。</summary>
     PlanTerminal,
@@ -92,7 +92,7 @@ public readonly record struct ExecutionEvent(
     ExecutionEventKind Kind,
     // 关联的尝试 id；非 AttemptTransition 为 null。
     AttemptId? AttemptId,
-    // 迁移后的尝试状态。
+    // 变化后的尝试状态。
     ActionAttemptState? AttemptState,
     // 事件主体的键（plan 键 / 请求源键等）。
     string Key,

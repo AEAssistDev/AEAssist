@@ -52,7 +52,7 @@ public sealed class DebugRpcServer(
     // 闭包读、被 UI/释放路径的线程写。
     private volatile bool _running;
 
-    // 在途请求数。只给测试与将来的状态行用——"忙"是一个可观测的事实，不该只能靠猜。
+    // 在途请求数。测试与状态行都读它——"忙"是可观测的事实，不该只能靠猜。
     public int InFlight => MaxConcurrentRequests - _slots.CurrentCount;
 
     public void Start()

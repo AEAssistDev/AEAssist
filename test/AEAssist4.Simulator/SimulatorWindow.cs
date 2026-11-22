@@ -181,7 +181,7 @@ public class SimulatorWindow : GameWindow
                     Path.Combine(App.BaseDirectory, "combat-run-trace.csv"),
                     schedule: _schedule,
                     runLengthMs: _schedule is null ? CombatRunCheck.RunLengthMs : FightSchedules.DurationFor(_schedule),
-                    // 木桩（含显式 `--schedule=free`）走原来那组断言；真有窗口才换成账单。
+                    // 木桩（含显式 `--schedule=free`）验的是那组 120 秒不变量；真有窗口才换成窗口口径的账单。
                     verify: _schedule is null || _schedule.Segments.Count == 0);
             CoreLogger.Info("SimulatorWindow: CoreEntry initialized");
 

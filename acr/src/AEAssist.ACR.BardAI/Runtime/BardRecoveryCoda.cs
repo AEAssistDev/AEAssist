@@ -1,7 +1,7 @@
 namespace AEAssist.ACR.BardAI.Runtime;
 
 /// <summary>
-/// 终章判据（T3）：恢复期这一发 <c>Radiant Finale</c> 交不交。
+/// 终章判据：恢复期这一发 <c>Radiant Finale</c> 交不交。
 ///
 /// <para>
 /// 事实：尾声层数只影响 RF 自己的倍率（<c>BardDamageModifiers</c> 里

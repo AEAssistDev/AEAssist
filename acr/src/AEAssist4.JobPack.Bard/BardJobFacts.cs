@@ -10,8 +10,8 @@ namespace AEAssist4.JobPack.Bard;
 /// 必须同时核对 `docs/ffxiv-brd-pve.md` 的对应条目与世界的 `SimulatedActionSpec`。
 /// </para>
 /// <para>
-/// 发布包里的旧常量（`BardRollout.GcdSlotMs` / `BardDotValuation.DotTickMs` 等）暂时保留为
-/// `= BardJobFacts.X` 的别名，调用点不动；值、类型与位数都不变。
+/// 一部分调用点走的是 `BardRollout.GcdSlotMs` / `BardDotValuation.DotTickMs` 这类别名，它们都是
+/// `= BardJobFacts.X`，值、类型与位数与本类逐位相同。
 /// </para>
 /// </summary>
 public static class BardJobFacts

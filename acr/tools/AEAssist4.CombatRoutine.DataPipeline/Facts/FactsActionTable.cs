@@ -7,7 +7,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Facts;
 /// 从 `artifacts/codegen/facts.json` 读出的动作类别表，供参考序列归一化判 `kind` / `mapped`。
 ///
 /// <para>
-/// 为什么读文件而不是引用技能表：本工程只允许 BCL（`DataBoundaryTests` 钉住），
+/// 为什么读文件而不是引用技能表：本工程只允许 BCL（csproj 里没有任何业务程序集引用），
 /// 而职业包的动作表（`BardActionTable.BardDefaults`）在世界侧——引用它就是循环论证。
 /// facts.json 是 `facts-export` 从那张表导出的产物，读产物不违反边界，
 /// 也不会出现第二份判据：`kind` 只有这一个来源。

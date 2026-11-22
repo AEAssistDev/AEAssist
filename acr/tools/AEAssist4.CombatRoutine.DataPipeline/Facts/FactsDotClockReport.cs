@@ -20,7 +20,7 @@ public sealed record FactsDotClockReport(
     string Conclusion,
     string ConclusionBasis);
 
-/// <summary>一个 DoT 状态在本次复核的 parse 里的汇总。</summary>
+/// <summary>一个 DoT 状态在该份复核的 parse 里的汇总。</summary>
 public sealed record FactsDotClockStatus(uint Status, string Name, int Applications, int Ticks);
 
 /// <summary>一次施加 / 刷新切出的段。</summary>

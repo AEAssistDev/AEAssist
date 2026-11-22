@@ -23,8 +23,7 @@ public readonly record struct PairedBootstrapResult(
 /// <para>
 /// `n_eff` 是这条尺子的命门：`EpisodeScenarios.ForSeed` 只有 8 个格子时，
 /// 40 个 seed 只给出 13 个不同读数，bootstrap 把重复场景当独立样本、把区间算窄约 1.75 倍。
-/// 去掉别名后 40 个 seed 给出 35 个不同读数。区间任何时候都必须与 `n`/`n_eff` 一起报，
-/// 给出 35 个不同读数。区间任何时候都必须与 `n`/`n_eff` 一起报，只报区间等于不知道它有多窄。
+/// 区间任何时候都必须与 `n`/`n_eff` 一起报，只报区间等于不知道它有多窄。
 /// </para>
 /// </summary>
 public static class PairedStats

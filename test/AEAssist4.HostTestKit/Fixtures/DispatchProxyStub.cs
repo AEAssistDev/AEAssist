@@ -5,9 +5,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // `DispatchProxy` 的最小通用基类。
 //
 // 测试里要伪造的接口越来越宽（`IPluginLog` 的成员几十个、`IDalamudHost` 十八个、`IMemApiAction` 二十几个），
-// 所以统一用 `DispatchProxy` 接住全部成员、只回答被测的那几个。以前这里有 4 份一模一样的基类
-// （`ProductionAcceptanceTests.Proxy<T>`、`RotationUiTests.LogProxy`、`CombatRoutineServiceFixture.InterfaceProxy`
-// 与两个行为专用的 `ActionProxy`/`PluginInterfaceProxy`），差别只在类名。
+// 所以统一用 `DispatchProxy` 接住全部成员、只回答被测的那几个。
 //
 // 两条形状约束（`DispatchProxy` 自己的要求，别改）：
 // - 基类不能是 `sealed`：它要派生子类，sealed 会在 `Create` 时抛 `ArgumentException`；

@@ -3,7 +3,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Top20;
 /// <summary>
 /// 把 <see cref="Top20EnvironmentEvidence"/> 折成清单里的 <see cref="Top20Environment"/>。
 /// 这里只做归类与窗口合并，不做推断：任何"日志里没有"的维度一律写 `unknown` + reason，
-/// 绝不补 0、绝不补默认装备、绝不用"没记录"冒充"没发生"（`Data/AGENTS.md` 的硬规矩）。
+/// 绝不补 0、绝不补默认装备、绝不用"没记录"冒充"没发生"。
 ///
 /// 各维度的真实可得性（91 份语料实测）：
 /// - 可选中：`targetabilityupdate` 共 901 条、多数 parse 是 0 条 ⇒ 只能记"确实变过的窗口"。

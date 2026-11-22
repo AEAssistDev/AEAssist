@@ -540,8 +540,8 @@ public sealed partial class SimulatedCombatWorld
     //
     // m2s 是这条判据的来由：两个 boss 各有独立的不可选中区间，互相错开。诗人在 Red Hot 升空的
     // [89570,152836) 里对它 0 次命中、同时对 Deep Blue 81 次命中——一份全局窗口给不出这个答案，
-    // 它只能把两个 boss 一起关掉。时间轴契约里 `TimelineTarget.Targetable` 本来就是为目标各自准备的；
-    // 在那之前 DoT 跳伤只查全局窗，于是目标升高之后仍在跳。
+    // 时间轴契约里 `TimelineTarget.Targetable` 本来就是为目标各自准备的：只查一条全局窗，
+    // 就会把"目标 A 升空、目标 B 还能打"的场次打成一半命中。
     //
     // 非时间轴实体返回 false：它们只受全局窗管，那条守卫在调用点已经判过。
     private bool IsTimelineTargetUntargetableAt(ulong objectId, long atMs)
@@ -596,10 +596,10 @@ public sealed partial class SimulatedCombatWorld
     // 当前目标在三种情况下换：死了 / 已不在 / 它自己被时间轴单独设为不可选中（双 boss 轮流不可选中，
     // 如 m2s 的 red-hot 在 89.6–152.9 s 不可选中、deep-blue 可选中）。全局不可选中窗开着时不换：
     // 那是全部目标同时不可选中，玩家并没有"丢了目标"的理由。
-    // 每次换的目标须是可选中的焦点/AoE；找不到可选中的替代时保留原目标（不清空），与旧行为一致。
+    // 每次换的目标须是可选中的焦点/AoE；找不到可选中的替代时保留原目标（不清空）。
     private void EnsureCurrentTarget()
     {
-        // 没有时间轴目标时保持原行为：默认目标 7 不一定在实体表里，这里不能把它清掉。
+        // 没有时间轴目标时不换：默认目标 7 不一定在实体表里，这里不能把它清掉。
         if (_timelineTargetCount == 0)
             return;
 
@@ -630,7 +630,7 @@ public sealed partial class SimulatedCombatWorld
             }
         }
 
-        // 没有可选中的替代：原目标还活着就保留（可能只是暂时不可选中），死了/没了才清空。
+        // 没有可选中的替代：原目标还活着就保留（可能只是这一刻不可选中），死了/没了才清空。
         if (previous.ObjectId is { } kept && TryGetEntity(kept, out var keptEntity) && keptEntity.Snapshot.IsDead != true)
         {
             _currentTarget = previous;
@@ -640,7 +640,7 @@ public sealed partial class SimulatedCombatWorld
         _currentTarget = new CurrentTargetSnapshot(null);
     }
 
-    // 时间轴单独声明的可选中性：不是时间轴目标（默认目标等）时视为可选中，保持旧行为。
+    // 时间轴单独声明的可选中性：不是时间轴目标（默认目标等）时视为可选中。
     private bool TimelineTargetableOrUnknown(ulong objectId)
     {
         var index = IndexOfTimelineTarget(objectId);

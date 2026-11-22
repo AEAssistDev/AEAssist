@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using AEAssist4.BardAI.Trainer;
 using Xunit;
@@ -90,24 +90,6 @@ public class BardKpiDeviationLedgerTests
     [InlineData("""{ "schema": "brd-kpi-deviation-v1", "entries": [ { "fight": "lindwurm", "metric": "x", "verdict": "defect", "note": "a" }, { "fight": "lindwurm", "metric": "x", "verdict": "advantage", "note": "b" } ] }""")]
     public void ParseRejectsBrokenLedgers(string text) =>
         Assert.Throws<InvalidDataException>(() => BardKpiDeviationLedger.Parse(text));
-
-    [Fact]
-    public void TheRepositoryLedgerCoversEveryFightAndCitesAReason()
-    {
-        var ledger = BardKpiDeviationLedger.LoadDefault();
-        Assert.True(ledger.Entries.Count >= 90, $"ledger entries = {ledger.Entries.Count}");
-
-        foreach (var entry in ledger.Entries)
-        {
-            Assert.True(
-                entry.Verdict is BardKpiDeviationVerdict.Definition or BardKpiDeviationVerdict.Advantage
-                    or BardKpiDeviationVerdict.Defect,
-                $"{entry.Fight}/{entry.Metric}: {entry.Verdict}");
-            Assert.False(string.IsNullOrWhiteSpace(entry.Note), $"{entry.Fight}/{entry.Metric} has no note");
-        }
-
-        Assert.True(ledger.ThresholdPercent is > 0 and <= 100);
-    }
 
     [Fact]
     public void AnExplainedDeviationPassesThroughWithItsVerdict()

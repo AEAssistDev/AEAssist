@@ -12,8 +12,8 @@ namespace AEAssist4.CombatRoutine;
 /// 各自的子树**，所以子节点下标要查 `_childIndices`，不能按偏移算），运行状态是几张同长的
 /// 预分配数组，稳态推进不分配。
 ///
-/// 生命周期：装载即复位；"战斗相关"（在战斗中或倒计时进行中）时启动一次，脱战复位。树的自带生命周期
-/// 替代了旧表模型的 scope 机制——所以这一层没有 mode / repeat / scope / 身份簿记。
+/// 生命周期：装载即复位；"战斗相关"（在战斗中或倒计时进行中）时启动一次，脱战复位。树自带生命周期，
+/// 所以这一层没有 mode / repeat / scope / 身份簿记。
 /// </summary>
 [Service]
 public sealed class TimelineInterpreter(
@@ -22,8 +22,7 @@ public sealed class TimelineInterpreter(
     int variableCapacity = TimelineLimits.VariableCapacity)
 {
 
-    // 编译产物：DFS 前序的扁平数组。一个节点的整棵子树占 [index, SubtreeEnd[index])，
-    // 但**子节点之间隔着它们各自的子树**，所以不能按下标偏移算，要经 _childIndices 查。
+    // 编译产物：DFS 前序的扁平数组，下标布局见类型注释。
     private NodeKind[] _kinds = [];
     private int[] _childStarts = [];
     private int[] _childCounts = [];
@@ -45,11 +44,9 @@ public sealed class TimelineInterpreter(
     // 阻塞型叶子（wait / delay）在哪一帧里已经完成过：存完成时的帧号，-1 表示还没完成过。
     // 它是一条**重入守卫**——同一个节点在一次推进里不许完成两次——"一次推进"的边界是帧。
     // 两个构造对它的要求不同，别搞混：
-    //   - `wait` 是**电平触发的闸门**：条件成立期间每帧最多完成一次，这正是旧表模型 WhileTrue
-    //     的语义，本字段就是它的落点；
-    //   - `delay` 是**带时长的阻塞节点**：它的契约是"进入该节点之后经过指定毫秒"，在 loop 的
-    //     每一轮都要重新成立，所以 loop 翻轮时只对 Delay 槽位清本字段（见 Loop 那一支）。
-    // 换句话说本字段**不是**"翻轮要烧一帧"——那正是本次修的 bug。
+    //   - `wait` 是**电平触发的闸门**：条件成立期间每帧最多完成一次；
+    //   - `delay` 是**带时长的阻塞节点**："进入该节点之后经过指定毫秒"在每一遍都要重新成立，
+    //     所以 loop 翻轮时只对 Delay 槽位清本字段（见 Loop 那一支）。
     private long[] _firedFrame = [];
     private long _frameIndex;
     private long _stepsThisFrame;
@@ -230,17 +227,15 @@ public sealed class TimelineInterpreter(
                     }
                     // 一轮走完，整棵子树进入下一轮。复位分两半，**只有 `delay` 槽位**多走一步：
                     //   1. 所有节点：清完成位、游标、截止时刻（ResetNode 的常规三件事）；
-                    //   2. `delay` 槽位额外清"本帧已触发"标记——`delay` 是**带时长的阻塞节点**，
-                    //      "进入该节点之后经过指定毫秒"要在每一轮都成立，所以每一轮的 deadline 与
-                    //      "本轮有没有触发过"都得重新起算。不清的话第 2 轮起会被上一轮的标记挡下：
-                    //      `delay 0` 的三轮循环要烧 3 帧，`delay(50)` 的 deadline 从第 2 轮起根本
-                    //      不参与判断（与 `docs/combat-routine-timeline-format.md:19` 对不上）。
-                    // **`wait` 槽位不许动这个标记**：`wait` 是电平触发的闸门，不是时长——
+                    //   2. `delay` 槽位额外清"本帧已触发"标记：它的契约是"进入之后经过指定毫秒"，
+                    //      每一遍都得重新起算。不清则第二遍起被上一遍的标记挡下——`delay 0` 的三轮
+                    //      循环要烧 3 帧，`delay(50)` 的 deadline 从第二遍起根本不参与判断。
+                    // **`wait` 槽位不许动这个标记**：`wait` 是电平触发的闸门，不是时长，
                     // "条件成立期间每帧最多一次"就是它该有的样子（`WaitIsLevelTriggered...` 那条
-                    // 测试钉的就是它）。清了它，`loop(0)[wait true, action]` 会在一次 Tick 里把
-                    // 动作派发到步数上限。
-                    // **`times == 0` 的循环对 `delay` 也一样不清**：无限循环的翻轮不是"进入新的
-                    // 一轮"，而是"同一轮里再进一次"，清了两条无限循环的守卫就都没了。
+                    // 测试钉的就是它）；清了它，`loop(0)[wait true, action]` 会在一次 Tick 里把动作
+                    // 派发到步数上限。
+                    // **`times == 0` 的循环对 `delay` 也一样不清**：无限循环的翻轮不是"进入新一轮"，
+                    // 而是"同一轮里再进一次"，清了两条无限循环的守卫就都没了。
                     var finiteRepeat = times != 0;
                     for (var slot = index + 1; slot < _subtreeEnds[index]; slot++)
                     {
@@ -265,8 +260,8 @@ public sealed class TimelineInterpreter(
             case NodeKind.Delay:
                 // 顺序不能反：先记截止时刻、再判"本帧已完成过"。反过来就是"进入即判定不通过"，
                 // 进入的那一帧白丢（截止时刻没记上，下一帧才从头起算）。这里的 `Unset` 判定是
-                // "本轮还没进过这个节点"，而复位点（loop 翻轮或 ResetRun）会把它清掉，所以第 2 轮
-                // 起会重新起算自己的毫秒数，而不是继承上一轮的截止时刻。
+                // "这一遍还没进过这个节点"，而复位点（loop 翻轮或 ResetRun）会把它清掉，所以下一遍
+                // 起会重新起算自己的毫秒数，而不是继承上一遍的截止时刻。
                 if (_deadlineMs[index] == Unset)
                     _deadlineMs[index] = nowMs + _delayMs[index];
                 // 到点 + 本帧没触发过才完成。前半是延迟语义，后半是重入守卫：`delay(0)` 的
@@ -293,8 +288,7 @@ public sealed class TimelineInterpreter(
         }
     }
 
-    // 取某个复合节点的第 offset 个子节点。子节点在扁平数组里不是按偏移排的（中间隔着各自的子树），
-    // 所以要经 _childIndices 查一次。
+    // 取某个复合节点的第 offset 个子节点：子节点在扁平数组里隔着各自的子树，要经 _childIndices 查。
     private int Child(int index, int offset) => _childIndices[_childStarts[index] + offset];
 
     private void Queue(TimelineTriggerAction action)

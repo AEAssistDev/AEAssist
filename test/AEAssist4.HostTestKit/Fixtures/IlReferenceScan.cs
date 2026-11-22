@@ -42,7 +42,7 @@ public static class IlReferenceScan
     //
     // 三个操作码都要扫：`call`（0x28）打在静态方法与非虚实例方法上、`call` 的 `calli`（0x29）与
     // `callvirt`（0x6F）打在接口与虚方法上——`ui.ReadHotkey` / `ui.SetHotkey` 走的是后者，
-    // 只扫 0x28 会看不见它们（`RotationHotkeyListTests` 因此红过一次）。
+    // 只扫 0x28 会看不见它们。
     public static List<MethodBase> CalledMethods(MethodBase method)
     {
         var calls = new List<MethodBase>();

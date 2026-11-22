@@ -9,7 +9,7 @@ public interface IReplayRowObserver
 {
     /// <summary>
     /// 一条已映射的施法行：世界已推进到 <paramref name="row"/> 的时刻、排队发已刷新，
-    /// 尚未对该行调用 <c>TryUseAction</c>。实现方只能读取。
+    /// 还没有对该行调用 <c>TryUseAction</c>。实现方只能读取。
     /// </summary>
     void BeforeRow(SimulatedCombatWorld world, FflogsReferenceSequence.ActionRow row);
 }

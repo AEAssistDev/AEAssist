@@ -6,7 +6,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// T1/T2 的端到端读数：真跑一场带死亡的 episode，读策略在复活帧算出来的摆位。
+// 恢复排位的端到端读数：真跑一场带死亡的 episode，读策略在复活帧算出来的摆位。
 //
 // 这里只钉**不变量**（网格位置、合法集、空档非负），不钉每一格的具体毫秒——具体值由
 // `death-recovery` 矩阵的 `songHole` / `wmAlign` 两列逐格记录，那才是回归面。
@@ -23,7 +23,7 @@ public class RecoverySongPlanScenarioTests
     [Fact]
     public void DeathSongAxisRecordsAGridPlanAtResurrection()
     {
-        // `death-song`：47 秒死、55 秒复（design §8 那一格）。
+        // `death-song`：47 秒死、55 秒复。
         var scenario = EpisodeScenarios.Death()[1];
         Assert.Equal("death-song", scenario.Name);
 

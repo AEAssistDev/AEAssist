@@ -221,9 +221,9 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         // `reason=NoGroupChanged` 是这条判据的定义（整表比对下来没有任何一个组动过），**不是**"丢了一次确认"
         // 的同义词。它有两种成因，读的时候要分开：
         //   ① 这次推进是我们自己提交的那一发，但我们没能认出它 —— 那一发会在 3 秒后变成一条
-        //      `Combat action attempt TimedOut`（burst-shot 连发就是这一档；根因是基线换 generation 的时机，
-        //      已修，见 `RecastGroupBaseline`）；
-        //   ② 这次推进根本不对应我们提交的任何动作。真机证据：ACR 整段停摆（零提交）的 37 秒里仍然观测到过
+        //      `Combat action attempt TimedOut`（burst-shot 连发就是这一档：能不能认出它取决于基线
+        //      换 generation 的时机，见 `RecastGroupBaseline`）；
+        //   ② 这次推进根本不对应我们提交的任何动作：ACR 整段停摆（零提交）期间仍观测到过
         //      序号推进。这一类没有 attempt 在等它，所以是无害的如实少报。
         // 判据：紧跟着一条 `submit ok`（几十毫秒内）的 miss 属于①，离提交很远或发生在停摆期间的属于②。
         if (read.Advanced && read.ActionId == 0)
@@ -486,7 +486,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     // 读条剩余。没在读条就是"没有这件事"，报 null 而不是 0——0 会被下游读成"读条刚好走到头"。
     // 不是角色的对象同样报 null：它们没有读条这回事。
     //
-    // 非玩家角色要额外加 0.3 秒：实测 NPC 的读条剩余上报值一贯比实际短 0.3 秒（BossMod 里把这条
+    // 非玩家角色要额外加 0.3 秒：NPC 的读条剩余上报值一贯比实际短 0.3 秒（BossMod 把这条
     // 硬编码成 NPCFinishDelay）。按上报值算打断窗口会早 0.3 秒，也就是打断技能落在读条结束之后。
     // 玩家自己的读条不加——玩家读条剩余是滑步窗口的依据，多 0.3 秒会把滑步起点算错。
     private long? CastRemainingMs(IBattleChara? chara)
@@ -498,7 +498,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return (long)Math.Max(0f, remaining * 1000f);
     }
 
-    // NPC 读条上报偏差（秒）。来自 BossMod 的实测常数，本机还没复核过。
+    // NPC 读条上报偏差（秒）。取自 BossMod 的硬编码值，本机没有独立复测过。
     private const float NpcCastFinishDelaySeconds = 0.3f;
 
     // 训练假人。不是角色的对象没有这个概念，报 null 而不是 false。判据本体（连同 NameId 541）
@@ -509,7 +509,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private static JobId? ToJobId(uint rowId) => Enum.IsDefined(typeof(JobId), rowId) ? (JobId)rowId : null;
 
     // ClassJob.Role → JobRole。0 是"非战斗职业"（能工巧匠/采集），是真实事实所以报 None 而不是 null；
-    // 表外（将来游戏加了新档位）报 null 表示未知，不猜成某一档。
+    // 表外（游戏新增的档位）报 null 表示未知，不猜成某一档。
     private static JobRole? ToJobRole(byte role) => role <= (byte)JobRole.MagicDps ? (JobRole)role : null;
 
     private static JobRole? ToJobRole(byte? role) => role is { } value ? ToJobRole(value) : null;

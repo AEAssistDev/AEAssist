@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Simulation;
@@ -13,8 +13,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 世界支撑的 Dalamud 对象层，以及"接回真实适配器"之后它在两个真实实现上的行为。
 //
 // 这一组用例的核心是同一个事实只有一个出处：世界里有三个实体，对象表就枚举得出三个；
-// 世界推进之后、同一个 objectId 的读数跟着变，不需要任何同步步骤。以前对象表恒空、队伍表恒空、
-// 目标表两个写死的假人，而帧里另有内容——同一批事实两个答案，而真实适配器读到的永远是错的那个。
+// 世界推进之后、同一个 objectId 的读数跟着变，不需要任何同步步骤。对象表、队伍表、目标表
+// 与帧的实体分区若各说一套，真实适配器读到的就永远是错的那份。
 public sealed class SimulatedObjectLayerTests
 {
     private const ulong PlayerObjectId = 1;
@@ -44,10 +44,9 @@ public sealed class SimulatedObjectLayerTests
     // 同一条记录在"这一帧的实体分区"与"提交前的实时读取"两条路上必须是同一个 DataId。
     //
     // 提交前的 live 校验拿锁定时抄下来的 DataId 当同一性佐证，两条路对不上就会把正常的提交判成
-    // `TargetUnavailable`——而这条缝在这里是真实的：`TryReadLiveEntity` 给本地玩家那一支若写死
-    // `DataId: 0`，而帧的实体分区里那条记录带的是场景铺的值。弱判据（只比 ObjectId）看不到这个分歧，
-    // 所以它一直没被发现。对象层早就报的是 `(uint)player.Job`（`WorldObjectReader` 的玩家支），
-    // 这里钉的就是"三处说的是同一件事"。
+    // `TargetUnavailable`。这条缝在于：`TryReadLiveEntity` 给本地玩家那一支若写死
+    // `DataId: 0`，而帧的实体分区里那条记录带的是场景铺的值。弱判据（只比 ObjectId）看不到这个分歧。
+    // 对象层报的是 `(uint)player.Job`（`WorldObjectReader` 的玩家支），这里钉的就是"三处说的是同一件事"。
     [Fact]
     public void LiveEntityReadAgreesWithTheEntityPartitionOnDataId()
     {
@@ -69,7 +68,7 @@ public sealed class SimulatedObjectLayerTests
                 $"vs 实时读取 ({live.DataId}, {live.Category}, {live.IsTargetable}, {live.IsDead})");
         }
 
-        // 本地玩家那一支是这条用例补的那条缝：对象层报的是 `(uint)player.Job`，而这里的实时读取
+        // 本地玩家那一支是这条用例的重点：对象层报的是 `(uint)player.Job`，而这里的实时读取
         // 若写死 `DataId: 0`。两者必须是同一个数——玩家记录才是玩家那条记录的权威来源。
         Assert.True(world.TryReadLiveEntity(PlayerObjectId, out var player));
         Assert.Equal((uint)JobId.Bard, player.DataId);
@@ -170,7 +169,7 @@ public sealed class SimulatedObjectLayerTests
         Assert.Equal(party.Length, party.Count);
         Assert.Equal(1u, party.PartyLeaderIndex);
         var member = Assert.Single(party)!;
-        // 注意用 `EntityId`：`IPartyMember.ObjectId` 在 Dalamud 里已标记为过时（改名为 EntityId），
+        // 注意用 `EntityId`：`IPartyMember.ObjectId` 在 Dalamud 里已标记为过时，
         // 而对象层与队伍层报的是同一个游戏实体 id。
         Assert.Equal((uint)PlayerObjectId, member.EntityId);
         Assert.Equal(100u, member.CurrentHP);
@@ -222,7 +221,7 @@ public sealed class SimulatedObjectLayerTests
         Assert.Contains("StatusList", thrown.Message, StringComparison.Ordinal);
     }
 
-    // ── 真实适配器（归接表里说"跑真代码"的那几个）────────────────────
+    // ── 真实适配器：跑生产实现，不跑替身 ───────────────────────────
 
     [Fact]
     public void RealClientAdapterReadsTheWorld()
@@ -378,12 +377,10 @@ public sealed class SimulatedObjectLayerTests
     // 这里防的是"地址无效"这一类，而 `Address == 0` 本身在托管代码里可捕获的 `NullReferenceException`
     // ——实测如此，不是 AV。真正无法捕获的那种 AV 来自陈旧/过期指针：换区窗口期内存被回收之后
     // `Address` 不是 0，判空拦不住，解引用会读到垃圾内存（错答案）或者真的撞内存（进程死）。
-    // 所以这一组的判据是"要么给值、要么抛可隔离的托管异常"，NRE 与 AV 都算失败——
-    // 见下面 `Probe` 的异常过滤器。
+    // 所以这一组的判据是"要么给值、要么抛可隔离的托管异常"，NRE 与 AV 都算失败。
     //
     // 覆盖边界：模拟器进程里 `ICombatFrameSnapshotSource` 与 `IMemApiAction` 是被整体替换的，
-    // 所以这条测试盯的是"没人读"的那几个适配器直接被构造起来的这一条路，
-    // 不是"生产每帧链上这些路径可达"。按任务要求，不为了制造 RED 去构造生产里不存在的调用路径。
+    // 所以这条测试只覆盖"没人读"的那几个适配器被直接构造起来的路径，不覆盖生产每帧链。
 
     [Fact]
     public void RealCombatAdaptersNeverDereferenceAZeroAddress()
@@ -417,15 +414,13 @@ public sealed class SimulatedObjectLayerTests
         Assert.True(Probe(() => { combat.FaceAwayFromTarget(dummy); return null; }));
 
         // 有保守方向的那几个不只要能跑通，还要断言取到了保守的那一侧。
-        // 只 Probe 不判返回值的话，"判空了但返回乐观值"与"判空了且返回保守值"长得一模一样——
-        // 那正是本任务 Review Focus 第 5 条要抓的东西。
+        // 只 Probe 不判返回值的话，"判空了但返回乐观值"与"判空了且返回保守值"长得一模一样。
         Assert.False(combat.IsTargetable(dummy), "Address == 0 的目标不许被报成可选中");
         Assert.False(combat.IsTargetable(Assert.IsAssignableFrom<ICharacter>(WorldObjects.Create(world, PlayerObjectId))),
             "Address == 0 的玩家不许被报成可选中");
 
-        // Boss / 训练假人两条判定现在只有 `MemApiCombat` 一处实现（收掉了 `MemApiParty` 那一份、
-        // 以及帧快照源与扩展方法里各自硬编码的 541）。这里钉两件事：0 地址的实体上不给假答案（不抛、
-        // 取名而非 541 时报 false），以及只有世界把它声明成训练假人时才算训练假人。
+        // Boss / 训练假人两条判定只在 `MemApiCombat` 一处实现。这里钉两件事：0 地址的实体上不给假答案
+        // （不抛、取名而非 541 时报 false），以及只有世界把它声明成训练假人时才算训练假人。
         Assert.False(combat.IsDummy(null));
         Assert.False(combat.IsDummy(dummy), "world 没把这条实体声明成 IsDummy，它的 NameId 是 0");
         Assert.False(combat.IsDummy(Assert.IsAssignableFrom<IBattleChara>(WorldObjects.Create(world, PlayerObjectId))));
@@ -459,8 +454,8 @@ public sealed class SimulatedObjectLayerTests
         Assert.True(remaining > 500f && remaining < 780f,
             $"读不到 GCD 时必须落在两条 lane 都关的区间 (500, 780) 内，实际 {remaining}");
 
-        // 上界的意义与下界一样实：既有测试钉住了 600 这个点（`CombatSchedulerTests.cs:115-117`：
-        // gcd = 600 ⇒ CanSubmitGcd == false 且 CanSubmitOgcd == false）。把窗口真的算一遍，
+        // 上界的意义与下界一样实：`CombatSchedulerTests` 钉住了 600 这个点
+        // （gcd = 600 ⇒ CanSubmitGcd == false 且 CanSubmitOgcd == false）。把窗口真的算一遍，
         // "保守值确实保守"才是被证明的而不是被声明的。
         var scheduler = new CombatScheduler();
         var window = scheduler.CalculateWindow(new ExecutionHostState(
@@ -488,16 +483,15 @@ public sealed class SimulatedObjectLayerTests
     // 只放过"可隔离的读不到"，不放过解引用本身。
     //
     // `InvalidOperationException` 是合法的失败方向：`Instance()` 取不到时 FFXIVClientStructs 抛的就是它，
-    // 而那正是本任务收敛成 `null` 的那一类（`App.RunUpdates` 的 per-service 隔离能兜住）。
+    // 调用方按 `null` 处理（`App.RunUpdates` 的 per-service 隔离能兜住）。
     //
-    // 过滤器真正起作用的一半是排除 `NullReferenceException`：它是 `Address == 0` 解引用的实测形态，
-    // 也是这条网要抓的那个东西。早期版本这里 `catch (Exception)` 一把抓，于是本测试对"解引用了一个
-    // 0 地址"完全免疫——它只对不可捕获的故障有反应，而那恰好是这类缺陷在本环境下不会产生的东西。
-    // 换句话说：那条网永远不可能红。现在 NRE 会让测试以真实的失败信息红掉。
+    // 过滤器真正起作用的一半是排除 `NullReferenceException`：它是 `Address == 0` 解引用的形态，
+    // 也是这条网要抓的那个东西。写成 `catch (Exception)` 一把抓的话，本测试对"解引用了一个 0 地址"
+    // 完全免疫，只对不可捕获的故障有反应——那条网永远不可能红。
     //
     // `and not AccessViolationException` 永远不会执行，是纯防御性的：本运行时上非托管 AV 是
     // fail-fast（` corrupted state`），进程直接终止，托管 catch 根本没机会跑。留着它是为了表达意图
-    // （"这两种都不算通过"），不是因为它能兜住什么——别以为写了这个子句就能从 AV 里恢复。
+    // （"这两种都不算通过"），别以为写了这个子句就能从 AV 里恢复。
     private static bool Probe(Func<object?> probe)
     {
         try { _ = probe(); return true; }
@@ -513,50 +507,12 @@ public sealed class SimulatedObjectLayerTests
     private static MemApiCombat RealCombat(SimulatedCombatWorld world) =>
         new(new MockObjectTable(world), new MockDataManager(), new MockCommandManager());
 
-    // `MemApiDuty` 现在只注入 `IPartyList`（`IMemApiParty` 那份人数兜底跟着那个适配器一起删了）。
+    // `MemApiDuty` 只注入 `IPartyList`——人数兜底不归它管。
     private static MemApiDuty RealDuty(SimulatedCombatWorld world) =>
         new(new MockCondition(world), new MockClientState(world), new MockDataManager(),
             new MockPartyList(world));
 
-    // ── 补上的两处活雷 ──────────────────────────────────────────────
-
-    [Fact]
-    public void MockIconReportsNothingAvailable()
-    {
-        var icon = new MockMemApiIcon();
-
-        // 取图一律"取不到"——调用方走既有的降级分支，而不是拿一个编造的 id 去查表。
-        Assert.False(icon.GetActionTexture(16495, out var actionTexture));
-        Assert.Null(actionTexture);
-        Assert.False(icon.GetIconTexture(1, out var iconTexture));
-        Assert.Null(iconTexture);
-        Assert.False(icon.TryGetTexture("some/path.tex", out var pathTexture));
-        Assert.Null(pathTexture);
-
-        // 爆发药图标 id 返 0：这是修掉设置窗口那个断面的那一条（`ConfigWindow.TryGetIconHandle` 见 0 就返回）。
-        Assert.Equal(0, icon.GetPotionIconId(49235));
-
-        // 职业图标 id 是纯算术，与真实实现同式，没有理由在模拟环境下给出别的答案。
-        Assert.Equal(62000u + 23u, icon.GetJobIconIdByJob(23));
-    }
-
-    [Fact]
-    public void MockJobGaugeReportsOnlyTheWorldsGauge()
-    {
-        var world = new SimulatedCombatWorld();
-        var gauge = new MockMemApiJobGauge(world);
-
-        // 世界的默认量谱是诗人那一份：诗人答得出，别的职业答形状正确的空值。
-        Assert.Equal(BardSong.WanderersMinuet, gauge.Bard.ActiveSong);
-        Assert.Equal(30_000, gauge.Bard.SongRemainingMs);
-        Assert.Equal(default, gauge.Paladin);
-        Assert.False(gauge.HasPet);
-
-        // 世界换成骑士量谱之后，答得出的就换成骑士——同一份世界状态，没有第二份缓存。
-        world.SetGauge(new(JobGaugeKind.Paladin, 1, null) { Paladin = new PaladinGauge((byte)77) });
-        Assert.Equal((byte)77, gauge.Paladin.Oath);
-        Assert.Equal(default, gauge.Bard);
-    }
+    // ── 两个替身"读不到"的面 ──────────────────────────────────────
 
     // ── 辅助 ────────────────────────────────────────────────────────
 

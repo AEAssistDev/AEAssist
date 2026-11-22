@@ -5,11 +5,11 @@ namespace AEAssist4.JobPack.Bard;
 
 // 诗人的量谱模型：这份文件是诗人量谱知识的全部——槽位读写、效果、计时、字段、钳位、初值。
 //
-// 逐条对应它从世界里搬出来的那几处（搬的是行为，不是位置）：
-//   * 效果施加（`Set` 活动歌／`Add` 灵魂之声／`Add` 诗心）与两个钳位（灵魂之声 ≤ 100、诗心按当前战歌取上限）；
-//   * 歌计时的演化（`AdvanceGauge`：剩余递减，归零就结束歌、诗心归零）；
-//   * 四个字段的读取（活动歌／灵魂之声／诗心／歌剩余）；
-//   * 初值（`Reset()` 往世界里装的那份默认量谱）。
+// 四件事都在这里：效果施加（`Set` 活动歌／`Add` 灵魂之声／`Add` 诗心）与两个钳位；
+// 歌计时的演化（`AdvanceTime`：剩余递减，归零就结束歌、诗心归零）；四个字段的读取
+//（活动歌／灵魂之声／诗心／歌剩余）；初值（`ResetToEmpty` 与 `CreateDefault`）。
+// 量谱载荷 `BardGauge` 只有一组槽位；Army's Muse 与 Army's Ethos 的层数/剩余是本模型的私有
+// 状态（契约载荷里没有），只经 `TryReadField` 的实例路径读出。
 //
 // 钳位的上下限是内容知识，出处是官方职业技能表与真机日志：
 // 灵魂之声 0..100；诗心 放浪神 3／军神 4／贤者不显示层数（见 `MaxRepertoireFor`）。
@@ -27,7 +27,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
     //   * 放浪神的小步舞曲：3 档（`<if([gnum68==23],...)>` 的说明写“最大档数：3档”），Pitch Perfect 按档数消费；
     //   * 军神的赞美歌：4 档（“最大档数：4档”），每档 4% 速度；
     //   * 贤者的叙事谣：不显示层数（真机整段 `rep=0`），诗心一到就即时把碎心箭复唱减 7.5 秒。
-    // 之前统一写 4 是把军神的上界套到了另外两首上。数值本身在 `BardGaugeFacts`。
+    // 三首歌各有各的上限，共用一个数就会把军神的上界套到另外两首上。数值本身在 `BardGaugeFacts`。
     private static byte MaxRepertoireFor(BardSong song) => (byte)BardGaugeFacts.MaxRepertoireFor(song);
 
     // 官方 Job Guide 7.5 的 Army's Muse 曲线：1/2/3/4 层分别加速 1% / 2% / 4% / 12%（不是每层 3%）。
@@ -57,16 +57,16 @@ internal sealed class BardGaugeModel : JobGaugeModel
     //      Army's Muse. Both ... require stacks of Repertoire, the number of which will determine the potency
     //      of the latter."
     //
-    // 所以「军神自己到期不给任何东西」是错的：自然到期给 Army's Ethos 30 秒，
-    // 它本身不带速度（词条只对 Muse 说 potency），作用是把到期那一刻的诗心层数存下来，让下一次
-    // 唱贤者歌/放浪神歌照样能拿到 Muse。真机上这条是"把 Muse 推迟到团辅窗口"的唯一途径——没有它，
-    // "晚点切歌"在推演里严格劣于"立刻切歌"，那个选择永远学不到。
+    // 军神自然到期给 Army's Ethos 30 秒，它本身不带速度（词条只对 Muse 说 potency），作用是
+    // 把到期那一刻的诗心层数存下来，让下一次唱贤者歌/放浪神歌照样能拿到 Muse。
+    // 真机上这条是"把 Muse 推迟到团辅窗口"的唯一途径——没有它，"晚点切歌"在推演里严格劣于
+    // "立刻切歌"，那个选择永远学不到。
     // 同一份事实在三处独立对上：官方 Job Guide 7.5（上面原文）、xivanalysis 的状态表
     //（`STATUSES/root/BRD.ts`：`ARMYS_MUSE` 1932 时长 10000、`ARMYS_ETHOS` 1933 时长 30000）、
     // 本仓的知识文档 `docs/ffxiv-brd-pve.md:135`（"Army's Ethos 30s — 后续切歌可继承 Muse 条件"）。
     //
     // 曲线按官方 Job Guide 7.5：1/2/3/4 层分别 1% / 2% / 4% / 12%，不是每层 3%。
-    // 不是每层 3%：4 层 12%，1、2 层分别是 1%、2%。数值在 `BardGaugeFacts`。
+    // 数值在 `BardGaugeFacts`，这里只留常量别名。
     private const long MuseDurationMs = BardGaugeFacts.MuseDurationMs;
     private const byte MuseMaxStacks = BardGaugeFacts.MuseMaxStacks;
 
@@ -95,7 +95,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
     // 脚本化诗心的两个下标（只有声明了 `SimulatedProcScript` 才用）：
     //   `_songOrdinal` = 当前是第几首歌（1-based，按唱歌计；0 = 还没唱过）；
     //   `_scriptTicksInSong` = 这首歌开始以来已经判定了多少次（只数歌生效期间的判定）。
-    // 与 `_procTicks` 分开：后者是全局判定数，内置 4/5 节拍不随换歌重置（既有行为，别动）。
+    // 与 `_procTicks` 分开：后者是全局判定数，内置 4/5 节拍不随换歌重置（有意为之）。
     // 两个下标随量谱模型走：死亡换新模型（`ResetGaugeToStart`）时从新量谱那一首重新起数（见 `SimulatedProcScript`）。
     private int _songOrdinal = 1;
     private int _scriptTicksInSong;
@@ -494,7 +494,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
     /// <para>
     /// 为什么第二条不能塞进静态版：静态版被 `JobGaugeModel.TryReadField`（世界与条件判定都经它）用来对着
     /// "这一发落下之前的那份载荷"判条件（例如"有诗心才能打完美音调"）。那种判定必须只认载荷，
-    /// 否则"未来某一刻才成立的条件"会被当前模型的私有计时器污染。所以静态版对这四个新 id
+    /// 否则"未来某一刻才成立的条件"会被当前模型的私有计时器污染。所以静态版对 Muse/Ethos 这四个 id
     /// 一律返回 false（读不到 ≠ 等于 0），私有状态只在实例这条路上出来。
     /// </para>
     ///
@@ -567,7 +567,7 @@ internal sealed class BardGaugeModel : JobGaugeModel
         }
     }
 
-    /// <summary>复制一份诗人量谱状态（含 DoT 判定的相位、脚本下标、待施加的复唱推进与军神的加护）。</summary>
+    /// <summary>复制一份诗人量谱状态（含诗心判定的相位、脚本下标、待施加的复唱推进与军神的加护）。</summary>
     public override JobGaugeModel Clone() => new BardGaugeModel
     {
         _gauge = _gauge,

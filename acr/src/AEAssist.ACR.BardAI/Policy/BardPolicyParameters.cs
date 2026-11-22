@@ -28,7 +28,7 @@ public sealed record BardPolicyParameters
     /// 切歌的织入余量（毫秒）：歌是 oGCD，切出点要留出本 GCD 后半段的位置。
     ///
     /// <para>
-    /// 实测平台 700–1000 毫秒；取 0 或 350 时切歌指令赶不上本 GCD 的后半段，
+    /// 平台上 700–1000 毫秒；取 0 或 350 时切歌指令赶不上本 GCD 的后半段，
     /// 于是"唱着唱着就到了下一拍"，切出点被推到下一个 GCD 边界，段长随之改变。
     /// </para>
     /// </summary>
@@ -40,7 +40,7 @@ public sealed record BardPolicyParameters
     ///
     /// <para>
     /// 取值 = 两个 GCD 格：周期锚点取自歌轴起点，而开关的复唱是从上一圈**实际交出**的那一刻起转的，
-    /// 两者最多差一个起手前置（实测 m1s 2.2 秒）。小于这个差就会把"复唱还差 2 秒"误判成"这一轮不交"，
+    /// 两者最多差一个起手前置。小于这个差就会把"复唱还差 2 秒"误判成"这一轮不交"，
     /// 于是每圈少两件开关。
     /// </para>
     /// </summary>
@@ -55,18 +55,13 @@ public sealed record BardPolicyParameters
     /// 因为切点在构造上压在复唱边界上——`43 + 43 + 34 = 120` 秒恰好等于每首歌的复唱，
     /// 于是任何一次"复唱还差几百毫秒"都会被判成非法；而歌轴被按住时挡掉的是**整条歌轴**
     /// （`BardScheduleArbiter.TryForce` 只对非法的那一刀 `NoteSkipped`，歌轴随即停到截止时刻），
-    /// 所以这个等待会被放大成相位漂移，不是丢一件 oGCD 的事。
+    /// 所以这个等待会被放大成相位错位，不是丢一件 oGCD 的事。
     /// </para>
     /// <para>
-    /// 形状范围 0–5000；0 = 不设等待（每帧重问），5000 = 旧行为（等于 <see cref="BurstStepSkipGraceMs"/>）。
-    /// 六档实测（`2026-11-22`，同一天同一棵树，只改这一个默认值再重建；读数见
-    /// `acr/docs/ai-acr/policy-values.md` 的同名行）：250 / 500 / 1000 三档读数完全相同
-    /// （selection 22686.29 且 `noteSkipped=1` PASS、phase 24826.27 且 `noteSkipped=2` PASS），
-    /// 2500 掉到 selection 22532.87（并撞 `FAIL(noteSkipped:lindwurm)`）、5000 回到旧基线但仍留
-    /// `FAIL(songLapse:lindwurm)`；0 的 free trace 与 selection 与 1000 逐位相同，但 phase 的
-    /// 搁置段数涨到 5，越过 `NoteSkippedSongFloor = 2`，因此否证。取 1000：正数档里最高的一档，
-    /// 仍然短于实测最短 GCD 间隔 2100 毫秒（所以每次重问都落在同一个 GCD 里，切点不会被推迟到下一格），
-    /// 而 2500 已经越过一格。
+    /// 形状范围 0–5000；0 = 不设等待（每帧重问），5000 = 整段搁置（等于 <see cref="BurstStepSkipGraceMs"/>）。
+    /// 取 1 000：这是正数档里最高的一档，而它仍然短于最短的 GCD 间隔，所以每次重问都落在同一个
+    /// GCD 里，切点不会被推迟到下一格。更大的值会把重问推过一格，等于白丢一次切点；
+    /// 0 则让搁置段数越过 <c>NoteSkippedSongFloor</c>。
     /// </para>
     /// </summary>
     public long SongCutRetryMs { get; init; } = 1_000;
@@ -80,7 +75,7 @@ public sealed record BardPolicyParameters
     /// 行为与本字段出现之前逐位相同。
     /// </para>
     /// <para>
-    /// 形状范围 0–4；写 1 与写 0 等价（差 0 层没有可攒的东西）。实测档位见
+    /// 形状范围 0–4；写 1 与写 0 等价（差 0 层没有可攒的东西）。档位依据见
     /// `acr/docs/ai-acr/policy-values.md` 的同名行。
     /// </para>
     /// </summary>

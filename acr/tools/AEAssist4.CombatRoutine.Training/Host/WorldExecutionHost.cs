@@ -15,7 +15,7 @@ namespace AEAssist4.CombatRoutine.Training;
 /// 只替身、不重写语义：目标解析、目标准入、射程、就绪判定全部复用生产那一份
 /// （<see cref="ActionTargetResolver"/> / <see cref="HostileTargetAdmission"/> / <see cref="TargetSelection"/>）
 /// 与世界的 <c>IMemApiAction</c> 实现。生产路径里这几步由 <c>CombatRoutineService</c> 做，
-/// 训练器不走 DI，所以这里只保留接线，不再自带第二套解析。
+/// 训练器不走 DI，这里只做接线。
 /// </summary>
 public sealed class WorldExecutionHost(SimulatedCombatWorld world, TargetRejectionMemory? rejections = null) : IActionExecutionHost
 {

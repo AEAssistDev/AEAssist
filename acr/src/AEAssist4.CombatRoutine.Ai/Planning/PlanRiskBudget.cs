@@ -123,7 +123,7 @@ public readonly record struct PlanRiskBudget
     ///
     /// <para>
     /// 写成独立方法而不是让调用方自己比 `== Survives`，是因为"能不能当证据"与"它是什么档"
-    /// 是两个问题：将来若加一档（例如"包络内可接受"），证据规则不该跟着自动放宽。
+    /// 是两个问题：若再加一档（例如"包络内可接受"），证据规则不该跟着自动放宽。
     /// </para>
     /// </summary>
     public readonly bool CountsAsSafeEvidence => Evaluate() == PlanRiskVerdict.Survives;

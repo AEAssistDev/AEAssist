@@ -92,8 +92,7 @@ public static class BardConstraintRoleMap
     ///
     /// <para>
     /// 判据从族表推出来，不手写清单：任何登记进 <see cref="TagOf"/> 的来源自动算自己人，
-    /// 以后新加一族忘了往别处补一行也不会再静默漏掉（终章门那条 open-ended 的裁剪禁令
-    /// 就是这样留到 episode 结束的）。控制层的总来源在族表上不属于任何族（<c>None</c>），单独放行。
+    /// 新加一族不必往别处补一行，也不会静默漏掉（终章门那条 open-ended 的裁剪禁令就是漏出来的）。控制层的总来源在族表上不属于任何族（<c>None</c>），单独放行。
     /// </para>
     /// </summary>
     /// <param name="source">约束的来源串。</param>

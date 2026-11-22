@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Reflection;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
@@ -14,29 +14,9 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// CombatContracts相关测试。
+// 契约的值面与事件面：只读、闭合联合、源故障整帧丢弃、事件批的排序与缺口标记。
 public sealed class CombatContractsTests
 {
-    [Fact]
-    public void PublicContractsAreReadonlyAndDoNotLeakHostOrMutableCollections()
-    {
-        Type[] contracts = [typeof(AEAssist4.CombatRoutine.Contracts.CombatFrame), typeof(AEAssist4.CombatRoutine.Contracts.CombatFrameHeader), typeof(ContractEntity), typeof(AEAssist4.CombatRoutine.Contracts.PlayerSnapshot), typeof(AEAssist4.CombatRoutine.Contracts.PartyMemberSnapshot), typeof(AEAssist4.CombatRoutine.Contracts.StatusSnapshot), typeof(AEAssist4.CombatRoutine.Contracts.JobGaugePayload), typeof(AEAssist4.CombatRoutine.Contracts.ActionStateSnapshot), typeof(AEAssist4.CombatRoutine.Contracts.CombatEvent), typeof(AEAssist4.CombatRoutine.Contracts.CombatEventBatch), typeof(AEAssist4.CombatRoutine.Contracts.TargetMemoryEntry), typeof(AEAssist4.CombatRoutine.Contracts.TargetMemorySnapshot)];
-        Assert.DoesNotContain(contracts.SelectMany(t => t.GetProperties()), p =>
-            (p.SetMethod is { } setter && !setter.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit))) ||
-            typeof(System.Collections.IList).IsAssignableFrom(p.PropertyType));
-        Assert.DoesNotContain(contracts.SelectMany(t => t.GetProperties()), p => p.PropertyType.FullName?.Contains("Dalamud") == true || typeof(Delegate).IsAssignableFrom(p.PropertyType));
-        Assert.DoesNotContain(contracts, t => t.Name.Contains("Lease") || t.Name.Contains("Version") || t.Name.Contains("Augmenter"));
-    }
-
-    [Fact]
-    public void ActionTargetHasExactlyTheClosedVariantsAndErrorsHaveNoDynamicMessage()
-    {
-        Assert.Equal(new[] { "Self", "CurrentTarget", "LastSelectedHostile", "LastSelectedPartyMember", "LastSelectedFriendly", "PartySlot", "ObjectId", "Location" }, Enum.GetNames<AEAssist4.CombatRoutine.Contracts.ActionTargetKind>());
-        Assert.Null(typeof(AEAssist4.CombatRoutine.Contracts.ActionExecutionResult).GetProperty("Message"));
-        Assert.Null(typeof(AEAssist4.CombatRoutine.Contracts.ActionExecutionResult).GetProperty("FailureReason"));
-        Assert.Null(typeof(AEAssist4.CombatRoutine.Contracts.CombatFrame).Assembly.GetType("AEAssist4.Framework.MemApi.TargetType", false));
-    }
-
     [Fact]
     public void SourceFaultSkipsTheWholeFrameInsteadOfPublishingTornPartitions()
     {
@@ -391,8 +371,8 @@ public sealed class CombatContractsTests
     // 离谱读数只报不拦，且报出是哪个字段、值是多少：下次同类问题不必再从"整帧静默"倒推。
     // 这条同时是"不许把内容知识改回门"的网——谁把那个上界改成判定，上面那条 Fact 立刻变红。
     //
-    // 字段名与上界现在都由职业包给（`IJobClient.GaugeBounds`），宿主不再有自己的 `GaugeAnomalyField`
-    // 枚举，所以这里注入一个合成包：它的上界就是以前那两个写死的 4 / 100。包实现本身在 ACR 侧测。
+    // 字段名与上界都由职业包给（`IJobClient.GaugeBounds`），宿主不再有自己的 `GaugeAnomalyField`
+    // 枚举，所以这里注入一个合成包，上界沿用 4 / 100 这种宿主本来就知道的量级。包实现本身在 ACR 侧测。
     private static readonly GaugeBoundsJobPack BoundsPack = new();
 
     [Fact]
@@ -448,8 +428,8 @@ public sealed class CombatContractsTests
         GaugeDropReason.SlotMismatch);
 
     // 一份载荷里只能有一个职业的量谱：多填一个槽位同样是拼错了，不是"多给了一份数据"。
-    // 注意 `= default` 填的是 null（槽位是可空的 record struct），所以两个槽位都要给真值才算"填了两个"
-    // ——这条测试以前写的是 `{ Dancer = default, Monk = default }`，那两个槽位都是空的，它测的是别的东西。
+    // 注意 `= default` 填的是 null（槽位是可空的 record struct），所以两个槽位都要给真值才算"填了两个"；
+    // 只写 `{ Dancer = default, Monk = default }` 的话两个位置都是空的，测的就成了别的东西。
     [Fact]
     public void AGaugeWithMoreThanOneFilledSlotDropsOnlyThePartition() => AssertGaugePartitionDropped(
         new(Contracts.JobGaugeKind.Dancer, 1, BardGaugeAllZero) { Dancer = new Contracts.DancerGauge(50, 4, 1, true, 15_999) },

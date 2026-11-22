@@ -121,7 +121,7 @@ public static class BardRewardModel
         }
 
         // 自己身上的状态不参与：诗人没有"对自己跳伤"的 DoT，把 SelfStatuses 也扫一遍
-        // 只会在将来误把某个自身 buff 当成伤害来源。
+        // 反而多一个误把自身 buff 当成伤害来源的入口。
         return total;
     }
 
@@ -207,19 +207,19 @@ public static class BardRewardModel
     /// </para>
     /// </summary>
     public static float HorizonScore(in PlannerState state, long horizonMs) =>
-        // **剩余区间里"已经挂上的"那部分收益是可算的；只有"还没做决策才产生"的那部分不可算。**
+        // **剩余区间里"已经挂上的"那部分收益是可算的；**
+        // **只有"还没做决策才产生"的那部分不可算。**
         //
-        // 契约写的是"搜索区间**剩余部分**的收益（区间没走完时非零）"，
-        // 所以"一律 `NaN`（除区间走完）"与之矛盾。
+        // 前者是存量：DoT 已经挂上，跳数由到期时刻与相位定死，与后面怎么打无关。
         //
-        // 后果比"少一项"严重：`PlanOracle` 只在末端可评分时收答案，
-        // 而可评分 ⟺ `NowMs == horizon`（见 `TerminalValue` 的分支）
-        // ⇒ **战斗在视界之前结束时，教师交不出任何方案**。
-        // 真机上"剩余战斗时间 < 规划视界"是常态。
+        // 全判 `NaN` 会连前一部分一起丢掉，而后果比"少一项"更重：
+        // `PlanOracle` 只在末端可评分时收答案（可评分 ⟺ `NowMs == horizon`），
+        // 于是**战斗在视界之前结束时，教师交不出任何方案**；
+        // 而"剩余战斗时间 < 规划视界"在真机上是常态。
         //
-        // 所以**只补被动那部分**：`PassiveValueOver` 算的是"已经挂上的 DoT 在剩余区间跳多少"，
-        // 它不取决于还没做的决策，所以是可诚实的读数。
-        // 而"未来动作能赚多少"仍然不填——那确实是不算的部分。
+        // 所以**只补被动那部分**：`PassiveValueOver` 算的是
+        // "已经挂上的 DoT 在剩余区间跳多少"，它不取决于还没做的决策。
+        // "未来动作能赚多少"仍然不填——那确实是不算的部分。
         //
         // 区间走完时 `from == to`，`PassiveValueOver` 自然返回 0，不必特判。
         state.NowMs >= horizonMs
@@ -297,8 +297,8 @@ public static class BardRewardModel
         var potency = BardPotencyScalings.PotencyOf(in state, actionId, spec.Potency);
         var hits = BardHitScalings.HitsOf(in state, actionId);
         var buffs = BardDamageModifiers.ProductAt(in state, effectiveAtMs);
-        // **绝对期望系数**，不是"相对无增益时刻的倍数"（2026-11-04 用户定：「按实际生效价值 ×
-        // 当前获得的所有 buff 的总增益来计算」）。世界侧每一发都乘了裸装那 1.02
+        // **绝对期望系数**，不是"相对无增益时刻的倍数"：口径是"实际生效价值 ×
+        // 当前获得的所有 buff 的总增益"。世界侧每一发都乘了裸装那 1.02
         // （5% × 1.4），约掉它等于让规划器的伤害尺度与世界差 2%，而 DoT 快照按绝对口径走
         // ⇒ "直伤 vs DoT"的相对权重被悄悄扭掉。
         var rates = BardRateModifiers.ExpectedFactorAt(in state, effectiveAtMs);
@@ -307,7 +307,7 @@ public static class BardRewardModel
 
     // 一条 DoT 在一段区间里跳出来的总伤害。任何一个数读不到就是 NaN（不是 0、不是按 1.0 算）。
     //
-    // **每跳只读快照，不读当下的团队支援窗相位**（2026-11-04 用户定）。
+    // **每跳只读快照，不读当下的团队支援窗相位**。
     //
     // 若再乘一次 `PartyProfile.PlayerDamageFactorAt(TickAtMs(tick))`，就会与快照里
     // 已经锁住的 1.15 叠加 ⇒ 窗口内挂的 DoT 被算成 1.15 × 1.15 = 1.32。
@@ -397,7 +397,7 @@ public static class BardRewardModel
         // 这一条同时挡住两种状态，而它们的原因是同一个：**从未锁定**，与
         // **锁定了但面板那一刻读不到**（真机上"施加看得到、面板读不到"很常见）。
         // `PlanDotSnapshot.DamageMultiplierMilli` 自己就会把未锁定掩成 `UnknownMilli`
-        // （`PlanDotSnapshot.cs:73`），所以这里**不另写一条 `IsLocked` 判据**——
+        // （`PlanDotSnapshot.DamageMultiplierMilli` 自己就会掩成 `UnknownMilli`），所以这里**不另写一条 `IsLocked` 判据**——
         // 写了也永远走不到第二条：把 `IsLocked` 那条短路掉并重跑，没有任何测试会红。
         // 与其留一条"看起来在防守"的重复判据，不如把"哪几种情形算未知"说清楚一次。
         var multiplierMilli = snapshot.DamageMultiplierMilli;

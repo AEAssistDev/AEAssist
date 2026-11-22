@@ -119,7 +119,7 @@ internal sealed class DeathRecoveryCell
 
     /// <summary>
     /// 复活当帧正在唱的那首还剩多久（毫秒；0 = 复活时没歌在唱，不存在"维持"）。
-    /// 只作诊断：非 0 表示这一格走了 T1 的"维持当前歌"分支。
+    /// 只作诊断：非 0 表示这一格走了"维持当前歌"的恢复分支。
     /// </summary>
     internal long KeptSongMs { get; init; }
 

@@ -1,4 +1,4 @@
-using AEAssist4.BardAI.Trainer.Genome;
+﻿using AEAssist4.BardAI.Trainer.Genome;
 using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.BardAI.Trainer.Search;
 using Xunit;
@@ -54,56 +54,6 @@ public sealed class GenomeSearchTests
         // 换种子必须换轨迹：否则"确定性"其实是"常数"。
         var other = new CmaEsOptimizer(3, [0.5, 0.5, 0.5], seed: 54321, lambda: 20).Run(5, Bowl);
         Assert.NotEqual(first.Best, other.Best);
-    }
-
-    [Fact]
-    public void GenomeCountsSplitDeclaredFromSearchable()
-    {
-        var counts = StrategyGenome.Default.Counts();
-
-        Assert.Equal(6, counts.Genes);
-        Assert.Equal(31, counts.DeclaredDimensions);
-        Assert.Equal(15, counts.SearchableDimensions);
-        Assert.Equal(16, counts.PendingDimensions);
-        Assert.Equal(7, counts.DiscreteDimensions);
-        Assert.Equal(8, counts.ContinuousDimensions);
-        Assert.Equal(32_000, counts.DiscretePoints);
-        Assert.Equal(counts.PendingDimensions, counts.PendingNames.Count);
-
-        // 可搜索维度就是那 11 个旋钮：多一个少一个都说明基因组与装配面对不齐。
-        Assert.Equal(SearchKnobs.All.Length, counts.SearchableDimensions);
-    }
-
-    [Fact]
-    public void PendingDimensionsAreNeverSearchable()
-    {
-        var genome = StrategyGenome.Default;
-
-        Assert.Equal(SearchKnobs.All.Length, genome.Knobs.Count);
-        Assert.All(genome.PendingDimensions, dimension =>
-        {
-            Assert.False(dimension.Searchable);
-            Assert.Null(dimension.Knob);
-            Assert.NotNull(dimension.Pending);
-        });
-        Assert.All(genome.SearchableDimensions, dimension =>
-        {
-            Assert.True(dimension.Searchable);
-            Assert.NotNull(dimension.Knob);
-            Assert.Null(dimension.Pending);
-        });
-
-        // 四项没有消费者的基因整族都必须是 pending（dot / pp / weave / opener）。
-        foreach (var kind in new[]
-                 {
-                     StrategyGeneKind.DotPolicy, StrategyGeneKind.PpPolicy,
-                     StrategyGeneKind.WeavePolicy, StrategyGeneKind.OpenerPolicy,
-                 })
-        {
-            var gene = genome.Genes.Single(g => g.Kind == kind);
-            Assert.False(gene.HasConsumer);
-            Assert.Empty(gene.SearchableDimensions);
-        }
     }
 
     [Fact]

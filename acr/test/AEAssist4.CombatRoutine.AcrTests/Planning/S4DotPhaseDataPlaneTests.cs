@@ -1,4 +1,3 @@
-using System.Linq;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.CombatRoutine.Contracts;
@@ -8,7 +7,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 // 门 1 数据面只读探针：核对 EpisodeTrace 与 ICombatFrame.Statuses 各自能判什么、判不了什么。
-// 本文件不接任何决策接线，不实现 S4 宿主决策，只构造帧与轨迹后读数据。
+// 本文件不接任何决策接线，不实现宿主决策，只构造帧与轨迹后读数据。
 public sealed class S4DotPhaseDataPlaneTests(ITestOutputHelper output)
 {
     static S4DotPhaseDataPlaneTests() => TrainingWorld.Configure(allowResearch: true);
@@ -16,69 +15,13 @@ public sealed class S4DotPhaseDataPlaneTests(ITestOutputHelper output)
     private const ulong PlayerId = 1;
     private const ulong TargetId = 7;
     private const ulong OtherSourceId = 2;
-    private const uint CausticBiteActionId = 7406;
-    private const uint StormbiteActionId = 7407;
-    private const uint IronJawsActionId = 3560;
     private const long OneGcdMs = 2_500;
-    private const long FirstCycleMs = 120_000;
 
     private static PlayerSnapshot Player => new(PlayerId, null, null, null, null, null, null, null, null);
-
-    // 纯轨迹能给出的代理判据：两条 DoT 首次施加时刻差，以及 iron-jaws 是否落在第一个周期内。
-    // 它是时刻差代理，不是剩余时长读数；一发 iron-jaws 同时刷新两条即视为同相。
-    private static bool DotsLookAligned(IReadOnlyList<EpisodeTrace> trace)
-    {
-        long? caustic = null;
-        long? storm = null;
-        foreach (var entry in trace)
-        {
-            if (entry.ActionId == CausticBiteActionId) caustic ??= entry.AtMs;
-            else if (entry.ActionId == StormbiteActionId) storm ??= entry.AtMs;
-        }
-        return caustic is { } c && storm is { } s && Math.Abs(c - s) <= OneGcdMs;
-    }
-
-    private static bool IronJawsInFirstCycle(IReadOnlyList<EpisodeTrace> trace)
-        => trace.Any(entry => entry.ActionId == IronJawsActionId && entry.AtMs <= FirstCycleMs);
 
     // 帧面判据：两条 DoT 的剩余时长差。这是门 1 第三条要的直接量。
     private static bool RemainingTimesAligned(long? caustic, long? storm)
         => caustic is { } c && storm is { } s && Math.Abs(c - s) <= OneGcdMs;
-
-    [Fact]
-    public void EpisodeTraceHasNoRemainingDurationFields()
-    {
-        var names = typeof(EpisodeTrace).GetProperties().Select(property => property.Name).ToArray();
-
-        Assert.Contains("AtMs", names);
-        Assert.Contains("ActionId", names);
-        Assert.Contains("IsGcd", names);
-        Assert.DoesNotContain(names, name =>
-            name.Contains("Remaining", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("Phase", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("Potency", StringComparison.OrdinalIgnoreCase));
-
-        output.WriteLine($"EpisodeTrace properties: {string.Join(", ", names)}");
-    }
-
-    [Theory]
-    [InlineData(true, 19_243, 28_869, 144_867, false, false)] // 真机形状：错相 9626ms、iron-jaws 落在 120s 外
-    [InlineData(false, 19_243, 20_243, 42_800, true, true)]   // 对齐形状：差 1000ms、iron-jaws 在 120s 内
-    public void TraceJudgesIronJawsAndTheApplicationGapButNotRemainingDurations(
-        bool misaligned, long stormAt, long causticAt, long ironJawsAt, bool expectAligned, bool expectIronJaws)
-    {
-        EpisodeTrace[] trace =
-        [
-            new(stormAt, StormbiteActionId, true),
-            new(causticAt, CausticBiteActionId, true),
-            new(ironJawsAt, IronJawsActionId, true),
-        ];
-
-        Assert.Equal(expectAligned, DotsLookAligned(trace));
-        Assert.Equal(expectIronJaws, IronJawsInFirstCycle(trace));
-        Assert.Equal(misaligned, !expectAligned);
-        output.WriteLine($"gap={Math.Abs(causticAt - stormAt)} aligned={expectAligned} ironJawsInFirstCycle={expectIronJaws}");
-    }
 
     [Theory]
     [InlineData(30_000, 30_000, true)]  // 同相

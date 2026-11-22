@@ -1,19 +1,19 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 规划器唯一的可变结构：**可纯值复制**（复制后两份互不影响），且复制**不分配堆内存**。
+/// 规划器唯一的可变结构：可纯值复制（复制后两份互不影响），且复制不分配堆内存。
 ///
 /// <para>
-/// 它按契约（<c>docs/contracts/planner-v1.md</c> "状态"）分成七组 + 版本：自己 / 状态 / 执行 / 生存 /
-/// 每个敌人 / 环境 / 版本。未知字段带 <see cref="PlanFactConfidence.Unknown"/> 存在，不用乐观默认值顶替。
+/// 按契约（<c>docs/contracts/planner-v1.md</c> "状态"）分七组 + 版本：自己 / 状态 / 执行 / 生存 /
+/// 每个敌人 / 环境 / 版本。未知字段以 <see cref="PlanFactConfidence.Unknown"/> 存在，不用乐观默认值顶替。
 /// </para>
 /// <para>
-/// **为什么是一个大 struct 而不是一堆引用类型**：搜索要对状态做成千上万次复制，
-/// 任何一次堆分配都会在每决策分配门上炸掉；另外"复制后两份互不影响"在 struct + 内联数组下
-/// 是语言保证的，不需要靠人记得写深拷贝。
+/// 用一个大 struct 而不是一堆引用类型：搜索要对状态做成千上万次复制，任何一次堆分配都会
+/// 在每决策分配门上炸掉；"复制后两份互不影响"在 struct + 内联数组下是语言保证的，
+/// 不需要靠人记得写深拷贝。
 /// </para>
 /// <para>
-/// **不要调用默认的 <c>Equals</c>/<c>GetHashCode</c>**：内含 <c>[InlineArray]</c> 表会抛
+/// 不要调用默认的 <c>Equals</c>/<c>GetHashCode</c>：内含 <c>[InlineArray]</c> 表会抛
 /// <see cref="NotSupportedException"/>。要比较请用 <see cref="ValueEquals"/>，
 /// 要拿键请用 <see cref="ComputeCheapKey"/>。
 /// </para>
@@ -30,14 +30,14 @@ public struct PlannerState
     ///
     /// <para>
     /// `NowMs` 在真机上是采样时刻（游戏进程单调时钟，任意大），在模拟器里是"本场从 0 起算"。
-    /// 凡是"按周期看相位"的判据（队伍支援窗 `%120s`、DoT 相位 `%45s`）都应当用这个字段 ——
-    /// 用 `NowMs` 会让真机与模拟器的相位对不上：模拟器恰好对齐世界团辅窗，真机永远落不进去
-    /// （实测真机 `battle-voice`/`radiant-finale` 全程 0 次，模拟器每场 2 次）。
+    /// 凡是"按周期看相位"的判据（队伍支援窗 `%120s`、DoT 相位 `%45s`）都应当用这个字段：
+    /// 用 `NowMs` 判相位会让真机与模拟器对不上：模拟器恰好对齐世界团辅窗，真机落不进去，
+    /// 所以"看相位"的判据一律用它，不按 `NowMs` 取模。
     /// </para>
     /// <para>
-    /// **决策层已不再用它做相位落点**：默认 120 秒轴与位策略一并删除后，爆发窗由时间轴直接声明。
-    /// 保留它是因为它是纯投影事实（只读诊断面仍会读），删掉会同时改动 `PlannerState` 的纯值契约。
-    /// 由投影层填写（`BardStateProjector`），默认 0。
+    /// 决策层不用它定相位落点：爆发窗由时间轴直接声明。它仍是只读的投影事实（诊断面会读），
+    /// 属于状态的纯值契约，所以留在状态里。由投影层填写（`BardStateProjector`），默认 0；
+    /// 不填它的路径（教师、内核测试、离线标签）读到 0，行为与不按相位判的路径一致。
     /// </para>
     /// </summary>
     public long PhaseNowMs;
@@ -82,17 +82,17 @@ public struct PlannerState
     /// 本帧宿主还能接几个 oGCD（`ExecutionWindow.WeavesThatFit` 的读数）。
     ///
     /// <para>
-    /// **只有 <see cref="WeaveCapacityKnown"/> 为真时它才参与判定**，而且"没有读数"必须等于
+    /// 只有 <see cref="WeaveCapacityKnown"/> 为真时它才参与判定，而且"没有读数"必须等于
     /// "不拦"——极性与 <see cref="GcdRemainingUnknown"/> 正好相反。直接写动作的调用点
     /// （教师、内核测试、离线标签）不会填它；若把默认的 0 读成"一格都织不进去"，
     /// 那些路径上的能力技会整批消失。
     /// </para>
     /// <para>
-    /// **为什么这条事实必须进状态**：宿主在"GCD 已就绪、周期还在跑"的那一格算出的容量是 0
-    /// （`(GcdRemainingMs - 动画锁 - 延迟 - 余量) / 编织预算`），于是"现在就放这发能力技"
-    /// 永远交不出去；可它仍在方案里、仍是首步，于是两条 lane 一起空转
-    /// （实测复活后整整 10 秒零动作）。读数进状态之后，搜索才能自己排到"下一格再放"，
-    /// 而不是每帧重算、再被宿主拒一次。
+    /// 这条事实必须在状态里：宿主在"GCD 已就绪、周期还在跑"的那一格算出的容量是 0
+    /// （`(GcdRemainingMs - 动画锁 - 延迟 - 余量) / 编织预算`），"现在就放这发能力技"
+    /// 于是永远交不出去；它又仍在方案里、仍是首步，两条 lane 只能一起空等，
+    /// 每帧重算再被宿主拒一次也不会让搜索换一格。
+    /// 读数进状态之后搜索才能自己排到"下一格再放"。
     /// </para>
     /// </summary>
     public int WeaveSlotsAvailable;
@@ -137,7 +137,7 @@ public struct PlannerState
     /// （间隔一变，三首歌的收尾就从 43/43/34 变成 43-43-44 或 45-45-45 加几秒空窗）。
     /// </para>
     /// <para>
-    /// **默认 0 是刻意的**：时间轴缺席（木桩、离线标签、教师）时行为与原来逐位一致，
+    /// 默认 0 是刻意的：时间轴缺席（训练假人、离线标签、教师）时按"不知道"处理，
     /// 不给这些路径喂一条猜出来的周期。
     /// </para>
     /// </summary>
@@ -325,14 +325,14 @@ public struct PlannerState
     /// **距离开怪还有多少毫秒**（倒计时读数）；<see cref="PlannerClock.UnknownMs"/> = 没有倒计时在跑。
     ///
     /// <para>
-    /// **为什么这条事实必须进状态**：倒计时期间规划器原本拿不到它，于是每一帧都按"战斗已经开始"
-    /// 规划——于是"此刻打这一发"与"再过 N 毫秒打这一发"在搜索里是同一件事。预拉动作那时只能靠
-    /// 宿主一段**写死的 1.5 秒窗口**加一个**写死的动作 id** 打出去（`BardOpeners` 里
-    /// `stormbite countdown: 1_500`），决策权根本不在规划器手里。读数进状态之后，"什么时候该预拉、
-    /// 拉哪一发"才能在搜索里被算出来。
+    /// 倒计时必须在状态里，否则每一帧都按"战斗已经开始"规划，"此刻打这一发"与"再过 N 毫秒打
+    /// 这一发"在搜索里就是同一件事，预拉只能靠宿主写死的窗口与动作 id 打出去。
+    /// 读数进状态之后，"什么时候该预拉、拉哪一发"才能在搜索里被算出来；
+    /// 它同时把"离开怪还很远"与"下一拍就得动手"分成两个不同的状态节点，
+    /// 否则开场前那一整段在搜索里只走同一条分支。
     /// </para>
     /// <para>
-    /// **它是"还剩多少"，不是"还剩多久可以动手"**：能不能动手由内核的预拉门判（见
+    /// 它是"还剩多少"，不是"还剩多久可以动手"：能不能动手由内核的预拉门判（见
     /// <see cref="Jobs.Bard.BardPlanningKernel"/> 的 <c>PrePullLandingGuardMs</c>），两件事分开才
     /// 不会把"现在离得很远"与"这一发会造成伤害"混成同一个结论。
     /// </para>
@@ -436,7 +436,7 @@ public struct PlannerState
     public bool IsActionLocked;
 
     /// <summary>
-    /// 义务表：每条未了义务占一格（种类 / 主体 / 窗口 / 完成状态）。
+    /// 义务表：每条未了义务占一格（种类 / 主体 / 窗口 / 完成状态 / 进度）。
     ///
     /// <para>
     /// 义务是**跨时间**的事实（"这个窗口内必须打出这一发"），所以它必须进状态：
@@ -444,10 +444,10 @@ public struct PlannerState
     /// 于是已经完成的义务会被重做、未完成的会被漏掉。
     /// </para>
     /// <para>
-    /// <b>为什么从单个 `ulong` 位图换成表</b>：位图只回答"第 i 条做完了没有"，
-    /// 而义务真正要回答的还有"它什么时候截止"（没有它，`ObligationDeadline` 事件与
-    /// 对应等待都没有生产者）和"它是哪一条"（没有它，不可行证据只能匿名，而契约要求点名）。
-    /// 三件事压成一个位，就是三条缺口共同的形状。
+    /// 一条义务要回答三件事：做完了没有、什么时候截止、它是哪一条。截止时刻缺失时
+    /// `ObligationDeadline` 事件与对应等待都没有生产者；身份缺失时不可行证据只能匿名，
+    /// 而契约要求点名。所以不能把这三件事压成一个位图：那样每缺一件，
+    /// 就少一条能写进证据链的事实。
     /// </para>
     /// </summary>
     public PlanObligationTable Obligations;
@@ -852,7 +852,7 @@ public struct PlannerState
     /// 状态自己的时钟只有一个，错过与否必须由它决定。
     /// </para>
     /// <para>
-    /// **不删除**：错过是**不可行证据**，删掉它就等于把"Why 不可行"这件事一起删了。
+    /// 错过的义务留在表里：它是不可行证据，也是"Why 不可行"的唯一出处。
     /// </para>
     /// </summary>
     public int MarkMissedObligations()
@@ -1121,7 +1121,7 @@ public struct PlannerState
             var right = other.RecastGroups[index];
             // 单次时长与满层数必须比：它们是 `ConsumeCharge` 与"还要多久"的输入，
             // 而技能速度会改 `PerChargeMs`。只比层数与下一层时刻，
-            // 会让"同一层数、不同单次时长"的两个复唱槽判成相同（这是一个真实出现过的漏项）。
+            // 会让"同一层数、不同单次时长"的两个复唱槽判成相同。
             if (left.GroupKey != right.GroupKey || left.Charges != right.Charges || left.NextChargeAtMs != right.NextChargeAtMs)
                 return false;
             if (left.PerChargeMs != right.PerChargeMs || left.MaxCharges != right.MaxCharges)
@@ -1210,10 +1210,10 @@ public struct PlannerState
         hash = Mix(hash, (ulong)Resource);
         hash = Mix(hash, (ulong)Hp);
         hash = Mix(hash, (ulong)Mp);
-        // 下面这五项是 `ValueEquals` 比了、而这个键此前漏掉的。漏掉它们时本键仍满足
-        // "`ValueEquals` 为真 ⇒ 键相等"（单向约定只要求这个方向），所以四处缓存桶一直没出问题；
-        // 但**用它做搜索去重就会误剪**：同一格"护盾 20 %"与"护盾 0 %"、"连击第 2 步"与"第 1 步"
-        // 折成同一个键，剪掉的是一条真的不同的分支。补进来只让键更细，单向约定只会更容易成立。
+        // 这五项 `ValueEquals` 也比：少了它们，用本键做搜索去重会误剪——同一格"护盾 20 %"与
+        // "护盾 0 %"、"连击第 2 步"与"第 1 步"折成同一个键，剪掉的是一条真的不同的分支。
+        // 单向约定只要求"`ValueEquals` 为真 ⇒ 键相等"，所以键更细只会更容易成立；
+        // 缓存桶按本键分桶，粗一点不漏正确性，细一点少一次复检。
         hash = Mix(hash, (ulong)ComboRemainingMs);
         hash = Mix(hash, (ulong)ComboStep);
         hash = Mix(hash, (ulong)ShieldPercent);

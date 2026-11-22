@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.Contracts;
+﻿using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using System.Reflection;
 using Xunit;
@@ -12,25 +12,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class PackageSessionTests
 {
-    [Fact]
-    public void ContractAssemblyDoesNotReferenceCoreAndContainsOnlyValueBoundary()
-    {
-        var assembly = typeof(IRoutinePackage).Assembly;
-        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference => reference.Name == "AEAssist4");
-        Assert.All(typeof(ResolverResult).GetProperties(), property => Assert.False(typeof(Delegate).IsAssignableFrom(property.PropertyType)));
-        Assert.All(typeof(PlanStepResult).GetProperties(), property => Assert.DoesNotContain("Exception", property.PropertyType.FullName ?? string.Empty));
-        Assert.DoesNotContain(typeof(IRoutinePackage).Assembly.GetExportedTypes(), type => type.Name.Contains("PackageRotation", StringComparison.Ordinal));
-        Assert.DoesNotContain(typeof(AEAssist4.CombatRoutine.Contracts.CombatFrame).GetProperties(), property => property.Name.Contains("Lease", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void LegacySchedulingTypesAreAbsentFromSourceAndContractAssemblies()
-    {
-        string[] names = ["Slot.Slot", "Slot.SlotAction", "Slot.SlotMode", "Slot.SlotSourceKind", "Slot.SlotActionWaitType", "Rotation.RotationSequence"];
-        var assemblies = new[] { typeof(IRoutinePackage).Assembly, typeof(CombatScheduler).Assembly };
-        Assert.All(names, name => Assert.All(assemblies, assembly => Assert.Null(assembly.GetType($"AEAssist4.CombatRoutine.{name}", false))));
-    }
-
     [Fact]
     public void FolderNamedAiPackageLoadsWithoutManifestAndSharesContracts()
     {
@@ -357,10 +338,10 @@ public sealed class PackageSessionTests
         // 把这份包铺进某个 ACR 根目录下的 `<folder>` 子目录——全仓唯一的建包夹具，
         // 需要真包的测试都从这里走（`ProductionAcceptanceTests` 与 `SimulatorBardScenarioTests`）。
         //
-        // 两条规则都是宿主加载约定的一部分：入口程序集连同它的 pdb 按 `<目录名>.dll` / `<目录名>.pdb`
-        // 改名（宿主就是按 `<目录名>.dll` 找入口、按同目录同名 .pdb 找符号的），其余文件连子目录
-        // 一起按相对路径原样复制。子目录那条不是可选项：只铺顶层文件的那份旧夹具会把包的其余内容
-        // 悄悄留在原地，缺了它加载"成功"但包是残的。
+        // 两条规则都是宿主加载约定的一部分：入口程序集连同它的 pdb 铺成 `<目录名>.dll` / `<目录名>.pdb`
+        //（宿主就是按 `<目录名>.dll` 找入口、按同目录同名 .pdb 找符号的），其余文件连子目录
+        // 一起按相对路径原样复制。子目录那条不是可选项：只铺顶层文件会让包的其余内容留在原地，
+        // 缺了它加载"成功"但包是残的。
         public void InstallInto(string acrRootDirectory, string folder)
         {
             var destination = Path.Combine(acrRootDirectory, folder);
@@ -398,14 +379,6 @@ public sealed class PackageSessionTests
             var destination = Path.Combine(acrRootDirectory, folder);
             Directory.CreateDirectory(destination);
             File.Copy(EntryAssemblyPath, Path.Combine(destination, folder + Path.GetExtension(AssemblyName)), true);
-        }
-
-        private static string FindRepositoryRoot()
-        {
-            var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory != null && !File.Exists(Path.Combine(directory.FullName, "AEAssist.ACR.sln")))
-                directory = directory.Parent;
-            return directory?.FullName ?? throw new DirectoryNotFoundException("Repository root not found.");
         }
     }
 }

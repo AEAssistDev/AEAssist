@@ -39,7 +39,7 @@ internal static class CliOptionParsing
     // `--target-burst-gcd=N`：只给"双团辅落在第几拍"这个**期望**，
     // 不请求固定序列——具体打哪个动作、每拍打什么仍由候选收益与排班项算。0 不接受：那等于没给期望。
     //
-    // 上限 16 而不是 4：用户提的是 2/3/4，但"队伍第几个 GCD 才吃增益"没有理由停在 4——
+    // 上限 16 而不是 4："队伍第几个 GCD 才吃增益"没有理由停在 4——
     // 开打 20 秒后才开团辅的队伍客观存在，而这一维要么能表达它、要么训练永远搜不到那一段。
     internal static byte ResolveTargetBurstGcd(string value) =>
         byte.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)

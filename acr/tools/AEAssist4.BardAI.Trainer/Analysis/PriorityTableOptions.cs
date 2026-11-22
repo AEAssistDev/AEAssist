@@ -8,12 +8,12 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// `search table` 的参数面：用哪几条 dev 副本、多少预算、报告与表落在哪。
 ///
 /// <para>
-/// 默认值就是 m00001 给的验收口径：dev 三条各取第 1 条、预算 300 次重放、三条轴各 20 副本验证。
+/// 默认值就是验收口径：dev 三条各取第 1 条、预算 300 次重放、三条轴各 20 副本验证。
 /// 这些默认值不是调参旋钮——它们决定"同一张表"能不能被第二个人复现，所以都进报告头部。
 /// </para>
 /// <para>
 /// 注意 dev 里包含 `reference-102`：它在 <see cref="ScenarioConstants.HeldOutSet"/> 里登记为封存集，
-/// 但 S3 的协议（m00001）明确要求把三条轴都当 dev 与验收轴。报告必须把这件事写清楚：
+/// 但这里的协议要求把三条轴都当 dev 与验收轴。报告必须把这件事写清楚：
 /// 这张表在 `reference-102` 上的读数是**样本内**的，不能再当"封存集证据"用。
 /// </para>
 /// </summary>
@@ -45,7 +45,7 @@ internal sealed class PriorityTableOptions
 
     /// <summary>
     /// `--dev-copies=<N>`：每条 dev **集**取 rank 1..N（默认 1 = 只用 <see cref="Dev"/> 写的那几条，
-    /// 与加这个开关之前逐位相同）。
+    /// 与不提这个参数时逐位相同）。
     ///
     /// <para>
     /// 为什么需要它：上一轮（A 方案）的教训是"dev 只取单副本，噪声大于效应量"——一条交换在
@@ -73,14 +73,14 @@ internal sealed class PriorityTableOptions
     ///
     /// <para>
     /// 关掉时热点按出现次数排序，`gt3gcd` 一档就能占掉 80 % 的决策、把窗前两档挤出窗口——
-    /// 于是「窗前一拍扣住」这类假设根本没进过候选。给了正数就改成每档先各取这么多，
+    /// 于是「窗前一拍扣住」这类假设根本没进过候选。给了正数就每档先各取这么多，
     /// 剩余名额再按全局次序补，报告里的档命中分布才代表它该代表的东西。
     /// </para>
     /// </summary>
     public int HotPerTier { get; set; }
 
     /// <summary>
-    /// 换序深度：候选里第 2..(depth+1) 名都允许提到第 1 名（默认 2 = 只试第 2/3 名，与之前逐位相同）。
+    /// 换序深度：候选里第 2..(depth+1) 名都允许提到第 1 名（默认 2 = 只试第 2/3 名）。
     /// 深度加大能表达「打填充技而不打某个高权 GCD」（例如暂缓绝峰箭），代价是提议数与预算线性增长。
     /// </summary>
     public int PromoteDepth { get; set; } = 2;
@@ -104,7 +104,7 @@ internal sealed class PriorityTableOptions
     public BardConstraintProfile Profile { get; set; } = BardConstraintProfile.Default;
 
     /// <summary>
-    /// 候选侧（表策略）的约束档；缺省 = <see cref="Profile"/>，两侧同档时行为与加这个开关之前逐位相同。
+    /// 候选侧（表策略）的约束档；缺省 = <see cref="Profile"/>，两侧同档时结果与只给基线档时逐位相同。
     ///
     /// <para>
     /// 基线侧**永远**跑生产档：它代表线上那份贪心，换掉它 Δ 就不再是「表相对生产」。
@@ -195,7 +195,7 @@ internal sealed class PriorityTableOptions
                     };
                     break;
                 case "judge":
-                    // 判据只有一个：加权威力。保留这个键只为了给出明确的迁移错误，而不是静默忽略。
+                    // 判据只有一个：加权威力。这个分支只负责把 `--judge` 报成明确的参数错误，而不是静默忽略。
                     throw new ArgumentException(
                         "--judge has been removed: the learning judge is always weighted potency "
                         + "(`ScenarioReplicaReading.PolicyObjectiveValue`).");
@@ -251,7 +251,7 @@ internal sealed class PriorityTableOptions
             }
         }
 
-        // 候选侧缺省 = 基线侧：不给 `--candidate-profile` 时两侧同档，行为与加这个开关之前逐位相同。
+        // 候选侧缺省 = 基线侧：不给 `--candidate-profile` 时两侧同档。
         if (!candidateProfileGiven)
             options.CandidateProfile = options.Profile;
 
@@ -275,7 +275,7 @@ internal sealed class PriorityTableOptions
 
     /// <summary>
     /// 按 <see cref="DevCopyCount"/> 展开 <see cref="DevCopies"/>。N = 1 时与 <see cref="ParseDev"/>
-    /// 的结果逐条相同（旧行为不变）；N &gt; 1 时每条集取 rank 1..N。
+    /// 的结果逐条相同；N &gt; 1 时每条集取 rank 1..N。
     /// </summary>
     public void ExpandDevCopies()
     {

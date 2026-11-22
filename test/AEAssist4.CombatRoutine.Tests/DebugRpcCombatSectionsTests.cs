@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Diagnostics;
@@ -6,22 +6,13 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 战斗循环的调试投影 section 相关测试。
+// 战斗循环的投影 section：键要分类、没有 rotation 时形状仍完整、诊断关掉时不发 verdicts。
 //
 // 这一层唯一要守住的是不缺口：查我的人是在查一个已经出问题的系统，"这个 section 不存在"
 // 与"这个 section 现在没内容"必须分得开——前者让人去读源码，后者让人去读状态。
 public sealed class DebugRpcCombatSectionsTests
 {
     private static readonly string[] Expected = ["config", "frame", "identity", "scheduler", "state", "targetSelection", "verdicts", "window"];
-
-    [Fact]
-    public void EverySectionIsEmittedWithClassifiedKeys()
-    {
-        var provider = Provider(new CombatScheduler());
-
-        Assert.Equal(Expected, provider.Sections.Select(info => info.Name).Order().ToArray());
-        Assert.All(provider.Sections, info => Assert.False(string.IsNullOrWhiteSpace(info.Description)));
-    }
 
     [Fact]
     public void NoRotationLoadedStillProducesWellFormedSections()

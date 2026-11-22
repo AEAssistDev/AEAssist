@@ -7,7 +7,7 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// CombatRoutineHotkeys相关测试。
+// 热键通道：只捕获一次输入、焦点与按住和弦的抑制、拒绝后继续、mutation 绑定写设置。
 public sealed class CombatRoutineHotkeysTests
 {
     [Fact]

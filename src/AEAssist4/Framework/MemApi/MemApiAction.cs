@@ -212,7 +212,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 返回值取 `RecastDetail*` 而不是 `RecastDetail?`：这是判空的**入口**，不是对外读数，
     // 保持指针形态就不必在每个调用点多写一次 `.Value`。
     //
-    // `am == null` 那一半今天**不可达**（调用方要么先过 `ReadableInstance()`，要么由
+    // `am == null` 那一半**不可达**（调用方要么先过 `ReadableInstance()`，要么由
     // `ActionManager.Instance()` 直接抛），属于"取不到 `Instance()`"那一族死守卫；
     // 判据与死分支说明见 `MemApi/AGENTS.md` 的"Instance() 的两种读不到"一节。
     // `group` 的越界判与 `GetRecastGroupDetail` 自身返回 null 这一支**本机无法验证**。
@@ -228,7 +228,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     // `ActionManager.Instance()` 有**两种**读不到：地址解析不上时报 null（真机上的登录 / 切图窗口期），
     // 而脱离游戏进程时它**直接抛** `InvalidOperationException`（FFXIVClientStructs 的解析器没有初始化，
-    // 模拟器与无头测试就是这个情形——实测抛在 `ActionManager.Instance()` 里面，走不到下面的 `== null`）。
+    // 模拟器与无头测试就是这个情形——抛在 `ActionManager.Instance()` 里面，走不到下面的 `== null`）。
     // 对调用方来说这两者是同一件事："读不到"。只有把它们收敛成同一个 null，
     // 上面那几处 `am == null` 的保守返回才是**可及、可测**的，而不是一段写了但永远不走的分支。
     //
@@ -324,8 +324,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             : am->GetRecastTimeForGroup(group);
     }
 
-    // 主复唱组的"还要多久能用"。读不到复唱组时报"未知"（+∞）而不是 0——0 会被读成"现在就能按"，
-    // 那是本类里最危险的那个错答案。
+    // 主复唱组的"还要多久能用"；读不到复唱组时报"未知"（+∞）而不是 0。
+    // 0 会被读成"现在就能按"，理由见 `CooldownUnknownMs`。
     private unsafe float MainReadyInSeconds(ActionManager* am, uint adjusted)
     {
         var group = am->GetRecastGroup((int)ActionType.Action, adjusted);
@@ -412,8 +412,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         };
     }
 
-    // GetActionInRangeOrLoS 的返回码。566 是 AEAssist 一直在用的值；562 由 BossMod 侧证实
-    // （它专门 hook 这个函数、拿到 562 就发"视线失败"事件）。两个都还没在本机实测过。
+    // GetActionInRangeOrLoS 的返回码（LogMessage 行号）：566 超出技能距离，562 视线被挡。
+    // 判据与取舍见上面 `CheckActionRange` 的说明。
     private const uint OutOfRangeCode = 566;
     private const uint LineOfSightBlockedCode = 562;
 
@@ -496,8 +496,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     private const int RecastGroupCapacity = RecastAdvanceDetector.GroupCapacity;
 
     // 复唱组读数的基线：**每帧**都拿本帧读数换一次，序号推进的那一帧顺手问一句"是哪个组刚被重新触发"。
-    // 为什么"每帧都要换"是必需的一条，而不是顺手写的——见 `RecastGroupBaseline` 的说明
-    // （只在推进时换会让"同一动作连发"这条证据退化，真机上换来 3 次 burst-shot 超时）。
+    // 为什么"每帧都要换"是必需的一条、而不是顺手写的——见 `RecastGroupBaseline` 的说明：
+    // 只在推进时换会让"同一动作连发"这条证据退化。
     private readonly RecastGroupBaseline _groupBaseline = new();
     // 本帧的整表读数落点：先攒进它，用完再由 `RecastGroupBaseline` 换成基线。
     private readonly RecastGroupSnapshot[] _groupSnapshotScratch = new RecastGroupSnapshot[RecastGroupCapacity];
@@ -507,7 +507,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 玩家动作序号：游戏自己为玩家动作维护的单调计数器，序号推进 = 确实用掉了一个动作。
     // 序号只说"用了一个"，不说是哪个，所以要拿复唱组反查一次真实 id。
     //
-    // 序号也会为**不是我们提交的动作**推进：真机上 ACR 整段停摆（零提交）的 37 秒里仍然观测到过推进。
+    // 序号也会为**不是我们提交的动作**推进（游戏自己的动作、热栏上的手动施放）。
     // 那一类本来就没有可归属的组，所以它继续走"少报"这条路（不产事件），见 `CopyEvents` 里的留痕。
     public unsafe ActionSequenceRead ReadActionSequence()
     {
@@ -647,10 +647,10 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return new(null, $"entity {entityId} not found");
     }
 
-    // 目标解析结果载体：成功附带 GameObject，失败附带原因。
+    // 目标解析结果载体：成功附带 GameObject，失败附带原因（`ResolveEntity` 的两条失败路径都填它）。
     private sealed record TargetResolutionResult(
         // 解析到的目标对象；失败为 null。
         IGameObject? GameObject,
-        // 失败原因；成功为 null。
+        // 失败原因；成功为 null，`TryUseAction` 直接把它塞进 `ActionUseResult`。
         string? FailureReason);
 }

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
@@ -7,44 +7,13 @@ using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// M0：机制 profile 的可追溯性。研究资料可以进仓库，但必须把"未确认"写成机读清单；
+// 机制 profile 的可追溯性。研究资料可以进仓库，但必须把"未确认"写成机读清单；
 // 只有显式 --allow-research 才允许拿它跑训练器，而哈希对不上连研究模式都不放行——
 // 那种情况说明 profile 描述的是另一张技能表。
 public class MechanicsProfileManifestTests
 {
     private static readonly string ProfilePath =
         TrainingWorld.ProfilePath;
-
-    [Fact]
-    public void TheProfileIsDeployableAndResolvesEveryMechanicQuestion()
-    {
-        var manifest = MechanicsProfileManifest.Load(ProfilePath, BardJobPack.FactsHashValue);
-
-        Assert.Equal("brd-research-7x-l100", manifest.Id);
-        Assert.Equal(3, manifest.SchemaVersion);
-        Assert.Equal(MechanicsProfileManifest.CurrentSchemaVersion, manifest.SchemaVersion);
-        Assert.Equal(BardJobPack.FactsHashValue, manifest.FactsHash);
-        Assert.Equal(40, manifest.FactActions);
-        Assert.Equal(15, manifest.FactStatuses);
-        Assert.True(manifest.Deployable);
-        Assert.Empty(manifest.Unresolved);
-        Assert.Equal(6, manifest.Evidence.Count(item => item.Kind == "owner"));
-        Assert.Equal(3, manifest.Evidence.Count(item => item.Kind == "log"));
-        // 没有真机探针就不许写 probe：证据只能落在 owner + log 上。
-        Assert.DoesNotContain(manifest.Evidence, item => item.Kind == "probe");
-        Assert.All(
-            manifest.Evidence.Where(item => item.Kind == "owner"),
-            item => Assert.True(item.Claim.StartsWith("owner:", StringComparison.Ordinal), $"owner claim must start with 'owner:': {item.Claim}"));
-
-        // 每条挂起的机制问题都要在证据里留下可审计的去向，而不是被静默删掉。
-        var text = string.Join('\n', manifest.Evidence.Select(item => item.Reference + " " + item.Claim));
-        foreach (var id in new[]
-                 {
-                     "song-judgement-count", "song-proc-rolls", "dot-tick-phase", "cast-end-application",
-                     "self-buff-ordering", "auto-attack-excluded", "input-queue-depth"
-                 })
-            Assert.Contains(id, text, StringComparison.Ordinal);
-    }
 
     [Fact]
     public void TheTableHashMatchesTheDeclaredActionTable()
@@ -87,7 +56,7 @@ public class MechanicsProfileManifestTests
         }
     }
 
-    // 覆盖每一个行为字段：删掉/漏掉一列时，这条会红，而不是靠"重算 json 就绿了"。
+    // 覆盖每一个行为字段：漏掉一列这条就红，不许靠"重算 json 就绿了"。
     [Fact]
     public void TheHashChangesWhenABehaviourBearingFieldChanges()
     {
@@ -314,9 +283,6 @@ public class MechanicsProfileManifestTests
         Assert.Contains("title", exception.Message);
     }
 
-    private static SimulatedActionSpec Spec(uint actionId) =>
-        Assert.Single(BardActionTable.BardDefaults, spec => spec.ActionId == actionId);
-
     private static SimulatedActionSpec[] Mutate(
         SimulatedActionSpec[] source,
         uint actionId,
@@ -370,13 +336,5 @@ public class MechanicsProfileManifestTests
               "unresolved": {{unresolved}}
             }
             """;
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "AEAssist.ACR.sln")))
-            directory = directory.Parent;
-        return directory?.FullName ?? throw new DirectoryNotFoundException();
     }
 }

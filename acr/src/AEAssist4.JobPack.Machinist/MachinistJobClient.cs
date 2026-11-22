@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.JobPack.Machinist;
 
 // 机工真机读数面：从宿主给的量谱来源里读当前机工量谱，装成契约载荷。
-// 机工现网诊断没有钳位上界（宿主以前只为诗人做越界计数），所以 `GaugeBounds` 为空；
+// 机工现网诊断没有钳位上界（越界计数只有诗人有），所以 `GaugeBounds` 为空；
 // 探针只有群攻复盘行，时间轴/调试字段尚未定义，保持空实现。
 public sealed class MachinistJobClient : IJobClient
 {
@@ -20,13 +20,13 @@ public sealed class MachinistJobClient : IJobClient
     /// <summary>群攻复盘行的 tracker；每探针一只，包本身无状态。</summary>
     public IJobProbeTracker CreateProbeTracker() => new MachinistProbeTracker();
 
-    /// <summary>过渡桩：时间轴字段一律读不到。</summary>
+    /// <summary>时间轴 `jobGauge` 字段一律读不到：机工没有声明过这类字段。</summary>
     public bool TryReadTimelineField(in JobGaugePayload gauge, string field, out long value)
     {
         value = 0;
         return false;
     }
 
-    /// <summary>过渡桩：没有调试字段。</summary>
+    /// <summary>没有调试面板字段：机工的量谱还没有进调试面板。</summary>
     public IReadOnlyList<JobStatsDebugField> StatsDebugFields => [];
 }

@@ -2,7 +2,7 @@
 
 Docs use two shapes:
   1) `path/to/File.cs:123`  (full or relative path)
-  2) `File.cs:123`          (bare filename, resolved by DocReferenceTests via filename search)
+  2) `File.cs:123`          (bare filename, resolved via filename search)
   3) a bare `:123` on a line that also names one `File.cs`
 We freeze ALL .cs files that could be the target, so no agent needs to guess.
 """
@@ -90,7 +90,7 @@ scopes = {
     "agent4 Trainer": "tools/AEAssist4.BardAI.Trainer/",
     "agent5 Tests": "test/AEAssist4.CombatRoutine.Tests/",
     "agent6 OtherTests": ("test/AEAssist4.Simulation/", "test/AEAssist4.Simulator/",
-                          "test/AEAssist4.CombatRoutine.Fidelity/", "test/AEAssist4.Analyzers.Tests/",
+                          "test/AEAssist4.CombatRoutine.Fidelity/",
                           "test/AEAssist4.CombatRoutine.Benchmarks/"),
     "agent7 Libs": ("src/AEAssist4.CombatRoutine.Contracts/", "src/AEAssist4.ImGuiEx/",
                     "src/AEAssist4.Analyzers/", "src/AEAssist4.Loader/", "src/AEAssist4.BardAI.Codegen/",

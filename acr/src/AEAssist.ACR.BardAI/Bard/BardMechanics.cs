@@ -10,10 +10,10 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// <para>
 /// 这里的每条规则都对着世界侧的实现写（`test/AEAssist4.Simulation/BardGaugeModel.cs`），
 /// 数值一律读 <see cref="GeneratedFacts.Gauge"/>。**同一条规则只能有一份算术**：
-/// WP4 的职责就是拿本类型与世界的输出逐字段对账，若这里多算或少算一处，那里会红。
+/// 对账的那一侧会拿本类型与世界的输出逐字段比，这里多算或少算一处就会红。
 /// </para>
 /// <para>
-/// <b>两条 78 级特性的出口必须分开</b>（这是本项目反复出错的地方）：
+/// <b>两条 78 级特性的出口必须分开</b>：
 /// </para>
 /// <list type="bullet">
 /// <item><description>① 军神**还在唱**时切到贤者/放浪神 → 按换歌前一瞬的诗心层数发 Muse（10 秒）；</description></item>
@@ -30,7 +30,7 @@ public static class BardMechanics
     // ── 歌的量谱枚举值 ────────────────────────────────────────────────
     //
     // **这三个数不是 `GeneratedFacts.Gauge` 里那三个**：那三个是"这首歌的诗心上限"（0/4/3），
-    // 名字曾是 `MagesBallad/ArmysPaeon/WanderersMinuet`，于是一个"在唱哪首"的问题
+    // 名字又长得像歌名，于是一个"在唱哪首"的问题
     // 会被一个"能存几层诗心"的数字回答，而 0 与 4 都不会抛。
     // 歌的取值来自 `BardSong`（None=0 / 贤者=1 / 军神=2 / 放浪神=3），是量谱载荷的编码，
     // 与本文件顶上的 `using` 一起构成唯一来源。
@@ -168,8 +168,8 @@ public static class BardMechanics
                 // 这一格必须同时读 `Value`：只判 `StatusId` 会把它丢掉，后果是**辉煌箭的前提被收窄成"必须有鹰眼"**：
                 // 真机上纷乱箭（128）自己就能让辉煌箭可打（客户端说明"发动时造成3次伤害"），
                 // 而内核在只有 128、没有 3861 时判它不合法 ⇒ 搜索**永远不会规划"纷乱箭 → 辉煌箭"这一对**，
-                // 只会在鹰眼已经挂着时顺手把 128 一起消费掉。读数就是 `--combat-run` 的
-                // 「辉煌箭 7 发 / 7 段（纷乱箭加成 0 段）」——段数加成恒 0，而奖励模型改对了也没用，
+                // 只会在鹰眼已经挂着时顺手把 128 一起消费掉。症状是段数加成恒 0——辉煌箭打出去了、
+                // 段数也对，但没有一段吃到纷乱箭加成，而奖励模型改对了也没用，
                 // 因为那一对根本没被枚举出来过。
                 //
                 // 与奖励模型的分段修正（`BardHitScalings`）是**两件事**：那个让"3 段"值钱，
@@ -461,7 +461,7 @@ public static class BardMechanics
                 // 只按 `SelfStatusCount++` 往后开新格，等于把表当成只增不减：一条状态到期后
                 // 槽位虽然被 `Expire()` 清空，计数却不回落，于是累计挂过 16 条不同状态之后
                 // 表就"满"了——再挂任何新状态都返回 false，而调用方把它读成"这一发失败了"。
-                // 症状极隐蔽：长时间轴上很久以后才出现，且表现为"所有带新状态的动作突然都用不了"，
+                // 症状难查：时间轴走得够长才出现，且表现为"所有带新状态的动作突然都用不了"，
                 // 规划里只剩"等"，不带任何错误码。世界侧的状态表是**紧凑**的（到期即移除、
                 // 后续整体前移），这里按同一语义回收。
                 for (var candidate = 0; candidate < state.SelfStatusCount; candidate++)
@@ -606,13 +606,13 @@ public static class BardMechanics
         /// </para>
         /// <para>
         /// 那几条倍率一直在 <see cref="BardDamageModifiers"/>（内核侧，与
-        /// <c>SimulatedActionSpec.BardDamageModifiers</c> 由 <c>BardPotencyScalingParityTests</c> 那一族的
-        /// 对账测试钉着），所以这里必须去调它，不能以"没进 <c>facts.json</c>"为由跳过。<see cref="BardRateModifiers"/> 同理。
+        /// <c>SimulatedActionSpec.BardDamageModifiers</c> 必须逐位一致），所以这里必须去调它，
+        /// 不能以"没进 <c>facts.json</c>"为由跳过。<see cref="BardRateModifiers"/> 同理。
         /// </para>
         /// <para>
         /// <b>药水（状态 49，×1.10）仍然不在里面</b>：<c>facts.json</c> 只导动作不导道具状态，
         /// 所以 49 永远进不了 <see cref="PlannerState.SelfStatuses"/>，<see cref="BardDamageModifiers.Potion"/>
-        /// 那一条在这里天然不命中：药水状态暂不进，先只管能看到的 buff。
+        /// 那一条在这里天然不命中：状态 49 根本不在表里。
         /// 观测侧不受影响：投影用的是观测层拍下来的倍率，那一份含药水。
         /// </para>
         /// <para>

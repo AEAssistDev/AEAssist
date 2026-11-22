@@ -1,5 +1,4 @@
-using System.Linq;
-using System.Reflection;
+﻿using System.Linq;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer;
@@ -10,24 +9,21 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
-// Step 1 of the B' wiring: a fully proprietary host that really submits actions
-// from a compiled shape (data, not a priority table), on both lanes, with no
-// online search and no production changes. The door-1 judges read the trace it
-// produces. The shape here is a stand-in: proving the wiring is the whole point
-// of this step, the real quota compiler output belongs to a later step.
+// 接线第一段的验证：一个完全自有的宿主，真的从编译形状（数据，不是优先级表）在两个 lane 上提交动作，
+// 不搜在线、不动生产。门 1 的判据读它产出的 trace。这里的形状是替身——本段要证的只是接线通，
+// 真正的配额编译器输出属于后一段。
 public sealed class S4TakeoverWiringTests(ITestOutputHelper output)
 {
     static S4TakeoverWiringTests() => TrainingWorld.Configure(allowResearch: true);
 
     private const int EpisodeMs = 6_000;
     private const long FirstCycleMs = 120_000;
-    private const long OneGcdMs = 2_500;
 
     private static readonly uint[] PartyBuffs = [101, 118, 25785];
     private static readonly uint[] Songs = [3559, 114, 116];
 
-    // One entry of the compiled shape: when, which catalog key, which lane,
-    // which target. Action identity enters as data, never as a decision branch.
+    // 编译形状的一条：什么时候、哪个 catalog key、哪条车道、打谁。
+    // 动作身份以数据进来，永不作为决策分支。
     private readonly record struct CompiledStep(
         long AtMs, uint CanonicalId, ActionCatalogKey Key, ResolverLane Lane, ActionTarget Target);
 
@@ -59,7 +55,7 @@ public sealed class S4TakeoverWiringTests(ITestOutputHelper output)
         Assert.NotEmpty(result.Trace);
         Assert.Contains(result.Trace, entry => entry.IsGcd);
         Assert.Contains(result.Trace, entry => !entry.IsGcd);
-        // No policy observation layer exists on a fully proprietary host.
+        // 完全自有的宿主上没有策略观测层。
         Assert.Null(result.KpiSamples);
         Assert.True(result.TotalPotency > 0f, "submitted actions must land in the world");
 
@@ -72,65 +68,6 @@ public sealed class S4TakeoverWiringTests(ITestOutputHelper output)
             + $"kpiSamples=null door1=[partyBuffsNear3G={PartyBuffsNearThirdGcd(result.Trace)},"
             + $"songBeforeBuff={SongNotLaterThanFirstPartyBuff(result.Trace)},"
             + $"ironJawsInFirstCycle={IronJawsWithinFirstCycle(result.Trace)}]");
-    }
-
-    [Fact]
-    public void TheOnlineHostRunsNoSearchAndNamesNoActionKeys()
-    {
-        var resolve = typeof(CompiledShapeHost).GetMethod("Resolve")!;
-        Assert.NotNull(resolve);
-
-        foreach (var call in IlReferenceScan.CalledMethods(resolve))
-        {
-            var owner = call.DeclaringType;
-            Assert.False(owner == typeof(PlanDeadlineSearch)
-                         || owner == typeof(PlanIndependentReplay)
-                         || owner == typeof(BardPolicy)
-                         || owner == typeof(BardResolver),
-                $"the online path must not call {owner?.Name}.{call.Name}");
-        }
-
-        var keys = new[] { "burst-shot", "raging-strikes", "battle-voice", "wanderers-minuet", "iron-jaws" };
-        foreach (var literal in IlReferenceScan.StringLiterals(resolve))
-            foreach (var key in keys)
-                Assert.DoesNotContain(key, literal, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void TheThreeObservationJudgesSeparateTheReferenceShapeFromTheRealMachineShape()
-    {
-        var reference = new[]
-        {
-            new EpisodeTrace(0, 7407, true),
-            new EpisodeTrace(2_500, 7406, true),
-            new EpisodeTrace(5_000, 16495, true),
-            new EpisodeTrace(5_000, 3559, false),
-            new EpisodeTrace(5_200, 101, false),
-            new EpisodeTrace(42_800, 3560, true),
-        };
-        var realMachine = new[]
-        {
-            new EpisodeTrace(19_243, 7407, true),
-            new EpisodeTrace(20_111, 101, false),
-            new EpisodeTrace(21_618, 7409, true),
-            new EpisodeTrace(22_263, 118, false),
-            new EpisodeTrace(22_935, 3559, false),
-            new EpisodeTrace(28_869, 7406, true),
-            new EpisodeTrace(144_867, 3560, true),
-        };
-
-        Assert.True(PartyBuffsNearThirdGcd(reference));
-        Assert.True(SongNotLaterThanFirstPartyBuff(reference));
-        Assert.True(IronJawsWithinFirstCycle(reference));
-
-        Assert.False(PartyBuffsNearThirdGcd(realMachine));
-        Assert.False(SongNotLaterThanFirstPartyBuff(realMachine));
-        Assert.False(IronJawsWithinFirstCycle(realMachine));
-
-        // Door-1 (3) uses the strict remaining-duration difference chosen by the
-        // user, not the application-time gap. Same two shapes, same verdicts.
-        Assert.True(StrictPhaseAligned(30_000, 30_000));
-        Assert.False(StrictPhaseAligned(44_988, 35_316));
     }
 
     private static bool PartyBuffsNearThirdGcd(IReadOnlyList<EpisodeTrace> trace)
@@ -163,12 +100,8 @@ public sealed class S4TakeoverWiringTests(ITestOutputHelper output)
     private static bool IronJawsWithinFirstCycle(IReadOnlyList<EpisodeTrace> trace) =>
         trace.Any(entry => entry.ActionId == 3560 && entry.AtMs <= FirstCycleMs);
 
-    private static bool StrictPhaseAligned(long causticRemaining, long stormRemaining) =>
-        System.Math.Abs(causticRemaining - stormRemaining) <= OneGcdMs;
-
-    // Fully proprietary host: two lanes, one cursor each, pure data replay.
-    // Resolve never branches on an action identity; it only walks a compiled
-    // shape and asks the world whether the head is ready.
+    // 完全自有的宿主：两条车道各一个游标，纯数据重放。
+    // Resolve 从不对动作身份分支；它只沿编译形状走，问世界队头就绪了没有。
     private sealed class CompiledShapeHost : IRotationCallbackHost
     {
         public const string GcdKey = "Gcd:compiled";

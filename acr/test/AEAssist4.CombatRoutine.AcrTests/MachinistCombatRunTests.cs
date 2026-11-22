@@ -24,7 +24,7 @@ public sealed class MachinistCombatRunTests
     private const ulong DummyId = 10;
     private const string PackageFolder = "MachinistAI";
     // 文件夹/程序集名是短名（宿主按它找入口 dll）；rotation 的键仍是 `PackageId::RotationId`，
-    // PackageId 声明在包里、不随文件夹改名。
+    // PackageId 声明在包里，与文件夹名无关。
     private const string RotationKey = "AEAssist.ACR.MachinistAI::ai.mch";
     private static readonly uint[] ComboActions = [SplitShot, SlugShot, CleanShot, HeatedSplitShot, HeatedSlugShot, HeatedCleanShot];
 

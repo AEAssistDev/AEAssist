@@ -51,8 +51,8 @@ public readonly record struct SimulatedActionSpec(
     // 世界按它算 `IsUnlocked`/`IsLevelEnough`（真机上是 `GetActionStatus(...) != 559`，`MemApiAction.cs:46-49`）。
     // 默认 1 = 任何等级都能用，与引入本字段之前的语义一致。与真实适配器的一处已知分歧（充能上限）：真机的充能上限按等级算（`MemApiAction.cs:202` 报 `GetMaxCharges(GetAdjustedActionId(spellId), PlayerLevel)`），这里一律报 `Charges` 那个常量——`--level=50` 会把满级的充能上限报给读帧的 ACR 作者；今天没有规则读它，影响为零。不实现按等级算充能（那要 Lumina 的 `Action` 表，是物理墙），记在这里免得下次有人把帧上那个数当成"游戏给的"。
     byte Level = 1,
-    // 上面那条替换边生效的最低等级；0 = 无条件。旧的那条"声明即必然走这一跳"的无条件替换原样保留
-    // （见上面 `ReplacementInto` 的注释——本条只是给它加一道"几级起才生效"的门，那条语义没变）。
+    // 上面那条替换边生效的最低等级；0 = 无条件。非 0 时只是给它加一道"几级起才生效"的门，
+    // 替换本身仍是无条件的（见上面 `ReplacementInto`）。
     byte ReplacementMinLevel = 0,
     // 可用性前提：全部满足才可用。null = 无前提（绝大多数动作如此，不给它们付列表分配）。
     IReadOnlyList<SimulatedSkillCondition>? Preconditions = null,

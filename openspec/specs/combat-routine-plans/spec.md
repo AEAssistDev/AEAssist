@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Plan 是不可变的有序序列
-RotationSession SHALL 注册不可变 Plan，步骤的决策结果 SHALL 封闭为 `Wait`、`Execute`、`Complete`、`Skip`、`Abort` 五种且按声明顺序推进：`Wait` 保持当前步骤，`Execute` 提交一个意图，`Complete` 推进到下一步，`Skip` 跳过本步，`Abort` 携带 `PlanAbortReason` 终止整个 plan。Plan SHALL NOT 动态生成步骤、分支为通用工作流或自动激活。每个 `PlanDefinition` SHALL 携带自己的 `PlanStepCallback`；宿主 SHALL 按激活的 plan 直接调用它自己的回调，作者侧 SHALL NOT 在单一共享回调里按 plan 的 key 写字符串 switch 分派，也 SHALL NOT 依赖步骤 key 的前缀约定（如 `"custom."`）来区分步骤类型。`PlanStepDeclaration` SHALL 保持既有字段不变（不引入动作字段）；步骤的实际动作始终由该 plan 的回调在 `Execute` 时返回的 `ActionIntent` 决定，需要动态解析的动作（如 Bard 当前歌曲）由回调用 ACR 内部数据结构表达，SHALL NOT 使用字符串哨兵。
+活动的 rotation 会话 SHALL 注册不可变 Plan，步骤的决策结果 SHALL 封闭为 `Wait`、`Execute`、`Complete`、`Skip`、`Abort` 五种且按声明顺序推进：`Wait` 保持当前步骤，`Execute` 提交一个意图，`Complete` 推进到下一步，`Skip` 跳过本步，`Abort` 携带 `PlanAbortReason` 终止整个 plan。Plan SHALL NOT 动态生成步骤、分支为通用工作流或自动激活。每个 `PlanDefinition` SHALL 携带自己的 `PlanStepCallback`；宿主 SHALL 按激活的 plan 直接调用它自己的回调，作者侧 SHALL NOT 在单一共享回调里按 plan 的 key 写字符串 switch 分派，也 SHALL NOT 依赖步骤 key 的前缀约定（如 `"custom."`）来区分步骤类型。`PlanStepDeclaration` SHALL 保持既有字段不变（不引入动作字段）；步骤的实际动作始终由该 plan 的回调在 `Execute` 时返回的 `ActionIntent` 决定，需要动态解析的动作（如 Bard 当前歌曲）由回调用 ACR 内部数据结构表达，SHALL NOT 使用字符串哨兵。
 
 #### Scenario: `Wait` 条件尚未满足
 - **WHEN** 激活中的 Plan 到达 `Wait` 步骤且条件为 false
@@ -18,7 +18,7 @@ RotationSession SHALL 注册不可变 Plan，步骤的决策结果 SHALL 封闭�
 - **THEN** 该 plan 的回调在 `Execute` 时从自己那份带类型的步骤数据里解析出歌曲动作，rotation 源码中不出现任何 `"$song"` 形式的哨兵字符串
 
 ### Requirement: 同一时刻只有一个 Plan 处于激活状态
-同一 RotationSession SHALL 最多有一个激活中的 Plan。Plan 仅由显式 `PlanRequest` 启动；已有激活中的 Plan 时，新请求 SHALL 获得确定的 rejected/busy 结果，而不是自动排队或抢占。activation、当前步骤、重试状态、锁定目标与倒计时绑定 SHALL 属于当前 rotation load（宿主内部的包会话 key，作者看不到）与 execution epoch，并且在停止、重载、场景或 runtime-session 失效、owner close 时 SHALL 被取消。
+同一个 rotation 会话 SHALL 最多有一个激活中的 Plan。Plan 仅由显式 `PlanRequest` 启动；已有激活中的 Plan 时，新请求 SHALL 获得确定的 rejected/busy 结果，而不是自动排队或抢占。activation、当前步骤、重试状态、锁定目标与倒计时绑定 SHALL 属于当前 rotation load（宿主内部的包会话 key，作者看不到）与 execution epoch，并且在停止、重载、场景或 runtime-session 失效、owner close 时 SHALL 被取消。
 
 #### Scenario: 激活中的 Plan 存在
 - **WHEN** 另一个有效 `PlanRequest` 到达

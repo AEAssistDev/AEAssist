@@ -3,7 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// EncounterTimelineLoader相关测试。
+// 时间轴文件的挑选：按场景目录与顶层 acrId 过滤，文件名不参与识别。
 //
 // 时间轴数据归主工程（插件配置目录下的 Timelines/），不再放在 ACR 包里。挑选顺序是
 // 场景 → 按顶层 acrId 过滤 → 仍有多份时由用户临时选。这几条测试盯的就是"按场景与 acrId 找到候选"。
@@ -34,9 +34,8 @@ public sealed class EncounterTimelineLoaderTests
         Assert.Contains("default", candidate.FilePath);
     }
 
-    // 文件名不再参与识别——候选是扫目录 + 按 acrId 过滤找出来的。这条同时钉住"没找到就静默"这个
-    // 老问题的反面：以前文件名必须逐字等于 rotation id，拼错只得到 NotFound、不报错也不告警，
-    // demo 的 timeline 就因此从没被加载过。现在名字随便起，acrId 对上就能用。
+    // 文件名不参与识别——候选是扫目录 + 按 acrId 过滤找出来的。名字随便起，acrId 对上就能用；
+    // 这也堵死了"没找到就静默"：结果必须报出来，而不是当作没有这份时间轴。
     [Fact]
     public void CandidateNameIsIrrelevantAsLongAsAcrIdMatches()
     {
@@ -138,8 +137,8 @@ public sealed class EncounterTimelineLoaderTests
         Assert.Contains("plan", result.Diagnostic);
     }
 
-    // `action` 条件引用的也是 catalog 键，以前不在白名单里：写错不报错，运行期查不到就当条件为假，
-    // 表现为"这条 trigger 静默永不触发"。这条盯住它现在会在加载期被拒。
+    // `action` 条件引用的也是 catalog 键，不在白名单里就写错不报错、运行期查不到当条件为假，
+    // 表现为"这条 trigger 静默永不触发"。这条盯住它在加载期就被拒。
     [Fact]
     public void RejectsTimelineWithUndeclaredActionCondition()
     {
@@ -170,7 +169,7 @@ public sealed class EncounterTimelineLoaderTests
     }
 
     // 变量条件读的是本场 run 的变量，名字必须在同一份文件的 variables 里声明过；
-    // 这条以前完全没有——变量写得进去但任何一个条件都读不出来。
+    // 缺了这一条，变量写得进去但任何一个条件都读不出来。
     [Fact]
     public void RejectsConditionReadingUndeclaredVariable()
     {

@@ -317,7 +317,7 @@ internal sealed class RotationPanel
     //
     // **这一页是唯一的改键入口，所以它列全部热键**：绑 `Mutation` 的那几条会同时以角标形式
     // 贴在它们控制的设置行上，但那枚角标是只读提示（画在设置行里，点它等于点设置），
-    // 只列"贴不到控件上"的那几条会让另外几条**根本没有地方能改键**——那正是这一页早先的形态。
+    // 只列"贴不到控件上"的那几条，会让另外几条**根本没有地方能改键**。
     // 重复出现在两处不是问题：这里是"能改的地方"，设置行上的是"顺带告诉你它绑在哪"。
     //
     // **录制状态的生命周期 = "这一页还在被画"**，而它不在这里清：录到的键是在**下一帧**的
@@ -452,7 +452,7 @@ internal sealed class RotationPanel
     // 浮层页：全局一节（主色 / 不透明度 / 鼠标穿透 / 全部显示·全部隐藏）+ 每个窗格一节。
     //
     // 所有编辑都走 `OverlayLayoutEdit` 那三个纯函数：页面不就地改 record、也不自己算新旧值，
-    // 于是"点了按钮到底改了什么"有网可钉（`OverlayLayoutEditTests`），页面这一半只负责摆控件。
+    // 于是"点了按钮到底改了什么"由那三个纯函数决定，页面这一半只负责摆控件。
     // 每次编辑都从会话**重新读一份**布局再改：同一帧里前一个控件写进去的值不该被后一个控件的
     // 旧快照盖掉（两个控件在同一帧都变化只可能来自脚本，但"盖掉"是静默的）。
     private void DrawOverlayPage(IRotationUiSession ui)
@@ -563,7 +563,7 @@ internal sealed class RotationPanel
 
     // 项列表：每项一个勾选框（显隐）+ 上移/下移。
     //
-    // 顺序与显隐都是**用户改过的东西**：reconcile 只在新键出现时往末尾追加，删掉的静默退出
+    // 顺序与显隐都是**用户改过的东西**：reconcile 只在新键出现时往末尾追加，被去掉的静默退出
     // （判据在 `OverlayLayoutReconcile`）。
     private void DrawOverlayItems(IRotationUiSession ui, OverlayPaneLayout pane)
     {
@@ -662,8 +662,7 @@ internal sealed class RotationPanel
             SaveConfiguration();
         });
 
-        // 说明性文字只走 tooltip（`Tips`）：常驻一行会把它下面那一屏窗格列表往下推，
-        // 而这段话是读一次就够的东西。
+        // 说明性文字只走 tooltip（`Tips`）：常驻一行会把它下面那一屏窗格列表往下推。
         UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 开启后一次 GCD 里允许安排三个能力技…
 
         ConfigCheckbox.Draw(App.Loc("combat.auto_mitigation"), _configuration.CombatRoutine.AutoMitigation, value => // 自动群攻减伤
@@ -698,8 +697,7 @@ internal sealed class RotationPanel
         if (!expanded)
             return;
 
-        // TreeNode 标题必须用固定字符串——ImGui 按标题文本做 ID，标题里塞动态数据会导致
-        // 每帧 ID 变化，折叠/展开状态无法保持。动态数据全部放在展开后的内容里。
+        // TreeNode 标题必须是固定字符串：ImGui 按标题文本做 ID，标题里塞动态数据会让折叠状态每帧丢失。
 
         // ── 身份 ──
         if (ui is not null)

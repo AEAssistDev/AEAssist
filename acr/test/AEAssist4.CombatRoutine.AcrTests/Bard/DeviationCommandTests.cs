@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// M4 `analyze deviation` 的参数面：只测解析与拒绝面，不建世界、不跑重放。
+// `analyze deviation` 的参数面：只测解析与拒绝面，不建世界、不跑重放。
 // 真实分发链的退出码也在这里钉住——研究命令没有 `--allow-research` 必须是 2。
 public class DeviationCommandTests
 {

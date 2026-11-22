@@ -33,7 +33,7 @@ namespace AEAssist.ACR.BardAI.Bard;
 ///
 /// <para>
 /// <b>周期不是永远 120 秒。</b>120 秒只是"三首歌复唱都是 120 秒"时的巧合。真正的锚点是**爆发窗**：
-/// 副本第二轮爆发在 130 秒，歌轴就该排成 43-43-44；在 140 秒就是 45-45-45 再空 5 秒。
+/// 副本的第二次爆发在 130 秒，歌轴就该排成 43-43-44；在 140 秒就是 45-45-45 再空 5 秒。
 /// 周期由 <see cref="LayoutFor"/> 消费：时间轴声明了 `Allowed` 爆发时段时，
 /// 由 <see cref="TryCycleFromBurstWindows"/> 从相邻两个起点算出来；没有时间轴才退回
 /// <see cref="CycleMs"/>。**歌的顺序与时长都是版本先验**（见 <see cref="Next"/> 的注释），
@@ -82,17 +82,15 @@ public static class BardSongCycle
     /// 第 i 首在 <c>o_i</c> 起唱，它下一次轮回到自己是 <c>o_i + 周期</c>；而它自己的复唱在
     /// <c>o_i + 120 秒</c> 就绪（三首复唱都是 120 秒）。于是"复唱就绪 → 真正切进去"的余量
     /// 恒等于 <c>周期 − 120 秒 = slack</c>，三首歌一样多，与三段怎么分无关。
-    /// 余量 0（旧的 43/43/34）时两者**结构性重合**：任何一次 +600 毫秒的位移都会把切点推到复唱
+    /// 余量 0 时（三段正好 43/43/34）两者**结构性重合**：任何一次 +600 毫秒的位移都会把切点推到复唱
     /// 就绪之前——完美音调让位正是这种位移（<c>AnimationLockMs = 600</c>，宿主在动画锁期间关掉 oGCD
     /// 车道，于是切歌只能等下一个 GCD），代价是 `no charge left in the recast group` 干脆拒掉这一刀、
     /// 整条歌轴停 `SongCutRetryMs`。
     /// </para>
     /// <para>
     /// <b>为什么是 1 500 而不是 2 500。</b>余量拿"歌时间"去换：余量全落在军神段，slack 越大，
-    /// 军神末段→放浪神的切点越晚。`eval` 扫描（selection / phase 聚合）：0 → 25 462.24 / 28 801.73；
-    /// 600 → 25 462.24 / 28 787.93；1 000 → 25 462.24 / 28 366.86；**1 500 → 25 603.05 / 28 596.53**；
-    /// 2 000 → 25 510.54 / 28 552.61；2 500 → 25 433.27 / 28 552.61。1 500 是唯一"selection 峰值 +
-    /// lindwurm 27 667 → 28 278 + 自由场不跌"的档；再大只换来 phase 更大的退化。
+    /// 军神末段→放浪神的切点越晚，selection 与 phase 到某一档之后就一起退化。
+    /// 1 500 是"selection 峰值 + 自由场不跌"的那一档；再大只换来 phase 更大的退化。
     /// 它同时是让位记账的预算上界（一圈三首歌各让一次 = 1 800 毫秒 &gt; 1 500，所以第三刀必须拒），
     /// 见 <c>BardScheduler.CanDeferSongCut</c>。
     /// </para>
@@ -105,7 +103,7 @@ public static class BardSongCycle
     /// </summary>
     public const long DefaultCycleSlackMs = 1_500;
 
-    /// <summary>允许的最小余量（毫秒）：0 = 旧行为（三段合计正好 120 秒，切点与复唱就绪重合）。</summary>
+    /// <summary>允许的最小余量（毫秒）：0 = 不买余量（三段合计正好 120 秒，切点与复唱就绪重合）。</summary>
     public const long MinCycleSlackMs = 0;
 
     /// <summary>
@@ -170,7 +168,7 @@ public static class BardSongCycle
     ///
     /// <para>
     /// 起点是"两首团辅歌各让出 2 秒"（<see cref="LeadMs"/>，唯一的经验值），军神段吃掉剩余：
-    /// 120 秒周期 + 0 余量 ⇒ 43/43/34；+ 2 500 余量 ⇒ 43/43/36.5（合计 122.5 秒）。
+    /// 120 秒周期 + 0 余量 ⇒ 43/43/34；+ 1 500 余量 ⇒ 43/43/35.5（合计 121.5 秒）。
     /// 军神段放不下时（周期 + 余量 &gt; 129 秒），先把两首团辅歌往 45 秒拉（各还有 2 秒余量、余数给贤者），
     /// 三首都满还有剩就留空窗；周期太短（&lt; 106 秒）则把两首团辅歌压短给军神保底。
     /// </para>
@@ -181,7 +179,7 @@ public static class BardSongCycle
     /// </para>
     /// </summary>
     /// <param name="cycleMs">两个爆发窗起点的间隔；0/负数按 <see cref="CycleMs"/>（120 秒）处理。</param>
-    /// <param name="slackMs">本圈余量（毫秒，夹在 <see cref="MinCycleSlackMs"/>..<see cref="MaxCycleSlackMs"/>；0 = 旧行为）。</param>
+    /// <param name="slackMs">本圈余量（毫秒，夹在 <see cref="MinCycleSlackMs"/>..<see cref="MaxCycleSlackMs"/>；0 = 不买余量）。</param>
     public static Layout LayoutFor(long cycleMs, long slackMs = 0)
     {
         var slack = Math.Clamp(slackMs, MinCycleSlackMs, MaxCycleSlackMs);
@@ -210,25 +208,25 @@ public static class BardSongCycle
         }
 
         // `CycleMs` 存**爆发周期**（不含余量）而余量单独存：两者混成一个数之后，
-        // "爆发网格跟着 120 秒走、歌轴跟着 122.5 秒走"这件事就没法在类型上表达。
+        // "爆发网格跟着 120 秒走、歌轴跟着 121.5 秒走"这件事就没法在类型上表达。
         return new Layout(wanderers, mages, armys, cycleMs > 0 ? cycleMs : CycleMs, slack);
     }
 
     /// <summary>这首歌在轴上应该唱多久（毫秒）；无歌返回 0。</summary>
     /// <param name="song">歌（量谱枚举值）。</param>
     /// <param name="cycleMs">爆发周期；0 = 不知道，按 120 秒。</param>
-    /// <param name="slackMs">本圈余量（见 <see cref="DefaultCycleSlackMs"/>）；0 = 旧行为。</param>
+    /// <param name="slackMs">本圈余量（见 <see cref="DefaultCycleSlackMs"/>）；0 = 不买余量。</param>
     public static long CutDurationMs(BardSong song, long cycleMs = 0, long slackMs = 0) =>
         LayoutFor(cycleMs, slackMs).DurationOf(song);
 
     /// <summary>
     /// 离自然到期还有多久就开始切：提前量 = 歌自然时长 − 切歌时长。120 秒周期、0 余量下
-    /// 放浪神/贤者 2 秒（43 秒切）、军神 11 秒（34 秒切）；出厂余量 2 500 时军神只提前 8.5 秒
-    /// （36.5 秒切）；周期变长时提前量跟着变小（45 秒切 = 0）。
+    /// 放浪神/贤者 2 秒（43 秒切）、军神 11 秒（34 秒切）；出厂余量 1 500 时军神只提前 9.5 秒
+    /// （35.5 秒切）；周期变长时提前量跟着变小（45 秒切 = 0）。
     /// </summary>
     /// <param name="song">歌（量谱枚举值）；无歌返回 0。</param>
     /// <param name="cycleMs">爆发周期；0 = 不知道，按 120 秒。</param>
-    /// <param name="slackMs">本圈余量（见 <see cref="DefaultCycleSlackMs"/>）；0 = 旧行为。</param>
+    /// <param name="slackMs">本圈余量（见 <see cref="DefaultCycleSlackMs"/>）；0 = 不买余量。</param>
     public static long CutLeadMs(BardSong song, long cycleMs = 0, long slackMs = 0) =>
         LayoutFor(cycleMs, slackMs).LeadOf(song);
 

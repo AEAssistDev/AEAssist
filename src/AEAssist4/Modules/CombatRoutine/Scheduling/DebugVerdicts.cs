@@ -5,13 +5,13 @@ namespace AEAssist4.CombatRoutine;
 
 // 「最近一次裁决」的值类型族 + 就地改写的寄存器本体。
 //
-// **为什么是这些而不是别的**：真机上"技能不放"的排障里，真正缺的**不是某一刻的值**——GCD 剩余、
-// 射程、目标锁单独问出来都合理——缺的是"最近一次裁决是什么"。那不是轨迹，那是一个当前值。
+// 排障时要的不是某一刻的值（GCD 剩余、射程、目标锁单独问出来都合理），而是"最近一次裁决是什么"——
+// 那不是一条轨迹，而是一个当前值，所以每个结构只记最近一次。
 //
-// **零分配是硬要求**：裁决每帧发生，在这里分配等于在框架线程上按帧率分配。所以每个结构只持有值类型与既有 key 字符串，
-// 任何需要格式化才能表达的读数都在投影时拼。
+// **零分配是硬要求**：裁决每帧发生，在这里分配等于在框架线程上按帧率分配。所以每个结构只持有值类型
+// 与既有 key 字符串，任何需要格式化才能表达的读数都在投影时拼。
 //
-// **时间戳一律由调用方传入**，寄存器自己不取时钟（AEAS0008 且调度链上只有一个时间来源：帧）。
+// **时间戳一律由调用方传入**，寄存器自己不取时钟（AEAS0008，且调度链上只有一个时间来源：帧）。
 
 // 一次成功的提交。
 public readonly record struct SubmitVerdict(
@@ -19,7 +19,7 @@ public readonly record struct SubmitVerdict(
     string ActionKey,
     // 实际提交给游戏的动作 id。
     uint ActualId,
-    // 所在 lane。
+    // 走的是哪条 lane（Gcd / Ogcd）：同一个动作在两条 lane 上的拒因不同。
     ActionLane Lane,
     // 意图来源。
     string Source,
@@ -32,11 +32,11 @@ public readonly record struct SubmitVerdict(
 
 // 一次被拒的提交（覆盖 `Submit` 里六个静默失败分支）。
 public readonly record struct SubmitFailureVerdict(
-    // 错误码。
+    // 拒因码：同一个 ActionKey 在不同失败分支上会拿到不同的码。
     ContractErrorCode Code,
     // 声明的动作 key。
     string ActionKey,
-    // 所在 lane。
+    // 走的是哪条 lane（Gcd / Ogcd）。
     ActionLane Lane,
     // 意图来源。
     string Source,
@@ -51,13 +51,13 @@ public readonly record struct SubmitFailureVerdict(
     // 发生时刻（帧时间轴）。
     long AtMs);
 
-// 一次 plan 状态迁移。
+// 一次 plan 状态变化。
 public readonly record struct PlanTransitionVerdict(
     // plan key。
     string PlanKey,
     // 这次激活的序号（单调、不重用）。
     long ActivationId,
-    // 迁移后的状态。
+    // 变化后的状态。
     PlanState State,
     // 中止原因（未中止为 None）。
     PlanAbortReason Abort,
@@ -69,7 +69,7 @@ public readonly record struct PlanTransitionVerdict(
     int StepIndex,
     // 该步骤已重试次数。
     int RetryCount,
-    // 进展序号（只在非 Waited 的迁移上 +1）。
+    // 进展序号（只在非 Waited 的状态变化上 +1）。
     long Progress,
     // 发生时刻（帧时间轴）。
     long AtMs);
@@ -78,7 +78,7 @@ public readonly record struct PlanTransitionVerdict(
 public readonly record struct PlanBlockVerdict(
     // plan key。
     string PlanKey,
-    // 卡住的那一步。
+    // 卡住的那一步；与 ActionKey 成对读——有 ActionKey 就是卡在提交门，没有就是步骤一直给 Wait。
     string StepKey,
     // 那一步想要的动作；窗口被挡时才有值。
     string ActionKey,
@@ -141,7 +141,7 @@ public sealed record DebugVerdictSnapshot(
     SubmitVerdict? LastSubmitOk,
     // 最近一次提交被拒。
     SubmitFailureVerdict? LastSubmitFailure,
-    // 最近一次 plan 迁移。
+    // 最近一次 plan 状态变化。
     PlanTransitionVerdict? LastPlanTransition,
     // 最近一次 plan 等步骤回调。
     PlanBlockVerdict? LastPlanWait,

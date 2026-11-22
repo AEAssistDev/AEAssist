@@ -15,7 +15,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 internal static class PriorityFidelity
 {
     /// <summary>比一次。</summary>
-    /// <param name="model">模型跑同一条时间线的结果。</param>
+    /// <param name="model">模型跑同一条 时间轴 的结果。</param>
     /// <param name="world">这次真实回放的伤害账（<c>world.DamageLog</c>）。</param>
     /// <param name="worldWeighted">世界的 <c>TotalWeightedPotency</c>（账上没有逐行加权威力，只能整场取）。</param>
     internal static PriorityFidelityComparison Compare(

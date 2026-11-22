@@ -5,7 +5,7 @@ using C = AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// AuthoringHelpers相关测试。
+// 作者侧读帧与读设置的辅助：`Action` 查找、未声明键与类型不符都必须抛。
 public sealed class AuthoringHelpersTests
 {
 

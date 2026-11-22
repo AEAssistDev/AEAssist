@@ -121,7 +121,7 @@ public sealed partial class SimulatedCombatWorld
         _itemRecasts[index] = new ItemRecastState(itemId, total, 0);
     }
 
-    // 转好了就整条删掉，不留一条"剩余为 0"的记录（读的时候两种写法答案一样，但少一条记录少一处要对齐的地方）。
+    // 转好了就整条去掉，不留一条"剩余为 0"的记录（读的时候两种写法答案一样，但少一条记录少一处要对齐的地方）。
     private void AdvanceItemRecasts(long deltaMs)
     {
         var write = 0;

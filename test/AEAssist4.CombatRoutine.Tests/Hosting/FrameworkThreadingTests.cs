@@ -14,10 +14,10 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 框架线程模型的门禁。
 //
-// 这些测试存在的理由：原来那套“靠 ambient SynchronizationContext 把续体带回框架线程”的写法，
+// 这些测试存在的理由：靠 ambient SynchronizationContext 把续体带回框架线程的写法，
 // 一旦链上有人漏写 ConfigureAwait(false) 就会死锁——而普通单元测试永远测不出来，因为测试
-// 不装同步上下文，续体天然落在线程池。所以那个死锁能潜伏两个多月。这里补的就是那块空白：
-// 用记账上下文把“到底有没有捕获”变成可断言的事实。
+// 不装同步上下文，续体天然落在线程池。这里补的就是那块空白：
+// 用记账上下文把"到底有没有捕获"变成可断言的事实。
 public sealed class FrameworkThreadingTests
 {
     [Fact]
@@ -74,7 +74,7 @@ public sealed class FrameworkThreadingTests
         // "框架线程"必须在 `await` 之后重新指认，不能拿方法开头那个 id 当参照物。
         // 这条测试改成 `async` 之前是一句同步的 `Task.Wait`，那时"当前线程"从头到尾是同一条；
         // 成了 async 之后，续体由 xUnit 的同步上下文排队再跑，落在哪条线程上不由测试决定
-        // （实测落在过另一条池线程上，于是"投递真的跑在框架线程上"这条断言莫名其妙地红）。
+        // （可能落在另一条池线程上，于是"投递真的跑在框架线程上"这条断言莫名其妙地红）。
         // 这也是一条值得记住的反面教材：async 方法里"当前线程"不是一个能跨 `await` 持有的值。
         var frameworkThread = Environment.CurrentManagedThreadId;
         dispatcher.MarkFrameworkThread();
@@ -138,7 +138,7 @@ public sealed class FrameworkThreadingTests
         dispatcher.MarkFrameworkThread();
         var frameworkThread = Environment.CurrentManagedThreadId;
 
-        // 跑多轮而不是一轮：旧实现（TCS + “续体会被内联”的假设）大约 8% 的交接会把续体丢回
+        // 跑多轮而不是一轮：只靠 TCS 又把"续体一定被内联"当成前提的话，约 8% 的交接会把续体丢回
         // 线程池，单轮测试要靠运气才抓得到。20 轮的检出率约八成，耗时只有几十毫秒。
         for (var round = 0; round < 20; round++)
         {
@@ -308,8 +308,8 @@ public sealed class FrameworkThreadingTests
     // 在一条明确不是框架线程的线程上跑一段代码，把可能抛出的异常带回来。
     //
     // 刻意不用 `Task.Run`：它的工作项由线程池调度，而线程池有权把工作项派回调用方所在的池
-    // 线程（`Task.Run` 以 preferLocal 入队，xUnit 的测试线程本身就是池线程）。实测这么写过
-    // 一次，工作项跑在了被标记成框架线程的那条线程上，断言因此变成假阴性——测"另一条线程"
+    // 线程（`Task.Run` 以 preferLocal 入队，xUnit 的测试线程本身就是池线程）。那样工作项可能
+    // 跑在被标记成框架线程的那条线程上，断言因此变成假阴性——测"另一条线程"
     // 的用例不能把"另一条线程"这件事交给调度器决定。
     private static Exception? RunOnAnotherThread(Action action)
     {
@@ -357,7 +357,7 @@ public sealed class FrameworkThreadingTests
         }
     }
 
-    // 模拟旧框架线程：Post 只入队，谁都不排空它。任何捕获到这个上下文的续体都会永远等下去。
+    // 一个永不排空的上下文：Post 只入队，谁都不排空它。任何捕获到这个上下文的续体都会永远等下去。
     private sealed class NeverDrainingSynchronizationContext : SynchronizationContext
     {
         public override void Post(SendOrPostCallback d, object? state) { }

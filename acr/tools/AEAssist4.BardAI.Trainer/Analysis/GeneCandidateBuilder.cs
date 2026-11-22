@@ -7,7 +7,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 模式 → 基因候选的唯一分类规则。规则只用三样事实：模式自己的车道 / 族对 / 动作对、
-/// 出厂排班里"哪些动作是窗头 / 歌轴 / 绝峰箭"、以及账本有没有给贪心动作。
+/// 出厂排班里"哪些动作是窗头 / 歌轴 / 绝峰箭"、以及 ledger 有没有给贪心动作。
 ///
 /// <para>
 /// 顺序是刻意排的，读起来就是判据：
@@ -16,7 +16,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <item>oGCD 车道、贪心打的是窗头、重解选了别的 → `burst-offset`：窗头这一件落在了不该落的拍上。</item>
 /// <item>oGCD 车道其余情况 → `weave-order`：同一 GCD 内两发的先后（族不同就写族级，同族写动作级）。</item>
 /// <item>GCD 车道且涉及绝峰箭 → `apex-hold`：贪心先兑现就加宽暂缓门槛，重解想兑现就收窄。</item>
-/// <item>GCD 车道且涉及歌 → `song-cut-lead`（今天到不了：歌是 oGCD，账本里没有 GCD 车道的歌）。</item>
+/// <item>GCD 车道且涉及歌 → `song-cut-lead`（今天到不了：歌是 oGCD，ledger 里没有 GCD 车道的歌）。</item>
 /// <item>其余 GCD 车道 → 只能等机制：这四档基因都不表达"GCD 该打哪一发"。</item>
 /// </list>
 /// 步长固定一个 GCD 槽位（2500 ms）：排班的偏移本来就是按拍写的，这是最小的、可解释的一格；
@@ -105,7 +105,7 @@ internal static class GeneCandidateBuilder
     }
 
     // 一条模式的分类；null = 只能等机制。不是 private：报告要拿它判断"这条模式是可执行的、
-    // 只是账本覆盖不足"，否则"不能判"与"没机制"会混成一句。
+    // 只是 ledger 覆盖不足"，否则"不能判"与"没机制"会混成一句。
     internal static GeneDraft? Classify(GenePattern pattern)
     {
         ArgumentNullException.ThrowIfNull(pattern);

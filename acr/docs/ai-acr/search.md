@@ -11,12 +11,12 @@ FFLogs 参考集是**外部**尺子：它说"你和榜上的人差多少"，但 
 自主搜索换一个比较对象：**上一轮的自己**。固定世界、固定副本、固定队友 buff，把可调面的一个数换掉，在同一批 parse 上配对比较。它不读参考侧的任何读数——参考序列只在同一个世界里重放一遍，用来保证两侧分母相同。于是：
 
 - 参考数据丢了也照跑；
-- 收益的定义从"比榜上高多少"变成"比上一轮的自己高多少"，不会被榜单的日间漂移污染；
+- 收益的定义从"比榜上高多少"变成"比上一轮的自己高多少"，不会被榜单的日间波动污染；
 - 每一条接受的账都能复现（同一个装配 + 同一份数据 + 同一个 `--paired` 命令）。
 
 ## 不是什么
 
-- **不是全周期求解**。逐旋钮下降找不到"两个旋钮必须一起动"的收益；那属于 L2（`openspec/changes/archive/2026-11-22-autonomous-planning-acr/` 的 E2 离线求解），未做。**但"一次只动一个旋钮"已经不是唯一的形状**：`search run --optimizer=discrete` 在结构基因组（8 个团辅维 × 7 个标量）上做离散穷举 / 坐标下降，`--optimizer=cmaes` 对连续维做协方差自适应；两者的搜索面由 space 文件钉住（见 [`acr/config/README.md`](../../config/README.md)）。
+- **不是全周期求解**。逐旋钮下降找不到"两个旋钮必须一起动"的收益；那属于 L2 离线求解要解决的问题，当前没有这条路。**但"一次只动一个旋钮"已经不是唯一的形状**：`search run --optimizer=discrete` 在结构基因组（8 个团辅维 × 7 个标量）上做离散穷举 / 坐标下降，`--optimizer=cmaes` 对连续维做协方差自适应；两者的搜索面由 space 文件钉住（见 [`acr/config/README.md`](../../config/README.md)）。
 - **不碰逐拍决策**。旋钮只覆盖排班面与标量面（见下表）。逐点后悔值归 `analyze deviation`，而且已经证明**逐点上界不可加**（[negative-results.md](negative-results.md) 的"局部精确解"），所以搜索不去拼那些上界。
 - **不是调参**。搜索的对象是**策略数据**（`SchedulePlan` + `BardPolicyParameters`），不是权重；包内仍然没有可训参数集。
 
@@ -119,7 +119,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll search run `
 |---|---|---|
 | L0 | 坐标下降 + 二阶扰动：旋钮逐个扫、可选的 (i, j) 组合复扫 | 坐标下降已落地（本文）；组合复扫未做。**结构基因组与 `search run --optimizer=discrete\|cmaes` 已落地**：离散维穷举、连续维交给 CMA-ES |
 | L1 | regret 驱动提案：`analyze deviation` 的逐点账聚成"哪个旋钮在哪个副本上抖"，只用来**提候选**，不直接接受 | 已落地（`--regret=`，只排顺序） |
-| L2 | 自对弈联赛（`openspec/changes/archive/2026-11-22-self-play-policy/`）：同代冠军互相配对，G1 威力 / G2 严格窗伤害 / G3 原则账 / G4 困难样本 | R1–R6 落地；R7 两臂读数已出，A2/A3 不成立（负结果在案） |
+| L2 | 自对弈联赛：同代冠军互相配对，G1 威力 / G2 严格窗伤害 / G3 原则账 / G4 困难样本 | 两臂读数已出；「自对弈冠军不劣于搜索冠军」不成立（负结果在案） |
 | 应对轴 | `solve response`：换**世界**而不是换装配，搜爆发窗落在哪（见下一节） | 两段已落地；窗位判决：在威力尺子下不可优化 |
 
 L1 与 L2 都必须回到同一套闸门：拟合集显著 + 确认集不劣 + 账目可查。换提案器不换判据。
@@ -177,8 +177,8 @@ search run --space=acr/config/search-space.json --generated-on=2026-11-19 --regr
 
 **当前读数（2026-11-20，m1s 轴，5 副本/档，`--budget=14`）**：`shift=+0`（周期改成 120 s，轴原本 122.1 s）配对中位 **−0.410%**（2 正 3 负）、`shift=+5000` **−0.850%**（2 正 3 负），两条都被第一道闸拒 → `windows none … keeping the axis windows`；第二段 `accepted=0 evaluations=14 converged=no` → `written=no`。两段都如实报空，没有把负收益写成文件。
 
-**两道闸不再复用同一批副本（R6.4）**：每集只带一条轴，换集等于换世界，所以原先 `--fit` 与 `--select` 在实际跑的时候常常是同一批副本——裁判兼职运动员。现在 `solve response` **默认切分**：不给 `--select` 时，select 集取自 fit 集、偏移 `+copies`，即 fit 读 rank 序前 N 份、select 读接着的 N 份；要手工指定时用 `--fit-offset=` / `--select-offset=`，两段区间重叠直接退出 2。实测（`--copies=8`，lindwurm `reference@0`/`reference@8`、m1s `reference-101@0`/`reference-101@8`）：lindwurm `shift=+0` fit 中位 **−0.030%**（3 正 5 负）、m1s `+0` **+0.025%**（4 正 4 负）、`+5000` **−0.493%**，**仍然没有窗位过闸** ⇒ R6.1 的结论不是同批评分造成的假阳性。m2s 当时跑不了：它缺的不是第二道闸，是数据（唯一数据集 `reference-102` 被封存，`GuardSet` 硬拒）。**2026-11-20 已补**：`reference-102-dev`（m2s 榜单 ranks 22–60 的 20 份，见 [workflow.md](workflow.md) 的「m2s 轴上的开发集」）现在可以进 `--fit` / `--select`，三个轴各自的开发集是 `reference` / `reference-101` / `reference-102-dev`。
+**两道闸不再复用同一批副本**：每集只带一条轴，换集等于换世界，所以原先 `--fit` 与 `--select` 在实际跑的时候常常是同一批副本——裁判兼职运动员。现在 `solve response` **默认切分**：不给 `--select` 时，select 集取自 fit 集、偏移 `+copies`，即 fit 读 rank 序前 N 份、select 读接着的 N 份；要手工指定时用 `--fit-offset=` / `--select-offset=`，两段区间重叠直接退出 2。实测（`--copies=8`，lindwurm `reference@0`/`reference@8`、m1s `reference-101@0`/`reference-101@8`）：lindwurm `shift=+0` fit 中位 **−0.030%**（3 正 5 负）、m1s `+0` **+0.025%**（4 正 4 负）、`+5000` **−0.493%**，**仍然没有窗位过闸** ⇒ 之前的结论不是同批评分造成的假阳性。m2s 当时跑不了：它缺的不是第二道闸，是数据（唯一数据集 `reference-102` 被封存，`GuardSet` 硬拒）。**2026-11-20 已补**：`reference-102-dev`（m2s 榜单 ranks 22–60 的 20 份，见 [workflow.md](workflow.md) 的「m2s 轴上的开发集」）现在可以进 `--fit` / `--select`，三个轴各自的开发集是 `reference` / `reference-101` / `reference-102-dev`。
 
 **为什么挪不动，而且挪动之后还是没动**：队友给玩家的支援窗原本是**固定周期** `[5 s, 25 s)` every 120 s（`SimulatedPartySpec.Default`），应对轴里的 `burstWindows` 只影响诗人"知不知道窗在哪"，所以挪窗只会与那条固定窗口错位。G3 已经把这条世界事实补齐了（`SimulatedPartySpec.SupportWindows` 绝对时刻表 + `profile-v2` 指纹 + `solve response --party=follow`，两侧对称地按各自那条轴铺支援窗），但**读数一位没动**：支援窗只经 `DamageMultiplierFor` 乘进伤害，而 fitness 是原始威力（objective-v2 §6），策略也没有任何"队友支援窗"的观测量。结论写在 `negative-results.md`：**只要尺子还是威力，窗位与团辅对齐就不是可优化量**；要让它变成可优化量，只能把目标换成含队伍贡献的口径（第二代目标函数，要新的门槛与基线）。**（口径：以上是 v2 原始威力尺子下的判决。v3 的 `WeightedPotency` 已把队伍支援倍率乘进分子，前提变了——但 `solve response` 尚未在 v3 上重跑，这条负结果只算 v2 的历史结论，不是现行读数。）**
 
-在那之前，`solve response` 的用途只有两个且是诚实的：**验证现状窗位已经是对齐的**（候选一旦偏离就掉读数），以及**解出这张副本自己的爆发排班**（第二段）。R3/R4 已按这个口径收口：两段都如实报空、不写文件，判决在 `openspec/changes/archive/2026-11-22-fight-and-response-axis/tasks.md` 与 `negative-results.md`，等目标函数换代再开。
+在那之前，`solve response` 的用途只有两个且是诚实的：**验证现状窗位已经是对齐的**（候选一旦偏离就掉读数），以及**解出这张副本自己的爆发排班**（第二段）。这条线按这个口径收口：两段都如实报空、不写文件，判决在 [negative-results.md](negative-results.md)；目标函数换代后才可能重开。

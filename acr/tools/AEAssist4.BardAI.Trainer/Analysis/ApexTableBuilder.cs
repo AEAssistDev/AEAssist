@@ -131,7 +131,7 @@ internal static class ApexTableBuilder
             return new ApexPointOutcome(null, replays, leaves, "the point produced no legal three-cast sequence.");
 
         // 基线三连必须能逐位复现基线前缀：这是"搜到的赢家确实比基线好"的前提，
-        // 也是把"解错了"和"尺子错了"分开的唯一办法（m5 §6.3）。
+        // 也是把"解错了"和"尺子错了"分开的唯一办法。
         var baselinePrefix = double.NaN;
         var baseline = BaselineSequence(casts, segment.Index, slots);
         if (baseline is not null)

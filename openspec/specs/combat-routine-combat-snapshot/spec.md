@@ -164,7 +164,7 @@ frame SHALL 另外携带两张 keyed 查询索引：动作表按 catalog key、�
 
 #### Scenario: 单位在两帧之间创建后消失
 - **WHEN** 一个 `ObjectId` 在同一事件窗口中先创建后消失
-- **THEN** batch 按发生顺序包含独立的 `ObjectCreated` 和 `ObjectDestroyed` 事件，即使该帧对象表中不存在该单位
+- **THEN** batch 不产出对象创建或销毁事件——`CombatEventKind` 只有 `RequestAccepted`、`ActionEffect`、`CastStarted`、`CastCancelled`、`ActionRejected`、`StatusApplied`、`StatusRemoved` 七个日志侧种类，那两帧的对象表里都没有这个单位，它只经 `StatusApplied`/`StatusRemoved` 这类按 `ObjectId` 记录的事件留下痕迹
 
 #### Scenario: 相同事件类型连续发生
 - **WHEN** 同一对象产生两条类型相同但 source sequence 不同的事件

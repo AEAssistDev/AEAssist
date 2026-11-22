@@ -85,7 +85,7 @@ var profiles = new[]
     // 注意 benchmark 里 CoreLogger 没初始化，消息拼出来后被空 sink 吞掉——真实环境还要多付一次
     // 入队与后台落盘，所以这一档是下界。
     Profile("tracing enabled", static () => new Scenario(scheduler: new CombatScheduler(true), rotation: NoDecisionRotation(64))),
-    // 帧查询索引的两档：查询侧以前是逐条线扫，这两档证明它现在是零分配且不随表长增长。
+    // 帧查询索引的两档：证明查询侧是零分配且不随表长增长。
     Profile("action lookup", static () => new ActionLookupScenario()),
     Profile("status lookup", static () => new StatusLookupScenario()),
     // 时间轴解释器：一档真实形状的树（并行两轴 + 无限循环 + 条件等待），验证稳态推进零分配。
@@ -649,8 +649,8 @@ sealed class StatusLookupScenario : IFrameScenario
     public void Dispose() { }
 }
 
-// 状态表的构造规则。查询侧与来源侧必须用同一套：以前两边各写各的，查询键跟表里的键差了一个数量级，
-// 结果 31 条查询里只有 2 条命中，这一档静默变成了"测未命中路径"。
+// 状态表的构造规则：查询侧与来源侧必须用同一套。两边各写各的会让查询键跟表里的键差一个数量级，
+// 31 条查询里只有 2 条命中，这一档就静默变成了"测未命中路径"。
 // 每 TargetsPerGroup 个目标 × DuplicatesPerKey 条重复构成一组，一组共用一个 statusId——
 // 于是同一个 (目标, 状态) 键在表里有 DuplicatesPerKey 条（施加者不同，契约允许），
 // 这正是索引要走同键链的原因。
@@ -711,7 +711,7 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
 // `PlannerState` → 候选由约束集生成 → 为目录里每个合法候选精确算一次 Gain
 // （直伤 × 四张事实表 + DoT 差分 + 灵魂之声机会成本）→ 取最大。没有搜索，
 // 所以这一档不再有"跑多少节点由计算时钟决定"那种与环境速度强相关的分配，`B/frame` 是确定量，
-// 已经进了分配门禁（`SpeedBoundProfile` 的豁免随之取消）。
+// 已经进了分配门禁。
 //
 // 每帧的帧形状是"GCD 刚好转好"：`GcdRemainingMs = 0`。留成"未知"的话 `IsLegal` 会拒掉一切
 // 需要 GCD 的动作（"不知道能不能按就先不按"），候选域只剩等待，这一档就退化成量一段空跑。

@@ -61,7 +61,7 @@ public sealed class ResponseSolveOptionTests
     [Fact]
     public void TwoGatesOnTheSameSetMustReadDifferentReplicas()
     {
-        // 副本切分式第二道闸（R3.4）：同一份轴上 fit 与 select 各看几份**不重叠**的副本。
+        // 副本切分式第二道闸：同一份轴上 fit 与 select 各看几份**不重叠**的副本。
         // 重叠就等于同一批读数当两道闸用，裁判与运动员是同一人。
         var original = Console.Error;
         using var capture = new StringWriter();

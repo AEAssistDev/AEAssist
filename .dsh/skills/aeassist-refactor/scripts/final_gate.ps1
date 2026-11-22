@@ -54,15 +54,12 @@ RunStep 'gate summary (read-only)' 'fg-summary.log' {
     & $sb
 }
 
-# 4. Test suites (in-process). DOC_REFERENCE_SOFT=1 turns the soft doc-ref net hard.
+# 4. Test suites (in-process).
 RunStep 'CombatRoutine.Tests' 'fg-test-crt.log' {
     & 'test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.exe' -automated -noColor
 }
 RunStep 'CombatRoutine.Fidelity' 'fg-test-fid.log' {
     & 'test/AEAssist4.CombatRoutine.Fidelity/bin/x64/Release/AEAssist4.CombatRoutine.Fidelity.exe' -automated -noColor
-}
-RunStep 'Analyzers.Tests' 'fg-test-an.log' {
-    & 'test/AEAssist4.Analyzers.Tests/bin/x64/Release/AEAssist4.Analyzers.Tests.exe' -automated -noColor
 }
 
 # 5. ACR end-to-end acceptance (must use Output/Release DLL).

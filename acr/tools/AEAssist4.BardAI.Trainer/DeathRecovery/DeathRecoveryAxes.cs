@@ -1,28 +1,28 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 死亡恢复矩阵的**轴定义**：默认矩阵（T8 回归基线）与 `--matrix=extended`（T6 扩展矩阵）。
+/// 死亡恢复矩阵的**轴定义**：默认矩阵与 `--matrix=extended` 扩展矩阵。
 ///
 /// <para>
 /// 默认轴一格都不许动：`death-recovery` 的 48 planned / 46 run / 2 skipped / 0 failed 与
-/// `report.md` 的旧列都钉在它上面。扩展轴只是**另一组轴**，`planned`/`run`/`skipped` 三条账
+/// `report.md` 的列都按它算。扩展轴只是**另一组轴**，`planned`/`run`/`skipped` 三条计数
 /// 各自独立对账，两套矩阵不混跑。
 /// </para>
 ///
 /// <para>
-/// 扩展轴怎么选的（T6 的取舍，写在这里而不是报告里，因为轴变了报告就不可比）：
+/// 扩展轴的取法（写在这里而不是报告里，因为轴变了报告就不可比）：
 /// <list type="bullet">
-/// <item><description>死亡时刻 9 档 = <c>design.md §9</c> 的 6/15/25/47/55/95/115/125/135 秒：
+/// <item><description>死亡时刻 9 档 = 6/15/25/47/55/95/115/125/135 秒：
 /// 前四档覆盖"开窗前后 / 窗口中间"，后五档覆盖"第二窗首尾 + 第三窗之前"，与默认轴的
 /// 0/30/60/100/120/130/180/300 秒互补（默认轴只有 8 个点、且每点一个死亡时长）；</description></item>
 /// <item><description>死亡时长 3 档（8/15/25 秒）：8 秒是默认值，15 秒是"半分钟里的一半"，
 /// 25 秒是常见的长躺地（复活后 30 秒观察窗仍在本窗内）；</description></item>
-/// <item><description>战斗长度 4 档（120/175/300/390 秒）：120/175/300 取自 <c>design.md §9</c>，
+/// <item><description>战斗长度 4 档（120/175/300/390 秒）：120/175/300 是三个常见轴长，
 /// 390 秒是 <c>lindwurm</c> 轴的**声明总长**（也是硬门 <c>trace --schedule=free</c> 的轴长）——
 /// 它落在 m1s（515.9 秒）与 m2s（573.3 秒）的轴内，没有一处是凭空造的时长。</description></item>
 /// <item><description>boss 轴仍是 lindwurm / m1s / m2s 三条声明轴：每个 boss 只有一个声明窗族
 /// （`acr/test/AEAssist4.Simulation/Schedules/responses/*.json` 的 `burstWindows`），
-/// "用声明窗最完整的那个轴"在这里就是"每个 boss 用它唯一的那条声明轴"，不再另派生。</description></item>
+/// "用声明窗最完整的那个轴"在这里就是"每个 boss 用它唯一的那条声明轴"，不另派生。</description></item>
 /// </list>
 /// 于是扩展矩阵的 planned = 3 boss × 9 时刻 × 3 时长 × 4 长度 × 2 目标 = 648 格。
 /// </para>
@@ -42,11 +42,11 @@ internal static class DeathRecoveryAxes
     /// <summary>`--matrix=extended` 的名字。</summary>
     internal const string ExtendedMatrix = "extended";
 
-    /// <summary>默认矩阵的死亡时刻（毫秒；T8 的 46/48 格就是这 8 个点）。</summary>
+    /// <summary>默认矩阵的死亡时刻（毫秒；默认矩阵的 8 个点）。</summary>
     internal static IReadOnlyList<long> DefaultDeathTimesMs { get; } =
         [0, 30_000, 60_000, 100_000, 120_000, 130_000, 180_000, 300_000];
 
-    /// <summary>扩展矩阵的死亡时刻（毫秒；`design.md §9` 的 9 个点）。</summary>
+    /// <summary>扩展矩阵的死亡时刻（毫秒；与默认轴的 8 个点互补的 9 个点）。</summary>
     internal static IReadOnlyList<long> ExtendedDeathTimesMs { get; } =
         [6_000, 15_000, 25_000, 47_000, 55_000, 95_000, 115_000, 125_000, 135_000];
 

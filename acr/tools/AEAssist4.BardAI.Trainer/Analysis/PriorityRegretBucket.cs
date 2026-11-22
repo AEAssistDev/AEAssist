@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 后悔值账本里的一个聚合桶：决策类型（车道 + 动作族）与相位桶的组合，连同条数、两种"没有可比基线"的
+/// 后悔值 ledger 里的一个聚合桶：决策类型（车道 + 动作族）与相位桶的组合，连同条数、两种"没有可比基线"的
 /// 条数，以及只在**可评**条目上算的三个 regret 读数（一条可评都没有时记 NaN，报告写 `n/a`）。
 /// </summary>
 internal sealed record PriorityRegretBucket(

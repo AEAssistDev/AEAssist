@@ -56,7 +56,7 @@ public readonly record struct EpisodeOptions(
     // true = 按 `BardPotionRule` 的既有时机在双团辅落地后喝；false = 这一整段起手不喝，
     // 第一瓶留到下一个爆发窗头（与 Icy Veins 的"留到更大的爆发"同向）。
     bool OpenerUsePotion = true,
-    // 跑道：true = GCD 就绪（开打那一刻，见 `TrainingWorld.Create`）；false = 旧跑道（GCD 刚打出去）。
+    // 跑道：true = GCD 就绪（开打那一刻，见 `TrainingWorld.Create`）；false = GCD 刚打出去。
     bool PullReady = true,
     // 这一场的运气脚本（鹰眼 / 诗心）。null = 不在这里声明——世界保持它被建好时的 proc 来源
     //（训练/评测默认是内置节拍；FFLogs 重放在自己的 rotation 工厂里声明）。非 null 时在推演开始前落地。
@@ -92,7 +92,7 @@ public readonly record struct EpisodeOptions(
     byte StartSoulVoice = 0,
     byte StartRepertoire = 0,
     byte StartCodas = 0,
-    // 显式 `--episode-ms`：true 时盖过场景自带的时长（free 今天钉死 150000ms，不传时保持旧行为）。
+    // 显式 `--episode-ms`：true 时盖过场景自带的时长（free 场景钉死 150000 ms）。
     bool DurationOverride = false,
     // 整场禁用爆发药（`--potion=off`）：false（默认）= 保持既有行为。true 时固定起手里不生成药水步，
     // 稳态药水规则也被 gate 压住——读数是"这一场 0 瓶药"，不是"起手先把药留到下一个窗"。
@@ -188,7 +188,7 @@ public sealed class BardEpisodeRunner
     // DoT 快照追踪（采样器自己逐帧判施加/刷新帧；策略那份只在其 lane 刷新时才更新）。
     private readonly BardKpiDotSnapshotTracker _kpiDotSnapshots = new();
 
-    // 九项观测读数（M0）：每场一份，逐帧只读取数。没有策略的场次也照样记世界侧读数。
+    // 九项观测读数：每场一份，逐帧只读取数。没有策略的场次也照记世界侧读数。
     private EpisodeObservability _observability = new();
     // 本场开跑时的三个只读计数基线（策略对象跨场复用，读数是差值）。
     private int _weaveDeniedAtStart;
@@ -404,7 +404,7 @@ public sealed class BardEpisodeRunner
         }
         // 队友 buff 只有一份模型：世界在 `TrainingWorld.Create` 声明的 `SimulatedPartySpec.Default`
         //（所有职业、所有副本同一段"爆发期第 5–25 秒 ×1.15"）。
-        // 这是一次口径简化：队友 buff 单一模型，不再按副本改写相位。
+        // 队友 buff 与副本无关：不按副本改写相位。
         var partySpec = SimulatedPartySpec.Default;
         var partyChanged = false;
         // 队伍支援窗起点随"起手打几发 GCD"走：世界侧的默认是第 5 秒（2G），
@@ -452,7 +452,7 @@ public sealed class BardEpisodeRunner
             partySpec = TrainingPerturbation.ApplySupportShift(partySpec, partyStartShiftMs);
             partyChanged = true;
         }
-        // 目标寿命：只改带 `despawnMs` 的目标；当前 shipped 场景都没有这类目标，返回同一个实例。
+        // 目标寿命：只改带 `despawnMs` 的目标；现有场景没有这类目标，返回同一个实例。
         if (perturbation is { } perturbed)
             schedule = perturbed.ApplyTargetLifetime(schedule);
         // 起手量谱：只有显式给过其中一项才替换世界建好时那份空量谱（默认三项都是 0，
@@ -640,14 +640,14 @@ public sealed class BardEpisodeRunner
         }
         // 场景对账：mask 漏一个动作、或哪条路径绕过了 policy，都会在这里露出来。
         //
-        // `_control.IsBlocked` 这一路看起来该加，实际加不上（我试过，回退了）：
+        // `_control.IsBlocked` 这一路不在这里重复判：
         // `Run` 每场都用场景参数重置 `_control`
         // （`ApplySettings(scenario.BurstBlocked, scenario.DotBlocked, scenario.BannedActions)`），
-        // 而策略遵守这些约束——于是"被禁却仍打出去"不成立，两路判据读的又是同一份位图，
-        // 加进去既不改变任何读数、也无法被任何测试区分。
+        // 而策略遵守这些约束——"被禁却仍打出去"不成立，两路判据读的又是同一份位图，
+        // 加进去既不改变读数、也无法被任何测试区分。
         //
-        // 真要覆盖"规划约束被违反"，得先有一个不来自场景的约束源（`PlanConstraintSet`
-        // 还没有接进训练器），不是这里加一句 `||` 就能算完的。
+        // 要覆盖"规划约束被违反"，得先有不来自场景的约束源；训练器没有接 `PlanConstraintSet`，
+        // 在这里加一句 `||` 解决不了。
         if (BardActions.TryFindByCanonicalId(actionId, out var used) && _scenario.IsBlocked(used))
             _violations++;
         if (!isGcd)
@@ -953,7 +953,7 @@ public sealed class BardEpisodeRunner
 
     // 直伤动作（GCD + 伤害 oGCD）。歌、爆发开关、防御/治疗不算，避免把 buff 本身算进分母。
     // 按 catalog 反查而不是手写 16 个 id：能反查到、有基础威力、且不带歌 / 爆发开关 / 防御标签的
-    // 就是直伤；catalog 一改，`BardDirectDamageCatalogTests` 立刻红，不会静默改口径。
+    // 就是直伤；口径由 catalog 的标签与基础威力决定，catalog 一改这里自动跟着变。
     internal static bool IsDirectDamageId(uint id) =>
         BardActions.TryFindByCanonicalId(id, out var action) && IsDirectDamage(in BardActions.Of(action));
 

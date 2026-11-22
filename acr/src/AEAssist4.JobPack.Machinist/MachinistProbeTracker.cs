@@ -5,7 +5,7 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.JobPack.Machinist;
 
-// 机工 WORLD 探针：把宿主以前硬编码在 `WorldProbe` 里的群攻复盘行（`mchAoe`）搬进包。
+// 机工 WORLD 探针：群攻复盘行（`mchAoe`）在这里生成。
 //
 // 为什么是"行"而不是"帧"：这一行只在提交/事件触发时出现，不需要跨帧比较；tracker 实例只是宿主
 // 每探针创建一次并长期持有的句柄，包类型本身仍无状态。

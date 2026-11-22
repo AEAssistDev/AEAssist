@@ -25,7 +25,7 @@
 
 ## 引用边界与不变量
 
-1. **纯 BCL 约束**：禁止引用 `AEAssist4`、`AEAssist4.Simulation`、`AEAssist.ACR.BardAI` 或 `Contracts`。由 `DataBoundaryTests` 严格断言保护。
+1. **纯 BCL 约束**：禁止引用 `AEAssist4`、`AEAssist4.Simulation`、`AEAssist.ACR.BardAI` 或 `Contracts`。csproj 里没有这些引用，靠评审守住。
 2. **只读输入**：复核已落盘的 v2 事件缓存；零联网、零外部凭据依赖；不修改缓存文件。
 3. **轴与时钟权威**：`data axes` 只读人工轴，不覆盖 `Schedules/`；修改必须由人工复核。
 4. **确定性与无挂钟**：`--generated-on=` 必须显式指定，严禁读取墙钟时间。

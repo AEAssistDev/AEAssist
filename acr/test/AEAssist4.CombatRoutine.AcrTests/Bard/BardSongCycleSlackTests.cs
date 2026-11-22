@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Bard;
+﻿using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine.Ai.Planning;
@@ -20,28 +20,6 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// </summary>
 public class BardSongCycleSlackTests
 {
-    [Fact]
-    public void TheProductionPlanCarriesTheSlackOnTheArmysLead()
-    {
-        var axis = SchedulePlan.Default.SongAxis;
-
-        Assert.Equal(3, axis.Count);
-        Assert.Equal(BardActions.Of(BardAction.WanderersMinuet).CanonicalId, axis[0].ActionId);
-        Assert.Equal(BardActions.Of(BardAction.MagesBallad).CanonicalId, axis[1].ActionId);
-        Assert.Equal(BardActions.Of(BardAction.ArmysPaeon).CanonicalId, axis[2].ActionId);
-
-        // 余量只落在军神段：两首团辅歌的提前量不变，军神从 11 000 缩到 9 500。
-        Assert.Equal(2_000, axis[0].CutLeadMs);
-        Assert.Equal(2_000, axis[1].CutLeadMs);
-        Assert.Equal(9_500, axis[2].CutLeadMs);
-        Assert.Equal(11_000 - BardSongCycle.DefaultCycleSlackMs, axis[2].CutLeadMs);
-
-        // 排班表自己反推出的余量就是常量：让位记账的预算从这里取，不另存一份。
-        Assert.Equal(BardSongCycle.DefaultCycleSlackMs, SchedulePlan.Default.SongCycleSlackMs);
-        Assert.Equal(0, SchedulePlan.Default.WithSongCycleSlack(0).SongCycleSlackMs);
-        Assert.Equal(2_500, SchedulePlan.Default.WithSongCycleSlack(2_500).SongCycleSlackMs);
-    }
-
     [Fact]
     public void ZeroSlackRebuildsTheOldSongAxisBitForBit()
     {

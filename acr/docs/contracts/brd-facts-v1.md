@@ -1,10 +1,10 @@
 > 回答什么问题 / 读者 / 不回答什么：回答「动作 / 状态 / 量谱事实」的**机读形状**——`facts.json` 的字段、每个字段的出处与证据等级、`factsHash` 的规范 JSON 与 SHA-256 规则，以及它落地成包内 `BardJobFacts` / `Generated/Facts.g.cs` 之后与动作表的差异；读者是写数据管道、生成器与重放工程的人。不回答价格、不回答门槛（见 `brd-thresholds-v1.md`）、不回答机制裁决的执行顺序（见 [mechanics.md](../../../docs/contracts/mechanics.md) 与 `ai-acr/evaluation.md`）。
 
-> 状态：**B5 已落地（生成 + 对账，不换表）**。`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 写进诗人职业包；`BardActionTable` 仍是手写的动作表，整表替换留给 X3。字段名以本文件为准。
+> 状态：`schema = "brd-facts-v1"`、`version = 1`；`facts.json` 由 `facts-export` 生成，`Facts.g.cs` 由 Codegen 写进诗人职业包；`BardActionTable` 仍是手写的动作表。字段名以本文件为准。
 
 > 位置：**本文件在 ACR 半边**。它描述的事实住在 `acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/` 两个职业包里，宿主的 `AEAssist4.CombatRoutine.JobFacts` 工程已经不存在；导出（Trainer 的 `facts-export`）与机读生成器（`acr/tools/AEAssist4.JobFacts.Codegen`）也在本半边，所以这是一份 ACR 自己闭环的契约，宿主只从包里读运行时形状。
 
-# 产物与输入根（B5）
+# 产物与输入根
 
 | 产物 / 输入 | 路径 |
 |---|---|

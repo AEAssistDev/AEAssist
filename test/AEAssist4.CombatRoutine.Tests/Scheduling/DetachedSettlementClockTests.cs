@@ -7,20 +7,17 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 分离结算（detach）的时间戳回归网。
 //
 // stop / reload / 换 scope 这三条路径在帧的边界上结算在途 attempt：那一刻没有"当前帧"，
-// 但它们仍然落在帧时间轴上，用的是最后一次已知的帧时间。以前这三条路径把结算上下文设成
-// `default(CombatFrame)`，于是 OccurredAtMs 写成 0——不是"没有时间"，而是"插件启动那一刻"。
+// 但它们仍然落在帧时间轴上，用的是最后一次已知的帧时间。若把结算上下文设成
+// `default(CombatFrame)`，OccurredAtMs 就写成 0——不是"没有时间"，而是"插件启动那一刻"。
 // 后果落在执行历史上：那些 0 时刻的条目会长期留在窗口里（每次被挤掉的都是常规提交），
-// 而 CutoffMs 是"已被挤掉的最旧时刻"，于是它被拖到真实时间之前。实测（见下面那条 cutoff 用例）
-// 缺陷版本是 117_000 / 队头 118_000 / 当帧 149_100——不是"永远停在 0"：
-// 那要求整段历史里一条带真实时刻的记录都没被挤掉。而 CutoffMs 正是作者用来区分
+// 而 CutoffMs 是"已被挤掉的最旧时刻"，于是它被拖到真实时间之前，而不是停在 0——
+// "永远停在 0"要求整段历史里一条带真实时刻的记录都没被挤掉。CutoffMs 正是作者用来区分
 // "这段时间查不到 ≠ 这段时间没发生"的那个值（见 ExecutionHistory.CutoffMs 的注释）。
 //
 // 观测点是 `scheduler.LastFrame`，不是帧回调收到的那一份：回调收到的是本帧结算之前的视图
 // （`PackageView` 在 `ExecuteFrame` 的 `Settle` 之后才组装），所以那份历史里看不到本次结算。
-// 注意 `LastFrame` 里那份历史会过期而不是被改写，但"怎么过期"变了，读它的人必须知道：
-// `BoundedHistory.Snapshot()` 过去在版本变化时新分配一个数组，旧帧那个 `ReadOnlyMemory` 从此冻结在
-// 旧内容上；现在它原地覆写同一块预分配缓冲（理由见 `BoundedHistory.Snapshot()` 的注释——按条目
-// 长度新分配把 `Submitted weave reservation` 一档抬到 9.31 B/frame，越基线 193.8%）。
+// 注意 `LastFrame` 里那份历史会原地过期而不是被改写：`BoundedHistory.Snapshot()` 原地覆写同一块
+// 预分配缓冲（按条目长度新分配会把每帧分配字节数抬上去，理由见 `BoundedHistory.Snapshot()` 的注释），
 // 于是跨帧留着那个 `ReadOnlyMemory` 会读到新内容而不是旧内容。两种行为都不是可依赖的保证：
 // 契约本来就要求作者只在当前回调内读帧（`FrameView` 的类注释）。本条纪律因此收得更紧，
 // 也正是下面 `HistoryReading` 的做法——要留下的证据在帧内就取成标量（它把时刻抄进 `Times`、
@@ -142,7 +139,7 @@ public sealed class DetachedSettlementClockTests
         // 而且"这条用例真的覆盖了 0 时刻"这件事就没被验证过。
         // 一、窗口里任何条目都不许是 0 时刻。分离结算写 0 的话，窗口里会积一片 0 时刻的条目；
         //     本用例第一帧就已经是 100_000（帧时间戳是"插件启动以来"，不是 0 起点），所以这里出现 0
-        //     只可能是缺陷。实测（把源码改动 stash 掉重跑）：50 轮之后窗口里有 32 条 0 时刻的条目。
+        //     只可能是缺陷。
         Assert.DoesNotContain(0L, observation.Times);
         // 最后一轮是 `cycleMs = 149_000`（循环末尾才加 1_000），那次 Stop 的取消带着 149_100。
         Assert.Equal(149_100, observation.LastCancelledAtMs);

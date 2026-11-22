@@ -72,7 +72,7 @@ waitGain    = 30s × (m(3) − 1) = 1800                       等到下一窗�
 
 代价是实测可见的：默认矩阵里按住 RF 的 12 格（`t0`、`t120000` 各 boss × 1/2 目标）旧列一格都没动——那一窗的 30 秒读数里 RF 本来就不在窗内；扩展矩阵按落地层数分档看 `lossVsTwin`：落地 1 层 4 格 mean **−352.27**（这几格死亡反而比孪生高，因为孪生的 RF 落在了窗外）、落地 2 层 56 格 mean **173.84** / worst 1299.44、落地 3 层 36 格 mean **681.38** / worst 1447.74；落地 0 层（RF 没亮过）288 格 mean 249.97 / worst 1644.23。也就是说「按住到 3 层再交」的格平均净损失比「按 2 层交」高——这是死亡本身把节奏推走的价格，不是判据的方向错；`codaHeld` 与 `twin`/`lossVsTwin` 两列就是给这件事记账用的。按住解开后那条软禁令必须当帧就消失（`BardConstraintSource.Owns` 按族表判），否则放开之后 RF 仍被永久降权。B1 修复前后的扩展矩阵读数：mean **276.8 → 273.04**、落地 3 层 **737.65 → 681.38**（放开后 RF 能按 arbiter 提交，损失变小）、落地 2 层 173.13 → **173.84**（几乎不动，这一档本来就在下一窗之前交）、落地 0 层的 288 格 mean 249.97（新增基准）。默认矩阵 46 格逐位未变——它的 episode 都短到看不见放开那一刻。
 
-# 终章门的软禁令（B1 修复）
+# 终章门的软禁令
 
 按住 RF 期间，候选域靠一条 `ActionBan`（软、`Automatic`、无终点）把 RF 剔出去，来源串是 `BardConstraintRoleMap.RecoveryCodaHoldSource`。这条约束每帧由 `BardConstraintSource.Contribute` 重写进**临时**约束集，再由 `ContributeMerged` 并进持久集：并集时「自有来源的旧条目」要先被清掉，否则上一帧的禁令会一直留在持久集里。
 
@@ -80,7 +80,7 @@ waitGain    = 30s × (m(3) − 1) = 1800                       等到下一窗�
 
 回归网：`BardConstraintRoleMapTests.EveryPruneTagRoundTripsThroughItsSource` 遍历 `Enum.GetValues<BardConstraintTag>()` 里所有 `SourceOf(tag) != null` 的族（并断言 `RecoveryCodaHold` 在内、族数 ≥ 6），`EveryPruneSourceIsClearedByTheNextMerge` 逐族注入后断言下一次 `ContributeMerged` 把它清掉；端到端 `BardSafetyLayerTests.TheCodaHoldShadowIsLiftedWhenTheNextWindowOpens` 用真 `BardResolver` + 真 `BardRecoveryController` 跑「活 → 死 → 复活 → 下一窗」，断言 hold 解除后约束集里该来源的计数归零。
 
-# 歌复唱网格的摆位（T1 精化）
+# 歌复唱网格的摆位
 
 复活帧先回答两件事，再决定唱哪首（`Runtime/BardRecoverySongGrid.Solve`，入参多了「当前歌 + 剩余」）：
 
@@ -221,9 +221,9 @@ solve(rezMs, songRecastState, windowGrid):
 - 观测层的 `songHoleMs` / `wmAlignErrMs` / `dotDowntimeMs`（[strategy-discovery.md](strategy-discovery.md) 4.1）在这里是主读数。
 - 决策级发现靠 regret ledger：在同一状态下比较「立刻开窗 vs 留到下一窗」「唱这首 vs 唱那首」，结果写成 gate 的条件，不是新的搜索旋钮。
 
-# 第三阶段：T9 场景族 + T10 损失归因（2026-11-22 落地）
+# 场景族与损失归因
 
-## T9：死亡做成场景的轴
+## 死亡做成场景的轴
 
 一条死亡格只有三个坐标：**死亡时刻 × 死亡时长 × 轴长**。它们全部落在 `EpisodeScenario` 上，死亡段只经
 `FightSchedule` 的 `PlayerDead` 段注入：
@@ -232,8 +232,8 @@ solve(rezMs, songRecastState, windowGrid):
   `[70s,76s)` 不可选中；240 秒再加 `[180s,186s)` 与 `[215s,221s)`），每格用
   `DeathScheduleFactory.BuildDeath(baseAxis, deathAtMs, deathMs, targetCount: 1)` 现场造死亡段，孪生用
   `BuildBaseline(baseAxis, 1)`。**没有新增 `BardPolicyParameters` / `SchedulePlan` 字段，也没有新增
-  `StrategyGeneKind`**——这条就是「被动注入，不新增搜索维度」的可测形式（`DeathScenarioGridTests` 钉住：
-  每格恰好一段 `PlayerDead`、孪生一段都没有）。
+  `StrategyGeneKind`**——这条就是「被动注入，不新增搜索维度」的可测形式：每一格恰好一段 `PlayerDead`，
+  孪生一段都没有。
 - `EpisodeScenarios.Death()` = 三条既有轴（`death-burst` / `death-song` / `death-empty`，下标 0–2 不变）
   + 13 格网格；`TrainingWithDeaths()` 随之从 17 场变 27 场。
 
@@ -283,11 +283,11 @@ loss tail score=-1036.89 mean=186.93 worst=death-g-long:-1546.77 stdev=713.94 wo
 | `loss tail score=` | −1036.89 / stdev 713.94 |
 | `floors` | `FAIL(dotUptime:4 格;songLapse:8 格)` —— advisory，死亡族不是硬门（退出码 0） |
 
-死亡族的 floors 变红是 T9 的**读数**，不是回归：`dotUptime` 掉在 4 个「死亡窗盖住 DoT 节拍」的格上，
+死亡族的 floors 变红是这一族场景的**读数**，不是回归：`dotUptime` 掉在 4 个「死亡窗盖住 DoT 节拍」的格上，
 `songLapse` 掉在死亡时长 ≥ 3 秒的格上——死着的那几秒本来就不该算策略失误，死亡族只把它们如实列出来
 （`EpisodeObservability` 已扣 `DeadOverlapMs`，剩下的断档是真断档）。`Selection` / `Phase` 两族读数逐位未变。
 
-## T10：兜底损失归因（不是 regret）
+## 兜底损失归因（不是 regret）
 
 **为什么不用真 rollout**：`PriorityRolloutPolicy` 只接在 `ScenarioRunner` 的 FFLogs 参考集重放上，
 它的候选面是「GCD / oGCD 的期望收益排序」；episode 链的 `IPolicyProvider` 宿主（`Scenario/RoutineHost`）

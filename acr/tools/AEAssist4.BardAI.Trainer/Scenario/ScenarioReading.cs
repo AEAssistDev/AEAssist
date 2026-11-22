@@ -86,7 +86,7 @@ public sealed record ScenarioReplicaReading(
     // 窗口 ≥ 副本时长时两侧走同一条整场求和路径，所以这里与 Ratio 逐位相等。
     double? WindowRatio = null,
     // ── 策略侧轴读数（诊断：证明轴真的进了策略，而不只是世界拦了动作）────────
-    // 投影进状态的事件条数峰值。0 = 策略一格都没读到轴（接线前就是 0）；峰值才是判据，
+    // 投影进状态的事件条数峰值。0 = 策略一格都没读到轴（没接线时也是 0）；峰值才是判据，
     // 末尾条数会回落（只收未来事件），见 TimelineEventsAtEnd。
     int TimelineEventCount = 0,
     // 末帧条数：与峰值并列，用来区分「一场接好的轴走到末尾」与「从头到尾都没有轴」。
@@ -98,7 +98,7 @@ public sealed record ScenarioReplicaReading(
     long? CombatEndMs = null,
     // 轴驱动时爆发的开/关窗沿（战斗毫秒，最多 8 条）：与轴文件的 burstWindows 起点直接对照。
     IReadOnlyList<ScenarioBurstEdge>? BurstEdges = null,
-    // ── 参考序列的提交账（objective-v2 §6）──────────────────────────────
+    // ── 参考序列的提交账 ──────────────────────────────────────────────────
     // 重放把参考序列的每一行都变成一次尝试：`submitted` 世界收下并结算、`dropped` 到点了被拒
     // （动画锁 / 复唱 / 不可选中）、`skipped` 这行压根不进世界（未映射动作、冲刺/道具）。
     // 四项满足 `submitted + dropped + skipped == total`；总提交率 < 90 % 时 aiRatio 不能直接读。
@@ -210,7 +210,7 @@ public sealed record ScenarioSetSummary(
     double? ReferenceWindowPotency = null,
     double? PolicyWindowPotency = null,
     double? WindowRatio = null,
-    // ── 参考序列的提交账（本集各副本求和，objective-v2 §6）──────────────
+    // ── 参考序列的提交账（本集各副本求和）────────────────────────────────
     // 账目闭合：`submitted + dropped + skipped == total`。`ReferenceSubmissionRate` 是
     // `submitted / total`（total 为 0 时 0，不编 100%）：低于 0.90 时这一集的 aiRatio 不能直接读，
     // 只能当"重放没把参考打出来"的证据。`ReplayReconciled` 是这张账的自检。

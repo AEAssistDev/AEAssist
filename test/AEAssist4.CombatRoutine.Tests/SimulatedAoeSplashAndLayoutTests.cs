@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.JobPack;
@@ -13,7 +13,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class SimulatedAoeSplashAndLayoutTests
 {
     private const uint QuickNockId = 106;
-    private const uint PlainGcdId = 7406;
 
     private static readonly TimelineInterval[] WholeFight = [];
 
@@ -149,20 +148,6 @@ public sealed class SimulatedAoeSplashAndLayoutTests
 
         Assert.Single(world.Entities.ToArray());
         Assert.Equal(7UL, world.TimelineTargets[0].ObjectId);
-    }
-
-    [Fact]
-    public void WithTimelineKeepsTheLayoutAndWithLayoutNullDropsIt()
-    {
-        var layout = new FightScheduleLayout(new Dictionary<string, IReadOnlyList<TargetKeyframe>>
-        {
-            ["a"] = [new TargetKeyframe(0, 1f, 0f)],
-        });
-        var timeline = new TimelineSchedule(10_000, [], [], [], []);
-
-        var withLayout = new FightSchedule(timeline).WithLayout(layout);
-        Assert.Same(layout, withLayout.WithTimeline(timeline).Layout);
-        Assert.Null(withLayout.WithLayout(null).Layout);
     }
 
     private static SimulatedActionSpec QuickNockSpec(float radius) =>

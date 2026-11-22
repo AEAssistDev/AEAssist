@@ -10,7 +10,7 @@ namespace AEAssist4.Simulator;
 
 // `--combat-run`：跑满 120 秒模拟时间的生产诗人循环，然后断一组不变量。
 //
-// 与 `--bard-smoke` / `--combat-smoke` 的关系是互补，不是替代：那两条一条只验"十一个场景的 setup 不崩、
+// 与 `--bard-smoke` / `--combat-smoke` 的关系是互补，不是替代：那两条一条只验"十个场景的 setup 不崩、
 // 每帧链是通的"，另一条验"ACR 面板画得出来"。它们都摸不到"时间真的走了 120 秒之后循环还对不对"——
 // 每场景只推一格（`Select` 里的 `Advance(DefaultAdvanceMs)`），跑不出几十个 GCD 周期的序列。
 //
@@ -51,11 +51,11 @@ public sealed class CombatRunCheck
 
     // 灵魂之声阈值：它证明"量谱真的被动作推起来了"，不是在评判 AI 该攒到多高。
     //
-    // 阈值 30 的理由（见 `docs/combat-routine-simulator-fixtures.md`「阈值修订记录」）：
-    // 60 对应的是"奖励模型不认识档位威力"的缺陷行为：
-    // 那样绝峰箭按基础档 140 定价（满资源实际值 700，被低估 5 倍），于是"打绝峰箭"永远排在别的 GCD 之后，量谱一路攒到 75。
-    // 补上档位之后同一场跑道的峰值降到 40——不是量谱没被推起来，而是它被及时花掉了。
-    // 抬到 60 会要求 AI 继续攒着不用，等于把缺陷锁进门槛。
+    // 阈值 30：按档位给绝峰箭定价（满资源 700 对基础档 140）之后，这条跑道的峰值就是这个量级——
+    // 量谱被及时花掉了，不是没被推起来。
+    // 抬到 60 会反过来要求 AI 攒着不用，等于把"按基础档定价"的错误锁进门槛。
+    //
+    // 数字的出处见 `docs/combat-routine-simulator-fixtures.md`，这里只留判据。
     private const byte SoulVoiceThreshold = 30;
 
     // 读"本场用过哪些动作"的缓冲。它只需装得下技能表的容量（世界那 128 条），不是实体表的容量。
@@ -66,9 +66,9 @@ public sealed class CombatRunCheck
     // 外面多推一次，"一步"就又有了第二个定义，而那个定义由窗口循环的 update:render 比值决定，
     // 没有任何代码拥有它（这正是本类接管它的原因）。
     //
-    // 为什么是两次：计数基线依赖的性质是"每个虚拟时刻两次求值、两次之间世界不演化"。模拟器窗口
-    // 原来也是这个形状（`OnUpdateFrame` 在世界演化之前推一次、`OnRenderFrame` 在演化之后推一次，
-    // 于是每个虚拟时刻各推两次），搬进来之后两次都跟在演化之后连着推——读数逐字相同。
+    // 为什么是两次：计数基线依赖的性质是"每个虚拟时刻两次求值、两次之间世界不演化"。
+    // 窗口路径的 update:render 也是两次，但那两次由窗口循环的帧比决定，没有代码拥有它；
+    // 这里两次都跟在演化之后连着推，读数与窗口路径逐字相同。
     //
     // 它与基线的关系是单向的：每步少于两次会改基线（一次时同一段推演读 GCD 47 发 / 合计 75 发），
     // 两次及以上饱和（三次的读数与两次逐字相同）——所以"步形状没被改"这件事计数基线证明不了，
@@ -218,8 +218,8 @@ public sealed class CombatRunCheck
     /// <summary>
     /// 铺设：给世界铺跑道、打开循环、验前置。只做一次，重复调用是无副作用的 no-op。
     ///
-    /// 单独暴露出来是为了让"不需要窗口"的调用方（xUnit）自己驱动推演：原来它藏在 `Advance` 的第一帧里，
-    /// 于是断言的唯一入口必须经过一个 OpenGL 窗口。
+    /// 单独暴露出来是为了让"不需要窗口"的调用方（xUnit）自己驱动推演：断言的入口
+    /// 不该必须经过一个 OpenGL 窗口。
     /// </summary>
     public void Seed()
     {
@@ -229,8 +229,8 @@ public sealed class CombatRunCheck
             return;
 
         _seeded = true;
-        // 这里原来要把 Demo 的持久化 `mode` 设置钉回 auto。AI 包没有这个设置（它按目标数自己选单体/AoE），
-        // 所以那一步连同 `mode.auto` 一起删掉了；跑道仍然是单目标。
+        // 跑道铺的是单目标战斗。AI 包没有持久化的 `mode` 设置，单体/AoE 由它按目标数自己选，
+        // 所以这里不必钉任何开关——钉一个不存在的键只会让设置写入静默失败。
         _scenarios.SetupCombatRun();
         // 时间轴必须铺在跑道之后、第一次推进之前：`SetupCombatRun` 会 `Reset()` 世界（时间轴跟着
         // 回到全程可打），所以顺序反过来等于没装。
@@ -485,7 +485,7 @@ public sealed class CombatRunCheck
 
     // ── 带时间轴那一场的账单（替代 `Verify`）─────────────────────────────
     //
-    // 为什么另起一条而不是给 `Verify` 加 if：那组断言是120 秒木桩的口径（GCD 50 发、
+    // 为什么另起一条而不是给 `Verify` 加 if：那组断言是 120 秒木桩的口径（GCD 50 发、
     // 相邻间隔 ≤2500ms、零漏拍、总共 85 发）。在"Boss 上天 10 秒"的场次上它们必然红，而红的
     // 原因是断言写错了对象——不是推演坏了。所以带时间轴时只留两条与长度无关的不变量，其余出读数：
     //   1. 相邻两发 GCD 的间隔不短于最短复唱（否则复唱算术坏了，真机必被拒）；
@@ -702,13 +702,13 @@ public sealed class CombatRunCheck
             $"第一发 GCD 来得太晚（{(_gcdSubmissionsMs.Count > 0 ? _gcdSubmissionsMs[0] : -1)}ms > {MaxFirstGcdMs}ms）——"
             + $"起手空转了。{Summary}");
 
-        // 计数类：AI 包的决策面在并行调整，所以这里钉下界而不是精确值（精确阈值归 `--ai-run` 与
-        // `AiBardCombatRunTests`）。下界的意思很窄：掉到线以下说明某条 lane 停了或整场退化，而不是"换了选择"。
-        // 只在满级 100 成立：跑道由 `BardScenarioController.SetupCombatRun` 铺成 `CombatRunLevel = 100`。
-        // 这条跑道选中的是 `AEAssist.ACR.BardAI::ai.bard`，
-        // 而 AI 包的决策面（搜索/估值）正在被并行改动——精确计数归它自己的 `AiBardCombatRunTests` 与
-        // `--ai-run` 阈值（GCD/威力/伤害/DoT 覆盖）。这里只钉"这条跑道还在正常出手"的下界：
-        // 计数一旦掉到这些线以下，说明的不是"AI 换了选择"而是"某条 lane 停了 / 整场退化"。
+        // 计数类：AI 包的决策面在并行调整，所以这里钉下界而不是精确值。
+        // 下界的意思很窄：掉到线以下说明某条 lane 停了或整场退化，而不是"换了选择"。
+        // 只在满级 100 成立：跑道由 `BardScenarioController.SetupCombatRun` 铺成 `CombatRunLevel = 100`，
+        // 选中的 rotation 是 `AEAssist.ACR.BardAI::ai.bard`。
+        //
+        // 精确计数归 `--ai-run` 的阈值（GCD/威力/伤害/DoT 覆盖），这里只问
+        // "这条跑道还在正常出手吗"。
         // 精确观测值仍然逐字进 `Summary`，读账单的人看得到变化。
         Require(gcdSubmissions >= 48, $"GCD lane 的成功提交数 {gcdSubmissions} 低于下界 48（120s / 2500ms 的最少格数）。{Summary}");
         Require(ogcdSubmissions >= 24, $"oGCD lane 的成功提交数 {ogcdSubmissions} 低于下界 24（每两格 GCD 至少一插）。{Summary}");
@@ -726,16 +726,16 @@ public sealed class CombatRunCheck
 
         // DoT 覆盖必须真的被维持住。
         //
-        // 判据曾是"整场必须用过伶牙俐齿"，理由是"两条 DoT 只能靠
-        // 单补维持，每周期多花一个 GCD"。现在的口径：安全层只在**两条都快到期**
-        // （另一条也在刷新窗口内）时用伶牙俐齿合并续期，另一条还有十几秒时单补急的那条——把一条
-        // 还剩十几秒的 DoT 顶掉换对齐是净亏（`dot-clip-per-min` 从 9.3 顶到 21–35 s/min，参考 8.8–10.8，
-        // `burst-window-actions` 从 18 顶到 26–28）。改完之后这条 120 秒跑道里两条 DoT 的相位一直是
-        // 错开的，整场一次伶牙俐齿都用不上，但两条都没掉过档。
+        // 安全层只在**两条都快到期**（另一条也在刷新窗口内）时用伶牙俐齿合并续期；另一条还有十几秒时
+        // 单补急的那条——把一条还剩十几秒的 DoT 顶掉换对齐是净亏（`dot-clip-per-min` 从 9.3 顶到
+        // 21–35 s/min，参考 8.8–10.8，`burst-window-actions` 从 18 顶到 26–28）。
+        // 于是这条 120 秒跑道里两条 DoT 的相位一直错开，整场一次伶牙俐齿都用不上，但两条都没掉档：
+        // 判据因此不是"用过伶牙俐齿"，而是"**DoT 不在整场里掉档**"。
+        // 那两个读数正是"合并续期"挑错时机会付出的代价——修的是时机，不是判据。
         //
-        // 所以这里钉的是这条判据真正想保护的东西：**DoT 不在整场里掉档**。满覆盖的理论上限是
-        // 120 秒 / 3 秒 × (20 + 25) = 1800 威力，扣掉开场铺 DoT 的前两秒与终局截断，实测 1740；
-        // 掉档一次（一条 DoT 断 3 秒）就会掉 20–25，所以 1 650 这条线下界抓得住"某条 DoT 断了"。
+        // 满覆盖的理论上限是 120 秒 / 3 秒 × (20 + 25) = 1800 威力，扣掉开场铺 DoT 的前两秒与
+        // 终局截断，实测 1740；掉档一次（一条 DoT 断 3 秒）就会掉 20–25，所以 1 650 这条下界
+        // 抓得住"某条 DoT 断了"。
         Require(_world.DotPotency >= DotPotencyFloor,
             $"DoT 威力合计 {_world.DotPotency:0.##} 低于下界 {DotPotencyFloor}——整场有 DoT 掉过档。{Summary}");
         Require(IsUsed(used, usedCount, CausticBiteActionId) || IsUsed(used, usedCount, StormbiteActionId)

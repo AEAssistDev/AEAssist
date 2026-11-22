@@ -5,18 +5,18 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze gene-miner` 的流程：账本回放 → 模式挖掘与终态分类 → 候选分类 → 逐候选配对验证 →
+/// `analyze gene-miner` 的流程：ledger 回放 → 模式挖掘与终态分类 → 候选分类 → 逐候选配对验证 →
 /// 包装器等价性对照 → 诊断档（强制 weave-order）→ 视野对照 → 汇总读数。
 ///
 /// <para>
-/// 账本来自 <see cref="PriorityModelExperiment"/> 的同一条链（车道 `Gcd+Ogcd`，也就是
-/// `analyze priority-model --rollout-lanes=Gcd+Ogcd` 的主账本），所以"模式是从哪来的"只有一处答案；
-/// 本类不重跑世界、不重算期望，只做聚合与配对。唯一的例外是视野对照：它必须换 horizon 再回放一遍账本，
+/// ledger 来自 <see cref="PriorityModelExperiment"/> 的同一条链（车道 `Gcd+Ogcd`，也就是
+/// `analyze priority-model --rollout-lanes=Gcd+Ogcd` 的主 ledger），所以"模式是从哪来的"只有一处答案；
+/// 本类不重跑世界、不重算期望，只做聚合与配对。唯一的例外是视野对照：它必须换 horizon 再回放一遍 ledger，
 /// 那是"这批模式是不是视野伪影"的唯一判据。
 /// </para>
 /// <para>
 /// 配对覆盖 `EpisodeScenarios.Selection()` 五场（木桩 + 关爆发 + 关 DoT + 禁用 + 窗口 lindwurm），
-/// 外加账本自己那条轴（账本跑的是某个副本时）：账本里的先后之争只在那条轴的时间结构里出现。
+/// 外加 ledger 自己那条轴（ledger 跑的是某个副本时）：ledger 里的先后之争只在那条轴的时间结构里出现。
 /// </para>
 /// </summary>
 internal sealed class GeneMinerExperiment
@@ -56,7 +56,7 @@ internal sealed class GeneMinerExperiment
         foreach (var fate in fates)
         {
             // 过门 = 可执行的（Passing）与过门但没机制的（NotExecutable）两类：两者都要交给
-            // 候选分类器，后者才会出现在「等 M4 机制」那一节里。
+            // 候选分类器，后者才会在报告第三节单独列出。
             if (fate.Status is GenePatternStatus.Passing or GenePatternStatus.NotExecutable)
                 gated.Add(fate.Pattern);
         }
@@ -148,7 +148,7 @@ internal sealed class GeneMinerExperiment
             scenes.Select(static scene => scene.Name).ToArray());
     }
 
-    // 一次账本回放 + 挖模式：视野对照要换 horizon 再跑，所以这条链做成可重入的一档。
+    // 一次 ledger 回放 + 挖模式：视野对照要换 horizon 再跑，所以这条链做成可重入的一档。
     private (PriorityModelReport LedgerReport, PriorityRegretLedger Ledger, IReadOnlyList<GenePattern> Patterns) Replay(
         int horizon)
     {
@@ -185,7 +185,7 @@ internal sealed class GeneMinerExperiment
     }
 
     // 诊断档：把支持度门放到 1，只取 weave-order 候选，强行让包装器改口。
-    // 验收档在默认门槛下可能一个 weave-order 候选都没有（账本里能到 5 条的模式集中在 GCD 车道），
+    // 验收档在默认门槛下可能一个 weave-order 候选都没有（ledger 里能到 5 条的模式集中在 GCD 车道），
     // 那样包装器路径一次都不会执行——"没测到"会被读成"没用"。这一档就是补这条证据。
     private IReadOnlyList<GeneCandidateReport> Diagnostics(
         IReadOnlyList<GenePattern> patterns,
@@ -309,8 +309,8 @@ internal sealed class GeneMinerExperiment
         return points;
     }
 
-    // 配对场景 = Selection 五场 + 账本自己跑的那条轴（账本是某个副本时）。
-    // 为什么必须加这一场：账本里"同一 GCD 内两发同时可用"的先后之争只在那个轴的时间结构里出现，
+    // 配对场景 = Selection 五场 + ledger 自己跑的那条轴（ledger 是某个副本时）。
+    // 为什么必须加这一场：ledger 里"同一 GCD 内两发同时可用"的先后之争只在那个轴的时间结构里出现，
     // 五场都不含它时，weave-order 类基因会一次都不触发，配对读数只能记「无效」——那是覆盖问题，
     // 不是基因问题，混在一起会把"没测到"读成"没用"。
     private static EpisodeScenario[] PairingScenes(string landscape, out string? axisScene)

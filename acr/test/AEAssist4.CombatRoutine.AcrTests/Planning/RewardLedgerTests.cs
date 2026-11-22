@@ -5,10 +5,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 世界收益 ledger 的同源重放跑道：S1–S4 共用这一个装配与同一条计分口径。
+/// 世界收益 ledger 的同源重放跑道：所有对照臂共用这一个装配与同一条计分口径。
 ///
 /// <para>
-/// 施工文档 §0.3 要求所有比较都在同一计分口径下进行，所以这里不自己拼分数，
+/// 所有比较都在同一计分口径下进行，所以这里不自己拼分数，
 /// 一律走 <see cref="PlanIndependentReplay.TryReplay"/>；搜索引擎产出的方案是唯一输入源。
 /// </para>
 /// </summary>
@@ -197,7 +197,7 @@ public sealed class RewardLedgerTests
         PlanStep[] steps = new[] { PlanStep.FromAction(PlanAction.Of(HeavyShot, PlanActionKind.Gcd, PlanTarget.Self)) };
 
         // 单发动作走不到视界：末端价值读不出。契约要求如实报 Unusable，
-        // 不许把 NaN 顶成 0 来交出一个方案（施工文档 §0.2 / F1）。
+        // 不许把 NaN 顶成 0 来交出一个方案。
         Assert.False(PlanIndependentReplay.TryReplay(kernel, start, steps, DefaultHorizonMs, out var result));
         Assert.False(result.IsUsable);
         Assert.True(float.IsNaN(result.Score));

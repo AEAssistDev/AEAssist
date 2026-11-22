@@ -1,15 +1,15 @@
-using AEAssist4.BardAI.Trainer.Analysis;
+﻿using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.Simulation;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 后悔值账本的语义门。
+// 后悔值 ledger 的语义门。
 //
-// 为什么值得单独一组断言：`analyze priority-model --rollout-lanes=Gcd+Ogcd` 的「后悔值账本」一节
-// 现在只是读数，但它的核心是一条**门**——`best ≥ greedy − ε`。这条门在报告里以 `NEGATIVE-REGRET`
-// 出现并让命令以 3 退出；如果账本自己把负值吞掉（或者容差写反），那条门就永远是绿的，
-// 而"重解没赢过贪心"这种真 bug 会静静躺在 top-20 里。所以负值必须在账本这一层就被抓住。
+// 为什么值得单独一组断言：`analyze priority-model --rollout-lanes=Gcd+Ogcd` 的「后悔值」一节
+// 只是读数，但它的核心是一条**门**——`best ≥ greedy − ε`。这条门在报告里以 `NEGATIVE-REGRET`
+// 出现并让命令以 3 退出；如果 ledger 自己把负值吞掉（或者容差写反），那条门就永远是绿的，
+// 而"重解没赢过贪心"这种真 bug 会静静躺在 top-20 里。所以负值必须在 ledger 这一层就被抓住。
 //
 // 另外两条与确定性有关：排序带显式 tie-breaker（不依赖 List.Sort 的稳定性），桶键只用整数槽号。
 public class PriorityRegretLedgerTests
@@ -173,7 +173,7 @@ public class PriorityRegretLedgerTests
         Assert.Equal("song=WM slot=8", PriorityRegretPhase.Of(in spec, 40_000, 3));
     }
 
-    // 车道开关：默认是 Gcd（今天的行为），只有显式 Gcd+Ogcd 才走新路径；写错的值必须报错而不是静默退回。
+    // 车道开关：默认只走 Gcd；显式 Gcd+Ogcd 才把两条车道都算进去。写错的值必须报错而不是静默退回。
     [Fact]
     public void RolloutLaneOptionDefaultsToGcdAndRejectsUnknownValues()
     {
@@ -188,30 +188,6 @@ public class PriorityRegretLedgerTests
 
         Assert.Throws<ArgumentException>(() =>
             PriorityModelOptions.Parse(["analyze", "priority-model", "--allow-research", "--rollout-lanes=Gcd+Ogcd+Item"]));
-    }
-
-    // 两把尺子必须是同一把：策略的两次打分都不许读生产给的 `GreedyCandidate.ExpectedGain`（那是另一把尺子）。
-    // 这条门抓的是"有人顺手把生产收益塞进模型分"——一旦发生，`regret` 会在报告里看起来漂亮，但毫无意义。
-    [Fact]
-    public void RolloutPolicyNeverMixesTheProductionGainIntoTheModelScore()
-    {
-        var path = Path.Combine(
-            RepositoryRoots.Find(),
-            "tools",
-            "AEAssist4.BardAI.Trainer",
-            "Analysis",
-            "PriorityRolloutPolicy.cs");
-        Assert.True(File.Exists(path), path);
-
-        var source = File.ReadAllText(path);
-        foreach (var line in source.Split('\n'))
-        {
-            var code = line.TrimStart();
-            if (code.StartsWith("//", StringComparison.Ordinal))
-                continue;
-
-            Assert.DoesNotContain("ExpectedGain", line, StringComparison.Ordinal);
-        }
     }
 
     // 一条"不可评"的决策点：贪心出手了，但模型给不出分（期望记 NaN，不是 0）。

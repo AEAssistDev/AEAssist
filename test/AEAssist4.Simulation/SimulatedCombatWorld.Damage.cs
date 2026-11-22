@@ -284,7 +284,7 @@ public sealed partial class SimulatedCombatWorld
     //
     // 直伤也要记目标。不带 `targetObjectId` 时，`_damageLog` 里每一条直伤的
     // `TargetObjectId` 都是 0：双目标场次里"这一发打的是主 boss 还是第二 boss"在账上读不出来，
-    // 逐目标对账只能把它当成无主伤害。修的是同一个 `DealDamage` 的默认参数，不改任何结算。
+    // 逐目标对账只能把它当成无主伤害。所以 `DealDamage` 的这个参数没有默认值可省。
     private void DealDamage(uint sourceId, float potency, float multiplier, bool isDot, ulong? targetObjectId = null)
     {
         var (criticalRate, criticalMultiplier, directHitRate, directHitMultiplier) = CurrentHitRates();

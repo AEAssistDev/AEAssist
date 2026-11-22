@@ -6,7 +6,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze deviation`：M4 单点偏离反事实测量。
+/// `analyze deviation`：单点偏离反事实测量。
 ///
 /// <para>
 /// 用法：<c>analyze deviation --allow-research [--set=reference] [--landscape=free] [--max-points=N]

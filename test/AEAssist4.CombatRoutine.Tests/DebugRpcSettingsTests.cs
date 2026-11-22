@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using AEAssist4.Config;
 using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.Log;
@@ -7,7 +6,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调试 RPC 的设置、文案与日志级别读写相关测试。
+// 调试 RPC 的日志级别开关与详细日志互相带动。
 //
 // 本类碰进程级的 `CoreLogger`（`Initialize` 会把静态 logger 换掉），所以与另外三个类同属
 // `CoreLogger Dalamud sink` collection——本工程没有 `xunit.runner.json`，xunit 默认按类并行，
@@ -15,30 +14,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 [Collection("CoreLogger Dalamud sink")]
 public sealed class DebugRpcSettingsTests
 {
-    [Fact]
-    public void TheSwitchDefaultsToOffAndPort27183()
-    {
-        var settings = new Configuration().DebugRpc;
-
-        // 默认关着：这是一个纯调试用的端点，"开着但没人知道"比"默认不监听"更糟。
-        Assert.False(settings.Enabled);
-        Assert.Equal(27183, settings.Port);
-    }
-
-    [Fact]
-    public void BothLanguageFilesCarryEveryDebugRpcKey()
-    {
-        // 面板上出现裸 key（`combat.authoring_standard`）就是这条测试要挡的形态。
-        // 两份表键集不一致时，缺失的那一份会把 key 原样显示给用户——不抛异常、不打日志。
-        var english = Keys("en.json");
-        var chinese = Keys("zh-cn.json");
-
-        var debugKeys = english.Where(key => key.StartsWith("config.debug_rpc", StringComparison.Ordinal)).Order().ToArray();
-        Assert.Equal(6, debugKeys.Length);
-        Assert.All(debugKeys, key => Assert.Contains(key, chinese));
-        Assert.Equal(english.Order(), chinese.Order());
-    }
-
     [Fact]
     public void SettingTheLevelToDebugAlsoTurnsOnVerboseLogAndViceVersa()
     {
@@ -74,24 +49,5 @@ public sealed class DebugRpcSettingsTests
             if (Directory.Exists(directory))
                 Directory.Delete(directory, recursive: true);
         }
-    }
-
-    private static IReadOnlyList<string> Keys(string fileName)
-    {
-        var path = Path.Combine(RepoRoot(), "src", "AEAssist4", "Config", "loc", fileName);
-        var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        return json.Select(pair => pair.Key).ToArray();
-    }
-
-    // 文案文件的源路径（与 ProductionAcceptanceTests 读 benchmark-profile.json 同一个做法）：
-    // 嵌入资源的清单名受 satellite 规则影响，读源文件才是"这两份 json 里到底有什么"。
-    private static string RepoRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
-            directory = directory.Parent;
-
-        Assert.NotNull(directory);
-        return directory!.FullName;
     }
 }

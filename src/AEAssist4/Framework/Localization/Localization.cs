@@ -29,7 +29,7 @@ public sealed class LocalizationService : ILocalization, IDisposable
         _host = host;
         _dispatcher = dispatcher;
         _host.PluginInterface.LanguageChanged += OnLanguageChanged;
-        // 构造发生在框架线程上（DI 解析），这次直接同步加载。
+        // 构造发生在框架线程上（DI 解析），所以直接同步加载。
         Load(_host.PluginInterface.UiLanguage);
     }
 
@@ -39,7 +39,7 @@ public sealed class LocalizationService : ILocalization, IDisposable
         // 有参数时模板走 `string.Format`：**模板**里的花括号是格式位，写坏了会当场抛 `FormatException`
         // ——而调用点大多在 ImGui 绘制路径（框架线程）上，等于把窗口画炸。模板是 loc 表里那条文案
         // （查不到 key 时就是 key 本身），ACR 包自带表里的归作者，所以这条约束落在"模板"这一侧。
-        // 参数不一样：它是逐字插入的，值里带 `{` 不会出事（实测 `string.Format("{0}", "{")` 原样
+        // 参数不一样：它是逐字插入的，值里带 `{` 不会出事（`string.Format("{0}", "{")` 原样
         // 返回 `{`），别把同一条约束写成对参数的要求。
         return args.Length > 0 ? string.Format(value, args) : value;
     }

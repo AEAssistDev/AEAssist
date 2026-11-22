@@ -10,7 +10,7 @@ public enum BardResponseMiss
     /// <summary>命中。</summary>
     None,
 
-    /// <summary>还没有副本轴（宿主没解析出来），无从比对。</summary>
+    /// <summary>副本轴缺位（宿主没解析出来），无从比对。</summary>
     NoSchedule,
 
     /// <summary>目录里没有任何一份应对轴。</summary>

@@ -157,7 +157,7 @@ public class BardDotValuationTests
         Assert.Equal(1.542f, potted, 3);
     }
 
-    // 夹取：叠过头也不许无界放大。今天的技能表最高 1.542，2.0 只是兜"以后又加了一条 buff"。
+    // 夹取：叠过头也不许无界放大。当前技能表最高 1.542，2.0 是上限，留给再加一条增伤。
     [Fact]
     public void CurrentMultiplierIsClampedToTwo()
     {

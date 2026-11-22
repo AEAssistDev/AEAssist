@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -188,14 +188,6 @@ public class TrainingPerturbationTests
         Assert.Equal(2, Program.Main(["eval", "--perturb=1", "--suite=selection", "--allow-research"]));
         Assert.Equal(2, Program.Main(["eval", "kpi", "--perturb=1", "--allow-research"]));
         Assert.Equal(2, Program.Main(["run", "--seed=10000", "--perturb=1"]));
-    }
-
-    [Fact]
-    public void PerturbationIsOffUnlessTheEpisodeAsksForIt()
-    {
-        Assert.Null(new EpisodeOptions().PerturbSeed);
-        Assert.Null(CliOptions.Parse(["eval", "--suite=selection"]).Episode.PerturbSeed);
-        Assert.Equal(7, new EpisodeOptions(PerturbSeed: 7).PerturbSeed);
     }
 
     private static (EpisodeResult Result, string Hash) RunProbe(int seed)

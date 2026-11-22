@@ -7,13 +7,13 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 ///
 /// <para>
 /// 相位不是从重放结果里读的（那要等打完才知道），而是从轴文件的 <c>burstWindows</c> 直接派生的
-/// 不可变窗表算出来的：<c>参考 m5-local-exact-design.md §3.4</c> 的结论——<see cref="PlannerState"/>
+/// 不可变窗表算出来的：<see cref="PlannerState"/>
 /// 没有"窗末时刻"字段，所以"现在离窗末几格"只能由"当前时刻 + 不可变窗表"现算，
 /// 不能进表当独立维度，也不能靠新增事实（既不许臆造字段，也不许在 <see cref="PlannerState"/> 外面
 /// 另立一套只有本命令认识的时间）。
 /// </para>
 /// <para>
-/// 桶的定义与 §3.3 一致：窗外 = <see cref="OutsidePhase"/>；窗内 = 距窗末的 GCD 格数
+/// 桶的定义：窗外 = <see cref="OutsidePhase"/>；窗内 = 距窗末的 GCD 格数
 /// （<c>ceil(剩余毫秒 / 名义 GCD)</c>，夹到 1..8，8 表示"还剩 8 格及以上"）；
 /// 轴文件没声明任何 Allowed 窗 = <see cref="UndeclaredPhase"/>（此时"窗内窗外"没有事实依据，
 /// 与"窗外"必须是两个桶，否则会把"不知道"冒充成"不在窗里"）。

@@ -94,10 +94,6 @@ public sealed class BardBurstWindowFromTimelineTests
     /// （没写轴不等于不许开——那会让没写全的轴把策略锁死在"永远不开爆发"）；
     /// ② 声明整段禁止 ⇒ 已知且关窗，声明真的压过了默认。
     /// </para>
-    /// <para>
-    /// 第三臂（无声明、开场相位走固定 120 秒默认轴判关）已删除：决策层不再猜相位，
-    /// 没有声明就是不知道；开窗时机改由时间轴与 V1 的排班数据提供。
-    /// </para>
     /// </summary>
     [Fact]
     public void TheDeclaredWindowReachesThePlannerStateInsteadOfBeingGuessed()

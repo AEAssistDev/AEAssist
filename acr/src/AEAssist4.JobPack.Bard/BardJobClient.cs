@@ -8,17 +8,17 @@ namespace AEAssist4.JobPack.Bard;
 // 都是诗人专属读数，所以它们的解释权在包里；宿主只提供通用入口。
 public sealed class BardJobClient : IJobClient
 {
-    // 钳位上界：真机量谱接口偶发读出超过上限的值（2026-01 的 101 灵魂之声）。超上限说明
+    // 钳位上界：真机量谱接口偶发读出超过上限的值（观测到过 101 灵魂之声）。超上限说明
     // 读数与游戏状态错位，宿主要计数告警。字段名必须与 `IJobWorld.TryReadGaugeField` 的口径一致，
-    // 宿主不再自己认识 `Repertoire`/`SoulVoice`。
+    // 宿主不自己认识 `Repertoire`/`SoulVoice`。
     private static readonly JobGaugeBound[] Bounds =
     [
         new("Repertoire", 4),
         new("SoulVoice", 100),
     ];
 
-    // 调试面板沿用现有 key：`song` / `repertoire` / `repertoireGcdMultiplier`。
-    // 面板是给人看的，键改名等于改文档与用户的对照表，所以保持原样。
+    // 调试面板的 key：`song` / `repertoire` / `repertoireGcdMultiplier`。
+    // 面板是给人看的，这三个键是对外契约（文档与用户的对照表按它们写），所以不许换。
     private static readonly JobStatsDebugField[] DebugFields =
     [
         new("song", gauge => gauge.Bard is { } bard ? bard.ActiveSong.ToString() : null),

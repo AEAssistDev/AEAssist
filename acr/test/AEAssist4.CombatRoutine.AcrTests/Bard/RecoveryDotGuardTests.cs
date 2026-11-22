@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 复活后的 DoT 重上门：判据从"复活后 10 秒内一律不重上"换成"剩下超过 3 秒的那条不重上"。
+// 复活后的 DoT 重上门：判据是"剩下超过 3 秒的那条不重上"。
 // 这里只读约束集里出现了哪些禁令——"能不能补"这个问题在约束层就已经回答完了。
 public sealed class RecoveryDotGuardTests
 {

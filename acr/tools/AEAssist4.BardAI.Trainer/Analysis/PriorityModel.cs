@@ -6,19 +6,19 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 单副本前瞻模型：把一条**已执行**的决策时间线翻译成期望伤害与逐事件账，不跑世界。
+/// 单副本前瞻模型：把一条**已执行**的决策 时间轴 翻译成期望伤害与逐事件账，不跑世界。
 ///
 /// <para>
 /// 它复刻的是世界那本伤害账（<c>SimulatedCombatWorld.Damage</c> / <c>.Effects</c> / <c>.Events</c>）的
 /// 结算规则，不是"另一套更聪明的公式"：威力取档读动作落下之前的量谱、直伤乘当下面板、DoT 在施加那一刻锁快照、
 /// 跳伤落在全局 3 秒网格上、增伤与发动率都按状态在不在场逐项乘。差别只有一处——诗心的 proc 由世界的
-/// proc 脚本决定，时间线里看不出来，所以真实回放这条路把观测到的灵魂之声／诗心喂进来（见
+/// proc 脚本决定，时间轴 里看不出来，所以真实回放这条路把观测到的灵魂之声／诗心喂进来（见
 /// <see cref="PriorityModelStep"/>）。
 /// </para>
 /// <para>
-/// 保真门：m1s 基线的真实回放里，本模型的**加权威力**（账本 Σ `Potency × Multiplier`）与世界
-/// <c>TotalWeightedPotency</c> 的相对误差必须 ≤ 1 %。<c>TotalExpectedDamage</c> 仍是模型内部的
-/// beam 目标（旧口径），但与世界的对账只走加权威力——训练侧与生产判据同货币。
+/// 保真门：m1s 基线的真实回放里，本模型的**加权威力**（ledger Σ `Potency × Multiplier`）与世界
+/// <c>TotalWeightedPotency</c> 的相对误差必须 ≤ 1 %。<c>TotalExpectedDamage</c> 只是模型内部的
+/// beam 目标，与世界的对账只走加权威力——训练侧与生产判据同货币。
 /// 达不到就是模型缺了一条机制，逐事件账会指出是哪一条——不许靠调系数把总额凑上去。
 /// </para>
 /// </summary>
@@ -58,10 +58,10 @@ internal sealed class PriorityModel
     private BardCoda _coda3;
     private double _total;
 
-    // 已经走到哪一刻：前向转移与整条时间线走的是同一条状态机，只差"谁在推进时间"。
+    // 已经走到哪一刻：前向转移与整条 时间轴 走的是同一条状态机，只差"谁在推进时间"。
     private long _cursorAtMs;
 
-    // 鹰眼 proc 脚本：这是全场伤害里唯一无法从时间线推出来的运气。世界用同一份脚本裁决
+    // 鹰眼 proc 脚本：这是全场伤害里唯一无法从 时间轴 推出来的运气。世界用同一份脚本裁决
     // （`ScenarioRunner` 里 `ProcScriptDeriver.Derive(parse.Actions)`），模型照抄，逐发对齐。
     private readonly Dictionary<uint, int> _useOrdinals = new();
     private int _weaponUses;
@@ -114,7 +114,7 @@ internal sealed class PriorityModel
     /// 额外 DoT 宿主：给定状态与时刻，返回除主目标外还有几个宿主挂着它（不发则只有主目标一份）。
     ///
     /// <para>
-    /// 模型的时间线没有目标列，多目标 DoT 的第二份伤害推不出来；真实回放这条路径把世界的状态时间轴
+    /// 模型的 时间轴 没有目标列，多目标 DoT 的第二份伤害推不出来；真实回放这条路径把世界的状态时间轴
     /// （<see cref="PriorityObservedTimeline"/>）接在这里，逐跳按观测到的存活期补行。搜索那侧不接这个钩子，
     /// 只用 <see cref="PriorityModelProfile.DotHosts"/> 这个常数（偏乐观的一侧），差别写进报告。
     /// </para>
@@ -157,7 +157,7 @@ internal sealed class PriorityModel
     ///
     /// <para>
     /// beam 的每个分支都要一份独立状态，但不需要分支自己的逐事件账（账只在最终那条路径上重放一遍），
-    /// 所以这份副本刻意不复制账本。
+    /// 所以这份副本刻意不复制 ledger。
     /// </para>
     /// </summary>
     internal PriorityModel Fork()
@@ -198,7 +198,7 @@ internal sealed class PriorityModel
     /// 把模型拨到"从这一刻的真实局面出发"：量谱、歌、尾声、身上状态与目标 DoT 的剩余全部按读数重建。
     ///
     /// <para>
-    /// rollout 只能从当帧可观测的状态起步（这是 receding horizon 与"冻结计划表"的根本区别）：
+    /// rollout 只能从当帧可观测的状态起步（这是 receding horizon 与固定计划表的根本区别）：
     /// 这里只吃量谱读数与状态剩余，不吃任何未来信息；DoT 的快照按**现在**的增伤与命中率重算，
     /// 因为世界在刷新时会重锁快照，rollout 也不需要知道上一次施加时的旧快照。
     /// </para>
@@ -278,7 +278,7 @@ internal sealed class PriorityModel
         return atMs + (offset == 0 ? interval : interval - offset);
     }
 
-    /// <summary>落一条动作（beam 的前向转移用）：不做整条时间线的校验，只保证时刻不倒退。</summary>
+    /// <summary>落一条动作（beam 的前向转移用）：不做整条 时间轴 的校验，只保证时刻不倒退。</summary>
     /// <param name="step">这一条动作。</param>
     internal void Step(in PriorityModelStep step)
     {
@@ -373,10 +373,10 @@ internal sealed class PriorityModel
         (int)_activeSong);
 
     /// <summary>
-    /// 跑完一条时间线并给账。
+    /// 跑完一条 时间轴 并给账。
     ///
     /// <para>
-    /// 时间线必须按时刻升序；顺序错了直接抛 <see cref="InvalidDataException"/>（静默排序会把"同一毫秒内
+    /// 时间轴 必须按时刻升序；顺序错了直接抛 <see cref="InvalidDataException"/>（静默排序会把"同一毫秒内
     /// 谁先谁后"这件事藏起来，而那正是 DoT 快照与增伤窗的边界）。
     /// </para>
     /// </summary>
@@ -594,7 +594,7 @@ internal sealed class PriorityModel
 
     // 状态施加：条件、RefreshOnly、层数（可以按量谱取），DoT 在施加这一刻拍快照并排下第一条跳。
     //
-    // 脚本化 proc（鹰眼 3861）不建模：时间线里看不出世界这一发有没有真给。它不造成伤害，
+    // 脚本化 proc（鹰眼 3861）不建模：时间轴 里看不出世界这一发有没有真给。它不造成伤害，
     // 唯一的外溢是"同一时刻 3861 与 128 都在时，辉煌箭先吃 3861"这条消耗顺序——记在报告的已知残差里。
     private void ApplyStatuses(in SimulatedActionSpec spec, in GaugeSnapshot gauge, long atMs, int useOrdinal, int weaponUseOrdinal)
     {
@@ -880,8 +880,8 @@ internal sealed class PriorityModel
         return atMs - runtime.ExpiresAtMs <= RefreshOnlyGraceMs;
     }
 
-    // 期末还挂着的 DoT 还能跳多少：与世界的 `RemainingDotExpectedDamage` 同一份算式。
-    // `horizonEndMs` 为空时数到战斗结束（保真对账用），给定时只数到那一刀（rollout 评分用）。
+    // 期末还挂着的 DoT 还能跳多少：与世界的 `RemainingDotExpectedDamage` 同一份算式，
+    // 这条重载数到战斗结束（保真对账用）；`atMs` 不参与计算，只为保持调用点的形状。
     private double DotStockAt(long atMs) => DotStock(_profile.FightEndMs);
 
     private double DotStock(long horizonCapMs)

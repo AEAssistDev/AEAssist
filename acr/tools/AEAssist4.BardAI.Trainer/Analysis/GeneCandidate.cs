@@ -3,7 +3,7 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 一个基因候选：种类 + 参数 + 依据（哪些账本模式、多少条、多少悔值）。
+/// 一个基因候选：种类 + 参数 + 依据（哪些 ledger 模式、多少条、多少悔值）。
 ///
 /// <para>
 /// 同一条基因（种类 + 参数相同）即使由多条模式分别提出，也只留一个候选、把模式并进依据：

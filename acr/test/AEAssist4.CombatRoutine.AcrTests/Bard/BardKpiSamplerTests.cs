@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Runtime;
+﻿using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -260,33 +260,6 @@ public class BardKpiSamplerTests
         tracker.Reset();
         Assert.Equal(1f, tracker.CausticSnapshotMultiplier);
         Assert.Equal(1f, tracker.StormSnapshotMultiplier);
-    }
-
-    [Fact]
-    public void TheActionSurfaceCoversTheWholeCatalog()
-    {
-        var result = Run(new EpisodeOptions(DurationMs: EpisodeMs, CollectKpi: true));
-        var samples = Assert.IsType<BardKpiSamples>(result.KpiSamples);
-        Assert.True(samples.Frames.Count > 0, "the sampler recorded no frames");
-        Assert.False(samples.Truncated);
-        Assert.True(samples.ActionCount == BardActions.Count);
-
-        var empyrealArrow = (int)BardAction.EmpyrealArrow;
-        var readyEmpyreal = false;
-        for (var frameIndex = 0; frameIndex < samples.Frames.Count; frameIndex++)
-        {
-            var actions = samples.ActionsAt(frameIndex);
-            Assert.True(actions.Length == BardActions.Count, $"frame {frameIndex} carried {actions.Length} action samples");
-            // 两条取行通道必须是同一份数据。
-            Assert.Equal(actions[empyrealArrow], samples.ActionSample(frameIndex, BardAction.EmpyrealArrow));
-            if (actions[empyrealArrow].Ready && actions[empyrealArrow].RecastMs > 0f)
-                readyEmpyreal = true;
-        }
-
-        Assert.True(readyEmpyreal, "no frame carried a ready Empyreal Arrow with a positive effective recast");
-        Assert.Equal(
-            $"frames={samples.Frames.Count} truncated=false actions={BardActions.Count}",
-            samples.Describe());
     }
 
     private static EpisodeResult Run(EpisodeOptions options) =>

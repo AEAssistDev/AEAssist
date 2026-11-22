@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// 表达不了"现在补会不会浪费"——补早了白丢一跳，补晚了断档，这一格必须看得见。
 /// </para>
 /// <para>
-/// 这是给 S3 蒸馏用的形态：<see cref="Key"/> 就是"状态桶 → 动作优先级"表里那一行的键。
+/// 这是可蒸馏成表的形态：<see cref="Key"/> 就是"状态桶 → 动作优先级"表里那一行的键。
 /// </para>
 /// </summary>
 internal readonly record struct PriorityStateBucket(BardSong Song, int SoulVoiceTier, int RepertoireTier, bool Proc, int DotTier)
@@ -41,7 +41,7 @@ internal readonly record struct PriorityStateBucket(BardSong Song, int SoulVoice
     public static PriorityStateBucket From(BardSong song, int soulVoice, int repertoire, bool proc, int dotTier) =>
         new(song, SoulVoiceTierOf(soulVoice), RepertoireTierOf(repertoire), proc, dotTier);
 
-    /// <summary>桶的稳定键（表里那一行、S3 蒸馏出来的一行都用它）。</summary>
+    /// <summary>桶的稳定键（表里那一行、蒸馏出来的一行都用它）。</summary>
     public string Key => string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
         $"s{(int)Song}-v{SoulVoiceTier}-r{RepertoireTier}-p{(Proc ? 1 : 0)}-d{DotTier}");

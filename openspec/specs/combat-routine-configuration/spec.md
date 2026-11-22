@@ -4,6 +4,7 @@
 
 
 规定宿主的运行时配置、各功能自有的持久化、原子存储与迁移边界。要回答的是"这份数据归谁"、"什么时候算真的存住了"、"旧版本留下的数据怎么安全地搬到新形状"这三件事各自的边界在哪。
+
 ## Requirements
 
 ### Requirement: 全局配置仅保存宿主运行状态
@@ -22,14 +23,14 @@
 - **THEN** 该状态是合法的默认状态，宿主对相关动作报"解析不出物品"，而不是填入一个默认药
 
 ### Requirement: 四个业务文件各有独立的 owner
-本变更 SHALL 拥有 `host-preferences.json`、`acr-private-settings.json`、`rotation-control-panel.json`、`rotation-hotkeys.json`。条目 SHALL 以 `(PackageId, RotationId)` 与 definition key 标识。`timeline-variables.json` 的 payload、migration 与 API 仍由时间轴能力拥有。
+宿主 SHALL 拥有 `host-preferences.json`、`acr-private-settings.json`、`rotation-control-panel.json`、`rotation-hotkeys.json` 这四个业务文件（见 `RotationUiStore` 的文件名常量）。条目 SHALL 以 `(PackageId, RotationId)` 与 definition key 标识。时间轴变量的声明写在每份 timeline JSON 自己的 `variables` 数组里，不进这四个文件。
 
 #### Scenario: Timeline 与 authoring 同时保存
 - **WHEN** 两类数据同时变化
 - **THEN** 各自 payload 和 revision 独立
 
 ### Requirement: AtomicJsonStore 为共享基础设施
-五类文件 MAY 复用同一个 `AtomicJsonStore<T>`。envelope SHALL 只包含 `formatVersion`、单调递增的 `revision` 与带类型的 `payload`。不得加入 payload hash、migration ledger、fingerprint 或 evidence 字段。
+四个文件 MAY 复用同一个 `AtomicJsonStore<T>`。envelope SHALL 只包含 `formatVersion`、单调递增的 `revision` 与带类型的 `payload`。不得加入 payload hash、migration ledger、fingerprint 或 evidence 字段。
 
 #### Scenario: Envelope 包含未知字段
 - **WHEN** 加载器读取不符合当前 envelope schema 的文件

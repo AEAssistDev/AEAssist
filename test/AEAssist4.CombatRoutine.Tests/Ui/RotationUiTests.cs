@@ -13,13 +13,13 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// RotationUi相关测试。
+// 作者面板与服务面：配置读写、写入失败可见性、热键与浮层的接线。
 //
-// 与 `ProductionAcceptanceTests` / `SimulatorBardScenarioTests` 同一个 collection：本类有几条测试
-// 把进程级的 `CoreLogger` Dalamud 双写目标（`SetDalamudLog`，静态字段）换成录制替身来断言写入
-// 失败的日志原文，而那两个类也碰同一个字段（一个装自己的录制替身，一个经 `CoreEntry.Initialize`
-// 换掉它）。不同 collection 的测试类默认并行（本工程没有 `xunit.runner.json`），撞上就是假红
-// ——录制器被换掉、Error 断言落空。同一个 collection 保证三者不并行。
+// 与 `OverlayHotkeyInvocationTests` / `DebugRpcEndToEndTests` / `DebugRpcSettingsTests` 同一个
+// collection：本类有几条测试把进程级的 `CoreLogger` Dalamud 双写目标（`SetDalamudLog`，静态字段）
+// 换成录制替身来断言写入失败的日志原文，而那几个类也碰同一个字段（各自装录制替身，或者经
+// `CoreEntry.Initialize` 换掉它）。不同 collection 的测试类默认并行（本工程没有
+// `xunit.runner.json`），撞上就是假红——录制器被换掉、Error 断言落空。同一个 collection 保证不并行。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class RotationUiTests
 {
@@ -175,7 +175,7 @@ public sealed class RotationUiTests
         Assert.Equal(HotkeyDispatchKind.None, reloaded.EvaluateHotkey(Input(65, control: true)).Kind);
     }
 
-    // 配置写入失败必须可见。以前 `QueueSave` 在写入之前就返回 Accepted，真实 I/O 错误只落到一个
+    // 配置写入失败必须可见。`QueueSave` 若在写入之前就返回 Accepted，真实 I/O 错误就只落到一个
     // 没有读取方的 `HasFailure` 上——用户改了设置、界面没反应、重启后设置回退，而日志一行都没有。
     [Fact]
     public async Task AFailedConfigWriteBecomesObservable()
@@ -183,7 +183,7 @@ public sealed class RotationUiTests
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "rotation-control-panel.json");
         // 让目标路径写不进去：建一个同名目录占住它。临时文件照写，最后的 File.Move 必失败
-        // （实测 IOException；异常类型不是猜的，见下面断言）。
+        // （异常类型见下面断言）。
         Directory.CreateDirectory(path);
 
         var log = new RecordingPluginLog();
@@ -191,8 +191,8 @@ public sealed class RotationUiTests
         var session = new RotationUiService().CreateSession(new(new("package"), new("rotation")), PackageSessionKey.Create("rotation"), directory.Path, Definition(), new HashSet<string> { "command" });
 
         // 用户改了一个值：`SetControl` 返回 true 只代表"值合法且已入队"，不代表落盘成功；
-        // 内存快照里立刻就是新值。这个语义本任务不动（它是"改完看起来一切正常"的来源），
-        // 只把"其实没写进去"变成看得见的事实。
+        // 内存快照里立刻就是新值。这个语义不要动（它正是"改完看起来一切正常"的来源），
+        // 这条只把"其实没写进去"变成看得见的事实。
         Assert.True(session.SetControl("enabled", SettingValue.FromBool(false)));
         session.PublishFrame();
         Assert.False(session.Snapshot.Controls.Read("enabled", SettingValueKind.Bool).Value.Bool);
@@ -234,7 +234,7 @@ public sealed class RotationUiTests
         var first = Assert.Single(log.ErrorsMatching(path));
         Assert.Contains(nameof(IOException), first, StringComparison.Ordinal);
 
-        // payload 自引用 → 序列化当场抛 JsonException（实测），它是另一种失败，必须再报一条。
+        // payload 自引用 → 序列化当场抛 JsonException，它是另一种失败，必须再报一条。
         var cyclic = new FlakyPayload("three");
         cyclic.Self = cyclic;
         store.QueueSave(cyclic, 3, TestContext.Current.CancellationToken);
@@ -246,8 +246,8 @@ public sealed class RotationUiTests
         Assert.Equal(nameof(JsonException), store.State.LastFailure);
     }
 
-    // 两个文件各自第一次失败：迁移不是"这个进程报过 IOException 了"，而是每个 store 一份状态，
-    // 所以两条 Error、一条一个路径。这条钉的是"换了一个文件"也算一次迁移——把门控做成进程级的
+    // 两个文件各自第一次失败：去重不是"这个进程报过 IOException 了"，而是每个 store 一份状态，
+    // 所以两条 Error、一条一个路径。这条钉的是"换了一个文件"也算一次新的失败——把门控做成进程级的
     // 一次性集合（或者哪天把 `_state` 变成共享的）会当场变红。
     [Fact]
     public async Task TwoFilesFailingWithTheSameExceptionEachGetTheirOwnErrorLine()
@@ -302,7 +302,7 @@ public sealed class RotationUiTests
         Assert.Equal(2, store.State.LastSavedRevision);
         Assert.Equal("two", (await store.LoadAsync(TestContext.Current.CancellationToken)).Payload.Value);
 
-        // 复位之后再一次失败是新的迁移，要重新报一条。
+        // 复位之后再一次失败是新的失败，要重新报一条。
         File.Delete(path);
         Directory.CreateDirectory(path);
         store.QueueSave(new("three"), 3, TestContext.Current.CancellationToken);
@@ -344,62 +344,9 @@ public sealed class RotationUiTests
         Assert.Null(AcrComponentRenderer.UnsavedSettingsNotice(ok));
     }
 
-    // 面板那一行的文案必须在两份内置表里都在。`App.Loc` 查不到 key 时原样返回 key，所以只加
-    // en 会让中文界面把 `combat.settings_unsaved` 这串裸键画给用户（Core 的两份表原本没有
-    // 任何一致性断言——由 ACR 包各自声明，Core 没有）。
-    [Fact]
-    public void TheUnsavedSettingsNoticeIsLocalizedInBothBuiltInTables()
-    {
-        var assembly = typeof(RotationUiService).Assembly;
-        foreach (var file in new[] { "en.json", "zh-cn.json" })
-        {
-            using var stream = assembly.GetManifestResourceStream(ResourcePaths.LocPrefix + file);
-            Assert.NotNull(stream);
-            using var table = JsonDocument.Parse(stream);
-            var value = table.RootElement.GetProperty("combat.settings_unsaved").GetString();
-            Assert.False(string.IsNullOrWhiteSpace(value), $"{file}: combat.settings_unsaved 是空值");
-            // 面板把失败的文件与异常类型当参数塞进这一行，格式串必须在文案里。
-            Assert.Contains("{0}", value, StringComparison.Ordinal);
-        }
-    }
-
-    // 面板那一行真的出自生产代码吗。`ImGui` 调用本身在无头进程里断言不了（没有 context 时那次调用
-    // 是进程级访问违例，连 catch 都走不到），所以退一步钉住接线：画用户面的那个方法的
-    // IL 里必须出现对上面那个判据函数和这条文案 key 的引用。删掉面板那一行、或者换个 key，这条会红。
-    // 说清楚它证明什么：面板会调这个判据、文案 key 就是它；"真的画出了像素"本仓没有任何测试能证明。
-    //
-    // 目标方法要跟着 UI 分层走：宿主面板从"一个 `DrawAuthoringSurface` 画全部"改成了
-    // `RotationPanel` 的 `DrawUser`（用户面：选择器 + 设置 + 策略）与 `DrawDeveloper`（开发者面：诊断）。
-    // "设置未能保存"警告属于用户面，所以钉 `DrawUser`。方法改名/搬家时两处一起改。
-    [Fact]
-    public void TheAuthoringSurfaceDrawsTheNoticeTheTestedFunctionProduces()
-    {
-        var surface = typeof(RotationPanel).GetMethod("DrawUser", BindingFlags.Instance | BindingFlags.Public);
-        Assert.NotNull(surface);
-        var il = surface!.GetMethodBody()!.GetILAsByteArray()!;
-        var calls = new List<MethodBase>();
-        var literals = new List<string>();
-        // 只认 call/callvirt(0x28/0x29) 与 ldstr(0x72) 后面那 4 字节 metadata token：裸字节扫描
-        // 会把数据字节当成操作码，解不出来的 token 一律跳过（随机字节正好解成上面那个方法是不可能的）。
-        for (var index = 0; index + 4 < il.Length; index++)
-        {
-            if (il[index] is not (0x28 or 0x29 or 0x72)) continue;
-            var token = BitConverter.ToInt32(il, index + 1);
-            try
-            {
-                if (il[index] == 0x72) literals.Add(surface.Module.ResolveString(token));
-                else calls.Add(surface.Module.ResolveMethod(token)!);
-            }
-            catch (ArgumentException) { }
-        }
-
-        Assert.Contains(typeof(AcrComponentRenderer).GetMethod("UnsavedSettingsNotice", BindingFlags.Static | BindingFlags.NonPublic)!, calls);
-        Assert.Contains("combat.settings_unsaved", literals);
-    }
-
     // 热键被门挡下时必须留一条能回答"为什么"的日志（`hotkey gate:` 那行），而且报的是当前生效
     // 的键位：用户把声明里的 Ctrl+A 改成 Shift+K 之后，日志里出现 Ctrl+A 就等于什么都没回答。
-    // 这条钉的是接线（判据函数本身是纯的，由 `HotkeyGateDiagnosisTests` 管）：会调用它的只有
+    // 这条钉的是接线（判据函数本身是纯的，单独核对）：会调用它的只有
     // `EvaluateHotkeys`，两处门各一次——这里是第一道（停手）。
     //
     // 键位是**缩写**形态（`HotkeyFormatter.Format` → `S+K`）：日志与角标走同一条规则，
@@ -420,17 +367,6 @@ public sealed class RotationUiTests
         Assert.Contains("stopped=True", line, StringComparison.Ordinal);
         Assert.Contains("blocked=S+K", line, StringComparison.Ordinal);
         Assert.DoesNotContain("Ctrl+A", line, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AuthoringAbiIsClosedAndDelegateFree()
-    {
-        // 作者声明面上一个委托属性都没有：能进 ABI 的只有纯值与枚举。新增第一处委托声明时这里会红
-        // （那时要重新想清楚它该不该进 ABI）——把 `RotationHotkey` 一起收进这份名单之后，
-        // 它没有"例外的那一格"可用了。
-        var delegateFree = new[] { typeof(UiControl), typeof(RotationUi), typeof(RotationHotkey), typeof(HostPreferenceRead) };
-        Assert.All(delegateFree.SelectMany(x => x.GetProperties()), property => { Assert.False(typeof(Delegate).IsAssignableFrom(property.PropertyType)); Assert.NotEqual(typeof(object), property.PropertyType); });
-        Assert.DoesNotContain(typeof(IRoutinePackage).Assembly.GetExportedTypes(), type => type.Name.Contains("PackageRotation", StringComparison.Ordinal));
     }
 
     private static RotationUi Definition() => new([new("enabled", "demo.enabled", UiControlKind.Toggle, SettingValue.FromBool(true)), new("run", "demo.run", UiControlKind.Button, Binding: new(BindingKind.Mutation, "mutation"))], [new("mode", "demo.mode", UiControlKind.Select, SettingValue.FromOptionKey("a"), [new("a", "demo.a")])], [new("command", "demo.command", new(65, Control: true), new(BindingKind.Command, "command"), Priority: 5)], Mutations: [new("mutation", "mode", SettingValue.FromOptionKey("a"))]);

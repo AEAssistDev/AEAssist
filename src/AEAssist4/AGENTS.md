@@ -10,7 +10,7 @@ Core 不实现 `IDalamudPlugin`。宿主与 Core 之间的契约面只有 `IDala
 - `DalamudServiceHost` — `UiBuilder` 由 `IDalamudPluginInterface` 派生，不单独传。
 - `AssemblyInfo.cs` — 只有程序集 InternalsVisibleTo 属性，无顶层类型。
 
-`DalamudServiceHost` 的构造参数比 `IDalamudHost` 的属性少一个，且须与 Loader 的 `EntrySignature` 同序；`HostServiceSurfaceTests` 校验这条边界。加宿主服务要同时改 `IDalamudHost`、`DalamudServiceHost`、`CoreEntry` 的 Loader 重载及 Loader 的转发链。
+`DalamudServiceHost` 的构造参数比 `IDalamudHost` 的属性少一个，且其数量与顺序必须与 Loader 的 `EntrySignature` 一致。加宿主服务要同时改 `IDalamudHost`、`DalamudServiceHost`、`CoreEntry` 的 Loader 重载及 Loader 的转发链。
 
 ## 直属子目录
 

@@ -76,12 +76,12 @@ condition SHALL 只读取当前 `CombatFrame`、当次 run 的时间轴变量，
 - **WHEN** condition 携带 script 或 callback
 - **THEN** binding 被拒绝
 
-### Requirement: Trigger action 只有五类
-action SHALL 仅为 `NamedPlanRequest`、`NamedCommandInvocation`、`TimelineVariableMutation`、`SettingMutation`、`HotkeyInvocation`。一个动作节点的全部动作 SHALL 一起入队。不得仅因 definition 缺失而静默完成。
+### Requirement: Trigger action 只有四类
+action SHALL 仅为 `NamedCommandInvocation`、`TimelineVariableMutation`、`SettingMutation`、`HotkeyInvocation`。一个动作节点的全部动作 SHALL 一起入队。不得仅因 definition 缺失而静默完成。
 
-NamedPlan 与 NamedCommand SHALL 通过当前 rotation session 的统一 named-flow dispatcher。HotkeyInvocation SHALL 通过当前 rotation session 的统一 hotkey dispatch 路径（`BindingDispatcher`），SHALL NOT 检查 hotkey Conditions 或 enabled 状态——timeline 触发视为强制执行；运行期查不到对应 hotkey key 时 SHALL 安全跳过该次派发，不得抛异常或中断本帧。
+NamedCommand SHALL 通过当前 rotation 会话的统一 named-flow dispatcher。HotkeyInvocation SHALL 通过当前 rotation 会话的统一 hotkey dispatch 路径（`BindingDispatcher`），SHALL NOT 检查 hotkey Conditions 或 enabled 状态——timeline 触发视为强制执行；运行期查不到对应 hotkey key 时 SHALL 安全跳过该次派发，不得抛异常或中断本帧。
 
-每个 action 目标引用 SHALL 在外部 JSON 加载期对照已声明集合校验：`NamedPlanRequestAction`/`NamedCommandInvocationAction` 的目标名 SHALL 命中已声明的 plan binding 或 command；`SettingMutationAction.MutationKey` SHALL 命中已声明的 `NamedSettingMutation`；`TimelineVariableMutationAction` 的变量名 SHALL 命中该 timeline 自身声明的变量；`HotkeyInvocationAction.HotkeyKey` SHALL 命中已声明的 `RotationHotkey` key；`TimelineFactCondition` 的名字 SHALL 命中当前 rotation 的命名事实声明。未命中 SHALL 在加载期被拒绝并回退（记诊断），SHALL NOT 让 rotation 候选加载失败。
+每个 action 目标引用 SHALL 在外部 JSON 加载期对照已声明集合校验：`NamedCommandInvocationAction` 的目标名 SHALL 命中已声明的 command；`SettingMutationAction.MutationKey` SHALL 命中已声明的 `NamedSettingMutation`；`TimelineVariableMutationAction` 的变量名 SHALL 命中该 timeline 自身声明的变量；`HotkeyInvocationAction.HotkeyKey` SHALL 命中已声明的 `RotationHotkey` key；`TimelineFactCondition` 的名字 SHALL 命中当前 rotation 的命名事实声明。未命中 SHALL 在加载期被拒绝并回退（记诊断），SHALL NOT 让 rotation 候选加载失败。
 
 #### Scenario: Timeline mutation key declared but never defined
 - **WHEN** 外部 timeline JSON 引用 `SettingMutationAction("burst.on")` 但 rotation UI 未声明该 key

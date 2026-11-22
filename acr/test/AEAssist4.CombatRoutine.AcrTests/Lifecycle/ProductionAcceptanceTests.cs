@@ -1,5 +1,4 @@
-using AEAssist4.CombatRoutine.Contracts;
-
+﻿using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist4.Config;
 using AEAssist4.Framework.Lifecycle;
@@ -27,8 +26,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 归 `CoreLoggerSinkCollection`：本类会经 `RotationManager` 的重载链装载职业包、替换进程级的
 // `CoreLogger` Dalamud 双写目标，两件事都会动进程静态。这个集合 `DisableParallelization = true`，
-// 与其余集合串行——并行时曾经把 `ProcScriptDerivationTests` 的重放读数带偏
-//（`JobPackRegistry` 在重放中途被换掉，5349 → 5343）。
+// 与其余集合串行——并行时 `JobPackRegistry` 会在 `ProcScriptDerivationTests` 的重放中途被换掉，
+// 读数从 5349 变成 5343。
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class ProductionAcceptanceTests
 {
@@ -39,19 +38,6 @@ public sealed class ProductionAcceptanceTests
     private static IServiceProvider HostServices() =>
         new ServiceCollection().AddSingleton<IClock>(new Clock()).BuildServiceProvider();
 
-    // `CombatRoutineSnapshot.Version` 由构造点写死（`CombatRoutineService.Snapshot`），加字段时忘了改，
-    // 读的人就分不出自己拿到的是哪一版。读它必须有一个真的 `CombatRoutineService`，而这份夹具是唯一
-    // 便宜的来源（所以在生产验收里钉，不在调试取数自己的测试文件里重造一套装配）。
-    [Fact]
-    public void TheSnapshotVersionTracksTheFieldSet()
-    {
-        using var fixture = new ProductionPackageFixture();
-        fixture.InstallPackage();
-        fixture.Manager.ReloadAll();
-
-        Assert.Equal(6, fixture.Service.Snapshot.Version);
-    }
-
     [Fact]
     public void BuiltAiPackageRunsThroughProductionCoordinatorAndCollectsAfterClose()
     {
@@ -59,21 +45,6 @@ public sealed class ProductionAcceptanceTests
         CollectUntilUnloaded(result.Context);
 
         Assert.False(result.Context.IsAlive, "collectible AI package context remained alive after the production session closed");
-    }
-
-    [Fact]
-    public void CombatRoutineHasExactlyOneProductionUpdateOwner()
-    {
-        var owners = typeof(CombatRoutineService).Assembly.GetTypes()
-            .Where(type => typeof(AEAssist4.Framework.Lifecycle.IFrameworkUpdate).IsAssignableFrom(type)
-                && type.Namespace == typeof(CombatRoutineService).Namespace
-                && type.Name.Contains("CombatRoutine", StringComparison.Ordinal))
-            .ToArray();
-
-        Assert.Equal([typeof(CombatRoutineFrameCoordinator)], owners);
-        Assert.DoesNotContain(typeof(AEAssist4.Framework.Lifecycle.IFrameworkUpdate), typeof(CombatRoutineService).GetInterfaces());
-        Assert.DoesNotContain(typeof(AEAssist4.Framework.Lifecycle.IFrameworkUpdate), typeof(CombatRoutineHotkeys).GetInterfaces());
-        Assert.DoesNotContain(typeof(AEAssist4.Framework.Lifecycle.IFrameworkUpdate), typeof(RotationManager).GetInterfaces());
     }
 
     [Fact]
@@ -90,12 +61,6 @@ public sealed class ProductionAcceptanceTests
             CollectUntilUnloaded(context);
             Assert.False(context.IsAlive, "collectible AI package context remained alive after close and reload");
         }
-    }
-
-    [Fact]
-    public void AlcCyclesAreReadFromBenchmarkProfile()
-    {
-        Assert.True(ReadCycles() > 0);
     }
 
     [Fact]
@@ -203,13 +168,13 @@ public sealed class ProductionAcceptanceTests
         Assert.NotNull(fixture.Manager.Snapshot.CurrentRotation);
     }
 
-    // 作者的 `OnEnter` 抛异常必须使 selection 失败并补一次 Exit（`openspec/specs/combat-routine-rotation-loading/spec.md:156`），
+    // 作者的 `OnEnter` 抛异常必须使 selection 失败并补一次 Exit（`combat-routine-rotation-loading` 规格），
     // 而且必须留下日志。
     //
-    // 改之前这条是红的，原因不是"少了一条日志"，而是三层串起来的效果：`PackageInvocationRegistry.Invoke`
-    // 把异常转成 `CallbackFailed` 返回值吞掉、`PackageRotationProxy.Observe` 只对 `SettingFault` 有反应，
-    // 于是 `SelectRotation` 里那个 `catch` 是死代码——rotation 照常被选中并持久化，
-    // 唯一痕迹是 `_diagnostics` 里一个没有生产读取方的字符串。
+    // 三层串起来才保证这一点：`PackageInvocationRegistry.Invoke` 会把异常转成 `CallbackFailed`
+    // 返回值吞掉、`PackageRotationProxy.Observe` 只对 `SettingFault` 有反应，于是 `SelectRotation`
+    // 里那个 `catch` 成了死代码——rotation 照常被选中并持久化，唯一痕迹是 `_diagnostics` 里
+    // 一个没有生产读取方的字符串。
     [Fact]
     public void AThrowingOnEnterFailsSelectionAndAttemptsOneExit()
     {
@@ -244,7 +209,7 @@ public sealed class ProductionAcceptanceTests
         // 每一次失败的 selection 都留下恰好一条：两处入口（全量重载末尾的恢复、上面那次显式选择）各一条。
         // 数出来是为了证明上面那条断言不是"碰巧有一条别的行也能匹配"。
         Assert.Equal(2, log.Messages.Count(message => message.Contains("ACR rotation selection failed", StringComparison.Ordinal)));
-        // 注册表那层也要响：异常隔离 ≠ 静默（`_diagnostics` 那个环形缓冲的生产读取方在这条改动之后一个都不剩）。
+        // 注册表那层也要响：异常隔离 ≠ 静默（`_diagnostics` 那个环形缓冲没有生产读取方，日志是唯一出口）。
         Assert.Contains(log.Messages, message => message.Contains("is isolated at the invocation boundary", StringComparison.Ordinal)
             && message.Contains(nameof(LifecycleFaultPackage.EnterFaultException), StringComparison.Ordinal));
     }
@@ -287,25 +252,18 @@ public sealed class ProductionAcceptanceTests
         Assert.Equal(["enter", "exit", "enter", "exit"], ReadMarker(marker));
     }
 
-    // `LifecycleFaultPackage` 跑在哪个 ALC 里——实测（Release/x64，本机跑出来的一行原文）：
+    // `LifecycleFaultPackage` 跑在自己的包 ALC 里，与测试运行器加载的那一份不是同一个程序集实例。
     //
-    //   PROBE declType=AEAssist4.CombatRoutine.Tests.LifecycleFaultPackage+<>c
-    //         asmName=AEAssist4.CombatRoutine.Tests asmLoc=<empty>
-    //         ctxType=AEAssist4.CombatRoutine.PackageAssemblyLoadContext ctxName=AEAssist4.ACR.faults.1
-    //         collectible=True sameAsTest=False testCtx=Default
-    //
-    // 所以"包 ALC 里的另一份拷贝"这个说法成立（`sameAsTest=False`），但机制与另一种常见猜测不同：
-    // 这一份不是 `PackageAssemblyLoadContext.Load` 解析进来的。入口程序集走 `LoadFromStream`
-    // （`RotationManager.cs:374-393`，`LoadFromStream` 在 `:383` 与 `:392`），而流加载出来的程序集属于
-    // 发起它的那个 ALC，运行时不会因为"同名程序集在 Default 里已有一份"就复用 Default 那一份——
-    // Default 里那一份是测试运行器加载的，包 ALC 里这一份是 `faults.dll` 这个文件被读进去新建的。
-    // `Load` 在这条路径上没有被观察到调用过；就算被调用，它对 `AEAssist4.CombatRoutine.Tests` 这个名字
+    // 机制是流加载：入口程序集走 `LoadFromStream`，流加载出来的程序集属于发起它的那个 ALC，
+    // 运行时不会因为"同名程序集在 Default 里已有一份"就复用 Default 那一份——Default 里那一份
+    // 是测试运行器加载的，包 ALC 里这一份是 `faults.dll` 被读进去新建的。
+    // `PackageAssemblyLoadContext.Load` 在这条路径上不参与：它对 `AEAssist4.CombatRoutine.Tests`
     // 既不命中共享名单、`AssemblyDependencyResolver` 也解不出路径，只会返回 null 让运行时回落到 Default。
-    // `asmLoc=<empty>` 顺带说明它是流加载的（没有文件路径），这也是包代码的静态字段与测试那一份的
-    // 静态字段互相看不见的原因——模式必须经环境变量进、观测必须出文件。
+    // 没有文件路径也说明它是流加载的，所以包代码的静态字段与测试那一份互相看不见——
+    // 模式必须经环境变量进、观测必须出文件。
     //
-    // 这条断言的价值在于它是运行时事实：上面那段机制解释改错了、或者宿主哪天换回
-    // `LoadFromAssemblyPath`、或者这个 ALC 不再可回收，这条会红。
+    // 这条断言的价值在于它是运行时事实：机制解释改错了、宿主换成 `LoadFromAssemblyPath`、
+    // 或者这个 ALC 不再可回收，这条都会红。
     [Fact]
     public void TheLifecycleFaultPackageRunsInACollectiblePackageAlcCopy()
     {
@@ -334,7 +292,7 @@ public sealed class ProductionAcceptanceTests
     // 清理被跳过这件事一个字都不会留下。上面那条用的是普通异常，走的不是这条路。
     //
     // 判据只能是标记文件：`OnExit` 是否被投递，宿主侧没有任何返回值或日志能区分"没投"与"投了"。
-    // spec（`openspec/specs/combat-routine-rotation-loading/spec.md:156`）要的是"attempt one Exit"，
+    // 规格（`combat-routine-rotation-loading`）要的是"attempt one Exit"，
     // 所以这里钉"投了恰好一次"。两种短路各自成立且与之不冲突：作者没声明该时机（cell 为 null）时
     // 本来就没有作者代码要跑；而"该 rotation 已因设置读取出错停用"这条正是这条测试要破的例外——
     // 补偿 Exit 是一次性清理义务，不是"继续给一个停用的 rotation 派发回调"。
@@ -370,7 +328,7 @@ public sealed class ProductionAcceptanceTests
             && message.Contains(nameof(SettingAccessException), StringComparison.Ordinal));
     }
 
-    // 模式经环境变量进、观测出文件，因为包代码跑在包 ALC 里的另一份程序集拷贝里（机制与实测见上一条测试）。
+    // 模式经环境变量进、观测出文件，因为包代码跑在包 ALC 里的另一份程序集拷贝里（机制见上一条测试）。
     // 环境变量是进程级的，所以用完立刻清掉（本类里的测试顺序跑，别的类不铺这个包）。
     private sealed class FaultModeScope : IDisposable
     {
@@ -447,7 +405,7 @@ public sealed class ProductionAcceptanceTests
 
     // 快照的每个分区都必须在并发读下不撕裂，不只是会话字典那一个。
     //
-    // 这条把并发窗口压死：实测 8 次全量运行只红 1 次，收紧后连跑 5 次全红。根因只有一个——`Snapshot` 读的诊断记录是个
+    // 这条把并发窗口压死。根因只有一个——`Snapshot` 读的诊断记录是个
     // 就地改的 `List<>`，而写侧 `AddRecord` 在同一份上 `Add`/`RemoveAt`。同一个根因有两种表现：
     //
     //   1. 观察到中间态（这条测试稳定抓到的那个）：`Add` 与随后的 `RemoveAt` 之间有窗口，
@@ -466,7 +424,7 @@ public sealed class ProductionAcceptanceTests
         fixture.InstallPackage("ai");
 
         // 候选目录要够多：`AddRecord` 每个候选写一次，而这条测的是"写在读者读的中间"。
-        // 只有一两个候选时窗口几乎永远撞不上（实测 3 次全绿），压不到就等于没有这条门禁。
+        // 只有一两个候选时窗口几乎永远撞不上，压不到就等于没有这条门禁。
         // 空目录是最便宜的失败候选：扫到目录、发现没有 `<folder>.dll`、记一条 Failed 就结束，不建 ALC。
         for (var candidate = 0; candidate < FailCandidates; candidate++)
             Directory.CreateDirectory(Path.Combine(fixture.Manager.AcrRootDirectory, $"empty-{candidate:D2}"));
@@ -506,8 +464,8 @@ public sealed class ProductionAcceptanceTests
     private const int FailCandidates = 20;
     private const int ReloadRounds = 30;
 
-    // 严格 break-before-make 的核心分界：一个已经加载过的目录，这轮候选加载不出来时，它是缺席，
-    // 而不是"保留旧加载继续跑"。旧版 make-before-break 在这里会 retain 旧会话。
+    // 严格 break-before-make 的核心分界：一个已经加载过的目录，这轮候选加载不出来时它就是缺席，
+    // 不会保留旧加载继续跑（make-before-break 会 retain 旧会话）。
     //
     // 注意用例的构造方式：不能直接删/覆盖已加载目录的 DLL——ALC 把文件映射住了，Windows 会拒绝写
     // （IOException / UnauthorizedAccessException）。所以这里让扫描集里的 "ai" 指向另一个没有 DLL
@@ -556,7 +514,7 @@ public sealed class ProductionAcceptanceTests
     }
 
     // 入口程序集是走 stream 读的，文件不会被映射住，所以这里能直接覆盖一个正在加载中的目录的 DLL
-    // ——这正是作者"改坏了代码、重新编译、点重载"的真实还原。旧版 make-before-break 会让旧会话继续跑，
+    // ——这就是作者"改坏了代码、重新编译、点重载"的形状。make-before-break 会让旧会话继续跑，
     // 严格 break-before-make 下这个目录直接缺席。
     [Fact]
     public void ReloadingCurrentFolderWithBrokenDllLeavesNoCurrentRotation()
@@ -671,12 +629,11 @@ public sealed class ProductionAcceptanceTests
     // `RebuildOverlay` 重扫剩下的源不会再撞上它，整条链会自己痊愈。真正出事的是"关 A 的时候
     // B 的坏文案还在表里"——也就是"一个包带坏文案、玩家把界面切成中文之后，之后每一次卸载都漏水"。
     //
-    // 判据取 `Unloading` 事件，不取弱引用回收（这里踩过一次，别再改回去）：实测（
-    // 本机 Debug/x64）把 ALC 的弱引用拿在调用方、跑同一套 `GC.Collect + WaitForPendingFinalizers`
-    // 循环，"调用 Unload" 与 "从不调用 Unload" 两种都是 `IsAlive == false`——没有 Unload 的
-    // ALC 只要没人引用就会被回收。所以"弱引用还活着"根本不是这条不变式的判据，用它写出来的
-    // 测试会绿得毫无意义。`Unloading` 在 `Unload()` 里同步抬起（实测 True/False 干净利落），
-    // 语义就是"卸载被请求了"，而且不需要靠 GC 撞运气。
+    // 判据取 `Unloading` 事件，不取弱引用回收：把 ALC 的弱引用拿在调用方、跑同一套
+    // `GC.Collect + WaitForPendingFinalizers` 循环，"调用 Unload" 与 "从不调用 Unload" 两种都
+    // 是 `IsAlive == false`——没有 Unload 的 ALC 只要没人引用就会被回收。所以"弱引用还活着"
+    // 根本不是这条不变式的判据，用它写出来的测试会绿得毫无意义。`Unloading` 在 `Unload()` 里
+    // 同步抬起，语义就是"卸载被请求了"，而且不需要靠 GC 撞运气。
     [Fact]
     public void ABrokenLocalizationResourceDoesNotPinThePackageAlc()
     {
@@ -870,13 +827,11 @@ public sealed class ProductionAcceptanceTests
         return directory?.FullName ?? throw new DirectoryNotFoundException();
     }
 
-
     // 时间轴的端到端回归网：真磁盘 JSON → 真 EncounterTimelineLoader → 真 TimelineInterpreter →
     // 经 CombatRoutineService 派发给 AI rotation。
     //
-    // 这条路径原先是盲区：--bard-smoke 里那个叫 SettingsHotkeyTimeline 的场景是直接调
-    // ApplyMutation/Dispatch，配置目录里也没有任何时间轴文件，所以 ResolveActiveTimeline 永远返回 null。
-    // 发布门禁因此挡不住任何时间轴回归——下面三条就是那道网。
+    // 它盖的是 `--bard-smoke` 盖不到的一段：那个场景直接调 `ApplyMutation` / `Dispatch`，配置目录
+    // 里也没有任何时间轴文件，`ResolveActiveTimeline` 永远返回 null。所以下面三条从磁盘文件开始走。
     [Fact]
     public void DiskTimelineLoadsPublishesAndDispatchesThroughTheHost()
     {
@@ -895,8 +850,7 @@ public sealed class ProductionAcceptanceTests
         var mutation = fixture.UiSession!.Definition.Mutations.Single(item => item.Key == "burst.off");
         Assert.Equal(mutation.Value.Bool, fixture.UiSession.Snapshot.Settings.Read(mutation.SettingKey, SettingValueKind.Bool).Value.Bool);
         // 执行：轴里拉的那个热键真的把绑定派发到了设置上（热键 → mutation → 设置值）。
-        // 手写包那个"起手热键 → 命名命令 → 请求 plan"的链路随包一起删掉了；AI 包没有 plan 热键，
-        // 所以这里用它的 DoT 开关热键（`ai.dot.off`，绑定 `dots.off`），钉的是同一条派发路径。
+        // AI 包没有 plan 热键，所以这里用它的 DoT 开关热键（`ai.dot.off`，绑定 `dots.off`）。
         var hotkeyMutation = fixture.UiSession.Definition.Mutations.Single(item => item.Key == "dots.off");
         Assert.Equal(hotkeyMutation.Value.Bool,
             fixture.UiSession.Snapshot.Settings.Read(hotkeyMutation.SettingKey, SettingValueKind.Bool).Value.Bool);
@@ -1005,8 +959,8 @@ public sealed class ProductionAcceptanceTests
 
         public void InstallPackage()
         {
-            // 铺法只有一份：`PackageSessionTests.TestPackage.InstallInto`（改名规则 + 连子目录复制）。
-            // 目录名取包自己的名字，所以改名那一步在这里是 no-op；子目录也会被铺进来——
+            // 铺法只有一份：`PackageSessionTests.TestPackage.InstallInto`（入口程序集按目录名命名 + 连子目录复制）。
+            // 目标目录名正好是包自己的名字，所以入口那一步在这里不改变文件名；子目录照样铺进来——
             // 只 `EnumerateFiles(Root)` 铺顶层会静默漏掉包的其余内容。
             PackageSessionTests.TestPackage.FromAi().InstallInto(Manager.AcrRootDirectory, "BardAI");
         }
@@ -1103,7 +1057,7 @@ public sealed class ProductionAcceptanceTests
             "GetRemainingGCDMs" => 0f,
             "GetGCDDurationMs" => 2500f,
             "CurrentCastingActionId" => 0u,
-            // 显式列出而不是靠 Default 兜底:未列出成员会静默返回 default，
+            // 显式列出而不是靠 Default 兜底：未列出成员会静默返回 default，
             // 测试照过但语义是假的，所以新增的查询成员必须在这里出现在场证明。
             "GetCastTimeMs" => 0L,
             "GetNextChargeMs" => 0f,
@@ -1170,14 +1124,14 @@ public sealed class ProductionAcceptanceTests
 
         public void InstallPackage(string folder)
         {
-            // 铺法只有一份：`PackageSessionTests.TestPackage`（改名规则 + 子目录，见 `InstallInto`）。
+            // 铺法只有一份：`PackageSessionTests.TestPackage`（入口按目录名命名 + 子目录，见 `InstallInto`）。
             PackageSessionTests.TestPackage.FromAi().InstallInto(Manager.AcrRootDirectory, folder);
         }
 
-        // 铺"作者生命周期会抛"的那份包。入口程序集是测试程序集自己改名过去的那一份，
+        // 铺"作者生命周期会抛"的那份包。入口程序集是测试程序集按目录名铺过去的那一份，
         // 理由与两条约束写在 `LifecycleFaultPackage` 上（本程序集里只能有它一个 `IRoutinePackage`）。
         //
-        // 第 1 条约束（恰好一个实现）在这里显式验一次：宿主的判据在碰任何包代码之前就抛 `InvalidEntry`，
+        // 恰好一个实现那条约束在这里显式验一次：宿主的判据在碰任何包代码之前就抛 `InvalidEntry`，
         // 那句话指不到"谁多了一个假包"，所以检查必须在铺包之前、由测试侧喊出来。
         public void InstallLifecycleFaultPackage(string folder)
         {

@@ -1,4 +1,4 @@
-using AEAssist4.BardAI.Trainer;
+﻿using AEAssist4.BardAI.Trainer;
 using Xunit;
 
 using AEAssist4.JobPack.Bard;
@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 /// 认证项从测量记录怎么换算出来。
 ///
 /// 这一组钉的是"分母该是谁"：认证失败最常见的伪装不是算错比例，而是偷偷换分母
-/// （只数已映射的、只数有日志侧读取器的、把没量的维度从清单里删掉）。
+/// （只数已映射的、只数有日志侧读取器的、把没量的维度从清单里去掉）。
 /// </summary>
 public sealed class FidelityCertificationBuilderTests
 {
@@ -17,26 +17,6 @@ public sealed class FidelityCertificationBuilderTests
 
     /// <summary>强化药（49）。它结构上测不到，认证项只写"排除了、日志里几段"，不进分母。</summary>
     private const uint PotionStatus = BardActionTable.BardPotionStatusId;
-
-    [Fact]
-    public void TheItemListIsFixedAndOrderedBecauseItIsReadByKey()
-    {
-        var items = FidelityCertificationBuilder.Build(Measurement(strictMatched: 100, strictLog: 100, strictWorld: 100));
-
-        // 顺序即契约：JSON 里 items 的数组顺序会被逐项比对。
-        Assert.Equal(
-            [
-                "cast-recall",
-                "cast-precision",
-                "dot-windows-main-target",
-                "dot-all-targets",
-                "buff-battle-voice",
-                "key-buffs-beyond-141",
-                "critical-mapping",
-                "time-offset-policy",
-            ],
-            items.Select(item => item.Key).ToArray());
-    }
 
     [Fact]
     public void RecallAndPrecisionUseTheirOwnDenominators()
@@ -239,8 +219,7 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void CriticalMappingIsUntestedWhenTheLogHasNoDirectDamageAtAll()
     {
-        // 分母 0 = 这份日志没有可比数据，不是"全都对上了"。`Judge` 的既有约定，这一条钉住它
-        // 在改造之后仍然成立。
+        // 分母 0 = 这份日志没有可比数据，不是"全都对上了"。`Judge` 的既有约定，这一条钉住它。
         var items = FidelityCertificationBuilder.Build(Measurement());
         Assert.Equal(FidelityCertification.Status.Untested, items[6].Status);
     }

@@ -1,10 +1,10 @@
 namespace AEAssist4.BardAI.Trainer.Genome;
 
 /// <summary>
-/// 一项基因：一组同族的策略数据维度（design §4 的一行）。
+/// 一项基因：一组同族的策略数据维度，报告里一项基因占一行。
 ///
 /// <para>
-/// 基因自身不带搜索语义，只负责把它们归族并记账：本族有几维、几维今天有消费者、几维还待接线。
+/// 基因自身不带搜索语义，只负责把它们归族并记账：本族有几维、几维今天有消费者、几维还未接线。
 /// 搜索器只认 <see cref="SearchableDimensions"/>，这是「不搜不生效的数」在数据面上的落点。
 /// </para>
 /// </summary>
@@ -13,7 +13,7 @@ internal sealed class StrategyGene
     /// <summary>造一项基因。</summary>
     /// <param name="kind">六项之一。</param>
     /// <param name="name">报告用的短名（英文小写 kebab）。</param>
-    /// <param name="declared">design §4 里这一行声明的口径（英文一句话，避免与 i18n 规则冲突）。</param>
+    /// <param name="declared">这一族声明的口径（英文一句话，避免与 i18n 规则冲突）。</param>
     /// <param name="dimensions">本族的维度，顺序即报告顺序。</param>
     public StrategyGene(
         StrategyGeneKind kind,
@@ -34,7 +34,7 @@ internal sealed class StrategyGene
     /// <summary>报告用的短名：<c>song-axis</c> / <c>burst-axis</c> / <c>dot-policy</c> …</summary>
     public string Name { get; }
 
-    /// <summary>design §4 里这一行声明的口径。</summary>
+    /// <summary>这一族声明的口径。</summary>
     public string Declared { get; }
 
     /// <summary>本族的全部维度，顺序即报告与穷举顺序。</summary>
@@ -51,7 +51,7 @@ internal sealed class StrategyGene
     /// <summary>本族是否已经有可写点：false 表示整族都是 pending。</summary>
     public bool HasConsumer => Dimensions.Any(d => d.Searchable);
 
-    /// <summary>一行的右列：本族维度账目（几维声明、几维可搜、几维待接线）。</summary>
+    /// <summary>一行的右列：本族维度账目（几维声明、几维可搜、几维未接线）。</summary>
     public string Summary() =>
         $"declared={Dimensions.Count} searchable={SearchableDimensions.Count} pending={PendingDimensions.Count}";
 }

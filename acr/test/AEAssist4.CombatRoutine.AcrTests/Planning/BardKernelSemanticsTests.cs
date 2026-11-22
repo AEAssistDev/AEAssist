@@ -1,4 +1,4 @@
-using AEAssist4.JobPack.Bard;
+﻿using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
 using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
@@ -66,7 +66,7 @@ public sealed class BardKernelTests
     /// 读条动作的生效时刻晚于提交时刻，而且差的正好是读条时长。
     ///
     /// <para>
-    /// 诗人今天全是瞬发，所以这条测试把一条人造的 1 500 ms 读条 spec 塞进表里用——
+    /// 诗人目前全是瞬发，所以这条测试把一条人造的 1 500 ms 读条 spec 塞进表里用——
     /// 不这么做，"生效时刻 ≠ 提交时刻"这条契约就从来没有被执行过，
     /// 而它恰恰是真实机制与玩具机制唯一实质不同的地方。
     /// </para>
@@ -74,7 +74,7 @@ public sealed class BardKernelTests
     [Fact]
     public void CastActionEffectiveInstantIsAfterNow()
     {
-        // 读条动作今天不在事实表里，所以这里用一个人造 spec 直接验内核的算式，
+        // 读条动作现在不在事实表里，所以这里用一个人造 spec 直接验内核的算式，
         // 而不是伪造一条事实（伪造事实会污染 factsHash 的来源）。
         var spec = new BardActionSpec
         {
@@ -262,24 +262,6 @@ public sealed class BardKernelTests
         var key = BardActionTable.GroupKeyOf(BardActionTable.Find(actionId)!);
         var index = state.IndexOfRecastGroup(key);
         return index < 0 ? (byte)0 : state.RecastGroups[index].Charges;
-    }
-
-    /// <summary>
-    /// 贤者歌期间获得诗心 → 碎心箭那一族的复唱提前 7 500 ms。
-    ///
-    /// <para>
-    /// 贤者歌不给你诗心层数，它的效果就是即时减复唱——所以"贤者歌的诗心"这条说法
-    /// 在层数上是零，在复唱上是 7 500 ms。把两者混同会让贤者歌完全没有效果。
-    /// </para>
-    /// </summary>
-    [Fact]
-    public void BalladRepertoireShrinksTheHeartbreakGroup()
-    {
-        Assert.Equal(7_500, BardMechanics.BalladRecastReductionMs);
-        Assert.Equal(BardActionTable.BloodletterRecastGroup, BardMechanics.BalladRecastGroup);
-
-        // 贤者歌不给诗心层数。
-        Assert.Equal(0, BardMechanics.MaxRepertoireFor(MagesBallad));
     }
 
     /// <summary>

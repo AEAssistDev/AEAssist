@@ -78,7 +78,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 ## 数据集丢了怎么重建
 
-`artifacts/` 不进 git，所以「参考集没了」是常态，不是事故。重建**必须用原始榜单快照**，不要重新取榜：榜单每天都在变，重取会让你起来的那套基线悄悄漂移。三处现成的快照足够把 20 份原样复原：
+`artifacts/` 不进 git，所以「参考集没了」是常态，不是事故。重建**必须用原始榜单快照**，不要重新取榜：榜单每天都在变，重取会让你起来的那套基线悄悄变了。三处现成的快照足够把 20 份原样复原：
 
 1. `artifacts/fflogs-heldout/_work/rankings-<enc>-raw.json`：每行带 `report.code`、`report.fightID`、玩家名与服务器——它就是当初取榜那次的原样；
 2. `artifacts/fflogs-heldout/_work/selection.json` 的 `skipped[]`：`reason: "dev-report"` 的条目就是开发集报告的原名单（连 `pos` 都在）；
@@ -140,11 +140,10 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 | 门 | 命令 / 判据 | 失败了说明 |
 |---|---|---|
 | 构建 | `dotnet build AEAssist4.sln -c Release` | 跨层引用或生成物断了 |
-| 测试 | `dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64`（+ 分析器工程） | 契约面、调度、场景或五张文档网退化 |
+| 测试 | `dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64` | 契约面、调度或场景退化 |
 | 行为门 | `--ai-run` 六阶段全过（正常循环 / 关爆发 / 关 DoT / 禁用清单 / 热键定时抑制恢复 / 倒计时开怪） | 有阶段出不了手，或开怪前就开了爆发 |
 | 恢复门 | `death-recovery` 全格通过，失败格退出码 1 | 死亡/复活后的相位恢复坏了 |
 | 分配门 | Benchmark `B/frame`：超基线（相对 +20% 且绝对 +0.05）即退出 1 | 热路径多了分配 |
-| 文档网 | `DocsNets` 五条（引用 / 术语 / 规格语言 / 类型清单 / 目录导航） | 代码改了、文档没改 |
 
 - 项目默认使用 `x64`，门禁命令也显式指定该平台。使用 `--no-build` 时，测试产物位于 `bin/x64/Release`。
 - **`--ai-run` 必须用 `Output/Release/` 的 DLL**：`Output/Debug/` 下的同名件可能是一份旧构建，跑它等于验一个没构建的版本。
@@ -189,8 +188,8 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 | 3 | `artifacts/gate-run.ps1 -Tier quick` | 全绿 |
 | 4 | 改决策面时补 `bard-baseline.ps1 -Diff` | 轨迹逐位相同 |
 | 5 | 需要读数就现取：`eval --suite=selection`、`eval scenario --paired`、`fidelity`、`death-recovery` | 判决看逐副本配对 `Δ` 的中位与符号检验，单次 level 差只作诊断 |
-| 6 | 碰了热路径跑 `-Tier full`；发布走 release-baseline 七步 | Benchmark 逐档达标 |
-| 7 | 同一次变更里改受影响的 `AGENTS.md` 与 `docs/` | `DocsNets` 五条绿 |
+| 6 | 碰了热路径跑 `-Tier full`；发布按 release-baseline 的门禁顺序跑 | Benchmark 逐档达标 |
+| 7 | 同一次变更里改受影响的 `AGENTS.md` 与 `docs/` | 构建与测试绿 |
 
 写进文档的读数必须带命令、日期、本机与场次；不写无出处的判断，不写演化史，不把同一读数抄两处。
 
@@ -236,7 +235,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 | 阶段 | 必须改 | 可以原样用 |
 |---|---|---|
 | S0 定职责 | 排班项与参数集的切法（哪些时刻进 `SchedulePlan`、哪些数值进 `BardPolicyParameters`）；「安全层是改判」的那条要重新点出本职业的改判点 | 一条判据只归一层；收益算术不可训；玩家意图与协议不学 |
-| S1 世界 | 新建职业包：写 `<Job>GaugeModel`——字段会不会随时间自己变决定 `TimeScope` 取 `None` 还是 `Timers`（今天只有诗人取 `Timers`）；实现 `IJobPack`/`IJobWorld`/`IJobClient`，由 `JobPackCatalog` 扫描注册（不再有 `SimulatedGaugeRegistry`）；动作表作 `SimulatedActionSpec` 声明；Simulator 场景 | 世界机制与门禁结构；`Facts.g.cs` 只由 Codegen 生成 |
+| S1 世界 | 新建职业包：写 `<Job>GaugeModel`——字段会不会随时间自己变决定 `TimeScope` 取 `None` 还是 `Timers`（今天只有诗人取 `Timers`）；实现 `IJobPack`/`IJobWorld`/`IJobClient`，由 `JobPackCatalog` 扫描注册；动作表作 `SimulatedActionSpec` 声明；Simulator 场景 | 世界机制与门禁结构；`Facts.g.cs` 只由 Codegen 生成 |
 | S2 外部事实 | `JobProfile` 的 `JobStatusIds` / `JobActionIds` 两个 DTO 是诗人专属字段，必须改；`profiles/<job>.json` 新起一份 | `data ingest` / `data reference` / `data axes` / `data audit` 与职业无关；`--generated-on=` 显式、缺失带 `reason` |
 | S3 尺子 | `FidelityProfile` 传空的 DoT 集合（全零分母），认证的 DoT 维度走 `NOT-APPLICABLE` 而不是删掉；`EpisodeScenario` 的 `DotBlocked` 换成本职业的对应锁；`Selection` 五场重排，**保住「一场自由 + 数场被锁」的结构**；KPI 的 Dot 段与「五条原则」按本职业的 xivanalysis 模块重取 | 目标函数形式、判定口径（配对 `Δ` + 符号检验）、评估永不扰动、队友统一、`eval` 默认不设门 |
 | S4 策略数据 | 本职业的排班项与参数集；策略提供者的注入点 | 候选由约束集生成；`IPolicyProvider` 的接口形状；留出集永不参与选优 |
@@ -256,11 +255,10 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 
 ```powershell
 dotnet build AEAssist4.sln -c Release                          # 1) 整体构建（ACR 包只由这一步产出）
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64   # 2) 测试（含五张文档网）
-dotnet test test/AEAssist4.Analyzers.Tests -c Release -p:Platform=x64       # 3) 分析器 behavioral
-dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run            # 4) 六阶段行为门
-dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks   # 5) 分配门
-openspec validate --all --strict                               # 6) 规格校验（本地手工）
+dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64   # 2) 测试
+dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run            # 3) 六阶段行为门
+dotnet run --project test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks   # 4) 分配门
+openspec validate --all --strict                               # 5) 规格校验（本地手工）
 
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --allow-research   # 单副本读数
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval --suite=selection --allow-research

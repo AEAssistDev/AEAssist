@@ -120,9 +120,8 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(1, publisher.Diagnostics.SkippedNoPlayer);
     }
 
-    // 时间真的走到能让 GCD 周期号前进。这是阶段 0 留下的那条断言（以前时间冻结、GCD 读数是常量，
-    // 周期号恒为 0），现在它顺带成了"GCD 真的会转"的断言：读数由复唱组派生，所以 GCD 必须真的打出去、
-    // 真的走到复唱结束——读数是常量的话周期号照样上不去。接线与 `CombatRoutineService.cs:138-147` 一致：
+    // 时间真的走到能让 GCD 周期号前进。读数由复唱组派生，所以 GCD 必须真的打出去、
+    // 真的走到复唱结束——读数是常量的话周期号照样上不去。接线与 `CombatRoutineService` 一致：
     // 帧给时刻、`IMemApiAction` 给 GCD 读数。
     [Fact]
     public void AdvancedTimeActuallyMovesTheGcdCycleTracker()
@@ -410,9 +409,9 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2_500f, world.GetGCDDurationMs());
     }
 
-    // 复唱条攒满之后再打：下一发的间隔必须还是一整格。旧实现在"条满 + 速度变了"时会留下
-    // `旧Total − 新perCharge` 的已过去量，于是下一发提前——实测在军神加速 2 层→4 层处出现过 1900ms
-    // （2100 − 200）的 GCD 间隔，`--ai-run` 的 2100..2700 断言会红。
+    // 复唱条攒满之后再打：下一发的间隔必须还是一整格。若拿 `旧Total − 新perCharge` 当已过去量，
+    // 下一发就会提前——军神加速 2 层→4 层处会出现 1900ms（2100 − 200）的 GCD 间隔，
+    // `--ai-run` 的 2100..2700 断言会红。
     [Fact]
     public void GcdCastAfterAFullRecastStillTakesOneWholeGcd()
     {
@@ -894,8 +893,8 @@ public sealed class SimulatedCombatWorldTests
         Assert.False(OwnsStatus(world, PlayerObjectId, 128));
     }
 
-    // 鹰眼按真概率采样（35%），不再走"每第 3 次"的确定性节拍：R1.2 把那条网格换成了
-    // `SimulatedProcSampler` 的独立伯努利，键是 `(seed, HawksEye, 绝对时刻, 这个动作自己的第几次提交)`
+    // 鹰眼按真概率采样（35%），不是"每第 3 次"的确定性节拍：`SimulatedProcSampler` 给独立伯努利，
+    // 键是 `(seed, HawksEye, 绝对时刻, 这个动作自己的第几次提交)`
     // —— 计的是这个动作自己的提交次数，不是全局命中数（爆发里插进来的 oGCD 不该把它推迟）。
     //
     // 三条断言各防一种退化：
@@ -936,7 +935,7 @@ public sealed class SimulatedCombatWorldTests
         {
             if (granted[use])
                 hits++;
-            // 旧的确定性节拍是"每第 3 次成功提交"（1 起算），第一发必不挂。
+            // 确定性节拍是"每第 3 次成功提交"（1 起算），第一发必不挂。
             if (granted[use] != ((use + 1) % 3 == 0))
                 matchesEveryThird = false;
         }
@@ -1349,7 +1348,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(TimeSpan.Zero, world.GetRecastTime(999));
         Assert.Null(world.RecastGroup(999));
         Assert.Equal(0f, world.GetActionRange(999));
-        // 两个"还要多久"报正无穷而不是 0：0 会被读成"现在就能按"，那正是本变更要修掉的毛病。
+        // 两个"还要多久"报正无穷而不是 0：0 会被读成"现在就能按"。
         Assert.True(float.IsPositiveInfinity(world.GetCooldownMs(999)));
         Assert.True(float.IsPositiveInfinity(world.GetNextChargeMs(999)));
 
@@ -1458,8 +1457,7 @@ public sealed class SimulatedCombatWorldTests
 
     // 共享药 spec（`BardActionTable.BardPotion`）把四个建模值真的带进世界：
     // 1500ms 动画锁、状态 49「强化药」挂自己 30 秒、×1.10 定时增伤（`BardDamageModifiers` 里那一行）、
-    // 复唱 270 秒（HQ 口径，不是 `ItemRecastMs` 的 30 秒占位）。数据依据见 spec 那段注释与
-    // `artifacts/reports/potion-runway.md` §10。
+    // 复唱 270 秒（HQ 口径，不是 `ItemRecastMs` 的 30 秒占位）。数据依据见 spec 那段注释。
     [Fact]
     public void TheSharedPotionSpecLocksBuffsAndRecastsPerTheHqModel()
     {
@@ -1918,8 +1916,8 @@ public sealed class SimulatedCombatWorldTests
 
     // 真机整场开不出歌的形状：歌是射程 0 的自身技，一旦被当成"对敌技"指向敌人，
     // 游戏对 GetActionInRangeOrLoS 回 566（OutOfRange）。模拟器若把歌的射程也声明成 0、
-    // 并且目标真的落在远处敌人上，就必须报同一个码；反过来 A′ 之后目录声明 Self，
-    // 目标被锁定到玩家（距离 0），同一条歌必须是 Ok。用内联声明的 range-0 spec
+    // 并且目标真的落在远处敌人上，就必须报同一个码；反过来目录把歌声明成自身技、
+    // 目标锁定到玩家（距离 0），同一条歌必须是 Ok。用内联声明的 range-0 spec
     // 钉死世界侧这条判据（不进 BardDefaults，不动技能表哈希），与目录侧的
     // RealSongCatalogEntryLocksDeclaredTargetToSelf / SongTargetDeclarationAgreesWithFactsTable
     // 合起来就是"真机无歌、模拟器照开"这条根因的两端。

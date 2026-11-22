@@ -30,7 +30,6 @@ public enum TimelineParallelMode : byte
 
 /// <summary>并行节点：所有子分支同时推进。</summary>
 public sealed record TimelineParallelNode(
-    // 完成策略。
     TimelineParallelMode Mode,
     // 子节点数组（不能为空）。
     TimelineNode[] Children) : TimelineNode;
@@ -44,7 +43,6 @@ public sealed record TimelineLoopNode(
 
 /// <summary>等待节点：阻塞直到条件为真。这是"边沿语义"的唯一来源——等到第一次为真。</summary>
 public sealed record TimelineWaitNode(
-    // 等待的条件。
     TimelineCondition Condition) : TimelineNode;
 
 /// <summary>延迟节点：阻塞到进入该节点之后经过指定毫秒。时间取自帧时钟，不用真实时钟。</summary>
@@ -61,7 +59,6 @@ public sealed record TimelineActionNode(
 public sealed record TimelineVariableDefinition(
     // 变量名（同一份发布内唯一）。
     string Name,
-    // 值种类。
     TimelineValueKind Kind,
     // 默认值；种类必须与 Kind 一致。
     TimelineValue DefaultValue);
@@ -72,7 +69,6 @@ public sealed record TimelinePublication(
     PackageSessionKey OwnerSessionKey,
     // 树的根节点；只有 schedule 的文档用空 sequence。
     TimelineNode Root,
-    // 变量声明数组。
     TimelineVariableDefinition[] Variables,
     // 统一文档的 schedule 段；纯触发器文档为 null。
     TimelineSchedule? Schedule = null);

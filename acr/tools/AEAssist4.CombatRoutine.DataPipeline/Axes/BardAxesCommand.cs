@@ -11,7 +11,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Axes;
 public static class BardAxesCommand
 {
     private const string DefaultCorpus = "artifacts/fflogs";
-    // 宿主轴文件随构建期复制进输出的 `host-fixtures/`；不再指向宿主源码目录。
+    // 宿主轴文件随构建期复制进输出的 `host-fixtures/`，不读宿主源码目录。
     private static string DefaultSchedules => Path.Combine(AppContext.BaseDirectory, "host-fixtures", "Schedules");
     private const string DefaultOut = "artifacts/reports/axes";
     private const string SummarySchema = "brd-axes-summary-v1";

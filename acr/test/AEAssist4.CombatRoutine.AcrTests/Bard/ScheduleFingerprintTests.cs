@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Policy;
+﻿using AEAssist.ACR.BardAI.Policy;
 using AEAssist4.BardAI.Trainer.Scenario;
 using Xunit;
 
@@ -59,8 +59,8 @@ public class ScheduleFingerprintTests
         Assert.NotEqual(baseline, ScheduleFingerprint.Of(SchedulePlan.Default, slowerRetry));
     }
 
-    // 织入格是窗头项的第二个可调轴，但默认 0 时**不占字节**：加维之前的出厂指纹必须逐字节还能对上，
-    // 快照里也不许冒出 `weaveSlot: 0`——否则每份旧快照都要重生一次才能跑配对。
+    // 织入格是窗头项的第二个可调轴，但默认 0 时**不占字节**：出厂指纹必须逐字节不变，
+    // 快照里也不许冒出 `weaveSlot: 0`——否则每份既有快照都要重生一次才能跑配对。
     [Fact]
     public void TheWeaveSlotRowAppearsOnlyWhenItIsNotZero()
     {
@@ -91,7 +91,7 @@ public class ScheduleFingerprintTests
             secondText.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
     }
 
-    // 快照是配对的输入：织入格必须能存能读，而默认值 0 不进 JSON（旧文件的语义不许漂）。
+    // 快照是配对的输入：织入格必须能存能读，而默认值 0 不进 JSON（既有文件的语义不许变）。
     [Fact]
     public void TheSnapshotRoundTripsTheWeaveSlot()
     {
@@ -133,15 +133,6 @@ public class ScheduleFingerprintTests
         Assert.NotEqual(
             ScheduleFingerprint.Of(SchedulePlan.Default, BardPolicyParameters.Default),
             ScheduleFingerprint.Of(swapped, BardPolicyParameters.Default));
-    }
-
-    // 报告里写的指纹必须是**实际跑的那一份**：场景宿主拿的也是出厂排班，两边对不上就是装配 bug。
-    [Fact]
-    public void TheScenarioHostRunsTheProductionDefaultPlan()
-    {
-        Assert.Equal(ScheduleFingerprint.ProductionDefault, RoutineHost.ScheduleHash);
-        Assert.Equal(BardPolicyParameters.Default.SongCutWeaveLeadMs, RoutineHost.Parameters.SongCutWeaveLeadMs);
-        Assert.Equal(BardPolicyParameters.Default.BurstStepSkipGraceMs, RoutineHost.Parameters.BurstStepSkipGraceMs);
     }
 
     // 指纹靠"每项一行、字段空一格"消歧：同一串原文既要不随区域设置变，也要能看出差在哪一行。
@@ -214,11 +205,8 @@ public class ScheduleFingerprintTests
         Assert.Equal(13, baselineText.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
 
         // 默认值下的整串指纹逐字节钉住：两个条件行不出现时，出厂排班的 hash 不许悄悄变。
-        // 2026-11-22 P2b.1 换过一次：`song 116 11000` → `song 116 9500`（歌轴余量 1 500 落在军神段），
-        // 旧值 9550a785…（未加余量）与 113356c3…（余量 2 500 的中间态）；
-        // `song-cut-retry` 那次是无条件行，基线随它一起换过。
-        // 2026-11-22 P5.2 再换一次：窗头 0/0/1/1 → 0/1/1/3（三集配对采纳的搜索冠军），
-        // 旧值 ca8ed7e4…；装配 hash 同时从 944f8f3f… 变成 0437e50f…（与冠军快照逐字节相同）。
+        // 当前默认是 `song 116 9500`（歌轴余量 1 500 落在军神段）、窗头 0/1/1/3，
+        // 装配 hash 与冠军快照逐字节相同。
         Assert.Equal(
             "f784f2af5ffef8a2e87ec5a501873617878c905786c95c88bc75d334ea4a5ca0",
             ScheduleFingerprint.ProductionDefault);

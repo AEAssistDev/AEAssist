@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 逐决策点的后悔值账本：收集、按桶聚合、按 regret 排序，并守住 <c>best ≥ greedy − ε</c> 这条门。
+/// 逐决策点的后悔值 ledger：收集、按桶聚合、按 regret 排序，并守住 <c>best ≥ greedy − ε</c> 这条门。
 ///
 /// <para>
 /// 排序一律带显式 tie-breaker（regret 降序 → 时刻升序 → 桶键序 → 动作 id），所以同一份输入
@@ -19,7 +19,7 @@ internal sealed class PriorityRegretLedger
 
     private readonly List<PriorityRegretEntry> _entries = [];
 
-    /// <summary>账本里的全部决策点（按记录顺序）。</summary>
+    /// <summary>ledger 里的全部决策点（按记录顺序）。</summary>
     public IReadOnlyList<PriorityRegretEntry> Entries => _entries;
 
     /// <summary>决策点条数（含不可评的那些）。</summary>
@@ -31,7 +31,7 @@ internal sealed class PriorityRegretLedger
     /// <summary>没有可比基线的条数（贪心没出手 / 贪心动作不可评）。</summary>
     public int UnscoredCount => _entries.Count - ScoredCount;
 
-    /// <summary>账本是否为空（空的时候报告不渲染这一节，默认档的 md 因此逐字节不变）。</summary>
+    /// <summary>ledger 是否为空（空的时候报告不渲染这一节，默认档的 md 因此逐字节不变）。</summary>
     public bool IsEmpty => _entries.Count == 0;
 
     /// <summary>记一个决策点。</summary>

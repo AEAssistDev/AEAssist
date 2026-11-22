@@ -8,12 +8,11 @@ namespace AEAssist4.Framework.Services;
 
 // 框架线程调度器：把工作投递到框架线程，并在每帧排空。
 //
-// 这里刻意**不是** SynchronizationContext，也刻意**不安装**成当前线程的上下文。
-// 之前的写法把自己装成 ambient context，于是所有裸 await 的续体都被捕获回这个队列；
-// 而队列只在每帧由 App.OnFrameworkUpdate 排空——一旦框架线程上有同步等待
-// （ACR 热重载的 GetAwaiter().GetResult() 就是），排空线程正卡在等待里，死锁。
-// 那条路走不通，所以现在回到最朴素的形态：想回框架线程就显式调 Post 或
-// SwitchToFrameworkThread，await 一律不捕获（CA2007 强制）。
+// 这里刻意**不是** SynchronizationContext，也刻意**不安装**成当前线程的上下文：
+// 那样所有裸 await 的续体都会被捕获回这个队列，而队列只在每帧由 App.OnFrameworkUpdate 排空——
+// 一旦框架线程上有同步等待（ACR 热重载的 GetAwaiter().GetResult() 就是），排空线程正卡在等待里，
+// 死锁。所以只有最朴素的形态：想回框架线程就显式调 Post 或 SwitchToFrameworkThread，
+// await 一律不捕获（CA2007 强制）。
 [Service]
 public sealed class FrameworkDispatcher : IFrameworkUpdate
 {

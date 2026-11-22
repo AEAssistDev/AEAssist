@@ -87,7 +87,7 @@ public class BardSchedulerBurstHeadHoldTests
     //
     // 两道门对同一发动作给出相反结论：扣留说"等窗头交齐再续"，安全层说"再晚就断"。
     // 后者是硬事实，必须赢——否则候选门会把它剔出域，而安全层的改判只在域里找它，
-    // 找不到就静默退回收益排序（B1：reference 集 3/20 副本 dot-uptime 掉到 0.95 以下）。
+    // 找不到就静默退回收益排序，两条 DoT 一起掉。
     [Fact]
     public void TheSafetyLayerReleasesTheHoldForTheActionItWants()
     {

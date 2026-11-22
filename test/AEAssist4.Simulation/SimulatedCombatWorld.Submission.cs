@@ -148,7 +148,7 @@ public sealed partial class SimulatedCombatWorld
     // 所以按它门控不是在编数据——"等级不够"这条分支用的是真输入，不是为凑一条 false 编出来的等级。
     //
     // 落差：真机上 `IsUnlocked` 与 `IsLevelEnough` 是两个彼此独立的读数，这里两者同源（都由
-    // "表里有没有 + 等级够不够"决定）。这个落差记在 `AGENTS.md` 里（本变更 Task 9 落笔）。
+    // "表里有没有 + 等级够不够"决定）。这个落差记在 `AGENTS.md` 里。
     public bool IsLevelEnough(uint spellId) => IsUnlocked(spellId);
 
     public bool IsActionOffCooldown(uint spellId) => TryFindSpec(spellId, out var spec) && RecastReadyInMs(spec) <= 0;

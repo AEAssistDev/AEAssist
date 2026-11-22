@@ -85,7 +85,7 @@ public sealed class RoutineHost : IRotationCallbackHost
     // 伶牙俐齿安全冗余：取生产默认值（`BardSafetyPolicy.DefaultIronJawsSafetyMs`）。
     // 场景宿主跑的是生产那条决策面，安全层是那条决策面上的**一条规则**而不是一个可选装饰；
     // 不接它，扣留把安全续期剔出域之后就没有任何东西能把那一发要回来——读数会看到 DoT 掉、
-    // 而且看不到是谁弄掉的（这正是验收里 B1 在训练器上被漏判的原因）。
+    // 而且看不到是谁弄掉的——扣留与安全续期分开时，验收就会把这种情况漏判。
     private const long IronJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs;
 
     // 本帧安全层的强制续期动作（null = 不强制）：与生产同一个判据、同样每帧只算一次。
@@ -145,7 +145,7 @@ public sealed class RoutineHost : IRotationCallbackHost
     /// </para>
     /// <para>
     /// 默认 <see cref="BardTimeline.Empty"/>：不喂轴时投影在 <c>!HasFacts</c> 处早退、一格不写，
-    /// 读数与接线前逐位相同——"没接线"这条退化路径就是靠这个默认值成立的。
+    /// 读数与没接线时逐位相同——"没接线"这条退化路径就靠这个默认值成立。
     /// </para>
     /// </summary>
     public BardTimeline Timeline
@@ -324,7 +324,7 @@ public sealed class RoutineHost : IRotationCallbackHost
 
         Audit?.NoteSelected(choice.Catalog, forced: false);
 
-        // 候选自带目标身份：敌对动作按它的 ObjectId 锁定，不再像以前那样一律改打当前目标。
+        // 候选自带目标身份：敌对动作按它的 ObjectId 锁定，不再一律改打当前目标。
         return Submit(choice.Catalog, choice.Action.Target, lane);
     }
 

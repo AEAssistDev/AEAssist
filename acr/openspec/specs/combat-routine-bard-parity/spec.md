@@ -6,8 +6,8 @@
 规定生产版诗人的行为对齐、由宿主管控的序列与控制、确定性的验收覆盖，以及可维护的实现质量。它回答的是"哪些行为必须与真实循环一致、哪些交给宿主做主、这些结论又靠什么钉住"。
 ## Requirements
 
-### Requirement: 生产版诗人保持 Wotou 的战斗行为
-生产版诗人 rotation SHALL 经由只由 Contracts 提供的状态，复现 Wotou 诗人那些可观察的决策域：单体与范围 rotation、DoT 的施加与经 `Iron Jaws` 的刷新、歌曲顺序与切换、`Repertoire` 与 proc 的使用、`Soul Voice` 的消耗、爆发对齐、爆发药使用、utility、起手序列执行，以及被打断之后的恢复。它确定的 resolver 顺序 SHALL 把安全与活跃 plan 的工作放在强制请求、utility、爆发与歌曲决策、DoT 维持、proc 与资源消耗动作、填充动作之前，而 AoE 动作只在计入 hitbox 的目标数达到配置阈值时才被选中。
+### Requirement: 生产版诗人保持既有实现的对齐行为
+生产版诗人 rotation SHALL 经由只由 Contracts 提供的状态，复现既有诗人实现那些可观察的决策域：单体与范围 rotation、DoT 的施加与经 `Iron Jaws` 的刷新、歌曲顺序与切换、`Repertoire` 与 proc 的使用、`Soul Voice` 的消耗、爆发对齐、爆发药使用、utility、起手序列执行，以及被打断之后的恢复。它确定的 resolver 顺序 SHALL 把安全与活跃 plan 的工作放在强制请求、utility、爆发与歌曲决策、DoT 维持、proc 与资源消耗动作、填充动作之前，而 AoE 动作只在计入 hitbox 的目标数达到配置阈值时才被选中。
 
 #### Scenario: 两枚 DoT 都临近刷新
 - **WHEN** 一个合法的敌对目标身上两枚诗人 DoT 都落在配置的刷新窗口内，且 `Iron Jaws` 可用

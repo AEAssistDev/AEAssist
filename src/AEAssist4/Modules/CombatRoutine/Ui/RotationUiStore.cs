@@ -163,7 +163,7 @@ public sealed partial class RotationUiService
                 if (loaded.Payload.Owner == Owner.Rotation) foreach (var item in Definition.Hotkeys) _hotkeys[item.Key] = loaded.Payload.Values.GetValueOrDefault(item.Key, new(item.DefaultEnabled, item.DefaultChord));
                 _hotkeysRecovered = true;
             }
-            // 布局这一支的判据多一格：**只有真从磁盘读到**才用那份，否则走迁移。
+            // 布局这一支的判据多一格：**只有真从磁盘读到**才用那份，否则当默认布局处理。
             // `Recovery == Defaults` 表示文件不存在或读坏了，此时"默认载荷"只是 `AtomicJsonStore`
             // 的占位，它没有窗格；拿它去 reconcile 会把所有窗格按新窗格重建——用户升级第一次进游戏
             // 恰好遇上读盘失败时，他看到的是"布局全丢了"而不是"退回默认布局"。
@@ -193,35 +193,29 @@ public sealed partial class RotationUiService
     private static bool TryPreference(string name, StoredValue stored, out HostPreferenceKey key, out SettingValue value) { value = default; return Enum.TryParse(name, false, out key) && stored.TryValue(out value) && Defaults.Validate(key, value, out value); }
     // 内部结构：控件/设定的持久化文件。
     public sealed record ValueFile(
-        // 所属循环。
         RotationIdentity Owner,
         // 设定键 → 落盘值。
         Dictionary<string, StoredValue> Values);
 
     // 内部结构：宿主偏好的持久化文件。
     public sealed record PreferenceFile(
-        // 所属循环。
         RotationIdentity Owner,
         // 偏好键 → 落盘值。
         Dictionary<string, StoredValue> Values);
 
     // 内部结构：热键持久化文件。
     public sealed record HotkeyFile(
-        // 所属循环。
         RotationIdentity Owner,
         // 热键 key → 覆盖项。
         Dictionary<string, HotkeyOverride> Values);
 
     // 内部结构：热键覆盖（启用 + 键位）。
     public sealed record HotkeyOverride(
-        // 是否启用。
         bool Enabled,
-        // 绑定的键位组合。
         HotkeyChord Chord);
 
     // 内部结构：设定值的落盘表示与类型化还原。
     public sealed record StoredValue(
-        // 值种类。
         SettingValueKind Kind,
         // Bool 分量。
         bool Bool = false,

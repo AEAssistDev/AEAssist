@@ -16,7 +16,7 @@ namespace AEAssist4.Simulator;
 internal sealed class CombatSmokeCheck
 {
     // 面板要能画出下拉框，前提是 ACR 包被 build 过。断言写"这个文件夹在"，
-    // 不是"恰好一个"——将来加第二个 ACR 包时后者会误红。
+    // 不写"恰好一个"——多包并存时后者没有意义，还会误红。
     private const string BardFolder = "BardAI";
 
     private int _step;
@@ -68,7 +68,7 @@ internal sealed class CombatSmokeCheck
         }
     }
 
-    // 按类型找，不按 Info.Id 字符串找：以后有人改了模块 id，这里不该悄悄指错。
+    // 按类型找，不按 Info.Id 字符串找：模块 id 变了这里不该悄悄指错。
     private static void SelectCombatModule(ModuleManager modules)
     {
         for (var i = 0; i < modules.Modules.Count; i++)

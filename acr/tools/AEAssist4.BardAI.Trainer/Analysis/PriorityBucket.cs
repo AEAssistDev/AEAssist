@@ -4,7 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// S3 的状态桶：只由 <see cref="PlannerState"/> 的可见字段算出，不读世界私有状态。
+/// 状态桶：只由 <see cref="PlannerState"/> 的可见字段算出，不读世界私有状态。
 ///
 /// <para>
 /// 十个维度：战歌（4）× 灵魂之声档（4）× 诗心档（4）× 鹰眼/弹幕 proc（2）× DoT 剩余档（4）×
@@ -13,15 +13,14 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// "表多大"是两件事：前者决定两个决策会不会被并成一个桶，后者保护产物不膨胀。
 /// </para>
 /// <para>
-/// 后三个维度是判负复盘之后加的（原版只有前六个、1536 桶）：`EnemyCount` 决定 AoE 动作（直线
-/// 光辉箭）在不在候选域，`WeaveSlotsAvailable` 决定这一格能不能塞能力技，爆发窗档把原来
-/// "`InBurstWindow &amp;&amp; BurstWindowKnown` 合成一位"改成三档——`BurstWindowKnown` 为假时原来
-/// 会被读成"窗外"，那其实是**没声明**，与"声明了窗外"是两种不同的知识状态。
+/// 后三个维度补的是：`EnemyCount` 决定 AoE 动作（直线
+/// 光辉箭）在不在候选域，`WeaveSlotsAvailable` 决定这一格能不能塞能力技，爆发窗档给三档电平——
+/// `BurstWindowKnown` 为假时不能读成"窗外"，那其实是**没声明**，与"声明了窗外"是两种不同的知识状态。
 /// </para>
 /// <para>
 /// **窗距离档（第十维）**：`PlannerState.NextBurstInMs` 给出"距下一个爆发窗起点还有多少毫秒"，
-/// 于是"窗前一拍扣住"与"离窗还很远"终于能分桶。原版只有电平位 `InBurstWindow`，
-/// 窗前 0.5 秒与窗前 20 秒落到同一个桶里，学习期也就学不出"现在该攒"。档位切成
+/// 于是"窗前一拍扣住"与"离窗还很远"能分桶；只有电平位 `InBurstWindow` 时，
+/// 窗前 0.5 秒与窗前 20 秒会落到同一个桶里，学习期也就学不出"现在该攒"。档位切成
 /// 窗内 / ≤1 GCD / ≤3 GCD / &gt;3 GCD / 不可知五档，边界用**当帧 GCD 时长**
 /// （`PlannerState.GcdDurationMs`，没有读数时退回 <see cref="DefaultGcdMs"/>）——
 /// 用当帧时长而不是固定的 2.5 s，是因为"窗前一拍"在加速装下的毫秒数本来就不同。
@@ -222,7 +221,7 @@ internal readonly record struct PriorityBucket(
         return count;
     }
 
-    // DoT 剩余只看主目标（第一个已用敌人）：额外宿主不参与"剩余档"，与 S2 状态表同一条口径。
+    // DoT 剩余只看主目标（第一个已用敌人）：额外宿主不参与"剩余档"，与 `PriorityStateTable` 同一条口径。
     private static (long CausticMs, long StormbiteMs) DotRemainingOf(in PlannerState state)
     {
         var causticRemainingMs = 0L;

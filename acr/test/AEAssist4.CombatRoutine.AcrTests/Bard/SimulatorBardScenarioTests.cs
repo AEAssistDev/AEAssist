@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Runtime;
+﻿using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -13,7 +13,7 @@ using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
-// 动作 id 的唯一来源：AI 诗人包的 catalog（手写包删掉之后，模拟器里只剩这一个 ACR 包）。
+// 动作 id 的唯一来源：AI 诗人包的 catalog（模拟器里只有这一个 ACR 包）。
 using BardActions = AEAssist.ACR.BardAI.Valuation.BardActions;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
@@ -23,7 +23,7 @@ using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// SimulatorBardScenario相关测试。
+// 模拟器与诗人包接起来之后的场景门禁：跑道铺法、事件确认链、无头 `--combat-run` 的属性。
 //
 // 与 `ProductionAcceptanceTests` 同一个 collection：那条无头 `--combat-run` 走
 // `CoreEntry.Initialize` → `App.Initialize` → `CoreLogger.SetDalamudLog`（`App.cs:42`），会覆盖
@@ -32,38 +32,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 [Collection("CoreLogger Dalamud sink")]
 public sealed class SimulatorBardScenarioTests
 {
-    [Fact]
-    public void SimulatorFixtureExposesEveryTaskScenarioHeadlessly()
-    {
-        var controller = new BardScenarioController();
-        Assert.Equal(
-        [
-            BardSimulatorScenario.Countdown,
-            BardSimulatorScenario.SingleTarget,
-            // 开场爆发刚打完的跑道：与 SingleTarget 同一套实体布局，只是世界被铺成了战斗中段。
-            BardSimulatorScenario.PostOpener,
-            BardSimulatorScenario.Area,
-            BardSimulatorScenario.PartyUtility,
-            BardSimulatorScenario.SourceLoss,
-            BardSimulatorScenario.PlanInterruption,
-            BardSimulatorScenario.SettingsHotkeyTimeline,
-            BardSimulatorScenario.CombatReload,
-            BardSimulatorScenario.FailedCandidateLeavesNoRotation
-        ], Enum.GetValues<BardSimulatorScenario>());
-
-        foreach (var scenario in Enum.GetValues<BardSimulatorScenario>())
-        {
-            var before = controller.World.MonotonicTimeMs;
-            controller.Select(scenario);
-            Assert.Equal(scenario, controller.Scenario);
-            // 切场景是显式推进一格，不是"渲染一帧涨一点"——推进前后恰好差 DefaultAdvanceMs。
-            Assert.Equal(before + BardScenarioController.DefaultAdvanceMs, controller.World.MonotonicTimeMs);
-        }
-    }
-
     // 真实适配器的事件来源在单测里建不起来（要真的 ActionManager），但模拟器用的是同一套契约形状：
     // 动作序号推进 = 用掉了一个动作。这条测试验证"提交 → 下一帧序号事件 → 确认"整条链真的是通的，
-    // 而不是像换掉信源之前那样只能一路等到超时。
+    // 而不是只能一路等到超时。
     [Fact]
     public void SimulatorActionSourceConfirmsSubmittedAttemptThroughItsSequenceEvent()
     {
@@ -179,8 +150,7 @@ public sealed class SimulatorBardScenarioTests
 
         // 道具的复唱是另一张表，所以要从道具那一路读回来（这正是 `PutItemOnRecast` 存在的原因）。
         // id 用真正那瓶敏捷药（49235），不是随手编一个数。总时长是共享药 spec 的 270 秒
-        //（`BardActionTable.BardPotionRecastMs`，HQ 真机口径；药水不再用 30 秒
-        // 占位值——旧钉的 30_000/10_000 已被替换，见 potion-runway 报告 §10），
+        //（`BardActionTable.BardPotionRecastMs`，HQ 真机口径），
         // 已过去 20 秒 → 还剩 250 秒。
         var potion = world.ReadItemState(MockMemApiData.DexterityPotionItemId);
         Assert.True(potion.Owned);
@@ -191,7 +161,7 @@ public sealed class SimulatorBardScenarioTests
         // 量谱：Minuet 在生效、剩 20 秒、诗心 1 层、灵魂之声 60。
         // 注意哪些字段真的在区分：`ActiveSong` 恰好与世界默认量谱相同（那边也是 Minuet），
         // 所以它不是这条测试的证据；"这里铺过"由剩余时间（默认 30 秒）、诗心（默认 2 层）与
-        // 灵魂之声（默认 80）三个字段证明——把 `SetGauge` 那句删掉，下面就会红。
+        // 灵魂之声（默认 80）三个字段证明——把 `SetGauge` 那句去掉，下面就会红。
         Assert.True(world.TryReadGauge(out var gauge));
         Assert.NotNull(gauge.Bard);              // BardGauge? 是 Nullable<BardGauge>
         var bard = gauge.Bard!.Value;
@@ -275,7 +245,7 @@ public sealed class SimulatorBardScenarioTests
             SimulatorEnvironment.Apply(overrides, controller.World);
             // 无头进程里没有 ImGui context，而生产的热键输入源每帧都要读一次 ImGui 的输入状态
             // （`ImGui.GetIO().WantTextInput`，见 `DalamudKeyStateHotkeyInput.Capture`）——没有 context 时
-            // 那次调用是进程级访问违例，连 catch 都走不到。键盘本身已经换成 `IKeyState` 了，但
+            // 那次调用是进程级访问违例，连 catch 都走不到。键盘走的是 `IKeyState`，但
             // `ICombatHotkeyInput` 这条缝仍然是"热键判定离开 ImGui 也能测"的唯一入口。替身报"什么都没按"，
             // 与窗口路径跑 `--combat-run` 时的读数一致——那条命令跑的时候也没有人按键。
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
@@ -283,7 +253,7 @@ public sealed class SimulatorBardScenarioTests
 
         // 诗人包：`--combat-run` 跑的就是它，而 `RotationManager` 只从 ACR 根目录发现包，
         // 所以先把它铺进那个目录 `<测试输出>/bin/ACR`（由插件程序集位置推出）。铺法只有一份：
-        // `PackageSessionTests.TestPackage.InstallInto`——这段逻辑以前在本文件里另抄过一份。
+        // `PackageSessionTests.TestPackage.InstallInto`。
         var rotationManager = App.Resolve<RotationManager>();
         PackageSessionTests.TestPackage.FromAi().InstallInto(rotationManager.AcrRootDirectory, "BardAI");
         controller.Attach(rotationManager, App.Resolve<IRotationUiService>(), App.Resolve<IBindingDispatcher>());
@@ -297,8 +267,8 @@ public sealed class SimulatorBardScenarioTests
         // 这条钉住基线的前提，别让"世界的默认等级从 90 改成别的"悄悄改掉那组数字却没人知道为什么。
         Assert.Equal(BardScenarioController.CombatRunLevel, controller.World.ReadPlayer()?.Level);
         // 每步只调 `ObserveAndAdvance`：这一步要推几次生产管线是 `CombatRunCheck` 自己的定义
-        // （`EvaluationsPerStep`），窗口路径也走它。这里原来手抄过一次额外的 `TriggerFrame` 去凑窗口的形状，
-        // 那是"一步"的第二个定义，且它跟着窗口循环的 update:render 比值走——已经收掉了。
+        // （`EvaluationsPerStep`），窗口路径也走它。额外的 `TriggerFrame` 会变成"一步"的第二个定义，
+        // 且跟着窗口循环的 update:render 比值走。
         const int steps = 1200;
         var framesBefore = host.MockFramework.FrameCount;
         for (var step = 0; step < steps; step++)

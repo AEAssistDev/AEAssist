@@ -5,10 +5,8 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 // `fflogs-v2-*` 的离线读缓存路径：整份数据集已经在磁盘上时，不该再要凭据。
 //
-// 存在的理由是一个真缺陷：凭据原来在 `cache.Read` 之前加载（`FflogsV2Command` 第 99 行 vs
-// 第 113 行），于是"重新分类、重算脚本、校对读数"这些最常见的用法——它们一个请求都不发——
-// 也必须先有一对可用的 client id/secret。而 `FflogsV2Command` 自己的头部第三条约定写的是
-// "缓存命中就一个请求都不发"，两者对不上。
+// 缓存命中时一个请求都不发，所以凭据必须在 `cache.Read` 之后才检查；反过来，
+// 缓存未命中就必须先有一对可用的 client id/secret，不能靠"反正没缓存"跳过检查。
 //
 // 这一组跑的是真的缓存目录：用 `FflogsRawCache.Write` 铺一份最小数据集，然后走
 // `FflogsV2Command.Run` 的公开入口，并刻意清空 `FFLOGS_CLIENT_ID`/`FFLOGS_CLIENT_SECRET`。
@@ -86,7 +84,7 @@ public sealed class FflogsOfflineReadTests
     }
 
     // 没有缓存又没有凭据 ⇒ 退出码 2，且报错要说明"去哪拿"（不是搬栈）。
-    // 这条挡住"把凭据检查整个删掉"这种修法——下载路径仍然必须要求凭据。
+    // 这条挡住"把凭据检查整个去掉"这种修法——下载路径仍然必须要求凭据。
     [Fact]
     public void AMissingCacheStillDemandsCredentials()
     {

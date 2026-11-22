@@ -41,8 +41,8 @@ internal static class BardKpiDetailCalculator
     // ——新 proc 顶掉旧 proc，旧的那一发辉煌箭就没了。dropped = 鹰眼由真变假且这段里没有辉煌箭。
     //
     // **"手里有 proc 却打了别的 GCD"不算浪费**：鹰眼持续 30 秒、不会被别的武器技能吃掉，
-    // 拿它当浪费会把"绝峰箭 / 返场余音 / 伶牙俐齿落在 proc 窗口里"整片记成欠账
-    //（实测 lindwurm 的 15 里 13 条是这一类，真正的顶掉是 2 条）。
+    // 拿它当浪费会把"绝峰箭 / 返场余音 / 伶牙俐齿落在 proc 窗口里"整片记成欠账，
+    // 而它们并没有真把这一发顶掉。
     private static void ReportRefulgentProc(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;

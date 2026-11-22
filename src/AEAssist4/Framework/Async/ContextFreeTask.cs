@@ -63,6 +63,7 @@ public readonly struct ContextFreeAwaiter : ICriticalNotifyCompletion
     public void UnsafeOnCompleted(Action continuation) => _task.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(continuation);
 }
 
+// 泛型版 awaiter：同上，把 `Task<T>` 的结果原样取出，续体同样不回到捕获上下文。
 public readonly struct ContextFreeAwaiter<T> : ICriticalNotifyCompletion
 {
     private readonly Task<T> _task;
@@ -109,6 +110,7 @@ public struct ContextFreeTaskMethodBuilder
         => _builder.AwaitUnsafeOnCompleted(ref awaiter, ref stateMachine);
 }
 
+// 泛型版 builder：与上面的非泛型版是同一个机制，只是方法返回带类型的结果。
 public struct ContextFreeTaskMethodBuilder<T>
 {
     private AsyncTaskMethodBuilder<T> _builder;

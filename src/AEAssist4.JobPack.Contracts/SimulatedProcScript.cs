@@ -32,7 +32,7 @@ public enum SimulatedProcEvidence : byte
 }
 
 /// <summary>
-/// 一场推演里每一处运气的显式脚本。世界不再自己"掷"——脚本是一等输入，缺省时才回落到内置节拍。
+/// 一场推演里每一处运气的显式脚本。世界不自己掷：脚本是一等输入，缺省时才回落到内置节拍。
 ///
 /// 两个接缝各自独立地由本类型接管（空集合 / 空列表 = 这个接缝不声明，继续走世界原有的确定性节拍）：
 ///   * 鹰眼：<see cref="HawksEyeAfterWeaponUse"/> 是"第几次武器技能提交之后给一次鹰眼"的集合（1-based，
@@ -40,7 +40,7 @@ public enum SimulatedProcEvidence : byte
 ///   * 诗心：<see cref="RepertoirePerSong"/> 按"第几首歌（1-based，按唱歌计）"给一份逐次判定脚本，
 ///     每个 bool 表示这次歌判定是否给 1 层（或贤者歌的"获得诗心"事件，灵魂之声照样 +5）。
 ///
-/// 兼容性保证：脚本缺失（null）或者两个集合都为空时，世界的读数与引入本类型之前逐位相同。
+/// 兼容性保证：脚本缺失（null）或者两个集合都为空时，世界的读数与没有脚本时逐位相同。
 /// 这条不是约定而是被回归测试钉死的（`ProcScriptTests.AbsentScriptKeepsThePreScriptBaseline`）。
 ///
 /// 类型不可变：构造时拷贝输入并包成只读视图，声明之后没有任何写入口。

@@ -16,7 +16,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AEAssist4.CombatRoutine;
 
-// CombatRoutine 调度服务：管理 scheduler、rotation 与外部请求入口。
+// CombatRoutine 调度服务的门面：`ICombatRoutineService`（UI 与外部请求）、`ICombatRoutineHost`（rotation
+// 生命周期）、`IActionExecutionHost`（提交与实时校验）三个接口都落在这一个对象上，共用同一份会话状态。
 [Service]
 public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost
 {
@@ -61,7 +62,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private PackageSessionKey _timelineOwner;
     private uint _lastTerritoryId;
     private TimelinePublication? _activeTimeline;
-    // 时间轴数据归主工程所有，放在插件配置目录下的 Timelines/；ACR 包里不再有这一层。
+    // 时间轴数据归主工程所有，放在插件配置目录下的 Timelines/；ACR 包不携带这一层。
     private readonly string _pluginConfigDirectory;
     // 当前场景下属于当前 rotation 的候选（按显示名排过序）。UI 用它渲染下拉。
     private IReadOnlyList<TimelineCandidate> _timelineCandidates = [];
@@ -263,7 +264,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         if (!_pipelineFaultGate.ShouldLog(type.GetHashCode(), monotonicMs, 3_000, out var suppressed))
             return;
         // 再加一道最低间隔：变化检测的固有弱点是"两种异常逐帧交替"会让它每帧都放行，
-        // 而 Error 走的是同步 sink——那正好退化成上面注释里说的那个 60 次/秒的形态。
+        // 而 Error 走的是同步 sink——那正好退化成"每种异常每帧一条"，与上面折叠的意图相反。
         if (!_pipelineFaultRateGate.ShouldLog(monotonicMs, 500))
             return;
 
@@ -279,8 +280,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     {
         var current = _frames.Diagnostics;
         // 这份基线每帧推进：跳帧原因要按"这一帧发生了什么"判，比整段区间更准。
-        // 代价是下面不能再拿它算区间总量——所以消息里报的是 `consecutive`（连续跳了多少帧），
-        // 那才是"这段区间总共丢了几帧"。
+        // 代价是下面不能再拿它算区间总量——所以消息里报两个数：`consecutive` 是"已经连着跳了几帧"，
+        // `suppressed` 是"这段区间里被折叠掉了多少条"。
         var previous = _lastPublishDiagnostics;
         _lastPublishDiagnostics = current;
 
@@ -445,8 +446,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         var betweenAreas = _auras.IsBetweenAreas();
         // 被游戏状态占住（骑乘/过场/任务事件/潜水/游泳/镶嵌…）时也不许提交：这些状态里游戏要么不执行，
         // 要么执行之后把我们带到一个不想要的地方去——**骑乘时用动作会下坐骑**。
-        // 旧框架 `SpellHelper.IsPlayerOccupied` 管着同一批状态，判据在 `MemApiAura.IsPlayerOccupied`，
-        // 回归网 `PlayerOccupancyGateTests`。
+        // 判据只有一处：`MemApiAura.IsPlayerOccupied`；回归网 `PlayerOccupancyGateTests`。
         var occupied = _auras.IsPlayerOccupied();
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
         _noCastingStatusId = executionEnabled && !IsStopped ? FindNoCastingStatus(frame, _onlineData?.NoCastingStatus) : null;
@@ -470,7 +470,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         { ActionsSuppressed = actionsSuppressed };
         if (!isDead && !betweenAreas && !occupied && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state);
-        // 这个总闸今天完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
+        // 这个总闸默认完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
         // 把判决和它的四个输入一起记下来，"为什么整个循环不动"就不用猜了。
         // 门控只吃这四个输入——暂停/停止本身已经有各自的翻转日志，放进位里会重复报。
         var gateBits = (IsEnabled ? 1 : 0) | (isDead ? 2 : 0) | (betweenAreas ? 4 : 0) | (occupied ? 8 : 0);
@@ -509,7 +509,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _timelineSnapshot?.Set(_activeTimeline?.Schedule);
             if (_activeTimeline is not null)
             {
-                // 树自己按帧携带的遭遇事实判断"战斗相关"，不再需要宿主每帧喂身份四元组。
+                // 树按帧携带的遭遇事实自己判断"战斗相关"，宿主不必每帧再喂身份四元组。
                 // 命名事实由 ACR 在上一帧的 OnUpdate 里写（它在时间轴之后跑），所以这里拿到的是上一帧的值。
                 timeline.Tick(frame, active.Rotation.FactSource);
                 foreach (var action in timeline.DrainDispatched())
@@ -777,7 +777,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 CoreLogger.Warning($"ACR action resolve miss: key={intent.ActionKey.Value} source={intent.Source} declared={query is not null} resolvedId={query?.ResolvedId} suppressed={missedSuppressed}");
             return new(ContractErrorCode.ActionUnavailable, 0, null);
         }
-        // 已发布帧保证采样连贯，目标解析只会因目标缺失/不可用而失败，不再有分区不可用分支。
+        // 已发布帧保证采样连贯，目标解析只会因目标缺失/不可用而失败，没有"分区不可用"这条分支。
         // **目录声明优先于作者意图**：声明 Self 的动作一律锁给自己（见 `DeclaredTarget`）——
         // 射程 0 的自身技拿别人做射程判定会被游戏回 566，这里兜住并把它报出来。
         var declared = ActionTargetResolver.DeclaredTarget(query, intent.Target);
@@ -824,7 +824,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         if (_rotation is null)
             return ContractErrorCode.StaleSession;
         // 窗口不在此处校验：已由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 中判决完毕。
-        // 此处不再重复判定，避免策略上限（如常规 2 插）冲突覆盖 plan 允许的第三插物理上限。
+        // 此处刻意不重复判定，避免策略上限（如常规 2 插）冲突覆盖 plan 允许的第三插物理上限。
         // 回归网：CombatRoutineServiceWindowTests。
         // 道具/药水只有两个事实：背包里有没有、道具自己的复唱转没转。
         // 缺一个就当场失败——不建 attempt、不重试，调用方（plan 步骤）按"直接跳过"处理。
@@ -945,7 +945,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _rotation = rotation;
         // 换 rotation 就是换会话：服务侧的门控一起清掉，否则"每个 key 只报一次"这类会跨会话串。
         ResetGates();
-        // 这条日志今天不存在，但"当前没有选中 ACR"正是调度器直接返回、一个动作都不出的原因。
+        // 没有这条日志就分不清"没选中 ACR"与"选中了但一个动作都不出"——后者是调度器直接返回。
         CoreLogger.Info(rotation is null
             ? "ACR rotation: none selected"
             : $"ACR rotation: selected key={rotation.Key} session={rotation.SessionKey} jobs=[{string.Join(",", rotation.SupportedJobs)}]");

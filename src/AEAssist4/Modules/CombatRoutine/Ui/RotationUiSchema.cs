@@ -74,7 +74,7 @@ public sealed partial class RotationUiService
     }
 
     // 合成窗格的固定键。作者声明了窗格就用作者那份；没声明时宿主补两个，所以"没声明窗格的 ACR
-    // 也立刻有浮层可用"（这是迁移策略，不是兼容层）。这两个名字会进布局存档，**不许跟着界面文案改**。
+    // 也立刻有浮层可用"（这是宿主侧兜底，不是 ABI 承诺）。这两个名字会进布局存档，**不许跟着界面文案改**。
     internal const string SynthesizedControlsPaneKey = "controls";
     internal const string SynthesizedHotkeysPaneKey = "hotkeys";
 
@@ -82,7 +82,7 @@ public sealed partial class RotationUiService
     // 所以"没声明"与"声明了一个空列表"是同一件事，不需要再区分 null。
     //
     // 合成放在宿主侧、不放进契约：契约只负责"作者声明的数据长什么样"，"没声明就给他两个窗"是
-    // 宿主的迁移策略，将来换策略（比如按 lane 拆窗）不该动 ABI。
+    // 宿主侧的兜底做法，换策略（比如按 lane 拆窗）不该动 ABI。
     // Controls 窗只收 `Toggle`——浮层只渲染"按一下有确定后果"的项：`Button` 的 binding 也可能有用，
     // 但默认合成的窗是给"什么都没声明的 ACR"用的，收 `Button` 会把它面板上的预设按钮同时搬进浮层；
     // 值类控件（Select/Slider/Text/Integer/列表）根本不进浮层（滑块要么只读像坏的、
@@ -171,7 +171,7 @@ public sealed partial class RotationUiService
         Presets = Array.AsReadOnly(value.Presets.ToArray()),
         // `Panes` 是同一个坑的第四例（前三例：DescriptionKey / SectionKey / Presets）：具名 init，漏抄的形态是
         // "作者的窗格被整份丢掉、退回宿主合成的两窗"——浮层上仍有窗格，只是没有一格是作者声明的内容，
-        // 比"什么都没有"更难看出来。网是 OverlayPaneContractTests.ADeclaredPaneSurvivesFreeze（删掉这一行它立刻红）。
+        // 比"什么都没有"更难看出来。网是 OverlayPaneContractTests.ADeclaredPaneSurvivesFreeze（去掉这一行它立刻红）。
         Panes = Array.AsReadOnly(value.Panes.Select(Freeze).ToArray()),
     };
     // 窗格本身也要逐字段抄：`ItemKeys` 是集合，不抄就会把作者那份（可变的）列表直接带进会话画的副本里。

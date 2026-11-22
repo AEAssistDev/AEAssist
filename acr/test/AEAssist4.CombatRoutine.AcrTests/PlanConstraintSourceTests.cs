@@ -36,8 +36,8 @@ public sealed class PlanConstraintSourceTests
     ///
     /// <para>
     /// 手算：在 t = 10 000 按 4 秒 ⇒ 窗口 <c>[10 000, 14 000)</c>，每条禁令的
-    /// <c>StartMs</c>/<c>EndMs</c>/<c>Source</c> 都必须写实。旧实现只有"剩余 4 000 毫秒"这个数，
-    /// 起点信息根本不存在——所以"窗口起点"这一格在旧代码上无法通过。
+    /// <c>StartMs</c>/<c>EndMs</c>/<c>Source</c> 都必须写实。只记"剩余 4 000 毫秒"这个数时，
+    /// 起点信息根本不存在——所以"窗口起点"这一格无从验。
     /// </para>
     /// </summary>
     [Fact]
@@ -117,7 +117,7 @@ public sealed class PlanConstraintSourceTests
     ///
     /// <para>
     /// 手算：t = 0 按 4 秒 ⇒ 版本 V1；t = 4 000 到期，<see cref="PlanConstraintSet.RemoveExpired"/>
-    /// 删掉那几条 ⇒ 版本必须变。旧实现里到期只是把 <c>int</c> 归零，版本不动。
+    /// 把那几条移出集合 ⇒ 版本必须变；只把到期项的 <c>int</c> 归零而不动版本，缓存就会拿着旧键复用。
     /// </para>
     /// </summary>
     [Fact]
@@ -153,8 +153,8 @@ public sealed class PlanConstraintSourceTests
     ///
     /// <para>
     /// 场景：t = 0 按 4 秒 → t = 5 000（已过期，不再生效）→ 时间倒退到 t = 1 000。
-    /// 剩余量版本在倒退时"只重新锚定、不扣减"，抑制重新变成"还剩 4 000 毫秒"；
-    /// 而绝对时刻版本会让 <c>4 000 &gt; 1 000</c> 重新成立——两版都会复活。
+    /// 剩余量记法在倒退时"只重新锚定、不扣减"，抑制重新变成"还剩 4 000 毫秒"；
+    /// 绝对时刻记法会让 <c>4 000 &gt; 1 000</c> 重新成立——两种都会复活。
     /// 所以"倒退"这件事本身必须被识别成"换了一条时间轴"，并把全部绝对时刻作废。
     /// </para>
     /// <para>
@@ -367,7 +367,7 @@ public sealed class PlanConstraintSourceTests
             999, nowMs, 1_000_000, "test probe");
         Assert.Equal(PlanConstraintAddResult.FullWithNoEvictable, set.TryAdd(probe, nowMs));
 
-        // 一条都没被挤掉：33 条里 32 条仍然是原来那些 Subject。
+        // 一条都没被挤掉：集合里 32 条的 Subject 全部互不相同，探测那条没进去。
         var subjects = new HashSet<int>();
         foreach (var constraint in set.Constraints)
             subjects.Add(constraint.Subject);
@@ -484,9 +484,8 @@ public sealed class PlanConstraintSourceTests
     /// 归属判据按精确来源，不按 `ai.bard:` 前缀。
     ///
     /// <para>
-    /// 前缀属于整个包，不属于某一个生产者。原来按前缀清理，于是同一前缀下的
-    /// 时间轴窗口、义务这类别的生产者在下一帧就被当成"自己人"抹掉，
-    /// 而"被抹掉"没有任何读数可见。
+    /// 前缀属于整个包，不属于某一个生产者。按前缀清理会把同一前缀下时间轴窗口、义务
+    /// 这类别的生产者当成"自己人"抹掉，而"被抹掉"没有任何读数可见。
     /// </para>
     /// </summary>
     [Fact]

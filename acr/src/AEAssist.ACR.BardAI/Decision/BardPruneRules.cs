@@ -64,7 +64,7 @@ public static class BardPruneRules
             count = recovery.CollectRecoverySongSwitches(buffer);
             written += Note(buffer[..count], BardConstraintTag.RecoverySongHold, ledger, safetyForced, ref exempted);
 
-            // 终章判据：尾声层数不够时按住这一发 Radiant Finale，留到下一团辅窗（T3）。
+            // 终章判据：尾声层数不够时按住这一发 Radiant Finale，留到下一团辅窗。
             count = recovery.CollectCodaHold(buffer);
             written += Note(buffer[..count], BardConstraintTag.RecoveryCodaHold, ledger, safetyForced, ref exempted);
         }

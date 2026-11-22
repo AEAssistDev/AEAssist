@@ -203,7 +203,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 }
 
 /// <summary>
-/// v5 delegate-first 回调映射：每个 resolver key / command name / plan key 各有自己的 registry cell；
+/// delegate-first 回调映射：每个 resolver key / command name / plan key 各有自己的 registry cell；
 /// 三个生命周期时机各占一个 cell（作者没声明那个时机就是 null），execution-event 仍是单 cell。
 /// 由 RotationManager.RegisterCallbacks 构造，PackageRotationProxy 消费。
 /// </summary>

@@ -49,7 +49,7 @@ internal static class PriorityModelMarkdown
         return text.ToString();
     }
 
-    // 后悔值账本：只有 Gcd+Ogcd 档才记账，所以默认档渲染出来一个字节都不变。
+    // 后悔值 ledger：只有 Gcd+Ogcd 档才记账，所以默认档渲染出来一个字节都不变。
     private static void AppendRegret(StringBuilder text, PriorityModelReport report)
     {
         if (report.Rollout.Ledger.IsEmpty && (report.RolloutBeam?.Ledger.IsEmpty ?? true))

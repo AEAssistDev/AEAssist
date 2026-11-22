@@ -20,7 +20,7 @@ namespace AEAssist.ACR.BardAI.Runtime;
 /// </list>
 /// 它是 rotation 生命期的跨帧对象，由 <see cref="BardPolicy"/> 持有并每帧驱动。本类型**不持有策略**：
 /// 只收调用方传进来的帧事实与开关（<see cref="BardState"/>、<see cref="BardObservation"/>、
-/// <see cref="BardControl"/>、`BardSongPlan` 与算好的时间轴时刻）。所有赋值、比较与短路顺序都与内联版一致。
+/// <see cref="BardControl"/>、`BardSongPlan` 与算好的时间轴时刻）。所有赋值、比较与短路顺序都只依赖这几样入参。
 /// </summary>
 public sealed class BardRecoveryController
 {
@@ -61,7 +61,7 @@ public sealed class BardRecoveryController
     public long DotGuardUntilMs => _dotGuardUntilMs;
 
     // ── 歌复唱网格与重锚（复活那一帧算一次） ─────────────────────────────────────
-    // 复活时按"让 WM 落在团辅窗网格上"挑第一首；它起唱之前，别的歌暂时不在候选域里。
+    // 复活时按"让 WM 落在团辅窗网格上"挑第一首；它起唱之前，别的歌不在候选域里。
     private BardRecoverySongPlan _songPlan;
     private bool _songHoldActive;
     // 上一次看到的歌：只用来识别"WM 起唱"这一条边沿（歌从 None/别的歌换成 WM）。
@@ -94,7 +94,7 @@ public sealed class BardRecoveryController
     private long _prevBattleVoiceMs;
     private long _prevRadiantFinaleMs;
 
-    // 终章判据（T3）的跨帧状态：判过没有、当前是否还按着、按键到什么时候、历史上按过没有。
+    // 终章判据的跨帧状态：判过没有、当前是否还按着、按键到什么时候、历史上按过没有。
     // `_codaHoldActive` 是决策面用的活值（裁剪要跟着它放开）；`_codaHeldAtAnyPoint` 是读数用的闩。
     private bool _codaDecided;
     private bool _codaHoldActive;
@@ -115,8 +115,8 @@ public sealed class BardRecoveryController
     private long _recoveryLastGcdAtMs = NeverMs;
 
     // 复活后这段时间里 DoT 重上门的**判据启用范围**：只在前 10 秒里问"目标身上那条还剩多少"。
-    // 10 秒足够盖住复活后的第一轮起手，又不会把判据拖成常态——出了这段窗，补 DoT 完全回到正常循环。
-    // 窗内不再一律"不重上"：只剩 3 秒的那条照样补（见 `DotRefreshRemainingMs`）。
+    // 10 秒足够盖住复活后的第一遍起手，又不会把判据拖成常态——出了这段窗，补 DoT 完全回到正常循环。
+    // 窗内不是一律"不重上"：只剩 3 秒的那条照样补（见 `DotRefreshRemainingMs`）。
     private const long RecoveryDotGuardMs = 10_000;
 
     // DoT 重上判据：目标身上那条 DoT 剩余 ≤ 3 秒（或已断）才补。
@@ -298,9 +298,9 @@ public sealed class BardRecoveryController
         var phase = ClassifyBurstPhase(in live, observation, burstWindowStartMs);
         var deathAtMs = timelineNowMs;
         // 补交判据比的是"这一窗还能叠多久 vs 已经漂了多久"。窗起点取**时间轴声明的**那一窗：
-        // 策略记的自 buff 边沿会被歌网格推迟（lindwurm 第 2 窗声明 122200、自 buff 到 129100），
+        // 策略记的自 buff 边沿会被歌网格推迟（声明窗 122.2 秒、自 buff 边沿到 129.1 秒），
         // 拿它当窗起点会把"窗已开 15 秒"读成"刚开 8 秒"，补交/保持的判断随之翻转。
-        // 没有时间轴、或声明窗里不包含死亡时刻时，退回自 buff 边沿（老口径）。
+        // 没有时间轴、或声明窗里不包含死亡时刻时，退回自 buff 边沿。
         long? windowStartMs;
         if (DeclaredBurstWindowStartMs(observation, deathAtMs) is { } declaredStartMs)
         {
@@ -380,7 +380,7 @@ public sealed class BardRecoveryController
         _observedSong = state.Song;
         _awaitingWmStart = _songPlan.HasPlan;
         // 摆位要求"维持正在响的那首"时，另外两首同样要按住——否则解析器会在下一个 GCD 就把
-        // 正在响的那首切掉（`death-song` 的 21 秒空档正是这么来的）。放开时机见 `TrackSongGrid`。
+        // 正在响的那首切掉（21 秒空档就是这么来的）。放开时机见 `TrackSongGrid`。
         _songHoldActive = _songPlan.HasPlan && !_songPlan.NoLegalSong;
         // 摆位可能要求第一首晚点起唱（推迟到自然结束正好接上下一首）：在推迟到点之前，三首都不许唱，
         // 否则"抢跑"的那一首会把被迫的空档留回循环中间。
@@ -439,7 +439,7 @@ public sealed class BardRecoveryController
         // 候选域放开的两条路：
         // * 普通摆位：第一首真的唱上了就放开（正常歌循环接管）；
         // * 维持摆位：被维持的那首**结束**才放开——它在唱不等于摆位结束，提前放开会立刻被切成
-        //   另一首，那正是 T1 要修的 21 秒空档成因。
+        //   另一首，那正是 21 秒空档的成因。
         // 兜底出口：恢复预算用完还没唱上（第一首被玩家控制挡住之类），也必须放开，
         // 否则两首别的歌会被永久剔出候选域。
         if (_songHoldActive)
@@ -627,7 +627,7 @@ public sealed class BardRecoveryController
     /// 它的唯一出处是本类的 <see cref="IsBurstSwitch"/>。门只读结果（裁剪 ledger），
     /// 于是"恢复期锁哪三件"不可能在别处被写成第二份名单——尤其不能用
     /// <c>BardBurstSwitches.IsSwitch</c> 顶替：那条形状判据额外包含 <c>Barrage</c>，
-    /// 换过去会让恢复期连纷乱箭也一起按掉，而那不是恢复期剔除法原本的行为。
+    /// 换过去会让恢复期连纷乱箭也一起按掉，而纷乱箭并不该被恢复门按住。
     /// </para>
     /// </summary>
     /// <param name="destination">写入目标；长度不足时只写前若干条。</param>
@@ -776,7 +776,7 @@ public sealed class BardRecoveryController
     ///
     /// <para>
     /// 名单只有一件，却仍然走"控制器枚举、门读 ledger"这条既有形状：谁是 RF 这个知识
-    /// 属于候选域剔除的既有五族，不在这里另开一条判据；门只把结果裁进裁剪账本。
+    /// 属于候选域剔除的既有五族，不在这里另开一条判据；门只把结果裁进裁剪 ledger。
     /// </para>
     /// </summary>
     /// <param name="destination">写入目标；空 span 时什么都不写。</param>

@@ -59,7 +59,7 @@ public readonly struct TimerDelayAwaiter : ICriticalNotifyCompletion
             throw new InvalidOperationException("TimerDelay must come from TimerManager.Wait.");
 
         // 登记发生在 await 的那个线程上。定时器整条路径单线程：跨线程登记会让 `_continuation`
-        // 与框架线程的到期路径互相看不见——要么续体被后来的 Complete 读到 null（等待方永远
+        // 与框架线程的到期路径互相看不见——要么续体被随后的 Complete 读到 null（等待方永远
         // 挂起，没有日志也没有异常），要么两边同时写同一个字段。两种都不报错、不崩，所以
         // 在这里当场抛，把"忘了 SwitchToFrameworkThread"变成一条带线程 id 的明确异常。
         _dispatcher!.EnsureFrameworkThread();

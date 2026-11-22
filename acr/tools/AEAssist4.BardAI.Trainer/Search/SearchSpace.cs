@@ -13,7 +13,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <para>
 /// 三条硬校验：schema 必须对上、旋钮名必须是闭集里的（不认识就报错，不许跳过）、
 /// 每个值必须在该旋钮的形状范围内。校验放在加载时，因为一次搜索要跑几十次评估，
-/// 让一个拼错的名字跑到第三轮才炸等于白烧十分钟。
+/// 让一个拼错的名字跑到几十次评估之后才炸，等于白烧十分钟。
 /// </para>
 /// </summary>
 internal sealed record SearchSpace(string Schema, int MaxRounds, IReadOnlyList<SearchKnobRange> Knobs)

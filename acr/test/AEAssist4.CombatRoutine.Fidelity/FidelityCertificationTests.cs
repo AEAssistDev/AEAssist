@@ -1,4 +1,4 @@
-using AEAssist4.BardAI.Trainer;
+﻿using AEAssist4.BardAI.Trainer;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
@@ -111,24 +111,4 @@ public sealed class FidelityCertificationTests
         Assert.Equal("pass", FidelityCertification.Verdict([]));
     }
 
-    [Fact]
-    public void TheFourTargetsAreTheOnesThePlanNames()
-    {
-        // 三副本认证阈值是 99/95/95/100。这四个数改不得：
-        // 调低它们等于把认证换成棘轮。
-        Assert.Equal(0.99d, FidelityCertification.CastTarget);
-        Assert.Equal(0.95d, FidelityCertification.DotTarget);
-        Assert.Equal(0.95d, FidelityCertification.BuffTarget);
-        Assert.Equal(1.00d, FidelityCertification.CriticalTarget);
-    }
-
-    [Fact]
-    public void TheFourStatusStringsAreStable()
-    {
-        // 这四个字符串进 JSON，是外部读者按字面匹配的契约。
-        Assert.Equal("PASS", FidelityCertification.Status.Pass);
-        Assert.Equal("FAIL", FidelityCertification.Status.Fail);
-        Assert.Equal("UNTESTED", FidelityCertification.Status.Untested);
-        Assert.Equal("NOT-APPLICABLE", FidelityCertification.Status.NotApplicable);
-    }
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
@@ -7,13 +7,13 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// S2-A 换门后的判据（用户 2026-11-11 定案）：F3 只需要「两条轨迹的同一个截断点」，
+/// 截断判据：只需要「两条轨迹的同一个截断点」，
 /// <c>state(T) ≡ state(0)</c> 是充分条件而不是必要条件。这里直接验证「截断偏差相消」：
 /// 投资类与兑现类两条对照轨迹从同一 <c>state(0)</c> 出发，在 T 与 2T 处各自截断，
 /// <c>Score</c> 之差逐位相同。
 ///
 /// <para>
-/// 不要求资源回到起点、不依赖 S3 的配额层；负对照（在 T 之前截断）必须给出不同的差值，
+/// 不要求资源回到起点、不依赖配额层；负对照（在 T 之前截断）必须给出不同的差值，
 /// 否则门是平凡的假绿。推进用 <c>PlanAction.Wait</c> 动作步走完整 slice，
 /// 绕开推进步落点匹配的脆弱性（<c>PlanIndependentReplay</c> :84-94）。
 /// </para>
@@ -43,28 +43,6 @@ public sealed class SameCaliberCutoffTests(ITestOutputHelper output)
         Assert.True(equallyTruncatedAtTwoT);
         Assert.Equal(Bits(atT), Bits(atTwoT));
         output.WriteLine($"gap(T={ClosedPeriodMs})={atT:R} gap(2T={DoubleClosedPeriodMs})={atTwoT:R}");
-    }
-
-    /// <summary>把四个截断点的读数一并打出来，供施工文档记录（不额外断言）。</summary>
-    [Fact]
-    public void ReportTheCutoffReadings()
-    {
-        var early = GapAt(EarlyCutoffMs, out var earlyTruncated);
-        var afterExpiry = GapAt(AfterDotExpiryMs, out var expiryTruncated);
-        var atT = GapAt(ClosedPeriodMs, out var tTruncated);
-        var atTwoT = GapAt(DoubleClosedPeriodMs, out var twoTTruncated);
-        output.WriteLine(
-            $"early={early:R} (equalTrunc={earlyTruncated}); afterExpiry={afterExpiry:R} (equalTrunc={expiryTruncated}); " +
-            $"T={atT:R} (equalTrunc={tTruncated}); 2T={atTwoT:R} (equalTrunc={twoTTruncated})");
-
-        var kernel = new BardPlanningKernel(KernelHorizonMs);
-        var start = kernel.CreateStart();
-        BardPlanningKernel.AddTarget(ref start, EnemyId);
-        var investment = ReplayAt(kernel, in start, Investment(), ClosedPeriodMs);
-        var redemption = ReplayAt(kernel, in start, Redemption(), ClosedPeriodMs);
-        output.WriteLine(
-            $"at T: investment.IsTruncated={investment.IsTruncated}, redemption.IsTruncated={redemption.IsTruncated}, " +
-            $"investment.Score={investment.Score:R}, redemption.Score={redemption.Score:R}");
     }
 
     /// <summary>负对照：T 之前截断时投资类轨迹的远期价值被切掉，差值必须不同。</summary>

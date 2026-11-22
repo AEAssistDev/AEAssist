@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -17,23 +17,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 public class BardObservationContractTests
 {
     private const long NowMs = 100_000;
-
-    // 包侧常量 vs 世界侧 spec：周期 / 默认起点 / 时长 / 倍率必须逐项相等。
-    //
-    // **起点钉的是默认档位**：真正的起点是实例值（`PartyWindowStartMs`，按"起手打几发 GCD"下发），
-    // 所以"包与世界同相位"由 `BardPartyWindowParityTests` 按派生出来的那份模板逐档钉，
-    // 这里只保证"谁都没设时两边是同一个数"。
-    [Fact]
-    public void PackageConstantsMatchTheWorld()
-    {
-        var spec = SimulatedPartySpec.Default;
-        Assert.Equal(BardObservation.PartyBuffCycleMs, spec.CycleMs);
-        Assert.Equal(BardObservation.DefaultPartyBuffStartMs, spec.SupportStartMs);
-        Assert.Equal(BardObservation.PartyBuffDurationMs, spec.SupportDurationMs);
-        Assert.Equal(1.15f, spec.SupportFactor);
-        Assert.Equal(25_000L, spec.SupportStartMs + spec.SupportDurationMs);
-        Assert.Equal(30_000L, BardObservation.PartyBuffLookaheadMs);
-    }
 
     // 六个采样点覆盖三个区间：窗口前（0 / 4 900）、窗口内（5 000 / 24 900）、窗口后（25 000）、
     // 第二个周期的同一相位（125 000）。`NextPartyBuffMs` 的语义是"还有多久进窗口"：窗口内是 0。

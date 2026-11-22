@@ -163,7 +163,8 @@ public sealed class WorldPartyMember(SimulatedCombatWorld world, ulong objectId)
     }
 
     public IntPtr Address => IntPtr.Zero;
-    // Dalamud 已把 `IPartyMember.ObjectId` 标记为过时（改名为 EntityId），但接口成员还得实现。
+    // `IPartyMember.ObjectId` 在 Dalamud 里是 `EntityId` 的废弃别名，但接口成员仍要实现，
+    // 而实现它就得碰这个过时成员——所以这里按成员粒度压掉 CS0618。
     #pragma warning disable CS0618
     public uint ObjectId => (uint)_objectId;
     #pragma warning restore CS0618

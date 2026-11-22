@@ -77,12 +77,11 @@ public readonly record struct ActionCatalogKey(
     string Value);
 
 /// <summary>动作目录条目：声明键 → 规范 id 与目标兼容性的映射。
-/// <para><see cref="ActionKind.Potion"/> 允许 <see cref="CanonicalId"/> 为 0，含义是
-/// "物品 id 由宿主按用户配置决定，作者只声明'我要吃爆发药'"。此时条目仍然有效，
-/// 宿主在每帧采样时按玩家当前职业的主属性查出物品 id 并填进
-/// <see cref="ActionStateSnapshot.ResolvedId"/>；用户没配置该属性的药时宿主解析不出 id，
-/// 该条目报不可用，作者的可用性判定自然为 false（失败方向是"不吃药"，不会吃错药）。
-/// 其余种类仍要求非零——那些 id 是作者确知且不随用户偏好变化的。</para></summary>
+/// <para><see cref="ActionKind.Potion"/> 允许 <see cref="CanonicalId"/> 为 0，含义是物品 id 由宿主按用户配置决定，
+/// 作者只声明"我要吃爆发药"。宿主每帧按玩家当前职业的主属性查出物品 id 填进
+/// <see cref="ActionStateSnapshot.ResolvedId"/>；用户没配置该属性的药时解析不出 id，
+/// 条目报不可用，作者的可用性判定为 false（失败方向是不吃药，不会吃错药）。
+/// 其余种类必须非零——那些 id 不随用户偏好变化。</para></summary>
 public readonly record struct ActionCatalogEntry(
     // 声明键。
     ActionCatalogKey Key,
@@ -203,13 +202,12 @@ public readonly record struct ActionIntent(
     string Source = "",
     // 确认策略（默认等待服务器回包）。
     ConfirmPolicy ConfirmPolicy = ConfirmPolicy.AwaitServer,
-    // **声明"这一发可以在开怪之前落地"**（默认 false）。
+    // 声明"这一发可以在开怪之前落地"（默认 false）。
     //
-    // 只有显式声明的意图才会在倒计时里被宿主接受，而且只在这个窗口里：
+    // 只有显式声明的意图才会在倒计时里被宿主接受，且仅限
     // `CountdownRemainingMs in [0, CombatScheduler.PrePullLeadMs)`。
-    // 默认 false 的理由是"提前出手会把 Boss 拉起来"——那是事故，不是起手；
-    // 而"倒计时最后 1.5 秒预铺 DoT"必须能做到，所以需要一个**由作者声明、由宿主封顶**的口子，
-    // 而不是回到"倒计时里只允许请求固定 plan"（那会把选招权交给一份写死的序列）。
+    // 默认 false：提前出手会把 Boss 拉起来，那是事故。倒计时里预铺 DoT 这类需求
+    // 由作者显式声明、由宿主封顶。
     bool PrePull = false);
 
 /// <summary>Resolver 返回的决策值。</summary>
@@ -282,12 +280,10 @@ public readonly record struct ExecutionWindow(
     bool SecondHalfOpen,
     // 本 GCD 周期是否已关闸：本周期不再提交任何动作，等下个周期。
     bool ClosedForCycle,
-    // **预拉窗口**：倒计时已经进到最后 `PrePullLeadMs` 之内时，这里是"距离开怪还有多少毫秒"；
-    // 否则 null。
+    // 预拉窗口：倒计时进到最后 `PrePullLeadMs` 之内时是"距离开怪还有多少毫秒"，否则 null。
     //
-    // 它是倒计时里唯一能让普通决策 lane 出手的凭据：帧事实说"还没进战斗"，
-    // 但外部承诺"再过这么多毫秒就开怪"。作者据此把一发显式声明的
-    // `ActionIntent.PrePull` 交出去（预铺 DoT 就是这一发），宿主只在这个窗口里接受它。
+    // 这是倒计时里唯一能让普通决策 lane 出手的凭据：帧事实说还没进战斗，
+    // 但外部承诺再过这么多毫秒就开怪。作者据此交出显式声明 `ActionIntent.PrePull` 的意图。
     long? PrePullOpenMs = null);
 
 // ─────────────────────────── 动作执行与结果 ───────────────────────────
@@ -341,13 +337,13 @@ public readonly record struct ActionAttempt(
     // 提交来源标识（诊断/日志定位用，来自 intent.Source）。
     string Source = "")
 {
-    // 提交时锁定的目标位置（地面/指定位置的动作用；ObjectId 目标为 null）。具名 init 属性，不动主构造器。
+    // 提交时锁定的目标位置（地面/指定位置的动作用；ObjectId 目标为 null）。
     public Vector3? TargetLocationYalms { get; init; }
 
-    // 提交时刻毫秒（帧时间轴）。具名 init 属性，不动主构造器。
+    // 提交时刻毫秒（帧时间轴）。
     //
-    // 宿主用它回答"这一发已经在途多久"：GCD 预留的第二个释放判据要的是**提交之后**过了多久，
-    // 而截止时刻减去窗口长度算不出来（窗口长度按种类不同）。作者读它可以判断"我这一发还没落地"。
+    // 宿主用它回答"这一发已经在途多久"：GCD 预留的第二个释放判据要的是提交之后过了多久，
+    // 而截止时刻减去窗口长度算不出来（窗口长度按种类不同）。
     public long SubmittedAtMs { get; init; }
 }
 

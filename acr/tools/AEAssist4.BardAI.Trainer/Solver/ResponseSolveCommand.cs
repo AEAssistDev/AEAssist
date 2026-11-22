@@ -38,7 +38,7 @@ namespace AEAssist4.BardAI.Trainer.Solver;
 /// <para>
 /// 用法：
 /// <code>
-/// solve response --axis=m2s --generated-on=2026-11-19
+/// solve response --axis=m2s --generated-on=&lt;date&gt;
 ///                [--fit=reference] [--select=reference-101] [--verify=reference-102]
 ///                [--copies=10] [--threads=8] [--budget=12]
 ///                [--shifts=0,5000,10000,15000] [--cycles=115000,120000,125000]
@@ -141,7 +141,7 @@ internal static class ResponseSolveCommand
             .FirstOrDefault();
 
         // 一条窗位都没过闸时**保留原轴的窗**、继续往下解装配：这个世界的队友增伤按固定周期给
-        // （见 R3.0），挪窗只可能错位；而"什么时候开自己的爆发"仍然由我们决定。
+        // （队友增伤按固定周期给），挪窗只可能错位；而"什么时候开自己的爆发"仍然由我们决定。
         // 保留不是"通过"，所以账目里 champion 仍写 null，写不写文件另由装配那一段的证据决定。
         var resolvedAxisPath = best?.CandidatePath ?? axisPath;
         var chosenPlan = best?.Plan ?? new WindowPlan(0, 0, schedule.Timeline.BurstWindows);
@@ -562,7 +562,7 @@ internal static class ResponseSolveCommand
                 throw new ArgumentException("--fit-offset must be at least 0.");
 
             // 没给 --select 时按**副本切分**开第二道闸：fit 看第 0..copies-1 份，select 看接着的 copies 份。
-            // 这是 R3.4 的落点——每集只带一条轴，跨集换轴等于换世界，所以第二道闸只能靠"同一份轴的另外几份副本"。
+            // 每集只带一条轴，跨集换轴等于换世界，所以第二道闸只能靠"同一份轴的另外几份副本"。
             if (!selectGiven)
             {
                 select = fit;
@@ -650,7 +650,7 @@ internal static class ResponseSolveCommand
 /// <summary>把一份副本轴的爆发窗换掉：写一对文件（schema 3 的副本轴 + 同目录 <c>responses/</c> 里的应对轴）。</summary>
 /// <remarks>
 /// 副本轴只管 Boss/怪物的事实，窗口是角色行为，住在应对轴里（见 <c>docs/contracts/fight-schedule.md</c>）。
-/// 所以候选轴不是一个文件而是一对：轴文件与源轴逐字节同源（只把 schemaVersion 提到 3、删掉 <c>burstWindows</c>），
+/// 所以候选轴不是一个文件而是一对：轴文件与源轴逐字节同源（只把 schemaVersion 提到 3、去掉 <c>burstWindows</c>），
 /// 应对轴复制源应对轴的排班字段、只换窗口与新指纹。加载方（<see cref="Scenario.LandscapeSource.FromFile"/>）
 /// 本来就按"同目录 responses/&lt;文件名&gt;.json"贴回，所以这条路径不需要额外接线。
 /// </remarks>

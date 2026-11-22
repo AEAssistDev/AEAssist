@@ -15,7 +15,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <item><description><b>floors</b>：硬下限门，只判 PASS/FAIL，<b>不进</b> <see cref="Score"/>。</description></item>
 /// </list>
 /// <para>
-/// 为什么门不进目标（design.md §6：`硬下限只做门，权重固定，不参与搜索`）：把门折进分数会让
+/// 为什么门不进目标（硬下限只做门，权重固定，不参与搜索）：把门折进分数会让
 /// "刚好压线过"和"远高于线"看起来一样，也会把搜索推向保守——优化器会去换更多的门裕量，
 /// 而不是换更多威力。门就是门：报告里给出 PASS/FAIL 与未过场次，判定链不动。
 /// </para>
@@ -29,7 +29,7 @@ namespace AEAssist4.BardAI.Trainer;
 public sealed class SuiteTailScore
 {
     // ── 尾部公式的两个系数 ────────────────────────────────────────────────────────
-    // design.md §6：`objective = 加权 objective + worst-case + λ·方差惩罚`。任务书把 λ 与
+    // 尾部公式：`objective = 加权 objective + worst-case + λ·方差惩罚`。λ 与
     // worst 的系数都钉成 0.5（两个旋钮只影响这一行的打印，不影响任何判优）。
     /// <summary>`--worst-weight` 的默认值：worst-case 的权重。</summary>
     public const double DefaultWorstWeight = 0.5;
@@ -38,18 +38,18 @@ public sealed class SuiteTailScore
     public const double DefaultStdevWeight = 0.5;
 
     // ── 硬下限阈值 ────────────────────────────────────────────────────────────────
-    // 来源：design.md §6 的「硬下限 dotUptime ≥ 阈值、songLapse == 0、noteSkipped ≤ 阈值」
-    // （`acr/openspec/changes/bard-strategy-discovery/design.md:99`）与 §8 的生产验收
-    // 「生产 trace `songLapse == 0`」（`:127`）。具体数字由 T3.1 任务书给定：
+    // 四条门的范围：「dotUptime ≥ 阈值、songLapse == 0、noteSkipped ≤ 阈值」，外加生产验收的
+    // 「生产 trace `songLapse == 0`」；四项读数都取最差的一场。
+    // 具体数字（每一项都是"每场都过"才算 PASS）：
     // 覆盖率 99.0 %（不是 100 %：一次 45 秒 DoT 的最后 0.4 秒刷新会合法地掉出窗口）、
     // 歌断档 0 ms、weave 被否 0 次、5 秒搁置的 noteSkipped.song ≤ 2（每场允许两次重试）。
-    // 判定按"每一场都过"：任一场景越线即 FAIL，报告里点名该场。
+    // 任一场景越线即 FAIL，报告里点名该场。
     //
     // 四条门读的都是**现行观测读数**：`DotUptime`（`EpisodeResult`）与 `Observability` 里的
-    // `SongLapseMs` / `WeaveDenied` / `NoteSkippedSong`。tasks.md 里 T3.1 提到的 `ppWaste`
-    // 在仓内没有实现（M0 观测层只有 `ppStacks` = 每次 PP 的诗心层数分布，它是个分布不是损失量），
+    // `SongLapseMs` / `WeaveDenied` / `NoteSkippedSong`。设计稿里提到的 `ppWaste`
+    // 在仓内没有实现（观测层只有 `ppStacks` = 每次 PP 的诗心层数分布，它是个分布不是损失量），
     // 所以这里不为它造门，也不写"读 ppWaste"的假注释：weave 容量被否看 `weaveDenied`，
-    // 5 秒搁置的重试看 `noteSkipped.song`，这就是任务书那两条的真正落点。
+    // 5 秒搁置的重试看 `noteSkipped.song`，这就是那两条的落点。
 
     /// <summary>DoT 覆盖率下限（0..1 比例，= 99.0 %）。</summary>
     public const double DotUptimeFloor = 0.99;
@@ -280,13 +280,13 @@ public sealed class SuiteTailScore
         return string.Join(";", parts);
     }
 
-    // 四条门各读一项 M0 观测读数。数值一律取"最差的一场"：门要求每场都过，
+    // 四条门各读一项观测读数。数值一律取"最差的一场"：门要求每场都过，
     // 所以报最小值（覆盖率）或最大值（其余三项），失败场次按场景顺序点名。
     //
     // 唯一的例外是"这一场根本测不到这项"：`dotUptime` 跳过 `DotBlocked` 的场景——
     // 那些场次按场景定义就禁用 DoT，覆盖率恒为 0，把它算进门只会让门永久 FAIL、
     // 真失败被淹没。`songLapse` 不跳任何场次：时间轴的空转窗不会让歌"合法断档"，
-    // 断档就是切晚了一刀（T4.1 要修的那件事），门必须看见它。
+    // 断档就是切晚了一刀，门必须看见它。
     private static FloorReading[] BuildFloors(
         IReadOnlyList<EpisodeScenario> scenarios,
         IReadOnlyList<EpisodeResult> results)

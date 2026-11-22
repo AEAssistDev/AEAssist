@@ -3,7 +3,7 @@
 #
 # 退出码：0 = 无硬项失败；1 = 至少一个硬项失败；2 = 输入缺失或无法解析。
 # 硬项（与 docs/ai-acr/evaluation.md 的 KPI 门一致）：
-#   - benchmark 的 ledgerClosed 为 false（账本不闭合）
+#   - benchmark 的 ledgerClosed 为 false（ledger 不闭合）
 #   - KPI 的 control-violations > 0
 #   - KPI 的 dot-uptime < 0.95（该场未关 DoT 时）
 # ai ratio 与 submission 提议线不计入退出码，只写进报告，待用户确认后再纳入。

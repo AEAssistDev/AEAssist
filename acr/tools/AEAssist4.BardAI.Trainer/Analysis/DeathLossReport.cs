@@ -11,7 +11,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <para>
 /// 三个出口共用同一份 <see cref="DeathLossResult"/>，且都把两件事写在最显眼处：
 /// **这是损失归因，不是 regret**（对比的是两个分支的 `lossVsTwin` 组均值，不是 rollout 的
-/// 贪心期望与最优值之差），以及**建议只落到既有 gate 的位置、本阶段不改默认值**。
+/// 贪心期望与最优值之差），以及**建议只落到既有 gate 的位置、不改默认值**。
 /// </para>
 /// </summary>
 internal static class DeathLossReport

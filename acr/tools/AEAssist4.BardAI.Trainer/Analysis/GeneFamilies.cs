@@ -7,8 +7,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// 动作键 / 动作 → <see cref="GeneFamily"/> 的唯一判据，以及报告表头用的族定义文本。
 ///
 /// <para>
-/// 判据只读包内的静态事实（`BardActions.Defs` 的标签与种类、基础威力），不读世界、不读账本，
-/// 所以同一份账本在任何一次运行里聚出同一批模式。判据顺序写死在 <see cref="Of(BardAction)"/> 里：
+/// 判据只读包内的静态事实（`BardActions.Defs` 的标签与种类、基础威力），不读世界、不读 ledger，
+/// 所以同一份 ledger 在任何一次运行里聚出同一批模式。判据顺序写死在 <see cref="Of(BardAction)"/> 里：
 /// 歌 → DoT → 爆发开关 → proc → 减伤 → 有威力的 oGCD → 其余 GCD → 认不出。
 /// </para>
 /// </summary>
@@ -50,7 +50,7 @@ internal static class GeneFamilies
         return GeneFamily.Other;
     }
 
-    /// <summary>账本里的动作键属于哪个族；`idle` 是 <see cref="GeneFamily.None"/>，认不出的键是 other。</summary>
+    /// <summary>ledger 里的动作键属于哪个族；`idle` 是 <see cref="GeneFamily.None"/>，认不出的键是 other。</summary>
     public static GeneFamily OfKey(string key)
     {
         if (string.Equals(key, "idle", StringComparison.Ordinal))

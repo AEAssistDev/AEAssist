@@ -10,12 +10,12 @@ internal sealed record PriorityStateEntry(PriorityStateBucket Bucket, bool IsGcd
 ///
 /// <para>
 /// 真实世界能执行的对象是"看状态选动作"的策略，不是按毫秒查的时刻表——时刻表在回放里会被动画锁、
-/// 排队与候选域裁剪往后挪，挪过一次就整表错位。把 beam 的轨迹投影成这张表以后，回放侧每个决策点
+/// 排队与候选域裁剪往后挪，挪过一次就整表错位。把 beam 的轨迹折成这张表之后，回放侧每个决策点
 /// 只要算出同一个桶、取表里第一个"当帧真的可选"的动作就行，容差从 ±epoch 降到零。
 /// </para>
 /// <para>
 /// 排序只用出现次数（同数按动作 id 升序），不掺价值：次数是求解轨迹自己的投票，掺了价值就变成
-/// 又一层手调权重，蒸馏到 S3 时也不好解释。
+/// 又一层手调权重，蒸馏成表时也不好解释。
 /// </para>
 /// </summary>
 internal sealed class PriorityStateTable

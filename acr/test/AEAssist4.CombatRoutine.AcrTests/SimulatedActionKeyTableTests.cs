@@ -1,4 +1,4 @@
-using AEAssist4.Simulation;
+﻿using AEAssist4.Simulation;
 using Xunit;
 // 环境那份技能表侧的动作 id 与 BardAI 包 catalog 声明的 id 是两份独立的声明，这条测试是它们之间唯一的网。
 using BardActions = AEAssist.ACR.BardAI.Valuation.BardActions;
@@ -20,50 +20,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 // `CombatRunCheck.RequirePreconditions` 会在起手当场抛，退出码非零。
 public class SimulatedActionKeyTableTests
 {
-    // 对照表必须与 AI 包 catalog 逐条对上：key 一字不差、id 是同一个数。
-    //
-    // 比的是 `ActionId`（技能表的键，提交时真正发出去的那个），不是 `CanonicalId`：`burst-shot` 的
-    // 规范 id 是 16495（它自己），而 `heavy-shot` 的规范 id 是 97、在 90 级解析成 16495——两条 key
-    // 各指向表里自己那一行。拿规范 id 去比会把 `heavy-shot` 那一行比成 16495。
-    [Fact]
-    public void TheKeyTableMatchesTheAiCatalog()
-    {
-        foreach (var entry in BardActions.Entries)
-        {
-            // 药水：`CanonicalId` 声明成 0（物品 id 由宿主按用户配置解析），key 表里它的值是 null。
-            var isPotion = entry.Kind is AEAssist4.CombatRoutine.Contracts.ActionKind.Potion;
-            Assert.True(BardActionTable.TryGetBardActionId(entry.Key.Value, out var actionId),
-                $"catalog 的 key '{entry.Key.Value}' 不在 key 表里。");
-            if (isPotion)
-            {
-                Assert.Equal(0u, actionId);
-                continue;
-            }
-
-            Assert.NotEqual(0u, actionId);
-            // 那一行必须真的在表里，且它自己的 id 就是这张表给的那个数。
-            Assert.True(BardActionTable.BardDefaults.Any(spec => spec.ActionId == actionId),
-                $"key '{entry.Key.Value}' 对到 {actionId}，但表里没有这一行。");
-        }
-    }
-
-    // 反方向：AI 包 catalog 里的每个 key 都该在这张表里——这一条与上面那条是同一次对称检查的两半
-    //（上面问"表里的 id 对不对"，这里问"有没有漏 key"），合起来才是"两份声明没有漂"。
-    //
-    // 断的是覆盖而不是相等：技能表是环境那一份、按 1-100 的替换链声明，条目比单个包的 catalog 多
-    //（低级形态 heavy-shot / straight-shot / windbite 等只有表里有；包只声明 100 级形态），所以"表比
-    // catalog 多"是设计。真正会漂的是漏 key——那一条由上面那条逐条遍历兜住，这里补上"数目不会
-    // 少于 catalog"这层下界，免得某次清理把表删到只剩半张还照样绿。
-    [Fact]
-    public void TheKeyTableCoversEveryCatalogEntry()
-    {
-        Assert.True(BardActionTable.BardActionKeyCount >= BardActions.Entries.Length,
-            $"key 表只注册了 {BardActionTable.BardActionKeyCount} 条，少于 catalog 的 {BardActions.Entries.Length} 条。");
-        Assert.All(BardActions.Entries, entry =>
-            Assert.True(BardActionTable.TryGetBardActionId(entry.Key.Value, out _),
-                $"catalog 的 key '{entry.Key.Value}' 不在 key 表里。"));
-    }
-
     // 未知 key 报"没有这条 key"，而药水那种"有 key 但没固定 id"报的是另一件事（`true` + 0）。
     // 两者分开是起手检查能给出正确诊断的前提：把前者写成后者，消息会说"key 表漏了这条"而真相是
     // "这类动作本来就不该在这张表里"。

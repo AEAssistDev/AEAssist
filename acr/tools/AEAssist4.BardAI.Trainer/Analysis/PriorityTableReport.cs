@@ -8,7 +8,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <param name="Readings">配对读数（候选 = 表策略，对手 = 贪心）。</param>
 /// <param name="Match">复用 <see cref="SelfPlayJudge"/> 的 G1–G3 判决（G4 由整份 hard set 单独判）。</param>
 /// <param name="DamageGate">
-/// G2 在 S3 报告里的口径：表策略与贪心的决策逐位相同时（<see cref="SearchEval.DecisionChanges"/> 为 0），
+/// G2 在这份报告里的口径：表策略与贪心的决策逐位相同时（<see cref="SearchEval.DecisionChanges"/> 为 0），
 /// G2 记 **skip**——"同一串决策打出的实际伤害当然完全相同"，拿它去判负零信息。
 /// 决策真的有分歧时才要求 `median ΔDamage &gt; 0` 且与 Δ期望伤害同号。
 /// <see cref="SelfPlayJudge"/> 的共享语义不动（自对弈的记录依赖它），解释只发生在这里。
@@ -20,7 +20,7 @@ internal sealed record PriorityTableSetReading(
     SelfPlayMatch Match,
     PriorityDamageGate DamageGate);
 
-/// <summary>S3 一侧对 G2 的三态判定。</summary>
+/// <summary>表策略一侧对 G2 的三态判定。</summary>
 /// <param name="Status">`pass` / `fail` / `skip`。</param>
 /// <param name="Detail">一句读数依据。</param>
 internal sealed record PriorityDamageGate(string Status, string Detail)
@@ -52,7 +52,7 @@ internal sealed record PriorityTableHardSetReading(
 /// <param name="LearningStats">学习期三条 dev 上的注入命中账（`Accepted`/`NoBucket`/`NoCandidate`）。</param>
 /// <param name="Sets">三轴读数。</param>
 /// <param name="HardSet">G4 读数；没有 hard set 时为 null（skipped）。</param>
-/// <param name="Elapsed">总耗时（学习 + 验收 + 写盘）。</param>
+/// <param name="Elapsed">总耗时（学习 + 验收 + 落盘）。</param>
 /// <param name="Proposable">是否判"可提案"。</param>
 /// <param name="Notes">结论的逐条依据（英文短句，报告里逐行列出）。</param>
 internal sealed record PriorityTableReport(

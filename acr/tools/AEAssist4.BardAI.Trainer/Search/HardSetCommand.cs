@@ -10,7 +10,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// `search hard-set`：把一份 `analyze deviation` 报告收成 critic 的 hard set。
 ///
 /// <para>
-/// 用法：<c>search hard-set --report=path --generated-on=2026-11-20 [--out=path] [--tag=default]
+/// 用法：<c>search hard-set --report=path --generated-on=&lt;date&gt; [--out=path] [--tag=default]
 /// [--max-points=8]</c>。默认写到 <c>artifacts/self-play/&lt;tag&gt;/hard-set.json</c>。
 /// 它只读报告、不重放，所以秒级完成；G4 的重放发生在 <c>search match --hard-set=…</c>。
 /// </para>

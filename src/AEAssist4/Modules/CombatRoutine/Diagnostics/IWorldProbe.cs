@@ -5,9 +5,8 @@ namespace AEAssist4.CombatRoutine;
 
 // 真机世界探针的宿主接口。
 //
-// 抽这一层的理由与仓库里其他窄口子一致：`CombatRoutineService` 是 **public** 类型，
-// 它的构造函数参数不能是 internal 的诊断实现；而探针又是"可关掉的旁路"，
-// 测试与将来别的宿主需要一个能整体替换的落点。实现是 `WorldProbe`（`[Service(typeof(IWorldProbe))]`）。
+// 抽这一层的理由：`CombatRoutineService` 是 public 类型，构造参数不能是 internal 的诊断实现；
+// 探针又是可关掉的旁路，需要一个能整体替换的落点。实现是 `WorldProbe`（`[Service(typeof(IWorldProbe))]`）。
 public interface IWorldProbe
 {
     /// <summary>一帧结束时调用。实现必须自行隔离异常，绝不能把异常抛回战斗链。</summary>

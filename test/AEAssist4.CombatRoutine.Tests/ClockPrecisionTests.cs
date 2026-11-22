@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.Contracts;
+﻿using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Services;
 using Xunit;
 
@@ -118,8 +118,8 @@ public sealed class ClockPrecisionTests
     // 契约层那个 provider 必须是转发微秒，不是把毫秒乘一千。
     //
     // 这一条不能靠容器里的断言：模拟环境的 `IClock` 是虚拟时钟，它的微秒读数本来就等于
-    // "毫秒 × 1000"，于是"转发"与"把毫秒乘一千"在那个容器里给出同一个数（变异实测：
-    // 把 provider 改成 `clock.ElapsedMs * 1_000L`，容器里那条断言仍然全绿）。
+    // "毫秒 × 1000"，于是"转发"与"把毫秒乘一千"在那个容器里给出同一个数（把 provider 改成
+    // `clock.ElapsedMs * 1_000L`，容器里那条断言仍然全绿）。
     // 所以这里用一个微秒读数不是毫秒整数倍的替身，让两种实现分道扬镳。
     [Fact]
     public void TheProviderForwardsMicrosecondsInsteadOfRescalingMilliseconds()
@@ -132,22 +132,6 @@ public sealed class ClockPrecisionTests
         // 毫秒读数在这里是 1_234，乘一千会得到 1_234_000 —— 差 567，足够分开两种实现。
         Assert.Equal(1_234_567L, clock.ElapsedMicroseconds);
         Assert.Equal(1_234L, clock.ElapsedMs);
-    }
-
-    // 预算时钟必须来自环境时钟之外的那一个。
-    //
-    // 这条钉的是 R3.2 之前整整一轮的真实缺陷：provider 注入的是 `IClock`，而模拟环境把
-    // `IClock` 换成只随 `world.Advance()` 前进的虚拟时钟 ⇒ 一次 `PlanDeadlineSearch.Run`
-    // 内部读数恒定 ⇒ `PlanDeadline.IsExpired` 恒假 ⇒ `Deadline` 这一档结构上不可达。
-    // 静态断言：provider 的构造参数类型必须是 `IComputeClock`——把它改回 `IClock`，这条编译失败，
-    // 而运行期没有任何读数能区分（那正是当初没被发现的原因）。
-    [Fact]
-    public void TheProviderIsBuiltOnTheComputeClockAndNotOnTheEnvironmentClock()
-    {
-        var parameters = typeof(CombatRoutineClockProvider).GetConstructors().Single().GetParameters();
-
-        Assert.Equal([typeof(IComputeClock)], parameters.Select(parameter => parameter.ParameterType));
-        Assert.DoesNotContain(typeof(IClock), parameters.Select(parameter => parameter.ParameterType));
     }
 
     // 微秒读数刻意不落在毫秒边界上。

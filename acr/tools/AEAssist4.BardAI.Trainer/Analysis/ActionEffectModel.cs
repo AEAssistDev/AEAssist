@@ -14,7 +14,7 @@ internal sealed record EffectDependency(string From, string To, string Condition
 /// 不读战斗读数、不把 buff 折算成威力（facts 没有那个字段）。
 ///
 /// <para>
-/// 边际价值模型（供 S2 单副本模型求解消费；当前没有消费者）：
+/// 边际价值模型（当前没有消费者，供单副本模型求解用）：
 /// <c>v(action, s) = immediate(s) + grants(s) + gauge(s) + dot(s)</c>——
 /// 即时威力（按当前状态取档）、授予 buff 的声明价值、量谱变化对后续可用性的影响、DoT 覆盖价值。
 /// 静态表只是它在「无 buff、无状态」时的投影。
@@ -422,7 +422,7 @@ internal sealed record ActionEffectModel(
         return null;
     }
 
-    // facts 缺口清单：S2 建模时必须显式补的输入；不许在这些位置猜数。
+    // facts 缺口清单：建模时必须显式补的输入；不许在这些位置猜数。
     private static IReadOnlyList<string> GapsList() =>
     [
         "soul-voice has no per-action producer: +" + GeneratedFacts.Gauge.SoulVoicePerRepertoire

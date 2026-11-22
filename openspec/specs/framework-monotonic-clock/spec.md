@@ -23,7 +23,7 @@ Core 代码 SHALL NOT 直接使用 `Environment.TickCount`/`TickCount64`、`Date
 - **THEN** 到期时刻不受影响，仍按经过的单调时间触发
 
 #### Scenario: 渲染子进程看护的节流不受墙钟调整影响
-- **WHEN** `RenderProcess` 用 `IClock` 判断"距上次检查是否满 1 秒"与"进程存活是否超过 5 秒"
+- **WHEN** 宿主判断"距上次检查是否已满一个检查间隔"，或判断"渲染子进程已存活多久"
 - **THEN** 判定只依赖单调时间；进程启动时刻用宿主自己记录的单调值，不用 `Process.StartTime`（墙钟）
 
 ### Requirement: 帧时间轴内一律用帧携带的时间戳

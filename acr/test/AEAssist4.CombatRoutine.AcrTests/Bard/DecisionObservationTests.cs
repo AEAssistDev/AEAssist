@@ -8,7 +8,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// M1：观察层的三个新事实——schema 版本、在途动作、帧新鲜度。
+// 观察层的三个事实——schema 版本、在途动作、帧新鲜度。
 // 它们只读帧：包看不到墙钟，也看不到模拟器的技能表，所以这里量的是"投影是否忠实"。
 public class DecisionObservationTests
 {
@@ -31,7 +31,7 @@ public class DecisionObservationTests
     /// 同一次尝试的终态折叠掉它自己的 `Submitted`。
     ///
     /// <para>
-    /// 历史是追加式的：`Submitted` 之后确认时再追加一条 `Confirmed`，旧的那条不删。
+    /// 历史是追加式的：`Submitted` 之后确认时再追加一条 `Confirmed`，先前那条不删。
     /// 直接数 `Submitted` 条数的实现会把「提交 + 已确认」永久算成 1 个在途——
     /// 真机形态是只涨不落，依赖它的插槽判断越打越保守。
     /// </para>

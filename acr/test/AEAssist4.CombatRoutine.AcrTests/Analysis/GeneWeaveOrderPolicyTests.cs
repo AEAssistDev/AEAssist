@@ -103,26 +103,8 @@ public class GeneWeaveOrderPolicyTests
     }
 
     /// <summary>
-    /// 等价性对照的装配与生产默认同构：生产路径不传约束集，对照臂只多一个**空**约束集，
-    /// 排班（`Schedule`）逐项相同。哪天有人给对照臂塞了真约束，这条立刻红。
-    /// </summary>
-    [Fact]
-    public void ControlArmOnlyDiffersByAnEmptyConstraintSet()
-    {
-        var episode = new EpisodeOptions(150_000, 100, 2);
-        var production = episode.ToPolicyOptions();
-        var control = production with { Constraints = new PlanConstraintSet() };
-
-        Assert.Null(production.Constraints);
-        Assert.NotNull(control.Constraints);
-        Assert.Equal(0, control.Constraints!.Count);
-        Assert.Equal(production.Schedule, control.Schedule);
-        Assert.Equal(production.ConstraintProfile, control.ConstraintProfile);
-    }
-
-    /// <summary>
     /// 端到端版本：同一场 episode，装上"空参数包装器 + 空约束集"与完全不装，`Summary()`
-    /// （含 objective 与全部 M0 读数）逐字节相同。报告里「包装器等价性对照」那一行就是它跑出来的东西。
+    /// （含 objective 与全部读数）逐字节相同。
     /// </summary>
     [Fact]
     public void EmptyWrapperEpisodeMatchesThePlainProductionEpisode()

@@ -23,7 +23,7 @@ internal sealed record SelfPlayOptions(
 /// <param name="Matches">逐场判决（按对手选择顺序）。</param>
 /// <param name="HardRows">hard set 的逐点读数；没跑 G4 时为空。</param>
 /// <param name="Opponents">这一轮抽到的对手指纹。</param>
-/// <param name="LedgerPath">账本路径。</param>
+/// <param name="LedgerPath">ledger 路径。</param>
 /// <param name="ReportPath">报告路径。</param>
 /// <param name="Reason">一句话结论（终端与报告共用）。</param>
 internal sealed record SelfPlayRoundResult(

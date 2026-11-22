@@ -19,7 +19,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <para>
 /// 用法：
 /// <code>
-/// search run --space=acr/config/search-space.json --generated-on=2026-11-19
+/// search run --space=acr/config/search-space.json --generated-on=&lt;date&gt;
 ///            [--champion=artifacts/search/champion.json]   # 从上一轮冠军继续，缺省 = 出厂装配
 ///            [--fit=reference] [--select=reference-101]    # 拟合 / 确认两集，封存集一律拒绝
 ///            [--verify=reference-102]                      # 事后核对：一条循环没读过的轴，只报告不回灌
@@ -27,7 +27,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 ///            [--tag=default]                               # 联赛批次标签
 ///            [--self-play=on|off]                          # off（缺省）= 现搜索行为逐位不变
 ///            [--self-play-matches=3]                       # 自对弈这一轮最多打几场（预算按场计）
-///            [--self-play-dir=artifacts/self-play/default] # 账本与报告落点，缺省按 tag 推出
+///            [--self-play-dir=artifacts/self-play/default] # ledger 与报告落点，缺省按 tag 推出
 ///            [--hard-set=artifacts/self-play/default/hard-set.json]  # 给了才跑 G4
 ///            [--copies=20] [--landscape=auto] [--constraint-profile=all]
 ///            [--threads=8] [--budget=200] [--max-rounds=3]
@@ -88,7 +88,7 @@ internal static class SearchCommand
 
     private static int Execute(Request request)
     {
-        // 基因组模式先按「待接线维度」把 space 文件里那类名字单独拒掉：它们不是旋钮，
+        // 基因组模式先按「未接线维度」把 space 文件里那类名字单独拒掉：它们不是旋钮，
         // 交给空间解析器只会得到一句 `unknown knob`，与拼错字混在一起就是误导。
         if (request.Optimizer != GenomeOptimizer.Coordinate)
         {
@@ -131,7 +131,7 @@ internal static class SearchCommand
             + $"copies={request.Copies} budget={request.Budget} threads={request.Threads}"));
         Console.WriteLine($"search start {start.Describe()}");
 
-        // 联赛名册与 PFSP 预览：R3 之前还没有对阵账，胜率一律缺省 0.5、权重均匀；
+        // 联赛名册与 PFSP 预览：还没有对阵账时胜率一律缺省 0.5、权重均匀；
         // 先把"下一轮会拿谁当对手"打出来，避免真正开打时才发现抽签口径不对。
         if (request.LeaguePath is { } leagueDirectory)
         {
@@ -179,8 +179,8 @@ internal static class SearchCommand
             line => Console.WriteLine(line),
             regret?.Priority);
 
-        // 自对弈轮（R6）：只有显式 `--self-play=on` 才跑。off 时下面一个字节都不多写，
-        // 这是 A5「off 与现搜索逐位相同」的落点。
+        // 自对弈轮：只有显式 `--self-play=on` 才跑。off 时下面一个字节都不多写，
+        // 这就是"`--self-play=off` 与不开自对弈的搜索逐位相同"的落点。
         SelfPlayRoundResult? selfPlay = null;
         if (request.SelfPlay)
         {
@@ -267,7 +267,7 @@ internal static class SearchCommand
                 [fitReading, selectReading]);
 
             // 同一个指纹可能早就是成员了（搜索没进项、冠军=起点）。这时不重写：
-            // 联赛只增不改，而"读数"会随尺子版本变化（例如 R3 加了 ΔDamage 中位），
+            // 联赛只增不改，而"读数"会随尺子版本变化（例如加上 ΔDamage 中位之后），
             // 让同一成员因读数演进被拒会把正常重跑卡死。
             var members = LeagueStore.LoadAll(leagueOut);
             if (members.Any(member => string.Equals(member.Fingerprint, league.Fingerprint, StringComparison.Ordinal)))

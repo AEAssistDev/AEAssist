@@ -56,7 +56,7 @@ public struct PlanEnemySlot
     /// <para>
     /// 放在 <see cref="IsInvulnerable"/> 之后是刻意的：它落在结构体原有的填充里，
     /// 没有抬高 <see cref="PlanCapacity.StateByteBudget"/>。
-    /// 判据是 `PlannerStatePurityTests.StateStaysWithinByteBudget` 的实测读数。
+    /// 判据是 `PlannerState` 的实测字节读数。
     /// </para>
     /// </summary>
     public byte AoeCoverage;
@@ -84,8 +84,8 @@ public struct PlanEnemySlot
     /// 哨兵是 -1 而不是 0，因为 0 是结构体的默认值：`PlannerState` 到处按值复制、还有大量
     /// 只填了 `Identity`/`IsTargetable` 的夹具，若把"0"读成"寿命零点"（也就是"马上就要消失"），
     /// 那些夹具会**全部**被判成"这条 DoT 一跳也跳不出来"，整条 DoT 线在默认状态上消失。
-    /// 这个坑在 `BardExactValueTests` 上直接炸过（`life=0` ⇒ 分值差 −180），所以哨兵与本类型的
-    /// 零值必须分开：零值表示"没人填过"，等于未知。
+    /// 所以哨兵与本类型的零值必须分开：零值表示"没人填过"，
+    /// 等于未知；-1 表示"读不到"。
     /// </para>
     /// </summary>
     public int EstimatedRemainingLifeMs;

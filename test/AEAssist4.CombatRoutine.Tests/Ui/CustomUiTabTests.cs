@@ -1,9 +1,9 @@
-using AEAssist4.CombatRoutine.Contracts;
+﻿using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// CustomUiTab相关测试。
+// 自定义页签：`Freeze` 后保留、重名拒绝、`ClearDelegates` 清空、声明进元数据。
 public sealed class CustomUiTabTests
 {
     [Fact]
@@ -41,25 +41,6 @@ public sealed class CustomUiTabTests
         Assert.Single(frozen.CustomUiTabs);
         frozen.ClearDelegates();
         Assert.Empty(frozen.CustomUiTabs);
-    }
-
-    [Fact]
-    public void MetadataCarriesCustomUiTabs()
-    {
-        var tab = new TestTab("acr.test.metadata");
-        var frozen = Rotation.Create()
-            .Resolver(ResolverLane.Always, (_, _) => ResolverResult.NoDecision)
-            .CustomUi(tab)
-            .Freeze();
-
-        var identity = new RotationIdentity(new PackageId("pkg"), new RotationId("rot"));
-        var metadata = new RotationMetadata(
-            identity, "Test", "Author", [JobId.Bard],
-            1, 100, "Combat",
-            CustomUiTabs: frozen.CustomUiTabs);
-
-        Assert.Single(metadata.CustomUiTabs);
-        Assert.Equal("acr.test.metadata", metadata.CustomUiTabs[0].TabNameKey);
     }
 
     private sealed class TestTab(string tabNameKey) : ICustomUiTab

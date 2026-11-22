@@ -189,9 +189,7 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
 
     // 内部结构：聊天命令注册项。
     private sealed record CommandEntry(
-        // 命令字符串。
         string Command,
-        // 命令处理器。
         ChatCommandHandler Handler)
     {
         public bool Released { get; private set; }
@@ -200,11 +198,8 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
 
     // 内部结构：IPC 通道注册项。
     private sealed record IpcEntry(
-        // 通道 gate provider。
         ICallGateProvider<string, string> Provider,
-        // 消息处理器。
         Action<string> Handler,
-        // 订阅句柄。
         IpcSubscriptionImpl Subscription);
 
     // 跨 ALC 的注册句柄：ACR 调用 Dispose 时回调回 facade 注销，Released 防重复。

@@ -2,9 +2,9 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `LifecycleFaultPackage` 类头第 1 条约束的可执行版本：本程序集里恰好一个 `IRoutinePackage` 实现。
+// `LifecycleFaultPackage` 铺进 ACR 目录时只能带一个 `IRoutinePackage` 实现；这条检查把那条约束变成可执行断言。
 //
-// 为什么需要它：`TestPackage` 把整个测试程序集改名铺成 ACR 目录里的 `<目录名>.dll`，于是"程序集里
+// 为什么需要它：`TestPackage` 把整个测试程序集按 `<目录名>.dll` 的名字铺成 ACR 目录里的入口，于是"程序集里
 // 有几个 `IRoutinePackage` 实现"直接决定这个包能不能被加载起来。而宿主那条判据是 `entryTypes.Length == 1`
 // （`RotationManager.cs:282-285`），不满足时只报 `InvalidEntry`——那句话既不说"多了哪几个类型"，也不说
 // "有人往测试程序集里加了个假包"，而它会在碰任何包代码之前就抛出，所以包内部再断言也没有机会执行。

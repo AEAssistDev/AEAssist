@@ -55,13 +55,12 @@
 | 门 | 判据 | 出处 |
 |---|---|---|
 | 构建 | `dotnet build AEAssist4.sln` 0 error | 根 `AGENTS.md`「构建」 |
-| 单测 | `AEAssist4.CombatRoutine.Tests` + `AEAssist4.Analyzers.Tests` 0 failed | `../combat-routine-release-baseline.md` |
+| 单测 | `AEAssist4.CombatRoutine.Tests` 0 failed | `../combat-routine-release-baseline.md` |
 | 等价（默认路径） | 18 组 trace 逐位相同；`Selection` = 基线（±1e-4） | `tools/bard-baseline.ps1` |
 | 行为门 | `--ai-run` 六阶段（含倒计时）EXIT=0 | `AiRunCheck.cs:12-14` |
 | 恢复门 | 全格通过；失败格 exit 1；格数见 [recovery.md](recovery.md) | `DeathRecoveryMatrix.Run` |
 | 结构 | `dotUptime ≥ 95 %`、`ControlViolations = 0` | `tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs` |
 | 训练 | 门禁与噪声线见 [tuning.md](tuning.md) | — |
-| 文档 | `DocsNets` 五条：引用 / 术语 / 规格语言 / 类型清单 / 目录导航 | `test/AEAssist4.CombatRoutine.Tests/DocsNets/` |
 
 # 常见失败
 

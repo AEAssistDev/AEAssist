@@ -12,7 +12,7 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// M4 单点偏离实验：用「基线轨迹 + 逐点强制替代 + 重放读前缀威力」回答
+/// 单点偏离实验：用「基线轨迹 + 逐点强制替代 + 重放读前缀威力」回答
 /// 「单步贪心在每一类决策上是不是已经最优，差多少」。
 ///
 /// <para>
@@ -22,14 +22,14 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <see cref="ScenarioRunner"/> 的 <c>PolicyWindowPotency</c>，与 `eval scenario --window` 同一个字段。
 /// </para>
 /// <para>
-/// 前缀而不是整场，是因为初期只验证前 170 秒；但绝不能把重放在 170 秒处截断——
+/// 前缀而不是整场，是因为只关心前 170 秒的偏差；但绝不能把重放在 170 秒处截断——
 /// 那会让「战斗快结束了」的判据在末尾提前触发，量到的偏差就成了截断的产物。
 /// </para>
 /// </summary>
 internal sealed class DeviationExperiment
 {
     // 仓库效应量下限（0.3%）：正 delta 超过这个百分比才算「单点读数够大」；与判定规则共用同一常量。
-    // 名字里的 Noise 是历史命名，它不是判决线。
+    // 常量名里的 Noise 不代表判决线。
     private const double NoiseLinePercent = DeviationRules.NoiseLinePercent;
 
     private readonly DeviationOptions _options;

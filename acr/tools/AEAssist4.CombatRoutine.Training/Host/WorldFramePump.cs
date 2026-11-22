@@ -32,7 +32,7 @@ public sealed class WorldFramePump
     /// <para>
     /// 存在的理由是拒绝路径只有在这里才走得到：窗口关、`ValidateLive` 拒发、
     /// `Request` 返回 false 三种提交失败，用标准宿主一次也造不出来（世界要么能放、要么
-    /// 在 `Freeze` 阶段就被挡在动作表外面）。验收 1 要钉的正是那三条，所以宿主必须可换。
+    /// 在 `Freeze` 阶段就被挡在动作表外面）。这三条只有替身才造得出来，所以宿主必须可换。
     /// </para>
     /// </param>
     public WorldFramePump(
@@ -69,7 +69,7 @@ public sealed class WorldFramePump
     /// 实际使用的执行宿主。默认是世界的标准实现；构造时传入替身时就是那个替身。
     ///
     /// <para>
-    /// 类型是接口而不是 <see cref="WorldExecutionHost"/>：验收 1 的三种拒绝路径要靠替身
+    /// 类型是接口而不是 <see cref="WorldExecutionHost"/>：三种拒绝路径要靠替身
     /// 才造得出来（见构造函数的 <c>executionHost</c> 参数）。
     /// </para>
     /// </summary>
@@ -153,7 +153,6 @@ public sealed class WorldFramePump
                 return false;
             var before = World.MonotonicTimeMs;
             var horizon = Math.Min(end, before + stepMs);
-            // 计时分支放在循环外：关着时这一步与没有计时逐位相同（只是少了一个 `if`）。
             var advanceStamp = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             var advanced = World.AdvanceToNextStop(horizon);
             if (!advanced)
@@ -215,7 +214,6 @@ public sealed class WorldFramePump
     }
 
     // 一帧的宿主状态：从世界上现读 GCD 剩余/时长、动画锁、是否读条，再让 tracker 推进周期号。
-    // 与 `CombatRoutineService.RunFrame` 同一组输入（窗口计算与提交都在调度器里）。
     private static ExecutionHostState CreateState(CombatFrame frame, SimulatedCombatWorld world, GcdCycleTracker cycles)
     {
         var gcdRemaining = world.GetRemainingGCDMs();

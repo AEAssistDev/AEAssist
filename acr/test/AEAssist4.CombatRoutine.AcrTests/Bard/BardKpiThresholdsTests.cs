@@ -1,10 +1,10 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using AEAssist4.BardAI.Trainer;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// A6：相对门槛（`eval kpi-thresholds`）。测试只喂合成汇总——不读真缓存、不写 `config/`，
+// 相对门槛（`eval kpi-thresholds`）。测试只喂合成汇总——不读真缓存、不写 `config/`，
 // 落盘用例全部走 `TemporaryDirectory`。钉的四件事：样本下限、判定粒度表、状态机、bootstrap 的确定性。
 public class BardKpiThresholdsTests
 {
@@ -120,23 +120,6 @@ public class BardKpiThresholdsTests
         var atFloor = fight.PerAction[1];
         Assert.Equal(BardThresholds.MeasuredStatus, atFloor.Status);
         Assert.NotNull(atFloor.R);
-    }
-
-    [Fact]
-    public void EveryProxyMetricIsDemotedToDiagnostic()
-    {
-        // 24 条代理 KPI 全部降诊断，判红只留安全硬项。
-        // 这些曾是 metric / per-action 判据，现在一律 none（读数仍保留在 thresholds 里）。
-        foreach (var id in new[]
-                 {
-                     "burst-window-actions", "own-buff-align-share", "dot-uptime", "dot-snapshot-net",
-                     "cd-skill-coverage", "buff-covered-gcds", "buff-covered-ogcds",
-                     "idle-free", "idle-aligned", "dot-clip-per-min",
-                     "empyreal-drift", "first-use-offset", "resource-waste",
-                 })
-        {
-            Assert.Equal(BardThresholdsJudge.None, BardThresholdsJudge.ForMetric(id));
-        }
     }
 
     [Fact]

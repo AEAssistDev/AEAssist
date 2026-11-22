@@ -40,7 +40,7 @@ Standard 面上由 `UiControl.DescriptionKey`、热键与窗格产生的**说明
 
 角标与 `hotkey gate:` 诊断日志 SHALL 用同一个缩写规则，使界面上读到的键位字符串与日志里的完全一致。
 
-控制项所在行 MAY 在该行末尾贴出它的键位角标；热键页 SHOULD 以图标格子为主、以角标标出键位，使同一页上的多条热键能靠图标而不是靠文字标签区分。
+控制项所在行 MAY 在该行末尾贴出它的键位角标；热键页 MAY 以图标格子为主、以角标标出键位，使同一页上的多条热键能靠图标而不是靠文字标签区分。
 
 #### Scenario: 控件声明了说明文字
 - **WHEN** 一个 `UiControl` 带 `DescriptionKey`
@@ -68,7 +68,7 @@ Standard 面上由 `UiControl.DescriptionKey`、热键与窗格产生的**说明
 
 ### Requirement: 控件改动在框架主线程上事务性发布
 
-活跃的 RotationSession SHALL 只在框架主线程接受完整候选事务。重复键、非法的默认值/排版/依赖、依赖成环、非法的 Select 选项、非有限或倒置的 Slider 上下界、默认值超界、有序列表项重复或指向未声明项、结构化列表的 schema 或容量错误、组件身份重复、无法解析的 NamedCommand/Mutation、以及值种类不兼容，SHALL 拒绝整个事务。界面改动与具名流程变更 SHALL 只写出一份待定的不可变候选，SHALL NOT 修改当前帧的设置快照。
+活跃的 rotation 会话 SHALL 只在框架主线程接受完整候选事务。重复键、非法的默认值/排版/依赖、依赖成环、非法的 Select 选项、非有限或倒置的 Slider 上下界、默认值超界、有序列表项重复或指向未声明项、结构化列表的 schema 或容量错误、组件身份重复、无法解析的 NamedCommand/Mutation、以及值种类不兼容，SHALL 拒绝整个事务。界面改动与具名流程变更 SHALL 只写出一份待定的不可变候选，SHALL NOT 修改当前帧的设置快照。
 
 #### Scenario: Slider 默认值超出范围
 - **WHEN** schema 里 Slider 的默认值小于下界或大于上界
@@ -88,7 +88,7 @@ Standard 面上由 `UiControl.DescriptionKey`、热键与窗格产生的**说明
 
 ### Requirement: 控件值快照是按帧绑定的不可变强类型值
 
-宿主 SHALL 在每个 Update 边界自动发布一份不可变的作者界面快照（`RotationUiSnapshot`，由控件与设定两部分 `SettingSnapshot` 组成），其中只含 `(PackageId, RotationId)`、发布版本号与完整的封闭强类型值，并 SHALL 把它作为当前作者发布的一部分提供给 resolver、Plan、NamedCommand、BattleUpdate 与执行事件回调。读取结果 SHALL 只有 `Found`、`UnknownKey`、`WrongKind(expected, actual)` 三种，SHALL NOT 做类型强转、SHALL NOT 回退、SHALL NOT 去读可变的注册表。
+宿主 SHALL 在每个 Update 边界自动发布一份不可变的作者界面快照（`RotationUiSnapshot`，由控件与设定两部分 `SettingSnapshot` 组成），其中只含 `(PackageId, RotationId)`、发布版本号与完整的封闭强类型值，并 SHALL 把它作为当前作者发布的一部分提供给 resolver、Plan、NamedCommand、生命周期回调与执行事件回调。读取结果 SHALL 只有 `Found`、`UnknownKey`、`WrongKind(expected, actual)` 三种，SHALL NOT 做类型强转、SHALL NOT 回退、SHALL NOT 去读可变的注册表。
 
 #### Scenario: resolver 读到刚发布的作者值
 - **WHEN** 第 N+1 帧开始，且第 N 帧的变更已提交
@@ -114,7 +114,7 @@ Standard 面上由 `UiControl.DescriptionKey`、热键与窗格产生的**说明
 - **WHEN** 用户在某个回调帧内改动了一个已声明的界面控件
 - **THEN** 当前设置快照保持不变，被接受的值出现在之后某一份快照里
 
-### Requirement: 控件注册表随 RotationSession 的生命周期
+### Requirement: 控件注册表随 rotation 会话的生命周期
 
 宿主 SHALL 让控件值、界面与在途请求只随当前活跃会话存活：会话关闭后 SHALL 拒绝新的变更与调用，撤销并排空在途工作，清空注册表与运行期定义，并按替换后的发布版本判定请求（拿旧快照发起的调用一律被拒绝）。宿主 SHALL NOT 保留 package 的委托、外部对象或对 package 程序集的引用，以便旧 ALC 可回收。
 
@@ -127,7 +127,7 @@ Standard 面上由 `UiControl.DescriptionKey`、热键与窗格产生的**说明
 契约 SHALL 定义 `ICustomUiTab` 接口，含 `string TabNameKey { get; }`（词条键，由宿主本地化成显示名）与 `void Draw(ICustomUiTabContext context)`（ACR 在这里直接调 ImGui 绘制）。接口 SHALL NOT 引用 ImGui 类型。`ICustomUiTabContext` SHALL 只提供文本解析：按文本 id 取当前语言的显示字符串，含带参数的形式（占位符写在词条值里，如 `"歌曲：{0}"`），词条不存在时原样返回 id、不抛异常。它 SHALL NOT 暴露 renderer、宿主服务、`CombatFrame`、动作提交面，也 SHALL NOT 携带任何会话标识。**这是作者能拿到的唯一宿主能力**：形参之所以放开，是因为作者引用不到宿主承载翻译的门面，界面文案否则只能硬编码英文；「接口 SHALL NOT 接收宿主 context 参数」与这条冲突，以这条为准。`Draw()` 的有效期是单次渲染帧，ACR SHALL NOT 在 `Draw()` 返回后保留任何界面资源引用（popup ID、clipper 等），也 SHALL NOT 跨帧保留传进来的 context。
 
 #### Scenario: ACR 声明一个调试 tab
-- **WHEN** ACR 提供一个实现 `ICustomUiTab` 的类，在 `Draw(context)` 里调用 `ImGui.Text(context.Resolve("acr.bardai.debug.song", state.LastConfirmedSong))`
+- **WHEN** ACR 提供一个实现 `ICustomUiTab` 的类，在 `Draw(context)` 里调用 `ImGui.Text(context.Resolve("acr.bardai.debug.song", BardMechanics.SongOf(in state)))`
 - **THEN** 宿主在 rotation 界面窗口里渲染该 tab，按当前语言显示该词条与数值，界面上不出现英文标识符
 
 #### Scenario: context 不提供文案以外的能力

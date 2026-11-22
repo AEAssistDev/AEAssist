@@ -1,6 +1,6 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Scoring;
 
-/// <summary>置信区间的取法定性：单侧 95 % 下界与双侧 95 % 区间是两个不同的量，不许互相改名。</summary>
+/// <summary>置信区间的取法定性：单侧 95 % 下界与双侧 95 % 区间是两个不同的量，两个名字不许互换。</summary>
 public static class Top20ScoreQuantiles
 {
     /// <summary>单侧 95 % 下界用的是 5 % 分位（不是双侧区间的 2.5 %）。</summary>

@@ -5,7 +5,7 @@ using C = AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// FrameQuery相关测试。
+// 帧查询纯函数：可用性与冷却窗口判定、有没有可攻击目标、读条剩余。
 public sealed class FrameQueryTests
 {
 

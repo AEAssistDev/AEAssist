@@ -6,8 +6,8 @@
 规定有序的 resolver lane、封闭的 resolver 结果，以及确定性的异常处理。它要说清同一 lane 内按什么次序调用、五种结果各自停到哪一层、以及某个 resolver 抛异常时它自己和其他人分别怎么办。
 ## Requirements
 
-### Requirement: `RotationSession` 拥有有序的 resolver lane
-活动的 `RotationSession` SHALL 事务性地注册有序的 Always、GCD、oGCD lane，lane 顺序固定为 `[Always, Gcd, Ogcd]`。同一 lane 内的 resolver SHALL 严格按声明顺序调用，且声明顺序是它唯一的排序键（SHALL NOT 存在显式的数值优先级字段，也 SHALL NOT 需要 tie-break）；重复的键 SHALL 原子拒绝候选的发布。每条 resolver 声明 SHALL 在注册时绑定非空的 `ResolverCallback`；宿主 SHALL 按声明的键查表，直接调用对应的处理函数，作者侧 SHALL NOT 再按 `context.Invocation.Key` 写字符串 switch 做分派。`context.Invocation.Key` 在处理函数调用内恒等于它注册时的键。
+### Requirement: 活动 rotation 会话拥有有序的 resolver lane
+活动的 rotation 会话 SHALL 事务性地注册有序的 Always、GCD、oGCD lane，lane 顺序固定为 `[Always, Gcd, Ogcd]`。同一 lane 内的 resolver SHALL 严格按声明顺序调用，且声明顺序是它唯一的排序键（SHALL NOT 存在显式的数值优先级字段，也 SHALL NOT 需要 tie-break）；重复的键 SHALL 原子拒绝候选的发布。每条 resolver 声明 SHALL 在注册时绑定非空的 `ResolverCallback`；宿主 SHALL 按声明的键查表，直接调用对应的处理函数，作者侧 SHALL NOT 再按 `context.Invocation.Key` 写字符串 switch 做分派。`context.Invocation.Key` 在处理函数调用内恒等于它注册时的键。
 
 #### Scenario: 候选包含重复的 resolver 键
 - **WHEN** 注册提交时发现重复的键

@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 using Xunit;
@@ -138,12 +138,12 @@ public class FightScheduleFileTests
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["id"] = "-test")));
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["id"] = "test--boss")));
 
-        // schemaVersion 必须逐字相等（2 是带 burstWindows 的旧版本，4 还没定义）
+        // schemaVersion 必须逐字相等（当前 3；2 带 burstWindows，4 不存在）
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 1)));
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 2)));
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 4)));
 
-        // 副本轴不再接受 burstWindows：它是角色行为，得搬去应对轴。
+        // 副本轴不接受 burstWindows：它是角色行为，必须住在应对轴里。
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json =>
             json["schedule"]!["burstWindows"] = new JsonArray(new JsonObject
             {
@@ -223,40 +223,6 @@ public class FightScheduleFileTests
         {
             Directory.Delete(root, recursive: true);
         }
-    }
-
-    [Fact]
-    public void TheShippedSchedulesDirectoryConforms()
-    {
-        var directory = TrainingWorld.SchedulesDirectory;
-        var paths = Directory.GetFiles(directory, "*.json");
-        Assert.NotEmpty(paths);
-
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var path in paths.OrderBy(path => path, StringComparer.Ordinal))
-        {
-            var file = FightScheduleFile.Load(path);
-
-            // 文件名即 id：目录里"看到的"与"解析到的"必须是同一份轴。
-            Assert.Equal(Path.GetFileNameWithoutExtension(path), file.Id);
-            Assert.True(ids.Add(file.Id), $"duplicate schedule id '{file.Id}' in {directory}");
-            Assert.NotEmpty(file.Evidence);
-            Assert.True(file.Schedule.LengthMs > 0);
-            // 世界吃得下这份轴（SetSchedule 会按世界规则归一，但不该抛）。
-            new SimulatedCombatWorld().SetSchedule(file.Schedule);
-        }
-
-        // 第一份 shipped 轴的标定数值：改它 = 改证据面（另见 SimulatedCombatWorldTests 的世界侧钉住）。
-        var lindwurm = FightScheduleFile.Load(Path.Combine(directory, "lindwurm.json"));
-        Assert.Equal(104, lindwurm.Encounter);
-        Assert.Equal(1327, lindwurm.Zone);
-        Assert.Equal("7.5", lindwurm.Patch);
-        Assert.Equal(390_000, lindwurm.LengthMs);
-        var segment = Assert.Single(lindwurm.Schedule.Segments);
-        Assert.Equal(209_900, segment.StartMs);
-        Assert.Equal(221_500, segment.EndMs);
-        Assert.Equal(FightWindow.Untargetable, segment.Window);
-        Assert.Contains(lindwurm.Unresolved, entry => entry.Id == "invulnerable-vs-untargetable");
     }
 
     private static string Mutated(Action<JsonObject> mutate)

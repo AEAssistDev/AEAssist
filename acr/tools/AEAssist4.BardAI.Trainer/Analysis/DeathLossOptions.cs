@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// `analyze death-loss` 的参数面：报告落点、表长、判定门槛与研究门。
 ///
 /// <para>
-/// 这条命令是 T10 的**兜底损失归因**，不是 regret：它在 T9 的死亡网格上逐格跑 `BardPolicy`
+/// 这条命令是**兜底损失归因**，不是 regret：它在死亡网格上逐格跑 `BardPolicy`
 /// 与同轴无死亡孪生，按 `(相位 × 是否维持 × 首曲)` 分组比较 `lossVsTwin`。报告首段与表头都会
 /// 明写这一句，JSON 的类型字段是 `loss-attribution`，全部字段名带 `Loss` 而不是 `Regret`——
 /// 两把尺子的区别写进产物本身，不靠读者记。

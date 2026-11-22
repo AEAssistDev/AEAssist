@@ -6,7 +6,6 @@ namespace AEAssist4.CombatRoutine;
 
 /// <summary>目标解析结果：成功携带已解析目标，失败携带稳定错误码。</summary>
 public readonly record struct TargetResolution(
-    // 是否解析成功。
     bool Succeeded,
     // 失败时的稳定错误码；成功为 None。
     ErrorCode ErrorCode,

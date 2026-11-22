@@ -3,10 +3,8 @@ using Dalamud.Plugin;
 
 namespace AEAssist4.Config;
 
-// 插件配置（持久化经 IPluginConfiguration）。放顶层 Config/ 便于人查看/修改。
-// 注意：命名空间用 AEAssist4.Config（非 ...Configuration），类型 Configuration 与命名空间段不再同名，
-// 规避了原先在 Framework.Configuration 时的 CS0118 解析冲突。
-// 插件根配置：版本与授权 key，经 IPluginConfiguration 持久化。
+// 插件根配置：版本与授权 key，经 IPluginConfiguration 持久化。放顶层 Config/ 便于人查看/修改。
+// 类型名与命名空间段故意不同名：同名会触发 CS0118（类型与命名空间解析冲突）。
 [Serializable]
 public class Configuration : IPluginConfiguration
 {

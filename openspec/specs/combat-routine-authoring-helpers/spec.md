@@ -97,15 +97,15 @@ Contracts SHALL 在 `AEAssist4.CombatRoutine.Contracts.Authoring` 命名空间�
 - **THEN** 它直接拿到当前值，自己的代码里没有兜底分支
 
 ### Requirement: 意图构造使用宿主 helper
-Contracts SHALL 提供一个名为 `IntentBuild` 的静态类：`Gcd(ActionCatalogKey key, ActionTarget? target = null)` 返回带 `ActionKind.Gcd`/`ActionLane.Gcd`/`CurrentTarget` 的 `ResolverResult.Execute(...)`，`Ogcd(ActionCatalogKey key, WeaveTiming weave = WeaveTiming.Asap, ActionTarget? target = null, ConfirmPolicy confirm = ConfirmPolicy.AwaitServer)` 返回带 `ActionKind.Ogcd`/`ActionLane.Ogcd` 的 `ResolverResult.Execute(...)`，`Potion(ActionCatalogKey key, WeaveTiming weave = WeaveTiming.Asap)` 返回带 `ActionKind.Potion`/`Self` 的 `ResolverResult.Execute(...)`。时机 SHALL 默认 `Asap`，使普通能力技不需要时机参数；`HoldGcdCycle` SHALL NOT 支持通过这些 helper 设置（那是 plan 步骤自己构造意图时的事），容量 SHALL NOT 出现在意图上（plan 的步骤布局即容量声明，常规决策按宿主配置）。参考 rotation SHALL 用 `IntentBuild` 构造动作意图，而不是私有的意图构造 helper。
+Contracts SHALL 提供一个名为 `IntentBuild` 的静态类：`Gcd(ActionCatalogKey key, ActionTarget? target = null, bool prePull = false)` 返回带 `ActionKind.Gcd`/`ActionLane.Gcd`/`CurrentTarget` 的 `ResolverResult.Execute(...)`，`Ogcd(ActionCatalogKey key, WeaveTiming weave = WeaveTiming.Asap, ActionTarget? target = null, ConfirmPolicy confirm = ConfirmPolicy.AwaitServer, bool prePull = false)` 返回带 `ActionKind.Ogcd`/`ActionLane.Ogcd` 的 `ResolverResult.Execute(...)`，`Potion(ActionCatalogKey key, WeaveTiming weave = WeaveTiming.Asap)` 返回带 `ActionKind.Potion`/`Self` 的 `ResolverResult.Execute(...)`。时机 SHALL 默认 `Asap`，使普通能力技不需要时机参数；`prePull` 默认假，只有作者显式声明时宿主才会在开怪之前接受这一发；`HoldGcdCycle` SHALL NOT 支持通过这些 helper 设置（那是 plan 步骤自己构造意图时的事），容量 SHALL NOT 出现在意图上（plan 的步骤布局即容量声明，常规决策按宿主配置）。参考 rotation SHALL 用 `IntentBuild` 构造动作意图，而不是私有的意图构造 helper。
 
 #### Scenario: 作者构造一个 GCD 意图
 - **WHEN** resolver 决定打强力射击
-- **THEN** 它调用 `IntentBuild.Gcd(BardActions.HeavyShotKey)`，而不是手工构造 `new ActionIntent(...)` 或一个私有包装
+- **THEN** 它调用 `IntentBuild.Gcd(BardActions.Of(BardAction.BurstShot).Key)`，而不是手工构造 `new ActionIntent(...)` 或一个私有包装
 
 #### Scenario: 作者构造一个普通能力技意图
 - **WHEN** resolver 决定用一个普通 oGCD
-- **THEN** 它调用 `IntentBuild.Ogcd(BardActions.BloodletterKey)`，意图携带 `Weave = Asap`
+- **THEN** 它调用 `IntentBuild.Ogcd(BardActions.Of(BardAction.EmpyrealArrow).Key)`，意图携带 `Weave = Asap`
 
 ### Requirement: 热键组合键使用具名虚拟键常量
 Contracts SHALL 提供具名虚拟键（VK）常量，放在名为 `VirtualKeys` 的静态类里（例如 `VK_J`、`VK_P`、`VK_M`），使 ACR 作者不必传裸的整数键码。这些常量 SHALL 是 `const int` 字段，其值就是底层的 VK 键码，且参考 rotation 里构造 `RotationHotkey.DefaultChord` 时 SHALL 按名字引用它们。类型名是 `VirtualKeys`。

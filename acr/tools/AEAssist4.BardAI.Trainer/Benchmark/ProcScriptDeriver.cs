@@ -84,7 +84,7 @@ public static class ProcScriptDeriver
     ///
     /// <paramref name="acceptedPrefix"/> 的第 k 项 = 前 k 条记录里的 GCD 中有几发被世界接受，
     /// 长度是 `记录 GCD 数 + 1`。给 `null` 时等价于恒等映射（记录与世界的序号一致），
-    /// 也就是不知道世界接受了什么时的旧行为。
+    /// 也就是不做换算时行为不变。
     /// </summary>
     public static SimulatedProcScript Derive(
         IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,

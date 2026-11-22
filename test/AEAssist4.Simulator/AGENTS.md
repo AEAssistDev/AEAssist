@@ -25,12 +25,12 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
 - `--bard-smoke`：10 个确定性场景各切场景 + 推一格；缺 ACR 包时 `RequireLoadedPackages` 在 `Attach` 后抛。
 - `--combat-smoke`：选中战斗模块、断言面板是真实 ACR 包、重选 rotation 后面板跟上；不模拟鼠标。
 - `--combat-run`：120 秒；断两条 lane 提交过、歌切换、灵魂之声 80、诗心非零、零"不在技能表里"、GCD 无整格空转（间隔 2100–2700ms）。`--schedule=` 改走 `DescribeScheduleRun`：跑长取 `FightSchedules.DurationFor`，只断"间隔不短于最短复唱/时钟没在推演外走"，自愿漏拍只报不断。
-- `--ai-run`：选中 `AEAssist.ACR.BardAI::ai.bard`，五个 120 秒阶段 + 一个倒计时阶段；阈值与 `Bard/AiBardCombatRunTests` 同一组（GCD ≥48、间隔 2100–2700、总威力 ≥20600、伤害 ≥22950、DoT 威力 ≥1500）。不开窗口，必须用 `dotnet <dll>` 跑（WinExe 直接启动拿不到 stdout），读 `Output/<配置>/ACR/BardAI` 里构建好的包（入口程序集 `BardAI.dll`，文件夹名必须与程序集名一致）。
-- 一步推几次只有一处定义：`CombatRunCheck.EvaluationsPerStep = 2`（`CombatRunCheck.cs:72`），窗口与无头都走它。
+- `--ai-run`：选中 `AEAssist.ACR.BardAI::ai.bard`，五个 120 秒阶段 + 一个倒计时阶段；阈值 GCD ≥48、间隔 2100–2700、总威力 ≥20600、伤害 ≥22950、DoT 威力 ≥1500。不开窗口，必须用 `dotnet <dll>` 跑（WinExe 直接启动拿不到 stdout），读 `Output/<配置>/ACR/BardAI` 里构建好的包（入口程序集 `BardAI.dll`，文件夹名必须与程序集名一致）。
+- 一步推几次只有一处定义：`CombatRunCheck.EvaluationsPerStep = 2`（`CombatRunCheck.cs:78`），窗口与无头都走它。
 
 ## 环境面与逐适配器归属
 
-`SimulatorEnvironment.Apply` 的注册顺序：`Face`（Provider 非 null）→ `Ledger` 的 `Substitute` → `Ports` → 每帧槽 `Suppression`。三张表是"容器里该有哪些项"的唯一来源，绕过表手工注册会被 `SimulatorEnvironmentTests` 判红。
+`SimulatorEnvironment.Apply` 的注册顺序：`Face`（Provider 非 null）→ `Ledger` 的 `Substitute` → `Ports` → 每帧槽 `Suppression`。三张表是"容器里该有哪些项"的唯一来源，绕过表手工注册会让容器缺项或多出替身。
 
 `Face` 五项：`ICombatFrameSnapshotSource`、`IMemApiAction`、`IClock` 由世界提供；`IMemApiAura`、`IMemApiClient` 跑真代码，只由世界供给它们读的服务。
 

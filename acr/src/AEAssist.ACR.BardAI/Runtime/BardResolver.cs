@@ -44,10 +44,10 @@ public readonly record struct BardResolverConfig
     /// </summary>
     public byte OpenerTargetBurstGcd { get; init; }
 
-    /// <summary>这一段起手要不要喝爆发药；默认 true = 保持既有行为。</summary>
+    /// <summary>这一段起手要不要喝爆发药；默认 true。</summary>
     public bool OpenerUsePotion { get; init; } = true;
 
-    /// <summary>本场是否整场禁用爆发药（训练器 `--potion=off`）；默认 false = 保持既有行为。</summary>
+    /// <summary>本场是否整场禁用爆发药（训练器 `--potion=off`）；默认 false。</summary>
     public bool SuppressPotion { get; init; }
 
     /// <summary>
@@ -154,7 +154,7 @@ public sealed class BardResolver
     // 用 -1 当"还没同步过"的哨兵（0 是合法起点）。
     private long _partyWindowStartMs = -1;
 
-    // 这一段起手要不要喝爆发药（设置里没有这个开关，目前恒为 true = 既有行为）。
+    // 这一段起手要不要喝爆发药（设置里没有这个开关，恒为 true）。
     private bool _openerUsePotion = true;
 
     // 整场禁用爆发药（训练器 `--potion=off`）：首帧取配置，之后不变。
@@ -166,7 +166,7 @@ public sealed class BardResolver
     private int _weaveSubmittedInCycle;
 
     // 本预算窗的起点。GCD 周期号只在真有一发 GCD 转起来时才翻页，目标不可选中的空档里它不翻——
-    // 于是"每周期两插"会变成"整段空档两插"，歌这种自施动作也就跟着一起停（m2s 的 53 秒空档）。
+    // 于是"每周期两插"会变成"整段空档两插"，歌这种自施动作也就跟着一起停。
     // 按"距离本窗第一插已经过了一个 GCD"来翻页：正常战斗里一个周期本来就短于一个 GCD，行为不变。
     private long _weaveWindowStartedAtMs = NeverMs;
 
@@ -491,8 +491,8 @@ public sealed class BardResolver
         // 这里只负责把意图交出去并记账。
         //
         // 「刚开完爆发就死」的恢复门（`_recovery.HeldBurstSwitch`）必须在这里也拦一刀：
-        // 排班强交发生在候选域与裁剪 ledger 之前，光靠候选剔除挡不住它（实测复活后 0.6 秒仍交出了
-        // 战斗之声）。拦下时**不**通知调度器记账，排班项原样留在队列里，解禁后按到期规则再交。
+        // 排班强交发生在候选域与裁剪 ledger 之前，光靠候选剔除挡不住它（复活后不到一秒就可能把
+        // 战斗之声交出去）。拦下时**不**通知调度器记账，排班项原样留在队列里，解禁后按到期规则再交。
         if (BardScheduleArbiter.TryForce(
                 _scheduler, _kernel, in _state, out var scheduled, out var scheduledWeave, out var scheduledStep)
             && !_recovery.HeldBurstSwitch(scheduled))
@@ -573,16 +573,16 @@ public sealed class BardResolver
 
     // 候选域过滤**不在这里**。
     //
-    // 改造前这里有两件手写剔除：① 死亡恢复期不许交的爆发开关；② 排班覆盖时的换歌动作。
-    // 它们现在都是**约束集里的软禁令**（`BardConstraintTag.RecoveryBurstHold` / `ScheduledSongSwitch`），
-    // 由 `BardConstraintSource` 每帧从恢复控制器与排班问出名单、写进裁剪 ledger，
-    // 再由 `BardCandidateGate` 在候选门上按ledger剔除。名单的出处没有搬家（仍在
-    // `BardRecoveryController.CollectHeldBurstSwitches` / `BardScheduler.CollectBlockedSongSwitches`），
-    // 所以"哪三件算爆发开关""哪些动作算换歌"依旧只有一处答案；
-    // 但它们现在可以被 `BardConstraintProfile.HeuristicPrune` 整体关掉，而不再是一段无法证伪的 if。
+    // 死亡恢复期不许交的爆发开关、排班覆盖时的换歌动作，都是**约束集里的软禁令**
+    // （`BardConstraintTag.RecoveryBurstHold` / `ScheduledSongSwitch`）：`BardConstraintSource`
+    // 每帧从恢复控制器与排班问出名单、写进裁剪 ledger，再由 `BardCandidateGate` 在候选门上按 ledger 剔除。
+    // 名单的出处只有一处（`BardRecoveryController.CollectHeldBurstSwitches` /
+    // `BardScheduler.CollectBlockedSongSwitches`），所以"哪三件算爆发开关""哪些动作算换歌"
+    // 依旧只有一份答案；它们又能被 `BardConstraintProfile.HeuristicPrune` 整体关掉，
+    // 而不是一段无法证伪的 if。
 
     // DoT 续期安全层的域内查找：`BardSafetyPolicy.IndexOf` 是**裁剪路径上**挑出它的唯一实现
-    // （两个宿主共用），这里不再留一份循环——两份循环就是两份"域里有没有它"的答案，而那正是 B1 的形态。
+    // （两个宿主共用），这里不留第二份循环——两份循环就是两份"域里有没有它"的答案，而那正是同一种失效的形态。
     // 限定在裁剪路径上：裁剪之后还有两处会改变"这一发还在不在域里"——候选生成对点名那一件的
     // `UnknownGain` 豁免（`GreedyCandidates.Emit`，它只核点名，不查找）、以及机制侧的拒绝
     // （例如 `<4` 跳地板）。所以"IndexOf 唯一"说的是查找只有一处，不是"域外的丢法只有一种"。
@@ -671,7 +671,7 @@ public sealed class BardResolver
     // "同一帧被问两次、而宿主的预留还没回写"时的兜底——没有它一个格能交出三发。
     //
     // 但兜底只该活在那**一帧**里：到了下一帧，宿主若报本周期既没有保留、也没有确认，说明那几发
-    // hand-out 根本没落地（目标不可选中 / 锁行动拒掉，`death-song` 的 100.6 秒就是这一格）。
+    // hand-out 根本没落地（目标不可选中 / 锁行动拒掉）。
     // 那时若还按计数器拒绝，后面几帧都会被记成 `weaveDenied`，读数是假的——预算没被花掉。
     private bool IsWeaveBudgetSpent(ICombatFrame frame)
     {
@@ -685,8 +685,8 @@ public sealed class BardResolver
             return true;
 
         // 跨帧：宿主报的「本周期已落地 + 还在排队的预留」才是花掉的发数。只要求「有一发落地过」
-        // 就把整格记成已花，会把另一发被世界拒掉的 hand-out 也算进去——`death-g-pull` 的
-        // 70.4 秒正是这一格：一发落地、一发撞上不可选中，剩下的槽位于是被一个假的预算门挡掉。
+        // 就把整格记成已花，会把另一发被世界拒掉的 hand-out 也算进去：一发落地、一发撞上不可选中，
+        // 剩下的槽位于是被一个假的预算门挡掉。
         var window = frame.ExecutionWindow;
         return window.ConfirmedWeaveCount + window.SubmittedWeaveReservations >= MaxWeavesPerCycle;
     }
@@ -807,9 +807,9 @@ public sealed class BardResolver
             ? forced
             : null;
 
-        // **启发式裁剪先算**：ledger按当帧在场的那首歌判（此刻还没有当帧的 `PlannerState`——投影在重建之后，
+        // **启发式裁剪先算**：ledger 按当帧在场的那首歌判（此刻还没有当帧的 `PlannerState`——投影在重建之后，
         // 而观测层已经给出了当帧的歌），紧接着重建约束集把同一批事实镜像成软禁令，两处读同一个答案。
-        // 这一段**不能**放进下面的 `if (_constraints is { })`：ledger是门上裁剪的唯一依据，
+        // 这一段**不能**放进下面的 `if (_constraints is { })`：ledger 是门上裁剪的唯一依据，
         // 没有约束集的宿主也必须有裁剪，否则它会静默地失去一档作用。
         // PP 持层事实只认观测层的 `BardObservation.State`（训练器 `RoutineHost` 同一处来源），
         // 不读投影后的 `PlannerState`：事实面要的是同一份原始观测，两处不许各读一份。
@@ -833,7 +833,7 @@ public sealed class BardResolver
                 _diagnostics.NoteConstraintOverflow(full);
         }
 
-        // 当帧的约束上下文：约束集 + 本帧ledger + 三档开关 + 审计 + 安全层点名的那一发。
+        // 当帧的约束上下文：约束集 + 本帧 ledger + 三档开关 + 审计 + 安全层点名的那一发。
         // `_forcedRefresh` 让候选生成知道"这一发是安全层的判决"，读数未知时也把它收进域
         // （Gain 记 0 + 审计 UnknownGain），免得改判在剔完的域里找不到人。
         _scope = new BardConstraintScope(

@@ -31,7 +31,7 @@ internal sealed record PriorityFidelityRow(
 /// </para>
 /// </summary>
 internal sealed record PriorityFidelityComparison(
-    // 模型算出来的整场加权威力（账本 Σ Potency × Multiplier）。
+    // 模型算出来的整场加权威力（ledger Σ Potency × Multiplier）。
     double ModelTotal,
     // 世界的 `TotalWeightedPotency`。
     double WorldTotal,

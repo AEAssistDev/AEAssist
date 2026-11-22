@@ -9,27 +9,24 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // `ActivePlan.ProgressSequence` 的语义是"真有进展"，不是"这一帧被处理过"。
 //
-// 判据：`ExecuteSelected` 是"这一帧选中了这一步"，
-// 它不算进展。真机日志 `Output/Release/AEAssist4/Log/Log-2026101715.log`（17 分钟、4632 行）
-// 里 `ACR plan:` 有 1009 行，其中同一个等待中的步骤 `08.raging-strikes#7 last=ExecuteSelected`
-// 就占 249 行 / 2.4 秒——每帧一条。成因不是"在哪里探测"，而是"什么算进展"：
-// 一个 GCD 步骤的意图在 GCD 没进排队窗口时会被提交门挡回来（`CombatScheduler.SelectIntent`
-// 的 window-blocked 分支只 `return default`，不 `Fail`），于是它每帧都重新被选中、
-// 每帧记一条 `ExecuteSelected`，而步骤本身一步没动。
+// 判据：`ExecuteSelected` 是"这一帧选中了这一步"，它不算进展。成因不在"在哪里探测"，
+// 而在"什么算进展"：一个 GCD 步骤的意图在 GCD 没进排队窗口时会被提交门挡回来
+// （`CombatScheduler.SelectIntent` 的 window-blocked 分支只 `return default`，不 `Fail`），
+// 于是它每帧都重新被选中、每帧记一条 `ExecuteSelected`，而步骤本身一步没动。
 //
-// 代价不只是日志长：诊断环形缓冲只有 128 条，1.2 秒就被冲干净，出问题时打开面板
+// 代价不只是日志长：诊断环形缓冲只有 128 条，按帧率写入一秒多就被冲干净，出问题时打开面板
 // 看到的永远只有最近一秒。
 //
-// 三条网各钉一件事：①选中不算进展、但历史序号照旧 +1；②确认这种真迁移不许被一起吞掉；
-// ③迁移探测器的报出频率跟着降到"一件事一行"。
+// 三条网各钉一件事：①选中不算进展、但历史序号照旧 +1；②确认这种真状态变化不许被一起吞掉；
+// ③状态变化探测器的报出频率跟着降到"一件事一行"。
 public sealed class PlanProgressSequenceTests
 {
     // ① 一个"每帧都被选中、但一帧都没推进"的步骤连跑 30 帧：
     //    `ProgressSequence` 一步都不许走，而 `TransitionSequence` 照旧 +30。
     //
     //    两个序号是两件事：`TransitionSequence` 是历史条目的序号（连 `Waited` 也 +1，
-    //    是"最近 64 条迁移"那份环形历史的编号），`ProgressSequence` 才是"有没有进展"。
-    //    改之前这里 progress 也 +30（`ExecuteSelected` 被算成进展），所以两条断言都红。
+    //    是"最近 64 条状态变化"那份环形历史的编号），`ProgressSequence` 才是"有没有进展"。
+    //    把 `ExecuteSelected` 算成进展的话，两条断言都会红。
     [Fact]
     public void AnExecuteSelectedStepDoesNotCountAsProgress()
     {
@@ -60,13 +57,13 @@ public sealed class PlanProgressSequenceTests
         Assert.Equal(planCallsBefore + frames, rotation.PlanCalls);
         Assert.Equal(PlanState.Active, scheduler.PlanState);
         Assert.Equal(0, scheduler.ActivePlanSnapshot!.Value.RetryCount);
-        // 进展一步都没走——这 30 帧里唯一的迁移是 `ExecuteSelected`。
+        // 进展一步都没走——这 30 帧里唯一的状态变化是 `ExecuteSelected`。
         Assert.Equal(progressBefore, scheduler.ActivePlanProgressSequence);
         // 而历史序号照旧 +30：它是历史条目的编号，不是"有没有进展"。
         Assert.Equal(transitionBefore + frames, scheduler.ActivePlanTransitionSequence);
     }
 
-    // ② 别为了降噪把真实迁移一起吞掉：服务器确认必须照旧推进进展序号。
+    // ② 别为了降噪把真实状态变化一起吞掉：服务器确认必须照旧推进进展序号。
     //
     // 这条是①的反向钉子。只把 `ExecuteSelected` 移出比较集就够了，但"顺手把 `Confirmed` 也降级"
     // 这类改动会让 plan 的所有推进在日志里消失——那时①照样绿，而排查的人什么都看不见。
@@ -89,19 +86,18 @@ public sealed class PlanProgressSequenceTests
         var confirmation = new CombatEvent(CombatEventKind.ActionEffect, 7, 10, 110, 1, 1);
         WithFrame(frame => scheduler.ExecuteFrame(frame, State(110), host, rotation, true, false), [confirmation], 110);
 
-        // 确认这一步迁移本身就值 +1（它把步骤推到了下一步，没有人能说它不是进展）。
+        // 确认这一步状态变化本身就值 +1（它把步骤推到了下一步，没有人能说它不是进展）。
         Assert.Equal(beforeConfirm + 1, scheduler.ActivePlanProgressSequence);
         // 行尾的 `last=` 也钉住种类：这一次进展必须自称 Confirmed，别被后续的 `Waited` 顶掉。
         Assert.Contains(scheduler.Diagnostics, x => x.Contains("last=Confirmed", StringComparison.Ordinal));
         Assert.Equal("02.second", scheduler.ActivePlanSnapshot!.Value.StepKey);
     }
 
-    // ③ 真机形状的报出频率：一个等待中的步骤连跑 30 帧，迁移探测最多产出 1 条 `ACR plan:`，
+    // ③ 真机形状的报出频率：一个等待中的步骤连跑 30 帧，状态变化探测最多产出 1 条 `ACR plan:`，
     //    且 `ProgressSequence` 未变。
     //
     //    这一条钉的是面板（诊断环形缓冲读的就是这些记录）：128 条的缓冲一旦按帧率写入，
-    //    任何一次"卡住不动"都会把出事前那几秒冲掉。改之前这里 31 条（激活 + 30 个选中帧），
-    //    改之后只剩激活那一条。
+    //    任何一次"卡住不动"都会把出事前那几秒冲掉。
     [Fact]
     public void ConsecutiveExecuteSelectedEmitsASinglePlanLine()
     {
@@ -123,7 +119,7 @@ public sealed class PlanProgressSequenceTests
         Assert.Equal(frames, rotation.PlanCalls);
         Assert.Single(scheduler.Diagnostics);
         Assert.Equal(1, scheduler.Diagnostics.Count(x => x.StartsWith("ACR plan:", StringComparison.Ordinal)));
-        // 行尾的 `last=` 现在只报"让 progress 走到这个值的那一次迁移"——它不再可能是 `ExecuteSelected`。
+        // 行尾的 `last=` 只报"让 progress 走到这个值的那一次状态变化"——它不可能是 `ExecuteSelected`。
         Assert.Contains("last=Activated", scheduler.Diagnostics[0], StringComparison.Ordinal);
         Assert.Equal(1, scheduler.ActivePlanProgressSequence);
     }

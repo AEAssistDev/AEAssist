@@ -99,7 +99,7 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 ### 布局
 
 生产与训练都没有基因组：`BardPolicy` 只收结构性的 `BardPolicyOptions`；决策层没有位策略，策略出口是包外的 `IPolicyProvider`。**（v3 起训练器侧有 `Genome/StrategyGenome.cs`：31 维声明、15 维可搜，但它只是离线搜索维，生产包仍不装载任何模型——这一句对生产仍然成立。）**
-388 维旧布局（`PolicyLayout`）与十维 `BardTuning` 的解码路径都不在代码中（X1）：
+388 维旧布局（`PolicyLayout`）与十维 `BardTuning` 的解码路径都不在代码中：
 `ModeState` / `ActionFeature` / `Hold` 等偏移不是契约。
 
 ### mask 政策

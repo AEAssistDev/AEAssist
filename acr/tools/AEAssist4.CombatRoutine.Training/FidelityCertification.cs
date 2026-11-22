@@ -12,7 +12,7 @@ namespace AEAssist4.CombatRoutine.Training;
 /// <list type="bullet">
 /// <item><c>PASS</c>：分母非空且达到判据。</item>
 /// <item><c>FAIL</c>：分母非空且未达到判据。</item>
-/// <item><c>UNTESTED</c>：这一维度本次根本量不出来（分母为 0 或该维度尚未接线）。
+/// <item><c>UNTESTED</c>：这一维度量不出来（分母为 0，或该维度没有接进测量）。
 /// 它不是"通过"，也不是"没通过"；任何 <c>UNTESTED</c> 都让整场认证不成立。</item>
 /// <item><c>NOT-APPLICABLE</c>：这个副本里该维度结构上不存在（比如单目标副本没有"非主目标 DoT"），
 /// 必须写明理由，不能拿它给没做的事开后门。</item>

@@ -23,7 +23,7 @@ public readonly record struct ScheduledStep(uint ActionId);
 /// </para>
 /// <para>
 /// 排班未覆盖的地方一律放行：歌轴空时换歌仍由 <see cref="Valuation.BardSongValue.Delta"/> 裁决，
-/// 爆发项为空时零威力动作照旧不交。<see cref="SchedulePlan.Empty"/> 就是"退回旧行为"。
+/// 爆发项为空时零威力动作照旧不交。<see cref="SchedulePlan.Empty"/> 就是"不排任何东西"。
 /// </para>
 /// <para>
 /// 爆发窗的锚点有三处来源，**时间轴优先**：时间轴声明了 `Allowed` 窗时锚点取窗头
@@ -102,7 +102,7 @@ public sealed class BardScheduler
 
     /// <summary>
     /// 队伍支援窗的周期（毫秒）。与观测层的 <c>BardObservation.PartyBuffCycleMs</c> 同值——
-    /// 两个常量分住两层（排班在 Policy、相位在 Runtime），相等由 `BardSchedulerBurstAnchorTests` 钉住。
+    /// 两个常量分住两层（排班在 Policy、相位在 Runtime），数值必须相等。
     /// </summary>
     public const long PartyBuffCycleMs = 120_000;
 
@@ -216,7 +216,7 @@ public sealed class BardScheduler
     /// </para>
     /// <para>
     /// **为什么锚点是参数而不是 <see cref="PlannerState"/> 的字段**：`PlannerState` 的字段面与大小
-    /// 被 `Planning/PlannerStatePurityTests` 逐个钉死（53 个字段名 + `Unsafe.SizeOf` = 7024 B），
+    /// 是规划内核的契约（53 个字段、`Unsafe.SizeOf` = 7024 B，贴近 8 KB 预算），
     /// 加一个"开打第一拍"进去就是改规划内核的契约；而"第一帧在战斗里"这件事只有解析器看得见
     /// （帧的 `Encounter.InCombat`），调度器只拿到投影后的状态。所以由
     /// <c>BardResolver.Refresh</c> 算好槽起点再喂进来，`PlannerState` 一个字节都不动。
@@ -390,13 +390,13 @@ public sealed class BardScheduler
     ///
     /// <para>
     /// 爆发项搁置 <see cref="BardPolicyParameters.BurstStepSkipGraceMs"/>：搁置而不是跳过，
-    /// 因为跳过会整圈丢掉这一件（实测每圈少两件开关），而"复唱还差两秒"只是晚一点交。
+    /// 因为跳过会整圈丢掉这一件（每圈少两件开关），而"复唱还差两秒"只是晚一点交。
     /// </para>
     /// <para>
     /// 歌搁置 <see cref="BardPolicyParameters.SongCutRetryMs"/>：它买的是同一个切点"等到复唱就绪"，
     /// 不是"这一件先跳过"，所以两个数分开。歌轴被按住时挡掉的是整条歌轴，一次几百毫秒的错过
-    /// 会被放大成相位漂移（`acr/docs/ai-acr/strategy-discovery.md` 根因 2）。`0` 等于取消这条搁置
-    /// （每帧重问），已实测否证：free 与 selection 不变，phase 的搁置段数涨到 5、越过地板 2。
+    /// 会被放大成相位错位。`0` 等于取消这条搁置（每帧重问），而每帧重问会把读数刷成帧数，
+    /// 搁置段数越过地板，这个判据就失去意义。
     /// </para>
     /// </summary>
     public void NoteSkipped(in ScheduledStep step, in PlannerState state, long retryAfterMs = 0)
@@ -463,7 +463,7 @@ public sealed class BardScheduler
     /// `SongCutDeferred` 只保证"一首歌一圈让一次"，那是**次数**上界；这条是**毫秒**上界。
     /// 两者缺一不可：出厂余量 1 500、一刀 600，三首各让一次就是 1 800，第三次必须被拒，
     /// 否则切点会被推到复唱就绪之前（`no charge left in the recast group` 又回来了）。
-    /// 余量 0 的表（旧排班、手写表）一律不让——没有余量就没有位移空间。
+    /// 余量 0 的表（没买余量的手写表）一律不让——没有余量就没有位移空间。
     /// </para>
     /// </summary>
     /// <param name="costMs">这一次让位的代价（毫秒；生产恒为 <see cref="SongCutDeferCostMs"/>）。</param>
@@ -747,9 +747,9 @@ public sealed class BardScheduler
                 continue;
 
             // 本圈保序：猛者（101）还没交出时，光辉（25785）到期也不交出。否则光辉先落地，
-            // 它的返场余音会早猛者 0.6 秒，整发 700 掉出窗（lindwurm 第 3/4 圈实测）。
+            // 它的返场余音会早猛者 0.6 秒，整发 700 掉出窗。
             // 只在时间轴声明了窗时生效：无轴场的锚点是歌轴周期起点，窗头常常开在猛者复唱之前，
-            // 这时保序会把光辉压到十几秒后，反而丢自己的窗（实测 150 秒假人 own-buff 38.1%→32.7%）。
+            // 这时保序会把光辉压到十几秒后，反而丢自己的窗（own-buff 覆盖率明显变差）。
             if (state.BurstWindowKnown && IsRadiantFinaleGatedByRagingStrikes(item.ActionId))
                 continue;
 
@@ -772,7 +772,7 @@ public sealed class BardScheduler
 
     // 本圈保序：猛者还没交出时，光辉不抢先。
     // 这里只保这一条链，不推广成"所有后档位等前档位"：同一份 KPI 下，宽口径还会把纷乱箭
-    // 一并推迟 2.1 秒，390 秒场次多掉 418 伤害（实测，见 artifacts/analysis/align-fix.md）。
+    // 一并推迟两秒多，整场少掉可观伤害。
     private bool IsRadiantFinaleGatedByRagingStrikes(uint actionId)
     {
         if (actionId != BardActions.Of(BardAction.RadiantFinale).CanonicalId)
@@ -786,7 +786,7 @@ public sealed class BardScheduler
     // 退让只在"有时间轴窗、且窗头当拍容量报零"时发生；无时间轴与读不到容量的路径照排班原偏移走。
     // 窗头当拍织不进去时，排班项可以给出一个**退让前**的备用槽位：它与退让叠加后落在同一拍，
     // 不会像 +2 槽那样被再推成 +3 槽而溢出窗尾。
-    // 织入格是相对**这个 GCD 的起点**算的：槽位 0 就是起点那一刻（与字段出现之前逐位相同），
+    // 织入格是相对**这个 GCD 的起点**算的：槽位 0 就是起点那一刻，
     // 槽位 1 = 再等一发动画锁（`WeaveLockBudgetMs` = 600 ms），所以两件团辅能用满一拍的 two weave。
     private long DueAt(in BurstHeadStep item) =>
         _burstAnchorMs
@@ -845,7 +845,7 @@ public sealed class BardScheduler
     /// <para>
     /// **时间轴优先**：声明了爆发窗就用窗头当拍（上升沿那一刻的 `state.NowMs`）。没有时间轴时锚在
     /// "开打第一拍 + (N-1) 个 GCD 槽"——第 N-1 拍是猛者的落地拍——再按 120 秒周期**从第一拍起算**。
-    /// 从第一拍而不是从当前帧起算，是因为歌轴一圈实际是 120.9 秒：跟着切歌帧走的话每圈都会漂，
+    /// 从第一拍而不是从当前帧起算，是因为歌轴一圈实际是 120.9 秒：跟着切歌帧走的话每圈的起点都会偏，
     /// 第三圈的四件团辅就会离队友窗越来越远。
     /// </para>
     /// </summary>
@@ -927,13 +927,13 @@ public sealed class BardScheduler
     /// 锚点只是歌轴周期的起点，不是窗头），再看宿主的织入容量读数**报出了零**
     /// （<see cref="PlannerState.WeaveCapacityKnown"/> 为真且
     /// <see cref="PlannerState.WeaveSlotsAvailable"/> 为零）。
-    /// 窗头落在 GCD 的第二个织入点上时（lindwurm 1 210 ms = GCD 起点 + 1 200），此刻至少有一格，
-    /// 第一件当场落地（实测首件滞后 0 ms）；窗头落在 GCD 尾部时（m2s 2 000 ms，该 GCD 只剩 500 ms，
-    /// `fit = 0`），压在窗头的那一件**根本交不出去**，只能等下一个织入点，
-    /// 于是"前移一槽"并不改变首件相对窗头的滞后（实测两边都是 1 100 ms），收益归零；
-    /// 更糟的是整块 20 000 ms 的 buff 窗被一起提前，窗尾不再覆盖到（m2s 第一窗 base 猛者窗
-    /// `[5 610,25 610)` 压住轴窗结束，cand `[3 110,23 110)` 尾巴空出 2 500 ms）。
-    /// m1s 的窗头是 1 400 ms（`fit = 1`，还织得进去），不触发这条规则。
+    /// 窗头落在 GCD 的第二个织入点上时（窗头 = GCD 起点 + 1 200 ms），此刻至少有一格，
+    /// 第一件当场落地；窗头落在 GCD 尾部时（该 GCD 只剩半秒，`fit = 0`），压在窗头的那一件
+    /// **根本交不出去**，只能等下一个织入点，
+    /// 于是"前移一槽"并不改变首件相对窗头的滞后，收益归零；
+    /// 更糟的是整块 20 000 ms 的 buff 窗被一起提前，窗尾不再覆盖到：
+    /// 原落点 `[5 610,25 610)` 压住轴窗结束，前移后 `[3 110,23 110)` 尾巴空出 2 500 ms。
+    /// 窗头落在第一个织入点上（`fit = 1`，还织得进去）时不触发这条规则。
     /// </para>
     /// <para>
     /// 读不到容量（时间轴缺席、夹具、离线标签）按"不拦"处理：那正是

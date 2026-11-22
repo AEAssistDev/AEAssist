@@ -24,7 +24,7 @@ public sealed class BardObservation
 
     /// <summary>
     /// 队友支援窗口的周期（毫秒）。**包看不到世界**，这里按 `ElapsedMs` 自己重算相位，数字与
-    /// `SimulatedPartySpec.Default` 重复一份；两边相等由 `BardPartyBuffFeatureTests` 逐位钉住。
+    /// `SimulatedPartySpec.Default` 重复一份；两边必须逐位相等。
     /// </summary>
     public const long PartyBuffCycleMs = 120_000;
 
@@ -177,7 +177,7 @@ public sealed class BardObservation
         // 在途动作：**按 `AttemptId` 折叠终态**，再数还剩下谁。
         //
         // 历史是**追加式**的：同一次尝试先写一条 `Submitted`，后面确认/拒绝/超时时再追加一条终态，
-        // 旧的那条 `Submitted` **不会**被删掉。于是"直接数 `Submitted` 条数"会把
+        // 先前那条 `Submitted` **不会**被抹掉。于是"直接数 `Submitted` 条数"会把
         // 「提交 + 已确认」算成 1 个在途——永远减不下去。真机形态是 `PendingActions` 只涨不落，
         // 而依赖它的"还能不能再插一发"的判断跟着错，越打到后面越保守。
         //

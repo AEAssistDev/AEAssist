@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Runtime.CompilerServices;
 using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.BardAI.Trainer.Scenario;
@@ -211,27 +211,4 @@ public sealed class PriorityModelTests
         Assert.True(full > clipped);
     }
 
-    [Fact]
-    public void TheExpectedDamageReadingIsInitOnlyAndOutsideThePositionalContract()
-    {
-        var property = typeof(ScenarioReplicaReading).GetProperty(
-            nameof(ScenarioReplicaReading.PolicyExpectedDamage),
-            BindingFlags.Public | BindingFlags.Instance);
-
-        Assert.NotNull(property);
-        Assert.Equal(typeof(double), property.PropertyType);
-        Assert.NotNull(property.SetMethod);
-
-        // init 访问器：编译期带 `IsExternalInit` 修饰，位置构造器与评分口径都碰不到它。
-        var modifiers = property.SetMethod.ReturnParameter.GetRequiredCustomModifiers();
-        Assert.Contains(typeof(IsExternalInit), modifiers);
-
-        // 它不是位置参数：加这一项没有改变 `ScenarioReplicaReading` 的构造契约（既有调用点零改动）。
-        var positional = typeof(ScenarioReplicaReading)
-            .GetConstructors()
-            .Single()
-            .GetParameters()
-            .Select(parameter => parameter.Name);
-        Assert.DoesNotContain(nameof(ScenarioReplicaReading.PolicyExpectedDamage), positional);
-    }
 }

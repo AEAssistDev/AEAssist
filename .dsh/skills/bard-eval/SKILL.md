@@ -9,7 +9,7 @@ description: 评估 BardAI 的一次改动或一个版本打得好不好时使�
 
 判据优先级：**五条原则 > xivanalysis 的诗人裁定 > 本仓现值**。原则与外部裁定冲突以原则为准；原则没覆盖的细节以 xivanalysis（提交 `f532855`，分支 `dawntrail`）为准；与代码冲突时当场改代码或改文档。
 
-指标定义与门槛的唯一定义处是 [`docs/ai-acr/evaluation.md`](../../../docs/ai-acr/evaluation.md)——本技能只给流程，不重抄定义。
+指标定义与门槛的唯一定义处是 [`acr/docs/ai-acr/evaluation.md`](../../../acr/docs/ai-acr/evaluation.md)——本技能只给流程，不重抄定义。
 
 ## 三步
 
@@ -72,5 +72,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/bard-baseline.ps1 -Dif
 ## 不用它的场景
 
 - 只想确认没改坏：用 `tools/bard-baseline.ps1 -Diff`，不需要本表。
-- 想调参数：先读 [`docs/ai-acr/negative-results.md`](../../../docs/ai-acr/negative-results.md) §12——十维坐标搜索已被证否，本表不解决「往哪调」。
-- 想要单条读数的历史对照：读 [`docs/ai-acr/readings.md`](../../../docs/ai-acr/readings.md)，本技能不存读数。
+- 想调参数：先读 [`acr/docs/ai-acr/negative-results.md`](../../../acr/docs/ai-acr/negative-results.md) §12——十维坐标搜索已被证否，本表不解决「往哪调」。
+- 想要单条读数：用 `eval kpi` 现取（读数口径见 [`acr/docs/ai-acr/evaluation.md`](../../../acr/docs/ai-acr/evaluation.md)），本技能不存读数。

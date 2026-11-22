@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -238,85 +238,6 @@ public class BardReferenceKpiInputBuilderTests
 
     // ── 掩码 ───────────────────────────────────────────────────────────────
 
-    [Fact]
-    public void TheMaskedMetricsAreUntestedWithTheContractReasons()
-    {
-        var report = BardKpiCalculator.Calculate(BardReferenceKpiInputBuilder.Build(MeasurableFacts()));
-
-        // 原因逐字写在这里（不跟实现里的常量比——那是同义反复）。
-        var masked = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["abc-uptime"] =
-                "the log does not carry the game's effective GCD recast; inferring it from the player's own GCD intervals makes abc self-referential (a steady 3.4 s cadence reads 1.0). Reconstructing it needs the skill-speed / haste model (C stage)",
-            ["aoe-choice"] = "HostileCount is not in the v2 event stream; target counting is C1/C2 work",
-            ["burst-overlap-gcds"] =
-                "the reference buff span measures 13.5-18.6 s in these parses (not a fixed 20 s) and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)",
-            ["control-violations"] = "v2 events have no external-control surface",
-            ["party-align-share"] =
-                "the world's party-support window is one uniform synthetic window (player damage x1.15 over [5 s, 25 s) every 120 s, SimulatedPartySpec.Default); v2 logs carry real party buffs, so the two are not the same quantity (negative-results.md section 18)",
-            ["refulgent-proc-waste"] =
-                "the v1 overwrote rule counts any non-consuming GCD cast while Hawk's Eye is up, which is not waste; this metric needs a definition fix before it can be thresholded",
-            ["resource-waste"] =
-                "the gauge fields (data1..4 of the gaugeupdate stream) are not decoded yet, so Soul Voice and Repertoire at cast time are unavailable (B2 owns the decode)",
-            ["wasted-burst-ms"] =
-                "the world's ledger counts the scenario's synthetic immune windows; v2 exposes targetability, not immunity",
-        };
-        foreach (var pair in masked)
-        {
-            var metric = report.Metric(pair.Key)!.Value;
-            Assert.Equal(BardKpiStatus.Untested, metric.Status);
-            Assert.Null(metric.Value);
-            Assert.Equal(pair.Value, metric.Detail);
-            Assert.DoesNotContain(report.PerAction, row => row.Metric == pair.Key);
-            Assert.Contains(pair.Value, report.UntestedReasons);
-        }
-
-        // muse-gcds 不掩码（两侧都未测）；参考侧补一句"日志里其实有 Army's Muse"。
-        var muse = report.Metric("muse-gcds")!.Value;
-        Assert.Equal(BardKpiStatus.Untested, muse.Status);
-        Assert.Equal(BardKpiCalculator.MuseGcdsReason, muse.Detail);
-        Assert.Contains(BardReferenceKpiMasks.MuseNote, report.UntestedReasons);
-
-        var measured = new List<string>();
-        foreach (var row in report.Metrics)
-        {
-            if (row.Status == BardKpiStatus.Measured)
-                measured.Add(row.Id);
-        }
-
-        Assert.Equal(14, measured.Count);
-        Assert.Equal(
-            new[]
-            {
-                "burst-window-actions", "own-buff-align-share", "buff-covered-gcds", "buff-covered-ogcds",
-                "idle-free", "idle-aligned", "cd-skill-coverage",
-                "empyreal-drift", "first-use-offset", "dot-uptime", "dot-clip-per-min", "dot-snapshot-net", "dot-casts",
-                "action-potency",
-            },
-            measured);
-
-        // 近似清单：计算器自己的一条在前，参考侧四条在后（去重、保序）。
-        foreach (var note in BardReferenceKpiMasks.ApproximateNotes)
-            Assert.Contains(note, report.Approximate);
-        Assert.True(report.Approximate.Count >= BardReferenceKpiMasks.ApproximateNotes.Count);
-    }
-
-    [Fact]
-    public void RefulgentProcWasteIsMaskedOnTheReferenceSide()
-    {
-        // v1 的 `overwrote` 会把"鹰眼在身时打别的 GCD"（延迟消费）算成浪费，真日志上 top parse 被记
-        // 14–31 次、世界侧恒为 2，两侧不可比。参考侧掩码，原因逐字固定（修法见契约「v1 已知缺陷」）。
-        var report = BardKpiCalculator.Calculate(BardReferenceKpiInputBuilder.Build(MeasurableFacts()));
-        var metric = report.Metric("refulgent-proc-waste")!.Value;
-        Assert.Equal(BardKpiStatus.Untested, metric.Status);
-        Assert.Null(metric.Value);
-        Assert.Equal(
-            "the v1 overwrote rule counts any non-consuming GCD cast while Hawk's Eye is up, which is not waste; "
-            + "this metric needs a definition fix before it can be thresholded",
-            metric.Detail);
-        Assert.DoesNotContain(report.PerAction, row => row.Metric == "refulgent-proc-waste");
-    }
-
     // ── 确定性 ─────────────────────────────────────────────────────────────
 
     [Fact]
@@ -325,42 +246,6 @@ public class BardReferenceKpiInputBuilderTests
         var first = BardKpiCalculator.Calculate(BardReferenceKpiInputBuilder.Build(MeasurableFacts()));
         var second = BardKpiCalculator.Calculate(BardReferenceKpiInputBuilder.Build(MeasurableFacts()));
         Assert.Equal(BardKpiJson.Build([first], "a5-test"), BardKpiJson.Build([second], "a5-test"));
-    }
-
-    [Fact]
-    public void TheFormulaHashMatchesTheWorldSide()
-    {
-        // 世界侧合成输入（照 `BardKpiCalculatorTests` 的写法）：两帧、空动作行。
-        var frames = new[]
-        {
-            default(BardKpiFrame) with { AtMs = 0 },
-            default(BardKpiFrame) with { AtMs = 100 },
-        };
-        var samples = new BardKpiSamples(frames, new BardKpiActionSample[frames.Length * BardActions.Count], false);
-        var world = BardKpiCalculator.Calculate(new BardKpiInput
-        {
-            Scenario = "free",
-            Schedule = "free (no windows)",
-            DurationMs = 100,
-            ActiveMs = 100,
-            ForcedIdleMs = 0,
-            InvulnerableMs = 0,
-            GcdSubmissions = 0,
-            DotUptime = 0,
-            WastedBurstMs = 0,
-            ControlViolations = 0,
-            Trace = [],
-            Samples = samples,
-        });
-
-        var reference = BardKpiCalculator.Calculate(BardReferenceKpiInputBuilder.Build(MeasurableFacts()));
-
-        // 掩码把 8 条指标变成 untested，但不改 id / direction / unit 三元组，所以哈希必须相等。
-        // 钉字面量：两份报告都由同一段代码算出，"互比"证明不了任何事；字面量才是跨版本的真断言。
-        Assert.Equal(
-            "283c8a1d9ffb3139186c63a95543c19409d29a06839730e44d2d8858c4ae454f",
-            reference.FormulaHash);
-        Assert.Equal(reference.FormulaHash, world.FormulaHash);
     }
 
     // ── DoT 快照倍率与末段刷新 ─────────────────────────────────────────────

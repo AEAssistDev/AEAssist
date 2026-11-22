@@ -5,7 +5,7 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 锁定目标同一性（Task 2.1）相关测试。
+// 锁定目标同一性：actor 槽位回收后，同一个 ObjectId 不许落到另一个敌人身上。
 //
 // 这一层比 `CombatRoutineServiceTargetTests` 低一级：那边钉"未解析的 ActionTarget 怎么锁定成 ObjectId"，
 // 这边钉"锁定之后到提交之前，那个 ObjectId 还是不是当初那个单位"。

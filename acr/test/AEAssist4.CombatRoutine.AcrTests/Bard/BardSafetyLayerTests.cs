@@ -56,7 +56,7 @@ public sealed class BardSafetyLayerTests
     ///
     /// <para>
     /// 判据在 `BardSafetyPolicy.TryGetForcedRefresh`：不是"伶牙俐齿收益高"，
-    /// 而是"再晚就补不到原来那份"。所以这里钉的是改判本身——关掉冗余（0）时改判计数必须为 0，
+    /// 而是"再晚就补不到正在跳的那份"。所以这里钉的是改判本身——关掉冗余（0）时改判计数必须为 0，
     /// 否则一个"永远优先伶牙俐齿"的实现也能让前一句通过。
     /// </para>
     /// </summary>
@@ -85,7 +85,7 @@ public sealed class BardSafetyLayerTests
     /// </para>
     /// <para>
     /// 反向对照是下面那半：另一条还有 8 秒（远超一个 GCD）时不许动它——否则就是"一条快断就把
-    /// 40 秒的存量整段顶掉"的老毛病，`dot-clip-per-min` 会从 9.3 顶回 14 以上。
+    /// 40 秒的存量整段顶掉"，`dot-clip-per-min` 会从 9.3 顶回 14 以上。
     /// </para>
     /// </summary>
     [Fact]
@@ -163,7 +163,7 @@ public sealed class BardSafetyLayerTests
     /// ——否则一个"永远不交爆发"的实现也能让前一句通过。
     /// </para>
     /// <para>
-    /// 时序：窗头约 5 秒，死在 16 秒、复活在 20 秒 ⇒ 窗只剩 5 秒、已经漂掉 15 秒，
+    /// 时序：窗头约 5 秒，死在 16 秒、复活在 20 秒 ⇒ 窗只剩 5 秒、窗头已经过去 15 秒，
     /// 补交盖不回来（判据见 <see cref="BardRecoveryBurstHold"/>），所以保持。
     /// </para>
     /// </summary>
@@ -182,7 +182,7 @@ public sealed class BardSafetyLayerTests
         // 反向对照：死前没开过爆发 → 同样的复活帧必须交得出开关。
         var open = AfterDying(raging: false, deadAtMs: 16_000, resurrectAtMs: 20_000);
         Assert.False(open.Recovery.BurstSwitchesHeld);
-        // 不再断言"交出来的是猛者"：位策略的 Fire 优先级已删除，开关之间只按 Gain 与目录序号比较。
+        // 开关之间只按 Gain 与目录序号比较，所以这里只钉"交得出手"，不钉交出哪一发。
         Assert.Equal(ResolverOutcome.Execute, Resolve(open.Resolver, Frame(nowMs: 20_500), PlanActionKind.Ogcd).Outcome);
     }
 
@@ -190,7 +190,7 @@ public sealed class BardSafetyLayerTests
     /// 复活时这一窗**才刚开**（还剩 16 秒、只漂掉 4 秒）：立刻补交，不再空等 120 秒。
     ///
     /// <para>
-    /// 这是直接砍掉旧行为的一条：旧判据只看"死前爆发开着没开"，于是剩下多少都保持，
+    /// 判据是"还剩多少"：只看"死前爆发开着没开"时，剩下多少都保持，
     /// 补上去能盖住 16 秒团辅的那次机会被白白丢掉。
     /// </para>
     /// </summary>
@@ -213,7 +213,7 @@ public sealed class BardSafetyLayerTests
     /// 复活后"已经选定先唱哪首、但那首还没生效"期间，还要等的那几首必须从候选域里剔掉。
     ///
     /// <para>
-    /// 这条守的是 T1 的**执行面**：判据（先唱哪首、何时起唱）在 `BardRecoverySongGrid`，
+    /// 这条守的是判据的执行面：判据（先唱哪首、何时起唱）在 `BardRecoverySongGrid`，
     /// 但只有落进裁剪 ledger 才真的改变候选域；判据对、ledger 空，等于没做。
     /// </para>
     /// <para>
@@ -286,7 +286,7 @@ public sealed class BardSafetyLayerTests
         Resolve(resolver, BuildFrame(125_000, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2), PlanActionKind.Gcd, timeline: timeline);
         Resolve(resolver, BuildFrame(126_000, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2), PlanActionKind.Gcd, timeline: timeline);
 
-        // 解除之后必须整条消失（不是变旧、不是换个来源）：没修之前它会一直留到 episode 结束。
+        // 解除之后必须整条消失（不是变旧、不是换个来源），否则它会一直留到 episode 结束。
         Assert.Equal(0, CountOfSource(constraints, BardConstraintRoleMap.RecoveryCodaHoldSource));
     }
 
@@ -308,8 +308,8 @@ public sealed class BardSafetyLayerTests
     /// 窗头扣留中、两条 DoT 同处合并窗、安全层要伶牙俐齿：最终交出的**仍是伶牙俐齿**，且带 forced 标记。
     ///
     /// <para>
-    /// 这是 B1 的组合条件：扣留（窗头未交齐）与安全层（两条 DoT 都进了合并窗）对同一发给出相反结论。
-    /// 修好之前，扣留在候选门上把伶牙俐齿剔掉，安全层在剔完的域里找不到它就静默退回收益排序——
+    /// 扣留（窗头未交齐）与安全层（两条 DoT 都进了合并窗）对同一发给出相反结论。
+    /// 扣留在候选门上把伶牙俐齿剔掉时，安全层在剔完的域里找不到它就静默退回收益排序——
     /// DoT 断掉、`IronJawsOverrides` 不涨、审计里没有任何一行能指出是谁弄丢的。
     /// </para>
     /// <para>
@@ -340,7 +340,7 @@ public sealed class BardSafetyLayerTests
         Assert.Equal(0, audit.RejectedByTag(BardAction.IronJaws, BardConstraintTag.ScheduledBurstHeadHold));
 
         // 反向对照：同一组合、只把安全冗余关掉——扣留重新生效（那一发被"窗头扣留"拒出域），
-        // 改判无从发生。这一条同时钉住"扣留本身没被这次修改取消"。
+        // 改判无从发生。这一条同时钉住"扣留本身仍然生效"。
         var offAudit = new BardDecisionAudit();
         var off = NewResolver(audit: offAudit, schedule: SchedulePlan.Default);
 
@@ -428,8 +428,8 @@ public sealed class BardSafetyLayerTests
     ///
     /// <para>
     /// `ConfirmedWeaveCount` 与 `SubmittedWeaveReservations` 是宿主报的跨帧事实。只看本地计数，
-    /// 被拒的那一发会永久占掉一个名额（旧行为，T1 小修前的样子）；只看宿主事实又会在宿主
-    /// 晚一拍更新时超发。这条用例把两个方向钉在同一条时间线上。
+    /// 被拒的那一发会永久占掉一个名额；只看宿主事实又会在宿主晚一拍更新时超发。
+    /// 这条用例把两个方向钉在同一段时序上。
     /// </para>
     /// </summary>
     [Fact]
@@ -470,8 +470,8 @@ public sealed class BardSafetyLayerTests
     /// 死亡判定读的是死前最后一帧的观测（`RecordLiveState`），所以第一帧必须是"活着且如实带着爆发"。
     /// </para>
     /// <para>
-    /// `deadAtMs` 离第一帧越远，复活时"这一窗还剩多久"越短——补交判据（T4）比的就是
-    /// 剩下的与已经漂掉的那两个量，所以两个方向都必须能摆出来。
+    /// `deadAtMs` 离第一帧越远，复活时"这一窗还剩多久"越短——补交判据比的就是
+    /// 剩下的与已经过去的那两个量，所以两个方向都必须能摆出来。
     /// </para>
     /// </summary>
     private static (BardResolver Resolver, BardRecoveryController Recovery) AfterDying(

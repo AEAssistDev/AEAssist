@@ -11,7 +11,7 @@ namespace AEAssist4.Simulator.DalamudMock;
 // 模拟环境往容器里注册什么，以及"每个适配器在这个环境下跑真代码还是被整体替换"的账目。
 //
 // 这张表是唯一出处：`SimulatorWindow` 不再自己写 `ReplaceSingleton` 调用，它调 `Apply`。
-// 加一项、删一项、或者绕过这张表手工注册一项，都会被 `SimulatorEnvironmentTests` 的机械核对抓到。
+// 加一项、删一项、或者绕过这张表手工注册一项，容器里就会缺项或多出一份替身，模拟器与 `--ai-run` 当场露馅。
 //
 // 详述在 `src/AEAssist4/Framework/MemApi/AGENTS.md` 的"环境面"一节（清单本身）与
 // `DalamudMock/AGENTS.md` 的归属表（逐个适配器的判据与理由），这里只放它们的机械对应物。

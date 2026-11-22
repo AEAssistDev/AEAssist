@@ -4,7 +4,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// 一场 episode 的九项观测读数（只读汇总，供 <see cref="EpisodeResult.Summary"/> 与 trace 报告读）。
 ///
 /// <para>
-/// 口径与 `acr/openspec/changes/bard-strategy-discovery/design.md` §2 一一对应：
+/// 九项读数的定义与算法：
 /// `songLapse`（上一首到期到下一首落地的毫秒差）、`recastMargin`（切点 due 减该歌上次施放 + 120 秒）、
 /// `dotSnapshot`（DoT 存活时间按快照倍率的直方图）、`ppStacks`（每次 PP 的诗心层数）、
 /// `coda`（每次终章的尾声数与返场余音档位）、`buffOverlap`（爆发 buff 与团辅支援窗的交叠秒数）、
@@ -52,7 +52,7 @@ internal readonly record struct ObservabilityReadings
     ///
     /// <para>
     /// 直方图只能证明"平均快照变了"，证不了"判据在什么倍率下放行"。这条读数把每一次续期的
-    /// 落地时刻与实际锁到的倍率直接对着摆，是 P4 判据（快照差价）唯一可核对的证据。
+    /// 落地时刻与实际锁到的倍率直接对着摆，是「快照差价」这项判据唯一可核对的证据。
     /// </para>
     /// </summary>
     public IReadOnlyList<IronJawsSnapshotReading> IronJawsSnapshots { get; init; }

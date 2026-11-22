@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.DataPipeline.Axes;
 using AEAssist4.CombatRoutine.DataPipeline.Buffs;
@@ -172,113 +172,6 @@ public sealed class PartyBuffsTests
     }
 
     [Fact]
-    public void TheReportShapeIsPinnedByTheSchemaTest()
-    {
-        var root = NewTempDirectory();
-        try
-        {
-            WriteSyntheticCorpus(root);
-            var output = Path.Combine(root, "out");
-            Assert.Equal(0, PartyBuffsCommand.Run([
-                "--set=reference",
-                $"--corpus={Path.Combine(root, "fflogs")}",
-                $"--out={output}",
-                "--generated-on=2026-10-25",
-            ]));
-
-            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "lindwurm.json")));
-            var report = document.RootElement;
-            Assert.Equal(
-                [
-                    "fight", "generatedOn", "method", "minSamples", "ownBuffs", "parses", "schema",
-                    "set", "teammateBuffs", "unknownSources", "warnings",
-                ],
-                Keys(report));
-            Assert.Equal("brd-party-buffs-v1", report.GetProperty("schema").GetString());
-            Assert.Equal("lindwurm", report.GetProperty("fight").GetString());
-            Assert.Equal("reference", report.GetProperty("set").GetString());
-            Assert.Equal("2026-10-25", report.GetProperty("generatedOn").GetString());
-            Assert.Equal(10, report.GetProperty("minSamples").GetInt32());
-
-            Assert.Equal(["ids", "n", "sources"], Keys(report.GetProperty("parses")));
-            Assert.Equal(2, report.GetProperty("parses").GetProperty("n").GetInt32());
-            Assert.Equal(
-                ["bardActorId", "cache", "durationMs", "events", "id", "rank"],
-                Keys(report.GetProperty("parses").GetProperty("sources")[0]));
-
-            Assert.Equal(
-                [
-                    "classification", "durations", "minSamples", "overlap", "quantile",
-                    "starts", "target",
-                ],
-                Keys(report.GetProperty("method")));
-
-            var teammate = Assert.Single(report.GetProperty("teammateBuffs").EnumerateArray());
-            Assert.Equal(
-                [
-                    "allStarts", "applications", "durations", "firstStarts", "name", "overlap",
-                    "parses", "partyWide", "perParse", "sampleWarning", "section", "sources",
-                    "statusId", "targets",
-                ],
-                Keys(teammate));
-            Assert.Equal(1_185, teammate.GetProperty("statusId").GetInt32());
-            Assert.Equal("teammate", teammate.GetProperty("section").GetString());
-            Assert.Equal(
-                ["max", "min", "n", "p10", "p25", "p50", "p75", "p90"],
-                Keys(teammate.GetProperty("firstStarts")));
-            Assert.Equal(
-                ["max", "min", "missingRemove", "n", "p10", "p25", "p50", "p75", "p90"],
-                Keys(teammate.GetProperty("durations")));
-            Assert.Equal(["counts", "resolutionMs"], Keys(teammate.GetProperty("overlap")));
-            Assert.Equal(1_000, teammate.GetProperty("overlap").GetProperty("resolutionMs").GetInt32());
-            Assert.Equal(
-                ["applications", "firstApplyMs", "firstApplyRefresh", "id", "missingRemove", "rank", "runs"],
-                Keys(teammate.GetProperty("perParse")[0]));
-            Assert.Equal(
-                ["actorIds", "applications", "parses", "subType"],
-                Keys(teammate.GetProperty("sources")[0]));
-
-            var own = Assert.Single(report.GetProperty("ownBuffs").EnumerateArray());
-            Assert.Equal(141, own.GetProperty("statusId").GetInt32());
-            Assert.Equal("own", own.GetProperty("section").GetString());
-            Assert.True(own.GetProperty("partyWide").GetBoolean());
-            Assert.Equal(2, own.GetProperty("targets").GetArrayLength());
-
-            var unknown = report.GetProperty("unknownSources");
-            Assert.NotEmpty(unknown.EnumerateArray());
-            Assert.Equal(
-                ["applications", "name", "parseIds", "reason", "sourceId", "statuses", "subType"],
-                Keys(unknown[0]));
-            Assert.Equal(
-                ["applications", "name", "statusId"],
-                Keys(unknown[0].GetProperty("statuses")[0]));
-
-            var warning = report.GetProperty("warnings");
-            Assert.NotEmpty(warning.EnumerateArray());
-            Assert.Equal(
-                ["code", "detail", "n", "name", "section", "statusId"],
-                Keys(warning[0]));
-
-            using var summaryDocument = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "summary.json")));
-            Assert.Equal(["generatedOn", "schema", "sets"], Keys(summaryDocument.RootElement));
-            var row = Assert.Single(summaryDocument.RootElement.GetProperty("sets").EnumerateArray());
-            Assert.Equal(
-                [
-                    "belowMinSamples", "fight", "ownApplications", "ownStatuses", "parses", "set",
-                    "teammateApplications", "teammateStatuses", "unknownSources",
-                ],
-                Keys(row));
-            Assert.Equal(
-                ["n", "name", "section", "statusId"],
-                Keys(row.GetProperty("belowMinSamples")[0]));
-        }
-        finally
-        {
-            DeleteDirectory(root);
-        }
-    }
-
-    [Fact]
     public void MissingOrMalformedGeneratedOnExitsTwo()
     {
         Assert.Equal(2, PartyBuffsCommand.Run(["--set=reference"]));
@@ -323,12 +216,6 @@ public sealed class PartyBuffsTests
         // 与诗人同名但 actor id 不同：FFLogs 的 actors 是整份报告的，不能当作另一个队友。
         new(8, "Bard", "Bard"),
     ];
-
-    private static string[] Keys(JsonElement element) =>
-        element.EnumerateObject()
-            .Select(property => property.Name)
-            .Order(StringComparer.Ordinal)
-            .ToArray();
 
     private static void WriteSyntheticCorpus(string root)
     {

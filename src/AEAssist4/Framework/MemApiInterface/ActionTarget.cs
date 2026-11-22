@@ -25,10 +25,10 @@ public readonly record struct ResolvedActionTarget
     /// "存在一个 id 相同、可选中、没死的对象"，建立不了"它就是当初那个对象"。带上 DataId 之后，
     /// 提交前的 live 校验（`CombatRoutineService.ValidateLive`）才能发现那个槽位已经换成了别的单位
     /// （DataId 对不上即拒绝，**绝不重新解析**）。
-    /// <para>null 表示这个目标形态没有 DataId 可比——地面坐标目标，以及本字段加入之前构造的目标。
-    /// 那时退回原来的弱判据（只比 ObjectId）：那个方向只会漏判，不会误拒。</para>
-    /// <para>具名 <c>init</c> 属性、不进主构造器：宿主内部值，但形态与 Contracts 第 18 条一致，
-    /// 免得以后有人为了"再加一个字段"去动构造函数（`ForObjectId` / `ForLocation` 的签名因此一字未动）。</para>
+    /// <para>null 表示这个目标形态没有 DataId 可比——地面坐标目标，以及调用方没冻结 DataId 的情况。
+    /// 那时退回较弱的判据（只比 ObjectId）：那个方向只会漏判，不会误拒。</para>
+    /// <para>具名 <c>init</c> 属性、不进主构造器：宿主内部值，形态与 Contracts 第 18 条一致，
+    /// 加字段不必动 `ForObjectId` / `ForLocation` 的签名。</para>
     /// </summary>
     public uint? FrozenDataId { get; init; }
     /// <summary>以地面坐标表示的已解析目标。</summary>

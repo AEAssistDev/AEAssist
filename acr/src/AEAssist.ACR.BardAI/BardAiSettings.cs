@@ -17,7 +17,7 @@ namespace AEAssist.ACR.BardAI;
 /// </summary>
 public static class BardAiSettings
 {
-    // —— 控件键（也是设置存储键；改名字等于让玩家已保存的选择失效）——
+    // —— 控件键（也是设置存储键；键名一换，玩家已保存的选择就失效）——
     public const string BurstEnabled = "burst";
 
     public const string DotEnabled = "dot";
@@ -60,7 +60,7 @@ public static class BardAiSettings
 
     public const string PresetRestore = "preset.restore";
 
-    // —— 热键键（页内唯一；布局不按它存，但改名会让玩家改过的键位失效）——
+    // —— 热键键（页内唯一；布局不按它存，但键名一换会让玩家改过的键位失效）——
     public const string HotkeyBurstOn = "ai.burst.on";
 
     public const string HotkeyBurstOff = "ai.burst.off";

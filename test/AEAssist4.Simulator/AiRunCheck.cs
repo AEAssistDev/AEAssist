@@ -28,7 +28,7 @@ internal static class AiRunCheck
     private const string AiRotationKey = "AEAssist.ACR.BardAI::ai.bard";
 
     // 包内常量在这里只能写字面量：包在独立 ALC 里，Simulator 不引用它的程序集。
-    // 键名/命令名漂了，下面每一条断言都会失败（这正是验收想抓的东西）。
+    // 键名/命令名对不上，下面每一条断言都会失败（这正是验收想抓的东西）。
     private const string SettingBan = "ban";
     private const string MutationBurstOn = "burst.on";
     private const string MutationBurstOff = "burst.off";
@@ -46,7 +46,7 @@ internal static class AiRunCheck
     // 世界的 `Advance` 会推倒计时（`AdvanceCountdown`），所以"归零"是它自己走到的，不是这里赋值出来的。
     private const long CountdownMs = 15_000;
     private const int CountdownSteps = 150;
-    // 起手现在真的会在倒计时里接管（`opener=stormbite`），归零后的第一发可能是下一个 GCD
+    // 起手会在倒计时里接管（`opener=stormbite`），归零后的第一发可能是下一个 GCD
     // （预铺 DoT 已经在倒计时里交掉了）；20 步（2 秒）不够等一个 GCD 周期，60 步（6 秒）才覆盖得到。
     private const int PullSteps = 60;
 
@@ -60,12 +60,12 @@ internal static class AiRunCheck
     // "锚点之后"的分界：起手的第一步锚在 1.5 秒，取证 3 秒以内容下 100ms 步长与两次求值。
     private const long OpenerAnchorMs = 3_000;
 
-    // 当前训练权重的验收下限。比训练器的读数留了余量：这里多了服务层的
+    // 当前训练权重的验收下限。比训练器读数留了约 3% 余量：这里多了服务层的
     // 死亡/过场/占用门、时间轴与发布器，不该指望逐位相同。
-    // 阈值按训练读数重钉；带起手的跑道另有一套读数。
+    // 贴着读数写，任何一次无害的重排都会把它顶红；这条断言要拦的是"整类动作不出手"，不是个位数波动。
     //
-    // 当前 owner 实测 20 620/23 030/GCD 48。阈值留 3 % 余量而不是贴着读数写：贴着写的话，任何一次无害的重排都会把它顶红，
-    // 而这条断言要拦的是"整类动作不出手"这种退化，不是个位数波动。
+    // 读数约 20 600 / 23 000 / GCD 48（带起手的跑道另有一套读数），它们只用来定余量，
+    // 断言的是下界，不是这些数本身。
     private const double MinPotency = 20_000;
     private const long MinDamage = 22_300;
     private const int MinGcdCount = 46;
@@ -73,14 +73,14 @@ internal static class AiRunCheck
 
     // 受限场景的下限：一个场景一格，不是三处共用一个数。
     //
-    // 单个 `MinLockedPotency = 17_700` 会同时管"关爆发""关 DoT""禁用两个
-    // 能力技"三件完全不同的事。实测三档分别是 18 065 / 19 120 / 16 745，那个数只对中间
-    // 那一档合适：禁用 `3558`（九天连箭）与 `3562`（侧风诱导箭）本来就该比"关掉爆发窗口"掉得更多，
-    // 而旧阈值把"掉得合理"判成了失败。这是阈值设计错误，不是策略退化——同一份读数在
-    // `AiBardRunsTheProductionPipelineAndHoldsItsRotationInvariants` 里 GCD 48、DoT 1 780 全部正常。
+    // "关爆发""关 DoT""禁用两个能力技"是三件完全不同的事，共用一个数等于让最严的那一档
+    // 决定其余两档：禁用 `3558`（九天连箭）与 `3562`（侧风诱导箭）本来就该比"关掉爆发窗口"
+    // 掉得更多，共用下限会把"掉得合理"判成失败——这是阈值设计错误，不是策略退化。
+    // 实测三档 18 065 / 19 120 / 16 745，中间那一档才是那个数合适的对象。
     //
     // 三档各自留约 3 % 余量，判据仍是"没有整类退化"：只要某一档掉到接近"整类不出手"，
-    // 这三个数会先红。
+    // 这三个数会先红；同一份跑道的 GCD 与 DoT 读数
+    // 另行核对。
     private const double MinBurstOffPotency = 17_500;
     private const double MinDotOffPotency = 18_500;
     private const double MinBannedPotency = 16_200;

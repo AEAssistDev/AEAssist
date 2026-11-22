@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </summary>
 internal sealed class HeadroomReport
 {
-    /// <summary>这个报告属于哪一代 schema。</summary>
+    /// <summary>报告 schema 版本。</summary>
     public string Schema { get; set; } = "headroom-v1";
 
     /// <summary>生成时刻（本地时间，仅供人读；不进任何哈希）。</summary>

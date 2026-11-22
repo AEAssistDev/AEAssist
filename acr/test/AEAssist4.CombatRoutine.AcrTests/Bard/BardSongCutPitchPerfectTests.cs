@@ -250,8 +250,8 @@ public class BardSongCutPitchPerfectTests
         Assert.True(scheduler.SongCutDeferralSpentMs <= scheduler.SongCycleSlackMs);
     }
 
-    // 余量 0 的表（旧排班、手写表）一律不让：没有余量就没有位移空间。
-    // 这条同时是"余量 0 = 旧行为"在仲裁层上的对照断言。
+    // 余量 0 的表（没有余量的排班）一律不让：没有余量就没有位移空间。
+    // 这条同时是"余量 0 = 不推后"在仲裁层上的对照断言。
     [Fact]
     public void AZeroSlackTableNeverDefers()
     {

@@ -150,10 +150,9 @@ internal static class BardKpiIdleCalculator
     // 军神段不需要另扣。不夹上界：> 1 是"提交数超过这一场的复唱预算"的信号，夹掉就看不见了。
     //
     // 分母还要扣掉"场上没有任何可选中敌对目标"的时段：那段时间按不出 GCD，不是空转。
-    // m2s 实测 `HostileCount == 0` 共 107.7 秒，其中 27.4 秒已由 `ForcedIdleMs` 扣过、
-    // 另 80.3 秒没有；不扣等于把这 80.3 秒摊成 33 发"没打"的缺口。
+    // 场上没有可选中敌对目标时按不出 GCD，不是空转：不扣就会把它摊成"没打"的缺口。
     // 世界 ledger 的 `ForcedIdleMs` 只记时间轴 `segments` 的全局不可选中，逐目标的可选中区间
-    // 不在里面，所以这里按帧的 `HostileCount == 0` 另算一份并整帧归零（`IdleCasts` 同口径，
+    // 不在里面，所以这里按帧的 `HostileCount == 0` 另算一份并整帧归零（`IdleCasts` 同口径：
     // 整帧跳过而不是再减一次 forced，避免两套口径重叠时重复扣）。
     private static void ReportAbcUptime(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
@@ -201,9 +200,7 @@ internal static class BardKpiIdleCalculator
     // 逐动作 Σ activeDt / recastMs，只在"满层且世界给了有效复唱"的帧上积；不要求 Ready
     //（Ready 会被动画锁 / 资源 / 前提压低，空转问的是"本来可以按却一直满层")。
     // **按有效分钟归一**（`brd-kpi-v2`）：空转是"满层等待 ÷ 复唱"的积分，
-    // 积分随战长增长，而门槛侧是 20 份不同时长 parse 的均值。m2s 的 `idle-aligned[mages-ballad]`
-    // 曾以 0.673 比 0.553（+21 %）判红，其中约 2/3 只是"我们那场 573 秒、参考均值 531 秒"的
-    // 分母差；按分钟归一后两边同一把尺（参考侧含一份 573.3 秒的 parse，归一后我们只差 13 %）。
+    // 积分随战长增长，而门槛侧是 20 份不同时长 parse 的均值——不归一，战长差会直接冒充空转差。
     // `cd-skill-coverage` 仍用未归一的 `IdleCasts`（它的分母是"施放 + 空转"，量纲必须一致）。
     private static void ReportIdle(
         string metric, IReadOnlyList<BardAction> actions, BardKpiInput input, BardKpiCalculator.Draft draft)
@@ -297,11 +294,9 @@ internal static class BardKpiIdleCalculator
                 var forcedBetween = frames[BardKpiCalculator.FrameIndexAt(frames, entry.AtMs)].ForcedIdleMs
                                     - frames[BardKpiCalculator.FrameIndexAt(frames, previousAtMs)].ForcedIdleMs;
 
-                // **场上没有可打目标的时段不算漂移**：这段时间九天连箭按不出去，把它算进 gap 会得到
-                // "56 秒没打九天"这种读数（实测 m2s 330.5s→401.8s，中间两个 boss 各自不可选中）。
-                // 世界ledger里的 `ForcedIdleMs` 只记时间轴 `segments` 那两段全局不可选中，
-                // 逐目标的可选中区间不在里面，所以这里按"这一帧敌对数是不是 0"另算一份并扣掉。
-                // 原先那条"空转 ≥15 秒给 4 秒宽容"是拿不到真实值时的粗估，有真值之后不再需要。
+                // **场上没有可打目标的时段不算空转**：这段时间九天连箭按不出去，把它算进 gap 会得到
+                // "56 秒没打九天"这种假缺口。世界 ledger 里的 `ForcedIdleMs` 只记时间轴 `segments`
+                // 那两段全局不可选中，逐目标的可选中区间不在里面，所以这里按"这一帧敌对数是不是 0"另算一份并扣掉。
                 var noTargetMs = NoTargetBetween(frames, previousAtMs, entry.AtMs);
                 var drift = Math.Max(0L, gap - EmpyrealRecastMs - forcedBetween - noTargetMs);
                 totalDrift += drift;

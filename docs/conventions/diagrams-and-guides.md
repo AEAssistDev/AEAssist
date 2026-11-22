@@ -17,11 +17,11 @@ npx -y @mermaid-js/mermaid-cli -i docs/diagrams/<name>.mmd -o docs/diagrams/<nam
 
 ## 三张必备图
 
-`docs/diagrams/` 包含三张图：
+宿主 `docs/diagrams/` 两张，ACR 那张在 `acr/docs/diagrams/`：
 
-1. **整体框架架构图** — 宿主接入的三条路径、DI 组合根、游戏数据访问层与各工程之间的关系；
-2. **CombatRoutine 单帧逻辑时序图** — 一帧内各阶段的真实顺序，含窗口关闭、暂停、无当前 ACR 等旁路；
-3. **ACR 架构图** — ACR 包的 ABI 边界、加载与重载协议、作者可见面与宿主内部面的分界。
+1. **整体框架架构图**（`framework-architecture.mmd`）— 宿主接入的三条路径、DI 组合根、游戏数据访问层与各工程之间的关系；
+2. **CombatRoutine 单帧逻辑时序图**（`combat-routine-frame.mmd`）— 一帧内各阶段的真实顺序，含窗口关闭、暂停、无当前 ACR 等旁路；
+3. **ACR 架构图**（`acr/docs/diagrams/acr-architecture.mmd`）— ACR 包的 ABI 边界、加载与重载协议、作者可见面与宿主内部面的分界。
 
 这三者分别回答“系统由什么组成”、“一帧里发生了什么”、“插件作者能碰到什么”。
 

@@ -7,7 +7,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// R0.3 的计分尺子：手算小样本、恰好相等样本、重复 seed 不增加有效 n、参考均值容差在同一份
+/// 计分尺子：手算小样本、恰好相等样本、重复 seed 不增加有效 n、参考均值容差在同一份
 /// 重采样样本上重算、0.98 / 1.00 边界与多重校正。全部走临时目录里的合成清单与结果，
 /// 不读真实 artifacts、不碰缓存、不联网。
 /// </summary>

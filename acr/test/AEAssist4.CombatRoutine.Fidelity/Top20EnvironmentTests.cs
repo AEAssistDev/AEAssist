@@ -4,7 +4,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// R1.3 的逐 parse 环境：把事件证据折成不可变 `EnvironmentSpec` 的语义。
+/// 逐 parse 的环境：把事件证据折成不可变 `EnvironmentSpec` 的语义。
 /// 这里只用合成证据，逐条钉住"什么算外生、什么算决策输出、缺证据时怎么写"——
 /// 真语料的读数在 `Top20AuditTests` 与清单里，本文件不读缓存。
 /// </summary>
@@ -43,7 +43,7 @@ public sealed class Top20EnvironmentTests
     [Fact]
     public void ShortLivedBuffsSurviveIntoTheWindowTable()
     {
-        // 短命 buff 是 R1.3 的必测项之一：1 秒的窗也得留着，不能被"只记长窗"的过滤器吃掉。
+        // 短命 buff 必须留下：1 秒的窗也得留着，不能被"只记长窗"的过滤器吃掉。
         var evidence = new Top20EnvironmentEvidence(
             Targetability: [],
             Geometry: [],

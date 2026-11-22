@@ -183,7 +183,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private bool _sequenceInitialized;
     private ushort _observedSequence;
     private CombatEvent? _pendingAction;
-    // 这一场的运气脚本（鹰眼 / 诗心）。null = 没声明 → 世界按内置确定性节拍跑，读数与引入脚本之前逐位相同。
+    // 这一场的运气脚本（鹰眼 / 诗心）。null = 没声明 → 世界按内置确定性节拍跑。
     // 它是声明输入，不属于量谱状态：`Setup.cs` 的 `DeclareProcScript` 是唯一写入口，`Reset` 清掉。
     private SimulatedProcScript? _procScript;
     // 成功提交的武器技能（GCD）数：脚本里"第 k 次武器技能之后"的序号来源。

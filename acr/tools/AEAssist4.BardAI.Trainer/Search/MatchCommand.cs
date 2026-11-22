@@ -13,7 +13,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// 打印 G1（威力不劣）、G2（窗伤害更好）与 G3（原则账不劣）；给了 `--hard-set` 时再加 G4。
 ///
 /// <para>
-/// 它不写冠军、不改联赛，只把"这一对到底谁赢"摊开；账本（`matches.jsonl`）由搜索循环在 R6 接上。
+/// 它不写冠军、不改联赛，只把"这一对到底谁赢"摊开；`matches.jsonl` 由搜索循环（`--self-play=on`）写。
 /// 用法：
 /// <code>
 /// search match --challenger=artifacts/search/champion.json --opponent=artifacts/self-play/default/league/&lt;hash&gt;.json

@@ -20,7 +20,7 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 ## 测试
 
 ```powershell
-# 场景、生命周期、策略与 ACR 文档网（诗人 + 机工）
+# 场景、生命周期与策略（诗人 + 机工）
 dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64
 
 # 事件级保真度、数据管道、Codegen smoke 与 ACR 边界
@@ -35,11 +35,11 @@ ACR 包与 Trainer 的 `AssemblyInfo.cs` 用 `InternalsVisibleTo("AEAssist4.Comb
 # 每帧分配基准（超基线即 exit 1，只比分配不比耗时）
 dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
 
-# KPI 只读门禁：阈值与账本在本半边的 acr/config/
+# KPI 只读门禁：阈值与 ledger 在本半边的 acr/config/
 dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --suite=reference --thresholds=acr/config/thresholds-7.5.json
 ```
 
-门禁数据全部在 `acr/config/`：`thresholds-7.5.json`（相对门槛）、`fidelity-thresholds.json`、`kpi-deviation-ledger.json`（逐场账本）与 `fflogs-top20.json`（参考清单的来源）。它们不再住在宿主仓的 `config/`。
+门禁数据全部在 `acr/config/`：`thresholds-7.5.json`（相对门槛）、`fidelity-thresholds.json`、`kpi-deviation-ledger.json`（逐场 ledger）与 `fflogs-top20.json`（参考清单的来源）。它们不再住在宿主仓的 `config/`。
 
 ## CI 里本半边那一条
 

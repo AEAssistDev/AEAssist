@@ -10,16 +10,14 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
-// These two delegates are the "state predicate -> action unlock" carrier. They
-// live in the offline arm, not in the package, so the production assembly stays
-// unchanged (the S3 clause "new types and tests, no production rewiring").
+// 这两个委托是"状态谓词 → 动作解锁"的载体。它们住在离线臂里、不在包里，
+// 所以生产程序集不受影响。
 internal delegate bool ResourceFeature(in BardActionSpec spec);
 
 internal delegate bool QuotaPredicate(in PlannerState state);
 
 /// <summary>
-/// Compiles a quota into a replayable trajectory. Action identities are looked
-/// up from the fact table by a semantic feature; no action id is written here.
+/// 把一条配额编译成可重放的轨迹。动作身份由语义特征从事实表里查，这里不写任何动作 id。
 /// </summary>
 internal sealed class QuotaCompiler
 {
@@ -86,8 +84,7 @@ internal sealed class QuotaCompiler
 }
 
 /// <summary>
-/// Same start, same period edge, same truncation: the advantage is a plain
-/// score difference under one caliber (F3). No L1 DotDelta is involved.
+/// 同一起点、同一周期边界、同一截断：优势就是同一口径下的一次分数差，不掺 L1 的 DotDelta。
 /// </summary>
 internal static class QuotaAdvantage
 {
@@ -142,14 +139,14 @@ internal static class QuotaAdvantage
     }
 }
 
+/// <summary>配额优势的读数：编译后的轨迹重放，以及"配额 vs 基线"的分差。</summary>
 public sealed class QuotaAdvantageTests(ITestOutputHelper output)
 {
     private const long KernelHorizonMs = 800_000;
     private const long PeriodMs = 360_000;
 
-    // A self-target direct-damage GCD with no precondition: the fact table is
-    // the only source of the id, so renaming/reordering the catalog cannot
-    // change this selection as long as the semantic fields stay the same.
+    // 自目标、无前置条件的直伤 GCD：事实表是 id 的唯一来源，所以只要语义字段不变，
+    // 换动作名、重排 catalog 都改不了这一选。
     private static readonly ResourceFeature DirectGcdFeature =
         (in BardActionSpec spec) => spec.Potency > 0f && spec.IsGcd
                                     && !BardActionTable.RequiresHostileTarget(spec)

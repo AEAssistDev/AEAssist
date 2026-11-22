@@ -1,6 +1,6 @@
-# 真机木桩测试：装前检查与读数顺序
+# 真机训练假人测试：装前检查与读数顺序
 
-在真机（装了 FFXIV 的机器）上测 ACR 打木桩时，能拿到三类读数，用途不同：
+在真机（装了 FFXIV 的机器）上测 ACR 打训练假人时，能拿到三类读数，用途不同：
 
 | 想知道 | 用哪个 | 落点 |
 |---|---|---|
@@ -77,11 +77,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/debug-rpc-preflight.ps
 4. 日志里有 `ACR heartbeat`（只要它不出现，每帧管线就没跑，先解决 ACR 加载/启用）。
 5. 设置窗口里「调试接口」勾上后，`Log/debug-rpc.json` 出现（里面有 `url` / `token` / `pid`）；一分钟内不会自己消失。
 6. 跑一遍 `tools/debug-rpc-preflight.ps1`，看到 `ALL OK`。
-7. 进战斗（木桩也要真的 in combat）后 `/query?path=identity.diagnosticsEnabled` 是 `true`；`/query?path=verdicts` 的 `sequence` 每打出一发就增加。
+7. 进战斗（打训练假人也要真的 in combat）后 `/query?path=identity.diagnosticsEnabled` 是 `true`；`/query?path=verdicts` 的 `sequence` 每打出一发就增加。
 
 ## 五、测完怎么读
 
-1. 打 2~3 分钟木桩，覆盖：正常循环、断歌、切目标、出射程、手动关爆发/关 DoT（如果要在真机上验那些开关）。
+1. 打 2~3 分钟训练假人，覆盖：正常循环、断歌、切目标、出射程、手动关爆发/关 DoT（如果要在真机上验那些开关）。
 2. 先看 `/snapshot` 的 `failures`，确认 `verdicts` 不是 `NotPublished`。
 3. 再看 `verdicts.lastSubmitFailure` 的 `code`，那是"想动但没动"的直接答案；`lastNoDecision` 的 `rulesDecided`/`rulesEvaluated` 是"没想法"的答案。
 4. 最后用探针日志做逐字段对照：

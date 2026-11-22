@@ -9,7 +9,7 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 只在本命令里用的 receding-horizon 策略：每个决策点拿**当帧真实投影状态**重解，不查冻结的计划表。
+/// 只在本命令里用的 receding-horizon 策略：每个决策点拿**当帧真实投影状态**重解，不查固定的计划表。
 ///
 /// <para>
 /// 做法：把当帧量谱与状态剩余搬进 <see cref="PriorityModel"/>（<see cref="PriorityModel.Restore"/>），
@@ -19,7 +19,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </para>
 /// <para>
 /// **两条车道**（<c>--rollout-lanes=</c>）：
-/// <see cref="PriorityRolloutLanes.Gcd"/>（默认，逐位等于改动前的行为）只重解 GCD，oGCD 车道直接退回宿主贪心；
+/// <see cref="PriorityRolloutLanes.Gcd"/>（默认）只重解 GCD，oGCD 车道直接退回宿主贪心；
 /// <see cref="PriorityRolloutLanes.GcdAndOgcd"/> 才把能力技纳进来——GCD 前向里的每一拍按模型边际分补 oGCD，
 /// oGCD 车道本身也对每个候选重解（含切歌），并逐决策点记账。
 /// </para>
@@ -122,7 +122,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
     /// <summary>按动作聚合的"模型后悔值"：换掉贪心的动作时模型认为多赚多少（负值不该出现）。</summary>
     public Dictionary<uint, (int Count, double Regret)> RegretByAction { get; } = new();
 
-    /// <summary>逐决策点后悔值账本（只有 <see cref="PriorityRolloutLanes.GcdAndOgcd"/> 档才记账）。</summary>
+    /// <summary>逐决策点后悔值 ledger（只有 <see cref="PriorityRolloutLanes.GcdAndOgcd"/> 档才记账）。</summary>
     public PriorityRegretLedger Ledger { get; } = new();
 
     /// <summary>算力账：前向调用次数、weave 边际探针次数、决策点数、累计耗时（耗时只进控制台）。</summary>
@@ -185,7 +185,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
             }
             else
             {
-                // 贪心出手了，但模型给不出分：动作 id 照记，期望留 NaN 让账本标"不可评"。
+                // 贪心出手了，但模型给不出分：动作 id 照记，期望留 NaN 让 ledger 标"不可评"。
                 greedyId = (uint)greedy.Action.ActionId;
             }
         }
@@ -289,7 +289,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
         choice = candidates[bestIndex];
         OgcdResolved++;
 
-        // 贪心动作不可评时贪心侧记 NaN（账本标"不可评"、不进 regret 均值），不拿重解的分顶替。
+        // 贪心动作不可评时贪心侧记 NaN（ledger 标"不可评"、不进 regret 均值），不拿重解的分顶替。
         RecordDecision(
             seed.AtMs,
             "ogcd",
@@ -325,7 +325,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
         Play(model, actionId, atMs, ready);
 
         // 同一拍内把当帧剩余的 weave 槽也走掉：这才是"这一格除了 GCD 还能织什么"。
-        // 默认档不走这里（那一档的前向逐位等于改动前，只用固定四条直伤 oGCD）。
+        // 默认档不走这里（那一档的前向只用固定四条直伤 oGCD）。
         if (_lanes == PriorityRolloutLanes.GcdAndOgcd)
             WeaveByModel(model, atMs, ready, firstWeaves);
 
@@ -506,7 +506,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
         }
     }
 
-    // 新版前向的 weave：在给定的槽数内按"模型边际期望"贪心选，候选来自模型自己的动作表。
+    // Gcd+Ogcd 档前向的 weave：在给定的槽数内按"模型边际期望"贪心选，候选来自模型自己的动作表。
     // `slots` 是这一拍真正剩几个槽：决策那一格用宿主报的容量，续打的后续拍按 2 近似。
     private void WeaveByModel(PriorityModel model, long atMs, Dictionary<uint, long> ready, int slots)
     {

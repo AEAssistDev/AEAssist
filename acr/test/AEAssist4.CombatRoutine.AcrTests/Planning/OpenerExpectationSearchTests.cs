@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 起手期望作为一等约束进入搜索时的离线实验臂（D30）：只回答「给定第 N 拍的期望，
+/// 起手期望作为一等约束进入搜索时的离线实验臂：只回答「给定第 N 拍的期望，
 /// 搜索会不会自己推出满足它的序列」。零生产装配改动，也不改 Contracts。
 /// </summary>
 public sealed class OpenerExpectationSearchTests
@@ -82,7 +82,7 @@ public sealed class OpenerExpectationSearchTests
         Assert.NotEqual(ActionsOf(without), ActionsOf(with));
         Assert.True(with.Score < without.Score);
 
-        // 当前缺口的可执行证据（见计划文档 §P1.5.6）：义务只经
+        // 当前缺口的可执行证据：义务只经
         // `BardPlanningKernel.CandidateActions` 的 `MissedObligationCount` 门做可行性剪枝，
         // `PlanDeadlineSearch.LedgerScore` 不读义务 ⇒ 零威力开关没有任何收益，
         // 搜索不会主动把它排进序列。补上「期望 → 分数」接线后这条断言应当反转。
@@ -91,7 +91,7 @@ public sealed class OpenerExpectationSearchTests
 
     /// <summary>
     /// 补线形态的正面探测：把「期望已满足」写进节点排序值，看搜索会不会自己把那件零威力开
-    /// 关排进序列。这是 D30 里「期望 → 分数」接线的最小可运行形状，仍然只在离线臂里。
+    /// 关排进序列。这是「期望 → 分数」接线的最小可运行形状，仍然只在离线臂里。
     /// </summary>
     [Fact]
     public void ARewardForTheSatisfiedExpectationMovesTheSearchTowardTheBuff()

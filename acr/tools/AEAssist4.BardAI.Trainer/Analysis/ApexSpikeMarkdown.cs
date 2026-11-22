@@ -416,7 +416,7 @@ internal static class ApexSpikeMarkdown
             + "可落地的下一步是「可达状态」版离线表的**只读对拍**，确认差额能兑现再谈接进策略。";
     }
 
-    // 全交叉表的规模估算：沿用旧文的 1700 状态/窗 × 每场 18 点 × 集数。
+    // 全交叉表的规模估算：1700 状态/窗 × 每场 18 点 × 集数。
     private static double EstimateTableEntries(ApexSpikeReport report) =>
         1700d * 18d * Math.Max(1, report.Sets.Count);
 

@@ -38,7 +38,7 @@ public static class ScenarioConstants
     public const int BootstrapResamples = 2000;
 
     /// <summary>
-    /// 参考序列重放的提交率下限（objective-v2 §6）：低于它时 `aiRatio` 不能直接读，
+    /// 参考序列重放的提交率下限：低于它时 `aiRatio` 不能直接读，
     /// 只能当"重放没把参考打出来"的证据。90 % 这个数出自契约，不从读数反推。
     /// </summary>
     public const double ReferenceSubmissionFloor = 0.90;

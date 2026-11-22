@@ -13,7 +13,7 @@ public static class Top20SplitPlanner
     /// <summary>桶数。</summary>
     public const int Modulus = 10;
 
-    /// <summary>清单里写出的规则原文（改规则必须改这里，台账会跟着变）。</summary>
+    /// <summary>清单里写出的规则原文（改规则必须改这里，清单原样收录这段文本）。</summary>
     public const string Rule =
         "bucket = big-endian uint32 of SHA256(utf8(reportCode))[0..4] % 10; 0-5 train, 6-7 validation, 8-9 calibration; per report, never per row";
 

@@ -8,7 +8,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// S3 优先级表的四条门禁：桶键稳定、表序列化往返逐字节相同、注入策略在候选缺失时退回贪心、
+/// 优先级表的四条门禁：桶键稳定、表序列化往返逐字节相同、注入策略在候选缺失时退回贪心、
 /// 同一份决策账出发的提议次序稳定（两次搜索同表的前提）。
 ///
 /// <para>
@@ -214,7 +214,7 @@ public sealed class PriorityTableTests
     public void TheJudgeSwitchIsGoneBecauseTheOnlyJudgeIsWeightedPotency()
     {
         // 判据只有一个：`ScenarioReplicaReading.PolicyObjectiveValue`（加权威力 / 120 s）。
-        // `--judge` 保留键名只为给出明确的迁移错误——静默忽略会让一份旧脚本以为自己在跑
+        // `--judge` 保留键名只为报错：静默忽略会让一份旧脚本以为自己在跑
         // `damage` 判据，实际读的却是加权威力，报告里从此多出一个不存在的第二判据。
         Assert.Throws<ArgumentException>(() =>
             PriorityTableOptions.Parse(["search", "table", "--judge=expected"]));

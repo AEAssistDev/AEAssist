@@ -4,7 +4,7 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.CombatRoutine;
 
-// package 回调类型（v5 delegate-first）。除注册表主类外的其余类型都是其共享访问辅助类型。
+// package 回调类型（delegate-first）。除注册表主类外的其余类型都是其共享访问辅助类型。
 public enum PackageCallbackKind
 {
     /// <summary>配置回调。</summary>

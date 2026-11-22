@@ -26,23 +26,19 @@ public enum SettingReadStatus : byte
 }
 
 // 单次设定值读取的结果（含期望/实际 kind）。
+// Kind 是结论；Value 只在 Found 时有意义，Expected/Actual 用来解释 WrongKind。
 public readonly record struct SettingRead(
-    // 读取结果类别。
     SettingReadStatus Kind,
-    // 读取到的值（失败为 default）。
     SettingValue Value,
-    // 期望的 kind。
     SettingValueKind Expected,
-    // 存储的实际 kind（WrongKind 时有意义）。
     SettingValueKind Actual);
 
 // 一个所有者（Owner）+ 发布版本下的设定值不可变快照；Read 做 kind 校验。
 public sealed record SettingSnapshot(
-    // 设置所有者。
     SettingsOwner Owner,
-    // 发布版本。
+    // 每次 PublishFrame 重发的版本号；同一份快照里控件与设定共用它。
     long PublicationVersion,
-    // 设定键 → 值。
+    // 设定键 → 值（已按声明 reconcile 过）。
     IReadOnlyDictionary<string, SettingValue> Values)
 {
     public SettingRead Read(string key, SettingValueKind kind)
@@ -53,34 +49,25 @@ public sealed record SettingSnapshot(
 }
 
 // 作者页面的完整 UI 快照：控件、设定与宿主偏好。
+// 控件与设定各带自己的所有者/发布版本；宿主偏好是跨 rotation 的那一份。
 public sealed record RotationUiSnapshot(
-    // 控件（controls）快照。
     SettingSnapshot Controls,
-    // 设定（settings）快照。
     SettingSnapshot Settings,
-    // 宿主偏好键 → 值。
     IReadOnlyDictionary<HostPreferenceKey, SettingValue> HostPreferences);
 
 // 作者 UI 四类持久化文件的状态汇总。
 public readonly record struct RotationUiPersistence(
-    // 控件文件状态。
     AtomicJsonStoreState Controls,
-    // 设定文件状态。
     AtomicJsonStoreState Settings,
-    // 宿主偏好文件状态。
     AtomicJsonStoreState Preferences,
-    // 热键文件状态。
     AtomicJsonStoreState Hotkeys);
 
-// 设定迁移诊断：键、期望/实际 kind、是否回退默认。
+// 设定升级诊断：键、期望/实际 kind、是否回退默认。
 public readonly record struct AuthoringMigrationDiagnostic(
-    // 设定键。
     string Key,
-    // 期望的 kind。
     SettingValueKind ExpectedKind,
-    // 磁盘上存储的 kind（缺失为 null）。
+    // 磁盘上存的 kind；键缺失时为 null。
     SettingValueKind? StoredKind,
-    // 是否回退到默认值。
     bool UsedDefault);
 
 // 热键命中时派发的动作类别。
@@ -100,49 +87,37 @@ public enum HotkeyDispatchKind : byte
 
 // 热键派发的纯值结果。
 public readonly record struct HotkeyDispatch(
-    // 派发类别。
     HotkeyDispatchKind Kind,
     // 目标名（命令名/计划名/请求源键）。
     string Name,
-    // 命中的热键 key。
     string HotkeyKey,
     // 是否消费该次输入（不再向下传播）。
     bool Consume,
-    // PriorityRequest 类别下的请求模板。
     PriorityRequestTemplate? PriorityRequest = null);
 
 // 宿主输入状态（焦点/输入/暂停/战斗/按键集），供热键按住判定。
+// IsPaused / IsEnabled / IsStopped 同时也是"循环允不允许动作"，点击路径靠 `_lastHostAllowsDispatch` 复用这三条。
 public readonly record struct HostInputState(
-    // 宿主窗口是否有焦点。
     bool IsFocused,
-    // 是否正在文本输入（聊天框等）。
+    // 聊天框等文本输入中：热键要让位给打字。
     bool IsTyping,
-    // 是否暂停（不派发热键）。
     bool IsPaused,
-    // 是否战斗中。
     bool InCombat,
-    // 当前按住的键集合（虚拟键码）。
+    // 当前按住的键（虚拟键码）。
     IReadOnlySet<int> PressedKeys,
-    // 是否按住 Control。
     bool Control,
-    // 是否按住 Shift。
     bool Shift,
-    // 是否按住 Alt。
     bool Alt,
-    // 单调毫秒时间。
+    // 单调毫秒时间（热键的 1 秒保底与按住重复都按它算）。
     long MonotonicMs = 0,
-    // 宿主能力是否启用。
     bool IsEnabled = true,
-    // 是否已停止（停手）。
     bool IsStopped = false)
 {
     /// <summary>判断按键是否正被按住。</summary>
     public bool IsKeyHeld(int keyCode) => keyCode > 0 && PressedKeys.Contains(keyCode);
 }
 
-// 单个 rotation 的作者 UI 会话（读写设定/热键并持久化）。
-// 作者 UI 服务接口：创建并持有当前 UI 会话。
-// 作者 UI 服务实现：创建 Session，设定持久化与热键求值。
+// 作者 UI 服务：创建并持有当前会话（设定持久化 + 热键求值）。
 [Service(typeof(IRotationUiService))]
 public sealed partial class RotationUiService : IRotationUiService
 {
@@ -202,7 +177,7 @@ public sealed partial class RotationUiService : IRotationUiService
             _preferences = Defaults.Preferences();
             _hotkeys = Definition.Hotkeys.ToDictionary(item => item.Key, item => new HotkeyOverride(item.DefaultEnabled, item.DefaultChord), StringComparer.Ordinal);
             // 布局在构造函数里就有值（渲染器可能在加载落地之前就画第一帧）：
-            // 先按迁移出来的初值摆好，加载落地后再替换成磁盘上那份。
+            // 先按升级出来的初值摆好，加载落地后再替换成磁盘上那份。
             _overlayLayout = MigrateOverlay();
             _controlLoad = _controlStore.LoadAsync().AsTask();
             _settingsLoad = _settingsStore.LoadAsync().AsTask();
@@ -243,7 +218,7 @@ public sealed partial class RotationUiService : IRotationUiService
             _lastHostAllowsDispatch = input.IsEnabled && !input.IsPaused && !input.IsStopped;
             if (_closed || !input.IsFocused || input.IsTyping || input.IsPaused || !input.IsEnabled || input.IsStopped)
             {
-                // 先解释再挡：这几条门挡下的热键以前在日志里完全不存在，用户看到的就是"按了没反应"。
+                // 先解释再挡：这几条门挡下时日志里原本什么都没有，用户看到的就是"按了没反应"。
                 // 会话已关闭时不报——`Close` 已经把热键表清空，这里也没有"用户还在按某个生效键位"这回事。
                 if (!_closed)
                     LogHotkeyGate(input);

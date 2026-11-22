@@ -16,7 +16,7 @@ namespace AEAssist4.CombatRoutine.Training;
 /// <param name="Window">`gcd` / `ogcd`（`action` 行）；其余为 null。</param>
 /// <param name="Resources">`end` 行的摘要（GCD/oGCD 发数）；其余为 null。</param>
 /// <param name="Damage">`end` 行的期望伤害；其余为 null。</param>
-/// <param name="Pending">保留：`end` 行仍是 null（在途 attempt 由帧侧记录，不在这里重算）。</param>
+/// <param name="Pending">`end` 行的未结算尝试数；其余为 null（在途 attempt 由帧侧记录，不在这里重算）。</param>
 public sealed record EpisodeTraceRecord(
     string EpisodeId,
     string ProfileHash,

@@ -58,7 +58,7 @@ HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 
 - 时间轴声明「不可施加 DoT」的 `dataId`（`CombatTimeline.DotBlacklist`、`CombatTimeline.IsDotBlacklisted`）。
 - 构造时只搬 `DotBlacklist[i].DataId`。
 - 硬约束：三条 DoT 动作不进候选——`kernel.IsLegal` 拒（`BardPlanningKernel` 的目标侧判据）+ `GreedyCandidates.Collect` 的位过滤；世界侧也拒绝。
-- 测试：`DotBlacklistRemovesAllThreeDotActionsFromThePolicyCandidates`（`BardTargetModelTests`）。
+- 判据：黑名单在候选生成阶段生效，不靠收益排序兜底。
 
 # 时间轴消费
 

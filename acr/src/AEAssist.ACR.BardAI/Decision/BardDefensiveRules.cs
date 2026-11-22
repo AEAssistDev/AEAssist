@@ -19,8 +19,8 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// </para>
 /// <para>
 /// 只对**自己**生效：五件动作在目录里都声明成 <see cref="ActionTargetCompatibility.Self"/>。队友血线
-/// （<see cref="BardState.PartyMinHpPercent"/>）暂时不参与判据——大地神的抒情恋歌是"受到的治疗量提升"，
-/// 按队友血线自动交会和内丹抢同一个织入槽，收益判据比"谁血低"复杂得多，留给后续按读数决定。
+/// （<see cref="BardState.PartyMinHpPercent"/>）不参与判据——大地神的抒情恋歌是"受到的治疗量提升"，
+/// 按队友血线自动交会和内丹抢同一个织入槽，收益判据比"谁血低"复杂得多，只能按读数决定。
 /// </para>
 /// </summary>
 public static class BardDefensiveRules

@@ -9,7 +9,7 @@ namespace AEAssist4.JobPack.Bard;
 // 它是数据（可换、可覆盖），不是世界的私货——但一份就够，谁要用就查同一份。
 public static class BardActionTable
 {
-    /// <summary>世界侧读取的动作表；过渡期与 <see cref="BardDefaults"/> 是同一份，P1-b 切换后只留这个入口。</summary>
+    /// <summary>世界侧读取的动作表，与 <see cref="BardDefaults"/> 是同一份。</summary>
     public static IReadOnlyList<SimulatedActionSpec> Actions => BardDefaults;
 
     // GCD 复唱组下标。真机上 `MemApiAction.GcdCooldownGroup = 58` 是 Action 表的1 基组号，
@@ -255,7 +255,7 @@ public static class BardActionTable
         // 纷乱箭 128"，blast-arrow 2692、resonant-arrow 3862、radiant-encore 3863）由下面那几条技能的
         // `AppliedStatuses` 供给：straight-shot 与 burst-shot/ladonsbite 给 3861、apex-arrow 给 2692、
         // barrage 给 128+3862、radiant-finale 给 3863。
-        // 供给断了（有人顺手删掉一条效果）这些前提就重新变成恒 false，而那时没有别的东西会红——
+        // 供给断了这些前提就重新变成恒 false，而那时没有别的东西会红，
         // 所以两头各有一组断言钉着（`SimulatedBardEffectDataTests`）。
         // 不为了让它变真而编一个状态出来：每一条都对着 `BardActions.cs` 的状态常量与 ACR 的读取点核过。
 
@@ -269,8 +269,8 @@ public static class BardActionTable
         // repelling-shot 30s、second-wind 120s、arms-length 120s、head-graze / foot-graze / leg-graze 各 30s、
         // peloton 5s。这些值来自 Job Guide，不是"没有数据源"时的 60 秒约定。
         // 歌的复唱 120s 与 pitch-perfect 的 1000ms 是真机实测值（`use.dur`，`docs/world-probe.md`）。
-        // GCD 的 2500ms 是0 技能速度的基准；真机 1162 速度下实测 2415ms——速度→GCD 的模型等
-        // `stats` 段与更多等级/速度读数确认后再加，今天不把某个人的速度写死进基准。
+        // GCD 的 2500ms 是 0 技能速度的基准；真机 1162 速度下实测 2415ms——那是单个样本，不进基准。
+        // 速度 → GCD 的模型还没有，所以基准里不写死某个人的速度。
         //
         // 状态时长（`AppliedStatuses` 的第二个参数）的口径：查到的按查到值，没查到的一律 30 秒。
         // Raging Strikes 与 Battle Voice 各 20 秒；Resonant Arrow Ready / Radiant Encore Ready 各 30 秒；
@@ -462,8 +462,8 @@ public static class BardActionTable
     // catalog key → 技能表里的动作 id。
     //
     // 两边是两份独立的声明：key 由 ACR 包的 catalog 声明（`BardActions.Entries`），id 在这张环境持有的表里。
-    // 真机上它们是同一行数据表的两列，模拟环境里没有那张表可查，所以这份对应关系只能手写——而手写就会漂。
-    // 提供这条查找的用处是让"漂了"变成一次断言而不是一次静默：`--combat-run` 的起手逐条问"这个 rotation
+    // 真机上它们是同一行数据表的两列，模拟环境里没有那张表可查，所以这份对应关系只能手写成两份声明。
+    // 提供这条查找的用处是让"对不上"变成一次断言而不是一次静默：`--combat-run` 的起手逐条问"这个 rotation
     // 声明的 key 在技能表里找得到吗"，找不到就当场红（否则那个动作在模拟器里永远打不出去，而失败消息
     // 只会说"GCD lane 一个动作都没成功提交过"）。
     //

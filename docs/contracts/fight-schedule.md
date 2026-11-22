@@ -29,7 +29,7 @@
 | 字段 | 类型 | 约束 |
 |---|---|---|
 | `id` | string | 必填，kebab-case `[a-z0-9]+(-[a-z0-9]+)*`；= 文件名（去 `.json`）= `--schedule=` 的键；撞内置预设名拒绝注册 |
-| `schemaVersion` | int | 必须等于 `3`；**不做兼容猜测**，1/2/4 都拒（2 是带 `burstWindows` 的旧版本，迁移提示指向应对轴） |
+| `schemaVersion` | int | 必须等于 `3`；**不做兼容猜测**，1/2/4 都拒 |
 | `title` | string | 可选，仅人读 |
 | `encounter` / `zone` | int | 可选，FFLogs 元数据 |
 | `patch` | string | 可选，标定时的游戏版本 |
@@ -37,7 +37,7 @@
 | `schedule.segments[]` | object[] | 全局窗口；`startMs ≥ 0`、`endMs > startMs`、`window` 是 `untargetable|invulnerable|action-locked|player-dead` 的 `+` 组合；升序不重叠 |
 | `schedule.dotBlacklist[]` | object[] | 可选；`{ dataId, name? }`，`dataId > 0` 且唯一；这些单位不能被施加 DoT |
 | `schedule.targets[]` | object[] | 可选；目标表。同一时刻最多 2 个 `focus`；`aoe` 可多个 |
-| `schedule.burstWindows[]` | — | **schema 3 起不存在**：什么时候开爆发是角色行为，住在应对轴 `responses/<id>.json`（`bard-response-v1`）。副本轴里出现这个键直接报错，不做静默忽略 |
+| `schedule.burstWindows[]` | — | **不存在**：什么时候开爆发是角色行为，住在应对轴 `responses/<id>.json`（`bard-response-v1`）。副本轴里出现这个键直接报错，不做静默忽略 |
 | `schedule.phases[]` | object[] | 可选；动态阶段图；定义阶段切换触发器与伴随脚本窗口；缺省或空数组时解析为 null（与空图刻意区分） |
 | `layout` | object | 可选；站位表（仅 Simulation 侧，不进 Contracts）：`{ dummyHost?, tracks[] }`。`tracks[]` 每条 `{ targetId, keyframes: [[atMs,x,z], ...] }`，`targetId` 必须是 `schedule.targets` 里声明过的 id，`atMs ≥ 0` 且严格升序，阶梯保持（不插值），早于首帧取首帧；`dummyHost` 指定认领训练木桩（dataId 1）的目标，缺省不认领。缺省时目标保持原点 |
 | `evidence[]` | object[] | **至少一条**；`kind` ∈ `fflogs|code|probe|external`；v2 日志标定是主证据源 |
@@ -64,9 +64,7 @@ Schedules/responses/m1s.json    应对轴（窗口 + 歌轴 + 窗头槽位 + 绝
 包侧再验一次指纹时用 `schedule.WithBurstWindows([])` 还原贴窗之前的副本轴；对不上就保持出厂排班并告警一次
 （`BardAiRotationEntry.ApplyResponse`）。
 
-**`Schedules/responses/` 的六份是随树走的「出厂排班迁移拷贝」，不是生产调参结果。** 它们由同一次
-`migrated-from-schedule-schema-2` 迁移生成，载荷必须逐项等于 `SchedulePlan.Default` + `BardPolicyParameters.Default`；
-其中 `m2s.json` 由 `ResponsePlanSourceTests.AShippedAxisResolvesItsResponsePlan` 与
+**`Schedules/responses/` 的六份是随树走的「出厂排班」，不是生产调参结果。** 载荷必须逐项等于 `SchedulePlan.Default` + `BardPolicyParameters.Default`；其中 `m2s.json` 由 `ResponsePlanSourceTests.AShippedAxisResolvesItsResponsePlan` 与
 `ScheduleFingerprint.ProductionDefault` 钉死。**出厂默认一改，六份必须整批同批同步**（不许只改其中一份）——
 否则剩下几份只是"看起来还在、其实描述的是旧默认"的陈旧拷贝，而应对轴一旦命中就会真的换排班
 （`ScenarioRunner` 的优先级是「显式 plan → 命中应对轴 → 出厂」）。`scheduleHash` 是**副本轴**的哈希，
@@ -114,9 +112,9 @@ Schedules/responses/m1s.json    应对轴（窗口 + 歌轴 + 窗头槽位 + 绝
 - `window`（string，必填）：`untargetable|invulnerable|action-locked|player-dead` 的 `+` 组合
 - `targetId`（string?，可选）：绑定的特定目标 id；缺省为全局窗口
 
-> **说明**：当前 shipped 轴（`m1s`/`m2s`/`lindwurm`）未启用 `phases`，缺省或空数组解析为 `null`；该字段用于动态阶段图测试与未来复杂机制展开。
+> **说明**：当前 shipped 轴（`m1s`/`m2s`/`lindwurm`）未启用 `phases`，缺省或空数组解析为 `null`；该字段由阶段图测试与复杂机制轴使用。
 
-## 世界侧消费（P0b）
+## 世界侧消费
 
 `SimulatedCombatWorld.SetSchedule` 把 `Timeline` 的 `Targets` / `DotBlacklist` / `Segments` 一起装进世界：
 
@@ -133,7 +131,7 @@ Schedules/responses/m1s.json    应对轴（窗口 + 歌轴 + 窗头槽位 + 绝
 - 目标消失与玩家死亡是两条独立路径：`PlayerDead` 只清玩家状态/量谱、不动目标；目标消失只清该目标
   的状态、不动玩家。时间轴的 `Invulnerable` 仍然只是“伤害不成立”，不改可选中。
 
-## ACR 消费（P1/P2）
+## ACR 消费
 
 `CombatRoutineService` 在每帧解析/拒绝/换轴后，把 `_activeTimeline.Schedule` 写进 `CombatTimelineService`
 （同一份不可变对象）；ACR 经 `ICombatTimeline.Current` 读到它。`BardAiRotationEntry` 在 `Create` 与两条
@@ -148,16 +146,15 @@ DoT 黑名单是硬 mask（三条 DoT 不进候选，世界侧同样拒绝）。
 ## 校验与注册语义
 
 - 任何格式问题当场抛 `InvalidDataException`（含 `origin`），**不返回半份文件**。
-- `Parse` 只接受 schema 2；`schedule` 必填；未知字段拒绝；段/目标区间/黑名单/爆发时段越界当场拒。
+- `Parse` 只接受 schema 3；`schedule` 必填；未知字段拒绝；段/目标区间/黑名单/爆发时段越界当场拒。
 - `FightSchedules.LoadDirectory(path)`：扫 `*.json`（文件名 ordinal 序），逐份 `Load` + `Register`。
 - `Register` 幂等：同 id 且总长/窗口/目标/黑名单/爆发时段逐位相同 → no-op；不同内容 → 抛。
 - `Resolve`：内置名 → 文件 id（小写化后查注册表）→ 抛；`TryGetFile` 只查文件注册表，内置名返回 null。
 - Simulation 是纯库，不认识仓库布局；目录路径由训练器/模拟器宿主拼。
 
-## 旧格式
+## schemaVersion 校验
 
-`schemaVersion 1`（扁平 `lengthMs` + `segments`）与外部 timeline schema 3 都不再支持：文件为 schema 2，
-解析器不保留双读/迁移分支。旧文件遇到本构建会明确报 `unsupported schemaVersion`。
+`schemaVersion` 只认 `3`：`1`/`2`/`4` 一律拒，抛 `Fight schedule <origin> uses schemaVersion <n>; this build reads 3.`（`test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs:153`）。解析器没有双读/迁移分支。
 
 ## 测试
 

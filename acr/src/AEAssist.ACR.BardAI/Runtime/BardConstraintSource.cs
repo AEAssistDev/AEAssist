@@ -70,7 +70,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     // 本帧的裁剪 ledger：由 `ObservePrune` 填，候选门读，本类的 `Contribute` 把它镜像成软约束。
     private readonly BardConstraintLedger _ledger = new();
 
-    // 每帧重建的合并缓冲（一次分配、逐帧复用）：`ContributeMerged` 曾经每帧 new 一份 256 格数组。
+    // 每帧重建的合并缓冲（一次分配、逐帧复用）：复用是硬要求，每帧 new 一份 256 格数组会直接进分配门。
     private readonly PlanConstraint[] _merged = new PlanConstraint[PlanCapacity.Constraints];
 
     /// <summary>构造：直接读 <paramref name="control"/> 的当前状态。</summary>
@@ -148,7 +148,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// 判据委给 <see cref="BardConstraintRoleMap.IsOwnedSource"/>：族表登记过的来源都算自己人，
     /// 不在这里再手抄一份清单——手抄的那份漏了终章门的裁剪族，一条 open-ended 的软禁令
     /// 于是留到 episode 结束。也不按 <c>ai.bard:</c> 前缀扫：前缀属于整个包，
-    /// 将来任何第二个 `ai.bard:` 生产者（时间轴窗口、义务）都会被误删。
+    /// 按前缀扫则任何第二个 `ai.bard:` 生产者（时间轴窗口、义务）都会一并被误删。
     /// </para>
     /// </summary>
     public bool Owns(string? source) => BardConstraintRoleMap.IsOwnedSource(source);

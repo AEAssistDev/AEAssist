@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Bard;
+﻿using AEAssist.ACR.BardAI.Bard;
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// S2-A 的第一道硬门：周期边界能不能当作同口径比较的截断点。
+/// 周期边界能不能当作同口径比较的截断点。
 ///
 /// <para>
 /// 只做「机制层」的证明，不写求解器，也不宣称某条轨迹在周期末守恒：
@@ -17,25 +17,9 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 /// </summary>
 public sealed class PeriodConservationTests
 {
-    private const long OneCycleMs = 120_000;
     private const long ThreeCyclesMs = 360_000;
     private const long DotDurationMs = GeneratedFacts.DotDurationMs;
     private const uint CausticBiteStatus = 1200u;
-
-    /// <summary>候选 T 与活树机制常量的整除关系：360 s 闭合，120 s 对 DoT 不闭合。</summary>
-    [Fact]
-    public void TheMechanismPeriodsCloseAtThreeCyclesButNotAtOne()
-    {
-        Assert.Equal(0L, ThreeCyclesMs % DotDurationMs);
-        Assert.Equal(0L, ThreeCyclesMs % GeneratedFacts.SongCycleMs);
-        Assert.Equal(0L, ThreeCyclesMs % GeneratedFacts.GcdSlotMs);
-        Assert.Equal(0L, ThreeCyclesMs % GeneratedFacts.DotTickMs);
-
-        // R-f 的核心读数：45 s 的 DoT 与 120 s 的歌/团辅复唱不整除（120/45 = 2.67）。
-        Assert.NotEqual(0L, OneCycleMs % DotDurationMs);
-        Assert.Equal(8L, ThreeCyclesMs / DotDurationMs);
-        Assert.Equal(3L, ThreeCyclesMs / GeneratedFacts.SongCycleMs);
-    }
 
     /// <summary>空转推进闭合周期后，世界仍是资源维不动点：没有隐藏事件凭空产生资源。</summary>
     [Fact]

@@ -106,7 +106,7 @@ internal sealed class PriorityTable
 
     /// <summary>
     /// 写一整行：顺序就是优先级。去重、截到 <see cref="MaxRowLength"/>、丢掉 0；
-    /// 两条车道都空时把整桶删掉（空行等于没有这个桶）。
+    /// 两条车道都空时整桶移除（空行等于没有这个桶）。
     /// </summary>
     public void Set(PriorityBucket bucket, bool isGcd, IReadOnlyList<uint> actions)
     {
@@ -311,7 +311,7 @@ internal sealed class PriorityTable
         builder.Append(']');
     }
 
-    // 扣住标记只在真的有车道被扣住时出现：没有它的表与加这个字段之前的表逐字节相同。
+    // 扣住标记只在真的有车道被扣住时出现：不带这个字段的表读回后再写出来逐字节相同。
     private static void AppendHolds(StringBuilder builder, PriorityTableRow row)
     {
         if (!row.GcdHeld && !row.OgcdHeld)

@@ -14,8 +14,8 @@ namespace AEAssist4.CombatRoutine;
 // （`PlayerState.Attributes[45/46]`）和**游戏自己算出的结果**（`GetGCDDurationMs`/`GetRemainingGCDMs`）
 // 放在同一段里，才能用一次 `/query?path=stats` 把"2500 基准 → 速度 → 实际 GCD"这条链对上。
 //
-// 它**不计算**公式：真机上的权威值是游戏复唱组返回的那个时长；自己再写一份公式只会在版本/等级
-// 边界上和游戏打架。等真机读数攒够、确认哪个公式成立，再决定要不要加一个标注为"推算"的字段。
+// 它**不计算**公式：权威值是游戏复唱组返回的那个时长；自己再写一份
+// 只会在版本/等级边界上和游戏打架。
 [Service(typeof(IDebugStateProvider))]
 internal sealed class PlayerStatsDebugStateProvider(IMemApiAction actions, ICombatRoutineService? service = null) : IDebugStateProvider
 {
@@ -42,8 +42,8 @@ internal sealed class PlayerStatsDebugStateProvider(IMemApiAction actions, IComb
         target["directHit"] = actions.DirectHit is { } directHit ? JsonValue.Create(directHit) : null;
         target["determination"] = actions.Determination is { } determination ? JsonValue.Create(determination) : null;
 
-        // 战歌与诗心：4%/层的 GCD 加速只属于**军神的赞美歌**（真机观测：放浪神段 GCD 仍是
-        // 2410ms，诗心是 Pitch Perfect 的档数；贤者段诗心不显示层数，效果是即时减碎心箭复唱）。
+        // 战歌与诗心：4%/层的 GCD 加速只属于**军神的赞美歌**；
+        // 诗心是 Pitch Perfect 的档数。
         //
         // 字段名与"怎么从量谱写出来"是职业内容知识，归包：宿主只遍历包给的字段并调用 `Read`。
         // 无包（例如尚未打开 ACR）时不加这些键——面板自然缺项，而不是显示一个假 0。
@@ -64,7 +64,7 @@ internal sealed class PlayerStatsDebugStateProvider(IMemApiAction actions, IComb
         return true;
     }
 
-    // 包的 `Read` 返回 object?（byte/float/string/…）。显式分派保持 JSON 类型与旧实现一致：
+    // 包的 `Read` 返回 object?（byte/float/string/…）。显式分派保住 JSON 类型：
     // 数字仍是数字、字符串仍是字符串，不让反序列化端看到 "4" 这样的字符串。
     private static JsonNode? ToNode(object? value) => value switch
     {

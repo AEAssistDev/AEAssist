@@ -15,7 +15,6 @@ public enum TargetObservationOrigin : byte
 
 /// <summary>一次用户目标观察的纯值（宿主内部，非 ABI）；由快照源在采样时上报给目标记忆。</summary>
 public readonly record struct UserTargetObservation(
-    // 观察来源。
     TargetObservationOrigin Origin,
     // 目标对象 id。
     ulong ObjectId,

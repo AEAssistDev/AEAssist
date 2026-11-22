@@ -5,10 +5,10 @@ using AEAssist4.CombatRoutine.Contracts;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
-// ACR 包的可回收 AssemblyLoadContext：共享 Contracts，包内依赖优先。
 namespace AEAssist4.CombatRoutine;
 
-// ACR 包的可回收 ALC：共享宿主程序集并优先加载包内依赖。
+// ACR 包的可回收 ALC：共享 Contracts 与宿主程序集，包内依赖优先。
+// 卸载后包目录里的 dll 不再被锁。
 public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
 {
     private static readonly string ContractName = typeof(IRoutinePackage).Assembly.GetName().Name!;
@@ -129,7 +129,7 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         }
         catch
         {
-            // 忽略共享程序集暂不可用的环境（如未部署 Lumina/FFXIVClientStructs 的单元测试）。
+            // 忽略共享程序集不可用的环境（如未部署 Lumina/FFXIVClientStructs 的单元测试）。
         }
     }
 

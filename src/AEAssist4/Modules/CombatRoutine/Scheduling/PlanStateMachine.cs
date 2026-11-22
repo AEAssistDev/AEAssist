@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine;
 
-// 激活中的 plan 状态机：步骤推进、attempt 绑定观察、重试/跳过/中止策略与迁移历史。
+// 激活中的 plan 状态机：步骤推进、attempt 绑定观察、重试/跳过/中止策略与状态变化历史。
 // 纯值状态机——不持有调度器引用，所有输入由编排层（CombatScheduler）传入。
 internal sealed class ActivePlan
 {
@@ -66,37 +66,27 @@ internal sealed class ActivePlan
     public int RetryCount => _retryCount;
     /// <summary>取消原因（非取消结束为默认值）。</summary>
     public PlanCancellationReason CancellationReason => _cancellationReason;
-    /// <summary>迁移序号：每加一条历史就 +1，全程单调。**`Wait` 也 +1**，所以它不能当"有没有进展"用。</summary>
+    /// <summary>历史条目序号：每加一条历史就 +1，全程单调。`Wait` 也 +1，所以它不能当"有没有进展"用。</summary>
     public long TransitionSequence => _transitionSequence;
     /// <summary>
-    /// 进展序号：只在**真有进展**的迁移上 +1，单调。诊断探测器比的是它。
+    /// 进展序号：只在**真有进展**的状态变化上 +1，单调。诊断探测器比的是它。
     /// </summary>
     /// <remarks>
-    /// "真有进展" = 排除了 <see cref="PlanTransitionKind.Waited"/> 与
-    /// <see cref="PlanTransitionKind.ExecuteSelected"/> 的那个集合。前者是"这一帧没机会"，
-    /// 后者是"这一帧选中了这一步"——两个都是**一帧一次的常态**，不是进展：
-    /// <list type="bullet">
-    /// <item>`Waited`：参考 ACR 在动作不可用时就是每帧返回 Wait。</item>
-    /// <item>`ExecuteSelected`：步骤给出了意图，但提交门把它挡了回来（窗口没开）时，
-    /// `Select` 下一帧照样再被调一次。若计入进展会导致诊断环形缓冲被每帧常态刷满。</item>
-    /// </list>
-    /// 两个都算进去的后果不是"日志长"，而是 128 条的诊断环形缓冲 1.2 秒被冲干净，
-    /// 出问题时面板上永远只有最近一秒。比这个数则只在"真的发生了什么"时报
-    /// （激活/绑定/确认/重试/跳过/打断/完成/中止/取消/超时）。
-    /// **`TransitionSequence` 照旧 +1**：那是历史条目的序号，不是"有没有进展"。
+    /// 排除 <see cref="PlanTransitionKind.Waited"/> 与 <see cref="PlanTransitionKind.ExecuteSelected"/>：
+    /// 前者是"这一帧没机会"，后者是"这一帧选中了这一步"，两者都是一帧一次的常态。
+    /// 若计入，诊断环形缓冲一秒内就被常态条目刷满，出问题时面板上看不到真正的进展。
     /// </remarks>
     public long ProgressSequence => _progressSequence;
     /// <summary>
-    /// 把 <see cref="ProgressSequence"/> 推到当前值的那一次迁移的种类（**`Waited` 与 `ExecuteSelected` 都不算**）。
+    /// 把 <see cref="ProgressSequence"/> 推到当前值的那一次状态变化的种类（**`Waited` 与 `ExecuteSelected` 都不算**）。
     /// </summary>
     /// <remarks>
-    /// 它是给日志用的，供诊断区分是重试、跳过、确认还是被 forced 请求打断等具体进展类型。
-    /// **种类不参与"变没变"的比较**（比较维度仍然是 `ProgressSequence`）：`Waited` 每帧都产生一条，
-    /// 拿种类去比就等于每帧一行，正是 `ProgressSequence` 存在的理由。
+    /// 只给日志用，供诊断区分是重试、跳过、确认还是被 forced 请求打断。
+    /// **种类不参与"变没变"的比较**（比较维度是 `ProgressSequence`）：拿种类去比就等于每帧一行。
     /// </remarks>
     public PlanTransitionKind LastProgressKind { get; private set; }
     /// <summary>
-    /// 最近一次状态迁移的时刻（帧时间轴毫秒）。plan 结束时它就是这个 plan 的结束时刻。
+    /// 最近一次状态变化的时刻（帧时间轴毫秒）。plan 结束时它就是这个 plan 的结束时刻。
     /// 给宿主的重触发节流用（`PlanCoordinator.Request`）：一个刚中止的 plan 不让立刻原样重来，
     /// 见那里的注释。**直接读字段而不是翻 `_history`**：`Snapshot` 的那次 `AsReadOnly()` 会分配，
     /// 而这条路径在每帧的触发规则上。
@@ -235,30 +225,15 @@ internal sealed class ActivePlan
     public void Cancel(PlanCancellationReason reason, long nowMs) { if (State != PlanState.Active) return; _cancellationReason = reason; _bound = null; State = PlanState.Cancelled; Add(PlanTransitionKind.Cancelled, nowMs); }
     // 打断：本步不再等那次 attempt 的结算，把当前步骤交回求值。
     //
-    // 清 `_bound` 是这里唯一必需的副作用——`IsEligible` 的守卫就是它，不清的话这一步此后恒不 eligible，
-    // plan 会卡在同一步直到 attempt 在 3 秒后超时（期间 forced 请求还在往上叠），而这正是
-    // "按了应急热键之后起手就不动了"的形态。清掉之后 `_bound == null` 本身就是"下一帧可重评"。
+    // 清 `_bound` 是唯一必需的副作用——`IsEligible` 的守卫就是它，不清的话这一步此后恒不 eligible，
+    // plan 会卡在同一步直到 attempt 三秒后超时（"按了应急热键之后起手就不动了"就是这个形态）。
+    // 刻意不置"下帧重评"标志：那会绕过 `IsEligible`，让在途的旧 attempt 继续推进同一个步骤，
+    // 同一步骤可能被推两步。
     //
-    // **所以刻意不置第二个"下帧重评"标志**：那个标志唯一的用处是让 `Advance` 跳过 `IsEligible`，
-    // 而 `IsEligible` 挡的正是"上一次绑定的 attempt 还没结算"。绕过它，被打断的那次在途 attempt
-    // 就仍算在这个步骤头上，`Observe`（`_bound is not { } id` 就早返回，见下方的 Observe 定义）
-    // 会继续拿它推进/失败这个步骤——于是新的一次求值**之外**又多了一次旧 attempt 的推进，
-    // 同一步骤可能因此被推两步。
-    // 清 `_bound` 而不是绕开守卫，才是"那次 attempt 不再算在本步头上"的正确表达。
-    //
-    // 预算必须一起重开：`_stepElapsedMs` 不清的话，这一步会在被打断后按"已经被烧掉的时间"算账，
-    // 下一帧就跑进 `Fail(StepTimedOut)`。**`_lastIntentKind` / `_lastIntentLane` 必须按重置前的值
-    // 装回去**：`ResetStepBudget` 会把它们清成 null，而那一对决定 `CanStepAct` 里
-    // "GCD 步骤要等 GCD 进排队窗口"这条豁免——清掉就等于让一个被打断的 GCD 步骤在等排队窗口时
-    // 照常烧预算（`PlanCoordinator.CanStepAct` 的 `StepLane != ActionLane.Gcd` 分支），
-    // 一秒后 `Fail(StepTimedOut)` 中止 plan，与 spec 的 plans:55"窗口关闭属于等待、不 Abort"相悖。
-    //
-    // `_heldCycleThisStep` 与 `AdvanceStep` 一样清掉：本步已经重新求值了，它声明的那次
-    // "提交前先关本 GCD 周期"的一次性机会就该重新可用，否则被打断后的本步会在周期翻页时
-    // **不带关闸**地把动作发出去——那是作者没声明过的行为。
-    //
-    // `_previousOutcome = Interrupted` 与历史条目保持原样：作者的回调靠它区分"这次是被抢了"，
-    // spec 的 plans:44 要求的就是"对着新帧重新评估，不复用旧目标或窗口"。
+    // 预算必须一起重开，否则按已烧掉的时间算账，下一帧就跑进 `Fail(StepTimedOut)`；
+    // `_lastIntentKind` / `_lastIntentLane` 要在重置后装回去——它们决定 `CanStepAct` 里
+    // "GCD 步骤要等 GCD 进排队窗口"那条豁免，清掉会让等窗口的时间照烧预算（与 spec plans:55
+    // "窗口关闭属于等待、不 Abort"相悖）。`_heldCycleThisStep` 与 `AdvanceStep` 一样清掉。
     public void Interrupt(long nowMs)
     {
         if (State != PlanState.Active) return;
@@ -275,7 +250,7 @@ internal sealed class ActivePlan
     }
     // 恢复：plan 截止要整体后移，步骤预算的帧间隔从恢复这一刻重新起算（暂停期间不能算进预算）。
     public void Resume(long nowMs, long delta) { if (_deadlineMs != null) _deadlineMs += delta; _stepTickMs = nowMs; }
-    // 迁移入历史。`LastTransitionMs` 每条都更新（宿主的重触发节流要的是"最后一次迁移"），
+    // 状态变化入历史。`LastTransitionMs` 每条都更新（宿主的重触发节流要的是"最后一次变化"），
     // 但 `ProgressSequence` 只认**真有进展**的那些——`Waited` 与 `ExecuteSelected` 是一帧一次的常态，
     // 见 `ProgressSequence` 的注释。`_history` 与 `TransitionSequence` 不受影响：那是历史条目的编号。
     private void Add(PlanTransitionKind kind, long nowMs, AttemptId? attemptId = null)

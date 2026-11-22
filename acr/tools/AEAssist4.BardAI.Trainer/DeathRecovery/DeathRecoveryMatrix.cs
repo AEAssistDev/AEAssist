@@ -15,8 +15,8 @@ namespace AEAssist4.BardAI.Trainer;
 ///
 /// 每一格跑两次 episode，共用同一个 30 秒观察窗（复活边起算）：
 /// 1. 死亡场：把 `[t, t+deathMs)` 钉成 <see cref="FightWindow.PlayerDead"/>（死亡优先、裁掉重叠段）；
-/// 2. 无死亡孪生：同 boss / 同目标数 / 同长度 / 同运气脚本，只去掉死亡段（T7）。默认矩阵里它就是
-///    原来那条"无死亡基线"；两种矩阵都按 `(boss, 目标数, 长度, 运气)` 缓存，一根轴只跑一场，
+/// 2. 无死亡孪生：同 boss / 同目标数 / 同长度 / 同运气脚本，只去掉死亡段。默认矩阵里它就是
+///    那条"无死亡基线"；两种矩阵都按 `(boss, 目标数, 长度, 运气)` 缓存，一根轴只跑一场，
 ///    该轴下所有观察窗一次性喂进去，于是每格仍拿到自己那一段 30 秒的基线威力。
 ///
 /// 指标：`PostResurrectionPotency / twin.WindowPotency[复活边]`（同口径的原始威力差分）、
@@ -190,7 +190,7 @@ internal static class DeathRecoveryMatrix
         return failed == 0 ? 0 : 1;
     }
 
-    // 无死亡孪生（T7）：同 boss 轴、同目标数、同长度、同运气脚本，只去掉死亡段。
+    // 无死亡孪生：同 boss 轴、同目标数、同长度、同运气脚本，只去掉死亡段。
     // 观察窗一次给全（同一根轴下所有复活边），这样同一份结果能给该轴下的每一格供数。
     private static DeathRecoveryTwin RunTwin(
         FightSchedule schedule,
@@ -226,7 +226,7 @@ internal static class DeathRecoveryMatrix
         }
     }
 
-    // 一格：死亡场 + 读数。孪生由调用方按轴缓存后传进来（默认矩阵 = 原来那条无死亡基线）。
+    // 一格：死亡场 + 读数。孪生由调用方按轴缓存后传进来（默认矩阵 = 那条无死亡基线）。
     private static DeathRecoveryCell RunCell(
         string bossId,
         FightSchedule schedule,

@@ -162,7 +162,7 @@ public sealed class PlanConstraintSet
     }
 
     /// <summary>
-    /// 把**所有已经过期**的约束从集合里删掉，返回删掉的条数。
+    /// 把**所有已经过期**的约束从集合里去掉，返回去掉的条数。
     ///
     /// <para>
     /// 与 <see cref="TryAdd"/> 的淘汰是同一份判据（"结束时刻已知且早于 nowMs"），
@@ -305,11 +305,6 @@ public sealed class PlanConstraintSet
     /// 检测器只比较**主体数值相等**的约束对。
     /// </para>
     /// </summary>
-    /// <summary>
-    /// 不带截断标志的入口已**移除**：它让"结果超出容量"这件事无声消失，
-    /// 而调用方随后会把"我只看到两条冲突"当成"只有两条冲突"。
-    /// 需要冲突列表就必须接一个 <c>out truncated</c>，没有第三种选择。
-    /// </summary>
     public int DetectConflicts(
         Span<PlanConstraintConflict> destination,
         out bool truncated,
@@ -391,17 +386,6 @@ public sealed class PlanConstraintSet
         Epoch == other.Epoch && Version == other.Version && Count == other.Count;
 
     /// <summary>
-    /// 给定时刻是否有**硬禁令**阻止行动。<paramref name="actionId"/> 与
-    /// <paramref name="targetId"/> 允许为 0（"没指定"），此时只匹配类别/窗口禁令。
-    ///
-    /// <para>
-    /// <b><see cref="PlanActionKind.Wait"/> 只受 <see cref="PlanConstraintKind.ActionLock"/> 约束。</b>
-    /// <see cref="PlanConstraintKind.WindowBan"/> 与 <see cref="PlanConstraintKind.CategoryBan"/> 都不禁等待：
-    /// 等待是"这段时间不选动作"，禁掉它会让窗口内变成零合法动作，
-    /// 从而把"这段时间只能不打"误判成不可行（契约对此有专门一条）。
-    /// </para>
-    /// </summary>
-    /// <summary>
     /// 这个动作在 <paramref name="atMs"/> 是否被**玩家或外部系统按住**
     /// （<see cref="PlanConstraintOwnership.PlayerHeld"/> / <see cref="PlanConstraintOwnership.ExternalHeld"/>）。
     ///
@@ -449,6 +433,15 @@ public sealed class PlanConstraintSet
 
         return false;
     }
+    /// <summary>
+    /// 给定时刻是否有**硬禁令**阻止行动。<paramref name="actionId"/> 与 <paramref name="targetId"/>
+    /// 允许为 0（"没指定"），此时只匹配类别/窗口禁令。
+    ///
+    /// <para>
+    /// <b><see cref="PlanActionKind.Wait"/> 只受 <see cref="PlanConstraintKind.ActionLock"/> 约束</b>：
+    /// 等待是"这段时间不选动作"，让窗口/类别禁令也禁掉它，就会把"这段时间只能不打"误判成不可行。
+    /// </para>
+    /// </summary>
     public bool IsProhibited(long atMs, int actionId, PlanActionKind kind, PlanTargetId targetId)
         => TryFindProhibition(atMs, actionId, kind, targetId, out _);
 

@@ -42,7 +42,7 @@ internal sealed record PriorityTableStep(
     /// <summary>dev 副本 的 Δ 中位（旁证，不再是接受门槛）。</summary>
     public double MedianPercent => PriorityTableSearch.Median(DeltasPercent);
 
-    /// <summary>dev 副本 的 Δ 合并均值——v2 判据的门槛就落在这个数上。</summary>
+    /// <summary>dev 副本 的 Δ 合并均值——判据的门槛就落在这个数上。</summary>
     public double MeanPercent => DeltasPercent.Count == 0 ? double.NaN : DeltasPercent.Average();
 
     /// <summary>dev 副本 里 Δ 不为 0 的条数（报告里与 <see cref="ChangedCopies"/> 并列）。</summary>
@@ -135,16 +135,16 @@ internal sealed record PriorityTableSearchOutcome(
 /// 再把热点桶里第 2/3 名提到第 1 名，用**完整配对重放**读出 Δ期望伤害。
 ///
 /// <para>
-/// **v2 判据**（第 1 版用中位，n=3 时它等价于"至少两条各自涨 &gt; 0.10 %"，会把"三条都不亏、
-/// 一条严格为正"的局部改进整批判死）：dev 副本 **逐条 Δ ≥ 0** 且**合并均值 &gt; +0.10 %** 才接受；
+/// **判据**：dev 副本 **逐条 Δ ≥ 0** 且**合并均值 &gt; +0.10 %** 才接受。门槛不用中位，
+/// 因为 n=3 时"中位为正"等价于"至少两条各自涨 &gt; 0.10 %"，会把"都不亏、一条严格为正"的局部改进整批拒掉；
 /// 中位照报，但只当旁证。防过拟合由"逐条 ≥ 0"承担（一份赚两份亏直接被拒），
 /// 防噪声由"合并均值"承担（一条小涨抵不过两条不动）。
 /// </para>
 /// <para>
 /// **dev 样本量**：判据里"逐条 Δ ≥ 0"的对象是 `--dev-copies` 展开后的**全部** dev 副本
-/// （默认 3 条；`--dev-copies=5` 是 3 集 × 5 副本 = 15 条），不是每集的中位。上一轮（A 方案）
-/// 每集只取单副本时，噪声大于效应量，一次净负交换会被当成改进；扩大副本数让"每一条都不亏"
-/// 真正有约束力。代价是每条提议要重放一遍全部 dev 副本（15 条 ⇒ 15 次重放），
+/// （默认 3 条；`--dev-copies=5` 是 3 集 × 5 副本 = 15 条），不是每集的中位。每集只取单副本时，
+/// 噪声大于效应量，一次净负交换会被当成改进；按副本展开后"每一条都不亏"才有约束力。
+/// 代价是每条提议要重放一遍全部 dev 副本（15 条 ⇒ 15 次重放），
 /// 另加每轮开始时两侧基线各记 15 次。
 /// </para>
 /// <para>
@@ -188,7 +188,7 @@ internal sealed class PriorityTableSearch
     /// <param name="maxRounds">最多几轮。</param>
     /// <param name="hot">每轮最多试几个热点。</param>
     /// <param name="hotPerTier">每轮给每个窗距离档保底几个热点；0 = 关。</param>
-    /// <param name="promoteDepth">换序深度：候选里第 2..(depth+1) 名都可以提到第 1（2 = 以前的行为）。</param>
+    /// <param name="promoteDepth">换序深度：候选里第 2..(depth+1) 名都可以提到第 1（2 = 只动第 2 名）。</param>
     /// <param name="holdMoves">是否生成「扣住」提议（只对 oGCD 车道；GCD 空闲等于少打一拍）。</param>
     /// <param name="log">逐行日志落点（控制台）。</param>
     public PriorityTableSearch(
@@ -472,7 +472,7 @@ internal sealed class PriorityTableSearch
     /// <summary>日志里的口径标签。</summary>
     private static string JudgeLabel() => "weighted";
 
-    // v2 判据：全部 dev 副本逐条 Δ ≥ 0，且合并均值（按副本平均）> +0.10 %。
+    // 判据：全部 dev 副本逐条 Δ ≥ 0，且合并均值（按副本平均）> +0.10 %。
     // 理由、拒因与"决策有没有真的变"的测量见类型注释。
     private bool Judge(
         IReadOnlyList<double> deltas,

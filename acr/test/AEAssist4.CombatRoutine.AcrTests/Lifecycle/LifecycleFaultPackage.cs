@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // `RotationManager` + 真 `PackageAssemblyLoadContext` 下才给得出，而全仓唯一的真包（`AEAssist.ACR.BardAI`）
 // 也不声明会抛的 `OnEnter`。宿主对入口程序集只有
 // 一个要求：一个 DLL 里恰好一个 `IRoutinePackage` 实现（`RotationManager.TryCreateCandidate`）。
-// 所以测试把测试程序集自己改名铺成 `<目录名>.dll`（`TestPackage.InstallEntryAssemblyOnlyInto`）。
+// 所以测试把测试程序集按 `<目录名>.dll` 的名字铺进 ACR 目录（`TestPackage.InstallEntryAssemblyOnlyInto`）。
 //
 // 两条约束因此必须守住：
 // 1) 本程序集里只能有这一个 `IRoutinePackage` 实现——多一个就是 `entryTypes.Length != 1`，
@@ -18,7 +18,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //    包内部再写也没机会执行。断言在 `LifecycleFaultPackageConstraint`，由
 //    `RotationManagerFixture.InstallLifecycleFaultPackage` 在铺包之前调一次，当场报出类型与个数。
 // 2) 这里跑的是包 ALC 里的另一份程序集拷贝，测试那一份的静态字段它看不见。所以模式经环境变量进、
-//    观测经文件出——两者都是进程级的，跨 ALC 有效。机制与实测原文见
+//    观测经文件出——两者都是进程级的，跨 ALC 有效。机制见
 //    `ProductionAcceptanceTests.TheLifecycleFaultPackageRunsInACollectiblePackageAlcCopy`：入口程序集走
 //    `LoadFromStream`，而流加载出来的程序集属于发起它的那个 ALC，所以包 ALC 里的是新建的一份
 //    （`sameAsTest=False`），不是 `PackageAssemblyLoadContext.Load` 解析进来的。

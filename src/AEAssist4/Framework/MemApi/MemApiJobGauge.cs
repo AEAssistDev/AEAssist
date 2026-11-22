@@ -53,8 +53,8 @@ internal sealed class MemApiJobGauge : IMemApiJobGauge
         get
         {
             var g = _jobGauges.Get<MNKGauge>();
-            // 三格阴阳光源（`MNKGauge.BeastChakra` 数组）已弃用，改用三个具名槽位——
-            // 契约侧本来就是 `MonkGauge` 的三个具名参数，摊平这一步现在不用做了。
+            // 三格阴阳光源读三个具名槽位（`BeastChakra1..3`），不用 `MNKGauge.BeastChakra` 那个数组——
+            // 契约侧本来就是三个具名参数，摊平这一步就不存在了。
             return new MonkGauge(g.Chakra, MapBeastChakra(g.BeastChakra1), MapBeastChakra(g.BeastChakra2), MapBeastChakra(g.BeastChakra3),
                 MapNadi(g.Nadi), g.OpoOpoFury, g.RaptorFury, g.CoeurlFury, Ms(g.BlitzTimeRemaining));
         }
@@ -223,8 +223,8 @@ internal sealed class MemApiJobGauge : IMemApiJobGauge
 
     // ── 定长槽摊平：来源是数组，契约是固定几个具名槽位（先例是 BardGauge 把 Coda 摊成 Coda1/2/3）──
     //
-    // 现在只剩 `CodaAt` 一个：阴阳三格（`MNKGauge.BeastChakra`）与抽牌三张（`ASTGauge.DrawnCards`）
-    // 的来源数组已弃用，改用 `BeastChakra1..3` / `Card1..3` 三个具名成员，摊平这一步不用做了。
+    // 只剩 `CodaAt` 一个：阴阳三格与抽牌三张的来源数组都不再使用，直接读具名成员
+    // （`BeastChakra1..3` / `Card1..3`），不需要摊平。
 
     // 来源给多了只取前几个，给少了补 None；带长度检查，所以来源数组真实长度是多少都不会越界。
     private static BardCoda CodaAt(Song[] slots, int index)

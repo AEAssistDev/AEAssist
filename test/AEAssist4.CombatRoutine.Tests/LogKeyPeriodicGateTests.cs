@@ -7,7 +7,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 //
 // 它存在的原因是 `LogChangeGate` / `LogKeyChangeGate` 都只有一格状态：两个不同的 key 逐帧交替时
 // "变了"每一帧都成立，于是每帧都放行——等于没限流（`LogGates.cs` 文件头最后一条警告）。
-// `ACR diag:` 的 Debug 镜像面对的正是这种流量：真机实测没目标时同一个诊断约 104 行/秒。
+// `ACR diag:` 的 Debug 镜像面对的正是这种流量：真机上没目标时同一个诊断能刷到约 104 行/秒。
 public sealed class LogKeyPeriodicGateTests
 {
     [Fact]

@@ -7,7 +7,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// 单点偏离策略：只在「车道 + 车道内序号」命中的那一格改口，其余每一次都原样交给内层策略。
 ///
 /// <para>
-/// 命中判据只用确定性序号，不用时刻：偏离会改变后续轨迹，时刻随之漂移，
+/// 命中判据只用确定性序号，不用时刻：偏离会改变后续轨迹，时刻随之变化，
 /// 而 <see cref="DecisionRecord.LaneIndex"/> 在偏离点之前与基线完全一致。
 /// </para>
 /// <para>

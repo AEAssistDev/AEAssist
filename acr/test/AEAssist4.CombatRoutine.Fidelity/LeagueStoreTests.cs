@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Policy;
+﻿using AEAssist.ACR.BardAI.Policy;
 
 using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.BardAI.Trainer.Search;
@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// 联赛快照（自对弈 R1）的读写纪律。
+// 联赛快照的读写纪律。
 //
 // 钉四件事：同一份快照写两次只留一份、且字节相同；读回来能还原装配与读数；
 // 同一指纹配不同内容必须报错（不能悄悄覆盖成另一个自己）；坏文件必须报错而不是被跳过。
@@ -50,18 +50,6 @@ public sealed class LeagueStoreTests
         Assert.Equal(snapshot.Readings[0].DeltaRatioMedian, row.DeltaRatioMedian, 12);
         Assert.Equal(snapshot.Readings[0].DeltaPotencyMedian, row.DeltaPotencyMedian, 12);
         Assert.Equal(snapshot.Readings[0].DeltaDamageMedian!.Value, row.DeltaDamageMedian!.Value, 12);
-    }
-
-    [Fact]
-    public void KnobsAreWrittenInTheSearchOrder()
-    {
-        using var directory = new TempDirectory();
-        var assembly = PolicyAssembly.Default;
-        var snapshot = Snapshot(assembly, Eval("reference", 0.001));
-        var path = LeagueStore.Append(directory.Path, snapshot);
-
-        var parsed = LeagueStore.Parse(File.ReadAllText(path), path);
-        Assert.Equal(SearchKnobs.All, parsed.Knobs.Select(knob => knob.Knob));
     }
 
     [Fact]

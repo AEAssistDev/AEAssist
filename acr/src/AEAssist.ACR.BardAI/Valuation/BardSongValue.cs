@@ -141,7 +141,7 @@ public static class BardSongValue
     /// <summary>
     /// 换歌这一次性清算的两笔存量（等价威力，可负）：
     /// <list type="number">
-    /// <item><b>−诗心存量</b>：<c>SingSong</c> 把 <c>Repertoire</c> 清零（`BardMechanics.cs:252-298`），
+    /// <item><b>−诗心存量</b>：<c>SingSong</c> 把 <c>Repertoire</c> 清零（见 `BardMechanics.SingSong`），
     /// 于是身上这几层完美音调再也打不出来。按**现在就能兑现的档位**计价
     /// （<see cref="BardDamageModel.PitchPerfectPotency"/>，1/2/≥3 = 100/220/360）——
     /// 这是保守下界：真留着还有机会攒到满层。</item>

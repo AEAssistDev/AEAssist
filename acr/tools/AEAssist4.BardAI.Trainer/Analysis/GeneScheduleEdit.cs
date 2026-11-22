@@ -88,7 +88,7 @@ internal readonly record struct GeneScheduleEdit(
                 string.Create(System.Globalization.CultureInfo.InvariantCulture,
                     $"action {ActionId} is not a burst head step."));
 
-        // 稳定排序：偏移相同保持原来的相对次序（同一份输入永远给同一份输出）。
+        // 稳定排序：偏移相同时保持输入里的先后次序（同一份输入永远给同一份输出）。
         var ordered = steps
             .Select((step, index) => (Step: step, Index: index))
             .OrderBy(pair => pair.Step.GcdOffset)

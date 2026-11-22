@@ -64,7 +64,7 @@ public static class BardScheduleArbiter
         {
             TraceSkip(in step, in state, reason);
             // 复唱还差几百毫秒时别整段搁置 5 秒：那一整段会把四件团辅从第 N-1 拍推到下一拍
-            //（第二轮爆发窗就撞上"猛者复唱差 600 ms"）。算不出剩余就按原样搁置。
+            //（下一次爆发窗就撞上"猛者复唱差 600 ms"）。算不出剩余就按原样搁置。
             scheduler.NoteSkipped(in step, in state, RecastWaitMs(in state, in spec));
             return false;
         }
@@ -98,9 +98,9 @@ public static class BardScheduleArbiter
     /// 这一发的复唱还差多久（毫秒）：`0` = 有充能或读不到复唱组（"不是复唱挡的"）。
     ///
     /// <para>
-    /// **大数不是等待。** 世界在"这一发正在转"时报的是整段复唱时长而不是剩余（2026-11-22 实测：
-    /// 猛者只差 0.6 秒，状态里却是 120 000），照它搁置就等于让一整段 5 秒白等；所以超过两个 GCD 槽的
-    /// 读数一律折算成"下一个槽再看"，只有真正临近的剩余（≤ 5 秒）才按读数走。
+    /// **大数不是等待。** 世界在"这一发正在转"时报的是整段复唱时长而不是剩余（猛者只差 0.6 秒，
+    /// 状态里却是 120 000），照它搁置就等于让一整段 5 秒白等；所以超过两个 GCD 槽的读数一律
+    /// 折算成"下一个槽再看"，只有真正临近的剩余（≤ 5 秒）才按读数走。
     /// </para>
     /// </summary>
     private static long RecastWaitMs(in PlannerState state, in BardActionSpec spec)
@@ -125,8 +125,8 @@ public static class BardScheduleArbiter
     ///
     /// <para>
     /// 存在理由：搁置是**静默**的——读数只有 `noteSkipped` 一个计数，看不出是"复唱没好"还是
-    /// "动画锁还占着"。排班落点一旦调窗头，这两种原因会混在一起（2026-11-22 第二轮爆发窗
-    /// 就撞在 GCD 起手上：内核报"动画锁还在跑"，而读数只多了一个 1）。
+    /// "动画锁还占着"。排班落点一旦调窗头，这两种原因会混在一起（窗头调齐后就撞在 GCD 起手上：
+    /// 内核报"动画锁还在跑"，而读数只多了一个 1）。
     /// </para>
     /// </summary>
     private static void TraceSkip(in ScheduledStep step, in PlannerState state, string? reason)
@@ -155,10 +155,10 @@ public static class BardScheduleArbiter
     /// <item><description>本 GCD **至少两格**（<see cref="MinWeaveSlotsToYield"/>）：第一格交完美音调、第二格交歌切，
     /// 同一 GCD 内两发都落地，歌轴一格都不后移。只剩一格时不让——那一格交给切歌（切歌是硬时限，
     /// 诗心下一拍还能再唱）；没有容量读数（夹具、教师、离线标签）时也不介入。
-    /// 两格让位实测曾是净亏（free −28 / lindwurm −242 加权威力、lindwurm 多两次歌轴跳过），
-    /// 那个代价的根因是歌轴**没有余量**：推迟一格的位移会累积到下一个周期、最后撞复唱组
-    /// （`no charge left in the recast group`）。`BardSongCycle.DefaultCycleSlackMs` 把这条位移
-    /// 买进余量之后，两格让位不再欠债（见 tasks.md P2.3）。</description></item>
+    /// 这个让位的代价是歌轴**没有余量**：推迟一格的位移会累积到下一个周期、最后撞复唱组
+    /// （`no charge left in the recast group`），代价是加权威力掉、歌轴多跳两次。
+    /// `BardSongCycle.DefaultCycleSlackMs` 把这条位移买进余量之后，
+    /// 两格让位不再欠债。</description></item>
     /// <item><description>有一个**此刻可打**的目标：诗心是伤害，目标不可选中时兑现等于白交，
     /// 那种情况下换歌优先（歌不能等）。</description></item>
     /// <item><description>歌比本 GCD 还长：让位只把切歌推到本 GCD 之后的第一格，歌这边还剩得比那一格晚，

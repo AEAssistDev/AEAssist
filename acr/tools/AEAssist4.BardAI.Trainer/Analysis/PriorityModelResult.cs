@@ -1,7 +1,7 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 模型账本的一行：一次伤害结算（直伤的一发、或 DoT 的一跳）以及它乘过的每一项。
+/// 模型 ledger 的一行：一次伤害结算（直伤的一发、或 DoT 的一跳）以及它乘过的每一项。
 ///
 /// <para>
 /// 逐行与世界的 <c>DiagnosticDamageEvent</c> 对得上（同一条 <c>AtMs</c>、<c>SourceId</c>、<c>IsDot</c>），
@@ -26,7 +26,7 @@ internal sealed record PriorityModelLedgerEntry(
     double Expected);
 
 /// <summary>
-/// 模型一次跑完的结果：整场期望伤害、期末 DoT 存量、逐事件账本，以及收尾时的量谱状态。
+/// 模型一次跑完的结果：整场期望伤害、期末 DoT 存量、逐事件 ledger，以及收尾时的量谱状态。
 ///
 /// <para>
 /// <see cref="TotalExpectedDamage"/> 与世界的 <c>TotalExpectedDamage</c> 同口径（只含战斗结束前发生的结算）；
@@ -49,11 +49,11 @@ internal sealed record PriorityModelResult(
     public double Objective => TotalExpectedDamage;
 
     /// <summary>
-    /// 整场**加权威力**：账本每行的 `Potency × Multiplier` 之和，与世界的 <c>TotalWeightedPotency</c> 同口径。
+    /// 整场**加权威力**：ledger 每行的 `Potency × Multiplier` 之和，与世界的 <c>TotalWeightedPotency</c> 同口径。
     ///
     /// <para>
     /// 这是与生产判据（<c>EpisodeResult.ObjectiveValue</c>）同货币的读数；<see cref="Objective"/>
-    /// 仍是期望伤害（旧口径），保真门只拿这一项对账，期望伤害留作诊断。
+    /// 仍是期望伤害，保真门只拿上面这一项对账，期望伤害留作诊断。
     /// </para>
     /// </summary>
     public double WeightedPotency
@@ -67,7 +67,7 @@ internal sealed record PriorityModelResult(
         }
     }
 
-    /// <summary>直伤部分的期望合计（账本的直伤行相加）。</summary>
+    /// <summary>直伤部分的期望合计（ledger 的直伤行相加）。</summary>
     public double DirectExpectedDamage
     {
         get
@@ -83,6 +83,6 @@ internal sealed record PriorityModelResult(
         }
     }
 
-    /// <summary>DoT 部分的期望合计（账本的 DoT 行相加）。</summary>
+    /// <summary>DoT 部分的期望合计（ledger 的 DoT 行相加）。</summary>
     public double DotExpectedDamage => TotalExpectedDamage - DirectExpectedDamage;
 }

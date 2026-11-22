@@ -143,8 +143,7 @@ public static class IngestCommand
             try
             {
                 // 诗人身份：参考集里的那一行说了算，缓存说的只是"下载那次挑的是谁"。
-                // 批量重归一必须按参考集的身份走，否则"重新归一"会把同一场换成另一个诗人
-                // （实测 `7wbB8qYNGMHTkWjx f30`：缓存 meta 写 9，参考集写 241，241 才是这份 parse 的诗人）。
+                // 批量重归一必须按参考集的身份走，否则"重新归一"会把同一场换成另一个诗人。
                 // 显式给了 `--actor` 就压过参考集；两边都没有才用缓存自己的。
                 var actor = actorOverride ?? target.ExpectedActor;
                 rows.Add(ReferenceSequenceNormalizer.Normalize(target.Directory, table, actor));

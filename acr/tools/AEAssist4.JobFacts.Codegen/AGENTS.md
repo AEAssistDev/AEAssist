@@ -38,7 +38,6 @@ CI 里 `Codegen verify` 的位置与命令只以 `acr/docs/combat-routine-releas
 ```powershell
 dotnet build acr/tools/AEAssist4.JobFacts.Codegen
 dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
-dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64 --filter "FullyQualifiedName~CodegenVerifyTests"
 ```
 
 ## 不做什么

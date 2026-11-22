@@ -50,12 +50,12 @@ public readonly record struct BardState(
     bool InCombat,
     // 队友给玩家的 +15% 支援窗口（party support window）此刻是否开着。
     // 包看不到世界，所以这个相位由观察层按 `ElapsedMs` 重算，数字与 `SimulatedPartySpec.Default` 重复一份；
-    // 一致性由测试钉住（`BardPartyBuffFeatureTests`）。
+    // 两份数字必须逐位一致。
     bool PartyBuffActive = false,
     // **还有多久进下一个支援窗口**（毫秒）；窗口内为 0。注意不是"窗口还剩多久"。
     long NextPartyBuffMs = 0)
 {
-    // ── W1 的跨帧事实（**写在策略里**，观察层每帧按策略给的数投影进来） ────────────────
+    // ── DoT 快照倍率（**写在策略里**，观察层每帧按策略给的数投影进来） ──────────────────
     // 世界在 DoT **施加/刷新那一刻**锁住增伤倍率，之后每跳都按那份快照结算，刷新即重拍。
     // 这两个数就是"身上那条 DoT 被哪份倍率锁住了"：由 `BardPolicy` 跨帧观察并记录，
     // 读不到/还没观察到时按 1.0（保守：倾向于认为现在刷新是赚的）。

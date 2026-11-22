@@ -247,9 +247,9 @@ public sealed class BardStateProjector
         // 判据只剩一条：**时间轴说了算**（`schedule.burstWindows` 的 `BurstAllowanceAt`：
         // 声明了 `Allowed` 就是要求开，声明了 `Forbidden` 就是不许开）。
         // 没有声明（无轴、或轴没写爆发时段）⇒ **不约束**：`InBurstWindow` 为真、`BurstWindowKnown` 为假，
-        // 什么时候开由通用规划器与约束集决定。旧版在这里还有第二、第三级判据（固定 120 秒默认轴、
-        // 以及"身上挂着开关状态就当窗开着"的回退），它们把团辅按假设相位收拢，与"直接消费时间轴"分叉，
-        // 已随位策略一并删除。
+        // 什么时候开由通用规划器与约束集决定，这里不再有第二级判据：固定 120 秒默认轴与
+        // "身上挂着开关状态就当窗开着"这两条回退会把团辅按假设相位收拢，与"直接消费时间轴"分叉，
+        // 所以只认时间轴声明。
         var timelineNow = facts.TimelineElapsedMs ?? state.NowMs;
         var declaredBurst = observation.Timeline.BurstAllowanceAt(timelineNow);
         state.InBurstWindow = declaredBurst ?? true;
@@ -309,16 +309,6 @@ public sealed class BardStateProjector
     }
 
     /// <summary>
-    /// GCD 剩余、动画锁、读条：**读得到就照搬，读不到留 `UnknownMs`**。
-    ///
-    /// <para>
-    /// 这里最关键的一条是"读不到 ≠ 0"。`UnknownMs` 在 `IsLegal` 里会让 GCD lane 拒绝起手
-    /// （不知道能不能按就先不按），而 0 会让它立刻放行——后者等于在观测缺失时连打两个 GCD。
-    /// `BardState` 里的 GCD 读数缺省折成 0，"窗口没给"与"GCD 已就绪"在那里分不开，
-    /// 所以本方法直接读帧，不读那个已经折平的数。
-    /// </para>
-    /// </summary>
-    /// <summary>
     /// 倒计时：**把"还有多久开怪"投影成状态里的一等事实**。
     ///
     /// <para>
@@ -353,6 +343,16 @@ public sealed class BardStateProjector
         state.CountdownRemainingMs = remaining;
     }
 
+    /// <summary>
+    /// GCD 剩余、动画锁、读条：**读得到就照搬，读不到留 `UnknownMs`**。
+    ///
+    /// <para>
+    /// 这里最关键的一条是"读不到 ≠ 0"。`UnknownMs` 在 `IsLegal` 里会让 GCD lane 拒绝起手
+    /// （不知道能不能按就先不按），而 0 会让它立刻放行——后者等于在观测缺失时连打两个 GCD。
+    /// `BardState` 里的 GCD 读数缺省折成 0，"窗口没给"与"GCD 已就绪"在那里分不开，
+    /// 所以本方法直接读帧，不读那个已经折平的数。
+    /// </para>
+    /// </summary>
     private static void ProjectDurations(ICombatFrame frame, ref PlannerState state)
     {
         var window = frame.ExecutionWindow;
@@ -556,9 +556,9 @@ public sealed class BardStateProjector
                 // 于是那个组**一次都不会被写**：层数永远 0、`NextChargeAtMs` 永远是 `UnknownMs`。
                 // 后果分两段：`IsLegal` 认为那条 oGCD 永远不合法（它一次都不会被排进方案），
                 // 而 `BardMechanics` 的 `ChargeRestored` 又靠这个时刻排序、`IsKnown` 为假就
-                // `continue`——于是方案的时间轴上**根本没有这些 oGCD 的就绪时刻**。
-                // 状态没带上这些恢复时刻时，方案的时间轴上就没有它们的就绪时刻；
-                // 但这一条只修"状态里那一格是不是未知"，不改变方案会不会去用它。
+                // `continue`——方案的时间轴上根本没有这些 oGCD 的就绪时刻。
+                //
+                // 这一条只修"状态里那一格是不是未知"，不改变方案会不会去用它。
                 // 所以判据是"这一组本帧还没被观测过"或"层数更高"，不是"层数更高"。
                 if (current > group.Charges || group.Stamp != PlanFactStamp.Observed)
                 {
@@ -728,8 +728,8 @@ public sealed class BardStateProjector
     /// 把帧上其余**被目标准入放行**的敌对实体按最大血量降序补进空闲槽位。
     ///
     /// <para>
-    /// 用户提出实际战斗可能有多个目标、但通常第 3 个起是临时小怪，且要求
-    /// "为减少计算量最多考虑 8 个目标，按最大血量排序，多余的直接忽略"。
+    /// 实际战斗可能有多个目标，但通常第 3 个起是临时小怪：为减少计算量最多考虑
+    /// 8 个目标，按最大血量排序，多余的直接忽略。
     /// 这一支就是那个排序：血量最大的先占槽，超出的进 <see cref="DroppedTargets"/>。
     /// </para>
     /// <para>
@@ -878,16 +878,16 @@ public sealed class BardStateProjector
     /// 而是在投影层用一次圆判定把"这个中心能覆盖几个"折成一个字节。
     /// 判定复用 `FrameQuery.CountHostileHits` 与 `AoeCircle`——那个函数已经把
     /// "可攻击 + 敌对 + 存活 + hitbox 相交"这四条写在一处，本方法与它同口径，
-    /// 免得将来两处对"算不算命中"给出不同答案。
+    /// 免得两处对"算不算命中"给出不同答案。
     /// </para>
     /// <para>
     /// **形状口径是圆形、半径 5 雅尔姆**：诗人的群体武器技能（影噬箭 16494 / 百首龙牙箭 25783）
     /// 都是"目标周围"的圆形 AoE，游戏内半径 5 雅尔姆。不做逐动作的精确形状枚举——
-    /// 用户明确说"不要求精准"，而精确形状（扇形/直线的朝向）要读目标的 `FacingRadians`，
+    /// 精确形状（扇形/直线的朝向）要读目标的 `FacingRadians`，
     /// 那是另一个观测维度，收益远小于它的复杂度。
     /// </para>
     /// <para>
-    /// 读数口径与用户的要求一致：**高难环境几乎不用 AoE**，所以这个量只在特征行里当一位使用，
+    /// 读数口径：**高难环境几乎不用 AoE**，所以这个量只在特征行里当一位使用，
     /// 不参与合法性判定——它不该让单体循环因为"覆盖数不够"而拒掉某个 GCD。
     /// </para>
     /// </summary>

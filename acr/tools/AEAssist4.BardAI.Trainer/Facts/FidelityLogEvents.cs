@@ -58,7 +58,7 @@ public static class FidelityLogEvents
         var casts = new List<FidelityLogCast>();
         var targetabilityUpdates = new List<FidelityTargetabilityUpdate>();
         // grant 的事件身份去重。要求"稳定去重"：同一份 `events.jsonl` 被分页
-        // 抓取时，边界附近的事件可能整行重复出现两次。重复行不是"又发了一次 proc"——
+        // 捕获时，边界附近的事件可能整行重复出现两次。重复行不是"又发了一次 proc"——
         // 不去重会让 `matched` 凭空多出一条，而读数上看起来只是"覆盖率变高了"。
         // 键取事件的完整身份（时刻 / 状态 / 类型 / 目标 / 包号 / 效果动作），不能只取时刻+状态：
         // 同一毫秒内两条真正不同的 apply（不同包号）是合法事件，压掉就把真的吞了。
@@ -372,10 +372,9 @@ public static class FidelityLogEvents
     // 或那次自施没被记录），只认 applybuff 会把整段 on 区间漏掉。
     // 合并后每个状态在每个 on 段里只有一条区间——刷新不切段。
     //
-    // 区间的动作锚点只认包级证据（以前在这里算 `FindAnchor`，即"同一施加动作、1000 ms 内
-    // 向前找最近一发"）。那个锚点是时间无关的近似：它假设"apply 之后回看 1 秒内那一发就是原因"，
-    // 会把找不到原因的事件也凑一个原因出来。现在锚点来自 `packetID` → 那条 `cast` 事件的时刻，
-    // 而解析必须整个文件读完之后做：原因 `cast` 晚于 `applybuff` 是常态（同毫秒排序先给 buff，
+    // 区间的动作锚点只认包级证据（`packetID` → 那条 `cast` 事件的时刻），不按"同一施加动作、
+    // 1000 ms 内向前找最近一发"去凑：那是与时间无关的近似，会把找不到原因的事件也凑一个原因。
+    // 解析必须整个文件读完之后做——原因 `cast` 晚于 `applybuff` 是常态（同毫秒排序先给 buff，
     // 实测 379 条鹰眼、80 条 BlastReady 就是这样），边读边查会把它们全判成"没有包级证据"。
     private static List<FidelityBuffInterval> BuildBuffIntervals(
         List<(long AtMs, uint StatusId, string Type, long AnchorMs)> events,

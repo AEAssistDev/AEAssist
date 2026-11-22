@@ -18,7 +18,7 @@
   验收：`eval --suite=selection` 每场行不再出现 `damage=`/`expected=`/`adjusted=`；断言 Summary 文本的测试同步改。
 
 - [x] **P1.4 研究侧换同一货币**
-  `Analysis/PriorityModel` 的 `TotalExpectedDamage`/`RemainingDotExpectedDamage` 改加权威力；`Analysis/PriorityFidelity` 改「模型加权威力 vs 世界加权威力」；`Scenario/ScenarioReading` 加 `PolicyWeightedPotency`；`Analysis/PriorityTableSearch.cs:471` 去掉 `--judge-damage` 分支、恒用加权威力；regret ledger / gene-miner / 配对报告字段值跟随。
+  `Analysis/PriorityModel` 的 `TotalExpectedDamage`/`RemainingDotExpectedDamage` 改加权威力；`Analysis/PriorityFidelity` 改「模型加权威力 vs 世界加权威力」；`Scenario/ScenarioReading` 加 `PolicyWeightedPotency`；`Analysis/PriorityTableSearch` 的判据改为 `PolicyObjectiveValue`（`Analysis/PriorityTableSearch.cs:470`），去掉 `--judge-damage` 分支、恒用加权威力；regret ledger / gene-miner / 配对报告字段值跟随。
   验收：`analyze priority-model --allow-research` exit 0 且保真误差 ≤1%；`gene-miner --allow-research` 能跑通；报告里不再出现第二个判据列。
   → 已交付（2026-11-22 P5.1 复跑）：`fidelity weighted model=124774 world=125094.1 relative=-0.2559% pass=True`（≤1% 达标）、`analyze gene-miner` 与 `analyze death-loss` 均 exit 0，报告只剩加权一列。
 
@@ -143,7 +143,7 @@
   **复跑更正（2026-11-22 收尾）**：上面的 `best=默认` 是 space 把 `song-cut-lead-third-ms` 误钉成 `11000`（生效值 `9500`）的产物——单值会进候选基因组，256 个候选全在 11000 上打分。改回 `9500` 后同一条命令得到 `mean=25 292.4172`、冠军 `0/1/1/3`（`hash=0437e50f…`）、`25 609.1351`（+75.66，+0.30 %）。T4.2 需在正确 space 上重判，本轮不采纳、不改默认。
 
 - [x] **P5.2 重判落地：T4.2 采纳（2026-11-22）**
-  在修好的 space 上跑三集 20 副本配对（`eval scenario --paired=t1-default.json,t1-champion.json --sets=reference,reference-101,reference-102 --copies=20 --threads=8 --allow-research`），判据照 [search.md](../../docs/ai-acr/search.md):50 与 [tuning.md](../../docs/ai-acr/tuning.md):74/78-80——**只看逐副本配对 Δ 与符号检验，0.3 % 不是闸门**。
+  在修好的 space 上跑三集 20 副本配对（`eval scenario --paired=t1-default.json,t1-champion.json --sets=reference,reference-101,reference-102 --copies=20 --threads=8 --allow-research`），判据照 [search.md](../../../../docs/ai-acr/search.md):50 与 [tuning.md](../../../../docs/ai-acr/tuning.md):74/78-80——**只看逐副本配对 Δ 与符号检验，0.3 % 不是闸门**。
   读数：`reference` +0.22 %（14/6，`p=0.115`）、`reference-101` +0.02 %（10/10，`p=1.000`）、`reference-102` +0.61 %（18/2，`p=0.0004`）、合计 +0.2225 %（42/18，`p=0.0027`）、`decisionChanges=60/60`。三集无一为负 ⇒ **采纳**，`SchedulePlan.Default.BurstHead` 改成 `101@0 / 118@1 / 25785@1 / 107@3`。
   重钉：指纹 `f784f2af…`（旧 `ca8ed7e4…`）、装配 hash `0437e50f…`（= 冠军快照）、`selection 25 533.47 → 25 609.14`（`floors` PASS）、`phase 28 737.15 → 28 642.51`（PASS）、`death aggregate 25 995.13 → 25 911.66`、`death lossVsTwin mean -396.29 → -305.05`（worst `death-g-pull:-2 169.68` → `death-g-long:-1 925.71`；`death` 的 `FAIL(dotUptime/songLapse)` 仍是那批受限场，与 P5 同型、非本轮引入）、`death-recovery PASS (48 planned, 46 run, 2 skipped, 0 failed)`、`lossVsTwin mean 312.91 worst 1 946.78 over 46 cells`、`codaAtCast never 34 / held 12`；free trace `objective 28 700 → 29 029`、`potency 35 875 → 36 286`（direct 33 626 / dot 2 660）、`ogcd 63 → 64`、`noteSkipped=song:0/2`、`songLapse=0ms/0`，落盘 `artifacts/reports/t2-trace-free-p52-final.txt`（182 070 B、SHA256 `69444706585793601E8DB3C36232958CD81A04E448E52DA40F559765376FE47D`）；`buffOverlap` `raging 37.4→36.3s`、`bv 36.4→35.4s`、`rf 39.3→36.4s`、`pot 18.8→16.9s`（重叠时长不是收益来源，多插一发 GCD 落进倍率区才是）。`m2s` 应对轴同步成 `0/1/1/3`。
   同步改了 `acr/docs/ai-acr/policy-values.md` 的窗头槽位节与「现行默认」、`negative-results.md` 的 T4.2 节（否证 → 采纳）、以及 P4 节里「−0.27 % 低于 0.3 % 半宽」的误引（改成「两次 level 差，按 tuning.md:78-80 不构成判决」）。

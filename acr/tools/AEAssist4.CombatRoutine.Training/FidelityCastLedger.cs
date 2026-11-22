@@ -432,7 +432,7 @@ public static class FidelityCastLedger
     /// 重排队的那一次拒绝是这条请求推着世界往前走才发生的：`SubmittedAtMs - QueuedMs` 才是它回答的
     /// 那一发的日志时刻，而投递时刻天然晚最多 <see cref="DirectWorldReplay.RequeueLimitMs"/>（500 ms）。
     /// 按投递时刻比会把重排队后的那次拒绝筛出 100 ms 窗口，于是这一发被报成"重放没排进队列"，
-    /// 而它其实是被世界拒了两次。实测来源：m2s `Y2HNPQgvhaxtfTjZ` 162 469 ms 的 7404。
+    /// 而它其实是被世界拒了两次（m2s `Y2HNPQgvhaxtfTjZ` 162 469 ms 的 7404 就是这样被误报的）。
     /// </para>
     /// <para>
     /// 同一请求起点上的多次拒绝取最后一次：那才是世界在这一发上给出的最终答案，
@@ -484,7 +484,7 @@ public static class FidelityCastLedger
     ///
     /// <para>
     /// 上界是 <see cref="DirectWorldReplay.RequeueLimitMs"/>：重放只在被拒后 500 ms 内重投一次，
-    /// 所以超过它的同动作执行不可能是被推后的这一发，而是后来另起的一发。不设这个上界的话，
+    /// 所以超过它的同动作执行不可能是被推后的这一发，而是之后另起的一发。不设这个上界的话，
     /// 一条从未被投递的日志事件会去认领 89 秒之后的另一次同名施法，把"没打"读成"打晚了"。
     /// </para>
     /// </summary>

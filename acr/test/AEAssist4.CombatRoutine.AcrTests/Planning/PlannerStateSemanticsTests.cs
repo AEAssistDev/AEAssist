@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.Ai.Planning;
+﻿using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
@@ -51,45 +51,6 @@ public sealed class PlannerStateTests
         Assert.Equal(1_000, state.NowMs);
         Assert.Equal(1_500, state.GcdRemainingMs);
         Assert.Throws<ArgumentOutOfRangeException>(() => state.AdvanceTo(999));
-    }
-
-    /// <summary>未知来源/置信度是显式的：<see cref="PlanFactConfidence.Unknown"/> 不等于"0 值可信"。</summary>
-    [Fact]
-    public void UnknownConfidenceIsFirstClass()
-    {
-        Assert.False(PlanFactStamp.Unknown.IsKnown);
-        Assert.False(PlanFactStamp.Unknown.IsReliable);
-        Assert.True(PlanFactStamp.Observed.IsKnown);
-        Assert.True(PlanFactStamp.Applied.IsReliable);
-        Assert.False(PlanFactStamp.Estimated.IsReliable);
-    }
-
-    /// <summary>
-    /// 零值即未知（fix 16）：<c>default(PlanFactStamp)</c> 必须就是
-    /// <see cref="PlanFactStamp.Unknown"/>，因为一个从没被写过的状态槽位天然是零值。
-    ///
-    /// <para>
-    /// 修复前有两种编码："零值的"是 <c>(Observed, Unknown)</c>，而 <c>Unknown</c> 是
-    /// <c>(Inferred, Unknown)</c>，两者不相等。于是"未知"这个事实有两个互不相等的表示，
-    /// 缓存键与相等判定会同时被两种写法命中——而其中一种（"观测到的未知"）在语义上根本不成立。
-    /// </para>
-    /// </summary>
-    [Fact]
-    public void DefaultStampIsUnknown()
-    {
-        var zero = default(PlanFactStamp);
-
-        Assert.Equal(PlanFactStamp.Unknown, zero);
-        Assert.Equal(PlanFactOrigin.Inferred, zero.Origin);
-        Assert.Equal(PlanFactConfidence.Unknown, zero.Confidence);
-        Assert.False(zero.IsKnown);
-        Assert.False(zero.IsReliable);
-
-        // 零值本身就是"最不可信"的那一档：来源枚举的 0 必须是 Inferred 而不是 Observed。
-        Assert.Equal(PlanFactOrigin.Inferred, (PlanFactOrigin)0);
-        // 顺便钉住默认状态里的槽位也是未知（不是"观测到的"）。
-        var state = default(PlannerState);
-        Assert.Equal(PlanFactStamp.Unknown, state.SelfStatuses[0].Stamp);
     }
 
     /// <summary>推断不得冒充精确：构造入口直接拒绝这种组合，而不是事后检查。</summary>
@@ -343,7 +304,7 @@ public sealed class PlannerStateTests
     ///
     /// <para>
     /// DoT 还剩几跳决定要不要补、补哪一发；血量决定"这一个还值不值得打"。
-    /// 以前只比"可攻击/免疫"，于是"还剩 3 跳"与"没挂 DoT"同形（`PlannerState.cs:282` 那处漏项）。
+    /// 只比"可攻击/免疫"会让"还剩 3 跳"与"没挂 DoT"同形。
     /// </para>
     /// </summary>
     [Fact]

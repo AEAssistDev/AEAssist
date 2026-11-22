@@ -6,7 +6,7 @@ using AEAssist.ACR.BardAI.Valuation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 把一次 `analyze gene-miner` 的读数渲染成 markdown：三节固定顺序（模式表 / 候选与配对 / 等 M4 机制），
+/// 把一次 `analyze gene-miner` 的读数渲染成 markdown：三节固定顺序（模式表 / 候选与配对 / 缺机制的模式），
 /// 同一份读数逐字节相同（耗时只打控制台，不进文件）。
 ///
 /// <para>
@@ -44,7 +44,7 @@ internal static class GeneMinerMarkdown
         return text.ToString();
     }
 
-    // 表头：这次跑的账本口径、生效门槛、漏斗、动作族定义、注入面、场景与判定规则。
+    // 表头：这次跑的 ledger 口径、生效门槛、漏斗、动作族定义、注入面、场景与判定规则。
     private static void AppendHeader(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -182,7 +182,7 @@ internal static class GeneMinerMarkdown
         AppendUnderCovered(text, report);
     }
 
-    // 可执行但过不了支持度门：这是"账本还没覆盖到"，不是"没有机制"，必须与下一节分开。
+    // 可执行但过不了支持度门：这是"ledger 还没覆盖到"，不是"没有机制"，必须与下一节分开。
     private static void AppendUnderCovered(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -294,7 +294,7 @@ internal static class GeneMinerMarkdown
         AppendVerdict(text, item, report);
     }
 
-    // 逐场读数：objective 两臂 + Δ；M0 五项（`dotSnapshot` 给倍率直方图，存活毫秒另起一列）。
+    // 逐场读数：objective 两臂 + Δ；观测读数（`dotSnapshot` 给倍率直方图，存活毫秒另起一列）。
     private static void AppendSceneTable(StringBuilder text, GenePairResult pair)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -425,7 +425,7 @@ internal static class GeneMinerMarkdown
         text.Append('\n');
     }
 
-    // 第三节：等 M4 机制的模式。
+    // 第三节：过了门但还缺机制的模式。
     private static void AppendMechanisms(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -501,7 +501,7 @@ internal static class GeneMinerMarkdown
     }
 
     // 视野对照的结论行：这批模式在最长视野里还在不在，以及合计 regret 怎么变。
-    // 结论由读数算出来，不写成固定文案——换了视野档或换了账本，这行跟着变。
+    // 结论由读数算出来，不写成固定文案——换了视野档或换了 ledger，这行跟着变。
     private static void AppendHorizonVerdict(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -667,7 +667,7 @@ internal static class GeneMinerMarkdown
         return string.Join("；", reasons);
     }
 
-    // 诊断档的 M0 一行：这里只留最可能与 weave-order 相关的两项。
+    // 诊断档的观测一行：这里只留最可能与 weave-order 相关的两项。
     private static string M0Of(GenePairResult pair)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -794,7 +794,7 @@ internal static class GeneMinerMarkdown
         _ => "受限"
     };
 
-    // 账本那条轴的读数：场景名不在三集口径里，但报告要给一行（它常常是唯一会触发基因的场次）。
+    // ledger 那条轴的读数：场景名不在三集口径里，但报告要给一行（它常常是唯一会触发基因的场次）。
     private static GeneSceneReading? AxisReading(GenePairResult pair, string? axisScene)
     {
         if (axisScene is null)

@@ -21,12 +21,10 @@ internal sealed class CliOptions
     public int Seed { get; private set; } = 12_345;
     public int Threads { get; private set; } = Environment.ProcessorCount;
     public int Repeats { get; private set; } = 1;
-    // 默认不请求起手 plan：生产包 `BardAiRotationEntry` 已经没有
-    // `.Plans(...)`，起手与预拉都由规划器自己签（`PlanFirstIntentToken.IsPrePull`）。
-    // 训练器里再钉一份 45 秒写死序列，量的就不是出厂策略：实测 lindwurm 上它把
-    // `dot-clip-per-min` 从 10.7 秒/分顶到 16.95（单条 `caustic-bite` 12.64 vs 参考 10.67），
-    // 那 5 秒/分的差全是 plan 第 04 步在 3.8 秒时重铺毒咬、把还剩 42.5 秒的那跳顶掉。
-    // 要量固定起手仍然显式写 `--opener=3g100`。
+    // 默认不请求起手 plan：生产包 `BardAiRotationEntry` 没有 `.Plans(...)`，起手与预拉都由规划器自己签
+    // （`PlanFirstIntentToken.IsPrePull`）。训练器里再钉一份 45 秒写死序列，量的就不是出厂策略：
+    // lindwurm 上它把 `dot-clip-per-min` 顶到 16.95 秒/分（参考 10.67），差的 5 秒全来自 plan 第 04 步
+    // 在 3.8 秒重铺毒咬、顶掉还剩 42.5 秒的那一跳。要量固定起手仍然显式写 `--opener=3g100`。
     public EpisodeOptions Episode { get; private set; } = new(150_000, 100, 2);
     public string? OutputPath { get; private set; }
 
@@ -620,7 +618,7 @@ internal sealed class CliOptions
                     options.Episode = options.Episode with { SongPlan = CliOptionParsing.ResolveSongPlan(CliOptionParsing.Require(key, value)) };
                     break;
                 case "ogcd-hold":
-                    // oGCD 留没有对应语义：选法改成集合枚举，"留一发"由集合分支回答。
+                    // oGCD 留没有对应语义：选法就是集合枚举，"留一发"由集合分支回答。
                     throw new NotSupportedException(
                         "--ogcd-hold was removed in B1b; oGCD sets are enumerated by the search.");
                 case "ogcd-commit":
@@ -657,7 +655,7 @@ internal sealed class CliOptions
                 // 死亡恢复矩阵 / oGCD 损失 的 boss 列表；不给时各命令用自己的默认表。
                 case "bosses": options.BossList = CliOptionParsing.ParseBossList(CliOptionParsing.Require(key, value)); break;
                 case "death-ms": options.DeathWindowMs = CliOptionParsing.ParseInt(key, value); break;
-                // 死亡恢复矩阵的轴：default（8 时刻，T8 的回归基准）/ extended（9 时刻 × 3 死亡时长 × 4 长度）。
+                // 死亡恢复矩阵的轴：default（8 时刻）/ extended（9 时刻 × 3 死亡时长 × 4 长度）。
                 case "matrix":
                     var matrix = CliOptionParsing.Require(key, value);
                     if (!DeathRecoveryAxes.IsKnown(matrix))

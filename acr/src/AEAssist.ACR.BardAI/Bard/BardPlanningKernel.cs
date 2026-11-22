@@ -4,11 +4,11 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist.ACR.BardAI.Bard;
 
 /// <summary>
-/// 诗人机制核 v1：把 <see cref="BardActionTable"/> 与 <see cref="BardMechanics"/> 组合成
+/// 诗人机制内核：把 <see cref="BardActionTable"/> 与 <see cref="BardMechanics"/> 组合成
 /// <see cref="IPlanningKernel"/>。
 ///
 /// <para>
-/// 时间口径是这个类型最主要的内容，也是它与玩具机制的关键差别：
+/// 时间口径是这个类型的主要内容，也是它区别于简化内核的地方：
 /// </para>
 /// <list type="bullet">
 /// <item><description><b>生效时刻不等于提交时刻。</b>瞬发动作的生效时刻是 <c>NowMs + 动画锁</c>，
@@ -35,7 +35,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 取 4 是因为它是两条 DoT 里**更宽**的那一档下限（烈毒咬箭 4 跳、鸣神箭 5 跳），
     /// 也就是这条门只会否掉"明显跳不完"的情形（目标只剩一两跳的空间），
     /// 不会替估值决定"这一发值不值得"。门槛再抬就会变成第二套策略判据，
-    /// 而那正是 `docs/ai-acr/negative-results.md` 记着的坑。
+    /// 而两套并行判据在本仓是不允许的形态。
     /// </para>
     /// </summary>
     private const int MinimumDotTicks = 4;
@@ -78,7 +78,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <para>
     /// 这些门是**给在线规划器省时间**的战术偏好，不是"合法/非法"——它们全部只放在候选域，
     /// 玩家手按照样打得出。离线求上界时必须关掉：一个被剪掉的域再搜也不是最优解，而"上界"
-    /// 这个词的意义正是"不被战术偏好裁掉任何合法选择"。默认 true，保持既有生产路径逐字节不变。
+    /// 这个词的意义正是"不被战术偏好裁掉任何合法选择"。默认 true：生产路径走这些门。
     /// </para>
     /// </param>
     public BardPlanningKernel(
@@ -117,8 +117,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
     ///
     /// <para>
     /// 让内核自报而不是让调用方去调 <c>WithModelHash</c>，是把"模型版本进缓存键"做成**代码**的唯一办法：
-    /// 一个没人调用的 helper 等于不存在的联结（<see cref="IPlanningKernel.Constraints"/> 的文档
-    /// 把这条失效方式写得很清楚，模型分量是同一个形状）。
+    /// 一个没人调用的 helper 等于不存在的联结，模型分量与
+    /// <see cref="IPlanningKernel.Constraints"/> 是同一种失效方式。
     /// </para>
     /// </summary>
     public ulong ModelHash => BardModelHash.Current;
@@ -166,7 +166,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <para>
     /// 折进来的是三样：敌人数量、时间轴事件条数、以及每个敌人的身份与可打性。契约把"环境"
     /// 定义成"阶段、未来可攻击区间、已知伤害/击退事件、战斗终点估计"，前两项与时间轴表同源，
-    /// 阶段今天还没有生产写入点（`PlannerState.Phase` 的注释承认这一点）。
+    /// 阶段没有生产写入点（见 `PlannerState.Phase` 的注释）。
     /// </para>
     /// <para>
     /// <b>不折 `CombatEndMs`，尽管契约把"战斗终点估计"算进环境。</b>理由是它在这条路径上
@@ -216,8 +216,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
             hash = Fold(hash, (ulong)scheduled.Stamp.Confidence);
         }
 
-        // 阶段今天没有生产写入点（`PlannerState.Phase` 的注释承认这一点），折它恒等于折 0。
-        // 留着是因为契约把"阶段"算进环境：等真有写入点时，这里已经对了，不用再想一遍。
+        // 阶段没有生产写入点（见 `PlannerState.Phase` 的注释），折它恒等于折 0。
+        // 留着是因为契约把"阶段"算进环境：有写入点之后这里自动就对。
         hash = Fold(hash, (ulong)state.Phase);
 
         for (var index = 0; index < state.EnemyCount; index++)
@@ -273,11 +273,11 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// 判据刻意保守到"只报确定会死"：HP 为 0 才是 <see cref="PlanRiskVerdict.Dies"/>；
     /// 其余情况一律返回 <see cref="PlanRiskBudget.Unknown"/>，因为"即将到来的伤害"与
     /// "可获得的治疗"这两份投影不在 <see cref="PlannerState"/> 里——
-    /// 猜一个会把"暂时不知道"报成"会死"，而假不可行会毙掉本来可行的方案。
+    /// 猜一个会把"不知道"报成"会死"，而假不可行会毙掉本来可行的方案。
     /// </para>
     /// <para>
     /// 这就够了：这个接口存在的意义是让"内核能报风险"这件事**可达**，
-    /// 而不是让内核在没有投影的情况下编一份投影。等伤害/治疗投影接上之后才谈得上更细的判定。
+    /// 而不是让内核在没有投影的情况下编一份投影。伤害/治疗投影不在状态里，更细的判定就无从谈起。
     /// </para>
     /// </summary>
     public PlanRiskBudget RiskBudget(in PlannerState state)
@@ -325,11 +325,11 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <para>
     /// `CreateStart` 不建敌人 ⇒ `EnemyCount = 0` ⇒ 需要目标的那半域
     /// （两条 DoT、辉煌箭、九天连箭……）在真实证据里**一次都不会出现**。
-    /// 实测：30 秒轨迹 12 步、**0 个带目标动作**，而"完整可行轨迹"这个词撑不住
-    /// 一半域从未被触及。
+    /// 没有敌人时，需要目标的那半域（两条 DoT、辉煌箭、九天连箭……）在真实证据里**一次都不会出现**，
+    /// 而"完整可行轨迹"这个词撑不住一半域从未被触及。
     /// </para>
     /// <para>
-    /// 这个入口不改变 `CreateStart` 的既有形状（既有调用方逐位不变），
+    /// 这个入口不动 `CreateStart` 的形状（既有调用方逐位不变），
     /// 只给投影侧一个显式的、可解释的敌人落点：当前目标与最多两个 focus 各填一格。
     /// </para>
     /// <para>
@@ -601,7 +601,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 把这条判据写进 `IsLegal` 会让内核与世界分叉（GCD 就绪时游戏里
         // oGCD 随时可用），写成候选域的过滤又会让第一发之前（GCD 也是"就绪且在跑"）连
         // 起手都做不了。真正的缺口是**内核不知道宿主这一格接不接得住**，于是它把一发
-        // 交不出去的能力技忠实地排成首步，两条 lane 互让、整格空转（实测复活后 10 秒零动作）。
+        // 交不出去的能力技忠实地排成首步，两条 lane 互让、整格空转。
         //
         // 容量是状态里的一个读数（`WeaveSlotsAvailable` + `WeaveCapacityKnown`）：
         // 内核照常认为"能做"，只是把它排到下一格；`WeaveCapacityKnown == false`（夹具、
@@ -827,7 +827,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         var written = 0;
         var total = 0;
 
-        // **归属门**（G14）：规划器不该主动挑"玩家按住的那一发"。
+        // **归属门**：规划器不该主动挑"玩家按住的那一发"。
         //
         // `PlanOwnershipGate.IsSelfSelectable` 的判据是"只有 `Automatic` 可自选"，
         // 不接进候选收集时三档归属在行为上只有一档；这条把它接上：
@@ -865,24 +865,24 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
             // **oGCD 不因"GCD 已就绪"被排除，这里也不判。**
             //
-            // 我先后把这个条件试过两个位置，都错了：
-            //   * 放进 `IsLegal` ⇒ 内核说"非法"、世界说"合法"，`BardWorldParityTests` 在歌 116 上
-            //     当场分叉，28 条红；
-            //   * 放进这里（候选域）⇒ `CandidateDomainCoversEveryActionKind` 看不到 `Ogcd`，
-            //     20 条红——而且**语义上就错**：开场第一发之前 GCD 就是"就绪且周期在跑"，
+            // 不许把这个条件放进 `IsLegal`，也不许放进候选域：
+            //   * 放进 `IsLegal` ⇒ 内核说"非法"、世界说"合法"，两边判据当场分叉；
+            //   * 放进候选域 ⇒ `CandidateDomainCoversEveryActionKind` 看不到 `Ogcd`，
+            //     而且**语义上就错**：开场第一发之前 GCD 就是"就绪且周期在跑"，
             //     真实玩法里那时照样放爆发药与猛者/战斗之声，把它们排除掉连起手都做不了。
+            // 两处都不对，因为它判的不是"能不能打"，而是"这一格接不接得住"。
             //
             // 真正的缺陷不在"该不该考虑 oGCD"，而在**宿主把这一刻的容量算成了 0**：
             // `weavesThatFit` 的分子 `GcdRemainingMs - 锁 - 延迟 - 余量` 在 `GcdRemainingMs == 0`
             // 时必然为负，于是"GCD 已转好、还没交下一发"这个瞬间任何 oGCD 都被拒。
             // 那是装配的窗口算术，修在 `CombatScheduler.CalculateWindow`（见那里的 `standaloneOgcd`）。
 
-            // **候选域只过三种判据**：被替换的低级形态、`IsLegal`、归属门（G14）。
+            // **候选域只过三种判据**：被替换的低级形态、`IsLegal`、归属门。
             //
-            // 旧版这里还有四道"决策形状"的剪枝：窗外不交爆发、不到点不切歌、诗心不满不交完美音调、
-            // DoT 不到期不续。它们与执行面的门是同一批判据的第二份实现，删了执行面不删这里行为不变——
-            // 所以一并删除。什么时候开、什么时候切，改由时间轴（直接消费）与约束集表达；
-            // 这里的域收缩只保留"存在性"判断：这个动作此刻根本打不出来（非法、被玩家按住）。
+            // 域收缩只保留"存在性"判断：这个动作此刻根本打不出来（非法、被玩家按住）。
+            // "窗外不交爆发""不到点不切歌""诗心不满不交完美音调""DoT 不到期不续"这类
+            // 决策形状的剪枝不在这里判：它们与执行面的门是同一批判据的第二份实现，
+            // 什么时候开、什么时候切由时间轴（直接消费）与约束集表达，再判一遍只会让两边对不上。
             if (BardActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)
@@ -894,7 +894,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
                     if (ownershipConstraints is { } aimedOwners && aimedOwners.IsHeldByPlayerOrExternal(
                         state.NowMs, aimed.ActionId, aimed.Kind, aimed.Target.Enemy))
                     {
-                        // 归属门（G14）：玩家/外部按住的那一发不进候选——
+                        // 归属门：玩家/外部按住的那一发不进候选——
                         // 玩家自己会打，规划器再挑一次等于把同一发算两次。
                         // 它**仍然合法**（`IsLegal` 已放行），所以冲突时照样是可行性证据。
                         continue;
@@ -915,7 +915,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             if (ownershipConstraints is { } selfOwners && selfOwners.IsHeldByPlayerOrExternal(
                 state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
             {
-                // 归属门（G14）：玩家/外部按住的那一发不进候选——
+                // 归属门：玩家/外部按住的那一发不进候选——
                 // 玩家自己会打，规划器再挑一次等于把同一发算两次。
                 // 它**仍然合法**（`IsLegal` 已放行），所以冲突时照样是可行性证据。
                 continue;
@@ -992,7 +992,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             return false;
 
         // 生效时刻：读条动作加读条时长，瞬发动作就在提交时刻。
-        // **它不等于 `NowMs`** 只对读条成立——这是本内核与玩具机制最重要的差别。
+        // **它不等于 `NowMs`** 只对读条成立——这是本内核与简化内核最重要的差别。
         var effective = EffectiveInstantOf(state.NowMs, spec);
         effectiveAtMs = effective;
 
@@ -1033,7 +1033,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         }
         else if (spec.IsGcd)
         {
-            // 没有 GCD 复唱组（只有玩具内核会这样）：退回基准档乘速度。
+            // 没有 GCD 复唱组（事实表没给 GCD 分组时）：退回基准档乘速度。
             var gcd = (long)Math.Round(GeneratedFacts.GcdSlotMs * BardMechanics.ActionSpeedMultiplier(next));
             next.GcdDurationMs = gcd;
             next.GcdRemainingMs = gcd;
@@ -1080,7 +1080,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 放在状态定稿之前：义务进度是状态的一部分（`ValueEquals` 逐格比），
         // 晚一步写就等于把"这一发做了义务"这件事丢掉。
         //
-        // 判的是 `effective`（生效时刻），不是 `state.NowMs`——契约与 WP2 的判据都是生效时刻。
+        // 判的是 `effective`（生效时刻），不是 `state.NowMs`——契约要的判据就是生效时刻。
         BardMechanics.AdvanceObligations(ref next, spec.ActionId, effective, effective, action.Target.Enemy);
 
         nextState = next;
@@ -1098,7 +1098,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// </para>
     /// <para>
     /// <b>计数对所有动作生效，不只对有状态的那些。</b>
-    /// 确保未声明状态的动作同样正确累计成功提交次数。
+    /// 未声明状态的动作走上面那条早退分支，同样记一次。
     /// </para>
     /// </summary>
     private static bool ApplyStatuses(
@@ -1338,12 +1338,12 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 把"GCD 就绪就不许推进"写成这里的门会与机制原语冲突：推进步跨过的是
         // "这段里没有别的机制事件"，而 GCD 就绪意味着这段时间里本来可以出一发，
         // 让它跨过去方案就变成"站着不动等 DoT 自己跳"，被动收益照算，于是这条边
-        // 在搜索眼里比"现在出一发"更值钱（实测同一帧 1888.8 对 1503.6）。
+        // 在搜索眼里比"现在出一发"更值钱。
         //
         // **这道门属于搜索层，不属于这里。** `AdvanceToNextEvent` 是机制原语：复唱恢复、义务截止、
         // 读条结束、动画锁结束都要靠它走过去，而这些推进与"这段时间里能不能出 GCD"
-        // 无关。放在这里挡会连带挡掉 33 条既有语义（实测 `BardEventScheduleTests`
-        // 等 33 条转红）。"什么时候该推进、什么时候该出招"是**搜索的取舍**，
+        // 无关。放在这里挡会连带挡掉既有推进语义。
+        // "什么时候该推进、什么时候该出招"是**搜索的取舍**，
         // 所以这条规则在 `PlanDeadlineSearch` 的推进边上，不在这里。
         var advanced = state.Clone();
         Advance(ref advanced, atMs.DueAtMs);
@@ -1418,7 +1418,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     ///
     /// <para>
     /// 它与 <see cref="EstimateTerminalValue"/> 是**同一个函数作用在不同的参上**（契约原文），
-    /// 所以前者的可算性一旦确定，后者不会更宽：精确期望收益需要解 MDP，本内核不提供。
+    /// 于是前者的可算性一旦确定，后者不会更宽：精确期望收益需要解 MDP，本内核不提供。
     /// 为了"看起来完整"填 0 会把未知伪装成已知，换个方法名也改变不了这一点。
     /// </para>
     /// </summary>

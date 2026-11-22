@@ -38,7 +38,7 @@ TotalWeightedPotency += potency * multiplier;   // 与 351 行 TotalPotency += p
 
 - `Analysis/PriorityModel` 的 `TotalExpectedDamage` / `RemainingDotExpectedDamage` 换成加权威力（威力 × 倍率，去掉信念/暴击/直击/DoT 速度）；
 - `Analysis/PriorityFidelity`（`:93-95`，容差 `PriorityFidelityComparison.cs:50` ≤1%）改成「模型加权威力 vs 世界加权威力」；
-- `Scenario/ScenarioReading` 新增 `PolicyWeightedPotency`；`Analysis/PriorityTableSearch`（`:471`）的判据去掉 `--judge-damage` 分支，恒用加权威力；
+- `Scenario/ScenarioReading` 新增 `PolicyWeightedPotency`；`Analysis/PriorityTableSearch`（`:470`）的判据去掉 `--judge-damage` 分支，恒用加权威力；
 - regret ledger / gene-miner / 配对报告的读数字段跟随（字段名可以保留，值换成加权威力，必须在注释里写明）。
 
 ### 1.4 契约文档

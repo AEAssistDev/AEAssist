@@ -12,10 +12,10 @@ public static class FactsDotClockAnalyzer
 {
     private const uint StatusIdOffset = 1_000_000;
 
-    /// <summary>DoT 状态 id：事件里的 ability.guid = 1_000_000 + statusId。</summary>
+    /// <summary>烈毒咬箭的状态 id（日志能力 guid 减 1_000_000）。</summary>
     private static readonly uint CausticBite = JobProfile.Current.Statuses.CausticBiteDot - StatusIdOffset;
 
-    /// <summary>DoT 状态 id：事件里的 ability.guid = 1_000_000 + statusId。</summary>
+    /// <summary>狂风蚀箭的状态 id（日志能力 guid 减 1_000_000）。</summary>
     private static readonly uint Stormbite = JobProfile.Current.Statuses.StormbiteDot - StatusIdOffset;
 
     private static readonly long GlobalTickIntervalMs = JobProfile.Current.Timing.GlobalTickMs;

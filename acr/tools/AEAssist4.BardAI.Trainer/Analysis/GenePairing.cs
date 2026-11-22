@@ -34,7 +34,7 @@ internal sealed class GenePairing
 
     /// <summary>按一套 episode 参数造配对器。</summary>
     /// <param name="episode">两臂共用的 episode 参数（时长 / 步长 / 运气脚本 / 扰动种子）。</param>
-    /// <param name="axisScene">账本自己那条轴的场景名（不在三集口径里，单列一行读数）。</param>
+    /// <param name="axisScene">ledger 自己那条轴的场景名（不在三集口径里，单列一行读数）。</param>
     public GenePairing(EpisodeOptions episode, string? axisScene = null)
     {
         _episode = episode;
@@ -129,7 +129,7 @@ internal sealed class GenePairing
         var geneAggregate = EpisodeSuite.Aggregate(scenes, geneResults);
         var worst = Worst(readings);
 
-        // 每场读数（objective 与全部 M0 读数）逐位相同 = 基因在这些场次里没产生任何差异：
+        // 每场读数（objective 与全部观测读数）逐位相同 = 基因在这些场次里没产生任何差异：
         // 既不能算"接受"（它没证明任何东西），也不能算"否决"（它没被证伪）。这类必须单列，
         // 否则"接受"计数会被无效基因灌水。
         var inert = true;
@@ -155,7 +155,7 @@ internal sealed class GenePairing
             accepted);
     }
 
-    // 一场的读数：objective + M0 五项。口径与 `EpisodeResult.ObservabilitySuffix` 一致。
+    // 一场的读数：objective + 观测读数。口径与 `EpisodeResult.ObservabilitySuffix` 一致。
     private static GeneSceneReading BuildReading(
         EpisodeScenario scenario,
         EpisodeResult baseline,
@@ -241,7 +241,7 @@ internal sealed class GenePairing
     }
 
     // 三集：木桩（free）/ 受限三场（关爆发、关 DoT、禁用）/ 窗口场（lindwurm）。
-    // 账本自己那条轴的场景不进这三集（它是整场，既不是木桩也不是受限三场之一），单列一行。
+    // ledger 自己那条轴的场景不进这三集（它是整场，既不是木桩也不是受限三场之一），单列一行。
     private IReadOnlyList<GeneSceneClassDelta> Classes(IReadOnlyList<GeneSceneReading> readings)
     {
         var classes = new List<GeneSceneClassDelta>(3);

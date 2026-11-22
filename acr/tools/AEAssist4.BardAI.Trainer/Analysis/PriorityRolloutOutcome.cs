@@ -28,7 +28,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <param name="OgcdEmptyCandidates">oGCD 车道候选为空的次数。</param>
 /// <param name="OgcdGreedyDeclined">oGCD 车道里生产贪心判"这一帧不该织"而照它退出的次数（frame 没有可比的模型基线）。</param>
 /// <param name="OgcdSingleSlots">oGCD 车道里当帧只剩 1 个 weave 槽的决策点数（容量读数确实被用到）。</param>
-/// <param name="Ledger">逐决策点后悔值账本（默认档为空）。</param>
+/// <param name="Ledger">逐决策点后悔值 ledger（默认档为空）。</param>
 /// <param name="Cost">算力账：前向次数与累计耗时（耗时只进控制台）。</param>
 /// <param name="Lanes">参与重解的车道写法（`Gcd` / `Gcd+Ogcd`）。</param>
 internal sealed record PriorityRolloutOutcome(

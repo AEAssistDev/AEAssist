@@ -53,7 +53,7 @@ public static class BardActions
     /// `DirectWorldReplay.IsExecutable`。也就是说"不打它们"不会让 recall 变好看，分母里照样扣着。
     /// </para>
     /// <para>
-    /// 若将来要重新评估（例如某个副本里减速真的能换出一发输出），把它加进 <see cref="Defs"/>
+    /// 若要重新评估（例如某个副本里减速真的能换出一发输出），把它加进 <see cref="Defs"/>
     /// 与 <see cref="BardAction"/> 末尾，同时改 <see cref="SlotCapacity"/>——注意那会改变候选表
     /// 的形状，`BardCandidates` 的缓冲容量要一起改。
     /// </para>

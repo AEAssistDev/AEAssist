@@ -14,7 +14,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </para>
 /// <para>
 /// 退出码：参数错误 / 缺 facts / 数据缺失 / 基线或计划回放失败 → 2；读数写完 → 0；
-/// 读数写完但后悔值账本出现负 regret（两把尺子不是同一把）→ 3。
+/// 读数写完但后悔值 ledger 出现负 regret（两把尺子不是同一把）→ 3。
 /// </para>
 /// </summary>
 internal static class PriorityModelCommand

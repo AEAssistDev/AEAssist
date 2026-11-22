@@ -22,11 +22,10 @@ internal sealed class MemApiAura : IMemApiAura
         _condition[ConditionFlag.BetweenAreas];
 
     // 这些状态里游戏不接受动作请求，或者会接受请求之后再做一件我们不想要的事（骑乘时用动作**会下坐骑**）。
-    // 口径来自旧框架 `SpellHelper.IsPlayerOccupied`：逐项对过，`IsTargetable` 除外（它不是 condition flag，
-    // 而且 `MemApiCombat.IsTargetable` 已经单独回答这个事实）。
+    // `IsTargetable` 不在这一组：它不是 condition flag，由 `MemApiCombat.IsTargetable` 单独回答。
     //
-    // 两个"读图"变体都认：`BetweenAreas` 是宿主单独报的那一位（`IsBetweenAreas()`），
-    // `BetweenAreas51` 是同一个语义的另一个 flag id——旧框架两个都查，这里照旧，两个都漏掉任何一个是同一类事故。
+    // 两个"读图"变体都认：`BetweenAreas` 是 `IsBetweenAreas()` 单独报的那一位，
+    // `BetweenAreas51` 是同一语义的另一个 flag id——只认一个就会漏掉一半读图状态。
     public bool IsPlayerOccupied() =>
         _condition[ConditionFlag.OccupiedInQuestEvent]
         || _condition[ConditionFlag.OccupiedInCutSceneEvent]

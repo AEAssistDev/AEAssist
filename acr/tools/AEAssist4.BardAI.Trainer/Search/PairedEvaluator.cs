@@ -22,7 +22,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <param name="PotencyDelta">逐副本 ΔPolicyPotency 的摘要。</param>
 /// <param name="DamageDelta">逐副本 ΔPolicyDamageDealt 的摘要（世界结算伤害，含队伍窗乘区）。</param>
 /// <param name="DecisionChanges">两侧决策哈希不同的副本数（0 = 这一项没改变任何决策）。</param>
-/// <param name="Replicas">逐副本明细（按 rank 升序），账本与终端表都读它。</param>
+/// <param name="Replicas">逐副本明细（按 rank 升序），ledger 与终端表都读它。</param>
 /// <param name="ChallengerPrinciples">候选侧六条原则读数在整批副本上的和（G3 的比较面）。</param>
 /// <param name="OpponentPrinciples">对手侧六条原则读数的和。</param>
 internal sealed record SearchEval(
@@ -77,7 +77,7 @@ internal sealed record ReplicaDelta(
 /// <para>
 /// 三条守卫：<br/>
 /// ① 每一轮都**重新加载** parse——<c>ScenarioLandscape.Bind</c> 会就地回填落点，
-///    跨轮复用同一个对象等于让第 3 轮跑在第 1 轮改过的形状上；<br/>
+///    跨轮复用同一个对象等于让后一轮跑在前一轮改过的形状上；<br/>
 /// ② 同一 parse 的两侧必须给出**逐位相同**的参考侧威力，否则分母被换过，这一轮作废；<br/>
 /// ③ 集与尺子走 `--landscape` 的同一套解析（<see cref="LandscapeSource.Resolve"/>），
 ///    不做"搜索用一个尺子、验收用另一个"。
@@ -140,7 +140,7 @@ internal static class PairedEvaluator
 
     /// <summary>
     /// 只重放指定 rank 的副本（critic hard set 用：一个 hard 点只关心它自己所在的那一场）。
-    /// 缺任何一个 rank 都直接失败——静默少跑等于把 hard 点从门里悄悄删掉。
+    /// 缺任何一个 rank 都直接失败——静默少跑等于把 hard 点从门里悄悄移走。
     /// </summary>
     /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
     /// <param name="set">集名。</param>

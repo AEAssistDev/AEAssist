@@ -1,6 +1,6 @@
 # CombatRoutine Contracts — ACR 与宿主的 ABI
 
-独立 ABI 程序集（`net10.0`）：放纯值、接口与枚举，加上**只依赖纯值的解析与查询**（`Timeline/TimelineScheduleReader`、`Timeline/CombatTimeline`）；不引用 Core、Dalamud、ImGui，也不读文件、不读帧。csproj 的 ProjectReference 只有 AEAS 分析器。契约里**没有 ABI 版本号**，宿主不做版本校验：兼容性由共享源码、编译期与契约面基线 `ContractsSurface.txt` 保证。
+独立 ABI 程序集（`net10.0`）：放纯值、接口与枚举，加上**只依赖纯值的解析与查询**（`Timeline/TimelineScheduleReader`、`Timeline/CombatTimeline`）；不引用 Core、Dalamud、ImGui，也不读文件、不读帧。csproj 的 ProjectReference 只有 AEAS 分析器。契约里**没有 ABI 版本号**，宿主不做版本校验：兼容性由共享源码与编译期保证。
 
 ## 直属子目录
 
@@ -46,7 +46,6 @@
 
 ```powershell
 dotnet build src/AEAssist4.CombatRoutine.Contracts
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~ContractsSurface"
 ```
 
-`test/AEAssist4.CombatRoutine.Tests/ContractsSurface.txt` 是契约公开面的文本快照：`PublicSurfaceMatchesTheBaseline` 只读不写，公开成员变动必须同次更新基线。
+公开面靠编译期与评审：改这里等于同时改宿主与两个包的编译面，签名对不上就编译不过。

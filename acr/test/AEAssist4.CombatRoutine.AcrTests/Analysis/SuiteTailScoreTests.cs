@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Analysis;
 
-// 尾部读数（T3.1）：worst-case、加权总体标准差、两条权重为 0 时的退化，以及四条硬下限门。
+// 尾部读数：worst-case、加权总体标准差、两条权重为 0 时的退化，以及四条硬下限门。
 // 只测"算得对不对"——门不进目标、不改判定链，这条由 `SuiteTailScore` 的构造本身保证。
 public sealed class SuiteTailScoreTests
 {
@@ -84,7 +84,7 @@ public sealed class SuiteTailScoreTests
     [Fact]
     public void WeightedMean_MatchesTheAggregateOfTheSameSuite()
     {
-        // 防两份加权平均将来分叉：尾部读数的 mean 与 `aggregate objective=` 必须同源同值。
+        // 尾部读数的 mean 与 `aggregate objective=` 必须同源同值，不许各算一份。
         var scenarios = Scenes(("a", 2.0), ("b", 1.0), ("c", 1.5));
         var results = new[] { Episode(100), Episode(50), Episode(75) };
 
@@ -199,7 +199,7 @@ public sealed class SuiteTailScoreTests
     [Fact]
     public void FromScores_UsesTheSameFormulaAsCompute()
     {
-        // T9 的 loss 口径走 `FromScores`：同一批权重与同一批分数，两条入口必须逐位一致。
+        // loss 口径走 `FromScores`：同一批权重与同一批分数，两条入口必须逐位一致。
         var scenarios = Scenes(("a", 2.0), ("b", 1.0), ("c", 1.5));
         var results = new[] { Episode(100), Episode(50), Episode(75) };
         double[] scores = [.. results.Select(result => result.ObjectiveValue)];

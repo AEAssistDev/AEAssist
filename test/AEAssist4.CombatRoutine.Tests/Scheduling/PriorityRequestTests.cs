@@ -6,7 +6,7 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// PriorityRequest相关测试。
+// 优先请求：校验与拒绝、同优先级按创建序、强制打断 plan、窗口关闭与取消的终态。
 public sealed class PriorityRequestTests
 {
     [Fact]
@@ -194,7 +194,7 @@ public sealed class PriorityRequestTests
         public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) { ResolverCalls++; return idle ? ResolverResult.NoDecision : ResolverResult.Execute(Intent("one")); }
         // 形参必须是 `ICombatFrame`：接口成员收的是它，写成 `CombatFrame` 就不算实现，
         // 于是这里的 PlanCalls 永远停在 0，`ForcedInterruptsPlanWhileHighRunsBeforeResolver` 里
-        // 那条"plan 一次都没被求值"的断言会变成恒真——实测就是这样。
+        // 那条"plan 一次都没被求值"的断言会变成恒真。
         public PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) { PlanCalls++; return PlanStepResult.Execute(Intent("two")); }
         public void Dispose() { }
     }

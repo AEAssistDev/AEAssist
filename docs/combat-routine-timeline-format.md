@@ -114,7 +114,7 @@
 | `compare` | `fact`、`op`、`value`(int64) | `fact` 取 `SampledAtMs` / `TerritoryId` / `RuntimeSessionId` / `PlayerCurrentHp` / `PlayerMaxHp` |
 | `encounter` | `fact`、`op`、`value` | `fact` 取 `InCombat` / `CombatElapsedMs` / `CountdownRemainingMs` / `TerritoryId` / `ContentId` / `IsPvp` / `IsHighEndDuty` / `IsLevelSynced` |
 | `jobGauge` | `fact`、`op`、`value`(int64) | `fact` 是**字段名字符串**，交给当前职业包的 `IJobClient.TryReadTimelineField` 解释（`TimelineJsonReader.cs:153`、`TimelineConditionEvaluator.cs:225`）。字段名写错、包没注册、帧里没有量谱——整条判断都是 `Unknown` |
-| `bardGauge` | `fact`、`op`、`value` | **冻结的遗留别名**，只服务旧文件：`fact` 取 `ActiveSong` / `SongRemainingMs` / `Repertoire` / `SoulVoice` / `CodaCount`，求值时映射成同名字段、走 `jobGauge` 那条包路径（`TimelineJsonReader.cs:151`、`TimelineConditionEvaluator.cs:203`）。新文件一律写 `jobGauge` |
+| `bardGauge` | `fact`、`op`、`value` | **兼容别名**，只服务旧文件：`fact` 取 `ActiveSong` / `SongRemainingMs` / `Repertoire` / `SoulVoice` / `CodaCount`，求值时映射成同名字段、走 `jobGauge` 那条包路径（`TimelineJsonReader.cs:151`、`TimelineConditionEvaluator.cs:203`）。新文件一律写 `jobGauge` |
 | `action` | `actionKey`、`fact`、`op`、`value` | `actionKey` 必须是当前 rotation action catalog 里的键。`fact` 取 `Available` / `Unlocked` / `Usable` / `CooldownRemainingMs` / `Charges` / `ResolvedId` |
 | `sourceStatus` | `statusId`、`targetObjectId`，可选 `sourceObjectId`、`minimumRemainingMs` | 按"谁施加的"过滤时给 `sourceObjectId`；不写就是任意来源。 |
 | `target` | `fact`、`op`、`value`，`EntityExists` 另需 `objectId` | `fact` 取 `CurrentTargetExists` / `EntityExists` / `HostileCount` / `PartyCount`。这三条读的是帧里的小队/实体分区：已发布的帧保证采样连贯，**空集合就是"确实为空"**（按 `0` 比）——来源没采到分区时整帧不发布，时间轴那一帧什么都不求值 |
@@ -129,7 +129,7 @@
 - **加一个职业不用改宿主**：新包的 `TryReadTimelineField` 认哪些名字，时间轴就能写哪些名字。
 - **名字写错不是"假"**：包不认这个名字、包没注册、帧里没有量谱，一律 `Unknown`（`TimelineConditionEvaluator.cs:223-227`），`wait` 不会因此通过。
 - 诗人包现在认 `ActiveSong` / `SongRemainingMs` / `Repertoire` / `SoulVoice` / `CodaCount`（`acr/src/AEAssist4.JobPack.Bard/BardJobClient.cs:53`），与 `WORLD gauge` 行的列同名；机工包这一面还是过渡桩，所有字段都读不到（`acr/src/AEAssist4.JobPack.Machinist/MachinistJobClient.cs:24`），所以机工的时间轴现在只能用别的条件种类。
-- `bardGauge` 是**冻结的遗留别名**：宿主保留它的类型与解析（旧文件不能因为改名而失效），求值时把枚举映射成上面这五个字段名、走同一条包路径（`TimelineConditionEvaluator.cs:203`）。新写的文件不要用它。
+- `bardGauge` 是**兼容别名**：宿主保留它的类型与解析（旧文件不能因为改名而失效），求值时把枚举映射成上面这五个字段名、走同一条包路径（`TimelineConditionEvaluator.cs:203`）。新写的文件用 `jobGauge`。
 
 `op` 一律取 `Equal` / `NotEqual` / `Less` / `LessOrEqual` / `Greater` / `GreaterOrEqual`。布尔事实比较时用 `Equal` + `value: 1`（真）或 `0`（假）；`variable`/`fact` 这两种条件的值类型由 `valueKind` 决定，跟实际值的种类对不上时判 `Unknown`（唯一的例外是 `Bool` / `Int64` / `DurationMs` 三者之间按整数比——`true` 当 `1` 用，所以拿 `value: 1` 去等一个 `Bool` 也成立）。
 
@@ -183,7 +183,7 @@
 - **脱战复位**：离开战斗后整棵树复位，下一次进战斗从根重新跑。
 - **暂停不重放**：暂停期间不推进；恢复后继续停在原来的位置，暂停期间错过的边沿与事件不会补做。
 - **换运行时会话也复位**（换号 / 宿主重启）。
-- **命名事实也是这一次 run 的**：上面三条复位路径会让**这一次 run 里报过的值**（`Rotation.Facts`）全部作废——复位之后、ACR 再次报它之前，`fact` 条件读成 `Unknown`（不是假），所以只在自己为真时才报那条事实的 ACR，不会把上一场的 `true` 带进新一场的第一帧。反过来说，**`fact` 条件看的是"这一次 run 报过没有"**，别写"没报过就当成假"的假设。
+- **命名事实也是这一次 run 的**：上面三条复位路径（装载、脱战、换会话）会让**这一次 run 里报过的值**（`Rotation.Facts`）全部作废——复位之后、ACR 再次报它之前，`fact` 条件读成 `Unknown`（不是假），所以只在自己为真时才报那条事实的 ACR，不会把上一场的 `true` 带进新一场的第一帧。反过来说，**`fact` 条件看的是"这一次 run 报过没有"**，别写"没报过就当成假"的假设。
 
 ## 一份完整示例
 

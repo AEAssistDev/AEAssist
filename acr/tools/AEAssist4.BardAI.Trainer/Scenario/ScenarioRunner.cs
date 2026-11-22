@@ -140,7 +140,7 @@ public static class ScenarioRunner
             // 转换走 `BardEpisodeRunner.ToTimeline`——`eval kpi` 那条已接轴跑道的同一条路径，
             // 不在这里另写一份：两份转换迟早会在「空轴怎么读」「fightEnd 取哪个」上分叉，
             // 而分叉的两侧各自都有合理读数。free 尺子（`FightSchedule.Free`：无窗口、无总长）
-            // 落到它的 Empty 分支，行为与接线前逐位相同。
+            // 落到它的 Empty 分支，行为与没接线时逐位相同。
             host.Timeline = BardEpisodeRunner.ToTimeline(scale.Schedule);
             var monitor = new SubmissionViolationMonitor(world);
             var idle = new CdIdleFrameCounter(world);
@@ -337,7 +337,7 @@ public static class ScenarioRunner
         var suppressedUntargetable = 0;
         var suppressedInvulnerable = 0;
         var suppressedActionLocked = 0;
-        // 参考侧提交账（objective-v2 §6）：重放把序列里每一行都变成一个 attempt，
+        // 参考侧提交账：重放把序列里每一行都变成一个 attempt，
         // `Accepted` = 世界收下并结算，`Reason == "skipped"` = 这行根本没进世界（未映射动作、
         // 冲刺/道具这类不进模拟的条目），其余 = 到点了但被世界拒掉（动画锁 / 复唱 / 不可选中）。
         // 三档相加恒等于 `parse.Actions.Count`，所以账目闭合是可断言的，不是估计。
@@ -439,7 +439,7 @@ public static class ScenarioRunner
 
     // 参考侧重放的读数与证据；学生侧只记自己的读数，但两侧的尺子同源。
     // `WindowPotency` 是参考侧在 [0, windowMs) 上的威力（null = 没请求前缀口径）。
-    // `Replay*` 是参考序列的提交账：`submitted + dropped + skipped == total`，判据见 objective-v2 §6。
+    // `Replay*` 是参考序列的提交账：`submitted + dropped + skipped == total`，不闭合就不能读 aiRatio。
     private readonly record struct ReferenceResult(
         double Potency,
         double? WindowPotency,

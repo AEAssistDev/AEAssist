@@ -271,7 +271,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void ARequeuedRejectionOutsideTheWindowStillExplainsTheOriginalRequest()
     {
-        // 重排队的那一次拒绝由本次请求推着世界往前走才发生：`SubmittedAtMs - QueuedMs` 就是日志时刻。
+        // 重排队的那一次拒绝由这次请求推着世界往前走才发生：`SubmittedAtMs - QueuedMs` 就是日志时刻。
         // 它天然落在 100 ms 窗口之外（重排队最长 500 ms），若按窗口筛就会被误报成
         // "重放没排进队列"。实测来源：m2s `Y2HNPQgvhaxtfTjZ` 162 469 ms 的 7404 被拒两次。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Burst, IsGcd: false, Boss, 5_000) };

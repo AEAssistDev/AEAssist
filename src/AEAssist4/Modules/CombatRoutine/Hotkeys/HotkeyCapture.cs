@@ -72,7 +72,7 @@ public sealed class HotkeyCapture
     internal void Observe(IReadOnlySet<int> pressed)
     {
         // 只有录制中才留边沿：录制外的键留在字段里没有读者，而 `Begin` 之后第一次取
-        // 会把它当成用户刚按下的键——那不是"录制"，是拿一个旧值覆盖用户原来的键位。
+        // 会把它当成用户刚按下的键——那不是"录制"，是拿一个陈旧的值覆盖用户的键位。
         if (RecordingFor is not null)
         {
             // 同一帧里有多个新键时取最后一个：面板下一帧只写一次，犹豫不如确定。

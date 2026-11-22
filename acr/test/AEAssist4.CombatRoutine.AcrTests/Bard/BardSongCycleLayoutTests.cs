@@ -10,12 +10,11 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// 歌轴不能是一条固定 43/43/34：周期由**相邻两个爆发窗起点的间隔**决定。
 ///
 /// <para>
-/// 举例：第二轮是第 130 秒才进入爆发，歌轴就是 43-43-44；第 140 秒才开始，
-/// 歌轴就是 45-45-45，还会留几秒空窗期。三首歌合计最多
+/// 举例：周期 130 秒时歌轴就是 43-43-44；周期 140 秒就是 45-45-45，还会留几秒空窗期。三首歌合计最多
 /// 135 秒，所以周期 &gt; 135 秒时多余的部分只能是空窗，不是"再多唱一会儿"。
 /// </para>
 /// <para>
-/// 判据取两侧：周期明确给出时按周期排；周期未知（0）时与旧的 120 秒行为逐位一致——木桩、
+/// 判据取两侧：周期明确给出时按周期排；周期未知（0）时按 120 秒复唱周期排——训练假人、
 /// 离线标签、教师这些没有时间轴的路径不能因为这条改动换一条时间轴。
 /// </para>
 /// </summary>
@@ -24,7 +23,7 @@ public class BardSongCycleLayoutTests
     [Fact]
     public void TheLayoutFollowsTheBurstDeadline()
     {
-        // 120 秒：旧的 43/43/34，逐位不变。
+        // 120 秒：43/43/34。
         var cycle120 = BardSongCycle.LayoutFor(120_000);
         Assert.Equal((43_000L, 43_000L, 34_000L), (cycle120.WanderersMs, cycle120.MagesMs, cycle120.ArmysMs));
         Assert.Equal(0, cycle120.GapMs);
@@ -64,8 +63,8 @@ public class BardSongCycleLayoutTests
     }
 
     /// <summary>
-    /// 余量 0 必须与旧的 43/43/34 逐位一致：它是"切点与复唱就绪结构性重合"的那一版，
-    /// 所有不开余量的路径（离线标签、教师、死亡恢复网格）都还指着这组数。
+    /// 余量 0 时是 43/43/34：切点与复唱就绪结构性重合，所有不开余量的路径
+    /// （离线标签、教师、死亡恢复网格）都用这组数。
     /// </summary>
     [Fact]
     public void ZeroSlackIsTheOldLayoutBitForBit()
@@ -79,7 +78,7 @@ public class BardSongCycleLayoutTests
             Assert.Equal(zero.TotalMs + zero.GapMs, zero.PeriodMs);
         }
 
-        // 旧的三个数字：120 秒周期 = 43/43/34，军神提前 11 秒切。
+        // 120 秒周期的三个数字：43/43/34，军神提前 11 秒切。
         Assert.Equal((43_000L, 43_000L, 34_000L),
             (BardSongCycle.LayoutFor(0, 0).WanderersMs,
              BardSongCycle.LayoutFor(0, 0).MagesMs,
@@ -136,7 +135,7 @@ public class BardSongCycleLayoutTests
         Assert.Equal(9_500, BardSongCycle.CutLeadMs(BardSong.ArmysPaeon, 0, 1_500));
     }
 
-    /// <summary>余量夹在 0..5 000：负值当 0（旧行为），过大值截到上限（再多就只剩空窗）。</summary>
+    /// <summary>余量夹在 0..5 000：负值当 0，过大值截到上限（再多就只剩空窗）。</summary>
     [Fact]
     public void TheSlackIsClampedToTheAllowedRange()
     {

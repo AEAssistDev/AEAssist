@@ -1,17 +1,17 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 把悔值账本聚成模式：键是 `(车道, 贪心族→重解族, 相位桶, 具体动作对)`，四段都来自账本条目本身。
+/// 把悔值 ledger 聚成模式：键是 `(车道, 贪心族→重解族, 相位桶, 具体动作对)`，四段都来自 ledger 条目本身。
 ///
 /// <para>
 /// 分组用 `GroupBy` + 字符串比较（Ordinal），排序是 `总悔值降序 → 可评条数降序 → 键序`：
-/// 同一份账本在任何机器上聚出同一张表，不含浮点累加顺序的偶然性（每条模式的求和顺序 =
-/// 账本条目顺序，账本本身已经是确定性的）。
+/// 同一份 ledger 在任何机器上聚出同一张表，不含浮点累加顺序的偶然性（每条模式的求和顺序 =
+/// ledger 条目顺序，ledger 本身已经是确定性的）。
 /// </para>
 /// </summary>
 internal static class GenePatternMiner
 {
-    /// <summary>把账本聚成模式表（已排序，未过滤）。</summary>
+    /// <summary>把 ledger 聚成模式表（已排序，未过滤）。</summary>
     public static IReadOnlyList<GenePattern> Mine(PriorityRegretLedger ledger)
     {
         ArgumentNullException.ThrowIfNull(ledger);

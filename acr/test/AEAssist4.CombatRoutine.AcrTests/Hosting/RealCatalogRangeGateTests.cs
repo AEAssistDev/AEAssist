@@ -8,11 +8,10 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// The production host seam that actually rejected the songs: Freeze reads the real
-// action catalog, Self declarations lock the target to the player, and ValidateLive
-// runs CheckActionRange against that locked target. A range-0 self skill aimed at an
-// enemy is answered OutOfRange (the game's 566). Reverting the declaration to Hostile
-// keeps the enemy target and reproduces the rejection, so the test fails on regression.
+// 真正把战歌判死的那条生产接缝：Freeze 读真动作表，Self 声明把目标锁到玩家，
+// ValidateLive 对那个锁定的目标跑 CheckActionRange。射程 0 的自身技能指着敌人，
+// 答案就是 OutOfRange（游戏里那个 566）。把声明改回 Hostile 会保留敌人目标、
+// 复现同一次拒绝，所以这条测试在回归时会红。
 public sealed class RealCatalogRangeGateTests
 {
     private static readonly (string Key, uint Id)[] Songs =

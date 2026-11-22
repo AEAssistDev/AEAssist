@@ -126,7 +126,7 @@ public sealed class BardGreedyArithmeticTests
         => Assert.Equal(expected, WeaveCapacityFact.Compose(hostRemaining, submitted, maxWeaves).RemainingOgcds);
 
     // ── 资源存续依赖偏序 ──────────────────────────────
-    // 重建场景：一个 GCD 周期两个织入槽，域里同时有「换歌 + 完美音调 + 碎心箭」。
+    // 场景：一个 GCD 周期两个织入槽，域里同时有「换歌 + 完美音调 + 碎心箭」。
     // 换歌 SingSong 会清 Repertoire，先打会让第二槽的 PP 根本打不出来；依赖偏序把 PP 前置。
     // 规则只认「常规规则会选中的那一发换歌」，与任何二值位无关。
 
@@ -219,7 +219,6 @@ public sealed class BardGreedyArithmeticTests
 
     /// <summary>
     /// 选择规则只剩两条：最大 Gain，并列取目录序号小者；oGCD 车道最优 ≤ 0 不打。
-    /// 没有位、没有 Fire 特权。
     /// </summary>
     [Fact]
     public void SelectionTakesLargestGainThenCatalogOrder()
@@ -299,13 +298,12 @@ public sealed class BardGreedyArithmeticTests
     /// 收益读不出来（`NaN`）时，安全层点名的那一发仍然必须交得出去。
     ///
     /// <para>
-    /// 现场（第二轮验收 P2）：DoT 施加了、到期也已知，但**面板快照没锁**时，
-    /// <see cref="BardRewardModel"/> 的期望发动率读成"未知"，候选收益整条变成 `NaN`。
-    /// 若这一发正好是安全层要续期的伶牙俐齿，旧实现会在门之后把它当"不合格"剔掉——
-    /// 改判在剔完的域里找不到人，于是静默少一次续期，与 B1（窗头扣留剔掉伶牙俐齿）同一类失效。
+    /// DoT 施加了、到期也已知，但**面板快照没锁**时，<see cref="BardRewardModel"/> 的期望发动率读成"未知"，
+    /// 候选收益整条变成 `NaN`。若这一发正好是安全层要续期的伶牙俐齿，在门之后把它当"不合格"剔掉
+    /// 就会让改判在剔完的域里找不到人，于是静默少一次续期（与窗头扣留剔掉伶牙俐齿同一类失效）。
     /// </para>
     /// <para>
-    /// 修法：点名的那一发**只**在"落在当前目标上 + 这一发真的打得出去"时以 `Gain = 0` 收进域
+    /// 判据：点名的那一发**只**在"落在当前目标上 + 这一发真的打得出去"时以 `Gain = 0` 收进域
     /// （策略排序自然沉底，只有 <see cref="BardSafetyPolicy.IndexOf"/> 会认领它），并记
     /// <see cref="BardDecisionAudit.NoteUnknownGain"/>；其余候选的 `NaN` 照旧记
     /// <see cref="BardCandidateRejection.NonFiniteGain"/> 剔除。

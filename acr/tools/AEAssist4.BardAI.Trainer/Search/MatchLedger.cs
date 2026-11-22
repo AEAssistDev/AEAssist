@@ -64,7 +64,7 @@ internal static class MatchLedger
         WriteIndented = false,
     };
 
-    /// <summary>联赛目录下的账本路径。</summary>
+    /// <summary>联赛目录下的 ledger 路径。</summary>
     public static string PathFor(string directory) => Path.Combine(directory, FileName);
 
     /// <summary>追加一场；父目录不存在就建。</summary>

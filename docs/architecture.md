@@ -15,7 +15,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 ## 工程组成
 
-宿主解决方案 `AEAssist4.sln` 含 12 个工程：`src/` 6 个、`tools/` 1 个、`test/` 5 个。ACR 半边是自己的解决方案 `acr/AEAssist.ACR.sln`（12 个工程：`src/` 5、`tools/` 4、`test/` 3），单仓形态下用 `ProjectReference` 引用宿主工程，抽仓时换成宿主编译产物，见 `acr/README.md`。
+宿主解决方案 `AEAssist4.sln` 含 10 个工程：`src/` 6 个、`test/` 4 个。ACR 半边是自己的解决方案 `acr/AEAssist.ACR.sln`（13 个工程：`src/` 5、`tools/` 5、`test/` 3），单仓形态下用 `ProjectReference` 引用宿主工程，抽仓时换成宿主编译产物，见 `acr/README.md`。
 时间轴没有自己的工程：`TimelineSchedule`（纯值）、`TimelineScheduleReader`（解析）与 `CombatTimeline`（通用查询）都住在 Contracts 的 `Timeline/` 里，所以包与宿主本来就共享同一份类型身份。
 
 构建产物按配置分层：`Output/<配置>/` 下放 `AEAssist4/`（Loader，Core 在它的 `AEAssist4/` 子目录）、`ACR/`（两个入口包与职业包）、`Simulator/`，日志集中在 `Output/<配置>/Log/<AEAssist4|Simulator>/`；工具与配置无关，固定在 `Output/Tools/`。宿主与 ACR 两条构建命令要用同一个 `-c`，否则宿主找不到同配置的包。
@@ -36,11 +36,11 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 | `acr/tools/AEAssist4.JobFacts.Codegen`（`acr/tools/`） | 构建期生成 CLI | 把 `facts.json` 生成为 `Facts.g.cs`；`--verify` 做逐字节校验；只认 JSON，不引用业务程序集；与 Trainer 的 `facts-export` 同属 ACR 半边 |
 | `test/AEAssist4.Simulation` | 类库 | 模拟战斗世界：模拟环境下唯一持有可变战斗状态的地方 |
 | `test/AEAssist4.Simulator` | WinExe | 离线模拟器：假 Dalamud 服务 + 假游戏数据，读 Simulation 的世界 |
-| `test/AEAssist4.CombatRoutine.Tests` | 测试 | 宿主侧契约、调度、生命周期与文档网（诗人场景在 `acr/test/`） |
-| `test/AEAssist4.Analyzers.Tests` | 测试 | 分析器与源生成器的 behavioral 测试 |
+| `test/AEAssist4.CombatRoutine.Tests` | 测试 | 宿主侧契约、调度、生命周期与 UI（诗人场景在 `acr/test/`） |
 | `test/AEAssist4.HostTestKit` | 类库 | 跨程序集公开的测试面：无头 harness 与夹具 |
 | `test/AEAssist4.CombatRoutine.Benchmarks`（`acr/test/`） | Exe | 性能 profile |
-| `test/AEAssist4.CombatRoutine.Fidelity`（`acr/test/`） | 测试 | 事件级保真度与数据管道门禁 |
+| `test/AEAssist4.CombatRoutine.AcrTests`（`acr/test/`） | 测试 | ACR 侧契约、规划内核语义、包与端到端验收 |
+| `test/AEAssist4.CombatRoutine.Fidelity`（`acr/test/`） | 测试 | 事件级保真度：把日志动作重放进模拟世界、逐事件对账 |
 | `tools/AEAssist4.BardAI.Trainer`（`acr/tools/`） | Exe | 诗人离线训练与评估 |
 | `tools/AEAssist4.CombatRoutine.DataPipeline`（`acr/tools/`） | Exe | 数据管道：逐秒共识轴、队友 buff 分布、Dot 全局时钟复核 |
 | `tools/AEAssist4.CombatRoutine.Training`（`acr/tools/`） | 类库 | 通用训练库：保真测量 / 对齐 / 认证与职业 profile（`FidelityProfile` 注入职业 id），以及 `Host/` 下的职业无关训练宿主（世界帧推进、执行宿主、episode 分区/轨迹/配对统计） |
@@ -63,9 +63,9 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 - **顶层**：`App`（静态门面与唯一的每帧入口）、`CoreEntry`（两个 `Initialize` 重载的汇聚点）、`IDalamudHost` / `DalamudServiceHost`（宿主传入的 Dalamud 服务袋）、`Resources/`（随包资源）。
 - **`Config/`**：`Configuration` 与它的 `CombatRoutine` 段、`UpdatePriorities`、i18n 文案（`loc/`）。
-- **`Framework/`**：引擎层，13 个子目录——`Async/`、`Di/`、`Diagnostics/`、`Extension/`、`JobPack/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`Services/`、`Windows/`。`JobPack/` 只有 `JobPackCatalog`：目录 → 职业包 → 注册表。
+- **`Framework/`**：引擎层，14 个子目录——`Async/`、`Di/`、`Diagnostics/`、`Extension/`、`JobPack/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`OnlineData/`、`Services/`、`Windows/`。`JobPack/` 只有 `JobPackCatalog`：目录 → 职业包 → 注册表；`OnlineData/` 是后台在线资源中心，统一下载并缓存群攻名单、死刑名单、无敌/不可读条状态四份表。
 - **`Modules/`**：业务模块（`Home/`、`CombatRoutine/`、`TargetSelector/`）。目录不参与命名空间。
-- **Framework 不依赖模块命名空间**：边界测试在 `test/AEAssist4.CombatRoutine.Tests/Hosting/FrameworkModuleBoundaryTests.cs`。
+- **Framework 不依赖模块命名空间**：Framework 的代码不 `using` 模块命名空间，模块只经 `IModule` 契约接入。
 
 ## 三条接入路径
 

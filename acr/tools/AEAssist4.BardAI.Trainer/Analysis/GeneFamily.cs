@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </summary>
 internal enum GeneFamily : byte
 {
-    /// <summary>没有动作（贪心这一帧没出手，账本里记作 `idle`）。</summary>
+    /// <summary>没有动作（贪心这一帧没出手，ledger 里记作 `idle`）。</summary>
     None = 0,
 
     /// <summary>切歌（`BardActionTag.Song`）。</summary>

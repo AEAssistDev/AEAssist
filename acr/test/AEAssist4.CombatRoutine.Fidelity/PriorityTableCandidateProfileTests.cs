@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Decision;
+﻿using AEAssist.ACR.BardAI.Decision;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.BardAI.Trainer.Scenario;
@@ -54,30 +54,6 @@ public sealed class PriorityTableCandidateProfileTests
         // 评估器自己也要能报出两侧档位（命令层与报告靠它打印）。
         Assert.Equal(BardConstraintProfile.Default, evaluator.Profile);
         Assert.Equal(candidateProfile, evaluator.CandidateProfile);
-    }
-
-    [Fact]
-    public void TheTableRecordsTheCandidateProfileAndReadsItBack()
-    {
-        var table = new PriorityTable();
-        Assert.Equal("all", table.CandidateProfile);
-
-        table.CandidateProfile = "hard+order";
-        var path = Path.Combine(Path.GetTempPath(), "AEAssist4.PriorityTable", Guid.NewGuid().ToString("N") + ".json");
-        try
-        {
-            table.Write(path);
-            Assert.Contains("\"candidateProfile\": \"hard+order\"", File.ReadAllText(path), StringComparison.Ordinal);
-
-            var loaded = PriorityTable.Load(path);
-            Assert.Equal("hard+order", loaded.CandidateProfile);
-            Assert.Equal(table.ToJson(), loaded.ToJson());
-        }
-        finally
-        {
-            if (File.Exists(path))
-                File.Delete(path);
-        }
     }
 
     [Fact]

@@ -9,7 +9,7 @@
 
 ACR 是仓库和发布流程控制的同进程受信任内部 DLL，不是外部插件格式或安全沙箱。项目只引用 `AEAssist4.CombatRoutine.Contracts`，不得引用 Core。CustomUi tab 可引用 `Dalamud.Bindings.ImGui`；路线 B 下可引用 `Dalamud.dll`/`Lumina*.dll` 并通过 `ICombatRoutineHostAbilities.Services.Get<T>()` 获取宿主服务。DLL 必须包含唯一 `IRoutinePackage`；宿主只加载 `ACR/{目录名}/{目录名}.dll`，Contracts 与宿主共享的 Dalamud/Lumina 程序集复用宿主加载上下文，其他依赖从 package 目录私有解析。宿主不做 manifest、hash、签名、capability、程序集黑名单或敌意代码审查。
 
-`CombatFrame`、其中的借用集合和 callback context 只在直接 callback 返回前有效。需要历史数据时只复制必要标量，不能保存 frame、memory、context、delegate 或宿主对象。
+`CombatFrame`、其中的借用集合和 callback context 只在直接 callback 返回前有效。需要跨帧数据时只复制必要标量，不能保存 frame、memory、context、delegate 或宿主对象。
 
 ### 可选的群攻选敌建议
 
@@ -81,11 +81,11 @@ sequenceDiagram
 - **动作状态**：解析后的实际 id、是否解锁、是否可用、冷却是"还要多久能按"、充能、复唱组、咏唱时长、射程、目标兼容性。
 - **遭遇**：战斗、**战斗已持续毫秒**、倒计时、区域与内容、副本状态、天气、PvP、高难、**等级同步与同步后等级**、Boss 战/副本任务/深层迷宫、**是否在读图过渡**（宿主自己用它 gate 整条执行链，有了它你才能解释"这帧为什么没动作"）。
 - **职业量谱**（`frame.JobGauge`）：除青魔外的**每个战斗职业**都有一份，宿主读的是你当前职业那唯一一份。按种类取，写法是 `frame.JobGauge?.Dancer is { } gauge`（种类对不上就是 `null`，"缺事实"按规则不适用处理）。量谱给的是游戏原始事实——层数、计时、连击段、就绪标志；"够不够开爆发""该不该留"是 ACR 的决策，量谱里没有。
-  - **数量类**走 helper，不要自己数一遍：`FrameQuery.CodaCount`（尾声数）、`SenCount`（雪月花印数）、`BeastChakraCount`（兽形查克拉数）。
+  - **数量类**走 helper，不要自己数一遍：`FrameQuery.CodaCount`（尾声数）。雪月花印数与兽形查克拉数没有 helper，直接在对应量谱的具名槽上数。
   - 来源里的数组已经摊平成定长槽（武僧三个查克拉槽、占星三张卡槽、诗人三个尾声槽），所以"缺"就是 `None`，不是空集合。
   - **青魔没有量谱**：游戏侧就没有这个分区（不是"还没做"），它的技能槽是另一套 API。需要青魔状态就单开一条。
 
-**派生量走 helper，不要自己再算一遍**：`FrameQuery` 上是所有 ACR 共用的同一份实现——`HpPercent` / `MpPercent`（player / party member / entity 三组）、`HitboxDistanceYalms`（水平中心距扣掉双方 hitbox 半径，下限 0，与 `Geometry/` 的形状判定同口径）、`TryPartyEntity`（队友快照 → 实体快照）、`HasDispellableDebuff`（该对象身上有没有可被驱散的状态，不需要维护"每个副本要挡哪些状态 id"的表）、`CodaCount` / `SenCount` / `BeastChakraCount`（量谱里"数一数有几个"的那几个量）。百分比在最大值缺失或 ≤ 0 时报 `null` 而不是 `0`——`0` 会被读成"濒死"。
+**派生量走 helper，不要自己再算一遍**：`FrameQuery` 上是所有 ACR 共用的同一份实现——`HpPercent` / `MpPercent`（player / party member / entity 三组）、`HitboxDistanceYalms`（水平中心距扣掉双方 hitbox 半径，下限 0，与 `Geometry/` 的形状判定同口径）、`TryPartyEntity`（队友快照 → 实体快照）、`HasDispellableDebuff`（该对象身上有没有可被驱散的状态，不需要维护"每个副本要挡哪些状态 id"的表）、`CodaCount`（尾声种数）。百分比在最大值缺失或 ≤ 0 时报 `null` 而不是 `0`——`0` 会被读成"濒死"。
 
 **当前拿不到的**（契约在这些字段上写明"来源不提供"，别为它们写永远进不去的分支；需要就先扩契约，加法是安全的）：
 
@@ -120,7 +120,7 @@ Standard 是唯一作者 UI。package 通过 `RotationUi` 发布 `UiControl`、`
 
 键位在界面上是**角标**（缩写形态，`Ctrl+B` 画成 `C+B`），全称与操作提示走悬停 tooltip；角标与 `hotkey gate:` 诊断日志用同一个格式化函数，所以日志里读到的字符串与界面上看到的一致。
 
-**新增一条设置读取，就必须同步在 `RotationUi` 里声明该 key**，否则调用时会抛。
+**声明一条设置读取，就必须同步在 `RotationUi` 里声明该 key**，否则调用时会抛。
 
 ```csharp
 using AEAssist4.CombatRoutine.Contracts.Authoring;   // typed reader 扩展方法在这里

@@ -3,8 +3,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// M4 单步后悔值的判定规则：三条同时满足才算「需要精确解」。
-// 这里用文档里的真实读数做边界，防止判定又退回「只看最大值」。
+// 单步后悔值的判定规则：三条同时满足才算「需要精确解」。
+// 这里用文档里的真实读数做边界，防止判定退化成「只看最大值」。
 public class DeviationRulesTests
 {
     [Fact]
@@ -58,7 +58,7 @@ public class DeviationRulesTests
     [Fact]
     public void AllThreeRulesAreRequired()
     {
-        // apex-blast 改后：8 点、4/97 = 4.12%，跨集同向 ⇒ 规则①不过。
+        // apex-blast：8 点、4/97 = 4.12%，跨集同向 ⇒ 规则①不过。
         Assert.False(DeviationRules.NeedsSearch(8, 4, 97, crossSetSameSign: true));
         // dot-refresh：34 点、18/293 = 6.14%，跨集同向 ⇒ 三条全过。
         Assert.True(DeviationRules.NeedsSearch(34, 18, 293, crossSetSameSign: true));

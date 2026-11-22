@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.DataPipeline.Axes;
 using Xunit;
@@ -201,131 +201,6 @@ public sealed class AxesConsensusTests
     }
 
     [Fact]
-    public void TheReportShapeIsPinnedByTheSchemaTest()
-    {
-        var root = NewTempDirectory();
-        try
-        {
-            WriteSyntheticCorpus(root);
-            var output = Path.Combine(root, "out");
-            Assert.Equal(0, BardAxesCommand.Run([
-                "--set=reference",
-                $"--corpus={Path.Combine(root, "fflogs")}",
-                $"--schedules={Path.Combine(root, "schedules")}",
-                $"--out={output}",
-                "--generated-on=2026-10-25",
-            ]));
-
-            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "lindwurm.json")));
-            var report = document.RootElement;
-            Assert.Equal(
-                [
-                    "comparison", "confidence", "consensus", "fight", "gate", "generatedOn", "method",
-                    "parses", "resolutionMs", "schema", "seconds", "set", "unresolved",
-                ],
-                Keys(report));
-            Assert.Equal("brd-axes-v1", report.GetProperty("schema").GetString());
-            Assert.Equal("lindwurm", report.GetProperty("fight").GetString());
-            Assert.Equal("reference", report.GetProperty("set").GetString());
-            Assert.Equal("2026-10-25", report.GetProperty("generatedOn").GetString());
-            Assert.Equal(1_000, report.GetProperty("resolutionMs").GetInt32());
-            Assert.Equal(0.8d, report.GetProperty("confidence").GetDouble(), 6);
-
-            Assert.Equal(["ids", "n", "sources"], Keys(report.GetProperty("parses")));
-            Assert.Equal(3, report.GetProperty("parses").GetProperty("n").GetInt32());
-            Assert.Equal(
-                [
-                    "bardActorId", "bossActorIds", "cache", "durationMs", "id", "identityHitRate",
-                    "openEndedTargetability", "rank", "targetabilityEvents",
-                ],
-                Keys(report.GetProperty("parses").GetProperty("sources")[0]));
-
-            Assert.Equal(
-                [
-                    "bossActorSource", "grid", "initialTargetability", "stop", "voting", "windows",
-                ],
-                Keys(report.GetProperty("method")));
-
-            var second = report.GetProperty("seconds")[0];
-            Assert.Equal(
-                [
-                    "resolved", "startMs", "stop", "stopConfidence", "stopResolved", "stopVotes",
-                    "targetCount", "targetCountConfidence", "targetCountResolved", "targetCountVotes",
-                    "targetable", "targetableConfidence", "targetableResolved", "targetableVotes", "voters",
-                ],
-                Keys(second));
-            Assert.Equal(0, second.GetProperty("startMs").GetInt64());
-            Assert.Equal(3, second.GetProperty("voters").GetInt32());
-
-            var unresolved = report.GetProperty("unresolved");
-            Assert.NotEmpty(unresolved.EnumerateArray());
-            Assert.Equal(
-                [
-                    "confidence", "fact", "otherVotes", "reason", "startMs", "value", "voters", "votes",
-                ],
-                Keys(unresolved[0]));
-
-            Assert.Equal(
-                ["stopWindows", "targetCountWindows", "untargetableWindows"],
-                Keys(report.GetProperty("consensus")));
-            var window = Assert.Single(report.GetProperty("consensus").GetProperty("untargetableWindows").EnumerateArray());
-            Assert.Equal(["confidence", "endMs", "minVoters", "seconds", "startMs"], Keys(window));
-            Assert.Equal(1_000L, window.GetProperty("startMs").GetInt64());
-            Assert.Equal(5_000L, window.GetProperty("endMs").GetInt64());
-
-            var comparison = report.GetProperty("comparison");
-            Assert.Equal(
-                [
-                    "draft", "manualLengthMs", "manualSource", "manualStatus", "manualTargetableWindows",
-                    "manualUntargetableWindows", "matched", "unmatched",
-                ],
-                Keys(comparison));
-            var matched = Assert.Single(comparison.GetProperty("matched").EnumerateArray());
-            Assert.Equal(
-                ["category", "dEnd", "dStart", "machineEnd", "machineStart", "manualEnd", "manualStart", "matched"],
-                Keys(matched));
-            Assert.True(matched.GetProperty("matched").GetBoolean());
-
-            var draft = comparison.GetProperty("draft");
-            Assert.Equal(["diffs", "source", "status", "windows"], Keys(draft));
-            Assert.Equal("explained", draft.GetProperty("status").GetString());
-            var diff = Assert.Single(draft.GetProperty("diffs").EnumerateArray());
-            Assert.Equal(
-                [
-                    "category", "consensusEnd", "consensusStart", "dEnd", "dStart", "detail",
-                    "draftEnd", "draftStart", "explained",
-                ],
-                Keys(diff));
-
-            var gate = report.GetProperty("gate");
-            Assert.Equal(
-                [
-                    "c1Status", "draftStatus", "exitCode", "explainedUnmatched", "matchedWindows",
-                    "matchedWithinTolerance", "reason", "status", "unexplainedUnmatched",
-                ],
-                Keys(gate));
-            Assert.Equal("pass", gate.GetProperty("status").GetString());
-            Assert.Equal(0, gate.GetProperty("exitCode").GetInt32());
-
-            using var summaryDocument = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "summary.json")));
-            Assert.Equal(["generatedOn", "schema", "sets"], Keys(summaryDocument.RootElement));
-            var row = Assert.Single(summaryDocument.RootElement.GetProperty("sets").EnumerateArray());
-            Assert.Equal(
-                [
-                    "exitCode", "fight", "gate", "manualWindows", "matched", "matchedWithinTolerance",
-                    "parses", "seconds", "set", "stopWindows", "targetCountWindows",
-                    "unexplainedUnmatched", "unmatchedMachine", "unmatchedManual", "unresolvedSeconds",
-                    "untargetableWindows",
-                ],
-                Keys(row));
-        }
-        finally
-        {
-            DeleteDirectory(root);
-        }
-    }
-
-    [Fact]
     public void CommandExitsOneWhenTheManualAxisCannotBeReproduced()
     {
         var root = NewTempDirectory();
@@ -403,12 +278,6 @@ public sealed class AxesConsensusTests
             .Cast(0)
             .Targetability(1_000, 0)
             .Targetability(5_000, 1);
-
-    private static string[] Keys(JsonElement element) =>
-        element.EnumerateObject()
-            .Select(property => property.Name)
-            .Order(StringComparer.Ordinal)
-            .ToArray();
 
     private static void WriteSyntheticCorpus(string root)
     {

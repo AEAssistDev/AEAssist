@@ -16,8 +16,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <para>
 /// 钉的是接线而不是 spec 本身：spec 的建模值另由
 /// `SimulatedCombatWorldTests.TheSharedPotionSpecLocksBuffsAndRecastsPerTheHqModel` 钉住。
-/// 接线漏掉的失败形状是"训练世界里药水永远不可用 → 起手第 05 步永远 Skip"，与以前
-/// `WorldExecutionHost.Request` 写死 `Action` 种类的症状一模一样，而且同样不报错。
+/// 接线漏掉的失败形状是"训练世界里药水永远不可用 → 起手第 05 步永远 Skip"，与
+/// `WorldExecutionHost.Request` 写死 `Action` 种类时的症状一样，而且同样不报错。
 /// 提交种类用 `MemActionKind.Item`：那正是 `WorldExecutionHost.Request` 与生产
 /// `CombatRoutineService`（`CombatRoutineService.cs:726`）真实发出的值。
 /// </para>
@@ -48,7 +48,7 @@ public class TrainingWorldPotionWiringTests
         Assert.Equal(BardActionTable.BardPotionAnimationLockMs, world.AnimationLock);
         // 状态 49「强化药」挂在自己身上（×1.10 增伤由 `BardDamageModifiers` 那一行接管）。
         Assert.True(OwnsStatus(world, TrainingWorld.PartyMemberObjectId, BardActionTable.BardPotionStatusId));
-        // 复唱 270 秒（HQ 口径）——不再是 `ItemRecastMs` 的 30 秒占位约定。
+        // 复唱 270 秒（HQ 口径）——不是 `ItemRecastMs` 的 30 秒占位值。
         var state = world.ReadItemState(BardActionTable.BardPotionItemId);
         Assert.True(state.RecastActive);
         Assert.Equal(BardActionTable.BardPotionRecastMs, state.RecastTotalMs);

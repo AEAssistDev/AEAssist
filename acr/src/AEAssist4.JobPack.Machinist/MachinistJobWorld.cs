@@ -2,8 +2,8 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack.Machinist;
 
-// 机工的世界侧数据：动作表、药水与时间口径。模拟世界侧今天只有动作表与量谱模型，
-// 增伤/概率/威力缩放表都还是空表；有数据时在这里补。
+// 机工的世界侧数据：动作表、药水与时间口径。模拟世界侧目前只有动作表与量谱模型，
+// 增伤/概率/威力缩放表都是空表；有数据时在这里补。
 public sealed class MachinistJobWorld : IJobWorld
 {
     /// <summary>动作表。</summary>

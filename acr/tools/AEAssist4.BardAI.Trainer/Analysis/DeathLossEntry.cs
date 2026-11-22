@@ -8,7 +8,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <para>
 /// `Verdict` 在 `|Delta| ≤ 门槛` 时固定写 `within-noise`，不给建议；否则写
 /// `switch-to-&lt;alt&gt;` 或 `keep-&lt;chosen&gt;`。建议只映射到既有 gate 的位置
-/// （<paramref name="GateTarget"/>），不带任何参数值——本阶段不改默认值。
+/// （<paramref name="GateTarget"/>），不带任何参数值——不改默认值。
 /// </para>
 /// </summary>
 /// <param name="Category">决策类别。</param>

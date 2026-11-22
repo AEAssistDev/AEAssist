@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// S1 的口径门：证明「结算层缺口 G1」不能靠在 <c>TransitionReward</c> 里加存量项来补。
+/// 口径门：证明「结算层缺口」不能靠在 <c>TransitionReward</c> 里加存量项来补。
 ///
 /// <para>
 /// 世界收益口径是**分段结算**：动作改变的存量由后续区间的被动累积与后续动作的直伤兑现。

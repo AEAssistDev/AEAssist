@@ -119,8 +119,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 - **`songProc.checkIndex` 是探针自己的计数**：从它第一次看到这首歌算 1，切歌归零；它**不是** 3 秒边界号，
   边界号看 `boundaryIndex`（`songElapsed / 3000`；`songElapsed` 用 `45000 − SongRemainingMs`，与判定同一口径）。
   探针从第一次看到这首歌开始数，所以中途才开始记录的场次第一首歌会少算。**这几个数是相关性读数，不是机制合同**。
-  实战日志里曾出现相隔 123 ms 的两条 `songProc`（`songElapsed=2921` 与 `3044`）看似同一边界双记：
-  按量谱时钟它们是 2 869 与 3 047，分属相邻两个 3 秒窗，rep 也是 0→1→2 各 +1 一次。
+  相隔 123 ms 的两条 `songProc`（`songElapsed=2921` 与 `3044`）看着像同一个边界双记，但按量谱时钟它们是 2 869 与 3 047，分属相邻两个 3 秒窗，rep 也是 0→1→2 各 +1 一次——判双记要按 `boundaryIndex`，不能按墙钟差。
 - **`songProc.source` / `link.soulSource` 是"自上帧以来"的标签，不是严格同帧**：
   `ea` = 这期间用过九天连箭（3558），`trait` = 这期间用过别的**非 GCD** 动作，`natural` = 其余
   （包括"只有 GCD"的区间——GCD 只加灵魂之声、不产生诗心）。真机上提交与量谱变化常常差一帧，

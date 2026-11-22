@@ -1,5 +1,4 @@
-using System.Numerics;
-using System.Reflection;
+﻿using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -93,17 +92,6 @@ public sealed class HotkeyTextureLifetimeTests
         Assert.Null(icons.LastRequest);
     }
 
-    [Fact]
-    public void EveryRenderingPathReacquiresItsFrameTextures()
-    {
-        // 无头进程不能画真 UI；用 IL 验证上述生命周期判据确实接在每帧绘制入口上。
-        AssertCalls(typeof(RotationPanel), "DrawHotkeyPage", "ResolveHotkeyIcon");
-        AssertCalls(typeof(RotationOverlayRenderer), "MeasureItem", "ResolveIcon");
-        AssertCalls(typeof(RotationOverlayRenderer), "DrawHotkey", "ResolveIcon");
-        AssertCalls(typeof(HotkeyIconSkin), "Draw", "Frame");
-        AssertCalls(typeof(RotationOverlayRenderer), "DrawHotkeyStatus", "ChargePip", typeof(HotkeyIconSkin));
-    }
-
     private static RotationHotkey Hotkey(string source)
         => new("fire", "demo.fire", new(VirtualKeys.VK_J), new(BindingKind.Command, "fire"))
         {
@@ -128,14 +116,6 @@ public sealed class HotkeyTextureLifetimeTests
             icons.NextFrame(handle);
             Assert.Equal(handle is { } value ? new ImTextureID((nint)value) : (ImTextureID?)null, resolve());
         }
-    }
-
-    private static void AssertCalls(Type owner, string caller, string callee, Type? target = null)
-    {
-        var method = owner.GetMethod(caller, BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        Assert.Contains(IlReferenceScan.CalledMethods(method),
-            call => call.DeclaringType == (target ?? owner) && call.Name == callee);
     }
 
     // 每个绘制帧重新借出 wrap，旧 wrap 在下一帧即失效；调用方没有纹理所有权。

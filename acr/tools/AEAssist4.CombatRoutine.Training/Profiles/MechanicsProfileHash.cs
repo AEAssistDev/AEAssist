@@ -92,7 +92,7 @@ public static class MechanicsProfileHash
         builder.Append(",\"consumedStatuses\":");
         AppendConsumed(builder, spec.ConsumedStatuses);
         builder.Append(",\"consumeOnlyFirstAvailableStatus\":").Append(spec.ConsumeOnlyFirstAvailableStatus ? '1' : '0');
-        // 默认值省略，保留既有单体／圆形 profile 的哈希；新形状和范围状态必须参与机制身份。
+        // 默认值省略；省略与否本身参与机制身份，所以非默认的锥角与范围状态必须进哈希。
         if (spec.AoeConeHalfAngleRadians != 0)
         {
             builder.Append(",\"aoeConeHalfAngle\":");
@@ -137,9 +137,6 @@ public static class MechanicsProfileHash
         // `SimulatedAppliedStatus.Proc`（脚本路由标签）故意不进哈希：它只在声明了 `SimulatedProcScript`
         // 时改变路由，没有脚本时机制走 `ProcPermille` 的概率采样——profile 描述的是缺省口径。
         // 改缺省采样率照样会经 `ProcPermille` 进来。
-        // 字段从 `EveryNthUse`（"每第 N 次"的确定性节拍）换成 `ProcPermille`（真概率），
-        // `tableHash` 跟着变——这是真实的机制变更，不是哈希实现对不上。旧 profile
-        // 判"过期"是对的：它描述的世界已经不存在了。
         builder.Append('[');
         if (statuses is not null)
         {

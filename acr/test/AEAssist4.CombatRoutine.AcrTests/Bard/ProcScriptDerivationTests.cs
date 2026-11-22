@@ -164,10 +164,10 @@ public class ProcScriptDerivationTests
                 + $"ogcd={row.OgcdSubmitted}/{row.OgcdTotal} potency={row.TotalPotency:0}");
         }
 
-        // 门槛分两层：`GcdNorthStarGate`（99%）目前达不到——达不到时不许把
-        // 北极星门挪低，所以这里断言的是 `GcdRegressionFloor`（今天的实测 − 2 个点）：
+        // 门槛分两层：`GcdNorthStarGate`（99%）当前达不到——达不到时不许把
+        // 北极星门挪低，所以这里断言的是 `GcdRegressionFloor`（当前读数 − 2 个点）：
         // 跌破它说明推导器或重放宿主坏了，而不是"还差 oGCD 通道那一步"。
-        // 今天剩下的 GCD 丢弃分两类：
+        // 剩下的 GCD 丢弃分两类：
         //   * 爆破箭/共鸣箭/返场余音：前提是 2692/3862/3863，来自绝峰箭/纷乱箭/光明神的最终乐章，
         //     不是 `SimulatedProcScript` 的两个接缝；那几条上游 oGCD 又常被 oGCD 通道的队头阻塞丢掉；
         //   * 辉煌箭：GCD 通道被上面几类挡住 6 秒的级联里，30 秒的鹰眼过期，而推导脚本只在
@@ -181,7 +181,7 @@ public class ProcScriptDerivationTests
             + "plus the Refulgent cascade behind them.");
     }
 
-    /// <summary>GCD 通道要当"北极星"的门槛（目前达不到：oGCD 队头阻塞先挡着）。</summary>
+    /// <summary>GCD 通道要当"北极星"的门槛（达不到：oGCD 队头阻塞先挡着）。</summary>
     private const double GcdNorthStarGate = 0.99;
 
     /// <summary>回退线：实测 83.8%，跌两个点就说明推导器/重放宿主坏了。</summary>
@@ -220,23 +220,15 @@ public class ProcScriptDerivationTests
         }
 
         // 未认证重放基线（固定 seed 快照，事件驱动时间模型）：总发数 6 006、GCD 3 234、oGCD 2 705；
-        // 提交 5 336、GCD 提交 2 861、oGCD 提交 2 475；mean potency 68 574。
+        // 提交 5 349、GCD 提交 2 869、oGCD 提交 2 480；mean potency 68 782。
         // 调度侧的十个计数格与 DoT 结算解耦：宽限、时间轴声明的不可选中段、`RefreshOnly` 的
         // 结算延迟只改 DoT 跳伤害与 mean potency，不改任何一个动作的合法性、复唱或 proc 判定。
-        // 若这里哪天出现提交数变化，说明那条守卫漏进了别的判据，或动作目录的目标声明变了。
+        // 若这里出现提交数变化，说明那条守卫漏进了别的判据，或动作目录的目标声明变了。
+        //
+        // 求值点是"世界停点 + 100ms 决策栅格"，快照只在时间模型或数据源换代时重写；
+        // 十个计数格逐项精确锁死，换快照不等于放宽判据。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
-        // 这里是重放宿主在**新尺子**上的固定 seed 快照：求值点从"每 100ms 两帧"变成
-        // "世界停点 + 100ms 决策栅格"，于是有一发动作的落点从 delayed 变成 dropped、
-        // 总提交少 1（5 337 → 5 336），oGCD 提交少 1（2 476 → 2 475），mean potency 68 598 → 68 574。
-        // 这不是判据变化：这 10 个计数仍逐项精确锁死；改快照只在时间模型换尺子时发生。
-        // **2026-11-19 重基线**：`artifacts/fflogs/reference` 那一集在数据丢失后由
-        // `artifacts/fflogs-heldout/_work/rankings-104-raw.json` + `selection.json` 的 dev-report 名单
-        // 逐份重新取回并用 `data ingest` 重建（见 `acr/docs/ai-acr/workflow.md` 的"数据集丢了怎么重建"）。
-        // 重建行的 `actorTarget` 是有值的，而旧基准那一份没有这个字段 → 目标路由可用后多 13 发动作
-        // 合法（提交 5 336 → 5 349、GCD 提交 2 861 → 2 869、oGCD 提交 2 475 → 2 480、mean potency
-        // 68 574 → 68 782）。三个分母（总发数、GCD 总数、oGCD 总数）逐字不变，说明动作列表没变。
-        // 这不是判据变化：调度侧的十个计数格仍逐项精确锁死，换快照只发生在数据源换代时。
         Assert.Equal(5_349, rows.Sum(static row => row.Submitted));
         Assert.Equal(6_006, rows.Sum(static row => row.TotalActions));
         Assert.Equal(2_892, rows.Sum(static row => row.Delayed));

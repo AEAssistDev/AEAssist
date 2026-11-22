@@ -29,11 +29,11 @@ CombatRoutine 的声明、frame、历史、请求和诊断全部有界。固定�
 
 ## 帧的大小（不是容量，是每帧都要拷的体积）
 
-帧是一条固定体量的值：实测 `Unsafe.SizeOf<CombatFrame>()` = **1232 字节**，其中职业量谱载荷 `JobGaugePayload` 占 **440 字节**。它在每帧发布与每次回调视图刷新时各拷一次，不产生托管分配（`frame publisher` 档仍稳定 0.00 B/frame），但体量是实打实的成本。
+帧是一条固定体量的值：20 个职业的量谱全填进载荷时 `Unsafe.SizeOf<CombatFrame>()` = **1232 字节**（不含量谱本身 832），其中职业量谱载荷 `JobGaugePayload` 占 **440 字节**（不含量谱本身 40）。它在每帧发布与每次回调视图刷新时各拷一次，不产生托管分配（`frame publisher` 档仍稳定 0.00 B/frame），但体量是实打实的成本。
 
 量谱载荷是 440 字节而不是几十，因为它是**闭合联合**：一个职业一个可空槽位，一帧只填其中一个，其余全是 `null`。要压回几十字节只有写手工重叠的联合体（`[StructLayout(LayoutKind.Explicit)]`），代价是"读错职业的槽位会拿到另一个职业的位模式"从不可能变成可能，还要在契约里引入 `unsafe`；契约的价值正是"类型上不可能拿错"。
 
-`CombatFrameStaysWithinItsSizeBudget`（`test/AEAssist4.CombatRoutine.Tests/Contracts/ContractsAbiPhaseOneTests.cs`）钉着 1280 字节的上界。抬它需要一次明确的决定。
+`CombatFrameStaysWithinItsSizeBudget`（`test/AEAssist4.CombatRoutine.Tests/Contracts/ContractsAbiPhaseOneTests.cs:24`）钉着 **1344 字节**的上界，其中 40 字节留给目标选择挂上帧的两份借用分区（敌对列表快照、视线拒绝快照）。抬它需要一次明确的决定。
 
 ## 消费规则
 

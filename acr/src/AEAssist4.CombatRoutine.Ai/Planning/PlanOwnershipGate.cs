@@ -47,8 +47,7 @@ public static class PlanOwnershipGate
     /// 三档**全部算**。这一格刻意没有分支：把 <see cref="PlanConstraintOwnership.PlayerHeld"/>
     /// 排除在证据之外，就等于"玩家按住的动作造成的冲突不必报告"，而那句话是错的——
     /// 冲突是真的，只是解决方式不同（要么等玩家松手，要么报给他看）。
-    /// 这里用常量而不是省略，是因为"省略"与"算过并决定全部算"在代码上长得一样，
-    /// 而后来改的人无从分辨当初是哪一个。
+    /// 这里用常量而不是省略：两者在代码上长得一样，而之后改的人无从分辨当初写的是哪一种。
     /// </para>
     /// </summary>
     public static bool CountsAsInfeasibilityEvidence(PlanConstraintOwnership ownership) =>

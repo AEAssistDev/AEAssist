@@ -89,7 +89,7 @@ dotnet Output/Tools/DataPipeline/AEAssist4.CombatRoutine.DataPipeline.dll data b
 
 **2026-10-26 起本报告没有训练侧消费方。** 队友 buff 改回统一建模：世界对每一场、每个职业都用同一份
 `SimulatedPartySpec.Default`（每 120 秒的 `[5 s, 25 s)` 段把玩家伤害 ×1.15），不再按副本改写 `SupportStartMs`；
-`train --party-buffs` / `--party-buffs-quantile`、`PartyBuffPhaseSet` 与 `PartyBuffPhaseTests` 一并删除，
+`train --party-buffs` / `--party-buffs-quantile` 与 `PartyBuffPhaseSet` 一并删除，
 训练与评估因此只有一份相位（不存在"训练读分布、评测读固定值"的分叉）。本报告保留为**只读证据**：
 它记录真实 parse 里队友 buff 的起始时刻、时长与逐秒覆盖，供判断"5 秒固定窗"是否代表实际；决定的理由与
 观测到的分布见 [negative-results.md](../ai-acr/negative-results.md) §18。

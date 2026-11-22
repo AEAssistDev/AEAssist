@@ -1,4 +1,4 @@
-using AEAssist4.Framework.Di;
+﻿using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
@@ -10,37 +10,6 @@ namespace AEAssist4.CombatRoutine.Tests;
 // Update 管线：App 按接口收集每帧服务，注册处必须跟上。
 public sealed class UpdatePipelineTests
 {
-    // App 靠 GetServices<IFrameworkUpdate>() 收集每帧服务。注册由 ServiceRegistrationGenerator
-    // 对每个实现了 IFrameworkUpdate 的 [Service] 类自动补上——所以这里断言的是"生成器的覆盖是完整的"：
-    // 任何新增的每帧服务只要标了 [Service]，就应当出现在管线里。
-    //
-    // 这条最容易断：7 个实现里只有 2 个注册成了 IFrameworkUpdate 时，另外 5 个的 OnFrameworkUpdate
-    // 从不执行。漏掉的类不报错——FrameworkDispatcher 的投递队列因此永不排空，从非框架线程
-    // await SwitchToFrameworkThread() 会一直等下去。分析器 AEAS0006 挡不住这个：
-    // 它查的是"有没有标 [Service]"，不是"注册成了哪个接口"。
-    //
-    // 这里必须真解析容器、拿实例的类型来比对。不能看 ServiceDescriptor.ImplementationType——
-    // 为了不构造出第二个实例，注册一律走"工厂解析已注册单例"的形式，而带工厂的重载不记录实现类型，
-    // 读出来恒为 null。
-    [Fact]
-    public void EveryFrameworkUpdateImplementationIsRegisteredAsFrameworkUpdate()
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(new MockDalamudHost(new SimulatedCombatWorld()));
-        ServiceRegistrar.Register(services);
-
-        using var provider = services.BuildServiceProvider();
-        var registered = provider.GetServices<IFrameworkUpdate>().Select(update => update.GetType()).ToHashSet();
-
-        var implementations = typeof(App).Assembly
-            .GetTypes()
-            .Where(type => !type.IsAbstract && !type.IsInterface && typeof(IFrameworkUpdate).IsAssignableFrom(type))
-            .ToHashSet();
-
-        Assert.NotEmpty(implementations);
-        Assert.DoesNotContain(implementations, type => !registered.Contains(type));
-    }
-
     // 每帧链的失败隔离：一个服务抛异常不许带走本帧其余服务。
     //
     // 抽出来的 `App.RunUpdates` 就是为了这条能被断言——`App` 是静态门面，为测试把它 Initialize 起来

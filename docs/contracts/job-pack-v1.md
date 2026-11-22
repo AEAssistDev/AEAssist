@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答"职业内容外部化之后，宿主与职业包之间那份 ABI 长什么样"——包放在哪、宿主怎么装载、`IJobPack` / `IJobWorld` / `IJobClient` 的每个成员谁在消费、哪些状态不许跨帧、哪一步失败时宿主退到什么程度。读者是写职业包的人、改宿主职业接缝的人、排查"包在目录里但量谱/诊断行为空"的人。不回答诗人与机工的具体数值与选招策略（见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md) 与 `acr/docs/ai-acr/`），也不回答 ACR 包的作者面、回调协议与规划内核（见 `docs/contracts/planner-v1.md`、`src/AEAssist4.CombatRoutine.Contracts/AGENTS.md`）。
 
-> 状态：**P3 冻结，P4 修订，P5 收尾**。P0–P2 已经把两个职业的世界数据、量谱、事实与诊断行搬进职业包，宿主不再认识具体职业；P4 修掉独立审查报的阻断项（包程序集在进程里两份且 dll 被锁、单目录热重载不重扫包、非诗人 `gauge` 行消失、`test/AEAssist4.Simulation` 写死诗人、ABI 面没有快照），并把诗人专属的 `WORLD` 行 token 从 ABI 搬回包里的 `BardProbeLines`，再给 `JobPack.Contracts` 补了公开面基线；P5 修掉终审报的两条阻断（`SetPlayer` 换职业不重建量谱模型、合成包自报种类与模型不一致且注册表不复位），并把「已知例外」补成现实。本文件是那条边界在 P5 的现状快照，不是对未来的承诺。改 `IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` 的签名等于改 ABI：同一次改动必须带上两个包、`test/AEAssist4.HostTestKit/TestJobPack.cs`、`test/AEAssist4.CombatRoutine.Tests/JobPackContractsSurface.txt` 与本文。
+> 状态：**现行 ABI**。两个职业的世界数据、量谱、事实与诊断行都住在职业包里，宿主不认识具体职业。本文件是这条边界的现状描述。改 `IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` 的签名等于改 ABI：同一次改动必须带上两个包、`test/AEAssist4.HostTestKit/TestJobPack.cs` 与本文。
 
 # 落点与身份
 
@@ -37,7 +37,7 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 | `Id`（`:10`） | 包的自述 id，字符串 | 宿主运行期读一处：`JobPackCatalog` 的成功日志（`loaded <Id> (<文件>)`，`JobPackCatalog.cs:71`）。注册表按 `Job`/`GaugeKind` 建索引，不用它；它给包作者、日志与排查用 |
 | `Job`（`:13`） | 这个包服务哪个 `JobId` | 注册表主键（`JobPackRegistry.cs:14`），`For(JobId)` 查它（`JobPackRegistry.cs:25`）；`JobGaugeMapping.cs:46` 与 `WorldProbe.cs:610` 按玩家职业取包 |
 | `GaugeKind`（`:16`） | 这个包的量谱属于哪个 `JobGaugeKind` | 注册表次键（`JobPackRegistry.cs:14`），`ForGauge` 查它（`JobPackRegistry.cs:34`）；`PlayerStatsDebugStateProvider.cs:51`、`CombatFramePublisher.cs:77`、`TimelineConditionEvaluator.cs:225` 都按帧里的量谱种类查 |
-| `FactsHash`（`:19`） | 职业事实内容的指纹（SHA-256，64 个十六进制字符） | **宿主运行期不校验**。消费者是保真门禁 `acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:110` 与训练器的机制 profile（`acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileManifest.cs:95` 传入期望哈希，不匹配就抛） |
+| `FactsHash`（`:19`） | 职业事实内容的指纹（SHA-256，64 个十六进制字符） | **宿主运行期不校验**。消费者是保真门禁 `acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:21` 与训练器的机制 profile（`acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileManifest.cs:95` 传入期望哈希，不匹配就抛） |
 | `World`（`:22`） | 世界侧知识：动作表、量谱规则、时间口径 | `test/AEAssist4.Simulation` 的装配方、模拟器场景控制器（见下一节） |
 | `Client`（`:25`） | 真机侧知识：读量谱、钳位上界、探针、时间轴字段、统计面板字段 | 框架层：`JobGaugeMapping.cs:46`、`WorldProbe.cs:622`、`PlayerStatsDebugStateProvider.cs:53`、`TimelineConditionEvaluator.cs:226`、`CombatFramePublisher.cs:348` |
 
@@ -115,12 +115,12 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 
 ## `WORLD` 行
 
-`WORLD` 行的**骨架只有一份**：`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:18` 里的职业中立原语（行首、`Field`/`Tri`/`Window`、`AppendStatuses`/`AppendActionState`/`AppendCharges`、只写种类的 `AppendGauge`）。宿主与职业包都用它拼骨架，谁都不许自己发明分隔符。职业段的字段名归职业包：诗人的 `songProc`/`muse`/`link` token 在 `acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`，`gauge` 字段段在 `BardProbeTracker.EmitGauge`；契约里**不再出现任何诗人字段名**（P4 从 `JobProbeLines` 搬走）。
+`WORLD` 行的**骨架只有一份**：`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:18` 里的职业中立原语（行首、`Field`/`Tri`/`Window`、`AppendStatuses`/`AppendActionState`/`AppendCharges`、只写种类的 `AppendGauge`）。宿主与职业包都用它拼骨架，谁都不许自己发明分隔符。职业段的字段名归职业包：诗人的 `songProc`/`muse`/`link` token 在 `acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`，`gauge` 字段段在 `BardProbeTracker.EmitGauge`；契约里不出现任何诗人字段名。
 
 - 行首由 `JobProbeLines.Begin`（`JobProbeLines.cs:24`）写成 `WORLD <kind> | t=<ms>`。
 - `gauge` 行**分两段**，界线是"职业知识归包、种类归宿主"：
   - 种类那一段归宿主：`JobProbeLines.AppendGauge`（`JobProbeLines.cs:97`）只写 `gauge=<Kind>`（没有载荷时 `gauge=none`），**不认识任何职业字段**。
-  - `WorldProbe` 在**首帧或 `JobGaugeKind` 变化**时用 `WorldProbeLines.Begin`/`AppendGauge`/`Emit` 打一行仅含种类的 `gauge`（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:631` 的 `EmitGaugeKindLine`）。包缺席时也照打——这是 P2 之前的行为，P2 一度把它丢给包 tracker，机工的 `default: return` 让非诗人整行消失。
+  - `WorldProbe` 在**首帧或 `JobGaugeKind` 变化**时用 `WorldProbeLines.Begin`/`AppendGauge`/`Emit` 打一行仅含种类的 `gauge`（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:631` 的 `EmitGaugeKindLine`）。包缺席时也照打——种类是宿主知识，不能交给包 tracker 决定；交给 tracker 的职业会让没有该字段的职业整行消失。
   - 职业字段那一段归包：诗人的 `song/last/remain/soul/rep/codas` 由 `BardProbeTracker.EmitGauge`（`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:141`）在种类之后追加。
   - 同一帧只有一行：tracker 先写了 `gauge` 通道，宿主就不再补（`WorldProbe.cs:640` 看 `_trackerEmittedGauge`，`WorldProbe.cs:659` 由 sink 置位）。诗人因此逐字保持原样，非诗人拿到"首帧 + 每次换种类"各一行。
 - 职业行由包里的 tracker 写：`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:14`、`acr/src/AEAssist4.JobPack.Machinist/MachinistProbeTracker.cs:14`。宿主 `WorldProbe` 只负责组装上下文、调 `Observe`、把 `Append` 收到的整行交给日志（`WorldProbe.cs:664` 的 `EmitTrackerLine`）。
@@ -135,7 +135,7 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 | JSON | 解析结果 | 语义 |
 |---|---|---|
 | `{"type":"jobGauge","fact":"<字段名>","op":"AtLeast","value":1}` | `TimelineJobGaugeCondition`（`src/AEAssist4/Modules/CombatRoutine/Timeline/TimelineConditions.cs:158`） | `fact` 是不透明字段名，直接交给当前量谱种类对应的包去读（`TimelineConditionEvaluator.cs:226`）。没有包、载荷缺失或包读不到 → `Unknown` |
-| `{"type":"bardGauge","fact":"SoulVoice","op":"AtLeast","value":80}` | `TimelineBardGaugeCondition`（解析在 `TimelineJsonReader.cs:151`） | **冻结的遗留别名**：`fact` 是五个枚举值之一，求值时映射到同一条职业量谱路径 |
+| `{"type":"bardGauge","fact":"SoulVoice","op":"AtLeast","value":80}` | `TimelineBardGaugeCondition`（解析在 `TimelineJsonReader.cs:151`） | **兼容别名（不再扩展）**：`fact` 是五个枚举值之一，求值时映射到同一条职业量谱路径 |
 
 解析器的注释把这条边界写死了：`jobGauge` 的字段不在宿主侧枚举化，"加一个职业不需要改宿主"（`src/AEAssist4/Modules/CombatRoutine/Timeline/TimelineJsonReader.cs:152`）。JSON 的完整 schema 见 [combat-routine-timeline-format.md](../combat-routine-timeline-format.md)。
 
@@ -187,19 +187,19 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 
 # 契约稳定性
 
-`src/AEAssist4.JobPack.Contracts/` **有公开面快照，仍然没有 ABI 版本号**：`test/AEAssist4.CombatRoutine.Tests/JobPackContractsSurface.txt` 是它的反射快照，由 `Contracts/JobPackContractsSurfaceTests.cs` 钉住——与 `ContractsSurface.txt` 钉 `AEAssist4.CombatRoutine.Contracts` 是同一套做法、同一个工程、同一种 `-explicit` 重生成入口（命令写在 `test/AEAssist4.CombatRoutine.Tests/AGENTS.md` 的「重生成契约面基线」）。快照管"公开面有没有变"（类型、成员、签名、常量值），不管语义；语义还是靠下面三件事：
+`src/AEAssist4.JobPack.Contracts/` **没有公开面快照，也没有 ABI 版本号**：兼容性靠共享源码与编译期、本文件，以及两个包与宿主在同一次改动里同步改。改 `IJobWorld` / `IJobClient` 的成员是**破坏性变更**，签名对不上就编译不过；语义还是靠下面三件事：
 
 1. **共享源码 + 编译期**：宿主与两个包引用同一个工程，签名对不上就编译不过；包以 `Private=false` 引用，运行期复用宿主那份程序集，类型身份唯一。
 2. **同一份骨架**：`JobProbeLines` 与 `JobProbeContext` 在契约里，宿主与包不可能各自发明一套分隔符与行首；`JobProbeLines` 只放职业中立的原语，职业段（字段名、来源标签、行内顺序）归包——诗人在 `BardProbeLines` + `BardProbeTracker.EmitGauge`。所以"加一条职业诊断行"不需要改 ABI，只有"改行首/改未知值的写法"才要。
-3. **跨包一致性门禁**：`acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:110` 要求每个包对外的 `FactsHash` 等于它自己事实内容算出来的值；`Contracts/JobPackRegistryTests.cs` 与 `Contracts/JobPackCatalogTests.cs` 钉注册与重扫语义。
+3. **跨包一致性门禁**：`acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:21` 要求每个包对外的 `FactsHash` 等于它自己事实内容算出来的值；`Contracts/JobPackRegistryTests.cs` 与 `Contracts/JobPackCatalogTests.cs` 钉注册与重扫语义。
 
-代价是明确的：改 `IJobWorld`/`IJobClient` 的成员是**破坏性变更**，没有版本协商，两个包、`test/AEAssist4.HostTestKit/TestJobPack.cs` 与那份快照必须同批改。快照的作用是先把差异摆出来——"只改一边"会在普通测试里立刻红，而不是等到运行期才发现包与宿主对不上。
+代价是明确的：改 `IJobWorld`/`IJobClient` 的成员是**破坏性变更**，没有版本协商，两个包与 `test/AEAssist4.HostTestKit/TestJobPack.cs` 必须同批改；漏改哪一边都在编译期直接报错，不会拖到运行期才发现包与宿主对不上。
 
-`JobPackRegistry.All` 已删：全仓（含测试）除定义外零消费者。枚举"注册表里现在有哪些包"不是 ABI 要保证的能力——注册表是 last-wins 的查询索引，不是清单；包在不在看目录与 `[JobPack] loaded` 日志，真要列就从磁盘扫。
+`JobPackRegistry` 只做 last-wins 的查询索引，不是包清单：包在不在看目录与 `[JobPack] loaded` 日志，真要列举就从磁盘扫。
 
 # 已知例外
 
-这条边界上还剩七处"宿主或 Simulation 侧仍带具体职业"的地方，都是本轮有意留下的。每处都写了怎么改，不要只留一句"以后再说"。
+这条边界上有七处"宿主或 Simulation 侧仍带具体职业"的地方。每处都写了怎么改，不要只留一句"以后再说"。
 
 判据要分清两件事：**可执行判断**（"如果是诗人就……"、按 `JobGaugeKind` 分支、职业专属数值常量）是违规；**按字段名转发**（`SimulatedCombatWorld` 上那几个 `SoulVoice`/`Repertoire` 属性，实现只有一行 `TryReadGaugeField`，世界不知道谁在读）不算判断，但它把职业词汇留在了世界侧，所以列进例外而不是当成干净的。
 
@@ -210,11 +210,11 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 - 为什么不改：`SimulatedPlayer.Default` 被直接点名 11 处（宿主测试 5、ACR 测试 6），但 `new SimulatedCombatWorld()` 有 115 处（宿主 29、ACR 86）靠它隐式起手——默认玩家换成中立职业，这 100+ 个用例的世界就都没有诗人量谱，凡是读歌/诗心/灵魂之声的断言要逐个改成显式 `SetPlayer`。改动面不是一个默认值，是半个测试面的语义前提。
 - 怎么改：把 `Default` 换成中立职业（例如 `JobId.Gladiator`），再把依赖诗人数值的用例改成在夹具里显式 `SetPlayer` 一个诗人；两半（`test/` 与 `acr/test/`）要同批改，先数调用点再动手。
 
-## `test/AEAssist4.Simulator` 的诗人场景是发布门禁的验收夹具（P4 明确不迁）
+## `test/AEAssist4.Simulator` 的诗人场景是发布门禁的验收夹具
 
 `test/AEAssist4.Simulator/DalamudMock/BardScenarioController.cs` 及其驱动的 `--ai-run` / `--combat-run` 是**验收夹具**：`--ai-run` 那行六阶段读数逐字进发布判据。它按"诗人这一个职业"写死（技能 id、状态 id、场景轴），因为门禁要钉的是一条完整的真实战斗，而不是通用场景框架。
 
-- 怎么改：把它降级成"通用场景控制器 + 每职业一份场景数据"，诗人那份搬进 `acr/src/AEAssist4.JobPack.Bard`（世界数据面已经在 `IJobWorld` 里，缺的是 Dalamud mock 这一侧的驱动）；代价是 `--ai-run` 的读数要重新定基线，Simulator 也会第一次出现"按 `JobPackRegistry` 选场景"的分支。那是独立重构（P2 已把它列为不迁项），不是补丁。
+- 怎么改：把它降级成"通用场景控制器 + 每职业一份场景数据"，诗人那份搬进 `acr/src/AEAssist4.JobPack.Bard`（世界数据面已经在 `IJobWorld` 里，缺的是 Dalamud mock 这一侧的驱动）；代价是 `--ai-run` 的读数要重新定基线，Simulator 也会第一次出现"按 `JobPackRegistry` 选场景"的分支。那是独立重构，不是补丁。
 
 ## `PotionItemResolver` 的 job→主属性表是 Core 的游戏数据兜底
 
@@ -227,14 +227,14 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 `src/AEAssist4.JobPack.Contracts/SimulatedGaugeField.cs` 里那组 id（`ActiveSong`、`SoulVoice`、`Repertoire`、`MuseStacks`…）**不是**按职业切的：它是"模拟世界的一份量谱模型能暴露哪些槽位"的集合，任何职业的量谱模型都可以声明其中几个；诗人用 `ActiveSong`/`SoulVoice`/`Repertoire`/`Muse*`，机工用另一组。
 
 - 何时要加：只有**新增量谱种类**才需要往里加 id，新增包职业不需要。加一个是改契约，要走上面的 ABI 流程（两个包、`TestJobPack`、快照）。
-- 代价（为什么不改字符串键）：换成字符串键能去掉"加一个槽位要改契约"，但会同时改写 `SimulatedGaugeField` 的相等性与哈希、所有规则表/条件表的字面量、`TryReadGaugeField` 的调用点与 `JobGaugeModel` 的字段身份——那是另一个工程量，P4 明确不碰枚举设计。
+- 代价（为什么不改字符串键）：换成字符串键能去掉"加一个槽位要改契约"，但会同时改写 `SimulatedGaugeField` 的相等性与哈希、所有规则表/条件表的字面量、`TryReadGaugeField` 的调用点与 `JobGaugeModel` 的字段身份——那是另一个工程量，不在这一层做。
 
 ## `SimulatedGaugeField` 的职业工厂与中文显示名留在 ABI 里
 
-`src/AEAssist4.JobPack.Contracts/SimulatedGaugeField.cs:14-66` 有一批 `SimulatedGaugeField.ActiveSong(...)`、`.SoulVoice(...)`、`.Heat(...)` 这样的工厂，外加中文显示名（`:11`/`:65` 用 `#pragma warning disable AEAS0001` 豁免"字面量不许含中文"那条）。两个职业包的动作表直接引用它们（`BardActionTable.cs:210`、`MachinistActionSpecs.cs:10`），所以它们不能只是 id——规则表要能写"这条动作把 `SoulVoice` 加 5"。
+`src/AEAssist4.JobPack.Contracts/SimulatedGaugeField.cs:14-66` 有一批 `SimulatedGaugeField.ActiveSong(...)`、`.SoulVoice(...)`、`.Heat(...)` 这样的工厂，外加中文显示名（`:11`/`:65` 用 `#pragma warning disable AEAS0001` 豁免"字面量不许含中文"那条）。两个职业包的动作表直接引用它们（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:210`、`acr/src/AEAssist4.JobPack.Machinist/MachinistActionSpecs.cs:10`），所以它们不能只是 id——规则表要能写"这条动作把 `SoulVoice` 加 5"。
 
 - 为什么留着：字段身份与"人怎么读它"是同一件事的两面，拆开会让 70 多个规则字面量各写一遍显示名；而且这层已经在 ABI 里，动它等于动全部包的规则表。
-- 怎么改：把工厂与显示名从 ABI 挪进包（每个包一份 `BardGaugeFields`），ABI 只留 `SimulatedGaugeFieldId` 枚举与裸 `SimulatedGaugeField` 构造。代价是规则表字面量全改一遍，且"同一个字段在两个包里显示名不同"会变成允许的——那正是要避免的（诊断行与训练脚本按名字解析）。所以这条大概率一直留着。
+- 怎么改：把工厂与显示名从 ABI 挪进包（每个包一份私有字段工厂），ABI 只留 `SimulatedGaugeFieldId` 枚举与裸 `SimulatedGaugeField` 构造。代价是规则表字面量全改一遍，且"同一个字段在两个包里显示名不同"会变成允许的——那正是要避免的（诊断行与训练脚本按名字解析）。所以这条一直留着。
 
 ## `JobGaugeModel.SongProcCount` 是中立抽象里的职业钩子
 

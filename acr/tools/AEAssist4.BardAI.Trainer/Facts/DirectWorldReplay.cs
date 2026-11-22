@@ -20,7 +20,7 @@ public static class DirectWorldReplay
 {
     /// <summary>
     /// 被拒之后最多等多久再投一次。这个值同时是"晚到的执行还算不算这一发"的上界：
-    /// 超过它的同动作投递是后来另起的一发，不是被推后的这一发。对账表按它给迟到定性，
+    /// 超过它的同动作投递算另起的一发，不是被推后的这一发。对账表按它给迟到定性，
     /// 所以两处必须同源——否则 89 秒后的一次同动作施法会被算成"这一发晚了 89 秒"。
     /// </summary>
     public const long RequeueLimitMs = 500;
@@ -152,7 +152,7 @@ public static class DirectWorldReplay
             var index = pending.FindIndex(item => item.ActionId == fire.ActionId);
             if (index < 0)
             {
-                // 世界放出的一发必须有一条对应的请求记录；对不上说明ledger身错了，不能猜一个补上。
+                // 世界放出的一发必须有一条对应的请求记录；对不上说明 ledger 本身错了，不能猜一个补上。
                 continue;
             }
 
@@ -176,7 +176,7 @@ public static class DirectWorldReplay
     ///
     /// <para>
     /// 与"世界动作表里根本没这个 id"分开：前者是我们做出的取舍，后者是表没对齐。两者都记
-    /// `skipped`、都留在 cast 分母里，但报告里的原因串不同——否则将来有人看到"跳过 6 发"
+    /// `skipped`、都留在 cast 分母里，但报告里的原因串不同——否则看到"跳过 6 发"
     /// 会以为缺口是漏配，然后花时间去加一个决定过不要的动作。
     /// </para>
     /// </summary>
@@ -230,7 +230,7 @@ public static class DirectWorldReplay
     /// 世界就会拿 Deep Blue 的可选中区间去裁决落在 Red Hot 上的施法，两边的账同时错。
     /// </para>
     /// <para>
-    /// 没有声明目标、或没有 actor↔gameID 证据时原样返回，行为与以前逐位一致。
+    /// 没有声明目标、或没有 actor↔gameID 证据时原样返回，目标表不动。
     /// </para>
     /// <para>
     /// `internal` 而不是 `private`：场景闭环的尺子（`ScenarioLandscape`）要在报告里回答"这条轴的

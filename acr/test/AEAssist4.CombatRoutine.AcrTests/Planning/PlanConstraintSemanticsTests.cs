@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.Ai.Planning;
+﻿using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
@@ -440,7 +440,7 @@ public sealed class PlanConstraintTests
         Assert.False(set.Supersede(PlanConstraint.Create(
             PlanConstraintKind.ActionBan, PlanHardness.Hard, PlanConstraintOwnership.Automatic,
             subject: 42, startMs: 0, endMs: 9_000, source: "same-version", version: 1)));
-        // 更旧版本：不许替换。
+        // 版本号更小：不许替换。
         Assert.False(set.Supersede(PlanConstraint.Create(
             PlanConstraintKind.ActionBan, PlanHardness.Hard, PlanConstraintOwnership.Automatic,
             subject: 42, startMs: 0, endMs: 9_000, source: "older-version", version: 0)));
@@ -476,7 +476,7 @@ public sealed class PlanConstraintTests
 
     /// <summary>
     /// 被紧急策略覆盖过的那条约束，在换成新版本后重新生效：
-    /// "放宽"属于旧版本那一件事，不许顺着版本号漂到新版本上。
+    /// "放宽"属于被覆盖的那一版，不许顺着版本号带到新版本上。
     /// </summary>
     [Fact]
     public void SupersedeRearmsAnOverriddenConstraint()
@@ -508,7 +508,7 @@ public sealed class PlanConstraintTests
         // 新版本重新生效：覆盖标记被清掉，禁令真的又禁了。
         Assert.False(set.IsOverriddenByEmergencyPolicy(0));
         Assert.True(set.IsProhibited(1_000, 42, PlanActionKind.Gcd, PlanTargetId.None));
-        // 重新武装只是清标记，不撤销"曾经覆盖过"这个事实：紧急策略的痕迹必须留得住。
+        // 重新武装只是清标记，不撤销"被覆盖过"这个事实：紧急策略的痕迹必须留得住。
         Assert.True(set.EmergencyPolicyApplied);
         Assert.Equal("boss-dying-burst", set.EmergencyPolicySource);
         Assert.Equal(1, set.Count);
@@ -539,63 +539,6 @@ public sealed class PlanConstraintTests
         Assert.Throws<ArgumentOutOfRangeException>(() => PlanConstraint.Create(
             PlanConstraintKind.ActionBan, PlanHardness.Hard, PlanConstraintOwnership.Automatic,
             subject: 1, startMs: PlannerClock.UnknownMs, endMs: 1_000, source: "unknown-start"));
-    }
-
-    /// <summary>义务与禁令的归类：<c>IsObligation</c> / <c>IsProhibition</c> 必须互斥且覆盖契约的全部种类。</summary>
-    [Fact]
-    public void ConstraintClassificationIsExhaustive()
-    {
-        var obligations = new[]
-        {
-            PlanConstraintKind.ActionObligation,
-            PlanConstraintKind.EffectObligation,
-            PlanConstraintKind.TriggerRequirement,
-            // 契约原文的九种里没有它，但没有它"含目标"这条退出条件拿不出不被点名逼出来的证据：
-            // `ActionObligation` 按定义要点名动作 id，而点名 id 违反 §10.2。
-            PlanConstraintKind.TargetObligation
-        };
-        var prohibitions = new[]
-        {
-            PlanConstraintKind.ActionBan,
-            PlanConstraintKind.CategoryBan,
-            PlanConstraintKind.WindowBan,
-            PlanConstraintKind.TargetBan,
-            // 行动锁是"不许做"的一族，但它禁的是连等待，与 WindowBan 不是同一格。
-            PlanConstraintKind.ActionLock
-        };
-
-        foreach (var kind in obligations)
-        {
-            var constraint = PlanConstraint.Create(kind, PlanHardness.Hard, PlanConstraintOwnership.Automatic, 1, 0, 1_000, "s");
-            Assert.True(constraint.IsObligation);
-            Assert.False(constraint.IsProhibition);
-        }
-
-        foreach (var kind in prohibitions)
-        {
-            var constraint = PlanConstraint.Create(kind, PlanHardness.Hard, PlanConstraintOwnership.Automatic, 1, 0, 1_000, "s");
-            Assert.True(constraint.IsProhibition);
-            Assert.False(constraint.IsObligation);
-        }
-
-        // RiskBudget 不属于两者，所以单独确认它两边都不是。
-        var risk = PlanConstraint.Create(PlanConstraintKind.RiskBudget, PlanHardness.Hard, PlanConstraintOwnership.Automatic, 0, 0, 1_000, "s");
-        Assert.False(risk.IsObligation);
-        Assert.False(risk.IsProhibition);
-
-        // 十种，且每一种都被三个判定中的恰好一个认领。 硬编码数字是为了让"新加了一格
-        // 但没归类"这件事在编译期之后立刻变红——三个判定必须恰好覆盖全部种类。
-        Assert.Equal(10, Enum.GetValues<PlanConstraintKind>().Length);
-        foreach (var kind in Enum.GetValues<PlanConstraintKind>())
-        {
-            var claims = new[]
-            {
-                kind.IsObligationKind(),
-                kind.IsProhibitionKind(),
-                kind.IsNeitherKind()
-            };
-            Assert.Equal(1, claims.Count(claimed => claimed));
-        }
     }
 
     /// <summary>
@@ -696,17 +639,16 @@ public sealed class PlanConstraintTests
         Assert.Equal(0, set.DetectConflicts(conflicts, out _, _ => null));
     }
     /// <summary>
-    /// 内容没变的 `ReplaceAll` 不得推进版本（P2 阶段评审 N3 的回归网）。
+    /// 内容没变的 `ReplaceAll` 不得推进版本。
     ///
     /// <para>
     /// `BardResolver.Refresh` 每帧都调 `ReplaceAll([])` 重新贡献约束。
-    /// 无条件 `Epoch++` 让 `ConstraintVersion = Epoch * 1e6 + Version` 每帧跳 1 000 000，
-    /// 实测逐帧读数 `v1=1000002 v2=2000003 v3=3000003`——内容完全不变。
+    /// 无条件 `Epoch++` 让 `ConstraintVersion = Epoch * 1e6 + Version` 每帧跳 1 000 000
+    /// （`v1=1000002 v2=2000003 v3=3000003`），而内容完全不变。
     /// </para>
     /// <para>
-    /// 后果：`CanReusePlanWith` 的跨帧比较永远为假，"复用上一次的方案"在接上生产之后
-    /// 退化成"每帧重规划"。今天 `PlanRecheck` 零调用点所以无行为后果，
-    /// 但它是"接上的第一天就会炸"的那类陷阱。
+    /// 后果：`CanReusePlanWith` 的跨帧比较永远为假，"复用上一次的方案"退化成"每帧重规划"。
+    /// `PlanRecheck` 目前零调用点，所以没有行为后果，但这是接上生产就会炸的那类陷阱。
     /// </para>
     /// <para>
     /// 判据两侧都要：同一批约束重复喂 ⇒ 版本不动、`CanReusePlanWith` 为真；

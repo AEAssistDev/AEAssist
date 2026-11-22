@@ -71,8 +71,7 @@ public sealed class MemApiDuty : IMemApiDuty
         };
     }
 
-    // 兜底只数 `IPartyList.Length`（**不含自己**，见 `IPartyList.Length` 的语义：它是"你还有几个队员"）。
-    // `DutyMembersNumber()` 今天没有调用点。
+    // 兜底只数 `IPartyList.Length`（**不含自己**：它表示"你还有几个队员"）。
     private int PartyCountFallback()
     {
         var count = _partyList.Length;
@@ -81,9 +80,10 @@ public sealed class MemApiDuty : IMemApiDuty
 
     public unsafe byte? LevelSyncLevel()
     {
-        // 这个 `gameMain == null` 分支今天**不可达**：`GameMain.Instance()` 取不到时直接抛
+        // 这个 `gameMain == null` 分支**不可达**：`GameMain.Instance()` 取不到时直接抛
         // `InvalidOperationException`，不会返回 null（判据与死分支说明见
-        // `MemApi/AGENTS.md` 的"Instance() 的两种读不到"一节）。别因为测不到就删掉它。
+        // `MemApi/AGENTS.md` 的"Instance() 的两种读不到"一节）。测试覆盖不到它，但移除等于把
+        // 真机的"取不到"变成解引用。
         var gameMain = FFXIVClientStructs.FFXIV.Client.Game.GameMain.Instance();
         if (gameMain == null) return null;
         var currentContentID = gameMain->CurrentContentFinderConditionId;
@@ -95,7 +95,7 @@ public sealed class MemApiDuty : IMemApiDuty
 
     public unsafe uint GetCurrentTerritoryId()
     {
-        // `gameMain != null` 这一半今天不可达，同 `LevelSyncLevel` 的说明。
+        // `gameMain != null` 这一半不可达，同 `LevelSyncLevel` 的说明。
         var gameMain = FFXIVClientStructs.FFXIV.Client.Game.GameMain.Instance();
         if (gameMain != null && gameMain->CurrentTerritoryTypeId != 0)
             return gameMain->CurrentTerritoryTypeId;
@@ -105,7 +105,7 @@ public sealed class MemApiDuty : IMemApiDuty
 
     // 天气读不到时返回 0（乐观值），因为签名是不可空 byte；改签名会牵动 EncounterSnapshot.WeatherId。
     // 不能改成抛——一次天气读取失败不该带走整帧。
-    // 该 env != null 分支今天不可达（EnvManager.Instance() 抛而不返回 null，见 MemApi/AGENTS.md 的"Instance() 的两种读不到"一节）。
+    // 该 `env != null` 分支不可达（`EnvManager.Instance()` 抛而不返回 null，见 MemApi/AGENTS.md 的"Instance() 的两种读不到"一节）。
     public unsafe byte GetWeatherId()
     {
         var env = FFXIVClientStructs.FFXIV.Client.Graphics.Environment.EnvManager.Instance();

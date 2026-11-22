@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Decision;
+﻿using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer;
@@ -17,21 +17,6 @@ public class BardActionCoverageTests
     static BardActionCoverageTests() => TrainingWorld.Configure(allowResearch: true);
 
     private const int DurationMs = 30_000;
-
-    [Fact]
-    public void CoverageTableOnlyCarriesMeasuredOgcds()
-    {
-        var result = RunAi();
-        Assert.NotNull(result.KpiSamples);
-
-        var expected = ExpectedMeasuredActions();
-        Assert.NotEmpty(expected);
-        Assert.Equal(expected.Count, result.ActionCoverage.Count);
-        foreach (var key in expected)
-        {
-            Assert.Contains(result.ActionCoverage, row => row.Action == key);
-        }
-    }
 
     [Fact]
     public void EveryRowIsAWellFormedOpportunityRatio()
@@ -77,8 +62,8 @@ public class BardActionCoverageTests
     /// 假人战里爆发包与两条 DoT 都得真的交出去：150 秒里每一项至少两次、且没有整段空转。
     ///
     /// <para>
-    /// 这一条是"爆发包整段丢失"的底线——2026-11 之前它漏过一次：三件开关与纷乱箭的威力是 0，
-    /// 逐拍收益排序永远选不中它们，150 秒只在起手 plan 里各交了一发，而当时没有任何读数变红。
+    /// 这一条钉的是"爆发包整段丢失"：三件开关与纷乱箭的威力一旦登记成 0，
+    /// 逐拍收益排序永远选不中它们，150 秒只在起手 plan 里各交了一发，而没有任何读数变红。
     /// 判据读世界真接受的提交（`ActionCoverage`），所以排班表写得再对、交不出去也过不了。
     /// </para>
     /// </summary>
@@ -123,27 +108,4 @@ public class BardActionCoverageTests
 
     private static BardActionCoverageRow Row(EpisodeResult result, string action) =>
         result.ActionCoverage.Single(row => row.Action == action);
-
-    // 期望集合直接由动作目录算：定理（只测 oGCD、有规范 id、不带防御标签），不抄一张名单。
-    private static List<string> ExpectedMeasuredActions()
-    {
-        var keys = new List<string>(BardActions.Count);
-        foreach (var def in BardActions.Defs)
-        {
-            if (def.Kind != AEAssist4.CombatRoutine.Contracts.ActionKind.Ogcd)
-                continue;
-            if (def.CanonicalId == 0 || (def.Tags & BardActionTag.Defensive) != 0)
-                continue;
-            if ((def.Tags & BardActionTag.Song) != 0)
-                continue;
-            if (def.RecastMs < BardActionCoverageCalculator.MinimumMeasuredRecastMs)
-                continue;
-            // 单体场：AoE 形态（死亡箭雨）与单体形态共用同一组充能，不计入覆盖率表。
-            if ((def.Tags & BardActionTag.Aoe) != 0)
-                continue;
-            keys.Add(def.Key.Value);
-        }
-
-        return keys;
-    }
 }

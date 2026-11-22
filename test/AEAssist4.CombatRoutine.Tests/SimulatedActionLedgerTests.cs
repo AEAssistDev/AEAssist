@@ -8,7 +8,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 动作使用账相关测试（量谱与 120 秒推演变更 Task 6）。
+// 世界侧的"哪些动作被成功提交过"账：`--combat-run` 的验收要读它。
 //
 // 这份账在世界侧的理由是它随战斗变化：`--combat-run` 要读"本场推演里哪些动作被成功提交过"，
 // 而模拟器不得持有会随战斗变化的状态（`test/AEAssist4.Simulator/AGENTS.md` 的约定 6）。

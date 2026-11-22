@@ -77,7 +77,7 @@ public abstract class JobGaugeModel
 
     /// <summary>
     /// 下一条"每 3 秒一次"判定的绝对时刻；没有歌/不会再判定时返回 <see cref="long.MaxValue"/>。
-    /// 事件驱动用它在判定边界停一次（旧实现只在固定步进里顺带算，边界可能落在一步中间）。
+    /// 事件驱动用它在判定边界停一次，不必靠固定步进顺带算到。
     /// </summary>
     public virtual long NextProcAtMs(long nowMs) => long.MaxValue;
 

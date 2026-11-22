@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// R0.1/R0.2 的冻结清单：合成语料上的行身份、已知性、候选缓存选择、报告级分组与划分、
+/// top-20 清单的合成语料门禁：行身份、已知性、候选缓存选择、报告级分组与划分、
 /// 排除原因、边界与确定性。只写临时目录，不读仓库里的真实缓存。
 /// </summary>
 public sealed class Top20AuditTests
@@ -55,7 +55,7 @@ public sealed class Top20AuditTests
             Assert.Contains("target-lifecycles", row.Environment.Missing);
             Assert.Equal(64, row.Environment.Hash.Length);
 
-            // R1.3：证据分栏。合成语料里没有 targetabilityupdate、没有队友 applybuff、
+            // 证据分栏：合成语料里没有 targetabilityupdate、没有队友 applybuff、
             // 没有物品使用，所以世界侧只剩 fightStart/durationMs/bossActorId 与 prepull 来源。
             Assert.Equal(Top20Knownness.Known, row.Environment.WorldFacts.FightStart.Knownness);
             Assert.Equal("1000", row.Environment.WorldFacts.FightStart.Value);

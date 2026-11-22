@@ -6,11 +6,9 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 // 诗人 actor 的自动识别：**两种站点形状**必须都认，且永远不猜。
 //
-// 存在的理由是一个真缺陷（2026-11-19）：`ResolveBardActor` 只按 `subType == "Player"` 筛人，
-// 再按 `gameID == 23` 认职业。国服报告的 `subType` 是**职业名**（`Bard` / `Summoner` …），
-// `type` 才是 `Player`，于是国服报告在不传 `--actor` 的路径上恒报
+// 国服报告的 `subType` 是**职业名**（`Bard` / `Summoner` …），`type` 才是 `Player`；
+// 国际服的 `subType` 就是 `Player`。只认 `subType == "Player"` 会在国服报告上报
 // `Cannot pick the bard actor automatically (0 match job 23)`，而报错里那句 `Players:` 还是空的。
-// 症状是"必须手工查每个报告的 actor id"，代价是恢复参考集时 60 份报告要逐份补参数。
 //
 // 这里钉三件事：国服形状能认、国际服形状仍能认、两个诗人仍然拒绝猜。
 public sealed class FflogsBardActorPickerTests

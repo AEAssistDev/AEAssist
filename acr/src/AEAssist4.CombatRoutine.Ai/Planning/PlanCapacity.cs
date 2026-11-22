@@ -21,33 +21,15 @@ public static class PlanCapacity
     /// <para>
     /// **这个数字必须装得下事实表里的全部不同组键**，否则 <see cref="PlannerState"/> 的初始化
     /// 会少写几个组——而"少写一个组"的症状是那条动作在推演里**没有冷却**，可以连打，
-    /// 且不会有任何断言变红（容量窄到 12 格时装不下诗人的 22 个键，就会静默丢 10 个，
-    /// 其中包括 1 秒复唱的 Perfect Pitch）。
+    /// 且不会有任何断言变红。
     /// </para>
     /// <para>
-    /// 24 = 诗人今天的 22 个键（GCD 组 57、Bloodletter 组 9、以及 20 个
-    /// <c>100 + 动作 id</c> 的独占组）留 2 格余量；门禁测试
-    /// <c>EveryRecastGroupInTheFactTableIsRepresentable</c> 在事实表新增组键而这里没跟上时会红。
-    /// </para>
-    /// <para>
-    /// 每格 <see cref="PlanRecastSlot"/> 32 字节，24 格 = 768 字节，比 12 格多花 384 字节。
-    /// 状态里另有动作提交计数表（40 格 × 8 字节 = 320）、一个量谱字段（+24）与义务表（8 格 × 40 = 320）；
-    /// 这些一起仍须落在 <see cref="StateByteBudget"/> 之内，新增字段前先跑字节预算用例。
-    /// </para>
-    ///
-    /// <para>
-    /// **那 768 字节由 `PlanStatusSlot` 的字段排布给出，不是降容量换来的**：`PlanStatusSlot` 按
-    /// "语义分组"排字段（`uint | long | byte | ulong | bool | stamp | snapshot`），72 字节里有 16 字节
-    /// 是纯对齐填充。这个槽位在状态里出现 48 次（自身 16 + 8 目标 × 每目标 4），所以只重排字段
-    /// （小字段凑满 8 字节、大结构放最后）就把它压到 56 字节，48 × 16 = 768 全部落回预算。
-    /// **判据不是"猜对齐"，是 `PlannerStatePurityTests.StateStaysWithinByteBudget` 的实测读数**——
-    /// 以后再往状态里加字段，先跑那条用例看数字，不要按"加了几个 int 就是 +多少字节"推。
-    /// </para>
-    ///
-    /// <para>
-    /// **义务表那一格是 40 而不是 32 字节**：`TargetObligation` 需要 `RequiredCount` 与
-    /// `Progress` 两个 `int`（累计语义），8 格因此从 256 涨到 320。改数字时要重新量，
-    /// 不要按"加两个 int 就是 +8"推——结构体对齐把 32 抬到了 40。
+    /// 24 = 诗人的 22 个键（GCD 组 57、Bloodletter 组 9、以及 20 个
+    /// <c>100 + 动作 id</c> 的独占组）留 2 格余量；事实表新增组键时
+    /// 这里必须同步跟上。
+    /// 每格 <see cref="PlanRecastSlot"/> 32 字节，24 格 = 768 字节，与状态里其余几张表一起
+    /// 落在 <see cref="StateByteBudget"/> 之内——判据是实测的
+    /// <c>Unsafe.SizeOf&lt;PlannerState&gt;()</c> 读数，不是按字段数推出来的。
     /// </para>
     /// </summary>
     public const int RecastGroups = 24;
@@ -118,7 +100,7 @@ public static class PlanCapacity
     /// <para>
     /// 8 = "一个窗口里同时欠着几件事"的合理上界（防击退 + 减伤覆盖 + 一次指定动作 + 一次触发）。
     /// 每格 <see cref="PlanObligationSlot"/> **40** 字节，8 格 = 320 字节。
-    /// 新增字段前先跑 `PlannerStatePurityTests.StateStaysWithinByteBudget` 看占用，别按字段数推。
+    /// 新增字段前先实测 `PlannerState` 的字节占用，别按字段数推。
     /// </para>
     /// <para>
     /// 超容量时 <see cref="PlannerState.TryAddObligation"/> **返回 false**（不抛）：
@@ -146,7 +128,7 @@ public static class PlanCapacity
     /// 而 AoE 只关心"有几个、离多远"，不关心第 9 个是谁。
     /// </para>
     /// <para>
-    /// 槽位**按最大血量降序**排（见 <c>BardPlannerBridge</c> 的投影），所以前两个位置就是
+    /// 槽位**按最大血量降序**排（见 <c>BardPlannerBridge</c> 的投影），因此最前两个位置就是
     /// 副本的"主目标 / 副目标"，第 3 位起是 AoE 群体。排序是稳定的：血量相同时按
     /// <c>ObjectId</c> 升序定序（<see cref="PlanTargetId.LifecycleOrdinal"/> 用于槽内身份排序），
     /// 保证确定性定序，避免同一帧两次投影给出不同下标。
@@ -204,14 +186,11 @@ public static class PlanCapacity
     /// 一个定点问题写成了"每帧复制一张大表"，每决策分配门禁会先撞在这里。
     /// <para>
     /// <see cref="PlannerState"/> 现值 **7024 字节**（85.74%：距 90% 线 7372 还有 348、距 95% 线 7782 还有 758）。
-    /// 重排 <see cref="PlanStatusSlot"/> 字段顺序、消掉对齐填充后，从 7760（94.73%、余量 22）降到 6992，
-    /// 再加 `NextBurstInMs`（一个 `long`，因对齐把填充从 8 撑到 40）落到现值，
-    /// **没有降任何一维容量**（详见 <see cref="RecastGroups"/> 的说明）。
     /// </para>
     /// <para>
-    /// 字节预算与余量只在此处统一维护，任何新增字段必须先跑
-    /// `PlannerStatePurityTests.StateStaysWithinByteBudget`（它实测 `Unsafe.SizeOf&lt;PlannerState&gt;()`）。
-    /// **判据是那条用例的读数，不是本注释里的数字**——注释会落后于结构体，用例不会。
+    /// 字节预算与余量只在此处统一维护，任何新增字段都必须实测
+    /// `Unsafe.SizeOf&lt;PlannerState&gt;()` 的占用。
+    /// **判据是实测读数，不是本注释里的数字**——注释会落后于结构体，实测不会。
     /// </para>
     /// </summary>
     public const int StateByteBudget = 8 * 1024;

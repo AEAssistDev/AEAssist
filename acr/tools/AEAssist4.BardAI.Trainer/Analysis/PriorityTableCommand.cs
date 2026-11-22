@@ -122,7 +122,7 @@ internal static class PriorityTableCommand
             options.HoldMoves,
             line => Console.WriteLine(line)).Run(start);
 
-        // 表里记的是「这张表在哪个候选侧档位下学出来的」：起点若是旧表（或空表）会带着缺省档，
+        // 表里记的是「这张表在哪个候选侧档位下学出来的」：起点若是没有这个字段的表（或空表）会带着缺省档，
         // 所以在这里按本次参数覆盖一次——报告与 JSON 才能自证这一次跑的是宽域还是生产档。
         search.Table.CandidateProfile = options.CandidateProfile.ToString();
 
@@ -274,7 +274,7 @@ internal static class PriorityTableCommand
             SelfPlayJudge.JudgeHardSet(observations));
     }
 
-    // G2 在 S3 报告里的口径：决策逐位相同时记 skip（同一串决策的实际伤害当然相同，判它零信息）；
+    // G2 在本报告里的口径：决策逐位相同时记 skip（同一串决策的实际伤害当然相同，判它零信息）；
     // 决策真的有分歧时才要求 "median ΔDamage > 0 且不与 Δ期望伤害反号"。
     private static PriorityDamageGate JudgeDamage(PrioritySetEval readings)
     {

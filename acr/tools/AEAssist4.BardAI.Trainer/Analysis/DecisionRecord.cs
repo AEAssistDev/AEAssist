@@ -9,7 +9,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <para>
 /// <see cref="LaneIndex"/> 是**车道内**的 <see cref="IPolicyProvider.TrySelect"/> 调用计数，
 /// 只数「候选域非空」的调用（空域调用不是决策，宿主在 GCD 未就绪时也会问一次）。
-/// 它不是时刻：偏离一旦改变轨迹，时刻会漂移，序号在偏离点之前不会。录制策略与强制策略按同一个口径计数，
+/// 它不是时刻：偏离一旦改变轨迹，时刻会跟着变，序号在偏离点之前不会。录制策略与强制策略按同一个口径计数，
 /// 重放时才能命中同一个点。
 /// </para>
 /// <para>

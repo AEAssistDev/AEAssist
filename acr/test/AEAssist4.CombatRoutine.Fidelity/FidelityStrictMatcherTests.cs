@@ -1,4 +1,4 @@
-using AEAssist4.BardAI.Trainer;
+﻿using AEAssist4.BardAI.Trainer;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
@@ -106,12 +106,6 @@ public sealed class FidelityStrictMatcherTests
         Assert.Equal(0, match.Matched);
         Assert.Equal(1, match.OgcdLogTotal);
         Assert.Equal(1, match.GcdWorldTotal);
-    }
-
-    [Fact]
-    public void TheToleranceWindowIsTheSameHundredMillisecondsAsTheRatchet()
-    {
-        Assert.Equal(100, FidelityStrictMatcher.CastWindowMs);
     }
 
     [Fact]

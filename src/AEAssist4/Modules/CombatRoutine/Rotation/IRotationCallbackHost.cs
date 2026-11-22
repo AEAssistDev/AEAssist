@@ -22,7 +22,7 @@ public readonly record struct LifecycleNoticeResult(
 }
 
 // 调度器消费的宿主侧 rotation 回调面（internal facade，仅 Core 与测试可见）。
-// 生产实现是 PackageRotationProxy（delegate-first v6）。这不是对外 ABI——ACR 作者只实现 IRoutinePackage + Rotation。
+// 生产实现是 `PackageRotationProxy`。这不是对外 ABI——ACR 作者只实现 IRoutinePackage + Rotation。
 // 除 identity 成员外的行为成员一律提供安全默认实现，便于测试/基准最小化 fake。
 //
 // **`OnEnter`/`OnExit` 的契约是"不抛，用返回值报失败"**：作者的异常在 `PackageInvocationRegistry.Invoke`
@@ -82,16 +82,14 @@ public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
     /// **一次提交在真正发出去之前被拒**：作者能观测到失败事实。
     ///
     /// <para>
-    /// 它补的是一个具体的缺口（`ResolverSubmissionFailureIsObservable`）：
-    /// 以前只有 `DecisionSource.Plan` 的失败会反馈给激活中的 plan
-    /// （<c>CombatScheduler</c> 的 <c>_plan.ActivePlan?.Fail(...)</c>），
-    /// 而 **resolver 来源的提交**（也就是 AI 包绝大部分动作）被 <c>ValidateLive</c>
-    /// 挡回时，作者**拿不到任何回调**——失败在那个方向上完全不可见。
+    /// `DecisionSource.Plan` 的失败会直接回灌激活中的 plan（<c>CombatScheduler</c> 的
+    /// <c>_plan.ActivePlan?.Fail(...)</c>）；**resolver 来源的提交**（AI 包绝大部分动作）
+    /// 被 <c>ValidateLive</c> 挡回时没有那条回路，作者只能靠这个回调才知道。
     /// </para>
     /// <para>
-    /// <b>它与 <see cref="OnExecutionEvent"/> 不是一件事</b>：那条边说的是"已经提交出去了，
-    /// 后来有个执行事件"，而这条说的是"**从来没提交出去**"。后者若没有任何观测面，
-    /// 于是"我以为打了、其实被宿主挡了"在读数上与"打了但没命中"完全同形。
+    /// <b>它与 <see cref="OnExecutionEvent"/> 不是一件事</b>：那条边说的是已经提交出去了、
+    /// 随后有过一个执行事件；这条说的是**从来没提交出去**。没有这个观测面时，
+    /// "我以为打了、其实被宿主挡了"在读数上与"打了但没命中"完全同形。
     /// </para>
     /// <para>
     /// 默认空实现：既有包不改也照常工作。它是**只读通知**，作者不能在里改决策

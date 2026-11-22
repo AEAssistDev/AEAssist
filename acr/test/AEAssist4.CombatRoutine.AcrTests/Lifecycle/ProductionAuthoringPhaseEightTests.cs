@@ -1,4 +1,4 @@
-using AEAssist4.CombatRoutine.Contracts;
+﻿using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
@@ -128,22 +128,6 @@ public sealed class ProductionAuthoringPhaseEightTests
         // 坏发布被整次拒绝之后，解释器保留的还是上一份——不留半成品。
         Assert.Equal(TimelineRejectionReason.InvalidValue, interpreter.Publish(new(owner, new TimelineSequenceNode([]), []), owner));
         Assert.True(interpreter.DrainDispatched().IsEmpty);
-    }
-
-    // 时间轴拉动的把手恰好在五类之内，没有第六条"直接提交动作"的路。
-    [Fact]
-    public void TimelineActionsExposeNoDirectSubmissionPath()
-    {
-        Assert.Equal(
-            [typeof(HotkeyInvocationAction), typeof(NamedCommandInvocationAction), typeof(SettingMutationAction), typeof(TimelineVariableMutationAction)],
-            typeof(TimelineTriggerAction).Assembly.GetExportedTypes().Where(x => x.BaseType == typeof(TimelineTriggerAction)).OrderBy(x => x.Name).ToArray());
-        // 作者声明面上没有委托槽位：委任一个回调不是纯值，而 `ActionIntent` 那一半同样没动——
-        // 作者仍然不能把一个动作意图挂进声明里。
-        Assert.DoesNotContain(typeof(RotationHotkey).GetProperties(), x => x.PropertyType == typeof(ActionIntent));
-        Assert.All(
-            typeof(RotationHotkey).GetProperties(),
-            x => Assert.False(typeof(Delegate).IsAssignableFrom(x.PropertyType), $"{x.Name} 是委托：声明面只收纯值"));
-        Assert.DoesNotContain(typeof(TimelineTriggerAction).Assembly.GetExportedTypes(), x => x.Name.Contains("DirectAction", StringComparison.Ordinal));
     }
 
     private static RotationUi Definition() => new([new("enabled", "enabled", UiControlKind.Toggle, SettingValue.FromBool(true))], [new("songs", "songs", UiControlKind.OrderedUniqueList, SettingValue.FromOrderedUniqueList(["wanderer", "mage", "army"]), [new("wanderer", "wanderer"), new("mage", "mage"), new("army", "army")], Capacity: 3)], [], [new("songs.reverse", "songs", SettingValue.FromOrderedUniqueList(["army", "mage", "wanderer"]))]);

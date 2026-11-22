@@ -5,11 +5,11 @@ using AEAssist4.BardAI.Trainer.Search;
 namespace AEAssist4.BardAI.Trainer.Genome;
 
 /// <summary>
-/// 基因组：design §4 那六行策略数据，一维一条地摊平成「可搜索 / 待接线」两张账。
+/// 基因组：六项策略数据一维一条地摊平，分成「可搜索 / 未接线」两份清单。
 ///
 /// <para>
 /// <see cref="Default"/> 的每个可搜索维都从 <see cref="PolicyAssembly.Default"/> 里读回来
-/// （<see cref="SearchPoint.TryRead"/>），所以「基因组的今天」不可能与生产装配漂移——生产值改了，
+/// （<see cref="SearchPoint.TryRead"/>），所以「基因组的今天」不可能与生产装配对不上——生产值改了，
 /// 这里跟着改，不需要第二份手抄常量。
 /// </para>
 /// <para>
@@ -35,7 +35,7 @@ internal sealed class StrategyGenome
         Genes = genes;
     }
 
-    /// <summary>今天的基因组：六项基因、可搜索维取生产值、待接线维取生产行为。</summary>
+    /// <summary>今天的基因组：六项基因、可搜索维取生产值、未接线维取生产行为。</summary>
     public static StrategyGenome Default { get; } = Build(PolicyAssembly.Default);
 
     /// <summary>六项基因，顺序同 <see cref="StrategyGeneKind"/>。</summary>
@@ -58,7 +58,7 @@ internal sealed class StrategyGenome
         SearchKnobs.All.Where(k => SearchableDimensions.Any(d => d.Knob == k)).ToArray();
 
     /// <summary>
-    /// 维度账目：声明 / 可搜 / 待接线 / 离散与整数区间各几维 / 离散组合总数 / 联合空间大小。
+    /// 维度账目：声明 / 可搜 / 未接线 / 离散与整数区间各几维 / 离散组合总数 / 联合空间大小。
     ///
     /// <para>
     /// <c>discretePoints</c> 只乘有显式取值表的维；整数区间维（爆发窗头偏移，[0,3]）按每维 4 档再乘进
@@ -121,7 +121,7 @@ internal sealed class StrategyGenome
         return builder.ToString().TrimEnd();
     }
 
-    /// <summary>按给定装配现造一份基因组：可搜索维的「今天值」从装配读，待接线维与装配无关。</summary>
+    /// <summary>按给定装配现造一份基因组：可搜索维的「今天值」从装配读，未接线维与装配无关。</summary>
     /// <param name="assembly">读值的策略装配（生产默认或回放出来的 champion）。</param>
     public static StrategyGenome Build(PolicyAssembly assembly)
     {

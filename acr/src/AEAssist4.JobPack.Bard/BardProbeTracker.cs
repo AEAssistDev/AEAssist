@@ -4,13 +4,13 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.JobPack.Bard;
 
-// 诗人 WORLD 探针：把宿主以前硬编码在 `WorldProbe` 里的量谱联动行搬进包。
+// 诗人 WORLD 探针：量谱联动行（`songProc` / `muse` / `link`）在这里生成。
 //
 // 跨帧比较必须**按探针实例**保存：同一个进程里可能同时有多个 `WorldProbe`（真机、训练、模拟），
 // 若把上一帧的歌/诗心放进 `BardJobPack` 或 `BardJobClient`，两个探针会互相污染；包类型本身因此保持无状态。
 //
 // 行的骨架走 ABI 的 `JobProbeLines`（`Begin`/`Field`/`AppendGauge`/`AppendCharges`/`AppendStatuses` 这些职业中立原语），
-// 诗人专属的字段名与来源标签走本包的 `BardProbeLines`——P4 把诗人 token 从 ABI 搬了出来，契约里不再有职业字段。
+// 诗人专属的字段名与来源标签走本包的 `BardProbeLines`——契约里不再有职业字段。
 public sealed class BardProbeTracker : IJobProbeTracker
 {
     // 九天连箭。只用于给 `songProc.source` 归因：同帧出现这一发就是 `ea`。
@@ -55,7 +55,7 @@ public sealed class BardProbeTracker : IJobProbeTracker
         switch (context.Trigger)
         {
             case JobProbeTrigger.Use:
-                // 失败提交不进入 `_lastUsed*`：旧探针也只在成功时 `Remember`，否则诗心归因会把失败的那一发算进去。
+                // 失败提交不进入 `_lastUsed*`：否则诗心归因会把失败的那一发算进去。
                 if (context.Success)
                     Remember(context.Intent, context.ActualId, context.NowMs);
                 return;
@@ -156,9 +156,9 @@ public sealed class BardProbeTracker : IJobProbeTracker
     // 一次诗心判定：前后读数 + 同帧动作归因。真机用它回答"一首歌 14 还是 15 次"与"灵魂之声 +5 跟谁走"。
     //
     // **`songElapsed`/`boundaryIndex` 必须与 3 秒边界用同一个时钟。** 边界由量谱自己的剩余时间推
-    // （`45 秒 − songRemain`），探针的帧时刻会快/慢一帧（真机日志里差 50 ms 量级）。之前用帧时刻算
-    // `songElapsed`，于是相邻两个边界的两条读数（2921 与 3044，相隔 123 ms）看起来像同一条判定写了两遍。
-    // 现在两条各自带着不同的 `boundaryIndex`，读日志的人一眼能分辨。
+    // （`45 秒 − songRemain`），探针的帧时刻会快/慢一帧（真机日志里差 50 ms 量级）。用帧时刻算
+    // `songElapsed`，相邻两个边界的两条读数（2921 与 3044，相隔 123 ms）就会看起来像同一条判定写了两遍，
+    // 而带上各自不同的 `boundaryIndex` 之后，读日志的人一眼能分辨。
     private void EmitSongProc(IJobProbeSink sink, long now, in BardGauge bard, byte previousRepertoire, byte previousSoul)
     {
         var songElapsed = Math.Clamp(

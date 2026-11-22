@@ -9,7 +9,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// T10 的**兜底损失归因**（不是 regret）：在 T9 的死亡网格上逐格跑一遍带恢复门的 `BardPolicy`
+/// **兜底损失归因**（不是 regret）：在死亡网格上逐格跑一遍带恢复门的 `BardPolicy`
 /// 与同轴无死亡孪生，按 `(决策类别 × 相位桶 × 分支)` 汇总 `lossVsTwin`，给出 top 条目的改判清单。
 ///
 /// <para>
@@ -253,7 +253,7 @@ internal sealed class DeathLossExperiment
         return delta > 0d ? $"switch-to-{alternative}" : $"keep-{chosen}";
     }
 
-    // 建议只映射到既有 gate 的位置，不写任何参数值：本阶段不改默认值。
+    // 建议只映射到既有 gate 的位置，不写任何参数值：不改默认值。
     private static string GateTarget(string category) => category switch
     {
         BurstCategory => "BardRecoveryController.CollectHeldBurstSwitches / BardRecoveryBurstHold "

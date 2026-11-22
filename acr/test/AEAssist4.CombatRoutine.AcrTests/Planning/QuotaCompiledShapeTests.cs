@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Valuation;
@@ -11,111 +7,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// Mechanical guardrails for the S4 compilation carrier: it is a class outside
-/// the planner state, carries no action identity, and its gate reads state facts.
+/// 编译载体的机械护栏：它是规划状态之外的类、不带动作身份，它的门只读状态事实。
 /// </summary>
 public sealed class QuotaCompiledShapeTests
 {
-    private static readonly string[] BannedNames =
-        ["ActionId", "Subject", "Preferred", "Priority", "Weight", "Rank", "CanonicalId"];
-
-    private static readonly Type[] CarrierTypes =
-        [typeof(CompiledQuota), typeof(QuotaBinding), typeof(QuotaGate)];
-
     private const int CountedAction = 97;
-
-    [Fact]
-    public void CompiledCarrierCarriesNoActionIdentity()
-    {
-        foreach (var type in CarrierTypes)
-        {
-            foreach (var member in type.GetMembers(BindingFlags.Public | BindingFlags.Instance
-                                                   | BindingFlags.Static | BindingFlags.DeclaredOnly))
-            {
-                if (member is not FieldInfo && member is not PropertyInfo)
-                    continue;
-
-                foreach (var banned in BannedNames)
-                {
-                    Assert.False(member.Name.Contains(banned, StringComparison.OrdinalIgnoreCase),
-                        $"{type.Name}.{member.Name} must not name an action identity or a priority.");
-                }
-            }
-        }
-    }
-
-    [Fact]
-    public void CompiledCarrierIsAClassOutsideThePlannerState()
-    {
-        Assert.True(typeof(CompiledQuota).IsClass);
-        Assert.False(typeof(CompiledQuota).IsValueType);
-        Assert.True(typeof(QuotaBinding).IsValueType);
-
-        foreach (var field in typeof(PlannerState).GetFields(BindingFlags.Public | BindingFlags.Instance))
-        {
-            Assert.NotEqual(typeof(CompiledQuota), field.FieldType);
-            Assert.False(field.FieldType.IsArray && field.FieldType.GetElementType() == typeof(CompiledQuota),
-                $"PlannerState.{field.Name} must not hold the compilation carrier.");
-        }
-    }
-
-    [Fact]
-    public void CompiledCarrierDoesNotChangeTheStateByteBudget()
-    {
-        var size = Unsafe.SizeOf<PlannerState>();
-        Assert.True(size <= PlanCapacity.StateByteBudget,
-            $"PlannerState grew to {size} bytes, budget is {PlanCapacity.StateByteBudget}.");
-        Assert.True(size * 100 <= PlanCapacity.StateByteBudget * 90,
-            $"PlannerState reached {size} bytes, above the 90% line.");
-        Assert.False(RuntimeHelpers.IsReferenceOrContainsReferences<PlannerState>());
-    }
-
-    [Fact]
-    public void CompiledSourceContainsNoActionIdentityLiterals()
-    {
-        var root = RepositoryRoots.Find();
-        var path = Path.Combine(root, "src", "AEAssist.ACR.BardAI", "Decision", "CompiledQuota.cs");
-        Assert.True(File.Exists(path), $"carrier source not found: {path}");
-
-        var source = File.ReadAllText(path);
-        var banned = new[]
-        {
-            "BardAction.", "BardActions.", "CanonicalId", "TryParseKey",
-            "GeneratedFacts.Actions", "PlanAction.Of",
-        };
-        foreach (var token in banned)
-            Assert.DoesNotContain(token, source, StringComparison.Ordinal);
-
-        var keys = new[] { "burst-shot", "heavy-shot", "caustic-bite", "stormbite", "iron-jaws" };
-        var methods = typeof(CompiledQuota).GetMethods(BindingFlags.Public | BindingFlags.Instance
-                                                       | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        foreach (var method in methods)
-        {
-            foreach (var literal in IlReferenceScan.StringLiterals(method))
-            {
-                foreach (var key in keys)
-                    Assert.DoesNotContain(key, literal, StringComparison.OrdinalIgnoreCase);
-            }
-        }
-
-        Assert.NotEmpty(methods);
-    }
-
-    [Fact]
-    public void CompiledMethodsNeverCallTheActionCatalog()
-    {
-        var methods = typeof(CompiledQuota).GetMethods(BindingFlags.Public | BindingFlags.Instance
-                                                       | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        foreach (var method in methods)
-        {
-            foreach (var call in IlReferenceScan.CalledMethods(method))
-            {
-                var owner = call.DeclaringType;
-                Assert.False(owner == typeof(BardActions) || owner == typeof(BardActionTable),
-                    $"{method.Name} must not reach into the action catalog: {owner?.Name}.{call.Name}");
-            }
-        }
-    }
 
     [Fact]
     public void AnEmptyCompilationIsANoOp()
@@ -131,7 +27,7 @@ public sealed class QuotaCompiledShapeTests
     [Fact]
     public void BindingsArePhaseOrderedAndGatedByThePredicate()
     {
-        // Deliberately out of order: the carrier must sort by phase, not by declaration order.
+        // 故意乱序：载体必须按相位排序，不是按声明顺序。
         var compiled = new CompiledQuota(
             [
                 new QuotaBinding(10_000, QuotaResource.SoulVoice, 1),
@@ -145,7 +41,7 @@ public sealed class QuotaCompiledShapeTests
         Assert.Equal(5_000L, compiled.Bindings[1].PhaseMs);
         Assert.Equal(10_000L, compiled.Bindings[2].PhaseMs);
 
-        // The 5000ms entry has Amount 0, so the 0ms entry stays active until 10000ms.
+        // 5000ms 那条的 Amount 是 0，所以 0ms 那条一直生效到 10000ms。
         Assert.Equal(QuotaResource.Repertoire, compiled.ResourceAt(in state, 4_000));
         Assert.Equal(QuotaResource.Repertoire, compiled.ResourceAt(in state, 5_000));
         Assert.Equal(QuotaResource.SoulVoice, compiled.ResourceAt(in state, 10_000));

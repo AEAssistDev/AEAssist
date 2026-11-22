@@ -1,9 +1,9 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze deviation` 的 JSON 报告（schema `m4-deviation-v3`：前缀威力改读
+/// `analyze deviation` 的 JSON 报告（schema `m4-deviation-v3`）。前缀威力读
 /// <see cref="Scenario.ScenarioRunner"/> 的 <c>PolicyWindowPotency</c>，与 `eval scenario --window` 同一个字段；
-/// v2 的判定语义——三条规则同时满足才算需要精确解——不变）。
+/// 判定语义是三条规则同时满足才算需要精确解。
 ///
 /// <para>
 /// 必需的溯源字段全部在顶层：`sets` / `landscapeRequest` / `copies` / `profileHash` /
@@ -52,7 +52,7 @@ internal sealed record DeviationReport
     /// <summary>前缀口径的文字定义。</summary>
     public string PrefixDefinition { get; init; } = string.Empty;
 
-    /// <summary>效应量下限（百分比，历史命名 NoiseLine）：正 delta 超过它才算单点读数够大，不是判决线。</summary>
+    /// <summary>效应量下限（百分比）：正 delta 超过它才算单点读数够大，不是判决线。</summary>
     public double NoiseLinePercent { get; init; } = 0.3;
 
     /// <summary>每类最多测多少个决策点。</summary>

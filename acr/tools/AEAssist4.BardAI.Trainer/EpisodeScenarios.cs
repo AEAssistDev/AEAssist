@@ -22,7 +22,7 @@ public static class EpisodeScenarios
 
     // 权重：正常循环是主目标（2 份），三个受限场景各 1 份；带窗口的场次 1.5 份。
     // 不把受限场景压到 0：那样学出来的策略在实战里一被限制就退化；也不与正常等权：
-    // 用户要的首先是木桩上的最大威力，受限场景是"别崩"的保证。
+    // 首先要的是训练假人上的最大威力，受限场景是"别崩"的保证。
     private const double FreeWeight = 2.0;
     private const double RestrictedWeight = 1.0;
     private const double WindowedWeight = 1.5;
@@ -68,7 +68,7 @@ public static class EpisodeScenarios
     /// 相位压力族（`--suite=phase`）：同样一套策略在三根相位轴上的读数。
     ///
     /// <para>
-    /// 轴来自 design.md §6（`design.md:103`）：GCD 基准 2415/2500 × 团辅窗 ±2 秒 × DoT 相位 ±1 秒。
+    /// 轴：GCD 基准 2415/2500 × 团辅窗 ±2 秒 × DoT 相位 ±1 秒。
     /// 目标不是"多几道题"而是<b>同一件事在不同相位下是否还成立</b>：138 毫秒的 GCD 差、
     /// 2 秒的支援窗错位、1 秒的 DoT 节拍错位，在 `free` 150 秒里都足以让小收益翻号。
     /// </para>
@@ -90,7 +90,7 @@ public static class EpisodeScenarios
     ///（`acr/src/AEAssist.ACR.BardAI/Runtime/BardObservation.cs:703`）——它只按 elapsedMs 与
     /// 常量周期算，不认识"队友窗口被挪过"。所以 `phase-2415-party±2000` 现在测的是
     /// 「目标能看见、观测还看不见」的缺口：这两场的 objective 会与 `phase-2415` 分开，
-    /// 让观测也吃世界给的窗口相位是 P2/P3 的事，不在这一族里偷偷改。
+    /// 让观测也吃世界给的窗口相位，不在这一族里做，这里不偷偷改。
     /// </para>
     /// </summary>
     public static EpisodeScenario[] Phase() =>

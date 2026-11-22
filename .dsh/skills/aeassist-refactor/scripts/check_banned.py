@@ -1,7 +1,7 @@
-"""Independent scan of TermGlossaryTests' 24 banned words over the live scan surface.
-Mirrors test/AEAssist4.CombatRoutine.Tests/DocsNets/TermGlossaryTests.cs.
+"""Independent scan of the banned-word list in the term glossary (24 entries) over the live scan surface.
+The list is the one in docs/conventions/comments-and-i18n.md; nothing else enforces it.
 Reports NEW hits only (i.e. lines not present verbatim in HEAD), so pre-existing
-intentional mentions (rules docs, planted test) don't create noise.
+intentional mentions in the rules docs don't create noise.
 """
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ EXCLUDED_PATHS = [
     "docs/conventions/comments-and-i18n.md",
     "docs/ffxiv-cn-terminology-sources.md",
     "AGENTS.md",
-    "test/AEAssist4.CombatRoutine.Tests/DocsNets/TermGlossaryTests.cs",
 ]
 EXCLUDED_SEGMENTS = ["/obj/", "/bin/", "/.superpowers/", "/artifacts/", "/Output/", "/.tmp/", "/.git/"]
 SCAN_DIRS = ["docs", "src", "test", "openspec", ".github"]

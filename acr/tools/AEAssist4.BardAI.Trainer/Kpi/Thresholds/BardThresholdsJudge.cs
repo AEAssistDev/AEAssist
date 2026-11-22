@@ -60,8 +60,7 @@ internal static class BardThresholdsJudge
     /// （`control-violations` / `dot-uptime`）。
     ///
     /// 为什么全部降级：`buff-covered-ogcds` 是计数水分、`dot-snapshot-net` 两侧不同尺子，
-    /// 且实测「切歌前 PP」让 m2s 真实威力 +495 却被这些代理行判成 regression=2
-    /// 所以它们留在门里只会把真实威力的提升误杀。
+    /// 且代理行会把真实威力的提升判成 regression——留在门里只会把好改动误杀。
     /// </summary>
     public static string ForMetric(string id) => None;
 

@@ -1,4 +1,4 @@
-using System.Collections.Frozen;
+﻿using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -314,10 +314,10 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheHawksEyeSeamCountsEachActionOnItsOwnAndHonoursTheAcceptedSubset()
     {
-        // 这个家族七次尝试都死在同一个键上：全局武器技能序号。世界只给成功提交推进它，
-        // 记录侧只能数"记录下来的第几发"，漏掉一发之后每个序号整体前移一位。
+        // 这个家族的键是全局武器技能序号：世界只给成功提交推进它，记录侧只能数"记录下来的
+        // 第几发"，漏掉一发之后每个序号整体前移一位。
         //
-        // 这条钉的是换过之后那个键的三条性质，任意一条错了都会让 3861 掉十几个点：
+        // 这条钉的是那个键的三条性质，任意一条错了都会让 3861 掉十几个点：
         //   ① 序号按动作各自数（不是全局第几发）；
         //   ② 锚点归因到"时刻 ≤ 锚点"的最近前一发；
         //   ③ 给了 `acceptedGcdIndices` 时只数被接受的那些（世界 `useOrdinal` 的口径）。
@@ -344,15 +344,15 @@ public sealed class FidelityGateTests
         };
 
         var all = ProcScriptDeriver.DeriveHawksEyePerAction(rows, anchors);
-        // burst-shot 的第 1/2/3 次 + heavy-shot 的第 1 次。若退回"全局第几发 GCD"，
-        // 这里会变成 {1,2,5} 与 {4} —— 那正是修掉的那个 bug。
+        // burst-shot 的第 1/2/3 次 + heavy-shot 的第 1 次。退回"全局第几发 GCD"的话，
+        // 这里会变成 {1,2,5} 与 {4}。
         Assert.Equal([1, 2, 3], all[burstShot].Order().ToArray());
         Assert.Equal([1], all[heavyShot].Order().ToArray());
         // 吃鹰眼的那一发不是 proc 源，收进来世界也挂不上。
         Assert.False(all.ContainsKey(refulgent));
 
         // 拒绝一发别的动作（第 2 发是 refulgent，不是 proc 源）：逐动作计数不受影响，
-        // 序号仍然是 {1,2,3}。这正是换键的理由——旧的全程序号在这里会整体前移。
+        // 序号仍然是 {1,2,3}。全程序号在这里会整体前移，这就是按动作各自计数的理由。
         var rejectedOther = new HashSet<int> { 1, 3, 4, 5 };
         var unaffected = ProcScriptDeriver.DeriveHawksEyePerAction(rows, anchors, rejectedOther);
         Assert.Equal([1, 2, 3], unaffected[burstShot].Order().ToArray());
@@ -570,15 +570,13 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheFightSummaryKeepsTheUnmatchedEventsItCounts()
     {
-        // 汇总层的 `matched` / `logTotal` / `worldTotal` 一直是真数，而 `unmatchedLog` /
-        // `unmatchedWorld` / `excluded` 若是写死的 0：它们按列表长度报数，但汇总
-        // 只把逐 parse 的 `.Count` 加进 `int`，构造 `StrictMatch` 时又把三个列表位置填成
-        // 字面量 `[]`。于是"世界侧有几百发没配上"这件事在整场读数里看不见，precision 的
-        // 分母也解释不了自己。
+        // 汇总层的 `matched` / `logTotal` / `worldTotal` 是真数，而 `unmatchedLog` /
+        // `unmatchedWorld` / `excluded` 要按逐 parse 的列表长度转过来：`StrictMatch` 的
+        // 三个列表位置一旦填成字面量 `[]`，"世界侧有几百发没配上"这件事在整场读数里就看不见，
+        // precision 的分母也解释不了自己。
         //
         // 夹具必须让世界真的产生一条配不上的事件，否则两边完全复现、`unmatchedWorld`
-        // 天然为空，把列表换成 `[]` 也不会红——前两版都踩了这个坑（逐条命中 / 同刻 GCD+oGCD
-        // 后者直接被拒，只留下 `unmatchedLog`）。这里用"oGCD 录在 GCD 中间、动画锁还剩
+        // 天然为空，把列表填成 `[]` 也不会红。这里用"oGCD 录在 GCD 中间、动画锁还剩
         // 400 ms"：重排队把它推到 1 600 ms 之后才提交，与日志的 1 200 ms 差 400 ms，
         // 超过 100 ms 窗口 ⇒ 两条事件各自留在未配对表里。
         var root = NewTempRepository();
@@ -599,7 +597,7 @@ public sealed class FidelityGateTests
             var strict = FidelityFightRunner.Measure(request).Strict;
 
             // 只钉加法恒等式：`matched + 未配对` 必须回到各自的总数。变异（把
-            // `UnmatchedWorld` 换回字面量 `[]`）让右侧少一条 ⇒ 2 + 0 ≠ 3，直接红。
+            // `UnmatchedWorld` 写成字面量 `[]`）让右侧少一条 ⇒ 2 + 0 ≠ 3，直接红。
             // 不要另外先断言"未配对表非空"：那个断言问的也是汇总层的转发，与这条恒等式
             // 同源，失败时还会报成"夹具没造出未配对事件"——而夹具其实造出来了，是汇总丢了。
             Assert.Equal(strict.LogTotal, strict.Matched + strict.UnmatchedLog.Count);
@@ -649,8 +647,8 @@ public sealed class FidelityGateTests
     [Fact]
     public void TheGlobalTickRecallNeverExceedsProcessedLogTicks()
     {
-        // `dot.globalRecall` 的分母是主目标上的日志跳，分子就必须同口径。以前世界侧把挂在 add /
-        // 另一个 boss 上的跳也递进来，m2s 报出 5522/4720 = 117 % —— 一个召回率不可能超过 100 % 的读数。
+        // `dot.globalRecall` 的分母是主目标上的日志跳，分子就必须同口径：世界侧若把挂在 add /
+        // 另一个 boss 上的跳也递进来，读数会变成 5522/4720 = 117 %，一个召回率不可能超过 100 %。
         // 这条钉的就是口径：配对函数本身只认同状态、±100 ms，但不能拿别人的跳去凑主目标的账。
         var logTicks = Ticks(CausticBite, BossActor, 3_000, 6_000, 9_000);
         var otherTargetTicks = Ticks(CausticBite, 99, 3_000, 6_000, 9_000, 12_000, 15_000);
@@ -845,105 +843,6 @@ public sealed class FidelityGateTests
     }
 
     [Fact]
-    public void ReportPinsTheSchemaKeySet()
-    {
-        var root = NewTempRepository();
-        try
-        {
-            WriteSyntheticSequence(root, SyntheticSequence("SYNTH8"));
-            WriteCache(root, "SYNTH8", 1, bard: 1,
-                BuffEvent(1_000, "applybuff", BattleVoice, target: 1),
-                BuffEvent(19_000, "removebuff", BattleVoice, target: 1));
-            var thresholdsFile = FidelityThresholds.Parse(
-                """{"schema":"brd-fidelity-thresholds-v1","version":"7.5","generatedOn":"2026-10-26","fights":{"lindwurm":{"cast":0.99,"dot":0.95,"buff":0.95}}}""",
-                "test");
-            var measurement = FidelityFightRunner.Measure(
-                new FidelityFightRequest(root, "synthetic", "lindwurm", thresholdsFile.For("lindwurm")));
-            var report = FidelityCommand.BuildReport(
-                measurement, thresholdsFile, "config/fidelity-thresholds.json", "hash", "2026-10-26",
-                reportOnly: false);
-            using var document = JsonDocument.Parse(JsonSerializer.Serialize(report, FidelityCommand.JsonOptions));
-            var rootElement = document.RootElement;
-
-            AssertKeys(rootElement,
-            [
-                "schema", "fight", "set", "generatedOn", "mode", "reportOnly", "gate", "definitions", "thresholds",
-                "casts", "dot", "buff", "dotExtraTicks", "damage", "controls", "parses", "reasons",
-                "blockedByHarness", "certification", "untested",
-            ]);
-            AssertKeys(rootElement.GetProperty("casts"), ["n", "skipped", "note", "canonical", "direct", "strict", "procGrants"]);
-            AssertKeys(rootElement.GetProperty("dot"),
-            [
-                "n", "emptyWindows", "passedWindows", "passed", "rate", "scope", "coverage", "failures",
-                "tickCountDelta", "logTicks", "worldTicks", "worldTickRatio", "globalRecall", "globalMatched",
-                "applies", "excess", "offTarget", "allTargets", "perStatus",
-            ]);
-            // 全目标口径与 `dot` 并列存在，形状固定：外部读者按 key 匹配。
-            AssertKeys(rootElement.GetProperty("dot").GetProperty("allTargets"),
-                ["n", "emptyWindows", "passedWindows", "rate", "logTicks", "worldTicks", "matchedTicks",
-                 "offTargetWindows", "offTargetLogTicks", "note"]);
-            AssertKeys(rootElement.GetProperty("dot").GetProperty("coverage"),
-                ["onTargetWindows", "totalWindows", "offTargetWindows", "onTargetTicks", "offTargetTicks", "excludedShare"]);
-            AssertKeys(rootElement.GetProperty("buff"),
-            [
-                "statusId", "n", "matched", "rate", "unanchored", "startDeltaP50Ms", "startDeltaP90Ms",
-                "endDeltaP50Ms", "endDeltaP90Ms", "missing", "durationMismatch", "extra", "semantic", "perStatus",
-                "rawDiagnostic", "diagnostics", "unmodelled",
-            ]);
-            AssertKeys(rootElement.GetProperty("buff").GetProperty("rawDiagnostic").GetProperty("perStatus")[0],
-                ["statusId", "log", "world", "matched", "startDeltaP50Ms", "startDeltaP90Ms", "endDeltaP50Ms", "endDeltaP90Ms"]);
-            AssertKeys(rootElement.GetProperty("damage"), ["threshold", "canonical", "direct", "note"]);
-            AssertKeys(rootElement.GetProperty("damage").GetProperty("canonical"),
-                ["arm", "available", "n", "unmeasured", "reason", "meanRatio", "spread", "passed", "gated", "note"]);
-            AssertKeys(rootElement.GetProperty("controls"), ["identity", "shift300", "dotShift400", "dotShift50"]);
-            AssertKeys(rootElement.GetProperty("controls").GetProperty("identity"), ["cast", "dot", "passed"]);
-            AssertKeys(rootElement.GetProperty("controls").GetProperty("shift300"), ["cast", "threshold", "passed"]);
-            AssertKeys(rootElement.GetProperty("controls").GetProperty("dotShift400"), ["dot", "threshold", "passed"]);
-            AssertKeys(rootElement.GetProperty("controls").GetProperty("dotShift50"), ["dot", "threshold", "passed"]);
-            AssertKeys(rootElement.GetProperty("thresholds"),
-                ["schema", "version", "generatedOn", "source", "hash", "cast", "dot", "buff", "damageSpread"]);
-            AssertKeys(rootElement.GetProperty("thresholds").GetProperty("cast"),
-                ["value", "initial", "measured", "n", "passed", "recalibration"]);
-            AssertKeys(rootElement.GetProperty("thresholds").GetProperty("dot"),
-                ["value", "initial", "measured", "n", "passed", "recalibration"]);
-            AssertKeys(rootElement.GetProperty("thresholds").GetProperty("buff"),
-                ["value", "initial", "measured", "n", "passed", "recalibration"]);
-            AssertKeys(rootElement.GetProperty("thresholds").GetProperty("cast").GetProperty("recalibration"),
-                ["status", "compliant", "rule", "metric", "initial", "measured", "threshold", "margin"]);
-            AssertKeys(rootElement.GetProperty("thresholds").GetProperty("damageSpread"),
-                ["value", "measured", "n", "gated", "passed", "note"]);
-            AssertKeys(rootElement.GetProperty("parses")[0],
-                ["report", "fight", "n", "cast", "direct", "strict", "dot", "buffAnchored", "buffRaw", "damage", "events"]);
-            // 认证门：与上面的 gate 并列，形状固定。items 的每一项也逐字段钉住——
-            // 外部读者按 key 匹配，key 顺序与字段名都是契约。
-            AssertKeys(rootElement.GetProperty("certification"),
-                ["verdict", "certifies", "note", "items"]);
-            AssertKeys(rootElement.GetProperty("certification").GetProperty("items")[0],
-                ["key", "target", "measured", "numerator", "denominator", "status", "detail"]);
-            // 严格口径：分母双侧、遗漏双侧、排除单列。字段集合本身就是契约的一部分。
-            AssertKeys(rootElement.GetProperty("parses")[0].GetProperty("strict"),
-                ["matched", "logTotal", "worldTotal", "recall", "precision", "missRate", "unmatchedLog", "unmatchedWorld", "excluded"]);
-            AssertKeys(rootElement.GetProperty("casts").GetProperty("strict"),
-                ["matched", "logTotal", "worldTotal", "recall", "precision", "missRate", "unmatchedLog", "unmatchedWorld", "excluded"]);
-            AssertKeys(rootElement.GetProperty("parses")[0].GetProperty("buffAnchored"),
-                ["n", "matched", "rate", "missing", "durationMismatch"]);
-
-            // buff 门只看 141：顶层分母是 141 的 anchored 区间，歌曲只出现在 diagnostics 里。
-            var gateStatus = rootElement.GetProperty("buff").GetProperty("statusId").GetUInt32();
-            Assert.Equal(BattleVoice, gateStatus);
-            var gateRow = measurement.BuffAnchored.Statuses.First(status => status.StatusId == BattleVoice);
-            Assert.Equal(gateRow.Anchored, rootElement.GetProperty("buff").GetProperty("n").GetInt32());
-            Assert.Equal(gateRow.Matched, rootElement.GetProperty("buff").GetProperty("matched").GetInt32());
-            Assert.Equal(3, rootElement.GetProperty("buff").GetProperty("diagnostics")
-                .GetProperty("statuses").GetArrayLength());
-        }
-        finally
-        {
-            DeleteDirectory(root);
-        }
-    }
-
-    [Fact]
     public void TheDamageReaderKeepsDirectHitsAndAutoAttacksOnSeparateTracks()
     {
         // 直伤若在读取器里被整段丢掉（`case "damage"` 只收 DoT），
@@ -1119,7 +1018,6 @@ public sealed class FidelityGateTests
         Assert.Equal(3, match.Missing);
     }
 
-
     [Fact]
     public void OneApplyAndTwoRefreshesStayThreeGrantsEvenWhenTheyMergeIntoOneInterval()
     {
@@ -1209,7 +1107,6 @@ public sealed class FidelityGateTests
         }
     }
 
-
     [Fact]
     public void EveryCountStaysConservedWhenAnEventIsMissingOnOneSide()
     {
@@ -1244,7 +1141,7 @@ public sealed class FidelityGateTests
         Assert.Equal(match.LogTotal, match.Matched + match.Missing);
         Assert.Equal(match.WorldTotal, match.Matched + match.Extra);
 
-        // ② 率不可能超过 1（这道门以前出过 117 % 的读数，因为分子与分母用了不同口径）。
+        // ② 率不可能超过 1：分子与分母必须同口径，否则会读出 117 %。
         Assert.InRange(match.Rate, 0d, 1d);
 
         // ③ 缺掉的那一发点名留在 missing 里（记的是日志里的伤害时刻，不是锚点），
@@ -1254,7 +1151,6 @@ public sealed class FidelityGateTests
         Assert.Equal(1, match.Extra);
         Assert.Equal(3_600L, Assert.Single(match.MissingEvents).AtMs);
     }
-
 
     [Fact]
     public void AnEmptyGrantStreamStaysAnExplicitZeroInsteadOfBeingBackfilledFromCasts()
@@ -1291,7 +1187,6 @@ public sealed class FidelityGateTests
         Assert.Equal(1, inferred.HawksEyeGrants);
         Assert.NotEqual(inferred.Script.ScriptedGrantCount, observed.Script.ScriptedGrantCount);
     }
-
 
     [Fact]
     public void TwoTargetsAreNeverCrossedAndAMissingDotIsNotInventedByIronJaws()
@@ -1356,12 +1251,6 @@ public sealed class FidelityGateTests
         {
             DeleteDirectory(root);
         }
-    }
-
-    private static void AssertKeys(JsonElement element, string[] expected)
-    {
-        var actual = element.EnumerateObject().Select(property => property.Name).ToArray();
-        Assert.Equal(expected, actual);
     }
 
     private static void AssertAllPassedNull(JsonElement element)

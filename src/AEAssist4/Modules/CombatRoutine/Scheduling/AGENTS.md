@@ -24,11 +24,11 @@
 
 ## 优先级
 
-`Forced` → 宿主 utility → 自动减伤 → 激活 Plan → `High` → Resolver 链；`Forced` 赢过一切，可按 `InterruptPlan` 当场打断；自动减伤占用常规 oGCD 插槽，不推进或打断 Plan。Resolver 链内 `Always → Gcd → Ogcd`，`Gcd` / `Ogcd` 只在窗口开放时进队列。plan 的 `WeaveTiming.Asap` oGCD 且 `CanSubmitGcd` 为真时让 Resolver 先出招，只顺延一帧、不丢意图；plan 的 oGCD 被窗口挡回而 GCD 进了排队窗口时，本帧继续跑 High/Resolver——否则一个等插槽的步骤会把 GCD 饿到步骤预算耗尽。
+`Forced` → 宿主 utility → 自动减伤 → 激活 Plan → `High` → Resolver 链；`Forced` 赢过一切，可按 `InterruptPlan` 当场打断；自动减伤占用常规 oGCD 插槽，不推进或打断 Plan。Resolver 链内 `Always → Gcd → Ogcd`，`Gcd` / `Ogcd` 只在窗口开放时进队列。plan 的 `WeaveTiming.Asap` oGCD 且 `CanSubmitGcd` 为真时让 Resolver 先出招，只顺延一帧；plan 的 oGCD 被窗口挡回而 GCD 进了排队窗口时，本帧继续跑 High/Resolver。
 
 ## 战斗相关性 gate 与开怪窗口
 
-Plan/Resolver 在玩家 `InCombat != false`、当前目标 `InCombat == true`、倒计时内、或倒计时归零后的开怪窗口里运行；当前目标由 `FrameQuery.IsCurrentTargetInCombat` 查询，缺失/未知不构成进战信号。`Forced` / utility 不拦，玩家战斗状态 `null` 沿用原有放行语义；激活中的 plan 例外（`combatRelevant || State == Active`）。倒计时里两条决策 lane 照常运行，只接受显式标记 `PrePull` 的动作或 `PlanRequest`；玩家或当前目标进战后不再受预拉限制。开怪窗口只由两种输入打开（倒计时进最后一刻 `PullLeadMs`，或从最后两秒内消失 `PullReacquireMs`），`PullWindowMs` 后自关；中途取消不开窗，换 scope 一起作废。
+Plan/Resolver 在玩家 `InCombat != false`、当前目标 `InCombat == true`、倒计时内、或倒计时归零后的开怪窗口里运行；当前目标由 `FrameQuery.IsCurrentTargetInCombat` 查询，缺失/未知不构成进战信号。`Forced` / utility 不拦，战斗状态 `null` 沿用原放行语义；激活中的 plan 例外（`combatRelevant || State == Active`）。倒计时里两条决策 lane 照常运行，只接受显式标记 `PrePull` 的动作或 `PlanRequest`；进战后不再受预拉限制。开怪窗口只由两种输入打开（倒计时进最后一刻 `PullLeadMs`，或从最后两秒内消失 `PullReacquireMs`），`PullWindowMs` 后自关；中途取消不开窗，换 scope 作废。
 
 倒计时归零前、GCD 剩余为 0 时，预备能力技按策略上限开放插槽；提交复检使用同一份预拉窗口。归零后恢复 GCD 优先，GCD 不可读的剩余哨兵仍关闭两条 lane。起手自动启用调度时经 `RestartForOpener` 保留刚激活的 plan；用户手动重新启用仍清除旧激活态。
 
@@ -38,8 +38,8 @@ Plan/Resolver 在玩家 `InCombat != false`、当前目标 `InCombat == true`、
 - 关闸绑定发起它的那次激活：释放条件是"GCD 进排队窗口"或"周期号翻页"之一，且激活仍在进行（`IsCycleClosed`）；被打断不释放（`Interrupt` 只清 `_bound`，不动 `_activePlan` / `State`）。
 - 打断的契约是"交回求值"：`Interrupt` 清 `_bound`、`ResetStepBudget`、装回 `_lastIntentKind` / `_lastIntentLane`、清 `_heldCycleThisStep`、`_previousOutcome = Interrupted`；刻意没有"下帧重评"标志。可见性判据是 `ProgressSequence`，不是 `TransitionSequence`，且排除 `ExecuteSelected`。
 - attempt 只从 Submitted 转移一次，副作用统一在 `OnAttemptTransition` 按固定顺序做；结算上下文逐帧传入（`_settleAtMs` / `_settleRotation` / `_settleFrame` / `_settleDeliver`），`Stop(rotation, frame)` 不是无参 `Stop()`。
-- **"只结算一次"有两层，缺一层不露馅**：`AttemptLedger.Transition` 的 `if (attempt.State != ActionAttemptState.Submitted) return;` 与 `FindMatchingAttempt` 开头的 `attempt.State != ActionAttemptState.Submitted` 过滤各自都能挡住重复结算。给这两层写回归时，**变异只改一层测试不会红**（另一层挡住了），要两条一起改才能验证。判据用**新 `SourceSequence` 的确认事件**驱动；重发同一个 batch 会被 `_consumedEvents` 那层去重挡掉，`Transition` 的守卫根本没被走到——那样的测试在守卫坏掉时仍然绿。回归：`AttemptLedgerTests.ASuccessfulSubmissionIsLinkedToOneAttemptExactlyOnce`（账本：提交边恰好一条 `Submitted`、`SubmittedCount == 1`、确认/超时/取消三条边重复到达不新增）与 `CombatSchedulerTests.ASubmissionLinksItsResultToTheOneAttemptItCreated`（签发处：`LastResult.AttemptId == Attempts[0].Id`）。
-- 包侧回调一律走 `_callbackFrame`，不把 `CombatFrame` 结构体往接口形参上传；帧外入口先 `PackageView(frame)`。
+- **"只结算一次"有两层**：`AttemptLedger.Transition` 的 `if (attempt.State != ActionAttemptState.Submitted) return;` 与 `FindMatchingAttempt` 开头的 `attempt.State != ActionAttemptState.Submitted` 过滤各自都能挡住重复结算，**变异只改一层测试不会红**。回归要用新 `SourceSequence` 的确认事件驱动（重发同一 batch 被 `_consumedEvents` 去重挡掉，`Transition` 守卫根本没走到）：`AttemptLedgerTests.ASuccessfulSubmissionIsLinkedToOneAttemptExactlyOnce`（提交边恰好一条 `Submitted`、`SubmittedCount == 1`）与 `CombatSchedulerTests.ASubmissionLinksItsResultToTheOneAttemptItCreated`（`LastResult.AttemptId == Attempts[0].Id`）。
+- 包侧回调一律走 `_callbackFrame`，不把 `CombatFrame` 往接口形参上传；帧外入口先 `PackageView(frame)`。
 - 异常隔离在边界：resolver → `NoDecision`、plan → `CallbackFault` 中止、`OnUpdate` → 只记诊断；都不许往外冒泡。调试日志全部包在 `_diagnosticsEnabled` 里。
 
 ## 调试日志与裁决寄存器

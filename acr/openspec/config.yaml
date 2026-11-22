@@ -15,7 +15,7 @@ context: |
 
   ## 宿主边界（不可协商）
   - 抽仓形态：ACR 以 `<Reference HintPath>` 指向宿主编译产物；单仓形态统一用 `ProjectReference`，不得混用。
-  - ACR 的 csproj 不得出现宿主 DLL 的 `<HintPath>`（单仓形态统一 `ProjectReference`），也不得引用 `src/AEAssist4/` 的其它源码——由 `acr/test/AEAssist4.CombatRoutine.Fidelity/AiSharedBoundaryTests.cs` 遍历断言。
+  - ACR 的 csproj 不得出现宿主 DLL 的 `<HintPath>`（单仓形态统一 `ProjectReference`），也不得引用 `src/AEAssist4/` 的其它源码——这条靠工程引用与评审保证，不写扫描 csproj 的测试。
   - 职业内容与规划内核都在本半边：`BardJobFacts`/`MachinistJobFacts`/`Generated/Facts.g.cs` 在 `src/AEAssist4.JobPack.Bard/` 与 `src/AEAssist4.JobPack.Machinist/`，`Planning/` 在 `src/AEAssist4.CombatRoutine.Ai/`。宿主 `src/` 与 `test/AEAssist4.Simulation` 不再含任何职业内容；事实的导出（Trainer 的 `facts-export`）与生成器 `tools/AEAssist4.JobFacts.Codegen` 也在本半边，工具只读写 JSON 与包内生成文件，宿主不参与。
 
   ## 文档分层

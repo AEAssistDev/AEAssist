@@ -74,8 +74,6 @@ public abstract class IpcSubscription : IDisposable
 
 // 日志输出门面：ACR 把自己的运行过程写进宿主日志文件（`<插件目录>/Log/Log-*.log`）。
 //
-// 两条要知道的：
-//
 // - 消息会带包名前缀（`ACR[<目录名>]`），事后按来源 grep 得出来；
 // - **`Debug` 只在 Debug 构建、或用户打开了"详细日志"开关时才会落盘**。要让一条信息在
 //   用户交回来的日志里一定出现，就用 Info / Warning / Error。

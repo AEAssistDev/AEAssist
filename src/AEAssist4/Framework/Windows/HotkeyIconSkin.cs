@@ -22,7 +22,7 @@ namespace AEAssist4.Framework.Windows;
 // 边框图与充能图取不到不影响功能：没有边框的图标仍然能按，皮肤不该是派发的前提。
 internal sealed class HotkeyIconSkin
 {
-    // 三张边框图与旧框架 `SpellHelper.DrawSpellInfo` 是同一套贴图（`Resources/Spells/Icon/`）。
+    // 三张边框图沿用面板技能图标那一套贴图（`Resources/Spells/Icon/`）。
     private const string FrameFile = "iconframe.png";
     private const string DisabledFrameFile = "icona_frame_disabled.png";
     private const string ActiveFrameFile = "activeaction.png";
@@ -94,7 +94,7 @@ internal sealed class HotkeyIconSkin
         if (icon is { } handle)
         {
             var (iconMin, iconMax) = IconRect(min, cell);
-            // ① 图标本体：留出内边距，外圈由边框图补满（旧框架 `size * 0.1f` 起画、`size * 0.8f`）。
+            // ① 图标本体：留出内边距，外圈由边框图补满（内缩 10%，占位 80%）。
             var inset = TileSide * 0.1f;
             drawList.AddImage(handle, iconMin + new Vector2(inset, inset), iconMax - new Vector2(inset, inset),
                 Vector2.Zero, Vector2.One, 0xFFFFFFFFu);

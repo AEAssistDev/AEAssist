@@ -35,7 +35,7 @@ public static class PlanConstraintKinds
 
     /// <summary>
     /// 是否两边都不是（只有 <see cref="PlanConstraintKind.RiskBudget"/>）。
-    /// 写成"不是前两类"而不是硬编码那个枚举值：将来加第四类时这里自动跟上，
+    /// 写成"不是前两类"而不是硬编码那个枚举值：再加一类时这里自动跟上，
     /// 而不是悄悄把它算成义务。
     /// </summary>
     public static bool IsNeitherKind(this PlanConstraintKind kind) =>

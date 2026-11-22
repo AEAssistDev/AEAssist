@@ -182,7 +182,7 @@ Close SHALL 幂等地撤销新的调用、等待已有租约返回、释放回�
 - **THEN** 可以从具名阶段和简体中文说明直接确认“拒绝新回调、等待已开始回调、释放 package root、请求卸载”的顺序
 
 ### Requirement: Loader 消费冻结过的 fluent rotation
-loader SHALL 只接受由 Contracts 拥有、经 v5 无参 `Rotation.Create()` delegate-first builder 构造出来的 fluent `Rotation`，用候选 ALC 校验非静态回调目标，并且只注册在它那份冻结视图里存在的回调。每个已声明的 resolver key、命令名与 plan key SHALL 在 freeze 时就有绑定的 handler；声明缺 handler 的任何候选，loader SHALL 拒绝。包会话关闭 SHALL 撤销并排空回调、投递可选的 Exit、移除回调单元、清空全部委托根、跑清理，并卸载候选 ALC。
+loader SHALL 只接受由 Contracts 拥有、经无参 `Rotation.Create()` delegate-first builder 构造出来的 fluent `Rotation`，用候选 ALC 校验非静态回调目标，并且只注册在它那份冻结视图里存在的回调。每个已声明的 resolver key、命令名与 plan key SHALL 在 freeze 时就有绑定的 handler；声明缺 handler 的任何候选，loader SHALL 拒绝。包会话关闭 SHALL 撤销并排空回调、投递可选的 Exit、移除回调单元、清空全部委托根、跑清理，并卸载候选 ALC。
 
 #### Scenario: 只注册 resolver
 - **WHEN** 一个候选只发布它必需的那个 resolver

@@ -7,10 +7,10 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // `--bard-smoke` 的起手前置：一个 ACR 包都没加载时必须非零退出。
 //
-// 这条命令以前在这里是无声的：缺包时 `BardScenarioController.Attach` 只写一句 `LastOperation`、不抛，
-// 十个场景于是退回"当前选中的 rotation"（`<none>`）全部安静跑完——退出码 0、stdout 与 stderr 都是空的。
-// 它就在发布门禁里（`docs/combat-routine-release-baseline.md` 第 3 步），而那个绿灯不证明包在：
-// 把 `Output/<配置>/ACR/` 清空逐条实跑时，另外两条模拟器命令都非零退出并点名缺哪个包，只有它照样 exit 0。
+// 缺包时 `BardScenarioController.Attach` 只写一句 `LastOperation`、不抛，十个场景会退回"当前选中的
+// rotation"（`<none>`）安静跑完——退出码 0、stdout 与 stderr 都是空的。这条命令在发布门禁里
+// （`docs/combat-routine-release-baseline.md` 第 3 步），而那个绿灯不证明包在：`Output/<配置>/ACR/`
+// 空着时另外两条模拟器命令都非零退出并点名缺哪个包。
 //
 // 判据是加载状态，不是动作数。所以这里钉的是"`LoadedRotations` 为空 → 抛"以及它的反面
 // "有包在 → 不抛"：包在、某个场景本来就无事可做是合法结果，正是这条命令要覆盖的形状，
@@ -98,7 +98,7 @@ public class BardSmokeCheckTests
     {
         public string Name => "stub";
         public string Author => "test";
-        // 本类不派发 resolver；给 `NoDecision` 而不是抛，免得将来有人顺手拿它跑一帧。
+        // 本类不派发 resolver；给 `NoDecision` 而不是抛，免得有人顺手拿它跑一帧。
         public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
         public void Dispose() { }
     }

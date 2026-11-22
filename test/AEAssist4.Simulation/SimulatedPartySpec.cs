@@ -30,7 +30,7 @@ namespace AEAssist4.Simulation;
 /// 这是唯一的队伍模型，且与职业无关（见 `docs/ai-acr/negative-results.md`）：
 /// 所有职业的统一近似就是"爆发期第 5~25 秒的一段固定比例增伤"，不逐技能、不逐职业、不按副本改相位。
 /// 于是木桩（`FightSchedule.Free`）与副本内用的是同一份环境，训练读数可比；代价是它算不出"阵容少一个
-/// 职业少多少"，也不区分增伤类与减伤/治疗类团辅——那属于将来的新方法，不是这份模型的参数。
+/// 职业少多少"，也不区分增伤类与减伤/治疗类团辅——那需要另一套模型，不是这份参数能表达的。
 /// </summary>
 /// <param name="SupportStartMs">
 /// 支援窗口在周期内的起点（毫秒）。锚点是战斗开始（`SimulatedCombatWorld.CombatElapsedMs`，

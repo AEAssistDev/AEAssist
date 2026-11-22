@@ -133,7 +133,7 @@ public static class Top20GateStatus
     /// <summary>声明的检查失败。</summary>
     public const string Fail = "FAIL";
 
-    /// <summary>检查可定义但证据/阈值尚未冻结，不能当通过。</summary>
+    /// <summary>检查可定义但证据或阈值缺失，不能当通过。</summary>
     public const string Untested = "UNTESTED";
 
     /// <summary>冻结的适用性规则判定本清单不适用该检查。</summary>

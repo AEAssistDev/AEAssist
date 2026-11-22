@@ -1,29 +1,26 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
-/// 参考集冻结清单（`data reference` 的产物，`manifest.json`）：把一份 `reference-sequences.jsonl`
+/// 参考集清单（`data reference` 的产物，`manifest.json`）：把一份 `reference-sequences.jsonl`
 /// 的事实钉成一份可 diff 的机读记录——多少份 parse、多少条动作、各自落在哪个 kind、
 /// 哪些 guid 没进动作表（以及各自出现几次）、每份 parse 的身份与未映射条数。
 ///
 /// <para>
-/// 为什么要它：`artifacts/fflogs/reference/manifest.json` 早就在，但整个仓里没有任何生产者
-/// （`grep guidHistogram` 零命中）——它是某次一次性脚本的化石，改一次参考集就再也对不上。
-/// 版更流水线第 6/7 步要的是"这份参考集是哪一份"，没有生成器就只能靠人眼看目录名。
+/// 它回答"这份参考集是哪一份"：只靠目录名对不上，靠人眼复核也复现不了。
+/// 清单记两件本工程能自己算出来的事：`factsHash`（facts.json 自报的哈希，来源可追）与
+/// `actionTableHash`（本工具自己对 (id, kind) 表算的 SHA-256，可复算）。
 /// </para>
 /// <para>
-/// 与化石版的差别（`version` 因此从 1 提到 2）：化石版的 `tableHash` 是技能表的
-/// `MechanicsProfileHash`（123d0cab…），本工程算不出来——它只允许 BCL、读不到技能表。
-/// 本清单记两件能算出来的事：`factsHash`（facts.json 自报的哈希，来源可追）与
-/// `actionTableHash`（本工具自己对 (id, kind) 表算的 SHA-256，可复算）。
-/// 两者都不等于 `MechanicsProfileHash`，混用会把"参考集身份"与"机制 profile 身份"搅在一起。
+/// 两者都不等于 `MechanicsProfileHash`：那个哈希把前提、施加状态、量谱效果全串进去，
+/// 本工程只允许 BCL、读不到技能表。混用会把"参考集身份"与"机制 profile 身份"搅在一起。
 /// </para>
 /// </summary>
 public sealed class ReferenceManifest
 {
-    /// <summary>清单 schema 名（与序列行的 schema 同一个名字，化石版也在用）。</summary>
+    /// <summary>清单 schema 名（与序列行的 schema 同一个名字）。</summary>
     public const string SchemaName = "fflogs-bard-refseq";
 
-    /// <summary>清单版本。2 = 记 `factsHash` + `actionTableHash` 而不是 `tableHash`。</summary>
+    /// <summary>清单版本。2 记 `factsHash` 与 `actionTableHash`。</summary>
     public const int SchemaVersion = 2;
 
     /// <summary>schema 名。</summary>

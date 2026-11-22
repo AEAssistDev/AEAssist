@@ -19,7 +19,7 @@
 
 #### Scenario: catalog key 以常量引用
 - **WHEN** 一个 resolver 为诗人的 `Iron Jaws` 动作构造 intent
-- **THEN** 它引用 `BardActions.IronJawsKey`（一个 `static readonly ActionCatalogKey`），intent 的构造点不出现裸的 `"iron-jaws"` 字面量
+- **THEN** 它经 `BardActions.Of(BardAction.IronJaws).Key` 取到 `ActionCatalogKey`，intent 的构造点不出现裸的 `"iron-jaws"` 字面量
 
 #### Scenario: 作者声明一瓶药但不点名物品
 - **WHEN** rotation 声明了一条 `ActionKind.Potion` 条目，`CanonicalId == 0`，并带一个 catalog key

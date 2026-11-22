@@ -54,7 +54,7 @@ internal sealed record ApexSpikeReport
     /// <summary>前缀口径的一句话定义。</summary>
     public required string PrefixDefinition { get; init; }
 
-    /// <summary>效应量下限（百分点，历史命名 NoiseLine）；不是判决线。</summary>
+    /// <summary>效应量下限（百分点）；不是判决线。</summary>
     public required double NoiseLinePercent { get; init; }
 
     /// <summary>视界（连续 GCD 格数）。</summary>

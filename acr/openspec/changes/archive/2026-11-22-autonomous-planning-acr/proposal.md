@@ -50,9 +50,9 @@
 
 | 原提案引用 | 本仓对应物 |
 |---|---|
-| `research/ffxiv-combat-system.md` | [docs/ffxiv-pve-combat-timing.md](../../../docs/ffxiv-pve-combat-timing.md) |
-| `research/ffxiv-brd-pve.md` | [docs/ffxiv-brd-pve.md](../../../docs/ffxiv-brd-pve.md) |
-| 融合路线计划、150 秒教师计划 | [docs/contracts/planner-v1.md](../../../docs/contracts/planner-v1.md)（P0 冻结）与 [docs/ai-acr/negative-results.md](../../../docs/ai-acr/negative-results.md) |
+| `research/ffxiv-combat-system.md` | [docs/ffxiv-pve-combat-timing.md](../../../../../docs/ffxiv-pve-combat-timing.md) |
+| `research/ffxiv-brd-pve.md` | [docs/ffxiv-brd-pve.md](../../../../docs/ffxiv-brd-pve.md) |
+| 融合路线计划、150 秒教师计划 | [docs/contracts/planner-v1.md](../../../../../docs/contracts/planner-v1.md)（P0 冻结）与 [docs/ai-acr/negative-results.md](../../../../docs/ai-acr/negative-results.md) |
 
 规划内核的通用契约已经存在且已冻结，本变更不重写它，只在其上补搜索、离线副本求解与策略包三层。
 
@@ -84,7 +84,7 @@
 
 落设计前已核对本仓现状，下列四处是必须处理的差异，详细处置见 [design.md](design.md)：
 
-1. 通用规划契约已冻结（[planner-v1.md](../../../docs/contracts/planner-v1.md) 的状态行），时间、动作、转移、约束、三态结果、收益四量、截断七档均有定义，`output_pause` / `target_unavailable` 可映射到既有的 `PlanConstraintKind` 与 `TimelineWindowFlags`，不另起语义。
+1. 通用规划契约已冻结（[planner-v1.md](../../../../../docs/contracts/planner-v1.md) 的状态行），时间、动作、转移、约束、三态结果、收益四量、截断七档均有定义，`output_pause` / `target_unavailable` 可映射到既有的 `PlanConstraintKind` 与 `TimelineWindowFlags`，不另起语义。
 2. 模拟器没有状态快照能力：`test/AEAssist4.Simulation/SimulatedCombatWorld.cs:244` 只导出玩家快照，`src/AEAssist4.JobPack.Contracts/JobGaugeModel.cs:112` 只克隆量谱；无法 checkpoint / restore / clone 整世界。
 3. 训练链路硬编码 `FightSchedule.Free`（`tools/AEAssist4.BardAI.Trainer/Scenario/ScenarioRunner.cs`），从未见过机制窗、add 与第二目标；机制文件驱动的离线求解必须先把轴接进链路。
 4. 模型产物链（MLP、认证、训练损失）已从代码库下线，`planner-v1.md` 只保留历史语义；§10 的「Policy/Value 网络」在当下没有承载物。

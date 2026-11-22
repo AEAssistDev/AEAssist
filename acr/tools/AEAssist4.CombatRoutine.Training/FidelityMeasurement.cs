@@ -176,8 +176,6 @@ public static class FidelityMeasurement
         var perAction = new SortedDictionary<uint, (int Log, int Matched)>();
 
         // 先按「一次发动」折叠：同 `packetID` 的几条 `damage` 是 AoE 打在多个目标上，世界只结算一次。
-        // 不折叠的话分母按目标命中数算，而分子按发动数算——两边的"一发"定义不同，这一项必然偏低，
-        // 偏低多少由 AoE 密度决定（实测 m2s 17.6 %，见 `docs/ai-acr/negative-results.md` 第 57 节）。
         // 包号缺失（`0`）的行各算一次发动：没有证据就不合并，否则又会把"打了三发"读成"一发命中三次"。
         var executions = new List<FidelityLogDamage>();
         var executionOfPacket = new Dictionary<long, int>();
@@ -437,7 +435,7 @@ public static class FidelityMeasurement
         string Cause);
 
     /// <summary>
-    /// 门用的 buff 对齐：日志区间起点用施加动作的 cast 时刻（`AnchoredStartMs`），世界区间用状态时间线。
+    /// 门用的 buff 对齐：日志区间起点用施加动作的 cast 时刻（`AnchoredStartMs`），世界区间取世界状态的开合区间。
     /// 起边 ±300 ms；止边比时长（世界 on 时长 vs 日志 applybuff→removebuff 时长）±300 ms——
     /// 日志的 applybuff 与 removebuff 被同一个施加延迟整体后移，比绝对止边会把它当成时长错误。
     /// 剩下的按 missing / durationMismatch / extra / semantic 分类。
@@ -527,8 +525,8 @@ public static class FidelityMeasurement
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
 
-        // 铺行的范围 = 认证范围（全部建模的自身 buff）。这不改动棘轮读数：棘轮只读
-        // status 141 那一行，而扩范围不会改变任何单个状态的配对（141 实测 89/100 不变）。
+        // 铺行的范围 = 认证范围（全部建模的自身 buff）。棘轮只读 status 141 那一行，
+        // 扩范围不会改变任何单个状态的配对。
         var statusIds = new SortedSet<uint>();
         for (var index = 0; index < Profile.CertifiedBuffStatuses.Count; index++)
             statusIds.Add(Profile.CertifiedBuffStatuses[index]);
@@ -605,16 +603,11 @@ public static class FidelityMeasurement
                     var endDelta = Math.Abs(worldDuration - logDuration);
                     // 止边有两条同样合法的证据，取更贴近的那条。
                     //
-                    // 这条口径的来历：世界的区间从施加动作的 cast 起算，而日志的 `removebuff`
-                    // 在多数副本里是 `applybuff + 20 s`（实测 lindwurm `we - remove = −642 ms`，
-                    // 因为 `applybuff` 本身就比 `cast` 晚一个动画锁）。拿绝对止边去比会把这个常量
-                    // 记成"时长不符"，所以一直用时长比——那正好抵掉这个常量。
-                    //
-                    // 但另有一类：`removebuff` 落在 `cast + 时长` 上（实测 m2s 有 10/98 段，
-                    // 世界末端与日志 `removebuff` 逐毫秒相同、`we - remove = 0`）。这类用时长比
-                    // 会差出一个动画锁（约 620 ms > 300 ms 窗）而被判失败，可两侧其实说的是同一个
-                    // 物理时刻。所以止边认两条证据里的任一条：时长相等或绝对止边相等。
-                    // 起边仍然只认 `cast` 锚点 ±300 ms，没有放宽。
+                    // 多数副本里日志的 `removebuff` 落在 `applybuff + 20 s`，而 `applybuff` 比 `cast`
+                    // 晚一个动画锁：拿绝对止边去比会把这段常量记成"时长不符"，比时长正好抵掉它。
+                    // 另一类 `removebuff` 落在 `cast + 时长` 上（世界末端与日志 `removebuff` 逐毫秒相同），
+                    // 比时长又会差出一个动画锁而被判失败，可两侧说的是同一个物理时刻。
+                    // 所以止边认任一条：时长相等或绝对止边相等。起边只认 `cast` 锚点 ±300 ms，没有放宽。
                     var endAbsolute = Math.Abs(orderedWorld[candidate].EndMs - interval.EndMs);
                     if (endAbsolute < endDelta)
                         endDelta = endAbsolute;
@@ -907,7 +900,7 @@ public static class FidelityMeasurement
     /// DoT 窗口判定。`bossTargetId` 是这条 parse 的主目标 actor id；只有挂在该目标上的窗口计入门。
     ///
     /// <para>
-    /// 重放侧现在带两个敌对落点（主目标与第二个 boss），并且每个窗口都按目标身份与跳比对
+    /// 重放侧带两个敌对落点（主目标与第二个 boss），并且每个窗口都按目标身份与跳比对
     /// （<see cref="CollectWorldTicks"/> 比 `TargetId`）。<paramref name="secondBossTargetId"/>
     /// 非 0 时，第二个 boss 上的窗口也计入门——这正是"同一 cast 对两目标的
     /// 合法效果各自计入"：日志里那是另一条独立生命周期，世界侧也有独立落点与独立的 DoT 槽，
@@ -1007,9 +1000,8 @@ public static class FidelityMeasurement
             var matched = MatchTimes(log, world, DotTickWindowMs);
             var delta = world.Count - log.Count;
 
-            // 每个窗口只记一次：重复记录会让 `tickCountDelta` 每一档计数
-            // 的两倍（m2s 实测 852 对 426 个窗口）——把"分布"和"窗口数"并排放时两边对不上，
-            // 而两边各自看起来都很正常。修正后分布之和必须等于 `n`。
+            // 每个窗口只记一次：重复计数会让 `tickCountDelta` 每一档都翻倍，分布之和就对不上窗口数，
+            // 而两边各自看起来都很正常。分布之和必须等于窗口数 `n`。
             deltaCounts[delta] = deltaCounts.GetValueOrDefault(delta) + 1;
             var excessIdle = 0;
             if (untargetable is { Count: > 0 })
@@ -1146,8 +1138,8 @@ public static class FidelityMeasurement
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
 
-        // 铺行的范围 = 认证范围（全部建模的自身 buff）。这不改动棘轮读数：棘轮只读
-        // status 141 那一行，而扩范围不会改变任何单个状态的配对（141 实测 89/100 不变）。
+        // 铺行的范围 = 认证范围（全部建模的自身 buff）。棘轮只读 status 141 那一行，
+        // 扩范围不会改变任何单个状态的配对。
         var statusIds = new SortedSet<uint>();
         for (var index = 0; index < Profile.CertifiedBuffStatuses.Count; index++)
             statusIds.Add(Profile.CertifiedBuffStatuses[index]);

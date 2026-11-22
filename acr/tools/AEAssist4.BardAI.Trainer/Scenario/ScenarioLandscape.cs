@@ -8,7 +8,7 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 ///
 /// <para>
 /// 学生侧与参考侧必须用同一份：R 的分子与分母量的若不是同一个世界，读数就没有意义
-/// （这条链路上原来的错误正是"参考侧在 `FightSchedule.Free` 上量出的分母"）。
+/// （学生侧与参考侧若不在同一个世界上量，读数的分子分母就对不上）。
 /// </para>
 /// <para>
 /// <see cref="Free"/> 是旧口径（无窗口、单目标、相位 0），不传 landscape 的调用点因此逐位不变；
@@ -71,7 +71,7 @@ public sealed record ScenarioLandscape(
         var secondBossActorId = secondTarget ? PickSecondBoss(parse.BossActorId, log) : 0L;
         var addActors = addTarget ? PickAddActors(parse.BossActorId, secondBossActorId, log) : [];
         // 绑定只在这里做一次，绑后的轴就是尺子本体：学生侧与参考侧拿到的必须是同一份。
-        // 原来这里算出了 `bound` 却把 `schedule` 交出去，学生侧世界因此按未绑定的 DataId 自己新建
+        // 如果只算出 `bound` 却把 `schedule` 交出去，学生侧世界就会按未绑定的 DataId 自己新建
         // 目标实体（多出一个全程可打的幽灵目标）；`TimelineTargetsBound` 也就成了"报告说绑上了、
         // 世界其实没绑"的唯一证据。参考侧 `DirectWorldReplay.Run` 内部还会再调一次
         // `BindTimelineTargets`，但那一步对已绑定的轴是幂等的（`ObjectId` 非 0 的目标不动，
@@ -102,7 +102,7 @@ public sealed record ScenarioLandscape(
     ///
     /// <para>
     /// 绑不上时世界会按 DataId 自己新建实体，目标级「可选中区间」于是不落在主目标/第二 boss 上
-    /// ——只剩全局窗口生效。这是本次接线的一处已知残差，必须由读取数的人看见，不能当成已接上。
+    /// ——只剩全局窗口生效。这是接线留下的一处已知残差，读这几个数的人必须看见，不能当成已接上。
     /// </para>
     /// <para>
     /// 为真时 <see cref="Schedule"/> 里的目标已经带着 `ObjectId`（与参考侧同一批实体身份），

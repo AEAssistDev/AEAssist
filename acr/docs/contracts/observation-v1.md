@@ -27,7 +27,7 @@
    与 `ElapsedMs` 的重锚同一条路径（换场/OnEnter）。
 5. **不改 `CombatFrame` ABI**：所有观察事实都由帧上已有的 `ExecutionHistory` / `Header` 投影。
 6. **支援窗口相位由 `ElapsedMs` 重算**：包看不到世界（`SimulatedPartySpec` 在训练/模拟工程里），
-   周期/起止是 `BardObservation` 里重复的一份常量；`BardPartyBuffFeatureTests` 钉住它与
+   周期/起止是 `BardObservation` 里重复的一份常量，必须与
    `SimulatedPartySpec.Default` 逐位相同。语义是"还有多久**进**窗口"，窗口内 `NextPartyBuffMs = 0`。
 
 ## 刻意不做的两件事

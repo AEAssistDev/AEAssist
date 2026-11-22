@@ -46,7 +46,7 @@ public static class TimelineResponseWindows
     /// 把应对轴贴回副本轴。对应关系由副本轴指纹保证：应对轴认的是它被解出来的那张轴，
     /// 换了轴就必须重解，否则直接拒绝（宁可不爆发，也不要按错的窗开）。
     /// </summary>
-    /// <param name="schedule">从副本轴文件读出来的快照（此时还没有爆发时段）。</param>
+    /// <param name="schedule">从副本轴文件读出的快照；爆发时段由本次调用写入。</param>
     /// <param name="response">解析好的应对轴。</param>
     /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
     public static TimelineSchedule Bind(TimelineSchedule schedule, BardResponse response, string origin)
@@ -65,7 +65,7 @@ public static class TimelineResponseWindows
     }
 
     /// <summary>读一段应对轴 JSON 并贴回副本轴；等价于 <see cref="Read"/> 后调 <see cref="Bind(TimelineSchedule, BardResponse, string)"/>。</summary>
-    /// <param name="schedule">从副本轴文件读出来的快照（此时还没有爆发时段）。</param>
+    /// <param name="schedule">从副本轴文件读出的快照；爆发时段由本次调用写入。</param>
     /// <param name="json">应对轴文件的全文。</param>
     /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
     public static TimelineSchedule Bind(TimelineSchedule schedule, string json, string origin) =>

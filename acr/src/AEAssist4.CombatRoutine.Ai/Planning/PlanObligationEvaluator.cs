@@ -107,11 +107,10 @@ public static class PlanObligationEvaluator
             // **这一层是第二道守卫，不是唯一那道。**
             //
             // `RecordProgress` 自己也会拒绝已满足/已错过的槽位（见 `PlanObligationSlot`）。
-            // 于是**单独**删掉这一行没有可观测后果——那是这层冗余造成的，
-            // 不是测试缺口：`State` 被下面那层挡住了。
+            // 于是**单看结果**这层冗余看不出差别——那不是测试缺口，是下面那层挡住了。
             //
-            // 保留它而不是删掉：证据完整性不该依赖"下层碰巧也挡住了"。
-            // 两层都删是有后果的（同一轮实测：两条测试变红），所以这个属性**有**覆盖。
+            // 保留它：证据完整性不该依赖"下层碰巧也挡住了"。两层都去掉才看得见差别
+            //（两个测试会红），所以这条路径**有**覆盖。
             if (slot.State is PlanObligationState.Satisfied or PlanObligationState.Missed)
                 continue;
             if (!slot.IsOpenAt(effectiveAtMs))

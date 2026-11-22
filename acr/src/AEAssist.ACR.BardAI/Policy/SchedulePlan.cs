@@ -52,11 +52,11 @@ public sealed record SchedulePlan
     public static readonly SchedulePlan Default = new()
     {
         SongAxis = SongAxisFor(BardSongCycle.DefaultCycleSlackMs),
-        // 2026-11-22 P5.2：离散搜索冠军（101@0 / 118@1 / 25785@1 / 107@3）经三集 20 副本配对采纳——
-        // reference +0.22%（14/6）、reference-101 +0.02%（10/10）、reference-102 +0.61%（18/2），
-        // 合计 median +0.002225、符号检验 p=0.0027、60/60 决策改变；无任何一集中位为负。
-        // 旧值（0/0/1/1）的读数是 `search 25533.4713`；冠军是 `25609.1351`。同槽顺序仍是列表下标，
-        // 织入格（`WeaveSlot`）全 0 = 本 GCD 第一格，四件仍铺在两拍上。
+        // 团辅四件（101@0 / 118@1 / 25785@1 / 107@3）：三集 20 副本配对搜索选出的落点，
+        // 相对旧落点 0/0/1/1 的中位收益 +0.22%，符号检验 p=0.0027，60/60 决策改变，
+        // 无任何一集中位为负。
+        // 同槽顺序仍是列表下标，织入格（`WeaveSlot`）全 0 = 本 GCD 第一格，
+        // 四件仍铺在两拍上。
         BurstHead =
         [
             new BurstHeadStep(101, 0),
@@ -65,11 +65,11 @@ public sealed record SchedulePlan
             new BurstHeadStep(107, 3)
         ],
         // 绝峰箭暂缓保持 8 s / 12 s：条件化的备用门槛是可用能力，但"窗头可织入时加宽到 16 s / 20 s"
-        // 在事件驱动尺子上三集合计为负（G2：lindwurm −0.474%），故默认不启用。
+        // 在事件驱动尺子上三集合计为负（lindwurm −0.474%），故默认不启用。
         ApexHold = new ApexHoldStep(16_496, 8_000, 12_000),
         // DoT 续期那一发押在窗头未交齐时，快照会早于团辅落地：扣到窗头四件都交出再续。
         BurstHeadHold = [new BurstHeadHoldStep(3_560)],
-        // 窗尾 DoT 排班：默认关；档位由 2026-11-22 的六格实验与配对复核决定。
+        // 窗尾 DoT 排班：默认关；档位由六格实验与配对复核决定。
         WindowTailDot = null
     };
 
@@ -227,8 +227,8 @@ public readonly record struct SongAxisStep(uint ActionId, long CutLeadMs);
 /// </para>
 /// <para>
 /// **人工先验"猛者放本 GCD 第二格能让三 buff 重叠最长"已被读数否定**：搜索确实能自己找到
-/// 这个格子（4096 全格点冠军 <c>(0,1)/(3,1)/(0,1)/(3,0)</c>，猛者第二格），但 20 副本配对
-/// 中性（<c>+0.022 %</c>、<c>p=0.82</c>），故不采纳；现行默认四件全 0。而且实际采纳的
+/// 这个格子（全格点搜索的冠军也把猛者放在第二格），但 20 副本配对中性（收益可忽略、
+/// 不显著），故不采纳；现行默认四件全 0。而且实际采纳的
 /// <c>0/1/1/3</c> 落点是靠"少抢窗头、多插一发落进倍率区"拿到的收益，不是靠加长重叠——
 /// 三件 buff 的 <c>buffOverlap</c> 反而全面下降。
 /// </para>
@@ -268,7 +268,7 @@ public readonly record struct BurstHeadHoldStep(uint ActionId);
 /// 窗尾 DoT 刷新项：动作 id、窗尾宽度（距猛者窗关还有多少毫秒算窗尾）、机制门的剩余上限。
 ///
 /// <para>
-/// 两个门槛都是**时间**而不是"第几拍"：窗尾相对窗关的位置稳定，相对窗头的位置随 GCD 速度漂移。
+/// 两个门槛都是**时间**而不是"第几拍"：窗尾相对窗关的位置稳定，相对窗头的位置随 GCD 速度快慢而变。
 /// </para>
 /// <para>
 /// <see cref="RefreshWithinMs"/> 是**机制门**：目标身上任一条 DoT 的剩余掉到它以内才准刷新。

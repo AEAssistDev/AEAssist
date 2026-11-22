@@ -48,10 +48,8 @@ public readonly record struct SimulatedAppliedStatus(
     long TickIntervalMs = SimulatedActionTiming.DefaultDotTickMs,
     // proc 概率的采样率：0 = 这条不参与采样；1000 = 每次必挂；350 = 35%。
     //
-    // 真机口径是百分比（鹰眼 35%、诗心 80%）。"每第 N 次"的确定性节拍
-    // （`EveryNthUse`，35 % 近似成每 3 次、20 % 近似成每 5 次）长期频率对得上，但方差、
-    // 连击长度与相邻相关全错。现在改成真概率采样
-    // （`SimulatedProcSampler`，键 = 接缝 + 绝对时刻 + 序号）。
+    // 真机口径是百分比（鹰眼 35%、诗心 80%）。采样走 `SimulatedProcSampler`，
+    // 键 = 接缝 + 绝对时刻 + 序号。
     //
     // 计数的是这个动作自己的提交序号（`_usedActionCounts`），不是全局命中数——真机上
     // 每个技能各有一条独立的 proc 判定，混用一个全局序号会让"多打一发别的技能"改变这一发的运气。

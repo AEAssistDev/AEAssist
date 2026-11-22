@@ -341,7 +341,7 @@ public static class Top20ScoreCalculator
         // 会读到不属于自己的样本。
         var usedClusters = ClustersOf(pairs);
         var means = new double[settings.Repetitions];
-        // 每个统计量一条独立流：报告里的 R 与"某场战斗的 R"不会因为多算了一场而各自漂移。
+        // 每个统计量一条独立流：报告里的 R 与"某场战斗的 R"不会因为多算了一场而各自变化。
         var random = new ScoreRandom((ulong)settings.BootstrapSeed ^ ScoreRandom.SeedFor("ratio|" + streamKey));
         for (var repetition = 0; repetition < settings.Repetitions; repetition++)
             means[repetition] = ResampledRatio(usedClusters, random);

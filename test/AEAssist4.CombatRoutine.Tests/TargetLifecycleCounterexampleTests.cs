@@ -9,7 +9,7 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// W1 §4.2 ② 的第二批手算反例，专打目标实例生命周期：两个 boss 交替、add 消失后以新实例回来、
+// 手算反例，专打目标实例生命周期：两个 boss 交替、add 消失后以新实例回来、
 // 一个目标不可选中而另一个照常可选。每一条都把期望值算在注释里，断言直接比那个数。
 //
 // 与 `SimulatedCombatWorldTimelineTests` 的分工：那一批守"边沿是否按声明发生"（布尔与存在性），

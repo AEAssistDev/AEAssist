@@ -1,12 +1,12 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 配对验证里一场的读数：两臂的 objective，以及 M0 观测里与本基因相关的五项读数
+/// 配对验证里一场的读数：两臂的 objective，以及观测（`Observability`）里与本基因相关的五项读数
 /// （`weaveDenied`；`noteSkipped` 的 `song`/`burst` 两列；`dotSnapshot` 的倍率直方图与 DoT 存活毫秒；
 /// `ppStacks` 三层分布）。
 ///
 /// <para>
-/// 口径照抄 `<see cref="EpisodeResult.ObservabilitySuffix"/>`，不合并、不换名：
+/// 口径照抄 <see cref="EpisodeResult.ObservabilitySuffix"/>，不合并、不换名：
 /// `dotSnapshot` 是**倍率直方图**（`1.00:37.1% 1.01:25.2% …`），不是存活毫秒；存活毫秒另起一列。
 /// 合并列会让"DoT 快照倍率退化、但总算没掉"这种退化在报告里看不见。
 /// </para>
@@ -44,7 +44,7 @@ internal sealed record GeneSceneReading(
     public bool Regressed => Delta < 0;
 
     /// <summary>
-    /// 两臂在这一场是否逐位相同：objective **与全部 M0 读数**都比。
+    /// 两臂在这一场是否逐位相同：objective **与全部观测读数**都比。
     /// 只比 objective 会把"只改了 DoT 快照、没改威力"的基因错记成「无效」。
     /// </summary>
     public bool SameAsBaseline =>

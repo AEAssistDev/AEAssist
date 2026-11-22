@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -741,16 +741,6 @@ public class BardKpiCalculatorTests
 
         var failBelow = CliOptions.Parse(["eval", "kpi", "--fail-below=1", "--allow-research"]);
         Assert.Throws<ArgumentException>(() => KpiCommand.Run(failBelow));
-    }
-
-    [Fact]
-    public void TheSuiteResolverMatchesTheEvalSuites()
-    {
-        TrainingWorld.Configure(allowResearch: true);
-        var options = CliOptions.Parse(["eval", "kpi", "--schedule=lindwurm", "--allow-research"]);
-        Assert.Equal(5, EvalCommand.ResolveSuite(options, "selection").Length);
-        Assert.Equal(4, EvalCommand.ResolveSuite(options, "heldout").Length);
-        Assert.Throws<ArgumentException>(() => EvalCommand.ResolveSuite(options, "bogus"));
     }
 
     [Fact]

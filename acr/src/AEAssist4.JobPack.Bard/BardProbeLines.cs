@@ -5,10 +5,10 @@ namespace AEAssist4.JobPack.Bard;
 
 // 诗人专属的 `WORLD` 行片段：`songProc` / `muse` / `link` 的职业字段在这里拼。
 //
-// P4 之前这些方法住在 ABI 的 `JobProbeLines` 里，等于把诗人的 token 表塞进所有职业共享的契约；
-// 现在 ABI 只留职业中立的原语（`Begin` / `Field` / `AppendGauge` / `AppendStatuses` / `AppendActionState` /
-// `AppendCharges`），诗人这几行的字段名归本包。输出必须与旧实现逐字一致——
-// `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/WorldProbeBardLinesTests.cs` 钉着这几行。
+// 诗人 token 表归本包，ABI 只留职业中立的原语（`Begin` / `Field` / `AppendGauge` /
+// `AppendStatuses` / `AppendActionState` / `AppendCharges`）。输出是测试与训练脚本的解析契约：
+// `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/WorldProbeBardLinesTests.cs` 逐字钉着这几行，
+// 改字段名或分隔符就得同批改它、`docs/world-probe.md` 与 `tools/probe-report.ps1`。
 public static class BardProbeLines
 {
     // `songProc.source` 的**相关性标签**：自上帧以来用了九天连箭 = `ea`；用了别的**非 GCD** 动作 = `trait`；
@@ -25,8 +25,8 @@ public static class BardProbeLines
     // 一次诗心判定的前后读数。`checkIndex` 从**这首歌唱起**算 1，切歌归零，它是"这条探针记到第几次诗心"
     // 的计数器，不是边界号；`boundaryIndex` 才是这首歌第几个 3 秒窗（0 起）；`songElapsed` 与
     // `boundaryIndex` 用同一个时钟——量谱写着的剩余时间（`45 秒 − songRemain`），不是探针的帧时刻。
-    // 三者分开写的原因见 `BardProbeTracker.EmitSongProc`：日志里"相隔 123ms 的两条 songProc"
-    // 曾经被读成同一条判定写了两遍，实际是相邻两个边界。
+    // 三者分开写的原因见 `BardProbeTracker.EmitSongProc`：相隔 123ms 的两条 songProc 看起来像
+    // 同一条判定写了两遍，实际是相邻两个边界。
     public static void AppendSongProc(
         StringBuilder builder,
         long songElapsedMs,
@@ -48,7 +48,7 @@ public static class BardProbeLines
         JobProbeLines.Field(builder, "source", source);
     }
 
-    // 军神加护（Army's Muse）的读数。**`museStacks`/`remainMs` 今天帧上没有**：模拟器把 Muse 层数
+    // 军神加护（Army's Muse）的读数。**`museStacks`/`remainMs` 探针行上没有**：模拟器把 Muse 层数
     // 存在 `BardGaugeModel` 内部，切歌那一刻诗心会归零，所以窗口里的 `rep` 不是 Muse 层数。
     // 两个未知字段写 `-`；`gcdDurationMs` 才是反推加速曲线的那一列，`rep` 是当前歌的诗心。
     public static void AppendMuse(

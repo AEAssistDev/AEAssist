@@ -49,21 +49,7 @@
 dotnet build src/AEAssist4.Analyzers
 ```
 
-## 测试：`test/AEAssist4.Analyzers.Tests`
-
-`net10.0`（不带 windows TFM）、`Platforms=x64`；只引 `Microsoft.CodeAnalysis.CSharp` 4.8.0 + xunit.v3，**不引 `Analyzer.Testing`**（会带进两份同名 Roslyn → CS1503）。只在内存里搭编译，框架引用取运行时 TPA，因此它是发布门禁里唯一不需要本机 Dalamud dev DLL 的一步。
-
-- `AnalyzerTestHarness.cs` — `new` 真实分析器/生成器实例装进 `CompilationWithAnalyzers` / `CSharpGeneratorDriver`（不按 DLL 路径加载）。stub 的全限定名必须与生产元数据名逐字一致：差一个字母就是"规则静默不报"，看起来与"规则没问题"一样。
-- `AnalyzerTests.cs` — 9 条诊断各一组"会报 + 不报"；`AEAS0009` 用一条 `[Theory]` 打 8 个方法名，另配"`ImGuiEx` 命名空间里不报"与"不成对调用不报"；`AEAS0001` 另有一条 `[Fact]` 钉全角 ASCII 边界。XML doc 与字符字面量这两条边界**没有测试**。
-- `GeneratorTests.cs` — 3 个生成器的直接断言（不比对整份快照：快照 bless 一次后永远绿，而生成器的缺陷长成"产出能编译、只是少一条注册"），外加三条嵌套类型回归。
-
-约定：加规则时同时写"会报"与"不报"（只有"会报"拦不住误报）；`xUnit1051`/`xUnit1031`/`xUnit2013`/`xUnit2029` 在本工程是编译错误。
-
-```powershell
-dotnet test test/AEAssist4.Analyzers.Tests -c Debug -p:Platform=x64
-```
-
-改本工程后先跑它，再跑 `AEAssist4.CombatRoutine.Tests`。
+分析器目前没有自动化测试：改规则靠构建，以及拿手写的违规样例在消费方工程里看诊断有没有报。
 
 ## 直属类型
 

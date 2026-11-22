@@ -35,7 +35,7 @@ public sealed class CombatScheduler
     // 每传一次就装箱一个八百多字节的帧，而 resolver 每帧要问几十次。每帧就地改写这一个实例，
     // 见 Scheduling/FrameView.cs。
     private readonly FrameView _callbackFrame = new();
-    // 迁移回调每帧要交给 ledger 三次（关联/道具确认/超时）。方法组每转一次都会分配一个委托，
+    // 状态变化回调每帧要交给 ledger 三次（关联/道具确认/超时）。方法组每转一次都会分配一个委托，
     // 缓存成字段，稳态帧才真的是零分配。
     private readonly AttemptTransitioned _onAttemptTransition;
     private readonly SchedulerDiagnostics _diagnostics;
@@ -63,7 +63,7 @@ public sealed class CombatScheduler
     private long _pullWindowUntilMs;
     // 上一帧看到的倒计时剩余（null = 这一刻没有倒计时）。只用来识别"倒计时从最后一秒内消失"。
     private long? _lastCountdownMs;
-    // 结算上下文：迁移回调需要时间戳/rotation/投递帧，逐帧传入。时间戳总有（detach 取 `_lastFrameMs`），
+    // 结算上下文：状态变化回调需要时间戳/rotation/投递帧，逐帧传入。时间戳总有（detach 取 `_lastFrameMs`），
     // 帧体只在有活包可投递时存在，`OnAttemptTransition` 判空后再投递。
     private long _settleAtMs;
     private IRotationCallbackHost? _settleRotation;
@@ -94,9 +94,9 @@ public sealed class CombatScheduler
     public PlanState PlanState => _plan.State;
     public PlanAbortReason PlanAbortReason => _plan.AbortReason;
     public PlanActivationSnapshot? ActivePlanSnapshot => _plan.Snapshot;
-    // 激活中 plan 的迁移序号（无 plan 时为 0）。`Interrupt` 不改状态，快照标量看不出，只能靠序号。
+    // 激活中 plan 的历史条目序号（无 plan 时为 0）。`Interrupt` 不改状态，快照标量看不出，只能靠序号。
     internal long ActivePlanTransitionSequence => _plan.ActivePlan?.TransitionSequence ?? 0;
-    // 激活中 plan 的进展序号（无 plan 时为 0）：只在真有进展的迁移上 +1，
+    // 激活中 plan 的进展序号（无 plan 时为 0）：只在真有进展的状态变化上 +1，
     // `Waited` 与 `ExecuteSelected` 不算。用于断言探测器的报出频率。
     internal long ActivePlanProgressSequence => _plan.ActivePlan?.ProgressSequence ?? 0;
     public ExecutionWindow LastWindow { get; private set; }
@@ -367,10 +367,10 @@ public sealed class CombatScheduler
     }
 
     /// <summary>
-    /// 历史保留常量，调度器不再用于封顶预拉窗口。
+    /// 已退出调度：预拉窗口覆盖整个倒计时，出手时机由包侧规划器按动作前摇与落地延迟判（见 <see cref="PrePullOpenMsOf"/>）。
     /// </summary>
     /// <remarks>
-    /// 倒计时窗口覆盖整个倒计时（见 <see cref="PrePullOpenMsOf"/>）；预拉合法性由包侧规划器按动作前摇与落地延迟判定。
+    /// 留着这个常量只是为了让仍写 <c>PrePullLeadMs</c> 的包源码继续编译，<c>[Obsolete]</c> 负责给出告警。
     /// </remarks>
     [Obsolete("PrePullLeadMs is no longer used by scheduler; lead gating moved to package side.")]
     public const long PrePullLeadMs = 1_500;
@@ -425,8 +425,8 @@ public sealed class CombatScheduler
         _lastFrameMs = packageFrame.Header.SampledAtMs;
         _diagnostics.NoteFrame(packageFrame.Header.SampledAtMs);
         RunLifecycle(packageFrame, hostState, rotation, enabled, paused);
-        // plan 迁移探测器放在生命周期之后：这一帧里 plan 可能被激活、推进、中止或取消，
-        // 位置放到最后才能一次看全，而不必在七八个迁移入口各插一条。
+        // plan 状态变化探测器放在生命周期之后：这一帧里 plan 可能被激活、推进、中止或取消，
+        // 位置放到最后才能一次看全，而不必在七八个变化入口各插一条。
         if (_diagnostics.Enabled)
             _diagnostics.EmitPlanTransition(_plan.ActivePlan, packageFrame.Header.SampledAtMs);
         if (!enabled || paused || _stopped)
@@ -554,7 +554,7 @@ public sealed class CombatScheduler
 
         // Resolver 链：玩家与当前目标都未进战时不开放，开怪窗口与倒计时里除外——倒计时归零是
         // 外部给的马上开打信号，第一发本来就落在服务器把 InCombat 翻成 true 之前。
-        // 倒计时里两条决策 lane 照常执行，但仅当意图显式声明 ActionIntent.PrePull 且处于预拉窗口时才被接受（见 IsPrePullAllowed）。
+        // 倒计时里两条决策 lane 照常执行，但只有显式声明 ActionIntent.PrePull 且处于预拉窗口的意图才被接受（见 IsPrePullAllowed）。
         // 预拉选择权由包侧根据动作前摇与落地延迟自主决定，避免硬编码时机。
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
@@ -723,7 +723,7 @@ public sealed class CombatScheduler
         return $"action=<none matching '{actionKey}' among {states.Length}>";
     }
 
-    // 结算：事件关联 + 超时（迁移副作用经 OnAttemptTransition），plan 观察随后。
+    // 结算：事件关联 + 超时（状态变化副作用经 OnAttemptTransition），plan 观察随后。
     private void Settle(CombatFrame frame, long nowMs, IRotationCallbackHost? rotation, bool deliver)
     {
         _settleAtMs = frame.Header.SampledAtMs;
@@ -748,7 +748,7 @@ public sealed class CombatScheduler
         _settleDeliver = false;
     }
 
-    // attempt 结束后的副作用（顺序与迁移语义一致）：请求绑定结算 → 失败警告 → 执行历史 → 诊断 → 包侧事件投递。
+    // attempt 结束后的副作用（顺序即状态变化语义）：请求绑定结算 → 失败警告 → 执行历史 → 诊断 → 包侧事件投递。
     private void OnAttemptTransition(int index, ActionAttemptState state, ContractErrorCode evidence)
     {
         var attempt = _attempts.Attempts[index];

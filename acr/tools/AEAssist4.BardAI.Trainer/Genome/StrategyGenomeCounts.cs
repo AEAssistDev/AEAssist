@@ -6,7 +6,7 @@ namespace AEAssist4.BardAI.Trainer.Genome;
 /// 基因组账目：声明维度 vs 可搜索维度的对比，外加「离散组合」与「联合空间」两个规模。
 ///
 /// <para>
-/// 这张表就是报告里「搜索到底覆盖了多少」的那一行：<see cref="DeclaredDimensions"/> 是 design §4 写下的口径，
+/// 这张表就是报告里「搜索到底覆盖了多少」的那一行：<see cref="DeclaredDimensions"/> 是策略数据表声明的口径，
 /// <see cref="SearchableDimensions"/> 是今天真有消费者的口径，<see cref="PendingDimensions"/> 是两者之差。
 /// </para>
 /// <para>
@@ -36,7 +36,7 @@ internal sealed record StrategyGenomeCounts(
         + $"discrete={DiscreteDimensions} continuous={ContinuousDimensions} integerRange={IntegerRangeDimensions} "
         + $"discretePoints={DiscretePoints} searchablePoints={SearchablePoints}");
 
-    /// <summary>待接线维度的名字，逗号分隔；没有就是 <c>-</c>。</summary>
+    /// <summary>未接线维度的名字，逗号分隔；没有就是 <c>-</c>。</summary>
     public string DescribePending() =>
         PendingNames.Count == 0 ? "-" : string.Join(",", PendingNames);
 }

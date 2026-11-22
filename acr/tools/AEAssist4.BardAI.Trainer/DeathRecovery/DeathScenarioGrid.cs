@@ -3,7 +3,7 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 死亡场景族的网格（T9）：把「死亡时刻 × 死亡时长 × 战斗长度」做成 <b>场景的轴</b>，
+/// 死亡场景族的网格：把「死亡时刻 × 死亡时长 × 战斗长度」做成 <b>场景的轴</b>，
 /// 而不是策略侧的旋钮。
 ///
 /// <para>

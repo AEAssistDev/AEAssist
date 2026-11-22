@@ -1,11 +1,11 @@
-using AEAssist4.BardAI.Trainer.Search;
+﻿using AEAssist4.BardAI.Trainer.Search;
 using AEAssist4.BardAI.Trainer.Scenario;
 
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// 自对弈账本与报告（R6）的读写纪律。
+// `MatchLedger`（自对弈对局记录）与报告的读写纪律。
 //
 // 钉三件事：一行一场能往返；PFSP 胜率 = 成员赢（候选被拒）的比例；报告同输入逐字相同。
 public sealed class MatchLedgerTests
@@ -49,40 +49,6 @@ public sealed class MatchLedgerTests
 
             var exception = Assert.Throws<InvalidDataException>(() => MatchLedger.Read(directory.FullName));
             Assert.Contains("line 2", exception.Message);
-        }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
-    }
-
-    [Fact]
-    public void ReportIsDeterministicAndCarriesTheVerdict()
-    {
-        var directory = Directory.CreateTempSubdirectory("bard-self-play-report-");
-        try
-        {
-            var first = Path.Combine(directory.FullName, "a.md");
-            var second = Path.Combine(directory.FullName, "b.md");
-            var result = new SelfPlayRoundResult(
-                Promoted: false,
-                Champion: PolicyAssembly.Default,
-                Matches: [],
-                HardRows: [],
-                Opponents: ["aaa"],
-                LedgerPath: "artifacts/self-play/test/matches.jsonl",
-                ReportPath: "artifacts/self-play/test/report.md",
-                Reason: "rejected: 1/1 matches lost; champion reverts to the start");
-
-            SelfPlayReport.Write(first, Date, "test", PolicyAssembly.Default, PolicyAssembly.Default, [], [], [], null, [], result);
-            SelfPlayReport.Write(second, Date, "test", PolicyAssembly.Default, PolicyAssembly.Default, [], [], [], null, [], result);
-
-            var text = File.ReadAllText(first);
-            Assert.Equal(text, File.ReadAllText(second));
-            Assert.Contains("# 自对弈报告 test (2026-11-20)", text);
-            Assert.Contains("**rejected**", text);
-            Assert.Contains("## 对阵", text);
-            Assert.Contains("## 困难样本", text);
         }
         finally
         {

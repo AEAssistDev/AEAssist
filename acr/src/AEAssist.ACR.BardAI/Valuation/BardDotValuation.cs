@@ -100,7 +100,7 @@ public static class BardDotValuation
     //
     // 上面那一套是**等价威力**口径，含一项"到期后按基准倍率 1.0 重挂"的反事实基线
     // `−(15 − n) × 单跳威力`。伤害模型要的是**边际伤害**（世界 `RemainingDotExpectedDamage` 的增量，
-    // 见 `test/AEAssist4.Simulation/SimulatedCombatWorld.Damage.cs:82`），它不含那条基线。两者的关系：
+    // 见 `test/AEAssist4.Simulation/SimulatedCombatWorld.Damage.cs` 的 `RuntimeFor`），它不含那条基线。两者的关系：
     //
     //     边际伤害 = M_now × Δ等价威力 + (15 − n) × 单跳威力
     //
@@ -114,7 +114,7 @@ public static class BardDotValuation
     /// Δ = Σ_在场的 DoT  单跳威力 × (15 × M_now − n × M_old)
     /// </code>
     /// 这就是世界在一次刷新之后 `RemainingDotExpectedDamage` 的变化。**不在场的 DoT 计 0**——伶牙俐齿是
-    /// `RefreshOnly`（`SimulatedActionSpec.cs:246-251`），不铺不存在的 DoT。
+    /// `RefreshOnly`（见 `SimulatedActionSpec` 的 `RefreshOnly`），不铺不存在的 DoT。
     /// **不夹到 0**：`M_old &gt; M_now` 时刷新是**负收益**，世界同样给出负的存量差；夹 0 会让"往低倍率里
     /// 重拍快照"这件真事在模型里消失（等价威力口径夹 0 是为了不让动作特征变成负数，另一个用途）。
     /// `NaN` / 非正的 `M_now` 一律返回 0。

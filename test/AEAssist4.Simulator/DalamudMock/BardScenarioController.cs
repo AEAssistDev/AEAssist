@@ -30,14 +30,14 @@ public enum BardSimulatorScenario : byte
 
 // Bard 场景控制器：选场景、给世界做一次 setup、注入一次交互。
 //
-// 它不实现任何 MemApi 接口。帧由 `SimulatedCombatWorld` 提供，动作机制也在那里——以前这里同时实现
-// `ICombatFrameSnapshotSource` 与 `IMemApiAction`，帧与动作各算各的，"提交之后帧里看到什么"与
-// "提交之后 IsReady 返回什么"没有共同的真相来源，那正是动作后果进世界要修掉的东西。
+// 它不实现任何 MemApi 接口。帧、动作机制与时间都在 `SimulatedCombatWorld` 里——那边才是"提交之后
+// 帧里看到什么、IsReady 返回什么"的唯一真相来源，场景不各算一份。
 //
-// 场景在这里降级为 setup：它给世界铺初值（玩家/遭遇/实体/队伍/状态/量谱），并注入一次交互。
+// 场景在这里只做 setup：给世界铺初值（玩家/遭遇/实体/队伍/状态/量谱），并注入一次交互。
 // 技能表不归它——那是职业包的世界数据面（`JobPackRegistry.For(JobId.Bard)!.World`），场景能改的只有状态。
-// 它不引入另一份常量表，也不再自己造帧数据或回答任何"能不能用"。时间同理——
-// 这里没有第二个 `_nowMs`，`Advance` 只是转发。
+// 它不引入另一份常量表，也不自己造帧数据或回答任何"能不能用"。
+// 时间同理：这里没有第二个 `_nowMs`，`Advance` 只是转发给世界。
+// 读侧也一样：提交计数与最近动作都从世界取，场景不另记一份。
 public sealed class BardScenarioController
 {
     // 一次推进的默认时长（切场景时也走这一格）。它不是"每帧涨一点"——推进是显式动作，
@@ -45,7 +45,7 @@ public sealed class BardScenarioController
     public const long DefaultAdvanceMs = 100;
 
     // `--combat-run` 跑道的回归等级。基线那组计数（GCD 48 / oGCD 28 / 动作 17 种 / 合计 76 发）
-    // 是在这一级测出来的：世界默认的 90 级会锁住 92 级的 heartbreak-shot，于是 oGCD 少 10 发、
+    // 按这一级定义：世界默认的 90 级会锁住 92 级的 heartbreak-shot，于是 oGCD 少 10 发、
     // 用过的动作少 2 种。
     // `--level=N` 仍然覆盖它：那是等级门的调试路径，数字会变，不是回归路径。
     public const byte CombatRunLevel = 100;
@@ -55,7 +55,7 @@ public sealed class BardScenarioController
     // 状态 49 的 ×1.10/30s 增伤 + 270 秒 HQ 复唱）。真机上这一步是宿主按玩家职业与用户设置解析，
     // 模拟环境里没有那份配置，于是由环境声明一次——这也让药水那条路径在模拟器里是活的，
     // 而不是永远"解析不出"。不许再自己拼一条：训练器 `TrainingWorld.Create` 引用的是同一份，
-    // 两条跑道漂了就是"训练/验证两个世界"。
+    // 两条跑道对不上就是"训练/验证两个世界"。
     private readonly SimulatedActionSpec PotionSpec;
 
     // 场景构造时就解析药水：缺诗人包要在这时候明确失败，而不是跑到某次声明时才暴露成空表。
@@ -161,12 +161,12 @@ public sealed class BardScenarioController
     /// 为什么需要它：面板是持久化的（`%TEMP%/AEAssist4Sim/.../rotation-control-panel.json`），
     /// 而 `SettingsHotkeyTimeline` 场景会真的把 `dots.off` 落盘。跑过那条场景之后，之后每一场
     /// 无头推演都带着"DoT 关"开局，表现在读数上就是"整场 DoT 威力 0、伶牙俐齿一次不用"——
-    /// 看起来像策略退化，其实是被上一场的持久化设置关掉了。这是原来 `mode.aoe` 那条坑的同款，
-    /// 只是换了键名。
+    /// 看起来像策略退化，其实是被上一场的持久化设置关掉了。
     /// </para>
     ///
     /// <para>
-    /// 只给无头入口调用：交互模式里这些开关是用户的，不该被程序重置。
+    /// 只给无头入口调用：交互模式里这些开关是用户的，不该被程序重置。每次无头入口开局都调一次——
+    /// 跑过一条命令落下的开关会带进下一条命令的读数。
     /// </para>
     /// </summary>
     public void PinHeadlessToggles()
@@ -202,13 +202,13 @@ public sealed class BardScenarioController
         // 技能表是职业包那一份（`IJobWorld.Actions`），场景不各声明一份：它就是模拟环境
         // 版的 Lumina `Action` 表，表里的行不随战斗变，环境按 id 查行——场景能改的始终只有状态。
         // 药水也在这一份里：模拟器替用户挑的那瓶（`PotionSpec`）同样属于环境，不属于某个场景。
-        // 语义没变：不在表里的动作仍然打不出去，漏了照样当场可见（面板会报出动作 id 与原因）。不过
-        // 经场景 setup 已经产生不了"漏"了——每个场景按构造声明的是同一张表；这条路径今天只在 rotation
+        // 不在表里的动作仍然打不出去，漏了照样当场可见（面板会报出动作 id 与原因）。
+        // 每个场景按构造声明的都是同一张表，所以"漏"已经产生不了；这条路径今天只在 rotation
         // 提交了一个表外 id 时才走得到。
         _world.DeclareRange([.. BardWorld().Actions, PotionSpec]);
-        // 量谱规则/增伤/分段威力/段数/暴击直击节拍：每个场景都要铺。以前只有 `--combat-run` 铺它们，
-        // 于是交互模式下（用户点开任意场景）灵魂之声永远攒不起来、Apex 永远按 140 打——循环在真机上成立、
-        // 在模拟器里不成立，而这不会报错，只会让面板上的读数看起来"怪"。
+        // 量谱规则/增伤/分段威力/段数/暴击直击节拍：每个场景都要铺。漏铺不会报错，只会让交互模式下
+        // 的读数变成另一回事（灵魂之声攒不起来、Apex 固定按 140 打），循环在真机上成立、在模拟器里不成立。
+        // 铺的是环境数据，不是场景状态——所以它与 `--combat-run` 走的是同一个方法。
         DeclareBardEnvironment();
         _world.SetPotionItemId(BardWorld().Potion?.ActionId ?? 0u);
         _world.SetEncounter(scenario == BardSimulatorScenario.Countdown
@@ -410,7 +410,7 @@ public sealed class BardScenarioController
         // `GetRemainingGCDMs()` 报 0（`RecastState.Full` 的 Elapsed = Total），窗口恒为 0——
         // 于是"无歌恢复"触发规则请求的 `recovery.burst` 序列（`BardPlans.cs:104` 起，第一步就是 oGCD
         // Wanderers Minuet）永远插不进去、plan 卡在第一步、一个 GCD 都不出手，整场推演 0 提交。
-        // 实测过：把这几行删掉，`--combat-run` 停在"GCD lane 一次都没成功提交过动作"。
+        // 所以这一格是整条推演的起跑条件，不是可选的初始化。
         //
         // 铺成"刚打出去"之后，第一帧的 GCD 剩余就是满格 2500ms → 窗口开 → plan 的第一步当帧就能插。
         // 铺的是状态不是历史：`ActionRequests`、动作序号与 `RecentlyUsedAction` 都不动
@@ -446,8 +446,8 @@ public sealed class BardScenarioController
         try
         {
             _manager!.ReloadAll([badRoot]);
-            // 严格 break-before-make：全量重载先关掉全部旧会话，再读磁盘。badRoot 里没有 DLL，
-            // 加载失败就缺席——所以这里必然是"没有当前 rotation"，不再有旧会话兜底。
+            // 严格 break-before-make：全部旧会话先关掉，再读磁盘。badRoot 里没有 DLL，加载失败就缺席——
+            // 所以这里必然是"没有当前 rotation"，没有会话兜底。
             LastOperation = _manager.Snapshot.CurrentRotation is null
                 ? "Failed candidate left no rotation (break-before-make)"
                 : "Failed candidate unexpectedly left a rotation loaded";

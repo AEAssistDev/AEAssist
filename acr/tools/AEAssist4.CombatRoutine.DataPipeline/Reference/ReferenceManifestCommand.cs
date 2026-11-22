@@ -6,8 +6,8 @@ using AEAssist4.CombatRoutine.DataPipeline.Facts;
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
-/// `data reference`：把一份 `reference-sequences.jsonl` 冻结成 `manifest.json`（参见
-/// <see cref="ReferenceManifest"/> 说明为什么要它）。
+/// `data reference`：把一份 `reference-sequences.jsonl` 冻结成 `manifest.json`（字段含义见
+/// <see cref="ReferenceManifest"/>）。
 ///
 /// <para>
 /// 零网络、零凭据、只读序列文件与 facts.json。它不替 Trainer 的 `eval kpi-reference` 算 KPI：

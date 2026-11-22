@@ -8,7 +8,7 @@
 
 ### Requirement: 宿主偏好目录是封闭且强类型的
 
-V1 的偏好目录 SHALL 为每一项定义明确的键、类型、默认值、取值范围与消费点。未知的键 SHALL 返回 `UnknownPreference`，SHALL NOT 提供字符串属性包，也 SHALL NOT 提供任意对象值。
+偏好目录 SHALL 为每一项定义明确的键、类型、默认值、取值范围与消费点。未知的键 SHALL 返回 `UnknownPreference`，SHALL NOT 提供字符串属性包，也 SHALL NOT 提供任意对象值。
 
 #### Scenario: 请求一个未知偏好
 - **WHEN** ACR 读一个不在目录里的键

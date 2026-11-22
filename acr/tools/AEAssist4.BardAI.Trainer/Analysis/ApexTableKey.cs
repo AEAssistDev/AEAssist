@@ -11,8 +11,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 ///
 /// <para>
 /// 维度只取 <see cref="PlannerState"/> 已有的字段（外加"当前时刻 + 不可变窗表"派生的相位，
-/// 见 <see cref="BattlePhaseTable"/>），不新增任何只有本命令认识的事实。逐维对照
-/// `m5-local-exact-design.md` §3.1 的 C 类（绝峰箭/爆裂箭）：
+/// 见 <see cref="BattlePhaseTable"/>），不新增任何只有本命令认识的事实。决定这三格怎么排的五维：
 /// </para>
 /// <list type="bullet">
 /// <item><description>灵魂之声档位（11 档：0..100 每 10 一点）→ <see cref="PlanGaugeField.SoulVoice"/>。</description></item>
@@ -22,20 +21,19 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <item><description>窗内/窗外 2 + 距窗末 8 格 → <see cref="BattlePhaseTable.PhaseOf"/>（0/1..8/9）。</description></item>
 /// </list>
 /// <para>
-/// 另外把 m5 §3.2 里"必须离线枚举"的其余量谱与 DoT 剩余也收进来（歌、缪斯、乐派、诗心节拍相位、
+/// 另外把必须离线枚举的其余量谱与 DoT 剩余也收进来（歌、缪斯、乐派、诗心节拍相位、
 /// 主目标 DoT 剩余、可用编织槽）：它们的取值域小，多收一维不会让表爆掉，却能把
-/// "同一个灵魂之声档位、不同的歌/不同的 DoT 状态"分开——不收这三维就会把它们判成同一个键。
+/// "同一个灵魂之声档位、不同的歌/不同的 DoT 状态"分开——不收这几维就会把它们判成同一个键。
 /// </para>
 /// <para>
-/// **显式不进键**的量（§3.2：必须在线查询、不进表）：<see cref="PlannerState.CombatEndMs"/>、
+/// **显式不进键**的是必须在线查询、不能进表的量：<see cref="PlannerState.CombatEndMs"/>、
 /// <see cref="PlannerState.Phase"/>、时间轴事件、敌人血量/可选中/免疫、在途动作、义务、版本戳。
 /// 它们要么无界，要么"同一键下不同取值需要不同答案"，塞进键里表就永远命中不了。
 /// </para>
 /// <para>
 /// 键是**字符串令牌**而非结构体：表要落盘、要按哈希版本化、要在报告里逐行对照，
 /// 字符串比"自定义 <c>GetHashCode</c> + 逐字段比较"更容易验证——而且本命令只需要几万次比较。
-/// 含 <c>[InlineArray]</c> 的类型不能当 <see cref="Dictionary{TKey,TValue}"/> 键
-/// （<c>m5</c> §4.4），字符串没有这个问题。
+/// 含 <c>[InlineArray]</c> 的类型不能当 <see cref="Dictionary{TKey,TValue}"/> 键，字符串没有这个问题。
 /// </para>
 /// </summary>
 internal static class ApexTableKey
@@ -85,7 +83,7 @@ internal static class ApexTableKey
     }
 
     /// <summary>
-    /// 粗键：只有 m5 §3.1 C 类的那五维（灵魂之声 / 爆裂箭 / 辉煌箭 / 诗心 / 相位）。
+    /// 粗键：只有那五维（灵魂之声 / 爆裂箭 / 辉煌箭 / 诗心 / 相位）。
     /// 用来回答"把其余量谱折掉会多命中还是多碰撞"。
     /// </summary>
     internal static string Coarse(in PlannerState state, BattlePhaseTable phase)

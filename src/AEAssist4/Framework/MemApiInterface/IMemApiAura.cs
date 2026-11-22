@@ -7,7 +7,7 @@ public interface IMemApiAura
 {
     /// <summary>是否处于战斗状态</summary>
     bool IsInCombat();
-    /// <summary>是否处于区域过渡 (读图) 状态</summary>
+    /// <summary>是否处于区域切换（读图）状态</summary>
     bool IsBetweenAreas();
     /// <summary>
     /// 玩家是否被游戏状态占住、此刻不该提交动作（骑乘 / 过场 / 任务事件 / 潜水 / 游泳 / 镶嵌 …）。

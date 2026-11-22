@@ -6,11 +6,11 @@
 | 系统由什么组成、谁依赖谁、一帧里谁先谁后 | `docs/architecture.md` |
 | 某个目录里有什么、改时的本地约定 | 该目录或最近祖先的 `AGENTS.md` |
 | 跨领域现行参考（发布基线、格式、性能、术语、外部研究） | 本目录 |
-| 仓库维护规范（文档、注释与 i18n、图） | `docs/conventions/` |
+| 仓库维护规范（文档、注释与 i18n、测试、图） | `docs/conventions/` |
 | ACR 半边的全部文档（AI 诗人、诗人契约、ACR 门禁与训练） | `acr/docs/`，入口 `acr/docs/README.md` |
 
-`docs/` 只放现行参考，不设归档目录；已完成计划、历史快照与过程记录不保留，只把仍然有效的结论并入对应的现行文档。
-宿主与 ACR 现在是同一个仓库里的两半：宿主以 `AEAssist4.sln` 为根，ACR 以 `acr/AEAssist.ACR.sln` 为根。单仓形态下 ACR 用 `ProjectReference` 引用宿主工程（不读宿主源码、不复制宿主 DLL 进包目录）；抽仓时整批换成宿主编译产物。两边可以各自独立成仓，目录形状已经按这个目标排好。
+`docs/` 只放现行参考：不设 plans/archive/history/design 子目录，仍然有效的结论并入对应的现行文档。
+宿主与 ACR 是同一个仓库里的两半：宿主以 `AEAssist4.sln` 为根，ACR 以 `acr/AEAssist.ACR.sln` 为根。单仓形态下 ACR 用 `ProjectReference` 引用宿主工程（不读宿主源码、不复制宿主 DLL 进包目录）；抽仓时整批换成宿主编译产物。两边可以各自独立成仓，目录形状按这个目标排。
 
 ## `AGENTS.md` 索引
 
@@ -32,11 +32,11 @@
 | `test/AEAssist4.Simulation/` | [AGENTS.md](../test/AEAssist4.Simulation/AGENTS.md) |
 | `test/AEAssist4.Simulator/` | [AGENTS.md](../test/AEAssist4.Simulator/AGENTS.md) |
 | `test/AEAssist4.CombatRoutine.Tests/` | [AGENTS.md](../test/AEAssist4.CombatRoutine.Tests/AGENTS.md) |
-| `test/AEAssist4.HostTestKit/` | `AGENTS.md` |
+| `test/AEAssist4.HostTestKit/` | [AGENTS.md](../test/AEAssist4.HostTestKit/AGENTS.md) |
 | `acr/src/AEAssist4.JobPack.Bard/` | [AGENTS.md](../acr/src/AEAssist4.JobPack.Bard/AGENTS.md) |
 | `acr/src/AEAssist4.JobPack.Machinist/` | [AGENTS.md](../acr/src/AEAssist4.JobPack.Machinist/AGENTS.md) |
 | `acr/tools/AEAssist4.JobFacts.Codegen/` | [AGENTS.md](../acr/tools/AEAssist4.JobFacts.Codegen/AGENTS.md) |
-| ACR 半边（`acr/src/`、`acr/test/`、`acr/tools/`） | `acr/AGENTS.md` 与其父级目录表 |
+| ACR 半边（`acr/src/`、`acr/test/`、`acr/tools/`） | [acr/AGENTS.md](../acr/AGENTS.md) 与其父级目录表 |
 
 ## 现行参考
 
@@ -62,7 +62,7 @@
 
 ## 规范与图
 
-- `conventions/` — 维护规范：[documentation.md](conventions/documentation.md)、[comments-and-i18n.md](conventions/comments-and-i18n.md)、[diagrams-and-guides.md](conventions/diagrams-and-guides.md)。
+- `conventions/` — 维护规范：[documentation.md](conventions/documentation.md)、[comments-and-i18n.md](conventions/comments-and-i18n.md)、[testing.md](conventions/testing.md)、[diagrams-and-guides.md](conventions/diagrams-and-guides.md)。
 - `diagrams/` — 宿主两张架构图的 Mermaid 图源与 SVG 产物：
   - [framework-architecture.mmd](diagrams/framework-architecture.mmd) / [.svg](diagrams/framework-architecture.svg)
   - [combat-routine-frame.mmd](diagrams/combat-routine-frame.mmd) / [.svg](diagrams/combat-routine-frame.svg)
@@ -76,7 +76,7 @@
 
 ## 已知的目录 / 命名空间错位
 
-这四处是当前结构，不是疏漏；改名会引发全仓连锁改动，因此保持现状。
+这四处都是当前结构，不是待修的疏漏；改名会引发全仓连锁改动，所以保持现状。
 
 1. **`Modules/` 在命名空间里被丢弃**：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`。按命名空间反查目录会失效。
 2. **`Contracts` 的命名空间字面上嵌在 Core 模块命名空间之下**：`AEAssist4.CombatRoutine.Contracts` 看起来像 Core 模块的子命名空间，但它是独立 ABI 程序集，不引用 Core。

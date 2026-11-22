@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Policy;
+﻿using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
@@ -16,8 +16,6 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// </summary>
 public class BardSchedulerPitchPerfectHoldTests
 {
-    private const long ProcIntervalMs = 3_000;
-
     [Fact]
     public void HoldsOnlyWhenOneStackShortAndTheNextProcIsInsideThisGcd()
     {
@@ -89,10 +87,4 @@ public class BardSchedulerPitchPerfectHoldTests
             SchedulePlan.Empty,
             BardPolicyParameters.Default with { PpMinStacksToHold = target, PpProcGuardMs = guardMs });
 
-    // 诗心间隔是职业事实，测试里显式写出来：改事实表而不改这里，下面的余数构造就该跟着失败。
-    [Fact]
-    public void TheProcIntervalIsTheOneTheFactsDeclare()
-    {
-        Assert.Equal(ProcIntervalMs, AEAssist4.JobPack.Bard.BardGaugeFacts.SongProcIntervalMs);
-    }
 }

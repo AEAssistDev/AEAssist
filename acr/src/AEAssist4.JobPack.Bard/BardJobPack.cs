@@ -24,6 +24,6 @@ public sealed class BardJobPack : IJobPack
     /// <summary>模拟世界的数据面。</summary>
     public IJobWorld World { get; } = new BardJobWorld();
 
-    /// <summary>真机侧的读数面；P2 之前是过渡桩。</summary>
+    /// <summary>真机侧的读数面。</summary>
     public IJobClient Client { get; } = new BardJobClient();
 }

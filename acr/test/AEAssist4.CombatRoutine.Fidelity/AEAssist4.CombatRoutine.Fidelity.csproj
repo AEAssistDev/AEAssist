@@ -13,14 +13,13 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.9" />
   </ItemGroup>
 
-  <!-- 事件级保真与数据管道门禁：宿主对象（Core / Simulation / Codegen）用 ProjectReference；
+  <!-- 事件级保真与数据管道门禁：宿主对象（Core / Simulation）用 ProjectReference；
        Trainer / Training / DataPipeline / BardAI 是本仓 ACR 侧工程。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
-    <ProjectReference Include="..\..\tools\AEAssist4.JobFacts.Codegen\AEAssist4.JobFacts.Codegen.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />

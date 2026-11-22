@@ -78,10 +78,10 @@ public sealed partial class CombatSchedulerTests
         Assert.NotEqual(activation, scheduler.ActivePlanSnapshot!.Value.ActivationId);
     }
 
-    // 打断必须真的把当前步放回可求值状态（spec 的 plans:44："preemption SHALL re-evaluate the current step
-    // against a fresh frame before further submission"）。这里刻意用已绑定 attempt 的步骤做载体：
-    // 只有 `_bound` 被清掉，这一步下一帧才会重新 eligible。断言落在"下一帧回调真的又被调了一次"，
-    // 而不是"等到某个超时之后字段变了"——等超时的话，坏代码也照样绿。
+    // 打断必须真的把当前步放回可求值状态：抢占之后，下一步要拿新帧重新求值，而不是沿用旧结论。
+    // 这里刻意用已绑定 attempt 的步骤做载体：只有 `_bound` 被清掉，这一步下一帧才会重新 eligible。
+    // 断言落在"下一帧回调真的又被调了一次"，而不是"等到某个超时之后字段变了"——等超时的话，
+    // 坏代码也照样绿。
     [Fact]
     public void InterruptingAPlanLetsTheCurrentStepBeReevaluated()
     {
@@ -111,7 +111,7 @@ public sealed partial class CombatSchedulerTests
     // 打断必须在诊断里看得见。探测器的比较集若只有 State/AbortReason/CancellationReason/ActivationId，
     // 而 Interrupt 一个都不改——于是"按了应急热键、起手就不动了"这件事在面板与日志里都不存在。
     // 判据分两层：ActivePlan 的进展序号确实变了（探测器唯一读得起的形状），
-    // 以及探测器真的把这次迁移写进了诊断环形缓冲（面板与日志共用同一个判据）。
+    // 以及探测器真的把这次状态变化写进了诊断环形缓冲（面板与日志共用同一个判据）。
     [Fact]
     public void InterruptIsVisibleInThePlanTransitionLog()
     {
@@ -128,21 +128,20 @@ public sealed partial class CombatSchedulerTests
         Assert.True(interrupted > before, $"progress sequence did not advance: {before} -> {interrupted}");
 
         WithFrame(frame => scheduler.ExecuteFrame(frame, State(110), new Host(), rotation, true, false), nowMs: 110);
-        // 别的迁移也会落进这个环形缓冲，所以只认这一条：序号必须是被打断之后的那一个。
+        // 别的状态变化也会落进这个环形缓冲，所以只认这一条：序号必须是被打断之后的那一个。
         // 用 `progress=N `（带尾随空格）而不是 Contains 裸数字：`progress=3` 与 `progress=30` 在裸 Contains 下分不开，
         // 而这一行后面还有 `last=` 字段，所以 EndsWith 也不再成立——边界靠那个空格守住。
         Assert.Contains(scheduler.Diagnostics, x => x.Contains($"progress={interrupted} ", StringComparison.Ordinal));
-        // 顺带钉住这次迁移的种类：打断必须自称 Interrupted，别被后一帧的 `Waited` 顶掉。
+        // 顺带钉住这次状态变化的种类：打断必须自称 Interrupted，别被后一帧的 `Waited` 顶掉。
         Assert.Contains(scheduler.Diagnostics, x => x.Contains("last=Interrupted", StringComparison.Ordinal));
     }
 
     // 报出频率的网：连续 N 个 Wait 帧只许发一行。
     //
-    // 等待型步骤每帧都会产生一条 `Waited` 迁移（参考 ACR 在动作不可用时就是每帧返回 Wait），
+    // 等待型步骤每帧都会产生一条 `Waited` 状态变化（参考 ACR 在动作不可用时就是每帧返回 Wait），
     // 所以探测器比的那个标量不能把 `Waited` 算进去——否则 `ACR plan:` 的频率就等于帧率：
     // 一条 Info 加一条诊断环形缓冲，128 条的缓冲几秒内被冲干净，面板上别的行全被挤掉。
     // 比 `ProgressSequence`（非 `Waited` 才 +1）则只在真有进展时报。
-    // 实测：改之前 30 帧 30 行，改之后 30 帧 1 行。
     [Fact]
     public void ConsecutiveWaitFramesEmitASinglePlanLine()
     {
@@ -164,13 +163,13 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(frames, rotation.PlanCalls);
         Assert.Single(scheduler.Diagnostics);
         Assert.Equal(1, scheduler.Diagnostics.Count(x => x.StartsWith("ACR plan:", StringComparison.Ordinal)));
-        // 行里点名"是哪一次迁移让 progress 走到这里的"：30 个 Wait 帧一次都不许改这个值。
+        // 行里点名"是哪一次状态变化让 progress 走到这里的"：30 个 Wait 帧一次都不许改这个值。
         // 没有它，`progress=27` 只能说明"发生过 27 次进展"，答不出是重试、跳过还是被 forced 请求反复打断——
         // 真机上起手卡在某一步时，日志里就是这样一个无法归因的数字。
         Assert.Contains("last=Activated", scheduler.Diagnostics[0], StringComparison.Ordinal);
     }
 
-    // 进展序号只在真进展时走：一个"执行 → 完成"的步骤必须照常报出（别为了降噪把真实迁移也吞掉）。
+    // 进展序号只在真进展时走：一个"执行 → 完成"的步骤必须照常报出（别为了降噪把真实进展也吞掉）。
     [Fact]
     public void PlanCompletionStillEmitsATransitionLine()
     {
@@ -192,7 +191,7 @@ public sealed partial class CombatSchedulerTests
     // 而被打断的那一步在关闸期间不得再提交任何东西。
     //
     // 这条钉的是 `PlanCoordinator.IsCycleClosed` 的 `_activePlan is { State: PlanState.Active }` 那个模式：
-    // 打断把步骤放回可求值状态（Task 1.6）之后，plan 仍然活着、仍然持有同一次激活，所以关闸照旧生效。
+    // 打断把步骤放回可求值状态之后，plan 仍然活着、仍然持有同一次激活，所以关闸照旧生效。
     // 若哪天改成"打断即交出激活"，关闸会当场失效，这一步会在同一周期里立刻补一发。
     [Fact]
     public void InterruptingAStepStillHonoursTheClosedCycleUntilItReleases()
@@ -232,7 +231,7 @@ public sealed partial class CombatSchedulerTests
     // 钉的是 `Interrupt` 必须把 `_lastIntentKind` / `_lastIntentLane` 按重置前的值装回去
     // （`ResetStepBudget` 会把它们清成 null）。清空了 `StepLane` 就是 null，`PlanCoordinator.CanStepAct` 的
     // `StepLane != ActionLane.Gcd` 分支就会放行 → 预算在"等排队窗口"的帧里照常累加 → 1 秒后
-    // `Fail(PlanStepTimedOut)` 中止 plan。而 spec 的 plans:55 说窗口关闭属于等待、不 Abort。
+    // `Fail(PlanStepTimedOut)` 中止 plan。而窗口关闭属于等待、不 Abort。
     [Fact]
     public void InterruptingAGcdStepDoesNotBurnItsBudgetWhileWaiting()
     {
@@ -249,7 +248,7 @@ public sealed partial class CombatSchedulerTests
 
         // t=1800：距首帧 1700ms，远超 1000ms 的步骤预算。这一步一直动不了（GCD 还剩 2 秒、没进排队窗口），
         // 所以预算一秒都不该走——plan 必须还活着。
-        // （实测把 `Interrupt` 里那对 intent 读数的装回去删掉，这里就变成 Aborted/StepTimedOut。）
+        // 不把 `Interrupt` 里那一对 intent 读数装回去，这里就是 Aborted/StepTimedOut。
         WithFrame(frame => scheduler.ExecuteFrame(frame, State(1_800, gcd: 2_000), new Host(), rotation, true, false), nowMs: 1_800);
         Assert.Equal(PlanState.Active, scheduler.PlanState);
         Assert.Equal(PlanAbortReason.None, scheduler.PlanAbortReason);
@@ -263,7 +262,7 @@ public sealed partial class CombatSchedulerTests
     //
     // `CheckBoundaries` 只看物理条件（`CanStepAct`）时，这十几秒照常烧那 1 秒的步骤预算，
     // 到点时 plan 早就 `StepTimedOut` 中止了，真机上表现为"倒计时结束了，一个技能都没放出去"。
-    // 修法是把状态机自己的"轮到我了吗"（`IsEligible`）叠加进 `canAct`。
+    // 判据要把状态机自己的"轮到我了吗"（`IsEligible`）叠加进 `canAct`。
     [Fact]
     public void ACountdownOffsetStepWaitsForItsMomentWithoutBurningTheBudget()
     {
@@ -297,11 +296,9 @@ public sealed partial class CombatSchedulerTests
 
     // 取消倒计时不许让 opener 开打。
     //
-    // 真机：玩家在 6.6 秒取消 `/countdown`，Demo 的 `01.windbite` 立刻提交
-    // （`ACR submit ok: action=windbite source=plan.01.windbite`，此时 `countdown=` 已经变成 `-`）。
-    // 根因是 `IsEligible` 把"倒计时事实消失"一律当成归零，而取消与归零只能靠消失前最后读到的值
-    // 区分。顺带钉住第二件事：取消之后重新 `/countdown`，这个 opener 必须还能再激活
-    // （去重记录是按 scope 记的，不撤就永远失效）。
+    // "倒计时事实消失"不等于归零：取消与归零只能靠消失前最后读到的值区分，把它一律当成归零
+    // 就会让偏移还没到的那一步立刻提交。顺带钉住第二件事：取消之后重新 `/countdown`，
+    // 这个 opener 必须还能再激活（去重记录是按 scope 记的，不撤就永远失效）。
     [Fact]
     public void ACancelledCountdownNeverFiresTheOpenerAndLetsItReactivate()
     {

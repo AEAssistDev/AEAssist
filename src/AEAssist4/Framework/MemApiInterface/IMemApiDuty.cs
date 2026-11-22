@@ -26,9 +26,8 @@ public interface IMemApiDuty
     int DutyMembersNumber();
     /// <summary>
     /// 当前内容的等级同步等级；不在副本内或读不到配置时为 null。
-    /// 注意这里读的是**同步等级本身**，不再是一个叫 IsUnrestrictedParty 的布尔——那个旧名字与实现不符
-    /// （它算的是"玩家等级 &gt; 同步等级"，也就是等级同步，跟"解除限制"是两回事），而且全仓没人调用。
-    /// "是否已被同步"由调用方拿玩家等级与它比较得出，见 MemApiCombatFrameSnapshotSource。
+    /// 读的是**同步等级本身**，"是否已被同步"由调用方拿玩家等级与它比较得出，
+    /// 见 MemApiCombatFrameSnapshotSource。
     /// </summary>
     byte? LevelSyncLevel();
 

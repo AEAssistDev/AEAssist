@@ -95,7 +95,7 @@ internal sealed class BardReferenceKpiFacts
 
     /// <summary>
     /// 追加一条读数。事实对象建成之后只有"合帧时才发现的事实"会用（例如重放里被丢掉的施法数），
-    /// 其余读数都在读取阶段写完；对外仍只暴露 <see cref="Readings"/> 只读面。
+    /// 其余读数都在读取期间写完；对外仍只暴露 <see cref="Readings"/> 只读面。
     /// </summary>
     internal void AddReading(FflogsV2Reading reading)
     {

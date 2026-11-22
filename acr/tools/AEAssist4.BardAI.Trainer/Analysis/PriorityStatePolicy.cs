@@ -12,7 +12,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <para>
 /// 只在 `analyze priority-model` 这条命令里存在，**不进生产策略**。它与
 /// <see cref="PriorityPlanPolicy"/> 的分工：那个是调试工具（按时刻回放时刻表，用来看时刻错位有多严重），
-/// 这个才是 S2 的主产物形态——世界能执行的是"状态 → 动作优先级"，不是时刻表。
+/// 这个才是主产物形态——世界能执行的是"状态 → 动作优先级"，不是时刻表。
 /// </para>
 /// <para>
 /// 三条判据，全部只关于"世界能不能执行"，没有一条用贪心的收益：

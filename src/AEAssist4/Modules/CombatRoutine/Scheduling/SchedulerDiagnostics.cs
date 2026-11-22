@@ -20,12 +20,12 @@ internal sealed class SchedulerDiagnostics(bool enabled)
 
     private readonly List<string> _diagnostics = [];
     // 帧时间：`NoteFrame` 每帧写一次（调度链上只有一个时间来源——帧戳）。
-    // 它只给 `Record` 的 Debug 镜像门控用；那个入口的调用方（resolver 扫描、attempt 迁移、
-    // plan 迁移探测）手里没有帧时间，硬塞一个形参就得改九处调用点和一个 `Action<string>` 委托，
-    // 换来的只是"把同一个数搬两遍"。
+    // 它只给 `Record` 的 Debug 镜像门控用；那个入口的调用方（resolver 扫描、attempt 状态变化、
+    // plan 状态变化探测）手里没有帧时间，为它加一个形参要改一串调用点和一个 `Action<string>` 委托，
+    // 换来的只是把同一个数搬两遍。
     private long _nowMs;
     // `ACR diag:` Debug 镜像的按 (诊断键) 限流。环形缓冲**不**受限——面板要的是最近 128 条事实，
-    // 而那 128 条正是被 `ACR plan:` 的刷屏冲掉的那一份（本任务修的是刷屏本身，不是把它藏起来）。
+    // 而那 128 条正是会被 `ACR plan:` 的刷屏冲掉的那一份。
     private LogKeyPeriodicGate _diagMirrorGate;
 
     // 「最近一次裁决」寄存器。**它先于本类内的每一道门控写**——门控正是把重复事件压掉的东西，
@@ -53,8 +53,8 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     // 和"规则根本没跑"——这两者在只有窗口读数时长得一模一样。
     private int _rulesEvaluated;
     private int _rulesDecided;
-    // plan 迁移探测器的观测值：状态机自己的迁移历史是热路径上不该读的（AsReadOnly 会分配），
-    // 所以由编排层每帧比一次标量。ProgressSequence 必须在比较集里，以检测中断等未改变状态标量的迁移。
+    // plan 状态变化探测器的观测值：状态机自己的历史是热路径上不该读的（AsReadOnly 会分配），
+    // 所以由编排层每帧比一次标量。ProgressSequence 必须在比较集里，以检测中断这类不改变状态标量的变化。
     // 比的是 ProgressSequence，不是 TransitionSequence（后者包含每帧常态的 Waited 与 ExecuteSelected，会导致刷屏）。
     private PlanState _observedPlanState = PlanState.Idle;
     private PlanAbortReason _observedPlanAbort = PlanAbortReason.None;
@@ -132,9 +132,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     {
         if (!enabled)
             return;
-        // 顺带把这条结构化 trace 写进日志：一个 if 就把那个 128 条的环形缓冲（此前没有任何 UI 读它）
-        // 变成 Debug 构建下真实可见的输出。先判级别再插值——Release 里 Serilog 也会过滤掉，
-        // 但那时字符串已经白拼了一遍。
+        // Debug 镜像先判级别再插值：Release 里 Serilog 也会滤掉，但那时字符串已经白拼了一遍。
         //
         // **镜像按 (诊断键) 250ms 限流，环形缓冲不限**：没目标时每帧产生一条诊断，镜像限流只保留状态是否存在，不按帧率无谓输出。
         //
@@ -176,7 +174,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
             CoreLogger.Warning(message);
     }
 
-    // plan 迁移探测器：每帧比一次标量，变了才报。一个探测器覆盖全部迁移入口
+    // plan 状态变化探测器：每帧比一次标量，变了才报。一个探测器覆盖全部入口
     // （RequestPlan / Complete / Skip / Abort / Interrupt / Cancel / opener 激活 / 步骤超时），
     // 不必在七八处各插一条，也就不会漏掉任何一条路径。
     //
@@ -186,12 +184,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     // 若拿 `TransitionSequence` 去比，这个探测器就退化成每帧一条。
     //
     // 报出去的地方有两处、判据是同一个：日志那份 `ACR plan:`，以及诊断环形缓冲（面板读的就是它）。
-    // 两处都写是刻意的——用户会把日志交回来，而面板是现场唯一能看的东西，两者不该有各自的判据。
-    //
-    // 两处都写也意味着**测试只钉得住环形缓冲那一半**：日志那一半要钉就得装
-    // `CoreLogger.SetDalamudLog`（进程级静态），那要求本测试类加入
-    // `[Collection("CoreLogger Dalamud sink")]`。这里刻意不付那个代价——判据是同一个，
-    // 钉住 `Record` 就等于钉住了"什么时候报"，而"报什么"由 `message` 一处构造。
+    // 两处都写是刻意的——用户会把日志交回来，而面板是现场唯一能看的东西。
     public void EmitPlanTransition(ActivePlan? plan, long nowMs)
     {
         var state = plan?.State ?? PlanState.Idle;
@@ -215,25 +208,23 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         if (plan is null)
             return;
 
-        // `last=` 是"让 progress 走到这个值的那一次迁移"。它**不参与上面那道变化比较**（比较维度仍是
-        // ProgressSequence）：`Waited` 每帧一条，把种类算进"变没变"就是每帧一行。
-        // 种类集合跟着 `ProgressSequence` 收紧：`Waited` 与 `ExecuteSelected` 都不在里面，
-        // 所以 `last=` 现在是"最近一次**真**进展的种类"（它答不出"每帧都被选中"，
-        // 那个形态由 3 秒一条的 `ACR plan window-blocked:` 负责报）。
-        // 这里用 `ToString()` 是安全的——它在变化检查**之后**才求值，而真正的迁移是稀有事件（每帧至多一次、
-        // 通常几秒一次）；被门控挡在门外的那些帧连这行字符串都不会拼。
+        // `last=` 是"让 progress 走到这个值的那一次状态变化"。它**不参与上面那道变化比较**（比较维度仍是
+        // ProgressSequence）：把种类算进"变没变"就是每帧一行。种类集合跟着 `ProgressSequence` 收紧，
+        // 所以它答不出"每帧都被选中"，那个形态由 3 秒一条的 `ACR plan window-blocked:` 负责报。
+        //
+        // 这里用 `ToString()` 是安全的——它在变化检查**之后**才求值，而真正的状态变化是稀有事件；
+        // 被门控挡在门外的那些帧连这行字符串都不会拼。
         // **别写成 `plan?.…`**：上面那道 `plan is null` 早返回已经把流分析收窄成非空，
-        // 这里再补一个 `?.` 会把它**退回"可能为空"**，于是下一行拼消息时 CS8602 说 `plan` 可能为空。
-        // `LastProgressKind` 是**非可空**的 `PlanTransitionKind`（`PlanStateMachine.cs:101`），所以这里直接
-        // `ToString()`。若写成 `last?.ToString() ?? "-"`，那个 `"-"` 分支永远不会被走到——
-        // 它看起来像"还没进展时报个横线"，实际永远打的是枚举的第一个成员。
+        // 这里再补一个 `?.` 会把它**退回"可能为空"**，下一行拼消息就 CS8602。
+        // `LastProgressKind` 是**非可空**的 `PlanTransitionKind`，所以直接 `ToString()`；
+        // 写成 `last?.ToString() ?? "-"` 的话那个 `"-"` 分支永远不会被走到。
         var last = plan.LastProgressKind;
         var message = $"ACR plan: key={plan.PlanKey} activation={activation} state={state} abort={abort} cancel={cancel} step={plan.StepKey}#{plan.StepIndex} retry={plan.RetryCount} progress={progress} last={last}";
         CoreLogger.Info(message);
         Record(message);
     }
 
-    // "为什么没出技能"的主line：只在"本来能动、但没人给出意图"时报，且按固定节奏。
+    // "为什么没出技能"的主线索：只在"本来能动、但没人给出意图"时报，且按固定节奏。
     // 战斗外、等 GCD 这类正常静止不该刷屏，但也不能完全静默——卡住时它就是唯一的线索。
     //
     // `stopFrame` 区分两种"没有意图"：规则自己叫停本帧（`StopForFrame` / plan 请求被接受）是**决策**，
@@ -297,7 +288,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     // **清的是"带 key / 带状态"的那些**（`LogOnceSet` 与 `LogChangeGate`）。纯时间型的
     // `LogPeriodicGate` 不清：它自己按时间恢复，清了只会让重载后立刻多出一条。
     //
-    // plan 迁移的观测值也**不清**：`ActivePlan` 的激活序号是全程单调、永不重用的，
+    // plan 状态变化的观测值也**不清**：`ActivePlan` 的激活序号是全程单调、永不重用的，
     // 清了反而会把一个已经报过的终态（如 Aborted）在边界之后重报一遍。
     public void ResetGates()
     {

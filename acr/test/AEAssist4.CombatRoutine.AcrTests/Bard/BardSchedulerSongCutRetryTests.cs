@@ -12,7 +12,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 /// <see cref="BardPolicyParameters.BurstStepSkipGraceMs"/> 停 5 秒。
 ///
 /// <para>
-/// 两条要钉的语义：歌轴被按住的时长由重试间隔决定（旧行为是 5 秒，一次不到两秒的错过被放大成相位漂移）；
+/// 两条要钉的语义：歌轴被按住的时长由重试间隔决定——按 5 秒的停止宽限重问，会把不到两秒的错过
+/// 放大成整段错位；
 /// 计数按**段**记——一段从第一次被判非法到真的切出去，窗口里重问多少次都只算一次，
 /// 否则 `noteSkipped=song` 会变成重试次数。
 /// </para>

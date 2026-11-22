@@ -13,9 +13,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// <see cref="BardPolicy"/>**，两份接线都只有一个 resolver per lane，所以训练与模拟器跑的是同一套决策。
 ///
 /// 起手 plan：生产装配里 `BardAiRotationEntry` 会声明 `BardAiPlans.Build()` 的整族 plan，
-/// 并由 Always lane 的 `opener` 规则在倒计时/开打 3 秒内请求。训练器以前没有这一段——
-/// 于是权重是在"第 1 个 GCD 就由策略全权排"的世界里学的，而线上前十几拍由固定序列接管：
-/// 训练与交付是两个局面。这个类现在把同一份 plan 声明出来（`Plans` + `AdvancePlan`），
+/// 并由 Always lane 的 `opener` 规则在倒计时/开打 3 秒内请求。训练器没有这一段时，
+/// 权重是在"第 1 个 GCD 就由策略全权排"的世界里学的，而线上前十几拍由固定序列接管：
+/// 训练与交付是两个局面。所以这里把同一份 plan 声明出来（`Plans` + `AdvancePlan`），
 /// 由 `openerPlanKey` 决定这一场用哪一套（null = 不请求，起手也交给策略）。
 ///
 /// 训练跑道没有倒计时（世界从 0 开始、GCD 铺成刚打出去），所以"倒计时里请求"退化成

@@ -10,9 +10,8 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 ///
 /// <para>
 /// 这些断言钉的是一条能吃掉 8 个百分点召回的规则：oGCD 打不出去时该等什么。
-/// 重放器原来对两条 lane 用同一个等待量 <c>max(剩余 GCD, 自己的复唱)</c>，于是每一个
-/// 编织动作都在等 GCD 归零——可它本来就是插在 GCD 中间打的。症状不是"打不出去"，
-/// 而是"打出去了但晚了半秒"，所以日志侧看起来只是"没在 100 ms 内对上"。
+/// 两条 lane 的等待量不能共用：oGCD 踩在 GCD 中间记录时，等 GCD 转好会让它晚半秒才打出去，
+/// 症状在日志侧只表现成"没在 100 ms 内对上"，而不是"打不出去"。
 /// </para>
 /// </summary>
 public sealed class DirectWorldReplayTests

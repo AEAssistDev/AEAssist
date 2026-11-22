@@ -2,7 +2,7 @@ namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
 /// 目标选择阶段。只由帧事实推出，不读宿主状态、不看墙钟。
-/// 现阶段只有"倒计时"与"默认"两档；以后扩展模式就加一档，提交闸门与帧事实都不用动。
+/// 只有"倒计时"与"默认"两档；加模式只是加一档枚举，提交路径与帧事实都不用改。
 /// </summary>
 public enum TargetSelectionPhase : byte
 {

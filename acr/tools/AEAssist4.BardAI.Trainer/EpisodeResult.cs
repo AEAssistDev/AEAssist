@@ -219,8 +219,8 @@ public sealed class EpisodeResult
 
     /// <summary>
     /// 九项观测读数（歌断档 / 复唱余量 / DoT 快照桶 / PP 层数 / Coda / buff 交叠 / 动画锁 /
-    /// 容量门拒绝 / 5 秒搁置）。只读诊断，不进目标函数；口径见
-    /// `acr/openspec/changes/bard-strategy-discovery/design.md` §2。
+    /// 容量门拒绝 / 5 秒搁置）。只读诊断，不进目标函数；各项口径见
+    /// <see cref="ObservabilityReadings"/>。
     /// </summary>
     internal ObservabilityReadings Observability { get; init; }
 

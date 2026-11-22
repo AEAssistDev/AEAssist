@@ -19,7 +19,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </summary>
 internal static class HeadroomCategory
 {
-    /// <summary>DoT 刷新（铁颚 / 毒咬 / 暴风咬）。</summary>
+    /// <summary>DoT 刷新（铁颚 / 烈毒咬箭 / 狂风蚀箭）。</summary>
     public const string DotRefresh = "dot-refresh";
 
     /// <summary>爆发窗内的 GCD 槽。</summary>

@@ -229,10 +229,10 @@ public sealed record UiControl(
     /// <summary>显示条件（null 归一化为空列表）。</summary>
     public IReadOnlyList<UiDependency> Dependencies { get; } = Dependencies ?? [];
 
-    /// <summary>控件悬停说明的 i18n key；null 或空串表示没有说明。具名 init 属性，不动主构造器。</summary>
+    /// <summary>控件悬停说明的 i18n key；null 或空串表示没有说明。</summary>
     public string? DescriptionKey { get; init; }
 
-    /// <summary>控件所属分段的标题 i18n key；null 或空串表示不属于任何段。具名 init 属性，不动主构造器。</summary>
+    /// <summary>控件所属分段的标题 i18n key；null 或空串表示不属于任何段。</summary>
     public string? SectionKey { get; init; }
 }
 
@@ -316,33 +316,32 @@ public sealed record RotationHotkey(
     public IReadOnlyList<UiDependency> Conditions { get; } = Conditions ?? [];
 
     /// <summary>
-    /// 自定义图标：宿主 <c>Resources/</c> 目录下的**相对路径**（如 <c>Spells/Potion.png</c>），
+    /// 自定义图标：宿主 <c>Resources/</c> 目录下的相对路径（如 <c>Spells/Potion.png</c>），
     /// 供"没有单一技能 id 的热键"使用（起手序列、预设、调试命令等）。null 或空串表示没有自定义图标，
     /// 宿主按 <see cref="IconId"/> 或绑定指向的动作推导。
     /// <para>只是展示层标识：不允许绝对路径、URI 或 <c>..</c>；解析失败只影响显示，不影响校验、冻结与派发。</para>
-    /// <para>具名 <c>init</c> 属性，不动主构造器——旧包构造 <see cref="RotationHotkey"/> 的 IL 照常加载。</para>
+    /// <para>用 <c>init</c> 属性而不是构造器参数：加参数会改变主构造器 arity，已编译的包加载不上。</para>
     /// </summary>
     public string? IconFile { get; init; }
 
     /// <summary>
-    /// 图标来源的**动作 id**：宿主取这个游戏动作的技能图标（如猛者强击 <c>101</c>）。
+    /// 图标来源的动作 id：宿主取这个游戏动作的技能图标（如猛者强击 <c>101</c>）。
     /// </summary>
     /// <para>
     /// 用于绑 <see cref="BindingKind.Mutation"/> / <see cref="BindingKind.Command"/> 的热键：它们没有
     /// <see cref="BindingKind.PriorityRequest"/> 的动作可反查，而作者清楚这条热键说的是哪个技能。
-    /// 与 <see cref="IconId"/> 的分工是"写哪个数字"：<see cref="IconId"/> 要图标 id（那是随版本变的一串数字），
-    /// 这里写**动作 id**（作者本来就在动作目录里写着它），宿主自己查 Action 表换成图标。
+    /// 与 <see cref="IconId"/> 的分工是写哪个数字：<see cref="IconId"/> 要图标 id（随版本变的一串数字），
+    /// 这里写动作 id（作者本来就在动作目录里写着它），宿主自己查 Action 表换成图标。
     /// </para>
     /// <para>优先级在 <see cref="IconId"/> 之后、绑定反查之前；0 表示作者未指定。只是展示层标识，取不到不影响派发。</para>
-    /// <para>具名 <c>init</c> 属性，不动主构造器——旧包构造 <see cref="RotationHotkey"/> 的 IL 照常加载。</para>
+    /// <para>用 <c>init</c> 属性而不是构造器参数，理由同 <see cref="IconFile"/>。</para>
     public uint IconActionId { get; init; }
 }
 
 // ─────────────────────────── 浮层窗格 ───────────────────────────
-// `OverlayPaneKind` 与 `OverlayPane` 同放这一个文件是**有意的例外**（一类型一文件的例外，
-// 判据是"紧密相关的纯值/枚举"）：这个枚举只回答"这一格的键从哪个列表取"，没有第二个读者，
-// 拆成两个文件只会让人多点一次才能把"一格装什么"读全。同文件里 `UiControlKind` + `UiControl`、
-// `HotkeyChord` + `RotationHotkey` 都是这么放的：后两者是热键声明的一部分，离开 `RotationHotkey` 单独读没有意义。
+// `OverlayPaneKind` 与 `OverlayPane` 同文件是"紧密相关的纯值/枚举"例外：这个枚举只回答
+// "这一格的键从哪个列表取"，没有第二个读者。`UiControlKind` + `UiControl`、
+// `HotkeyChord` + `RotationHotkey` 也按同一条判据放。
 
 /// <summary>浮层窗格装的是哪一类项：它表达"键从哪个列表取"，不表达"怎么画"。</summary>
 public enum OverlayPaneKind
@@ -396,10 +395,10 @@ public sealed record RotationUi(
     public IReadOnlyList<PriorityRequestTemplate> PriorityRequests { get; } = PriorityRequests ?? [];
 
     /// <summary>浮层窗格声明；空列表表示"不声明"，由宿主合成两个窗格（那是宿主的合成策略，不是契约的默认值）。
-    /// 具名 init，不动主构造器——位置参数会让旧包 `new RotationUi(...)` / `Deconstruct` 的 IL 指向不存在的 arity。</summary>
+    /// 用 <c>init</c> 属性：放进位置参数会让已编译包里的 <c>new RotationUi(...)</c> / <c>Deconstruct</c> 指向不存在的 arity。</summary>
     public IReadOnlyList<OverlayPane> Panes { get; init; } = [];
 
-    /// <summary>具名预设（null 归一化为空列表）。具名 init，不动主构造器。</summary>
+    /// <summary>具名预设（null 归一化为空列表）。</summary>
     public IReadOnlyList<NamedSettingPreset> Presets { get; init; } = [];
 
     /// <summary>空 UI（无控件/设置/热键）。</summary>

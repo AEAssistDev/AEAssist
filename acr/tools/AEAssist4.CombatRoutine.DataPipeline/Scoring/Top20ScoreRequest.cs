@@ -25,7 +25,7 @@ public sealed record Top20ModelErrorCertificate(
     double ReferenceRelativeError,
     string Evidence);
 
-/// <summary>计分输出的 JSON 约定：camelCase、缩进、UTF-8 无 BOM、写盘走 staging 原子发布。</summary>
+/// <summary>计分输出的 JSON 约定：camelCase、缩进、UTF-8 无 BOM、落盘走 staging 原子发布。</summary>
 public static class Top20ScoreJson
 {
     /// <summary>

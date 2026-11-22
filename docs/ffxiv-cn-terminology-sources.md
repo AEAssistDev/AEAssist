@@ -27,7 +27,7 @@ ACR 包里的技能名、状态名、歌曲名最终都会显示给用户，写�
 
 已确认无误的：直线射击、辉煌箭、爆发射击、爆破箭、共鸣箭、绝峰箭、影噬箭、九天连箭、碎心箭、伶牙俐齿、完美音调、纷乱箭、诗心、量谱、尾声。
 
-**这些错译名已经进了 `TermGlossaryTests` 的黑名单**（`test/AEAssist4.CombatRoutine.Tests/DocsNets/TermGlossaryTests.cs`）：写回活树会直接红，不用靠人眼复查。本文件自己在那张网的排除清单里——它必须写出错译名才能说明该改成什么。
+**这份表是唯一权威**：仓库里没有检查译名的机械门禁，写回活树的错译名不会自己红，只能靠评审照上表核对。本文件必须写出错译名才能说明该改成什么。
 
 ## 权威来源
 
@@ -89,7 +89,7 @@ grep -rn "重型射击\|铁颚\|追星箭\|旅神\|风咬\|侧风箭\|广域群�
 
 ## 谁在兜底
 
-- **译名黑名单**：`TermGlossaryTests`（`test/AEAssist4.CombatRoutine.Tests/DocsNets/TermGlossaryTests.cs`）的 `Banned` 表里有本文件列出的每一个错译名，写回 `docs`/`src`/`test`/`openspec`/`.github` 会直接红。加新词就加一条 `BannedTerm(错的, 对的, 为什么)`；正则形态的（比如「毒咬」要放过「烈毒咬箭」）用第四参数。
-- **哪些东西它不校验**：`BardAiLocalizationCoverageTests`（`test/AEAssist4.CombatRoutine.AcrTests/Authoring/BardAiLocalizationCoverageTests.cs`）只断言两份语言表的键集合一致、声明表用到的键都有词条。**它不校验译文对不对**——把「强力射击」写成「重型射击」照样全绿。所以黑名单那张网是唯一的手动兜底，译名的正确性仍然靠上面那套来源核对。
+- **只有这份表和评审**：没有测试或构建步骤检查译名，写错不会被拦下。改名字时按上面那套来源核对，并在同一次改动里扫一遍派生的界面标签、热键标签、代码注释与文档。
+- **语言表不校验译文**：`loc/*.json` 里的值照抄官方译名，写错了界面就显示错的；没有任何断言会因此红。所以这份表是唯一的手动兜底。
 
 

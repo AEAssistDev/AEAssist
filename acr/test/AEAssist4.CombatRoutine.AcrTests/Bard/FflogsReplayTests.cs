@@ -5,7 +5,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// objective v2 §6 的北极星读数：FFLogs top-20 的施法序列放进同一个模拟世界重放。
+// 北极星读数：FFLogs top-20 的施法序列放进同一个模拟世界重放。
 // 这里钉四件事：合成序列按序提交、落后超过阈值的动作被丢弃（不是补打）、item/unknown 计数且不堵光标、
 // 重放逐位确定；真实 top-20 那一组再用提交率与 aDPS×时长 的保真度旁证"读数能不能信"。
 public class FflogsReplayTests
@@ -147,9 +147,9 @@ public class FflogsReplayTests
             }
         }
 
-        // 北极星门是 90%，今天达不到（实测 82.7%，2 673/3 234）：GCD 的丢弃分两类——
+        // 北极星门是 90%，当前读数是 82.7%（2 673/3 234）：GCD 的丢弃分两类——
         // 一类是 proc 门（鹰眼/诗心，`derived` 脚本正是为它准备的），一类是 oGCD 通道丢弃上游
-        // proc 源（纷乱箭/光明神的最终乐章）后，共鸣箭/返场余音的前提恒 false。在重放世界校准
+        // proc 源（纷乱箭/光明神的最终乐章）后，共鸣箭/返场余音的前提恒 false。重放世界校准
         // （技能速度、proc 相位输入、插槽通道）之前，`fflogs-benchmark` 的比值只能当下界用。
         // 这里钉的是回退线：跌破 70% 说明重放本身坏了（那才是要立刻查的），
         // 而不是把 90% 挪低——90% 仍是重放可当北极星的前提。
@@ -163,7 +163,7 @@ public class FflogsReplayTests
             + $"skipped={rows.Sum(static row => row.Skipped)}");
     }
 
-    /// <summary>重放要当"北极星"所需的 GCD 提交率（`docs/contracts/objective-v2.md` §6）。</summary>
+    /// <summary>重放要当"北极星"所需的 GCD 提交率。</summary>
     private const double NorthStarGcdSubmissionRate = 0.90;
 
     /// <summary>回退线：低于它说明重放管线本身坏了，而不是 proc 相位对不上。</summary>
@@ -191,7 +191,7 @@ public class FflogsReplayTests
 
         if (ratio is < 0.8 or > 1.2)
         {
-            // 绝对比值落在 [0.8, 1.2] 之外是结构性的，不是重放坏了：模拟器的伤害账是
+            // 绝对比值落在 [0.8, 1.2] 之外是结构性的，不是重放坏了：模拟器的伤害口径是
             // potency × 暴击/直击/信念（`DamageCoefficient` 不含攻击力/武器伤害那条绝对刻度），
             // 所以 1 点威力 ≈ 1 点"伤害"，而 aDPS 是游戏伤害单位（差约两个数量级）。在这条刻度之上
             // 还叠着两个已知缺口：重放没有普攻、没有外部团辅，且 GCD 基准 2500ms 比这些 parse 的
@@ -203,7 +203,7 @@ public class FflogsReplayTests
         }
 
         // 硬判据：量级没崩、且每条 parse 的保真度一致（比值离散度小）。指标本身是 TotalPotency，
-        // 伤害只做旁证（objective v2 §6）。
+        // 伤害只做旁证。
         Assert.True(double.IsFinite(ratio) && ratio > 0, $"fidelity ratio {ratio:0.00000}");
         Assert.True(meanPerParse > 0 && spread < 0.5,
             $"per-parse fidelity spread {spread:P1} (mean {meanPerParse:0.00000})");

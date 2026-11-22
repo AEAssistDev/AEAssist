@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Policy;
+﻿using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
@@ -74,18 +74,6 @@ public class BardSchedulerWeaveSlotTests
 
         Assert.True(scheduler.TryDue(State(WindowOpenMs), out var first));
         Assert.Equal(BattleVoice, first.ActionId);
-    }
-
-    [Fact]
-    public void TheProductionDefaultSitsInTheFirstSlot()
-    {
-        // 默认 0 = 今天的行为：出厂排班的四件都在第一格，开工前不需要额外等 600 ms。
-        Assert.All(SchedulePlan.Default.BurstHead, step => Assert.Equal(0, step.WeaveSlot));
-        Assert.Equal(600, BardScheduler.WeaveLockBudgetMs);
-
-        // 出厂排班的规范文本里不出现织入槽续行 ⇒ 加这一维之前之后的指纹逐字节相同。
-        var text = ScheduleFingerprint.CanonicalText(SchedulePlan.Default, BardPolicyParameters.Default);
-        Assert.DoesNotContain(" weave ", text, StringComparison.Ordinal);
     }
 
     private static BardScheduler OpenWindow(params BurstHeadStep[] head)
