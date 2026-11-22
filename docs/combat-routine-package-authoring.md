@@ -17,6 +17,16 @@ ACR 是仓库和发布流程控制的同进程受信任内部 DLL，不是外部
 
 `AoeTargetingQuery.Score` 支持现有圆形、扇形、直线等 `IAoeShape`，并计入主次目标威力及可选的自身 DoT 续时增量；`IsBetter` 按收益、当前目标、用户优先级、实体 ID 稳定决胜。框架只在目标选择器开启、活动 ACR 正常运行的副本战斗中调用，活动序列期间不调用。回调只能读取设置与本帧数据，不提交动作、不推进循环记忆；必要的临时视图必须在出口清空借用引用。调用经过现有包会话的异常隔离与卸载清理。机工的 `MachinistTargeting` 是完整接入示例，用户行为见[目标选择器](target-selector.md)。
 
+### 自动群攻减伤
+
+用 `rotation.Mitigation((frame, context, request) => action)` 注册可选回调。框架在用户开启「自动群攻减伤」后，按在线数据中心的 [AoeActions.json](https://github.com/aeassist-acr/Resource/blob/main/AoeActions.json) 名单识别副本战斗中的敌方读条。名单在插件启动后后台刷新，成功后每 6 小时检查一次，失败每 15 分钟重试并继续用上一份有效数据。自动减伤需要有效在线名单或其缓存。`MitigationRequest` 提供施法者 `ObjectId`、敌方动作 ID 和预计命中时刻 `ImpactAtMs`，可用帧的 `SampledAtMs` 算出剩余时间。
+
+回调可以返回 `new MitigationAction(key, ActionTarget.Self)` 指定团队减伤，或用 `ActionTarget.ForObjectId(request.CasterObjectId)` 指定敌方减伤。动作键必须是当前目录里已声明的 oGCD。若技能没转好、同类减伤已覆盖或目标不可用，返回 `null`。宿主可能在下一帧重新调用，回调只选择动作。提交沿用正常插槽、目标准入和实时校验。同一读条已成功提交时会去重。此机制独立于目标选择器和时间轴命令。
+
+「在线数据中心 → 本地记录」可选择记录未收录的敌方技能。采集需观察到副本内的敌方读条，同一笔结算对至少四人的小队全员有伤害结果才会保存。记录在插件配置目录的 `OnlineData/RecordedAoeActions.json`，也可在页面复制 ID 数组。自动减伤的名单由在线资源维护。
+
+ACR 启用并处于运行或手动暂停时，框架按 [NoCastingStatus.json](https://github.com/aeassist-acr/Resource/blob/main/NoCastingStatus.json) 检查玩家自身状态。命中时暂停提交动作和派发时间轴动作，取消当前读条、原生队列中的动作和自动攻击。名单内的状态全部消失后，动作调度继续遵循用户设置的暂停和停止状态。各职业包共用此行为，名单与同步情况可在「在线数据中心 → 状态 → 停手状态」查看。
+
 ## 加载
 
 ```mermaid

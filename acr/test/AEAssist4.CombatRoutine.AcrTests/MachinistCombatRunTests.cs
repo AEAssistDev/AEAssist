@@ -607,6 +607,30 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(beforeAnchor, queen.Ms < anchor.Ms);
     }
 
+    [Theory]
+    [InlineData(MaxLevel, false, 70, "70", AirAnchor, AutomatonQueen, true)]
+    [InlineData(MaxLevel, false, 70, "80", AirAnchor, AutomatonQueen, false)]
+    [InlineData(MaxLevel, false, 90, "100", AirAnchor, AutomatonQueen, false)]
+    [InlineData(MaxLevel, true, 90, "100", AirAnchor, AutomatonQueen, false)]
+    [InlineData(RookAutoturretLevel, false, 50, "50", HotShot, RookAutoturret, true)]
+    public void FixedSummonBatteryWaitsForTheConfiguredThreshold(byte level, bool burst, byte battery,
+        string robotBattery, uint batteryTool, uint robot, bool beforeTool)
+    {
+        var trace = Run(8_000, burst, level, robotBattery: robotBattery, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Battery = battery }
+            });
+            world.PutOnRecast(Drill, 0);
+            world.PutOnRecast(ChainSaw, 0);
+        });
+
+        var summon = trace.First(x => x.Id == robot);
+        var tool = trace.First(x => x.Id == batteryTool);
+        Assert.Equal(beforeTool, summon.Ms < tool.Ms);
+    }
+
     [Fact]
     public void AReadyAirAnchorDoesNotTriggerQueenBeforeAFullMetalFieldThatTakesPriority()
     {
@@ -953,6 +977,45 @@ public sealed class MachinistCombatRunTests
             trace.Where(x => x.Kind == SimulatedActionKind.Gcd).Take(4).Select(x => x.Id));
     }
 
+    [Theory]
+    [InlineData(CleanShotLevel, SplitShot, SlugShot, false)]
+    [InlineData(CleanShotLevel, SlugShot, CleanShot, false)]
+    [InlineData(HeatedCleanShotLevel, HeatedSplitShot, HeatedSlugShot, false)]
+    [InlineData(HeatedCleanShotLevel, HeatedSlugShot, HeatedCleanShot, false)]
+    [InlineData(CleanShotLevel, SplitShot, SplitShot, true)]
+    public void FollowsManuallyUsedComboActions(byte level, uint manualAction, uint nextAction, bool expiresBeforeNextGcd)
+    {
+        var manualFirst = manualAction is SplitShot or HeatedSplitShot;
+        var usedManually = false;
+        var trace = Run(8_000, enableBurst: false, level: level, enableAoe: false,
+            prepare: world =>
+            {
+                world.PutOnRecast(HotShot, 0);
+                world.PutOnRecast(Drill, 0);
+            },
+            onFrame: (world, _) =>
+            {
+                if (usedManually || (!manualFirst && world.ReadCombo()?.LastActionId is not (SplitShot or HeatedSplitShot)))
+                    return;
+
+                world.Advance((long)world.GetRemainingGCDMs());
+                Assert.True(world.TryUseAction(manualAction, MemActionKind.Action,
+                    ResolvedActionTarget.ForObjectId(DummyId)).Succeeded);
+                if (expiresBeforeNextGcd)
+                {
+                    // 采样时仍有连击，但下一发出手前就会过期。
+                    world.Advance(ComboDurationMs - 200);
+                    world.PutOnRecast(SplitShot, BaseGcdMs - 400);
+                    world.PutOnRecast(HotShot, 0);
+                }
+                usedManually = true;
+            });
+
+        Assert.True(usedManually);
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).Select(x => x.Id);
+        Assert.Equal(new[] { manualAction, nextAction }, gcds.Skip(manualFirst ? 0 : 1).Take(2));
+    }
+
     [Fact]
     public void AoeProbePreservesRejectedEntitiesAndSeparatesTheObservedShotFrame()
     {
@@ -1093,7 +1156,8 @@ public sealed class MachinistCombatRunTests
         Action<SimulatedCombatWorld>? prepare = null, bool enableAoe = true,
         Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null,
         RecordingPluginLog? probeLog = null, int stepMs = 100, Action<TargetSelectorSettings>? targeting = null,
-        Action<SimulatedCombatWorld, uint>? onAction = null, IMemApiTargetOutline? outline = null)
+        Action<SimulatedCombatWorld, uint>? onAction = null, IMemApiTargetOutline? outline = null,
+        string robotBattery = "auto")
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -1134,6 +1198,7 @@ public sealed class MachinistCombatRunTests
         var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
         Assert.True(ui.SetControl("burst", SettingValue.FromBool(enableBurst)));
         Assert.True(ui.SetControl("aoe", SettingValue.FromBool(enableAoe)));
+        Assert.True(ui.SetControl("robot-battery", SettingValue.FromOptionKey(robotBattery)));
         ui.PublishFrame();
         Assert.Equal(enableBurst, ui.ContractSettings["burst"].Bool);
         targeting?.Invoke(targetSettings);
@@ -1166,6 +1231,7 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(recorded, world.ActionRequests);
         ui.SetControl("burst", SettingValue.FromBool(true));
         ui.SetControl("aoe", SettingValue.FromBool(true));
+        ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
         return trace.ToArray();
 
         void RecordAction()

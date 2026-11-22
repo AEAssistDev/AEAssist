@@ -25,10 +25,12 @@ internal static class MachinistActions
     public static readonly ActionCatalogEntry Robot = Ogcd("automaton-queen", MachinistJobFacts.RookAutoturret, self: true, resolve: true);
     public static readonly ActionCatalogEntry Gauss = Ogcd("double-check", MachinistJobFacts.GaussRound, resolve: true);
     public static readonly ActionCatalogEntry Ricochet = Ogcd("checkmate", MachinistJobFacts.Ricochet, resolve: true);
+    public static readonly ActionCatalogEntry Tactician = Ogcd("tactician", MachinistJobFacts.Tactician, self: true);
+    public static readonly ActionCatalogEntry Dismantle = Ogcd("dismantle", MachinistJobFacts.Dismantle);
 
     public static readonly ActionCatalog Catalog = new([
         Split, Slug, Clean, Drill, Anchor, ChainSaw, Excavator, FullMetal, HeatShot, Spread, Crossbow, Bioblaster,
-        Reassemble, Wildfire, Barrel, Hypercharge, Robot, Gauss, Ricochet]);
+        Reassemble, Wildfire, Barrel, Hypercharge, Robot, Gauss, Ricochet, Tactician, Dismantle]);
 
     // 接受同一动作的等级升级，排除姿态替换里的引爆、超档等其他动作。
     public static bool Accepts(ActionCatalogEntry entry, uint id)

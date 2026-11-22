@@ -15,8 +15,6 @@
   "ai.bard.iron_jaws_safety_hint": "三件爆发 buff 里最后掉的那件只剩这么久、或军神里两条 DoT 只剩这么久时，立刻补伶牙俐齿（0 = 关掉这条强制）",
   "ai.bard.defensive_hp": "内丹血量阈值（%）",
   "ai.bard.defensive_hp_hint": "自身血量降到这个比例以下时立刻交内丹；行吟与其余防御动作由副本时间轴拉动，不在这里设",
-  "ai.bard.burst_start_gcd": "开团辅的 GCD 数",
-  "ai.bard.burst_start_gcd_hint": "队伍打完第 N 发 GCD 之后开增伤窗（第 N×2.5 秒进窗，持续 20 秒）；本地的四件团辅压到第 N-1、N 两拍。默认 3 发 = 7.5 秒",
   "ai.bard.hotkey.burst_on": "开启爆发",
   "ai.bard.hotkey.burst_off": "关闭爆发",
   "ai.bard.hotkey.dot_on": "开启 DoT 维持",
@@ -58,5 +56,7 @@
   "ai.bard.action.natures-minne": "大地神的抒情恋歌",
   "ai.bard.action.wardens-paean": "光阴神的礼赞凯歌",
   "ai.bard.action.second-wind": "内丹",
-  "ai.bard.action.arms-length": "亲疏自行"
+  "ai.bard.action.arms-length": "亲疏自行",
+  "ai.bard.burst_start_gcd": "开团辅的 GCD 数",
+  "ai.bard.burst_start_gcd_hint": "队伍打完第 N 发 GCD 之后开增伤窗（第 N×2.5 秒进窗，持续 20 秒）；本地的四件团辅压到第 N-1、N 两拍。默认 3 发 = 7.5 秒"
 }

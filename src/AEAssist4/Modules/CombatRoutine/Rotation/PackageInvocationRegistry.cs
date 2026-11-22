@@ -26,7 +26,9 @@ public enum PackageCallbackKind
     /// <summary>释放回调。</summary>
     Dispose,
     /// <summary>只读群攻目标评估。</summary>
-    AoeTargeting
+    AoeTargeting,
+    /// <summary>自动群攻减伤决策。</summary>
+    Mitigation
 }
 
 // 全局唯一的回调单元 id。

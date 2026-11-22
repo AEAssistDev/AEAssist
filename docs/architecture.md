@@ -69,7 +69,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 ## 三条接入路径
 
-1. **线上**：Dalamud 加载 `AEAssist4.Loader` → `Plugin` 构造注入 17 个 Dalamud 服务 → `CoreBridge.Load()` 流式加载 Core 并反射 `CoreEntry.Initialize` → Core 用 `DalamudServiceHost` 组装 `IDalamudHost` → `ServiceRegistrar.Build(host)`。
+1. **线上**：Dalamud 加载 `AEAssist4.Loader` → `Plugin` 构造注入 Dalamud 服务 → `CoreBridge.Load()` 流式加载 Core 并反射 `CoreEntry.Initialize` → Core 用 `DalamudServiceHost` 组装 `IDalamudHost` → `ServiceRegistrar.Build(host)`。
 2. **离线**：`AEAssist4.Simulator` 直接引用 Core，先把 `MockDalamudHost` 注册进 `IServiceCollection`，再调 `CoreEntry.Initialize(services, overrides)` → `ServiceRegistrar.Register(services)` + `SimulatorEnvironment.Apply` 按环境面清单替换实现 → `BuildServiceProvider`。Core 不改，跑在有内容的假数据上。
 3. **ACR 包**：宿主不引用 ACR 工程，从 `Output/<配置>/ACR/{目录名}/{目录名}.dll` 以流读进独立可回收 ALC，校验声明后整目录原子发布。边界、加载与重载协议见 `ACR 架构图` 与 Contracts 的 `AGENTS.md`。
 
@@ -85,7 +85,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 | `AddGeneratedServices` | `ServiceRegistrationGenerator` | 每个 `[Service]` 类；实现 `IFrameworkUpdate` 的另补 `TryAddEnumerable(IFrameworkUpdate, 实现类)` |
 | `AddGeneratedModules` | `ModuleStartupGenerator` | `[Module]` 标记的 `IModule` / `IModuleStartup` |
 
-`IDalamudHost` 有 18 个属性，`DalamudServiceHost` 的构造函数收 17 个服务：`UiBuilder` 由 `PluginInterface` 派生，不作为独立服务传入。这两个数字与 `Loader/CoreBridge.cs` 的 `EntrySignature` 长度一致。
+`IDalamudHost` 的 `UiBuilder` 由 `PluginInterface` 派生，其余服务按 `CoreBridge.EntrySignature` 的顺序传给 `DalamudServiceHost`。`IGameInteropProvider` 供启用群攻记录时监听原生动作效果。
 
 手工注册只有三条：`Build` 里的 `services.AddSingleton(host)`、`ICombatRoutineService` 到已注册单例的映射，以及从宿主反序列化的 `Configuration`。每帧服务的 `IFrameworkUpdate` 映射由生成器补。
 

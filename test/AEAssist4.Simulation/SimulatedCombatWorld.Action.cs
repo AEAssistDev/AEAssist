@@ -237,6 +237,17 @@ public sealed partial class SimulatedCombatWorld
         else
             UseRecastCharge(spec);
 
+        if (spec.BreaksCombo)
+        {
+            _comboActionId = 0;
+            _comboExpiresAtMs = 0;
+        }
+        else if (spec.ComboDurationMs > 0)
+        {
+            _comboActionId = actionId;
+            _comboExpiresAtMs = _clock.ElapsedMs + spec.ComboDurationMs;
+        }
+
         if (spec.AnimationLockMs > 0)
             _animationLockMs = MathF.Max(_animationLockMs, spec.AnimationLockMs);
 

@@ -69,6 +69,19 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         return result.Succeeded ? result.Value : ResolverResult.NoDecision;
     }
 
+    public bool SupportsMitigation => !Faulted && _callbacks.Mitigation is not null;
+
+    public MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch)
+    {
+        if (Faulted || _callbacks.Mitigation is not { } id)
+            return null;
+        var context = new ResolverContext(epoch, Invocation(InvocationKind.Resolver, "mitigation"), SettingsValues, _facts);
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.Mitigation,
+            callback => ((MitigationCallback)callback)(frame, context, request));
+        Observe(result);
+        return result.Succeeded ? result.Value : null;
+    }
+
     public AoeTargetingDecision SelectAoeTarget(in CombatFrame frame, AoeTargetingContext targets, long epoch)
     {
         if (Faulted || _callbacks.AoeTargeting is not { } id)
@@ -197,6 +210,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
 public sealed class PackageCallbackMap
 {
     public CallbackId? AoeTargeting { get; init; }
+    public CallbackId? Mitigation { get; init; }
     public required Dictionary<string, CallbackId> Resolvers { get; init; }
     public required Dictionary<string, CallbackId> Commands { get; init; }
     public required Dictionary<string, CallbackId> Plans { get; init; }

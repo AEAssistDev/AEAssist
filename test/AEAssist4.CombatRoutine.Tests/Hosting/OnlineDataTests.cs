@@ -1,0 +1,112 @@
+using System.Collections.Immutable;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using AEAssist4.Framework.OnlineData;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// 验证在线载荷替换、条件请求和离线恢复都使用最近一次有效的版本。
+public sealed class OnlineDataTests
+{
+    private static CancellationToken TestCancellation => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RestoredCacheSuppliesTheEtagAndTheNextUpdateReplacesTheSet()
+    {
+        using var directory = new TemporaryDirectory();
+        var resource = Resource(directory);
+        using var initial = Client(request =>
+        {
+            Assert.Empty(request.Headers.IfNoneMatch);
+            return Reply(HttpStatusCode.OK, "[100,200,200]", "W/\"first\"");
+        });
+
+        Assert.Null(resource.Current);
+        Assert.True(await resource.RefreshAsync(initial, TestCancellation));
+        var downloadedAt = Assert.IsType<DateTimeOffset>(resource.Snapshot.DownloadedAtUtc);
+        Assert.Equal(downloadedAt, resource.Snapshot.CheckedAtUtc);
+
+        var restored = Resource(directory);
+        await restored.RestoreAsync(TestCancellation);
+        var cached = Assert.IsType<ImmutableHashSet<uint>>(restored.Current);
+        Assert.True(cached.SetEquals([100u, 200u]));
+        Assert.Equal(downloadedAt, restored.Snapshot.DownloadedAtUtc);
+        Assert.Null(restored.Snapshot.CheckedAtUtc);
+        using var unchanged = Client(request =>
+        {
+            Assert.Equal("W/\"first\"", Assert.Single(request.Headers.IfNoneMatch).ToString());
+            return new(HttpStatusCode.NotModified);
+        });
+        Assert.False(await restored.RefreshAsync(unchanged, TestCancellation));
+        Assert.Same(cached, restored.Current);
+        Assert.Equal(downloadedAt, restored.Snapshot.DownloadedAtUtc);
+        Assert.NotNull(restored.Snapshot.CheckedAtUtc);
+        Assert.False(restored.Snapshot.IsRefreshing);
+
+        using var updated = Client(_ => Reply(HttpStatusCode.OK, "[200,300]", "\"second\""));
+        Assert.True(await restored.RefreshAsync(updated, TestCancellation));
+        Assert.True(restored.Current!.SetEquals([200u, 300u]));
+        Assert.Contains(100u, cached);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "", typeof(HttpRequestException))]
+    [InlineData(HttpStatusCode.OK, "[", typeof(JsonException))]
+    [InlineData(HttpStatusCode.OK, "[]", typeof(InvalidDataException))]
+    [InlineData(HttpStatusCode.OK, "[100,0]", typeof(InvalidDataException))]
+    public async Task FailedDownloadPreservesTheLiveAndCachedSnapshot(HttpStatusCode status, string body, Type failure)
+    {
+        using var directory = new TemporaryDirectory();
+        var resource = Resource(directory);
+        using var initial = Client(_ => Reply(HttpStatusCode.OK, "[100]", "\"first\""));
+        Assert.True(await resource.RefreshAsync(initial, TestCancellation));
+        var current = resource.Current;
+        using var invalid = Client(_ => Reply(status, body, "\"bad\""));
+
+        await Assert.ThrowsAsync(failure, () => resource.RefreshAsync(invalid, TestCancellation).AsTask());
+
+        Assert.Same(current, resource.Current);
+        Assert.NotEmpty(resource.Snapshot.Failure!);
+        Assert.False(resource.Snapshot.IsRefreshing);
+        Assert.NotNull(resource.Snapshot.CheckedAtUtc);
+        var restored = Resource(directory);
+        await restored.RestoreAsync(TestCancellation);
+        Assert.Equal(100u, Assert.Single(restored.Current!));
+    }
+
+    [Fact]
+    public async Task CacheSavedBeforeDownloadTimestampsStillProvidesActions()
+    {
+        using var directory = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(directory.Path, "AoeActions.json"),
+            """{"formatVersion":1,"revision":1,"payload":{"data":[100],"eTag":null}}""", TestCancellation);
+        var restored = Resource(directory);
+
+        await restored.RestoreAsync(TestCancellation);
+
+        Assert.Equal(100u, Assert.Single(restored.Current!));
+        Assert.Null(restored.Snapshot.DownloadedAtUtc);
+    }
+
+    private static OnlineJsonResource<ImmutableHashSet<uint>> Resource(TemporaryDirectory directory) =>
+        new(new Uri("https://data.invalid/AoeActions.json"), Path.Combine(directory.Path, "AoeActions.json"),
+            static ids => ids.Count > 0 && !ids.Contains(0));
+
+    private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> reply) => new(new StubHandler(reply));
+
+    private static HttpResponseMessage Reply(HttpStatusCode status, string body, string etag)
+    {
+        var message = new HttpResponseMessage(status) { Content = new StringContent(body) };
+        message.Headers.ETag = EntityTagHeaderValue.Parse(etag);
+        return message;
+    }
+
+    // 只替换 HTTP 传输，响应解析与 JSON 缓存走生产代码。
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> reply) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(reply(request));
+    }
+}

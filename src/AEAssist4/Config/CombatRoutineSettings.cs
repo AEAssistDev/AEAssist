@@ -13,6 +13,8 @@ public sealed class CombatRoutineSettings
     public bool VerboseLog { get; set; }
     // 宿主插槽策略：允许常规决策占第三插（plan 里明确声明要第三插的步骤不受这个开关限制）。
     public bool AllowTripleWeave { get; set; }
+    // 副本里由宿主识别群攻读条，再向当前循环请求减伤能力技。
+    public bool AutoMitigation { get; set; }
     // 战斗浮层布局设置独立持久化在 overlay-layout.json（见 Framework/Windows/OverlayLayout.cs）。
     // 用户为每种主属性选定的爆发药物品 id（0 或缺失表示还没选）。这是全局偏好，与具体 ACR 无关；
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。

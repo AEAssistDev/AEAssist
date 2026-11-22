@@ -89,6 +89,10 @@ public readonly record struct SimulatedActionSpec(
     public float AoeConeHalfAngleRadians { get; init; }
     /// <summary>把目标侧状态同时施加到范围内的其余敌人；自身状态仍只施加一次。</summary>
     public bool AoeAppliesTargetStatuses { get; init; }
+    /// <summary>非零时，此动作出手后用实际动作 id 刷新连击，时长为此值（毫秒）。</summary>
+    public long ComboDurationMs { get; init; }
+    /// <summary>此动作出手后结束连击。未声明刷新或结束的动作会保留当前连击。</summary>
+    public bool BreaksCombo { get; init; }
     /// <summary>GCD：默认 2.5 秒、共享 GCD 复唱组。catalog 里绝大多数 GCD 都是这个形状。</summary>
     public static SimulatedActionSpec Gcd(
         uint actionId,

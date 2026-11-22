@@ -167,6 +167,7 @@ struct AEAssist4.JobPack.SimulatedActionSpec
   method System.Void Deconstruct(out System.UInt32 ActionId, out System.UInt32 CanonicalId, out AEAssist4.JobPack.SimulatedActionKind Kind, out System.Single RecastMs, out System.Byte Charges, out System.Single RangeYalms, out System.UInt32 ResourceCost, out System.UInt32 ReplacementInto, out System.Int64 CastMs, out System.Single AnimationLockMs, out System.UInt16? RecastGroup, out System.Byte Level, out System.Byte ReplacementMinLevel, out System.Collections.Generic.IReadOnlyList<AEAssist4.JobPack.SimulatedSkillCondition> Preconditions, out System.Collections.Generic.IReadOnlyList<AEAssist4.JobPack.SimulatedAppliedStatus> AppliedStatuses, out System.Collections.Generic.IReadOnlyList<AEAssist4.JobPack.SimulatedGaugeEffect> GaugeEffects, out System.Collections.Generic.IReadOnlyList<System.UInt32> ConsumedStatuses, out System.Boolean ConsumeOnlyFirstAvailableStatus)
   property AEAssist4.JobPack.SimulatedActionKind Kind { get; set; }
   property System.Boolean AoeAppliesTargetStatuses { get; set; }
+  property System.Boolean BreaksCombo { get; set; }
   property System.Boolean ConsumeOnlyFirstAvailableStatus { get; set; }
   property System.Boolean UsesAdditionalGlobalCooldown { get; set; }
   property System.Byte Charges { get; set; }
@@ -177,6 +178,7 @@ struct AEAssist4.JobPack.SimulatedActionSpec
   property System.Collections.Generic.IReadOnlyList<AEAssist4.JobPack.SimulatedSkillCondition> Preconditions { get; set; }
   property System.Collections.Generic.IReadOnlyList<System.UInt32> ConsumedStatuses { get; set; }
   property System.Int64 CastMs { get; set; }
+  property System.Int64 ComboDurationMs { get; set; }
   property System.Single AnimationLockMs { get; set; }
   property System.Single AoeConeHalfAngleRadians { get; set; }
   property System.Single AoeRadiusYalms { get; set; }

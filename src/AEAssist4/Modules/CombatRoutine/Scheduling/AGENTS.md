@@ -7,6 +7,7 @@
 - `CombatScheduler` — 帧主循环与编排；协作者包括 `_resolvers` / `_diagnostics` / `_plan` / `_priority` / `_laneRunner` / `_attempts` / `_callbackFrame`。
 - `PlanCoordinator` — plan 目录/激活/关闸；`Request` 对刚 `Aborted` 的 plan 500ms 内返回 `Busy`。
 - `PriorityRequestFacade` / `ResolverLaneRunner` — 请求队列、命令名、utility；lane 扫描与异常隔离。
+- `EnemyAoeMitigation` — 按在线群攻名单或其缓存筛选敌方读条；跟踪提交去重与失败退避。
 - `IActionExecutionHost` / `ExecutionHostState` / `FrozenSubmission`（`ActionExecutionHost.cs`）— `Freeze` / `ValidateLive` / `Request`；窗口不在 `ValidateLive` 的职责里。
 - `CombatRoutineFrameCoordinator` — 唯一生产 Update owner（优先级 5）：每帧 `ProcessFrameRequests()` → `ProcessFrame(...)`，首帧 `ReloadAll()`。
 - `CombatRoutineService` — `ProcessFrame`：重入保护 → 热键采样 → 帧发布 → `RunFrame`（目标选择模块、时间轴）→ `ExecuteFrame`；之后有"opener 激活即自动启用"。
@@ -23,7 +24,7 @@
 
 ## 优先级
 
-`Forced` → 宿主 utility → 激活 Plan → `High` → Resolver 链；`Forced` 赢过一切，可按 `InterruptPlan` 当场打断；链内 `Always → Gcd → Ogcd`，`Gcd` / `Ogcd` 只在窗口开放时进队列。plan 的 `WeaveTiming.Asap` oGCD 且 `CanSubmitGcd` 为真时让 Resolver 先出招，只顺延一帧、不丢意图；plan 的 oGCD 被窗口挡回而 GCD 进了排队窗口时，本帧继续跑 High/Resolver——否则一个等插槽的步骤会把 GCD 饿到步骤预算耗尽。
+`Forced` → 宿主 utility → 自动减伤 → 激活 Plan → `High` → Resolver 链；`Forced` 赢过一切，可按 `InterruptPlan` 当场打断；自动减伤占用常规 oGCD 插槽，不推进或打断 Plan。Resolver 链内 `Always → Gcd → Ogcd`，`Gcd` / `Ogcd` 只在窗口开放时进队列。plan 的 `WeaveTiming.Asap` oGCD 且 `CanSubmitGcd` 为真时让 Resolver 先出招，只顺延一帧、不丢意图；plan 的 oGCD 被窗口挡回而 GCD 进了排队窗口时，本帧继续跑 High/Resolver——否则一个等插槽的步骤会把 GCD 饿到步骤预算耗尽。
 
 ## 战斗相关性 gate 与开怪窗口
 

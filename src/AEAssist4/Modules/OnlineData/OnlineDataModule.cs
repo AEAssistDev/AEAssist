@@ -1,0 +1,172 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text.Json;
+using AEAssist4.Config;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Modules;
+using AEAssist4.Framework.OnlineData;
+using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Layout;
+using AEAssist4.ImGuiEx.Primitives;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
+using Dalamud.Plugin;
+using Dalamud.Utility;
+
+namespace AEAssist4.OnlineData;
+
+// 在线数据中心页面。同步状态取自后台快照，排序、筛选和本地名称只在列表变化时更新。
+[Module]
+internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeRecorder recorder, IMemApiData gameData,
+    Configuration configuration, IDalamudPluginInterface pluginInterface) : IModule
+{
+    private const string ResourcePageRoot = "https://github.com/aeassist-acr/Resource/blob/main/";
+    private readonly OnlineDataListView _aoeActions = new(gameData.GetActionName);
+    private readonly OnlineDataListView _tankActions = new(gameData.GetActionName);
+    private readonly OnlineDataListView _invincibleStatuses = new(gameData.GetStatusName, showStatuses: true);
+    private readonly OnlineDataListView _noCastingStatuses = new(gameData.GetStatusName, showStatuses: true);
+    private readonly OnlineDataListView _recordedActions = new(gameData.GetActionName);
+    private bool _showTankActions;
+    private bool _showNoCastingStatuses;
+
+    public ModuleInfo Info { get; } = new("online_data", "module.online_data", ModuleOrder.OnlineData);
+    // 在线数据中心
+
+    public void DrawContent()
+    {
+        string[] labels =
+        [
+            App.Loc("online_data.skills"), // 技能
+            App.Loc("online_data.statuses"), // 状态
+            App.Loc("online_data.recordings") // 本地记录
+        ];
+        switch (SegmentedTabs.Draw("##online-data-tabs", labels))
+        {
+            case 0:
+                DrawSkills();
+                break;
+            case 1:
+                DrawStatuses();
+                break;
+            default:
+                DrawRecordings();
+                break;
+        }
+    }
+
+    private void DrawSkills()
+    {
+        var aoeLabel = App.Loc("online_data.aoe_actions"); // 群攻技能
+        var tankLabel = App.Loc("online_data.tank_death_sentence"); // 坦克死刑
+        _showTankActions = DrawSourcePicker("##OnlineSkillSource", aoeLabel, tankLabel, _showTankActions);
+
+        if (_showTankActions)
+            DrawOnlineList(OnlineDataCenter.TankDeathSentenceFile, dataCenter.TankDeathSentenceSnapshot, _tankActions);
+        else
+            DrawOnlineList(OnlineDataCenter.AoeActionsFile, dataCenter.AoeActionsSnapshot, _aoeActions);
+    }
+
+    private void DrawStatuses()
+    {
+        var invincible = App.Loc("online_data.invincible_status"); // 无敌状态
+        var noCasting = App.Loc("online_data.no_casting_status"); // 停手状态
+        _showNoCastingStatuses = DrawSourcePicker("##OnlineStatusSource", invincible, noCasting, _showNoCastingStatuses);
+
+        if (_showNoCastingStatuses)
+            DrawOnlineList(OnlineDataCenter.NoCastingStatusFile, dataCenter.NoCastingStatusSnapshot, _noCastingStatuses);
+        else
+            DrawOnlineList(OnlineDataCenter.InvincibleStatusFile, dataCenter.InvincibleStatusSnapshot, _invincibleStatuses);
+    }
+
+    private static bool DrawSourcePicker(string id, string first, string second, bool useSecond)
+    {
+        UiLayout.Width(160, () =>
+        {
+            using var combo = ImRaii.Combo(id, useSecond ? second : first);
+            if (!combo)
+                return;
+
+            if (UiSelect.Selectable(first, !useSecond))
+                useSecond = false;
+            if (UiSelect.Selectable(second, useSecond))
+                useSecond = true;
+        });
+        return useSecond;
+    }
+
+    private static void DrawOnlineList(string fileName, OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot, OnlineDataListView list)
+    {
+        if (ScaledButton.Small(fileName))
+            Util.OpenLink(ResourcePageRoot + fileName);
+        UiTooltip.ForLast(App.Loc("online_data.open_source")); // 在 GitHub 查看数据源
+
+        DrawSyncStatus(snapshot);
+        if (snapshot.DownloadedAtUtc is { } downloaded)
+            UiText.Disabled(App.Loc("online_data.downloaded_at", FormatTime(downloaded))); // 数据下载于 {0}
+        if (snapshot.CheckedAtUtc is { } checkedAt)
+            UiText.Disabled(App.Loc("online_data.checked_at", FormatTime(checkedAt))); // 最近检查 {0}
+
+        if (snapshot.Data is { } ids)
+            list.Draw(fileName, ids);
+    }
+
+    private void DrawRecordings()
+    {
+        ConfigCheckbox.Draw(App.Loc("online_data.record_enemy_aoes"), configuration.RecordEnemyAoes, enabled => // 记录敌方群攻
+        {
+            configuration.RecordEnemyAoes = enabled;
+            configuration.Save(pluginInterface);
+        });
+        UiTooltip.ForLast(App.Loc("online_data.record_hint")); // 记录至少四人小队全员受伤的未收录敌方读条。记录仅保存在本地。
+        if (recorder.CaptureFailure is { } failure)
+        {
+            StatusBadge.Error(App.Loc("online_data.record_unavailable")); // 群攻记录不可用
+            UiTooltip.ForLast(failure);
+        }
+
+        var ids = recorder.Recorded;
+        if (ids.Count == 0)
+        {
+            UiText.Disabled(App.Loc("online_data.no_recordings")); // 暂无本地记录
+            return;
+        }
+
+        if (ScaledButton.Small(App.Loc("online_data.copy_recorded_ids"))) // 复制记录 ID（JSON）
+            ImGui.SetClipboardText(JsonSerializer.Serialize(ids));
+
+        _recordedActions.Draw("RecordedAoeActions", ids);
+    }
+
+    private static void DrawSyncStatus(OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot)
+    {
+        if (snapshot.IsRefreshing)
+        {
+            StatusBadge.Info(App.Loc("online_data.checking")); // 正在检查更新
+        }
+        else if (snapshot.Failure is { } failure)
+        {
+            if (snapshot.Data is null)
+                StatusBadge.Error(App.Loc("online_data.failed")); // 同步失败，暂无可用名单
+            else
+                StatusBadge.Warning(App.Loc("online_data.cached_after_failure")); // 同步失败，正在使用上次有效名单
+            UiTooltip.ForLast(failure);
+        }
+        else if (snapshot.CheckedAtUtc.HasValue)
+        {
+            StatusBadge.Success(App.Loc("online_data.synced")); // 已同步
+        }
+        else if (snapshot.Data is not null)
+        {
+            StatusBadge.Info(App.Loc("online_data.cached")); // 已读取本地缓存
+        }
+        else
+        {
+            UiText.Disabled(App.Loc("online_data.waiting")); // 等待首次同步
+        }
+    }
+
+    private static string FormatTime(DateTimeOffset time) => time.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+
+    public void OnSelected() { }
+    public void OnDeselected() { }
+}

@@ -31,7 +31,11 @@ public readonly record struct ExecutionHostState(
     // 每插动画锁预算毫秒（约 0.6s 可填充一个 oGCD）。
     float WeaveLockBudgetMs = 600,
     // GCD 自身后摇估计毫秒（后半窗口相位计算用）。
-    float GcdAnimLockEstimateMs = 500);
+    float GcdAnimLockEstimateMs = 500)
+{
+    // 状态要求临时停手，覆盖整个执行窗口。
+    public bool ActionsSuppressed { get; init; }
+}
 
 // 目标锁定/验证后的提交单元（错误码 + 实际动作 id + 已解析目标）。
 public readonly record struct FrozenSubmission(

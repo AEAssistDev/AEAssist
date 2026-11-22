@@ -40,6 +40,22 @@ public sealed class BardAiCommands
     public NamedCommandResult Troubadour(ICombatFrame frame, INamedCommandContext context) =>
         RequestDefensive(frame, BardAction.Troubadour);
 
+    internal static MitigationAction? SelectMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    {
+        var key = BardActions.Of(BardAction.Troubadour).Key;
+        if (!FrameQuery.ActionReady(frame, key))
+            return null;
+        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
+        foreach (ref readonly var status in frame.Statuses.Span)
+        {
+            // 行吟、策动和防守之桑巴互斥，已覆盖本次命中就保留技能。
+            if (status.TargetObjectId == frame.Player.ObjectId && status.StatusId is 1934 or 1951 or 1826
+                && status.RemainingMs > remaining)
+                return null;
+        }
+        return new(key, ActionTarget.Self);
+    }
+
     /// <summary>时间轴命令：请求大地神的抒情恋歌（治疗量提升）。</summary>
     public NamedCommandResult NaturesMinne(ICombatFrame frame, INamedCommandContext context) =>
         RequestDefensive(frame, BardAction.NaturesMinne);

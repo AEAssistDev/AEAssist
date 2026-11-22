@@ -5,7 +5,7 @@ namespace AEAssist4.TargetSelector;
 // 通过 [Service(typeof(IDutyTargetRule))] 注册的地图规则，仅接收已通过通用过滤的候选。
 internal interface IDutyTargetRule
 {
-    uint TerritoryId { get; }
+    IReadOnlyCollection<uint> TerritoryIds { get; }
 
     /// <summary>返回 null 排除、0 无偏好、正数优先、负数降序。只读当前帧，不能持有帧缓冲。</summary>
     int? GetPriority(in CombatFrame frame, in EntitySnapshot candidate);

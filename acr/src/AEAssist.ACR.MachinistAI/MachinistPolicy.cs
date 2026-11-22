@@ -1,9 +1,10 @@
+using System.Globalization;
 using AEAssist4.JobPack.Machinist;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;
 
-/// <summary>单体与群攻手写基线：按帧挑一发战技或能力技；确认过的动作才推进连击。</summary>
+/// <summary>单体与群攻手写基线：按帧读取游戏连击，挑一发战技或能力技。</summary>
 internal sealed class MachinistPolicy
 {
     private const long WildfireHeatReserveMs = 20_000;
@@ -11,8 +12,6 @@ internal sealed class MachinistPolicy
 
     private long _seenSequence;
     private long? _lastEpoch;
-    private uint _lastCombo;
-    private long _comboUntilMs;
     private ulong? _wildfireTarget;
     private long _wildfireUntilMs;
     private long _countdownReassembleHoldUntilMs;
@@ -26,7 +25,7 @@ internal sealed class MachinistPolicy
 
     public void Observe(ICombatFrame frame, long epoch)
     {
-        // 是否开打由框架裁决；这里只按执行会话隔离记忆，确认事件和有效期决定连击如何推进。
+        // 是否开打由框架裁决；野火确认与倒计时整备保留按执行会话隔离。
         if (_lastEpoch != epoch)
         {
             _seenSequence = 0;
@@ -40,44 +39,16 @@ internal sealed class MachinistPolicy
             if (entry.Sequence <= seen)
                 continue;
             _seenSequence = Math.Max(_seenSequence, entry.Sequence);
-            if (entry.AttemptId.Epoch != epoch || entry.State != ExecutionHistoryState.Confirmed
+            if (entry.ActualId != MachinistJobFacts.Wildfire || entry.AttemptId.Epoch != epoch
+                || entry.State != ExecutionHistoryState.Confirmed
                 || entry.ActorObjectId != frame.Player.ObjectId)
                 continue;
 
             var atMs = entry.EffectiveAtMs == ExecutionHistoryEntry.UnknownEffectiveAtMs
                 ? entry.OccurredAtMs
                 : entry.EffectiveAtMs;
-            switch (entry.ActualId)
-            {
-                case MachinistJobFacts.SplitShot:
-                case MachinistJobFacts.HeatedSplitShot:
-                case MachinistJobFacts.SlugShot:
-                case MachinistJobFacts.HeatedSlugShot:
-                    _lastCombo = entry.ActualId;
-                    _comboUntilMs = atMs + MachinistJobFacts.ComboDurationMs;
-                    break;
-                case MachinistJobFacts.Wildfire:
-                    _wildfireTarget = entry.TargetObjectId;
-                    _wildfireUntilMs = atMs + MachinistJobFacts.WildfireDurationMs;
-                    break;
-                case var action when EndsCombo(action):
-                    ResetCombo();
-                    break;
-            }
-        }
-
-        // 手动群攻或未关联到 attempt 的第三段也会结束连击。动作序号事件只用来清除旧连击，不推进连击。
-        if (_lastCombo == 0)
-            return;
-        foreach (ref readonly var action in frame.Events.Events.Span)
-        {
-            if (action.ActorObjectId != frame.Player.ObjectId || action.ErrorCode != ErrorCode.None
-                || action.Kind is not (CombatEventKind.RequestAccepted or CombatEventKind.ActionEffect)
-                || action.ObservedAtMs < _comboUntilMs - MachinistJobFacts.ComboDurationMs || !EndsCombo(action.ActionId))
-                continue;
-
-            ResetCombo();
-            break;
+            _wildfireTarget = entry.TargetObjectId;
+            _wildfireUntilMs = atMs + MachinistJobFacts.WildfireDurationMs;
         }
     }
 
@@ -119,7 +90,7 @@ internal sealed class MachinistPolicy
             && PickOverheatGcd(frame, attack, coverage, enemies, forecastMs) is { } heatGcd)
             return heatGcd;
 
-        var nextGcdMs = forecastMs ?? frame.ExecutionWindow.GcdRemainingMs ?? 0;
+        var nextGcdMs = Math.Max(0, forecastMs ?? frame.ExecutionWindow.GcdRemainingMs ?? 0);
         var filler = Filler(frame, nextGcdMs, attack.NativeTarget);
         var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled, forecastMs ?? 0);
         var remainingMs = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist) ?? 0;
@@ -129,7 +100,7 @@ internal sealed class MachinistPolicy
         if (fullMetal && (coverage.IsPack || !CanDeferFullMetal(frame.ExecutionWindow, remainingMs, nextGcdMs)))
             return MachinistActions.FullMetal;
 
-        var fillerReady = ReadyForGcd(frame, filler, attack.NativeTarget, forecastMs);
+        var fillerReady = filler is { } entry && ReadyForGcd(frame, entry, attack.NativeTarget, forecastMs);
         if (!coverage.IsPack && !reassembled && ComboExpiresBy(frame, nextGcdMs + NormalGcdMs(frame)) && fillerReady)
             return filler;
 
@@ -191,13 +162,21 @@ internal sealed class MachinistPolicy
         if (burst && !freeHeat && !fullMetal && Ready(frame, MachinistActions.Barrel))
             return Self(MachinistActions.Barrel);
 
-        // 先于野火召唤，给人偶进场时间；平稳段允许电能涨到 100，只有下一发会溢出时才提前花掉。
         var battery = gauge?.Battery ?? 0;
         var canSummon = gauge is { IsRobotActive: false }
             && battery >= MachinistJobFacts.RobotMinimumBattery && Ready(frame, MachinistActions.Robot);
-        if (canSummon && (battery == MachinistJobFacts.GaugeMax
-            || burst && (freeHeat || fullMetal || wildfireReady || wildfireUp)))
-            return Self(MachinistActions.Robot);
+        var preventBatteryOvercap = false;
+        if (canSummon)
+        {
+            var summonBattery = context.ReadOption(MachinistSettings.RobotBattery);
+            preventBatteryOvercap = summonBattery == MachinistSettings.AutomaticRobotBattery;
+            // 自动模式为爆发预留进场时间；固定档位只看设定电能。
+            var summonNow = preventBatteryOvercap
+                ? battery == MachinistJobFacts.GaugeMax || burst && (freeHeat || fullMetal || wildfireReady || wildfireUp)
+                : battery >= int.Parse(summonBattery, CultureInfo.InvariantCulture);
+            if (summonNow)
+                return Self(MachinistActions.Robot);
+        }
 
         var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
         var reassemble = FrameQuery.Action(frame, MachinistActions.Reassemble.Key);
@@ -210,13 +189,13 @@ internal sealed class MachinistPolicy
         var pairWithWildfire = canStartHeat && wildfireReady && !wildfireUp
             && (window.RemainingWeaveCapacity >= 2 || window.SecondHalfOpen);
         var standaloneHeat = canStartHeat && !wildfireReady && !reserveHeat;
-        var forecastNextGcd = canSummon || canReassemble || standaloneHeat;
+        var forecastNextGcd = preventBatteryOvercap || canReassemble || standaloneHeat;
         var enemies = frame.Entities.Span;
         var coverage = forecastNextGcd || pairWithWildfire
             ? MeasureCurrentCone(frame, context, attack, enemies) : default;
         var nextGcdMs = window.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
         var nextGcd = forecastNextGcd ? SelectGcd(frame, attack, coverage, enemies, nextGcdMs) : null;
-        if (canSummon && battery + BatteryGain(nextGcd) > MachinistJobFacts.GaugeMax)
+        if (preventBatteryOvercap && battery + BatteryGain(nextGcd) > MachinistJobFacts.GaugeMax)
             return Self(MachinistActions.Robot);
 
         // 五发短 GCD 会占满 7.5 秒；从下一发战技开始计算，不能只看当前插槽前的工具状态。
@@ -253,7 +232,6 @@ internal sealed class MachinistPolicy
 
     private void ResetExecutionMemory()
     {
-        ResetCombo();
         _wildfireTarget = null;
         _wildfireUntilMs = 0;
         _countdownReassembleHoldUntilMs = 0;
@@ -267,20 +245,13 @@ internal sealed class MachinistPolicy
     public void BeginCountdownPull(ICombatFrame frame)
         => _countdownReassembleHoldUntilMs = frame.Header.SampledAtMs + 2 * NormalGcdMs(frame);
 
-    private static bool EndsCombo(uint action) => action is MachinistJobFacts.CleanShot or MachinistJobFacts.HeatedCleanShot
-        or MachinistJobFacts.SpreadShot or MachinistJobFacts.Scattergun;
-
-    private void ResetCombo()
+    private static ActionCatalogEntry? Filler(ICombatFrame frame, long gcdRemainingMs, ulong? nativeTarget)
     {
-        _lastCombo = 0;
-        _comboUntilMs = 0;
-    }
+        if (frame.Player.Combo is not { } combo)
+            return null;
 
-    private ActionCatalogEntry Filler(ICombatFrame frame, long gcdRemainingMs, ulong? nativeTarget)
-    {
-        var gcdAt = frame.Header.SampledAtMs + Math.Max(0, gcdRemainingMs);
-        var combo = gcdAt < _comboUntilMs ? _lastCombo : 0;
-        return combo switch
+        var lastActionId = combo.RemainingMs > gcdRemainingMs ? combo.LastActionId : 0;
+        return lastActionId switch
         {
             MachinistJobFacts.SplitShot or MachinistJobFacts.HeatedSplitShot
                 when Unlocked(frame, MachinistActions.Slug, nativeTarget) => MachinistActions.Slug,
@@ -290,9 +261,10 @@ internal sealed class MachinistPolicy
         };
     }
 
-    private bool ComboExpiresBy(ICombatFrame frame, long deadlineMs)
-        => _lastCombo != 0 && _comboUntilMs > frame.Header.SampledAtMs + (frame.ExecutionWindow.GcdRemainingMs ?? 0)
-            && _comboUntilMs <= frame.Header.SampledAtMs + deadlineMs;
+    private static bool ComboExpiresBy(ICombatFrame frame, long deadlineMs)
+        => frame.Player.Combo is { LastActionId: MachinistJobFacts.SplitShot or MachinistJobFacts.HeatedSplitShot
+            or MachinistJobFacts.SlugShot or MachinistJobFacts.HeatedSlugShot, RemainingMs: var remainingMs }
+            && remainingMs > Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0) && remainingMs <= deadlineMs;
 
     private static long NormalGcdMs(ICombatFrame frame)
         => Math.Max(MachinistJobFacts.BaseGcdMs, frame.ExecutionWindow.GcdDurationMs ?? 0);

@@ -40,4 +40,42 @@ public class PauseLinearizationTests
         WithFrame(frame => scheduler.ExecuteFrame(frame, State(200), host, rotation, true, false), nowMs: 200);
         Assert.Equal(1, host.Requests);
     }
+
+    [Fact]
+    public void StopCastingStatusMustBeOnTheLocalPlayerAndStillPresent()
+    {
+        var ids = new HashSet<uint> { 639, 960 };
+        WithFrame(frame =>
+        {
+            var player = frame.Player.ObjectId;
+            StatusSnapshot[] statuses = [new(player + 1, 639, null, 500, null), new(player, 639, null, 0, null), new(player, 960, null, null, null)];
+
+            Assert.Null(CombatRoutineService.FindNoCastingStatus(frame with { Statuses = statuses }, null));
+            Assert.Equal(639u, CombatRoutineService.FindNoCastingStatus(frame with { Statuses = statuses }, ids));
+            Assert.Equal(960u, CombatRoutineService.FindNoCastingStatus(frame with { Statuses = statuses.AsMemory(2) }, ids));
+            Assert.Null(CombatRoutineService.FindNoCastingStatus(frame with { Statuses = statuses.AsMemory(0, 1) }, ids));
+        });
+    }
+
+    [Theory]
+    [InlineData(ActionLane.Gcd)]
+    [InlineData(ActionLane.Ogcd)]
+    public void StatusSuppressionClosesBothLanesAndPreservesManualPause(ActionLane lane)
+    {
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        var gcd = lane == ActionLane.Gcd ? 0 : 1_000;
+        scheduler.RequestUtility(Intent(10, lane));
+
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd) with { ActionsSuppressed = true }, host, null, true, false), nowMs: 100);
+        Assert.False(scheduler.LastWindow.CanSubmitGcd);
+        Assert.False(scheduler.LastWindow.CanSubmitOgcd);
+        Assert.Equal(0, host.Requests);
+
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(200, gcd), host, null, true, true), nowMs: 200);
+        Assert.Equal(0, host.Requests);
+
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(300, gcd), host, null, true, false), nowMs: 300);
+        Assert.Equal(1, host.Requests);
+    }
 }

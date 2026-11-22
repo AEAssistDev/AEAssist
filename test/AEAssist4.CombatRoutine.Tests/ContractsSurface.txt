@@ -699,6 +699,17 @@ class AEAssist4.CombatRoutine.Contracts.CombatTimeline
   property System.Collections.Generic.IReadOnlyList<AEAssist4.CombatRoutine.Contracts.TimelineTarget> Targets { get; }
   property System.Collections.Generic.IReadOnlyList<System.UInt32> DotBlacklist { get; }
   property System.Int64? FightEndMs { get; }
+struct AEAssist4.CombatRoutine.Contracts.ComboSnapshot
+  ctor(System.UInt32 LastActionId, System.Int64 RemainingMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.ComboSnapshot other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.ComboSnapshot left, AEAssist4.CombatRoutine.Contracts.ComboSnapshot right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.ComboSnapshot left, AEAssist4.CombatRoutine.Contracts.ComboSnapshot right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt32 LastActionId, out System.Int64 RemainingMs)
+  property System.Int64 RemainingMs { get; set; }
+  property System.UInt32 LastActionId { get; set; }
 struct AEAssist4.CombatRoutine.Contracts.Command
   ctor(System.String Name)
   method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.Command other)
@@ -1040,6 +1051,7 @@ class AEAssist4.CombatRoutine.Contracts.FrozenRotation
   property AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback Enter { get; set; }
   property AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback Exit { get; set; }
   property AEAssist4.CombatRoutine.Contracts.LifecycleUpdateCallback Update { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.MitigationCallback Mitigation { get; set; }
   property AEAssist4.CombatRoutine.Contracts.RotationUi Ui { get; }
   property System.Action Dispose { get; set; }
   property System.Collections.Generic.Dictionary<System.String, AEAssist4.CombatRoutine.Contracts.NamedCommandCallback> CommandHandlers { get; }
@@ -1354,6 +1366,34 @@ struct AEAssist4.CombatRoutine.Contracts.MachinistGauge
   property System.Byte LastSummonBatteryPower { get; set; }
   property System.Int64 OverheatRemainingMs { get; set; }
   property System.Int64 RobotRemainingMs { get; set; }
+struct AEAssist4.CombatRoutine.Contracts.MitigationAction
+  ctor(AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, AEAssist4.CombatRoutine.Contracts.ActionTarget Target)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.MitigationAction other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.MitigationAction left, AEAssist4.CombatRoutine.Contracts.MitigationAction right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.MitigationAction left, AEAssist4.CombatRoutine.Contracts.MitigationAction right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey, out AEAssist4.CombatRoutine.Contracts.ActionTarget Target)
+  property AEAssist4.CombatRoutine.Contracts.ActionCatalogKey ActionKey { get; set; }
+  property AEAssist4.CombatRoutine.Contracts.ActionTarget Target { get; set; }
+class AEAssist4.CombatRoutine.Contracts.MitigationCallback
+  ctor(System.Object object, System.IntPtr method)
+  method AEAssist4.CombatRoutine.Contracts.MitigationAction? EndInvoke(System.IAsyncResult result)
+  method AEAssist4.CombatRoutine.Contracts.MitigationAction? Invoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.ICallbackContext context, AEAssist4.CombatRoutine.Contracts.MitigationRequest request)
+  method System.IAsyncResult BeginInvoke(AEAssist4.CombatRoutine.Contracts.ICombatFrame frame, AEAssist4.CombatRoutine.Contracts.ICallbackContext context, AEAssist4.CombatRoutine.Contracts.MitigationRequest request, System.AsyncCallback callback, System.Object object)
+struct AEAssist4.CombatRoutine.Contracts.MitigationRequest
+  ctor(System.UInt64 CasterObjectId, System.UInt32 EnemyActionId, System.Int64 ImpactAtMs)
+  method System.Boolean Equals(AEAssist4.CombatRoutine.Contracts.MitigationRequest other)
+  method System.Boolean Equals(System.Object obj)
+  method System.Boolean op_Equality(AEAssist4.CombatRoutine.Contracts.MitigationRequest left, AEAssist4.CombatRoutine.Contracts.MitigationRequest right)
+  method System.Boolean op_Inequality(AEAssist4.CombatRoutine.Contracts.MitigationRequest left, AEAssist4.CombatRoutine.Contracts.MitigationRequest right)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(out System.UInt64 CasterObjectId, out System.UInt32 EnemyActionId, out System.Int64 ImpactAtMs)
+  property System.Int64 ImpactAtMs { get; set; }
+  property System.UInt32 EnemyActionId { get; set; }
+  property System.UInt64 CasterObjectId { get; set; }
 enum AEAssist4.CombatRoutine.Contracts.MonkBeastChakra
   enum None = 0
   enum OpoOpo = 1
@@ -1733,6 +1773,7 @@ struct AEAssist4.CombatRoutine.Contracts.PlayerSnapshot
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(out System.UInt64 ObjectId, out AEAssist4.CombatRoutine.Contracts.JobId? JobId, out System.Byte? Level, out System.Numerics.Vector3? PositionYalms, out System.Single? FacingRadians, out System.UInt32? CurrentHp, out System.UInt32? MaxHp, out System.UInt32? CurrentMp, out System.UInt32? MaxMp, out System.Boolean? IsMoving, out System.Boolean? IsCasting, out System.UInt32? CastActionId, out System.Int64? CastRemainingMs, out System.Boolean? IsDead, out System.Boolean? InCombat, out System.UInt64? CurrentTargetObjectId)
+  property AEAssist4.CombatRoutine.Contracts.ComboSnapshot? Combo { get; set; }
   property AEAssist4.CombatRoutine.Contracts.JobId? JobId { get; set; }
   property AEAssist4.CombatRoutine.Contracts.JobRole? Role { get; set; }
   property System.Boolean? InCombat { get; set; }
@@ -1945,6 +1986,7 @@ class AEAssist4.CombatRoutine.Contracts.Rotation
   method AEAssist4.CombatRoutine.Contracts.Rotation CustomUi(AEAssist4.CombatRoutine.Contracts.ICustomUiTab[] tabs)
   method AEAssist4.CombatRoutine.Contracts.Rotation Events(AEAssist4.CombatRoutine.Contracts.ExecutionEventCallback callback)
   method AEAssist4.CombatRoutine.Contracts.Rotation Facts(AEAssist4.CombatRoutine.Contracts.RotationFactDeclaration[] declarations)
+  method AEAssist4.CombatRoutine.Contracts.Rotation Mitigation(AEAssist4.CombatRoutine.Contracts.MitigationCallback callback)
   method AEAssist4.CombatRoutine.Contracts.Rotation OnDispose(System.Action callback)
   method AEAssist4.CombatRoutine.Contracts.Rotation OnEnter(AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback callback)
   method AEAssist4.CombatRoutine.Contracts.Rotation OnExit(AEAssist4.CombatRoutine.Contracts.LifecycleNoticeCallback callback)

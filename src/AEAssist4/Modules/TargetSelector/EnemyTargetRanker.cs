@@ -8,7 +8,8 @@ namespace AEAssist4.TargetSelector;
 internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 {
     private readonly Dictionary<uint, IDutyTargetRule[]> _dutyRules = dutyRules
-        .GroupBy(rule => rule.TerritoryId)
+        .SelectMany(rule => rule.TerritoryIds.Select(territoryId => (territoryId, rule)))
+        .GroupBy(entry => entry.territoryId, entry => entry.rule)
         .ToDictionary(group => group.Key, group => group.ToArray());
 
     // 与生产帧分区容量一致：不会为了给敌人补齐血量而逐个线扫实体快照。
@@ -22,7 +23,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         Pick(frame, settings, preserveCurrent, out _);
 
     public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
-        out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0)
+        out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0,
+        IReadOnlySet<ulong>? invincibleTargets = null)
     {
         aoeDecision = default;
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
@@ -75,6 +77,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if (!hostile || !alive)
                 continue;
             if (_blocked.Contains(id)
+                || invincibleTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
                 || (restrictToList ? !_listed.Contains(id) : inCombat && entity.InCombat != true)
                 || !TryGetDutyPriority(rules, frame, entity, out var dutyPriority))
@@ -132,6 +135,11 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 
     public static bool CanScoreAoe(in CombatFrame frame) =>
         frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress } && frame.Player.IsCasting != true;
+
+    public bool IsAllowedByDuty(in CombatFrame frame, ulong objectId) =>
+        !_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)
+        || (TargetSelection.TryFindEntity(frame, objectId, out var entity)
+            && TryGetDutyPriority(rules, frame, entity, out _));
 
     private static bool TryGetDutyPriority(IDutyTargetRule[]? rules, in CombatFrame frame, in EntitySnapshot entity, out long priority)
     {

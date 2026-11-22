@@ -30,4 +30,5 @@ public interface IDalamudHost
     // 放进来是为了让热键判定离开 ImGui IO：ImGui 只在窗口有焦点、且每一帧都有人 `NewFrame()` 时才答得出
     // "哪个键按下了"，而热键要在框架线程上判、还要在无窗口的环境（模拟器、无头测试）里判得出来。
     IKeyState KeyState { get; }
+    IGameInteropProvider GameInteropProvider { get; }
 }

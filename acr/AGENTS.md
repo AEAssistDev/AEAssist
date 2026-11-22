@@ -32,6 +32,7 @@ ACR 包的半边仓库根。自己的解决方案 `AEAssist.ACR.sln`、自己的
 - ACR 的可执行工程（Trainer、Fidelity、Benchmarks、AcrTests、Timeline.Validator）把宿主 DLL 复制进自己的输出目录（默认 `Private=true`），否则独立跑不起来。
 - 包输出落点是宿主仓根的 `Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`：`Output/<配置>/ACR/BardAI/BardAI.dll`、`Output/<配置>/ACR/MachinistAI/MachinistAI.dll`（宿主按文件夹名 + 同名 dll 找入口，两者必须一致）；职业内容是同目录的 `<文件夹名>.jobpack.dll`（`Output/<配置>/ACR/BardAI/BardAI.jobpack.dll`），`JobPackCatalog` 按这个文件名装载；工具输出在 `Output/Tools/`。
 - 宿主夹具（`Profiles/`、`Schedules/`）从 `host-fixtures/` 读，不读宿主源码目录；仓库根以 `AEAssist.ACR.sln` 为标记（`Host/RepositoryRoot.cs`）。
+- 真机连击状态按[连击数据来源](docs/ai-acr/workflow.md#连击数据来源)接入宿主战斗帧。
 
 ## 验证
 

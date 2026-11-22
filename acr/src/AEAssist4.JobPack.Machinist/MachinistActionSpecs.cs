@@ -20,12 +20,21 @@ public static class MachinistActionSpecs
         var shotCharges = level >= EnhancedChargeShotLevel ? (byte)3 : (byte)2;
         return
         [
-            Weapon(SplitShot, MinLevel, BasicSplitPotency) with { GaugeEffects = heatGain },
-            Weapon(SlugShot, SlugShotLevel, BasicSlugComboPotency) with { GaugeEffects = heatGain },
-            Weapon(CleanShot, CleanShotLevel, BasicCleanComboPotency) with { GaugeEffects = finisherGain },
-            Upgrade(Weapon(HeatedSplitShot, HeatedSplitShotLevel, SplitPotency) with { GaugeEffects = heatGain }, SplitShot),
-            Upgrade(Weapon(HeatedSlugShot, HeatedSlugShotLevel, SlugComboPotency) with { GaugeEffects = heatGain }, SlugShot),
-            Upgrade(Weapon(HeatedCleanShot, HeatedCleanShotLevel, CleanComboPotency) with { GaugeEffects = finisherGain }, CleanShot),
+            Weapon(SplitShot, MinLevel, BasicSplitPotency) with { GaugeEffects = heatGain, ComboDurationMs = ComboDurationMs },
+            Weapon(SlugShot, SlugShotLevel, BasicSlugComboPotency) with { GaugeEffects = heatGain, ComboDurationMs = ComboDurationMs },
+            Weapon(CleanShot, CleanShotLevel, BasicCleanComboPotency) with { GaugeEffects = finisherGain, BreaksCombo = true },
+            Upgrade(Weapon(HeatedSplitShot, HeatedSplitShotLevel, SplitPotency) with
+            {
+                GaugeEffects = heatGain, ComboDurationMs = ComboDurationMs
+            }, SplitShot),
+            Upgrade(Weapon(HeatedSlugShot, HeatedSlugShotLevel, SlugComboPotency) with
+            {
+                GaugeEffects = heatGain, ComboDurationMs = ComboDurationMs
+            }, SlugShot),
+            Upgrade(Weapon(HeatedCleanShot, HeatedCleanShotLevel, CleanComboPotency) with
+            {
+                GaugeEffects = finisherGain, BreaksCombo = true
+            }, CleanShot),
             Tool(Drill, DrillLevel, ToolPotency, DrillRecastMs, 4, level >= EnhancedDrillLevel ? (byte)2 : (byte)1),
             Tool(HotShot, HotShotLevel, HotShotPotency, AirAnchorRecastMs, 8) with { GaugeEffects = batteryGain },
             Upgrade(Tool(AirAnchor, AirAnchorLevel, ToolPotency, AirAnchorRecastMs, 8) with { GaugeEffects = batteryGain }, HotShot),
@@ -48,10 +57,11 @@ public static class MachinistActionSpecs
             HeatWeapon(HeatBlast, HeatBlastLevel, HeatBlastPotency),
             Upgrade(HeatWeapon(BlazingShot, BlazingShotLevel,
                 level >= EnhancedDrillLevel ? BlazingPotency : BasicBlazingPotency), HeatBlast),
-            Cone(Weapon(SpreadShot, SpreadShotLevel, SpreadPotency)) with { GaugeEffects = heatGain },
+            Cone(Weapon(SpreadShot, SpreadShotLevel, SpreadPotency)) with { GaugeEffects = heatGain, BreaksCombo = true },
             Upgrade(Cone(Weapon(Scattergun, ScattergunLevel, ScattergunPotency)) with
             {
-                GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Heat, ScattergunHeat)]
+                GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Heat, ScattergunHeat)],
+                BreaksCombo = true
             }, SpreadShot),
             Cone(HeatWeapon(AutoCrossbow, AutoCrossbowLevel,
                 level >= EnhancedDrillLevel ? AutoCrossbowPotency : BasicAutoCrossbowPotency)) with
@@ -72,6 +82,14 @@ public static class MachinistActionSpecs
                 AppliedStatuses = [Self(Reassembled, ReassembleDurationMs)]
             },
             Ability(Wildfire, WildfireLevel, BurstRecastMs, 19) with { AppliedStatuses = [new(WildfireStatus, WildfireDurationMs)] },
+            Ability(Tactician, TacticianLevel, level >= EnhancedTacticianLevel ? 90_000 : 120_000, 21, self: true) with
+            {
+                AppliedStatuses = [Self(TacticianStatus, TacticianDurationMs)]
+            },
+            Ability(Dismantle, DismantleLevel, 120_000, 18) with
+            {
+                AppliedStatuses = [new(DismantledStatus, DismantleDurationMs)]
+            },
             Ability(BarrelStabilizer, BarrelStabilizerLevel, BurstRecastMs, 20, self: true) with
             {
                 AppliedStatuses = level >= FullMetalFieldLevel

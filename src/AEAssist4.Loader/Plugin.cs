@@ -4,7 +4,7 @@ using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Loader;
 
-// IDalamudPlugin 入口：构造注入 17 个 Dalamud 服务，转交 CoreBridge 完成纯反射加载。
+// IDalamudPlugin 入口：构造注入 Dalamud 服务，转交 CoreBridge 完成纯反射加载。
 // 个数与顺序必须与 CoreBridge.EntrySignature 一致。
 public sealed class Plugin : IDalamudPlugin
 {
@@ -27,7 +27,8 @@ public sealed class Plugin : IDalamudPlugin
         IChatGui chatGui,
         IToastGui toastGui,
         IBuddyList buddyList,
-        IKeyState keyState)
+        IKeyState keyState,
+        IGameInteropProvider gameInteropProvider)
     {
         _coreBridge = new CoreBridge(
             pluginInterface,
@@ -46,7 +47,8 @@ public sealed class Plugin : IDalamudPlugin
             chatGui,
             toastGui,
             buddyList,
-            keyState);
+            keyState,
+            gameInteropProvider);
         _coreBridge.Load();
     }
 

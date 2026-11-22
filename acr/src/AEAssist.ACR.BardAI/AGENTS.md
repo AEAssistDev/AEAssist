@@ -19,7 +19,7 @@
 - `BardAiPackageEntry` — 唯一 `IRoutinePackage`，持有 `BardControl`；`CreateRotation` 只装配策略。
 - `BardAiRotationEntry` — 唯一 rotation 组合入口（catalog / 起手 / lane resolver / 命令 / UI / `OnEnter`）。
 - `BardAiSettings` — 控制面 schema：控件、热键、mutation、预设。
-- `BardAiCommands` — 命名命令：`SuppressBurst` / `SuppressDot`（手动）与 `Troubadour` / `NaturesMinne` / `WardensPaean` / `ArmsLength`（时间轴拉动防御动作）。
+- `BardAiCommands` — 命名命令：`SuppressBurst` / `SuppressDot`（手动）与 `Troubadour` / `NaturesMinne` / `WardensPaean` / `ArmsLength`（时间轴拉动防御动作）。`SelectMitigation` 响应宿主的群攻减伤请求并选择行吟。
 
 ## 运行时
 
@@ -38,7 +38,7 @@
 - 目标：当前 + 最多两个 `focus`，寿命由 `TargetLifeEstimator` 估算；敌对动作对每个已用敌人各生成一条候选，收益按 `PlanEnemySlot.AoeCoverage` 乘群体覆盖数。
 - 死亡/复活：`BardRecoveryController` 识别死亡边沿，按死前相位重置与恢复，资源重置；`BurstSwitchesHeld` 期间爆发开关由 `BardPruneRules` 登记进裁剪 ledger、被候选门剔除。恢复期不自带选招：换歌与补 DoT 仍走候选域。**恢复四件**：①死亡/复活两条边沿（死亡那一帧观测到的已是清空后的 buff，分类必须读上一帧，没有上一帧才退回当前帧）；②`BardDeathSnapshot` 死前相位快照；③复活后按歌复唱网格选第一首、补焦点缺的 DoT、量 `recoveryGcds` 并在对齐成立时给重锚点；④两条硬门——刚开完爆发就死的**补交门**（按「能叠多久 vs 会漂多久」算）与复活初期「还剩得住的 DoT 不重上」。**终章门**：补交门要读光明神的最终乐章层数，层数只从 `coda` 读数取（`NoCoda = -1` = 这次恢复 RF 没亮过），不猜。
 - 伶牙俐齿安全：`BardSafetyPolicy.TryGetForcedRefresh` 命中时直接改判成交出续期动作（设置驱动，不训练），设置值经 `ClampSafetyMs` 夹到 0–5 秒。
-- 防御类零威力 oGCD（行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 内丹 / 亲疏自行）：威力为 0，收益算术永远选不中，**完全不训练**，由 `BardDefensiveRules` 与命名命令两条来源改判——内丹按自身血量阈值（设置项 `defensive_hp`，30% 默认、10–90 滑块），其余四件由副本轴上的 `command` 节点按时刻拉动（`BardControl.RequestDefensive` 三秒窗口，resolver 在候选域里认领）。
+- 防御类零威力 oGCD（行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 内丹 / 亲疏自行）不参与训练或伤害打分。内丹按自身血量阈值触发（设置项 `defensive_hp`，30% 默认、10–90 滑块）；其余四件由副本轴上的 `command` 节点按时刻请求（`BardControl.RequestDefensive` 三秒窗口，resolver 在候选域里认领）。行吟也可由宿主的自动群攻减伤触发。
 - 预拉：倒计时窗口内（`ExecutionWindow.PrePullOpenMs` 非 null）交出的意图带 `prePull: true`；零威力动作（歌 / 爆发开关）开怪前不发。
 - 提交回执：交出不等于做到——登记 `PendingSubmission`，扫 `ExecutionHistory` 命中同 key 的 `Submitted` 才计 `SubmissionConsumed`。
 - 内核视界：`new BardPlanningKernel(long.MaxValue)`，在线终止由死亡 / `CombatEndMs` / 投影出的空未知状态决定。

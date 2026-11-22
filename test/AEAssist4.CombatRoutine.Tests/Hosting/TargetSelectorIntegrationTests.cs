@@ -80,6 +80,55 @@ public sealed class TargetSelectorIntegrationTests
         Assert.Null(world.CurrentTargetObjectId);
     }
 
+    [Theory]
+    [InlineData(1290u, 1041u, 18666u, 18667u, 18668u)]
+    [InlineData(1333u, 1065u, 18666u, 18667u, 18668u)]
+    [InlineData(1333u, 1065u, 18670u, 18671u, 18672u)]
+    [InlineData(1311u, 1063u, 18670u, 18671u, 18672u)]
+    public void VengeanceDutiesSwitchBossesWhenThePlayersVengeanceChanges(
+        uint territoryId, uint contentId, uint griefDataId, uint eaterDataId, uint minionDataId)
+    {
+        const ulong griefId = 1073754281;
+        const ulong eaterId = 1073754285;
+        var grief = EnemyTargetRankerTests.Enemy(griefId, 5) with { DataId = griefDataId };
+        var eater = EnemyTargetRankerTests.Enemy(eaterId, 10) with { DataId = eaterDataId };
+        var world = World();
+        world.SetHeader(territoryId, 1);
+        world.SetEncounter(world.Encounter with { ContentId = contentId });
+        world.SetEntities([new(grief, "Eminent Grief"), new(eater, "Devoured Eater")]);
+        world.SetEnemyList([griefId, eaterId]);
+        world.SetStatuses([new(2, 4560, null, 180_000, null)]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+
+        world.Advance(2_358);
+        world.SetStatuses([new(world.Player.ObjectId, 4560, null, 180_000, null)]);
+        Publish(provider, routine);
+        Assert.Equal(griefId, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(21_092 - 2_358);
+        world.SetStatuses([new(world.Player.ObjectId, 4559, null, 180_000, null)]);
+        Publish(provider, routine);
+        Assert.Equal(eaterId, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(70_607 - 21_092);
+        world.SetStatuses([new(world.Player.ObjectId, 4560, null, 180_000, null)]);
+        Publish(provider, routine);
+        Assert.Equal(griefId, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        var minion = EnemyTargetRankerTests.Enemy(13, 15) with { DataId = minionDataId };
+        world.SetEntities([new(grief with { CurrentHp = 1 }, "Eminent Grief"),
+            new(eater, "Devoured Eater"), new(minion, "Vodoriga Minion")]);
+        world.SetEnemyList([griefId, eaterId, minion.ObjectId]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(minion.ObjectId, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
     [Fact]
     public void LiveSetterRejectsChangedCurrentTargetAndRecycledEntityIdentity()
     {

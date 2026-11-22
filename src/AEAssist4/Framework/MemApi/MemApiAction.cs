@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
@@ -128,8 +129,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         var local = _objectTable.LocalPlayer;
         if (local == null) return false;
-        var row = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>()?.GetRow(spellId);
-        return row != null && EffectivePlayerLevel >= row.Value.ClassJobLevel;
+        return _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>() is { } sheet
+            && sheet.TryGetRow(spellId, out var row) && EffectivePlayerLevel >= row.ClassJobLevel;
     }
 
     // 冷却是否转好交给游戏判定：它会算上滑步窗口，拿 Total/Elapsed 自己比会漏掉那一段。
@@ -187,6 +188,21 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return MathF.Max(0f, am->GetRecastTimeForGroup(GcdRecastGroup) - detail->Elapsed) * 1000f;
     }
 
+    public unsafe ComboSnapshot? ReadCombo()
+    {
+        var manager = ReadableInstance();
+        if (manager == null)
+            return null;
+
+        var combo = manager->Combo;
+        if (!float.IsFinite(combo.Timer))
+            return null;
+        if (combo.Action == 0 || combo.Timer <= 0)
+            return default(ComboSnapshot);
+
+        return new ComboSnapshot(combo.Action, (long)Math.Ceiling(combo.Timer * 1000d));
+    }
+
     // ── 复唱组的判空入口 ─────────────────────────────────────────────
     //
     // `GetRecastGroupDetail` 会返回 null（登录 / 切图 / 换区的窗口期），同文件另外几处本来就为它判了空，
@@ -216,9 +232,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 对调用方来说这两者是同一件事："读不到"。只有把它们收敛成同一个 null，
     // 上面那几处 `am == null` 的保守返回才是**可及、可测**的，而不是一段写了但永远不走的分支。
     //
-    // 只在这几个喂**提交闸门**的读数上用：GCD 剩余决定两条 lane 开不开，两个"还要多久"决定
-    // 作者侧的等待判定，GCD 时长与它们同属一次读取。别顺手推广到本文件每一处 `Instance()`——
-    // 其余读数的失败方向不是这两个 lane。
+    // 复唱、提交闸门与连击快照都走这里，由各读数的调用点决定读不到时的取舍。
     private static unsafe ActionManager* ReadableInstance()
     {
         try
@@ -437,6 +451,26 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         // "May be null for certain Character subclasses, e.g. Companion"），所以这一判空是**真的会命中**的。
         var castInfo = chara->GetCastInfo();
         return castInfo != null ? castInfo->ActionId : 0u;
+    }
+
+    public unsafe void SuppressCombatActions(ulong expectedPlayerId)
+    {
+        if (_objectTable.LocalPlayer is not { Address: not 0 } player || player.EntityId != expectedPlayerId)
+            return;
+
+        // ActionQueued 是原生队列的有效位；保留动作、目标等其余字段交给游戏覆盖。
+        var manager = ReadableInstance();
+        if (manager != null && manager->ActionQueued)
+            manager->ActionQueued = false;
+
+        var ui = UIState.Instance();
+        if (ui == null)
+            return;
+
+        if (player.IsCasting && Hotbar.MemberFunctionPointers.CancelCast != null)
+            ui->Hotbar.CancelCast();
+        if (ui->WeaponState.AutoAttackState.IsAutoAttacking && AutoAttackState.MemberFunctionPointers.Set != null)
+            ui->WeaponState.AutoAttackState.Set(false);
     }
 
     // ── 道具 / 药水 ───────────────────────────────────────────────────

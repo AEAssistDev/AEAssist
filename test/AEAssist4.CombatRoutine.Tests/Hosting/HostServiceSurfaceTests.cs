@@ -146,6 +146,7 @@ public sealed class HostServiceSurfaceTests
 
         // 新服务只能加在末尾：Loader 的 `EntrySignature` 与 `_services` 是逐位对应的数组，
         // 中间插一项会让后面所有参数静默错位。
-        Assert.Equal(typeof(IKeyState), parameters[^1].ParameterType);
+        Assert.Equal(typeof(IKeyState), parameters[^2].ParameterType);
+        Assert.Equal(typeof(IGameInteropProvider), parameters[^1].ParameterType);
     }
 }

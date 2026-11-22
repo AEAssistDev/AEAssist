@@ -48,6 +48,10 @@ public sealed class CombatRoutineModule : IModule
         UiLayout.SameLine(() => ConfigCheckbox.Draw(App.Loc("combat.stopped"), _combatRoutine.IsStopped, stopped => // 停止
             _combatRoutine.IsStopped = stopped));
 
+        var snapshot = _combatRoutine.Snapshot;
+        if (snapshot.NoCastingStatusId is { } statusId)
+            StatusBadge.Warning(App.Loc("combat.no_casting_status", statusId)); // 临时停手（状态 ID {0}）
+
         UiLayout.Divider();
 
         // ── 页签：战斗循环 / 开发者 ──
@@ -58,7 +62,6 @@ public sealed class CombatRoutineModule : IModule
             App.Loc("combat.tab_user"), // 战斗循环
             App.Loc("combat.tab_dev"),  // 开发者
         };
-        var snapshot = _combatRoutine.Snapshot;
         if (SegmentedTabs.Draw("##combat-module-tabs", labels) == 0)
             _rotationPanel.DrawUser(snapshot);
         else

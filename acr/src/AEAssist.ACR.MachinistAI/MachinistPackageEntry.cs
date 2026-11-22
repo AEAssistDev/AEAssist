@@ -28,6 +28,7 @@ public sealed class MachinistPackageEntry : IRoutinePackage
             .ActionCatalog(MachinistActions.Catalog)
             .Ui(MachinistSettings.Ui)
             .AoeTargeting(targeting.Select)
+            .Mitigation(MachinistMitigation.Select)
             .Plans([opener.Build()])
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, context) => policy.Observe(frame, context.ExecutionEpoch))

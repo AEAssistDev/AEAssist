@@ -81,6 +81,7 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["isEnabled"] = snapshot.IsEnabled;
         target["isPaused"] = snapshot.IsPaused;
         target["isStopped"] = snapshot.IsStopped;
+        target["noCastingStatusId"] = snapshot.NoCastingStatusId;
         // 这个布尔必须在这里：`verdicts` 为空时，读的人得能自己分清"什么都没发生"与"根本没在记"。
         target["diagnosticsEnabled"] = snapshot.Verdicts.DiagnosticsEnabled;
     }

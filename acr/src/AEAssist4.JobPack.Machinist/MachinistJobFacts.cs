@@ -17,7 +17,7 @@ public static class MachinistJobFacts
     /// Fidelity 的 <c>EveryJobPackExposesAFactsHashMatchingItsOwnFacts</c> 会把分叉钉红。
     /// </para>
     /// </summary>
-    public const string FactsHash = "76558d5263937a2e6f091ece6d2178f703190627dfa0ec99977d063a6c472319";
+    public const string FactsHash = "c27f4e096624c216d0a6c549584ddc81006b9cdd8cf8186aacca3a8ba182c8bc";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;
@@ -49,6 +49,8 @@ public static class MachinistJobFacts
     public const uint Ricochet = 2890;
     public const uint DoubleCheck = 36979;
     public const uint Checkmate = 36980;
+    public const uint Tactician = 16889;
+    public const uint Dismantle = 2887;
 
     public const byte SlugShotLevel = 2;
     public const byte HotShotLevel = 4;
@@ -63,8 +65,10 @@ public static class MachinistJobFacts
     public const byte RicochetLevel = 50;
     public const byte AutoCrossbowLevel = 52;
     public const byte HeatedSplitShotLevel = 54;
+    public const byte TacticianLevel = 56;
     public const byte DrillLevel = 58;
     public const byte HeatedSlugShotLevel = 60;
+    public const byte DismantleLevel = 62;
     public const byte HeatedCleanShotLevel = 64;
     public const byte BarrelStabilizerLevel = 66;
     public const byte BlazingShotLevel = 68;
@@ -74,6 +78,7 @@ public static class MachinistJobFacts
     public const byte AutomatonQueenLevel = 80;
     public const byte ScattergunLevel = 82;
     public const byte EnhancedReassembleLevel = 84;
+    public const byte EnhancedTacticianLevel = 88;
     public const byte ChainSawLevel = 90;
     public const byte ChargeShotMasteryLevel = 92;
     public const byte EnhancedDrillLevel = 94;
@@ -100,6 +105,12 @@ public static class MachinistJobFacts
     public const uint ExcavatorReady = 3865;
     public const uint FullMetalMachinist = 3866;
     public const uint BioblasterStatus = 1866;
+    public const uint TacticianStatus = 1951;
+    public const uint DismantledStatus = 860;
+    public const uint TroubadourStatus = 1934;
+    public const uint ShieldSambaStatus = 1826;
+    public const long TacticianDurationMs = 15_000;
+    public const long DismantleDurationMs = 10_000;
 
     public const int GaugeMax = 100;
     public const int ComboHeat = 5;

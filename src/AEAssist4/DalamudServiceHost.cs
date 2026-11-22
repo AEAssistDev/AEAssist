@@ -4,9 +4,7 @@ using Dalamud.Plugin.Services;
 
 namespace AEAssist4;
 
-// Loader 反射路径下 IDalamudHost 的实现：由 Loader 传入的 17 个 Dalamud 服务构造。
-// 注意两个数字不一样：IDalamudHost 有 18 个属性，但 IUiBuilder 是从 IDalamudPluginInterface
-// 派生的，不需要单独传，所以构造参数是 17 个。个数要与 CoreBridge.EntrySignature 保持一致。
+// Loader 反射路径下 IDalamudHost 的实现；IUiBuilder 由插件接口派生，其余构造参数与 CoreBridge.EntrySignature 对齐。
 // Loader 不引用 Core，因此 CoreEntry 的入口签名只用 Dalamud/BCL 类型；Core 内部据此组装出 IDalamudHost。
 internal sealed class DalamudServiceHost : IDalamudHost
 {
@@ -28,6 +26,7 @@ internal sealed class DalamudServiceHost : IDalamudHost
     public IToastGui ToastGui { get; }
     public IBuddyList BuddyList { get; }
     public IKeyState KeyState { get; }
+    public IGameInteropProvider GameInteropProvider { get; }
 
     public DalamudServiceHost(
         IDalamudPluginInterface pluginInterface,
@@ -46,7 +45,8 @@ internal sealed class DalamudServiceHost : IDalamudHost
         IChatGui chatGui,
         IToastGui toastGui,
         IBuddyList buddyList,
-        IKeyState keyState)
+        IKeyState keyState,
+        IGameInteropProvider gameInteropProvider)
     {
         PluginInterface = pluginInterface;
         UiBuilder = pluginInterface.UiBuilder;
@@ -66,5 +66,6 @@ internal sealed class DalamudServiceHost : IDalamudHost
         ToastGui = toastGui;
         BuddyList = buddyList;
         KeyState = keyState;
+        GameInteropProvider = gameInteropProvider;
     }
 }

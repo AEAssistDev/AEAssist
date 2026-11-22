@@ -9,6 +9,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Framework.OnlineData;
 using AEAssist4.Framework.Windows;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -23,9 +24,11 @@ public class CoreEntry : IDisposable
     private readonly RotationOverlayRenderer _overlayRenderer;
     private readonly IUiBuilder _uiBuilder;
     private readonly IWorldProbe? _worldProbe;
+    private readonly OnlineDataCenter? _onlineData;
+    private readonly EnemyAoeRecorder? _aoeRecorder;
     private bool _disposed;
 
-    private CoreEntry(IServiceProvider provider)
+    private CoreEntry(IServiceProvider provider, bool startOnlineData)
     {
         var pluginInterface = provider.GetRequiredService<IDalamudPluginInterface>();
         var baseDir = pluginInterface.AssemblyLocation.Directory?.FullName
@@ -105,6 +108,15 @@ public class CoreEntry : IDisposable
         // 加载后自动打开主窗口，不需要用户手动去找入口。
         _mainWindow.IsOpen = true;
 
+        // 模拟器使用固定战斗输入；线上刷新只随实际插件实例启动。
+        if (startOnlineData)
+        {
+            _onlineData = provider.GetRequiredService<OnlineDataCenter>();
+            _onlineData.Start();
+            _aoeRecorder = provider.GetRequiredService<EnemyAoeRecorder>();
+            _ = _aoeRecorder.Start();
+        }
+
         CoreLogger.Info($"AEAssist4 initialized: {pluginInterface.Manifest.Name}, logDir: {baseDir}, buildUtc: {DescribeBuildUtc(baseDir, pluginInterface.AssemblyLocation?.FullName)}");
     }
 
@@ -127,14 +139,15 @@ public class CoreEntry : IDisposable
         IChatGui chatGui,
         IToastGui toastGui,
         IBuddyList buddyList,
-        IKeyState keyState)
+        IKeyState keyState,
+        IGameInteropProvider gameInteropProvider)
     {
         var host = new DalamudServiceHost(pluginInterface, commandManager, framework,
             clientState, playerState, dataManager, textureProvider, log,
             objectTable, partyList, targetManager, condition, jobGauges,
-            chatGui, toastGui, buddyList, keyState);
+            chatGui, toastGui, buddyList, keyState, gameInteropProvider);
         var provider = ServiceRegistrar.Build(host);
-        return new CoreEntry(provider);
+        return new CoreEntry(provider, startOnlineData: true);
     }
 
     // Simulator 路径：宿主已预注册 IDalamudHost 到 collection。
@@ -144,7 +157,7 @@ public class CoreEntry : IDisposable
         ServiceRegistrar.Register(services);
         overrides?.Invoke(services);
         var provider = services.BuildServiceProvider();
-        return new CoreEntry(provider);
+        return new CoreEntry(provider, startOnlineData: false);
     }
 
     public void Dispose()
@@ -158,6 +171,8 @@ public class CoreEntry : IDisposable
         _uiBuilder.OpenMainUi -= OpenMainUi;
 
         _windowHost.RemoveAll();
+        _aoeRecorder?.Dispose();
+        _onlineData?.Dispose();
 
         // 探针摘要：一份会话的逐动作读数范围比逐行日志更容易对照模拟器。
         // 它自己吞异常——一个诊断旁路不许有能力挡住卸载路径。
