@@ -5,6 +5,7 @@ using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Framework.OnlineData;
 using Dalamud.Plugin;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
@@ -25,7 +26,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
     private const long CodePathRequestTtlMs = 3_000;
     private const int CodePathRequestPriority = 100;
-    private readonly CombatScheduler _execution = new();
+    private readonly CombatScheduler _execution;
+    private readonly EnemyAoeRecorder? _aoeRecorder;
     private readonly GcdCycleTracker _gcdCycles = new();
     private HotbarPressSequence _hotbarPresses;
     private readonly IMemApiAction _actions;
@@ -118,7 +120,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         CombatTimelineService? timelineSnapshot,
         IWorldProbe probe,
         ICombatFrameTargetSelector? targetSelector = null,
-        IMemApiTargetOutline? targetOutline = null)
+        IMemApiTargetOutline? targetOutline = null,
+        OnlineDataCenter? onlineData = null,
+        EnemyAoeRecorder? aoeRecorder = null)
     {
         _actions = actions;
         _auras = auras;
@@ -126,6 +130,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _source = source;
+        _execution = onlineData is null ? new() : new(configuration.CombatRoutine, () => onlineData.AoeActions);
+        _aoeRecorder = aoeRecorder;
         _targetSelector = targetSelector;
         _targetOutline = targetOutline;
         _timelineLoader = timelineLoader;
@@ -220,11 +226,13 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         try
         {
             monotonicMs = _source.MonotonicTimeMs;
+            _aoeRecorder?.UpdateSetting();
             // 输入采样独立于帧发布：跳帧（未登录/采样失败）时热键仍要处理，否则按住的键无法等待释放。
             hotkeys.Process(IsEnabled, IsPaused, IsStopped, _auras.IsInCombat(), monotonicMs);
             _processFrameCount++;
             if (!_frames.TryPublish(frame => RunFrame(frame, timeline, dispatcher)))
             {
+                _aoeRecorder?.Idle();
                 _hotbarPresses.Reset();
                 ClearAoeOutline();
             }
@@ -419,6 +427,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     private void RunFrame(CombatFrame frame, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
+        _aoeRecorder?.Observe(frame);
         // 来源不支持敌对列表时只报一次：列表规则会退化成既有行为，这件事必须看得见。
         _targetAdmissionLog.ObserveEnemyList(frame.EnemyList);
         if (!frame.EnemyList.IsAvailable)

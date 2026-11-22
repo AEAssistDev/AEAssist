@@ -4,8 +4,8 @@ Dalamud 插件入口，全仓最薄：对 `AEAssist4` **零编译期依赖**，�
 
 ## 直属文件
 
-- `Plugin.cs` — `Plugin`：`IDalamudPlugin` 入口，构造注入 17 个 Dalamud 服务（`:13-30`），随即 `Load()`（`:50`）；`Dispose` 只 `Unload()`（`:53-56`）。
-- `CoreBridge.cs` — `CoreBridge`：`EntrySignature` 是 17 个类型（`:18-37`），与构造参数逐位同序（`_services`，`:65`）；`Load` 建可回收 ALC 并反射调用 `Initialize`（`:69-110`）。
+- `Plugin.cs` — `Plugin`：`IDalamudPlugin` 入口，构造注入 Dalamud 服务并加载 Core；`Dispose` 卸载 Core。
+- `CoreBridge.cs` — `CoreBridge`：`EntrySignature` 与构造参数、`_services` 逐位同序；`Load` 建可回收 ALC 并反射调用 `Initialize`。
 - `AEAssist4.Loader.json` — 插件清单，`Name` 决定 `InternalName`。
 - `AEAssist4.Loader.csproj` — SDK `Dalamud.CN.NET.Sdk`，输出 `Output/{Configuration}/AEAssist4/`，挂 AEAS 分析器。打包器必须开着：它负责生成插件清单（`AEAssist4.Loader.json` 的 `InternalName` 与 `AssemblyVersion` 在构建期补齐），关掉它 Dalamud 就找不到入口。
 - `DalamudPackager.targets` — 本地覆盖 SDK 默认打包：同一个 task，`MakeZip="false"`，只产清单不产 `latest.zip`。SDK 的默认目标条件是 `!Exists('$(ProjectDir)DalamudPackager.targets')`，所以本文件存在时三档配置都由它跑；改清单字段不用动这里，改工程根的 `AEAssist4.Loader.json`。
@@ -19,11 +19,11 @@ Dalamud 插件入口，全仓最薄：对 `AEAssist4` **零编译期依赖**，�
 - Core 自有依赖（Contracts / ImGuiEx / ME.DI）从 Core 目录重新读入（`:149-160`）；放宽成"任何同名程序集都复用"会让新 Core 绑到上一代 ALC 里的旧 Contracts，新 ACR 全部记 `PrepareFailed`。
 - `Initialize` 只含 Dalamud/BCL 类型，所以 Loader 不需要 Core 的类型。
 
-## 17 个服务
+## 宿主服务
 
-- 来源：`IDalamudHost` 的 18 个属性（`src/AEAssist4/IDalamudHost.cs:12-32`）减去 `IUiBuilder`。
-- 顺序固定：`IDalamudPluginInterface` 起、`IKeyState` 止（`CoreBridge.cs:18-37`）。**新服务只许加末尾**，否则后面参数静默错位。
-- 加服务要同改三处：`Plugin` 构造（`Plugin.cs:13-30`）、`EntrySignature` 与 `_services`（`CoreBridge.cs:18-37`、`:65`）、Core 的 `IDalamudHost` 与 `DalamudServiceHost`。漏一处就是"加载了但什么都没发生"。
+- 来源：`IDalamudHost` 除 `IUiBuilder` 外的属性。
+- 顺序固定：`IDalamudPluginInterface` 起、`IGameInteropProvider` 止。新服务追加到末尾。
+- 加服务要同改 `Plugin` 构造、`CoreBridge` 的 `EntrySignature` 和 `_services`、Core 的 Loader 入口与服务袋。Loader 与 Core 须随同一构建更新。
 
 ## 静默失败
 

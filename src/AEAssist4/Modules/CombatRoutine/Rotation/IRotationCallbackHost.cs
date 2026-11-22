@@ -32,6 +32,8 @@ public readonly record struct LifecycleNoticeResult(
 public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
 {
     AoeTargetingDecision IAoeTargetingProvider.SelectAoeTarget(in CombatFrame frame, AoeTargetingContext targets, long epoch) => default;
+    bool SupportsMitigation => false;
+    MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch) => null;
     string Name { get; }
     string Author { get; }
     IReadOnlyList<JobId> SupportedJobs => [];

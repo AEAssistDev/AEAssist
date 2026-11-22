@@ -17,6 +17,7 @@ public sealed class Rotation
     private LifecycleUpdateCallback? _onUpdate;
     private ExecutionEventCallback? _events;
     private AoeTargetingCallback? _aoeTargeting;
+    private MitigationCallback? _mitigation;
     private Action? _dispose;
     private ActionCatalog? _catalog;
     private IReadOnlyList<ICustomUiTab>? _customUiTabs;
@@ -96,6 +97,8 @@ public sealed class Rotation
     public Rotation Events(ExecutionEventCallback callback) { SetOnce(ref _events, callback, nameof(Events)); return this; }
     /// <summary>声明只读群攻目标评估；宿主在副本战斗中按需调用，不支持时沿用通用优先级。</summary>
     public Rotation AoeTargeting(AoeTargetingCallback callback) { SetOnce(ref _aoeTargeting, callback, nameof(AoeTargeting)); return this; }
+    /// <summary>声明自动群攻减伤回调；回调只选择动作，提交由宿主负责。</summary>
+    public Rotation Mitigation(MitigationCallback callback) { SetOnce(ref _mitigation, callback, nameof(Mitigation)); return this; }
     /// <summary>设置释放回调。</summary>
     public Rotation OnDispose(Action callback) { SetOnce(ref _dispose, callback, nameof(OnDispose)); return this; }
     /// <summary>声明自定义 ImGui tab 集合。每个 tab 必须有非空唯一的 TabNameKey。宿主在 Standard 页面之后渲染。</summary>
@@ -132,7 +135,8 @@ public sealed class Rotation
         _frozen = true;
         return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, commands, new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts)
         {
-            AoeTargeting = _aoeTargeting
+            AoeTargeting = _aoeTargeting,
+            Mitigation = _mitigation
         };
     }
 
@@ -168,7 +172,7 @@ public sealed class Rotation
         }
     }
 
-    public void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _dispose = null; _customUiTabs = null; }
+    public void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _mitigation = null; _dispose = null; _customUiTabs = null; }
     private static bool InvalidKeys(IEnumerable<string> keys) { var values = keys.ToArray(); return values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length; }
     /// <summary>从 handler 方法名派生诊断名；编译器生成名回退为 fallback（如 "Gcd#3"）。</summary>
     private static string DeriveDiagnosticName(string? methodName, string fallback) =>
@@ -197,6 +201,7 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
     public LifecycleUpdateCallback? Update { get; private set; } = onUpdate;
     public ExecutionEventCallback? Events { get; private set; } = events;
     public AoeTargetingCallback? AoeTargeting { get; set; }
+    public MitigationCallback? Mitigation { get; set; }
     public Action? Dispose { get; private set; } = dispose;
     public ActionCatalog ActionCatalog { get; } = catalog;
     /// <summary>自定义 ImGui tab 集合；可能为空。</summary>
@@ -208,7 +213,7 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
         // 清空全部委托根，确保 collectible ALC 可回收。resolver/command handler 表、plan callback 与 custom UI tab 一并清。
         ResolverHandlers.Clear(); CommandHandlers.Clear();
         foreach (var plan in Plans) plan.ClearCallback();
-        Enter = null; Exit = null; Update = null; Events = null; AoeTargeting = null; Dispose = null;
+        Enter = null; Exit = null; Update = null; Events = null; AoeTargeting = null; Mitigation = null; Dispose = null;
         CustomUiTabs = [];
     }}
 

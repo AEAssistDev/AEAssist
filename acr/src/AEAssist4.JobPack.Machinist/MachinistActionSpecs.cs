@@ -72,6 +72,14 @@ public static class MachinistActionSpecs
                 AppliedStatuses = [Self(Reassembled, ReassembleDurationMs)]
             },
             Ability(Wildfire, WildfireLevel, BurstRecastMs, 19) with { AppliedStatuses = [new(WildfireStatus, WildfireDurationMs)] },
+            Ability(Tactician, TacticianLevel, level >= EnhancedTacticianLevel ? 90_000 : 120_000, 21, self: true) with
+            {
+                AppliedStatuses = [Self(TacticianStatus, TacticianDurationMs)]
+            },
+            Ability(Dismantle, DismantleLevel, 120_000, 18) with
+            {
+                AppliedStatuses = [new(DismantledStatus, DismantleDurationMs)]
+            },
             Ability(BarrelStabilizer, BarrelStabilizerLevel, BurstRecastMs, 20, self: true) with
             {
                 AppliedStatuses = level >= FullMetalFieldLevel

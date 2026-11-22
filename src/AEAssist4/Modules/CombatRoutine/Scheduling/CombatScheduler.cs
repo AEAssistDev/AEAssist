@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
@@ -40,6 +41,7 @@ public sealed class CombatScheduler
     private readonly SchedulerDiagnostics _diagnostics;
     private readonly PlanCoordinator _plan;
     private readonly PriorityRequestFacade _priority = new();
+    private readonly EnemyAoeMitigation? _mitigation;
     private long _epoch = 1;
     private long _executingFrame = long.MinValue;
     // 最后一次已知的帧时间；`LastFrame` 是完整包侧视图，这里只留时间戳，供帧外的
@@ -77,6 +79,9 @@ public sealed class CombatScheduler
         _onAttemptTransition = OnAttemptTransition;
         _attempts = new(AttemptCapacity, ExecutionHistoryCapacity, _diagnostics.Record);
     }
+
+    internal CombatScheduler(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?> aoeActions, bool diagnosticsEnabled = true)
+        : this(diagnosticsEnabled) => _mitigation = new(settings, aoeActions);
 
     public long Epoch => _epoch;
     public IReadOnlyList<ActionAttempt> Attempts => _attempts.Attempts;
@@ -133,6 +138,7 @@ public sealed class CombatScheduler
         _resolvers.Reset();
         _attempts.Reset();
         _plan.Reset();
+        _mitigation?.Reset();
         _observedTerritory = null;
         _observedRuntimeSession = null;
         _observedJob = null;
@@ -390,6 +396,7 @@ public sealed class CombatScheduler
     //   4. 意图选择（SelectIntent），优先级从高到低：
     //        Forced 请求（可打断 Plan，外部强制"下一个技能是 XXX"）
     //        → 宿主 Utility（冲刺/药水/物品）
+    //        → 自动群攻减伤（使用常规能力技插槽）
     //        → 激活中的 Plan（序列步骤）
     //        → High 请求（比常规 resolver 更优先的插队动作）
     //        → Resolver 链（Always → Gcd → Ogcd 队列，声明序即优先级）
@@ -439,7 +446,8 @@ public sealed class CombatScheduler
         ActionIntent? Intent,
         DecisionSource Source,
         PendingPriorityRequest? PrioritySource,
-        bool StopFrame);
+        bool StopFrame,
+        MitigationRequest? Mitigation = null);
 
     // 本帧意图的决策来源：决定提交后的反馈路径。
     private enum DecisionSource : byte
@@ -447,6 +455,7 @@ public sealed class CombatScheduler
         None,
         ForcedRequest,
         Utility,
+        Mitigation,
         Plan,
         HighRequest,
         Resolver
@@ -475,6 +484,11 @@ public sealed class CombatScheduler
             return ExecutionWindowGates.Allows(utility, LastWindow)
                 ? new(utility, DecisionSource.Utility, null, false)
                 : default;
+
+        // 群攻有明确截止时间，占用一个常规插槽；激活中的 plan 留到下一帧继续推进。
+        var mitigation = SelectMitigation(packageFrame, rotation);
+        if (mitigation.Intent is not null)
+            return mitigation;
 
         // Plan：激活中的序列步骤在战斗相关时推进；已激活的 plan 即使战斗相关性消失也继续推进——
         // opener 在倒计时期间被激活，倒计时结束后 combatRelevant 变 false，但 plan 需要完成自己的序列。
@@ -565,6 +579,25 @@ public sealed class CombatScheduler
         return deferredPlanIntent is { } deferred ? new(deferred, DecisionSource.Plan, null, false) : default;
     }
 
+    private FrameDecision SelectMitigation(in CombatFrame frame, IRotationCallbackHost? rotation)
+    {
+        if (!LastWindow.CanSubmitOgcd || LastWindow.ClosedForCycle || rotation is not { SupportsMitigation: true }
+            || _mitigation?.Find(frame) is not { } request
+            || rotation.ResolveMitigation(_callbackFrame, request, _epoch) is not { } action
+            || !FrameQuery.ActionReady(frame, action.ActionKey))
+            return default;
+
+        foreach (var entry in rotation.ActionCatalog.Entries)
+        {
+            if (entry.Key != action.ActionKey || entry.Kind != ActionKind.Ogcd)
+                continue;
+            var intent = new ActionIntent(action.ActionKey, ActionKind.Ogcd, ActionLane.Ogcd, action.Target,
+                DeadlineMs: EnemyAoeMitigation.Deadline(request), Source: "mitigation");
+            return new(intent, DecisionSource.Mitigation, null, false, request);
+        }
+        return default;
+    }
+
     // 这一步该不该给 GCD 让位：它是 oGCD、"有位置就插"，而本帧 GCD 已经能交出去（进排队窗口且本周期还没提交过）。
     // 条件是 `CanSubmitGcd`——它已经把"本周期已提交过 GCD"和"还没进排队窗口"两件事都算进去了。
     private bool ShouldLetGcdGoFirst(ActionIntent intent)
@@ -580,6 +613,8 @@ public sealed class CombatScheduler
         if (decision.PrioritySource is { } priority)
             _priority.Queue.RecordSelected(priority, hostState.NowMs);
         LastResult = Submit(intent, packageFrame, hostState, host, rotation, decision.PrioritySource, decision.Source == DecisionSource.Plan);
+        if (decision.Mitigation is { } mitigation)
+            _mitigation?.Record(mitigation, LastResult.AttemptId, hostState.NowMs);
         if (decision.PrioritySource is { } source)
         {
             if (LastResult.Succeeded)
@@ -721,7 +756,10 @@ public sealed class CombatScheduler
             _priority.Queue.RecordAttemptTerminal(bound, state, _settleAtMs);
         // 服务器拒绝/超时 = 该次动作失败：记警告日志（含来源），队列已释放，本帧/后续帧的决策管线可再决策。
         if (state is ActionAttemptState.Rejected or ActionAttemptState.TimedOut)
+        {
+            _mitigation?.Reject(attempt.Id, _settleAtMs);
             CoreLogger.Warning($"Combat action attempt {state}: action={attempt.ActualId} key={attempt.ActionKey.Value} source={attempt.Source} evidence={evidence}{DescribeAttemptRecast(attempt)}");
+        }
         _attempts.RecordTerminal(attempt, requestId, _settleAtMs, state);
         _diagnostics.Record($"{state}:{attempt.Id.Sequence}");
         if (_settleFrame is { } settleFrame)
@@ -758,6 +796,7 @@ public sealed class CombatScheduler
             _priority.ClearQueue(PriorityRequestHistoryState.Cancelled, ContractErrorCode.StaleSession, frame.Header.SampledAtMs);
             _priority.PendingUtility = null;
             _plan.ClearOpenerDedup();
+            _mitigation?.Reset();
             // 换 scope 也把开怪窗口作废：上一张图的倒计时不是这一张图的"马上开打"。
             _pullWindowUntilMs = 0;
             _lastCountdownMs = null;

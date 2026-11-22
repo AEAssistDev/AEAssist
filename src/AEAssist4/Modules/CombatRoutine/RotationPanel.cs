@@ -665,6 +665,13 @@ internal sealed class RotationPanel
         // 说明性文字只走 tooltip（`Tips`）：常驻一行会把它下面那一屏窗格列表往下推，
         // 而这段话是读一次就够的东西。
         UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 开启后一次 GCD 里允许安排三个能力技…
+
+        ConfigCheckbox.Draw(App.Loc("combat.auto_mitigation"), _configuration.CombatRoutine.AutoMitigation, value => // 自动群攻减伤
+        {
+            _configuration.CombatRoutine.AutoMitigation = value;
+            SaveConfiguration();
+        });
+        UiTooltip.ForLast(App.Loc("combat.auto_mitigation_hint")); // 副本战斗中，识别敌方群攻读条后向当前 ACR 请求减伤。
     }
 
     private void DrawDiagnostics(IRotationUiSession? ui, CombatRoutineSnapshot snapshot)

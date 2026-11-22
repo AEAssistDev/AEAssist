@@ -31,6 +31,7 @@ public class MockDalamudHost : IDalamudHost
     public IToastGui ToastGui { get; }
     public IBuddyList BuddyList { get; }
     public IKeyState KeyState { get; }
+    public IGameInteropProvider GameInteropProvider { get; } = new MockGameInteropProvider();
 
     public MockFramework MockFramework { get; }
     public MockUiBuilder MockUiBuilder { get; }

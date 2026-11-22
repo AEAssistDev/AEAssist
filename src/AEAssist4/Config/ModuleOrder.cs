@@ -7,4 +7,5 @@ public static class ModuleOrder
     public const int Home = 0;
     public const int CombatRoutine = 100;
     public const int TargetSelector = 200;
+    public const int OnlineData = 300;
 }
