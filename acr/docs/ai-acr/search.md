@@ -181,4 +181,4 @@ search run --space=acr/config/search-space.json --generated-on=2026-11-19 --regr
 
 **为什么挪不动，而且挪动之后还是没动**：队友给玩家的支援窗原本是**固定周期** `[5 s, 25 s)` every 120 s（`SimulatedPartySpec.Default`），应对轴里的 `burstWindows` 只影响诗人"知不知道窗在哪"，所以挪窗只会与那条固定窗口错位。G3 已经把这条世界事实补齐了（`SimulatedPartySpec.SupportWindows` 绝对时刻表 + `profile-v2` 指纹 + `solve response --party=follow`，两侧对称地按各自那条轴铺支援窗），但**读数一位没动**：支援窗只经 `DamageMultiplierFor` 乘进伤害，而 fitness 是原始威力（objective-v2 §6），策略也没有任何"队友支援窗"的观测量。结论写在 `negative-results.md`：**只要尺子还是威力，窗位与团辅对齐就不是可优化量**；要让它变成可优化量，只能把目标换成含队伍贡献的口径（第二代目标函数，要新的门槛与基线）。**（口径：以上是 v2 原始威力尺子下的判决。v3 的 `WeightedPotency` 已把队伍支援倍率乘进分子，前提变了——但 `solve response` 尚未在 v3 上重跑，这条负结果只算 v2 的历史结论，不是现行读数。）**
 
-在那之前，`solve response` 的用途只有两个且是诚实的：**验证现状窗位已经是对齐的**（候选一旦偏离就掉读数），以及**解出这张副本自己的爆发排班**（第二段）。R3/R4 已按这个口径收口：两段都如实报空、不写文件，判决在 `openspec/changes/fight-and-response-axis/tasks.md` 与 `negative-results.md`，等目标函数换代再开。
+在那之前，`solve response` 的用途只有两个且是诚实的：**验证现状窗位已经是对齐的**（候选一旦偏离就掉读数），以及**解出这张副本自己的爆发排班**（第二段）。R3/R4 已按这个口径收口：两段都如实报空、不写文件，判决在 `openspec/changes/archive/2026-11-22-fight-and-response-axis/tasks.md` 与 `negative-results.md`，等目标函数换代再开。

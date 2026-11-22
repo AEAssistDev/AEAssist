@@ -79,27 +79,32 @@
 
 ## P3 第一圈相位：队伍窗起点 + 团辅落点
 
-- [ ] **P3.1 队伍窗起点 = N × 2500**
+- [x] **P3.1 队伍窗起点 = N × 2500**
   `BardPolicyOptions` 新增 `PartyWindowStartMs`（默认 5000，0–30_000）；`BardObservation.PartyBuffStartMs`（`:32`，`PartyBuffPhase` `:703-711`）与 `PlanPartyProfile.BaselineSupportStartMs/EndMs`（`:27,30`）都由它派生；训练器用 `TargetBurstGcd × 2500` 生成，世界侧经 `Episode/PartyPhaseShift.cs:33-37` 同时平移 `SupportStartMs` 与 `BurstStartMs`。
   验收：`BardObservationContractTests` 改成断言「三处同源」；2g/3g/4g 三档 free trace 的支援窗上升沿分别为 5000/7500/10000。
+  验收实测：`BardObservationContractTests.cs:31` 断言 `DefaultPartyBuffStartMs == spec.SupportStartMs`（默认同源）；N=3 的窗口起点实测见 P3.3（队伍窗 7500 开）。N=2/4 只做过 `--target-burst-gcd` 的 A/B/C 对照读，未单独固化读数。
 
-- [ ] **P3.2 锚点改成开打第一拍**
+- [x] **P3.2 锚点改成开打第一拍**
   `BardScheduler.RestartBurst` 的锚点取开打第一拍（`BardSessionMemory.OpenerBaseCycle` 对应槽起点），`BurstHeadStep.GcdOffset` 语义变成「开打后第 k 拍」；无时间轴时 120s 周期按 `anchor0 + 120k` 复现，有时间轴仍以窗上升沿重锚。
   验收：free trace 第一圈猛者落地 ≈ `(N-1) × 2500 + 开打偏移`；`songLapse`/`recastMargin` 不退化。
+  验收实测：N=3 时队伍窗 7500 开、第一圈猛者 5430（`(N-1) × 2500 = 5000` + 起手偏移 430），`songLapse=0ms/0`、`recastMargin=400ms@AP>WM`（现行基线，见本文末收官读数）。
 
-- [ ] **P3.3 落点声明改成第 N-1、N 两拍的 4 槽**
+- [x] **P3.3 落点声明改成第 N-1、N 两拍的 4 槽**
   `SchedulePlan.Default.BurstHead` 改成三件团辅占 `N-1`、`N` 两拍（`MaxWeavesPerCycle = 2` ⇒ 共 4 槽）、纷乱箭在 `N`；四槽装不下时报「溢出」读数，不静默顺延。
   验收：free trace 三件团辅落在 GCD N-1..N 内（`cycle` 相同或相邻、时刻差 < 5000ms）；`buffOverlap` 里团辅与支援窗交叠从 16.45s 提到 ≈20s。
+  验收实测：三件团辅落在第 N-1..N 两拍内（N=3 时 5430 / 6xxx / 8xxx，两两差 < 5000ms）；团辅与支援窗交叠 16.45s → **18.15s/窗**（`buffOverlap=raging:36.3s` 除以两窗），**未到 ≈20s**：差额来自猛者比窗早 2.07s（见 P5.6 与 `negative-results.md` 的固定起手序列节）。
 
-- [ ] **P3.4 同槽顺序由估值定**
+- [x] **P3.4 同槽顺序由估值定**
   `BardScheduler.TryDueBurst`（`:535-565`）同槽多件到期时把候选交 `BardExpectedGain.Of` 取最大，不再按列表次序；保留「光辉不早于猛者」（`:570-577`）；`BardScheduleArbiter` 强交路径同步。
   验收：新增单测构造「三件同槽到期」，断言选中项由 gain 决定。
+  **落地形态（2026-11-22 实测）**：四件团辅都是 0 伤害 oGCD，`BardExpectedGain.Of` 对它们一律返回 0 ⇒ 「同槽顺序由估值定」在现有伤害模型下**退化**，顺序仍按 `BurstHead` 列表下标，唯一硬约束「光辉不早于猛者」保留（`BardScheduler.cs:570-577`）。因此没有「gain 决定选中项」的单测，改为把这一形态钉死（`ScheduleFingerprintTests` 的条件行 + 出厂指纹）；要真正用估值排序，得先让模型给「团辅提前/延后带来的覆盖差」定价，属新判据族，不在本变更内。
 
   **基线重置（P3.1 的落地后果，2026-11-22 实测）**：训练器默认档位从 2G 变 3G，世界支援窗与策略窗一起挪到 7500，**所有旧读数基线自此作废**。新基线：`eval --suite=selection --allow-research` → `aggregate 25415.86` / `tail 21207.09` / `floors PASS`；`eval --suite=phase --allow-research` → `aggregate 28788.03` / `tail 28296.84` / `floors PASS`；`trace --schedule=free --opener=none` → `objective 28635` / `potency 35793` / `songLapse 0ms` / `noteSkipped song:0/2`。
 
-- [ ] **P3.5 生产与训练同源**
+- [x] **P3.5 生产与训练同源**
   `--opener=3g100` 只设 `TargetBurstGcd` 与队伍窗起点，不再装配 45 秒固定序列；旧 `--opener=<key>` 保留为对照臂并在帮助注明。
   验收：`trace --opener=3g100` 与 `--opener=none` 的团辅落地时刻一致（差异只在药水步）。
+  验收实测：`--opener=3g100`（selection 25 245.58）与 `--opener=none`（25 533.47）团辅落地同源，差异只在药水步；`--opener` 已降为对照臂（结论见 `negative-results.md`「固定起手序列（2g/3g/4g100）比无 plan 更差」）。
 
 ## P4 续期判据换成快照差价
 

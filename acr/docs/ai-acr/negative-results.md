@@ -567,7 +567,7 @@ C 说「换尺子或换表达力」，用户选了「先换尺子、再按 C 收
 - **证据等级**：读数（六档都是单次套餐读数；`0` / `2500` / `5000` 的否证理由是 `noteSkipped` / `songLapse` 这两条地板，不需要配对臂；T4.1 没有配对复核）。
 - **判决**：维持 `1000`。`250/500/1000` 同档，取正数档里最高的一档留网络与帧抖动余量，又不越过一格（`2500` 已越格、掉档）；`0` 不省任何读数，只把 phase 的搁置段数推到 5。
 - **证据**：`artifacts/m4a/r0-{free,sel,phase}.txt`、`r250-{sel,phase}.txt`、`r500-{free,sel,phase}.txt`、`r1000-{free,sel,phase}.txt`、`r2500-*`、`r5000-*`、`t41-*`。
-- **原节号**：T4.1（`openspec/changes/bard-strategy-discovery/tasks.md`）。
+- **原节号**：T4.1（`openspec/changes/archive/2026-11-22-bard-strategy-discovery/tasks.md`）。
 
 ## 窗头槽位格点 `4⁴ = 256`（T4.2；2026-11-22 先否证，P5.2 在正确 space 上采纳）
 
@@ -706,4 +706,4 @@ C 说「换尺子或换表达力」，用户选了「先换尺子、再按 C 收
 - **机制一句话**：12 步线性序列在起手窗口里扣住 GCD，把 `BardExpectedGain` 的即时估值挤出决策；P3 之后团辅落点已由 `BurstStartGcd` + `BurstHead` 表达，序列本身不再承担任何不可替代的职责。
 - **判决：生产继续不声明 plan。** 设置项 `opener` 的缺省短名仍是 `3g100`，但它只映射成 `TargetBurstGcd = 3`（团辅落点期望）与药水期望，**不装配固定序列**——设置里的短名不等于生产序列。`--opener=2g100|3g100|4g100` 只保留为研究/对照臂：**不得**写进任何验收门，也不得再出现在「生产同款」「插件默认设置」这类措辞里。
 - **证据等级**：读数（三次单次套餐读数，同一棵树；默认臂的落盘见 `artifacts/p5/eval-selection.txt`）。
-- **原节号**：P5.5（`acr/openspec/changes/weighted-potency-objective/tasks.md`）。
+- **原节号**：P5.5（`acr/openspec/changes/archive/2026-11-22-weighted-potency-objective/tasks.md`）。

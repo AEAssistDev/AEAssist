@@ -28,7 +28,7 @@ ACR 半边（`acr/`）的现行参考。宿主文档在仓库根的 `docs/README
 
 `contracts/` 是 ACR 侧机读契约：职业事实（`brd-facts-v1`）、训练目标（`objective-v3`，历史见 `objective-v2`）、轨迹（`trajectory-v1`）、观察（`observation-v1`），以及诗人专属的 `brd-axes-v1`、`brd-fidelity-v1`、`brd-kpi-v1`、`brd-party-buffs-v1`、`brd-projection-v1`、`brd-thresholds-v1`、`brd-top20-manifest-v1`、`brd-top20-score-v1`。
 
-目标函数从原始威力换成加权威力（`weighted-potency-objective`）的那次换代的提案、设计与任务账在 `../openspec/changes/weighted-potency-objective/`；现行公式只以 `contracts/objective-v3.md` 为准。
+目标函数从原始威力换成加权威力（`weighted-potency-objective`）的那次换代的提案、设计与任务账在 `../openspec/changes/archive/2026-11-22-weighted-potency-objective/`；现行公式只以 `contracts/objective-v3.md` 为准。
 
 与宿主共用的契约（`planner-v1`、`mechanics`、`fight-schedule`、`job-pack-v1`）在宿主文档 `../../docs/contracts/`。`brd-facts-v1` 在这里，因为它描述的事实住在两个职业包里（`src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs` 与 `src/AEAssist4.JobPack.Machinist/MachinistJobFacts.cs`），不再有宿主的 `JobFacts` 工程。
 
