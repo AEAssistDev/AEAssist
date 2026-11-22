@@ -119,8 +119,9 @@ internal static class EvalCommand
             "selection" => EpisodeScenarios.Selection(),
             "reference" => EpisodeScenarios.Reference(),
             "death" => EpisodeScenarios.Death(),
+            "phase" => EpisodeScenarios.Phase(),
             _ => throw new ArgumentException(
-                $"Unknown --suite '{suiteName}' (expected train|heldout|selection|reference|death)."),
+                $"Unknown --suite '{suiteName}' (expected train|heldout|selection|reference|death|phase)."),
         };
 
     // 场次族评测：报均值与跨度，不报单点。一个改进如果在某一场上赚 2%、另一场上亏 1.9%，
@@ -136,7 +137,6 @@ internal static class EvalCommand
         var workers = EpisodeScenarioWorkers(options);
         var results = EpisodeEvaluation.EvaluateIndependent(episode, scenarios, workers);
         var potencies = new List<double>(scenarios.Length);
-        var expected = new List<double>(scenarios.Length);
         var objectives = new List<double>(scenarios.Length);
         var partyBuff = new List<double>(scenarios.Length);
         var leadReports = options.LeadTime ? new List<LeadTimeReport>() : null;
@@ -144,18 +144,19 @@ internal static class EvalCommand
         {
             var scenario = scenarios[index];
             var result = results[index];
-            potencies.Add(result.TotalPotency);
-            expected.Add(result.ExpectedDamage);
+            potencies.Add(result.WeightedPotency);
             objectives.Add(result.ObjectiveValue);
             partyBuff.Add(result.PartyBuffDamage);
             Console.WriteLine($"  schedule: {result.Schedule}");
-            var line = $"{scenario.Name,-12} potency={result.TotalPotency,7:0} expected={result.ExpectedDamage,7:0} "
+            var line = $"{scenario.Name,-12} potency={result.WeightedPotency,7:0} "
                        + $"objective={result.ObjectiveValue,7:0} partyBuff={result.PartyBuffDamage,6:0} "
                        + $"gcd={result.GcdSubmissions,3} dot={result.DotUptime,6:P1} "
                        + $"waste={result.WastedBurstMs,6}ms active={result.ActiveMs / 1000.0,5:0.0}s "
                        + $"resurrected={result.ResurrectedAtMs}ms recovery={result.PostResurrectionGcds}gcd/{result.PostResurrectionPotency:0}pot";
 
             Console.WriteLine(line);
+            // 逐场九项观测读数：与 `trace`/`eval` 的 summary 同一份口径（M0 观测层）。
+            Console.WriteLine($"  {result.ObservabilitySuffix()}");
             EpisodeEvaluation.ReportViolations(result);
             if (leadReports is not null)
             {
@@ -167,11 +168,28 @@ internal static class EvalCommand
         }
 
         Console.WriteLine($"mean   potency={Stats.Mean(potencies),7:0} [{Stats.Min(potencies):0}..{Stats.Max(potencies):0}] "
-                          + $"expected={Stats.Mean(expected),7:0} [{Stats.Min(expected):0}..{Stats.Max(expected):0}] "
                           + $"objective={Stats.Mean(objectives),7:0} [{Stats.Min(objectives):0}..{Stats.Max(objectives):0}] "
                           + $"partyBuff={Stats.Mean(partyBuff),6:0} [{Stats.Min(partyBuff):0}..{Stats.Max(partyBuff):0}]");
         var aggregate = EpisodeSuite.Aggregate(scenarios, results);
         Console.WriteLine($"aggregate objective={aggregate:0.##} (120s-normalised)");
+        // 尾部读数（T3.1）：均值 + 最差一场 + 加权总体标准差 + 四条硬下限门。
+        // 只打印、不进目标：`tail score=` 不是第二个 objective，门不过也不改退出码
+        // （退出码仍只由 `--fail-below` 判 aggregate）。两个系数只影响这一行。
+        var tail = SuiteTailScore.Compute(scenarios, results, options.WorstWeight, options.StdevWeight);
+        Console.WriteLine(tail.DescribeScoreLine());
+        // phase 族的三根轴现在都带适应度压力：GCD 与 DoT 改威力账，支援窗平移改「哪些伤害落进
+        // +15% 窗口」，两者都进 `ObjectiveValue = WeightedPotency / ActiveMs × 120_000`
+        //（`EpisodeResult.cs`）。策略侧 `BardObservation.PartyBuffPhase` 仍只按 elapsedMs 与常量算
+        //（`Runtime/BardObservation.cs:703`），所以这根轴当前测的是"世界窗口动了、读数跟着动"，
+        // 不是"策略会把爆发挪过去"——后者是 P2 的事。
+        if (string.Equals(suiteName, "phase", StringComparison.Ordinal))
+            Console.WriteLine("phase axes fitness=gcd,dot,party");
+        Console.WriteLine(tail.DescribeFloorsLine());
+        // 死亡族的孪生损失口径（T9）：每格同时跑一遍同轴无死亡孪生，追加一块 loss 读数。
+        // 只追加——`aggregate objective=` / `tail score=` / `floors` 三行一个字不动，
+        // 损失也不进 `--fail-below` 与 `--fail-on-floors` 的判定（见 DeathTwinLoss 的类注释）。
+        if (string.Equals(suiteName, "death", StringComparison.Ordinal))
+            DeathTwinLoss.Measure(episode, scenarios, results, workers, options.WorstWeight, options.StdevWeight)?.Print();
         if (leadReports is not null)
         {
             var merged = LeadTimeReportMerge.Merge(suiteName, LeadTimeAnalyzer.Definition, leadReports);
@@ -180,7 +198,22 @@ internal static class EvalCommand
         }
 
         // `eval --suite=...` 的门判的是聚合分（`--fail-below` 与单个场景的 average 无关）。
-        return ReportFailBelow(options, "aggregate objective", aggregate);
+        // 硬下限门默认 advisory：只有显式 `--fail-on-floors` 才让 FAIL 变成退出码 1。
+        var exitCode = ReportFailBelow(options, "aggregate objective", aggregate);
+        return exitCode != 0 ? exitCode : FloorsExitCode(options, tail);
+    }
+
+    /// <summary>
+    /// `--fail-on-floors` 的判定：默认关（advisory），开门后任一条硬下限 FAIL → 退出码 1。
+    /// 单测直接调这一条，判的就是真实退出码，不另写一份规则。
+    /// </summary>
+    internal static int FloorsExitCode(CliOptions options, SuiteTailScore tail)
+    {
+        if (!options.FailOnFloors || tail.FloorsPassed)
+            return 0;
+
+        Console.Error.WriteLine("--fail-on-floors: a hard floor is not met.");
+        return 1;
     }
 
     // ---- 提交提前量 ----

@@ -17,11 +17,11 @@ internal static class PriorityFidelity
     /// <summary>比一次。</summary>
     /// <param name="model">模型跑同一条时间线的结果。</param>
     /// <param name="world">这次真实回放的伤害账（<c>world.DamageLog</c>）。</param>
-    /// <param name="worldTotal">世界的 <c>TotalExpectedDamage</c>（账上没有逐行期望，只能整场取）。</param>
+    /// <param name="worldWeighted">世界的 <c>TotalWeightedPotency</c>（账上没有逐行加权威力，只能整场取）。</param>
     internal static PriorityFidelityComparison Compare(
         PriorityModelResult model,
         IReadOnlyList<DiagnosticDamageEvent> world,
-        double worldTotal)
+        double worldWeighted)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(world);
@@ -90,10 +90,12 @@ internal static class PriorityFidelity
 
         // 差得最大的先列：报告要让人第一眼看到是哪一项在拉偏差。
         rows.Sort(static (left, right) => right.ModelExpected.CompareTo(left.ModelExpected));
-        var relative = worldTotal > 0 ? (model.TotalExpectedDamage - worldTotal) / worldTotal : double.NaN;
+        // 判据逐位对加权威力：模型账的 Σ(Potency × Multiplier) 对世界的 TotalWeightedPotency。
+        // 期望伤害（暴击/直击口径）只作逐来源诊断，不参与这条门。
+        var relative = worldWeighted > 0 ? (model.WeightedPotency - worldWeighted) / worldWeighted : double.NaN;
         return new PriorityFidelityComparison(
-            model.TotalExpectedDamage,
-            worldTotal,
+            model.WeightedPotency,
+            worldWeighted,
             relative,
             modelRows.Count,
             world.Count,

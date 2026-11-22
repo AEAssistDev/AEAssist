@@ -301,6 +301,21 @@ public sealed class RoutineHost : IRotationCallbackHost
             }
         }
 
+        // **窗尾 DoT 排班**：安全层没要续期时，排班可以在窗尾点一发续期（与生产同一条判据、
+        // 同一个"先在域里找它"的查找）。它在安全层之后、收益排序之前。
+        if (lane is PlanActionKind.Gcd
+            && _scheduler.TryDueWindowTail(in state, out var tailStep)
+            && BardActions.TryFindByCanonicalId(tailStep.ActionId, out var tailAction))
+        {
+            var tailIndex = BardSafetyPolicy.IndexOf(_buffer.AsSpan(0, count), tailAction);
+            if (tailIndex >= 0)
+            {
+                _scheduler.NoteSubmitted(in tailStep);
+                Audit?.NoteSelected(tailAction, forced: true);
+                return Submit(tailAction, _buffer[tailIndex].Action.Target, lane);
+            }
+        }
+
         if (!Policy.TrySelect(in state, _buffer.AsSpan(0, count), lane, default, out var choice))
         {
             NoneChoices++;
@@ -368,11 +383,17 @@ public sealed class RoutineHost : IRotationCallbackHost
 
         // 约束面与投影同一个帧门：裁剪按当帧在场的那首歌判（观测层已经给出），
         // 紧接着重建约束集把同一批事实镜像成软禁令，然后重建当帧的作用域。
+        // PP 持层事实**只认观测层的 `BardObservation.State`**（与生产 `BardResolver` 同一处来源），
+        // 不读投影后的 `_state`：投影会按当帧重算 GCD 与歌剩余，事实面要的是同一份原始观测。
         _constraintSource.ObservePrune(
             _observation.State.Song,
             _observation.State.RagingRemainingMs,
             (long)_observation.View(BardAction.RagingStrikes).CooldownRemainingMs,
-            _forcedRefresh);
+            _forcedRefresh,
+            new PitchPerfectHoldFacts(
+                safetyState.Repertoire,
+                safetyState.SongRemainingMs,
+                safetyState.GcdRemainingMs));
         SafetyHoldExemptions = _constraintSource.LastPruneExemptions;
         _constraintSource.ContributeMerged(now, _constraints, _scratch, out _);
         _scope = new BardConstraintScope(

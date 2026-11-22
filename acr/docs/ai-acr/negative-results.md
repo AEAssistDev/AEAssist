@@ -10,7 +10,7 @@
 
 ## 怎么读
 
-- 现行形态是候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`）；策略数据是 `SchedulePlan` 的排班项与 `BardPolicyParameters` 的两个容差。
+- 现行形态是候选由约束集生成 + 一个策略提供者接口（`IPolicyProvider`）；策略数据是 `SchedulePlan` 的排班项与 `BardPolicyParameters` 的三个容差。
 - 每条只留方向、做法、结论与证据等级，不留逐轮过程；仍影响今天写法的结论已经并进 `decision-path.md` / `valuation.md` / `evaluation.md` / `combat-routine-simulator-fixtures.md` 等现状文档。
 - 「配对复核」行写的是复核日期、读数与判决；没有这一行的条目，其原判决用的是单次比值差或世界读数，本轮没有重跑，读数级别按上面第三种写。
 - 组末列出该组覆盖的原节号，便于按号回指；节号不再是「一节一问题」的结构。
@@ -74,13 +74,21 @@
 
 - **方向**：按队伍相位把双团辅（战斗之声 / 光明神）压到第 N 拍，让它们落在队友的开窗里。
 - **做法**：把窗头排班改成猛者 0、纷乱箭 2、战斗之声与光明神 3，其余与出厂一致。
-- **结论**：落地拍是队伍配置项，不是可训维度，也不给它单独的 fitness；但「晚一拍在整场上是否更赚」两代尺子给出相反符号。2026-11-19 的配对判决（G2，按窗分解 + 换轴）判为**不采纳**，现行默认仍是战斗之声 / 光明神各 1 槽。
+- **结论**：落地拍是队伍配置项，不是可训维度，也不给它单独的 fitness；但「晚一拍在整场上是否更赚」两代尺子给出相反符号。2026-11-19 的配对判决（G2，按窗分解 + 换轴）判为**不采纳**，现行默认仍是战斗之声 / 光明神各 1 槽。2026-11-22 又把四个槽位整格点（4⁴ = 256）扫了一遍并配对复核，同样**否证**（见本节倒数第三条）。
 - **配对复核（2026-11-18，100ms 尺子 G1，20 副本）**：三集 × 20 副本、前缀 170 秒。整场 `Δ` 中位 reference-102 −0.575 %（6 正 14 负，p = 0.115）、reference +0.089 %（11 / 9，p = 0.82）、reference-101 +0.077 %（12 / 8，p = 0.50），三集合计 −0.014 %（p = 0.90）；窗口口径 −0.486 %（p = 0.012）/ −0.214 %（p = 0.26）/ +0.343 %（p = 0.0026），三集合计 −0.078 %（p = 0.70）。**判决：重新确认**——无一集整场显著正向，-101 的窗口正向在整场里消失，102 两个口径都退；配置项结论不变。
 - **配对复核（2026-11-19，事件驱动尺子 G2，20 副本）**：未条件化的 3 槽版（战斗之声 / 光明神 3 槽、纷乱箭 2 槽）整场三集合计 **+0.785 %**（53 正 7 负，p < 1e-4），reference +0.583 %（19 / 1，p = 4e-5）、-101 +0.335 %（14 / 6，p = 0.12）、-102 +1.033 %（20 / 0，p = 2e-6）；同一批副本的前缀 170 秒窗口三集合计 −0.210 %（22 / 38，p = 0.052），-102 窗口 −0.785 %（1 / 19，p = 4e-5）——当时猜「整场收益落在第一窗之后，第一窗的溢出仍是负的」；后续按窗分解证明**第一窗其实非负、lindwurm / m2s 的第二窗才为负**（见下条），方向正好相反。**与 G1 的整场 −0.014 % 相反**，两代不可相减，需要单独判决（本轮不改默认）。
 - **配对复核（2026-11-19，事件驱动尺子 G2）：按窗头能否织入分叉的 3/1 版**（可织入 3 槽、不可织入回落 1 槽，`GcdOffsetWhenHeadUnweavable`）：整场三集合计 +0.124 %（40 / 19 / 1，p = 0.009），reference +0.224 %（p = 0.0026）、-101 +0.147 %（p = 0.064）、-102 −0.048 %（p = 0.82）；窗口三集合计 +0.098 %（33 / 7，p = 4e-5），-102 +0.100 %（19 / 1，p = 4e-5）。条件化相对未条件化：整场 −0.389 %（6 / 53 / 1，p < 1e-4；-102 −1.113 %，20 / 20 负），窗口 +0.185 %（33 / 7，p = 4e-5；-102 +1.092 %，20 / 20 正）。
   - **判决：条件（窗头相位）不成立，默认保持 1 / 1。** 未条件化的 3 槽在 m4s2（单目标、首窗 `fit = 0`）上的窗口读数是 +0.015 %（31 / 28，p = 0.79，无损）⇒ 当时归给「窗头织不进去」的首窗劣化并不存在（按窗分解，首窗三集全正，真正的负项是第 2 窗），条件化抓住的是一个相关代理，不是原因。条件化确实把 -102 的窗口劣化收回 1.092 %（≥ 0.2 %），但整场在每一集都更差，所以不启用。
 - **配对判决（2026-11-19，G2，按窗分解 + 换轴）：不采纳 3 槽。** 三集原轴整场 +0.785 %（53 / 7，p = 7.7e-10）逐位复现。按 allowed `burstWindows` 拆（ΣΔ 威力）：lindwurm W1 +5 860 / W2 −1 970 / W3 +9 040 / W4 −2 610，m1s W1 +340 / W2 +695 / W3 +4 250 / W4 +8 325 / W5 −75，m2s W1 +1 040 / W2 −3 520 / W3 +3 930 / W4 +10 060 / W5 +10；m2s 的 W3–W4 之间 123 秒窗外 gap 一项 +14 315（占整场 ΣΔ 的 66 %）。**第一窗三集全非负（lindwurm 20 / 0、m1s 7 正 13 零、m2s 20 / 0），lindwurm / m2s 的第二窗才是负的（7 / 13、1 / 19；m1s 的 W2 本身微正，负的是它后面的 gap）**，与「第一窗溢出」的旧说法相反；170 秒前缀正好切在 W2 之后。整场 ΣΔ 的 DoT 分量 lindwurm 0 / m1s +465 / m2s −1 715，收益不是 DoT。动作级：lindwurm Iron Jaws 414→329（−8 500）、Caustic 60→112（+7 800）；m1s Burst Shot 1674→1633（−9 020）；m2s Ladonsbite 160→332（+24 080，+172 次双目标命中，GCD 事件 +101）。换轴（副本沿用三集原 parse）：m3s 整场三集合计 −0.019 %（29 / 30 / 1，p = 1），m4s2 +0.156 %（37 / 23，p = 0.09）；同一条 m2s parse 的前缀在 m2s 轴 −0.785 %、在 m3s 轴 +1.036 %。对齐份额（125 窗内直伤占比）只 +0.1–0.8 pp，m2s 的收益大头落在窗外。⇒ 机制是双团辅晚两拍后的**策略轨迹分叉**，不是团辅对齐；收益不跨轴、m1s p = 0.115，按 tuning.md「机制能一句话说清才收」判不采纳。
 - **旧 G1 读数的处置**：G1 的整场 −0.014 % 是 100 ms 固定步下另一条动作轨迹的净值：同一个 plan 扰动在 G1 / G2 上换掉 85–172 次动作、358–756 个同刻换招，换轴即可让整场从 −0.019 % 摆到 +1.088 %、前缀从 −0.785 % 翻到 +1.036 %。它不能与 G2 的 +0.785 % 相减；「平均无收益」只对 G1 成立，跨代作废。条件化（按目标数，`PlannerState.EnemyCount`）是唯一可重开的形态，但需要新排班字段与单独配对判决，本轮不启用。
+- **窗头四槽的 4⁴ 格点普查（2026-11-22，G2，20 副本）：已否证，不采纳。** 做法：`acr/config/search-space-burst-head.json` 只声明四个 `burst-head-offset-*`、每维 `[0,1,2,3]`，其余七个旋钮各钉一个单值（`--space` 是覆盖取值不是白名单，不钉住的话其余七维会一起被搜，实测会变成 8 192 000 点里截 256 点），`search run --optimizer=discrete --max-points=256 --fit=selection --generated-on=2026-11-22` 正好扫完 256 点。
+  - 选优集读数：`evals=256`、`best = 22883.7788`、均值 `22748.2596`、`stdev = 89.13`，基线 `22686.2905` ⇒ **+0.87 %**；均值只比基线高 0.27 %，整格点的分散度只有 0.4 %——先说明「这一维在 selection 上的信噪比本来就低」。冠军槽位 = 猛者 `0` / 战斗之声 `2` / 光明神 `0` / 纷乱箭 `2`（把两件 0 威力团辅拆到首尾、纷乱箭压到第 3 拍）。
+  - **配对复核**（`eval scenario --paired`，冠军 vs 出厂装配，两侧只差四个槽位）：`reference-101`（m1s 轴）median **−0.0657 %**（9 正 11 负，**p = 0.824**，min −0.577 %、max +1.919 %、median90 −0.269 %…+0.191 %）；`reference-102-dev`（m2s 轴）median **+0.306 %**（16 正 4 负，p = 0.0118，min −1.319 %、max +1.670 %）。这一条当时只有两集；`reference-102-dev` 现已换成 `reference-102`，补齐的三集读数（含 `reference` 与合计 n = 60）见本文件「窗头槽位格点」一节，结论不变。
+  - 套餐逐场（把 `SchedulePlan.Default` 临时改成冠军槽位后重建，测完已回滚到 `0/1/1/2`）：selection `aggregate` 22686.29 → **22883.78**，逐场 free 24720 → 25088（+1.49 %）、dot-locked 21900 → 22260（+1.64 %）、banned 18530 → 18770（+1.30 %）、burst-locked 20630（不变）、lindwurm 24641 → **24606（−0.14 %）**；phase `aggregate` 24826.27 → **25152.04**、`tail` 25058.19、floors `PASS`。逐场里唯一退化的是 lindwurm 且只有 −0.14 %（判据的 0.5 % 线没过），**但 selection 的 `floors` 多出一条 `FAIL(noteSkipped:lindwurm)`（3 > 地板 2）**——冠军槽位让那一场多搁置一次，与 T4.1 刚修好的 gate 正面冲突。
+  - **判决：否证，默认保持 `0/1/1/2`。** 两条独立理由：①配对判据不成立（-101 中位为负、p = 0.82；三集合计见「窗头槽位格点」一节）；②采纳会让 selection 的 `noteSkipped` 地板重新失败。收益方向与 3 槽那条同型——最优点随副本轴移动（3 槽在 -102 上翻负，这一条在 -101 上翻负），不是全局常量。
+  - 与 3 槽那条的差别（为什么这次不拿「+0.87 % > +0.785 %」当理由）：3 槽那条只试了**一个**人工指定点，收益被按窗分解证明是轨迹分叉；这次是 256 点普查，冠军仍落在「把两件团辅拆开、纷乱箭后压」这一族里，选优集增益与 3 槽同量级（+0.87 % vs +0.785 %），跨轴也照样翻符号。**格点普查没有把「槽位是配置项」这个结论推翻，反而把它测实了**：256 点的 `stdev` 只有 89 分，选优集的最优点在另一条轴上不显著。
+  - 口径提醒：**团辅窗对齐在目标函数里看不见**。目标函数是 `TotalPotency / max(1, ActiveMs) × 120 秒`（`tools/AEAssist4.BardAI.Trainer/EpisodeResult.cs:185`），战斗之声与光明神本身 0 威力，挪哪一拍直接效应恒为 0，能动的只有后续 GCD 的落点。判这类改动要看 `buffOverlap` / `partyBuff` 的方向，不能只看 objective。**（口径：v2 原始威力；现行是加权威力 `WeightedPotency = Σ 威力 × 增伤倍率`，见 [objective-v3](../contracts/objective-v3.md)，本条及以下旧读数不可直接比。）**
+  - 证据等级：配对（`artifacts/m4a/t42-paired-101-102.json`、冠军装配 `artifacts/m4a/burst-head-champion.json`、冠军套餐 `artifacts/m4a/t42-sel-champion.txt` / `artifacts/m4a/t42-phase-champion.txt`）。
 - **原节号**：§106。
 
 ## L1 顺序与换歌
@@ -203,10 +211,12 @@
 
 - **三轴读数：逐位不变**。`eval scenario --sets=reference,reference-101,reference-102 --copies=20` 在 `profile-v2` 下给出 `ReferencePotency` 1 601 160 / 2 094 550 / 1 985 885、`PolicyPotency` 1 632 455 / 2 302 730 / 2 125 265、`Median` 1.0166953487151624 / 1.0776034560486218 / 1.070726553652932 —— 与 `profile-v1` 的 `after-p21.json` **完全一致**，只有 `profileHash` 变了。出厂剖面行为未变这条，是这次换代唯一的"安全声明"。
 - **`--party=follow` 下重跑求解器：试读与 default 逐位相同**。lindwurm `shift=+0` 仍是 **+0.065 %**（p=0.7266、5 正 3 负）、m1s 仍是 **−0.213 %** / **−0.428 %**、`decisionChanges` 都是 8、装配段仍是接受 0（`artifacts/reports/solve-follow-{lindwurm,m1s}.log` 对 `solve-r6-*`）。
-- **为什么一点没动（这条比读数重要）**：`SimulatedPartySpec` 的支援窗只经 `DamageMultiplierFor` 乘进**伤害**，而 fitness 是 `TotalPotency / ActiveMs × 120 000`（原始威力，objective-v2 §6 定的口径，与 ACT potency 同口径）。**威力不看增伤倍率**，所以队友的 +15% 在目标函数里根本不存在；策略也没有任何"队友支援窗"的观测量，`BardState` 不暴露它。于是"队友跟不跟着我们爆发"对搜索是**不可观测的量**——不是世界不够灵活，是尺子把这一项裁掉了。
+- **为什么一点没动（这条比读数重要）**：`SimulatedPartySpec` 的支援窗只经 `DamageMultiplierFor` 乘进**伤害**，而 fitness 是 `TotalPotency / ActiveMs × 120 000`（原始威力，objective-v2 §6 定的口径，与 ACT potency 同口径）。**威力不看增伤倍率**，所以队友的 +15% 在目标函数里根本不存在；策略也没有任何"队友支援窗"的观测量，`BardState` 不暴露它。于是"队友跟不跟着我们爆发"对搜索是**不可观测的量**——不是世界不够灵活，是尺子把这一项裁掉了。**（口径：本节全部是 v2 原始威力尺子；v3 的 `WeightedPotency` 已把支援窗倍率乘进分子，这一前提不再成立，但读数未在 v3 上重跑。）**
 - **推论（给下一步定方向）**：要让窗位、团辅对齐这类"队伍侧"决策变成可优化量，只能动尺子——把目标从原始威力换成含队伍贡献的口径（`TotalDamageDealt` 或 rDPS 式），那是**第二代目标函数**（新的门槛、新的基线、封存集重取），不是调参。反过来说：只要尺子还是威力，`burst-window-actions` / `party-align-share` 这类对齐指标就别再当缺口驱动改动。
 - **判决**：`party-follow` 世界与 `profile-v2` **保留**（机制本身正确、可复现、默认行为逐位不变），`--party=follow` 作为工具开关保留；**不据此改策略**。
+- **P5 注记（2026-11-22）：上面那条「推论」已半实现，本条前提作废一半。** 目标函数已换成加权威力 v3（`WeightedPotency / max(1, ActiveMs) × 120 000`），队伍支援的 ×1.15 因此**进了**目标函数——实测 `phase` 的 ±party 两场已经能分开（八场 `mean=28 737.15` / `worst=28 391.62` / `stdev=203.86`；改口径前那六格读数逐位相同）。但**策略侧仍不暴露支援窗**（`BardState` 没有它），所以「队友跟不跟着我们爆发」对**策略**仍不可观测——尺子修好了，观测通道没修。本条的世界侧判决（`profile-v2` / `--party=follow` 保留、不据此改策略）不变；要变成可优化量，下一步是给 `BardState` 加支援窗观测，而不是再动尺子。
 - **证据等级**：配对 + 读数（`artifacts/reports/scenario/g3-baseline.json` 对 `after-p21.json`；`artifacts/reports/solve-follow-*.log`）。
+- **待裁定（2026-11-22）：G3 否证需要在新货币上重判**：它的判决是在 `TotalPotency`（看不见倍率）上做的；但注意 `BardState` 至今不暴露支援窗，所以重判前先要解决观测通道（`docs/ai-acr/strategy-discovery.md` §4.2 的世界输入族里没有这一项）。
 
 ## DoT 续期的反事实基线改成边际口径：判采纳（2026-11-20）
 
@@ -358,7 +368,7 @@ m2s 从 −0.98 翻到 +23.32（参考 29.03），说明"刷在增益里"的比�
 
 `fight-and-response-axis` 的 R3/R4/R6.3 以**不采纳**收口，三条判据都已有读数背书：
 
-- **窗位（R3）**：`party-follow` 世界做出来之后读数一点没动（G3.5 那节），因为支援窗只乘伤害、fitness 是原始威力；所以"解出更好的窗位"在当前目标函数下不可观测。三个开发副本里 lindwurm/m1s 各跑过 `solve response`（+0.065 % p=0.7266、−0.213 % / −0.428 %），m2s 没有 fit 集（`reference-102` 封存）。
+- **窗位（R3）**：`party-follow` 世界做出来之后读数一点没动（G3.5 那节），因为支援窗只乘伤害、fitness 是原始威力；所以"解出更好的窗位"在当前目标函数下不可观测。三个开发副本里 lindwurm/m1s 各跑过 `solve response`（+0.065 % p=0.7266、−0.213 % / −0.428 %），m2s 没有 fit 集（`reference-102` 封存）。**（口径：v2 原始威力；v3 的 `WeightedPotency` 已把队伍支援倍率乘进分子，这一条的前提变掉，但 `solve response` 未在 v3 上重跑。）**
 - **装配（R4）**：两段都没有接受项（`solve windows none … keeping the axis windows`，`accepted=0`），按 A4「只有两个世界都不劣才写入」判 `written=no`；树里因此没有生产 `acr/config/responses/*.json`，随夹具走的 `Schedules/responses/` 不受影响。
 - **封存集（R6.3）**：`artifacts/fflogs-heldout/` 只有 2026-11-19 消费过的三批（`heldout-101/102/104`），没有未消费批次；复核记录在 `artifacts/analysis/heldout-acceptance.md`「2026-11-20 复核」段（该目录不进 git，故在本文件留一条索引）。后续改策略的验收必须重新拉一批封存集。
 
@@ -402,6 +412,7 @@ m2s 从 −0.98 翻到 +23.32（参考 29.03），说明"刷在增益里"的比�
 S2 的目标是「单副本前瞻模型 + beam/状态表求解，期望伤害增益 ≥ +1 %」。模型本身立住了，产物三档全部判负。
 
 **模型（保留）**：`analyze priority-model` 吃一条已执行的决策时间线，逐事件复算期望伤害（增伤/信念/暴击直击期望/DoT 速度/队伍支援窗，DoT 宿主按观测存活期逐跳取，proc 用 `ProcScriptDeriver` 同一序号序列）。与世界的对账 `relative=+0.0676 %`、`rows=1067/1067`——它可以当**打分器**，逐来源条数与威力全等。
+（2026-11-22 重跑注：`SongCutRetryMs=1000` 落地后同一命令的账变短了，当前读数 `relative=+0.0679 %`、`rows=1060/1060`、决策点 219 / beam 展开 12 097 个分支 / `predicted=128730.3`；旧基线原样留在 `artifacts/analysis/priority-model-baseline.md`（SHA256 `BECC7951…EA706B`），新账 SHA256 `D84014FE…60CC5`。三档增益也随之变成 1 步前瞻 **−8.6183 %**、beam **−10.5489 %**；状态表这一档现在只报接受率（GCD 68.27 %、oGCD 67.06 %），不再产增益——结论「模型准、裁决不可用」不变。）
 
 **产物三档（都没到 +1 %）**：
 
@@ -460,7 +471,7 @@ S2 的教训是「模型总额准、边际不准」，所以 S3 换了裁决：�
 
 ## 三段式合起来说明了什么（2026-11-21）
 
-三段是同一命题的三个切面：「不用 FFLogs 当对手，能不能从职业事实自己推出更好的细节策略」。三段各自成立、合起来给出否定：在现行尺子（`ObjectiveValue` = 原始威力）与现行可见状态下，贪心已经接近可表达空间的上限。
+三段是同一命题的三个切面：「不用 FFLogs 当对手，能不能从职业事实自己推出更好的细节策略」。三段各自成立、合起来给出否定：在现行尺子（`ObjectiveValue` = 原始威力）与现行可见状态下，贪心已经接近可表达空间的上限。**（口径：本段三段式全部是 v2 原始威力尺子；v3 换成加权威力后这三段的结论未复验。）**
 
 | 段 | 做法 | 读到的 | 判 |
 |---|---|---|---|
@@ -518,7 +529,7 @@ dev 只取每集 rank 1 的真实代价是「白烧 300 次重放、接受一条
 
 ### C｜收手（2026-11-21 决定）
 
-三段式以 C 收口：S1 的 facts 账（`d54d0d95`）与 S2 的模型（`8d930468`）留作审计工具，S3 的表搜索与 A/B 两条修正都如实记为负结果。判断是：在现行 `ObjectiveValue`（原始威力）与现行可表达动作集合（同桶同车道换序）下，贪心已经接近上限；能改变结论的只有两件事——**尺子**（含队伍贡献的伤害账，`--judge=damage` 已就位）与**表达力**（允许策略改动作集合，而不是只把候选第 2/3 名提到第 1）。
+三段式以 C 收口：S1 的 facts 账（`d54d0d95`）与 S2 的模型（`8d930468`）留作审计工具，S3 的表搜索与 A/B 两条修正都如实记为负结果。判断是：在 v2 尺子 `ObjectiveValue`（原始威力；现行 v3 见 [objective-v3](../contracts/objective-v3.md)）与现行可表达动作集合（同桶同车道换序）下，贪心已经接近上限；能改变结论的只有两件事——**尺子**（含队伍贡献的伤害账，`--judge=damage` 已就位）与**表达力**（允许策略改动作集合，而不是只把候选第 2/3 名提到第 1）。
 
 ## C 之后：表达力第一步（扣住 + 更深换序；2026-11-21，判负）
 
@@ -543,3 +554,156 @@ C 说「换尺子或换表达力」，用户选了「先换尺子、再按 C 收
 **这一轮买到了什么**：表第一次能表达「这一拍不打」，并且这条路径贯通了 JSON/策略/统计/报告/测试；同时把 `--judge=damage` 的噪声边界从推测变成读数（3 副本不够）。三轴与生产行为不变（未接生产）。**没有买到**：可提案的表。证据边界：判据 v2 × 3 条 rank 1 dev × 20 副本验收 × `auto` 轴 × 生产排班 × 生产候选档；95 条提议覆盖 6 轮 × 12 热点组，扣住只在 oGCD 车道、且只对「表里已有非空车道」的桶生成。
 
 **收口（2026-11-21）**：按 C 收手，这条线到此为止。②「`--source=sim` 无人闭环」没有做——换数据源改的是「跟谁比」，不改「表能表达什么」；这一轮已经证明瓶颈仍在前者之外的表达力（扣住 0 接受、唯一被接受的两条仍是 GCD 换序），换轴只会把同族搜索搬到合成世界上，读数不会更有判决力。要再回来，先得有比「同桶换序 + 单车道扣住」更大的移动族（多车道联合改写），或先把 `--judge=damage` 的 dev 副本数提到 ≥10 并配符号检验。表搜索、`--judge=damage`、扣住/深度开关都留在工具里，不接生产。
+
+## 切歌重试间隔的六档实测（T4.1；2026-11-22，取 `1000`，`0`/`2500`/`5000` 否证）
+
+- **方向**：`SongCutRetryMs`（歌被判非法后多久再问一次）不只要「不越一格」，能不能干脆不等，或干脆等长一点让歌轴更稳。
+- **做法**：同一棵树只改 `BardPolicyParameters.Default` 这一个数，`trace --schedule=free --opener=none` + `trace --schedule=free --opener=none --skill-speed=1162` + `eval --suite=selection` + `eval --suite=phase` 各跑一遍，六档 `0 / 250 / 500 / 1000 / 2500 / 5000` 互相对照（`1000` 是出厂值）。
+- **结论**：
+  - `0`（每帧重问）：free trace 与 `1000` **逐字节相同**（SHA `0DF45E6E…`、`180 240 B`、objective `24 720`），selection `22686.29`、`noteSkipped=1` PASS；phase 的 aggregate 反而是六档里最高的 `24913.09`（+86.8），但 `floors` 报 `noteSkipped=5`，越过 `NoteSkippedSongFloor = 2` → `FAIL(noteSkipped:phase-lindwurm-2415,phase-lindwurm-2415-party+2000)`。**否证理由只有这一条**：free 与 selection 都不变，搁置段数却翻了 2.5 倍——按段计的 `noteSkipped` 正是这条容差要守的读数面。
+  - `250`、`500`、`1000`：三档 selection `22686.29`（`noteSkipped=1` PASS）、phase `24826.27`（`noteSkipped=2` PASS）逐位相同；`500` 与 `1000` 的 free trace 也逐位相同（`24720`）。
+  - `2500`（越过一格）：selection **`22532.87`**（−153.4）并多出 `FAIL(noteSkipped:lindwurm)`（`noteSkipped=3`）、phase `24787.54`（−38.7）。最短 GCD 间隔实测 2100 ms，`2500` 已经越过一格，一个不到 2 秒的错过被放大成相位漂移。
+  - `5000`（旧行为）：selection `22645.14` 且 `songLapse=8600ms` 仍留 `FAIL(songLapse:lindwurm)`、phase `24893.65`。
+- **证据等级**：读数（六档都是单次套餐读数；`0` / `2500` / `5000` 的否证理由是 `noteSkipped` / `songLapse` 这两条地板，不需要配对臂；T4.1 没有配对复核）。
+- **判决**：维持 `1000`。`250/500/1000` 同档，取正数档里最高的一档留网络与帧抖动余量，又不越过一格（`2500` 已越格、掉档）；`0` 不省任何读数，只把 phase 的搁置段数推到 5。
+- **证据**：`artifacts/m4a/r0-{free,sel,phase}.txt`、`r250-{sel,phase}.txt`、`r500-{free,sel,phase}.txt`、`r1000-{free,sel,phase}.txt`、`r2500-*`、`r5000-*`、`t41-*`。
+- **原节号**：T4.1（`openspec/changes/bard-strategy-discovery/tasks.md`）。
+
+## 窗头槽位格点 `4⁴ = 256`（T4.2；2026-11-22 先否证，P5.2 在正确 space 上采纳）
+
+- **方向**：四个 `BurstHead` 槽位（猛者 `101`、战斗之声 `118`、光明神 `25785`、纷乱箭 `107`）各取 `[0,1,2,3]`，合起来是 `4⁴ = 256` 点的整数格点。问题是：把团辅与纷乱箭往后压，能不能让 `buffOverlap` 第一窗从 16.5 秒拉到 20 秒，同时 selection 不退化。**（"拉长重叠"是当时的假设；P5.2 的实测把它否掉了——采纳后四个 `buffOverlap` 全部下降，收益来自少抢窗头、多插一发落进倍率区，见本节末。）**
+- **候选表述**：`acr/config/search-space-burst-head.json` 只声明这四维，其余七个旋钮各钉一个单值；`2026-11-22` 用 `search run --optimizer=discrete --max-points=256` 正好扫完 256 点（`evals=256`）。
+- **穷举结果**：选优集 `best = 22883.7788`、均值 `22748.2596`、`stdev = 89.13`，基线 `22686.2905`，即选优集 **+0.87 %**；冠军 `101@0 / 118@2 / 25785@0 / 107@2`（战斗之声与纷乱箭同时压到第 3 拍），装配 `assemblyHash = fd5c458a…`、`scheduleHash = 03aa0b8d…`。选优集是搜索自己挑出来的集，**不能当验收**。
+- **三集读数**（同一装配）：selection `22883.78`（+197.5）、phase `25152.04`（+325.8）、`lindwurm` 的 selection 由 `24641` 掉到 `24606`；且 selection 多出 `FAIL(noteSkipped:lindwurm)`（`noteSkipped=3` > 地板 2）。
+- **配对复核（2026-11-22，事件驱动尺子 G2，20 副本 × 三集）**（`--sets=reference,reference-101,reference-102 --copies=20 --landscape=auto --constraint-profile=all`）：`eval scenario --paired=artifacts/m4b/base-policy.json,artifacts/m4a/burst-head-champion.json`（基线 `e1b58607…`，两侧只差四个槽位偏移）。
+  - `reference`：median **+0.062 %**（13 正 4 负 3 零，`signP = 0.049`，Δ威力中位 +50）。
+  - `reference-101`：median **−0.066 %**（9 正 11 负，`signP = 0.824`，Δ威力中位 −67.5）。
+  - `reference-102`：median **+0.566 %**（16 正 4 负，`signP = 0.0118`，Δ威力中位 +557.5）。
+  - 三集合计 n = 60：median **+0.112 %**（38 正 19 负 3 零，`signP = 0.0163`，median90 +0.004 %…+0.306 %，mean95 +0.053 %…+0.455 %，Δ威力中位 +90）。
+- **判决：否证，默认保持 `0/0/1/1`。** 两条理由：① 必需数据集 `reference-101` 的中位仍为负且不显著（−0.066 %、`p = 0.82`），「三集同向为正」不成立；② 采纳会新增 `FAIL(noteSkipped:lindwurm)`（3 > 2）——用一条地板换 0.87 % 的选优集读数，不可接受。
+- **证据等级**：配对（`artifacts/m4a/t42-paired-101-102.{json,txt}` 是旧两集；三集在 `artifacts/m4c/t42-paired-three-1000.{json,txt}`）、格点普查 `artifacts/m4a/t42-search.txt`、冠军读数 `artifacts/m4a/t42-sel-champion.txt`、`t42-phase-champion.txt`、`artifacts/m4a/burst-head-champion.json`。
+- **P5 重判（2026-11-22，加权尺子 v3）：判决不变，默认仍 `0/0/1/1`（P3 后的现值）。** 理由先摆清楚：上面那 256 点是在**原始威力**尺子上扫的，倍率一分钱不进目标函数，所以「四件团辅往后压」如果只值增伤窗口那点重叠，旧的尺子根本看不见。换成 `WeightedPotency / ActiveMs × 120 000` 之后，同一份 `acr/config/search-space-burst-head.json`（只声明四个 `burst-head-offset-*`，`[0,1,2,3]`）用 `search run --optimizer=discrete --max-points=256 --fit=selection` 重扫：`start score = 25 533.4713`（与当日 `eval --suite=selection` 的 aggregate 逐位相同，说明搜索与评测是同一把尺子）、`total=256 selected=256 truncated=no`、`best = 25 533.4713`、`mean = 25 197.888`、`stdev = 157.7922`、`candidateBest = 25 460.6658`。**256 点里没有一个超过默认**，冠军就是当前默认 `101@0 / 118@0 / 25785@1 / 107@1`（`bestGenome hash = 944f8f3f9a535115acf79233ccd11a9564323eb6c929af5bdd21228aa00f8640`，其余七个旋钮 2000/2000/9500/800/5000/8000/12000）。冠军 == 默认 ⇒ 没有可采纳的新点，三集配对不必做（搜索自己的 `select set=reference-101 n=20 median=0.000 % p=1 pos=0 neg=0 decisionChanges=0` 也印证）。旧尺子上那个「选优集 +0.87 %」在新尺子上没有复现，说明它不是被「看不见倍率」压掉的，而是选优集自选的噪声。
+- **收尾复跑更正（2026-11-22）**：P5 那次重扫用的 space 文件把 `song-cut-lead-third-ms` 误钉在 `11000`（生效值 `9500`）。这个单值**会**进入候选基因组：256 个候选全在 11000 上打分，而冠军（start 基因组）打印 9500——`best = start` 是误钉的产物。把 space 改回 `9500` 后同一条命令：`mean = 25 292.4172`、`candidateBest = 25 609.1351`、冠军 `0/1/1/3`（战斗之声第 2 拍、纷乱箭第 4 拍，`bestGenome hash = 0437e50fbc5a49d76efb1226417b663fb8caba87b0099587d9e882ed02100f43`），比默认高 **+75.66（+0.30 %）**。所以「256 点里没有一个超过默认」不成立，**T4.2 需在正确 space 上重判**；本收尾不采纳、不改默认。
+- **P5 证据**：`artifacts/p5/search-discrete.txt`、`artifacts/p5/exit-codes.txt`（`exit=0`）。
+- **P5.2 采纳（2026-11-22）：默认改成 `101@0 / 118@1 / 25785@1 / 107@3`。** 上一段「256 点无一超过默认」是 space 误钉的产物，改正后重判如下。
+  - 搜索：`search run --space=acr/config/search-space-burst-head.json --optimizer=discrete --max-points=256 --fit=selection --select=reference-101`（`evals=256 truncated=no dropped=0`、`elapsed=141.7s`）⇒ `best = 25 609.1351`、冠军 `0/1/1/3`、`bestGenome hash = 0437e50f…` 落 `artifacts/search/t1-champion.json`、日志 `artifacts/search/t1-log.jsonl`。当时默认 `25 533.4713`，差 **+75.66 / +0.30 %**。
+  - 三集配对（`eval scenario --paired=artifacts/search/t1-default.json,artifacts/search/t1-champion.json --sets=reference,reference-101,reference-102 --copies=20 --threads=8 --paired-out=artifacts/reports/scenario/t1-paired.json --allow-research`，基线 `production-default hash=944f8f3f…`、候选 `0437e50f…`，两侧只差四个槽位）：`reference` median **+0.0022（+0.22 %）**、14 正 6 负、`signP = 0.115`、Δ威力 +177.5；`reference-101` median **+0.000218（+0.02 %）**、10/10、`signP = 1.000`、Δ威力 +22.5；`reference-102` median **+0.006143（+0.61 %）**、18/2、`signP = 0.0004`、Δ威力 +610；合计 n = 60 median **+0.002225（+0.2225 %）**、42 正 18 负、`signP = 0.0027`、`decisionChanges = 60/60`。
+  - **判决：采纳。** 三集无一中位为负；合计中位为正且 `p < 0.05`。判据是逐副本配对 Δ + 符号检验，**不是「过了 0.3 % 半宽」**——0.3 % 是作废的闸门（[tuning.md](tuning.md):74 实测 20 副本中位半宽 `0.38 %–1.66 %`，只作效应量下限）；`reference-101` 那格 +0.02 %、10/10 正是「0.30 % 的 level 差落在噪声里」的例证，采纳靠的是三集同向 + 合计显著。
+  - 采纳后的读数：新指纹 `f784f2af…`（旧 `ca8ed7e4…`）、装配 hash `0437e50f…`（与冠军快照逐字节相同 ⇒ 默认 == 冠军）；`eval --suite=selection` `25 533.47 → 25 609.14`（与搜索 `best` 逐位相同）。`m2s` 应对轴 `test/AEAssist4.Simulation/Schedules/responses/m2s.json` 同步成 `0/1/1/3`（六份都是旧出厂排班的迁移拷贝，`ResponsePlanSourceTests.AShippedAxisResolvesItsResponsePlan` 要求 `m2s` 逐项等于出厂排班；出厂默认一改，六份整批同步）。`buffOverlap` 的变化**不是**「三窗一起变长」：`raging 37.4s → 36.3s`、`bv 36.4s → 35.4s`、`rf 39.3s → 36.4s`、`pot 18.8s → 16.9s`——收益来自把战斗之声从第 1 拍挪到第 2 拍、纷乱箭挪到第 4 拍之后多出的那几发 GCD 落进倍率区（`potency 35 875 → 36 286`、`ogcd 63 → 64`），不是重叠时长本身。
+- **原节号**：T4.2。
+
+## 织入槽维（「本 GCD 的第几格」）的搜索结果（2026-11-22，未采纳任何新点）
+
+- **为什么加这一维**：用户的原话是「猛者理论上应该尽量在 GCD 窗口内的第二个 oGCD 位置使用，这样三 buff 重叠时间最长，但希望这是能自主探索出来的，而不是人工算出来的」。加维之前做不到：`BurstHeadStep.GcdOffset` 只到 GCD 粒度，一件团辅落在这个 GCD 的哪一格由调度器的织入顺序隐式决定。**（这是加维当初的人工假设，不是现行依据：本节的格点搜索能自己复现它，但 20 副本配对中性，故不采纳；「三 buff 重叠最长」不能当作收益机制来叙述——现行采纳的 `0/1/1/3` 落点靠的是少抢窗头、多插一发落进倍率区，`buffOverlap` 反而下降。）**
+- **改了什么**：`BurstHeadStep(uint ActionId, int GcdOffset, int? GcdOffsetWhenHeadUnweavable = null, int WeaveSlot = 0)`；到期时刻 `锚点 + (GcdOffset + 延后) × GcdSlotMs + WeaveSlot × 600`（`BardScheduler.WeaveLockBudgetMs = 600`）；同一 GCD 内按 `WeaveSlot` 升序交，同槽仍按表序。基因组加四维 `weave-slot-*`（`[0,1]`，整数区间维，CMA-ES 可采样；离散穷举靠 space 文件声明取值表），`acr/config/search-space-burst-head.json` 同步声明，格点 `4⁴ × 2⁴ = 4096`。`acr/config/search-space-burst-head-ranges.json` 是给 CMA-ES 用的另一份：只钉七个标量，八个团辅维留作区间维（`SearchSpace.Parse` 没有区间语法，只能靠「不在文件里声明」保持区间）。
+- **三跑结果**（`--fit=selection --select=reference-101`，`2026-11-22`）：
+  - `discrete --max-points=256`（截断，只覆盖 `raging=0, bv=0` 的 256 点）：冠军 `猛者 (0,1) / 战斗之声 (0,0) / 光明神 (2,1) / 纷乱箭 (2,0)`、`25 648.781`（`hash=5c30d9e2…`）；`select` 配对 `median −0.082 % p = 0.82`。
+  - `discrete --max-points=4096`（全格点，`evals=4097`）：冠军 `猛者 (0,1) / 战斗之声 (3,1) / 光明神 (0,1) / 纷乱箭 (3,0)`、`25 664.8642`（`hash=9ef479ea…`）；`select` 配对 `median +0.022 % p = 0.82`。
+  - `cmaes --generations=8`（`lambda=100`、`evals=801`、8 维全区间）：冠军 `猛者 (0,0) / 战斗之声 (1,0) / 光明神 (1,0) / 纷乱箭 (3,1)`、`25 660.0204`（`hash=0187fc3a…`）；`select` 配对 `median 0.000 % p = 0.125`。
+- **判决：不采纳任何新点，默认四件 `WeaveSlot` 全 `0`。** 理由：三个跑法在同一维上给出三个不同冠军（全格点把猛者放第二格、CMA-ES 把它留在第一格却把纷乱箭放第二格），且三跑的 `select` 配对全中性——「冠军比现默认高 40–56 分」只是单点 `selection` 读数，没过配对。**不手调**：把猛者写成 `WeaveSlot = 1` 就是拿先验替换搜索结果。
+- **正面结论**：全格点（唯一不截断的那一跑）确实**自己**把猛者放进第二格，说明这一维现在是可搜索的、先验可被搜索复现；但复现强度不够改默认。
+
+## 窗尾 DoT 排班项（T4.3；2026-11-22，否证）
+
+- **方向**：让至少一次 DoT 刷新落在团辅窗的**尾段**，把快照锁进「猛者 × 队伍支援（× 尾声）」的乘积，覆盖之后 45 秒的 DoT 跳。当年 IJ 由 `100 + 220 × (1 − clipped)²` 定价（`Decision/BardExpectedGain.cs` 的 `RefreshSavedGcdCredit`）、节拍固定在「剩 8–12 秒」，四次 IJ 全在自身增伤窗之外。**（该定价器已于 P4 删除，判据改成快照差价，见「窗尾刷快照判据」一节。）**
+- **做法**：`SchedulePlan` 新增第五类排班项 `WindowTailDotStep(uint ActionId, long TailLeadMs, long RefreshWithinMs)`（属性 `WindowTailDot`，默认 `null` = 关闭 = 逐位不变；启用时进 `ScheduleFingerprint` 的条件行）。
+  - 「窗尾」用**观察到的猛者剩余**判：`BardStatusIds.RagingStrikes` 在 `PlannerState.SelfStatuses` 里的剩余 ∈ `(0, TailLeadMs]` 即窗尾。**没有**用「锚点 + 窗长」：窗长 20 000 ms 只在 `Generated/Facts.g.cs:143` 的动作事实里（`GeneratedFactAppliedStatus(125u, 20000L, …)`），在调度器里再写一遍就是第二份事实。
+  - 到期条件 = 猛者剩余在尾段 + 在窗内（`BurstWindowKnown && !InBurstWindow` 直接放行 false）+ 本圈未交过（`_windowTailFired`，`RestartBurst` / `ClearBurst` 清零）；再加一条机制门 = 任一目标 DoT 剩余 ≤ `RefreshWithinMs`（否则强制 IJ 会丢掉大量未加成跳）。
+  - 接线走 GCD 车道的**安全层之后**：`BardResolver` 与训练器 `RoutineHost` 各一处（oGCD 车道不动，`BardScheduleArbiter.TryForce` 的 Ogcd 断言不改）。安全层仍能改判——`BardPruneRules.Note` 的 `safetyForced` 豁免原样保留，没有新开旁路。
+  - 六格：`TailLeadMs {1500, 2500} × RefreshWithinMs {12000, 15000, 18000}`，同一棵树只改 `SchedulePlan.Default`，每格跑 `trace --schedule=free --opener=none` + `eval --suite=selection` + `eval --suite=phase`，再用 `eval scenario --baseline=<出厂装配快照>` 配对。
+- **结论**：机制成立（1.40 桶覆盖做到了），但代价与配对判决不成立，所以不采纳。
+  1. **验收的桶口径被实测改写**：原稿写「`dotSnapshot` 的 **`≥1.15` 桶**每窗 ≥ 1 次」；实测涨的不是 `1.15` 这一档、而是 **`1.40`** 那一档——`1.40` 就是「1.15 猛者 × 1.15 队伍支援」的乘积（这也是为什么验收词是「`≥1.15` 桶」而不是「`1.15` 桶」：倍率是个乘积，落点由当时哪几件同时在场决定，钉死某一档等于钉死一种 buff 组合）。唯一有窗的对齐场 lindwurm：出厂 `1.00:44.9% 1.01:28.9% 1.10:9.0% 1.15:4.2% 1.40:9.0% 1.54:4.0%` → 候选 `1.00:35.9% 1.01:29.6% 1.10:9.0% 1.15:4.2% 1.40:18.0% 1.54:3.3%`——`1.15` → `1.40` 那一档确实推进了（「猛者 × 队伍支援」乘积，9.0 % → 18.0 %），跌的是低桶 `1.00`（44.9 % → 35.9 %）。所以判据改成「`≥1.15` 桶」（不是「`1.15` 桶」）后**这一条成立**；否证改由下面两条承担（代价 + 配对）。
+  2. **两轴、六格读数全同**：selection 六格都是 `22655.55`、phase 六格都是 `24796.27`、free trace 六格同一个 SHA（`8A17D61F…`、`180 300 B`，出厂是 `0DF45E6E…`、`180 240 B`）——`TailLeadMs` 与 `RefreshWithinMs` 都不改变结果，`RefreshWithinMs` 三档等价于同一个策略（窗尾那一刻 DoT 剩余总 ≤ 12 000，机制门从不生效），`TailLeadMs` 的 1 500/2 500 也没有把尾段推过任何门槛。这条排班项只有「有 / 无」两态，没有可调形状。
+  3. **两个套餐都降**：selection `22686.29 → 22655.55`（−30.74，−0.14 %）、phase `24826.27 → 24796.27`（−30.00，−0.12 %）；`dotUptime` 不降（99.89 % / 99.11 %，与出厂同）、`floors` 仍 `PASS`。
+- **配对复核（2026-11-22，事件驱动尺子 G2，20 副本 × 三集）**（`--sets=reference,reference-101,reference-102 --copies=20 --landscape=auto --constraint-profile=all`）：六格在 selection / phase 上读数相同，取机制门最紧的一档 `TailLeadMs = 1500 / RefreshWithinMs = 12000` 当候选，`eval scenario --baseline=artifacts/m4b/base-policy.json`（两侧只差这一类排班项，指纹 `cef1ccb3…` vs `e1b58607…`）。
+  - `reference`：median **0.000 %**（1 正 0 负 19 零，`signP = 1.0`）。
+  - `reference-101`（m1s 轴）：**20/20 副本决策逐位相同**，median **0.000 %**、`signP = 1.0`——这条排班项在 m1s 上一次都没触发（`candidates … action=iron-jaws … forced=10` 两侧逐位相同，那 10 次全是安全层的判决）。
+  - `reference-102`（m2s 轴）：median **−0.050 %**（8 正 12 负，`signP = 0.503`，Δ威力中位 −30）。
+  - 三集合计 n = 60：median **0.000 %**（9 正 12 负 39 零，`signP = 0.664`，median90 −0.000 %…+0.000 %，mean95 −0.021 %…+0.033 %）、Δ威力中位 0。
+- **判决：否证，`WindowTailDot` 默认仍是 `null`（关）。** 判据「中位 > 0 且 `p < 0.05`」在合计上不成立（合计中位 0、`p = 0.66`）。机制上它只在「窗尾 1.5–2.5 秒 × 任一 DoT 剩余 ≤ 12 秒」这个交集里才有话可说，m1s 的四个窗（[1 994, 25 540)、[123 508, 149 106)、[244 304, 269 302)、[365 476, …)）一次都没落进这个交集；真落进去时，那一条 DoT 往往已经进了安全层 `≤ 3 000 ms` 的改判档，两侧交出的是同一发 IJ——它与 `iron_jaws_safety` 在同一处冗余，收益只可能来自「提前 9–12 秒续期」那一小段，而提前续期不增加 DoT 跳数（每 3 秒一跳、跳数由存续期决定），只是把后面的跳搬进 1.40 快照。
+- **P5 收口（2026-11-22）**：此后「该不该刷」由 **P4 的快照差价判据**（`Decision/BardExpectedGain.cs` 的 `RefreshSlotGain`）回答，本节的排班项 `WindowTailDot` **保持 `null`**。P4 没有给它加 `SnapshotDriven` 字段、也没有改 `BardScheduler`：判据是纯估值，「窗尾」这个位置不再是输入——本节否证的正是「靠位置触发」这件事，机制换成「靠倍率差价触发」之后，同一个位置不再有特权。
+- **证据等级**：配对（`artifacts/m4c/t43-paired-three-1000.json` 是三集；旧两集在 `artifacts/m4b/t43-paired-both.json`、`t43-paired-101.json`；六格 `artifacts/m4b/t1500w12000-{free,sel,phase}.txt` … `artifacts/m4b/t2500w18000-*.txt`；出厂对照 `artifacts/m4b/base-free.txt`、`artifacts/m4b/base-policy.json`）。
+- **原节号**：T4.3。
+
+## 窗尾刷快照判据（P4；2026-11-22，采纳）
+
+- **方向**：续期（`iron-jaws` / 单条重挂）的经济性只看一件事——这一发锁进去的**新倍率**是否比手里那条 DoT 已锁的**旧倍率**值钱，多出来的部分够不够付这一发 GCD。原话：「如果当前窗的增伤倍率导致的窗尾刷一次是有收益的，那就刷，否则就不刷。」T4.3 的错不在「窗尾刷」，在「无条件刷」。
+- **做法**：判据本体唯一实现在 `Decision/BardExpectedGain.cs` 的 `RefreshSlotGain(state, previous, next, effectiveAtMs, lifeEndMs, partyProfile)`：
+  `Σ_跳 tick威力 × (m_new − m_old) + Σ_延长跳 tick威力 × (m_new − m_旧到期时倍率) + 直伤 − 填充机会成本`。
+  - `m_old` 取 `previous.DotSnapshot.DamageMultiplierMilli`（每条 DoT 各自已锁的倍率），`m_new` 取 `next.DotSnapshot.DamageMultiplierMilli`——即 `BardPlanningKernel.ApplyStatuses` 那一发真的会锁进去的值（同一份 `PlanStatusBonus.At`，不另写乘积）。延长段的对照倍率用 `PlanStatusBonus.At(state, previous.ExpiresAtMs)`（延后刷会锁到什么），避免「假定延后也锁同一倍率」的旧失真。
+  - 跳数按 `BardRewardModel.CountTicksOver` 在 `[effectiveAtMs, min(旧到期, 新到期, 战斗结束)]` 上数 3 秒跳，**不是** 45 秒满跳 15 跳的代用（剩 8 秒 = 2 跳，有单测钉住）。
+  - 删除 `RefreshSavedGcdCredit` / `RefreshSavedGcdPotency` / `IronJawsActionId` / `ClippedShare` / `MaxDotRemaining` / `RefreshBaseline` / `TicksUpTo` / `BaselineValue`（`DotDelta` 保留给非刷新状态槽，签名加 `partyProfile`）。`BardDotRefreshGate` 的 `NetGainAt`/`TickGainAt`/`FillerGcdPotency`（无调用点的死代码）一并删除，只留 `RefreshDeadlineMs` 给安全层当地板。**没有**新增排班项，`BardScheduler` 与 `WindowTailDot` 一行未动。
+  - uptime 地板仍由 `BardSafetyPolicy.TryGetForcedRefresh` 执行（`≤ 3 000 ms` 或已断 = 无条件续期），不在估值里重复。
+- **结论**：机制成立（桶口径达成），套餐一正一负，判据**采纳**（裁定见下）。
+  1. free 轴桶：`1.00:48.4% 1.01:23.9% 1.10:23.5% 1.40:4.2%` → `1.00:27.6% 1.01:28.7% 1.32:5.1% 1.40:10.0% 1.48:28.6%`；`1.00` 降 20.8 个点，`≥1.15` 桶从 4.2 % 升到 43.7 %（落点在 `1.48`，见下一段）。四条 IJ 的时刻与倍率从「固定剩 8–12 秒」（35.2 / 70.2 / 105.8 / 143.9 s，倍率不可读）变成 `22.7s@1.48 / 65.2s@1.01 / 107.9s@1.00 / 138.9s@1.40`——倍率值钱才刷，平倍率拒刷。
+  2. 套餐：`phase` `28596.53 → 28737.15`（+140.62，+0.49 %，tail `28151.01 → 28462.46`）、`selection` `25603.05 → 25533.47`（**−69.58，−0.27 %**，tail `21400.36 → 21418.77`）；`lindwurm` 单场 `28278 → 28010`（−268，但它的 `1.00` 桶 28.4 %、`1.40` 桶 23.1 %）。`dotUptime` 100.0 %（free）/ 99.89 %（selection）/ 99.11 %（phase），`floors` 全 PASS。
+  3. selection 的亏空机制：拒绝平倍率 IJ 之后两条 DoT 的到期相位被拆开（`caustic-bite` 单挂 1 → 3 次），多花两发 GCD ≈ −240 直伤；`burst-locked` 从 21019 回到 21129 也在这条线上。
+- **`RefreshSavedGcdCredit` 的处置：删除，不降级。** 理由：它估的是「提前续期省下一发 GCD」，但那一发 GCD 的价值在同一公式里已经以「填充 220 × 实际占用」的机会成本扣过了，再给一次 credit 等于把同一发 GCD 数两遍——这也是旧判据在「剩 8–12 秒」永远以 235 > 220 获胜、与倍率无关的根因。实测反对降级：把它换成一个只在 DoT 快到期时生效的弱项（`(DirectRewardOf(burst-shot) − DirectRewardOf(这一发)) × (刷新条数 − 1)`，门 = 最短剩余 ≤ `RefreshDeadlineMs + GcdSlotMs`），free 轴逐字节不变、selection 反而从 `25533.47` 掉到 `25488.52`（`banned` 20656 → 20506），说明这一项是噪声不是收益。
+- **判决：采纳（2026-11-22 裁定）。** 判据达成了「倍率值钱才刷」的机制目标：free 轴 `1.00` 桶 48.4 % → 27.6 %、`≥1.15` 桶 4.2 % → 43.7 %（实测落在 `1.48` = 1.15 猛者 × 1.15 队伍支援 × 药水的乘积，不是 `1.15`），四条 IJ 从「固定剩 8–12 秒」变成 `22.7s@1.48 / 65.2s@1.01 / 107.9s@1.00 / 138.9s@1.40`，`dotUptime` 不降、`floors` 全 PASS。代价接受：`selection` `25 603.05 → 25 533.47`、`lindwurm` `28 278 → 28 010`（−268）。**这 −0.27 % 不构成判决**：它是两次 selection aggregate 的 level 差，按 [tuning.md](tuning.md):78-80 不许拿两次 level 中位相减去判几个 bp；0.3 % 本身也不是闸门（[tuning.md](tuning.md):74 实测 20 副本中位半宽 `0.38 %–1.66 %`，它只作效应量下限）。要判这条改动的代价，得看逐副本配对 Δ 与符号检验。**禁止用手工相位同步项去补这 −0.27 %**：它的来源是两条 DoT 的相位被拆开（见下一节），而那是基因组 `dotPolicy` 的搜索面——手调常量等于把搜索面换成常量。
+
+## 两条 DoT 相位拆开（P4 的 −0.27 %，归 `dotPolicy`；2026-11-22，已知缺口）
+
+- **现象**：采纳快照差价之后 `selection` `25 603.05 → 25 533.47`（−69.58，−0.27 %）、`lindwurm` 单场 `28 278 → 28 010`（−268）；`phase` 反过来 `28 596.53 → 28 737.15`（+140.62，+0.49 %）。
+- **机制（唯一来源）**：`iron-jaws` 是「两条一起刷」，而快照差价是**每条各自判**。当一条值得刷、另一条不值得时，策略只单挂值得的那条（`caustic-bite` 单挂 1 → 3 次），两条 DoT 的到期时刻就此拆开：下一次「两条同时到期、可以一发 IJ 一起锁 1.48」的窗口消失了，之后每次续期都要多花一发 GCD（≈ −240 直伤），省下的那一发并没有换成别的收益——它只是让另一条更晚到期、更晚进入下一个高倍率窗。`burst-locked` 从 21 019 回到 21 129 也在这条线上。
+- **为什么不能手工补**：加一个「一条值得时把两条一起刷」的相位同步项，等于把「两该不该一起刷」这个**策略形状**写成一个常量。它该不该、什么时候该，正是基因组 `dotPolicy` 那一维要搜的东西——而 `dotPolicy` 现在的三个维度（`dot-policy.anchor` / `dot-policy.lead-ms` / `dot-policy.min-remaining-ms`）在 `search pending`（`count=16`）里**都还没有消费者**，这一维今天搜出来的任何点都不会改变行为。
+- **候选解法（未实施）**：给 `dotPolicy` 加一个 `re-pair` 项——「一条值得、另一条不值得时，把另一条一起刷的代价」进估值（`RefreshSlotGain` 已经能算出单挂的代价），并由参数面提供一个可搜索的开关与窗口，让搜索去决定「值不值得为对齐相位多花这一发」；同时给这四个维度接上消费者，否则搜索结果不落地。
+- **本轮处置**：不改默认值、不加常量、不复活 `WindowTailDot`；`tasks.md` 的「已知缺口（P5 裁定，未修）」节记同一条。
+- **证据**：`artifacts/p5/eval-selection.txt`（−0.27 %）、`artifacts/p5/eval-phase.txt`（+0.49 %）、`artifacts/p5/trace-free.txt`（`lockPerAction=… caustic-bite:3 …`）。
+- **证据等级**：单次 trace ×2（free / `--skill-speed=1162`）+ 两套 eval + 单场 + 6 个新单测（`Planning/BardRefreshSnapshotGainTests.cs`）；**三集 `--paired` 用不上**——`Scenario/PolicyAssembly.cs` 的 `Hash` 只覆盖 `SchedulePlan` / `BardPolicyParameters` / `HoldRule`，两臂在同一进程、同一二进制里跑，换不了判据本体，逐位对照只能用「重建旧判据的树」这种不可复现的做法，故未做。
+- **原节号**：P4（T4.3 的后续）。
+
+## PP 持层 gate（T4.4；2026-11-22，否证）
+
+- **方向**：完美音调（PP）档位是 1/2/3 层 = 100/220/360 威力，诗心每 3 秒边界 80 % 概率 +1 层（贤者上限 4、其余 3），溢出的层浪费 5 灵魂之声。现行策略多按 1 层交（selection `ppStacks=1:9 2:4 3:1`），想让「持到 3 层再交」把 3 发 100 换成 1 发 360。
+- **做法**：新增**排班面 / 裁剪面的 gate**（不是新的 if 分支族），条件全部数据化：
+  - `BardPolicyParameters.PpMinStacksToHold`（默认 `0` = 关，形状范围 `0–4`，「持到几层」，只在 `stacks == 目标 − 1` 时考虑扣）与 `PpProcGuardMs`（默认 `0`，形状范围 `0–3000`）。
+  - 判据唯一实现 `BardScheduler.HoldsPitchPerfect(in PitchPerfectHoldFacts facts)`：`stacks >= 目标` 必交；`stacks != 目标 − 1` 不扣；距下一次 3 秒诗心判定的倒计时 `SongRemainingMs % BardGaugeFacts.SongProcIntervalMs` ≤ `GcdRemainingMs + PpProcGuardMs` 才扣。当帧事实由调用点装成纯值 `PitchPerfectHoldFacts(Stacks, SongRemainingMs, GcdRemainingMs)`。
+  - 扣留走**既有裁剪通道**：新族 `BardConstraintTag.ScheduledPitchPerfectHold`（`HeuristicPrune` 角色、来源串 `ai.bard: scheduled pitch perfect hold (prune constraint)`、镜像成软 `ActionBan`），与 `BurstHeadHold` / `ApexHold` 同一条路，安全层豁免照旧（`BardPruneRules.Note`）——没有新增旁路。
+  - 五格：`PpMinStacksToHold = 3 × PpProcGuardMs {600, 900, 1200, 1800, 2400}`，同一棵树只改默认值。
+  - **没实现的那一半**：「下一个 GCD 自带诗心来源（九天连箭 3558 之类）时也持有」在裁剪时刻判不出来——GCD 候选还没选出来，这一步比裁剪晚。本轮只实现「距下一次判定 ≤ `gcdRemain + guard`」这一半；要补得把 gate 挪到候选生成之后（那是另一个面，不是排班面）。
+- **结论**：分布这一半成立，套餐这一半不成立。
+  - **成立**：selection 的 `ppStacks` 出厂 `1:9 2:4 3:1` → 五格都是 `3:3`、`2:1`（`600` 档 `1:7`，`900` 以上 `1:6`）。即「3 层次数 1 → 3（不降）」「2 层次数 4 → 1（不升）」，验收的前半条在**每一格**都成立。`g900` 以上 free 轴读数逐位相同（150 秒假人只交了 15 次 PP）。
+  - **不成立**：selection `aggregate` 五格全部低于 `22686.29`——`600` `22622.97`（−63.32）、`900` `22632.82`（−53.47）、`1200` `22632.82`、`1800` `22638.97`（−47.32）、`2400` `22645.13`（−41.16），随 guard 放大单调改善但仍为负；phase 五格全为正（`24835.45` … `24875.30`，最高 +49.0）。
+  - 逐场（`1800` / `2400` 档）：`lindwurm` 是唯一明显变差的（`ppStacks` `1:28 2:4 3:2` → `1:25 2:1 3:4`，且 `dotSnapshot` 多出 `1.06:8.4%` 桶、`1.40` 桶消失——扣住的 PP 让某一拍 GCD 换了动作，DoT 相位跟着动）；`burst-locked`（`1:7 2:2 3:0` → `1:5 2:0 3:2`）、`banned`（`1:6 2:1 3:0` → `1:5 2:0 3:1`）、`dot-locked`（`1:4 2:2 3:1` → `1:3 2:0 3:2`）都是「从 2 层交翻成 3 层交」，方向对。
+- **配对复核（2026-11-22，G2，20 副本 × 三集）**（`--sets=reference,reference-101,reference-102 --copies=20 --landscape=auto --constraint-profile=all`）：五格取 selection 与 `900` 并列最好、phase 最高的 `PpMinStacksToHold = 3 / PpProcGuardMs = 1200`（指纹 `d2d665d7…` vs 出厂 `e1b58607…`，两侧只差这两个标量）。
+  - `reference`：median **+0.197 %**（19 正 1 负，`signP = 4e-5`，Δ威力中位 +160）。
+  - `reference-101`（m1s 轴）：median **−0.038 %**（7 正 12 负 1 零，`signP = 0.359`，Δ威力中位 −40）。
+  - `reference-102`（m2s 轴）：median **+0.201 %**（17 正 3 负，`signP = 0.0026`，Δ威力中位 +200）。
+  - 三集合计 n = 60：median **+0.194 %**（43 正 16 负 1 零，`signP = 0.0006`，median90 +0.113 %…+0.201 %，mean95 +0.079 %…+0.176 %）、Δ威力中位 +160。
+- **判决：否证，两个默认值都留 `0`（关）。** 加了 `reference` 集之后合计已经显著为正（+0.194 %、`p = 0.0006`），所以**不能再拿「合计 p 不显著」当理由**；否证改挂两条：① 必需数据集 `reference-101` 仍是负的（−0.038 %，7/12，`p = 0.36`）——**收益符号随副本轴翻**，与「双团辅落地拍」那一族同型：最优点随轴移动，不是全局常量；② selection 套餐五格全负（`22622.97` … `22645.13`，−41…−63），即反复短战斗上净亏。机制上扣住换来的是「3 层交」这件事本身成立（`ppStacks` 三项全对），代价落在别处（`lindwurm` 的 DoT 相位、以及 m1s 上 12/20 副本为负），不是纯赚。
+- **P5 收口（2026-11-22）：不重跑，结论不变。** 判据换成加权货币对 PP **没有影响**——完美音调的 100/220/360 威力是**固定威力**，不吃猛者/战斗之声/队伍支援任何一条增伤乘区（倍率只在直伤与 DoT 快照上生效），所以 `PpMinStacksToHold` / `PpProcGuardMs` 的收益结构在两种货币下逐位相同；本轮两项默认值仍留 `0`。
+- **证据等级**：配对（`artifacts/m4c/t44-paired-three-1000.json` 是三集；旧两集在 `artifacts/m4b/t44-paired-both.json`、`t44-paired-101.json`、`t44-paired-102.json`；五格 `artifacts/m4b/p3g600-{free,sel,phase}.txt` … `artifacts/m4b/p3g2400-*.txt`；出厂对照 `artifacts/m4b/base-free.txt`、`artifacts/m4b/base-policy.json`）。
+- **原节号**：T4.4。
+
+## 发现器（gene miner）的否证记录（2026-11-22）
+
+- **命令与产物**：`analyze gene-miner --allow-research --top=20`，产物 `artifacts/analysis/gene-miner.md`（gitignore；本次 18 587 B，`elapsedMs=26800`），账本由 `analyze priority-model --rollout-lanes=Gcd+Ogcd` 的主回放档提供（`reference-101` 第 1 条、轴 `m1s`，决策点 362 = GCD 218 / oGCD 144，可评 323 / 不可评 39，负 regret 0 条，可评条目总 regret 29 047.107）。
+- **漏斗**（每条模式只落一个终态）：聚出 **105** 条模式 → 过门 2（合并成 **1 个候选 C01**）；支持度不足 45（其中可执行、只是账本没覆盖到 23 条）、平均 regret 没过门 2、无可评条目 20、零差异 30、无机制 6。105 = 2 + 45 + 2 + 20 + 30 + 6。
+  - 视野对照（同一账本换 horizon 重聚）：h8 105 条 / h16 123 条 / h24 132 条，说明「模式数」本身随视野增长，漏斗只用来选今天能落地的候选。
+- **候选 C01 `apex-hold`（否决）**：参数 `apex-arrow: RagingRemainingAtLeastMs +2500ms, RagingCooldownBelowMs +2500ms`；依据 41 条可评（`apex-arrow>burst-shot x28 @ song=AP outside`、`x13 @ song=MB outside`），总 regret 5 221.677。
+  - 配对六场（同场景、同运气脚本、同扰动）：`free` 24 720→24 720（0）、`burst-locked` 20 736→20 736（0）、`dot-locked` 23 168→23 168（0）、`banned` 20 024→19 996（**−28，−0.140 %**）、`lindwurm` 24 640.59→24 640.59（0）、`m1s` 24 104.44→24 291.11（+186.667，+0.774 %，账本自己的轴、不计入三集）。
+  - 聚合 23 257.78 → 23 278.93（+21.156，**+0.091 %**）；三集变化：木桩 0（0.000 %，1 场）、受限 **−9.333**（−0.044 %，3 场）、窗口 0（0.000 %，1 场）。
+  - **判决：否决**——最差场次 `banned` 退化 −28，且收益只在账本自己的轴上，三集里没有一格为正。
+- **诊断档 D01–D04**（支持度门放宽到 1，只为让 `weave-order` 模式在真 episode 里执行一次；不是验收档）：`D01 radiant-finale>sidewinder`、`D02 barrage>wanderers-minuet`、`D04 defensive>damage-ogcd` 全部 **inert**（改口 0 次、聚合 0.000 %、六场逐场 0，M0 五项与无基因臂逐位相同）；`D03 empyreal-arrow>sidewinder` 改口 8 次、聚合 **+0.717 %**，但最差场次 `burst-locked` **−16**，**否决**；另 `D03` 的 `ppStacks` 五场都在动（`free` 9/4/1→13/1/2、`lindwurm` 28/4/2→30/4/2、`m1s` 42/11/1→36/11/1），说明「换 oGCD 先后」这件事会顺带改诗心节奏，不是免费的。
+- **等 M4 机制的 6 条 `gcd dot>*`**：`dot>filler-gcd song=MB outside stormbite>burst-shot`（h8 可评 33 / regret 3 899.307）、`song=WM outside …>burst-shot`（24 / 2 855.476）、`dot>proc song=MB outside …>refulgent-arrow`（11 / 1 977.372）、`dot>filler-gcd song=AP outside …>burst-shot`（15 / 1 828.806）、`dot>proc song=AP outside …>refulgent-arrow`（5 / 934.134）、`dot>proc song=WM outside …>refulgent-arrow`（5 / 923.76）。
+  - 合计可评 93/323 条（28.8 %）、总 regret **12 418.854 / 29 047.107 = 42.8 %**（上一轮账本记的是 49.4 %，本次重跑是 42.8 %，以本次为准）。
+  - 视野 h8/h16/h24 对照：合计 regret 12 418.854 → 12 224.537（h16）→ **10 292.619（h24，−17.1 %）**，六条在 h24 **仍全部可评**。
+  - **判定**：它们不是伪影，而是**模型视野截断造成的低估**——模式指向「先补 DoT、再打填充」，但当前策略没有可写的消费者（要等 M4 的 DoT 排班/优先级机制），所以本轮既不产生候选也不改默认值；h24 仍可评这一条正是留给机制落地后的回头验证清单。
+- **证据等级**：单次 miner 运行 + 六场配对 episode（每场同幸运脚本、同扰动）；C01/D03 的否决只看「最差场次退化」这一条，未做三集配对（`--paired`）——接 T2.3 的验收只要求「不成立的方向写进本文件（带配对读数与三集变化）」，「配对」这一层是六场同场景对照，三集变化按木桩/受限/窗口聚合并列在上面。
+
+## 固定起手序列（2g/3g/4g100）比无 plan 更差（2026-11-22，否证）
+
+- **方向**：用固定起手序列替代「只声明团辅落点」，让前 8–10 个 GCD 按写死的 100 级序列走完再交回策略。
+- **做法与读数**：同一棵树、同一二进制，只换 `--opener`（`eval --suite=selection --allow-research`）：
+
+  ```text
+  eval --suite=selection --allow-research                 → aggregate objective=25533.47
+  eval --suite=selection --allow-research --opener=none   → aggregate objective=25533.47
+  eval --suite=selection --allow-research --opener=3g100  → aggregate objective=25245.58
+  ```
+
+  前两条逐位相同，说明 `eval` 的默认起手就是 `none`（与生产一致：`BardAiRotationEntry.Create` 不声明 plan）。`3g100` 比默认低 **287.89**（−1.13 %），是一条更差的实验臂。`trace` 的默认同样是 `none`。
+- **机制一句话**：12 步线性序列在起手窗口里扣住 GCD，把 `BardExpectedGain` 的即时估值挤出决策；P3 之后团辅落点已由 `BurstStartGcd` + `BurstHead` 表达，序列本身不再承担任何不可替代的职责。
+- **判决：生产继续不声明 plan。** 设置项 `opener` 的缺省短名仍是 `3g100`，但它只映射成 `TargetBurstGcd = 3`（团辅落点期望）与药水期望，**不装配固定序列**——设置里的短名不等于生产序列。`--opener=2g100|3g100|4g100` 只保留为研究/对照臂：**不得**写进任何验收门，也不得再出现在「生产同款」「插件默认设置」这类措辞里。
+- **证据等级**：读数（三次单次套餐读数，同一棵树；默认臂的落盘见 `artifacts/p5/eval-selection.txt`）。
+- **原节号**：P5.5（`acr/openspec/changes/weighted-potency-objective/tasks.md`）。

@@ -44,7 +44,16 @@ public static class BardRewardModel
     /// </summary>
     public const long TickPhaseMs = 0;
 
-    /// <summary>契约冻结的团队模板。收益模型只认这一份，不另存一份倍率表。</summary>
+    /// <summary>
+    /// 契约冻结的团队模板（<b>默认</b>那一份）。收益模型的入口都可以传一份自己的 profile；不传就是它。
+    ///
+    /// <para>
+    /// 为什么要能传：队伍支援窗的起点跟着"起手打几发 GCD"走（`N × 2500`），而
+    /// <see cref="PlanPartyProfile.Baseline"/> 是契约冻结的 5 秒模板，不能改。生产由
+    /// <c>BardPlanningKernel.PartyProfile</c> 按设置派生一份、逐入口透传——**不做静态可变字段**，
+    /// 训练器的并行 episode 会互相踩。
+    /// </para>
+    /// </summary>
     public static PlanPartyProfile PartyProfile => PlanPartyProfile.Baseline;
 
     // DoT 跳伤威力表：从生成事实里筛出"每跳威力 > 0"的状态。
@@ -128,9 +137,10 @@ public static class BardRewardModel
     /// 而它恰恰是诗人在爆发窗前的标准动作。
     /// </para>
     /// </summary>
-    public static float TransitionReward(in PlannerState before, in PlanAction action, long fromMs, long toMs)
+    public static float TransitionReward(
+        in PlannerState before, in PlanAction action, long fromMs, long toMs, PlanPartyProfile? partyProfile = null)
     {
-        var direct = action.IsWait ? 0f : DirectRewardOf(in before, action.ActionId, toMs);
+        var direct = action.IsWait ? 0f : DirectRewardOf(in before, action.ActionId, toMs, partyProfile);
         if (float.IsNaN(direct))
             return float.NaN;
 
@@ -163,11 +173,11 @@ public static class BardRewardModel
     /// </para>
     /// </summary>
     public static PlanRewardSplit TransitionRewardSplit(
-        in PlannerState before, in PlanAction action, long fromMs, long toMs)
+        in PlannerState before, in PlanAction action, long fromMs, long toMs, PlanPartyProfile? partyProfile = null)
     {
         // 等待不是"什么都没发生"：它照样累积被动（DoT 在等待期间照跳），
         // 所以这里只把 direct 置零，passive 仍要算——否则等待的拆账会低估 0 而不是 DoT 那一段。
-        var direct = action.IsWait ? 0f : DirectRewardOf(in before, action.ActionId, toMs);
+        var direct = action.IsWait ? 0f : DirectRewardOf(in before, action.ActionId, toMs, partyProfile);
         var passive = PassiveValueOver(before, fromMs, toMs);
         if (float.IsNaN(direct) || float.IsNaN(passive))
             return new PlanRewardSplit(float.NaN, float.NaN, float.NaN);
@@ -178,7 +188,7 @@ public static class BardRewardModel
         // 队伍那份从直伤里**剥出来**而不是另外加一遍：`DirectRewardOf` 已经把
         // `PartyProfile.PlayerDamageFactorAt` 乘进去了，再单列一份就是双算。
         // 用同一个乘区反解，所以三段之和逐位回到 `TransitionReward`。
-        var partyFactor = PartyProfile.PlayerDamageFactorAt(toMs);
+        var partyFactor = (partyProfile ?? PartyProfile).PlayerDamageFactorAt(toMs);
         var party = partyFactor > 0f ? direct * (partyFactor - 1f) / partyFactor : 0f;
         return new PlanRewardSplit(direct - party, passive, party);
     }
@@ -275,7 +285,8 @@ public static class BardRewardModel
     // `BardDamageModifiers` 里。少了这一层，`118` 这一发（威力 0、141 又不在增伤表里）在搜索眼里
     // **恰好值 0 分**——它只能靠结构豁免被唱出来。这是四件不同的事里的第四件：
     // 段数、档位、增伤、概率。
-    public static float DirectRewardOf(in PlannerState state, int actionId, long effectiveAtMs)
+    public static float DirectRewardOf(
+        in PlannerState state, int actionId, long effectiveAtMs, PlanPartyProfile? partyProfile = null)
     {
         var spec = BardActionTable.Find(actionId);
         if (spec is null)
@@ -291,7 +302,7 @@ public static class BardRewardModel
         // （5% × 1.4），约掉它等于让规划器的伤害尺度与世界差 2%，而 DoT 快照按绝对口径走
         // ⇒ "直伤 vs DoT"的相对权重被悄悄扭掉。
         var rates = BardRateModifiers.ExpectedFactorAt(in state, effectiveAtMs);
-        return potency * hits * buffs * rates * PartyProfile.PlayerDamageFactorAt(effectiveAtMs);
+        return potency * hits * buffs * rates * (partyProfile ?? PartyProfile).PlayerDamageFactorAt(effectiveAtMs);
     }
 
     // 一条 DoT 在一段区间里跳出来的总伤害。任何一个数读不到就是 NaN（不是 0、不是按 1.0 算）。

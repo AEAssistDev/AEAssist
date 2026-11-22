@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -36,7 +37,19 @@ public readonly record struct EpisodeScenario(
     double? FitnessWeight = null,
     // 这一场钉死的运气脚本（鹰眼 / 诗心）；null = 不钉，世界按内置节拍（缺省读数逐位不变）。
     // 训练族用它把"候选之间的运气"变成"同一代所有候选共享的一份运气"。
-    SimulatedProcScript? ProcScript = null)
+    SimulatedProcScript? ProcScript = null,
+    // 这一场钉死的 GCD 有效复唱（毫秒）；null = 世界的默认基准（2500，或 `--skill-speed` 折算出来的值）。
+    // 服务 `phase` 族：同一套策略在两档 GCD（2415 实战 / 2500 模拟默认）下必须能各读一次。
+    // 与 `--skill-speed` 是同一条 `SetGcdDurationMs` 接缝，场景优先（场景值覆盖技能速度基准），
+    // 而 `--gcd-jitter-ms` 仍在这个基准上叠加。
+    long? GcdDurationMs = null,
+    // 队友支援窗起点的平移（毫秒，正 = 更晚）；0 = 不动。只挪"队友给玩家"的那一段
+    //（`SimulatedPartySpec.SupportStartMs`），不挪队友自己的爆发窗，也不改窗口长度。
+    // 与训练扰动的同类偏移取和；服务 `phase` 族的团辅窗 ±2 秒。
+    long PartySupportStartShiftMs = 0,
+    // DoT 全局节拍相位的平移（毫秒，正 = 更晚）；0 = 不动（世界的 3 秒节拍从 0 起）。
+    // 服务 `phase` 族的 DoT 相位 ±1 秒；与训练扰动的同类偏移取和。
+    long DotTickPhaseMs = 0)
 {
     /// <summary>不加任何手动控制。150 秒：要把第 2 个 2 分钟爆发窗口跑完才看得见歌轴收益。</summary>
     public static EpisodeScenario Free => new("free", DurationMs: 150_000);
@@ -87,8 +100,29 @@ public readonly record struct EpisodeScenario(
             builder.Append(':').Append(fold);
         }
 
+        // 相位（T3.2）：GCD 基准 / 团辅支援窗平移 / DoT 节拍相位也是"这一场是什么局面"的一部分。
+        // 不折进签名的话，`phase-2415` 与 `phase-2500` 会被当成同一场、在 `n_eff` 去重时并成一个样本，
+        // 而它们的读数差正是这一族要量的东西。默认值（null/0）不影响任何既有场景的相等关系，
+        // 只把签名串整体换成新格式（签名只用于去重，不落盘、不进报告）。
+        builder.Append('|').Append(GcdDurationMs?.ToString(CultureInfo.InvariantCulture) ?? "-")
+            .Append(':').Append(PartySupportStartShiftMs.ToString(CultureInfo.InvariantCulture))
+            .Append(':').Append(DotTickPhaseMs.ToString(CultureInfo.InvariantCulture));
+
         return builder.ToString();
     }
+
+    /// <summary>
+    /// 这一场该用的 GCD 有效复唱（毫秒）：场景钉了基准就用它，否则沿用扰动拍出来的绝对值
+    ///（null = 世界的默认基准，也就是"今天"的读数）。
+    ///
+    /// 扰动的余量叠加在<b>场景基准</b>上，所以"钉 2415 + 扰动 +N"是 2415+N，而不是 2500+N。
+    /// 训练/评测在造世界之前就调它（rolling 跑道要按这个值铺第一发 GCD 的复唱），
+    /// <c>BardEpisodeRunner.Run</c> 再用同一个值补一次——两处给的是同一个绝对值。
+    /// </summary>
+    public long? GcdDurationMsFor(TrainingPerturbation? perturbation) =>
+        GcdDurationMs is { } scene
+            ? scene + (perturbation?.GcdSlackMs ?? 0)
+            : perturbation?.GcdDurationMs;
 
     // 位置折用的固定混合（两轮 xorshift-multiply，与 `EpisodeScenarios.Mix` 同一套；不用 `Random`）。
     private static uint Mix(uint value)

@@ -107,11 +107,15 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// <param name="ragingRemainingMs">猛者剩余毫秒（观测层的自 buff 事实）。</param>
     /// <param name="ragingCooldownMs">猛者冷却剩余毫秒（观测层的动作事实）。</param>
     /// <param name="safetyForced">安全层这一拍判出的强制续期动作；裁剪不许盖过它（null = 不强制）。</param>
+    /// <param name="pitchPerfect">
+    /// PP 持层 gate 的当帧事实（诗心层数、歌剩余、GCD 剩余；默认值 = 0 层，不扣）。
+    /// </param>
     public void ObservePrune(
         BardSong song,
         long ragingRemainingMs,
         long ragingCooldownMs,
-        BardAction? safetyForced = null)
+        BardAction? safetyForced = null,
+        PitchPerfectHoldFacts pitchPerfect = default)
     {
         BardPruneRules.Collect(
             _recovery,
@@ -121,7 +125,8 @@ public sealed class BardConstraintSource : IPlanConstraintSource
             ragingCooldownMs,
             _ledger,
             safetyForced,
-            out var exempted);
+            out var exempted,
+            pitchPerfect);
         LastPruneExemptions = exempted;
     }
 
@@ -140,19 +145,13 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// <para>
     /// 存在的理由是"每帧重建"必须知道哪些是**自己上一帧写的**、哪些是别人写的：
     /// 只有前者可以丢，后者丢一次就是"某个系统塞进来的硬禁令凭空消失"。
-    /// 判据按**精确来源**逐条比较，不按 <c>ai.bard:</c> 前缀扫——
-    /// 前缀属于整个包，将来任何第二个 `ai.bard:` 生产者（时间轴窗口、义务）都会被误删。
+    /// 判据委给 <see cref="BardConstraintRoleMap.IsOwnedSource"/>：族表登记过的来源都算自己人，
+    /// 不在这里再手抄一份清单——手抄的那份漏了终章门的裁剪族，一条 open-ended 的软禁令
+    /// 于是留到 episode 结束。也不按 <c>ai.bard:</c> 前缀扫：前缀属于整个包，
+    /// 将来任何第二个 `ai.bard:` 生产者（时间轴窗口、义务）都会被误删。
     /// </para>
     /// </summary>
-    public bool Owns(string? source) =>
-        string.Equals(source, SourceName, StringComparison.Ordinal)
-        || string.Equals(source, BurstSource, StringComparison.Ordinal)
-        || string.Equals(source, DotSource, StringComparison.Ordinal)
-        || string.Equals(source, BanSource, StringComparison.Ordinal)
-        || string.Equals(source, RecoveryDotSource, StringComparison.Ordinal)
-        || string.Equals(source, BardConstraintRoleMap.RecoveryBurstHoldSource, StringComparison.Ordinal)
-        || string.Equals(source, BardConstraintRoleMap.ScheduledSongSwitchSource, StringComparison.Ordinal)
-        || string.Equals(source, BardConstraintRoleMap.ScheduledBurstHeadHoldSource, StringComparison.Ordinal);
+    public bool Owns(string? source) => BardConstraintRoleMap.IsOwnedSource(source);
 
     /// <summary>
     /// 每帧重建约束集的**唯一正确顺序**：贡献先落暂存集 → 保留别人的 → 一次原子替换。
@@ -168,7 +167,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// 同一前缀下的任何第二个生产者（时间轴窗口、义务）都会被当成自己人丢掉，而且丢得无声。</description></item>
     /// </list>
     /// <para>
-    /// 归属用 <see cref="Owns"/> 按**精确来源**判，不用前缀。
+    /// 归属用 <see cref="Owns"/> 按**族表**判，不用前缀。
     /// </para>
     /// </summary>
     /// <param name="nowMs">本帧时刻（与 <c>BardControl.Advance</c> 同一个时钟）。</param>
@@ -234,16 +233,21 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     /// <summary>
     /// 每帧登记一次"这条 DoT 重上门此刻关着哪些动作"。
     /// </summary>
-    /// <param name="target">当帧的当前目标（读它的两条 DoT 在不在）。</param>
+    /// <param name="target">当帧的当前目标（读它的两条 DoT 在不在、还剩多久）。</param>
     /// <param name="nowMs">本帧时刻，与 <c>Advance</c> 同一时钟。</param>
     /// <param name="guardUntilMs">门的右端点；<c>UnknownMs</c> 表示没在恢复。</param>
-    public void ObserveDotGuard(in BardTarget target, long nowMs, long guardUntilMs)
+    /// <param name="refreshBelowMs">
+    /// 剩余多少毫秒以下才允许重上：剩下超过这个数的 DoT 不重上（续上去只会吞掉还没打完的那部分），
+    /// 剩下的不足这个数就正常补。传 <c>0</c> 时退化成"断了才补"。
+    /// </param>
+    public void ObserveDotGuard(in BardTarget target, long nowMs, long guardUntilMs, long refreshBelowMs)
     {
         _dotGuardActive = PlannerClock.IsKnown(guardUntilMs) && nowMs < guardUntilMs;
         _dotGuardUntilMs = guardUntilMs;
         var valid = _dotGuardActive && target.IsValid;
-        _dotGuardCaustic = valid && target.HasCaustic;
-        _dotGuardStorm = valid && target.HasStorm;
+        var refreshAtMs = Math.Max(0, refreshBelowMs);
+        _dotGuardCaustic = valid && target.HasCaustic && target.CausticRemainingMs > refreshAtMs;
+        _dotGuardStorm = valid && target.HasStorm && target.StormRemainingMs > refreshAtMs;
     }
 
     /// <inheritdoc />
@@ -255,9 +259,9 @@ public sealed class BardConstraintSource : IPlanConstraintSource
 
         // ⓪ 复活后的 DoT 重上门：**进入合法性**，不是在 lane 上拦。
         //
-        // 只禁"目标身上已经有的那条"（以及两条都在时的伶牙俐齿），缺的那条仍然可以补——
-        // 只禁目标身上已有的那条，缺的那条仍然可以补。
-        // 窗口两端都已知（起点是复活时刻，终点是复活 + 10 秒），所以走 `AddWindowed`。
+        // 只禁"目标身上还剩得住的那些"——两条都在时连伶牙俐齿一起禁；缺的那条照样可以补，
+        // 所以"补焦点缺的 DoT"永远是候选域里的一员。剩余时间由 `ObserveDotGuard` 当帧读，
+        // 窗口两端都已知（起点是复活时刻，终点是复活 + `RecoveryDotGuardMs`），所以走 `AddWindowed`。
         if (_dotGuardActive)
         {
             var guarded = new List<(BardAction Action, PlanActionKind Kind)>(3);

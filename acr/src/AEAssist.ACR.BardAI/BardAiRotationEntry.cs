@@ -36,7 +36,7 @@ public sealed class BardAiRotationEntry
 
     /// <summary>
     /// 本包声明的起手 plan 集合（与生产 `Create` 里 `.Plans(...)` 的同一份数据）。
-    /// **给离线跑批用**：训练器要在同一套调度器里复现生产起手，不能自己抄一份序列——
+    /// **给离线跑批用**：训练器要在同一套调度器里复现固定起手对照臂，不能自己抄一份序列——
     /// 抄一份就等于"训练与交付两个世界"，而对不上不会报错，只会让读数悄悄变好。
     /// </summary>
     public static IReadOnlyList<PlanDefinition> CreateOpenerPlans() => BardAiPlans.Build();
@@ -52,7 +52,14 @@ public sealed class BardAiRotationEntry
     public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(BardControl control) =>
         BardAiPlans.Build(control);
 
-    /// <summary>设置里的起手短名（`2g100` / `3g100` / `4g100`）→ plan key；未知值回退默认起手。</summary>
+    /// <summary>
+    /// 同上，但可以整场剔除药水步（训练器 `--potion=off`）。
+    /// 药水不走候选域，固定序列里的那一步只能在这里拿掉。
+    /// </summary>
+    public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(bool includePotion) =>
+        BardAiPlans.Build(control: null, includePotion);
+
+    /// <summary>设置里的起手短名（`2g100` / `3g100` / `4g100`）→ plan key；未知值回退设置项缺省值。</summary>
     public static string OpenerPlanKey(string? openerSetting) => BardAiSettings.KeyForOpener(openerSetting);
 
     /// <summary>

@@ -110,10 +110,7 @@ internal static class PriorityTableCommand
         }
 
         var watch = Stopwatch.StartNew();
-        var judgeLine = options.JudgeDamage
-            ? "table judge=damage (world PolicyDamageDealt with party windows)"
-            : "table judge=expected (deterministic PolicyExpectedDamage)";
-        Console.WriteLine(judgeLine);
+        Console.WriteLine("table judge=weighted (PolicyObjectiveValue = weighted potency per 120 s)");
         var search = new PriorityTableSearch(
             evaluator,
             dev,
@@ -123,7 +120,6 @@ internal static class PriorityTableCommand
             options.HotPerTier,
             options.PromoteDepth,
             options.HoldMoves,
-            options.JudgeDamage,
             line => Console.WriteLine(line)).Run(start);
 
         // 表里记的是「这张表在哪个候选侧档位下学出来的」：起点若是旧表（或空表）会带着缺省档，
@@ -134,8 +130,8 @@ internal static class PriorityTableCommand
         {
             var baseline = search.Baseline[index];
             var final = search.Final[index];
-            double baseValue = options.JudgeDamage ? baseline.Reading.PolicyDamageDealt : baseline.Reading.PolicyExpectedDamage;
-            double finalValue = options.JudgeDamage ? final.Reading.PolicyDamageDealt : final.Reading.PolicyExpectedDamage;
+            double baseValue = baseline.Reading.PolicyObjectiveValue;
+            double finalValue = final.Reading.PolicyObjectiveValue;
             var percent = baseValue > 0 ? (finalValue - baseValue) / baseValue : double.NaN;
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,

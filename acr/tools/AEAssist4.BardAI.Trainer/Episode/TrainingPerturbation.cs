@@ -183,13 +183,23 @@ public readonly record struct TrainingPerturbation(
     /// 队友自己的爆发窗 `BurstStartMs` 与其余字段不动。起点钳在 `[0, CycleMs - SupportDurationMs]`。
     /// 无偏移时返回同一个值。
     /// </summary>
-    public SimulatedPartySpec ApplyPartyWindow(SimulatedPartySpec spec)
+    public SimulatedPartySpec ApplyPartyWindow(SimulatedPartySpec spec) =>
+        PartySupportStartMs == 0 ? spec : ApplySupportShift(spec, PartySupportStartMs);
+
+    /// <summary>
+    /// 支援窗起点平移的唯一实现（`ApplyPartyWindow` 与场景相位 `EpisodeScenario.PartySupportStartShiftMs`
+    /// 共用）。只改 `SupportStartMs`，钳在 `[0, CycleMs - SupportDurationMs]`；平移为 0 时返回同一个值。
+    ///
+    /// 两份来源（场景钉的相位 + 训练扰动的偏移）在调用点先<b>取和</b>再进这里，所以钳位只发生一次，
+    /// 不会出现"先钳一次、再加一次又钳一次"的两次饱和。
+    /// </summary>
+    public static SimulatedPartySpec ApplySupportShift(SimulatedPartySpec spec, long shiftMs)
     {
-        if (PartySupportStartMs == 0)
+        if (shiftMs == 0)
             return spec;
 
         var latest = Math.Max(0, spec.CycleMs - spec.SupportDurationMs);
-        var start = Math.Clamp(spec.SupportStartMs + PartySupportStartMs, 0, latest);
+        var start = Math.Clamp(spec.SupportStartMs + shiftMs, 0, latest);
         return start == spec.SupportStartMs ? spec : spec with { SupportStartMs = start };
     }
 

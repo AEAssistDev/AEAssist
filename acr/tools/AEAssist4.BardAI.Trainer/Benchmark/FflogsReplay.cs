@@ -7,9 +7,10 @@ namespace AEAssist4.BardAI.Trainer;
 /// 一条 FFLogs parse 的重放：把归一化后的施法序列交给 <see cref="SequenceRotationHost"/>，
 /// 用生产调度器 + 模拟世界跑满这条 parse 的时长，返回原始威力与提交账。
 ///
-/// 这是 objective v2 的口径：指标是 `TotalPotency`（不含增伤/暴击/信念，与 ACT 的 potency
+/// 这条路径记的是 **objective v2 的口径**（历史）：指标是 `TotalPotency`（不含增伤/暴击/信念，与 ACT 的 potency
 /// 同口径），不是伤害——参考序列是 cast-only 行，不含 `damage` 事件，伤害读不出来；重放环境的
-/// `TotalDamageDealt` 只给保真度当旁证（`aDPS × 时长` 的对照），不进目标。
+/// `TotalDamageDealt` 只给保真度当旁证（`aDPS × 时长` 的对照），不进目标。**现行目标函数见
+/// `acr/docs/contracts/objective-v3.md`**：`WeightedPotency = Σ 威力 × 增伤倍率`，v2 的原始威力读数与之不可比。
 ///
 /// 同一个世界：每条 parse 都从 `TrainingWorld.Create(pullReady: true)` 的跑道开局、把同一条
 /// boss 轴装进世界、时长取 parse 自己的 `durationMs`；除了 "谁做决策" 换成序列重放，其余

@@ -61,6 +61,22 @@ public sealed record BardPolicyOptions
     /// <summary>策略标量（切歌余量、窗口容差、各类阈值）。与 <see cref="Schedule"/> 一起构成 V1 的全部策略表达。</summary>
     public BardPolicyParameters Parameters { get; init; } = BardPolicyParameters.Default;
 
+    /// <summary>
+    /// 队伍支援窗在本周期内的起点（毫秒）：`起手 GCD 数 × 2500`，出厂档位 3G ⇒ 7 500。
+    ///
+    /// <para>
+    /// 它同时决定三件事，**必须同源**：观测层的相位（<see cref="BardObservation.PartyWindowStartMs"/>）、
+    /// 排班锚点（<c>BardScheduler.PartyWindowStartMs</c>，四件团辅因此落在第 N-1、N 拍）、
+    /// 估值模板（<c>BardPlanningKernel.PartyProfile</c>）。生产每帧从 `BardAiSettings.BurstStartGcd`
+    /// 同步；训练器按 episode 的起手拍给，并把世界侧的支援窗用同一个数平移。
+    /// </para>
+    /// <para>
+    /// 这里的默认值仍是契约基线的 5 000（2G），所以"不设就是老行为"——构造方（生产与训练器）
+    /// 都会显式给值。
+    /// </para>
+    /// </summary>
+    public long PartyWindowStartMs { get; init; } = BardObservation.DefaultPartyBuffStartMs;
+
     /// <summary>伶牙俐齿安全冗余（毫秒，≤0 = 关）；生产每帧从用户设置同步，训练器给固定值。</summary>
     public long IronJawsSafetyMs { get; init; } = BardSafetyPolicy.DefaultIronJawsSafetyMs;
 
@@ -102,6 +118,16 @@ public sealed record BardPolicyOptions
     /// </para>
     /// </summary>
     public bool OpenerUsePotion { get; init; } = true;
+
+    /// <summary>
+    /// **整场禁用爆发药**：true 时起手序列里的药水步不生成、稳态药水规则也不喝。
+    ///
+    /// <para>
+    /// 与 <see cref="OpenerUsePotion"/> 的区别：后者只说"这一段起手先不喝，留到下一个爆发窗"，
+    /// 本项说的是"这一场根本不喝"。训练器 `--potion=off` 落在这里；生产不暴露这个开关。
+    /// </para>
+    /// </summary>
+    public bool SuppressPotion { get; init; }
 
     /// <summary>
     /// 选择规则（**唯一的策略接缝**）：null = 默认的即时收益贪心（<see cref="GreedyPolicy"/>）。

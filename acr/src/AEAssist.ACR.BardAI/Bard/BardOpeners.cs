@@ -32,7 +32,7 @@ namespace AEAssist.ACR.BardAI.Bard;
 /// <para>
 /// 内置三套：`2g100` / `3g100` / `4g100`，命名沿用"第几个 GCD 起爆发"的口径：
 ///   * `2g100` —— 第 2 个 GCD 开双团辅：第 1 个 GCD 带猛者（+放浪神），第 2 个 GCD 带战斗之声 + 光明神；
-///   * `3g100` ——（缺省）第 3 个 GCD 开双团辅：第 2 个 GCD 带猛者，第 3 个 GCD 带战斗之声 + 光明神；
+///   * `3g100` ——（设置项缺省值；生产不声明 plan）第 3 个 GCD 开双团辅：第 2 个 GCD 带猛者，第 3 个 GCD 带战斗之声 + 光明神；
 ///   * `4g100` —— 第 4 个 GCD 开双团辅：第 3 个 GCD 带猛者，第 4 个 GCD 带战斗之声 + 光明神。
 /// </para>
 ///
@@ -70,7 +70,7 @@ internal static class BardOpeners
     public const string ThreeG100 = "opener.3g100";
     public const string FourG100 = "opener.4g100";
 
-    /// <summary>缺省起手：3G100（第 3 个 GCD 开双团辅，猛者在第 2 个窗口）。</summary>
+    /// <summary>设置项缺省值：3G100（只映射成团辅落点期望；生产不声明固定序列）。</summary>
     public const string Default = ThreeG100;
 
     /// <summary>全部内置起手，声明序即设置页里的显示序。</summary>

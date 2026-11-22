@@ -9,6 +9,10 @@ public sealed class BardJobWorld : IJobWorld
     /// <summary>动作表。</summary>
     public IReadOnlyList<SimulatedActionSpec> Actions => BardActionTable.Actions;
 
+    /// <summary>按动画锁档位取动作表：`Default` 与 <see cref="Actions"/> 是同一份表。</summary>
+    public static IReadOnlyList<SimulatedActionSpec> ActionsForLockProfile(BardLockProfileKind profile) =>
+        BardLockProfile.Apply(BardActionTable.Actions, profile);
+
     /// <summary>药水（道具）规格。</summary>
     public SimulatedActionSpec? Potion => BardActionTable.BardPotion;
 

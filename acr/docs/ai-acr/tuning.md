@@ -11,7 +11,7 @@
 | `SchedulePlan.SongAxis` | 三首的先后与各自的切歌提前量 | `BardScheduler.TryDue` 到点强制交出下一首；`BlocksSongSwitch` 把其它换歌候选剔出候选域 |
 | `SchedulePlan.BurstHead` | 爆发窗头之后第几个 GCD 交哪件开关（猛者 / 战斗之声 / 光明神 / 纷乱箭） | 同上；窗头取时间轴的 `Allowed` 窗，没有时间轴时退回歌轴周期起点 |
 | `SchedulePlan.ApexHold` | 绝峰箭的暂缓条件（猛者剩余 / 冷却两个时间门槛） | `BardScheduler.CollectHeldApex` 把绝峰箭剔出候选域 |
-| `BardPolicyParameters` | 只剩两个排班机制容差：切歌织入余量（`SongCutWeaveLeadMs`）与排班项搁置时长（`BurstStepSkipGraceMs`）；判定条件由收益算术算，不落常数 | `BardScheduler`、`BardPolicyOptions` |
+| `BardPolicyParameters` | 五个标量：三个执行面容差（切歌织入余量 `SongCutWeaveLeadMs`、排班项搁置时长 `BurstStepSkipGraceMs`、歌切重问配额 `SongCutRetryMs`）与两个措施面 gate（`PpMinStacksToHold`、`PpProcGuardMs`，默认关）；判定条件由收益算术算，不落常数 | `BardScheduler`、`BardPolicyOptions`、`BardConstraintSource` |
 
 逐项取值的依据（事实 / 从哪条原则推出）与改动影响面在 [policy-values.md](policy-values.md)。
 
@@ -75,7 +75,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow
 
 ## 哪些判决必须配对
 
-以 `R` 为判据的判决必须配对：策略取值、排班项、两个容差、候选域的任何增删改，以及重开或撤销一条负结果。理由是单次口径的离散比门槛大一个量级——单副本对 20 副本中位的绝对偏差中位 0.54 % / 1.70 % / 1.27 %（reference / -101 / -102），拿两次 level 中位相减去判几个 bp 的效应，等于在噪声里选方向。
+以 `R` 为判据的判决必须配对：策略取值、排班项、三个容差、候选域的任何增删改，以及重开或撤销一条负结果。理由是单次口径的离散比门槛大一个量级——单副本对 20 副本中位的绝对偏差中位 0.54 % / 1.70 % / 1.27 %（reference / -101 / -102），拿两次 level 中位相减去判几个 bp 的效应，等于在噪声里选方向。
 
 三条硬要求：同一批 parse 上两侧各跑一次（`--paired`）；判决看逐副本 `Δ` 的中位与符号检验，20 副本起（`k` 为负的条数、双侧精确 `p`）；接受条件是三集合计为正且合计符号检验支持、无任一集成立地为负，拒绝是合计为负或某集成立地为负且无解释。固定百分比线（0.3 %）不参与接受 / 拒绝，理由见上一节与「0.3 % 实测怎么读」。
 

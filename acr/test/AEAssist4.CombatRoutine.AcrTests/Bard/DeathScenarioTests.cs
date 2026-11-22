@@ -22,7 +22,7 @@ public class DeathScenarioTests
     static DeathScenarioTests()
     {
         // `TrainingWithDeaths` 里含 `Training(0, 0)`，它会取 `lindwurm` 这个 boss 轴数据文件；
-        // 与 `ObjectiveV2Tests` 同一条注册链（`CliOptions.Parse` 先 `LoadDirectory` 再 `Resolve`）。
+        // 与 `ObjectiveV3Tests` 同一条注册链（`CliOptions.Parse` 先 `LoadDirectory` 再 `Resolve`）。
         TrainingWorld.Configure(allowResearch: true);
         CliOptions.Parse(["trace", "--schedule=lindwurm"]);
     }
@@ -55,14 +55,16 @@ public class DeathScenarioTests
     }
 
     [Fact]
-    public void DeathSuiteIsThreeWeightedScenariosOutsideEveryOtherFamily()
+    public void DeathSuiteIsTheThreeLegacyAxesPlusTheT9GridOutsideEveryOtherFamily()
     {
         var death = EpisodeScenarios.Death();
-        Assert.Equal(3, death.Length);
+        // 三条既有轴（顺序固定）在前，T9 网格接在后面：`eval --suite=death` 的旧读数下标不变。
         Assert.Equal(new[] { "death-burst", "death-song", "death-empty" },
-            death.Select(scenario => scenario.Name));
+            death.Take(3).Select(scenario => scenario.Name));
+        Assert.Equal(3 + DeathScenarioGrid.Cells.Count, death.Length);
+        Assert.Equal(DeathScenarioGrid.Cells.Select(cell => cell.Scenario.Name), death.Skip(3).Select(s => s.Name));
         // 与 `mix*` 同档（`WindowedWeight = 1.5`，训练器里的私有常量，这里按值钉）。
-        Assert.All(death, scenario => Assert.Equal(1.5, EpisodeScenarios.Weight(scenario)));
+        Assert.All(death.Take(3), scenario => Assert.Equal(1.5, EpisodeScenarios.Weight(scenario)));
 
         var elsewhere = EpisodeScenarios.Training(0, 0).Select(scenario => scenario.Name)
             .Concat(EpisodeScenarios.Selection().Select(scenario => scenario.Name))
@@ -77,7 +79,7 @@ public class DeathScenarioTests
         var shipped = EpisodeScenarios.Training(generation: 0, seed: 0);
         var family = EpisodeScenarios.TrainingWithDeaths();
 
-        Assert.Equal(14, family.Length);
+        Assert.Equal(11 + EpisodeScenarios.Death().Length, family.Length);
         // 前 11 场逐位相同（`EpisodeScenario` 是 record struct，逐字段比较，含同一份时间轴实例）。
         Assert.Equal(shipped.AsEnumerable(), family.Take(shipped.Length));
         Assert.Equal(EpisodeScenarios.Death().AsEnumerable(), family.Skip(shipped.Length));

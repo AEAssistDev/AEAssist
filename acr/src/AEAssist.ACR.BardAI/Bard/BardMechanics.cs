@@ -619,10 +619,11 @@ public static class BardMechanics
         /// <b>入参必须带 <paramref name="state"/></b>：没有它就看不见身上任何一条增益。
         /// </para>
         /// </summary>
-        public static PlanStatusBonus At(in PlannerState state, long effectiveAtMs)
+        public static PlanStatusBonus At(
+            in PlannerState state, long effectiveAtMs, PlanPartyProfile? partyProfile = null)
         {
             var multiplier = BardDamageModifiers.ProductAt(in state, effectiveAtMs)
-                             * PlanPartyProfile.Baseline.PlayerDamageFactorAt(effectiveAtMs);
+                             * (partyProfile ?? PlanPartyProfile.Baseline).PlayerDamageFactorAt(effectiveAtMs);
 
             BardRateModifiers.RatesAt(in state, effectiveAtMs, out var criticalRate, out var directRate);
 

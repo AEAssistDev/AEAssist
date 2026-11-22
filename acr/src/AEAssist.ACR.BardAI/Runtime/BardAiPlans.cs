@@ -12,7 +12,7 @@ namespace AEAssist.ACR.BardAI.Runtime;
 /// <summary>
 /// 本包声明的起手 plan：序列本身在 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs`，
 /// 这里只把它翻译成 `PlanDefinition`（目录换成本包的 `<see cref="BardActions"/>`）。
-/// 为什么训练出来的包也要有固定起手：策略是**每帧独立 argmax**，表达不了"这一发之后立刻接那一发"。
+/// 为什么包内仍留这份固定起手（生产装配不声明它）：策略是**每帧独立 argmax**，表达不了"这一发之后立刻接那一发"。
 /// 近最优计划愿意拿一点自己的伤害换队友伤害，把爆发压进团辅窗口，
 /// 而每帧打分够不到这个顺序——它由每格两个 oGCD 插槽与三件零威力开关的先后定住。
 /// 所以起手交给数据（固定序列），起手之后才交回策略。生产装配不声明这些 plan（`BardOpenerGate` 只表达
@@ -36,21 +36,29 @@ internal static class BardAiPlans
     public static IReadOnlyList<PlanDefinition> Build() => Build(control: null);
 
     /// <summary>构建全部内置起手，并把 <paramref name="control"/> 作为每一步的复检判据。</summary>
+    /// <param name="control">玩家控制面；null = 一律放行。</param>
+    /// <param name="includePotion">
+    /// false = 整场禁用爆发药（训练器 `--potion=off`）：序列里的药水步不生成。
+    /// 药水步不经过候选域，plan 执行面也不看药水判据，所以只能在这里剔除。
+    /// </param>
     /// <remarks>
     /// **不追加 `opener.prepull`。** 把"倒计时 1.5 秒预铺狂风蚀箭"钉成一条 plan 会是**第二套预拉逻辑**：
     /// 预拉由规划器按落地延迟自己算（`PlannerState.InCountdown` +
     /// `BardPlanningKernel` 的预拉门），而写死 id 的 plan 会在规划器已经决定"这一发不该拉"时照样把技能按出去。
     /// </remarks>
-    public static IReadOnlyList<PlanDefinition> Build(BardControl? control)
+    public static IReadOnlyList<PlanDefinition> Build(BardControl? control, bool includePotion = true)
     {
         var plans = new List<PlanDefinition>(BardOpeners.All.Count);
         foreach (var openerKey in BardOpeners.All)
         {
-            if (BardOpeners.Sequence(openerKey) is { } sequence)
-            {
-                plans.Add(PlanSequence.BuildOpener(
-                    openerKey, OpenerDeadlineMs, sequence, BardActions.Entries, GuardFor(control)));
-            }
+            if (BardOpeners.Sequence(openerKey) is not { } sequence)
+                continue;
+
+            var steps = includePotion
+                ? sequence
+                : Array.FindAll(sequence, step => step.Action?.Value != "potion");
+            plans.Add(PlanSequence.BuildOpener(
+                openerKey, OpenerDeadlineMs, steps, BardActions.Entries, GuardFor(control)));
         }
 
         return plans;

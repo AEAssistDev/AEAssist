@@ -60,6 +60,9 @@ internal static class PolicySnapshot
                 writer.WriteNumber("gcdOffset", step.GcdOffset);
                 if (step.GcdOffsetWhenHeadUnweavable is { } unweavableOffset)
                     writer.WriteNumber("gcdOffsetWhenHeadUnweavable", unweavableOffset);
+                // 织入格默认 0（本 GCD 第一格），不写出来——旧快照读进来仍然逐位相同。
+                if (step.WeaveSlot != 0)
+                    writer.WriteNumber("weaveSlot", step.WeaveSlot);
                 writer.WriteEndObject();
             }
 
@@ -205,7 +208,8 @@ internal static class PolicySnapshot
                 (int)RequireNonNegative(RequireInt64(item, "gcdOffset", path), "gcdOffset", path),
                 OptionalInt64(item, "gcdOffsetWhenHeadUnweavable") is { } unweavableOffset
                     ? (int)RequireNonNegative(unweavableOffset, "gcdOffsetWhenHeadUnweavable", path)
-                    : null));
+                    : null,
+                (int)RequireNonNegative(OptionalInt64(item, "weaveSlot") ?? 0, "weaveSlot", path)));
         }
 
         var heldHead = new List<BurstHeadHoldStep>();

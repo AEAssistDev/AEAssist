@@ -101,6 +101,18 @@ public sealed class BardPlanningKernel : IPlanningKernel
     public PlanConstraintSet? Constraints => _constraints;
 
     /// <summary>
+    /// 队伍伤害模板（支援窗系数）。默认契约冻结的 <see cref="PlanPartyProfile.Baseline"/>；
+    /// 生产按"起手打几发 GCD"派生一份（窗口起点 = `N × 2500`），随设置一起换掉。
+    ///
+    /// <para>
+    /// **是实例属性、不是静态字段**：训练器在同一进程里并行跑多个 episode，静态一份会被互相踩；
+    /// 同一个内核上的所有估值调用（直伤、DoT 快照、转移收益）必须看到同一份模板，否则
+    /// "窗内挂的 DoT 与窗内的直伤"会用两个不同的窗口起点。
+    /// </para>
+    /// </summary>
+    public PlanPartyProfile PartyProfile { get; set; } = PlanPartyProfile.Baseline;
+
+    /// <summary>
     /// 本内核的机制模型哈希：直接取自 <see cref="BardModelHash.Current"/>。
     ///
     /// <para>
@@ -1047,7 +1059,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
         // 状态施加：按世界的三段顺序——量谱效果 → 状态 → （本内核没有累积规则）。
         // 但**条件**读的是那三段之外的前置快照，见 `conditionState`。
-        if (!ApplyStatuses(ref next, spec, action, effective, in conditionState, ref emitter))
+        if (!ApplyStatuses(ref next, spec, action, effective, in conditionState, ref emitter, PartyProfile))
         {
             nextState = state;
             return false;
@@ -1095,11 +1107,12 @@ public sealed class BardPlanningKernel : IPlanningKernel
         in PlanAction action,
         long effectiveAtMs,
         in PlannerState conditionState,
-        ref PlanEventEmitter emitter)
+        ref PlanEventEmitter emitter,
+        PlanPartyProfile partyProfile)
     {
         var useOrdinal = state.ActionUseCountOf(spec.ActionId) + 1;
         var target = action.Target.IsEnemy ? action.Target.Enemy : PlanTargetId.None;
-        var bonus = BardMechanics.PlanStatusBonus.At(in state, effectiveAtMs);
+        var bonus = BardMechanics.PlanStatusBonus.At(in state, effectiveAtMs, partyProfile);
 
         if (spec.AppliedStatuses.Length == 0)
         {
@@ -1272,7 +1285,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// </para>
     /// </summary>
     public float RewardOfTransition(in PlannerState before, in PlanAction action, in PlannerState after, long fromMs, long toMs) =>
-        BardRewardModel.TransitionReward(before, action, fromMs, toMs);
+        BardRewardModel.TransitionReward(before, action, fromMs, toMs, PartyProfile);
 
     /// <summary>
     /// 搜索区间剩余部分的收益。**算不出就是 <see cref="float.NaN"/>，不是 0。**

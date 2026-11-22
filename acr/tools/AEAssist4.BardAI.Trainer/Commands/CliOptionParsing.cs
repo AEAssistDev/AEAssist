@@ -161,5 +161,16 @@ internal static class CliOptionParsing
         double.TryParse(Require(key, value), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : throw new ArgumentException($"--{key} must be a number.");
+
+    // `--worst-weight` / `--stdev-weight`：尾部读数的两个系数。必须有限且非负
+    // （0 合法——等于把那一项关掉，worst=0 时 `Score` 退化成均值）；负数、NaN、∞ 当场抛，
+    // 由 `Main` 翻成退出码 2。不设上界：它们是线性组合的系数，>1 只是"更怕尾部"。
+    internal static double ParseWeight(string key, string? value)
+    {
+        var parsed = ParseDouble(key, value);
+        return double.IsFinite(parsed) && parsed >= 0
+            ? parsed
+            : throw new ArgumentException($"--{key} must be a finite, non-negative number.");
+    }
 }
 

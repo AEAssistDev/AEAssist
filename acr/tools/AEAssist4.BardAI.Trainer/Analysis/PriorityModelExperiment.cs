@@ -97,10 +97,11 @@ internal sealed class PriorityModelExperiment
             ProcScript = procScript
         };
         var model = fidelityModel.Run(steps);
-        var fidelity = PriorityFidelity.Compare(model, damage, baseline.PolicyExpectedDamage);
+        var fidelity = PriorityFidelity.Compare(model, damage, baseline.PolicyWeightedPotency);
         _log(string.Create(
             CultureInfo.InvariantCulture,
-            $"fidelity model={fidelity.ModelTotal:0.#} world={fidelity.WorldTotal:0.#} relative={fidelity.RelativeError:+0.0000%;-0.0000%;0.0000%} pass={fidelity.Passed}"));
+            $"fidelity weighted model={fidelity.ModelTotal:0.#} world={fidelity.WorldTotal:0.#} "
+            + $"relative={fidelity.RelativeError:+0.0000%;-0.0000%;0.0000%} pass={fidelity.Passed}"));
 
         // 2b. buff 窗口对账：模型自己记的窗口 vs 世界观测到的窗口，差在哪条状态一目了然。
         for (var index = 0; index < PriorityModelExperiment.BuffStatusIds.Length; index++)
@@ -151,11 +152,25 @@ internal sealed class PriorityModelExperiment
             landscape,
             stepMs,
             planningTemplate,
-            new PriorityRolloutOptions(_options.Horizon, 1, 3),
+            new PriorityRolloutOptions(_options.Horizon, 1, 3, _options.RolloutLanes),
             epochMs);
         _log(string.Create(
             CultureInfo.InvariantCulture,
             $"rollout horizon={rollout.Horizon} beam={rollout.BeamWidth} decisions={rollout.GcdDecisions} candidates={rollout.CandidatesOffered} changed={rollout.ChangedFromGreedy} ogcdFallback={rollout.OgcdFallbacks} expected={rollout.Reading.ExpectedDamage:0.#}"));
+        if (_options.RolloutLanes != PriorityRolloutLanes.Gcd)
+        {
+            // 车道分计与算力记账只打到控制台（`PriorityModelCommand.PrintRollout` 也打一遍），
+            // 不进 md：报告要逐字节可复现，耗时是墙钟读数。
+            _log(string.Create(
+                CultureInfo.InvariantCulture,
+                $"rollout-lanes lanes={rollout.Lanes} ogcdDecisions={rollout.OgcdDecisions} ogcdResolved={rollout.OgcdResolved} "
+                + $"ogcdChanged={rollout.OgcdChangedFromGreedy} capacityReject={rollout.OgcdCapacityRejections} "
+                + $"resolveMiss={rollout.OgcdResolveMisses} "
+                + $"empty={rollout.OgcdEmptyCandidates} greedyDeclined={rollout.OgcdGreedyDeclined} "
+                + $"singleSlot={rollout.OgcdSingleSlots} "
+                + $"ledger={rollout.Ledger.Count} scored={rollout.Ledger.ScoredCount} "
+                + $"unscored={rollout.Ledger.UnscoredCount} negatives={rollout.Ledger.Negatives}"));
+        }
 
         PriorityRolloutOutcome? rolloutBeam = null;
         if (_options.RolloutBeam > 1 && GainPercent(rollout.Reading, baseline) < PriorityVerdict.GainBar)
@@ -165,7 +180,7 @@ internal sealed class PriorityModelExperiment
                 landscape,
                 stepMs,
                 planningTemplate,
-                new PriorityRolloutOptions(_options.Horizon, _options.RolloutBeam, 3),
+                new PriorityRolloutOptions(_options.Horizon, _options.RolloutBeam, 3, _options.RolloutLanes),
                 epochMs);
             _log(string.Create(
                 CultureInfo.InvariantCulture,
@@ -222,7 +237,8 @@ internal sealed class PriorityModelExperiment
             ? (reading.ExpectedDamage - baseline.PolicyExpectedDamage) / baseline.PolicyExpectedDamage
             : double.NaN;
 
-    // receding horizon 的回放：策略每个 GCD 用当帧真实状态重解，oGCD 车道退回宿主贪心。
+    // receding horizon 的回放：策略每个决策点用当帧真实状态重解；默认只重解 GCD，
+    // `--rollout-lanes=Gcd+Ogcd` 时 oGCD 车道也重解并逐决策点记账。
     private PriorityRolloutOutcome ReplayRollout(
         FflogsReferenceSequence parse,
         ScenarioLandscape landscape,
@@ -278,7 +294,18 @@ internal sealed class PriorityModelExperiment
             policy?.ChangedFromGreedy ?? 0,
             policy?.OgcdFallbacks ?? 0,
             regret,
-            rolloutDamage);
+            rolloutDamage,
+            policy?.OgcdDecisions ?? 0,
+            policy?.OgcdResolved ?? 0,
+            policy?.OgcdChangedFromGreedy ?? 0,
+            policy?.OgcdCapacityRejections ?? 0,
+            policy?.OgcdResolveMisses ?? 0,
+            policy?.OgcdEmptyCandidates ?? 0,
+            policy?.OgcdGreedyDeclined ?? 0,
+            policy?.OgcdSingleSlotDecisions ?? 0,
+            policy?.Ledger ?? new PriorityRegretLedger(),
+            policy?.Cost ?? default,
+            PriorityRolloutLanesText.Of(options.Lanes));
     }
 
     // 基线与计划逐来源的条数对比：按条数差绝对值降序，只留前 8 条（报告里够读，也不至于把版面撑爆）。

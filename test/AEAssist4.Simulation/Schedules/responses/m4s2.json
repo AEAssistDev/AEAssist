@@ -36,7 +36,7 @@
     },
     {
       "song": "armys-paeon",
-      "cutLeadMs": 11000
+      "cutLeadMs": 9500
     }
   ],
   "burstHead": [
@@ -54,7 +54,7 @@
     },
     {
       "action": "barrage",
-      "gcdOffset": 2
+      "gcdOffset": 3
     }
   ],
   "apexHold": {

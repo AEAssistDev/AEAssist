@@ -138,6 +138,24 @@ public sealed record ScenarioReplicaReading(
     public double PolicyExpectedDamage { get; init; }
 
     /// <summary>
+    /// 策略侧整场的**加权威力**（世界 <c>TotalWeightedPotency</c>）：每次结算的威力乘上本次增伤倍率，
+    /// 直伤按当帧、DoT 按施加时锁进快照的那份。
+    ///
+    /// <para>
+    /// 这是唯一与生产判据 <see cref="AEAssist4.BardAI.Trainer.EpisodeResult.ObjectiveValue"/> 同货币的读数：
+    /// <see cref="PolicyPotency"/> 是原始威力账（看不见「吃爆发」），<see cref="PolicyExpectedDamage"/>
+    /// 与 <see cref="PolicyDamageDealt"/> 是暴击/直击口径（看不见增伤窗）。研究侧的接受判据一律读这里。
+    /// </para>
+    /// </summary>
+    public double PolicyWeightedPotency { get; init; }
+
+    /// <summary>
+    /// 每 120 秒归一后的加权威力，与 <see cref="AEAssist4.BardAI.Trainer.EpisodeResult.ObjectiveValue"/>
+    /// 同一个式子（<c>WeightedPotency / max(1, ActiveMs) × 120000</c>），分母取本副本的 <see cref="ActiveMs"/>。
+    /// </summary>
+    public double PolicyObjectiveValue => PolicyWeightedPotency / Math.Max(1, ActiveMs) * 120_000d;
+
+    /// <summary>
     /// 这一场的六条原则读数（G3）：与 KPI 同名同向，但量的是同一次重放的账。
     /// 缺省全 0 = 没接这条账的调用方；门把「全 0 对全 0」当平手（不因缺数据而放行）。
     /// </summary>

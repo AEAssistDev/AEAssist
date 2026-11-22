@@ -13,7 +13,7 @@
 | S0 定职责 | 一条要新增/修改的判据 | 「判据归属」表里恰好一行、恰好一层 | [decision-path.md](decision-path.md) |
 | S1 世界与事实 | 职业的量谱/动作/状态在模拟世界里成立 | 世界对账、探针行与时间轴字段都有测试；事实与代码对账 | [simulation-add-a-job.md](../../../docs/simulation-add-a-job.md)、[brd-facts-v1.md](../contracts/brd-facts-v1.md) |
 | S2 外部事实 | FFLogs v2 缓存 | 数据管道五组断言全绿；清单缺失项带 `reason` | [DataPipeline/AGENTS.md](../../tools/AEAssist4.CombatRoutine.DataPipeline/AGENTS.md) |
-| S3 尺子 | 场景分区 + 目标函数 + 门槛文件 | 同 seed 逐位一致；`Selection` 有可比基线 | [objective-v2.md](../contracts/objective-v2.md)、[evaluation.md](evaluation.md) |
+| S3 尺子 | 场景分区 + 目标函数 + 门槛文件 | 同 seed 逐位一致；`Selection` 有可比基线 | [objective-v3.md](../contracts/objective-v3.md)、[evaluation.md](evaluation.md) |
 | S4 训练 | 排班项与标量 | held-out `R` 中位 ≥ 1.0；报告哈希可复算 | [tuning.md](tuning.md) |
 | S5 验收 | 一次改动 | 六道门全过；等价基线逐位相同 | [verification.md](verification.md) |
 | S6 真机 | 一份 Release 构建 | 探针与裁决寄存器读数自洽 | `field-testing.md` |
@@ -101,7 +101,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 这一阶段的目标是「同一份改动，两次读数能比」。缺了它，训练只会产出无法复算的分数。
 
-- **目标函数**：`ObjectiveValue = TotalPotency / max(1, ActiveMs) × 120_000`，即每 120 秒的原始总威力；`ActiveMs` 已扣被迫空转；**没有塑形项**。聚合只按场景权重平均，不再二次折算。
+- **目标函数**：`ObjectiveValue = WeightedPotency / max(1, ActiveMs) × 120_000`，`WeightedPotency = Σ 威力 × 增伤倍率`（不含信念 / 暴击 / 直击 / DoT 速度），即每 120 秒的加权威力；`ActiveMs` 已扣被迫空转；**没有塑形项**。聚合只按场景权重平均，不再二次折算。v2 的「原始总威力」读数与之不可比（公式与差异见 [objective-v3](../contracts/objective-v3.md)，旧契约存档在 [objective-v2](../contracts/objective-v2.md)）。
 - **场景分区不可混**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（`mix5..8`，**永不参与选优**）、`Death`。`Selection` 的权重是 `2 : 1 : 1 : 1` 加 `lindwurm` 的 `1.5`。
 - **封存集一次性**：`artifacts/fflogs-heldout/heldout-*` 每一批只许被整个消费一次（那是「没见过的轴」的唯一来源）；测过一轮就作废，下一轮要按 `artifacts/fflogs-heldout/README.md` 与本文「数据集丢了怎么重建」重新取一批，同一批不许二次选优。消费记录写进 `artifacts/analysis/heldout-acceptance.md`，现值同样不落文档。
 - **判决口径是逐副本配对 Δ + 符号检验**：同副本重跑恒为 0，单副本 / 单集的 level 差只作诊断；判决看同一批 parse 上两侧逐副本 `Δ = R_cand − R_base` 的中位与符号检验（`--paired`，20 副本起，`k` 为负条数、双侧精确 `p`）。接受 = 三集合计为正且合计符号检验支持、无任一集成立地为负、机制能一句话说清，几个 bp 的真收益也收。**不再有固定 0.3% 的接受 / 拒绝线**：0.3% 低于 20 副本中位半宽（实测 0.38%–1.66%），拿它当「某集劣化」的判决线会把真收益和噪声一起挡掉；它只保留「单集 / 单副本读数不足此值时不单独下结论」的效应量下限用途（见 [tuning.md](tuning.md) 的「0.3 % 实测怎么读」）。
@@ -114,7 +114,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 # S4 策略数据：从"训模型"改成"写数据"
 
-策略面是显式数据，没有可训模型：歌轴顺序、爆发窗头之后的开关排班与绝峰箭暂缓条件落成 `SchedulePlan` 的排班项（药水时点不在排班面，由起手期望判）；PP 层数阈值、碎心箭充能保留、DoT 刷新提前量、九天偏移上限都带随时间变化的比较项，由收益算术直接算，不落成参数——参数表只留排班机制的两个容差。何时 AoE、何时刷新第二条 DoT 由已有闭式算术回答。硬规则：V1 不新增 `if` 分支，攻略含糊的参数给搜索区间，不许猜。
+策略面是显式数据，没有可训模型：歌轴顺序、爆发窗头之后的开关排班与绝峰箭暂缓条件落成 `SchedulePlan` 的排班项（药水时点不在排班面，由起手期望判）；PP 层数阈值、碎心箭充能保留、DoT 刷新提前量、九天偏移上限都带随时间变化的比较项，由收益算术直接算，不落成参数——参数表只留五个标量（三个执行面容差 + 两个默认关闭的措施面 gate）与一个可选排班项 `WindowTailDot`。何时 AoE、何时刷新第二条 DoT 由已有闭式算术回答。硬规则：V1 不新增 `if` 分支，攻略含糊的参数给搜索区间，不许猜。
 
 ```powershell
 # 单副本重放：无指挥基线臂（报告 schema scenario-v1）

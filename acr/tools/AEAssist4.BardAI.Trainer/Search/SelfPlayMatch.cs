@@ -17,7 +17,7 @@ internal sealed record GateVerdict(bool Passed, string Detail);
 ///
 /// <para>
 /// 三条门的尺子不同，是刻意的：<br/>
-/// G1 读 <c>ΔPolicyPotency</c>（原始威力，训练目标的口径）——它保证"没有变弱"；<br/>
+/// G1 读 <c>ΔPolicyPotency</c>（**原始威力**，ACT 口径；现行训练目标是加权威力 `WeightedPotency`，两者不可混）——它保证"没有变弱"；<br/>
 /// G2 读 <c>ΔPolicyDamageDealt</c>（世界结算伤害，含队伍支援窗乘区）——它让"更多技能吃爆发、
 /// 爆发对得更齐"第一次变成可观测量。只加观测，不改 <c>ObjectiveValue</c>；<br/>
 /// G3 读同一次重放的六条原则账（浪费 / DoT 裁剪 / 爆发覆盖 / 限制违反），原则是裁判，不是事后审计。

@@ -23,7 +23,7 @@ internal sealed record PriorityFidelityRow(
     double ModelExpected);
 
 /// <summary>
-/// 保真门的结果：模型总额对世界 <c>TotalExpectedDamage</c> 的相对误差，加上逐来源的账。
+/// 保真门的结果：模型加权威力对世界 <c>TotalWeightedPotency</c> 的相对误差，加上逐来源的账。
 ///
 /// <para>
 /// <see cref="RelativeError"/> 是验收判据本身（≤ 1 %），不许用"基本一致"代替；
@@ -31,11 +31,11 @@ internal sealed record PriorityFidelityRow(
 /// </para>
 /// </summary>
 internal sealed record PriorityFidelityComparison(
-    // 模型算出来的整场期望伤害。
+    // 模型算出来的整场加权威力（账本 Σ Potency × Multiplier）。
     double ModelTotal,
-    // 世界的 `TotalExpectedDamage`。
+    // 世界的 `TotalWeightedPotency`。
     double WorldTotal,
-    // (模型 − 世界) / 世界。
+    // (模型 − 世界) / 世界，口径是加权威力。
     double RelativeError,
     // 模型账的行数。
     int ModelRows,

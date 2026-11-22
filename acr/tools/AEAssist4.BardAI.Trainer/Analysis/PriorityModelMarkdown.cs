@@ -45,14 +45,143 @@ internal static class PriorityModelMarkdown
         AppendReplay(text, report);
         AppendPlan(text, report);
         AppendLimits(text, report);
+        AppendRegret(text, report);
         return text.ToString();
+    }
+
+    // 后悔值账本：只有 Gcd+Ogcd 档才记账，所以默认档渲染出来一个字节都不变。
+    private static void AppendRegret(StringBuilder text, PriorityModelReport report)
+    {
+        if (report.Rollout.Ledger.IsEmpty && (report.RolloutBeam?.Ledger.IsEmpty ?? true))
+            return;
+
+        text.Append("## 后悔值账本\n\n");
+        text.Append("逐决策点：**同一套模型在同一状态上**给「贪心选择」与「重解最优」各打一次分。");
+        text.Append("贪心的分也是模型算的（不是生产给的 `ExpectedGain`——那是另一把尺子，相减没有意义）；");
+        text.Append("`regret = 重解最优期望 − 贪心期望`，门是 `≥ −1e-06`，出现负值是 bug。\n\n");
+        text.Append("两种\"没有可比基线\"的条目不参与 regret 的均值/最大/总，只计条数：");
+        text.Append("**贪心未出手**（生产贪心这一帧选择不动，没有动作可以打分）与 ");
+        text.Append("**贪心动作不可评**（贪心出手了，但它选的动作在模型里不在候选、或模型判它当刻不合法）。");
+        text.Append("这些条目的期望写 `n/a`，绝不写 0——把\"没测到\"记成\"测得恰好相等\"等于伪造读数。\n\n");
+        text.Append("相位桶定义：`song` 取决策时刻的战歌（`WM` / `MB` / `AP` / `none`）× **相对团辅窗头的 2.5 秒槽位**");
+        text.Append("（`slot=0` 是窗头那 2.5 秒，20 秒窗 = 8 槽，`slot=8` 只装窗尾那一小段；窗外一律 `outside`）。");
+        text.Append("桶键只用整数槽号与固定字符串，不用浮点秒。\n\n");
+
+        AppendRegretLedger(text, "rollout", report.Rollout);
+        if (report.RolloutBeam is { } beam)
+            AppendRegretLedger(text, "rollout-beam", beam);
+    }
+
+    // 期望值的报告写法：不可评（NaN）写 n/a，绝不写 0——0 会被读成"测得恰好是 0"。
+    private static string ExpectedText(double value) =>
+        double.IsNaN(value) ? "n/a" : value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static void AppendRegretLedger(StringBuilder text, string label, PriorityRolloutOutcome rollout)
+    {
+        var ledger = rollout.Ledger;
+        if (ledger.IsEmpty)
+            return;
+
+        var gcd = 0;
+        foreach (var entry in ledger.Entries)
+        {
+            if (string.Equals(entry.Lane, "gcd", StringComparison.Ordinal))
+                gcd++;
+        }
+
+        text.Append(string.Create(
+            CultureInfo.InvariantCulture,
+            $"### `{label}` 档（车道 `{rollout.Lanes}`，horizon {rollout.Horizon}、续打 {rollout.BeamWidth}）\n\n"));
+        text.Append(string.Create(
+            CultureInfo.InvariantCulture,
+            $"- 决策点 {ledger.Count} 条（GCD {gcd} / oGCD {ledger.Count - gcd}；其中可评 {ledger.ScoredCount} / 不可评 {ledger.UnscoredCount}）；"
+            + $"负 regret {ledger.Negatives} 条；可评条目的总 regret {ledger.TotalRegret:0.#}；"
+            + $"前向 {rollout.Cost.Rollouts} 次 / weave 边际探针 {rollout.Cost.Probes} 次覆盖 {rollout.Cost.Decisions} 个决策点\n"));
+        text.Append(string.Create(
+            CultureInfo.InvariantCulture,
+            $"- oGCD 车道：走到重解 {rollout.OgcdDecisions} 条、重解出结果 {rollout.OgcdResolved} 条、换掉贪心 {rollout.OgcdChangedFromGreedy} 条；"
+            + $"有候选却没答 {rollout.OgcdFallbacks} 条（缺动作 {rollout.OgcdResolveMisses} / 贪心判不该织 {rollout.OgcdGreedyDeclined}）；"
+            + $"当帧只剩 1 个 weave 槽的决策点 {rollout.OgcdSingleSlots} 条\n"));
+        text.Append(string.Create(
+            CultureInfo.InvariantCulture,
+            $"- oGCD 车道**入口**就退出 {rollout.OgcdEmptyCandidates + rollout.OgcdCapacityRejections} 条"
+            + $"（候选为空 {rollout.OgcdEmptyCandidates} / 容量门拒绝 {rollout.OgcdCapacityRejections}）："
+            + $"这些帧连候选都没有，不在上面 {rollout.Cost.Decisions} 这个决策点分母里，也不入账。\n"));
+        text.Append("- 「候选为空」在默认档里恒为 0、在 `Gcd+Ogcd` 档里上万，是**口径差异不是行为变化**："
+            + "默认档的 oGCD 车道只在真正兜底时才走到这条分支，新档 oGCD 车道按帧被问，空候选逐帧计数。\n");
+        text.Append("- 「贪心判不该织」是生产自己的语义（`GreedyPolicy` 在 oGCD 车道 `Gain ≤ 0` 时不出手）："
+            + "研究路径不覆盖它，照它退出（返回 false → 宿主拿到 `NoDecision`，不提交动作）。\n");
+        text.Append("- 模型弃权（判\"这一格不如不动\"）**0 条**：oGCD 车道没有这一支（理由见「七、已知边界」），"
+            + "所以不存在\"账本说不动、执行却织了\"的条目。\n");
+        text.Append("- 桶表的「贪心未出手」数的是 `GreedyActionId == 0`（生产贪心这一帧真没出手）；"
+            + "「贪心动作不可评」数的是贪心出手了、但它的动作在模型里拿不到分——两种都不进 regret 均值。\n");
+        text.Append("- 没进账本的只有三类：候选为空、容量门拒绝（这两类是车道入口就退出，见上一条）、"
+            + "以及生产贪心判不该织／模型认不出任何候选——都没有可比的模型打分，条数按类单列。\n");
+        text.Append("- 门 `best ≥ greedy − ε` 是**自洽性检查**，不是收益上界检查：重解的候选集包含贪心的选择，"
+            + "所以只要两次打分用同一把尺子，这条门就不会因为\"重解更差\"而报错；它抓的是两把尺子混用。\n\n");
+
+        if (ledger.Negatives > 0)
+        {
+            text.Append(string.Create(
+                CultureInfo.InvariantCulture,
+                $"**NEGATIVE-REGRET**：{ledger.Negatives} 条决策点的 regret < −{PriorityRegretLedger.Tolerance:0.000000}，"
+                + $"说明贪心与重解用的不是同一把尺子（命令以非 0 退出）。\n\n"));
+        }
+
+        text.Append(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Top {Math.Min(20, ledger.ScoredCount)} 决策点（只在可评条目里排；按 regret 降序，同值按时刻、桶键、动作 id 定序）：\n\n"));
+        text.Append("| 时刻 | 类型 | 贪心 | 重解最优 | 贪心期望 | 最优期望 | regret |\n");
+        text.Append("|---|---|---|---|---:|---:|---:|\n");
+        foreach (var entry in ledger.Top(20))
+        {
+            text.Append(string.Create(
+                CultureInfo.InvariantCulture,
+                $"| {entry.AtMs / 1000d:0.0}s | {entry.Type} | "
+                + $"`{entry.GreedyKey}` | `{entry.BestKey}` | {ExpectedText(entry.GreedyExpected)} | "
+                + $"{ExpectedText(entry.BestExpected)} | {ExpectedText(entry.Regret)} |\n"));
+        }
+
+        text.Append('\n');
+        text.Append("按桶聚合（桶 = 决策类型 + 相位桶；平均/最大/总只在可评条目上算；按总 regret 降序，同值按键序）：\n\n");
+        text.Append("| 桶 | 条数 | 贪心未出手 | 贪心动作不可评 | 平均 regret | 最大 regret | 总 regret |\n");
+        text.Append("|---|---:|---:|---:|---:|---:|---:|\n");
+        foreach (var bucket in ledger.Buckets())
+        {
+            text.Append(string.Create(
+                CultureInfo.InvariantCulture,
+                $"| {bucket.Key} | {bucket.Count} | {bucket.Idle} | {bucket.Unscored} | "
+                + $"{ExpectedText(bucket.MeanRegret)} | {ExpectedText(bucket.MaxRegret)} | "
+                + $"{(bucket.ScoredCount == 0 ? "n/a" : ExpectedText(bucket.TotalRegret))} |\n"));
+        }
+
+        text.Append('\n');
     }
 
     private static void AppendRollout(StringBuilder text, PriorityModelReport report)
     {
         text.Append("## 四、receding horizon（主判据的解）\n\n");
         text.Append("每个 GCD 决策点拿**当帧真实投影状态**重解，不查冻结的表：把量谱与状态剩余搬进模型，");
-        text.Append("对当帧每个候选各走一遍前向 rollout，取模型期望伤害最大的那个；oGCD 车道退回宿主贪心。\n\n");
+        if (report.Rollout.OgcdDecisions > 0 || (report.RolloutBeam is { } probe && probe.OgcdDecisions > 0))
+        {
+            text.Append("对当帧每个候选各走一遍前向 rollout，取模型期望伤害最大的那个；oGCD 车道按同一套模型重解。\n\n");
+            text.Append(string.Create(
+                CultureInfo.InvariantCulture,
+                $"`--rollout-lanes=Gcd+Ogcd` 档：oGCD 车道也重解（含切歌），GCD 前向的每一拍再按模型边际分补 oGCD；"
+                + $"本档 oGCD 重解 {report.Rollout.OgcdDecisions} 条、重解出结果 {report.Rollout.OgcdResolved} 条"
+                + $"（换掉贪心 {report.Rollout.OgcdChangedFromGreedy} 条）、有候选却没答 {report.Rollout.OgcdFallbacks} 条"
+                + $"（缺动作 {report.Rollout.OgcdResolveMisses} / 贪心判不该织 {report.Rollout.OgcdGreedyDeclined}）；"
+                + $"车道入口就退出 {report.Rollout.OgcdEmptyCandidates + report.Rollout.OgcdCapacityRejections} 条"
+                + $"（候选为空 {report.Rollout.OgcdEmptyCandidates} / 容量拒绝 {report.Rollout.OgcdCapacityRejections}）；"
+                + $"逐决策点账本见「后悔值账本」一节。\n\n"));
+            text.Append("前向里的 weave 口径：**决策那一格用宿主当帧报的真实剩余槽数**（上限 2，与生产同值），");
+            text.Append("续打的后续拍按每拍 2 发近似。前向的 oGCD 候选只收带威力的直伤技能——");
+            text.Append("切歌与终章在截断视野里的边际分约为 0，留给 oGCD 车道的重解去评，这是本节的已知限制。\n\n");
+        }
+        else
+        {
+            text.Append("对当帧每个候选各走一遍前向 rollout，取模型期望伤害最大的那个；oGCD 车道退回宿主贪心。\n\n");
+        }
         text.Append("| 档位 | horizon | 续打 | GCD 决策 | 平均候选 | 换掉贪心 | oGCD 退回 | 期望伤害 | 增益 |\n");
         text.Append("|---|---:|---|---:|---:|---:|---:|---:|---:|\n");
         AppendRolloutRow(text, report.Rollout, report);
@@ -245,6 +374,14 @@ internal static class PriorityModelMarkdown
         text.Append("判定性单测钉住这条：满时长立刻续一次铁颚箭，边际期望伤害只有 102（100 威力直伤），一格跳伤都不多。\n");
         text.Append("- **截到 horizon 之后转为「少买 DoT」**：horizon 只有 8 个 GCD（约 20 秒），而 DoT 的价值在 45 秒，");
         text.Append("截断后模型会低估续毒，本场上毒从 12+12 掉到 3+3、跳数 333/336 掉到 169/172——这是 −8.1 % 里最大的一块。\n");
+        if (report.Rollout.OgcdDecisions > 0)
+        {
+            text.Append("- **oGCD 车道没有「不如不动」这一支**：截断视野下纯 buff/切歌的单发边际收益是 0，");
+            text.Append("模型会逐帧判出「晚点织也行」；一旦弃权，世界里那一发就整段丢了（实测增益从 −9 % 掉到 −28 %，beam 档 −48 %），");
+            text.Append("而截断的视野看不见「这一发丢了之后 20 秒以外」的代价。所以这一档只保留三种退兜底");
+            text.Append("（候选为空 / 模型缺动作 / 容量门拒绝），生产自己判「这一帧不该织」时照它退出、不覆盖。\n");
+        }
+
         text.Append("- 世界侧改动零处：只新增读数 `PolicyExpectedDamage`，`ObjectiveValue`、生产策略、三轴都不动。\n\n");
         text.Append(string.Create(
             CultureInfo.InvariantCulture,

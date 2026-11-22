@@ -19,10 +19,10 @@ public class WorldProbeBardLinesTests
     public void SongProcLineCarriesBeforeAndAfter()
     {
         var builder = WorldProbeLines.Begin(new StringBuilder(), "songProc", 1_000);
-        BardProbeLines.AppendSongProc(builder, 3_000, 2, 1, 2, 40, 45, "ea");
+        BardProbeLines.AppendSongProc(builder, 3_000, 1, 2, 1, 2, 40, 45, "ea");
 
         Assert.Equal(
-            "WORLD songProc | t=1000 | songElapsed=3000 | checkIndex=2 | repBefore=1 | repAfter=2 | soulBefore=40 | soulAfter=45 | source=ea",
+            "WORLD songProc | t=1000 | songElapsed=3000 | boundaryIndex=1 | checkIndex=2 | repBefore=1 | repAfter=2 | soulBefore=40 | soulAfter=45 | source=ea",
             builder.ToString());
     }
 
@@ -95,6 +95,44 @@ public class WorldProbeBardLinesTests
         probe.ObserveFrame(Frame(2_000, Gauge(BardSong.ArmysPaeon, repertoire: 1, soul: 0)));
 
         Assert.Contains("source=ea", Assert.Single(log.InfosMatching("WORLD songProc")));
+    }
+
+    // 相邻两个 3 秒边界的两条读数：边界号不同就是两条，`songElapsed` 取自量谱剩余时间而不是帧时刻。
+    // 真机日志里 `songElapsed=2921`（边界 0）与 `3044`（边界 1）相隔 123 ms，曾被读成同一条判定写了两遍。
+    [Fact]
+    public void ProcsInDifferentBoundariesWriteOneLineEachWithItsOwnBoundaryIndex()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+
+        probe.ObserveFrame(Frame(1_000, Gauge(BardSong.ArmysPaeon, repertoire: 0, soul: 0, remainMs: 30_500)));
+        probe.ObserveFrame(Frame(1_123, Gauge(BardSong.ArmysPaeon, repertoire: 1, soul: 5, remainMs: 30_500)));
+        probe.ObserveFrame(Frame(1_246, Gauge(BardSong.ArmysPaeon, repertoire: 2, soul: 10, remainMs: 29_500)));
+
+        var lines = log.InfosMatching("WORLD songProc");
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("songElapsed=14500", lines[0]);
+        Assert.Contains("boundaryIndex=4", lines[0]);
+        Assert.Contains("songElapsed=15500", lines[1]);
+        Assert.Contains("boundaryIndex=5", lines[1]);
+    }
+
+    // 同一个 3 秒边界里两次诗心读数 → 只写一条：`checkIndex` 是"记到第几次"，不是"看到第几次"。
+    [Fact]
+    public void ProcsInTheSameBoundaryWriteOneLine()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+
+        probe.ObserveFrame(Frame(1_000, Gauge(BardSong.ArmysPaeon, repertoire: 0, soul: 0, remainMs: 30_000)));
+        probe.ObserveFrame(Frame(1_100, Gauge(BardSong.ArmysPaeon, repertoire: 1, soul: 5, remainMs: 29_500)));
+        probe.ObserveFrame(Frame(1_200, Gauge(BardSong.ArmysPaeon, repertoire: 2, soul: 10, remainMs: 29_000)));
+
+        var line = Assert.Single(log.InfosMatching("WORLD songProc"));
+        Assert.Contains("boundaryIndex=5", line);
+        Assert.Contains("checkIndex=1", line);
     }
 
     [Fact]
@@ -228,8 +266,8 @@ public class WorldProbeBardLinesTests
         CombatRoutineServiceStubs.Action(),
         CombatRoutineServiceStubs.Aura());
 
-    private static BardGauge Gauge(BardSong song, byte repertoire, byte soul) =>
-        new(song, 30_000, repertoire, soul, BardCoda.None, BardCoda.None, BardCoda.None);
+    private static BardGauge Gauge(BardSong song, byte repertoire, byte soul, long remainMs = 30_000) =>
+        new(song, remainMs, repertoire, soul, BardCoda.None, BardCoda.None, BardCoda.None);
 
     private static CombatFrame Frame(long atMs, BardGauge? gauge, long? gcdDurationMs = null) =>
         BuildFrame(atMs, gauge is { } value ? new JobGaugePayload(JobGaugeKind.Bard, 1, value) : null, gcdDurationMs);

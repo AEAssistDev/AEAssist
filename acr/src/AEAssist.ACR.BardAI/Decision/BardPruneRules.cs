@@ -11,9 +11,10 @@ namespace AEAssist.ACR.BardAI.Decision;
 ///
 /// <para>
 /// 这里只有裁定，没有名单：恢复期锁哪三件由 <see cref="BardRecoveryController.CollectHeldBurstSwitches"/>
-/// 回答，排班覆盖时剔哪些换歌、暂缓哪一件绝峰箭、窗头未交齐前扣住哪些动作分别由
-/// <see cref="BardScheduler.CollectBlockedSongSwitches"/>、<see cref="BardScheduler.CollectHeldApex"/>、
-/// <see cref="BardScheduler.CollectHeldBurstHead"/> 回答——三处都是改造前那条手写过滤的**同一个实现**，
+/// 回答，排班覆盖时剔哪些换歌、暂缓哪一件绝峰箭、窗头未交齐前扣住哪些动作、诗心还差一层时扣住 PP
+/// 分别由 <see cref="BardScheduler.CollectBlockedSongSwitches"/>、<see cref="BardScheduler.CollectHeldApex"/>、
+/// <see cref="BardScheduler.CollectHeldBurstHead"/>、<see cref="BardScheduler.CollectHeldPitchPerfect"/> 回答
+/// ——都是改造前那条手写过滤的**同一个实现**，
 /// 本类只是把它搬到决策面的统一入口上，
 /// 于是"裁剪"这件事有唯一位置，也才可能在 <see cref="BardConstraintProfile"/> 里被整体关掉。
 /// </para>
@@ -34,6 +35,9 @@ public static class BardPruneRules
     /// <param name="ledger">裁剪 ledger。</param>
     /// <param name="safetyForced">安全层这一拍判出的强制续期动作；null = 安全层不强制。</param>
     /// <param name="exempted">因安全层强制而放行的条数（诊断：扣留给安全层让了几次路）。</param>
+    /// <param name="pitchPerfect">
+    /// PP 持层 gate 的当帧事实；默认值（0 层）在任何目标层数下都不扣，所以旧调用点行为不变。
+    /// </param>
     public static int Collect(
         BardRecoveryController? recovery,
         BardScheduler? scheduler,
@@ -42,7 +46,8 @@ public static class BardPruneRules
         long ragingCooldownMs,
         BardConstraintLedger ledger,
         BardAction? safetyForced,
-        out int exempted)
+        out int exempted,
+        PitchPerfectHoldFacts pitchPerfect = default)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         ledger.Clear();
@@ -54,6 +59,14 @@ public static class BardPruneRules
         {
             var count = recovery.CollectHeldBurstSwitches(buffer);
             written += Note(buffer[..count], BardConstraintTag.RecoveryBurstHold, ledger, safetyForced, ref exempted);
+
+            // 复活后按网格选定的第一首起唱之前，别的歌不在候选域里；第一首生效当帧解除。
+            count = recovery.CollectRecoverySongSwitches(buffer);
+            written += Note(buffer[..count], BardConstraintTag.RecoverySongHold, ledger, safetyForced, ref exempted);
+
+            // 终章判据：尾声层数不够时按住这一发 Radiant Finale，留到下一团辅窗（T3）。
+            count = recovery.CollectCodaHold(buffer);
+            written += Note(buffer[..count], BardConstraintTag.RecoveryCodaHold, ledger, safetyForced, ref exempted);
         }
 
         if (scheduler is not null)
@@ -66,6 +79,9 @@ public static class BardPruneRules
 
             count = scheduler.CollectHeldBurstHead(buffer);
             written += Note(buffer[..count], BardConstraintTag.ScheduledBurstHeadHold, ledger, safetyForced, ref exempted);
+
+            count = scheduler.CollectHeldPitchPerfect(in pitchPerfect, buffer);
+            written += Note(buffer[..count], BardConstraintTag.ScheduledPitchPerfectHold, ledger, safetyForced, ref exempted);
         }
 
         return written;

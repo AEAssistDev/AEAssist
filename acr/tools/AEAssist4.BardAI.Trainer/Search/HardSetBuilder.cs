@@ -8,7 +8,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <para>
 /// 只用 `ForceApplied` 的偏离——按目录兜底命中（`ForceApproximated`）换掉的不一定是同一个动作，
 /// 它的 Δ 不能当作"这一格值多少"的证据；`ForceMissed` 与带 error 的条直接丢。
-/// 低噪声线的点也不进 hard set：它们换掉的不是"已知难点"，只是抖动。
+/// 低于效应量下限（0.3%，历史命名 NoiseLine）的点也不进 hard set：它们换掉的不是"已知难点"，只是抖动。
 /// </para>
 /// </summary>
 internal static class HardSetBuilder

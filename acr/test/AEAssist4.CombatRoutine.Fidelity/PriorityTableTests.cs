@@ -211,11 +211,15 @@ public sealed class PriorityTableTests
     }
 
     [Fact]
-    public void TheJudgeSwitchDefaultsToExpectedAndOnlyAcceptsTwoNames()
+    public void TheJudgeSwitchIsGoneBecauseTheOnlyJudgeIsWeightedPotency()
     {
-        Assert.False(PriorityTableOptions.Parse(["search", "table"]).JudgeDamage);
-        Assert.False(PriorityTableOptions.Parse(["search", "table", "--judge=expected"]).JudgeDamage);
-        Assert.True(PriorityTableOptions.Parse(["search", "table", "--judge=damage"]).JudgeDamage);
+        // 判据只有一个：`ScenarioReplicaReading.PolicyObjectiveValue`（加权威力 / 120 s）。
+        // `--judge` 保留键名只为给出明确的迁移错误——静默忽略会让一份旧脚本以为自己在跑
+        // `damage` 判据，实际读的却是加权威力，报告里从此多出一个不存在的第二判据。
+        Assert.Throws<ArgumentException>(() =>
+            PriorityTableOptions.Parse(["search", "table", "--judge=expected"]));
+        Assert.Throws<ArgumentException>(() =>
+            PriorityTableOptions.Parse(["search", "table", "--judge=damage"]));
         Assert.Throws<ArgumentException>(() =>
             PriorityTableOptions.Parse(["search", "table", "--judge=potency"]));
     }

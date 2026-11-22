@@ -43,7 +43,8 @@
 ## 消费者
 
 - 策略：`BardPolicy` 读 `State`/`View`；支援窗口的两个字段仍在 `BardState` 上，但意图/状态特征层不在当前形状里，
-  不再进任何权重布局；生产侧没有基因组。
+  不再进任何权重布局；**生产侧没有可训权重**——策略基因组只存在于离线搜索（`search run --optimizer=discrete|cmaes` 的搜索维），
+  包内不装载任何模型。
 - 训练器：`EpisodeSuite` 的轨迹从帧侧记录；这两个字段只进诊断快照，不进权重布局。
 - 测试：`DecisionObservationTests` 钉上述投影；`PauseLinearizationTests` 钉"暂停只关新提交"。
 

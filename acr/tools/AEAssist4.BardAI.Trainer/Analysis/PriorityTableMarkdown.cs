@@ -55,13 +55,9 @@ internal static class PriorityTableMarkdown
             CultureInfo.InvariantCulture,
             $"表落 `{report.TablePath}`（SHA-256 `{report.TableHash}`，{report.Search.Table.BucketCount} 桶 / "
             + $"{report.Search.Table.EntryCount} 条目），耗时 {Elapsed(report.Elapsed)}。\n\n"));
-        var judgeSource = report.Options.JudgeDamage ? "PolicyDamageDealt" : "PolicyExpectedDamage";
-        var judgeNote = report.Options.JudgeDamage
-            ? "世界结算伤害：含队伍支援窗、增伤、暴击/直击；判据换了，生产 `ObjectiveValue` 仍是原始威力，不随之改变"
-            : "确定性期望伤害；生产 `ObjectiveValue` 是原始威力，两者都不含队伍窗";
-        text.Append(string.Create(
-            CultureInfo.InvariantCulture,
-            $"学习判据读 `{judgeSource}`（{judgeNote}）；验收再走三轴 20 副本与 G1–G4。\n\n"));
+        text.Append("学习判据读 `ScenarioReplicaReading.PolicyObjectiveValue`（每 120 秒归一的加权威力，"
+            + "与生产 `EpisodeResult.ObjectiveValue` 同一个式子）；学习与验收只有一个判据。"
+            + "世界结算伤害与期望伤害只在诊断表里并列，不参与接受/拒绝。\n\n");
         text.Append("判据只用**配对重放**的读数（两侧同集同副本同种子，差值来自策略）；");
 
         AppendVerdict(text, report);
@@ -145,20 +141,24 @@ internal static class PriorityTableMarkdown
             + "所以「提交序列变了、Δ期望恰好为 0」不是矛盾，而是这一族的常态（见「六、局限」）。\n");
         text.Append("「决策没变」与「改了但没赚」是两件事，下面分开报。\n\n");
 
-        text.Append("| dev | 基线期望伤害 | 最终期望伤害 | Δ期望 | Δ威力 | 决策改变 |\n");
+        text.Append("判据列是 `PolicyObjectiveValue`（加权威力 / 120 s）；`Δ期望` 一列是**旧口径诊断**，"
+            + "只回答「这一次改动动没动暴击/直击账」，不参与接受/拒绝。\n\n");
+        text.Append("| dev | 基线 objective | 最终 objective | Δobjective | Δ期望（诊断） | 决策改变 |\n");
         text.Append("|---|---:|---:|---:|---:|---|\n");
         for (var index = 0; index < search.Baseline.Count; index++)
         {
             var baseline = search.Baseline[index];
             var final = search.Final[index];
-            var expectedDelta = final.Reading.PolicyExpectedDamage - baseline.Reading.PolicyExpectedDamage;
-            var expectedPercent = baseline.Reading.PolicyExpectedDamage > 0
-                ? expectedDelta / baseline.Reading.PolicyExpectedDamage
+            var baseObjective = baseline.Reading.PolicyObjectiveValue;
+            var finalObjective = final.Reading.PolicyObjectiveValue;
+            var objectivePercent = baseObjective > 0
+                ? (finalObjective - baseObjective) / baseObjective
                 : double.NaN;
             text.Append(string.Create(
                 CultureInfo.InvariantCulture,
-                $"| `{baseline.Copy}` | {baseline.Reading.PolicyExpectedDamage:0.#} | {final.Reading.PolicyExpectedDamage:0.#} | "
-                + $"{Percent(expectedPercent)} | {final.Reading.PolicyPotency - baseline.Reading.PolicyPotency:+0.###;-0.###;0} | "
+                $"| `{baseline.Copy}` | {baseObjective:0.#} | {finalObjective:0.#} | "
+                + $"{Percent(objectivePercent)} | "
+                + $"{final.Reading.PolicyExpectedDamage - baseline.Reading.PolicyExpectedDamage:+0.###;-0.###;0} | "
                 + $"{(final.Reading.DecisionHash != baseline.Reading.DecisionHash ? "yes" : "no")} |\n"));
         }
 
@@ -423,7 +423,6 @@ internal static class PriorityTableMarkdown
             + $"--budget={report.Options.Budget} --max-rounds={report.Options.MaxRounds} --hot={report.Options.Hot} "
             + $"--sets={report.Options.Sets} --copies={report.Options.Copies} --landscape={report.Options.Landscape} "
             + $"--constraint-profile={report.Options.Profile} --candidate-profile={report.Options.CandidateProfile} "
-            + $"--judge={(report.Options.JudgeDamage ? "damage" : "expected")} "
             + $"--promote-depth={report.Options.PromoteDepth} --moves={(report.Options.HoldMoves ? "promote+hold" : "promote")} "
             + $"--table={report.Options.TablePath} --out={report.Options.OutputPath} --run={report.Options.Run}\n"));
         text.Append("```\n\n");

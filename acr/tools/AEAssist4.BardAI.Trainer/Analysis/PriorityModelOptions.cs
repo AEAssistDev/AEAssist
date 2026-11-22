@@ -42,6 +42,9 @@ internal sealed class PriorityModelOptions
     /// <summary>1 步前瞻不达标时，续打那一段的 beam 宽（0 = 不升档）。</summary>
     public int RolloutBeam { get; set; } = 16;
 
+    /// <summary>哪些车道参与重解：默认 <see cref="PriorityRolloutLanes.Gcd"/>（今天的读数逐位不变）。</summary>
+    public PriorityRolloutLanes RolloutLanes { get; set; } = PriorityRolloutLanes.Gcd;
+
     /// <summary>报告落盘位置。</summary>
     public string OutputPath { get; set; } = "";
 
@@ -94,6 +97,9 @@ internal sealed class PriorityModelOptions
                 case "rollout-beam":
                     options.RolloutBeam = NonNegative(Value(args, ref index, key, inline), key);
                     break;
+                case "rollout-lanes":
+                    options.RolloutLanes = Lanes(Value(args, ref index, key, inline), key);
+                    break;
                 case "out":
                 case "md":
                     options.OutputPath = Value(args, ref index, key, inline);
@@ -134,5 +140,13 @@ internal sealed class PriorityModelOptions
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 0)
             throw new ArgumentException($"--{key} must be a non-negative integer, got '{value}'.");
         return parsed;
+    }
+
+    // 车道档位：只认 `Gcd` / `Gcd+Ogcd` 两种写法。
+    private static PriorityRolloutLanes Lanes(string value, string key)
+    {
+        if (!PriorityRolloutLanesText.TryParse(value, out var lanes))
+            throw new ArgumentException($"--{key} must be 'Gcd' or 'Gcd+Ogcd', got '{value}'.");
+        return lanes;
     }
 }

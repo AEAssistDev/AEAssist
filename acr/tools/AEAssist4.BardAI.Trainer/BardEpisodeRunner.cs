@@ -9,6 +9,8 @@ using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using AEAssist.ACR.BardAI.Bard;
+using AEAssist4.JobPack.Bard;
+using AEAssist.ACR.BardAI.Policy;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -76,8 +78,54 @@ public readonly record struct EpisodeOptions(
     //
     // 存在的理由：倒计时期间的出手现在全由规划器算（`PlannerState.InCountdown` +
     // `BardPlanningKernel` 的预拉门），而那条路径只有在世界真的报倒计时时才被走到。
-    long? CountdownMs = null)
+    long? CountdownMs = null,
+    // 技能速度（`--skill-speed`，1000–1300）：null = 世界 2500ms 基准（逐位不变）。
+    // 非 null 时世界用 `SetSkillSpeed` 在 `DeclareRange` 之前改写 GCD 复唱与 DoT 速度。
+    uint? SkillSpeed = null,
+    // GCD 抖动（`--gcd-jitter-ms`）：0 = 关（逐位不变）；正数时每格在基准复唱上加 0..N 毫秒，
+    // 种子由场景名与幅度派生，不用随机时钟。
+    int GcdJitterMs = 0,
+    // 动画锁档位（`--lock-profile`）：默认档与今天的动作表逐位一致；压力档只改锁值。
+    BardLockProfileKind LockProfile = BardLockProfileKind.Default,
+    // 起手量谱（`--soul` / `--rep` / `--codas`）：0 = 今天的空量谱（逐位不变）。
+    // 三者都走世界现有的 `SetGauge`，不新增 JobPack 事实字段。
+    byte StartSoulVoice = 0,
+    byte StartRepertoire = 0,
+    byte StartCodas = 0,
+    // 显式 `--episode-ms`：true 时盖过场景自带的时长（free 今天钉死 150000ms，不传时保持旧行为）。
+    bool DurationOverride = false,
+    // 整场禁用爆发药（`--potion=off`）：false（默认）= 保持既有行为。true 时固定起手里不生成药水步，
+    // 稳态药水规则也被 gate 压住——读数是"这一场 0 瓶药"，不是"起手先把药留到下一个窗"。
+    bool SuppressPotion = false,
+    // 歌轴余量（`--song-cycle-slack`，毫秒，0–5000）：-1 = 不给（用排班表原样，默认路径逐位不变）；
+    // ≥0 = 用 `SchedulePlan.WithSongCycleSlack` 换一条歌轴（只动切点提前量，爆发窗头不动）。
+    // 存在的理由：回答"余量 0（切点与复唱就绪重合）到底亏多少"必须能在同一二进制上对拍。
+    // 读它的是 `EpisodePolicyOptions.ToPolicyOptions`（CLI 装策略那条路）。直接注入 `BardPolicy`
+    // 的调用方必须让策略自己带上同一个余量：不一致时 `Run` 直接抛（不许一个静默生效、另一个静默忽略）。
+    long SongCycleSlackMs = -1)
 {
+    /// <summary>
+    /// 这一场的"起手打几发 GCD 之后队伍开团辅"（2..4）。**策略与世界读同一份**：
+    /// 策略用它定支援窗相位与四件团辅的落拍（<see cref="BardPolicyOptions.PartyWindowStartMs"/>），
+    /// 世界用它把支援窗平移过去（<see cref="PartyPhaseShift"/>）。
+    ///
+    /// <para>
+    /// 口径：显式给了 <see cref="TargetBurstGcd"/>（训练器搜的那一维）就用它；否则从
+    /// <see cref="OpenerPlanKey"/> 推；都没有就是出厂档位（3 发 = 第 7.5 秒进窗）。
+    /// </para>
+    /// </summary>
+    public byte BurstStartGcd
+    {
+        get
+        {
+            var ordinal = TargetBurstGcd > 0
+                ? TargetBurstGcd
+                : BardOpenerExpectation.For(OpenerPlanKey).TargetBurstGcd;
+            return ordinal > 0
+                ? BardPartyWindow.ClampBurstStartGcd(ordinal)
+                : BardPartyWindow.DefaultBurstStartGcd;
+        }
+    }
 }
 
 /// <summary>
@@ -120,6 +168,12 @@ public sealed class BardEpisodeRunner
     private readonly BardControl _control;
     private readonly Action<CombatFrame> _callback;
 
+    // GCD 抖动：null = 不开（默认），`Run` 按本场 options 落地。流的状态只前进不重置，
+    // 所以同一场里每格只掷一次；跨场复用 runner 时由 `Run` 重建。
+    private GcdJitterStream? _gcdJitter;
+    private long _gcdJitterBaseMs;
+    private int _gcdJitterMaxMs;
+
     // 世界回执只用于诊断，不再喂给任何计划。
 
     // KPI 采样器：由 `Run` 按这一场的开关落地（同一个 runner 会被连跑几场），关掉或没有策略
@@ -133,6 +187,13 @@ public sealed class BardEpisodeRunner
 
     // DoT 快照追踪（采样器自己逐帧判施加/刷新帧；策略那份只在其 lane 刷新时才更新）。
     private readonly BardKpiDotSnapshotTracker _kpiDotSnapshots = new();
+
+    // 九项观测读数（M0）：每场一份，逐帧只读取数。没有策略的场次也照样记世界侧读数。
+    private EpisodeObservability _observability = new();
+    // 本场开跑时的三个只读计数基线（策略对象跨场复用，读数是差值）。
+    private int _weaveDeniedAtStart;
+    private int _songBlockAtStart;
+    private int _burstSkipAtStart;
 
     private readonly List<EpisodeTrace> _trace = new(256);
 
@@ -159,7 +220,7 @@ public sealed class BardEpisodeRunner
     private readonly List<DecisionTrace> _decisions = new(240);
 
     /// <summary>
-    /// AI 策略一场。`openerPlanKey` 非 null 时把生产起手 plan 也声明出来（与线上装配同一份数据）；
+    /// AI 策略一场。`openerPlanKey` 非 null 时声明固定起手 plan（离线对照臂；线上装配不声明）；
     /// null = 连起手也交给策略逐帧排（"AI 自己规划起手"的对照臂）。
     /// </summary>
     /// <param name="policy">这一场的策略。</param>
@@ -173,15 +234,19 @@ public sealed class BardEpisodeRunner
         BardPolicy policy,
         string? openerPlanKey = null,
         bool pullReady = true,
-        long? gcdDurationMs = null)
+        long? gcdDurationMs = null,
+        uint? skillSpeed = null,
+        BardLockProfileKind lockProfile = BardLockProfileKind.Default)
         : this(policy, null, policy.Control, pullReady, openerPlanKey,
-            gcdDurationMs: gcdDurationMs)
+            gcdDurationMs: gcdDurationMs, skillSpeed: skillSpeed, lockProfile: lockProfile)
     {
     }
 
     /// <summary>手写 ACR 一场（对照组）：同一份调度器/世界/目录，决策换成固定规则表。</summary>
-    public BardEpisodeRunner(HandwrittenBardRotation rotation, bool pullReady = true, long? gcdDurationMs = null)
-        : this(null, rotation, rotation.Control, pullReady, gcdDurationMs: gcdDurationMs)
+    public BardEpisodeRunner(HandwrittenBardRotation rotation, bool pullReady = true, long? gcdDurationMs = null,
+        uint? skillSpeed = null, BardLockProfileKind lockProfile = BardLockProfileKind.Default)
+        : this(null, rotation, rotation.Control, pullReady, gcdDurationMs: gcdDurationMs,
+            skillSpeed: skillSpeed, lockProfile: lockProfile)
     {
     }
 
@@ -227,7 +292,9 @@ public sealed class BardEpisodeRunner
         bool pullReady,
         string? openerPlanKey = null,
         Func<SimulatedCombatWorld, IRotationCallbackHost>? createRotation = null,
-        long? gcdDurationMs = null)
+        long? gcdDurationMs = null,
+        uint? skillSpeed = null,
+        BardLockProfileKind lockProfile = BardLockProfileKind.Default)
     {
         _policy = policy;
         _control = control;
@@ -236,7 +303,8 @@ public sealed class BardEpisodeRunner
         // 场景只由 ApplySettings 那三个参数描述。
         control.ClearTimedSuppression();
 
-        _world = TrainingWorld.Create(pullReady, gcdDurationMs);
+        _world = TrainingWorld.Create(
+            pullReady, gcdDurationMs, skillSpeed: skillSpeed, lockProfile: lockProfile);
         var resolved = ResolveRotation(policy, rotation, openerPlanKey, createRotation);
         _pump = new WorldFramePump(_world, resolved);
         _callback = Evaluate;
@@ -255,8 +323,14 @@ public sealed class BardEpisodeRunner
         if (createRotation is not null)
             return createRotation(_world);
         if (policy is not null)
-            return new PolicyRotationHost(
-                policy, BardAiRotationEntry.CreateOpenerPlans(), openerPlanKey);
+        {
+            // `--potion=off` 连固定序列里的药水步一起去掉：plan 执行面不经过 resolver 的药水判据，
+            // 只在 gate 上压是不够的。
+            var plans = policy.SuppressPotion
+                ? BardAiRotationEntry.CreateOpenerPlans(includePotion: false)
+                : BardAiRotationEntry.CreateOpenerPlans();
+            return new PolicyRotationHost(policy, plans, openerPlanKey);
+        }
         throw new ArgumentException("An episode needs a rotation, a rotation factory, or a policy.", nameof(rotation));
     }
 
@@ -266,6 +340,16 @@ public sealed class BardEpisodeRunner
         if (options.DurationMs <= 0 || options.StepMs <= 0 || options.EvaluationsPerStep <= 0)
             throw new ArgumentOutOfRangeException(nameof(options));
 
+        // 注入策略与 `--song-cycle-slack` 是两条互斥的路：策略的排班表已经定好了切点提前量，
+        // 选项再给一个不同的余量只会在观测层与调度层读出两个值。这里立刻炸，不静默其一。
+        if (options.SongCycleSlackMs >= 0 && _policy is not null
+            && _policy.Schedule.SongCycleSlackMs != options.SongCycleSlackMs)
+        {
+            throw new ArgumentException(
+                $"--song-cycle-slack={options.SongCycleSlackMs} but the injected policy carries " +
+                $"SongCycleSlackMs={_policy.Schedule.SongCycleSlackMs}.", nameof(options));
+        }
+
         // 采样器按这一场的开关在这里落地（不是构造函数：同一个 runner 会按不同 options 连跑几场）。
         // 手写/重放臂没有策略观测面（`_policy is null`），开了也采不到，于是保持 null；
         // 关掉时它与没有这段代码逐位相同。
@@ -273,9 +357,23 @@ public sealed class BardEpisodeRunner
         _kpiObservation = null;
         _kpiDotSnapshots.Reset();
 
+        // 观测层每场重开一份：读数是本场的差值，不能跨 episode 复用。
+        _observability = new EpisodeObservability();
+        // 切点提前量跟生效排班表走（歌轴余量会改军神那一档的提前量），读不到策略才退回默认周期。
+        _observability.Begin(
+            _policy?.Parameters.SongCutWeaveLeadMs ?? BardPolicyParameters.Default.SongCutWeaveLeadMs,
+            _policy?.Schedule.SongAxis);
+        _weaveDeniedAtStart = _policy?.WeaveBudgetRejections ?? 0;
+        _songBlockAtStart = _policy?.SongBlockCount ?? 0;
+        _burstSkipAtStart = _policy?.BurstStepSkipCount ?? 0;
+
         // 场景可以自带时间轴与时长：木桩（120 秒、无窗口）与十分钟的窗口场次必须能同代一起训。
         var schedule = scenario.Schedule ?? options.Schedule ?? FightSchedule.Free;
-        var durationMs = scenario.DurationMs ?? options.DurationMs;
+        // 显式 `--episode-ms` 只盖过"没有时间轴"的场景（free / burst-locked / dot-locked 都钉 150 秒）；
+        // 带时间轴的窗口场次仍按轴自身的长度，不传时一行都不变。
+        var durationMs = options.DurationOverride && scenario.Schedule is null
+            ? options.DurationMs
+            : scenario.DurationMs ?? options.DurationMs;
         // 训练期扰动。`PerturbSeed` 为 null（评估路径与默认训练）时下面一段一行都不执行，
         // 读数与没有这段代码逐位相同。偏移是纯值，由 (seed, 场景名) 派生，不是全局开关。
         var perturbation = options.PerturbSeed is { } perturbSeed
@@ -309,6 +407,16 @@ public sealed class BardEpisodeRunner
         // 这是一次口径简化：队友 buff 单一模型，不再按副本改写相位。
         var partySpec = SimulatedPartySpec.Default;
         var partyChanged = false;
+        // 队伍支援窗起点随"起手打几发 GCD"走：世界侧的默认是第 5 秒（2G），
+        // 第 N 发之后开窗就是 `N × 2500`，所以这里按同一个数把两段窗口一起平移
+        // （`PartyPhaseShift` 同时挪支援窗与队友爆发窗，与策略侧 `BardPolicyOptions.PartyWindowStartMs`
+        // 是**同一个换算**——两边各写一份就会一半新一半旧）。
+        var burstStartShiftMs = (options.BurstStartGcd * BardJobFacts.GcdSlotMs) - SimulatedPartySpec.Default.SupportStartMs;
+        if (burstStartShiftMs != 0)
+        {
+            partySpec = PartyPhaseShift.Apply(partySpec, burstStartShiftMs);
+            partyChanged = true;
+        }
         // 队伍相位：`--party-shift-ms` 把两段窗口一起挪，用来问"这套起手适合哪支队伍"。
         // 与扰动里的 `PartySupportStartMs` 独立（那条只挪支援窗、且只服务训练扰动）；默认 0 时不走。
         if (options.PartyShiftMs != 0)
@@ -316,25 +424,67 @@ public sealed class BardEpisodeRunner
             partySpec = PartyPhaseShift.Apply(partySpec, options.PartyShiftMs);
             partyChanged = true;
         }
+        // 场景声明的三根相位轴（`phase` 族）：GCD 基准 / 团辅支援窗起点 / DoT 节拍相位。
+        //
+        // 三条接缝与训练扰动完全同一条（`SetGcdDurationMs` / 支援窗起点 + `DeclareParty` /
+        // `SetDotTickPhase`），所以"场景钉的相位"与"训练扰动"可以叠加：GCD 的扰动余量加在
+        // 场景基准上（场景优先），两条偏移取和。默认值（null / 0 / 0）让今天每一场逐位不变——
+        // 没有扰动时 `GcdDurationMsFor(null)` 是 null、两个偏移都是 0，下面一段一行都不执行。
+        var sceneGcdMs = scenario.GcdDurationMsFor(perturbation);
+        var partyStartShiftMs = scenario.PartySupportStartShiftMs + (perturbation?.PartySupportStartMs ?? 0);
+        var dotTickPhaseMs = scenario.DotTickPhaseMs + (perturbation?.DotTickPhaseMs ?? 0);
         // 四项可接线的扰动都在世界时间还没动时装上（与其它 setup 同一时机）。
         // 第三项（提交延迟）没有接缝：`BardPolicyOptions` 不提供 decision lead，`WorldFramePump` 的
         // 100ms 步长是生产时序的一部分——`TrainingPerturbation` 照算它，但这里不应用，也不假装应用。
-        if (perturbation is { } applied)
+        // DoT 相位：世界唯一的全局 3 秒节拍（与保真度共用同一处接缝，名字已中性化为 `SetDotTickPhase`）。
+        // 有扰动时照旧每次都写（含写 0，让上一场钉过的相位不残留）；只有场景相位时不写 0。
+        if (scenario.DotTickPhaseMs != 0 || perturbation is not null)
+            _world.SetDotTickPhase(dotTickPhaseMs);
+        // GCD 基准：同一条 `SetGcdDurationMs` 接缝；场景钉了基准就以场景为准（覆盖
+        // `--skill-speed` 折算出来的值），否则沿用扰动拍出来的绝对值（null = 世界 2500ms 基准）。
+        if (sceneGcdMs is { } gcdDurationMs)
+            _world.SetGcdDurationMs(gcdDurationMs);
+        // 队友支援窗起点：只挪"队友给玩家"的那一段（±2 s），
+        // 队友自己的爆发窗（BurstStartMs）与固定 20 秒长度都不动。场景相位与扰动偏移先取和，
+        // 再进同一个钳位函数——钳位只发生一次。
+        if (partyStartShiftMs != 0)
         {
-            // DoT 相位：世界唯一的全局 3 秒节拍（与保真度共用同一处接缝，名字已中性化为 `SetDotTickPhase`）。
-            _world.SetDotTickPhase(applied.DotTickPhaseMs);
-            // GCD 余量：同一条 `SetGcdDurationMs` 接缝；不扰动时世界仍是 2500ms 基准。
-            _world.SetGcdDurationMs(applied.GcdDurationMs);
-            // 队友支援窗起点：只挪"队友给玩家"的那一段（±2 s），
-            // 队友自己的爆发窗（BurstStartMs）与固定 20 秒长度都不动。
-            if (applied.PartySupportStartMs != 0)
-            {
-                partySpec = applied.ApplyPartyWindow(partySpec);
-                partyChanged = true;
-            }
-            // 目标寿命：只改带 `despawnMs` 的目标；当前 shipped 场景都没有这类目标，返回同一个实例。
-            schedule = applied.ApplyTargetLifetime(schedule);
+            partySpec = TrainingPerturbation.ApplySupportShift(partySpec, partyStartShiftMs);
+            partyChanged = true;
         }
+        // 目标寿命：只改带 `despawnMs` 的目标；当前 shipped 场景都没有这类目标，返回同一个实例。
+        if (perturbation is { } perturbed)
+            schedule = perturbed.ApplyTargetLifetime(schedule);
+        // 起手量谱：只有显式给过其中一项才替换世界建好时那份空量谱（默认三项都是 0，
+        // 与 `TrainingWorld.Create` 的 `default(BardGauge)` 逐位相同，所以这条分支在默认路径上不执行）。
+        if (options.StartSoulVoice != 0 || options.StartRepertoire != 0 || options.StartCodas != 0)
+        {
+            // 尾声按 放浪神 / 贤者 / 军神 的顺序取前 N 个，与真机量谱的槽位语义一致。
+            var gauge = new BardGauge(
+                BardSong.None,
+                0,
+                options.StartRepertoire,
+                options.StartSoulVoice,
+                options.StartCodas >= 1 ? BardCoda.Wanderer : BardCoda.None,
+                options.StartCodas >= 2 ? BardCoda.Mage : BardCoda.None,
+                options.StartCodas >= 3 ? BardCoda.Army : BardCoda.None);
+            _world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, gauge));
+        }
+
+        // GCD 抖动：0 = 关（默认路径一行都不执行）。基准是"这一场的 GCD"——场景钉的基准优先，
+        // 其次是 `--skill-speed` 折算值，最后是世界的 2500ms；幅度照旧在每个基准上叠加，
+        // 每发 GCD 落地后才掷下一格，所以一个索引恰好对应一格。
+        _gcdJitterMaxMs = Math.Max(0, options.GcdJitterMs);
+        _gcdJitterBaseMs = scenario.GcdDurationMs
+            ?? (options.SkillSpeed is { } skillSpeedForJitter
+                ? (long)SimulatedActionTiming.GcdMsForSkillSpeed(skillSpeedForJitter)
+                : (long)SimulatedActionTiming.GcdRecastMs);
+        _gcdJitter = _gcdJitterMaxMs > 0
+            ? GcdJitterStream.For(scenario.Name, _gcdJitterMaxMs)
+            : null;
+        if (_gcdJitter is not null)
+            ArmNextGcdJitter();
+
         if (partyChanged)
             _world.DeclareParty(partySpec);
         // 运气脚本：在开跑之前、世界时间还没动的时候声明（脚本是声明，不是历史）。
@@ -440,7 +590,10 @@ public sealed class BardEpisodeRunner
     // 一帧的求值（在调度器执行之后被 `WorldFramePump` 调用）：先对提交账，再记诊断/蒸馏样本。
     private void Evaluate(CombatFrame frame)
     {
-        ObserveSubmissions();
+        var submitted = ObserveSubmissions();
+        // 观测层：调度器执行之后取这一毫秒的读数（与提交账同一时刻）。
+        var state = _policy?.CurrentPlannerState ?? default;
+        _observability.Observe(_world.MonotonicTimeMs, _world, in state, _policy is not null, submitted);
         SampleWatchWindows();
         SampleKpi(frame);
         if (_policy is null)
@@ -464,7 +617,8 @@ public sealed class BardEpisodeRunner
     }
 
     // 每次求值之后对一次提交账：`ActionRequests` 变了就说明这一发成功了。
-    private void ObserveSubmissions()
+    // 返回这一帧新落地的动作 id（没有新提交返回 null）；观测层用它把锁/切歌归到动作上。
+    private uint? ObserveSubmissions()
     {
         var requests = _world.ActionRequests;
         if (requests == _seenRequests)
@@ -472,7 +626,7 @@ public sealed class BardEpisodeRunner
             var error = _pump.Scheduler.LastResult.ErrorCode;
             if (error != ContractErrorCode.None)
                 _failures[error] = _failures.GetValueOrDefault(error) + 1;
-            return;
+            return null;
         }
         _seenRequests = requests;
         var actionId = _world.LastSuccessfulActionId;
@@ -497,7 +651,7 @@ public sealed class BardEpisodeRunner
         if (BardActions.TryFindByCanonicalId(actionId, out var used) && _scenario.IsBlocked(used))
             _violations++;
         if (!isGcd)
-            return;
+            return actionId;
 
         // 漏拍只算自愿的：这一格里被时间轴按住（上天/锁行动）的时长要先扣掉。不扣的话
         // "Boss 上天 10 秒"会记成 4 次漏拍、罚在策略身上——而那不是它能选的。
@@ -514,6 +668,17 @@ public sealed class BardEpisodeRunner
         _forcedIdleAtLastGcd = _world.ForcedIdleMs;
         if (_gcdTimes.Count < GcdCapacity)
             _gcdTimes.Add(atMs);
+        // 这一发的复唱已经在落地时按上一格定好；现在掷下一格的增量。
+        ArmNextGcdJitter();
+        return actionId;
+    }
+
+    // 给下一发 GCD 落地复唱：基准 + 0..N 的确定性抖动。未开抖动时是空操作。
+    private void ArmNextGcdJitter()
+    {
+        if (_gcdJitter is null)
+            return;
+        _world.SetGcdDurationMs(_gcdJitterBaseMs + _gcdJitter.Next());
     }
 
     // 观察窗只在 `Run` 里落地一次。起点 ≤ 当前时刻（正常是 0）的窗立刻拍下开跑前的值：
@@ -739,7 +904,9 @@ public sealed class BardEpisodeRunner
             TotalPotency = (float)_world.TotalPotency,
             DirectPotency = (float)_world.DirectPotency,
             DotPotency = (float)_world.DotPotency,
-            AdjustedPotency = (float)_world.TotalAdjustedPotency,
+            WeightedPotency = (float)_world.TotalWeightedPotency,
+            WeightedDirectPotency = (float)_world.WeightedDirectPotency,
+            WeightedDotPotency = (float)_world.WeightedDotPotency,
             DamageDealt = _world.TotalDamageDealt,
             ExpectedDamage = _world.TotalExpectedDamage,
             PartyDamage = _world.PartyDamage,
@@ -776,6 +943,11 @@ public sealed class BardEpisodeRunner
             ActionCoverage = kpiSamples is null
                 ? []
                 : BardActionCoverageCalculator.Compute(kpiSamples, castCounts, activeMs, IsSingleTarget(kpiSamples)),
+            // 九项观测读数：计数器读本场差值（策略对象跨场复用，累计值不能直接当读数）。
+            Observability = _observability.Build(
+                (_policy?.WeaveBudgetRejections ?? 0) - _weaveDeniedAtStart,
+                (_policy?.SongBlockCount ?? 0) - _songBlockAtStart,
+                (_policy?.BurstStepSkipCount ?? 0) - _burstSkipAtStart),
         };
     }
 

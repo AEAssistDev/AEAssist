@@ -18,8 +18,11 @@ namespace AEAssist4.Simulation;
 //   项目禁止随机数，所以"掷骰子"换成累加器节拍：每次伤害事件把发动率加进累加器，满 1 就触发、
 //   减 1。长期频率精确等于发动率，序列确定可复现（发动率 25% 就是每 4 次一发，50% 就是隔一发）。
 //
-// 两份账分开记，因为它们是不同的问题：
-//   * 威力（`TotalPotency` 与两张分表）是"这段推演的输出量"，与真机 ACT 的 potency 口径对齐；
+// 三份账分开记，因为它们是不同的问题：
+//   * 加权威力（`TotalWeightedPotency` 与直伤/DoT 两张分表）是训练判据：每次结算的威力乘上本次
+//     增伤倍率，不含信念/暴击/直击/DoT 速度（`docs/contracts/objective-v3.md`）；
+//   * 原始威力（`TotalPotency` 与 `PotencyByAction`/`PotencyByStatus`）是"这段推演的输出量"，
+//     与真机 ACT 的 potency 口径对齐，只做对照与诊断，不进评分；
 //   * 伤害（`TotalDamageDealt`）是乘完增伤/信念/暴击/直击之后的数。
 //
 // 伤害不扣 HP——扣 HP 会让木桩在推演中途死掉，把 `--combat-run` 的计数基线变成"这次伤害够不够高"。
@@ -46,10 +49,27 @@ public sealed partial class SimulatedCombatWorld
     public double DotPotency { get; private set; }
 
     /// <summary>
+    /// 整场累计**加权威力**：每次伤害结算按 `本次威力 × 本次增伤倍率` 累加——直伤取结算当帧的
+    /// `DamageMultiplierFor`，DoT 每跳取施加那一刻锁定的 `SnapshotMultiplier`。它是训练判据
+    /// （`ObjectiveValue`）唯一的分子：含增伤，不含信念/暴击/直击/DoT 速度。
+    /// </summary>
+    public double TotalWeightedPotency { get; private set; }
+
+    /// <summary>累计直伤加权威力（动作每一段各记一次；含增伤，不含信念/暴击/直击）。</summary>
+    public double WeightedDirectPotency { get; private set; }
+
+    /// <summary>
+    /// 累计 DoT 加权威力（每跳各记一次，含刷新前后；倍率是施加那一刻的快照，含增伤，
+    /// 不含信念/暴击/直击/DoT 速度）。
+    /// </summary>
+    public double WeightedDotPotency { get; private set; }
+
+    /// <summary>
     /// 落进队友支援窗口的原始威力（诊断账，只进报告）：`TotalPotency` 里有多少点是在
     /// `PartySupportActive` 成立时打出去的。它回答"这套计划有没有把高威力技能留到窗口里"，
     /// 而不改 `TotalPotency`/`DirectPotency`/`DotPotency` 任何一个——那三本是"不含增伤"的
-    /// 威力口径，FFLogs 对照（`docs/contracts/objective-v2.md`）靠的正是它们不被 +15% 污染。
+    /// 原始口径，只服务 ACT/FFLogs 对照与诊断；判据读的是 `TotalWeightedPotency`
+    /// （`docs/contracts/objective-v3.md`）。
     /// </summary>
     public double PotencyInSupportWindow { get; private set; }
 
@@ -329,6 +349,9 @@ public sealed partial class SimulatedCombatWorld
 
         DamageEvents++;
         TotalPotency += potency;
+        // 加权威力：本次威力 × 本次增伤倍率（直伤是当帧的 `DamageMultiplierFor`，DoT 是施加时的快照）。
+        // 训练判据只认这一本；信念/暴击/直击/DoT 速度都不进它（`docs/contracts/objective-v3.md`）。
+        TotalWeightedPotency += potency * multiplier;
         // 复活后 30 秒恢复窗里的原始威力（与 `TotalPotency` 同口径；DoT 每跳也走这个入口）。
         if (InRecoveryWindow(_clock.ElapsedMs))
             PostResurrectionPotency += potency;
@@ -340,11 +363,13 @@ public sealed partial class SimulatedCombatWorld
         if (isDot)
         {
             DotPotency += potency;
+            WeightedDotPotency += potency * multiplier;
             _potencyByStatus[sourceId] = _potencyByStatus.GetValueOrDefault(sourceId) + potency;
         }
         else
         {
             DirectPotency += potency;
+            WeightedDirectPotency += potency * multiplier;
             _potencyByAction[sourceId] = _potencyByAction.GetValueOrDefault(sourceId) + potency;
         }
 
@@ -408,6 +433,9 @@ public sealed partial class SimulatedCombatWorld
         TotalPotency = 0;
         DirectPotency = 0;
         DotPotency = 0;
+        TotalWeightedPotency = 0;
+        WeightedDirectPotency = 0;
+        WeightedDotPotency = 0;
         TotalAdjustedPotency = 0;
         TotalExpectedDamage = 0;
         DamageEvents = 0;

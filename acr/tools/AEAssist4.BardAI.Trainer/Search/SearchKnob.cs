@@ -43,6 +43,18 @@ internal enum SearchKnob
     /// <summary>窗头纷乱箭的槽位序号。</summary>
     BurstHeadOffsetBarrage,
 
+    /// <summary>窗头猛者落在该 GCD 的第几个织入格（0 = 第一格，1 = 第二格）。</summary>
+    WeaveSlotRaging,
+
+    /// <summary>窗头战斗之声落在该 GCD 的第几个织入格。</summary>
+    WeaveSlotBattleVoice,
+
+    /// <summary>窗头光明神落在该 GCD 的第几个织入格。</summary>
+    WeaveSlotRadiantFinale,
+
+    /// <summary>窗头纷乱箭落在该 GCD 的第几个织入格。</summary>
+    WeaveSlotBarrage,
+
     /// <summary>绝峰箭暂缓：猛者剩余至少多少毫秒。</summary>
     ApexRagingRemainingMs,
 
@@ -85,6 +97,10 @@ internal static class SearchKnobs
         SearchKnob.BurstHeadOffsetBattleVoice,
         SearchKnob.BurstHeadOffsetRadiantFinale,
         SearchKnob.BurstHeadOffsetBarrage,
+        SearchKnob.WeaveSlotRaging,
+        SearchKnob.WeaveSlotBattleVoice,
+        SearchKnob.WeaveSlotRadiantFinale,
+        SearchKnob.WeaveSlotBarrage,
         SearchKnob.ApexRagingRemainingMs,
         SearchKnob.ApexRagingCooldownMs,
     ];
@@ -101,6 +117,10 @@ internal static class SearchKnobs
         SearchKnob.BurstHeadOffsetBattleVoice => "burst-head-offset-battle-voice",
         SearchKnob.BurstHeadOffsetRadiantFinale => "burst-head-offset-radiant-finale",
         SearchKnob.BurstHeadOffsetBarrage => "burst-head-offset-barrage",
+        SearchKnob.WeaveSlotRaging => "weave-slot-raging",
+        SearchKnob.WeaveSlotBattleVoice => "weave-slot-battle-voice",
+        SearchKnob.WeaveSlotRadiantFinale => "weave-slot-radiant-finale",
+        SearchKnob.WeaveSlotBarrage => "weave-slot-barrage",
         SearchKnob.ApexRagingRemainingMs => "apex-raging-remaining-ms",
         SearchKnob.ApexRagingCooldownMs => "apex-raging-cooldown-ms",
         _ => throw new ArgumentOutOfRangeException(nameof(knob), knob, "unknown search knob."),
@@ -136,6 +156,11 @@ internal static class SearchKnobs
             or SearchKnob.BurstHeadOffsetBattleVoice
             or SearchKnob.BurstHeadOffsetRadiantFinale
             or SearchKnob.BurstHeadOffsetBarrage => (0, 3),
+        // 织入格：一个 GCD 只有两格（`BardResolver.MaxWeavesPerCycle` = 2），所以只到 1。
+        SearchKnob.WeaveSlotRaging
+            or SearchKnob.WeaveSlotBattleVoice
+            or SearchKnob.WeaveSlotRadiantFinale
+            or SearchKnob.WeaveSlotBarrage => (0, 1),
         // 绝峰箭两个门槛都写成时间；超过 30 秒就不是"暂缓一发"而是"整窗不打"。
         SearchKnob.ApexRagingRemainingMs or SearchKnob.ApexRagingCooldownMs => (0, 30_000),
         _ => throw new ArgumentOutOfRangeException(nameof(knob), knob, "unknown search knob."),

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Policy;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 
@@ -127,13 +127,13 @@ public sealed class BardResponseStoreTests
             [
                 new BardResponseSongStep("wanderers-minuet", cutLeadMs),
                 new BardResponseSongStep("mages-ballad", 2_000),
-                new BardResponseSongStep("armys-paeon", 11_000)
+                new BardResponseSongStep("armys-paeon", 9_500)
             ],
             [
                 new BardResponseBurstHeadStep(headAction, 0, null),
                 new BardResponseBurstHeadStep("battle-voice", 1, null),
                 new BardResponseBurstHeadStep("radiant-finale", 1, null),
-                new BardResponseBurstHeadStep("barrage", 2, null)
+                new BardResponseBurstHeadStep("barrage", 3, null)
             ],
             new BardResponseApexHold(8_000, 12_000),
             [3_560],

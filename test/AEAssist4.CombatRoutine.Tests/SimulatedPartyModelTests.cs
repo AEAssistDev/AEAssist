@@ -136,8 +136,8 @@ public class SimulatedPartyModelTests
         Assert.Equal(125_000L, world.CombatElapsedMs);
     }
 
-    // 直伤走 `DamageMultiplierFor`：窗口内 ×1.15，窗口外原样。威力账两边逐位相同——
-    // `TotalPotency` 是原始威力口径（FFLogs 对照靠它），+15% 只许出现在伤害账里。
+    // 直伤走 `DamageMultiplierFor`：窗口内 ×1.15，窗口外原样。原始威力账两边逐位相同
+    //（`TotalPotency` 是 ACT/FFLogs 对照口径），加权威力账才把 +15% 记进去——判据读的是后者。
     [Fact]
     public void TheSupportWindowMultipliesDirectDamageButNotThePotencyLedger()
     {
@@ -156,6 +156,9 @@ public class SimulatedPartyModelTests
 
         Assert.Equal(100d, outside.TotalPotency);
         Assert.Equal(100d, inside.TotalPotency);
+        Assert.Equal(100d, outside.TotalWeightedPotency);
+        Assert.Equal(115d, inside.TotalWeightedPotency, 4);
+        Assert.Equal(1.15, inside.TotalWeightedPotency / outside.TotalWeightedPotency, 6);
     }
 
     // DoT 的倍率在施加那一刻锁进快照（`StatusRuntime.SnapshotMultiplier`），所以窗口里铺的
@@ -179,9 +182,12 @@ public class SimulatedPartyModelTests
         Assert.Equal(60L, outside.TotalDamageDealt);     // 3 × 20
         Assert.Equal(1.15, (double)inside.TotalDamageDealt / outside.TotalDamageDealt, 6);
 
-        // 窗口内的原始威力只进诊断账，不进威力账。
+        // 窗口内的原始威力只进诊断账，不进原始威力账；加权威力账才是 1.15 倍。
         Assert.Equal(60d, inside.PotencyInSupportWindow);
         Assert.Equal(0d, outside.PotencyInSupportWindow);
+        Assert.Equal(69d, inside.WeightedDotPotency, 4);
+        Assert.Equal(60d, outside.WeightedDotPotency, 4);
+        Assert.Equal(1.15, inside.WeightedDotPotency / outside.WeightedDotPotency, 6);
     }
 
     // 锚点是战斗开始，不是世界时间：15 秒倒计时里 `InCombat` 为 false，那段时间一点都不该算。
@@ -231,6 +237,7 @@ public class SimulatedPartyModelTests
 
         Assert.Equal(0L, world.CombatElapsedMs);
         Assert.Equal(0d, world.PotencyInSupportWindow);
+        Assert.Equal(0d, world.TotalWeightedPotency);
         Assert.False(world.PartySupportActive);
     }
 
@@ -263,6 +270,7 @@ public class SimulatedPartyModelTests
         Assert.True(first.PotencyInSupportWindow > 0);
         Assert.Equal(first.TotalDamageDealt, second.TotalDamageDealt);
         Assert.Equal(first.TotalPotency, second.TotalPotency);
+        Assert.Equal(first.TotalWeightedPotency, second.TotalWeightedPotency);
         Assert.Equal(first.CombatElapsedMs, second.CombatElapsedMs);
         Assert.Equal(first.PotencyInSupportWindow, second.PotencyInSupportWindow);
     }

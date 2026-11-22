@@ -61,7 +61,8 @@ public sealed class BardSessionMemory
 
     /// <summary>
     /// 爆发窗的起点（`ElapsedMs` 时钟；`null` = 此刻没有爆发窗）：`ClassifyBurstPhase` 判"刚开窗 5 秒内"，
-    /// `EnterDeath` 用它换算死前窗起点。由 `TrackBurstWindow` 维护，死亡/复活边沿当帧由策略归零。
+    /// `EnterDeath` 用它换算死前窗起点。由 `TrackBurstWindow` 维护；**死亡期间冻结**（调用方跳过跟踪），
+    /// 复活后仍沿用死前的窗起点，直到 buff 自然消失（窗关）或进入下一窗。
     /// </summary>
     public long? BurstWindowStartMs { get; internal set; }
 

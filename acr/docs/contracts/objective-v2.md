@@ -1,5 +1,8 @@
 # 训练目标契约（objective v2）
 
+> **已被 v3 取代**：当前训练判据是每 120 秒的加权威力，见 [objective-v3.md](objective-v3.md)。
+> 本文保留为历史契约——v2 的读数、基线与 `--fail-below` 门限不可与 v3 互比。
+
 训练器的目标、场景形状、选择集、队友支援窗口、观测布局与 mask 政策。实现位置：训练器
 `EpisodeResult`（目标）、`EpisodeSuite.Aggregate`（聚合）、`test/AEAssist4.Simulation`（战斗世界与队伍账）、
 `src/AEAssist.ACR.BardAI/Decision`（观测与 mask）。
@@ -36,12 +39,12 @@ aggregate = Σ weight_i × ObjectiveValue_i / Σ weight_i
 
 | 维度 | 取值 | 来源 |
 |---|---|---|
-| 起手 | `none` / `prepull` / `3g100` / … | `--opener=`，`BardAiRotationEntry.CreateOpenerPlans()` |
+| 起手 | `none`（默认，= 生产不声明 plan）/ `2g100` / `3g100` / `4g100`（离线对照臂） | `--opener=`，`BardAiRotationEntry.CreateOpenerPlans()` |
 | 跑道 | `pull`（开打那一拍 GCD 就绪）/ `rolling`（GCD 刚打出去） | `--runway=`，`TrainingWorld.Create` |
 | 时间轴 | `free` / `mixN` / `lindwurm`（+`killScale`） | `--schedule=`，`FightSchedules.Resolve` |
 | 时长 | 时间轴长度 × killScale，未声明则 `--episode-ms` | `FightSchedules.DurationFor` |
 
-生产口径 = `--opener=3g100 --runway=pull`。**训练器与 `--ai-run` 的跑道不同**
+生产口径 = **不声明起手 plan**（`--opener=none`）+ `--runway=pull`；`--opener=3g100` 只是离线对照臂（同一棵树上 selection 比默认低 287.89），**不是生产同款**。**训练器与 `--ai-run` 的跑道不同**
 （`--ai-run` 的自由阶段铺"战斗中途"），两边读数不逐位相同，别拿一边核另一边。
 
 ## 3. 选择集（哪份权重算"这一代最好"）
@@ -82,7 +85,7 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 | 锚点 | **战斗开始**（世界累计的 `CombatElapsedMs`，只在 `InCombat` 时累加） | `SimulatedCombatWorld.Time.cs` |
 
 - **作用面**：玩家自己的伤害（直伤 + DoT 快照），经 `DamageMultiplierFor`
-  （`SimulatedCombatWorld.Damage.cs:139`）乘进去。**不乘队友伤害**（`PartyDamageMultiplier`
+  （`SimulatedCombatWorld.Damage.cs:163`）乘进去。**不乘队友伤害**（`PartyDamageMultiplier`
   一个字不动）——否则同一份 15% 会被算两次（一次自己的伤害、一次队友的增量）。
 - **不进威力账**：`TotalPotency` 是"不含增伤"的原始威力，所以 FFLogs 对照（§6）不被污染。
 - **锚战斗开始**：真机的 15 秒倒计时里 `InCombat` 为 false，窗口只在战斗开始后累计，
@@ -95,7 +98,7 @@ free + burst-locked + dot-locked + banned + lindwurm(killScale 1.00)
 
 ### 布局
 
-生产与训练都没有基因组：`BardPolicy` 只收结构性的 `BardPolicyOptions`；决策层没有位策略，策略出口是包外的 `IPolicyProvider`。
+生产与训练都没有基因组：`BardPolicy` 只收结构性的 `BardPolicyOptions`；决策层没有位策略，策略出口是包外的 `IPolicyProvider`。**（v3 起训练器侧有 `Genome/StrategyGenome.cs`：31 维声明、15 维可搜，但它只是离线搜索维，生产包仍不装载任何模型——这一句对生产仍然成立。）**
 388 维旧布局（`PolicyLayout`）与十维 `BardTuning` 的解码路径都不在代码中（X1）：
 `ModeState` / `ActionFeature` / `Hold` 等偏移不是契约。
 

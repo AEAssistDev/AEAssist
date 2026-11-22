@@ -28,7 +28,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </summary>
 internal sealed class DeviationExperiment
 {
-    // 仓库噪声线：正 delta 超过这个百分比才算「显著」；与判定规则共用同一常量。
+    // 仓库效应量下限（0.3%）：正 delta 超过这个百分比才算「单点读数够大」；与判定规则共用同一常量。
+    // 名字里的 Noise 是历史命名，它不是判决线。
     private const double NoiseLinePercent = DeviationRules.NoiseLinePercent;
 
     private readonly DeviationOptions _options;

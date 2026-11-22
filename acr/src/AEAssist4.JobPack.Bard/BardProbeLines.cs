@@ -22,11 +22,15 @@ public static class BardProbeLines
     public static string SoulSource(bool repertoireChanged, bool gcdUseSinceLastFrame) =>
         repertoireChanged ? "proc" : gcdUseSinceLastFrame ? "gcd" : "trait";
 
-    // 一次诗心判定的前后读数。`checkIndex` 从**这首歌唱起**算 1，切歌归零；`songElapsed` 是探针第一次
-    // 看到这首歌到现在的毫秒数（不是游戏给的剩余，探针算不了真机上的绝对起点）。
+    // 一次诗心判定的前后读数。`checkIndex` 从**这首歌唱起**算 1，切歌归零，它是"这条探针记到第几次诗心"
+    // 的计数器，不是边界号；`boundaryIndex` 才是这首歌第几个 3 秒窗（0 起）；`songElapsed` 与
+    // `boundaryIndex` 用同一个时钟——量谱写着的剩余时间（`45 秒 − songRemain`），不是探针的帧时刻。
+    // 三者分开写的原因见 `BardProbeTracker.EmitSongProc`：日志里"相隔 123ms 的两条 songProc"
+    // 曾经被读成同一条判定写了两遍，实际是相邻两个边界。
     public static void AppendSongProc(
         StringBuilder builder,
         long songElapsedMs,
+        int boundaryIndex,
         int checkIndex,
         byte repBefore,
         byte repAfter,
@@ -35,6 +39,7 @@ public static class BardProbeLines
         string source)
     {
         JobProbeLines.Field(builder, "songElapsed", songElapsedMs);
+        JobProbeLines.Field(builder, "boundaryIndex", boundaryIndex);
         JobProbeLines.Field(builder, "checkIndex", checkIndex);
         JobProbeLines.Field(builder, "repBefore", repBefore);
         JobProbeLines.Field(builder, "repAfter", repAfter);

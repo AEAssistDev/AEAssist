@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -85,6 +85,74 @@ internal sealed class DeathRecoveryCell
 
     /// <summary>恢复完成时歌是否按循环被推迟（死在军神后等爆发窗唱放浪神）。</summary>
     internal bool SongDeferred { get; init; }
+
+    /// <summary>
+    /// 这次恢复被迫的无歌毫秒：合法集为空时是复活边到最早一首就绪，否则是第一首唱完到下一首
+    /// 能唱之间必须干等的那一段。只作诊断，不进任何门。
+    /// </summary>
+    internal long SongHoleMs { get; init; }
+
+    /// <summary>WM 实际落地与团辅窗网格目标的差（毫秒，可负）；null = 还没量到（没死/还没唱 WM）。</summary>
+    internal long? WmAlignErrMs { get; init; }
+
+    /// <summary>
+    /// DoT 停摆毫秒：**活着且当前目标可选中**、但两条 DoT 至少缺一条的累计时长。
+    /// 复活后的补 DoT 慢在哪一格，读这一列；口径与折帧在 <see cref="DeathRecoveryDotDowntime"/>。
+    /// 只作诊断，不进任何门。
+    /// </summary>
+    internal long DotDowntimeMs { get; init; }
+
+    /// <summary>本次补交的爆发开关实际与本窗重叠的秒数（诊断，不进任何门）。</summary>
+    internal double BurstOverlapS { get; init; }
+
+    /// <summary>终章判据读到的尾声层数（0..3）；-1 = 这次恢复里 RF 没亮过。只作诊断。</summary>
+    internal int CodaAtRf { get; init; }
+
+    /// <summary>终章判据是否按住了那一发 Radiant Finale（true = 这一格是"不交"那一侧）。</summary>
+    internal bool CodaHeldAtRf { get; init; }
+
+    /// <summary>
+    /// 那一发 Radiant Finale 真正落地时的尾声层数（0..3）；-1 = 没量到。
+    /// 三档分布读这一列，判据本身读 <see cref="CodaAtRf"/>（判决那一帧的层数）。
+    /// </summary>
+    internal int CodaAtCast { get; init; }
+
+    /// <summary>
+    /// 复活当帧正在唱的那首还剩多久（毫秒；0 = 复活时没歌在唱，不存在"维持"）。
+    /// 只作诊断：非 0 表示这一格走了 T1 的"维持当前歌"分支。
+    /// </summary>
+    internal long KeptSongMs { get; init; }
+
+    /// <summary>
+    /// 摆位把第一首推迟了多久起唱（毫秒，0 = 复活当帧就唱）。只作诊断：非 0 表示这一格的
+    /// 被迫空档被挪到了第一首开口之前（覆盖总秒数不变，见 <see cref="BardRecoverySongPlan.StartDelayMs"/>）。
+    /// </summary>
+    internal long SongDelayMs { get; init; }
+
+    /// <summary>
+    /// 同一 boss 轴、同一目标数、同一长度、同一运气脚本的**无死亡孪生**目标值
+    /// （`EpisodeResult.ObjectiveValue`）；null = 孪生没跑起来（见 <see cref="Untested"/>）。
+    /// </summary>
+    internal double? TwinObjective { get; init; }
+
+    /// <summary>
+    /// `孪生目标值 − 这一格目标值`（正值 = 死亡造成的净损失，诊断，不进任何门）。
+    /// null 时这一格标 UNTESTED，且不进 `loss mean` / `loss worst`。
+    /// </summary>
+    internal double? LossVsTwin { get; init; }
+
+    /// <summary>孪生跑不起来的原因（ASCII）；null = 这一格有 <see cref="LossVsTwin"/>。</summary>
+    internal string? Untested { get; init; }
+
+    /// <summary>这一格的目标值（`EpisodeResult.ObjectiveValue`，与孪生同口径）。</summary>
+    internal double Objective { get; init; }
+
+    /// <summary>孪生读数是否可用（= 有 `lossVsTwin`，可以进任何汇总）。</summary>
+    internal bool HasLoss => LossVsTwin is not null;
+
+    /// <summary>WM 是否落在网格 ±1 GCD 内（= 这一窗对齐成立）；null = 还没量到。</summary>
+    internal bool? WmAligned =>
+        WmAlignErrMs is { } error ? Math.Abs(error) <= BardRecoverySongPlan.AlignToleranceMs : null;
 
     /// <summary>那几发的时刻与动作 key（`12345ms:raging-strikes`），失败格的自解释读数。</summary>
     internal IReadOnlyList<string> ReopenedActions { get; init; } = [];

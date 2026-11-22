@@ -46,12 +46,12 @@ public static class EpisodeSuite
         var chosen = policy ?? BardPolicy.Create(options.Episode.ToPolicyOptions());
         // 扰动的 GCD 余量在建世界之前就要落地（rolling 跑道会按这个值铺第一发 GCD 的复唱）；
         // `BardEpisodeRunner.Run` 再用同一个纯函数补齐 DoT 相位 / 队友窗 / 目标寿命。
-        // 不开扰动时这里是 null，一行都不走。
+        // 不开扰动时这里是 null，一行都不走；场景钉了 GCD 基准时场景优先，扰动的余量叠在它上面。
         var perturbation = options.Episode.PerturbSeed is { } perturbSeed
             ? TrainingPerturbation.For(perturbSeed, scenario)
             : (TrainingPerturbation?)null;
         var episode = new BardEpisodeRunner(chosen, options.Episode.OpenerPlanKey, options.Episode.PullReady,
-                gcdDurationMs: perturbation?.GcdDurationMs)
+                gcdDurationMs: scenario.GcdDurationMsFor(perturbation))
             .Run(options.Episode, scenario);
 
         var result = new EpisodeSuiteResult(options, scenario, episode);
@@ -98,7 +98,7 @@ public static class EpisodeSuite
     /// <summary>
     /// 场次族的聚合分：`Σ weight_i × objective_i / Σ weight_i`。
     ///
-    /// <see cref="EpisodeResult.ObjectiveValue"/> 本身已经是「每 120 秒的原始总威力」（改造方案
+    /// <see cref="EpisodeResult.ObjectiveValue"/> 本身已经是「每 120 秒的加权威力」（改造方案
     /// 北极星），这里只按场景权重加权平均，**不再乘 (120000 / duration)**——否则会把一个
     /// 已经是率的量再归一一次。这是唯一实现（每代 fitness 与固定选择集共用同一个函数）。
     /// </summary>

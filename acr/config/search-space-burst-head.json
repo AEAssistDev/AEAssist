@@ -1,0 +1,28 @@
+// 离散优化器（`search run --optimizer=discrete`）的团辅搜索面：
+// 8 个团辅维给显式取值表（4 个 GCD 偏移 [0,1,2,3] × 4 个织入槽 [0,1] = 4^4 × 2^4 = 4096 格点），
+// 其余 7 个标量各钉一个生效单值（-ranges.json 里那 7 行必须是同一组值）。
+//
+// 不要把这份给 --optimizer=cmaes：这 8 维在这里全被判成离散 / 钉死维，连续维会变成 0，
+// StrategyGenomeSpace 直接抛 ArgumentException；连续搜索用 search-space-burst-head-ranges.json。
+// 两份 space 定义的搜索面不同（维数、格点数、起跑点都不同），用不同 space 的两跑不能直接比较 best。
+{
+  "schema": "bard-search-space-v1",
+  "maxRounds": 1,
+  "knobs": [
+    { "knob": "burst-head-offset-raging", "values": [0, 1, 2, 3] },
+    { "knob": "burst-head-offset-battle-voice", "values": [0, 1, 2, 3] },
+    { "knob": "burst-head-offset-radiant-finale", "values": [0, 1, 2, 3] },
+    { "knob": "burst-head-offset-barrage", "values": [0, 1, 2, 3] },
+    { "knob": "weave-slot-raging", "values": [0, 1] },
+    { "knob": "weave-slot-battle-voice", "values": [0, 1] },
+    { "knob": "weave-slot-radiant-finale", "values": [0, 1] },
+    { "knob": "weave-slot-barrage", "values": [0, 1] },
+    { "knob": "song-cut-lead-first-ms", "values": [2000] },
+    { "knob": "song-cut-lead-second-ms", "values": [2000] },
+    { "knob": "song-cut-lead-third-ms", "values": [9500] },
+    { "knob": "song-cut-weave-lead-ms", "values": [800] },
+    { "knob": "burst-step-skip-grace-ms", "values": [5000] },
+    { "knob": "apex-raging-remaining-ms", "values": [8000] },
+    { "knob": "apex-raging-cooldown-ms", "values": [12000] }
+  ]
+}

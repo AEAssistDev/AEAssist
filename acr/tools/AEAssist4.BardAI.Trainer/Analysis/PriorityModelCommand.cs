@@ -9,10 +9,12 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 ///
 /// <para>
 /// 用法：<c>analyze priority-model --allow-research [--set=reference-101] [--rank=1] [--landscape=auto]
-/// [--beam=32] [--epoch-ms=0] [--step-ms=0] [--out=artifacts/analysis/priority-model.md]</c>。
+/// [--beam=32] [--epoch-ms=0] [--step-ms=0] [--horizon=8] [--rollout-beam=16]
+/// [--rollout-lanes=Gcd|Gcd+Ogcd] [--out=artifacts/analysis/priority-model.md]</c>。
 /// </para>
 /// <para>
-/// 退出码：参数错误 / 缺 facts / 数据缺失 / 基线或计划回放失败 → 2；读数写完 → 0。
+/// 退出码：参数错误 / 缺 facts / 数据缺失 / 基线或计划回放失败 → 2；读数写完 → 0；
+/// 读数写完但后悔值账本出现负 regret（两把尺子不是同一把）→ 3。
 /// </para>
 /// </summary>
 internal static class PriorityModelCommand
@@ -77,6 +79,14 @@ internal static class PriorityModelCommand
             return 2;
         }
 
+        // 后悔值门：负 regret 说明贪心与重解不是同一把尺子（或重解不肯选自己算出的最优），读数作废。
+        if (!report.Rollout.Ledger.Passed || (report.RolloutBeam is { } beamRollout && !beamRollout.Ledger.Passed))
+        {
+            Console.Error.WriteLine(
+                "NEGATIVE-REGRET: at least one decision point scored below its greedy choice; see the regret ledger section.");
+            return 3;
+        }
+
         return 0;
     }
 
@@ -135,5 +145,24 @@ internal static class PriorityModelCommand
             + $"candidates={rollout.CandidatesOffered} mean={rollout.MeanCandidates:0.##} changed={rollout.ChangedFromGreedy} "
             + $"ogcdFallback={rollout.OgcdFallbacks} expected={rollout.Reading.ExpectedDamage:0.#} "
             + $"gain={gain:+0.0000%;-0.0000%;0.0000%} dealt={(rollout.Reading.DamageDealt / (double)report.Baseline.DamageDealt - 1):+0.0000%;-0.0000%;0.0000%}"));
+
+        // 新档位的读数：oGCD 重解/退兜底的分项与算力账（默认档不打印，保持控制台摘要逐位不变）。
+        if (rollout.OgcdDecisions == 0 && rollout.Ledger.IsEmpty)
+            return;
+
+        Console.WriteLine(string.Create(
+            invariant,
+            $"{label}-lanes lanes={rollout.Lanes} ogcdDecisions={rollout.OgcdDecisions} ogcdResolved={rollout.OgcdResolved} "
+            + $"ogcdChanged={rollout.OgcdChangedFromGreedy} capacityReject={rollout.OgcdCapacityRejections} "
+            + $"resolveMiss={rollout.OgcdResolveMisses} "
+            + $"empty={rollout.OgcdEmptyCandidates} greedyDeclined={rollout.OgcdGreedyDeclined} "
+            + $"singleSlot={rollout.OgcdSingleSlots} "
+            + $"ledger={rollout.Ledger.Count} scored={rollout.Ledger.ScoredCount} "
+            + $"unscored={rollout.Ledger.UnscoredCount} negatives={rollout.Ledger.Negatives}"));
+        Console.WriteLine(string.Create(
+            invariant,
+            $"{label}-cost rollouts={rollout.Cost.Rollouts} probes={rollout.Cost.Probes} "
+            + $"decisions={rollout.Cost.Decisions} "
+            + $"elapsedMs={rollout.Cost.ElapsedMs:0.#} meanMs={rollout.Cost.MeanMs:0.###}"));
     }
 }

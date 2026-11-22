@@ -35,24 +35,63 @@ public class BardConstraintRoleMapTests
             BardConstraintRoleMap.SourceOf(BardConstraintTag.ScheduledBurstHeadHold));
     }
 
-    // 每个裁剪族都必须能"来源串 → 族 → 来源串"回环；只登记一半（有 TagOf 没 SourceOf）
-    // 会让 owner 判定与约束镜像各自看到不同的真相。
+    // 每个裁剪族都必须能"来源串 → 族 → 来源串"回环，且来源必须被约束源认领；
+    // 只登记一半（有 TagOf 没 SourceOf）会让 owner 判定与约束镜像各自看到不同的真相。
+    // 清单不手抄：从枚举扫出所有能反查来源的族，新加一族忘了登记时这里会直接点名。
     [Fact]
     public void EveryPruneTagRoundTripsThroughItsSource()
     {
-        BardConstraintTag[] pruneTags =
-        [
-            BardConstraintTag.RecoveryBurstHold,
-            BardConstraintTag.ScheduledSongSwitch,
-            BardConstraintTag.ScheduledBurstHeadHold,
-        ];
-
-        foreach (var tag in pruneTags)
+        List<BardConstraintTag> pruneTags = [];
+        foreach (var tag in Enum.GetValues<BardConstraintTag>())
         {
             var source = BardConstraintRoleMap.SourceOf(tag);
+            if (source is null)
+                continue;
+
             Assert.False(string.IsNullOrEmpty(source), $"{tag} must map to a source string");
             Assert.Equal(tag, BardConstraintRoleMap.TagOf(source));
             Assert.Equal(BardConstraintRole.HeuristicPrune, BardConstraintRoleMap.RoleOf(source));
+            Assert.True(BardConstraintRoleMap.IsOwnedSource(source), $"{tag} must be owned by the constraint source");
+            pruneTags.Add(tag);
+        }
+
+        // 终章门那一族曾经只登记在 ledger 侧、没登记在约束源侧：它的 open-ended 软禁令
+        // 因此留到 episode 结束，RF 被永久降权。这条把它钉在必检清单里。
+        Assert.Contains(BardConstraintTag.RecoveryCodaHold, pruneTags);
+        Assert.True(pruneTags.Count >= 6, $"expected every prune family, found {pruneTags.Count}");
+    }
+
+    // 归属判定的用途只有一个：每帧重建时丢掉自己上一帧写的那一份。所以"Owns 为真"必须
+    // 等价于"ContributeMerged 真的会把它清掉"——只断言 Owns 会把这条链断开。
+    [Fact]
+    public void EveryPruneSourceIsClearedByTheNextMerge()
+    {
+        foreach (var tag in Enum.GetValues<BardConstraintTag>())
+        {
+            var source = BardConstraintRoleMap.SourceOf(tag);
+            if (source is null)
+                continue;
+
+            var constraintSource = NewSource(out _);
+            var destination = new PlanConstraintSet();
+            var scratch = new PlanConstraintSet();
+
+            // 上一帧留下的那一条：与 `AddPrune` 写出来的形状一致（open-ended、软、自动、ActionBan）。
+            _ = destination.TryAdd(
+                PlanConstraint.CreateOpenEnded(
+                    PlanConstraintKind.ActionBan,
+                    PlanHardness.Soft,
+                    PlanConstraintOwnership.Automatic,
+                    (int)BardActions.Of(BardAction.RadiantFinale).CanonicalId,
+                    startMs: 0,
+                    source),
+                nowMs: 0);
+            Assert.Equal(1, CountOfSource(destination, source));
+
+            var written = constraintSource.ContributeMerged(nowMs: 1_000, destination, scratch, out _);
+
+            Assert.Equal(0, CountOfSource(destination, source));
+            Assert.Equal(0, written);
         }
     }
 
@@ -101,5 +140,17 @@ public class BardConstraintRoleMapTests
     {
         scheduler = new BardScheduler(SchedulePlan.Default, BardPolicyParameters.Default);
         return new BardConstraintSource(new BardControl(), recovery: null, scheduler);
+    }
+
+    private static int CountOfSource(PlanConstraintSet set, string source)
+    {
+        var count = 0;
+        foreach (var constraint in set.Constraints)
+        {
+            if (string.Equals(constraint.Source, source, StringComparison.Ordinal))
+                count++;
+        }
+
+        return count;
     }
 }

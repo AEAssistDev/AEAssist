@@ -52,7 +52,7 @@ internal static class ApexShadowMarkdown
             $"- 逐点提前采纳（原轨迹上只改一个点）：{verdict.EarlyDelta:+0.##;-0.##;0}（{verdict.EarlyPercent:+0.0000;-0.0000;0.0000}%）。"));
         builder.AppendLine(string.Create(
             invariant,
-            $"- 判据：实得 &lt; 0.3% 判「不做」，0.3%~1.5% 判「记入候选」，&gt; 1.5% 判「值得接入」；本次落在 **{verdict.Verdict}**。"));
+            $"- 分档（本实验的效应量口径，**不是全仓判决线**）：实得 &lt; 0.3% 判「不做」，0.3%~1.5% 判「记入候选」，&gt; 1.5% 判「值得接入」；本次落在 **{verdict.Verdict}**。判决仍是逐副本配对 Δ + 符号检验。"));
         builder.AppendLine();
 
         builder.AppendLine("## 表");

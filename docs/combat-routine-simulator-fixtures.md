@@ -65,7 +65,7 @@
 - **发动率增益**（`SimulatedRateModifier`，条件读状态）：放浪神的小步舞曲 2216 +2% 暴击、军神的赞美歌 2218 +3% 直击、战斗之声 141 +20% 直击；直伤在判定时叠加，DoT 在施加时锁进快照（`SimulatedCombatWorld.Effects.cs:202`）。三首歌的团辅真机挂在队友身上，模拟器也挂在自己身上，换歌时由下一条歌的 `ConsumedStatuses` 清掉另外两条。
 - **直伤**：`ResolvePotency`（分段威力）× 段数 × 增伤 × 信念 × 暴击/直击，逐段累加；段数由 `DeclareHitScalings` 声明（只有纷乱箭让"辉煌箭/直线射击"打 3 段）。
 - **DoT 锁面板**：`ApplyStatus` 在施加/刷新时把增伤倍率拍进 `StatusRuntime.SnapshotMultiplier`，暴击/直击的率与倍率同时拍进 `StatusRuntime`，每 3 秒一跳按快照判；刷新重拍。
-- **两本账**：`TotalPotency`（及 `DirectPotency`/`DotPotency`、`PotencyByAction`、`PotencyByStatus`）是不含增伤与暴击/直击的**威力**口径，与 ACT 的 potency 对齐；`TotalAdjustedPotency` 乘上判出的暴击/直击倍率与 DoT 速度；`TotalDamageDealt` 再乘增伤/信念。`DamageCoefficient = TotalDamageDealt / TotalPotency` 是总威力系数（不含攻击力/武器伤害的绝对刻度）。`--combat-run` 账单都打，轨迹 CSV 表头附威力分表。
+- **三本账**：`TotalPotency`（及 `DirectPotency`/`DotPotency`、`PotencyByAction`、`PotencyByStatus`）是不含增伤与暴击/直击的**原始威力**口径，与 ACT 的 potency 对齐，只作对照与诊断；`TotalWeightedPotency`（及 `WeightedDirectPotency`/`WeightedDotPotency`）是**加权威力**——每次结算的威力乘上本次增伤倍率（直伤按当帧、DoT 按施加时快照），是训练判据的分子（`acr/docs/contracts/objective-v3.md`）；`TotalAdjustedPotency` 乘上判出的暴击/直击倍率与 DoT 速度，`TotalDamageDealt` 再乘增伤/信念，两者只作诊断。`DamageCoefficient = TotalDamageDealt / TotalPotency` 是总威力系数（不含攻击力/武器伤害的绝对刻度）。`--combat-run` 账单都打，轨迹 CSV 表头附威力分表。
 
 增伤/易伤（`SimulatedDamageModifier`）：猛者强击 125 +15%、光明神的最终乐章 2964 按尾声种类数 1 + 2%×层数、贤者的叙事谣（歌在唱）+1%。**伤害不扣 HP**（扣了木桩会中途死掉，计数基线会变成"伤害够不够高"）。分段威力（`DeclarePotencyScalings`）：完美音调按诗心 1/2/3 → 100/220/360，影噬箭在纷乱箭下 200→300、百首龙牙箭 140→220（换威力，不是加段数），返场余音按 3863 层数 700/800/1100，档从高到低取第一个成立的；每点都涨的（绝峰箭：灵魂之声 20→140、每 +1 点 +7、100→700）走 `DeclareLinearPotencyScalings`。
 

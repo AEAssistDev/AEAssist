@@ -100,10 +100,10 @@ internal sealed class HeadroomReport
 /// <summary>跑之前写下的判据。</summary>
 internal sealed class HeadroomCriteriaRow
 {
-    /// <summary>判据正文（三档阈值）。</summary>
+    /// <summary>分档正文（三档效应量阈值；不是全仓判决线，判决看逐副本配对 Δ + 符号检验）。</summary>
     public string Text { get; set; } =
         "可兑现收益（整场同时采纳后重跑的前缀差 / 三集基线前缀之和）：≥1.0% 判继续；"
-        + "0.3%~1.0% 判低优先级；<0.3% 判关闭。逐点上界与单点采纳只作对照，不作判据。";
+        + "0.3%~1.0% 判低优先级；<0.3% 判关闭。三档只是本报告对效应量的分档，不是接受/拒绝线；逐点上界与单点采纳只作对照，不作判据。";
 
     /// <summary>「继续」的阈值（百分点）。</summary>
     public double IntegratePercent { get; set; } = 1.0;

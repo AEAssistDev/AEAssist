@@ -26,11 +26,16 @@ public readonly record struct BardOpenerGate
     /// <param name="targetBurstGcd">双团辅落在第几个 GCD（1 起算）；0 = 没有期望。</param>
     /// <param name="ordinal">当前是起手的第几个 GCD（1 起算）；0 = 这条读数不存在。</param>
     /// <param name="usePotion">这一段起手要不要喝爆发药。</param>
-    public BardOpenerGate(byte targetBurstGcd, int ordinal, bool usePotion = true)
+    /// <param name="suppressPotion">
+    /// 本场是否整段禁用爆发药（训练器 `--potion=off` 的落点）：true 时与起手期望无关，
+    /// 稳态的药水规则也一起压住——它表达的是"这一场不喝"，不是"这一段起手先不喝"。
+    /// </param>
+    public BardOpenerGate(byte targetBurstGcd, int ordinal, bool usePotion = true, bool suppressPotion = false)
     {
         TargetBurstGcd = targetBurstGcd;
         Ordinal = ordinal;
         UsePotion = usePotion;
+        SuppressPotion = suppressPotion;
     }
 
     /// <summary>双团辅（战斗之声 + 光明神）落在第几个 GCD；0 = 没有期望。</summary>
@@ -41,6 +46,9 @@ public readonly record struct BardOpenerGate
 
     /// <summary>这一段起手要不要喝爆发药。默认要（与 <see cref="BardPotionRule"/> 的既有行为一致）。</summary>
     public bool UsePotion { get; } = true;
+
+    /// <summary>本场整段禁用爆发药：与起手期望无关，稳态规则也一起压住。</summary>
+    public bool SuppressPotion { get; }
 
     /// <summary>这一段有没有起手期望（false = 稳态）。</summary>
     public bool IsActive => TargetBurstGcd > 0 && Ordinal > 0;
@@ -59,8 +67,12 @@ public readonly record struct BardOpenerGate
     /// 为什么不能只压到目标拍：<see cref="BardPotionRule"/> 本来就要求双团辅已落地才喝，而那正好发生在
     /// 目标拍——若压制在目标拍就解除，这个开关等于没有。
     /// </para>
+    /// <para>
+    /// 整场禁用（<see cref="SuppressPotion"/>）优先于上面两条：它不看有没有起手期望，
+    /// 也不看目标拍是否已过。
+    /// </para>
     /// </summary>
-    public bool AllowsPotion => !HoldsPotion || UsePotion;
+    public bool AllowsPotion => !SuppressPotion && (!HoldsPotion || UsePotion);
 
     /// <summary>第一个爆发窗还没走完（药水被压住的那一段）。</summary>
     public bool HoldsPotion => IsActive && Ordinal <= TargetBurstGcd + BurstWindowGcds;

@@ -33,6 +33,7 @@ public class EpisodeRunnerTests
 
         Assert.Equal(first.Episode.ExpectedDamage, second.Episode.ExpectedDamage);
         Assert.Equal(first.Episode.TotalPotency, second.Episode.TotalPotency);
+        Assert.Equal(first.Episode.WeightedPotency, second.Episode.WeightedPotency);
         Assert.Equal(first.Episode.GcdSubmissions, second.Episode.GcdSubmissions);
         Assert.Equal(first.Episode.OgcdSubmissions, second.Episode.OgcdSubmissions);
         Assert.Equal(first.Episode.Trace.Count, second.Episode.Trace.Count);

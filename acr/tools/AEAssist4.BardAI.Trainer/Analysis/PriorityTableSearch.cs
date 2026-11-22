@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 
 using AEAssist4.BardAI.Trainer.Scenario;
 
@@ -174,7 +174,6 @@ internal sealed class PriorityTableSearch
     private readonly int _hotPerTier;
     private readonly int _promoteDepth;
     private readonly bool _holdMoves;
-    private readonly bool _judgeDamage;
     private readonly Action<string> _log;
 
     private int _evaluations;
@@ -191,10 +190,6 @@ internal sealed class PriorityTableSearch
     /// <param name="hotPerTier">每轮给每个窗距离档保底几个热点；0 = 关。</param>
     /// <param name="promoteDepth">换序深度：候选里第 2..(depth+1) 名都可以提到第 1（2 = 以前的行为）。</param>
     /// <param name="holdMoves">是否生成「扣住」提议（只对 oGCD 车道；GCD 空闲等于少打一拍）。</param>
-    /// <param name="judgeDamage">
-    /// 判据口径：true = 世界结算伤害（`PolicyDamageDealt`，含队伍支援窗/增伤/暴击/直击）；
-    /// false = 确定性期望伤害（`PolicyExpectedDamage`，默认，与历史读数逐位可比）。
-    /// </param>
     /// <param name="log">逐行日志落点（控制台）。</param>
     public PriorityTableSearch(
         PriorityTableEvaluator evaluator,
@@ -205,7 +200,6 @@ internal sealed class PriorityTableSearch
         int hotPerTier,
         int promoteDepth,
         bool holdMoves,
-        bool judgeDamage,
         Action<string> log)
     {
         _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
@@ -216,7 +210,6 @@ internal sealed class PriorityTableSearch
         _hotPerTier = hotPerTier;
         _promoteDepth = promoteDepth;
         _holdMoves = holdMoves;
-        _judgeDamage = judgeDamage;
         _log = log ?? throw new ArgumentNullException(nameof(log));
 
         if (_dev.Count == 0)
@@ -302,12 +295,12 @@ internal sealed class PriorityTableSearch
             // 记录是透传的，读数必须与"不记录时"逐位相同；不同就说明装饰器改变了决策，后面每个 Δ 都不能信。
             for (var index = 0; index < _dev.Count; index++)
             {
-                if (recorded[index].Reading.PolicyExpectedDamage != current[index].Reading.PolicyExpectedDamage)
+                if (recorded[index].Reading.PolicyWeightedPotency != current[index].Reading.PolicyWeightedPotency)
                 {
                     throw new InvalidOperationException(string.Create(
                         CultureInfo.InvariantCulture,
                         $"the recording decorator changed {recorded[index].Copy}: "
-                        + $"{current[index].Reading.PolicyExpectedDamage:0.###} -> {recorded[index].Reading.PolicyExpectedDamage:0.###}."));
+                        + $"{current[index].Reading.PolicyWeightedPotency:0.###} -> {recorded[index].Reading.PolicyWeightedPotency:0.###}."));
                 }
             }
 
@@ -463,15 +456,21 @@ internal sealed class PriorityTableSearch
             gcdDecisions,
             apexOffered,
             distanceOccurrences,
-            _judgeDamage ? "damage" : "expected");
+            JudgeLabel());
     }
 
-    /// <summary>判据读哪个数：世界结算伤害（含队伍窗）或确定性期望伤害。</summary>
-    private double Value(ScenarioReplicaReading reading) =>
-        _judgeDamage ? reading.PolicyDamageDealt : reading.PolicyExpectedDamage;
+    /// <summary>
+    /// 判据读数：每 120 秒归一的加权威力（<see cref="ScenarioReplicaReading.PolicyObjectiveValue"/>）。
+    ///
+    /// <para>
+    /// 只有一个判据。世界结算伤害（含暴击/直击掷骰）与期望伤害（不含增伤窗）都只作诊断列：
+    /// 用它们接受交换，等于在训练侧另立一把尺子，与生产目标的裁决互相矛盾。
+    /// </para>
+    /// </summary>
+    private static double Value(ScenarioReplicaReading reading) => reading.PolicyObjectiveValue;
 
     /// <summary>日志里的口径标签。</summary>
-    private string JudgeLabel() => _judgeDamage ? "damage" : "expected";
+    private static string JudgeLabel() => "weighted";
 
     // v2 判据：全部 dev 副本逐条 Δ ≥ 0，且合并均值（按副本平均）> +0.10 %。
     // 理由、拒因与"决策有没有真的变"的测量见类型注释。
@@ -481,7 +480,7 @@ internal sealed class PriorityTableSearch
         int changedCopies,
         out string reason)
     {
-        var noun = _judgeDamage ? "damage" : "expected damage";
+        var noun = "weighted potency";
         if (deltas.Any(delta => delta < 0d))
         {
             reason = $"a dev copy loses {noun}";

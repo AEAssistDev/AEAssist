@@ -52,7 +52,7 @@ internal sealed record DeviationReport
     /// <summary>前缀口径的文字定义。</summary>
     public string PrefixDefinition { get; init; } = string.Empty;
 
-    /// <summary>噪声线（百分比）：正 delta 超过它才算「显著」。</summary>
+    /// <summary>效应量下限（百分比，历史命名 NoiseLine）：正 delta 超过它才算单点读数够大，不是判决线。</summary>
     public double NoiseLinePercent { get; init; } = 0.3;
 
     /// <summary>每类最多测多少个决策点。</summary>

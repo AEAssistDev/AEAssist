@@ -31,7 +31,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </summary>
 internal sealed class ApexSpikeExperiment
 {
-    // 判定用的噪声线：与 `analyze deviation` 共用同一常量，避免两处各写一个百分比。
+    // 判定用的效应量下限（0.3%）：与 `analyze deviation` 共用同一常量，避免两处各写一个百分比。
+    // 它不是判决线，低于 20 副本中位半宽；只回答「单点读数是不是小到不该单独下结论」。
     private const double NoiseLinePercent = DeviationRules.NoiseLinePercent;
 
     private readonly ApexSpikeOptions _options;

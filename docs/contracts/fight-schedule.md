@@ -64,6 +64,15 @@ Schedules/responses/m1s.json    应对轴（窗口 + 歌轴 + 窗头槽位 + 绝
 包侧再验一次指纹时用 `schedule.WithBurstWindows([])` 还原贴窗之前的副本轴；对不上就保持出厂排班并告警一次
 （`BardAiRotationEntry.ApplyResponse`）。
 
+**`Schedules/responses/` 的六份是随树走的「出厂排班迁移拷贝」，不是生产调参结果。** 它们由同一次
+`migrated-from-schedule-schema-2` 迁移生成，载荷必须逐项等于 `SchedulePlan.Default` + `BardPolicyParameters.Default`；
+其中 `m2s.json` 由 `ResponsePlanSourceTests.AShippedAxisResolvesItsResponsePlan` 与
+`ScheduleFingerprint.ProductionDefault` 钉死。**出厂默认一改，六份必须整批同批同步**（不许只改其中一份）——
+否则剩下几份只是"看起来还在、其实描述的是旧默认"的陈旧拷贝，而应对轴一旦命中就会真的换排班
+（`ScenarioRunner` 的优先级是「显式 plan → 命中应对轴 → 出厂」）。`scheduleHash` 是**副本轴**的哈希，
+与六份之间的载荷差异无关，所以同步载荷时六个 hash 一个都不用动。
+
+
 ### `targets[]`
 
 | 字段 | 类型 | 约束 |

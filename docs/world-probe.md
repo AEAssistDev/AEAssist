@@ -74,7 +74,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | `flags` | 遭遇/门控/区域变化 | `inCombat/boss/mission/deep/pvp/highEnd/lvlSync/weather/between/occupied/countdown` |
 | `status` | 玩家或目标的状态集合变化（含剩余秒数跨秒） | `id:剩余:Param:来源`；来源 `s`=自己、`o`=他人。**`Param` 不是统一的"层数"**：多数可叠状态它是层数，DoT 状态里是每跳威力（真机 1200/1201 显示 40） |
 | `gauge` | 量谱形状变化：**首帧**或 `JobGaugeKind` 变了 | 两种写法，看这一职业有没有专属 tracker。① 宿主那一行（所有职业都有，包缺席时也有）：只报种类，`gauge=Machinist`、`gauge=Bard`，因为一帧的 `JobGaugePayload` 只有一个槽位（`JobProbeLines.cs:97`）。② 诗人：同一行由 `BardProbeTracker.EmitGauge` 在种类之后追加细节，`gauge=Bard:song=…,last=…,remain=…,soul=…,rep=…,codas=a/b/c`。同一帧只会有一行：tracker 写了宿主就不再补（`WorldProbe.cs:631` 的 `EmitGaugeKindLine` 先看 `_trackerEmittedGauge`） |
-| `songProc` | 诗心层数**上升**（一次判定）时 | `songElapsed`（探针第一次看到这首歌到现在）、`checkIndex`（这首歌唱起第几次，切歌归零）、`repBefore/repAfter`、`soulBefore/soulAfter`、`source=ea\|trait\|natural`。用来回答"一首歌 14 还是 15 次判定" |
+| `songProc` | 诗心层数**上升**（一次判定）时 | `songElapsed`（与判定同一口径：`45000 − SongRemainingMs`，夹到 `[0, 45000]`）、`boundaryIndex`（`songElapsed / 3000`，即这首歌唱到第几个 3 秒判定窗）、`checkIndex`（这首歌唱起第几次，切歌归零）、`repBefore/repAfter`、`soulBefore/soulAfter`、`source=ea\|trait\|natural`。用来回答"一首歌 14 还是 15 次判定" |
 | `muse` | GCD 总时长变化（一层加速上/下）、歌或诗心变化时 | `rep`（**当前歌**的诗心）、`museStacks`（当前恒 `-`）、`remainMs`（当前恒 `-`）、`gcdDurationMs`、`sourceSong`、`songRemain`。用它反推加速曲线，**不要**把 `rep` 当 Muse 层数（切歌后诗心归零） |
 | `link` | 量谱变化（歌/诗心/**灵魂之声**改变）时，跟在同一次量谱变化的 `gauge` 之后（中间可能夹 `songProc`/`muse`） | 与变化同帧的 `rep/repDelta/song/songRemain/soul/soulDelta/soulSource`，加上**所有多充能动作**（`charges=键:充能/上限:剩余/总时长`）与当前目标的状态（最多 8 条，超出写 `,...`）。用来把"诗心 +1 → 碎心箭复唱 −7.5s"这类联动对齐到同一时间戳；`soulSource=proc\|gcd\|trait` 用来分辨灵魂之声 +5 跟判定还是跟 GCD |
 | `events` | 事件批不完整 | `loss`/`reason`/`n`——**少报不是没有事件** |
@@ -116,8 +116,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
   `WORLD probe fault in ...` Warning。
 - 探针**不进** `_diagnosticsEnabled` 门控（那是调度诊断的开关）：它由自己的配置控制，因为"模拟保真度"与
   "开不开调度诊断"是两件事。
-- **`songProc.checkIndex` 是探针自己的计数**：从它第一次看到这首歌算 1，切歌归零。它不读游戏里的绝对起点，
-  所以中途才开始记录的场次第一首歌会少算；`songElapsed` 同理。**这两个数是相关性读数，不是机制合同**。
+- **`songProc.checkIndex` 是探针自己的计数**：从它第一次看到这首歌算 1，切歌归零；它**不是** 3 秒边界号，
+  边界号看 `boundaryIndex`（`songElapsed / 3000`；`songElapsed` 用 `45000 − SongRemainingMs`，与判定同一口径）。
+  探针从第一次看到这首歌开始数，所以中途才开始记录的场次第一首歌会少算。**这几个数是相关性读数，不是机制合同**。
+  实战日志里曾出现相隔 123 ms 的两条 `songProc`（`songElapsed=2921` 与 `3044`）看似同一边界双记：
+  按量谱时钟它们是 2 869 与 3 047，分属相邻两个 3 秒窗，rep 也是 0→1→2 各 +1 一次。
 - **`songProc.source` / `link.soulSource` 是"自上帧以来"的标签，不是严格同帧**：
   `ea` = 这期间用过九天连箭（3558），`trait` = 这期间用过别的**非 GCD** 动作，`natural` = 其余
   （包括"只有 GCD"的区间——GCD 只加灵魂之声、不产生诗心）。真机上提交与量谱变化常常差一帧，

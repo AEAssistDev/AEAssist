@@ -91,18 +91,6 @@ internal sealed class PriorityTableOptions
     /// </summary>
     public bool HoldMoves { get; set; }
 
-    /// <summary>
-    /// 学习判据读哪个账：`expected`（默认，`PolicyExpectedDamage`，确定性、与历史逐位可比）
-    /// 或 `damage`（`PolicyDamageDealt`，世界结算伤害，含队伍支援窗/增伤/暴击/直击）。
-    ///
-    /// <para>
-    /// 生产 `ObjectiveValue` 是原始威力，不含任何乘区；`damage` 只换研究侧的接受判据，
-    /// 不换生产目标——"换尺子"换的是裁决，不是训练目标。世界结算伤害含暴击/直击掷骰，
-    /// 同一装配的确定性来自"每副本固定种子"，跨副本比较仍要配对。
-    /// </para>
-    /// </summary>
-    public bool JudgeDamage { get; set; }
-
     /// <summary>验收每集取前几个副本。</summary>
     public int Copies { get; set; } = 20;
 
@@ -207,14 +195,10 @@ internal sealed class PriorityTableOptions
                     };
                     break;
                 case "judge":
-                    var judge = Value(args, ref index, key, inline);
-                    options.JudgeDamage = judge switch
-                    {
-                        "expected" => false,
-                        "damage" => true,
-                        _ => throw new ArgumentException($"--judge '{judge}' must be expected or damage."),
-                    };
-                    break;
+                    // 判据只有一个：加权威力。保留这个键只为了给出明确的迁移错误，而不是静默忽略。
+                    throw new ArgumentException(
+                        "--judge has been removed: the learning judge is always weighted potency "
+                        + "(`ScenarioReplicaReading.PolicyObjectiveValue`).");
                 case "copies":
                     options.Copies = Positive(Value(args, ref index, key, inline), key);
                     break;

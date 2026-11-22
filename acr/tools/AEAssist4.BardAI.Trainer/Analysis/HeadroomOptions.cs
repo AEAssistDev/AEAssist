@@ -5,7 +5,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// </summary>
 internal sealed class HeadroomOptions
 {
-    /// <summary>仓库噪声线（百分点）；只用来决定哪些点算「命中点」进二阶表。</summary>
+    /// <summary>仓库效应量下限（百分点，历史命名 NoiseLine）；只用来决定哪些点算「命中点」进二阶表，不是判决线。</summary>
     public double NoiseLinePercent { get; set; } = DeviationRules.NoiseLinePercent;
 
     /// <summary>要跑的参考集。</summary>

@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 // Diagnostic only: reproduce the three real-machine observations on the offline
 // runway before any production change. The trainer arm has no callback context,
 // so the opener expectation must be supplied explicitly through BardPolicyOptions
-// (production reads it from BardAiSettings.Opener, default 3g100).
+// (production only maps BardAiSettings.Opener to the target GCD; it declares no fixed plan).
 //
 // Observations (Log-2026111109.log, pre-D28 build):
 //   1. party buffs did not cluster around the third GCD;

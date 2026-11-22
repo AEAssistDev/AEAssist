@@ -219,7 +219,7 @@ internal static class BenchmarkCommand
             $"fidelity: replayed damage={replayedDamage:0} vs aDPS*duration={adpsDamage:0} ratio={fidelityRatio:0.000} "
             + "(no auto-attack, no external party buffs; GCD base 2500ms vs the parses' ~2470ms)");
 
-        // AI 臂：同一份轴、中位时长、生产起手。
+        // AI 臂：同一份轴、中位时长、固定起手对照臂（3g100；生产不声明 plan）。
         var policyDurationMs = checked((int)Math.Min(int.MaxValue, FflogsReplay.MedianDurationMs(parses)));
         var policy = RunBenchmarkPolicy(
             schedule, policyDurationMs, options.Episode.SongPlan);
@@ -361,7 +361,8 @@ internal static class BenchmarkCommand
             + $"'{candidate}' does not exist.");
     }
 
-    // AI 臂：与训练/评测同一条跑道（pull-ready、生产 3G100 起手），只换时长与时间轴。
+    // AI 臂：与训练/评测同一条跑道（pull-ready），起手固定为**离线对照臂** `3g100`
+    // （生产与 eval/trace 默认 `--opener=none`，生产根本不声明 plan）。
     // 实验臂（`--plans` / `--gcd-arbitration`）与束搜索参数都没有对应语义。
     private static EpisodeResult RunBenchmarkPolicy(
         FightSchedule schedule, int durationMs, BardSongPlan songPlan)

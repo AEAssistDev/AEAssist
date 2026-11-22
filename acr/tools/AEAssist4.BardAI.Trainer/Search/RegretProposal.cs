@@ -47,10 +47,10 @@ internal sealed class RegretProposal
         [3559] = [SearchKnob.SongCutLeadFirst],
         [114] = [SearchKnob.SongCutLeadSecond],
         [116] = [SearchKnob.SongCutLeadThird],
-        [101] = [SearchKnob.BurstHeadOffsetRaging],
-        [118] = [SearchKnob.BurstHeadOffsetBattleVoice],
-        [25785] = [SearchKnob.BurstHeadOffsetRadiantFinale],
-        [107] = [SearchKnob.BurstHeadOffsetBarrage],
+        [101] = [SearchKnob.BurstHeadOffsetRaging, SearchKnob.WeaveSlotRaging],
+        [118] = [SearchKnob.BurstHeadOffsetBattleVoice, SearchKnob.WeaveSlotBattleVoice],
+        [25785] = [SearchKnob.BurstHeadOffsetRadiantFinale, SearchKnob.WeaveSlotRadiantFinale],
+        [107] = [SearchKnob.BurstHeadOffsetBarrage, SearchKnob.WeaveSlotBarrage],
         [16496] = [SearchKnob.ApexRagingRemainingMs, SearchKnob.ApexRagingCooldownMs],
     };
 

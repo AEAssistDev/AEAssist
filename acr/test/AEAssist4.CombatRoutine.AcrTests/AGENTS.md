@@ -10,6 +10,8 @@ ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，
 - `Bard/` — 诗人规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective、FFLogs 重放、boss 轴契约、观测投影、候选生成与收益算术
 - `Planning/` — 内核语义门禁：`PlannerState`、DoT 快照、约束集、Bard 内核与奖励；只测"内核怎么算"，不测"引擎怎么搜"
 - `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
+- `Analysis/` — 训练器 `Analysis/` 与 `Search/`、`Genome/` 的跨层门禁：优先级模型/后悔账（`PriorityRegret*`）、发现器（`Gene*`）、结构基因搜索与 CMA-ES（`GenomeSearchTests` 等）
+- `DeathRecovery/` — 死亡恢复读数的自由函数门禁（`DeathRecoveryDotDowntimeTests` 钉 `dotDowntimeMs` 的四个事实真值表）
 - `Lifecycle/` — 包会话、ALC 回收、生产验收
 - `Fixtures/` — 共用夹具（`SyntheticBardParse` 等依赖 BardAI/Trainer 的替身）
 - `World/` — 从宿主搬来的世界内容测试（`SimulatedCombatWorldTests`、`SimulatedBardEffectDataTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`EventLedgerCounterexampleTests`；命名空间仍是 `AEAssist4.CombatRoutine.Tests`）

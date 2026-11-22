@@ -586,7 +586,7 @@ internal sealed class HeadroomExperiment
 
         var rationale = verdict switch
         {
-            "none" => $"整场同时采纳后实得 {realized:F1}（{realizedPercent:F3}%），低于 0.3% 噪声线：上界不可兑现。",
+            "none" => $"整场同时采纳后实得 {realized:F1}（{realizedPercent:F3}%），低于 0.3% 效应量下限：上界不可兑现。",
             "candidate" => $"整场同时采纳后实得 {realized:F1}（{realizedPercent:F3}%），在 0.3%~1.0% 之间：可兑现但收益有限。",
             _ => $"整场同时采纳后实得 {realized:F1}（{realizedPercent:F3}%），高于 1.0%：值得接入。",
         };

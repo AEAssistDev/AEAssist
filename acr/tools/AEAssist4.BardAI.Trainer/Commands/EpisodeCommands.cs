@@ -21,6 +21,7 @@ internal static class EpisodeCommands
         Console.WriteLine(result.Summary());
         if (result.ActionCoverage.Count > 0)
             Console.WriteLine(result.DescribeCoverage());
+        Console.WriteLine(result.DescribeObservability());
         Console.WriteLine($"-- decisions ({scenario.Name}) --");
         foreach (var decision in result.Decisions.Take(TraceDecisionLimit))
         {

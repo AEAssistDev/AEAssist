@@ -33,10 +33,10 @@ public sealed class BardProbeTracker : IJobProbeTracker
     // 最近一条联动行的时刻（只用于算两次量谱变化之间的 `dt`）。
     private long _lastLinkMs;
 
-    // 当前这首歌的起点与判定序号（`songProc` 用）。探针从第一次看到这首歌开始算，不是游戏里的绝对起点；
-    // 切歌时归零。这是探针自己的计数，不是从帧上读的机制事实。
-    private long _songStartedMs;
+    // 当前这首歌的诗心计数与"上一次写出去的 3 秒边界"（`songProc` 用）。切歌时归零。
+    // 这是探针自己的计数，不是从帧上读的机制事实；边界号则由量谱的剩余时间算出来。
     private int _songCheckIndex;
+    private int _lastSongProcBoundary = -1;
 
     // 上一帧的 GCD 总时长（`muse` 用）。-1 = 还没读到过。GCD 时长只在速度变化时变，
     // 所以"变了"就是"有一层加速上/下了"。
@@ -111,8 +111,8 @@ public sealed class BardProbeTracker : IJobProbeTracker
 
         if (songChanged || !seeded)
         {
-            _songStartedMs = now;
             _songCheckIndex = 0;
+            _lastSongProcBoundary = -1;
         }
 
         var gcdDuration = context.Frame.ExecutionWindow.GcdDurationMs;
@@ -124,10 +124,7 @@ public sealed class BardProbeTracker : IJobProbeTracker
         {
             EmitGauge(sink, now, gauge);
             if (repertoireChanged && bard.Repertoire > previousRepertoire && bard.ActiveSong != BardSong.None)
-            {
-                _songCheckIndex++;
                 EmitSongProc(sink, now, bard, previousRepertoire, previousSoul);
-            }
         }
 
         // GCD 时长单变（歌/诗心都没变）也是一层加速上/下，必须单独记一行。
@@ -157,21 +154,45 @@ public sealed class BardProbeTracker : IJobProbeTracker
     }
 
     // 一次诗心判定：前后读数 + 同帧动作归因。真机用它回答"一首歌 14 还是 15 次"与"灵魂之声 +5 跟谁走"。
+    //
+    // **`songElapsed`/`boundaryIndex` 必须与 3 秒边界用同一个时钟。** 边界由量谱自己的剩余时间推
+    // （`45 秒 − songRemain`），探针的帧时刻会快/慢一帧（真机日志里差 50 ms 量级）。之前用帧时刻算
+    // `songElapsed`，于是相邻两个边界的两条读数（2921 与 3044，相隔 123 ms）看起来像同一条判定写了两遍。
+    // 现在两条各自带着不同的 `boundaryIndex`，读日志的人一眼能分辨。
     private void EmitSongProc(IJobProbeSink sink, long now, in BardGauge bard, byte previousRepertoire, byte previousSoul)
     {
+        var songElapsed = Math.Clamp(
+            BardGaugeFacts.SongDurationMs - bard.SongRemainingMs,
+            0,
+            BardGaugeFacts.SongDurationMs);
+        var boundary = (int)(songElapsed / BardGaugeFacts.SongProcIntervalMs);
+
         var usedSinceLastFrame = UsedSinceLastFrame();
+        var empyrealArrow = usedSinceLastFrame && _lastUsedId == EmpyrealArrowId;
+        var source = BardProbeLines.SongProcSource(empyrealArrow, usedSinceLastFrame && _lastUsedKind != ActionKind.Gcd);
+
+        // 同一个 3 秒边界只写一条**判定**：探针重看一次同一层诗心时不该再写一行，而同一窗里
+        // 九天连箭直接给的那一层不是判定（它由技能给、可以落在任何时刻），照写不误。
+        // 抑制时不动 `_songCheckIndex`：它是"记到第几次"的计数器，不是"看到第几次"。
+        if (!empyrealArrow)
+        {
+            if (boundary == _lastSongProcBoundary)
+                return;
+            _lastSongProcBoundary = boundary;
+        }
+
+        _songCheckIndex++;
         JobProbeLines.Begin(_builder, "songProc", now);
         BardProbeLines.AppendSongProc(
             _builder,
-            _songStartedMs == 0 ? 0 : now - _songStartedMs,
+            songElapsed,
+            boundary,
             _songCheckIndex,
             previousRepertoire,
             bard.Repertoire,
             previousSoul,
             bard.SoulVoice,
-            BardProbeLines.SongProcSource(
-                usedSinceLastFrame && _lastUsedId == EmpyrealArrowId,
-                usedSinceLastFrame && _lastUsedKind != ActionKind.Gcd));
+            source);
         sink.Append("songProc", _builder.ToString());
     }
 

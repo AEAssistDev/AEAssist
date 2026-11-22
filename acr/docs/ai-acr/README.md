@@ -21,6 +21,7 @@
 | 查伤害 / DoT / 歌 / 开窗为什么这样算 | [valuation.md](valuation.md) |
 | 调参数、跑训练、判「是不是杠杆」 | [tuning.md](tuning.md) |
 | 让它自己找更优策略（没有外部参考） | [search.md](search.md) |
+| 让系统自己发现策略、把实战与模拟的差距变成搜索项 | [strategy-discovery.md](strategy-discovery.md) |
 | 改目标模型或接时间轴 | [targets-and-timeline.md](targets-and-timeline.md) |
 | 改死亡 / 复活恢复 | [recovery.md](recovery.md) |
 | 跑等价基线、复现门禁 | [verification.md](verification.md) |
@@ -46,6 +47,7 @@
 | [performance.md](performance.md) | 墙钟账、已并行的位置、Debug/Release 差、GPU 为什么不做 | 时间花在哪、怎么让它更快 |
 | [negative-results.md](negative-results.md) | 按主题归并的排除方向清单 | 哪些方向试过、为什么不再试 |
 | [search.md](search.md) | 自主搜索：冠军-挑战者、两道闸、账目与护栏 | 没有外部参考时怎么继续变强、搜出来的收益凭什么信 |
+| [strategy-discovery.md](strategy-discovery.md) | 实战与模拟的相位差距、策略基因组、rollout→regret→基因→蒸馏、未挖掘策略 | 训练为什么发现不了、怎么让它自己发现 |
 | [workflow.md](workflow.md) | 开发流程：阶段、入口产物、退出判据、一次改动的循环、无歌无 DoT 职业的对照 | 从定职责到进游戏，按什么顺序做、每步什么算过、换个职业要换什么 |
 
 ## 单一出处
@@ -67,9 +69,11 @@
 | 开发流程的阶段、顺序与退出判据 | [workflow.md](workflow.md) | 各专题文档只给链接，不重复阶段表 |
 | 基线与门禁命令 | [verification.md](verification.md)、`combat-routine-release-baseline.md` | [workflow.md](workflow.md) 只写「哪一步该跑哪一档」 |
 | 基线读数 | 由 `eval --suite=selection --allow-research` 等命令现取 | 文档不留快照；[negative-results.md](negative-results.md) 只留复核时的那一组配对读数 |
-| 排班项与两容差的取值依据 | [policy-values.md](policy-values.md) | `AGENTS.md`、`tuning.md` 只给链接 |
+| 排班项与五个标量的取值依据 | [policy-values.md](policy-values.md) | `AGENTS.md`、`tuning.md` 只给链接 |
+| 训练目标函数（每 120 秒的加权威力、`WeightedPotency` 含哪些倍率、v2→v3 为什么不可比） | [objective-v3.md](../contracts/objective-v3.md)（旧契约存档 [objective-v2.md](../contracts/objective-v2.md)） | [workflow.md](workflow.md) 的 S3 只写「这一步该跑哪一档」；[evaluation.md](evaluation.md) 只写人读定义；换代账在 `openspec/changes/weighted-potency-objective/` |
+| 策略基因组的维度与两个优化器的搜索面 | [strategy-discovery.md](strategy-discovery.md)、`acr/config/README.md` | [search.md](search.md) 写判据与闸门，不重复维度表 |
 
-生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）、十维基因组与 12 位位策略都不在代码中。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件、窗头未交齐前扣住的 DoT 续期），加上 `BardPolicyParameters` 里两个排班机制容差（切歌织入余量、排班项搁置时长）；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
+生产侧没有可调参数集；388 维两层线性（`PolicyLayout` / `PolicyWeights` / 意图 argmax）与 12 位位策略都不在代码中。**策略基因组在训练器侧落地**（`Genome/StrategyGenome.cs`：31 维声明、15 维有消费者可搜、16 维待接线），但它是离线搜索维，不参与生产决策——生产包内不装载任何模型。可调面是显式策略数据：`SchedulePlan` 的排班项（歌轴顺序与切歌提前量、爆发窗头之后的开关排班、绝峰箭暂缓条件、窗头未交齐前扣住的 DoT 续期），加上 `BardPolicyParameters` 的五个标量（三个执行面容差 `SongCutWeaveLeadMs` / `BurstStepSkipGraceMs` / `SongCutRetryMs`，两个措施面 gate `PpMinStacksToHold` / `PpProcGuardMs`），以及一个可选排班项 `WindowTailDot`；逐项取值与依据见 [policy-values.md](policy-values.md)。药水时点不在排班面，由 `BardPotionRule` 的起手期望判。带时间比较的判定条件不落成常数，由收益算术算。见 `openspec/changes/autonomous-planning-acr/design.md` §8.1。排除理由见 [negative-results.md](negative-results.md)。
 
 ## 事实形式
 

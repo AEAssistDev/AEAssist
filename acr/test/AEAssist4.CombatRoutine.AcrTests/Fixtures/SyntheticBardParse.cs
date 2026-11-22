@@ -15,7 +15,7 @@ public static class SyntheticBardParse
     /// <summary>一个真正切在副本中段的前缀窗口（毫秒）。</summary>
     public const long ActiveWindowMs = 12_000;
 
-    /// <summary>起手两发填充 + 双 DoT：与生产起手同形，让两条 DoT 在前缀里就开始跳。</summary>
+    /// <summary>起手两发填充 + 双 DoT：与离线对照臂 `3g100` 的起手同形（生产默认 `--opener=none`），让两条 DoT 在前缀里就开始跳。</summary>
     public static FflogsReferenceSequence Sequence()
     {
         var actions = new List<FflogsReferenceSequence.ActionRow>();

@@ -59,6 +59,9 @@ public sealed class BardPolicy
     // 起手这一段要不要喝爆发药（同上，首帧给 resolver）。
     private bool _openerUsePotion = true;
 
+    // 整场禁用爆发药（训练器 `--potion=off`）：true 时固定序列的药水步与稳态药水规则都不生效。
+    private bool _suppressPotion;
+
     /// <summary>
     /// **唯一装配入口**：<see cref="BardPolicyOptions"/> 的每一项落到下面同一批字段上；省略 = 生产默认。
     /// </summary>
@@ -82,6 +85,9 @@ public sealed class BardPolicy
         _defensiveHpPercent = options.DefensiveHpPercent;
         _openerTargetBurstGcd = options.OpenerTargetBurstGcd;
         _openerUsePotion = options.OpenerUsePotion;
+        _suppressPotion = options.SuppressPotion;
+        // 队伍支援窗起点：观测层的相位从这里读，排班锚点与估值模板由 resolver 首帧按同一份数下发。
+        _observation.PartyWindowStartMs = options.PartyWindowStartMs;
         _resolver = new BardResolver(
             _observation,
             _control,
@@ -100,6 +106,12 @@ public sealed class BardPolicy
         _observation.Timeline = Timeline;
         OgcdCommitObserver = options.OgcdCommitObserver;
     }
+
+    /// <summary>
+    /// 本场是否整场禁用爆发药（构建起手 plan 与稳态药水规则都读它）。
+    /// 训练器 `--potion=off` 走这里；生产恒为 false。
+    /// </summary>
+    public bool SuppressPotion => _suppressPotion;
 
     /// <summary>
     /// 外部时间轴。**默认没有**（`BardTimeline.Empty`）：拿不到就等于"什么都不知道"，策略退化成纯反应式。
@@ -197,6 +209,12 @@ public sealed class BardPolicy
     /// <summary>因本 GCD 周期织入预算已满而被拒的 oGCD 数。</summary>
     public int WeaveBudgetRejections => _resolver.WeaveBudgetRejections;
 
+    /// <summary>歌被整条搁置过几次（只读诊断；每次 = 歌轴停 5 秒）。</summary>
+    public int SongBlockCount => _resolver.SongBlockCount;
+
+    /// <summary>爆发排班项被搁置过几次（只读诊断；每次只停那一项）。</summary>
+    public int BurstStepSkipCount => _resolver.BurstStepSkipCount;
+
     /// <summary>死亡恢复期从候选域里剔掉的爆发开关数（诊断）。</summary>
     public int RecoveryVetoes => _resolver.RecoveryVetoes;
 
@@ -274,6 +292,21 @@ public sealed class BardPolicy
     /// <summary>恢复完成时歌是否按循环被推迟（死在军神后等爆发窗唱放浪神；诊断）。</summary>
     public bool RecoverySongDeferred => _recovery.RecoverySongDeferred;
 
+    /// <summary>复活那一刻算出来的歌复唱网格摆位（先唱哪首、WM 网格目标、被迫空档、对齐误差）。</summary>
+    public BardRecoverySongPlan RecoverySongPlan => _recovery.RecoverySongPlan;
+
+    /// <summary>终章判据读到的尾声层数（0..3）；`-1` = 这次恢复里 RF 没量到。</summary>
+    public int CodaAtRf => _recovery.CodaAtRf;
+
+    /// <summary>那一发 Radiant Finale 真正落地时的尾声层数（0..3）；`-1` = 没量到。</summary>
+    public int CodaAtCast => _recovery.CodaAtCast;
+
+    /// <summary>终章判据是否按住过那一发 Radiant Finale（true = "不交"那一侧）。</summary>
+    public bool CodaHeldAtRf => _recovery.CodaHeldAtRf;
+
+    /// <summary>本次补交的爆发开关实际与本窗重叠的秒数（诊断，不进决策与门）。</summary>
+    public double BurstOverlapS => _recovery.BurstOverlapS;
+
     /// <summary>
     /// 清掉首次观测时刻与跨帧记录（换目标/重开一场时调）：`BardAiRotationEntry` 的 `OnEnter` 与训练器
     /// 每场开头的 `Reset`。**没有独立的"进入战斗"边沿调用**——重锚由观测层识别，跨帧记录由
@@ -319,6 +352,8 @@ public sealed class BardPolicy
         DefensiveHpPercent = _defensiveHpPercent,
         OpenerTargetBurstGcd = _openerTargetBurstGcd,
         OpenerUsePotion = _openerUsePotion,
+        SuppressPotion = _suppressPotion,
+        PartyWindowStartMs = _observation.PartyWindowStartMs,
     };
 }
 

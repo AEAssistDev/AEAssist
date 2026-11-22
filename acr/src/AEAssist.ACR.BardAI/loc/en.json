@@ -15,6 +15,8 @@
   "ai.bard.iron_jaws_safety_hint": "Refresh Iron Jaws immediately when the last burst buff has this little time left, or when either DoT has this little time left during Army's Paeon (0 = turn this rule off)",
   "ai.bard.defensive_hp": "Second Wind HP threshold (%)",
   "ai.bard.defensive_hp_hint": "Use Second Wind as soon as your own HP drops below this share; Troubadour and the rest are driven by the encounter timeline, not by this setting",
+  "ai.bard.burst_start_gcd": "Party buffs after N GCDs",
+  "ai.bard.burst_start_gcd_hint": "The party's damage window opens after GCD N (starts at N x 2.5 s and lasts 20 s); the four local cooldowns are pressed on GCDs N-1 and N. Default 3 = 7.5 s",
   "ai.bard.hotkey.burst_on": "Enable burst",
   "ai.bard.hotkey.burst_off": "Disable burst",
   "ai.bard.hotkey.dot_on": "Enable DoT upkeep",

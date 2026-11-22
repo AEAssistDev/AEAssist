@@ -63,6 +63,87 @@ public class BardSongCycleLayoutTests
         Assert.Equal(0, BardSongCycle.CutLeadMs(BardSong.ArmysPaeon, 140_000));
     }
 
+    /// <summary>
+    /// 余量 0 必须与旧的 43/43/34 逐位一致：它是"切点与复唱就绪结构性重合"的那一版，
+    /// 所有不开余量的路径（离线标签、教师、死亡恢复网格）都还指着这组数。
+    /// </summary>
+    [Fact]
+    public void ZeroSlackIsTheOldLayoutBitForBit()
+    {
+        foreach (var cycle in new long[] { 0, -1, 120_000, 130_000, 140_000, 150_000 })
+        {
+            var zero = BardSongCycle.LayoutFor(cycle, slackMs: 0);
+            Assert.Equal(BardSongCycle.LayoutFor(cycle), zero);
+            Assert.Equal(0, zero.SlackMs);
+            Assert.Equal(zero.CycleMs, zero.PeriodMs);
+            Assert.Equal(zero.TotalMs + zero.GapMs, zero.PeriodMs);
+        }
+
+        // 旧的三个数字：120 秒周期 = 43/43/34，军神提前 11 秒切。
+        Assert.Equal((43_000L, 43_000L, 34_000L),
+            (BardSongCycle.LayoutFor(0, 0).WanderersMs,
+             BardSongCycle.LayoutFor(0, 0).MagesMs,
+             BardSongCycle.LayoutFor(0, 0).ArmysMs));
+        Assert.Equal(34_000, BardSongCycle.CutDurationMs(BardSong.ArmysPaeon, 0, 0));
+        Assert.Equal(11_000, BardSongCycle.CutLeadMs(BardSong.ArmysPaeon, 0, 0));
+    }
+
+    /// <summary>
+    /// 三首歌的"复唱就绪 → 切进去"余量都恰好等于 slack：这是买余量的**全部目的**，
+    /// 也是"三段怎么分都不影响余量"的那条推导（周期 − 120 秒 = slack，三首同一个周期）。
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1_000)]
+    [InlineData(2_500)]
+    [InlineData(3_500)]
+    [InlineData(5_000)]
+    public void EverySongKeepsAtLeastTheSlackBeforeItsRecast(long slackMs)
+    {
+        var layout = BardSongCycle.LayoutFor(0, slackMs);
+
+        Assert.Equal(slackMs, layout.SlackMs);
+        Assert.Equal(BardSongCycle.CycleMs + slackMs, layout.PeriodMs);
+        Assert.True(layout.RecastMarginMs >= slackMs);
+
+        // 每首自己的余量 = 它下一次轮回到自己的时刻 − 自己的复唱就绪时刻：
+        // 前者的间隔是**周期**（不是 120 秒），后者恒是 120 秒，所以三首一样多。
+        foreach (var offset in new[] { 0L, layout.WanderersMs, layout.WanderersMs + layout.MagesMs })
+        {
+            var nextTurnAt = offset + layout.PeriodMs;
+            var recastReadyAt = offset + BardSongCycle.CycleMs;
+            Assert.Equal(slackMs, nextTurnAt - recastReadyAt);
+        }
+    }
+
+    /// <summary>出厂余量 1 500 ⇒ 43/43/35.5，总计 121.5 秒，军神的切点提前量从 11 秒缩到 9.5 秒。</summary>
+    [Fact]
+    public void TheDefaultSlackBuysOneAndAHalfSecondsOnTheArmysSegment()
+    {
+        var layout = BardSongCycle.LayoutFor(0, BardSongCycle.DefaultCycleSlackMs);
+
+        Assert.Equal(1_500, BardSongCycle.DefaultCycleSlackMs);
+        Assert.Equal((43_000L, 43_000L, 35_500L), (layout.WanderersMs, layout.MagesMs, layout.ArmysMs));
+        Assert.Equal(121_500, layout.TotalMs);
+        Assert.Equal(121_500, layout.PeriodMs);
+        Assert.Equal(0, layout.GapMs);
+
+        // 余量只落在军神段：两首团辅歌的时长与切点一个字都没动。
+        Assert.Equal(43_000, BardSongCycle.CutDurationMs(BardSong.WanderersMinuet, 0, 1_500));
+        Assert.Equal(43_000, BardSongCycle.CutDurationMs(BardSong.MagesBallad, 0, 1_500));
+        Assert.Equal(2_000, BardSongCycle.CutLeadMs(BardSong.WanderersMinuet, 0, 1_500));
+        Assert.Equal(2_000, BardSongCycle.CutLeadMs(BardSong.MagesBallad, 0, 1_500));
+        Assert.Equal(9_500, BardSongCycle.CutLeadMs(BardSong.ArmysPaeon, 0, 1_500));
+    }
+
+    /// <summary>余量夹在 0..5 000：负值当 0（旧行为），过大值截到上限（再多就只剩空窗）。</summary>
+    [Fact]
+    public void TheSlackIsClampedToTheAllowedRange()
+    {
+        Assert.Equal(0, BardSongCycle.LayoutFor(0, -7_000).SlackMs);
+        Assert.Equal(BardSongCycle.MaxCycleSlackMs, BardSongCycle.LayoutFor(0, 99_000).SlackMs);
+    }
+
     [Fact]
     public void TheTimelineBurstWindowsBecomeTheCycleLength()
     {

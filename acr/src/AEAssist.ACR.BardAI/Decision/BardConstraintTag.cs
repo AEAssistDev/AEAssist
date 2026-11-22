@@ -23,7 +23,7 @@ public enum BardConstraintTag : byte
     /// <summary>玩家禁用名单里的单个动作。</summary>
     PlayerBannedAction = 3,
 
-    /// <summary>复活后 10 秒内不许重上目标身上已有的 DoT。</summary>
+    /// <summary>复活后不许重上目标身上还剩得住的 DoT（剩余超过 3 秒的那条不重上）。</summary>
     ResurrectionDotGuard = 4,
 
     /// <summary>恢复期（刚开完爆发就死）不许交爆发开关。</summary>
@@ -41,6 +41,15 @@ public enum BardConstraintTag : byte
     /// <summary>排班在爆发窗头交齐之前扣住的动作（DoT 续期要等增益落地）。</summary>
     ScheduledBurstHeadHold = 9,
 
+    /// <summary>PP 持层 gate 扣住的 Pitch Perfect（下一次诗心判定就落在这一发 GCD 里）。</summary>
+    ScheduledPitchPerfectHold = 10,
+
+    /// <summary>复活后按歌复唱网格选定第一首，它起唱之前把别的歌挡在候选域外。</summary>
+    RecoverySongHold = 11,
+
+    /// <summary>终章判据按住的那一发 Radiant Finale（尾声层数不够，留到下一团辅窗）。</summary>
+    RecoveryCodaHold = 12,
+
     /// <summary>标签个数（审计表的列数；不是合法标签）。</summary>
-    Count = 10,
+    Count = 13,
 }

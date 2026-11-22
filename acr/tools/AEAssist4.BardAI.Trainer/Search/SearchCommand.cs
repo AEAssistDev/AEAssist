@@ -4,6 +4,7 @@ using System.Text.Json;
 
 using AEAssist.ACR.BardAI.Decision;
 
+using AEAssist4.BardAI.Trainer.Genome;
 using AEAssist4.BardAI.Trainer.Scenario;
 
 namespace AEAssist4.BardAI.Trainer.Search;
@@ -56,17 +57,26 @@ internal static class SearchCommand
             return MatchCommand.Run(args);
         if (args.Length >= 2 && string.Equals(args[1], "hard-set", StringComparison.OrdinalIgnoreCase))
             return HardSetCommand.Run(args);
+        if (args.Length >= 2 && string.Equals(args[1], "genome", StringComparison.OrdinalIgnoreCase))
+            return GenomeCommand.Run(args);
         if (args.Length < 2 || !string.Equals(args[1], "run", StringComparison.OrdinalIgnoreCase))
         {
             Console.Error.WriteLine("usage: search run --space=<path> --generated-on=<yyyy-mm-dd> [--champion=<path>] …");
+            Console.Error.WriteLine("       search run … [--optimizer=coordinate|discrete|cmaes] [--generations=<n>] [--seed=<n>] [--max-points=<n>] [--genome-report=<path>]");
             Console.Error.WriteLine("       search match --challenger=<path> --opponent=<path> [--set=<name>] [--hard-set=<path>] …");
             Console.Error.WriteLine("       search hard-set --report=<deviation json> --generated-on=<yyyy-mm-dd> [--out=<path>] …");
+            Console.Error.WriteLine("       search genome [--space=<path>] [--allow-research]");
             return 2;
         }
 
         try
         {
             var request = Request.Parse(args[2..]);
+
+            // `search` 不走 `CliOptions`，机制档位（研究档）没有别处可配：显式给了就在这里生效。
+            if (request.AllowResearch)
+                TrainingWorld.Configure(true);
+
             return Execute(request);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or IOException or NotSupportedException)
@@ -78,10 +88,41 @@ internal static class SearchCommand
 
     private static int Execute(Request request)
     {
+        // 基因组模式先按「待接线维度」把 space 文件里那类名字单独拒掉：它们不是旋钮，
+        // 交给空间解析器只会得到一句 `unknown knob`，与拼错字混在一起就是误导。
+        if (request.Optimizer != GenomeOptimizer.Coordinate)
+        {
+            StrategyGenomeSpace.RejectPendingKnobNames(request.SpacePath, StrategyGenome.Default);
+        }
+
         var space = SearchSpace.Load(request.SpacePath);
         var start = request.ChampionPath is { } championPath
             ? PolicySnapshot.Load(championPath)
             : PolicyAssembly.Default;
+
+        // 结构基因搜索走自己的账目与适能（episode 聚合），坐标下降那条路一个字节都不变。
+        if (request.Optimizer != GenomeOptimizer.Coordinate)
+        {
+            return GenomeSearchCommand.Execute(new GenomeSearchOptions(
+                request.Optimizer,
+                request.SpacePath,
+                space,
+                request.GeneratedOn,
+                request.ChampionPath,
+                request.FitSet,
+                string.Equals(request.SelectSet, "none", StringComparison.Ordinal) ? null : request.SelectSet,
+                request.VerifySet,
+                request.Copies,
+                request.Landscape,
+                request.Profile,
+                request.Threads,
+                request.Seed,
+                request.Generations,
+                request.MaxPoints,
+                request.LogPath,
+                request.ChampionOutPath,
+                request.GenomeReportPath));
+        }
 
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
@@ -417,7 +458,13 @@ internal static class SearchCommand
         bool SelfPlay = false,
         string? HardSetPath = null,
         int SelfPlayMatches = PfspOpponents,
-        string? SelfPlayDirectory = null)
+        string? SelfPlayDirectory = null,
+        GenomeOptimizer Optimizer = GenomeOptimizer.Coordinate,
+        int Generations = 3,
+        ulong Seed = ScenarioConstants.ProcSeed,
+        int MaxPoints = 100,
+        string? GenomeReportPath = null,
+        bool AllowResearch = false)
     {
         /// <summary>解析；未知开关一律报错（踩过"静默忽略 `--json=`"的坑）。</summary>
         public static Request Parse(string[] args)
@@ -443,6 +490,12 @@ internal static class SearchCommand
             string? hardSet = null;
             string? selfPlayDirectory = null;
             var selfPlayMatches = PfspOpponents;
+            var optimizer = GenomeOptimizer.Coordinate;
+            int? generations = null;
+            ulong? seed = null;
+            int? maxPoints = null;
+            string? genomeReport = null;
+            var allowResearch = false;
 
             foreach (var arg in args)
             {
@@ -496,6 +549,27 @@ internal static class SearchCommand
                     selfPlayMatches = ParseInt(matchesValue, "--self-play-matches");
                 else if (TryValue(arg, "--self-play-dir", out var selfPlayDirectoryValue))
                     selfPlayDirectory = selfPlayDirectoryValue;
+                else if (TryValue(arg, "--optimizer", out var optimizerValue))
+                {
+                    optimizer = optimizerValue switch
+                    {
+                        "coordinate" => GenomeOptimizer.Coordinate,
+                        "discrete" => GenomeOptimizer.Discrete,
+                        "cmaes" => GenomeOptimizer.CmaEs,
+                        _ => throw new ArgumentException(
+                            $"--optimizer expects coordinate|discrete|cmaes (got '{optimizerValue}')."),
+                    };
+                }
+                else if (TryValue(arg, "--generations", out var generationsValue))
+                    generations = ParseInt(generationsValue, "--generations");
+                else if (TryValue(arg, "--seed", out var seedValue))
+                    seed = ParseSeed(seedValue);
+                else if (TryValue(arg, "--max-points", out var maxPointsValue))
+                    maxPoints = ParseInt(maxPointsValue, "--max-points");
+                else if (TryValue(arg, "--genome-report", out var genomeReportValue))
+                    genomeReport = genomeReportValue;
+                else if (string.Equals(arg, "--allow-research", StringComparison.Ordinal))
+                    allowResearch = true;
                 else if (string.Equals(arg, "--verbose", StringComparison.Ordinal))
                     verbose = true;
                 else
@@ -514,8 +588,32 @@ internal static class SearchCommand
                 throw new ArgumentException("--budget must be at least 1.");
             if (selfPlayMatches < 1)
                 throw new ArgumentException("--self-play-matches must be at least 1.");
-            GuardSet(fit, "--fit");
-            GuardSet(select, "--select");
+            if (generations is < 1)
+                throw new ArgumentException("--generations must be at least 1.");
+            if (maxPoints is < 1)
+                throw new ArgumentException("--max-points must be at least 1.");
+            if (optimizer == GenomeOptimizer.Coordinate)
+            {
+                // 坐标下降的 `--fit` 是数据集名，走成对评估；今天的默认行为逐位不变。
+                GuardSet(fit, "--fit");
+                if (generations is not null || seed is not null || maxPoints is not null || genomeReport is not null)
+                {
+                    throw new ArgumentException(
+                        "--generations / --seed / --max-points / --genome-report need --optimizer=discrete|cmaes.");
+                }
+            }
+            else
+            {
+                // 基因组模式的 `--fit` 是 episode 套餐名：两套口径同名不同物，读错就静默换尺子。
+                GuardGenomeFitness(fit);
+            }
+
+            // 基因组模式可以显式放弃收尾的成对读数（`--select=none`）：账目仍然完整，
+            // 只是少了「候选 vs 起点」那一次裁决；坐标下降没有这个口子，`none` 不是数据集名。
+            var skipSelect = optimizer != GenomeOptimizer.Coordinate
+                && string.Equals(select, "none", StringComparison.Ordinal);
+            if (!skipSelect)
+                GuardSet(select, "--select");
             if (verify is not null)
             {
                 GuardVerify(verify);
@@ -530,8 +628,33 @@ internal static class SearchCommand
             return new Request(
                 space, generatedOn, champion, fit, select, copies, landscape, profile, threads, budget,
                 logPath, championOut, verify, verbose, regret, league, tag, selfPlay, hardSet, selfPlayMatches,
-                selfPlayDirectory);
+                selfPlayDirectory,
+                optimizer,
+                generations ?? (optimizer == GenomeOptimizer.Discrete ? 1 : 3),
+                seed ?? ScenarioConstants.ProcSeed,
+                maxPoints ?? 100,
+                genomeReport,
+                allowResearch);
         }
+
+        /// <summary>
+        /// 基因组模式的 `--fit` 只认 episode 套餐名（`eval --suite=` 那一套）：求解器用它当内部尺子，
+        /// 收尾的成对读数仍由 `--select` 的数据集负责。
+        /// </summary>
+        private static void GuardGenomeFitness(string suite)
+        {
+            if (!GenomeFitness.Suites.Contains(suite, StringComparer.Ordinal))
+            {
+                throw new ArgumentException(
+                    $"--fit={suite} is not an episode suite ({string.Join(", ", GenomeFitness.Suites)}); "
+                    + $"with --optimizer=discrete|cmaes, --fit names an episode suite, not a data set.");
+            }
+        }
+
+        private static ulong ParseSeed(string text) =>
+            ulong.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                ? value
+                : throw new ArgumentException($"--seed expects an unsigned integer (got '{text}').");
 
         /// <summary>
         /// 只许开发集。封存集（`reference-102` 与 `heldout-*`）一旦被搜索看过就不再是封存集，

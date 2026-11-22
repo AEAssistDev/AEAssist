@@ -28,11 +28,21 @@ public sealed class BardObservation
     /// </summary>
     public const long PartyBuffCycleMs = 120_000;
 
-    /// <summary>支援窗口在周期内的起点（毫秒）：每 120 秒的第 5 秒进窗口。</summary>
-    public const long PartyBuffStartMs = 5_000;
+    /// <summary>
+    /// 支援窗口起点的**默认**位置（毫秒）：每 120 秒的第 5 秒进窗口。
+    ///
+    /// <para>
+    /// 真起点是 <see cref="PartyWindowStartMs"/>：队伍的窗口开在"起手打完 N 发 GCD"之后，
+    /// 所以它是 `N × 2500` 而不是一个常量。这个常量只给"没人在乎"的场合兜底。
+    /// </para>
+    /// </summary>
+    public const long DefaultPartyBuffStartMs = 5_000;
 
-    /// <summary>支援窗口的长度（毫秒）：`[5s, 25s)`。</summary>
+    /// <summary>支援窗口的长度（毫秒）：默认 `[5s, 25s)`。</summary>
     public const long PartyBuffDurationMs = 20_000;
+
+    /// <summary>窗口起点允许的最大值（毫秒）：再晚窗口就会被周期截断。</summary>
+    public const long MaxPartyWindowStartMs = PartyBuffCycleMs - PartyBuffDurationMs;
 
     /// <summary>
     /// "距下一个窗口还有多久"特征的归一化尺度（毫秒）：离窗口 ≥30 秒记 0，窗口已开记 1，中间线性。
@@ -47,6 +57,8 @@ public sealed class BardObservation
     private BardTimeline _timeline = BardTimeline.Empty;
 
     private long _firstSeenMs = long.MinValue;
+    // 队伍支援窗起点（周期内偏移）。默认 5 秒；策略按起手 GCD 数改成 N×2500。
+    private long _partyWindowStartMs = DefaultPartyBuffStartMs;
     // 进战斗那一刻的帧时刻；没有 `CombatElapsedMs` 时用它算时间轴时基（t=0 = 战斗开始，不是倒计时开始）。
     private long _combatFirstSeenMs = long.MinValue;
     private long _cachedAtMs = long.MinValue;
@@ -66,6 +78,21 @@ public sealed class BardObservation
     {
         get => _timeline;
         set => _timeline = value ?? BardTimeline.Empty;
+    }
+
+    /// <summary>
+    /// 队友支援窗口在 120 秒周期内的起点（毫秒）。策略按"起手打几发 GCD"下发 `N × 2500`，
+    /// 窗口长度仍是 <see cref="PartyBuffDurationMs"/>。
+    ///
+    /// <para>
+    /// **必须是实例状态，不能是静态可变字段**：同一个进程里训练器会并行跑多个世界，
+    /// 静态一份会被互相踩；而且"同一次决策里所有调用点用同一个起点"只有实例值保证得了。
+    /// </para>
+    /// </summary>
+    public long PartyWindowStartMs
+    {
+        get => _partyWindowStartMs;
+        set => _partyWindowStartMs = Math.Clamp(value, 0, MaxPartyWindowStartMs);
     }
 
     /// <summary>本帧执行历史里仍处于 `Submitted` 的条数（在途）。只在 `Refresh` 后有效。</summary>
@@ -258,7 +285,7 @@ public sealed class BardObservation
             : inCombat && _combatFirstSeenMs != long.MinValue
                 ? Math.Max(0, now - _combatFirstSeenMs)
                 : 0;
-        var partyBuff = PartyBuffPhase(elapsed);
+        var partyBuff = PartyBuffPhase(elapsed, _partyWindowStartMs);
 
         // 目标表：时间轴声明负责“有哪些、谁是焦点、什么时候消失”，帧负责“此刻的 object id/HP/DoT”。
         // 没有目标表时只建当前目标这一格；单目标逻辑读的仍是同一批字段。
@@ -691,7 +718,8 @@ public sealed class BardObservation
     }
 
     /// <summary>
-    /// 队友支援窗口的相位。**包看不到世界**，所以周期/起止按本类的常量重算一份，由测试钉住与世界相等。
+    /// 队友支援窗口的相位。**包看不到世界**，所以周期/长度按本类的常量重算一份，由测试钉住与世界相等；
+    /// 起点由调用方给——它是"这一把的起手打了几发 GCD"的函数，不是常量。
     /// `NextMs` 的语义是**"还有多久进窗口"**，不是"窗口还剩多久"：窗口内它恒为 0——策略要知道的是"现在
     /// 就在 15 % 里"以及"离下一次还有多远"。
     ///
@@ -699,14 +727,21 @@ public sealed class BardObservation
     /// 这是队友增伤相位的**唯一**算术出处：估值侧（`BardSongModel` 的跳伤倍率）与安全侧的窗口年龄
     /// 都调它，不各自抄一份周期常量——抄两份就会在改常量时一半新一半旧。
     /// </para>
+    /// <para>
+    /// **起点是参数，不是静态可变字段**：训练器在同一进程里并行跑多个世界，静态一份会被互相踩；
+    /// 同一次决策里的所有调用点也必须拿到同一个起点，参数是唯一能保证这件事的形状。
+    /// </para>
     /// </summary>
-    internal static (bool Active, long NextMs) PartyBuffPhase(long elapsedMs)
+    /// <param name="elapsedMs">战斗（或观测首次）以来的毫秒数。</param>
+    /// <param name="windowStartMs">窗口在本周期内的起点（毫秒），正常是 `N × 2500`。</param>
+    internal static (bool Active, long NextMs) PartyBuffPhase(long elapsedMs, long windowStartMs)
     {
+        var start = Math.Clamp(windowStartMs, 0, MaxPartyWindowStartMs);
         // 负数也归一化到 [0, 周期)：世界从 0 开始，但 `ResumeAt` 与时间倒退的处理不该依赖这个前提。
         var phase = ((elapsedMs % PartyBuffCycleMs) + PartyBuffCycleMs) % PartyBuffCycleMs;
-        var active = phase >= PartyBuffStartMs && phase < PartyBuffStartMs + PartyBuffDurationMs;
+        var active = phase >= start && phase < start + PartyBuffDurationMs;
         // 窗口内记 0；`phase < Start` → `Start - phase`；`phase >= Start + Duration` → `Start - phase + Cycle`。
-        var next = active ? 0 : (PartyBuffStartMs - phase + PartyBuffCycleMs) % PartyBuffCycleMs;
+        var next = active ? 0 : (start - phase + PartyBuffCycleMs) % PartyBuffCycleMs;
         return (active, next);
     }
 

@@ -144,7 +144,9 @@ public static class TrainingWorld
         bool secondTarget = false,
         bool addTarget = false,
         int addSlots = 0,
-        SimulatedPartySpec? party = null)
+        SimulatedPartySpec? party = null,
+        uint? skillSpeed = null,
+        BardLockProfileKind lockProfile = BardLockProfileKind.Default)
     {
         // 每次建世界都核：这是训练/评测的唯一入口，profile 漂了必须在这里停，
         // 而不是等读数异常再有人怀疑"机制口径换了"。
@@ -154,6 +156,10 @@ public static class TrainingWorld
         world.Reset();
         world.SetPlayerLevel(Level);
         world.SetCombatStats(SimulatedCombatStats.Level100Base);
+        // 技能速度：必须在 `DeclareRange` 之前落地，`Declare` 只给"复唱仍等于 2500 基准"的 GCD
+        // 改写复唱。不传时（null）世界保持 2500ms 与 1.0 DoT 速度，读数逐位不变。
+        if (skillSpeed is { } speed)
+            world.SetSkillSpeed(speed);
         // 保真度：把日志那场的 GCD 喂进世界；默认 null 保持 2500ms。
         if (gcdDurationMs is { } gcd)
             world.SetGcdDurationMs(gcd);
@@ -161,7 +167,9 @@ public static class TrainingWorld
         // ×1.10/30s 增伤 + 270 秒 HQ 复唱），并把"用户配了这瓶药"铺进去——帧上的药水条目声明的
         // CanonicalId 是 0，靠 `SetPotionItemId` 解析出物品 id，解析不出就报 Unavailable
         //（失败形状是"不吃药"而不是"吃错药"）。与 `BardScenarioController` 的两条铺法同一份。
-        world.DeclareRange([.. BardActionTable.BardDefaults, BardActionTable.BardPotion]);
+        // 攻击锁档位：默认档与 `BardActionTable.BardDefaults` 是同一份表；压力档只改锁值。
+        // 表哈希仍按默认表算（`TableHash`），所以换档位不会改机制 profile 的门禁。
+        world.DeclareRange([.. BardJobWorld.ActionsForLockProfile(lockProfile), BardActionTable.BardPotion]);
         world.SetPotionItemId(BardActionTable.BardPotionItemId);
         world.DeclareGaugeRules([.. BardActionTable.BardGaugeRules]);
         world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);

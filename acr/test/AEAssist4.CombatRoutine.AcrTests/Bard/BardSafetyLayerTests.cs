@@ -154,7 +154,7 @@ public sealed class BardSafetyLayerTests
     // ── 死亡恢复的爆发保持 ──────────────────────────────────────────────────
 
     /// <summary>
-    /// 刚开完爆发就死、复活之后，三个爆发开关不许立刻补开（等到下一个 120 秒周期）。
+    /// 刚开完爆发就死、复活时**这一窗只剩尾巴**：三个爆发开关不许立刻补开（等到下一个 120 秒周期）。
     ///
     /// <para>
     /// 这条判据在单层里是 `BardResolver.TryResolveFirstIntent` 的 `burst-switch-held` 拒绝；
@@ -162,24 +162,144 @@ public sealed class BardSafetyLayerTests
     /// 这里同时钉住反向对照：同一套帧、只是死前没有爆发 buff 时，开关必须回到候选域
     /// ——否则一个"永远不交爆发"的实现也能让前一句通过。
     /// </para>
+    /// <para>
+    /// 时序：窗头约 5 秒，死在 16 秒、复活在 20 秒 ⇒ 窗只剩 5 秒、已经漂掉 15 秒，
+    /// 补交盖不回来（判据见 <see cref="BardRecoveryBurstHold"/>），所以保持。
+    /// </para>
     /// </summary>
     [Fact]
     public void ADiedDuringBurstHoldsTheSwitchesUntilTheNextCycle()
     {
-        // 死前刚开完爆发（猛者还在身上）→ 复活后保持。
-        var held = AfterDyingWithBurstOpen();
-        Assert.True(held.Recovery.BurstSwitchesHeld, "dying right after opening burst must arm the hold");
-        Resolve(held.Resolver, Frame(nowMs: 9_500), PlanActionKind.Ogcd);
+        // 死前刚开完爆发（猛者还在身上）、复活的时窗已经快过完 → 保持。
+        var held = AfterDying(raging: true, deadAtMs: 16_000, resurrectAtMs: 20_000);
+        Assert.True(held.Recovery.BurstSwitchesHeld, "a window that is nearly over must arm the hold");
+        Resolve(held.Resolver, Frame(nowMs: 20_500), PlanActionKind.Ogcd);
         Assert.False(
             held.Resolver.HasOgcd && IsBurstSwitch(held.Resolver.LastOgcd),
             $"a held burst switch must not be submitted after resurrection (got {held.Resolver.LastOgcd})");
         Assert.True(held.Resolver.RecoveryVetoes > 0, "the veto must be counted");
 
         // 反向对照：死前没开过爆发 → 同样的复活帧必须交得出开关。
-        var open = AfterDyingWithoutBurst();
+        var open = AfterDying(raging: false, deadAtMs: 16_000, resurrectAtMs: 20_000);
         Assert.False(open.Recovery.BurstSwitchesHeld);
         // 不再断言"交出来的是猛者"：位策略的 Fire 优先级已删除，开关之间只按 Gain 与目录序号比较。
-        Assert.Equal(ResolverOutcome.Execute, Resolve(open.Resolver, Frame(nowMs: 9_500), PlanActionKind.Ogcd).Outcome);
+        Assert.Equal(ResolverOutcome.Execute, Resolve(open.Resolver, Frame(nowMs: 20_500), PlanActionKind.Ogcd).Outcome);
+    }
+
+    /// <summary>
+    /// 复活时这一窗**才刚开**（还剩 16 秒、只漂掉 4 秒）：立刻补交，不再空等 120 秒。
+    ///
+    /// <para>
+    /// 这是直接砍掉旧行为的一条：旧判据只看"死前爆发开着没开"，于是剩下多少都保持，
+    /// 补上去能盖住 16 秒团辅的那次机会被白白丢掉。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ResurrectedWhileTheWindowStillHasMostOfItsLengthReleasesTheSwitches()
+    {
+        var released = AfterDying(raging: true);
+        Assert.False(
+            released.Recovery.BurstSwitchesHeld,
+            "a window with more ahead than behind must not hold the switches");
+
+        // 下一帧重建的 ledger 里不再有恢复保持：开关重新回到候选域。
+        // （复活那一帧的 `RecoveryVetoes` 还是复活前收集的，读它只会读到上一帧的结论。）
+        var next = Resolve(released.Resolver, Frame(nowMs: 9_500), PlanActionKind.Ogcd);
+        Assert.Equal(0, released.Resolver.RecoveryVetoes);
+        Assert.Equal(ResolverOutcome.Execute, next.Outcome);
+    }
+
+    /// <summary>
+    /// 复活后"已经选定先唱哪首、但那首还没生效"期间，还要等的那几首必须从候选域里剔掉。
+    ///
+    /// <para>
+    /// 这条守的是 T1 的**执行面**：判据（先唱哪首、何时起唱）在 `BardRecoverySongGrid`，
+    /// 但只有落进裁剪 ledger 才真的改变候选域；判据对、ledger 空，等于没做。
+    /// </para>
+    /// <para>
+    /// 两档：摆位要求第一首晚起唱（`StartDelayMs > 0`）时三首全都要等，所以三首全剔；
+    /// 不需要推迟时只剔"不选的那两首"，选定那一首留在域里等它自己被选中。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void RecoverySongGridRemovesTheSongsThatMustWaitFromTheCandidateDomain()
+    {
+        var held = AfterDying(raging: false);
+        Assert.NotEqual(BardSong.None, held.Recovery.RecoverySongPlan.FirstSong);
+
+        var ledger = new BardConstraintLedger();
+        BardPruneRules.Collect(
+            held.Recovery,
+            scheduler: null,
+            song: BardSong.None,
+            ragingRemainingMs: 0,
+            ragingCooldownMs: 0,
+            ledger,
+            safetyForced: null,
+            out var exempted);
+
+        var delayed = held.Recovery.RecoverySongPlan.StartDelayMs > 0;
+        var expected = delayed ? 3 : 2;
+        Assert.Equal(expected, ledger.CountOf(BardConstraintTag.RecoverySongHold));
+        Assert.Equal(0, exempted);
+        // 这一格没有 scheduler，另一族只可能是终章判据按住的 RF（按几层算由那条判据自己钉）。
+        Assert.Equal(expected + ledger.CountOf(BardConstraintTag.RecoveryCodaHold), ledger.Count);
+    }
+
+    /// <summary>
+    /// 终章门"按住 RF"的影子必须随下一窗打开一起消失。
+    ///
+    /// <para>
+    /// 这一族写的是**无终点**软禁令：它只该活到 hold 解除那一刻。约束源若不认领这个来源，
+    /// `ContributeMerged` 会把它当成"别人写的"留下来，复活后按住的 RF 于是被降权到 episode 结束。
+    /// 这条走真 <see cref="BardResolver"/> 三帧（活 → 死 → 复活）外加放开那一刻：
+    /// 复活瞬间尾声 0 层、声明窗 [5s,25s) 还开着、下一窗在 125s，判据按住；到 125s 必须放开。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void TheCodaHoldShadowIsLiftedWhenTheNextWindowOpens()
+    {
+        var constraints = new PlanConstraintSet();
+        var recovery = new BardRecoveryController();
+        var resolver = new BardResolver(
+            new BardObservation(),
+            new BardControl(),
+            new BardSessionMemory(),
+            recovery,
+            new BardDiagnostics(),
+            constraints);
+        var timeline = new BardTimeline(
+            [],
+            burstWindows: [new TimelineBurstWindow(5_000, 25_000, TimelineBurstMode.Allowed)]);
+
+        Resolve(resolver, BuildFrame(3_000, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2), PlanActionKind.Gcd, timeline: timeline);
+        Resolve(resolver, BuildFrame(5_000, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2, dead: true), PlanActionKind.Gcd, timeline: timeline);
+        Resolve(resolver, BuildFrame(9_000, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2), PlanActionKind.Gcd, timeline: timeline);
+
+        Assert.True(recovery.CodaHeldAtRf, "the fixture must actually hold Radiant Finale");
+
+        // 约束镜像晚一帧：`ObservePrune` 在 `UpdateDeathState` 之前跑，ledger 用的是上一帧的裁定。
+        Resolve(resolver, BuildFrame(9_500, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2), PlanActionKind.Gcd, timeline: timeline);
+        Assert.Equal(1, CountOfSource(constraints, BardConstraintRoleMap.RecoveryCodaHoldSource));
+
+        // 下一窗的窗头：hold 在这一帧解除；影子最多留到这一帧的镜像（同上，晚一帧）。
+        Resolve(resolver, BuildFrame(125_000, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2), PlanActionKind.Gcd, timeline: timeline);
+        Resolve(resolver, BuildFrame(126_000, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2), PlanActionKind.Gcd, timeline: timeline);
+
+        // 解除之后必须整条消失（不是变旧、不是换个来源）：没修之前它会一直留到 episode 结束。
+        Assert.Equal(0, CountOfSource(constraints, BardConstraintRoleMap.RecoveryCodaHoldSource));
+    }
+
+    private static int CountOfSource(PlanConstraintSet set, string source)
+    {
+        var count = 0;
+        foreach (var constraint in set.Constraints)
+        {
+            if (string.Equals(constraint.Source, source, StringComparison.Ordinal))
+                count++;
+        }
+
+        return count;
     }
 
     // ── 窗头扣留 × 安全层 ──────────────────────────────────────────────────
@@ -302,17 +422,45 @@ public sealed class BardSafetyLayerTests
         Assert.Equal(ResolverOutcome.Execute, Resolve(resolver, Frame(nowMs: 5_500), PlanActionKind.Ogcd).Outcome);
     }
 
+    /// <summary>
+    /// 世界里有一发被拒时，预算不能把这一格剩下的时间一起吞掉：一发落地、一发被拒之后，
+    /// 第三发仍必须能出手；而世界确认两发之后必须停——上限是**落地的发数**，不是本格提交的发数。
+    ///
+    /// <para>
+    /// `ConfirmedWeaveCount` 与 `SubmittedWeaveReservations` 是宿主报的跨帧事实。只看本地计数，
+    /// 被拒的那一发会永久占掉一个名额（旧行为，T1 小修前的样子）；只看宿主事实又会在宿主
+    /// 晚一拍更新时超发。这条用例把两个方向钉在同一条时间线上。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void AWeaveRefusedByTheWorldDoesNotSpendTheBudgetForTheNextOne()
+    {
+        var resolver = NewResolver();
+
+        // 本格前两发都出手，本地计数到 2。
+        Assert.Equal(ResolverOutcome.Execute, Resolve(resolver, Frame(nowMs: 3_000), PlanActionKind.Ogcd).Outcome);
+        Assert.Equal(ResolverOutcome.Execute, Resolve(resolver, Frame(nowMs: 3_000), PlanActionKind.Ogcd).Outcome);
+
+        // 同一格后半拍：世界只确认了 1 发，另一发被拒（没留下预订）——第三发仍必须放行。
+        Assert.Equal(
+            ResolverOutcome.Execute,
+            Resolve(
+                resolver,
+                BuildFrame(3_500, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2, confirmedWeaveCount: 1),
+                PlanActionKind.Ogcd).Outcome);
+
+        // 世界确认两发之后必须停：落地总数不超过 2。
+        Assert.Equal(
+            ResolverOutcome.NoDecision,
+            Resolve(
+                resolver,
+                BuildFrame(4_000, BardSong.None, causticMs: 0, stormMs: 0, remainingWeaveCapacity: 2, confirmedWeaveCount: 2),
+                PlanActionKind.Ogcd).Outcome);
+    }
+
     /// <summary>军神期间两条 DoT 各剩 1 / 2 秒的帧：安全层判据的"快断"分支。</summary>
     private static ICombatFrame DotsAboutToLapse() =>
         BuildFrame(nowMs: 3_000, song: BardSong.ArmysPaeon, causticMs: 1_000, stormMs: 2_000, remainingWeaveCapacity: 2);
-
-    // 死前开着爆发（猛者还在身上）→ 走死亡恢复的"刚开完爆发"那一档。
-    private static (BardResolver Resolver, BardRecoveryController Recovery) AfterDyingWithBurstOpen() =>
-        AfterDying(raging: true);
-
-    // 死前没开过爆发 → 同一时刻复活时三件开关都该能交。
-    private static (BardResolver Resolver, BardRecoveryController Recovery) AfterDyingWithoutBurst() =>
-        AfterDying(raging: false);
 
     /// <summary>
     /// 走完"活 → 死 → 复活"三帧，返回复活后的 resolver。
@@ -321,8 +469,15 @@ public sealed class BardSafetyLayerTests
     /// 三帧必须各换一个时刻：`Refresh` 同一帧时刻只跑一次，用同一个 `nowMs` 喂三次等于只喂了第一次。
     /// 死亡判定读的是死前最后一帧的观测（`RecordLiveState`），所以第一帧必须是"活着且如实带着爆发"。
     /// </para>
+    /// <para>
+    /// `deadAtMs` 离第一帧越远，复活时"这一窗还剩多久"越短——补交判据（T4）比的就是
+    /// 剩下的与已经漂掉的那两个量，所以两个方向都必须能摆出来。
+    /// </para>
     /// </summary>
-    private static (BardResolver Resolver, BardRecoveryController Recovery) AfterDying(bool raging)
+    private static (BardResolver Resolver, BardRecoveryController Recovery) AfterDying(
+        bool raging,
+        long deadAtMs = 5_000,
+        long resurrectAtMs = 9_000)
     {
         var recovery = new BardRecoveryController();
         var resolver = NewResolver(recovery: recovery);
@@ -330,11 +485,15 @@ public sealed class BardSafetyLayerTests
         // ① 活着：爆发（或不爆发）的最后一帧。
         Resolve(resolver, BuildFrame(3_000, BardSong.None, 0, 0, 2, raging: raging), PlanActionKind.Gcd);
 
+        // ①' 窗已经开了一阵：让死亡时刻与窗头拉开距离。
+        if (deadAtMs > 5_000)
+            Resolve(resolver, BuildFrame(deadAtMs - 2_000, BardSong.None, 0, 0, 2, raging: raging), PlanActionKind.Gcd);
+
         // ② 死亡帧：玩家不可出手，状态机在这里记下死前相位。
-        Resolve(resolver, BuildFrame(5_000, BardSong.None, 0, 0, 2, dead: true), PlanActionKind.Gcd);
+        Resolve(resolver, BuildFrame(deadAtMs, BardSong.None, 0, 0, 2, dead: true), PlanActionKind.Gcd);
 
         // ③ 复活帧：DoT 门已过（复活窗内的 DoT 由约束集挡，这里只关心爆发开关）。
-        Resolve(resolver, BuildFrame(9_000, BardSong.None, 0, 0, 2), PlanActionKind.Gcd);
+        Resolve(resolver, BuildFrame(resurrectAtMs, BardSong.None, 0, 0, 2), PlanActionKind.Gcd);
         Assert.False(recovery.IsDead, "the fixture must end alive");
         Assert.Equal(1, recovery.ResurrectionCount);
 
@@ -350,7 +509,12 @@ public sealed class BardSafetyLayerTests
         bool dead = false,
         bool raging = false,
         bool windowBuffs = false,
-        long windowBuffsMs = 15_000)
+        long windowBuffsMs = 15_000,
+        int confirmedWeaveCount = 0,
+        int submittedWeaveReservations = 0,
+        BardCoda coda1 = BardCoda.None,
+        BardCoda coda2 = BardCoda.None,
+        BardCoda coda3 = BardCoda.None)
     {
         var harness = new HeadlessCombatHarness();
         harness.NowMs = nowMs;
@@ -360,9 +524,9 @@ public sealed class BardSafetyLayerTests
             song is BardSong.None ? 0 : 30_000,
             0,
             0,
-            BardCoda.None,
-            BardCoda.None,
-            BardCoda.None));
+            coda1,
+            coda2,
+            coda3));
 
         // 动作状态表必须喂进去：投影层只从 `frame.ActionStates` 才知道复唱组有几层充能，
         // 空表会让所有动作以"no charge left"被拒。
@@ -408,8 +572,8 @@ public sealed class BardSafetyLayerTests
                     WeaveLockBudgetMs: 600,
                     WeavesThatFit: 2,
                     AllowedWeaves: 2,
-                    ConfirmedWeaveCount: 0,
-                    SubmittedWeaveReservations: 0,
+                    ConfirmedWeaveCount: confirmedWeaveCount,
+                    SubmittedWeaveReservations: submittedWeaveReservations,
                     SubmittedReservations: 0,
                     RemainingWeaveCapacity: remainingWeaveCapacity,
                     CanSubmitGcd: true,

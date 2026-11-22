@@ -69,13 +69,12 @@ public sealed class BardGreedyArithmeticTests
     }
 
     /// <summary>
-    /// 刷新一条还在跑的 DoT：被覆盖的剩余跳按旧快照结算，赚到的部分按**边际**算——
-    /// 旧 DoT 活得比一个 GCD 槽更久时，真实的替代是"下一格再刷"，所以这一发只该记
-    /// 一个槽里新旧快照的差价，而不是整整一份 DoT 的差价。
-    /// 旧快照倍率更高时净收益为负——刷新不是白送的，这条断言钉住"覆盖有代价"。
+    /// 刷新一条还在跑的 DoT：只把**手里剩余的跳**从旧快照倍率换成新快照倍率，延长段按它自己
+    /// 到期时刻的倍率对账。旧快照倍率更高时净收益为负——刷新不是白送的，这条断言钉住
+    /// 「覆盖有代价」：判据不比整整一份 DoT 的差价，也不假装下一格再刷能拿到同样的倍率。
     /// </summary>
     [Fact]
-    public void RefreshGainSubtractsTicksAtTheOldSnapshot()
+    public void RefreshGainRepricesOnlyTheRemainingTicks()
     {
         var kernel = new BardPlanningKernel(60_000);
         var state = BareState();
@@ -94,18 +93,21 @@ public sealed class BardGreedyArithmeticTests
         Assert.Equal(effectiveAtMs + DotDurationMs, slot.ExpiresAtMs);
 
         var direct = BardRewardModel.DirectRewardOf(state, CausticBite, effectiveAtMs);
-        var newTicks = BardRewardModel.CountTicksOver(effectiveAtMs, slot.ExpiresAtMs);
         var oldTicks = BardRewardModel.CountTicksOver(effectiveAtMs, old.ExpiresAtMs);
+        // 跳网格在全局 3 秒整点上：生效 2500 → 剩余 13 跳（3000…39000）。
+        Assert.Equal(13, oldTicks);
 
-        // 反事实基线 = "下一格再刷"比"不动作"多出来的那一份：
-        // 旧 DoT 先按旧快照跳到下一格，重拍的 DoT 从那一格起算、到同一个地平线。
-        var deferredAtMs = effectiveAtMs + GcdSlotMs;
-        var noAction = ClosedForm(in old, oldTicks);
-        var deferred = ClosedForm(in old, BardRewardModel.CountTicksOver(effectiveAtMs, deferredAtMs))
-            + ClosedForm(in slot, BardRewardModel.CountTicksOver(deferredAtMs, slot.ExpiresAtMs));
-        var baseline = deferred - noAction;
+        Assert.True(BardRewardModel.TryGetDotPotency(slot.StatusId, out var perTick));
+        var oldMultiplier = old.DotSnapshot.DamageMultiplierMilli / 1000f;
+        var newMultiplier = slot.DotSnapshot.DamageMultiplierMilli / 1000f;
 
-        var expected = ClosedForm(in slot, newTicks) - ClosedForm(in old, oldTicks) - baseline;
+        // 剩余 13 跳按 (新倍率 − 旧倍率) 重算，再乘新快照的期望发动率（旧快照是手搭的、发动率 0）；
+        // 延长那 2 跳两侧倍率相同（这一段没有任何增伤），所以结束项为 0——它不是"白送的 2 跳"，
+        // 只是那 2 跳本来就不值钱。
+        var snapshot = slot.DotSnapshot;
+        var expectedFactor = (1f + snapshot.CriticalHitRateMilli / 1000f * (snapshot.CriticalHitMultiplierMilli / 1000f - 1f))
+            * (1f + snapshot.DirectHitRateMilli / 1000f * (snapshot.DirectHitMultiplierMilli / 1000f - 1f));
+        var expected = oldTicks * perTick * (newMultiplier - oldMultiplier) * expectedFactor;
         Assert.Equal(expected, gain - direct, Relative(expected));
         Assert.True(gain - direct < 0f, "refreshing at a worse snapshot must cost value, not create it");
     }

@@ -102,7 +102,8 @@ public static class BardSongModel
         int song,
         long startOffsetMs,
         long tenureMs,
-        in PlannerState state)
+        in PlannerState state,
+        long partyWindowStartMs = BardObservation.DefaultPartyBuffStartMs)
     {
         if (song is not (MagesBallad or ArmysPaeon or WanderersMinuet) || tenureMs <= 0)
             return 0f;
@@ -113,7 +114,7 @@ public static class BardSongModel
         for (var tick = 1; tick <= ticks; tick++)
         {
             var boundaryMs = startOffsetMs + (tick * BardJobFacts.DotTickMs);
-            total += perTick * TickMultiplier(boundaryMs);
+            total += perTick * TickMultiplier(boundaryMs, partyWindowStartMs);
         }
 
         return total;
@@ -123,7 +124,10 @@ public static class BardSongModel
     /// 一整轮 120 秒的排列价值：三段持续时间按 <see cref="BardSongCycle.LayoutFor"/> 的长度分别给三首，
     /// 顺序由 <paramref name="order"/> 决定；每唱一首拿一格 coda，所以第三首之后 coda 计到三格。
     /// </summary>
-    public static float CycleValue(ReadOnlySpan<int> order, in PlannerState state)
+    public static float CycleValue(
+        ReadOnlySpan<int> order,
+        in PlannerState state,
+        long partyWindowStartMs = BardObservation.DefaultPartyBuffStartMs)
     {
         if (order.Length != 3)
             return 0f;
@@ -135,7 +139,7 @@ public static class BardSongModel
         {
             var song = order[index];
             var tenure = TenureMs(song);
-            total += TenureValue(song, offset, tenure, in state);
+            total += TenureValue(song, offset, tenure, in state, partyWindowStartMs);
             total += CodaMarginal(codas);
             codas = Math.Min(MaxCodas, codas + 1);
             offset += tenure;
@@ -148,7 +152,7 @@ public static class BardSongModel
     /// 最优顺序：六个排列里 <see cref="CycleValue"/> 最大的那个；并列时按 <see cref="CycleOrder"/> 的先后。
     /// 默认状态下返回 放浪神 → 贤者 → 军神。
     /// </summary>
-    public static int[] PlanCycle(in PlannerState state)
+    public static int[] PlanCycle(in PlannerState state, long partyWindowStartMs = BardObservation.DefaultPartyBuffStartMs)
     {
         var best = (int[])CycleOrder.Clone();
         var bestValue = float.NegativeInfinity;
@@ -160,7 +164,7 @@ public static class BardSongModel
                     continue;
                 var third = 3 - first - second;
                 var order = new[] { CycleOrder[first], CycleOrder[second], CycleOrder[third] };
-                var value = CycleValue(order, in state);
+                var value = CycleValue(order, in state, partyWindowStartMs);
                 if (value <= bestValue + 0.001f)
                     continue;
                 bestValue = value;
@@ -175,13 +179,13 @@ public static class BardSongModel
     /// 下一首该唱哪一首：正在唱（还有剩余）时按周期轮转到下一首（歌的复唱 120 秒只允许这么换）；
     /// 没有正在唱的歌（起手或空档后重新起头）时返回 <see cref="PlanCycle"/> 的第一首。
     /// </summary>
-    public static int NextSong(in PlannerState state)
+    public static int NextSong(in PlannerState state, long partyWindowStartMs = BardObservation.DefaultPartyBuffStartMs)
     {
         var current = (int)BardMechanics.SongOf(in state);
         if (current != 0 && BardMechanics.GaugeOf(in state, PlanGaugeField.SongRemainingMs) > 0)
             return (int)BardSongCycle.Next((BardSong)current);
 
-        return PlanCycle(in state)[0];
+        return PlanCycle(in state, partyWindowStartMs)[0];
     }
 
     /// <summary>
@@ -211,7 +215,10 @@ public static class BardSongModel
     /// 这是**弱偏好**——只把"顺序"说清楚，不决定能不能换（换歌的时机由 `BardSongCycle` 的
     /// 剩余时间算术与候选收益共同回答）。
     /// </summary>
-    public static bool PrefersAnotherSong(in PlannerState state, int candidate)
+    public static bool PrefersAnotherSong(
+        in PlannerState state,
+        int candidate,
+        long partyWindowStartMs = BardObservation.DefaultPartyBuffStartMs)
     {
         // 起唱阶段不偏好：没有正在唱的歌时"先唱哪一首"由起手计划与 L1 的歌价值决定，
         // 契约上任何一首都可以起头（`BardSongScheduleTests.WithNoSongAnySongMayStart`）。
@@ -223,15 +230,15 @@ public static class BardSongModel
         if (candidate == current)
             return false;
 
-        var wanted = NextSong(in state);
+        var wanted = NextSong(in state, partyWindowStartMs);
         if (wanted == 0 || wanted == candidate || current == wanted)
             return false;
 
         if (!IsAvailable(in state, wanted) || !IsAvailable(in state, candidate))
             return false;
 
-        var candidateValue = TenureValue(candidate, 0, TenureMs(candidate), in state);
-        var wantedValue = TenureValue(wanted, 0, TenureMs(wanted), in state);
+        var candidateValue = TenureValue(candidate, 0, TenureMs(candidate), in state, partyWindowStartMs);
+        var wantedValue = TenureValue(wanted, 0, TenureMs(wanted), in state, partyWindowStartMs);
         return wantedValue > candidateValue * 1.01f;
     }
 
@@ -239,13 +246,13 @@ public static class BardSongModel
     /// 这一拍落在队友增伤窗口里时，DoT 一跳按 <see cref="WindowTickMultiplier"/> 折算。
     ///
     /// <para>
-    /// 相位算术只认 <see cref="BardObservation.PartyBuffPhase"/>——包看不到世界，窗口的周期与起止由
-    /// 观测层按世界常量重算一份；估值侧再抄一遍就会两处不同源。
+    /// 相位算术只认 <see cref="BardObservation.PartyBuffPhase"/>——包看不到世界，窗口的周期与长度由
+    /// 观测层按世界常量重算一份；估值侧再抄一遍就会两处不同源。起点是参数：它随起手 GCD 数变。
     /// </para>
     /// </summary>
-    private static float TickMultiplier(long atMs)
+    private static float TickMultiplier(long atMs, long partyWindowStartMs)
     {
-        var (active, _) = BardObservation.PartyBuffPhase(atMs);
+        var (active, _) = BardObservation.PartyBuffPhase(atMs, partyWindowStartMs);
         return active ? WindowTickMultiplier : 1f;
     }
 }

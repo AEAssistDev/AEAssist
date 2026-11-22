@@ -45,7 +45,7 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// 固定选择集：跨代比较"哪一代最好"只在它上面评（`docs/contracts/objective-v2.md`）。
+    /// 固定选择集：跨代比较"哪一代最好"只在它上面评（`docs/contracts/objective-v3.md`）。
     ///
     /// 每一代都完全一样：`free` / `burst-locked` / `dot-locked` / `banned`（固定禁
     /// `empyreal-arrow` + `barrage`，不是 `Training` 里按代轮换的那份）/ `lindwurm`（killScale 1.00）。
@@ -65,13 +65,71 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
+    /// 相位压力族（`--suite=phase`）：同样一套策略在三根相位轴上的读数。
+    ///
+    /// <para>
+    /// 轴来自 design.md §6（`design.md:103`）：GCD 基准 2415/2500 × 团辅窗 ±2 秒 × DoT 相位 ±1 秒。
+    /// 目标不是"多几道题"而是<b>同一件事在不同相位下是否还成立</b>：138 毫秒的 GCD 差、
+    /// 2 秒的支援窗错位、1 秒的 DoT 节拍错位，在 `free` 150 秒里都足以让小收益翻号。
+    /// </para>
+    /// <para>
+    /// <b>这一族只做测量与回归，不参与选优</b>：权重一律 1.0（不是 2.0）、不进 <see cref="Selection"/>、
+    /// 不进 <see cref="Training"/> / <see cref="HeldOut"/> / <see cref="Death"/>。跨代尺子必须一直是
+    /// `Selection` 五场——相位族是"看差别"的读数，不是"比大小"的尺子。
+    /// </para>
+    /// <para>
+    /// 八场的分工：两场只换 GCD（2415 实战值 / 2500 模拟默认），四场在 2415 基准上各挪一根相位轴
+    ///（团辅 ±2 秒、DoT ±1 秒，正 = 更晚），两场把 2415 与团辅 +2 秒叠到真实轴 `lindwurm` 上看
+    /// 相位错位在有窗口的场次里值多少。必须写成方法：`BossAxis` 要求宿主先
+    /// `FightSchedules.LoadDirectory`（与 <see cref="Selection"/> 同一条理由）。
+    /// </para>
+    /// <para>
+    /// <b>三根轴现在都进同一个目标</b>：GCD 与 DoT 相位改威力账与跳数，团辅窗平移改支援窗落点，
+    /// `ObjectiveValue = WeightedPotency / ActiveMs × 120_000`（`EpisodeResult.cs:200`）三者都会跟着动。
+    /// 但策略侧读相位仍走 `BardObservation.PartyBuffPhase(elapsedMs)`
+    ///（`acr/src/AEAssist.ACR.BardAI/Runtime/BardObservation.cs:703`）——它只按 elapsedMs 与
+    /// 常量周期算，不认识"队友窗口被挪过"。所以 `phase-2415-party±2000` 现在测的是
+    /// 「目标能看见、观测还看不见」的缺口：这两场的 objective 会与 `phase-2415` 分开，
+    /// 让观测也吃世界给的窗口相位是 P2/P3 的事，不在这一族里偷偷改。
+    /// </para>
+    /// </summary>
+    public static EpisodeScenario[] Phase() =>
+    [
+        PhaseFree("phase-2500", gcdDurationMs: 2_500),
+        PhaseFree("phase-2415", gcdDurationMs: 2_415),
+        PhaseFree("phase-2415-party--2000", gcdDurationMs: 2_415, partySupportStartShiftMs: -2_000),
+        PhaseFree("phase-2415-party+2000", gcdDurationMs: 2_415, partySupportStartShiftMs: 2_000),
+        PhaseFree("phase-2415-dot-1000", gcdDurationMs: 2_415, dotTickPhaseMs: -1_000),
+        PhaseFree("phase-2415-dot+1000", gcdDurationMs: 2_415, dotTickPhaseMs: 1_000),
+        Windowed("phase-lindwurm-2415", BossAxis("lindwurm"), 1.00, PhaseWeight) with { GcdDurationMs = 2_415 },
+        Windowed("phase-lindwurm-2415-party+2000", BossAxis("lindwurm"), 1.00, PhaseWeight)
+            with { GcdDurationMs = 2_415, PartySupportStartShiftMs = 2_000 },
+    ];
+
+    // phase 族的权重：全都 1.0。1.0 不是"随手取"——它不改变既有族任何一场的份额，
+    // 也让 aggregate 退化成"八场算术平均"，读数上的差就是相位本身带来的差。
+    private const double PhaseWeight = 1.0;
+
+    // phase 族的木桩场次：与 `EpisodeScenario.Free` 同一个 150 秒（要跑完第 2 个 2 分钟爆发窗），
+    // 只把相位轴钉成给定值。三根轴的默认值分别是 null / 0 / 0，所以 `PhaseFree(name, gcd)` 之外
+    // 不传参数时只有 GCD 一项与今天不同。
+    private static EpisodeScenario PhaseFree(
+        string name, long gcdDurationMs, long partySupportStartShiftMs = 0, long dotTickPhaseMs = 0) =>
+        new(name,
+            DurationMs: 150_000,
+            FitnessWeight: PhaseWeight,
+            GcdDurationMs: gcdDurationMs,
+            PartySupportStartShiftMs: partySupportStartShiftMs,
+            DotTickPhaseMs: dotTickPhaseMs);
+
+    /// <summary>
     /// 参考集套件（`--suite=reference`）：三条实战标定轴各一场，场景名与
     /// `config/thresholds-*.json` 的 `fights[].fight` 逐字相同（`lindwurm` / `m1s` / `m2s`），
     /// 所以 `eval kpi --suite=reference --thresholds=…` 能逐副本判相对门槛，而不是只判 `lindwurm`。
     ///
     /// 形状与 `Selection()` 里的 `lindwurm` 完全一致：`killScale = 1.00` 跑完整条轴、无手动控制、
     /// 无禁用、无固定运气脚本（世界按内置节拍），目标数沿用跑道的单目标，策略与起手沿用
-    /// `--suite` 的 `EpisodeOptions`（默认 3g100 生产起手）。只服务只读 KPI 门：
+    /// `--suite` 的 `EpisodeOptions`（默认 `none`，与生产一致：不声明固定起手）。只服务只读 KPI 门：
     /// 不进 `Selection()`（跨代尺子不能换）、不进 `Training` / `HeldOut` / `Death`，也不参与选优。
     ///
     /// 三份轴都来自 `Schedules/*.json`，宿主必须先 `FightSchedules.LoadDirectory`（`CliOptions.Parse`），
@@ -170,15 +228,20 @@ public static class EpisodeScenarios
     }
 
     /// <summary>
-    /// 死亡场景族：三条显式死亡时点的轴。它们不进 `Training`、也不进选择集或留出集，
-    /// `eval --suite=death` 专门读"复活后 30 秒里恢复了几发 GCD、多少威力"。
+    /// 死亡场景族：三条显式死亡时点的轴 + `DeathScenarioGrid` 的「死亡时刻 × 死亡时长 × 长度」网格。
+    /// 它们不进 `Training`、也不进选择集或留出集，`eval --suite=death` 专门读
+    /// "复活后 30 秒里恢复了几发 GCD、多少威力"。
     /// `killScale = 1.00`：死亡之后还要跑完 30 秒恢复窗，截短会把要量的那一段切掉。
+    ///
+    /// 网格格与三条既有轴共用同一份入口：死亡只经 `FightSchedule.PlayerDead` 段注入
+    /// （见 <see cref="DeathScenarioGrid"/>），策略侧没有为死亡新增任何旋钮。
     /// </summary>
     public static EpisodeScenario[] Death() =>
     [
         Windowed("death-burst", FightSchedules.DeathBurst, 1.00, WindowedWeight),
         Windowed("death-song", FightSchedules.DeathSong, 1.00, WindowedWeight),
         Windowed("death-empty", FightSchedules.DeathEmpty, 1.00, WindowedWeight),
+        .. DeathScenarioGrid.Cells.Select(static cell => cell.Scenario),
     ];
 
     /// <summary>

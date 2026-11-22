@@ -100,9 +100,14 @@ public sealed class RegretProposalTests
     {
         var proposal = RegretProposal.Parse(JsonDocument.Parse(BurstHeadReport).RootElement, "test");
 
-        var hint = Assert.Single(proposal.Hints);
-        Assert.Equal(SearchKnob.BurstHeadOffsetBattleVoice, hint.Knob);
-        Assert.DoesNotContain(proposal.Priority, knob => knob == SearchKnob.BurstHeadOffsetRaging);
+        // 一件窗头开关现在有两条可调轴：第几个 GCD、这个 GCD 的第几格。两条都指给该动作，
+        // 但绝不许外溢到别的动作（猛者的两条都不是）。
+        Assert.Equal(2, proposal.Hints.Count);
+        Assert.Contains(proposal.Hints, hint => hint.Knob == SearchKnob.BurstHeadOffsetBattleVoice);
+        Assert.Contains(proposal.Hints, hint => hint.Knob == SearchKnob.WeaveSlotBattleVoice);
+        Assert.DoesNotContain(
+            proposal.Priority,
+            knob => knob is SearchKnob.BurstHeadOffsetRaging or SearchKnob.WeaveSlotRaging);
     }
 
     [Fact]

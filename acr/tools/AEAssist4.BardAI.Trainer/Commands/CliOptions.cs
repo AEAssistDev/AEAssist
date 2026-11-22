@@ -6,6 +6,7 @@ using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.Simulation;
 using AEAssist.ACR.BardAI.Bard;
+using BardLockProfileKind = AEAssist4.JobPack.Bard.BardLockProfileKind;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -99,6 +100,28 @@ internal sealed class CliOptions
     /// </summary>
     public double? FailBelow { get; private set; }
 
+    /// <summary>
+    /// `--worst-weight`：`eval --suite=` 尾部读数里 worst-case 的权重（默认 0.5，允许 0）。
+    /// 只影响 `tail score=` 那一行的打印，不改 objective、不改任何判优。
+    /// 大于 1 表示把读数外推到 worst 之下（`score` 会低于 worst 本身）。
+    /// </summary>
+    public double WorstWeight { get; private set; } = SuiteTailScore.DefaultWorstWeight;
+
+    /// <summary>
+    /// `--stdev-weight`：`eval --suite=` 尾部读数里方差惩罚的权重（默认 0.5，允许 0）。
+    /// 与 <see cref="WorstWeight"/> 一样只服务打印；大于 1 表示把方差外推得更狠。
+    /// </summary>
+    public double StdevWeight { get; private set; } = SuiteTailScore.DefaultStdevWeight;
+
+    /// <summary>`--worst-weight` / `--stdev-weight` 是否被显式给过（只服务"别的子命令不许带"这条门）。</summary>
+    public bool TailWeightsGiven { get; private set; }
+
+    /// <summary>
+    /// `--fail-on-floors`：让 `eval` 的硬下限门真的咬人。默认关——门是 advisory，报告里只给 PASS/FAIL，
+    /// 退出码仍只看 `--fail-below` 判的 aggregate。打开后任一条门 FAIL → 退出码 1。
+    /// </summary>
+    public bool FailOnFloors { get; private set; }
+
     /// <summary>`--in`：FFLogs v2 下载目录或参考序列输入目录。</summary>
     public string? InputPath { get; private set; }
 
@@ -173,7 +196,7 @@ internal sealed class CliOptions
     /// <summary>`--single-target`：评测用单目标视图，AI 帧里只保留当前目标为可选中敌对（覆盖/敌对计数恒 1）；世界结算不变，生产代码不动。</summary>
     public bool SingleTarget { get; private set; }
 
-    /// <summary>`--suite=train|heldout|selection|reference|death`：跑整个场次族，报均值与跨度（不跑单个 `--schedule`）。</summary>
+    /// <summary>`--suite=train|heldout|selection|reference|death|phase`：跑整个场次族，报均值与跨度（不跑单个 `--schedule`）。</summary>
     public string? SuiteName { get; private set; }
 
     /// <summary>`--against=path`：配对比较用的另一份权重（同一批场次、同一顺序）。</summary>
@@ -208,7 +231,7 @@ internal sealed class CliOptions
     // 显式给了非 free 的 `--schedule`：`ResolveScenarios` 据此放开控制场景钉死的 150 秒。
     private bool _scheduleExplicit;
 
-    /// <summary>`--opener` 的原始取值（null = 没给，用生产默认的 3G100）。</summary>
+    /// <summary>`--opener` 的原始取值（null = 没给，用默认的 `none`；生产不声明 plan）。</summary>
     public string? OpenerName { get; private set; }
 
     /// <summary>
@@ -228,6 +251,36 @@ internal sealed class CliOptions
     /// 用策略默认（起手这一段喝）。这是起手的第二个期望维度。
     /// </summary>
     public bool? OpenerUsePotion { get; private set; }
+
+    /// <summary>`--skill-speed=1000..1300` 的取值（= <see cref="EpisodeOptions.SkillSpeed"/>）；null = 2500ms 基准。</summary>
+    public uint? SkillSpeed { get; private set; }
+
+    /// <summary>
+    /// `--song-cycle-slack=0..5000` 的取值（= <see cref="EpisodeOptions.SongCycleSlackMs"/>）；
+    /// null = 没给（用排班表原样，逐位不变）。只换歌轴切点提前量，不动爆发窗头。
+    /// </summary>
+    public long? SongCycleSlackMs { get; private set; }
+
+    /// <summary>`--gcd-jitter-ms` 的取值（= <see cref="EpisodeOptions.GcdJitterMs"/>）；0 = 关。</summary>
+    public int GcdJitterMs { get; private set; }
+
+    /// <summary>`--lock-profile=default|stress` 的取值（= <see cref="EpisodeOptions.LockProfile"/>）。</summary>
+    public BardLockProfileKind LockProfile { get; private set; } = BardLockProfileKind.Default;
+
+    /// <summary>`--soul=0|65|100` 的起手灵魂之声（= <see cref="EpisodeOptions.StartSoulVoice"/>）。</summary>
+    public byte StartSoulVoice { get; private set; }
+
+    /// <summary>`--rep=0|3` 的起手诗心层数（= <see cref="EpisodeOptions.StartRepertoire"/>）。</summary>
+    public byte StartRepertoire { get; private set; }
+
+    /// <summary>`--codas=0..3` 的起手尾声层数（= <see cref="EpisodeOptions.StartCodas"/>）。</summary>
+    public byte StartCodas { get; private set; }
+
+    /// <summary>
+    /// `--potion=on|off` 的取值（= <see cref="EpisodeOptions.SuppressPotion"/>）：off = 整场不喝药。
+    /// 与 `--opener-potion` 不同——后者只压起手那一段，之后仍会在下一个爆发窗补喝。
+    /// </summary>
+    public bool SuppressPotion { get; private set; }
 
     /// <summary>`--rotation` 的原始取值（null = 没给，默认 AI）。</summary>
     public string? RotationName { get; private set; }
@@ -249,6 +302,13 @@ internal sealed class CliOptions
 
     /// <summary>`death-recovery --death-ms=8000`：死亡窗长度（毫秒）；矩阵里每一格都用它。</summary>
     public int DeathWindowMs { get; private set; } = DeathRecoveryMatrix.DefaultDeathWindowMs;
+
+    /// <summary>
+    /// `death-recovery --matrix=default|extended`：默认矩阵（8 时刻 × 3 boss × 1/2 目标 = 48 格）
+    /// 或扩展矩阵（9 时刻 × 3 死亡时长 × 4 长度 × 3 boss × 1/2 目标 = 648 格，轴见
+    /// <see cref="DeathRecoveryAxes"/>）。默认值 = `default`，于是老命令逐格不变。
+    /// </summary>
+    public string Matrix { get; private set; } = DeathRecoveryAxes.DefaultMatrix;
 
     /// <summary>`ogcd-loss --targets=1|2`：这一场用几个目标（默认 1）。2 = 两个对称 focus。</summary>
     public int OgcdLossTargets { get; private set; } = 1;
@@ -319,6 +379,74 @@ internal sealed class CliOptions
                     options.OpenerUsePotion = openerPotion;
                     options.Episode = options.Episode with { OpenerUsePotion = openerPotion };
                     break;
+                // `--potion` 是整场的药水开关：off = 这一场不喝（固定起手里的药水步也去掉），
+                // 与只压起手一段的 `--opener-potion` 不是同一个维度。
+                case "potion":
+                    var potion = CliOptionParsing.ResolveToggle(key, value);
+                    options.SuppressPotion = !potion;
+                    options.Episode = options.Episode with { SuppressPotion = !potion };
+                    break;
+                case "skill-speed":
+                    var skillSpeed = CliOptionParsing.ParseInt(key, value);
+                    if (skillSpeed is < 1000 or > 1300)
+                        throw new ArgumentException("--skill-speed must be within 1000..1300.");
+                    options.SkillSpeed = (uint)skillSpeed;
+                    options.Episode = options.Episode with { SkillSpeed = (uint)skillSpeed };
+                    break;
+                case "song-cycle-slack":
+                    // 歌轴余量（毫秒）：0 = 切点与复唱就绪重合（旧行为），2500 = 出厂值。
+                    // 只改歌轴切点提前量；爆发网格仍跟队伍支援窗的 120 秒走。
+                    var songCycleSlackMs = CliOptionParsing.ParseInt(key, value);
+                    if (songCycleSlackMs is < 0 or > 5_000)
+                        throw new ArgumentException("--song-cycle-slack must be within 0..5000.");
+                    options.SongCycleSlackMs = songCycleSlackMs;
+                    options.Episode = options.Episode with { SongCycleSlackMs = songCycleSlackMs };
+                    break;
+                case "gcd-jitter-ms":
+                    // 非负；0 = 关（与不传逐位一致）。每格在基准复唱上加 0..N 毫秒。
+                    var gcdJitterMs = CliOptionParsing.ParseInt(key, value);
+                    if (gcdJitterMs < 0)
+                        throw new ArgumentException("--gcd-jitter-ms must not be negative.");
+                    options.GcdJitterMs = gcdJitterMs;
+                    options.Episode = options.Episode with { GcdJitterMs = gcdJitterMs };
+                    break;
+                case "lock-profile":
+                    // 动画锁档位：default 与今天的动作表逐位一致；stress 是压力档。
+                    var lockProfileName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();
+                    var lockProfile = lockProfileName switch
+                    {
+                        "default" => BardLockProfileKind.Default,
+                        "stress" => BardLockProfileKind.Stress,
+                        _ => throw new ArgumentException(
+                            $"Unknown --lock-profile '{lockProfileName}' (expected default|stress)."),
+                    };
+                    options.LockProfile = lockProfile;
+                    options.Episode = options.Episode with { LockProfile = lockProfile };
+                    break;
+                case "soul":
+                    // 起手灵魂之声：0/65/100（Apex Arrow 门槛 20、Blast Arrow 门槛 80 都能覆盖到）。
+                    var soul = CliOptionParsing.ParseInt(key, value);
+                    if (soul is not (0 or 65 or 100))
+                        throw new ArgumentException("--soul must be 0, 65, or 100.");
+                    options.StartSoulVoice = (byte)soul;
+                    options.Episode = options.Episode with { StartSoulVoice = (byte)soul };
+                    break;
+                case "rep":
+                    // 起手诗心层数：0 或 3（0 = 今天的空量谱；3 = 放浪神满层上限）。
+                    var repertoire = CliOptionParsing.ParseInt(key, value);
+                    if (repertoire is not (0 or 3))
+                        throw new ArgumentException("--rep must be 0 or 3.");
+                    options.StartRepertoire = (byte)repertoire;
+                    options.Episode = options.Episode with { StartRepertoire = (byte)repertoire };
+                    break;
+                case "codas":
+                    // 起手尾声层数：0..3，按 放浪神 / 贤者 / 军神 的顺序填前 N 个槽。
+                    var codas = CliOptionParsing.ParseInt(key, value);
+                    if (codas is < 0 or > 3)
+                        throw new ArgumentException("--codas must be within 0..3.");
+                    options.StartCodas = (byte)codas;
+                    options.Episode = options.Episode with { StartCodas = (byte)codas };
+                    break;
                 case "rotation":
                     var rotationName = CliOptionParsing.Require(key, value).Trim().ToLowerInvariant();
                     options.RotationName = rotationName;
@@ -351,6 +479,16 @@ internal sealed class CliOptions
                 case "evals": options.Episode = options.Episode with { EvaluationsPerStep = CliOptionParsing.ParseInt(key, value) }; break;
                 case "proc-script": options.ProcScriptPath = CliOptionParsing.Require(key, value); break;
                 case "fail-below": options.FailBelow = CliOptionParsing.ParseDouble(key, value); break;
+                case "worst-weight":
+                    options.WorstWeight = CliOptionParsing.ParseWeight(key, value);
+                    options.TailWeightsGiven = true;
+                    break;
+                case "stdev-weight":
+                    options.StdevWeight = CliOptionParsing.ParseWeight(key, value);
+                    options.TailWeightsGiven = true;
+                    break;
+                // 硬下限门的开关（默认关 = advisory）。只被 `eval` 的子命令收。
+                case "fail-on-floors": options.FailOnFloors = true; break;
                 case "out": options.OutputPath = CliOptionParsing.Require(key, value); break;
                 // eval kpi：契约 JSON 路径 + 基线标签（只被 KpiCommand 消费）。
                 case "json": options.JsonPath = CliOptionParsing.Require(key, value); break;
@@ -519,6 +657,14 @@ internal sealed class CliOptions
                 // 死亡恢复矩阵 / oGCD 损失 的 boss 列表；不给时各命令用自己的默认表。
                 case "bosses": options.BossList = CliOptionParsing.ParseBossList(CliOptionParsing.Require(key, value)); break;
                 case "death-ms": options.DeathWindowMs = CliOptionParsing.ParseInt(key, value); break;
+                // 死亡恢复矩阵的轴：default（8 时刻，T8 的回归基准）/ extended（9 时刻 × 3 死亡时长 × 4 长度）。
+                case "matrix":
+                    var matrix = CliOptionParsing.Require(key, value);
+                    if (!DeathRecoveryAxes.IsKnown(matrix))
+                        throw new ArgumentException(
+                            $"--matrix expects {DeathRecoveryAxes.DefaultMatrix}|{DeathRecoveryAxes.ExtendedMatrix}.");
+                    options.Matrix = matrix;
+                    break;
                 // oGCD 损失：这一场用几个目标（1 默认；2 = 两个对称 focus）。
                 case "targets": options.OgcdLossTargets = CliOptionParsing.ParseInt(key, value); break;
                 // AoE 口径：single（默认，按单体结算并进候选）/ excluded（旧 π₀ 排除）。进程级静态值同步写入。
@@ -567,6 +713,8 @@ internal sealed class CliOptions
                 : FightSchedules.DurationFor(options.Schedule),
             Schedule = options.Schedule,
             FeedTimeline = !options.NoTimeline,
+            // 显式 `--episode-ms` 才盖过场景自带的时长（free 今天钉 150000ms）；不传时保持旧行为。
+            DurationOverride = options._episodeMsExplicit,
         };
         return options;
     }

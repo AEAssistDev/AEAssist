@@ -16,7 +16,9 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <see cref="PriorityModelStep"/>）。
 /// </para>
 /// <para>
-/// 保真门：m1s 基线的真实回放里，本模型的总额与世界 <c>TotalExpectedDamage</c> 的相对误差必须 ≤ 1 %。
+/// 保真门：m1s 基线的真实回放里，本模型的**加权威力**（账本 Σ `Potency × Multiplier`）与世界
+/// <c>TotalWeightedPotency</c> 的相对误差必须 ≤ 1 %。<c>TotalExpectedDamage</c> 仍是模型内部的
+/// beam 目标（旧口径），但与世界的对账只走加权威力——训练侧与生产判据同货币。
 /// 达不到就是模型缺了一条机制，逐事件账会指出是哪一条——不许靠调系数把总额凑上去。
 /// </para>
 /// </summary>

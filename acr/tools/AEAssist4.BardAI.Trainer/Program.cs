@@ -77,6 +77,14 @@ internal static class Program
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("priority-model", StringComparison.OrdinalIgnoreCase))
             return Analysis.PriorityModelCommand.Run(args);
 
+        // `analyze gene-miner`：从悔值账本挖模式 → 基因候选 → 逐候选配对验证（只读研究路径）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("gene-miner", StringComparison.OrdinalIgnoreCase))
+            return Analysis.GeneMinerCommand.Run(args);
+
+        // `analyze death-loss`：T10 兜底损失归因（死亡网格 × 孪生，按相位/保持/首曲分组；只读）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("death-loss", StringComparison.OrdinalIgnoreCase))
+            return Analysis.DeathLossCommand.Run(args);
+
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -156,6 +164,10 @@ internal static class Program
                 throw new ArgumentException("--proc-script is only supported by eval and fflogs-benchmark.");
             if (options.FailBelow is not null && mode is not "eval")
                 throw new ArgumentException("--fail-below is only supported by eval.");
+            if (options.TailWeightsGiven && mode is not "eval")
+                throw new ArgumentException("--worst-weight / --stdev-weight are only supported by eval.");
+            if (options.FailOnFloors && mode is not "eval")
+                throw new ArgumentException("--fail-on-floors is only supported by eval.");
             if (options.LeadTime && mode is not "eval")
                 throw new ArgumentException("--lead-time is only supported by eval.");
 
@@ -198,8 +210,9 @@ internal static class Program
               eval     [--repeats=3] [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix8|<boss-id>]
                         [--opener=none|3g100|…] [--rotation=ai|handwritten]
                         [--lock-burst] [--lock-dot] [--ban=apex-arrow,barrage] [--no-timeline]
-                        [--suite=train|heldout|selection|reference|death]
+                        [--suite=train|heldout|selection|reference|death|phase]
                         [--threads=N] [--proc-script=path] [--fail-below=<score>] [--lead-time] [--lead-time-json=path]
+                        [--worst-weight=<coef>] [--stdev-weight=<coef>] [--fail-on-floors]
               eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression]
                         五原则 KPI 表；默认只读，--fail-on-regression 才判红。
               eval kpi-reference [--sets=reference,reference-101,reference-102] [--out=artifacts/fflogs]
@@ -239,6 +252,17 @@ internal static class Program
                         [--landscape=auto|free|<boss-id>] [--beam=32] [--epoch-ms=0] [--step-ms=0]
                         [--horizon=8] [--rollout-beam=16] [--out=artifacts/analysis/priority-model.md]
                         单副本前瞻模型（期望伤害）+ beam 求解 + 每 GCD 重解回放对拍（只读，不动生产策略）。
+              analyze gene-miner --allow-research [--min-support=5] [--min-mean-regret=0] [--top=20]
+                        [--max-candidates=8] [--perturb=N] [--set=reference-101] [--rank=1]
+                        [--landscape=auto] [--step-ms=0] [--out=artifacts/analysis/gene-miner.md]
+                        账本 → 模式 → 四类基因候选 → 逐候选配对 episode：只读研究路径，生产策略零改动。
+              analyze death-loss --allow-research [--top=10] [--verdict-margin=1]
+                        [--opener=none|2g100|3g100|4g100] [--out=artifacts/reports/death-loss]
+                        死亡网格 × 无死亡孪生：按 (相位 × 是否维持 × 首曲) 分组比 lossVsTwin，出改判清单。
+                        这是 LOSS ATTRIBUTION，不是 regret（真 rollout 的候选面里没有恢复期那三个动作）；
+                        建议只映射到既有 gate 的位置，本阶段不改任何默认值。
+                        --opener 默认 none（与 eval --suite=death 同口径，两份孪生读数才逐位对得上）；
+                        death-recovery 矩阵用的是 3g100，那是它自己的口径。
               search table [--dev=reference-101:1,reference:1,reference-102:1] [--dev-copies=1]
                         [--budget=300]
                         [--max-rounds=6] [--hot=12] [--hot-tiers=<n>] [--sets=reference,reference-101,reference-102]
@@ -247,9 +271,21 @@ internal static class Program
                         [--table=artifacts/analysis/priority-table.json] [--resume]
                         [--out=artifacts/analysis/priority-table.md] [--run=<label>]
                         [--hard-set=artifacts/self-play/default/hard-set.json]
-                        用配对重放的期望伤害当裁判，坐标上升学「状态桶 → 动作优先级」表，再跑三轴 20 副本与 G1–G4。
+                        用配对重放的加权威力（`PolicyObjectiveValue`，与生产 objective 同货币）当裁判，
+                        坐标上升学「状态桶 → 动作优先级」表，再跑三轴 20 副本与 G1–G4。
+                        判据只有一个：`--judge` 已移除（世界结算伤害与期望伤害只作诊断列）。
                         判据 v2：dev 副本逐条 Δ ≥ 0 且合并均值 > +0.10 % 才接受一条交换（`--dev-copies=5` 时
                         每条 dev 集取 rank 1..5，共 15 条副本，每条提议重放 15 条，另加每轮两侧基线各 15 条）；`--table` 同时是 `--resume` 的读入位置。
+              search genome [--space=acr/config/search-space.json] [--allow-research]
+                        六项结构基因的两列表 + declared/searchable 维度账目 + 离散组合总数 + 联合空间规模（只读，不跑评估）。
+                        `--space` 里给的取值**覆盖**基因组声明的域，不是白名单：只声明一个旋钮时，其余旋钮仍按基因组默认域参与枚举。
+                        `--space` 里写 pending 维度（无消费者的基因）会被单独点名拒绝，不与「拼错旋钮」共用一句话。
+              search run … [--optimizer=coordinate|discrete|cmaes] [--generations=N] [--seed=N]
+                        [--max-points=N] [--genome-report=path]
+                        cmaes 只搜连续基因、discrete 只穷举离散基因，两者都拿 episode 套餐聚合当适能：
+                        每代一行账目（`best` 是冠军分、`candidateBest` 是本代候选中最大分），
+                        同一条命令两次运行逐字节相同；coordinate（默认）行为不变。
+                        `--max-points=1` 取「每个离散维的第一个取值」，`--max-points` 少于组合总数时按确定性顺序截断并报告截断数。
               run      --seed=N [--seeds=from:to] [--split=train|validation|sealed|stress]
                         [--trace-jsonl=path] [--episode-ms=...] [--opener=...] [--runway=...]
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4]
@@ -263,14 +299,26 @@ internal static class Program
                         [--thresholds=config/fidelity-thresholds.json] [--out=path]
               death-recovery --allow-research [--out=artifacts/reports/death-recovery]
                         [--bosses=lindwurm,m1s,m2s] [--death-ms=8000]
+                        [--matrix=default|extended]
 
             场景：不给限制参数时 baseline/eval 跑全部四个场景（正常/关爆发/关 DoT/禁用）；
             trace 只跑正常场景。给了任一限制参数就只跑那一个组合。
             时间轴：free = 木桩全程可打（默认，150 秒）；demo = 十分钟、六段「上天/锁行动」；
             immune = demo 之上再加两段免疫；此外 Schedules/*.json 里的 boss 轴按 id 取用。
-            起手：默认 3g100（生产同款固定序列）；none = 连起手也交给策略。
+            起手：默认 none（= 生产不声明固定序列）；2g100/3g100/4g100 = 离线对照臂的固定序列。
             rotation：ai（默认）或 handwritten（手写 3G 起手 + 优先级表，对照臂）。
-            suite=selection：固定选择集；suite=reference：三副本参考集；suite=death：三条死亡时点。
+            suite=selection：固定选择集；suite=reference：三副本参考集；suite=phase：相位压力族（GCD 2415/2500 × 团辅窗 ±2 秒 × DoT 相位 ±1 秒，八场，只测量不选优）；
+            suite=death：三条固定死亡轴 + T9 网格（死亡时刻 × 死亡时长 × 轴长，含窗口内剩 15 秒复活 /
+            窗口前 10 秒复活 / 贤者刚落地就死三个关键采样点），死亡只经 FightSchedule 的 PlayerDead 段注入。
+            eval --suite=death 在原有的 aggregate/tail/floors 三行之后**追加**一块 lossVsTwin 读数：
+            每格同时跑同轴无死亡孪生，报 mean/worst 与同公式 tail；那是 loss 尺度（孪生 objective − 死亡
+            objective），不是 objective 尺度，也不进 --fail-below / --fail-on-floors 的判定。
+            三根轴里只有 GCD 与 DoT 带适应度压力，团辅窗平移是诊断轴（不进 raw potency 目标）。
+            --worst-weight / --stdev-weight：eval --suite= 尾部读数（tail score=）的两个系数，
+            默认 0.5 / 0.5，允许 0；只影响那一行的打印，不改 objective、不改判优。
+            >1 表示把读数外推到 worst 之下（score 会低于 worst 本身）。
+            --fail-on-floors：让 eval 的硬下限门真的咬人（默认关 = advisory，退出码只看 --fail-below）；
+            打开后任一条门 FAIL → 退出码 1。
             --allow-research：研究口径显式放行；profile 的 tableHash 不匹配时也不放行。
             --window：只把两侧的伤害统计截到前缀 [0, N ms) 上（R_window = 策略前缀 / 参考前缀），
             重放长度不变（仍跑完整副本，不截断）；不给 = 整场口径。报告里 WindowMs 为 null 表示整场，

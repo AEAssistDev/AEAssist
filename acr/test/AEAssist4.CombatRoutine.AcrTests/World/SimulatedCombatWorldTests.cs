@@ -984,6 +984,62 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(2, world.DamageEvents);                 // 直伤 1 段 + DoT 1 跳
         Assert.Equal(170, world.TotalDamageDealt);           // 无增伤、无暴击/直击节拍
         Assert.Equal(1.0, world.DamageCoefficient, 6);        // 每 1 点威力换回 1 点伤害
+        // 没声明队伍、也没有增伤修正时增伤倍率恒 1：加权威力与原始威力逐位相同。
+        Assert.Equal(170d, world.TotalWeightedPotency);
+        Assert.Equal(world.DirectPotency, world.WeightedDirectPotency);
+        Assert.Equal(world.DotPotency, world.WeightedDotPotency);
+    }
+
+    // 判据的唯一乘区：支援窗里的一次直伤，加权威力 = 原始威力 × 1.15；信念/暴击/直击/DoT 速度都不进它。
+    [Fact]
+    public void WeightedPotencyMultipliesTheSupportWindowIntoDirectHits()
+    {
+        var world = ReadyWorld(SimulatedActionSpec.Gcd(16495, animationLockMs: 0) with { Level = 76, Potency = 100 });
+        world.SetPlayerLevel(100);
+        world.DeclareParty(SimulatedPartySpec.Default);
+
+        world.Advance(5_000);                            // 第一段支援窗 [5s, 25s)
+        Assert.True(world.TryUseAction(16495, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+
+        Assert.True(world.PartySupportActive);
+        Assert.Equal(100d, world.TotalPotency);
+        Assert.Equal(115d, world.TotalWeightedPotency, 4);   // 100 × 1.15
+        Assert.Equal(world.WeightedDirectPotency, world.TotalWeightedPotency);
+        Assert.Equal(0d, world.WeightedDotPotency);
+    }
+
+    // DoT 的增伤在施加那一刻锁进快照：窗口里铺的 3 跳吃 1.15，窗口外铺的 3 跳一跳都不吃。
+    // 两边跳数相同、原始威力相同，所以加权威力之比就是快照里那份倍率。
+    [Fact]
+    public void WeightedPotencyLocksTheSupportWindowIntoTheDotSnapshot()
+    {
+        var spec = SimulatedActionSpec.Gcd(9_101, animationLockMs: 0) with
+        {
+            Level = 64,
+            AppliedStatuses = [new SimulatedAppliedStatus(9_102, 45_000, Potency: 20f)]
+        };
+
+        var inside = ReadyWorld(spec);
+        inside.SetPlayerLevel(100);
+        inside.DeclareParty(SimulatedPartySpec.Default);
+        inside.Advance(5_000);
+        Assert.True(inside.TryUseAction(9_101, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        inside.Advance(9_000);                           // 3 跳
+
+        var outside = ReadyWorld(spec);
+        outside.SetPlayerLevel(100);
+        outside.DeclareParty(SimulatedPartySpec.Default);
+        outside.Advance(25_000);                         // 第一段窗口刚结束
+        Assert.True(outside.TryUseAction(9_101, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        outside.Advance(9_000);                          // 同样 3 跳（全局 3 秒节拍的相位差一跳）
+
+        Assert.Equal(60d, inside.PotencyByStatus[9_102]);
+        Assert.Equal(60d, outside.PotencyByStatus[9_102]);
+        Assert.Equal(0d, inside.WeightedDirectPotency);
+        Assert.Equal(0d, outside.WeightedDirectPotency);
+        Assert.Equal(69d, inside.WeightedDotPotency, 4);   // 3 × 20 × 1.15
+        Assert.Equal(60d, outside.WeightedDotPotency, 4);  // 3 × 20 × 1.00
+        Assert.Equal(1.15, inside.WeightedDotPotency / outside.WeightedDotPotency, 6);
     }
 
     // 速度对 DoT 的加成：满级 1162 技能速度 → DoT 强度 1.034；直伤不吃它——

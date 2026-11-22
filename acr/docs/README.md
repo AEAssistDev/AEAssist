@@ -8,10 +8,12 @@ ACR 半边（`acr/`）的现行参考。宿主文档在仓库根的 `docs/README
 | 改一帧决策、加一条判据 | `ai-acr/decision-path.md` |
 | 查伤害 / DoT / 歌 / 开窗怎么算 | `ai-acr/valuation.md` |
 | 调策略数据、跑训练 | `ai-acr/tuning.md`、`ai-acr/policy-values.md` |
+| 让系统自己发现策略、把实测差距变成搜索项 | `ai-acr/strategy-discovery.md` |
+| 死亡 / 复活后怎么摆 | `ai-acr/recovery.md` |
 | 跑训练 / 保真 / KPI 门禁 | `combat-routine-release-baseline.md` |
 | 查机工士基线 | `ai-acr/machinist-baseline.md` |
 | 查诗人契约（KPI、门槛、投影、轴、buff、清单、计分） | `contracts/brd-*.md` |
-| 查训练目标、轨迹、观察契约 | `contracts/objective-v2.md`、`contracts/trajectory-v1.md`、`contracts/observation-v1.md` |
+| 查训练目标、轨迹、观察契约 | `contracts/objective-v3.md`、`contracts/trajectory-v1.md`、`contracts/observation-v1.md` |
 | 查诗人技能表与机制交叉核对 | `ffxiv-brd-pve.md`、`ffxiv-mechanics-crosscheck.md` |
 | 加一个职业包、查职业包 ABI | `../../docs/simulation-add-a-job.md`、`../../docs/contracts/job-pack-v1.md` |
 | 查职业事实的 JSON 与哈希 | `contracts/brd-facts-v1.md`（导出 `tools/AEAssist4.BardAI.Trainer` 的 `facts-export`，生成 `tools/AEAssist4.JobFacts.Codegen`） |
@@ -24,7 +26,9 @@ ACR 半边（`acr/`）的现行参考。宿主文档在仓库根的 `docs/README
 
 ## 契约
 
-`contracts/` 是 ACR 侧机读契约：职业事实（`brd-facts-v1`）、训练目标（`objective-v2`）、轨迹（`trajectory-v1`）、观察（`observation-v1`），以及诗人专属的 `brd-axes-v1`、`brd-fidelity-v1`、`brd-kpi-v1`、`brd-party-buffs-v1`、`brd-projection-v1`、`brd-thresholds-v1`、`brd-top20-manifest-v1`、`brd-top20-score-v1`。
+`contracts/` 是 ACR 侧机读契约：职业事实（`brd-facts-v1`）、训练目标（`objective-v3`，历史见 `objective-v2`）、轨迹（`trajectory-v1`）、观察（`observation-v1`），以及诗人专属的 `brd-axes-v1`、`brd-fidelity-v1`、`brd-kpi-v1`、`brd-party-buffs-v1`、`brd-projection-v1`、`brd-thresholds-v1`、`brd-top20-manifest-v1`、`brd-top20-score-v1`。
+
+目标函数从原始威力换成加权威力（`weighted-potency-objective`）的那次换代的提案、设计与任务账在 `../openspec/changes/weighted-potency-objective/`；现行公式只以 `contracts/objective-v3.md` 为准。
 
 与宿主共用的契约（`planner-v1`、`mechanics`、`fight-schedule`、`job-pack-v1`）在宿主文档 `../../docs/contracts/`。`brd-facts-v1` 在这里，因为它描述的事实住在两个职业包里（`src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs` 与 `src/AEAssist4.JobPack.Machinist/MachinistJobFacts.cs`），不再有宿主的 `JobFacts` 工程。
 

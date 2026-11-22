@@ -41,6 +41,12 @@ public static class BardAiSettings
     /// <summary>起手序列（短名取值见 `BardOpeners.KeyForSetting`：`2g100`/`3g100`/`4g100`）。</summary>
     public const string Opener = "opener";
 
+    /// <summary>
+    /// 起手打几发 GCD 之后队伍开团辅（2/3/4，默认 3）。队伍支援窗的起点就是 `N × 2500` 毫秒，
+    /// 长度仍是 20 秒；它同时决定爆发窗头四件落在第 N-1、N 拍（见 <see cref="BardPartyWindow"/>）。
+    /// </summary>
+    public const string BurstStartGcd = "burst_start_gcd";
+
     // —— mutation 键（热键与按钮引用；固定值写入）——
     public const string MutBurstOn = "burst.on";
 
@@ -107,7 +113,7 @@ public static class BardAiSettings
             SettingValue.FromOptionKey("3g100"),
             Options: OpenerOptions)
         {
-            DescriptionKey = "ai.bard.opener_hint", // 倒计时结束时按这一套固定出手，走完才交回策略
+            DescriptionKey = "ai.bard.opener_hint", // 起手只声明团辅落点与药水期望，每一步仍交给策略
             SectionKey = "ai.bard.section.opener", // 起手序列
         },
         new UiControl(
@@ -185,6 +191,17 @@ public static class BardAiSettings
             Step: 5)
         {
             DescriptionKey = "ai.bard.defensive_hp_hint", // 自身血量降到这个比例以下时交内丹；防御类其余动作由副本时间轴拉动
+        },
+        new UiControl(
+            BurstStartGcd,
+            "ai.bard.burst_start_gcd", // 起手第几发 GCD 之后开团辅
+            UiControlKind.Slider,
+            SettingValue.FromFiniteDouble(BardPartyWindow.DefaultBurstStartGcd),
+            Minimum: BardPartyWindow.MinBurstStartGcd,
+            Maximum: BardPartyWindow.MaxBurstStartGcd,
+            Step: 1)
+        {
+            DescriptionKey = "ai.bard.burst_start_gcd_hint", // 队伍第 N 发 GCD 之后开增伤窗；本地的四件团辅跟着压到第 N-1、N 拍
         },
     ];
 

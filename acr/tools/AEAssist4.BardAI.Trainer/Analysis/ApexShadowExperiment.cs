@@ -11,7 +11,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 ///
 /// <para>
 /// 全部是只读对拍：生产策略、估值、候选、门、排班一行没改；装饰器默认不启用，只有本命令会装上它。
-/// 判据（<c>&lt;0.3%</c> / <c>0.3%~1.5%</c> / <c>&gt;1.5%</c>）在跑之前就写死在
+/// 分档（<c>&lt;0.3%</c> / <c>0.3%~1.5%</c> / <c>&gt;1.5%</c>）在跑之前就写死在
 /// <see cref="Classify"/> 里，数字出来之后不再调整。
 /// </para>
 /// <para>
@@ -442,7 +442,7 @@ internal sealed class ApexShadowExperiment
 
         var rationale = verdict switch
         {
-            "none" => $"整场采纳后实得 {realized:F1}（{realizedPercent:F3}%），低于 0.3% 噪声线：上界不可兑现。",
+            "none" => $"整场采纳后实得 {realized:F1}（{realizedPercent:F3}%），低于 0.3% 效应量下限：上界不可兑现。",
             "candidate" => $"整场采纳后实得 {realized:F1}（{realizedPercent:F3}%），在 0.3%~1.5% 之间：可兑现但收益有限。",
             _ => $"整场采纳后实得 {realized:F1}（{realizedPercent:F3}%），高于 1.5%：值得接入。",
         };

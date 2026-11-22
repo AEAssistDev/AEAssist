@@ -48,6 +48,25 @@ internal sealed record PriorityModelResult(
     /// <summary>目标函数：整场期望伤害（期末存量已含在内，见类型注释）。</summary>
     public double Objective => TotalExpectedDamage;
 
+    /// <summary>
+    /// 整场**加权威力**：账本每行的 `Potency × Multiplier` 之和，与世界的 <c>TotalWeightedPotency</c> 同口径。
+    ///
+    /// <para>
+    /// 这是与生产判据（<c>EpisodeResult.ObjectiveValue</c>）同货币的读数；<see cref="Objective"/>
+    /// 仍是期望伤害（旧口径），保真门只拿这一项对账，期望伤害留作诊断。
+    /// </para>
+    /// </summary>
+    public double WeightedPotency
+    {
+        get
+        {
+            var total = 0d;
+            for (var index = 0; index < Ledger.Count; index++)
+                total += Ledger[index].Potency * Ledger[index].Multiplier;
+            return total;
+        }
+    }
+
     /// <summary>直伤部分的期望合计（账本的直伤行相加）。</summary>
     public double DirectExpectedDamage
     {
