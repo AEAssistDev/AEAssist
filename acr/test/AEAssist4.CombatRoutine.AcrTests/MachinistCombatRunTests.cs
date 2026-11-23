@@ -473,6 +473,52 @@ public sealed class MachinistCombatRunTests
     }
 
     [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, null, false)]
+    public void RestrictsWildfireAndItsResourcePoolingToTheCurrentBoss(
+        bool bossOnly, bool? currentTargetIsBoss, bool usesWildfire)
+    {
+        const long wildfireCooldownMs = 17_000;
+        var trace = Run(24_000, enableBurst: true, enableAoe: false, wildfireBossOnly: bossOnly, prepare: world =>
+        {
+            var current = EnemyEntity(DummyId, new(0, 0, 3));
+            var otherBoss = EnemyEntity(DummyId + 1, new(0, 0, 5));
+            world.SetEntities([PlayerEntity(),
+                current with { Snapshot = current.Snapshot with { IsBoss = currentTargetIsBoss, IsDummy = false } },
+                otherBoss with { Snapshot = otherBoss.Snapshot with { IsBoss = true, IsDummy = false } }]);
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw, Reassemble, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(GaussRound, ChargeShotRecastMs);
+            world.PutOnRecast(Ricochet, ChargeShotRecastMs);
+            world.PutOnRecast(Wildfire, BurstRecastMs - wildfireCooldownMs);
+        }, inspect: _ =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.DoesNotContain("wildfire-boss-only", ui.Panes.SelectMany(pane => pane.ItemKeys));
+        });
+
+        var firstHeat = trace.First(x => x.Id == Hypercharge);
+        if (usesWildfire)
+        {
+            var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+            Assert.InRange(wildfire.Ms, wildfireCooldownMs, wildfireCooldownMs + BaseGcdMs);
+            Assert.InRange(firstHeat.Ms - wildfire.Ms, 1, 1_000);
+            return;
+        }
+
+        Assert.DoesNotContain(trace, x => x.Id == Wildfire);
+        Assert.InRange(firstHeat.Ms, 0, BaseGcdMs);
+        Assert.Contains(trace, x => x.Id == DoubleCheck && x.Ms < wildfireCooldownMs);
+        Assert.Contains(trace, x => x.Id == Checkmate && x.Ms < wildfireCooldownMs);
+    }
+
+    [Theory]
     [InlineData(Drill, 50)]
     [InlineData(AirAnchor, 50)]
     [InlineData(ChainSaw, 50)]
@@ -1157,7 +1203,7 @@ public sealed class MachinistCombatRunTests
         Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null,
         RecordingPluginLog? probeLog = null, int stepMs = 100, Action<TargetSelectorSettings>? targeting = null,
         Action<SimulatedCombatWorld, uint>? onAction = null, IMemApiTargetOutline? outline = null,
-        string robotBattery = "auto")
+        string robotBattery = "auto", bool wildfireBossOnly = false)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -1197,6 +1243,7 @@ public sealed class MachinistCombatRunTests
         host.MockFramework.TriggerFrame();
         var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
         Assert.True(ui.SetControl("burst", SettingValue.FromBool(enableBurst)));
+        Assert.True(ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(wildfireBossOnly)));
         Assert.True(ui.SetControl("aoe", SettingValue.FromBool(enableAoe)));
         Assert.True(ui.SetControl("robot-battery", SettingValue.FromOptionKey(robotBattery)));
         ui.PublishFrame();
@@ -1230,6 +1277,7 @@ public sealed class MachinistCombatRunTests
         }
         Assert.Equal(recorded, world.ActionRequests);
         ui.SetControl("burst", SettingValue.FromBool(true));
+        ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(false));
         ui.SetControl("aoe", SettingValue.FromBool(true));
         ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
         return trace.ToArray();

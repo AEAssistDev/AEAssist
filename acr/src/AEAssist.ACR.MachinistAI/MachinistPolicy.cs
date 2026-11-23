@@ -146,15 +146,15 @@ internal sealed class MachinistPolicy
         var target = attack.Target.ObjectId;
         var wildfireUp = (_wildfireTarget == target && _wildfireUntilMs > frame.Header.SampledAtMs)
             || FrameQuery.OwnedStatusRemaining(frame, target, MachinistJobFacts.WildfireStatus) > 0;
+        var allowWildfire = burst && (attack.Target.IsBoss == true || !context.ReadBool(MachinistSettings.WildfireBossOnly));
         var wildfire = FrameQuery.Action(frame, MachinistActions.Wildfire.Key);
-        var wildfireReady = burst && Ready(wildfire, MachinistActions.Wildfire, nativeTarget);
-        var wildfireSoon = wildfire is { Availability: Availability.Available, IsUnlocked: true,
+        var wildfireReady = allowWildfire && Ready(wildfire, MachinistActions.Wildfire, nativeTarget);
+        var wildfireSoon = allowWildfire && wildfire is { Availability: Availability.Available, IsUnlocked: true,
             ResolvedId: MachinistJobFacts.Wildfire, CooldownRemainingMs: > 0 and <= WildfireHeatReserveMs }
             && AcceptsTarget(wildfire, nativeTarget);
         // 野火快转好时，付费超荷若会花掉下轮需要的 50 热量，就把它留给野火。
-        var reserveHeat = burst && !freeHeat && gauge is { Heat: < 2 * MachinistJobFacts.HeatCost }
-            && wildfireSoon;
-        var poolForWildfire = burst && !overheated && !wildfireUp && !freeHeat && !fullMetal && wildfireSoon;
+        var reserveHeat = wildfireSoon && !freeHeat && gauge is { Heat: < 2 * MachinistJobFacts.HeatCost };
+        var poolForWildfire = wildfireSoon && !overheated && !wildfireUp && !freeHeat && !fullMetal;
         // 野火一经确认，下一格必须接超荷；不能让刚退场的人偶或其他能力技拆开这对插入。
         if (canHeat && wildfireUp)
             return Self(MachinistActions.Hypercharge);

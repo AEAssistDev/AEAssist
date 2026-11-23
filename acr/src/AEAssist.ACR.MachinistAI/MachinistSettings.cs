@@ -2,10 +2,11 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;
 
-/// <summary>机工士面板控制爆发能力技、自动群攻和炮塔／人偶的召唤电能。</summary>
+/// <summary>机工士面板控制爆发能力技、野火适用目标、自动群攻和炮塔／人偶的召唤电能。</summary>
 internal static class MachinistSettings
 {
     public const string Burst = "burst";
+    public const string WildfireBossOnly = "wildfire-boss-only";
     public const string Aoe = "aoe";
     public const string RobotBattery = "robot-battery";
     public const string AutomaticRobotBattery = "auto";
@@ -32,7 +33,10 @@ internal static class MachinistSettings
         {
             DescriptionKey = "ai.mch.robot_battery_hint", // 固定档位达到设定电能后召唤炮塔或人偶
         }],
-        Settings: [],
+        Settings: [new(WildfireBossOnly, "ai.mch.wildfire_boss_only", UiControlKind.Toggle, SettingValue.FromBool(false)) // 野火仅用于 Boss
+        {
+            DescriptionKey = "ai.mch.wildfire_boss_only_hint", // 仅在当前目标被识别为 Boss 时自动使用野火。训练假人也视为 Boss
+        }],
         Hotkeys: [],
         Mutations: []);
 }

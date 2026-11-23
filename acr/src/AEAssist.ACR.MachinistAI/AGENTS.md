@@ -9,5 +9,5 @@
 - `MachinistAoe`：当前目标方向的 12 码扇形覆盖、自身毒菌 DoT 的刷新，以及自动弩与单体过热弹回转能力技的收益比较。
 - `MachinistTargeting`：在框架预过滤候选上复用下一发 GCD 预测，扇形命中与毒菌时长的测量结果由选招和评分共用。
 - `MachinistMitigation`：响应宿主的群攻减伤请求，按现有减伤覆盖和动作状态选择策动或武装解除。
-- `MachinistSettings`：启用爆发、启用群攻和召唤电能的 schema。
+- `MachinistSettings`：启用爆发、野火仅用于 Boss、启用群攻和召唤电能的 schema。
 - `loc/`：内嵌的中文和英文控件标签。
