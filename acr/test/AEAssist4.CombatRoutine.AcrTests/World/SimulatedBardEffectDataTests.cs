@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using AEAssist4.JobPack.Bard;
@@ -81,6 +81,7 @@ public class SimulatedBardEffectDataTests
     {
         var world = BardWorld();
         Assert.True(world.TryUseAction(100, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(7)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);  // 等 0.3s 状态落地
         Assert.True(OwnsStatus(world, 7, 1200));
         Assert.False(OwnsStatus(world, PlayerObjectId, 1200));
     }
@@ -90,6 +91,7 @@ public class SimulatedBardEffectDataTests
     {
         var world = BardWorld();
         Assert.True(world.TryUseAction(101, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);  // 等 0.3s 状态落地
         Assert.True(OwnsStatus(world, PlayerObjectId, 125));
     }
 
@@ -112,6 +114,7 @@ public class SimulatedBardEffectDataTests
         var high = BardWorld();
         high.SetGauge(RichGauge);                            // 灵魂之声 90
         Assert.True(high.TryUseAction(16496, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
+        high.Advance(SimulatedCombatWorld.StatusLandDelayMs);  // 等 0.3s 状态落地
         Assert.True(OwnsStatus(high, PlayerObjectId, 2692));
     }
 

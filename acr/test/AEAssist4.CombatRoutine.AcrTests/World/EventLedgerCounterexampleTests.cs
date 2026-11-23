@@ -71,6 +71,7 @@ public sealed class EventLedgerCounterexampleTests
 
         Assert.True(world.TryUseAction(BarrageId, MemApiActionKind.Action,
             ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);  // 等 0.3s 状态落地
         Assert.True(world.TryUseAction(RefulgentArrowId, MemApiActionKind.Action,
             ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
 

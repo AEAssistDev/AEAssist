@@ -615,6 +615,7 @@ public class SimulatedSkillTableTests
             AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000)],
         });
         Assert.True(world.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(1)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         Assert.True(OwnsStatus(world, 1, 3861));
     }
 
@@ -636,6 +637,7 @@ public class SimulatedSkillTableTests
         world.SetGauge(RichGauge);                           // 灵魂之声 90 → 条件成立
         world.Advance(60_000);                               // 让它复唱转好
         Assert.True(world.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(1)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         Assert.True(OwnsStatus(world, 1, 2692));
     }
 
@@ -650,6 +652,7 @@ public class SimulatedSkillTableTests
         });
         world.SetEntities([Dummy(7)]);                       // 裸世界里目标 7 没有实体，先铺上（玩家 id 1 才有豁免支）
         Assert.True(world.TryUseAction(3560, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(7)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         Assert.True(OwnsStatus(world, 7, 1200));
         Assert.True(OwnsStatus(world, 7, 1201));
     }
@@ -680,12 +683,14 @@ public class SimulatedSkillTableTests
         // 先用普通 DoT 动作铺上 1200，再打 Iron Jaws：只续 1200，1201 仍然不铺。
         world.Advance(3_000);
         Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(7)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         Assert.True(OwnsStatus(world, 7, 1200));
         Assert.False(OwnsStatus(world, 7, 1201));
 
         world.Advance(10_000);
         Assert.Equal(35_000, StatusRemaining(world, 7, 1200));
         Assert.True(world.TryUseAction(3560, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(7)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         Assert.Equal(45_000, StatusRemaining(world, 7, 1200));   // 刷回满时长
         Assert.False(OwnsStatus(world, 7, 1201));
     }

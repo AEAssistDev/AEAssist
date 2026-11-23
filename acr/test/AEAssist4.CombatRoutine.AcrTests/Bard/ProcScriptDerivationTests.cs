@@ -238,7 +238,7 @@ public class ProcScriptDerivationTests
         Assert.Equal(3_234, rows.Sum(static row => row.GcdTotal));
         Assert.Equal(2_480, rows.Sum(static row => row.OgcdSubmitted));
         Assert.Equal(2_705, rows.Sum(static row => row.OgcdTotal));
-        Assert.Equal(68_782d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
+        Assert.Equal(68_417d, Math.Round(rows.Average(static row => row.TotalPotency), 0));
     }
 
     // ── 脚手架 ──────────────────────────────────────────────────────

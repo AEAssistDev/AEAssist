@@ -70,7 +70,8 @@ public sealed class BardGreedyArithmeticTests
 
     /// <summary>
     /// 刷新一条还在跑的 DoT：只把**手里剩余的跳**从旧快照倍率换成新快照倍率，延长段按它自己
-    /// 到期时刻的倍率对账。旧快照倍率更高时净收益为负——刷新不是白送的，这条断言钉住
+    /// 到期时刻的倍率对账；剩余跳那一项再按「已经过去的跳数占满存量的比例」折现（S6 真机复核后
+    /// 采纳，见 negative-results.md）。旧快照倍率更高时净收益为负——刷新不是白送的，这条断言钉住
     /// 「覆盖有代价」：判据不比整整一份 DoT 的差价，也不假装下一格再刷能拿到同样的倍率。
     /// </summary>
     [Fact]
@@ -101,13 +102,17 @@ public sealed class BardGreedyArithmeticTests
         var oldMultiplier = old.DotSnapshot.DamageMultiplierMilli / 1000f;
         var newMultiplier = slot.DotSnapshot.DamageMultiplierMilli / 1000f;
 
-        // 剩余 13 跳按 (新倍率 − 旧倍率) 重算，再乘新快照的期望发动率（旧快照是手搭的、发动率 0）；
+        // 剩余 13 跳按 (新倍率 − 旧倍率) 重算，再乘新快照的期望发动率（旧快照是手搭的、发动率 0），
+        // 以及「已经过去的跳数占满存量的比例」折现（(15−13)/15，S6 真机复核后采纳）：
+        // 手里还剩 13 跳，说明这一续期已经提前消耗了 2 跳的未来重拍机会，① 只值 2/15。
         // 延长那 2 跳两侧倍率相同（这一段没有任何增伤），所以结束项为 0——它不是"白送的 2 跳"，
         // 只是那 2 跳本来就不值钱。
         var snapshot = slot.DotSnapshot;
         var expectedFactor = (1f + snapshot.CriticalHitRateMilli / 1000f * (snapshot.CriticalHitMultiplierMilli / 1000f - 1f))
             * (1f + snapshot.DirectHitRateMilli / 1000f * (snapshot.DirectHitMultiplierMilli / 1000f - 1f));
-        var expected = oldTicks * perTick * (newMultiplier - oldMultiplier) * expectedFactor;
+        var fullTicks = DotDurationMs / DotTickMs;
+        var elapsedFraction = (float)(fullTicks - oldTicks) / fullTicks;
+        var expected = oldTicks * perTick * (newMultiplier - oldMultiplier) * expectedFactor * elapsedFraction;
         Assert.Equal(expected, gain - direct, Relative(expected));
         Assert.True(gain - direct < 0f, "refreshing at a worse snapshot must cost value, not create it");
     }

@@ -203,8 +203,8 @@ AkhMorning 描述读条结束时的伤害/位置 snapshot，瞬发动作更接�
 |---|---|---|
 | 用户实际区服/补丁 | 未确认 | 由用户提供客户端版本 |
 | 输入 queue 的窗口/容量/覆盖/撤销 | 社区近似，不硬编码 | 在授权环境通过适配器测试 |
-| 各动作 animation lock | 逐动作差异，社区数值仅参考 | 按动作与网络条件标定 |
-| buff 生效与伤害 application delay | 不设统一值 | 比较确认与效果事件 |
+| 各动作 animation lock | 2026-11-23 真机：19 动作 / 134 发，峰值全域 589~593 ms，**无逐动作差异**；`DefaultAnimationLockMs = 600` 是 0.6 s 建模档位，真机 `MemApiAction` 读 `ActionManager.AnimationLock` ≈590 | 不需要逐动作标定；见 `docs/combat-routine-release-baseline.md` |
+| buff 生效与伤害 application delay | 服务器固定 **0.3 s** + 网络延迟（owner 2026-11-23 确认的机制常量）；**S1 换代（2026-11-23）已建模**：`SimulatedCombatWorld.StatusLandDelayMs = 300` 的 `WorldEventKind.StatusLand` 离散事件，use 捕获逐发 cast 资格、落地那刻挂状态/拍快照/起算 45 秒，同包删除 `RefreshOnlyGraceMs = 1_900` 过渡补丁（见 `docs/combat-routine-simulator-fixtures.md`） | 固定项已做成可复现世界常量；网络抖动属不确定量、不进模拟世界。`WORLD status` 探针 `intervalMs=1000` 会引入最多 1 s 采样散布，别拿散布当延迟变化 |
 | DoT tick 相位、刷新相位规则 | 保留不确定性 | 当前版本日志/模拟验证 |
 | crit/DH 参数快照与逐跳 roll | 不写成已完整核实 | 查理论资料并验证 |
 | 服务器内部频率 | 未有官方规格 | 不影响采用事件驱动设计 |

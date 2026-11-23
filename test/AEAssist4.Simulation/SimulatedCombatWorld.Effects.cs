@@ -160,14 +160,14 @@ public sealed partial class SimulatedCombatWorld
     // 两处各写一份的话，"预检放行、施加静默跳过"就会重新出现。
     //   ① proc 裁决（已在进入两个循环之前算好一次，见 `ProcAllows` 与 `Action.cs` 的位图）；
     //   ② 声明条件（灵魂之声 ≥ 80 之类）；
-    //   ③ `RefreshOnly`：该状态已经挂着才施加/刷新（Iron Jaws 只续已有的 DoT）。
+    //   ③ `RefreshOnly`：该状态此刻挂着才施加/刷新（Iron Jaws 只续已有的 DoT）。
     //
-    // ③ 有一处结算延迟的例外（`RefreshOnlyGraceMs`）：日志里 DoT 的起边比产生它的 cast 晚
-    // 1 241–1 332 ms（服务器结算），而世界从施加那一刻起算 45 秒，于是世界总比日志早到期。
-    // 世界的 DoT 刚到期、日志那边还挂着的这一小段里，真机打出去的那发 Iron Jaws 其实命中了
-    // 一条活着的 DoT；判成"没有"会让整场此后都铺不出 DoT（`Iron Jaws` 是唯一的续法）。
-    // 只放宽"刚刚到期"这一种情形：这一格只在 `AdvanceStatuses` 移除时写，
-    // 所以"从来没挂过"的状态仍然判 false，`negative-results.md` 的那条不会回来。
+    // 这个裁决在 use 时刻做出并随状态一起捕获进待落地项；落地时刻只重放 `ApplyStatus`，
+    // 不再重判资格（否则与容量预检分处两个时刻，"预检放行、落地静默跳过"又会回来）。
+    // 服务器结算延迟不再靠"到期宽限"补丁补：状态本身延迟 `StatusLandDelayMs` 落地、
+    // 45 秒从落地起算，于是续期判据与 DoT 相位都在同一条时间线上自洽。
+    // "从来没挂过"的状态在 use 时刻就判 false，`negative-results.md` 记的"打 Iron Jaws
+    // 白送两条 45 秒 DoT"不会回来。
     private bool ShouldApplyStatus(in SimulatedAppliedStatus status, ulong statusHost, bool procAllowed,
         in JobGaugePayload castGauge)
     {
@@ -177,56 +177,7 @@ public sealed partial class SimulatedCombatWorld
             return false;
         if (!status.RefreshOnly)
             return true;
-        if (IndexOfStatus(_statuses, _statusCount, statusHost, status.StatusId) >= 0)
-            return true;
-        return ExpiredWithinGrace(status.StatusId, statusHost);
-    }
-
-    // 记下一条"刚刚到期"的状态。同一趟 `AdvanceStatuses` 里 1200 与 1201 会先后到期，
-    // 所以这里按 (目标, 状态) 去重追加，而不是覆盖一格。
-    private void RecordExpiredStatus(uint statusId, ulong targetObjectId, long atMs)
-    {
-        for (var index = 0; index < _expiredSlotCount; index++)
-        {
-            if (_expiredStatusIds[index] != statusId || _expiredTargetObjectIds[index] != targetObjectId)
-                continue;
-            _expiredAtMsBySlot[index] = atMs;
-            return;
-        }
-
-        // 满了就丢最旧的一格：宽限只有 1.9 秒，塞满 512 格说明整张表都在同一刻到期，
-        // 那种情形下多留一格也救不回什么，而数组不能越界（`ApplyStatus` 里的静默丢弃同理）。
-        if (_expiredSlotCount >= _expiredStatusIds.Length)
-        {
-            var oldest = 0;
-            for (var index = 1; index < _expiredSlotCount; index++)
-            {
-                if (_expiredAtMsBySlot[index] < _expiredAtMsBySlot[oldest])
-                    oldest = index;
-            }
-
-            _expiredSlotCount--;
-            _expiredStatusIds[oldest] = _expiredStatusIds[_expiredSlotCount];
-            _expiredTargetObjectIds[oldest] = _expiredTargetObjectIds[_expiredSlotCount];
-            _expiredAtMsBySlot[oldest] = _expiredAtMsBySlot[_expiredSlotCount];
-        }
-
-        _expiredStatusIds[_expiredSlotCount] = statusId;
-        _expiredTargetObjectIds[_expiredSlotCount] = targetObjectId;
-        _expiredAtMsBySlot[_expiredSlotCount] = atMs;
-        _expiredSlotCount++;
-    }
-
-    private bool ExpiredWithinGrace(uint statusId, ulong targetObjectId)
-    {
-        for (var index = 0; index < _expiredSlotCount; index++)
-        {
-            if (_expiredStatusIds[index] != statusId || _expiredTargetObjectIds[index] != targetObjectId)
-                continue;
-            return _clock.ElapsedMs - _expiredAtMsBySlot[index] <= RefreshOnlyGraceMs;
-        }
-
-        return false;
+        return IndexOfStatus(_statuses, _statusCount, statusHost, status.StatusId) >= 0;
     }
 
     private void ApplyStatus(ulong targetObjectId, in SimulatedAppliedStatus status)

@@ -165,6 +165,7 @@ The Balance Skills Overview明确IJ相当于新施加一对DoT，包含"snapshot
 - 爆发：IJ是关键GCD之一，尽量在相关buff生效期间重新快照；不要求只有剩4–7s才允许刷新。
 - 强快照继续保留、提前刷新、目标即将离场、额外GCD机会成本，都可能改变最优时点。
 - 重挂缺失DoT与IJ刷新必须是不同候选动作。
+- **落地延迟（owner 2026-11-23 确认，S1 换代已建模）**：技能 `use` 后添加的 buff / 效果要经「正常网络延迟 + 服务器固定 **0.3 s**」才落地；因此「在相关 buff 生效期间重新快照」不能贴着团辅那一拍的交出时刻算，快照时刻必须落在效果真正生效之后。真机 `WORLD status` 按 `intervalMs=1000` 采样，`use → 首现` 散布 78~1408 ms 主要来自采样而非延迟本身在变。**2026-11-23 S1 换代**：模拟世界已把固定 0.3 s 建成 `WorldEventKind.StatusLand` 因果落地（`SimulatedCombatWorld.StatusLandDelayMs = 300`，逐发 cast 资格 use 时刻捕获、落地那刻挂状态/拍快照/起算 45 秒），同包删除了 `RefreshOnlyGraceMs = 1_900` 过渡补丁；观察层 `TryCopyStatuses` 直读世界状态表，落地窗口内自然看不到。见 `docs/combat-routine-simulator-fixtures.md`、`docs/ffxiv-pve-combat-timing.md` 与 `acr/docs/ai-acr/negative-results.md`「S7 状态落地换代」。`WORLD` 探针读的是 `character.StatusList`、本就只看得到已落地状态，所以这次补的是**模拟侧保真**，不是真机侧观测。取固定 300 ms 是为了可复现，网络抖动属不确定量、不进模拟世界。
 
 本文没有可证明当前版本全局最优的固定刷新阈值；6.2 高级指南中的精确阈值不能直接搬到当前版本。
 
@@ -260,7 +261,7 @@ The Balance Openers页面有图片序列，本文未读取并逐动作转写图�
 ## 10. 待验证与覆盖缺口
 
 1. 用户区服、补丁、同步等级。
-2. 当前补丁各动作实际lock、buff生效/application delay。
+2. ~~当前补丁各动作实际lock、buff生效/application delay。~~ **2026-11-23 真机复核 + S1 换代收口**：134 发 / 19 个动作，`WORLD lock` 峰值全域 589~593 ms、逐动作均值 590.13~592.57，看不出逐动作差异（见 `docs/combat-routine-release-baseline.md:100-110`）；`DefaultAnimationLockMs = 600` 是 0.6 s 建模档位，不是逐动作实测值。效果落地 = 正常网络延迟 + 服务器固定 **0.3 s**（owner 确认），`use → WORLD status 首现` 实测 `caustic-bite 1408 / stormbite 1370 / raging-strikes 596 / battle-voice 663 / radiant-finale 702 / barrage 78 ms`，散布来自 1 s 探针采样。**这项已不再是缺口**：S1 换代把固定 0.3 s 建成 `StatusLand` 因果落地、同包删掉 `RefreshOnlyGraceMs = 1_900` 过渡补丁并重取全部基线（见 `docs/combat-routine-simulator-fixtures.md` 与 `acr/docs/ai-acr/negative-results.md`「S7 状态落地换代」）；剩下的只是「网络抖动未建模」与「逐发 cast 因果链在生产观察层的投影」，两条都是刻意保留、不是待验证项。
 3. DoT crit/DH参数快照、roll与tick相位/刷新行为。
 4. Hawk's Eye与Barrage同时存在时的精确消费/覆盖边界。
 5. MB cooldown reduction跨充能边界的细节与满充能时行为校准。

@@ -136,8 +136,9 @@ public static class BardExpectedGain
     /// <para>
     /// <b>式子（每条 DoT 各算各的，两条 DoT 分别决定）：</b>
     /// <code>
-    /// Δ = 单跳威力 × 剩余跳数 × (m_new − m_old)                  // 手里还剩的跳，倍率旧→新
-    ///   + 单跳威力 × 延长跳数 × (m_new − m_到期时)                // 只有"现在锁更值钱"的部分
+    /// Δ = 单跳威力 × 剩余跳数 × (m_new − m_old) × 已过去比例      // ① 手里还剩的跳，倍率旧→新，并按提前量折现
+    ///   + 单跳威力 × 延长跳数 × (m_new − m_到期时)                // ② 只有"现在锁更值钱"的部分，不折现
+    /// 已过去比例 = (满跳数 − 剩余跳数) / 满跳数                    // 只由职业事实推出，无魔法常数、无开关
     /// </code>
     /// `m_old` 是这条 DoT 自己那份快照的倍率（<see cref="PlanDotSnapshot.DamageMultiplierMilli"/>），
     /// `m_new` 是这一发落地后真的会被锁进去的那一个（直接读结算后槽位的快照，**不另算一份乘积**，
@@ -147,7 +148,20 @@ public static class BardExpectedGain
     /// <b>为什么不再用"结算后存量 − 结算前存量 − 到期基线"。</b>旧口径里刷新一条还剩 40 秒的
     /// DoT 会赚到"整整一份新 DoT 减去旧的那几跳"，于是被"提前 40 秒续期"这件事在差值里反复计价；
     /// 而真正被这一发改变的东西只有两件：手里那几跳换了个倍率、以及锁住的窗口提前了。把这两件
-    /// 分开算，`m_new = m_old` 时 Δ 恰好为 0——"白刷"自然出局，不需要折扣系数。
+    /// 分开算，`m_new = m_old` 时 Δ 恰好为 0——"白刷"自然出局。
+    /// </para>
+    /// <para>
+    /// <b>① 的折现不是物理成本，是单步估价的代偿。</b>世界侧
+    /// <c>BardMechanics.TryApplyStatus</c> 对已有 DoT 原地重拍快照、3 秒跳相位不重置、跳数不损失，
+    /// 所以"顶掉剩余 40 秒存量"本身没有独立代价（这也是 <c>negative-results.md</c> §P4 删掉
+    /// <c>RefreshSavedGcdCredit</c> 的理由：再给一次 credit 等于把同一发 GCD 数两遍）。但单步估价
+    /// 把"手里剩下的全部跳从旧倍率换成新倍率"一次性记成这一发的收益，看不见"这次提前之后，
+    /// 下一次续期整体前移、可能错过下一个增益窗"这条多步代价（<c>negative-results.md:303,305</c>）。
+    /// 于是按"已经过去的跳数占满存量的比例"折现 ①：刚挂完又重挂（满存量）折到 0 自然出局，
+    /// 快掉光（安全续期）时折价趋 0、不受影响，平倍率时 Δ 仍为 0。这是 S6 真机复核后按三集
+    /// 20 副本逐副本配对采纳的**启发式**，不是 <c>:305</c> 说的多步正解；真正的机制缺口仍是
+    /// S1 的 0.3s 效果落地延迟与 E2 全周期求解。② 不折现：那一整段是"到期再刷"无论如何都拿
+    /// 不到的新跳，与提前量无关。
     /// </para>
     /// <para>
     /// <b>延长项为什么用"到期时的倍率"而不是写死的 1.0。</b>不刷的替代从来不是"从此不刷"，
@@ -204,7 +218,17 @@ public static class BardExpectedGain
             ? Math.Min(BardRewardModel.CountTicksOver(effectiveAtMs, remainingEndMs), BardJobFacts.DotFullTicks)
             : 0;
 
-        var total = tickPotency * remainingTicks * (newMultiplier - oldMultiplier) * expected;
+        // ① 提前续期折现（S6 真机复核后采纳，见 negative-results.md「S6 真机复核」）：
+        // 单步估价把"手里剩下的全部跳从旧倍率换成新倍率"一次性记成这一发的收益，
+        // 看不见"这次提前之后，下一次续期整体前移、可能错过下一个增益窗"这条多步代价。
+        // DoT 越接近满存量，这次续期越提前、被提前消耗掉的未来重拍机会越多，于是按
+        // "已经过去的跳数占满存量的比例"折现 ①：刚挂完又重挂（满存量）折到 0 自然出局，
+        // 快掉光（安全续期）时折价趋 0、不受影响，平倍率时 Δ 仍为 0。
+        // 比例只由职业事实 DotFullTicks 与 remainingTicks 推出，没有魔法常数、没有开关；
+        // 采纳依据是三集 20 副本逐副本配对（合计中位 +0.3954%，42 正 / 0 负 / 18 零，
+        // 符号检验 p < 1e-8，三集无一中位为负，无符号翻转）。
+        var elapsedFraction = (float)(BardJobFacts.DotFullTicks - remainingTicks) / BardJobFacts.DotFullTicks;
+        var total = tickPotency * remainingTicks * (newMultiplier - oldMultiplier) * expected * elapsedFraction;
 
         // ② 延长项：旧 DoT 到期之后、新 DoT 到期之前那几跳，只有"现在锁比到期时锁更值钱"的部分。
         var extensionFromMs = Math.Max(effectiveAtMs, previous.ExpiresAtMs);

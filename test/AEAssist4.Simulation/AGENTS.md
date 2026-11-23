@@ -40,7 +40,7 @@
 ## 量谱与 proc
 
 - 世界不持量谱状态：量谱在职业包给的 `JobGaugeModel` 实例里，每次 `SetGauge` / `Reset` 都新建（共用会被 `Apply` 串场）。顺序固定：量谱效果 → 状态（含容量预检）→ 累积规则，判定只在 `ConditionMet` 一处。
-- 概率独立采样、不走确定性节拍，一次提交里每条状态只裁决一次；`RefreshOnlyGraceMs = 1_900` 是过渡补丁。DoT 快照在施加/刷新那刻锁增伤与暴击/直击率，跳伤走目标身上的 3 秒全局时钟（相位 `_dotTickPhaseMs`），每条 DoT 各有自己的 `DotTick` 事件。
+- 概率独立采样、不走确定性节拍，一次提交里每条状态只裁决一次；状态在 `use + StatusLandDelayMs`（公开常量 300 ms）排进 `WorldEventKind.StatusLand` 离散事件，落地那刻才挂状态/拍 DoT 快照/起算时长，逐发 cast 的资格在 use 时刻捕获进待落地项（见 `docs/combat-routine-simulator-fixtures.md`）。DoT 快照锁增伤与暴击/直击率，跳伤走目标身上的 3 秒全局时钟（相位 `_dotTickPhaseMs`），每条 DoT 各有自己的 `DotTick` 事件。
 
 ## 队伍与时间轴
 

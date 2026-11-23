@@ -46,15 +46,19 @@ public enum WorldEventKind : byte
     // 量谱的定时边界：歌结束、Army's Muse 到期、Army's Ethos 到期。
     GaugeBoundary = 12,
 
+    // 一发动作声明的状态真正落地（use 之后 `StatusLandDelayMs`）。索引落在世界侧的待落地槽里，
+    // 落地时刻才挂状态、锁 DoT 快照、起算持续时间。排在跳伤/到期之前：同一毫秒落地先于消费它们。
+    StatusLand = 13,
+
     // 一条 DoT 的一次跳伤。逐条 DoT 各自一条事件，落在真实的全局 3 秒网格上。
-    DotTick = 13,
+    DotTick = 14,
 
     // 挂在玩家/队友身上的状态到期。
-    BuffExpire = 14,
+    BuffExpire = 15,
 
     // 挂在敌对目标身上的状态到期。
-    DebuffExpire = 15,
+    DebuffExpire = 16,
 
     // 战斗结束（时间轴总长）。
-    CombatEnd = 16,
+    CombatEnd = 17,
 }

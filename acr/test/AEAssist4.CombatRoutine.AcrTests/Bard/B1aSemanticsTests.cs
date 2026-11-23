@@ -11,9 +11,13 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 四条世界行为断言（不是 profile 文本断言）：全局 DoT 相位、提交时结算、
-/// 自身 buff 先于直伤、不做自动攻击。四条都靠世界可观察的读数（伤害账 / 量谱 / 威力分表），
-/// 不引入新的生产代码路径。
+/// 世界行为断言（不是 profile 文本断言）：全局 DoT 相位、提交时结算、
+/// 状态晚于同发直伤 0.3 s 落地、不做自动攻击、Iron Jaws 只续活着的 DoT。
+/// 几条都靠世界可观察的读数（伤害账 / 量谱 / 威力分表），不引入新的生产代码路径。
+///
+/// 状态落地换代（2026-11-23）：动作提交只把状态放进待落地项，`StatusLand` 事件在
+/// `use + SimulatedCombatWorld.StatusLandDelayMs` 精确停点才挂状态/拍快照/起算时长；
+/// 结算延迟宽限（1.9 s 过渡补丁）随之删除。下面几条时间轴都按「提交 + 落地」重写。
 /// </summary>
 public sealed class B1aSemanticsTests
 {
@@ -24,27 +28,32 @@ public sealed class B1aSemanticsTests
     private const uint BurstShot = 16495;
     private const uint HawksEye = 3861;
 
-    /// <summary>2.9 s 挂 DoT → 3.0 s 第一跳；5.4 s 刷新 → 下一跳仍在 6.0 s（不是 8.4 s）。</summary>
+    /// <summary>
+    /// 状态晚于提交 0.3 s 落地：2.6 s 提交 DoT、2.9 s 落地 → 第一跳仍踩在 3.0 s 的全局网格上；
+    /// 5.4 s 提交 Iron Jaws、5.7 s 落地刷新 → 下一跳仍在 6.0 s（不是落地后 3 秒的 8.7 s）。
+    /// 落地/刷新都不重排全局相位，这是「跳伤只认全局事件」那条不变量。
+    /// </summary>
     [Fact]
     public void DotTicksFollowTheGlobalClockAndRefreshDoesNotRePhaseIt()
     {
         var world = Build();
 
-        world.Advance(2_900);
+        // 提前 0.3 s 提交，给状态落地留位：2.9 s 落地时排的第一跳仍在 3.0 s。
+        world.Advance(2_600);
         Assert.True(Use(world, CausticBite));
-        Assert.Equal(0d, world.DotPotency); // 2.9 s：直伤已结算，DoT 尚未跳
+        Assert.Equal(0d, world.DotPotency); // 2.6 s：DoT 还在待落地项里，没挂也没跳
 
-        world.Advance(99); // 2.999 s
+        world.Advance(399); // 2.999 s：2.9 s 已落地，但第一跳在 3.0 s
         Assert.Equal(0d, world.DotPotency);
 
         world.Advance(1); // 3.000 s：全局时钟的第一跳
         Assert.Equal(20d, world.DotPotency, 3);
 
         world.Advance(2_400); // 5.4 s：GCD 已转好
-        Assert.True(Use(world, IronJaws)); // 刷新 caustic bite（stormbite 不存在，刷新只续已有）
+        Assert.True(Use(world, IronJaws)); // 提交刷新（stormbite 不存在，刷新只续已有）
         var afterRefresh = world.DotPotency;
 
-        world.Advance(599); // 5.999 s：刷新不重相位，下一次仍在 6.0 s
+        world.Advance(599); // 5.999 s：5.7 s 刷新已落地，但下一跳仍在 6.0 s（不重相位）
         Assert.Equal(afterRefresh, world.DotPotency, 3);
 
         world.Advance(1); // 6.000 s
@@ -81,11 +90,12 @@ public sealed class B1aSemanticsTests
     }
 
     /// <summary>
-    /// 用 `SimulatedProcScript` 强制第一发武器技能拿到鹰眼，并给鹰眼挂一条测试专用的 2× 增伤：
-    /// 如果状态先于同一发的直伤生效，这一发的期望伤害会翻倍；反过来（直伤先结算）两者相等。
+    /// 状态晚于提交 0.3 s 落地：动作自己给的自身 buff 赶不上这一发的直伤结算，
+    /// 所以「同发比值」回到 1；等落地项兑现之后，buff 才在状态表里可见。
+    /// 用 `SimulatedProcScript` 强制第一发武器技能拿到鹰眼，并给鹰眼挂一条测试专用的 2× 增伤。
     /// </summary>
     [Fact]
-    public void ASelfBuffAppliesBeforeTheSameActionsDirectDamage()
+    public void ASelfBuffLandsAfterItsOwnActionsDirectDamage()
     {
         var buffed = Build(withScriptedHawksEye: true);
         Assert.True(Use(buffed, BurstShot));
@@ -93,9 +103,18 @@ public sealed class B1aSemanticsTests
         var plain = Build(withScriptedHawksEye: false);
         Assert.True(Use(plain, BurstShot));
 
+        // 这一发的直伤在提交处结算，鹰眼还在待落地项里：比值 1，不是 2。
         Assert.True(plain.TotalExpectedDamage > 0d);
-        var ratio = buffed.TotalExpectedDamage / plain.TotalExpectedDamage;
-        Assert.InRange(ratio, 1.9, 2.1);
+        var sameActionRatio = buffed.TotalExpectedDamage / plain.TotalExpectedDamage;
+        Assert.InRange(sameActionRatio, 0.99, 1.01);
+        Assert.False(OwnsStatus(buffed, HawksEye)); // 还没落地
+        Assert.False(OwnsStatus(plain, HawksEye));
+
+        // 等 0.3 s 落地项兑现：buff 现在才在状态表里。
+        buffed.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        plain.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        Assert.True(OwnsStatus(buffed, HawksEye));
+        Assert.False(OwnsStatus(plain, HawksEye));
     }
 
     /// <summary>世界不建模自动攻击：空跑 30 秒没有任何伤害事件；打出的伤害来源全部是已声明的动作。</summary>
@@ -152,83 +171,110 @@ public sealed class B1aSemanticsTests
     private static bool Use(SimulatedCombatWorld world, uint actionId) =>
         world.TryUseAction(actionId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(7)).Succeeded;
 
+    // 只按状态 id 问「有没有挂着」（不限定挂载目标）：自身 buff 挂玩家、DoT 挂目标，
+    // 这一组只关心在不在场。读数走世界公开的状态表，落地之后才看得到。
+    private static bool OwnsStatus(SimulatedCombatWorld world, uint statusId)
+    {
+        Span<StatusSnapshot> buffer = stackalloc StatusSnapshot[16];
+        if (!world.TryCopyStatuses(buffer, out var count)) return false;
+        for (var index = 0; index < count; index++)
+            if (buffer[index].StatusId == statusId) return true;
+        return false;
+    }
+
     /// <summary>
-    /// DoT 刚到期的那一小段里，Iron Jaws 仍然续得上（结算延迟宽限），
-    /// 而"从来没挂过"的 DoT 仍然铺不出来。
+    /// 结算延迟宽限随因果落地一并删除：Iron Jaws 的续期资格只在**提交那一刻**判 —— 目标身上
+    /// 还挂着这条 DoT 才捕获进待落地项，0.3 s 后落地刷新；已经到期的不认回，从没挂过的更不会凭空铺。
     ///
     /// <para>
-    /// 这一条钉的是两个方向，缺一半都会退化成错的实现：
-    /// ① 只认"此刻挂着" ⇒ 世界比日志早 1.2 s 到期（日志的 `applydebuff` 比 `cast` 晚
-    /// 1 241–1 332 ms），那一发 Iron Jaws 落进缝里就既不铺也不续，此后整场再无 DoT
-    /// —— 实测 `fQrtxmF2LpcKJYPj-f4` 因此丢掉 138 秒的 DoT。
-    /// ② 不看 `RefreshOnly` ⇒ 允许"没 DoT 时打 Iron Jaws 白送两条 45 秒 DoT"。
+    /// 这条钉三个方向，缺一半都会退化成错的实现：
+    /// ① 活着时提交 IJ，落地刷新后继续跳；
+    /// ② 到期之后才提交 IJ，不再凭空续回 —— 这是删宽限的预期代价，真机里 IJ 总在 DoT 到期前
+    /// 由安全层打出（见 ai-run 六阶段与 `BardDotRefreshGate.RefreshDeadlineMs`）；
+    /// ③ 不看 `RefreshOnly` ⇒ 允许"没 DoT 时打 Iron Jaws 白送两条 45 秒 DoT"。
     /// </para>
     /// </summary>
     [Fact]
-    public void IronJawsStillRefreshesADotThatOnlyJustExpiredButNeverInventsOne()
+    public void IronJawsRefreshesALiveDotAtCastAndNeverInventsOne()
     {
         var world = Build();
 
-        // 2.9 s 上烈毒咬箭，45 s 后（47.9 s）到期。
-        world.Advance(2_900);
+        // 2.6 s 提交 caustic bite、2.9 s 落地、47.9 s 到期；40 s 时还活着，此刻提交 IJ。
+        world.Advance(2_600);
         Assert.True(Use(world, CausticBite));
-
-        // 到期后 500 ms（48.4 s）—— 落在 1 900 ms 的宽限窗口里，续得上。
-        world.Advance(45_000 + 500);
-        Assert.True(Use(world, IronJaws), "a dot that only just expired is still refreshable");
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        world.Advance(37_000); // 40.0 s：DoT 还在（47.9 s 到期）
+        Assert.True(Use(world, IronJaws), "a dot still live at cast is refreshable");
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 40.3 s：刷新落地
         var refreshed = world.DotPotency;
         world.Advance(3_000);
         Assert.True(world.DotPotency > refreshed, "the refreshed dot must keep ticking");
 
-        // 换成一份从没挂过 DoT 的世界：同样的 45 s 之后，Iron Jaws 什么都不铺。
+        // 到期之后才提交 IJ：宽限已删，资格在提交处就判掉，落地什么都不铺。
+        var expired = Build();
+        expired.Advance(2_600);
+        Assert.True(Use(expired, CausticBite));
+        expired.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        expired.Advance(45_500); // 48.4 s：DoT 已在 47.9 s 到期
+        var atCast = expired.DotPotency;
+        Assert.True(Use(expired, IronJaws), "the action itself is legal; it just has nothing to refresh");
+        expired.Advance(SimulatedCombatWorld.StatusLandDelayMs + 3_000);
+        Assert.Equal(atCast, expired.DotPotency, 3); // 删宽限后不再凭空续回
+
+        // 从没挂过 DoT 的世界：IJ 什么都不铺。
         var clean = Build();
         clean.Advance(45_000);
         Assert.True(Use(clean, IronJaws), "the action itself is legal; it just has nothing to refresh");
-        clean.Advance(3_000);
+        clean.Advance(SimulatedCombatWorld.StatusLandDelayMs + 3_000);
         Assert.Equal(0d, clean.DotPotency, 3);
     }
 
     /// <summary>
-    /// 两条 DoT 由同一个技能在同一刻施加（`CausticBite` 一次铺 1200，`StormBite` 一次铺 1201），
-    /// 于是它们的 45 秒也在同一刻到点、在同一趟 `AdvanceStatuses` 里先后被移除。
-    /// 宽限必须两条都认，而不是只认最后移除的那一条。
+    /// 两条 DoT 错开落地、错开到期：Iron Jaws 在提交那一刻逐条判资格，
+    /// 凡此刻还挂着的一律捕获进各自的待落地项，0.3 s 后同一落地时刻一起刷新。
     ///
     /// <para>
-    /// 只留一格时的症状很偏：两条 DoT 的窗口数一模一样（实测 lindwurm 各 205），
-    /// 但世界侧跳数差 20 %——1200 是 2384、1201 是 1955，失败分布也全偏在 1201
-    /// （`coverageShortfall` 9 vs 45）。这条测试按"两条都要续得上"钉这个形状：
-    /// 只留一格时后处理的那条能续、先处理的那条续不上，于是下一跳只回来一条。
+    /// 旧世界靠「按 (目标, 状态) 记多格过期时刻」的宽限表补结算延迟，那张表已随因果落地删除；
+    /// 现在资格就是提交处状态表里的在场面，逐条独立、不互相覆盖。这条钉两个方向：
+    /// ① 两条都还活着时提交 IJ，落地后两条都续上、继续跳；
+    /// ② 错开到期后，活着那条不因另一条到期就被连坐判成"缺失"。
     /// </para>
     /// </summary>
     [Fact]
-    public void BothDotsThatExpiredInTheSameStepAreStillRefreshable()
+    public void IronJawsRefreshesBothLiveDotsInOneLanding()
     {
         var world = Build();
 
-        // 同一发里两条 DoT 一起上（自然连击 7406 → 7407，各自挂一条）。
-        world.Advance(2_900);
+        // 2.6 s 提交 caustic bite（2.9 s 落地 1200），GCD 转好后在 5.1 s 提交 stormbite（5.4 s 落地 1201）。
+        world.Advance(2_600);
         Assert.True(Use(world, CausticBite));
-        world.Advance(2_500);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        world.Advance(2_200); // 5.1 s：GCD 转好
         Assert.True(Use(world, StormBite));
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
 
-        // 第一条到期后 500 ms：此时 1200 已经到期，1201 还差 2 秒——两条都不该被 Iron Jaws 判成"缺失"。
-        world.Advance(45_000 + 500);
-        Assert.True(Use(world, IronJaws), "both dots must still be refreshable when they expire in the same step");
-
-        // 续上之后两条都还在跳：总威力必须比只续一条时更大。
+        // 两条都还活着时提交 IJ：资格逐条捕获，同一落地时刻一起刷新。
+        world.Advance(20_000);
+        Assert.True(Use(world, IronJaws), "both live dots are refreshable");
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 刷新落地
         var refreshed = world.DotPotency;
         world.Advance(3_000);
-        Assert.True(world.DotPotency > refreshed, "the refreshed dots must keep ticking");
+        Assert.True(world.DotPotency > refreshed, "both refreshed dots keep ticking");
 
-        // 1201 单独到期的那一格也认（宽限按 (目标, 状态) 记，不是按"最近一次到期"覆盖）。
+        // 错开到期：1200 先到点、1201 还活着时提交 IJ，活着那条照样续得上。
         var staggered = Build();
-        staggered.Advance(2_900);
+        staggered.Advance(2_600);
         Assert.True(Use(staggered, CausticBite));
-        staggered.Advance(2_500);
+        staggered.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        staggered.Advance(2_200);
         Assert.True(Use(staggered, StormBite));
-        // 1200 到期（47.9 s），1201 还剩 2.5 s；此刻打 Iron Jaws，两条都该判"有"。
-        staggered.Advance(45_000);
-        Assert.True(Use(staggered, IronJaws), "a dot that is still ticking must not block the refresh of the one that just expired");
+        staggered.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        staggered.Advance(42_500); // 48.0 s：1200（2.9 s 落地）已到期，1201（5.4 s 落地）还剩 2.4 s
+        Assert.True(Use(staggered, IronJaws), "a dot still ticking is not blocked by the one that just expired");
+        staggered.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        var staggeredRefreshed = staggered.DotPotency;
+        staggered.Advance(3_000);
+        Assert.True(staggered.DotPotency > staggeredRefreshed, "the surviving dot keeps ticking after the cast");
     }
 
     private static SimulatedCombatWorld Build(bool withScriptedHawksEye = false)

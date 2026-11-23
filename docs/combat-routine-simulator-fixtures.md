@@ -53,7 +53,9 @@
 - **诗心判定挂歌自己的 3 秒计时器**：起唱/换歌相位归零，45 秒的歌判 14 次（45.0 秒到期那次不判）。诗心满层不阻止灵魂之声继续涨；自然判定与 `empyreal-arrow` 走同一个 grant 入口。贤者歌的 grant 即时推进碎心箭/死亡箭雨组 7 500 ms，不积诗心层。
 - **有序择一消耗**：`ConsumeOnlyFirstAvailableStatus` 是通用机制；辉煌箭/影噬箭的顺序为 `[128, 3861]`，两条共存时只吃纷乱箭、保留鹰眼。未声明此字段的多状态消耗仍全吃。
 
-`RefreshOnlyGraceMs = 1_900` 与按 (目标, 状态) 记录的过期表是**未认证过渡补丁**：它允许最近到期的状态被刷新，用来弥补瞬时施加模型的时序偏差，不是真实技能规则。两条 B1a 宽限测试只钉住这个补丁，不构成外部保真证据。真实日志存在 `cast < DoT expiry < apply`，应由 cast 捕获刷新资格、应用队列延迟刷新落地来解释；替换必须与因果应用队列同包，不能靠继续放宽限刷分。给 DoT 加落地延迟来替代宽限的做法试过、不成立，理由见 `negative-results.md`。
+**2026-11-23 S1 换代后（现行）**：状态不再同帧立即生效。动作提交把状态放进待落地项，`Enqueue(WorldEventKind.StatusLand, use + StatusLandDelayMs)`；`SimulatedCombatWorld.StatusLandDelayMs = 300`（`test/AEAssist4.Simulation/SimulatedCombatWorld.cs:74`，公开常量）在 `AdvanceUntil`/`ProcessDueBatch` 的精确停点 drain，落地那一刻才挂状态、拍 DoT 快照、起算 45 秒时长。这是 owner 确认的服务器真实机制常量（正常网络延迟之外的固定 0.3 s）做成因果落地，逐发 cast 的资格在 use 时刻捕获进待落地项、落地只重放，保持「预检与施加共用同一份量谱与 proc 裁决」的不变量。观察层 `TryCopyStatuses` 直读世界状态表，落地窗口内自然看不到状态，**不需要另做观察延迟**。
+
+**同一包删除的过渡补丁**：原 `RefreshOnlyGraceMs = 1_900` 与按 (目标, 状态) 记录的过期表（`_expiredStatusIds` 等）、`RecordExpiredStatus`/`ExpiredWithinGrace`/`ShouldApplyStatus` 宽限分支已随这次换代删净。`negative-results.md` §26 否证、回退的是「拿一个与真实因果无关的**拟合量**去凑 1.9 s 宽限的洞」（当时语料只有事件到达时刻、没有逐发 cast 的因果链），**不是**否定服务器本身存在的「固定 0.3 s + 网络」效果落地延迟——两者不是同一件事，不能拿 §26 否定它，也不能靠继续放宽限把它顶上。改世界时序会改所有 ours 绝对读数，`objective-v3.md:50-52` 的旧基线整体作废、按 `workflow.md` 的 S1→S3 换代重取（见 `acr/docs/ai-acr/negative-results.md`「S7 状态落地换代」）。`RefreshOnly` 现在只认 use 时刻在场的状态，落地时刻不重判资格；两条 B1a 测试已重写为「cast 资格 + 落地延迟」语义。
 
 ### 伤害记账与 DoT 快照
 

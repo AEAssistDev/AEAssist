@@ -278,6 +278,9 @@ public sealed partial class SimulatedCombatWorld
         //      （唱起歌来的那一发就攒诗心）。累积描述的是当下的世界，不是"这一发的条件"。
         //
         // 容量预检和施加共用动作开始时的量谱与 proc 裁决；中间的复唱和量谱变更不会改变状态挂载表。
+        // 资格裁决（`ShouldApplyStatus`）留在 use 时刻做出，连同 WithGaugeStacks 后的状态与目标一起
+        // 捕获进待落地项；落地时刻只重放 `ApplyStatus`，不重判资格——否则预检与落地分处两个时刻，
+        // "预检放行、落地静默跳过"又会回来。
         //
         // 三段都按下标走而不是 foreach：`IReadOnlyList<T>` 的 foreach 会装箱枚举器
         //（与 `PreconditionsMet` 同一条全局约束）。
@@ -301,7 +304,7 @@ public sealed partial class SimulatedCombatWorld
                 {
                     var statusHost = statusHosts[hostIndex];
                     if (ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
-                        ApplyStatus(statusHost, WithGaugeStacks(status, castGauge));
+                        ScheduleStatusLanding(statusHost, WithGaugeStacks(status, castGauge));
                 }
             }
         }

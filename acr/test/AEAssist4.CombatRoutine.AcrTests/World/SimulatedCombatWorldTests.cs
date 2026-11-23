@@ -550,6 +550,7 @@ public sealed class SimulatedCombatWorldTests
         world.DeclareDamageModifiers(new SimulatedDamageModifier(125, SimulatedDamageSide.Player, 1.15f));
 
         Assert.True(world.TryUseAction(101, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 125 落地再读实时倍率
         Assert.True(world.TryUseAction(16495, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
 
         Assert.Equal(253, world.LastDamageAmount);
@@ -687,6 +688,7 @@ public sealed class SimulatedCombatWorldTests
 
         Assert.Equal(0d, world.RemainingDotExpectedDamage);
         Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         var applied = world.RemainingDotExpectedDamage;
         Assert.True(applied > 0);
 
@@ -724,11 +726,13 @@ public sealed class SimulatedCombatWorldTests
         world.SetPlayerLevel(100);
 
         Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         world.Advance(39_000);                                   // 还剩 6 秒 = 2 跳
         var before = world.RemainingDotExpectedDamage;
         Assert.True(before > 0);
 
         Assert.True(world.TryUseAction(3560, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         // 2 跳 → 15 跳，快照没变，所以正好是 15/2 倍。
         Assert.Equal(15d * before / 2d, world.RemainingDotExpectedDamage, 6);
     }
@@ -837,6 +841,7 @@ public sealed class SimulatedCombatWorldTests
         world.DeclareHitScalings([.. BardActionTable.BardHitScalings]);
 
         Assert.True(world.TryUseAction(107, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         Assert.True(OwnsStatus(world, PlayerObjectId, 128));
 
         // oGCD 的动画锁还在：0.6 秒之后才轮得到 GCD。
@@ -1158,6 +1163,7 @@ public sealed class SimulatedCombatWorldTests
 
         SetGaugeWithCodas(world, 3);
         Assert.True(world.TryUseAction(25785, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         Assert.Equal(0, CodaCount(world));                                  // 全部消耗
         Assert.Equal(3, StatusStacks(world, PlayerObjectId, 2964));         // 伤害 +6%
         Assert.Equal(3, StatusStacks(world, PlayerObjectId, 3863));         // 返场余音 1100
@@ -1201,6 +1207,7 @@ public sealed class SimulatedCombatWorldTests
         world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]);
 
         Assert.True(world.TryUseAction(114, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
         Assert.True(OwnsStatus(world, PlayerObjectId, 2217));
         world.Advance(600);
         Assert.True(world.TryUseAction(9003, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
@@ -1370,6 +1377,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(0, CountStatuses(world));
 
         Assert.True(world.TryUseAction(BurstShotId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
 
         var statuses = new StatusSnapshot[8];
         Assert.True(world.TryCopyStatuses(statuses, out var count));
@@ -1472,6 +1480,7 @@ public sealed class SimulatedCombatWorldTests
         // ① 动画锁 1500ms：锁里别的动作不就绪（与 `AnimationLockBlocksReadinessUntilItElapses` 同一判据）。
         Assert.Equal(BardActionTable.BardPotionAnimationLockMs, world.AnimationLock);
         Assert.False(world.IsReady(BurstShotId));
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs); // 等 0.3s 状态落地
 
         // ② 状态 49 挂在自己身上，不许挂到木桩身上（`Side: Self` 的声明就是这件事）。
         Assert.True(OwnsStatus(world, PlayerObjectId, BardActionTable.BardPotionStatusId));

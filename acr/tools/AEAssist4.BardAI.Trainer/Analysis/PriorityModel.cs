@@ -1015,7 +1015,10 @@ internal sealed class PriorityModel
     // 诗心上限按当前战歌分（放浪神 3、军神 4、贤者 4）；数值归职业包。
     private static int MaxRepertoireFor(BardSong song) => BardGaugeFacts.MaxRepertoireFor(song);
 
-    // Iron Jaws 的续期宽限（世界 `RefreshOnlyGraceMs`）。
+    // Iron Jaws 续期判定的读数容差（离线优先级模型专用，不是模拟世界的状态落地常量）：
+    // 本模型读的是外部 parse 的决策时间轴，cast 与状态落地之间本就有服务器固定延迟 + 网络延迟，
+    // 所以「cast 那一刻 DoT 名义上刚到期」仍按续上处理。世界侧已改用 StatusLand 因果落地，
+    // 那是模拟侧的保真机制；这里保留对外部时间轴的读数口径，两者各自独立、互不引用。
     private const long RefreshOnlyGraceMs = 1_900;
 
     // 一条挂着的状态：DoT 带施加时刻的快照与下一条跳，buff 只带到期与层数。

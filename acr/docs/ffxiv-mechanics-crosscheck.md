@@ -87,7 +87,11 @@ XIV `data/CONSTANTS.ts:2` `BASE_GCD = 2500`，本仓 `GcdRecastMs = 2500`（420 
   **2026-10-25 owner 裁决：全局时钟，刷新不重相位**，与实现一致；B2 `data facts` 的缓存复核
   （71 份 parse、2143 段、11772/12107 个共享跳伤时刻）支持这条。
 - **动画锁 600ms**：XIV `CONSTANTS.ts:1` 写的是 `ANIMATION_LOCK = 100`（那是它算 GCD 内可插入技能用的
-  最小粒度，不是诗人实测锁）；本仓取 2026-10-18 真机 535~540ms 峰值那一档。
+  最小粒度，不是诗人实测锁）。**2026-11-23 真机复核**：205 秒 / 134 发 / 19 个动作的 `WORLD lock` 峰值全域
+  589~593 ms、逐动作均值 590.13~592.57，逐动作看不出差异；旧记录「2026-10-18 真机 535~540 ms 峰值、
+  只有 6 条采样」是过时数字，已作废。`DefaultAnimationLockMs = 600` 是 0.6 s 这一档的建模声明，真机由
+  `MemApiAction` 读 `ActionManager.AnimationLock`（≈590）；`WeaveLockBudgetMs = 600` 是
+  `ActionExecutionHost.cs:32` 的独立宿主常量。见 `docs/combat-routine-release-baseline.md`。
 - **诗心 80%、鹰眼 35% / 20%**：G7.5 给了概率，本仓用确定性节拍近似（项目禁止随机数）。
   XIV 不模拟概率，没有可比对的实现。
   **2026-10-22 实测**（5 场国服零式，量谱主人就是被解析的诗人；报告

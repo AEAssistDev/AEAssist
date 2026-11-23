@@ -46,6 +46,7 @@ public class TrainingWorldPotionWiringTests
 
         // 动画锁 1500ms：起手里"药水之后的 oGCD 要等下一个 GCD 周期"就是它造成的。
         Assert.Equal(BardActionTable.BardPotionAnimationLockMs, world.AnimationLock);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);  // 等 0.3s 状态落地
         // 状态 49「强化药」挂在自己身上（×1.10 增伤由 `BardDamageModifiers` 那一行接管）。
         Assert.True(OwnsStatus(world, TrainingWorld.PartyMemberObjectId, BardActionTable.BardPotionStatusId));
         // 复唱 270 秒（HQ 口径）——不是 `ItemRecastMs` 的 30 秒占位值。

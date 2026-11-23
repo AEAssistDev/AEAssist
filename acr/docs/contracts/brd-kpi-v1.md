@@ -13,7 +13,7 @@
 
 - **新增 `action-potency`**（`report` / `potency`）：执行侧把 trace 里每个成功提交的动作按 `BardActions.Of(action).BasePotency` 累加，逐动作行分列。它补的是「KPI 读数转正、但世界结算威力没涨」时缺的那一问——这一场到底按了多少有效输出，还是只换了结算口径。
 - 指标面变了，`formulaHash` 从 `fb242ff7…` 变为 `283c8a1d9ffb3139186c63a95543c19409d29a06839730e44d2d8858c4ae454f`；`reference-summary.json` 与 `config/thresholds-7.5.json` 已同批按 `brd-kpi-v2` 重生成（2026-11-20）。分母、窗口、加权方式都没动，所以 `formulaVersion` 不升版；只追加一条报告类读数，不改已有算术。
-- **行为不变已核**：重跑 `eval scenario --sets=reference,reference-101,reference-102 --copies=20`，`R` 中位 1.0313307604260062 / 1.087501772913659 / 1.0786600518783054（`PolicyPotency` 1 656 505 / 2 313 530 / 2 134 555），与 `f849d9a9` 后的现行三轴一致——只加观测，执行面逐位不变。`after-p21.json` 是 `f849d9a9` 之前的旧基线，不与本行并排比。
+- **行为不变已核**：重跑 `eval scenario --sets=reference,reference-101,reference-102 --copies=20`，`R` 中位 1.0313307604260062 / 1.087501772913659 / 1.0786600518783054（`PolicyPotency` 1 656 505 / 2 313 530 / 2 134 555），与 `f849d9a9` 后的现行三轴一致——只加观测，执行面逐位不变。`after-p21.json` 是 `f849d9a9` 之前的旧基线，不与本行并排比。**历史记录**：本行的三轴 R 中位是 2026-11-20 的行为不变核对读数；2026-11-23 S1 状态落地换代（`negative-results.md`「S7」）改了世界时序，这条绝对读数整体作废、不与换代后并排比，换代后现取的三轴 R 中位见 `artifacts/reports/scenario/landing-delay.json`（1.0493 / 1.1041 / 1.083）。
 
 # 一句话
 

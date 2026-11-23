@@ -16,7 +16,9 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 /// 判据本体是 <see cref="BardExpectedGain.RefreshSlotGain"/>（每条 DoT 各算各的）与
 /// <see cref="BardExpectedGain.DotDelta"/>（两条求和）；"该不该刷"由
 /// <see cref="BardExpectedGain.Of"/> 把这一发（直伤 100 + 快照差价）与填充 220 放在同一把尺上比出来。
-/// 这里钉四件事：倍率不值得就不刷、值得就刷、两条 DoT 分别判断、剩余跳数按 3 秒取整。
+/// 这里钉五件事：倍率不值得就不刷、快掉光时由安全线兜底、两条 DoT 分别判断、剩余跳数按 3 秒取整，
+/// 以及**满存量提前重挂按已过去比例折现**（S6 真机复核后采纳，见 negative-results.md）——
+/// 刚挂完又重挂（满 15 跳）折到 0 自然出局，快掉光时折价趋 0、安全续期不受影响。
 /// </para>
 /// <para>
 /// `remaining ≤ 3 秒` 的 uptime 地板**不在收益里**：它由
@@ -34,6 +36,9 @@ public sealed class BardRefreshSnapshotGainTests
     // 两条 DoT 各自的单跳威力（与事实表同源，见 BardJobFacts）。
     private const float CausticTick = 20f;
     private const float StormTick = 25f;
+
+    // 45 秒 / 3 秒一跳 = 15 跳，折现比例的分母（与 BardJobFacts.DotFullTicks 同源，写字面量避开两份同名类型）。
+    private const float DotFullTicks = 15f;
 
     [Fact]
     public void ARenewalThatLowersTheLockedMultiplierLosesToTheFiller()
@@ -57,9 +62,13 @@ public sealed class BardRefreshSnapshotGainTests
     }
 
     [Fact]
-    public void ARenewalThatRaisesTheLockedMultiplierBeatsTheFiller()
+    public void AnEarlyRenewalOfAFullDotIsDiscountedBackUnderTheFiller()
     {
-        // 手里两条 DoT 锁在 1.00；猛者（1.15）× 队伍支援窗（1.15）落地就锁 1.3225。
+        // 两条 DoT 都锁在 1.00；猛者（1.15）× 队伍支援窗（1.15）落地锁 1.3225。
+        // 手里还剩 13 跳（满存量附近）时，单步估价把"13 跳全换成高倍率"记成这一发的收益，
+        // 看不见"这一次提前之后，下一次续期整体前移、可能错过下一个增益窗"这条多步代价。
+        // 折现后 ① 只剩 2/15：差价仍是正的，但补不上「伶牙俐齿 100 vs 填充 220」那 120 的缺口，
+        // 于是这一格不再抢——S6 真机第 4 个 GCD 重复 caustic-bite 就是这个形状。
         var state = TwoDots(causticMilli: 1_000, stormMilli: 1_000, expiresAtMs: 46_000, nowMs: 6_000);
         AddSelfStatus(ref state, BardDamageModifiers.RagingStrikes, stacks: 1, expiresAtMs: 26_000);
         var kernel = new BardPlanningKernel(120_000);
@@ -75,9 +84,23 @@ public sealed class BardRefreshSnapshotGainTests
         var ijGain = BardExpectedGain.Of(kernel, state, ij);
         var fillerGain = BardExpectedGain.Of(kernel, state, filler);
 
-        // 快照差价本身必须是正的，而且大到能补上「伶牙俐齿 100 vs 填充 220」那 120 的缺口。
-        Assert.True(dotDelta > 120f, $"dot delta={dotDelta}");
-        Assert.True(ijGain > fillerGain, $"iron-jaws={ijGain} filler={fillerGain}");
+        Assert.True(dotDelta > 0f, $"dot delta={dotDelta}");
+        Assert.True(dotDelta < 120f, $"dot delta={dotDelta}");
+        Assert.True(ijGain < fillerGain, $"iron-jaws={ijGain} filler={fillerGain}");
+
+        // 折现只压"提前量"，不把快掉光的续期一起关掉：同一份倍率差，把到期时刻挪到
+        // 只剩 3 跳时，① 的折价从 2/15 涨回 12/15，这一发重新拿到正的快照差价。
+        // 用 RefreshSlotGain 直接对账而不是 Of，是为了不把 ExpiryCost / 直伤那些项牵进来。
+        var bare = default(PlannerState);
+        var lateGain = BardExpectedGain.RefreshSlotGain(
+            in bare,
+            LockedDot(BardStatusIds.CausticBite, 1_000, expiresAtMs: 9_000),
+            LockedDot(BardStatusIds.CausticBite, 1_300, expiresAtMs: 45_000),
+            effectiveAtMs: 0,
+            lifeEndMs: 9_000,
+            partyProfile: null);
+        Assert.True(lateGain > 0f, $"late={lateGain}");
+        Assert.True(lateGain < CausticTick * 3 * 0.3f, "折现后的 ① 仍小于未折现的 3 跳原值");
     }
 
     [Fact]
@@ -121,36 +144,41 @@ public sealed class BardRefreshSnapshotGainTests
         Assert.True(kernel.IsLegal(state, caustic, out why), why);
 
         // 两条各自算：一条正、一条负，不是"合计为正就刷两条"。
+        // 目标寿命剪在旧 DoT 到期点，把不折现的 ② 延长项归零，这里只测 ① 的快照差价符号
+        // （② 是"到期后再续"、不是"这条 DoT 自己的快照值不值"，混进来会盖过折现后的 ①）。
         var afterIj = Applied(kernel, state, ij);
         var causticGain = BardExpectedGain.RefreshSlotGain(
             in state,
             state.Enemies[0].Statuses[0],
             afterIj.Enemies[0].Statuses[0],
             6_000,
-            long.MaxValue,
+            46_000,
             kernel.PartyProfile);
         var stormGain = BardExpectedGain.RefreshSlotGain(
             in state,
             state.Enemies[0].Statuses[1],
             afterIj.Enemies[0].Statuses[1],
             6_000,
-            long.MaxValue,
+            46_000,
             kernel.PartyProfile);
         Assert.True(causticGain > 0f, $"caustic={causticGain}");
         Assert.True(stormGain < 0f, $"storm={stormGain}");
 
-        // 于是只续有价值的那条：单挂烈毒咬箭赢过填充，而伶牙俐齿（两条一起换）输给填充。
+        // 满存量提前重挂：① 折到 2/15 后，连"只续有价值那条"的收益都补不上填充的 220，
+        // 单挂烈毒咬箭与伶牙俐齿（两条一起换）都输给填充——S6 真机第 4 个 GCD 不再抢这一格。
+        // 上面两条 RefreshSlotGain 的符号仍各自成立：折现改的是"值多少"，不是"正还是负"。
         var ijGain = BardExpectedGain.Of(kernel, state, ij);
         var causticOnly = BardExpectedGain.Of(kernel, state, caustic);
         var fillerGain = BardExpectedGain.Of(kernel, state, filler);
-        Assert.True(causticOnly > fillerGain, $"caustic={causticOnly} filler={fillerGain}");
+        Assert.True(causticOnly < fillerGain, $"caustic={causticOnly} filler={fillerGain}");
         Assert.True(ijGain < fillerGain, $"iron-jaws={ijGain} filler={fillerGain}");
     }
 
     [Fact]
     public void RemainingTicksRoundDownToWholeThreeSecondTicks()
     {
-        // 剩 8 秒 = 2 跳（不是 45 秒的 15 跳）；目标寿命剪在到期点，延长项为 0。
+        // 剩 8 秒 = 2 跳、9 秒 = 3 跳（不是 45 秒的 15 跳）；目标寿命剪在到期点，延长项为 0。
+        // ① 项还要各乘自己的折现比例 (15 − 剩余跳) / 15，所以差一跳不再是"一个 3 秒跳"的原值。
         var state = default(PlannerState);
         var eightSeconds = BardExpectedGain.RefreshSlotGain(
             in state,
@@ -167,17 +195,38 @@ public sealed class BardRefreshSnapshotGainTests
             lifeEndMs: 9_000,
             partyProfile: null);
 
-        Assert.Equal(StormTick * 2 * 0.15f, eightSeconds, 3);
-        Assert.Equal(StormTick * 3 * 0.15f, nineSeconds, 3);
-        // 差一跳正好一个 3 秒跳的量，而不是"按比例摊"。
-        Assert.Equal(StormTick * 0.15f, nineSeconds - eightSeconds, 3);
+        var twoTickDiscount = (DotFullTicks - 2f) / DotFullTicks;
+        var threeTickDiscount = (DotFullTicks - 3f) / DotFullTicks;
+        Assert.Equal(StormTick * 2 * 0.15f * twoTickDiscount, eightSeconds, 3);
+        Assert.Equal(StormTick * 3 * 0.15f * threeTickDiscount, nineSeconds, 3);
+        Assert.Equal(StormTick * 0.15f * (3f * threeTickDiscount - 2f * twoTickDiscount), nineSeconds - eightSeconds, 3);
         Assert.NotEqual(StormTick * 15 * 0.15f, eightSeconds, 3);
     }
 
     [Fact]
     public void OnlyTheRemainingPartOfALongerDotIsRepriced()
     {
-        // 剩 45 秒整（15 跳）时，「剩余跳」一栏就是 15 跳，不许再按时长多乘一遍。
+        // 剩 30 秒 = 10 跳（不是 45 秒的 15 跳）；目标寿命剪在到期点，延长项为 0。
+        // ① 项再按 (15 − 10) / 15 折现：这是"已经过去的 5 跳"占满存量的比例。
+        var state = default(PlannerState);
+        var gain = BardExpectedGain.RefreshSlotGain(
+            in state,
+            LockedDot(BardStatusIds.CausticBite, 1_000, expiresAtMs: 30_000),
+            LockedDot(BardStatusIds.CausticBite, 1_300, expiresAtMs: 45_000),
+            effectiveAtMs: 0,
+            lifeEndMs: 30_000,
+            partyProfile: null);
+
+        var elapsedFraction = (DotFullTicks - 10f) / DotFullTicks;
+        Assert.Equal(CausticTick * 10 * 0.3f * elapsedFraction, gain, 3);
+        Assert.NotEqual(CausticTick * 15 * 0.3f, gain, 3);
+    }
+
+    [Fact]
+    public void AFullStockRenewalIsDiscountedToZero()
+    {
+        // 刚挂完又重挂（满 15 跳、已过去 0 跳）：① 折到 0，白刷一分钱都赚不到。
+        // 这是 S6 真机第 4 个 GCD 重复 caustic-bite 的形状，折现就是为它加的。
         var state = default(PlannerState);
         var gain = BardExpectedGain.RefreshSlotGain(
             in state,
@@ -187,7 +236,7 @@ public sealed class BardRefreshSnapshotGainTests
             lifeEndMs: 45_000,
             partyProfile: null);
 
-        Assert.Equal(CausticTick * 15 * 0.3f, gain, 3);
+        Assert.Equal(0f, gain, 3);
     }
 
     // ---- 夹具 ----

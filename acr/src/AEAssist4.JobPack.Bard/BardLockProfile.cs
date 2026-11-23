@@ -7,7 +7,9 @@ namespace AEAssist4.JobPack.Bard;
 ///
 /// `Default` 原样返回动作表（全部 600ms、药水 1500ms），所以默认路径逐位不变；
 /// `Stress` 只改 <see cref="SimulatedActionSpec.AnimationLockMs"/>，不动复唱、威力、状态与量谱效果。
-/// 压力档的 500/600/700 是人为取值，不是实测值（真机日志只有 6 条 lock 采样，无法区分逐动作差异）。
+/// 压力档的 500/600/700 是人为取值，不是实测值：134 条 WORLD lock 采样（19 个动作、205 秒真机）
+/// 显示所有动作峰值都在 589~593ms、逐动作看不出差异，按动作分表不会改变任何判定
+/// （见 docs/combat-routine-release-baseline.md「动画锁读数」）。
 /// </summary>
 public static class BardLockProfile
 {

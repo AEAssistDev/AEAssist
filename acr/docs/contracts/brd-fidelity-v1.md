@@ -467,6 +467,8 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
 
 ## 未测 / 不许抬 `deployable` 的项
 
+> **历史记录提示（2026-11-23）**：下面 §59/§60 那半「记最近到期状态 + `RefreshOnlyGraceMs = 1_900` 宽限」的修法，已在 S1 状态落地换代里**同包删除**（`SimulatedCombatWorld` 改用 `StatusLand` 因果落地，见 `docs/combat-routine-simulator-fixtures.md` 与 `acr/docs/ai-acr/negative-results.md`「S7 状态落地换代」）；本节的判据、读数与 "已修五半" 的过程都是 2026-11-01 当时的历史记录，保留数值、不按今天的树重算，也不与换代后的 Fidelity 读数并排比。换代后 Fidelity 仍 291/291 全过、`fidelity-thresholds.json` 未变。
+
 - **量谱 / 诗心**：v2 日志没有 gauge 事件，需要真机 `WORLD` 探针（`docs/world-probe.md`）；本轮**未测**。
 - **DoT 窗口的剩余缺口（已修五半）**：`dot-windows-main-target` 从 73.7 / 86.0 / 74.2 % 涨到
   **100.0 / 92.1 / 83.6 %**（判据 95 %），仍未达标。前两次修复各自 +5 点左右；

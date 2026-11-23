@@ -186,6 +186,9 @@ public sealed partial class SimulatedCombatWorld
                 _scheduledGaugeAtMs = -1;
                 RefreshGaugeEvents();
                 break;
+            case WorldEventKind.StatusLand:
+                HandleStatusLand(value);
+                break;
             default:
                 // 其余都是求值点：状态已经在结算里按精确时刻落定，这里不做任何离散动作。
                 break;
@@ -219,6 +222,39 @@ public sealed partial class SimulatedCombatWorld
         _nextStatusInstance = 0;
         _scheduledProcAtMs = -1;
         _scheduledGaugeAtMs = -1;
+        Array.Clear(_landings);
+        _landingCount = 0;
+    }
+
+    // ── 状态落地 ────────────────────────────────────────────────────
+
+    // 一发动作在 use 时刻捕获的待落地状态：`SourceOrdinal` 就是 `_landings` 的下标。
+    // 这里只存"资格已经裁决、量谱层数已经取好"的成品（`WithGaugeStacks` 已在调用点做过），
+    // 落地时刻只重放 `ApplyStatus`，不再回头读量谱或重判资格——那是 use 时刻那一份裁决的语义。
+    private readonly record struct StatusLanding(ulong Host, SimulatedAppliedStatus Status, bool Pending);
+
+    private void ScheduleStatusLanding(ulong host, in SimulatedAppliedStatus status)
+    {
+        if (_landingCount >= _landings.Length)
+            throw new InvalidOperationException("待落地状态表满了（与事件队列同量级，见 EventCapacity）");
+        var slot = _landingCount++;
+        _landings[slot] = new StatusLanding(host, status, Pending: true);
+        Enqueue(WorldEventKind.StatusLand, _clock.ElapsedMs + StatusLandDelayMs, slot);
+    }
+
+    private void HandleStatusLand(in WorldEvent value)
+    {
+        var slot = value.SourceOrdinal;
+        if (slot < 0 || slot >= _landingCount)
+            return;
+        ref var landing = ref _landings[slot];
+        if (!landing.Pending)
+            return;
+        var host = landing.Host;
+        var status = landing.Status;
+        landing = default;
+        // 落地时刻：`ApplyStatus` 在这里拍 DoT 快照、从这一刻起算持续时间、排跳伤/到期事件。
+        ApplyStatus(host, status);
     }
 
     // ── 复唱/动画锁/读条 ────────────────────────────────────────────
@@ -348,8 +384,6 @@ public sealed partial class SimulatedCombatWorld
         var status = _statuses[index];
         RecordStatusChangeAt(runtime.ExpiresAtMs, DiagnosticStatusChange.Removed,
             status.StatusId, status.TargetObjectId, remainingMs: null);
-        // 记下"刚刚到期"：`ShouldApplyStatus` 的 `RefreshOnly` 用它认结算延迟造成的假缺失。
-        RecordExpiredStatus(status.StatusId, status.TargetObjectId, runtime.ExpiresAtMs);
         RemoveStatusAt(index);
     }
 

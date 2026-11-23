@@ -90,6 +90,25 @@ dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
 
 **结论：20 条动作的动画锁全部落在 582–593 ms**，与 `Simulation` 的 `DefaultAnimationLockMs = 600` 和调度器的 `WeaveLockBudgetMs = 600` 一致——**按动作分表不会改变任何判定**。真机上"双插"的实际节奏也从同一份日志量过：GCD 之后第一发 oGCD 的中位延迟 **139 ms**、第二发 **666 ms**（≈ GCD 的 1/4 与 1/2），不是"等到锁清零才动"。
 
+2026-11-23 的 205 秒、134 次提交真机日志（`Log-2026112301.log`）逐动作复核（19 个动作、`peak` 均值，全部落在 589–593 ms；`spanMs` 607–720 ms）：
+
+| 动作 | 次数 | peak 均值 |
+|---|---:|---:|
+| 爆发射击 burst-shot | 38 | 591.35 |
+| 碎心箭 heartbreak-shot | 22 | 591.48 |
+| 辉煌箭 refulgent-arrow | 19 | 591.58 |
+| 九天连箭 empyreal-arrow | 11 | 590.48 |
+| 完美音调 pitch-perfect | 9 | 591.75 |
+| 毒咬箭 caustic-bite | 5 | 592.11 |
+| 风暴箭 stormbite | 4 | 591.99 |
+| 绝峰箭 apex-arrow | 3 | 590.54 |
+| 爆破箭 blast-arrow | 3 | 591.97 |
+| 侧风诱导箭 sidewinder | 3 | 590.93 |
+| 放浪神之歌 / 贤者之歌 / 军神之歌 | 5 | 590.6–591.0 |
+| 猛者强击 / 战斗之声 / 光明神 finale / 纷乱箭 / 返场余音 / 共鸣箭 | 11 | 590.1–592.6 |
+
+134 条 `WORLD lock` 的 `peak` 全域 588.95–592.96 ms，逐动作差异小于采样噪声。**`DefaultAnimationLockMs = 600` 是 0.6 秒这一档的建模声明，不是逐动作实测值**：真机 `state.AnimationLockMs` 由 `MemApiAction` 直接读 `ActionManager.AnimationLock`（≈590），`WeaveLockBudgetMs = 600` 是 `ActionExecutionHost.cs:32` 的独立宿主常量，改 facts 表那 40 行 `600f` 不会改真机读数、只会翻 `FactsHash` / `tableHash` / `BardModelHash` 三处指纹并触发 codegen `--verify` 与 profile 重签，而 `582–593` 与 `600` 在 `/600` 整除公式下的整数商相同。因此本轮订正的是注释与文档里过时的"峰值 535~540ms / 只有 6 条采样"，**不改常量值**。
+
 因此**没有**按动作的锁表，也没有放开"锁清零才排 oGCD"那道门（`CombatScheduler.CalculateWindow`）：放开只会让意图在 `CombatRoutineService.ValidateLive` 的 `IsReady` 上被拒（那里同样把锁算进"不就绪"），而模拟世界的 `TryUseAction` 根本没有原生 action queue，真机行为在离线跑道上验证不了。要真正利用原生队列，得先给世界加一个"锁定期间的排队槽 + 到时执行"，那是另一件事。
 
 ## CI

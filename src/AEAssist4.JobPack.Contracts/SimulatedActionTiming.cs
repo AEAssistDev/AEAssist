@@ -19,7 +19,10 @@ public static class SimulatedActionTiming
     public const float OgcdRecastMs = 60_000f;
     public const float ItemRecastMs = 30_000f;
 
-    // 动作的默认动画锁（毫秒）：真机实测诗人动作峰值 535~540ms、整段 608~657ms，按 0.6s 这一档声明。
+    // 动作的默认动画锁（毫秒）：这是"0.6s 这一档"的建模档位，不是逐动作实测值。
+    // 真机 ActionManager.AnimationLock 由 MemApiAction 按秒读回、峰值 589~593ms、锁非零跨度 607~720ms，
+    // 19 个诗人动作之间看不出差异（134 条 WORLD lock 采样，见 docs/combat-routine-release-baseline.md「动画锁读数」）。
+    // 调度器的 WeaveLockBudgetMs = 600 是独立的宿主常量；改本值不会改真机读数，只会翻动作表指纹与重签 profile。
     public const float DefaultAnimationLockMs = 600f;
 
     // DoT 的默认跳动间隔（毫秒）：所有职业的 DoT 都以 3 秒一跳为基准，职业包要改就显式覆盖。

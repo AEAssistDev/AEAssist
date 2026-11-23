@@ -150,7 +150,7 @@ public static class FactAlignmentCommand
             readings,
             $"参考集 {string.Join('|', sets)}；去重后 parse {parses.Count}（重复行 {duplicates}，缺缓存 {missing.Count}）；" +
             $"GCD 集 = 参考序列 kind=gcd 的动作 id 并集（{gcdIds.Count} 个）；DoT 宽限设定 {grace} ms（由调用方传入，" +
-            "与 test/AEAssist4.Simulation 的 RefreshOnlyGraceMs 的一致性由 LearnedFactAlignmentTests 反射校对）。");
+            "是对 FFLogs 参考序列 DoT 续期相位的读数设定（外部语料口径），与模拟世界的状态落地时序无关；该设定值自身的判定由 LearnedFactAlignmentTests 覆盖）。");
 
         var options = new JsonSerializerOptions
         {
