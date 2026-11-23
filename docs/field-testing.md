@@ -98,7 +98,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/debug-rpc-preflight.ps
 
    `-LogPath` 吃文件、目录（取目录下 `Log-*.log`）或通配；字段含义见 [world-probe.md](world-probe.md)。
 
-## 六、常见"看起来坏了"其实是正常的
+## 六、2026-11-24 这一版的验收点
+
+这一版之前的三批改动（S1 状态落地换代、C 只读归因、窗口库存账/缺口队列）里，**只有一处改了生产决策**：`BardExpectedGain.RefreshSlotGain` 的 ① 项乘 `elapsedFraction`（DoT 刷新按已消耗跳数折现，臂 A）。S1 改的是模拟世界、C 与账本改的是研究侧报告，三者都不进生产。
+
+因此这一版真机要回答的是**上上版的四条细节现在如何**，四条各有自己的读数行：
+
+| # | 看什么 | 探针行 | 判定 |
+|---|---|---|---|
+| 1 | 开场 GCD 序列里 `caustic-bite` 是否还在 10 秒内重复 | `WORLD use` 前 8 条 | 上一份日志（`Log-2026112301.log`）里 GCD2 `22632` 之后 GCD4 `27465` 又打了一发 `caustic-bite`；臂 A 的设计目标就是让它不再出现 |
+| 2 | `iron-jaws` 是否真的出现在循环里 | `WORLD use` 里 `3560` 的计数 | 上一份日志全场 **0 次**（`BurstHeadHold` 把它裁在候选域外，代码是 `SchedulePlan.BurstHeadHold`）；臂 A 让 free 轴变成 `caustic-bite:1 stormbite:1 iron-jaws:4` |
+| 3 | 碎心箭有多少发真的落在团辅窗内 | `WORLD use` 的 `36975` 时刻 vs `WORLD status` 里 2217/2218/141/118/25785 的区间 | 离线读数每窗 `3,2,1,2`、整场 8/49。**这条没修**（窗口前攒充能的机制已判负回退，见 `acr/docs/ai-acr/negative-results.md` S9），本版只取基线 |
+| 4 | 九天连箭的就位漂移 | `WORLD use` 的 `3558` 时刻 + `WORLD cd` 的 `3558` 充能 | 上一份日志 `132344→150409` 漂移 18 秒。**这条没修**（容量闸门），本版只取基线 |
+
+采集要求：**≥120 秒**（上一份 205 秒那份是够的，但早先那份 60 秒连 `PinPhaseAfterMs = 60_000` 起手区都没走完）；优先在有轴副本里打，木桩 `timeline=<none>` 只能答第 1、2 条。
+
+读法：`tools/probe-report.ps1 -LogPath '<真机日志>'` 先看汇总，再用下面几条把逐发时刻拉出来：
+
+```powershell
+Select-String -Path '<真机日志>' -Pattern 'WORLD use' | Select-Object -First 12
+Select-String -Path '<真机日志>' -Pattern 'WORLD use' | Select-String -Pattern 'heartbreak-shot'
+Select-String -Path '<真机日志>' -Pattern 'WORLD status' | Select-String -Pattern '2217|2218|141|118'
+```
+
+## 七、常见"看起来坏了"其实是正常的
 
 - **没有 `debug-rpc.json`**：端点没起（开关没勾、插件刚退出）。退出时会删这个文件，所以残留的那份来自被强杀的进程——`tools/debug-rpc-preflight.ps1` 会按 `pid` 判死活并跳过它。
 - **`/query` 回 503 `framework-thread-timeout`**：帧循环卡住了 2 秒以上，不是端点坏了。转去看 `verdicts.frameSequence` / `lastFrameAtMs` 有没有在动。
