@@ -1,5 +1,6 @@
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Decision;
+using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Policy;
@@ -164,6 +165,21 @@ public sealed class RoutineHost : IRotationCallbackHost
     /// </summary>
     public int TimelineEventPeak { get; private set; }
 
+    /// <summary>
+    /// 窗口库存账的采样器：非 null 时每帧记一份只读库存快照（充能层数、量谱层数、DoT 剩余）。
+    ///
+    /// <para>
+    /// <b>null 是默认值，也是唯一的生产形态</b>：只有研究命令 <c>analyze inventory</c> 会装它，
+    /// 其余所有路径（<c>eval</c> / <c>trace</c> / 训练 / 对拍）这里都是 null，
+    /// 于是决策、调度、世界结算与全部既有读数逐位不变。
+    /// </para>
+    /// <para>
+    /// 它读的是本帧<b>已经算好</b>的观测面（<see cref="BardObservation"/> 按帧缓存），
+    /// 不触发任何新的投影、不写任何决策输入。装它之后唯一变化的是内存里多一份快照表。
+    /// </para>
+    /// </summary>
+    internal InventoryRecorder? InventoryRecorder { get; set; }
+
     /// <summary>末帧的轴事件条数（末尾回落是正常的，不能当成没接上；判据看 <see cref="TimelineEventPeak"/>）。</summary>
     public int TimelineEventsAtEnd => _state.TimelineEventCount;
 
@@ -248,6 +264,32 @@ public sealed class RoutineHost : IRotationCallbackHost
 
     /// <summary>诊断：决定提交的逐发记录（时刻、游戏动作 id、决定时的灵魂之声与诗心层数）。</summary>
     public IReadOnlyList<(long AtMs, uint GameId, int SoulVoice, int Repertoire)> DecisionLog => _decisionLog;
+
+    // 成功施放直接读世界的出手日志（`SimulatedCombatWorld.UseLog`）：世界在**真正放行**那一拍才追加，
+    // 所以时刻就是出手时刻。这里不再拿 `ActionRequests` 的增量去反推——反推会把一次提前入队的施放
+    // 记到决策时刻上（最多早一个队列窗），还会把"最后 N 条决策"张冠李戴给被拒的那些。
+
+    /// <summary>
+    /// 诊断：**成功施放**的逐发序列（出手时刻、游戏动作 id），直接读世界的只读出手日志。
+    /// 与 <see cref="DecisionLog"/> 的区别：决策日志含 weave 拒收 / 未就绪 / 目标不可打的那些提交，
+    /// 而且记的是决策时刻；这一条只在世界真的放行之后才有记录，时刻也是放行那一刻，
+    /// 所以窗库存账读它才不会由一次没打出去的团辅决策开出一个窗、也不会把窗沿整体提前。
+    /// </summary>
+    public IReadOnlyList<(long AtMs, uint GameId)> AcceptedCasts
+    {
+        get
+        {
+            // 世界与决策日志用同一个 id 空间（提交前已解析成游戏动作 id），所以不需要映射。
+            var log = _world.UseLog;
+            if (log.Count == 0)
+                return Array.Empty<(long, uint)>();
+
+            var casts = new (long AtMs, uint GameId)[log.Count];
+            for (var index = 0; index < log.Count; index++)
+                casts[index] = (log[index].AtMs, log[index].ActionId);
+            return casts;
+        }
+    }
 
     /// <inheritdoc />
     public string Name => "scenario L1 (constraint candidates, exact potency gain)";
@@ -374,6 +416,21 @@ public sealed class RoutineHost : IRotationCallbackHost
         _state = _projector.Project(_kernel, _observation, frame);
         _projectedAtMs = now;
         ProjectionGapKinds = _projector.ProjectionGaps.Count;
+
+        // 窗口库存账采样（只读诊断）：挂在投影之后的同一帧门上，一帧只记一次。
+        // 读的三份充能都是本帧动作面的现读值；其余量谱/状态读数取自同一份观测状态。
+        // null 时这一段整体跳过，行为与没接线时逐位相同。
+        if (InventoryRecorder is { } inventoryRecorder)
+        {
+            // 先落到局部再传引用：`in` 形参要一个稳定的存储位置，属性取值不算。
+            var inventoryState = _observation.State;
+            inventoryRecorder.Sample(
+                now,
+                in inventoryState,
+                _observation.View(BardAction.HeartbreakShot).Charges,
+                _observation.View(BardAction.EmpyrealArrow).Charges,
+                _observation.View(BardAction.Sidewinder).Charges);
+        }
 
         // 轴读数：峰值单独记。逐帧条数只收未来事件，末尾回落是正常的，
         // 用末帧判"接上没有"会把一场接好的轴读成没接上。

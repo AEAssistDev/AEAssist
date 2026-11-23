@@ -792,8 +792,131 @@ C 说「换尺子或换表达力」，用户选了「先换尺子、再按 C 收
 
 - **换代边界（三个指纹全未变）**：`tableHash=967a026f…` / `scheduleHash=f784f2af…` / `profileHash=932750b7…` 全部未变、`mechanics profile deployable=True unresolved=0` → 实证 `MechanicsProfileHash.cs:18-21`「世界的实现（`Advance` 顺序、快照时机）不在哈希内」，`--allow-research` 不拒绝、codegen `--verify` 不牵动、profile 不用重签。因此**不用重签** `thresholds-7.5.json` 的 `r`/`ci95`/`formulaHash`（那是硬编码的 20 份 FFLogs 参考侧均值、真机侧本就含落地延迟）、三集 20 副本 parse（`artifacts/fflogs/<set>/reference-sequences.jsonl` 静态外部数据）、`profile`/`Schedules`/`responses` 输入、出厂指纹。**旧基线整体作废的是 ours 绝对读数**（文档/配置里钉住的那些，本轮已按新值同步或补作废指针），不是外部事实数据。
 
-- **保留缺口（如实）**：① 换代后 `reference-101`/`reference-102` 的 `caustic-bite`/`stormbite`/`iron-jaws` 候选里出现 `blocked=NonFiniteGain`（落地延迟让预检与落地两时刻之间状态表变化，`RefreshOnly` 资格在落地时刻可能失效 → 收益 NaN 被裁），是可解释的新形态、未造成 `violations`/replay 掉队，但值得下一轮盯；② `BardStateProjector.cs:616-669 ProjectInFlight` 仍不投「已提交效果待落地」槽位（owner 口径里本轮不碰，生产观察层本就只读已落地状态）；③ 300 ms 是**服务器固定项**做成确定性世界常量，网络抖动未建模（世界要可复现）；④ `strategy-discovery.md` §5.4 的 A→C→B→D 只走了 **A 世界事实**，C 逐窗归因 / B 组合维度+联合优化器 / D 默认机制仍未动；⑤ `Log/debug-rpc.json` 发现文件缺失（S6 遗留，属真机测试合格项，不属本次换代）。
+- **保留缺口（如实）**：① 换代后 `reference-101`/`reference-102` 的 `caustic-bite`/`stormbite`/`iron-jaws` 候选里出现 `blocked=NonFiniteGain`（落地延迟让预检与落地两时刻之间状态表变化，`RefreshOnly` 资格在落地时刻可能失效 → 收益 NaN 被裁），是可解释的新形态、未造成 `violations`/replay 掉队，但值得下一轮盯；② `BardStateProjector.cs:616-669 ProjectInFlight` 仍不投「已提交效果待落地」槽位（owner 口径里本轮不碰，生产观察层本就只读已落地状态）；③ 300 ms 是**服务器固定项**做成确定性世界常量，网络抖动未建模（世界要可复现）；④ `strategy-discovery.md` §5.4 的 A→C→B→D 只走了 **A 世界事实**，C 逐窗归因 / B 组合维度+联合优化器 / D 默认机制仍未动（**历史口径**：这是 S1 换代当时写的；下一轮 owner m03193 拍板「先做完 C」，C 已以只读归因通道落地，见本文件「S8」与 `strategy-discovery.md` §5.7；B/D 仍未走）；⑤ `Log/debug-rpc.json` 发现文件缺失（S6 遗留，属真机测试合格项，不属本次换代）。
 
 - **未动清单**：`DefaultAnimationLockMs = 600f`、`WeaveLockBudgetMs = 600`、`SchedulePlan.Default`（含 `BurstHeadHold=[3560]`）、`BardPolicyParameters` 三个容差、`Decision/BardExpectedGain.cs` 臂 A 折现、`Decision/PitchPerfectHoldRule.cs` PP 攒层、`AiRunCheck.cs:63-91` 六个下限常量（换代后实测全部高于下限、阈值不需改，只订正注释里的过时示例读数）、`fidelity-thresholds.json`（Fidelity 291/291 全过）、`kpi-deviation-ledger.json`（`deviation-audit=ok rows=0`）、`fflogs-top20.json` simPriced 账、openspec 归档、三个指纹。
 
 - **证据等级**：单次换代（世界时序实现 + 5 文件）+ 全量回归四组全绿 + `eval selection`/`eval kpi`/`eval scenario`（三集 20 副本）全部现取读数 + `--ai-run` 六阶段实测。**未产出**：换代前后逐副本配对 Δ（换代不是策略臂，`PolicyAssembly.Default` 两臂同二进制、无可对照的开关；`objective-v3.md:50-52` 明定换尺子必须重取而非配对判）；未跑 S2 外部事实重签（确认不用重签，见换代边界）。
+
+## S8 只读归因通道（C，2026-11-23）：让损失可见，不换尺子、不作废基线
+
+S7 的保留缺口④当时写「只走了 A，C/B/D 仍未动」。提交 S1 换代（git `3d43674a`、`cdfee1ae..3d43674a main -> main`）之后，owner (m03127) 逐字「先提交 然后接着走C->B->D」。两份只读调研（C 尺子归因 / B 组合维度+D 默认机制）收齐后摆分层决策简报，owner 拍板 (m03193)：**Q1「C 的形态 = 只读归因通道 (Recommended)」** + **Q2「分层推进：先做完 C (Recommended)」**——逐动作/逐窗 Δ 固化进 `scenario-report.json` 与 `paired-report.json`，`judge=none`、恒等式约束，**不动 `ObjectiveValue`、不作废 S1 刚重取的基线、三指纹不变**；B/D 下一轮据 C 的读数定向。这一轮等价于 `workflow.md:211`「换了一条信息通道」，不换函数类、不触发 `objective-v3.md:50-52` 换尺子重取。
+
+### 为什么不做成「折进目标」
+
+- `evaluation.md:190` 的历史否证是硬红线：训练目标一旦加塑形项，优化器会去刷那个项而不是把循环打对——学习版终端价值把 DoT 覆盖率从 98.7% 拉到 90.6%、总分 −3.01%；代理 KPI 也可能被计数刷高或用了与参考侧不同尺子。
+- `objective-v3.md:11` 是唯一单标量 `WeightedPotency / max(1, ActiveMs) × 120000`，世界结算账只有 `Damage.cs:354 TotalWeightedPotency += potency * multiplier;` 一本。把逐动作/逐窗归因当奖惩项折进 `ObjectiveValue` = 换尺子 = `objective-v3.md:50-52` 旧基线整体作废、再重取一轮（S1 刚重取过 `25802.17`），且踩上面刷分否证。
+- §5.4 原话「给目标加逐动作/逐窗归因」按 owner 口径订正为「给**报告**加只读列」；`decision-path.md:44-46`「一条判据只归一层」，归因只归观测层。
+
+### 实现（全在报告/观测面，无可训面、无新 `if` 分支）
+
+- 新增 `acr/tools/AEAssist4.BardAI.Trainer/Scenario/PolicyAttribution.cs`：`AttributionSlice` / `AttributionDelta` / `PolicyAttribution(ByAction, ByWindow, Total, WindowMs, IsReadable)` 三个纯值 record；`From(log, actionName, windowMs = DefaultWindowMs = 30_000)` 单遍遍历现有 `world.DamageLog` 的 `Potency`（原始威力），按逐动作键 `ActionName(SourceId, IsDot)` 与逐客观固定时间片 `start = AtMs / 30000 * 30000`（`[start,start+30000)`、D9 零填充、字符串序=时间序）两刀互斥穷尽聚合，`Total` 与 `SumPotency` 同遍历顺序 → 恒等式 `Σ ByAction = Σ ByWindow = Total = Σ DamageLog.Potency = PolicyPotency`。时间片来自客观时间线、不是策略可见量、不是爆发窗。`Compare(baseline, candidate)` 逐格相减：缺失格按真实 0（`GetValueOrDefault`）计入、任一侧 `!IsReadable` 整账返回 `[]` 不补 0（照 `PairedScenarioCommand.Both` 与 `PlanRewardSplit.cs:24-26` NaN 整体传播）。
+- 4 处接线：`ScenarioReading.cs` 加 `public PolicyAttribution Attribution { get; init; } = PolicyAttribution.Unreadable;`（`init` 带默认，不动 50+ 参数主构造与三个构造点、错误副本自动得 Unreadable）；`ScenarioRunner.cs` 读数装配处 `var attribution = PolicyAttribution.From(world.DamageLog, ActionName);` + 对象初始化器 `Attribution = attribution,`；`PairedReport.cs` 给 `PairedReplicaRow` 加 `public IReadOnlyList<AttributionDelta> Attribution { get; init; } = [];`（不动 18 参数构造）；`PairedScenarioCommand.Compare` 加 `{ Attribution = PolicyAttribution.Compare(left.Attribution, right.Attribution), }` + `Notes` 第 7 条注记「归因列 judge=none、不进 ObjectiveValue、不进四个 Δ 摘要与符号检验、不替代整场 Δ」。
+- **刻意未改**：世界侧 `DiagnosticDamageEvent`（`Damage.cs:471-477`，85 处消费含 `FidelityMeasurement.cs:149,159` 事件级对齐与 `FidelityGateTests` 位置构造，改结构风险高）与结算账；`PrintSet`/`PrintDelta`/`PrintAggregate`（不动 `eval --suite=selection` 等 stdout，保证 `bard-baseline.ps1 -Diff` 空）；`PairedDelta.Of`/`PairedStats.Bootstrap`（对任意 Δ 数组通用）；`ScenarioEvalCommand.ActionTable`（留出集逐动作 Δ 已有先例）；`Summarize`/判决路径。`SchedulePlan`/`BardPolicyParameters`/`BardExpectedGain` 一行未动。
+
+### 验收
+
+- **6 个新测试**：`acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/PolicyAttributionTests.cs` 5 个（恒等式 `585d`、三个客观时间片 320/240/25、缺失格真实 0 与 `ΣΔ = 候选Total−基线Total = ΔPotency`、不可评不补 0、两次读逐位同 + 自比全 0）；`PairedScenarioTests.cs` 新增 `TheReadOnlyAttributionIsWiredIntoTheRealReplayAndAnEquivalentPairIsExactZero`（走 `PairedScenarioCommand.RunOne` → `ScenarioRunner.Run` 真实重放，断言 `DecisionHash`/`PolicyObjectiveValue`/`Attribution.Total` 逐位同、`Σ ByAction = Σ ByWindow = Total = PolicyPotency`、`Compare` 每格 `Delta=0`）。删掉了初版一个「名字说不进目标、实际只重复断言 Total」的误导性弱测试。两次 xUnit2031 警告（`Assert.Single(rows.Where(…))`）改成 `Assert.Single(rows, predicate)` 后 0 警告。
+- **四项回归全绿**（`--no-build`）：`dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64` **0 警告 0 错误**（20 工程）；AcrTests **1385/1385**（比 S1 换代后 1379 多 6）、Fidelity **291/291**、宿主 `test/AEAssist4.CombatRoutine.Tests` **683/683**、`--ai-run` 六阶段 `potency=23530 damage=27141 gcd=50 first=2500 dot=1780 party=93911 | burst-off=20710 dot-off=21900 banned=20610 timed=23030`、`iron-jaws=3`、`dot=1780`、无崩溃——**与 S1 换代后逐位一致**，证明 C 碰不到生产/世界/读数。
+- **等价证据**：`eval --suite=selection --allow-research` `aggregate objective=25802.17` 逐位一致、`floors -> PASS`；`eval kpi` `regression=0` 两硬项全 PASS、`deviation-audit=ok rows=0`；三指纹 `tableHash=967a026f…`/`scheduleHash=f784f2af…`/`profileHash=932750b7…` 全未变。`bard-baseline.ps1 -Diff` 空是**结构性结论**：13 个采集 case 全是 `trace` 与 `eval --suite=selection`，C 只改 `eval scenario`/`--paired` 报告路径、这些 stdout 一行未动；旧 tag（a0/b1…/x2-before，10-25~10-26）全是 S1 换代前冻结、无 `25802`，**不能当 C 的对照**；真要 C 前/C 后逐字符须 git stash 采新 tag（本轮未跑，如实记为结构性 + 读数双重证明）。
+- **报告形状实证**：`eval scenario --sets=reference,reference-101,reference-102 --copies=20 --allow-research --out=…/c-scenario.json` → `attribution readable=True byAction=15 byWindow=13 total=80595 = policyPotency`（13 个客观时间片 `[000000000,000030000)=7520 … [000360000,000390000)=6430`）；`eval scenario --paired=c-assembly.json,c-assembly.json --paired-allow-same … --paired-out=…/c-paired.json` → 60 副本 `decisionDiffered=0/60`、`ratio/potency` 两摘要 `n=60 zero=60 signP=1`、每副本 `attribution rows=28 (actionRows=15 windowRows=13)`、`Σ actionΔ = Σ windowΔ = ΔPotency = 0`、`nonZeroDeltas=0`。**恒等式与「自比精确 0」都在真实报告里成立**，归因列不进四个 Δ 摘要与符号检验。
+- **门槛自查暴露的一个真问题（2026-11-23 补记，必读）**：上面那条「宿主 683/683」当时是**假绿**。`test/AEAssist4.CombatRoutine.Tests` 不在 `acr/AEAssist.ACR.sln` 里，上面只构建了 ACR 半边、再对它 `--no-build`，跑的是 S1 换代**之前**的二进制。用真二进制跑才暴露：S1 的 300 ms 状态落地把两条世界语义断言弄红了——
+  - `SimulatedPartyModelTests.PartyWideBuffsMultiplyTheAlliesWhileSelfBuffsDoNot`：团辅落地晚 300 ms，头 0.3 秒的队友伤害不吃 ×1.05，10 秒期望从 `9450×1.05=9922.5` 变成 `630×0.3 + (630×4.7 + 1260×5)×1.05 = 9913.05`。已按新因果改成这条闭式并写明推导。
+  - `SimulatedCombatWorldEventTests.EventsAtTheSameInstantAreConsumedAsOneBatchAndDamageCountsOnlyOnce`：用例靠「第二跳 DoT 与状态到期同刻」验成批处理，落地延迟把到期从 6000 推到 6300。已把 DoT 时长从 `6000` 改成 `5700`（到期 = 300 + 5700 = 6000，正好与第二跳同刻），断言一条未改。
+  - 两处修法都只动**断言口径与夹具参数**，没碰世界实现；修完真二进制 **683/683**。防复发已写进 `test/AEAssist4.CombatRoutine.Tests/AGENTS.md` 第 4b 条与 `workflow.md` 的门禁命令旁：跑宿主测试前必须单独构建该工程。
+  - 教训：S1 与 C 两轮交付里「宿主全绿」的结论都要按这条打折——**代码没坏，但门槛当时没真的跑**。凡报「某项回归全绿」，必须能说清那份二进制是哪次构建产出的。
+
+### 换代边界与保留缺口
+
+- C 属 `workflow.md:211`「换了一条信息通道」，**不换函数类**：不动 `ObjectiveValue`、不作废基线、不触发 `facts-export → Codegen --verify` 重签、三指纹不变。判决仍按 `workflow.md:113` 三集 20 副本逐副本配对 Δ + 符号检验，归因列 `judge=none` 与 24 条 KPI 同级、只诊断。
+- **C 只让损失可见、不改变任何策略**：逐动作/逐窗 Δ 现在能把整场差值定位到具体格，但 `judge=none`、不进 accept/reject ⇒ **四条细节仍不会被自主迭代出来**。真正改变表达域的是 B（组合维度+联合优化器），但 B 历史否证最密集（`:441` S3 93 条 0 接受、`:556` 换序族收口、`:735` 固定起手 −1.13%、`:108` HB 攒窗 −0.439% p=0、`StrategyGenomeSpace.cs:113-118` 主动拒绝 pending 维）且「换函数类才算新证据」。D 依赖 C/B 的验证产出，有配对背书的候选（`RefreshBaseline`/`RefreshSlotGain`/`ProcOverwriteCost`/`elapsedFraction`）多已作为估值算术采纳进 `BardExpectedGain.cs`，本轮无可开。
+- **保留缺口（如实）**：① B（组合维度 + 联合优化器）/ D（默认机制）仍未走，下一轮须据 C 的逐窗读数重新拍板口径（标量组合维联合复扫 / dot re-pair 单点 / 序列结构维换函数类），不闷头全做；② `blocked=NonFiniteGain` 新形态（S7 ①）仍在；③ `BardStateProjector.ProjectInFlight` 不投「已提交效果待落地」槽位（S7 ②）；④ 300 ms 是固定项、网络抖动未建模（S7 ③）；⑤ `Log/debug-rpc.json` 发现文件缺失（S6 遗留）；⑥ 归因拆的是 `DamageLog` 的原始威力，`DeviationMarkdown.cs:28` 逐字「快照乘算与暴击/直击只进世界的 `TotalAdjustedPotency` 与期望伤害，不在 DamageLog 里，两个工具都看不见。这是共用的盲区」——逐动作 Δ 与整场 Δ 在加权威力尺子上不同源，恒等式只在原始威力口径成立，别把它读成「加权威力也能逐动作拆」。
+- **文档同步**：`objective-v3.md:26` 补「只读归因账不进分子/判决」、`workflow.md:116` 补「归因列 judge=none、不替代整场 Δ」、`strategy-discovery.md` §5.4 第 2 条订正措辞并标 C 已完成、§5.5/§5.6 的「C/B/D 未走」标为历史口径、追加 §5.7、S7 :795④ 补取代指针、本节 S8。headline 读数与历史否决记录一律保留、不并排比。
+- **证据等级**：只读观测/报告层实现（1 新文件 + 4 处接线）+ 6 个行为测试 + 四项回归全绿 + 三指纹/主读数逐位一致 + `scenario-report.json`/`paired-report.json` 两份真实报告的归因列与恒等式实证 + 60 副本自比配对形状。`bard-baseline.ps1 -Diff` 空是**结构性 + 读数双重证明**：13 个采集 case 全是 `trace` 与 `eval --suite=selection`，C 只改 `eval scenario`/`--paired` 报告路径、这些 stdout 一行未动，且 `eval --suite=selection` 主读数 `25802.17` 逐位一致；旧 tag（a0/b1…/x2-before，10-25~10-26）全是 S1 换代前冻结、无 `25802`，**不能当 C 的对照**。本轮**尝试过** git stash 采 C 前 tag 做 C 前/C 后逐字符 `-Diff`，但受限环境里嵌套 PowerShell 不在 PATH、且 `bard-baseline.ps1` 未签名被执行策略拒绝，两次采集与 `-Diff` 都没能真正跑起来（C 前/C 后两次 `dotnet build` 均 0 错误、`stash pop` 成功、工作区 11 个改动完好、无残留 tag/stash），故此项如实记为未实测、不拿它冒充通过。**未产出**：任何策略/可训面改动（本轮按 owner 口径刻意不做）。
+
+
+## S9 「窗口前攒充能、进爆发窗再放」（问题 3 的修法）判负（2026-11-24，整套回退）
+
+S8 之后 owner 让追「碎心箭/九天/侧风这些充能类动作，要把更多发打进三团辅全齐的窗口」。诊断面做出了东西（窗口库存账 `analyze inventory` + 缺口队列 `analyze gaps`，见 §5.8 与下文），但**「扣住等窗」这个动作用无损判据实现出来是净亏的，已整套回退**。本节记录判负的全部证据与根因，避免下一轮重开同一个方向。
+
+### 试的是什么
+
+新增 `Decision/BardChargeHoldRule.cs`：在爆发窗头之前，若「现在打」与「扣到窗头」两种选法在窗头拿到同样的层数、且扣住白赚一发乘区，就把该充能动作从当帧候选域里剔掉（`HeuristicPrune`，与 PP 攒层同形态）。判据按发算：`c < cap ∧ d ≤ (cap−c)·per`（`c` 当前层、`cap` 上限、`per` 单层复唱、`d` 距窗头毫秒）。窗头距离由 `BardScheduler.MsToBurstHead` 给：有轴透传时间轴声明，无轴按「开打第一拍 + `PartyBuffCycleMs`」网格折回，不知道时 `-1`（判据读成不扣）。
+
+### 读数一：`--ai-run` 五阶段全负
+
+同一构建、把 `ShouldHold` 短路成 `return false` 做对照，两次都精确命中给定基线：
+
+| 阶段 | off | on | Δ |
+|---|---|---|---|
+| free | 23530 | 23350 | **−180** |
+| burst-off | 20710 | 20350 | **−360** |
+| dot-off | 21900 | 21540 | **−360** |
+| banned | 20610 | **19130** | **−1480** |
+| timed | 23030 | 22670 | **−360** |
+
+`heartbreak-shot` 18 → 17、`damage` 27141 → 26977。整 run 碎心箭 87 → 77 发。
+
+### 读数二：`eval --suite=selection` 五场四负一正
+
+两个全新 worktree 上跑逐组回退（每组一次 `dotnet build acr/AEAssist.ACR.sln` + 一次 `eval`，干净树首行先复现 `25802.17`）：
+
+| 累计加入的组 | free | burst-locked | dot-locked | banned | lindwurm | aggregate |
+|---|---|---|---|---|---|---|
+| 干净 `3d43674a` | 29090 | 21332 | 25114 | 20605 | 28323 | **25802.17** |
+| +G1 世界 `UseLog` | 29090 | 21332 | 25114 | 20605 | 28323 | 25802.17 |
+| +G2 `BardEpisodeRunner` 结算前接缝 | 29090 | 21332 | 25114 | 20605 | 28323 | 25802.17 |
+| +G3 C 归因通道 | 29090 | 21332 | 25114 | 20605 | 28323 | 25802.17 |
+| +G4+G5 `analyze` 新命令 + 账本 | 29090 | 21332 | 25114 | 20605 | 28323 | 25802.17 |
+| +G6 攒层机制 | **29196** | **21152** | **24934** | **20332** | **28331** | **25739.58** |
+| **Δ（G6 一步）** | **+106** | **−180** | **−180** | **−273** | **+8** | **−62.59** |
+
+**这张表同时校正了一个错判**：我一度按 `RoutineHost` 没有「开打第一拍」这个事件推断「机制在五场里 4 场构造性不生效」。`eval --suite=selection` 不走 `RoutineHost`——它走 `BardEpisodeRunner(BardPolicy.Create(...))` → `BardResolver`，而 `BardResolver.cs:890-892` 每帧都调 `AnchorAtCombatFirstBeat`，所以五场都有锚、机制全部生效。G1–G5 贡献实测恰好为 0，唯一漂移源就是 G6。
+
+### 根因一：扣住的层落在了观测/阶段之外
+
+free 阶段窗头在 `[5000,25000) [125000,145000) …`，段尾 `120000`。逐帧取证（1800 次判定）：
+
+- `t=108700` 那一发：`msToBurstHead=16300`（窗头 125000），`(3−1)×15000 = 30000 ≥ 16300` → 扣住。clean 时间表里这一拍本来就会打出去。
+- 扣住之后 `108700..120000` 之间 **82 次判定全部 hold=1、`c` 恒为 1、hold=0 次数为 0**；最后一次判定在 `119200`。
+- 它要等的窗头 `125000` **比段尾还晚 5000ms**、比最后一次判定晚 5800ms ⇒ 这个区间里根本没有窗。
+- 段界 `SetupCombatRun()` 把池子重置成满，那 1 层被丢弃；下一段窗内碎心箭时刻与 clean 逐位一致（125600 / 128100 / 138700），**没有回补**。
+
+即：扣住的不是「从窗外挪到窗内」，而是「从窗外挪到区间之外」。机制里没有任何一项问「这个窗头在本回合还会不会到达、扣下的这层在窗内还会不会被花掉」——`MsToBurstHead` 是无限向前延伸的周期网格，在段尾也能算出 16300 这种漂亮数字。
+
+`banned` 段更明显：不只是少发，dirty 另有 12 发被重排到 `368100..445700`（不是 clean 的子集），说明扣留会改变后续排布。
+
+### 根因二：判据上界窄了整整一个 `per`（但方向保守）
+
+正确条件是 `d < (cap−c+1)·per`，实现写成 `d ≤ (cap−c)·per`。独立推导：设 `k=⌊d/per⌋`，现在打 → `min(cap, c−1+k)`、扣住 → `min(cap, c+k)`；`c+k ≤ cap` 时两者相等（扣住把一发从窗外挪进窗内，严格更优），`c+k > cap` 时扣住被压到 `cap` 而另一种选法至多 `cap` ⇒ 亏一层。所以 iff 是 `k ≤ cap−c`，即 `d < (cap−c+1)·per`。
+
+实测那条 `[(cap−c)·per, (cap−c+1)·per)` 带确实被踩到：`--ai-run` 34/1800 次判定、`eval` 42/1034 次，**带内 0 次扣留**——直接证明实现停在了窄那一端。但这条错只会「该扣的时候没扣」（少赚），不会「不该扣的时候扣了」（多亏），所以**不是 −180 的成因**，而且修宽了只会扣得更多。
+
+### 根因三：三个没建模的维度
+
+1. **窗头可达性**：现实战斗里玩家不知道 boss 什么时候死，最后一段必然出现「扣了却没等到窗」，这是不可消除的成本，只能靠别处的收益摊平——但实测别处也没赚。
+2. **窗内可花容量**：推导默认「攒下的层都能在窗内打出去」。实际一窗的织入格有限（`MaxWeavesPerCycle=2`、`RemainingWeaveCapacity`、`MinWeaveSlotsToYield` 让位），花不掉的层在满池状态下冻结复唱。判据现在拿不到「一窗能塞几发」这个当帧读数（`WeaveCapacityFact` 只有本 GCD 周期剩几个织入位），要算只能从事实推，那会造第二份与解析层长期分叉的算术。
+3. **满池冻结复唱**：`c == cap` 时扣住会白丢一层。判据只用 `c < cap` 排除了决策时刻满池这一档，但挡不住「扣到满池再继续扣」。
+
+### 为什么不再修
+
+- 理论上限本来就低：lindwurm 四个窗、每窗最多 3 层、`(m−1)≈0.22` ⇒ 约 **+0.2%~0.5%**，已在三集 20 副本配对的中位半宽（0.38%~1.66%）之内或附近。
+- 实测是 **−0.24%（selection 合计）/ −0.77%（ai-run free）**，净损失约为理论上限的两倍。
+- 唯一能同时堵住根因一与根因二的形态是「一个窗间最多只扣 1 层」：需要跨决策状态，收益 `1×180×0.219 ≈ 39 威力/窗 ≈ +0.04%`，**远低于噪声底**，做对了也测不出来。
+
+### 保留下来的是什么
+
+判负的是「扣住等窗」这个动作，不是诊断面。两个只读工具留在仓里，它们是这条问题真正的产出：
+
+- `analyze inventory`（`Analysis/Inventory/`）：逐窗、逐资源给出「到手几层 / 上限 / 缺口 / 缺口归因（复唱约束 vs 选择）」，五场锚 `free 20/5 3,2 · burst-locked 20/0 · dot-locked 20/5 3,2 · banned 19/6 4,2 · lindwurm 49/8 3,2,1,2`。
+- `analyze gaps`：把缺口按「还能不能无损攒」排成队列，`actionable` 列（真无损）与相位搬移列分开、后者净额为负且已从排序次键摘掉。
+
+它们回答的是「哪个技能在哪个窗口缺几层、为什么缺」，**不回答「照做就能涨」**——后者已被本节判负。
+
+### 证据与教训
+
+- 证据文件在仓库外：`G:\Work\AEAssist4-diag\stage4b-evidence\`（`r0.txt`…`r5.txt` 逐组 eval 全文、`diag-calls-airun.log` 1800 条判定、`diag-calls-eval.log` 1034 条、`diag-dirty4.log`/`diag-clean4.log`、`dirty-run4.txt`/`clean-run4.txt`）。
+- **教训一**：判「机制在某条尺子上不生效」必须看那条尺子实际走哪条执行路径。`eval --suite=selection` 走 `BardPolicy.Create()`→`BardResolver`（锚第一拍），`eval scenario`/重放走 `RoutineHost`（不锚），两者对同一个 `MsToBurstHead` 的读数完全不同。我按后者推前者，错了一整轮。
+- **教训二**：`potencyAtStake` 这类「窗口库存」指标是**毛额**。它算的是「这一发吃到的倍率差」，不算「扣住之后它还能不能花出去」。把它当收益读，就会把净亏的方案当成赚钱的方案。任何以它为收益的方案必须先有一份「花得掉」的证据。
+- **教训三**：`--ai-run` 的分阶段边界会重置资源池，所以「段尾扣住、窗口在段外」在那条尺子上会被放大成整段丢发。判机制好坏要同时看连续 episode（`eval --suite=selection`，150s 单场不断）与分段跑道，不能只看一处。
+

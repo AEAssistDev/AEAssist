@@ -82,6 +82,18 @@ public sealed partial class SimulatedCombatWorld
     }
 
 
+    // 出手日志：只读、仅诊断。世界自己就是"哪一发什么时候真的打出去"的唯一权威——动作队列会把
+    // `waitMs <= ActionQueueWindowMs` 的提交先收下、延后到 `FireQueued` 才放行（那时才 `ActionRequests++`），
+    // 而 `QueuedFires` 只覆盖走过队列的那些（非队列动作是即时出手）。所以出手时刻统一在这里记一份，
+    // 调用方不必拿"决策日志 + 提交次数增量"反推（反推会把决策时刻当出手时刻，最多早一个队列窗）。
+    private readonly List<(long AtMs, uint ActionId)> _useLog = [];
+
+    /// <summary>
+    /// 本场成功出手的日志：(战斗毫秒, 动作 id)，按时间升序。只读、仅诊断——
+    /// 不参与任何时序、伤害、状态或事件判定。走队列的动作记的是<b>放行</b>时刻，不是请求时刻。
+    /// </summary>
+    public IReadOnlyList<(long AtMs, uint ActionId)> UseLog => _useLog;
+
     // 记一次动作提交。游戏那边用掉一个动作就会推进序号，模拟器照做，
     // 这样离线的动作事件来源也是真的在走，而不是靠造一个事件把 attempt 蒙过去。
     //
@@ -91,6 +103,7 @@ public sealed partial class SimulatedCombatWorld
     {
         _lastAdvanceActionId = actionId;
         _actionSequence++;
+        _useLog.Add((MonotonicTimeMs, actionId));
 
         if (StorageSlotOf(spec, out var stored))
             _usedActionCounts[stored]++;

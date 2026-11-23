@@ -188,6 +188,13 @@ public sealed class BardEpisodeRunner
     // DoT 快照追踪（采样器自己逐帧判施加/刷新帧；策略那份只在其 lane 刷新时才更新）。
     private readonly BardKpiDotSnapshotTracker _kpiDotSnapshots = new();
 
+    /// <summary>
+    /// 结算前接缝：世界推进完、调度器还没执行时回调一次（参数是那一毫秒的世界时刻，与
+    /// <see cref="EpisodeTrace.AtMs"/> 同源）。`analyze inventory` 在这里用 <see cref="Charges"/>
+    /// 读"这一发<b>消费之前</b>的层数"。为 null 时一行都不执行——默认路径逐位不变。
+    /// </summary>
+    internal Action<long>? BeforeSettlement { get; set; }
+
     // 九项观测读数：每场一份，逐帧只读取数。没有策略的场次也照记世界侧读数。
     private EpisodeObservability _observability = new();
     // 本场开跑时的三个只读计数基线（策略对象跨场复用，读数是差值）。
@@ -537,11 +544,19 @@ public sealed class BardEpisodeRunner
             _world.SetEncounter(encounter with { InCombat = true, CountdownRemainingMs = null });
         }
 
+        // 首帧（t = 0）没有 `afterAdvance`（`RunEventDriven` 先 `Advance(0)` 再发布第一帧），
+        // 在这里补一次结算前读数，窗头之前的 `c` 才不会缺第一拍。没有接缝时是一句空调用。
+        BeforeSettlement?.Invoke(_world.MonotonicTimeMs);
+
         _pump.RunEventDriven(
             durationMs,
             options.StepMs,
             _callback,
-            afterAdvance: PullWhenTheCountdownReachesZero);
+            afterAdvance: atMs =>
+            {
+                PullWhenTheCountdownReachesZero(atMs);
+                BeforeSettlement?.Invoke(atMs);
+            });
 
         return BuildResult(durationMs);
     }
@@ -727,6 +742,13 @@ public sealed class BardEpisodeRunner
             }
         }
     }
+
+    // 三个充能槽此刻的层数（世界现读值）。`SampleKpi` 在结算之后读它当诊断读数，
+    // `BeforeSettlement` 在结算之前读它当"消费前的层数"——同一个读法，两侧口径的差别只在挂点。
+    internal ChargeReading Charges() => new(
+        (int)_world.CurrentCharges(BardActions.Of(BardAction.HeartbreakShot).CanonicalId),
+        (int)_world.CurrentCharges(BardActions.Of(BardAction.EmpyrealArrow).CanonicalId),
+        (int)_world.CurrentCharges(BardActions.Of(BardAction.Sidewinder).CanonicalId));
 
     // 把这一帧的只读事实收进采样环（只有 `--kpi` 打开的场次才走这里）。
     // 事实面来自专用的第二份观测层并逐帧刷新：策略自己那份只在 GCD/oGCD lane 打开时刷新

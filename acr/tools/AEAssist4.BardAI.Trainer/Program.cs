@@ -85,6 +85,14 @@ internal static class Program
         if (mode == "analyze" && args.Length > 1 && args[1].Equals("death-loss", StringComparison.OrdinalIgnoreCase))
             return Analysis.DeathLossCommand.Run(args);
 
+        // `analyze inventory`：窗口库存账（每窗起点各资源到手量 vs 窗间库存下界；只读研究路径，不改判据）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("inventory", StringComparison.OrdinalIgnoreCase))
+            return Analysis.InventoryCommand.Run(args);
+
+        // `analyze gaps`：缺口队列（把账本的窗间消费按充能攒层区折成"本来省得下的层数"再排序；只读）。
+        if (mode == "analyze" && args.Length > 1 && args[1].Equals("gaps", StringComparison.OrdinalIgnoreCase))
+            return Analysis.GapsCommand.Run(args);
+
         // FFLogs v2 下载/导入不建世界，参数面与 CliOptions 完全不同。
         if (FflogsV2Command.Handles(mode))
             return FflogsV2Command.Run(mode, args);
@@ -263,6 +271,26 @@ internal static class Program
                         建议只映射到既有 gate 的位置，本阶段不改任何默认值。
                         --opener 默认 none（与 eval --suite=death 同口径，两份孪生读数才逐位对得上）；
                         death-recovery 矩阵用的是 3g100，那是它自己的口径。
+              analyze inventory --allow-research [--sets=selection|reference,reference-101,...]
+                        [--copies=20] [--step-ms=100] [--out=artifacts/reports/inventory/inventory-report.json]
+                        窗口库存账：每个爆发窗起点上各资源的实际到手量 vs 窗间观测到的库存下界，
+                        缺口分「产出约束」与「选择造成」两种，并给出窗间被花掉的次数（只读，不改判据）。
+                        下界取「逐帧观测到的增量」与「窗头到手 + 窗间花掉」里大的那个（不钳上限：
+                        窗间长出来的份数可以超过池上限，判「攒不满」是拿它与 cap 比）。
+                        窗从团辅实际施放时刻推（101/118/25785 的 [施放, +状态时长) 并集连通分量），
+                        因此战斗轴 <none> 的木桩/真机日志同样成立。
+                        --sets=selection 走 episode 探针，其余名字走 fflogs replay 探针；
+                        两把尺子不可比，每组头用 probe=episode|replay 与 stepMs= 标出来。
+              analyze gaps --allow-research [--sets=selection|reference,reference-101,...]
+                        [--copies=20] [--step-ms=100] [--out=artifacts/reports/inventory/gaps-report.json]
+                        机制缺口队列：把账本里每个 (场景, 窗, 资源) 的窗间消费按充能攒层区折算成
+                        「本来省得下的层数」（bankableCharges），再按窗内倍率折成威力排序（只读，不改判据）。
+                        攒层区 = cap × 单层复唱（职业事实）：从零层攒满要这么久，所以只有窗头前这一段里的
+                        消费补不回来；再往前会溢出，照打不亏。这一列忽略军神歌诗心对碎心箭复唱组的推进
+                        （真实攒层区更短），因此是上界：宁可多报不漏报。
+                        actionable = kind==headroom && !inconsistent && bankableCharges > 0；
+                        potencyAtStake 只在倍率读得到时给，读不到写 null（不猜）。队列只陈述事实与算式，
+                        不给「该改哪一行」的建议；同一输入两次运行逐字节相同（报告里没有时间戳）。
               search table [--dev=reference-101:1,reference:1,reference-102:1] [--dev-copies=1]
                         [--budget=300]
                         [--max-rounds=6] [--hot=12] [--hot-tiers=<n>] [--sets=reference,reference-101,reference-102]

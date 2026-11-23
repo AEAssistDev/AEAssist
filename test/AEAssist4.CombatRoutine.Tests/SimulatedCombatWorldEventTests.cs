@@ -185,7 +185,10 @@ public sealed class SimulatedCombatWorldEventTests
     [Fact]
     public void EventsAtTheSameInstantAreConsumedAsOneBatchAndDamageCountsOnlyOnce()
     {
-        var world = World(DotAction(durationMs: 6_000));
+        // 时长取 5 700 ms 而不是 6 000：状态在 `use + StatusLandDelayMs`（300 ms）落地，
+        // 到期 = 300 + 5 700 = 6 000，正好与第二跳同刻——这条用例要的就是"同刻两件事成批处理"。
+        // 写成 6 000 的话到期落到 6 300，第二跳那一刻批量里只有跳伤，测不到排序。
+        var world = World(DotAction(durationMs: 5_700));
         Assert.True(world.TryUseAction(DotActionId, MemApiActionKind.Action,
             ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
 

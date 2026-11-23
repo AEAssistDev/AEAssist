@@ -87,7 +87,12 @@ public class SimulatedPartyModelTests
 
         var expected = TenSecondExpected;
         Assert.InRange(plain.PartyDamage, expected - 0.01, expected + 0.01);
-        Assert.InRange(partyBuff.PartyDamage, expected * 1.05 - 0.01, expected * 1.05 + 0.01);
+
+        // 团辅在 `use + StatusLandDelayMs` 才落地（状态落地换代），所以头 300 ms 的队友伤害不吃 ×1.05。
+        // 前 0.3 秒 630 DPS、之后 4.7 秒 630 DPS、再 5 秒 1260 DPS（第 5 秒起是队友爆发窗）：
+        // 630×0.3 + (630×4.7 + 1260×5)×1.05 = 9913.05。改成"整段 ×1.05"就退回落地延迟之前的口径了。
+        var buffed = 630d * 0.3 + (630d * 4.7 + 1260d * 5) * 1.05;
+        Assert.InRange(partyBuff.PartyDamage, buffed - 0.01, buffed + 0.01);
         Assert.InRange(selfBuff.PartyDamage, expected - 0.01, expected + 0.01);
     }
 

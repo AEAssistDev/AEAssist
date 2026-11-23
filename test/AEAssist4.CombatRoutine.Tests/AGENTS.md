@@ -30,6 +30,14 @@ ProjectReference：Contracts、Core、ImGuiEx、HostTestKit、Simulator、Simula
 3. `[Collection("CoreLogger Dalamud sink")]` 里的类不能并行：`RotationUiTests`、`OverlayHotkeyInvocationTests`、`DebugRpcEndToEndTests`、`DebugRpcSettingsTests`、`WorldProbeBardLinesTests`——都碰进程级日志双写目标，撞上就是假红。碰 `SetDalamudLog` 的测试必须进这个 collection。
 3b. `[Collection(JobPackRegistryCollection.Name)]`（`Contracts/JobPackRegistryCollection.cs`，`DisableParallelization = true`）里的类与世界其它测试**串行**：`JobPackCatalogTests`、`JobPackRegistryTests`、`JobGaugeMappingTests`。它们读写进程级 `JobPackRegistry`；`JobPackCatalogTests` 会把 HostTestKit 里所有 `IJobPack`（含占 Bard 的 `GaugeBoundsJobPack`）注册进去，与 `JobGaugeMappingTests` 的 21 职业遍历并行时"Bard 归谁"取决于赛跑。碰注册表的测试请进这个集合。
 4. `--no-build` 有两个输出目录（`bin/x64/Release/`、`bin/Release/`）：加 `-p:Platform=x64`，否则读到上一份 DLL。
+4b. **本工程不在 `acr/AEAssist.ACR.sln` 里**。只构建 ACR 解决方案、再对本工程 `dotnet test --no-build`，跑的是**上一份 DLL**——世界改过之后照样显示全绿。跑本工程前必须自己构建一次：
+
+   ```powershell
+   dotnet build test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
+   dotnet test  test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --no-build
+   ```
+
+   2026-11-23 的 S1 状态落地换代与 C 归因通道两轮都踩过这个坑：门槛跑出 683/683，实际二进制是换代前的，两条世界语义断言（`SimulatedPartyModelTests.PartyWideBuffsMultiplyTheAlliesWhileSelfBuffsDoNot`、`SimulatedCombatWorldEventTests.EventsAtTheSameInstantAreConsumedAsOneBatchAndDamageCountsOnlyOnce`）一直是红的。
 5. "作者能读到的事实"两侧都落测试：Contracts 侧钉读不到（`null`/`false`），Core 侧钉真实判决。
 6. Snapshot 测试源必须报不支持的分区，不虚构宿主事实（`TryCopy*` false 且 `count = 0`）；字段取值照原样发布，不把内容上界写成判定。
 7. **跨半边界**：本工程不引用 `acr/` 的任何工程；`JobFactsBoundaryTests` 钉包在冷启动的 Core 上下文里解析 `IJobPack` 时回到 Core 那个上下文、拿到同一份类型身份（`PackageResolvesTheJobPackAbiFromItsOwnColdCoreContext`）。

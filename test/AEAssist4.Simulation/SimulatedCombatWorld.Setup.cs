@@ -109,6 +109,8 @@ public sealed partial class SimulatedCombatWorld
         _replacementCount = 0;
         // 使用账跟着技能表一起清（它按表的存储下标记账）：上一场的提交不该算进这一场的"用过哪些"。
         Array.Clear(_usedActionCounts);
+        // 出手日志同理：它是"这一场"的诊断账，上一场的出手不能带进来。
+        _useLog.Clear();
         // 武器技能序号也是"这一场"的账：同一个 setup 必须从第 1 发起数。
         _weaponUseCount = 0;
         // 运气脚本是这一场的声明：上一场的脚本不该跟着进这一场（缺失 = 内置采样）。
