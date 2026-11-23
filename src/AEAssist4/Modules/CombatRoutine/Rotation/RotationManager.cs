@@ -278,7 +278,7 @@ public sealed class RotationManager : IDisposable
             });
             sessionRegistered = true;
 
-            var assembly = LoadPackageAssembly(assemblyPath, context);
+            var assembly = context.LoadManagedFile(assemblyPath);
             _localization.RegisterTranslations(folderName, assembly);
             var packageAttribute = assembly.GetCustomAttributesData().SingleOrDefault(attribute => attribute.AttributeType == typeof(CombatRoutinePackageAttribute));
             string? declaredPackageId = null;
@@ -354,49 +354,6 @@ public sealed class RotationManager : IDisposable
         }
     }
 
-
-    // 用 stream 加载入口程序集，不用 LoadFromAssemblyPath。
-    //
-    // LoadFromAssemblyPath 会把 DLL 文件映射住，句柄一直留到 ALC 被回收——Windows 下作者在插件运行
-    // 期间就没法覆盖或删除自己刚编译出来的 ACR DLL（IOException / UnauthorizedAccessException）。
-    // 那样"改代码 → 重载"这个流程根本走不通。走 stream 是把文件内容读进内存，句柄当场释放，
-    // 重载"先卸载旧的、再读新的"才真正成立。
-    //
-    // 依赖解析不受影响：ALC 构造时那个 AssemblyDependencyResolver 仍然是按 entryAssemblyPath
-    // 探测包目录的，跟怎么读入口程序集无关。
-    //
-    // 符号（.pdb）有就一起读进去，包里的代码抛异常才能报到行号——作者自己的包出问题，只看方法名
-    // 基本没法定位。pdb 跟 dll 一样是读进内存的，不占文件句柄，所以"改代码 → 重编译 → 重载"
-    // 这套流程里 pdb 也不会把包锁住。
-    //
-    // 但符号绝不允许成为加载的前提，三种情况一律退回无符号加载；后两种会留一条 Warning，
-    // 第一种不记——发布不带符号是常态，为它刷日志没有意义：
-    //   - pdb 不存在（发布不带符号，或作者删了）；
-    //   - pdb 打不开（被调试器或别的进程占着）；
-    //   - pdb 跟 dll 对不上——最常见的就是上次编译失败留下的旧 pdb。LoadFromStream 这时会抛
-    //     BadImageFormatException，不接住的话一个附属文件就能让整个包加载挂掉，而报出来的错跟
-    //     "作者到底哪里写错了"毫无关系。
-    // 代价只是这个包的堆栈没有行号。
-    private static Assembly LoadPackageAssembly(string assemblyPath, PackageAssemblyLoadContext context)
-    {
-        var symbolPath = Path.ChangeExtension(assemblyPath, ".pdb");
-        if (File.Exists(symbolPath))
-        {
-            try
-            {
-                using var assemblyStream = File.OpenRead(assemblyPath);
-                using var symbolStream = File.OpenRead(symbolPath);
-                return context.LoadFromStream(assemblyStream, symbolStream);
-            }
-            catch (Exception exception) when (exception is BadImageFormatException or IOException or UnauthorizedAccessException)
-            {
-                CoreLogger.Warning($"ACR symbols {Path.GetFileName(symbolPath)} beside {Path.GetFileName(assemblyPath)} could not be used; {context.Name} is loaded without line numbers. {exception.Message}");
-            }
-        }
-
-        using var stream = File.OpenRead(assemblyPath);
-        return context.LoadFromStream(stream);
-    }
 
     private void CloseSession(PackageSession session)
     {

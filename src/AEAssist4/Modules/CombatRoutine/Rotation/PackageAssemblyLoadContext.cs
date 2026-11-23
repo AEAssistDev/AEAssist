@@ -2,13 +2,14 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Log;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
 namespace AEAssist4.CombatRoutine;
 
 // ACR 包的可回收 ALC：共享 Contracts 与宿主程序集，包内依赖优先。
-// 卸载后包目录里的 dll 不再被锁。
+// 入口与私有托管依赖都通过流加载，允许包运行时重新构建。
 public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
 {
     private static readonly string ContractName = typeof(IRoutinePackage).Assembly.GetName().Name!;
@@ -81,7 +82,8 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         if (IsSharedAssemblyName(name))
         {
             var shared = AppDomain.CurrentDomain.GetAssemblies()
-                .FirstOrDefault(assembly => !assembly.IsDynamic && string.Equals(assembly.GetName().Name, name, StringComparison.Ordinal));
+                .FirstOrDefault(assembly => !assembly.IsDynamic && GetLoadContext(assembly) is not PackageAssemblyLoadContext
+                    && string.Equals(assembly.GetName().Name, name, StringComparison.Ordinal));
             if (shared != null)
                 return shared;
         }
@@ -96,9 +98,29 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
             if (File.Exists(sibling))
                 path = sibling;
         }
-        if (path != null)
-            return LoadFromAssemblyPath(path);
-        return null;
+        return path is null ? null : LoadManagedFile(path);
+    }
+
+    // 立即关闭输入文件，避免 Windows 在包运行时锁住 DLL。符号缺失或读失败时仍可加载程序集。
+    internal Assembly LoadManagedFile(string path)
+    {
+        var symbolPath = Path.ChangeExtension(path, ".pdb");
+        if (File.Exists(symbolPath))
+        {
+            try
+            {
+                using var assemblyStream = File.OpenRead(path);
+                using var symbolStream = File.OpenRead(symbolPath);
+                return LoadFromStream(assemblyStream, symbolStream);
+            }
+            catch (Exception exception) when (exception is BadImageFormatException or IOException or UnauthorizedAccessException)
+            {
+                CoreLogger.Warning($"ACR symbols {Path.GetFileName(symbolPath)} beside {Path.GetFileName(path)} could not be used; {Name} is loaded without line numbers. {exception.Message}");
+            }
+        }
+
+        using var stream = File.OpenRead(path);
+        return LoadFromStream(stream);
     }
 
     public Assembly? ResolveManagedAssembly(AssemblyName assemblyName) => Load(assemblyName);

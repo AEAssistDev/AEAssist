@@ -40,6 +40,31 @@ public sealed class PackageSessionTests
         }
     }
 
+    [Fact]
+    public void APrivateManagedAssemblyCanBeRebuiltWhileItsPackageIsLoaded()
+    {
+        using var directory = new TemporaryDirectory();
+        var package = TestPackage.FromAi();
+        package.InstallInto(directory.Path, "BardAI");
+        var entryPath = Path.Combine(directory.Path, "BardAI", "BardAI.dll");
+        var probePath = Path.Combine(directory.Path, "BardAI", "probe.dll");
+        File.Copy(entryPath, probePath);
+        var context = new PackageAssemblyLoadContext(probePath, PackageSessionKey.Create("dependency-lock"));
+        try
+        {
+            var resolved = context.ResolveManagedAssembly(new AssemblyName("BardAI"));
+            Assert.NotNull(resolved);
+            Assert.Same(context, System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(resolved));
+
+            using var handle = new FileStream(entryPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            Assert.True(handle.Length > 0);
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
     // 同一个职业包在进程里只能有一份程序集：`JobPackCatalog` 按字节流装进宿主 ALC 之后，
     // 入口包的 ALC 必须复用那一份，不能按路径再从包目录装第二份——否则同一进程会有两份
     // 量谱模型/事实表静态，而且包目录的 dll 会被句柄锁住（ACR 下次构建写不进去，
