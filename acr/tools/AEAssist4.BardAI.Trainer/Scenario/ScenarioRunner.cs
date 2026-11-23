@@ -178,6 +178,8 @@ public static class ScenarioRunner
             // 同一份伤害账上的前缀和：重放已经跑完，这里只按事件时刻过滤，不回头改推进长度。
             var windowPotency = PrefixPotency(world.DamageLog, potency, windowMs, duration);
             var policyActions = Tally(world.DamageLog, host.CastsByGameId);
+            // C（尺子归因）：同一份 DamageLog 按动作与客观时间片各切一刀，只读、不进任何判据。
+            var attribution = PolicyAttribution.From(world.DamageLog, ActionName);
             var policyAddDotActions = AddDotActions(host);
             var policyAddDotDamage = AddDotDamage(world.DamageLog);
             var windowGcds = BurstWindowGcds(world.DamageLog, world.StatusTimeline);
@@ -262,6 +264,8 @@ public static class ScenarioRunner
                 PolicyWeightedPotency = world.TotalWeightedPotency,
                 // G3 的原则账：同一次重放，不额外采样、不额外跑世界。
                 Principle = principle,
+                // C（尺子归因）：与上面同一份 DamageLog 的只读拆账，judge=none。
+                Attribution = attribution,
             };
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or InvalidDataException)

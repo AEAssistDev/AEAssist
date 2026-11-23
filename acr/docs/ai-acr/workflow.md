@@ -114,6 +114,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 - **评估永不扰动**：`--perturb` 不是命令行开关，只由训练侧的 `EpisodeOptions.PerturbSeed` 打开；命令行传它退出码 2。
 - **队友统一**：全局 `SimulatedPartySpec.Default`，每 120 秒一个支援窗 ``5s, 25s)`，增伤 ×1.15；没有按副本改写的分支。
 - **KPI 只做审计**：24 条代理 KPI 全部 `judge = none`，只出读数与置信区间。判红只剩两条与代理无关的安全硬项：`control-violations > 0`、`dot-uptime < 0.95`（该场没关 DoT 时）。
+- **只读归因列不是判据**：`eval scenario` / `--paired` 报告里 `Replicas[].Attribution` 的逐动作 / 逐客观时间片拆账（`PolicyAttribution`，2026-11-23 S8 落地）与 24 条 KPI 同级，`judge = none`；逐副本 `Σ 逐动作 Δ = Σ 逐窗 Δ = 整场 ΔPotency` 只用于把整场差值定位到具体格，判决仍按上一条的整场配对 Δ + 符号检验，不拿单格 Δ 替代。见 `workflow.md:211`（换信息通道不换函数类、不作废基线）与 `negative-results.md`「S8」。
 - **`eval` 默认不设门**：不给 `--fail-below` 时分数打完仍 exit 0。看到分数不等于过门，这一点在脚本里最容易错。
 
 出口：同 seed 两次运行逐位一致；`Selection` 有一份可 diff 的基线；门槛文件落盘成 `brd-thresholds-v1` 并进 git。
@@ -146,6 +147,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 | 分配门 | Benchmark `B/frame`：超基线（相对 +20% 且绝对 +0.05）即退出 1 | 热路径多了分配 |
 
 - 项目默认使用 `x64`，门禁命令也显式指定该平台。使用 `--no-build` 时，测试产物位于 `bin/x64/Release`。
+- **宿主测试工程不在 `acr/AEAssist.ACR.sln` 里**：只构建 ACR 半边再对 `test/AEAssist4.CombatRoutine.Tests` 跑 `--no-build`，跑的是上一份 DLL——世界改过之后照样报全绿（2026-11-23 的 S1 换代与 C 归因两轮都踩过，见 `test/AEAssist4.CombatRoutine.Tests/AGENTS.md` 第 4b 条）。跑它之前必须单独 `dotnet build test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64`。
 - **`--ai-run` 必须用 `Output/Release/` 的 DLL**：`Output/Debug/` 下的同名件可能是一份旧构建，跑它等于验一个没构建的版本。
 - **等价基线**：`tools/bard-baseline.ps1` 冻结 18 份 trace（6 个轴 × 3 个起手）+ 1 份 `Selection` + 1 份 `--ai-run`，按 `manifest.json` 重放并逐 case diff。判据三条：轨迹逐位相同（分数按 3 位小数比）、聚合读数容差 `1e-4`、行为门全过。**任何一片让轨迹变了，就地回滚，不解释成改进。**
 - **本机串跑用 `artifacts/gate-run.ps1`**：`-Tier quick|std|full` 三档，档位定义、耗时与「跳过 Benchmark 何时安全」只以 [combat-routine-release-baseline.md` 的「本机与 CI 的两处已知偏差」一节为准，本文不抄。要点是：`std` 跳过 Benchmark，而碰了执行面、候选域、`PlannerState` 或投影就必须 `full`。

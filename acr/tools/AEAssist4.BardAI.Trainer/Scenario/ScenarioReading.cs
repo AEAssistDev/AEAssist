@@ -160,6 +160,13 @@ public sealed record ScenarioReplicaReading(
     /// 缺省全 0 = 没接这条账的调用方；门把「全 0 对全 0」当平手（不因缺数据而放行）。
     /// </summary>
     public PrincipleReading Principle { get; init; }
+
+    /// <summary>
+    /// C（尺子归因）的只读账：把整场 <c>PolicyPotency</c> 按动作与客观时间片两种互斥穷尽的划分各切一刀。
+    /// <c>judge=none</c>：只写进报告让「损失落在哪一格」可见，不参与 <c>ObjectiveValue</c>、
+    /// 不进配对判决、不替代整场 Δ。缺省 <see cref="PolicyAttribution.Unreadable"/> = 错误副本 / 老构造点没接这条账。
+    /// </summary>
+    public PolicyAttribution Attribution { get; init; } = PolicyAttribution.Unreadable;
 }
 
 /// <summary>场景闭环单集汇总：R 的中位与 bootstrap 上下界、违规与完成数、目标回退计数，以及本集用的尺子。</summary>

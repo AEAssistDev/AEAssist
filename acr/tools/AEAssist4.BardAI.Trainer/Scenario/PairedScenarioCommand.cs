@@ -259,7 +259,11 @@ internal static class PairedScenarioCommand
             left.DecisionHash.ToString("X16", CultureInfo.InvariantCulture),
             right.DecisionHash.ToString("X16", CultureInfo.InvariantCulture),
             candidate.HoldRemovals,
-            error);
+            error)
+        {
+            // C（尺子归因）：逐动作/逐窗相减，只读诊断；缺一侧整账不可读时不补 0。
+            Attribution = PolicyAttribution.Compare(left.Attribution, right.Attribution),
+        };
     }
 
     /// <summary>两侧都有的读数才相减：缺一侧就返回 null，不补 0。</summary>
@@ -440,6 +444,7 @@ internal static class PairedScenarioCommand
             + "20 副本中位的 90% 半宽 0.38/1.34/0.91%，所以任何「两次独立运行的比值之差」都不可靠。",
             "0.3% 只是效应量下限，不是判决线；两侧指纹相同会被拒绝运行——全零的 Δ 表不是「无效应」的证据。",
             "任一侧报错的 parse 不参与统计（reported < copies）；参考侧威力或重放长度不一致时整轮作废。",
+            "Replicas[].Attribution 是只读归因（逐动作 / 逐客观时间片），judge=none：只让损失落在哪一格可见，不进 ObjectiveValue、不进四个 Δ 摘要与符号检验、不替代整场 Δ。",
         };
         if (windowMs is { } window)
             notes.Add($"本轮的窗口口径是 [0, {window} ms)，窗口差值另占一行；整场与窗口两组 Δ 不可互相替代。");

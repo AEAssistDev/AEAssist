@@ -24,6 +24,7 @@ WeightedPotency = Σ_每次伤害结算 ( 本次威力 × 本次增伤倍率 )
   不摊薄这个率。
 - **单位**：`potency/120s`。场景族内部（selection、phase、训练族）可比；**与 v2 不可比**（§3）。
 - 目标里没有塑形项：DoT 覆盖率、GCD 漏拍、团辅增量只进报告，不进分子。
+- **只读归因账同样不进分子**：`eval scenario` / `--paired` 报告里 `Replicas[].Attribution` 的逐动作 / 逐客观时间片拆账（`PolicyAttribution`），是同一份世界结算原始威力按两种互斥穷尽划分的观测列，`judge = none`、不进 `ObjectiveValue`、不替代整场配对 Δ、不进符号检验。它只让「损失落在哪一格」可见，不改变任何决策与读数（见 `negative-results.md`「S8」）。
 
 ## 2. 剔除项（为什么不算）
 

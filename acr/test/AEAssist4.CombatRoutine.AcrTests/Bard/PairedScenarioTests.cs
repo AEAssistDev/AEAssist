@@ -69,6 +69,37 @@ public class PairedScenarioTests
     }
 
     [Fact]
+    public void TheReadOnlyAttributionIsWiredIntoTheRealReplayAndAnEquivalentPairIsExactZero()
+    {
+        TrainingWorld.Configure(allowResearch: true);
+        var assembly = PolicyAssembly.Default;
+        var parse = SyntheticBardParse.Sequence();
+        var baseline = Run(parse, assembly);
+        var candidate = Run(parse, assembly);
+
+        // C 确实接进真实重放（不是 ScenarioReplicaReading 的 Unreadable 默认），且吃了 DamageLog。
+        Assert.True(baseline.Attribution.IsReadable);
+        Assert.NotEmpty(baseline.Attribution.ByAction);
+        Assert.NotEmpty(baseline.Attribution.ByWindow);
+
+        // 两刀互斥穷尽：Σ ByAction = Σ ByWindow = Total = Σ DamageLog.Potency = PolicyPotency
+        // （同一遍历顺序，Total 与 PolicyPotency 逐位相同）。
+        Assert.Equal(baseline.PolicyPotency, baseline.Attribution.Total);
+        Assert.Equal(baseline.Attribution.Total, baseline.Attribution.ByAction.Sum(slice => slice.Potency), 6);
+        Assert.Equal(baseline.Attribution.Total, baseline.Attribution.ByWindow.Sum(slice => slice.Potency), 6);
+
+        // 等价基线：同装配同 parse，决策 / 单标量目标 / 归因账逐位相同，归因差的每一格精确 0。
+        Assert.Equal(baseline.DecisionHash, candidate.DecisionHash);
+        Assert.Equal(baseline.PolicyObjectiveValue, candidate.PolicyObjectiveValue);
+        Assert.Equal(baseline.Attribution.Total, candidate.Attribution.Total);
+        var rows = PolicyAttribution.Compare(baseline.Attribution, candidate.Attribution);
+        Assert.NotEmpty(rows);
+        Assert.All(rows, row => Assert.Equal(0d, row.Delta));
+        Assert.Equal(0d, rows.Where(row => row.Dimension == "action").Sum(row => row.Delta));
+        Assert.Equal(0d, rows.Where(row => row.Dimension == "window").Sum(row => row.Delta));
+    }
+
+    [Fact]
     public void SwappingTheItemUnderTestMovesTheDecisionsAndTheDelta()
     {
         TrainingWorld.Configure(allowResearch: true);

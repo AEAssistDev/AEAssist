@@ -52,7 +52,15 @@ internal sealed record PairedReplicaRow(
     string BaselineDecisionHash,
     string CandidateDecisionHash,
     int HoldRemovals,
-    string? Error);
+    string? Error)
+{
+    /// <summary>
+    /// C（尺子归因）的逐格 Δ：<c>action</c> 与 <c>window</c> 两个维度，候选 − 基线。
+    /// <c>judge=none</c>：只作诊断，不进 <see cref="PairedSetRow"/> 的四个 Δ 摘要、不进符号检验、不进接受判据。
+    /// 缺省空数组 = 不可评行（一侧报错 / 老报告没接这条账），不补 0。
+    /// </summary>
+    public IReadOnlyList<AttributionDelta> Attribution { get; init; } = [];
+}
 
 /// <summary>一集的配对摘要：四个 Δ 摘要 + 两侧中位 + 决策是否变动 + 逐 parse 原始行。</summary>
 /// <param name="Set">集名。</param>
