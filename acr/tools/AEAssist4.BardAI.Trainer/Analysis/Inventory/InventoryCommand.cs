@@ -201,6 +201,7 @@ internal static class InventoryCommand
                 window.StartMs,
                 window.EndMs,
                 window.LengthMs,
+                window.WeaveSlotsEstimate,
                 [.. window.Rows.Select(ToReportRow)]));
         }
 
@@ -306,6 +307,7 @@ internal static class InventoryCommand
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"  window {window.Index} [{window.StartMs},{window.EndMs}) lengthMs={window.LengthMs} "
+                + $"weaveSlotsEstimate={window.WeaveSlotsEstimate} "
                 + $"heartbreakShots={heartbreak?.UsedInside ?? 0}"));
             foreach (var row in window.Resources)
             {

@@ -66,6 +66,11 @@ public class WindowInventoryGapTests
         Assert.True(row.BankableRaw > row.BankableCharges);
         Assert.Equal(0, row.PhaseShiftable);
         Assert.True(row.Actionable);
+
+        // 这条真实账本路径上，窗长 20 秒、窗内一格没花：格数不是瓶颈，可兑现等于毛额。
+        Assert.True(row.WeaveSlotsEstimate > 0);
+        Assert.True(row.SpareWeaveSlots > 0);
+        Assert.Equal(row.GrossPotencyAtStake!.Value, row.DeliverablePotencyAtStake!.Value, 3);
     }
 
     [Fact]
@@ -312,6 +317,99 @@ public class WindowInventoryGapTests
     }
 
     [Fact]
+    public void Gap_Deliverable_IsCappedByTheSlotsTheWindowCanSpareForTheBankedCharges()
+    {
+        // 窗内只剩一格、可无损扣住三层：可兑现因此是 1 × pot × (f − 1)，
+        // 而毛额仍按三层算（3 × pot × (f − 1)）。
+        var row = PricedRow(bankable: 3, spareWeaveSlots: 1, potency: 180f, factor: 1.2f);
+
+        Assert.Equal(180f * 0.2f, row.DeliverablePotencyAtStake!.Value, 3);
+        Assert.Equal(3f * 180f * 0.2f, row.GrossPotencyAtStake!.Value, 3);
+        Assert.True(row.DeliverablePotencyAtStake < row.GrossPotencyAtStake);
+    }
+
+    [Fact]
+    public void Gap_Deliverable_EqualsGrossWhenTheWindowCanFitEveryBankedCharge()
+    {
+        // 窗内还剩 6 格、可无损扣住 2 层：格数不是瓶颈，可兑现就是毛额。
+        var row = PricedRow(bankable: 2, spareWeaveSlots: 6, potency: 180f, factor: 1.25f);
+
+        Assert.Equal(2f * 180f * 0.25f, row.DeliverablePotencyAtStake!.Value, 3);
+        Assert.Equal(row.GrossPotencyAtStake!.Value, row.DeliverablePotencyAtStake.Value, 3);
+    }
+
+    [Fact]
+    public void Gap_Deliverable_IsZeroWhenEverySlotInsideTheWindowIsAlreadySpent()
+    {
+        // 窗内已经花掉的格数把余格吃满：可兑现是 0（真实读数：这一窗一格也腾不出来），不是 null。
+        var row = PricedRow(bankable: 3, spareWeaveSlots: 0, potency: 180f, factor: 1.2f);
+
+        Assert.Equal(0f, row.DeliverablePotencyAtStake!.Value, 3);
+        Assert.True(row.GrossPotencyAtStake > 0f);
+    }
+
+    [Fact]
+    public void Gap_OtherOgcdsInsideTheSameWindow_ShrinkTheSpareSlotsAndTheDeliverable()
+    {
+        // 同一窗里的其它 oGCD 也在抢格：20 秒窗 16 格 − 4 件排班 = 12 格，再打 10 发九天连箭，
+        // spare 只剩 2；可无损扣住 3 层却只腾得出 2 格，可兑现因此是毛额的 2/3。
+        // 这一条走 `GapQueue.Build` 的真实构造路径（账本 → 行），不是手搓 GapRow——
+        // 手搓行的字段可以自洽，这条要钉的是"施放序列真的被数进了占用"。
+        var row = GapOf(
+            Ledger(
+                secondWindowStartMs: 41_000,
+                heartbreakTimeline: [(0, 1), (21_000, 1), (41_000, 0)],
+                casts:
+                [
+                    (25_000, HeartbreakCast), (30_000, HeartbreakCast), (34_000, HeartbreakCast),
+                    (42_000, EmpyrealCast), (43_000, EmpyrealCast), (44_000, EmpyrealCast),
+                    (45_000, EmpyrealCast), (46_000, EmpyrealCast), (47_000, EmpyrealCast),
+                    (48_000, EmpyrealCast), (49_000, EmpyrealCast), (50_000, EmpyrealCast),
+                    (51_000, EmpyrealCast),
+                ]),
+            "heartbreak-shot",
+            windowIndex: 1,
+            scenario: "crowded");
+
+        Assert.Equal(3, row.BankableCharges);
+        Assert.Equal(12, row.WeaveSlotsEstimate);
+        Assert.Equal(10, row.OtherOgcdUsesInside);
+        Assert.Equal(2, row.SpareWeaveSlots);
+        Assert.True(row.DeliverablePotencyAtStake < row.GrossPotencyAtStake);
+        Assert.Equal(row.GrossPotencyAtStake!.Value * 2f / 3f, row.DeliverablePotencyAtStake!.Value, 3);
+
+        // 同一条账、只是窗里没打其它 oGCD：spare 12 够用，可兑现回到毛额；排序把它排前面。
+        var roomy = GapOf(
+            Ledger(
+                secondWindowStartMs: 41_000,
+                heartbreakTimeline: [(0, 1), (21_000, 1), (41_000, 0)],
+                casts: [(25_000, HeartbreakCast), (30_000, HeartbreakCast), (34_000, HeartbreakCast)]),
+            "heartbreak-shot",
+            windowIndex: 1,
+            scenario: "roomy");
+
+        Assert.Equal(row.GrossPotencyAtStake!.Value, roomy.DeliverablePotencyAtStake!.Value, 3);
+
+        var sorted = GapQueue.Sort([row, roomy]);
+        Assert.Equal(["roomy", "crowded"], sorted.Select(sortedRow => sortedRow.Scenario));
+    }
+
+    [Fact]
+    public void Gap_Sort_RanksByWhatTheWindowCanDeliverNotByTheGrossGap()
+    {
+        // 毛额大的行可能一格都腾不出来：主键必须是可兑现，否则队列会把打不出去的行排到队头。
+        var rows = new[]
+        {
+            Row("alpha", gross: 100f, deliverable: 1f),
+            Row("beta", gross: 10f, deliverable: 9f),
+        };
+
+        var sorted = GapQueue.Sort(rows);
+
+        Assert.Equal(["beta", "alpha"], sorted.Select(row => row.Resource));
+    }
+
+    [Fact]
     public void Gap_Sort_PutsTheLargestStakeFirstAndNullsLast()
     {
         var rows = new[]
@@ -341,10 +439,10 @@ public class WindowInventoryGapTests
         // 主键同分（这里全是 null）时只按资源字典序决定，负值大小不参与排序。
         var rows = new[]
         {
-            Row("heartbreak-shot", stake: null, phaseShiftStake: -900f, windowIndex: 0),
-            Row("sidewinder", stake: null, phaseShiftStake: -1f, windowIndex: 1),
-            Row("empyreal-arrow", stake: null, phaseShiftStake: -500f, windowIndex: 2),
-            Row("pitch-perfect", stake: null, phaseShiftStake: null, windowIndex: 3),
+            Row("heartbreak-shot", gross: null, phaseShiftStake: -900f, windowIndex: 0),
+            Row("sidewinder", gross: null, phaseShiftStake: -1f, windowIndex: 1),
+            Row("empyreal-arrow", gross: null, phaseShiftStake: -500f, windowIndex: 2),
+            Row("pitch-perfect", gross: null, phaseShiftStake: null, windowIndex: 3),
         };
 
         var sorted = GapQueue.Sort(rows);
@@ -439,17 +537,22 @@ public class WindowInventoryGapTests
     }
 
     // 一行：定位在一个集/场景的第 windowIndex 个窗上。计数与证据分开给：`bankable` 截到缺口，
-    // `bankableRaw` 是逐发数出来的原值。
+    // `bankableRaw` 是逐发数出来的原值。可兑现那一列不传时等于毛额（窗内格数够用的构造）。
     private static GapRow Row(
         string resource,
-        float? stake,
+        float? gross,
         int windowIndex = 0,
         string scenario = "free",
         float? phaseShiftStake = null,
         long bankable = 0,
         long bankableRaw = 0,
         long phaseShiftable = 0,
-        long phaseShiftRaw = 0) =>
+        long phaseShiftRaw = 0,
+        float? deliverable = null,
+        int weaveSlotsEstimate = 2,
+        int spareWeaveSlots = 2,
+        long otherOgcdUsesInside = 0,
+        long usedInside = 0) =>
         new(
             "selection",
             "episode",
@@ -458,11 +561,14 @@ public class WindowInventoryGapTests
             windowIndex,
             0,
             1_000,
+            weaveSlotsEstimate,
             0,
             3,
             3,
             0,
-            0,
+            usedInside,
+            otherOgcdUsesInside,
+            spareWeaveSlots,
             "headroom",
             45_000,
             10_000,
@@ -474,12 +580,28 @@ public class WindowInventoryGapTests
             "hand-made row",
             null,
             null,
-            stake,
+            gross,
+            deliverable ?? gross,
             phaseShiftStake);
 
+    // 一行可算威力的缺口行：毛额按 `bankable × pot × (f − 1)`、可兑现按 `min(bankable, spare) × pot × (f − 1)`，
+    // 两列都在测试里按字面算式手算——期望值不从产品函数反推，否则算式写错了测试会跟着一起错。
+    private static GapRow PricedRow(long bankable, int spareWeaveSlots, float potency, float factor)
+    {
+        var gross = bankable * potency * (factor - 1f);
+        var deliverable = Math.Min(bankable, Math.Max(0, spareWeaveSlots)) * potency * (factor - 1f);
+        return Row(
+            "heartbreak-shot",
+            gross,
+            bankable: bankable,
+            bankableRaw: bankable,
+            deliverable: deliverable,
+            spareWeaveSlots: spareWeaveSlots);
+    }
+
     private static string Describe(GapRow row) =>
-        $"{row.Set}|{row.Scenario}|{row.Resource}|{row.WindowIndex}|{row.PotencyAtStake}|"
-        + $"{row.PhaseShiftNetPotencyAtStake}";
+        $"{row.Set}|{row.Scenario}|{row.Resource}|{row.WindowIndex}|{row.GrossPotencyAtStake}|"
+        + $"{row.DeliverablePotencyAtStake}|{row.PhaseShiftNetPotencyAtStake}";
 
     // 手写账本行：断言的是 `GapWhy` 的分支，不经过账本算术。
     private static InventoryResourceRow ResourceRow(InventoryRowKind kind, bool inconsistent = false) =>
@@ -500,9 +622,10 @@ public class WindowInventoryGapTests
             null);
 
     // 挑出某个窗里的某一行。
-    private static GapRow GapOf(WindowInventoryLedger ledger, string key, int windowIndex)
+    private static GapRow GapOf(
+        WindowInventoryLedger ledger, string key, int windowIndex, string scenario = "hand-made")
     {
-        var rows = GapQueue.Build("selection", "episode", "hand-made", ledger);
+        var rows = GapQueue.Build("selection", "episode", scenario, ledger);
         return Assert.Single(rows, row => row.Resource == key && row.WindowIndex == windowIndex);
     }
 

@@ -22,7 +22,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <b>囊括不到的东西写在明面上</b>：队友侧支援窗（<c>SimulatedPartySpec</c> 的 ×1.15）、
 /// 爆发药 ×1.10 都不在这里——前者不是本职业施放的状态、后者是道具且不在事实表里
 /// （<see cref="BardDamageModifiers.Potion"/> 的注释已经写明这条差）。所以这个倍率是**下界**，
-/// 折算出来的 <see cref="GapRow.PotencyAtStake"/> 也是下界。
+/// 折算出来的 <see cref="GapRow.GrossPotencyAtStake"/> 也是下界（可兑现那一列在它之下再按窗内格数截断）。
 /// </para>
 /// </summary>
 internal static class GapWindowMultiplier

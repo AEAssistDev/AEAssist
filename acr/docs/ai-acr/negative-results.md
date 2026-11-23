@@ -898,11 +898,24 @@ free 阶段窗头在 `[5000,25000) [125000,145000) …`，段尾 `120000`。逐�
 2. **窗内可花容量**：推导默认「攒下的层都能在窗内打出去」。实际一窗的织入格有限（`MaxWeavesPerCycle=2`、`RemainingWeaveCapacity`、`MinWeaveSlotsToYield` 让位），花不掉的层在满池状态下冻结复唱。判据现在拿不到「一窗能塞几发」这个当帧读数（`WeaveCapacityFact` 只有本 GCD 周期剩几个织入位），要算只能从事实推，那会造第二份与解析层长期分叉的算术。
 3. **满池冻结复唱**：`c == cap` 时扣住会白丢一层。判据只用 `c < cap` 排除了决策时刻满池这一档，但挡不住「扣到满池再继续扣」。
 
+**2026-11-24 补记：账本扣掉「其它 oGCD 的占用」之后，容量在已测的窗里仍不是绑定项——但那不是普遍结论。** 先把上一版补记的三处读数错误改掉：
+
+- 那 **560 行全部是 reference**（20 副本 × 4 窗 × 7 行）；selection 当时没有按新 schema 重跑过（旧报告里没有这个字段）。补跑之后 selection 是 70 行（10 个窗 × 7 行：free/banned/dot-locked 各 2 窗、lindwurm 4 窗；burst-locked 没有团辅窗）。
+- 「其它 oGCD 在窗内的占用」上一版根本没扣，所以「最小余格 `14−4=10`」也是错的。按现在的口径（`spareWeaveSlots = weaveSlotsEstimate − 窗内排班之外的 oGCD 施放数`，本行自己的消费算在里面），`reference#1` 窗 0 是 18 格网格 − 4 件排班 = 14，再 − 4 发碎心箭 − 6 发其它 oGCD = **4**；80 个 reference 窗的 spare 落在 **4–9（中位 6）**，selection 的 10 个窗是 6–10（中位 8）。上一版写的「1、80 窗 1–3」在现在的口径下复现不出来。
+- 格数开始卡人的条件带上三项占用是 `bankable + usedInside + otherOgcdUsesInside > weaveSlotsEstimate`；即使把其它 oGCD 记成 0，`bankable=3, usedInside=2` 也要窗长 **< 12.5 秒**（`⌊L/2500⌋ ≤ 4`）才 bind，不是 11.25 秒。真实窗是 22–26 秒。
+
+两集重跑：reference 560 行，`grossPotencyAtStake` 合计 **4139.10**、`deliverable` 合计 **4139.10**，**差异行数 0**；selection 70 行，**512.46 / 512.46**，差异 0。最大 `bankable` 是 2（reference）/ 3（selection），最大 `usedInside=4`，最大 `otherOgcdUsesInside=10`，最小 spare 4 —— 已有行里没有一行被容量截断。
+
+所以能说的只是：**在这 80 个 reference 窗（加上补跑的 10 个 selection 窗）里、按这个偏松的估计，容量不是绑定项；S9 的 `ai-run` 跑道没有按这个口径重跑过**。余量也只有 2–3 格（reference 是 spare 最小 4 对 bankable 最大 2，selection 是 6 对 3），bankable 再大一两层、或窗里多两发 oGCD 就会开始截断。上一版「第 2 条已被实测证伪」说得太满：它只是「不是已测窗里的主因」。
+
+第 3 条（**满池冻结复唱**）仍是**未决项**：这一轮没有任何读数能排除它——两集都没有出现过 bankable 把 spare 吃满的行，`c == cap` 时继续扣住是否会冻结复唱，仍然没有被观测到。
+
+
 ### 为什么不再修
 
 - 理论上限本来就低：lindwurm 四个窗、每窗最多 3 层、`(m−1)≈0.22` ⇒ 约 **+0.2%~0.5%**，已在三集 20 副本配对的中位半宽（0.38%~1.66%）之内或附近。
 - 实测是 **−0.24%（selection 合计）/ −0.77%（ai-run free）**，净损失约为理论上限的两倍。
-- 唯一能同时堵住根因一与根因二的形态是「一个窗间最多只扣 1 层」：需要跨决策状态，收益 `1×180×0.219 ≈ 39 威力/窗 ≈ +0.04%`，**远低于噪声底**，做对了也测不出来。
+- 唯一能堵住根因一（扣住不设上限）的形态是「一个窗间最多只扣 1 层」：需要跨决策状态，收益 `1×180×0.219 ≈ 39 威力/窗 ≈ +0.04%`，**远低于噪声底**，做对了也测不出来。
 
 ### 保留下来的是什么
 
@@ -910,6 +923,7 @@ free 阶段窗头在 `[5000,25000) [125000,145000) …`，段尾 `120000`。逐�
 
 - `analyze inventory`（`Analysis/Inventory/`）：逐窗、逐资源给出「到手几层 / 上限 / 缺口 / 缺口归因（复唱约束 vs 选择）」，五场锚 `free 20/5 3,2 · burst-locked 20/0 · dot-locked 20/5 3,2 · banned 19/6 4,2 · lindwurm 49/8 3,2,1,2`。
 - `analyze gaps`：把缺口按「还能不能无损攒」排成队列，`actionable` 列（真无损）与相位搬移列分开、后者净额为负且已从排序次键摘掉。
+- 账本已把这一列拆成 `grossPotencyAtStake`（毛额：假设攒下的层都能在窗内花掉）与 `deliverablePotencyAtStake`（在这个估计下窗内腾得出的格能兑现的威力），队列按后者排序；每行还留下 `weaveSlotsEstimate`、`otherOgcdUsesInside`、`spareWeaveSlots` 三个中间量，好让下一个人一眼看出「腾不出来的格」是排班占的、还是同窗别家 oGCD 占的——避免再把毛额当收益。
 
 它们回答的是「哪个技能在哪个窗口缺几层、为什么缺」，**不回答「照做就能涨」**——后者已被本节判负。
 
@@ -917,6 +931,6 @@ free 阶段窗头在 `[5000,25000) [125000,145000) …`，段尾 `120000`。逐�
 
 - 证据文件在仓库外：`G:\Work\AEAssist4-diag\stage4b-evidence\`（`r0.txt`…`r5.txt` 逐组 eval 全文、`diag-calls-airun.log` 1800 条判定、`diag-calls-eval.log` 1034 条、`diag-dirty4.log`/`diag-clean4.log`、`dirty-run4.txt`/`clean-run4.txt`）。
 - **教训一**：判「机制在某条尺子上不生效」必须看那条尺子实际走哪条执行路径。`eval --suite=selection` 走 `BardPolicy.Create()`→`BardResolver`（锚第一拍），`eval scenario`/重放走 `RoutineHost`（不锚），两者对同一个 `MsToBurstHead` 的读数完全不同。我按后者推前者，错了一整轮。
-- **教训二**：`potencyAtStake` 这类「窗口库存」指标是**毛额**。它算的是「这一发吃到的倍率差」，不算「扣住之后它还能不能花出去」。把它当收益读，就会把净亏的方案当成赚钱的方案。任何以它为收益的方案必须先有一份「花得掉」的证据。
+- **教训二**：`grossPotencyAtStake` 这类「窗口库存」毛额指标算的是「这一发吃到的倍率差」，不算「扣住之后它还能不能花出去」。把它当收益读，就会把净亏的方案当成赚钱的方案。任何以它为收益的方案必须先有一份「花得掉」的证据——账本里的 `deliverablePotencyAtStake` 就是那份证据的估计（见上文补记：它在这两批窗里没有截断任何一行，所以还不是）。
 - **教训三**：`--ai-run` 的分阶段边界会重置资源池，所以「段尾扣住、窗口在段外」在那条尺子上会被放大成整段丢发。判机制好坏要同时看连续 episode（`eval --suite=selection`，150s 单场不断）与分段跑道，不能只看一处。
 

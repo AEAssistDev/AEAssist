@@ -142,6 +142,23 @@ public sealed class BardScheduler
     /// </summary>
     public const long WeaveLockBudgetMs = 600;
 
+    /// <summary>
+    /// 一个 GCD 槽里最多几发 oGCD（两发）：**宿主执行面的策略默认值**（`ExecutionHostState.MaxWeaves`，
+    /// 宿主配置允许三插时才放到三），不是 FFXIV 规则。
+    ///
+    /// <para>
+    /// 物理上两发动画锁只占 2 × 600 ms，2.5 秒的槽还剩 1.3 秒；把上限压在二的是宿主的插槽策略
+    /// （`CombatScheduler.CalculateWindow` 的 <c>policyMaximum</c>）。所以它归入口包执行层，
+    /// 与 <see cref="WeaveLockBudgetMs"/> 同处，不放进 `BardJobFacts`——那里的成员全是
+    /// <c>= GeneratedFacts.X</c> 的职业事实。
+    /// </para>
+    /// <para>
+    /// <c>const</c> 跨程序集是编译期内联：使用方会把值烘进自己的程序集。改这里并只重编入口包，
+    /// 训练器（另一个程序集）里的旧值不会跟着变，必须连带重编。
+    /// </para>
+    /// </summary>
+    public const int MaxOgcdsPerGcdSlot = 2;
+
     /// <summary>当前排班表（诊断与测试读；生产只经构造函数与 <see cref="Replace"/> 改）。</summary>
     public SchedulePlan Plan => _plan;
 

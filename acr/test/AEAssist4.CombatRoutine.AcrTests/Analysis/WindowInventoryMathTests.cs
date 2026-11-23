@@ -328,6 +328,25 @@ public class WindowInventoryMathTests
     }
 
     [Fact]
+    public void Ledger_WeaveSlotsEstimate_GrowsWithTheWindowAndNeverGoesNegative()
+    {
+        // 20 秒窗与 40 秒窗（两段猛者首尾相接、合并成一个窗）：窗越长装得下的 GCD 槽越多，
+        // 可织入格估计就该越大；两段都要扣掉窗头排班那几件，所以都不是"槽数 × 2"本身。
+        var shortSamples = new[] { Sample(0, heartbreak: 0), Sample(20_000, heartbreak: 0) };
+        var shortCasts = new (long AtMs, uint GameId)[] { (0, RagingStrikesCast) };
+        var longSamples = new[] { Sample(0, heartbreak: 0), Sample(40_000, heartbreak: 0) };
+        var longCasts = new (long AtMs, uint GameId)[] { (0, RagingStrikesCast), (20_000, RagingStrikesCast) };
+
+        var shortBound = Assert.Single(WindowInventoryLedger.From(shortSamples, shortCasts, 60_000).Windows)
+            .WeaveSlotsEstimate;
+        var longBound = Assert.Single(WindowInventoryLedger.From(longSamples, longCasts, 60_000).Windows)
+            .WeaveSlotsEstimate;
+
+        Assert.True(shortBound > 0);
+        Assert.True(longBound > shortBound);
+    }
+
+    [Fact]
     public void Ledger_WithoutAnyPartyBuffCast_IsReadableWithNoWindows()
     {
         // 一场没有任何团辅的战斗（burst-locked 那种局面）：窗表为空，但账是"读得出来"的空账，

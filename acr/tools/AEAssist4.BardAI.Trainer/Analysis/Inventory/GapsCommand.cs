@@ -34,6 +34,12 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// 每行都带 <c>probe=</c> 与 <c>set=</c>；窗口起点与施放时刻来源不同，读数不能并排当同一件事。
 /// </para>
 /// <para>
+/// <b>毛额与可兑现是两列</b>：<see cref="GapRow.GrossPotencyAtStake"/> 假设攒下的层都能在窗内花掉，
+/// 只表示倍率差；<see cref="GapRow.DeliverablePotencyAtStake"/> 再被这一窗实际腾得出的格数卡一次
+/// （<c>min(bankableCharges, spareWeaveSlots)</c>，其中 spare 已扣掉窗内排班之外的 oGCD 占用）。
+/// <b>队列按后者排序</b>——格数不够时毛额会把打不出去的行排到队头。
+/// </para>
+/// <para>
 /// 用法：<c>analyze gaps --allow-research [--sets=selection|reference,...] [--copies=N]
 /// [--step-ms=N] [--out=path]</c>。退出码：参数错 / 数据缺失 / 读不出来 → 2；跑通 → 0。
 /// </para>
@@ -179,7 +185,8 @@ internal static class GapsCommand
 
         var queue = GapQueue.Sort(rows);
         var actionable = GapQueue.CountActionable(queue);
-        var potential = GapQueue.SumPotencyAtStake(queue);
+        var gross = GapQueue.SumGrossPotencyAtStake(queue);
+        var deliverable = GapQueue.SumDeliverablePotencyAtStake(queue);
         var phaseShiftNet = GapQueue.SumPhaseShiftNetPotencyAtStake(queue);
 
         Console.WriteLine(string.Create(
@@ -205,8 +212,18 @@ internal static class GapsCommand
             + "cast and only pays off when the multiplier difference outweighs it (f >= 2). It does not "
             + "participate in the sort.");
         Console.WriteLine(
-            "note the queue states facts and arithmetic only: it does not say which row should change, and "
-            + "potencyAtStake covers only the windows whose multiplier could be read (null otherwise, never guessed).");
+            "note the queue states facts and arithmetic only: it does not say which row should change. "
+            + "grossPotencyAtStake assumes every banked charge is spent inside the window and states only the "
+            + "multiplier difference. deliverablePotencyAtStake is what the window can actually fit: "
+            + "min(bankableCharges, spareWeaveSlots). spareWeaveSlots = max(0, weaveSlotsEstimate - unplanned "
+            + "ogcd casts inside the window), where weaveSlotsEstimate = floor(lengthMs / gcdSlotMs) * "
+            + "maxOgcdsPerGcdSlot minus the burst-head oGCDs the schedule places inside the window. That estimate "
+            + "is NEITHER a strict upper nor a strict lower bound: floor drops the incomplete tail slot (too "
+            + "small), the real GCD grid is anchored at the burst anchor rather than the window head (too large), "
+            + "and other oGCDs inside the window were not deducted (too large). otherOgcdUsesInside deducts the "
+            + "last one per row; it counts every non-scheduled oGCD cast (from the world action table's kind, not "
+            + "an id list) except this row's own consumers. The queue is sorted by the deliverable column. Both "
+            + "columns are null when the multiplier could not be read (never guessed).");
 
         foreach (var count in counts)
         {
@@ -220,16 +237,19 @@ internal static class GapsCommand
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"queue rows={queue.Count} actionable={actionable} "
-            + $"potencyAtStake={FormatPotency(potential)} "
+            + $"grossPotencyAtStake={FormatPotency(gross)} "
+            + $"deliverablePotencyAtStake={FormatPotency(deliverable)} "
             + $"phaseShiftNetPotencyAtStake={FormatPotency(phaseShiftNet)} "
-            + $"rowsWithPotency={CountWithPotency(queue)} "
+            + $"rowsWithGross={CountWithGross(queue)} "
+            + $"rowsWhereDeliverableDiffers={CountWhereDeliverableDiffers(queue)} "
             + $"rowsWithPhaseShift={CountWithPhaseShift(queue)}"));
         PrintResourceBreakdown(queue);
+        PrintSpareDistribution(queue);
 
         var shown = Math.Min(queue.Count, DefaultConsoleRows);
         var orderNote =
-            "potencyAtStake desc, null last; ties by resource, set, scenario, window "
-            + "(the phase-shift net column is negative and does not participate)";
+            "deliverablePotencyAtStake desc, null last; ties by resource, set, scenario, window "
+            + "(gross is shown but not sorted on; the phase-shift net column is negative and does not participate)";
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"queue top {shown} of {queue.Count} ({orderNote}):"));
@@ -246,42 +266,87 @@ internal static class GapsCommand
         return 0;
     }
 
-    // 按资源汇总：队列里哪几类资源在撑行数、有多少行真的可咎责、两列各值多少威力。
+    // 按资源汇总：队列里哪几类资源在撑行数、有多少行真的可咎责、三列各值多少威力（毛额 / 可兑现 / 相位净额）。
     private static void PrintResourceBreakdown(IReadOnlyList<GapRow> rows)
     {
-        SortedDictionary<string, (int Rows, int Actionable, float Potency, float PhaseShiftNetPotency)> byResource =
-            new(StringComparer.Ordinal);
+        SortedDictionary<string, (int Rows, int Actionable, float Gross, float Deliverable, float PhaseShiftNet)>
+            byResource = new(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             byResource.TryGetValue(row.Resource, out var bucket);
             byResource[row.Resource] = (
                 bucket.Rows + 1,
                 bucket.Actionable + (row.Actionable ? 1 : 0),
-                bucket.Potency + (row.PotencyAtStake ?? 0f),
-                bucket.PhaseShiftNetPotency + (row.PhaseShiftNetPotencyAtStake ?? 0f));
+                bucket.Gross + (row.GrossPotencyAtStake ?? 0f),
+                bucket.Deliverable + (row.DeliverablePotencyAtStake ?? 0f),
+                bucket.PhaseShiftNet + (row.PhaseShiftNetPotencyAtStake ?? 0f));
         }
 
         foreach (var pair in byResource)
         {
-            var potency = pair.Value.Potency.ToString("0.###", CultureInfo.InvariantCulture);
-            var phaseShiftPotency = pair.Value.PhaseShiftNetPotency.ToString("0.###", CultureInfo.InvariantCulture);
+            var gross = pair.Value.Gross.ToString("0.###", CultureInfo.InvariantCulture);
+            var deliverable = pair.Value.Deliverable.ToString("0.###", CultureInfo.InvariantCulture);
+            var phaseShiftPotency = pair.Value.PhaseShiftNet.ToString("0.###", CultureInfo.InvariantCulture);
             Console.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"  resource {pair.Key,-20} rows={pair.Value.Rows,4} actionable={pair.Value.Actionable,4} "
-                + $"potencyAtStake={potency} phaseShiftNetPotencyAtStake={phaseShiftPotency}"));
+                + $"grossPotencyAtStake={gross} deliverablePotencyAtStake={deliverable} "
+                + $"phaseShiftNetPotencyAtStake={phaseShiftPotency}"));
         }
     }
 
-    private static int CountWithPotency(IReadOnlyList<GapRow> rows)
+    private static int CountWithGross(IReadOnlyList<GapRow> rows)
     {
         var count = 0;
         foreach (var row in rows)
         {
-            if (row.PotencyAtStake is not null)
+            if (row.GrossPotencyAtStake is not null)
                 count++;
         }
 
         return count;
+    }
+
+    // 可兑现与毛额不同的行数：格数没卡住时两列逐位相同，这个数就是"容量真的在说话"的规模。
+    private static int CountWhereDeliverableDiffers(IReadOnlyList<GapRow> rows)
+    {
+        var count = 0;
+        foreach (var row in rows)
+        {
+            if (row.GrossPotencyAtStake is { } gross && row.DeliverablePotencyAtStake is { } deliverable
+                && gross != deliverable)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    // 每窗的余格：占用是按窗数的（排班之外的 oGCD 施放总数），同一窗里各行的 SpareWeaveSlots 相同。
+    // 报最小/中位/最大，是为了让"容量到底卡不卡"能一眼看出来，而不是只留在 JSON 里。
+    private static void PrintSpareDistribution(IReadOnlyList<GapRow> rows)
+    {
+        HashSet<(string Set, string Scenario, int Window)> seen = [];
+        List<int> spares = [];
+        foreach (var row in rows)
+        {
+            if (!seen.Add((row.Set, row.Scenario, row.WindowIndex)))
+                continue;
+
+            spares.Add(row.SpareWeaveSlots);
+        }
+
+        if (spares.Count == 0)
+            return;
+
+        spares.Sort();
+        var median = spares.Count % 2 == 1
+            ? spares[spares.Count / 2]
+            : (spares[(spares.Count / 2) - 1] + spares[spares.Count / 2]) / 2d;
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"spareWeaveSlots windows={spares.Count} min={spares[0]} median={median:0.###} max={spares[^1]}"));
     }
 
     private static int CountWithPhaseShift(IReadOnlyList<GapRow> rows)
@@ -302,12 +367,15 @@ internal static class GapsCommand
             CultureInfo.InvariantCulture,
             $"  #{rank,3} {row.Resource,-20} set={row.Set} scenario={row.Scenario} window={row.WindowIndex} "
             + $"startMs={row.WindowStartMs} lengthMs={row.WindowLengthMs} "
+            + $"weaveSlotsEstimate={row.WeaveSlotsEstimate} "
             + $"arrived={row.Arrived} cap={row.Cap} headroom={FormatNullable(row.Headroom)} "
-            + $"spentOutside={row.SpentOutside} usedInside={row.UsedInside} kind={row.Kind} "
+            + $"spentOutside={row.SpentOutside} usedInside={row.UsedInside} "
+            + $"otherOgcdUsesInside={row.OtherOgcdUsesInside} spareWeaveSlots={row.SpareWeaveSlots} kind={row.Kind} "
             + $"chargeZoneMs={FormatNullable(row.ChargeZoneMs)} windowLeadMs={row.WindowLeadMs} "
             + $"bankable={row.BankableCharges} bankableRaw={row.BankableRaw} "
             + $"phaseShiftable={row.PhaseShiftable} phaseShiftRaw={row.PhaseShiftRaw} actionable={row.Actionable} "
-            + $"potencyAtStake={FormatPotency(row.PotencyAtStake)} "
+            + $"grossPotencyAtStake={FormatPotency(row.GrossPotencyAtStake)} "
+            + $"deliverablePotencyAtStake={FormatPotency(row.DeliverablePotencyAtStake)} "
             + $"phaseShiftNetPotencyAtStake={FormatPotency(row.PhaseShiftNetPotencyAtStake)}"));
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,

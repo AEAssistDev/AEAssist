@@ -73,8 +73,9 @@ public readonly record struct BardResolverConfig
 /// </summary>
 public sealed class BardResolver
 {
-    // 一个 GCD 格里至多两发。
-    private const int MaxWeavesPerCycle = 2;
+    // 一个 GCD 格里至多两发。读入口包执行层的 `BardScheduler.MaxOgcdsPerGcdSlot`（宿主插槽策略的默认值，
+    // 不是 FFXIV 规则），不在这里再抄一遍：诊断侧的窗口库存账也读同一个常量，两处各写一份就会长期分叉。
+    private const int MaxWeavesPerCycle = BardScheduler.MaxOgcdsPerGcdSlot;
 
     // 宿主没报 GCD 总时长时的兜底（毫秒）。只用在插槽预算窗的翻页判断上，不参与任何威胁/时间轴计算。
     private const long DefaultGcdMs = 2_500;

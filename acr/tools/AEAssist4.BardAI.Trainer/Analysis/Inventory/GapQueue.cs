@@ -12,6 +12,14 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// 再由这些判 <see cref="GapRow.Actionable"/>；威力折算只在能算的时候算。
 /// </para>
 /// <para>
+/// <b>毛额与可兑现分开</b>：<see cref="GapRow.GrossPotencyAtStake"/> 假设攒下的层都能在窗内花掉，
+/// 只表示倍率差。账本给出每窗的织入格**估计**（<see cref="InventoryWindow.WeaveSlotsEstimate"/>），
+/// 再扣掉窗内排班之外的 oGCD 实际占用（本行自己的与别的资源的，见
+/// <see cref="InventoryWeaveOccupancy"/>）之后剩几格，才决定这些层里真正能打出去几发——
+/// <see cref="GapRow.DeliverablePotencyAtStake"/> 就是"能无损攒的层数"与"窗内腾得出的格数"的较小者
+/// 折算的威力。**队列按它排序**：格数不够时毛额会系统性多报，按毛额排就会把打不出去的行排到队头。
+/// </para>
+/// <para>
 /// <b>为什么按发判而不按区判</b>：多充能池的复唱计时器持续在跑、到 <c>cap</c> 封顶，所以
 /// "扣住这一发会不会溢出"取决于<b>那一发被消费时的层数</b> <c>c</c>——可无损扣住当且仅当
 /// <c>c &lt; cap</c> 且 <c>W − 该发时刻 ≤ (cap − c) × per</c>。<c>c = 0</c> 时区宽才是
@@ -112,9 +120,13 @@ internal static class GapQueue
     }
 
     /// <summary>
-    /// 排序：<see cref="GapRow.PotencyAtStake"/> 降序、null 最后，然后按资源字典序，
+    /// 排序：<see cref="GapRow.DeliverablePotencyAtStake"/> 降序、null 最后，然后按资源字典序，
     /// 再按集 / 场景 / 窗序号——同一输入因此逐位可复现，不依赖插入顺序。
     ///
+    /// <para>
+    /// 主键取**可兑现**而不是毛额：毛额假设攒下的层都能在窗内花掉，一窗的织入格不够时它会把
+    /// 打不出去的行排到队头；可兑现已经把窗内腾得出的格数扣进去了。
+    /// </para>
     /// <para>
     /// 相位搬移那一列<b>不参与排序</b>：它恒为负（扣住会少打一发），拿它当次键等于把
     /// "亏得最多的行"排到前面。它只随行展示，读者自己按需过滤。
@@ -144,15 +156,58 @@ internal static class GapQueue
         return count;
     }
 
-    /// <summary>可算的那部分威力合计（null 不参与；一行都算不出时返回 null）。</summary>
-    public static float? SumPotencyAtStake(IEnumerable<GapRow> rows)
+    /// <summary>
+    /// 可兑现威力：`min(BankableCharges, max(0, SpareWeaveSlots)) × PotencyPerCast × (WindowMultiplier − 1)`。
+    ///
+    /// <para>
+    /// 毛额（<see cref="GapRow.GrossPotencyAtStake"/>）假设攒下的层都能在窗内花掉；这里再被"这一窗
+    /// 腾得出的格数"卡一次：可无损扣住的层数与窗内剩下的织入格取小。格数不够时它严格小于毛额；
+    /// 等于 0 是真实读数（这一窗一格也腾不出来），不是"算不出"。
+    /// </para>
+    /// <para>
+    /// 格数是**估计**（见 <see cref="InventoryWeaveCapacity"/>），既不是严格上界也不是严格下界；
+    /// 它只用来排序，不能当收益读。
+    /// </para>
+    /// </summary>
+    public static float? DeliverablePotencyAtStakeOf(
+        long bankableCharges,
+        int spareWeaveSlots,
+        float potencyPerCast,
+        float windowMultiplier)
+    {
+        if (bankableCharges <= 0)
+            return null;
+
+        var deliverableCharges = Math.Min(bankableCharges, Math.Max(0, spareWeaveSlots));
+        return deliverableCharges * potencyPerCast * (windowMultiplier - 1f);
+    }
+
+    /// <summary>毛额合计（null 不参与；一行都算不出时返回 null）。</summary>
+    public static float? SumGrossPotencyAtStake(IEnumerable<GapRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
 
         float? total = null;
         foreach (var row in rows)
         {
-            if (row.PotencyAtStake is not { } value)
+            if (row.GrossPotencyAtStake is not { } value)
+                continue;
+
+            total = (total ?? 0f) + value;
+        }
+
+        return total;
+    }
+
+    /// <summary>可兑现合计（与 <see cref="SumGrossPotencyAtStake"/> 同样的 null 规则）。</summary>
+    public static float? SumDeliverablePotencyAtStake(IEnumerable<GapRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        float? total = null;
+        foreach (var row in rows)
+        {
+            if (row.DeliverablePotencyAtStake is not { } value)
                 continue;
 
             total = (total ?? 0f) + value;
@@ -162,7 +217,7 @@ internal static class GapQueue
     }
 
     /// <summary>
-    /// 相位搬移那一列的净额合计（与 <see cref="SumPotencyAtStake"/> 同样的 null 规则）。
+    /// 相位搬移那一列的净额合计（与 <see cref="SumGrossPotencyAtStake"/> 同样的 null 规则）。
     /// 恒为负：它是"把这些发全扣住会少打多少"，不是上行空间。
     /// </summary>
     public static float? SumPhaseShiftNetPotencyAtStake(IEnumerable<GapRow> rows)
@@ -210,13 +265,25 @@ internal static class GapQueue
         var attributable = row.Kind == InventoryRowKind.Headroom && !row.Inconsistent;
         var actionable = attributable && bankableCharges > 0;
         var potencyPerCast = attributable ? InventoryChargeZone.PotencyPerCastOf(resource.Slot) : null;
-        float? potencyAtStake = null;
+        // 这一窗的织入格估计，再扣掉窗内排班之外的 oGCD 实际占用：本行自己的窗内施放也占格
+        // （`UsedInside` 已含在占用里），别的资源抢走的格则是 `EstimateOf` 完全没扣的那一项。
+        var weaveSlotsEstimate = window.WeaveSlotsEstimate;
+        var ogcdUses = InventoryWeaveOccupancy.Of(
+            ledger.Casts, window.StartMs, window.EndMs, resource.ConsumerGameIds);
+        var spareWeaveSlots = Math.Max(0, weaveSlotsEstimate - ogcdUses.Unplanned);
+        float? grossPotencyAtStake = null;
+        float? deliverablePotencyAtStake = null;
         float? phaseShiftNetPotencyAtStake = null;
         if (potencyPerCast is { } potency && multiplier is { } factor)
         {
-            // 倍率差（factor − 1）是"这一发落在窗里多赚多少"；倍率取不到就整列写 null，不猜。
+            // 毛额：倍率差（factor − 1）是"这一发落在窗里多赚多少"，**假设攒下的层都能在窗内花掉**。
+            // 倍率取不到就整列写 null，不猜。
             if (bankableCharges > 0)
-                potencyAtStake = bankableCharges * potency * (factor - 1f);
+                grossPotencyAtStake = bankableCharges * potency * (factor - 1f);
+
+            // 可兑现：再把窗内实际腾得出的格数扣一次（见 `DeliverablePotencyAtStakeOf`）。
+            deliverablePotencyAtStake = DeliverablePotencyAtStakeOf(
+                bankableCharges, spareWeaveSlots, potency, factor);
             if (phaseShiftable > 0)
             {
                 // 净额 = 窗内少打的那一发（−pot）+ 它搬进窗里多吃的倍率（+pot × (f − 1)）= pot × (f − 2)。
@@ -234,11 +301,14 @@ internal static class GapQueue
             window.Index,
             window.StartMs,
             window.LengthMs,
+            weaveSlotsEstimate,
             row.Arrived,
             row.Cap,
             row.Headroom,
             row.SpentOutside,
             row.UsedInside,
+            ogcdUses.Other,
+            spareWeaveSlots,
             GapWhy.KindLabelOf(row, bankableCharges, phaseShiftable),
             chargeZoneMs,
             windowLeadMs,
@@ -256,7 +326,8 @@ internal static class GapQueue
                 charges.HeldMax),
             potencyPerCast,
             potencyPerCast is null ? null : multiplier,
-            potencyAtStake,
+            grossPotencyAtStake,
+            deliverablePotencyAtStake,
             phaseShiftNetPotencyAtStake);
     }
 
@@ -360,7 +431,7 @@ internal static class GapQueue
 
     private static int Compare(GapRow left, GapRow right)
     {
-        var order = CompareStake(left.PotencyAtStake, right.PotencyAtStake);
+        var order = CompareStake(left.DeliverablePotencyAtStake, right.DeliverablePotencyAtStake);
         if (order != 0)
             return order;
 

@@ -28,12 +28,16 @@ internal sealed record InventoryReportGroup(
     IReadOnlyList<long> HeartbreakShotsPerWindow,
     IReadOnlyList<InventoryReportWindow> Windows);
 
-/// <summary>一窗的读数：区间 + 每行资源。</summary>
+/// <summary>一窗的读数：区间 + 窗内可织入格估计 + 每行资源。</summary>
 internal sealed record InventoryReportWindow(
     int Index,
     long StartMs,
     long EndMs,
     long LengthMs,
+    // 窗内**估计**能腾出几个织入格（见 `InventoryWeaveCapacity`）：整 GCD 槽 × 每槽两发，
+    // 减去窗头排班强制占掉的 oGCD 件数。不是严格上界也不是严格下界——窗尾不完整的槽偏小、
+    // GCD 网格锚在爆发锚点偏大、同窗其它 oGCD 的占用这里没扣（最大的一项，在缺口队列里按行扣）。
+    int WeaveSlotsEstimate,
     IReadOnlyList<InventoryReportRow> Resources);
 
 /// <summary>
