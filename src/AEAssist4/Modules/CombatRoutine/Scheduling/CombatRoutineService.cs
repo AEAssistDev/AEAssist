@@ -234,6 +234,12 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _aoeRecorder?.UpdateSetting();
             // 输入采样独立于帧发布：跳帧（未登录/采样失败）时热键仍要处理，否则按住的键无法等待释放。
             hotkeys.Process(IsEnabled, IsPaused, IsStopped, _auras.IsInCombat(), monotonicMs);
+            // 设置随框架更新发布；没有本地玩家时也要让界面显示本次修改和已加载的配置。
+            if (_rotation is { } rotation)
+            {
+                rotation.Ui.PublishFrame();
+                rotation.Rotation.SettingsValues = rotation.Ui.ContractSettings;
+            }
             _processFrameCount++;
             if (!_frames.TryPublish(frame => RunFrame(frame, timeline, dispatcher)))
             {
@@ -437,11 +443,6 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _targetAdmissionLog.ObserveEnemyList(frame.EnemyList);
         if (!frame.EnemyList.IsAvailable)
             _targetSelectionDiagnostics = _targetSelectionDiagnostics.WithEnemyListUnavailableFrame();
-        if (_rotation is { } rotation)
-        {
-            rotation.Ui.PublishFrame();
-            rotation.Rotation.SettingsValues = rotation.Ui.ContractSettings;
-        }
         var isDead = _client.IsDead;
         var betweenAreas = _auras.IsBetweenAreas();
         // 被游戏状态占住（骑乘/过场/任务事件/潜水/游泳/镶嵌…）时也不许提交：这些状态里游戏要么不执行，

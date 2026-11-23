@@ -10,6 +10,7 @@ using Xunit;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
+using AEAssist4.Simulation;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -121,6 +122,45 @@ public sealed class RotationUiTests
         Assert.False(session.ContractSettings["enabled"].Bool);
         // 合并后的契约设置：控件 + 设定共用一个字典。
         Assert.Equal("a", session.ContractSettings["mode"].Text);
+    }
+
+    [Fact]
+    public async Task SettingsPublishedOnUpdateWithoutAPlayerSnapshot()
+    {
+        using var directory = new TemporaryDirectory();
+        var world = new SimulatedCombatWorld();
+        world.SetSourceLoss(true);
+        var configuration = new Configuration { Probe = new ProbeSettings { Enabled = false } };
+        var actions = CombatRoutineServiceStubs.Action();
+        var auras = CombatRoutineServiceStubs.Aura();
+        var routine = new CombatRoutineService(actions, auras, CombatRoutineServiceStubs.Client(), world,
+            configuration, CombatRoutineServiceStubs.PluginInterface(), new EncounterTimelineLoader(), null,
+            new WorldProbe(configuration, actions, auras));
+        var rotation = new HarnessRotation([], _ => ResolverResult.NoDecision);
+        var identity = new RotationIdentity(new("package"), new("rotation"));
+        var ui = new RotationUiService();
+        var definition = new RotationUi([], [new("offline", "demo.offline", UiControlKind.Toggle, SettingValue.FromBool(false))], []);
+        await using var session = ui.CreateSession(identity, rotation.SessionKey, directory.Path, definition, new HashSet<string>());
+        ((ICombatRoutineHost)routine).SetCurrentRotation(new("package", "package.dll", rotation, session, identity, rotation.SessionKey));
+        ui.SetCurrent(session);
+        var dispatcher = new RecordingDispatcher();
+        var input = new RecordingInput
+        {
+            State = new(IsFocused: true, IsTyping: false, IsPaused: false, InCombat: false,
+                PressedKeys: new HashSet<int>(), Control: false, Shift: false, Alt: false),
+        };
+        var hotkeys = new CombatRoutineHotkeys(ui, dispatcher, input, new HotkeyCapture());
+
+        var previous = session.Snapshot.Settings;
+        Assert.True(session.SetSetting("offline", SettingValue.FromBool(true)));
+        Assert.False(session.Snapshot.Settings.Read("offline", SettingValueKind.Bool).Value.Bool);
+
+        routine.ProcessFrame(hotkeys, new TimelineInterpreter(), dispatcher);
+
+        Assert.Equal(1, routine.Snapshot.PublishDiagnostics.SkippedNoPlayer);
+        Assert.False(previous.Read("offline", SettingValueKind.Bool).Value.Bool);
+        Assert.True(session.Snapshot.Settings.Read("offline", SettingValueKind.Bool).Value.Bool);
+        Assert.True(Assert.IsAssignableFrom<IReadOnlyDictionary<string, SettingValue>>(rotation.SettingsValues)["offline"].Bool);
     }
 
     [Fact]
