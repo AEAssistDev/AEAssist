@@ -329,6 +329,96 @@ public class WorldProbeBardLinesTests
         Assert.Equal("WORLD gauge | t=3000 | gauge=Paladin", lines[1]);
     }
 
+    // 账本要的是"这一发打出前"手里的层数（`analyze inventory` 的 `c`）。帧在每帧开头采样、
+    // 提交发生在帧被消费的过程中，所以快照里的 `CurrentCharges` 就是消费前的值；
+    // 不能用提交之后实时读的 `chg`——那会写出"0 层打碎心箭"这种物理不可能的行。
+    [Fact]
+    public void UseLineReportsTheChargesBeforeConsumption()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+        var frame = ChargeFrame(2_000, HeartbreakShot, current: 3, maximum: 3);
+
+        probe.ObserveUse(SchedulerScaffold.Intent(HeartbreakShot), HeartbreakShot, default, ActionUseResult.Success, frame);
+
+        Assert.Equal("3", Field(Assert.Single(log.InfosMatching("WORLD use")), "chgBefore"));
+    }
+
+    // 同一帧里同一动作提交两次：两份帧快照都是 3 层，第二行必须扣掉本帧已经花掉的那一层。
+    // 只抄快照会让两行都写 3，账本就把第二发也当成 3 层打出去的。
+    [Fact]
+    public void TwoUsesOfTheSameActionInOneFrameReportThreeThenTwo()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+        var frame = ChargeFrame(2_000, HeartbreakShot, current: 3, maximum: 3);
+        var intent = SchedulerScaffold.Intent(HeartbreakShot);
+
+        probe.ObserveUse(intent, HeartbreakShot, default, ActionUseResult.Success, frame);
+        probe.ObserveUse(intent, HeartbreakShot, default, ActionUseResult.Success, frame);
+
+        var lines = log.InfosMatching("WORLD use");
+        Assert.Equal(2, lines.Length);
+        Assert.Equal("3", Field(lines[0], "chgBefore"));
+        Assert.Equal("2", Field(lines[1], "chgBefore"));
+    }
+
+    // 没有充能池的动作写 `-`：普通动作在帧里也可能报 1/1（`MemApiAction.MaxCharges` 把无充能
+    // 动作夹到 1），只有包声明过的单层池与上限 ≥2 的多充能动作才写数字；`0` 是"真的 0 层"。
+    [Fact]
+    public void UseLineWritesDashWhenTheActionHasNoChargePool()
+    {
+        var log = new RecordingPluginLog();
+        CoreLogger.SetDalamudLog(log.Log);
+        var probe = CreateProbe();
+        var frame = ChargeFrame(2_000, 3559, current: 1, maximum: 1);
+
+        probe.ObserveUse(SchedulerScaffold.Intent(3559), 3559, default, ActionUseResult.Success, frame);
+
+        Assert.Equal("-", Field(Assert.Single(log.InfosMatching("WORLD use")), "chgBefore"));
+    }
+
+    // 按 ` | ` 切字段取 `key` 的值：断言语义（解析后的字段），不断言整行字符串——
+    // 探针行还会继续长字段，整行全等会让每次加列都改一遍断言。
+    private static string Field(string line, string key)
+    {
+        foreach (var field in line.Split(" | "))
+        {
+            var separator = field.IndexOf('=');
+            if (separator > 0 && field[..separator] == key)
+                return field[(separator + 1)..];
+        }
+
+        return "<missing>";
+    }
+
+    // 碎心箭：3 层、15 秒/层（`BardActionTable.cs:377`），账本盯着的一类充能动作。
+    private const uint HeartbreakShot = 36975;
+
+    private static CombatFrame ChargeFrame(long atMs, uint actionId, byte current, byte maximum) =>
+        BuildFrame(atMs, gauge: null, gcdDurationMs: null, new[] { ChargeState(actionId, current, maximum) });
+
+    private static ActionStateSnapshot ChargeState(uint actionId, byte current, byte maximum) =>
+        new(
+            SchedulerScaffold.Intent(actionId).ActionKey,
+            Availability.Available,
+            actionId,
+            actionId,
+            IsUnlocked: true,
+            IsUsable: true,
+            CooldownDurationMs: 15_000,
+            CooldownRemainingMs: 0,
+            CurrentCharges: current,
+            MaximumCharges: maximum,
+            NextChargeRemainingMs: 0,
+            CastTimeMs: 0,
+            AnimationLockMs: 600,
+            RecastGroup: 9,
+            RangeYalms: 25f,
+            TargetCompatibility: ActionTargetCompatibility.Hostile);
+
     private static WorldProbe CreateProbe() => new(
         new Configuration { Probe = new ProbeSettings { Enabled = true, SampleIntervalMs = 1_000 } },
         CombatRoutineServiceStubs.Action(),
@@ -343,7 +433,7 @@ public class WorldProbeBardLinesTests
     private static CombatFrame KindFrame(long atMs, JobGaugeKind kind) =>
         BuildFrame(atMs, new JobGaugePayload(kind, 1, null), gcdDurationMs: null);
 
-    private static CombatFrame BuildFrame(long atMs, JobGaugePayload? gauge, long? gcdDurationMs)
+    private static CombatFrame BuildFrame(long atMs, JobGaugePayload? gauge, long? gcdDurationMs, ReadOnlyMemory<ActionStateSnapshot> actionStates = default)
     {
         var window = new ExecutionWindow(
             GcdCycle: 0,
@@ -374,7 +464,7 @@ public class WorldProbeBardLinesTests
             ReadOnlyMemory<EntitySnapshot>.Empty,
             ReadOnlyMemory<StatusSnapshot>.Empty,
             gauge,
-            ReadOnlyMemory<ActionStateSnapshot>.Empty,
+            actionStates,
             default,
             window,
             default,

@@ -16,6 +16,9 @@ public sealed class BardProbeTracker : IJobProbeTracker
     // 九天连箭。这个 id 与 `BardActionTable` 里那一条是同一个事实，改技能表时要一起核。
     private const uint EmpyrealArrowId = 3558;
 
+    // 侧风。同上，与 `BardActionTable` 里那一条同源。
+    private const uint SidewinderId = 3562;
+
     // 一次九天连箭提交到它的诗心/灵魂之声落进量谱之间的归因窗口。
     // 真机上这两件事差 70–80 ms，中间还夹着若干帧（提交在 `Advance` 之前、量谱在 `Advance` 里变），
     // 而 `Use` 事件不推进 `_lastFrameMs`，用"自上帧以来"会把 `_lastFrameMs` 一路前推、把这一发判丢。
@@ -81,6 +84,10 @@ public sealed class BardProbeTracker : IJobProbeTracker
         ObserveFrame(context, sink);
         _lastFrameMs = context.NowMs;
     }
+
+    // 两个单层充能池。帧上 `MaximumCharges` 对它们与普通动作一样是 1，宿主分不出来，
+    // 只能在这里声明；上限 ≥2 的多充能动作（碎心箭及其老 id）宿主自己认得出，不用列。
+    public bool HasChargePool(uint actionId) => actionId is EmpyrealArrowId or SidewinderId;
 
     private void ObserveFrame(in JobProbeContext context, IJobProbeSink sink)
     {

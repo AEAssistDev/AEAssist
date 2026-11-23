@@ -65,6 +65,13 @@ public sealed class WorldProbe : IWorldProbe
     private readonly LogPeriodicGate _faultRepeat;
     private readonly LogChangeGate _blockedGate;
 
+    // 本帧里每个动作已经成功提交掉的充能层数。帧快照是"本帧开始时手里有几层"，
+    // 同一帧第二发再读快照就会抄到第一发之前的数；扣掉这里的计数才是"这一发打出前"。
+    // 键是声明键；换帧（采样时刻或会话变了）时整表清空。
+    private readonly Dictionary<ActionCatalogKey, int> _chargesSpentInFrame = new();
+    private long _chargeFrameMs = long.MinValue;
+    private ulong _chargeFrameSession;
+
     private bool _started;
     private long _lastFrameMs;
     private long _lastSampleMs;
@@ -155,6 +162,7 @@ public sealed class WorldProbe : IWorldProbe
     /// <summary>
     /// 一次动作真的交给了游戏（`TryUseAction` 之后）时调用。记录提交瞬间的全部原始读数，
     /// 包括"为什么它是可用的"——这些读数正是模拟环境需要复刻的那一份。
+    /// `chgBefore` 是这一发打出前的充能层数：帧在这一发之前采样，不能拿提交之后的实时读数顶替。
     /// </summary>
     public void ObserveUse(in ActionIntent intent, uint actualId, in ResolvedActionTarget target, ActionUseResult result, in CombatFrame frame,
         IReadOnlyDictionary<string, SettingValue>? settings = null)
@@ -164,6 +172,9 @@ public sealed class WorldProbe : IWorldProbe
         try
         {
             var now = frame.Header.SampledAtMs;
+            var tracker = EnsureTracker(frame);
+            // 先取"打出前"的层数：`AppendActionFacts` 里的 `chg` 是提交之后实时读的，会少一层。
+            var chargeBefore = ChargeBeforeUse(frame, intent.ActionKey, actualId, tracker);
             var builder = WorldProbeLines.Begin(_builder, "use", now);
             WorldProbeLines.Field(builder, "key", intent.ActionKey.Value);
             WorldProbeLines.Field(builder, "id", actualId);
@@ -174,7 +185,7 @@ public sealed class WorldProbe : IWorldProbe
             WorldProbeLines.Field(builder, "target", WorldProbeLines.DescribeTarget(target));
             WorldProbeLines.Field(builder, "ok", result.Succeeded);
             WorldProbeLines.Field(builder, "fail", result.Succeeded ? "none" : result.FailureKind.ToString());
-            AppendActionFacts(builder, actualId, target, frame, null, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion);
+            AppendActionFacts(builder, actualId, target, frame, null, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion, chargeBefore);
             Emit(builder);
 
             _uses++;
@@ -182,10 +193,11 @@ public sealed class WorldProbe : IWorldProbe
             {
                 Remember(intent, actualId, now);
                 Tally(intent, actualId, frame);
+                RememberChargeUse(intent.ActionKey);
             }
 
             // 包只看"这次提交成功与否"；`use` 行本身仍由宿主写，包不重复格式化。
-            if (EnsureTracker(frame) is { } tracker)
+            if (tracker is not null)
             {
                 tracker.Observe(
                     new JobProbeContext
@@ -227,6 +239,9 @@ public sealed class WorldProbe : IWorldProbe
             if (!_blockedGate.ShouldLog(key, now, 2_000, out var suppressed))
                 return;
 
+            var tracker = EnsureTracker(frame);
+            // 被挡下的这一发没有消耗层数：这里读到的就是"想打的那一刻手里有几层"。
+            var chargeBefore = ChargeBeforeUse(frame, intent.ActionKey, actualId, tracker);
             var builder = WorldProbeLines.Begin(_builder, "blocked", now);
             WorldProbeLines.Field(builder, "code", code);
             WorldProbeLines.Field(builder, "key", intent.ActionKey.Value);
@@ -235,10 +250,10 @@ public sealed class WorldProbe : IWorldProbe
             WorldProbeLines.Field(builder, "source", intent.Source);
             WorldProbeLines.Field(builder, "target", WorldProbeLines.DescribeTarget(target));
             WorldProbeLines.Field(builder, "suppressed", suppressed);
-            AppendActionFacts(builder, actualId, target, frame, rangeCheck, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion);
+            AppendActionFacts(builder, actualId, target, frame, rangeCheck, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion, chargeBefore);
             Emit(builder);
 
-            if (EnsureTracker(frame) is { } tracker)
+            if (tracker is not null)
             {
                 tracker.Observe(
                     new JobProbeContext
@@ -678,7 +693,8 @@ public sealed class WorldProbe : IWorldProbe
             _sessionMaxGapMs = gap;
     }
 
-    private void AppendActionFacts(StringBuilder builder, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck? knownRangeCheck, bool isItem)
+    private void AppendActionFacts(StringBuilder builder, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck? knownRangeCheck, bool isItem,
+        int? chargeBefore)
     {
         if (isItem)
         {
@@ -702,6 +718,10 @@ public sealed class WorldProbe : IWorldProbe
                 builder.Append(" | chg=").Append(hasCharges ? current.ToString(WorldProbeLines.Invariant) : "-")
                     .Append('/').Append(hasMaximum ? maximum.ToString(WorldProbeLines.Invariant) : "-");
             }
+
+            // 这一发打出前的层数（见 `ChargeBeforeUse`）。`chg` 是提交之后读的实时值，
+            // 多充能动作在这一列上正好少 1；窗口库存账要的是这一列。
+            WorldProbeLines.Field(builder, "chgBefore", chargeBefore);
 
             ushort? recastGroup = null;
             try
@@ -807,6 +827,35 @@ public sealed class WorldProbe : IWorldProbe
             Emit(builder);
         }
     }
+
+    // 这一发打出前的充能层数。帧在每帧开头采样，提交发生在帧被消费的过程中，
+    // 所以帧里的 `CurrentCharges` 就是消费前的值（`chg` 那一列是提交之后实时读的，会少 1）。
+    // 只给有充能池的动作写：上限 ≥2 的帧上就认得出；单层池（九天连箭/侧风）与普通动作的
+    // `MaximumCharges` 都是 1，只能由包声明（`IJobProbeTracker.HasChargePool`），否则普通动作
+    // 会被写成 1，读的人会把它当成充能读数。返回 null 表示"不适用/帧里没有这条动作"，写 `-`；
+    // `0` 是"真的 0 层"，不能被当成"读不到"。
+    private int? ChargeBeforeUse(in CombatFrame frame, ActionCatalogKey key, uint actualId, IJobProbeTracker? tracker)
+    {
+        var state = FrameQuery.Action(frame, key);
+        if (state is not { MaximumCharges: { } maximum, CurrentCharges: { } current })
+            return null;
+        if (maximum <= 1 && tracker?.HasChargePool(actualId) is not true)
+            return null;
+
+        // 换帧就清账：`t` 相同但会话不同也算换帧（宿主重启后 `t` 从头开始）。
+        if (_chargeFrameMs != frame.Header.SampledAtMs || _chargeFrameSession != frame.Header.RuntimeSessionId)
+        {
+            _chargeFrameMs = frame.Header.SampledAtMs;
+            _chargeFrameSession = frame.Header.RuntimeSessionId;
+            _chargesSpentInFrame.Clear();
+        }
+
+        return Math.Max(current - _chargesSpentInFrame.GetValueOrDefault(key), 0);
+    }
+
+    // 提交成功才记：被挡下的那一发没有扣层数，记了会让同一帧后面的行少算一层。
+    private void RememberChargeUse(ActionCatalogKey key) =>
+        _chargesSpentInFrame[key] = _chargesSpentInFrame.GetValueOrDefault(key) + 1;
 
     private void Tally(in ActionIntent intent, uint actualId, in CombatFrame frame)
     {

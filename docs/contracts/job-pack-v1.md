@@ -128,6 +128,8 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 
 `JobProbeContext`（`src/AEAssist4.JobPack.Contracts/IJobProbeTracker.cs:42`）是宿主给 tracker 的只读快照：`NowMs`（`:45`）、`Gauge`（`:48`）、`HasGauge`（`:51`）、`Frame`（`:54`）、`Trigger`（`:57`）、`Verbose`（`:60`）、`Settings`（`:63`）、`Intent`（`:66`）、`ActualId`（`:69`）、`Success`（`:72`）、`Event`（`:75`）、`AnimationLockMs`（`:78`）。触发点由 `JobProbeTrigger`（`IJobProbeTracker.cs:26`）给出四种：`Frame`（每帧一条）、`Use`（动作提交后）、`Blocked`（被拦）、`Event`（世界事件）；上下文在 `WorldProbe.cs:590` 附近组装。
 
+`IJobProbeTracker` 除了 `Observe`，还有带默认实现的 `HasChargePool(uint actionId) => false`：单层充能池（诗人：九天连箭、侧风）与普通动作在帧上同形——`MaximumCharges` 都是 1——只有包能说清哪些动作有充能池。宿主据此决定 `WORLD use` 行写不写 `chgBefore`（口径见 `docs/world-probe.md`）；不实现不改变行为，包只该按自己的动作表回答。
+
 ## 时间轴条件
 
 时间轴里读职业量谱有两条写法，**新的写 `jobGauge`**：

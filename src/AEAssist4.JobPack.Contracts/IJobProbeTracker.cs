@@ -12,6 +12,14 @@ public interface IJobProbeTracker
 {
     /// <summary>观察一次当前帧或一次动作事件；跨帧状态只能保存在本实例上。</summary>
     void Observe(in JobProbeContext context, IJobProbeSink sink);
+
+    /// <summary>
+    /// 这个动作是否有充能池（单层池也算）。宿主只在返回 true 的动作上写 `use.chgBefore`。
+    /// <para>帧上只认得出上限 ≥2 的多充能动作：单层池与普通动作的 <c>MaximumCharges</c> 都是 1，
+    /// 分不出来，所以只能由包按自己的动作表回答。默认 false 是给没有这类动作的包留的，
+    /// 不实现不改变行为。</para>
+    /// </summary>
+    bool HasChargePool(uint actionId) => false;
 }
 
 // 探针输出的落点：按 channel 分行追加。`channel` 是行的种类（`gauge`、`link`、`mchAoe` 等），

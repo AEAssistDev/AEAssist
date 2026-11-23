@@ -65,7 +65,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | `start` | 会话第一帧 | 版本、采样间隔、日志级别、机工群攻取证是否已打开（`mchAoe`）、`baseDir`（用来分辨真机/模拟器） |
 | `tick` | 每 `SampleIntervalMs`（默认 1000ms） | 玩家/目标/执行窗口/遭遇/量谱/实体计数的整帧快照 |
 | `cd` | 同上 | 所有「还在转」或「充能没满」的动作：`键:id:总时长:剩余:充能/上限:下一层:复唱组:射程:可用:解锁:转好:资源:读条` |
-| `use` | 每次 `TryUseAction` 之后立即记录 | 提交瞬间的原始读数：`unlocked/lvlOk/ready/offcd/res/cd/next/dur/chg/grp/cast/range/rangeCheck` + 目标几何 + `ok/fail` |
+| `use` | 每次 `TryUseAction` 之后立即记录 | 提交瞬间的原始读数：`unlocked/lvlOk/ready/offcd/res/cd/next/dur/chg/chgBefore/grp/cast/range/rangeCheck` + 目标几何 + `ok/fail` |
 | `blocked` | `ValidateLive` 拒掉一次提交 | 与 `use` 同一套读数 + `code`；回答"想动，是哪一条不让动" |
 | `mchAoe` | 机工士打开「详细日志」时，每次战斗内的战技提交或探针记录到的校验拒绝；也记观察到的自身扇形战技事件 | ACR 帧的群攻开关、硬目标、玩家位置和朝向、逐实体位置／碰撞箱／可选状态、自己的毒菌剩余，以及相关动作就绪状态。用于按同帧数据重算扇形及溅射覆盖 |
 | `accept` | 帧里出现动作事件 | 游戏自己认下的动作：`id/seq/at/lagMs/pending` + 当前窗口与量谱 |
@@ -89,7 +89,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | 动画锁/复唱/状态时长/射程是手写数据（锁 600ms、歌 120s、Pitch Perfect 1s、DoT 45s、Blast Arrow Ready 10s、AoE 射程 12） | 每个动作真实的锁峰值、复唱与剩余、DoT 时长、射程 | `lock`、`cd`、`status`、`use` |
 | 复唱/充能是自己按"资源条"算的 | 每个动作的 `dur/chg/grp` 与逐秒剩余 | `cd`、`use` |
 | 射程按技能表声明值（默认 25）判 | 游戏 Action 表射程与 `GetActionInRangeOrLoS` 返回码 | `use.range/rangeCheck`、`blocked` |
-| 等级→充能上限是常量 | 真机按等级算的 `chg/max` | `cd`、`use.chg` |
+| 等级→充能上限是常量 | 真机按等级算的 `chg/max` | `cd`、`use.chg/chgBefore` |
 | 量谱效果/状态时长是手写声明 | 每次变化的真实歌/灵魂之声/诗心与状态剩余 | `gauge`、`status` |
 | 诗心按歌内的 3 秒判定边界给，每次 80% 的独立伯努利（`BardGaugeModel.cs:369`，概率与间隔在 `BardGaugeFacts.cs:79`、`:90`），诗心变化联动碎心箭复唱 −7.5s | 诗心每次变化的时刻、同帧碎心箭充能与目标 DoT 剩余 | `link` |
 | **贤者的叙事谣的诗心不显示层数**（真机 `rep` 恒 0），它的效果是即时减碎心箭/死亡箭雨复唱 7.5s，但每次获得诗心仍给 +5 灵魂之声 | 碎心箭 `cd` 相邻采样出现整 7500ms 的额外下降；九天连箭在贤者段那一发只有 `soulDelta=5` / `soulSource=ea`，没有 `songProc` | `cd`（1s 采样）+ `link`（`link` 按量谱变化触发：`rep` 没变但 `soul` 变了照样写） |
@@ -104,6 +104,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 - **探针读的是帧，不是另采一份游戏事实**。ACR 看到什么就记什么（`WorldProbe.cs:149`）；只有动画锁、占用状态与提交瞬间的
   原始读数走 `IMemApiAction` / `IMemApiAura`（帧里没有这几样）。
 - **`use` 行是提交之后、`accept` 行是下一帧**。两者之间隔着游戏的一帧与网络；`lagMs` 就是那段。
+- **`use.chgBefore` 是"这一发打出前"的层数，取帧快照**：帧在每帧开头采样，提交发生在帧被消费的过程中，
+  所以帧里的 `CurrentCharges` 还没扣掉这一发。`chg` 是提交之后实时读的，多充能动作正好比它多 1
+  （3 层打碎心箭：`chg=2/3`、`chgBefore=3`；**修前按 `chg` 记会得到"0 层打出碎心箭"这种物理不可能的行**）。
+  同一帧里同一动作被提交多次时（合成帧/测试可以这样），第二行扣掉本帧已经成功提交掉的层数（3 → 2）。
+  **只给有充能池的动作写**：上限 ≥2 的多充能动作（碎心箭/失血箭/死亡箭雨）帧里就认得出；单层池
+  （九天连箭、侧风）与普通动作在帧上同形——`MaximumCharges` 都是 1——所以由包声明
+  （`IJobProbeTracker.HasChargePool`，诗人包声明了这两个）。其余动作写 `-`；道具/药水没有这个字段，
+  走另一套读数。`-` 也表示帧里没有这条动作或读不到，`0` 才是真的 0 层。
+  `blocked` 行带同一列，取值是"想打的那一刻"（被挡下的提交没有扣层数）。
+  窗口库存账（`analyze inventory` 的 `c`）要的就是这一列。
 - **`mchAoe` 和对应的 `use`、`blocked` 或 `accept` 用同一个 `t`**。`source=use/blocked` 保存 ACR 原始决策帧，`source=observed` 保存框架发现动作序号变化的帧（包括手动施放），不等于服务器命中。`entities` 不另做筛选；每条是 `对象ID:数据ID:类别:敌对:可选中:死亡:x,y,z:碰撞箱半径:自己的毒菌剩余毫秒`，分号分隔，`entityCount` 以已发布的实体表为准。`actions` 比 `cd` 多 `规范ID:可用性` 两列，并包含已就绪条目。
 - **道具/药水走另一套字段**：`owned` / `itemActive` / `itemRemain` / `itemTotal` / `itemElapsed`（来自 `ReadItemState`），
   不会出现动作侧的 `unlocked/ready/chg/grp`——那些读法对物品 id 是另一套语义。
@@ -141,4 +151,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 
 `gauge` 行是**两段拼起来的**，改它要同时看两边：种类那一段归宿主（`WorldProbe.EmitGaugeKindLine`，`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:631`，只写 `gauge=<Kind>`），诗人的字段段归 `BardProbeTracker.EmitGauge`（`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:141`）。契约里的 `JobProbeLines.AppendGauge` 只负责前者——它不认识任何职业字段。
 
-**改 token 名等于改 `tools/probe-report.ps1` 的解析与本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。增减来源标签的取值（如 `soulSource` 增加 `ea`）不改 token 名，脚本按 `Kind` 通用解析不用动，但本文件的表与逐字断言的测试要同步。
+**改 token 名等于改 `tools/probe-report.ps1` 的解析与本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。增减来源标签的取值（如 `soulSource` 增加 `ea`）不改 token 名，脚本按 `Kind` 通用解析不用动，但本文件的表与逐字断言的测试要同步。**新增字段**（如 `chgBefore`）不改既有 token：`Get-Field` 按 key 解析，`-Compare` 只对比 `dur/cast/range/grp/chg`，新字段不进对比列；但本文件的表、`use` 行的字段列表与测试要一起加。
