@@ -5,6 +5,11 @@ namespace AEAssist4.CombatRoutine;
 // 提交门：一个 intent 此刻能不能交出去。调度器提交与优先级请求选择共用同一判定。
 internal static class ExecutionWindowGates
 {
+    // 自疗可使用空闲的 GCD；GCD 转动时仍受常规织入容量和动画锁约束。
+    public static bool AllowsFrameworkAction(in ExecutionWindow window, in ExecutionHostState state)
+        => window.OgcdQueueOpen && !window.ClosedForCycle && window.PrePullOpenMs is not > 0
+            && (window.CanSubmitOgcd || state.GcdRemainingMs == 0 && window.SubmittedReservations == 0);
+
     // 判定顺序是关闸 → lane 队列 → 插槽容量 → 插槽时机。
     //   关闸：plan 要求本 GCD 周期不再出任何动作，谁都别放。
     //   容量：plan 步骤的序列布局本身就是它的容量声明——一个 GCD 后面跟三个 oGCD，那就是要占三个插槽，

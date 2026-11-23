@@ -370,6 +370,41 @@ public sealed class MachinistCombatRunTests
         Assert.All(trace, action => Assert.InRange(action.Ms, 0, 3_200));
     }
 
+    [Theory]
+    [InlineData(8, 300u, 30, true, false, true)]
+    [InlineData(8, 301u, 30, true, false, false)]
+    [InlineData(100, 550u, 55, true, false, true)]
+    [InlineData(100, 100u, 0, true, false, false)]
+    [InlineData(7, 100u, 30, true, false, false)]
+    [InlineData(100, 100u, 30, false, false, false)]
+    [InlineData(100, 100u, 30, true, true, false)]
+    [InlineData(100, 0u, 30, true, false, false)]
+    public void UsesSecondWindOnSelfAtTheConfiguredHpThreshold(
+        byte level, uint currentHp, int threshold, bool inCombat, bool onCooldown, bool usesSecondWind)
+    {
+        var trace = Run(1_800, enableBurst: false, level: level, secondWindHp: threshold, prepare: world =>
+        {
+            world.SetPlayer(world.Player with { CurrentHp = currentHp, MaxHp = 1_000, IsDead = currentHp == 0 });
+            world.SetEncounter(world.Encounter with { InCombat = inCombat });
+            world.SetCurrentTarget(null);
+            world.PutOnRecast(SplitShot, 0);
+            if (onCooldown)
+                world.PutOnRecast(SecondWind, 0);
+        }, inspect: world =>
+        {
+            if (!usesSecondWind)
+                return;
+
+            var attempts = App.Resolve<ICombatRoutineService>().Snapshot.Attempts;
+            Assert.Equal(world.Player.ObjectId, Assert.Single(attempts, x => x.ActualId == SecondWind).TargetObjectId);
+        });
+
+        if (usesSecondWind)
+            Assert.Equal(SecondWind, Assert.Single(trace).Id);
+        else
+            Assert.Empty(trace);
+    }
+
     [Fact]
     public void RunsTheSingleTargetLoopThroughTheProductionScheduler()
     {
@@ -783,7 +818,7 @@ public sealed class MachinistCombatRunTests
 
     [Theory]
     [MemberData(nameof(SyncLevels))]
-    public void UsesTheSkillsAndComboForTheEffectiveLevel(byte level)
+    public void UsesTheActionsAndComboForTheEffectiveLevel(byte level)
     {
         var trace = Run(120_000, enableBurst: true, level, hasGauge: level >= 30);
         var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
@@ -1203,7 +1238,8 @@ public sealed class MachinistCombatRunTests
         Action<SimulatedCombatWorld, int>? onFrame = null, Action<SimulatedCombatWorld>? inspect = null,
         RecordingPluginLog? probeLog = null, int stepMs = 100, Action<TargetSelectorSettings>? targeting = null,
         Action<SimulatedCombatWorld, uint>? onAction = null, IMemApiTargetOutline? outline = null,
-        string robotBattery = "auto", bool wildfireBossOnly = false)
+        string robotBattery = "auto", bool wildfireBossOnly = false,
+        int? secondWindHp = null)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -1218,9 +1254,10 @@ public sealed class MachinistCombatRunTests
             if (outline is not null)
                 overrides.AddSingleton(outline);
         });
+        var config = App.Resolve<Configuration>();
+        config.CombatRoutine.SecondWindHpThresholdPercent = secondWindHp;
         if (probeLog is not null)
         {
-            var config = App.Resolve<Configuration>();
             config.Probe.Enabled = true;
             config.CombatRoutine.VerboseLog = true;
             CoreLogger.SetDalamudLog(probeLog.Log);
@@ -1278,6 +1315,7 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(recorded, world.ActionRequests);
         ui.SetControl("burst", SettingValue.FromBool(true));
         ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(false));
+        config.CombatRoutine.SecondWindHpThresholdPercent = null;
         ui.SetControl("aoe", SettingValue.FromBool(true));
         ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
         return trace.ToArray();
@@ -1305,7 +1343,7 @@ public sealed class MachinistCombatRunTests
 
     private static void Seed(SimulatedCombatWorld world, byte level = MaxLevel, bool hasGauge = true)
     {
-        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Machinist, Level = MaxLevel });
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Machinist, Level = MaxLevel, Role = JobRole.RangedDps });
         if (level != MaxLevel)
             world.SetEncounter(world.Encounter with { IsLevelSynced = true, SyncedLevel = level });
         world.SetCurrentTarget(DummyId);

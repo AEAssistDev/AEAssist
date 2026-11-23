@@ -6,6 +6,7 @@ using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.OnlineData;
+using AEAssist4.Actions;
 using Dalamud.Plugin;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
@@ -133,7 +134,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _source = source;
-        _execution = onlineData is null ? new() : new(configuration.CombatRoutine, () => onlineData.AoeActions);
+        _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
+            frameworkActionDecision: new(configuration.CombatRoutine, actions));
         _aoeRecorder = aoeRecorder;
         _onlineData = onlineData;
         _targetSelector = targetSelector;
@@ -767,6 +769,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     FrozenSubmission IActionExecutionHost.Freeze(ActionIntent intent, CombatFrame frame)
     {
+        if (FrameworkActionDecision.OwnsKey(intent.ActionKey))
+            return new(ContractErrorCode.CapabilityDenied, 0, null);
+
         var query = FrameQuery.Action(frame, intent.ActionKey);
         var actual = query is { ResolvedId: { } resolved } ? resolved : 0u;
         if (actual == 0)
@@ -822,7 +827,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
     {
-        if (_rotation is null)
+        if (_rotation is null && !FrameworkActionDecision.OwnsKey(intent.ActionKey))
             return ContractErrorCode.StaleSession;
         // 窗口不在此处校验：已由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 中判决完毕。
         // 此处刻意不重复判定，避免策略上限（如常规 2 插）冲突覆盖 plan 允许的第三插物理上限。
@@ -905,18 +910,18 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     }
     bool IActionExecutionHost.Request(ActionIntent intent, uint actualId, ResolvedActionTarget target)
     {
-        var isSkill = intent.Kind is Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd;
+        var isAction = intent.Kind is Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd;
         var state = _execution.LastHostState;
-        var trackQueue = isSkill && intent.Lane == ActionLane.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
+        var trackQueue = isAction && intent.Lane == ActionLane.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
             && HotbarPressSequence.InQueueWindow(state.GcdRemainingMs);
-        var before = trackQueue ? _actions.ReadSkillQueue() : null;
-        var adjusted = isSkill ? _actions.CheckActionChange(actualId) : 0u;
-        if (isSkill)
+        var before = trackQueue ? _actions.ReadActionQueue() : null;
+        var adjusted = isAction ? _actions.CheckActionChange(actualId) : 0u;
+        if (isAction)
             _hotbarPresses.Pulse(_actions, adjusted, state.NowMs);
 
         var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.ActionKind.Item : Framework.MemApi.ActionKind.Action, target);
         if (result.Succeeded && before is not null)
-            _hotbarPresses.Track(before, _actions.ReadSkillQueue(), adjusted, target.ObjectId, _execution.LastFrame, state);
+            _hotbarPresses.Track(before, _actions.ReadActionQueue(), adjusted, target.ObjectId, _execution.LastFrame, state);
         var frame = _execution.LastFrame;
         var aoe = frame.AoeTargeting;
         if (result.Succeeded && aoe.IsValid && intent.ActionKey == aoe.ActionKey

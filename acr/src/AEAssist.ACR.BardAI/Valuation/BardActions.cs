@@ -136,7 +136,7 @@ public static class BardActions
     /// <summary>包声明的动作目录条目。起手序列（<see cref="BardAiPlans"/>）按它解析 key → 动作。</summary>
     public static readonly ActionCatalogEntry[] Entries =
     [
-        .. Array.ConvertAll(Defs, static def => new ActionCatalogEntry(
+        .. Defs.Where(static def => IsRoutineAction(def.Id)).Select(static def => new ActionCatalogEntry(
             def.Key, def.Kind, def.CanonicalId, def.Target, RequiresReplacementResolution: false)),
         PotionEntry,
     ];
@@ -149,6 +149,9 @@ public static class BardActions
     private static readonly Dictionary<string, BardAction> ByKey = BuildByKey();
 
     public static ref readonly BardActionDef Of(BardAction action) => ref Defs[(int)action];
+
+    // 保留内丹的历史分析序号；施放由框架决定，不进入 ACR 动作目录和候选域。
+    internal static bool IsRoutineAction(BardAction action) => action != BardAction.SecondWind;
 
     /// <summary>按 catalog key 反查动作；不认识的 key 返回 false（禁用清单里写了错字不炸循环）。</summary>
     public static bool TryParseKey(string key, out BardAction action) => ByKey.TryGetValue(key, out action);
@@ -172,7 +175,8 @@ public static class BardActions
     {
         var map = new Dictionary<string, BardAction>(Defs.Length, StringComparer.Ordinal);
         foreach (ref readonly var def in Defs.AsSpan())
-            map[def.Key.Value] = def.Id;
+            if (IsRoutineAction(def.Id))
+                map[def.Key.Value] = def.Id;
         return map;
     }
 

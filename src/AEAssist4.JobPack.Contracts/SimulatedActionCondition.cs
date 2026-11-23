@@ -31,7 +31,7 @@ public enum SimulatedConditionKind : byte
 }
 
 /// <summary>一条条件。只有 <see cref="Kind"/> 对应的那几个字段有意义，其余是 0／<see cref="SimulatedGaugeField.None"/>。</summary>
-public readonly record struct SimulatedSkillCondition(
+public readonly record struct SimulatedActionCondition(
     SimulatedConditionKind Kind,
     // OwnsStatus 用。
     uint StatusId,
@@ -41,31 +41,31 @@ public readonly record struct SimulatedSkillCondition(
     int Value)
 {
     /// <summary>自己身上有某个状态（施加者必须是自己，判据与 `FrameQuery.HasOwnedStatus` 同口径）。</summary>
-    public static SimulatedSkillCondition OwnsStatus(uint statusId) =>
+    public static SimulatedActionCondition OwnsStatus(uint statusId) =>
         new(SimulatedConditionKind.OwnsStatus, statusId, SimulatedGaugeField.None, 0);
 
     /// <summary>用状态的有无表达两种互斥消耗方式。</summary>
-    public static SimulatedSkillCondition LacksStatus(uint statusId) =>
+    public static SimulatedActionCondition LacksStatus(uint statusId) =>
         new(SimulatedConditionKind.LacksStatus, statusId, SimulatedGaugeField.None, 0);
 
     /// <summary>额外状态可以代替正常的量谱消耗资格。</summary>
-    public static SimulatedSkillCondition OwnsStatusOrGaugeAtLeast(uint statusId, SimulatedGaugeField field, int value) =>
+    public static SimulatedActionCondition OwnsStatusOrGaugeAtLeast(uint statusId, SimulatedGaugeField field, int value) =>
         new(SimulatedConditionKind.OwnsStatusOrGaugeAtLeast, statusId, field, value);
 
     /// <summary>自己身上某条状态至少 <paramref name="minStacks"/> 层（用在"返场余音按尾声种类数取威力"）。</summary>
-    public static SimulatedSkillCondition OwnsStatusWithStacks(uint statusId, int minStacks) =>
+    public static SimulatedActionCondition OwnsStatusWithStacks(uint statusId, int minStacks) =>
         new(SimulatedConditionKind.OwnsStatusWithStacks, statusId, SimulatedGaugeField.None, minStacks);
 
     /// <summary>某个量谱字段不低于阈值。</summary>
-    public static SimulatedSkillCondition GaugeAtLeast(SimulatedGaugeField field, int value) =>
+    public static SimulatedActionCondition GaugeAtLeast(SimulatedGaugeField field, int value) =>
         new(SimulatedConditionKind.GaugeAtLeast, 0, field, value);
 
     /// <summary>某个量谱字段等于某个值（例如"活动歌是某一首"）。</summary>
-    public static SimulatedSkillCondition GaugeEquals(SimulatedGaugeField field, int value) =>
+    public static SimulatedActionCondition GaugeEquals(SimulatedGaugeField field, int value) =>
         new(SimulatedConditionKind.GaugeEquals, 0, field, value);
 
     /// <summary>某个量谱字段不等于某个值（例如"有歌在唱"＝活动歌 ≠ 0）。</summary>
-    public static SimulatedSkillCondition GaugeNotEquals(SimulatedGaugeField field, int value) =>
+    public static SimulatedActionCondition GaugeNotEquals(SimulatedGaugeField field, int value) =>
         new(SimulatedConditionKind.GaugeNotEquals, 0, field, value);
 
     // ── 诗人那两条的具名入口 ────────────────────────────────────────
@@ -81,14 +81,14 @@ public readonly record struct SimulatedSkillCondition(
     /// "鹰眼或纷乱箭"），为它造一棵表达式树不划算。真要三条以上时再换形状——那时这条的判据
     /// （两条状态 id）已经不够用了，改起来也不会比现在更晚。
     /// </summary>
-    public static SimulatedSkillCondition OwnsAnyStatus(uint first, uint second) =>
+    public static SimulatedActionCondition OwnsAnyStatus(uint first, uint second) =>
         new(SimulatedConditionKind.OwnsAnyStatus, first, SimulatedGaugeField.None, (int)second);
 
     /// <summary>当前有活动歌（任一）。等价于"活动歌字段 ≠ 0"。</summary>
-    public static SimulatedSkillCondition SongActive() =>
+    public static SimulatedActionCondition SongActive() =>
         GaugeNotEquals(SimulatedGaugeField.ActiveSong, 0);
 
     /// <summary>当前活动歌是某一首。等价于"活动歌字段 = 那一首的数值"。</summary>
-    public static SimulatedSkillCondition ActiveSongIs(int song) =>
+    public static SimulatedActionCondition ActiveSongIs(int song) =>
         GaugeEquals(SimulatedGaugeField.ActiveSong, (int)song);
 }

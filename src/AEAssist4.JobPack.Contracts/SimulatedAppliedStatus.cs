@@ -40,8 +40,8 @@ public readonly record struct SimulatedAppliedStatus(
     byte Stacks = 1,
     // 是否可驱散。
     bool CanDispel = false,
-    // 这条状态自己的施加条件；null = 无条件。判据与技能表前提共用 `SimulatedSkillCondition` 那份词汇。
-    SimulatedSkillCondition? Condition = null,
+    // 这条状态自己的施加条件；null = 无条件。判据与技能表前提共用 `SimulatedActionCondition` 那份词汇。
+    SimulatedActionCondition? Condition = null,
     // DoT 每跳威力；0 = 这条状态不跳伤害（纯 buff/debuff）。快照在施加那一刻拍下（锁面板）。
     float Potency = 0,
     // DoT 跳伤害间隔毫秒；只有 `Potency > 0` 时生效。

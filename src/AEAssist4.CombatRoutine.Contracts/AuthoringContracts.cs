@@ -234,6 +234,9 @@ public sealed record UiControl(
 
     /// <summary>控件所属分段的标题 i18n key；null 或空串表示不属于任何段。</summary>
     public string? SectionKey { get; init; }
+
+    /// <summary>读取旧的有序列表时丢弃已移除的选项，保留仍有效的项及其顺序。</summary>
+    public bool DiscardUnknownListOptionsOnLoad { get; init; }
 }
 
 /// <summary>宿主偏好设置的键。</summary>

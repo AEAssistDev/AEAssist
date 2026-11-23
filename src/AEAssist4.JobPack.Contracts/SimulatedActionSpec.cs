@@ -55,7 +55,7 @@ public readonly record struct SimulatedActionSpec(
     // 替换本身仍是无条件的（见上面 `ReplacementInto`）。
     byte ReplacementMinLevel = 0,
     // 可用性前提：全部满足才可用。null = 无前提（绝大多数动作如此，不给它们付列表分配）。
-    IReadOnlyList<SimulatedSkillCondition>? Preconditions = null,
+    IReadOnlyList<SimulatedActionCondition>? Preconditions = null,
     // 提交成功时挂到目标身上的状态：可以多条、每条可以带自己的条件（`Condition` 为 null = 无条件）、
     // 自己的 proc 采样率（`ProcPermille`）、自己的挂载方（`Side`：DoT 挂目标、自身 buff 挂自己）。
     // null = 不挂任何状态（绝大多数动作如此，不给它们付列表分配）。三个动因都是查实的行为：

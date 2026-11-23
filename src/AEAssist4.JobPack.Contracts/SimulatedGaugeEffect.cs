@@ -39,7 +39,7 @@ public readonly record struct SimulatedGaugeEffect(
         new(SimulatedGaugeEffectKind.ClearCodas, SimulatedGaugeField.None, 0, 0, 0);
 
     /// <summary>这条效果自己的生效条件；null = 无条件。不成立时这条效果不发生，动作的其余后果照常。</summary>
-    public SimulatedSkillCondition? Condition { get; init; }
+    public SimulatedActionCondition? Condition { get; init; }
 
     /// <summary>本次量谱消耗不触发模型附带的复唱缩短（如自动弩与热冲击的差异）。</summary>
     public bool SuppressRecastAdvance { get; init; }

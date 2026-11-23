@@ -175,7 +175,7 @@ public sealed class SimulatorBardScenarioTests
     // 且等于环境那套 + 1（那一条是药水）"，而不是拿一个常量去比——
     // 拿常量比的话，表跟着场景一起变也照样绿，那条正是这张网要拦的。
     [Fact]
-    public void ScenarioSetupCannotChangeTheSkillTable()
+    public void ScenarioSetupCannotChangeTheActionTable()
     {
         var controller = new BardScenarioController();
         controller.Select(BardSimulatorScenario.SingleTarget);

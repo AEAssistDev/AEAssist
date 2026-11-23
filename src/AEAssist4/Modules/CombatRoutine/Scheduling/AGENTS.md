@@ -24,7 +24,7 @@
 
 ## 优先级
 
-`Forced` → 宿主 utility → 自动减伤 → 激活 Plan → `High` → Resolver 链；`Forced` 赢过一切，可按 `InterruptPlan` 当场打断；自动减伤占用常规 oGCD 插槽，不推进或打断 Plan。Resolver 链内 `Always → Gcd → Ogcd`，`Gcd` / `Ogcd` 只在窗口开放时进队列。plan 的 `WeaveTiming.Asap` oGCD 且 `CanSubmitGcd` 为真时让 Resolver 先出招，只顺延一帧；plan 的 oGCD 被窗口挡回而 GCD 进了排队窗口时，本帧继续跑 High/Resolver。
+`Forced` → 宿主 utility → 自动减伤 → 框架共通技能 → 激活 Plan → `High` → Resolver 链；`Forced` 赢过一切，可按 `InterruptPlan` 当场打断。自动减伤与框架共通技能提交时不推进或打断 Plan。框架共通技能可以在无 ACR 时运行，GCD 转动时走常规 oGCD 插槽，GCD 空闲时允许自疗。Resolver 链内 `Always → Gcd → Ogcd`，`Gcd` / `Ogcd` 只在窗口开放时进队列。plan 的 `WeaveTiming.Asap` oGCD 且 `CanSubmitGcd` 为真时让 Resolver 先出招，只顺延一帧；plan 的 oGCD 被窗口挡回而 GCD 进了排队窗口时，本帧继续跑 High/Resolver。
 
 ## 战斗相关性 gate 与开怪窗口
 

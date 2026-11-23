@@ -234,6 +234,9 @@ public readonly record struct SimulatedPlayer(
     /// <summary>默认玩家：诗人 90 级。`MockPlayerState`/帧的玩家分区/`MemApiClient` 报的都是这一份。</summary>
     public static SimulatedPlayer Default { get; } = new(1, "SimPlayer", JobId.Bard, 90, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false);
 
+    /// <summary>场景提供的玩家职能。</summary>
+    public JobRole? Role { get; init; }
+
     /// <summary>转成帧里那份玩家快照。不在记录里的事实（移动/读条/当前目标/战斗状态）由调用方补齐。</summary>
     public PlayerSnapshot ToSnapshot() => new(
         ObjectId,
@@ -252,5 +255,5 @@ public readonly record struct SimulatedPlayer(
         CastRemainingMs: null,
         IsDead: IsDead,
         InCombat: null,
-        CurrentTargetObjectId: null);
+        CurrentTargetObjectId: null) { Role = Role };
 }

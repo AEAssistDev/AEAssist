@@ -11,7 +11,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 防御类零威力 oGCD 的硬性规则：不训练，两条来源各钉一遍（血量阈值 / 时间轴命令）。
+/// 诗人防御命令只选择当前可用的职业动作。
 ///
 /// <para>
 /// 为什么必须有这组测试：这五件动作威力为 0，<see cref="BardExpectedGain"/> 给不出正数，
@@ -27,44 +27,6 @@ public sealed class BardDefensiveRuleTests
     private const int HostileObjectId = 7;
 
     [Fact]
-    public void TheHpThresholdFiresSecondWindWhenThePlayerIsLow()
-    {
-        // 阈值 30、自身 25：交内丹。
-        var (resolver, control) = NewResolver();
-
-        var result = Resolve(resolver, control, Frame(playerHpPercent: 25), defensiveHpPercent: 30);
-
-        Assert.Equal(ResolverOutcome.Execute, result.Outcome);
-        Assert.True(resolver.HasOgcd);
-        Assert.Equal(BardAction.SecondWind, resolver.LastOgcd);
-        Assert.Equal(1, resolver.DefensiveOverrides);
-    }
-
-    [Fact]
-    public void TheHpThresholdStaysOutOfTheWayWhenThePlayerIsHealthy()
-    {
-        // 同一阈值、自身 90：规则不命中，走正常的收益选择，不交内丹。
-        var (resolver, control) = NewResolver();
-
-        Resolve(resolver, control, Frame(playerHpPercent: 90), defensiveHpPercent: 30);
-
-        Assert.False(resolver.HasOgcd && resolver.LastOgcd == BardAction.SecondWind);
-        Assert.Equal(0, resolver.DefensiveOverrides);
-    }
-
-    [Fact]
-    public void SwitchingTheThresholdOffDisablesTheRule()
-    {
-        // 0 = 玩家把这条规则关掉：同样 10% 血也不交内丹。
-        var (resolver, control) = NewResolver();
-
-        Resolve(resolver, control, Frame(playerHpPercent: 10), defensiveHpPercent: 0);
-
-        Assert.False(resolver.HasOgcd && resolver.LastOgcd == BardAction.SecondWind);
-        Assert.Equal(0, resolver.DefensiveOverrides);
-    }
-
-    [Fact]
     public void ATimelineRequestIsHonoredEvenAtFullHealth()
     {
         // 时间轴请求只看"有人要求下一格交这件"，与血线无关：满血也得交行吟。
@@ -72,7 +34,7 @@ public sealed class BardDefensiveRuleTests
         control.Advance(3_000);
         control.RequestDefensive(BardAction.Troubadour, 3_000, 3_000);
 
-        var result = Resolve(resolver, control, Frame(playerHpPercent: 100), defensiveHpPercent: 30);
+        var result = resolver.ResolveOgcd(Frame(playerHpPercent: 100), null, new BardResolverConfig());
 
         Assert.Equal(ResolverOutcome.Execute, result.Outcome);
         Assert.Equal(BardAction.Troubadour, resolver.LastOgcd);
@@ -87,36 +49,20 @@ public sealed class BardDefensiveRuleTests
         control.Advance(3_000);
         control.RequestDefensive(BardAction.Troubadour, 3_000, 3_000);
 
-        Resolve(resolver, control, Frame(nowMs: 6_500, playerHpPercent: 100), defensiveHpPercent: 30);
+        resolver.ResolveOgcd(Frame(nowMs: 6_500, playerHpPercent: 100), null, new BardResolverConfig());
 
         Assert.False(resolver.HasOgcd && resolver.LastOgcd == BardAction.Troubadour);
         Assert.Equal(0, resolver.DefensiveOverrides);
     }
 
     [Fact]
-    public void TheRequestWinsOverTheHpThreshold()
+    public void TheRoutineDoesNotCastFrameworkOwnedSecondWind()
     {
-        // 两条来源同时命中：外部意图（时间轴写的时刻）优先于血线规则。
         var (resolver, control) = NewResolver();
         control.Advance(3_000);
-        control.RequestDefensive(BardAction.Troubadour, 3_000, 3_000);
+        control.RequestDefensive(BardAction.SecondWind, 3_000, 3_000);
 
-        Resolve(resolver, control, Frame(playerHpPercent: 10), defensiveHpPercent: 30);
-
-        Assert.Equal(BardAction.Troubadour, resolver.LastOgcd);
-    }
-
-    [Fact]
-    public void TheRuleNeverFiresWhileTheActionIsBanned()
-    {
-        // 内丹被玩家列进禁用名单：候选域里没有它，规则不许硬来——这一格交别的动作。
-        var (resolver, control) = NewResolver();
-        control.ApplySettings(
-            burstDisabled: false,
-            dotDisabled: false,
-            banned: 1UL << (int)BardAction.SecondWind);
-
-        Resolve(resolver, control, Frame(playerHpPercent: 10), defensiveHpPercent: 30);
+        resolver.ResolveOgcd(Frame(playerHpPercent: 10), null, new BardResolverConfig());
 
         Assert.False(resolver.HasOgcd && resolver.LastOgcd == BardAction.SecondWind);
         Assert.Equal(0, resolver.DefensiveOverrides);
@@ -139,23 +85,6 @@ public sealed class BardDefensiveRuleTests
             constraints);
 
         return (resolver, control);
-    }
-
-    private static ResolverResult Resolve(
-        BardResolver resolver,
-        BardControl control,
-        ICombatFrame frame,
-        int defensiveHpPercent)
-    {
-        _ = control;
-        var config = new BardResolverConfig
-        {
-            Timeline = BardTimeline.Empty,
-            IronJawsSafetyMs = 0,
-            DefensiveHpPercent = defensiveHpPercent,
-        };
-
-        return resolver.ResolveOgcd(frame, context: null, in config);
     }
 
     /// <summary>一格刚转好、两个织入槽都在、目标可攻击的帧；只改玩家血量。</summary>

@@ -34,6 +34,14 @@ internal sealed class AttemptLedger
     public int Capacity { get; }
     public IReadOnlyList<ActionAttempt> Attempts => _attempts;
 
+    public bool HasSubmittedAction(uint actualId)
+    {
+        foreach (var attempt in _attempts)
+            if (attempt.ActualId == actualId && attempt.State == ActionAttemptState.Submitted)
+                return true;
+        return false;
+    }
+
     // 累计提交数（单调递增，不随容量淘汰回退）。`Attempts` 是容量 64 的滚动列表，满了就丢最旧，
     // 不能拿它当累计数：一场打够 64 个动作的仗之后它恒为 64。
     public long SubmittedCount => _submitted;

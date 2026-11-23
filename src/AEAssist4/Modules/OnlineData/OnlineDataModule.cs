@@ -36,14 +36,14 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     {
         string[] labels =
         [
-            App.Loc("online_data.skills"), // 技能
+            App.Loc("online_data.actions"), // 技能
             App.Loc("online_data.statuses"), // 状态
             App.Loc("online_data.recordings") // 本地记录
         ];
         switch (SegmentedTabs.Draw("##online-data-tabs", labels))
         {
             case 0:
-                DrawSkills();
+                DrawActions();
                 break;
             case 1:
                 DrawStatuses();
@@ -54,11 +54,11 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         }
     }
 
-    private void DrawSkills()
+    private void DrawActions()
     {
         var aoeLabel = App.Loc("online_data.aoe_actions"); // 群攻技能
         var tankLabel = App.Loc("online_data.tank_death_sentence"); // 坦克死刑
-        _showTankActions = DrawSourcePicker("##OnlineSkillSource", aoeLabel, tankLabel, _showTankActions);
+        _showTankActions = DrawSourcePicker("##OnlineActionSource", aoeLabel, tankLabel, _showTankActions);
 
         if (_showTankActions)
             DrawOnlineList(OnlineDataCenter.TankDeathSentenceFile, dataCenter.TankDeathSentenceSnapshot, _tankActions);

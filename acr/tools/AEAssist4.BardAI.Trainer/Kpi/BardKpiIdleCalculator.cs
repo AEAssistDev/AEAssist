@@ -42,14 +42,14 @@ internal static class BardKpiIdleCalculator
     // 的覆盖率 = Σ 实际施放 / (Σ 实际施放 + Σ 满层空转)。满层空转即 idle-free / idle-aligned 的同一积分，
     // 所以"没按出去的次数"与 idle 读数同源；被外部控制关掉的动作两边都不计。
     // 逐动作行：每个技能自己的覆盖率（分母为 0 时不出行）。越高越好。
-    private static void ReportCdSkillCoverage(BardKpiInput input, BardKpiCalculator.Draft draft)
+    private static void ReportCdActionCoverage(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var used = new Dictionary<BardAction, int>();
         foreach (var entry in input.Trace)
         {
             if (!BardActions.TryFindByCanonicalId(entry.ActionId, out var action))
                 continue;
-            if (!IsCdSkill(action) || IsBlocked(input, action))
+            if (!IsCdAction(action) || IsBlocked(input, action))
                 continue;
             used[action] = used.TryGetValue(action, out var count) ? count + 1 : 1;
         }
@@ -57,9 +57,9 @@ internal static class BardKpiIdleCalculator
         double totalUsed = 0;
         double totalIdle = 0;
         var tracked = 0;
-        for (var index = 0; index < CdSkillActions.Length; index++)
+        for (var index = 0; index < CdActions.Length; index++)
         {
-            var action = CdSkillActions[index];
+            var action = CdActions[index];
             if (IsBlocked(input, action))
                 continue;
 
@@ -81,7 +81,7 @@ internal static class BardKpiIdleCalculator
                 "cd-skill-coverage",
                 BardKpiDirection.Higher,
                 "ratio",
-                "no independent-CD skill was tracked in this fight"));
+                "no independent-CD action was tracked in this fight"));
             return;
         }
 
@@ -95,11 +95,11 @@ internal static class BardKpiIdleCalculator
                 $"tracked={tracked} used={totalUsed:0.###} idle={totalIdle:0.###}")));
     }
 
-    private static bool IsCdSkill(BardAction action)
+    private static bool IsCdAction(BardAction action)
     {
-        for (var index = 0; index < CdSkillActions.Length; index++)
+        for (var index = 0; index < CdActions.Length; index++)
         {
-            if (CdSkillActions[index] == action)
+            if (CdActions[index] == action)
                 return true;
         }
 
@@ -107,7 +107,7 @@ internal static class BardKpiIdleCalculator
     }
 
     // 有独立 CD 的技能全集（cd-skill-coverage 的分母来源）：自由 4 项 + 对齐 7 项。
-    private static readonly BardAction[] CdSkillActions =
+    private static readonly BardAction[] CdActions =
     [
         BardAction.EmpyrealArrow,
         BardAction.Sidewinder,
@@ -140,7 +140,7 @@ internal static class BardKpiIdleCalculator
         ReportIdle("idle-aligned", AlignedActions, input, draft);
         // 对齐类的读数是 measured；它的无参考兜底门槛（"≤ 到下一个爆发窗起点的等待"）v1 没实现。
         draft.AddUntestedReason(BardKpiCalculator.IdleAlignedFallbackReason);
-        ReportCdSkillCoverage(input, draft);
+        ReportCdActionCoverage(input, draft);
         ReportEmpyrealDrift(input, draft);
         ReportFirstUseOffset(input, draft);
     }
@@ -377,7 +377,7 @@ internal static class BardKpiIdleCalculator
             }
         }
 
-        var castSkills = 0;
+        var castActions = 0;
         var violations = 0;
         var detail = new StringBuilder();
         for (var index = 0; index < limits.Length; index++)
@@ -387,7 +387,7 @@ internal static class BardKpiIdleCalculator
             var action = limits[index].Action;
             if (firstUse[index] < 0)
                 continue;
-            castSkills++;
+            castActions++;
             var limit = limits[index].LimitMs;
             draft.AddAction("first-use-offset", BardActions.Of(action).Key.Value, firstUse[index], "ms");
             if (firstUse[index] <= limit)
@@ -401,13 +401,13 @@ internal static class BardKpiIdleCalculator
                 .Append(limit);
         }
 
-        if (castSkills == 0)
+        if (castActions == 0)
         {
             draft.AddMetric(BardKpiMetric.NotApplicable(
                 "first-use-offset",
                 BardKpiDirection.Lower,
                 "count",
-                "no tracked skill was cast in this fight"));
+                "no tracked action was cast in this fight"));
             return;
         }
 
@@ -416,7 +416,7 @@ internal static class BardKpiIdleCalculator
             BardKpiDirection.Lower,
             violations,
             "count",
-            string.Create(CultureInfo.InvariantCulture, $"casts={castSkills} violations={violations}{detail}")));
+            string.Create(CultureInfo.InvariantCulture, $"casts={castActions} violations={violations}{detail}")));
     }
 }
 

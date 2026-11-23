@@ -103,7 +103,7 @@ public static class MechanicsProfileHash
         builder.Append('}');
     }
 
-    private static void AppendConditions(StringBuilder builder, IReadOnlyList<SimulatedSkillCondition>? conditions)
+    private static void AppendConditions(StringBuilder builder, IReadOnlyList<SimulatedActionCondition>? conditions)
     {
         builder.Append('[');
         if (conditions is not null)
@@ -119,7 +119,7 @@ public static class MechanicsProfileHash
         builder.Append(']');
     }
 
-    private static void AppendCondition(StringBuilder builder, in SimulatedSkillCondition condition)
+    private static void AppendCondition(StringBuilder builder, in SimulatedActionCondition condition)
     {
         builder.Append('[');
         AppendNumber(builder, (byte)condition.Kind);
@@ -173,7 +173,7 @@ public static class MechanicsProfileHash
 
     // 整数按 invariant 文化写：默认 `int.ToString()` 会跟随当前文化，负号在 `sv-SE` 下是 U+2212，
     // 同一张表在两种文化下就会算出两个哈希。`-1` 是"没有复唱组"的哨兵，负数增量也存在（灵魂之声 -100）。
-    private static string ConditionToken(in SimulatedSkillCondition condition) =>
+    private static string ConditionToken(in SimulatedActionCondition condition) =>
         string.Create(
             CultureInfo.InvariantCulture,
             $"{(byte)condition.Kind}:{condition.StatusId}:{(byte)condition.Field.Id}:{condition.Value}");

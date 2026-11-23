@@ -35,7 +35,7 @@ public static class RecordedCastsBasePotency
     /// 那会让人以为档位那一发没计价；它计了，只是按最低/中间档计。
     /// </summary>
     public const string BasisDescription =
-        "recorded casts x BASE skill table (Pitch Perfect 220 = 2-stack tier; Apex 140 = 20-soul-voice floor; "
+        "recorded casts x BASE action table (Pitch Perfect 220 = 2-stack tier; Apex 140 = 20-soul-voice floor; "
         + "Radiant Encore 700 = 1-coda floor; Shadowbite 200 / Wide Volley 140 = no Barrage tier; "
         + "Straight Shot 200 / Refulgent 280 = one hit, no Barrage 3-hit; no DoT ticks, no damage multipliers; reference only)";
 

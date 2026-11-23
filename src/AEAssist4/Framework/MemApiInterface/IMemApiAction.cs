@@ -108,10 +108,10 @@ public interface IMemApiAction
     ActionSequenceRead ReadActionSequence();
 
     /// <summary>读取游戏技能队列和当前动作序号；空队列的技能 ID 为 0，读不到为 null。</summary>
-    SkillQueueRead? ReadSkillQueue() => null;
+    ActionQueueRead? ReadActionQueue() => null;
 
     /// <summary>对显示此技能的可见普通热栏槽触发原生按压动画；热栏不可用时跳过。</summary>
-    void PulseHotbarSkill(uint actionId) { }
+    void PulseHotbarAction(uint actionId) { }
 
     // ── 执行 ───────────────────────────────────────────────────────────
 
@@ -190,7 +190,7 @@ public readonly record struct ActionSequenceRead(
 }
 
 /// <summary>游戏技能队列的只读快照；动作序号用于区分排队与实际出手。</summary>
-public readonly record struct SkillQueueRead(uint ActionId, ulong TargetObjectId, ushort Sequence);
+public readonly record struct ActionQueueRead(uint ActionId, ulong TargetObjectId, ushort Sequence);
 
 /// <summary>动作使用结果的纯值：成功与否 + 失败类别与原因。</summary>
 public sealed record ActionUseResult(

@@ -35,7 +35,7 @@
 - 目标：当前 + 最多两个 `focus`，寿命由 `TargetLifeEstimator` 估算；敌对动作对每个已用敌人各生成一条候选，收益按 `PlanEnemySlot.AoeCoverage` 乘覆盖数。
 - 死亡/复活：`BardRecoveryController` 识别死亡边沿，按死前相位重置与恢复；`BurstSwitchesHeld` 期间爆发开关由 `BardPruneRules` 进 ledger 并被候选门剔除；恢复期不自带选招，换歌与补 DoT 仍走候选域。两条硬门：刚开完爆发的**补交门**（层数只从 `coda` 取，`NoCoda = -1` 表示这次恢复 RF 没亮过）与复活初期「还剩得住的 DoT 不重上」。
 - 伶牙俐齿安全：`BardSafetyPolicy.TryGetForcedRefresh` 命中时直接改判为交出续期动作（设置驱动），设置值经 `ClampSafetyMs` 夹到 0–5 秒。
-- 防御类零威力 oGCD（行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 内丹 / 亲疏自行）不参与训练或伤害打分。内丹按设置项 `defensive_hp`（30% 默认、10–90）；其余四件由副本轴 `command` 节点按时刻请求（`BardControl.RequestDefensive` 三秒窗口，resolver 在候选域认领）；行吟也可由宿主自动群攻减伤触发。
+- 行吟、大地神的抒情恋歌、光阴神的礼赞凯歌和亲疏自行由副本轴 `command` 节点按时刻请求（`BardControl.RequestDefensive` 三秒窗口，resolver 在候选域认领）；行吟也可由宿主自动群攻减伤触发。内丹由宿主按「技能」页的血量阈值调度。
 - 预拉：`ExecutionWindow.PrePullOpenMs` 非 null 时交出的意图带 `prePull: true`，零威力动作开怪前不发。提交回执：`PendingSubmission` 在 `ExecutionHistory` 命中同 key 的 `Submitted` 才计 `SubmissionConsumed`。
 - 内核视界 `long.MaxValue`，在线终止由死亡 / `CombatEndMs` / 投影出的空未知状态决定；约束重建用 `BardConstraintSource.ContributeMerged` 原子替换，`Owns` 按 `BardConstraintRoleMap` 的族表判定。
 

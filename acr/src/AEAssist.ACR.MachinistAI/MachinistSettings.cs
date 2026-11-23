@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;
 
-/// <summary>机工士面板控制爆发能力技、野火适用目标、自动群攻和炮塔／人偶的召唤电能。</summary>
+/// <summary>机工士面板控制爆发能力技、野火适用目标、自动群攻和召唤电能。</summary>
 internal static class MachinistSettings
 {
     public const string Burst = "burst";

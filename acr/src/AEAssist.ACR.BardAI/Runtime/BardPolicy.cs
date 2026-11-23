@@ -50,9 +50,6 @@ public sealed class BardPolicy
     // 本类保留一份是为了 `ResolverConfig` 能给出"还没被设置项覆盖过"时的初值。
     private long _ironJawsSafetyMs;
 
-    // 防御类硬性规则的血量阈值入口值（同上：首帧给 resolver，之后它自己从设置项同步）。
-    private int _defensiveHpPercent;
-
     // 起手期望的目标拍入口值（同上：首帧给 resolver，之后它自己从设置项 `opener` 同步）。
     private byte _openerTargetBurstGcd;
 
@@ -82,7 +79,6 @@ public sealed class BardPolicy
         // **同一个实例挂两份引用**：内核按 `PlanConstraintSet` 判、控制层按 `IsBlocked` 判。
         _control.Constraints = _constraints;
         _ironJawsSafetyMs = options.IronJawsSafetyMs;
-        _defensiveHpPercent = options.DefensiveHpPercent;
         _openerTargetBurstGcd = options.OpenerTargetBurstGcd;
         _openerUsePotion = options.OpenerUsePotion;
         _suppressPotion = options.SuppressPotion;
@@ -233,11 +229,8 @@ public sealed class BardPolicy
     /// <summary>当前生效的伶牙俐齿安全冗余（毫秒）；0 = 关掉这条强制。</summary>
     public long IronJawsSafetyMs => _resolver.IronJawsSafetyMs;
 
-    /// <summary>防御硬性规则改判过几次（诊断：时间轴请求与血量阈值合计生效过几次）。</summary>
+    /// <summary>时间轴防御请求命中候选的次数。</summary>
     public int DefensiveOverrides => _resolver.DefensiveOverrides;
-
-    /// <summary>当前生效的防御规则血量阈值（百分比）；0 = 关掉这条规则。</summary>
-    public int DefensiveHpPercent => _resolver.DefensiveHpPercent;
 
     /// <summary>
     /// **训练器专用**的 `SecondOgcd` 落点观察者（默认 `null` = 生产不记账、不分配）。
@@ -349,7 +342,6 @@ public sealed class BardPolicy
     {
         Timeline = Timeline,
         IronJawsSafetyMs = _ironJawsSafetyMs,
-        DefensiveHpPercent = _defensiveHpPercent,
         OpenerTargetBurstGcd = _openerTargetBurstGcd,
         OpenerUsePotion = _openerUsePotion,
         SuppressPotion = _suppressPotion,

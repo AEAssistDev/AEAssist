@@ -4,7 +4,7 @@ using AEAssist4.JobPack.Bard;
 using AEAssist4.Simulation;
 using Xunit;
 // 提交时给的是 MemApi 那个 `ActionKind`（Action/Item/Potion），不是 Contracts 的 catalog 声明枚举。
-// 别名照 `SimulatedSkillTableTests.cs:11` 的既定做法。
+// 别名照 `SimulatedActionTableTests.cs:11` 的既定做法。
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
@@ -201,7 +201,7 @@ public class SimulatedGaugeEffectTests
 
     // ── 夹具 ─────────────────────────────────────────────────────────
     //
-    // 与 `SimulatedSkillTableTests` 里那批同形（那边定义一次供它自己用），这里的用例独立于那边的
+    // 与 `SimulatedActionTableTests` 里那批同形（那边定义一次供它自己用），这里的用例独立于那边的
     // 状态施加主题，所以自带一份。刻意让"有歌那一份"与世界的 `DefaultGauge` 逐字段不同
     // ——默认是 Wanderer's Minuet / 30_000 / 诗心 2 / 灵魂之声 80，夹具若与它相同，
     // 断言就分不出"场景铺过"与"世界本来就是"。

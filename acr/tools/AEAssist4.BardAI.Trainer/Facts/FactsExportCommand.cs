@@ -188,7 +188,7 @@ public static class FactsExportCommand
         _ => "gcd",
     };
 
-    private static FactsCondition ToCondition(SimulatedSkillCondition condition) => new(
+    private static FactsCondition ToCondition(SimulatedActionCondition condition) => new(
         condition.Kind switch
         {
             SimulatedConditionKind.OwnsStatus => "owns-status",

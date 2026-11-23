@@ -533,7 +533,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return new(true, advanced, sequence, group == RecastAdvanceDetector.NotFound ? 0u : _groupSnapshotScratch[group].ActionId);
     }
 
-    public unsafe SkillQueueRead? ReadSkillQueue()
+    public unsafe ActionQueueRead? ReadActionQueue()
     {
         var manager = ReadableInstance();
         if (manager == null)
@@ -543,7 +543,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             : new(0, 0, manager->LastUsedActionSequence);
     }
 
-    public unsafe void PulseHotbarSkill(uint actionId)
+    public unsafe void PulseHotbarAction(uint actionId)
     {
         var manager = ReadableInstance();
         if (manager == null || actionId == 0)

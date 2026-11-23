@@ -57,6 +57,12 @@ public static class BardCatalog
     {
         entry = default;
         ref readonly var definition = ref BardActions.Of(catalog);
+        if (!BardActions.IsRoutineAction(catalog))
+        {
+            rejection = BardCandidateRejection.FrameworkManaged;
+            return false;
+        }
+
         if (definition.CanonicalId == 0 || definition.CanonicalId > int.MaxValue)
         {
             rejection = BardCandidateRejection.NoCanonicalId;

@@ -338,7 +338,7 @@ public class SimulatedPartyModelTests
         world.DeclareParty(party);
         // 团辅：战斗之声那种发动率增益（+20% 直击率），标 `PartyWide`。
         world.DeclareRateModifiers(new SimulatedRateModifier(
-            SimulatedSkillCondition.OwnsStatus(141), DirectHitRateBonus: 0.20, PartyWide: true));
+            SimulatedActionCondition.OwnsStatus(141), DirectHitRateBonus: 0.20, PartyWide: true));
         // 自身增伤：猛者强击那种（不标 `PartyWide`）。
         world.DeclareDamageModifiers(new SimulatedDamageModifier(125, SimulatedDamageSide.Player, 1.15f));
         world.Declare(SimulatedActionSpec.Ogcd(PartyBuffId) with

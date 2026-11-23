@@ -187,7 +187,7 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 
 # 契约稳定性
 
-`src/AEAssist4.JobPack.Contracts/` **没有公开面快照，也没有 ABI 版本号**：兼容性靠共享源码与编译期、本文件，以及两个包与宿主在同一次改动里同步改。改 `IJobWorld` / `IJobClient` 的成员是**破坏性变更**，签名对不上就编译不过；语义还是靠下面三件事：
+`src/AEAssist4.JobPack.Contracts/` **没有公开面快照，也没有 ABI 版本号**：兼容性靠共享源码与编译期、本文件，以及两个包与宿主在同一次改动里同步改。改 `IJobWorld` / `IJobClient` 的成员或 `SimulatedActionCondition` 这类动作表的公开类型，同样需要重编宿主和职业包。语义兼容性靠下面三件事：
 
 1. **共享源码 + 编译期**：宿主与两个包引用同一个工程，签名对不上就编译不过；包以 `Private=false` 引用，运行期复用宿主那份程序集，类型身份唯一。
 2. **同一份骨架**：`JobProbeLines` 与 `JobProbeContext` 在契约里，宿主与包不可能各自发明一套分隔符与行首；`JobProbeLines` 只放职业中立的原语，职业段（字段名、来源标签、行内顺序）归包——诗人在 `BardProbeLines` + `BardProbeTracker.EmitGauge`。所以"加一条职业诊断行"不需要改 ABI，只有"改行首/改未知值的写法"才要。

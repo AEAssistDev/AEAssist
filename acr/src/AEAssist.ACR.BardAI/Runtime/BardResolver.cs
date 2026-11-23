@@ -33,12 +33,6 @@ public readonly record struct BardResolverConfig
     public long IronJawsSafetyMs { get; init; }
 
     /// <summary>
-    /// 防御类硬性规则的血量阈值（百分比）；玩家设置项 `defensive_hp` 同步过来。
-    /// 0 = 关掉这条规则（见 <see cref="BardDefensiveRules"/>）。
-    /// </summary>
-    public int DefensiveHpPercent { get; init; }
-
-    /// <summary>
     /// 起手的**期望落点**：双团辅落在第几个 GCD（1 起算），0 = 稳态。
     /// 生产每帧从设置项 `opener` 同步，训练器给固定值（见 <see cref="BardOpenerGate"/>）。
     /// </summary>
@@ -141,10 +135,6 @@ public sealed class BardResolver
     // 裁剪的豁免（`ObservePrune`）与 GCD 车道的改判（`ResolveGcd`）读同一个值，
     // 否则会出现"扣留以为安全层不要、安全层以为扣留会放"的静默丢弃。
     private BardAction? _forcedRefresh;
-
-    // 防御类硬性规则的血量阈值（百分比）：首帧取配置，之后每帧跟随玩家设置项。
-    // 用 -1 当"还没同步过"的哨兵，0 是合法值（= 关掉这条规则）。
-    private int _defensiveHpPercent = -1;
 
     // 起手期望的目标拍（1 起算；0 = 稳态）：首帧取配置，之后每帧跟随设置项 `opener`。
     // 用 -1 当"还没同步过"的哨兵（byte 装不下它，所以用 int）。
@@ -319,9 +309,6 @@ public sealed class BardResolver
     /// <summary>当前生效的伶牙俐齿安全冗余（毫秒）；0 = 关掉这条强制。</summary>
     public long IronJawsSafetyMs => _ironJawsSafetyMs < 0 ? 0 : _ironJawsSafetyMs;
 
-    /// <summary>当前生效的防御规则血量阈值（百分比）；0 = 关掉这条规则。</summary>
-    public int DefensiveHpPercent => _defensiveHpPercent < 0 ? 0 : _defensiveHpPercent;
-
     /// <summary>当前生效的起手期望目标拍（1 起算）；0 = 没有起手期望。</summary>
     public byte OpenerTargetBurstGcd => _openerTargetBurstGcd < 0 ? (byte)0 : (byte)_openerTargetBurstGcd;
 
@@ -365,7 +352,6 @@ public sealed class BardResolver
         _pendingSubmission = null;
         _ironJawsSafetyMs = -1;
         _forcedRefresh = null;
-        _defensiveHpPercent = -1;
         _openerTargetBurstGcd = -1;
         _openerGate = BardOpenerGate.None;
         _weaveCycle = NeverMs;
@@ -524,14 +510,12 @@ public sealed class BardResolver
             _kernel, in _state, PlanActionKind.Ogcd, in _scope, _candidates, out _);
         LastCandidateCount = count;
 
-        // **防御类硬性规则**：与 GCD 车道的伶牙俐齿安全层同形——改判，不是加价。
-        // 这五件威力为零，即时收益给不出正数，永远轮不到它们；而"血线低了该自愈"是外部意图，
-        // 训练数据里没有，只能由阈值规则接管（见 `BardDefensiveRules`）。
+        // 防御类命令可指定本次插入的能力技。
         // 前置事实：「本 GCD 周期还能提交几发 oGCD」合成出来，作选择器的显式入参。
         // 依赖偏序会读它；选择规则本身不变。
         var weave = WeaveCapacity(frame);
         GreedyCandidate choice;
-        var defensive = ForcedDefensive(count);
+        var defensive = RequestedDefensive(count);
         if (defensive >= 0)
         {
             choice = _candidates[defensive];
@@ -587,44 +571,16 @@ public sealed class BardResolver
     // `UnknownGain` 豁免（`GreedyCandidates.Emit`，它只核点名，不查找）、以及机制侧的拒绝
     // （例如 `<4` 跳地板）。所以"IndexOf 唯一"说的是查找只有一处，不是"域外的丢法只有一种"。
 
-    // 防御硬性规则命中时返回它在候选里的下标；不命中、规则关掉或这一格没有那件动作返回 -1。
-    //
-    // 两个来源，**外部意图优先**：
-    // ① 时间轴命令的请求（`BardControl.RequestDefensive`）——副本轴知道机制什么时候落地；
-    // ② 血量阈值（`BardDefensiveRules.Trigger`）——自己快死了先自愈。
-    // 两者都是"改判"而不是"加价"：这五件动作威力为 0，即时收益给不出正数，
-    // 加价会让它们在收益上仍然排不到第一。
-    private int ForcedDefensive(int count)
+    // 时间轴的防御命令只在当帧有合法候选时生效。
+    private int RequestedDefensive(int count)
     {
-        // 时间轴请求的有效窗口由控制层自己倒计时（用帧时基），这里只问"这一格有没有"。
-        if (_control.TryTakeRequestedDefensive(_control.NowMs, out var requested))
-        {
-            var index = IndexOfCandidate(count, requested);
-            if (index >= 0)
-            {
-                DefensiveOverrides++;
-                return index;
-            }
-        }
-
-        if (_defensiveHpPercent <= 0)
+        if (!_control.TryTakeRequestedDefensive(_control.NowMs, out var requested))
             return -1;
 
-        // 属性不能按 `in` 传（CS8156）：先落地成局部变量再交给判据（与 `ForcedIronJaws` 同一个坑）。
-        var state = _observation.State;
-        if (BardDefensiveRules.Trigger(in state, _defensiveHpPercent) is not { } action)
-            return -1;
-
-        var hit = IndexOfCandidate(count, action);
-        if (hit < 0)
-        {
-            // 还在复唱里、或被玩家禁掉：`IsLegal` / 禁用名单已经把它挡在候选域外。
-            // 规则不许硬来——没有候选就是"这一发交不出去"，走正常的收益选择。
-            return -1;
-        }
-
-        DefensiveOverrides++;
-        return hit;
+        var index = IndexOfCandidate(count, requested);
+        if (index >= 0)
+            DefensiveOverrides++;
+        return index;
     }
 
     private int IndexOfCandidate(int count, BardAction action)
@@ -763,12 +719,6 @@ public sealed class BardResolver
             _ironJawsSafetyMs = config.IronJawsSafetyMs;
         if (context is not null)
             _ironJawsSafetyMs = BardSafetyPolicy.ClampSafetyMs(context.ReadFloat(BardAiSettings.IronJawsSafety));
-
-        // 防御规则的阈值同期同步：同一种形状（首帧取配置快照，之后每帧跟随设置项）。
-        if (_defensiveHpPercent < 0)
-            _defensiveHpPercent = config.DefensiveHpPercent;
-        if (context is not null)
-            _defensiveHpPercent = BardDefensiveRules.ClampPlayerHpPercent(context.ReadFloat(BardAiSettings.DefensiveHp));
 
         // 起手期望的目标拍同期同步：首帧取配置快照，之后跟随设置项 `opener`（短名 → 第几拍）。
         // 设置项存的是短名（`3g100`），映射到拍数的唯一出处是 `BardOpenerExpectation.For`。

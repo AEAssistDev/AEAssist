@@ -7,7 +7,7 @@ namespace AEAssist4.CombatRoutine;
 internal struct HotbarPressSequence
 {
     private const long PulseIntervalMs = 140;
-    private SkillQueueRead? _queued;
+    private ActionQueueRead? _queued;
     private long _gcdCycle;
     private long _untilMs;
     private ulong _session;
@@ -19,7 +19,7 @@ internal struct HotbarPressSequence
     internal static bool InQueueWindow(float gcdRemainingMs)
         => gcdRemainingMs is > 0 and <= CombatScheduler.ActionQueueWindowMs;
 
-    internal void Track(SkillQueueRead? before, SkillQueueRead? after, uint actionId, ulong targetId,
+    internal void Track(ActionQueueRead? before, ActionQueueRead? after, uint actionId, ulong targetId,
         in CombatFrame frame, in ExecutionHostState state)
     {
         // 同一队列项可能是玩家先按的。只认本次请求创建的新队列项，且序号尚未推进。
@@ -45,7 +45,7 @@ internal struct HotbarPressSequence
         if (state.NowMs >= _untilMs || state.GcdCycle != _gcdCycle || state.IsCasting
             || !InQueueWindow(state.GcdRemainingMs) || frame.Header.RuntimeSessionId != _session
             || frame.Header.TerritoryId != _territory || frame.Player.JobId != _job
-            || actions.ReadSkillQueue() != queued)
+            || actions.ReadActionQueue() != queued)
         {
             _queued = null;
             return;
@@ -61,7 +61,7 @@ internal struct HotbarPressSequence
 
         _lastPulsedAction = actionId;
         _nextPulseMs = nowMs + PulseIntervalMs;
-        actions.PulseHotbarSkill(actionId);
+        actions.PulseHotbarAction(actionId);
     }
 
     internal void Reset() => this = default;

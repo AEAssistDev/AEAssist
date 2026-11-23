@@ -9,7 +9,7 @@
 - 直属类型：
   - 世界与时基：`SimulatedCombatWorld`（`sealed partial`）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`StatusRuntime`、`QueuedFire`、`QueueBlocker`、`DiagnosticDamageEvent`
   - 事件队列：`WorldEvent`、`WorldEventKind`、`WorldEventQueue`（`SimulatedCombatWorld.Events.cs`）
-  - 技能表：`SimulatedActionSpec`、`SimulatedActionKind`、`SimulatedSkillCondition`、`SimulatedConditionKind`
+  - 技能表：`SimulatedActionSpec`、`SimulatedActionKind`、`SimulatedActionCondition`、`SimulatedConditionKind`
   - 量谱：`JobGaugeModel`、`GaugeTimeScope`、`SimulatedGaugeField`、`SimulatedGaugeFieldId`、`SimulatedGaugeEffect`、`SimulatedGaugeEffectKind`、`SimulatedGaugeRule`
   - 状态与 proc：`SimulatedAppliedStatus`、`SimulatedStatusSide`、`SimulatedProcScript`、`SimulatedProcEvidence`、`SimulatedProcKind`、`SimulatedProcSampler`、`SimulatedProcSource`、`DiagnosticStatusEvent`（只读状态轴的事件）、`DiagnosticStatusChange`
   - 伤害与威力：`SimulatedCombatStats`、`SimulatedHitRates`、`SimulatedRateModifier`、`SimulatedDamageModifier`、`SimulatedDamageSide`、`SimulatedPotencyScaling`、`SimulatedPotencyTier`、`SimulatedLinearPotencyScaling`、`SimulatedHitScaling`、`SimulatedHitTier`

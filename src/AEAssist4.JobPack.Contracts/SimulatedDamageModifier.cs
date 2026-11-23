@@ -34,6 +34,6 @@ public readonly record struct SimulatedDamageModifier(
     // 每层追加的倍率（层数取自 `StatusSnapshot.Stacks`；0 = 不按层数）。
     float PerStackBonus = 0,
     // 附加条件（可选）。状态与条件同时满足才生效。
-    SimulatedSkillCondition? Condition = null,
+    SimulatedActionCondition? Condition = null,
     // 这条修正是否也作用在队友身上（团辅）。见 `SimulatedPartySpec`：只乘 `PartyWide` 那几条。
     bool PartyWide = false);

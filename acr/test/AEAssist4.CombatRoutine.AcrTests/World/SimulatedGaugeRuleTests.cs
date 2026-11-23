@@ -26,7 +26,7 @@ public class SimulatedGaugeRuleTests
             GaugeEffects = [BardGaugeEffects.SetSong(BardSong.WanderersMinuet, 45_000)],
         });
         world.DeclareGaugeRules(new SimulatedGaugeRule(
-            SimulatedSkillCondition.SongActive(),
+            SimulatedActionCondition.SongActive(),
             SimulatedActionKind.Gcd,
             BardGaugeEffects.AddRepertoire(+1)));
         world.SetEntities([Dummy(7)]);
@@ -44,7 +44,7 @@ public class SimulatedGaugeRuleTests
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Gcd(98));
         world.DeclareGaugeRules(new SimulatedGaugeRule(
-            SimulatedSkillCondition.SongActive(),
+            SimulatedActionCondition.SongActive(),
             SimulatedActionKind.Gcd,
             BardGaugeEffects.AddSoulVoice(+5)));
         world.SetEntities([Dummy(7)]);
@@ -63,7 +63,7 @@ public class SimulatedGaugeRuleTests
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Ogcd(3558));
         world.DeclareGaugeRules(new SimulatedGaugeRule(
-            SimulatedSkillCondition.SongActive(),
+            SimulatedActionCondition.SongActive(),
             SimulatedActionKind.Gcd,
             BardGaugeEffects.AddSoulVoice(+5)));
         world.SetGauge(SongUp30s);                      // 有歌，条件成立；发声的是 oGCD
@@ -82,9 +82,9 @@ public class SimulatedGaugeRuleTests
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Gcd(98));
         world.DeclareGaugeRules(
-            new SimulatedGaugeRule(SimulatedSkillCondition.SongActive(), SimulatedActionKind.Gcd,
+            new SimulatedGaugeRule(SimulatedActionCondition.SongActive(), SimulatedActionKind.Gcd,
                 BardGaugeEffects.AddRepertoire(+1)),
-            new SimulatedGaugeRule(SimulatedSkillCondition.SongActive(), SimulatedActionKind.Gcd,
+            new SimulatedGaugeRule(SimulatedActionCondition.SongActive(), SimulatedActionKind.Gcd,
                 BardGaugeEffects.AddSoulVoice(+5)));
         world.SetEntities([Dummy(7)]);
         world.SetGauge(SongUp30s);                      // 诗心 2 / 灵魂之声 50
@@ -103,7 +103,7 @@ public class SimulatedGaugeRuleTests
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Gcd(98));
         world.DeclareGaugeRules(new SimulatedGaugeRule(
-            SimulatedSkillCondition.SongActive(),
+            SimulatedActionCondition.SongActive(),
             SimulatedActionKind.Gcd,
             BardGaugeEffects.AddSoulVoice(+1000)));
         world.SetEntities([Dummy(7)]);
@@ -122,7 +122,7 @@ public class SimulatedGaugeRuleTests
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Gcd(98));
         world.DeclareGaugeRules(new SimulatedGaugeRule(
-            SimulatedSkillCondition.SongActive(),
+            SimulatedActionCondition.SongActive(),
             SimulatedActionKind.Gcd,
             BardGaugeEffects.AddSoulVoice(+5)));
         world.Reset();
@@ -148,7 +148,7 @@ public class SimulatedGaugeRuleTests
         new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.WanderersMinuet, 30_000, 1, 90,
             BardCoda.None, BardCoda.None, BardCoda.None));
 
-    // 一个可打的目标：敌对、可选中、没死、有血量。照 `SimulatedSkillTableTests.Dummy` 的形状——
+    // 一个可打的目标：敌对、可选中、没死、有血量。照 `SimulatedActionTableTests.Dummy` 的形状——
     // 裸世界里目标 7 没有实体，提交给 `ForObjectId(7)` 的用例必须先铺上。
     private static SimEntity Dummy(ulong objectId, uint hp = 10_000) =>
         new(new EntitySnapshot(objectId, 1, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null, null, null,

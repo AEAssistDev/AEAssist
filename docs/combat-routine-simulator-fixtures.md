@@ -28,7 +28,7 @@
 
 - **等级**（`Level`）：学会所需等级。玩家等级是世界的**输入**（默认 90，`--level=N` 或 `SetPlayerLevel` 改）。等级不够时帧上报"在表里但锁着"（`Availability.Available` + `IsUnlocked` false，`ActionBlockedBy` 报 `Locked`），与"不在表里"（`Unavailable` + `NotDeclared`）是两件事。
 - **替换门**（`ReplacementMinLevel`）：低级形态解析成升级形态的起点；门以下停在原形态，所以低级形态自己必须也在表里。
-- **前提**（`Preconditions`）：`SimulatedSkillCondition` 写的一组条件，全部满足才可用；失败原因点名是哪一条。
+- **前提**（`Preconditions`）：`SimulatedActionCondition` 写的一组条件，全部满足才可用；失败原因点名是哪一条。
 
 `--level=N` 在起手写进世界（不等第一次 `Select`），每次 `Reset()` 后重新施加。写坏的参数（`--level`、`--level=`、`--level=abc`、1..100 之外的数）当场抛，不静默回落到 90 级（`test/AEAssist4.Simulator/Program.cs:104`）。
 

@@ -67,7 +67,7 @@ public sealed class EventLedgerCounterexampleTests
             });
         world.DeclareHitScalings(new SimulatedHitScaling(
             RefulgentArrowId,
-            [new SimulatedHitTier(SimulatedSkillCondition.OwnsStatus(BarrageStatusId), 3)]));
+            [new SimulatedHitTier(SimulatedActionCondition.OwnsStatus(BarrageStatusId), 3)]));
 
         Assert.True(world.TryUseAction(BarrageId, MemApiActionKind.Action,
             ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
@@ -302,9 +302,9 @@ public sealed class EventLedgerCounterexampleTests
         world.SetHitRates(SimulatedHitRates.None);
         world.DeclarePotencyScalings(new SimulatedPotencyScaling(ApexArrowId,
         [
-            new SimulatedPotencyTier(SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80), 700f),
-            new SimulatedPotencyTier(SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 40), 280f),
-            new SimulatedPotencyTier(SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 25), 175f),
+            new SimulatedPotencyTier(SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80), 700f),
+            new SimulatedPotencyTier(SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 40), 280f),
+            new SimulatedPotencyTier(SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 25), 175f),
         ]));
 
         Assert.Equal(700d, FireApex(world, soulVoice: 100), 3);   // 第 1 档

@@ -172,7 +172,7 @@
 | `field` | string | 量谱条件用；否则 `none` |
 | `value` | int | 阈值 / 被比较值 / 层数 |
 
-条件词汇与世界的 `SimulatedSkillCondition` / `ConditionMet` 同一份；**不**在 facts 里写表达式树。
+条件词汇与世界的 `SimulatedActionCondition` / `ConditionMet` 同一份；**不**在 facts 里写表达式树。
 
 ## `gaugeEffects[]`（成功时改量谱）
 

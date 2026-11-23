@@ -15,7 +15,7 @@ namespace AEAssist4.JobPack;
 /// </summary>
 public readonly record struct SimulatedRateModifier(
     // 生效条件；条件判定与技能表前提共用同一份实现。
-    SimulatedSkillCondition Condition,
+    SimulatedActionCondition Condition,
     // 暴击率增量（0.02 = +2%）。
     double CriticalHitRateBonus = 0,
     // 直击率增量（0.20 = +20%）。

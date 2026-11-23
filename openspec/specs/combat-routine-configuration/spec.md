@@ -8,7 +8,10 @@
 ## Requirements
 
 ### Requirement: 全局配置仅保存宿主运行状态
-`Configuration.CombatRoutine` SHALL 包含总开关、选中的 rotation、重载目录、诊断偏好、安全许可，以及**宿主级用户偏好（爆发药按主属性选择的物品 id）**，不得包含 authoring、热键或 timeline 数据。爆发药偏好是**全局**的——它与具体 ACR 无关，因此 SHALL NOT 放进按 `(PackageId, RotationId)` 归属的 `host-preferences.json`。
+`Configuration.CombatRoutine` SHALL 包含总开关、选中的 rotation、重载目录、诊断偏好、安全许可，以及宿主级用户偏好，不得包含 authoring、热键或 timeline 数据。爆发药物品和内丹血量阈值是全局偏好，SHALL NOT 放进按 `(PackageId, RotationId)` 归属的 `host-preferences.json`。内丹血量阈值在主界面「技能」页配置，默认 30%，设为 0 关闭。
+
+### Requirement: 框架调度共通技能
+启用战斗调度时，宿主 SHALL 独立于当前 ACR 决定共通技能，再走统一动作提交和确认流程。内丹仅在 PvE 战斗中由可使用内丹的近战或远程物理输出职业对自己施放。玩家必须存活，血量已知且不高于全局阈值，技能已解锁且可用。读条、动画锁和调度停手时不得提交。GCD 转动时使用常规能力技插槽，GCD 空闲时可自疗，无需选中敌对目标。
 
 #### Scenario: 保存全局配置
 - **WHEN** CombatRoutine 配置被持久化

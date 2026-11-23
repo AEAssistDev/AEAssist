@@ -33,7 +33,6 @@
 | `BardDecisionAudit` | `Decision/BardDecisionAudit.cs` | 逐动作审计（进域 / 选中 / 拒绝原因 / 拒绝来源族），定长计数 |
 | `BardOpenerGate` | `Decision/BardOpenerGate.cs` | 起手期望剩下的唯一落点：这一段喝不喝药 |
 | `BardSafetyPolicy` | `Decision/BardSafetyPolicy.cs` | 安全冗余改判（伶牙俐齿），在策略之后覆盖 |
-| `BardDefensiveRules` | `Decision/BardDefensiveRules.cs` | 防御类零威力 oGCD 的硬性触发（血量阈值，不训练） |
 | `BardJobFacts` | 职业包 `AEAssist4.JobPack.Bard` 的 `BardJobFacts.cs` | 唯一职业数据表（GCD / 歌 / DoT / 威力），世界与包同源 |
 | `BardDamageModel` / `BardDotValuation` | 同名 | 动作 → 伤害；DoT 跳数 / 快照 / 刷新 |
 | — | — | 没有可调参数集：收益算术是闭式的，选择规则由 `IPolicyProvider` 提供 |
@@ -53,7 +52,7 @@
 | 无可攻击目标不出手 | 环境事实 | `FrameQuery.HasAttackableTarget`（`BardResolver.ResolveGcd`） |
 | 零威力动作什么时候交 | 策略实现 | 收益算术给不出正值；`IPolicyProvider` 的替代实现可以在指定时刻交出 |
 | DoT 必须续期 | 安全冗余（用户设置） | `BardSafetyPolicy.TryGetForcedRefresh(in BardState, long, out BardAction)`，命中即改判（加价不行） |
-| 防御类零威力动作何时交 | 硬性规则（不训练） | 内丹按 `BardDefensiveRules.Trigger` 的自身血量阈值；行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 亲疏自行由副本轴 `command` 节点经 `BardControl.RequestDefensive` 请求，三秒窗口内由 resolver 认领 |
+| 防御类零威力动作何时交 | 时间轴命令或宿主决策 | 内丹由宿主按全局血量阈值调度。行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 亲疏自行由副本轴 `command` 节点经 `BardControl.RequestDefensive` 请求，三秒窗口内由 resolver 认领 |
 | 换歌会清空诗心（同一格内的先后） | 职业结构 | `ResourceDependency.Applies` / `IsDestroyer` / `IsDestroyedInput`：只在这一格确实还剩第二发时，让 `GreedyPolicy` 在「被清空的诗心出口」子域里再排一次 |
 | 起手这一瓶药喝不喝 | 玩家意图 | `BardOpenerGate.AllowsPotion`；拍数来自设置项 `opener` |
 | 外部时间轴窗禁爆发 | 环境事实 | `PlannerState.BurstWindowKnown && !InBurstWindow`，在候选域里拦掉 |

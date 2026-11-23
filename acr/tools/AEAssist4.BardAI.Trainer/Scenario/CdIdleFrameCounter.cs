@@ -19,8 +19,8 @@ public sealed class CdIdleFrameCounter
     private readonly SimulatedCombatWorld _world;
     private readonly uint[] _canonicalIds;
 
-    /// <summary>CD 技能（与 <c>BardKpiIdleCalculator.CdSkillActions</c> 同一份名单）。</summary>
-    private static readonly BardAction[] CdSkills =
+    /// <summary>CD 技能（与 <c>BardKpiIdleCalculator.CdActions</c> 同一份名单）。</summary>
+    private static readonly BardAction[] CdActions =
     [
         BardAction.EmpyrealArrow,
         BardAction.Sidewinder,
@@ -36,7 +36,7 @@ public sealed class CdIdleFrameCounter
     ];
 
     // 与 BardKpiIdleCalculator.FreeActions / AlignedActions 同一分组。
-    private static readonly BardAction[] FreeSkills =
+    private static readonly BardAction[] FreeActions =
     [
         BardAction.EmpyrealArrow,
         BardAction.Sidewinder,
@@ -44,7 +44,7 @@ public sealed class CdIdleFrameCounter
         BardAction.RainOfDeath,
     ];
 
-    private static readonly BardAction[] AlignedSkills =
+    private static readonly BardAction[] AlignedActions =
     [
         BardAction.RagingStrikes,
         BardAction.BattleVoice,
@@ -59,9 +59,9 @@ public sealed class CdIdleFrameCounter
     public CdIdleFrameCounter(SimulatedCombatWorld world)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
-        _canonicalIds = new uint[CdSkills.Length];
-        for (var index = 0; index < CdSkills.Length; index++)
-            _canonicalIds[index] = BardActions.Of(CdSkills[index]).CanonicalId;
+        _canonicalIds = new uint[CdActions.Length];
+        for (var index = 0; index < CdActions.Length; index++)
+            _canonicalIds[index] = BardActions.Of(CdActions[index]).CanonicalId;
     }
 
     /// <summary>累计的空转毫秒（所有 CD 技能之和）。</summary>
@@ -99,9 +99,9 @@ public sealed class CdIdleFrameCounter
 
     private static bool IsFree(uint canonicalId)
     {
-        foreach (var skill in FreeSkills)
+        foreach (var action in FreeActions)
         {
-            if (BardActions.Of(skill).CanonicalId == canonicalId)
+            if (BardActions.Of(action).CanonicalId == canonicalId)
                 return true;
         }
 
@@ -110,9 +110,9 @@ public sealed class CdIdleFrameCounter
 
     private static bool IsAligned(uint canonicalId)
     {
-        foreach (var skill in AlignedSkills)
+        foreach (var action in AlignedActions)
         {
-            if (BardActions.Of(skill).CanonicalId == canonicalId)
+            if (BardActions.Of(action).CanonicalId == canonicalId)
                 return true;
         }
 

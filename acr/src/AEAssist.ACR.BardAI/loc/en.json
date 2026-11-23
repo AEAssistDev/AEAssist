@@ -13,8 +13,6 @@
   "ai.bard.lock_seconds_hint": "How long the temporary burst/DoT hotkeys last before they restore themselves",
   "ai.bard.iron_jaws_safety": "Iron Jaws safety margin (seconds)",
   "ai.bard.iron_jaws_safety_hint": "Refresh Iron Jaws immediately when the last burst buff has this little time left, or when either DoT has this little time left during Army's Paeon (0 = turn this rule off)",
-  "ai.bard.defensive_hp": "Second Wind HP threshold (%)",
-  "ai.bard.defensive_hp_hint": "Use Second Wind as soon as your own HP drops below this share; Troubadour and the rest are driven by the encounter timeline, not by this setting",
   "ai.bard.hotkey.burst_on": "Enable burst",
   "ai.bard.hotkey.burst_off": "Disable burst",
   "ai.bard.hotkey.dot_on": "Enable DoT upkeep",

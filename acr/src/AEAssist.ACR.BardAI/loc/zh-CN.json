@@ -13,8 +13,6 @@
   "ai.bard.lock_seconds_hint": "热键「临时关爆发 / 临时关 DoT」持续这么久，到点自动恢复",
   "ai.bard.iron_jaws_safety": "伶牙俐齿安全冗余（秒）",
   "ai.bard.iron_jaws_safety_hint": "三件爆发 buff 里最后掉的那件只剩这么久、或军神里两条 DoT 只剩这么久时，立刻补伶牙俐齿（0 = 关掉这条强制）",
-  "ai.bard.defensive_hp": "内丹血量阈值（%）",
-  "ai.bard.defensive_hp_hint": "自身血量降到这个比例以下时立刻交内丹；行吟与其余防御动作由副本时间轴拉动，不在这里设",
   "ai.bard.hotkey.burst_on": "开启爆发",
   "ai.bard.hotkey.burst_off": "关闭爆发",
   "ai.bard.hotkey.dot_on": "开启 DoT 维持",

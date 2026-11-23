@@ -223,7 +223,7 @@ public static class CombatRoutineServiceStubs
         _ => DispatchProxyStub.Default(method.ReturnType)
     });
 
-    // A range-0 self skill is only in range when the frozen target is the player itself.
+    // A range-0 self action is only in range when the frozen target is the player itself.
     // This proxy reads the real CheckActionRange args so a test can model the game's 566
     // answer without calling ActionManager (which throws outside the game process).
     public static IMemApiAction ActionByTarget(Func<uint, ResolvedActionTarget, ActionRangeCheck> check) => Proxy<IMemApiAction>((method, args) => method.Name switch

@@ -4,6 +4,8 @@ namespace AEAssist4.Config;
 [Serializable]
 public sealed class CombatRoutineSettings
 {
+    internal const int DefaultSecondWindHpThresholdPercent = 30;
+    internal const int MaximumSecondWindHpThresholdPercent = 90;
     public bool IsEnabled { get; set; }
     public string SelectedRotationKey { get; set; } = string.Empty;
     public string LastReloadFolder { get; set; } = string.Empty;
@@ -15,8 +17,13 @@ public sealed class CombatRoutineSettings
     public bool AllowTripleWeave { get; set; }
     // 副本里由宿主识别群攻读条，再向当前循环请求减伤能力技。
     public bool AutoMitigation { get; set; }
+    // 未设置时使用宿主默认值，0 表示关闭自动内丹。
+    public int? SecondWindHpThresholdPercent { get; set; }
     // 战斗浮层布局设置独立持久化在 overlay-layout.json（见 Framework/Windows/OverlayLayout.cs）。
     // 用户为每种主属性选定的爆发药物品 id（0 或缺失表示还没选）。这是全局偏好，与具体 ACR 无关；
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。
     public Dictionary<PotionStat, uint> PotionChoices { get; set; } = new();
+
+    internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
+        SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
 }

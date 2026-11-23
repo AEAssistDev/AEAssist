@@ -1,9 +1,12 @@
 {
   "module.home": "首页",
   "module.combat": "战斗循环",
+  "module.actions": "技能",
   "module.target_selector": "目标选择器",
   "module.online_data": "在线数据中心",
-  "online_data.skills": "技能",
+  "actions.second_wind_hp": "内丹血量阈值（%）",
+  "actions.second_wind_hp_hint": "启用战斗调度后，框架在战斗中按此血量阈值自动使用内丹，无需选择 ACR。设为 0 关闭。",
+  "online_data.actions": "技能",
   "online_data.statuses": "状态",
   "online_data.recordings": "本地记录",
   "online_data.record_enemy_aoes": "记录敌方群攻",

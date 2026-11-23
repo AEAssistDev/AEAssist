@@ -172,7 +172,7 @@ public static class BardActionTable
             Level = 70,
             ReplacementMinLevel = 70,
             Potency = 280,
-            Preconditions = [SimulatedSkillCondition.OwnsAnyStatus(3861, 128)],
+            Preconditions = [SimulatedActionCondition.OwnsAnyStatus(3861, 128)],
             ConsumedStatuses = [128, 3861],
             ConsumeOnlyFirstAvailableStatus = true
         },   // refulgent-arrow ← straight-shot（真机探针的 resolvedId=7409）
@@ -184,7 +184,7 @@ public static class BardActionTable
             Level = 72,
             ReplacementMinLevel = 72,
             Potency = 200,
-            Preconditions = [SimulatedSkillCondition.OwnsAnyStatus(3861, 128)],
+            Preconditions = [SimulatedActionCondition.OwnsAnyStatus(3861, 128)],
             ConsumedStatuses = [128, 3861],
             ConsumeOnlyFirstAvailableStatus = true
         },   // shadowbite ← wide-volley
@@ -207,11 +207,11 @@ public static class BardActionTable
         {
             Level = 80,
             Potency = 140,   // 基础档；按灵魂之声取档见 `BardPotencyScalings`（20→140、100→700）
-            Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 20)],
+            Preconditions = [SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 20)],
             GaugeEffects = [BardGaugeEffects.AddSoulVoice(-100)],
             AppliedStatuses =
             [
-                new SimulatedAppliedStatus(2692, 10_000, Condition: SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80), Side: SimulatedStatusSide.Self)
+                new SimulatedAppliedStatus(2692, 10_000, Condition: SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80), Side: SimulatedStatusSide.Self)
             ]
         },  // apex-arrow
         SimulatedActionSpec.Gcd(25783, canonicalId: 106) with
@@ -229,7 +229,7 @@ public static class BardActionTable
         {
             Level = 86,
             Potency = 700,
-            Preconditions = [SimulatedSkillCondition.OwnsStatus(2692)],
+            Preconditions = [SimulatedActionCondition.OwnsStatus(2692)],
             ConsumedStatuses = [2692]
         },  // blast-arrow
         SimulatedActionSpec.Gcd(36974) with { Level = 25, Potency = 140, AoeRadiusYalms = BardAoeRadiusYalms },                   // wide-volley（低级形态：不带边）
@@ -239,7 +239,7 @@ public static class BardActionTable
         {
             Level = 96,
             Potency = 640,
-            Preconditions = [SimulatedSkillCondition.OwnsStatus(3862)],
+            Preconditions = [SimulatedActionCondition.OwnsStatus(3862)],
             ConsumedStatuses = [3862]
         },  // resonant-arrow
         // 前提：Radiant Encore Ready 3863（`GcdBurstRules` 判 proc）。同理，打出去就吃掉 3863。
@@ -247,7 +247,7 @@ public static class BardActionTable
         {
             Level = 100,
             Potency = 700,
-            Preconditions = [SimulatedSkillCondition.OwnsStatus(3863)],
+            Preconditions = [SimulatedActionCondition.OwnsStatus(3863)],
             ConsumedStatuses = [3863]
         }, // radiant-encore
 
@@ -322,7 +322,7 @@ public static class BardActionTable
         // 九天连箭：等级 ≥68 时，若自身有歌，额外给 1 层诗心（客户端说明原文）。条件化效果，
         // 没有歌时这一条不发生；贤者段它加不了层（上限 0），但真机上它同样会触发 7.5 秒减复唱——
         // 那一半今天没有声明入口，记在 `test/AEAssist4.Simulation/AGENTS.md`。
-        SimulatedActionSpec.Ogcd(3558, recastMs: 15_000) with { Level = 54, Potency = 260, GaugeEffects = [BardGaugeEffects.AddRepertoire(+1) with { Condition = SimulatedSkillCondition.SongActive() }] }, // empyreal-arrow
+        SimulatedActionSpec.Ogcd(3558, recastMs: 15_000) with { Level = 54, Potency = 260, GaugeEffects = [BardGaugeEffects.AddRepertoire(+1) with { Condition = SimulatedActionCondition.SongActive() }] }, // empyreal-arrow
         SimulatedActionSpec.Ogcd(3559, recastMs: BardJobFacts.SongCycleMs) with
         {
             Level = 52,
@@ -341,8 +341,8 @@ public static class BardActionTable
             Potency = 220,   // 2 档；1/3 档是 100/360，按诗心取档见 `BardPotencyScalings`
             Preconditions =
             [
-                SimulatedSkillCondition.ActiveSongIs((int)BardSong.WanderersMinuet),
-                SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 1)
+                SimulatedActionCondition.ActiveSongIs((int)BardSong.WanderersMinuet),
+                SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 1)
             ],
             GaugeEffects = [BardGaugeEffects.AddRepertoire(-4)]
         },  // pitch-perfect
@@ -363,7 +363,7 @@ public static class BardActionTable
         SimulatedActionSpec.Ogcd(25785, recastMs: 110_000) with
         {
             Level = 90,
-            Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.CodaCount, 1)],
+            Preconditions = [SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.CodaCount, 1)],
             GaugeEffects = [BardGaugeEffects.ClearCodas()],
             AppliedStatuses =
             [
@@ -412,9 +412,9 @@ public static class BardActionTable
     // 所以这里读的是状态——与真机同一套判据。三条都是团辅（`PartyWide`）。
     public static IReadOnlyList<SimulatedRateModifier> BardRateModifiers { get; } =
     [
-        new(SimulatedSkillCondition.OwnsStatus(2216), CriticalHitRateBonus: 0.02, PartyWide: true),
-        new(SimulatedSkillCondition.OwnsStatus(2218), DirectHitRateBonus: 0.03, PartyWide: true),
-        new(SimulatedSkillCondition.OwnsStatus(141), DirectHitRateBonus: 0.20, PartyWide: true)
+        new(SimulatedActionCondition.OwnsStatus(2216), CriticalHitRateBonus: 0.02, PartyWide: true),
+        new(SimulatedActionCondition.OwnsStatus(2218), DirectHitRateBonus: 0.03, PartyWide: true),
+        new(SimulatedActionCondition.OwnsStatus(141), DirectHitRateBonus: 0.20, PartyWide: true)
     ];
 
     // 分段威力（100 级口径，来源：客户端宏里的 <if> 分支与职业说明）：
@@ -427,19 +427,19 @@ public static class BardActionTable
     [
         new(7404,
         [
-            new(SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 3), 360),
-            new(SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 2), 220),
-            new(SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 1), 100)
+            new(SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 3), 360),
+            new(SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 2), 220),
+            new(SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.Repertoire, 1), 100)
         ]),
-        new(16494, [new(SimulatedSkillCondition.OwnsStatus(128), 300)]),
-        new(36974, [new(SimulatedSkillCondition.OwnsStatus(128), 220)]),
+        new(16494, [new(SimulatedActionCondition.OwnsStatus(128), 300)]),
+        new(36974, [new(SimulatedActionCondition.OwnsStatus(128), 220)]),
         // 光明神的返场余音：按发动光明神的最终乐章时消耗的尾声种类数取档（客户端说明原文 700/800/1100）。
         // 层数写在 3863（Radiant Encore Ready）上，所以这里读的是"那一发留下的层数"，不是当前尾声。
         new(36977,
         [
-            new(SimulatedSkillCondition.OwnsStatusWithStacks(3863, 3), 1100),
-            new(SimulatedSkillCondition.OwnsStatusWithStacks(3863, 2), 800),
-            new(SimulatedSkillCondition.OwnsStatusWithStacks(3863, 1), 700)
+            new(SimulatedActionCondition.OwnsStatusWithStacks(3863, 3), 1100),
+            new(SimulatedActionCondition.OwnsStatusWithStacks(3863, 2), 800),
+            new(SimulatedActionCondition.OwnsStatusWithStacks(3863, 1), 700)
         ])
     ];
 
@@ -455,8 +455,8 @@ public static class BardActionTable
     // 98 是 70 级以下的形态（未建替换边），7409 是 70 级以上的形态；两条都声明，低等级那一侧才成立。
     public static IReadOnlyList<SimulatedHitScaling> BardHitScalings { get; } =
     [
-        new(98, [new(SimulatedSkillCondition.OwnsStatus(128), 3)]),
-        new(7409, [new(SimulatedSkillCondition.OwnsStatus(128), 3)])
+        new(98, [new(SimulatedActionCondition.OwnsStatus(128), 3)]),
+        new(7409, [new(SimulatedActionCondition.OwnsStatus(128), 3)])
     ];
 
     // catalog key → 技能表里的动作 id。

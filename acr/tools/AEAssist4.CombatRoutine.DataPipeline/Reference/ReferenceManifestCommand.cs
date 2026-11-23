@@ -11,7 +11,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 ///
 /// <para>
 /// 零网络、零凭据、只读序列文件与 facts.json。它不替 Trainer 的 `eval kpi-reference` 算 KPI：
-/// 那份读的是 v2 事件缓存（要 skill 表口径的 buff / DoT 段），这边只有归一后的动作序列。
+/// 那份读的是 v2 事件缓存（要 动作表口径的 buff / DoT 段），这边只有归一后的动作序列。
 /// 两者是不同的问题，产出也不同文件。
 /// </para>
 /// <para>

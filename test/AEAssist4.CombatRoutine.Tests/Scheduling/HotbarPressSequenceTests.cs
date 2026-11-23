@@ -8,8 +8,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 用游戏队列替身验证热栏连按的时间窗、归属和停止条件。
 public sealed class HotbarPressSequenceTests
 {
-    private static readonly SkillQueueRead Empty = new(0, 0, 17);
-    private static readonly SkillQueueRead Queued = new(123, 9, 17);
+    private static readonly ActionQueueRead Empty = new(0, 0, 17);
+    private static readonly ActionQueueRead Queued = new(123, 9, 17);
 
     [Fact]
     public void PressesAtTheQueueCadenceUntilTheGcdIsReady()
@@ -43,7 +43,7 @@ public sealed class HotbarPressSequenceTests
     {
         var sequence = new HotbarPressSequence();
         var pulses = new List<uint>();
-        var queue = new SkillQueueRead(id, targetId, sequenceId);
+        var queue = new ActionQueueRead(id, targetId, sequenceId);
         var actions = ActionPort(pulses, () => queue);
         WithFrame(frame =>
         {
@@ -92,12 +92,12 @@ public sealed class HotbarPressSequenceTests
         Assert.Empty(pulses);
     }
 
-    private static IMemApiAction ActionPort(List<uint> pulses, Func<SkillQueueRead?> queue)
+    private static IMemApiAction ActionPort(List<uint> pulses, Func<ActionQueueRead?> queue)
         => DispatchProxyStub.Create<IMemApiAction>((method, args) =>
         {
-            if (method.Name == nameof(IMemApiAction.ReadSkillQueue))
+            if (method.Name == nameof(IMemApiAction.ReadActionQueue))
                 return queue();
-            if (method.Name == nameof(IMemApiAction.PulseHotbarSkill))
+            if (method.Name == nameof(IMemApiAction.PulseHotbarAction))
                 pulses.Add((uint)args![0]!);
             return null;
         });

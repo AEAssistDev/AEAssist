@@ -45,13 +45,13 @@ public static class MachinistActionSpecs
             },
             Weapon(Excavator, ExcavatorLevel, ToolPotency) with
             {
-                Preconditions = [SimulatedSkillCondition.OwnsStatus(ExcavatorReady)],
+                Preconditions = [SimulatedActionCondition.OwnsStatus(ExcavatorReady)],
                 ConsumedStatuses = [Reassembled, ExcavatorReady],
                 GaugeEffects = batteryGain
             },
             Weapon(FullMetalField, FullMetalFieldLevel, FullMetalPotency) with
             {
-                Preconditions = [SimulatedSkillCondition.OwnsStatus(FullMetalMachinist)],
+                Preconditions = [SimulatedActionCondition.OwnsStatus(FullMetalMachinist)],
                 ConsumedStatuses = [FullMetalMachinist]
             },
             HeatWeapon(HeatBlast, HeatBlastLevel, HeatBlastPotency),
@@ -82,6 +82,7 @@ public static class MachinistActionSpecs
                 AppliedStatuses = [Self(Reassembled, ReassembleDurationMs)]
             },
             Ability(Wildfire, WildfireLevel, BurstRecastMs, 19) with { AppliedStatuses = [new(WildfireStatus, WildfireDurationMs)] },
+            Ability(SecondWind, SecondWindLevel, SecondWindRecastMs, 22, self: true),
             Ability(Tactician, TacticianLevel, level >= EnhancedTacticianLevel ? 90_000 : 120_000, 21, self: true) with
             {
                 AppliedStatuses = [Self(TacticianStatus, TacticianDurationMs)]
@@ -100,14 +101,14 @@ public static class MachinistActionSpecs
             {
                 Preconditions =
                 [
-                    SimulatedSkillCondition.GaugeEquals(SimulatedGaugeField.Overheat, 0),
-                    SimulatedSkillCondition.OwnsStatusOrGaugeAtLeast(Hypercharged, SimulatedGaugeField.Heat, HeatCost)
+                    SimulatedActionCondition.GaugeEquals(SimulatedGaugeField.Overheat, 0),
+                    SimulatedActionCondition.OwnsStatusOrGaugeAtLeast(Hypercharged, SimulatedGaugeField.Heat, HeatCost)
                 ],
                 GaugeEffects =
                 [
                     SimulatedGaugeEffect.Add(SimulatedGaugeField.Heat, -HeatCost) with
                     {
-                        Condition = SimulatedSkillCondition.LacksStatus(Hypercharged)
+                        Condition = SimulatedActionCondition.LacksStatus(Hypercharged)
                     },
                     SimulatedGaugeEffect.Set(SimulatedGaugeField.Overheat, OverheatStacks, OverheatDurationMs)
                 ],
@@ -144,7 +145,7 @@ public static class MachinistActionSpecs
     private static SimulatedActionSpec HeatWeapon(uint id, byte level, float potency)
         => Weapon(id, level, potency + OverheatedPotencyBonus, BlazingGcdMs) with
         {
-            Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Overheat, 1)],
+            Preconditions = [SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.Overheat, 1)],
             GaugeEffects = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Overheat, -1)]
         };
 
@@ -153,8 +154,8 @@ public static class MachinistActionSpecs
         {
             Preconditions =
             [
-                SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.Battery, RobotMinimumBattery),
-                SimulatedSkillCondition.GaugeEquals(SimulatedGaugeField.RobotActive, 0)
+                SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.Battery, RobotMinimumBattery),
+                SimulatedActionCondition.GaugeEquals(SimulatedGaugeField.RobotActive, 0)
             ],
             GaugeEffects = [SimulatedGaugeEffect.Set(SimulatedGaugeField.RobotActive, 1, durationMs)]
         };

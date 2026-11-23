@@ -243,7 +243,6 @@ public sealed class BardControl
     public static bool IsBlockedBy(BardAction action, bool burstBlocked, bool dotBlocked, ulong banned)
     {
         // 爆发射击是唯一的保底填充：禁掉它等于让 GCD lane 没有候选，整场不出手。
-        // 所以名单**对它无效**——这是"别把循环关死"的下界，不是偏好。
         if (action != BardAction.BurstShot && (banned & (1UL << (int)action)) != 0)
             return true;
 
@@ -255,7 +254,7 @@ public sealed class BardControl
         return false;
     }
 
-    /// <summary>把设置里的动作 key 列表翻成位图；不认识的 key 与保底填充按"没写"处理。</summary>
+    /// <summary>把设置里的动作 key 列表翻成位图，忽略未知项和保底填充。</summary>
     public static ulong ParseBannedActions(IReadOnlyList<string> keys)
     {
         var mask = 0UL;

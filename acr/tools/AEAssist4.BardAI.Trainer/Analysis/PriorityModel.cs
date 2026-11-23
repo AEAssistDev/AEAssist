@@ -813,7 +813,7 @@ internal sealed class PriorityModel
     //
     // 只把量谱类条件换成快照读数，状态类条件仍读当下一份状态表：世界在解析威力时状态表也还没被这次
     // 提交改过（量谱效果先改量谱，状态在威力之前施加），两边一致。
-    private bool ConditionMetFor(in GaugeSnapshot gauge, in SimulatedSkillCondition condition) => condition.Kind switch
+    private bool ConditionMetFor(in GaugeSnapshot gauge, in SimulatedActionCondition condition) => condition.Kind switch
     {
         SimulatedConditionKind.OwnsStatusOrGaugeAtLeast =>
             _statuses.ContainsKey(condition.StatusId) || gauge.ValueOf(condition.Field.Id) >= condition.Value,
@@ -824,7 +824,7 @@ internal sealed class PriorityModel
     };
 
     // 条件判定：与世界 `ConditionMet` 同一个词汇表（状态有无/层数、量谱字段比较）。
-    private bool ConditionMet(in SimulatedSkillCondition condition) => condition.Kind switch
+    private bool ConditionMet(in SimulatedActionCondition condition) => condition.Kind switch
     {
         SimulatedConditionKind.OwnsStatus => _statuses.ContainsKey(condition.StatusId),
         SimulatedConditionKind.LacksStatus => !_statuses.ContainsKey(condition.StatusId),

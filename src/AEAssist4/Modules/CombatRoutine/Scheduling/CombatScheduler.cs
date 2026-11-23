@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
+using AEAssist4.Actions;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
 // 逐类型别名而非整个命名空间 using：后者会把 MemApi 的 ActionKind 引进来，与契约侧同名枚举冲突。
@@ -42,6 +43,7 @@ public sealed class CombatScheduler
     private readonly PlanCoordinator _plan;
     private readonly PriorityRequestFacade _priority = new();
     private readonly EnemyAoeMitigation? _mitigation;
+    private readonly FrameworkActionDecision? _frameworkActionDecision;
     private long _epoch = 1;
     private long _executingFrame = long.MinValue;
     // 最后一次已知的帧时间；`LastFrame` 是完整包侧视图，这里只留时间戳，供帧外的
@@ -80,8 +82,14 @@ public sealed class CombatScheduler
         _attempts = new(AttemptCapacity, ExecutionHistoryCapacity, _diagnostics.Record);
     }
 
-    internal CombatScheduler(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?> aoeActions, bool diagnosticsEnabled = true)
-        : this(diagnosticsEnabled) => _mitigation = new(settings, aoeActions);
+    internal CombatScheduler(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?>? aoeActions,
+        bool diagnosticsEnabled = true, FrameworkActionDecision? frameworkActionDecision = null)
+        : this(diagnosticsEnabled)
+    {
+        if (aoeActions is not null)
+            _mitigation = new(settings, aoeActions);
+        _frameworkActionDecision = frameworkActionDecision;
+    }
 
     public long Epoch => _epoch;
     public IReadOnlyList<ActionAttempt> Attempts => _attempts.Attempts;
@@ -139,6 +147,7 @@ public sealed class CombatScheduler
         _attempts.Reset();
         _plan.Reset();
         _mitigation?.Reset();
+        _frameworkActionDecision?.Reset();
         _observedTerritory = null;
         _observedRuntimeSession = null;
         _observedJob = null;
@@ -395,8 +404,9 @@ public sealed class CombatScheduler
     //   3. 生命周期（RunLifecycle）：plan 初始化/边界 + OnUpdate。
     //   4. 意图选择（SelectIntent），优先级从高到低：
     //        Forced 请求（可打断 Plan，外部强制"下一个技能是 XXX"）
-    //        → 宿主 Utility（冲刺/药水/物品）
+    //        → 宿主 Utility（冲刺）
     //        → 自动群攻减伤（使用常规能力技插槽）
+    //        → 框架共通技能（例如内丹）
     //        → 激活中的 Plan（序列步骤）
     //        → High 请求（比常规 resolver 更优先的插队动作）
     //        → Resolver 链（Always → Gcd → Ogcd 队列，声明序即优先级）
@@ -448,7 +458,8 @@ public sealed class CombatScheduler
         DecisionSource Source,
         PendingPriorityRequest? PrioritySource,
         bool StopFrame,
-        MitigationRequest? Mitigation = null);
+        MitigationRequest? Mitigation = null,
+        FrozenSubmission? FrameworkAction = null);
 
     // 本帧意图的决策来源：决定提交后的反馈路径。
     private enum DecisionSource : byte
@@ -457,6 +468,7 @@ public sealed class CombatScheduler
         ForcedRequest,
         Utility,
         Mitigation,
+        FrameworkAction,
         Plan,
         HighRequest,
         Resolver
@@ -465,7 +477,7 @@ public sealed class CombatScheduler
     private FrameDecision SelectIntent(CombatFrame frame, CombatFrame packageFrame, ExecutionHostState hostState, IRotationCallbackHost? rotation)
     {
         // 战斗相关性 gate：玩家或当前目标进战、倒计时窗口内、或倒计时归零后的开怪窗口里运行；
-        // Forced 请求与宿主 utility（冲刺/药水/物品）是显式发起，不在战斗外拦截。
+        // Forced 请求与宿主 utility 是显式发起，不在战斗外拦截。
         var pullWindowOpen = PullWindowOpen(frame.Header.SampledAtMs);
         var combatRelevant = CombatRelevant(frame, pullWindowOpen);
         // 让位给 GCD 的 plan 步骤意图：只在"resolver 链没给出别的动作"时才用它（见下面的出口）。
@@ -490,6 +502,12 @@ public sealed class CombatScheduler
         var mitigation = SelectMitigation(packageFrame, rotation);
         if (mitigation.Intent is not null)
             return mitigation;
+
+        if (ExecutionWindowGates.AllowsFrameworkAction(LastWindow, hostState) && _frameworkActionDecision?.Select(frame) is { } frameworkAction
+            && !_attempts.HasSubmittedAction(frameworkAction.ActionId)
+            && ActionTargetResolver.Resolve(frame, frameworkAction.Intent.Target) is { Succeeded: true } self)
+            return new(frameworkAction.Intent, DecisionSource.FrameworkAction, null, false,
+                FrameworkAction: new(ContractErrorCode.None, frameworkAction.ActionId, self.Target));
 
         // Plan：激活中的序列步骤在战斗相关时推进；已激活的 plan 即使战斗相关性消失也继续推进——
         // opener 在倒计时期间被激活，倒计时结束后 combatRelevant 变 false，但 plan 需要完成自己的序列。
@@ -613,9 +631,11 @@ public sealed class CombatScheduler
         _diagnostics.NoteCommitSuccess();
         if (decision.PrioritySource is { } priority)
             _priority.Queue.RecordSelected(priority, hostState.NowMs);
-        LastResult = Submit(intent, packageFrame, hostState, host, rotation, decision.PrioritySource, decision.Source == DecisionSource.Plan);
+        LastResult = Submit(intent, packageFrame, hostState, host, rotation, decision);
         if (decision.Mitigation is { } mitigation)
             _mitigation?.Record(mitigation, LastResult.AttemptId, hostState.NowMs);
+        if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
+            _frameworkActionDecision?.NoteFailure(hostState.NowMs);
         if (decision.PrioritySource is { } source)
         {
             if (LastResult.Succeeded)
@@ -651,7 +671,7 @@ public sealed class CombatScheduler
         return LastResult;
     }
 
-    private ContractExecutionResult Submit(ActionIntent intent, CombatFrame frame, ExecutionHostState state, IActionExecutionHost host, IRotationCallbackHost? rotation, PendingPriorityRequest? prioritySource, bool planStep)
+    private ContractExecutionResult Submit(ActionIntent intent, CombatFrame frame, ExecutionHostState state, IActionExecutionHost host, IRotationCallbackHost? rotation, FrameDecision decision)
     {
         // 请求门在调用前关闭，因此 host 重入也不能在同一 frame 发起第二次游戏请求。
         if (_executingFrame != frame.Header.SampledAtMs || _submittedThisFrame)
@@ -660,9 +680,13 @@ public sealed class CombatScheduler
         var currentWindow = CalculateWindow(state, PrePullOpenMsOf(frame));
         if (intent.DeadlineMs is { } deadline && state.NowMs > deadline)
             return Fail(ContractErrorCode.DeadlineExpired, intent);
-        if (!ExecutionWindowGates.Allows(intent, currentWindow, planStep))
+        var allowed = decision.Source == DecisionSource.FrameworkAction
+            ? ExecutionWindowGates.AllowsFrameworkAction(currentWindow, state)
+            : ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan);
+        if (!allowed)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
-        var frozen = prioritySource is { } source ? new FrozenSubmission(ContractErrorCode.None, source.ActualId, source.Frozen) : host.Freeze(intent, frame);
+        var frozen = decision.FrameworkAction ?? (decision.PrioritySource is { } source
+            ? new FrozenSubmission(ContractErrorCode.None, source.ActualId, source.Frozen) : host.Freeze(intent, frame));
         if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null)
             return Fail(frozen.ErrorCode, intent);
         var liveError = host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
@@ -759,6 +783,8 @@ public sealed class CombatScheduler
         if (state is ActionAttemptState.Rejected or ActionAttemptState.TimedOut)
         {
             _mitigation?.Reject(attempt.Id, _settleAtMs);
+            if (FrameworkActionDecision.OwnsKey(attempt.ActionKey))
+                _frameworkActionDecision?.NoteFailure(_settleAtMs);
             CoreLogger.Warning($"Combat action attempt {state}: action={attempt.ActualId} key={attempt.ActionKey.Value} source={attempt.Source} evidence={evidence}{DescribeAttemptRecast(attempt)}");
         }
         _attempts.RecordTerminal(attempt, requestId, _settleAtMs, state);
@@ -798,6 +824,7 @@ public sealed class CombatScheduler
             _priority.PendingUtility = null;
             _plan.ClearOpenerDedup();
             _mitigation?.Reset();
+            _frameworkActionDecision?.Reset();
             // 换 scope 也把开怪窗口作废：上一张图的倒计时不是这一张图的"马上开打"。
             _pullWindowUntilMs = 0;
             _lastCountdownMs = null;

@@ -53,7 +53,7 @@ public static class BardScheduleArbiter
         // 事实表的 `CanonicalId = 0` 表示"与 ActionId 相同"（没有等级替换形态），
         // 目录侧只按规范 id 反查，所以这里必须先补齐。
         var canonicalId = spec.CanonicalId > 0 ? spec.CanonicalId : spec.ActionId;
-        if (!BardActions.TryFindByCanonicalId((uint)canonicalId, out catalog))
+        if (!BardActions.TryFindByCanonicalId((uint)canonicalId, out catalog) || !BardActions.IsRoutineAction(catalog))
         {
             scheduler.NoteSkipped(in step, in state);
             return false;

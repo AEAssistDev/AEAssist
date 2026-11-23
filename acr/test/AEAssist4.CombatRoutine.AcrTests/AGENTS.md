@@ -15,7 +15,7 @@ ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，
 - `Lifecycle/` — 包会话、ALC 回收、生产验收
 - `Fixtures/` — 共用夹具（`SyntheticBardParse` 等依赖 BardAI/Trainer 的替身）
 - `World/` — 从宿主搬来的世界内容测试（`SimulatedCombatWorldTests`、`SimulatedBardEffectDataTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`EventLedgerCounterexampleTests`；命名空间仍是 `AEAssist4.CombatRoutine.Tests`）
-- 根 — `BardSmokeCheckTests`、`MachinistCombatRunTests`、`PlanConstraintSourceTests`、`SimulatedActionKeyTableTests`、`SimulatedSkillTableTests`、`RepositoryRoots`
+- 根 — `BardSmokeCheckTests`、`MachinistCombatRunTests`、`PlanConstraintSourceTests`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`RepositoryRoots`
 
 ## 不变量
 

@@ -184,7 +184,9 @@ public sealed partial class RotationUiService
             foreach (var definition in schema.Where(x => x.Kind != UiControlKind.Button))
             {
                 var expected = ExpectedKind(definition.Kind);
-                if (!stored.TryGetValue(definition.Key, out var value) || !value.TryValue(out var typed) || !ValidateValue(definition, typed)) _migrationDiagnostics.Add(new(definition.Key, expected, stored.TryGetValue(definition.Key, out value) ? value.Kind : null, true));
+                var value = stored.GetValueOrDefault(definition.Key);
+                if (!TryRestoreValue(definition, value, out _))
+                    _migrationDiagnostics.Add(new(definition.Key, expected, value?.Kind, true));
             }
         }
         private static Dictionary<string, StoredValue> Store(Dictionary<string, SettingValue> values) => values.ToDictionary(x => x.Key, x => StoredValue.From(x.Value), StringComparer.Ordinal);

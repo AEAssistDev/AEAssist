@@ -365,7 +365,7 @@ internal sealed record ActionEffectModel(
         };
     }
 
-    private static string ConditionText(SimulatedSkillCondition condition) => condition.Kind switch
+    private static string ConditionText(SimulatedActionCondition condition) => condition.Kind switch
     {
         SimulatedConditionKind.GaugeAtLeast => $"{condition.Field.Name}>={condition.Value}",
         SimulatedConditionKind.GaugeEquals => $"{condition.Field.Name}={condition.Value}",

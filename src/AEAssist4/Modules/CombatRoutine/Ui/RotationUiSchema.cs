@@ -192,6 +192,7 @@ public sealed partial class RotationUiService
         // 漏一行界面上就永远看不到，而声明面的测试仍然全绿。
         DescriptionKey = x.DescriptionKey,
         SectionKey = x.SectionKey,
+        DiscardUnknownListOptionsOnLoad = x.DiscardUnknownListOptionsOnLoad,
     };
     private static bool DependenciesMatch(IReadOnlyList<UiDependency> dependencies, IReadOnlyDictionary<string, SettingValue> controls, IReadOnlyDictionary<string, SettingValue> settings) => dependencies.All(x => (controls.TryGetValue(x.SettingKey, out var value) || settings.TryGetValue(x.SettingKey, out value)) && (x.Operator == UiDependencyOperator.Equals) == Equal(value, x.Value));
     private static bool Equal(SettingValue x, SettingValue y) => x.Kind == y.Kind && x.Bool == y.Bool && x.Text == y.Text && x.Number.Equals(y.Number) && x.Integer == y.Integer && (x.Items ?? []).SequenceEqual(y.Items ?? [], StringComparer.Ordinal) && (x.OpenerSteps ?? []).SequenceEqual(y.OpenerSteps ?? []);
@@ -208,5 +209,18 @@ public sealed partial class RotationUiService
     // "是否回退默认"就是这个分支。
     //
     // 这行代码读的是声明面 + 落盘值，没有一处碰会话状态，所以归属跟着 schema 走。
-    private static Dictionary<string, SettingValue> Reconcile(IReadOnlyList<UiControl> schema, IReadOnlyDictionary<string, StoredValue> stored) => schema.Where(x => x.Kind != UiControlKind.Button).ToDictionary(x => x.Key, x => stored.TryGetValue(x.Key, out var value) && value.TryValue(out var typed) && ValidateValue(x, typed) ? typed : x.DefaultValue, StringComparer.Ordinal);
+    private static Dictionary<string, SettingValue> Reconcile(IReadOnlyList<UiControl> schema, IReadOnlyDictionary<string, StoredValue> stored) => schema.Where(x => x.Kind != UiControlKind.Button).ToDictionary(x => x.Key, x => TryRestoreValue(x, stored.GetValueOrDefault(x.Key), out var value) ? value : x.DefaultValue, StringComparer.Ordinal);
+
+    private static bool TryRestoreValue(UiControl definition, StoredValue? stored, out SettingValue value)
+    {
+        value = default;
+        if (stored is null || !stored.TryValue(out value))
+            return false;
+
+        if (definition is { Kind: UiControlKind.OrderedUniqueList, DiscardUnknownListOptionsOnLoad: true }
+            && value.Kind == SettingValueKind.OrderedUniqueList && value.Items is { } items)
+            value = SettingValue.FromOrderedUniqueList(items.Where(item => definition.Options.Any(option => option.Key == item)).ToArray());
+
+        return ValidateValue(definition, value);
+    }
 }

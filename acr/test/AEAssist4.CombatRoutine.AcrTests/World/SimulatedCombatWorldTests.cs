@@ -1108,7 +1108,7 @@ public sealed class SimulatedCombatWorldTests
         world.SetPlayerLevel(100);
         world.SetHitRates(new SimulatedHitRates(0, 1.4, 0, 1.25));
         world.DeclareRateModifiers(new SimulatedRateModifier(
-            SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 50), DirectHitRateBonus: 1.0));
+            SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 50), DirectHitRateBonus: 1.0));
 
         // 挂 DoT 时灵魂之声 0：这一条 DoT 的每一跳都不直击，哪怕中途把灵魂之声抬起来。
         Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);

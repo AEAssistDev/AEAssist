@@ -5,6 +5,7 @@ namespace AEAssist.ACR.BardAI.Decision;
 /// 没有事实（<see cref="NoCanonicalId"/> / <see cref="NoFacts"/> / <see cref="Superseded"/>）、
 /// 机制上打不了（<see cref="Mechanics"/>）、被硬禁令挡住（<see cref="HardFilter"/>）、
 /// 被启发式裁剪（<see cref="HeuristicPrune"/>）、以及读数退化（<see cref="NonFiniteGain"/>）。
+/// 框架接管的动作保留历史目录序号，记为 <see cref="FrameworkManaged"/>。
 ///
 /// <para>
 /// 车道不在这张表里：车道是目录标签决定的静态事实，不属于"被拒"；某一发只会在它自己的车道里被枚举。
@@ -39,6 +40,9 @@ public enum BardCandidateRejection : byte
     /// <summary>候选缓冲满（容量配置不足）。</summary>
     BufferFull = 8,
 
+    /// <summary>由宿主负责施放的共通技能。</summary>
+    FrameworkManaged = 9,
+
     /// <summary>枚举长度（不是合法取值）。</summary>
-    Count = 9,
+    Count = 10,
 }

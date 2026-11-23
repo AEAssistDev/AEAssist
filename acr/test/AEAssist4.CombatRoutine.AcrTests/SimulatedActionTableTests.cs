@@ -17,7 +17,7 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>模拟器技能表的语义门：动作声明、等级门、替换链与条件在 `SimulatedCombatWorld` 上的读法。</summary>
-public class SimulatedSkillTableTests
+public class SimulatedActionTableTests
 {
     // 这条只钉等级门把三个读数整体翻面（锁定 → 解锁）。三个读在"锁着"与"没这条"
     // 两种情形下同时是 false，所以这条区分不出那两件事；"锁着 ≠ 没这条"由
@@ -236,7 +236,7 @@ public class SimulatedSkillTableTests
     {
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Ogcd(7404) with {                  // pitch-perfect
-            Preconditions = [SimulatedSkillCondition.SongActive()],
+            Preconditions = [SimulatedActionCondition.SongActive()],
         });
         world.SetGauge(NoSong);
 
@@ -253,7 +253,7 @@ public class SimulatedSkillTableTests
     {
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Ogcd(7404) with {
-            Preconditions = [SimulatedSkillCondition.SongActive()],
+            Preconditions = [SimulatedActionCondition.SongActive()],
         });
         world.SetGauge(MinuetUp);
         Assert.True(world.IsReady(7404));
@@ -268,9 +268,9 @@ public class SimulatedSkillTableTests
     public void PreconditionsAreUnmetWhenTheGaugeHasNoBardSlot()
     {
         var world = new SimulatedCombatWorld();
-        world.Declare(SimulatedActionSpec.Ogcd(7404) with { Preconditions = [SimulatedSkillCondition.SongActive()] });
-        world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedSkillCondition.ActiveSongIs((int)BardSong.WanderersMinuet)] });
-        world.Declare(SimulatedActionSpec.Ogcd(16496) with { Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 20)] });
+        world.Declare(SimulatedActionSpec.Ogcd(7404) with { Preconditions = [SimulatedActionCondition.SongActive()] });
+        world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedActionCondition.ActiveSongIs((int)BardSong.WanderersMinuet)] });
+        world.Declare(SimulatedActionSpec.Ogcd(16496) with { Preconditions = [SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 20)] });
         // Kind 仍是 Bard，但槽位是 null（宿主拿不到这一份量谱时的形状）。
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, null));
 
@@ -293,7 +293,7 @@ public class SimulatedSkillTableTests
         const ulong someoneElse = 2;
 
         var world = new SimulatedCombatWorld();
-        world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedSkillCondition.OwnsStatus(3861)] });
+        world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedActionCondition.OwnsStatus(3861)] });
 
         // 玩家身上有 3861，施加者也是玩家 → 满足（这是唯一会走成 true 的那一档）。
         world.SetStatuses([new StatusSnapshot(playerObjectId, 3861, playerObjectId, 20_000, 1)]);
@@ -315,7 +315,7 @@ public class SimulatedSkillTableTests
     {
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Ogcd(7404) with {
-            Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SongRemainingMs, int.MaxValue)],
+            Preconditions = [SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SongRemainingMs, int.MaxValue)],
         });
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
             new BardGauge(BardSong.WanderersMinuet, long.MaxValue, 1, 60, BardCoda.None, BardCoda.None, BardCoda.None)));
@@ -333,9 +333,9 @@ public class SimulatedSkillTableTests
     public void PreconditionFailureNamesItsOperand()
     {
         var world = new SimulatedCombatWorld();
-        world.Declare(SimulatedActionSpec.Ogcd(7404) with { Preconditions = [SimulatedSkillCondition.ActiveSongIs((int)BardSong.ArmysPaeon)] });
-        world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedSkillCondition.OwnsStatus(3861)] });
-        world.Declare(SimulatedActionSpec.Ogcd(16496) with { Preconditions = [SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80)] });
+        world.Declare(SimulatedActionSpec.Ogcd(7404) with { Preconditions = [SimulatedActionCondition.ActiveSongIs((int)BardSong.ArmysPaeon)] });
+        world.Declare(SimulatedActionSpec.Ogcd(7409) with { Preconditions = [SimulatedActionCondition.OwnsStatus(3861)] });
+        world.Declare(SimulatedActionSpec.Ogcd(16496) with { Preconditions = [SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80)] });
         world.SetGauge(NoSong);
 
         Assert.False(world.TryUseAction(7404, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(1)).Succeeded);
@@ -627,7 +627,7 @@ public class SimulatedSkillTableTests
         var world = new SimulatedCombatWorld();
         world.Declare(SimulatedActionSpec.Ogcd(3558) with {
             AppliedStatuses = [new SimulatedAppliedStatus(2692, 30_000,
-                Condition: SimulatedSkillCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80))],
+                Condition: SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 80))],
         });
 
         world.SetGauge(NoSong);                              // 灵魂之声 0 → 条件不成立
@@ -706,7 +706,7 @@ public class SimulatedSkillTableTests
         {
             var world = new SimulatedCombatWorld();
             world.DeclareRateModifiers(new SimulatedRateModifier(
-                SimulatedSkillCondition.OwnsStatus(141), DirectHitRateBonus: 0.20));
+                SimulatedActionCondition.OwnsStatus(141), DirectHitRateBonus: 0.20));
             // 战斗之声：20 秒、挂自己（141 是自身 buff）。
             world.Declare(SimulatedActionSpec.Ogcd(999) with {
                 AppliedStatuses = [new SimulatedAppliedStatus(141, 20_000, Side: SimulatedStatusSide.Self)],

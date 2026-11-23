@@ -16,7 +16,7 @@ namespace AEAssist4.JobPack;
 /// 同一时机与同一条理由：运行中改声明是可复现性的敌人。
 public readonly record struct SimulatedGaugeRule(
     // 生效条件（本变更用的是"活动歌非空"）。
-    SimulatedSkillCondition Condition,
+    SimulatedActionCondition Condition,
     // 哪一类动作触发。比的是声明里的类别（`SimulatedActionSpec.Kind`），不是提交时传的那一位。
     SimulatedActionKind TriggerKind,
     // 累积成什么样。增量与钳制上限都由它带进来，世界不写死任何数。

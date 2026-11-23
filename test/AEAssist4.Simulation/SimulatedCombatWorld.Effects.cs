@@ -21,7 +21,7 @@ public sealed partial class SimulatedCombatWorld
     /// <remarks>
     /// 量谱那几条是职业无关的：它们只说"某个字段不低于／等于／不等于某个值"，字段怎么读由那个职业的
     /// `JobGaugeModel` 回答。所以这个函数里没有"诗人"——`SongActive` 就是"活动歌字段 ≠ 0"，
-    /// 由 `SimulatedSkillCondition.SongActive()` 声明出来，不是这里的一段分支。
+    /// 由 `SimulatedActionCondition.SongActive()` 声明出来，不是这里的一段分支。
     ///
     /// 读不到就判不满足：没有模型（未注册的职业、空量谱）或字段不属于当前职业时，条件一律不成立。
     /// 这与 ACR 侧"空量谱一律当作条件不成立"同口径（`frame.JobGauge?.Bard is { } gauge` 那种先判非空），
@@ -31,7 +31,7 @@ public sealed partial class SimulatedCombatWorld
     ///（`TryUseAction` 里状态条件读的是"本动作效果落下之前"那份），于是"读哪一刻"由调用方明说。
     /// 三条调用路径各自传什么写在调用点。
     /// </remarks>
-    private bool ConditionMet(in SimulatedSkillCondition condition, in JobGaugePayload gauge) =>
+    private bool ConditionMet(in SimulatedActionCondition condition, in JobGaugePayload gauge) =>
         condition.Kind switch
         {
             SimulatedConditionKind.OwnsStatus => OwnsStatus(condition.StatusId),
@@ -60,7 +60,7 @@ public sealed partial class SimulatedCombatWorld
     /// 规格声明的全部前提是否满足；不满足时通过 <paramref name="unmet"/> 给出是哪一条——
     /// 只说"前提不满足"而不说是哪条，推演跑红时看不出该改什么。
     /// </summary>
-    private bool PreconditionsMet(in SimulatedActionSpec spec, out SimulatedSkillCondition unmet)
+    private bool PreconditionsMet(in SimulatedActionSpec spec, out SimulatedActionCondition unmet)
     {
         // null = 这条规格没有前提（绝大多数动作如此），直接算满足。
         if (spec.Preconditions is not { } conditions)
@@ -113,7 +113,7 @@ public sealed partial class SimulatedCombatWorld
     /// 而这两件事的处置完全不同。字段名取 `SimulatedGaugeField.Name`（"活动歌""灵魂之声"…），
     /// 不在这里强转任何职业枚举——所以加职业时这个函数一个字都不用改。
     /// </remarks>
-    private static string Describe(in SimulatedSkillCondition condition) => condition.Kind switch
+    private static string Describe(in SimulatedActionCondition condition) => condition.Kind switch
     {
         SimulatedConditionKind.OwnsStatus => $"身上有状态 {condition.StatusId}",
         SimulatedConditionKind.OwnsStatusWithStacks => $"身上状态 {condition.StatusId} 至少 {condition.Value} 层",
