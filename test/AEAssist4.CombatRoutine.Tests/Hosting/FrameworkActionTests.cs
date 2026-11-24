@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -42,6 +43,163 @@ public sealed class FrameworkActionTests
         if (cooldown)
             world.PutOnRecast(SecondWind, 0);
 
+        var attempts = Run(world, new() { IsEnabled = enabled, SecondWindHpThresholdPercent = threshold }, paused);
+        Assert.Equal(expected ? 1 : 0, world.ActionRequests);
+        if (expected)
+        {
+            var attempt = Assert.Single(attempts);
+            Assert.Equal(SecondWind, attempt.ActualId);
+            Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
+            Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        }
+    }
+
+    [Theory]
+    [InlineData(JobId.Conjurer, 125u, 167u)]
+    [InlineData(JobId.WhiteMage, 125u, 167u)]
+    [InlineData(JobId.Arcanist, 173u, 167u)]
+    [InlineData(JobId.Scholar, 173u, 167u)]
+    [InlineData(JobId.Summoner, 173u, 167u)]
+    [InlineData(JobId.Astrologian, 3603u, 167u)]
+    [InlineData(JobId.Sage, 24287u, 167u)]
+    [InlineData(JobId.RedMage, 7523u, 1249u)]
+    public void RaisesOutOfCombatWithoutARotationOrEnemyTarget(JobId job, uint raise, uint instantStatus)
+    {
+        var world = RaiseWorld(job, raise, instantStatus);
+        world.SetEncounter(world.Encounter with { InCombat = false });
+        var player = world.Player.ObjectId;
+        world.SetStatuses([new(player, instantStatus, player, 10_000, 1)]);
+
+        var attempt = Assert.Single(Run(world, new() { IsEnabled = true }));
+        Assert.Equal(raise, attempt.ActualId);
+        Assert.Equal(21UL, attempt.TargetObjectId);
+        Assert.Equal(ActionLane.Gcd, attempt.Lane);
+        Assert.Equal("host.action.raise", attempt.ActionKey.Value);
+        Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        Assert.Null(world.CurrentTargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(false, true, false, false, true, 100u, false)]
+    [InlineData(true, false, false, false, true, 100u, true)]
+    [InlineData(true, true, true, false, true, 100u, false)]
+    [InlineData(true, true, false, true, true, 100u, false)]
+    [InlineData(true, true, false, false, false, 100u, false)]
+    [InlineData(true, true, false, false, true, 50u, false)]
+    [InlineData(true, true, false, false, true, 100u, true)]
+    public void HardcastRequiresPermissionAndStableHp(
+        bool enabled, bool inCombat, bool pvp, bool paused, bool hardcast, uint hp, bool expected)
+    {
+        var world = RaiseWorld(JobId.Scholar, 173, 167);
+        world.SetPlayer(world.Player with { CurrentHp = hp });
+        world.SetEncounter(world.Encounter with { InCombat = inCombat, IsPvp = pvp });
+        var attempts = Run(world, new() { IsEnabled = true, AutoRaise = enabled, AllowHardcastRaise = hardcast }, paused);
+        if (expected)
+        {
+            var attempt = Assert.Single(attempts);
+            Assert.Equal(173u, attempt.ActualId);
+            Assert.True(attempt.DeadlineMs - attempt.SubmittedAtMs > 8000);
+        }
+        else
+        {
+            Assert.Empty(attempts);
+            Assert.Equal(0, world.ActionRequests);
+        }
+    }
+
+    [Fact]
+    public void SkipsUnreachableAndAlreadyRaisedPartyMembers()
+    {
+        var world = RaiseWorld(JobId.Sage, 24287, 167);
+        var player = world.Player.ObjectId;
+        world.SetStatuses([new(player, 167, player, 10_000, 1), new(21, 148, 22, 10_000, 1)]);
+        world.DeclareLineOfSightBlocked(20, true);
+
+        Assert.Equal(22UL, Assert.Single(Run(world, new() { IsEnabled = true })).TargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(RaiseTargetScope.PartyOnly, JobRole.Healer, 20UL)]
+    [InlineData(RaiseTargetScope.PartyAndAlliance, JobRole.Healer, 31UL)]
+    [InlineData(RaiseTargetScope.AllPlayers, JobRole.Healer, 31UL)]
+    [InlineData(RaiseTargetScope.PartyAndAlliance, JobRole.Tank, 20UL)]
+    [InlineData(RaiseTargetScope.AllPlayers, JobRole.Tank, 30UL)]
+    [InlineData((RaiseTargetScope)100, JobRole.Healer, 20UL)]
+    public void SelectsTheConfiguredScopeAndPreservesRolePriority(
+        RaiseTargetScope scope, JobRole allianceRole, ulong expectedTarget)
+    {
+        var world = RaiseWorld(JobId.Sage, 24287, 167,
+            OtherPlayer(30, JobRole.Healer),
+            OtherPlayer(31, allianceRole, alliance: true));
+        var player = world.Player.ObjectId;
+        world.SetStatuses([new(player, 167, player, 10_000, 1), new(21, 148, 22, 10_000, 1)]);
+
+        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, RaiseScope = scope }));
+        Assert.Equal(expectedTarget, attempt.TargetObjectId);
+        Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+    }
+
+    [Theory]
+    [InlineData(RaiseTargetScope.PartyOnly, false)]
+    [InlineData(RaiseTargetScope.PartyAndAlliance, false)]
+    [InlineData(RaiseTargetScope.AllPlayers, true)]
+    public void AllPlayersCanRaiseAnUngroupedPlayerButSkipsNpcAndHostileTargets(RaiseTargetScope scope, bool expected)
+    {
+        var world = RaiseWorld(JobId.Sage, 24287, 167);
+        var player = world.Player.ObjectId;
+        Assert.True(world.TryReadLiveEntity(player, out var self));
+        var outsider = OtherPlayer(30, JobRole.MagicDps);
+        var npc = OtherPlayer(29, JobRole.Healer);
+        var hostile = OtherPlayer(28, JobRole.Healer);
+        world.SetParty([]);
+        world.SetEntities([new(self, "Player"), npc with { Snapshot = npc.Snapshot with { IsPlayerCharacter = false } },
+            hostile with { Snapshot = hostile.Snapshot with { IsHostile = true } }, outsider]);
+        world.SetStatuses([new(player, 167, player, 10_000, 1)]);
+
+        var attempts = Run(world, new() { IsEnabled = true, RaiseScope = scope });
+        if (expected)
+            Assert.Equal(30UL, Assert.Single(attempts).TargetObjectId);
+        else
+            Assert.Empty(attempts);
+    }
+
+    private static SimEntity OtherPlayer(ulong id, JobRole role, bool alliance = false) =>
+        new(new(id, (uint)id, CombatEntityCategory.Friendly, new Vector3(5, 0, 0), 0.5f, 0,
+            null, false, null, null, true, false, true, true, 0, 100, 0, 10_000, null)
+        {
+            IsPlayerCharacter = true, IsAllianceMember = alliance, Role = role
+        }, "Other player");
+
+    private static SimulatedCombatWorld RaiseWorld(JobId job, uint raise, uint instantStatus, params SimEntity[] extraPlayers)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = job, Level = 100, CurrentHp = 100, MaxHp = 100 });
+        world.SetCurrentTarget(null);
+        var tank = DeadMember(20, 2, JobRole.Tank);
+        var healer = DeadMember(21, 3, JobRole.Healer);
+        var damage = DeadMember(22, 4, JobRole.MagicDps);
+        world.SetParty([tank, healer, damage]);
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        Assert.True(world.TryReadLiveEntity(tank.ObjectId, out var tankEntity));
+        Assert.True(world.TryReadLiveEntity(healer.ObjectId, out var healerEntity));
+        Assert.True(world.TryReadLiveEntity(damage.ObjectId, out var dpsEntity));
+        world.SetEntities([new(player, "Player"), new(tankEntity, "Tank"), new(healerEntity, "Healer"), new(dpsEntity, "Dps"), .. extraPlayers]);
+        world.DeclareRange([SimulatedActionSpec.Gcd(raise, rangeYalms: 30, castMs: 8000) with
+        {
+            Level = 12, ResourceCost = 2400, RequiresDeadPlayer = true, InstantCastStatus = instantStatus,
+            AppliedStatuses = [new(148, 10_000)]
+        }]);
+        return world;
+
+        static PartyMemberSnapshot DeadMember(ulong id, byte slot, JobRole role) =>
+            new(slot, id, null, 100, 0, 100, 0, 10_000, true)
+            {
+                Role = role, PositionYalms = new Vector3(slot, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
+            };
+    }
+
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, CombatRoutineSettings settings, bool paused = false)
+    {
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
         ServiceRegistrar.Register(services);
@@ -49,7 +207,7 @@ public sealed class FrameworkActionTests
         services.AddSingleton(new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new() { IsEnabled = enabled, SecondWindHpThresholdPercent = threshold },
+            CombatRoutine = settings,
         });
         using var provider = services.BuildServiceProvider();
         var routine = provider.GetRequiredService<CombatRoutineService>();
@@ -64,13 +222,6 @@ public sealed class FrameworkActionTests
         }
 
         Assert.Null(routine.Snapshot.CurrentRotationKey);
-        Assert.Equal(expected ? 1 : 0, world.ActionRequests);
-        if (expected)
-        {
-            var attempt = Assert.Single(routine.Snapshot.Attempts);
-            Assert.Equal(SecondWind, attempt.ActualId);
-            Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
-            Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
-        }
+        return routine.Snapshot.Attempts.ToArray();
     }
 }

@@ -790,7 +790,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         if (declared.Kind != intent.Target.Kind
             && _declaredTargetGate.ShouldLog((int)declared.Kind, frame.Header.SampledAtMs, 2_000, out var declaredSuppressed))
             CoreLogger.Warning($"ACR target overridden by catalog: action={intent.ActionKey.Value} source={intent.Source} intentTarget={intent.Target.Kind} declaredTarget={declared.Kind} suppressed={declaredSuppressed}");
-        var target = ActionTargetResolver.Resolve(frame, declared);
+        var target = ActionTargetResolver.Resolve(frame, declared,
+            query?.TargetCompatibility == ActionTargetCompatibility.DeadPartyMember);
         if (!target.Succeeded)
         {
             // key 用 int 不用 Kind.ToString()：枚举的 ToString 会装箱，而实参是**先求值**的，
@@ -819,9 +820,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
 
     // 目标型 GCD 可以通过游戏队列出手；地面动作直接使用坐标，没有原生排队路径。
-    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target)
+    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target, bool targetsDead)
         => _actions.IsUnlocked(actual) && _actions.IsLevelEnough(actual)
-            && (_actions.IsReady(actual)
+            && ((targetsDead ? _actions.IsReadyOnTarget(actual, target.ObjectId) : _actions.IsReady(actual))
                 || (intent.Kind == Contracts.ActionKind.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
                     && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId)));
 
@@ -846,7 +847,11 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _probe.ObserveBlocked(ContractErrorCode.ItemUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok);
             return ContractErrorCode.ItemUnavailable;
         }
-        if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd) && !IsActionPlayable(intent, actual, target))
+        var frameworkRaise = FrameworkActionDecision.IsRaise(intent.ActionKey);
+        var deadPartyMember = FrameQuery.Action(_execution.LastFrame, intent.ActionKey)?.TargetCompatibility == ActionTargetCompatibility.DeadPartyMember;
+        var targetsDead = frameworkRaise || deadPartyMember;
+        if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
+            && !IsActionPlayable(intent, actual, target, targetsDead))
         {
             // 三个原因被压成一个 ActionUnavailable 是宿主错误码的设计（作者不需要区分），
             // 但排查时必须分得开：没解锁 / 等级不够 / 复唱没好，这三件事的处理方式完全不同。
@@ -867,7 +872,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 可空事实的判据一字未改：`!= true` / `!= false` 读不到（null）一样算"不可用"。
         if (target.Kind == ResolvedActionTargetKind.ObjectId)
         {
-            if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true || live.IsDead != false)
+            if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
+                || live.IsDead != targetsDead
+                || (frameworkRaise && !FrameworkRaiseDecision.AllowsTarget(_execution.LastFrame, live, _configuration.CombatRoutine.EffectiveRaiseScope))
+                || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))
             {
                 _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
                 return ContractErrorCode.TargetUnavailable;

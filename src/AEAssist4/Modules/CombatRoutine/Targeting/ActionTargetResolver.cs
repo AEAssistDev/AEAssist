@@ -18,10 +18,15 @@ public static class ActionTargetResolver
     public static ActionTarget DeclaredTarget(ActionStateSnapshot? state, ActionTarget declared)
         => state is { TargetCompatibility: ActionTargetCompatibility.Self } ? ActionTarget.Self : declared;
 
-    public static TargetResolution Resolve(in CombatFrame frame, ActionTarget target)
+    public static TargetResolution Resolve(in CombatFrame frame, ActionTarget target) =>
+        Resolve(frame, target, deadPartyMember: false);
+
+    internal static TargetResolution Resolve(in CombatFrame frame, ActionTarget target, bool deadPartyMember)
     {
         if (target.Kind == ActionTargetKind.Location)
-            return Geometry.IsFinite(target.Location) ? TargetResolution.Success(ResolvedActionTarget.ForLocation(target.Location)) : TargetResolution.Error(ErrorCode.InvalidTarget);
+            return !deadPartyMember && Geometry.IsFinite(target.Location)
+                ? TargetResolution.Success(ResolvedActionTarget.ForLocation(target.Location))
+                : TargetResolution.Error(ErrorCode.InvalidTarget);
 
         ulong objectId;
         CombatEntityCategory? category = null;
@@ -62,15 +67,23 @@ public static class ActionTargetResolver
 
         foreach (var entity in frame.Entities.Span)
             if (entity.ObjectId == objectId)
-                return (entity.IsTargetable != true || entity.IsDead != false ||
+                return (entity.IsTargetable != true || entity.IsDead != deadPartyMember ||
+                        (deadPartyMember && !IsDeadPartyMember(frame, entity)) ||
                         (category.HasValue && entity.Category != category.Value) ||
                         (category == CombatEntityCategory.PartyMember && !IsPartyMember(frame, objectId)))
                     ? TargetResolution.Error(ErrorCode.TargetUnavailable)
                     // DataId 一起锁进来：ObjectId 会被回收，提交前的 live 校验靠它确认"还是那个单位"。
                     // 地面坐标形态没有这个可比项，那边的 FrozenDataId 留 null（见 MemApiInterface/ActionTarget.cs）。
-                    : TargetResolution.Success(ResolvedActionTarget.ForObjectId(objectId) with { FrozenDataId = entity.DataId });
+                    : TargetResolution.Success(FreezeEntity(entity));
         return TargetResolution.Error(ErrorCode.TargetMissing);
     }
+
+    internal static ResolvedActionTarget FreezeEntity(in EntitySnapshot entity) =>
+        ResolvedActionTarget.ForObjectId(entity.ObjectId) with { FrozenDataId = entity.DataId };
+
+    internal static bool IsDeadPartyMember(in CombatFrame frame, in EntitySnapshot entity) =>
+        entity.ObjectId != frame.Player.ObjectId && entity.Category == CombatEntityCategory.PartyMember
+        && entity.IsTargetable == true && entity.IsDead == true && IsPartyMember(frame, entity.ObjectId);
 
     private static bool IsPartyMember(in CombatFrame frame, ulong objectId)
     {

@@ -18,6 +18,9 @@ public sealed partial class SimulatedCombatWorld
     private JobWorldTiming _timing = NeutralTiming;
     private long _dotTickIntervalMs = SimulatedActionTiming.DefaultDotTickMs;
 
+    private float ActionSpeedMultiplier => (_gaugeModel?.ActionSpeedMultiplier ?? 1f)
+        * (HasActionStatus(_timing.HasteStatusId) ? _timing.HasteMultiplier : 1f);
+
     // 按当前玩家的职业取包的时间口径。只在 setup 阶段调用（`Reset` 与 `SetPlayer`）：
     // 换职业要连同技能表、量谱一起换，那是 setup 的事，不是运行中的事。
     // 注册表是宿主与模拟器共用的那一份（`JobPackCatalog` 装包时写它），这里只读。

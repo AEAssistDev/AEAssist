@@ -1,8 +1,8 @@
 # ACR 半边
 
-这里是诗人 / 机工士 ACR 包的半边。它与宿主（本仓根目录的 `AEAssist4.sln`）共用同一个仓库，但按可整体抽出的形状组织：自己的解决方案 `AEAssist.ACR.sln`、自己的 `Directory.Build.props`、自己的文档、契约、测试与数据。
+这里是诗人、机工士和白魔法师 ACR 包的半边。它与宿主（本仓根目录的 `AEAssist4.sln`）共用同一个仓库，但按可整体抽出的形状组织：自己的解决方案 `AEAssist.ACR.sln`、自己的 `Directory.Build.props`、自己的文档、契约、测试与数据。
 
-**唯一的跨半依赖是宿主工程**：单仓形态下用 `ProjectReference` 引用宿主的 `src/`、`test/`、`tools/` 工程（`Contracts`、`JobPack.Contracts`、`ImGuiEx`、`Simulation`、`Simulator`、`HostTestKit`、分析器），包对宿主 DLL 一律 `Private=false`。不读宿主源码，也不把宿主 DLL 复制进包目录；抽仓时整批换成对宿主编译产物的引用。职业内容（动作表、量谱、事实）在本半边的 `src/AEAssist4.JobPack.*` 两个包里。
+**唯一的跨半依赖是宿主工程**：单仓形态下用 `ProjectReference` 引用宿主的 `src/`、`test/`、`tools/` 工程（`Contracts`、`JobPack.Contracts`、`ImGuiEx`、`Simulation`、`Simulator`、`HostTestKit`、分析器），包对宿主 DLL 一律 `Private=false`。不读宿主源码，也不把宿主 DLL 复制进包目录；抽仓时整批换成对宿主编译产物的引用。职业内容（动作表、量谱、事实）在本半边的 `src/AEAssist4.JobPack.*` 各包里。
 
 ## 目录
 
@@ -10,8 +10,9 @@
 |---|---|
 | `acr/src/AEAssist.ACR.BardAI` | 默认诗人包 |
 | `acr/src/AEAssist.ACR.MachinistAI` | 机工士包 |
+| `acr/src/AEAssist.ACR.WhiteMageAI` | [白魔法师 PvE 治疗与输出](docs/ai-acr/white-mage-baseline.md) |
 | `acr/src/AEAssist4.CombatRoutine.Ai` | 通用规划内核（随包发布） |
-| `acr/test/AEAssist4.CombatRoutine.AcrTests` | 诗人 / 机工场景、生命周期与策略 |
+| `acr/test/AEAssist4.CombatRoutine.AcrTests` | 诗人、机工、白魔场景、生命周期与策略 |
 | `acr/test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度与数据管道门禁 |
 | `acr/test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准 |
 | `acr/tools/AEAssist4.BardAI.Trainer` | 离线训练与评估 |

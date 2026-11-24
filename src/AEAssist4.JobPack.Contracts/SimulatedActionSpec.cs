@@ -85,6 +85,10 @@ public readonly record struct SimulatedActionSpec(
     /// 覆盖数（`BardStateProjector.GreedyCoverage`，半径 5）同一个，两边对"打到几个"才是同一个答案。
     /// </summary>
     public float AoeRadiusYalms { get; init; }
+    /// <summary>范围直伤在次要目标上的威力倍率。</summary>
+    public float AoeSecondaryPotencyMultiplier { get; init; } = 1f;
+    /// <summary>以自身为圆心，只对命中的敌人结算直伤。</summary>
+    public bool AoeFromSelf { get; init; }
     /// <summary>非零时使用以玩家为原点、朝向主目标的扇形；半径沿用 AoeRadiusYalms。</summary>
     public float AoeConeHalfAngleRadians { get; init; }
     /// <summary>把目标侧状态同时施加到范围内的其余敌人；自身状态仍只施加一次。</summary>
@@ -93,6 +97,20 @@ public readonly record struct SimulatedActionSpec(
     public long ComboDurationMs { get; init; }
     /// <summary>此动作出手后结束连击。未声明刷新或结束的动作会保留当前连击。</summary>
     public bool BreaksCombo { get; init; }
+    /// <summary>只能选中倒地的小队成员。</summary>
+    public bool RequiresDeadPartyMember { get; init; }
+    /// <summary>只能选中倒地的友方玩家。</summary>
+    public bool RequiresDeadPlayer { get; init; }
+    /// <summary>成功时驱散目标身上一条可驱散状态。</summary>
+    public bool DispelsTargetStatus { get; init; }
+    /// <summary>成功时恢复自身最大 MP 的百分比。</summary>
+    public byte RestoreMpPercent { get; init; }
+    /// <summary>自身存在此状态时免除本次咏唱并消耗状态；0 表示无。</summary>
+    public uint InstantCastStatus { get; init; }
+    /// <summary>自身存在此状态时免除本次 MP 消耗并消耗状态；0 表示无。</summary>
+    public uint FreeResourceStatus { get; init; }
+    /// <summary>成功时消耗指定自身状态的一层；0 表示无。</summary>
+    public uint ConsumedStatusStack { get; init; }
     /// <summary>GCD：默认 2.5 秒、共享 GCD 复唱组。catalog 里绝大多数 GCD 都是这个形状。</summary>
     public static SimulatedActionSpec Gcd(
         uint actionId,

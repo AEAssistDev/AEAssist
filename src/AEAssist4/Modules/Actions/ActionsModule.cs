@@ -1,6 +1,8 @@
 using AEAssist4.Config;
 using AEAssist4.Framework.Modules;
+using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
 
 namespace AEAssist4.Actions;
@@ -9,11 +11,14 @@ namespace AEAssist4.Actions;
 [Module]
 internal sealed class ActionsModule(Configuration configuration, IDalamudPluginInterface pluginInterface) : IModule
 {
+    private static readonly RaiseTargetScope[] RaiseScopes = Enum.GetValues<RaiseTargetScope>();
+
     public ModuleInfo Info { get; } = new("actions", "module.actions", ModuleOrder.Actions); // 技能
 
     public void DrawContent()
     {
         var settings = configuration.CombatRoutine;
+        UiText.Label(App.Loc("actions.healing")); // 治疗
         var threshold = settings.EffectiveSecondWindHpThresholdPercent;
         if (UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref threshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent)) // 内丹血量阈值（%）
         {
@@ -21,7 +26,45 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
             configuration.Save(pluginInterface);
         }
         UiTooltip.ForLast(App.Loc("actions.second_wind_hp_hint")); // 启用战斗调度后由框架自动使用内丹，设为 0 关闭
+
+        UiLayout.Spacer();
+        UiLayout.Divider();
+        UiLayout.Spacer();
+        UiText.Label(App.Loc("actions.raising")); // 复活
+        var changed = ConfigCheckbox.Draw(App.Loc("actions.auto_raise"), settings.AutoRaise, value => settings.AutoRaise = value); // 自动复活
+        UiTooltip.ForLast(App.Loc("actions.auto_raise_hint")); // 战斗内外均可按所选范围自动复活，无需选择 ACR
+        changed |= DrawRaiseScope(settings);
+        if (settings.AutoRaise)
+        {
+            changed |= ConfigCheckbox.Draw(App.Loc("actions.hardcast_raise"), settings.AllowHardcastRaise, value => settings.AllowHardcastRaise = value); // 允许读条复活
+            UiTooltip.ForLast(App.Loc("actions.hardcast_raise_hint")); // 瞬发不可用、停止移动且队伍血量稳定时才读条复活
+        }
+        if (changed)
+            configuration.Save(pluginInterface);
     }
+
+    private static bool DrawRaiseScope(CombatRoutineSettings settings)
+    {
+        var selected = settings.EffectiveRaiseScope;
+        using var combo = ImRaii.Combo(App.Loc("actions.raise_scope"), RaiseScopeLabel(selected)); // 复活范围
+        if (!combo)
+            return false;
+
+        foreach (var scope in RaiseScopes)
+            if (UiSelect.Selectable(RaiseScopeLabel(scope), scope == selected) && scope != selected)
+            {
+                settings.RaiseScope = scope;
+                return true;
+            }
+        return false;
+    }
+
+    private static string RaiseScopeLabel(RaiseTargetScope scope) => scope switch
+    {
+        RaiseTargetScope.PartyAndAlliance => App.Loc("actions.raise_scope_party_and_alliance"), // 复活小队和团队成员
+        RaiseTargetScope.AllPlayers => App.Loc("actions.raise_scope_all_players"), // 复活所有人
+        _ => App.Loc("actions.raise_scope_party_only") // 仅复活小队成员
+    };
 
     public void OnSelected() { }
     public void OnDeselected() { }

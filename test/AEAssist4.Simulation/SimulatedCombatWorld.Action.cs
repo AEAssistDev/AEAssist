@@ -35,7 +35,7 @@ public sealed partial class SimulatedCombatWorld
         && RecastReadyInMs(spec) <= 0
         && _animationLockMs <= 0f
         && _castingActionId == 0
-        && _player.CurrentMp >= spec.ResourceCost
+        && _player.CurrentMp >= ResourceCostOf(spec)
         && IsLevelEnoughFor(spec)
         && PreconditionsMet(spec, out _);
 
@@ -108,9 +108,16 @@ public sealed partial class SimulatedCombatWorld
     // 读条时间吃两层：满级咏唱速度倍率 × 量谱动作速度倍率（诗人 Repertoire 的官方口径同时覆盖
     // weaponskill/spell 的 cast 与 recast）。
     private long EffectiveCastMs(in SimulatedActionSpec spec) =>
-        spec.CastMs > 0
-            ? Math.Max(1, (long)(spec.CastMs * _spellSpeedMultiplier * (_gaugeModel?.ActionSpeedMultiplier ?? 1f)))
+        spec.CastMs > 0 && !HasActionStatus(spec.InstantCastStatus)
+            ? Math.Max(1, (long)(spec.CastMs * _spellSpeedMultiplier * ActionSpeedMultiplier))
             : 0;
+
+    private bool HasActionStatus(uint id) => id != 0 && IndexOfOwnedStatus(id) >= 0;
+
+    private uint ResourceCostOf(in SimulatedActionSpec spec) => HasActionStatus(spec.FreeResourceStatus) ? 0 : spec.ResourceCost;
+
+    private void RestoreMp(long amount) =>
+        _player = _player with { CurrentMp = ClampHp(_player.CurrentMp + amount, _player.MaxMp) };
 
     /// <summary>
     /// 提交一个动作。校验全过才改状态：任何一条不过都是一个字段都不改，并返回带原因的失败——
@@ -161,10 +168,11 @@ public sealed partial class SimulatedCombatWorld
 
         // 资源不随时间变化，不能靠排队绕过：不够就是失败，排进去只会在放出来那一刻再失败一次，
         // 而宿主那时已经收到过"成功"，它不会再等一个它没预期的失败。
-        if (_player.CurrentMp < spec.ResourceCost)
+        var mpCost = ResourceCostOf(spec);
+        if (_player.CurrentMp < mpCost)
             return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 当前不就绪");
 
-        if (!TryValidateTarget(actionId, target, out var targetFailure))
+        if (!TryValidateTarget(spec, target, out var targetFailure))
             return Fail(actionId, ActionUseFailureKind.TargetResolutionFailed, targetFailure);
 
         // 状态挂载点：按对象解析出来的目标就是它自己；地面指向的提交没有对象，落到玩家身上。
@@ -251,10 +259,11 @@ public sealed partial class SimulatedCombatWorld
         if (spec.AnimationLockMs > 0)
             _animationLockMs = MathF.Max(_animationLockMs, spec.AnimationLockMs);
 
-        if (spec.CastMs > 0)
+        var castMs = EffectiveCastMs(spec);
+        if (castMs > 0)
         {
             _castingActionId = actionId;
-            _castRemainingMs = EffectiveCastMs(spec);
+            _castRemainingMs = castMs;
         }
 
         // 离散事件：动画锁结束是下一次能织入 oGCD 的时刻，读条结束是策略该重新决策的时刻。
@@ -262,8 +271,16 @@ public sealed partial class SimulatedCombatWorld
         ScheduleAnimationLockEvent();
         ScheduleCastEvent();
 
-        if (spec.ResourceCost > 0)
-            _player = _player with { CurrentMp = ClampHp(_player.CurrentMp - (long)spec.ResourceCost, _player.MaxMp) };
+        if (mpCost > 0)
+            RestoreMp(-(long)mpCost);
+        if (spec.RestoreMpPercent > 0)
+            RestoreMp((long)_player.MaxMp * spec.RestoreMpPercent / 100);
+        if (castMs == 0 && spec.InstantCastStatus != 0)
+            RemoveOwnedStatus(spec.InstantCastStatus);
+        if (mpCost == 0 && spec.FreeResourceStatus != 0)
+            RemoveOwnedStatus(spec.FreeResourceStatus);
+        if (spec.DispelsTargetStatus)
+            DispelTargetStatus(statusTarget);
 
         // ── ③ 施加后果：量谱效果 → 状态 → 累积规则 ──
         //
@@ -327,8 +344,9 @@ public sealed partial class SimulatedCombatWorld
         var potency = ResolvePotency(spec, castGauge);
         var hits = ResolveHits(spec, castGauge);
         var damageMultiplier = DamageMultiplierFor(statusTarget);
-        for (var hit = 0; hit < hits; hit++)
-            DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget);
+        if (!spec.AoeFromSelf)
+            for (var hit = 0; hit < hits; hit++)
+                DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget);
         // AoE：范围内其余敌对实体各吃一份同样的直伤；圆形与扇形共用范围状态的命中判定。
         // 单体动作（半径 0）与圈内没有别的目标时，这一行什么都不做，读数与没有这段代码逐位相同。
         if (spec.AoeRadiusYalms > 0f)
@@ -337,6 +355,8 @@ public sealed partial class SimulatedCombatWorld
         // 消耗放在伤害结算之后：段数与威力取档要看到这一发落下时身上还挂着的那条状态。
         // 先消耗会把"纷乱箭的 3 段"算成 1 段，而那时没有任何东西会红——伤害只是变小了。
         ConsumeStatuses(spec);
+        if (spec.ConsumedStatusStack != 0)
+            RemoveOwnedStatus(spec.ConsumedStatusStack, singleStack: true);
 
         RecordActionUsed(actionId, spec);
         // 武器技能序号只在成功路径上推进，与 `RecordActionUsed` 同一时刻——失败不消耗序号，

@@ -44,7 +44,11 @@ public readonly record struct FrozenSubmission(
     // 实际动作 id。
     uint ActualId,
     // 已解析目标（锁定失败时为 null）。
-    ResolvedActionTarget? Target);
+    ResolvedActionTarget? Target)
+{
+    // 框架读条动作在读条结束后才可能收到服务器效果。
+    internal long ExpectedCastTimeMs { get; init; }
+}
 
 // 动作执行宿主：锁定目标、提交前 live 校验、真正发起一次游戏动作请求。
 public interface IActionExecutionHost

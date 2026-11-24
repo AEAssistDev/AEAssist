@@ -43,8 +43,6 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private const int ReplacementCapacity = 128;
     private const int RecastCapacity = 64;
     private const int ItemRecastCapacity = 16;
-    // 替换链最多走几步：声明表是场景给的，防一手"声明成环"把读帧路径挂死。
-    private const int ReplacementChainLimit = 4;
     // 窄口子那两组原始事实的容量：它们比动作规格更少用（只有关心身位/可用性的场景才声明）。
     private const int FactCapacity = 32;
     // 量谱累积规则的容量。它比技能表小得多（今天诗人只有两条），但仍是定长表，不新建会溢出的集合。

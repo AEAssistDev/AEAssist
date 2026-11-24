@@ -31,6 +31,12 @@ public abstract class JobGaugeModel
     /// </summary>
     public virtual GaugeTimeScope TimeScope => GaugeTimeScope.None;
 
+    /// <summary>仅在角色存活且处于战斗时推进的量谱计时。</summary>
+    public virtual bool TimersRequireCombat => false;
+
+    /// <summary>启用量谱计时所需的同步等级。</summary>
+    public virtual byte MinimumTimerLevel => 1;
+
     /// <summary>
     /// 这个职业当前的动作速度倍率（GCD 复唱与读条时间都乘它）；1 = 无修正。
     /// 诗人 Repertoire 是它的第一个消费者：每层 4%，最多 4 层；世界不解释这条内容，只乘模型给出的数。

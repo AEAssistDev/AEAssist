@@ -59,7 +59,7 @@ public interface IJobGaugeSource
 
     // ── 治疗量谱 ──────────────────────────────────────────────────────
 
-    /// <summary>白魔量谱</summary>
+    /// <summary>白魔原始量谱；计时槽传客户端的已充能毫秒，由职业包转换成剩余时间。</summary>
     WhiteMageGauge WhiteMage { get; }
     /// <summary>学者量谱</summary>
     ScholarGauge Scholar { get; }

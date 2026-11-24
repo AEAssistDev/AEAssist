@@ -9,7 +9,7 @@
 
 `AEAssist.ACR.BardAI` 的现行参考。`RotationId = "ai.bard"`（`BardAiRotationEntry.RotationId`）。每份文档只回答一个问题；同一事实只在一处定义，其余位置给链接。
 
-另一条职业实现见 [机工士单体与群攻基线](machinist-baseline.md)。
+其他职业实现见 [机工士单体与群攻基线](machinist-baseline.md) 和 [白魔法师治疗与输出基线](white-mage-baseline.md)。
 
 ## 读者与入口
 

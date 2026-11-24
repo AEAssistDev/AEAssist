@@ -168,6 +168,12 @@ public readonly record struct EntitySnapshot(
     public bool? IsBoss { get; init; }
     // 护盾百分比（0-100，0 表示当前没有护盾）；null 表示读不到（非角色对象没有这个字段）。
     public uint? ShieldPercent { get; init; }
+    // 是否为玩家角色；来源未提供对象类型时为 null。
+    public bool? IsPlayerCharacter { get; init; }
+    // 客户端的团队成员标志。小队身份以小队快照为准。
+    public bool IsAllianceMember { get; init; }
+    // 玩家角色的职能。
+    public JobRole? Role { get; init; }
 }
 
 /// <summary>单个状态（Buff/Debuff）快照。</summary>

@@ -289,7 +289,12 @@ public sealed partial class SimulatedCombatWorld
     private static readonly Func<ActionUsableFact, (ulong TargetObjectId, uint ActionId)> ActionUsableKeyOf =
         static fact => (fact.TargetObjectId, fact.ActionId);
 
-    public void SetEncounter(EncounterSnapshot encounter) => _encounter = encounter;
+    public void SetEncounter(EncounterSnapshot encounter)
+    {
+        _encounter = encounter;
+        if (_gaugeModel is { TimersRequireCombat: true })
+            RefreshGaugeEvents();
+    }
 
     /// <summary>声明"用户选中了哪个目标"。观测时刻不在这里给——它是读的时候从虚拟时钟取的，
     /// 否则一次 setup 之后时间往前走，这个时刻就永远停在过去。</summary>

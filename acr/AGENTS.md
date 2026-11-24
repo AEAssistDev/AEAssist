@@ -10,9 +10,11 @@ ACR 包的半边仓库根。自己的解决方案 `AEAssist.ACR.sln`、自己的
 |---|---|
 | `src/AEAssist.ACR.BardAI` | 默认诗人包：候选由约束集生成 + `IPolicyProvider`（默认 `GreedyPolicy`）；策略数据在 `Policy/SchedulePlan` 与 `BardPolicyParameters` |
 | `src/AEAssist.ACR.MachinistAI` | 1–100 级 PvE 机工士包：单体与群攻手写循环 |
+| `src/AEAssist.ACR.WhiteMageAI` | 1–100 级 PvE 白魔法师包：治疗、团减与输出基线 |
 | `src/AEAssist4.CombatRoutine.Ai` | 通用规划内核 `Planning/`（纯值）；随包发布，不引用宿主 |
 | `src/AEAssist4.JobPack.Bard` | 诗人职业内容：动作表、量谱模型、规则表、事实（`Generated/Facts.g.cs`）、`WORLD` 行职业段；程序集 `BardAI.jobpack` |
 | `src/AEAssist4.JobPack.Machinist` | 机工职业内容，手写事实；程序集 `MachinistAI.jobpack` |
+| `src/AEAssist4.JobPack.WhiteMage` | 白魔职业动作、量谱与真机读数；程序集 `WhiteMageAI.jobpack` |
 | `test/AEAssist4.CombatRoutine.AcrTests` | 诗人/机工场景、Planning、生命周期与 UI 接线 |
 | `test/AEAssist4.CombatRoutine.Fidelity` | 事件级保真度、数据管道门禁、Codegen smoke、ACR 边界测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 发布门禁的每帧分配基准 |

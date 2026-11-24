@@ -302,7 +302,7 @@ public sealed partial class SimulatedCombatWorld
         var expiresAt = runtime.ExpiresAtMs;
         var now = _clock.ElapsedMs;
 
-        if (runtime.IsDot)
+        if (runtime.IsDot || runtime.MpPerTick > 0)
         {
             var tickAt = NextDotTickAt(now);
             if (expiresAt < 0 || tickAt <= expiresAt)
@@ -350,6 +350,8 @@ public sealed partial class SimulatedCombatWorld
         var status = _statuses[index];
         var now = _clock.ElapsedMs;
         var expired = runtime.ExpiresAtMs >= 0 && now > runtime.ExpiresAtMs;
+        if (!expired && runtime.MpPerTick > 0 && status.TargetObjectId == _player.ObjectId && !IsPlayerDead)
+            RestoreMp(runtime.MpPerTick);
         var skip = !runtime.IsDot || expired
                    || IsTimelineTargetGoneAt(status.TargetObjectId, now)
                    || IsScheduleUntargetableAt(now)
@@ -392,7 +394,7 @@ public sealed partial class SimulatedCombatWorld
     // 歌的 3 秒判定边界、歌结束、Muse/Ethos 到期各排一条；已经在排的边界不重复排。
     private void RefreshGaugeEvents()
     {
-        if (_gaugeModel is not { } model)
+        if (_gaugeModel is not { } model || !CanAdvanceGauge(model))
         {
             _scheduledProcAtMs = -1;
             _scheduledGaugeAtMs = -1;

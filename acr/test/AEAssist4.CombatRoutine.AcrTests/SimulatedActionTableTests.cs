@@ -101,9 +101,7 @@ public class SimulatedActionTableTests
 
     // 等级门只决定"这条边走不走"，不改变链的结构：一条互指的边在门以下不会死循环。
     //
-    // 环取奇数长度（97 → 98 → 99 → 97）：`ReplacementChainLimit` 是 4，与环长互质，于是"门开着"
-    // 与"门被忽略"必然落在不同 id 上。偶数环（97 ↔ 98）做不到——4 步正好绕回起点，门开着与门没了
-    // 返回同一个值，两条断言在改动前后都绿，等于什么都没钉。
+    // 门关闭时停在起点，门开启时验证替换能前进并在环内终止。
     [Fact]
     public void CyclicEdgesTerminateUnderALevelGate()
     {

@@ -1,0 +1,246 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.JobPack.WhiteMage;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>通过真实包加载和宿主调度验证白魔从选招到提交的行为。</summary>
+[Collection("CoreLogger Dalamud sink")]
+public sealed class WhiteMageCombatRunTests
+{
+    private const ulong Enemy = 10;
+    private const ulong FirstAlly = 20;
+
+    [Theory]
+    [InlineData(1, 119u, 0u)]
+    [InlineData(46, 127u, 132u)]
+    [InlineData(72, 16533u, 16532u)]
+    [InlineData(100, 25859u, 16532u)]
+    public void LevelSyncUsesNativeRanksAndKeepsDotOnEnemy(byte level, uint filler, uint dot)
+    {
+        var run = Run(World(level), 15_000);
+        Assert.True(run.Any(a => a.ActualId == filler && a.TargetObjectId == Enemy),
+            string.Join(", ", run.Select(a => $"{a.ActualId}@{a.SubmittedAtMs}:{a.TargetObjectId}")));
+        if (dot != 0)
+            Assert.Single(run, a => a.ActualId == dot && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void HolyWeighsNearbyEnemiesAndUsesSelfAsCenter()
+    {
+        var world = World();
+        world.SetEntities([Self(), Hostile(Enemy, 3), Hostile(Enemy + 1, 5), Hostile(Enemy + 2, -5), Hostile(Enemy + 3, 23)]);
+        world.SetEnemyList([Enemy, Enemy + 1, Enemy + 2, Enemy + 3]);
+        var run = Run(world, 1800);
+        Assert.Contains(run, a => a.ActualId == 25860u && a.TargetObjectId == world.Player.ObjectId);
+        Assert.True(world.TotalPotency >= 450);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void HolyUsesTheSameDamageThresholdWithoutACurrentTarget(int enemyCount, bool expected)
+    {
+        var world = World();
+        var enemies = Enumerable.Range(0, enemyCount).Select(index => Hostile(Enemy + (ulong)index, 3 + index)).ToArray();
+        world.SetCurrentTarget(null);
+        world.SetEntities([Self(), .. enemies]);
+        world.SetEnemyList(enemies.Select(enemy => enemy.Snapshot.ObjectId).ToArray());
+
+        var run = Run(world, 1800);
+
+        Assert.Equal(expected, run.Any(attempt => attempt.ActualId == 25860u));
+        Assert.Null(world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void EmergencyLilyHealsOnlyInReachAndDoesNotChangeHostileTarget()
+    {
+        var near = Ally(FirstAlly, 2, 28, 13);
+        var far = Ally(FirstAlly + 1, 3, 1, 40);
+        var world = World(60, near, far);
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 1000) });
+        var run = Run(world, 1200);
+        Assert.Contains(run, a => a.ActualId == 16531u && a.TargetObjectId == near.ObjectId);
+        Assert.DoesNotContain(run, a => a.TargetObjectId == far.ObjectId);
+        Assert.Equal(Enemy, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void GroupHealUsesLiliesAndDispelTargetsTheActualDebuff()
+    {
+        var first = Ally(FirstAlly, 2, 63, 4);
+        var world = World(100, first, Ally(FirstAlly + 1, 3, 62, 5), Ally(FirstAlly + 2, 4, 62, 6));
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 20_000) });
+        world.SetStatuses([new StatusSnapshot(first.ObjectId, 999, Enemy, 15_000, 1) { CanDispel = true }]);
+        var run = Run(world, 6000);
+        Assert.Contains(run, a => a.ActualId == 7568u && a.TargetObjectId == first.ObjectId);
+        Assert.Contains(run, a => a.ActualId == 16534u && a.TargetObjectId == world.Player.ObjectId);
+        Assert.False(world.TryGetStatus(999, (uint)first.ObjectId, out _));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RaisePreparesWithThinAirAndSwiftcastAndSkipsPendingRevive(bool inCombat)
+    {
+        var pending = Ally(FirstAlly, 2, 0, 5) with { Role = JobRole.Healer };
+        var tank = Ally(FirstAlly + 1, 3, 0, 6) with { Role = JobRole.Tank };
+        var alive = Ally(FirstAlly + 2, 4, 100, 6);
+        var world = World(100, pending, tank, alive);
+        world.SetPlayer(world.Player with { CurrentMp = 0 });
+        world.SetEncounter(world.Encounter with { InCombat = inCombat });
+        if (!inCombat)
+            world.SetCurrentTarget(null);
+        world.SetStatuses([new(pending.ObjectId, 148, alive.ObjectId, 30_000, 1)]);
+        var run = Run(world, 10_000);
+        var recovery = run.Where(a => a.ActualId is 7430u or 7561u or 125u).ToArray();
+        Assert.Equal(new[] { 7430u, 7561u, 125u }, recovery.Select(a => a.ActualId));
+        Assert.All(recovery, attempt => Assert.Equal("host.action", attempt.Source));
+        Assert.Equal(tank.ObjectId, recovery[^1].TargetObjectId);
+        Assert.True(world.TryGetStatus(148, (uint)tank.ObjectId, out _));
+    }
+
+    [Fact]
+    public void BurstConsumesAllThreeSacredSightStacks()
+    {
+        var run = Run(World(), 19_000);
+        Assert.Single(run, a => a.ActualId == 136u);
+        Assert.Equal(3, run.Count(a => a.ActualId == 37009u));
+        Assert.Contains(run, a => a.ActualId == 3571u);
+    }
+
+    [Fact]
+    public void LiliesChargeOnlyInCombatAndThreeHealsEnableMisery()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false });
+        world.Advance(21_000);
+        Assert.Equal(new WhiteMageGauge(0, 0, 20_000), Gauge(world));
+        world.SetEncounter(world.Encounter with { InCombat = true });
+        world.Advance(60_000);
+        Assert.Equal(new WhiteMageGauge(3, 0, 0), Gauge(world));
+
+        for (var i = 1; i <= 3; i++)
+        {
+            Assert.True(world.TryUseAction(16531, Framework.MemApi.ActionKind.Action,
+                Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded);
+            Assert.Equal(i, Gauge(world).BloodLily);
+            world.Advance(2500);
+        }
+        Assert.Equal(0, Gauge(world).Lily);
+        var run = Run(world, 2000);
+        Assert.Contains(run, a => a.ActualId == 16535u && a.TargetObjectId == Enemy);
+        Assert.Equal(0, Gauge(world).BloodLily);
+    }
+
+    [Fact]
+    public void SimulatedGaugeIsIsolatedAndVisibleToTimelineAndProbe()
+    {
+        var first = World();
+        var second = World();
+        first.Advance(21_000);
+        Assert.Equal(0, Gauge(second).Lily);
+        Assert.True(first.TryReadGauge(out var payload));
+        var client = new WhiteMageJobPack().Client;
+        Assert.True(client.TryReadTimelineField(payload, "lilyRemainingMs", out var remaining));
+        Assert.Equal(19_000, remaining);
+        Assert.False(client.TryReadTimelineField(default, "lilyRemainingMs", out _));
+
+        var sink = new ProbeSink();
+        client.CreateProbeTracker().Observe(new() { Trigger = JobPack.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+        Assert.Contains("gauge=WhiteMage:lily=1,bloodLily=0,lilyRemainingMs=19000", Assert.Single(sink.Rows));
+    }
+
+    private static WhiteMageGauge Gauge(SimulatedCombatWorld world)
+    {
+        Assert.True(world.TryReadGauge(out var payload));
+        return Assert.IsType<WhiteMageGauge>(payload.WhiteMage);
+    }
+
+    private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.WhiteMage, Level = 100, Role = JobRole.Healer });
+        world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
+        world.DeclareRange(new WhiteMageJobPack().World.ActionsForLevel(level));
+        world.SetCurrentTarget(Enemy);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
+        world.SetParty(allies);
+        world.SetEntities([Self(), Hostile(Enemy, 3, dummy: true), .. allies.Select(PartyEntity)]);
+        return world;
+    }
+
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration)
+    {
+        var host = new MockDalamudHost(world);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+        });
+        var manager = App.Resolve<RotationManager>();
+        PackageSessionTests.TestPackage.FromWhiteMage().InstallInto(manager.AcrRootDirectory, "WhiteMageAI");
+        manager.ReloadAll();
+        Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WhiteMageAI::ai.whm"));
+        App.Resolve<Configuration>().TargetSelector.Enabled = false;
+        var combat = App.Resolve<ICombatRoutineService>();
+        combat.IsEnabled = false;
+        host.MockFramework.TriggerFrame();
+        var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+        ui.PublishFrame();
+        combat.IsEnabled = true;
+
+        for (var elapsed = 0; elapsed < duration; elapsed += 100)
+        {
+            world.Advance(100);
+            host.MockFramework.TriggerFrame();
+            host.MockFramework.TriggerFrame();
+        }
+        Assert.Equal(0u, world.LastFailureActionId);
+        Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+        return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+    }
+
+    private static PartyMemberSnapshot Ally(ulong id, byte slot, uint hp, float x) =>
+        new(slot, id, JobId.Paladin, 100, hp, 100, 10_000, 10_000, hp == 0)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(x, 0, 0), Role = JobRole.Tank };
+
+    private static SimEntity Self() => Entity(SimulatedPlayer.Default.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100);
+
+    private static SimEntity Hostile(ulong id, float x, bool dummy = false) =>
+        Entity(id, CombatEntityCategory.Hostile, new Vector3(x, 0, 0), 100_000, dummy);
+
+    private static SimEntity PartyEntity(PartyMemberSnapshot member) =>
+        Entity(member.ObjectId, CombatEntityCategory.PartyMember, member.PositionYalms!.Value, member.CurrentHp!.Value);
+
+    private static SimEntity Entity(ulong id, CombatEntityCategory category, Vector3 position, uint hp, bool dummy = false) =>
+        new(new(id, (uint)id, category, position, 0.5f, 0, null, false, null, null, true,
+            category == CombatEntityCategory.Hostile, hp == 0, true, hp, Math.Max(100, hp),
+            10_000, 10_000, null, IsDummy: dummy), $"Actor {id}");
+
+    /// <summary>记录测试中产生的量谱探针行。</summary>
+    private sealed class ProbeSink : JobPack.IJobProbeSink
+    {
+        public List<string> Rows { get; } = [];
+        public void Append(string channel, string line) => Rows.Add(line);
+    }
+
+    /// <summary>离线帧不从键盘读取热键。</summary>
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+}

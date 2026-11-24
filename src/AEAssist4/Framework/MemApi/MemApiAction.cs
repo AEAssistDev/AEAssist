@@ -108,6 +108,12 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return am != null && am->GetActionStatus(ActionType.Action, spellId) == 0;
     }
 
+    public unsafe bool IsReadyOnTarget(uint spellId, ulong targetObjectId)
+    {
+        var manager = ActionManager.Instance();
+        return manager != null && manager->GetActionStatus(ActionType.Action, spellId, targetObjectId) == 0;
+    }
+
     // 留一点余量给游戏的约半秒排队窗；技能自己的复唱也必须能随本次 GCD 一起转好。
     private const float GcdQueueLeadMs = 450;
 

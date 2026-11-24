@@ -15,4 +15,8 @@ public sealed class JobWorldTiming
 
     /// <summary>动作的默认动画锁毫秒。</summary>
     public float DefaultAnimationLockMs { get; init; } = SimulatedActionTiming.DefaultAnimationLockMs;
+
+    /// <summary>施加于自身的加速状态，以及生效时的咏唱和 GCD 复唱倍率。</summary>
+    public uint HasteStatusId { get; init; }
+    public float HasteMultiplier { get; init; } = 1f;
 }

@@ -55,10 +55,12 @@ public sealed partial class SimulatedCombatWorld
         if (_gaugeModel is null)
         {
             _unmanagedGauge = gauge;
+            RefreshGaugeEvents();
             return;
         }
 
         _gaugeModel.SetPayload(gauge);
+        RefreshGaugeEvents();
     }
 
     // 测试与面板要读的那一份。模型在时由模型包（恰好一个槽位非空），不在时原样还回去。
@@ -126,7 +128,7 @@ public sealed partial class SimulatedCombatWorld
     /// <param name="nowMs">推进之后的世界时钟读数：随机判定的语义键要落在绝对时刻上。</param>
     private void AdvanceGauge(long deltaMs, long nowMs)
     {
-        if (_gaugeModel is not { TimeScope: GaugeTimeScope.Timers } model)
+        if (_gaugeModel is not { TimeScope: GaugeTimeScope.Timers } model || !CanAdvanceGauge(model))
             return;
 
         model.AdvanceTime(deltaMs, nowMs, ProcSeed, _procScript);
@@ -135,6 +137,9 @@ public sealed partial class SimulatedCombatWorld
             AdvanceRecastGroup(recastGroup, advanceMs);
         RefreshGaugeEvents();
     }
+
+    private bool CanAdvanceGauge(JobGaugeModel model) =>
+        EffectivePlayerLevel >= model.MinimumTimerLevel && (!model.TimersRequireCombat || (IsInCombat && !IsPlayerDead));
 
     // ── 量谱的标量读数（驱动器与面板用）────────────────────────────
     //

@@ -1,10 +1,16 @@
 using AEAssist4.CombatRoutine.Training;
+using AEAssist4.JobPack;
+using AEAssist4.JobPack.WhiteMage;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>把诗人/机工包装进 `JobPackRegistry`：测试进程启动即注册，重复调用按职业覆盖。</summary>
+/// <summary>测试进程预装生产职业包，重复调用按职业覆盖。</summary>
 internal static class JobPackRegistration
 {
     [System.Runtime.CompilerServices.ModuleInitializer]
-    internal static void Register() => JobPacks.RegisterAll();
+    internal static void Register()
+    {
+        JobPacks.RegisterAll();
+        JobPackRegistry.Register(new WhiteMageJobPack());
+    }
 }

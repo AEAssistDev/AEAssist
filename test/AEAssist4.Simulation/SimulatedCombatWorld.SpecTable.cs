@@ -194,28 +194,28 @@ public sealed partial class SimulatedCombatWorld
         _replacementCount++;
     }
 
-    // 沿替换链走到底。链长有上限：声明表是场景给的，声明成环不该把读帧路径挂死。
-    //
-    // 等级门只决定"这条边走不走"，不改变链的结构——所以下面那份防环逻辑一个字不改：门要么让这条边
-    // 照走，要么让整条链在这里停下，它不会把链接成环、也不会拆掉已有的环。门以下停在当前形态
-    // （`break`），而不是跳过这一条继续往下走：继续走会让低等级解析穿过一个关着的门落到更高级的形态上，
-    // 那正是这个变更要修的毛病。
+    // 沿等级允许的替换链走到底。无效的环停在最后一个未重复的形态。
     private uint ResolveActionId(uint actionId)
     {
         var current = actionId;
-        for (var step = 0; step < ReplacementChainLimit; step++)
+        var slot = ReplacementInsertionSlot(current, out var found);
+        if (!found)
+            return current;
+
+        Span<uint> visited = stackalloc uint[_replacementCount];
+        var length = 0;
+        do
         {
-            var slot = ReplacementInsertionSlot(current, out var found);
-            if (!found)
-                break;
             var edge = _replacements[slot];
             if (edge.MinLevel != 0 && EffectivePlayerLevel < edge.MinLevel)
                 break;
-            var next = edge.To;
-            if (next == current)
+            visited[length++] = current;
+            if (visited[..length].Contains(edge.To))
                 break;
-            current = next;
-        }
+            current = edge.To;
+            slot = ReplacementInsertionSlot(current, out found);
+        } while (found);
+
         return current;
     }
 

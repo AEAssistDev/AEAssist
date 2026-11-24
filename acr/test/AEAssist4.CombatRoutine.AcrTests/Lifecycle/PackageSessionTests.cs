@@ -341,6 +341,8 @@ public sealed class PackageSessionTests
 
         public static TestPackage FromMachinist() => FromBuiltPackage("MachinistAI", "MachinistAI.dll");
 
+        public static TestPackage FromWhiteMage() => FromBuiltPackage("WhiteMageAI", "WhiteMageAI.dll");
+
         private static TestPackage FromBuiltPackage(string folder, string assemblyName)
         {
             var sourceRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder);

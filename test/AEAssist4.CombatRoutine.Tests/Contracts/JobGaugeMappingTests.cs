@@ -15,19 +15,22 @@ namespace AEAssist4.CombatRoutine.Tests;
 [Collection(JobPackRegistryCollection.Name)]
 public sealed class JobGaugeMappingTests
 {
-    // 诗人/机工的量谱由职业包回答，宿主不再为这两个职业保留分支。宿主测试不引用 `acr/`，
-    // 所以这里注册两个合成包，只把"有包 → 包回答"这条路由钉住；包实现本身在 ACR 侧的测试里。
+    // 量谱由职业包回答的职业用合成包覆盖宿主路由。生产包实现由 ACR 侧测试验证。
     private static readonly IJobPack BardPack = new SourceJobPack(
         JobId.Bard, JobGaugeKind.Bard,
         source => new(JobGaugeKind.Bard, JobGaugeMapping.PayloadSchemaVersion, source.Bard));
     private static readonly IJobPack MachinistPack = new SourceJobPack(
         JobId.Machinist, JobGaugeKind.Machinist,
         source => new(JobGaugeKind.Machinist, JobGaugeMapping.PayloadSchemaVersion, null) { Machinist = source.Machinist });
+    private static readonly IJobPack WhiteMagePack = new SourceJobPack(
+        JobId.WhiteMage, JobGaugeKind.WhiteMage,
+        source => new(JobGaugeKind.WhiteMage, JobGaugeMapping.PayloadSchemaVersion, null) { WhiteMage = source.WhiteMage });
 
     static JobGaugeMappingTests()
     {
         JobPackRegistry.Register(BardPack);
         JobPackRegistry.Register(MachinistPack);
+        JobPackRegistry.Register(WhiteMagePack);
     }
     // JobGaugeKind 的成员名与 JobId 的成员名一一对应（青魔是个例外：它有种类名但没有分区）。
     // 用名字对上，是为了让"加了枚举成员忘了加槽位/忘了接分发"必然打挂下面几条测试。

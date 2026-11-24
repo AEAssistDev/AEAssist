@@ -63,7 +63,7 @@ public sealed partial class SimulatedCombatWorld
             ? overrideMs
             : spec.RecastMs;
         if (scalesWithGcd)
-            recast *= _gaugeModel?.ActionSpeedMultiplier ?? 1f;
+            recast *= ActionSpeedMultiplier;
         return Math.Max(1, (long)recast);
     }
 
@@ -106,7 +106,7 @@ public sealed partial class SimulatedCombatWorld
         UseRecastCharge(RecastGroupOf(spec), PerChargeOf(spec), spec.Charges);
         if (spec.UsesAdditionalGlobalCooldown)
         {
-            var speed = _gaugeModel?.ActionSpeedMultiplier ?? 1f;
+            var speed = ActionSpeedMultiplier;
             UseRecastCharge(_timing.GcdRecastGroup, Math.Max(1, (long)(_gcdDurationMs * speed)), 1);
         }
     }

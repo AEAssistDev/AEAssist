@@ -41,8 +41,7 @@ internal static class JobGaugeMapping
 
     private static bool TryBuildCore(JobId job, IMemApiJobGauge source, out JobGaugePayload payload)
     {
-        // 职业包先回答：诗人/机工的读数面归 ACR 目录里的包，宿主不再为它们保留量谱形状的知识。
-        // 没有注册包时这两个职业落到 default（返回 false），帧照发、量谱缺失。
+        // 职业包先回答。由包负责映射的职业在包缺席时走 default，帧照发、量谱缺失。
         if (JobPackRegistry.For(job) is { } pack && pack.Client.TryReadGauge(source, out payload))
             return true;
 
@@ -89,9 +88,6 @@ internal static class JobGaugeMapping
                 return true;
             case JobId.RedMage:
                 payload = new(JobGaugeKind.RedMage, PayloadSchemaVersion, null) { RedMage = source.RedMage };
-                return true;
-            case JobId.WhiteMage:
-                payload = new(JobGaugeKind.WhiteMage, PayloadSchemaVersion, null) { WhiteMage = source.WhiteMage };
                 return true;
             case JobId.Scholar:
                 payload = new(JobGaugeKind.Scholar, PayloadSchemaVersion, null) { Scholar = source.Scholar };

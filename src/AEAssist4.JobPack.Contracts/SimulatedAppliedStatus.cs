@@ -64,4 +64,8 @@ public readonly record struct SimulatedAppliedStatus(
     // 真机上那一发什么都不铺。判据与容量预检共用同一个 `ShouldApplyStatus`。
     bool RefreshOnly = false,
     // 这条状态属于哪一种脚本化 proc（见 `SimulatedProcKind`）。`None` = 不参与脚本，也不采样。
-    SimulatedProcKind Proc = SimulatedProcKind.None);
+    SimulatedProcKind Proc = SimulatedProcKind.None)
+{
+    /// <summary>在全局周期上恢复自身 MP 的固定值。</summary>
+    public uint MpPerTick { get; init; }
+}

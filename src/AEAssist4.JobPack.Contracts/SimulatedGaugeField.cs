@@ -99,5 +99,11 @@ public enum SimulatedGaugeFieldId : byte
     /// <summary>过热。</summary>
     Overheat,
     /// <summary>人偶在场。</summary>
-    RobotActive
+    RobotActive,
+    /// <summary>白魔法师治疗百合。</summary>
+    HealingLily,
+    /// <summary>白魔法师血百合。</summary>
+    BloodLily,
+    /// <summary>白魔法师百合充能剩余毫秒。</summary>
+    LilyRemainingMs
 }

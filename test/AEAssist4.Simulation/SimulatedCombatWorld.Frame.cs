@@ -211,7 +211,7 @@ public sealed partial class SimulatedCombatWorld
             RangeYalms: spec.RangeYalms,
             TargetCompatibility: (ActionTargetCompatibility)entry.TargetCompatibility,
             IsOffCooldown: readyInMs <= 0,
-            IsResourceSufficient: _player.CurrentMp >= spec.ResourceCost)
+            IsResourceSufficient: _player.CurrentMp >= ResourceCostOf(spec))
         {
             NativeAcceptedTargetObjectId = entry.TargetCompatibility == (byte)ActionTargetCompatibility.Hostile
                 && unlocked && CurrentTargetObjectId is { } targetId

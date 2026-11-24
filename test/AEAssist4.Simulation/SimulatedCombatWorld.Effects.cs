@@ -240,7 +240,7 @@ public sealed partial class SimulatedCombatWorld
         long expiresAtMs, uint instanceId)
     {
         if (status.Potency <= 0f)
-            return StatusRuntime.None with { ExpiresAtMs = expiresAtMs, InstanceId = instanceId };
+            return StatusRuntime.None with { ExpiresAtMs = expiresAtMs, InstanceId = instanceId, MpPerTick = status.MpPerTick };
         var rates = CurrentHitRates();
         return new StatusRuntime(DamageMultiplierFor(targetObjectId), status.Potency, status.TickIntervalMs, 0,
             rates.CriticalHitRate, rates.CriticalHitMultiplier, rates.DirectHitRate, rates.DirectHitMultiplier)
@@ -348,19 +348,32 @@ public sealed partial class SimulatedCombatWorld
 
     // 两张表同下标、同生命周期，所以删一条必须一起搬。只搬 `_statuses` 会让后面每一条的 DoT 快照
     // 都错位到上一条身上（症状是"刷新了毒，跳出来的却是风"），而且没有任何东西会当场红。
-    private void RemoveOwnedStatus(uint statusId)
+    private void RemoveOwnedStatus(uint statusId, bool singleStack = false)
     {
         var index = IndexOfStatus(_statuses, _statusCount, _player.ObjectId, statusId);
         if (index < 0 || _statuses[index].SourceObjectId != _player.ObjectId)
             return;
+        if (singleStack && _statuses[index].Stacks is > 1 and { } stacks)
+        {
+            _statuses[index] = _statuses[index] with { Stacks = (byte)(stacks - 1) };
+            return;
+        }
         RecordStatusChange(DiagnosticStatusChange.Removed, _statuses[index].StatusId,
             _statuses[index].TargetObjectId, remainingMs: null);
-        for (var move = index; move + 1 < _statusCount; move++)
+        RemoveStatusAt(index);
+    }
+
+    private void DispelTargetStatus(ulong targetObjectId)
+    {
+        for (var index = 0; index < _statusCount; index++)
         {
-            _statuses[move] = _statuses[move + 1];
-            _statusRuntimes[move] = _statusRuntimes[move + 1];
+            var status = _statuses[index];
+            if (status.TargetObjectId != targetObjectId || status.CanDispel != true)
+                continue;
+            RecordStatusChange(DiagnosticStatusChange.Removed, status.StatusId, targetObjectId, remainingMs: null);
+            RemoveStatusAt(index);
+            return;
         }
-        _statusCount--;
     }
 
     // 死亡清空玩家身上的全部状态（爆发 buff / 歌 / proc 都在这里），目标身上的 DoT 留着：

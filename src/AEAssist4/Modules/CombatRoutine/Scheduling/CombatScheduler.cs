@@ -503,11 +503,17 @@ public sealed class CombatScheduler
         if (mitigation.Intent is not null)
             return mitigation;
 
-        if (ExecutionWindowGates.AllowsFrameworkAction(LastWindow, hostState) && _frameworkActionDecision?.Select(frame) is { } frameworkAction
-            && !_attempts.HasSubmittedAction(frameworkAction.ActionId)
-            && ActionTargetResolver.Resolve(frame, frameworkAction.Intent.Target) is { Succeeded: true } self)
-            return new(frameworkAction.Intent, DecisionSource.FrameworkAction, null, false,
-                FrameworkAction: new(ContractErrorCode.None, frameworkAction.ActionId, self.Target));
+        if (_frameworkActionDecision is { } framework && LastWindow.PrePullOpenMs is not > 0)
+        {
+            var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
+            var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame);
+            if (selection is { } action && !_attempts.HasSubmittedAction(action.ActionId)
+                && (action.Target ?? ActionTargetResolver.Resolve(frame, action.Intent.Target).Target) is { } target)
+                return new(action.Intent, DecisionSource.FrameworkAction, null, false,
+                    FrameworkAction: new(ContractErrorCode.None, action.ActionId, target) { ExpectedCastTimeMs = action.CastTimeMs });
+            if (holdFrame)
+                return new(null, DecisionSource.FrameworkAction, null, true);
+        }
 
         // Plan：激活中的序列步骤在战斗相关时推进；已激活的 plan 即使战斗相关性消失也继续推进——
         // opener 在倒计时期间被激活，倒计时结束后 combatRelevant 变 false，但 plan 需要完成自己的序列。
@@ -635,7 +641,7 @@ public sealed class CombatScheduler
         if (decision.Mitigation is { } mitigation)
             _mitigation?.Record(mitigation, LastResult.AttemptId, hostState.NowMs);
         if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
-            _frameworkActionDecision?.NoteFailure(hostState.NowMs);
+            _frameworkActionDecision?.NoteFailure(intent.ActionKey, hostState.NowMs);
         if (decision.PrioritySource is { } source)
         {
             if (LastResult.Succeeded)
@@ -681,7 +687,7 @@ public sealed class CombatScheduler
         if (intent.DeadlineMs is { } deadline && state.NowMs > deadline)
             return Fail(ContractErrorCode.DeadlineExpired, intent);
         var allowed = decision.Source == DecisionSource.FrameworkAction
-            ? ExecutionWindowGates.AllowsFrameworkAction(currentWindow, state)
+            ? ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state)
             : ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan);
         if (!allowed)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
@@ -703,7 +709,8 @@ public sealed class CombatScheduler
             ? frozen.Target.Value.ObjectId
             : null;
         // 地面目标把锁定下来的坐标一并记账：ObjectId 目标没有位置，报 null。
-        var attempt = new ActionAttempt(id, state.ActorId, intent.ActionKey, intent.Kind, frozen.ActualId, intent.Lane, targetObjectId, (long)boundary, state.NowMs + AttemptWindowMs(intent.Kind), ActionAttemptState.Submitted, state.GcdCycle, intent.Source)
+        var expiresAt = state.NowMs + AttemptWindowMs(intent.Kind) + frozen.ExpectedCastTimeMs;
+        var attempt = new ActionAttempt(id, state.ActorId, intent.ActionKey, intent.Kind, frozen.ActualId, intent.Lane, targetObjectId, (long)boundary, expiresAt, ActionAttemptState.Submitted, state.GcdCycle, intent.Source)
         {
             TargetLocationYalms = frozen.Target.Value.Kind == ResolvedActionTargetKind.Location ? frozen.Target.Value.Location : null,
             // 提交时刻：GCD 预留的第二个释放判据要按"提交之后"算，见 `AttemptLedger.Summarize`。
@@ -784,7 +791,7 @@ public sealed class CombatScheduler
         {
             _mitigation?.Reject(attempt.Id, _settleAtMs);
             if (FrameworkActionDecision.OwnsKey(attempt.ActionKey))
-                _frameworkActionDecision?.NoteFailure(_settleAtMs);
+                _frameworkActionDecision?.NoteFailure(attempt.ActionKey, _settleAtMs);
             CoreLogger.Warning($"Combat action attempt {state}: action={attempt.ActualId} key={attempt.ActionKey.Value} source={attempt.Source} evidence={evidence}{DescribeAttemptRecast(attempt)}");
         }
         _attempts.RecordTerminal(attempt, requestId, _settleAtMs, state);

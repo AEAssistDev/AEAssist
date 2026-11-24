@@ -12,15 +12,36 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const uint SecondWindId = 7541;
     private const long RetryDelayMs = 250;
     private static readonly ActionCatalogKey SecondWindKey = new("host.action.second-wind");
+    private readonly FrameworkRaiseDecision _raise = new(settings, actions);
     private long _retryAtMs = long.MinValue;
 
-    public static bool OwnsKey(ActionCatalogKey key) => key == SecondWindKey;
+    public static bool OwnsKey(ActionCatalogKey key) => key == SecondWindKey || FrameworkRaiseDecision.OwnsKey(key);
 
-    public void NoteFailure(long nowMs) => _retryAtMs = nowMs + RetryDelayMs;
+    public static bool IsRaise(ActionCatalogKey key) => FrameworkRaiseDecision.IsRaise(key);
 
-    public void Reset() => _retryAtMs = long.MinValue;
+    public void NoteFailure(ActionCatalogKey key, long nowMs)
+    {
+        if (key == SecondWindKey)
+            _retryAtMs = nowMs + RetryDelayMs;
+        else if (FrameworkRaiseDecision.OwnsKey(key))
+            _raise.DelayRetryUntil(nowMs + RetryDelayMs);
+    }
 
-    public (ActionIntent Intent, uint ActionId)? Select(in CombatFrame frame)
+    public void Reset()
+    {
+        _retryAtMs = long.MinValue;
+        _raise.DelayRetryUntil(long.MinValue);
+    }
+
+    public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame)
+    {
+        holdFrame = false;
+        if (canUseOgcd && SelectSecondWind(frame) is { } secondWind)
+            return secondWind;
+        return _raise.Select(frame, canUseOgcd, out holdFrame);
+    }
+
+    private FrameworkActionChoice? SelectSecondWind(in CombatFrame frame)
     {
         var threshold = settings.EffectiveSecondWindHpThresholdPercent;
         if (threshold == 0 || frame.Header.SampledAtMs < _retryAtMs || frame.Encounter.IsPvp != false
@@ -30,6 +51,6 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             || !actions.IsUnlocked(SecondWindId) || !actions.IsLevelEnough(SecondWindId) || !actions.IsReady(SecondWindId))
             return null;
 
-        return (new(SecondWindKey, ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self, Source: "host.action"), SecondWindId);
+        return new(new(SecondWindKey, ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self, Source: "host.action"), SecondWindId);
     }
 }

@@ -401,7 +401,7 @@ public sealed partial class SimulatedCombatWorld
 
             var multiplier = DamageMultiplierFor(entity.ObjectId);
             for (var hit = 0; hit < hits; hit++)
-                DealDamage(actionId, potency, multiplier, isDot: false, targetObjectId: entity.ObjectId);
+                DealDamage(actionId, potency * spec.AoeSecondaryPotencyMultiplier, multiplier, isDot: false, targetObjectId: entity.ObjectId);
         }
     }
 

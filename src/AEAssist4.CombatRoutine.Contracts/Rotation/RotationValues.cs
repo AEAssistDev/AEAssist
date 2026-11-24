@@ -68,7 +68,9 @@ public enum ActionTargetCompatibility : byte
     /// <summary>只能对地面施放。</summary>
     Ground,
     /// <summary>任意目标形式。</summary>
-    Any
+    Any,
+    /// <summary>只能对可选中的倒地小队成员施放。</summary>
+    DeadPartyMember
 }
 
 /// <summary>动作目录键：作者在 ActionCatalog 中声明的稳定字符串键。</summary>

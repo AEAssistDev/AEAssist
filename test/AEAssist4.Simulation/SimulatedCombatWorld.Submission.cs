@@ -135,9 +135,7 @@ public sealed partial class SimulatedCombatWorld
     // 比较的是同步后的有效等级，与替换链共用一份读数。
     //
     // 收的是已经找到的 spec 而不是 id：手上已经有 spec 时不该再解析一次 id（`IsUnlocked(id)`
-    // 内部要再走一遍替换解析与二分查找）。对已解析到头的 id 那是幂等的——没有出边就停——但环或超长链
-    // 会被 `ReplacementChainLimit` 截断，那时从中段再解析一次可能落到另一个节点上，帧里的 `ResolvedId`
-    // 与这一位就会各说各话。
+    // 内部要再走一遍替换解析与二分查找）。链在走完、遇到等级门或即将重复访问动作时停止。
     private bool IsLevelEnoughFor(in SimulatedActionSpec spec) => EffectivePlayerLevel >= spec.Level;
 
     // 学会了没有 = 表里有这条规格（含替换解析）且玩家等级到了规格的门槛。真机上这一位是
@@ -154,7 +152,7 @@ public sealed partial class SimulatedCombatWorld
     public bool IsActionOffCooldown(uint spellId) => TryFindSpec(spellId, out var spec) && RecastReadyInMs(spec) <= 0;
 
     public bool IsResourceSufficient(uint spellId) =>
-        TryFindSpec(spellId, out var spec) && _player.CurrentMp >= spec.ResourceCost;
+        TryFindSpec(spellId, out var spec) && _player.CurrentMp >= ResourceCostOf(spec);
 
 
     private ActionUseResult Fail(uint actionId, ActionUseFailureKind kind, string reason)
@@ -166,8 +164,15 @@ public sealed partial class SimulatedCombatWorld
 
     // 目标校验：解析不到、已死亡或不可选中 → 失败（与宿主 ValidateLive 的 TargetUnavailable 同一口径）。
     // 射程单独一档报出来，因为"太远了"与"目标没了"是作者要分开处理的两件事。
-    private bool TryValidateTarget(uint actionId, ResolvedActionTarget target, out string failureReason)
+    private bool TryValidateTarget(in SimulatedActionSpec spec, ResolvedActionTarget target, out string failureReason)
     {
+        var targetsDead = spec.RequiresDeadPartyMember || spec.RequiresDeadPlayer;
+        if (targetsDead && target.Kind != ResolvedActionTargetKind.ObjectId)
+        {
+            failureReason = "需要倒地的玩家";
+            return false;
+        }
+
         if (target.Kind == ResolvedActionTargetKind.ObjectId)
         {
             if (target.ObjectId == 0)
@@ -176,25 +181,32 @@ public sealed partial class SimulatedCombatWorld
                 return false;
             }
 
-            if (!TryReadLiveEntity(target.ObjectId, out var entity) || entity.IsTargetable != true || entity.IsDead != false)
+            if (!TryReadLiveEntity(target.ObjectId, out var entity) || entity.IsTargetable != true
+                || entity.IsDead != targetsDead
+                || (spec.RequiresDeadPartyMember && entity.Category != CombatEntityCategory.PartyMember)
+                || (spec.RequiresDeadPlayer && !CanRaiseEntity(entity)))
             {
                 failureReason = $"目标 {target.ObjectId} 已死亡或不可选中";
                 return false;
             }
         }
 
-        switch (CheckActionRange(actionId, target))
+        switch (CheckActionRange(spec.ActionId, target))
         {
             case ActionRangeCheck.Ok:
                 failureReason = string.Empty;
                 return true;
             case ActionRangeCheck.OutOfRange:
-                failureReason = $"目标超出动作 {actionId} 的射程";
+                failureReason = $"目标超出动作 {spec.ActionId} 的射程";
                 return false;
             default:
-                failureReason = $"动作 {actionId} 的目标解析不到";
+                failureReason = $"动作 {spec.ActionId} 的目标解析不到";
                 return false;
         }
     }
+
+    private static bool CanRaiseEntity(in EntitySnapshot entity) =>
+        (entity.Category == CombatEntityCategory.PartyMember && entity.IsPlayerCharacter != false)
+        || entity is { Category: CombatEntityCategory.Friendly, IsPlayerCharacter: true, IsHostile: false };
 }
 

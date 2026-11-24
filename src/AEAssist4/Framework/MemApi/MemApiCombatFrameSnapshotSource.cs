@@ -5,6 +5,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
@@ -463,6 +464,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private EntitySnapshot ToSnapshot(IGameObject gameObject)
     {
         var battleChara = gameObject as IBattleChara;
+        var player = gameObject as IPlayerCharacter;
+        var flags = battleChara?.StatusFlags ?? StatusFlags.None;
         var isDummy = IsDummy(battleChara);
         var category = GetCategory(gameObject, isDummy == true);
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
@@ -472,7 +475,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             CastRemainingMs: CastRemainingMs(battleChara),
             IsTargetable: gameObject.IsTargetable, IsHostile: category == CombatEntityCategory.Hostile,
             IsDead: battleChara is { CurrentHp: 0 },
-            InCombat: battleChara is null ? null : (battleChara.StatusFlags & StatusFlags.InCombat) != 0,
+            InCombat: battleChara is null ? null : (flags & StatusFlags.InCombat) != 0,
             CurrentHp: battleChara?.CurrentHp, MaxHp: battleChara?.MaxHp, CurrentMp: battleChara?.CurrentMp, MaxMp: battleChara?.MaxMp,
             CurrentTargetObjectId: gameObject.TargetObject?.EntityId,
             IsDummy: isDummy)
@@ -480,7 +483,10 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             // 训练假人之外的另一类"该不该投资源"的判断。非角色对象没有这个概念，报 null 而不是 false。
             IsBoss = battleChara is null ? null : combat.IsBoss(battleChara),
             // 护盾是角色才有的；非角色报 null（ShieldPercent 对非角色返回 0，那个 0 是"没有这个字段"而不是"没盾"）。
-            ShieldPercent = gameObject is ICharacter ? target.ShieldPercent(gameObject) : null
+            ShieldPercent = gameObject is ICharacter ? target.ShieldPercent(gameObject) : null,
+            IsPlayerCharacter = player is not null,
+            IsAllianceMember = player is not null && (flags & StatusFlags.AllianceMember) != 0,
+            Role = ToJobRole(player?.ClassJob.Value.Role)
         };
     }
 
