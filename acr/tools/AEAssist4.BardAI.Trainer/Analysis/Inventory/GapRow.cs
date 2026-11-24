@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
@@ -57,7 +59,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// dot 行 10 发；全语料最大 10）。</param>
 /// <param name="SpareWeaveSlots"><c>max(0, WeaveSlotsEstimate − 窗内排班之外的 oGCD 施放数)</c>：
 /// 本行自己的窗内施放也占格，所以 `UsedInside` 已含在扣掉的占用里。</param>
-/// <param name="Kind">队列口径的分档：账本的 `full`/`regen-capped`/`headroom`/`observed-only`/`time-unbounded`/`not-applicable`，
+/// <param name="Kind">队列口径的分档：账本的 `full`/`regen-capped`/`headroom`/`observed-only`/`time-unbounded`/`not-applicable`/`unobserved`/`partial`，
 /// 或在 `headroom` 上只有相位搬移时标成 `phase-shift`（见 <see cref="GapWhy.KindLabelOf"/>）。</param>
 /// <param name="ChargeZoneMs">攒层区毫秒数 = `cap × per`（职业事实，忽略歌加速，见 <see cref="InventoryChargeZone"/>）；
 /// 它是 <c>c = 0</c> 时的可无损扣住宽度，不是窗间的固定边界；非充能资源为 null。</param>
@@ -81,9 +83,14 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// (WindowMultiplier − 1)`——在这个估计下窗内腾得出的格能兑现的威力。同样的 null 规则；窗内腾得出的格数
 /// 不够时它严格小于毛额，为 0 表示这一窗一格也腾不出来。</param>
 /// <param name="PhaseShiftNetPotencyAtStake">`PhaseShiftable × (PotencyPerCast × (WindowMultiplier − 1) − PotencyPerCast)`
-/// = `PhaseShiftable × PotencyPerCast × (WindowMultiplier − 2)`，**恒为负**：扣住一发单充能动作 =
-/// 窗内少打一发 + 那一发搬进窗里多吃的倍率，净额只有在倍率差抵得过那一发本身（`f ≥ 2`）时才为正。
-/// 同样的 null 规则；不参与排序、不进 `Actionable`。</param>
+/// = `PhaseShiftable × PotencyPerCast × (WindowMultiplier − 2)`：扣住一发单充能动作 = 窗内少打一发 +
+/// 那一发搬进窗里多吃的倍率。这个式子**有前提**（见 <see cref="PhaseShiftPremise"/>）：扣住真的会丢一发。
+/// 位移短于复唱时前提不成立（扣住只是把就绪整体后移，丢不丢发取决于剩余战斗长度），此时这一列为 null
+/// 并在 <see cref="Why"/> 里写明原因——不编一个收益数。同样的 null 规则；不参与排序、不进 `Actionable`。</param>
+/// <param name="JudgeableOutside">日志跑道窗间带 `chgBefore` 的充能施放数（可逐发判的发数）；其余跑道为 null。
+/// 它为 0 表示这一行没有可判的施放（不是"判了但攒不下"）。</param>
+/// <param name="PhaseShiftPremise">相位搬移净额那一列的前提；只在它可算或可判时给出，其余跑道为 null。
+/// 前提不成立时这里写的是"为什么算不了"，与 <see cref="Why"/> 同一句。</param>
 internal sealed record GapRow(
     string Set,
     string Probe,
@@ -113,4 +120,8 @@ internal sealed record GapRow(
     float? WindowMultiplier,
     float? GrossPotencyAtStake,
     float? DeliverablePotencyAtStake,
-    float? PhaseShiftNetPotencyAtStake);
+    float? PhaseShiftNetPotencyAtStake,
+    // 日志跑道多出的两列：放在最后并给默认值，且 null 时不进 JSON——episode / replay 两条跑道的
+    // 输出（控制台与报告）因此逐字节不变。
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? JudgeableOutside = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PhaseShiftPremise = null);

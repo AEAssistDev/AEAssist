@@ -67,6 +67,47 @@ internal static class InventoryChargeZone
     public static long BankableWindowMsOf(int cap, long charges, long recastMs) =>
         charges >= cap ? 0 : (cap - charges) * recastMs;
 
+    /// <summary>
+    /// 这一发窗间消费是否**可无损扣住**（逐发判据的唯一出处，三条跑道共用）。
+    ///
+    /// <para>
+    /// 它只回答"这一发扣住会不会溢出"：<c>c &lt; cap</c> 且到窗头的距离不超过
+    /// <c>(cap − c) × per</c>。<c>c = 0</c> 在实测里不会出现（打得出这一发就至少有一层），
+    /// 真读到 0 只说明采样侧退回了结算后读数——那一发宁可不判，也不把 <c>(cap − 0) × per</c>
+    /// 当成无损区（多充能动作的形状见 <see cref="BankableWindowMsOf"/> 的说明）。
+    /// </para>
+    /// </summary>
+    /// <param name="cap">池子上限（<c>chg</c> 的后半，或资源表的声明值）。</param>
+    /// <param name="charges">那一发**打出前**池里的层数 <c>c</c>（日志取 <c>chgBefore</c>）。</param>
+    /// <param name="distanceMs">那一发距窗头的毫秒数（窗头 − 施放时刻）。</param>
+    /// <param name="recastMs">单层复唱（职业事实）。</param>
+    public static bool IsBankable(int cap, long charges, long distanceMs, long recastMs) =>
+        cap > 1 && charges > 0 && charges < cap
+        && distanceMs <= BankableWindowMsOf(cap, charges, recastMs);
+
+    /// <summary>
+    /// 这一发窗间消费是否只能**相位搬移**：单充能动作（<c>cap ≤ 1</c>）落在最后一段复唱里。
+    /// 它不进无损那一列——扣住不消费只是把下一次就绪整体后移（复唱在消费那一刻才起算）。
+    /// </summary>
+    /// <param name="cap">池子上限。</param>
+    /// <param name="distanceMs">那一发距窗头的毫秒数。</param>
+    /// <param name="recastMs">复唱（职业事实；单充能动作就是它自己的复唱）。</param>
+    public static bool IsPhaseShiftable(int cap, long distanceMs, long recastMs) =>
+        cap <= 1 && distanceMs <= recastMs;
+
+    /// <summary>
+    /// <see cref="GapRow.PhaseShiftNetPotencyAtStake"/> 的前提是否成立：位移不短于复唱。
+    ///
+    /// <para>
+    /// 那一列的算式 <c>pot × (f − 1) − pot</c> 假设"扣住 = 窗内少打一发"。只有把这一发搬到窗头
+    /// 会真的把下一次就绪推到战斗结束之后时，这个假设才成立；位移短于复唱时，扣住只是把就绪时间
+    /// 整体后移几秒，**不必然丢发**（真机日志里侧风诱导箭 60 s 复唱、窗头前 4019 ms 打出，
+    /// 晚 4 秒打一发都不少）。丢不丢发取决于还剩多久战斗，日志里没有这个量，所以那一列留空。
+    /// </para>
+    /// </summary>
+    public static bool PhaseShiftPremiseHolds(long displacementMs, long recastMs) =>
+        displacementMs >= recastMs;
+
     /// <summary>该资源一发多少威力（职业事实的基础威力）；取不到返回 null。</summary>
     public static float? PotencyPerCastOf(InventorySlot slot) => ActionOf(slot).BasePotency;
 

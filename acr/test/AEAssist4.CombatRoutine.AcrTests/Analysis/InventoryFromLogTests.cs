@@ -287,6 +287,121 @@ public class InventoryFromLogTests
         Assert.Equal(7, report.ChargeReadings);
     }
 
+    [Fact]
+    public void Probe_PerCastOutside_JudgesTheChargeCountFromChgBefore()
+    {
+        // 窗头在 30 s；这一发在 10 s 打出，c = 1、距窗头 20000 ms。
+        // 判据 (cap 3 − c 1) × 15000 = 30000 >= 20000，所以这一发扣得住——旧输出把整行当不可判，
+        // 这笔已经躺在日志里的账就丢了。
+        var text = string.Join(
+            '\n',
+            Use(10_000, HeartbreakShot, "heartbreak-shot", charges: "0/3", chargesBefore: "1"),
+            Use(30_000, RagingStrikes, "raging-strikes", charges: "-"));
+
+        var log = WorldUseLog.Parse(text);
+        var reading = LogInventoryProbe.Run(log);
+
+        var row = Assert.Single(reading.Ledger.Windows[0].Rows, r => r.Key == "heartbreak-shot");
+        Assert.Equal(InventoryRowKind.Partial, row.Kind);
+        Assert.Equal(1L, row.SpentOutside);
+        // 窗头快照确实没有：可判的只有逐发那两列，headroom 仍是未知（不能落成 0）。
+        Assert.Null(row.Headroom);
+        Assert.Null(row.CapacityLowerBound);
+        Assert.Equal(1L, row.LogCharges!.JudgeableOutside);
+        Assert.Equal(1L, row.LogCharges.BankableOutside);
+        Assert.Equal(0L, row.LogCharges.PhaseShiftOutside);
+
+        // 报告行：kind 升到 partial，窗头那几列照 null（0 会被读成"窗头空着"）。
+        var reportRow = Assert.Single(InventoryLogCommand.Build("inline", log).Windows[0].Rows, r => r.Key == "heartbreak-shot");
+        Assert.Equal("partial", reportRow.Kind);
+        Assert.Null(reportRow.Arrived);
+        Assert.Null(reportRow.Headroom);
+        Assert.Equal(1L, reportRow.JudgeableOutside);
+        Assert.Equal(1L, reportRow.BankableOutside);
+
+        // 队列行：可判的列进了算术，但缺口未知所以仍不咎责（Actionable 只认账本 headroom）。
+        var queue = GapQueue.Build("log", LogInventoryProbe.ProbeName, "inline", reading.Ledger);
+        var gap = Assert.Single(queue, r => r.Resource == "heartbreak-shot");
+        Assert.Equal("partial", gap.Kind);
+        Assert.Equal(1L, gap.JudgeableOutside);
+        Assert.Equal(1L, gap.BankableCharges);
+        Assert.False(gap.Actionable);
+        Assert.NotNull(gap.GrossPotencyAtStake);
+        Assert.NotNull(gap.DeliverablePotencyAtStake);
+        Assert.Equal(
+            180f * (gap.WindowMultiplier!.Value - 1f),
+            gap.GrossPotencyAtStake!.Value,
+            3);
+    }
+
+    [Fact]
+    public void Probe_FullPoolCast_IsJudgeableButNotBankable()
+    {
+        // c = cap 的那一发：判据要求 c < cap，池子满时扣住必然溢出。它只算"判过"，不算"攒得下"——
+        // 两列分开正是为了不把"没有可攒的"说成"没判过"。
+        var text = string.Join(
+            '\n',
+            Use(10_000, HeartbreakShot, "heartbreak-shot", charges: "0/3", chargesBefore: "1"),
+            Use(15_000, HeartbreakShot, "heartbreak-shot", charges: "1/3", chargesBefore: "3"),
+            Use(30_000, RagingStrikes, "raging-strikes", charges: "-"));
+
+        var reading = LogInventoryProbe.Run(WorldUseLog.Parse(text));
+
+        var row = Assert.Single(reading.Ledger.Windows[0].Rows, r => r.Key == "heartbreak-shot");
+        Assert.Equal(InventoryRowKind.Partial, row.Kind);
+        Assert.Equal(2L, row.SpentOutside);
+        Assert.Equal(2L, row.LogCharges!.JudgeableOutside);
+        Assert.Equal(1L, row.LogCharges.BankableOutside);
+    }
+
+    [Fact]
+    public void Probe_CastWithoutChgBefore_CountsAsSpentButNotAsJudgeable()
+    {
+        // 缺 chgBefore 的那一发仍然是窗间消费（spentOutside 数它），但没有 c 就不判它：
+        // "没读数"不能落成"判过、省不下"，所以它不进 judgeableOutside。
+        var text = string.Join(
+            '\n',
+            Use(5_000, HeartbreakShot, "heartbreak-shot", charges: "0/3"),
+            Use(10_000, HeartbreakShot, "heartbreak-shot", charges: "0/3", chargesBefore: "1"),
+            Use(30_000, RagingStrikes, "raging-strikes", charges: "-"));
+
+        var reading = LogInventoryProbe.Run(WorldUseLog.Parse(text));
+
+        var row = Assert.Single(reading.Ledger.Windows[0].Rows, r => r.Key == "heartbreak-shot");
+        Assert.Equal(InventoryRowKind.Partial, row.Kind);
+        Assert.Equal(2L, row.SpentOutside);
+        Assert.Equal(1L, row.LogCharges!.JudgeableOutside);
+        Assert.Equal(1L, row.LogCharges.BankableOutside);
+    }
+
+    [Fact]
+    public void Gap_PhaseShiftShorterThanRecast_IsUnknownAndSaysWhy()
+    {
+        // 真机日志里的形状：侧风单充能、60 s 复唱，在窗头前 4019 ms 打出。晚 4 秒打一发都不少，
+        // 所以"扣住 = 丢一发"的前提不成立：净额那一列必须是 null + 原因，不能拿 −312 冒充读数。
+        var text = string.Join(
+            '\n',
+            Use(21_681, Sidewinder, "sidewinder", charges: "0/1", chargesBefore: "1"),
+            Use(25_700, RagingStrikes, "raging-strikes", charges: "-"));
+
+        var reading = LogInventoryProbe.Run(WorldUseLog.Parse(text));
+        var queue = GapQueue.Build("log", LogInventoryProbe.ProbeName, "inline", reading.Ledger);
+        var gap = Assert.Single(queue, r => r.Resource == "sidewinder");
+
+        Assert.Equal("partial", gap.Kind);
+        Assert.Equal(1L, gap.JudgeableOutside);
+        Assert.Equal(1L, gap.PhaseShiftable);
+        Assert.Null(gap.GrossPotencyAtStake);
+        Assert.Null(gap.DeliverablePotencyAtStake);
+        Assert.Null(gap.PhaseShiftNetPotencyAtStake);
+
+        // 前提不成立要写在一处、两列都指得回去：列自己的前提与 why 是同一句。
+        Assert.NotNull(gap.PhaseShiftPremise);
+        Assert.Contains("shorter than the 60000 ms recast", gap.PhaseShiftPremise!, StringComparison.Ordinal);
+        Assert.Contains("cannot tell", gap.PhaseShiftPremise!, StringComparison.Ordinal);
+        Assert.Contains("cannot tell", gap.Why, StringComparison.Ordinal);
+    }
+
     // 日志跑道的窗必须与 WindowInventoryWindows 对同一组 (时刻, 动作 id) 推出来的一模一样。
     // 这条断言的意义是：探针不许自己再算一遍窗，也不许只喂 ok=0 的行或别的动作。
     private static void AssertSameWindowsAsSharedDerivation(WorldUseLogDocument log, WindowInventoryLedger ledger)

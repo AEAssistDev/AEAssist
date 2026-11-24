@@ -44,8 +44,23 @@ internal enum InventoryRowKind
     /// capacityLowerBound / increments 都无从谈起；<b>不能把它们当 0</b>——0 是"窗头池子空着"这个
     /// 可咎责的判断，而未知只是没看见。能精确给的只有窗内/窗外施放数，与逐发的 <c>c</c>。
     /// 这一档永远不可咎责（<see cref="InventoryResourceRow.IsAttributable"/> 为 false）。
+    /// 这一段里带 <c>chgBefore</c> 的充能施放不为零时改标 <see cref="Partial"/>：窗头仍然未知，
+    /// 但逐发可判的那几列有读数了。
     /// </summary>
     Unobserved,
+
+    /// <summary>
+    /// 日志跑道：**部分列可判**。窗头快照仍然不存在（arrived / headroom / capacityLowerBound /
+    /// increments 依旧未知，所以这一档也不可咎责），但这一段里有带 <c>chgBefore</c> 的充能施放，
+    /// 于是 <see cref="LogChargeTally.BankableOutside"/> 可以逐发算出来——新增这一档就是为了
+    /// 不把"没有窗头快照"错读成"整行无法判定"。
+    ///
+    /// <para>
+    /// 放在 <see cref="Unobserved"/> 之后是刻意的：既有档位的数值不变，队列的 <c>Kind</c> 文案
+    /// 也只是多一个 <c>partial</c>，episode / replay 两条跑道永远走不到这一档。
+    /// </para>
+    /// </summary>
+    Partial,
 }
 
 /// <summary>
@@ -71,6 +86,11 @@ internal enum InventoryRowKind
 /// <para>
 /// <see cref="SpentOutside"/> 是上一窗结束到本窗开之间这个资源被消耗的次数（按白名单数施放），
 /// <see cref="UsedInside"/> 是本窗内被消耗的次数（收益侧读数）。
+/// </para>
+/// <para>
+/// <see cref="LogCharges"/> 只在日志跑道非 null：它按发记下窗外"可判 / 可攒 / 只能搬移"的计数。
+/// 那几列**不按缺口截断**——日志里缺口（headroom）本身是未知，拿 0 去截会把"可判两发"读成
+/// "一发都攒不了"，那正是这次要修的错。
 /// </para>
 /// <para>
 /// <see cref="Inconsistent"/> 是账的护栏，只在<b>不可能状态</b>上置真：<c>Arrived &gt; Cap</c>
@@ -111,7 +131,11 @@ internal sealed record InventoryResourceRow(
     InventoryRowKind Kind,
     bool Inconsistent,
     long SampledAtMs,
-    string? Note)
+    string? Note,
+    // 日志跑道逐发判出来的窗外充能账；episode / replay 两条跑道恒为 null（它们的 c 来自逐帧采样，
+    // 由 `GapQueue.ChargeNumbersOf` 现算，不需要这一层缓存）。放在最后并给默认值，是为了让那两条
+    // 跑道的构造点与输出一个字节都不动。
+    LogChargeTally? LogCharges = null)
 {
     /// <summary>这一格是否构成"可咎责的缺口"（攒得满、却没攒到窗头）。</summary>
     public bool IsAttributable => Kind == InventoryRowKind.Headroom && !Inconsistent;

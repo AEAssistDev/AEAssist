@@ -32,10 +32,12 @@ internal sealed record LogChargeCap(string Key, uint ActionId, IReadOnlyList<int
 /// <para>
 /// <b>日志里没有窗头的库存快照</b>。`use` 行只在施放那一刻给出该动作自己的充能池读数，
 /// 没有逐帧的 gauge / status 行；所以窗头到手量（以及由它算出的 headroom / capacityLowerBound /
-/// increments）在日志上**观测不到**，账本行因此标成 <see cref="InventoryRowKind.Unobserved"/>，
-/// 数值列不参与判断。能精确算的是两列：窗内/窗外施放数，以及每一发被消费前的层数 <c>c</c>
-/// （`chgBefore`，与 episode/replay 两条跑道同侧同义）。<b>绝不拿 <c>chg + 1</c> 倒推 <c>c</c></b>：
-/// 那是第二套算术，同帧两发时会算错。
+/// increments）在日志上**观测不到**，数值列不参与判断。能精确算的是四列：窗内/窗外施放数，
+/// 以及每一发被消费前的层数 <c>c</c>（`chgBefore`，与 episode/replay 两条跑道同侧同义）——
+/// 后两列按发数出"这一段有几发可判、其中几发可无损攒"。有可判的施放时账本行标
+/// <see cref="InventoryRowKind.Partial"/>（窗头仍未知，但不再把整行当不可判）；一发可判的都没有时
+/// 才退回 <see cref="InventoryRowKind.Unobserved"/>。
+/// <b>绝不拿 <c>chg + 1</c> 倒推 <c>c</c></b>：那是第二套算术，同帧两发时会算错。
 /// </para>
 /// </summary>
 /// <param name="Log">解析结果（统计与分段）。</param>
@@ -128,6 +130,19 @@ internal static class LogInventoryProbe
                 var usedInside = WindowInventoryLedger.CountCasts(
                     casts, resource.ConsumerGameIds, span.StartMs, span.EndMs);
 
+                // 窗头快照缺失只让"缺口"那几列未知；窗间那几发只要带 chgBefore 就逐发可判。
+                // 这两个数（可判几发、可攒几发）是日志能精确给的第三、第四列，不能因为 headroom 未知就一起置空。
+                var logCharges = TallyOutside(
+                    records, from, to, resource, cap, previousEndMs, span.StartMs);
+                if (inconsistent)
+                {
+                    // 上限自相矛盾时判据用的 cap 不可信：可判的发数照给，但攒层 / 搬移两列不判，
+                    // 档位也不升到 partial（宁可少报，不拿一个可能错的上限去说"这一发省得下"）。
+                    logCharges = new LogChargeTally(logCharges.JudgeableOutside, 0, 0, null);
+                }
+
+                var judgeable = logCharges.JudgeableOutside > 0 && !inconsistent;
+
                 rows.Add(new InventoryResourceRow(
                     resource.Key,
                     resource.Unit,
@@ -139,10 +154,11 @@ internal static class LogInventoryProbe
                     CapacityLowerBound: null,
                     spentOutside,
                     usedInside,
-                    InventoryRowKind.Unobserved,
+                    judgeable ? InventoryRowKind.Partial : InventoryRowKind.Unobserved,
                     inconsistent,
                     SampledAtMs: -1,
-                    resource.Accounting == InventoryAccounting.Charges ? ChargeNote : OtherNote));
+                    resource.Accounting == InventoryAccounting.Charges ? ChargeNote : OtherNote,
+                    logCharges));
             }
 
             windows.Add(new InventoryWindow(windowIndex, span.StartMs, span.EndMs, rows));
@@ -155,6 +171,61 @@ internal static class LogInventoryProbe
         };
 
         return new LogInventoryReading(log, index, ledger, caps, chargeReadings, warnings);
+    }
+
+    // 窗间那一段（[上一窗结束, 窗头)）的逐发充能账。判据不是这里写的：
+    // `InventoryChargeZone.IsBankable` / `IsPhaseShiftable` 是三条跑道共用的唯一出处，
+    // 这里只负责把日志的 `chgBefore` 当成 c、把窗头距离算出来喂进去。
+    //
+    // 与 `spentOutside` 分开统计：那个数含不可判的施放（日志能精确给"打了几发"），
+    // 这两个数只回答"其中几发能判、几发可攒"，两者不能互相冒充。
+    private static LogChargeTally TallyOutside(
+        IReadOnlyList<WorldUseRecord> records,
+        int from,
+        int to,
+        InventoryResource resource,
+        int cap,
+        long previousEndMs,
+        long windowStartMs)
+    {
+        if (resource.Accounting != InventoryAccounting.Charges)
+            return LogChargeTally.None;
+
+        var recastMs = InventoryChargeZone.RecastMsOf(resource.Slot);
+        long judgeable = 0;
+        long bankable = 0;
+        long phaseShift = 0;
+        long? minDistanceMs = null;
+
+        for (var position = from; position < to; position++)
+        {
+            var record = records[position];
+            if (!record.Ok || record.AtMs < previousEndMs || record.AtMs >= windowStartMs)
+                continue;
+            if (!resource.ConsumerGameIds.Contains(record.ActionId))
+                continue;
+
+            // 没有 c 的那一发不判：chg + 1 是另一套算术（同帧两发会错），不在这里补。
+            if (record.ChargesBefore is not { } charges)
+                continue;
+
+            judgeable++;
+            var distanceMs = windowStartMs - record.AtMs;
+            if (InventoryChargeZone.IsBankable(cap, charges, distanceMs, recastMs))
+            {
+                bankable++;
+                continue;
+            }
+
+            if (!InventoryChargeZone.IsPhaseShiftable(cap, distanceMs, recastMs))
+                continue;
+
+            phaseShift++;
+            // 取最短位移：净额那一列的前提要求每一发都满足（见 `PhaseShiftPremiseHolds`）。
+            minDistanceMs = minDistanceMs is { } current ? Math.Min(current, distanceMs) : distanceMs;
+        }
+
+        return new LogChargeTally(judgeable, bankable, phaseShift, minDistanceMs);
     }
 
     // 每个充能资源：这一段里它被打了几发、`chg` 的后半观测到过哪几个值。

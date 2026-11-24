@@ -36,7 +36,9 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <b>相位搬移那一列是负数</b>：扣住一发单充能动作 = 窗内<b>少打一发</b>（<c>−pot</c>）加上那一发
 /// 搬进窗里多吃的倍率（<c>+pot × (f − 1)</c>），净额 <c>pot × (f − 2) &lt; 0</c>（<c>f ≈ 1.219</c>
 /// 时约 <c>−0.78 × pot</c>）。所以它叫 <see cref="GapRow.PhaseShiftNetPotencyAtStake"/>、恒为负，
-/// 也<b>不参与排序</b>：把"扣住会亏多少"当上行空间排到队头，正好把结论读反。
+/// 也<b>不参与排序</b>：把"扣住会亏多少"当上行空间排到队头，正好把结论读反。这一列有个前提
+/// （扣住真的会丢一发）：日志跑道的位移短于复唱时前提不成立，那一列写 unknown 并说明原因，
+/// 不拿一个恒负的式子冒充读数（见 <see cref="GapWhy.PhaseShiftUndecidable"/>）。
 /// </para>
 /// <para>
 /// <b>它不做什么</b>：不改账本、不改策略、不碰 <c>ObjectiveValue</c> / <c>WeightedPotency</c> / <c>ActiveMs</c>，
@@ -57,6 +59,10 @@ internal static class GapQueue
     /// 也是 <see cref="GapRow.Actionable"/> 的口径）；<c>*Raw</c> 是未截断的计数——缺口满格时
     /// 截断会把"窗间其实打掉了几发"这层证据整个吃掉（五行都截在 3 上就分不出谁更满），
     /// 所以它随行一起走，只做展示。
+    /// </para>
+    /// <para>
+    /// 日志跑道例外：那里缺口本身未知（没有窗头快照），截断就会把读数截成 0，所以直接搬
+    /// <see cref="LogChargeTally"/> 的计数，两列相等、也不按缺口截。
     /// </para>
     /// <para>
     /// <c>HeldMin</c> / <c>HeldMax</c> 是那几次可无损扣住的施放被消费<b>之前</b>的层数 <c>c</c> 的区间：
@@ -129,7 +135,8 @@ internal static class GapQueue
     /// </para>
     /// <para>
     /// 相位搬移那一列<b>不参与排序</b>：它恒为负（扣住会少打一发），拿它当次键等于把
-    /// "亏得最多的行"排到前面。它只随行展示，读者自己按需过滤。
+    /// "亏得最多的行"排到前面；日志跑道里它也可能是 null（前提不成立）。它只随行展示，
+    /// 读者自己按需过滤。
     /// </para>
     /// </summary>
     public static List<GapRow> Sort(IEnumerable<GapRow> rows)
@@ -218,7 +225,8 @@ internal static class GapQueue
 
     /// <summary>
     /// 相位搬移那一列的净额合计（与 <see cref="SumGrossPotencyAtStake"/> 同样的 null 规则）。
-    /// 恒为负：它是"把这些发全扣住会少打多少"，不是上行空间。
+    /// 恒为负：它是"把这些发全扣住会少打多少"，不是上行空间；日志跑道里前提不成立的行是 null，
+    /// 不参与合计（未知不按 0 算）。
     /// </summary>
     public static float? SumPhaseShiftNetPotencyAtStake(IEnumerable<GapRow> rows)
     {
@@ -251,20 +259,33 @@ internal static class GapQueue
         var resource = ResourceOf(row.Key);
         var headroom = row.Headroom ?? 0;
         var chargeZoneMs = InventoryChargeZone.ZoneMsOf(resource, row.Cap);
+        var recastMs = InventoryChargeZone.RecastMsOf(resource.Slot);
 
         // 两列充能都**逐发判**：判据见 `GapQueue` 的类型注释。
         // - 可无损扣住：那一发被消费时的层数 c < cap，且到窗头的时间不超过 (cap − c) × per；
         // - 只能相位搬移：单充能动作（cap = 1）落在 [W − per, W) 的窗间消费。
         // 截断后的两列进 `Actionable`，未截断的两列随行展示。
-        var charges = ChargeNumbersOf(
-            ledger, resource, row.Cap, previousEndMs, window.StartMs, headroom);
+        // 日志跑道没有窗头快照，缺口列是未知：探针把逐发判的账（`LogChargeTally`）随行带回，
+        // 这里直接用那笔账，**不按缺口截断**——拿未知的缺口当 0 去截，正是"可判两发读成零发"的错。
+        var logCharges = row.LogCharges;
+        var charges = logCharges is { } tally
+            ? new ChargeNumbers(
+                tally.BankableOutside,
+                tally.BankableOutside,
+                0,
+                0,
+                tally.PhaseShiftOutside,
+                tally.PhaseShiftOutside)
+            : ChargeNumbersOf(ledger, resource, row.Cap, previousEndMs, window.StartMs, headroom);
         var bankableCharges = charges.Bankable;
         var phaseShiftable = charges.PhaseShiftable;
 
         // `PhaseShiftable` 单独一列、单独折算；`Actionable` 只看无损那一列。
         var attributable = row.Kind == InventoryRowKind.Headroom && !row.Inconsistent;
+        // 日志的 partial 档不可咎责（缺口未知），但逐发那几列已经有读数：威力照算，算不了的列留空。
+        var priceable = attributable || row.Kind == InventoryRowKind.Partial;
         var actionable = attributable && bankableCharges > 0;
-        var potencyPerCast = attributable ? InventoryChargeZone.PotencyPerCastOf(resource.Slot) : null;
+        var potencyPerCast = priceable ? InventoryChargeZone.PotencyPerCastOf(resource.Slot) : null;
         // 这一窗的织入格估计，再扣掉窗内排班之外的 oGCD 实际占用：本行自己的窗内施放也占格
         // （`UsedInside` 已含在占用里），别的资源抢走的格则是 `EstimateOf` 完全没扣的那一项。
         var weaveSlotsEstimate = window.WeaveSlotsEstimate;
@@ -274,6 +295,7 @@ internal static class GapQueue
         float? grossPotencyAtStake = null;
         float? deliverablePotencyAtStake = null;
         float? phaseShiftNetPotencyAtStake = null;
+        string? phaseShiftPremise = null;
         if (potencyPerCast is { } potency && multiplier is { } factor)
         {
             // 毛额：倍率差（factor − 1）是"这一发落在窗里多赚多少"，**假设攒下的层都能在窗内花掉**。
@@ -289,7 +311,24 @@ internal static class GapQueue
                 // 净额 = 窗内少打的那一发（−pot）+ 它搬进窗里多吃的倍率（+pot × (f − 1)）= pot × (f − 2)。
                 // 单充能动作的可无损宽度恒为 0（见类型注释），所以这一列**恒为负**；
                 // 只有在倍率差抵得过那一发本身时才划算，即 f ≥ 2——本工具的倍率永远取不到那么高。
-                phaseShiftNetPotencyAtStake = phaseShiftable * (potency * (factor - 1f) - potency);
+                //
+                // 但"扣住 = 少打一发"本身是个前提，不是事实：位移短于复唱时（日志里侧风在窗头前
+                // 4019 ms、复唱 60 s 打的那一发），晚打几秒一发都不少，扣住只是把就绪整体后移。
+                // 那时这一列写 unknown 并写明前提不成立——丢不丢发取决于还剩多久战斗，日志判不了，
+                // 不编收益。episode / replay 两条跑道不读这个前提，算式与输出保持不变。
+                if (logCharges is { } premiseSource
+                    && premiseSource.PhaseShiftMinDistanceMs is { } displacementMs
+                    && !InventoryChargeZone.PhaseShiftPremiseHolds(displacementMs, recastMs))
+                {
+                    phaseShiftPremise = GapWhy.PhaseShiftUndecidable(displacementMs, recastMs);
+                }
+                else
+                {
+                    if (logCharges is not null)
+                        phaseShiftPremise = GapWhy.PhaseShiftPremise;
+
+                    phaseShiftNetPotencyAtStake = phaseShiftable * (potency * (factor - 1f) - potency);
+                }
             }
         }
 
@@ -321,14 +360,17 @@ internal static class GapQueue
                 row,
                 bankableCharges,
                 phaseShiftable,
-                InventoryChargeZone.RecastMsOf(resource.Slot),
+                recastMs,
                 charges.HeldMin,
                 charges.HeldMax),
             potencyPerCast,
             potencyPerCast is null ? null : multiplier,
             grossPotencyAtStake,
             deliverablePotencyAtStake,
-            phaseShiftNetPotencyAtStake);
+            phaseShiftNetPotencyAtStake,
+            // 日志跑道的两列放在最后：其余跑道是 null，JSON 里直接省略（见 `GapRow`）。
+            logCharges?.JudgeableOutside,
+            phaseShiftPremise);
     }
 
     // 窗间（[上一窗结束, 窗头)）里这一资源的两笔充能折算。逐发取"不晚于该发时刻的最后一帧"的层数，
@@ -368,8 +410,8 @@ internal static class GapQueue
             // 单充能动作就绪时必然 c = cap：可无损宽度恒为 0，扣住只是相位搬移。
             // 多充能动作读到 c = 0 在结构上不可能（打得出这一发就至少有一层，样本取的是消费之前），
             // 真读到 0 只说明样本侧又退回结算后读数——那一发宁可不判，也不把 (cap − 0) × per 当成无损区。
-            if (charge.Cap > 1 && charge.Value < charge.Cap
-                && distanceMs <= InventoryChargeZone.BankableWindowMsOf(charge.Cap, charge.Value, recastMs))
+            // 判据只此一份（`InventoryChargeZone`）：日志跑道也走同两条，两边不会各写一套后漂移。
+            if (InventoryChargeZone.IsBankable(charge.Cap, charge.Value, distanceMs, recastMs))
             {
                 if (bankable == 0)
                 {
@@ -386,7 +428,7 @@ internal static class GapQueue
                 continue;
             }
 
-            if (charge.Cap <= 1 && distanceMs <= recastMs)
+            if (InventoryChargeZone.IsPhaseShiftable(charge.Cap, distanceMs, recastMs))
                 phaseShiftable++;
         }
 

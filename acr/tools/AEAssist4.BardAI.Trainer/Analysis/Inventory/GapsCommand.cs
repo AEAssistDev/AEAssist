@@ -379,17 +379,27 @@ internal static class GapsCommand
 
     /// <summary>
     /// 一行队列读数。<paramref name="fromLog"/> 时 <c>arrived</c> / <c>headroom</c> 打 <c>unknown</c>
-    /// （日志没有窗头快照，0 会被读成"窗头空着"）；<paramref name="chargeUnknown"/> 时两列充能打
-    /// <c>unknown</c>（日志里没有 <c>chgBefore</c>，0 会被读成"测过，省不下一层"）。
+    /// （日志没有窗头快照，0 会被读成"窗头空着"）；<paramref name="chargeUnknown"/> 或这一行没有可判的发
+    /// 时两列充能打 <c>unknown</c>（日志里没有 <c>chgBefore</c>，0 会被读成"测过，省不下一层"）。
     /// </summary>
     internal static void PrintRow(int rank, GapRow row, bool fromLog, bool chargeUnknown)
     {
         var arrived = fromLog ? "unknown" : row.Arrived.ToString(CultureInfo.InvariantCulture);
         var headroom = fromLog ? "unknown" : FormatNullable(row.Headroom);
-        var bankable = chargeUnknown ? "unknown" : row.BankableCharges.ToString(CultureInfo.InvariantCulture);
-        var bankableRaw = chargeUnknown ? "unknown" : row.BankableRaw.ToString(CultureInfo.InvariantCulture);
-        var phaseShiftable = chargeUnknown ? "unknown" : row.PhaseShiftable.ToString(CultureInfo.InvariantCulture);
-        var phaseShiftRaw = chargeUnknown ? "unknown" : row.PhaseShiftRaw.ToString(CultureInfo.InvariantCulture);
+        // 整份日志没有 chgBefore 是全局事实，但"这一行可判几发"逐行不同：一行一发都判不了时，
+        // 两列充能同样打 unknown——那里的 0 是"没判过"，不是"判过、省不下一层"。
+        var rowChargesUnknown = chargeUnknown || (fromLog && row.JudgeableOutside is not > 0);
+        var bankable = rowChargesUnknown ? "unknown" : row.BankableCharges.ToString(CultureInfo.InvariantCulture);
+        var bankableRaw = rowChargesUnknown ? "unknown" : row.BankableRaw.ToString(CultureInfo.InvariantCulture);
+        var phaseShiftable = rowChargesUnknown ? "unknown" : row.PhaseShiftable.ToString(CultureInfo.InvariantCulture);
+        var phaseShiftRaw = rowChargesUnknown ? "unknown" : row.PhaseShiftRaw.ToString(CultureInfo.InvariantCulture);
+        // 只有日志跑道有这一列；其余跑道不打印，既有输出因此逐字节不变。
+        var judgeableOutside = fromLog
+            ? $" judgeableOutside={FormatNullable(row.JudgeableOutside)}"
+            : string.Empty;
+        var premise = row.PhaseShiftPremise is { } text
+            ? $" phaseShiftPremise={text}"
+            : string.Empty;
 
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
@@ -397,7 +407,7 @@ internal static class GapsCommand
             + $"startMs={row.WindowStartMs} lengthMs={row.WindowLengthMs} "
             + $"weaveSlotsEstimate={row.WeaveSlotsEstimate} "
             + $"arrived={arrived} cap={row.Cap} headroom={headroom} "
-            + $"spentOutside={row.SpentOutside} usedInside={row.UsedInside} "
+            + $"spentOutside={row.SpentOutside}{judgeableOutside} usedInside={row.UsedInside} "
             + $"otherOgcdUsesInside={row.OtherOgcdUsesInside} spareWeaveSlots={row.SpareWeaveSlots} kind={row.Kind} "
             + $"chargeZoneMs={FormatNullable(row.ChargeZoneMs)} windowLeadMs={row.WindowLeadMs} "
             + $"bankable={bankable} bankableRaw={bankableRaw} "
@@ -408,7 +418,7 @@ internal static class GapsCommand
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"        why={row.Why} potencyPerCast={FormatPotency(row.PotencyPerCast)} "
-            + $"windowMultiplier={FormatMultiplier(row.WindowMultiplier)}"));
+            + $"windowMultiplier={FormatMultiplier(row.WindowMultiplier)}{premise}"));
     }
 
     /// <summary>
@@ -425,10 +435,14 @@ internal static class GapsCommand
             ? "note bankableCharges is judged per cast from chgBefore (the charge count at that cast, c). This log "
               + "carries no chgBefore, so c is unknown and both charge columns print unknown: 0 there would mean "
               + "'measured, nothing could be banked', which is a different claim, and chg + 1 is never used as a "
-              + "fallback (it is a different arithmetic and it is wrong when two casts land on the same frame)."
+              + "fallback (it is a different arithmetic and it is wrong when two casts land on the same frame). "
+              + "judgeableOutside=0 on every row says the same thing: this log has nothing to judge per cast."
             : "note bankableCharges is judged per cast from chgBefore (the charge count at that cast, c): a "
               + "window-side cast can be held losslessly only when c < cap and the time to the window head fits "
-              + "in (cap - c) x recast. Lines without chgBefore are skipped, not filled in with chg + 1.");
+              + "in (cap - c) x recast. Lines without chgBefore are skipped, not filled in with chg + 1. Rows "
+              + "carrying at least one chgBefore print kind=partial with judgeableOutside=N (those per-cast "
+              + "columns are exact); arrived/headroom still print unknown because a use log has no window-head "
+              + "snapshot.");
 
         var actionable = GapQueue.CountActionable(queue);
         Console.WriteLine(string.Create(

@@ -25,7 +25,11 @@ internal sealed record InventoryLogRow(
     string Kind,
     bool Inconsistent,
     long? SampledAtMs,
-    string? Note);
+    string? Note,
+    // 逐发可判的两列：只有日志跑道有（其余跑道这一行根本不存在）。它们和窗头那几列无关，
+    // 所以没有窗头快照时它们照样是精确读数——判读时要看的是这两列，不是 Kind。
+    long JudgeableOutside,
+    long BankableOutside);
 
 /// <summary>日志账本的一个窗（区间与 <see cref="InventoryWindow"/> 逐位同源，都由 <see cref="WindowInventoryWindows"/> 推）。</summary>
 internal sealed record InventoryLogWindow(
@@ -67,7 +71,9 @@ internal sealed record InventoryLogReport(
 /// <summary>
 /// `analyze gaps --from-log` 的报告（队列行 + 日志读数）。报告里 <see cref="GapRow"/> 的
 /// <c>Arrived</c> / <c>Headroom</c> 在这一模式下**没有观测**（写 0 / null 只是因为形状固定），
-/// 判读要以 <c>Kind == "unobserved"</c> 与既有的精确列 <c>SpentOutside</c> / <c>UsedInside</c> 为准。
+/// 判读要以 <c>Kind</c> 与既有的精确列 <c>SpentOutside</c> / <c>UsedInside</c> 为准：
+/// <c>unobserved</c> 是"一发都判不了"，<c>partial</c> 是"有一部分按发判得了"（两列计数见
+/// <c>JudgeableOutside</c> / <c>BankableOutside</c>，后者已扣掉按发判据不成立的发）。
 /// </summary>
 internal sealed record GapLogReport(
     string Source,
@@ -321,9 +327,11 @@ internal static class InventoryLogCommand
 
         summary.Add(
             "note a use log has no gauge lines: the window-head snapshot (arrived / carried / headroom / "
-            + "increments / capacityLowerBound) and the coda count do not exist here, so kind=unobserved rows "
-            + "report cast counts only and the window multiplier is a lower bound (finale stacks fall back to "
-            + "0, the world side's fallback).");
+            + "increments / capacityLowerBound) and the coda count do not exist here. Rows with chgBefore on some "
+            + "window-side cast are kind=partial: their per-cast columns (judgeableOutside / bankableOutside) are "
+            + "exact and the gap queue prices them, but the head-snapshot columns stay unknown. Rows without any "
+            + "such cast stay kind=unobserved and report cast counts only. The window multiplier is a lower bound "
+            + "either way (finale stacks fall back to 0, the world side's fallback).");
 
         return summary;
     }
@@ -353,24 +361,28 @@ internal static class InventoryLogCommand
     }
 
     // 占位值在报告里落成 null：账本行是 0（形状要求），但 0 会被读成"窗头空着"，两者不能混。
+    // partial 档与 unobserved 档同样没有窗头读数：那几列照 null，逐发那两列单独给。
     private static InventoryLogRow ToLogRow(InventoryResourceRow row)
     {
-        var unobserved = row.Kind == InventoryRowKind.Unobserved;
+        var noHeadReadings = row.Kind is InventoryRowKind.Unobserved or InventoryRowKind.Partial;
+        var tally = row.LogCharges ?? LogChargeTally.None;
         return new InventoryLogRow(
             row.Key,
             row.Unit,
             row.Cap,
-            unobserved ? null : row.CarriedOver,
-            unobserved ? null : row.Arrived,
+            noHeadReadings ? null : row.CarriedOver,
+            noHeadReadings ? null : row.Arrived,
             row.Headroom,
-            unobserved ? null : row.Increments,
+            noHeadReadings ? null : row.Increments,
             row.CapacityLowerBound,
             row.SpentOutside,
             row.UsedInside,
             InventoryKindLabel.Of(row.Kind),
             row.Inconsistent,
-            unobserved ? null : row.SampledAtMs,
-            row.Note);
+            noHeadReadings ? null : row.SampledAtMs,
+            row.Note,
+            tally.JudgeableOutside,
+            tally.BankableOutside);
     }
 
     /// <summary>打印摘要 + 组头 + 逐窗表（未知列写 <c>unknown</c>，不写 0）。</summary>
@@ -418,7 +430,8 @@ internal static class InventoryLogCommand
                     + $"headroom={FormatUnknown(row.Headroom),6} "
                     + $"capacityLowerBound={FormatUnknown(row.CapacityLowerBound),6} "
                     + $"increments={FormatUnknown(row.Increments),4} carried={FormatUnknown(row.CarriedOver),6} "
-                    + $"spentOutside={row.SpentOutside,3} usedInside={row.UsedInside,3} "
+                    + $"spentOutside={row.SpentOutside,3} judgeableOutside={row.JudgeableOutside,3} "
+                    + $"bankableOutside={row.BankableOutside,3} usedInside={row.UsedInside,3} "
                     + $"kind={row.Kind,-14} inconsistent={row.Inconsistent}"));
             }
         }

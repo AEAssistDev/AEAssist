@@ -60,6 +60,66 @@ internal static class GapWhy
     public const string PhaseShiftKind = "phase-shift";
 
     /// <summary>
+    /// 日志跑道：窗头快照仍然没有，但这一段里有带 <c>chgBefore</c> 的充能施放，逐发那几列可判。
+    /// 它取代旧的"整行都不可判"：可判的列照算，只有真正缺读数的列（arrived / headroom）留空。
+    /// 这一档仍然不可咎责——缺口多大无从谈起。
+    /// </summary>
+    public const string Partial =
+        "this log carries chgBefore for some window-side casts, so those casts are judged one by one and the "
+        + "per-cast columns are computed; the window-head snapshot still does not exist in a use log, so "
+        + "arrived/headroom remain unknown";
+
+    /// <summary>
+    /// <see cref="GapRow.PhaseShiftNetPotencyAtStake"/> 的前提：<c>pot × (f − 1) − pot</c> 假设
+    /// "扣住一发单充能动作 = 窗内真的少打一发"。位移不短于复唱时成立；更短时见
+    /// <see cref="PhaseShiftUndecidable"/>。
+    /// </summary>
+    public const string PhaseShiftPremise =
+        "phaseShiftNetPotencyAtStake assumes holding a single-charge cast loses exactly one cast: "
+        + "pot x (f - 1) - pot, i.e. the displacement is at least one recast";
+
+    /// <summary>
+    /// 相位搬移净额的前提不成立（位移短于复唱）：扣住只把下一次就绪整体后移，丢不丢发取决于
+    /// 战斗还剩多久；日志里没有这个量，所以这一列写 unknown，不编收益。
+    ///
+    /// <para>
+    /// 真机日志里的反例：侧风诱导箭单充能、60 秒复唱，在窗头前 4019 ms 打出——晚 4 秒打不会丢发，
+    /// 按旧式却算出 <c>400 × (1.219 − 2) ≈ −312</c>，把一轮纯赚读成了亏损。
+    /// </para>
+    /// </summary>
+    public static string PhaseShiftUndecidable(long displacementMs, long recastMs) =>
+        string.Format(
+            CultureInfo.InvariantCulture,
+            "phase-shift net is unknown: that cast was {0} ms before the window head, shorter than the "
+            + "{1} ms recast, so holding it only moves the next ready time later; whether a cast is actually "
+            + "lost depends on how much fight remains, and a use log cannot tell",
+            displacementMs,
+            recastMs);
+
+    /// <summary>
+    /// 日志跑道"部分可判"那一句：先给可判与可攒的发数，再说窗头那几列为什么仍然未知；
+    /// 相位搬移的前提不成立时把原因接在后面（与 <see cref="PhaseShiftPremise"/> 同一句文案）。
+    /// </summary>
+    private static string PartialRow(InventoryResourceRow row, long bankableCharges, long recastMs)
+    {
+        var judgeable = row.LogCharges?.JudgeableOutside ?? bankableCharges;
+        var text = string.Format(
+            CultureInfo.InvariantCulture,
+            "{0} window-side cast(s) carry chgBefore and were judged one by one; {1} of them could have been "
+            + "banked losslessly. The window-head snapshot does not exist in a use log, so arrived/headroom "
+            + "remain unknown and the row is not attributable",
+            judgeable,
+            bankableCharges);
+        if (row.LogCharges?.PhaseShiftMinDistanceMs is { } displacementMs
+            && !InventoryChargeZone.PhaseShiftPremiseHolds(displacementMs, recastMs))
+        {
+            text += " " + PhaseShiftUndecidable(displacementMs, recastMs);
+        }
+
+        return text;
+    }
+
+    /// <summary>
     /// 可咎责那一支：把算式写出来——几次消费、它们被消费**之前**池里还剩几层 <c>c</c>、
     /// 以及由 <c>c</c> 决定的真实判据宽度 <c>(cap − c) × per</c>。
     ///
@@ -154,6 +214,9 @@ internal static class GapWhy
             InventoryRowKind.ObservedOnly => ObservedOnly,
             InventoryRowKind.TimeUnbounded => TimeUnbounded,
             InventoryRowKind.Unobserved => Unobserved,
+            // 日志跑道"部分可判"：窗头那几列仍然未知，逐发那几列已经有了；文案必须同时说这两件事，
+            // 不能退回整行不可判那句。
+            InventoryRowKind.Partial => PartialRow(row, bankableCharges, recastMs),
             _ when row.Inconsistent => Inconsistent,
             InventoryRowKind.Full => Full,
             InventoryRowKind.RegenCapped => RegenCapped,
