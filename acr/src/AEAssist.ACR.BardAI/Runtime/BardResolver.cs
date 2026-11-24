@@ -191,7 +191,7 @@ public sealed class BardResolver
 
     /// <summary>构造执行面。</summary>
     /// <param name="constraints">生产那份约束集（玩家控制与复活 DoT 门都灌进这里）。</param>
-    /// <param name="aoeCoverageRadiusYalms">群体技能覆盖判定的半径（雅尔；0 = 不放大）。</param>
+    /// <param name="aoeCoverageRadiusYalms">AoE 技能覆盖判定的半径（雅尔；0 = 不放大）。</param>
     /// <param name="schedule">排班表；null = 没人排班（歌与开关交回逐拍估值）。</param>
     /// <param name="parameters">排班参数；null = 默认。</param>
     /// <param name="policy">选择规则；null = 默认的即时收益贪心（<see cref="GreedyPolicy"/>）。</param>

@@ -9,7 +9,7 @@ ACR 包的半边仓库根。自己的解决方案 `AEAssist.ACR.sln`、自己的
 | 目录 | 内容 |
 |---|---|
 | `src/AEAssist.ACR.BardAI` | 默认诗人包：候选由约束集生成 + `IPolicyProvider`（默认 `GreedyPolicy`）；策略数据在 `Policy/SchedulePlan` 与 `BardPolicyParameters` |
-| `src/AEAssist.ACR.MachinistAI` | 1–100 级 PvE 机工士包：单体与群攻手写循环 |
+| `src/AEAssist.ACR.MachinistAI` | 1–100 级 PvE 机工士包：单体与AoE手写循环 |
 | `src/AEAssist.ACR.WhiteMageAI` | 1–100 级 PvE 白魔法师包：治疗、团减与输出基线 |
 | `src/AEAssist4.CombatRoutine.Ai` | 通用规划内核 `Planning/`（纯值）；随包发布，不引用宿主 |
 | `src/AEAssist4.JobPack.Bard` | 诗人职业内容：动作表、量谱模型、规则表、事实（`Generated/Facts.g.cs`）、`WORLD` 行职业段；程序集 `BardAI.jobpack` |

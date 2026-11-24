@@ -310,7 +310,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     {
         count = 0;
         if (!clientState.IsLoggedIn || objectTable.LocalPlayer == null || entries.Length > destination.Length) return false;
-        // 只补查手选的存活战斗 NPC。实体分类仍保留游戏的敌对标记，供自动选敌与群攻统计使用。
+        // 只补查手选的存活战斗 NPC。实体分类仍保留游戏的敌对标记，供自动选敌与AoE统计使用。
         var fallbackTarget = targetManager.Target is IBattleChara { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, CurrentHp: > 0 } currentTarget
             && GetCategory(currentTarget, IsDummy(currentTarget) == true) == CombatEntityCategory.Friendly
             ? currentTarget : null;

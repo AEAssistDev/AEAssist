@@ -42,6 +42,6 @@ public interface ICombatFrame
     EnemyListSnapshot EnemyList { get; }
     /// <summary>刚被游戏以视线阻挡拒绝过的目标；只在当前 callback 内有效。</summary>
     ReadOnlyMemory<BlockedTarget> BlockedTargets { get; }
-    /// <summary>宿主批准的群攻建议，当前帧无建议时为默认值。</summary>
+    /// <summary>宿主批准的AoE建议，当前帧无建议时为默认值。</summary>
     AoeTargetingDecision AoeTargeting => default;
 }

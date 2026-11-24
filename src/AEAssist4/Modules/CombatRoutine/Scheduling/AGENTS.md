@@ -7,7 +7,7 @@
 - `CombatScheduler` — 帧主循环与编排；协作者包括 `_resolvers` / `_diagnostics` / `_plan` / `_priority` / `_laneRunner` / `_attempts` / `_callbackFrame`。
 - `PlanCoordinator` — plan 目录/激活/关闸；`Request` 对刚 `Aborted` 的 plan 500ms 内返回 `Busy`。
 - `PriorityRequestFacade` / `ResolverLaneRunner` — 请求队列、命令名、utility；lane 扫描与异常隔离。
-- `EnemyAoeMitigation` — 按在线群攻名单或其缓存筛选敌方读条；跟踪提交去重与失败退避。
+- `EnemyAoeMitigation` — 按在线AoE名单或其缓存筛选敌方读条；跟踪提交去重与失败退避。
 - `IActionExecutionHost` / `ExecutionHostState` / `FrozenSubmission`（`ActionExecutionHost.cs`）— `Freeze` / `ValidateLive` / `Request`；窗口不在 `ValidateLive` 的职责里。
 - `CombatRoutineFrameCoordinator` — 唯一生产 Update owner（优先级 5）：每帧 `ProcessFrameRequests()` → `ProcessFrame(...)`，首帧 `ReloadAll()`。
 - `CombatRoutineService` — `ProcessFrame`：重入保护 → 热键采样 → 设置快照发布 → 战斗帧发布 → `RunFrame`（目标选择模块、时间轴）→ `ExecuteFrame`；之后有"opener 激活即自动启用"。战斗帧跳过时照常发布设置快照。

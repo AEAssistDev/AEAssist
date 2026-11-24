@@ -405,7 +405,7 @@ public sealed class CombatScheduler
     //   4. 意图选择（SelectIntent），优先级从高到低：
     //        Forced 请求（可打断 Plan，外部强制"下一个技能是 XXX"）
     //        → 宿主 Utility（冲刺）
-    //        → 自动群攻减伤（使用常规能力技插槽）
+    //        → 自动AoE减伤（使用常规能力技插槽）
     //        → 框架共通技能（例如内丹）
     //        → 激活中的 Plan（序列步骤）
     //        → High 请求（比常规 resolver 更优先的插队动作）
@@ -498,7 +498,7 @@ public sealed class CombatScheduler
                 ? new(utility, DecisionSource.Utility, null, false)
                 : default;
 
-        // 群攻有明确截止时间，占用一个常规插槽；激活中的 plan 留到下一帧继续推进。
+        // AoE有明确截止时间，占用一个常规插槽；激活中的 plan 留到下一帧继续推进。
         var mitigation = SelectMitigation(packageFrame, rotation);
         if (mitigation.Intent is not null)
             return mitigation;

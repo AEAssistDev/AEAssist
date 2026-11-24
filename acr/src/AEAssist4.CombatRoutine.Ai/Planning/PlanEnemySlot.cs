@@ -30,7 +30,7 @@ public struct PlanEnemySlot
     public bool IsInvulnerable;
 
     /// <summary>
-    /// **以这个目标为 AoE 中心时，一发群体技能能覆盖到的敌对单位数**（含它自己；0 = 没算过）。
+    /// **以这个目标为 AoE 中心时，一发AoE 技能能覆盖到的敌对单位数**（含它自己；0 = 没算过）。
     ///
     /// <para>
     /// 位置关系不能简单地记坐标：**坐标本身说明不了"选哪个目标能让 AoE 覆盖更多单位"**，

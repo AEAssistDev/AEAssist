@@ -25,9 +25,9 @@ public enum PackageCallbackKind
     ExecutionEvent,
     /// <summary>释放回调。</summary>
     Dispose,
-    /// <summary>只读群攻目标评估。</summary>
+    /// <summary>只读AoE目标评估。</summary>
     AoeTargeting,
-    /// <summary>自动群攻减伤决策。</summary>
+    /// <summary>自动AoE减伤决策。</summary>
     Mitigation
 }
 

@@ -68,7 +68,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             var alive = entity.IsDead == false && entity.CurrentHp != 0 && entity.IsTargetable == true;
             if (id == current)
             {
-                // 保留玩家选中的队友、友方或交互物，也不为它们推送群攻建议。
+                // 保留玩家选中的队友、友方或交互物，也不为它们推送AoE建议。
                 if (!hostile)
                     return null;
                 keepCurrent |= preserveCurrent && alive;
@@ -129,7 +129,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
                         break;
                     }
         }
-        // 硬目标继续按用户和副本的优先级排序；群攻建议只供对应技能指定目标。
+        // 硬目标继续按用户和副本的优先级排序；AoE建议只供对应技能指定目标。
         return !keepCurrent && bestIndex >= 0 && entities[bestIndex].ObjectId != current ? entities[bestIndex] : null;
     }
 

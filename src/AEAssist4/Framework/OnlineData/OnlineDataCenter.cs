@@ -28,7 +28,7 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
     private Task? _worker;
     private bool _disposed;
 
-    /// <summary>来自在线资源或其有效缓存的群攻动作 ID。尚无有效名单时为 null。</summary>
+    /// <summary>来自在线资源或其有效缓存的AoE动作 ID。尚无有效名单时为 null。</summary>
     public IReadOnlySet<uint>? AoeActions => _aoeActions.Current;
 
     /// <summary>来自在线资源或其有效缓存的坦克死刑动作 ID。尚无有效名单时为 null。</summary>

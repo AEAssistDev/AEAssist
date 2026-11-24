@@ -3,7 +3,7 @@ using AEAssist4.Config;
 
 namespace AEAssist4.CombatRoutine;
 
-// 从当前敌方读条选择最早的群攻，并跟踪该读条是否已经提交过减伤。
+// 从当前敌方读条选择最早的AoE，并跟踪该读条是否已经提交过减伤。
 internal sealed class EnemyAoeMitigation(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?> aoeActions)
 {
     private const long LeadMs = 3_000;

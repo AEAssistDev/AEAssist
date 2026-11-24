@@ -236,7 +236,7 @@ public sealed class RoutineHost : IRotationCallbackHost
     public int TargetFallbacks { get; private set; }
 
     /// <summary>
-    /// 规划形状为 <see cref="PlanTarget.Self"/> 的敌对动作提交次数（单目标直伤与群攻：事实表里没有
+    /// 规划形状为 <see cref="PlanTarget.Self"/> 的敌对动作提交次数（单目标直伤与AoE：事实表里没有
     /// <c>side=target</c> 状态，候选域只给一条自身目标的候选，落点就是当前目标）。它是设计，不是回退。
     /// </summary>
     public int SelfShapedHostileCasts { get; private set; }
@@ -498,7 +498,7 @@ public sealed class RoutineHost : IRotationCallbackHost
             return ActionTarget.CurrentTarget;
         }
 
-        // 规划形状本身就是 `Self`：事实表里没有 `side=target` 状态的动作（单目标直伤、群攻）
+        // 规划形状本身就是 `Self`：事实表里没有 `side=target` 状态的动作（单目标直伤、AoE）
         // 在候选域里只有一条自身目标的候选，落点本来就是当前目标。这不是回退，单独计。
         SelfShapedHostileCasts++;
         return ActionTarget.CurrentTarget;

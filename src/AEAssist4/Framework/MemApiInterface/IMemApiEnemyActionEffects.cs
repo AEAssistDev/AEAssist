@@ -1,6 +1,6 @@
 namespace AEAssist4.Framework.MemApi;
 
-/// <summary>供群攻采集使用的有界动作效果来源。</summary>
+/// <summary>供AoE采集使用的有界动作效果来源。</summary>
 public interface IMemApiEnemyActionEffects
 {
     /// <summary>是否复制动作效果；只有已验证的小队战斗帧才启用。</summary>

@@ -62,12 +62,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 
 | kind | 何时出现 | 回答什么 |
 |---|---|---|
-| `start` | 会话第一帧 | 版本、采样间隔、日志级别、机工群攻取证是否已打开（`mchAoe`）、`baseDir`（用来分辨真机/模拟器） |
+| `start` | 会话第一帧 | 版本、采样间隔、日志级别、机工AoE取证是否已打开（`mchAoe`）、`baseDir`（用来分辨真机/模拟器） |
 | `tick` | 每 `SampleIntervalMs`（默认 1000ms） | 玩家/目标/执行窗口/遭遇/量谱/实体计数的整帧快照 |
 | `cd` | 同上 | 所有「还在转」或「充能没满」的动作：`键:id:总时长:剩余:充能/上限:下一层:复唱组:射程:可用:解锁:转好:资源:读条` |
 | `use` | 每次 `TryUseAction` 之后立即记录 | 提交瞬间的原始读数：`unlocked/lvlOk/ready/offcd/res/cd/next/dur/chg/chgBefore/grp/cast/range/rangeCheck` + 目标几何 + `ok/fail` |
 | `blocked` | `ValidateLive` 拒掉一次提交 | 与 `use` 同一套读数 + `code`；回答"想动，是哪一条不让动" |
-| `mchAoe` | 机工士打开「详细日志」时，每次战斗内的战技提交或探针记录到的校验拒绝；也记观察到的自身扇形战技事件 | ACR 帧的群攻开关、硬目标、玩家位置和朝向、逐实体位置／碰撞箱／可选状态、自己的毒菌剩余，以及相关动作就绪状态。用于按同帧数据重算扇形及溅射覆盖 |
+| `mchAoe` | 机工士打开「详细日志」时，每次战斗内的战技提交或探针记录到的校验拒绝；也记观察到的自身扇形战技事件 | ACR 帧的AoE开关、硬目标、玩家位置和朝向、逐实体位置／碰撞箱／可选状态、自己的毒菌剩余，以及相关动作就绪状态。用于按同帧数据重算扇形及溅射覆盖 |
 | `accept` | 帧里出现动作事件 | 游戏自己认下的动作：`id/seq/at/lagMs/pending` + 当前窗口与量谱 |
 | `miss` | 提交后 3000ms 没有等到事件 | 动作没被游戏认出来（或根本没执行）。`pending` 与 `lagMs` 是判据 |
 | `lock` | 动画锁由非 0 回到 0 | 这一段的 `peak/spanMs` 与首尾 GCD，用来判"这一发有没有把 GCD 推后" |

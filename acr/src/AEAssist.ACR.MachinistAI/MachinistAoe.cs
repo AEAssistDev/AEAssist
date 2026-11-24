@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;
 
-/// <summary>按朝向当前目标的扇形统计群攻覆盖与自身毒菌状态，不保存借用帧。</summary>
+/// <summary>按朝向当前目标的扇形统计AoE覆盖与自身毒菌状态，不保存借用帧。</summary>
 internal static class MachinistAoe
 {
     public static bool PreferCrossbow(ICombatFrame frame, in EntitySnapshot target,

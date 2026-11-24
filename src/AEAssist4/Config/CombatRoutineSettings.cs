@@ -15,7 +15,7 @@ public sealed class CombatRoutineSettings
     public bool VerboseLog { get; set; }
     // 宿主插槽策略：允许常规决策占第三插（plan 里明确声明要第三插的步骤不受这个开关限制）。
     public bool AllowTripleWeave { get; set; }
-    // 副本里由宿主识别群攻读条，再向当前循环请求减伤能力技。
+    // 副本里由宿主识别AoE读条，再向当前循环请求减伤能力技。
     public bool AutoMitigation { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }

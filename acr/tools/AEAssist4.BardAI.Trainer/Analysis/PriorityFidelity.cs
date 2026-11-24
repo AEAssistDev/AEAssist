@@ -26,7 +26,7 @@ internal static class PriorityFidelity
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(world);
 
-        // 世界账按三键分桶：同一键可能有多行（群攻溅射），所以桶里存下标而不是计数。
+        // 世界账按三键分桶：同一键可能有多行（AoE溅射），所以桶里存下标而不是计数。
         var buckets = new Dictionary<(long AtMs, uint SourceId, bool IsDot), List<int>>(world.Count);
         for (var index = 0; index < world.Count; index++)
         {

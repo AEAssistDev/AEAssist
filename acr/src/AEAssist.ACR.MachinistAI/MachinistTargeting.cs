@@ -4,7 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;
 
-// 用同一份 GCD 策略只读预估各候选目标的群攻收益；评估期间不推进执行记忆。
+// 用同一份 GCD 策略只读预估各候选目标的AoE收益；评估期间不推进执行记忆。
 internal sealed class MachinistTargeting(MachinistPolicy policy)
 {
     private readonly PreviewFrame _preview = new();

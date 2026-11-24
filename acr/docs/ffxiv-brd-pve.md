@@ -55,7 +55,7 @@
 ### AoE 覆盖
 
 - Ladonsbite / Shadowbite 替代主要单体填充链；Rain of Death 与 Heartbreak 共用充能。
-- Apex/Blast 为线形范围攻击；PP、Resonant、Encore 等存在范围伤害。
+- Apex/Blast 为线形AoE；PP、Resonant、Encore 等存在范围伤害。
 - 当前官方部分条目写其他目标50%衰减；早期补丁笔记的衰减表述存在整理冲突，未作为已完全解决的版本差异。
 - 不据本文给出"多少目标一定换 AoE"的极限阈值，需要版本化 potency、命中目标数和 DoT 持续价值计算。
 

@@ -4,7 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;
 
-/// <summary>单体与群攻手写基线：按帧读取游戏连击，挑一发战技或能力技。</summary>
+/// <summary>单体与AoE手写基线：按帧读取游戏连击，挑一发战技或能力技。</summary>
 internal sealed class MachinistPolicy
 {
     private const long WildfireHeatReserveMs = 20_000;
@@ -380,7 +380,7 @@ internal sealed class MachinistPolicy
         if (!reassembled && coverage.NeedsBioblaster(forecastMs ?? 0) && Available(MachinistActions.Bioblaster))
             return MachinistActions.Bioblaster;
 
-        // 空气锚提供 20 电能并开启下一轮 40 秒复唱，群攻也排在填充之前。
+        // 空气锚提供 20 电能并开启下一轮 40 秒复唱，AoE也排在填充之前。
         if (Available(MachinistActions.Anchor)
             && FrameQuery.Action(frame, MachinistActions.Anchor.Key)?.ResolvedId == MachinistJobFacts.AirAnchor)
             return MachinistActions.Anchor;
@@ -388,7 +388,7 @@ internal sealed class MachinistPolicy
         var fillerPotency = coverage.Hits * (attack.Level >= MachinistJobFacts.ScattergunLevel
             ? MachinistJobFacts.ScattergunPotency : MachinistJobFacts.SpreadPotency);
         // 毒菌仍在跳时保留共享充能，避免钻头把下一轮毒菌的充能花掉。
-        // 已有整备时用其他工具或范围填充消耗，不借用毒菌的共享充能。
+        // 已有整备时用其他工具或AoE 填充消耗，不借用毒菌的共享充能。
         return !Unlocked(frame, MachinistActions.Bioblaster)
             && MachinistJobFacts.ToolPotency >= fillerPotency && Available(MachinistActions.Drill)
                 ? MachinistActions.Drill : null;

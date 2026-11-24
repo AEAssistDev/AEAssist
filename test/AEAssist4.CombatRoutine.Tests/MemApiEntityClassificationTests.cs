@@ -8,7 +8,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>走真机帧适配器，验证可选中的友方战斗 NPC 不占群攻目标数。</summary>
+/// <summary>走真机帧适配器，验证可选中的友方战斗 NPC 不占AoE目标数。</summary>
 public sealed class MemApiEntityClassificationTests
 {
     [Fact]

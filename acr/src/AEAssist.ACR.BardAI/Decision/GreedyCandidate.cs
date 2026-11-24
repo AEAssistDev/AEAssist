@@ -33,11 +33,11 @@ public readonly struct GreedyCandidate
     /// <summary>带目标的规划动作（<c>IsLegal</c> 与提交都用它）。</summary>
     public PlanAction Action { get; }
 
-    /// <summary>即时精确收益；群体技能已按 <see cref="Coverage"/> 放大。</summary>
+    /// <summary>即时精确收益；AoE 技能已按 <see cref="Coverage"/> 放大。</summary>
     public float Gain { get; }
 
     /// <summary>
-    /// 群体技能以这条候选的目标为圆心能打到几个（含目标自己）；单体动作与"没算过"都是 1。
+    /// AoE 技能以这条候选的目标为圆心能打到几个（含目标自己）；单体动作与"没算过"都是 1。
     /// 只用于诊断——收益里已经乘过它，选择层不再看。
     /// </summary>
     public int Coverage { get; }

@@ -11,15 +11,15 @@ ACR 是仓库和发布流程控制的同进程受信任内部 DLL，不是外部
 
 `CombatFrame`、其中的借用集合和 callback context 只在直接 callback 返回前有效。需要跨帧数据时只复制必要标量，不能保存 frame、memory、context、delegate 或宿主对象。
 
-### 可选的群攻选敌建议
+### 可选的AoE选敌建议
 
 用 `rotation.AoeTargeting((frame, context, targets) => decision)` 接入框架目标选择器。回调按借用的 `targets.Candidates` 比较主目标，`targets.Enemies` 是可计入伤害的敌人，`targets.ExcludedEnemies` 用于排除会碰到受保护或未进战敌人的范围。候选已通过通用检查与最高副本优先级过滤，包不得重新引入其他主目标。有效的 `AoeTargetingDecision` 通过 `ICombatFrame.AoeTargeting` 回传给循环，用于指定对应技能的主目标。硬目标独立按通用及副本排序选择。
 
 `AoeTargetingQuery.Score` 支持现有圆形、扇形、直线等 `IAoeShape`，并计入主次目标威力及可选的自身 DoT 续时增量；`IsBetter` 按收益、当前目标、用户优先级、实体 ID 稳定决胜。框架只在目标选择器开启、活动 ACR 正常运行的副本战斗中调用，活动序列期间不调用。回调只能读取设置与本帧数据，不提交动作、不推进循环记忆；必要的临时视图必须在出口清空借用引用。调用经过现有包会话的异常隔离与卸载清理。机工的 `MachinistTargeting` 是完整接入示例，用户行为见[目标选择器](target-selector.md)。
 
-### 自动群攻减伤
+### 自动AoE减伤
 
-用 `rotation.Mitigation((frame, context, request) => action)` 注册可选回调。框架在用户开启「自动群攻减伤」后，按在线数据中心的 [AoeActions.json](https://github.com/aeassist-acr/Resource/blob/main/AoeActions.json) 名单识别副本战斗中的敌方读条。名单在插件启动后后台刷新，成功后每 6 小时检查一次，失败每 15 分钟重试并继续用上一份有效数据。自动减伤需要有效在线名单或其缓存。`MitigationRequest` 提供施法者 `ObjectId`、敌方动作 ID 和预计命中时刻 `ImpactAtMs`，可用帧的 `SampledAtMs` 算出剩余时间。
+用 `rotation.Mitigation((frame, context, request) => action)` 注册可选回调。框架在用户开启「自动AoE减伤」后，按在线数据中心的 [AoeActions.json](https://github.com/aeassist-acr/Resource/blob/main/AoeActions.json) 名单识别副本战斗中的敌方读条。名单在插件启动后后台刷新，成功后每 6 小时检查一次，失败每 15 分钟重试并继续用上一份有效数据。自动减伤需要有效在线名单或其缓存。`MitigationRequest` 提供施法者 `ObjectId`、敌方动作 ID 和预计命中时刻 `ImpactAtMs`，可用帧的 `SampledAtMs` 算出剩余时间。
 
 回调可以返回 `new MitigationAction(key, ActionTarget.Self)` 指定团队减伤，或用 `ActionTarget.ForObjectId(request.CasterObjectId)` 指定敌方减伤。动作键必须是当前目录里已声明的 oGCD。若技能没转好、同类减伤已覆盖或目标不可用，返回 `null`。宿主可能在下一帧重新调用，回调只选择动作。提交沿用正常插槽、目标准入和实时校验。同一读条已成功提交时会去重。此机制独立于目标选择器和时间轴命令。
 
@@ -104,7 +104,7 @@ sequenceDiagram
 | 条件位集（受控/骑乘/剧情/过场） | 只发了"是否读图过渡"；`ConditionFlag` 的常用清单还没定，沉默/眩晕这类是状态不是条件，走状态表 |
 | 互动物件的种类（宝箱/采集点/事件物） | 只有敌对/小队/友好三分类 |
 | 仇恨 / enmity | 宿主当前也取不到 |
-| 地面 AOE 的落点、已放置的地面效果 | 没有来源 |
+| 地面 AoE 的落点、已放置的地面效果 | 没有来源 |
 
 ## 作者交互
 

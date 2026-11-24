@@ -12,7 +12,7 @@
 |---|---|
 | 只对满级 100 负责；动作表直接声明 100 级形态，不做低等级替换链 | `BardAiPackageEntry.GetRotations`（`MinLevel` / `MaxLevel`） |
 | 同一时刻最多两个 `focus` 目标；目标表最多声明 A / B 两个焦点位 | `BardState.FocusTargetA/B`、`BardState.FocusTargetCount` |
-| 超过两个可攻击目标时只做 AoE 命中，不单独给第三个目标上 DoT | `BardState.HostileCount` 与 `PlanEnemySlot.AoeCoverage` 放大群体技能 Gain（`GreedyCandidates.Collect`） |
+| 超过两个可攻击目标时只做 AoE 命中，不单独给第三个目标上 DoT | `BardState.HostileCount` 与 `PlanEnemySlot.AoeCoverage` 放大AoE 技能 Gain（`GreedyCandidates.Collect`） |
 | 允许战斗中死亡；死亡 / 复活按死前爆发相位恢复 | 实现是 `BardRecoveryController`；状态与读数见 [recovery.md](recovery.md) |
 | 队友是固定抽象：每 120 秒一个支援窗 `[5s, 25s)`，队伍爆发窗 `[5s, 30s)`；不读真实队友 buff | `BardObservation.PartyBuffCycleMs/StartMs/DurationMs`、`BardObservation.PartyBuffPhase` |
 | 不处理移动；会阻止输出的机制统一成「不可选中 / 锁行动 / 免疫」窗口 | `BardTimelineAdapter.From` |

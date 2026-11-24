@@ -17,7 +17,7 @@ using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>通过生产包加载、决策、提交与确认验收机工的单体、群攻循环和等级同步。</summary>
+/// <summary>通过生产包加载、决策、提交与确认验收机工的单体、AoE循环和等级同步。</summary>
 [Collection("CoreLogger Dalamud sink")]
 public sealed class MachinistCombatRunTests
 {

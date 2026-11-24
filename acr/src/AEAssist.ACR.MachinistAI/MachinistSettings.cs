@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;
 
-/// <summary>机工士面板控制爆发能力技、野火适用目标、自动群攻和召唤电能。</summary>
+/// <summary>机工士面板控制爆发能力技、野火适用目标、自动AoE和召唤电能。</summary>
 internal static class MachinistSettings
 {
     public const string Burst = "burst";
@@ -15,9 +15,9 @@ internal static class MachinistSettings
         Controls: [new(Burst, "ai.mch.burst", UiControlKind.Toggle, SettingValue.FromBool(true)) // 启用爆发
         {
             DescriptionKey = "ai.mch.burst_hint", // 暂缓野火、枪管加热和整备
-        }, new(Aoe, "ai.mch.aoe", UiControlKind.Toggle, SettingValue.FromBool(true)) // 启用群攻
+        }, new(Aoe, "ai.mch.aoe", UiControlKind.Toggle, SettingValue.FromBool(true)) // 启用AoE
         {
-            DescriptionKey = "ai.mch.aoe_hint", // 命中至少三个目标时自动使用群攻战技
+            DescriptionKey = "ai.mch.aoe_hint", // 命中至少三个目标时自动使用AoE 战技
         }, new(RobotBattery, "ai.mch.robot_battery", UiControlKind.Select, // 召唤电能
             SettingValue.FromOptionKey(AutomaticRobotBattery),
             Options:

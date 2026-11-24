@@ -3,7 +3,7 @@ using static AEAssist4.JobPack.Machinist.MachinistJobFacts;
 
 namespace AEAssist4.JobPack.Machinist;
 
-/// <summary>各同步等级的单体与群攻动作规格；野火和机械召唤只模拟状态、资源与时间。</summary>
+/// <summary>各同步等级的单体与AoE动作规格；野火和机械召唤只模拟状态、资源与时间。</summary>
 public static class MachinistActionSpecs
 {
     private static readonly uint[] ConsumeReassemble = [Reassembled];

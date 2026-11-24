@@ -49,6 +49,6 @@ public readonly record struct CombatFrame(
     // 刚被游戏以视线阻挡（562）拒绝过的目标；由宿主写，过期后自然失效。
     public ReadOnlyMemory<BlockedTarget> BlockedTargets { get; init; }
 
-    // 当前 ACR 的群攻建议，绑定技能键和实际主目标。
+    // 当前 ACR 的AoE建议，绑定技能键和实际主目标。
     public AoeTargetingDecision AoeTargeting { get; init; }
 }

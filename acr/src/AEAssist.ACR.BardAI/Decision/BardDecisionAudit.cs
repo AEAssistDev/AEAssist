@@ -34,7 +34,7 @@ public sealed class BardDecisionAudit
     private readonly int[] _rejected = new int[Slots * ReasonCount];
     private readonly int[] _rejectedByTag = new int[Slots * TagCount];
 
-    // 进域时见过的最大覆盖数：群攻动作"进了域但一次没选"时，这一列直接给出原因
+    // 进域时见过的最大覆盖数：AoE动作"进了域但一次没选"时，这一列直接给出原因
     // （覆盖数不到 2 就是按单体威力在跟填充比，永远输，而不是被谁拦住）。
     private readonly int[] _maxCoverage = new int[Slots];
 

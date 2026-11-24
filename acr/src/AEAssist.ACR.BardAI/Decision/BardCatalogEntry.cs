@@ -17,7 +17,7 @@ public readonly struct BardCatalogEntry
     /// <param name="actionId">机制侧动作 id。</param>
     /// <param name="spec">事实规格。</param>
     /// <param name="lane">车道。</param>
-    /// <param name="isAoe">是否群体技能。</param>
+    /// <param name="isAoe">是否AoE 技能。</param>
     /// <param name="requiresHostileTarget">是否必须选敌对目标。</param>
     public BardCatalogEntry(
         int actionId,
@@ -42,7 +42,7 @@ public readonly struct BardCatalogEntry
     /// <summary>车道。</summary>
     public PlanActionKind Lane { get; }
 
-    /// <summary>是否群体技能（覆盖数放大只对它生效）。</summary>
+    /// <summary>是否AoE 技能（覆盖数放大只对它生效）。</summary>
     public bool IsAoe { get; }
 
     /// <summary>是否必须选敌对目标（否则走自身目标）。</summary>

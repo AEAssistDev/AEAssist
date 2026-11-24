@@ -2,5 +2,5 @@
   "ai.whm.heal": "自动治疗与减伤",
   "ai.whm.esuna": "自动康复",
   "ai.whm.burst": "自动神速咏唱",
-  "ai.whm.aoe": "自动选择群攻填充"
+  "ai.whm.aoe": "自动选择AoE填充"
 }

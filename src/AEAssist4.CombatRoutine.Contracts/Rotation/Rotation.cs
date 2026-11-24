@@ -95,9 +95,9 @@ public sealed class Rotation
     public Rotation OnUpdate(LifecycleUpdateCallback callback) { SetOnce(ref _onUpdate, callback, nameof(OnUpdate)); return this; }
     /// <summary>设置执行事件回调。</summary>
     public Rotation Events(ExecutionEventCallback callback) { SetOnce(ref _events, callback, nameof(Events)); return this; }
-    /// <summary>声明只读群攻目标评估；宿主在副本战斗中按需调用，不支持时沿用通用优先级。</summary>
+    /// <summary>声明只读AoE目标评估；宿主在副本战斗中按需调用，不支持时沿用通用优先级。</summary>
     public Rotation AoeTargeting(AoeTargetingCallback callback) { SetOnce(ref _aoeTargeting, callback, nameof(AoeTargeting)); return this; }
-    /// <summary>声明自动群攻减伤回调；回调只选择动作，提交由宿主负责。</summary>
+    /// <summary>声明自动AoE减伤回调；回调只选择动作，提交由宿主负责。</summary>
     public Rotation Mitigation(MitigationCallback callback) { SetOnce(ref _mitigation, callback, nameof(Mitigation)); return this; }
     /// <summary>设置释放回调。</summary>
     public Rotation OnDispose(Action callback) { SetOnce(ref _dispose, callback, nameof(OnDispose)); return this; }

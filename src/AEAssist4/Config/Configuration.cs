@@ -16,7 +16,7 @@ public class Configuration : IPluginConfiguration
 
     public TargetSelectorSettings TargetSelector { get; set; } = new();
 
-    // 在线数据中心的本地群攻采集开关。
+    // 在线数据中心的本地AoE采集开关。
     public bool RecordEnemyAoes { get; set; }
 
     // 调试 RPC（回环 HTTP 取数端点）。**插件级**而不是 ACR 级的设置：它服务的是宿主自身

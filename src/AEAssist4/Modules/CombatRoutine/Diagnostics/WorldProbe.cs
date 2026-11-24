@@ -470,7 +470,7 @@ public sealed class WorldProbe : IWorldProbe
             WorldProbeLines.AppendGauge(builder, frame.JobGauge);
             Emit(builder);
 
-            // 动作事件也交给包：机工的群攻复盘行靠"手动施放没有决策帧"时的事件来补。
+            // 动作事件也交给包：机工的AoE复盘行靠"手动施放没有决策帧"时的事件来补。
             // 过滤条件在包内，宿主不认识任何具体动作 id。
             if (tracker is not null)
             {

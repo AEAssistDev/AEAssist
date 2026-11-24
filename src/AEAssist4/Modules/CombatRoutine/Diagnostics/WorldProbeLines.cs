@@ -137,7 +137,7 @@ public static class WorldProbeLines
         }
     }
 
-    /// <summary>位置类目标（地面 AOE）只报坐标：它没有对象实体，编一个 hitbox/距离只会误导。</summary>
+    /// <summary>位置类目标（地面 AoE）只报坐标：它没有对象实体，编一个 hitbox/距离只会误导。</summary>
     public static void AppendLocationTarget(StringBuilder builder, in ResolvedActionTarget target)
     {
         if (target.Kind != ResolvedActionTargetKind.Location)

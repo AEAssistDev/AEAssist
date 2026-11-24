@@ -91,7 +91,7 @@ internal static class WhiteMageDamage
         && TargetSelection.Admit(frame, target.ObjectId) == TargetAdmission.Admitted
         && FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > AttackRange;
 
-    // 群攻可用时，比较三次百合加一次苦难这一整组，避免为防溢出牺牲更高的群攻收益。
+    // AoE可用时，比较三次百合加一次苦难这一整组，避免为防溢出牺牲更高的AoE收益。
     private static bool ShouldSpendCappedLily(ICombatFrame frame, in EntitySnapshot target, byte level, float holyPotency, bool canHoly) =>
         !canHoly || ExpectedHitPotency(frame, target, WhiteMageActionTable.Resolve(Misery, level)) >= (LilyCap + 1) * holyPotency;
 

@@ -9,9 +9,9 @@ ProjectReference：Contracts、Core、ImGuiEx、HostTestKit、Simulator、Simula
 ## 目录（直属子目录）
 
 - `Assets/` — 夹具 JSON：`windurst-alexander-adds.json`（实际战斗的敌人状态、死亡变化与来源摘要）
-- `Authoring/` — 设置读取、帧查询、意图、resolver 命名、AOE 几何、热键输入
+- `Authoring/` — 设置读取、帧查询、意图、resolver 命名、AoE 几何、热键输入
 - `Contracts/` — 契约帧数据与声明面冻结校验、应对轴解析、包注册表、21 职业量谱映射、目标选择
-- `Hosting/` — 线程、每帧管线、时间轴解释器、目标准入与选靶、在线数据与敌人 AOE 记录
+- `Hosting/` — 线程、每帧管线、时间轴解释器、目标准入与选靶、在线数据与敌人 AoE 记录
 - `Scheduling/` — 决策管线、窗口、时间来源、暂停线性化、优先请求
 - `Ui/` — `RotationUi*` / `Hotkey*` / `Overlay*` / `CustomUiTab*` / `ImGuiEx*`
 

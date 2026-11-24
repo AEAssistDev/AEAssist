@@ -6,7 +6,7 @@ Core 不实现 `IDalamudPlugin`。宿主与 Core 之间的契约面只有 `IDala
 
 - `App` — 全局静态门面：`Resolve<T>()` / `GetServices<T>()` / `Loc()`，缓存 `IServiceProvider`、`BaseDirectory`、`LogDirectory`，持有 Core 唯一的 `IFramework.Update` 订阅点。
 - `CoreEntry` — 两个 `Initialize`：Loader 反射路径收 Dalamud 服务后自建 `DalamudServiceHost`，Simulator 路径收 `IServiceCollection` + overrides；构造里注册模块、注册窗口、挂 `App.Shutdown`、把主窗口 `IsOpen` 置真。
-- `IDalamudHost` — 宿主服务袋，包含群攻采集需要的 `IGameInteropProvider`。
+- `IDalamudHost` — 宿主服务袋，包含AoE采集需要的 `IGameInteropProvider`。
 - `DalamudServiceHost` — `UiBuilder` 由 `IDalamudPluginInterface` 派生，不单独传。
 - `AssemblyInfo.cs` — 只有程序集 InternalsVisibleTo 属性，无顶层类型。
 
@@ -18,7 +18,7 @@ Core 不实现 `IDalamudPlugin`。宿主与 Core 之间的契约面只有 `IDala
 - `Framework/` — 机制层 `AEAssist4.Framework.*`：DI、MemApi、生命周期、窗口、日志、i18n 引擎、诊断。见 `Framework/AGENTS.md` 与 `Framework/MemApi/AGENTS.md`。
 - `Modules/` — 业务模块，目录不参与命名空间：`CombatRoutine/`（ACR 宿主编排，见 `Modules/CombatRoutine/AGENTS.md`）、`Home/`（`HomeModule` + `AuthState`：`Unverified` 画输入框、`Verified` 画通过提示；判据是 `HomeModule.cs` 里的字面量 `"123456"`，对上才写 `Configuration.AuthKey` 并 `Save`）。
   - `TargetSelector/` — 独立的目标选择页、框架目标切换服务、通用排序、副本规则接口与温达斯亚历山大的绝对防御规则，见 [目标选择器](../../docs/target-selector.md)。
-  - `OnlineData/` — 在线数据中心页面，展示同步状态、数据来源与可搜索的群攻技能名单。
+  - `OnlineData/` — 在线数据中心页面，展示同步状态、数据来源与可搜索的AoE 技能名单。
 - `Resources/` — 构建资源（技能图、图标框等），由 csproj `Content` 拷到输出目录。
 
 ## 组合与注册

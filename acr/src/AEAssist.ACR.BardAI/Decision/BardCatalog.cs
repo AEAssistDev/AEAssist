@@ -38,7 +38,7 @@ public static class BardCatalog
         return (definition.Tags & BardActionTag.Gcd) != 0 ? PlanActionKind.Gcd : PlanActionKind.Ogcd;
     }
 
-    /// <summary>这一发是不是群体技能（目录标签这一静态事实）。</summary>
+    /// <summary>这一发是不是AoE 技能（目录标签这一静态事实）。</summary>
     /// <param name="catalog">目录动作。</param>
     public static bool IsAoe(BardAction catalog) => (BardActions.Of(catalog).Tags & BardActionTag.Aoe) != 0;
 

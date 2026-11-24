@@ -6,9 +6,9 @@
 | --- | --- |
 | 职业事实 | `WhiteMageActionTable` 声明等级动作、射程、威力、持续伤害和状态；`WhiteMageGaugeModel` 维护百合与血百合 |
 | 输出与时机 | `WhiteMageDamage` 维持自身 DoT，按威力和实际覆盖比较神圣、苦难之心、闪飒与单体填充；神速咏唱和 DoT 的时间常量集中在该类 |
-| 治疗与减伤 | `WhiteMageHealing` 根据血量、治疗能力技窗口、队员位置和覆盖选招。宿主识别到群攻读条时，根据预计命中时间选择全大赦或节制 |
+| 治疗与减伤 | `WhiteMageHealing` 根据血量、治疗能力技窗口、队员位置和覆盖选招。宿主识别到AoE读条时，根据预计命中时间选择全大赦或节制 |
 | 驱散 | `WhiteMageCleanse` 用康复驱散射程内队员的减益 |
-| 玩家意图 | `WhiteMageSettings` 提供治疗与减伤、康复、神速咏唱和群攻填充开关 |
+| 玩家意图 | `WhiteMageSettings` 提供治疗与减伤、康复、神速咏唱和AoE填充开关 |
 | 调度 | 宿主负责 GCD、插槽、时间轴控制和提交前目标验证。复活和读条许可在框架的「技能」页设置 |
 
 百合时间轴字段为 `lily`、`bloodLily`、`lilyRemainingMs`。满百合时剩余时间读数为 0。真机探针在层数改变或新充能开始时记录同一组值。
@@ -21,4 +21,4 @@ dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
 dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64 --filter FullyQualifiedName~WhiteMageCombatRunTests
 ```
 
-离线场景经包加载、生产调度和模拟动作提交覆盖等级同步、治疗与驱散、复活、圆形群攻、闪飒层数和百合。模拟治疗场景从显式血线输入做选招验证，治疗量、护盾吸收和副本轴治疗规划仍待与真机对账。基线采用固定策略，白魔的 FFLogs 参考集、留出集与训练门槛尚未建立。
+离线场景经包加载、生产调度和模拟动作提交覆盖等级同步、治疗与驱散、复活、圆形AoE、闪飒层数和百合。模拟治疗场景从显式血线输入做选招验证，治疗量、护盾吸收和副本轴治疗规划仍待与真机对账。基线采用固定策略，白魔的 FFLogs 参考集、留出集与训练门槛尚未建立。

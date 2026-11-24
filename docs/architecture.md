@@ -63,7 +63,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 
 - **顶层**：`App`（静态门面与唯一的每帧入口）、`CoreEntry`（两个 `Initialize` 重载的汇聚点）、`IDalamudHost` / `DalamudServiceHost`（宿主传入的 Dalamud 服务袋）、`Resources/`（随包资源）。
 - **`Config/`**：`Configuration` 与它的 `CombatRoutine` 段、`UpdatePriorities`、i18n 文案（`loc/`）。
-- **`Framework/`**：引擎层，14 个子目录——`Async/`、`Di/`、`Diagnostics/`、`Extension/`、`JobPack/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`OnlineData/`、`Services/`、`Windows/`。`JobPack/` 只有 `JobPackCatalog`：目录 → 职业包 → 注册表；`OnlineData/` 是后台在线资源中心，统一下载并缓存群攻名单、死刑名单、无敌/不可读条状态四份表。
+- **`Framework/`**：引擎层，14 个子目录——`Async/`、`Di/`、`Diagnostics/`、`Extension/`、`JobPack/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`OnlineData/`、`Services/`、`Windows/`。`JobPack/` 只有 `JobPackCatalog`：目录 → 职业包 → 注册表；`OnlineData/` 是后台在线资源中心，统一下载并缓存AoE名单、死刑名单、无敌/不可读条状态四份表。
 - **`Modules/`**：业务模块（`Home/`、`CombatRoutine/`、`TargetSelector/`）。目录不参与命名空间。
 - **Framework 不依赖模块命名空间**：Framework 的代码不 `using` 模块命名空间，模块只经 `IModule` 契约接入。
 
@@ -85,7 +85,7 @@ ACR 侧自己的架构图在 ACR 半边（`acr-architecture.mmd` / `.svg`），�
 | `AddGeneratedServices` | `ServiceRegistrationGenerator` | 每个 `[Service]` 类；实现 `IFrameworkUpdate` 的另补 `TryAddEnumerable(IFrameworkUpdate, 实现类)` |
 | `AddGeneratedModules` | `ModuleStartupGenerator` | `[Module]` 标记的 `IModule` / `IModuleStartup` |
 
-`IDalamudHost` 的 `UiBuilder` 由 `PluginInterface` 派生，其余服务按 `CoreBridge.EntrySignature` 的顺序传给 `DalamudServiceHost`。`IGameInteropProvider` 供启用群攻记录时监听原生动作效果。
+`IDalamudHost` 的 `UiBuilder` 由 `PluginInterface` 派生，其余服务按 `CoreBridge.EntrySignature` 的顺序传给 `DalamudServiceHost`。`IGameInteropProvider` 供启用AoE记录时监听原生动作效果。
 
 手工注册只有三条：`Build` 里的 `services.AddSingleton(host)`、`ICombatRoutineService` 到已注册单例的映射，以及从宿主反序列化的 `Configuration`。每帧服务的 `IFrameworkUpdate` 映射由生成器补。
 

@@ -66,7 +66,7 @@ public sealed record ScenarioReplicaReading(
     // 路由修好之前两者恒为 0：DoT 全打在主 boss 身上，小怪身上的 DoT 永远补不上。
     int PolicyAddDotActions = 0,
     int PolicyAddDotDamage = 0,
-    // 规划形状为 Self 的敌对动作提交次数（单目标直伤/群攻）：落点就是当前目标，不是丢目标。
+    // 规划形状为 Self 的敌对动作提交次数（单目标直伤/AoE）：落点就是当前目标，不是丢目标。
     // 与 TargetFallbacks 分开，避免"设计如此"把真正的路由回退淹没掉。
     int SelfShapedHostileCasts = 0,
     // 本副本决策序列的哈希（FNV-1a over 每发的「时刻 + 游戏动作 id」，按提交顺序）。
@@ -198,7 +198,7 @@ public sealed record ScenarioSetSummary(
     double PolicyPotency = 0d,
     double ReferencePer120s = 0d,
     double PolicyPer120s = 0d,
-    // 规划形状为 Self 的敌对动作提交次数（单目标直伤/群攻）：落点恒为当前目标，与 TargetFallbacks 分开计。
+    // 规划形状为 Self 的敌对动作提交次数（单目标直伤/AoE）：落点恒为当前目标，与 TargetFallbacks 分开计。
     int SelfShapedHostileCasts = 0,
     // 逐目录动作的决策面审计：进候选几次、进域几次、被选中几次（策略/强制分开），以及被谁挡住。
     IReadOnlyList<ScenarioCandidateRow>? CandidateTable = null,
@@ -249,7 +249,7 @@ public sealed record ScenarioCandidateRow(
     int Forced,
     // 挡住它的原因与来源族，紧凑文本（"Mechanics=120, HardFilter[PlayerBannedAction]=3"）；空 = 没被挡过。
     string Blocked,
-    // 进域时见过的最大覆盖数：群攻动作零次选中时，这一列是"覆盖数不够"或"排序输了"的分界线。
+    // 进域时见过的最大覆盖数：AoE动作零次选中时，这一列是"覆盖数不够"或"排序输了"的分界线。
     int MaxCoverage = 1,
     // 收益读不出来（`NaN`）但因为是安全层点名的那一发而仍然进域的次数（Gain 记 0，见
     // `GreedyCandidates.Emit`）。非零说明安全层这一轮真的踩到过未知读数——正是"不再静默少一发"的证据。

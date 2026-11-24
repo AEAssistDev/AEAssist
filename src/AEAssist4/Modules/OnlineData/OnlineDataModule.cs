@@ -56,7 +56,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
 
     private void DrawActions()
     {
-        var aoeLabel = App.Loc("online_data.aoe_actions"); // 群攻技能
+        var aoeLabel = App.Loc("online_data.aoe_actions"); // AoE 技能
         var tankLabel = App.Loc("online_data.tank_death_sentence"); // 坦克死刑
         _showTankActions = DrawSourcePicker("##OnlineActionSource", aoeLabel, tankLabel, _showTankActions);
 
@@ -112,7 +112,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
 
     private void DrawRecordings()
     {
-        ConfigCheckbox.Draw(App.Loc("online_data.record_enemy_aoes"), configuration.RecordEnemyAoes, enabled => // 记录敌方群攻
+        ConfigCheckbox.Draw(App.Loc("online_data.record_enemy_aoes"), configuration.RecordEnemyAoes, enabled => // 记录敌方AoE
         {
             configuration.RecordEnemyAoes = enabled;
             configuration.Save(pluginInterface);
@@ -120,7 +120,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         UiTooltip.ForLast(App.Loc("online_data.record_hint")); // 记录至少四人小队全员受伤的未收录敌方读条。记录仅保存在本地。
         if (recorder.CaptureFailure is { } failure)
         {
-            StatusBadge.Error(App.Loc("online_data.record_unavailable")); // 群攻记录不可用
+            StatusBadge.Error(App.Loc("online_data.record_unavailable")); // AoE记录不可用
             UiTooltip.ForLast(failure);
         }
 

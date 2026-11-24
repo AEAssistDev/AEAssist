@@ -8,7 +8,7 @@
 - `Callback/` — `Contexts.cs`：callback 期上下文 `ICallbackContext` / `IResolverContext` / `INamedCommandContext` / `ICustomUiTabContext`，以及 `ICustomUiTab`、`INamedValueSink`、`ResolverCallback`。
 - `CombatFrame/` — 一帧的纯值：`CombatFrame`、`ICombatFrame`、`FrameQuery`、`FrameIndex`、`Availability`、`ActionState`、`ExecutionHistory`、`PriorityRequest`、`Events`、`Encounter`、`HeaderAndSnapshots`、`TargetMemory`。
 - `CombatFrame/JobGauge/` — 量谱：`JobGaugeKind`（22 个战斗职业，含青魔）、`JobGaugePayload`、21 个 `XxxGauge` 类型（一职业一文件一类型）。
-- `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`、`RotationPlanValues`、`IntentBuild`；`AoeTargeting.cs` 提供群攻候选、借用上下文、威力模型、决策与可选回调。
+- `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`、`RotationPlanValues`、`IntentBuild`；`AoeTargeting.cs` 提供AoE候选、借用上下文、威力模型、决策与可选回调。
 - `Plan/` — `Plans.cs`：`PlanDefinition` 与步骤/激活策略纯值。
 - `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`、`AoeTargetingQuery`（预过滤目标的衰减与持续伤害增量评分）。角度一律用游戏约定：朝向 `f` 对应 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
 - `Hosting/` — `ICombatRoutineHostAbilities` 能力门面：`Services`（`ICombatRoutineHostServices.Get<T>()`，未注册或类型身份不一致返回 null）、`Commands`、`Ipc`、`Chat`、`Log`；委托 `ChatCommandHandler`、`IpcMessageHandler`。

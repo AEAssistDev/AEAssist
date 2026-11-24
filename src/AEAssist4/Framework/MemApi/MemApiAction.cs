@@ -400,7 +400,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var row = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>()?.GetRow(spellId);
         if (row == null)
             return ActionRangeCheck.TargetUnresolved;
-        // 地面 AOE 类动作没有可判定的目标，游戏也只要求能放下。
+        // 地面 AoE 类动作没有可判定的目标，游戏也只要求能放下。
         if (row.Value.TargetArea)
             return ActionRangeCheck.Ok;
 

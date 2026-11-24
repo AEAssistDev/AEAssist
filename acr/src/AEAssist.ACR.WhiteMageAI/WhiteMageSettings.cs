@@ -16,7 +16,7 @@ internal static class WhiteMageSettings
             new(Heal, "ai.whm.heal", UiControlKind.Toggle, SettingValue.FromBool(true)), // 自动治疗与减伤
             new(Esuna, "ai.whm.esuna", UiControlKind.Toggle, SettingValue.FromBool(true)), // 自动康复
             new(Burst, "ai.whm.burst", UiControlKind.Toggle, SettingValue.FromBool(true)), // 自动神速咏唱
-            new(Aoe, "ai.whm.aoe", UiControlKind.Toggle, SettingValue.FromBool(true)) // 自动选择群攻填充
+            new(Aoe, "ai.whm.aoe", UiControlKind.Toggle, SettingValue.FromBool(true)) // 自动选择AoE填充
         ],
         Settings: [],
         Hotkeys: [],

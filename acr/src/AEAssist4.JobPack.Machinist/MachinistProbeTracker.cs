@@ -5,7 +5,7 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.JobPack.Machinist;
 
-// 机工 WORLD 探针：群攻复盘行（`mchAoe`）在这里生成。
+// 机工 WORLD 探针：AoE复盘行（`mchAoe`）在这里生成。
 //
 // 为什么是"行"而不是"帧"：这一行只在提交/事件触发时出现，不需要跨帧比较；tracker 实例只是宿主
 // 每探针创建一次并长期持有的句柄，包类型本身仍无状态。
@@ -64,7 +64,7 @@ public sealed class MachinistProbeTracker : IJobProbeTracker
         sink.Append("mchAoe", _builder.ToString());
     }
 
-    /// <summary>群攻复盘用同一帧的全实体表。连被过滤或判不了几何的实体也记下来，才能区分没有目标和计数漏掉。</summary>
+    /// <summary>AoE复盘用同一帧的全实体表。连被过滤或判不了几何的实体也记下来，才能区分没有目标和计数漏掉。</summary>
     private static void AppendFrame(StringBuilder builder, in CombatFrame frame)
     {
         JobProbeLines.Field(builder, "session", frame.Header.RuntimeSessionId);

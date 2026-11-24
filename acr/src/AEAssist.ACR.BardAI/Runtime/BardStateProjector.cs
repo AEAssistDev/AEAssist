@@ -867,7 +867,7 @@ public sealed class BardStateProjector
 
     /// <summary>
     /// **贪心 AoE 覆盖数**：以 <paramref name="center"/> 为圆心、<paramref name="radiusYalms"/> 为半径，
-    /// 数一发群体技能能打到几个敌对单位（含中心自己）。
+    /// 数一发AoE 技能能打到几个敌对单位（含中心自己）。
     ///
     /// <para>
     /// 关系判据按 AoE 技能的目标选择逻辑算：以候选中心为圆心数覆盖到的敌对单位
@@ -909,7 +909,7 @@ public sealed class BardStateProjector
     }
 
     /// <summary>
-    /// 群体技能的覆盖半径（雅尔姆）。诗人 AoE 的公共口径，见 <see cref="GreedyCoverage"/>。
+    /// AoE 技能的覆盖半径（雅尔姆）。诗人 AoE 的公共口径，见 <see cref="GreedyCoverage"/>。
     /// </summary>
     public const float DefaultAoeCoverageRadiusYalms = 5f;
 

@@ -3,7 +3,7 @@
   "ai.mch.burst_hint": "关闭后暂缓野火、枪管加热和整备，继续使用工具技、超荷和后式自走人偶。",
   "ai.mch.wildfire_boss_only": "野火仅用于 Boss",
   "ai.mch.wildfire_boss_only_hint": "仅在当前目标被识别为 Boss 时自动使用野火。训练假人也视为 Boss。",
-  "ai.mch.aoe": "启用群攻",
+  "ai.mch.aoe": "启用AoE",
   "ai.mch.aoe_hint": "朝向当前目标的扇形内能命中至少三个敌人时，自动使用散射／霰弹枪、自动弩与毒菌冲击。",
   "ai.mch.robot_battery": "召唤电能",
   "ai.mch.robot_battery_hint": "选择固定档位后，达到设定电能才召唤车式浮空炮塔或后式自走人偶。自动模式可在爆发或即将溢出时提前召唤。",

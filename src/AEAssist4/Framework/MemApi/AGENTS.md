@@ -8,7 +8,7 @@
 
 `MemApiClient`（职业、死亡）、`MemApiData`（爆发药清单）、`MemApiTextures` / `MemApiTexture`（取图入口 / 纹理）、`MemApiAction`（冷却/GCD/充能/连击/读条/射程/速度）、`MemApiAura`（战斗/读图/被占用）、`MemApiTarget`（护盾、身位）、`MemApiCombat`（移动/职能/Boss）、`MemApiDuty`（副本/天气/PvP）、`MemApiIcon`、`MemApiCountdown`、`MemApiJobGauge`（20 职业量谱；唯一做枚举镜像与摊平）、`MemApiCombatFrameSnapshotSource`（帧快照）、`MemApiTargetFacts`（`ITargetFacts` 线上实现）、`RecastAdvanceDetector`、`JobGaugeMapping`、`RecastGroupBaseline`、`RecastGroupSnapshot`。
 
-- `MemApiEnemyActionEffects` 经 `IMemApiEnemyActionEffects` 提供群攻采集的有界结算队列；`ActionEffectCaptureMemory` 检查原生入口可执行并有界复制动作效果结构，采集状态由宿主战斗帧控制，关闭记录或卸载时释放原生监听。
+- `MemApiEnemyActionEffects` 经 `IMemApiEnemyActionEffects` 提供AoE采集的有界结算队列；`ActionEffectCaptureMemory` 检查原生入口可执行并有界复制动作效果结构，采集状态由宿主战斗帧控制，关闭记录或卸载时释放原生监听。
 
 只有 `MemApiAction` 实现 `IFrameworkUpdate`（优先级 3）：`AnimationLock`、技能/咏唱速度、暴击/直击/信念最多落后一帧；属性读 `UIState.Instance()->PlayerState.Attributes`（`PlayerAttribute`：CriticalHit 27 / DirectHitRate 22 / Determination 44 / SkillSpeed 45 / SpellSpeed 46），与 `ActionManager` 分开判空。`MemApiDuty` 的 `IPartyList` 只为判人数，`Length` 不含自己。
 

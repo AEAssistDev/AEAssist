@@ -2,7 +2,7 @@
 
 > 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
 
-> 目标事实与时间轴类型的消费者是 L1：给每个已用敌人各生成一条候选，按 `PlanEnemySlot.AoeCoverage` 放大群体技能；恢复期补 DoT 归 `BardRecoveryController`。
+> 目标事实与时间轴类型的消费者是 L1：给每个已用敌人各生成一条候选，按 `PlanEnemySlot.AoeCoverage` 放大AoE 技能；恢复期补 DoT 归 `BardRecoveryController`。
 
 # 目标模型
 
@@ -28,7 +28,7 @@
 # 两个焦点与目标上限
 
 - 上限是 2：两个焦点对称，都只是给另一方续 DoT，不建主 / 副切换规则；切走不会让旧目标身上的 DoT 停跳，所以没有切换代价（`GreedyCandidates.Collect` 对每个已用敌人各生成一条候选、L1 按 Gain 选）。
-- 超过两个可攻击目标时，多出来的只做 AoE 命中，不单独上 DoT（`PlanEnemySlot.AoeCoverage` 只放大群体技能的 Gain，`GreedyCandidates.Collect` 的 `coverage` 乘子）。
+- 超过两个可攻击目标时，多出来的只做 AoE 命中，不单独上 DoT（`PlanEnemySlot.AoeCoverage` 只放大AoE 技能的 Gain，`GreedyCandidates.Collect` 的 `coverage` 乘子）。
 - 双焦点各自的 DoT 候选都在候选域里，由 L1 的 Gain 比较决定这一发续谁的；没有单独的短视界仲裁步骤。
 - 当前目标缺任一条 DoT 或快到期时，它的 DoT 候选 Gain 更高（`BardExpectedGain.DotDelta` 里"新增有效跳数"更多），自然胜出；没有单独的 8 000 ms 门槛。
 - 目标写进 `PlanAction.Target`（`PlanTarget.EnemyOf`），提交时再反解成宿主 `ActionTarget`（`BardResolver.HostileTarget`）。

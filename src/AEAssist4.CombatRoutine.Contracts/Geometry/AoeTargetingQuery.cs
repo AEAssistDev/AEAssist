@@ -1,9 +1,9 @@
 namespace AEAssist4.CombatRoutine.Contracts;
 
-/// <summary>用预先过滤的实体计算一发群攻的威力，不重新遍历游戏对象或排序。</summary>
+/// <summary>用预先过滤的实体计算一发AoE的威力，不重新遍历游戏对象或排序。</summary>
 public static class AoeTargetingQuery
 {
-    /// <summary>计算一发群攻的收益；命中副本排除的敌人、主目标不在范围内或不足两个目标时不产生建议。</summary>
+    /// <summary>计算一发AoE的收益；命中副本排除的敌人、主目标不在范围内或不足两个目标时不产生建议。</summary>
     public static AoeTargetingDecision Score<TFrame, TShape>(in TFrame frame, in AoeTargetingContext targets,
         in AoeTargetCandidate primary, ActionCatalogKey actionKey, in TShape shape, in AoeTargetDamage damage)
         where TFrame : ICombatFrame where TShape : struct, IAoeShape

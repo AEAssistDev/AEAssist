@@ -111,6 +111,6 @@ SwitchStockDelta = −PitchPerfectPotency(repertoire) + MuseGrantPotency(beforeS
 | 直伤不含信念 / 暴击 / 直击的等级曲线，只乘期望修正 | `BardRateModifiers.ExpectedFactorAt` |
 | 九天连箭的 +1 诗心不建模；诗心只从 DoT 跳来 | `BardMechanics.GrantRepertoire` |
 | 军神的诗心 GCD 加速不建模（执行层只认宿主给的 GCD 剩余） | `BardResolver` |
-| 群体技能按"以该目标为圆心、半径 5 雅尔姆里能打到几个"放大，不逐个结算 | `BardStateProjector.GreedyCoverage`、`GreedyCandidates.Collect` |
+| AoE 技能按"以该目标为圆心、半径 5 雅尔姆里能打到几个"放大，不逐个结算 | `BardStateProjector.GreedyCoverage`、`GreedyCandidates.Collect` |
 | 五个防御动作的即时收益恒 0，因此事实上不出手 | `BardExpectedGain.Of` |
 | DoT 跳相位固定为 `k × 3 000 ms`，不随世界变化 | `BardRewardModel.TickPhaseMs` |

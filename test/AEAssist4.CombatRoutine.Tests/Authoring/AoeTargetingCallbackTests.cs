@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 验证群攻回调经包会话隔离异常、停止派发及卸载时移除委托根。
+// 验证AoE回调经包会话隔离异常、停止派发及卸载时移除委托根。
 public sealed class AoeTargetingCallbackTests
 {
     [Theory]

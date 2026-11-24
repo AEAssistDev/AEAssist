@@ -26,7 +26,7 @@ internal sealed class TargetSelectorService(
     private ulong? _observedTarget;
     private long _nextEvaluationAtMs;
     private long _preserveCurrentUntilMs;
-    // 群攻提供者是否在场。它在启用/暂停/停止/计划切换时会变，而"没有提供者"的那一帧
+    // AoE提供者是否在场。它在启用/暂停/停止/计划切换时会变，而"没有提供者"的那一帧
     // 仍然是一次评估——会把 `_nextEvaluationAtMs` 往后推 150ms。提供者刚上线的那一帧
     // 若被这段间隔压掉，首发 GCD 就用旧目标出手（机工 2870/2866 用例）。
     private (bool Available, long Epoch) _aoeProvider;
@@ -93,9 +93,9 @@ internal sealed class TargetSelectorService(
         if (settings.KeepCurrentTarget && current is > 0 && !canScoreAoe)
             return false;
 
-        // 某个覆盖范围内的单位开始或结束无敌时，上一发的群攻评分也随之失效。
+        // 某个覆盖范围内的单位开始或结束无敌时，上一发的AoE评分也随之失效。
         var invincibilityChanged = RefreshInvincibleTargets(frame);
-        // 副本状态变化可能在节流期内使上一帧的群攻主目标失效。
+        // 副本状态变化可能在节流期内使上一帧的AoE主目标失效。
         if (!invincibilityChanged && now < _nextEvaluationAtMs
             && (!_aoeDecision.IsValid || _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
         {

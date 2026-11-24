@@ -57,7 +57,7 @@
 | 起手这一瓶药喝不喝 | 玩家意图 | `BardOpenerGate.AllowsPotion`；拍数来自设置项 `opener` |
 | 外部时间轴窗禁爆发 | 环境事实 | `PlannerState.BurstWindowKnown && !InBurstWindow`，在候选域里拦掉 |
 | 歌轴覆盖时的换歌 | 排班（软裁剪） | `BardScheduler.CollectBlockedSongSwitches` → ledger；关掉裁剪档即回到"合法就先看收益" |
-| 群体技能按覆盖数放大 | 环境事实 | `PlanEnemySlot.AoeCoverage` → `GreedyCandidates.Collect` 的 `coverage` 乘子 |
+| AoE 技能按覆盖数放大 | 环境事实 | `PlanEnemySlot.AoeCoverage` → `GreedyCandidates.Collect` 的 `coverage` 乘子 |
 | 每 GCD 周期至多 2 发 oGCD | 协议 | `BardResolver` 的 `MaxWeavesPerCycle` 与本周期 `RemainingWeaveCapacity` 取小 |
 | 倒计时窗口内才发预拉 | 协议 | `ExecutionWindow.PrePullOpenMs` → `IntentBuild.Gcd/Ogcd(prePull: true)` |
 

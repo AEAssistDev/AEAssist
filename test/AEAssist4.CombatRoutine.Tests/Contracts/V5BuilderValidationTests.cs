@@ -4,7 +4,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// builder 的注册约束：AOE 目标回调只许注册一次，plan 与热键绑定在 `Freeze` 时校验。
+// builder 的注册约束：AoE 目标回调只许注册一次，plan 与热键绑定在 `Freeze` 时校验。
 public sealed class V5BuilderValidationTests
 {
     [Fact]
