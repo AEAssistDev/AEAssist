@@ -64,7 +64,7 @@ internal sealed record InventoryReportRow(
 /// <summary>把档位翻成报告里的稳定标签（英文、kebab-case）。</summary>
 internal static class InventoryKindLabel
 {
-    /// <summary>档位标签：full / regen-capped / headroom / not-applicable / observed-only / time-unbounded。</summary>
+    /// <summary>档位标签：full / regen-capped / headroom / not-applicable / observed-only / time-unbounded / unobserved。</summary>
     public static string Of(InventoryRowKind kind) => kind switch
     {
         InventoryRowKind.Full => "full",
@@ -73,6 +73,7 @@ internal static class InventoryKindLabel
         InventoryRowKind.NotApplicable => "not-applicable",
         InventoryRowKind.ObservedOnly => "observed-only",
         InventoryRowKind.TimeUnbounded => "time-unbounded",
+        InventoryRowKind.Unobserved => "unobserved",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown row kind."),
     };
 }

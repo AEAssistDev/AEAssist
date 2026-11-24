@@ -28,8 +28,19 @@ internal readonly record struct InventorySample(
     // 烈毒咬箭剩余（毫秒；0 = 没有）。
     long CausticRemainingMs,
     // 狂风蚀箭剩余（毫秒；0 = 没有）。
-    long StormRemainingMs)
+    long StormRemainingMs,
+    // 哪些槽位这次真的读到了。0 表示"全部已知"——两条场景跑道一直是全知的，
+    // 加这个位掩码只为让日志跑道能说"这一格我没有读数"。未知不能写成 0：
+    // 0 是"窗头池子空着"的可咎责事实，未知是"没看见"，两者判断相反。
+    byte KnownMask = 0)
 {
+    /// <summary>
+    /// 这一格的读数是否可当真。掩码为 0（场景跑道 / default）时全部可当真；
+    /// 否则只认置位的槽位——其余槽位里的值只是占位，不是观测。
+    /// </summary>
+    public bool IsKnown(InventorySlot slot) =>
+        KnownMask == 0 || (KnownMask & (1 << (int)slot)) != 0;
+
     /// <summary>按槽位取这一行的库存量；未知槽位当场抛（不静默返回 0）。</summary>
     public long ValueOf(InventorySlot slot) => slot switch
     {

@@ -69,6 +69,7 @@ internal static class GapsCommand
         var copies = DefaultCopies;
         var stepMs = DefaultStepMs;
         string? outputPath = null;
+        string? fromLogPath = null;
         var allowResearch = false;
 
         try
@@ -106,6 +107,13 @@ internal static class GapsCommand
                     continue;
                 }
 
+                // 日志模式：只读这一份产物，不跑场景（下面的 Configure/Load 都不会被执行到）。
+                if (TryTakeValue(args, ref index, InventoryLogCommand.OptionName, out var fromLogValue))
+                {
+                    fromLogPath = fromLogValue;
+                    continue;
+                }
+
                 throw new ArgumentException($"Unknown argument '{arg}'.");
             }
         }
@@ -122,6 +130,9 @@ internal static class GapsCommand
                 + "it is research-only; pass --allow-research.");
             return 2;
         }
+
+        if (fromLogPath is not null)
+            return InventoryLogCommand.RunGaps(fromLogPath, outputPath);
 
         try
         {
@@ -267,7 +278,7 @@ internal static class GapsCommand
     }
 
     // 按资源汇总：队列里哪几类资源在撑行数、有多少行真的可咎责、三列各值多少威力（毛额 / 可兑现 / 相位净额）。
-    private static void PrintResourceBreakdown(IReadOnlyList<GapRow> rows)
+    internal static void PrintResourceBreakdown(IReadOnlyList<GapRow> rows)
     {
         SortedDictionary<string, (int Rows, int Actionable, float Gross, float Deliverable, float PhaseShiftNet)>
             byResource = new(StringComparer.Ordinal);
@@ -325,7 +336,7 @@ internal static class GapsCommand
 
     // 每窗的余格：占用是按窗数的（排班之外的 oGCD 施放总数），同一窗里各行的 SpareWeaveSlots 相同。
     // 报最小/中位/最大，是为了让"容量到底卡不卡"能一眼看出来，而不是只留在 JSON 里。
-    private static void PrintSpareDistribution(IReadOnlyList<GapRow> rows)
+    internal static void PrintSpareDistribution(IReadOnlyList<GapRow> rows)
     {
         HashSet<(string Set, string Scenario, int Window)> seen = [];
         List<int> spares = [];
@@ -363,17 +374,34 @@ internal static class GapsCommand
 
     private static void PrintRow(int rank, GapRow row)
     {
+        PrintRow(rank, row, fromLog: false, chargeUnknown: false);
+    }
+
+    /// <summary>
+    /// 一行队列读数。<paramref name="fromLog"/> 时 <c>arrived</c> / <c>headroom</c> 打 <c>unknown</c>
+    /// （日志没有窗头快照，0 会被读成"窗头空着"）；<paramref name="chargeUnknown"/> 时两列充能打
+    /// <c>unknown</c>（日志里没有 <c>chgBefore</c>，0 会被读成"测过，省不下一层"）。
+    /// </summary>
+    internal static void PrintRow(int rank, GapRow row, bool fromLog, bool chargeUnknown)
+    {
+        var arrived = fromLog ? "unknown" : row.Arrived.ToString(CultureInfo.InvariantCulture);
+        var headroom = fromLog ? "unknown" : FormatNullable(row.Headroom);
+        var bankable = chargeUnknown ? "unknown" : row.BankableCharges.ToString(CultureInfo.InvariantCulture);
+        var bankableRaw = chargeUnknown ? "unknown" : row.BankableRaw.ToString(CultureInfo.InvariantCulture);
+        var phaseShiftable = chargeUnknown ? "unknown" : row.PhaseShiftable.ToString(CultureInfo.InvariantCulture);
+        var phaseShiftRaw = chargeUnknown ? "unknown" : row.PhaseShiftRaw.ToString(CultureInfo.InvariantCulture);
+
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"  #{rank,3} {row.Resource,-20} set={row.Set} scenario={row.Scenario} window={row.WindowIndex} "
             + $"startMs={row.WindowStartMs} lengthMs={row.WindowLengthMs} "
             + $"weaveSlotsEstimate={row.WeaveSlotsEstimate} "
-            + $"arrived={row.Arrived} cap={row.Cap} headroom={FormatNullable(row.Headroom)} "
+            + $"arrived={arrived} cap={row.Cap} headroom={headroom} "
             + $"spentOutside={row.SpentOutside} usedInside={row.UsedInside} "
             + $"otherOgcdUsesInside={row.OtherOgcdUsesInside} spareWeaveSlots={row.SpareWeaveSlots} kind={row.Kind} "
             + $"chargeZoneMs={FormatNullable(row.ChargeZoneMs)} windowLeadMs={row.WindowLeadMs} "
-            + $"bankable={row.BankableCharges} bankableRaw={row.BankableRaw} "
-            + $"phaseShiftable={row.PhaseShiftable} phaseShiftRaw={row.PhaseShiftRaw} actionable={row.Actionable} "
+            + $"bankable={bankable} bankableRaw={bankableRaw} "
+            + $"phaseShiftable={phaseShiftable} phaseShiftRaw={phaseShiftRaw} actionable={row.Actionable} "
             + $"grossPotencyAtStake={FormatPotency(row.GrossPotencyAtStake)} "
             + $"deliverablePotencyAtStake={FormatPotency(row.DeliverablePotencyAtStake)} "
             + $"phaseShiftNetPotencyAtStake={FormatPotency(row.PhaseShiftNetPotencyAtStake)}"));
@@ -383,10 +411,51 @@ internal static class GapsCommand
             + $"windowMultiplier={FormatMultiplier(row.WindowMultiplier)}"));
     }
 
+    /// <summary>
+    /// 日志模式的队列打印：口径说明只留"逐发判"这一条（其余几条讲的是窗头缺口与格数，
+    /// 而日志里这两列本来就是未知）。
+    /// </summary>
+    internal static void PrintLogQueue(InventoryLogReport inventory, IReadOnlyList<GapRow> queue)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        ArgumentNullException.ThrowIfNull(queue);
+
+        var chargeUnknown = inventory.ChargeReadings == 0;
+        Console.WriteLine(chargeUnknown
+            ? "note bankableCharges is judged per cast from chgBefore (the charge count at that cast, c). This log "
+              + "carries no chgBefore, so c is unknown and both charge columns print unknown: 0 there would mean "
+              + "'measured, nothing could be banked', which is a different claim, and chg + 1 is never used as a "
+              + "fallback (it is a different arithmetic and it is wrong when two casts land on the same frame)."
+            : "note bankableCharges is judged per cast from chgBefore (the charge count at that cast, c): a "
+              + "window-side cast can be held losslessly only when c < cap and the time to the window head fits "
+              + "in (cap - c) x recast. Lines without chgBefore are skipped, not filled in with chg + 1.");
+
+        var actionable = GapQueue.CountActionable(queue);
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"queue rows={queue.Count} actionable={actionable} "
+            + $"grossPotencyAtStake={FormatPotency(GapQueue.SumGrossPotencyAtStake(queue))} "
+            + $"deliverablePotencyAtStake={FormatPotency(GapQueue.SumDeliverablePotencyAtStake(queue))} "
+            + $"phaseShiftNetPotencyAtStake={FormatPotency(GapQueue.SumPhaseShiftNetPotencyAtStake(queue))} "
+            + $"rowsWithGross={CountWithGross(queue)} "
+            + $"rowsWhereDeliverableDiffers={CountWhereDeliverableDiffers(queue)} "
+            + $"rowsWithPhaseShift={CountWithPhaseShift(queue)}"));
+        PrintResourceBreakdown(queue);
+        PrintSpareDistribution(queue);
+
+        var shown = Math.Min(queue.Count, DefaultConsoleRows);
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"queue top {shown} of {queue.Count} (deliverablePotencyAtStake desc, null last; ties by resource, "
+            + $"set, scenario, window):"));
+        for (var index = 0; index < shown; index++)
+            PrintRow(index + 1, queue[index], fromLog: true, chargeUnknown);
+    }
+
     private static string FormatNullable(long? value) =>
         value?.ToString(CultureInfo.InvariantCulture) ?? "n/a";
 
-    private static string FormatPotency(float? value) =>
+    internal static string FormatPotency(float? value) =>
         value?.ToString("0.###", CultureInfo.InvariantCulture) ?? "n/a";
 
     private static string FormatMultiplier(float? value) =>

@@ -37,6 +37,15 @@ internal enum InventoryRowKind
     /// 所以只报窗头余量，不参与缺口归因。<c>Arrived = 0</c> 就是"窗头那一刻 DoT 没在身上"。
     /// </summary>
     TimeUnbounded,
+
+    /// <summary>
+    /// 这一行没有窗头读数：数据源压根没给那一列，不是"读到了 0"，也不是"这个资源不适用"。
+    /// 真机日志里只有 <c>use</c> 行（施放那一刻的池子），没有逐帧 gauge，所以 arrived / headroom /
+    /// capacityLowerBound / increments 都无从谈起；<b>不能把它们当 0</b>——0 是"窗头池子空着"这个
+    /// 可咎责的判断，而未知只是没看见。能精确给的只有窗内/窗外施放数，与逐发的 <c>c</c>。
+    /// 这一档永远不可咎责（<see cref="InventoryResourceRow.IsAttributable"/> 为 false）。
+    /// </summary>
+    Unobserved,
 }
 
 /// <summary>

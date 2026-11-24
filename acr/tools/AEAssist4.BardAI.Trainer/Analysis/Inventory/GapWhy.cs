@@ -45,6 +45,15 @@ internal static class GapWhy
     public const string Inconsistent = "arrived exceeds cap at the window head, so the row is not attributable";
 
     /// <summary>
+    /// 日志跑道：这一行没有窗头读数（`use` 日志只有施放那一刻的池子，没有逐帧 gauge）。
+    /// 它不是"窗头空着"——那是可咎责的判断——所以既不报缺口数额也不判咎责；
+    /// 这一行能看的只有窗内/窗外施放数，以及逐发的 <c>c</c>（来自 <c>chgBefore</c>）。
+    /// </summary>
+    public const string Unobserved =
+        "no window-head reading in this log: the head snapshot does not exist in a use log, so arrived/headroom "
+        + "are unknown; only cast counts and the per-cast c from chgBefore are known";
+
+    /// <summary>
     /// 队列口径的独立分档：<c>headroom</c> 上只有相位搬移、没有无损攒层的那一行。
     /// 它与账本的六档并列，但**只在队列里**出现（账本报告仍用 <see cref="InventoryKindLabel"/>）。
     /// </summary>
@@ -144,6 +153,7 @@ internal static class GapWhy
             InventoryRowKind.NotApplicable => NotApplicable,
             InventoryRowKind.ObservedOnly => ObservedOnly,
             InventoryRowKind.TimeUnbounded => TimeUnbounded,
+            InventoryRowKind.Unobserved => Unobserved,
             _ when row.Inconsistent => Inconsistent,
             InventoryRowKind.Full => Full,
             InventoryRowKind.RegenCapped => RegenCapped,

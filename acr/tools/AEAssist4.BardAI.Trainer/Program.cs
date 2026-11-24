@@ -281,6 +281,9 @@ internal static class Program
                         因此战斗轴 <none> 的木桩/真机日志同样成立。
                         --sets=selection 走 episode 探针，其余名字走 fflogs replay 探针；
                         两把尺子不可比，每组头用 probe=episode|replay 与 stepMs= 标出来。
+                        --from-log=path：只读这一份日志（不跑场景、不读战斗轴），头改用 probe=log；
+                        窗口照旧从 101/118/25785 的施放推，窗内/窗外发数是精确值；c 取 chgBefore，
+                        缺失（2026-11-24 之前的日志）时所有需要 c 的列写 unknown，不当失败。
               analyze gaps --allow-research [--sets=selection|reference,reference-101,...]
                         [--copies=20] [--step-ms=100] [--out=artifacts/reports/inventory/gaps-report.json]
                         机制缺口队列：把账本里每个 (场景, 窗, 资源) 的窗间消费按充能攒层区折算成
@@ -291,6 +294,8 @@ internal static class Program
                         actionable = kind==headroom && !inconsistent && bankableCharges > 0；
                         potencyAtStake 只在倍率读得到时给，读不到写 null（不猜）。队列只陈述事实与算式，
                         不给「该改哪一行」的建议；同一输入两次运行逐字节相同（报告里没有时间戳）。
+                        --from-log=path：只读这一份日志（不跑场景），probe=log；给 c 的只有 chgBefore，
+                        缺失时两列充能写 unknown（不是 0）。
               search table [--dev=reference-101:1,reference:1,reference-102:1] [--dev-copies=1]
                         [--budget=300]
                         [--max-rounds=6] [--hot=12] [--hot-tiers=<n>] [--sets=reference,reference-101,reference-102]

@@ -37,8 +37,8 @@ internal static class InventoryCommand
     private const int DefaultCopies = 20;
     private const int DefaultStepMs = 100;
 
-    // 报告里的关键行键：本功能的由头（碎心箭）。
-    private const string HeartbreakKey = "heartbreak-shot";
+    // 报告里的关键行键：本功能的由头（碎心箭）。日志入口也从这里取，不另抄一份动作 id。
+    internal const string HeartbreakKey = "heartbreak-shot";
 
     // 碎心箭的规范动作 id（`GeneratedFacts` 与 `BardActions` 同一份）：只用来数总发数。
     private const uint HeartbreakGameId = 36_975u;
@@ -59,6 +59,7 @@ internal static class InventoryCommand
         var copies = DefaultCopies;
         var stepMs = DefaultStepMs;
         string? outputPath = null;
+        string? fromLogPath = null;
         var allowResearch = false;
 
         try
@@ -96,6 +97,13 @@ internal static class InventoryCommand
                     continue;
                 }
 
+                // 日志模式：只读这一份产物，不跑场景（下面的 Configure/Load 都不会被执行到）。
+                if (TryTakeValue(args, ref index, InventoryLogCommand.OptionName, out var fromLogValue))
+                {
+                    fromLogPath = fromLogValue;
+                    continue;
+                }
+
                 throw new ArgumentException($"Unknown argument '{arg}'.");
             }
         }
@@ -112,6 +120,9 @@ internal static class InventoryCommand
                 + "it is research-only; pass --allow-research.");
             return 2;
         }
+
+        if (fromLogPath is not null)
+            return InventoryLogCommand.RunInventory(fromLogPath, outputPath);
 
         try
         {

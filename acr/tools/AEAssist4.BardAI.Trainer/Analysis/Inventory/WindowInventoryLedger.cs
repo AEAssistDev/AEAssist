@@ -83,6 +83,10 @@ internal sealed record WindowInventoryLedger(
     /// 就是消费<b>前</b>的层数，正是判据要的 <c>c</c>。没有采样时返回 null：调用方据此不给可咎责读数，
     /// 绝不补 0 冒充"层数是 0"。
     /// </para>
+    /// <para>
+    /// 采样里该槽位<b>没被观测</b>时同样返回 null，理由同上：日志跑道只在施放时刻有一格读数，
+    /// 其余槽位那一拍是空的，不能拿占位值去算缺口。
+    /// </para>
     /// </summary>
     public (long Value, int Cap)? ReadingAt(InventorySlot slot, int declaredCap, long atMs)
     {
@@ -90,7 +94,10 @@ internal sealed record WindowInventoryLedger(
             return null;
 
         var sample = SampleAt(Samples, atMs);
-        return sample is null ? null : (sample.Value.ValueOf(slot), sample.Value.CapOf(slot, declaredCap));
+        if (sample is null || !sample.Value.IsKnown(slot))
+            return null;
+
+        return (sample.Value.ValueOf(slot), sample.Value.CapOf(slot, declaredCap));
     }
 
     /// <summary>
@@ -302,7 +309,8 @@ internal sealed record WindowInventoryLedger(
     }
 
     // 数 [fromMs, toMs) 里"属于这些动作"的施放次数。
-    private static long CountCasts(
+    // 日志跑道也调它：窗间/窗内两个区间的口径只许有一份，各写一份就会在边界上对不上账。
+    internal static long CountCasts(
         IReadOnlyList<(long AtMs, uint GameId)> casts,
         IReadOnlyList<uint> consumerGameIds,
         long fromMs,
