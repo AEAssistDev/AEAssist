@@ -4,10 +4,12 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -85,6 +87,35 @@ public sealed class TargetSelectorIntegrationTests
         world.Advance(16);
         Publish(provider, routine);
         Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SelectorAcquiresOrSwitchesHardTargetWhileCasting(bool previousTargetCleared)
+    {
+        const uint spellId = 1;
+        var world = World();
+        world.Declare(SimulatedActionSpec.Gcd(spellId, castMs: 1_500));
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+        Assert.True(world.TryUseAction(spellId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(11)).Succeeded);
+
+        world.SetEnemyList([12]);
+        if (previousTargetCleared)
+            world.SetCurrentTarget(null);
+
+        world.Advance(previousTargetCleared ? 16 : 160);
+        Publish(provider, routine);
+
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+        Assert.True(routine.Snapshot.LastFrame.Player.IsCasting);
+        Assert.Equal(spellId, world.CastingActionId);
     }
 
     [Fact]

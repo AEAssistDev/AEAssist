@@ -90,8 +90,7 @@ internal sealed class TargetSelectorService(
             _aoeDecision = default;
         }
 
-        var keep = settings.KeepCurrentTarget && current is > 0;
-        if (frame.Player.IsCasting == true || (keep && !canScoreAoe))
+        if (settings.KeepCurrentTarget && current is > 0 && !canScoreAoe)
             return false;
 
         // 某个覆盖范围内的单位开始或结束无敌时，上一发的群攻评分也随之失效。
