@@ -156,6 +156,21 @@ public sealed partial class RotationUiService : IRotationUiService
         // 组给 `HotkeyGateDiagnosis.Describe` 的"当前生效热键"列表。热键求值在每帧路径上，
         // 所以缓冲区是复用字段（`Clear` + `Add`），不在每帧新建集合。
         private readonly List<(string Key, HotkeyChord Chord, bool CombatOnly)> _effectiveHotkeys = [];
+        // 候选排序只取决于声明面与生效键位，与每帧输入无关：算一次，声明面变了才重排。
+        private HotkeyCandidate[] _hotkeyOrder = [];
+        private bool _hotkeyOrderDirty = true;
+        // 每帧剪枝的复用缓冲区：`_held.Keys.Where(...).ToArray()` 每次都会新建一个数组。
+        private readonly List<string> _releasedScratch = [];
+        private readonly List<int> _suppressedScratch = [];
+        // 声明面版本：控件/设定/偏好/热键任一变化才重建快照里那几份字典。
+        private long _declarationVersion = 1;
+        private long _viewVersion;
+        private IReadOnlyDictionary<string, SettingValue>? _controlView;
+        private IReadOnlyDictionary<string, SettingValue>? _settingsView;
+        private IReadOnlyDictionary<HostPreferenceKey, SettingValue>? _preferenceView;
+        private IReadOnlyDictionary<string, SettingValue>? _contractSettingsView;
+
+        private void MarkDeclarationsChanged() => _declarationVersion++;
 
         public Session(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog catalog)
         {
@@ -226,7 +241,15 @@ public sealed partial class RotationUiService : IRotationUiService
                 _held.Clear();
                 return false;
             }
-            _suppressedKeys.RemoveWhere(key => !input.PressedKeys.Contains(key));
+            if (_suppressedKeys.Count != 0)
+            {
+                _suppressedScratch.Clear();
+                foreach (var key in _suppressedKeys)
+                {
+                    if (!input.PressedKeys.Contains(key)) _suppressedScratch.Add(key);
+                }
+                foreach (var key in _suppressedScratch) _suppressedKeys.Remove(key);
+            }
             // 战斗不在这一层直接返回：CombatOnly=false 的热键（打日志之类的测试热键）要在战斗外也能按。
             // 但被战斗挡下的那些按键得记进抑制集合，否则战斗一开始，早就按住不放的键会凭空补一次边沿。
             var outOfCombat = !input.InCombat;
@@ -241,19 +264,31 @@ public sealed partial class RotationUiService : IRotationUiService
                 // 同样得有一条日志能解释为什么没派发；只有按住的是仅战斗热键时它才会产出文本。
                 LogHotkeyGate(input);
             }
-            foreach (var released in _held.Keys.Where(key => !_hotkeys.TryGetValue(key, out var value) || !MatchesHeld(value.Chord, input)).ToArray()) _held.Remove(released);
-            var matches = Definition.Hotkeys.Select((item, sequence) => (item, sequence, value: _hotkeys[item.Key]))
-                .Where(x => PassesActivationGates(x.item, x.value, input.InCombat) && !_suppressedKeys.Contains(x.value.Chord.KeyCode) && MatchesHeld(x.value.Chord, input))
-                .Where(x => _held.Count == 0 || _held.ContainsKey(x.item.Key))
-                .OrderByDescending(x => Math.Clamp(x.item.Priority, -100, 100))
-                .ThenByDescending(x => x.item.Conditions.Count).ThenByDescending(x => Specificity(x.value.Chord)).ThenBy(x => Owner.Rotation.PackageId.Value, StringComparer.Ordinal).ThenBy(x => Owner.Rotation.RotationId.Value, StringComparer.Ordinal).ThenBy(x => x.item.Key, StringComparer.Ordinal).ThenBy(x => x.sequence);
-            foreach (var match in matches)
+            _releasedScratch.Clear();
+            foreach (var key in _held.Keys)
             {
+                if (!_hotkeys.TryGetValue(key, out var value) || !MatchesHeld(value.Chord, input))
+                    _releasedScratch.Add(key);
+            }
+            foreach (var released in _releasedScratch) _held.Remove(released);
+
+            RebuildHotkeyOrderIfNeeded();
+            // "这一帧只能给已按住的那些热键"在开始派发前定一次：`TryDispatch` 会给它试过的热键写 `_held`，
+            // 边试边判会把排在后面的候选当成"这一帧已经有人按住了"而跳过（这就是原来的惰性排序天然避开的）。
+            var arbitrating = _held.Count != 0;
+            HashSet<string>? heldKeys = arbitrating ? new(_held.Keys, StringComparer.Ordinal) : null;
+            foreach (var candidate in _hotkeyOrder)
+            {
+                var item = candidate.Item;
+                if (!_hotkeys.TryGetValue(item.Key, out var value)) continue;
+                if (!PassesActivationGates(item, value, input.InCombat)) continue;
+                if (_suppressedKeys.Contains(value.Chord.KeyCode) || !MatchesHeld(value.Chord, input)) continue;
+                if (arbitrating && !heldKeys!.Contains(item.Key)) continue;
                 // "这一次算不算一次新的按下"只有一份实现（`TryDispatch`）：1 秒保底、按住重复、
                 // `_held` 的写入、`Consume` 的处理全在里面，点击路径调的是同一个函数。
                 // `Skipped` = 这一条候选没被采纳（继续试下一条）；`Accepted` / `Rejected` = 已经消费了这次输入，
-                // 停在这里并把它翻译成"派发成功了没有"。
-                var attempt = TryDispatch(match.item, input.MonotonicMs, dispatch);
+                // 停在这里并把它翻译成"派发了没有"。
+                var attempt = TryDispatch(item, input.MonotonicMs, dispatch);
                 if (attempt != DispatchAttempt.Skipped)
                     return attempt == DispatchAttempt.Accepted;
             }
@@ -333,6 +368,24 @@ public sealed partial class RotationUiService : IRotationUiService
             return TryDispatch(item, _lastInputMs, dispatch) == DispatchAttempt.Accepted;
         }
 
+        // 候选表按"谁先被采纳"排好序，排序键与逐帧输入无关：
+        // 显式优先级 → 依赖条件多的 → 组合键更具体的 → 包/rotation/键名/声明序（末位保证稳定）。
+        private void RebuildHotkeyOrderIfNeeded()
+        {
+            if (!_hotkeyOrderDirty) return;
+            _hotkeyOrder = Definition.Hotkeys
+                .Select((item, sequence) => new HotkeyCandidate(item, sequence, Specificity(_hotkeys[item.Key].Chord)))
+                .OrderByDescending(candidate => Math.Clamp(candidate.Item.Priority, -100, 100))
+                .ThenByDescending(candidate => candidate.Item.Conditions.Count)
+                .ThenByDescending(candidate => candidate.Specificity)
+                .ThenBy(candidate => Owner.Rotation.PackageId.Value, StringComparer.Ordinal)
+                .ThenBy(candidate => Owner.Rotation.RotationId.Value, StringComparer.Ordinal)
+                .ThenBy(candidate => candidate.Item.Key, StringComparer.Ordinal)
+                .ThenBy(candidate => candidate.Sequence)
+                .ToArray();
+            _hotkeyOrderDirty = false;
+        }
+
         // 一个热键命中之后的派发候选。按键路径与点击路径共用这一份：分成两份的那天，
         // 同一个热键会按"你是按的还是点的"给出两种行为。
         private HotkeyDispatch BuildCandidate(RotationHotkey item)
@@ -380,7 +433,7 @@ public sealed partial class RotationUiService : IRotationUiService
                 CoreLogger.Info(line);
         }
         // Close 拒绝后续变更；DisposeAsync 是排空已接受写入的显式边界。
-        public void Close() { _closed = true; _controls.Clear(); _settings.Clear(); _hotkeys.Clear(); _held.Clear(); _lastDispatchedMs.Clear(); _suppressedKeys.Clear(); }
+        public void Close() { _closed = true; MarkDeclarationsChanged(); _hotkeyOrderDirty = true; _controls.Clear(); _settings.Clear(); _hotkeys.Clear(); _held.Clear(); _lastDispatchedMs.Clear(); _suppressedKeys.Clear(); }
         public async ValueTask DisposeAsync()
         {
             Close();
@@ -403,15 +456,31 @@ public sealed partial class RotationUiService : IRotationUiService
 
         private RotationUiSnapshot CreateSnapshot()
         {
-            var controls = new Dictionary<string, SettingValue>(_controls);
-            var settings = new Dictionary<string, SettingValue>(_settings);
+            // 声明面没变就复用上一份字典：这条路径每帧都跑，而作者 UI 的变更以"秒"计。
+            if (_viewVersion != _declarationVersion)
+            {
+                var controls = new Dictionary<string, SettingValue>(_controls);
+                var settings = new Dictionary<string, SettingValue>(_settings);
+                var merged = new Dictionary<string, SettingValue>(controls.Count + settings.Count, StringComparer.Ordinal);
+                foreach (var pair in controls) merged[pair.Key] = pair.Value;
+                foreach (var pair in settings) merged[pair.Key] = pair.Value;
+                _controlView = controls;
+                _settingsView = settings;
+                _contractSettingsView = merged;
+                _preferenceView = new Dictionary<HostPreferenceKey, SettingValue>(_preferences);
+                _viewVersion = _declarationVersion;
+            }
+
             var version = ++_publication;
-            ContractSettings = new Dictionary<string, SettingValue>(controls.Concat(settings).ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal));
-            return new(new(Owner, version, controls), new(Owner, version, settings), new Dictionary<HostPreferenceKey, SettingValue>(_preferences));
+            ContractSettings = _contractSettingsView!;
+            return new(new(Owner, version, _controlView!), new(Owner, version, _settingsView!), _preferenceView!);
         }
 
         private static bool MatchesHeld(HotkeyChord chord, HostInputState input) => input.PressedKeys.Contains(chord.KeyCode) && chord.Control == input.Control && chord.Shift == input.Shift && chord.Alt == input.Alt;
         private static int Specificity(HotkeyChord chord) => (chord.Control ? 1 : 0) + (chord.Shift ? 1 : 0) + (chord.Alt ? 1 : 0);
+        // 排序后的一条候选：声明项、声明序、组合键具体度（三者都不随帧变化）。
+        private readonly record struct HotkeyCandidate(RotationHotkey Item, int Sequence, int Specificity);
+
         // 内部结构：持续按住的热键及其下次重复时刻。
         private readonly record struct HeldHotkey(
             // 下次自动重复时刻（单调毫秒）。

@@ -10,6 +10,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.CombatRoutine.Tests;
 using AEAssist4.CombatRoutine.Training;
 using Core = AEAssist4.CombatRoutine;
@@ -77,9 +78,35 @@ var profiles = new[]
     Profile("status lookup", static () => new StatusLookupScenario()),
     // 时间轴解释器：一档真实形状的树（并行两轴 + 无限循环 + 条件等待），验证稳态推进零分配。
     Profile("timeline tree advance", static () => new TimelineScenario()),
+    // UI 声明面发布与热键采样：两条都在每帧无条件跑，成本必须与"面板/热键有没有变化"解耦。
+    Profile("rotation ui publish", static () => new RotationUiPublishScenario()),
+    Profile("hotkeys idle", static () => new HotkeyIdleScenario()),
     // 决策高压帧：两层执行面真的决策了一次的那些帧单独统计，以免被 idle 帧稀释。
     // 放最后是因为它建立得最慢，而前面的档必须在同一进程里先量完才保持基线可比。
     Profile("scenario decisions", static () => new ScenarioDecisionScenario())
+};
+
+// 绝对上限与"相对基线"互补：基线一旦带着某次回归被重新生成，相对门禁就永久放过它；
+// 上限是"这一档每帧分配不许超过多少字节"的硬承诺，改它必须连代码一起评审。
+// 数值按"当前实测 + 明显余量"取整，别贴着读数写，否则一次 JIT/GC 抖动就会翻红。
+var caps = new Dictionary<string, double>(StringComparer.Ordinal)
+{
+    ["idle"] = 16,
+    ["frame publisher"] = 32,
+    ["full Bard no-decision"] = 16,
+    ["AoE geometry"] = 32,
+    ["dynamic Plan wait/retry"] = 32,
+    ["priority replacement"] = 1400,
+    ["event correlation"] = 64,
+    ["Submitted weave reservation"] = 64,
+    ["diagnostics-disabled"] = 16,
+    ["tracing enabled"] = 64,
+    ["action lookup"] = 16,
+    ["status lookup"] = 16,
+    ["timeline tree advance"] = 32,
+    ["rotation ui publish"] = 256,
+    ["hotkeys idle"] = 200,
+    ["scenario decisions"] = 500
 };
 
 // 实例缓存复用：每个 JsonSerializerOptions 自带一份元数据缓存，逐文件各 new 一个是明确的坑。
@@ -95,7 +122,7 @@ var jsonOptions = new JsonSerializerOptions
 // 第二个 catch：报告与判定（写报告、读基线、比对）也要把坏基线落成 exit 2 而不是 CLR 的 HRESULT。
 try
 {
-    return Run(options, profiles, jsonOptions);
+    return Run(options, profiles, caps, jsonOptions);
 }
 catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or JsonException or UnauthorizedAccessException)
 {
@@ -105,7 +132,7 @@ catch (Exception exception) when (exception is ArgumentException or InvalidOpera
 
 // 报告与判定独立成局部函数，好让上面的 catch 罩住"读基线/比对"。
 // 返回退出码而不是 Environment.Exit：退出码在顶层语句里只写一处。
-static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profiles, JsonSerializerOptions jsonOptions)
+static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profiles, IReadOnlyDictionary<string, double> caps, JsonSerializerOptions jsonOptions)
 {
     var result = new BenchmarkArtifact(
         DateTimeOffset.UtcNow,
@@ -121,8 +148,8 @@ static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profile
     var jsonPath = Path.Combine(output, "benchmark-results.json");
     var markdownPath = Path.Combine(output, "benchmark-results.md");
     File.WriteAllText(jsonPath, JsonSerializer.Serialize(result, jsonOptions));
-    File.WriteAllText(markdownPath, Markdown(result));
-    Console.WriteLine(Markdown(result));
+    File.WriteAllText(markdownPath, Markdown(result, caps));
+    Console.WriteLine(Markdown(result, caps));
 
     // --update-baseline 是一次显式的人为动作，不是判定路径：写完即成功退出，绝不在同一次里又判一次。
     if (options.UpdateBaseline)
@@ -145,10 +172,11 @@ static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profile
         return 1;
     }
 
-    var failures = Compare(ReadBaseline(options.BaselinePath), result.Profiles, options.MaxRegressionPercent, options.MinAbsoluteBytes);
+    var failures = Compare(ReadBaseline(options.BaselinePath), result.Profiles, caps, options.MaxRegressionPercent, options.MinAbsoluteBytes);
     if (failures.Count == 0)
     {
-        Console.WriteLine($"all {result.Profiles.Count} profiles within the gate (max +{options.MaxRegressionPercent}% or +{options.MinAbsoluteBytes} B/frame).");        return 0;
+        Console.WriteLine($"all {result.Profiles.Count} profiles within the gate (max +{options.MaxRegressionPercent}% or +{options.MinAbsoluteBytes} B/frame).");
+        return 0;
     }
 
     foreach (var failure in failures)
@@ -299,9 +327,15 @@ static IReadOnlyList<BaselineProfile> ReadBaseline(string path)
 static List<string> Compare(
     IReadOnlyList<BaselineProfile> baselineProfiles,
     IReadOnlyList<BenchmarkProfile> actualProfiles,
+    IReadOnlyDictionary<string, double> caps,
     double maxRegressionPercent,
     double minAbsoluteBytes)
 {
+    // 每一档都必须有绝对上限：漏写一档就是留了一个"基线被重新生成后永久隐身"的口子。
+    var uncapped = actualProfiles.Select(profile => profile.Name).Where(name => caps.ContainsKey(name) is false).Order(StringComparer.Ordinal).ToArray();
+    if (uncapped.Length > 0)
+        throw new InvalidOperationException($"profiles without an absolute cap: {string.Join(", ", uncapped)}. Add a cap next to the profile list.");
+
     var baseline = new Dictionary<string, double>(StringComparer.Ordinal);
     foreach (var profile in baselineProfiles)
     {
@@ -334,6 +368,11 @@ static List<string> Compare(
             var percent = value > 0 ? $"{overshoot / value * 100:F1}% over baseline" : "baseline is 0, so any allocation is a regression";
             failures.Add($"profile '{profile.Name}': baseline {value:F5} B/frame, actual {profile.BytesPerFrame:F5} B/frame, +{overshoot:F5} B/frame ({percent}); gate is +{maxRegressionPercent}% or +{minAbsoluteBytes} B/frame");
         }
+
+        // 绝对上限与基线无关：基线被 --update-baseline 重新生成时，这一条仍然会红。
+        var cap = caps[profile.Name];
+        if (profile.BytesPerFrame > cap)
+            failures.Add($"profile '{profile.Name}': actual {profile.BytesPerFrame:F2} B/frame exceeds the absolute cap {cap:F2} B/frame");
     }
 
     return failures;
@@ -347,7 +386,7 @@ static Scenario WaitingPlan()
     var scheduler = new CombatScheduler(false);
     scheduler.RegisterPlans([PlanDefinition.Create("waiting", PlanKind.Sequence, PlanActivationPolicy.Explicit)
         .WithSteps(Enumerable.Range(0, 30).Select(index => new PlanStepDeclaration($"wait-{index}")))
-        .WithCallback((_, _) => PlanStepResult.Wait)]);;
+        .WithCallback((_, _) => PlanStepResult.Wait)]);
     scheduler.RequestPlan(new("waiting", "benchmark"));
     return new(scheduler: scheduler);
 }
@@ -368,7 +407,7 @@ static Scenario Reservation()
     return scenario;
 }
 static ActionIntent Intent() => new(new("benchmark-action"), ActionKind.Ogcd, ActionLane.Ogcd, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, Source: "benchmark");
-static string Markdown(BenchmarkArtifact artifact) => $"""
+static string Markdown(BenchmarkArtifact artifact, IReadOnlyDictionary<string, double> caps) => $"""
 # Combat Execution Benchmark
 
 - UTC: {artifact.Utc:O}
@@ -379,11 +418,13 @@ static string Markdown(BenchmarkArtifact artifact) => $"""
 - Warmup: {artifact.WarmupFrames:N0} frames
 - Measurement: {artifact.MeasurementFrames:N0} frames
 
-| Profile | B/frame | Mean (ns) | p95 (ns) | p99 (ns) | Max (ns) |
-|---|---:|---:|---:|---:|---:|
-{string.Join(Environment.NewLine, artifact.Profiles.Select(item => $"| {item.Name} | {item.BytesPerFrame:F2} | {item.MeanNanoseconds:F2} | {item.P95Nanoseconds:F2} | {item.P99Nanoseconds:F2} | {item.MaxNanoseconds:F2} |"))}
+| Profile | B/frame | Cap (B/frame) | Mean (ns) | p95 (ns) | p99 (ns) | Max (ns) |
+|---|---:|---:|---:|---:|---:|---:|
+{string.Join(Environment.NewLine, artifact.Profiles.Select(item => $"| {item.Name} | {item.BytesPerFrame:F2} | {CapText(caps, item.Name)} | {item.MeanNanoseconds:F2} | {item.P95Nanoseconds:F2} | {item.P99Nanoseconds:F2} | {item.MaxNanoseconds:F2} |"))}
 {HeavySection(artifact.Profiles)}
 """;
+
+static string CapText(IReadOnlyDictionary<string, double> caps, string name) => caps.TryGetValue(name, out var cap) ? cap.ToString("F0") : "-";
 
 // 高压帧与判据读数单列一段：p99/max 混进上表会被 idle 帧掩盖，无方案率也不是耗时。
 // 只有真报了读数的档才出现；其余留空而不是写 0——0 是一个会被误读的肯定断言。
@@ -688,6 +729,8 @@ sealed class ScenarioDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     private readonly BardRecoveryController _recovery = new();
     private readonly BardDiagnostics _diagnostics = new();
     private readonly BardResolver _resolver;
+    // 帧按生产形状进两条车道：可复用的 class 视图（`FrameView`），不是结构体→接口的装箱。
+    private readonly FrameView _view = new();
     private readonly BardResolverConfig _config = new()
     {
         Timeline = BardTimeline.Empty,
@@ -810,8 +853,9 @@ sealed class ScenarioDecisionScenario : IFrameScenario, IScenarioReport, IScenar
             },
         };
         // 决策本身就在测量区间里：两条车道各问一次位图、各算一遍候选收益。
-        _resolver.ResolveGcd(ready, null, in _config);
-        _resolver.ResolveOgcd(ready, null, in _config);
+        _view.Update(in ready);
+        _resolver.ResolveGcd(_view, null, in _config);
+        _resolver.ResolveOgcd(_view, null, in _config);
     }
 
     public void Dispose() => _resolver.Reset();
@@ -898,6 +942,70 @@ interface IScenarioFrameClass
 
 // 基线文件的形状：只有 `name` 与 `bytesPerFrame`，不留耗时——耗时不可跨机器或跨次直接当阈值。
 // `note` 是文件自带的人读说明：写回时原样保留（由调用方读出来传进来），不从代码里另造一份。
+// 每帧无条件发布一次 UI 声明面快照（生产里由 CombatRoutineService.ProcessFrame 调）。
+sealed class RotationUiPublishScenario : IFrameScenario
+{
+    private readonly RotationUiService _ui = new();
+    private readonly IRotationUiSession _session;
+
+    public RotationUiPublishScenario()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ae4-bench-ui");
+        Directory.CreateDirectory(directory);
+        var declarations = BardAiSettings.Ui;
+        _session = _ui.CreateSession(
+            new RotationIdentity(new("bench.pkg"), new("bench.rot")),
+            PackageSessionKey.Create("bench-ui"),
+            directory,
+            declarations,
+            declarations.Hotkeys.Where(static item => item.Binding.Kind == BindingKind.Command).Select(static item => item.Binding.Name).ToHashSet(StringComparer.Ordinal));
+    }
+
+    public void Frame() => _session.PublishFrame();
+
+    public void Dispose()
+    {
+    }
+}
+
+// 每帧跑一次热键采样与候选派发（生产里由 CombatRoutineService.ProcessFrame 调），全程没有按键。
+sealed class HotkeyIdleScenario : IFrameScenario
+{
+    private readonly RotationUiService _ui = new();
+    private readonly CombatRoutineHotkeys _hotkeys;
+
+    public HotkeyIdleScenario()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ae4-bench-hotkeys");
+        Directory.CreateDirectory(directory);
+        var declarations = BardAiSettings.Ui;
+        _ui.SetCurrent(_ui.CreateSession(
+            new RotationIdentity(new("bench.pkg"), new("bench.rot")),
+            PackageSessionKey.Create("bench-hotkeys"),
+            directory,
+            declarations,
+            declarations.Hotkeys.Where(static item => item.Binding.Kind == BindingKind.Command).Select(static item => item.Binding.Name).ToHashSet(StringComparer.Ordinal)));
+        _hotkeys = new CombatRoutineHotkeys(_ui, new NoopBindingDispatcher(), new NoInput(), new HotkeyCapture());
+    }
+
+    public void Frame() => _hotkeys.Process(true, false, false, true, 1000);
+
+    public void Dispose()
+    {
+    }
+}
+
+sealed class NoopBindingDispatcher : IBindingDispatcher
+{
+    public BindingDispatchResult Dispatch(Binding binding, PackageSessionKey? sessionKey = null, string? invokerKey = null) => default;
+}
+
+sealed class NoInput : ICombatHotkeyInput
+{
+    private readonly HashSet<int> _keys = [];
+    public HostInputState Capture(bool isPaused, bool inCombat) => new(true, false, isPaused, inCombat, _keys, false, false, false, 1000);
+}
+
 sealed record BaselineFile(string? Note, IReadOnlyList<BaselineProfile> Profiles)
 {
     public static BaselineFile From(IReadOnlyList<BenchmarkProfile> profiles, string? note) => new(

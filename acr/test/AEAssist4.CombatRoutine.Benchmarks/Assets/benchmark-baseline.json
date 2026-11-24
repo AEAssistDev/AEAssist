@@ -3,7 +3,7 @@
   "profiles": [
     {
       "name": "idle",
-      "bytesPerFrame": 0.00256
+      "bytesPerFrame": 0.01272
     },
     {
       "name": "frame publisher",
@@ -11,7 +11,7 @@
     },
     {
       "name": "full Bard no-decision",
-      "bytesPerFrame": 0.00256
+      "bytesPerFrame": 0.01272
     },
     {
       "name": "AoE geometry",
@@ -19,27 +19,27 @@
     },
     {
       "name": "dynamic Plan wait/retry",
-      "bytesPerFrame": 0.00256
+      "bytesPerFrame": 0.01272
     },
     {
       "name": "priority replacement",
-      "bytesPerFrame": 1128.24832
+      "bytesPerFrame": 1196.6584
     },
     {
       "name": "event correlation",
-      "bytesPerFrame": 0.00256
+      "bytesPerFrame": 0.01272
     },
     {
       "name": "Submitted weave reservation",
-      "bytesPerFrame": 0.50488
+      "bytesPerFrame": 0.51504
     },
     {
       "name": "diagnostics-disabled",
-      "bytesPerFrame": 0.00256
+      "bytesPerFrame": 0.01272
     },
     {
       "name": "tracing enabled",
-      "bytesPerFrame": 0.25864
+      "bytesPerFrame": 0.2688
     },
     {
       "name": "action lookup",
@@ -54,8 +54,16 @@
       "bytesPerFrame": 0
     },
     {
+      "name": "rotation ui publish",
+      "bytesPerFrame": 136
+    },
+    {
+      "name": "hotkeys idle",
+      "bytesPerFrame": 96
+    },
+    {
       "name": "scenario decisions",
-      "bytesPerFrame": 4332.9968
+      "bytesPerFrame": 324.8072
     }
   ]
 }

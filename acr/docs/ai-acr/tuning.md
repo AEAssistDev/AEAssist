@@ -61,7 +61,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow
 | 端到端 | `--ai-run` 六阶段（本轮允许退化） | `test/AEAssist4.Simulator/AiRunCheck.cs` |
 | 结构 | `dotUptime ≥ 95 %`、`ControlViolations = 0` | `tools/AEAssist4.BardAI.Trainer/Kpi/Gate/BardKpiGate.cs` |
 | 安全层 | `death-recovery` 全格通过；DoT 断档事件 = 0；不看 aggregate | [recovery.md](recovery.md) |
-| 分配 | `scenario decisions` 档不超基线（当前 3104 B/frame、no-plan 0.00 %） | `test/AEAssist4.CombatRoutine.Benchmarks` |
+| 分配 | `scenario decisions` 档不超基线与绝对上限（当前 324.81 B/frame、cap 500、no-plan 0.00 %） | `test/AEAssist4.CombatRoutine.Benchmarks` |
 | 负结果复核 | 策略取值类必须配对三集 + 符号检验；实现链已删除的条目不可复核，不进清单 | [negative-results.md](negative-results.md) |
 
 # 判定口径

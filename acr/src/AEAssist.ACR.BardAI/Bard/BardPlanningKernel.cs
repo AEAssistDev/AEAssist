@@ -290,23 +290,31 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <summary>合法性：终止态之外，按 硬禁令 → GCD/织入/动画锁 → 预拉落地 → 锁窗 → 目标形状/射程/DoT 跳数 → 复唱 → 量谱前提 逐道判。</summary>
     /// <para>不合法时 <paramref name="reason"/> 给英文原因（进审计与死路记录）；未知读数一律按不合法处理，不放行。</para>
     public bool IsLegal(in PlannerState state, in PlanAction action, out string? reason)
-        => IsLegalCore(state, action, out reason, checkConstraints: true);
+    {
+        var legal = IsLegalCore(in state, in action, out var rejection, checkConstraints: true);
+        reason = legal ? null : rejection.Describe();
+        return legal;
+    }
 
     /// <summary>与 <see cref="IsLegal"/> 同一条机制判据，但跳过约束集那一道。</summary>
     /// <para>约束只在候选生成处判一次；允许用它的地方只有候选域展开（那里的约束判定紧跟其后、读同一个集合）。</para>
     public bool IsLegalIgnoringConstraints(in PlannerState state, in PlanAction action, out string? reason)
-        => IsLegalCore(state, action, out reason, checkConstraints: false);
+    {
+        var legal = IsLegalCore(in state, in action, out var rejection, checkConstraints: false);
+        reason = legal ? null : rejection.Describe();
+        return legal;
+    }
 
     private bool IsLegalCore(
         in PlannerState state,
         in PlanAction action,
-        out string? reason,
+        out PlanRejection rejection,
         bool checkConstraints)
     {
         // 终止状态没有任何合法动作（与 IsTerminal 同一判据）。
         if (IsTerminal(state, _horizonMs))
         {
-            reason = "the state is terminal, so no action is legal";
+            rejection = new(PlanRejectionKind.TerminalState);
             return false;
         }
 
@@ -315,7 +323,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             && _constraints is { } constraints
             && constraints.IsProhibited(state.NowMs, action.ActionId, action.Kind, action.Target.Enemy))
         {
-            reason = "prohibited by a hard constraint";
+            rejection = new(PlanRejectionKind.HardConstraint);
             return false;
         }
 
@@ -323,13 +331,13 @@ public sealed class BardPlanningKernel : IPlanningKernel
         {
             if (action.WaitUntilMs <= state.NowMs)
             {
-                reason = "wait must move forward in time";
+                rejection = new(PlanRejectionKind.WaitNotForward);
                 return false;
             }
 
             if (action.WaitUntilMs > _horizonMs)
             {
-                reason = "wait must not pass the horizon";
+                rejection = new(PlanRejectionKind.WaitPastHorizon);
                 return false;
             }
 
@@ -338,34 +346,32 @@ public sealed class BardPlanningKernel : IPlanningKernel
                 && _constraints is { } overConstraints
                 && overConstraints.IsProhibitedOver(state.NowMs, action.WaitUntilMs, action.ActionId, action.Kind, action.Target.Enemy))
             {
-                reason = "wait spans a hard action lock";
+                rejection = new(PlanRejectionKind.WaitSpansHardLock);
                 return false;
             }
 
             // 时间轴上的锁行动窗口对等待同样是区间判定：整段落在锁之外才合法，端点口径与 IsProhibitedOver 一致。
             if (SpansDeclaredActionLock(state, state.NowMs, action.WaitUntilMs))
             {
-                reason = "wait spans a declared action-lock window";
+                rejection = new(PlanRejectionKind.WaitSpansDeclaredLock);
                 return false;
             }
 
-            reason = null;
+            rejection = PlanRejection.None;
             return true;
         }
 
         var spec = BardActionTable.Find(action.ActionId);
         if (spec is null)
         {
-            reason = "unknown action";
+            rejection = new(PlanRejectionKind.UnknownAction);
             return false;
         }
 
         if (spec.IsGcd && !state.IsGcdReady)
         {
             // IsGcdReady 对「剩余未知」也返回 false，这里把两种原因分开说。
-            reason = state.GcdRemainingUnknown
-                ? "the GCD remainder is unknown, so a GCD cannot be committed"
-                : "the GCD slot is still running";
+            rejection = new(state.GcdRemainingUnknown ? PlanRejectionKind.GcdRemainderUnknown : PlanRejectionKind.GcdSlotRunning);
             return false;
         }
 
@@ -373,7 +379,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 未知（夹具/教师/离线标签）时这条门完全不参与。
         if (!spec.IsGcd && state.WeaveCapacityKnown && state.WeaveSlotsAvailable <= 0)
         {
-            reason = "the host has no weave slot open this frame";
+            rejection = new(PlanRejectionKind.NoWeaveSlot);
             return false;
         }
 
@@ -381,13 +387,13 @@ public sealed class BardPlanningKernel : IPlanningKernel
         if (state.AnimationLockUnknown)
         {
             // 剩余未知时不许当成「没有动画锁」：UnknownMs 是 long.MinValue，裸比 > 0 会放行每一发。
-            reason = "the animation lock remainder is unknown, so no action can be committed";
+            rejection = new(PlanRejectionKind.AnimationLockUnknown);
             return false;
         }
 
         if (state.AnimationLockRemainingMs > 0)
         {
-            reason = "the animation lock is still running";
+            rejection = new(PlanRejectionKind.AnimationLockRunning);
             return false;
         }
 
@@ -409,15 +415,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
                     var earliestAllowedMs = pullAtMs - PrePullLandingGuardMs;
                     if (landingMs < earliestAllowedMs)
                     {
-                        reason = "this action would land at "
-                            + landingMs
-                            + " ms, "
-                            + (earliestAllowedMs - landingMs)
-                            + " ms before the pre-pull line of "
-                            + earliestAllowedMs
-                            + " ms (the pull is at "
-                            + pullAtMs
-                            + " ms)";
+                        rejection = new(PlanRejectionKind.PrePullTooEarly, Value: landingMs, Limit: earliestAllowedMs, Extra: pullAtMs);
                         return false;
                     }
                 }
@@ -426,7 +424,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
         if (state.IsInsideDeclaredActionLockWindow(effectiveMs))
         {
-            reason = "the action lands inside a known action-lock window";
+            rejection = new(PlanRejectionKind.DeclaredActionLockWindow);
             return false;
         }
 
@@ -434,9 +432,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         var requiresHostile = BardActionTable.RequiresHostileTarget(spec);
         if (requiresHostile != action.Target.IsEnemy)
         {
-            reason = requiresHostile
-                ? "this action must be aimed at a hostile target"
-                : "this action does not take a hostile target";
+            rejection = new(requiresHostile ? PlanRejectionKind.NeedsHostileTarget : PlanRejectionKind.HostileTargetNotAccepted);
             return false;
         }
 
@@ -445,13 +441,13 @@ public sealed class BardPlanningKernel : IPlanningKernel
             var enemyIndex = state.IndexOfEnemy(action.Target.Enemy);
             if (enemyIndex < 0)
             {
-                reason = "the target is not in the enemy table";
+                rejection = new(PlanRejectionKind.TargetNotInEnemyTable);
                 return false;
             }
 
             if (!state.Enemies[enemyIndex].IsActionable)
             {
-                reason = "the target is not actionable (untargetable, invulnerable, or its facts are unreliable)";
+                rejection = new(PlanRejectionKind.TargetNotActionable);
                 return false;
             }
 
@@ -459,14 +455,14 @@ public sealed class BardPlanningKernel : IPlanningKernel
             // 按生效时刻与目标一起判：只按时刻判会让给 A 声明的窗口把打 B 的动作也挡掉。
             if (state.IsInsideDeclaredTargetableWindow(effectiveMs, action.Target.Enemy) == false)
             {
-                reason = "a declared targetable window says this instant cannot be attacked";
+                rejection = new(PlanRejectionKind.OutsideDeclaredTargetableWindow);
                 return false;
             }
 
             // 时间轴宣布的不可选中区间，按生效时刻否决：槽位管「现在能不能打」，这条管「这一发落地时能不能打」。
             if (state.IsInsideDeclaredUntargetableWindow(effectiveMs, action.Target.Enemy))
             {
-                reason = "the action lands inside a known untargetable window";
+                rejection = new(PlanRejectionKind.InsideDeclaredUntargetableWindow);
                 return false;
             }
 
@@ -474,7 +470,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             var distance = state.Enemies[enemyIndex].DistanceMilliYalms;
             if (distance >= 0 && spec.RangeYalms > 0f && distance > spec.RangeYalms * 1_000f)
             {
-                reason = $"the target is out of range ({distance / 1_000f} yalms > {spec.RangeYalms} yalms)";
+                rejection = new(PlanRejectionKind.OutOfRange, Value: distance, Limit: (long)(spec.RangeYalms * 1_000f));
                 return false;
             }
 
@@ -485,7 +481,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
                 var ticks = state.Enemies[enemyIndex].DotTicksWithin(GeneratedFacts.DotDurationMs, GeneratedFacts.DotTickMs);
                 if (ticks < MinimumDotTicks)
                 {
-                    reason = $"the target will only live {ticks} dot ticks, below the {MinimumDotTicks}-tick floor";
+                    rejection = new(PlanRejectionKind.TooFewDotTicks, Value: ticks, Limit: MinimumDotTicks);
                     return false;
                 }
             }
@@ -496,7 +492,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         var groupIndex = state.IndexOfRecastGroup(groupKey);
         if (groupIndex >= 0 && state.RecastGroups[groupIndex].Charges == 0)
         {
-            reason = "no charge left in the recast group";
+            rejection = new(PlanRejectionKind.NoRecastCharge);
             return false;
         }
 
@@ -505,12 +501,12 @@ public sealed class BardPlanningKernel : IPlanningKernel
         {
             if (!BardMechanics.Satisfies(state, condition))
             {
-                reason = $"gauge precondition '{condition.Kind}' is not satisfied";
+                rejection = new(PlanRejectionKind.GaugePrecondition, Detail: condition.Kind);
                 return false;
             }
         }
 
-        reason = null;
+        rejection = PlanRejection.None;
         return true;
     }
 
@@ -562,7 +558,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
                 for (var index = 0; index < targetCount; index++)
                 {
                     var aimed = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.EnemyOf(targets[index]));
-                    if (!IsLegal(state, aimed, out _))
+                    if (!IsLegalCore(in state, in aimed, out _, checkConstraints: true))
                         continue;
 
                     if (ownershipConstraints is { } aimedOwners && aimedOwners.IsHeldByPlayerOrExternal(
@@ -580,7 +576,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             }
 
             var action = PlanAction.Of(spec.ActionId, spec.Kind, PlanTarget.Self);
-            if (!IsLegal(state, action, out _))
+            if (!IsLegalCore(in state, in action, out _, checkConstraints: true))
                 continue;
 
             if (ownershipConstraints is { } selfOwners && selfOwners.IsHeldByPlayerOrExternal(
@@ -601,7 +597,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             : state.NextGcdAtMs;
         var waitAt = gcdReadyAt > state.NowMs ? gcdReadyAt : state.NowMs + _animationLockMs;
         var wait = PlanAction.Wait(waitAt);
-        if (wait.WaitUntilMs <= _horizonMs && IsLegal(state, wait, out _))
+        if (wait.WaitUntilMs <= _horizonMs && IsLegalCore(in state, in wait, out _, checkConstraints: true))
         {
             total++;
             if (written < destination.Length)

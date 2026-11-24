@@ -194,7 +194,20 @@ public sealed partial class RotationUiService
         SectionKey = x.SectionKey,
         DiscardUnknownListOptionsOnLoad = x.DiscardUnknownListOptionsOnLoad,
     };
-    private static bool DependenciesMatch(IReadOnlyList<UiDependency> dependencies, IReadOnlyDictionary<string, SettingValue> controls, IReadOnlyDictionary<string, SettingValue> settings) => dependencies.All(x => (controls.TryGetValue(x.SettingKey, out var value) || settings.TryGetValue(x.SettingKey, out value)) && (x.Operator == UiDependencyOperator.Equals) == Equal(value, x.Value));
+    private static bool DependenciesMatch(IReadOnlyList<UiDependency> dependencies, IReadOnlyDictionary<string, SettingValue> controls, IReadOnlyDictionary<string, SettingValue> settings)
+    {
+        // 索引循环而不是 `All`：`IReadOnlyList` 上的 LINQ 会把 `List` 的结构化枚举器装箱，而这条路径每帧每个候选都要走。
+        for (var i = 0; i < dependencies.Count; i++)
+        {
+            var dependency = dependencies[i];
+            if (!(controls.TryGetValue(dependency.SettingKey, out var value) || settings.TryGetValue(dependency.SettingKey, out value)))
+                return false;
+            if ((dependency.Operator == UiDependencyOperator.Equals) != Equal(value, dependency.Value))
+                return false;
+        }
+
+        return true;
+    }
     private static bool Equal(SettingValue x, SettingValue y) => x.Kind == y.Kind && x.Bool == y.Bool && x.Text == y.Text && x.Number.Equals(y.Number) && x.Integer == y.Integer && (x.Items ?? []).SequenceEqual(y.Items ?? [], StringComparer.Ordinal) && (x.OpenerSteps ?? []).SequenceEqual(y.OpenerSteps ?? []);
     private static bool HasDependencyCycle(IReadOnlyList<UiControl> all)
     {

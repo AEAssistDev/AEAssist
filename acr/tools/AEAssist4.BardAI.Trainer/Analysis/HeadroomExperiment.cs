@@ -380,8 +380,12 @@ internal sealed class HeadroomExperiment
                 replaysPerPoint[index] = outcome.Replays;
                 if (outcome.Entry is not null)
                 {
-                    _log($"  table {hit.Set} cast#{hit.Segment.Index} leaves={outcome.Leaves} replays={outcome.Replays} "
-                        + $"prefix {outcome.Entry.BaselinePrefix:F1} -> {outcome.Entry.BestPrefix:F1}");
+                    // 并行体里写日志：不加锁会让整行被别的线程截断。
+                    lock (_gate)
+                    {
+                        _log($"  table {hit.Set} cast#{hit.Segment.Index} leaves={outcome.Leaves} replays={outcome.Replays} "
+                            + $"prefix {outcome.Entry.BaselinePrefix:F1} -> {outcome.Entry.BestPrefix:F1}");
+                    }
                 }
             });
         stopwatch.Stop();

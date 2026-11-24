@@ -99,6 +99,9 @@ public sealed partial class RotationUiService
                 return false;
 
             _hotkeys[key] = new(enabled, chord);
+            // 生效键位参与候选排序（组合键具体度），所以热键变更也要重排。
+            _hotkeyOrderDirty = true;
+            MarkDeclarationsChanged();
             _hotkeyStore.QueueSave(new(Owner.Rotation, new(_hotkeys, StringComparer.Ordinal)), ++_hotkeyRevision);
             return true;
         }
@@ -109,6 +112,7 @@ public sealed partial class RotationUiService
         {
             if (_closed || !Defaults.Validate(key, value, out var normalized)) return false;
             _preferences[key] = normalized;
+            MarkDeclarationsChanged();
             _preferencesDirty = true;
             _preferenceStore.QueueSave(new(Owner.Rotation, _preferences.ToDictionary(x => x.Key.ToString(), x => StoredValue.From(x.Value), StringComparer.Ordinal)), ++_preferenceRevision);
             return true;
@@ -142,6 +146,7 @@ private void ApplyRecoveredValues()
                 _controlRevision = loaded.Revision;
                 RecordMigrations(Definition.Controls, loaded.Payload.Values);
                 Replace(_controls, Reconcile(Definition.Controls, loaded.Payload.Owner == Owner.Rotation ? loaded.Payload.Values : new Dictionary<string, StoredValue>()));
+                MarkDeclarationsChanged();
                 _controlRecovered = true;
             }
             if (!_settingsRecovered && _settingsLoad.IsCompletedSuccessfully && !_settingsDirty)
@@ -150,6 +155,7 @@ private void ApplyRecoveredValues()
                 _settingsRevision = loaded.Revision;
                 RecordMigrations(Definition.Settings, loaded.Payload.Values);
                 Replace(_settings, Reconcile(Definition.Settings, loaded.Payload.Owner == Owner.Rotation ? loaded.Payload.Values : new Dictionary<string, StoredValue>()));
+                MarkDeclarationsChanged();
                 _settingsRecovered = true;
             }
             if (!_preferencesRecovered && _preferenceLoad.IsCompletedSuccessfully && !_preferencesDirty)
@@ -157,6 +163,7 @@ private void ApplyRecoveredValues()
                 var loaded = _preferenceLoad.Result;
                 _preferenceRevision = loaded.Revision;
                 if (loaded.Payload.Owner == Owner.Rotation) foreach (var pair in loaded.Payload.Values) if (TryPreference(pair.Key, pair.Value, out var key, out var value)) _preferences[key] = value;
+                MarkDeclarationsChanged();
                 _preferencesRecovered = true;
             }
             if (!_hotkeysRecovered && _hotkeyLoad.IsCompletedSuccessfully)
@@ -164,6 +171,8 @@ private void ApplyRecoveredValues()
                 var loaded = _hotkeyLoad.Result;
                 _hotkeyRevision = loaded.Revision;
                 if (loaded.Payload.Owner == Owner.Rotation) foreach (var item in Definition.Hotkeys) _hotkeys[item.Key] = loaded.Payload.Values.GetValueOrDefault(item.Key, new(item.DefaultEnabled, item.DefaultChord));
+                _hotkeyOrderDirty = true;
+                MarkDeclarationsChanged();
                 _hotkeysRecovered = true;
             }
             // 布局这一支的判据多一格：**只有真从磁盘读到**才用那份，否则当默认布局处理。
@@ -181,7 +190,14 @@ private void ApplyRecoveredValues()
             }
         }
         private static void Replace<TKey, TValue>(Dictionary<TKey, TValue> destination, Dictionary<TKey, TValue> source) where TKey : notnull { destination.Clear(); foreach (var pair in source) destination.Add(pair.Key, pair.Value); }
-        private bool SetValue(IReadOnlyList<UiControl> schema, Dictionary<string, SettingValue> values, string key, SettingValue value, Action save) { if (_closed || schema.FirstOrDefault(x => x.Key == key) is not { } definition || !ValidateValue(definition, value)) return false; values[key] = value; save(); return true; }
+        private bool SetValue(IReadOnlyList<UiControl> schema, Dictionary<string, SettingValue> values, string key, SettingValue value, Action save)
+        {
+            if (_closed || schema.FirstOrDefault(x => x.Key == key) is not { } definition || !ValidateValue(definition, value)) return false;
+            values[key] = value;
+            MarkDeclarationsChanged();
+            save();
+            return true;
+        }
         private void RecordMigrations(IReadOnlyList<UiControl> schema, IReadOnlyDictionary<string, StoredValue> stored)
         {
             foreach (var definition in schema.Where(x => x.Kind != UiControlKind.Button))
