@@ -1,0 +1,392 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.JobPack;
+using AEAssist4.JobPack.Warrior;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>通过宿主加载战士包并验证循环、资源和目标选择。</summary>
+[Collection("CoreLogger Dalamud sink")]
+public sealed class WarriorCombatRunTests
+{
+    private const ulong Enemy = 10;
+
+    [Theory]
+    [InlineData(5, new uint[] { 31, 37, 31 })]
+    [InlineData(35, new uint[] { 31, 37, 42 })]
+    [InlineData(40, new uint[] { 41, 16462 })]
+    [InlineData(100, new uint[] { 31, 37, 45 })]
+    public void LevelSyncChoosesAnAvailableCombo(byte level, uint[] expected)
+    {
+        var attempts = Run(World(level), 9500, ("burst", false));
+        var weaponSkills = attempts.Where(a => a.ActualId is 31 or 37 or 42 or 45 or 41 or 16462);
+        Assert.Equal(expected, weaponSkills.Take(expected.Length).Select(a => a.ActualId));
+    }
+
+    [Fact]
+    public void BurstUsesThreeFreeSpendersAndBothFollowUps()
+    {
+        var world = World();
+        var attempts = Run(world, 28_000);
+        var burst = Assert.Single(attempts, a => a.ActualId == 7389);
+        var afterBurst = attempts.Where(a => a.SubmittedAtMs > burst.SubmittedAtMs).ToArray();
+
+        Assert.Equal(3, afterBurst.Count(a => a.ActualId == 3549 && a.SubmittedAtMs < burst.SubmittedAtMs + 15_000));
+        Assert.Single(afterBurst, a => a.ActualId == 36924 && a.TargetObjectId == world.Player.ObjectId);
+        var rend = Assert.Single(afterBurst, a => a.ActualId == 25753 && a.TargetObjectId == Enemy);
+        var ruination = Assert.Single(afterBurst, a => a.ActualId == 36925 && a.TargetObjectId == Enemy);
+        Assert.True(rend.SubmittedAtMs < ruination.SubmittedAtMs);
+        var firstInfuriate = Assert.Single(attempts, a => a.ActualId == 52 && a.SubmittedAtMs < burst.SubmittedAtMs);
+        var tempest = Assert.Single(attempts, a => a.ActualId == 45);
+        var firstChaos = Assert.Single(afterBurst, a => a.ActualId == 16465);
+        Assert.True(firstInfuriate.SubmittedAtMs < tempest.SubmittedAtMs && tempest.SubmittedAtMs < firstChaos.SubmittedAtMs);
+    }
+
+    [Theory]
+    [InlineData(70, 42u)]
+    [InlineData(80, 3549u)]
+    public void BeastSpenderWaitsUntilTheNextComboWouldOverflow(byte beast, uint thirdGcd)
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(beast) });
+        world.SetStatuses([new(world.Player.ObjectId, 2677, world.Player.ObjectId, 40_000, 1)]);
+        world.PutOnRecast(52, 0);
+
+        var gcds = Run(world, 6500, ("burst", false)).Where(a => a.ActionKind == ActionKind.Gcd);
+        Assert.Equal(new[] { 31u, 37u, thirdGcd }, gcds.Select(a => a.ActualId));
+    }
+
+    [Fact]
+    public void ReleasesGaugeBeforeInnerReleaseWhenInfuriateWouldCap()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(90) });
+        world.SetStatuses([new(world.Player.ObjectId, 2677, world.Player.ObjectId, 40_000, 1)]);
+
+        var relevant = Run(world, 8000).Where(a => a.ActualId is 3549 or 7389 or 52).ToArray();
+        Assert.Equal(new[] { 3549u, 7389u, 52u }, relevant.Take(3).Select(a => a.ActualId));
+    }
+
+    [Theory]
+    [InlineData(141u, 1ul, 3)]
+    [InlineData(3849u, Enemy, 3)]
+    [InlineData(3849u, Enemy + 1, 1)]
+    [InlineData(0u, 1ul, 1)]
+    public void OnslaughtSpendsAllChargesOnlyDuringAnApplicablePartyBuff(uint buff, ulong buffTarget, int expected)
+    {
+        var world = World();
+        StatusSnapshot tempest = new(world.Player.ObjectId, 2677, world.Player.ObjectId, 40_000, 1);
+        world.SetStatuses(buff == 0 ? [tempest] : [tempest, new(buffTarget, buff, 23, 15_000, 1)]);
+        world.PutOnRecast(52, 0);
+
+        var attempts = Run(world, 10_000, ("burst", false));
+        Assert.Equal(expected, attempts.Count(a => a.ActualId == 7386));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EvenMinuteOnslaughtHoldEndsWhenTheBuffArrivesOrTheEstimatePasses(bool receivesBuff)
+    {
+        var world = World();
+        const int arrival = 1600;
+        var player = world.Player.ObjectId;
+        world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetStatuses([new(player, 2677, player, 40_000, 1)]);
+        world.PutOnRecast(52, 0);
+        var attempts = RunWithFrames(world, 8000, (scenario, elapsed) =>
+        {
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 127_000 + elapsed });
+            if (receivesBuff && elapsed == arrival)
+                scenario.SetStatuses([new(player, 2677, player, 40_000, 1), new(player, 141, 23, 15_000, 1)]);
+        }, ("burst", false));
+
+        var charges = attempts.Where(a => a.ActualId == 7386).ToArray();
+        Assert.Equal(receivesBuff ? 3 : 1, charges.Length);
+        Assert.True(charges[0].SubmittedAtMs >= (receivesBuff ? arrival : 2000));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriesNascentChaosIntoAnExpectedBuffWhenThereIsGaugeRoom(bool hasPartyBuffer)
+    {
+        var world = World();
+        const int arrival = 5600;
+        var player = world.Player.ObjectId;
+        var tempest = new StatusSnapshot(player, 2677, player, 40_000, 1);
+        var chaos = new StatusSnapshot(player, 1897, player, 20_000, 1);
+        world.SetStatuses([tempest, chaos]);
+        world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) });
+        world.PutOnRecast(52, 0);
+        if (hasPartyBuffer)
+            world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
+
+        var attempts = RunWithFrames(world, 9000, (scenario, elapsed) =>
+        {
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 122_000 + elapsed });
+            if (hasPartyBuffer && elapsed == arrival)
+                scenario.SetStatuses([tempest, chaos with { RemainingMs = 20_000 - arrival }, new(player, 141, 23, 15_000, 1)]);
+        }, ("burst", false));
+
+        var spender = Assert.Single(attempts, a => a.ActualId == 16465);
+        Assert.Equal(hasPartyBuffer ? 31u : 16465u, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+        Assert.Equal(hasPartyBuffer, spender.SubmittedAtMs >= arrival);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CountdownPullIsOptInAndHonorsCancellation(bool enabled, bool cancelled)
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { CountdownRemainingMs = 4000, InCombat = false, CombatElapsedMs = null });
+        var idleEnemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            idleEnemy with { Snapshot = idleEnemy.Snapshot with { InCombat = false } }
+        ]);
+        var attempts = RunWithFrames(world, 4800, (scenario, elapsed) =>
+        {
+            if (cancelled && elapsed == 2000)
+                scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
+        }, ("countdown-pull", enabled));
+
+        if (enabled && !cancelled)
+        {
+            var pull = Assert.Single(attempts, a => a.SubmittedAtMs < 4000);
+            Assert.Equal(46u, pull.ActualId);
+            Assert.InRange(pull.SubmittedAtMs, 3500, 3999);
+        }
+        else
+            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 4000);
+    }
+
+    [Theory]
+    [InlineData(true, true, 360_000, true)]
+    [InlineData(true, true, 300_000, false)]
+    [InlineData(false, true, 0, false)]
+    [InlineData(true, false, 0, false)]
+    public void PotionRequiresAnOptInConfiguredItemAndEvenMinuteBurst(bool enabled, bool configured, long elapsed, bool expected)
+    {
+        const uint itemId = 42_021;
+        var world = World();
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = elapsed });
+        world.SetStatuses([new(world.Player.ObjectId, 2677, world.Player.ObjectId, 40_000, 1)]);
+        if (configured)
+        {
+            world.SetPotionItemId(itemId);
+            world.Declare(SimulatedActionSpec.Item(itemId, recastMs: 270_000, animationLockMs: 1100));
+        }
+
+        var attempts = Run(world, 6500, ("potion", enabled));
+        if (expected)
+        {
+            var potion = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+            var release = Assert.Single(attempts, a => a.ActualId == 7389);
+            Assert.Equal(itemId, potion.ActualId);
+            Assert.True(potion.SubmittedAtMs > release.SubmittedAtMs);
+        }
+        else
+            Assert.DoesNotContain(attempts, a => a.ActionKind == ActionKind.Potion);
+    }
+
+    [Fact]
+    public void AreaBurstCountsNearbyHitsAndUsesSelfForPointBlankActions()
+    {
+        var world = World(enemies: 4);
+        var self = world.Player.ObjectId;
+        var attempts = Run(world, 24_000);
+        Assert.Contains(attempts, a => a.ActualId == 41 && a.TargetObjectId == self);
+        Assert.Contains(attempts, a => a.ActualId == 16462 && a.TargetObjectId == self);
+        Assert.Contains(attempts, a => a.ActualId == 3550 && a.TargetObjectId == self);
+        Assert.Contains(attempts, a => a.ActualId == 16463 && a.TargetObjectId == self);
+        Assert.Contains(attempts, a => a.ActualId == 25752 && a.TargetObjectId == self);
+        Assert.DoesNotContain(attempts, a => a.ActualId is 7387 or 3549 or 16465);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OutsideMeleeUsesTomahawkAndOnlyClosesDistanceWhenEnabled(bool gapCloser)
+    {
+        var attempts = Run(World(distance: 12), 5000, ("gap-closer", gapCloser));
+        Assert.Contains(attempts, a => a.ActualId == 46 && a.TargetObjectId == Enemy);
+        Assert.Equal(gapCloser, attempts.Any(a => a.ActualId == 7386 && a.TargetObjectId == Enemy));
+        Assert.DoesNotContain(attempts, a => a.ActualId == 31);
+    }
+
+    [Fact]
+    public void DefianceAndHolmgangAreOptInAndTargetSelf()
+    {
+        var world = World(hp: 10);
+        var defaults = Run(world, 5000);
+        Assert.DoesNotContain(defaults, a => a.ActualId is 43 or 48);
+        Assert.Contains(defaults, a => a.ActualId == 3552);
+        Assert.Contains(defaults, a => a.ActualId == 25751);
+
+        var enabled = Run(World(hp: 10), 5000, ("defiance", true), ("holmgang", true), ("defense", false));
+        Assert.Single(enabled, a => a.ActualId == 43 && a.TargetObjectId == world.Player.ObjectId);
+        Assert.Single(enabled, a => a.ActualId == 48 && a.TargetObjectId == world.Player.ObjectId);
+        Assert.DoesNotContain(enabled, a => a.ActualId is 3552 or 25751);
+    }
+
+    [Theory]
+    [InlineData(3, false, true, "reprisal")]
+    [InlineData(12, false, true, "shake-it-off")]
+    [InlineData(3, true, true, null)]
+    [InlineData(3, false, false, null)]
+    public void PartyMitigationRespectsRangeExistingCoverageAndToggle(float distance, bool covered, bool defense, string? expected)
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            rotation.SettingsValues = new Dictionary<string, SettingValue> { ["defense"] = SettingValue.FromBool(defense) };
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 7535 or 7388);
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                },
+                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
+                Statuses = covered ? new[] { new StatusSnapshot(Enemy, 1193, 11, 5000, 1) } : Array.Empty<StatusSnapshot>(),
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId, IsUnlocked = true, IsUsable = true
+                }).ToArray()
+            };
+            var action = rotation.ResolveMitigation(frame, new MitigationRequest(Enemy, 1000, 2500), 1);
+            Assert.Equal(expected, action?.ActionKey.Value);
+            if (action is { } selected)
+                Assert.Equal(ActionTarget.Self, selected.Target);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void ComboAndInfuriateRespectBeastCostAndChargeReduction()
+    {
+        var world = World();
+        Use(world, 45);
+        Assert.Equal(0, Beast(world));
+        Assert.False(world.TryGetStatus(2677, (uint)world.Player.ObjectId, out _));
+        Use(world, 31);
+        Use(world, 37);
+        Use(world, 45);
+        Assert.Equal(20, Beast(world));
+        Assert.True(world.TryGetStatus(2677, (uint)world.Player.ObjectId, out _));
+        Use(world, 52, self: true);
+        Assert.Equal(70, Beast(world));
+        var remainingCharge = world.GetNextChargeMs(52);
+        Use(world, 16465);
+        Assert.Equal(20, Beast(world));
+        Assert.Equal(remainingCharge - 7500, world.GetNextChargeMs(52));
+        Assert.True(world.LastDamageWasCritical && world.LastDamageWasDirectHit);
+        Assert.Equal(0, Beast(World()));
+    }
+
+    private static byte Beast(SimulatedCombatWorld world)
+    {
+        Assert.True(world.TryReadGauge(out var gauge));
+        return Assert.IsType<WarriorGauge>(gauge.Warrior).Beast;
+    }
+
+    private static void Use(SimulatedCombatWorld world, uint actionId, bool self = false)
+    {
+        var target = ResolvedActionTarget.ForObjectId(self ? world.Player.ObjectId : Enemy);
+        Assert.True(world.TryUseAction(actionId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
+        world.Advance(2500);
+    }
+
+    private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f, uint hp = 100)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Warrior, Level = 100, Role = JobRole.Tank, CurrentHp = hp });
+        world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
+        var jobWorld = new WarriorJobPack().World;
+        world.DeclareRange(jobWorld.ActionsForLevel(level));
+        world.DeclareDamageModifiers(jobWorld.DamageModifiers.ToArray());
+        world.SetCurrentTarget(Enemy);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
+        var hostiles = Enumerable.Range(0, enemies).Select(index =>
+            Entity(Enemy + (ulong)index, CombatEntityCategory.Hostile, new Vector3(distance, 0, index - 1), 100_000));
+        world.SetEntities([Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, hp), .. hostiles]);
+        return world;
+    }
+
+    private static SimEntity Entity(ulong id, CombatEntityCategory category, Vector3 position, uint hp) =>
+        new(new(id, (uint)id, category, position, 0.5f, 0, null, false, null, null, true,
+            category == CombatEntityCategory.Hostile, false, true, hp, Math.Max(100, hp),
+            10_000, 10_000, null, IsDummy: id == Enemy), $"Actor {id}");
+
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, params (string Key, bool Enabled)[] toggles) =>
+        RunWithFrames(world, duration, null, toggles);
+
+    private static ActionAttempt[] RunWithFrames(SimulatedCombatWorld world, int duration,
+        Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
+        InRotation(world, (host, loaded) =>
+        {
+            var ui = loaded.Ui;
+            foreach (var (key, enabled) in toggles)
+                Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            ui.PublishFrame();
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < duration; elapsed += 100)
+            {
+                world.Advance(100);
+                beforeFrame?.Invoke(world, elapsed + 100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts,
+                attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        });
+
+    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run)
+    {
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+        });
+        var manager = App.Resolve<RotationManager>();
+        PackageSessionTests.TestPackage.FromWarrior().InstallInto(manager.AcrRootDirectory, "WarriorAI");
+        manager.ReloadAll();
+        Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WarriorAI::ai.war"));
+        App.Resolve<Configuration>().TargetSelector.Enabled = false;
+        var combat = App.Resolve<ICombatRoutineService>();
+        combat.IsEnabled = false;
+        host.MockFramework.TriggerFrame();
+        return run(host, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
+    }
+
+    /// <summary>离线环境不读取键盘热键。</summary>
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+}

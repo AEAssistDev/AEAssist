@@ -105,5 +105,7 @@ public enum SimulatedGaugeFieldId : byte
     /// <summary>白魔法师血百合。</summary>
     BloodLily,
     /// <summary>白魔法师百合充能剩余毫秒。</summary>
-    LilyRemainingMs
+    LilyRemainingMs,
+    /// <summary>战士兽魂。</summary>
+    Beast
 }

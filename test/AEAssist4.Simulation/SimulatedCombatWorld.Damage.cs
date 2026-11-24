@@ -254,7 +254,7 @@ public sealed partial class SimulatedCombatWorld
             break;
         }
 
-        return spec.Potency;
+        return spec.ComboFromActionId != 0 && IsComboAfter(spec.ComboFromActionId) ? spec.ComboPotency : spec.Potency;
     }
 
     // 分段段数：与威力表同一份判定、同一份"落下之前"的量谱。没有声明就是 1 段。
@@ -285,10 +285,12 @@ public sealed partial class SimulatedCombatWorld
     // 直伤也要记目标。不带 `targetObjectId` 时，`_damageLog` 里每一条直伤的
     // `TargetObjectId` 都是 0：双目标场次里"这一发打的是主 boss 还是第二 boss"在账上读不出来，
     // 逐目标对账只能把它当成无主伤害。所以 `DealDamage` 的这个参数没有默认值可省。
-    private void DealDamage(uint sourceId, float potency, float multiplier, bool isDot, ulong? targetObjectId = null)
+    private void DealDamage(uint sourceId, float potency, float multiplier, bool isDot, ulong? targetObjectId = null,
+        bool guaranteedHit = false)
     {
         var (criticalRate, criticalMultiplier, directHitRate, directHitMultiplier) = CurrentHitRates();
-        DealDamage(sourceId, potency, multiplier, isDot, criticalRate, criticalMultiplier, directHitRate, directHitMultiplier,
+        DealDamage(sourceId, potency, multiplier, isDot, guaranteedHit ? 1 : criticalRate, criticalMultiplier,
+            guaranteedHit ? 1 : directHitRate, directHitMultiplier,
             targetObjectId);
     }
 
@@ -391,17 +393,28 @@ public sealed partial class SimulatedCombatWorld
     // 其余实体各按同一份威力与段数结算一次。主目标那一份已经在调用方结算过，这里跳过它。
     // 每个溅射目标走完整的 `DealDamage`（含暴击/直击节拍与 ledger），所以多目标时序列会比单体更长——
     // 这是真机行为（每个命中目标各自判定），不是实现细节。
-    private void DealAoeSplash(uint actionId, float potency, int hits, ulong mainTargetObjectId, in SimulatedActionSpec spec)
+    private void DealAoeSplash(uint actionId, float potency, int hits, ulong mainTargetObjectId, in SimulatedActionSpec spec,
+        bool guaranteedHit)
     {
+        var hasPrimary = !spec.AoeFromSelf;
+        ulong? preferredPrimary = null;
+        if (spec.AoeFromSelf && spec.AoeSecondaryPotencyMultiplier != 1f && _currentTarget.ObjectId is { } selected
+            && TryGetEntity(selected, out var target) && IsAoeSplashTarget(spec, mainTargetObjectId, target.Snapshot))
+            preferredPrimary = selected;
+
         for (var index = 0; index < _entityCount; index++)
         {
             var entity = _entities[index].Snapshot;
             if (!IsAoeSplashTarget(spec, mainTargetObjectId, entity))
                 continue;
 
+            var primary = !hasPrimary && (preferredPrimary == null || preferredPrimary == entity.ObjectId);
+            hasPrimary |= primary;
+            var splashPotency = primary ? potency : potency * spec.AoeSecondaryPotencyMultiplier;
             var multiplier = DamageMultiplierFor(entity.ObjectId);
             for (var hit = 0; hit < hits; hit++)
-                DealDamage(actionId, potency * spec.AoeSecondaryPotencyMultiplier, multiplier, isDot: false, targetObjectId: entity.ObjectId);
+                DealDamage(actionId, splashPotency, multiplier, isDot: false,
+                    targetObjectId: entity.ObjectId, guaranteedHit: guaranteedHit);
         }
     }
 

@@ -12,6 +12,7 @@ ACR 半边（`acr/`）的现行参考。宿主文档在仓库根的 `docs/README
 | 死亡 / 复活后怎么摆 | `ai-acr/recovery.md` |
 | 跑训练 / 保真 / KPI 门禁 | `combat-routine-release-baseline.md` |
 | 查机工士基线 | `ai-acr/machinist-baseline.md` |
+| 查战士基线 | `ai-acr/warrior-baseline.md` |
 | 查诗人契约（KPI、门槛、投影、轴、buff、清单、计分） | `contracts/brd-*.md` |
 | 查训练目标、轨迹、观察契约 | `contracts/objective-v3.md`、`contracts/trajectory-v1.md`、`contracts/observation-v1.md` |
 | 查诗人技能表与机制交叉核对 | `ffxiv-brd-pve.md`、`ffxiv-mechanics-crosscheck.md` |

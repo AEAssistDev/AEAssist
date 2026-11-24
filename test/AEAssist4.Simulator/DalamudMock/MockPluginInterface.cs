@@ -21,10 +21,10 @@ public class MockPluginInterface : IDalamudPluginInterface
     private readonly string _configFile;
     private readonly MockManifest _manifest = new();
 
-    public MockPluginInterface(IUiBuilder uiBuilder)
+    public MockPluginInterface(IUiBuilder uiBuilder, string? configDirectory = null)
     {
         UiBuilder = uiBuilder;
-        _configDir = Path.Combine(Path.GetTempPath(), "AEAssist4Sim");
+        _configDir = configDirectory ?? Path.Combine(Path.GetTempPath(), "AEAssist4Sim");
         Directory.CreateDirectory(_configDir);
         _configFile = Path.Combine(_configDir, "config.json");
         SeedTimeline();

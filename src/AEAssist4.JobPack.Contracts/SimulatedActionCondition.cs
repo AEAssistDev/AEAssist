@@ -28,6 +28,12 @@ public enum SimulatedConditionKind : byte
     LacksStatus,
     /// <summary>有指定状态，或指定量谱不低于阈值。</summary>
     OwnsStatusOrGaugeAtLeast,
+    /// <summary>所需动作是仍生效的上一段连击。</summary>
+    ComboAfter,
+    /// <summary>自己正处于战斗中。</summary>
+    InCombat,
+    /// <summary>自己身上状态的确切层数。</summary>
+    OwnsStatusWithExactStacks,
 }
 
 /// <summary>一条条件。只有 <see cref="Kind"/> 对应的那几个字段有意义，其余是 0／<see cref="SimulatedGaugeField.None"/>。</summary>
@@ -55,6 +61,18 @@ public readonly record struct SimulatedActionCondition(
     /// <summary>自己身上某条状态至少 <paramref name="minStacks"/> 层（用在"返场余音按尾声种类数取威力"）。</summary>
     public static SimulatedActionCondition OwnsStatusWithStacks(uint statusId, int minStacks) =>
         new(SimulatedConditionKind.OwnsStatusWithStacks, statusId, SimulatedGaugeField.None, minStacks);
+
+    /// <summary>指定动作必须是有效连击的上一段。</summary>
+    public static SimulatedActionCondition ComboAfter(uint actionId) =>
+        new(SimulatedConditionKind.ComboAfter, actionId, SimulatedGaugeField.None, 0);
+
+    /// <summary>仅在战斗中可用。</summary>
+    public static SimulatedActionCondition InCombat() =>
+        new(SimulatedConditionKind.InCombat, 0, SimulatedGaugeField.None, 0);
+
+    /// <summary>状态层数必须恰好满足要求。</summary>
+    public static SimulatedActionCondition OwnsStatusWithExactStacks(uint statusId, int stacks) =>
+        new(SimulatedConditionKind.OwnsStatusWithExactStacks, statusId, SimulatedGaugeField.None, stacks);
 
     /// <summary>某个量谱字段不低于阈值。</summary>
     public static SimulatedActionCondition GaugeAtLeast(SimulatedGaugeField field, int value) =>

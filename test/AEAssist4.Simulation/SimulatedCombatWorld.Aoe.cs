@@ -36,7 +36,7 @@ public sealed partial class SimulatedCombatWorld
         if (status.Side == SimulatedStatusSide.Self || !spec.AoeAppliesTargetStatuses)
             return 1;
 
-        var count = 1;
+        var count = spec.AoeFromSelf ? 0 : 1;
         for (var index = 0; index < _entityCount; index++)
         {
             var entity = _entities[index].Snapshot;

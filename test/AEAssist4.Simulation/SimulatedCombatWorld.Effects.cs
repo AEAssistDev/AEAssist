@@ -36,6 +36,8 @@ public sealed partial class SimulatedCombatWorld
         {
             SimulatedConditionKind.OwnsStatus => OwnsStatus(condition.StatusId),
             SimulatedConditionKind.LacksStatus => !OwnsStatus(condition.StatusId),
+            SimulatedConditionKind.ComboAfter => IsComboAfter(condition.StatusId),
+            SimulatedConditionKind.InCombat => IsInCombat,
             SimulatedConditionKind.OwnsStatusOrGaugeAtLeast => OwnsStatus(condition.StatusId)
                 || TryReadGaugeFieldOf(gauge, condition.Field.Id, out var resource) && resource >= condition.Value,
             // 二选一：两条里任意一条在身即可（"鹰眼或纷乱箭"）。两条都按 `OwnsStatus` 的同一份判据
@@ -45,6 +47,8 @@ public sealed partial class SimulatedCombatWorld
             // 层数门（返场余音按尾声种类数取威力）：判据是"自己身上、施加者是自己"的同一份读数。
             SimulatedConditionKind.OwnsStatusWithStacks =>
                 OwnedStatusStacks(condition.StatusId) >= condition.Value,
+            SimulatedConditionKind.OwnsStatusWithExactStacks =>
+                OwnedStatusStacks(condition.StatusId) == condition.Value,
             // 阈值 `Value` 是 int，字段读数也是 int（模型负责把 byte/long 安全地送过来）——
             // 比较不经过任何窄化，所以不会出现"超出 int 范围的读数被读成负数"那种判反。
             SimulatedConditionKind.GaugeAtLeast =>
@@ -55,6 +59,9 @@ public sealed partial class SimulatedCombatWorld
                 TryReadGaugeFieldOf(gauge, condition.Field.Id, out var notEqual) && notEqual != condition.Value,
             _ => false,
         };
+
+    private bool IsComboAfter(uint actionId) =>
+        _comboActionId == actionId && _comboExpiresAtMs > _clock.ElapsedMs;
 
     /// <summary>
     /// 规格声明的全部前提是否满足；不满足时通过 <paramref name="unmet"/> 给出是哪一条——
@@ -120,6 +127,9 @@ public sealed partial class SimulatedCombatWorld
         // `Value` 里存的是第二条状态 id（见 `OwnsAnyStatus` 的注释）。
         SimulatedConditionKind.OwnsAnyStatus => $"身上有状态 {condition.StatusId} 或 {(uint)condition.Value}",
         SimulatedConditionKind.LacksStatus => $"身上没有状态 {condition.StatusId}",
+        SimulatedConditionKind.ComboAfter => $"上一段连击为动作 {condition.StatusId}",
+        SimulatedConditionKind.InCombat => "处于战斗状态",
+        SimulatedConditionKind.OwnsStatusWithExactStacks => $"身上状态 {condition.StatusId} 恰为 {condition.Value} 层",
         SimulatedConditionKind.OwnsStatusOrGaugeAtLeast => $"身上有状态 {condition.StatusId} 或量谱 {condition.Field.Name} 不低于 {condition.Value}",
         SimulatedConditionKind.GaugeAtLeast => $"量谱 {condition.Field.Name} 不低于 {condition.Value}",
         // 不在这里强转任何职业枚举：字段名取 `SimulatedGaugeField.Name`（"活动歌""灵魂之声"…），
@@ -184,20 +194,23 @@ public sealed partial class SimulatedCombatWorld
     {
         // 每次施加/刷新都换新实例号：旧实例上的 DoT/到期事件按号查不到，自然失效。
         var instanceId = ++_nextStatusInstance;
-        var expiresAtMs = _clock.ElapsedMs + status.DurationMs;
         var index = IndexOfStatus(_statuses, _statusCount, targetObjectId, status.StatusId);
+        var duration = status.DurationMs;
+        if (status.MaximumExtendedDurationMs > 0 && index >= 0 && _statuses[index].SourceObjectId == _player.ObjectId)
+            duration = Math.Min(status.MaximumExtendedDurationMs, duration + (_statuses[index].RemainingMs ?? 0));
+        var expiresAtMs = _clock.ElapsedMs + duration;
         if (index >= 0)
         {
             _statuses[index] = _statuses[index] with
             {
                 SourceObjectId = _player.ObjectId,
-                RemainingMs = status.DurationMs,
+                RemainingMs = duration,
                 Stacks = status.Stacks,
                 CanDispel = status.CanDispel
             };
             // 刷新 = 重拍快照（旧面板作废），跳伤害计时也从头起算。
             _statusRuntimes[index] = RuntimeFor(status, targetObjectId, expiresAtMs, instanceId);
-            RecordStatusChange(DiagnosticStatusChange.Refreshed, status.StatusId, targetObjectId, status.DurationMs);
+            RecordStatusChange(DiagnosticStatusChange.Refreshed, status.StatusId, targetObjectId, duration);
             ScheduleStatusEvents(index);
             return;
         }

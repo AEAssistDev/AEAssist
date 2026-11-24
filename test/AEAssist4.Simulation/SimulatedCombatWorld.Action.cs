@@ -245,17 +245,6 @@ public sealed partial class SimulatedCombatWorld
         else
             UseRecastCharge(spec);
 
-        if (spec.BreaksCombo)
-        {
-            _comboActionId = 0;
-            _comboExpiresAtMs = 0;
-        }
-        else if (spec.ComboDurationMs > 0)
-        {
-            _comboActionId = actionId;
-            _comboExpiresAtMs = _clock.ElapsedMs + spec.ComboDurationMs;
-        }
-
         if (spec.AnimationLockMs > 0)
             _animationLockMs = MathF.Max(_animationLockMs, spec.AnimationLockMs);
 
@@ -344,19 +333,34 @@ public sealed partial class SimulatedCombatWorld
         var potency = ResolvePotency(spec, castGauge);
         var hits = ResolveHits(spec, castGauge);
         var damageMultiplier = DamageMultiplierFor(statusTarget);
+        var guaranteedHit = spec.GuaranteedCriticalDirectHit
+            && (spec.GuaranteedCriticalDirectHitStatus == 0 || OwnsStatus(spec.GuaranteedCriticalDirectHitStatus));
         if (!spec.AoeFromSelf)
             for (var hit = 0; hit < hits; hit++)
-                DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget);
+                DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget, guaranteedHit: guaranteedHit);
         // AoE：范围内其余敌对实体各吃一份同样的直伤；圆形与扇形共用范围状态的命中判定。
         // 单体动作（半径 0）与圈内没有别的目标时，这一行什么都不做，读数与没有这段代码逐位相同。
         if (spec.AoeRadiusYalms > 0f)
-            DealAoeSplash(actionId, potency, hits, statusTarget, spec);
+            DealAoeSplash(actionId, potency, hits, statusTarget, spec, guaranteedHit);
 
         // 消耗放在伤害结算之后：段数与威力取档要看到这一发落下时身上还挂着的那条状态。
         // 先消耗会把"纷乱箭的 3 段"算成 1 段，而那时没有任何东西会红——伤害只是变小了。
         ConsumeStatuses(spec);
         if (spec.ConsumedStatusStack != 0)
             RemoveOwnedStatus(spec.ConsumedStatusStack, singleStack: true);
+        if (spec.ReducedRecastActionId != 0 && TryFindSpec(spec.ReducedRecastActionId, out var reduced))
+            AdvanceRecastGroup(RecastGroupOf(reduced), spec.RecastReductionMs);
+
+        if (spec.BreaksCombo || (spec.ComboDurationMs > 0 && spec.ComboFromActionId != 0 && !IsComboAfter(spec.ComboFromActionId)))
+        {
+            _comboActionId = 0;
+            _comboExpiresAtMs = 0;
+        }
+        else if (spec.ComboDurationMs > 0)
+        {
+            _comboActionId = actionId;
+            _comboExpiresAtMs = _clock.ElapsedMs + spec.ComboDurationMs;
+        }
 
         RecordActionUsed(actionId, spec);
         // 武器技能序号只在成功路径上推进，与 `RecordActionUsed` 同一时刻——失败不消耗序号，

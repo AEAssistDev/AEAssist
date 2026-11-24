@@ -97,6 +97,10 @@ public readonly record struct SimulatedActionSpec(
     public long ComboDurationMs { get; init; }
     /// <summary>此动作出手后结束连击。未声明刷新或结束的动作会保留当前连击。</summary>
     public bool BreaksCombo { get; init; }
+    /// <summary>指定上一段连击仍生效时改用连击威力。</summary>
+    public uint ComboFromActionId { get; init; }
+    /// <summary>满足连击条件时的威力。</summary>
+    public float ComboPotency { get; init; }
     /// <summary>只能选中倒地的小队成员。</summary>
     public bool RequiresDeadPartyMember { get; init; }
     /// <summary>只能选中倒地的友方玩家。</summary>
@@ -111,6 +115,15 @@ public readonly record struct SimulatedActionSpec(
     public uint FreeResourceStatus { get; init; }
     /// <summary>成功时消耗指定自身状态的一层；0 表示无。</summary>
     public uint ConsumedStatusStack { get; init; }
+    /// <summary>非零时，本次命中推进指定动作的充能进度。</summary>
+    public uint ReducedRecastActionId { get; init; }
+    /// <summary>推进的充能毫秒数。</summary>
+    public long RecastReductionMs { get; init; }
+
+    /// <summary>命中必定暴击且直击；如指定状态，则仅在该状态存在时生效。</summary>
+    public bool GuaranteedCriticalDirectHit { get; init; }
+    /// <summary>必定暴击且直击所需的自身状态，0 表示无条件。</summary>
+    public uint GuaranteedCriticalDirectHitStatus { get; init; }
     /// <summary>GCD：默认 2.5 秒、共享 GCD 复唱组。catalog 里绝大多数 GCD 都是这个形状。</summary>
     public static SimulatedActionSpec Gcd(
         uint actionId,

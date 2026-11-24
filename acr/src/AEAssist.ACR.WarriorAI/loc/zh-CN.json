@@ -1,0 +1,10 @@
+{
+  "ai.war.aoe": "自动选择范围循环",
+  "ai.war.burst": "自动狂暴／原初的解放",
+  "ai.war.defense": "自动自保与团队减伤",
+  "ai.war.defiance": "战斗中自动开启守护",
+  "ai.war.gap_closer": "允许突进到远处目标",
+  "ai.war.holmgang": "危急时自动死斗",
+  "ai.war.countdown_pull": "倒计时飞斧开怪",
+  "ai.war.potion": "双数分钟爆发使用力量药"
+}

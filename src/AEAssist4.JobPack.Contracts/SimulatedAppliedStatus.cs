@@ -68,4 +68,7 @@ public readonly record struct SimulatedAppliedStatus(
 {
     /// <summary>在全局周期上恢复自身 MP 的固定值。</summary>
     public uint MpPerTick { get; init; }
+
+    /// <summary>非零时将本次时长加至已有状态的剩余时长，并按此上限截断。</summary>
+    public long MaximumExtendedDurationMs { get; init; }
 }

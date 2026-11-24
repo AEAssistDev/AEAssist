@@ -1,0 +1,10 @@
+{
+  "ai.war.aoe": "Automatically select AoE rotation",
+  "ai.war.burst": "Automatic Berserk / Inner Release",
+  "ai.war.defense": "Automatic personal and party mitigation",
+  "ai.war.defiance": "Enable Defiance in combat",
+  "ai.war.gap_closer": "Allow gap closers from outside melee range",
+  "ai.war.holmgang": "Emergency Holmgang",
+  "ai.war.countdown_pull": "Pull with Tomahawk at the end of a countdown",
+  "ai.war.potion": "Use strength potion in even-minute burst windows"
+}

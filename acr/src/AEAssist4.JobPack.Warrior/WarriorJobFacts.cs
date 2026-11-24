@@ -1,0 +1,41 @@
+namespace AEAssist4.JobPack.Warrior;
+
+/// <summary>战士 PvE 状态、等级特性与技能几何。</summary>
+public static class WarriorJobFacts
+{
+    public const byte BeastCap = 100;
+    public const byte BeastCost = 50;
+    public const byte BeastLevel = 35;
+    public const byte TempestAoeLevel = 40;
+    public const byte TempestSingleLevel = 50;
+    public const byte InfuriateMasteryLevel = 66;
+    public const byte ReleaseLevel = 70;
+    public const byte ChaosLevel = 72;
+    public const byte InnerChaosLevel = 80;
+    public const byte RendLevel = 90;
+    public const byte WrathLevel = 96;
+    public const byte RuinationLevel = 100;
+    public const byte ReleaseStacks = 3;
+    public const long ReleaseDurationMs = 15_000;
+    public const long InfuriateReductionMs = 5000;
+    public const uint DefianceStatus = 91;
+    public const uint BerserkStatus = 86;
+    public const uint ReleaseStatus = 1177;
+    public const uint TempestStatus = 2677;
+    public const uint NascentChaosStatus = 1897;
+    public const uint RendReadyStatus = 2624;
+    public const uint RuinationReadyStatus = 3834;
+    public const uint WrathReadyStatus = 3901;
+    public const uint RawIntuitionStatus = 735;
+    public const uint BloodwhettingStatus = 2678;
+    public const uint ThrillStatus = 87;
+    public const uint RampartStatus = 1191;
+    public const uint VengeanceStatus = 89;
+    public const uint DamnationStatus = 3832;
+    public const uint ReprisalStatus = 1193;
+    public const uint ShakeStatus = 1457;
+    public const uint HolmgangStatus = 409;
+    public const float MeleeRange = 3;
+    public const float CircleRadius = 5;
+    public const float RangedReach = 20;
+}
