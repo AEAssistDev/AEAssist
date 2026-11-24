@@ -140,12 +140,13 @@ public class CoreEntry : IDisposable
         IToastGui toastGui,
         IBuddyList buddyList,
         IKeyState keyState,
-        IGameInteropProvider gameInteropProvider)
+        IGameInteropProvider gameInteropProvider,
+        IDutyState dutyState)
     {
         var host = new DalamudServiceHost(pluginInterface, commandManager, framework,
             clientState, playerState, dataManager, textureProvider, log,
             objectTable, partyList, targetManager, condition, jobGauges,
-            chatGui, toastGui, buddyList, keyState, gameInteropProvider);
+            chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState);
         var provider = ServiceRegistrar.Build(host);
         return new CoreEntry(provider, startOnlineData: true);
     }

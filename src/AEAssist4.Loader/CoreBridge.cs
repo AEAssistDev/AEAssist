@@ -35,6 +35,7 @@ public class CoreBridge
         typeof(IBuddyList),
         typeof(IKeyState),
         typeof(IGameInteropProvider),
+        typeof(IDutyState),
     ];
 
     private readonly IDalamudPluginInterface _pluginInterface;
@@ -61,11 +62,13 @@ public class CoreBridge
         IToastGui toastGui,
         IBuddyList buddyList,
         IKeyState keyState,
-        IGameInteropProvider gameInteropProvider)
+        IGameInteropProvider gameInteropProvider,
+        IDutyState dutyState)
     {
         _pluginInterface = pluginInterface;
         _services = [pluginInterface, commandManager, framework, clientState, playerState, dataManager, textureProvider, log,
-            objectTable, partyList, targetManager, condition, jobGauges, chatGui, toastGui, buddyList, keyState, gameInteropProvider];
+            objectTable, partyList, targetManager, condition, jobGauges, chatGui, toastGui, buddyList, keyState, gameInteropProvider,
+            dutyState];
         _log = log;
     }
 

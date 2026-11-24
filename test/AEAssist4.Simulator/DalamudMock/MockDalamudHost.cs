@@ -32,6 +32,7 @@ public class MockDalamudHost : IDalamudHost
     public IBuddyList BuddyList { get; }
     public IKeyState KeyState { get; }
     public IGameInteropProvider GameInteropProvider { get; } = new MockGameInteropProvider();
+    public IDutyState DutyState { get; }
 
     public MockFramework MockFramework { get; }
     public MockUiBuilder MockUiBuilder { get; }
@@ -58,6 +59,7 @@ public class MockDalamudHost : IDalamudHost
         PartyList = new MockPartyList(world);
         TargetManager = new MockTargetManager(world);
         Condition = new MockCondition(world);
+        DutyState = new MockDutyState(world);
         JobGauges = new MockJobGauges();
         ChatGui = new MockChatGui();
         ToastGui = new MockToastGui();

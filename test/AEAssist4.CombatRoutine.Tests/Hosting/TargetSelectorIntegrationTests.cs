@@ -54,6 +54,40 @@ public sealed class TargetSelectorIntegrationTests
     }
 
     [Fact]
+    public void SelectorWaitsForDutyStartAndRecommencementBeforeAcquiringOrSwitchingTargets()
+    {
+        var world = World(inCombat: false);
+        var waiting = world.Encounter with { DutyState = DutyState.InProgress, IsDutyStarted = false };
+        var started = waiting with { IsDutyStarted = true };
+        world.SetEncounter(waiting);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+
+        Publish(provider, routine);
+        world.Advance(1_500);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+
+        world.SetEncounter(started);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEncounter(waiting);
+        settings.Priority = TargetSelectorPriority.HighestCurrentHp;
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        world.SetEncounter(started);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
     public void MasterSwitchEnablesAcquisitionAndPriorityChangesOutsideCombat()
     {
         var world = World(inCombat: false);

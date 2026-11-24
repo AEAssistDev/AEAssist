@@ -13,21 +13,30 @@ public sealed class MemApiDuty : IMemApiDuty
     private readonly IClientState _clientState;
     private readonly IDataManager _dataManager;
     private readonly IPartyList _partyList;
+    private readonly IDutyState _dutyState;
 
     public MemApiDuty(
         ICondition condition,
         IClientState clientState,
         IDataManager dataManager,
-        IPartyList partyList)
+        IPartyList partyList,
+        IDutyState dutyState)
     {
         _condition = condition;
         _clientState = clientState;
         _dataManager = dataManager;
         _partyList = partyList;
+        _dutyState = dutyState;
     }
 
     public bool IsBoundByDuty() =>
         _condition[ConditionFlag.BoundByDuty];
+
+    // 与 Dalamud 副本服务识别的绑定条件一致，包含副本使用的其他绑定标志。
+    public bool? IsDutyStarted() =>
+        IsBoundByDuty() || _condition[ConditionFlag.BoundByDuty56] || _condition[ConditionFlag.BoundByDuty95]
+            ? _dutyState.IsDutyStarted
+            : null;
 
     public bool IsOver() =>
         !IsBoundByDuty() && _clientState.TerritoryType == 0;

@@ -9,6 +9,8 @@ public interface IMemApiDuty
 
     /// <summary>是否在副本中 (进出都有动画锁)</summary>
     bool IsBoundByDuty();
+    /// <summary>客户端是否已确认当前副本开始，副本外或未采样时为 null。</summary>
+    bool? IsDutyStarted();
     /// <summary>副本是否已结束</summary>
     bool IsOver();
     /// <summary>是否在 Boss 战中</summary>

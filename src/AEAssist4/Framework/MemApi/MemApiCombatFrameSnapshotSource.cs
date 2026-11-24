@@ -284,7 +284,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             InMission = duty.InMission(),
             InDeepDungeon = duty.InDeepDungeon(),
             // 宿主自己就用它 gate 整条执行链；作者拿到它才能解释"这帧为什么什么都没发生"。
-            IsBetweenAreas = condition[ConditionFlag.BetweenAreas]
+            IsBetweenAreas = condition[ConditionFlag.BetweenAreas],
+            IsDutyStarted = duty.IsDutyStarted()
         };
         return true;
     }

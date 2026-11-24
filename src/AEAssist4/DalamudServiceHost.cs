@@ -27,6 +27,7 @@ internal sealed class DalamudServiceHost : IDalamudHost
     public IBuddyList BuddyList { get; }
     public IKeyState KeyState { get; }
     public IGameInteropProvider GameInteropProvider { get; }
+    public IDutyState DutyState { get; }
 
     public DalamudServiceHost(
         IDalamudPluginInterface pluginInterface,
@@ -46,7 +47,8 @@ internal sealed class DalamudServiceHost : IDalamudHost
         IToastGui toastGui,
         IBuddyList buddyList,
         IKeyState keyState,
-        IGameInteropProvider gameInteropProvider)
+        IGameInteropProvider gameInteropProvider,
+        IDutyState dutyState)
     {
         PluginInterface = pluginInterface;
         UiBuilder = pluginInterface.UiBuilder;
@@ -67,5 +69,6 @@ internal sealed class DalamudServiceHost : IDalamudHost
         BuddyList = buddyList;
         KeyState = keyState;
         GameInteropProvider = gameInteropProvider;
+        DutyState = dutyState;
     }
 }

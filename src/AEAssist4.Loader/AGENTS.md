@@ -22,8 +22,9 @@ Dalamud 插件入口，全仓最薄：对 `AEAssist4` **零编译期依赖**，�
 ## 宿主服务
 
 - 来源：`IDalamudHost` 除 `IUiBuilder` 外的属性。
-- 顺序固定：`IDalamudPluginInterface` 起、`IGameInteropProvider` 止。新服务追加到末尾。
+- 顺序固定：`IDalamudPluginInterface` 起、`IDutyState` 止。新服务追加到末尾。
 - 加服务要同改 `Plugin` 构造、`CoreBridge` 的 `EntrySignature` 和 `_services`、Core 的 Loader 入口与服务袋。Loader 与 Core 须随同一构建更新。
+- `AEAssist4.sln` 先构建 Core 再构建 Loader，使开发插件监测到 Loader 更新时能读到配套的 Core。
 
 ## 静默失败
 

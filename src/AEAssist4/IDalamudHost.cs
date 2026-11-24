@@ -31,4 +31,5 @@ public interface IDalamudHost
     // "哪个键按下了"，而热键要在框架线程上判、还要在无窗口的环境（模拟器、无头测试）里判得出来。
     IKeyState KeyState { get; }
     IGameInteropProvider GameInteropProvider { get; }
+    IDutyState DutyState { get; }
 }

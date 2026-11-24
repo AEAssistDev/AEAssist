@@ -507,10 +507,11 @@ public sealed class SimulatedObjectLayerTests
     private static MemApiCombat RealCombat(SimulatedCombatWorld world) =>
         new(new MockObjectTable(world), new MockDataManager(), new MockCommandManager());
 
-    // `MemApiDuty` 只注入 `IPartyList`——人数兜底不归它管。
-    private static MemApiDuty RealDuty(SimulatedCombatWorld world) =>
-        new(new MockCondition(world), new MockClientState(world), new MockDataManager(),
-            new MockPartyList(world));
+    private static MemApiDuty RealDuty(SimulatedCombatWorld world)
+    {
+        var host = new MockDalamudHost(world);
+        return new(host.Condition, host.ClientState, host.DataManager, host.PartyList, host.DutyState);
+    }
 
     // ── 两个替身"读不到"的面 ──────────────────────────────────────
 

@@ -73,6 +73,14 @@ internal sealed class TargetSelectorService(
             _aoeDecision = default;
         }
 
+        // 等起始圈解除后立即重新评估，期间仍记录手动选中的目标。
+        if (frame.Encounter.IsDutyStarted == false)
+        {
+            _nextEvaluationAtMs = now;
+            _aoeDecision = default;
+            return false;
+        }
+
         var canScoreAoe = aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
         if (provider != _aoeProvider)

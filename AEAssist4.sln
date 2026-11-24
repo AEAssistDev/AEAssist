@@ -10,6 +10,9 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4", "src\AEAssist4\AEAssist4.csproj", "{05D1B6BE-FDC7-4364-AE41-C1AB6726408D}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.Loader", "src\AEAssist4.Loader\AEAssist4.Loader.csproj", "{6E37459D-9F4F-409A-AA5B-6F56F63369A5}"
+	ProjectSection(ProjectDependencies) = postProject
+		{05D1B6BE-FDC7-4364-AE41-C1AB6726408D} = {05D1B6BE-FDC7-4364-AE41-C1AB6726408D}
+	EndProjectSection
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.ImGuiEx", "src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj", "{DAFDDD18-AA92-4F3E-9404-D46FDE3B3A1C}"
 EndProject

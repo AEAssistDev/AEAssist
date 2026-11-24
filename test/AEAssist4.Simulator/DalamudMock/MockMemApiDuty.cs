@@ -13,6 +13,7 @@ namespace AEAssist4.Simulator.DalamudMock;
 public sealed class MockMemApiDuty(SimulatedCombatWorld world) : IMemApiDuty
 {
     public bool IsBoundByDuty() => world.Encounter.DutyState == DutyState.InProgress;
+    public bool? IsDutyStarted() => world.Encounter.IsDutyStarted;
     public bool IsOver() => world.Encounter.DutyState == DutyState.Complete;
     public bool InBossBattle() => world.Encounter.InBossBattle == true;
     public bool InMission() => world.Encounter.InMission == true;

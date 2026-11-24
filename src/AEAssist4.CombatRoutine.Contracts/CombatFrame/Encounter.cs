@@ -49,4 +49,6 @@ public readonly record struct EncounterSnapshot(
     public bool? InDeepDungeon { get; init; }
     // 是否在读图/过场过渡中。宿主自己用它 gate 整条执行链，作者据此解释"这帧为什么没动作"。
     public bool? IsBetweenAreas { get; init; }
+    // 客户端是否已确认当前副本开始。副本外或未采样时为 null。
+    public bool? IsDutyStarted { get; init; }
 }
