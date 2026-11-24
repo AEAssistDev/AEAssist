@@ -1,22 +1,12 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
-/// <summary>
-/// 状态表的一行：某个状态桶、某条车道上，排在第几位的动作与它在求解轨迹里出现的次数。
-/// </summary>
+/// <summary>状态表的一行：某个状态桶、某条车道上，排在第几位的动作与它在求解轨迹里出现的次数。</summary>
 internal sealed record PriorityStateEntry(PriorityStateBucket Bucket, bool IsGcd, uint ActionId, string Key, int Count);
 
 /// <summary>
-/// 求解结果的**状态索引**形态：桶 → 该桶下按出现次数排好序的动作优先级。
-///
-/// <para>
-/// 真实世界能执行的对象是"看状态选动作"的策略，不是按毫秒查的时刻表——时刻表在回放里会被动画锁、
-/// 排队与候选域裁剪往后挪，挪过一次就整表错位。把 beam 的轨迹折成这张表之后，回放侧每个决策点
-/// 只要算出同一个桶、取表里第一个"当帧真的可选"的动作就行，容差从 ±epoch 降到零。
-/// </para>
-/// <para>
-/// 排序只用出现次数（同数按动作 id 升序），不掺价值：次数是求解轨迹自己的投票，掺了价值就变成
-/// 又一层手调权重，蒸馏成表时也不好解释。
-/// </para>
+/// 求解结果的状态索引形态：桶 → 该桶下按出现次数排好序的动作优先级。
+/// 世界能执行的是"看状态选动作"的策略；折成这张表后回放侧只要算出同一个桶、取第一个"当帧真的可选"的动作，容差从 ±epoch 降到零。
+/// 排序只用出现次数（同数按动作 id 升序），不掺价值。
 /// </summary>
 internal sealed class PriorityStateTable
 {
@@ -83,10 +73,7 @@ internal sealed class PriorityStateTable
         return false;
     }
 
-    /// <summary>
-    /// 直接写一整行（模型排好序的候选表）：顺序就是优先级，<c>Count</c> 记成反序名次，
-    /// 只为让报告与"按出现次数"的表共用同一列。
-    /// </summary>
+    /// <summary>直接写一整行（模型排好序的候选表）：顺序就是优先级，<c>Count</c> 记成反序名次，只为与"按出现次数"的表共用一列。</summary>
     public void SetRanking(PriorityStateBucket bucket, bool isGcd, IReadOnlyList<PriorityStateEntry> ranking)
     {
         ArgumentNullException.ThrowIfNull(ranking);

@@ -7,11 +7,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 绝峰箭的暂缓只认两条时间事实：猛者还剩多少、猛者冷却还剩多少。
-///
-/// <para>
-/// 两条都不成立时必须立刻兑现（返回 0）——这条规则只描述"什么时候值得等"，
-/// 所以判据里没有力量、没有优先级，只有时间；会变的只有排班数据。
-/// </para>
+/// 两条都不成立时立刻兑现（返回 0）——规则只描述"什么时候值得等"，判据里没有力量与优先级。
 /// </summary>
 public class BardSchedulerApexHoldTests
 {

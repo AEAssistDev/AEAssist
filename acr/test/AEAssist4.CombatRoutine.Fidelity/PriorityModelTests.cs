@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.BardAI.Trainer.Scenario;
@@ -9,14 +9,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 前瞻模型的三条门禁：合成战斗上手算的期望伤害要对上（保真口径不许自己漂）、beam 必须确定性、
-/// 期望伤害读数必须只读且不进位置参数表（不能偷偷改评分口径）。
-///
-/// <para>
-/// 合成战斗刻意不带队伍窗（`SupportFactor = 1`）：这样期望伤害是一串可以直接写在断言里的数，
-/// 读者不用先跑一遍世界才知道对不对。真实的 1% 保真门在 `analyze priority-model` 里跑，
-/// 那条要吃一整条参考序列，不适合放进单元测试。
-/// </para>
+/// 前瞻模型的三条门禁：合成战斗上手算的期望伤害要对上、beam 必须确定性、期望伤害读数只读且不进位置参数表。
+/// 合成战斗刻意不带队伍窗（`SupportFactor = 1`），期望值因此可以直接写在断言里；真实 1% 保真门在
+/// `analyze priority-model` 里跑。
 /// </summary>
 public sealed class PriorityModelTests
 {
@@ -39,8 +34,7 @@ public sealed class PriorityModelTests
         Assert.Equal(459d, result.TotalExpectedDamage, 6);
         Assert.Equal(306d, result.DotExpectedDamage, 6);
         Assert.Equal(153d, result.DirectExpectedDamage, 6);
-        // 期末存量量的是"最后一条决策那一刻还挂着多少 DoT 跳伤"，它是总额的子集（43.5 秒后不再有跳伤，
-        // 但那段跳伤已经被推进到战斗结束时结进总额），不能再加一次。
+        // 期末存量是总额的子集：43.5 秒后不再有跳伤，但那段已被推进到战斗结束、结进总额，不能再加一次。
         Assert.Equal(306d, result.RemainingDotExpectedDamage, 6);
         Assert.Equal(459d, result.Objective, 6);
     }
@@ -153,9 +147,8 @@ public sealed class PriorityModelTests
     [Fact]
     public void RefreshingBothDotsAtFullDurationAddsNoDotTicks()
     {
-        // 场景：t=0 上满两条 DoT（各 45 秒），立刻用铁颚箭续一次。
-        // 续期没有多出任何一跳——边际期望伤害只能是铁颚箭自己的 100 威力直伤，
-        // 若这里算出几千，说明 `total` 与期末存量把同一批跳记了两次。
+        // 场景：t=0 上满两条 DoT（各 45 秒），立刻用铁颚箭续一次；续期不该多出任何一跳，
+        // 边际期望伤害只能是铁颚箭自己的 100 威力直伤。
         var profile = PriorityModelProfile.FromStats(90_000, 0, SimulatedCombatStats.Level100Base, NoPartyWindow);
 
         var dotsOnly = new PriorityModel(profile).Run(
@@ -182,8 +175,7 @@ public sealed class PriorityModelTests
     [Fact]
     public void HorizonTruncatedStockDoesNotCountTicksBeyondTheHorizon()
     {
-        // rollout 的评分只看 8 个 GCD：存量必须截在 horizon 末端，
-        // 否则续毒会把 horizon 之外的跳伤白算进分数（同一批跳被 total 与存量各记一次）。
+        // rollout 的评分只看 8 个 GCD：存量必须截在 horizon 末端，否则续毒会把 horizon 之外的跳伤白算进分数。
         var profile = PriorityModelProfile.FromStats(90_000, 0, SimulatedCombatStats.Level100Base, NoPartyWindow);
         var model = new PriorityModel(profile);
         model.Restore(new PriorityModelSeed(

@@ -3,13 +3,11 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.DataPipeline.Cache;
 
 /// <summary>
-/// `reference-sequences.jsonl` 的读取器：每行一份 parse 的身份（rank / 玩家 / report / fight / 诗人 actor）
-/// 与人类动作序列。动作空值 `patch: 0` / `aDPS: 0` 是数据源的占位，不参与身份判断。
-/// 只保留身份与动作键；坏行带行号抛出，不猜字段。
+/// `reference-sequences.jsonl` 的读取器：每行一份 parse 的身份（rank / 玩家 / report / fight / 诗人 actor）与人类动作键。
+/// 只保留身份与 `kind` ∈ gcd/ogcd 且 `mapped` 的动作；坏行带行号抛出，不猜字段。
 /// </summary>
 public static class FflogsReferenceSequences
 {
-    /// <summary>读一个参考集文件，按文件顺序返回。</summary>
     public static IReadOnlyList<FflogsReferenceSequence> Read(string path, string origin)
     {
         if (!File.Exists(path))

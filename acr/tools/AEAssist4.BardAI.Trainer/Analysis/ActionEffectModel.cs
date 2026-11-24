@@ -12,13 +12,6 @@ internal sealed record EffectDependency(string From, string To, string Condition
 /// <summary>
 /// 动作效果账与依赖图：从 `GeneratedFacts` + `BardActions` + `BardActionTable` 的声明建，
 /// 不读战斗读数、不把 buff 折算成威力（facts 没有那个字段）。
-///
-/// <para>
-/// 边际价值模型（当前没有消费者，供单副本模型求解用）：
-/// <c>v(action, s) = immediate(s) + grants(s) + gauge(s) + dot(s)</c>——
-/// 即时威力（按当前状态取档）、授予 buff 的声明价值、量谱变化对后续可用性的影响、DoT 覆盖价值。
-/// 静态表只是它在「无 buff、无状态」时的投影。
-/// </para>
 /// </summary>
 internal sealed record ActionEffectModel(
     // 全部动作的效果账（按 key 排序）。
@@ -39,12 +32,6 @@ internal sealed record ActionEffectModel(
 
         return null;
     }
-
-    /// <summary>边际价值公式的可读形式（不填数，因为 buff 的价值没有声明字段）。</summary>
-    public static string MarginalFormula(ActionEffect action) =>
-        string.Create(
-            CultureInfo.InvariantCulture,
-            $"v({action.Key}, s) = immediate(s) + grants({action.Grants.Count}) + gauge({action.Gauge.Count}) + dot(s)");
 
     /// <summary>建整张账：动作 → 授予状态 → 使能动作 → 条件加成。</summary>
     public static ActionEffectModel Build() => Build(BardActions.Defs);

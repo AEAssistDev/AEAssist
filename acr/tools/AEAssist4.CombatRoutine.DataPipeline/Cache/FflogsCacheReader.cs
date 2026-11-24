@@ -9,7 +9,6 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Cache;
 /// </summary>
 public static class FflogsCacheReader
 {
-    /// <summary>读一份 `meta.json`；`reportCode` / `fightId` / `startTime` 缺失即坏数据。</summary>
     public static FflogsCacheMeta ReadMeta(string path, string origin)
     {
         try
@@ -47,7 +46,6 @@ public static class FflogsCacheReader
         }
     }
 
-    /// <summary>读一份 `actors.json`；根不是数组即坏数据，元素缺字段按 0 / 空串保留。</summary>
     public static IReadOnlyList<FflogsCacheActor> ReadActors(string path, string origin)
     {
         try
@@ -57,6 +55,7 @@ public static class FflogsCacheReader
                 throw new InvalidDataException($"{origin}: root must be an array.");
 
             var actors = new List<FflogsCacheActor>();
+            // 元素缺字段按 0 / 空串保留：actor 只用来分 Boss 与队友，不猜缺失身份。
             foreach (var actor in document.RootElement.EnumerateArray())
             {
                 if (actor.ValueKind != JsonValueKind.Object)

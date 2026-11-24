@@ -9,21 +9,10 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// **兜底损失归因**（不是 regret）：在死亡网格上逐格跑一遍带恢复门的 `BardPolicy`
-/// 与同轴无死亡孪生，按 `(决策类别 × 相位桶 × 分支)` 汇总 `lossVsTwin`，给出 top 条目的改判清单。
-///
-/// <para>
-/// 为什么不是真 rollout：`PriorityRolloutPolicy` 只接在 `ScenarioRunner` 的 FFLogs 参考集重放上，
-/// 它的候选面是"GCD / oGCD 收益排序"，而恢复期的三个判定（爆发开关补交/留、第一首唱哪首、
-/// DoT 补/不补）全部发生在 `BardRecoveryController` / `BardRecoveryBurstHold` /
-/// `BardRecoverySongGrid` 的**门**上，候选域里根本没有这两个动作可选；episode 链的
-/// `IPolicyProvider` 宿主（`Scenario/RoutineHost`）的约束源也明写"场景不模拟死亡"。
-/// 于是同一条判据只能用"同一相位下两个分支的组均值损失"近似，命令行与报告首段都写明这一点。
-/// </para>
-/// <para>
-/// 三类分支各自独立：一条格子在三个类别里各贡献一行，互不混算。组均值只用于**比较**两个分支，
-/// 不当作某一格的期望值——同一组里各格的死亡时刻、死亡时长与轴长都不同。
-/// </para>
+/// 兜底损失归因（不是 regret）：在死亡网格上逐格跑一遍带恢复门的 `BardPolicy` 与同轴无死亡孪生，
+/// 按 `(决策类别 × 相位桶 × 分支)` 汇总 `lossVsTwin`，给出 top 条目的改判清单。
+/// 三类分支各自独立；组均值只用于比较两个分支，不当作某一格的期望值（同组各格的死亡时刻、时长与轴长都不同）。
+/// 不接真 rollout：恢复期的三个判定都在 `BardRecovery*` 的门上，候选域里没有这些动作（见 archived spec T10）。
 /// </summary>
 internal sealed class DeathLossExperiment
 {
@@ -59,8 +48,6 @@ internal sealed class DeathLossExperiment
     private readonly string? _opener;
 
     /// <summary>构造一次归因运行；`write` 是进度输出口（命令侧传 `Console.WriteLine`）。</summary>
-    /// <param name="options">参数面。</param>
-    /// <param name="write">进度输出。</param>
     internal DeathLossExperiment(DeathLossOptions options, Action<string> write)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -70,7 +57,6 @@ internal sealed class DeathLossExperiment
         _opener = CliOptionParsing.ResolveOpener(options.OpenerName);
     }
 
-    /// <summary>跑完整份归因。</summary>
     internal DeathLossResult Run()
     {
         var cells = new List<DeathLossCell>(DeathScenarioGrid.Cells.Count);

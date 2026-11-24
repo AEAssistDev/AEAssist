@@ -11,10 +11,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// 用法：<c>analyze priority-model --allow-research [--set=reference-101] [--rank=1] [--landscape=auto]
 /// [--beam=32] [--epoch-ms=0] [--step-ms=0] [--horizon=8] [--rollout-beam=16]
 /// [--rollout-lanes=Gcd|Gcd+Ogcd] [--out=artifacts/analysis/priority-model.md]</c>。
-/// </para>
-/// <para>
-/// 退出码：参数错误 / 缺 facts / 数据缺失 / 基线或计划回放失败 → 2；读数写完 → 0；
-/// 读数写完但后悔值 ledger 出现负 regret（两把尺子不是同一把）→ 3。
+/// 退出码：2 = 参数 / 缺 facts / 数据缺失 / 回放失败；0 = 读数写完；3 = 后悔值 ledger 出现负 regret。
 /// </para>
 /// </summary>
 internal static class PriorityModelCommand
@@ -129,7 +126,6 @@ internal static class PriorityModelCommand
             $"verdict={(verdict.Passed ? "pass" : "fail")} markdown={RepositoryPath.Display(path)}"));
     }
 
-    // 一行 rollout 读数：档位、决策数、平均候选、改动量、增益。
     private static void PrintRollout(
         CultureInfo invariant,
         string label,

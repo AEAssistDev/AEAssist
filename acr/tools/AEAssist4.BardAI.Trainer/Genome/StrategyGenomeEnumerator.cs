@@ -3,16 +3,8 @@ using AEAssist4.BardAI.Trainer.Search;
 namespace AEAssist4.BardAI.Trainer.Genome;
 
 /// <summary>
-/// 离散穷举：只对**可搜索的离散维**做笛卡尔积，连续维沿用基线点，每个组合产出一个 <see cref="SearchPoint"/>。
-///
-/// <para>
-/// 顺序是确定的：维度按 <see cref="SearchKnobs.All"/> 的声明序，第一维最慢、最末一维最快
-/// （与 odometer 一样）。所以「同装配、同数据、同 seed」的两次穷举逐点相同，截断也截在同一个位置。
-/// </para>
-/// <para>
-/// 不另造评估通路：这里只造 <see cref="SearchPoint"/>，评估仍由调用方交给
-/// <see cref="SearchPoint.Apply"/> + 现成的 episode 评估。
-/// </para>
+/// 离散穷举：只对可搜索的离散维做笛卡尔积，连续维沿用基线点，每个组合产出一个 <see cref="SearchPoint"/>。
+/// 维度按 <see cref="SearchKnobs.All"/> 的声明序、第一维最慢，所以同输入两次穷举逐点相同，截断也截在同一处。
 /// </summary>
 internal static class StrategyGenomeEnumerator
 {
@@ -31,8 +23,7 @@ internal static class StrategyGenomeEnumerator
         }
 
         var discrete = space.Knobs.Where(k => space.ValuesOf(k).Count > 1).ToArray();
-        // 钉死维（space 只给一个取值）不是搜索维，但它那一项是「唯一合法值」：基线点若不是那个值，
-        // 每个点都要改过来，否则搜出来的组合不满足空间文件自己写的约束。
+        // 钉死维（space 只给一个取值）不参与穷举，但每个点都要写成那个唯一合法值。
         var pinned = space.PinnedKnobs.ToDictionary(knob => knob, knob => space.ValuesOf(knob)[0]);
         var total = 1L;
         foreach (var knob in discrete)

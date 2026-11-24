@@ -8,8 +8,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Top20;
 
 /// <summary>
 /// 对一份 v2 缓存目录做一次只读扫描：流式读 `events.jsonl` 得到类型计数、时间范围、诗人事件数、
-/// 开打前 `combatantinfo` 的属性和 aura 证据，同时算动作序列身份命中率和三个文件的 SHA256。
-/// 不读 `.token.json`，不联网，不写任何文件。
+/// 开打前 `combatantinfo` 的属性和 aura 证据，同时算身份命中率与三个文件的 SHA256。不读 `.token.json`，不写任何文件。
 /// </summary>
 public static class Top20CacheScan
 {
@@ -21,9 +20,8 @@ public static class Top20CacheScan
     private const int TargetableWindowCap = 64;
 
     /// <summary>
-    /// 物品 guid 的分界：技能表全是五位数以下，爆发药都是 34 万级。
-    /// 与 Trainer 侧 `FflogsSequenceImporter.ItemGuidFloor` 同一个数——两边各自持有一份是刻意的，
-    /// 因为 Data 只许引用 BCL、不能引用 Trainer；差一就会让药水那一维静默变空。
+    /// 物品 guid 的分界：技能表全是五位数以下，爆发药是 34 万级。与 Trainer 侧 `FflogsSequenceImporter.ItemGuidFloor`
+    /// 同一个数（Data 只许引用 BCL，故各持一份）；差一就会让药水那一维静默变空。
     /// </summary>
     private const uint ItemGuidFloor = 1_000_000;
 
@@ -54,8 +52,7 @@ public static class Top20CacheScan
         var gearItems = 0;
         var prepullAuras = new List<Top20Aura>();
 
-        // 证据收集器：只在扫描时按时间顺序追加，扫描后再定稿。
-        // 几何按 actor 聚成包络而不是攒样本——样本量随战斗长度增长，包络只随 actor 数增长。
+        // 证据收集器：按时间顺序追加，扫描后定稿；几何按 actor 聚成包络，避免样本量随战斗长度增长。
         var targetability = new List<Top20TargetableChange>();
         var geometry = new Dictionary<long, GeometryAccumulator>();
         var partyBuffs = new List<Top20BuffChange>();
@@ -154,8 +151,7 @@ public static class Top20CacheScan
                         && ReadAbilityGuid(root) is { } buffAbility
                         && sourceId is { } buffSource)
                     {
-                        // 只收"队友打在诗人自己身上"的那一路。诗人自己的 buff 是决策输出，
-                        // 队友的才是环境输入——两者混进同一张表会重复计数。
+                        // 只收"队友打在诗人自己身上"的那一路，诗人自己的 buff 是决策输出。
                         var buffTarget = targetId ?? 0;
                         if (buffTarget == sequence.BardActorId && teammates.Contains(buffSource))
                         {
@@ -259,10 +255,7 @@ public static class Top20CacheScan
         return null;
     }
 
-    /// <summary>
-    /// 认三种 buff 事件。返回 `null` 表示"这不是 buff 事件"，不是"认不出来"——
-    /// 认得的类型只有 `applybuff` / `refreshbuff` / `removebuff` 三种，别的类型根本不该进增益表。
-    /// </summary>
+    /// <summary>认三种 buff 事件；返回 `null` 表示"这不是 buff 事件"（别的类型不该进增益表），不是"认不出来"。</summary>
     private static string? BuffKind(string type) => type switch
     {
         "applybuff" => "apply",
@@ -271,10 +264,7 @@ public static class Top20CacheScan
         _ => null,
     };
 
-    /// <summary>
-    /// 从 `actors.json` 里挑出队友：玩家职业、且不是诗人自己。
-    /// 判定走 <see cref="PartyBuffsClassifier.IsPlayerSubType"/>，不另写一份职业名单。
-    /// </summary>
+    /// <summary>从 `actors.json` 里挑出队友：玩家职业且不是诗人自己（职业名单走 <see cref="PartyBuffsClassifier.IsPlayerSubType"/>）。</summary>
     private static HashSet<long> TeammateActorIds(IReadOnlyList<FflogsCacheActor> actors, int bardActorId)
     {
         var ids = new HashSet<long>();
@@ -289,10 +279,7 @@ public static class Top20CacheScan
         return ids;
     }
 
-    /// <summary>
-    /// 读 `sourceResources` / `targetResources` 里的坐标。字段缺失、类型不对、或者压根没有这个对象，
-    /// 都返回 false——这里不抛，因为绝大多数事件没有这两个对象，缺它不是坏数据。
-    /// </summary>
+    /// <summary>读 `sourceResources` / `targetResources` 里的坐标；字段缺失或没有这个对象都返回 false——绝大多数事件没有它，缺它不是坏数据。</summary>
     private static bool TryReadResources(JsonElement root, string name, out Top20GeometryPoint point)
     {
         point = default;

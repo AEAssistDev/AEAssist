@@ -3,16 +3,9 @@ using AEAssist.ACR.BardAI.Decision;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 从一条基线轨迹里挑出要测的决策点与每个点的偏离候选。
-///
-/// <para>
-/// 采样规则是确定性的：每类先按车道序号排序，再等距抽取 <c>maxPoints</c> 个（不取前 N 个——
-/// 那只测开场）。偏离候选按 Gain 从高到低取前 <c>maxCandidates</c> 个不同于被选中的候选；
-/// 并列时按目录序号、再按域内下标定序，保证任何一次运行挑中的都是同一批。
-/// </para>
-/// <para>
-/// 只收 <c>[0, prefixMs)</c> 内的决策点；重放仍跑副本原长。
-/// </para>
+/// 从一条基线轨迹里挑出要测的决策点与每个点的偏离候选。采样是确定性的：每类先按车道序号排序、再等距抽取
+/// `maxPoints` 个；偏离候选按 Gain 降序取前 `maxCandidates` 个，并列按目录序号、再按域内下标定序。
+/// 只收 `[0, prefixMs)` 内的决策点；重放仍跑副本原长。
 /// </summary>
 internal static class DeviationSampling
 {

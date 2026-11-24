@@ -1,9 +1,9 @@
-﻿using AEAssist4.BardAI.Trainer;
+using AEAssist4.BardAI.Trainer;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// A7：KPI 门（只读阶段）的纯函数 + 阈值发现/读取。全部用合成阈值与合成 `BardKpiReport`，
+// KPI 门（只读阶段）的纯函数 + 阈值发现/读取。全部用合成阈值与合成 `BardKpiReport`，
 // 不跑世界、不读真缓存；文件用例只碰 `TemporaryDirectory`。
 public class BardKpiGateTests
 {

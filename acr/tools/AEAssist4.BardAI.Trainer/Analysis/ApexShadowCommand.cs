@@ -6,16 +6,8 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze apex-shadow`：建可达状态离线表、影子运行、整场采纳对拍（研究工具，不进生产策略）。
-///
-/// <para>
-/// 用法：<c>analyze apex-shadow --allow-research [--set=reference] [--landscape=auto] [--max-points=N]
-/// [--prefix-ms=N] [--advance-slack-ms=N] [--max-replays=N] [--threads=N] [--no-verify-full]
-/// [--table=path] [--out=path] [--md=path]</c>。
-/// </para>
-/// <para>
+/// `analyze apex-shadow`：建可达状态离线表、影子运行、整场采纳对拍（研究工具，不进生产策略），须带 `--allow-research`。
 /// 退出码：参数错误 / 基线不确定 / 数据缺失 / 自检失败 → 2；否则 0。
-/// </para>
 /// </summary>
 internal static class ApexShadowCommand
 {
@@ -98,8 +90,7 @@ internal static class ApexShadowCommand
         return 0;
     }
 
-    // 参数解析：与 `analyze apex` 同名同义，另加 --table；未知选项直接报错。
-    // `internal`：测试要按真实参数面断言默认值与拒绝面，但不跑世界。
+    // 与 `analyze apex` 同名同义，另加 --table；未知选项直接报错；internal 供测试断言默认值与拒绝面（不跑世界）。
     internal static ApexShadowOptions Parse(string[] args)
     {
         var options = new ApexShadowOptions { AllowResearch = false };
@@ -167,7 +158,7 @@ internal static class ApexShadowCommand
         return options;
     }
 
-    // 取选项值：有内联值就用内联，否则吃下一个参数。
+    // 支持 `--key=value` 与 `--key value` 两种写法。
     private static string Value(string[] args, ref int index, string key, string? inline)
     {
         if (inline is not null)
@@ -177,7 +168,6 @@ internal static class ApexShadowCommand
         return args[++index];
     }
 
-    // 逗号或分号分隔的集名列表。
     private static string[] SplitList(string value)
     {
         var sets = value
@@ -187,7 +177,6 @@ internal static class ApexShadowCommand
         return sets;
     }
 
-    // 正整数。
     private static int Positive(string value, string key)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
@@ -195,7 +184,6 @@ internal static class ApexShadowCommand
         return parsed;
     }
 
-    // 非负整数。
     private static int NonNegative(string value, string key)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 0)
@@ -203,7 +191,7 @@ internal static class ApexShadowCommand
         return parsed;
     }
 
-    // 控制台摘要：英文，便于 CI 日志与终端检索；详细读数在 JSON / Markdown 里。
+    // 控制台摘要用英文（CI 日志便于检索），详细读数在 JSON / Markdown。
     private static void Print(ApexShadowReport report, string jsonPath, string markdownPath)
     {
         var table = report.Table;

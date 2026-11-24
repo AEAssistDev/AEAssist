@@ -4,7 +4,6 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist4.JobPack.Bard;
 
-using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -13,14 +12,11 @@ using AEAssist.ACR.BardAI.Policy;
 namespace AEAssist.ACR.BardAI.Runtime;
 
 /// <summary>
-/// **执行面的配置快照**：每帧读一次当时的纯值，resolver 不回读策略对象；字段少——决策层没有可训参数集。
+/// 执行面的配置快照：每帧读一次的纯值，resolver 不回读策略对象。
 /// </summary>
 public readonly record struct BardResolverConfig
 {
-    /// <summary>
-    /// 显式无参构造：本类型有字段初始值设定项（<see cref="OpenerUsePotion"/> 默认 true），
-    /// C# 要求此时必须显式声明构造函数，否则编译报 CS8983。空体即可，初始化项照常执行。
-    /// </summary>
+    /// <summary>显式无参构造：有字段初始值时必须声明，否则 CS8983。</summary>
     public BardResolverConfig()
     {
         Timeline = BardTimeline.Empty;
@@ -33,8 +29,7 @@ public readonly record struct BardResolverConfig
     public long IronJawsSafetyMs { get; init; }
 
     /// <summary>
-    /// 起手的**期望落点**：双团辅落在第几个 GCD（1 起算），0 = 稳态。
-    /// 生产每帧从设置项 `opener` 同步，训练器给固定值（见 <see cref="BardOpenerGate"/>）。
+    /// 起手期望落点：双团辅落在第几个 GCD（1 起算），0 = 稳态；生产每帧从设置项 `opener` 同步。
     /// </summary>
     public byte OpenerTargetBurstGcd { get; init; }
 
@@ -44,37 +39,19 @@ public readonly record struct BardResolverConfig
     /// <summary>本场是否整场禁用爆发药（训练器 `--potion=off`）；默认 false。</summary>
     public bool SuppressPotion { get; init; }
 
-    /// <summary>
-    /// 队伍支援窗在本周期内的起点（毫秒）的**入口值**；生产每帧从设置项 `burst_start_gcd` 同步，
-    /// 训练器与测试给固定值。默认契约基线的 5 000。
-    /// </summary>
+    /// <summary>队伍支援窗在本周期内的起点（毫秒）入口值；默认契约基线的 5 000，生产每帧从设置项 `burst_start_gcd` 同步。</summary>
     public long PartyWindowStartMs { get; init; } = BardObservation.DefaultPartyBuffStartMs;
 }
 
 /// <summary>
-/// **执行面**：每帧把观测投影成 <see cref="PlannerState"/>，按约束集生成候选，
-/// 交给 <see cref="IPolicyProvider"/> 选动作，然后把选中的动作翻成 intent。
-///
-/// <para>
-/// **它不做搜索、也没有第二个决策者**：候选由 <see cref="GreedyCandidates"/> 从
-/// <see cref="BardCatalog"/> 的**全部动作**展开（目录 × 可打目标，只过协议与合法性），
-/// 该不该考虑由约束集与裁剪 ledger（<see cref="BardConstraintScope"/>）回答，
-/// 价值由 <see cref="BardExpectedGain"/> 精确算（直伤 + DoT 差分 + 灵魂之声机会成本），
-/// 选谁由注入的 <see cref="IPolicyProvider"/> 回答。
-/// </para>
-/// <para>
-/// **选择规则不是这里的结构**：默认实现是即时收益贪心（<see cref="GreedyPolicy"/>），
-/// 换一个策略实现不需要碰候选生成、也不需要碰约束集——这是"argmax 降级成策略实现"的验收形式。
-/// </para>
-/// <para>
-/// **它仍然要自己接的四件事**：约束集（玩家手动关闭、复活 DoT 门、启发式裁剪）、死亡边沿的
-/// 爆发保持、织入预算、预拉标志。这四件都是协议与安全，不是决策，所以留在手写侧。
-/// </para>
+/// 执行面：每帧把观测投影成 <see cref="PlannerState"/>，按约束集生成候选，交给 <see cref="IPolicyProvider"/> 选动作，
+/// 再把选中的动作翻成 intent。不做搜索、没有第二个决策者：候选由 <see cref="GreedyCandidates"/> 从目录 × 可打目标展开，
+/// 该不该考虑由约束集与裁剪 ledger 回答，价值由 <see cref="BardExpectedGain"/> 算，选谁由注入的策略回答。
+/// 手写侧只留四件协议与安全的事：约束集、死亡边沿的爆发保持、织入预算、预拉标志。
 /// </summary>
 public sealed class BardResolver
 {
-    // 一个 GCD 格里至多两发。读入口包执行层的 `BardScheduler.MaxOgcdsPerGcdSlot`（宿主插槽策略的默认值，
-    // 不是 FFXIV 规则），不在这里再抄一遍：诊断侧的窗口库存账也读同一个常量，两处各写一份就会长期分叉。
+    // 一格里至多两发：读执行层的 `BardScheduler.MaxOgcdsPerGcdSlot`（宿主插槽策略默认值，不是 FFXIV 规则），诊断侧读同一常量。
     private const int MaxWeavesPerCycle = BardScheduler.MaxOgcdsPerGcdSlot;
 
     // 宿主没报 GCD 总时长时的兜底（毫秒）。只用在插槽预算窗的翻页判断上，不参与任何威胁/时间轴计算。
@@ -96,8 +73,7 @@ public sealed class BardResolver
     // 每帧重建约束时的暂存集（调用方持有、复用，避免每帧一份 256 格数组）。
     private readonly PlanConstraintSet _constraintScratch = new();
 
-    // **内核是常驻的**：它只回答 IsLegal / Apply，不带任何跨帧状态，视界给 long.MaxValue
-    // 是因为执行面的候选评估只关心"这一发立刻兑现多少"，不看未来格。
+    // 内核常驻：只回答 IsLegal / Apply，不带跨帧状态，视界 long.MaxValue（候选只关心这一发立刻兑现多少）。
     private readonly BardPlanningKernel _kernel;
 
     // 状态投影（world → PlannerState）是现成的公开入口，两条车道每帧共用一次。
@@ -106,8 +82,7 @@ public sealed class BardResolver
     // 候选缓冲：容量固定，每帧复用，不分配。
     private readonly GreedyCandidate[] _candidates = new GreedyCandidate[GreedyCandidates.Capacity];
 
-    // 选择规则：**只是一个可替换的实现**。架构里没有"选择规则"的固定位置——
-    // 换成别的 `IPolicyProvider` 不需要碰候选生成，也不需要碰约束集（见 `GreedyPolicy`）。
+    // 选择规则只是一个可替换实现：换 `IPolicyProvider` 不必碰候选生成，也不必碰约束集。
     private readonly IPolicyProvider _policy;
 
     // 三种约束作用的开关：硬过滤 / 搜索排序 / 启发式裁剪，各自可关（见 `BardConstraintProfile`）。
@@ -128,21 +103,17 @@ public sealed class BardResolver
     // 上一帧刷新的时刻：两条车道共用同一次投影与约束重建。
     private long _refreshedAtMs = NeverMs;
 
-    // 伶牙俐齿安全冗余（毫秒）：首帧取配置，之后每帧跟随玩家设置项。
-    // 用 -1 当"还没同步过"的哨兵，0 是合法值（= 关掉这条强制）。
+    // 伶牙俐齿安全冗余（毫秒）：首帧取配置，之后每帧跟随设置项。0 是合法值（关掉这条强制），-1 = 还没同步过。
     private long _ironJawsSafetyMs = -1;
 
-    // 本帧安全层的强制续期动作（null = 这一拍不强制）。**每帧只算一次**：
-    // 裁剪的豁免（`ObservePrune`）与 GCD 车道的改判（`ResolveGcd`）读同一个值，
-    // 否则会出现"扣留以为安全层不要、安全层以为扣留会放"的静默丢弃。
+    // 本帧安全层的强制续期动作（null = 这一拍不强制）。每帧只算一次：裁剪豁免与 GCD 改判读同一个值，
+    // 分两次算就会出现"扣留以为安全层不要、安全层以为扣留会放"的静默丢弃。
     private BardAction? _forcedRefresh;
 
-    // 起手期望的目标拍（1 起算；0 = 稳态）：首帧取配置，之后每帧跟随设置项 `opener`。
-    // 用 -1 当"还没同步过"的哨兵（byte 装不下它，所以用 int）。
+    // 起手期望的目标拍（1 起算；0 = 稳态）：-1 是"还没同步"的哨兵（byte 装不下，所以用 int）。
     private int _openerTargetBurstGcd = -1;
 
-    // 队伍支援窗起点（毫秒）：首帧取配置，之后每帧跟随设置项 `burst_start_gcd`（N × 2500）。
-    // 用 -1 当"还没同步过"的哨兵（0 是合法起点）。
+    // 队伍支援窗起点（毫秒）：-1 是"还没同步"的哨兵（0 是合法起点）。
     private long _partyWindowStartMs = -1;
 
     // 这一段起手要不要喝爆发药（设置里没有这个开关，恒为 true）。
@@ -151,19 +122,17 @@ public sealed class BardResolver
     // 整场禁用爆发药（训练器 `--potion=off`）：首帧取配置，之后不变。
     private bool _suppressPotion;
 
-    // 本 GCD 周期已经交出的 oGCD 数：**内核不递减** `WeaveSlotsAvailable`，宿主的
-    // `RemainingWeaveCapacity` 也只在一帧一帧地走，所以这条预算必须自己记。
+    // 本 GCD 周期已交出的 oGCD 数：内核不递减 `WeaveSlotsAvailable`，宿主的 `RemainingWeaveCapacity` 也只逐帧才走，
+    // 这条预算必须自己记。
     private long _weaveCycle = NeverMs;
     private int _weaveSubmittedInCycle;
 
-    // 本预算窗的起点。GCD 周期号只在真有一发 GCD 转起来时才翻页，目标不可选中的空档里它不翻——
-    // 于是"每周期两插"会变成"整段空档两插"，歌这种自施动作也就跟着一起停。
-    // 按"距离本窗第一插已经过了一个 GCD"来翻页：正常战斗里一个周期本来就短于一个 GCD，行为不变。
+    // 本预算窗起点。GCD 周期号只在真有 GCD 转起来时翻页，空档里不翻——于是"每周期两插"会变成"整段空档两插"，
+    // 所以按"距本窗第一插已过一个 GCD"翻页（正常战斗一个周期本就短于一个 GCD，行为不变）。
     private long _weaveWindowStartedAtMs = NeverMs;
 
-    // 本预算窗里最后一发 hand-out 的时刻。它把"同一帧被问两次"的守卫限在一帧之内：
-    // 到了新的一帧，宿主对本周期报"没有保留、也没有确认"就说明前面那几发根本没落地
-    //（目标不可选中 / 锁行动拒掉），计数器不能再把后面几帧挡在门外。
+    // 本窗最后一发 hand-out 的时刻：同帧被问两次的守卫只限一帧。新的一帧宿主若报本周期既无保留也无确认，
+    // 说明那几发没落地，计数器不能再把后面几帧挡在门外。
     private long _weaveLastSubmitAtMs = NeverMs;
 
     // 当帧投影出来的状态；`_projectedAtMs` 与 `_refreshedAtMs` 一致时有效。
@@ -179,8 +148,7 @@ public sealed class BardResolver
     // 本帧倒计时还剩多少毫秒（不在倒计时里时是 `long.MinValue`）。
     private long _countdownRemainingMs = long.MinValue;
 
-    // **交出意图 ≠ 提交成功**：lane 只登记"这一发交出去了"，
-    // 划掉留到下一帧在 `ExecutionHistory` 里真的看见 `Submitted`。
+    // 交出意图 ≠ 提交成功：lane 只登记"这一发交出去了"，划掉留到下一帧在 `ExecutionHistory` 里真看见 `Submitted`。
     private PendingSubmission? _pendingSubmission;
 
     // 药水交出去之后的短护栏：世界的道具复唱在下一帧才刷新（同帧两个织入槽会重交一瓶）。
@@ -189,14 +157,9 @@ public sealed class BardResolver
     /// <summary>药水重交护栏：交出去后这么久之内不再交第二瓶。</summary>
     public const long PotionHoldMs = 2_000;
 
-    /// <summary>构造执行面。</summary>
-    /// <param name="constraints">生产那份约束集（玩家控制与复活 DoT 门都灌进这里）。</param>
-    /// <param name="aoeCoverageRadiusYalms">AoE 技能覆盖判定的半径（雅尔；0 = 不放大）。</param>
-    /// <param name="schedule">排班表；null = 没人排班（歌与开关交回逐拍估值）。</param>
-    /// <param name="parameters">排班参数；null = 默认。</param>
-    /// <param name="policy">选择规则；null = 默认的即时收益贪心（<see cref="GreedyPolicy"/>）。</param>
-    /// <param name="constraintProfile">三种约束作用的开关；null = 三档全开。</param>
-    /// <param name="audit">决策面审计；null = 不审计。</param>
+    /// <summary>
+    /// 构造执行面。可选依赖为 null 时：没有约束集、排班用默认、策略用 <see cref="GreedyPolicy"/>、三档约束全开、不审计。
+    /// </summary>
     public BardResolver(
         BardObservation observation,
         BardControl control,
@@ -231,10 +194,8 @@ public sealed class BardResolver
     /// <summary>最近一次 GCD lane 交出的动作（没有时是目录首项，看 <see cref="HasGcd"/>）。</summary>
     public BardAction LastGcd { get; private set; }
 
-    /// <summary>最近一次 oGCD lane 交出的动作。</summary>
     public BardAction LastOgcd { get; private set; }
 
-    /// <summary>这一帧 GCD lane 是否交出了动作。</summary>
     public bool HasGcd { get; private set; }
 
     /// <summary>这一帧 oGCD lane 是否交出了动作（药水不算：它不在目录的动作域里）。</summary>
@@ -261,10 +222,8 @@ public sealed class BardResolver
     /// <summary>最近一帧候选枚举出来的条数（诊断：掉到 0 说明合法性判据把整条车道掐死了）。</summary>
     public int LastCandidateCount { get; private set; }
 
-    /// <summary>决策面审计（null = 没接审计）。</summary>
     public BardDecisionAudit? Audit => _audit;
 
-    /// <summary>当前生效的三种约束作用开关。</summary>
     public BardConstraintProfile ConstraintProfile => _constraintProfile;
 
     /// <summary>当前注入的选择规则（诊断：换策略实现时能看出换成了谁）。</summary>
@@ -276,7 +235,6 @@ public sealed class BardResolver
     /// <summary>最近一帧重建后的约束条数（`null` = 本解析器没有约束集）。</summary>
     public int? LastConstraintCount { get; private set; }
 
-    /// <summary>约束重建次数（每帧至多一次）。</summary>
     public int ConstraintRebuilds { get; private set; }
 
     /// <summary>最近一次因动画锁被拒的 oGCD 数（诊断；>0 说明执行面选了一个这一帧放不出去的动作）。</summary>
@@ -295,15 +253,8 @@ public sealed class BardResolver
     public int IronJawsOverrides { get; private set; }
 
     /// <summary>
-    /// 最近一次因安全层强制续期、把窗头扣留让开的条数（诊断：两道门撞上过几次）。
-    ///
-    /// <para>
-    /// 它与 <see cref="IronJawsOverrides"/> 一起读才说明问题：豁免发生而改判没发生，
-    /// 说明安全层要的那一发因为别的原因（玩家禁了 DoT、目标不可打）进不了域；
-    /// 豁免恒 0 而改判发生，说明扣留从来没盖住安全层（或者扣留没生效）。
-    /// "收益读不出来（`NaN`）"不再是这些原因之一：点名的那一发由 `GreedyCandidates.Emit` 以
-    /// `Gain = 0` 收进域并记 `BardDecisionAudit.UnknownGain`，改判照样找得到它。
-    /// </para>
+    /// 最近一次因安全层强制续期、把窗头扣留让开的条数。与 <see cref="IronJawsOverrides"/> 一起读才有意义：
+    /// 豁免而没改判 ⇒ 安全层要的那一发因别的原因（玩家禁了 DoT、目标不可打）进不了域；豁免恒 0 而改判 ⇒ 扣留没盖住它。
     /// </summary>
     public int SafetyHoldExemptions { get; private set; }
 
@@ -316,32 +267,22 @@ public sealed class BardResolver
     /// <summary>最近一次因防御硬性规则改判的次数（诊断：规则真的生效过几次）。</summary>
     public int DefensiveOverrides { get; private set; }
 
-    /// <summary>
-    /// 让下一帧重新刷新（锚点换了但跨帧记录要留着时用）。
-    /// 与 <see cref="Reset"/> 的区别：这里不清会话记忆、不丢待对账的提交。
-    /// </summary>
+    /// <summary>让下一帧重新刷新（锚点换了但跨帧记录要留着时用）；不清会话记忆、不丢待对账的提交。</summary>
     public void InvalidateFrame()
     {
         _refreshedAtMs = NeverMs;
         _projectedAtMs = NeverMs;
     }
 
-    /// <summary>
-    /// 换排班表与两个容差（应对轴命中、换轴时用）。下一帧生效：本帧缓存作废，
-    /// 排班进度按新表重算；已交出去的动作不受影响。
-    /// </summary>
-    /// <param name="plan">新的排班表。</param>
-    /// <param name="parameters">新的容差。</param>
+    /// <summary>换排班表与两个容差（应对轴命中、换轴时用）。下一帧生效：本帧缓存作废，已交出去的动作不受影响。</summary>
     public void ReplaceSchedule(SchedulePlan plan, BardPolicyParameters parameters)
     {
         _scheduler.Replace(plan, parameters);
         InvalidateFrame();
     }
 
-    /// <summary>当前排班表（诊断与测试读）。</summary>
     public SchedulePlan Schedule => _scheduler.Plan;
 
-    /// <summary>当前两个容差（诊断与测试读）。</summary>
     public BardPolicyParameters Parameters => _scheduler.Parameters;
 
     /// <summary>清空跨帧状态（换场/重开）。</summary>
@@ -377,22 +318,19 @@ public sealed class BardResolver
         if (_observation.State.IsDead)
             return ResolverResult.NoDecision;
 
-        // GCD lane 的每一条都对敌：没有任何**被准入**的目标就一律不出手（倒计时只允许当前选中目标；
-        // 其余时间只允许敌对列表成员或当前目标）。判据与宿主共用 `TargetSelection`，不另写一份——
-        // 各写一份就会出现"包想打、宿主每帧拒"的静默空转（倒计时归零后的开怪窗口尤其明显）。
+        // GCD lane 每一条都对敌：没有被准入的目标就一律不出手。判据与宿主共用 `TargetSelection`——各写一份就会出现
+        // "包想打、宿主每帧拒"的静默空转（倒计时归零后的开怪窗口尤其明显）。
         Span<ulong> admitted = stackalloc ulong[1];
         if (TargetSelection.Collect(frame, admitted) == 0)
             return ResolverResult.NoDecision;
 
-        // 安全门的判决在 `Refresh` 里已经算过一次（裁剪的豁免读的是同一个值），这里只取用，
-        // 不重算：重算就有两处判据，而两处判据分歧时的表现正是"静默丢一次续期"。
+        // 安全门的判决在 `Refresh` 里已经算过一次（裁剪豁免读的是同一个值），这里只取用、不重算。
         var count = GreedyCandidates.Collect(
             _kernel, in _state, PlanActionKind.Gcd, in _scope, _candidates, out _);
         LastCandidateCount = count;
 
-        // **DoT 续期安全层**：某条 DoT 快断时这一格改判续期动作，不让即时收益投票。
-        // 判据与"改判成哪一个"都在 `BardSafetyPolicy.TryGetForcedRefresh`（用户设置驱动、不训练）。
-        // 扣留不再能把它挡在域外：`BardPruneRules` 收到同一个 `_forcedRefresh` 时不会登记那一发。
+        // **DoT 续期安全层**：某条 DoT 快断时这一格改判续期动作、不让收益投票（判据在 `BardSafetyPolicy.TryGetForcedRefresh`）；
+        // 扣留挡不住它——`BardPruneRules` 收到同一个 `_forcedRefresh` 时不登记那一发。
         var forced = _forcedRefresh is { } forcedAction ? BardSafetyPolicy.IndexOf(_candidates.AsSpan(0, count), forcedAction) : -1;
         GreedyCandidate chosen;
         if (forced >= 0)
@@ -401,6 +339,8 @@ public sealed class BardResolver
             IronJawsOverrides++;
             _audit?.NoteSelected(chosen.Catalog, forced: true);
         }
+            // **窗尾 DoT 排班**：安全层没要续期时，排班可以在窗尾点一发续期，把快照锁进团辅那一档。
+            // 顺序在安全层之后、收益排序之前：前者是"再不续就断"的硬事实，后者只是"现在续更值钱"。
         else if (TryWindowTail(count, out var tailIndex, out var tailStep))
         {
             // **窗尾 DoT 排班**：安全层没要续期时，排班可以在窗尾点一发续期，把快照锁进团辅那一档。
@@ -444,8 +384,7 @@ public sealed class BardResolver
         if (_observation.State.IsDead)
             return ResolverResult.NoDecision;
 
-        // 织入预算：内核只判"这一帧还有没有槽"（`WeaveSlotsAvailable`），它**不随本格已交出的发数递减**，
-        // 所以这里与宿主算出来的剩余容量取小，同时按 GCD 周期自己再箍一道上限。
+        // 织入预算：内核只判"这一帧还有没有槽"、不随本格已交发数递减，所以与宿主剩余容量取小，再按 GCD 周期自己箍一道。
         if (frame.ExecutionWindow.RemainingWeaveCapacity is { } remaining && remaining <= 0
             || IsWeaveBudgetSpent(frame))
         {
@@ -454,10 +393,8 @@ public sealed class BardResolver
             return ResolverResult.NoDecision;
         }
 
-        // **爆发药**：玩家在宿主里配了药，就在每个爆发窗头喝一瓶。
-        // 药水没有威力、也不在 `<see cref="BardAction"/>` 的决策域里（`CanonicalId = 0`，哪瓶由宿主
-        // 按配置解析），即时收益算术永远选不中它——所以和防御规则同一形状：硬规则接管。
-        // 判据全在 `BardPotionRule`（没配药 = 不喝；猛者落地且双团辅刚开/没开才喝）。
+        // **爆发药**：玩家配了药就在每个爆发窗头喝一瓶。药水没有威力、`CanonicalId = 0`、不在决策域里，收益算术永远
+        // 选不中它——所以硬规则接管，判据全在 `BardPotionRule`。
         if (frame.Header.SampledAtMs >= _potionHoldUntilMs
             && _openerGate.AllowsPotion
             && BardPotionRule.ShouldDrink(_observation.State, FrameQuery.Action(frame, BardActions.PotionKey)))
@@ -470,16 +407,8 @@ public sealed class BardResolver
             return IntentBuild.Potion(BardActions.PotionKey);
         }
 
-        // **排班**：歌轴的切歌点与爆发窗头的开关由 `SchedulePlan` 给出，到点就交，不参与收益排序。
-        // 这两类动作收益算术都给不出正确答案：开关与纷乱箭威力是 0（策略的 oGCD 车道要求 `Gain > 0`，
-        // 直接拒掉），换歌则是"旧歌剩余几跳 vs 新歌满几跳"的有限三阶段周期问题——
-        // 那个差值恒为正，于是三首会在 3 秒内全按掉，然后剩下 80 秒无歌。
-        // 数据在 `SchedulePlan`、到点判定在 `BardScheduler`、翻译与合法性在 `BardScheduleArbiter`；
-        // 这里只负责把意图交出去并记账。
-        //
-        // 「刚开完爆发就死」的恢复门（`_recovery.HeldBurstSwitch`）必须在这里也拦一刀：
-        // 排班强交发生在候选域与裁剪 ledger 之前，光靠候选剔除挡不住它（复活后不到一秒就可能把
-        // 战斗之声交出去）。拦下时**不**通知调度器记账，排班项原样留在队列里，解禁后按到期规则再交。
+        // **排班**：切歌点与爆发窗头的开关到点就交，不参与收益排序（开关与纷乱箭威力 0，换歌的差值恒正会把三首按光）。
+        // 「刚开完爆发就死」的恢复门必须在这里也拦一刀：强交发生在候选域与裁剪 ledger 之前。拦下时不通知调度器记账。
         if (BardScheduleArbiter.TryForce(
                 _scheduler, _kernel, in _state, out var scheduled, out var scheduledWeave, out var scheduledStep)
             && !_recovery.HeldBurstSwitch(scheduled))
@@ -511,9 +440,7 @@ public sealed class BardResolver
             _kernel, in _state, PlanActionKind.Ogcd, in _scope, _candidates, out _);
         LastCandidateCount = count;
 
-        // 防御类命令可指定本次插入的能力技。
-        // 前置事实：「本 GCD 周期还能提交几发 oGCD」合成出来，作选择器的显式入参。
-        // 依赖偏序会读它；选择规则本身不变。
+        // 防御类命令可指定本次插入的能力技；「本 GCD 周期还能提交几发 oGCD」合成出来作选择器的显式入参（依赖偏序会读它）。
         var weave = WeaveCapacity(frame);
         GreedyCandidate choice;
         var defensive = RequestedDefensive(count);
@@ -534,9 +461,8 @@ public sealed class BardResolver
 
         var definition = BardActions.Of(choice.Catalog);
 
-        // 倒计时里只放"会命中目标"的 oGCD（威力 > 0）。零威力的歌与爆发开关在开怪前交出去等于白开：
-        // 它们只在自己落地之后才计价，而那时战斗还没开始。这条边界必须写在这里：没有起手 plan
-        // 来天然避开这一格。判据放在记账之前：被这条挡下的一发不占织入预算。
+        // 倒计时里只放会命中目标的 oGCD（威力 > 0）：零威力的歌与开关开怪前交出去等于白开。判据放在记账之前——
+        // 被挡下的一发不占织入预算。
         if (BeforePullInstant && definition.BasePotency <= 0f)
             return ResolverResult.NoDecision;
 
@@ -566,13 +492,11 @@ public sealed class BardResolver
     // 依旧只有一份答案；它们又能被 `BardConstraintProfile.HeuristicPrune` 整体关掉，
     // 而不是一段无法证伪的 if。
 
-    // DoT 续期安全层的域内查找：`BardSafetyPolicy.IndexOf` 是**裁剪路径上**挑出它的唯一实现
-    // （两个宿主共用），这里不留第二份循环——两份循环就是两份"域里有没有它"的答案，而那正是同一种失效的形态。
-    // 限定在裁剪路径上：裁剪之后还有两处会改变"这一发还在不在域里"——候选生成对点名那一件的
-    // `UnknownGain` 豁免（`GreedyCandidates.Emit`，它只核点名，不查找）、以及机制侧的拒绝
-    // （例如 `<4` 跳地板）。所以"IndexOf 唯一"说的是查找只有一处，不是"域外的丢法只有一种"。
+    // 候选域过滤不在这里：恢复期不许交的爆发开关、排班覆盖时的换歌，都是约束集里的软禁令（`BardConstraintTag` 的
+    // `RecoveryBurstHold` / `ScheduledSongSwitch`）——名单由恢复控制器与排班各出一份，写进 ledger，再由
+    // `BardCandidateGate` 按 ledger 剔除；也能被 `BardConstraintProfile.HeuristicPrune` 整体关掉。
+    // DoT 续期安全层的域内查找只有 `BardSafetyPolicy.IndexOf` 一处：它只保证"查找"唯一，域外还有 `UnknownGain` 豁免与机制侧拒绝。
 
-    // 时间轴的防御命令只在当帧有合法候选时生效。
     private int RequestedDefensive(int count)
     {
         if (!_control.TryTakeRequestedDefensive(_control.NowMs, out var requested))
@@ -595,10 +519,7 @@ public sealed class BardResolver
         return -1;
     }
 
-    // 「本格还剩几发 oGCD」事实：宿主剩余插槽容量与 resolver 自己按周期箍住的上限取小。
-    // 合成算术只在 `WeaveCapacityFact.Compose` 一处，生产与单元测试共用；`RemainingWeaveCapacity`
-    // 是逐帧走的宿主读数，`_weaveSubmittedInCycle` 是"同帧被问两次、预留还没回写"时自己记的兜底，
-    // 两者单独看都不是"接下来还能打几发"的权威。
+    // 「本格还剩几发 oGCD」：宿主剩余容量与本解析器按周期箍住的上限取小；合成算术只在 `WeaveCapacityFact.Compose` 一处。
     private WeaveCapacityFact WeaveCapacity(ICombatFrame frame)
     {
         var submitted = _weaveCycle == frame.ExecutionWindow.GcdCycle && !WeaveWindowExpired(frame)
@@ -608,9 +529,7 @@ public sealed class BardResolver
             Math.Max(0, frame.ExecutionWindow.RemainingWeaveCapacity), submitted, MaxWeavesPerCycle);
     }
 
-    // 窗尾 DoT 排班：到期就返回那一发在**当帧候选域**里的下标。
-    // 域里找不到就不改判（玩家禁了 DoT、目标不可打、或这一拍正好被别的裁剪挡着）——
-    // 排班只回答"什么时候值得续"，不回答"该不该有这一发"。
+    // 窗尾 DoT 排班：到期就返回那一发在当帧候选域里的下标；域里找不到就不改判——排班只回答"什么时候值得续"。
     private bool TryWindowTail(int count, out int index, out ScheduledStep step)
     {
         index = -1;
@@ -624,12 +543,8 @@ public sealed class BardResolver
         return index >= 0;
     }
 
-    // 本 GCD 周期里已经交了几发 oGCD。宿主的 `RemainingWeaveCapacity` 是权威，这个周期计数是
-    // "同一帧被问两次、而宿主的预留还没回写"时的兜底——没有它一个格能交出三发。
-    //
-    // 但兜底只该活在那**一帧**里：到了下一帧，宿主若报本周期既没有保留、也没有确认，说明那几发
-    // hand-out 根本没落地（目标不可选中 / 锁行动拒掉）。
-    // 那时若还按计数器拒绝，后面几帧都会被记成 `weaveDenied`，读数是假的——预算没被花掉。
+    // 本周期已交发数：宿主读数权威，这个计数是"同帧被问两次、预留还没回写"时的兜底，且只该活在那**一帧**里
+    // ——下一帧宿主若报本周期既无保留也无确认，说明那几发没落地，再按计数器拒绝会把后面几帧记成假的 `weaveDenied`。
     private bool IsWeaveBudgetSpent(ICombatFrame frame)
     {
         var cycle = frame.ExecutionWindow.GcdCycle;
@@ -641,16 +556,14 @@ public sealed class BardResolver
         if (frame.Header.SampledAtMs <= _weaveLastSubmitAtMs)
             return true;
 
-        // 跨帧：宿主报的「本周期已落地 + 还在排队的预留」才是花掉的发数。只要求「有一发落地过」
-        // 就把整格记成已花，会把另一发被世界拒掉的 hand-out 也算进去：一发落地、一发撞上不可选中，
-        // 剩下的槽位于是被一个假的预算门挡掉。
+        // 跨帧：宿主报的「本周期已落地 + 还在排队的预留」才是花掉的发数。只要求「有一发落地过」就把整格记成已花，
+        // 会把另一发被世界拒掉的 hand-out 也算进去。
         var window = frame.ExecutionWindow;
         return window.ConfirmedWeaveCount + window.SubmittedWeaveReservations >= MaxWeavesPerCycle;
     }
 
-    // 拒绝点的触发标签（只有 env `BARD_TRACE_WEAVE_DENIED` 打开时才打一行到 stderr）。
-    // 两种来源在读数上都是 `weaveDenied` 加一，但处置完全不同：`capacity` 是宿主说这一格放不下，
-    // `cycle` 是本解析器按"一格里两发"箍住的上限。没有标签就只能靠猜。
+    // 拒绝点的触发标签（env `BARD_TRACE_WEAVE_DENIED` 打开时才打一行到 stderr）：`capacity` 是宿主说这一格放不下，
+    // `cycle` 是本解析器按"一格里两发"箍住的上限。
     private void TraceWeaveDenial(ICombatFrame frame)
     {
         if (Environment.GetEnvironmentVariable("BARD_TRACE_WEAVE_DENIED") is null)
@@ -679,8 +592,7 @@ public sealed class BardResolver
             + " startDelay=" + plan.StartDelayMs.ToString(CultureInfo.InvariantCulture));
     }
 
-    // 这一格距离本预算窗的第一插是否已经超过一个 GCD。超过就当作新的一窗：正常战斗里一个 GCD 周期
-    // 短于一个 GCD，所以这条只在"GCD 不再转"的空档里生效（见 `_weaveWindowStartedAtMs`）。
+    // 距本预算窗第一插是否已超过一个 GCD：超过就当作新的一窗（见 `_weaveWindowStartedAtMs`）。
     private bool WeaveWindowExpired(ICombatFrame frame)
     {
         if (_weaveWindowStartedAtMs == NeverMs)
@@ -714,15 +626,13 @@ public sealed class BardResolver
         if (context is not null)
             SyncControl(context);
 
-        // 安全冗余同期同步：`-1` 表示还没同步过，首帧取配置快照；之后每帧跟随设置项。
-        // 只在值变了时写（这个字段每格被安全层读一次）。
+        // 安全冗余同期同步：-1 = 还没同步过（首帧取配置快照），之后每帧跟随设置项。只在值变了时写（安全层每格读它）。
         if (_ironJawsSafetyMs < 0)
             _ironJawsSafetyMs = config.IronJawsSafetyMs;
         if (context is not null)
             _ironJawsSafetyMs = BardSafetyPolicy.ClampSafetyMs(context.ReadFloat(BardAiSettings.IronJawsSafety));
 
-        // 起手期望的目标拍同期同步：首帧取配置快照，之后跟随设置项 `opener`（短名 → 第几拍）。
-        // 设置项存的是短名（`3g100`），映射到拍数的唯一出处是 `BardOpenerExpectation.For`。
+        // 起手目标拍同期同步：首帧取配置快照，之后跟随设置项 `opener`（短名 → 第几拍，唯一映射是 `BardOpenerExpectation.For`）。
         if (_openerTargetBurstGcd < 0)
             _openerTargetBurstGcd = config.OpenerTargetBurstGcd;
         _openerUsePotion = config.OpenerUsePotion;
@@ -733,8 +643,7 @@ public sealed class BardResolver
             _openerTargetBurstGcd = BardOpenerExpectation.For(planKey).TargetBurstGcd;
         }
 
-        // 队伍支援窗起点同期同步：设置项存的是"起手打几发 GCD"，换成毫秒只走 `BardPartyWindow`。
-        // 首帧取配置快照（训练器按 episode 的起手拍给），之后每帧跟随设置项。
+        // 支援窗起点同期同步：设置项存的是"起手打几发 GCD"，换成毫秒只走 `BardPartyWindow`。
         if (_partyWindowStartMs < 0)
             ApplyPartyWindowStart(config.PartyWindowStartMs);
         if (context is not null)
@@ -751,17 +660,15 @@ public sealed class BardResolver
         _memory.ProjectDotSnapshots(frame, _observation);
         var state = _observation.State;
 
-        // **安全层判决在这一帧只算一次**，且必须早于裁剪：窗头扣留要知道"安全层这一拍是不是非要续期"，
-        // 命中就让开（`BardPruneRules` 不登记那一发）。判据本身仍只有 `BardSafetyPolicy` 一份实现。
+        // **安全层判决每帧只算一次**，且必须早于裁剪：窗头扣留要知道"这一拍是不是非要续期"，命中就让开
+        // （`BardPruneRules` 不登记那一发）。判据本身仍只有 `BardSafetyPolicy` 一份实现。
         _forcedRefresh = _ironJawsSafetyMs > 0
                          && BardSafetyPolicy.TryGetForcedRefresh(in state, _ironJawsSafetyMs, out var forced)
             ? forced
             : null;
 
-        // **启发式裁剪先算**：ledger 按当帧在场的那首歌判（此刻还没有当帧的 `PlannerState`——投影在重建之后，
-        // 而观测层已经给出了当帧的歌），紧接着重建约束集把同一批事实镜像成软禁令，两处读同一个答案。
-        // 这一段**不能**放进下面的 `if (_constraints is { })`：ledger 是门上裁剪的唯一依据，
-        // 没有约束集的宿主也必须有裁剪，否则它会静默地失去一档作用。
+        // **启发式裁剪先算**：ledger 按当帧在场的那首歌判（此刻还没有 `PlannerState`——投影在重建之后）。这一段不能放进
+        // 下面的 `if (_constraints is { })`：没有约束集的宿主也必须有裁剪。
         _constraintSource.ObservePrune(
             state.Song,
             state.RagingRemainingMs,
@@ -785,16 +692,14 @@ public sealed class BardResolver
         // `_forcedRefresh` 让候选生成知道"这一发是安全层的判决"，读数未知时也把它收进域
         // （Gain 记 0 + 审计 UnknownGain），免得改判在剔完的域里找不到人。
         _scope = new BardConstraintScope(
+        // 当帧的约束上下文：`_forcedRefresh` 让候选生成在读数未知时也把点名那一发收进域（Gain 0 + 审计 UnknownGain）。
             _constraints, _constraintSource.Ledger, _constraintProfile, _audit, _forcedRefresh);
 
         _memory.DropCrossFrameStateBefore(state.ElapsedMs);
 
-        // 死亡/复活边沿必须在投影与读提交历史之前识别：复活当帧的 GCD 要算进恢复读数，
-        // 死亡当帧的任何承诺都不许留到复活后。
-        //
-        // 但**窗起点不清**：死亡不清 buff（DoT 还在、复唱照走），这一窗的起点在复活帧仍然有效；
-        // 在边沿清掉会立刻被复活帧的 `TrackBurstWindow` 重盖成"复活时刻"，补交判据要的
-        // "窗已开多久"就被抹平了。交回 `TrackBurstWindow`：buff 自然消失（窗关）或进入下一窗时它自己清/换。
+        // 死亡/复活边沿必须在投影与读提交历史之前识别：复活当帧的 GCD 要算进恢复读数，死亡当帧的承诺不许留到复活后。
+        // 但**窗起点不清**：死亡不清 buff，这一窗的起点在复活帧仍有效；在边沿清掉会被复活帧重盖成"复活时刻"，
+        // 补交判据要的"窗已开多久"就被抹平。
         _recovery.UpdateDeathState(
             in state,
             _observation,
@@ -809,6 +714,7 @@ public sealed class BardResolver
         // 复活帧再重盖成复活时刻，补交判据要的"窗已开多久"就没了。冻结到复活后，
         // 由 buff 自然消失（窗关）或下一窗的打开边沿自己清/换。
         if (!_recovery.IsDead)
+        // 死亡期间冻结窗起点：死亡帧的 buff 已被游戏清掉，照常跟踪会把窗判成"已关"。
             _memory.TrackBurstWindow(BurstWindowOpen(in state), state.ElapsedMs);
 
         if (!_recovery.IsDead)
@@ -824,6 +730,8 @@ public sealed class BardResolver
         // 死亡帧不推进基址——复活后的第一拍仍然算"接着打"，不重新从 1 数。
         if (!state.IsDead)
         {
+            // 起手期望的当帧落点：目标拍来自设置（首帧取配置），当前拍来自 GCD 周期计数减起手基址。
+            // 死亡帧不推进基址——复活后的第一拍仍然算"接着打"，不重新从 1 数。
             _memory.NoteOpenerBaseCycle(frame.ExecutionWindow.GcdCycle);
             var ordinal = BardOpenerExpectation.OrdinalOf(
                 frame.ExecutionWindow.GcdCycle, _memory.OpenerBaseCycle);
@@ -837,16 +745,19 @@ public sealed class BardResolver
         // 爆发窗头的锚点 = **开打第一拍**（战斗里那一帧的 GCD 槽起点）。整场只锚一次：
         // `AnchorAtCombatFirstBeat` 自己守卫，所以这里每帧问一次也不会重复锚。
         if (!state.IsDead && state.InCombat)
+        // 爆发窗头的锚点 = **开打第一拍**（战斗里那一帧的 GCD 槽起点）。整场只锚一次：
+        // `AnchorAtCombatFirstBeat` 自己守卫，所以这里每帧问一次也不会重复锚。
             _scheduler.AnchorAtCombatFirstBeat(in _state, FirstCombatBeat(in _state));
 
         // 排班每帧观察一次（帧内去重）：歌轴的周期锚点与爆发窗头的锚点都在这里推进。
         if (!state.IsDead)
             _scheduler.Observe(in _state);
 
-        // 重锚必须在 `Observe` 之后：WM 起唱那一帧 `Observe` 会把周期锚点重置成落地瞬间，
-        // 恢复控制器判"差在 1 GCD 内"时要用网格目标时刻盖掉它（不在控制器里直接写排班，
-        // 是为了让"歌轴锚点只有排班自己写"这条不变量继续成立）。
+        // 重锚必须在 `Observe` 之后：WM 起唱那一帧 `Observe` 会把周期锚点重置成落地瞬间，这里用网格目标时刻盖掉它
+        //（不在控制器里直接写排班，是为了让"歌轴锚点只有排班自己写"这条不变量继续成立）。
         if (!state.IsDead && _recovery.TryTakeCycleAnchor(out var cycleAnchorMs))
+        // 重锚必须在 `Observe` 之后：WM 起唱那一帧 `Observe` 会把周期锚点重置成落地瞬间，恢复控制器判"差在 1 GCD 内"时
+        // 要用网格目标时刻盖掉它（不在控制器里直接写排班，是为了让"歌轴锚点只有排班自己写"这条不变量继续成立）。
             _scheduler.AlignCycleAnchor(in _state, cycleAnchorMs);
 
         _projectedAtMs = now;
@@ -857,13 +768,8 @@ public sealed class BardResolver
         BardCandidateGate.IsBurstWindowOpen(in state);
 
     /// <summary>
-    /// 把队伍支援窗起点**同时**下发到三处：观测相位、排班锚点、估值模板。
-    ///
-    /// <para>
-    /// 三处必须同一个数，所以只有这一个写入口；起点没变就什么都不做（模板要算内容哈希，
-    /// 每帧重建纯属浪费）。模板是派生出来的，不是改 <see cref="PlanPartyProfile.Baseline"/>：
-    /// 那一份是契约冻结的。
-    /// </para>
+    /// 把队伍支援窗起点**同时**下发到三处：观测相位、排班锚点、估值模板（三处必须同一个数）。起点没变就什么都不做
+    /// （模板要算内容哈希）；模板是派生出来的，不改契约冻结的 <see cref="PlanPartyProfile.Baseline"/>。
     /// </summary>
     private void ApplyPartyWindowStart(long startMs)
     {
@@ -877,10 +783,7 @@ public sealed class BardResolver
         _kernel.PartyProfile = BardPartyWindow.ProfileFor(start);
     }
 
-    /// <summary>
-    /// 开打第一拍的 GCD 槽起点：`NowMs − 已经过去的这一段 GCD`。没有 GCD 在转时夹到 0
-    /// （倒计时里预拉的那一发会让槽起点落到负数，而"第一拍"的语义是开打那一刻）。
-    /// </summary>
+    /// <summary>开打第一拍的 GCD 槽起点：<c>NowMs − 已经过去的那段 GCD</c>，夹到 0（预拉那一发会让槽起点落到负数）。</summary>
     private static long FirstCombatBeat(in PlannerState state)
     {
         var gcdDuration = state.GcdDurationMs > 0 ? state.GcdDurationMs : BardJobFacts.GcdSlotMs;
@@ -894,13 +797,11 @@ public sealed class BardResolver
             ? ActionTarget.ForObjectId(target.Enemy.ObjectId)
             : ActionTarget.CurrentTarget;
 
-    // 预拉窗：整个倒计时都是预拉窗口（`PrePullOpenMs` 只在"没进战斗且倒计时在跑"时非空）。
-    // 是否"太早"由内核 `IsLegal` 判（它按 `PullAtMs - PrePullLandingGuardMs` 卡落点）。
+    // 预拉窗：整个倒计时都是预拉窗口；是否"太早"由内核 `IsLegal` 判（按 `PullAtMs - PrePullLandingGuardMs` 卡落点）。
     private static bool IsPrePullWindow(in ICombatFrame frame) =>
         frame.ExecutionWindow.PrePullOpenMs is not null;
 
-    // "还早"：倒计时严格大于 0。用帧上的预拉窗判而不是投影的 `InCountdown`，
-    // 因为归零当帧 `InCountdown` 已经是 false，而宿主仍算"没进战斗"。
+    // "还早" = 倒计时严格大于 0。不用投影的 `InCountdown`：归零当帧它已是 false，而宿主仍算"没进战斗"。
     private bool BeforePullInstant => _prePullWindow && _countdownRemainingMs > 0;
 
     private void SyncControl(ICallbackContext context) =>

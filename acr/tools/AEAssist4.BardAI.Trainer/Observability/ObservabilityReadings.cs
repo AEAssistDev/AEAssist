@@ -1,20 +1,11 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一场 episode 的九项观测读数（只读汇总，供 <see cref="EpisodeResult.Summary"/> 与 trace 报告读）。
+/// 一场 episode 的观测读数（只读汇总，供 <see cref="EpisodeResult.Summary"/> 与 trace 报告读）：断档与切点、
+/// DoT 存活/停摆/快照、诗心与尾声档位、buff 交叠、动画锁、容量门拒绝与搁置次数。
 ///
-/// <para>
-/// 九项读数的定义与算法：
-/// `songLapse`（上一首到期到下一首落地的毫秒差）、`recastMargin`（切点 due 减该歌上次施放 + 120 秒）、
-/// `dotSnapshot`（DoT 存活时间按快照倍率的直方图）、`ppStacks`（每次 PP 的诗心层数）、
-/// `coda`（每次终章的尾声数与返场余音档位）、`buffOverlap`（爆发 buff 与团辅支援窗的交叠秒数）、
-/// `lockPerAction`（逐动作动画锁）、`weaveDenied`（容量门拒绝）、`noteSkipped`（5 秒搁置的调用次数）。
-/// </para>
-/// <para>
-/// 全部读数都从**已有的**世界只读面与策略只读面装配：世界状态一个都不新增，决策一行都不改。
-/// 没有策略的场次（手写表 / FFLogs 重放）没有 `PlannerState`，依赖它的读数（`coda` 与返场余音档位）
-/// 报 `n/a`，不报假数。
-/// </para>
+/// 全部从**已有的**世界只读面与策略只读面装配：世界状态一个都不新增，决策一行都不改。没有策略的场次
+/// （手写表 / FFLogs 重放）没有 `PlannerState`，依赖它的读数（`coda` 与返场余音档位）报 `n/a`，不报假数。
 /// </summary>
 internal readonly record struct ObservabilityReadings
 {
@@ -22,11 +13,12 @@ internal readonly record struct ObservabilityReadings
     public bool HasPolicyState { get; init; }
 
     /// <summary>
-    /// 无歌总时长（毫秒）与断点次数。口径是**活着却没歌**：上一首到期到下一首落地之间，
-    /// 落在死亡窗里的那段（唱不了歌）不计入；复活后真没续上的空档照实计入。
+    /// 无歌总时长（毫秒）：口径是**活着却没歌**——上一首到期到下一首落地之间，落在死亡窗里的那段
+    /// （唱不了歌）不计入，复活后真没续上的空档照实计入。
     /// </summary>
     public long SongLapseMs { get; init; }
 
+    /// <summary>无歌断点次数。</summary>
     public int SongLapseCount { get; init; }
 
     /// <summary>断档按切点对分组的合计（`WM&gt;MB:0ms MB&gt;AP:0ms AP&gt;WM:1490ms`）。</summary>
@@ -38,23 +30,15 @@ internal readonly record struct ObservabilityReadings
     /// <summary>DoT 存活总毫秒（两条 DoT 合计）。</summary>
     public long DotAliveMs { get; init; }
 
-    /// <summary>
-    /// DoT 停摆毫秒（死亡恢复矩阵的主读数）：**活着且当前目标可选中**、但两条 DoT 至少缺一条的
-    /// 累计时长。口径与折帧逻辑在 <see cref="DeathRecoveryDotDowntime"/>；死亡窗与不可选中窗不计入。
-    /// </summary>
+    /// <summary>DoT 停摆毫秒（死亡恢复矩阵主读数）：活着且当前目标可选中、但两条 DoT 至少缺一条的累计时长；
+    /// 口径与折帧逻辑在 <see cref="DeathRecoveryDotDowntime"/>，死亡窗与不可选中窗不计入。</summary>
     public long DotDowntimeMs { get; init; }
 
     /// <summary>DoT 存活毫秒的快照倍率直方图（按原始倍率分档，不按区间并桶）。</summary>
     public IReadOnlyList<DotSnapshotBucket> DotBuckets { get; init; }
 
-    /// <summary>
-    /// 每发伶牙俐齿**锁进去**的那份倍率（两条 DoT 各一个；低于 0 = 这一条没读到）。
-    ///
-    /// <para>
-    /// 直方图只能证明"平均快照变了"，证不了"判据在什么倍率下放行"。这条读数把每一次续期的
-    /// 落地时刻与实际锁到的倍率直接对着摆，是「快照差价」这项判据唯一可核对的证据。
-    /// </para>
-    /// </summary>
+    /// <summary>每发伶牙俐齿**锁进去**的那份倍率（两条 DoT 各一个；低于 0 = 这一条没读到）。直方图只证明
+    /// 平均快照变了，这一项把每次续期的落地时刻与实锁倍率对着摆，是「快照差价」判据唯一可核对的证据。</summary>
     public IReadOnlyList<IronJawsSnapshotReading> IronJawsSnapshots { get; init; }
 
     /// <summary>每次 PP 的诗心层数分布（1 / 2 / 3 层各几次）。</summary>

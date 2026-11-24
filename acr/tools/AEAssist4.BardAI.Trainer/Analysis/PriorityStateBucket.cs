@@ -4,16 +4,9 @@ using AEAssist4.JobPack;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 求解器与回放共用的一层"可观测状态桶"：把连续的量谱压成几个格，让同一条决策键能在两边对得上。
-///
-/// <para>
-/// 键只有五项，都是**世界与模型都能直接读到**的量：当前战歌、灵魂之声档、诗心档、proc 有没有、两条 DoT 各自的剩余档。
-/// DoT 档分成「还长」「过半」「该补了」三档而不是"健康/不健康"两档：两档只能表达"要不要补"，
-/// 表达不了"现在补会不会浪费"——补早了白丢一跳，补晚了断档，这一格必须看得见。
-/// </para>
-/// <para>
-/// 这是可蒸馏成表的形态：<see cref="Key"/> 就是"状态桶 → 动作优先级"表里那一行的键。
-/// </para>
+/// 求解器与回放共用的"可观测状态桶"：把连续量谱压成几格，让同一条决策键在两边对得上。
+/// 键只有五项（战歌、灵魂之声档、诗心档、proc、两条 DoT 各自的剩余档），都是世界与模型都能直接读到的量；
+/// <see cref="Key"/> 就是「状态桶 → 动作优先级」表里那一行的键。
 /// </summary>
 internal readonly record struct PriorityStateBucket(BardSong Song, int SoulVoiceTier, int RepertoireTier, bool Proc, int DotTier)
 {
@@ -37,7 +30,6 @@ internal readonly record struct PriorityStateBucket(BardSong Song, int SoulVoice
     public static int DotTierOf(long causticRemainingMs, long stormRemainingMs) =>
         (DotRemainingTierOf(causticRemainingMs) * 3) + DotRemainingTierOf(stormRemainingMs);
 
-    /// <summary>从可观测的五项造桶。</summary>
     public static PriorityStateBucket From(BardSong song, int soulVoice, int repertoire, bool proc, int dotTier) =>
         new(song, SoulVoiceTierOf(soulVoice), RepertoireTierOf(repertoire), proc, dotTier);
 

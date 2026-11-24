@@ -7,16 +7,13 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <summary>
 /// `search genome`：只读的基因组账目（dry-run，不跑任何评估）。
 ///
-/// <para>
-/// 打三样东西：六项基因的两列表（每维的今天取值、离散域或区间、pending 理由）、
-/// declared/searchable 维度对比、以及可搜索离散维的组合总数。带上 `--space=` 时再报
-/// space 文件对该基因组的覆盖，方便核对「搜索器认的维度」与「设计写的维度」是不是同一份。
-/// </para>
+/// 打三样东西：基因两列表（每维今天取值、离散域或区间、pending 理由）、declared/searchable 维度对比、
+/// 可搜索离散维的组合总数。带 `--space=` 时再报 space 文件对该基因组的覆盖，
+/// 用来核对「搜索器认的维度」与「设计写的维度」是不是同一份。
 /// </summary>
 internal static class GenomeCommand
 {
     /// <summary>入口：`search genome [--space=&lt;path&gt;] [--allow-research]`。</summary>
-    /// <param name="args">完整命令行。</param>
     public static int Run(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);

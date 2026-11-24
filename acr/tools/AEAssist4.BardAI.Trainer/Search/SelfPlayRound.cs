@@ -6,26 +6,14 @@ using AEAssist4.BardAI.Trainer.Scenario;
 
 namespace AEAssist4.BardAI.Trainer.Search;
 
-/// <summary>自对弈一轮的参数。</summary>
-/// <param name="Directory">产物目录（`matches.jsonl` / `report.md` 落这里）。</param>
-/// <param name="Matches">这一轮最多打几场（预算按场计）。</param>
-/// <param name="HardSetPath">hard set 路径；null = 不跑 G4。</param>
-/// <param name="ReportPath">报告路径；null = 目录下的 `report.md`。</param>
+/// <summary>自对弈一轮的参数（产物目录也放 `matches.jsonl` / `report.md`）。</summary>
 internal sealed record SelfPlayOptions(
     string Directory,
     int Matches,
     string? HardSetPath,
     string? ReportPath);
 
-/// <summary>一轮自对弈的结果。</summary>
-/// <param name="Promoted">候选是否被提升为这一代冠军。</param>
-/// <param name="Champion">提升后的冠军（被拒时是起点）。</param>
-/// <param name="Matches">逐场判决（按对手选择顺序）。</param>
-/// <param name="HardRows">hard set 的逐点读数；没跑 G4 时为空。</param>
-/// <param name="Opponents">这一轮抽到的对手指纹。</param>
-/// <param name="LedgerPath">ledger 路径。</param>
-/// <param name="ReportPath">报告路径。</param>
-/// <param name="Reason">一句话结论（终端与报告共用）。</param>
+/// <summary>一轮自对弈的结果：是否提升、提升后的冠军（被拒时是起点）、逐场判决、hard set 逐点读数与结论。</summary>
 internal sealed record SelfPlayRoundResult(
     bool Promoted,
     PolicyAssembly Champion,
@@ -39,28 +27,12 @@ internal sealed record SelfPlayRoundResult(
 /// <summary>
 /// 自对弈的一轮：PFSP 抽对手 → 逐个配对（G1–G3，给 hard set 时加 G4）→ 全过才提升。
 ///
-/// <para>
-/// 候选是搜索循环刚跑出来的冠军，对手是联赛里的祖先。被拒时**回退到起点**而不是保留候选：
-/// 一个打得过 FFLogs 参考、却打不过自己祖先的冠军不该进下一代——这正是"自己和自己对抗"的意义。
-/// </para>
+/// 候选是搜索循环刚跑出来的冠军，对手是联赛里的祖先。被拒时回退到起点而不是保留候选：
+/// 一个打得过 FFLogs 参考、却打不过自己祖先的冠军不该进下一代——这正是「自己和自己对抗」的意义。
 /// </summary>
 internal static class SelfPlayRound
 {
-    /// <summary>跑一轮。</summary>
-    /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
-    /// <param name="options">这一轮的参数。</param>
-    /// <param name="generatedOn">批次日期。</param>
-    /// <param name="tag">联赛标签。</param>
-    /// <param name="candidate">搜索循环产出的冠军。</param>
-    /// <param name="start">这一代的起点（被拒时回退到它）。</param>
-    /// <param name="league">联赛成员。</param>
-    /// <param name="hardSet">hard set；null = 不跑 G4。</param>
-    /// <param name="trials">搜索循环的尝试记录（报告里的"接受项"段）。</param>
-    /// <param name="set">用哪个集配对。</param>
-    /// <param name="copies">副本数。</param>
-    /// <param name="landscape">`--landscape` 的值。</param>
-    /// <param name="profile">约束档。</param>
-    /// <param name="threads">并行度。</param>
+    /// <summary>跑一轮；<paramref name="start"/> 是被拒时的回退目标。</summary>
     public static SelfPlayRoundResult Run(
         string dataRoot,
         SelfPlayOptions options,

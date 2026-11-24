@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -8,15 +8,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
 /// DoT 刷新的纯函数定价与玩家侧增伤倍率。
-/// <para>
-/// 这一组钉的是三件最容易悄悄写错的事：
-/// </para>
-/// <list type="number">
-///   <item>倍率恒 1 时伶牙俐齿的等价威力必须还是 100（剩余 &gt; 8 秒时伶牙俐齿 = 100），
-///         否则整个 DoT 估值的尺度就变了；</item>
-///   <item>赚不赚只看倍率比：`M_old = 1` 时剩余跳数会被约掉，"更多跳数所以不能刷"这类说法不成立；</item>
-///   <item>倍率本身按世界的技能表乘（猛者 1.15 / 光明神 2%/层 / 支援窗口 1.15 / 药水 1.10），夹在 [1, 2]。</item>
-/// </list>
+/// 三件最容易悄悄写错的事：倍率恒 1 时伶牙俐齿必须还是 100（否则整个 DoT 估值尺度就变了）；
+/// 赚不赚只看倍率比（`M_old = 1` 时剩余跳数被约掉，"更多跳数所以不能刷"不成立）；
+/// 倍率按世界技能表乘（猛者 1.15 / 光明神 2%/层 / 支援窗口 1.15 / 药水 1.10），夹在 [1, 2]。
 /// </summary>
 public class BardDotValuationTests
 {
@@ -47,10 +41,8 @@ public class BardDotValuationTests
         Assert.Equal(0f, BardDotValuation.RefreshGainPotency(0, 0, 1.54f, 1f, 1f));
     }
 
-    // 对照表（n = 11，两条 DoT 都在、快照倍率相同）。判方向，不判小数：
-    // 这张表的用途是"刷 vs 220 的爆发射击"，四舍五入差几度不改变结论。
-    // 注：1.54/1.32 那一格按公式算是 +13.8（233.8）；手算表的 +6 有 ~8 的误差，
-    // 公式（`RefreshGainPotency`）是唯一口径，所以这一行只钉方向。
+    // 对照表（n = 11，两条 DoT 都在、快照倍率相同）只判方向、不判小数：差几度不改变"刷 vs 220 爆发射击"的结论。
+    // `RefreshGainPotency` 是唯一口径，手算表与它有 ~8 的误差，所以这一行只钉方向。
     [Theory]
     [InlineData(1.00f, 1.00f, 220f, -1)] // 100：白刷
     [InlineData(1.25f, 1.00f, 220f, +1)] // 235
@@ -77,10 +69,8 @@ public class BardDotValuationTests
         Assert.Equal(337f, BardDotValuation.RefreshEquivalentPotency(11, 11, 1.54f, 1f, 1f), 0);
     }
 
-    // 核心性质：`M_old = 1` 时结果与 n 无关。
-    // 为什么：增量 = Σ 单跳 × [15M − n·M_old − (15 − n)] / M，代入 M_old = 1 后括号变成
-    // `15M − n − 15 + n = 15(M − 1)`——n 被约掉了。所以"还剩 12 跳所以不该刷""跳数越多越赚"
-    // 两种说法都不成立：满覆盖率下刷新只改这 15 跳按哪份倍率结算，不增加总跳数。
+    // 核心性质：`M_old = 1` 时结果与 n 无关。增量 = Σ 单跳 × [15M − n·M_old − (15 − n)] / M，
+    // 代入后括号变成 `15M − n − 15 + n = 15(M − 1)`，n 被约掉：满覆盖下刷新只改这 15 跳按哪份倍率结算。
     [Fact]
     public void GainDoesNotDependOnTicksWhenTheOldMultiplierIsOne()
     {
@@ -185,4 +175,3 @@ public class BardDotValuationTests
             HasPotionBuff = potion,
         };
 }
-

@@ -16,11 +16,8 @@ public enum QuotaResource : byte
     BurstCooldown = 3,
 }
 
-/// <summary>
-/// 一个周期内的单项配额：某类资源在给定相位保留多少单位。
-/// 纯值，不进 <c>PlannerState</c>、不进 Contracts；动作身份由离线臂按语义特征
-/// 从事实表查出后注入，不写在这个类型里。
-/// </summary>
+/// <summary>一个周期内的单项配额：某类资源在给定相位保留多少单位。</summary>
+/// <para>纯值，不进 <c>PlannerState</c>、不进 Contracts；动作身份由离线臂按语义特征从事实表查出后注入。</para>
 /// <param name="Resource">资源类别。</param>
 /// <param name="PhaseMs">相位：周期起点的毫秒偏移。</param>
 /// <param name="Amount">配额量（整数单位）。</param>

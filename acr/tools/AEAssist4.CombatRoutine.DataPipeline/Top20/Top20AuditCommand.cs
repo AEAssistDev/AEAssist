@@ -4,9 +4,8 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.DataPipeline.Top20;
 
 /// <summary>
-/// `data audit`：把参考集审计成一份冻结清单并发布到 `--out`。
-/// 只读本地缓存；不联网、不读凭据、不写语料。缺 `--source-commit` / `--source-worktree` 会让
-/// `source-provenance` 必守门禁失败——没记来源的清单不能当证据。
+/// `data audit`：把参考集审计成一份冻结清单并发布到 `--out`；只读本地缓存，不联网、不读凭据、不写语料。
+/// 缺 `--source-commit` / `--source-worktree` 会让 `source-provenance` 必守门禁失败。
 /// </summary>
 public static class Top20AuditCommand
 {

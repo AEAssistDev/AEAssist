@@ -3,20 +3,10 @@ using AEAssist.ACR.BardAI.Valuation;
 
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>
-/// 起手期望里执行面还需要的那一半：**这一段起手要不要喝爆发药**。
-///
-/// <para>
-/// 起手是玩家按队伍需求选的配置项（默认 3G）。团辅什么时候开由时间轴与约束集表达，
-/// 执行面不按拍数压制候选。
-/// 剩下的是药水时点——它不在动作目录里（<c>CanonicalId = 0</c>），收益算术永远选不中它，
-/// 只能由这条硬规则回答，所以保留。
-/// </para>
-/// <para>
-/// **过期就退回稳态**：目标拍之后 <see cref="IsExpired"/> 为真，压制全部解除——起手被打断、
-/// 玩家手动改了顺序时，继续等一个永远不会来的"第 3 拍"等于整场不喝药。
-/// </para>
-/// </summary>
+/// <summary>起手期望里执行面还需要的那一半：这一段起手要不要喝爆发药。</summary>
+/// <para>起手是玩家按队伍需求选的配置项（默认 3G）；团辅什么时候开由时间轴与约束集表达，执行面不按拍数压制候选。</para>
+/// <para>剩下的是药水时点——它不在动作目录里（<c>CanonicalId = 0</c>），收益算术永远选不中它，只能由这条硬规则回答。</para>
+/// <para>过期就退回稳态：目标拍之后 <see cref="IsExpired"/> 为真、压制全部解除；否则起手被打断时等于整场不喝药。</para>
 public readonly record struct BardOpenerGate
 {
     /// <summary>没有起手期望（0 拍 = 稳态）：不压任何组，与没有这条规则逐位相同。</summary>
@@ -26,10 +16,7 @@ public readonly record struct BardOpenerGate
     /// <param name="targetBurstGcd">双团辅落在第几个 GCD（1 起算）；0 = 没有期望。</param>
     /// <param name="ordinal">当前是起手的第几个 GCD（1 起算）；0 = 这条读数不存在。</param>
     /// <param name="usePotion">这一段起手要不要喝爆发药。</param>
-    /// <param name="suppressPotion">
-    /// 本场是否整段禁用爆发药（训练器 `--potion=off` 的落点）：true 时与起手期望无关，
-    /// 稳态的药水规则也一起压住——它表达的是"这一场不喝"，不是"这一段起手先不喝"。
-    /// </param>
+    /// <param name="suppressPotion">本场是否整段禁用爆发药（训练器 <c>--potion=off</c> 的落点）：true 时稳态的药水规则也一起压住。</param>
     public BardOpenerGate(byte targetBurstGcd, int ordinal, bool usePotion = true, bool suppressPotion = false)
     {
         TargetBurstGcd = targetBurstGcd;
@@ -56,22 +43,10 @@ public readonly record struct BardOpenerGate
     /// <summary>目标拍已过：期望作废，压制全部解除。</summary>
     public bool IsExpired => IsActive && Ordinal > TargetBurstGcd;
 
-    /// <summary>
-    /// 这一段起手要不要喝药：只压**整段起手爆发窗**（目标拍起 <see cref="BurstWindowGcds"/> 拍内）。
-    ///
-    /// <para>
-    /// 起手不喝 ≠ 整场不喝——压制的终点是第一个爆发窗结束，之后第一瓶落在下一个窗头，与 Icy Veins
-    /// 的"留到更大的爆发再喝，别用别的东西填空档"同向。
-    /// </para>
-    /// <para>
-    /// 为什么不能只压到目标拍：<see cref="BardPotionRule"/> 本来就要求双团辅已落地才喝，而那正好发生在
-    /// 目标拍——若压制在目标拍就解除，这个开关等于没有。
-    /// </para>
-    /// <para>
-    /// 整场禁用（<see cref="SuppressPotion"/>）优先于上面两条：它不看有没有起手期望，
-    /// 也不看目标拍是否已过。
-    /// </para>
-    /// </summary>
+    /// <summary>这一段起手要不要喝药：只压整段起手爆发窗（目标拍起 <see cref="BurstWindowGcds"/> 拍内）。</summary>
+    /// <para>起手不喝 ≠ 整场不喝：压制终点是第一个爆发窗结束，之后第一瓶落在下一个窗头。</para>
+    /// <para>不能只压到目标拍：<see cref="BardPotionRule"/> 本来就要求双团辅已落地才喝，而那正好发生在目标拍。</para>
+    /// <para>整场禁用（<see cref="SuppressPotion"/>）优先于以上两条：它不看有没有起手期望，也不看目标拍是否已过。</para>
     public bool AllowsPotion => !SuppressPotion && (!HoldsPotion || UsePotion);
 
     /// <summary>第一个爆发窗还没走完（药水被压住的那一段）。</summary>

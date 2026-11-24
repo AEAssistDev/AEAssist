@@ -1,21 +1,13 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 一个事实的**来源 + 置信度**标记。每个状态字段都带它：字段值本身回答"是多少"，
-/// 这个标记回答"凭什么这么说"。
+/// 一个事实的来源与置信度标记。每个状态字段都带它：字段值回答"是多少"，它回答"凭什么这么说"。
 ///
 /// <para>
-/// <see cref="Known"/>、<see cref="Estimated"/>、<see cref="Exact"/> 是三条构造入口，
-/// 它们把"来源"与"置信度"的<b>合法组合</b>钉死：跨帧推断只能是 <see cref="PlanFactOrigin.Inferred"/>
-/// 且最高 <see cref="PlanFactConfidence.Estimated"/>——想标 <see cref="PlanFactConfidence.Exact"/> 就必须是
-/// <see cref="PlanFactOrigin.Applied"/>。这条规则不让调用方自己拼，是因为"满时长冒充未知"这类错
-/// 恰好就是从一个手拼的、看起来没问题的标记开始的。
-/// </para>
-/// <para>
-/// <b>零值即未知</b>：<c>default(PlanFactStamp) == PlanFactStamp.Unknown</c>。
-/// 因为 <see cref="PlanFactOrigin.Inferred"/> 是 0、<see cref="PlanFactConfidence.Unknown"/> 是 0，
-/// 一个从未被写过的字段自动就是"未知"，而不是"观测到的未知"。
-/// 未知只能有一种编码——两种编码会让相等判定与缓存键同时被两种写法命中。
+/// 三条构造入口把合法的组合钉死：跨帧推断只能是 <see cref="PlanFactOrigin.Inferred"/> 且最高
+/// <see cref="PlanFactConfidence.Estimated"/>，要标 <see cref="PlanFactConfidence.Exact"/> 就必须是
+/// <see cref="PlanFactOrigin.Applied"/>。不让调用方手拼，因为"满时长冒充未知"这类错正是从手拼一个看起来没问题的标记开始的。
+/// 零值即未知：<c>default(PlanFactStamp) == Unknown</c>，未知只能有一种编码。
 /// </para>
 /// </summary>
 public readonly record struct PlanFactStamp(
@@ -24,8 +16,7 @@ public readonly record struct PlanFactStamp(
     // 置信度。
     PlanFactConfidence Confidence)
 {
-    /// <summary>读不到的事实：来源标推断，置信度未知。数值侧必须同时是未知哨兵。
-    /// 它**就是** <c>default(PlanFactStamp)</c>（零值即未知）。</summary>
+    /// <summary>读不到的事实：来源推断、置信度未知；数值侧必须同时是未知哨兵。它就是 <c>default(PlanFactStamp)</c>。</summary>
     public static PlanFactStamp Unknown { get; } = default;
 
     /// <summary>宿主帧直接给出的观测事实（置信度 <see cref="PlanFactConfidence.Measured"/>）。</summary>
@@ -43,15 +34,9 @@ public readonly record struct PlanFactStamp(
     /// <summary>这个标记是否可以直接参与硬可行性判定（估计值不行）。硬判定只认测量与精确。</summary>
     public bool IsReliable => Confidence is PlanFactConfidence.Measured or PlanFactConfidence.Exact;
 
-    /// <summary>构造一个观测标记；来源固定 <see cref="PlanFactOrigin.Observed"/>。</summary>
-    public static PlanFactStamp FromObservation() => Observed;
-
-    /// <summary>构造一个应用标记；来源固定 <see cref="PlanFactOrigin.Applied"/>。</summary>
-    public static PlanFactStamp FromApplication() => Applied;
-
     /// <summary>
-    /// 构造一个推断标记。只接受 <see cref="PlanFactConfidence.Unknown"/> 或
-    /// <see cref="PlanFactConfidence.Estimated"/>——推断不得冒充测量或精确。
+    /// 构造一个推断标记。只接受 <see cref="PlanFactConfidence.Unknown"/> 或 <see cref="PlanFactConfidence.Estimated"/>
+    /// ——推断不得冒充测量或精确。
     /// </summary>
     public static PlanFactStamp FromInference(PlanFactConfidence confidence = PlanFactConfidence.Estimated) =>
         confidence is PlanFactConfidence.Unknown or PlanFactConfidence.Estimated

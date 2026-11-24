@@ -8,14 +8,11 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条 parse 的日志侧事实（事件级对账的输入）。全部由 <see cref="FidelityLogEvents"/> 从
-/// v2 事件缓存里读出来：DoT 施加区间、DoT 跳、诗人自身 buff 区间、世界未建模的自施 buff 计数。
+/// 一条 parse 的日志侧事实（事件级对账的输入），全部由 <see cref="FidelityLogEvents"/> 从 v2 事件缓存里读出。
 ///
-/// 缺数据不补 0：`EventsAvailable=false` 时这条 parse 只有 cast 可测，DoT/buff 的分母把它排除，
-/// 报告逐条写明原因（参考集里就有一份：`7wbB8qYNGMHTkWjx/f30` 的缓存属于别的诗人 actor）。
-///
-/// DoT 区间与跳都带目标：m1s/m2s 会把 DoT 挂在 add 上，而重放只会打主目标，二者必须分开报，
-/// 否则 add 上的跳会被当成世界的漏跳（见 `FidelityMeasurement` 的 on-boss / off-target 拆分）。
+/// 缺数据不补 0：`EventsAvailable=false` 时这条 parse 只有 cast 可测，DoT/buff 的分母把它排除，报告逐条写明原因。
+/// DoT 区间与跳都带目标：m1s/m2s 会把 DoT 挂在 add 上，而重放只打主目标，不分开报就会把 add 上的跳算成漏跳
+/// （见 `FidelityMeasurement` 的 on-boss / off-target 拆分）。
 /// </summary>
 public sealed record FidelityLogData(
     bool EventsAvailable,
@@ -32,76 +29,44 @@ public sealed record FidelityLogData(
     FidelityProcGrantDiagnostics ProcGrantDiagnostics)
 {
     /// <summary>
-    /// 事件缓存里诗人自己投出的 `cast` 事件，逐条带原始身份（包号 / 源行号 / 目标 actor）。
-    ///
-    /// <para>
-    /// 参考序列（`reference-sequences.jsonl`）只留了归一化后的 `(t, id, target 桶)`，把"这条施法在原始
-    /// 事件流里是哪一行、包号是多少"丢掉了。行级对账表要求逐条记「原始 log event ID、
-    /// packet、source/target actor」，所以这一层必须从缓存里再读一遍——它是证据，
-    /// 不是参考序列能推出来的东西。
-    /// </para>
-    /// <para>
-    /// 事件缓存缺失时是空列表（`EventsAvailable=false`），此时对账表里那一列留空并在原因里写明，
-    /// 不能填 0 冒充"包号是 0"。
-    /// </para>
+    /// 事件缓存里诗人自己投出的 `cast`，逐条带原始身份（包号 / 源行号 / 目标 actor）。参考序列只留归一化后的
+    /// `(t, id, target 桶)`，行级对账表要的原始 log event ID 与包号只能从缓存再读一遍。
+    /// 缓存缺失时为空列表（此时对账表那一列留空并写明原因，不能填 0 冒充"包号是 0"）。
     /// </summary>
     public IReadOnlyList<FidelityLogCast> Casts { get; init; } = [];
 
     /// <summary>
-    /// 原始的 `targetabilityupdate` 事件：`(actor, atMs, targetable)`。
-    ///
-    /// <para>
-    /// 这条事件是"某个 actor 自己能不能被选为目标"的唯一日志证据。它和全局不可选中段是两件事：
-    /// m2s 里两个 boss 各自升降、区间错开，诗人对升空的那个 0 次命中、对另一个 81 次命中——
-    /// 一份全局窗只能把两个一起关掉。时间轴契约里 `TimelineTarget.Targetable` 本来就是按目标准备的，
-    /// 这个列表就是填它的数据来源。
-    /// </para>
-    /// <para>
-    /// 停在文件末尾仍不可选中的 actor 没有闭合事件，这里如实留成开区间（`ToMs` 为空），
-    /// 由消费方按战斗长度收口——补一个假的闭合时刻会让"它到底什么时候回来"变成猜测。
-    /// </para>
+    /// 原始的 `targetabilityupdate` 事件：`(actor, atMs, targetable)`，"某个 actor 自己能不能被选为目标"的唯一
+    /// 日志证据。它按 actor 说话，不能折成一份全局窗（m2s 里两个 boss 各自升降、区间错开）；
+    /// 时间轴契约的 `TimelineTarget.Targetable` 就由它填。停在文件末尾仍不可选中的 actor 如实留成开区间
+    /// （`ToMs` 为空），由消费方按战斗长度收口——补一个假的闭合时刻就是把"什么时候回来"变成猜测。
     /// </summary>
     public IReadOnlyList<FidelityTargetabilityUpdate> TargetabilityUpdates { get; init; } = [];
 
     /// <summary>
-    /// `actors.json` 里的 `actor id → gameID`（即 DataId）映射。
-    ///
-    /// <para>
-    /// 两套 id 必须能互相翻译：日志事件、参考序列的 `actorTarget`、`BossActorId` 都用 actor id，
-    /// 而时间轴文件用 gameID 说"这是哪个 boss"。没有这张表，任何"按 actor 的声明"都落不回世界实体。
-    /// </para>
+    /// `actors.json` 里的 `actor id → gameID`（即 DataId）：日志事件、参考序列的 `actorTarget`、`BossActorId` 用
+    /// actor id，时间轴文件用 gameID，没有这张表"按 actor 的声明"落不回世界实体。
     /// </summary>
     public IReadOnlyDictionary<long, uint> ActorGameIds { get; init; } = new Dictionary<long, uint>();
 
     /// <summary>
-    /// 回归棘轮（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。
-    ///
-    /// 这份清单要求固定：棘轮问的是"这次比基线退步了吗"，它的分母一旦变动，
-    /// 历史阈值（`config/fidelity-thresholds.json`）就与本列读数不再可比——扩一次清单会让
-    /// 整列读数暴跌，而它看起来和"退步"一模一样。所以它只跟着"故意重新定阈值"一起改。
-    ///
-    /// 认证问的是另一个问题（"世界到底复现了日志没有"），范围见
-    /// <see cref="CertifiedBuffStatuses"/>。两个问题、两份清单，不能合并。
+    /// 回归棘轮（报告里 `gate` 那一列）覆盖的状态：战斗之声 141 + 三首歌 2216/2217/2218。清单必须固定：棘轮问的是
+    /// "比基线退步了吗"，分母一变历史阈值（`config/fidelity-thresholds.json`）就不再可比，只能跟"故意重新定阈值"一起改。
+    /// 认证问的是另一个问题（世界复现了日志没有），范围见 <see cref="CertifiedBuffStatuses"/>；两份清单不能合并。
     /// </summary>
     public static readonly IReadOnlyList<uint> GateBuffStatuses = [141u, 2_216u, 2_217u, 2_218u];
 
     /// <summary>
-    /// 认证覆盖的自身 buff：世界建模为"施加在自己身上"的全部状态，逐条从技能表推出来
-    /// （`BardActionTable.BardDefaults` 的 `AppliedStatuses` 且 `Side == Self`），不在这里抄 id 表。
-    ///
-    /// 与 <see cref="GateBuffStatuses"/> 的差正是要求检查、而棘轮从来没量过的那几个：
-    /// Raging Strikes 125、纷乱箭 128、鹰眼 3861、共鸣箭/返场余音就绪 3862/3863、
-    /// 爆破箭就绪 2692、光明神的伤害提高 2964。认证必须量它们，否则"buff 不只测 141"只是一句声明。
+    /// 认证覆盖的自身 buff：世界建模为"施加在自己身上"的全部状态，从技能表推出（`BardActionTable.BardDefaults`
+    /// 的 `AppliedStatuses` 且 `Side == Self`），不抄 id 表。比棘轮多出的正是要求检查而棘轮从没量过的那些
+    /// （125 / 128 / 3861 / 3862 / 3863 / 2692 / 2964），认证必须量它们。
     /// </summary>
     public static readonly IReadOnlyList<uint> CertifiedBuffStatuses = BuildCertifiedBuffStatuses();
 
     /// <summary>
-    /// 世界建模了自身 buff、但当前重放路径结构上产不出来的状态：只有强化药 49。
-    ///
-    /// 理由：药是道具，`SimulatedActionSpec.BardPotion` 刻意不在 `BardDefaults` 里（走 `SetPotionItemId`），
-    /// 而重放（`DirectWorldReplay`）只投递 `kind == gcd/ogcd` 的记录行，日志里 35 段锚定的药区间
-    /// 在世界侧永远是 0 段。这不是"世界算错了"，是"这条路测不到"，所以它必须被显式列出
-    /// 并写进认证项的 detail，而不是从分母里静默消失。
+    /// 世界建模了自身 buff、但当前重放路径结构上产不出来的状态：只有强化药 49。药是道具（走 `SetPotionItemId`），
+    /// 刻意不在 `BardDefaults` 里，而重放只投递 `kind == gcd/ogcd` 的记录行，所以日志里锚定的药区间在世界侧永远 0 段。
+    /// 它必须被显式列出并写进认证项 detail，而不是从分母里静默消失。
     /// </summary>
     public static readonly IReadOnlyList<uint> ExcludedBuffStatuses = [BardActionTable.BardPotionStatusId];
 
@@ -117,29 +82,22 @@ public sealed record FidelityLogData(
     public static bool IsDot(uint statusId) => statusId is 1_200 or 1_201;
 
     /// <summary>
-    /// 自动攻击的动作 id（日志里叫"射击"）。
-    ///
-    /// 世界不建模自动攻击——`BardActionTable.BardDefaults` 里没有这个动作，它由游戏的
-    /// 平A节拍产生，不是 ACR 提交的。所以它是一条必须显式排除的维度：
-    /// 日志侧有 4 367 条、世界侧结构性 0 条。列出来，而不是让它从分母里静默消失。
+    /// 自动攻击的动作 id（日志里叫"射击"）。世界不建模它——不是 ACR 提交的，来自游戏的平A节拍——所以它是一条必须
+    /// 显式排除的维度：日志侧有、世界侧结构性 0 条。列出来，而不是让它从分母里静默消失。
     /// </summary>
     public const uint AutoAttackActionId = 8;
 
     /// <summary>这条伤害是不是自动攻击（报告层按它把两个分母分开）。</summary>
     public static bool IsAutoAttack(uint guid) => guid == AutoAttackActionId;
 
-    /// <summary>
-    /// 某个状态算不算"这个世界建模的自身 buff"（日志侧读取器与世界侧过滤共用这一条）。
-    /// 范围是 <see cref="CertifiedBuffStatuses"/> 而不是棘轮那份：日志侧只该有一次判断，
-    /// 而"要不要进门"是报告层的事。
-    /// </summary>
+    /// <summary>某个状态算不算"这个世界建模的自身 buff"（日志侧读取器与世界侧过滤共用这一条，范围是
+    /// <see cref="CertifiedBuffStatuses"/> 而不是棘轮那份；"要不要进门"是报告层的事）。</summary>
     public static bool IsModelledBuff(uint statusId) => CertifiedBuffStatusSet.Contains(statusId);
 
     private static readonly System.Collections.Frozen.FrozenSet<uint> CertifiedBuffStatusSet =
         System.Collections.Frozen.FrozenSet.ToFrozenSet(CertifiedBuffStatuses);
 
-    // 从技能表推自身 buff 清单：只认 `AppliedStatuses` 里 `Side == Self` 的那些。
-    // `CanonicalId` 不需要——状态挂在动作上，不挂在 id 别名上。
+    // 从技能表推自身 buff 清单：只认 `AppliedStatuses` 里 `Side == Self` 的那些（状态挂在动作上，不挂 id 别名）。
     private static IReadOnlyList<uint> BuildCertifiedBuffStatuses()
     {
         var ids = new SortedSet<uint>();
@@ -160,8 +118,8 @@ public sealed record FidelityLogData(
 }
 
 /// <summary>
-/// 一条原始 `cast` 事件的身份。`Line` 是 `events.jsonl` 里的 1 基行号（分页重复行会各占一行），
-/// 它是"这条证据在原始文件里的位置"，比对账表里的任何计数都更能定位问题。
+/// 一条原始 `cast` 事件的身份。`Line` 是 `events.jsonl` 里的 1 基行号（分页重复行各占一行），
+/// 是"这条证据在原始文件里"的位置。
 /// </summary>
 public readonly record struct FidelityLogCast(
     uint ActionId,
@@ -171,10 +129,8 @@ public readonly record struct FidelityLogCast(
     int Line);
 
 /// <summary>
-/// 一条 `targetabilityupdate` 事件：`ActorId` 这个 actor 从 `AtMs` 起能不能被选中。
-///
-/// 这是按 actor 的事实，不是全场的。`Targetable=false` 期间这个 actor 接不到新 DoT、
-/// 身上的 DoT 也不跳（日志实测：m2s 里升空 boss 在整个区间内 0 次命中，另一个 boss 同期 81 次）。
+/// 一条 `targetabilityupdate` 事件：`ActorId` 这个 actor 从 `AtMs` 起能不能被选中。这是按 actor 的事实而不是
+/// 全场的：`Targetable=false` 期间它接不到新 DoT、身上的 DoT 也不跳。
 /// </summary>
 public readonly record struct FidelityTargetabilityUpdate(
     long ActorId,
@@ -189,16 +145,12 @@ public readonly record struct FidelityUnmodelledBuff(uint StatusId, int Applied,
 /// </summary>
 public enum FidelityProcAttribution : byte
 {
-    /// <summary>
-    /// 包级因果：`packetID` join 到的 `cast` 与 `extraAbility.guid` 两路独立证据一致，
-    /// 且那个动作确实声明了这个状态。这是唯一可以标"观测到了"的等级。
-    /// </summary>
+    /// <summary>包级因果：`packetID` join 到的 `cast` 与 `extraAbility.guid` 两路独立证据一致，且那个动作确实
+    /// 声明了这个状态。唯一可以标"观测到了"的等级。</summary>
     PacketExact = 0,
 
-    /// <summary>
-    /// 只有一路证据（有 `extraAbility` 但没有可 join 的 `cast`，或反之），或两路一致但那个动作
-    /// 没有声明该状态。因果动作可信，但仍不是双路对账过的读数。
-    /// </summary>
+    /// <summary>只有一路证据（有 `extraAbility` 没有可 join 的 `cast`，或反之），或两路一致但那个动作没有声明
+    /// 该状态：因果动作可信，但仍不是双路对账过的读数。</summary>
     SingleEvidence = 1,
 
     /// <summary>两路证据指向不同的动作：原因歧义，不得当成精确归因。</summary>
@@ -221,8 +173,7 @@ public readonly record struct FidelityProcGrant(
 }
 
 /// <summary>
-/// 一份 parse 的 grant 流归因诊断。分母必须留在这里：多少条真的归因上了、多少条歧义、
-/// 多少条没法归因——只报"归因成功"的那部分会让覆盖率看起来比实际高。
+/// 一份 parse 的 grant 流归因诊断。分母必须留在这里：只报"归因成功"的那部分会让覆盖率看起来比实际高。
 /// </summary>
 public readonly record struct FidelityProcGrantDiagnostics(
     int PacketExact,
@@ -245,9 +196,7 @@ public readonly record struct FidelityProcGrantDiagnostics(
         $"grants=exact {PacketExact} single {SingleEvidence} ambiguous {Ambiguous} unmatched {Unmatched} share={UnattributedShare:0.0000}");
 }
 
-/// <summary>
-/// 把诗人事实装进通用测量层。模块加载时执行一次；换职业时改这里，而不是改 `FidelityMeasurement`。
-/// </summary>
+/// <summary>把诗人事实装进通用测量层。模块加载时执行一次；换职业时改这里，而不是改 `FidelityMeasurement`。</summary>
 internal static class FidelityProfileBootstrap
 {
     /// <summary>设置测量层使用的职业 profile。</summary>

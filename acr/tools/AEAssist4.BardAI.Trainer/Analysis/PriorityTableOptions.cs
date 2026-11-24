@@ -5,17 +5,9 @@ using AEAssist.ACR.BardAI.Decision;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `search table` 的参数面：用哪几条 dev 副本、多少预算、报告与表落在哪。
-///
-/// <para>
-/// 默认值就是验收口径：dev 三条各取第 1 条、预算 300 次重放、三条轴各 20 副本验证。
-/// 这些默认值不是调参旋钮——它们决定"同一张表"能不能被第二个人复现，所以都进报告头部。
-/// </para>
-/// <para>
-/// 注意 dev 里包含 `reference-102`：它在 <see cref="ScenarioConstants.HeldOutSet"/> 里登记为封存集，
-/// 但这里的协议要求把三条轴都当 dev 与验收轴。报告必须把这件事写清楚：
-/// 这张表在 `reference-102` 上的读数是**样本内**的，不能再当"封存集证据"用。
-/// </para>
+/// `search table` 的参数面：用哪几条 dev 副本、多少预算、报告与表落在哪。默认值就是验收口径（dev 三条各取第 1 条、
+/// 预算 300 次重放、三轴各 20 副本），它们决定"同一张表"能否被第二个人复现，所以都进报告头部。
+/// 注意 dev 含 `reference-102`（登记为封存集），这张表在它上面的读数是样本内的，不能再当封存集证据用。
 /// </summary>
 internal sealed class PriorityTableOptions
 {
@@ -23,8 +15,7 @@ internal sealed class PriorityTableOptions
     public const string DefaultOutputPath = "artifacts/analysis/priority-table.md";
 
     /// <summary>
-    /// 默认表落盘位置。落在 `artifacts/` 而不是 `acr/config/`：研究命令默认不往配置树里写东西，
-    /// 只有显式给 `--table=acr/config/priority-table.json` 时才往那边落（提案才需要进配置树）。
+    /// 默认表落盘位置。落在 `artifacts/` 而不是 `acr/config/`：研究命令默认不往配置树里写东西，只有显式给 `--table=` 时才往那边落。
     /// </summary>
     public const string DefaultTablePath = "artifacts/analysis/priority-table.json";
 
@@ -44,18 +35,9 @@ internal sealed class PriorityTableOptions
     public IReadOnlyList<PriorityDevCopy> DevCopies { get; set; } = ParseDev(DefaultDev);
 
     /// <summary>
-    /// `--dev-copies=<N>`：每条 dev **集**取 rank 1..N（默认 1 = 只用 <see cref="Dev"/> 写的那几条，
-    /// 与不提这个参数时逐位相同）。
-    ///
-    /// <para>
-    /// 为什么需要它：上一轮（A 方案）的教训是"dev 只取单副本，噪声大于效应量"——一条交换在
-    /// 单个副本上 +0.2 % 可能只是这一份日志的相位巧合，表却会把它当真。N 条副本后，判据变成
-    /// "**每一条**副本都 Δ≥0"，单副本的侥幸会被自己的兄弟副本否掉。
-    /// </para>
-    /// <para>
-    /// N &gt; 1 时 `--dev` 里各集后面的 `:rank` 不参与（按定义就是从 1 数到 N）；重复出现的集
-    /// 只展开一次，次序按 `--dev` 里的出现次序。
-    /// </para>
+    /// `--dev-copies=<N>`：每条 dev 集取 rank 1..N（默认 1 = 只用 <see cref="Dev"/> 写的那几条）。
+    /// 单副本上一个交换的 +0.2 % 可能只是相位巧合；N 条之后判据变成"每一条副本都 Δ≥0"。
+    /// N &gt; 1 时 `--dev` 里各集后面的 `:rank` 不参与，重复出现的集只展开一次（按 `--dev` 出现次序）。
     /// </summary>
     public int DevCopyCount { get; set; } = 1;
 
@@ -69,26 +51,15 @@ internal sealed class PriorityTableOptions
     public int Hot { get; set; } = 12;
 
     /// <summary>
-    /// 每轮给每个**窗距离档**保底几个热点；0 = 关（默认，按决策次数全局取前 <see cref="Hot"/> 个）。
-    ///
-    /// <para>
-    /// 关掉时热点按出现次数排序，`gt3gcd` 一档就能占掉 80 % 的决策、把窗前两档挤出窗口——
-    /// 于是「窗前一拍扣住」这类假设根本没进过候选。给了正数就每档先各取这么多，
-    /// 剩余名额再按全局次序补，报告里的档命中分布才代表它该代表的东西。
-    /// </para>
+    /// 每轮给每个窗距离档保底几个热点；0 = 关（默认，按决策次数全局取前 <see cref="Hot"/> 个）。
+    /// 关掉时 `gt3gcd` 一档就能占掉 80 % 的决策、把窗前两档挤出窗口，档命中分布也就不代表它该代表的东西。
     /// </summary>
     public int HotPerTier { get; set; }
 
-    /// <summary>
-    /// 换序深度：候选里第 2..(depth+1) 名都允许提到第 1 名（默认 2 = 只试第 2/3 名）。
-    /// 深度加大能表达「打填充技而不打某个高权 GCD」（例如暂缓绝峰箭），代价是提议数与预算线性增长。
-    /// </summary>
+    /// <summary>换序深度：候选里第 2..(depth+1) 名都允许提到第 1 名（默认 2）；深度加大能表达"用填充技顶掉高权 GCD"，代价是提议数线性增长。</summary>
     public int PromoteDepth { get; set; } = 2;
 
-    /// <summary>
-    /// 是否生成「扣住」提议：把某个 oGCD 桶的整条车道清空，表示这一格 weave 空着。
-    /// 只对 oGCD 生成——GCD 空闲等于直接少打一拍，不是攒资源。默认关，保持历史读数可比。
-    /// </summary>
+    /// <summary>是否生成「扣住」提议（把某个 oGCD 桶的整条车道清空）；只对 oGCD 生成——GCD 空闲等于少打一拍。默认关，保持历史读数可比。</summary>
     public bool HoldMoves { get; set; }
 
     /// <summary>验收每集取前几个副本。</summary>
@@ -105,13 +76,8 @@ internal sealed class PriorityTableOptions
 
     /// <summary>
     /// 候选侧（表策略）的约束档；缺省 = <see cref="Profile"/>，两侧同档时结果与只给基线档时逐位相同。
-    ///
-    /// <para>
-    /// 基线侧**永远**跑生产档：它代表线上那份贪心，换掉它 Δ 就不再是「表相对生产」。
-    /// 候选侧才是被搜索的那一侧——给 `hard+order` 就关掉
-    /// <see cref="BardConstraintProfile.HeuristicPrune"/>，候选域从「启发式裁剪后的域」变成纯合法集，
-    /// 表于是可能选到生产贪心看不到的动作。这条读数必须进报告：同一串交换在不同候选域里含义不同。
-    /// </para>
+    /// 基线侧永远跑生产档（换掉它 Δ 就不再是"表相对生产"）；候选侧才是被搜索的那一侧，给 `hard+order` 就关掉
+    /// <see cref="BardConstraintProfile.HeuristicPrune"/>，表于是可能选到生产贪心看不到的动作——这条读数必须进报告。
     /// </summary>
     public BardConstraintProfile CandidateProfile { get; set; } = BardConstraintProfile.Default;
 
@@ -127,10 +93,7 @@ internal sealed class PriorityTableOptions
     /// <summary>表落盘位置（同时是 `--resume` 的读取位置）。</summary>
     public string TablePath { get; set; } = DefaultTablePath;
 
-    /// <summary>
-    /// 从 <see cref="TablePath"/> 已有的表接着爬（坐标上升可跨进程累积）。
-    /// 表不存在 = 空表起步；基线永远还是"空表 = 贪心"，报告里的 dev Δ 不受影响。
-    /// </summary>
+    /// <summary>从 <see cref="TablePath"/> 已有的表接着爬（坐标上升可跨进程累积）；表不存在 = 空表起步，基线永远还是"空表 = 贪心"。</summary>
     public bool Resume { get; set; }
 
     /// <summary>报告头部的运行标签（`--run=`），用来区分同一套参数的多次正本重跑。</summary>

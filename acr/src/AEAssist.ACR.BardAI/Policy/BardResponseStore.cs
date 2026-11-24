@@ -24,15 +24,10 @@ public enum BardResponseMiss
 }
 
 /// <summary>
-/// 应对轴的运行期索引：按**副本轴内容哈希**查，不按副本 id 查。
-///
-/// <para>
-/// 为什么按哈希：运行时拿到的只有 `ICombatTimeline.Current` 那份纯值快照，里面没有 id；
-/// 而"这份应对轴是对着哪一份副本轴解出来的"恰恰是哈希能回答的问题。副本 id 只做文件索引与人读。
-/// </para>
-/// <para>
-/// 这是纯容器：不读文件、不决定路径。加载由调用方（生产装配或训练器）做，测试直接塞值进来。
-/// </para>
+/// 应对轴的运行期索引：按**副本轴内容哈希**查，不按副本 id 查——运行时拿到的只有
+/// `ICombatTimeline.Current` 那份纯值快照，里面没有 id，而「这份应对轴对着哪一份副本轴解出来」正是哈希能答的；
+/// 副本 id 只做文件索引与人读。
+/// 索引本身是纯容器，不决定路径；`FromDirectory` 只是给调用方省一遍枚举目录的便利入口。
 /// </summary>
 public sealed class BardResponseStore
 {
@@ -102,7 +97,7 @@ public sealed class BardResponseStore
 
         if (found.LengthMs != schedule.LengthMs)
         {
-            // 哈希相等而长度不等是不可能的（长度进哈希）；留着是为了让"改哈希算法"这类改动当场红。
+            // 长度进哈希，理论上进不来；留着让「改哈希算法」这类改动当场红。
             miss = BardResponseMiss.HashMismatch;
             return false;
         }
@@ -113,8 +108,8 @@ public sealed class BardResponseStore
     }
 
     /// <summary>
-    /// 从一个目录读全部 `*.json` 应对轴。解析失败的文件不抛、记进 <paramref name="errors"/>，
-    /// 因为一份写坏的应对轴不该让整个包起不来——它会退回出厂排班，而那条路是可用的。
+    /// 从一个目录读全部 `*.json` 应对轴。解析失败的文件不抛、记进 <paramref name="errors"/>：
+    /// 一份写坏的应对轴不该让整个包起不来，它会退回出厂排班，而那条路是可用的。
     /// </summary>
     /// <param name="directory">应对轴目录；不存在时返回空索引。</param>
     /// <param name="errors">每份解析失败的文件与原因（`path: message`）。</param>

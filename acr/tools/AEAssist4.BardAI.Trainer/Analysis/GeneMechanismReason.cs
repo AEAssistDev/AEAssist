@@ -1,9 +1,6 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
-/// <summary>
-/// "只能等机制"的理由分类：判据是模式的两个族落在哪一对上，渲染成中文的那一层在 markdown 里。
-/// 分成枚举而不是字符串，是为了让数据层不带文案（文案只在报告渲染器里出现一次）。
-/// </summary>
+/// <summary>只能等机制的三种理由；判据是模式的两个族落在哪一对上，文案在报告渲染层。枚举不带文案。</summary>
 internal enum GeneMechanismReason : byte
 {
     /// <summary>一侧是 DoT：上毒/续毒与另一发 GCD 的取舍（窗尾 IJ 一类）。</summary>

@@ -7,14 +7,11 @@ using AEAssist4.BardAI.Trainer.Analysis;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// `search hard-set`：把一份 `analyze deviation` 报告收成 critic 的 hard set。
+/// `search hard-set`：把一份 `analyze deviation` 报告收成 critic 的 hard set，
+/// 默认写到 `artifacts/self-play/&lt;tag&gt;/hard-set.json`。
 ///
-/// <para>
-/// 用法：<c>search hard-set --report=path --generated-on=&lt;date&gt; [--out=path] [--tag=default]
-/// [--max-points=8]</c>。默认写到 <c>artifacts/self-play/&lt;tag&gt;/hard-set.json</c>。
-/// 它只读报告、不重放，所以秒级完成；G4 的重放发生在 <c>search match --hard-set=…</c>。
-/// </para>
-/// <para>退出码：0 写出；2 参数错误 / 报告读不动 / schema 不对。</para>
+/// 它只读报告、不重放，所以秒级完成；G4 的重放发生在 `search match --hard-set=…`。
+/// 退出码：0 写出；2 参数错误 / 报告读不动 / schema 不对。
 /// </summary>
 internal static class HardSetCommand
 {
@@ -25,7 +22,6 @@ internal static class HardSetCommand
     };
 
     /// <summary>入口（args[0] = "search"，args[1] = "hard-set"）。</summary>
-    /// <param name="args">完整命令行。</param>
     public static int Run(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -48,8 +44,8 @@ internal static class HardSetCommand
                 throw new InvalidDataException($"deviation report '{request.ReportPath}' is not valid JSON: {exception.Message}");
             }
 
-            // v2 与 v3 的 Points 形状相同，差别只在前缀威力的取值口径；挑硬点只用到
-            // "换掉这一格值多少"的排序，所以两版都收，但把版本差异打出来。
+            // v2 与 v3 的 Points 形状相同，差别只在前缀威力的取值口径；挑硬点只用到「换掉这一格值多少」
+            // 的排序，所以两版都收，但把版本差异打出来。
             if (!report.Schema.StartsWith("m4-deviation-v", StringComparison.Ordinal))
                 throw new InvalidDataException(
                     $"deviation report '{request.ReportPath}' has schema '{report.Schema}', expected m4-deviation-v2 or v3.");

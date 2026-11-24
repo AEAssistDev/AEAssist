@@ -7,17 +7,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// `eval scenario --window` 的前缀口径：三件事各一条用例钉死。
-///
-/// <list type="number">
-/// <item>前缀只作用在统计侧——重放长度、决策序列、整场两侧威力都必须逐位不变（截断重放会让
-/// 「战斗快结束」的判据提前成立，那会把差值变成截断的产物）。</item>
-/// <item>窗口 ≥ 副本时长时 <c>WindowRatio</c> 与整场 <c>Ratio</c> 逐位相等（两侧走同一条整场求和路径）。</item>
-/// <item>窗口生效时两个字段必须不同，且整场 <c>Ratio</c> 不会被前缀值覆盖。</item>
-/// </list>
-///
-/// 不用真实 FFLogs 数据：三条用例都跑在合成 parse 上，`artifacts/fflogs` 是 gitignore 的，
-/// 拿它当夹具的测试在没有数据的机器上必红。
+/// `eval scenario --window` 的前缀口径：前缀只作用在统计侧——重放长度、决策序列、整场两侧威力都必须逐位不变
+/// （截断重放会让「战斗快结束」的判据提前成立，把差值变成截断的产物）；窗口 ≥ 副本时长时 <c>WindowRatio</c>
+/// 与整场 <c>Ratio</c> 逐位相等；窗口生效时两个字段必须不同，整场 <c>Ratio</c> 不被前缀值覆盖。
+/// 不用真实 FFLogs 数据（`artifacts/fflogs` 是 gitignore 的），三条用例都跑在合成 parse 上。
 /// </summary>
 public class ScenarioWindowRulerTests
 {

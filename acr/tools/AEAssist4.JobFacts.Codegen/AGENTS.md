@@ -42,5 +42,5 @@ dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --i
 
 ## 不做什么
 
-- 不换表：`BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:95`）仍是手写源，生成物只是同一份数据的机读投影。
+- 不换表：`BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:72`）仍是手写源，生成物只是同一份数据的机读投影。
 - 不读世界、不读 `artifacts/` 里的大序列 / 事件：输入只有 JSON。

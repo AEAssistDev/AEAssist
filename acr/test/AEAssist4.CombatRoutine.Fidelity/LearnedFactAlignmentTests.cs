@@ -1,12 +1,11 @@
-﻿using AEAssist4.CombatRoutine.DataPipeline.Alignment;
+using AEAssist4.CombatRoutine.DataPipeline.Alignment;
 using AEAssist4.Simulation;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 事实对齐的门禁：常量一致性（反射读 Simulation 与读数命令的私有常量）与读数逻辑在合成数据上的手算复核。
-/// 不读真实 artifacts（见本目录 AGENTS.md）；合成样本的期望值都在断言旁手算写明，可独立复算。
+/// 事实对齐的门禁：读数逻辑在合成数据上的手算复核（期望值都写在断言旁，可独立复算）；不读真实 artifacts。
 /// </summary>
 public sealed class LearnedFactAlignmentTests
 {
@@ -21,9 +20,8 @@ public sealed class LearnedFactAlignmentTests
     [Fact]
     public void SharedGlobalClockGivesZeroPhaseDifferenceAndGridCadence()
     {
-        // 12 个目标，每个目标：烈毒咬跳伤 103000/106000/109000/112000；狂风蚀箭同样四跳（同相）。
-        // 手算：每目标相位差 0 → 12 个 0；同 DoT 相邻间隔 3000×3，每 DoT 每目标 3 个，共 12×2×3 = 72 个，全部落网格；
-        // 第一跳延迟：烈毒咬 103000−101000=2000，狂风蚀箭 103000−101500=1500，各 12 条。
+        // 12 个目标、同相：相位差全 0；同 DoT 相邻间隔 3000×3，共 12×2×3 = 72 个全落网格；
+        // 第一跳延迟：烈毒咬 2000、狂风蚀箭 1500，各 12 条。
         var probe = TickPhaseReading.Probe([SharedClockParse(stormOffsetMs: 0, targets: 12)]);
         Assert.Equal(12, probe.PhaseDiffsMs.Count);
         Assert.All(probe.PhaseDiffsMs, diff => Assert.Equal(0d, diff, precision: 6));
@@ -42,7 +40,7 @@ public sealed class LearnedFactAlignmentTests
     [Fact]
     public void AStormPhaseOffsetOfHalfAPeriodIsReadAsDeviation()
     {
-        // 负对照：狂风蚀箭相位右移 1500 ms，12 个目标。手算相位差 = 1500（环形距离恰为半周期），远大于 ±50 ms，判偏差。
+        // 负对照：狂风蚀箭相位右移 1500 ms（环形距离恰为半周期），远大于 ±50 ms，判偏差。
         var probe = TickPhaseReading.Probe([SharedClockParse(stormOffsetMs: 1_500, targets: 12)]);
         Assert.Equal(12, probe.PhaseDiffsMs.Count);
         Assert.All(probe.PhaseDiffsMs, diff => Assert.Equal(1_500d, diff, precision: 6));
@@ -54,9 +52,8 @@ public sealed class LearnedFactAlignmentTests
     [Fact]
     public void DotGraceBoundsComeFromCastTimeGapsAndDecideAgainstTheSetting()
     {
-        // 目标 A：烈毒咬 t=0 施加；伶牙俐齿 t=45500（到期 45000，gap=500），t=46000 刷新 → 成功。
-        // 目标 B：烈毒咬 t=0 施加；伶牙俐齿 t=49000（gap=4000），之后无刷新 → 失败。
-        // 手算：成功下界 500，失败上界 4000；1900 ∈ (500, 4000) → 对齐；设 5000 ≥ 上界 → 偏差。
+        // 目标 A：t=0 施加，伶牙俐齿 t=45500 刷新 → 成功；目标 B：t=49000 一发后无刷新 → 失败。
+        // 手算成功下界 500、失败上界 4000；1900 ∈ (500, 4000) → 对齐；设 5000 ≥ 上界 → 偏差。
         var events = new List<AlignmentEvent>
         {
             Apply(0, "applydebuff", TargetA, Caustic),

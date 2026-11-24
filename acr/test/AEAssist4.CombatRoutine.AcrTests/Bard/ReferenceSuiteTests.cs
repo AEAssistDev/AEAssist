@@ -6,11 +6,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
 /// 参考集套件（`--suite=reference`）：三条实战轴 `lindwurm` / `m1s` / `m2s`，场景名与
-/// `config/thresholds-*.json` 的 `fights[].fight` 同名，所以 `eval kpi --thresholds` 能逐副本判相对门槛，
-/// 不再只判 `lindwurm`。
-///
-/// 本类钉三件事：套件的形状、三条副本与 `BardThresholdsCalculator.DefaultFightMap` 同源且都被落盘门槛覆盖、
-/// 真实分发链（`eval kpi --suite=reference`）能跑到退出码 0。
+/// `config/thresholds-*.json` 的 `fights[].fight` 同名，所以 `eval kpi --thresholds` 能逐副本判相对门槛。
+/// 本类钉三件事：套件的形状、三条副本与 `DefaultFightMap` 同源且都被落盘门槛覆盖、真实分发链能跑到退出码 0。
 /// </summary>
 public class ReferenceSuiteTests
 {

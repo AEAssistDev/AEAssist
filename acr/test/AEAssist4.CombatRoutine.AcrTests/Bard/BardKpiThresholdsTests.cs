@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using AEAssist4.BardAI.Trainer;
 using Xunit;
 

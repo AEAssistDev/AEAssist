@@ -3,8 +3,7 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.DataPipeline.Axes;
 
 /// <summary>
-/// 读 `test/AEAssist4.Simulation/Schedules/*.json`（schema 2，`schedule.segments`）与
-/// `artifacts/fflogs/schedules/*-draft.json`（schema 1，顶层 `segments`）。
+/// 读 `test/AEAssist4.Simulation/Schedules/*.json`（schema 2，`schedule.segments`）与 `artifacts/fflogs/schedules/*-draft.json`（schema 1，顶层 `segments`）；
 /// 格式错误当场抛 `InvalidDataException`，不返回半份文件。
 /// </summary>
 public static class BardAxesScheduleReader
@@ -34,7 +33,6 @@ public static class BardAxesScheduleReader
         return new BardAxesScheduleAxis(source, lengthMs, untargetable, targetable);
     }
 
-    /// <summary>草稿不存在时返回 null；存在则按同一套段规则读。</summary>
     public static BardAxesScheduleAxis? ReadDraftOrNull(string path, string source) =>
         File.Exists(path) ? Read(path, source) : null;
 

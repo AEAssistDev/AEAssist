@@ -1,8 +1,3 @@
-using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
-
 namespace AEAssist.ACR.BardAI.Runtime;
 
 /// <summary>目标预计剩余寿命的来源。</summary>
@@ -20,7 +15,7 @@ public enum TargetLifeSource : byte
 
 /// <summary>
 /// 目标预计剩余寿命的一次估计。**估计不是真值**：`RemainingMs` 为 null 表示证据不足，
-/// 消费方必须当作“不知道”，不能拿 0 或满血默认值代替。
+/// 消费方必须当作「不知道」，不能拿 0 或满血默认值代替。
 /// </summary>
 public readonly record struct TargetLifeEstimate(
     long? RemainingMs,
@@ -31,17 +26,13 @@ public readonly record struct TargetLifeEstimate(
 }
 
 /// <summary>
-/// **纯函数**目标寿命估计：把“时间轴说它什么时候消失”与“最近 N 秒掉血多快”折成同一个
-/// `EstimatedRemainingLifeMs`，两者都有时取更早的。数据不足返回 <see cref="TargetLifeSource.None"/>，不猜。
-/// 口径写死在这里：
-/// <list type="number">
-/// <item>**`despawnMs` 是上限，不是真值**：它来自 FFLogs 的首末观测或人工轴；HP 掉得更快时以 HP 为准。</item>
-/// <item>**HP 外推只认可观测窗口内的净损失**：窗口短于 <see cref="MinimumHealthWindowMs"/>、HP 没掉、
-/// 或没有最大 HP 时，HP 这条证据整个不成立（返回 null），不是“剩余无限”。</item>
-/// <item>**HP 已经是 0**：剩余 0，置信度 1；这是唯一不需要窗口的 HP 结论。</item>
-/// <item>**置信度只描述证据强度**：窗口越长越高（到 <see cref="FullConfidenceHealthWindowMs"/> 封顶），
-/// 只有时间轴时 0.4，两者都有时略高于单条证据。它不参与定价，只给诊断与测试用。</item>
-/// </list>
+/// 纯函数目标寿命估计：把「时间轴说它什么时候消失」与「最近 N 秒掉血多快」折成同一个
+/// `EstimatedRemainingLifeMs`，两者都有时取更早的；数据不足返回 <see cref="TargetLifeSource.None"/>，不猜。
+/// 口径：`despawnMs` 是**上限不是真值**（来自 FFLogs 首末观测或人工轴，HP 掉得更快时以 HP 为准）；
+/// HP 外推只认可观测窗口内的净损失（窗口短于 <see cref="MinimumHealthWindowMs"/>、HP 没掉、没有最大 HP 时
+/// 这条证据整个不成立，返回 null 而不是「剩余无限」）；HP 已经是 0 时剩余 0、置信度 1，是唯一不需要窗口的
+/// HP 结论；置信度只描述证据强度（窗口越长越高，只有时间轴时 0.4，两者都有时略高于单条证据），
+/// 不参与定价，只给诊断与测试用。
 /// </summary>
 public static class TargetLifeEstimator
 {
@@ -52,9 +43,8 @@ public static class TargetLifeEstimator
     public const long FullConfidenceHealthWindowMs = 10_000;
 
     /// <summary>
-    /// **近期速率窗口**（4 秒）：爆发期掉血比平稳期快一个量级，只看 10 秒的平均速率会把
-    /// "还有 40 秒"算得过于乐观。两条速率都算，**取更早的那个**（见 <see cref="Estimate"/> 的
-    /// `recentHp`/`recentWindowMs`）——预测只能更保守，不能把将死的目标算成还早。
+    /// **近期速率窗口**（4 秒）：爆发期掉血比平稳期快一个量级，只看 10 秒的平均速率会把「还有 40 秒」
+    /// 算得过于乐观。两条速率都算、**取更早的那个**——预测只能更保守，不能把将死的目标算成还早。
     /// </summary>
     public const long RecentHealthWindowMs = 4_000;
 
@@ -112,7 +102,7 @@ public static class TargetLifeEstimator
     }
 
     // HP 外推：current / (损失 / 窗口) = current × 窗口 / 损失。
-    // 不用 maxHp 算百分比：同一条式子约掉最大 HP，只有“HP 是绝对量”时才能直接用。
+    // 不用 maxHp 算百分比：同一条式子约掉最大 HP，只有「HP 是绝对量」时才能直接用。
     private static long? EstimateFromHealth(
         uint? currentHp,
         uint? maxHp,
@@ -145,4 +135,3 @@ public static class TargetLifeEstimator
         return 0.5f + (0.5f * progress);
     }
 }
-

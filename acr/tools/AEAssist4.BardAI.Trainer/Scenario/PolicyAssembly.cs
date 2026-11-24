@@ -17,12 +17,8 @@ internal enum HoldMode
 
 /// <summary>
 /// 候选域扣留规则：满足条件时把 <see cref="Actions"/> 里的动作剔出候选域。
-///
-/// <para>
-/// 它只服务评估：<see cref="PairedScenarioCommand"/> 用它把「扣住某一发」当成一次可配对的装配差异
-/// 来表达，而不必改生产包的裁剪 ledger。判据与当年那次撤销过的改动同形
-/// （`artifacts/analysis/value-iter-2.md`：锚点有效 + 窗头没交齐）。
-/// </para>
+/// 它只服务评估：<see cref="PairedScenarioCommand"/> 用它把「扣住某一发」当成一次可配对的装配差异来表达，
+/// 而不必改生产包的裁剪 ledger。
 /// </summary>
 /// <param name="Actions">被扣留的动作（规范 id）。</param>
 /// <param name="Mode">生效条件。</param>
@@ -36,17 +32,10 @@ internal sealed record HoldRule(IReadOnlyList<uint> Actions, HoldMode Mode)
 }
 
 /// <summary>
-/// 一次评估里被判定的**策略装配**：排班表 + 两个排班容差 + 候选域扣留规则。
-///
-/// <para>
-/// 配对评估的前提是「两侧只差被判定的那一项」，所以两侧的**全部**可调面都要能装进一个值里，
-/// 并且能压成一个指纹：指纹相同就是「其实没换」，`--paired` 当场拒绝。
-/// 装配指纹 = <see cref="ScheduleFingerprint"/> 的原文（排班表 + 两个容差）再拼上扣留规则，
-/// 所以它既覆盖 `scenario-v1` 报告里的 `scheduleHash`，又覆盖报告里没有的那一项。
-/// </para>
-/// <para>
-/// <see cref="Label"/> 只是人读的名字，**不进指纹**：换个标签不算换了装配。
-/// </para>
+/// 一次评估里被判定的策略装配：排班表 + 两个排班容差 + 候选域扣留规则。
+/// 配对评估的前提是「两侧只差被判定的那一项」，所以全部可调面都要装进一个值并能压成一个指纹：指纹相同就是
+/// 「其实没换」，`--paired` 当场拒绝。指纹 = <see cref="ScheduleFingerprint"/> 原文再拼上扣留规则，
+/// 既覆盖报告里的 `scheduleHash`，又覆盖报告里没有的那一项；<see cref="Label"/> 不进指纹。
 /// </summary>
 /// <param name="Label">人读标签（进报告与快照，不进指纹）。</param>
 /// <param name="Plan">排班表。</param>

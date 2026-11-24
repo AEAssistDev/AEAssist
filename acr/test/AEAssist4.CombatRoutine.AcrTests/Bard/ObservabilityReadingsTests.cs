@@ -6,11 +6,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 观测层的回归阀：DoT 快照必须按**原始倍率**分档（药水 1.10 不能并进 1.15），
-// 同输入两场必须逐位一致，晚切歌必须同时报出"断档"与"负余量"。
-//
-// 这三个读数都是诊断，不进 `ObjectiveValue`；它们能拿到数的前提是"世界与策略一行都没改"，
-// 所以这里只断言读数，不重建世界。
+// 观测层的回归阀：DoT 快照必须按原始倍率分档（药水 1.10 不能并进 1.15），同输入两场必须逐位一致，
+// 晚切歌必须同时报出"断档"与"负余量"。三个读数都是诊断，不进 `ObjectiveValue`，所以这里只断言读数。
 public class ObservabilityReadingsTests
 {
     // 起手 plan key 的字面量：对应的常量在共享源码 `BardOpeners` 里，测试不引用手写包。
@@ -59,17 +56,13 @@ public class ObservabilityReadingsTests
     [Fact]
     public void LateSongCastRecordsBothLapseAndNegativeMargin()
     {
-        // 120→133 秒死亡正好盖住 AP→WM 的那一刀：切歌请求在 ~120.9 秒被判「WM 复唱没转好」后按
-        // `SongCutRetryMs` 每秒重问一次，但整段死亡窗口内都交不出去，WM 落地被推到复活之后，
-        // AP 在 120.9 秒到期而 WM 迟到，于是既记到断档（lapse > 0），又保留"AP>WM 这一刀 due=119.0
-        // 早于 WM 复唱就绪 120.6"的负余量。
+        // 120→133 秒死亡正好盖住 AP→WM 那一刀：切歌请求在 ~120.9 秒被判「WM 复唱没转好」，之后每秒重问，
+        // 但整段死亡窗口内都交不出去，WM 落地被推到复活之后，于是既记到断档，又保留负余量。
         //
-        // 窗口起点要盖住 AP→WM 那一刀：`SongCutRetryMs = 1000`，切歌请求在 120.9 秒落点，
-        // 起点晚于它就读不到断档（`songLapse=0`）。
+        // 窗口起点要盖住这一刀：起点晚于它就读不到断档（`songLapse=0`）。
         var schedule = new FightSchedule([new FightSegment(120_000, 133_000, FightWindow.PlayerDead)]);
 
-        // 余量 0（`--song-cycle-slack=0`）时 AP→WM 的 due 仍在 WM 复唱就绪之前，这一档钉的是
-        // 「断档与负余量能同时读出来」这个读数能力，与出厂排班把 armys 的 lead 写成多少无关。
+        // 余量 0 时 AP→WM 的 due 仍在 WM 复唱就绪之前，钉的是「断档与负余量能同时读出来」这个读数能力。
         var zeroSlack = Run(145_000, schedule, songCycleSlackMs: 0);
         Assert.True(zeroSlack.Observability.SongLapseMs > 0, "死亡窗口没有把 WM 推成断档");
         Assert.Contains(
@@ -100,9 +93,8 @@ public class ObservabilityReadingsTests
             new EpisodeScenario("observability-regression"));
     }
 
-    // 注入策略与 `--song-cycle-slack` 是两条互斥的路：策略里已经定好切点提前量，
-    // 选项再给一个不同的余量只会在观测层与调度层读出两个值。不一致必须立刻炸（带两个值），
-    // 不许"一个静默生效、另一个静默忽略"。
+    // 注入策略与 `--song-cycle-slack` 是两条互斥的路：选项再给一个不同的余量只会在观测层与调度层读出两个值，
+    // 不一致必须立刻炸（带两个值），不许一个静默生效、另一个静默忽略。
     [Fact]
     public void SlackOptionMustAgreeWithTheInjectedPolicy()
     {
@@ -118,4 +110,3 @@ public class ObservabilityReadingsTests
         Assert.Contains("SongCycleSlackMs=0", thrown.Message, StringComparison.Ordinal);
     }
 }
-

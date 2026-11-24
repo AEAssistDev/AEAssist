@@ -1,14 +1,10 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 只读 KPI 采样器：每个求值帧收一条帧行 + 全部动作行，同刻去重（先到先得），时间倒退当场抛。
-/// 两份定长数组在构造时一次开好，热路径零分配；容量满了就停止记录并置 <see cref="Truncated"/>
-/// （不回绕、不覆盖第 0 帧）。它只在 `EpisodeOptions.CollectKpi` 打开时被构造，且不参与任何决策。
+/// 两份定长数组构造时一次开好，热路径零分配；容量满后停止记录并置 <see cref="Truncated"/>（不回绕、不覆盖第 0 帧）。只在 <c>EpisodeOptions.CollectKpi</c> 打开时构造，不参与决策。
 /// </summary>
 public sealed class BardKpiSampler
 {
@@ -44,10 +40,7 @@ public sealed class BardKpiSampler
     /// <summary>相邻采样帧的最大间隔（毫秒）；0 = 还没有两帧。</summary>
     public long MaxGapMs { get; private set; }
 
-    /// <summary>
-    /// 收一帧。与上一帧同 `atMs` = no-op（同一帧的第二次求值）；小于上一帧 = 时间倒退，
-    /// 说明这是新的一场 episode，调用方必须换一个采样器（当场抛）。
-    /// </summary>
+    /// <summary>收一帧。与上一帧同 <c>atMs</c> = no-op（同一帧的第二次求值）；小于上一帧 = 时间倒退，说明是新的 episode，调用方必须换一个采样器（当场抛）。</summary>
     public void Capture(long atMs, in BardKpiFrame frame, ReadOnlySpan<BardKpiActionSample> actions)
     {
         if (actions.Length != BardActions.Count)
@@ -103,4 +96,3 @@ public sealed class BardKpiSampler
         return new BardKpiSamples(frames, actions, Truncated, GapCount, MaxGapMs);
     }
 }
-

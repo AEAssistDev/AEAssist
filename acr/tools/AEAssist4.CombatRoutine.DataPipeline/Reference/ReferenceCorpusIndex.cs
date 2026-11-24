@@ -1,18 +1,12 @@
 using System.Globalization;
-using System.Text.Json;
 using AEAssist4.CombatRoutine.DataPipeline.Cache;
 
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
 /// v2 缓存的目录索引：递归找 `meta.json`，要求同目录 `events.jsonl` 与 `actors.json` 都在，
-/// 按 `(report, fight)` 归组，组内按相对路径排序。
-///
-/// <para>
-/// 与 `FactsDotClockCommand.DiscoverMetaFiles` 的差别只有一条：那份只留每场第一份
-/// （它只需要一个样本），这份保留全部候选（`data ingest` 要让调用方看得见"同一场有几份"）。
-/// 两者都不看目录名——`v2/`、`v2-101-aX/`、`v2-www/` 下都可能有同一场。
-/// </para>
+/// 按 `(report, fight)` 归组、组内按相对路径排序；不看目录名。
+/// 与 <c>FactsDotClockCommand.DiscoverMetaFiles</c> 的唯一差别是这里保留同一场的全部候选。
 /// </summary>
 public static class ReferenceCorpusIndex
 {

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -8,21 +8,10 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 一份 v2 数据集的唯一事件流消费者：把事件读成 <see cref="BardReferenceKpiFacts"/>。
-///
-/// 口径（逐条与 <c>docs/contracts/brd-kpi-v1.md</c> 的「参考侧输入」一节对应）：
-///  * 动作：只认 `sourceID == meta.bardActorId` 的 `cast`，种类由
-///   <see cref="FflogsSequenceImporter.Classify"/> 判（gcd / ogcd / item / unknown）；
-///   item / unknown（含自动攻击 8、爆发药、冲刺之外的道具）不进轨迹、不进 GCD 计数；
-///   映射不到 <see cref="BardAction"/> 的 cast（例如诗人表外的 7557 速行）也不进。
-///  * buff：`targetID == 诗人` 的 applybuff / refreshbuff 开段、removebuff 收口；没有 removebuff 时用
-///   事件带的 `duration`（缺失才回落到常量，并记读数）。被新的 apply / refresh 覆盖时旧段在那一刻关闭。
-///  * DoT：`sourceID == 诗人` 的 applydebuff / refreshdebuff / removedebuff，对象必须是本场的 boss；
-///   施加用 `时刻 + duration`（缺失 45 000）；多个 boss 上的段合并成"任一 boss 身上有"。
-///  * 被迫空转：先按"没有任何 boss 可选中"取合并区间，再要求这段时间诗人一个 GCD 都没打——
-///   只满足前者的是"boss 撤退、adds 可打"，玩家照常输出，不算停手（契约文档里写明这一条）。
-///
-/// 不猜：拿不到输入就写 <see cref="BardReferenceKpiFacts.SkippedReason"/>；读到的每个数都带一条
-/// <see cref="FflogsV2Reading"/>（含证据等级）。同一份数据集读两次逐字段相同。
+/// 口径：动作只认诗人的 `cast`，种类由 <see cref="FflogsSequenceImporter.Classify"/> 判，item / unknown / 映射不到 <see cref="BardAction"/> 的不进轨迹与 GCD 计数；
+/// buff 用 apply/refresh 开段、removebuff 收口（缺 removebuff 用事件 `duration`，缺失才回落常量并记读数）；DoT 只认本场 boss，多 boss 合并成"任一身上有"；
+/// 被迫空转 = 无 boss 可选中 ∧ 诗人一个 GCD 都没打（只有前者是"打 adds"，不算停手）。
+/// 不猜：拿不到输入就写 <see cref="BardReferenceKpiFacts.SkippedReason"/>；每个数都带一条 <see cref="FflogsV2Reading"/>（含证据等级），同一数据集读两次逐字段相同。
 /// </summary>
 internal static class BardReferenceKpiFactReader
 {
@@ -110,8 +99,7 @@ internal static class BardReferenceKpiFactReader
         for (var index = 0; index < forcedSpans.Count; index++)
             totalForcedMs += forcedSpans[index].LengthMs;
 
-        // 爆发 buff 的施加事件比触发它的 cast 晚 0.5–1.3 s：窗口边界要按 cast 的时钟投影回去，
-        // 否则整窗后移、窗内 GCD 多算一发（逐 buff 用 apply − 最近一次对应 cast 的中位差）。
+        // 爆发 buff 的施加事件比触发它的 cast 晚 0.5–1.3 s：窗口边界按 cast 的时钟投影回去，否则整窗后移、窗内 GCD 多算一发（逐 buff 用 apply − 最近一次对应 cast 的中位差）。
         var ragingLag = ReadBurstLag(
             dataset.Events, start, bard, BardReferenceKpiStatusIds.RagingStrikes,
             CastTimes(trace, BardAction.RagingStrikes), out var ragingLagSamples);
@@ -248,8 +236,7 @@ internal static class BardReferenceKpiFactReader
         };
     }
 
-    // 跳过条件逐条写清（顺序固定，便于对照）：没有 cast / 非击杀 / 诗人死过 / 没有能映射的 GCD /
-    // GCD 间隔样本不足。任何一个成立都不出报告——不补 0，也不"估一个看起来合理"的复唱。
+    // 跳过条件逐条写清（顺序固定，便于对照）：没有 cast / 非击杀 / 诗人死过 / 没有能映射的 GCD / GCD 间隔样本不足。任一成立都不出报告——不补 0，也不估一个"看起来合理"的复唱。
     private static string? SkipReason(
         int castEvents,
         int bard,
@@ -453,8 +440,7 @@ internal static class BardReferenceKpiFactReader
         return low < gcdTimes.Count && gcdTimes[low] < window.EndMs;
     }
 
-    // 把区间对到 100 ms 网格上再合并：起点向下取整、终点向上取整（宁多算不少算），
-    // 相邻 / 重叠的段合并——帧是 100 ms 一格，零碎段会让 ForcedIdleMs 的差分抖。
+    // 把区间对到 100 ms 网格上再合并：起点向下取整、终点向上取整（宁多算不少算），相邻 / 重叠段合并——帧是 100 ms 一格，零碎段会让 ForcedIdleMs 的差分抖。
     private static List<BardReferenceKpiSpan> Quantize(IReadOnlyList<BardReferenceKpiSpan> spans, long duration)
     {
         var aligned = new List<BardReferenceKpiSpan>(spans.Count);
@@ -485,8 +471,7 @@ internal static class BardReferenceKpiFactReader
         return times;
     }
 
-    // buff 施加事件相对触发它的 cast 的中位投影差（毫秒）。只取 |lag| ≤ 1500 ms 的样本；
-    // 样本 < 3 时返回 0（不猜），由读数里的 samples 说明为什么没校正。
+    // buff 施加事件相对触发它的 cast 的中位投影差（毫秒）。只取 |lag| ≤ 1500 ms 的样本；样本 < 3 时返回 0（不猜），由读数里的 samples 说明为什么没校正。
     private static long ReadBurstLag(
         IReadOnlyList<FflogsEvent> events,
         long fightStart,
@@ -547,8 +532,7 @@ internal static class BardReferenceKpiFactReader
     }
 
     // 自身 buff 的覆盖段：apply / refresh 开段、removebuff 收口；没有 removebuff 时按 duration 到期。
-    // `lagMs` 是本 buff 的"施加事件相对触发 cast"的中位投影差：整段前后一起平移，
-    // 让窗口边界回到 cast 的时钟上（GCD 用的是 cast 时刻，不校正就会多算窗内一发）。
+    // `lagMs` 是本 buff"施加事件相对触发 cast"的中位投影差：整段前后一起平移，让窗口边界回到 cast 时钟（GCD 用 cast 时刻，不校正会多算窗内一发）。
     private static List<BardReferenceKpiSpan> ReadSelfBuff(
         IReadOnlyList<FflogsEvent> events,
         long fightStart,
@@ -597,10 +581,8 @@ internal static class BardReferenceKpiFactReader
         return Merge(raw);
     }
 
-    // DoT 的覆盖段：对象必须是本场的 boss，按 actor 分开存。每次 apply / refresh 都是一段新的施加
-    // （按自己的 duration 走到期，不被下一次刷新截断——截断会让"刷新前还剩多少"恒等于 100 ms，
-    // 裁剪变假 0；也不夹到战斗结束：最后 45 s 里的刷新要能被看见，覆盖率那边自己会夹）。
-    // `removedebuff` 只把当前那一段提前收口。每段附带自己的快照倍率（取自这段的跳伤 `multiplier`）。
+    // DoT 的覆盖段：对象必须是本场 boss，按 actor 分开存。每次 apply / refresh 都是一段新施加（按自己的 duration 到期，不被下一次刷新截断——截断会让"刷新前还剩多少"恒等 100 ms、裁剪变假 0；也不夹到战斗结束：最后 45 s 的刷新要能被看见，覆盖率那边自己夹）。
+    // `removedebuff` 只把当前那段提前收口。每段带自己的快照倍率（取自这段跳伤的 `multiplier`）。
     private static SortedDictionary<long, List<BardReferenceKpiDotSpan>> ReadDotSpansByActor(
         IReadOnlyList<FflogsEvent> events,
         long fightStart,
@@ -787,8 +769,7 @@ internal static class BardReferenceKpiFactReader
     }
 
     // DoT 覆盖率：Σ(覆盖跳数 × tick 威力) / Σ(理论满跳 × tick 威力)，跳数 = floor(毫秒 / 3 000)。
-    // 分子与分母都扣不可选中的并集（boss 不在时 DoT 也不可能跳）：只扣被迫空转会把
-    // "boss 撤退、诗人在打 adds" 那段算成漏挂。可折算时长不足一跳时返回 0 并记读数。
+    // 分子分母都扣不可选中的并集（boss 不在时 DoT 也跳不了）：只扣被迫空转会把"boss 撤退、诗人在打 adds"那段算成漏挂。可折算时长不足一跳时返回 0 并记读数。
     private static double DotUptime(
         long duration,
         long untargetableMs,

@@ -162,7 +162,7 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 
 1. **空转的分母是有效复唱，读数来自世界**。带充能的技能共用一个复唱组，碎心箭那一组每吃一次贤者的诗心就减 7 500 ms（``AdvanceRecastGroup``）。用静态 15 秒 × 3 层反算，会把一次 378 秒的战斗算成「最多 28 发」，而实际可以打到 46 发——`idle-free` 因此逐帧读世界充能与 `recastMs`。
 2. **覆盖率的分母是世界此刻的有效 GCD 复唱，不是总时长**。`abc-uptime` 逐帧积 `activeDt / gcdRecastMs`，军神/Muse 的加速直接进分母，歌段里的 GCD 也照常进分子；读数可以超过 1，超过是信号，不夹到 100 %。`EpisodeResult.EmpyrealCoverage` 那类按总时长推期望的字段仍在，只作口径对照。
-3. **对齐按威力加权**。`BuffCoveredDamageRatio` 是「命中发数之比」（`BardEpisodeRunner.cs:557`），对原则 1 不成立；KPI 的 `party-align-share` / `own-buff-align-share` 用「威力 × 窗内 / 威力总和」，且把"队友支援窗"与"自己增伤窗"分开算。
+3. **对齐按威力加权**。`BuffCoveredDamageRatio` 是「命中发数之比」（`BardEpisodeRunner.cs:385`），对原则 1 不成立；KPI 的 `party-align-share` / `own-buff-align-share` 用「威力 × 窗内 / 威力总和」，且把"队友支援窗"与"自己增伤窗"分开算。
 
 # 尺子的代数
 
@@ -225,4 +225,3 @@ gate    = 安全硬项（control-violations / dot-uptime）逐副本判；其余
 | [MultiHitSkills.ts](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/MultiHitSkills.ts) | AoE 与单体替换的目标数门槛 |
 | [AlwaysBeCasting.ts](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/AlwaysBeCasting.ts) | GCD 覆盖率的分母与军神例外 |
 | [Repertoire.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/Repertoire.tsx) / [SoulVoice.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/SoulVoice.tsx) / [Coda.tsx](https://github.com/xivanalysis/xivanalysis/blob/f532855e635bdfb4211cec8128d582dadfdc6a75/src/parser/jobs/brd/modules/Coda.tsx) | 三个量谱的上限与重置语义（只作参考，无判定） |
-

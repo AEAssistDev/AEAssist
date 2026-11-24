@@ -4,19 +4,8 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 表策略：每个决策点按当帧真实投影状态算桶，再从表里取"当帧真的可选"的第一条。
-///
-/// <para>
-/// 与 <see cref="PriorityStatePolicy"/> 的差别只在表的来源：那个的表是从前瞻模型的求解轨迹投影出来的，
-/// 这个的表是用**模拟器当裁判**爬山学出来的。执行语义完全相同——所以"表好不好"与"表能不能执行"分得开：
-/// 任何一次退回都会计数（桶缺失 / 候选里没有），<see cref="PriorityTableEvaluator"/> 每次重放后把
-/// <see cref="Gcd"/> 与 <see cref="Ogcd"/> 的计数抄进 <see cref="PriorityReplayStats"/>，报告据此印出
-/// 「命中 / 桶缺失 / 候选缺失」三个数。
-/// </para>
-/// <para>
-/// 三条判据，全部只关于"世界能不能执行"：① 桶在表里；② 表里排在前面的动作当帧在候选域里；③ 都在就照打。
-/// 取不到就退回宿主那条策略（带约束集的贪心 + 排班），并记清是哪一种退法。
-/// </para>
+/// 表策略：每个决策点按当帧真实投影状态算桶，再从表里取"当帧真的可选"的第一条。执行语义与 <see cref="PriorityStatePolicy"/> 相同，
+/// 只差表的来源（这里是用模拟器当裁判爬山学出来的）；每次退回都计数，报告据此印出「命中 / 桶缺失 / 候选缺失」。
 /// </summary>
 internal sealed class PriorityTablePolicy : IPolicyProvider
 {

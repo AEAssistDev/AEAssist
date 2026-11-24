@@ -7,15 +7,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 爆发窗头的锚点 = **开打第一拍**，整场只锚一次：之后每帧再问都是空操作（同一次战斗里
-/// 第二次锚点会把四件团辅整段后移一个窗口），只有 `Reset`（换场）才重新武装。
-///
-/// <para>
-/// 第二层钉的是"锚点 → 落地拍"的换算：落点 = 锚点 + 排班表的 offset 个 GCD 槽。出厂排班是
-/// 猛者 0 / 战斗之声 1 / 光明神 1 / 纷乱箭 3，N 只由
-/// <see cref="BardScheduler.PartyWindowStartMs"/> 决定，排班表本身不随 N 变
-/// （这样一档排班就能服务 2G/3G/4G，不必生成三份表）。
-/// </para>
+/// 爆发窗头的锚点 = 开打第一拍，整场只锚一次：之后每帧再问都是空操作（同一次战斗里第二次锚点会把
+/// 四件团辅整段后移一个窗口），只有 `Reset`（换场）才重新武装。
+/// 第二层钉"锚点 → 落地拍"的换算：落点 = 锚点 + 排班表的 offset 个 GCD 槽。出厂排班是
+/// 猛者 0 / 战斗之声 1 / 光明神 1 / 纷乱箭 3，N 只由 <see cref="BardScheduler.PartyWindowStartMs"/> 决定，
+/// 排班表本身不随 N 变（一档排班服务 2G/3G/4G，不必生成三份表）。
 /// </summary>
 public class BardSchedulerCombatAnchorTests
 {

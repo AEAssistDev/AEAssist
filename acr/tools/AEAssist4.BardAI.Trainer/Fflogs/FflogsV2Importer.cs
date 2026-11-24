@@ -3,36 +3,20 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 把一份已缓存的 v2 数据集归一成训练器既有的参考循环形状（<see cref="FflogsReferenceSequence"/>，
-/// 与 `FflogsSequenceImporter` 的行完全同形，所以重放/评测/草稿一行都不用改），同时把每条读数
-/// 的证据等级写成 <see cref="FflogsV2Reading"/>。
-///
-/// 缓存里的事件分工：`cast` 钉动作序列，`applybuff` / `damage` / `gaugeupdate` 钉运气与量谱。
-/// 三者能钉住的东西不一样，所以这里逐项标等级而不是给整份数据一个总等级：
-///  * 动作序列 = `exact(cast)`；
-///  * 鹰眼 = `exact(buff)`（状态 id 要加 1000000，见 <see cref="FflogsV2Gauge.StatusIdOffset"/>）；
-///  * 诗心/歌掩码 = `exact(gauge)`，但只有量谱属于诗人自己时：`data1` 低字节 = 23 只证明
-///   "某个 23 号职业的角色拥有它"，还必须这个角色就是 `meta.BardActorId`（报告里唯一的 23 号
-///   职业 actor 且 id 对得上）；
-///  * 量谱属于别人（或 actor 表对不上）时诗心退回 `derived`（`repertoire:full`，最大值假设），
-///   歌改从 `cast` 读。
-///
-/// 不猜：这份数据没有 `gaugeupdate`、量谱主人不是诗人（`data1` 最低字节 ≠ 23）、量谱的主人对不上
-/// `meta.BardActorId`、或字段解不出来，都如实写进读数，而不是产出一份看起来正常的空脚本。
+/// 把一份已缓存的 v2 数据集归一成 <see cref="FflogsReferenceSequence"/>（与 `FflogsSequenceImporter` 同形），
+/// 同时逐项写证据等级：动作 = `exact(cast)`，鹰眼 = `exact(buff)`（id 加 1000000），
+/// 诗心/歌 = `exact(gauge)` 且量谱主人必须是 `meta.BardActorId`，否则退回 `derived` / `cast`。
+/// 不猜：缺 `gaugeupdate`、主人对不上、字段解不出，都如实写进读数。
 /// </summary>
 public static class FflogsV2Importer
 {
     /// <summary>纷乱箭：与鹰眼共用同一条"辉煌箭/影噬箭可用"proc，所以鹰眼发数 = 消费者 − 纷乱箭。</summary>
     public const uint Barrage = 107;
 
-    /// <summary>
-    /// 自动攻击（"Shot"）。缓存的 `cast` 流里混着它，归一后的参考序列行里没有：
-    /// 同一条 parse（rank 1）归一后 290 条，原始 cast 流 418 条，差 128 条正好是自动攻击。
-    /// 不剔掉的话重放会把它记成 130 条不可重放动作，提交率的账直接失真。
-    /// </summary>
+    /// <summary>自动攻击（"Shot"）：缓存的 `cast` 流里有、参考序列里没有；不剔掉会虚增不可重放动作。</summary>
     public const uint AutoAttack = 8;
 
-    /// <summary>一首歌最长 45 秒（`data1` 高 16 位的初值也是 45000，两边互相印证）。</summary>
+    /// <summary>一首歌最长 45 秒（量谱 `data1` 高 16 位初值也是 45000）。</summary>
     public const long SongSpanMs = 45_000;
 
     /// <summary>导入一份数据集。数据退化（没有事件、没有诗人的 cast）当场抛，不静默产出空序列。</summary>
@@ -130,8 +114,7 @@ public static class FflogsV2Importer
         };
 
         var gauge = FflogsV2Gauge.TryRead(dataset);
-        // 量谱归属要过两道：`data1` 低字节 = 23（量谱是诗人的），以及这份量谱的主人就是这份 parse 的诗人。
-        // 第二道不能省：同一份报告里可能有两个 23 号职业，`OwnerIsBard` 只证明"某个诗人"拥有它。
+        // 量谱归属过两道：`data1` 低字节 = 23，且主人就是这份 parse 的诗人（同报告可能有两个 23 号）。
         var ownedGauge = gauge is { OwnerIsBard: true } candidate && GaugeOwnerIsParsedBard(dataset, bard)
             ? candidate
             : null;
@@ -162,12 +145,12 @@ public static class FflogsV2Importer
                     CultureInfo.InvariantCulture,
                     "gaugeID={0} samples={1} ownerJob={2} bardOwned={3} parsedBardOwner={4}",
                     gauge.GaugeId, gauge.Samples.Count, gauge.OwnerJobId, gauge.OwnerIsBard, ownedGauge is not null),
-                // 有事件但一条都解不出来时，这一行同样只是"缺什么"的记录。
+
                 gauge.Samples.Count > 0 ? FflogsV2Evidence.ExactGauge : FflogsV2Evidence.Derived));
         }
         else
         {
-            // 一条都没解码出来时这一行只能算"缺什么"的记录，不能标 `exact(gauge)`。
+            // 解不出样本时这一行只是"缺什么"的记录，不能标 `exact(gauge)`。
             readings.Add(new FflogsV2Reading(
                 "gauge-owner",
                 "no decodable gaugeupdate events in this dataset; gauge-derived fields are unavailable",
@@ -233,18 +216,8 @@ public static class FflogsV2Importer
     }
 
     /// <summary>
-    /// `actors.json` 里 `subType == "Boss"` 的全部 actor id。
-    ///
-    /// <para>
-    /// 存在的理由：日志的 `party` 分不出第二 boss 与小怪，这是双目标重放的前置问题，
-    /// 但那份清单一直都在（`FidelityLogEvents.ReadBossActors` 早就在读它）。这里把它接进
-    /// `ClassifyTarget`，让参考序列自己就能说出"这一发打在第二个 boss 上"。
-    /// 实测 m2s 21 份 parse 的 8303 次施法里，另外那个 boss 占 27.7 %——不是噪声。
-    /// </para>
-    /// <para>
-    /// 空集与 `null` 的区别：空集 = "看过了，没有 Boss"（此时 `ClassifyTarget` 会把所有非众数
-    /// 敌对目标归 `party`，这是对的）；`null` 只用于没有 actor 表的旧调用方。
-    /// </para>
+    /// `actors.json` 里 `subType == "Boss"` 的全部 actor id，供 `ClassifyTarget` 认出第二个 boss。
+    /// 空集 = 看过了没有 Boss（非众数敌对目标归 `party`）；`null` = 没有 actor 表的旧调用方。
     /// </summary>
     private static IReadOnlySet<long>? BossActors(FflogsCachedDataset dataset)
     {
@@ -261,11 +234,8 @@ public static class FflogsV2Importer
     }
 
     /// <summary>
-    /// 量谱的主人是不是这份 parse 的诗人。`data1` 低字节只说明"某个 23 号职业的角色拥有它"，
-    /// 所以还要求 actor 表里只有一个 23 号职业，且它的 id 就是 `meta.BardActorId`。
-    ///
-    /// 实测 v2 的玩家 `gameID` 是 1000000 + actor id、职业写在 `subType`（"Bard"）；而类型注释与合成
-    /// 数据把职业 id 放在 `gameID`，所以两种写法都认。
+    /// 量谱主人是不是这份 parse 的诗人：`data1` 低字节只证明"某个 23 号职业拥有它"，
+    /// 还要求 actor 表里只有一个 23 号且 id 就是 `meta.BardActorId`。职业 id 在 `gameID` 或 `subType` 都认。
     /// </summary>
     private static bool GaugeOwnerIsParsedBard(FflogsCachedDataset dataset, int bardActorId)
     {
@@ -283,10 +253,7 @@ public static class FflogsV2Importer
         return count == 1 && id == bardActorId;
     }
 
-    /// <summary>
-    /// 诗心发放时刻（量谱里层数比上一条样本大的那一刻；PP 清零之后的回升也算一次）。
-    /// 这是"发了几层"的读数；"落在第几跳"不是（见 `FflogsV2ProcScript` 的落点说明）。
-    /// </summary>
+    /// <summary>诗心发放时刻：量谱层数比上一条样本大的那一刻（PP 清零后的回升也算）。</summary>
     public static List<long> GrantAnchors(FflogsV2Gauge gauge)
     {
         ArgumentNullException.ThrowIfNull(gauge);
@@ -301,9 +268,8 @@ public static class FflogsV2Importer
     }
 
     /// <summary>
-    /// 发放样本相对前一条 DoT 跳伤害的中位偏移（毫秒；没有足够样本时 -1）。
-    /// 实测中位约 1600ms 且 0~3000ms 都有——这就是"发数是读数、落点只能推"的直接原因：
-    /// 量谱快照的时刻不在跳节拍上。
+    /// 发放样本相对前一条 DoT 跳伤害的中位偏移（毫秒；样本不足为 -1）。中位约 1600ms、0~3000ms 都有：
+    /// 量谱快照不在跳节拍上，所以发数是读数、落点只能推。
     /// </summary>
     public static long SampleOffsetMs(FflogsV2Gauge gauge, IReadOnlyList<long> dotTicks)
     {
@@ -376,9 +342,8 @@ public static class FflogsV2Importer
         return applies;
     }
 
-    // 两条 DoT 的跳伤害：状态 1200（烈毒咬箭）/ 1201（狂风蚀箭）的 +1000000 口径。
-    // 两条 DoT 在同一拍跳（实测同一跳的两条事件相差 0~100ms），所以相邻 1 秒内的合并成一拍；
-    // 不合并的话跳数会翻倍，逐首脚本的槽号也就跟着翻倍。
+    // 两条 DoT 的跳伤害（状态 1200/1201）：同拍事件相差 0~100ms，相邻 1 秒内合并成一拍，
+    // 不合并跳数会翻倍、脚本槽号也跟着翻倍。
     private static List<long> ReadDotTicks(FflogsCachedDataset dataset, int bard)
     {
         var start = dataset.Meta.StartTime;
@@ -404,7 +369,8 @@ public static class FflogsV2Importer
         return ticks;
     }
 
-    private static List<FflogsParseFile.Death> ReadDeaths(FflogsCachedDataset dataset, int bard)    {
+    private static List<FflogsParseFile.Death> ReadDeaths(FflogsCachedDataset dataset, int bard)
+    {
         var start = dataset.Meta.StartTime;
         var deaths = new List<FflogsParseFile.Death>();
         foreach (var item in dataset.Events)

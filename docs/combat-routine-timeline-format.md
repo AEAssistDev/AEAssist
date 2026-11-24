@@ -128,7 +128,7 @@
 
 - **加一个职业不用改宿主**：新包的 `TryReadTimelineField` 认哪些名字，时间轴就能写哪些名字。
 - **名字写错不是"假"**：包不认这个名字、包没注册、帧里没有量谱，一律 `Unknown`（`TimelineConditionEvaluator.cs:223-227`），`wait` 不会因此通过。
-- 诗人包现在认 `ActiveSong` / `SongRemainingMs` / `Repertoire` / `SoulVoice` / `CodaCount`（`acr/src/AEAssist4.JobPack.Bard/BardJobClient.cs:53`），与 `WORLD gauge` 行的列同名；机工包这一面还是过渡桩，所有字段都读不到（`acr/src/AEAssist4.JobPack.Machinist/MachinistJobClient.cs:24`），所以机工的时间轴现在只能用别的条件种类。
+- 诗人包现在认 `ActiveSong` / `SongRemainingMs` / `Repertoire` / `SoulVoice` / `CodaCount`（`acr/src/AEAssist4.JobPack.Bard/BardJobClient.cs:48`），与 `WORLD gauge` 行的列同名；机工包这一面还是过渡桩，所有字段都读不到（`acr/src/AEAssist4.JobPack.Machinist/MachinistJobClient.cs:24`），所以机工的时间轴现在只能用别的条件种类。
 - `bardGauge` 是**兼容别名**：宿主保留它的类型与解析（旧文件不能因为改名而失效），求值时把枚举映射成上面这五个字段名、走同一条包路径（`TimelineConditionEvaluator.cs:203`）。新写的文件用 `jobGauge`。
 
 `op` 一律取 `Equal` / `NotEqual` / `Less` / `LessOrEqual` / `Greater` / `GreaterOrEqual`。布尔事实比较时用 `Equal` + `value: 1`（真）或 `0`（假）；`variable`/`fact` 这两种条件的值类型由 `valueKind` 决定，跟实际值的种类对不上时判 `Unknown`（唯一的例外是 `Bool` / `Int64` / `DurationMs` 三者之间按整数比——`true` 当 `1` 用，所以拿 `value: 1` 去等一个 `Bool` 也成立）。

@@ -3,14 +3,8 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze death-loss` 的参数面：报告落点、表长、判定门槛与研究门。
-///
-/// <para>
-/// 这条命令是**兜底损失归因**，不是 regret：它在死亡网格上逐格跑 `BardPolicy`
-/// 与同轴无死亡孪生，按 `(相位 × 是否维持 × 首曲)` 分组比较 `lossVsTwin`。报告首段与表头都会
-/// 明写这一句，JSON 的类型字段是 `loss-attribution`，全部字段名带 `Loss` 而不是 `Regret`——
-/// 两把尺子的区别写进产物本身，不靠读者记。
-/// </para>
+/// `analyze death-loss` 的参数面：报告落点、表长、判定门槛与研究门。这条命令是兜底损失归因而不是 regret：
+/// JSON 类型字段是 `loss-attribution`、字段名带 `Loss` 不带 `Regret`，两把尺子的区别写进产物本身。
 /// </summary>
 internal sealed class DeathLossOptions
 {
@@ -32,23 +26,18 @@ internal sealed class DeathLossOptions
     /// <summary>top 条数。</summary>
     internal int Top { get; set; } = DefaultTop;
 
-    /// <summary>判定门槛。</summary>
     internal double VerdictMargin { get; set; } = DefaultVerdictMargin;
 
     /// <summary>
-    /// 起手 plan（`--opener=none|2g100|3g100|4g100`）。默认 `none`：与 `eval --suite=death`
-    /// 的 CLI 默认同一个口径，两份读数的孪生才对得上（矩阵用的是 `3g100`，那是它自己的口径）。
+    /// 起手 plan（`--opener=none|2g100|3g100|4g100`）；默认 `none` 与 `eval --suite=death` 同口径，
+    /// 两份读数的孪生才对得上。
     /// </summary>
     internal string OpenerName { get; set; } = "none";
 
     /// <summary>把命令行原样写进报告表头，同一条命令的报告才可比。</summary>
     internal string CommandLine { get; set; } = string.Empty;
 
-    /// <summary>
-    /// 解析参数（args[0] = `analyze`，args[1] = `death-loss`）。未知选项、缺值、越界一律抛
-    /// <see cref="ArgumentException"/>；调用方把它翻成退出码 2。
-    /// </summary>
-    /// <param name="args">命令行。</param>
+    /// <summary>解析参数（args[0] = `analyze`，args[1] = `death-loss`）；未知选项、缺值、越界一律抛 <see cref="ArgumentException"/>。</summary>
     internal static DeathLossOptions Parse(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);

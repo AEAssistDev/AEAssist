@@ -5,8 +5,8 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.DataPipeline.Top20;
 
 /// <summary>
-/// 清单发布：先算 dataset hash，再写 `<out>.staging`，最后一步原子替换到目标路径。
-/// 读者只会看到完整的旧清单或完整的新清单，不会读到写了一半的混合代。
+/// 清单发布：先算 dataset hash，再写 `<out>.staging`，最后原子替换到目标路径；
+/// 读者只会看到完整的旧清单或完整的新清单。
 /// </summary>
 public static class Top20ManifestWriter
 {

@@ -6,22 +6,14 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // `--bard-smoke` 的起手前置：一个 ACR 包都没加载时必须非零退出。
-//
-// 缺包时 `BardScenarioController.Attach` 只写一句 `LastOperation`、不抛，十个场景会退回"当前选中的
-// rotation"（`<none>`）安静跑完——退出码 0、stdout 与 stderr 都是空的。这条命令在发布门禁里
-// （`docs/combat-routine-release-baseline.md` 第 3 步），而那个绿灯不证明包在：`Output/<配置>/ACR/`
-// 空着时另外两条模拟器命令都非零退出并点名缺哪个包。
-//
-// 判据是加载状态，不是动作数。所以这里钉的是"`LoadedRotations` 为空 → 抛"以及它的反面
-// "有包在 → 不抛"：包在、某个场景本来就无事可做是合法结果，正是这条命令要覆盖的形状，
-// 按"提交了几个动作"判会把它一起变成红的。判定逻辑在 `BardSmokeCheck.RequireLoadedPackages`，
-// 窗口那条路每帧调的就是它（`SimulatorWindow.OnRenderFrame` 的 `--bard-smoke` 分支）。
+// 缺包时 `BardScenarioController.Attach` 只写一句 `LastOperation`、不抛，十个场景会退回
+// `<none>` 安静跑完（退出码 0、stdout/stderr 全空），所以判据只能是加载状态，不是动作数。
+// 判定逻辑在 `BardSmokeCheck.RequireLoadedPackages`，窗口那条路每帧调的就是它。
 public class BardSmokeCheckTests
 {
     private const string AcrRoot = @"C:\fake\Output\Release\ACR";
 
-    // 缺包：当场抛，消息照 `CombatSmokeCheck.RequireRotation` 的口径把话说全——点名"什么都没有"、
-    // 给出 ACR 根目录、给出下一步要 build 哪个包。只说"没有 rotation"在 CI 里等于要人再读一遍源码。
+    // 缺包当场抛，消息点名「什么都没有」+ ACR 根目录 + 要 build 哪个包（照 `CombatSmokeCheck.RequireRotation` 的口径）。
     [Fact]
     public void NoLoadedPackageFailsTheCommand()
     {
@@ -30,7 +22,7 @@ public class BardSmokeCheckTests
 
         // 前缀与另外两条模拟器命令同形：一眼看出是哪条命令在报。
         Assert.StartsWith("--bard-smoke: ", error.Message, StringComparison.Ordinal);
-        // 观测到的实际值一起报（ACR 根目录 + 两个来源），与 `--combat-smoke` 的失败消息同口径。
+        // 实际值一起报（ACR 根目录 + 两个来源），与 `--combat-smoke` 同口径。
         Assert.Contains(AcrRoot, error.Message, StringComparison.Ordinal);
         Assert.Contains("Loaded: <none>", error.Message, StringComparison.Ordinal);
         Assert.Contains("Records: <none>", error.Message, StringComparison.Ordinal);
@@ -55,9 +47,7 @@ public class BardSmokeCheckTests
         Assert.Contains("BardAI=Failed/entry assembly missing", error.Message, StringComparison.Ordinal);
     }
 
-    // 反面：有包在就不许抛。这一半不是陪衬——把前置写成"永远抛"能让上面两条全绿，而那样
-    // `--bard-smoke` 就再也跑不了了。合法的那种形状（包在、某个场景无事可做）也落在这一半里：
-    // 判据只看加载状态，不看场景跑出什么。
+    // 反面：有包在就不许抛——把前置写成「永远抛」能让上面两条全绿，命令就再也跑不了了。
     [Fact]
     public void LoadedPackagePassesThePrecondition()
         => BardSmokeCheck.RequireLoadedPackages(Snapshot([LoadedRotation("BardAI")]));
@@ -70,9 +60,7 @@ public class BardSmokeCheckTests
         Assert.StartsWith("--bard-smoke: ", error.Message, StringComparison.Ordinal);
     }
 
-    // 一个已加载的 rotation 实例。这一族断言只读 `FolderName` / 集合条数，所以回调宿主给最小假即可
-    // （`IRotationCallbackHost` 的 identity 之外的成员都有默认实现，`SingleShotRotation` 也是这么做的）；
-    // `IRotationUiSession` 连读都不读，无头环境里没有作者会话来给。
+    // 这一族断言只读 `FolderName` / 集合条数，所以回调宿主给最小假即可；`IRotationUiSession` 不读，无头环境没有作者会话。
     private static LoadedRotation LoadedRotation(string folderName)
         => new(folderName,
             assemblyPath: $@"{AcrRoot}\{folderName}\{folderName}.dll",

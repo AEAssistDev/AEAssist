@@ -22,19 +22,14 @@ public readonly record struct EpisodeSuiteResult(
 }
 
 /// <summary>
-/// 通用 episode runner：seed 是确定性场景变体 id，不是随机数。世界没有随机源，
-/// 同一个 `(seed, weights, EpisodeOptions)` 两次跑出来必须逐位相同。
-/// <para>
-/// 分区只决定"这个 seed 属于哪一组"，不改变世界；`sealed` / `stress` 在 `tuning: true`
-/// 的入口上直接拒绝，避免"顺手拿留出集调一下参"。
-/// </para>
+/// 通用 episode runner：seed 是确定性场景变体 id，不是随机数，同 `(seed, weights, EpisodeOptions)` 两次必须逐位相同。
+/// 分区只决定 seed 属于哪一组、不改变世界；`tuning: true` 的入口直接拒绝 sealed / stress 分区。
 /// </summary>
 public static class EpisodeSuite
 {
-    /// <summary>跑一个 seed。给了 `policy` 就复用它的对象，否则按 `EpisodeOptions` 现装一份。</summary>
+    /// <summary>跑一个 seed：给了 `policy` 就复用它的对象，否则按 `EpisodeOptions` 现装一份。</summary>
     public static EpisodeSuiteResult Run(EpisodeRunOptions options, BardPolicy? policy = null)
     {
-
         var split = EpisodeSplits.Of(options.Seed);
         if (options.Split != split)
         {
@@ -44,9 +39,8 @@ public static class EpisodeSuite
 
         var scenario = EpisodeScenarios.ForSeed(options.Seed, options.Episode.DurationMs);
         var chosen = policy ?? BardPolicy.Create(options.Episode.ToPolicyOptions());
-        // 扰动的 GCD 余量在建世界之前就要落地（rolling 跑道会按这个值铺第一发 GCD 的复唱）；
-        // `BardEpisodeRunner.Run` 再用同一个纯函数补齐 DoT 相位 / 队友窗 / 目标寿命。
-        // 不开扰动时这里是 null，一行都不走；场景钉了 GCD 基准时场景优先，扰动的余量叠在它上面。
+        // 扰动的 GCD 余量必须在建世界之前落地（rolling 跑道按它铺第一发 GCD 复唱），其余偏移由
+        // `BardEpisodeRunner.Run` 用同一个纯函数补齐；不开扰动时为 null。
         var perturbation = options.Episode.PerturbSeed is { } perturbSeed
             ? TrainingPerturbation.For(perturbSeed, scenario)
             : (TrainingPerturbation?)null;
@@ -60,10 +54,7 @@ public static class EpisodeSuite
         return result;
     }
 
-    /// <summary>
-    /// 跑一段连续的 seed。`tuning: true` 时拒绝 sealed/stress（它们是"只看一次"的读数）。
-    /// 多 seed 时不接受单文件轨迹（每场一份，避免混在一起）。
-    /// </summary>
+    /// <summary>跑一段连续 seed；`tuning: true` 时拒绝 sealed / stress。多 seed 不接受单文件轨迹（每场一份）。</summary>
     public static EpisodeSuiteResult[] RunRange(
         int fromSeed,
         int toSeedExclusive,
@@ -92,15 +83,10 @@ public static class EpisodeSuite
         return [.. results];
     }
 
-    /// <summary>折算视界：120 秒。所有场景的目标值都先折算到它上面再加权。</summary>
-    public const int ReferenceDurationMs = 120_000;
-
     /// <summary>
     /// 场次族的聚合分：`Σ weight_i × objective_i / Σ weight_i`。
-    ///
-    /// <see cref="EpisodeResult.ObjectiveValue"/> 本身已经是「每 120 秒的加权威力」（改造方案
-    /// 北极星），这里只按场景权重加权平均，**不再乘 (120000 / duration)**——否则会把一个
-    /// 已经是率的量再归一一次。这是唯一实现（每代 fitness 与固定选择集共用同一个函数）。
+    /// <see cref="EpisodeResult.ObjectiveValue"/> 已经是每 120 秒的加权威力，这里只按场景权重加权平均，
+    /// 不再乘 `120000 / duration`。每代 fitness 与固定选择集共用这一个实现。
     /// </summary>
     public static double Aggregate(IReadOnlyList<EpisodeScenario> scenarios, IReadOnlyList<EpisodeResult> results)
     {
@@ -141,4 +127,3 @@ public static class EpisodeSuite
             result.Episode.ExpectedDamage, null));
     }
 }
-

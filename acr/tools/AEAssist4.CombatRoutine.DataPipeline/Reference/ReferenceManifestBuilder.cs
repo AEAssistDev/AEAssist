@@ -6,8 +6,8 @@ using AEAssist4.CombatRoutine.DataPipeline.Facts;
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
-/// 从已归一化的序列算冻结清单（`data reference` 的正文）。
-/// 纯函数：同一份输入两次调用逐字段相同；输入为空抛 `InvalidDataException`，不产出空清单。
+/// 从已归一化的序列算冻结清单（`data reference` 的正文）。纯函数，同一输入逐字段相同；
+/// 输入为空抛 `InvalidDataException`，不产出空清单。
 /// </summary>
 public static class ReferenceManifestBuilder
 {
@@ -49,9 +49,7 @@ public static class ReferenceManifestBuilder
                     rowActions++;
                     totalActions++;
 
-                    // 序列行自称的 kind/mapped 就是事实（它由写入端用同一张表判过）；
-                    // 不重判：重判会把"文件里写了什么"与"表里说什么"悄悄换掉，
-                    // 而后者正是 `data ingest` 的职责。清单只统计。
+                    // 序列行自称的 kind/mapped 就是事实，不重判（重判是 `data ingest` 的职责）；清单只统计。
                     switch (action.Kind)
                     {
                         case "gcd": gcd++; break;
@@ -125,14 +123,8 @@ public static class ReferenceManifestBuilder
     }
 
     /// <summary>
-    /// 动作表的规范哈希：对 `(id, kind)` 按 id 排序后写固定文本再取 SHA-256。
-    ///
-    /// <para>
-    /// 它回答的是"这份清单用的是哪张表"，而且是本工具能自己复算的那种。
-    /// 不要拿它跟 `MechanicsProfileHash`（训练库 `Profiles/` 里那个）比：
-    /// 那个哈希把前提、施加状态、量谱效果全串进去了，本工具只算 id 与类别。两者用途不同，
-    /// 混用会让"参考集换了"与"机制描述换了"看起来是同一件事。
-    /// </para>
+    /// 动作表的规范哈希：对 `(id, kind)` 按 id 排序后写固定文本再取 SHA-256，本工具可自行复算。
+    /// 不要拿它跟 `MechanicsProfileHash` 比（那个把前提、施加状态、量谱效果全串进去了）。
     /// </summary>
     public static string ActionTableHash(FactsActionTable table)
     {

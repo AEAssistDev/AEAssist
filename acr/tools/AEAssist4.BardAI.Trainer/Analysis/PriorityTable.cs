@@ -27,15 +27,8 @@ internal sealed class PriorityTableRow
 
 /// <summary>
 /// 「状态桶 → 动作优先级」表：桶键 → 每条车道一份有序动作 id 列表。
-///
-/// <para>
-/// 语义只有一条：<see cref="PriorityTablePolicy"/> 从列表头往后找，第一条当帧出现在候选域里的就是答案；
-/// 一条都不在就退回宿主贪心。所以表里没有"收益""权重"这类需要再解释的数，只有次序。
-/// </para>
-/// <para>
-/// 序列化是**逐字节稳定**的：桶键按序数升序、每桶一行、固定两空格缩进、`\n` 换行、UTF-8 无 BOM、
-/// 不含时间戳与随机量。同一张表写两次得到同一个 SHA-256，这是"同 seed 同顺序 → 同一张表"的可核对面。
-/// </para>
+/// 语义只有一条：<see cref="PriorityTablePolicy"/> 从列表头往后找第一条当帧出现在候选域里的动作，一条都不在就退回宿主贪心。
+/// 序列化逐字节稳定（桶键按序数升序、两空格缩进、`\n`、UTF-8 无 BOM、无时间戳），同一张表写两次得到同一个 SHA-256。
 /// </summary>
 internal sealed class PriorityTable
 {
@@ -51,13 +44,8 @@ internal sealed class PriorityTable
     private readonly SortedDictionary<string, PriorityTableRow> _rows = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// 这张表是在哪个**候选侧**约束档下学出来的（`all` / `hard+order` / …）。
-    ///
-    /// <para>
-    /// 基线侧永远用生产档，所以只记候选侧这一个值就够；不带这个字段的旧表按 `all` 读回。
-    /// 写进 JSON 是为了让读数自证"这一次是宽域"——不记的话，`hard+order` 学出来的表
-    /// 与 `all` 学出来的表长得一样，事后无法区分。
-    /// </para>
+    /// 这张表是在哪个候选侧约束档下学出来的（`all` / `hard+order` / …）；基线侧永远用生产档，所以只记这一个值。
+    /// 不带这个字段的旧表按 `all` 读回。
     /// </summary>
     public string CandidateProfile { get; set; } = BardConstraintProfile.Default.ToString();
 
@@ -83,10 +71,7 @@ internal sealed class PriorityTable
     public bool TryGet(PriorityBucket bucket, bool isGcd, out IReadOnlyList<uint> actions) =>
         TryGet(bucket, isGcd, out actions, out _);
 
-    /// <summary>
-    /// 取某桶某车道的裁决。桶存在即返回 true；<paramref name="held"/> 为真表示这一车道被**显式扣住**
-    /// （空的序列不是"没有裁决"，而是"这一拍不打"）。
-    /// </summary>
+    /// <summary>取某桶某车道的裁决。桶存在即返回 true；<paramref name="held"/> 表示这一车道被显式扣住（空序列不是"没有裁决"而是"这一拍不打"）。</summary>
     public bool TryGet(PriorityBucket bucket, bool isGcd, out IReadOnlyList<uint> actions, out bool held)
     {
         if (_rows.TryGetValue(bucket.Key, out var row))
@@ -101,13 +86,7 @@ internal sealed class PriorityTable
         return false;
     }
 
-    /// <summary>表里是否已经有这个桶（两条车道任一非空）。</summary>
-    public bool HasBucket(PriorityBucket bucket) => _rows.ContainsKey(bucket.Key);
-
-    /// <summary>
-    /// 写一整行：顺序就是优先级。去重、截到 <see cref="MaxRowLength"/>、丢掉 0；
-    /// 两条车道都空时整桶移除（空行等于没有这个桶）。
-    /// </summary>
+    /// <summary>写一整行：顺序就是优先级。去重、截到 <see cref="MaxRowLength"/>、丢掉 0；两条车道都空时整桶移除（空行等于没有这个桶）。</summary>
     public void Set(PriorityBucket bucket, bool isGcd, IReadOnlyList<uint> actions)
     {
         ArgumentNullException.ThrowIfNull(actions);

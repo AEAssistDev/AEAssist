@@ -1,4 +1,4 @@
-﻿namespace AEAssist4.BardAI.Trainer.Scenario;
+namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>逐副本威力比 R 的分布读数：中位数与单侧 95% bootstrap 区间。</summary>
 public sealed record RatioSummary(

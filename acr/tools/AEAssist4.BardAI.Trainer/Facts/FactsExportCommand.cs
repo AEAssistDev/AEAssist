@@ -15,8 +15,8 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `facts-export`：构建期从世界的动作表导出 `brd-facts-v1` JSON。只读，不建世界、不进评估路径。
-/// 表还没换：`BardDefaults` 仍是手写源，导出物只用于 `Facts.g.cs` 与逐字段对账。
+/// `facts-export`：构建期从世界的动作表导出 `brd-facts-v1` JSON，只读，不建世界、不进评估路径；
+/// 产物只用于 `Facts.g.cs` 与逐字段对账。
 /// </summary>
 public static class FactsExportCommand
 {
@@ -104,9 +104,8 @@ public static class FactsExportCommand
     {
         var actions = BardActionTable.BardDefaults.Select(ToAction).ToArray();
         var statuses = BuildStatuses(actions);
-        // gauge 的每个数都读 `BardGaugeFacts`——那是量谱模型自己也在读的那一份。
-        // 这里若自己抄一串字面量、模型里另有一串，就会出现"改 gauge 会改 DoT 窗口，却不会改 factsHash"
-        // 这条缺口：导出器根本不知道世界用的是哪个数。所以两处同源，并且下面进哈希。
+        // gauge 的每个数都读 `BardGaugeFacts`（量谱模型自己读的那一份），否则会出现"改 gauge 会改 DoT 窗口、
+        // 却不改 factsHash"的缺口。它参与哈希，见下面 `payload`。
         var gauge = new FactsGauge(
             BardGaugeFacts.SongDurationMs,
             BardGaugeFacts.SongCycleMs,
@@ -119,8 +118,8 @@ public static class FactsExportCommand
                 ["armysPaeon"] = BardGaugeFacts.MaxRepertoireFor(BardSong.ArmysPaeon),
                 ["wanderersMinuet"] = BardGaugeFacts.MaxRepertoireFor(BardSong.WanderersMinuet),
             },
-            // 长期频率就是成功率本身：世界按独立伯努利裁决，不走 4/5 网格。
-            // 仍从 `ProcPermille` 折回比例，不另写一遍 0.8——两个数必须同源。
+            // 长期频率就是成功率本身（世界按独立伯努利裁决，不走 4/5 网格）。从 `ProcPermille` 折回比例，
+            // 不另写一遍 0.8——两个数必须同源。
             BardGaugeFacts.ProcPermille / 1_000d)
         {
             SongProcIntervalMs = BardGaugeFacts.SongProcIntervalMs,
@@ -134,9 +133,8 @@ public static class FactsExportCommand
             BalladRecastGroup = BardGaugeFacts.HeartbreakRecastGroup,
             BalladRecastReductionMs = BardGaugeFacts.BalladRecastReductionMs,
         };
-        // gauge 进哈希：这几个数直接决定世界的量谱演化，哈希里看不见它们时，
-        // 一份"gauge 改了但 actions/statuses 没改"的 facts 会带着旧哈希发布出去，
-        // 装载方据此认为产物没变。
+        // gauge 必须进哈希：这几个数直接决定世界的量谱演化，"gauge 改了但 actions/statuses 没改"的 facts
+        // 会带着旧哈希发布出去，装载方据此认为产物没变。
         var payload = new FactsPayload(actions, statuses, gauge);
         var canonical = JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonOptions) { WriteIndented = false });
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
@@ -335,26 +333,13 @@ public sealed record FactsGauge(
     SortedDictionary<string, int> RepertoireMax,
     double SongProcPerTick)
 {
-    /// <summary>
-    /// 战歌自身的判定节拍（诗心多久判一次）。具名 init、默认 -1 = "这份 facts 没写"。
-    ///
-    /// <para>
-    /// 为什么用 <c>-1</c> 而不是 <c>0</c> 当"没写"：0 是一个能被消费方当成"每个瞬间都判"的值，
-    /// 那会让一份缺字段的 facts 静默变成一台疯狂给诗心的机器。负值在物理上不可能，只能表示缺。
-    /// </para>
-    /// </summary>
+    /// <summary>战歌自身的判定节拍（诗心多久判一次）。具名 init，默认 -1 = "这份 facts 没写"——不能用 0，
+    /// 0 会被消费方当成"每个瞬间都判"，缺字段的 facts 就静默变成一台疯狂给诗心的机器。</summary>
     public long SongProcIntervalMs { get; init; } = -1;
 
-    /// <summary>
-    /// 诗心判定的确定性节拍长度（每几拍一轮）。默认 -1 = 没写。
-    ///
-    /// <para>
-    /// <b>这是网格，不是概率。</b> 世界从不掷骰：每 <see cref="ProcCycleLength"/> 拍里前
-    /// <see cref="ProcSuccessesPerCycle"/> 拍给诗心。把这两个数与 <c>SongProcPerTick</c>（0.8）
-    /// 一起发布，是因为那个 0.8 只是这条网格的长期频率——消费方选哪个取决于它要"这一次给不给"
-    /// 还是"平均给多少"。两者必须同源，否则两边读数永远对不上。
-    /// </para>
-    /// </summary>
+    /// <summary>诗心判定的确定性节拍长度（每几拍一轮）。默认 -1 = 没写。<b>这是网格，不是概率</b>：世界从不掷骰，
+    /// 每 <see cref="ProcCycleLength"/> 拍里前 <see cref="ProcSuccessesPerCycle"/> 拍给诗心；<c>SongProcPerTick</c>（0.8）
+    /// 只是这条网格的长期频率，两者必须同源，否则两边读数永远对不上。</summary>
     public int ProcCycleLength { get; init; } = -1;
 
     /// <summary>上面那轮网格里给诗心的拍数。默认 -1 = 没写。</summary>
@@ -369,15 +354,8 @@ public sealed record FactsGauge(
     /// <summary>军神的加护层数上限。默认 -1 = 没写。</summary>
     public int MuseMaxStacks { get; init; } = -1;
 
-    /// <summary>
-    /// 军神的加护速度曲线：层数 → 加速百分数（1/2/4/12），下标 0 = 1 层。
-    /// 空 = 没写。出处是官方 Job Guide 7.5。
-    ///
-    /// <para>
-    /// 用整数百分数而不是比例，是因为 <c>0.01f</c> 序列化成 JSON 会是 <c>0.009999999776482582</c>：
-    /// 一份"1%"的事实读出来是噪声，审计的人分不清它有没有被改过。百分数精确、逐位可比。
-    /// </para>
-    /// </summary>
+    /// <summary>军神的加护速度曲线：层数 → 加速百分数（1/2/4/12），下标 0 = 1 层，空 = 没写（出处官方 Job Guide 7.5）。
+    /// 用整数百分数而不是比例：<c>0.01f</c> 序列化成 JSON 会是 <c>0.009999999776482582</c>，一份"1%"的事实读出来是噪声。</summary>
     public int[] MuseSpeedPercentByStack { get; init; } = [];
 
     /// <summary>军神的遗志（Army's Ethos）持续时长：只存层数、不给速度。默认 -1 = 没写。</summary>
@@ -391,4 +369,3 @@ public sealed record FactsGauge(
 }
 /// <summary>一条证据：facts 里的某个数从哪来、由多少样本得到。</summary>
 public sealed record FactsEvidence(string Area, string Kind, string Reference, int Samples);
-

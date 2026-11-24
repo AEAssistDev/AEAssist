@@ -2,12 +2,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 把悔值 ledger 聚成模式：键是 `(车道, 贪心族→重解族, 相位桶, 具体动作对)`，四段都来自 ledger 条目本身。
-///
-/// <para>
-/// 分组用 `GroupBy` + 字符串比较（Ordinal），排序是 `总悔值降序 → 可评条数降序 → 键序`：
-/// 同一份 ledger 在任何机器上聚出同一张表，不含浮点累加顺序的偶然性（每条模式的求和顺序 =
-/// ledger 条目顺序，ledger 本身已经是确定性的）。
-/// </para>
+/// 排序是 `总悔值降序 → 可评条数降序 → 键序`，同一份 ledger 在任何机器上聚出同一张表。
 /// </summary>
 internal static class GenePatternMiner
 {
@@ -33,9 +28,7 @@ internal static class GenePatternMiner
         return patterns;
     }
 
-    // 分组键：车道 | 贪心族 | 重解族 | 相位桶 | 贪心动作 | 重解动作。
-    // 用不可见分隔符拼一根字符串而不是元组：`GroupBy` 的相等性要跨运行稳定，
-    // 而相位桶与动作键里不含 `|`，拼起来不会歧义。
+    // 分组键用不可见分隔符拼成的字符串而不是元组：相位桶与动作键里不含 `|`，拼起来不会歧义。
     private static string KeyOf(PriorityRegretEntry entry) => string.Concat(
         entry.Lane,
         "|",

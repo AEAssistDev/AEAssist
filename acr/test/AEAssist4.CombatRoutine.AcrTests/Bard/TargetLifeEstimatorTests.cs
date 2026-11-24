@@ -178,4 +178,3 @@ public sealed class TargetLifeEstimatorTests
         Assert.Equal(20_000L, estimate.RemainingMs);
     }
 }
-

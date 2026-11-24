@@ -3,23 +3,14 @@ using System.Globalization;
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 一个动作或一段推进**结算完成后的完整转移结果**：
-/// <c>nextState + emittedEvents + nextRandomRequest + validity</c>。
+/// 一个动作或一段推进结算完成后的完整转移结果：<c>nextState + emittedEvents + nextRandomRequest + validity</c>。
 ///
 /// <para>
-/// <b>为什么单独一个类型而不是多 out 参数。</b>契约点名"<c>ApplyAction</c> 与
-/// <c>AdvanceTo</c> 必须用同一套结算规则"。用同一种返回值形状，才能让调用方对两者
-/// 写同一段消费代码；多 out 参数会让它们悄悄长成两个函数。
-/// </para>
-/// <para>
-/// <b>名字为什么不是 <c>PlanTransition</c>。</b>那个名字在宿主契约里已经存在
-/// （<c>PlanTransition</c> 属于 <c>AEAssist4.CombatRoutine.Contracts</c>，描述投递历史），
-/// 共享 Planning 侧再用同名会让有别名引用的测试与读者都分不清。
-/// </para>
-/// <para>
-/// <b>不可行不是异常。</b>转移不成立（动作非法、目标已消失）返回
-/// <see cref="Invalid"/>，<see cref="NextState"/> 等于入口状态——调用方据此跳过分支，
-/// 而不是靠捕获异常来控流（热路径上异常代价不可接受）。
+/// 单独一个类型而不是多 out 参数：契约点名 <c>ApplyAction</c> 与 <c>AdvanceTo</c> 必须用同一套结算规则，
+/// 同一种返回值形状才能让调用方对两者写同一段消费代码；多 out 参数会让它们悄悄长成两个函数。
+/// 名字不能叫 <c>PlanTransition</c>——那个名字在宿主契约里已存在（描述投递历史）。
+/// 不可行不是异常：转移不成立返回 <see cref="Invalid"/>、<see cref="NextState"/> 等于入口状态，
+/// 调用方据此跳过分支，而不是靠捕获异常控流（热路径上异常代价不可接受）。
 /// </para>
 /// </summary>
 public readonly struct PlanTransitionResult
@@ -64,20 +55,11 @@ public readonly struct PlanTransitionResult
         new(unchangedState, reason ?? "invalid transition");
 
     /// <summary>
-    /// 转移**走到一半需要世界裁决**：这条世界线在 <see cref="PlanRandomRequest.AtMs"/> 那一刻
-    /// 遇到一个还没被裁决的随机判定，于是停下、把分布交回（契约的显式 outcome）。
-    ///
-    /// <para>
-    /// <b>与 <see cref="Invalid"/> 的区别是"这不是死路"。</b>不成立意味着"这条路本来就不通"
-    /// （动作非法、目标没了、收益读不出），调用方该剪枝；这里意味着"缺一个输入"，
-    /// 调用方拿到 <see cref="RandomRequest"/> 之后要么向世界要裁决再来一次，要么在规划侧
-    /// 换成 <see cref="PlanRandomPolicy.Quadrature"/> 求期望。把两者混成一个会让搜索
-    /// 把"还不知道"读成"不可能"，于是带随机的分支整体消失而没有任何断言看得见。
-    /// </para>
-    /// <para>
-    /// <see cref="NextState"/> 仍是**入口状态**：半条转移不提交。随机判定之后的结算
-    /// （诗心层数、复唱推进）依赖裁决结果，先提交一半就是造一个既没发生也不干净的状态。
-    /// </para>
+    /// 转移走到一半需要世界裁决：这条世界线在 <see cref="PlanRandomRequest.AtMs"/> 那一刻遇到还没裁决的随机判定，
+    /// 于是停下、把分布交回（契约的显式 outcome）。与 <see cref="Invalid"/> 的区别是"这不是死路"：
+    /// 不成立意味着这条路本来就不通、调用方该剪枝；这里意味着缺一个输入，调用方要么向世界要裁决再来一次，
+    /// 要么换成 <see cref="PlanRandomPolicy.Quadrature"/> 求期望。混成一个会让搜索把"还不知道"读成"不可能"，
+    /// 带随机的分支整体消失而没有任何断言看得见。半条转移不提交：<see cref="NextState"/> 仍是入口状态。
     /// </summary>
     public static PlanTransitionResult Pending(in PlannerState unchangedState, in PlanRandomRequest randomRequest) =>
         new(unchangedState, randomRequest);
@@ -91,7 +73,7 @@ public readonly struct PlanTransitionResult
     /// <summary>这个动作真正生效的时刻；推进转移时是落点时刻。不成立时 <c>UnknownMs</c>。</summary>
     public long EffectiveAtMs { get; }
 
-    /// <summary>这段转移的奖励；不成立时 <c>NaN</c>（**不是 0**，0 是"确实没有收益"）。</summary>
+    /// <summary>这段转移的奖励；不成立时 <c>NaN</c>（不是 0，0 是"确实没有收益"）。</summary>
     public float Reward { get; }
 
     /// <summary>这段转移产生的待裁决随机判定；没有就是 <see cref="PlanRandomRequest.None"/>。</summary>
@@ -99,9 +81,6 @@ public readonly struct PlanTransitionResult
 
     /// <summary>不成立时的原因；成立时为 <c>null</c>。</summary>
     public string? Reason { get; }
-
-    /// <summary>是否有待外部裁决的随机判定。</summary>
-    public bool NeedsRandomOutcome => RandomRequest.IsDeclared;
 
     /// <summary>诊断用的短串（英文，符合 AEAS0001）。</summary>
     public override string ToString() => IsValid

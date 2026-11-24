@@ -1,14 +1,9 @@
-﻿using AEAssist4.CombatRoutine.Contracts;
-
-using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI.Valuation;
 
 /// <summary>
-/// 一个候选动作的静态事实。**只放不随战斗变化的量**（id / 种类 / 复唱 / 基础威力 / 标签）；
+/// 一个候选动作的静态事实：只放不随战斗变化的量（id / 种类 / 复唱 / 基础威力 / 标签）；
 /// 随帧变化的量（剩余 CD、层数、DoT 剩余）全部由 <see cref="BardObservation"/> 现算。
 /// </summary>
 public readonly record struct BardActionDef(
@@ -25,7 +20,7 @@ public readonly record struct BardActionDef(
     float BasePotency,
     BardActionTag Tags);
 
-/// <summary>动作标签：策略用它判断"这一发吃的是哪一类资源/机制"。</summary>
+/// <summary>动作标签：策略用它判断这一发吃的是哪一类资源/机制。</summary>
 [Flags]
 public enum BardActionTag : ushort
 {
@@ -44,4 +39,3 @@ public enum BardActionTag : ushort
     /// <summary>爆发窗口的开关（猛者/战斗之声/光明神/纷乱箭）。</summary>
     BurstCooldown = 512,
 }
-

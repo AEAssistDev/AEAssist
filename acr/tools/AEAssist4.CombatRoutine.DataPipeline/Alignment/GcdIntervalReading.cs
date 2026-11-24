@@ -1,8 +1,8 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Alignment;
 
 /// <summary>
-/// GCD 间隔读数：诗人自己相邻两次 GCD 施放（`cast`，动作 id 取自参考集 kind=gcd）的间隔；间隔超过 6 s 视为战斗暂停不计。
-/// 按起点时刻军神（2218）与 Army's Muse（1001932）是否活跃分四组。无歌组中位数对 2500 ms 的偏差是主读数；
+/// GCD 间隔读数：诗人自己相邻两次 GCD 施放（`cast`，动作 id 取自参考集 kind=gcd）的间隔，超过 6 s 视为战斗暂停不计。
+/// 按起点时刻军神（2218）与 Army's Muse（1001932）是否活跃分四组；无歌组中位数对 2500 ms 的偏差是主读数，
 /// 歌窗组中位偏离 2500 ±25 ms 也判偏差（军神加速主张）。
 /// </summary>
 public static class GcdIntervalReading
@@ -14,7 +14,6 @@ public static class GcdIntervalReading
     private const string MuseOnly = "muse-only";
     private const string PaeonAndMuse = "paeon+muse";
 
-    /// <summary>读数：`parses` 为 60 条参考 parse；`gcdIds` 为参考集里 kind=gcd 的动作 id 并集。</summary>
     public static FactReading Read(IReadOnlyList<AlignmentParse> parses, ISet<uint> gcdIds)
     {
         ArgumentNullException.ThrowIfNull(parses);

@@ -5,13 +5,10 @@ using AEAssist4.BardAI.Trainer.Scenario;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// G3 原则账：候选在六条原则指标上不得比对手差。四条「浪费」越低越好，两条「爆发覆盖」里
+/// 原则门：候选在六条原则指标上不得比对手差。四条「浪费」越低越好，两条「爆发覆盖」里
 /// 覆盖数越高越好、逐窗短缺越低越好（方向与 `brd-kpi-v1.md` 一致）。
-///
-/// <para>
-/// 读数来自 <see cref="PrincipleReading"/>——同一次配对重放的账，不是 `eval kpi` 的合成场景。
-/// 这样门与 G1/G2 看的是同一批副本，候选不能靠「在另一套场景里更漂亮」过门。
-/// </para>
+/// 读数来自 <see cref="PrincipleReading"/>——同一次配对重放的账，不是 `eval kpi` 的合成场景，
+/// 所以门与配对判决看的是同一批副本。
 /// </summary>
 internal static class PrincipleGate
 {
@@ -51,5 +48,5 @@ internal static class PrincipleGate
         $"{challenger - opponent:+0.###;-0.###;0} ({challenger:0.###} vs {opponent:0.###})");
 }
 
-/// <summary>G3 的判决：`Passed` 为假时 <see cref="Detail"/> 列出每一件变差的指标。</summary>
+/// <summary>原则门的判决：`Passed` 为假时 <see cref="Detail"/> 列出每一件变差的指标。</summary>
 internal sealed record PrincipleVerdict(bool Passed, string Detail);

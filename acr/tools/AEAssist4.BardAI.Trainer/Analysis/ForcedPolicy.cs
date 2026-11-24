@@ -4,17 +4,9 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 单点偏离策略：只在「车道 + 车道内序号」命中的那一格改口，其余每一次都原样交给内层策略。
-///
-/// <para>
-/// 命中判据只用确定性序号，不用时刻：偏离会改变后续轨迹，时刻随之变化，
-/// 而 <see cref="DecisionRecord.LaneIndex"/> 在偏离点之前与基线完全一致。
-/// </para>
-/// <para>
-/// 强制候选按身份（目录动作 + 规划动作，含目标）匹配。偏离点之前两侧决策相同，
-/// 候选域因此逐项相同；匹配不上时说明假设已破，用同目录动作兜底并把
-/// <see cref="Approximated"/> 置真，好让报告区分「精确命中」与「兜底命中」。
-/// </para>
+/// 单点偏离策略：只在「车道 + 车道内序号」命中的那一格改口，其余原样交给内层。命中只用确定性序号
+/// （偏离会改后续轨迹、时刻随之变化，而 <see cref="DecisionRecord.LaneIndex"/> 在偏离点之前与基线一致）。
+/// 强制候选按身份（目录动作 + 规划动作含目标）匹配；匹配不上时用同目录动作兜底并置 <see cref="Approximated"/>。
 /// </summary>
 internal sealed class ForcedPolicy : IPolicyProvider
 {

@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.DataPipeline.Axes;
 using Xunit;
@@ -8,7 +8,6 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 /// <summary>
 /// C1/C2 的轴共识：可选中状态机（0→1→0）、逐秒投票与低置信度、1 秒洞合并、
 /// 人工轴 ±1000 ms 配对与边界失败、两跑逐字节相同、`brd-axes-v1` 的字段形状。
-/// 不读仓库里的真实缓存；合成语料只写临时目录。
 /// </summary>
 public sealed class AxesConsensusTests
 {

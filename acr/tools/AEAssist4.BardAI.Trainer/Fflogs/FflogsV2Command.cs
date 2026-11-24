@@ -1,17 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
-using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `fflogs-v2-*` 两条命令的参数面与打印。不经过 `CliOptions`：那套参数是"跑一场战斗"的，
-/// 而这里连世界都不建。放在 `CliOptions.Parse` 之前分发，既有子命令一个字节都不动。
-///
-/// 三个约定：
-///  * 缓存命中就一个请求都不发（`--refresh` 才重下）——配额是点数制；
-///  * 缺凭据时打"从哪拿、设哪个环境变量、或用哪个文件"，退出码 2，不搬栈；
-///  * 服务 503 时退出码 1 并直说维护中（整站 503 是常态，不是偶发）。
+/// `fflogs-v2-*` 五个子命令的参数面与打印，不经过 `CliOptions`（这里连世界都不建）。
+/// 缓存命中就一个请求都不发（`--refresh` 才重下）；缺凭据退出码 2，503 退出码 1。
 /// </summary>
 public static class FflogsV2Command
 {
@@ -19,7 +13,6 @@ public static class FflogsV2Command
 
     private static readonly string[] Modes = ["fflogs-v2-fetch", "fflogs-v2-probe", "fflogs-v2-import", "fflogs-v2-script", "fflogs-v2-schedule"];
 
-    /// <summary>是否是本命令的子命令。</summary>
     public static bool Handles(string mode)
     {
         for (var index = 0; index < Modes.Length; index++)
@@ -31,7 +24,6 @@ public static class FflogsV2Command
         return false;
     }
 
-    /// <summary>入口。</summary>
     public static int Run(string mode, string[] args)
     {
         try
@@ -96,10 +88,7 @@ public static class FflogsV2Command
         var outRoot = options.OutRoot ?? Path.Combine(RepositoryRoot.ArtifactsRoot, "fflogs", "v2");
         var cache = new FflogsRawCache(outRoot);
 
-        // 先读缓存，再问凭据。 反过来会让"整份数据已在磁盘上"也必须先有一对可用的
-        // client id/secret 才能读——离线复核（重新分类、重算脚本、校对读数）就全部做不了，
-        // 而这正是这条通道最常见的用法。与本类头部第三条约定一致：缓存命中一个请求都不发。
-        //
+        // 先读缓存再问凭据：否则"数据已在磁盘上"也得先有可用凭据，离线复核就全做不了。
         // `--fight` 缺省时缓存目录是 `f0`，永远读不到；那种调用本来就只能下载。
         var cached = options.Refresh ? null : cache.Read(options.ReportCode, options.Fight <= 0 ? 0 : options.Fight);
         FflogsCachedDataset dataset;
@@ -211,7 +200,7 @@ public static class FflogsV2Command
                   string.Join(", ", fights.ConvertAll(static item => item.Id)) + ").");
 
         var actors = QueryActors(client, options.ReportCode, cancellationToken);
-        var bardActorId = ResolveBardActor(actors, options.ActorId);
+        var bardActorId = FflogsBardActorPicker.Pick(actors, options.ActorId);
 
         Console.WriteLine(string.Format(
             CultureInfo.InvariantCulture,
@@ -236,9 +225,7 @@ public static class FflogsV2Command
             Kill = fight.Kill,
             FetchedAtUtc = DateTimeOffset.UtcNow,
             EventCount = fetched.Events.Count,
-            // `fetched.Requests` 只数 `FetchAsync` 的事件页；这份报告的 GraphQL 总账还要加上
-            // `QueryFights` 与 `QueryActors` 各一次（token 请求不算报告调用）。`--max-requests` 仍是
-            // 事件页预算，所以总数可以比它多 2。
+            // `fetched.Requests` 只数事件页；总账再加 fights/actors 各一次，可比 `--max-requests` 多 2。
             Requests = fetched.Requests + 2
         };
 
@@ -295,16 +282,6 @@ public static class FflogsV2Command
 
         return list;
     }
-
-    // `--actor` 给了就认它（哪怕 gameID 认不出职业：备用 actor id 是合法输入）；
-    // 没给就按"诗人"找，0 个或 2 个都把候选人列出来——猜一个会静默分析错人。
-    //
-    // 两种站点形状都要认：国际服 `subType = "Player"` + `gameID = 23`；
-    // 国服 `type = "Player"` + `subType = "Bard"`（职业名）。只认前一种时，国服报告在
-    // 不传 `--actor` 的路径上恒报 `0 match job 23`，把矛盾推给调用方去手工查 actor id。
-    // 判定本身在 `FflogsBardActorPicker`（纯函数、可单测），这里只做转接。
-    private static int ResolveBardActor(List<FflogsActor> actors, int? requested) =>
-        FflogsBardActorPicker.Pick(actors, requested);
 
     private static void WriteUsage()
     {

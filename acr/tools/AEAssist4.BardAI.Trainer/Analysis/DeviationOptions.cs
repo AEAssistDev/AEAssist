@@ -1,13 +1,8 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze deviation` 的参数面。
-///
-/// <para>
-/// 单独一份，不复用 <c>CliOptions</c>：本命令的 `--set` / `--landscape` / `--max-points` /
-/// `--max-candidates` / `--max-replays` / `--prefix-ms` 都不在训练器通用参数表里，
-/// 混进去只会让「未知选项」的报错面变宽。
-/// </para>
+/// `analyze deviation` 的参数面。单独一份，不复用 <c>CliOptions</c>：本命令的 `--set` / `--landscape` /
+/// `--max-points` 等都不在训练器通用参数表里，混进去只会让「未知选项」的报错面变宽。
 /// </summary>
 internal sealed class DeviationOptions
 {
@@ -30,8 +25,7 @@ internal sealed class DeviationOptions
     public int MaxReplays { get; set; } = 2000;
 
     /// <summary>
-    /// 前缀口径的截止时刻（毫秒，从战斗开始算）：只统计这段内的伤害，重放仍跑副本原长。
-    /// 0 = 整场。默认 170000（覆盖开场爆发与之后的爆发窗）。
+    /// 前缀口径的截止时刻（毫秒，从战斗开始算）：只统计这段内的伤害，重放仍跑副本原长；0 = 整场，默认 170000。
     /// </summary>
     public int PrefixMs { get; set; } = 170_000;
 

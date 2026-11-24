@@ -9,17 +9,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 可达状态离线表：键 → 这三格的最优动作序列。只读、可落盘、可按哈希版本化。
-///
-/// <para>
-/// **只收可达状态**：键不是全交叉枚举出来的，而是"某一集真的在某个决策点上出现过"的那一个
-/// （`apex-spike.md` 的规模换算：可达 54 条 ≈ 1 小时，全交叉 91800 条 ≈ 73 天）。因此表里一行
-/// 对应一条**实测**轨迹上的一个决策点，它的 <see cref="ApexTableEntry.BestPrefix"/> 是重放量出来的。
-/// </para>
-/// <para>
-/// 一个键可能被多个决策点共用（不同集、不同施放号，甚至不同的点恰好同状态）。同键同序列算**重复**，
-/// 同键不同序列算**冲突**：冲突是"这张表在状态定义上还不够细"的直接证据，必须报出来而不是静默取一个。
-/// 索引取"先按集序、再按施放号"的第一条，保证同样的输入永远给出同一条。
-/// </para>
+/// 键不是全交叉枚举出来的，而是「某一集真的在某个决策点上出现过」的那一个，所以一行对应一条实测轨迹上的一个决策点。
+/// 同键同序列算重复，同键不同序列算冲突（冲突说明键不够细，必须报出来而不是静默取一个）；索引先按集序、再按施放号取第一条，保证同输入同输出。
 /// </summary>
 internal sealed class ApexTable
 {
@@ -74,10 +65,8 @@ internal sealed class ApexTable
     /// <summary>建表时覆盖的集（顺序即索引优先级）。</summary>
     public IReadOnlyList<string> Sets { get; }
 
-    /// <summary>建表用的前缀窗口（毫秒）。</summary>
     public long PrefixMs { get; }
 
-    /// <summary>建表用的整场推进余量（毫秒）。</summary>
     public int AdvanceSlackMs { get; }
 
     /// <summary>建表时每集的爆发窗（相位表的来源，报告用）。</summary>
@@ -89,7 +78,6 @@ internal sealed class ApexTable
     /// <summary>不同键的数量（表真实规模）。</summary>
     public int DistinctKeys => _byKey.Count;
 
-    /// <summary>不同粗键的数量。</summary>
     public int DistinctCoarseKeys => _byCoarse.Count;
 
     /// <summary>同键同序列的条目数（说明键把不同点合并了，无害）。</summary>
@@ -98,26 +86,11 @@ internal sealed class ApexTable
     /// <summary>同键不同序列的键（说明键不够细，有害）。</summary>
     public IReadOnlyCollection<string> ConflictKeys => _conflictKeys;
 
-    /// <summary>按完整键查表。</summary>
     public bool TryLookup(string key, out ApexTableEntry entry) => _byKey.TryGetValue(key, out entry!);
 
     /// <summary>按粗键查表（对照实验用）。</summary>
     public bool TryLookupCoarse(string coarseKey, out ApexTableEntry entry) => _byCoarse.TryGetValue(coarseKey, out entry!);
 
-    /// <summary>某集条目数。</summary>
-    public int CountFor(string set)
-    {
-        var count = 0;
-        foreach (var entry in Entries)
-        {
-            if (string.Equals(entry.Set, set, StringComparison.Ordinal))
-                count++;
-        }
-
-        return count;
-    }
-
-    /// <summary>按（集序，施放号）规范排序后建表。</summary>
     internal static ApexTable Build(
         IEnumerable<ApexTableEntry> entries,
         IReadOnlyList<string> sets,

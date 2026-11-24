@@ -6,9 +6,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
-// B′ 形状下的整条跑道只读探针：验证 BardEpisodeRunner(createRotation:) 装配通、
-// 完全自定义宿主每帧读得到两条 DoT 的剩余时长、且 KPI 采样器确实不产生。
-// 本文件不实现任何配额决策：宿主两条 lane 都返回 NoDecision，不交动作、不改生产路径。
+// 整条跑道的只读探针：`BardEpisodeRunner(createRotation:)` 装配通、完全自定义宿主每帧读得到
+// 两条 DoT 的剩余时长、且 KPI 采样器确实不产生。宿主两条 lane 都返回 NoDecision，不交动作。
 public sealed class S4TakeoverHostProbeTests(ITestOutputHelper output)
 {
     static S4TakeoverHostProbeTests() => TrainingWorld.Configure(allowResearch: true);
@@ -48,7 +47,7 @@ public sealed class S4TakeoverHostProbeTests(ITestOutputHelper output)
             Assert.Equal(Math.Abs(causticMs - stormMs), sample.Diff);
             Assert.Equal(expectAligned, sample.Diff <= OneGcdMs);
         });
-        // 完全自定义宿主 ⇒ _policy 为 null ⇒ KPI 采样不产生，但帧面采样照样工作。
+        // 完全自定义宿主 ⇒ `_policy` 为 null ⇒ 不产生 KPI 采样，帧面采样照样工作。
         Assert.Null(result.KpiSamples);
         Assert.Empty(result.Trace); // 宿主不交动作 ⇒ 无提交，不污染生产读数
         output.WriteLine($"resolveCalls={host.ResolveCalls} keys=[{string.Join(",", host.Keys)}] frames={host.Frames.Count} first=({host.Frames[0].Caustic},{host.Frames[0].Storm}) diff={host.Frames[0].Diff} aligned={expectAligned} kpiSamples=null trace=0");
@@ -56,7 +55,7 @@ public sealed class S4TakeoverHostProbeTests(ITestOutputHelper output)
 
     private readonly record struct FrameSample(ulong TargetId, long Caustic, long Storm, long Diff);
 
-    // 完全接管的宿主：两条 lane 各自注册、各自返回结果，链里没有 BardPolicy。
+    // 完全接管的宿主：两条 lane 各自注册、各自返回结果，链里没有 `BardPolicy`。
     private sealed class TakeoverHost : IRotationCallbackHost
     {
         private static readonly ResolverRegistration[] Registrations =
@@ -89,7 +88,7 @@ public sealed class S4TakeoverHostProbeTests(ITestOutputHelper output)
         {
             ResolveCalls++;
             Keys.Add(resolverKey);
-            // 探针阶段不交动作；真正接线时这里改为按配额给 Execute / StopLane。
+            // 探针不交动作；接线后这里改为按配额给 Execute / StopLane。
             return ResolverResult.NoDecision;
         }
 

@@ -1,15 +1,9 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 一个状态事件的**数值效果类别**。与 <see cref="PlanEventKind"/> 分工不同：
-/// 后者回答"这件事在同刻全序里排第几"，前者回答"它改变了什么量"。
-///
-/// <para>
-/// 分开是因为两者的一对多关系真实存在：<see cref="PlanEventKind.BuffExpired"/> 既可能是
-/// "DoT 到期"（少若干跳伤害）也可能是"自身 buff 到期"（前提变假），
-/// 而 <see cref="PlanEventKind.ChargeRestored"/> 与 <see cref="PlanEventKind.GcdReady"/>
-/// 的数值效果是同一类。把它们压成一档，读事件的一方就必须靠猜。
-/// </para>
+/// 一个状态事件的数值效果类别——回答"它改变了什么量"，与 <see cref="PlanEventKind"/>（同刻全序名次）正交。
+/// 分开是因为一对多关系真实存在：<see cref="PlanEventKind.BuffExpired"/> 可能是 DoT 到期也可能是自身 buff 到期，
+/// 而 <see cref="PlanEventKind.ChargeRestored"/> 与 <see cref="PlanEventKind.GcdReady"/> 的数值效果同类。
 /// </summary>
 public enum PlanEventEffect : byte
 {

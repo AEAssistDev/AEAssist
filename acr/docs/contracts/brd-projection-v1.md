@@ -10,7 +10,7 @@
 
 ## 起点：`EmptyUnknown` 而不是 `CreateStart`
 
-`EmptyUnknown`（`src/AEAssist.ACR.BardAI/Bard/BardPlanningKernel.cs:423`）与
+`EmptyUnknown`（`src/AEAssist.ACR.BardAI/Bard/BardPlanningKernel.cs:141`）与
 `CreateStart`（同文件 `:348`）的差别，就是"编造"与"不编造"的差别：
 
 | | `CreateStart` | `EmptyUnknown` |
@@ -36,7 +36,7 @@
 1. **哨兵值** `PlannerClock.UnknownMs = long.MinValue`。选 `long.MinValue` 而不是 `-1`
    是为了让漏判未知的减法一眼算出离谱数（`NowMs + UnknownMs` 会得到负数）。
 2. **显式未知位**。`PlannerState.GcdRemainingUnknown` / `AnimationLockUnknown`
-   （`src/AEAssist4.CombatRoutine.Ai/Planning/PlannerState.cs:49`、`:64`）。
+   （`src/AEAssist4.CombatRoutine.Ai/Planning/PlannerState.cs:35`、`:64`）。
    **只写哨兵不够**：`IsGcdReady` 是 `GcdRemainingMs <= 0`，而 `long.MinValue <= 0` 为真，
    于是"读不到"会被读成"已经就绪"——正好是 §5.1 禁止的缺值归一。
    位的**极性是反的**（`Unknown` 而非 `Known`）：默认 `false` 必须等于"已知"，
@@ -68,7 +68,7 @@
 
 | 字段 | 来源 | 单位与时间域 | 已知性 | 失效条件 | 用途 | 消费者 |
 |---|---|---|---|---|---|---|
-| `GcdRemainingMs` | `Observed`（`ExecutionWindow.GcdRemainingMs`） | 毫秒，相对帧时刻的**剩余** | 读得到 ⇒ 值 + `GcdRemainingUnknown=false`；读不到 ⇒ 哨兵 + `true` | 窗口不报 GCD；`GcdRemainingUnknown` 为真 | Legality | `IsLegal` 的 GCD 门（`BardPlanningKernel.cs:506`）、`NextGcdAtMs`、`CandidateActions` 的等待 |
+| `GcdRemainingMs` | `Observed`（`ExecutionWindow.GcdRemainingMs`） | 毫秒，相对帧时刻的**剩余** | 读得到 ⇒ 值 + `GcdRemainingUnknown=false`；读不到 ⇒ 哨兵 + `true` | 窗口不报 GCD；`GcdRemainingUnknown` 为真 | Legality | `IsLegal` 的 GCD 门（`BardPlanningKernel.cs:163`）、`NextGcdAtMs`、`CandidateActions` 的等待 |
 | `GcdDurationMs` | `Derived`（帧报了用帧的，没报用模型常数） | 毫秒，单槽时长 | 恒已知；**没有未知位** | 帧不报单槽时长 ⇒ 退回 `GeneratedFacts.GcdSlotMs` | Valuation | 等待动作的保守时刻、`BardEventSchedule` |
 | `AnimationLockRemainingMs` | `Observed`（`ExecutionWindow.AnimationLockRemainingMs`） | 毫秒，剩余 | 同 GCD，配 `AnimationLockUnknown` | 窗口不报；未知位为真 | Legality | `IsLegal` 的动画锁门（`:515` 先判未知位再比 `> 0`） |
 | `RecastGroups[].Charges` | `Observed`（`ActionStateSnapshot.CurrentCharges`，经 `GroupKeyOf` 归组） | 层数，0..`MaxCharges` | 读得到 ⇒ `Observed`；读不到 ⇒ `0` + `Unknown` | 动作表没有该条目；`CanonicalId == 0`；同组多条取**最大**层数 | Legality | `IsLegal` 的复唱门（`"no charge left in the recast group"`） |
@@ -94,7 +94,7 @@
 | `ActiveSong` | `Observed`（`JobGauge.Bard.ActiveSong`） | 枚举 | 量谱读不到 ⇒ **一个字段都不进表** + 缺口记 `ActiveSong` | `JobGauge` 为 null | Legality | 歌曲切换与尾声、`CodaCountOf` |
 | `SongRemainingMs` | `Observed` | 毫秒 | 同上 | 同上 | Legality | 歌曲续接 |
 | `Repertoire` / `SoulVoice` | `Observed` | 层数 | 同上 | 同上 | Legality | `Apex Arrow` 的门、诗心 |
-| `CodaMage`/`CodaArmy`/`CodaWanderer` | `Observed`，**按种类聚合三个槽** | 0/1 各一位 | 同上 | 同上 | Legality | `BardMechanics.CodaCountOf`（`BardMechanics.cs:226`）、`RadiantFinale` 层数 |
+| `CodaMage`/`CodaArmy`/`CodaWanderer` | `Observed`，**按种类聚合三个槽** | 0/1 各一位 | 同上 | 同上 | Legality | `BardMechanics.CodaCountOf`（`BardMechanics.cs:121`）、`RadiantFinale` 层数 |
 | `MuseEthos` | `Absent` | — | 结构性缺失 | 帧契约 `BardGauge` 没有 Muse/Ethos | Valuation | 无（进不了推演） |
 | `GlobalProcTicks` | `Absent` | — | 结构性缺失 | 同上 | Valuation | 无 |
 
@@ -131,7 +131,7 @@
 | 队友 buff 相位 | `Absent` | — | 结构性缺失 | 观测层算得出 `BardState.PartyBuffActive`，但 `PlannerState` **没有对应字段** | Valuation | 无 |
 | `Constraints` | `Derived`（内核构造参数 `BardPlanningKernel(constraints:)`） | — | 随构造给定 | 桥构造时传 null ⇒ 规划器看不见玩家控制 | Legality | `IsLegal` 的约束评估 |
 | `Obligations[]` | `Absent` | — | 结构性缺失 | 今天没有投影写入点 | Valuation | `BardEventSchedule`（读了但没有内容） |
-| `TimelineEvents[]` | `Derived`（`BardTimelineProjection.Project`，输入是宿主发布的 `BardTimeline`） | 毫秒，规划时基 | 宿主发布轴且 `TimelineElapsedMs` 已知时写入；窗口按 `Observed` 写、终点按 `Estimated` 写 | 宿主不发布轴（`BardTimeline.Empty`）⇒ 一格不写，路径与接线前逐位相同 | Legality | `BardEventSchedule`（`BardEventSchedule.cs:27`）、`IsLegal` 的窗口门 |
+| `TimelineEvents[]` | `Derived`（`BardTimelineProjection.Project`，输入是宿主发布的 `BardTimeline`） | 毫秒，规划时基 | 宿主发布轴且 `TimelineElapsedMs` 已知时写入；窗口按 `Observed` 写、终点按 `Estimated` 写 | 宿主不发布轴（`BardTimeline.Empty`）⇒ 一格不写，路径与接线前逐位相同 | Legality | `BardEventSchedule`（`BardEventSchedule.cs:9`）、`IsLegal` 的窗口门 |
 | `Phase` | `Absent` | — | 结构性缺失 | 没有投影写入点 | Valuation | — |
 
 **`TimelineEvents` 这一行的诚实之处**：生产者只有时间轴投影一条路。宿主**不发布**轴时一格都不写，
@@ -170,7 +170,7 @@
 `CombatEndMs`**——`BardStateProjector` 只在时间轴给了 `FightEndMs`（或战斗真的结束时）才填它，
 其余一律 `UnknownMs`。声明已经过去时也回到 `UnknownMs`：估计没应验，写一个过去的终点会把
 整段历史都读成"已终局"。`PlanScoringWindow.Prepare`
-（`src/AEAssist4.CombatRoutine.Ai/Planning/PlanScoringWindow.cs:52`）与它的 `IsTruncated` 标注仍在内核里，
+（`src/AEAssist4.CombatRoutine.Ai/Planning/PlanScoringWindow.cs:19`）与它的 `IsTruncated` 标注仍在内核里，
 只是线上路径不再用它裁剪。
 
 **代价要写下来**：执行面今天**没有 `V(h)` 的估计**（那是 R3.1 的"统一 G+V"），
@@ -193,5 +193,3 @@
 
 - 规划器状态与事实标记：`docs/contracts/planner-v1.md`
 - 观察层（投影的输入）：`docs/contracts/observation-v1.md`
-
-

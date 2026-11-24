@@ -1,29 +1,19 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 一条义务在状态里的槽位：它是**哪一条**约束、窗口在哪、完成到了哪一步。
+/// 一条义务在状态里的槽位：它是哪一条约束、窗口在哪、完成到了哪一步。
 ///
 /// <para>
-/// 为什么不是单个 <c>ulong</c> 位图：位图只回答"第 i 条做完了没有"，而义务真正要回答的是三件事，
-/// 少一件都会让某条链路整段缺失（三条缺口都出自这里）：
+/// 不用单个 <c>ulong</c> 位图（位图只回答"第 i 条做完了没有"），因为义务要回答三件事，少一件都会让某条链路整段缺失：
+/// 窗口（<see cref="StartMs"/>/<see cref="EndMs"/>）——没有它算不出截止时刻，于是
+/// <see cref="PlanEventKind.ObligationDeadline"/> 事件与 <see cref="PlanWaitReason.ObligationDeadline"/> 等待都没有生产者；
+/// 主体（<see cref="Subject"/>）——没有它，不可行证据只能报"有义务没完成"，报不出是哪一条，而契约要求证据必须点名；
+/// 种类（<see cref="Kind"/>）——四种义务的判据本来就不同（动作判生效时刻、效果判覆盖、触发判窗口内第一次成立、
+/// 目标面判累计落地次数），压成一格就没法分别求值。
 /// </para>
-/// <list type="bullet">
-/// <item><description><b>窗口</b>（<see cref="StartMs"/>/<see cref="EndMs"/>）：没有它就算不出截止时刻，
-/// 于是 <see cref="PlanEventKind.ObligationDeadline"/> 事件与
-/// <see cref="PlanWaitReason.ObligationDeadline"/> 等待都没有生产者——"必须在这一刻之前做完"
-/// 这句话在状态上无法表达。</description></item>
-/// <item><description><b>主体</b>（<see cref="Subject"/>）：没有它，不可行证据只能报"有义务没完成"，
-/// 报不出是**哪一条**。契约要求证据必须点名（<see cref="PlanInfeasibilityEvidence.NamesIdentity"/>），
-/// 匿名证据会被结果自检拒收。</description></item>
-/// <item><description><b>种类</b>（<see cref="Kind"/>）：四种义务的判据本来就不同
-/// （动作判生效时刻、效果判覆盖、触发判窗口内第一次成立、目标面判累计落地次数），
-/// 压成一格就没法分别求值。</description></item>
-/// </list>
 /// <para>
-/// <b><see cref="PlanConstraintKind.RiskBudget"/> 不在这张表里。</b> 它不是义务
-/// （<see cref="PlanConstraint.IsObligation"/> 为假），而是"余量与包络"。塞进义务表会让
-/// "风险超预算"与"义务没完成"在状态上同形，而两者的处置完全不同：前者是接受一个已知风险，
-/// 后者是方案不合法。
+/// <see cref="PlanConstraintKind.RiskBudget"/> 不在这张表里：它不是义务，而是"余量与包络"。塞进来会让
+/// "风险超预算"与"义务没完成"在状态上同形，而前者是接受一个已知风险，后者是方案不合法。
 /// </para>
 /// </summary>
 public struct PlanObligationSlot
@@ -32,18 +22,10 @@ public struct PlanObligationSlot
     public PlanConstraintKind Kind;
 
     /// <summary>
-    /// 主体：<see cref="PlanConstraintKind.ActionObligation"/> 是动作 id，
-    /// <see cref="PlanConstraintKind.EffectObligation"/> 是状态 id，
-    /// <see cref="PlanConstraintKind.TriggerRequirement"/> 是**被触发那个动作**的动作 id
-    /// ——契约原文是"HP 等条件触发**指定动作**"（`planner-v1.md:79`），
-    /// 所以主体是动作，条件本身不在这一格里（它是 <see cref="PlanTriggerCondition"/>，
-    /// 因为谓词是职业/场景知识，状态里装不下）。
-    ///
-    /// <para>
-    /// <b><see cref="PlanConstraintKind.TargetObligation"/> 例外：这一格是要求的次数，
-    /// 不是任何 id。</b> 它的判据是目标身份而不是动作身份，所以它**没有**主体可点名——
-    /// 那正是它存在的理由（不点名 id 也能强制目标面被用到）。
-    /// </para>
+    /// 主体：动作义务是动作 id，效果义务是状态 id，触发要求是被触发那个动作的动作 id
+    /// （契约原文是"HP 等条件触发指定动作"，条件本身不在这一格里——谓词是职业/场景知识，状态里装不下）。
+    /// <see cref="PlanConstraintKind.TargetObligation"/> 例外：这一格是要求的次数，不是任何 id——
+    /// 它的判据是目标身份而不是动作身份，所以它没有主体可点名，那正是它存在的理由。
     /// </summary>
     public int Subject;
 
@@ -57,22 +39,14 @@ public struct PlanObligationSlot
     public PlanObligationState State;
 
     /// <summary>
-    /// 累计型义务要求**做几次**才满足；非累计型恒 <c>0</c>（"不按次数算"）。
-    ///
-    /// <para>
-    /// 只有 <see cref="PlanConstraintKind.TargetObligation"/> 用它。写成独立一格而不是
-    /// 复用 <see cref="Subject"/>：那一格在累计型义务里放的是**次数**，在动作义务里放的是
-    /// **动作 id**——同一个槽位两种含义就已经够危险，再把"要几次"和"做到第几次"也压进去，
+    /// 累计型义务要求做几次才满足；非累计型恒 <c>0</c>（"不按次数算"）。
+    /// 只有 <see cref="PlanConstraintKind.TargetObligation"/> 用它，且写成独立一格而不是复用 <see cref="Subject"/>：
+    /// 那一格在累计型义务里放次数、在动作义务里放动作 id，把"要几次"和"做到第几次"也压进去，
     /// 四个数共用两个位置，任何一处读错都不会有症状。
-    /// </para>
-    /// <para>
-    /// 非累计型恒 <c>0</c> 是一个**可判据的事实**（<see cref="IsCounting"/>），
-    /// 不是"还没设置"——于是"这条义务是不是按次数算"这个问题只有一个答案。
-    /// </para>
     /// </summary>
     public int RequiredCount;
 
-    /// <summary>累计型义务已经做到几次；非累计型恒 <c>0</c>，且**永远不会**被写。</summary>
+    /// <summary>累计型义务已经做到几次；非累计型恒 <c>0</c>，且永远不会被写。</summary>
     public int Progress;
 
     /// <summary>这个进度凭什么可信（观测/施加/推断）。</summary>
@@ -82,17 +56,11 @@ public struct PlanObligationSlot
     public readonly bool IsUsed => Kind != PlanConstraintKind.ActionBan && EndMs > 0;
 
     /// <summary>
-    /// 这条义务是否按**次数**算（只有 <see cref="PlanConstraintKind.TargetObligation"/> 是）。
-    ///
-    /// <para>
-    /// 判据取"种类"，不取 <c>RequiredCount &gt; 0</c>：后者是**数据**，而一条累计义务
-    /// 要求 0 次与"这条义务不是累计型"必须不同形。用数据当判据会让前者静默退化成后者。
-    /// </para>
+    /// 这条义务是否按次数算（只有 <see cref="PlanConstraintKind.TargetObligation"/> 是）。
+    /// 判据取种类、不取 <c>RequiredCount &gt; 0</c>：后者是数据，而"要求 0 次"与"不是累计型"必须不同形，
+    /// 用数据当判据会让前者静默退化成后者。
     /// </summary>
     public readonly bool IsCounting => Kind == PlanConstraintKind.TargetObligation;
-
-    /// <summary>累计型义务是否已经做够次数（非累计型恒 <c>false</c>：那不是它满足的方式）。</summary>
-    public readonly bool HasReachedRequiredCount => IsCounting && Progress >= RequiredCount;
 
     /// <summary>是否已经满足（只有这个状态才算"做完了"）。</summary>
     public readonly bool IsSatisfied => State == PlanObligationState.Satisfied;
@@ -101,30 +69,17 @@ public struct PlanObligationSlot
     public readonly bool IsOpenAt(long atMs) => atMs >= StartMs && atMs < EndMs;
 
     /// <summary>
-    /// 是否**已经错过**：窗口在 <paramref name="atMs"/> 之前就结束了还没满足。
-    ///
-    /// <para>
-    /// 它与"还没到期"是两件事：前者是不可行证据，后者只是还没到。压成一个"未完成"布尔，
-    /// 求解器会把"已经赶不上了"和"还有时间"当成同一个状态，于是继续搜一个不可能的解。
-    /// </para>
+    /// 是否已经错过：窗口在 <paramref name="atMs"/> 之前就结束了还没满足。它与"还没到期"是两件事：
+    /// 前者是不可行证据，后者只是还没到。压成一个"未完成"布尔，求解器会把"已经赶不上了"和"还有时间"
+    /// 当成同一个状态，于是继续搜一个不可能的解。
     /// </summary>
     public readonly bool IsMissedAt(long atMs) => !IsSatisfied && EndMs <= atMs;
 
-    /// <summary>窗口剩下的毫秒数；已过窗口返回 0。</summary>
-    public readonly long RemainingMsAt(long atMs) => atMs >= EndMs ? 0 : EndMs - atMs;
-
     /// <summary>
-    /// 写一条义务（首次登记）。
-    ///
-    /// <para>
-    /// <paramref name="requiredCount"/> 只对 <see cref="PlanConstraintKind.TargetObligation"/> 有意义，
-    /// 且必须 <c>&gt;= 1</c>：一条"要 0 次"的义务在登记那一刻就已经满足，
-    /// 而它在义务表里占一格、还永远不会被标成 <see cref="PlanObligationState.Missed"/>
-    /// ——那是一个**永远无法失败**的义务，比没有它更糟。
-    /// </para>
-    /// <para>
-    /// 非累计型传 0：那一格恒 0 才是"不按次数算"的唯一编码（见 <see cref="IsCounting"/>）。
-    /// </para>
+    /// 写一条义务（首次登记）。<paramref name="requiredCount"/> 只对
+    /// <see cref="PlanConstraintKind.TargetObligation"/> 有意义且必须 <c>&gt;= 1</c>：一条"要 0 次"的义务
+    /// 在登记那一刻就已满足，却还占一格且永远不会被标成 <see cref="PlanObligationState.Missed"/>，
+    /// 那是一个永远无法失败的义务，比没有它更糟。非累计型传 0，那一格恒 0 才是"不按次数算"的唯一编码。
     /// </summary>
     public void Reset(
         PlanConstraintKind kind,
@@ -164,20 +119,9 @@ public struct PlanObligationSlot
     }
 
     /// <summary>
-    /// 标记满足。**只能从 <see cref="PlanObligationState.Pending"/> / <see cref="PlanObligationState.Triggered"/>
-    /// 过来**，重复标记是 no-op（幂等）。
-    ///
-    /// <para>
-    /// <b><see cref="PlanObligationState.Missed"/> 不能被复活。</b> 错过是**已经发生的**事实：
-    /// 窗口过去而义务没完成，方案就已经不可行了。允许它变回 Satisfied 会让
-    /// <see cref="PlannerState.MissedObligationCount"/> 从 1 变 0、
-    /// <see cref="PlanObligationEvaluator.CollectMissedEvidence"/> 返回 0 条——
-    /// **不可行证据静默消失**，而这是"绝不静默放宽"最严重的一种违反。
-    /// </para>
-    /// <para>
-    /// 这条守卫不能只挡"重复 Satisfy"，也要挡 Missed 这一档；而后者正是唯一有后果的一档
-    /// （Pending→Satisfied 本来就该发生，Satisfied→Satisfied 是幂等，只有 Missed→Satisfied 是撤销证据）。
-    /// </para>
+    /// 标记满足。只能从 Pending / Triggered 过来，重复标记是幂等 no-op。
+    /// <see cref="PlanObligationState.Missed"/> 不能被复活：错过是已经发生的事实，允许它变回 Satisfied 会让
+    /// <see cref="PlannerState.MissedObligationCount"/> 从 1 变 0、不可行证据静默消失，这是"绝不静默放宽"最严重的一种违反。
     /// </summary>
     /// <returns>这次调用有没有真的改变状态。</returns>
     public bool Satisfy(PlanFactStamp stamp)
@@ -200,13 +144,8 @@ public struct PlanObligationSlot
 
     /// <summary>
     /// 给累计型义务记一次进展，达到次数时转 <see cref="PlanObligationState.Satisfied"/>。
-    ///
-    /// <para>
-    /// <b>已满足 / 已错过的一律不动。</b> 已满足还继续加会让 <see cref="Progress"/> 越过
-    /// <see cref="RequiredCount"/>——读数看起来只是"多打了几发"，但它同时意味着
-    /// "这一格可以被重复计入"，而任何按进度做判定的调用方都会跟着漂。
-    /// 已错过不能复活是同一条理由（见 <see cref="Satisfy"/>）。
-    /// </para>
+    /// 已满足 / 已错过的一律不动：已满足还继续加会让 <see cref="Progress"/> 越过 <see cref="RequiredCount"/>，
+    /// 意味着"这一格可以被重复计入"，任何按进度做判定的调用方都会跟着漂；已错过不能复活同上。
     /// </summary>
     /// <returns>这次调用有没有真的改变状态（次数增加或转成已满足）。</returns>
     public bool RecordProgress(PlanFactStamp stamp)

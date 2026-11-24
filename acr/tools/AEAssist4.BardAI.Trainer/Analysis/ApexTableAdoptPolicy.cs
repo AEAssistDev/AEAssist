@@ -20,18 +20,10 @@ internal sealed record ApexAdoptionRecord(
     bool Abandoned);
 
 /// <summary>
-/// 三槽表的**只读**装饰器：影子模式只记"表会选什么"，采纳模式才真的把表的选择交出去。
-///
-/// <para>
-/// 两条纪律：其一，影子模式下**永远返回内层选择**，装饰器不改变任何行为（与
-/// <see cref="RecordingPolicy"/> 同一条纪律）；其二，采纳只影响"命中且表的第一格在当场域里"的决策，
-/// 其余每一次都原样回落内层——miss 的回落不是异常路径，而是默认路径。
-/// </para>
-/// <para>
-/// 序列怎么钉：与 <see cref="SequencePolicy"/> 同一套"按段推进"语义——段内每次调用压同一格
-/// （段尾那次生效），跨段才换下一格。区别是这里的三格来自表，且**第二格起对不上就整串放弃**：
-/// 表的下一格不在当场域里，说明这条状态在真实轨迹上已经走岔了，继续硬钉只会把差异算到表头上。
-/// </para>
+/// 三槽表的只读装饰器：影子模式只记「表会选什么」，采纳模式才真的把表的选择交出去。
+/// 影子模式永远返回内层选择；命中不了或表的第一格不在当场域里时回落内层是默认路径，不是异常。
+/// 序列按段推进（与 <see cref="SequencePolicy"/> 同语义：段内压同一格、段尾生效）；第二格起对不上就整串放弃，
+/// 因为那说明这条状态在真实轨迹上已经走岔了，硬钉只会把差异算到表头上。
 /// </summary>
 internal sealed class ApexTableAdoptPolicy : IPolicyProvider
 {
@@ -53,7 +45,7 @@ internal sealed class ApexTableAdoptPolicy : IPolicyProvider
 
     /// <summary>
     /// 构造。<paramref name="adopt"/> = false 是影子（只记不选）；<paramref name="armCast"/> ≥ 0 时
-    /// 只在指定施放号上采纳（"只提前采纳这一个点"的整场实验），-1 = 命中就采纳。
+    /// 只在指定施放号上采纳（-1 = 命中就采纳）。
     /// </summary>
     public ApexTableAdoptPolicy(
         IPolicyProvider inner,
@@ -78,10 +70,8 @@ internal sealed class ApexTableAdoptPolicy : IPolicyProvider
     /// <summary>GCD 决策段数（≈ 施放数）。</summary>
     public int Segments => _segment + 1;
 
-    /// <summary>查过表的段数。</summary>
     public int LookupSegments { get; private set; }
 
-    /// <summary>命中的段数。</summary>
     public int HitSegments { get; private set; }
 
     /// <summary>命中但表的第一格不在当场域里（状态过期）的段数。</summary>
@@ -186,7 +176,7 @@ internal sealed class ApexTableAdoptPolicy : IPolicyProvider
         return true;
     }
 
-    // 整串放弃：把"这一格对不上"记到发起这次强制的那条记录上，再交回内层。
+    // 整串放弃：把「这一格对不上」记到发起这次强制的那条记录上，再交回内层。
     private void AbandonSequence()
     {
         _forced = false;
@@ -206,7 +196,6 @@ internal sealed class ApexTableAdoptPolicy : IPolicyProvider
         return at >= 0;
     }
 
-    // 完整身份（目录动作 + 规划动作）。
     private static int IndexOfIdentity(ReadOnlySpan<GreedyCandidate> candidates, in GreedyCandidate target)
     {
         for (var index = 0; index < candidates.Length; index++)

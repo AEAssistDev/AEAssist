@@ -1,8 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个副本的一份门槛（`fights[]`）：副本 id、参考集名、样本数（= 该集出报告的 parse 数）、
-/// 副本级状态与逐指标 / 逐动作行。副本级 `n &lt; 10` 时整份标 `insufficient-samples`。
+/// 一个副本的一份门槛（`fights[]`）：副本 id、参考集名、样本数（= 该集出报告的 parse 数）、副本级状态与逐指标 / 逐动作行。副本级 `n &lt; 10` 时整份标 `insufficient-samples`。
 /// </summary>
 internal sealed class BardThresholdsFight
 {

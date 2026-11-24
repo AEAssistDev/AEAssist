@@ -7,18 +7,9 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 研究用的状态表策略：每个决策点按**当帧真实投影状态**算桶，再从表里取第一个当帧可选的动作。
-///
-/// <para>
-/// 只在 `analyze priority-model` 这条命令里存在，**不进生产策略**。它与
-/// <see cref="PriorityPlanPolicy"/> 的分工：那个是调试工具（按时刻回放时刻表，用来看时刻错位有多严重），
-/// 这个才是主产物形态——世界能执行的是"状态 → 动作优先级"，不是时刻表。
-/// </para>
-/// <para>
-/// 三条判据，全部只关于"世界能不能执行"，没有一条用贪心的收益：
-/// ① 桶在表里；② 表里排在前面的动作当帧在候选域里；③ 都在就照打。取不到就退回
-/// <see cref="GreedyPolicy"/>，并记清是"桶缺失"还是"候选里没有"。
-/// </para>
+/// 研究用的状态表策略：每个决策点按当帧真实投影状态算桶，再从表里取第一个当帧可选的动作；只在 `analyze priority-model` 里存在，不进生产。
+/// 三条判据全都只关于"世界能不能执行"（桶在表里、表里排前的动作当帧可选、都在就照打），
+/// 取不到就退回 <see cref="GreedyPolicy"/> 并记清是"桶缺失"还是"候选里没有"。
 /// </summary>
 internal sealed class PriorityStatePolicy : IPolicyProvider
 {
@@ -33,7 +24,6 @@ internal sealed class PriorityStatePolicy : IPolicyProvider
     private readonly PriorityStateTable _table;
     private readonly IPolicyProvider _fallback;
 
-    /// <summary>按状态表造策略。</summary>
     /// <param name="table">从求解轨迹投影出来的状态表。</param>
     /// <param name="fallback">退路策略：必须传宿主原本那条（带约束集的贪心），否则退路本身就不是基线。</param>
     public PriorityStatePolicy(PriorityStateTable table, IPolicyProvider? fallback = null)
@@ -59,14 +49,12 @@ internal sealed class PriorityStatePolicy : IPolicyProvider
         var gcdLane = lane == PlanActionKind.Gcd;
         var stats = gcdLane ? Gcd : Ogcd;
 
-        // 候选域是空的那些帧不算"被问到"：此刻这条车道本来就没有可打的，记进分母只会把接受率稀释成噪声。
+        // 候选域为空、或表里取不到而退路也选不出的帧不算"被问到"：记进分母只会把接受率稀释成噪声。
         if (candidates.Length == 0)
             return _fallback.TrySelect(in state, candidates, lane, in weave, out choice);
 
         var bucket = BucketOf(in state);
 
-        // 计数只落在"这一帧真的会被提交"的等待上：表里取不到、退路也选不出，就没发生提交，
-        // 记进分母只会把接受率稀释成噪声（oGCD 车道每帧都被问，但大多数帧只有冷却中的技能）。
         if (!_table.TryGet(bucket, gcdLane, out var entries))
         {
             var unindexed = _fallback.TrySelect(in state, candidates, lane, in weave, out choice);

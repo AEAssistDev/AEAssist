@@ -511,7 +511,6 @@ public sealed class Top20AuditTests
         }
         catch (IOException)
         {
-            // 临时目录清理失败不影响断言结果。
         }
     }
 }

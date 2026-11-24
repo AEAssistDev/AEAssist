@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -7,28 +6,15 @@ using AEAssist4.CombatRoutine.DataPipeline.Facts;
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
-/// `reference-sequences.jsonl` 的一行：归一化后的参考循环。键名与键序照
-/// `FflogsReferenceSequence`（Trainer 侧）逐字对齐——那边是写入者，这边是重写者，
-/// 两边落盘的字节形状必须一样，否则同一份文件会有两种解析结果。
-///
-/// <para>
-/// `kind` 由 guid 对 <see cref="FactsActionTable"/> 查出（facts.json 是技能表的导出产物）：
-/// `gcd`/`ogcd` = 表内真实技能；`item` = 大 guid 道具（爆发药，如 34603667）；
-/// `unknown` = 表内没有的小 guid（如冲刺 3——通用/职能动作不在诗人表里）。
-/// `mapped=false` 的行原样保留：删不删是消费者的决定。
-/// </para>
-/// <para>
-/// `target` 是分类不是 id：`boss`（该 parse 的众数敌对目标）/ `boss2`（actors.json 里另一个
-/// `subType == "Boss"`）/ `self`（= bardActorId）/ `party`（其他 actor，含负 targetID）/ `none`。
-/// `actorTarget` 保留原始 target id，让重放能按真实 actor 分配 DoT 落点。
-/// </para>
+/// `reference-sequences.jsonl` 的一行：归一化后的参考循环。键名与键序照 Trainer 侧 `FflogsReferenceSequence` 逐字对齐，两边落盘形状必须一样。
+/// `kind` 由 guid 对 <see cref="FactsActionTable"/> 查出：`gcd`/`ogcd` = 表内真实技能，`item` = 大 guid 道具，`unknown` = 表内没有的小 guid。
+/// `mapped=false` 的行原样保留，删不删由消费者决定；`actorTarget` 保留原始 target id，供重放按真实 actor 分配 DoT 落点。
 /// </summary>
 public sealed record ReferenceSequenceRow
 {
     /// <summary>榜名次（1 起）；离线归一不知道名次时写 0。</summary>
     public int Rank { get; init; }
 
-    /// <summary>玩家名（原文保留）。</summary>
     public string Player { get; init; } = string.Empty;
 
     /// <summary>服务器名；v2 缓存没有这一栏时写空串。</summary>
@@ -37,13 +23,10 @@ public sealed record ReferenceSequenceRow
     /// <summary>客户端版本号；v2 缓存没有这一栏时写 0。</summary>
     public double Patch { get; init; }
 
-    /// <summary>FFLogs 报告 code。</summary>
     public string ReportId { get; init; } = string.Empty;
 
-    /// <summary>报告内 fight id。</summary>
     public int FightId { get; init; }
 
-    /// <summary>诗人的 actor id。</summary>
     public int BardActorId { get; init; }
 
     /// <summary>该 parse 的 boss actor id（非自施 target 的众数；0 = 整场没有对敌施法）。</summary>
@@ -53,7 +36,6 @@ public sealed record ReferenceSequenceRow
     [JsonPropertyName("aDPS")]
     public double ADps { get; init; }
 
-    /// <summary>rank DPS；离线归一不知道就写 0。</summary>
     [JsonPropertyName("rDPS")]
     public double RDps { get; init; }
 
@@ -66,10 +48,9 @@ public sealed record ReferenceSequenceRow
     /// <summary>归一化施法序列（按 `t` 升序）。</summary>
     public List<ReferenceSequenceAction> Actions { get; init; } = [];
 
-    /// <summary>停手窗口；离线归一为保留键形状而写空数组（v2 通道同口径）。</summary>
+    /// <summary>停手窗口；离线归一为保留键形状而写空数组。</summary>
     public List<ReferenceSequenceDowntime> DowntimeWindows { get; init; } = [];
 
-    /// <summary>死亡时刻。</summary>
     public List<ReferenceSequenceDeath> Deaths { get; init; } = [];
 
     /// <summary>一次归一化后的施法。</summary>
@@ -81,7 +62,7 @@ public sealed record ReferenceSequenceRow
         /// <summary>游戏内动作 id（道具是大数）。</summary>
         public long Id { get; init; }
 
-        /// <summary>报告客户端语言的显示名（只给人看，判定一律按 <see cref="Id"/>）。</summary>
+        /// <summary>报告客户端语言的显示名（判定一律按 <see cref="Id"/>）。</summary>
         public string Name { get; init; } = string.Empty;
 
         /// <summary>`gcd` / `ogcd` / `item` / `unknown`。</summary>
@@ -103,16 +84,13 @@ public sealed record ReferenceSequenceRow
         /// <summary>窗口起点（相对毫秒）。</summary>
         public long From { get; init; }
 
-        /// <summary>窗口终点（相对毫秒）。</summary>
         public long To { get; init; }
 
-        /// <summary>窗口长度（毫秒）。</summary>
         public long Ms { get; init; }
 
-        /// <summary>窗口前一个动作的显示名。</summary>
+        /// <summary>窗口前 / 后一个动作的显示名。</summary>
         public string Before { get; init; } = string.Empty;
 
-        /// <summary>窗口后一个动作的显示名。</summary>
         public string After { get; init; } = string.Empty;
     }
 

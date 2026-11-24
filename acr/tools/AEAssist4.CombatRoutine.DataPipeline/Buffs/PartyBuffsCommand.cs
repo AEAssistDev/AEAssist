@@ -7,8 +7,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Buffs;
 
 /// <summary>
 /// `data buffs`：从三个参考集的 v2 缓存重建队友 buff 与诗人自己 buff 的相位分布。
-/// 只读缓存；不建世界、不改 `Schedules/`、不引用 Simulation。输出必须可复现：
-/// 没有墙钟（`--generated-on` 必填）、没有随机、所有列表有序。
+/// 只读缓存；没有墙钟（`--generated-on` 必填）、没有随机、所有列表有序，输出逐字节可复现。
 /// </summary>
 public static class PartyBuffsCommand
 {
@@ -37,7 +36,7 @@ public static class PartyBuffsCommand
         for (var argumentIndex = 0; argumentIndex < args.Length; argumentIndex++)
         {
             var argument = args[argumentIndex];
-            if (TryValue(argument, "--set", args, ref argumentIndex, out var setValue))
+            if (DataCli.TryValue(argument, "--set", args, ref argumentIndex, out var setValue))
             {
                 var items = setValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 if (items.Length == 0)
@@ -61,25 +60,25 @@ public static class PartyBuffsCommand
                 continue;
             }
 
-            if (TryValue(argument, "--fight", args, ref argumentIndex, out var fightValue))
+            if (DataCli.TryValue(argument, "--fight", args, ref argumentIndex, out var fightValue))
             {
                 fightOverride = fightValue;
                 continue;
             }
 
-            if (TryValue(argument, "--out", args, ref argumentIndex, out var outValue))
+            if (DataCli.TryValue(argument, "--out", args, ref argumentIndex, out var outValue))
             {
                 outDirectory = outValue;
                 continue;
             }
 
-            if (TryValue(argument, "--corpus", args, ref argumentIndex, out var corpusValue))
+            if (DataCli.TryValue(argument, "--corpus", args, ref argumentIndex, out var corpusValue))
             {
                 corpus = corpusValue;
                 continue;
             }
 
-            if (TryValue(argument, "--generated-on", args, ref argumentIndex, out var generatedValue))
+            if (DataCli.TryValue(argument, "--generated-on", args, ref argumentIndex, out var generatedValue))
             {
                 generatedOn = generatedValue;
                 continue;
@@ -264,30 +263,6 @@ public static class PartyBuffsCommand
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
     };
-
-    private static bool TryValue(string argument, string name, string[] args, ref int index, out string value)
-    {
-        if (argument.StartsWith(name + "=", StringComparison.Ordinal))
-        {
-            value = argument[(name.Length + 1)..];
-            return true;
-        }
-
-        if (string.Equals(argument, name, StringComparison.Ordinal))
-        {
-            if (index + 1 >= args.Length)
-            {
-                value = string.Empty;
-                return true;
-            }
-
-            value = args[++index];
-            return true;
-        }
-
-        value = string.Empty;
-        return false;
-    }
 
     private static string NormalizePath(string path) => path.Replace('\\', '/');
 }

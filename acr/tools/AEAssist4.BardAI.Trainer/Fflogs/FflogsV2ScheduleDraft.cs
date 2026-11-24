@@ -6,24 +6,17 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `fflogs-v2-schedule`：从一份 v2 缓存数据集生成 boss 轴草稿（schema 2）。
-/// 它只做单份 parse 的保守草稿：cast gap 找停手、damage 事件剔除“其实还在打”的 gap，
-/// 目标表留空并在 `unresolved` 里写明 v2 actor 表没有 DataId。top-20 共识由调用方交叉多份草稿。
+/// `fflogs-v2-schedule`：从一份 v2 缓存数据集生成 boss 轴草稿（schema 2）。只做单份 parse 的保守草稿：
+/// cast gap 找停手、damage 事件剔除假停手、目标表留空（v2 actor 表没有 DataId）；top-20 共识由调用方交叉。
 /// </summary>
 public static class FflogsV2ScheduleDraft
 {
     /// <summary>草稿默认落点（artifacts，不进版本控制）。</summary>
     public const string DefaultOutDir = "artifacts/fflogs/schedules";
 
-    /// <summary>草稿参数。</summary>
-    /// <param name="Id">轴 id（kebab-case）。</param>
-    /// <param name="OutPath">落盘路径。</param>
-    /// <param name="Title">人读标题；null = 自动拼。</param>
-    /// <param name="Encounter">FFLogs encounterID（可空）。</param>
-    /// <param name="Zone">FFLogs zoneID（可空）。</param>
-    /// <param name="Patch">游戏版本（可空）。</param>
-    /// <param name="LengthMs">战斗总长；0 = 用数据集的 duration。</param>
-    /// <param name="GapThresholdMs">判定停手的最小 cast 间隔。</param>
+    /// <summary>
+    /// 草稿参数。`LengthMs` 为 0 时用数据集的 duration；`GapThresholdMs` 是判定停手的最小 cast 间隔。
+    /// </summary>
     public sealed record Options(
         string Id,
         string OutPath,
@@ -211,8 +204,7 @@ public static class FflogsV2ScheduleDraft
             writer.WriteEndArray();
             writer.WriteStartArray("targets");
             writer.WriteEndArray();
-            // 爆发时段不在副本轴里（schema 3）：草稿只写 Boss 与怪物的事实，
-            // 窗口由 `solve response` 解出来落到应对轴。
+            // 爆发时段不在副本轴里（schema 3）：草稿只写 Boss 与怪物的事实，窗口由 `solve response` 解。
             writer.WriteEndObject();
 
             writer.WriteStartArray("evidence");

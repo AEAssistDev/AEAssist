@@ -8,12 +8,9 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 终局爆发（`BardFinalBurst`）的判据矩阵。
-///
-/// <para>
-/// 副本快结束时攒着的资源要尽快花，"快结束"大部分情况就是**主要敌对目标
-/// 快死了**；而多首领副本里前面几场首领死亡时**不许**进终局爆发，所以 `FinalEncounter` 一旦是
-/// `false` 就整条否掉。这里逐条钉住：把"快死了"改成"血量低于 X"时最容易被顺手拆掉的就是多首领护栏。
-/// </para>
+/// "快结束"大部分情况是主要敌对目标快死了；但多首领副本里前面几场首领死亡时不许进终局爆发，
+/// `FinalEncounter` 为 `false` 就整条否掉。逐条钉住：把"快死了"改成"血量低于 X"时，
+/// 最容易被顺手拆掉的就是多首领护栏。
 /// </summary>
 public sealed class BardFinalBurstTests
 {

@@ -4,13 +4,8 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 决策点的相位桶：**哪一首歌 × 相对团辅窗头的第几个 2.5 秒槽**（窗外单独一档）。
-///
-/// <para>
-/// 桶键只用整数槽号与固定字符串，不用浮点秒：报告要逐字节可复现，而且同一个决策点不能因为
-/// 舍入误差掉进隔壁桶。槽号从窗头算起：<c>slot=0</c> 是窗头那 2.5 秒，<c>slot=8</c> 是 20 秒窗的末尾
-/// （第 8 槽通常只剩窗尾那一小段），窗外一律 <c>outside</c>。
-/// </para>
+/// 决策点的相位桶：哪一首歌 × 相对团辅窗头的第几个 2.5 秒槽（窗外单独一档）。
+/// 只用整数槽号与固定字符串，不用浮点秒：报告要逐字节可复现，同一决策点不能因舍入掉进隔壁桶。
 /// </summary>
 internal static class PriorityRegretPhase
 {

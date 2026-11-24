@@ -10,7 +10,6 @@ public static class TickPhaseReading
     private const long MaxFirstDelayMs = 6_000;
     private const long FirstTickBoundMs = 3_050;
 
-    /// <summary>对 `parses` 出相位探针。</summary>
     public static TickPhaseProbe Probe(IReadOnlyList<AlignmentParse> parses)
     {
         ArgumentNullException.ThrowIfNull(parses);
@@ -77,7 +76,6 @@ public static class TickPhaseReading
         return new TickPhaseProbe(diffs, resultants, cadenceTotal, cadenceOnGrid, delays);
     }
 
-    /// <summary>把探针转成四条事实读数。</summary>
     public static IReadOnlyList<FactReading> ToReadings(TickPhaseProbe probe)
     {
         ArgumentNullException.ThrowIfNull(probe);

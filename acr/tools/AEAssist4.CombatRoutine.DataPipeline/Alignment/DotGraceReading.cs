@@ -1,9 +1,8 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Alignment;
 
 /// <summary>
-/// DoT 宽限探针（伶牙俐齿 3560，RefreshOnly）：对每次 3560 施放，取目标上两条 DoT 的到期时刻，
-/// 看随后 3 s 内 bard 是否有施加/刷新事件（成功）。到期时刻 = 该目标上施加/刷新之后的第一条 removedebuff，
-/// 没有则 = 最后一次施加 + 45 000 ms。结算延迟 = 无歧义的 7406/7407 施放到其施加事件的中位数。
+/// DoT 宽限探针（伶牙俐齿 3560，RefreshOnly）：对每次 3560 施放，取目标上两条 DoT 的到期时刻，看随后 3 s 内诗人是否刷新成功。
+/// 到期时刻 = 该目标上施加之后的第一条 removedebuff，没有则 = 最后一次施加 + 45 000 ms；结算延迟 = 无歧义的 7406/7407 施放到其施加事件的中位数。
 /// 歧义排除：同一目标 ±3 s 内还有别的 DoT 施放（7406/7407/3560）的施放不计。
 /// </summary>
 public static class DotGraceReading
@@ -18,7 +17,6 @@ public static class DotGraceReading
         Dictionary<(ulong Target, uint Guid), List<long>> Removals,
         List<AlignmentEvent> DotCasts);
 
-    /// <summary>对 `parses` 出 DoT 宽限探针。</summary>
     public static DotGraceProbe Probe(IReadOnlyList<AlignmentParse> parses)
     {
         ArgumentNullException.ThrowIfNull(parses);
@@ -72,12 +70,7 @@ public static class DotGraceReading
             samples.Where(sample => !sample.Success && sample.Raw > 0).Select(sample => (double)sample.Raw).ToArray());
     }
 
-    /// <summary>
-    /// 把探针转成事实读数。判据只用施放时刻的 gap（施放 − 到期，不引入结算延迟模型）：
-    /// 下界 = 到期之后仍刷新成功的最大 gap；上界 = 到期之后失败的最小 gap。
-    /// 下界缺失 → 无法判定（没有任何到期后的成功观测）；下界 &gt; 设定 → 偏差；上界缺失 → 无法判定（只有下界，与设定相容）；
-    /// 下界 ≤ 设定 &lt; 上界 → 对齐；设定 ≥ 上界 → 偏差。
-    /// </summary>
+    /// <summary>把探针转成事实读数；判据只用施放时刻的 gap（施放 − 到期），不引入结算延迟模型。</summary>
     public static FactReading ToReading(DotGraceProbe probe, long configuredGraceMs)
     {
         ArgumentNullException.ThrowIfNull(probe);
@@ -141,11 +134,11 @@ public static class DotGraceReading
             else if (AlignmentIds.IsDot(item.Guid) && item.Source == parse.BardActorId
                 && (item.Type == "applydebuff" || item.Type == "refreshdebuff"))
             {
-                Append(applies, (target, item.Guid), item.Timestamp, distinct: false);
+                Append(applies, (target, item.Guid), item.Timestamp);
             }
             else if (AlignmentIds.IsDot(item.Guid) && item.Type == "removedebuff")
             {
-                Append(removals, (target, item.Guid), item.Timestamp, distinct: false);
+                Append(removals, (target, item.Guid), item.Timestamp);
             }
         }
 
@@ -245,7 +238,7 @@ public static class DotGraceReading
         return false;
     }
 
-    private static void Append(Dictionary<(ulong Target, uint Guid), List<long>> map, (ulong Target, uint Guid) key, long timestamp, bool distinct)
+    private static void Append(Dictionary<(ulong Target, uint Guid), List<long>> map, (ulong Target, uint Guid) key, long timestamp)
     {
         if (!map.TryGetValue(key, out var list))
         {
@@ -253,8 +246,6 @@ public static class DotGraceReading
             map[key] = list;
         }
 
-        if (distinct && list.Count > 0 && list[^1] == timestamp)
-            return;
         list.Add(timestamp);
     }
 }

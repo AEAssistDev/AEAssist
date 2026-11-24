@@ -8,23 +8,16 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Scoring;
 /// <summary>
 /// 计分与统计实现（`brd-top20-score-v1`）：等权 ratio of means、按 report 聚类的配对 bootstrap、
 /// 单侧 95 % 下界取 5 % 分位、多战斗 Holm 校正、KPI 按方向取界、容差在同一份重采样样本上重算。
-/// <para>
-/// 判据里的每一个算术选择都在 <c>docs/contracts/brd-top20-score-v1.md</c> 写死；
-/// 改动必须同步改契约与反例测试。缺声明 / 缺证书一律 `UNTESTED`，不补 0、不猜默认阈值。
-/// </para>
+/// 判据的每个算术选择写死在 <c>docs/contracts/brd-top20-score-v1.md</c>；缺声明 / 缺证书一律 `UNTESTED`，不补 0。
 /// </summary>
 public static class Top20ScoreCalculator
 {
-    /// <summary>报告 schema。</summary>
     public const string Schema = "brd-top20-score-v1";
 
-    /// <summary>报告版本。</summary>
     public const int Version = 1;
 
-    /// <summary>唯一接受的清单 schema。</summary>
     public const string ManifestSchema = "brd-top20-manifest";
 
-    /// <summary>唯一接受的清单版本。</summary>
     public const int ManifestVersion = 1;
 
     /// <summary>算报告；输入不合法直接抛（调用方转成退出码 2）。</summary>
@@ -125,7 +118,7 @@ public static class Top20ScoreCalculator
             }
 
             var seeds = aiRows.OrderBy(ai => ai.Seed).ToList();
-            // AI 侧同一条判据：任一个 seed 缺 `dPartyDelta` 就不能加权——半个 seed 是 0、半个是实测，平均出来的数没有含义。
+            // 任一个 seed 缺 `dPartyDelta` 就不能加权：一半填 0、一半有值，平均没有含义。
             var seedMissingDelta = request.PartyWeight != 0d
                 ? seeds.FirstOrDefault(ai => ai.PartyDelta is null)
                 : null;
@@ -144,7 +137,7 @@ public static class Top20ScoreCalculator
         }
 
         var clusters = BuildClusters(pairs);
-        var damage = Ratio(pairs, clusters, settings, "damage");
+        var damage = Ratio(pairs, settings, "damage");
         var durationNormalized = DurationNormalizedRatio(pairs);
 
         var fights = new List<Top20ScoreFight>();
@@ -157,7 +150,7 @@ public static class Top20ScoreCalculator
         foreach (var fight in fightNames)
         {
             var fightPairs = pairs.Where(pair => string.Equals(pair.Row.Fight, fight, StringComparison.Ordinal)).ToList();
-            rawPValues.Add((fight, SuperiorityPValue(fightPairs, clusters, settings, fight), Ratio(fightPairs, clusters, settings, "fight|" + fight)));
+            rawPValues.Add((fight, SuperiorityPValue(fightPairs, settings, fight), Ratio(fightPairs, settings, "fight|" + fight)));
         }
 
         var adjusted = Adjust(rawPValues, settings.PrimarySuperiorityFight);
@@ -173,7 +166,7 @@ public static class Top20ScoreCalculator
         }
 
         var kpis = ComputeKpis(pairs, clusters, settings, request.KpiDeclarations, exclusions);
-        var precision = ComputePrecision(pairs, clusters, settings, fightNames);
+        var precision = ComputePrecision(pairs, settings, fightNames);
 
         var damageGatePassed = double.IsFinite(damage.Point) && damage.LowerOneSided >= settings.DamageGate;
         var modelError = request.ModelErrorCertificate;
@@ -299,8 +292,7 @@ public static class Top20ScoreCalculator
 
     private static string Short(string hash) => hash.Length <= 8 ? hash : hash[..8];
 
-    // 一对样本：人类观测侧的值 + AI 同环境多 seed 的值。参考侧 KPI 快照一并带上，
-    // KPI 的"两侧配对"与主分用同一份 parse 集合，不另建一份样本。
+    // 一对样本：人类观测侧的值 + AI 同环境多 seed 的值；参考侧 KPI 快照一并带上，与主分共用同一份 parse 集合。
     private sealed record Pair(
         Top20ScoreManifestRow Row,
         double Reference,
@@ -329,7 +321,6 @@ public static class Top20ScoreCalculator
     // 等权 ratio of means：R = Σ w·A / Σ w·H，w = 1/N（等权），重采样单位是整份 report。
     private static Top20ScoreRatio Ratio(
         IReadOnlyList<Pair> pairs,
-        List<(string Id, List<Pair> Pairs)> clusters,
         Top20ScoreSettings settings,
         string streamKey)
     {
@@ -337,8 +328,7 @@ public static class Top20ScoreCalculator
             return new Top20ScoreRatio(double.NaN, double.NaN, double.NaN, double.NaN, 0, 0);
 
         var point = PointRatio(pairs);
-        // 重采样的簇只由传进来的这批 pair 现分：若从全集的簇里抽，子集区间（逐战斗、精度阶梯）
-        // 会读到不属于自己的样本。
+        // 重采样的簇只由传进来的这批 pair 现分，否则子集区间（逐战斗、精度阶梯）会读到不属于自己的样本。
         var usedClusters = ClustersOf(pairs);
         var means = new double[settings.Repetitions];
         // 每个统计量一条独立流：报告里的 R 与"某场战斗的 R"不会因为多算了一场而各自变化。
@@ -363,8 +353,7 @@ public static class Top20ScoreCalculator
             .Select(group => group.OrderBy(pair => pair.Row.ParseId, StringComparer.Ordinal).ToList())
             .ToList();
 
-    // 一次嵌套 bootstrap：先抽 report 簇，再在每个被抽中的 pair 内重抽 seed。
-    // AI 的 seed 噪声因此进入区间，而不是把 seed 均值当成零误差的常数。
+    // 一次嵌套 bootstrap：先抽 report 簇，再在每个被抽中的 pair 内重抽 seed，让 AI 的 seed 噪声进入区间。
     private static double ResampledRatio(List<List<Pair>> clusters, ScoreRandom random)
     {
         var numerator = 0d;
@@ -397,8 +386,7 @@ public static class Top20ScoreCalculator
         return denominator == 0d ? double.NaN : numerator / denominator;
     }
 
-    // 时长归一化的敏感度读数：把每份 parse 先除以自己的时长再算 ratio of means。
-    // 只作敏感性，不改主判据（主判据永远是总伤害比）。
+    // 时长归一化的敏感度读数：每份 parse 先除以自己的时长再算 ratio of means；不改主判据（总伤害比）。
     private static double DurationNormalizedRatio(IReadOnlyList<Pair> pairs)
     {
         var numerator = 0d;
@@ -414,11 +402,9 @@ public static class Top20ScoreCalculator
         return denominator == 0d ? double.NaN : numerator / denominator;
     }
 
-    // 单侧优效 p 值：`(1 + #{R* <= 阈值}) / (B + 1)`。恰好全等时给 1.0 而不是 0——
-    // "样本一模一样"不是优效证据。
+    // 单侧优效 p 值：`(1 + #{R* <= 阈值}) / (B + 1)`；样本一模一样时给 1.0，不是优效证据。
     private static double SuperiorityPValue(
         IReadOnlyList<Pair> pairs,
-        List<(string Id, List<Pair> Pairs)> clusters,
         Top20ScoreSettings settings,
         string fight)
     {
@@ -560,9 +546,8 @@ public static class Top20ScoreCalculator
         return results;
     }
 
-    // 容差依赖参考均值时，必须在同一份重采样样本上重算：这里每轮都用自己的参考均值，
-    // 不把点估计的参考均值当成零误差常数。返回的是"差值扣掉容差"后的样本，
-    // 这样分位数直接给出含容差的下界（atLeast 取 5 % 分位，atMost 取 97.5 % 分位）。
+    // 容差依赖参考均值时必须在同一份重采样样本上重算（每轮用自己的参考均值）。
+    // 返回"差值扣掉容差"后的样本，分位数直接给出含容差的下界（atLeast 取 5 %，atMost 取 97.5 %）。
     private static double GatedDifference(
         IReadOnlyList<(double Ai, double Reference)> buffer,
         Top20ScoreKpiDeclaration declaration)
@@ -586,11 +571,9 @@ public static class Top20ScoreCalculator
         return declaration.Direction == Top20ScoreDirections.AtLeast ? difference + tolerance : difference - tolerance;
     }
 
-    // 精度阶梯：同一批 report、逐级加 seed，看半宽有没有真的缩小。
-    // 报告里 `parses` 与 `clusters` 一起给出——加 seed 缩不小"报告太少"撑起来的区间。
+    // 精度阶梯：逐级加 seed 看半宽是否真的缩小；只加 seed 缩不小"报告太少"撑起来的区间。
     private static IReadOnlyList<Top20ScorePrecisionRow> ComputePrecision(
         IReadOnlyList<Pair> pairs,
-        List<(string Id, List<Pair> Pairs)> clusters,
         Top20ScoreSettings settings,
         IReadOnlyList<string> fightNames)
     {
@@ -611,7 +594,7 @@ public static class Top20ScoreCalculator
                 var truncated = fightPairs
                     .Select(pair => pair with { Ai = pair.Ai.Take(seedCount).ToArray() })
                     .ToList();
-                var ratio = Ratio(truncated, clusters, settings, "precision|" + fight + "|" + seedCount);
+                var ratio = Ratio(truncated, settings, "precision|" + fight + "|" + seedCount);
                 rows.Add(new Top20ScorePrecisionRow(fight, seedCount, ratio.Point, ratio.LowerOneSided, ratio.PrecisionHalfWidth));
             }
         }

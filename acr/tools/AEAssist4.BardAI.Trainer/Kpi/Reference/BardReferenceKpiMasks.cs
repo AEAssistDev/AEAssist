@@ -1,11 +1,8 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 参考侧的掩码表：v2 事件流里根本没有那类事实的指标，逐条声明"算不了"及原因。
-/// 原因逐字固定（相对门槛按 id 读，措辞变了就是口径变了）；全部 ASCII。
-///
-/// 另有一条 `muse-gcds` 的补充说明：它本来两侧都未测（世界读不到 Army's Muse 状态），
-/// 但日志里有这条状态——所以参考侧要给未测清单补一句，免得有人把单侧读数当门槛。
+/// 参考侧的掩码表：v2 事件流里根本没有那类事实的指标，逐条声明"算不了"及原因。原因逐字固定（相对门槛按 id 读，措辞变了就是口径变了），全部 ASCII。
+/// `muse-gcds` 另有一条补充说明：它本来两侧都未测（世界读不到 Army's Muse），但日志里有这条状态，所以参考侧要给未测清单补一句，免得有人把单侧读数当门槛。
 /// </summary>
 internal static class BardReferenceKpiMasks
 {
@@ -26,8 +23,7 @@ internal static class BardReferenceKpiMasks
         "the log does not carry the game's effective GCD recast; inferring it from the player's own GCD intervals makes abc self-referential (a steady 3.4 s cadence reads 1.0). Reconstructing it needs the skill-speed / haste model (C stage)";
 
     /// <summary>
-    /// `burst-overlap-gcds`：参考侧的实测 buff 段是 13.5–18.6 s（不是固定 20 s），最长能装 8 发；
-    /// 契约 expected=7 且 8 发变体未测。
+    /// `burst-overlap-gcds`：参考侧实测 buff 段 13.5–18.6 s（不是固定 20 s）、最长装 8 发；契约 expected=7 且 8 发变体未测，两侧比的是定义差不是读数。
     /// </summary>
     public const string BurstOverlapGcds =
         "the reference buff span measures 13.5-18.6 s in these parses (not a fixed 20 s) and holds up to 8 GCDs at 2.49 s, while the contract's expected=7 (the 8-GCD variant is untested) and the world's 17.5 s effective window make a cross-side comparison a definition gap, not a reading (B-stage window faithfulness owns this)";
@@ -41,9 +37,7 @@ internal static class BardReferenceKpiMasks
         "v2 events have no external-control surface";
 
     /// <summary>
-    /// `refulgent-proc-waste`：v1 的 `overwrote` 把"延迟消费"算成浪费——鹰眼持续 30 秒，
-    /// 期间打铁颚箭 / 填充箭并不消耗 proc；真日志上 top parse 因此被记 14–31 次，而世界侧恒为 2
-    /// （策略总是立刻消费）。两侧不可比，参考侧掩码；口径修法见契约的「v1 已知缺陷」。
+    /// `refulgent-proc-waste`：v1 的 `overwrote` 把"延迟消费"算成浪费——鹰眼持续 30 秒，期间打铁颚箭 / 填充箭并不消耗 proc；真日志上 top parse 因此被记 14–31 次，而世界侧恒为 2（策略总是立刻消费），两侧不可比。
     /// </summary>
     public const string RefulgentProcWaste =
         "the v1 overwrote rule counts any non-consuming GCD cast while Hawk's Eye is up, which is not waste; this metric needs a definition fix before it can be thresholded";

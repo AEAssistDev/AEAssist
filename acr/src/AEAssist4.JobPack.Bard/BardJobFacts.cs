@@ -1,51 +1,41 @@
 namespace AEAssist4.JobPack.Bard;
 
 /// <summary>
-/// 诗人**职业事实的唯一源**：本包的 `BardJobFacts` 声明时间口径与威力口径，`Generated/Facts.g.cs`
-/// 是它的生成产物；本包的动作表与量谱模型都读同一份。
-///
-/// <para>
-/// 这些数是 FFXIV 侧的事实（GCD 2.5 s、歌 45 s / 120 s、DoT 3 s × 15 跳、各动作威力），不是策略参数：
-/// 决策层没有可调项：收益算术是闭式的，策略出口在包外（`IPolicyProvider`），都不在这里。改本文件等于改职业事实，
-/// 必须同时核对 `docs/ffxiv-brd-pve.md` 的对应条目与世界的 `SimulatedActionSpec`。
-/// </para>
-/// <para>
-/// 一部分调用点走的是 `BardRollout.GcdSlotMs` / `BardDotValuation.DotTickMs` 这类别名，它们都是
-/// `= BardJobFacts.X`，值、类型与位数与本类逐位相同。
-/// </para>
+/// 诗人职业事实的入口：数值全部来自 <c>Generated/Facts.g.cs</c>（编译期生成物的别名）。
+/// 这些是 FFXIV 侧事实而非策略参数，改数必须同时核对 <c>docs/ffxiv-brd-pve.md</c> 与世界侧 <c>SimulatedActionSpec</c>。
 /// </summary>
 public static class BardJobFacts
 {
-    /// <summary>GCD 槽长（毫秒）。出处：官方技能表 "2.5s 基础" 复唱（`docs/ffxiv-brd-pve.md:33-41`、`:53`）；世界按技能速度另算，catalog 的 `Gcd(...)` 用同一档。</summary>
+    /// <summary>GCD 槽长。出处：官方 "2.5s 基础" 复唱（`docs/ffxiv-brd-pve.md:33-41`、`:53`）；技能速度另算。</summary>
     public const long GcdSlotMs = GeneratedFacts.GcdSlotMs;
 
-    /// <summary>一首歌的自然时长（毫秒）。出处：官方 "各持续 45s"（`docs/ffxiv-brd-pve.md:47`、`:72`）；世界 `SimulatedActionSpec` 的 `SetSong(..., 45_000)`。</summary>
+    /// <summary>一首歌的自然时长。出处：官方 "各持续 45s"（`docs/ffxiv-brd-pve.md:47`、`:72`）。</summary>
     public const long SongDurationMs = GeneratedFacts.SongDurationMs;
 
-    /// <summary>歌周期的长度（毫秒）。出处：三首歌 recast 各 120 s（`docs/ffxiv-brd-pve.md:47`、`:72`）。</summary>
+    /// <summary>歌周期的长度。出处：三首歌 recast 各 120 s（`docs/ffxiv-brd-pve.md:47`、`:72`）。</summary>
     public const long SongCycleMs = GeneratedFacts.SongCycleMs;
 
-    /// <summary>DoT 一跳的间隔（毫秒）。出处：官方 DoT 每 3 s 结算（`docs/ffxiv-brd-pve.md:74`、`:145`）；世界 `SimulatedCombatWorld` 的 `DotTickIntervalMs`。</summary>
+    /// <summary>DoT 一跳的间隔。出处：官方 DoT 每 3 s 结算（`docs/ffxiv-brd-pve.md:74`、`:145`）。</summary>
     public const long DotTickMs = GeneratedFacts.DotTickMs;
 
-    /// <summary>一条 DoT 的完整时长（毫秒）。出处：官方 Caustic Bite / Stormbite 45 s（`docs/ffxiv-brd-pve.md:35-36`、`:145`）。</summary>
+    /// <summary>一条 DoT 的完整时长。出处：官方 Caustic Bite / Stormbite 45 s（`docs/ffxiv-brd-pve.md:35-36`、`:145`）。</summary>
     public const long DotDurationMs = GeneratedFacts.DotDurationMs;
 
-    /// <summary>满覆盖跳数。出处：45 s ÷ 3 s = 15（`docs/ffxiv-brd-pve.md:145` 的 "45s 约 15 跳"，边界仍受相位与目标状态影响）。</summary>
+    /// <summary>满覆盖跳数。出处：45 s ÷ 3 s = 15（`docs/ffxiv-brd-pve.md:145`）；边界仍受相位与目标状态影响。</summary>
     public const int DotFullTicks = GeneratedFacts.DotFullTicks;
 
-    /// <summary>烈毒咬箭（Caustic Bite）的单跳威力。出处：官方技能表 "DoT 20/跳"（`docs/ffxiv-brd-pve.md:35`）。</summary>
+    /// <summary>烈毒咬箭（Caustic Bite）单跳威力。出处：官方 "DoT 20/跳"（`docs/ffxiv-brd-pve.md:35`）。</summary>
     public const float CausticTickPotency = GeneratedFacts.CausticTickPotency;
 
-    /// <summary>狂风蚀箭（Stormbite）的单跳威力。出处：官方技能表 "DoT 25/跳"（`docs/ffxiv-brd-pve.md:36`）。</summary>
+    /// <summary>狂风蚀箭（Stormbite）单跳威力。出处：官方 "DoT 25/跳"（`docs/ffxiv-brd-pve.md:36`）。</summary>
     public const float StormTickPotency = GeneratedFacts.StormTickPotency;
 
-    /// <summary>伶牙俐齿（Iron Jaws）的本体威力。出处：官方技能表 100（`docs/ffxiv-brd-pve.md:37`）；catalog 的 `BasePotency`。</summary>
+    /// <summary>伶牙俐齿（Iron Jaws）本体威力。出处：官方 100（`docs/ffxiv-brd-pve.md:37`）。</summary>
     public const float IronJawsBasePotency = GeneratedFacts.IronJawsBasePotency;
 
-    /// <summary>烈毒咬箭的本体威力。出处：官方技能表 "初始 150"（`docs/ffxiv-brd-pve.md:35`）；catalog 的 `BasePotency`。</summary>
+    /// <summary>烈毒咬箭本体威力。出处：官方 "初始 150"（`docs/ffxiv-brd-pve.md:35`）。</summary>
     public const float CausticBiteBasePotency = GeneratedFacts.CausticBiteBasePotency;
 
-    /// <summary>狂风蚀箭的本体威力。出处：官方技能表 "初始 100"（`docs/ffxiv-brd-pve.md:36`）；catalog 的 `BasePotency`。</summary>
+    /// <summary>狂风蚀箭本体威力。出处：官方 "初始 100"（`docs/ffxiv-brd-pve.md:36`）。</summary>
     public const float StormbiteBasePotency = GeneratedFacts.StormbiteBasePotency;
 }

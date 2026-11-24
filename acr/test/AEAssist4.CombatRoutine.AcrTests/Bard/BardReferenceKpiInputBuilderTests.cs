@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -8,7 +8,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// A5：参考侧输入装配（`BardReferenceKpiFacts` → `BardKpiInput`）。
+// 参考侧输入装配（`BardReferenceKpiFacts` → `BardKpiInput`）。
 // 事实直接铺在测试里（不经过读取器）：这里要钉的是帧网格、累计被迫空转、充能重放、掩码与确定性。
 public class BardReferenceKpiInputBuilderTests
 {
@@ -300,7 +300,7 @@ public class BardReferenceKpiInputBuilderTests
     public void RequireFullCountsTheParsesTheLimitDidNotRun()
     {
         // 两条序列、`--limit=1`：parses=2、considered=1、measured=1、missing=1（没跑的那条也算缺），
-        // 所以 `--require-full` 必须判红（旧实现按 skipped.Count 算会假绿）。
+        // 所以 `--require-full` 必须判红。
         var root = RepositoryRoot.Resolve("artifacts/tmp/kpi-reference-command-test");
         try
         {
@@ -495,4 +495,3 @@ public class BardReferenceKpiInputBuilderTests
         Readings = [],
     };
 }
-

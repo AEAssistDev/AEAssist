@@ -7,16 +7,10 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
 /// episode 跑道上的验收锚：`lindwurm` 单副本，四个爆发窗与每窗碎心箭发数必须是 3,2,1,2。
-///
-/// <para>
-/// 这条用例跑的是<b>生产策略</b>的 episode 跑道（`BardPolicy.Create()` 经 `BardEpisodeRunner`），
-/// 也就是用户报这个问题的那条跑道；读数口径是整场 49 发 / 窗内 3,2,1,2。
-/// fflogs 重放跑道（<see cref="ReplayInventoryProbe"/> + `RoutineHost`）是<b>另一套</b>读数：
+/// 跑的是生产策略的 episode 跑道（`BardPolicy.Create()` 经 `BardEpisodeRunner`），读数口径是整场 49 发 /
+/// 窗内 3,2,1,2；fflogs 重放跑道（<see cref="ReplayInventoryProbe"/> + `RoutineHost`）是另一套读数，
 /// 那里的策略出口是即时收益贪心，发数与窗沿都和这条不同，不能拿一条的数字判另一条。
-/// </para>
-/// <para>
 /// 窗由账自己从团辅施放时刻推出，不读战斗轴——`lindwurm` 的轴里本来也没有 `burstWindows`。
-/// </para>
 /// </summary>
 public class WindowInventoryEpisodeTests
 {
@@ -85,11 +79,10 @@ public class WindowInventoryEpisodeTests
     [Fact]
     public void LindwurmSecondWindow_EmpyrealArrowSpendingProvesTheChargeCameBack()
     {
-        // 回归（高危）：第二窗（w1）九天连箭窗头 0 发（cap=1），窗间却打出去 6 发。
-        // 那 6 发都是充能刚好转好就放行的：充能取的是结算**之前**的读数，所以每一发都在
-        // 转好那一刻留下一次 0 → 1 的增量（6 发 ⇒ increments = 6）；旧读数在结算之后采样，
-        // 前后两帧都只剩 0，于是增量读成 0、这一行被读成 regen-capped（复唱约束、不可咎责）。
-        // 窗间打出 6 发这件事本身也在证明至少长出来 6 层，必须翻成 headroom（可咎责）。
+        // 回归（高危）：第二窗（w1）九天连箭窗头 0 发（cap=1），窗间却打出去 6 发。那 6 发都是充能刚好转好
+        // 就放行的：充能取的是结算之前的读数，每一发都在转好那一刻留下一次 0 → 1 的增量（6 发 ⇒
+        // increments = 6）；在结算之后采样则前后两帧都只剩 0，增量读成 0、这一行被读成 regen-capped
+        // （复唱约束、不可咎责）。窗间打出 6 发本身就证明至少长出来 6 层，必须翻成 headroom（可咎责）。
         var scenario = EpisodeScenarios.Selection().Single(candidate => candidate.Name == "lindwurm");
         var ledger = EpisodeInventoryProbe.Run(scenario);
 
@@ -111,10 +104,9 @@ public class WindowInventoryEpisodeTests
     [Fact]
     public void LindwurmEpisode_EveryChargeCastReadsAtLeastOneChargeBeforeItSpends()
     {
-        // 不变量（P0-1 的哨兵）：0 层打不出一发充能动作，所以按"消费之前"采样时，
-        // 任何一发充能动作读到的层数都必须 ≥ 1。旧探针读的是动作结算之后的帧，
-        // `selection/free` 的 19–20 发碎心箭里有 17–18 发读到 c = 0——按 0 层算宽度，
-        // 攒层区就被读成最宽的 cap × per = 45000 ms。
+        // 不变量：0 层打不出一发充能动作，所以按「消费之前」采样时任何一发充能动作读到的层数都必须 ≥ 1。
+        // 在动作结算之后的帧上采样时，`selection/free` 的 19–20 发碎心箭里有 17–18 发读到 c = 0——按 0 层
+        // 算宽度，攒层区就被读成最宽的 cap × per = 45000 ms。
         var scenario = EpisodeScenarios.Selection().Single(candidate => candidate.Name == "lindwurm");
         var ledger = EpisodeInventoryProbe.Run(scenario);
 

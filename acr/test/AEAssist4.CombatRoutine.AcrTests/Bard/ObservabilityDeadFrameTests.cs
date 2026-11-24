@@ -9,13 +9,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `songLapse` 只该计"活着却没歌"的毫秒：死亡期间世界清掉自身状态、歌也交不出去，
-// 那一段不是策略失误。这里直接驱动观测层，把同一段断档拆成两半：
-// * 死亡窗盖住断档的后半 ⇒ 只记前半（活着的那段）；
-// * 死亡窗盖住整段 ⇒ 一秒都不记，但切点仍然要出读数。
-//
-// 世界时钟与观测的 `atMs` 必须同步推进：观测读的是 `world.IsPlayerDead`，
-// 时钟差 1 秒就会把死亡窗记到错误的帧上（这是本用例第一版踩到的坑）。
+// `songLapse` 只该计"活着却没歌"的毫秒：死亡期间世界清掉自身状态、歌也交不出去，那一段不是策略失误。
+// 世界时钟与观测的 `atMs` 必须同步推进：观测读的是 `world.IsPlayerDead`，时钟差 1 秒就会把死亡窗记到错误的帧上。
 public class ObservabilityDeadFrameTests
 {
     private const long FirstCastMs = 1_000;

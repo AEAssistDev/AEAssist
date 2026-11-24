@@ -1,9 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个副本 × 一个指标的相对门槛行（`fights[].metrics[]`）：
-/// `r` 是参考侧均值（6 位）、`min` / `max` 取汇总、`ci95Low` / `ci95High` 是逐份值的 bootstrap 区间；
-/// `judge` 说明门该按指标比、按动作比还是不判（见 <see cref="BardThresholdsJudge"/>）。
+/// 一个副本 × 一个指标的相对门槛行（`fights[].metrics[]`）：`r` 是参考侧均值（6 位）、`min` / `max` 取汇总、`ci95Low` / `ci95High` 是逐份值的 bootstrap 区间；`judge` 说明按指标比、按动作比还是不判（见 <see cref="BardThresholdsJudge"/>）。
 /// `n = 0` / `n &lt; 10` / 掩码 / 不适用 / 只报时 `r` 与三个统计量全部 null——不写 0 冒充门槛。
 /// </summary>
 internal sealed class BardThresholdsMetric

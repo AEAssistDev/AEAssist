@@ -7,12 +7,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// `analyze death-loss` 的报告面：控制台摘要、`report.md`、`report.json`。
-///
-/// <para>
-/// 三个出口共用同一份 <see cref="DeathLossResult"/>，且都把两件事写在最显眼处：
-/// **这是损失归因，不是 regret**（对比的是两个分支的 `lossVsTwin` 组均值，不是 rollout 的
-/// 贪心期望与最优值之差），以及**建议只落到既有 gate 的位置、不改默认值**。
-/// </para>
+/// 三个出口共用同一份 <see cref="DeathLossResult"/>，都必须写明「这是损失归因，不是 regret」，且建议只落到既有 gate 的位置、不改默认值。
 /// </summary>
 internal static class DeathLossReport
 {
@@ -146,7 +141,7 @@ internal static class DeathLossReport
         return text.ToString();
     }
 
-    /// <summary>整份 JSON：口径字段 + 逐格 + 分组 + 全部条目 + top（键序固定，重复运行逐位相同）。</summary>
+    /// <summary>整份 JSON：口径字段 + 逐格 + 分组 + 全部条目 + top；键序固定，重复运行逐位相同。</summary>
     internal static string BuildJson(DeathLossResult result)
     {
         ArgumentNullException.ThrowIfNull(result);

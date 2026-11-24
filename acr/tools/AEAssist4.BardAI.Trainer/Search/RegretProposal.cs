@@ -5,13 +5,9 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// 一条 regret 证据：某个动作在多少个决策点上"事后看更赚"，因为它按动作归到可能的旋钮。
+/// 一条 regret 证据：某个动作在多少个决策点上「事后看更赚」，按动作归到可能的旋钮。
+/// `MaxDeltaPercent` 是百分点（写成 `0.28` 就是 0.28%），不是比例。
 /// </summary>
-/// <param name="Knob">这条证据指向的旋钮。</param>
-/// <param name="PositivePoints">事后更赚的决策点数（`Delta &gt; 0`）。</param>
-/// <param name="Tests">该旋钮相关的全部决策点数（含事后更亏的），用来读命中率。</param>
-/// <param name="MaxDeltaPercent">其中最大的一次相对增益，单位是**百分点**（报告里 `0.28` 就是 0.28%），不是比例。</param>
-/// <param name="Actions">贡献这条证据的动作名（kebab，去重升序）。</param>
 internal sealed record RegretHint(
     SearchKnob Knob,
     int PositivePoints,
@@ -29,11 +25,10 @@ internal sealed record RegretHint(
 }
 
 /// <summary>
-/// L1 提案器：把 `analyze deviation` 的逐点后悔值聚成"先试哪个旋钮"的顺序。
+/// 提案器：把 `analyze deviation` 的逐点后悔值聚成「先试哪个旋钮」的顺序。
 ///
-/// 它**只排顺序**：不否决任何旋钮、不给候选值、不参与接受判决。理由是同一条链上已经踩过两次——
-/// 逐点后悔值的上界不可加（`dot-refresh` 单点 +2.35% 与 `burst-gcd` 单点 +2.24% 同时采纳反而 −0.94%），
-/// 且"某个动作这一格更赚"并不等于"某个门槛该动多少"。所以它的输出只能当排队依据，
+/// 它只排顺序：不否决任何旋钮、不给候选值、不参与接受判决。逐点后悔值的上界不可加，
+/// 且「某个动作这一格更赚」并不等于「某个门槛该动多少」。所以它的输出只能当排队依据，
 /// 真结论仍由拟合集显著 + 确认集不劣 + 第三轴核对三关给。
 /// </summary>
 internal sealed class RegretProposal
@@ -79,7 +74,6 @@ internal sealed class RegretProposal
     public IReadOnlyList<SearchKnob> Priority { get; }
 
     /// <summary>读一份 `analyze deviation` 报告。</summary>
-    /// <param name="path">报告路径（相对仓库根解析）。</param>
     public static RegretProposal Load(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -92,8 +86,6 @@ internal sealed class RegretProposal
     }
 
     /// <summary>解析报告正文；判据只看 `Delta &gt; 0` 的逐点 Deviations。</summary>
-    /// <param name="root">报告根。</param>
-    /// <param name="origin">出错时写进消息的来源（路径或 `--regret`）。</param>
     public static RegretProposal Parse(JsonElement root, string origin)
     {
         if (root.ValueKind != JsonValueKind.Object)
@@ -188,8 +180,6 @@ internal sealed class RegretProposal
     }
 
     /// <summary>把空间里的旋钮按提案顺序重排；没被点到的保持声明顺序接在后面（稳定排序）。</summary>
-    /// <param name="ranges">空间声明的旋钮。</param>
-    /// <param name="priority">提案给的顺序；为空时原样返回。</param>
     public static IReadOnlyList<SearchKnobRange> Order(
         IReadOnlyList<SearchKnobRange> ranges,
         IReadOnlyList<SearchKnob>? priority)

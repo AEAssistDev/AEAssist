@@ -4,20 +4,9 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 在 `--out` 数据根下找"这条参考 parse 的那份 v2 缓存"。
-///
-/// 目录名不可信：`v2-101-a&lt;actor&gt;` 里的 actor 只是下载参数，同一份报告同一场可能有多份缓存，
-/// 其中有的诗人 actor 是错的（0 条 cast）。实测 `v2-101-a2/nNGd68rLvMRhJTHq/f1` 的 `meta.bardActorId = 2`
-/// 而这条 parse 的 573 条 cast 在 `v2-101-a10/nNGd68rLvMRhJTHq/f1`；`CgA7H8vnjzahWdPQ|10` 更极端：
-/// 五份缓存的诗人是空号，只有 a947 那份对。所以定位器分三步：
-///  1. 递归枚举数据根下所有 `<reportCode>/f&lt;fightId&gt;` 目录（不限层数），用 `meta.json` 对
-///   code + fight 过滤；
-///  2. 序列身份校验：把该候选里 `meta.bardActorId` 的 `cast` 建成
-///   <c>(floor((timestamp − startTime)/100), ability.guid)</c> 集合，数参考序列里 gcd/ogcd 行命中多少；
-///   命中率 ≥ <see cref="IdentityHitRateThreshold"/> 才算"这份缓存就是这条 parse"；
-///  3. 多个候选都过时按命中率降序、相对路径升序取第一个，并把用了哪份、命中率写进读数。
-///
-/// 三条跳过原因分开写（合并成一个数字就等于静默少算）：没有缓存 / 缓存里诗人没有 cast / 缓存对不上。
+/// 在 `--out` 数据根下找"这条参考 parse 的那份 v2 缓存"。目录名不可信：`v2-101-a&lt;actor&gt;` 的 actor 只是下载参数，同一报告同一场可能有多份缓存、有的诗人 actor 是错的（0 条 cast），所以按三步定位：
+/// 枚举数据根下所有 `<reportCode>/f&lt;fightId&gt;` 目录并用 `meta.json` 过滤；再对每个候选诗人 actor 做序列身份校验（`(100 ms 桶, ability.guid)` 命中率 ≥ <see cref="IdentityHitRateThreshold"/>）；多个候选都过时按命中率降序、相对路径升序取第一个，并记录用了哪份与命中率。
+/// 三条跳过原因分开写（合并成一个数字等于静默少算）：没有缓存 / 缓存里诗人没有 cast / 缓存对不上。
 /// </summary>
 internal static class BardReferenceKpiDatasetLocator
 {
@@ -48,8 +37,7 @@ internal static class BardReferenceKpiDatasetLocator
     internal const string NoIdentityMatchReason = "no cached v2 dataset matches the reference sequence";
 
     /// <summary>
-    /// 找这条 parse 的缓存。找不到时返回 null 并给出 <paramref name="skipReason"/>（不会抛出——
-    /// 缺数据是常态，命令要如实逐条报出来）。
+    /// 找这条 parse 的缓存。找不到时返回 null 并给出 <paramref name="skipReason"/>（不抛出——缺数据是常态，命令要如实逐条报出来）。
     /// </summary>
     /// <param name="dataRoot">数据根（`--out`，已解析成绝对路径）。</param>
     /// <param name="sequence">榜上的那一行。</param>
@@ -86,9 +74,7 @@ internal static class BardReferenceKpiDatasetLocator
             if (dataset is null)
                 continue;
 
-            // 诗人 actor 不止 meta 一个候选：同一份报告里可能有两个诗人，`meta.bardActorId` 选错时
-            // 另一个才是这条 parse（`reference` rank 18 的 meta 报 9，真正在打的是 actors 里的 241）。
-            // 每个候选各做一次序列身份校验，取命中率最高的那个。
+            // 诗人 actor 不止 meta 一个候选：同一报告里可能有两个诗人，meta 选错时另一个才是这条 parse。每个候选各做一次身份校验，取命中率最高的。
             var actorCandidates = BardActorCandidates(dataset);
             for (var actorIndex = 0; actorIndex < actorCandidates.Count; actorIndex++)
             {

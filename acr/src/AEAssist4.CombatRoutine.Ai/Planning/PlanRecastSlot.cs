@@ -2,12 +2,7 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
 /// 复唱组/充能的一个槽位：层数、单次时长、已过去多少、下一层何时恢复。
-///
-/// <para>
-/// 契约的"每个复唱组/充能（层数、单次、剩余、下一层）"就是这四个数，外加"组是谁"。
-/// 组键当前用 **动作 id**（一个动作一组）；接真实复唱组时把 <see cref="GroupKey"/>
-/// 换成复唱组下标即可，字段语义不变。
-/// </para>
+/// 组键当前用动作 id（一个动作一组）；接真实复唱组时把 <see cref="GroupKey"/> 换成复唱组下标即可，字段语义不变。
 /// </summary>
 public struct PlanRecastSlot
 {
@@ -41,33 +36,20 @@ public struct PlanRecastSlot
             ? 0
             : PlannerClock.Remaining(NextChargeAtMs, nowMs);
 
-    /// <summary>
-    /// 用掉一层：扣层数，并从此刻起算下一层。
-    ///
-    /// <para>
-    /// **扣完不满层就要记下一层的时刻，单充能技能也一样。** 只在 <c>MaxCharges &gt; 1</c> 时记是错的：
-    /// 于是所有单充能的 oGCD（补毒、猛者、光明神…）扣完就永远停在 0 层、<c>NextChargeAtMs</c> 还是未知——
-    /// 它们在推演里**再也用不了第二次**。症状与"机制算错"同级：没有任何断言会红，
-    /// 只是搜索域少掉一大半。
-    /// </para>
-    /// </summary>
+    /// <summary>用掉一层：扣层数，并从此刻起算下一层（按这一组自己的单次时长）。</summary>
     public void ConsumeCharge(long nowMs) => ConsumeCharge(nowMs, PerChargeMs);
 
     /// <summary>
-    /// 用掉一层，并把这一发的**单次复唱**改成 <paramref name="perChargeMs"/>（动作速度会变）。
+    /// 用掉一层，并把这一发的单次复唱改成 <paramref name="perChargeMs"/>（动作速度会变）。
+    /// 这是"动作速度"唯一的落点：只把速度写进 <c>GcdDurationMs</c> 不够，真正决定"下一发什么时候能按"的是
+    /// 本槽位的层数与 <see cref="NextChargeAtMs"/>，速度会被复唱门禁原样盖掉。
     ///
     /// <para>
-    /// <b>这是"动作速度"唯一的落点。</b> 只把速度写进 <c>GcdDurationMs</c> 是不够的：
-    /// 真正决定"下一发什么时候能按"的是本槽位的层数与 <see cref="NextChargeAtMs"/>，
-    /// 于是速度算完之后会被复唱门禁原样盖掉——军神 4 层诗心时 <c>GcdDurationMs</c> 报 2 100，
-    /// 而第二发 GCD 实际要等 2 500，世界那边 2 100 就能按。
-    /// </para>
-    /// <para>
-    /// 算法与 <c>SimulatedCombatWorld.Recast.cs</c> 的 <c>UseRecastCharge</c> 逐条一致：
-    /// 先由 <c>(Charges, NextChargeAtMs)</c> 反推"这一条已经攒了多少"，把已过去量按**新的总时长**
-    /// 夹住，再扣掉新的一次复唱，最后重新派生层数与下一层时刻。夹这一步不能省：
-    /// 条已经攒满时已过去量停在旧总时长上，直接减新的一次复唱会留下
-    /// <c>旧Total − 新PerCharge</c> 的假进度，下一发因此提前（2500 → 2100 的切换处会冒出 1900 ms 的间隔）。
+    /// 扣完不满层就要记下一层的时刻，单充能技能也一样——只在 <c>MaxCharges &gt; 1</c> 时记会让所有单充能 oGCD
+    /// 扣完永远停在 0 层，推演里再也用不了第二次，而且没有任何断言会红。
+    /// 算法与 <c>SimulatedCombatWorld.Recast.cs</c> 的 <c>UseRecastCharge</c> 逐条一致：先由
+    /// <c>(Charges, NextChargeAtMs)</c> 反推已攒了多少，把已过去量按新的总时长夹住，再扣掉新的一次复唱。
+    /// 夹这一步不能省：条已攒满时已过去量停在旧总时长上，直接减新的复唱会留下假进度，下一发因此提前。
     /// </para>
     /// </summary>
     public void ConsumeCharge(long nowMs, long perChargeMs)
@@ -122,12 +104,8 @@ public struct PlanRecastSlot
 
     /// <summary>
     /// 把"下一层恢复"的时刻提前（贤者歌的诗心把碎心箭那一组减 7.5 秒就是这条）。
-    ///
-    /// <para>
-    /// 提前到**已经过去**时立刻补层，并且一次只补一层、余量留给下一次：
-    /// 世界侧那本账是"已过去量 += 提前量"，层数从已过去量派生，所以提前量跨过两个充能间隔就该补两层。
-    /// 这里按同样口径循环，跨几层补几层。
-    /// </para>
+    /// 提前到已经过去时立刻补层，并且跨几个充能间隔就补几层——世界侧那本账是"已过去量 += 提前量"、
+    /// 层数由已过去量派生，这里按同一口径循环。
     /// </summary>
     public void AdvanceNextCharge(long byMs, long nowMs)
     {

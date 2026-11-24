@@ -5,40 +5,34 @@ using AEAssist.ACR.BardAI.Bard;
 namespace AEAssist.ACR.BardAI.Runtime;
 
 /// <summary>
-/// 复活后的**歌复唱网格**：从复唱已就绪的歌里挑第一首，判据是"让放浪神落在团辅窗网格上"。
-///
-/// <para>
-/// 为什么单独成类、且只吃三个 <see cref="BardActionView"/> 而不吃整个观测：这条判据是纯算术
-/// （就绪时刻 × 歌段长度 × 网格），与帧、世界、策略都无关。把它与状态机分开，判据就能被直接
-/// 摆上数字验证（"三首都在复唱"、"只有军神合法"这些格子不必真打一场才能构造）。
-/// </para>
-///
-/// <para>
+/// 复活后的歌复唱网格：从复唱已就绪的歌里挑第一首，判据是「让放浪神落在团辅窗网格上」。
+/// 纯算术（就绪时刻 × 歌段长度 × 网格），与帧、世界、策略无关，只吃三个 <see cref="BardActionView"/>，
+/// 于是各种格子（三首都在复唱、只有军神合法）不必真打一场就能构造。
+/// </summary>
+/// <remarks>
 /// 三件事在这里定义清楚：
 /// <list type="bullet">
 /// <item><description>`legal` = 复唱剩余 ≤ 0 的歌；</description></item>
 /// <item><description>`wmTarget` = 最近一个团辅窗头起、每 120 秒一格，取第一个不早于
 /// `max(复活时刻, WM 就绪时刻)` 的点；</description></item>
 /// <item><description>`wmAt(s)` = 从 s 起唱、按固定复唱循环走到 WM 的时刻（WM 自己的时长不算：它一开唱
-/// 就算"落地"），再与 `wmTarget` 比大小选歌。</description></item>
+/// 就算「落地」），再与 `wmTarget` 比大小选歌。</description></item>
 /// </list>
-/// </para>
-/// </summary>
+/// </remarks>
 public static class BardRecoverySongGrid
 {
-    // 复唱剩余最多按 1000 秒读（远超 120 秒恢复预算），挡住"动作不可用"的 long.MaxValue 在
+    // 复唱剩余最多按 1000 秒读（远超 120 秒恢复预算），挡住「动作不可用」的 long.MaxValue 在
     // 浮点→整数转换时溢出成负数。
     private const long ReadyHorizonMs = 1_000_000;
 
-    // 复活时正在唱的那首还剩这么多，就维持不换：一个 GCD 槽。少于一个 GCD 时"维持"与"改选"
+    // 复活时正在唱的那首还剩这么多就维持不换：一个 GCD 槽。少于一个 GCD 时「维持」与「改选」
     // 在节奏上是同一件事，强行维持只会把换歌挤到半个槽上。
     private const long KeepSongMinRemainingMs = BardRecoverySongPlan.AlignToleranceMs;
 
-    // 第一首最多推迟这么久（半个恢复预算）：超过它，恢复本身就会因为这一段等待而超预算。
+    // 第一首最多推迟这么久（半个恢复预算）：再长就不是「挪接缝」，而是把恢复本身拖出预算。
     private const long MaxStartDelayMs = 60_000;
 
-    // 歌的固定循环顺序（= `BardSongCycle.Next` 的顺序）。并列时取更靠前者，于是
-    // "能直接唱 WM"永远优先。
+    // 歌的固定循环顺序（= `BardSongCycle.Next` 的顺序）。并列时取更靠前者，于是「能直接唱 WM」永远优先。
     private static readonly BardSong[] SongOrder =
     [
         BardSong.WanderersMinuet,
@@ -47,16 +41,10 @@ public static class BardRecoverySongGrid
     ];
 
     /// <summary>
-    /// 解这一次复活该怎么摆歌。
+    /// 解这一次复活该怎么摆歌。<paramref name="nowMs"/> 是复活时刻（观测层的 `NowMs` 时钟），
+    /// <paramref name="nextPartyBuffMs"/> 是还有多久进下一个团辅窗（窗口内为 0）。
+    /// 返回摆位读数；合法集为空时 <see cref="BardRecoverySongPlan.NoLegalSong"/> 为真。
     /// </summary>
-    /// <param name="nowMs">复活时刻（毫秒，观测层的 `NowMs` 时钟）。</param>
-    /// <param name="nextPartyBuffMs">还有多久进下一个团辅窗（窗口内为 0）。</param>
-    /// <param name="wanderers">放浪神的当帧视图。</param>
-    /// <param name="mages">贤者的当帧视图。</param>
-    /// <param name="armys">军神的当帧视图。</param>
-    /// <param name="currentSong">复活当帧正在唱的歌（没有歌 = <see cref="BardSong.None"/>）。</param>
-    /// <param name="currentSongRemainingMs">正在唱的那首还剩多久（毫秒）。</param>
-    /// <returns>摆位读数；合法集为空时 <see cref="BardRecoverySongPlan.NoLegalSong"/> 为真。</returns>
     public static BardRecoverySongPlan Solve(
         long nowMs,
         long nextPartyBuffMs,
@@ -83,9 +71,8 @@ public static class BardRecoverySongGrid
                 legal[legalCount++] = SongOrder[index];
         }
 
-        // 已在唱、且还剩至少一个 GCD：维持这首，不改选也不切。
-        // 歌单的语义只是"这首唱完之后唱哪首"，改选会把正在响的那首提前掐掉，
-        // 它的复唱因此整推一轮（`death-song` 的 21 秒空档正是这么来的）。
+        // 已在唱、且还剩至少一个 GCD：维持这首。歌单的语义只是「这首唱完之后唱哪首」，改选会把正在响的
+        // 那首提前掐掉，它的复唱因此整推一轮。
         if (currentSong != BardSong.None && currentSongRemainingMs >= KeepSongMinRemainingMs)
         {
             return new BardRecoverySongPlan(currentSong, wmTargetMs, 0, legalCount, false, null)
@@ -116,7 +103,7 @@ public static class BardRecoverySongGrid
 
         if (Math.Abs(bestErrorMs) > BardRecoverySongPlan.AlignToleranceMs)
         {
-            // 一首也对不齐（全都差 1 GCD 以上）：退化成"wmAt ≤ wmTarget 里最大的那个"，
+            // 一首也对不齐（全都差 1 GCD 以上）：退化成「wmAt ≤ wmTarget 里最大的那个」，
             // 宁可这一窗空着，也不让 WM 漂到窗后头（漂过去不只是空窗，还会把下一轮复唱一起带偏）。
             var fallbackSong = BardSong.None;
             var fallbackWmAtMs = long.MinValue;
@@ -134,16 +121,15 @@ public static class BardRecoverySongGrid
                 bestSong = fallbackSong;
         }
 
-        // 被迫空档 = 第一首唱完到**下一首**能唱之间必须干等的那一段（第一首之后再往后走的是
-        // 正常复唱循环，中间的接缝不算"恢复造成的空档"）。第一首选 WM 时通常直接是 0。
+        // 被迫空档 = 第一首唱完到**下一首**能唱之间必须干等的那一段（再往后走的是正常复唱循环，
+        // 中间的接缝不算「恢复造成的空档」）。第一首选 WM 时通常直接是 0。
         var firstEndsAtMs = nowMs + BardSongCycle.CutDurationMs(bestSong, cycleMs);
         var nextReadyAtMs = nowMs + ReadyInMs(views, BardSongCycle.Next(bestSong));
         var gapMs = Math.Max(0, nextReadyAtMs - firstEndsAtMs);
 
-        // 第一首的**自然时长**撑不到下一首就绪时，这一段等待是白等：这一首的效果会在下一首开口
-        // 之前掉光。把起唱推迟到"自然结束正好接上下一首"，同一段等待就挪到第一首开口之前
-        //（那段本来就没有歌可唱），之后的接缝无缝。覆盖总秒数不变，变的是盖在哪 45 秒上。
-        // 推迟量封顶 `MaxStartDelayMs`：再长就不是"挪接缝"，而是把恢复本身拖出预算。
+        // 自然时长撑不到下一首就绪时，那一段等待是白等（这一首的效果会在下一首开口之前掉光）。
+        // 把起唱推迟到「自然结束正好接上下一首」，同一段等待就挪到第一首开口之前，之后的接缝无缝；
+        // 覆盖总秒数不变，变的是盖在哪 45 秒上。
         var startDelayMs = gapMs > 0 ? nextReadyAtMs - (nowMs + BardSongCycle.SongDurationMs) : 0;
         if (startDelayMs < 0 || startDelayMs > MaxStartDelayMs)
             startDelayMs = 0;
@@ -155,8 +141,8 @@ public static class BardRecoverySongGrid
     }
 
     // 网格希望 WM 落地的时刻：最近一个团辅窗头起、每 120 秒一格，取第一个不早于
-    // `max(复活时刻, WM 就绪时刻)` 的点。`nextPartyBuffMs` 是"还有多久进窗口"（窗口内为 0），
-    // 所以最近窗头 = now + next；窗口内复活时它退化成 now 本身，读作"当帧就在网格点上"。
+    // `max(复活时刻, WM 就绪时刻)` 的点。`nextPartyBuffMs` 是「还有多久进窗口」（窗口内为 0），
+    // 所以最近窗头 = now + next；窗口内复活时它退化成 now 本身，读作「当帧就在网格点上」。
     private static long WmTargetMs(long nowMs, long wmReadyAtMs, long nextPartyBuffMs, long cycleMs)
     {
         var windowHeadMs = nowMs + Math.Max(0, nextPartyBuffMs);

@@ -8,7 +8,6 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// `analyze priority-facts`：打印并落盘「纯事实动作效果账」。
 ///
 /// <para>
-/// 用法：<c>analyze priority-facts [--out=artifacts/analysis/priority-facts.md]</c>。
 /// 只读：不跑世界、不改策略数据。退出码：参数错误 / facts 缺行 / 写文件失败 → 2。
 /// </para>
 /// </summary>

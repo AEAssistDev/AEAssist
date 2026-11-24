@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Policy;
+using AEAssist.ACR.BardAI.Policy;
 
 using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.BardAI.Trainer.Search;
@@ -7,10 +7,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// 联赛快照的读写纪律。
-//
-// 钉四件事：同一份快照写两次只留一份、且字节相同；读回来能还原装配与读数；
-// 同一指纹配不同内容必须报错（不能悄悄覆盖成另一个自己）；坏文件必须报错而不是被跳过。
+// 联赛快照的读写纪律：同一份快照写两次只留一份且字节相同、读回来能还原装配与读数、
+// 同一指纹配不同内容报错、坏文件报错而不是被跳过、缺失目录是空联赛。
 public sealed class LeagueStoreTests
 {
     private const string GeneratedOn = "2026-11-20";

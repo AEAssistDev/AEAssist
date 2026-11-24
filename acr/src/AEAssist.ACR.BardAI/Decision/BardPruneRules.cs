@@ -6,24 +6,11 @@ using AEAssist.ACR.BardAI.Valuation;
 
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>
-/// **启发式裁剪的裁定**：把"本帧不该考虑的那几件合法动作"算出来，登记进裁剪 ledger。
-///
-/// <para>
-/// 这里只有裁定，没有名单：恢复期锁哪三件由 <see cref="BardRecoveryController.CollectHeldBurstSwitches"/>
-/// 回答，排班覆盖时剔哪些换歌、暂缓哪一件绝峰箭、窗头未交齐前扣住哪些动作分别由
-/// <see cref="BardScheduler.CollectBlockedSongSwitches"/>、<see cref="BardScheduler.CollectHeldApex"/>、
-/// <see cref="BardScheduler.CollectHeldBurstHead"/> 回答
-/// ——都是改造前那条手写过滤的**同一个实现**，
-/// 本类只是把它搬到决策面的统一入口上，
-/// 于是"裁剪"这件事有唯一位置，也才可能在 <see cref="BardConstraintProfile"/> 里被整体关掉。
-/// </para>
-/// <para>
-/// 裁剪与硬过滤的界线是**能不能被反驳**：这些暂缓项与换歌动作机制上完全合法、也确实打得出去，
-/// 只是"现在不该轮到它"。所以它们进ledger（角色的 <see cref="BardConstraintRole.HeuristicPrune"/> 档），
-/// 不进合法性——关掉这一档得到的必须是纯合法集，而不是"多出几张打不出去的动作"。
-/// </para>
-/// </summary>
+/// <summary>启发式裁剪的裁定：把「本帧还不该考虑的那几件合法动作」算出来，登记进裁剪 ledger。</summary>
+/// <para>这里只有裁定，没有名单：恢复期锁哪三件由 <see cref="BardRecoveryController.CollectHeldBurstSwitches"/> 回答，
+/// 换歌、暂缓绝峰箭、窗头未交齐前扣住哪些动作分别由 <see cref="BardScheduler"/> 的三个 Collect 回答。</para>
+/// <para>裁剪与硬过滤的界线是能不能被反驳：这些暂缓项机制上完全合法、也确实打得出去，只是「现在不该轮到它」。
+/// 所以它们进 ledger（<see cref="BardConstraintRole.HeuristicPrune"/> 档），关掉这一档得到的必须是纯合法集。</para>
 public static class BardPruneRules
 {
     /// <summary>算出本帧的裁剪项，填进ledger（先清空），返回登记条数。</summary>
@@ -80,11 +67,9 @@ public static class BardPruneRules
         return written;
     }
 
-    // 登记一族裁剪；**安全层要的那一发不登记**。
-    //
-    // 裁剪是"这一帧还不该轮到它"的启发式判断，安全层是"这一帧再不续就断了"的硬事实：
-    // 两者对同一发动作给出相反结论时，后者赢。否则那一发会被候选门剔出域，
-    // 而安全层的改判又只在域里找它——找不到就静默退回收益排序，DoT 断掉却没有任何读数。
+    // 登记一族裁剪；安全层要的那一发不登记。
+    // 裁剪是「这一帧还不该轮到它」的启发式判断，安全层是「这一帧再不续就断了」的硬事实：两者对同一发给出相反结论时后者赢。
+    // 否则那一发会被候选门剔出域，而安全层的改判只在域里找它——找不到就静默退回收益排序，DoT 断掉却没有任何读数。
     private static int Note(
         ReadOnlySpan<BardAction> actions,
         BardConstraintTag tag,

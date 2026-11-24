@@ -3,15 +3,9 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
-/// 一次配对重放里的原则账：六条指标与 KPI 同名同向，但读的是**同一次世界重放**的账，
-/// 不是 `eval kpi` 的合成场景报告（那条跑道的计时装配钉死在出厂值，无法给候选换排班）。
-///
-/// <para>
-/// 口径对齐：`control-violations` / `burst-overlap-gcds` / `burst-window-actions` 直接取
-/// <see cref="ScenarioReplicaReading"/> 的同名读数（同一份 monitor 与窗口回放）；`resource-waste`
-/// 与 `wasted-burst-ms` 走宿主的决策日志（每发提交时刻的灵魂之声 / 诗心与动作 id）；
-/// `dot-clip-per-min` 走世界状态时间轴的 DoT 刷新事件（刷新前还剩多少被裁掉）。
-/// </para>
+/// 一次配对重放里的原则账：六条指标与 KPI 同名同向，但读的是同一次世界重放的账，不是 `eval kpi` 的合成场景报告。
+/// `control-violations` / `burst-overlap-gcds` / `burst-window-actions` 直接取 <see cref="ScenarioReplicaReading"/> 的同名读数；
+/// `resource-waste` 与 `wasted-burst-ms` 走宿主的决策日志，`dot-clip-per-min` 走世界状态时间轴的 DoT 刷新事件。
 /// </summary>
 public readonly record struct PrincipleReading(
     // 绝峰箭时灵魂之声 < 80、完美音调时诗心 < 2、纷乱箭的 proc 没被三种武器技能之一吃掉，三项之和。

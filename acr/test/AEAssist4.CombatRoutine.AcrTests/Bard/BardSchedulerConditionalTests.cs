@@ -8,11 +8,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 窗头条件化：排班项的备用槽位与备用门槛只在"窗头当拍织不进去"时生效。
-///
-/// <para>
-/// 两个方向都要钉住：给了备用值而窗头不可织入时必须用备用值；窗头可织入时**不许**用它，
+/// 两个方向都要钉住：给了备用值而窗头不可织入时必须用备用值；窗头可织入时不许用它，
 /// 否则条件化就退化成"换了一套固定参数"。没给备用值（null）时行为与条件化之前逐位相同。
-/// </para>
 /// </summary>
 public class BardSchedulerConditionalTests
 {

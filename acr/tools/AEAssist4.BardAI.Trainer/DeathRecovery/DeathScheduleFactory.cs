@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -7,14 +7,9 @@ namespace AEAssist4.BardAI.Trainer;
 /// 死亡恢复矩阵的时间轴构造：在一条 boss 轴上钉一段 <see cref="FightWindow.PlayerDead"/>，
 /// 并给出同 boss / 同目标数 / 同时长的无死亡基线。
 ///
-/// 规则（与 `FightSchedules.Normalize` 同一套口径）：
-/// * 死亡窗 `[t, t + deathMs)` 优先：与已有窗口重叠时，把已有窗口裁成左右两段；
-/// * 裁出来的残段短于 <see cref="MinimumSegmentMs"/> 就丢掉（构造器不允许重叠，残段也没有观测价值）；
-/// * 未被死亡覆盖的段原样保留（包括一开头就短于 1.5 秒的声明段）；
-/// * `TimelineSchedule` 的 `dotBlacklist` / `burstWindows` 原样带过去；目标数按矩阵切换。
-///
-/// 基线 = 只去掉死亡段（不裁任何原有窗口）。这不是"重跑一份干净轴"，而是"同一条轴、
-/// 同一条推演时长、同一个观察窗，只少了死亡那几秒"——两场的 30 秒窗差分才是同口径。
+/// 规则（与 `FightSchedules.Normalize` 同一套口径）：死亡窗优先，重叠的原有窗口裁成左右两段；
+/// 残段短于 <see cref="MinimumSegmentMs"/> 就丢掉；未被覆盖的段原样保留；
+/// `TimelineSchedule` 的 `dotBlacklist` / `burstWindows` 原样带过去，目标数按矩阵切换。
 /// </summary>
 internal static class DeathScheduleFactory
 {
@@ -31,8 +26,7 @@ internal static class DeathScheduleFactory
     internal const int MinimumSegmentMs = 1_500;
 
     /// <summary>
-    /// boss 轴声明的总长；0 = 未声明，退回 `FightSchedules.DurationFor` 的推算
-    /// （boss 数据文件都显式声明了总长，这条只兜底合成轴）。
+    /// boss 轴声明的总长；0 = 未声明，退回 `FightSchedules.DurationFor` 的推算（只兜底合成轴）。
     /// </summary>
     internal static long TotalLengthMs(FightSchedule schedule)
     {
@@ -41,8 +35,7 @@ internal static class DeathScheduleFactory
     }
 
     /// <summary>
-    /// 这一格要跑多长：`min(总长, t + deathMs + 120s + 5s)`。少于 120 秒恢复预算的格在矩阵里
-    /// 直接跳过（总长不够，不能证明"120 秒内恢复"）。
+    /// 这一格要跑多长：`min(总长, t + deathMs + 120s + 5s)`。少于 120 秒恢复预算的格在矩阵里直接跳过。
     /// </summary>
     internal static int EpisodeDurationMs(FightSchedule schedule, long deathAtMs, int deathMs)
     {
@@ -120,11 +113,8 @@ internal static class DeathScheduleFactory
     }
 
     /// <summary>
-    /// 目标表：1 目标沿用 boss 轴自己的声明（shipped 轴目前是空表 = 单目标 + 全局窗口）；
-    /// 2 目标换成两个对称的 `focus`（id a/b，dataId 1/2，spawn 0，despawn null，targetable 空 = 全程可选中）。
-    ///
-    /// 用 `dataId 1` 是为了绑上训练跑道里那颗木桩（`TrainingWorld` 的 hostile 单位 dataId = 1）：
-    /// 它的位置/血量/名字都沿用，第二个目标由世界新建——两个目标是同一个世界里的两份真实实体。
+    /// 目标表：1 目标沿用 boss 轴自己的声明；2 目标换成两个对称的 `focus`（id a/b，dataId 1/2，全程可选中）。
+    /// `dataId 1` 绑训练跑道里那颗木桩（`TrainingWorld` 的 hostile 单位 dataId = 1），第二个目标由世界新建。
     /// </summary>
     private static IReadOnlyList<TimelineTarget> BuildTargets(
         IReadOnlyList<TimelineTarget> source, int targetCount) => targetCount switch

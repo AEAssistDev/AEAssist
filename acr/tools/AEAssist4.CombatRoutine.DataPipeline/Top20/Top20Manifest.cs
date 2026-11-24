@@ -1,9 +1,8 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Top20;
 
 /// <summary>
-/// `brd-top20-manifest` v1 的根：一份离线冻结清单。它记录「哪些 parse 被纳入、每个值来自哪、哪些值不知道、
-/// 哪些候选被排除、report/player 怎么聚类、dev 内怎么切分、各道门禁的判定」。它是审计产物，
-/// 不是训练输入——训练读数必须能指回这里的 `parseId` 与 `environmentHash`。
+/// `brd-top20-manifest` v1 的根：一份离线冻结清单，记录纳入哪些 parse、每个值来自哪、哪些被排除、怎么聚类与切分、各道门禁的判定。
+/// 审计产物：训练读数必须能指回这里的 `parseId` 与 `environmentHash`。
 /// </summary>
 public sealed record Top20Manifest(
     string Schema,
@@ -97,7 +96,7 @@ public sealed record Top20SplitSection(
     IReadOnlyList<Top20SplitCoverage> CoverageBySet,
     IReadOnlyList<string> Leakage);
 
-/// <summary>一个 report 的切分结果：桶号与 split，可逐条复核。</summary>
+/// <summary>一份 report 的切分结果。</summary>
 public sealed record Top20SplitAssignment(string Report, int Bucket, string Split);
 
 /// <summary>一个 split 的行数。</summary>
@@ -127,10 +126,8 @@ public sealed record Top20Boundary(
 /// <summary>门禁状态的四个取值。只有 PASS 能当通过；UNTESTED 表示证据缺失，NOT-APPLICABLE 只能来自冻结的适用性规则。</summary>
 public static class Top20GateStatus
 {
-    /// <summary>声明的检查通过。</summary>
     public const string Pass = "PASS";
 
-    /// <summary>声明的检查失败。</summary>
     public const string Fail = "FAIL";
 
     /// <summary>检查可定义但证据或阈值缺失，不能当通过。</summary>
@@ -143,13 +140,11 @@ public static class Top20GateStatus
 /// <summary>knownness 的取值：已知、仅按声明已知、部分已知、未知。未知一律不填数值。</summary>
 public static class Top20Knownness
 {
-    /// <summary>缓存/事件里直接读到。</summary>
     public const string Known = "known";
 
     /// <summary>只由 schedule / 参考集声明，未在原始缓存中复核。</summary>
     public const string Declared = "declared";
 
-    /// <summary>只有一部分证据。</summary>
     public const string Partial = "partial";
 
     /// <summary>没有证据；必须带 reason，且不得携带数值。</summary>

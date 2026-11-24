@@ -32,11 +32,8 @@ public class DeathRecoveryPolicyTests
     [Theory]
     [InlineData(10_000, 20_000, BardBurstPhase.BurstJustOpened)]
     [InlineData(60_000, 70_000, BardBurstPhase.BurstPassed)]
-    // 这三档钉的是"死前那一帧的相位判定"。
-    // 四件爆发开关由 owner 每帧自算，落点是 3 200 / 8 200 / 10 700 / 13 200 ms
-    // 往后每 120 秒一轮：120 秒那一格是 `BurstNotYet`，125 秒起变成 `BurstJustOpened`。
-    // 取 120 000，两侧各 5 秒都不在窗口里，所以它钉的是"这个相位存在"，
-    // 不是"这一毫秒碰巧还在里面"。
+    // 这三档钉的是"死前那一帧的相位判定"。四件爆发开关由 owner 每帧自算，落点 3 200 / 8 200 / 10 700 / 13 200 ms，
+    // 每 120 秒一轮：120 秒那一格是 `BurstNotYet`，125 秒起变成 `BurstJustOpened`；取 120 000，两侧各 5 秒都不在窗口里。
     //
     // 判据是死前帧判相位、快照取活着那一帧；改判据要连夹具时间点一起看。
     [InlineData(120_000, 130_000, BardBurstPhase.BurstNotYet)]
@@ -49,9 +46,8 @@ public class DeathRecoveryPolicyTests
         Assert.True(result.GcdSubmissions > 0, "这一场根本没在打，相位没有意义");
         Assert.Equal(1, policy.DeathCount);
         Assert.Equal(1, policy.ResurrectionCount);
-        // 死亡边沿按帧观测：世界 100ms 一步、发布器在玩家状态换代时还会跳帧，所以窗口起点之后的
-        // 0~几帧都可能被记成边沿。这里钉的是"窗口一开就判死、复活也在窗口结尾附近"，不是逐毫秒相等
-        // ——别指望逐毫秒相等：起手不同会让 125 秒那一格落成 125 300（同样的死前相位、同样的复活时长）。
+        // 死亡边沿按帧观测（世界 100ms 一步、发布器还会跳帧），所以钉的是"窗口一开就判死、复活在窗口结尾附近"，
+        // 不是逐毫秒相等：起手不同会让 125 秒那一格落成 125 300（同样的死前相位、同样的复活时长）。
         Assert.InRange(policy.DeathAtMs, deathStartMs, deathStartMs + DeathEdgeToleranceMs);
         Assert.InRange(policy.ResurrectedAtMs,
             deathStartMs + DeathDurationMs, deathStartMs + DeathDurationMs + DeathEdgeToleranceMs);
@@ -64,10 +60,7 @@ public class DeathRecoveryPolicyTests
     [Fact]
     public void NoActionIsSubmittedWhileDead()
     {
-        // 复活在 18 000，跑到 26 000 才有 8 秒跑道。
-        //
-        // 下面那条 `PostResurrectionGcds > 0` 要的是"复活之后马上回到循环"，那需要
-        // 至少一格 GCD 的时间：owner 要先重算方案再交，2 秒不够不放出一发。
+        // 复活在 18 000，跑到 26 000 才有 8 秒跑道：`PostResurrectionGcds > 0` 需要 owner 先重算方案再交，2 秒不够放出一发。
         var policy = BardPolicy.Create();
         var result = Run(policy, deathStartMs: 10_000, durationMs: 26_000);
 
@@ -148,5 +141,3 @@ public class DeathRecoveryPolicyTests
             new EpisodeScenario("death-policy"));
     }
 }
-
-

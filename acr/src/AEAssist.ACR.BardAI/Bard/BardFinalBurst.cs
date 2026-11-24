@@ -2,10 +2,8 @@ using AEAssist.ACR.BardAI.Runtime;
 
 namespace AEAssist.ACR.BardAI.Bard;
 
-/// <summary>
-/// **终局爆发**：主目标预计剩余寿命 ≤ <see cref="WindowMs"/> 时开闸，攒着的资源尽快花掉。
-/// 读不到寿命时退回按队伍人数缩放的血量阈值；`finalEncounter` 为 false 时一律不进。
-/// </summary>
+/// <summary>终局爆发：主目标预计剩余寿命 ≤ <see cref="WindowMs"/> 时开闸，攒着的资源尽快花掉。</summary>
+/// <para>读不到寿命时退回按队伍人数缩放的血量阈值；<c>finalEncounter</c> 为 false（明确还有后续首领战）时一律不进。</para>
 public static class BardFinalBurst
 {
     /// <summary>终局爆发的窗口：主目标预计 7 秒内死亡就开闸，这是急救而不是提前规划。</summary>

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -113,4 +113,3 @@ public sealed class LeadTimeAnalyzerTests
     private static EpisodeTrace[] Submissions(params (long AtMs, uint ActionId)[] entries) =>
         entries.Select(entry => new EpisodeTrace(entry.AtMs, entry.ActionId, true)).ToArray();
 }
-

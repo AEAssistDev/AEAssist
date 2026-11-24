@@ -9,20 +9,10 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 只在本命令里用的 receding-horizon 策略：每个决策点拿**当帧真实投影状态**重解，不查固定的计划表。
-///
-/// <para>
-/// 做法：把当帧量谱与状态剩余搬进 <see cref="PriorityModel"/>（<see cref="PriorityModel.Restore"/>），
-/// 对当帧每个候选动作各走一遍前向 rollout（默认 8 个 GCD，可用 <c>--horizon=</c> 调），
-/// 取模型期望伤害最大的那个；前向里只允许模型已建模的机制（proc 脚本、复唱组、DoT、buff、队伍窗），
-/// 且只能从当前状态出发。
-/// </para>
-/// <para>
-/// **两条车道**（<c>--rollout-lanes=</c>）：
-/// <see cref="PriorityRolloutLanes.Gcd"/>（默认）只重解 GCD，oGCD 车道直接退回宿主贪心；
-/// <see cref="PriorityRolloutLanes.GcdAndOgcd"/> 才把能力技纳进来——GCD 前向里的每一拍按模型边际分补 oGCD，
-/// oGCD 车道本身也对每个候选重解（含切歌），并逐决策点记账。
-/// </para>
+/// 只在本命令里用的 receding-horizon 策略：每个决策点拿当帧真实投影状态重解，不查固定计划表。
+/// 做法是把状态搬进 <see cref="PriorityModel"/>，对当帧每个候选各走一遍前向 rollout（默认 8 个 GCD）取期望最高者；
+/// 前向只允许模型已建模的机制，且只能从当前状态出发。两条车道（<c>--rollout-lanes=</c>）：默认只重解 GCD，
+/// <see cref="PriorityRolloutLanes.GcdAndOgcd"/> 才把能力技纳进来并逐决策点记账。
 /// </summary>
 internal sealed class PriorityRolloutPolicy : IPolicyProvider
 {
@@ -49,7 +39,6 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
     // Gcd+Ogcd 档的前向 weave 候选：模型动作表里的直伤 oGCD，按威力降序、id 升序（确定性）。
     private readonly uint[] _weaveActions;
 
-    private readonly Dictionary<uint, long> _readyAt = new();
     private readonly Dictionary<uint, long> _recastGroup = new();
 
     private double _rolloutMs;
@@ -86,9 +75,8 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
     public int CandidatesOffered { get; private set; }
 
     /// <summary>
-    /// oGCD 车道"有候选可问、却没交出自己的答案"的次数（模型缺动作 / 生产贪心判这一帧不该织）。
-    /// 候选为空与容量门拒绝是**车道入口**就退出，不计在这里（见 <see cref="OgcdEmptyCandidates"/>、
-    /// <see cref="OgcdCapacityRejections"/>），这样一个字段在两种车道档里只有一种含义。
+    /// oGCD 车道"有候选可问、却没交出自己的答案"的次数；空候选与容量门拒绝在车道入口另计
+    /// （见 <see cref="OgcdEmptyCandidates"/>、<see cref="OgcdCapacityRejections"/>）。
     /// </summary>
     public int OgcdFallbacks { get; private set; }
 
@@ -232,9 +220,8 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
             return _fallback.TrySelect(in state, candidates, PlanActionKind.Ogcd, in weave, out choice);
         }
 
-        // 贪心先出手：它的分也要用同一把模型尺重算，不能混进生产给的 `ExpectedGain`。
-        // 生产判"这一帧不织"（Gain ≤ 0 / 输入会被销毁）时研究路径不覆盖这条语义——那一帧没有
-        // 可比的模型基线，重解也就没有意义。这一支照退兜底（false = 不提交），条数单列。
+        // 贪心先出手：它的分也要用同一把模型尺重算。生产判"这一帧不织"时研究路径不覆盖这条语义
+        // （那一帧没有可比的模型基线），照退兜底（false = 不提交），条数单列。
         if (!_fallback.TrySelect(in state, candidates, PlanActionKind.Ogcd, in weave, out var greedy))
         {
             OgcdFallbacks++;
@@ -278,8 +265,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
 
         if (bestIndex < 0)
         {
-            // 候选一个都过不了模型的门（缺动作 / 前条件不成立）：保持稳健性，退兜底。
-            // 这一帧没有任何可比的模型打分，不入账，条数单列。
+            // 候选一个都过不了模型的门：这一帧没有可比的模型打分，退兜底且不入账，条数单列。
             OgcdFallbacks++;
             OgcdResolveMisses++;
             choice = default;
@@ -324,8 +310,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
 
         Play(model, actionId, atMs, ready);
 
-        // 同一拍内把当帧剩余的 weave 槽也走掉：这才是"这一格除了 GCD 还能织什么"。
-        // 默认档不走这里（那一档的前向只用固定四条直伤 oGCD）。
+        // 同一拍内把当帧剩余的 weave 槽也走掉：这才是"这一格除了 GCD 还能织什么"（默认档只用固定四条直伤 oGCD，不走这里）。
         if (_lanes == PriorityRolloutLanes.GcdAndOgcd)
             WeaveByModel(model, atMs, ready, firstWeaves);
 
@@ -384,8 +369,8 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
         model.TotalAccumulated + model.DotStockUntil(horizonEndMs);
 
     // 贪心续打：每拍按"眼下最值的一条"往下走，不回溯。
-    // 首拍（决策那一格）的容量已在 `ScoreCore` 里用完；这里的后续拍按每拍 2 发近似（见报告口径）。
-    private void GreedyContinue(PriorityModel model, long atMs, long horizonEndMs, Dictionary<uint, long> ready, bool weaves = true)
+    // 首拍（决策那一格）的容量已在 `ScoreCore` 里用完；这里的后续拍按每拍 MaxWeaveSlots 发近似。
+    private void GreedyContinue(PriorityModel model, long atMs, long horizonEndMs, Dictionary<uint, long> ready)
     {
         for (var at = atMs; at < horizonEndMs; at += _gcdMs)
         {
@@ -394,8 +379,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
             if (action != 0)
                 Play(model, action, at, ready);
 
-            if (weaves)
-                Weave(model, at, ready);
+            Weave(model, at, ready);
         }
     }
 
@@ -404,8 +388,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
         PriorityModel model,
         long atMs,
         long horizonEndMs,
-        Dictionary<uint, long> ready,
-        bool weaves = true)
+        Dictionary<uint, long> ready)
     {
         var beam = new List<(PriorityModel Model, Dictionary<uint, long> Ready)> { (model, ready) };
         for (var at = atMs; at < horizonEndMs; at += _gcdMs)
@@ -421,8 +404,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
                     var child = node.Fork();
                     var childReady = new Dictionary<uint, long>(beam[index].Ready);
                     Play(child, branches[branch], at, childReady);
-                    if (weaves)
-                        Weave(child, at, childReady);
+                    Weave(child, at, childReady);
                     next.Add((child, childReady));
                 }
             }
@@ -466,8 +448,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
         var caustic = model.StatusRemainingAt(CausticStatusId);
         var storm = model.StatusRemainingAt(StormbiteStatusId);
 
-        // 铁颚箭只在两条 DoT 都还活着、且至少有一条快断时才值得：它是 refreshOnly，
-        // 只要有一条已经掉档（超过宽限），这一发就只是 100 威力的废 GCD。
+        // 铁颚箭只在两条 DoT 都还活着、且至少有一条快断时才值得：只要一条已掉档（超过宽限），这一发就是 100 威力的废 GCD。
         if (caustic > 0 && storm > 0 && Math.Min(caustic, storm) <= 6_000 && IsLegal(model, 3560, atMs, ready))
             return 3560;
         if (caustic <= 6_000 && IsLegal(model, 7406, atMs, ready))
@@ -506,8 +487,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
         }
     }
 
-    // Gcd+Ogcd 档前向的 weave：在给定的槽数内按"模型边际期望"贪心选，候选来自模型自己的动作表。
-    // `slots` 是这一拍真正剩几个槽：决策那一格用宿主报的容量，续打的后续拍按 2 近似。
+    // Gcd+Ogcd 档前向的 weave：给定槽数内按模型边际期望贪心选（slots = 这一拍真正剩几个槽）。
     private void WeaveByModel(PriorityModel model, long atMs, Dictionary<uint, long> ready, int slots)
     {
         for (var slot = 0; slot < slots; slot++)
@@ -593,7 +573,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
     private readonly Dictionary<int, long> _pendingRecast = new();
 
     // 当帧读到的复唱剩余（由 Seed 一并写入）。
-    internal void SeedRecasts(in PlannerState state)
+    private void SeedRecasts(in PlannerState state)
     {
         _pendingRecast.Clear();
         for (var index = 0; index < state.RecastGroupCount; index++)
@@ -635,8 +615,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
                 0));
         }
 
-        // DoT 可能挂在任何一个敌对目标上（世界按最后一次施加的宿主判 refresh），
-        // 所以按"所有目标里剩余最长的那一条"建状态：这代表"这类毒还挂着"，宿主细节 rollouts 不需要。
+        // DoT 可能挂在任何敌对目标上，所以按"所有目标里剩余最长的那一条"建状态，宿主细节前向不需要。
         var dotRemaining = new Dictionary<uint, long>(2);
         for (var enemyIndex = 0; enemyIndex < state.EnemyCount; enemyIndex++)
         {
@@ -691,8 +670,6 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
             weaponUses);
     }
 
-    // ── 记账用的小工具 ──────────────────────────────────────────────
-
     // 下一个 GCD 就绪时刻；读数未知时按一拍算（比"当刻就绪"保守，不会让前向原地空转）。
     private long NextGcdAtMs(in PlannerState state, long atMs) =>
         state.GcdRemainingUnknown ? atMs + _gcdMs : Math.Max(atMs + 1, state.NextGcdAtMs);
@@ -714,16 +691,6 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
         }
 
         return -1;
-    }
-
-    private static double ScoreOfCandidate(ReadOnlySpan<GreedyCandidate> candidates, ReadOnlySpan<double> scores, uint actionId, double fallbackScore)
-    {
-        var index = IndexOfCandidate(candidates, actionId);
-        if (index < 0)
-            return fallbackScore;
-
-        var score = scores[index];
-        return double.IsNegativeInfinity(score) ? fallbackScore : score;
     }
 
     // 记一个决策点：只有 Gcd+Ogcd 档才记账，所以默认档的报告逐字节不变。
@@ -801,8 +768,7 @@ internal sealed class PriorityRolloutPolicy : IPolicyProvider
             : string.Create(CultureInfo.InvariantCulture, $"action:{actionId}");
     }
 
-    // 前向 weave 的候选：模型动作表里的直伤 oGCD（切歌 / 纯 buff 的边际在截断视野里约为 0，
-    // 留给 oGCD 车道的重解去评），按威力降序、id 升序，保确定性。
+    // 前向 weave 的候选：模型动作表里的直伤 oGCD（切歌 / 纯 buff 的边际在截断视野里约为 0，留给 oGCD 车道），按威力降序、id 升序。
     private static uint[] BuildWeaveActions(PriorityModel template)
     {
         var list = new List<SimulatedActionSpec>(8);

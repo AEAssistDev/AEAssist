@@ -1,16 +1,11 @@
 namespace AEAssist.ACR.BardAI.Decision;
 
 /// <summary>
-/// 一条目录动作**没进候选域**的原因。审计表要能区分五种完全不同的"零次"：
-/// 没有事实（<see cref="NoCanonicalId"/> / <see cref="NoFacts"/> / <see cref="Superseded"/>）、
-/// 机制上打不了（<see cref="Mechanics"/>）、被硬禁令挡住（<see cref="HardFilter"/>）、
-/// 被启发式裁剪（<see cref="HeuristicPrune"/>）、以及读数退化（<see cref="NonFiniteGain"/>）。
-/// 框架接管的动作保留历史目录序号，记为 <see cref="FrameworkManaged"/>。
-///
-/// <para>
-/// 车道不在这张表里：车道是目录标签决定的静态事实，不属于"被拒"；某一发只会在它自己的车道里被枚举。
-/// </para>
+/// 一条目录动作没进候选域的原因：审计表要能区分「没有事实」（NoCanonicalId / NoFacts / Superseded）、
+/// 「机制上打不了」（Mechanics）、「被硬禁令挡住」（HardFilter）、「被启发式裁剪」（HeuristicPrune）与「读数退化」（NonFiniteGain）。
+/// 框架接管的动作保留历史目录序号，记为 FrameworkManaged。
 /// </summary>
+/// <para>车道不在这张表里：车道是目录标签决定的静态事实，不属于「被拒」；某一发只会在它自己的车道里被枚举。</para>
 public enum BardCandidateRejection : byte
 {
     /// <summary>没有被拒。</summary>

@@ -5,17 +5,8 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 逐动作冷却覆盖率：把一场 episode 的 KPI 采样集折成"每个 oGCD 该按几次、实际按了几次"。
-///
-/// <para>
-/// 只读 <see cref="BardKpiSamples"/> 与一份"动作 id → 提交次数"的账（训练器从决策轨迹数出来），
-/// 不读世界、不读时钟。采样帧不足两帧时返回空表——"没有读数"不能折成 0 空转。
-/// </para>
-/// <para>
-/// 不进表的四类：GCD（复唱就是 GCD 本身，见用户口径"纯 GCD 填充可以排除"）、药水
-/// （<c>CanonicalId = 0</c>，物品 id 由宿主解析）、防御/治疗（木桩场本就不该按，按了也不算漏）、
-/// 复唱低于 <see cref="MinimumMeasuredRecastMs"/> 的 oGCD（完美音调：闸门是诗心层数，不是 CD）。
-/// 歌留在表里：三首歌的复唱是 120 秒，而"到点就该切"由阈值 0 空转来钉。
-/// </para>
+/// 只读 <see cref="BardKpiSamples"/> 与一份"动作 id → 提交次数"的账，不读世界、不读时钟；采样帧不足两帧时返回空表（没有读数不能折成 0 空转）。
+/// 不进表的是 GCD（复唱就是 GCD 本身）、药水（<c>CanonicalId = 0</c>）、防御/治疗、复唱低于 <see cref="MinimumMeasuredRecastMs"/> 的 oGCD（完美音调闸门是诗心层数）与三首歌（质量由 uptime 指标负责）。
 /// </summary>
 public static class BardActionCoverageCalculator
 {
@@ -76,11 +67,8 @@ public static class BardActionCoverageCalculator
     }
 
     // 一场里"实际攒出多少发"：开场层数 + ∫dt/有效复唱。
-    //
-    // **不能写 `floor(有效时长 × 层数 / 复唱) + 层数`**：充能条是按"单层复唱"顺序攒的
-    // （`RecastState`：用掉一层扣一整轮，Elapsed 满了才多一层），乘层数会把 3 层 15 秒的
-    // 技能在 150 秒里算成 33 发，而实际只攒出 13 发——空转率凭空翻一倍还多。
-    // 逐帧积分还能吃下诗心给碎心箭一族的减复唱：读的是每帧世界报的有效复唱。
+    // 不能写 floor(有效时长 × 层数 / 复唱) + 层数：充能条按单层复唱顺序攒（`RecastState` 用掉一层扣一整轮），乘层数会把 3 层技能算成三倍；
+    // 逐帧积分还能吃下诗心给碎心箭一族的减复唱，读的是每帧世界报的有效复唱。
     private static double EarnedCharges(
         BardKpiSamples samples,
         BardAction action,
@@ -121,7 +109,7 @@ public static class BardActionCoverageCalculator
         return earned;
     }
 
-    // 世界的有效复唱优先（含动作速度/诗心加速）：取整场读到的最大值，读不到才回退静态表。
+    // 世界的有效复唱优先（含动作速度 / 诗心加速）：取整场最大值，读不到才回退静态表。
     private static float EffectiveRecastMs(BardKpiSamples samples, BardAction action, in BardActionDef def)
     {
         var recastMs = 0f;
@@ -135,19 +123,14 @@ public static class BardActionCoverageCalculator
         return recastMs > 0f ? recastMs : def.RecastMs;
     }
 
-    // 不进表的五类，判据只读动作目录：种类、可否有物品 id、防御标签、"复唱不是资源节拍"、歌。
-    //
-    // 第四条排除的是完美音调（1 秒复唱）：它真正的闸门是"放浪神三层诗心"，不是 CD。
-    // 拿 1 秒当复唱会把"整场可用的次数"算到上百次，空转率恒在 90% 以上，读数没有信息量。
-    // 第五条排除三首歌：它们不是"到点必须按一次"的 CD，而是 45 秒一换的循环；歌的质量由
-    // `abc-uptime` 与 `song=None` 帧负责，按 120 秒复唱折算只会算出假的 50%。
+    // 不进表的五类，判据只读动作目录：种类、物品 id、防御标签、复唱是否资源节拍、歌。
+    // 完美音调 1 秒复唱，真正的闸门是放浪神三层诗心；三首歌是 45 秒一换的循环，不是 CD，按 120 秒折算只会算出假的空转。
     private static bool IsMeasured(in BardActionDef def, bool singleTarget) =>
         def.Kind == ActionKind.Ogcd
         && def.CanonicalId != 0
         && (def.Tags & BardActionTag.Defensive) == 0
         && (def.Tags & BardActionTag.Song) == 0
         && def.RecastMs >= MinimumMeasuredRecastMs
-        // 单体场里"只有 AoE 版本"的技能不可能被正确使用（死亡箭雨就是碎心箭一族的 AoE 形态，
-        // 共用同一组充能）：把它算成 100% 空转是口径错误，不是缺陷。
+        // 单体场里只有 AoE 版本的技能不可能被正确使用（死亡箭雨与碎心箭共用充能），算成 100% 空转是口径错误。
         && (!singleTarget || (def.Tags & BardActionTag.Aoe) == 0);
 }

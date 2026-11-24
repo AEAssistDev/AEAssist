@@ -6,18 +6,11 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze gene-miner`：从悔值 ledger 挖模式、把模式翻成今天策略能吃的基因候选、逐候选跑配对验证
-/// （只读研究命令，不进生产策略）。
-///
-/// <para>
+/// `analyze gene-miner`：从悔值 ledger 挖模式、翻成今天策略能吃的基因候选、逐候选跑配对验证（只读研究命令，不进生产策略）。
 /// 用法：<c>analyze gene-miner --allow-research [--min-support=5] [--min-mean-regret=0] [--top=20]
 /// [--max-candidates=8] [--perturb=N] [--set=reference-101] [--rank=1] [--landscape=auto]
 /// [--step-ms=0] [--out=artifacts/analysis/gene-miner.md]</c>。
-/// </para>
-/// <para>
-/// 退出码：参数错误 / 缺 facts / 数据缺失 / 回放失败 → 2；读数写完 → 0；
-/// 读数写完但 ledger 出现负 regret（两把尺子不是同一把）→ 3。
-/// </para>
+/// 退出码：参数错误 / 缺 facts / 数据缺失 / 回放失败 → 2；读数写完 → 0；ledger 出现负 regret → 3。
 /// </summary>
 internal static class GeneMinerCommand
 {
@@ -96,7 +89,7 @@ internal static class GeneMinerCommand
         return 0;
     }
 
-    // 控制台摘要：英文，便于 CI 日志与终端检索；耗时只在这里，不进 markdown。
+    // 控制台摘要用英文（便于 CI 日志检索）；耗时只在这里，不进 markdown。
     private static void Print(GeneMinerReport report, string path, TimeSpan elapsed)
     {
         var invariant = CultureInfo.InvariantCulture;

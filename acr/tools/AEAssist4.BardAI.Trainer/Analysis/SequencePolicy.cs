@@ -4,25 +4,10 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 连续多格强制策略：从某一刻起把**连续几次 GCD 施放**映射到一串写死的候选，其余每一次都原样交给内层策略。
-///
-/// <para>
-/// 与 <see cref="ForcedPolicy"/> 的区别有两条。其一，一次能钉住连续若干格——三槽穷举要的是
-/// 「这一格之后那两格也确定」，单点强制只能钉住第一格，后面会退回贪心，量到的就不是那条序列。
-/// 其二，它按**施放**而不是按调用计数：GCD 车道每一帧都被问一次，冷却期间候选域同样非空，
-/// 按调用计数会把同一个 GCD 数成上百个决策点（见 <see cref="DecisionRecord"/> 的说明）。
-/// </para>
-/// <para>
-/// 施放怎么认：不能用 <see cref="PlannerState.IsGcdReady"/>，也不能用
-/// <see cref="PlannerState.GcdRemainingMs"/>——训练器宿主的投影把冷却剩余写成 0，两者恒为「就绪」。
-/// 真正可用的事实是**调用本身是一段一段的**：宿主在冷却期间反复问同一个决定，直到某一次真的交出去
-/// 世界才进冷却，于是「间隔 ≥ 1 秒」把调用切成段，段内所有调用都在争同一个 GCD，段尾那次才是生效的那一次。
-/// 本类因此按段推进槽位：段内每次调用都压同一个目标（最后一次提交生效），跨段才换下一格。
-/// </para>
-/// <para>
-/// 顺带记两件诊断事实：每一格的**实际**时刻（同一条序列在不同分支上的施放时刻会不同）与在指定槽位上
-/// 捕获到的完整候选域（下一槽的候选域只能这样拿到，不能从基线轨迹上借）。
-/// </para>
+/// 连续多格强制策略：从某一刻起把连续几次 GCD 施放映射到一串写死的候选，其余每次交给内层策略。
+/// 与 <see cref="ForcedPolicy"/> 的区别：一次钉住连续若干格，且按施放而非按调用计数。施放靠"间隔 ≥ 1 秒"切段认，
+/// 因为训练器宿主的投影把 GCD 冷却剩余写成 0（<see cref="PlannerState.IsGcdReady"/> 与 <see cref="PlannerState.GcdRemainingMs"/> 恒为就绪）。
+/// 段内每次调用压同一个目标（最后一次提交生效），跨段才换下一格；顺带记每格的实际时刻与捕获槽位上的完整候选域。
 /// </summary>
 internal sealed class SequencePolicy : IPolicyProvider
 {
@@ -44,9 +29,8 @@ internal sealed class SequencePolicy : IPolicyProvider
     private GreedyCandidate[]? _captured;
 
     /// <summary>
-    /// 构造：从 <paramref name="firstAtMs"/> 起的连续若干次 <paramref name="lane"/> 车道施放依次钉成
-    /// <paramref name="targets"/>，并在第 <paramref name="captureSlot"/> 次施放上捕获候选域
-    /// （-1 = 不捕获；等于 <c>targets.Length</c> 表示捕获被强制段之后的那一格）。
+    /// 从 <paramref name="firstAtMs"/> 起的连续若干次 <paramref name="lane"/> 施放依次钉成 <paramref name="targets"/>，
+    /// 并在第 <paramref name="captureSlot"/> 次施放上捕获候选域（-1 = 不捕获；等于 <c>targets.Length</c> 表示捕获被强制段之后的那一格）。
     /// </summary>
     public SequencePolicy(
         IPolicyProvider inner,
@@ -86,21 +70,6 @@ internal sealed class SequencePolicy : IPolicyProvider
 
     /// <summary>在捕获槽位上看到的候选域；没走到那一格时为 null。</summary>
     public GreedyCandidate[]? CapturedDomain => _captured;
-
-    /// <summary>整条序列都按完整身份命中。</summary>
-    public bool AllApplied
-    {
-        get
-        {
-            for (var index = 0; index < _applied.Length; index++)
-            {
-                if (!_applied[index])
-                    return false;
-            }
-
-            return true;
-        }
-    }
 
     /// <inheritdoc />
     public bool TrySelect(

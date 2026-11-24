@@ -7,18 +7,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// C（尺子归因）的只读账：喂一份 <see cref="DiagnosticDamageEvent"/> 序列，断言它吐出的
-/// 逐动作 / 逐客观时间片拆账与两账相减的结果。这里只验观测面——不碰目标、不碰策略、不碰世界时序。
-///
-/// <list type="number">
-/// <item>两刀互斥且穷尽：<c>Σ ByAction = Σ ByWindow = Total = Σ DamageLog.Potency</c>，
-/// 这是归因账敢当读数用的唯一依据（<c>PlanRewardSplit.cs:7-10</c>）。</item>
-/// <item>逐窗是客观固定时间片（按事件 <c>AtMs</c> 切），不是爆发窗、不是策略可见量。</item>
-/// <item>配对相减仍守恒：每个维度 <c>Σ Δ = 候选 Total − 基线 Total = 整场 Δ</c>；
-/// 单侧独有的桶按那一格真实的 0 威力对齐（不是补一个假读数）。</item>
-/// <item>不可评整账不补 0：任一侧 <c>Unreadable</c> 返回空列表。</item>
-/// <item>自比精确 0、两次读同一份账逐位相同（确定性 = 等价基线的前提）。</item>
-/// </list>
+/// C（尺子归因）的只读账：喂一份 <see cref="DiagnosticDamageEvent"/> 序列，断言逐动作 / 逐客观时间片拆账
+/// 与两账相减的结果，只验观测面——不碰目标、不碰策略、不碰世界时序。
+/// 两刀互斥且穷尽（<c>Σ ByAction = Σ ByWindow = Total = Σ DamageLog.Potency</c>，`PlanRewardSplit.cs:7-10`）；
+/// 逐窗是客观固定时间片（按事件 <c>AtMs</c> 切），不是爆发窗；配对相减仍守恒，单侧独有的桶按真实 0 对齐；
+/// 任一侧 <c>Unreadable</c> 返回空列表而不补 0。
 /// </summary>
 public class PolicyAttributionTests
 {
@@ -136,5 +129,4 @@ public class PolicyAttributionTests
         Assert.Equal(0d, rows.Where(row => row.Dimension == "action").Sum(row => row.Delta));
         Assert.Equal(0d, rows.Where(row => row.Dimension == "window").Sum(row => row.Delta));
     }
-
 }

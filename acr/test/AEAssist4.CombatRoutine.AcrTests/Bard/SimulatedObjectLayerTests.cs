@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Simulation;
@@ -10,11 +10,9 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 世界支撑的 Dalamud 对象层，以及"接回真实适配器"之后它在两个真实实现上的行为。
-//
-// 这一组用例的核心是同一个事实只有一个出处：世界里有三个实体，对象表就枚举得出三个；
-// 世界推进之后、同一个 objectId 的读数跟着变，不需要任何同步步骤。对象表、队伍表、目标表
-// 与帧的实体分区若各说一套，真实适配器读到的就永远是错的那份。
+// 世界支撑的 Dalamud 对象层，以及"接回真实适配器"之后它在两个真实实现上的行为。核心事实是同一个出处：
+// 世界里有三个实体，对象表就枚举得出三个；世界推进之后同一个 objectId 的读数跟着变，不需要任何同步步骤。
+// 对象表、队伍表、目标表与帧的实体分区若各说一套，真实适配器读到的就永远是错的那份。
 public sealed class SimulatedObjectLayerTests
 {
     private const ulong PlayerObjectId = 1;
@@ -41,12 +39,9 @@ public sealed class SimulatedObjectLayerTests
 
     // ── 对象层：世界有几个实体，对象表就查到几个 ────────────────────
 
-    // 同一条记录在"这一帧的实体分区"与"提交前的实时读取"两条路上必须是同一个 DataId。
-    //
+    // 同一条记录在"这一帧的实体分区"与"提交前的实时读取"两条路上必须是同一个 DataId：
     // 提交前的 live 校验拿锁定时抄下来的 DataId 当同一性佐证，两条路对不上就会把正常的提交判成
-    // `TargetUnavailable`。这条缝在于：`TryReadLiveEntity` 给本地玩家那一支若写死
-    // `DataId: 0`，而帧的实体分区里那条记录带的是场景铺的值。弱判据（只比 ObjectId）看不到这个分歧。
-    // 对象层报的是 `(uint)player.Job`（`WorldObjectReader` 的玩家支），这里钉的就是"三处说的是同一件事"。
+    // `TargetUnavailable`。重点在本地玩家那一支——对象层报的是 `(uint)player.Job`（`WorldObjectReader` 的玩家支）。
     [Fact]
     public void LiveEntityReadAgreesWithTheEntityPartitionOnDataId()
     {
@@ -282,9 +277,8 @@ public sealed class SimulatedObjectLayerTests
         Assert.Equal(4f, HorizontalDistance(closest, dummy.Position), 3);
         Assert.Equal(dummy.Position.Y, closest.Y, 3);
 
-        // 侧翼位：距目标的距离等于玩家到目标的距离（两个候选点都在那个圆上），方向在后方偏一侧——
-        // 与目标朝向的夹角严格落在 90° 与 180° 之间（正后方是 180°）。注意"侧翼点比目标中心离玩家更近"
-        // 不是这条方法的性质：候选点到目标的距离就是玩家到目标的距离，两者可以更远。
+        // 侧翼位：距目标的距离等于玩家到目标的距离（候选点都在那个圆上），方向在后方偏一侧——
+        // 与目标朝向的夹角严格落在 90° 与 180° 之间（正后方是 180°）。
         var flank = targets.FlankPosition(dummy);
         Assert.Equal(HorizontalDistance(world.Player.PositionYalms, dummy.Position), HorizontalDistance(flank, dummy.Position), 3);
         var behindDot = FlankFacingDot(flank, dummy);
@@ -371,16 +365,11 @@ public sealed class SimulatedObjectLayerTests
 
     // ── 真实适配器在 Address == 0 下绝不解引用 ──────────────────────
     //
-    // 世界的对象 `Address` 恒为 0（`WorldGameObject.cs:42` 写明"0 不是可用的地址"），真机上对应的窗口期是
-    // 登录 / 切图 / 换区。
-    //
-    // 这里防的是"地址无效"这一类，而 `Address == 0` 本身在托管代码里可捕获的 `NullReferenceException`
-    // ——实测如此，不是 AV。真正无法捕获的那种 AV 来自陈旧/过期指针：换区窗口期内存被回收之后
-    // `Address` 不是 0，判空拦不住，解引用会读到垃圾内存（错答案）或者真的撞内存（进程死）。
-    // 所以这一组的判据是"要么给值、要么抛可隔离的托管异常"，NRE 与 AV 都算失败。
-    //
-    // 覆盖边界：模拟器进程里 `ICombatFrameSnapshotSource` 与 `IMemApiAction` 是被整体替换的，
-    // 所以这条测试只覆盖"没人读"的那几个适配器被直接构造起来的路径，不覆盖生产每帧链。
+    // 世界的对象 `Address` 恒为 0（`WorldGameObject.cs:42`），真机上对应的窗口期是登录 / 切图 / 换区。
+    // 判据是"要么给值、要么抛可隔离的托管异常"，NRE 与 AV 都算失败——真正的 AV 来自陈旧指针：
+    // 换区窗口期内存被回收之后 `Address` 不是 0，判空拦不住，解引用会读到垃圾内存或直接撞内存。
+    // 覆盖边界：模拟器进程里 `ICombatFrameSnapshotSource` 与 `IMemApiAction` 被整体替换，
+    // 所以这条测试只覆盖被直接构造起来的适配器，不覆盖生产每帧链。
 
     [Fact]
     public void RealCombatAdaptersNeverDereferenceAZeroAddress()
@@ -443,12 +432,9 @@ public sealed class SimulatedObjectLayerTests
     {
         var action = RealActions(WorldWith3Entities());
 
-        // 只断言"不崩"是不够的：它发现不了"判空之后返回了 0，于是多插一个 GCD"这类回归。
-        // 读不到复唱组时的返回值必须落在两条 lane 都关的那一段里——
-        //   v > 500  → GCD 排队窗口关闭（`CombatScheduler.cs:249`）；
-        //   (v-180)/600 截断为 0 → AllowedWeaves = 0 → 容量闸门挡住所有 oGCD（`:239-252`）。
-        // 0 会让 GCD lane 放行；+∞ 也不行——自 .NET 9 起 float→int 是饱和的，
-        // `(int)((∞-180)/600)` 得到 int.MaxValue → AllowedWeaves = 2 → oGCD lane 反而敞开。
+        // 读不到复唱组时的返回值必须落在两条 lane 都关的那一段：`v > 500` 关掉 GCD 排队窗口
+        // （`CombatScheduler.cs:249`），`(v-180)/600` 截断为 0 → AllowedWeaves = 0 挡住所有 oGCD。
+        // 0 会让 GCD lane 放行；+∞ 也不行——.NET 9 起 float→int 饱和，`(int)((∞-180)/600)` 得到 int.MaxValue。
         var remaining = action.GetRemainingGCDMs();
 
         Assert.True(remaining > 500f && remaining < 780f,
@@ -480,18 +466,11 @@ public sealed class SimulatedObjectLayerTests
         Assert.Equal(float.PositiveInfinity, action.GetNextChargeMs(16495));
     }
 
-    // 只放过"可隔离的读不到"，不放过解引用本身。
-    //
-    // `InvalidOperationException` 是合法的失败方向：`Instance()` 取不到时 FFXIVClientStructs 抛的就是它，
-    // 调用方按 `null` 处理（`App.RunUpdates` 的 per-service 隔离能兜住）。
-    //
-    // 过滤器真正起作用的一半是排除 `NullReferenceException`：它是 `Address == 0` 解引用的形态，
-    // 也是这条网要抓的那个东西。写成 `catch (Exception)` 一把抓的话，本测试对"解引用了一个 0 地址"
-    // 完全免疫，只对不可捕获的故障有反应——那条网永远不可能红。
-    //
-    // `and not AccessViolationException` 永远不会执行，是纯防御性的：本运行时上非托管 AV 是
-    // fail-fast（` corrupted state`），进程直接终止，托管 catch 根本没机会跑。留着它是为了表达意图
-    // （"这两种都不算通过"），别以为写了这个子句就能从 AV 里恢复。
+    // 只放过"可隔离的读不到"，不放过解引用本身。`InvalidOperationException` 是合法失败方向
+    // （`Instance()` 取不到时抛的就是它，调用方按 null 处理）；过滤器真正起作用的一半是排除
+    // `NullReferenceException`——那是 0 地址解引用的形态，也是这条网要抓的东西。写成 `catch (Exception)`
+    // 一把抓的话，本测试对"解引用了一个 0 地址"完全免疫。`and not AccessViolationException` 永远不会执行，
+    // 是纯防御性的：本运行时上 AV 是 fail-fast，托管 catch 根本没机会跑。
     private static bool Probe(Func<object?> probe)
     {
         try { _ = probe(); return true; }
@@ -512,8 +491,6 @@ public sealed class SimulatedObjectLayerTests
         var host = new MockDalamudHost(world);
         return new(host.Condition, host.ClientState, host.DataManager, host.PartyList, host.DutyState);
     }
-
-    // ── 两个替身"读不到"的面 ──────────────────────────────────────
 
     // ── 辅助 ────────────────────────────────────────────────────────
 

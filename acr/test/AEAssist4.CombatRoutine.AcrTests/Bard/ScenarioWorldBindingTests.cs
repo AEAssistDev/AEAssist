@@ -8,17 +8,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 世界侧的接线门禁：`eval scenario` 的学生世界必须拿到与参考侧同一份**绑定后**的轴。
-//
-// 这条断过一次而没人看见，原因是所有既有测试都铺 `FightSchedule.Free`——那条轴没有目标表，
-// 绑定与不绑定逐位相同。只有带目标表的副本（这里用 `m2s`：19287 red-hot / 19288 deep-blue）
-// 才能暴露"轴算出了 bound 却把未绑定的那份交出去"：训练跑道的实体 DataId 全是 1，
-// 未绑定的轴按 DataId 找不到任何实体，世界于是自己新建一颗（`BindOrCreateTimelineTarget`
-// 的 `NextTimelineObjectId`，从 0x4000_0000 起），那颗幽灵目标全程可打，学生侧 R 因此被抬高。
-//
-// 断言分三层，缺一层都留着"读数说绑上了、世界其实没绑"的空子：
-//   1. 尺子本身：目标表带 `ObjectId`，且按 DataId 落到主目标 / 第二 boss 的实体 id 上。
-//   2. 学生世界：与参考侧同形状的世界（同一份轴 + 同一批开关 + 同一步长）敌对实体集合逐项相同。
-//   3. 落点：轴里每个目标的 `ObjectId` 在学生世界里真的是同一颗实体。
+// 这条断过而没人看见，因为既有测试都铺 `FightSchedule.Free`——没有目标表，绑与不绑逐位相同。
+// 只有带目标表的副本（`m2s`：19287 red-hot / 19288 deep-blue）才能暴露"轴算出了 bound 却把未绑定的那份交出去"：
+// 训练跑道的实体 DataId 全是 1，未绑定的轴找不到实体，世界就新建一颗 0x4000_0000 起的幽灵目标，学生侧 R 被抬高。
+// 断言分三层：尺子目标表带 `ObjectId` 且按 DataId 落到实体；学生世界与参考侧敌对实体集合逐项相同；
+// 轴里每个目标的 `ObjectId` 在学生世界里真的是同一颗实体。
 public class ScenarioWorldBindingTests
 {
     // 与命令行 `--allow-research` 同一个开关（`TrainingWorld.Create` 的门）。

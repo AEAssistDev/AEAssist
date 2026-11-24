@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -11,15 +11,9 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 投影不从满状态起手。
-///
-/// <para>
-/// 起点必须是 <c>EmptyUnknown</c>、读不到的量不许被归一成"0 秒已就绪"、帧里没有的量
-/// 不许被编出来，而没读到的东西必须在 <see cref="BardStateProjector.ProjectionGaps"/> 里点名。
-/// </para>
-/// <para>
-/// 判据一律是否定式的：把投影写回 `CreateStart`、把 `?? 0` 放回剩余量、把未知当 0 层，
-/// 都会让这里某一条红。它们不验"投影算得对不对"（那属于估值），只验"它有没有编造"。
-/// </para>
+/// 起点必须是 <c>EmptyUnknown</c>、读不到的量不许被归一成"0 秒已就绪"、帧里没有的量不许被编出来，
+/// 而没读到的东西必须在 <see cref="BardStateProjector.ProjectionGaps"/> 里点名。
+/// 判据一律是否定式的：把投影写回 `CreateStart`、把 `?? 0` 放回剩余量、把未知当 0 层，都会让这里某一条红。
 /// </summary>
 public sealed class BardProjectionTests
 {
@@ -51,11 +45,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 起点是 `EmptyUnknown`：复唱组 0 层、量谱没有槽、战斗终点未知。
-    ///
-    /// <para>
-    /// 夹具的帧不带动作状态表（没调 `ConfigureActions`），所以每一组的充能都是读不到的。
+    /// 夹具的帧不带动作状态表（没调 `ConfigureActions`），所以每一组的充能都是读不到的；
     /// 若从 `CreateStart` 起手，这些组会是满层——症状是"看起来随时能打"。
-    /// </para>
     /// </summary>
     [Fact]
     public void TheProjectionStartsFromEmptyUnknownInsteadOfAFullStart()
@@ -94,12 +85,9 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// GCD 剩余未知 ≠ GCD 已就绪。
-    ///
-    /// <para>
-    /// 这条守着 <see cref="PlannerState.IsGcdReady"/> 的哨兵陷阱：`UnknownMs` 是
-    /// <c>long.MinValue</c>，裸比 `&lt;= 0` 为真，于是"读不到"会被读成"随时能按"。
+    /// 守着 <see cref="PlannerState.IsGcdReady"/> 的哨兵陷阱：`UnknownMs` 是 <c>long.MinValue</c>，
+    /// 裸比 `&lt;= 0` 为真，于是"读不到"会被读成"随时能按"。
     /// 判据分两侧：未知 ⇒ 不就绪且带未知位；真读到的 0 ⇒ 就绪且不带未知位。
-    /// </para>
     /// </summary>
     [Fact]
     public void AnUnknownGcdRemainderIsNotReadAsReady()
@@ -129,11 +117,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 读到 0 才是真的"已就绪"。
-    ///
-    /// <para>
     /// 未知不就绪，已知的 0 仍然就绪——否则"未知"会被实现成"永远不就绪"，
     /// 而那样整个搜索域会退化成只有等待，读数上却全绿。
-    /// </para>
     /// </summary>
     [Fact]
     public void AReadGcdRemainderOfZeroIsStillReady()
@@ -188,11 +173,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 一个在转的 GCD 不是"已就绪"。
-    ///
-    /// <para>
-    /// 这条挡的是反方向的偷懒：把 `IsGcdReady` 直接写成常量 true（"反正未知也放行"）。
+    /// 这条挡的是反方向的偷懒：把 `IsGcdReady` 直接写成常量 true（"反正未知也放行"）；
     /// 剩余 1 200 ms 时 GCD 动作必须被挡。
-    /// </para>
     /// </summary>
     [Fact]
     public void ARunningGcdIsNotReady()
@@ -229,11 +211,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 量谱读不到时一个槽都不进表，而不是写一排"已知的 0"。
-    ///
-    /// <para>
-    /// `TryGetGauge` 返回 false = "这个状态里没有这个字段"。填 0 会让"没在唱歌"
-    /// 这个结论凭空成立，而所有依赖量谱的动作的合法性都跟着变。
-    /// </para>
+    /// `TryGetGauge` 返回 false = "这个状态里没有这个字段"；填 0 会让"没在唱歌"这个结论凭空成立，
+    /// 而所有依赖量谱的动作的合法性都跟着变。
     /// </summary>
     [Fact]
     public void AnUnreadableGaugeIsAbsentInsteadOfZero()
@@ -262,14 +241,10 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 尾声按种类聚合，不按槽位顺序读。
-    ///
-    /// <para>
-    /// 两侧分组维度不同：内核 `CodaMage/CodaArmy/CodaWanderer` 是三种尾声各一位，
-    /// 帧 `Coda1/2/3` 是三个槽（谁先拿到谁占前面）。按位置映射（`CodaMage = Coda1 == Mage`）
-    /// 会把中途进槽的尾声整个丢掉，而丢掉之后每个读数仍是"一个 0 或 1"，没有可见症状，
+    /// 内核 `CodaMage/CodaArmy/CodaWanderer` 是三种尾声各一位，帧 `Coda1/2/3` 是三个槽（谁先拿到谁占前面）。
+    /// 按位置映射会把中途进槽的尾声整个丢掉，而丢掉之后每个读数仍是"一个 0 或 1"，没有可见症状，
     /// 后果只是尾声计数少一：`RadiantFinale` 层数与 `Apex Arrow` 的门跟着错。
     /// 夹具把 Mage 放在第 2 格、Army 缺席，正确实现必须报 `CodaMage = 1` / `CodaArmy = 0`。
-    /// </para>
     /// </summary>
     [Fact]
     public void CodaKindsAreAggregatedAcrossSlotsInsteadOfReadPositionally()
@@ -314,12 +289,9 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 自身状态表只收挂在玩家身上的那些。
-    ///
-    /// <para>
-    /// 一条都不填时，`BardMechanics` 的所有 proc 前提在推演里恒为"没有"，
-    /// 那些动作在搜索域里结构上不可达。反方向的错是把敌人身上的 DoT 也收进自身表。
+    /// 一条都不填时，`BardMechanics` 的所有 proc 前提在推演里恒为"没有"，那些动作在搜索域里结构上不可达；
+    /// 反方向的错是把敌人身上的 DoT 也收进自身表。
     /// 判据：玩家身上的两条进表、敌人身上的那条不进。
-    /// </para>
     /// </summary>
     [Fact]
     public void SelfStatusesComeFromThePlayerOnly()
@@ -361,13 +333,9 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 复唱层数按内核的组键填，不按帧里的冷却组下标。
-    ///
-    /// <para>
-    /// 帧的 `ActionStateSnapshot.RecastGroup` 是游戏自己的组下标，内核的组键由
-    /// `BardActionTable.GroupKeyOf` 派生（GCD=57、失血箭族=9、独占=100+动作 id）。
-    /// 直接比会让所有独占组永远填不上充能，症状只是"那些 oGCD 从来不合法"。
+    /// 帧的 `ActionStateSnapshot.RecastGroup` 是游戏自己的组下标，内核的组键由 `BardActionTable.GroupKeyOf` 派生
+    /// （GCD=57、失血箭族=9、独占=100+动作 id）；直接比会让所有独占组永远填不上充能，症状只是"那些 oGCD 从来不合法"。
     /// 这里给失血箭（组 9）报 2 层，断言内核那一组的层数真的是 2。
-    /// </para>
     /// </summary>
     [Fact]
     public void RecastChargesAreFilledByKernelGroupKey()
@@ -410,13 +378,9 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 在途动作按 `AttemptId` 折叠：已定论的不算在途。
-    ///
-    /// <para>
-    /// `BardObservation` 直接数 `Submitted` 是追加式历史的误读——
-    /// 同一个 attempt 后面还会追加 `Confirmed`，先前那条 `Submitted` 并不会消失。
-    /// 夹具里一个 attempt 有 Submit + Confirm 两条、另一个只有 Submit，
+    /// `BardObservation` 直接数 `Submitted` 是追加式历史的误读——同一个 attempt 后面还会追加 `Confirmed`，
+    /// 先前那条 `Submitted` 并不会消失。夹具里一个 attempt 有 Submit + Confirm 两条、另一个只有 Submit，
     /// 所以正确的在途数是 1，直接数 `Submitted` 会得到 2。
-    /// </para>
     /// </summary>
     [Fact]
     public void InFlightEntriesAreCollapsedByAttemptId()
@@ -456,13 +420,9 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 解析器交给调度器的那一发会进投影，且跨帧累加、`Reset()` 之后归零。
-    ///
-    /// <para>
-    /// 这份表是"这一场唱过几次"的唯一来源：`PlannerState.ActionUseCounts` 每帧从 `EmptyUnknown`
-    /// 重建，规划器自己的 `RecordActionUse` 也只在搜索路径里累加，投影回来永远是空的。
-    /// 训练器那条路不写执行 ledger，所以数历史也数不到——必须由解析器的交付点补上，
-    /// 否则需要历史的规则（三首歌轮转）在 KPI 里永远是惰性的。
-    /// </para>
+    /// 这份表是"这一场唱过几次"的唯一来源：`PlannerState.ActionUseCounts` 每帧从 `EmptyUnknown` 重建，
+    /// 规划器自己的 `RecordActionUse` 也只在搜索路径里累加；训练器不写执行 ledger，数历史也数不到。
+    /// 必须由解析器的交付点补上，否则需要历史的规则（三首歌轮转）在 KPI 里永远是惰性的。
     /// </summary>
     [Fact]
     public void UsesComeFromTheResolverAndAccumulateAcrossFrames()
@@ -520,11 +480,7 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 截断过的历史被点名，而不是被当成"真的没有在途"。
-    ///
-    /// <para>
-    /// `CutoffMs &gt; 0` 表示历史被裁剪过：表里没有在途不足以说没有在途。
-    /// 所以历史缺口必须显式可见。
-    /// </para>
+    /// `CutoffMs &gt; 0` 表示历史被裁剪过：表里没有在途不足以说没有在途，所以历史缺口必须显式可见。
     /// </summary>
     [Fact]
     public void ATruncatedHistoryIsNamedAsAGap()
@@ -553,11 +509,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 丢过事件也单独点名。
-    ///
-    /// <para>
     /// 与截断历史成因不同（宿主丢批 vs 本地剪枝），所以不许合并成同一个键——
     /// 合并之后"这一场到底哪一环丢了"就再也查不出来。
-    /// </para>
     /// </summary>
     [Fact]
     public void LostEventsAreNamedSeparatelyFromATruncatedHistory()
@@ -583,11 +536,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 没有会话号时不能在投影里假装"同一个 ObjectId 就是同一场里的那个"。
-    ///
-    /// <para>
-    /// 会话号是"跨场作废"的唯一依据。读不到它必须进缺口清单，而不是按 0 处理——
+    /// 会话号是"跨场作废"的唯一依据；读不到它必须进缺口清单，而不是按 0 处理——
     /// 按 0 处理会让换号后的目标生命周期序号沿用上一场。
-    /// </para>
     /// </summary>
     [Fact]
     public void AMissingSessionIdIsNamedAsAGap()
@@ -612,11 +562,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 缺口清单不是"永远非空"的噪音。
-    ///
-    /// <para>
-    /// 一帧把该给的都给了，清单就必须是空的。一份总是报警的清单与没有清单等价，
+    /// 一帧把该给的都给了，清单就必须是空的；一份总是报警的清单与没有清单等价，
     /// 而后者会让"读不到"重新变成默认。
-    /// </para>
     /// </summary>
     [Fact]
     public void ACompleteFrameReportsNoGaps()
@@ -651,15 +598,9 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 敌人身上的 DoT 进的是敌人槽位，不是自身表。
-    ///
-    /// <para>
-    /// 这是 `EnemyDots` 那一行的落点。一张敌人状态表都不填时，`BardMechanics` 的
-    /// `RefreshOnly` 前提（"目标身上已经有这条状态才刷新"）在推演里恒为假——
-    /// "刷 DoT"那条路径结构上不在搜索域里，而搜索照样能交出一份看起来完整的方案。
-    /// </para>
-    /// <para>
+    /// 这是 `EnemyDots` 那一行的落点。一张敌人状态表都不填时，`BardMechanics` 的 `RefreshOnly` 前提
+    /// （"目标身上已经有这条状态才刷新"）在推演里恒为假——"刷 DoT"结构上不在搜索域里，而搜索照样能交出一份完整方案。
     /// 到期时刻同样是绝对的（`NowMs + 剩余`），因为状态要能被纯值复制并随意推进时钟。
-    /// </para>
     /// </summary>
     [Fact]
     public void EnemyDotsLandOnTheEnemySlotInsteadOfTheSelfTable()
@@ -696,21 +637,10 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 两条来路都不是玩家自己打的 DoT 都不算诗人的。
-    ///
-    /// <para>
-    /// 一条来源是 42（另一个诗人），一条来源读不到（`null`）。双诗人同队时，
-    /// 另一个诗人的 DoT 与我的状态 id 完全相同（1200/1201），只有 `SourceObjectId` 不同，
-    /// 而"来源读不到"最常见的成因就是"这是另一个诗人挂的、观测没给来源"。
-    /// 收下它的后果不是"重复施加"，而是以为自己的 DoT 还在、于是不刷新——
-    /// 快照倍率与跳伤都不是我的，却按我的收益在算。
-    /// </para>
-    /// <para>
-    /// 所以契约是正向判据：只有 `SourceObjectId == 玩家` 才进表，两种非自己的来路
-    /// 都落进 <see cref="BardStateProjector.ForeignEnemyStatuses"/> 这个归属读数
-    /// （与 <see cref="BardStateProjector.DroppedEnemyStatuses"/> 那个容量读数分开）。
-    /// 代价是"观测读不到来源"时会把一条真是自己的 DoT 当不存在——那是退化成"看不见"，
-    /// 有 `BardProjectionMatrix.EnemyDots` 可以报缺口；算错了没有任何地方能发现。
-    /// </para>
+    /// 一条来源是 42（另一个诗人），一条来源读不到（`null`）。双诗人同队时，另一个诗人的 DoT 与我的状态 id 完全相同
+    /// （1200/1201），只有 `SourceObjectId` 不同。收下它的后果不是"重复施加"，而是以为自己的 DoT 还在、于是不刷新。
+    /// 契约是正向判据：只有 `SourceObjectId == 玩家` 才进表，两种非自己的来路都落进
+    /// <see cref="BardStateProjector.ForeignEnemyStatuses"/>；代价是"观测读不到来源"时会把一条真是自己的 DoT 当不存在。
     /// </summary>
     [Fact]
     public void ADotFromSomeoneElseIsNotCountedAsTheBardsOwn()
@@ -749,11 +679,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 到期读不到的 DoT 不占槽位。
-    ///
-    /// <para>
-    /// `PlanStatusSlot.IsActiveAt` 对未知到期返回 false，所以填一条进去不会让任何前提凭空成立，
-    /// 只会占掉每敌 8 格里的一个并把真正已知的挤出去。这类"填了没用还有害"的值一律不进表。
-    /// </para>
+    /// `PlanStatusSlot.IsActiveAt` 对未知到期返回 false，填一条进去不会让任何前提凭空成立，
+    /// 只会占掉每敌 8 格里的一个并把真正已知的挤出去。
     /// </summary>
     [Fact]
     public void ADotWithAnUnreadableExpiryDoesNotTakeASlot()
@@ -832,12 +759,8 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 相位时钟与结算时钟分开：`PhaseNowMs` 取自"本场经过时间"，`NowMs` 取自帧采样时刻。
-    ///
-    /// <para>
-    /// 真机上两者相差"进程启动到开怪"的时长。相位特征（队伍支援窗、特征 0）必须读前者，
-    /// 否则 `%45s` / `%120s` 的相位落在任意位置——症状是 `battle-voice` / `radiant-finale`
-    /// 整场一发没有。
-    /// </para>
+    /// 真机上两者相差"进程启动到开怪"的时长。相位特征（队伍支援窗口）必须读前者，
+    /// 否则 `%45s` / `%120s` 的相位落在任意位置——症状是 `battle-voice` / `radiant-finale` 整场一发没有。
     /// </summary>
     [Fact]
     public void ThePhaseClockIsTheFightClockNotTheFrameClock()
@@ -918,4 +841,3 @@ public sealed class BardProjectionTests
             EffectiveAtMs = atMs
         };
 }
-

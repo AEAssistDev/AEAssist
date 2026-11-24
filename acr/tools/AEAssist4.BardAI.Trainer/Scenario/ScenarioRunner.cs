@@ -11,64 +11,42 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
 /// 场景闭环单副本：口径与贪心基线逐项一致（同 median GCD、同 ProcScript/Seed、同步长与同帧两次求值、
-/// 参考侧同参数重放），只把策略侧宿主换成 <see cref="RoutineHost"/>。
-///
-/// <para>
-/// 世界铺法由 <see cref="ScenarioLandscape"/> 决定：不传 = `FightSchedule.Free` 的单目标木桩（旧口径，
-/// 行为不变）；传了 = 同一份轴、同一份多目标落点、同一份 DoT 相位同时给两侧。R 的差分因此只来自
-/// "决策怎么来"，不来自世界或口径。
-/// </para>
+/// 参考侧同参数重放），只把策略侧宿主换成 <see cref="RoutineHost"/>。世界铺法由 <see cref="ScenarioLandscape"/>
+/// 决定：不传 = `FightSchedule.Free` 的单目标木桩；传了 = 同一份轴、同一份多目标落点、同一份 DoT 相位给两侧，
+/// R 的差分因此只来自"决策怎么来"，不来自世界或口径。
 /// </summary>
 public static class ScenarioRunner
 {
     /// <summary>对一条 parse 跑场景闭环并与参考重放对比；异常转为 Error，不抛出。</summary>
     /// <param name="landscape">
-    /// 重放用的尺子（轴 + 多目标落点 + DoT 全局相位）；null = 旧口径
-    /// （<see cref="ScenarioLandscape.Free"/>：全程可打、单目标、相位 0），行为与引入这一层之前逐位相同。
-    /// 学生侧与参考侧共用同一份——两侧若各用一份，R 的分子与分母就不是同一个世界。
+    /// 重放用的尺子（轴 + 多目标落点 + DoT 全局相位）；null = <see cref="ScenarioLandscape.Free"/>
+    /// （全程可打、单目标、相位 0）。学生侧与参考侧共用同一份——各用一份，R 的分子与分母就不是同一个世界。
     /// </param>
     /// <param name="windowMs">
-    /// 前缀口径的窗口（毫秒）：两侧都只累计 <c>[0, windowMs)</c> 的伤害，
-    /// <c>R_window = 策略前缀威力 / 参考前缀威力</c>；null = 整场口径（行为与引入前缀之前相同）。
-    ///
-    /// <para>
-    /// 它**只作用于统计侧**：重放仍然按副本原长跑完。截断重放会让「战斗快结束」的判据提前成立
-    /// （收尾窗的豁免、`Completed` 的判据都挂在推进长度上），量到的差值就成了截断的产物。
-    /// 窗口 ≥ 副本时长时退化成整场，且与整场走同一条求和路径——`WindowRatio` 与 `Ratio` 逐位相等。
-    /// </para>
+    /// 前缀口径的窗口（毫秒）：两侧都只累计 <c>[0, windowMs)</c> 的伤害，null = 整场。
+    /// 它只作用于统计侧：重放仍按副本原长跑完——截断重放会让「战斗快结束」的判据提前成立。
+    /// 窗口 ≥ 副本时长时退化成整场，且走同一条求和路径，`WindowRatio` 与 `Ratio` 逐位相等。
     /// </param>
     /// <param name="advanceLimitMs">
-    /// **搜索专用**：世界只推进到这一刻就停（null = 跑完整场）。它不改变 <c>duration</c>，
-    /// 所以所有「距结束还有多久」的判据仍按副本原长算——这是它能与整场重放逐位对齐的前提，
-    /// 调用方必须自己证明前缀读数一致（<see cref="ApexSpikeExperiment"/> 每次都先做这条对照）。
-    /// 除 <see cref="ScenarioReplicaReading.PolicyPotency"/> 与前缀威力之外的读数
-    /// （DoT 覆盖率、窗内计数、`Completed`）只描述被推进的那一段，不能与整场读数混用。
+    /// 搜索专用：世界只推进到这一刻就停（null = 跑完整场）。它不改变 <c>duration</c>，
+    /// 所有「距结束还有多久」的判据仍按副本原长算。除 <see cref="ScenarioReplicaReading.PolicyPotency"/>
+    /// 与前缀威力之外的读数只描述被推进的那一段，不能与整场读数混用。
     /// </param>
     /// <param name="includeReference">
-    /// false = 不跑参考侧重放。只给「同一条 parse 上已经量过参考侧、现在只关心策略侧前缀」的
-    /// 搜索重放用：省掉一半时间，代价是 <c>ReferencePotency = 0</c>、`Ratio`/`WindowRatio` 为 NaN。
+    /// false = 不跑参考侧重放，只给关心策略侧前缀的搜索重放用：代价是 <c>ReferencePotency = 0</c>、
+    /// `Ratio`/`WindowRatio` 为 NaN。
     /// </param>
-    /// <param name="plan">
-    /// 本场排班表；null = 生产默认。配对评估靠它在同一进程里跑两套排班而不改静态属性
-    /// （静态属性一改，同一进程里的另一侧也跟着变，Δ 里就会混进"两边都换了"）。
-    /// </param>
+    /// <param name="plan">本场排班表；null = 生产默认。配对评估靠它在一进程里跑两套排班而不改静态属性。</param>
     /// <param name="parameters">本场两个排班容差；null = 生产默认。</param>
     /// <param name="policyFactory">
-    /// 用宿主自己的策略构造一个装饰器（拿到 <see cref="RoutineHost.Policy"/> 与排班器）。
-    /// 非 null 时优先于 <paramref name="policy"/>：装饰器要包住宿主那份贪心才能保住它的约束集，
-    /// 在宿主之外 new 一个 <c>GreedyPolicy</c> 会丢掉 `PlanConstraintSet`。
+    /// 用宿主自己的策略构造一个装饰器（拿到 <see cref="RoutineHost.Policy"/> 与排班器）；非 null 时优先于
+    /// <paramref name="policy"/>——装饰器要包住宿主那份贪心才能保住它的约束集，在宿主外 new 一个
+    /// <c>GreedyPolicy</c> 会丢掉 `PlanConstraintSet`。
     /// </param>
     /// <param name="stepMs">
     /// 世界推进步长（毫秒）；null = <see cref="ScenarioConstants.StepMs"/>（生产口径，逐位不变）。
-    ///
-    /// <para>
-    /// 它存在是为了**量离散化误差**：同一条 parse、同一装配、只改步长，ΔR 就是"时间量化"这一项
-    /// 的贡献。世界内部的 DoT 跳伤与状态到期都按精确时刻结算（<c>SimulatedCombatWorld.Time.cs</c>），
-    /// 所以步长只影响"决策能多晚看到一件事"——即提交时刻的粒度。
-    /// </para>
-    /// <para>
-    /// **不是**"调快用的开关"：默认值就是生产口径，任何读数都必须报出用了哪个步长。
-    /// </para>
+    /// 它存在是为了量离散化误差：世界内部的 DoT 跳伤与状态到期按精确时刻结算，步长只影响提交时刻的粒度。
+    /// 不是"调快用的开关"——任何读数都必须报出用了哪个步长。
     /// </param>
     public static ScenarioReplicaReading Run(
         FflogsReferenceSequence parse,
@@ -133,14 +111,10 @@ public static class ScenarioRunner
             // 两者都给时装饰器赢，因为它表达的是"在策略外面加一层"，不是"换一个策略"。
             if (policyFactory is not null)
                 host.Policy = policyFactory(host);
-            // **策略侧的轴**：世界拿到的是同一份轴（`world.SetSchedule`），但它只用来拦动作；
-            // 策略那一侧的「接下来会发生什么」必须走这里，否则 `BardTimelineProjection` 在
-            // `!HasFacts` 处早退、事件表恒空、爆发窗退回周期退化路径。
-            //
-            // 转换走 `BardEpisodeRunner.ToTimeline`——`eval kpi` 那条已接轴跑道的同一条路径，
-            // 不在这里另写一份：两份转换迟早会在「空轴怎么读」「fightEnd 取哪个」上分叉，
-            // 而分叉的两侧各自都有合理读数。free 尺子（`FightSchedule.Free`：无窗口、无总长）
-            // 落到它的 Empty 分支，行为与没接线时逐位相同。
+            // 策略侧的轴：世界拿到同一份轴（`world.SetSchedule`），但它只用来拦动作；策略那一侧「接下来会发生
+            // 什么」必须走这里，否则 `BardTimelineProjection` 在 `!HasFacts` 处早退、事件表恒空、爆发窗退回周期
+            // 退化路径。转换走 `BardEpisodeRunner.ToTimeline`（`eval kpi` 的同一条路径，不另写一份）：
+            // free 尺子（`FightSchedule.Free`）落到它的 Empty 分支，行为与没接线时逐位相同。
             host.Timeline = BardEpisodeRunner.ToTimeline(scale.Schedule);
             var monitor = new SubmissionViolationMonitor(world);
             var idle = new CdIdleFrameCounter(world);

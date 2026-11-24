@@ -37,7 +37,7 @@
   （`docs/contracts/trajectory-v1.md` 的 `profileHash`），包侧只用 `ObservationSchemaVersion`
   标识字段语义。
 - **没有 `BurstMode`**：`BardControl.BurstBlocked` 是"爆发开关关掉"的唯一判据
-  （`BardControl.cs:101-113`），语义上就是 `Hold`；再造 `Auto/Hold/Disabled` 会让同一个事实有两个来源。
+  （`BardControl.cs:83-96`），语义上就是 `Hold`；再造 `Auto/Hold/Disabled` 会让同一个事实有两个来源。
   没有可观测差异就不加第二套状态。
 
 ## 消费者

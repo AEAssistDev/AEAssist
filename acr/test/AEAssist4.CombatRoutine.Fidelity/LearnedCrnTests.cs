@@ -11,34 +11,25 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// CRN（common random numbers）端到端验证。世界 RNG 以 <c>hash(seed, tick, source)</c>
-/// 取值，使同一世界中不同动作的反事实共享触发。
-///
-/// <para>
-/// 只经过 <see cref="SimulatedCombatWorld"/> 的公开面（<c>TryUseAction</c> / <c>Advance</c> / <c>StatusTimeline</c>）。
-/// <c>SimulatedProcSampler</c> 是 internal，本测试工程不在 <c>InternalsVisibleTo</c> 里，
-/// 所以这里无法直接调用 <c>Judge</c>；改为测"世界对外表现出的 proc 判定"，这正是 CRN 要保证的东西。
-/// </para>
-///
-/// <para>
-/// 反事实构造：同一 seed 下，三个世界分别是"什么都不先施放 / 先施放 Caustic Bite(7406) / 先施放 Stormbite(7407)"，
-/// 然后三者都推进相同时长，再连续打 <see cref="Samples"/> 发爆裂箭（16495，鹰眼 350‰）。
-/// 每一发的绝对时刻与爆裂箭自己的提交序号在三个世界里都相同；若 CRN 成立，三者的逐发判定必须逐位一致。
-/// </para>
+/// CRN（common random numbers）端到端验证：世界 RNG 以 <c>hash(seed, tick, source)</c> 取值，
+/// 同一世界中不同动作的反事实共享触发。
+/// 只经 <see cref="SimulatedCombatWorld"/> 的公开面（<c>SimulatedProcSampler</c> 是 internal）；
+/// 同一 seed 下三个世界分别先打 Caustic Bite / Stormbite / 什么都不打，再连打 2000 发爆裂箭，
+/// 逐发判定必须逐位一致。
 /// </summary>
 public sealed class LearnedCrnTests
 {
     private static readonly uint BurstShotId = JobIds.Current.Actions.BurstShot;      // 鹰眼 proc 源：ProcPermille = 350
-    private static readonly uint HawksEyeStatusId = JobIds.Current.Statuses.HawksEye;  // 鹰眼
-    private static readonly uint CausticBiteId = JobIds.Current.Actions.CausticBite;     // 反事实动作 A
-    private static readonly uint StormbiteId = JobIds.Current.Actions.Stormbite;       // 反事实动作 B
+    private static readonly uint HawksEyeStatusId = JobIds.Current.Statuses.HawksEye;
+    private static readonly uint CausticBiteId = JobIds.Current.Actions.CausticBite;
+    private static readonly uint StormbiteId = JobIds.Current.Actions.Stormbite;
     private const ulong PlayerObjectId = 1;
     private const ulong TargetObjectId = 7;
     private const long ProbeIntervalMs = 3_000;  // 大于 GCD（2500），保证每发爆裂箭都能提交
     private const int Samples = 2_000;
     private const double HawksEyeProbability = 0.35;
 
-    // 设定概率的容差：±3%（大样本 2000 发下 σ ≈ 1.07%，±3% 约 2.8σ，固定种子下必然可复现）。
+    // 设定概率的容差 ±3%：大样本 2000 发下 σ ≈ 1.07%，固定种子下必然可复现。
     private const double Tolerance = 0.03;
 
     // 同种子同输入 → 逐发判定与逐发时刻完全相同。
@@ -52,7 +43,7 @@ public sealed class LearnedCrnTests
         Assert.Equal(Pattern(first.Granted), Pattern(again.Granted));
     }
 
-    // 换 seed 必须改变判定图案（否则 seed 根本没参与，上一条就是空话）。
+    // 换 seed 必须改变判定图案，否则 seed 根本没参与。
     [Fact]
     public void ChangingTheSeedChangesTheJudgments()
     {
@@ -97,18 +88,16 @@ public sealed class LearnedCrnTests
     }
 
     // 跑一个世界：可选先施放一个动作，推进 ProbeIntervalMs，然后连打 Samples 发爆裂箭。
-    // 返回每一发提交时的绝对时刻，以及这一发是否挂上了鹰眼（按状态时间轴上的 Applied/Refreshed 计）。
+    // 返回每发提交时的绝对时刻，以及这一发是否挂上了鹰眼（按状态时间线的 Applied/Refreshed 计）。
     private static ProbeRun Run(ulong seed, uint? castFirst)
     {
         var world = BuildWorld(seed, castFirst);
-        // 三个世界共用同一条时间网格：不管先不先施放，第一发爆裂箭都在 t = ProbeIntervalMs。
-        // 反事实只允许改变"施放了什么"，不允许改变"判定落在哪个时刻"。
+        // 时间网格固定：反事实只允许改变「施放了什么」，不允许改变「判定落在哪个时刻」。
         if (castFirst is { } first)
             Assert.True(world.TryUseAction(first, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
         world.Advance(ProbeIntervalMs);
 
-        // 基线取在反事实动作之后：动作自己的 proc（7406/7407 也带 350‰ 鹰眼）若在这里挂上鹰眼，
-        // 那是它自己的判定，不能被算成第一发爆裂箭的 grant。
+        // 基线取在反事实动作之后：7406/7407 自己也会挂鹰眼，那是它自己的判定，不算第一发爆裂箭的 grant。
         var ticks = new long[Samples];
         var granted = new bool[Samples];
         var seen = CountHawksEyeGrants(world);
@@ -136,7 +125,7 @@ public sealed class LearnedCrnTests
 
         var world = new SimulatedCombatWorld();
         world.SetPlayerLevel(100);
-        // 与 ReadyWorld 同口径：清成无歌的量谱，免得歌的 proc 混进鹰眼的判定里。
+        // 与 ReadyWorld 同口径：清成无歌的量谱，免得歌的 proc 混进鹰眼判定。
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
         world.DeclareRange(specs);
         world.SetEntities([Dummy(TargetObjectId)]);

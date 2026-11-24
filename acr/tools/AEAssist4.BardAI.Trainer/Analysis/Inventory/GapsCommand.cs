@@ -8,40 +8,31 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// `analyze gaps`：机制缺口队列（研究工具，不进生产策略、不改任何判据、不新增策略分支）。
-///
 /// <para>
-/// 它是窗口库存账（<see cref="InventoryCommand"/>）的下一步：账本只回答"窗头差几层、窗间长出来多少"，
-/// 而这个命令回答<b>"这段缺口里有多少是选择造成的、值多少威力"</b>——用充能区间算术把窗间消费
-/// 折成"本来省得下的层数"（<see cref="GapRow.BankableCharges"/>），再按威力折算排出一张队列。
+/// 它接在窗口库存账（<see cref="InventoryCommand"/>）之后：账本只回答「窗头差几层、窗间长出来多少」，这个命令回答
+/// 「这段缺口里有多少是选择造成的、值多少威力」——用充能区间算术把窗间消费折成「本来省得下的层数」
+/// （<see cref="GapRow.BankableCharges"/>），再按威力折算排出一张队列。
 /// </para>
 /// <para>
-/// <b>按发判，不按区判</b>：多充能池的复唱计时器持续在跑、到 <c>cap</c> 封顶，所以窗间那一发消费
-/// 可无损扣住的区间宽度是 <c>(cap − c) × per</c>（<c>c</c> = 那一发被消费时的层数），
-/// 而不是固定的 <c>cap × per</c>。<c>c = cap</c> 时宽度为 0——单充能动作就绪即 <c>c = cap</c>，
-/// 因此天然出局，不需要给动作 id 打特例。这一列是
-/// <see cref="GapRow.BankableCharges"/>（可咎责只用它）。
+/// 按发判、不按区判：可无损扣住的宽度是 <c>(cap − c) × per</c>（<c>c</c> = 那一发被消费时的层数），不是固定的
+/// <c>cap × per</c>；<c>c = cap</c> 时宽度为 0——单充能动作就绪即 <c>c = cap</c>，因此天然出局，不需要给动作 id 打特例。
 /// </para>
 /// <para>
-/// <b>相位搬移是另一列 &gt; 0 时是亏的</b>：单充能动作扣住不消费只是把下一次就绪整体后移
-/// （复唱在消费那一刻才起算），净额 = 窗内少打一发（<c>−pot</c>）+ 那一发搬进窗里多吃的倍率
-/// （<c>+pot × (f − 1)</c>）= <c>pot × (f − 2) &lt; 0</c>。它记在
-/// <see cref="GapRow.PhaseShiftable"/>，净额在 <see cref="GapRow.PhaseShiftNetPotencyAtStake"/>
-/// （恒为负：<b>扣住会少打一发，只有倍率差抵得过那一发本身时才划算</b>），
-/// 不进可咎责、也<b>不参与排序</b>——拿它当次键会把亏得最多的行排到队头。
+/// 相位搬移是另一列：单充能动作扣住不消费只是把下一次就绪整体后移，净额 <c>pot × (f − 2) &lt; 0</c>，记在
+/// <see cref="GapRow.PhaseShiftable"/> / <see cref="GapRow.PhaseShiftNetPotencyAtStake"/>，不进可咎责、也不参与排序
+/// （拿它当次键会把亏得最多的行排到队头）。
 /// </para>
 /// <para>
-/// <b>两把尺子照旧不可比</b>：<c>selection</c> 走 episode 探针，其余集名走 fflogs replay 探针，
-/// 每行都带 <c>probe=</c> 与 <c>set=</c>；窗口起点与施放时刻来源不同，读数不能并排当同一件事。
+/// 两把尺子照旧不可比：<c>selection</c> 走 episode 探针，其余集名走 fflogs replay 探针，每行都带 <c>probe=</c> 与
+/// <c>set=</c>；窗口起点与施放时刻来源不同，读数不能并排当同一件事。
 /// </para>
 /// <para>
-/// <b>毛额与可兑现是两列</b>：<see cref="GapRow.GrossPotencyAtStake"/> 假设攒下的层都能在窗内花掉，
-/// 只表示倍率差；<see cref="GapRow.DeliverablePotencyAtStake"/> 再被这一窗实际腾得出的格数卡一次
-/// （<c>min(bankableCharges, spareWeaveSlots)</c>，其中 spare 已扣掉窗内排班之外的 oGCD 占用）。
-/// <b>队列按后者排序</b>——格数不够时毛额会把打不出去的行排到队头。
+/// 毛额与可兑现是两列：毛额假设攒下的层都能在窗内花掉，只表示倍率差；可兑现再被这一窗实际腾得出的格数卡一次
+/// （<c>min(bankableCharges, spareWeaveSlots)</c>，spare 已扣掉窗内排班之外的 oGCD 占用），队列按后者排序。
 /// </para>
 /// <para>
-/// 用法：<c>analyze gaps --allow-research [--sets=selection|reference,...] [--copies=N]
-/// [--step-ms=N] [--out=path]</c>。退出码：参数错 / 数据缺失 / 读不出来 → 2；跑通 → 0。
+/// 用法：<c>analyze gaps --allow-research [--sets=selection|reference,...] [--copies=N] [--step-ms=N] [--out=path]</c>。
+/// 退出码：参数错 / 数据缺失 / 读不出来 → 2；跑通 → 0。
 /// </para>
 /// </summary>
 internal static class GapsCommand
@@ -334,8 +325,8 @@ internal static class GapsCommand
         return count;
     }
 
-    // 每窗的余格：占用是按窗数的（排班之外的 oGCD 施放总数），同一窗里各行的 SpareWeaveSlots 相同。
-    // 报最小/中位/最大，是为了让"容量到底卡不卡"能一眼看出来，而不是只留在 JSON 里。
+    // 每窗的余格：占用是按窗数的（排班之外的 oGCD 施放总数），同一窗里各行的 SpareWeaveSlots 相同；
+    // 报最小/中位/最大，让「容量到底卡不卡」一眼看得出，而不是只留在 JSON 里。
     internal static void PrintSpareDistribution(IReadOnlyList<GapRow> rows)
     {
         HashSet<(string Set, string Scenario, int Window)> seen = [];
@@ -378,9 +369,8 @@ internal static class GapsCommand
     }
 
     /// <summary>
-    /// 一行队列读数。<paramref name="fromLog"/> 时 <c>arrived</c> / <c>headroom</c> 打 <c>unknown</c>
-    /// （日志没有窗头快照，0 会被读成"窗头空着"）；<paramref name="chargeUnknown"/> 或这一行没有可判的发
-    /// 时两列充能打 <c>unknown</c>（日志里没有 <c>chgBefore</c>，0 会被读成"测过，省不下一层"）。
+    /// 一行队列读数。<paramref name="fromLog"/> 时 <c>arrived</c> / <c>headroom</c> 打 <c>unknown</c>（日志没有窗头快照，
+    /// 0 会被读成「窗头空着」）；<paramref name="chargeUnknown"/> 或这一行没有可判的发时两列充能也打 <c>unknown</c>。
     /// </summary>
     internal static void PrintRow(int rank, GapRow row, bool fromLog, bool chargeUnknown)
     {
@@ -421,10 +411,7 @@ internal static class GapsCommand
             + $"windowMultiplier={FormatMultiplier(row.WindowMultiplier)}{premise}"));
     }
 
-    /// <summary>
-    /// 日志模式的队列打印：口径说明只留"逐发判"这一条（其余几条讲的是窗头缺口与格数，
-    /// 而日志里这两列本来就是未知）。
-    /// </summary>
+    /// <summary>日志模式的队列打印：口径说明只留「逐发判」这一条（其余几条讲窗头缺口与格数，日志里这两列本来就未知）。</summary>
     internal static void PrintLogQueue(InventoryLogReport inventory, IReadOnlyList<GapRow> queue)
     {
         ArgumentNullException.ThrowIfNull(inventory);

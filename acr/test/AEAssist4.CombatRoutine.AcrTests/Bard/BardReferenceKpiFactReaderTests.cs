@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// A5：参考侧事实读取（`FflogsCachedDataset` → `BardReferenceKpiFacts`）。
+// 参考侧事实读取（`FflogsCachedDataset` → `BardReferenceKpiFacts`）。
 // 数据集全部在内存里手工搭：不需要真实缓存文件，也不建世界——读的只是事件流。
 // 每个断言都要能追到"哪条事件、哪个判据"；拿不到输入的路径断言 `SkippedReason` 而不是 0。
 public class BardReferenceKpiFactReaderTests
@@ -395,7 +395,7 @@ public class BardReferenceKpiFactReaderTests
     [Fact]
     public void BurstBuffSpansAreShiftedBackByTheCastProjectionLag()
     {
-        // 每次猛者的 cast 都在对应 applybuff 之前 534 ms（实测中位差）：窗口边界按 cast 的时钟平移。
+// 每次猛者的 cast 都在对应 applybuff 之前 534 ms：窗口边界按 cast 的时钟平移。
         var events = GcdCasts(BardAction.BurstShot, 12, 1_000, 2_500);
         for (var index = 0; index < 4; index++)
         {
@@ -663,4 +663,3 @@ public class BardReferenceKpiFactReaderTests
         builder.Append('}');
     }
 }
-

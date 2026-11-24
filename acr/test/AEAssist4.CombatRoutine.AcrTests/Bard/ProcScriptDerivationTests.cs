@@ -4,16 +4,12 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 从记录里推出运气脚本（`ProcScriptDeriver`），再把它当重放臂的输入。
-//
-// 这里钉五件事：
-//   1. 鹰眼序号是"这一发之前的武器技能序号"（1-based、只数记录里的 GCD），退化记录（第一发就是
-//      辉煌箭）不抛；
-//   2. 诗心那一侧是最大值假设：每首歌的跨度 min(45s, 到下一首的间隔)，跳数 = 跨度/3000 + 1，
-//      逐跳全给；报告必须逐字带 `assumption=repertoire:full`；
-//   3. 真实 top-20 的 GCD 通道提交率门是 99%（oGCD 的队头阻塞是另一个问题，门只管 GCD）；
+// 从记录里推出运气脚本（`ProcScriptDeriver`），再把它当重放臂的输入。钉五件事：
+//   1. 鹰眼序号是"这一发之前的武器技能序号"（1-based、只数记录里的 GCD），第一发就是辉煌箭的退化记录不抛；
+//   2. 诗心按最大值假设：每首歌跨度 min(45s, 到下一首的间隔)，跳数 = 跨度/3000 + 1，报告带 `assumption=repertoire:full`；
+//   3. 真实 top-20 的 GCD 通道提交率门只管 GCD（oGCD 的队头阻塞是另一个问题）；
 //   4. 同一份记录 + 同一份推导脚本两次重放逐位相同（脚本里没有随机数、没有墙钟）；
-//   5. `--proc-script=off` 仍逐位等于引入脚本之前的读数（"缺失即不变"在命令面也成立）。
+//   5. `--proc-script=off` 仍逐位等于引入脚本之前的读数。
 public class ProcScriptDerivationTests
 {
     static ProcScriptDerivationTests() => TrainingWorld.Configure(allowResearch: true);
@@ -67,8 +63,8 @@ public class ProcScriptDerivationTests
     public void TheAcceptedPrefixShiftsTheOrdinalToWhatTheWorldActuallyTook()
     {
         // 世界只给成功提交的 GCD 推进 `_weaponUseCount`。这条夹具模拟"前 3 发里世界只接受了 2 发"：
-        // 记录里的第 4 发（辉煌箭，记录序号 #3）在世界眼里是第 #2 次武器技能之后。
-        // 不做这层映射时脚本发的是 #3，落在一个被拒的动作上——世界不会发鹰眼，辉煌箭就被判"前提不满足"。
+        // 记录里的第 4 发（辉煌箭，记录序号 #3）在世界眼里是第 #2 次武器技能之后——不做这层映射时
+        // 脚本发的是 #3，落在一个被拒的动作上，世界不发鹰眼，辉煌箭就被判"前提不满足"。
         var actions = Parse(
             Row(500, BurstShot),
             Row(3_000, BurstShot),
@@ -164,14 +160,10 @@ public class ProcScriptDerivationTests
                 + $"ogcd={row.OgcdSubmitted}/{row.OgcdTotal} potency={row.TotalPotency:0}");
         }
 
-        // 门槛分两层：`GcdNorthStarGate`（99%）当前达不到——达不到时不许把
-        // 北极星门挪低，所以这里断言的是 `GcdRegressionFloor`（当前读数 − 2 个点）：
-        // 跌破它说明推导器或重放宿主坏了，而不是"还差 oGCD 通道那一步"。
-        // 剩下的 GCD 丢弃分两类：
-        //   * 爆破箭/共鸣箭/返场余音：前提是 2692/3862/3863，来自绝峰箭/纷乱箭/光明神的最终乐章，
-        //     不是 `SimulatedProcScript` 的两个接缝；那几条上游 oGCD 又常被 oGCD 通道的队头阻塞丢掉；
-        //   * 辉煌箭：GCD 通道被上面几类挡住 6 秒的级联里，30 秒的鹰眼过期，而推导脚本只在
-        //     记录里的武器技能序号上发（重放漏掉一发 GCD，后面的序号整体前移一位）。
+        // 门槛分两层：`GcdNorthStarGate`（99%）当前达不到，达不到时不许把北极星门挪低，所以这里断言的是
+        // `GcdRegressionFloor`（当前读数 − 2 个点）：跌破它说明推导器或重放宿主坏了，而不是"还差 oGCD 通道那一步"。
+        // 剩下的 GCD 丢弃分两类：爆破箭/共鸣箭/返场余音（前提 2692/3862/3863 来自上游 oGCD，常被 oGCD 队头阻塞丢掉），
+        // 以及被前面几类挡住 6 秒的级联里 30 秒鹰眼过期的辉煌箭（重放漏一发 GCD，后面的序号整体前移一位）。
         Assert.True(
             rate >= GcdRegressionFloor,
             $"derived GCD submission rate {rate:P2} ({submitted}/{total}) fell below the "
@@ -184,7 +176,7 @@ public class ProcScriptDerivationTests
     /// <summary>GCD 通道要当"北极星"的门槛（达不到：oGCD 队头阻塞先挡着）。</summary>
     private const double GcdNorthStarGate = 0.99;
 
-    /// <summary>回退线：实测 83.8%，跌两个点就说明推导器/重放宿主坏了。</summary>
+    /// <summary>回退线：当前读数 − 2 个点，跌破说明推导器或重放宿主坏了。</summary>
     private const double GcdRegressionFloor = 0.82;
 
     [Fact]
@@ -219,14 +211,10 @@ public class ProcScriptDerivationTests
             return;
         }
 
-        // 未认证重放基线（固定 seed 快照，事件驱动时间模型）：总发数 6 006、GCD 3 234、oGCD 2 705；
-        // 提交 5 349、GCD 提交 2 869、oGCD 提交 2 480；mean potency 68 782。
-        // 调度侧的十个计数格与 DoT 结算解耦：宽限、时间轴声明的不可选中段、`RefreshOnly` 的
-        // 结算延迟只改 DoT 跳伤害与 mean potency，不改任何一个动作的合法性、复唱或 proc 判定。
-        // 若这里出现提交数变化，说明那条守卫漏进了别的判据，或动作目录的目标声明变了。
-        //
-        // 求值点是"世界停点 + 100ms 决策栅格"，快照只在时间模型或数据源换代时重写；
-        // 十个计数格逐项精确锁死，换快照不等于放宽判据。
+        // 未认证重放基线（固定 seed 快照，事件驱动时间模型）：调度侧的十个计数格与 DoT 结算解耦——
+        // 宽限、时间轴声明的不可选中段、`RefreshOnly` 的结算延迟只改 DoT 跳伤害与 mean potency，
+        // 不改任何一个动作的合法性、复唱或 proc 判定。求值点是"世界停点 + 100ms 决策栅格"，
+        // 快照只在时间模型或数据源换代时重写；计数格逐项精确锁死，换快照不等于放宽判据。
         var rows = OffReplays.Value;
         Assert.Equal(20, rows.Count);
         Assert.Equal(5_349, rows.Sum(static row => row.Submitted));

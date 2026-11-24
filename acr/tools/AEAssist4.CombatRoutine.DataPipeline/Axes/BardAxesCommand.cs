@@ -39,7 +39,7 @@ public static class BardAxesCommand
         for (var argumentIndex = 0; argumentIndex < args.Length; argumentIndex++)
         {
             var argument = args[argumentIndex];
-            if (TryValue(argument, "--set", args, ref argumentIndex, out var setValue))
+            if (DataCli.TryValue(argument, "--set", args, ref argumentIndex, out var setValue))
             {
                 var items = setValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 if (items.Length == 0)
@@ -63,37 +63,37 @@ public static class BardAxesCommand
                 continue;
             }
 
-            if (TryValue(argument, "--fight", args, ref argumentIndex, out var fightValue))
+            if (DataCli.TryValue(argument, "--fight", args, ref argumentIndex, out var fightValue))
             {
                 fightOverride = fightValue;
                 continue;
             }
 
-            if (TryValue(argument, "--out", args, ref argumentIndex, out var outValue))
+            if (DataCli.TryValue(argument, "--out", args, ref argumentIndex, out var outValue))
             {
                 outDirectory = outValue;
                 continue;
             }
 
-            if (TryValue(argument, "--corpus", args, ref argumentIndex, out var corpusValue))
+            if (DataCli.TryValue(argument, "--corpus", args, ref argumentIndex, out var corpusValue))
             {
                 corpus = corpusValue;
                 continue;
             }
 
-            if (TryValue(argument, "--schedules", args, ref argumentIndex, out var schedulesValue))
+            if (DataCli.TryValue(argument, "--schedules", args, ref argumentIndex, out var schedulesValue))
             {
                 schedules = schedulesValue;
                 continue;
             }
 
-            if (TryValue(argument, "--generated-on", args, ref argumentIndex, out var generatedValue))
+            if (DataCli.TryValue(argument, "--generated-on", args, ref argumentIndex, out var generatedValue))
             {
                 generatedOn = generatedValue;
                 continue;
             }
 
-            if (TryValue(argument, "--confidence", args, ref argumentIndex, out var confidenceValue))
+            if (DataCli.TryValue(argument, "--confidence", args, ref argumentIndex, out var confidenceValue))
             {
                 if (!double.TryParse(confidenceValue, NumberStyles.Float, CultureInfo.InvariantCulture, out confidence)
                     || double.IsNaN(confidence)
@@ -296,30 +296,6 @@ public static class BardAxesCommand
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
     };
-
-    private static bool TryValue(string argument, string name, string[] args, ref int index, out string value)
-    {
-        if (argument.StartsWith(name + "=", StringComparison.Ordinal))
-        {
-            value = argument[(name.Length + 1)..];
-            return true;
-        }
-
-        if (string.Equals(argument, name, StringComparison.Ordinal))
-        {
-            if (index + 1 >= args.Length)
-            {
-                value = string.Empty;
-                return true;
-            }
-
-            value = args[++index];
-            return true;
-        }
-
-        value = string.Empty;
-        return false;
-    }
 
     private static string NormalizePath(string path) => path.Replace('\\', '/');
 }

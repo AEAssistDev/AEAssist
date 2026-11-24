@@ -21,10 +21,7 @@ internal sealed record PriorityDevReading(PriorityDevReplica Replica, ScenarioRe
 /// <param name="After">换后该车道的有序列表。</param>
 /// <param name="Deltas">dev 副本 上相对"当前表"的 Δ期望伤害绝对值（按 dev 顺序）。</param>
 /// <param name="DeltasPercent">dev 副本 上相对"当前表"的 Δ期望伤害百分比（按 dev 顺序）。</param>
-/// <param name="ChangedCopies">
-/// dev 副本 里决策哈希真的变了几条。它是"这条交换到底改了行为没有"的**测量**，
-/// 不是从 Δ 里猜的：Δ 全 0 也可能是决策变了但期望伤害恰好相同。
-/// </param>
+/// <param name="ChangedCopies">dev 副本里决策哈希真的变了几条：它是"这条交换改了行为没有"的测量，不是从 Δ 里猜的。</param>
 /// <param name="Accepted">是否被接受。</param>
 /// <param name="Reason">接受/拒绝理由（英文短句，报告里按出现次数聚合）。</param>
 internal sealed record PriorityTableStep(
@@ -77,10 +74,7 @@ internal sealed record PriorityTableRound(
 /// <param name="LearningStats">最后一轮记录时 dev 副本上表策略的命中账（没有轮次时为空账）。</param>
 /// <param name="GcdDecisions">最后一轮记录到的 GCD 决策数（诊断用）。</param>
 /// <param name="ApexOffered">其中候选域里含绝峰箭的决策数（诊断用：上游把多少绝峰箭报价挡在域外）。</param>
-/// <param name="DistanceTierOccurrences">
-/// 学习期每个窗距离档被走过的决策次数（下标即档位，长度 <see cref="PriorityBucket.BurstDistanceTierCount"/>）。
-/// 它是"新维度有没有真的被用到"的正面证据：全落在 4 档（不可知）就说明投影没喂进来。
-/// </param>
+/// <param name="DistanceTierOccurrences">学习期每个窗距离档被走过的决策次数（下标即档位）：全落在 4 档（不可知）就说明投影没喂进来。</param>
 internal sealed record PriorityTableSearchOutcome(
     PriorityTable Table,
     IReadOnlyList<PriorityTableStep> Steps,
@@ -131,32 +125,10 @@ internal sealed record PriorityTableSearchOutcome(
 }
 
 /// <summary>
-/// 坐标上升学表：每一轮先回放 dev 找出"这一帧落在哪个桶、域里有哪些候选、当前选了谁"，
-/// 再把热点桶里第 2/3 名提到第 1 名，用**完整配对重放**读出 Δ期望伤害。
-///
-/// <para>
-/// **判据**：dev 副本 **逐条 Δ ≥ 0** 且**合并均值 &gt; +0.10 %** 才接受。门槛不用中位，
-/// 因为 n=3 时"中位为正"等价于"至少两条各自涨 &gt; 0.10 %"，会把"都不亏、一条严格为正"的局部改进整批拒掉；
-/// 中位照报，但只当旁证。防过拟合由"逐条 ≥ 0"承担（一份赚两份亏直接被拒），
-/// 防噪声由"合并均值"承担（一条小涨抵不过两条不动）。
-/// </para>
-/// <para>
-/// **dev 样本量**：判据里"逐条 Δ ≥ 0"的对象是 `--dev-copies` 展开后的**全部** dev 副本
-/// （默认 3 条；`--dev-copies=5` 是 3 集 × 5 副本 = 15 条），不是每集的中位。每集只取单副本时，
-/// 噪声大于效应量，一次净负交换会被当成改进；按副本展开后"每一条都不亏"才有约束力。
-/// 代价是每条提议要重放一遍全部 dev 副本（15 条 ⇒ 15 次重放），
-/// 另加每轮开始时两侧基线各记 15 次。
-/// </para>
-/// <para>
-/// 每条提议都记**决策哈希差分**：dev 副本 里决策哈希真的变了几条（<see cref="PriorityTableStep.ChangedCopies"/>）。
-/// 于是"no behavioural change"这种含糊标签被换成有测量的 "same decisions"——Δ 全 0 且哈希没变才是同一件事。
-/// 接受之后当前读数换成这一次的候选读数，下一提议就在新表上试；这是单调的坐标上升，不吃回头草。
-/// </para>
-/// <para>
-/// 确定性来自四处：dev 顺序是命令行给的、热点排序是"频次降序 → 桶键序数 → 车道"、候选提到前面的次序
-/// 是域内出现次序、热点窗口是热点列表的连续切片而游标只由"这一轮有没有接受"决定。没有随机数、没有墙钟、
-/// 没有并行（学习期 <see cref="PriorityTableEvaluator"/> 串行跑）。
-/// </para>
+/// 坐标上升学表：每一轮先回放 dev 找出"这一帧落在哪个桶、域里有哪些候选、当前选了谁"，再把热点桶里第 2/3 名提到第 1 名，
+/// 用完整配对重放读出 Δ期望伤害。判据是 dev 副本逐条 Δ ≥ 0 且合并均值 > +0.10 %（不用中位：n=3 时"中位为正"会把"都不亏、一条严格为正"整批拒掉）。
+/// 每条提议都记决策哈希差分，"Δ 全 0"与"决策没变"因此分得开；接受后即在新表上继续，单调不吃回头草。
+/// 确定性来自四处：dev 顺序、热点排序（频次降序 → 桶键序数 → 车道）、候选次序（域内出现次序）、热点游标（只由"这一轮有没有接受"决定）。
 /// </summary>
 internal sealed class PriorityTableSearch
 {
@@ -181,7 +153,6 @@ internal sealed class PriorityTableSearch
     // 分层热点模式下每档各自的游标（关掉时不用）。
     private readonly int[] _tierCursors = new int[PriorityBucket.BurstDistanceTierCount];
 
-    /// <summary>构造。</summary>
     /// <param name="evaluator">配对重放器（学习期内部串行调用它）。</param>
     /// <param name="dev">dev 副本（顺序即报告顺序）。</param>
     /// <param name="budget">单次重放预算。</param>
@@ -357,16 +328,14 @@ internal sealed class PriorityTableSearch
                         break;
                 }
 
-                // 扣住：这一格 weave 空着。只对 oGCD 车道生成——GCD 空闲等于白丢一拍，
-                // 那不是"攒资源"而是"少打"，安全门直接不让它进提议集。
+                // 扣住：这一格 weave 空着。只对 oGCD 生成——GCD 空闲是白丢一拍，安全门不让它进提议集。
                 if (!_truncated && _holdMoves && !group.IsGcd && !existingHeld && laneBefore.Count > 0)
                     Propose(laneBefore, []);
 
                 if (_truncated)
                     break;
 
-                // 局部函数：一次提议的完整流程（建副本、配对重放、判据、记账）。捕获 group/table/before，
-                // 所以把"提议什么"与"怎么判"分开，加 move 种类时只改上面的生成段。
+                // 局部函数：一次提议的完整流程（建副本、配对重放、判据、记账）；捕获 group/table/before，加 move 种类时只改生成段。
                 void Propose(List<uint> laneBefore, List<uint> laneAfter)
                 {
                     if (_evaluations + _dev.Count > _budget)
@@ -433,8 +402,7 @@ internal sealed class PriorityTableSearch
                     $"{round}  hot={window.Count}/{hot.Count} proposals={proposals} accepted={accepted} rejected={rejected} "
                     + $"buckets={table.BucketCount} entries={table.EntryCount} used={_evaluations}/{_budget}"));
 
-            // 有过接受就把游标归零：表变了，之前被拒的桶可能重新值得试；一条都没接受就往下扫，
-            // 免得把同样的热点再试一遍、白烧预算。
+            // 有过接受就把游标归零（表变了，之前被拒的桶可能重新值得试）；一条都没接受就往下扫，免得白烧预算。
             if (accepted > 0)
             {
                 cursor = 0;
@@ -461,19 +429,14 @@ internal sealed class PriorityTableSearch
 
     /// <summary>
     /// 判据读数：每 120 秒归一的加权威力（<see cref="ScenarioReplicaReading.PolicyObjectiveValue"/>）。
-    ///
-    /// <para>
-    /// 只有一个判据。世界结算伤害（含暴击/直击掷骰）与期望伤害（不含增伤窗）都只作诊断列：
-    /// 用它们接受交换，等于在训练侧另立一把尺子，与生产目标的裁决互相矛盾。
-    /// </para>
+    /// 世界结算伤害（含暴击/直击掷骰）与期望伤害只作诊断列：拿它们接受交换等于另立一把尺子。
     /// </summary>
     private static double Value(ScenarioReplicaReading reading) => reading.PolicyObjectiveValue;
 
     /// <summary>日志里的口径标签。</summary>
     private static string JudgeLabel() => "weighted";
 
-    // 判据：全部 dev 副本逐条 Δ ≥ 0，且合并均值（按副本平均）> +0.10 %。
-    // 理由、拒因与"决策有没有真的变"的测量见类型注释。
+    // 判据：全部 dev 副本逐条 Δ ≥ 0，且合并均值（按副本平均）> +0.10 %；理由与测量见类型注释。
     private bool Judge(
         IReadOnlyList<double> deltas,
         IReadOnlyList<double> percents,
@@ -553,8 +516,7 @@ internal sealed class PriorityTableSearch
         ];
     }
 
-    // 分层窗口：每档先各取 perTier 个（各档自己的游标），剩余名额再按全局次序补。
-    // 这样 `gt3gcd` 独占 80 % 决策时，窗前两档仍能进每轮的候选。
+    // 分层窗口：每档先各取 perTier 个（各档自己的游标），剩余名额按全局次序补——`gt3gcd` 独占 80 % 决策时窗前两档仍能进候选。
     private List<PriorityHotGroup> TierWindow(IReadOnlyList<PriorityHotGroup> hot, int perTier, int total)
     {
         var byTier = new List<PriorityHotGroup>[PriorityBucket.BurstDistanceTierCount];
@@ -617,7 +579,7 @@ internal sealed class PriorityTableSearch
         List<PriorityDecision>? decisions = null)
     {
         _evaluations++;
-        return _evaluator.Replay(replica, table, decisions);
+        return _evaluator.Replay(replica, table, decisions, out _);
     }
 
     private static string Percent(double value) =>

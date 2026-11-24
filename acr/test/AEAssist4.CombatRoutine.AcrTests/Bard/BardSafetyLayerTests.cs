@@ -12,13 +12,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 决策面的验收网：把约束集、死亡恢复的爆发保持、织入预算与伶牙俐齿安全冗余
-/// 钉在 <see cref="BardResolver"/> 上。
-///
-/// <para>
+/// 决策面的验收网：把约束集、死亡恢复的爆发保持、织入预算与伶牙俐齿安全冗余钉在 <see cref="BardResolver"/> 上。
 /// 每条都成对：织入预算"满了不出手"必须同时"没满就出手"，安全层"该补时必须补"必须同时
 /// "关掉这条强制就不补"。只测前一半的话，一个永远不出手的实现能让整组测试通过。
-/// </para>
 /// </summary>
 public sealed class BardSafetyLayerTests
 {
@@ -26,11 +22,8 @@ public sealed class BardSafetyLayerTests
 
     /// <summary>
     /// 一格 GCD 里宿主报剩余织入容量为 0 时，oGCD 车道不出手。
-    ///
-    /// <para>
     /// 内核只判"这一帧还有没有槽"（`WeaveSlotsAvailable`），它不随本格已交出的发数递减，
     /// 所以这条预算必须由 resolver 自己按宿主的 `RemainingWeaveCapacity` 与 GCD 周期计数箍住。
-    /// </para>
     /// </summary>
     [Fact]
     public void TheWeaveBudgetStopsASubmissionWhenTheHostReportsNoCapacity()
@@ -53,12 +46,8 @@ public sealed class BardSafetyLayerTests
 
     /// <summary>
     /// 军神期间两条 DoT 快断时，安全层把这一格改判成伶牙俐齿，并记一次改判。
-    ///
-    /// <para>
-    /// 判据在 `BardSafetyPolicy.TryGetForcedRefresh`：不是"伶牙俐齿收益高"，
-    /// 而是"再晚就补不到正在跳的那份"。所以这里钉的是改判本身——关掉冗余（0）时改判计数必须为 0，
-    /// 否则一个"永远优先伶牙俐齿"的实现也能让前一句通过。
-    /// </para>
+    /// 判据在 `BardSafetyPolicy.TryGetForcedRefresh`：不是"伶牙俐齿收益高"，而是"再晚就补不到正在跳的那份"。
+    /// 关掉冗余（0）时改判计数必须为 0，否则一个"永远优先伶牙俐齿"的实现也能让前一句通过。
     /// </summary>
     [Fact]
     public void TheIronJawsSafetyLayerOverridesTheGreedyChoice()
@@ -76,17 +65,11 @@ public sealed class BardSafetyLayerTests
     }
 
     /// <summary>
-    /// 两条 DoT 只差一个 GCD 时，安全层把这一格改判成伶牙俐齿**合并**，而不是只补快掉的那条。
-    ///
-    /// <para>
-    /// 判据是"另一条也在这一个 GCD 内到期"（`BardSafetyPolicy.MergeAlignMs`）：两条在起手上就差
-    /// 一个 GCD，之后相位差一直保持，严格按 3 秒判就永远只能单补、永远交不出伶牙俐齿，两条的相位
-    /// 也永远错开（KPI `burst-window-actions` 每窗都欠一发）。合并顶掉的只是安全线之外的那 ≤2.5 秒。
-    /// </para>
-    /// <para>
-    /// 反向对照是下面那半：另一条还有 8 秒（远超一个 GCD）时不许动它——否则就是"一条快断就把
-    /// 40 秒的存量整段顶掉"，`dot-clip-per-min` 会从 9.3 顶回 14 以上。
-    /// </para>
+    /// 两条 DoT 只差一个 GCD 时，安全层把这一格改判成伶牙俐齿合并，而不是只补快掉的那条。
+    /// 判据是"另一条也在这一个 GCD 内到期"（`BardSafetyPolicy.MergeAlignMs`）：两条在起手上就差一个 GCD，
+    /// 之后相位差一直保持，严格按 3 秒判就永远只能单补、永远交不出伶牙俐齿，KPI `burst-window-actions`
+    /// 每窗都欠一发。合并顶掉的只是安全线之外的那 ≤2.5 秒。
+    /// 反向对照：另一条还有 8 秒（远超一个 GCD）时不许动它——否则一条快断就把 40 秒存量整段顶掉。
     /// </summary>
     [Fact]
     public void TheSafetyLayerMergesTwoDotsThatAreOneGcdApart()
@@ -111,13 +94,9 @@ public sealed class BardSafetyLayerTests
     }
 
     /// <summary>
-    /// 增伤窗**末尾**的那一格，安全层**无条件整对重铺**一次，把 DoT 周期钉成"从窗尾起算的 45 秒"。
-    ///
-    /// <para>
-    /// 窗开时刷新只是把增伤覆盖在本来就有增伤的时间上（覆盖完就到期）；放在窗尾，一次刷新买到的
-    /// 45 秒里有一段落在增伤结束之后。判据是"三条增伤里最短的那条只剩一个 GCD 槽"。
-    /// 开场窗（60 秒之前）不钉：那时两条 DoT 才挂上几秒，重铺等于白丢 40 秒。
-    /// </para>
+    /// 增伤窗末尾的那一格，安全层无条件整对重铺一次，把 DoT 周期钉成"从窗尾起算的 45 秒"。
+    /// 窗开时刷新只是把增伤覆盖在本来就有增伤的时间上；放在窗尾，一次刷新买到的 45 秒里有一段落在增伤结束之后。
+    /// 判据是"三条增伤里最短的那条只剩一个 GCD 槽"。开场窗（60 秒之前）不钉：那时两条 DoT 才挂上几秒，重铺等于白丢 40 秒。
     /// </summary>
     [Fact]
     public void TheSafetyLayerPinsTheDotPhaseAtTheWindowTail()
@@ -154,18 +133,12 @@ public sealed class BardSafetyLayerTests
     // ── 死亡恢复的爆发保持 ──────────────────────────────────────────────────
 
     /// <summary>
-    /// 刚开完爆发就死、复活时**这一窗只剩尾巴**：三个爆发开关不许立刻补开（等到下一个 120 秒周期）。
-    ///
-    /// <para>
+    /// 刚开完爆发就死、复活时这一窗只剩尾巴：三个爆发开关不许立刻补开（等到下一个 120 秒周期）。
     /// 这条判据在单层里是 `BardResolver.TryResolveFirstIntent` 的 `burst-switch-held` 拒绝；
     /// 决策面只有一个决策者，所以改成把这三个开关从候选域里剔掉（`ApplySafetyLayer`）。
-    /// 这里同时钉住反向对照：同一套帧、只是死前没有爆发 buff 时，开关必须回到候选域
-    /// ——否则一个"永远不交爆发"的实现也能让前一句通过。
-    /// </para>
-    /// <para>
-    /// 时序：窗头约 5 秒，死在 16 秒、复活在 20 秒 ⇒ 窗只剩 5 秒、窗头已经过去 15 秒，
-    /// 补交盖不回来（判据见 <see cref="BardRecoveryBurstHold"/>），所以保持。
-    /// </para>
+    /// 反向对照：同一套帧、只是死前没有爆发 buff 时，开关必须回到候选域。
+    /// 时序：窗头约 5 秒，死在 16 秒、复活在 20 秒 ⇒ 窗只剩 5 秒、窗头已经过去 15 秒，补交盖不回来
+    /// （判据见 <see cref="BardRecoveryBurstHold"/>），所以保持。
     /// </summary>
     [Fact]
     public void ADiedDuringBurstHoldsTheSwitchesUntilTheNextCycle()
@@ -187,12 +160,9 @@ public sealed class BardSafetyLayerTests
     }
 
     /// <summary>
-    /// 复活时这一窗**才刚开**（还剩 16 秒、只漂掉 4 秒）：立刻补交，不再空等 120 秒。
-    ///
-    /// <para>
+    /// 复活时这一窗才刚开（还剩 16 秒、只漂掉 4 秒）：立刻补交，不再空等 120 秒。
     /// 判据是"还剩多少"：只看"死前爆发开着没开"时，剩下多少都保持，
     /// 补上去能盖住 16 秒团辅的那次机会被白白丢掉。
-    /// </para>
     /// </summary>
     [Fact]
     public void ResurrectedWhileTheWindowStillHasMostOfItsLengthReleasesTheSwitches()
@@ -211,15 +181,10 @@ public sealed class BardSafetyLayerTests
 
     /// <summary>
     /// 复活后"已经选定先唱哪首、但那首还没生效"期间，还要等的那几首必须从候选域里剔掉。
-    ///
-    /// <para>
-    /// 这条守的是判据的执行面：判据（先唱哪首、何时起唱）在 `BardRecoverySongGrid`，
-    /// 但只有落进裁剪 ledger 才真的改变候选域；判据对、ledger 空，等于没做。
-    /// </para>
-    /// <para>
-    /// 两档：摆位要求第一首晚起唱（`StartDelayMs > 0`）时三首全都要等，所以三首全剔；
-    /// 不需要推迟时只剔"不选的那两首"，选定那一首留在域里等它自己被选中。
-    /// </para>
+    /// 判据（先唱哪首、何时起唱）在 `BardRecoverySongGrid`，但只有落进裁剪 ledger 才真的改变候选域；
+    /// 判据对、ledger 空，等于没做。
+    /// 两档：摆位要求第一首晚起唱（`StartDelayMs &gt; 0`）时三首全剔；不需要推迟时只剔"不选的那两首"，
+    /// 选定那一首留在域里等它自己被选中。
     /// </summary>
     [Fact]
     public void RecoverySongGridRemovesTheSongsThatMustWaitFromTheCandidateDomain()
@@ -248,13 +213,10 @@ public sealed class BardSafetyLayerTests
 
     /// <summary>
     /// 终章门"按住 RF"的影子必须随下一窗打开一起消失。
-    ///
-    /// <para>
-    /// 这一族写的是**无终点**软禁令：它只该活到 hold 解除那一刻。约束源若不认领这个来源，
+    /// 这一族写的是无终点软禁令：它只该活到 hold 解除那一刻。约束源若不认领这个来源，
     /// `ContributeMerged` 会把它当成"别人写的"留下来，复活后按住的 RF 于是被降权到 episode 结束。
-    /// 这条走真 <see cref="BardResolver"/> 三帧（活 → 死 → 复活）外加放开那一刻：
-    /// 复活瞬间尾声 0 层、声明窗 [5s,25s) 还开着、下一窗在 125s，判据按住；到 125s 必须放开。
-    /// </para>
+    /// 走真 <see cref="BardResolver"/> 三帧（活 → 死 → 复活）外加放开那一刻：复活瞬间尾声 0 层、
+    /// 声明窗 [5s,25s) 还开着、下一窗在 125s，判据按住；到 125s 必须放开。
     /// </summary>
     [Fact]
     public void TheCodaHoldShadowIsLiftedWhenTheNextWindowOpens()
@@ -305,17 +267,11 @@ public sealed class BardSafetyLayerTests
     // ── 窗头扣留 × 安全层 ──────────────────────────────────────────────────
 
     /// <summary>
-    /// 窗头扣留中、两条 DoT 同处合并窗、安全层要伶牙俐齿：最终交出的**仍是伶牙俐齿**，且带 forced 标记。
-    ///
-    /// <para>
-    /// 扣留（窗头未交齐）与安全层（两条 DoT 都进了合并窗）对同一发给出相反结论。
-    /// 扣留在候选门上把伶牙俐齿剔掉时，安全层在剔完的域里找不到它就静默退回收益排序——
-    /// DoT 断掉、`IronJawsOverrides` 不涨、审计里没有任何一行能指出是谁弄丢的。
-    /// </para>
-    /// <para>
-    /// 反向对照把安全冗余关掉（0）：同样的两帧里扣留必须重新生效（那一发不在域里，改判计数为 0），
-    /// 否则"扣留根本没扣"也能让前一句通过。
-    /// </para>
+    /// 窗头扣留中、两条 DoT 同处合并窗、安全层要伶牙俐齿：最终交出的仍是伶牙俐齿，且带 forced 标记。
+    /// 扣留（窗头未交齐）与安全层（两条 DoT 都进了合并窗）对同一发给出相反结论。扣留在候选门上把伶牙俐齿
+    /// 剔掉时，安全层在剔完的域里找不到它就静默退回收益排序——DoT 断掉、`IronJawsOverrides` 不涨、
+    /// 审计里没有任何一行能指出是谁弄丢的。
+    /// 反向对照把安全冗余关掉（0）：同样的两帧里扣留必须重新生效，否则"扣留根本没扣"也能让前一句通过。
     /// </summary>
     [Fact]
     public void TheBurstHeadHoldCannotSwallowTheSafetyRefresh()
@@ -401,12 +357,9 @@ public sealed class BardSafetyLayerTests
 
     /// <summary>
     /// 插槽预算要按"一个 GCD 的时间"翻页，而不是只按 GCD 周期号。
-    ///
-    /// <para>
     /// 周期号只在真有一发 GCD 转起来时才翻页；目标不可选中的空档里它一直不动，于是"每周期两插"
     /// 会变成"整段空档两插"——歌这种自施动作也就跟着一起停了（m2s 有 53 秒这样的空档）。
-    /// 这条成对钉住：同一时刻第三发必须被拒；时间前进一个 GCD 之后（周期号没变）又必须放行。
-    /// </para>
+    /// 成对钉住：同一时刻第三发必须被拒；时间前进一个 GCD 之后（周期号没变）又必须放行。
     /// </summary>
     [Fact]
     public void TheWeaveBudgetReopensAfterOneGcdEvenIfTheCycleNumberStaysPut()
@@ -423,14 +376,10 @@ public sealed class BardSafetyLayerTests
     }
 
     /// <summary>
-    /// 世界里有一发被拒时，预算不能把这一格剩下的时间一起吞掉：一发落地、一发被拒之后，
-    /// 第三发仍必须能出手；而世界确认两发之后必须停——上限是**落地的发数**，不是本格提交的发数。
-    ///
-    /// <para>
-    /// `ConfirmedWeaveCount` 与 `SubmittedWeaveReservations` 是宿主报的跨帧事实。只看本地计数，
-    /// 被拒的那一发会永久占掉一个名额；只看宿主事实又会在宿主晚一拍更新时超发。
-    /// 这条用例把两个方向钉在同一段时序上。
-    /// </para>
+    /// 世界里有一发被拒时，预算不能把这一格剩下的时间一起吞掉：一发落地、一发被拒之后，第三发仍必须能出手；
+    /// 而世界确认两发之后必须停——上限是落地的发数，不是本格提交的发数。
+    /// `ConfirmedWeaveCount` 与 `SubmittedWeaveReservations` 是宿主报的跨帧事实。只看本地计数，被拒的那一发
+    /// 会永久占掉一个名额；只看宿主事实又会在宿主晚一拍更新时超发。这条用例把两个方向钉在同一段时序上。
     /// </summary>
     [Fact]
     public void AWeaveRefusedByTheWorldDoesNotSpendTheBudgetForTheNextOne()
@@ -464,15 +413,9 @@ public sealed class BardSafetyLayerTests
 
     /// <summary>
     /// 走完"活 → 死 → 复活"三帧，返回复活后的 resolver。
-    ///
-    /// <para>
     /// 三帧必须各换一个时刻：`Refresh` 同一帧时刻只跑一次，用同一个 `nowMs` 喂三次等于只喂了第一次。
     /// 死亡判定读的是死前最后一帧的观测（`RecordLiveState`），所以第一帧必须是"活着且如实带着爆发"。
-    /// </para>
-    /// <para>
-    /// `deadAtMs` 离第一帧越远，复活时"这一窗还剩多久"越短——补交判据比的就是
-    /// 剩下的与已经过去的那两个量，所以两个方向都必须能摆出来。
-    /// </para>
+    /// `deadAtMs` 离第一帧越远，复活时"这一窗还剩多久"越短——补交判据比的就是剩下的与已经过去的那两个量。
     /// </summary>
     private static (BardResolver Resolver, BardRecoveryController Recovery) AfterDying(
         bool raging,
@@ -586,4 +529,3 @@ public sealed class BardSafetyLayerTests
         return captured;
     }
 }
-

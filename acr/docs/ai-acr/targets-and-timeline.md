@@ -6,24 +6,24 @@
 
 # 目标模型
 
-`BardTarget` 是按帧重建的**值**，不是世界状态的第二份真值（`BardTarget.cs:10-18`）。
+`BardTarget` 是按帧重建的**值**，不是世界状态的第二份真值（`BardTarget.cs:10-26`）。
 
 | 字段 | 含义 | 出处 |
 |---|---|---|
-| `Id` / `ObjectId` / `DataId` | 时间轴稳定 id、运行期 object id、游戏 DataId | `BardTarget.cs:20-22` |
-| `Role` | 焦点或 AoE | `BardTarget.cs:23` |
-| `SpawnMs` / `DespawnMs` | 时间轴预计出现 / 消失时刻；`DespawnMs` 为 null = 打到战斗结束或没声明 | `BardTarget.cs:24-25` |
-| `HpPercent` | 当前 HP 百分比；null = 读不到 | `BardTarget.cs:26` |
-| `IsPresent` / `IsTargetable` | 是否在场、是否可选中（已含全局不可选中窗） | `BardTarget.cs:27-28` |
-| `IsDotBlacklisted` | 该 DataId 是否在 DoT 黑名单上 | `BardTarget.cs:29` |
-| `EstimatedRemainingLifeMs` | 预计还能活多久；null = 证据不足 | `BardTarget.cs:30` |
-| `TargetableRemainingMs` | 当前可选中段还剩多久；null = 不知道 | `BardTarget.cs:31` |
-| `Caustic/StormRemainingMs`、快照倍率 | 两条 DoT 的剩余与施加快照 | `BardTarget.cs:32-35` |
-| `DistanceYalms` | hitbox-aware 距离；null = 位置读不到 | `BardTarget.cs:37-38` |
+| `Id` / `ObjectId` / `DataId` | 时间轴稳定 id、运行期 object id、游戏 DataId | `BardTarget.cs:11-13` |
+| `Role` | 焦点或 AoE | `BardTarget.cs:14` |
+| `SpawnMs` / `DespawnMs` | 时间轴预计出现 / 消失时刻；`DespawnMs` 为 null = 打到战斗结束或没声明 | `BardTarget.cs:15-16` |
+| `HpPercent` | 当前 HP 百分比；null = 读不到 | `BardTarget.cs:17` |
+| `IsPresent` / `IsTargetable` | 是否在场、是否可选中（已含全局不可选中窗） | `BardTarget.cs:18-19` |
+| `IsDotBlacklisted` | 该 DataId 是否在 DoT 黑名单上 | `BardTarget.cs:20` |
+| `EstimatedRemainingLifeMs` | 预计还能活多久；null = 证据不足 | `BardTarget.cs:21` |
+| `TargetableRemainingMs` | 当前可选中段还剩多久；null = 不知道 | `BardTarget.cs:22` |
+| `Caustic/StormRemainingMs`、快照倍率 | 两条 DoT 的剩余与施加快照 | `BardTarget.cs:23-26` |
+| `DistanceYalms` | hitbox-aware 距离；null = 位置读不到 | `BardTarget.cs:29` |
 
-判定属性：`IsValid` 要求 `ObjectId != 0 && IsPresent`（`BardTarget.cs:40-41`）；`IsAttackable = IsValid && IsTargetable`（`:43-44`）；`HasCaustic` / `HasStorm`（`:46-48`）。
+判定属性：`IsValid` 要求 `ObjectId != 0 && IsPresent`（`BardTarget.cs:32`）；`HasCaustic` / `HasStorm`（`:34-36`）。
 
-策略帧上的槽位：`CurrentTarget` / `FocusTargetA` / `FocusTargetB` / `FocusTargetCount`（`BardState.cs:72-84`）；`IsDead` 是反应式事实（`:92-96`）。
+策略帧上的槽位：`CurrentTarget` / `FocusTargetA` / `FocusTargetB` / `FocusTargetCount`（`BardState.cs:63-73`）；`IsDead` 是反应式事实（`:92-96`）。
 
 # 两个焦点与目标上限
 
@@ -36,17 +36,17 @@
 
 # 目标寿命估计
 
-`TargetLifeEstimator` 是纯函数：把「时间轴说它什么时候消失」与「最近一段时间的 HP 损失外推」折成一个 `EstimatedRemainingLifeMs`，两者都有时取更早的；证据不足返回 null，不猜（`TargetLifeEstimator.cs:28-41`）。
+`TargetLifeEstimator` 是纯函数：把「时间轴说它什么时候消失」与「最近一段时间的 HP 损失外推」折成一个 `EstimatedRemainingLifeMs`，两者都有时取更早的；证据不足返回 null，不猜（`TargetLifeEstimator.cs:20-37`）。
 
 | 规则 | 出处 |
 |---|---|
-| `despawnMs` 是上限，不是真值；HP 掉得更快时以 HP 为准 | `TargetLifeEstimator.cs:32-35` |
-| HP 外推只认可观测窗口内的净损失；窗口短于 2 秒 / HP 没掉 / 没有最大 HP 时证据不成立 | `TargetLifeEstimator.cs:34-35`、`:52-57` |
-| HP 已经是 0：剩余 0、置信度 1，唯一不需要窗口的 HP 结论 | `TargetLifeEstimator.cs:36`、`:72-90` |
-| 置信度只描述证据强度，不参与定价 | `TargetLifeEstimator.cs:37-38` |
-| 两者都有时取 `min(despawnRemaining, healthRemaining)` | `TargetLifeEstimator.cs:87-90` |
+| `despawnMs` 是上限，不是真值；HP 掉得更快时以 HP 为准 | `TargetLifeEstimator.cs:22-25` |
+| HP 外推只认可观测窗口内的净损失；窗口短于 2 秒 / HP 没掉 / 没有最大 HP 时证据不成立 | `TargetLifeEstimator.cs:25`、`:52-57` |
+| HP 已经是 0：剩余 0、置信度 1，唯一不需要窗口的 HP 结论 | `TargetLifeEstimator.cs:25`、`:72-90` |
+| 置信度只描述证据强度，不参与定价 | `TargetLifeEstimator.cs:25` |
+| 两者都有时取 `min(despawnRemaining, healthRemaining)` | `TargetLifeEstimator.cs:67-70` |
 
-HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 `ulong` 防溢出（`TargetLifeEstimator.cs:93-114`）。
+HP 外推式：`current × 观测窗口 / (earlier − current)`，中间量用 `ulong` 防溢出（`TargetLifeEstimator.cs:73-95`）。
 
 消费侧：
 

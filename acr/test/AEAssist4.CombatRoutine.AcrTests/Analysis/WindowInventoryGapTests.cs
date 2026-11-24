@@ -4,17 +4,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 缺口队列的口径：逐发折算的"可无损扣住"与"只能相位搬移"两列、什么时候算可咎责、排序为什么可复现。
-///
-/// <para>
-/// 这里<b>不建世界、不跑策略</b>：喂进去的是手写的库存快照与施放序列（或直接构造行），
-/// 断言的是队列吐出来的数字与那句话。真实 episode 跑道上的读数在
-/// <see cref="WindowInventoryEpisodeTests"/>，账本本身的算术在 <see cref="WindowInventoryMathTests"/>。
-/// </para>
-/// <para>
-/// 时点一律由产品事实推出来（攒层区 = <c>cap × per</c>、单层复唱 = <c>per</c>），不在这里抄一份毫秒数：
-/// 表改了，这些边界应该跟着动，只有算式错了才会红。
-/// </para>
+/// 缺口队列的口径：逐发折算的「可无损扣住」与「只能相位搬移」两列、什么时候算可咎责、排序为什么可复现。
+/// 这里不建世界、不跑策略：喂进去的是手写快照与施放序列（或直接构造行），断言的是队列吐出来的数字与那句话；
+/// 真实 episode 跑道上的读数在 <see cref="WindowInventoryEpisodeTests"/>，账本算术在
+/// <see cref="WindowInventoryMathTests"/>。时点一律由产品事实推出来（攒层区 = <c>cap × per</c>、
+/// 单层复唱 = <c>per</c>），不在这里抄毫秒数：表改了边界跟着动，只有算式错了才会红。
 /// </summary>
 public class WindowInventoryGapTests
 {
@@ -144,13 +138,10 @@ public class WindowInventoryGapTests
     [InlineData(2)]
     public void Gap_TheChargeCountAtTheCastSetsTheBankableBoundary(int heldCharges)
     {
-        // 判据的宽度是 (cap − c) × per，c 是"这一发消费**之前**"读到的那一层：c = 1 时 30000、
-        // c = 2 时 15000。离窗头正好这么远的那一发算省得下，再往前 1 毫秒就不算——
-        // 判据按发算，不是"整段窗间都在区内"。
-        //
-        // c = 0 这一档在这里不作为边界出现：充能动作读到的消费前层数恒 ≥ 1
-        // （`WindowInventoryEpisodeTests` 在真实 episode 数据上钉这条不变量），
-        // 所以最宽的实测宽度只有 (cap − 1) × per。
+        // 判据的宽度是 (cap − c) × per，c 是「这一发消费之前」读到的那一层：c = 1 时 30000、c = 2 时 15000。
+        // 离窗头正好这么远的那一发算省得下，再往前 1 毫秒就不算——判据按发算，不是「整段窗间都在区内」。
+        // c = 0 不在这里作为边界出现：充能动作读到的消费前层数恒 ≥ 1（`WindowInventoryEpisodeTests` 在真实
+        // episode 数据上钉这条不变量），所以最宽的实测宽度只有 (cap − 1) × per。
         var resource = ResourceOf("heartbreak-shot");
         var perMs = InventoryChargeZone.RecastMsOf(resource.Slot);
         var cap = resource.Cap;
@@ -287,9 +278,8 @@ public class WindowInventoryGapTests
     [Fact]
     public void Gap_MoreBankableCastsThanHeadroom_IsTruncatedToTheHeadroom()
     {
-        // 5 发都落在可无损区内（c = 1 ⇒ 宽 (cap − 1) × per = 30000），但窗头只缺 2 层：
-        // 可攒层数截到缺口（`BankableCharges`），未截断的计数留在 `BankableRaw`；
-        // 相位搬移同样是 0（多充能动作）。
+        // 5 发都落在可无损区内（c = 1 ⇒ 宽 (cap − 1) × per = 30000），但窗头只缺 2 层：可攒层数截到缺口
+        // （`BankableCharges`），未截断的计数留在 `BankableRaw`；相位搬移同样是 0（多充能动作）。
         var resource = ResourceOf("heartbreak-shot");
         var widthMs = (resource.Cap - 1) * InventoryChargeZone.RecastMsOf(resource.Slot);
         const long windowStartMs = 100_000;
@@ -351,10 +341,9 @@ public class WindowInventoryGapTests
     [Fact]
     public void Gap_OtherOgcdsInsideTheSameWindow_ShrinkTheSpareSlotsAndTheDeliverable()
     {
-        // 同一窗里的其它 oGCD 也在抢格：20 秒窗 16 格 − 4 件排班 = 12 格，再打 10 发九天连箭，
-        // spare 只剩 2；可无损扣住 3 层却只腾得出 2 格，可兑现因此是毛额的 2/3。
-        // 这一条走 `GapQueue.Build` 的真实构造路径（账本 → 行），不是手搓 GapRow——
-        // 手搓行的字段可以自洽，这条要钉的是"施放序列真的被数进了占用"。
+        // 同一窗里的其它 oGCD 也在抢格：20 秒窗 16 格 − 4 件排班 = 12 格，再打 10 发九天连箭 spare 只剩 2；
+        // 可无损扣住 3 层却只腾得出 2 格，可兑现是毛额的 2/3。走 `GapQueue.Build` 的真实构造路径（账本 → 行）
+        // 而不是手搓 `GapRow`：手搓行可以自洽，这条要钉的是「施放序列真的被数进了占用」。
         var row = GapOf(
             Ledger(
                 secondWindowStartMs: 41_000,
@@ -656,8 +645,8 @@ public class WindowInventoryGapTests
         return Ledger(secondWindowStartMs, timeline, casts);
     }
 
-    // 同上，但快照同时给碎心箭与九天连箭的层数（单充能动作要按 c 判相位搬移）。
-    // 施放按时刻排序后交给账本（账的计数是从头扫到 `toMs` 就停的，输入必须有序）。
+    // 同上，但快照同时给碎心箭与九天连箭的层数（单充能动作要按 c 判相位搬移）。施放按时刻排序后交给
+    // 账本（计数从头扫到 `toMs` 就停，输入必须有序）。
     private static WindowInventoryLedger Ledger(
         long secondWindowStartMs,
         (long AtMs, int Heartbreak, int Empyreal)[] timeline,

@@ -5,11 +5,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 把一次 `analyze priority-model` 的读数渲染成 markdown（确定性：同一份读数逐字节相同）。
-///
-/// <para>
-/// 报告的顺序就是验收的顺序：先判定，再保真门（模型像不像世界），再 beam（模型说值多少），
-/// 最后计划回放（世界认不认）。读者不需要读代码就能判断"这条链在哪一段断了"。
-/// </para>
+/// 报告顺序就是验收顺序：判定 → 保真门（模型像不像世界）→ beam（模型说值多少）→ 计划回放（世界认不认）。
 /// </summary>
 internal static class PriorityModelMarkdown
 {

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer;
@@ -10,11 +10,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // `weave-order` 基因注入点的语义门。
-//
-// 为什么值得单独一组断言：`analyze gene-miner` 的所有 oGCD 结论都建立在"包装器只改一列字节"这句话上。
-// 如果空参数的包装器会改口、或者它连 GCD 车道也一起改，配对读数就把包装器自己的偏差算成了基因的收益。
-// 这里把四条边界钉住：空参数一次都不改口、族级偏好真的改口、GCD 车道一个字节不动、
-// 收益 ≤ 0 的偏好项不被越过（生产贪心不织，包装器也不织）。
+// `analyze gene-miner` 的所有 oGCD 结论都建立在「包装器只改一列字节」上：空参数的包装器会改口、或它连 GCD
+// 车道也一起改，配对读数就把包装器自己的偏差算成了基因的收益。这里钉住空参数不改口、族级偏好真的改口、
+// GCD 车道一个字节不动、收益 ≤ 0 的偏好项不被越过（生产贪心不织，包装器也不织）。
 public class GeneWeaveOrderPolicyTests
 {
     // 两个动作的规范 id（`BardActions.Of(...).CanonicalId` 的同值），只服务本文件的候选域。
@@ -22,8 +20,8 @@ public class GeneWeaveOrderPolicyTests
     private const int EmpyrealArrow = 3558;
 
     /// <summary>
-    /// 空参数的包装器是恒等变换：选中项、`Applied` 都与没有包装器时一致。
-    /// 这是配对报告里「包装器等价性对照」那一行的单测版本。
+    /// 空参数的包装器是恒等变换：选中项、`Applied` 都与没有包装器时一致
+    ///（配对报告里「包装器等价性对照」那一行的单测版本）。
     /// </summary>
     [Fact]
     public void EmptyOrderNeverChangesItsMind()

@@ -1,12 +1,8 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 状态表策略在一条车道上的接受记账：被问到多少格、按表打出多少、桶缺失多少、桶有但候选里没有多少。
-///
-/// <para>
-/// 与 <see cref="PriorityPlanLaneStats"/> 的区别是这里没有"过期"——状态表不看时刻，
-/// 只回答"这个桶在求解轨迹里打的是什么"，所以错位这一类失效在形态上就不存在。
-/// </para>
+/// 状态表策略在一条车道上的接受记账：命中、桶缺失、候选缺失、显式扣住。
+/// 与 <see cref="PriorityPlanLaneStats"/> 的区别是没有"过期"——状态表不看时刻，只回答"这个桶该打什么"。
 /// </summary>
 internal sealed class PriorityStateLaneStats
 {

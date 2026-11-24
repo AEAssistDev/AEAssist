@@ -17,15 +17,12 @@ public sealed record FflogsResources
     [JsonPropertyName("maxHitPoints")]
     public long? MaxHitPoints { get; init; }
 
-    /// <summary>X（厘米）。</summary>
     [JsonPropertyName("x")]
     public long? X { get; init; }
 
-    /// <summary>Y（厘米）。</summary>
     [JsonPropertyName("y")]
     public long? Y { get; init; }
 
-    /// <summary>朝向（游戏内单位）。</summary>
     [JsonPropertyName("facing")]
     public long? Facing { get; init; }
 }

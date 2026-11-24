@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -188,4 +188,3 @@ public class EpisodeRunnerTests
         Assert.Equal(pessimistic.Signature(), again.Signature());
     }
 }
-

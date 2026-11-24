@@ -4,7 +4,7 @@
 
 ## 目录结构
 
-- `Commands/` — CLI 解析与 `episode` / `benchmark` / KPI 子命令，`ProcScriptLoader`。
+- `Commands/` — CLI 解析（`CliOptions`）与 `episode` / `benchmark` / `eval` / KPI 子命令，`ProcScriptLoader`。
 - `Benchmark/` — FFLogs 重放、`ProcScript*`、`SequenceRotationHost`；只重放不进 fitness。
 - `Dataset/` — 参考循环行形状与死亡/停手类型。
 - `DeathRecovery/` — 死亡恢复矩阵（boss × 死亡时点 × 目标数）：`DeathRecoveryDotDowntime`、`DeathRecoveryTwin(Cache)`、`DeathScenarioCell`/`Grid`、`DeathTwinLoss`。
@@ -12,7 +12,7 @@
 - `Genome/` — 结构基因 `StrategyGene*`/`StrategyGenome*` 的搜索空间；不是权重、不是模型文件，生产不读。
 - `Episode/` — 分区、套件、轨迹、配对统计；`EpisodePolicyOptions.ToPolicyOptions`、`TrainingPerturbation`。
 - `Facts/` — 事件级保真度（`fidelity` 子命令与 runner）。
-- `Analysis/` — 只读研究面：`analyze deviation|apex|apex-shadow|headroom|death-loss`；`priority-facts`（`ActionEffectModel` 建动作 → 状态 → 档位依赖图与缺口，`PriorityFactsTable` 是其静态投影）；`priority-model`（`PriorityModel` 逐事件复算期望伤害，主判据 `PriorityRolloutPolicy` 每 GCD 用当帧 `PlannerState` 重解、`PriorityBeam` 前推）；`search table`（`PriorityBucket`/`PriorityTable`/`PriorityTablePolicy` 的「桶 × 车道 → 动作 id」稳定 JSON）。判据是期望伤害增益，不达标即判负并给逐来源对比。
+- `Analysis/` — 只读研究面：`analyze deviation|apex|apex-shadow|headroom|death-loss|gene-miner|inventory|gaps`；`priority-facts`（`ActionEffectModel` 建动作 → 状态 → 档位依赖图与缺口，`PriorityFactsTable` 是其静态投影）；`priority-model`（`PriorityModel` 逐事件复算期望伤害，主判据 `PriorityRolloutPolicy` 每 GCD 用当帧 `PlannerState` 重解、`PriorityBeam` 前推）；`search table`（`PriorityBucket`/`PriorityTable`/`PriorityTablePolicy` 的「桶 × 车道 → 动作 id」稳定 JSON）。判据是期望伤害增益，不达标即判负并给逐来源对比。
 - `Fflogs/` — v2 网络通道与草稿；`ReferenceCadence` 是参考 GCD 中位数的唯一来源。
 - `Kpi/` — 五原则 KPI 采样环与计算器；`Reference/`、`Thresholds/`、`Gate/`。
 - `Scenario/` — `eval scenario`（`scenario-v1`）、`ScenarioRunner`、`RoutineHost`（`IPolicyProvider` 注入点）；配对判决（`--paired`，`paired-v1`）：`PolicyAssembly`、`PolicySnapshot`、`PairedHoldPolicy`、`PairedDelta`、`PairedScenarioCommand`。
@@ -22,13 +22,13 @@
 
 ## 新职业复用边界
 
-可直接引用：`CombatRoutine.Training` 的 `Host/`（`WorldExecutionHost`、`WorldFramePump`、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`）与保真/事件设施（`FidelityProfile`、施法 ledger、认证、`CsvTable`）；`Contracts` 的 `Timeline/`（`TimelineScheduleReader`、`CombatTimeline`）。仍留本工程、新职业需重接的层：包适配（`BardEpisodeRunner`、`PolicyRotationHost`、`HandwrittenBardRotation`）、场景（`EpisodeScenario(s)`、`TrainingWorld`、`DeathScheduleFactory`）、指标（`Kpi/**`、`Kpi/Gate`）、数据（`Fflogs/**`、`Dataset/**`）、命令（`Commands/**`、`Scenario/**`，CLI 骨架与报告骨架可抄）。
+可直接引用：`CombatRoutine.Training` 的 `Host/`（`WorldExecutionHost`、`WorldFramePump`、`RepositoryRoot`、`EpisodeSplit`/`EpisodeTraceWriter`/`PairedStats`）与保真/事件设施（`FidelityProfile`、施法 ledger、认证）；`Contracts` 的 `Timeline/`（`TimelineScheduleReader`、`CombatTimeline`）。仍留本工程、新职业需重接的层：包适配（`BardEpisodeRunner`、`PolicyRotationHost`、`HandwrittenBardRotation`）、场景（`EpisodeScenario(s)`、`TrainingWorld`、`DeathScheduleFactory`）、指标（`Kpi/**`、`Kpi/Gate`）、数据（`Fflogs/**`、`Dataset/**`）、命令（`Commands/**`、`Scenario/**`，CLI 骨架与报告骨架可抄）。
 
 ## 核心规则与不变量
 
 1. **Profile 门禁**：`TrainingWorld` 初始化必须通过 `Profile.RequireDeployable`；研究口径必须给 `--allow-research`；`tableHash` 不匹配拒绝启动。
 2. **严格确定性**：同 seed 两次运行逐位一致；不用 `System.Random`；按停点推进（事件批 / 提前入队的出手 / 倒计时归零），每个停点求值一次。
-3. **场景分区**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（mix5..8，不参与选优）、`Reference`（`lindwurm`/`m1s`/`m2s`，只服务只读 KPI 门）、`Phase`（8 场相位压力，只测不选）、`Death`（死亡网格）；长度与局面族由 `EpisodeScenarios.ForSeed` 按 seed 哈希选。起手状态族 `--opener=none|2g100|3g100|4g100`：`none` 是生产与 `eval`/`trace` 的默认，其余三档是**更差的离线对照臂**（`selection` 上比 `none` 低 287.89）。
+3. **场景分区**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（mix5..8，不参与选优）、`Reference`（`lindwurm`/`m1s`/`m2s`，只服务只读 KPI 门）、`Phase`（8 场相位压力，只测不选）、`Death`（死亡网格）；长度与局面族由 `EpisodeScenarios.ForSeed` 按 seed 哈希选。起手状态族 `--opener=none|2g100|3g100|4g100`：`none` 是生产与 `eval`/`trace` 的默认，其余三档是**更差的离线对照臂**。
 4. **目标函数**：`ObjectiveValue = WeightedPotency / max(1, ActiveMs) × 120_000`，`WeightedPotency = Σ 威力 × 增伤倍率`（只乘增伤，不含信念/暴击/直击/DoT 速度），无塑形项；`Aggregate` 只按场景权重平均。口径见 [`objective-v3.md`](../../docs/contracts/objective-v3.md)。
 5. **场景权重**：判决看逐副本配对 Δ + 符号检验，**没有固定的 0.3% 接受/拒绝线**（0.3% 低于 20 副本中位半宽，只作效应量下限）。
 6. **没有权重/没有模型文件**：有 `Genome/` 与 CMA-ES，但没有 `--weights` / `train` / `bundle`、没有梯度、不落模型文件；决策层没有位策略与教师蒸馏，策略出口是包外的 `IPolicyProvider`。
@@ -36,7 +36,7 @@
 8. **评估永不扰动**：`--perturb` 不是命令行开关，只由 `EpisodeOptions.PerturbSeed` 在训练侧打开；命令行传入返回退出码 2。
 9. **队友 Buff**：统一为 `SimulatedPartySpec.Default`（每 120s 窗口 [5s, 25s) 增伤 ×1.15）。
 10. **保真度规则**：直伤 `SourceId` 记动作 ID、DoT 记状态 ID（`1200`/`1201`）；汇总保留未配对列表；自比自控制臂传 `bossActorId: 0`；多目标按 actor 路由；匹配锚定施法时刻（`DamageAnchorMs = 2000`）；buff 止边看时长与绝对时刻。
-11. **不支持的开关**：`--plans`、`--dot-pricing`、`--policy`、`--verify`、`--regret`（`eval` 一侧）传入即退出码 2；例外只有 `search run --verify=<set>`（只报告不回流）与 `search run --regret=<path>`（只排尝试顺序），见 `docs/ai-acr/search.md`。
+11. **不支持的开关**：已删除的旧开关（`--plans`/`--policy`/`--dot-pricing`/`--beam-*` 等）一律走 `Unknown option` 退出码 2；`--verify`、`--regret`（`eval` 一侧）另有专门文案、同样退出码 2。例外只有 `search run --verify=<set>`（只报告不回流）与 `search run --regret=<path>`（只排尝试顺序），见 `docs/ai-acr/search.md`。
 
 ## 常用命令与关键参数
 
@@ -48,7 +48,7 @@ dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval scenario --
 
 - `death-recovery`：3 boss × 8 死亡时点 × 1/2 目标。五档门禁：`death-edge`（死亡/复活各 1 次）、`recovery-incomplete`、`recovery-over-budget`（120s 内完成）、`burst-held`（爆发锁释放）、`reopened-burst`（`BurstJustOpened` 时 `reopenedBurst == 0`）；30s post/baseline 比值与 `recoveryGcds` 只作诊断。
 - `--suite=train|heldout|selection|reference|phase|death`：按场景并行（`--threads`）；`phase` 只测不选。
-- `--song-plan=off|auto`：只剩恢复期续歌；开窗时机由时间轴与策略数据决定。没有 `--window-plan`，`--beam-depth`/`--beam-width`/`--ogcd-per-slot`/`--gcd-branches`/`--candidate-prior`/`--force-window-ms` 传入即抛 `NotSupportedException`。
+- `--song-plan=off|auto`：只剩恢复期续歌；开窗时机由时间轴与策略数据决定。
 - `--fail-below=<score>`：低于阈值返回退出码 1；`--target-burst-gcd` 只给「双团辅落在第几个 GCD」这个**期望**，不请求固定序列；`--party-shift-ms` 平移队友爆发/支援窗（只改 `PartyBuffDamage`/`ExpectedDamage`）；`--opener-potion=on|off`。
 
 ## 观测层读数

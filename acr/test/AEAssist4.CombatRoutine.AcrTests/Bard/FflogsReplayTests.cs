@@ -5,9 +5,9 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 北极星读数：FFLogs top-20 的施法序列放进同一个模拟世界重放。
-// 这里钉四件事：合成序列按序提交、落后超过阈值的动作被丢弃（不是补打）、item/unknown 计数且不堵光标、
-// 重放逐位确定；真实 top-20 那一组再用提交率与 aDPS×时长 的保真度旁证"读数能不能信"。
+// 北极星读数：FFLogs top-20 的施法序列放进同一个模拟世界重放。钉四件事：按序提交、
+// 落后超过阈值的动作被丢弃（不是补打）、item/unknown 计数且不堵光标、重放逐位确定；
+// 真实 top-20 那一组再用提交率与 aDPS×时长 旁证"读数能不能信"。
 public class FflogsReplayTests
 {
     // 机制 profile 仍是研究口径：与命令行 `--allow-research` 同一个开关（`TrainingWorld.Create` 的门）。
@@ -75,9 +75,8 @@ public class FflogsReplayTests
     [Fact]
     public void ActionsStillQueuedAtFightEndAreCountedSoTheLedgerCloses()
     {
-        // 排在队尾、到战斗结束还没轮到的动作没有一档收留：`total − submitted − dropped − skipped`
-        // 每场都剩 38–46 发（实测 lindwurm 46 / m1s 43 / m2s 38）。剩下的是"来不及"而不是"丢了"，
-        // 所以必须单列成 pending，否则提交率的分母里有一部分钱既没交出去也没记成丢弃。
+        // 排在队尾、到战斗结束还没轮到的动作必须单列成 pending：剩下的是"来不及"而不是"丢了"，
+        // 否则提交率的分母里有一部分既没交出去也没记成丢弃。
         var parse = Parse(
             Row(500, 16495, "gcd", true),
             Row(30_000, 101, "ogcd", true),
@@ -93,8 +92,7 @@ public class FflogsReplayTests
             $"submitted={result.Submitted} + dropped={result.Dropped} + skipped={result.Skipped} "
             + $"+ pending={result.Pending} != total={result.TotalActions}");
 
-        // 补偿是加法：把没交出去的那些按"每发已提交平均威力"补回去，读数只会变大。
-        // 这条钉住方向——补偿要是把读数补小，那说明分母/分子接反了。
+        // 补偿是加法：把没交出去的按"每发已提交平均威力"补回去，读数只会变大（补小说明分母/分子接反了）。
         Assert.True(result.CompensatedPotency >= result.TotalPotency,
             $"compensated={result.CompensatedPotency:0.##} < raw={result.TotalPotency:0.##}");
         Assert.True(result.CompensatedPotency > result.TotalPotency,
@@ -131,9 +129,8 @@ public class FflogsReplayTests
         var rows = RealReplays.Value;
         Assert.Equal(20, rows.Count);
 
-        // 门只管 GCD 通道：oGCD 有自己的一套问题（记录的 oGCD 常落在 GCD 后半段，调度器没给插槽，
-        // 队头阻塞会把它拖到 6 秒丢弃），与"记录能不能在这个世界里重放"不是同一个读数。这里跑的是
-        // 不带脚本（世界内置 proc 节拍）的行为：GCD 2 673/3 234 = 82.7%。
+        // 门只管 GCD 通道：oGCD 常落在 GCD 后半段、调度器没给插槽，队头阻塞会把它拖到 6 秒丢弃。
+        // 这里跑不带脚本的行为，当前读数 GCD 2 673/3 234 = 82.7%。
         var submitted = rows.Sum(static row => row.GcdSubmitted);
         var total = rows.Sum(static row => row.GcdTotal);
         var rate = total == 0 ? 0d : (double)submitted / total;
@@ -147,12 +144,9 @@ public class FflogsReplayTests
             }
         }
 
-        // 北极星门是 90%，当前读数是 82.7%（2 673/3 234）：GCD 的丢弃分两类——
-        // 一类是 proc 门（鹰眼/诗心，`derived` 脚本正是为它准备的），一类是 oGCD 通道丢弃上游
-        // proc 源（纷乱箭/光明神的最终乐章）后，共鸣箭/返场余音的前提恒 false。重放世界校准
-        // （技能速度、proc 相位输入、插槽通道）之前，`fflogs-benchmark` 的比值只能当下界用。
-        // 这里钉的是回退线：跌破 70% 说明重放本身坏了（那才是要立刻查的），
-        // 而不是把 90% 挪低——90% 仍是重放可当北极星的前提。
+        // 北极星门是 90%、当前读数 82.7%：GCD 丢弃分两类——proc 门（鹰眼/诗心，`derived` 脚本正是为它准备的），
+        // 以及 oGCD 通道丢弃上游 proc 源（纷乱箭/光明神的最终乐章）后共鸣箭/返场余音的前提恒 false。
+        // 这里钉的是回退线：跌破 70% 说明重放本身坏了；90% 仍是重放可当北极星的前提，不挪低。
         Assert.True(
             rate >= RegressionFloorSubmissionRate,
             $"aggregate GCD submission rate {rate:P2} ({submitted}/{total}) fell below the "
@@ -191,11 +185,10 @@ public class FflogsReplayTests
 
         if (ratio is < 0.8 or > 1.2)
         {
-            // 绝对比值落在 [0.8, 1.2] 之外是结构性的，不是重放坏了：模拟器的伤害口径是
-            // potency × 暴击/直击/信念（`DamageCoefficient` 不含攻击力/武器伤害那条绝对刻度），
-            // 所以 1 点威力 ≈ 1 点"伤害"，而 aDPS 是游戏伤害单位（差约两个数量级）。在这条刻度之上
-            // 还叠着两个已知缺口：重放没有普攻、没有外部团辅，且 GCD 基准 2500ms 比这些 parse 的
-            // ~2470ms 慢（会丢 GCD）。真正能判"重放是否一致"的是逐 parse 的比值摊得开不开。
+            // 绝对比值落在 [0.8, 1.2] 之外是结构性的：模拟器伤害口径是 potency × 暴击/直击/信念，
+            // 没有攻击力/武器伤害那条绝对刻度（1 点威力 ≈ 1 点伤害，而 aDPS 是游戏伤害单位，差约两个数量级）；
+            // 还叠着没普攻、没外部团辅、GCD 基准 2500ms 比这些 parse 的 ~2470ms 慢两个已知缺口。
+            // 真正能判"重放是否一致"的是逐 parse 的比值摊得开不开。
             Console.WriteLine(
                 "fidelity ratio outside [0.8, 1.2] for a structural reason: the simulated damage ledger "
                 + "has no attack-power/weapon-damage absolute scale (potency is ~1:1 with damage), and the "

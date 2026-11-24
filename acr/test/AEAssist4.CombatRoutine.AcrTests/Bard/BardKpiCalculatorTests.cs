@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -10,7 +10,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// A3：五原则 KPI 计算器（`eval kpi` 的纯算术面）。合成采样直接铺在测试里：
+// 五原则 KPI 计算器（`eval kpi` 的纯算术面）。合成采样直接铺在测试里：
 // 帧行 100ms 一格、动作行按 `BardActions` 下标铺满，输入用 `BardKpiInput` 的对象初始化器。
 // 每个数字都必须能追到「哪一场 + 哪个动作 + 哪个公式」；未测项写 null 而不是 0。
 public class BardKpiCalculatorTests
@@ -181,8 +181,8 @@ public class BardKpiCalculatorTests
     public void IdleIsNotCountedWithoutATargetToHit()
     {
         // 没有可打的敌对目标时，九天连箭按不出去——那段不算"本来可以按却没按"。
-        // m2s 的两个焦点目标各有自己的可选中区间，并集里有 53 秒空档未被时间轴标成 untargetable，
-        // 旧口径把这 53 秒记进 `idle-free[empyreal]`（5.29 vs 参考 1.371）。
+        // m2s 的两个焦点目标各有自己的可选中区间，并集里有 53 秒空档未被时间轴标成 untargetable；
+        // 不扣这段会记进 `idle-free[empyreal]` 并读到 5.29（参考 1.371）。
         var frames = new[]
         {
             default(BardKpiFrame) with { AtMs = 0, HostileCount = 0 },
@@ -236,7 +236,7 @@ public class BardKpiCalculatorTests
     public void AbcUptimeDropsFramesWithNoSelectableTarget()
     {
         // 5 秒 / 51 帧，其中第 10–19 帧（1 秒）场上没有可选中目标：分母只剩 4 秒。
-        // 2 发 GCD ÷ (4000 / 2500) = 1.25；不扣无目标时间会得到 1.0，正是本测试要钉住的旧口径。
+        // 2 发 GCD ÷ (4000 / 2500) = 1.25；不扣无目标时间会得到 1.0——这条测试防的就是那个口径。
         var frames = FrameRun(51);
         for (var index = 10; index < 20; index++)
             frames[index] = frames[index] with { HostileCount = 0 };
@@ -900,4 +900,3 @@ public class BardKpiCalculatorTests
         throw new InvalidOperationException($"perAction row {metric}/{action} is missing.");
     }
 }
-

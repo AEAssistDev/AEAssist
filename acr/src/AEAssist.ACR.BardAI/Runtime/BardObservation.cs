@@ -1,11 +1,7 @@
 using AEAssist.ACR.BardAI.Bard;
-using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
-using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist.ACR.BardAI.Runtime;
 
@@ -29,12 +25,8 @@ public sealed class BardObservation
     public const long PartyBuffCycleMs = 120_000;
 
     /// <summary>
-    /// 支援窗口起点的**默认**位置（毫秒）：每 120 秒的第 5 秒进窗口。
-    ///
-    /// <para>
-    /// 真起点是 <see cref="PartyWindowStartMs"/>：队伍的窗口开在"起手打完 N 发 GCD"之后，
-    /// 所以它是 `N × 2500` 而不是一个常量。这个常量只给"没人在乎"的场合兜底。
-    /// </para>
+    /// 支援窗口起点的**默认**位置（毫秒）：每 120 秒的第 5 秒进窗口。真起点是 <see cref="PartyWindowStartMs"/>
+    /// ——窗口开在「起手打完 N 发 GCD」之后，即 `N × 2500`，这个常量只给没人在乎的场合兜底。
     /// </summary>
     public const long DefaultPartyBuffStartMs = 5_000;
 
@@ -43,11 +35,6 @@ public sealed class BardObservation
 
     /// <summary>窗口起点允许的最大值（毫秒）：再晚窗口就会被周期截断。</summary>
     public const long MaxPartyWindowStartMs = PartyBuffCycleMs - PartyBuffDurationMs;
-
-    /// <summary>
-    /// "距下一个窗口还有多久"特征的归一化尺度（毫秒）：离窗口 ≥30 秒记 0，窗口已开记 1，中间线性。
-    /// </summary>
-    public const long PartyBuffLookaheadMs = 30_000;
 
     // 每个动作的时变事实。数组在构造时开一次、之后按帧覆写：热路径零分配。
     private readonly BardActionView[] _views = new BardActionView[BardActions.Count];
@@ -105,8 +92,8 @@ public sealed class BardObservation
     public bool PendingUnknown { get; private set; }
 
     /// <summary>
-    /// 距上一次观测的帧时间间隔毫秒。0 = 第一帧或同一时刻重复求值。它不是墙钟——这是"这一帧比上一帧晚
-    /// 多久"的唯一读数；帧停摆时它会变大。
+    /// 距上一次观测的帧时间间隔毫秒；0 = 第一帧或同一时刻重复求值。它不是墙钟，是「这一帧比上一帧晚
+    /// 多久」的唯一读数，帧停摆时它会变大。
     /// </summary>
     public long FreshnessMs { get; private set; }
 
@@ -174,18 +161,9 @@ public sealed class BardObservation
         FreshnessMs = previousFrameMs == long.MinValue || now < previousFrameMs ? 0 : now - previousFrameMs;
         _cachedAtMs = now;
 
-        // 在途动作：**按 `AttemptId` 折叠终态**，再数还剩下谁。
-        //
-        // 历史是**追加式**的：同一次尝试先写一条 `Submitted`，后面确认/拒绝/超时时再追加一条终态，
-        // 先前那条 `Submitted` **不会**被抹掉。于是"直接数 `Submitted` 条数"会把
-        // 「提交 + 已确认」算成 1 个在途——永远减不下去。真机形态是 `PendingActions` 只涨不落，
-        // 而依赖它的"还能不能再插一发"的判断跟着错，越打到后面越保守。
-        //
-        // 折叠规则：同一 `AttemptId` 只要出现过任何终态（`Confirmed`/`Rejected`/`TimedOut`/`Cancelled`），
-        // 这次尝试就不在途；历史被截断时（`CutoffMs > 0`）保留未知，不假装数得清。
-        //
-        // **不用 `HashSet`**：这里每帧都跑，历史又有界（64 条），两层循环是零分配的，
-        // 而两个 `HashSet` 每帧各分配一次会直接踩到每帧分配的发布门禁。
+        // 在途动作：按 `AttemptId` 折叠终态后再数。历史是追加式的（`Submitted` 不会被终态抹掉），
+        // 直接数条数会把「提交 + 已确认」算成在途，于是越打越保守。截断时（`CutoffMs > 0`）保留未知。
+        // 不用 `HashSet`：每帧都跑、历史有界（64 条），两层循环零分配，两个 `HashSet` 会踩每帧分配门禁。
         var history = frame.ExecutionHistory;
         var entries = history.Entries.Span;
         var pending = 0;
@@ -204,10 +182,9 @@ public sealed class BardObservation
         PendingActions = pending;
         PendingUnknown = history.CutoffMs > 0;
 
-        // `ElapsedMs` 是策略眼里的"这一把打了多久"，不是"rotation 被选中多久"。玩家通常在开打前
-        // 就选中 ACR（甚至一直挂着），所以首次观测时刻不能直接当战斗起点：否则真机上开打时
-        // `ElapsedMs` 已经是几分钟，第一层的"开场 20 秒"特征恒 0，整个起手相位都错位。
-        // 三个能证明"新的一把开始"的边沿：倒计时开始、倒计时结束（归零）、进入战斗。
+        // `ElapsedMs` 是「这一把打了多久」，不是「rotation 被选中多久」：玩家常在开打前就选中 ACR，
+        // 拿首次观测时刻当起点会让开场 20 秒特征恒 0、整个起手相位错位。
+        // 三个重锚边沿：倒计时开始、倒计时归零、进入战斗。
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat ?? false)
             || FrameQuery.IsCurrentTargetInCombat(frame);
         var countdown = frame.Encounter.CountdownRemainingMs is >= 0;
@@ -239,8 +216,8 @@ public sealed class BardObservation
         var playerId = player.ObjectId;
         var targetId = frame.CurrentTarget.ObjectId ?? 0;
 
-        // 队伍人数（含自己）：终局爆发的兜底血量阈值按人数缩放——同样"7 秒"，8 人队的 DPS 只要 2% 血、
-        // 4 人队 6%、单人 15%（见 `BardFinalBurst.FallbackHpPercentFor`）。
+        // 队伍人数（含自己）：终局爆发的兜底血量阈值按人数缩放（8 人 2% / 4 人 6% / 单人 15%），
+        // 见 `BardFinalBurst.FallbackHpPercentFor`。
         var partySize = 1 + frame.Party.Length;
 
         var gauge = frame.JobGauge?.Bard ?? default;
@@ -264,8 +241,8 @@ public sealed class BardObservation
         var encoreState = FrameQuery.Status(frame, playerId, BardStatusIds.RadiantEncoreReady);
         var encoreReady = encoreState is not null;
         var encoreStacks = encoreState?.Stacks ?? 0;
-        // 爆发药：世界把状态 49 挂在玩家身上（`BardPotion` 的 `AppliedStatuses`）。读不到 = false，
-        // 倍率就不乘那 1.10——这是"不猜"的唯一含义。
+        // 爆发药：世界把状态 49 挂在玩家身上（`BardPotion` 的 `AppliedStatuses`）；读不到 = false，
+        // 倍率不乘那 1.10。
         var potionBuff = FrameQuery.OwnedStatusRemaining(frame, playerId, BardStatusIds.Potion) is > 0;
 
         var window = frame.ExecutionWindow;
@@ -275,11 +252,11 @@ public sealed class BardObservation
         var hostileCount = FrameQuery.CountNearTarget(frame, 6f);
         var threat = ComputeThreat(frame, out var partyMinHp);
         var playerHp = FrameQuery.HpPercent(player) ?? 100;
-        // 队友支援窗口与策略的"这一把打了多久"用同一个时钟：世界把窗口锚在 `CombatElapsedMs`
-        // （战斗开始），`ElapsedMs` 也在同样的三个边沿重锚，所以两边在真机/训练器上同相位。
+        // 支援窗口与「这一把打了多久」共用时钟：世界把窗口锚在 `CombatElapsedMs`，`ElapsedMs` 在同三个
+        // 边沿重锚，两边在真机/训练器上同相位。
         var elapsed = now - _firstSeenMs;
-        // 时间轴时基：t=0 是战斗开始。真机给 `CombatElapsedMs` 就直接用它；模拟器/旧环境没有这条
-        // 事实时用进战斗边沿重锚。它只被时间轴查询消费，`ElapsedMs` 仍服务起手/特征，两条时钟不混用。
+        // 时间轴时基 t=0 = 战斗开始：真机给 `CombatElapsedMs` 就用它，否则用进战斗边沿重锚。
+        // 它只服务时间轴查询，`ElapsedMs` 仍服务起手/特征，两条时钟不混用。
         var timelineElapsed = frame.Encounter.CombatElapsedMs is { } timelineCombatElapsed
             ? Math.Max(0, timelineCombatElapsed)
             : inCombat && _combatFirstSeenMs != long.MinValue
@@ -287,8 +264,8 @@ public sealed class BardObservation
                 : 0;
         var partyBuff = PartyBuffPhase(elapsed, _partyWindowStartMs);
 
-        // 目标表：时间轴声明负责“有哪些、谁是焦点、什么时候消失”，帧负责“此刻的 object id/HP/DoT”。
-        // 没有目标表时只建当前目标这一格；单目标逻辑读的仍是同一批字段。
+        // 目标表：时间轴声明「有哪些、谁是焦点、何时消失」，帧负责「此刻的 id / HP / DoT」；
+        // 没有目标表时只建当前目标一格，单目标逻辑读的仍是同一批字段。
         BuildTargetFacts(
             frame, targetId, timelineElapsed, caustic, storm,
             out var currentTarget, out var focusA, out var focusB, out var focusCount);
@@ -568,8 +545,8 @@ public sealed class BardObservation
         return 0;
     }
 
-    // HP 观测：每个 object id 一条 1 秒采样的环形窗口（最近 10 秒）。**不是第二份世界状态**，
-    // 只服务寿命外推。时间倒退（新一场）或回血时清空，避免上一场/上一段血线污染。
+    // HP 观测：每个 object id 一条 1 秒采样的环形窗口（最近 10 秒），只服务寿命外推；不是第二份世界状态。
+    // 时间倒退（新一场）或回血时清空，避免上一场/上一段血线污染。
     private TargetLifeEstimate EstimateTargetLife(
         ulong objectId,
         uint? currentHp,
@@ -588,13 +565,13 @@ public sealed class BardObservation
         if (currentHp is { } sampledHp)
             sample.Add(frameNowMs, sampledHp);
 
-        // 时间轴的 `despawnMs` 用战斗时基；HP 损失速率用帧的单调时基。两者在真机上同相，
-        // 在“CombatElapsedMs 不随帧推进”的离线环境里也不会把观测窗口算成 0。
+        // 时间轴的 `despawnMs` 用战斗时基，HP 损失速率用帧的单调时基；两者在真机同相，在
+        // 「`CombatElapsedMs` 不随帧推进」的离线环境里也不会把观测窗口算成 0。
         sample.TryEarliest(frameNowMs - HpObservationWindowMs, out var earlierAt, out var earlierHp);
         var windowMs = sample.Count > 0 ? sample.LastAtMs - earlierAt : 0;
 
-        // 近期速率（4 秒）：爆发期掉血比平稳期快，10 秒平均会把"还有 40 秒"算得过于乐观。
-        // 两条都交给估计器，**它取更早的那个**——预测只许更保守。
+        // 近期速率（4 秒）与 10 秒平均都交给估计器，它取更早的那个——爆发期掉血快，10 秒平均会把
+        // 「还有 40 秒」算得过于乐观，预测只许更保守。
         sample.TryEarliest(frameNowMs - TargetLifeEstimator.RecentHealthWindowMs, out var recentAt, out var recentHp);
         var recentWindowMs = sample.Count > 0 ? sample.LastAtMs - recentAt : 0;
 
@@ -696,10 +673,9 @@ public sealed class BardObservation
     }
 
     /// <summary>
-    /// 把策略跨帧记下的两条 DoT 快照倍率投影进本帧事实。
-    /// 为什么由策略写：快照倍率是**跨帧事实**（要在 DoT 施加/刷新那一刻记下来），而观测层按帧重建、不持有
-    /// 跨帧状态。**必须在投影规划状态之前调用**（`BardResolver.Refresh` 的顺序就是契约）：
-    /// 规划槽位的 DoT 快照（`BardStateProjector.LockDotSnapshot`）读的就是这里投影进去的那两个数。
+    /// 把策略跨帧记下的两条 DoT 快照倍率投影进本帧事实。快照倍率是跨帧事实（要在 DoT 施加/刷新那一刻
+    /// 记下），观测层按帧重建、不持有它。**必须在投影规划状态之前调用**：`BardStateProjector.LockDotSnapshot`
+    /// 读的就是这两个数。
     /// </summary>
     public void SetDotSnapshotMultipliers(float caustic, float storm)
     {
@@ -718,29 +694,21 @@ public sealed class BardObservation
     }
 
     /// <summary>
-    /// 队友支援窗口的相位。**包看不到世界**，所以周期/长度按本类的常量重算一份，由测试钉住与世界相等；
-    /// 起点由调用方给——它是"这一把的起手打了几发 GCD"的函数，不是常量。
-    /// `NextMs` 的语义是**"还有多久进窗口"**，不是"窗口还剩多久"：窗口内它恒为 0——策略要知道的是"现在
-    /// 就在 15 % 里"以及"离下一次还有多远"。
-    ///
-    /// <para>
-    /// 这是队友增伤相位的**唯一**算术出处：估值侧（`BardSongModel` 的跳伤倍率）与安全侧的窗口年龄
-    /// 都调它，不各自抄一份周期常量——抄两份就会在改常量时一半新一半旧。
-    /// </para>
-    /// <para>
-    /// **起点是参数，不是静态可变字段**：训练器在同一进程里并行跑多个世界，静态一份会被互相踩；
-    /// 同一次决策里的所有调用点也必须拿到同一个起点，参数是唯一能保证这件事的形状。
-    /// </para>
+    /// 队友支援窗口的相位：**包看不到世界**，周期/长度按本类常量重算一份，由测试钉住与世界相等；
+    /// 起点由调用方给（它是「这一把起手打了几发 GCD」的函数，不是常量）。
+    /// `NextMs` 是**「还有多久进窗口」**而不是「窗口还剩多久」：窗口内恒为 0。
+    /// 这里是队友增伤相位的**唯一**算术出处——估值侧的跳伤倍率与安全侧的窗口年龄都调它。
+    /// 起点是参数而非静态可变字段：训练器在同一进程里并行跑多个世界，静态一份会被互相踩。
     /// </summary>
     /// <param name="elapsedMs">战斗（或观测首次）以来的毫秒数。</param>
     /// <param name="windowStartMs">窗口在本周期内的起点（毫秒），正常是 `N × 2500`。</param>
     internal static (bool Active, long NextMs) PartyBuffPhase(long elapsedMs, long windowStartMs)
     {
         var start = Math.Clamp(windowStartMs, 0, MaxPartyWindowStartMs);
-        // 负数也归一化到 [0, 周期)：世界从 0 开始，但 `ResumeAt` 与时间倒退的处理不该依赖这个前提。
+        // 负数也归一化到 [0, 周期)：`ResumeAt` 与时间倒退不该依赖「世界从 0 开始」这个前提。
         var phase = ((elapsedMs % PartyBuffCycleMs) + PartyBuffCycleMs) % PartyBuffCycleMs;
         var active = phase >= start && phase < start + PartyBuffDurationMs;
-        // 窗口内记 0；`phase < Start` → `Start - phase`；`phase >= Start + Duration` → `Start - phase + Cycle`。
+        // 窗口内记 0；`phase < Start` → `Start − phase`；过了窗口 → 再加一个周期。
         var next = active ? 0 : (start - phase + PartyBuffCycleMs) % PartyBuffCycleMs;
         return (active, next);
     }
@@ -800,4 +768,3 @@ public sealed class BardObservation
         return threat;
     }
 }
-

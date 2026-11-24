@@ -4,13 +4,8 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 学习期的一个决策点：哪个桶、哪条车道、候选域的动作次序、内层实际选了谁。
-///
-/// <para>
-/// <see cref="Candidates"/> 是候选域里**动作 id 的去重升序视图**（按域内出现次序，域本身按收益降序），
-/// 学习器只用它回答"第 2/3 名是谁"与"贪心选的是不是第 1 名"。它不记状态快照：桶已经把这些压成了键，
-/// 再存一份状态只会让日志热起来而不会让提议更准。
-/// </para>
+/// 学习期的一个决策点：桶、车道、候选域的动作 id（去重、保序）与内层选中的动作。
+/// 它不记状态快照：桶已经把这些压成了键。
 /// </summary>
 /// <param name="Bucket">当帧状态桶。</param>
 /// <param name="IsGcd">是否 GCD 车道。</param>
@@ -29,19 +24,14 @@ internal sealed record PriorityDecision(
 }
 
 /// <summary>
-/// 只观察不改行为的策略装饰器：学习期包在"当前表策略"外面，把每一格的桶与候选域记下来，选择结果原样透传。
-///
-/// <para>
-/// 包一层之后决策序列必须与不包时逐位相同——否则"记录"本身就会改变被评估的对象，
-/// 每个提议的 Δ 都混进了记录器的效应。透传是唯一实现方式：它调用内层、照抄返回，不重排候选、不改选择。
-/// </para>
+/// 只观察不改行为的策略装饰器：学习期包在"当前表策略"外面，记下每一格的桶与候选域，选择结果原样透传。
+/// 包一层之后决策序列必须与不包时逐位相同，否则每个提议的 Δ 都混进了记录器的效应。
 /// </summary>
 internal sealed class PriorityRecordingPolicy : IPolicyProvider
 {
     private readonly IPolicyProvider _inner;
     private readonly List<PriorityDecision> _decisions;
 
-    /// <summary>构造。</summary>
     /// <param name="inner">真正的选择规则（当前表策略，内含贪心退路）。</param>
     /// <param name="decisions">记录落点（调用方持有，便于一次回放后立刻分析）。</param>
     public PriorityRecordingPolicy(IPolicyProvider inner, List<PriorityDecision> decisions)

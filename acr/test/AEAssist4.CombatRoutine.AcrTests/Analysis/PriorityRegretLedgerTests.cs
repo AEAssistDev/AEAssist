@@ -1,16 +1,13 @@
-﻿using AEAssist4.BardAI.Trainer.Analysis;
+using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.Simulation;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 后悔值 ledger 的语义门。
-//
-// 为什么值得单独一组断言：`analyze priority-model --rollout-lanes=Gcd+Ogcd` 的「后悔值」一节
-// 只是读数，但它的核心是一条**门**——`best ≥ greedy − ε`。这条门在报告里以 `NEGATIVE-REGRET`
-// 出现并让命令以 3 退出；如果 ledger 自己把负值吞掉（或者容差写反），那条门就永远是绿的，
-// 而"重解没赢过贪心"这种真 bug 会静静躺在 top-20 里。所以负值必须在 ledger 这一层就被抓住。
-//
+// `analyze priority-model --rollout-lanes=Gcd+Ogcd` 的「后悔值」一节核心是一条门 `best ≥ greedy − ε`，
+// 报告里以 `NEGATIVE-REGRET` 出现并让命令以 3 退出；ledger 若把负值吞掉（或容差写反），那条门就永远是绿的，
+// 而「重解没赢过贪心」这种真 bug 会静静躺在 top-20 里，所以负值必须在 ledger 这一层就被抓住。
 // 另外两条与确定性有关：排序带显式 tie-breaker（不依赖 List.Sort 的稳定性），桶键只用整数槽号。
 public class PriorityRegretLedgerTests
 {

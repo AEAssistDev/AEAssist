@@ -1,19 +1,9 @@
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>
-/// **裁剪 ledger**：本帧被启发式裁剪出去的动作，连它属于哪一族。
-///
-/// <para>
-/// 为什么要有ledger，而不是让门自己去约束集里翻：`PlanConstraintSet` 的硬禁令与裁剪是两个语义
-/// （前者参与合法性、后者不参与），而软约束一旦写进集合就没有单独的索引。ledger把"哪些动作这一帧
-/// 被裁掉、因为哪一族"变成一次查表，候选门因此不必每帧扫集合，裁剪的归因也不必猜。
-/// </para>
-/// <para>
-/// ledger**不是第二份约束**：它由同一个生产者（<see cref="BardPruneRules"/>）在写软约束的同一次调用里
-/// 填好，键是机制侧动作 id（与 <c>PlanConstraint.Subject</c> 同一个口径）。容量固定、每帧清空重填，
-/// 所以没有每帧分配。
-/// </para>
-/// </summary>
+/// <summary>裁剪 ledger：本帧被启发式裁剪出去的动作，连它属于哪一族。</summary>
+/// <para>硬禁令与裁剪是两个语义（前者参与合法性、后者不参与），软约束写进集合后也没有单独索引；ledger 把「哪些动作这一帧被裁掉、因为哪一族」变成一次查表，
+/// 候选门因此不必每帧扫集合，归因也不必猜。</para>
+/// <para>它不是第二份约束：由 <see cref="BardPruneRules"/> 在写软约束的同一次调用里填好，键是机制侧动作 id（与 <c>PlanConstraint.Subject</c> 同口径）；容量固定、每帧清空重填。</para>
 public sealed class BardConstraintLedger
 {
     /// <summary>ledger容量：一次裁剪最多涉及的目录动作数（爆发开关 3 + 换歌 3，留足余量）。</summary>

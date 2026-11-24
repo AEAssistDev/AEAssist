@@ -1,4 +1,3 @@
-﻿using System.Linq;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer;
@@ -9,9 +8,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
-// 接线第一段的验证：一个完全自有的宿主，真的从编译形状（数据，不是优先级表）在两个 lane 上提交动作，
-// 不搜在线、不动生产。门 1 的判据读它产出的 trace。这里的形状是替身——本段要证的只是接线通，
-// 真正的配额编译器输出属于后一段。
+// 接线验证：完全自有的宿主从编译形状（数据，不是优先级表）在两个 lane 上提交动作，不搜在线、不动生产。
+// 这里的形状是替身，要证的只是接线通；配额编译器的真实输出属于别处。
 public sealed class S4TakeoverWiringTests(ITestOutputHelper output)
 {
     static S4TakeoverWiringTests() => TrainingWorld.Configure(allowResearch: true);
@@ -22,8 +20,7 @@ public sealed class S4TakeoverWiringTests(ITestOutputHelper output)
     private static readonly uint[] PartyBuffs = [101, 118, 25785];
     private static readonly uint[] Songs = [3559, 114, 116];
 
-    // 编译形状的一条：什么时候、哪个 catalog key、哪条车道、打谁。
-    // 动作身份以数据进来，永不作为决策分支。
+    // 编译形状的一条：什么时候、哪个 catalog key、哪条车道、打谁。动作身份以数据进来，永不作为决策分支。
     private readonly record struct CompiledStep(
         long AtMs, uint CanonicalId, ActionCatalogKey Key, ResolverLane Lane, ActionTarget Target);
 

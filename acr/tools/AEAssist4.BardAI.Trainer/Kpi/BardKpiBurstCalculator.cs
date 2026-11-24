@@ -1,16 +1,11 @@
 using System.Globalization;
-using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 原则 1（爆发与对齐）：三 buff 交叠窗、窗内 GCD / 逐动作期望，以及两条"高威力 GCD 落在
-/// 队友支援窗 / 自己增伤窗"的威力加权占比。窗口定义与豁免照
-/// <c>docs/contracts/brd-kpi-v1.md</c>：<c>ragingRemainingMs &gt; 0 ∧ battleVoiceRemainingMs &gt; 0
-/// ∧ radiantFinaleRemainingMs &gt; 0</c> 的极大连续帧段；期望 GCD 恒 7（8 GCD 的军神变体未测）。
+/// 原则 1（爆发与对齐）：三 buff 交叠窗、窗内 GCD / 逐动作期望，以及两条"高威力 GCD 落在队友支援窗 / 自己增伤窗"的威力加权占比。
+/// 窗口定义与豁免照 <c>docs/contracts/brd-kpi-v1.md</c>：<c>ragingRemainingMs &gt; 0 ∧ battleVoiceRemainingMs &gt; 0 ∧ radiantFinaleRemainingMs &gt; 0</c> 的极大连续帧段；期望 GCD 恒 7（8 GCD 的军神变体未测）。
 /// </summary>
 internal static class BardKpiBurstCalculator
 {
@@ -19,7 +14,7 @@ internal static class BardKpiBurstCalculator
     // 开场窗：窗起点 ≤ 60 秒，绝峰箭 / 爆破箭的期望各减 1（初窗没有量谱可花）。
     private const long OpeningLimitMs = 60_000;
 
-    // 收尾窗：距本场结束 ≤ 20 秒，五件 oGCD 的期望各减 1。
+    // 收尾窗：距本场结束 ≤ 20 秒，六项期望各减 1。
     private const long RushedTailMs = 20_000;
 
     // 原则 1 的"高威力"门槛：基础威力 ≥ 600（爆破箭 / 共鸣箭 / 返场余音）。
@@ -47,8 +42,7 @@ internal static class BardKpiBurstCalculator
         ReportOverlap(input, windows, draft);
         ReportAlignment(input, draft);
 
-        // 军神之 Muse 是 10 秒状态（id 1932），不在 BardState / 量谱字段里；用歌段代替会把 34 秒
-        // 军神段当成 10 秒窗。v1 明写未测。
+        // 军神之 Muse 是 10 秒状态（id 1932），不在 BardState / 量谱字段里，v1 明写未测。
         draft.AddMetric(BardKpiMetric.Untested(
             "muse-gcds", BardKpiDirection.Higher, "count", BardKpiCalculator.MuseGcdsReason));
         draft.AddUntestedReason(BardKpiCalculator.MuseGcdVariantReason);
@@ -57,10 +51,8 @@ internal static class BardKpiBurstCalculator
         ReportBuffCovered(input, draft);
     }
 
-    // buff-covered-gcds / buff-covered-ogcds：基础威力 ≥ 200 的技能，施放那一帧处于自身任一爆发 buff 内的次数。
-    // "自身 buff"= 猛者 / 战斗之声 / 光明神任一在身。不计队伍支援窗：世界的窗口是合成相位，日志是真团辅，
-    // 两侧不同源，所以基线只用自身 buff，参考侧同口径可判。
-    // 取施放时刻所在帧的事实（采样帧按 AtMs 二分查找）。
+    // buff-covered-gcds / buff-covered-ogcds：基础威力 ≥ 200 的技能，施放那一帧处于自身任一爆发 buff（猛者 / 战斗之声 / 光明神）内的次数。
+    // 不计队伍支援窗：世界的窗口是合成相位、日志是真团辅，两侧不同源，所以基线只用自身 buff。
     private static void ReportBuffCovered(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;
@@ -148,7 +140,8 @@ internal static class BardKpiBurstCalculator
         var opening = startMs <= OpeningLimitMs;
         var rushed = input.DurationMs - startMs <= RushedTailMs;
 
-        var actions = EmptyActions();
+        var expected = ExpectedActions(opening, rushed);
+        var actions = EmptyActions(expected);
         var gcds = 0;
         foreach (var entry in input.Trace)
         {
@@ -160,7 +153,6 @@ internal static class BardKpiBurstCalculator
                 actions[key]++;
         }
 
-        var expected = ExpectedActions(opening, rushed);
         var shortfall = 0;
         foreach (var pair in expected)
             shortfall += Math.Max(0, pair.Value - actions[pair.Key]);
@@ -178,24 +170,16 @@ internal static class BardKpiBurstCalculator
             expected);
     }
 
-    // 9 个被跟踪动作的窗内计数，先全部铺 0：报告里"没打"与"没有这一行"必须是两件事。
-    // 顺序固定，报告 / JSON 的窗口行才能逐位复现。
-    private static Dictionary<string, int> EmptyActions() => new(9, StringComparer.Ordinal)
+    // 9 个被跟踪动作的窗内计数，按期望表的键顺序全部铺 0：报告里"没打"与"没有这一行"必须是两件事。
+    private static Dictionary<string, int> EmptyActions(Dictionary<string, int> expected)
     {
-        ["blast-arrow"] = 0,
-        ["iron-jaws"] = 0,
-        ["apex-arrow"] = 0,
-        ["resonant-arrow"] = 0,
-        ["radiant-encore"] = 0,
-        ["empyreal-arrow"] = 0,
-        ["sidewinder"] = 0,
-        ["barrage"] = 0,
-        ["heartbreak-shot+rain-of-death"] = 0,
-    };
+        var actions = new Dictionary<string, int>(expected.Count, StringComparer.Ordinal);
+        foreach (var key in expected.Keys)
+            actions[key] = 0;
+        return actions;
+    }
 
-    // 契约的窗内期望 + 两条豁免（开场 / 收尾），逐项下限 0。
-    // 期望表按 evaluation.md 的 9 项：纷乱箭 / 伶牙俐齿 / 绝峰箭 / 爆破箭 / 返场余音 / 共鸣箭 /
-    // 九天连箭 / 侧风诱导箭 / 碎心箭+死亡箭雨 3。辉煌箭不在窗内逐动作期望里（它由资源浪费那侧看）。
+    // 契约的窗内期望 + 两条豁免（开场 / 收尾），逐项下限 0。期望表按 evaluation.md 的 9 项；辉煌箭不在窗内逐动作期望里（它由资源浪费那侧看）。
     private static Dictionary<string, int> ExpectedActions(bool opening, bool rushed)
     {
         var expected = new Dictionary<string, int>(9, StringComparer.Ordinal)
@@ -350,4 +334,3 @@ internal static class BardKpiBurstCalculator
         }
     }
 }
-

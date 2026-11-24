@@ -9,23 +9,13 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 把一条 FFLogs 参考序列当成 rotation 回调面：按记录时刻重放，而不是让策略决策。
-///
-/// 这是 objective v2 的"北极星"读数的执行端：参考序列是 cast-only 行，不含 `damage` 事件，top-20 的
-/// 总威力只能靠把他们的施法序列放进同一个模拟世界里重放得到。重放不追求逐发对齐：
-/// 世界自己的复唱、动画锁、proc 前提与真实战斗有差，所以每个动作有三种命运，全部显式计数——
-///  * <c>submitted</c>：到点时世界说就绪，提交出去；
-///  * <c>delayed</c>：队头到点了但世界说没就绪，等（同一发只记一次，不刷屏）；
-///  * <c>dropped</c>：队头落后记录时刻超过 <see cref="DropThresholdMs"/> 还没打出去，丢掉；
-///  * <c>skipped</c>：`item` / `unknown` / `mapped=false`——这类动作没有可重放的语义，永远不静默丢，
-///   报告必须能说清"这条 parse 为什么少了几发"。
-///
-/// 两条 lane 各有一个只读光标，而不是整条序列一个光标。理由是实现时实测到的死锁：调度器只在
-/// 窗口开放时调用对应 lane（GCD 只在能交 GCD 时、oGCD 只在还有插槽时）。一个 oGCD 队头挡在
-/// GCD lane 前面时，GCD 出不去；而 oGCD 的 lane 又要等 GCD 复唱起来才开放——两边永久互相等待。
-/// 真实记录本来就是两条流（武器技能流 / 能力技流），各自按记录时刻重放；跨 lane 的先后由记录时刻约束。
-///
-/// 确定性：没有时钟、没有随机数；行为是 `(sequence, now)` 的纯函数。就绪与否由调用方给的
-/// <c>isReady</c> 回答（世界才知道），host 自己不猜。
+/// 参考序列是 cast-only 行、不含 `damage` 事件，top-20 的总威力只能靠把他们的施法序列放进同一个模拟世界重放得到。
+/// 重放不追求逐发对齐，每个动作只有四种命运且全部显式计数：`submitted`（到点且就绪，提交）、
+/// `delayed`（到点但没就绪，等；同一发只记一次）、`dropped`（落后记录时刻超过阈值还没打出去）、
+/// `skipped`（`item` / `unknown` / `mapped=false`，没有可重放的语义）。
+/// 两条 lane 各有一个只读光标：调度器只在窗口开放时调用对应 lane，整条序列共用一个光标会让 oGCD 队头与
+/// GCD 复唱互相永久等待。确定性：没有时钟、没有随机数，行为是 `(sequence, now)` 的纯函数，就绪与否由
+/// 调用方的 <c>isReady</c> 回答。
 /// </summary>
 public sealed class SequenceRotationHost : IRotationCallbackHost
 {
@@ -36,21 +26,14 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     public const string OgcdKey = "Ogcd:sequence";
 
     /// <summary>
-    /// 记录时刻之后还等多久。3 秒 ≈ 一个 GCD 周期多一点：真机复唱与模拟器差 2~3% 时，
-    /// 落后只会缓慢累积；超过一整格有意义地说明"这一发在这个世界里打不出来"，
-    /// 继续等只会把后面的动作越拖越远（那样提交率反映的是等待，不是可重放性）。
+    /// 记录时刻之后还等多久。6 秒 ≈ 两个 GCD 周期：真机复唱与模拟器差 2~3% 时落后只会缓慢累积，
+    /// 超过一整格说明"这一发在这个世界里打不出来"，继续等只会把后面的动作越拖越远。
     /// </summary>
     public const long DropThresholdMs = 6_000;
 
     /// <summary>
-    /// GCD 队头的等待上限（约一个 GCD 周期）。
-    ///
-    /// <para>
-    /// GCD 行是最贵的一格：它卡住时，整条武器技能流都在空转。方案的 GCD 若依赖一个世界里
-    /// 不会出现的 proc（RefulgentArrow / ResonantArrow / RadiantEncore），等满 6 秒等于白扔
-    /// 两格 GCD —— 实测 150 秒里 10 行这样被丢，落地 GCD 只有 42 发（按 2.5 秒应约 57 发）。
-    /// 所以 GCD 的等待上限压到一个周期：等不到就跳过，让后面的填充顶上。
-    /// </para>
+    /// GCD 队头的等待上限（约一个 GCD 周期）。GCD 行是最贵的一格：它卡住时整条武器技能流都在空转，
+    /// 而方案里的 GCD 若依赖一个世界里不会出现的 proc，等满 6 秒等于白扔两格。等不到就跳过，让填充顶上。
     /// </summary>
     public const long GcdHoldThresholdMs = 2_600;
 
@@ -77,9 +60,9 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     private long _ogcdHeldSince = -1;
 
     /// <summary>
-    /// 构造。序列按记录顺序（`t` 升序）使用；不可重放的条目在这里一次数清。
-    /// <paramref name="resolveTarget"/>：把记录里的 `boss` / `boss2` 解析成世界里的 object id（此刻不在场或不可选中返回 null）；
-    /// 不给 = 全部打当前目标（单目标场景，行为与引入这个参数之前逐位相同）。
+    /// 序列按记录顺序（`t` 升序）使用；不可重放的条目在这里一次数清。
+    /// <paramref name="resolveTarget"/> 把记录里的 `boss` / `boss2` 解析成世界里的 object id（不在场返回 null）；
+    /// 不给 = 全部打当前目标。
     /// </summary>
     public SequenceRotationHost(
         IReadOnlyList<FflogsReferenceSequence.ActionRow> actions,
@@ -155,27 +138,15 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     public double SubmissionRate => TotalActions == 0 ? 0d : (double)Submitted / TotalActions;
 
     /// <summary>
-    /// 战斗结束时还排在队里、一次都没轮到的动作数（两条 lane 各自光标之后的部分）。
-    ///
-    /// <para>
-    /// 没有这一档时账目是漏的：<c>total − submitted − dropped − skipped</c>
-    /// 在实测里每场都剩 38–46 发无处可去（lindwurm 46 / m1s 43 / m2s 38）。剩下的那些不是"丢了"，
-    /// 是来不及——它们的记录时刻落在战斗结束之后，或者一直被更早的队头挡着。
-    /// 把它单列出来，账才闭得上：<c>total = submitted + dropped + skipped + pending</c>。
-    /// </para>
-    /// <para>
-    /// 它与 <see cref="Delayed"/> 不重叠：迟到过但最终交出去的发记在 <c>submitted</c> 里。
-    /// </para>
+    /// 战斗结束时还排在队里、一次都没轮到的动作数。没有这一档账目是漏的：它们的记录时刻落在战斗结束之后，
+    /// 或一直被更早的队头挡着。账因此闭合成 `total = submitted + dropped + skipped + pending`。
+    /// 与 <see cref="Delayed"/> 不重叠：迟到过但最终交出去的发记在 `submitted` 里。
     /// </summary>
     public int Pending => (_gcdQueue.Count - _gcdIndex) + (_ogcdQueue.Count - _ogcdIndex);
 
     /// <summary>
-    /// 账目是否闭合：<c>total = submitted + dropped + skipped + pending</c>。
-    ///
-    /// <para>
-    /// 这是"重放侧对账"的判据本体。它为假时，报告里的提交率不再是一个可以拿去比大小的数——
-    /// 因为分母里的钱有一部分既没交出去也没记成丢弃，读者无从知道它去哪了。
-    /// </para>
+    /// 账目是否闭合：<c>total = submitted + dropped + skipped + pending</c>。它为假时提交率不再是可以比大小的数
+    /// ——分母里有一部分既没交出去也没记成丢弃。
     /// </summary>
     public bool Reconciles => Submitted + Dropped + Skipped + Pending == TotalActions;
 
@@ -198,12 +169,9 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
     {
         var now = frame.Header.SampledAtMs;
-        // 没有插槽就不交：这一帧交上去只会被宿主拒掉，而 host 看不到拒绝，于是游标照样前移
-        // → 那一发就永久丢了（那 839 次 `readyNow=true` 的丢弃就是这么来的）。
-        // 先问执行窗口有没有位置；没位置这一帧就不出手，让队头等到下一个能插的帧。
+        // 没有插槽就不交：这一帧交上去只会被宿主拒掉，而 host 看不到拒绝，游标却照样前移，那一发就永久丢了。
         var window = frame.ExecutionWindow;
-        // 手搭的帧（测试）带的是全零窗口 —— 那等于"没有窗口信息"，不能当成"窗口关着"，
-        // 否则这道保险会变成一个静默的哑巴（什么都不交、也不报错）。
+        // 手搭的帧（测试）带的是全零窗口 = "没有窗口信息"，不能当成"窗口关着"，否则这道保险变成静默的哑巴。
         var windowKnown = window.CanSubmitGcd || window.AllowedWeaves > 0;
         return resolverKey switch
         {
@@ -233,13 +201,9 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
         while (index < queue.Count)
         {
             var entry = queue[index];
-            // 确认式驱动：只有世界的车道真的能接这一发时才出手。没有这道闸时，宿主把"动作本身
-            // 不在复唱"当成"可以交"，而调度器会以"GCD 还没转好 / 没有编织位"静默拒掉——
-            // 游标却已经前移，那一发就永久丢了（oracle 回放里 67 发只落下 44 发）。
-            //
-            // 它必须放在"读队头"之前：放到就绪判定之后（先确认能打、再问车道）实测更差
-            // （威力 17 210 → 16 840，`delayed` 15 → 56）—— 因为排队中的队头会把整条通道
-            // 一直顶在"等一下"的状态，而车道在等的时候其实是可以被别人用的。
+            // 确认式驱动：只有世界的车道真的能接这一发时才出手。没有这道闸时宿主把"动作本身不在复唱"
+            // 当成"可以交"，调度器却以"GCD 还没转好 / 没有编织位"静默拒掉，游标已前移，那一发永久丢了。
+            // 它必须放在"读队头"之前：放到就绪判定之后会让排队中的队头把整条通道一直顶在"等一下"的状态。
             if (lane == ResolverLane.Gcd)
             {
                 if (_gcdWindow is { } gcdWindow && !gcdWindow())
@@ -250,8 +214,8 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
                 return ResolverResult.NoDecision;
             }
 
-            // 填充槽优先：方案里那一发打不出来（缺 proc）时，用一个纯填充顶掉这一格 GCD，
-            // 而不是让整格空转 —— 否则读数是"方案 + 世界的不配合"，不是"方案本身有多强"。
+            // 填充槽优先：方案里那一发打不出来（缺 proc）时用一个纯填充顶掉这一格，而不是让整格空转
+            // ——否则读数变成"方案 + 世界的不配合"。
             if (_pendingFillIn is { } fillIn)
             {
                 if (!_isReady(fillIn.ActionId))
@@ -268,9 +232,8 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
                     ? IntentBuild.Gcd(fillDefinition.Key, fillTarget)
                     : IntentBuild.Ogcd(fillDefinition.Key, WeaveTiming.Asap, fillTarget);
             }
-            // 还没到记录时刻：这一帧不出手。
-            // `sequential` 模式只关心"这条动作序列能不能按序落地"，不关心记录时刻：
-            // oracle 排出来的方案是序列，不是解出来的时间轴（时刻由世界自己决定）。
+            // 还没到记录时刻：这一帧不出手。`sequential` 只关心"序列能不能按序落地"，不关心记录时刻
+            //（时刻由世界自己决定）。
             if (!_sequential && entry.T > now)
                 return ResolverResult.NoDecision;
 
@@ -279,7 +242,7 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
             if (!_sequential && now - entry.T > DropThresholdMs)
             {
                 // 报告的"丢弃归因"用这一行复现（默认关闭）：readyNow 区分"世界本来就打不出来"与
-                // "就绪了但一直没等到 lane 窗口"。
+                // "就绪了但没等到 lane 窗口"。
                 if (Environment.GetEnvironmentVariable("BARD_TRAINER_TRACE_REPLAY") is not null)
                     Console.Error.WriteLine($"[drop] {lane} t={entry.T} late={now - entry.T} id={entry.ActionId} action={entry.Action} readyNow={_isReady(entry.ActionId)}");
                 Dropped++;
@@ -299,10 +262,8 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
                     delayedCounted = true;
                 }
 
-                // 就绪也分两种：等一会儿会好（GCD 还在转、充能差半秒），与**永远**不会好
-                // （方案里那一发要求一个世界里没发生的 proc）。后者在 `sequential` 模式下没有
-                // 记录时刻兜底，会永久堵住整条 lane —— 实测 150 s 只交出 3 发就是因为队头是一条
-                // 永远不可用的 ResonantArrow。所以这里保留"等太久就跳过"的判据，两种模式一致。
+                // 就绪分两种：等一会儿会好（GCD 还在转、充能差半秒），与永远不会好（要求一个世界里没发生的 proc）。
+                // 后者在 `sequential` 下没有记录时刻兜底，会永久堵住整条 lane，所以两种模式都保留"等太久就跳过"。
                 if (heldSince < 0)
                 {
                     heldSince = now;
@@ -328,10 +289,9 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
             else
                 OgcdSubmitted++;
             ref readonly var definition = ref BardActions.Of(entry.Action);
-            // 目标口径与 `BardPolicy` 完全相同：只有 Hostile 指向当前目标，其余（自身 buff/歌/防御）
-            // 指向自己。记录里的 target 分类只描述原 parse，不改变这个包的 catalog 声明。
-            // 双目标场景：日志里 `boss` / `boss2` 的单体动作落回对应的那个 boss（重放不能把第二个 boss 的伤害全打在
-            // 当前目标上，否则两个 boss 的上限窗口与 AoE 覆盖都和原 parse 对不上）；`party` 与 AoE 哨兵沿用当前目标。
+            // 目标口径与 `BardPolicy` 相同：只有 Hostile 指向当前目标，其余（自身 buff/歌/防御）指向自己。
+            // 双目标场景下 `boss` / `boss2` 的单体动作落回对应的那个 boss，否则两个 boss 的上限窗口与 AoE 覆盖
+            // 都与原 parse 对不上；`party` 与 AoE 哨兵沿用当前目标。
             var target = definition.Target == ActionTargetCompatibility.Hostile
                 ? HostileTarget(entry.TargetLabel)
                 : ActionTarget.Self;
@@ -399,4 +359,3 @@ public sealed class SequenceRotationHost : IRotationCallbackHost
     // 一条 lane 上的一发：记录时刻与表内动作。`ActionId` 保留原 id 给就绪查询（世界只认 id）。
     private readonly record struct QueuedAction(long T, BardAction Action, uint ActionId, string TargetLabel, bool IsSubstitute = false);
 }
-

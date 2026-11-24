@@ -1,103 +1,51 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// **按截止时刻搜索，并始终持有一个可交的 incumbent。**
+/// 按截止时刻搜索，并始终持有一个可交的 incumbent。
 ///
 /// <para>
-/// 它与 <see cref="PlanValueInducedSearch"/> 的分工是刻意的：
-/// </para>
-/// <list type="bullet">
-/// <item><description>`PlanValueInducedSearch` 按**节点数**停，用于离线对照与门禁读数；</description></item>
-/// <item><description>本类型按**时间**停，用于线上每帧——实测节点数与耗时是**非线性**的
-/// （20/60/200 节点 ⇒ 1.1/3.8/19.8 倍耗时），所以"还剩 3 毫秒"换不成节点数。</description></item>
-/// </list>
-/// <para>
-/// <b>incumbent 的意义。</b> 到点必须停，但停下时**不能空手**：
-/// 一个"到视界的完整方案"哪怕不是最好的，也比"没有方案"可用——
-/// 前者能执行，后者只能退化成等待。所以搜索每次产出一个完整方案就立刻记下来，
-/// 到点就把**目前最好的那个**交出去，并如实标注它是"有界的"。
+/// 与 <see cref="PlanValueInducedSearch"/> 分工：那个按**节点数**停，用于离线对照与门禁读数；
+/// 本类型按**时间**停，用于线上每帧——实测节点数与耗时非线性（20/60/200 节点 ⇒ 1.1/3.8/19.8 倍），
+/// "还剩 3 毫秒"换不成节点数。
 /// </para>
 /// <para>
-/// **不许把 incumbent 说成最优。** 这是本仓反复禁止的形状，所以
-/// <see cref="Result.StopReason"/> 与 <see cref="Result.TruncatedDimensions"/> 必须随结果一起返回，
-/// 而只有"<c>Exhausted</c> 且一个维度都没截断"才能当完整结论（<see cref="Result.IsComplete"/>）。
+/// 到点必须停，但停下时不能空手：一个到视界的完整方案哪怕不是最好的也能执行，没有方案只能退化成等待。
+/// 所以每产出一个完整方案就记下来，到点交出目前最好的那个，并如实标注它是"有界的"。
+/// <see cref="Result.StopReason"/> 与 <see cref="Result.TruncatedDimensions"/> 必须随结果返回，
+/// 只有"<c>Exhausted</c> 且一个维度都没截断"才算完整结论（<see cref="Result.IsComplete"/>）。
 /// </para>
 /// </summary>
 public static class PlanDeadlineSearch
 {
     /// <summary>一次按截止时刻搜索的结果。</summary>
     public readonly record struct Result(
-        // incumbent 的 **ledger** 分数；**一个走得到视界的方案都没找到**时为 `NaN`。
-        //
-        // 它按 <see cref="PlanIndependentReplay"/> 的口径算（累计区间收益 + 视界剩余 + 截断补偿），
-        // 所以"交出的轨迹重放一遍"必须与它逐位相等——除了一种情形：叶子的末端估值读不出、
-        // 由调用方的 V 顶替（见 `EstimatedTotal`）。那种情形下本字段不再是纯 ledger 数，
-        // 因此 `IsLedgerExact` 会为假。
+        // incumbent 的 ledger 分数（累计区间收益 + 视界剩余 + 截断补偿）；一个走到视界的方案都没有时为 `NaN`。
+        // 除一种情形外，"交出的轨迹重放一遍"必须与它逐位相等：叶子的末端估值读不出、由调用方的 V 顶替（见 EstimatedTotal）。
         float Score,
-        // 展开的节点数。
         int ExpandedNodes,
-        // 方案步数（0 = 没有可交的方案）。
         int StepCount,
-        // 找到的方案（空 = 没有）。
         PlanStep[] Steps,
-        // **为什么停**：这是"能不能当结论"的第一个依据。
+        // 为什么停：这是"能不能当结论"的第一个依据。
         PlanSearchStopReason StopReason,
-        // 用掉的微秒数。
         long ElapsedMicroseconds,
-        // `true` = 交出的是**中途**最好的方案，而不是搜完的结论。
+        // `true` = 交出的是中途最好的方案，不是搜完的结论。
         bool IsIncumbent = false,
-        // **哪些维度被截断了**：这是"能不能当结论"的第二个依据。
+        // 哪些维度被截断了：这是"能不能当结论"的第二个依据。
         PlanSearchTruncation TruncatedDimensions = PlanSearchTruncation.None,
-        // **含叶值估值的比较分**（`Score` 加上视界之后的 V）；读不出时为 `NaN`。
+        // 含叶值估值的比较分（Score 加上视界之后的 V）；读不出时为 `NaN`。
         float EstimatedTotal = float.NaN)
     {
         /// <summary>有没有可交的方案。</summary>
         public readonly bool HasPlan => StepCount > 0 && !float.IsNaN(Score);
 
         /// <summary>
-        /// **域是否收全**：没有任何一个维度被截断。
-        ///
-        /// <para>
-        /// 它与"前沿空了"不是一回事。前沿空只说明没有待展开节点；节点可能因为候选装不下、
-        /// 步数到顶、收益读不出而**没被展开**，那时前沿同样会空，而域并没有收全。
-        /// </para>
+        /// 域是否收全：没有任何维度被截断。
+        /// 与"前沿空了"不是一回事——节点可能因候选装不下、步数到顶、收益读不出而没被展开，那时前沿同样会空。
         /// </summary>
         public readonly bool DomainComplete => TruncatedDimensions == PlanSearchTruncation.None;
 
-        /// <summary>这个结果能不能被当作**完整**结论（穷尽 + 域收全，两者都要）。</summary>
+        /// <summary>能不能当作完整结论：穷尽 **且** 域收全，两者都要。</summary>
         public readonly bool IsComplete => StopReason.IsComplete() && DomainComplete;
-
-        /// <summary>
-        /// **三态**。判据只有一条：这次搜索有没有资格下结论（<see cref="IsComplete"/>）。
-        ///
-        /// <para>
-        /// 搜不完的搜索**既不能**说可行（那条轨迹只是"目前最好的一条"），**也不能**说不可行
-        /// （那是把"我没搜完"讲成"不存在"）。
-        /// </para>
-        /// <para>
-        /// <b>只看 <see cref="DomainComplete"/> 是错的。</b>
-        /// "三个维度都没截断"与"搜到穷尽"是两件事：一次因为**到点**或**节点预算**而停下的搜索，
-        /// 一个维度都没截断（它没有丢分支，只是还没走完），若按前者判定就会让它对着空方案
-        /// 报出 <see cref="PlanFeasibility.ProvenInfeasible"/>——正是本仓反复禁止的那个形状。
-        /// 判据因此必须与 <see cref="IsComplete"/> 同源：停止原因收尾 **且** 维度收全。
-        /// </para>
-        /// </summary>
-        public readonly PlanFeasibility Feasibility => IsComplete
-            ? (HasPlan ? PlanFeasibility.Feasible : PlanFeasibility.ProvenInfeasible)
-            : PlanFeasibility.Unknown;
-
-        /// <summary>
-        /// **比较分里是否含视界之后的估值**：为真时 <see cref="EstimatedTotal"/> 与 <see cref="Score"/> 不同，
-        /// 说明"这两条轨迹谁更好"是用启发式 V 判的，不是用 ledger 数判的。
-        ///
-        /// <para>
-        /// 读法很重要：<see cref="Score"/> **始终**是 ledger 数（重放可复现），
-        /// <see cref="EstimatedTotal"/> 才是完成比较用的那个数。
-        /// 把后者报成"这条方案值多少"会掩盖"有一段是猜的"。
-        /// </para>
-        /// </summary>
-        public readonly bool ComparisonUsedEstimate =>
-            !float.IsNaN(EstimatedTotal) && !float.IsNaN(Score) && EstimatedTotal != Score;
     }
 
     /// <summary>没有可交方案。</summary>
@@ -109,52 +57,27 @@ public static class PlanDeadlineSearch
         new(float.NaN, expandedNodes, 0, [], reason, elapsedMicroseconds, IsIncumbent: false, truncated);
 
     /// <summary>
-    /// 播种阶段的节点上限（**与墙钟无关**）。
-    ///
-    /// <para>
-    /// 播种是"先把可交的方案拿到手"，它的职责是**决定方案存在与否**；改进阶段才是"把方案做好"。
-    /// 前者的答案必须只由输入决定，所以给它一把节点尺子而不是时钟尺子。
-    /// 上限取 `PlanCapacity.CandidateActions` 的整数倍没有意义——这里只需要"够走完一条视界内的轨迹"，
-    /// 视界最多 18 个 GCD 槽（`BardPlannerBridge.EventHorizonMs`），加上推进步与 oGCD 编织，
-    /// 600 步有余量且仍然是确定性的。
-    /// </para>
+    /// 播种阶段的节点上限（与墙钟无关）：播种决定"方案存不存在"，它的答案必须只由输入决定。
+    /// 视界最多 18 个 GCD 槽（`BardPlannerBridge.EventHorizonMs`），加上推进步与 oGCD 编织，600 步有余量。
     /// </summary>
     private const int SeedNodeBudget = 600;
 
     /// <summary>
-    /// 播种从总预算里分到的节点数。
-    ///
-    /// <para>
-    /// 播种负责"方案存不存在"，改进负责"方案有多好"。两者共用 <paramref name="nodeBudget"/>
-    /// 这一口井，所以必须定一个分法：分少了播种走不到视界（交白卷），分多了改进阶段拿不到节点
-    /// （方案只等于种子的贪心结果）。
-    /// </para>
-    /// <para>
-    /// 取 3/4 是实测选的，不是推的：250 档上比"播种全吃"少 1 % 的聚合分，
-    /// 但把最坏一帧的耗时压掉约一半——因为最坏帧就是播种走满的那一帧，
-    /// 而改进阶段的每节点成本与播种同量级却只做一次比较。接上离线价值函数后，这个比例要重扫。
-    /// </para>
+    /// 播种从总预算里分到的节点数：分少了播种走不到视界（交白卷），分多了改进阶段拿不到节点。
+    /// 取 3/4 是实测选的：比"播种全吃"少约 1% 聚合分，但把最坏一帧压掉约一半。接上离线价值函数后要重扫。
     /// </summary>
     private static int SeedShareOf(int nodeBudget) =>
         Math.Min(SeedNodeBudget, Math.Max(1, nodeBudget * 3 / 4));
+
     /// <summary>
-    /// **一条确定性的贪心下潜路径**，用来在搜索开始前就拿到一个可交的完整方案。
+    /// 一条确定性的贪心下潜路径，用于在搜索开始前先拿到一个可交的完整方案。
+    /// 反复"选优势最大的动作，然后推进到下一个事件"，直到视界或步数用尽；不追求好，只追求完整。
     ///
     /// <para>
-    /// 它反复"选**优势**最大的动作，然后推进到下一个事件"，直到到达视界或步数用尽。
-    /// **不追求好，只追求完整**：推进边的 f 天然低于动作边（推进不产生收益），
-    /// 纯最佳优先搜索会在动作上耗光预算而走不到视界。
-    /// </para>
-    /// <para>
-    /// <b>排序键必须是优势 <c>r + (V(next) − V(state))</c>，不是裸的 <c>r</c>。</b>
-    /// 裸 <c>r</c> 只看得见"这一发立刻结算多少"，而 DoT 有三分之二的价值在之后若干跳里，
-    /// 于是 DoT 类动作永远排在直伤动作之后。800µs 预算下下潜产出的就是交付方案，
-    /// 主循环几乎没有机会把它改好——"排序键看不见未来"直接等于"这一类动作不存在"。
-    /// </para>
-    /// <para>
-    /// 与主循环共用 <see cref="RankOf"/> 的同一个表达式（同样减去 `V(state)`），
-    /// "播种"与"改进"才在同一条尺子上比较。`valueOf` 为 `null` 时退回裸 <c>r</c>，
-    /// 那是给只用玩具内核的测试留的入口。
+    /// 排序键必须是优势 <c>r + (V(next) − V(state))</c>，不是裸的 <c>r</c>：裸 r 只看得见这一发即时结算多少，
+    /// 而 DoT 有三分之二的价值在之后若干跳里，于是 DoT 类动作永远排在直伤之后；800µs 预算下下潜产出就是交付方案，
+    /// "排序键看不见未来"直接等于"这一类动作不存在"。与主循环共用同一表达式，"播种"与"改进"才在同一条尺子上。
+    /// <c>valueOf</c> 为 <c>null</c> 时退回裸 r，那是给只用玩具内核的测试留的入口。
     /// </para>
     /// </summary>
     internal static PlanStep[] GreedyDiveForSeed(
@@ -173,8 +96,7 @@ public static class PlanDeadlineSearch
         var steps = new List<PlanStep>(maxDepth);
         var state = start;
 
-        // 起点估值：优势形式要减掉它。`V` 在帧内是常数，所以这只是把尺度对齐，
-        // 不改变任何 argmax——但少了它，`V` 的水平（不是它的差）就会主导排序。
+        // 起点估值：优势形式要减掉它。V 在帧内是常数，所以这不改变任何 argmax，但少了它 V 的水平会主导排序。
         var baselineValue = 0f;
         if (valueOf is not null)
         {
@@ -183,17 +105,15 @@ public static class PlanDeadlineSearch
                 baselineValue = 0f;
         }
 
-        // **按真实步数循环**：一轮可能加两步（动作 + 推进），所以不能用轮数当深度。
+        // 按真实步数循环：一轮可能加两步（动作 + 推进），不能用轮数当深度。
         while (steps.Count < maxDepth && state.NowMs < horizonMs)
         {
-            // **下潜也必须能在预算用完时停下。** 否则它就是一段不可中断的最坏情况延迟
-            // （视界拉长时它会比主循环更贵）。停下时手里只有部分轨迹、不是完整方案，
-            // 所以返回空而不是把半条轨迹交出去。
+            // 下潜也必须能在预算用完时停下，否则它就是一段不可中断的最坏情况延迟。
+            // 停下时手里只有部分轨迹、不是完整方案，所以返回空而不是交出半条轨迹。
             if (honorClock && deadline.IsExpired)
                 return [];
 
-            // **节点预算对下潜同样成立。** 下潜每轮要问一次内核的候选域与合法性，
-            // 那是实打实的求解工作；只认时钟会让"节点数封顶"这条承诺在播种阶段失效。
+            // 节点预算对下潜同样成立：每轮要问内核候选域与合法性，那是实打实的求解工作。
             if (steps.Count >= nodeBudget)
                 return [];
             nodesUsed = steps.Count + 1;
@@ -206,8 +126,7 @@ public static class PlanDeadlineSearch
             {
                 var action = candidateBuffer[index];
 
-                // **下潜同样要独立过 `IsLegal`**：理由与主循环那段相同，
-                // 判据不能靠"内核一定守约"这个假设成立。
+                // 下潜同样要独立过 `IsLegal`：判据不能靠"内核一定守约"这个假设成立。
                 if (!kernel.IsLegal(state, action, out _))
                     continue;
 
@@ -218,20 +137,16 @@ public static class PlanDeadlineSearch
                 if (float.IsNaN(reward))
                     continue;
 
-                // **优势，不是裸收益。** 见上面方法注释里"排序键必须是优势"那一段：
-                // 裸 `r` 会让"价值落在未来跳数里"的一整类动作（DoT）永远排不上。
+                // 优势，不是裸收益（理由见方法注释）。估不出未来时退回裸 r：不跳过
+                // （跳过等于"估不出就否决"），宁可少看一层，也不要整类动作消失。
                 var score = reward;
                 if (valueOf is not null)
                 {
                     var tail = valueOf(next, horizonMs);
-                    // 估不出未来 ⇒ 这个候选的**比较分**不可信，但它的即时收益仍是真的。
-                    // 这里不跳过它（跳过等于"估不出就否决"，那是另一条更坏的规则），
-                    // 而是退回裸 `r`：宁可在一个候选上少看一层，也不要整类动作消失。
                     if (!float.IsNaN(tail))
                         score = reward + (tail - baselineValue);
                 }
 
-                // 等待永远是最差的即时收益，但它让时间前进——只在没有别的选择时才用。
                 if (!found || score > bestScore)
                 {
                     bestScore = score;
@@ -240,15 +155,8 @@ public static class PlanDeadlineSearch
                 }
             }
 
-            // **先赚收益，但必须留够步数到达视界。**
-            //
-            // 两难是实测出来的：
-            // - 只做动作不推进 ⇒ 时间停在原地，`maxDepth` 用完也到不了视界（`steps = 0`）；
-            // - 一上来就"直接跳到视界" ⇒ 合法但分数 0，等于放弃收益。
-            //
-            // 正确的取舍是：**只有当剩余步数不足以"再做一轮动作+推进"时才直接跳**。
-            // 一次"动作+推进"约覆盖 600ms，所以用剩余时间/步数粗估够不够；
-            // 不够就直接推进到视界收工，够就继续赚。
+            // 先赚收益，但必须留够步数到达视界：只做动作不推进会让时间停在原地、maxDepth 用完也到不了视界；
+            // 一上来就跳到视界则分数 0。只有当剩余步数不足"再做一轮动作+推进"（一次约覆盖 600ms）时才直接跳。
             var remainingDepth = maxDepth - steps.Count;
             var reachableWithActions = remainingDepth >= 2;
             if (!reachableWithActions
@@ -269,25 +177,14 @@ public static class PlanDeadlineSearch
                 state = applied;
             }
 
-            // **然后必须推进。**
-            //
-            // 动作与推进必须写成**同一个迭代里的一对**，不能是 `continue` 互斥的两支：
-            // 互斥时动作一直有正收益就只会连做 `maxDepth` 个动作、时间停在 0、始终到不了视界，
-            // 最后返回空（实测 `greedyDive steps=0`）。诗人动作全是瞬发，不推进就永远不走时间。
+            // 然后必须推进。动作与推进必须是同一个迭代里的一对，不能是 continue 互斥的两支：
+            // 互斥时动作一直有正收益就会连做 maxDepth 个、时间停在 0、最后返回空（实测 `greedyDive steps=0`）。
             if (state.NowMs >= horizonMs)
                 break;
 
-            // **优先用"等待"这个一等动作推进时间，而不是裸 Advance 步。**
-            //
-            // 实测对照：oracle 的最优轨迹是 `[动作, 等待, 动作, 等待, ...]`，
-            // 只在最后有一个 `Advance to 12000`；而我的下潜是 `[动作, Advance, 动作, Advance, ...]`。
-            // 后者**不可重放**：`PlanIndependentReplay` 对 Advance 步只做 `state.AdvanceTo(...)`，
-            // 而它明确只"动时间与必然变化的剩余量"、**不结算被动事件**；
-            // `AdvanceToNextEvent` 则会结算。于是同一个时刻（实测 3700）
-            // 两条路径产出**不同的状态键**（1475… vs 2422…），第 13 步 `IsLegal` 就报
-            // "no charge left in the recast group"。
-            //
-            // 用等待动作推进则没有这个问题：等待走 `Apply`，重放也走 `Apply`，两边同一套语义。
+            // 优先用"等待"这个一等动作推进时间，而不是裸 Advance 步：重放对 Advance 只做 `AdvanceTo`
+            // 不结算被动事件，`AdvanceToNextEvent` 会结算，于是同一时刻两条路径产出不同状态键、
+            // 第 13 步 `IsLegal` 就报 no charge left。等待走 Apply，重放也走 Apply，两边同一套语义。
             var waitIndex = -1;
             for (var index = 0; index < count; index++)
             {
@@ -336,24 +233,11 @@ public static class PlanDeadlineSearch
             : float.NaN;
 
     /// <summary>
-    /// **叶子（或任意节点）的 ledger 分数**：累计区间收益 + 视界剩余 + 截断补偿。
-    ///
-    /// <para>
-    /// 这三项与 <see cref="PlanIndependentReplay"/> 用的是**同一组内核调用**，顺序也一致，
-    /// 所以"搜索交出去的轨迹重放一遍"能逐位复现这个数。口径若分叉，
-    /// 症状是分数看着自洽而两条路径给出不同的值。
-    /// </para>
-    /// <para>
-    /// 截断补偿在**局部副本**上算（<see cref="PlanScoringWindow.Prepare"/>）：真实终点在视界之外时
-    /// 分数只是下界，这一点由调用方按 <see cref="PlanScoringWindow"/> 的约定报出去，
-    /// 而不是靠把 <c>CombatEndMs</c> 写回共享状态。
-    /// </para>
+    /// 叶子（或任意节点）的 ledger 分数：累计区间收益 + 视界剩余 + 截断补偿。
+    /// 这三项与 <see cref="PlanIndependentReplay"/> 用同一组内核调用、同一顺序，所以重放能逐位复现它；口径分叉的症状是
+    /// 分数看着自洽而两条路径给出不同的值。截断补偿在局部副本上算（<see cref="PlanScoringWindow.Prepare"/>），
+    /// 真实终点在视界之外时分数只是下界，由调用方按 <see cref="PlanScoringWindow"/> 的约定报出去。
     /// </summary>
-    /// <param name="kernel">内核。</param>
-    /// <param name="state">节点状态（不改动）。</param>
-    /// <param name="horizonMs">绝对视界。</param>
-    /// <param name="accumulated">走到这个节点已累计的区间收益。</param>
-    /// <param name="horizonIsLower">是否有真实终点在视界之外（分数只是下界）。</param>
     internal static float LedgerScore(
         IPlanningKernel kernel,
         in PlannerState state,
@@ -377,46 +261,20 @@ public static class PlanDeadlineSearch
 
     /// <summary>
     /// 在 <paramref name="deadline"/> 之前，用 <c>f = accumulated + (V(state) − V(start))</c> 做最佳优先搜索，
-    /// 并**始终**持有目前最好的完整方案。
+    /// 并始终持有目前最好的完整方案。
     ///
     /// <para>
-    /// 与 `PlanValueInducedSearch` 相同的三点要求：估值必须便宜（不能用 oracle）、
-    /// `NaN` 估值排到队尾但不剪掉、推进也是一条边（诗人动作全瞬发）。
-    /// 额外一条：**每展开一个节点都要问一次时间**，因为停下来的判据是时间而不是节点数。
+    /// 与 `PlanValueInducedSearch` 相同的三点要求：估值必须便宜（不能用 oracle）、<c>NaN</c> 估值排到队尾但不剪掉、
+    /// 推进也是一条边（诗人动作全瞬发）。额外一条：每展开一个节点都要问一次时间。
     /// </para>
     /// <para>
-    /// <b>五条口径要求，逐条写在对应的代码旁边：</b>
+    /// 五条口径要求：① 推进边必须计入这段区间里的被动收益（DoT 跳伤），否则重放自己的轨迹对不上分；
+    /// ② 候选的截断位必须读，动作展开前必须独立过 `IsLegal`（能 `Apply` 不等于合法）；
+    /// ③ incumbent 的比较必须用含叶值估值的总分，动作边与推进边必须同尺度；
+    /// ④ 深度到顶、候选装不下、收益读不出各自记进 <see cref="Result.TruncatedDimensions"/>，不许把"砍了分支"读成"域穷尽"；
+    /// ⑤ 轨迹复制仍然存在（预分配属于性能工作），但它不影响本节正确性判据，故不与正确性判据混在同一处改动里。
     /// </para>
-    /// <list type="number">
-    /// <item><description>推进边必须计入这段区间里的**被动收益**（DoT 跳伤），否则"重放自己的轨迹"对不上分；</description></item>
-    /// <item><description>候选的**截断位必须读**，动作展开前必须**独立过 `IsLegal`**（能 `Apply` 不等于合法）；</description></item>
-    /// <item><description>incumbent 的比较必须用**含叶值估值**的总分，而不是裸累计；动作边与推进边必须**同尺度**；</description></item>
-    /// <item><description>深度到顶、候选装不下、收益读不出**各自记进 `TruncatedDimensions`**，不许把"砍了分支"读成"域穷尽"；</description></item>
-    /// <item><description>轨迹复制仍然存在（预分配属于性能工作），但**它不影响本节的正确性判据**，
-    /// 所以不与正确性判据混在同一处改动里——混在一起会让"哪个改动修好了哪条判据"无法归因。</description></item>
-    /// </list>
     /// </summary>
-    /// <param name="kernel">内核。</param>
-    /// <param name="start">起点。</param>
-    /// <param name="horizonMs">绝对视界。</param>
-    /// <param name="deadline">截止预算（由 <see cref="PlanDeadline.After"/> 构造）。</param>
-    /// <param name="maxDepth">最大步数（防止深度不收敛）。</param>
-    /// <param name="valueOf">状态估值；`NaN` 表示估不出来。</param>
-    /// <param name="candidateBuffer">候选缓冲。</param>
-    /// <param name="nodeBudget">
-    /// **节点预算**：最多展开多少个节点。默认不限。
-    ///
-    /// <para>
-    /// 它与 <paramref name="deadline"/> 是**两个正交的预算**，不能互相替代：
-    /// 时钟预算测真实实时性，但它不可复现——同样的输入每次停在不同的节点数上；
-    /// 节点预算可复现，因此用于"相同输入必然相同轨迹"的对账与正确性度量。
-    /// 把两者混成一种，就会要么失去确定性、要么失去实时性。
-    /// </para>
-    /// <para>
-    /// 撞上它会报 <see cref="PlanSearchStopReason.NodeBudget"/>：一个维度都没截断，
-    /// 但域**没有**收全，所以不能当结论（<see cref="Result.IsComplete"/> 为假）。
-    /// </para>
-    /// </param>
     public static Result Run(
         IPlanningKernel kernel,
         in PlannerState start,
@@ -433,12 +291,11 @@ public static class PlanDeadlineSearch
         if (maxDepth <= 0 || candidateBuffer.IsEmpty)
             return None(0, PlanSearchStopReason.None, deadline.ElapsedMicroseconds);
 
-        // **一开始就问时间**：零预算必须立刻返回，不能先跑一轮再说。
+        // 一开始就问时间：零预算必须立刻返回，不能先跑一轮再说。
         if (deadline.IsExpired)
             return None(0, PlanSearchStopReason.Deadline, deadline.ElapsedMicroseconds);
 
-        // **用堆而不是线性扫描前沿。** 线性扫描每轮扫一遍找最大 f，而每个节点新增约 34 个子节点
-        // ⇒ 前沿指数增长 ⇒ O(n²)：实测 200 个节点 22ms，其中纯内核只占约 12ms。
+        // 用堆而不是线性扫描前沿：每节点新增约 34 个子节点，线性扫描是 O(n²)（实测 200 节点 22ms，纯内核只占约 12ms）。
         var frontier = new PlanFrontierHeap();
         frontier.Push(new PlanFrontierHeap.Entry(start, null, 0f, 0f));
 
@@ -448,61 +305,35 @@ public static class PlanDeadlineSearch
 
         var truncated = PlanSearchTruncation.None;
 
-        // **两个 incumbent 读数必须分开存。**
-        //
-        // `incumbentScore` 是 ledger 数（重放可复现），`incumbentEstimate` 是含叶值估值的比较分。
-        // 只存一个 `incumbentScore`、到视界时只拿裸 `Accumulated` 去比的话，
-        // "两条轨迹都走到视界、即时伤害相同、但一条把资源留给了视界之后"这件事
-        // 在比较里完全看不见，先被弹出的那条无条件下赢。
+        // 两个 incumbent 读数必须分开存：`incumbentScore` 是 ledger 数（重放可复现），
+        // `incumbentEstimate` 是含叶值估值的比较分。只存前者的话，"两条轨迹都走到视界、即时伤害相同、
+        // 但一条把资源留到了视界之后"在比较里完全看不见，先弹出的那条无条件下赢。
         var incumbentScore = float.NaN;
         var incumbentEstimate = float.NaN;
-        // 播种给出的是数组（它本来就是顺序构造的），改进阶段给出的是路径链表；两者在交出时统一成数组。
+        // 播种给出数组（顺序构造），改进阶段给出路径链表；交出时统一成数组。
         var incumbentSteps = Array.Empty<PlanStep>();
         PlanPathLink? incumbentPath = null;
         var stopReason = PlanSearchStopReason.None;
 
-        // ---- **置换表：把树搜索换成图搜索。** ----
+        // 置换表：把树搜索换成图搜索。同一状态常有"到达顺序不同"的多份副本，马尔可夫性保证
+        // "状态相同且累计收益相同 ⇒ 往后能拿到的完全一样"，留一条就够（实测约三分之二的弹出是这种等价状态）。
         //
-        // 同一状态常有"到达顺序不同"的多份副本（先 A 后 B 与先 B 后 A 落到同一状态），
-        // 树搜索把它们各展开一遍（每次要遍历 23 条候选、每条一次 `IsLegal` + 一次 `Apply`），
-        // 而马尔可夫性保证：**状态相同且累计收益相同 ⇒ 往后能拿到多少完全一样**，
-        // 留一条就够。实测约三分之二的弹出是这种等价状态。
-        //
-        // 键用 `PlannerState.ComputeCheapKey()`。它的契约是单向的（`ValueEquals` 为真 ⇒ 键相等，
-        // 反向不保证），所以理论上 64 位碰撞会让一次"其实不同"的弹出被剪掉。仓库里
-        // `PlanCheckpoint`、`PlanCoverage`、`PlanCurriculumInduction`、`PlanDeclaredVersions`
-        // 四处已经按同一个假设用这个键做缓存桶，这里与它们同一风险等级。
-        //
-        // **但便宜键本身不够用：它不含 `NowMs`。** "推进到 600 ms、累计 0"与"根节点、累计 0"
-        // 会撞进同一格，剪枝条件取 `<=` 就把整条推进边吃掉，方案首步从 `advance(600)` 变成动作。
-        // `ValueEquals` 也不比 `NowMs`（它比的是**相对**剩余量），兜底同样不够。
-        // 判据：第一个站点必须是时间轴事件，不能在没有推进时
-        // 直接变成 `action(3560,Gcd)`。
-        // ⇒ 键必须是"便宜键 + 绝对时刻"。**用元组，不要异或到一起**：异或会引入额外碰撞面，
-        // 而那种缺陷只表现为"偶尔少一条方案"，极难归因。
+        // 键是"便宜键 + 绝对时刻"，**用元组，不要异或到一起**（异或会引入额外碰撞面，缺陷只表现为偶尔少一条方案）。
+        // 便宜键的契约是单向的（`ValueEquals` 为真 ⇒ 键相等，反向不保证），64 位碰撞风险与
+        // `PlanCheckpoint`、`PlanCoverage`、`PlanCurriculumInduction`、`PlanDeclaredVersions` 四处同级。
+        // 只用便宜键不够：它不含 `NowMs`，"推进到 600ms、累计 0"与"根节点、累计 0"会撞格，剪枝取 `<=` 就把整条推进边吃掉。
         Dictionary<(long Key, long NowMs), float>? expandedBest = new();
 
-        // ---- **先把 incumbent 拿到手，再谈改进。** ----
+        // 先把 incumbent 拿到手，再谈改进。推进边是唯一能到达视界的边，但它的 f ≈ accumulated，
+        // 而动作边是 accumulated + reward ⇒ 推进边永远排在所有动作边之后，纯最佳优先会一直做动作、
+        // 节点耗尽仍然 steps = 0。所以先用一次确定性下潜拿到完整方案，再让最佳优先改进它（anytime 搜索的形状）。
         //
-        // 推进边是**唯一能到达视界的边**，但它的 f ≈ accumulated（V 在起点附近近似常数），
-        // 而动作边是 accumulated + reward ⇒ **推进边永远排在所有动作边之后**，
-        // 纯最佳优先会一直做动作，节点耗尽仍然 `steps = 0`。
-        // 所以到达视界必须是第一优先级：先用一次确定性下潜拿到完整方案，再让最佳优先改进它。
-        // 这正是 anytime 搜索的形状：**先有可交的，再求更好**。
+        // 播种是否发生必须由输入决定，不能取决于机器多忙：`if (deadline.HasBudget)` 会把存在性交给调度噪声。
+        // 所以只要时间预算不是"一开始就没有"（`default(PlanDeadline)` 与 `After(clock, 0)` 仍立刻交白卷），
+        // 播种就按 `SeedNodeBudget` 确定性跑完；时钟只决定改进阶段还能花多久。
         //
-        // 播种是否发生必须由输入决定，不能取决于机器当时有多忙：`if (deadline.HasBudget)`
-        // 会把存在性交给调度噪声——同一份输入在空机器上播种成功、机器忙时直接交白卷
-        // （同一份输入单独跑与整套一起跑时
-        // potency/gcd 不同，而代码一位没改）。所以只要时间预算不是"一开始就没有"
-        // （`default(PlanDeadline)` 与 `After(clock, 0)` 仍立刻交白卷），
-        // 播种就按 `SeedNodeBudget`
-        // 确定性跑完；时钟只决定"改进阶段还能花多久"。存在性由输入定、质量由预算定。
-        //
-        // **播种与改进共用同一笔节点预算。** 两笔分开算时"每帧 250 个节点"实际是
-        // "250 + 最多 600"，最坏帧多出来的那一截正好是播种走满的代价。
-        // 判据因此是 `expanded + seedNodes >= nodeBudget`。但 `Result.ExpandedNodes` 仍然
-        // 只报主循环那一半（`ExpandedNodes` 的语义就是只报这一半），
-        // 播种的消耗单列在 `SeedNodesUsed` 里。
+        // 两者共用同一笔节点预算：分开算时"每帧 250 个节点"实际是"250 + 最多 600"。判据是
+        // `expanded + seedNodes >= nodeBudget`；`Result.ExpandedNodes` 仍只报主循环那一半，播种消耗单列在 `SeedNodesUsed`。
         var expanded = 0;
         var seedNodes = 0;
         if (deadline.HasBudget || !deadline.IsTimeBounded)
@@ -515,13 +346,12 @@ public static class PlanDeadlineSearch
                 incumbentScore = ScoreOfSteps(kernel, start, incumbentSteps, horizonMs);
                 if (float.IsNaN(incumbentScore))
                 {
-                    // 种子走完了却算不出分（奖励模型对读不到的事实返回 NaN），
-                    // 那就当没有种子：宁可交白卷，也不要拿一个假分数当 incumbent。
+                    // 种子走完了却算不出分：当没有种子，宁可交白卷也不要拿假分数当 incumbent。
                     incumbentSteps = [];
                 }
                 else
                 {
-                    // 种子是自己走到视界的，所以它的比较分就是 ledger 分加上视界之后的估值。
+                    // 种子是自己走到视界的，比较分就是 ledger 分加上视界之后的估值。
                     incumbentEstimate = incumbentScore;
                 }
             }
@@ -529,18 +359,15 @@ public static class PlanDeadlineSearch
 
         while (frontier.Count > 0)
         {
-            // **每次展开前都查时间。** 到点就带着 incumbent 退出——
-            // 这是本类型存在的全部理由：停下时手里有东西。
+            // 每次展开前都查时间：到点就带着 incumbent 退出。
             if (deadline.IsExpired)
             {
                 stopReason = PlanSearchStopReason.Deadline;
                 break;
             }
 
-            // **节点预算也必须每轮查。** 它和时钟是两把尺子：时钟那句在上面、已经查过，
-            // 但如果只查时钟，`nodeBudget` 就只在"一次 Run 恰好把资金花光"时才生效，
-            // 而那样的搜索仍会把前沿吃穿——于是"相同输入必然相同轨迹"这条承诺
-            // 在时钟会动的环境里根本无法兑现。
+            // 节点预算也必须每轮查。只查时钟的话它只在"一次 Run 恰好花光预算"时生效，
+            // 而那样的搜索仍会把前沿吃穿，"相同输入必然相同轨迹"就无法兑现。
             if (expanded + seedNodes >= nodeBudget)
             {
                 stopReason = PlanSearchStopReason.NodeBudget;
@@ -549,12 +376,8 @@ public static class PlanDeadlineSearch
 
             var node = frontier.Pop();
 
-            // 置换表剪枝（见上面 `expandedBest` 的长注释）。
-            //
-            // **不记 `expanded`、不消耗节点预算**：这一格没有做任何内核工作
-            // （没调 `CandidateActions`、没调 `IsLegal`、没调 `Apply`），把它算进预算
-            // 等于"预算花在什么都没做上"。这也让 `ExpandedNodes` 的既有语义
-            // （"最佳优先循环展开了多少个节点"）保持为"真的展开了几次"。
+            // 置换表剪枝。不记 `expanded`、不消耗节点预算：这一格没做任何内核工作，
+            // 算进预算等于把预算花在什么都没做上。
             if (expandedBest is { } best)
             {
                 var key = (node.State.ComputeCheapKey(), node.State.NowMs);
@@ -573,14 +396,13 @@ public static class PlanDeadlineSearch
 
             expanded++;
 
-            // ---- 叶子：一个走到视界的完整轨迹 ----
+            // 叶子：一个走到视界的完整轨迹。
             if (node.State.NowMs >= horizonMs)
             {
                 var ledger = LedgerScore(kernel, node.State, horizonMs, node.Accumulated, out var lowerBound);
                 if (float.IsNaN(ledger))
                 {
-                    // **这条叶子读不出分。** 记成信息缺口而不是"它不存在"：
-                    // 前沿因此少展开一支，最后"前沿空"就不能读成"域穷尽"。
+                    // 这条叶子读不出分：记成信息缺口而不是"它不存在"，否则"前沿空"会被读成"域穷尽"。
                     truncated |= PlanSearchTruncation.Information;
                     continue;
                 }
@@ -596,35 +418,22 @@ public static class PlanDeadlineSearch
                 continue;
             }
 
-            // ---- 深度到顶：轨迹长度不完整，域也不完整 ----
+            // 深度到顶：轨迹长度不完整，域也不完整。
             if ((node.Path?.Length ?? 0) >= maxDepth)
             {
                 truncated |= PlanSearchTruncation.Depth;
                 continue;
             }
 
-            // ---- 推进边 ----
-            //
-            // **这里不加"GCD 就绪就不许推进"的门。** 那条规则看起来对（GCD 已就绪时最近的
-            // 边界就是视界本身，推进边会一步跨过整段视界并结算跨过的 DoT 被动），
-            // 但它测不出收益：加门前后首步、步数与分数完全一样，覆盖率反而降一格。
-            // 把门放进 `BardPlanningKernel.AdvanceToNextEvent` 又会让整批推进语义测试转红，
-            // 所以真正要改的不是这里。
+            // 推进边。这里不加"GCD 就绪就不许推进"的门：加门前后首步、步数与分数完全一样，
+            // 覆盖率反而降一格；而把门放进 `BardPlanningKernel.AdvanceToNextEvent` 会让整批推进语义测试转红。
             if (kernel.AdvanceToNextEvent(node.State, horizonMs, out var advanced, out var dueAt)
                 && advanced.NowMs > node.State.NowMs)
             {
-                // **推进这一步也要结算被动收益。**
-                //
-                // 把 `node.Accumulated` 原样传下去是错的，理由是"推进不产生收益"——
-                // 那在 `ToyKernel` 这类内核里成立（`AdvanceToNextEvent` 只 `AdvanceTo`），
-                // 在诗人内核里**不成立**：走过的这段时间里 DoT 在跳、充能在恢复。
-                // 而 `PlanIndependentReplay` 对推进步算的正是
-                // `RewardOfTransition(before, default, after, before.NowMs, after.NowMs)`，
-                // 于是同一个"推进"在规划时值 0、在重放时值 N ⇒ 交出的轨迹重放起来分数对不上。
-                //
-                // 用默认动作去问是刻意的：`PlanAction` 的默认值 `ActionId == 0`、`IsWait == false`，
-                // 而 `BardRewardModel.DirectRewardOf(0)` 返回 0，所以这个调用**恰好只返回被动部分**，
-                // 与重放那边是同一个表达式、同一份算术。
+                // 推进这一步也要结算被动收益：把 `node.Accumulated` 原样传下去在诗人内核里不成立
+                // （走过的这段时间里 DoT 在跳、充能在恢复），而重放对推进步算的正是
+                // `RewardOfTransition(before, default, after, before.NowMs, after.NowMs)`。
+                // 用默认动作去问是刻意的：`ActionId == 0` 的直伤为 0，这个调用恰好只返回被动部分。
                 var passive = kernel.RewardOfTransition(node.State, default, advanced, node.State.NowMs, advanced.NowMs);
                 if (float.IsNaN(passive))
                 {
@@ -636,22 +445,18 @@ public static class PlanDeadlineSearch
 
                     var advanceAccumulated = node.Accumulated + passive;
 
-                    // **两条边必须同尺度。** 推进边若写成 `accumulated + V(advanced)`、
-                    // 动作边写成 `accumulated + (V(next) − V(start))`，就差出整个 `V(start)`；
-                    // 而 V 通常带一个很大的常数项（实测剩余时间权重 0.47、自身状态权重 92），
-                    // 于是"推进"与"做动作"的先后完全由那个常数决定，不是由收益决定。
+                    // 两条边必须同尺度：推进边若写成 `accumulated + V(advanced)`、动作边写成 `accumulated + (V(next) − V(start))`，
+                    // 就差出整个 `V(start)`，而 V 通常带一个很大的常数项，先后顺序会完全由那个常数决定。
                     var advanceRank = RankOf(advanceAccumulated, advanced, horizonMs, baselineValue, valueOf);
 
                     frontier.Push(new PlanFrontierHeap.Entry(advanced, advancePath, advanceAccumulated, advanceRank));
                 }
             }
 
-            // ---- 动作边 ----
+            // 动作边。候选的截断位必须读：写成 `out _`，"内核的域比缓冲区大"与"域正好这么大"完全同形，
+            // 而 oracle 的"最优已证明"与本类型的"域穷尽"都建立在后者之上。
             var count = kernel.CandidateActions(node.State, candidateBuffer, out var domainTruncated);
 
-            // **候选的截断位必须读。** 写成 `out _`，于是"内核的域比缓冲区大"
-            // 与"域正好这么大"在搜索里完全同形，而 oracle 的"最优已证明"、
-            // 本类型的"域穷尽"都建立在后者之上。
             if (domainTruncated)
                 truncated |= PlanSearchTruncation.Candidates;
 
@@ -659,17 +464,9 @@ public static class PlanDeadlineSearch
             {
                 var action = candidateBuffer[index];
 
-                // **必须独立过 `IsLegal`：候选域与合法性是两个判据。**
-                //
-                // `Apply` 比 `IsLegal` 宽松（复唱组没充能时 `Apply` 仍返回 true），
-                // 所以"能 Apply"不等于"合法"；少这一步，搜索会把重放器会拒绝的轨迹
-                // 当成合法方案交出去（`AnActionThatApplyAcceptsIsNotExpandedUnlessItIsLegal`
-                // 就是钉这个的）。
-                //
-                // 这一步在现代内核上确实与 `CandidateActions` 内部的过滤重复，
-                // 但**不能靠契约省掉**：搜索是通用算法，它无法假定内核守约，而"不守约的内核"正是
-                // `ScriptedKernel` 这类测试要覆盖的形状。要让搜索变便宜，该改的是
-                // `CandidateActions` 自己（或把已判定的结果带出来），不是去掉这道判据。
+                // 必须独立过 `IsLegal`：`Apply` 比 `IsLegal` 宽松（复唱组没充能时 `Apply` 仍返回 true），
+                // 少这一步会把重放器会拒绝的轨迹当合法方案交出去。它确实与 `CandidateActions` 内部的过滤重复，
+                // 但不能靠契约省掉：搜索无法假定内核守约，而"不守约的内核"正是 `ScriptedKernel` 要覆盖的形状。
                 if (!kernel.IsLegal(node.State, action, out _))
                     continue;
 
@@ -692,12 +489,10 @@ public static class PlanDeadlineSearch
             }
         }
 
-        // ---- 前沿空了：只有"一个维度都没截断"才叫域穷尽 ----
+        // 前沿空了：只有"一个维度都没截断"才叫域穷尽。不能无条件写 `Exhausted`，
+        // 否则"我砍掉了分支"会被读成"我把域搜完了"，而 `Exhausted` 是唯一能当结论的档。
         if (stopReason == PlanSearchStopReason.None && frontier.Count == 0)
         {
-            // 不能在这里无条件写 `Exhausted`。而前沿可能因为三种截断而提前空掉，
-            // 于是"我砍掉了分支"被读成"我把域搜完了"——`Exhausted` 还是唯一能当结论的档，
-            // 这个错误形状的后果是搜索结果自称最优。
             stopReason = truncated switch
             {
                 PlanSearchTruncation.None => PlanSearchStopReason.Exhausted,
@@ -719,21 +514,16 @@ public static class PlanDeadlineSearch
             Steps: incumbentSteps,
             StopReason: stopReason,
             ElapsedMicroseconds: elapsed,
-            // **只有非穷尽时才叫 incumbent**：穷尽时"目前最好"就是结论本身。
+            // 只有非穷尽时才叫 incumbent：穷尽时"目前最好"就是结论本身。
             IsIncumbent: stopReason != PlanSearchStopReason.Exhausted,
             TruncatedDimensions: truncated,
             EstimatedTotal: incumbentEstimate);
     }
 
     /// <summary>
-    /// **节点排序用的 f**：`accumulated + (V(state) − V(start))`，两条边共用。
-    ///
-    /// <para>
-    /// 减去起点估值不是数学上的偷懒：`argmax_a [r + V(s')]` 与 `argmax_a [r + V(s') − V(s)]`
-    /// 是同一个 argmax（`V(s)` 在帧内是常数），而后者才是优势的正确形式。
-    /// 不减的话，`f` 的相对大小由 V 的**水平**而不是收益决定，搜索会一路追着
-    /// "V 更大"的分支——那种分支往往是"剩余时间更长"的浅层节点，它永远走不到视界。
-    /// </para>
+    /// 节点排序用的 f：<c>accumulated + (V(state) − V(start))</c>，两条边共用。
+    /// 减起点估值不是偷懒：<c>V(s)</c> 在帧内是常数，argmax 不变，而减去后 f 的相对大小才由收益决定；
+    /// 不减的话搜索会一路追着"V 更大"的浅层节点，它永远走不到视界。
     /// </summary>
     private static float RankOf(
         float accumulated,
@@ -743,23 +533,14 @@ public static class PlanDeadlineSearch
         Func<PlannerState, long, float> valueOf)
     {
         var remaining = valueOf(state, horizonMs);
-        // 估不出来 ⇒ f 为 `NaN` ⇒ 排到最后，但**仍然入队**（不许因为估不出就剪掉）。
+        // 估不出来 ⇒ f 为 `NaN` ⇒ 排到最后，但仍然入队（不许因为估不出就剪掉）。
         return float.IsNaN(remaining) ? float.NaN : accumulated + (remaining - baselineValue);
     }
 
     /// <summary>
-    /// **含叶值估值的比较分**：ledger 分加上"视界之后还有多少"的估值。
-    ///
-    /// <para>
-    /// 只在两个条件同时成立时才加 V：① 真实终点在视界之外（<paramref name="lowerBound"/>，
-    /// 也就是这一格分数本来只是下界）；② V 读得出来。理由来自契约的那句
-    /// "`V` **仅**估 `h` 以后"——真实终局处 `V = 0`，加了就是重复计算；
-    /// 而视界真的截在战斗中途时，`V` 正是唯一能表达"这条路把资源留给了后面"的量。
-    /// </para>
-    /// <para>
-    /// <b>它不改变 <see cref="Result.Score"/> 的 ledger 口径</b>：报表分数仍是重放可复现的那个数。
-    /// 把两者混成一个字段，会让"这条方案值多少"与"这条方案重放出来是多少"再也分不开。
-    /// </para>
+    /// 含叶值估值的比较分：ledger 分加上"视界之后还有多少"的估值。只在 ① 真实终点在视界之外（这一格分数本只是下界）
+    /// 且 ② V 读得出来 时才加：真实终局处 V = 0，加了就是重复计算；视界真截在战斗中途时，V 正是唯一能表达
+    /// "这条路把资源留给了后面"的量。它不改变 <see cref="Result.Score"/> 的 ledger 口径——报表分数仍是重放可复现的那个数。
     /// </summary>
     private static float EstimateOf(
         IPlanningKernel kernel,

@@ -3,20 +3,13 @@ using AEAssist4.CombatRoutine.DataPipeline.Axes;
 namespace AEAssist4.CombatRoutine.DataPipeline.Buffs;
 
 /// <summary>
-/// 纯分析器：从已解码的 v2 事件重建"队友挂在自己身上的 buff"与"诗人自己的 buff"两个相位面。
-///
-/// 口径（也写进 `docs/contracts/brd-party-buffs-v1.md`）：
-/// * 队友 buff = `applybuff` / `refreshbuff`，`targetID` = 序列诗人 actor，`sourceID` = `actors.json`
-///  里另一个玩家职业；宠物、`Unknown` 子类型、缺失 actor 一律进 `unknownSources[]`，不猜；
-/// * 每个 status 的相位样本是每份 parse 的第一次挂载偏移（最多 20 个，对应 20 份 parse
-///  的起始时刻分布）；`allStarts` 另收全部 apply/refresh 时刻，用于重建整条时间轴；
-/// * run 从第一次挂载开始，`refreshbuff` 只续期；`removebuff` 收口；战斗结束仍未收口的 run 以
-///  战斗结束为终点并计入 `durations.missingRemove`；
-/// * 诗人的群体 buff 在 v2 里是按目标错开 ~130 ms 逐条记录的（Battle Voice 9 个目标要 1.2 s），
-///  所以 `ownBuffs[]` 先按 5 秒间隔把逐目标事件折成一次"施放簇"，相位与时长都以簇为准；
-///  否则一次施放会被数成 9 个相位、把分位数拉成噪声；
-/// * 分位用 nearest-rank，与 `brd-kpi-v1` / `brd-fidelity-v1` 同口径；
-/// * 输出顺序全部固定（status id / actor id / parse rank），没有墙钟、没有随机。
+/// 纯分析器：从已解码的 v2 事件重建"队友挂在自己身上的 buff"与"诗人自己的 buff"两个相位面（口径见 `docs/contracts/brd-party-buffs-v1.md`）。
+/// 队友 buff = `applybuff` / `refreshbuff`，`targetID` 是序列诗人 actor、`sourceID` 是另一个玩家职业；
+/// 宠物 / `Unknown` 子类型 / 缺失 actor 一律进 `unknownSources[]`，不猜。
+/// 每个 status 的相位样本是每份 parse 的第一次挂载偏移，`allStarts` 另收全部 apply/refresh 时刻；run 从首次挂载开始，
+/// `refreshbuff` 只续期、`removebuff` 收口，战斗结束时仍开着的 run 以战斗结束为终点并计入 `durations.missingRemove`。
+/// 诗人的群体 buff 在 v2 里按目标错开约 130 ms 逐条记录，所以 `ownBuffs[]` 先按 5 秒间隔折成一次"施放簇"，相位与时长都以簇为准。
+/// 分位用 nearest-rank；输出顺序全部固定（status id / actor id / parse rank），没有墙钟、没有随机。
 /// </summary>
 public static class PartyBuffsAnalyzer
 {
@@ -30,8 +23,8 @@ public static class PartyBuffsAnalyzer
     public const long PartyWideWindowMs = 3_000;
 
     /// <summary>
-    /// 把诗人自己群体 buff 的逐目标事件折成一次施放的间隔：一次施放的 9 个目标在 1.2 s 内记完，
-    /// 歌的 aura 每 3 s 刷新一次；5 s 能把两者都归进同一个簇，又不会把两次独立施放并在一起。
+    /// 把诗人自己群体 buff 的逐目标事件折成一次施放的间隔：一次施放的 9 个目标在 1.2 s 内记完、歌的 aura 每 3 s 刷新，
+    /// 5 s 能归进同一簇又不会把两次独立施放并在一起。
     /// </summary>
     public const long OwnCastGapMs = 5_000;
 

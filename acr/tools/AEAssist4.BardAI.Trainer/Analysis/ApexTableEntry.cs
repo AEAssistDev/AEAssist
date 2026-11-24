@@ -5,22 +5,19 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 表里的一格：一个候选的身份令牌 + 建表时的即时收益快照。
-///
-/// <para>
-/// 存令牌而不是 <see cref="GreedyCandidate"/> 本身，是因为表要落盘、要能重读回来复核：
-/// <see cref="GreedyCandidate"/> 的收益与覆盖数是"那一刻"的量，落盘后必须原样保留（报告要引用），
-/// 但**采纳时不许用它**——采纳只能从当场的候选域里按身份取回那一条，收益用当场算的那份。
-/// 这与 `SequencePolicy` 的匹配口径一致：先按"目录动作 + 规划动作"完整身份，退一步才只按目录动作。
-/// </para>
+/// 表里的一格：候选的身份令牌 + 建表时的即时收益快照。
+/// 存令牌是为了落盘重读；采纳时只按身份从当场候选域取回，收益用当场算的那份。
 /// </summary>
 internal sealed record ApexTableStep(
     BardAction Catalog,
     int ActionId,
     PlanActionKind Kind,
+    // 目标令牌（`self` / `enemy:0x…:n`）。
     string Target,
+    // 建表时的即时收益（只用于报告）。
     float Gain,
     int Coverage,
+    // 这一格被选中的时刻。
     long AtMs)
 {
     /// <summary>从当场候选造一格；<paramref name="atMs"/> 是它被选中的时刻。</summary>
@@ -50,7 +47,7 @@ internal sealed record ApexTableStep(
             && string.Equals(DeviationExperiment.TargetToken(in action), Target, StringComparison.Ordinal);
     }
 
-    // 目标令牌还原：只有 self / enemy 两种会出现在诗人 GCD 上（地面动作不参与三槽）。
+    // 目标令牌还原：诗人 GCD 上只有 self / enemy 两种（地面动作不参与三槽）。
     private static PlanTarget TargetFromToken(string token)
     {
         if (string.Equals(token, "self", StringComparison.Ordinal))
@@ -73,13 +70,8 @@ internal sealed record ApexTableStep(
 }
 
 /// <summary>
-/// 表的一条：某个可达状态（键）下，**这三格**的最优动作序列，以及建表时量到的读数。
-///
-/// <para>
-/// <see cref="BaselinePrefix"/> 与 <see cref="BestPrefix"/> 都是**重放量出来的**
-/// （截断到 <c>prefixMs</c> 的整场重放），不是离线相加的估计：表里每一行的 delta 都是
-/// "把这三格按这一串打、其余交回贪心"后的真实前缀威力之差。
-/// </para>
+/// 表的一条：某个可达状态（键）下这三格的最优动作序列，以及建表时量到的读数。
+/// <see cref="BaselinePrefix"/> 与 <see cref="BestPrefix"/> 都是截断到 <c>prefixMs</c> 的整场重放量出来的，不是离线相加的估计。
 /// </summary>
 internal sealed record ApexTableEntry(
     string Set,
@@ -87,10 +79,14 @@ internal sealed record ApexTableEntry(
     long AtMs,
     string Key,
     string CoarseKey,
+    // 入口候选域大小。
     int Domain,
+    // 基线 / 最优三连的前缀威力。
     double BaselinePrefix,
     double BestPrefix,
+    // 合法叶子数。
     int LeafCount,
+    // 三格的实际施放时刻。
     long[] SlotAtMs,
     ApexTableStep[] Steps)
 {

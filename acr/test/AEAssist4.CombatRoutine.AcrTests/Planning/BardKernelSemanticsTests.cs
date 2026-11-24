@@ -1,4 +1,4 @@
-﻿using AEAssist4.JobPack.Bard;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
 using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
@@ -8,11 +8,7 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
 /// 诗人机制核 v1 的行为门：合法域、生效时刻、复唱组、事件推进、以及两条 78 级特性出口。
-///
-/// <para>
-/// 这些测试全部只用事实表认得的动作（`GeneratedFacts.Actions` 里的真实 id），
-/// 不造一份平行技能表——否则测的是测试自己的数据。
-/// </para>
+/// 全部只用事实表认得的动作（<c>GeneratedFacts.Actions</c> 里的真实 id），不造平行技能表——否则测的是测试自己的数据。
 /// </summary>
 public sealed class BardKernelTests
 {
@@ -28,12 +24,8 @@ public sealed class BardKernelTests
     private static BardPlanningKernel MakeKernel(long horizonMs = 120_000) => new(horizonMs);
 
     /// <summary>
-    /// 候选域必须覆盖 GCD / oGCD 两类，且 <c>truncated</c> 只在真超容量时置真。
-    ///
-    /// <para>
-    /// "写满了"与"域正好这么大"在返回条数上不可区分，而 oracle 的"最优已证明"正依赖这个区别。
-    /// 这条测试同时钉住两个方向：小缓冲时报截断，大缓冲时不报。
-    /// </para>
+    /// 候选域必须覆盖 GCD / oGCD 两类，且 <c>truncated</c> 只在真超容量时置真：「写满了」与「域正好这么大」
+    /// 在返回条数上不可区分，而 oracle 的「最优已证明」正依赖这个区别。两个方向都钉：小缓冲报截断，大缓冲不报。
     /// </summary>
     [Fact]
     public void CandidateDomainCoversEveryActionKind()
@@ -63,19 +55,14 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// 读条动作的生效时刻晚于提交时刻，而且差的正好是读条时长。
-    ///
-    /// <para>
-    /// 诗人目前全是瞬发，所以这条测试把一条人造的 1 500 ms 读条 spec 塞进表里用——
-    /// 不这么做，"生效时刻 ≠ 提交时刻"这条契约就从来没有被执行过，
-    /// 而它恰恰是真实机制与玩具机制唯一实质不同的地方。
-    /// </para>
+    /// 读条动作的生效时刻晚于提交时刻，差的正好是读条时长。诗人目前全是瞬发，所以这里用人造 spec 直接验
+    /// 内核算式——否则「生效时刻 ≠ 提交时刻」这条契约从来没有被执行过，而它恰恰是真实机制与玩具机制
+    /// 唯一实质不同的地方。
     /// </summary>
     [Fact]
     public void CastActionEffectiveInstantIsAfterNow()
     {
-        // 读条动作现在不在事实表里，所以这里用一个人造 spec 直接验内核的算式，
-        // 而不是伪造一条事实（伪造事实会污染 factsHash 的来源）。
+        // 人造 spec 而不是伪造事实：伪造事实会污染 factsHash 的来源。
         var spec = new BardActionSpec
         {
             ActionId = 900_001,
@@ -111,8 +98,7 @@ public sealed class BardKernelTests
         };
         Assert.Equal(0, BardPlanningKernel.EffectiveInstantOf(0, instant));
 
-        // 真实动作走同一条路径：瞬发动作的生效时刻等于提交时刻，且动画锁被记上了
-        // ——后者才是"下一发要等 600 ms"的来源。
+        // 真实动作走同一条路径：生效时刻等于提交时刻，动画锁被记上——后者才是「下一发要等 600 ms」的来源。
         var kernel = MakeKernel();
         var state = kernel.CreateStart();
         Assert.True(kernel.Apply(state, PlanAction.Of(HeavyShot, PlanActionKind.Gcd, PlanTarget.Self), out var afterInstant, out var realAt));
@@ -121,14 +107,9 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// 连投两发 oGCD：动画锁挡住第二发，第二发必须等到锁结束之后才合法。
-    ///
-    /// <para>
-    /// 若两发都"立刻可用"，搜索会认为它们可以无限连投——而真实机制里动画锁把第二发推后。
-    /// 注意"两发生效时刻不同"这个旧断言表达的不是这件事：瞬发动作的生效时刻就是提交时刻，
-    /// 拦住第二发的是 <see cref="PlannerState.AnimationLockRemainingMs"/>(见
-    /// <see cref="BardPlanningKernel.IsLegal"/>)，不是生效时刻的差。
-    /// </para>
+    /// 连投两发 oGCD：动画锁挡住第二发，第二发必须等到锁结束之后才合法。拦住它的是
+    /// <see cref="PlannerState.AnimationLockRemainingMs"/>（见 <see cref="BardPlanningKernel.IsLegal"/>），
+    /// 不是生效时刻的差——瞬发动作的生效时刻就是提交时刻。
     /// </summary>
     [Fact]
     public void AbilityLockPushesTheNextAbilityInstant()
@@ -159,15 +140,9 @@ public sealed class BardKernelTests
 
     /// <summary>
     /// GCD 从生效时刻起算，且时长跟着动作速度走：速度变了，下一次 GCD 就绪时刻必须跟着变。
-    ///
-    /// <para>
-    /// <b>`GcdDurationMs` 是派生读数，不能倒过来当输入。</b> 旧实现拿
-    /// <c>state.GcdDurationMs * speed</c> 算下一发，于是速度会被每发乘一次（二次缩放：
-    /// 0.84 用两发就变成 0.7056），而且它只在读数上生效、被复唱组门禁原样盖掉。
-    /// 现在唯一的事实是复唱组 57 的 <c>PerChargeMs</c>，`GcdDurationMs` 从它派生。
-    /// 本测试因此通过真正的速度来源（军神的诗心层数）来改变速度，
-    /// 而不是直接写 `GcdDurationMs`——后者已经不是输入了。
-    /// </para>
+    /// <c>GcdDurationMs</c> 是派生读数、不能倒过来当输入（拿它乘速度会二次缩放：0.84 用两发就成 0.7056）；
+    /// 唯一的事实是复唱组 57 的 <c>PerChargeMs</c>。所以这里通过真正的来源（军神的诗心层数）改变速度，
+    /// 而不是直接写 <c>GcdDurationMs</c>。
     /// </summary>
     [Fact]
     public void GcdStartsFromEffectiveInstantNotFromNow()
@@ -201,10 +176,7 @@ public sealed class BardKernelTests
 
     /// <summary>
     /// 失血箭 / 死亡箭雨 / 碎心箭共享复唱组 9：用掉其中一个的一层，三个一起进 CD。
-    ///
-    /// <para>
-    /// 这与"每个动作独占一组"是可观测的差别：独占时用掉失血箭，死亡箭雨仍然满层可用。
-    /// </para>
+    /// 与「每个动作独占一组」是可观测的差别——独占时用掉失血箭，死亡箭雨仍然满层可用。
     /// </summary>
     [Fact]
     public void SharedRecastGroupIsConsumedOnce()
@@ -231,14 +203,12 @@ public sealed class BardKernelTests
         Assert.Equal(after.RecastGroups[afterIndex].Charges, SharedChargesOf(after, RainOfDeath));
         Assert.Equal(after.RecastGroups[afterIndex].Charges, SharedChargesOf(after, HeartbreakShot));
 
-        // 真正的牙在这里：把这一组的三层全部用光（换不同动作用，证明它们共用一个层数池），
-        // 然后三条动作都必须不再合法。若每个动作各自独占一组，用光失血箭的三层只让失血箭进 CD，
-        // 死亡箭雨与碎心箭仍然会说自己有 3 层——而"层数相等"那条断言抓不到这点（各自都从 3 开始）。
+        // 把这一组的三层全部用光（换不同动作用，证明共用一个层数池），三条动作都必须不再合法。
+        // 各自独占一组时「层数相等」那条断言抓不到：各自都从 3 开始。
         var drained = kernel.CreateStart();
         foreach (var actionId in new[] { Bloodletter, RainOfDeath, HeartbreakShot })
         {
-            // 每发之前清掉动画锁：这条测试要证明的是层数池共享，
-            // 不是动画锁时序（后者由 AbilityLockPushesTheNextAbilityInstant 单独守）。
+            // 每发之前清掉动画锁：这里证明层数池共享，动画锁时序由 AbilityLockPushesTheNextAbilityInstant 守。
             drained.AnimationLockRemainingMs = 0;
             var action = PlanAction.Of(actionId, PlanActionKind.Ogcd, PlanTarget.Self);
             Assert.True(kernel.IsLegal(drained, action, out var why), $"action {actionId} should be legal before the group is drained ({why})");
@@ -286,14 +256,9 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// 两条 78 级特性出口必须分开：
-    /// ① 军神期间有诗心时切歌 → 发 Muse（10 秒）；
-    /// ② 军神自然到期 → 只存 Ethos（30 秒），不发 Muse。
-    ///
-    /// <para>
-    /// 把两者当一条会写出"军神到期自动获得加速"这种真机上不存在的效果，
-    /// 而单独看任一条都不会红——差别只在到期那一刻有没有加速。
-    /// </para>
+    /// 两条 78 级特性出口必须分开：① 军神期间有诗心时切歌 → 发 Muse（10 秒）；
+    /// ② 军神自然到期 → 只存 Ethos（30 秒），不发 Muse。把两者当一条会写出「军神到期自动获得加速」
+    /// 这种真机上不存在的效果，而单独看任一条都不会红——差别只在到期那一刻有没有加速。
     /// </summary>
     [Fact]
     public void ArmysExitGrantsMuseAndNaturalExpiryBanksEthos()
@@ -349,12 +314,8 @@ public sealed class BardKernelTests
     }
 
     /// <summary>
-    /// 未知读数不得被乐观推演：量谱字段标成未知时，依赖它的动作一律不合法。
-    ///
-    /// <para>
-    /// 乐观地把"不知道"当成"满足"，会让搜索规划出一条真机上打不出来的分支，
-    /// 而且这条分支的收益看起来很漂亮——这是最坏的一类假分支。
-    /// </para>
+    /// 未知读数不得被乐观推演：量谱字段标成未知时，依赖它的动作一律不合法。把「不知道」当成「满足」
+    /// 会让搜索规划出一条真机上打不出来的分支，而且收益看起来很漂亮——最坏的一类假分支。
     /// </summary>
     [Fact]
     public void UnknownProcPhaseIsNotOptimisticallyPlanned()

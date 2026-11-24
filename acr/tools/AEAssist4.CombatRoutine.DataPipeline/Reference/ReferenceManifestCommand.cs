@@ -6,17 +6,9 @@ using AEAssist4.CombatRoutine.DataPipeline.Facts;
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
-/// `data reference`：把一份 `reference-sequences.jsonl` 冻结成 `manifest.json`（字段含义见
-/// <see cref="ReferenceManifest"/>）。
-///
-/// <para>
-/// 零网络、零凭据、只读序列文件与 facts.json。它不替 Trainer 的 `eval kpi-reference` 算 KPI：
-/// 那份读的是 v2 事件缓存（要 动作表口径的 buff / DoT 段），这边只有归一后的动作序列。
-/// 两者是不同的问题，产出也不同文件。
-/// </para>
-/// <para>
+/// `data reference`：把一份 `reference-sequences.jsonl` 冻结成 `manifest.json`（字段含义见 <see cref="ReferenceManifest"/>）。
+/// 零网络、零凭据、只读序列文件与 facts.json；不算 KPI（那是 Trainer 的 `eval kpi-reference`，读 v2 事件缓存）。
 /// 退出码：0 = 写出了清单；1 = 序列集为空或低于 `--min-parses`；2 = 参数 / 数据形状错误。
-/// </para>
 /// </summary>
 public static class ReferenceManifestCommand
 {

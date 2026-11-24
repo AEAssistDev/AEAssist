@@ -1,11 +1,8 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一条五原则 KPI 读数。不变式：<see cref="Value"/> 非 null 当且仅当
-/// <see cref="Status"/> 是 <see cref="BardKpiStatus.Measured"/>；未测与不适用都写 null，
-/// 原因放在 <see cref="Detail"/> 里（未测原因同时进报告的未测清单）。
-/// 构造走 <see cref="Measured"/> / <see cref="Untested"/> / <see cref="NotApplicable"/> 三个工厂，
-/// 保证这条不变式不会被手写构造绕开。
+/// 一条五原则 KPI 读数。不变式：<see cref="Value"/> 非 null 当且仅当 <see cref="Status"/> 是 <see cref="BardKpiStatus.Measured"/>；
+/// 未测与不适用都写 null、原因放 <see cref="Detail"/>。构造走三个工厂，避免手写构造绕开不变式。
 /// </summary>
 /// <param name="Id">契约指标 id（例如 <c>dot-uptime</c>）。</param>
 /// <param name="Direction">读数方向（越大 / 越小 / 只报）。</param>

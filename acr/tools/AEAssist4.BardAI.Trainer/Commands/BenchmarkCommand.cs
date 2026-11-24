@@ -426,4 +426,3 @@ internal static class BenchmarkCommand
             },
     };
 }
-

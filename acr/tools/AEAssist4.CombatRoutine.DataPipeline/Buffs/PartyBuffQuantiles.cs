@@ -1,9 +1,8 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Buffs;
 
 /// <summary>
-/// 分位算术：nearest-rank（升序第 `ceil(percent/100 * n)` 个，1 起），不是插值分位。
-/// 选它是为了和仓库现有的 `brd-kpi-v1` / `brd-fidelity-v1` 同口径：分位落在真实观测值上，
-/// 评测侧取 p50 就等于取某一份 parse 的起始毫秒。空样本返回全 null，不写 0。
+/// nearest-rank 分位（升序第 `ceil(percent/100 * n)` 个，1 起，不是插值）：与 `brd-kpi-v1` / `brd-fidelity-v1` 同口径。
+/// 空样本返回全 null，不写 0。
 /// </summary>
 public static class PartyBuffQuantiles
 {
@@ -30,10 +29,7 @@ public static class PartyBuffQuantiles
             ordered[^1]);
     }
 
-    /// <summary>
-    /// 已升序样本的 nearest-rank：`rank = ceil(percent/100 * n)`，取 `ordered[rank - 1]`。
-    /// `percent` 必须在 (0, 100]；空样本抛 `ArgumentException`（报告层用 `Describe` 处理空集）。
-    /// </summary>
+    /// <summary>已升序样本的 nearest-rank：取 `ordered[ceil(percent/100 * n) - 1]`；`percent` 必须在 (0, 100]，空样本抛 `ArgumentException`。</summary>
     public static long NearestRank(IReadOnlyList<long> ordered, int percent)
     {
         ArgumentNullException.ThrowIfNull(ordered);

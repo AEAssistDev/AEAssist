@@ -5,33 +5,21 @@ using AEAssist.ACR.BardAI.Valuation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// episode 跑道上的库存采样：跑一场 <see cref="BardEpisodeRunner"/>，把它的 KPI 采样帧
-/// 转写成逐帧库存快照，再交给账算。
-///
+/// episode 跑道上的库存采样：跑一场 <see cref="BardEpisodeRunner"/>，把它的 KPI 采样帧转写成逐帧库存快照，再交给账算。
 /// <para>
-/// <b>充能层数取"消费之前"的读数</b>：账要的 <c>c</c> 是"这一发被消费时的层数"，也就是
-/// 消费<b>前</b>的层数（`cap − c` 才是可无损宽度的倍数）。所以三格充能不走 KPI 帧——那一面是
-/// 调度器执行<b>之后</b>的世界读数，充能已经被这一发扣掉，拿它当 <c>c</c> 恰好小 1；走的是
-/// <see cref="BardEpisodeRunner.BeforeSettlement"/>：世界推进完、调度器还没执行时读
-/// <see cref="BardEpisodeRunner.Charges"/>。这条口径与 replay 跑道
-/// （<see cref="ReplayInventoryProbe"/> 经 `RoutineHost.InventoryRecorder` 在决策前采样）同一个侧，
-/// 两条跑道的 <c>c</c> 才谈得上可比。
+/// 充能层数取「消费之前」的读数：账要的 <c>c</c> 是这一发被消费时的层数，所以走
+/// <see cref="BardEpisodeRunner.BeforeSettlement"/>（世界推进完、调度器还没执行）读 <see cref="BardEpisodeRunner.Charges"/>；
+/// KPI 帧是执行之后的世界读数，拿它当 <c>c</c> 恰好小 1。其余状态（量谱层数、DoT 剩余）在本帧结算前后相同，直接用 KPI 帧。
 /// </para>
 /// <para>
-/// <b>其余状态仍用 KPI 采样帧</b>：那是既有的只读诊断面（<c>EpisodeOptions.CollectKpi = true</c>），
-/// 逐帧记着量谱层数与 DoT 剩余；这些量在这一帧的动作结算前后相同（本帧的 oGCD 不改量谱），
-/// 而且关掉时读数逐位不变。直接借用它，这条跑道上一行采样代码都不用新写。
-/// </para>
-/// <para>
-/// <b>为什么这条跑道才是验收锚</b>：它跑的是<b>生产策略</b>（<see cref="BardPolicy.Create()"/> 经
-/// <c>PolicyRotationHost</c>），与线上同一套 L1/L2 决策；fflogs 重放跑道（<see cref="ReplayInventoryProbe"/>）
-/// 用的是重放宿主的即时收益贪心出口。两者读数不同，验收锚 [3,2,1,2] 属于这一条。
+/// 这条跑道跑的是生产策略（<see cref="BardPolicy.Create()"/> 经 <c>PolicyRotationHost</c>）；
+/// fflogs 重放跑道（<see cref="ReplayInventoryProbe"/>）用的是重放宿主的即时收益贪心出口，两条读数不可比。
 /// </para>
 /// </summary>
 internal static class EpisodeInventoryProbe
 {
-    // 场景没声明时长时用的默认值。必须写字面量：`new EpisodeOptions()` 对 struct 走的是默认零值
-    //（`initobj`），不会跑主构造函数里那串可选参数，拿到的 DurationMs 是 0 而不是 150 秒。
+    // 场景没声明时长时的默认值。必须写字面量：`new EpisodeOptions()` 对 struct 走默认零值（`initobj`），
+    // 不会跑主构造函数里的可选参数，DurationMs 是 0 而不是 150 秒。
     private const int FallbackDurationMs = 150_000;
 
     /// <summary>跑一场 episode 并算出账。</summary>
@@ -73,7 +61,7 @@ internal static class EpisodeInventoryProbe
         for (var index = 0; index < frames.Count; index++)
         {
             var frame = frames[index];
-            // 缺一拍就炸，不退回结算后的读数：静默回退正是这次要修的错（`c` 小 1 且看不出来）。
+            // 缺一拍就抛，不退回结算后的读数：静默回退会让 c 小 1 且看不出来。
             if (!beforeSettlement.TryGetValue(frame.AtMs, out var charges))
             {
                 throw new InvalidOperationException(

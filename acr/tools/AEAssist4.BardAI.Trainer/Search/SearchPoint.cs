@@ -5,21 +5,17 @@ using AEAssist4.BardAI.Trainer.Scenario;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// 一个搜索点：旋钮 → 数值。它**只**描述"相对某个装配改了哪几个数"，
+/// 一个搜索点：旋钮 → 数值。它只描述"相对某个装配改了哪几个数"，
 /// 真正的装配由 <see cref="Apply"/> 从基准装配推出来，因此任意两点之间的差永远只是旋钮差。
 ///
-/// <para>
-/// 读（<see cref="TryRead"/>）与写（<see cref="Apply"/>）必须成对：搜索的每一轮都先把当前冠军的
-/// 数值读出来，再对每个旋钮试别的值。若某一项读不出来（例如冠军的排班表里没有绝峰箭暂缓），
-/// 那个旋钮就**跳过并在日志里记一条**，不许悄悄当成 0——那会让"没这个能力"变成"这个能力的值是 0"。
-/// </para>
+/// 读（<see cref="TryRead"/>）与写（<see cref="Apply"/>）必须成对。读不出来的旋钮要跳过并记一条，
+/// 不许当成 0——那会让"没这个能力"变成"这个能力的值是 0"。
 /// </summary>
 internal sealed class SearchPoint
 {
     private readonly Dictionary<SearchKnob, long> _values;
 
-    /// <summary>用一组数值建点。</summary>
-    /// <param name="values">旋钮 → 值；缺失的旋钮不进表。</param>
+    /// <summary>用一组数值建点；缺失的旋钮不进表。</summary>
     public SearchPoint(IReadOnlyDictionary<SearchKnob, long> values)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -30,9 +26,6 @@ internal sealed class SearchPoint
     public IReadOnlyDictionary<SearchKnob, long> Values => _values;
 
     /// <summary>读一个旋钮在装配里的当前值；装配里没有这一项返回 false。</summary>
-    /// <param name="assembly">基准装配。</param>
-    /// <param name="knob">旋钮。</param>
-    /// <param name="value">读到的值。</param>
     public static bool TryRead(PolicyAssembly assembly, SearchKnob knob, out long value)
     {
         ArgumentNullException.ThrowIfNull(assembly);
@@ -111,10 +104,7 @@ internal sealed class SearchPoint
         }
     }
 
-    /// <summary>把当前冠军的数值读成一个点；读不出来的旋钮不进表。</summary>
-    /// <param name="assembly">基准装配。</param>
-    /// <param name="knobs">要读的旋钮。</param>
-    /// <param name="skipped">读不出来（装配里没有这一项）的旋钮。</param>
+    /// <summary>把装配的当前值读成一个点；读不出来的旋钮记进 <paramref name="skipped"/>。</summary>
     public static SearchPoint From(PolicyAssembly assembly, IReadOnlyList<SearchKnob> knobs, out List<string> skipped)
     {
         var values = new Dictionary<SearchKnob, long>();
@@ -131,8 +121,6 @@ internal sealed class SearchPoint
     }
 
     /// <summary>把点上的数值写回装配；装配缺项、或值超出形状范围即抛（参数错误，不许静默跳过）。</summary>
-    /// <param name="assembly">基准装配。</param>
-    /// <param name="label">新装配的人读标签（不进指纹）。</param>
     public PolicyAssembly Apply(PolicyAssembly assembly, string label)
     {
         ArgumentNullException.ThrowIfNull(assembly);
@@ -216,13 +204,9 @@ internal sealed class SearchPoint
     }
 
     /// <summary>这个点上的一个数值；没设过返回 false。</summary>
-    /// <param name="knob">旋钮。</param>
-    /// <param name="value">值。</param>
     public bool TryGet(SearchKnob knob, out long value) => _values.TryGetValue(knob, out value);
 
     /// <summary>同样的点换一个旋钮的值（不修改本对象）。</summary>
-    /// <param name="knob">旋钮。</param>
-    /// <param name="value">新值。</param>
     public SearchPoint With(SearchKnob knob, long value)
     {
         var copy = new Dictionary<SearchKnob, long>(_values) { [knob] = value };

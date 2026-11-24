@@ -4,11 +4,8 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 相对门槛文件（`schema = brd-thresholds-v1`、`version = 1`）：一份版本 × 副本 × 指标（含逐动作行）
-/// 的参考值 `R`、样本数与 95 % bootstrap CI。契约见 `docs/contracts/brd-thresholds-v1.md`。
-///
-/// 确定性：`generatedOn` 由命令行给（不读墙钟）、没有路径 / 随机数，同一份输入两次落盘逐字节相同。
-/// 这是 CI 只读的那份（镜像进 `config/thresholds-&lt;version&gt;.json`）。
+/// 相对门槛文件（`schema = brd-thresholds-v1`、`version = 1`）：一份版本 × 副本 × 指标（含逐动作行）的参考值 `R`、样本数与 95 % bootstrap CI。契约见 `docs/contracts/brd-thresholds-v1.md`。
+/// 确定性：`generatedOn` 由命令行给（不读墙钟）、无路径无随机数，同一输入两次落盘逐字节相同。这是 CI 只读的那份（镜像进 `config/thresholds-&lt;version&gt;.json`）。
 /// </summary>
 internal sealed class BardThresholds
 {

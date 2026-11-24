@@ -4,14 +4,9 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 决策类别：把一条基线轨迹上的决策点分成「爆发窗 GCD / DoT 刷新 / 绝峰箭与爆裂箭 /
-/// 诗心出口（PP）/ 歌曲切换 / oGCD 编织」，外加一个兜底的「填充 GCD」上下文类别。
-///
-/// <para>
-/// 分类按**被选中的动作**判：决策点问的是「这一格为什么打这个」，被换掉的也是它。
-/// 歌曲切换在默认排班下由 <c>BardScheduleArbiter</c> 直接交出、不经过策略，
-/// 所以这一类的被测点数通常是 0——这本身就是读数（策略没有歌曲切换决策可偏离）。
-/// </para>
+/// 决策类别：把一条基线轨迹上的决策点分成爆发窗 GCD / DoT 刷新 / 绝峰箭与爆裂箭 / 诗心出口（PP）/ 歌曲切换 /
+/// oGCD 编织，外加兜底的填充 GCD。按被选中的动作判；歌曲切换在默认排班下由 `BardScheduleArbiter` 直接交出，
+/// 这一类的被测点数通常是 0，这本身就是读数。
 /// </summary>
 internal static class DeviationCategory
 {
@@ -64,8 +59,7 @@ internal static class DeviationCategory
         var selected = record.Selected.Catalog;
         if (record.Lane == PlanActionKind.Gcd)
         {
-            // GCD 采样门槛：候选数 ≥ 3——只有两三个候选的格子偏离空间太小，
-            // 而且大量是「唯一合法动作 + 等待」，重放它们只会稀释预算。
+            // GCD 采样门槛：候选数 ≥ 3，否则偏离空间太小（大量是「唯一合法动作 + 等待」），只会稀释预算。
             if (record.Candidates.Length < 3)
                 return null;
 
@@ -90,7 +84,6 @@ internal static class DeviationCategory
         return null;
     }
 
-    // 候选域里有没有这个动作（oGCD 采样面按 PP / 碎心箭 相关判定）。
     private static bool Contains(DecisionRecord record, BardAction action)
     {
         foreach (var candidate in record.Candidates)

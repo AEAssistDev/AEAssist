@@ -5,17 +5,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
 /// 副本级并行（`ReplicaReplay`）的门禁：并行只许改"谁先跑"，不许改"跑出什么、按什么顺序回来"。
-///
-/// <list type="number">
-/// <item>结果按副本下标落位：并行跑一遍与串行跑一遍拿到的序列必须逐个相同——
-/// 汇总、审计累加、控制台打印都还按原顺序做，这是 <c>--threads=N</c> 与 <c>--threads=1</c>
-/// 报告逐位相同的前提。</item>
-/// <item>副本体抛的异常必须原样冒出来（不是 <see cref="AggregateException"/>）：
-/// `eval scenario` 靠 <c>catch (ArgumentException)</c> 把参数错误翻译成退出码 2，
-/// 被包一层就变成未处理异常、退出码 1。</item>
-/// <item>并行度 0 / 负数 / 非数字一律报错，不静默退回默认值：
-/// "这一轮用了几个线程"不能从读数里消失。</item>
-/// </list>
+/// 结果按副本下标落位，并行与串行必须逐个相同（`--threads=N` 与 `--threads=1` 报告逐位相同的前提）；
+/// 副本体抛的异常必须原样冒出来（不是 <see cref="AggregateException"/>，否则 `eval scenario` 的退出码 2 变成 1）；
+/// 并行度 0 / 负数 / 非数字一律报错，不静默退回默认值。
 /// </summary>
 public class ReplicaReplayTests
 {

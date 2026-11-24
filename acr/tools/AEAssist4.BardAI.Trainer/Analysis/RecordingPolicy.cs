@@ -4,12 +4,8 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 只观察不改行为的策略装饰器：把每一格的候选域、选中项与状态快照记下来，选择结果原样透传。
-///
-/// <para>
-/// 它包住的是默认的 <see cref="GreedyPolicy"/>；包一层之后决策序列必须与不包时逐位相同，
-/// 这一点由 <see cref="DeviationExperiment"/> 在每次测量前用两遍基线自证。
-/// </para>
+/// 只观察不改行为的策略装饰器：把每一格的候选域与选中项记下来，选择结果原样透传；包住的是默认的 <see cref="GreedyPolicy"/>。
+/// 包一层之后决策序列必须与不包时逐位相同（<see cref="DeviationExperiment"/> 每次测量前用两遍基线自证）。
 /// </summary>
 internal sealed class RecordingPolicy : IPolicyProvider
 {

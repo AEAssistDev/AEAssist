@@ -9,16 +9,12 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 手算反例：每一条都把"期望值是怎么算出来的"写在注释里，
-// 断言直接比那个手算的数——不是比"和上一次跑出来的一样"。
-//
-// 这批反例守的是事件账守恒：一发动作可能落成多个伤害事件（多段、多目标），
-// 一条 DoT 可能在同一毫秒跳多跳（两个独立状态），末尾挂上但没到期就不该有跳。
-// 这些形状在累加器里最容易悄悄少算或多算，而它坏了以后没有任何门会红——
-// 对账表的 matched + unmatched == total 仍然成立，只是那几行归错了类。
-//
-// 伤害账有两个空间：`PotencyByStatus` 记原始威力（20 / 25），`TotalDamageDealt` 记折算后的伤害
-// （乘了增伤与暴击/直击）。所以"锁面板"这类断言必须读后者，读前者永远相等。
+// 手算反例：每条都把「期望值怎么算出来的」写在注释里，断言直接比那个手算数，不比「和上次跑出来的一样」。
+// 守的是事件账守恒：一发动作可落成多个伤害事件（多段、多目标），一条 DoT 可在同一毫秒跳多跳（两个独立
+// 状态），末尾挂上但没到期就不该有跳。这些形状在累加器里最容易悄悄少算或多算，而它坏了没有任何门会红
+// ——对账表 matched + unmatched == total 仍成立，只是那几行归错了类。
+// 伤害账有两个空间：`PotencyByStatus` 记原始威力（20 / 25），`TotalDamageDealt` 记折算后的伤害（乘了
+// 增伤与暴击/直击），所以「锁面板」这类断言必须读后者，读前者永远相等。
 public sealed class EventLedgerCounterexampleTests
 {
     private const ulong PlayerObjectId = 1;
@@ -43,8 +39,8 @@ public sealed class EventLedgerCounterexampleTests
     private static readonly TimelineInterval[] WholeFight = [];
 
     /// <summary>
-    /// 一发多段：纷乱箭（128）在身时，下一发单体武器技能打 3 段。手算：3 段 = 3 个伤害事件，
-    /// 每个事件各 300 威力，所以该发总威力 900。段数不改变复唱与量谱。
+    /// 一发多段：纷乱箭（128）在身时下一发单体武器技能打 3 段。手算：3 段 = 3 个伤害事件、每个 300 威力
+    /// ⇒ 总威力 900。段数不改变复唱与量谱。
     /// </summary>
     [Fact]
     public void OneCastWithThreeHitsProducesThreeSeparateDamageEvents()
@@ -83,9 +79,8 @@ public sealed class EventLedgerCounterexampleTests
     }
 
     /// <summary>
-    /// 一发一目标：两发单体各打一个目标，各落一个事件。手算：2 个目标 × 150 威力 = 300，
-    /// 且两个事件的 <c>TargetObjectId</c> 必须不同——这就是"这一发打在谁身上"在账上可读的前提
-    /// （那个字段恒为 0 时，双目标场次的逐目标对账读不出来）。
+    /// 一发一目标：两发单体各打一个目标、各落一个事件。手算：2 × 150 = 300，且两个事件的
+    /// <c>TargetObjectId</c> 必须不同——那个字段恒为 0 时，双目标场次的逐目标对账读不出来。
     /// </summary>
     [Fact]
     public void OneCastPerTargetKeepsTheTargetOnEachEvent()
@@ -118,8 +113,8 @@ public sealed class EventLedgerCounterexampleTests
     }
 
     /// <summary>
-    /// 同帧多个独立 DoT 跳：两条不同状态的 DoT 在同一次 3 秒节拍上各跳一次。
-    /// 手算：烈毒咬箭 20 + 狂风蚀箭 25 = 45 原始威力，两个事件。这一条守的是"跳伤循环不按状态去重"。
+    /// 同帧多个独立 DoT 跳：两条不同状态的 DoT 在同一次 3 秒节拍上各跳一次。手算：烈毒咬箭 20 + 狂风蚀箭
+    /// 25 = 45 原始威力、两个事件。守的是「跳伤循环不按状态去重」。
     /// </summary>
     [Fact]
     public void TwoIndependentDotsTickInTheSameFrameAndBothCount()
@@ -148,9 +143,8 @@ public sealed class EventLedgerCounterexampleTests
     }
 
     /// <summary>
-    /// 末尾已挂但未跳：DoT 跳过一跳之后仍然挂着，但到下一跳之前不再产生事件。
-    /// 手算：施加于 t=0，第一跳在 t=3000（20 威力）。t=3500 时仍是 20——
-    /// "挂着"与"跳过"是两件事，累加器不能把"还在"当成"又跳了"。
+    /// 末尾已挂但未跳：DoT 跳过一跳之后仍然挂着，到下一跳之前不再产生事件。手算：t=0 施加、第一跳在
+    /// t=3000（20 威力），t=3500 时仍是 20——「挂着」与「跳过」是两件事。
     /// </summary>
     [Fact]
     public void ADotHangingPastTheLastObservedTickIsStillPresentButAddsNothingMore()
@@ -170,8 +164,8 @@ public sealed class EventLedgerCounterexampleTests
     }
 
     /// <summary>
-    /// 提前离场：目标在 DoT 到期前消失。手算：t=0 挂上、t=3000 跳一次（20 威力），
-    /// t=4000 目标消失，于是 t=6000 与 t=9000 两跳都不结算。总 DoT 威力 = 20，不是 60。
+    /// 提前离场：目标在 DoT 到期前消失。手算：t=0 挂上、t=3000 跳一次（20 威力），t=4000 目标消失，
+    /// 于是 t=6000 与 t=9000 两跳都不结算，总 DoT 威力 = 20 而不是 60。
     /// </summary>
     [Fact]
     public void ATargetThatLeavesEarlyStopsItsDotsAtTheDisappearance()
@@ -205,9 +199,9 @@ public sealed class EventLedgerCounterexampleTests
     }
 
     /// <summary>
-    /// 应用与到期同刻：DoT 的持续时间正好是跳的整数倍，最后一跳落在到期边界上。
-    /// 手算：挂上时剩余 3000 ms，t=3000 时正好走到 0 —— 边界算最后一跳（2.0 秒挂上的
-    /// 那条 DoT 也会在 3.0 秒跳），所以是 1 跳 20 威力。若把边界判成"已到期"，整条会丢掉。
+    /// 应用与到期同刻：DoT 持续时间正好是跳的整数倍，最后一跳落在到期边界上。手算：挂上时剩余 3000 ms，
+    /// t=3000 时正好走到 0——边界算最后一跳（2.0 秒挂上的也会在 3.0 秒跳），所以是 1 跳 20 威力；
+    /// 把边界判成「已到期」整条会丢掉。
     /// </summary>
     [Fact]
     public void ADotExpiringExactlyOnATickStillLandsThatTick()
@@ -233,10 +227,9 @@ public sealed class EventLedgerCounterexampleTests
     }
 
     /// <summary>
-    /// 跨爆发窗的旧/新快照：DoT 的增伤在施加那一刻锁死，之后面板掉下来不影响已在跳的那条。
-    /// 手算：t=0 挂着 2.0 倍增伤时挂主目标的 DoT → 它的每跳按 2.0；t=1500 增伤在 t=1000 已过期，
-    /// 此时挂第二目标的同一条 DoT → 它的每跳按 1.0。t=3000 是下一次全局节拍，两跳分别 20×2=40
-    /// 与 20×1=20，合计 60。若每跳都读当下面板，两跳都是 20、合计 40。
+    /// 跨爆发窗的旧/新快照：DoT 的增伤在施加那一刻锁死，之后面板掉下来不影响已在跳的那条。手算：
+    /// t=0 带着 2.0 倍增伤挂主目标的 DoT（每跳按 2.0）；增伤在 t=1000 过期，t=1500 挂第二目标的同一条
+    /// （每跳按 1.0）。t=3000 下一次全局节拍两跳 20×2=40 与 20×1=20，合计 60；每跳都读当下面板则合计 40。
     /// </summary>
     [Fact]
     public void ADotKeepsTheMultiplierItWasAppliedWithAcrossABurstWindow()
@@ -285,9 +278,8 @@ public sealed class EventLedgerCounterexampleTests
 
     /// <summary>
     /// 未知资源分档的上下界：同一发 Apex Arrow 在灵魂之声 25 / 40 / 100 各取一档，档位之间不许互相顶替。
-    /// 手算（`SimulatedPotencyScaling` 按声明顺序取第一个成立的档：GaugeAtLeast 80 → 700、
-    /// 40 → 280、25 → 175）：100 取第 1 档 700；40 取第 2 档 280；25 取第 3 档 175；
-    /// 24 三档都不成立，退回 `spec.Potency` 的 1。⇒ 量表读数未知时能给出的只是区间 [1, 700]，
+    /// 手算（`SimulatedPotencyScaling` 按声明顺序取第一个成立的档）：GaugeAtLeast 80 → 700、40 → 280、
+    /// 25 → 175，24 三档都不成立退回 `spec.Potency` 的 1。⇒ 量表读数未知时能给出的只是区间 [1, 700]，
     /// 不许把任何一档当成确定值。
     /// </summary>
     [Fact]
@@ -314,11 +306,10 @@ public sealed class EventLedgerCounterexampleTests
     }
 
     /// <summary>
-    /// 团辅项的"合法 0"与"缺失"：世界侧必须能把"这一场团辅贡献确实是 0"与"根本没测"分开。
-    /// 手算：① 不声明队伍 → `PartySupportMultiplier` 恒 1，伤害 300；② 声明队伍但 `SupportFactor = 1.0`
-    /// → 倍率同样恒 1、伤害同样 300，这才是测得的 0；③ 声明队伍且 `SupportFactor = 1.15`、
-    /// 时间落在支援窗口 `[5000,25000)` 内 → 伤害必须是 300 × 1.15 = 345。
-    /// ①②在账上都表现为"没有额外伤害"，但一个是没测、一个是测得 0，不能合并成一个读数。
+    /// 团辅项的「合法 0」与「缺失」：世界侧必须能把「这场团辅贡献确实是 0」与「根本没测」分开。手算：
+    /// ① 不声明队伍 → `PartySupportMultiplier` 恒 1、伤害 300；② 声明队伍但 `SupportFactor = 1.0` →
+    /// 倍率同样恒 1、伤害 300，这才是测得的 0；③ `SupportFactor = 1.15` 且时间落在支援窗口
+    /// `[5000,25000)` → 伤害 300 × 1.15 = 345。①②在账上都表现为「没有额外伤害」，不能合并成一个读数。
     /// </summary>
     [Fact]
     public void AnUndeclaredPartyIsNotTheSameAsAZeroPartyContribution()
@@ -357,10 +348,9 @@ public sealed class EventLedgerCounterexampleTests
     }
 
     /// <summary>
-    /// 全局不可选中段：整段里 DoT 不结算，但状态不掉，段外立刻恢复跳。
-    /// 手算：t=0 挂 DoT，`[1000,7000)` 是不可选中段。t=3000 与 t=6000 两跳都落在段内 → 不结算；
-    /// t=9000 那跳在段外 → 结算一跳 20。总威力 20，不是 60。这与"目标提前离场"不同：
-    /// 目标仍在，状态仍在，只是这一段时间里不结算。
+    /// 全局不可选中段：整段里 DoT 不结算、状态不掉，段外立刻恢复跳。手算：t=0 挂 DoT、`[1000,7000)` 不可
+    /// 选中，t=3000 与 t=6000 两跳都在段内不结算，t=9000 那跳在段外结算 20，总威力 20 而不是 60。
+    /// 与「目标提前离场」不同：目标仍在、状态仍在，只是这段时间不结算。
     /// </summary>
     [Fact]
     public void AnUntargetableWindowPausesTicksWithoutRemovingTheDot()

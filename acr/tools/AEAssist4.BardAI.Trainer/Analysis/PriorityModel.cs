@@ -6,21 +6,9 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 单副本前瞻模型：把一条**已执行**的决策 时间轴 翻译成期望伤害与逐事件账，不跑世界。
-///
-/// <para>
-/// 它复刻的是世界那本伤害账（<c>SimulatedCombatWorld.Damage</c> / <c>.Effects</c> / <c>.Events</c>）的
-/// 结算规则，不是"另一套更聪明的公式"：威力取档读动作落下之前的量谱、直伤乘当下面板、DoT 在施加那一刻锁快照、
-/// 跳伤落在全局 3 秒网格上、增伤与发动率都按状态在不在场逐项乘。差别只有一处——诗心的 proc 由世界的
-/// proc 脚本决定，时间轴 里看不出来，所以真实回放这条路把观测到的灵魂之声／诗心喂进来（见
-/// <see cref="PriorityModelStep"/>）。
-/// </para>
-/// <para>
-/// 保真门：m1s 基线的真实回放里，本模型的**加权威力**（ledger Σ `Potency × Multiplier`）与世界
-/// <c>TotalWeightedPotency</c> 的相对误差必须 ≤ 1 %。<c>TotalExpectedDamage</c> 只是模型内部的
-/// beam 目标，与世界的对账只走加权威力——训练侧与生产判据同货币。
-/// 达不到就是模型缺了一条机制，逐事件账会指出是哪一条——不许靠调系数把总额凑上去。
-/// </para>
+/// 单副本前瞻模型：把一条已执行的决策时间轴翻译成期望伤害与逐事件账，不跑世界；复刻世界伤害账的结算规则
+/// （威力读落下前的量谱、DoT 锁快照、跳伤落全局 3 秒网格、增伤与发动率按状态逐项乘），诗心 proc 由世界的脚本裁决。
+/// 保真门：加权威力对世界 <c>TotalWeightedPotency</c> 的相对误差 ≤ 1 %，达不到就是模型缺机制，不许调系数凑。
 /// </summary>
 internal sealed class PriorityModel
 {
@@ -114,9 +102,9 @@ internal sealed class PriorityModel
     /// 额外 DoT 宿主：给定状态与时刻，返回除主目标外还有几个宿主挂着它（不发则只有主目标一份）。
     ///
     /// <para>
-    /// 模型的 时间轴 没有目标列，多目标 DoT 的第二份伤害推不出来；真实回放这条路径把世界的状态时间轴
-    /// （<see cref="PriorityObservedTimeline"/>）接在这里，逐跳按观测到的存活期补行。搜索那侧不接这个钩子，
-    /// 只用 <see cref="PriorityModelProfile.DotHosts"/> 这个常数（偏乐观的一侧），差别写进报告。
+    /// 模型的 时间轴 没有目标列，多目标 DoT 的第二份伤害推不出来。真实回放这条路径把世界的状态时间轴
+    /// （<see cref="PriorityObservedTimeline"/>）接在这里逐跳补行；搜索那侧不接钩子，只用
+    /// <see cref="PriorityModelProfile.DotHosts"/> 这个常数（偏乐观的一侧）。
     /// </para>
     /// </summary>
     internal Func<uint, long, IReadOnlyList<PriorityDamageSnapshot>>? ExtraDotHosts { get; set; }
@@ -128,10 +116,8 @@ internal sealed class PriorityModel
     /// 期末存量再截一刀：只数到 <paramref name="horizonEndMs"/> 为止还跳得到的 DoT。
     ///
     /// <para>
-    /// 前向 rollout 的 horizon 只有 8 个 GCD，若把"续上之后到过期为止"的整段跳伤都折进分数，
-    /// 续毒会同时抬高 <see cref="TotalAccumulated"/>（horizon 内）与存量（horizon 外）——
-    /// 同一批跳被记两次、而且第二次是白得的，于是铁颚箭在模型里永远划算。评分只数到 horizon 末端，
-    /// 存量与直伤各算一次。
+    /// 前向 rollout 的 horizon 只有 8 个 GCD：把「续上之后到过期为止」的整段跳伤折进分数，会让续毒同时抬高
+    /// <see cref="TotalAccumulated"/>（horizon 内）与存量（horizon 外），同一批跳记两次，铁颚箭就永远划算。
     /// </para>
     /// </summary>
     internal double DotStockUntil(long horizonEndMs) => DotStock(horizonEndMs);
@@ -154,11 +140,7 @@ internal sealed class PriorityModel
 
     /// <summary>
     /// 复制一份模型：口径与事实表共享，可变状态（状态表、量谱、累计伤害）各自一份。
-    ///
-    /// <para>
-    /// beam 的每个分支都要一份独立状态，但不需要分支自己的逐事件账（账只在最终那条路径上重放一遍），
-    /// 所以这份副本刻意不复制 ledger。
-    /// </para>
+    /// 这份副本刻意不复制 ledger——账只在最终那条路径上重放一遍。
     /// </summary>
     internal PriorityModel Fork()
     {
@@ -195,13 +177,8 @@ internal sealed class PriorityModel
     }
 
     /// <summary>
-    /// 把模型拨到"从这一刻的真实局面出发"：量谱、歌、尾声、身上状态与目标 DoT 的剩余全部按读数重建。
-    ///
-    /// <para>
-    /// rollout 只能从当帧可观测的状态起步（这是 receding horizon 与固定计划表的根本区别）：
-    /// 这里只吃量谱读数与状态剩余，不吃任何未来信息；DoT 的快照按**现在**的增伤与命中率重算，
-    /// 因为世界在刷新时会重锁快照，rollout 也不需要知道上一次施加时的旧快照。
-    /// </para>
+    /// 把模型拨到「从这一刻的真实局面出发」：量谱、歌、尾声、身上状态与目标 DoT 的剩余全部按读数重建。
+    /// 只吃当帧可观测读数、不吃未来信息；DoT 快照按现在的增伤与命中率重算（世界刷新时会重锁快照）。
     /// </summary>
     /// <param name="seed">这一刻的状态读数。</param>
     internal void Restore(in PriorityModelSeed seed)
@@ -305,10 +282,9 @@ internal sealed class PriorityModel
     /// 把歌的 proc 补到这一刻：每 3 s 一次，一次给一层诗心（随之 +5 灵魂之声）。
     ///
     /// <para>
-    /// 这是**搜索侧**的约定，不是在复刻随机：世界在声明了 proc 脚本时按 5 次里给 4 次判，
-    /// 具体哪几次给只有回放时才知道，所以求解按"每跳都给"前推（对诗心与灵魂之声是偏乐观的一侧），
-    /// 回放时再用量谱真实读数把每次决策重新过滤一遍。真实回放的保真那条路径不调用它：
-    /// 那里的灵魂之声/诗心来自 <c>RoutineHost.DecisionLog</c> 的观测值。
+    /// 这是搜索侧的约定，不复刻随机：世界按 5 次里给 4 次判，哪几次给只有回放时才知道，所以求解按
+    /// 「每跳都给」前推（偏乐观的一侧），回放时再用量谱读数过滤。保真那条路径不调用它——那里的灵魂之声/
+    /// 诗心来自 <c>RoutineHost.DecisionLog</c> 的观测值。
     /// </para>
     /// </summary>
     /// <param name="atMs">补到哪一刻。</param>
@@ -373,12 +349,8 @@ internal sealed class PriorityModel
         (int)_activeSong);
 
     /// <summary>
-    /// 跑完一条 时间轴 并给账。
-    ///
-    /// <para>
-    /// 时间轴 必须按时刻升序；顺序错了直接抛 <see cref="InvalidDataException"/>（静默排序会把"同一毫秒内
-    /// 谁先谁后"这件事藏起来，而那正是 DoT 快照与增伤窗的边界）。
-    /// </para>
+    /// 跑完一条 时间轴 并给账。时间轴必须按时刻升序，否则抛 <see cref="InvalidDataException"/>：
+    /// 静默排序会把「同一毫秒内谁先谁后」藏起来，而那正是 DoT 快照与增伤窗的边界。
     /// </summary>
     /// <param name="steps">已执行的决策序列。</param>
     public PriorityModelResult Run(IReadOnlyList<PriorityModelStep> steps)
@@ -443,9 +415,8 @@ internal sealed class PriorityModel
     }
 
     // 把时间推进到 atMs：结算这段时间里落下的 DoT 跳、清掉到期的状态与战歌。
-    //
-    // 顺序与世界一致：DoT 跳是离散事件，先于这一刻的提交结算；刷新会把旧实例的后续跳整段丢掉
-    // （世界按 instanceId 找状态，找不到就跳过），所以这里必须在刷新之前把旧实例的跳结完。
+    // 顺序与世界一致：DoT 跳先于这一刻的提交结算；刷新会把旧实例的后续跳整段丢掉，
+    // 所以必须在刷新之前把旧实例的跳结完。
     private void AdvanceTo(long atMs)
     {
         var horizon = Math.Min(atMs, _profile.FightEndMs);
@@ -493,9 +464,7 @@ internal sealed class PriorityModel
         }
     }
 
-    // 一条动作落地的全部后果，顺序与世界 `TryUseActionCore` 相同：
-    // 量谱效果 → 状态施加 → 累积规则 → 直伤 → 消耗。
-    //
+    // 一条动作落地的全部后果，顺序与世界 `TryUseActionCore` 相同：量谱效果 → 状态施加 → 累积规则 → 直伤 → 消耗。
     // 威力与段数读的是 castGauge（动作落下之前的量谱）：绝峰箭会把灵魂之声打空，用之后的读数会算成 140。
     private void Execute(in SimulatedActionSpec spec, in PriorityModelStep step)
     {
@@ -571,7 +540,6 @@ internal sealed class PriorityModel
                     {
                         _repertoire = Math.Clamp(
                             _repertoire + effect.Delta, 0, MaxRepertoireFor(_activeSong));
-                        // 灵魂之声特性（80 级）：每获得一层诗心 +5 灵魂之声。
                         _soulVoice = Math.Clamp(
                             _soulVoice + SoulVoicePerRepertoire * effect.Delta, 0, MaxSoulVoice);
                     }
@@ -593,9 +561,7 @@ internal sealed class PriorityModel
     }
 
     // 状态施加：条件、RefreshOnly、层数（可以按量谱取），DoT 在施加这一刻拍快照并排下第一条跳。
-    //
-    // 脚本化 proc（鹰眼 3861）不建模：时间轴 里看不出世界这一发有没有真给。它不造成伤害，
-    // 唯一的外溢是"同一时刻 3861 与 128 都在时，辉煌箭先吃 3861"这条消耗顺序——记在报告的已知残差里。
+    // 脚本化 proc（鹰眼 3861）不在这里建模，唯一外溢是「3861 与 128 同时在场时辉煌箭先吃 3861」的消耗顺序。
     private void ApplyStatuses(in SimulatedActionSpec spec, in GaugeSnapshot gauge, long atMs, int useOrdinal, int weaponUseOrdinal)
     {
         if (spec.AppliedStatuses is not { Count: > 0 } statuses)
@@ -604,7 +570,6 @@ internal sealed class PriorityModel
         for (var index = 0; index < statuses.Count; index++)
         {
             var status = statuses[index];
-            // 脚本化的 proc（鹰眼）按脚本逐发裁决；没脚本就是不给（不拿概率去猜）。
             if (status.Proc != SimulatedProcKind.None && !ProcAllows(spec.ActionId, useOrdinal, weaponUseOrdinal))
                 continue;
             // 状态的条件读**动作落下之前**那份量谱（世界 `ShouldApplyStatus(..., castGauge)`）：
@@ -653,9 +618,8 @@ internal sealed class PriorityModel
         }
     }
 
-    // 鹰眼这一发到底给不给：与世界的 `ProcAllows` 同一套判据（脚本化那一侧）。
-    //
-    // 没有脚本时模型一律不给——用概率去猜会让"模型以为有鹰眼"的计划在回放时被整条拒掉。
+    // 鹰眼这一发到底给不给：与世界的 `ProcAllows` 同一套判据。没有脚本时一律不给——
+    // 用概率去猜会让「模型以为有鹰眼」的计划在回放时被整条拒掉。
     private bool ProcAllows(uint actionId, int useOrdinal, int weaponUseOrdinal)
     {
         if (ProcScript is not { } script)
@@ -855,10 +819,8 @@ internal sealed class PriorityModel
         _activeSong == BardSong.None || _songExpiresAtMs < 0 ? 0 : (int)Math.Max(0, _songExpiresAtMs - atMs);
 
     // DoT 的第一条跳：全局 3 秒网格上严格晚于 atMs 的那一点（世界 `NextDotTickAt` 同一判据）。
-    //
-    // 网格是绝对的（`t ≡ -phase (mod interval)`），不是"施加后每 3 秒"：世界用当前相位算下一跳，
-    // 所以刷新在任意时刻都会把下一跳重新对到同一条网格上。按"atMs + (interval - phase)"写会在
-    // atMs 不落在网格上时把整条链平移一个相位差（差 2.5 秒量级），逐事件账会立刻看出时刻对不上。
+    // 网格是绝对的（`t ≡ -phase (mod interval)`），不是「施加后每 3 秒」：刷新在任意时刻都会把下一跳
+    // 重新对到同一条网格上；按「atMs + (interval - phase)」写会把整条链平移一个相位差。
     private long NextDotTickAt(long atMs)
     {
         var interval = _profile.DotTickIntervalMs;
@@ -880,8 +842,7 @@ internal sealed class PriorityModel
         return atMs - runtime.ExpiresAtMs <= RefreshOnlyGraceMs;
     }
 
-    // 期末还挂着的 DoT 还能跳多少：与世界的 `RemainingDotExpectedDamage` 同一份算式，
-    // 这条重载数到战斗结束（保真对账用）；`atMs` 不参与计算，只为保持调用点的形状。
+    // 期末还挂着的 DoT 还能跳多少：与世界的 `RemainingDotExpectedDamage` 同一份算式，数到战斗结束。
     private double DotStockAt(long atMs) => DotStock(_profile.FightEndMs);
 
     private double DotStock(long horizonCapMs)
@@ -913,14 +874,6 @@ internal sealed class PriorityModel
         }
 
         return total;
-    }
-
-    // 这一跳要结算的主机行数：主目标一份由模型自己记，额外宿主由观测时间轴按存活期补（没接钩子时用口径常数）。
-    private int HostCount(uint statusId, long atMs)
-    {
-        if (ExtraDotHosts is not { } extra)
-            return Math.Max(1, _profile.DotHosts);
-        return Math.Max(1, 1 + extra(statusId, atMs).Count);
     }
 
     // DoT 的一跳：快照里带回当时锁下的倍率与发动率。
@@ -1015,10 +968,8 @@ internal sealed class PriorityModel
     // 诗心上限按当前战歌分（放浪神 3、军神 4、贤者 4）；数值归职业包。
     private static int MaxRepertoireFor(BardSong song) => BardGaugeFacts.MaxRepertoireFor(song);
 
-    // Iron Jaws 续期判定的读数容差（离线优先级模型专用，不是模拟世界的状态落地常量）：
-    // 本模型读的是外部 parse 的决策时间轴，cast 与状态落地之间本就有服务器固定延迟 + 网络延迟，
-    // 所以「cast 那一刻 DoT 名义上刚到期」仍按续上处理。世界侧已改用 StatusLand 因果落地，
-    // 那是模拟侧的保真机制；这里保留对外部时间轴的读数口径，两者各自独立、互不引用。
+    // Iron Jaws 续期判定的读数容差（离线模型专用）：本模型读的是外部 parse 的决策时间轴，
+    // cast 与状态落地之间本就有服务器 + 网络延迟，所以「cast 那一刻刚到期」仍按续上处理。
     private const long RefreshOnlyGraceMs = 1_900;
 
     // 一条挂着的状态：DoT 带施加时刻的快照与下一条跳，buff 只带到期与层数。

@@ -3,18 +3,12 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 死亡族的**孪生损失口径**：死亡场不能用绝对威力比（不同轴长度不可比、死亡掉的秒数也不是
-/// 策略能选的东西），所以每格同时跑一遍同轴无死亡孪生，报 `twin.objective − cell.objective`。
+/// 死亡族的孪生损失口径：死亡场不能用绝对威力比（不同轴长度不可比），每格同时跑一遍同轴无死亡孪生，
+/// 报 `twin.objective − cell.objective`。
 ///
-/// <para>
-/// 这一块只<b>追加</b>读数：`aggregate objective=` 那行、`tail score=` 那行、逐场行与硬下限门一个字
-/// 都不改。损失口径按同一套尾部公式（加权均值 + worst + 方差惩罚）另起一行，并明写
-/// "loss scale"——它不是第二个 objective，也不参与 `--fail-below` / `--fail-on-floors` 的退出码。
-/// </para>
-/// <para>
-/// 只覆盖 <see cref="DeathScenarioGrid"/> 的格：三条既有死亡轴没有同轴孪生（它们的时间轴本身就是
-/// 死亡轴），所以不计入 loss mean/worst；报告里把覆盖数写成 `cells=n`，不冒充全场覆盖。
-/// </para>
+/// 这一块只追加读数：`aggregate objective=` 行、逐场行与硬下限门一个字都不改；损失口径另起一行，
+/// 并明写 "loss scale"——它不是第二个 objective，也不参与 `--fail-below` / `--fail-on-floors` 的退出码。
+/// 只覆盖 <see cref="DeathScenarioGrid"/> 的格：三条既有死亡轴本身没有同轴孪生，不计入 loss mean/worst。
 /// </summary>
 internal sealed class DeathTwinLoss
 {
@@ -30,9 +24,7 @@ internal sealed class DeathTwinLoss
     /// <summary>覆盖的格（有孪生的那些）；0 = 这一族里没有网格格。</summary>
     internal int Count => _rows.Count;
 
-    /// <summary>
-    /// 给死亡族测孪生损失；没有可测的格（或没有读数）返回 null，调用方就不打印这一块。
-    /// </summary>
+    /// <summary>给死亡族测孪生损失；没有可测的格（或没有读数）返回 null，调用方就不打印这一块。</summary>
     /// <param name="episode">这一族的推演参数（与主读数同一份）。</param>
     /// <param name="scenarios">这一族的场景（顺序 = 主读数顺序）。</param>
     /// <param name="results">与场景一一对应的主读数。</param>

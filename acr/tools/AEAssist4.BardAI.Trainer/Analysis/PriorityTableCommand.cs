@@ -10,30 +10,14 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `search table`：用模拟器（配对重放的期望伤害）当裁判，学一张「状态桶 → 动作优先级」表，
-/// 再跑三轴 20 副本与 G1–G4 出结论。
-///
-/// <para>
-/// 用法：
-/// <code>
-/// search table [--dev=reference-101:1,reference:1,reference-102:1] [--budget=300] [--max-rounds=3]
-///              [--hot=12] [--sets=reference,reference-101,reference-102] [--copies=20]
-///              [--landscape=auto|free|&lt;boss-id&gt;] [--constraint-profile=all] [--candidate-profile=&lt;档&gt;]
-///              [--threads=8] [--window=&lt;ms&gt;] [--step-ms=0]
-///              [--table=artifacts/analysis/priority-table.json] [--resume]
-///              [--out=artifacts/analysis/priority-table.md] [--run=&lt;label&gt;]
-///              [--hard-set=artifacts/self-play/default/hard-set.json]
-/// </code>
-/// `--table` 是这张表唯一的读写位置：给了 `--resume` 就先读它当起点（坐标上升可跨进程累积），
-/// 不存在的表就是空表起步（= 贪心）。默认落在 `artifacts/`，只有显式指到 `acr/config/` 才写配置树。
-/// `--constraint-profile` 是**基线侧**（生产贪心）的档，`--candidate-profile` 才是表策略的档；
-/// 后者缺省等于前者，给 `hard+order` 就关掉启发式裁剪——候选侧因此看到纯合法集，而不是被裁过的候选域。
+/// `search table`：用模拟器（配对重放的期望伤害）当裁判，学一张「状态桶 → 动作优先级」表，再跑三轴 20 副本与 G1–G4 出结论。
+/// 用法：`search table [--dev=…] [--budget=300] [--max-rounds=3] [--hot=12] [--sets=…] [--copies=20] [--landscape=…]
+/// [--constraint-profile=all] [--candidate-profile=…] [--threads=8] [--window=…] [--step-ms=0] [--table=…] [--resume]
+/// [--out=…] [--run=…] [--hard-set=…]`（默认值见 <see cref="PriorityTableOptions"/>）。
+/// `--table` 是这张表唯一的读写位置：`--resume` 先读它当起点，不存在就是空表起步（= 贪心）；默认落在 `artifacts/`，
+/// 只有显式指到 `acr/config/` 才写配置树。`--constraint-profile` 是基线侧（生产贪心）的档，`--candidate-profile` 才是表策略的档，缺省等于前者。
 /// 退出码：0 跑完（不管表学没学到东西）；2 参数错误 / 数据缺失 / 回放失败。
-/// </para>
-/// <para>
-/// 它不改生产策略、不改 `ObjectiveValue`、不改三轴默认行为：表只写进 `--table` 指定的路径与报告，
-/// 接入生产要另开一个 change（包侧没有文件读取权）。
-/// </para>
+/// 它不改生产策略、不改 `ObjectiveValue`、不改三轴默认行为：表只写进 `--table` 指定的路径与报告。
 /// </summary>
 internal static class PriorityTableCommand
 {
@@ -98,8 +82,7 @@ internal static class PriorityTableCommand
                 CultureInfo.InvariantCulture,
                 $"table resume path={options.TablePath} buckets={start.BucketCount} entries={start.EntryCount}"));
 
-            // 表里记着自己是在哪个候选侧档下学出来的；`--resume` 时若本次没给同一个档，
-            // 读回的入口会在另一次候选域里被继续改写，事后无法从表本身看出串过档。
+            // 表里记着自己是在哪个候选侧档下学出来的；`--resume` 若本次没给同一个档，读回的表会在另一次候选域里被继续改写。
             if (!string.Equals(start.CandidateProfile, options.CandidateProfile.ToString(), StringComparison.Ordinal))
             {
                 Console.Error.WriteLine(string.Create(
@@ -122,8 +105,7 @@ internal static class PriorityTableCommand
             options.HoldMoves,
             line => Console.WriteLine(line)).Run(start);
 
-        // 表里记的是「这张表在哪个候选侧档位下学出来的」：起点若是没有这个字段的表（或空表）会带着缺省档，
-        // 所以在这里按本次参数覆盖一次——报告与 JSON 才能自证这一次跑的是宽域还是生产档。
+        // 表里记的是「在哪个候选侧档下学出来的」：起点若是没这个字段的表（或空表）会带缺省档，所以在这里按本次参数覆盖一次。
         search.Table.CandidateProfile = options.CandidateProfile.ToString();
 
         for (var index = 0; index < search.Baseline.Count; index++)
@@ -213,7 +195,6 @@ internal static class PriorityTableCommand
             options.TablePath,
             tableHash,
             search,
-            search.LearningStats,
             sets,
             hardSet,
             watch.Elapsed,
@@ -274,8 +255,7 @@ internal static class PriorityTableCommand
             SelfPlayJudge.JudgeHardSet(observations));
     }
 
-    // G2 在本报告里的口径：决策逐位相同时记 skip（同一串决策的实际伤害当然相同，判它零信息）；
-    // 决策真的有分歧时才要求 "median ΔDamage > 0 且不与 Δ期望伤害反号"。
+    // G2 口径：决策逐位相同时记 skip；有分歧时才要求 "median ΔDamage > 0 且不与 Δ期望伤害反号"。
     private static PriorityDamageGate JudgeDamage(PrioritySetEval readings)
     {
         var eval = readings.Eval;

@@ -2,12 +2,8 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
 /// `eval scenario` 里配对模式的开关集合：两侧装配从哪来、报告写到哪、允不允许自比。
-///
-/// <para>
-/// 它是 <see cref="ScenarioEvalCommand.SplitArgs"/> 的产物：这些开关在交给
-/// <see cref="CliOptions.Parse"/> 之前就被吃掉，否则会被当成未知开关拒掉
-/// （`CliOptions` 只认自己那张表）。
-/// </para>
+/// 它是 <see cref="ScenarioEvalCommand.SplitArgs"/> 的产物：这些开关在交给 <see cref="CliOptions.Parse"/> 之前就被吃掉，
+/// 否则会被当成未知开关拒掉。
 /// </summary>
 internal sealed class PairedRequest
 {
@@ -25,9 +21,6 @@ internal sealed class PairedRequest
 
     /// <summary>`--paired-allow-same`：允许两侧同指纹（只用于自检确定性）。</summary>
     public bool AllowSame { get; set; }
-
-    /// <summary>是否真的请求了配对模式。</summary>
-    public bool Requested => SnapshotPath is not null || BaselinePath is not null || CandidatePath is not null;
 
     /// <summary>逐项校验：互相矛盾的组合一律拒掉，不猜意图。</summary>
     public void Validate()
@@ -48,11 +41,8 @@ internal sealed class PairedRequest
 
 /// <summary>
 /// 配对模式准备的产物：两侧装配 + 报告路径 + 是否只是导出快照。
-///
-/// <para>
-/// `ScenarioEvalCommand` 先 <see cref="PairedScenarioCommand.Prepare"/>（不碰世界与数据），
-/// 装配与指纹都对上了才允许往下走：指纹守卫不允许藏在"跑完才发现"里。
-/// </para>
+/// <see cref="PairedScenarioCommand.Prepare"/> 不碰世界与数据，装配与指纹都对上了才允许往下走——
+/// 指纹守卫不允许藏在"跑完才发现"里。
 /// </summary>
 /// <param name="SnapshotOnly">只导出了快照，不跑。</param>
 /// <param name="Baseline">基线装配。</param>

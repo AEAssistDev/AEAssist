@@ -6,18 +6,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// `data ingest` 与 `data reference` 这两条命令的正文：归一（v2 缓存 → 一行序列）与
-/// 冻结（序列 → manifest）。
-///
-/// <para>
-/// 这两个命令必须是真的实现而不是桩（桩只打印占位并退出 2），否则版更流水线第 1 步
-/// 就没有 ingest 正文。这一组测试钉的是可复算的那几件事：
-/// 分类只查表不猜、诗人身份按参考集走、行是单行且字段名与 Trainer 侧逐字一致、
-/// 清单的六项计数与逐 guid 直方图能从序列独立复算出来。
-/// </para>
-/// <para>
-/// 不读真实 artifacts：所有缓存与序列都在临时目录里现造。真实语料的读数由 `data reference` / `eval kpi` 在运行时产出。
-/// </para>
+/// `data ingest` 与 `data reference` 的正文：归一（v2 缓存 → 一行序列）与冻结（序列 → manifest），
+/// 必须是真实现而不是只打印占位并退出 2 的桩。钉的是可复算的部分：分类只查表不猜、诗人身份按参考集走、
+/// 行是单行且字段名与 Trainer 逐字一致、清单六项计数与逐 guid 直方图能从序列独立复算。
+/// 不读真实 artifacts，缓存与序列都在临时目录现造。
 /// </summary>
 public sealed class ReferencePipelineTests
 {
@@ -34,8 +26,7 @@ public sealed class ReferencePipelineTests
     private static readonly uint Potion = JobIds.Current.Items.Potion;
 
     /// <summary>
-    /// 归一后的动作分类只认动作表：表内按 kind、表外按 `ItemGuidFloor` 分 `item`/`unknown`，
-    /// 自动攻击（guid 8）整条剔除。这三条合起来才是"这一行能被复算"的前提。
+    /// 动作分类只认动作表：表内按 kind、表外按 `ItemGuidFloor` 分 `item`/`unknown`，自动攻击（guid 8）整条剔除。
     /// </summary>
     [Fact]
     public void ActionsAreClassifiedByTheFactsTableAndNeverGuessed()
@@ -76,15 +67,9 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// 目标分档与 Trainer 侧逐条同源：第二个 boss 只认 `actors.json` 的 `subType`，
-    /// 负 targetID（FFLogs 的 Environment 哨兵）归 `party` 而不是 `none`。
-    ///
-    /// <para>
-    /// 后一条规则见 `FflogsSequenceImporter.ClassifyTarget` 的注释，
-    /// `artifacts/fflogs/reference/` 里那些早先写出的 `-1` 还记着 `none`。两条规则在重放上
-    /// 落到同一个格子（`HostileTargetFor` 对 `none` 与 `party` 都送主目标），所以这里钉语义、
-    /// 不钉"和旧文件一样"。
-    /// </para>
+    /// 目标分档与 Trainer 侧同源：第二个 boss 只认 `actors.json` 的 `subType`，负 targetID（Environment 哨兵）归 `party`。
+    /// 早先写出的 `artifacts/fflogs/reference/` 里 `-1` 还记着 `none`，但两条规则在重放上落同一格
+    /// （`HostileTargetFor` 对 `none` 与 `party` 都送主目标），所以这里钉语义、不钉"和旧文件一样"。
     /// </summary>
     [Fact]
     public void TargetsSplitTheSecondBossAndSendEnvironmentCastsToTheParty()
@@ -122,8 +107,8 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// 缓存自己记的 `bardActorId` 会与参考集不一致（下载那次挑的人 ≠ 榜上那个人），
-    /// 所以 `actorOverride` 必须真的改判、并在没有 cast 时报出这份缓存里有谁。
+    /// 缓存自报的 `bardActorId` 会与参考集不一致（下载那次挑的人 ≠ 榜上那个人），`actorOverride` 必须真的改判，
+    /// 没有 cast 时报错要报出这份缓存里有谁。
     /// </summary>
     [Fact]
     public void TheBardActorCanBeOverriddenAndTheErrorNamesTheCandidates()
@@ -157,9 +142,8 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// 序列文件是逐行 JSON：一行一份 parse、行尾 `\n`、无 BOM、字段名与 Trainer 侧
-    /// `FflogsReferenceSequence` 逐字一致（`aDPS`/`rDPS` 是那两个怪名字）。
-    /// 单行是硬要求——下游按行读，多打一次缩进就整份读不回来。
+    /// 序列文件逐行 JSON：一行一份 parse、行尾 `\n`、无 BOM、字段名与 Trainer 侧 `FflogsReferenceSequence` 逐字一致
+    /// （`aDPS`/`rDPS` 是那两个怪名字）。单行是硬要求——下游按行读，多打一次缩进就整份读不回来。
     /// </summary>
     [Fact]
     public void TheSequenceFileStaysOneParsePerLineWithTheTrainerFieldNames()
@@ -211,12 +195,8 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// 清单的每一栏都必须能从序列文件独立复算出来——否则它就又变成一份对不上的化石。
-    ///
-    /// <para>
-    /// 六项计数（actions / gcd / ogcd / item / unknown / mapped）、死亡数、
-    /// 逐 guid 直方图（含 count 降序、同 count 按 id 升序）与逐 parse 规模，全部在这里重数一遍。
-    /// </para>
+    /// 清单每一栏都能从序列文件独立复算，否则它又会变成一份对不上的化石：六项计数、死亡数、
+    /// 逐 guid 直方图（count 降序、同 count 按 id 升序）与逐 parse 规模都在这里重数一遍。
     /// </summary>
     [Fact]
     public void TheManifestIsRecomputableFromTheSequenceFileAlone()
@@ -307,8 +287,7 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// `data ingest` 批量路径：身份从序列文件取（每份 parse 的诗人各不相同），
-    /// 因此缓存 meta 写错人也能归一对——这正是不该按"缓存自报"走的原因。
+    /// `data ingest` 批量路径：身份从序列文件取（每份 parse 的诗人各不相同），缓存 meta 写错人也能归一。
     /// </summary>
     [Fact]
     public void BatchIngestTakesTheBardIdentityFromTheExistingSequenceFile()
@@ -352,8 +331,8 @@ public sealed class ReferencePipelineTests
     // ---- 夹具 ----------------------------------------------------------------
 
     /// <summary>
-    /// 一份最小的 facts.json：只放本组测试用到的四个动作。
-    /// 真实文件有 40 条（17 gcd / 23 ogcd），这里刻意小——钉的是"查表"这件事，不是表有多大。
+    /// 一份最小的 facts.json，只放本组用到的四个动作。真实文件有 40 条（17 gcd / 23 ogcd），
+    /// 这里刻意小——钉的是"查表"，不是表有多大。
     /// </summary>
     private static void WriteFacts(string root)
     {
@@ -380,7 +359,7 @@ public sealed class ReferencePipelineTests
     }
 
     /// <summary>
-    /// 铺一份 v2 缓存。<paramref name="metaBardActorId"/> 用来模拟"下载那次挑的人不是榜上那位"。
+    /// 铺一份 v2 缓存；<paramref name="metaBardActorId"/> 模拟"下载那次挑的人不是榜上那位"。
     /// </summary>
     private static void WriteCache(
         string root,

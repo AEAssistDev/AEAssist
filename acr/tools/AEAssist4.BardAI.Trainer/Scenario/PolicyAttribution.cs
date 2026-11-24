@@ -20,23 +20,13 @@ public sealed record AttributionDelta(
     double Delta);
 
 /// <summary>
-/// C（尺子归因）的单副本**只读**账：把同一批 <see cref="DiagnosticDamageEvent"/> 按「动作」与
-/// 「客观时间片」各切一刀。两刀都互斥且穷尽覆盖全部事件，所以
-/// <c>Σ ByAction = Σ ByWindow = Total = Σ DamageLog.Potency = PolicyPotency</c>——
-/// 这条恒等式是它敢当读数用的唯一依据（范本 <c>PlanRewardSplit.cs:7-10</c>）。
-///
-/// <para>
-/// <c>judge=none</c>：只写进 <c>scenario-report.json</c> / <c>paired-report.json</c>，让人看见
-/// 「一发延后 EA / 一个被浪费的 GCD」落在哪个动作、哪一段时间片；不进
-/// <see cref="AEAssist4.BardAI.Trainer.EpisodeResult.ObjectiveValue"/>、不进配对判决、不替代整场 Δ、不改任何策略或世界时序。
-/// 逐窗取事件 <c>AtMs</c> 所在的固定宽度时间片，两侧同一把尺子同一网格，不来自策略可见量、
-/// 不是爆发窗、不新增 <c>if</c> 分支当策略。
-/// </para>
+/// C（尺子归因）的单副本只读账：把同一批 <see cref="DiagnosticDamageEvent"/> 按「动作」与「客观时间片」各切一刀。
+/// 两刀都互斥且穷尽覆盖全部事件，所以 <c>Σ ByAction = Σ ByWindow = Total = PolicyPotency</c>——这条恒等式是它敢当读数用的依据。
+/// <c>judge=none</c>：只写进报告让人看见「一发延后 EA / 一个被浪费的 GCD」落在哪个动作、哪一段时间片；不进
+/// <see cref="AEAssist4.BardAI.Trainer.EpisodeResult.ObjectiveValue"/>、不进配对判决、不替代整场 Δ、不改任何时序。
+/// 时间片取事件 <c>AtMs</c> 所在的固定宽度切片：两侧同一把尺子同一网格，不来自策略可见量、不是爆发窗。
 /// </summary>
-/// <param name="ByAction">逐动作切片，按动作名序数排序。</param>
-/// <param name="ByWindow">逐客观时间片切片，按片起点升序。</param>
-/// <param name="Total">整场威力；与 <c>SumPotency</c> 同一遍历顺序，逐位等于 <c>PolicyPotency</c>。</param>
-/// <param name="WindowMs">客观时间片宽度（毫秒），两侧一致。</param>
+/// <param name="Total">整场威力；与 <c>PolicyPotency</c> 同一遍历顺序，逐位相等。</param>
 /// <param name="IsReadable">false = 没接这条账（错误副本 / 老构造点），三段一起不可读，不补 0。</param>
 public sealed record PolicyAttribution(
     IReadOnlyList<AttributionSlice> ByAction,
@@ -53,9 +43,8 @@ public sealed record PolicyAttribution(
         new([], [], double.NaN, DefaultWindowMs, false);
 
     /// <summary>
-    /// 单遍遍历 <paramref name="log"/>，两刀同时切；动作命名委托与 <c>Tally</c> 同源
-    /// （调用方传 <c>ScenarioRunner.ActionName</c>），保证逐动作口径与既有 <c>PolicyActions</c> 一致。
-    /// 纯函数，不读世界、不采样、不额外跑重放。
+    /// 单遍遍历 <paramref name="log"/>，两刀同时切；动作命名委托与 <c>Tally</c> 同源（调用方传
+    /// <c>ScenarioRunner.ActionName</c>）。纯函数，不读世界、不采样、不额外跑重放。
     /// </summary>
     public static PolicyAttribution From(
         IReadOnlyList<DiagnosticDamageEvent> log,
@@ -88,10 +77,8 @@ public sealed record PolicyAttribution(
     }
 
     /// <summary>
-    /// 两侧逐格相减。任一侧整账不可读 → 返回空列表（<c>不可评行不补 0</c>，照
-    /// <c>PairedScenarioCommand.Both</c> 的纪律）；单个桶只在某一侧出现时按那一格**真实 0 威力**
-    /// 计入（那是「这一格本来没有事件」，不是读数缺失），恒等式才不破。
-    /// 可评时每个维度都满足 <c>Σ Δ = 候选 Total − 基线 Total = ΔPotency</c>。
+    /// 两侧逐格相减。任一侧整账不可读 → 返回空列表（不可评行不补 0）；单个桶只在某一侧出现时按那一格真实 0 威力计入
+    /// （那是「这一格本来没有事件」，不是读数缺失），恒等式才不破。可评时每个维度都满足 <c>Σ Δ = 候选 Total − 基线 Total</c>。
     /// </summary>
     public static IReadOnlyList<AttributionDelta> Compare(
         PolicyAttribution baseline,

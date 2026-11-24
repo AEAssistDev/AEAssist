@@ -9,17 +9,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 歌的等价威力钉三件事，任何一件写错都会让"把切歌下放给 L1"变成系统性错误：
-///
-/// <list type="number">
-///   <item><b>拍数按 3 秒边界数</b>：42.0 秒还剩 14 拍、41.9 秒只剩 13 拍、唱满 45 秒与 43 秒切
-///         拍数相同（都 14）——45.0 秒那一拍不存在。</item>
-///   <item><b>每拍价值是期望值</b>：灵魂之声 5 层 × 7 威力 = 35 是地板，三条歌各自的加成再乘 80 %；
-///         放浪神的完美音调按边际档位（满层只剩灵魂之声）。</item>
-///   <item><b>差值只对歌有反应</b>：换歌 = 新歌剩余拍 − 旧歌剩余拍；同一首歌只是时间流逝时，
-///         只有跨过判定边界才会掉价——所以 GCD / oGCD / 药水的 <c>Delta</c> 恒为 0，
-///         可以无条件加进 <see cref="BardExpectedGain"/>。</item>
-/// </list>
+/// 歌的等价威力钉三件事：拍数按 3 秒边界数（42.0 秒 14 拍、41.9 秒 13 拍，唱满 45 秒不多出第 15 拍）；
+/// 每拍价值是期望值（灵魂之声 5 × 7 = 35 是地板，各歌再加成 × 80 %）；
+/// 差值只对换歌与跨拍边界有反应，所以 GCD / oGCD / 药水的 <c>Delta</c> 恒为 0。
 /// </summary>
 public class BardSongValueTests
 {
@@ -27,8 +19,7 @@ public class BardSongValueTests
 
     private static readonly PlanTargetId EnemyIdentity = PlanTargetId.For(400UL, 1);
 
-    // 14 拍的上界来自 45 秒歌的判定边界 3/6/…/42；42.0 秒切歌仍吃第 14 拍，
-    // 41.9 秒切只剩 13 拍，而唱满 45 秒不会多出第 15 拍。
+    // 14 拍的上界来自 45 秒歌的判定边界 3/6/…/42；42.0 秒仍吃第 14 拍，41.9 秒只剩 13 拍。
     [Theory]
     [InlineData(0, 45_000, 14)]
     [InlineData(0, 42_000, 14)]
@@ -51,8 +42,7 @@ public class BardSongValueTests
         Assert.Equal(14, BardSongValue.Ticks(0, BardJobFacts.SongDurationMs));
     }
 
-    // 灵魂之声 5 层 × 7 威力 = 35 是地板（贤者）：0.8 × (35 + 90) = 100；
-    // 放浪神 0 层完美音调 = 100，所以 0.8 × (35 + 100) = 108。
+    // 灵魂之声 5 层 × 7 威力 = 35 是地板（贤者）：0.8 × (35 + 90) = 100；放浪神 0 层完美音调 = 108。
     [Fact]
     public void PerTickPutsTheSoulVoiceFloorUnderEverySong()
     {
@@ -71,8 +61,7 @@ public class BardSongValueTests
         Assert.Equal(28f, BardSongValue.PerTick(BardMechanics.SongWanderersMinuet, in state), 3);
     }
 
-    // 军神的加速折价远低于另外两首（1 %/层、只持续一拍）：它值钱在 Muse 的 10 秒，
-    // 不在诗心判定的那 3 秒，所以这里是"大于 0、小于贤者"。
+    // 军神的加速折价远低于另外两首（1 %/层、只持续一拍）：它值钱在 Muse 的 10 秒，不在诗心判定的那 3 秒。
     [Fact]
     public void PaeonTicksAreTheCheapestOfTheThree()
     {
@@ -120,13 +109,8 @@ public class BardSongValueTests
         Assert.Equal(104f, BardSongValue.Delta(in ballad, in minuet), 2);
     }
 
-    // **换歌会把诗心清零**（`BardMechanics.SingSong` 的 `SetGauge(Repertoire, 0)`），
-    // 于是身上那几层完美音调再也打不出来。这笔存量必须计入换歌的代价，否则
-    // "带两层诗心切歌"与"空手切歌"同价——这正是要守住的等价性。
-    //
-    // 对照必须只动**诗心**一项：贤者每拍价值与层数无关（`BalladRepertoirePotency` 是常量），
-    // 所以"贤者 → 放浪神"这一对是干净的单变量实验。换用放浪神当起始歌就测不出这件事了——
-    // 放浪神的每拍价值随层数涨（`PitchPerfectMarginal`），差值里会混进拍价。
+    // 换歌会把诗心清零（`BardMechanics.SingSong` 的 `SetGauge(Repertoire, 0)`），这笔存量必须计入换歌代价。
+    // 对照只动诗心一项：贤者每拍价值与层数无关，所以"贤者 → 放浪神"是干净的单变量实验。
     [Theory]
     [InlineData(1, 100f)]
     [InlineData(2, 220f)]
@@ -144,11 +128,8 @@ public class BardSongValueTests
         Assert.Equal(-lostPotency, withStock - withoutStock, 2);
     }
 
-    // **军神切出去会发 Muse**（78 级特性）：军神还在唱、身上还有诗心时
-    // 切到贤者/放浪神，按切之前的层数给 10 秒 1/2/4/12 % 加速。这一笔是换歌才有的**收入**。
-    //
-    // 军神的每拍价值本身也随层数变，所以这里把三笔账拆开看：
-    // 拍价差（用 `PerTick` 显式扣掉）+ 诗心清算 + Muse。剩下的必须只是那 10 秒加速。
+    // 军神切出去会发 Muse（按切前层数给 10 秒 1/2/4/12 % 加速），这是换歌才有的收入。
+    // 扣掉拍价差（用 `PerTick` 显式）与诗心清算后，剩下的必须只是那 10 秒加速。
     [Fact]
     public void LeavingPaeonPaysForTheMuseItGrants()
     {
@@ -168,8 +149,7 @@ public class BardSongValueTests
         Assert.Equal(-360f + 36.7f, stock, 1);
     }
 
-    // 军神**自然到期**只存 Ethos、不发 Muse（`BardMechanics.ExpireSong`），所以"没在唱军神"时
-    // 换歌不该凭空多出加速那笔钱。
+    // 军神自然到期只存 Ethos、不发 Muse（`BardMechanics.ExpireSong`），所以"没在唱军神"时换歌不该多出加速那笔钱。
     [Fact]
     public void MuseIsOnlyGrantedWhenPaeonIsStillPlaying()
     {
@@ -183,8 +163,7 @@ public class BardSongValueTests
             BardSongValue.Delta(in expired, in target), 2);
     }
 
-    // 歌是唯一在这里有价钱的零直伤动作：L1 给唱贤者的价钱必须逐位等于 Delta，
-    // 否则"歌有价钱"这件事只存在于注释里。
+    // 唱歌的零直伤动作里只有歌有价钱：L1 给出的价钱必须逐位等于 Delta。
     [Fact]
     public void ExpectedGainCarriesTheSongPrice()
     {

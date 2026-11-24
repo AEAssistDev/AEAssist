@@ -18,11 +18,7 @@ public static class ScenarioConstants
     /// <summary>训练集。</summary>
     public static readonly string[] TrainSets = ["reference", "reference-101"];
 
-    /// <summary>
-    /// m2s 轴上的开发集：`reference-102` 是留出集、任何 fit/select 都不许碰，所以 m2s 此前
-    /// 完全没有可调集的副本。这一批取的是榜单 ranks 22–60 里未占用的 20 份（与 top-20 不同一批人，
-    /// 水平更弱，因此 R 的绝对值不可与 `reference-102` 直接比，只用于配对 Δ）。
-    /// </summary>
+    /// <summary>m2s 轴的开发集（榜单 ranks 22–60 里未占用的 20 份）：水平弱于 top-20，R 不可与留出集直比，只用于配对 Δ。</summary>
     public const string M2sDevSet = "reference-102-dev";
 
     /// <summary>可以进 fit / select 的集（三个轴各有一份开发集）。</summary>
@@ -37,9 +33,6 @@ public static class ScenarioConstants
     /// <summary>bootstrap 重采样次数。</summary>
     public const int BootstrapResamples = 2000;
 
-    /// <summary>
-    /// 参考序列重放的提交率下限：低于它时 `aiRatio` 不能直接读，
-    /// 只能当"重放没把参考打出来"的证据。90 % 这个数出自契约，不从读数反推。
-    /// </summary>
+    /// <summary>参考序列重放的提交率下限（90 %，契约值）：低于它时 `aiRatio` 只能当作"重放没把参考打出来"的证据。</summary>
     public const double ReferenceSubmissionFloor = 0.90;
 }

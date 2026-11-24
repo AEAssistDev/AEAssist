@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -9,19 +9,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 倒计时期间的出手：判据归规划器，不归宿主。
-///
-/// <para>
-/// 这些用例钉的是四条：
-/// </para>
-/// <list type="number">
-/// <item><description>倒计时进了状态，规划器才知道"现在还没开怪"；</description></item>
-/// <item><description>会造成伤害的动作，落地时刻不许早到"开怪前还剩 300 ms"之前
-/// （否则 Boss 被提前拉起来）；</description></item>
-/// <item><description>不造成伤害的动作（自身 buff、爆发药）不受那条线约束——
-/// 提前多久由复唱/量谱/冷却决定；</description></item>
-/// <item><description>抢开（<c>InCombat</c> 先翻真、倒计时读数还残留一帧）时预拉门整段不参与。</description></item>
-/// </list>
+/// 倒计时期间的出手：判据归规划器，不归宿主。这些用例钉四条：
+/// ①倒计时进了状态，规划器才知道"现在还没开怪"；②会造成伤害的动作落地时刻不许早于"开怪前还剩 300 ms"；
+/// ③不造成伤害的动作（自身 buff、爆发药）不受那条线约束，提前多久由复唱/量谱/冷却决定；
+/// ④抢开（<c>InCombat</c> 先翻真、倒计时读数还残留一帧）时预拉门整段不参与。
 /// </summary>
 public sealed class BardPrePullTests
 {
@@ -42,8 +33,7 @@ public sealed class BardPrePullTests
         Assert.Equal(15_000, state.PullAtMs);
 
         // 推进之后读数跟着走、而开怪时刻不动：那是同一个绝对时刻，只是离它更近了。
-        // （这里钉的是"倒计时是会走的事实，不是一次性快照"；读数写成绝对值会让
-        //  每推进一次就把开怪时刻往后推一次，预拉门于是永远算不出正确的落地余量。）
+        // 读数若写成绝对值，每推进一次就会把开怪时刻往后推一次，预拉门永远算不出正确的落地余量。
         state.AdvanceTo(4_000);
         Assert.Equal(11_000, state.CountdownRemainingMs);
         Assert.Equal(15_000, state.PullAtMs);
@@ -99,10 +89,8 @@ public sealed class BardPrePullTests
         state.CountdownRemainingMs = 10_000;
         Assert.False(Legal(kernel, state, PlanAction.Of(Stormbite, PlanActionKind.Gcd, Target()), out _));
 
-        // 自身 buff：提前挂上没有副作用，可以照常出手。
-        //
-        // 这条是"判据按时刻与目标，不按动作 id"的直接证据：同一个倒计时里，
-        // 会命中目标的动作被拒，不会命中目标的动作放行。
+        // 自身 buff：提前挂上没有副作用，可以照常出手。这条是"判据按时刻与目标，不按动作 id"的直接证据：
+        // 同一个倒计时里，会命中目标的动作被拒，不会命中目标的动作放行。
         Assert.True(Legal(kernel, state, PlanAction.Of(RagingStrikes, PlanActionKind.Ogcd, PlanTarget.Self), out _));
     }
 
@@ -124,9 +112,8 @@ public sealed class BardPrePullTests
         var kernel = new BardPlanningKernel(long.MaxValue);
         var state = ReadyToAct(kernel, nowMs: 0);
 
-        // 抢开之后投影的形态：`InCountdown` 为假、读数是未知哨兵。
-        // 同一个"会造成伤害、落地很早"的动作在这里必须合法——否则抢开之后 ACR 会以为
-        // 自己还在倒计时里，整段输出都不敢打。
+        // 抢开之后投影：`InCountdown` 为假、读数是未知哨兵。同一个"会造成伤害、落地很早"的动作必须合法——
+        // 否则抢开之后 ACR 会以为自己还在倒计时里，整段输出都不敢打。
         state.InCountdown = false;
         state.CountdownRemainingMs = PlannerClock.UnknownMs;
 
@@ -189,4 +176,3 @@ public sealed class BardPrePullTests
         return state;
     }
 }
-

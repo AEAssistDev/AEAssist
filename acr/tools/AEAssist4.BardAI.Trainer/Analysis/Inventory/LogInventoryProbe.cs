@@ -1,15 +1,10 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 一个充能资源在日志里观测到的上限（`chg=x/y` 的后半），以及这一段里它被打出去几发。
-///
-/// <para>
-/// <see cref="ObservedCaps"/> 有多个值就是数据问题：同一个动作的池上限在一份日志里不该变。
-/// 这时 <see cref="Cap"/> 是 <c>null</c>——**不取最大值**，让上层把这一列当未知并从资源表取声明值。
-/// </para>
+/// 一个充能资源在日志里观测到的上限（`chg=x/y` 的后半），以及这一段里它被打出去几发。<see cref="ObservedCaps"/> 有多个值
+/// 就是数据问题，这时 <see cref="Cap"/> 是 <c>null</c>——**不取最大值**，让上层把这一列当未知并从资源表取声明值。
 /// </summary>
 /// <param name="Key">资源键（与账本行同一个键）。</param>
-/// <param name="ActionId">这个资源的消耗动作 id。</param>
 /// <param name="ObservedCaps">日志里观测到的 `chg` 上限去重后的值（升序）。</param>
 /// <param name="Casts">这一段里这个资源成功打出的发数。</param>
 internal sealed record LogChargeCap(string Key, uint ActionId, IReadOnlyList<int> ObservedCaps, int Casts)
@@ -23,29 +18,20 @@ internal sealed record LogChargeCap(string Key, uint ActionId, IReadOnlyList<int
 
 /// <summary>
 /// 从一份 `WORLD use` 日志推出来的库存账读数。
-///
 /// <para>
 /// <see cref="Ledger"/> 的形状与 episode / replay 两条跑道完全一致（同一组 <see cref="InventoryWindow"/> /
 /// <see cref="InventoryResourceRow"/> / <see cref="InventorySample"/>），所以 <see cref="GapQueue"/> 直接就能吃。
-/// 但日志与那两条跑道有一处**本质差别**，读数里必须带着它：
 /// </para>
 /// <para>
-/// <b>日志里没有窗头的库存快照</b>。`use` 行只在施放那一刻给出该动作自己的充能池读数，
-/// 没有逐帧的 gauge / status 行；所以窗头到手量（以及由它算出的 headroom / capacityLowerBound /
-/// increments）在日志上**观测不到**，数值列不参与判断。能精确算的是四列：窗内/窗外施放数，
-/// 以及每一发被消费前的层数 <c>c</c>（`chgBefore`，与 episode/replay 两条跑道同侧同义）——
-/// 后两列按发数出"这一段有几发可判、其中几发可无损攒"。有可判的施放时账本行标
-/// <see cref="InventoryRowKind.Partial"/>（窗头仍未知，但不再把整行当不可判）；一发可判的都没有时
-/// 才退回 <see cref="InventoryRowKind.Unobserved"/>。
-/// <b>绝不拿 <c>chg + 1</c> 倒推 <c>c</c></b>：那是第二套算术，同帧两发时会算错。
+/// 本质差别是日志里没有窗头的库存快照：`use` 行只在施放那一刻给出该动作自己的充能池读数，所以 arrived / headroom /
+/// capacityLowerBound / increments 在日志上观测不到，数值列不参与判断。能精确算的是四列：窗内/窗外施放数，以及每一发
+/// 被消费前的层数 <c>c</c>（`chgBefore`，与另两条跑道同侧同义）；有可判施放时行标 <see cref="InventoryRowKind.Partial"/>，
+/// 一发都没有才退回 <see cref="InventoryRowKind.Unobserved"/>。<b>绝不拿 <c>chg + 1</c> 倒推 <c>c</c></b>：那是第二套算术。
 /// </para>
 /// </summary>
 /// <param name="Log">解析结果（统计与分段）。</param>
-/// <param name="SessionIndex">实际分析的是第几段（默认最后一段：最近一场）。</param>
 /// <param name="Ledger">账本（窗口由 <see cref="WindowInventoryWindows.Derive"/> 推，与另两条跑道同一份算法）。</param>
 /// <param name="ChargeCaps">每个充能资源在日志里观测到的上限与发数。</param>
-/// <param name="ChargeReadings">能当 <c>c</c> 用的行数（`chgBefore` 有数值、且动作属于充能资源）。</param>
-/// <param name="Warnings">数据问题（上限不一致、资源表与日志不一致等），按发现顺序。</param>
 internal sealed record LogInventoryReading(
     WorldUseLogDocument Log,
     int SessionIndex,
@@ -56,15 +42,10 @@ internal sealed record LogInventoryReading(
 
 /// <summary>
 /// `analyze inventory|gaps --from-log` 的探针：把 <see cref="WorldUseLog"/> 的解析结果转成账本。
-///
 /// <para>
-/// <b>窗口不重算</b>：直接调 <see cref="WindowInventoryWindows.Derive"/>——真机日志、重放、episode
-/// 三条跑道必须用同一份"团辅施放并集连通分量"的口径，各写一份就再也对不上账了。
-/// </para>
-/// <para>
-/// <b>只取最后一段</b>：日志按小时追加，同一文件里可能叠着好几场战斗（每场的 <c>t</c> 都从头起算）。
-/// 把几场混在一起会把不同场次同一毫秒的团辅并成一个窗。要看别的段时用 <c>session</c> 参数，
-/// 但命令层没有开这个开关——日志的默认语义是"读最近一场"。
+/// 窗口不重算：直接调 <see cref="WindowInventoryWindows.Derive"/>——真机日志、重放、episode 三条跑道必须用同一份
+/// 「团辅施放并集连通分量」的口径，各写一份就再也对不上账了。只取最后一段：日志按小时追加，同一文件里可能叠着好几场
+/// 战斗（每场的 <c>t</c> 都从头起算），混在一起会把不同场次同一毫秒的团辅并成一个窗。
 /// </para>
 /// </summary>
 internal static class LogInventoryProbe
@@ -130,14 +111,12 @@ internal static class LogInventoryProbe
                 var usedInside = WindowInventoryLedger.CountCasts(
                     casts, resource.ConsumerGameIds, span.StartMs, span.EndMs);
 
-                // 窗头快照缺失只让"缺口"那几列未知；窗间那几发只要带 chgBefore 就逐发可判。
-                // 这两个数（可判几发、可攒几发）是日志能精确给的第三、第四列，不能因为 headroom 未知就一起置空。
+                // 窗头快照缺失只让「缺口」那几列未知；窗间那几发只要带 chgBefore 就逐发可判（第三、第四列不能因 headroom 未知而置空）。
                 var logCharges = TallyOutside(
                     records, from, to, resource, cap, previousEndMs, span.StartMs);
                 if (inconsistent)
                 {
-                    // 上限自相矛盾时判据用的 cap 不可信：可判的发数照给，但攒层 / 搬移两列不判，
-                    // 档位也不升到 partial（宁可少报，不拿一个可能错的上限去说"这一发省得下"）。
+                    // 上限自相矛盾时判据用的 cap 不可信：可判的发数照给，但攒层 / 搬移两列不判，档位也不升到 partial。
                     logCharges = new LogChargeTally(logCharges.JudgeableOutside, 0, 0, null);
                 }
 
@@ -173,12 +152,9 @@ internal static class LogInventoryProbe
         return new LogInventoryReading(log, index, ledger, caps, chargeReadings, warnings);
     }
 
-    // 窗间那一段（[上一窗结束, 窗头)）的逐发充能账。判据不是这里写的：
-    // `InventoryChargeZone.IsBankable` / `IsPhaseShiftable` 是三条跑道共用的唯一出处，
-    // 这里只负责把日志的 `chgBefore` 当成 c、把窗头距离算出来喂进去。
-    //
-    // 与 `spentOutside` 分开统计：那个数含不可判的施放（日志能精确给"打了几发"），
-    // 这两个数只回答"其中几发能判、几发可攒"，两者不能互相冒充。
+    // 窗间那一段（[上一窗结束, 窗头)）的逐发充能账。判据不在这里：`InventoryChargeZone.IsBankable` / `IsPhaseShiftable`
+    // 是三条跑道共用的唯一出处，这里只把日志的 `chgBefore` 当成 c、把窗头距离算出来喂进去。与 `spentOutside` 分开统计：
+    // 那个数含不可判的施放，这两个数只回答「其中几发能判、几发可攒」，两者不能互相冒充。
     private static LogChargeTally TallyOutside(
         IReadOnlyList<WorldUseRecord> records,
         int from,
@@ -228,8 +204,7 @@ internal static class LogInventoryProbe
         return new LogChargeTally(judgeable, bankable, phaseShift, minDistanceMs);
     }
 
-    // 每个充能资源：这一段里它被打了几发、`chg` 的后半观测到过哪几个值。
-    // 上限不一致是数据问题：报出来、把 cap 置 null，不静默取最大值。
+    // 每个充能资源：这一段里它被打了几发、`chg` 的后半观测到过哪几个值。上限不一致是数据问题：报出来、把 cap 置 null。
     private static List<LogChargeCap> BuildChargeCaps(
         IReadOnlyList<WorldUseRecord> records,
         int from,
@@ -307,11 +282,9 @@ internal static class LogInventoryProbe
         return false;
     }
 
-    // 逐发样本：每条 `chgBefore` 有数值的 ok 行，在它的时刻记下"该动作池在消费之前"的层数。
-    // 同毫秒多发的合成一帧（位掩码取并集），否则 `ReadingAt` 只会看到同一毫秒里的最后一帧。
-    //
-    // 未知槽位里存的是上一次观测值，只为让结构体有位可放；**是否可读由 KnownMask 决定**，
-    // `ReadingAt` 不会把没在这一拍观测到的槽位当成读数（这就是"缺失标未知、不回退 chg+1"的落点）。
+    // 逐发样本：每条 `chgBefore` 有数值的 ok 行，在它的时刻记下「该动作池在消费之前」的层数。同毫秒多发合成一帧（位掩码取并集），
+    // 否则 `ReadingAt` 只会看到同一毫秒里的最后一帧。未知槽位里存的是上一次观测值，只为让结构体有位可放；**是否可读由 KnownMask
+    // 决定**，`ReadingAt` 不会把没在这一拍观测到的槽位当成读数（这就是「缺失标未知、不回退 chg+1」的落点）。
     private static (List<InventorySample> Samples, int Readings) BuildSamples(
         IReadOnlyList<WorldUseRecord> records,
         int from,

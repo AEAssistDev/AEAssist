@@ -20,10 +20,6 @@ public static class Top20Audit
     /// <summary>身份命中率下限；低于它的缓存不认作同一场战斗。</summary>
     public const double MinimumIdentityHitRate = 0.99d;
 
-    /// <summary>清单输出里 EnvironmentSpec 尚缺的维度。</summary>
-    public const string EnvironmentMissing =
-        "target-lifecycles,target-geometry,party-buff-windows,potion-conditions,prepull-state,player-control-state";
-
     /// <summary>跑一次审计。语料或序列文件缺失是用法/语料错误（调用方退出码 2），行级问题记进清单。</summary>
     public static Top20AuditResult Run(Top20AuditRequest request)
     {
@@ -651,8 +647,7 @@ public static class Top20Audit
         gates.Add(new Top20Gate("encounter-identity", false, Top20GateStatus.Untested,
             "raw v2 cache carries no encounter/zone id; identity is file-declared only (see declaration-source)"));
 
-        // 这一道门不写死"永远 UNTESTED"：它逐行算实际还缺哪些维度。
-        // 只有当所有行都补齐时才可能翻成 PASS——那时才配说 EnvironmentSpec 完整。
+        // 逐行算实际还缺哪些维度；只有所有行都补齐才可能翻成 PASS。
         var missingByDimension = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var row in rows)
         {

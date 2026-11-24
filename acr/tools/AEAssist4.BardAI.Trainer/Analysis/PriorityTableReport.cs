@@ -8,10 +8,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <param name="Readings">配对读数（候选 = 表策略，对手 = 贪心）。</param>
 /// <param name="Match">复用 <see cref="SelfPlayJudge"/> 的 G1–G3 判决（G4 由整份 hard set 单独判）。</param>
 /// <param name="DamageGate">
-/// G2 在这份报告里的口径：表策略与贪心的决策逐位相同时（<see cref="SearchEval.DecisionChanges"/> 为 0），
-/// G2 记 **skip**——"同一串决策打出的实际伤害当然完全相同"，拿它去判负零信息。
-/// 决策真的有分歧时才要求 `median ΔDamage &gt; 0` 且与 Δ期望伤害同号。
-/// <see cref="SelfPlayJudge"/> 的共享语义不动（自对弈的记录依赖它），解释只发生在这里。
+/// G2 在本报告里的口径：决策逐位相同时记 skip（同一串决策打出的伤害必然相同，判负零信息），
+/// 真有分歧时才要求 `median ΔDamage &gt; 0` 且与 Δ期望伤害同号。
 /// </param>
 internal sealed record PriorityTableSetReading(
     string Set,
@@ -40,16 +38,12 @@ internal sealed record PriorityTableHardSetReading(
 
 /// <summary>
 /// 一次 `search table` 的完整读数：学习过程、学出的表、三轴 20 副本、G4、耗时与结论。
-///
-/// <para>
 /// 结论只有两种，且必须由四道门与"无显著为负"共同推出——报告不允许先写结论再挑读数。
-/// </para>
 /// </summary>
 /// <param name="Options">本次参数（复现口径）。</param>
 /// <param name="TablePath">表实际落盘路径。</param>
 /// <param name="TableHash">表 JSON 的 SHA-256（同一张表两次跑必须相同）。</param>
-/// <param name="Search">学习过程读数。</param>
-/// <param name="LearningStats">学习期三条 dev 上的注入命中账（`Accepted`/`NoBucket`/`NoCandidate`）。</param>
+/// <param name="Search">学习过程读数（含学习期的注入命中账）。</param>
 /// <param name="Sets">三轴读数。</param>
 /// <param name="HardSet">G4 读数；没有 hard set 时为 null（skipped）。</param>
 /// <param name="Elapsed">总耗时（学习 + 验收 + 落盘）。</param>
@@ -60,7 +54,6 @@ internal sealed record PriorityTableReport(
     string TablePath,
     string TableHash,
     PriorityTableSearchOutcome Search,
-    PriorityReplayStats LearningStats,
     IReadOnlyList<PriorityTableSetReading> Sets,
     PriorityTableHardSetReading? HardSet,
     TimeSpan Elapsed,

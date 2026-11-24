@@ -11,12 +11,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 // 时间轴进内核在真实帧上的端到端证据。
 //
-// 为什么这里不拿 trace 的差异当判据：`BardEpisodeRunner` 会把同一份 `FightSchedule` 同时交给
-// 世界（`_world.SetSchedule`）与策略（`_policy.Timeline`）。世界自己就会拦住落在窗口里的动作，
-// 所以"策略知不知道"在成功提交的 trace 上几乎看不出来——两臂都只能等窗口过去。
-//
-// 能观察到的差异在状态这一侧：同一份 schedule、同一个世界，只有 `FeedTimeline` 不同，
-// 规划起点里就多出（或少掉）那几条 `PlanTimelineEvent`。这就是"两侧差异只能来自时间轴"的可测形式。
+// 判据不能取 trace：`BardEpisodeRunner` 把同一份 `FightSchedule` 同时交给世界与策略，世界自己会拦住
+// 落在窗口里的动作，所以两臂的成功提交几乎相同。可观察的差异在状态侧：同一份 schedule、同一个世界，
+// 只有 `FeedTimeline` 不同，规划起点里就多出（或少掉）那几条 `PlanTimelineEvent`。
 public sealed class BardTimelineFrameTests
 {
     static BardTimelineFrameTests() => TrainingWorld.Configure(allowResearch: true);
@@ -54,8 +51,7 @@ public sealed class BardTimelineFrameTests
         var fed = Run(feedTimeline: true);
         var blind = Run(feedTimeline: false);
 
-        // 世界那边两臂完全相同：同一份 schedule、同一段强制空闲。先钉住这一条，
-        // 后面状态上的差异才谈得上"只能来自时间轴"。
+        // 世界那边两臂完全相同：同一份 schedule、同一段强制空闲。先钉住这一条，状态差异才只能来自时间轴。
         Assert.Equal(blind.Result.ForcedIdleMs, fed.Result.ForcedIdleMs);
         Assert.Equal(blind.Result.Trace.Count, fed.Result.Trace.Count);
 
@@ -74,9 +70,8 @@ public sealed class BardTimelineFrameTests
     {
         var fed = Run(feedTimeline: true);
 
-        // 推演结束在 6 秒左右，时间轴的 t=0 就是战斗开始，两者在这条夹具里同相位。
-        // 这条断言钉的是"投影用的是哪条时钟"：窗口的 AtMs 必须与运行时长同一量级，
-        // 而不是被 `state.NowMs` 又加了一遍偏移（那会让它落到 40 秒开外）。
+        // 推演结束在 6 秒左右，时间轴的 t=0 就是战斗开始。这条钉的是投影用哪条时钟：窗口的 AtMs 必须与
+        // 运行时长同一量级，而不是被 `state.NowMs` 又加一遍偏移（那会落到 40 秒开外）。
         Assert.InRange(fed.View.NowMs, 5_000, 7_000);
         var window = fed.View.Events.Single(e => e.Kind == PlanTimelineEventKind.UntargetableWindow);
         Assert.InRange(window.AtMs, 19_000, 21_000);
@@ -94,4 +89,3 @@ public sealed class BardTimelineFrameTests
         Assert.False(end.Stamp.IsReliable, "an estimated fight end must never deny an action");
     }
 }
-

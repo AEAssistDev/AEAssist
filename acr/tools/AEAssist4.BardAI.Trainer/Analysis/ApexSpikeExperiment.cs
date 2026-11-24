@@ -14,20 +14,9 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <summary>
 /// 三槽穷举：在 apex/blast 决策点上把**连续三格 GCD** 的全部合法组合各重放一遍，
 /// 读 <c>[0, prefixMs)</c> 的前缀威力，回答「这一对 GCD 是不是已经放在最赚的位置」。
-///
-/// <para>
-/// 与 `analyze deviation` 的区别是后悔值口径：那边只换**一格**，量的是单步贪心；
-/// 这里换的是**一串**，后两格退回默认策略，量的是「这一步之后的两拍怎么排」。
-/// 单点替代做不出排序反转（模型序第一的爆破箭实得 0、第三名填充实得 +110），
-/// 因为反转的收益落在第二、三拍上，只在多格一起换的时候才进读数。
-/// </para>
-/// <para>
-/// 候选域**不另建、不缩窄**：每一格的候选就是生产候选管道当时给出的那一个域
-/// （<see cref="GreedyCandidates"/> 展开 → 合法性 → 门 → 覆盖率放大），由
-/// <see cref="SequencePolicy"/> 在重放中现场捕获。搜索重放只把世界推进到
-/// <c>prefixMs + AdvanceSlackMs</c>，但每个点的赢家都用整场重放复核，
+/// 候选域**不另建、不缩窄**：每一格的候选就是生产候选管道当时给出的域，由 <see cref="SequencePolicy"/> 在重放中现场捕获。
+/// 搜索重放只把世界推进到 <c>prefixMs + AdvanceSlackMs</c>，但每个点的赢家都用整场重放复核，
 /// 且每集基线本身先做一次「截断 == 整场」的逐位对照——这是缩短推进的前提，不是省掉的步骤。
-/// </para>
 /// </summary>
 internal sealed class ApexSpikeExperiment
 {
@@ -50,13 +39,11 @@ internal sealed class ApexSpikeExperiment
     private int _repeatChecks;
     private int _repeatIdentical;
 
-    /// <summary>构造。</summary>
     public ApexSpikeExperiment(ApexSpikeOptions options)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
-    /// <summary>跑完整套穷举并返回报告。</summary>
     public ApexSpikeReport Run()
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(_options.Horizon, 2);
@@ -96,7 +83,6 @@ internal sealed class ApexSpikeExperiment
         return Build(baselines, rows, points, watch.Elapsed.TotalSeconds);
     }
 
-    // 去掉重复集名并保持命令行顺序。
     private IEnumerable<string> DistinctSets()
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -543,7 +529,6 @@ internal sealed class ApexSpikeExperiment
         return results;
     }
 
-    // 点的键：集名 + 施放序号。
     private static string PointKey(string set, int cast) =>
         string.Create(CultureInfo.InvariantCulture, $"{set}#{cast}");
 
@@ -576,7 +561,6 @@ internal sealed class ApexSpikeExperiment
         return true;
     }
 
-    // 一格的报告行。
     private static ApexStepRow StepRow(SetPlan plan, int laneIndex, long atMs, in GreedyCandidate candidate) => new()
     {
         LaneIndex = laneIndex,
@@ -601,7 +585,6 @@ internal sealed class ApexSpikeExperiment
         return true;
     }
 
-    // 是否 apex/blast。
     private static bool IsApexOrBlast(BardAction? action) =>
         action is BardAction.ApexArrow or BardAction.BlastArrow;
 
@@ -648,7 +631,6 @@ internal sealed class ApexSpikeExperiment
     // 截断推进的上限：前缀 + 余量。前缀为 0（整场口径）时不截断。
     private long? AdvanceLimit() => _options.PrefixMs > 0 ? _options.PrefixMs + _options.AdvanceSlackMs : null;
 
-    // 汇总成报告。
     private ApexSpikeReport Build(
         List<ApexBaselineRow> baselines,
         List<ApexPointRow> rows,
@@ -781,10 +763,8 @@ internal sealed class ApexSpikeExperiment
     // 目录动作名转 kebab-case（与 `analyze deviation` 的报告口径一致）。
     private static string ActionToken(BardAction action) => DeviationExperiment.ActionToken(action);
 
-    // 目标形状的可读标识。
     private static string TargetToken(in PlanAction action) => DeviationExperiment.TargetToken(action);
 
-    // 决策哈希的固定十六进制写法。
     private static string FormatHash(ulong hash) => string.Create(CultureInfo.InvariantCulture, $"0x{hash:X16}");
 
     // 等价命令行，写进报告供复现。
@@ -803,7 +783,6 @@ internal sealed class ApexSpikeExperiment
         return builder.ToString();
     }
 
-    // 点的种类。
     private enum PointKind
     {
         /// <summary>基线在这一格打了 apex 或 blast。</summary>
@@ -816,25 +795,19 @@ internal sealed class ApexSpikeExperiment
     // 一集的运行上下文。
     private sealed class SetPlan
     {
-        /// <summary>集名。</summary>
         public required string Set { get; init; }
 
         /// <summary>参考序列（第一条）。</summary>
         public required FflogsReferenceSequence Parse { get; init; }
 
-        /// <summary>尺子。</summary>
         public required ScenarioLandscape Scale { get; init; }
 
-        /// <summary>尺子的溯源信息。</summary>
         public required LandscapeResolution Landscape { get; init; }
 
-        /// <summary>基线读数。</summary>
         public required ApexBaselineRow Baseline { get; init; }
 
-        /// <summary>基线前缀威力。</summary>
         public required double BaselinePrefix { get; init; }
 
-        /// <summary>基线轨迹上的全部决策点。</summary>
         public required IReadOnlyList<DecisionRecord> Records { get; init; }
 
         /// <summary>基线轨迹上的 GCD 施放（已把逐帧记录折叠成施放级），按施放序号索引。</summary>
@@ -863,7 +836,6 @@ internal sealed class ApexSpikeExperiment
         bool[] Missed,
         string? Error)
     {
-        /// <summary>构造一条失败读数。</summary>
         public static Probe Failed(string error) =>
             new(double.NaN, double.NaN, 0UL, null, [], [], [], [], error);
     }

@@ -4,20 +4,10 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 库存账的资源表（只有静态事实与"谁在花它"的白名单，没有任何复唱模型）。
-///
+/// 库存账的资源表：只有静态事实与「谁在花它」的白名单，没有任何复唱模型。
 /// <para>
-/// <b>为什么表里没有单层复唱</b>：上一版用 <c>min(Cap, CarriedOver + floor(elapsed / PerMs))</c>
-/// 推"可达上界"，被实测打穿——<c>free</c> 第一窗后窗间 99.2 秒，模型说最多再攒 6 份，
-/// 实际打出去 15 发；<c>lindwurm</c> 整场 49 发 / 390 秒，模型上限 29。根因是
-/// <c>BardGaugeModel.GrantRepertoire</c> 在军神歌里给诗心时会
-/// <c>_pendingRecastMs += BalladRecastReductionMs * stacks</c>，把碎心箭那一组复唱往前推，
-/// 世界的复唱速率随歌与 proc 变。静态事实表推不出这个速率，硬推就得到
-/// <c>spentOutside(15) &gt; carried + gained(6)</c> 这种自相矛盾的行。
-/// </para>
-/// <para>
-/// 现在窗间涨了多少由 <see cref="WindowInventoryLedger"/> 直接数逐帧采样里的正向增量，
-/// 表只负责：这一行读哪个槽位、上限多少、消耗白名单是谁、这一行能不能被咎责。
+/// 表里没有单层复唱：世界复唱速率随歌与 proc 变（<c>BardGaugeModel.GrantRepertoire</c> 会把碎心箭那一组复唱往前推），
+/// 静态事实推不出来，硬推会让账目自相矛盾。窗间涨了多少由 <see cref="WindowInventoryLedger"/> 直接数逐帧正向增量。
 /// </para>
 /// </summary>
 internal static class InventoryResourceTable
@@ -40,7 +30,7 @@ internal static class InventoryResourceTable
 
         return
         [
-            // 碎心箭：3 层充能。单层复唱不写进表（见类型注释）。
+            // 碎心箭：多层充能；单层复唱不写进表（见类型注释）。
             new InventoryResource(
                 "heartbreak-shot",
                 InventorySlot.HeartbreakShot,
@@ -67,9 +57,8 @@ internal static class InventoryResourceTable
                 "count",
                 [sidewinder.CanonicalId]),
 
-            // 诗心：上限随歌变（放浪神 3 / 军神 4 / 贤者 0），真实上限由快照给；
-            // 这里声明的只是缺省值。**消费者只有绝峰箭**：`Facts` 里 pitch-perfect 一发清 4 层，
-            // 而 Apex（16496）只扣 soul-voice、不消耗诗心——把它当消费者会让"诗心被花掉"多出一份。
+            // 诗心：上限随歌变（放浪神 3 / 军神 4 / 贤者 0），真实上限由快照给，这里只是缺省值。
+            // 消费者只有绝峰箭：`Facts` 里 pitch-perfect 一发清 4 层，Apex（16496）只扣 soul-voice、不消耗诗心。
             // 单位因此分开写：层数读量谱，消耗数发数。
             new InventoryResource(
                 "pitch-perfect",

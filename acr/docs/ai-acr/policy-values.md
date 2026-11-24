@@ -98,5 +98,5 @@
 
 ## 不在策略面里的数
 
-- 收益算术的常数（`FillerGcdPotency` = 填充 GCD 的面板威力 = `burst-shot` 的 `220f`（`Generated/Facts.g.cs:99`，由 `Valuation/BardSongValue.cs:34` 从动作表读，不手写）、`RefreshDeadlineMs = 3000`（`Bard/BardDotRefreshGate.cs:29`））与用户设置项（`burst` / `dot` / `opener` / `iron_jaws_safety`）不进排班，见 [tuning.md](tuning.md)。P4 删掉的是旧的 `RefreshSavedGcdCredit` 那套「提前续期省一发 GCD」的折扣项，`FillerGcdPotency` 仍被 `RefreshSlotGain` 的机会成本项使用。
+- 收益算术的常数（`FillerGcdPotency` = 填充 GCD 的面板威力 = `burst-shot` 的 `220f`（`Generated/Facts.g.cs:99`，由 `Valuation/BardSongValue.cs:21` 从动作表读，不手写）、`RefreshDeadlineMs = 3000`（`Bard/BardDotRefreshGate.cs:12`））与用户设置项（`burst` / `dot` / `opener` / `iron_jaws_safety`）不进排班，见 [tuning.md](tuning.md)。P4 删掉的是旧的 `RefreshSavedGcdCredit` 那套「提前续期省一发 GCD」的折扣项，`FillerGcdPotency` 仍被 `RefreshSlotGain` 的机会成本项使用。
 - 药水时点不由排班决定：仍由 `BardPotionRule` 的起手期望判。

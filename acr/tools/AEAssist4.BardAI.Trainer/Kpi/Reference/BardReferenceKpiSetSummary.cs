@@ -2,8 +2,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 汇总 JSON 里的一个参考集：跑了多少条、出报告多少条、缺多少条、逐条跳过原因、逐指标统计。
-/// 指标顺序 = 契约顺序（取自第一条 measured 报告）；集内一条都没测出来时是空数组——
-/// 那种集退出码是 2，不是"0 条也算通过"。
+/// 指标顺序 = 契约顺序（取自第一条 measured 报告）；集内一条都没测出来时是空数组——那种集退出码是 2。
 /// </summary>
 internal sealed class BardReferenceKpiSetSummary
 {
@@ -20,8 +19,7 @@ internal sealed class BardReferenceKpiSetSummary
     public required int Measured { get; init; }
 
     /// <summary>
-    /// 没出报告的条数 = <see cref="Parses"/> − <see cref="Measured"/>：含 `--limit` 没跑的，
-    /// 这样 `--require-full --limit=1` 不会假绿（`<see cref="Skipped"/>` 只列跑过且跳过的）。
+    /// 没出报告的条数 = <see cref="Parses"/> − <see cref="Measured"/>：含 `--limit` 没跑的，这样 `--require-full --limit=1` 不会假绿（<see cref="Skipped"/> 只列跑过且跳过的）。
     /// </summary>
     public required int Missing { get; init; }
 
@@ -31,10 +29,7 @@ internal sealed class BardReferenceKpiSetSummary
     /// <summary>逐指标统计（顺序 = 契约顺序）。</summary>
     public IReadOnlyList<BardReferenceKpiMetricSummary> Metrics { get; init; } = [];
 
-    /// <summary>
-    /// 逐指标 × 逐动作统计（顺序 = 指标顺序、动作键 ordinal）。指标级读数会被"本场不该按的技能"占住，
-    /// 所以比相对门槛时要能落到动作这一层。
-    /// </summary>
+    /// <summary>逐指标 × 逐动作统计（顺序 = 指标顺序、动作键 ordinal）。指标级读数会被"本场不该按的技能"占住，所以比相对门槛时要能落到动作这一层。</summary>
     public IReadOnlyList<BardReferenceKpiActionSummary> PerAction { get; init; } = [];
 
     /// <summary>用一个集里所有 measured 的报告算这一节；每条 <paramref name="reports"/> 都已算完。</summary>

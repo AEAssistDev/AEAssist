@@ -1,4 +1,3 @@
-﻿using System;
 using AEAssist.ACR.BardAI.Bard;
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
@@ -7,16 +6,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 截断判据：只需要「两条轨迹的同一个截断点」，
-/// <c>state(T) ≡ state(0)</c> 是充分条件而不是必要条件。这里直接验证「截断偏差相消」：
-/// 投资类与兑现类两条对照轨迹从同一 <c>state(0)</c> 出发，在 T 与 2T 处各自截断，
-/// <c>Score</c> 之差逐位相同。
-///
-/// <para>
-/// 不要求资源回到起点、不依赖配额层；负对照（在 T 之前截断）必须给出不同的差值，
-/// 否则门是平凡的假绿。推进用 <c>PlanAction.Wait</c> 动作步走完整 slice，
-/// 绕开推进步落点匹配的脆弱性（<c>PlanIndependentReplay</c> :84-94）。
-/// </para>
+/// 截断判据：只需要「两条轨迹的同一个截断点」，<c>state(T) ≡ state(0)</c> 是充分条件而不是必要条件。
+/// 投资类与兑现类两条对照轨迹从同一 <c>state(0)</c> 出发，在 T 与 2T 处各自截断，<c>Score</c> 之差逐位相同；
+/// 不要求资源回到起点、不依赖配额层，负对照（在 T 之前截断）必须给出不同的差值，否则门是平凡假绿。
+/// 推进用 <c>PlanAction.Wait</c> 走完整 slice，绕开推进步落点匹配的脆弱性（<c>PlanIndependentReplay</c> :84-94）。
 /// </summary>
 public sealed class SameCaliberCutoffTests(ITestOutputHelper output)
 {
@@ -31,7 +24,7 @@ public sealed class SameCaliberCutoffTests(ITestOutputHelper output)
 
     /// <summary>
     /// 门本身：两条对照轨迹在 T 与 2T 处各自截断，Score 之差逐位相同（截断偏差相消）。
-    /// 另断言两侧「同样裁 / 不裁」（F3），否则差值相同也可能来自同一个口径错误。
+    /// 另断言两侧「同样裁 / 不裁」，否则差值相同也可能来自同一个口径错误。
     /// </summary>
     [Fact]
     public void TheSameCaliberCutoffKeepsTheTrajectoryGapAtTAndTwoT()
@@ -65,7 +58,7 @@ public sealed class SameCaliberCutoffTests(ITestOutputHelper output)
         Assert.Equal(Bits(afterExpiry), Bits(atT));
     }
 
-    /// <summary>F6：同一口径下的差值可复现，三次逐位相同。</summary>
+    /// <summary>同一口径下的差值可复现，三次逐位相同。</summary>
     [Fact]
     public void TheSameCaliberGapIsDeterministicAcrossThreeRuns()
     {

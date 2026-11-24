@@ -8,12 +8,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 把一次 `search table` 的读数渲染成 markdown（顺序就是验收顺序：先判、再学习过程、再表、再三轴、再 G4、最后局限）。
-///
-/// <para>
-/// 报告要把"没兑现"的原因读出来而不是含糊过去：没有接受项时给出被拒原因分布与"离门槛多近"，
-/// 有接受项但 20 副本判负时点名是哪一集哪一道门。读者不必重跑就能判断该继续学表还是该转向别的假设。
+/// 报告要把"没兑现"的原因读出来：没有接受项时给被拒原因分布与"离门槛多近"，有接受项但 20 副本判负时点名是哪一集哪一道门；
 /// 顶部固定写清"这是第几次运行、判据是哪一版"，免得两次不同判据的报告被当成同一件事。
-/// </para>
 /// </summary>
 internal static class PriorityTableMarkdown
 {
@@ -165,7 +161,7 @@ internal static class PriorityTableMarkdown
         text.Append('\n');
 
         text.Append("### 学习期注入账\n\n");
-        var stats = report.LearningStats;
+        var stats = search.LearningStats;
         text.Append("最后一轮记录时，表策略两条车道被问到的次数与实际用法（说明这张表真的进了决策路径，不是没人读的文件）。\n\n");
         text.Append("| 车道 | 命中表 | 扣住 | 桶缺失→退路 | 候选不在表→退路 | 共问 |\n");
         text.Append("|---|---:|---:|---:|---:|---:|\n");

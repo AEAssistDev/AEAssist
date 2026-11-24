@@ -7,21 +7,15 @@ using AEAssist4.BardAI.Trainer.Scenario;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// 联赛快照的**读写**：一个只增不改的目录，文件名就是装配指纹。
+/// 联赛快照的读写：一个只增不改的目录，文件名就是装配指纹。
 ///
-/// <para>
-/// 三条纪律：<br/>
-/// ① 按指纹去重——同一指纹重复追加是幂等的，内容不同则报错（同一指纹必须描述同一个装配，
-///    否则联赛里会出现两个"同一个自己"）；<br/>
-/// ② 不读时钟——`generatedOn` 来自命令行，同一批数据跑两次写出的字节相同；<br/>
-/// ③ 坏文件报错不吞——联赛是判据的输入，跳过一份坏文件等于悄悄换掉对手集合。
-/// </para>
+/// 三条纪律：按指纹去重（同一指纹重复追加是幂等的，内容不同则报错，否则联赛里会出现两个「同一个自己」）；
+/// 不读时钟（`generatedOn` 来自命令行，同一批数据跑两次写出的字节相同）；
+/// 坏文件报错不吞（联赛是判据的输入，跳过一份坏文件等于悄悄换掉对手集合）。
 /// </summary>
 internal static class LeagueStore
 {
-    /// <summary>把一个快照写进联赛目录，返回写到的绝对路径；已存在且内容相同则不重写。</summary>
-    /// <param name="directory">联赛目录（相对路径按仓库根解析）。</param>
-    /// <param name="snapshot">要写的快照。</param>
+    /// <summary>把一个快照写进联赛目录（目录按仓库根解析），返回写到的绝对路径；已存在且内容相同则不重写。</summary>
     public static string Append(string directory, LeagueSnapshot snapshot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
@@ -51,7 +45,6 @@ internal static class LeagueStore
     }
 
     /// <summary>读一个联赛目录的全部快照（按指纹排序）；目录不存在时返回空表。</summary>
-    /// <param name="directory">联赛目录（相对路径按仓库根解析）。</param>
     public static IReadOnlyList<LeagueSnapshot> LoadAll(string directory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
@@ -70,7 +63,6 @@ internal static class LeagueStore
     }
 
     /// <summary>快照文件名：`&lt;指纹&gt;.json`。</summary>
-    /// <param name="fingerprint">装配指纹。</param>
     public static string FileNameFor(string fingerprint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fingerprint);
@@ -78,7 +70,6 @@ internal static class LeagueStore
     }
 
     /// <summary>序列化一份快照（缩进、`\n` 行尾、末尾一个换行）。</summary>
-    /// <param name="snapshot">快照。</param>
     public static string Serialize(LeagueSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -138,8 +129,6 @@ internal static class LeagueStore
     }
 
     /// <summary>解析一份快照文本。</summary>
-    /// <param name="json">JSON 文本。</param>
-    /// <param name="origin">出错信息里的来源名。</param>
     public static LeagueSnapshot Parse(string json, string origin)
     {
         ArgumentNullException.ThrowIfNull(json);

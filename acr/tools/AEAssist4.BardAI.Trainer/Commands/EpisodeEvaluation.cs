@@ -7,8 +7,7 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// episode 评估的唯一装配点：一份权重 × 一组场景 → 聚合目标与逐场结果。`baseline` / `eval` /
-/// `trace` / `train` 都从这里进，所以「同一个跑批里在 AI 与手写规则表之间切」只有一份实现。
-/// 入口是 `EvaluateAll`（整族）与 `Evaluate`（单场）；`RunOnce` 才是真正建 runner 的那一步。
+/// `trace` / `run` 都从这里进，所以「同一个跑批里在 AI 与手写规则表之间切」只有一份实现。
 /// </summary>
 internal static class EpisodeEvaluation
 {
@@ -18,7 +17,6 @@ internal static class EpisodeEvaluation
         EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios,
         Scenario.PolicyAssembly? assembly = null)
     {
-        // 没有实验臂（`--plans` / `--gcd-arbitration`）：这里的装配只剩单通道。
         var policy = BardPolicy.Create(episode.ToPolicyOptions(assembly));
         var results = new EpisodeResult[scenarios.Count];
         for (var index = 0; index < scenarios.Count; index++)
@@ -30,17 +28,14 @@ internal static class EpisodeEvaluation
     internal static EpisodeResult Evaluate(EpisodeOptions episode, EpisodeScenario scenario,
         Action<BardPolicy>? configure = null, Scenario.PolicyAssembly? assembly = null)
     {
-        // 没有实验臂（`--plans` / `--gcd-arbitration`）：这里的装配只剩单通道。
         var policy = BardPolicy.Create(episode.ToPolicyOptions(assembly));
         configure?.Invoke(policy);
         return RunOnce(policy, episode, scenario);
     }
 
     /// <summary>
-    /// 一组互相独立的场景并行跑。每场一份新 `BardPolicy`：策略跨场没有需要保留的状态（同一份观测口径），
-    /// 「每场新 policy」与「整族共用一个 policy」逐场对数读数逐位相同
-    /// （selection 5 场全部相同），所以两种装配等价。
-    /// 候选并行区之外才用它；候选并行区内部不要用——再嵌一层只会把线程池撑爆。
+    /// 一组互相独立的场景并行跑，每场一份新 `BardPolicy`（策略跨场没有需要保留的状态）。
+    /// 候选并行区之外才用它；内部再嵌一层只会把线程池撑爆。
     /// </summary>
     internal static EpisodeResult[] EvaluateIndependent(
         EpisodeOptions episode, IReadOnlyList<EpisodeScenario> scenarios, int workers,
@@ -64,11 +59,8 @@ internal static class EpisodeEvaluation
         return results;
     }
 
-    // 一篇 episode 的执行入口：同一个跑批里可以在 AI 与手写规则表之间切。
-    // 两条路径共用 `BardEpisodeRunner` 的调度/世界/记账，只有 rotation 不同——这是"AI vs 手写"可比的前提。
-    // 扰动的 GCD 余量在这里（建世界之前）落地；DoT 相位 / 队友窗 / 目标寿命由 `Run` 按同一个纯函数补齐。
-    // 不开扰动时 `perturbation` 是 null，构造函数收到的 null 与没有这个参数逐位相同；
-    // 场景钉了 GCD 基准（`phase` 族）时场景优先，扰动的余量叠在它上面。
+    // 一篇 episode 的执行入口：AI 与手写规则表共用 `BardEpisodeRunner` 的调度/世界/记账，只有 rotation 不同。
+    // 扰动的 GCD 余量在这里（建世界之前）落地；场景钉了 GCD 基准时场景优先，扰动的余量叠在它上面。
     private static EpisodeResult RunOnce(BardPolicy? policy, EpisodeOptions episode, EpisodeScenario scenario)
     {
         var perturbation = episode.PerturbSeed is { } perturbSeed
@@ -93,4 +85,3 @@ internal static class EpisodeEvaluation
         Console.WriteLine($"  !! {result.ControlViolations} submission(s) violated scenario '{result.Scenario}'");
     }
 }
-

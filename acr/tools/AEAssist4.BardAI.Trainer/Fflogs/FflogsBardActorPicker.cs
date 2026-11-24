@@ -1,30 +1,18 @@
-using System;
-using System.Collections.Generic;
-
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 从 `masterData.actors` 里挑出**这一份报告里那个诗人**。抽成独立类型而不是留在
-/// `FflogsV2Command` 里，是因为它是纯函数、又是唯一一处需要区分站点形状的地方：
-/// 国际服玩家 `subType = "Player"` + 职业 id 在 `gameID`；国服 `type = "Player"` +
-/// 职业名在 `subType`（`Bard` / `Summoner` …）。
-///
-/// <para>
-/// 约定：给 `--actor` 就认它（备用 actor id 是合法输入，哪怕认不出职业）；没给就按职业形状找，
-/// 找到 0 个或 2 个以上一律抛——猜一个会静默分析错人，比报错贵得多。
-/// </para>
+/// 从 `masterData.actors` 里挑出这份报告的那个诗人。纯函数，也是唯一区分站点形状的地方：
+/// 国际服玩家 `subType = "Player"` + 职业 id 在 `gameID`；国服 `type = "Player"` + 职业名在 `subType`。
+/// 给 `--actor` 就认它；没给按职业找，0 个或 ≥2 个一律抛——猜错人会静默分析错人。
 /// </summary>
 public static class FflogsBardActorPicker
 {
-    /// <summary>诗人的职业 id（`gameID`，国际服与合成数据用这个）。</summary>
+    /// <summary>诗人的职业 id（`gameID`）。</summary>
     public const int BardJobId = 23;
 
-    /// <summary>
-    /// 选出诗人 actor id。
-    /// </summary>
-    /// <param name="actors">报告的全部 actor。</param>
-    /// <param name="requested">`--actor` 的取值；null = 自动挑。</param>
-    /// <exception cref="ArgumentException">显式 id 不在报告里，或自动挑出了 0 / 多个候选。</exception>
+    /// <summary>选出诗人 actor id。</summary>
+    /// <param name="requested">`--actor` 的值；null = 自动挑。</param>
+    /// <exception cref="ArgumentException">显式 id 不在报告里，或自动挑出 0 个 / 多个候选。</exception>
     public static int Pick(IReadOnlyList<FflogsActor> actors, int? requested)
     {
         ArgumentNullException.ThrowIfNull(actors);

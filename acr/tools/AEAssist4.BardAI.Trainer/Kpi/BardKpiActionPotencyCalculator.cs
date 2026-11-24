@@ -4,12 +4,9 @@ using AEAssist.ACR.BardAI.Valuation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 执行侧累积（审计面）：把 scene trace 里每一个**成功提交**的动作按
-/// <see cref="BardActionDef.BasePotency"/> 累加，逐动作分列。它回答的是「这一场按了多少有效输出」，
-/// 不是「这一场打了多少伤害」——不含 DoT 跳伤、增伤 / 暴击 / 直击、AoE 溅射，也不含分档加成
-/// （绝峰箭只按基础档 140 计）。世界结算侧的对应读数是 <see cref="EpisodeResult.DirectPotency"/> /
-/// <see cref="EpisodeResult.TotalPotency"/>；两者分开，才能看出「KPI 转正但威力不成立」是执行量变了
-/// 还是结算口径变了。
+/// 执行侧累积（审计面）：把 scene trace 里每一个成功提交的动作按 <see cref="BardActionDef.BasePotency"/> 累加，逐动作分列。
+/// 回答"这一场按了多少有效输出"，不含 DoT 跳伤、增伤 / 暴击 / 直击、AoE 溅射与分档加成（绝峰箭只按基础档 140）。
+/// 世界结算侧的对应读数是 <see cref="EpisodeResult.DirectPotency"/> / <see cref="EpisodeResult.TotalPotency"/>；两者分开才能看出是执行量变了还是结算口径变了。
 /// </summary>
 internal static class BardKpiActionPotencyCalculator
 {

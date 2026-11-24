@@ -1,10 +1,10 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 终章判据：恢复期这一发 Radiant Finale 交不交。判据是纯比较（倍率 × 覆盖秒数），
-// 所以这里直接摆数字，且只钉三档结论与两条边界——数值细节由 `CastGain`/`WaitGain` 自己表达。
+// 终章判据：恢复期这一发 Radiant Finale 交不交。判据是纯比较（倍率 × 覆盖秒数），所以直接摆数字，
+// 只钉三档结论与两条边界——数值细节由 `CastGain`/`WaitGain` 自己表达。
 public class RecoveryCodaTests
 {
     // 一格典型的恢复格：复活在 55 秒、当前团辅窗到 125 秒（还剩 70 秒，远超 RF 的 30 秒），
@@ -54,5 +54,4 @@ public class RecoveryCodaTests
         Assert.Equal(0d, BardRecoveryCoda.CastGain(3, NowMs, NowMs), 9);
         Assert.True(BardRecoveryCoda.ShouldHold(1, NowMs, NowMs, NextWindowStartMs, BudgetMs));
     }
-
 }

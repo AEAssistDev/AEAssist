@@ -7,15 +7,9 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// `analyze deviation`：单点偏离反事实测量。
-///
-/// <para>
 /// 用法：<c>analyze deviation --allow-research [--set=reference] [--landscape=free] [--max-points=N]
 /// [--max-candidates=N] [--max-replays=N] [--prefix-ms=N] [--threads=N] [--out=path] [--md=path]</c>。
-/// </para>
-/// <para>
-/// 这是研究工具：不在 <c>--allow-research</c> 之后不跑，机制 profile 未确认项也不放行。
-/// 退出码：参数错误 / 基线不确定 / 数据缺失 → 2；否则 0。
-/// </para>
+/// 研究工具：必须给 <c>--allow-research</c>。退出码：参数错误 / 基线不确定 / 数据缺失 → 2；否则 0。
 /// </summary>
 internal static class DeviationCommand
 {
@@ -88,8 +82,7 @@ internal static class DeviationCommand
         return 0;
     }
 
-    // 参数解析：本命令的参数面与 CliOptions 不重叠，单独一份，未知选项直接报错。
-    // `internal`：测试要按真实参数面断言默认值与拒绝面，但不跑世界。
+    // 参数面与 CliOptions 不重叠，单独一份；internal 供测试断言默认值与拒绝面。
     internal static DeviationOptions Parse(string[] args)
     {
         var options = new DeviationOptions { AllowResearch = false };
@@ -156,7 +149,6 @@ internal static class DeviationCommand
         return args[++index];
     }
 
-    // 逗号或分号分隔的集名列表。
     private static string[] SplitList(string value)
     {
         var sets = value
@@ -166,7 +158,6 @@ internal static class DeviationCommand
         return sets;
     }
 
-    // 正整数。
     private static int Positive(string value, string key)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
@@ -174,7 +165,6 @@ internal static class DeviationCommand
         return parsed;
     }
 
-    // 非负整数。
     private static int NonNegative(string value, string key)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 0)
@@ -182,7 +172,7 @@ internal static class DeviationCommand
         return parsed;
     }
 
-    // 控制台摘要：英文，便于 CI 日志与终端检索；详细读数在 JSON / Markdown 里。
+    // 控制台摘要用英文（便于 CI 日志检索）；详细读数在 JSON / Markdown 里。
     private static void Print(DeviationReport report, string jsonPath, string markdownPath)
     {
         foreach (var baseline in report.Baselines)

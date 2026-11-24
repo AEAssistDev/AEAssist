@@ -3,22 +3,15 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// `fflogs-v2-*` 的离线读缓存路径：整份数据集已经在磁盘上时，不该再要凭据。
-//
-// 缓存命中时一个请求都不发，所以凭据必须在 `cache.Read` 之后才检查；反过来，
-// 缓存未命中就必须先有一对可用的 client id/secret，不能靠"反正没缓存"跳过检查。
-//
-// 这一组跑的是真的缓存目录：用 `FflogsRawCache.Write` 铺一份最小数据集，然后走
-// `FflogsV2Command.Run` 的公开入口，并刻意清空 `FFLOGS_CLIENT_ID`/`FFLOGS_CLIENT_SECRET`。
-// 有缓存就必须成功，没缓存就必须拿到退出码 2 且不搬栈。
+// `fflogs-v2-*` 的离线读缓存路径：整份数据集已在磁盘上时不该再要凭据，缓存未命中才要求凭据。
+// 用 `FflogsRawCache.Write` 铺最小数据集、清空 `FFLOGS_CLIENT_ID`/`FFLOGS_CLIENT_SECRET`，走 `FflogsV2Command.Run` 公开入口。
 public sealed class FflogsOfflineReadTests
 {
     private const string Report = "OfflineProbe1";
     private static readonly int Fight = (int)JobIds.Current.Actor("fflogsOffline", "fight");
     private static readonly int Bard = (int)JobIds.Current.Actor("fflogsOffline", "bard");
 
-    // 一份刚好够导入器跑完的最小数据集：一个诗人的 cast、一个 boss 的 actor 行。
-    // 不追求"像真的"——这里钉的是"要不要凭据"，不是读数。
+    // 一份刚好够导入器跑完的最小数据集：这里钉的是「要不要凭据」，不是读数。
     private static FflogsCachedDataset Minimal()
     {
         var meta = new FflogsDatasetMeta
@@ -63,7 +56,7 @@ public sealed class FflogsOfflineReadTests
         return new FflogsCachedDataset(meta, actors, events);
     }
 
-    // 缓存 + 无凭据 ⇒ 必须成功。这条在改成"先读缓存"之前是红的（退出码 2）。
+    // 缓存 + 无凭据 ⇒ 必须成功（凭据检查只能发生在 `cache.Read` 之后）。
     [Fact]
     public void ACachedDatasetIsReadableWithoutCredentials()
     {
@@ -83,8 +76,7 @@ public sealed class FflogsOfflineReadTests
         Assert.Contains("cached=yes", output.ToString(), StringComparison.Ordinal);
     }
 
-    // 没有缓存又没有凭据 ⇒ 退出码 2，且报错要说明"去哪拿"（不是搬栈）。
-    // 这条挡住"把凭据检查整个去掉"这种修法——下载路径仍然必须要求凭据。
+    // 没有缓存又没有凭据 ⇒ 退出码 2，报错要说明去哪拿；下载路径仍然必须要求凭据。
     [Fact]
     public void AMissingCacheStillDemandsCredentials()
     {
@@ -100,8 +92,7 @@ public sealed class FflogsOfflineReadTests
         Assert.Contains("credentials are missing", error.ToString(), StringComparison.Ordinal);
     }
 
-    // 一份只有部分文件的目录必须被当成"没有缓存"（`FflogsRawCache` 的既有约定：
-    // 半份数据比没有数据危险）。这里顺带钉住"缺文件不要凭据报错以外的东西"。
+    // 只有部分文件的目录必须当成「没有缓存」（`FflogsRawCache` 的既有约定：半份数据比没有数据危险）。
     [Fact]
     public void APartialCacheDirectoryCountsAsNoCache()
     {
@@ -119,8 +110,7 @@ public sealed class FflogsOfflineReadTests
         Assert.Equal(2, exitCode);
     }
 
-    // 临时目录 + 环境变量隔离。`FflogsCredentials.Load` 读的是进程级环境变量，
-    // 而这台机器上可能真的配了凭据——不清空就测不出"无凭据"这件事，且会污染同一进程里的其他用例。
+    // 临时目录 + 环境变量隔离：`FflogsCredentials.Load` 读进程级环境变量，不清空就测不出「无凭据」。
     private sealed class CacheFixture : IDisposable
     {
         private readonly string? _savedId;

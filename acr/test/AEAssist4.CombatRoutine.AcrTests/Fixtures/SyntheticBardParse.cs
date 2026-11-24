@@ -2,11 +2,9 @@ using AEAssist4.BardAI.Trainer;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 合成 parse：40 秒、每 2.5 秒一发 GCD，前半段填充、后半段带 DoT 与爆发。
-//
-// 目的是让两侧的伤害在时间上分布不同——前缀比值才有机会与整场比值分道扬镳。
-// 只用技能表里真有的 id（表外动作会被重放拒绝，读数就变成「什么都没发生」）。
-// 两处以上要用的场景读数共用这一份：`ScenarioWindowRulerTests` 与 `DeviationMetricTests`。
+// 合成 parse：40 秒、每 2.5 秒一发 GCD，前半段填充、后半段带 DoT 与爆发。让两侧伤害在时间上分布不同，
+// 前缀比值才有机会与整场比值分道扬镳。只用技能表里真有的 id（表外动作会被重放拒绝，读数就变成
+// 「什么都没发生」）。两处以上要用的场景读数共用这一份。
 public static class SyntheticBardParse
 {
     /// <summary>合成 parse 的时长（毫秒）。</summary>
@@ -15,7 +13,7 @@ public static class SyntheticBardParse
     /// <summary>一个真正切在副本中段的前缀窗口（毫秒）。</summary>
     public const long ActiveWindowMs = 12_000;
 
-    /// <summary>起手两发填充 + 双 DoT：与离线对照臂 `3g100` 的起手同形（生产默认 `--opener=none`），让两条 DoT 在前缀里就开始跳。</summary>
+    /// <summary>起手两发填充 + 双 DoT（与离线对照臂 `3g100` 同形；生产默认 `--opener=none`），让两条 DoT 在前缀里就开始跳。</summary>
     public static FflogsReferenceSequence Sequence()
     {
         var actions = new List<FflogsReferenceSequence.ActionRow>();

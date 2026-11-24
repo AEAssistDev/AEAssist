@@ -1,12 +1,8 @@
 namespace AEAssist4.CombatRoutine.DataPipeline;
 
 /// <summary>
-/// 数据管道命令行的共用取值原语。两种写法都收：`--name=value` 与 `--name value`。
-/// <para>
-/// 存在的理由：`ingest` 与 `reference` 各有六七个参数，两处各抄一遍 <c>TryValue</c> 就会出现
-/// "一个命令收 `--corpus x`、另一个只收 `--corpus=x`"这种没有理由的差异。
-/// 新命令一律走这里，避免同一参数出现两种写法。
-/// </para>
+/// 数据管道命令行的共用取值原语：`--name=value` 与 `--name value` 两种写法都收。
+/// 新命令一律走这里，避免同一参数在不同命令里出现两种写法。
 /// </summary>
 public static class DataCli
 {

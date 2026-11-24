@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.DataPipeline.Axes;
 using AEAssist4.CombatRoutine.DataPipeline.Buffs;
@@ -9,7 +9,6 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 /// <summary>
 /// C3 的队友 buff 相位：队友 / 自己 / 未知源归类、缺 `removebuff` 的战斗结束收口、
 /// nearest-rank 分位算术、两跑逐字节相同、`brd-party-buffs-v1` 的字段形状。
-/// 合成事件只活在测试里；不读仓库里的真实缓存，不重复 C1/C2 的轴测试。
 /// </summary>
 public sealed class PartyBuffsTests
 {

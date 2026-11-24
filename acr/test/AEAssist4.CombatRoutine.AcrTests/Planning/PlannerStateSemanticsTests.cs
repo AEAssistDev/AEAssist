@@ -1,16 +1,12 @@
-﻿using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 状态纯度与置信度（<c>docs/contracts/planner-v1.md</c> "状态"）：
-/// 复制必须互不影响、未知必须是一等值、版本四分量的缓存键语义。
-///
-/// <para>
-/// 这些用例的对手不是别的代码，而是乐观默认值：给未知字段填 0、给未知时长填满时长、
-/// 用一个版本号糊住四次变化。每一种都能让状态"看起来正常"而规划结果悄悄偏掉。
-/// </para>
+/// 状态纯度与置信度（<c>docs/contracts/planner-v1.md</c>「状态」）：复制必须互不影响、未知必须是一等值、
+/// 版本四分量的缓存键语义。对手不是别的代码，而是乐观默认值：给未知字段填 0、给未知时长填满时长、
+/// 用一个版本号糊住四次变化——每一种都能让状态「看起来正常」而规划结果悄悄偏掉。
 /// </summary>
 public sealed class PlannerStateTests
 {
@@ -118,7 +114,7 @@ public sealed class PlannerStateTests
         Assert.Equal(before + 1, state.Versions.StateVersion);
     }
 
-    /// <summary>值相等比较只认决策相关字段：时刻不同但其余相同，不应被判成两个不同状态。</summary>
+    /// <summary>值相等比较只认决策相关字段：时刻与诊断版本不同、其余相同，不是两个不同状态。</summary>
     [Fact]
     public void ValueEqualsIgnoresTimeAndDiagnostics()
     {
@@ -230,20 +226,13 @@ public sealed class PlannerStateTests
         return state;
     }
 
-    // ── 量谱槽与等价判定的漏项 ─────────────────────────────────────
+    // ── 量谱槽与等价判定的漏项
 
     /// <summary>
-    /// 只改一个量谱字段，两个状态就必须不相等。
-    ///
-    /// <para>
-    /// 量谱改变合法性（军神期间才有完美音调、灵魂之声够了才有光辉箭），所以量谱不同 = 状态不同。
-    /// 若这条不成立，搜索会把"灵魂之声 100"与"灵魂之声 0"当成同一个节点缓存，
-    /// 第二条分支直接被吃掉，而且不会有任何测试变红。
-    /// </para>
-    /// <para>
-    /// 牙在这里：只改 `Value`、只改 `ExpiresAtMs`、只改 `Stamp` 三种改法都各断言一次——
-    /// 少了后两种就是"值对了但时间或可信度不对"，那种状态在搜索里同样会让错的动作被判合法。
-    /// </para>
+    /// 只改一个量谱字段，两个状态就必须不相等。量谱改变合法性（军神期间才有完美音调、灵魂之声够了
+    /// 才有光辉箭），所以量谱不同 = 状态不同；否则搜索会把「灵魂之声 100」与「灵魂之声 0」当同一节点缓存，
+    /// 第二条分支直接被吃掉且没有测试变红。只改 <c>Value</c>、只改 <c>ExpiresAtMs</c>、只改 <c>Stamp</c>
+    /// 三种改法各断言一次——少了后两种就是「值对了但时间或可信度不对」。
     /// </summary>
     [Fact]
     public void GaugeSlotsParticipateInValueEquality()
@@ -273,13 +262,9 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// 复唱槽的 `PerChargeMs` 与 `MaxCharges` 必须参与比较。
-    ///
-    /// <para>
-    /// 技能速度会按此刻的动作速度重写单次时长，而"还要多久"与"用掉一层之后怎么计"
-    /// 都读它。只比层数与下一层时刻，会把"同一层数、不同单次时长"的两个槽判成相同——
-    /// 这是真实漏项：`PlannerState.cs` 的比较里只有 GroupKey/Charges/NextChargeAtMs。
-    /// </para>
+    /// 复唱槽的 <c>PerChargeMs</c> 与 <c>MaxCharges</c> 必须参与比较：技能速度会按此刻的动作速度重写单次时长，
+    /// 「还要多久」与「用掉一层之后怎么计」都读它。只比层数与下一层时刻，会把「同一层数、不同单次时长」
+    /// 的两个槽判成相同。
     /// </summary>
     [Fact]
     public void RecastEqualityCoversPerChargeAndMaxCharges()
@@ -300,12 +285,8 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// 敌人的血量与 DoT 快照必须参与比较。
-    ///
-    /// <para>
-    /// DoT 还剩几跳决定要不要补、补哪一发；血量决定"这一个还值不值得打"。
-    /// 只比"可攻击/免疫"会让"还剩 3 跳"与"没挂 DoT"同形。
-    /// </para>
+    /// 敌人的血量与 DoT 快照必须参与比较：DoT 还剩几跳决定要不要补、补哪一发，血量决定这一个还值不值得打；
+    /// 只比「可攻击/免疫」会让「还剩 3 跳」与「没挂 DoT」同形。
     /// </summary>
     [Fact]
     public void EnemyEqualityCoversHpAndDotSnapshot()
@@ -337,12 +318,8 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// 环境一组必须参与比较。
-    ///
-    /// <para>
-    /// 这一组若不参与比较，后果不是"少一次改变判定"，而是：已知的战斗终点不同的两个状态
-    /// 会被判成同一个节点，于是搜索以为还有很久，把动作排到战斗结束之后。
-    /// </para>
+    /// 环境一组必须参与比较：否则已知战斗终点不同的两个状态会被判成同一个节点，搜索以为还有很久，
+    /// 把动作排到战斗结束之后。
     /// </summary>
     [Fact]
     public void EnvironmentFieldsParticipateInValueEquality()
@@ -375,20 +352,12 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// 条数相同、内容不同的两个状态不是同一个状态。
-    ///
-    /// <para>
-    /// 这条守的是一个"看起来正常"的缺口：环境比较最初只比 <see cref="PlannerState.TimelineEventCount"/>。
-    /// 后果不能靠"少一次改变判定"来描述——两个条数相同、事件不同的状态被判成同一个节点，
-    /// 于是把事件真正填进状态之后，搜索仍然看不见它们。所有既有测试依然全绿，
-    /// 因为它们测的只是"条数变了会被发现"。
-    /// </para>
-    /// <para>
-    /// 四组判据分别钉住四件事：① 时刻变了必须不等；② 种类变了；③ 只有置信度变了也必须不等
-    /// ——硬可行性只认可靠戳，于是"同一个窗口，一个观测得到、一个只是估计"是两个不同的状态；
-    /// ④ 目标身份变了。每一组同时断言 <see cref="PlannerState.ComputeCheapKey"/> 也跟着变：
-    /// 那是单向约定——<c>ValueEquals</c> 比的字段，便宜键必须混进去，否则同一个桶里装着不同状态。
-    /// </para>
+    /// 条数相同、内容不同的两个状态不是同一个状态：只比 <see cref="PlannerState.TimelineEventCount"/>
+    /// 会把「条数相同、事件不同」的两个状态判成同一个节点，把事件真正填进状态之后搜索仍然看不见它们，
+    /// 而既有测试全绿（它们测的只是「条数变了会被发现」）。四组判据：① 时刻变了；② 种类变了；
+    /// ③ 只有置信度变了也必须不等（硬可行性只认可靠戳，「同一窗口一个观测得到、一个只是估计」是两个状态）；
+    /// ④ 目标身份变了。每组同时断言 <see cref="PlannerState.ComputeCheapKey"/> 跟着变——那是单向约定：
+    /// <c>ValueEquals</c> 比的字段，便宜键必须混进去，否则同一个桶里装着不同状态。
     /// </summary>
     [Fact]
     public void TimelineEventContentParticipatesInValueEquality()
@@ -434,13 +403,9 @@ public sealed class PlannerStateTests
     }
 
     /// <summary>
-    /// `ComputeCheapKey` 与 `ValueEquals` 的方向必须一致：相等 ⇒ 同键。
-    ///
-    /// <para>
-    /// 反向不成立（键可以撞，撞了退化成一次 `ValueEquals` 复检），但正向必须成立——
-    /// 否则两个相等的状态落在两个缓存桶里，去重彻底失效而结果仍然"看起来对"。
-    /// 这里用 1 000 个随机变异状态直接搜反例。
-    /// </para>
+    /// <c>ComputeCheapKey</c> 与 <c>ValueEquals</c> 的方向必须一致：相等 ⇒ 同键。
+    /// 反向不成立（键可以撞，撞了退化成一次 <c>ValueEquals</c> 复检），但正向不成立时两个相等的状态
+    /// 会落在两个缓存桶里，去重彻底失效而结果仍然「看起来对」。这里用 1 000 个随机变异状态搜反例。
     /// </summary>
     [Fact]
     public void CheapKeyIsCompatibleWithValueEquals()

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 纯事实优先级表：每槽折算率、条件档、refreshOnly 与依赖链都必须从声明复算，不抄死表。
+/// 纯事实优先级表：每槽折算率、条件档、refreshOnly 与依赖链都从声明复算，不抄死表；
 /// 期望值来自 facts / `BardActionTable` 的声明（280/2.5s = 112、220/2.5s = 88 等）。
 /// </summary>
 public sealed class PriorityFactsTests

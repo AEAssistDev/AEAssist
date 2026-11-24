@@ -10,25 +10,13 @@ using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
-/// <summary>
 /// 两层执行面的群体口径：覆盖数什么时候进收益、预拉标志什么时候置上。
-///
-/// <para>
-/// AoE 按"以某个敌人为圆心能打到几个"的贪心覆盖数定价，不建模衰减、
-/// 不做逐动作形状枚举。投影层已经把覆盖数折进 `PlanEnemySlot.AoeCoverage`（一次圆判定），
-/// 这里钉住两件事：L1 真的把那个数乘进收益；单人场景下读数逐位不变（训练器与旧基线都在这个口径上）。
-/// </para>
-/// </summary>
+/// AoE 按"以某个敌人为圆心能打到几个"的贪心覆盖数定价，投影层折进 `PlanEnemySlot.AoeCoverage`；
+/// 这里钉 L1 把那个数乘进收益，以及单人场景下读数逐位不变。
 public sealed class BardAoeCoverageTests
 {
-    /// <summary>
-    /// 同一个动作，覆盖 3 个敌人时收益是覆盖 1 个时的 3 倍，于是它压得过 220 的填充 GCD。
-    ///
-    /// <para>
-    /// 这条是"覆盖数进收益"的唯一断言：只断言比值与胜负，不钉具体威力——威力档位属于事实表，
-    /// 在这里钉死会让换表时这条测试无意义地红。
-    /// </para>
-    /// </summary>
+    /// 覆盖 3 个敌人时收益是覆盖 1 个时的 3 倍，于是压得过 220 的填充 GCD。
+    /// 只断言比值与胜负、不钉具体威力：威力档位属于事实表，钉死会让换表时无意义地红。
     [Fact]
     public void TheCoverageMultipliesTheGainOfAnAreaAction()
     {
@@ -39,15 +27,8 @@ public sealed class BardAoeCoverageTests
         Assert.Equal(3f, crowded / single, precision: 3);
     }
 
-    /// <summary>
-    /// 敌人挤在一起时，AoE 技能才进得了 GCD 车道；只有一个人时它进不了——
-    /// 也就是覆盖数不只进"读数"，它真的改变了选择。
-    ///
-    /// <para>
-    /// 参照物是单目标下贪心实际会选的那一发（新鲜的 DoT 或填充），不是写死的动作名：
-    /// 这条断言要钉的是"覆盖数能否让 140 威力的AoE 技能压过单目标最优"，不是"哪一发排第一"。
-    /// </para>
-    /// </summary>
+    /// 敌人挤在一起时群体技能才进得了 GCD 车道，只有一个人时进不了——覆盖数真的改变了选择。
+    /// 参照物是单目标下贪心实际会选的那一发（新鲜的 DoT 或填充），不是写死的动作名。
     [Fact]
     public void ClusteredTargetsMakeTheAreaActionWinTheGcd()
     {
@@ -55,10 +36,8 @@ public sealed class BardAoeCoverageTests
         Assert.Equal(BardAction.Ladonsbite, ResolveGcdAction(targets: 5));
     }
 
-    /// <summary>
-    /// 预拉窗里的首发带 `PrePull`：倒计时归零前，宿主只接受显式标了预拉的意图
-    /// （`CombatScheduler.IsPrePullAllowed`），漏掉这个标志就会让整段预铺无效。
-    /// </summary>
+    /// 预拉窗里的首发带 `PrePull`：倒计时归零前宿主只接受显式标了预拉的意图，
+    /// 漏掉这个标志整段预铺就无效。
     [Fact]
     public void TheFirstActionCarriesThePrePullFlagDuringTheCountdown()
     {
@@ -135,14 +114,8 @@ public sealed class BardAoeCoverageTests
         IronJawsSafetyMs = 0,
     };
 
-    /// <summary>
-    /// 一格刚转好、<paramref name="targets"/> 个敌对实体挤在主目标周围 2 雅尔姆一档的帧。
-    ///
-    /// <para>
-    /// 位置必须给：投影层的覆盖数用 `AoeCircle` 圆判定，没有坐标就恒为 0（= 按单体处理），
-    /// 于是"三个敌人"与"一个敌人"会给出同一个答案。
-    /// </para>
-    /// </summary>
+    /// 一格刚转好、<paramref name="targets"/> 个敌对实体挤在主目标周围的帧。
+    /// 位置必须给：覆盖数用 `AoeCircle` 圆判定，没有坐标恒为 0，三个敌人与一个敌人会同答案。
     private static ICombatFrame BuildFrame(
         long nowMs,
         int targets,
@@ -207,4 +180,3 @@ public sealed class BardAoeCoverageTests
         return captured;
     }
 }
-

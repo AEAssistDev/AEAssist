@@ -1,27 +1,14 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 世界侧的**裁决器**：把 <see cref="PlanRandomRequest"/> 与 <see cref="PlanRandomKey"/> 变成一个
-/// <see cref="PlanRandomOutcome"/>。
+/// 世界侧的裁决器：把 <see cref="PlanRandomRequest"/> 与 <see cref="PlanRandomKey"/> 变成一个 <see cref="PlanRandomOutcome"/>。
 ///
 /// <para>
-/// <b>按语义键采样，不按流消费。</b>每次裁决只读 <c>(seed, key)</c> 两个输入算一个哈希，
-/// 与"这场推演第几次掷骰"无关。于是：
-/// </para>
-/// <list type="bullet">
-/// <item>候选多打一发、少打一发，都**不会平移**后续判定的结果；</item>
-/// <item>两条候选在同一刻触发同一处判定，拿到的是同一个 outcome（"配对随机场景"）；</item>
-/// <item>重放同一条世界线不需要复位任何游标，只要 seed 相同。</item>
-/// </list>
-/// <para>
-/// <b>这个类型不属于 planner。</b>它放在共享源码里只是为了"世界与训练器共用同一份裁决"，
-/// 而契约的信息边界是"planner 拿分布、不拿 RNG 对象或 seed"。规划侧读的是
-/// <see cref="Expectation"/>（一个纯算术），既没有 seed 也没有采样。<c>PlanSharedTypeIdentity</c>
-/// 之外另有一条反射门钉住内核构造器不接受 seed。
-/// </para>
-/// <para>
-/// <b>哈希不用 <c>string.GetHashCode</c>。</b>它在 .NET 里是每进程随机化的，
-/// 用它做裁决就等于"同一份输入换一次进程就换一条世界线"。这里只用固定算术。
+/// 按语义键采样，不按流消费：每次裁决只读 <c>(seed, key)</c> 算一个哈希，与"这场推演第几次掷骰"无关。
+/// 于是候选多打一发不会平移后续判定，两条候选在同一刻触发同一处判定时会拿到同一个 outcome（配对随机场景），
+/// 重放同一条世界线也不需要复位任何游标。这个类型不属于 planner，放在共享源码里只为了让世界与训练器共用同一份裁决：
+/// 规划侧读的是求积（纯算术），既没有 seed 也没有采样。
+/// 哈希不用 <c>string.GetHashCode</c>（它在 .NET 里逐进程随机化，用它等于换一次进程就换一条世界线），这里只用固定算术。
 /// </para>
 /// </summary>
 public readonly struct PlanRandomSampler
@@ -35,13 +22,8 @@ public readonly struct PlanRandomSampler
     public ulong Seed => _seed;
 
     /// <summary>
-    /// 裁决一次判定。
-    ///
-    /// <para>
-    /// 未声明（<see cref="PlanRandomRequest.IsDeclared"/> 为假）时返回
-    /// <see cref="PlanRandomOutcome.None"/>——"没有待裁决的判定"与"裁决了但没给"是两件事，
-    /// 前者不该被下游当成后者。
-    /// </para>
+    /// 裁决一次判定。未声明（<see cref="PlanRandomRequest.IsDeclared"/> 为假）时返回
+    /// <see cref="PlanRandomOutcome.None"/>——"没有待裁决的判定"与"裁决了但没给"是两件事，前者不该被下游当成后者。
     /// </summary>
     public PlanRandomOutcome Judge(in PlanRandomKey key, in PlanRandomRequest request)
     {
@@ -53,8 +35,7 @@ public readonly struct PlanRandomSampler
 
         if (request.Distribution == PlanRandomDistribution.CycleOfTrials)
         {
-            // 固定节拍不是概率：它给不出"这一次独立掷出什么"。留一条通路就等于
-            // 允许固定节拍悄悄留在生产路径上，而契约明确要求替换它。
+            // 固定节拍不是概率：它给不出"这一次独立掷出什么"。留一条通路就等于允许它悄悄留在生产路径上。
             throw new NotSupportedException(
                 "CycleOfTrials has no per-trial sample; request a Bernoulli distribution instead.");
         }
@@ -69,53 +50,18 @@ public readonly struct PlanRandomSampler
     }
 
     /// <summary>
-    /// 同一次判定的**期望值**（给规划侧用的纯算术，不需要 seed）。
+    /// 同一次判定的确定性求积：不需要 seed，也不需要复习任何游标。
     ///
     /// <para>
-    /// 伯努利返回 <c>Numerator / Denominator</c>；节拍分布抛——把 4/5 折成 0.8 会让
-    /// "每 5 次固定 4 次"看起来就是"每跳独立 80%"，而那正是要替换掉的东西。
-    /// </para>
-    /// </summary>
-    public static float Expectation(in PlanRandomRequest request)
-    {
-        if (!request.IsDeclared)
-            return 0f;
-
-        return request.Distribution == PlanRandomDistribution.Bernoulli
-            ? request.Numerator / (float)request.Denominator
-            : throw new NotSupportedException(
-                "CycleOfTrials has no expectation as an independent draw; request a Bernoulli distribution.");
-    }
-
-    /// <summary>
-    /// 同一次判定的**确定性求积**：不需要 seed，也不需要复习任何游标。
-    ///
-    /// <para>
-    /// 判据是 Bresenham 式的前缀计数：<c>floor(n·p) &gt; floor((n-1)·p)</c>，
-    /// 其中 <c>n</c> 是这个接缝上的第几次判定（<see cref="PlanRandomKey.Ordinal"/>，
-    /// 对诗心就是歌内的 3 秒边界序号，1 起、每首歌重新计数）。
-    /// 于是<b>恰好 n 次里有 ⌊n·p⌋ 次命中</b>——均值与伯努利完全一致（差的只是 ≤ 1 的
-    /// 前缀偏移），且没有任何随机性，搜索能读到确定的数。
+    /// 判据是 Bresenham 式的前缀计数：<c>floor(n·p) &gt; floor((n-1)·p)</c>，<c>n</c> 是这个接缝上的第几次判定
+    /// （<see cref="PlanRandomKey.Ordinal"/>）。于是恰好 n 次里有 ⌊n·p⌋ 次命中，均值与伯努利一致（差 ≤ 1 的前缀偏移），
+    /// 且没有任何随机性。用 floor 而不是 ceil，因为两者差的正是"第一次命中落在第几次"：floor 在 p = 1/3 时给
+    /// "不中、不中、中"，而被替换掉的两条固定节拍（诗心"每 5 次给前 4 次"、鹰眼"每第 N 次"）都是先攒够再给的相位，
+    /// 换形状不该顺带白送一条 proc，否则收益基线会整体平移而没有任何断言会说它错。
     /// </para>
     /// <para>
-    /// <b>为什么是 floor 而不是 ceil。</b>两种变体的长期均值相同，差的是<b>第一次命中落在第几次</b>：
-    /// floor 在 p = 1/3 时给"不中、不中、中"，ceil 给"中、不中、不中"。而被替换掉的两条固定节拍
-    /// ——诗心的"每 5 次给前 4 次"与鹰眼的"每第 N 次"——都是<b>先攒够再给</b>的相位（`useOrdinal`
-    /// 从 1 起、`% N == 0` 才给），也就是说 floor 才是与旧节拍同相位的那一支。
-    /// </para>
-    /// <para>
-    /// 验收这一点很重要：采样改造必须与机制改造可分辨。"把随机形状换成真概率"不该顺带
-    /// 让每个动作的第一次提交就白送一条 proc——那会把收益基线与一批冻结阈值整体平移，
-    /// 而平移的方向恰好是"看起来更赚"，于是没有任何断言会说它错。
-    /// </para>
-    /// <para>
-    /// <b>它不是采样。</b>真实世界的"这一首歌到底拿了几层"必须由
-    /// <see cref="Judge"/> 给出（那是带 seed 的独立采样）；求积只回答"如果按均值铺开，
-    /// 这里会怎样"，用来在机会节点上给搜索一个确定的加权结果，不能当证据。
-    /// </para>
-    /// <para>
-    /// 也不能退化成"概率过半就给"：0.8 &gt; 0.5 会让每次判定都给，
-    /// 于是 14 次判定给 14 次命中——那不是求积，那是把概率当布尔用。
+    /// 它不是采样：真实世界的"这一首歌拿了几层"必须由 <see cref="Judge"/> 给出（带 seed 的独立采样），
+    /// 求积只回答"按均值铺开这里会怎样"，不能当证据。也不能退化成"概率过半就给"：0.8 &gt; 0.5 会让每次判定都给。
     /// </para>
     /// </summary>
     public static bool Quadrature(in PlanRandomRequest request)
@@ -143,10 +89,6 @@ public readonly struct PlanRandomSampler
         return ((ordinal * numerator) / denominator)
             > (((ordinal - 1L) * numerator) / denominator);
     }
-
-    /// <summary>把一个语义键写成一个稳定的诊断串（进事件/日志用，不参与裁决）。</summary>
-    public static string DiagnosticKey(in PlanRandomKey key) =>
-        key.IsDeclared ? key.ToString() : string.Empty;
 
     // splitmix64 的最后一步混合：对 (seed, key) 三个分量做一次雪崩。
     // 固定算术、无表、无 JIT 相关行为，跨平台逐位一致。

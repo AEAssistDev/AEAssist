@@ -3,41 +3,23 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一份数据集里的 `gaugeupdate` 流，已经解码成可读字段（详见
-/// `artifacts/reports/fflogs-v2/a5-findings.md`）。
-///
-/// 三条硬事实决定这个类型长什么样：
-///  1. 一个报告只有一份量谱，而且它属于"上传者"，不一定属于诗人。6 份实测里 4 份的上传者是
-///   枪刃/武僧/黑骑/学者。所以 `data1` 最低字节先读出职业 id（37 = 枪刃、20 = 武僧、23 = 诗人），
-///   它就是"这份量谱是谁的"的判据 —— 比"事件密度像不像诗人"可靠得多。
-///  2. `gaugeID` 是按报告分配的不透明串（同一报告 CN/www 一致，不同报告不同），不能写死。
-///   一份报告里还可能有多个 `gaugeID`（上传者与队友各一份），只能取"出现次数最多的那个"，
-///   并且只保留这个 id 的样本：先定 id 再解码，否则别的量谱会混进 `OwnerJobId` 与发放锚点。
-///  3. 诗人量谱的四个 data 字段是按位打包的，逐字段语义只在诗人自己上传时才有意义：
-///   `data1 = (歌剩余毫秒 &lt;&lt; 16) | 职业 id`、`data2 = (灵魂之声 &lt;&lt; 24) | (诗心 &lt;&lt; 16) | 3 秒节拍剩余`、
-///   `data3 = (歌掩码 &lt;&lt; 8) | 未解字段`、`data4 = 0`。
-///   歌掩码低半字节就是 xivanalysis 那套 `0x5 贤者 / 0xA 军神 / 0xF 放浪神 / 0xC 不在唱`；
-///   高位的 0x10/0x20/0x40 只在换歌那一两秒内出现，语义未定。
+/// 一份数据集里的 `gaugeupdate` 流，已解码成可读字段：`data1` 低字节 = 职业 id（23 = 诗人），
+/// `data1` 高 16 位 = 歌剩余毫秒，`data2 = 灵魂之声 &lt;&lt; 24 | 诗心 &lt;&lt; 16 | 3 秒节拍剩余`，
+/// `data3 = 歌掩码 &lt;&lt; 8 | 未解字段`（低半字节 0x5 贤者 / 0xA 军神 / 0xF 放浪神 / 0xC 不在唱），`data4 = 0`。
+/// `gaugeID` 按报告分配，一份报告可能有多个，只取出现最多的那个，且先定 id 再解码。
 /// </summary>
 public sealed class FflogsV2Gauge
 {
     /// <summary>诗人（Bard）的 `classJob` id。</summary>
     public const int BardJobId = 23;
 
-    /// <summary>
-    /// 状态 id 在 FFLogs 事件里的偏移：`applybuff` 的 `ability.guid` 是状态 id + 1000000
-    /// （鹰眼 3861 → 1003861，战斗之声 141 → 1000141，DoT 状态 1200/1201 → 1001200/1001201）。
-    /// </summary>
+    /// <summary>状态 id 在事件里的偏移：`applybuff` 的 `ability.guid` 是状态 id + 1000000（鹰眼 3861 → 1003861）。</summary>
     public const int StatusIdOffset = 1_000_000;
 
     /// <summary>诗人全局诗心判定节拍（毫秒）：`data2` 低 16 位是这条节拍的倒计时。</summary>
     public const int RollIntervalMs = 3_000;
 
-    /// <summary>一首歌的满时长（毫秒）：`data1` 高 16 位在唱歌那一刻正好是它。</summary>
-    public const int SongFullMs = 45_000;
-
-    // 相位取整粒度：实测同一份数据里推出来的节拍时刻抖动可达 50ms，还有个别样本迟到几百毫秒，
-    // 所以 10ms 桶会把真相位切碎（众数落到噪声上）；100ms 桶之后众数稳定。
+    // 相位取整粒度：实测节拍时刻的抖动可达几十毫秒，10ms 桶会把真相位切碎，100ms 桶的众数才稳定。
     private const int PhaseBucketMs = 100;
 
     private FflogsV2Gauge(string gaugeId, IReadOnlyList<Sample> samples, int events)
@@ -60,20 +42,14 @@ public sealed class FflogsV2Gauge
     public int OwnerJobId => Mode(Samples, static sample => sample.JobId);
 
     /// <summary>
-    /// 量谱主人的职业是不是诗人（`data1` 最低字节 = 23）。这不等于"它是这份 parse 的诗人"：
-    /// 同一份报告里可能有两个诗人，还得对 actor 表（见 `FflogsV2Importer`）。不是诗人时，
-    /// `Repertoire`/`SoulVoice` 一个字都不能读。
+    /// 量谱主人是不是诗人（`data1` 最低字节 = 23）。这不等于"它是这份 parse 的诗人"（同一报告可能有两个诗人，
+    /// 还得对 actor 表）；不是诗人时 `Repertoire` / `SoulVoice` 一个字都不能读。
     /// </summary>
     public bool OwnerIsBard => OwnerJobId == BardJobId;
 
     /// <summary>
-    /// 诗心发放时刻在 3 秒节拍上的相位（0 ~ 2999 毫秒）。只有 <see cref="OwnerIsBard"/> 为真时才有意义；
-    /// 取不到返回 -1。只做诊断：样本时刻带客户端日志抖动（相邻发放间隔稳定 ~2990ms，但整体相位不可靠），
-    /// 逐跳落点因此不靠这条相位，见 `FflogsV2ProcScript`。
-    ///
-    /// 估计方法：发放时刻（诗心层数或灵魂之声比上一条样本大）才是真正的节拍时刻，先取它们的相位众数；
-    /// 样本不足时才退回量谱里那条 3 秒倒计时。倒计时单用不可靠：同一份数据里它会给出第二个
-    /// 更"高频"的相位（实测 1860ms 比真相位 1300ms 还多）。
+    /// 诗心发放时刻在 3 秒节拍上的相位（0 ~ 2999 毫秒），取不到返回 -1；只在 <see cref="OwnerIsBard"/> 时才有意义。
+    /// 只做诊断，逐跳落点不靠它（见 `FflogsV2ProcScript`）。发放时刻先取相位众数，样本不足才退回量谱的 3 秒倒计时。
     /// </summary>
     public long RollPhaseMs
     {
@@ -138,9 +114,7 @@ public sealed class FflogsV2Gauge
         return best * PhaseBucketMs;
     }
 
-    /// <summary>
-    /// 读一份数据集的量谱流；一条 `gaugeupdate` 都没有时返回 null（"没有"和"有但不认识"必须分得开）。
-    /// </summary>
+    /// <summary>读数据集的量谱流；一条 `gaugeupdate` 都没有时返回 null（"没有"与"有但不认识"必须分得开）。</summary>
     public static FflogsV2Gauge? TryRead(FflogsCachedDataset dataset)
     {
         ArgumentNullException.ThrowIfNull(dataset);
@@ -275,18 +249,9 @@ public sealed class FflogsV2Gauge
     }
 
     /// <summary>
-    /// 一条解码后的量谱样本。只在诗人自己上传时后四个字段可信；其余职业只有
-    /// <see cref="JobId"/> 有实证。
+    /// 一条解码后的量谱样本。只在诗人自己上传时后四个字段可信；其余职业只有 <see cref="JobId"/> 有实证。
+    /// SoulVoice 0~100；Repertoire 放浪神 0~3、军神 0~4、贤者恒 0；`Tail` 只在 Radiant Finale 那一发动过，语义未定。
     /// </summary>
-    /// <param name="RelativeMs">相对战斗起点的毫秒。</param>
-    /// <param name="JobId">量谱主人的职业 id（`data1` 最低字节）。</param>
-    /// <param name="SongRemainingMs">当前歌剩余毫秒（唱歌那一刻是 45000，随后递减）。</param>
-    /// <param name="SoulVoice">灵魂之声 0~100。</param>
-    /// <param name="Repertoire">诗心层数（放浪神 0~3、军神 0~4、贤者恒 0）。</param>
-    /// <param name="RollRemainingMs">3 秒诗心判定节拍的剩余毫秒。</param>
-    /// <param name="SongMask">歌掩码（低半字节 0x5/0xA/0xF/0xC）。</param>
-    /// <param name="Tail">`data3` 最低字节：只观测到在 Radiant Finale 那一发从 0 变 1 再变 3，语义未定。</param>
-    /// <param name="Data4">`data4` 原值：实测恒 0。</param>
     public sealed record Sample
     {
         /// <summary>相对战斗起点的毫秒。</summary>
@@ -310,10 +275,8 @@ public sealed class FflogsV2Gauge
         /// <summary>歌掩码。</summary>
         public int SongMask { get; init; }
 
-        /// <summary>`data3` 最低字节（语义未定）。</summary>
         public int Tail { get; init; }
 
-        /// <summary>`data4` 原值（实测恒 0）。</summary>
         public long Data4 { get; init; }
 
         /// <summary>这一条样本对应的歌名（ASCII）；认不出是空串。</summary>

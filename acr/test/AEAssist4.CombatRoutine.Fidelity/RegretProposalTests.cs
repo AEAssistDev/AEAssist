@@ -6,11 +6,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// L1 提案器（`search run --regret=`）：把逐点后悔值归到"哪个旋钮能改"。
-//
-// 钉三件事：① 动作到旋钮的映射不许张冠李戴（歌归切点、窗头归槽位、绝峰箭归两个门槛）；
-// ② 没有旋钮能改的那一类必须被明确说成"没有旋钮"，不许硬塞进某个旋钮；
-// ③ 提案只排顺序——它给出的顺序必须把有证据的旋钮排前面，且不改任何值。
+// L1 提案器（`search run --regret=`）：把逐点后悔值归到「哪个旋钮能改」。
+// 动作到旋钮的映射不许张冠李戴；没有旋钮能改的必须说成「没有旋钮」；提案只排顺序、不改值。
 public sealed class RegretProposalTests
 {
     private const string SongReport = """
@@ -100,8 +97,7 @@ public sealed class RegretProposalTests
     {
         var proposal = RegretProposal.Parse(JsonDocument.Parse(BurstHeadReport).RootElement, "test");
 
-        // 一件窗头开关现在有两条可调轴：第几个 GCD、这个 GCD 的第几格。两条都指给该动作，
-        // 但绝不许外溢到别的动作（猛者的两条都不是）。
+        // 窗头开关有两条可调轴（第几个 GCD、这个 GCD 的第几格），但绝不许外溢到别的动作。
         Assert.Equal(2, proposal.Hints.Count);
         Assert.Contains(proposal.Hints, hint => hint.Knob == SearchKnob.BurstHeadOffsetBattleVoice);
         Assert.Contains(proposal.Hints, hint => hint.Knob == SearchKnob.WeaveSlotBattleVoice);
@@ -120,7 +116,7 @@ public sealed class RegretProposalTests
         Assert.Contains(proposal.Priority, knob => knob == SearchKnob.ApexRagingCooldownMs);
     }
 
-    // DoT 续期的后悔值没有旋钮能改：必须显式说"没有旋钮"，而不是找最近的一个旋钮硬塞进去。
+    // DoT 续期的后悔值没有旋钮能改：必须显式说「没有旋钮」，不许硬塞进最近的旋钮。
     [Fact]
     public void AnActionWithoutAKnobIsReportedAsUnexplained()
     {

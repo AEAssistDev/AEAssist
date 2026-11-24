@@ -5,10 +5,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// 自对弈判决：威力与伤害两条尺子的分工。
-//
-// 钉三件事：威力涨但伤害跌的候选必须被拒（严格版 G2）；威力持平、伤害变好才是对齐收益该走的路；
-// 伤害中位为 0 不算"更好"（严格大于 0 才过）。
+// 自对弈判决：威力与伤害两条尺子的分工——威力涨但伤害跌必须被拒，威力持平、伤害变好才接受，
+// 伤害中位为 0 不算更好（严格大于 0 才过）。
 public sealed class SelfPlayMatchTests
 {
     [Fact]

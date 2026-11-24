@@ -1,16 +1,12 @@
 using System.Globalization;
 using AEAssist.ACR.BardAI.Bard;
-using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 原则 4（机制细节）与原则 5（外部控制）：鹰眼 proc 的覆盖 / 过期、AoE 选择、三量谱资源浪费、
-/// 免疫窗里的爆发毫秒、控制违规。另产出 <c>control-blocked-gcds</c> 的未测行——它要同一状态下的
-/// 反事实选择，采样集里没有第二条决策通道。
+/// 原则 4（机制细节）与原则 5（外部控制）：鹰眼 proc 的覆盖 / 过期、AoE 选择、三量谱资源浪费、免疫窗里的爆发毫秒、控制违规。
+/// 另产出 <c>control-blocked-gcds</c> 的未测行——它要同一状态下的反事实选择，采样集里没有第二条决策通道。
 /// </summary>
 internal static class BardKpiDetailCalculator
 {
@@ -18,8 +14,7 @@ internal static class BardKpiDetailCalculator
     private const int ApexFullSoulVoice = 80;
     private const int PitchPerfectFullRepertoire = 2;
 
-    // 纷乱箭的 proc 持续 10 秒（xivanalysis `BARRAGE` duration 10000）：下一格 GCD 必须是三种
-    // 吃 proc 的武器技能之一；10 秒内没有下一格且战斗在这 10 秒内结束 = 没有机会，不判浪费。
+    // 纷乱箭的 proc 持续 10 秒（xivanalysis `BARRAGE` duration 10000）：下一格 GCD 必须是三种吃 proc 的武器技能之一；10 秒内没有下一格且战斗在这 10 秒内结束 = 没有机会，不判浪费。
     private const long BarrageProcWindowMs = 10_000;
 
     private static readonly BardAction[] BarrageFollowUpActions =
@@ -37,12 +32,8 @@ internal static class BardKpiDetailCalculator
         ReportResultLedgers(input, draft);
     }
 
-    // overwrote = 这一发**会给自己挂鹰眼**（带 35% / 20% proc 的武器技能），而提交前鹰眼已经挂着
-    // ——新 proc 顶掉旧 proc，旧的那一发辉煌箭就没了。dropped = 鹰眼由真变假且这段里没有辉煌箭。
-    //
-    // **"手里有 proc 却打了别的 GCD"不算浪费**：鹰眼持续 30 秒、不会被别的武器技能吃掉，
-    // 拿它当浪费会把"绝峰箭 / 返场余音 / 伶牙俐齿落在 proc 窗口里"整片记成欠账，
-    // 而它们并没有真把这一发顶掉。
+    // overwrote = 这一发会给自己挂鹰眼、而提交前鹰眼已经挂着（新 proc 顶掉旧 proc）；dropped = 鹰眼由真变假且这段里没有辉煌箭。
+    // "手里有 proc 却打了别的 GCD"不算浪费：鹰眼持续 30 秒、不会被别的武器技能吃掉，拿它当浪费会把落在 proc 窗口里的绝峰箭 / 返场余音整片记成欠账。
     private static void ReportRefulgentProc(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;
@@ -59,9 +50,7 @@ internal static class BardKpiDetailCalculator
             if (!GrantsHawksEye((int)entry.ActionId))
                 continue;
 
-            // **读提交之前那一帧**：这一发自己刚给出的 proc 会出现在"提交之后"的帧里，
-            // 拿它判"顶掉"会把每一次 proc 的产生都记成一次浪费。提交时刻常常正好落在一个采样帧上
-            //（采样器 100 ms 一拍、动作也落在整拍），那一帧已经是事后状态，所以要看它前一帧。
+            // 读提交之前那一帧：这一发自己刚给出的 proc 会出现在提交之后的帧里，拿它判"顶掉"会把每次 proc 产生都记成浪费（提交时刻常落在采样帧上，那一帧已是事后状态）。
             var index = BardKpiCalculator.FrameIndexAt(frames, entry.AtMs);
             var before = index > 0 && frames[index].AtMs == entry.AtMs ? index - 1 : index;
             if (before >= 0 && frames[before].HasHawksEye)
@@ -103,8 +92,7 @@ internal static class BardKpiDetailCalculator
         return false;
     }
 
-    // 区间 [fromMs, toMs] 里有没有辉煌箭提交。必须含 fromMs：消耗 proc 的那一发与
-    // "鹰眼仍为真"的最后一帧同一时刻（trace 在帧采好之前落账），状态要到下一帧才翻假。
+    // 区间 [fromMs, toMs] 里有没有辉煌箭提交。必须含 fromMs：消耗 proc 的那一发与"鹰眼仍为真"的最后一帧同一时刻，状态要到下一帧才翻假。
     private static bool ContainsRefulgent(IReadOnlyList<EpisodeTrace> trace, long fromMs, long toMs)
     {
         foreach (var entry in trace)
@@ -151,8 +139,7 @@ internal static class BardKpiDetailCalculator
             string.Create(CultureInfo.InvariantCulture, $"eligible={eligible} violations={violations}")));
     }
 
-    // 三项分报：绝峰箭时灵魂之声 < 80、完美音调时诗心 < 2（按 0/1/2/3 层分桶）、
-    // 纷乱箭之后的下一格 GCD 不是辉煌箭 / 影噬箭 / 爆破箭（或 3 秒内没有 GCD）。
+    // 三项分报：绝峰箭时灵魂之声 < 80、完美音调时诗心 < 2（按 0/1/2/3 层分桶）、纷乱箭之后的下一格 GCD 不是辉煌箭 / 影噬箭 / 爆破箭（或 3 秒内没有 GCD）。
     private static void ReportResourceWaste(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;
@@ -209,8 +196,7 @@ internal static class BardKpiDetailCalculator
         draft.AddAction("resource-waste", BardActions.Of(BardAction.Barrage).Key.Value, barrageBadFollowUp, "count");
     }
 
-    // 纷乱箭之后的第一个 GCD 必须在 proc 的 10 秒窗内、且是三种吃 proc 的武器技能之一。
-    // 窗内没有 GCD 时：战斗在窗结束前收场 = 没有机会（不算浪费），否则算一次浪费。
+    // 纷乱箭之后的第一个 GCD 必须在 proc 的 10 秒窗内、且是三种吃 proc 的武器技能之一；窗内没有 GCD 时，战斗在窗结束前收场 = 没有机会，否则算一次浪费。
     private static bool HasGoodBarrageFollowUp(IReadOnlyList<EpisodeTrace> trace, int barrageIndex, long durationMs)
     {
         var barrageAtMs = trace[barrageIndex].AtMs;
@@ -248,4 +234,3 @@ internal static class BardKpiDetailCalculator
             BardKpiCalculator.ControlBlockedGcdsReason));
     }
 }
-

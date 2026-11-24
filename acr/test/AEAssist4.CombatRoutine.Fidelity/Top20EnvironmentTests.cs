@@ -5,8 +5,7 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
 /// 逐 parse 的环境：把事件证据折成不可变 `EnvironmentSpec` 的语义。
-/// 这里只用合成证据，逐条钉住"什么算外生、什么算决策输出、缺证据时怎么写"——
-/// 真语料的读数在 `Top20AuditTests` 与清单里，本文件不读缓存。
+/// 只用合成证据，逐条钉住"什么算外生、什么算决策输出、缺证据时怎么写"。
 /// </summary>
 public sealed class Top20EnvironmentTests
 {

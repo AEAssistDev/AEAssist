@@ -1,23 +1,11 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 一条义务的完成状态。
-///
-/// <para>
-/// 四档而不是一个布尔，因为"没做完"有三种成因，而它们的处置完全不同：
-/// </para>
-/// <list type="bullet">
-/// <item><description><see cref="Pending"/>：还没到该做的时候，或者做了但条件还没成立。**正常状态**，
-/// 求解器应该继续找路径。</description></item>
-/// <item><description><see cref="Triggered"/>：触发条件已经成立（只对
-/// <see cref="PlanConstraintKind.TriggerRequirement"/>），但效果还没落实。
-/// 与 <see cref="Pending"/> 分开的理由是"**不重复触发**"：一旦进入这一档，同一个窗口里
-/// 条件再次成立也不该再触发一次。</description></item>
-/// <item><description><see cref="Satisfied"/>：已完成。这是唯一算"做完"的档。</description></item>
-/// <item><description><see cref="Missed"/>：窗口已经过去还没完成。**这是不可行证据**，
-/// 与 <see cref="Pending"/>（还有时间）必须分开——压成一个"未完成"布尔，
-/// 求解器会把"已经赶不上了"当成"还有机会"，继续搜一个不存在的解。</description></item>
-/// </list>
+/// 一条义务的完成状态。四档而不是一个布尔，因为"没做完"有三种成因、处置完全不同：
+/// <see cref="Pending"/> 是正常状态（还有时间）；<see cref="Triggered"/> 表示触发条件已成立但效果未落实，
+/// 与 Pending 分开是为了不重复触发；<see cref="Satisfied"/> 是唯一算做完的档；
+/// <see cref="Missed"/> 是窗口已过仍未完成，即不可行证据——把它与 Pending 压成一个"未完成"，
+/// 求解器会把"已经赶不上了"当成"还有机会"，继续搜一个不存在的解。
 /// </summary>
 public enum PlanObligationState : byte
 {

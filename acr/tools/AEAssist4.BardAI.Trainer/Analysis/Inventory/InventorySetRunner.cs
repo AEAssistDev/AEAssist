@@ -4,16 +4,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// `analyze inventory` 与 `analyze gaps` 共用的账本装载：同一个集名 → 同一批账本、同一个标头口径。
-///
-/// <para>
-/// 两个命令必须走这一份：集名的解释（`selection` = 五场 episode，其余 = fflogs replay）、
-/// 探针标签（<c>probe=episode|replay</c>）、以及"每份 parse 各成一组"这三件事一旦各写一份，
-/// 两边的读数就不能并排看了——而这两个命令恰恰是配套读的（账本说"够不够"，队列说"能不能省"）。
-/// </para>
-/// <para>
-/// 这里只做装载，不建世界、不写报告：<see cref="TrainingWorld.Configure"/> 由命令层在自己的参数校验
-/// 之后调用，装载过程沿用那里已经配好的世界口径。
-/// </para>
+/// 集名的解释（`selection` = 五场 episode，其余 = fflogs replay）、探针标签、每份 parse 各成一组，三件事只在这里写一份。
+/// 这里只做装载，不建世界、不写报告（<see cref="TrainingWorld.Configure"/> 由命令层在自己的参数校验之后调用）。
 /// </summary>
 internal static class InventorySetRunner
 {

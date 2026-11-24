@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AEAssist4.CombatRoutine.DataPipeline.Cache;
 
 namespace AEAssist4.CombatRoutine.DataPipeline.Axes;
 
@@ -8,7 +9,6 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Axes;
 /// </summary>
 public static class BardAxesEventReader
 {
-    /// <summary>把一份缓存的事件行解码成按文件顺序排列的事件。</summary>
     public static IReadOnlyList<BardAxesEvent> Read(IReadOnlyList<string> lines, string origin)
     {
         ArgumentNullException.ThrowIfNull(lines);
@@ -39,9 +39,9 @@ public static class BardAxesEventReader
                 if (type.Length == 0)
                     throw new InvalidDataException($"{origin} line {index + 1} has no type.");
 
-                var source = ReadLong(root, "sourceID");
-                var target = ReadLong(root, "targetID");
-                var targetable = ReadLong(root, "targetable");
+                var source = FflogsCacheJson.ReadLong(root, "sourceID");
+                var target = FflogsCacheJson.ReadLong(root, "targetID");
+                var targetable = FflogsCacheJson.ReadLong(root, "targetable");
                 var ability = 0u;
                 var abilityName = string.Empty;
                 if (root.TryGetProperty("ability", out var abilityElement)
@@ -62,7 +62,8 @@ public static class BardAxesEventReader
                 }
 
                 events.Add(new BardAxesEvent(
-                    timestamp, type, source, target, targetable, ability, index, abilityName, ReadLong(root, "duration")));
+                    timestamp, type, source, target, targetable, ability, index, abilityName,
+                    FflogsCacheJson.ReadLong(root, "duration")));
             }
             catch (JsonException exception)
             {
@@ -71,17 +72,5 @@ public static class BardAxesEventReader
         }
 
         return events;
-    }
-
-    private static long? ReadLong(JsonElement root, string name)
-    {
-        if (!root.TryGetProperty(name, out var element) || element.ValueKind != JsonValueKind.Number)
-            return null;
-        if (element.TryGetInt64(out var value))
-            return value;
-        // 某些字段（例如大 object id）可能以 double 形式出现；只要在 long 范围内就收下。
-        return element.TryGetDouble(out var number) && number >= long.MinValue && number <= long.MaxValue
-            ? (long)number
-            : null;
     }
 }

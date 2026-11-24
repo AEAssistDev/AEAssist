@@ -1,27 +1,20 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 从参考序列里读"A 这一场该用多长的 GCD 复唱"。
-///
-/// 世界只有一份固定复唱，而参考序列里每一拍的间隔并不相同（有开花、有停顿），所以单副本重放
-/// 取间隔的中位数当世界复唱。这条口径原本长在 `DecisionDatasetRunner` 里，但它的消费者是
-/// 全部离线重放（贪心 / 两层等），与决策点数据集无关，所以单独放在这里。
+/// 从参考序列里读这一场该用的 GCD 复唱：取 GCD 间隔的中位数（有开花有停顿，单副本重放只能取中位）。
+/// 消费者是全部离线重放，与决策点数据集无关。
 /// </summary>
 internal static class ReferenceCadence
 {
-    /// <summary>GCD 复唱中位数的接受区间（与 `FidelityFightRunner.MedianGcd` 同一口径）。</summary>
+    // 取样区间 [1500, 3500]ms（与 `FidelityFightRunner.MedianGcd` 同一口径）；超过上限的是停顿。
     private const long MinGcdIntervalMs = 1_500;
 
-    /// <summary>同上，上限：超过这个间隔的是停顿，不是复唱。</summary>
     private const long MaxGcdIntervalMs = 3_500;
 
-    /// <summary>样本少于这个数就不下结论（返回 null，调用方退回世界的默认复唱）。</summary>
+    // 样本少于这个数就不下结论（返回 null，调用方退回世界的默认复唱）。
     private const int MinGcdIntervalSamples = 10;
 
-    /// <summary>
-    /// 日志 GCD 间隔的中位数（毫秒），只在 [1 500, 3 500] 里取样、少于 10 个样本返回 null。
-    /// 与 `FidelityFightRunner.MedianGcd` 同一口径：世界只有一份固定复唱，中位数是最不坏的近似。
-    /// </summary>
+    /// <summary>日志 GCD 间隔的中位数（毫秒）；只在 [1500, 3500] 取样，少于 10 个样本返回 null。</summary>
     internal static long? MedianGcd(IReadOnlyList<FflogsReferenceSequence.ActionRow> actions)
     {
         var previous = long.MinValue;

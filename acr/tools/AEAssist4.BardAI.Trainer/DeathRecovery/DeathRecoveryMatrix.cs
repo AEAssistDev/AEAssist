@@ -9,35 +9,22 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 死亡恢复的离线诊断矩阵（`death-recovery` 子命令）：默认 3 个 boss × 8 个死亡时刻 × 1/2 目标，
+/// 死亡恢复的离线诊断矩阵（`death-recovery` 子命令）：默认 3 boss × 8 死亡时刻 × 1/2 目标；
 /// `--matrix=extended` 换成 3 boss × 9 死亡时刻 × 3 死亡时长 × 4 战斗长度 × 1/2 目标（轴见
 /// <see cref="DeathRecoveryAxes"/>）。
 ///
-/// 每一格跑两次 episode，共用同一个 30 秒观察窗（复活边起算）：
-/// 1. 死亡场：把 `[t, t+deathMs)` 钉成 <see cref="FightWindow.PlayerDead"/>（死亡优先、裁掉重叠段）；
-/// 2. 无死亡孪生：同 boss / 同目标数 / 同长度 / 同运气脚本，只去掉死亡段。默认矩阵里它就是
-///    那条"无死亡基线"；两种矩阵都按 `(boss, 目标数, 长度, 运气)` 缓存，一根轴只跑一场，
-///    该轴下所有观察窗一次性喂进去，于是每格仍拿到自己那一段 30 秒的基线威力。
+/// 每格跑两次 episode，共用同一个 30 秒观察窗（复活边起算）：死亡场 + 同轴无死亡孪生（按轴缓存，一轴一场）。
+/// 指标：`PostResurrectionPotency / twin.WindowPotency[复活边]`、恢复所需 GCD、复活后 10 秒内重开的爆发发数、
+/// 死亡/复活边沿计数、终章层数、孪生目标值与 `lossVsTwin`、DoT 停摆毫秒。
 ///
-/// 指标：`PostResurrectionPotency / twin.WindowPotency[复活边]`（同口径的原始威力差分）、
-/// 策略侧恢复所需 GCD、复活后 10 秒内重开的爆发发数、死亡/复活边沿计数、终章判据读数
-/// （`codaAtRf` / `codaHeld`）、孪生目标值与 `lossVsTwin`，以及 DoT 停摆毫秒
-/// （`dotDowntimeMs`：活着且目标可选中的前提下两条 DoT 缺一条的累计时长）。
-///
-/// 门（逐格与汇总检查，任一格失败退出码 1；五条判据一条都没放宽）：
-/// * `death-edge`：`DeathCount == 1 && ResurrectionCount == 1`（策略真的看到了唯一的死亡/复活边）；
-/// * `recovery-incomplete`：恢复未完成（`recoveryElapsedMs < 0`）；
-/// * `recovery-over-budget`：恢复时间超过 120 秒预算（`recoveryElapsedMs > RecoveryBudgetMs`）；
-/// * `burst-held`：推演结束时仍按着爆发门（`policy.BurstSwitchesHeld` 说明 120 秒内未回到正常循环）；
-/// * `reopened-burst`：`BurstJustOpened` 相位下在复活后 10 秒内重开爆发（`reopenedBurst != 0`）。
-/// 注：30s post/baseline ratio、recoveryGcds、songDeferred、songDelay、codaAtRf、lossVsTwin、
-/// dotDowntimeMs
-/// 仅作诊断信息（informational），不进门。任一格失败退出码 1。诊断不改策略：失败就失败，
-/// 不调门限、不改权重。
+/// 五条门（任一格失败退出码 1）：`death-edge`（DeathCount == 1 && ResurrectionCount == 1）、
+/// `recovery-incomplete`、`recovery-over-budget`（120 秒预算）、`burst-held`（结束时仍按着爆发门）、
+/// `reopened-burst`（`BurstJustOpened` 相位下 `reopenedBurst != 0`）。
+/// 比值、recoveryGcds、songDeferred、songDelay、coda、lossVsTwin、dotDowntimeMs 只作诊断，不进任何门。
 /// </summary>
 internal static class DeathRecoveryMatrix
 {
-    /// <summary>`--death-ms` 的默认值：8 秒躺地（与死亡轴同量级）。</summary>
+    /// <summary>`--death-ms` 的默认值：8 秒躺地。</summary>
     internal const int DefaultDeathWindowMs = 8_000;
 
     /// <summary>"复活后重开爆发"的观察窗：复活边之后的 10 秒。</summary>
@@ -46,20 +33,16 @@ internal static class DeathRecoveryMatrix
     /// <summary>`--out` 没给时的默认落点（`report.md` / `report.json` 写在它下面）。</summary>
     internal const string DefaultOutputDirectory = "artifacts/reports/death-recovery";
 
-    /// <summary>起手 plan：**离线对照臂** `3g100`，不是生产口径——生产与 `eval` / `trace` 默认 `--opener=none`（不声明 plan）。
-    /// 矩阵固定用它只为各期读数可比（该对照臂比 `none` 低 287.89 selection）。</summary>
+    /// <summary>离线对照臂 `3g100`，不是生产口径（生产与 `eval` / `trace` 默认 `--opener=none`）；
+    /// 矩阵固定用它只为各期读数可比。</summary>
     internal const string OpenerName = "3g100";
 
     /// <summary>默认矩阵的 boss 轴（`Schedules/*.json` 的 id；顺序就是报告顺序）。</summary>
     internal static IReadOnlyList<string> DefaultBosses { get; } = ["lindwurm", "m1s", "m2s"];
 
-    /// <summary>默认矩阵的死亡时刻（毫秒）。</summary>
-    internal static IReadOnlyList<long> DeathTimesMs => DeathRecoveryAxes.DefaultDeathTimesMs;
-
     /// <summary>跑整个矩阵，打印 markdown、写报告，返回进程退出码（有任何失败格 = 1）。</summary>
     internal static int Run(CliOptions options)
     {
-
         // boss 轴是数据文件：先注册再 Resolve（`CliOptions.Parse` 已经加载过一遍，这里幂等）。
         if (!Directory.Exists(TrainingWorld.SchedulesDirectory))
             throw new ArgumentException($"Boss schedule directory not found: '{TrainingWorld.SchedulesDirectory}'.");
@@ -101,8 +84,7 @@ internal static class DeathRecoveryMatrix
                         var episodeMs = lengthMs > 0
                             ? (int)capacityMs
                             : DeathScheduleFactory.EpisodeDurationMs(schedule, deathAtMs, deathWindowMs);
-                        // 恢复预算从复活边（`t + deathMs`）起算 120 秒：这一格的长度装不下就没有
-                        // 可量的那一格。**这是唯一的跳过理由。**
+                        // 恢复预算从复活边起算 120 秒：这一格的长度装不下就没有可量的那一格，是唯一的跳过理由。
                         var requiredMs = deathAtMs + deathWindowMs + DeathScheduleFactory.RecoveryBudgetMs;
                         if (capacityMs < requiredMs)
                         {
@@ -134,8 +116,7 @@ internal static class DeathRecoveryMatrix
                             continue;
                         }
 
-                        // 这一根轴要给孪生喂的全部观察窗：本 boss、本长度下所有死亡时刻 × 死亡时长的
-                        // 复活边（截到本场长度内）。一次性喂进去，一根轴只跑一场。
+                        // 这一根轴要给孪生喂的全部观察窗：本 boss、本长度下所有复活边（截到本场长度内）。
                         var axisWindowStarts = windowStarts
                             .Where(startMs => startMs + DeathScheduleFactory.RecoveryWindowMs <= episodeMs)
                             .ToArray();
@@ -226,7 +207,7 @@ internal static class DeathRecoveryMatrix
         }
     }
 
-    // 一格：死亡场 + 读数。孪生由调用方按轴缓存后传进来（默认矩阵 = 那条无死亡基线）。
+    // 一格：死亡场 + 读数。孪生由调用方按轴缓存后传进来。
     private static DeathRecoveryCell RunCell(
         string bossId,
         FightSchedule schedule,

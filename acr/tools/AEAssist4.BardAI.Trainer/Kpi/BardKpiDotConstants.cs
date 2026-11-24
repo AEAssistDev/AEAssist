@@ -1,11 +1,10 @@
 namespace AEAssist4.BardAI.Trainer;
 
-/// <summary>
-/// KPI 的两条 DoT 共享常量（采样器 / 计算器同一口径）。帧在提交前采好，所以施加 / 刷新之后第一次
-/// 在帧上看到它时剩余已经是一步之后（实测 44_900 ms），"刚挂上"的判据取 44 秒而不是 45 秒；
-/// 45 秒 = <c>BardJobFacts.DotDurationMs</c>，训练器不能直接点它（同一份源码同时链进 Simulation 与
-/// BardAI，直接引用会 CS0433 二义性）。
-/// </summary>
+/// <summary>KPI 的两条 DoT 共享常量（采样器 / 计算器同一口径）。</summary>
+/// <remarks>
+/// 帧在提交前采好，施加 / 刷新之后第一次在帧上看到它时剩余已经少一步，"刚挂上"的判据取 44 秒而不是 45 秒。
+/// 45 秒 = <c>BardJobFacts.DotDurationMs</c>，但训练器不能直接点它（同一份源码同时链进 Simulation 与 BardAI，直接引用会 CS0433 二义性）。
+/// </remarks>
 internal static class BardKpiDotConstants
 {
     /// <summary>一条 DoT 的完整时长（毫秒）：45 秒 = 15 跳。</summary>

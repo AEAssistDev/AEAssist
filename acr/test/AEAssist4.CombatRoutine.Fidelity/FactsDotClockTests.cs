@@ -5,8 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// DoT 全局时钟复核：用合成 events.jsonl 覆盖相位、切段、去重、语料去重与确定性。
-/// 不读真实 artifacts，所有样本都在临时目录里现造。
+/// DoT 全局时钟复核：用合成 events.jsonl 覆盖相位、切段、去重、语料去重与确定性；样本在临时目录现造。
 /// </summary>
 public sealed class FactsDotClockTests
 {

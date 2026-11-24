@@ -8,17 +8,10 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// `analyze apex-shadow` 的主体：建可达状态表 → 影子运行 → 整场采纳 → 逐点提前采纳 → 判定。
-///
-/// <para>
 /// 全部是只读对拍：生产策略、估值、候选、门、排班一行没改；装饰器默认不启用，只有本命令会装上它。
-/// 分档（<c>&lt;0.3%</c> / <c>0.3%~1.5%</c> / <c>&gt;1.5%</c>）在跑之前就写死在
-/// <see cref="Classify"/> 里，数字出来之后不再调整。
-/// </para>
-/// <para>
-/// 三种读数各有各的问题，所以三种都报：<c>Offline</c> 是逐点差额相加的上界（各点互斥，兑现不了）；
-/// <c>Early</c> 是在原轨迹上只改一个点的实得（后两个点仍按原轨迹算，也不是可叠加的收益）；
+/// 分档（<c>&lt;0.3%</c> / <c>0.3%~1.5%</c> / <c>&gt;1.5%</c>）在跑之前就写死在 <see cref="Classify"/> 里，数字出来之后不再调整。
+/// 三种读数都报：<c>Offline</c> 是逐点差额相加的上界（各点互斥，兑现不了）；<c>Early</c> 是在原轨迹上只改一个点的实得（不可叠加）；
 /// <c>Realized</c> 是整场采纳之后的前缀威力（后续决策点跟着变，这才是"真接进去会怎样"）。
-/// </para>
 /// </summary>
 internal sealed class ApexShadowExperiment
 {
@@ -26,14 +19,12 @@ internal sealed class ApexShadowExperiment
     private readonly Action<string> _log;
     private readonly object _gate = new();
 
-    /// <summary>构造。</summary>
     public ApexShadowExperiment(ApexShadowOptions options, Action<string>? log = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _log = log ?? (_ => { });
     }
 
-    /// <summary>跑完整对拍。</summary>
     public ApexShadowReport Run()
     {
         var contexts = new List<SetContext>(_options.Sets.Length);

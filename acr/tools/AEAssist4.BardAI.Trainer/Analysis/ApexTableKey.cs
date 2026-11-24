@@ -7,46 +7,22 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 三槽离线表的**键**：把"此刻决定这三格怎么排"的可见事实压成一个定长字符串令牌。
-///
-/// <para>
-/// 维度只取 <see cref="PlannerState"/> 已有的字段（外加"当前时刻 + 不可变窗表"派生的相位，
-/// 见 <see cref="BattlePhaseTable"/>），不新增任何只有本命令认识的事实。决定这三格怎么排的五维：
-/// </para>
-/// <list type="bullet">
-/// <item><description>灵魂之声档位（11 档：0..100 每 10 一点）→ <see cref="PlanGaugeField.SoulVoice"/>。</description></item>
-/// <item><description>爆裂箭就绪 2 → 自己身上有没有 <see cref="BardStatusIds.BlastArrowReady"/>。</description></item>
-/// <item><description>辉煌箭就绪 2 → 自己身上有没有 <see cref="BardStatusIds.ResonantArrowReady"/>。</description></item>
-/// <item><description>诗心 5 → <see cref="PlanGaugeField.Repertoire"/>（上限 4，5 是"满/溢出"合并桶）。</description></item>
-/// <item><description>窗内/窗外 2 + 距窗末 8 格 → <see cref="BattlePhaseTable.PhaseOf"/>（0/1..8/9）。</description></item>
-/// </list>
-/// <para>
-/// 另外把必须离线枚举的其余量谱与 DoT 剩余也收进来（歌、缪斯、乐派、诗心节拍相位、
-/// 主目标 DoT 剩余、可用编织槽）：它们的取值域小，多收一维不会让表爆掉，却能把
-/// "同一个灵魂之声档位、不同的歌/不同的 DoT 状态"分开——不收这几维就会把它们判成同一个键。
-/// </para>
-/// <para>
-/// **显式不进键**的是必须在线查询、不能进表的量：<see cref="PlannerState.CombatEndMs"/>、
-/// <see cref="PlannerState.Phase"/>、时间轴事件、敌人血量/可选中/免疫、在途动作、义务、版本戳。
-/// 它们要么无界，要么"同一键下不同取值需要不同答案"，塞进键里表就永远命中不了。
-/// </para>
-/// <para>
-/// 键是**字符串令牌**而非结构体：表要落盘、要按哈希版本化、要在报告里逐行对照，
-/// 字符串比"自定义 <c>GetHashCode</c> + 逐字段比较"更容易验证——而且本命令只需要几万次比较。
-/// 含 <c>[InlineArray]</c> 的类型不能当 <see cref="Dictionary{TKey,TValue}"/> 键，字符串没有这个问题。
-/// </para>
+/// 三槽离线表的键：把「此刻决定这三格怎么排」的可见事实压成一个定长字符串令牌。
+/// 五维：灵魂之声档位（11）、爆裂箭就绪、辉煌箭就绪、诗心（含满/溢出桶）、相位（窗外 / 1..8 / 未声明）。
+/// 另收离线可枚举的小域量谱与 DoT 剩余（歌、缪斯、乐派、诗心节拍相位、主目标 DoT 剩余、编织槽），
+/// 否则「同一灵魂之声档位、不同的歌 / DoT 状态」会被判成同一个键。
+/// 显式不进键：<see cref="PlannerState.CombatEndMs"/>、时间轴事件、敌人血量 / 可选中 / 免疫、在途动作、义务、版本戳——无界或同键多义。
+/// 键用字符串而非结构体：表要落盘、按哈希版本化、在报告里逐行对照。
 /// </summary>
 internal static class ApexTableKey
 {
-    // 主目标 DoT 剩余的分桶宽度（毫秒）。3 秒一跳，取一跳一格。
+    // 主目标 DoT 剩余的分桶宽度（毫秒）；3 秒一跳，取一跳一格。
     internal const long DotBucketMs = 3_000;
 
-    // 主目标 DoT 剩余的最大桶号（8 格 = 24 秒，超过 bard DoT 的整段时长）。
+    // 主目标 DoT 剩余的最大桶号（8 格 = 24 秒，超过诗人 DoT 的整段时长）。
     internal const int DotBucketCount = 8;
 
-    /// <summary>
-    /// 各维度的取值域说明；报告直接引用它，避免"键是什么"只活在代码里。
-    /// </summary>
+    /// <summary>各维度的取值域说明；报告直接引用它。</summary>
     internal static IReadOnlyList<ApexKeyDimension> Dimensions { get; } =
     [
         new("sv", "SoulVoice / 10（0..10）", 11),
@@ -82,10 +58,7 @@ internal static class ApexTableKey
             $"sv{soulVoice:00}|bl{blast}|rf{refulgent}|rp{repertoire}|ph{phaseBucket}|sg{song}|mu{muse}|et{ethos}|pc{procPhase}|dt{dot}|wv{weave}");
     }
 
-    /// <summary>
-    /// 粗键：只有那五维（灵魂之声 / 爆裂箭 / 辉煌箭 / 诗心 / 相位）。
-    /// 用来回答"把其余量谱折掉会多命中还是多碰撞"。
-    /// </summary>
+    /// <summary>粗键：只取那五维，用来回答「把其余量谱折掉会多命中还是多碰撞」。</summary>
     internal static string Coarse(in PlannerState state, BattlePhaseTable phase)
     {
         var soulVoice = Clamp(BardMechanics.GaugeOf(state, PlanGaugeField.SoulVoice) / 10, 0, 10);
@@ -115,8 +88,8 @@ internal static class ApexTableKey
     private static bool HasStatus(in PlannerState state, uint statusId) =>
         BardMechanics.IndexOfSelfStatus(state, statusId) >= 0;
 
-    // 主目标最弱的一条 DoT 的剩余毫秒：取两条 DoT 各自"跨全部敌人"的最长剩余，再取较小者。
-    // 用"最弱那条"而不是"某一条"：会掉的那条决定这三格要不要先去续 DoT，正是本表要看的分叉。
+    // 主目标最弱一条 DoT 的剩余毫秒：取两条 DoT 各自「跨全部敌人」的最长剩余，再取较小者。
+    // 用「最弱那条」是因为会掉的那条决定这三格要不要先去续 DoT，正是本表要看的分叉。
     private static long WeakestDotRemaining(in PlannerState state)
     {
         var caustic = MaxDotRemaining(in state, BardStatusIds.CausticBite);

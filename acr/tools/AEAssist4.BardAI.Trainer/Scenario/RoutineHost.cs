@@ -13,17 +13,9 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
 /// 场景闭环的动作层宿主：世界帧 → <see cref="BardStateProjector"/> → 候选 → 意图。
-///
-/// <para>
-/// 它跑的**就是生产那条决策面**：候选由 <see cref="BardCatalog"/> 的全动作展开、按
-/// <see cref="BardConstraintSource"/> 每帧发布的约束集过滤，选谁由注入的 <see cref="IPolicyProvider"/>
-/// 回答。默认实现是即时收益贪心（<see cref="GreedyPolicy"/>），与生产默认同一个类——
-/// 于是"训练器读数"与"线上读数"之间不再夹着一份只有训练器才有的手写过滤。
-/// </para>
-/// <para>
-/// 宿主不记任何决策历史：候选面、约束面与策略都是无状态纯函数。唯一的跨帧东西是
-/// <see cref="BardScheduler"/>（排班的锚点）与审计计数，两者都只观察、不参与判定。
-/// </para>
+/// 它跑的就是生产那条决策面：候选由 <see cref="BardCatalog"/> 全动作展开、按 <see cref="BardConstraintSource"/>
+/// 每帧发布的约束集过滤，选谁由注入的 <see cref="IPolicyProvider"/> 回答（默认即时收益贪心，与生产同一个类）。
+/// 宿主不记决策历史：唯一的跨帧东西是 <see cref="BardScheduler"/> 的锚点与审计计数，两者都只观察、不参与判定。
 /// </summary>
 public sealed class RoutineHost : IRotationCallbackHost
 {
@@ -49,17 +41,11 @@ public sealed class RoutineHost : IRotationCallbackHost
     /// <summary>宿主实际用的排班容差：生产默认那一份。</summary>
     public static BardPolicyParameters Parameters { get; } = BardPolicyParameters.Default;
 
-    /// <summary>
-    /// 排班指纹：把 <see cref="Schedule"/> 与 <see cref="Parameters"/> 压成 SHA-256。
-    ///
-    /// <para>
-    /// 读数必须能自证"用的是哪版排班"：报告里带着它，排班改动前后两跑的算术差异才可分。
-    /// </para>
-    /// </summary>
+    /// <summary>排班指纹：把 <see cref="Schedule"/> 与 <see cref="Parameters"/> 压成 SHA-256，报告带着它自证"用的是哪版排班"。</summary>
     public static string ScheduleHash { get; } = ScheduleFingerprint.Of(Schedule, Parameters);
 
     // 约束面：与生产同一个生产者、同一份集合形状。没有恢复期（场景不模拟死亡）与玩家控制输入，
-    // 但**裁剪照样要跑**——排班覆盖时的换歌就是靠它剔出候选域的。
+    // 但裁剪照样要跑——排班覆盖时的换歌就是靠它剔出候选域的。
     private readonly PlanConstraintSet _constraints = new();
     private readonly PlanConstraintSet _scratch = new();
     private readonly BardConstraintSource _constraintSource;
@@ -83,10 +69,8 @@ public sealed class RoutineHost : IRotationCallbackHost
     private BardConstraintScope _scope;
     private long _projectedAtMs = long.MinValue;
 
-    // 伶牙俐齿安全冗余：取生产默认值（`BardSafetyPolicy.DefaultIronJawsSafetyMs`）。
-    // 场景宿主跑的是生产那条决策面，安全层是那条决策面上的**一条规则**而不是一个可选装饰；
-    // 不接它，扣留把安全续期剔出域之后就没有任何东西能把那一发要回来——读数会看到 DoT 掉、
-    // 而且看不到是谁弄掉的——扣留与安全续期分开时，验收就会把这种情况漏判。
+    // 伶牙俐齿安全冗余：取生产默认值。安全层是生产决策面上的一条规则而不是可选装饰——不接它，
+    // 扣留把安全续期剔出域之后就没有东西能把那一发要回来，读数会看到 DoT 掉却看不到是谁弄掉的。
     private const long IronJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs;
 
     // 本帧安全层的强制续期动作（null = 不强制）：与生产同一个判据、同样每帧只算一次。
@@ -131,23 +115,10 @@ public sealed class RoutineHost : IRotationCallbackHost
     public IPolicyProvider Policy { get; set; }
 
     /// <summary>
-    /// 宿主发布的时间轴：策略侧**唯一**的轴入口，与生产 `BardResolver` 每帧写
-    /// <c>_observation.Timeline</c> 同一口径（`BardObservation.cs` 的那个属性）。
-    ///
-    /// <para>
-    /// 世界侧的 <c>SimulatedCombatWorld.SetSchedule</c> 只管世界去拦动作（不可选中 / 免疫 / 锁行动），
-    /// 它一个字都不会进策略：策略读的是 <see cref="BardObservation.Timeline"/>，经
-    /// <see cref="BardTimelineProjection"/> 变成状态里的事件表。两件事都得喂，读数才是"接了轴"的读数。
-    /// </para>
-    /// <para>
-    /// <b>赋值必须让帧门失效。</b> 同一毫秒里两条车道共用一次投影（<see cref="Project"/> 的
-    /// <c>_projectedAtMs</c> 判据），换轴如果不清门，第二条车道会拿到按旧轴算出来的状态。
-    /// 归到 <see cref="long.MinValue"/> 而不是 <c>-1</c>：帧时刻可以是 0，而 0 == 0 会误命中。
-    /// </para>
-    /// <para>
-    /// 默认 <see cref="BardTimeline.Empty"/>：不喂轴时投影在 <c>!HasFacts</c> 处早退、一格不写，
-    /// 读数与没接线时逐位相同——"没接线"这条退化路径就靠这个默认值成立。
-    /// </para>
+    /// 宿主发布的时间轴：策略侧唯一的轴入口，与生产 `BardResolver` 每帧写 <c>_observation.Timeline</c> 同一口径。
+    /// 世界侧的 <c>SetSchedule</c> 只管世界去拦动作，一个字都不会进策略；两件事都得喂，读数才是"接了轴"的读数。
+    /// 赋值必须让帧门失效（归到 <see cref="long.MinValue"/> 而不是 <c>-1</c>：帧时刻可以是 0），否则同一毫秒里
+    /// 第二条车道会拿到按旧轴算出来的状态。默认 <see cref="BardTimeline.Empty"/>：不喂轴时投影一格不写，读数逐位不变。
     /// </summary>
     public BardTimeline Timeline
     {
@@ -167,16 +138,8 @@ public sealed class RoutineHost : IRotationCallbackHost
 
     /// <summary>
     /// 窗口库存账的采样器：非 null 时每帧记一份只读库存快照（充能层数、量谱层数、DoT 剩余）。
-    ///
-    /// <para>
-    /// <b>null 是默认值，也是唯一的生产形态</b>：只有研究命令 <c>analyze inventory</c> 会装它，
-    /// 其余所有路径（<c>eval</c> / <c>trace</c> / 训练 / 对拍）这里都是 null，
-    /// 于是决策、调度、世界结算与全部既有读数逐位不变。
-    /// </para>
-    /// <para>
-    /// 它读的是本帧<b>已经算好</b>的观测面（<see cref="BardObservation"/> 按帧缓存），
-    /// 不触发任何新的投影、不写任何决策输入。装它之后唯一变化的是内存里多一份快照表。
-    /// </para>
+    /// null 是默认值也是唯一的生产形态：只有研究命令 <c>analyze inventory</c> 会装它，其余路径这里都是 null。
+    /// 它读的是本帧已算好的观测面，不触发新投影、不写决策输入，装它之后唯一变化是内存里多一份快照表。
     /// </summary>
     internal InventoryRecorder? InventoryRecorder { get; set; }
 
@@ -190,17 +153,14 @@ public sealed class RoutineHost : IRotationCallbackHost
     public long? CombatEndEventMs { get; private set; }
 
     /// <summary>
-    /// <see cref="PlannerState.CombatEndMs"/> 这个**标量**：轴声明了总长且换算后仍在未来时等于
-    /// <see cref="CombatEndEventMs"/>（来源 `PlanFactStamp.Estimated`——`Inferred`，是轴的总长，
-    /// 不是观测到的击杀时刻）；无轴、轴没写总长、或重放已越过声明终点时为 null。
+    /// <see cref="PlannerState.CombatEndMs"/> 这个标量：无轴、轴没写总长、或重放已越过声明终点时为 null。
     /// 与事件表的分工：事件给推进边界，标量给估值与终局判定。
     /// </summary>
     public long? CombatEndMs => PlannerClock.IsKnown(_state.CombatEndMs) ? _state.CombatEndMs : null;
 
     /// <summary>
     /// 爆发窗沿：时间轴把 <see cref="PlannerState.InBurstWindow"/> 翻到另一侧的时刻（上限 8 条）。
-    /// 只在轴**声明了**爆发时段时记（<see cref="PlannerState.BurstWindowKnown"/>）：没有声明时按"窗开着"
-    /// 处理，那条退化路径没有窗沿，混进来会让"轴驱动"与"没声明"看起来一样。
+    /// 只在轴声明了爆发时段时记：没声明时按"窗开着"处理，混进来会让"轴驱动"与"没声明"看起来一样。
     /// </summary>
     public IReadOnlyList<ScenarioBurstEdge> BurstEdges => _burstEdges;
 
@@ -229,15 +189,14 @@ public sealed class RoutineHost : IRotationCallbackHost
     public int NoneChoices { get; private set; }
 
     /// <summary>
-    /// 敌对候选**给了敌人身份却读不出 <c>ObjectId</c>**、只能退回 <see cref="ActionTarget.CurrentTarget"/>
-    /// 的提交次数。正常路径恒为 0：候选由 <c>PlanTarget.EnemyOf</c> 生成，目标身份就是它给的 ObjectId。
-    /// 规划形状为 <see cref="PlanTarget.Self"/> 的敌对动作不走这里，见 <see cref="SelfShapedHostileCasts"/>。
+    /// 敌对候选给了敌人身份却读不出 <c>ObjectId</c>、只能退回 <see cref="ActionTarget.CurrentTarget"/> 的提交次数。
+    /// 正常路径恒为 0；规划形状为 <see cref="PlanTarget.Self"/> 的敌对动作不走这里，见 <see cref="SelfShapedHostileCasts"/>。
     /// </summary>
     public int TargetFallbacks { get; private set; }
 
     /// <summary>
-    /// 规划形状为 <see cref="PlanTarget.Self"/> 的敌对动作提交次数（单目标直伤与AoE：事实表里没有
-    /// <c>side=target</c> 状态，候选域只给一条自身目标的候选，落点就是当前目标）。它是设计，不是回退。
+    /// 规划形状为 <see cref="PlanTarget.Self"/> 的敌对动作提交次数（单目标直伤与群攻）：候选域只给一条自身目标的
+    /// 候选，落点就是当前目标。它是设计，不是回退。
     /// </summary>
     public int SelfShapedHostileCasts { get; private set; }
 
@@ -265,15 +224,12 @@ public sealed class RoutineHost : IRotationCallbackHost
     /// <summary>诊断：决定提交的逐发记录（时刻、游戏动作 id、决定时的灵魂之声与诗心层数）。</summary>
     public IReadOnlyList<(long AtMs, uint GameId, int SoulVoice, int Repertoire)> DecisionLog => _decisionLog;
 
-    // 成功施放直接读世界的出手日志（`SimulatedCombatWorld.UseLog`）：世界在**真正放行**那一拍才追加，
-    // 所以时刻就是出手时刻。这里不再拿 `ActionRequests` 的增量去反推——反推会把一次提前入队的施放
-    // 记到决策时刻上（最多早一个队列窗），还会把"最后 N 条决策"张冠李戴给被拒的那些。
+    // 成功施放直接读世界的出手日志（`SimulatedCombatWorld.UseLog`）：世界在真正放行那一拍才追加，
+    // 所以时刻就是出手时刻。拿 `ActionRequests` 的增量反推会把提前入队的施放记到决策时刻上，还会张冠李戴。
 
     /// <summary>
-    /// 诊断：**成功施放**的逐发序列（出手时刻、游戏动作 id），直接读世界的只读出手日志。
-    /// 与 <see cref="DecisionLog"/> 的区别：决策日志含 weave 拒收 / 未就绪 / 目标不可打的那些提交，
-    /// 而且记的是决策时刻；这一条只在世界真的放行之后才有记录，时刻也是放行那一刻，
-    /// 所以窗库存账读它才不会由一次没打出去的团辅决策开出一个窗、也不会把窗沿整体提前。
+    /// 诊断：成功施放的逐发序列（出手时刻、游戏动作 id），直接读世界的只读出手日志。
+    /// 与 <see cref="DecisionLog"/> 的区别：这一条只在世界放行之后才有记录，决策日志含被拒的提交且记决策时刻。
     /// </summary>
     public IReadOnlyList<(long AtMs, uint GameId)> AcceptedCasts
     {
@@ -316,8 +272,7 @@ public sealed class RoutineHost : IRotationCallbackHost
         var state = Project(frame);
         _scheduler.Observe(in state);
 
-        // **排班**：歌轴切点与爆发窗头的开关到点就交，不参与收益排序。
-        // 宿主没有 plan、也没有时间轴以外的相位来源，所以这张表就是它全部的"什么时候开爆发"。
+        // 排班：歌轴切点与爆发窗头的开关到点就交，不参与收益排序——这张表就是它全部的"什么时候开爆发"。
         if (lane is PlanActionKind.Ogcd
             && BardScheduleArbiter.TryForce(_scheduler, _kernel, in state, out var scheduled, out _, out var step))
         {
@@ -328,10 +283,8 @@ public sealed class RoutineHost : IRotationCallbackHost
 
         var count = GreedyCandidates.Collect(_kernel, in state, lane, in _scope, _buffer, out _);
 
-        // **DoT 续期安全层**：与生产同一个判据与同一个域内查找（`BardSafetyPolicy`），只在 GCD 车道改判。
-        // 它只在那一发真的进了域时才生效——玩家禁了 DoT、或目标不可打时照常走策略，
-        // 与生产按 `IndexOf` 返回 -1 时退回收益排序是同一个行为。这里说的"域内查找"仅指**裁剪之后**
-        // 这一步：域是怎么建起来的（含点名那一件的 `UnknownGain` 豁免）由候选生成负责，本处不重复判。
+        // DoT 续期安全层：与生产同一个判据与同一个域内查找，只在 GCD 车道改判，且只在那一发真的进了域时才生效
+        // （玩家禁了 DoT 或目标不可打时照常走策略）。域怎么建起来（含点名那一件的 `UnknownGain` 豁免）由候选生成负责。
         if (lane is PlanActionKind.Gcd && _forcedRefresh is { } forcedAction)
         {
             var forcedIndex = BardSafetyPolicy.IndexOf(_buffer.AsSpan(0, count), forcedAction);
@@ -343,8 +296,7 @@ public sealed class RoutineHost : IRotationCallbackHost
             }
         }
 
-        // **窗尾 DoT 排班**：安全层没要续期时，排班可以在窗尾点一发续期（与生产同一条判据、
-        // 同一个"先在域里找它"的查找）。它在安全层之后、收益排序之前。
+        // 窗尾 DoT 排班：安全层没要续期时，排班可以在窗尾点一发续期。它在安全层之后、收益排序之前。
         if (lane is PlanActionKind.Gcd
             && _scheduler.TryDueWindowTail(in state, out var tailStep)
             && BardActions.TryFindByCanonicalId(tailStep.ActionId, out var tailAction))
@@ -498,7 +450,7 @@ public sealed class RoutineHost : IRotationCallbackHost
             return ActionTarget.CurrentTarget;
         }
 
-        // 规划形状本身就是 `Self`：事实表里没有 `side=target` 状态的动作（单目标直伤、AoE）
+        // 规划形状本身就是 `Self`：事实表里没有 `side=target` 状态的动作（单目标直伤、群攻）
         // 在候选域里只有一条自身目标的候选，落点本来就是当前目标。这不是回退，单独计。
         SelfShapedHostileCasts++;
         return ActionTarget.CurrentTarget;

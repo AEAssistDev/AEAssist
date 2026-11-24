@@ -11,7 +11,7 @@
 场景改的是 `ApplyScenarioToWorld`（`BardScenarioController.cs:183`）里写的**世界初值**，不是又一份常量表：
 
 - 玩家、遭遇、实体、队伍、状态、量谱各有唯一出处（世界的字段），场景只写它要覆盖的那几项，其余留在默认值上。
-- **技能表不归场景**：它是**环境持有的那一份**（`BardActionTable.BardDefaults`，`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:95`；类本身在 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:10`），等价于真机上的 Lumina `Action` 表——世界按 id 查它，场景改不动它；模拟器替用户挑的那瓶药也属于这一份。
+- **技能表不归场景**：它是**环境持有的那一份**（`BardActionTable.BardDefaults`，`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:72`；类本身在 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:8`），等价于真机上的 Lumina `Action` 表——世界按 id 查它，场景改不动它；模拟器替用户挑的那瓶药也属于这一份。
 - 场景**只做 setup，不做战斗规则**：提交之后的后果（复唱起转、动画锁、资源扣除、buff、掉血）由世界按技能表自己推。
 - 要"从战斗中途起跑"时用 `PutOnRecast` / `PutItemOnRecast` **铺状态**（见"铺中间态"），不伪造历史。
 - 时间也是世界的一件状态：`Select` 推一格，其余由按钮或 `--bard-smoke` 的遍历推进。
@@ -20,7 +20,7 @@
 
 世界里的动作机制只有一份输入：环境持有的技能表。**表里没有的动作一律报不可用**——就绪读数为假、`TryUseAction` 返回带动作 id 的失败。表里漏了哪一条会当场表现为动作打不出去：面板的"世界状态"区报出动作 id 与失败原因（不在表里、等级不够、前提不满足、复唱没走完、类目不匹配各有说法），不会用假就绪骗过规则。
 
-表由环境持有、不随场景变；调试手法是面板本身——表里少了哪一条，面板报出动作 id 与原因；要改表就改环境那一份（`BardActionTable.BardDefaults`，`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:95`，一处），所有场景一起变。补条目是**改环境那份技能表**，不是在替身里塞一个恒 `true`。
+表由环境持有、不随场景变；调试手法是面板本身——表里少了哪一条，面板报出动作 id 与原因；要改表就改环境那一份（`BardActionTable.BardDefaults`，`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:72`，一处），所有场景一起变。补条目是**改环境那份技能表**，不是在替身里塞一个恒 `true`。
 
 ## 等级与前提：技能表上的门
 
@@ -42,7 +42,7 @@
 
 - **动作按声明改它**：`GaugeEffects`（`SimulatedGaugeEffect`：设歌 / 加灵魂之声 / 加诗心，可带条件）；施加值**钳在契约允许的范围内**，越界会被发布器把整片判为不可用。
 - **时间推它**：`Advance` 的第六步（`AdvanceGauge`）让歌计时递减，归零则歌结束（活动歌回"无"、诗心归零）。
-- **累积由规则声明**：`DeclareGaugeRules`（`SimulatedGaugeRule`：条件 + 触发类别 + 效果）；诗人包的规则表里是灵魂之声 +5 一条，诗心由 `BardGaugeModel` 的歌内 3 秒判定推进（`JudgeRepertoire`，`acr/src/AEAssist4.JobPack.Bard/BardGaugeModel.cs:369`），贤者那一路通过 `TryTakeRecastAdvance` 减碎心箭复唱。
+- **累积由规则声明**：`DeclareGaugeRules`（`SimulatedGaugeRule`：条件 + 触发类别 + 效果）；诗人包的规则表里是灵魂之声 +5 一条，诗心由 `BardGaugeModel` 的歌内 3 秒判定推进（`JudgeRepertoire`，`acr/src/AEAssist4.JobPack.Bard/BardGaugeModel.cs:301`），贤者那一路通过 `TryTakeRecastAdvance` 减碎心箭复唱。
 
 世界的代码里不出现具体增量数值（增量与钳制上限由声明带入），条件判定只有一处实现（`ConditionMet`）。量谱效果与状态的条件读"这一发落下之前"的量谱，累积规则读当前量谱（Apex Arrow 的条件是灵魂之声 ≥ 80，而它自己会打掉灵魂之声）。
 
@@ -135,7 +135,7 @@ dotnet run --project test/AEAssist4.Simulator -- --level=50     # 把玩家等�
 
 **三种模式互斥**（`--bard-smoke` / `--combat-smoke` / `--combat-run`）：它们驱动同一个 rotation，同帧交错会互相改状态；任意两个同时给出会当场抛，消息点名是哪两个开关（`Program.ParseMode`）。`--smoke` 与 `--level=N` 不是"模式"，与任何一个都能并存。
 
-交互模式使用 `Simulator Bard scenarios` 面板选场景，推进按钮让模拟时间往前走，"世界状态"区显示玩家等级、GCD 剩余、动画锁、已声明动作数与最近一次失败（`SimulatorWindow.cs:425`）。`--bard-smoke` 对全部场景做"切换 → 推进一步"并退出，失败返回非零。新增场景时同时更新 controller enum、`ApplyScenarioToWorld`、面板、smoke 遍历和 `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/SimulatorBardScenarioTests.cs`；场景要用的动作若不在**环境那份技能表**里，补的是 `BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:95`）。
+交互模式使用 `Simulator Bard scenarios` 面板选场景，推进按钮让模拟时间往前走，"世界状态"区显示玩家等级、GCD 剩余、动画锁、已声明动作数与最近一次失败（`SimulatorWindow.cs:425`）。`--bard-smoke` 对全部场景做"切换 → 推进一步"并退出，失败返回非零。新增场景时同时更新 controller enum、`ApplyScenarioToWorld`、面板、smoke 遍历和 `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/SimulatorBardScenarioTests.cs`；场景要用的动作若不在**环境那份技能表**里，补的是 `BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:72`）。
 
 ### `--combat-run`：120 秒连续推演
 

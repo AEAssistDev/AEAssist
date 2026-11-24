@@ -6,7 +6,6 @@ using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.Simulation;
-
 using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.BardAI.Trainer.Analysis;
@@ -14,28 +13,19 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <summary>
 /// 单点偏离实验：用「基线轨迹 + 逐点强制替代 + 重放读前缀威力」回答
 /// 「单步贪心在每一类决策上是不是已经最优，差多少」。
-///
-/// <para>
-/// 流程固定为四步：① 默认策略跑一遍并录制每一格；② 同一条轨迹再跑一遍，证明基线逐位相同、
-/// 录制包装不改行为；③ 从 <c>[0, prefixMs)</c> 的轨迹里按类别等距抽样，每点按 Gain 取前若干个替代；
-/// ④ 逐点强制重放<b>副本原长</b>，用 <c>[0, prefixMs)</c> 的前缀威力做差——前缀读的是
-/// <see cref="ScenarioRunner"/> 的 <c>PolicyWindowPotency</c>，与 `eval scenario --window` 同一个字段。
-/// </para>
-/// <para>
-/// 前缀而不是整场，是因为只关心前 170 秒的偏差；但绝不能把重放在 170 秒处截断——
-/// 那会让「战斗快结束了」的判据在末尾提前触发，量到的偏差就成了截断的产物。
-/// </para>
+/// 流程固定为四步：① 默认策略跑一遍并录制每一格；② 同一条轨迹再跑一遍，证明基线逐位相同、录制包装不改行为；
+/// ③ 从 <c>[0, prefixMs)</c> 的轨迹里按类别等距抽样，每点按 Gain 取前若干个替代；④ 逐点强制重放<b>副本原长</b>，
+/// 用 <c>[0, prefixMs)</c> 的前缀威力做差——读的是 <see cref="ScenarioRunner"/> 的 <c>PolicyWindowPotency</c>，与 `eval scenario --window` 同一个字段。
+/// 重放绝不能截断在 prefixMs 处：那会让「战斗快结束了」的判据提前触发，量到的偏差是截断的产物。
 /// </summary>
 internal sealed class DeviationExperiment
 {
-    // 仓库效应量下限（0.3%）：正 delta 超过这个百分比才算「单点读数够大」；与判定规则共用同一常量。
-    // 常量名里的 Noise 不代表判决线。
+    // 0.3% 仓库效应量下限，与判定规则共用同一常量；常量名里的 Noise 不代表判决线。
     private const double NoiseLinePercent = DeviationRules.NoiseLinePercent;
 
     private readonly DeviationOptions _options;
     private readonly Dictionary<string, SetPlan> _plans = new(StringComparer.Ordinal);
 
-    /// <summary>构造。</summary>
     public DeviationExperiment(DeviationOptions options)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -94,7 +84,7 @@ internal sealed class DeviationExperiment
         return report;
     }
 
-    // 去掉重复集名并保持命令行顺序。
+    // 去重并保持命令行顺序。
     private IEnumerable<string> DistinctSets()
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -114,8 +104,7 @@ internal sealed class DeviationExperiment
         var landscape = SetReplayContext.Resolve(_options.Landscape, set, parse);
         var scale = landscape.Scale;
 
-        // 前缀威力不再由本工具自己求和：把 `--prefix-ms` 原样交给 `ScenarioRunner`，读它为
-        // `eval scenario --window` 算出的那个字段——同一场、同一副本、同一个数。
+        // 前缀威力把 `--prefix-ms` 原样交给 `ScenarioRunner`，读它为 `eval scenario --window` 算出的同一个字段。
         var windowMs = DeviationPrefix.Window(prefixMs);
         var defaultReading = ScenarioRunner.Run(parse, set, landscape: scale, windowMs: windowMs);
         var defaultPrefix = DeviationPrefix.Of(defaultReading);
@@ -200,7 +189,7 @@ internal sealed class DeviationExperiment
         };
     }
 
-    // 两次重放的「同一性」：决策哈希 + 整场威力 + 前缀威力都必须逐位相同。
+    // 两次重放的同一性：决策哈希 + 整场威力 + 前缀威力逐位相同。
     private static bool SameReading(
         ScenarioReplicaReading left,
         double leftPrefix,
@@ -210,7 +199,7 @@ internal sealed class DeviationExperiment
         && Math.Abs(left.PolicyPotency - right.PolicyPotency) < 1e-9
         && Math.Abs(leftPrefix - rightPrefix) < 1e-9;
 
-    // 预算按各集待测条数比例分配，余数逐集补齐；每集至少留一条。
+    // 预算按各集待测条数比例分配、余数逐集补齐，每集至少留一条。
     private void AllocateBudget()
     {
         var plans = _plans.Values.ToList();
@@ -244,7 +233,7 @@ internal sealed class DeviationExperiment
             plans[index].Items = plans[index].Items.Take(shares[index]).ToList();
     }
 
-    // 全部强制重放一次，结果按计划顺序落数组（与线程调度无关）。
+    // 全部强制重放一次；结果按计划顺序落数组，与线程调度无关。
     private DeviationOutcome[] Execute(List<DeviationWorkItem> items, long prefixMs)
     {
         var outcomes = new DeviationOutcome[items.Count];
@@ -257,7 +246,6 @@ internal sealed class DeviationExperiment
         return outcomes;
     }
 
-    // 单次强制重放：只改一格，其余照默认策略。
     private static DeviationOutcome Replay(SetPlan plan, DeviationWorkItem item, long prefixMs)
     {
         var forced = new ForcedPolicy(new GreedyPolicy(), item.Point.Lane, item.Point.LaneIndex, item.Forced);
@@ -290,8 +278,7 @@ internal sealed class DeviationExperiment
         }
     }
 
-    // 「强制回原选择」对照：把被选中的那个候选当作偏离目标再跑一遍，结果必须与基线逐位相同。
-    // 这是整条测量链的自证：命中判据、重放、前缀口径三者只要有一处偏移，这里就会非零。
+    // 「强制回原选择」对照：把被选中的候选当作偏离目标再跑一遍，结果必须与基线逐位相同（测量链的自证）。
     private List<SpotCheckRow> IdentityCheck(List<DeviationWorkItem> items, long prefixMs)
     {
         var rows = new List<SpotCheckRow>();
@@ -328,7 +315,7 @@ internal sealed class DeviationExperiment
         return rows;
     }
 
-    // 偏离可复现性抽查：取计划里的首尾两条，各再跑一遍，比较前缀威力与决策哈希。
+    // 可复现性抽查：取计划首尾两条，各再跑一遍，比较前缀威力与决策哈希。
     private VerificationRow SpotCheck(List<DeviationWorkItem> items, long prefixMs)
     {
         var rows = new List<SpotCheckRow>();
@@ -370,7 +357,6 @@ internal sealed class DeviationExperiment
         };
     }
 
-    // 汇总成报告：逐集分类表、跨集分类表、逐点明细。
     private DeviationReport Build(
         List<BaselineRow> baselines,
         DeviationOutcome[] outcomes,
@@ -467,7 +453,6 @@ internal sealed class DeviationExperiment
         };
     }
 
-    // 一个类别的读数；同一套计算既用于逐集行，也用于跨集合并行。
     private CategoryRow BuildCategoryRow(
         string set,
         string category,
@@ -476,7 +461,7 @@ internal sealed class DeviationExperiment
         var categoryOutcomes = outcomes
             .Where(outcome => outcome.Item.Category == category)
             .ToList();
-        // 重放失败的点 Reading 非空但 Delta 是 NaN，统计时必须剔除，否则会污染最大值与中位数。
+        // 重放失败的点 Delta 是 NaN，必须剔除，否则污染最大值与中位数。
         var relevant = categoryOutcomes.Where(outcome => !double.IsNaN(outcome.Delta)).ToList();
         var deltas = relevant.Select(outcome => outcome.Delta).ToList();
         var percents = relevant.Select(outcome => outcome.DeltaPercent).ToList();
@@ -487,7 +472,7 @@ internal sealed class DeviationExperiment
         var positive = relevant.Count(outcome => outcome.Delta > 0d);
         var aboveNoise = relevant.Count(outcome => outcome.DeltaPercent > DeviationRules.NoiseLinePercent);
 
-        // 规则②的逐集证据：每集取自己的最大 delta；只有跨集行才可能凑出「至少两集」。
+        // 规则②的逐集证据：每集取自己的最大 delta，只有跨集行才可能凑出「至少两集」。
         var setMaxima = categoryOutcomes
             .Where(outcome => !double.IsNaN(outcome.Delta))
             .GroupBy(outcome => outcome.Item.Set, StringComparer.Ordinal)
@@ -537,7 +522,6 @@ internal sealed class DeviationExperiment
         };
     }
 
-    // 一个决策点的明细：候选全表 + 本点被测的偏离。
     private static PointRow BuildPointRow(IReadOnlyList<DeviationOutcome> outcomes)
     {
         var first = outcomes[0];
@@ -633,7 +617,7 @@ internal sealed class DeviationExperiment
         return builder.ToString();
     }
 
-    // 目标形状的可读标识（敌人身份带 ObjectId 与生命周期序号）。
+    // 目标形状的可读标识；敌人身份带 ObjectId 与生命周期序号。
     internal static string TargetToken(in PlanAction action)
     {
         var target = action.Target;
@@ -647,11 +631,9 @@ internal sealed class DeviationExperiment
         return target.Kind.ToString().ToLowerInvariant();
     }
 
-    // 车道代号。
     internal static string LaneToken(PlanActionKind lane) =>
         lane == PlanActionKind.Gcd ? "gcd" : "ogcd";
 
-    // 决策哈希的固定十六进制写法。
     private static string Hash(ulong hash) => string.Create(CultureInfo.InvariantCulture, $"0x{hash:X16}");
 
     // 等价命令行，写进报告供复现。
@@ -673,22 +655,17 @@ internal sealed class DeviationExperiment
     // 一集的运行上下文：解析结果、尺子、基线与待测列表。
     private sealed class SetPlan
     {
-        /// <summary>集名。</summary>
         public required string Set { get; init; }
 
         /// <summary>参考序列（第一条）。</summary>
         public required FflogsReferenceSequence Parse { get; init; }
 
-        /// <summary>尺子。</summary>
         public required ScenarioLandscape Scale { get; init; }
 
-        /// <summary>尺子的溯源信息。</summary>
         public required LandscapeResolution Landscape { get; init; }
 
-        /// <summary>基线读数。</summary>
         public required BaselineRow Baseline { get; init; }
 
-        /// <summary>基线前缀威力。</summary>
         public required double BaselinePrefix { get; init; }
 
         /// <summary>按预算截断后的待测列表。</summary>

@@ -4,12 +4,9 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个事件。除了 `timestamp` 与 `type`，全部可空：FFLogs 同一个 `type` 在不同场景下会省字段
-/// （自施 buff 没有 `targetID`，`applybuff` 不带 `stack`，`damage` 的 `amount` 可能缺），
-/// 缺字段不是坏数据。反过来，缺 `timestamp`/`type` 的事件一定是坏的（拼错页、串了流），
-/// 用 <see cref="Validate"/> 当场点名。
-///
-/// 未知字段收进 <see cref="Extra"/>：v2 会加字段，我们不想为了"多了一个键"就改一遍解码。
+/// 一个事件。除 `timestamp` 与 `type` 外全部可空：同一 `type` 在不同场景会省字段，缺字段不是坏数据；
+/// 缺 `timestamp`/`type` 的事件一定是坏的（拼错页、串了流），用 <see cref="Validate"/> 当场点名。
+/// `sourceID`/`targetID` 是报告内 actor id（对应 <see cref="FflogsActor.Id"/>）；未知字段收进 <see cref="Extra"/>。
 /// </summary>
 public sealed record FflogsEvent
 {
@@ -21,11 +18,9 @@ public sealed record FflogsEvent
     [JsonPropertyName("type")]
     public string? Type { get; init; }
 
-    /// <summary>来源 actor id。</summary>
     [JsonPropertyName("sourceID")]
     public long? SourceId { get; init; }
 
-    /// <summary>目标 actor id。</summary>
     [JsonPropertyName("targetID")]
     public long? TargetId { get; init; }
 
@@ -33,15 +28,12 @@ public sealed record FflogsEvent
     [JsonPropertyName("sourceInstance")]
     public long? SourceInstance { get; init; }
 
-    /// <summary>目标实例号。</summary>
     [JsonPropertyName("targetInstance")]
     public long? TargetInstance { get; init; }
 
-    /// <summary>动作/状态 id。</summary>
     [JsonPropertyName("ability")]
     public FflogsAbility? Ability { get; init; }
 
-    /// <summary>层数（buff 类事件）。</summary>
     [JsonPropertyName("stack")]
     public long? Stack { get; init; }
 
@@ -65,7 +57,6 @@ public sealed record FflogsEvent
     [JsonPropertyName("packetID")]
     public long? PacketId { get; init; }
 
-    /// <summary>伤害倍率（`calculateddamage`）。</summary>
     [JsonPropertyName("multiplier")]
     public double? Multiplier { get; init; }
 
@@ -73,19 +64,16 @@ public sealed record FflogsEvent
     [JsonPropertyName("gaugeID")]
     public string? GaugeId { get; init; }
 
-    /// <summary>量谱数据 1（含义随 `gaugeID` 变，待实测）。</summary>
+    /// <summary>量谱数据 1..4（含义随 `gaugeID` 变，见 `FflogsV2Gauge`）。</summary>
     [JsonPropertyName("data1")]
     public string? Data1 { get; init; }
 
-    /// <summary>量谱数据 2。</summary>
     [JsonPropertyName("data2")]
     public string? Data2 { get; init; }
 
-    /// <summary>量谱数据 3。</summary>
     [JsonPropertyName("data3")]
     public string? Data3 { get; init; }
 
-    /// <summary>量谱数据 4。</summary>
     [JsonPropertyName("data4")]
     public string? Data4 { get; init; }
 
@@ -93,7 +81,6 @@ public sealed record FflogsEvent
     [JsonPropertyName("sourceResources")]
     public FflogsResources? SourceResources { get; init; }
 
-    /// <summary>目标那一刻的位置/血量。</summary>
     [JsonPropertyName("targetResources")]
     public FflogsResources? TargetResources { get; init; }
 
@@ -101,11 +88,7 @@ public sealed record FflogsEvent
     [JsonPropertyName("auras")]
     public List<FflogsAura>? Auras { get; init; }
 
-    /// <summary>
-    /// `targetabilityupdate` 的可选中标志（0 / 1；其他类型没有这个键）。
-    /// 参考侧 KPI 用它算"没有任何 boss 可选中"的区间——不读 <see cref="Extra"/> 是因为
-    /// 这是唯一一条需要逐事件判真假的可选字段，藏在扩展字段里会让调用点散开。
-    /// </summary>
+    /// <summary>`targetabilityupdate` 的可选中标志（0 / 1）；参考侧 KPI 用它算没有 boss 可选中的区间。</summary>
     [JsonPropertyName("targetable")]
     public long? Targetable { get; init; }
 
@@ -117,8 +100,7 @@ public sealed record FflogsEvent
     public long RelativeMs(long fightStartTime) => (Timestamp ?? fightStartTime) - fightStartTime;
 
     /// <summary>
-    /// 必填字段的检查。`index` 是这条事件在本页里的序号，`raw` 是原文（截断后进消息），
-    /// 两者都为了"坏在哪一条"能被直接定位，而不是抛一个 `NullReferenceException`。
+    /// 必填字段检查。`index` 是这条事件在本页里的序号，`raw` 是原文（截断后进消息），都为了坏在哪一条能被定位。
     /// </summary>
     public FflogsEvent Validate(int index, string raw)
     {

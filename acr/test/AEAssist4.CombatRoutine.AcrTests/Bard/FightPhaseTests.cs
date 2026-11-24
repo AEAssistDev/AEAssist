@@ -5,24 +5,13 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 阶段图：让"血量轴"可以被表达。
-///
-/// <para>
-/// 这一组钉四件事：① 相对偏移展开成绝对段是纯函数、逐段可比对；
-/// ② 用真实的 m2s 时间轴反向验证——把它的绝对段写成阶段图再展开，必须逐段相同；
-/// ③ 缺阶段解析时必须抛，不能退化成一堆猜测的绝对段；
-/// ④ 血量轴夹具上"阶段图在场"与"缺席"给出不同的窗口，因果可见（与时间轴进内核同一条判据）。
-/// </para>
+/// 阶段图：让"血量轴"可以被表达。相对偏移展开成绝对段是纯函数；用真实 m2s 时间轴反向验证；
+/// 缺阶段解析必须抛；血量轴夹具上"阶段图在场"与"缺席"给出不同的窗口。
 /// </summary>
 public sealed class FightPhaseTests
 {
     /// <summary>
-    /// 相对偏移展开成绝对段，逐段可比对。
-    ///
-    /// <para>
-    /// 同一个阶段图配两份不同的解析（打得快 / 打得慢），展开结果必须按各自的起点整体平移——
-    /// 这正是"阶段内的机制是相对偏移"要保证的东西。
-    /// </para>
+    /// 同一份阶段图配两份解析（打得快 / 打得慢），展开结果按各自的起点整体平移——阶段内的机制是相对偏移。
     /// </summary>
     [Fact]
     public void TheSameGraphExpandsRelativeToWhicheverResolutionItGets()
@@ -56,12 +45,7 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// 用 m2s 反向验证：把它的绝对段逐段写成阶段图、再展开，必须逐段相同。
-    ///
-    /// <para>
-    /// 这条用例是阶段图语言的验收方式。只比段数会漏掉整段偏移，所以
-    /// <see cref="FightPhaseExpansion.Matches"/> 比的是三个字段全等。
-    /// </para>
+    /// 把 m2s 的绝对段逐段写成阶段图再展开，必须逐段相同：<see cref="FightPhaseExpansion.Matches"/> 比三个字段全等。
     /// </summary>
     [Fact]
     public void TheShippedM2sExpandsBackToItsOwnAbsoluteSegments()
@@ -92,12 +76,7 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// 缺一个阶段的解析就拒绝求值。
-    ///
-    /// <para>
-    /// 这条是本类型最重要的一条：半张图展开出来的窗口比"完全没有轴"更危险——
-    /// 世界会按一张缺段的表翻转可选中位，而读数看起来正常。
-    /// </para>
+    /// 缺一个阶段的解析就拒绝求值：半张图展开出的窗口比"完全没有轴"更危险，世界会按缺段的表翻转可选中位。
     /// </summary>
     [Fact]
     public void AnUnresolvedPhaseIsNeverSilentlyDropped()
@@ -120,14 +99,8 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// 血量轴夹具：阶段图在场与缺席给出不同的窗口（因果可见）。
-    ///
-    /// <para>
-    /// 合成一场"阶段 1 打到 70 % 血进入阶段 2，阶段 2 的 8 000 ms 不可选中"。
-    /// 击杀时间不同的两份日志把阶段 2 的起点解析到不同毫秒，于是不可选中窗口落在不同位置——
-    /// 这正是绝对段表达不了的那种副本。反过来，同一份日志用"绝对段"写法，
-    /// 窗口就钉死在一个 DPS 上。
-    /// </para>
+    /// 血量轴夹具：阶段 1 打到 70 % 血进阶段 2，阶段 2 的 8 000 ms 不可选中。击杀时间不同的两份日志
+    /// 把阶段 2 起点解析到不同毫秒，窗口落在不同位置——绝对段表达不了这件事，它会把窗口钉死在一个 DPS 上。
     /// </summary>
     [Fact]
     public void AHpPhaseMovesWithTheKillSpeedWhileAnAbsoluteScheduleDoesNot()
@@ -202,18 +175,8 @@ public sealed class FightPhaseTests
     }
 
     /// <summary>
-    /// 轴文件里写一张血量轴阶段图，读出来再展开。
-    ///
-    /// <para>
-    /// 这条钉的是"写轴的人有语言可用"：`schedule.phases` 里的 `hp-below` 阶段 +
-    /// 相对偏移脚本，读进 <see cref="FightScheduleFile.Phases"/> 后能按一份解析展开成绝对段。
-    /// 没有它，`FightPhaseGraph` 只是一个没人能填的类。
-    /// </para>
-    /// <para>
-    /// 同时钉住"没有 phases 时是 null"——不能把空图与缺席混为一谈：
-    /// 空图会让 <see cref="FightPhaseExpansion.ToSegments"/> 交出空表，
-    /// 而缺席要走绝对段那条路。
-    /// </para>
+    /// 轴文件里写一张血量轴阶段图，读出来再展开：`schedule.phases` 的 `hp-below` 阶段 + 相对偏移脚本
+    /// 能按一份解析展开成绝对段。没有 phases 时是 null 而不是空图（空图会交出空表，缺席要走绝对段那条路）。
     /// </summary>
     [Fact]
     public void AnHpPhaseGraphInTheAxisFileBecomesAbsoluteSegments()

@@ -1,18 +1,13 @@
-﻿using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
-/// 独立 CD 技能的逐帧空转计数（与 KPI 的 idle-aligned / idle-free 同口径）：每一步，若某个 CD 技能处于满层
-/// （<c>charges == maxCharges</c>），这一步的时长计为空转。只在世界推进的每一步调用 <see cref="Observe"/>。
-///
-/// <para>
-/// 两套读数：<see cref="TotalIdleMs"/> 是"秒 × 技能数"的粗代理（早期训练标签用），
-/// <see cref="FreeIdleCasts"/> / <see cref="AlignedIdleCasts"/> 是 KPI 的精确口径 —— 每一步的
-/// <c>dt / 世界复唱</c> 累加，单位是"丢掉了几次施放"，自由组与对齐组分开，和门槛文件的
-/// <c>idle-free</c> / <c>idle-aligned</c> 逐动作行同源。
-/// </para>
+/// 独立 CD 技能的逐帧空转计数（与 KPI 的 idle-aligned / idle-free 同口径）：每一步若某个 CD 技能满层，
+/// 这一步的时长计为空转。只在世界推进的每一步调用 <see cref="Observe"/>。
+/// 两套读数：<see cref="TotalIdleMs"/> 是"秒 × 技能数"的粗代理，<see cref="FreeIdleCasts"/> /
+/// <see cref="AlignedIdleCasts"/> 是 KPI 的精确口径（每步累加 <c>dt / 世界复唱</c>，单位是"丢掉了几次施放"）。
 /// </summary>
 public sealed class CdIdleFrameCounter
 {
@@ -55,7 +50,6 @@ public sealed class CdIdleFrameCounter
         BardAction.ArmysPaeon,
     ];
 
-    /// <summary>构造计数器。</summary>
     public CdIdleFrameCounter(SimulatedCombatWorld world)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));

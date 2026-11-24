@@ -5,13 +5,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 排班面基因的参数：改 `SchedulePlan` 里某一件的一个数（窗头条目的 `GcdOffset`、绝峰箭的两个门槛、
-/// 某首歌的切点提前量）。三档共用一个值对象，因为注入点只有一处
-/// （`BardPolicyOptions.Schedule`），差别只在改哪个字段。
-///
-/// <para>
-/// 改的是**出厂排班的一份副本**（`SchedulePlan.Default` 的 `with`），生产那份静态实例一个字节不动。
-/// 动作按规范 id 匹配，所以排班里换了动作也能定位。
-/// </para>
+/// 某首歌的切点提前量）。三档共用这个值对象，注入点只有 `BardPolicyOptions.Schedule` 一处。
+/// 改的是出厂排班的一份副本（`SchedulePlan.Default` 的 `with`），动作按规范 id 匹配。
 /// </summary>
 internal readonly record struct GeneScheduleEdit(
     uint ActionId,
@@ -38,7 +33,6 @@ internal readonly record struct GeneScheduleEdit(
             ? BardActions.Of(action).Key.Value
             : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"action:{ActionId}");
 
-    /// <summary>参数字符串（报告与候选去重用）。</summary>
     public string Describe()
     {
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
@@ -51,9 +45,7 @@ internal readonly record struct GeneScheduleEdit(
         return string.Create(invariant, $"{ActionKey}: CutLeadMs {CutLeadDeltaMs:+0;-0}ms");
     }
 
-    /// <summary>
-    /// 把这一处改动落到给它的排班表上；动作不在对应表里时抛（静默不改会让配对跑成"有基因=无基因"）。
-    /// </summary>
+    /// <summary>把这一处改动落到给定排班表上；动作不在对应表里时抛（静默不改会让配对跑成「有基因 = 无基因」）。</summary>
     public SchedulePlan Apply(SchedulePlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -88,7 +80,6 @@ internal readonly record struct GeneScheduleEdit(
                 string.Create(System.Globalization.CultureInfo.InvariantCulture,
                     $"action {ActionId} is not a burst head step."));
 
-        // 稳定排序：偏移相同时保持输入里的先后次序（同一份输入永远给同一份输出）。
         var ordered = steps
             .Select((step, index) => (Step: step, Index: index))
             .OrderBy(pair => pair.Step.GcdOffset)

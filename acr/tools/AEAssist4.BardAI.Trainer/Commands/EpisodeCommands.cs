@@ -58,9 +58,8 @@ internal static class EpisodeCommands
         if (options.TraceJsonlPath is not null && to - from > 1)
             throw new ArgumentException("--trace-jsonl writes one episode; narrow --seeds to one seed.");
 
-        // 场景由 seed 决定（`EpisodeScenarios.ForSeed`），控制开关只对 `eval`/`baseline` 生效。
-        // 静默忽略会让"锁了爆发怎么没差别"这种读数看起来像结论——实测 `run --lock-burst` 与不锁
-        // 逐位相同，所以这里必须出声。
+        // 场景由 seed 决定（`EpisodeScenarios.ForSeed`），控制开关只对 `eval`/`baseline` 生效：
+        // 静默忽略会让"锁了爆发怎么没差别"这种读数看起来像结论，所以这里必须出声。
         if (options.LockBurst || options.LockDot || options.BanKeys is not null)
             Console.Error.WriteLine(
                 "warning: run takes its scenario from the seed; --lock-burst/--lock-dot/--ban are ignored here "

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Bard;
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine.Ai.Planning;
@@ -8,15 +8,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 歌轴余量（<see cref="BardSongCycle.DefaultCycleSlackMs"/>）从常量走到**排班表**的那一段：
-/// 出场默认带余量、余量 0 回到旧轴、换余量只动歌轴，以及最要紧的一条——
-/// **爆发网格不许跟着余量漂**（它跟队伍支援窗的 120 秒走）。
-///
-/// <para>
-/// 为什么这条要单独钉：`BardScheduler.BurstAnchorFor` 与 `RestartBurstAt` 里的 120 000 是
-/// 队伍支援窗周期（<c>PartyBuffCycleMs</c>），而歌轴周期现在是 121 500。两者混用的话，
-/// 每一圈爆发都会往外漂 1 500 毫秒，而读数上只表现为"团辅交晚了"，很难与"爆发窗相位变了"区分。
-/// </para>
+/// 歌轴余量（<see cref="BardSongCycle.DefaultCycleSlackMs"/>）从常量走到排班表：出场默认带余量、
+/// 余量 0 回到旧轴、换余量只动歌轴，且爆发网格不跟着余量漂（它跟队伍支援窗的 120 秒走，歌轴周期是 121 500）。
 /// </summary>
 public class BardSongCycleSlackTests
 {
@@ -30,7 +23,7 @@ public class BardSongCycleSlackTests
         Assert.Equal((114u, 2_000L), (zero[1].ActionId, zero[1].CutLeadMs));
         Assert.Equal((116u, 11_000L), (zero[2].ActionId, zero[2].CutLeadMs));
 
-        // 与旧排班表逐项相同：这条是"slack=0 ⇒ 今天的行为"在**数据层**的对照断言。
+        // 与旧排班表逐项相同：slack=0 ⇒ 今天的行为，在数据层对照。
         var legacy = SchedulePlan.Default with
         {
             SongAxis =
@@ -57,15 +50,9 @@ public class BardSongCycleSlackTests
     }
 
     /// <summary>
-    /// 爆发网格不随歌轴余量漂：两条 scheduler 只在歌轴上差 1 500 毫秒，
-    /// 到 122 500 毫秒（第二圈刚开始）时窗头锚点必须**是同一个数**，
-    /// 且等于 `第一拍 + 窗头偏移 + 120 000`——不是 `+ 121 500`。
-    ///
-    /// <para>
-    /// 122 500 是这条判据唯一有区分度的探针：按队伍窗的 120 000 算，它落在第 1 圈
-    /// （`(122 500 − 2 500) / 120 000 = 1`），锚点推到 125 000；若被歌轴的 121 500 污染，
-    /// 同一时刻只算到第 0 圈，锚点掉回 5 000。
-    /// </para>
+    /// 爆发网格不随歌轴余量漂：两条 scheduler 只在歌轴上差 1 500 毫秒，122 500 毫秒时窗头锚点必须相同，
+    /// 且等于 `第一拍 + 窗头偏移 + 120 000`，不是 `+ 121 500`。
+    /// 122 500 是唯一有区分度的探针：按 120 000 算它落在第 1 圈，锚点推到 125 000；被 121 500 污染则掉回 5 000。
     /// </summary>
     [Fact]
     public void TheBurstGridDoesNotFollowTheSongSlack()

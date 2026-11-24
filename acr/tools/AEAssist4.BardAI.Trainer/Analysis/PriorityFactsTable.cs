@@ -3,16 +3,12 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 把效果账投影成「无 buff、无状态」的静态表：不读战斗读数、不读训练数据，只做算术。
-///
-/// <para>
-/// 投影是 <see cref="ActionEffectModel"/> 的一个切片，不是另一套口径：DoT 的 tick 只在
-/// facts 声明了 `PotencyPerTick` 时才有值，`refreshOnly` 单列，0 威力动作不参与排序比较。
-/// </para>
+/// 把效果账投影成「无 buff、无状态」的静态表：不读战斗读数，只做算术。
+/// DoT 的 tick 只在 facts 声明了 `PotencyPerTick` 时才有值，`refreshOnly` 单列，0 威力动作不参与排序比较。
 /// </summary>
 internal static class PriorityFactsTable
 {
-    /// <summary>按复唱折算率降序（同率按 key 排序）生成全表。</summary>
+    /// <summary>按复唱折算率降序（同率按 key）生成全表。</summary>
     public static IReadOnlyList<PriorityFactsRow> Build() => Build(ActionEffectModel.Build());
 
     /// <summary>用给定效果账生成静态表。</summary>
@@ -26,7 +22,7 @@ internal static class PriorityFactsTable
             .ToArray();
     }
 
-    /// <summary>投影一行；投影不改变任何声明，只做算术。</summary>
+    /// <summary>投影一行；不改变任何声明，只做算术。</summary>
     internal static PriorityFactsRow Project(ActionEffect effect)
     {
         ArgumentNullException.ThrowIfNull(effect);

@@ -12,8 +12,6 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// 用法：<c>analyze headroom --allow-research --category=dot-refresh|burst-gcd [--set=...] [--landscape=auto]
 /// [--slots=2] [--max-points=N] [--prefix-ms=N] [--advance-slack-ms=N] [--max-replays=N] [--threads=N]
 /// [--no-verify-full] [--table=path] [--out=path] [--md=path]</c>。
-/// </para>
-/// <para>
 /// 退出码：参数错误 / 基线不确定 / 数据缺失 / 自检失败 → 2；否则 0。
 /// </para>
 /// </summary>
@@ -105,7 +103,7 @@ internal static class HeadroomCommand
     }
 
     // 参数解析：与 `analyze apex-shadow` 同名同义，另加 --category 与 --slots；未知选项直接报错。
-    // `internal`：测试要按真实参数面断言默认值与拒绝面，但不跑世界。
+    // `internal`：测试按真实参数面断言默认值与拒绝面，不跑世界。
     internal static HeadroomOptions Parse(string[] args)
     {
         var options = new HeadroomOptions { AllowResearch = false };
@@ -181,7 +179,6 @@ internal static class HeadroomCommand
         return options;
     }
 
-    // 取选项值：有内联值就用内联，否则吃下一个参数。
     private static string Value(string[] args, ref int index, string key, string? inline)
     {
         if (inline is not null)
@@ -191,14 +188,12 @@ internal static class HeadroomCommand
         return args[++index];
     }
 
-    // 逗号或分号分隔的集名列表。
     private static string[] SplitList(string value) =>
         value
             .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-    // 正整数。
     private static int Positive(string value, string key)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
@@ -206,7 +201,6 @@ internal static class HeadroomCommand
         return parsed;
     }
 
-    // 非负整数。
     private static int NonNegative(string value, string key)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 0)
@@ -214,7 +208,6 @@ internal static class HeadroomCommand
         return parsed;
     }
 
-    // 区间内的整数（含两端）。
     private static int Between(string value, string key, int minimum, int maximum)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)

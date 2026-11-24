@@ -9,18 +9,9 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>
 /// 倒计时跑道上的端到端行为：决策由规划器算出来，不由写死的动作 id。
-///
-/// <para>
-/// 这些用例跑的是真实世界 + 真实调度器 + 真实策略，不是内核单点。判据是三条：
-/// </para>
-/// <list type="number">
-/// <item><description>倒计时里会出手（预拉确实发生了，否则这套判据只是"什么都不许做"）；</description></item>
-/// <item><description>会命中目标的动作，落地时刻不早于开怪前 300 ms；</description></item>
-/// <item><description>抢开之后（<c>InCombat</c> 翻真、倒计时读数可能残留）照常出手，不被预拉门卡住。</description></item>
-/// </list>
-/// </summary>
+/// 跑真实世界 + 真实调度器 + 真实策略。判据三条：倒计时里会出手；会命中目标的动作落地不早于开怪前 300 ms；
+/// 抢开之后（`InCombat` 翻真、倒计时读数可能残留）照常出手。
 public sealed class BardCountdownEpisodeTests
 {
     // 判据常量必须与 `BardPlanningKernel` 的两个常量同步。它们是故意的重复：
@@ -41,9 +32,7 @@ public sealed class BardCountdownEpisodeTests
             $"nothing was submitted during the countdown; trace={Describe(result)}");
 
         // ② 会命中目标的动作，落地时刻不早于开怪前 300 ms。
-        //
-        // 这里复算"落地 = 按下 + 1 200"：这条算式是内核判据的同一份，
-        // 复算一遍才能发现"判据放行了、实际提交却更早"这种两处口径分叉。
+        // 复算"落地 = 按下 + 1 200"：与内核判据同一份算式，复算才发现"判据放行、提交却更早"的分叉。
         var pullAtMs = countdownMs;
         var earliestAllowedMs = pullAtMs - LandingGuardMs;
         foreach (var entry in result.Trace)
@@ -86,10 +75,8 @@ public sealed class BardCountdownEpisodeTests
     [Fact]
     public void AFightThatStartsEarlyKeepsRunningInsteadOfFreezingOnThePrePullGate()
     {
-        // 抢开：队友在倒计时还剩 4 秒时把 Boss 拉起来。世界的形态是
-        // `InCombat = true` 而 `CountdownRemainingMs` 还残留着读数——
-        // 投影必须让 `InCombat` 优先，否则预拉门会继续按"还没开怪"判，
-        // 于是头几秒一发都不出（而这正是"ACR 乱了"的形状）。
+        // 抢开：队友在倒计时还剩 4 秒时拉起 Boss，世界里 `InCombat = true` 而倒计时读数还残留。
+        // 投影必须让 `InCombat` 优先，否则预拉门继续按"还没开怪"判，头几秒一发都不出。
         var world = TrainingWorld.Create();
         world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with
         {
@@ -107,10 +94,8 @@ public sealed class BardCountdownEpisodeTests
             $"the rotation submitted nothing for 6 s after an early pull; requests={world.ActionRequests}");
     }
 
-    // "会命中目标"的判据不能用 `BardActions.Of(action).Potency`——`BardActionDef` 是包的
-    // 决策面条目，没有威力字段（威力在事实表与 `BardPotencyScalings` 里）。
-    // 这里用事实表的"是否有目标侧施加状态"+"是否纯伤害"两条合一：
-    // 诗人所有会伤害 Boss 的动作要么有威力，要么给目标挂 DoT。
+    // "会命中目标"不能用 `BardActionDef.Potency`（决策面条目没有威力字段），改用事实表的
+    // "目标侧施加状态"或"纯伤害"：诗人所有伤害动作要么有威力，要么给目标挂 DoT。
     private static bool HitsTarget(uint actionId)
     {
         var spec = BardActionTable.Find((int)actionId);
@@ -131,4 +116,3 @@ public sealed class BardCountdownEpisodeTests
         return runner.Run(options, scenario);
     }
 }
-

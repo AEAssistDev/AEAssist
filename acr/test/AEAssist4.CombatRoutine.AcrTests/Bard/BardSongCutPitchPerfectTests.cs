@@ -8,18 +8,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 排班强交歌切之前的**依赖序**：诗心 ≥ 1 恰好赶上切歌时，本槽先兑现完美音调，歌切留到同一 GCD 的下一槽。
-///
-/// <para>
-/// 换歌会清空 <see cref="PlanGaugeField.Repertoire"/>，而完美音调是它唯一的出口；排班强交不走估值，
-/// 于是这一帧会把整层白扔掉（实机日志 42.93s 判定 rep 0→1、44.10s 强交 mages-ballad、44.17s rep=0）。
-/// 这十条钉住规则本体与几条边界：本格容不容得下两发、目标可不可打、歌会不会先断档、
-/// "每首歌最多让一次"、"一圈最多吃掉 slack 毫秒"（次数上界 + 毫秒上界），以及同一 GCD 内两发的提交顺序。
-/// </para>
-/// <para>
+/// 排班强交歌切之前的依赖序：诗心 ≥ 1 恰好赶上切歌时，本槽先兑现完美音调，歌切留到同一 GCD 的下一槽；
+/// 换歌会清空 <see cref="PlanGaugeField.Repertoire"/>，而完美音调是它唯一的出口。
 /// 全部走真的 <see cref="BardScheduler"/> + <see cref="BardPlanningKernel"/> + <see cref="BardScheduleArbiter"/>：
-/// 判据在仲裁层，所以这里断言到的就是两条宿主（生产 <c>BardResolver</c> 与训练器 <c>RoutineHost</c>）拿到的同一份答案。
-/// </para>
+/// 判据在仲裁层，两条宿主（生产 <c>BardResolver</c> 与训练器 <c>RoutineHost</c>）拿到同一份答案。
 /// </summary>
 public class BardSongCutPitchPerfectTests
 {
@@ -27,9 +19,8 @@ public class BardSongCutPitchPerfectTests
     private static readonly uint MagesBalladStep = 114;
     private static readonly uint ArmysPaeonStep = 116;
 
-    // 歌轴钉在"放浪神 → 贤者"这一刀上：切歌到点时下一首是贤者，而诗心只在放浪神期间打得出去，
-    // 所以这一刀正是规则唯一能生效的地方。军神段的提前量与出厂一致（9 500），
-    // 于是这张表反推出 1 500 的余量——让位预算正是从这个数里扣的。
+    // 歌轴钉在"放浪神 → 贤者"这一刀上：诗心只在放浪神期间打得出去，这一刀是规则唯一生效处；
+    // 军神段提前量与出厂一致（9 500），于是反推出 1 500 的让位预算。
     private static readonly SchedulePlan SongAxisPlan = new()
     {
         SongAxis =
@@ -41,8 +32,7 @@ public class BardSongCutPitchPerfectTests
         BurstHead = [],
     };
 
-    // 宽闸口：本 GCD 还剩两格（第一格交诗心、第二格交歌切），所以让位。两发都在同一个 GCD 里落地，
-    // 歌轴一格都不后移——这正是闸口从"只剩一格"放宽到"至少两格"的全部理由。
+    // 本 GCD 还剩两格（先交诗心、后交歌切）才让位；两发都落在同一个 GCD 里，歌轴一格都不后移。
     [Fact]
     public void TwoRemainingWeaveSlotsYieldToPitchPerfect()
     {
@@ -56,8 +46,7 @@ public class BardSongCutPitchPerfectTests
         Assert.Equal(BardActions.Of(BardAction.PitchPerfect).CanonicalId, step.ActionId);
         Assert.Equal(WeaveTiming.Asap, weave);
 
-        // 两条宿主都按 `NoteSubmitted(step)` 记账：歌轴那边不该留下任何"这一刀已交"的痕迹，
-        // 也不该多记一段搁置（`noteSkipped=song` 不涨）。
+        // 两条宿主都按 `NoteSubmitted(step)` 记账：歌轴那边不该留下"这一刀已交"的痕迹，也不该多记一段搁置。
         scheduler.NoteSubmitted(in step);
         Assert.True(scheduler.SongCutDeferred(in state));
         Assert.Equal(0, scheduler.SongBlockCount);
@@ -67,8 +56,7 @@ public class BardSongCutPitchPerfectTests
         Assert.True(scheduler.SongCutDeferralSpentMs <= scheduler.SongCycleSlackMs);
     }
 
-    // 同一 GCD 内两发：诗心先（第一格），歌切后（第二格）。宿主在动画锁期间关掉 oGCD 车道
-    // （`AnimationLockMs = 600`），所以第二发落在 600ms 之后，但 GCD 还没转完 → 仍是同一个 GCD。
+    // 同一 GCD 内两发：诗心先（第一格），歌切后（第二格）。动画锁期间 oGCD 车道关闭，第二发落在 600ms 后。
     [Fact]
     public void PitchPerfectThenTheCutShareOneGcd()
     {
@@ -79,7 +67,7 @@ public class BardSongCutPitchPerfectTests
         Assert.Equal(BardAction.PitchPerfect, catalog);
         scheduler.NoteSubmitted(in step);
 
-        // 600ms 之后：动画锁放开车道，这一格只剩一格（诗心已经吃掉一格），GCD 还剩 400ms。
+        // 600ms 之后：动画锁放开车道，这一格只剩一格，GCD 还剩 400ms。
         state.NowMs = 10_600;
         state.WeaveSlotsAvailable = 1;
         state.GcdRemainingMs = 400;
@@ -93,9 +81,7 @@ public class BardSongCutPitchPerfectTests
         Assert.InRange(state.NowMs, 10_000L, 10_000L + state.GcdDurationMs);
     }
 
-    // 只剩一格（本 GCD 的最后一格）：交给切歌。切歌是硬时限（歌到点就该换），
-    // 而这一格若给诗心，歌切就要等下一格——歌轴后移一个织入槽，且不会再有余量兜住。
-    // 这是旧窄闸口唯一覆盖的形状，语义保留：最后一格不让位。
+    // 只剩一格时交给切歌：歌切是硬时限，给诗心会让歌轴后移一个织入槽且没有余量兜住。
     [Fact]
     public void TheLastWeaveSlotCutsTheSongAsBefore()
     {
@@ -113,7 +99,7 @@ public class BardSongCutPitchPerfectTests
     [Fact]
     public void NoWeaveSlotLeftCutsTheSongAsBefore()
     {
-        // 槽满：内核连歌都判成"本帧没有织入槽"，这一帧什么都不交（既有行为），也别记让位。
+        // 槽满：内核连歌都判成"本帧没有织入槽"，这一帧什么都不交，也别记让位。
         var scheduler = Open(weaveSlots: 0, out var state, out var kernel);
 
         Assert.False(BardScheduleArbiter.TryForce(
@@ -125,8 +111,7 @@ public class BardSongCutPitchPerfectTests
     [Fact]
     public void NoWeaveCapacityReadingCutsTheSongAsBefore()
     {
-        // 宿主没报容量（夹具、教师、离线标签）：不许据此让位，切歌照旧。
-        // 两格是规则本来会让位的形状——所以这条测的是"读数缺失"本身，不是槽位不够。
+        // 宿主没报容量（夹具、教师、离线标签）时不许据此让位；两格本是可以让位的形状，所以测的是读数缺失本身。
         var scheduler = Open(weaveSlots: 2, out var state, out var kernel, capacityKnown: false);
 
         Assert.True(BardScheduleArbiter.TryForce(
@@ -138,7 +123,7 @@ public class BardSongCutPitchPerfectTests
     [Fact]
     public void AnUntargetableTargetCutsTheSongAsBefore()
     {
-        // 诗心是伤害：目标不可选中时兑现等于白交，那种情况下换歌优先（歌不能等）。
+        // 诗心是伤害：目标不可选中时兑现等于白交，换歌优先（歌不能等）。
         var scheduler = Open(weaveSlots: 2, out var state, out var kernel, actionable: false);
 
         Assert.True(BardScheduleArbiter.TryForce(
@@ -150,7 +135,7 @@ public class BardSongCutPitchPerfectTests
     [Fact]
     public void TheCutIsNotDeferredWhenTheSongWouldLapseFirst()
     {
-        // 歌只剩 1.5 秒、本 GCD 还剩 2 秒：让位会把切歌推到歌没了之后（`songLapse`），所以不让。
+        // 歌只剩 1.5 秒、本 GCD 还剩 2 秒：让位会把切歌推到歌没了之后，所以不让。
         var scheduler = Open(weaveSlots: 2, out var state, out var kernel);
 
         Assert.True(state.SetGauge(PlanGaugeField.SongRemainingMs, 1_500, 0, PlanFactStamp.Observed));
@@ -199,10 +184,8 @@ public class BardSongCutPitchPerfectTests
         Assert.Equal(BardAction.PitchPerfect, catalog);
     }
 
-    // 毫秒上界：`SongCutDeferred` 只保证"一首一圈让一次"，那是**次数**上界。
-    // 每让一刀必然后移一个动画锁（600ms），出厂余量 1 500 只付得起两刀（1 200），
-    // 第三刀必须被拒、按原样切歌——否则切点会被推到复唱就绪之前（复唱组又撞）。
-    // 这里用"先把预算花掉"的等价形状：本圈已花 1 200、本首还没让过，其余判据全部成立。
+    // 毫秒上界：每让一刀后移一个动画锁（600ms），余量 1 500 只付得起两刀，第三刀必须被拒。
+    // 这里用"预算已花 1 200、本首还没让过"的形状直接定位到预算这一条。
     [Fact]
     public void TheThirdDeferralInACycleIsRefused()
     {
@@ -250,8 +233,7 @@ public class BardSongCutPitchPerfectTests
         Assert.True(scheduler.SongCutDeferralSpentMs <= scheduler.SongCycleSlackMs);
     }
 
-    // 余量 0 的表（没有余量的排班）一律不让：没有余量就没有位移空间。
-    // 这条同时是"余量 0 = 不推后"在仲裁层上的对照断言。
+    // 余量 0 的排班一律不让：没有余量就没有位移空间。
     [Fact]
     public void AZeroSlackTableNeverDefers()
     {
@@ -279,8 +261,7 @@ public class BardSongCutPitchPerfectTests
         Assert.Equal(0, scheduler.SongCutDeferralSpentMs);
     }
 
-    // 起始状态：正在唱放浪神、诗心 1 层、本首剩 2 373 毫秒（已进入"提前量 2000 + 织入余量 800"），
-    // 目标是可打的 boss。这是实机日志 44.10s 那一帧的读数形状。
+    // 起始状态：唱放浪神、诗心 1 层、本首剩 2 373 毫秒（提前量 2000 + 织入余量 800），目标可打。
     private static BardScheduler Open(
         int weaveSlots,
         out PlannerState state,

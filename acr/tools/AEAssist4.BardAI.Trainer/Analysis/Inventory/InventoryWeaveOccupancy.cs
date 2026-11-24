@@ -6,22 +6,15 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 一个爆发窗里**实际已经发生的 oGCD 占用**：从施放序列按世界动作表的类别数出来，不写动作 id 名单。
-///
 /// <para>
-/// 为什么必须单独扣：<see cref="InventoryWeaveCapacity.EstimateOf"/> 只扣了窗头排班强制交出的那几件，
-/// 窗里还有别的 oGCD（九天连箭、侧风诱导箭、完美音调、歌、死亡箭雨……）在抢同一批格。不扣这一项，
-/// 可兑现会把已经被别的动作占掉的格算成腾得出来。reference#1 的首窗就是例子：
-/// 18 格网格 − 4 件排班 = 14，再 − 4 发碎心箭（本行）− 6 发其它 oGCD = 4 格。
+/// 必须单独扣：<see cref="InventoryWeaveCapacity.EstimateOf"/> 只扣了窗头排班强制交出的那几件，窗里还有别的
+/// oGCD（九天连箭、侧风诱导箭、完美音调、歌、死亡箭雨……）在抢同一批格，不扣就会把已被占掉的格算成腾得出来。
 /// </para>
 /// <para>
-/// 排班那几件**不再重复扣**：<see cref="InventoryWeaveCapacity.EstimateOf"/> 已经按排班表减过一次，
-/// 这里把窗内排班动作 id 的施放排除在 <see cref="WindowOgcdUses.Unplanned"/> 之外，避免同一件扣两遍。
-/// "排班内"只认 <see cref="SchedulePlan.Default"/>——这个诊断工具跑的就是出厂排班，没有自定义表。
+/// 排班那几件不重复扣：这里把窗内排班动作 id 的施放排除在 <see cref="WindowOgcdUses.Unplanned"/> 之外。
+/// 「排班内」只认 <see cref="SchedulePlan.Default"/>——这个诊断工具跑的就是出厂排班，没有自定义表。
 /// </para>
-/// <para>
-/// 类别只认世界动作表（<see cref="BardActionTable.Actions"/>）：它按 id 给出 Gcd/Ogcd/Item/Potion，
-/// 是"这一发生不生织入格"的唯一事实源。查不到的 id（药水、道具、别的职业）不算占用。
-/// </para>
+/// <para>类别只认世界动作表（<see cref="BardActionTable.Actions"/>）：它按 id 给出 Gcd/Ogcd/Item/Potion；查不到的 id（药水、道具、别的职业）不算占用。</para>
 /// </summary>
 internal static class InventoryWeaveOccupancy
 {

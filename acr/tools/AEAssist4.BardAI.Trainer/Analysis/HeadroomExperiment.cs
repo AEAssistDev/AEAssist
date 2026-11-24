@@ -10,24 +10,9 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// `analyze headroom` 的主体：一类的「普查（1 槽）→ 可达状态表（N 槽）→ 影子 → 单点采纳 → 同时采纳」。
-///
-/// <para>
-/// 与 <see cref="ApexShadowExperiment"/> 同一套设施与同一把尺子（<see cref="ApexTableBuilder"/>、
-/// <see cref="ApexTable"/>、<see cref="ApexTableAdoptPolicy"/>、<see cref="SequencePolicy"/>），
-/// 差别只有三处，且都是"同一个问题的另一次提问"而不是另一套方法论：
-/// </para>
-/// <list type="number">
-/// <item><description>**选点**按类别（<see cref="HeadroomCategory.Matches"/>）而不是按"域里有绝峰箭"；
-/// 判据与 `analyze deviation` 的 <see cref="DeviationCategory.Classify"/> 逐条相同。</description></item>
-/// <item><description>**普查**先用 1 槽把窗口内全部该类点扫一遍：只用它决定哪些点是"命中点"
-/// （正替代超噪声线），并顺带报出这一类的点面规模——这是选点口径自证，不是第二套读数。</description></item>
-/// <item><description>**表**只对命中点建，链长 <see cref="HeadroomOptions.Slots"/>（默认 2）：
-/// 观测到的替代结构是"这一格改打填充、被挤掉的那一发挪到下一格"，1 槽表达不了，
-/// 3 槽在这个点面上超出预算与观测结构；2 槽正好是"相邻两格换一次"。</description></item>
-/// </list>
-/// <para>
+/// 与 <see cref="ApexShadowExperiment"/> 同一套设施与尺子，差别只是选点按类别
+/// （<see cref="HeadroomCategory.Matches"/>，判据与 `analyze deviation` 同源）且表只对命中点建。
 /// 判据在跑之前写死在 <see cref="Classify"/> 与 <see cref="HeadroomCriteriaRow"/> 里，数字出来之后不改。
-/// </para>
 /// </summary>
 internal sealed class HeadroomExperiment
 {
@@ -546,7 +531,6 @@ internal sealed class HeadroomExperiment
 
     private long? AdvanceLimit() => _options.PrefixMs > 0 ? _options.PrefixMs + _options.AdvanceSlackMs : null;
 
-    // 决策哈希的统一写法。
     private static string FormatHash(ulong hash) => $"0x{hash:X16}";
 
     // 判据：写死在跑之前，数字出来之后不改。

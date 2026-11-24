@@ -1,10 +1,8 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个三 buff 交叠窗的 KPI 明细（契约的 <c>windows[]</c> 行）。窗口由「猛者、战斗之声、光明神
-/// 同时有剩余」的极大连续采样帧段定义：<see cref="StartMs"/> = 首帧时刻，
-/// <see cref="EndMs"/> = 末帧时刻 + 末帧的 <c>dt</c>（最后一帧的 dt = 0）。
-/// 动作计数不分 lane（oGCD 也数），GCD 计数只数 <c>IsGcd</c>。
+/// 一个三 buff 交叠窗的 KPI 明细（契约的 <c>windows[]</c> 行）。窗口 = 猛者 / 战斗之声 / 光明神同时有剩余的极大连续采样帧段；
+/// <see cref="EndMs"/> = 末帧时刻 + 末帧的 <c>dt</c>（最后一帧 dt = 0）。动作计数不分 lane，GCD 计数只数 <c>IsGcd</c>。
 /// </summary>
 /// <param name="Kind">窗口种类；v1 只有 <c>burst-overlap</c>。</param>
 /// <param name="StartMs">窗起点（毫秒，首帧 <c>AtMs</c>）。</param>
@@ -15,7 +13,7 @@ namespace AEAssist4.BardAI.Trainer;
 /// <param name="ExpectedGcds">契约期望的窗内 GCD 数（v1 恒 7；8 GCD 变体未测）。</param>
 /// <param name="Shortfall">逐动作短缺合计 = Σ max(0, 期望 − 实际)。</param>
 /// <param name="Actions">逐动作实际计数（9 个被跟踪动作键；碎心箭与死亡箭雨合并一行）。</param>
-/// <param name="ExpectedActions">逐动作期望计数（已应用开场 / 收尾豁免，下限 0；9 项：爆破箭 / 伶牙俐齿 / 绝峰箭 / 共鸣箭 / 返场余音 / 九天连箭 / 侧风诱导箭 / 纷乱箭 / 碎心箭+死亡箭雨 3）。</param>
+/// <param name="ExpectedActions">逐动作期望计数（已应用开场 / 收尾豁免，下限 0）。</param>
 public readonly record struct BardKpiWindow(
     string Kind,
     long StartMs,

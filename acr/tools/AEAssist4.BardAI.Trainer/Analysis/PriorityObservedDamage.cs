@@ -15,46 +15,23 @@ internal readonly record struct PriorityDamageSnapshot(
     double DirectHitRate);
 
 /// <summary>
-/// 只用**观测到的状态窗口**算乘区：给多目标 DoT 的额外宿主取它自己那一份快照。
-///
-/// <para>
-/// 为什么需要它：世界按宿主各锁一份 DoT 快照（<c>RuntimeFor</c> 在施加那一刻拍下增伤与发动率），
-/// 而两处 DoT 通常是两次不同时刻的施加——主目标那份模型自己算得出来，另一份的开始时刻模型并不知道
-/// （时间轴 没有目标列）。状态时间轴里有那段窗口的起点，于是"那一刻的乘区"可以按观测窗口复算：
-/// 增伤逐条查在不在场（同一个 id、同一个层数公式），发动率逐条加，末尾乘队伍支援窗。
-/// </para>
-///
-/// <para>
-/// 它只服务真实回放的保真对账；搜索那侧没有观测时间轴，用模型自己的前向状态。
-/// 带条件的修正项不在这里判（诗人的四条增伤、三条发动率都没有条件），遇到就跳过并在报告里写明。
-/// </para>
+/// 只用观测到的状态窗口算乘区：世界按宿主各锁一份 DoT 快照（施加那一刻的增伤与发动率），
+/// 多目标 DoT 的额外宿主那份模型自己推不出来（时间轴没有目标列），于是按观测窗口的起点复算那一刻的乘区。
+/// 只服务真实回放的保真对账；带条件的修正项跳过（诗人的四条增伤、三条发动率都没有条件）。
 /// </summary>
 internal sealed class PriorityObservedDamage
 {
     private readonly PriorityObservedTimeline _observed;
     private readonly PriorityModelProfile _profile;
-    private readonly IReadOnlyList<SimulatedDamageModifier> _damageModifiers;
-    private readonly IReadOnlyList<SimulatedRateModifier> _rateModifiers;
+    private readonly IReadOnlyList<SimulatedDamageModifier> _damageModifiers = BardActionTable.BardDamageModifiers;
+    private readonly IReadOnlyList<SimulatedRateModifier> _rateModifiers = BardActionTable.BardRateModifiers;
 
-    /// <summary>按观测时间轴与口径造一份乘区计算器。</summary>
     /// <param name="observed">观测到的状态窗口。</param>
     /// <param name="profile">这场战斗的口径（基准发动率、队伍支援窗）。</param>
     public PriorityObservedDamage(PriorityObservedTimeline observed, PriorityModelProfile profile)
-        : this(observed, profile, BardActionTable.BardDamageModifiers, BardActionTable.BardRateModifiers)
-    {
-    }
-
-    /// <summary>显式注入修正项（单元测试用）。</summary>
-    public PriorityObservedDamage(
-        PriorityObservedTimeline observed,
-        PriorityModelProfile profile,
-        IReadOnlyList<SimulatedDamageModifier> damageModifiers,
-        IReadOnlyList<SimulatedRateModifier> rateModifiers)
     {
         _observed = observed ?? throw new ArgumentNullException(nameof(observed));
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
-        _damageModifiers = damageModifiers ?? [];
-        _rateModifiers = rateModifiers ?? [];
     }
 
     /// <summary>这一刻的乘区。</summary>

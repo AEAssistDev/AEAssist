@@ -7,16 +7,10 @@ namespace AEAssist4.CombatRoutine.Training.Profiles;
 
 /// <summary>
 /// 机制 profile 的机读摘要：这份研究口径对应哪张技能表、依据是什么、还有哪些机制没确认。
-/// <para>
-/// 它不是运行时真相：技能表仍是 <see cref="BardActionTable.BardDefaults"/>，profile 只引用它并记录
-/// 证据与未确认项。`deployable=false` 的 profile 不能用于生产/训练，除非调用方显式选择研究模式
-/// （<see cref="RequireDeployable"/> 的 `allowResearch`）。
-/// </para>
-/// <para>
-/// JSON 里的 `tableHash` 必须与 <see cref="MechanicsProfileHash.Compute"/> 对当前技能表算出的值一致，
-/// 否则 profile 描述的是另一张表——这种情况即使研究模式也不放行，因为未确认项已经对不上代码了。
+/// 它不是运行时真相——技能表仍是 <see cref="BardActionTable.BardDefaults"/>，profile 只引用它并记录证据与未确认项。
+/// `deployable=false` 的 profile 默认不能用（训练器的 `--allow-research` 显式放行），但 `tableHash` 必须等于
+/// <see cref="MechanicsProfileHash.Compute"/> 的当前值：对不上说明 profile 描述的是另一张表，研究模式也不放行。
 /// 格式见 `docs/contracts/mechanics.md`。
-/// </para>
 /// </summary>
 public sealed class MechanicsProfileManifest
 {
@@ -84,14 +78,10 @@ public sealed class MechanicsProfileManifest
     /// <summary>未确认机制清单；非空即不可部署。</summary>
     public IReadOnlyList<MechanicsUnresolved> Unresolved { get; }
 
-    /// <summary>从磁盘读一份 profile。格式错误、缺证据、哈希格式不对都抛
-    /// <see cref="ProfileNotCalibratedException"/>，不返回半份清单；读不到（路径错/无权限）也归成这一类，
-    /// 让训练器用同一个出口（退出码 2）报出来。</summary>
+    /// <summary>从磁盘读一份 profile。格式错、缺证据、读不到（路径错/无权限）都抛
+    /// <see cref="ProfileNotCalibratedException"/>，不返回半份清单，训练器用同一个出口（退出码 2）报出来。</summary>
     /// <param name="path">profile 文件路径。</param>
-    /// <param name="expectedFactsHash">
-    /// 调用方要求这份 profile 对应的职业事实哈希；为 <c>null</c> 时不校验。
-    /// 本类不知道调用方跑的是哪个职业，所以期望值只能由调用方注入。
-    /// </param>
+    /// <param name="expectedFactsHash">调用方要求的职业事实哈希；为 <c>null</c> 时不校验（本类不知道调用方跑哪个职业）。</param>
     public static MechanicsProfileManifest Load(string path, string? expectedFactsHash = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

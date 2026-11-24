@@ -1,18 +1,14 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// v2 的 OAuth 凭据（client id + client secret）。不实现"猜站点"：给什么用什么，
-/// 因为用错站点的症状是"报告不存在"，不是认证失败，猜不出来。
-///
-/// 来源只有两个，顺序固定（显式文件 → 环境变量）：环境变量是"这台机器的设置"，
-/// 文件是"这次调用的输入"，显式的那个必须赢。
+/// v2 的 OAuth 凭据。来源顺序固定（显式文件 → 环境变量），显式的那个必须赢；
+/// 不猜站点：用错站点的症状是"报告不存在"，猜不出来。
 /// </summary>
 public sealed class FflogsCredentials
 {
-    /// <summary>客户端 id 的环境变量名（`--help` 与错误消息里逐字引用它）。</summary>
+    /// <summary>客户端 id 的环境变量名（错误消息里逐字引用）。</summary>
     public const string ClientIdVariable = "FFLOGS_CLIENT_ID";
 
-    /// <summary>客户端密钥的环境变量名。</summary>
     public const string ClientSecretVariable = "FFLOGS_CLIENT_SECRET";
 
     private FflogsCredentials(string clientId, string clientSecret)
@@ -21,15 +17,13 @@ public sealed class FflogsCredentials
         ClientSecret = clientSecret;
     }
 
-    /// <summary>FFLogs 上那个 Web API 客户端的 id（不是用户 id）。</summary>
+    /// <summary>Web API 客户端的 id（不是用户 id）。</summary>
     public string ClientId { get; }
 
-    /// <summary>与 <see cref="ClientId"/> 配对的密钥。</summary>
     public string ClientSecret { get; }
 
     /// <summary>
-    /// 读凭据。`filePath` 非空时只读那个文件（缺文件当场抛，不静默回落到环境变量——
-    /// 否则"我明明给了文件"会被一个旧的环境变量悄悄盖掉）；为空时读两个环境变量。
+    /// 读凭据。`filePath` 非空时只读那个文件（缺文件当场抛，不回落环境变量）；为空时读两个环境变量。
     /// </summary>
     public static FflogsCredentials Load(string? filePath = null)
     {
@@ -44,13 +38,10 @@ public sealed class FflogsCredentials
         return new FflogsCredentials(clientId.Trim(), clientSecret.Trim());
     }
 
-    /// <summary>报告/日志里能安全打印的一行。长度也不打：长度是字节数的信息。</summary>
+    /// <summary>报告/日志里能安全打印的一行：长度也不打。</summary>
     public override string ToString() => "FflogsCredentials(clientId=<redacted>, clientSecret=<redacted>)";
 
-    /// <summary>
-    /// 直接给两个值（命令行开关与测试用）。与 <see cref="Load"/> 走同一份非空校验，
-    /// 空值在这里就挡住，别让一个空密钥跑到取票口去换一个 401。
-    /// </summary>
+    /// <summary>直接给两个值（命令行与测试用）；空值在这里挡住，别送到取票口换 401。</summary>
     public static FflogsCredentials FromValues(string clientId, string clientSecret)
     {
         if (string.IsNullOrWhiteSpace(clientId))

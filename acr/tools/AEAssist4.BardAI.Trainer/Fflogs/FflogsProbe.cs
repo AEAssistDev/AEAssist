@@ -3,28 +3,27 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 探针：一份已经下载的数据集，回答关于它自己的未知项。它不推导脚本、不改数据，只把
-/// "这份数据里到底有什么"摊开——因为现在唯一不可接受的做法是猜：猜 gauge 的 id、
-/// 猜诗心的节拍相位、猜鹰眼和辉煌箭对不对得上，三者错了都不会报错，只会产出一份看起来正常的
-/// 错误脚本。
+/// 探针：把一份已下载数据集里"到底有什么"摊开，不推导脚本、不改数据。猜 gauge id、
+/// 猜诗心相位、猜鹰眼与辉煌箭是否对得上都不会报错，只会产出看起来正常的错误脚本。
 /// </summary>
 public static class FflogsProbe
 {
-    /// <summary>三首歌的自身状态 id（与模拟器 `SimulatedActionSpec.cs` 同一套数）。</summary>
-    private const long WanderersMinuetStatus = 2216;    private const long MagesBalladStatus = 2217;
+    /// <summary>
+    /// 三首歌的自身状态 id（与模拟器 `SimulatedActionSpec.cs` 同一套数）。鹰眼 3861 是运气读数，
+    /// 脚本要装的就是它；共鸣箭/光明神/爆破箭是确定性后果，只做断言。
+    /// </summary>
+    private const long WanderersMinuetStatus = 2216;
+
+    private const long MagesBalladStatus = 2217;
 
     private const long ArmysPaeonStatus = 2218;
 
-    /// <summary>鹰眼：运气，是脚本真正要装的那一条。</summary>
     private const long HawksEyeStatus = 3861;
 
-    /// <summary>共鸣箭可用：确定性的后果（前面打出了绝峰箭），只做断言。</summary>
     private const long ResonantArrowReadyStatus = 3862;
 
-    /// <summary>光明神的最终乐章层数：同样是确定性的后果。</summary>
     private const long FinaleStacksStatus = 3863;
 
-    /// <summary>爆破箭可用：同样是确定性的后果。</summary>
     private const long BlastArrowReadyStatus = 2692;
 
     private const long RefulgentArrow = 7_409;
@@ -44,7 +43,6 @@ public static class FflogsProbe
         (BlastArrowReadyStatus, "BlastArrowReady")
     ];
 
-    /// <summary>分析一份数据集。</summary>
     public static FflogsProbeReport Analyze(FflogsCachedDataset dataset, int bardActorId)
     {
         ArgumentNullException.ThrowIfNull(dataset);
@@ -99,8 +97,7 @@ public static class FflogsProbe
             var isRemove = string.Equals(type, FflogsEventType.RemoveBuff, StringComparison.Ordinal)
                 || string.Equals(type, FflogsEventType.RemoveBuffStack, StringComparison.Ordinal);
 
-            // 状态 id 在事件里带 +1000000 的偏移（3861 → 1003861）。第一次实测时按裸 id 找，
-            // 于是"鹰眼一次都没出现"——那不是数据没有，是查错了键。这里统一折回裸 id 再入账。
+            // 状态 id 在事件里带 +1000000 偏移（3861 → 1003861）；按裸 id 找会一条都找不到。
             var statusGuid = ability.Guid >= FflogsV2Gauge.StatusIdOffset
                 ? ability.Guid - FflogsV2Gauge.StatusIdOffset
                 : ability.Guid;
@@ -129,7 +126,7 @@ public static class FflogsProbe
             if (string.Equals(type, FflogsEventType.Damage, StringComparison.Ordinal) && item.SourceId == bardActorId)
             {
                 bardDamage++;
-                // 两条 DoT 的跳伤害：状态 1200（烈毒咬箭）/ 1201（狂风蚀箭）的 +1000000 口径。
+                // 两条 DoT 的跳伤害：状态 1200（烈毒咬箭）/ 1201（狂风蚀箭）。
                 if (statusGuid is 1200 or 1201)
                     dotTicks.Add(relative);
             }
@@ -139,8 +136,7 @@ public static class FflogsProbe
         foreach (var (statusId, name) in Watched)
             watch.Add(ToStatus(statusId, name, applies, removes, firstApply));
 
-        // 相位直方图只从DoT 跳伤害算：`gaugeupdate` 的时刻对 3000 取模量不到节拍相位
-        // （实测 106 条均匀铺满 0~2999），会给出一个看起来有分布、其实没有意义的图。
+        // 相位直方图只从 DoT 跳伤害算：`gaugeupdate` 的时刻对 3000 取模量不到节拍相位。
         foreach (var tick in dotTicks)
         {
             var bucket = (tick % DotTickIntervalMs / 10 * 10).ToString(CultureInfo.InvariantCulture) + "ms";
@@ -152,7 +148,7 @@ public static class FflogsProbe
             gauges.Add(new FflogsProbeGauge(gaugeId, count, gaugeSamples[gaugeId]));
         gauges.Sort(static (left, right) => right.Events.CompareTo(left.Events));
 
-        // 量谱归属：`data1` 最低字节是量谱主人的职业 id，这是"这份 gauge 是不是诗人的"唯一硬判据。
+        // 量谱归属：`data1` 最低字节是量谱主人的职业 id，是"这份 gauge 是不是诗人的"唯一硬判据。
         var gauge = FflogsV2Gauge.TryRead(dataset);
         var dotTickPhase = ModePhase(dotTicks);
 
@@ -176,7 +172,6 @@ public static class FflogsProbe
         };
     }
 
-    /// <summary>打印用的多行文本（英文：控制台输出不写中文文案）。</summary>
     public static IReadOnlyList<string> Describe(FflogsProbeReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
@@ -261,7 +256,7 @@ public static class FflogsProbe
         return take < list.Count ? list.GetRange(0, take) : list;
     }
 
-    // 3 秒节拍相位：把一堆时刻对 3000 取模，取出现最多的 10ms 桶（并列取小的，确定性）。
+    // 3 秒节拍相位：时刻对 3000 取模，取出现最多的 10ms 桶（并列取小的，确定性）。
     private static long ModePhase(IReadOnlyList<long> times)
     {
         if (times.Count == 0)
@@ -270,7 +265,7 @@ public static class FflogsProbe
         var buckets = new SortedDictionary<long, int>();
         foreach (var time in times)
         {
-            var bucket = time % 3_000 / 10;
+            var bucket = time % DotTickIntervalMs / 10;
             buckets.TryGetValue(bucket, out var count);
             buckets[bucket] = count + 1;
         }

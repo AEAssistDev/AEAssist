@@ -5,16 +5,8 @@ namespace AEAssist4.BardAI.Trainer.Genome;
 
 /// <summary>
 /// 基因组的一维：要么是一个已有消费者的可搜索旋钮，要么是一条「声明了但今天没有消费者」的未接线维度。
-///
-/// <para>
-/// 这一层的存在意义是把「设计里写了什么」和「今天真能移动什么」分开记账：<see cref="Searchable"/> 为真时
-/// <see cref="Knob"/> 指向 <see cref="SearchKnob"/>，值直接经 <see cref="SearchPoint"/> 写进排班面；
-/// 为假时 <see cref="Pending"/> 写明缺哪个消费者，搜索器据此**拒绝**把它当维度，而不是静默当作已搜。
-/// </para>
-/// <para>
-/// 离散（<see cref="Values"/> 非空且多于一项）与连续（只有区间）的区别只影响搜索器怎么用它：
-/// 穷举要枚举 <see cref="Values"/>，CMA-ES 只在连续维上采样。
-/// </para>
+/// <see cref="Searchable"/> 为假时 <see cref="Pending"/> 写明缺哪个消费者，搜索器据此拒绝把它当维度，而不是静默当作已搜。
+/// 离散（<see cref="Values"/> 多于一项）与连续（只有区间）只影响搜索器怎么用它。
 /// </summary>
 internal sealed class StrategyGeneDimension
 {

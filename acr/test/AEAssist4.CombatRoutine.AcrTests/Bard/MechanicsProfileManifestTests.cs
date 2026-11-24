@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;

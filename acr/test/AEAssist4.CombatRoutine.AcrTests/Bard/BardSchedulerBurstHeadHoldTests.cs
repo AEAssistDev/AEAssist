@@ -9,12 +9,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 窗头扣留只认一条排班事实：这一圈有窗，且窗头还有没交出的件。
-///
-/// <para>
-/// 判据与 <see cref="BardScheduler.CollectHeldApex"/> 同一性质——描述"什么时候值得等"，
-/// 不描述"该打什么"，所以没有力量、没有优先级，也没有自己的门槛数值：
-/// 窗头交齐、没有窗、或排班表里不列这一项，都必须立刻放行。
-/// </para>
+/// 判据与 <see cref="BardScheduler.CollectHeldApex"/> 同一性质——描述"什么时候值得等"，不描述"该打什么"，
+/// 所以没有力量、没有优先级，也没有自己的门槛数值：窗头交齐、没有窗、或排班表里不列这一项，都必须立刻放行。
 /// </summary>
 public class BardSchedulerBurstHeadHoldTests
 {
@@ -83,11 +79,9 @@ public class BardSchedulerBurstHeadHoldTests
         Assert.Equal(1, ledger.CountOf(BardConstraintTag.ScheduledBurstHeadHold));
     }
 
-    // 安全层这一拍要伶牙俐齿时，扣留不许把它登记进ledger。
-    //
-    // 两道门对同一发动作给出相反结论：扣留说"等窗头交齐再续"，安全层说"再晚就断"。
-    // 后者是硬事实，必须赢——否则候选门会把它剔出域，而安全层的改判只在域里找它，
-    // 找不到就静默退回收益排序，两条 DoT 一起掉。
+    // 安全层这一拍要伶牙俐齿时，扣留不许把它登记进 ledger。
+    // 两道门对同一发动作给出相反结论：扣留说"等窗头交齐再续"，安全层说"再晚就断"。后者是硬事实必须赢——
+    // 否则候选门会把它剔出域，安全层改判时在域里找不到就退回收益排序，两条 DoT 一起掉。
     [Fact]
     public void TheSafetyLayerReleasesTheHoldForTheActionItWants()
     {

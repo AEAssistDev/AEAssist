@@ -3,15 +3,9 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 按 2 分钟切窗 + `nextPageTimestamp` 翻页，把一场战斗的事件拉全。
-///
-/// 三处必须自己做的（服务端不会替你做）：
-///  * 切窗：单页上限 10000 条，长战斗一页装不下；按 2 分钟切，相邻窗之间必然重叠，
-///   所以要去重（键是"时刻 + 类型 + 来源 + 动作 + packetID"，见 <see cref="KeyOf"/>）；
-///  * 去重后排序：并发/多窗拼起来的顺序是乱的，重放要求严格按时间走；
-///  * 请求预算：配额是点数制，跑 top-20 之前得知道一份要多少点，所以数请求并在超预算时停下。
-///
-/// 串行发请求（不走 ffreplay 的 10 路并发）：抓数据是低频操作，确定性比吞吐值钱。
+/// 按 2 分钟切窗 + `nextPageTimestamp` 翻页拉全一场战斗的事件。单页上限 10000 条，
+/// 相邻窗必然重叠，按 <see cref="KeyOf"/> 去重后要重新排序；`maxRequests` 是硬预算，超了当场抛。
+/// 串行发请求：抓数据是低频操作，确定性比吞吐值钱。
 /// </summary>
 public sealed class FflogsEventFetcher
 {
@@ -19,16 +13,13 @@ public sealed class FflogsEventFetcher
 
     private readonly FflogsGraphQlClient _client;
 
-    /// <summary>构造。</summary>
     public FflogsEventFetcher(FflogsGraphQlClient client)
     {
         ArgumentNullException.ThrowIfNull(client);
         _client = client;
     }
 
-    /// <summary>
-    /// 拉 `[startTime, endTime)` 的全部事件。`maxRequests` 是硬预算，超了当场抛（不是截断）。
-    /// </summary>
+    /// <summary>拉 `[startTime, endTime)` 的全部事件。`maxRequests` 是硬预算，超了当场抛（不是截断）。</summary>
     public async Task<FflogsFetchedEvents> FetchAsync(
         string reportCode,
         int fightId,
@@ -83,7 +74,7 @@ public sealed class FflogsEventFetcher
         return new FflogsFetchedEvents(collected, requests);
     }
 
-    // 去重键：时刻是最重要的那个；其余四项让"同一时刻的多个事件"不会互相吃掉。
+    // 去重键：时刻 + 类型 + 来源 + 动作 + packetID，同一时刻的多个事件不会互相吃掉。
     private static (long, string, long, long, long) KeyOf(FflogsEvent item) => (
         item.Timestamp ?? 0,
         item.Type ?? string.Empty,

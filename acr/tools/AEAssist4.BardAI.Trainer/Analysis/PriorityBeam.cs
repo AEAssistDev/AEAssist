@@ -6,25 +6,16 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 以 GCD 为 epoch 的 beam 搜索：每个 epoch 只解决"这一发 GCD 打什么"，歌、爆发与补伤害的 oGCD 走固定节奏层。
-///
-/// <para>
-/// 为什么只搜 GCD 车道：纯 buff（猛者强击、战斗之声、光明神的最终乐章）与开歌单发的边际期望收益都是 0，
-/// 它们只在后续的几十条决策上才体现出来。用"眼前这一发的边际收益"去择优，永远不会选它们。
-/// 这一点在报告里写成已知边界，而不是假装搜索覆盖了它们。
-/// </para>
-/// <para>
-/// 状态就是模型的可观测资源（歌／诗心／灵魂之声／尾声／DoT 剩余／自身 buff 剩余），转移用
-/// <see cref="PriorityModel"/> 的前向一步，评分用"已累计期望伤害 + 期末 DoT 存量"——与目标函数同口径。
-/// </para>
+/// 以 GCD 为 epoch 的 beam 搜索：每个 epoch 只解决「这一发 GCD 打什么」，歌、爆发与补伤害的 oGCD 走固定节奏层。
+/// 只搜 GCD 车道：纯 buff 与开歌的单发边际收益是 0，按眼前这一发择优永远不会选它们（已知边界）。
+/// 评分用「已累计期望伤害 + 期末 DoT 存量」，与目标函数同口径；转移是 <see cref="PriorityModel"/> 的前向一步。
 /// </summary>
 internal sealed class PriorityBeam
 {
     // GCD 车道：满级单目标里能打出去的武器技。
     //
-    // 辉煌箭（7409）在表里：现在模型的鹰眼 proc 由世界同一份脚本逐发裁决，搜索知道这一发现在有没有 proc，
-    // 不再是"只能靠运气的发次"。它的前提（鹰眼 3861 或纷乱箭 128）由动作表声明，`PreconditionsMet` 直接判。
-    // 直射（98）不单列：92 级以上它被 7409 顶掉，计划里写 98 在候选域里根本不存在。
+    // 辉煌箭（7409）在表里：鹰眼 proc 由世界同一份脚本逐发裁决，它的前提由动作表声明，`PreconditionsMet` 直接判。
+    // 直射（98）不单列：92 级以上它被 7409 顶掉。
     private static readonly uint[] GcdLane =
     [
         16495, 7409, 7406, 7407, 3560, 16496, 25784, 36976, 36977
@@ -34,10 +25,8 @@ internal sealed class PriorityBeam
     private static readonly uint[] SongCycle = [3559, 114, 116];
     private static readonly uint[] BurstCycle = [101, 118, 107, 25785];
 
-    // 有直接伤害的 oGCD：这几发按边际收益逐发择优（最多两层 weave）。
-    //
-    // 满级只用血雨（110）的替代技心碎箭（36975）：世界在 92 级以上把 110 换掉，候选域里根本没有 110，
-    // 计划里写 110 会被整条拒掉——那条路只在"模型以为自己能打"时才存在。
+    // 有直接伤害的 oGCD：按边际收益逐发择优（最多两层 weave）。
+    // 满级只用血雨（110）的替代技心碎箭（36975）：92 级以上世界把 110 换掉，候选域里没有 110。
     private static readonly uint[] DamageOgcd = [3558, 36975, 3562, 7404];
 
     private const int WeaveSlots = 2;
@@ -166,12 +155,11 @@ internal sealed class PriorityBeam
             branches);
     }
 
-    // 状态索引用表：把最优计划**重放一遍**，对轨迹上出现过的每个桶建一行完整的 GCD 优先级。
+    // 状态索引用表：把最优计划重放一遍，对轨迹上出现过的每个桶建一行完整的 GCD 优先级。
     //
-    // 一行分两段：① 轨迹在这个桶里**实际选过**的动作，按次数降序（求解器自己的投票）；
-    // ② 轨迹没选过、但模型认为还值得打的其余车道动作，按模型边际期望降序。
-    // 只留 ① 的话表太窄（回放里这些动作一旦不可选，整格就用不上）；只留 ② 的话会把求解器的证据丢掉。
-    // 排序用的全是模型自己的边际量（这一发多出的期望伤害 + 期末 DoT 存量的变化），不掺贪心收益。
+    // 一行分两段：① 轨迹在这个桶里实际选过的动作，按次数降序（求解器的投票）；② 轨迹没选过、
+    // 但模型认为还值得打的其余车道动作，按模型边际期望降序。只留 ① 表太窄（这些动作一旦不可选整格就用不上），
+    // 只留 ② 会丢掉求解器的证据。
     private PriorityStateTable BuildStateTable(IReadOnlyList<PriorityBeamDecision> plan)
     {
         var table = new PriorityStateTable();
@@ -264,8 +252,8 @@ internal sealed class PriorityBeam
         {
             var actionId = GcdLane[index];
 
-            // 不过滤前提：行要在**每条车道动作**上都排满，否则"建行那一刻前提不成立的动作"（爆破箭要 2692、
-            // 共鸣箭要 3862）会从这个桶里永久消失，回放里即使条件满足也永远轮不到它。合法性由世界判。
+            // 不过滤前提：行要在每条车道动作上都排满，否则「建行那一刻前提不成立的动作」（爆破箭要 2692、
+            // 共鸣箭要 3862）会从桶里永久消失。合法性由世界判。
             var probe = model.Fork();
             probe.Step(new PriorityModelStep(atMs, actionId));
             var score = probe.TotalAccumulated - model.TotalAccumulated
@@ -303,17 +291,16 @@ internal sealed class PriorityBeam
             if (!branch.Model.PreconditionsMet(gcd))
                 continue;
 
-            // 铁颚箭只续已有 DoT：还剩很多秒的时候续它等于白扔一发 220 威力的 GCD，
-            // 所以只在"快到期（≤ 15 秒）或已经断了"时才让搜索考虑它。这是规划规则，不是模型的一部分。
+            // 铁颚箭只续已有 DoT：还剩超过 15 秒时续它等于白扔一发 220 威力的 GCD。这是规划规则，不是模型的一部分。
             if (gcd == 7406 && branch.Model.StatusRemainingAt(1200) > IronJawsRefreshWindowMs)
                 continue;
             if (gcd == 7407 && branch.Model.StatusRemainingAt(1201) > IronJawsRefreshWindowMs)
                 continue;
-            if (gcd == 3560 && !IronJawsWorthwhile(branch.Model, atMs))
+            if (gcd == 3560 && !IronJawsWorthwhile(branch.Model))
                 continue;
 
-            // 绝峰箭攒到 80 以上再打：那样才顺手给出爆破箭的 10 秒窗口（模型里那条条件是 ≥ 80）。
-            // 战斗只剩最后 30 秒时不再等，20 以上就打掉。
+            // 绝峰箭攒到 80 以上再打，才顺手给出爆破箭的 10 秒窗口（模型里那条条件是 ≥ 80）；
+            // 战斗只剩最后 30 秒时不再等。
             if (gcd == 16496
                 && branch.Model.GaugeState.SoulVoice < ApexSoulVoiceFloor
                 && _endMs - atMs > ApexHoldWindowMs)
@@ -331,9 +318,7 @@ internal sealed class PriorityBeam
     }
 
     // 断歌就按 米诺斯 → 玛巴斯 → 阿帕 的循环补一首。
-    //
-    // 歌的收益全在后续的 proc 与 1 % 增伤上：求解按"每跳必给"前推（见 `PriorityModel.GrantSongProcs`），
-    // 回放时再按真实量谱把决策过一遍。
+    // 歌的收益全在后续 proc 与 1 % 增伤上：求解按「每跳必给」前推（见 `PriorityModel.GrantSongProcs`）。
     private void SingIfIdle(Node node, long atMs, int epoch)
     {
         if (node.Model.GaugeState.ActiveSong != 0)
@@ -375,10 +360,8 @@ internal sealed class PriorityBeam
         }
     }
 
-    // 有直接伤害的 oGCD 逐发择优：问模型"打这一发能多多少期望伤害"，取最大者，最多打两层。
-    //
-    // 绝峰箭单独一条规则：它按诗心档位给 100／220／360，四层诗心一次打空，
-    // 所以攒到三层（或歌只剩三秒、再不打就浪费）才打。
+    // 有直接伤害的 oGCD 逐发择优：问模型「打这一发能多多少期望伤害」，取最大者，最多两层。
+    // 绝峰箭按诗心档位给 100／220／360 并一次打空，所以攒到三层（或歌只剩三秒）才打。
     private void Weave(Node node, long atMs, int epoch)
     {
         for (var slot = 0; slot < WeaveSlots; slot++)
@@ -413,10 +396,9 @@ internal sealed class PriorityBeam
         }
     }
 
-    // 铁颚箭的规划规则：两条 DoT 里还有一条剩得比阈值多，就先不续（续它不会多出任何一跳）。
-    private static bool IronJawsWorthwhile(PriorityModel model, long atMs)
+    // 铁颚箭的规划规则：两条 DoT 都剩得比阈值多，就先不续（续它不会多出任何一跳）。
+    private static bool IronJawsWorthwhile(PriorityModel model)
     {
-        _ = atMs;
         var caustic = model.StatusRemainingAt(1200);
         var storm = model.StatusRemainingAt(1201);
         return caustic <= IronJawsRefreshWindowMs || storm <= IronJawsRefreshWindowMs;
@@ -431,10 +413,8 @@ internal sealed class PriorityBeam
         return gauge.Repertoire >= 1 && node.Model.SongRemainingAt(atMs) <= PitchPerfectWindowMs;
     }
 
-    // 计划里的 oGCD 用"现在就能打就打"的节奏落：这些动作没有跨决策的机会成本（冷却与增伤都在模型里）。
-    //
-    // 复唱组共享：血雨/死亡箭雨/心碎箭共用一个充能池（组 9），放掉一发整组都要重新等，
-    // 否则搜索会以为同一刻能连打两发同组技——回放里第二发根本不是候选。
+    // 计划里的 oGCD 用「现在就能打就打」的节奏落：这些动作没有跨决策的机会成本。
+    // 复唱组共享（血雨/死亡箭雨/心碎箭同组）：放掉一发整组重新等，否则搜索会以为同一刻能连打两发。
     private void Apply(Node node, uint actionId, long atMs, int epoch)
     {
         var bucket = BucketOf(node.Model);
@@ -465,8 +445,7 @@ internal sealed class PriorityBeam
         return PriorityStateBucket.From((BardSong)gauge.ActiveSong, gauge.SoulVoice, gauge.Repertoire, proc, dotTier);
     }
 
-    // 粗剪枝：按分数降序取前 width 条。`OrderByDescending` 是稳定排序，
-    // 同分时保留"先展开的那条"，所以整次求解对输入完全确定。
+    // 粗剪枝：按分数降序取前 width 条。`List.Sort` 不稳定，但同输入逐次结果相同（求解因此可复现）。
     private List<Node> Prune(List<Node> expanded)
     {
         if (expanded.Count <= _width)

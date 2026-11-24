@@ -7,10 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// PFSP 采样：权重口径、可复现、无放回。
-//
-// 钉的是"对手选择"这件事本身：没赢过的成员权重要更高；同一 tag+轮次必须抽到同一组；
-// 一轮里不能让同一个成员出现两次；同一联赛里出现两个相同指纹必须报错。
+// PFSP 采样：没赢过的成员权重更高、同一 tag+轮次抽到同一组、一轮内无放回、重复指纹报错。
 public sealed class PfspSamplerTests
 {
     private const string Tag = "unit";

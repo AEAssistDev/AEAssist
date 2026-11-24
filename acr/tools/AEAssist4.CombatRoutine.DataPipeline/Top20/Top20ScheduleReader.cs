@@ -4,9 +4,8 @@ using AEAssist4.CombatRoutine.DataPipeline.Cache;
 namespace AEAssist4.CombatRoutine.DataPipeline.Top20;
 
 /// <summary>
-/// 读取模拟器的 schedule 文件，取出它声明的 `id` / `encounter` / `zone` / `patch`。
-/// 清单用这份读取结果去核对 <see cref="Top20Declarations"/>：声明对不上就是 FAIL，
-/// 因为内部名字（`lindwurm` / `m1s`）不是战斗身份，只有文件里的数值才是。
+/// 读取 schedule 文件，取出它声明的 `id` / `encounter` / `zone` / `patch`，供清单核对 <see cref="Top20Declarations"/>。
+/// 声明对不上就是 FAIL：内部名字不是战斗身份，文件里的数值才是。
 /// </summary>
 public static class Top20ScheduleReader
 {

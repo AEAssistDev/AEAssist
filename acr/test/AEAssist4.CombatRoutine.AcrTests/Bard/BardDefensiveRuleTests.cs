@@ -12,15 +12,9 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 诗人防御命令只选择当前可用的职业动作。
-///
-/// <para>
-/// 为什么必须有这组测试：这五件动作威力为 0，<see cref="BardExpectedGain"/> 给不出正数，
-/// <see cref="GreedyPolicy"/> 在 oGCD 车道上又要求收益大于 0——没有硬性规则时它们永远不出手
-/// （影子对照里"五件防御动作全灭"就是这条）。于是"规则真的生效"与"规则不许硬来"都必须钉住。
-/// </para>
-/// <para>
-/// 每条都成对：该交时必须交得出，不该交时必须交不出来。只测前一半的话，一个永远交内丹的实现也能通过。
-/// </para>
+/// 这五件动作威力为 0，`BardExpectedGain` 给不出正数，`GreedyPolicy` 在 oGCD 车道上又要求收益 &gt; 0，
+/// 没有硬性规则时它们永远不出手。每条都成对：该交时必须交得出，不该交时必须交不出来——
+/// 只测前一半的话，一个永远交内丹的实现也能通过。
 /// </summary>
 public sealed class BardDefensiveRuleTests
 {
@@ -140,4 +134,3 @@ public sealed class BardDefensiveRuleTests
         return captured;
     }
 }
-

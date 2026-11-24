@@ -16,37 +16,21 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Solver;
 
 /// <summary>
-/// `solve response`：给一份**只有 Boss/怪物信息的副本轴**，自己试出"爆发窗该落在哪、自己的爆发怎么排"，
+/// `solve response`：给一份只有 Boss/怪物信息的副本轴，自己试出「爆发窗该落在哪、自己的爆发怎么排」，
 /// 写成应对轴（`bard-response-v1`）。
 ///
-/// <para>
-/// 两段。第一段换**世界**：装配恒为出厂（<see cref="PolicyAssembly.Default"/>），每次只把候选轴的
-/// <c>burstWindows</c> 换掉，再用 <see cref="AxisEvaluator"/> 在同一批副本上与原轴逐副本相减；
-/// 判据用**我方威力**（<c>ΔPolicyPotency</c> 的中位与符号检验）——窗位一挪，参考侧威力本来就会变，
-/// 拿 Ratio 当目标函数等于让分母跟着候选动。一条窗位都没过闸时保留原轴的窗继续往下走。
-/// </para>
-/// <para>
-/// 第二段换**装配**：世界（轴）钉死在第一段的冠军上，用 <see cref="PairedEvaluator"/> 的
-/// <c>axisFile</c> 解"什么时候开自己的爆发"——歌轴切点、窗头槽位、绝峰箭门槛，判据同样两道闸。
+/// 两段。第一段换世界：装配恒为出厂（<see cref="PolicyAssembly.Default"/>），每次只把候选轴的
+/// `burstWindows` 换掉，再用 <see cref="AxisEvaluator"/> 在同一批副本上与原轴逐副本相减；判据用我方威力
+/// （`ΔPolicyPotency` 的中位与符号检验）——窗位一挪，参考侧威力本来就会变，拿 Ratio 当目标函数等于让分母
+/// 跟着候选动。一条窗位都没过闸时保留原轴的窗继续往下走。
+/// 第二段换装配：世界（轴）钉死在第一段的冠军上，用 <see cref="PairedEvaluator"/> 的 `axisFile` 解
+/// 「什么时候开自己的爆发」——歌轴切点、窗头槽位、绝峰箭门槛，判据同样两道闸。
 /// 两段各自成立才写文件：`adopted = 窗位过闸 || 装配有接受项`。
-/// </para>
-/// <para>
+///
 /// 三道闸与 `search run` 同源：fit 集上显著为正、select 集上不劣、verify 集只报告不回灌
-/// （verify 读的是**合并后**的"轴 + 装配"对"原轴 + 出厂"）。任何一条不过就不写应对轴文件——
-/// "搜出来的东西"与"采用的东西"必须分开。
-/// </para>
-/// <para>
-/// 用法：
-/// <code>
-/// solve response --axis=m2s --generated-on=&lt;date&gt;
-///                [--fit=reference] [--select=reference-101] [--verify=reference-102]
-///                [--copies=10] [--threads=8] [--budget=12]
-///                [--shifts=0,5000,10000,15000] [--cycles=115000,120000,125000]
-///                [--space=acr/config/search-space.json] [--no-solve-assembly] [--party=default|follow]
-///                [--out=acr/config/responses/m2s.json] [--log=artifacts/search/response-m2s.jsonl]
-/// </code>
-/// 退出码：0 跑完（有没有冠军都算跑完）；2 参数错误 / 数据缺失 / 轴读不动。
-/// </para>
+/// （verify 读的是合并后的「轴 + 装配」对「原轴 + 出厂」）。任何一条不过就不写应对轴文件——
+/// 「搜出来的东西」与「采用的东西」必须分开。退出码：0 跑完（有没有冠军都算跑完）；
+/// 2 参数错误 / 数据缺失 / 轴读不动。
 /// </summary>
 internal static class ResponseSolveCommand
 {
@@ -60,7 +44,6 @@ internal static class ResponseSolveCommand
     public const string DefaultOutDirectory = "acr/config/responses";
 
     /// <summary>入口。</summary>
-    /// <param name="args">完整命令行（`solve response …`）。</param>
     public static int Run(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -140,9 +123,9 @@ internal static class ResponseSolveCommand
             .ThenBy(trial => trial.Plan.Windows[0].StartMs)
             .FirstOrDefault();
 
-        // 一条窗位都没过闸时**保留原轴的窗**、继续往下解装配：这个世界的队友增伤按固定周期给
-        // （队友增伤按固定周期给），挪窗只可能错位；而"什么时候开自己的爆发"仍然由我们决定。
-        // 保留不是"通过"，所以账目里 champion 仍写 null，写不写文件另由装配那一段的证据决定。
+        // 一条窗位都没过闸时保留原轴的窗、继续往下解装配：这个世界的队友增伤按固定周期给，
+        // 挪窗只可能错位；而「什么时候开自己的爆发」仍然由我们决定。
+        // 保留不是「通过」，所以账目里 champion 仍写 null，写不写文件另由装配那一段的证据决定。
         var resolvedAxisPath = best?.CandidatePath ?? axisPath;
         var chosenPlan = best?.Plan ?? new WindowPlan(0, 0, schedule.Timeline.BurstWindows);
         if (best is null)
@@ -204,7 +187,7 @@ internal static class ResponseSolveCommand
                 + $"hash={solvedAssembly.Hash}"));
         }
 
-        // 最后一道读数是**合并后**的：原轴 + 出厂装配 对 解出来的轴 + 解出来的装配。
+        // 最后一道读数是「合并后」的：原轴 + 出厂装配 对 解出来的轴 + 解出来的装配。
         // 它只报告，不回灌——`--verify` 那一集永远不参与选优。
         AxisEval? verify = null;
         if (request.VerifySet is { } verifySet)
@@ -429,7 +412,7 @@ internal static class ResponseSolveCommand
         decisionChanges = eval.DecisionChanges,
     };
 
-    /// <summary>NaN 不能进 JSON；写成 null，让"没跑到这一步"与"读数是 0"区分开。</summary>
+    /// <summary>NaN / ±Infinity 不能进 JSON；写成 null，让「没跑到这一步」与「读数是 0」区分开。</summary>
     private static double? Number(double? value) =>
         value is { } number && !double.IsNaN(number) && !double.IsInfinity(number) ? number : null;
 
@@ -561,7 +544,7 @@ internal static class ResponseSolveCommand
             if (fitOffset < 0)
                 throw new ArgumentException("--fit-offset must be at least 0.");
 
-            // 没给 --select 时按**副本切分**开第二道闸：fit 看第 0..copies-1 份，select 看接着的 copies 份。
+            // 没给 --select 时按「副本切分」开第二道闸：fit 看第 0..copies-1 份，select 看接着的 copies 份。
             // 每集只带一条轴，跨集换轴等于换世界，所以第二道闸只能靠"同一份轴的另外几份副本"。
             if (!selectGiven)
             {

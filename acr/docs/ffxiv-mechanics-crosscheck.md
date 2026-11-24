@@ -18,26 +18,26 @@
 
 | 事实 | G7.5 | XIV | 本仓落点 |
 | --- | --- | --- | --- |
-| Hawk's Eye **3861** 30s | ✔（Heavy Shot / Burst Shot / Ladonsbite / Caustic / Stormbite / Iron Jaws 各带） | ✔ `STATUSES/root/BRD.ts` `duration: 30000` | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:110`（`30_000`） |
-| Blast Arrow Ready **2692** 10s | ✔（Apex ≥80） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:214` |
-| Resonant Arrow Ready **3862** 30s | ✔（Barrage 附带） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:291` |
-| Radiant Encore Ready **3863** 30s | ✔（Radiant Finale 附带） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:372` |
-| Barrage **128** 10s | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:290` |
-| 三首歌各 45s / Raging Strikes 20s / Battle Voice 20s / Radiant Finale 20s | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:280,303,313,321,330,372` |
+| Hawk's Eye **3861** 30s | ✔（Heavy Shot / Burst Shot / Ladonsbite / Caustic / Stormbite / Iron Jaws 各带） | ✔ `STATUSES/root/BRD.ts` `duration: 30000` | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:82`（`30_000`） |
+| Blast Arrow Ready **2692** 10s | ✔（Apex ≥80） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:177` |
+| Resonant Arrow Ready **3862** 30s | ✔（Barrage 附带） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:236` |
+| Radiant Encore Ready **3863** 30s | ✔（Radiant Finale 附带） | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:309` |
+| Barrage **128** 10s | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:235` |
+| 三首歌各 45s / Raging Strikes 20s / Battle Voice 20s / Radiant Finale 20s | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:226,246,255,262,270,309` |
 | Army's Muse **1932** 10s、Army's Ethos **1933** 30s | ✔（同一段 trait 文字里两条） | ✔（两个 id 都在，`ARMYS_MUSE` / `ARMYS_ETHOS`） | 见 §3 |
 
 ## 2. 威力与复唱
 
 | 事实 | G7.5 | XIV | 本仓 |
 | --- | --- | --- | --- |
-| Caustic Bite 直伤 150 + DoT 20；Stormbite 直伤 100 + DoT 25 | ✔ | XIV 的 `potency` 字段只记 DoT 那一半（20/25），**不是笔误** | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:148,159`（150/100，DoT 20/25） |
+| Caustic Bite 直伤 150 + DoT 20；Stormbite 直伤 100 + DoT 25 | ✔ | XIV 的 `potency` 字段只记 DoT 那一半（20/25），**不是笔误** | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:116,127`（150/100，DoT 20/25） |
 | Refulgent 280 / Burst 220 / Shadowbite 200（Barrage 300）/ Iron Jaws 100 | ✔ | ✔（Shadowbite 只写 200，Barrage 的 300 在技能说明里） | 同表 |
 | Apex 140（灵魂之声越高越高，上限 700）/ Blast 700 / Resonant 640 | ✔ | ⚠ 见表下"故意不一致" | 同表 |
-| Radiant Encore 700 / 800 / 1100（按尾声种类） | ✔ | ⚠ `[500, 600, 900]` | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:426-442` + `BardPotencyScalings` |
+| Radiant Encore 700 / 800 / 1100（按尾声种类） | ✔ | ⚠ `[500, 600, 900]` | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:347-363` + `BardPotencyScalings` |
 | Pitch Perfect 100 / 220 / 360（按诗心层数），复唱 1s | ✔ | ✔ | 同表 |
 | Empyreal 260 / Sidewinder 400 / Bloodletter 130 / Rain of Death 100 / Heartbreak 180 | ✔ | ✔ | 同表 |
 | Bloodletter / Rain of Death / Heartbreak 共用一条复唱、3 充能、15s | ✔ | ✔（`cooldownGroup: 5`, `charges: 3`） | `RecastGroup = 9`（本仓自己的组号） |
-| Radiant Finale 复唱 **110s**（不是 120s） | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:363` |
+| Radiant Finale 复唱 **110s**（不是 120s） | ✔ | ✔ | `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:300` |
 
 **故意不一致（别改回去）**：XIV 的 `ACTIONS/root/BRD.ts` 里 Blast 600、Resonant 600、Encore `[500,600,900]`，
 这三个数**比 7.0 的资料还旧**（xiva 的威力字段只用于展示，没人拿它算 DPS，所以不会跟着补丁更新）。
@@ -108,8 +108,8 @@ XIV `data/CONSTANTS.ts:2` `BASE_GCD = 2500`，本仓 `GcdRecastMs = 2500`（420 
   42 / 39 / … / 3 秒，即挂在**歌自己的计时器**上，与 DoT 跳时钟无关（`ffxiv-brd-pve.md` §3）。
   B3 已落这条网格；**每拍 roll 数（几条 DoT 各 80 %）** 仍按本节实测口径，未提升为裁决。
 - **军神的速度**：本仓代码按 7.5 的 Army's Muse 曲线，1/2/3/4 层分别是 **1 % / 2 % / 4 % / 12 %** 加速
-  （`BardGaugeModel.cs:473-480` 取 `BardGaugeFacts.MuseSpeedFor`，`:33` 起有曲线注释），Muse 持续 10 秒
-  （`BardGaugeFacts.cs:63`）；不是"每层 4 %"。2026-10-22 实测的 **4.03 %/层**正好落在 4 层读数上
+  （`BardGaugeModel.cs:333-341` 取 `BardGaugeFacts.MuseSpeedFor`，`:33` 起有曲线注释），Muse 持续 10 秒
+  （`BardGaugeFacts.cs:20`）；不是"每层 4 %"。2026-10-22 实测的 **4.03 %/层**正好落在 4 层读数上
   （4 层时 GCD 比 = 0.8386，137 个样本，区间 0.8383~0.8390），两者只在这一档可对照。
 - **GCD 上限**：2026-10-22 实测 810 个 GCD 间隔，众数 **2500 ms**、中位 2495 ms（区间 2494~2495），
   与 `GcdRecastMs = 2500`（420 技能速度）一致。

@@ -6,11 +6,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 起手期望：三套起手只差一个"第几拍开双团辅"，其余全是性质。
-///
-/// <para>
-/// 这里钉两件事：**目标拍**（双团辅只在那里）与**猛者窗口**（前一拍或再前一拍）。
+/// 钉两件事：目标拍（双团辅只在那里）与猛者窗口（前一拍或再前一拍）。
 /// 不钉"第几步打哪个动作"——钉它等于把序列又写回来一遍。
-/// </para>
 /// </summary>
 public class BardOpenerExpectationTests
 {

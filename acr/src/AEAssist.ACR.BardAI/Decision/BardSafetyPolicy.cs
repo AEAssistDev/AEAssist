@@ -38,15 +38,9 @@ public static class BardSafetyPolicy
             ? (long)Math.Round(Math.Clamp(seconds, 0d, 5d) * 1000d)
             : 0L;
 
-    /// <summary>
-    /// 在候选域里找安全层要的那一发；-1 = 域里没有它。
-    ///
-    /// <para>
-    /// 判据（<see cref="TryGetForcedRefresh"/>）与"在域里挑出它"是两步：这一步只做查找，
-    /// 所以"域里放行了、这里又判成不需要"这种半套不可能出现——两个宿主（生产 resolver 与场景宿主）
-    /// 都只调这一个查找，不各写一份循环。
-    /// </para>
-    /// </summary>
+    /// <summary>在候选域里找安全层要的那一发；-1 = 域里没有它。</summary>
+    /// <para>判据（<see cref="TryGetForcedRefresh"/>）与「在域里挑出它」是两步：这一步只做查找，两个宿主都只调这一个查找，
+    /// 所以「域里放行了、这里又判成不需要」这种半套不可能出现。</para>
     /// <param name="candidates">当帧的候选域。</param>
     /// <param name="action">安全层判出的强制动作。</param>
     public static int IndexOf(ReadOnlySpan<GreedyCandidate> candidates, BardAction action)
@@ -75,14 +69,10 @@ public static class BardSafetyPolicy
         var low = Math.Min(caustic, storm);
         var threshold = Math.Max(safetyMs, BardDotRefreshGate.RefreshDeadlineMs);
 
-        // 窗**尾**把续期相位钉进窗里：三条增伤都还挂着（说明窗没关）且只差一个 GCD 槽就关窗时刷新，
-        // 让这一条 45 秒的受祝福部分尽量延伸到增伤结束之后。窗开时刷只是把窗本身覆盖掉，
-        // 覆盖完就到期，等于把一次刷新花在本来就有增伤的时间上。
-        //
-        // **这条分支事实上从不触发**：外层判据天天命中，真正钉住的次数是 0。原因是 DoT 走 42 秒节拍、与增伤窗不同相，等到三条增伤只剩 2 秒时
-        // DoT 的剩余总长于 `PinMaxMs`（25 秒）。所以真正带来收益的是"不再在窗开时抢这一格"，
-        // 而"窗尾钉住"目前只是护栏。要真的把 DoT 周期搬到窗上，得靠一次有意的相位搬移
-        // （付一格续期换后续 2–3 个周期落在窗上），那是多步估价的事，不是这条判据能做的。
+        // 窗尾把续期相位钉进窗里：三条增伤都还挂着（说明窗没关）且只差一个 GCD 槽就关窗时刷新，
+        // 让这条 45 秒的受祝福部分尽量延伸到增伤结束之后；窗开时刷只是把窗本身覆盖掉。
+        // 这条分支实际很少触发：DoT 走 42 秒节拍、与增伤窗不同相，等三条只剩 2 秒时 DoT 剩余通常已超过 PinMaxMs，
+        // 真正带来收益的是「不再在窗开时抢这一格」；要把 DoT 周期搬到窗上得靠一次有意的相位搬移，不是这条判据能做的。
         var pinned = false;
         if (state.NowMs > PinPhaseAfterMs
             && low > 0
@@ -103,10 +93,8 @@ public static class BardSafetyPolicy
             return false;
 
         var longer = Math.Max(caustic, storm);
-        // 病态错相：两条被开场形状错开到一整条存续期之外时，单补较短那条只会让相位差在
-        // d 与「一条存续期 − d」之间永久震荡，两个值都进不了合并窗，整场交不出伶牙俐齿。
-        // 较长那条还没攒到半条存量时，这一拍整对重铺一次把相位并回来：顶掉的是那半条
-        // 以内的存量，换来后续同相、可由窗口钉死、不再需要每条各补一次。
+        // 病态错相：两条被开场形状错开到一整条存续期之外时，单补较短那条只会让相位差在 d 与「一条存续期 − d」之间永久震荡。
+        // 较长那条还没攒到半条存量时，这一拍整对重铺一次把相位并回来：顶掉半条以内的存量，换来后续同相。
         var realign = longer - low > RealignPhaseGapMs && longer <= RealignMaxStockMs;
         action = pinned || longer <= threshold + MergeAlignMs || realign
             ? BardAction.IronJaws

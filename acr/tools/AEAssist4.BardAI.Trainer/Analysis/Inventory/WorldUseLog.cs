@@ -7,20 +7,15 @@ internal readonly record struct WorldUseCharge(int Current, int Max);
 
 /// <summary>
 /// 一条 `WORLD use` 行（只保留库存账要用的列）。
-///
 /// <para>
-/// <see cref="ChargesBefore"/> 是这一发<b>打出前</b>池里的层数，也就是账本判据里的 <c>c</c>；
-/// 它缺失（旧探针、或该动作没有充能池、或读不到）时是 <c>null</c>，**不是 0**：
-/// `chg=` 与 `chgBefore=` 里的 <c>-</c> 都表示"读不到"，只有真的 0 才写 0。
+/// <see cref="ChargesBefore"/> 是这一发打出前池里的层数，也就是账本判据里的 <c>c</c>；它缺失（旧探针、或该动作没有充能池、
+/// 或读不到）时是 <c>null</c>，不是 0——`chg=` 与 `chgBefore=` 里的 <c>-</c> 都表示读不到，只有真的 0 才写 0。
 /// </para>
 /// </summary>
 /// <param name="AtMs">战斗内毫秒（`t=`）；同一份日志里有多次战斗时按 <c>t</c> 回退切分（见 <see cref="WorldUseLogDocument.SessionStarts"/>）。</param>
 /// <param name="ActionId">动作 id（`id=`）。</param>
 /// <param name="Key">动作键（`key=`）。</param>
-/// <param name="Kind">动作种类（`kind=`，Gcd/Ogcd；解析层不解释它）。</param>
-/// <param name="Lane">提交道（`lane=`，Gcd/Ogcd；解析层不解释它）。</param>
 /// <param name="Ok">这一发是否真的打出（`ok=1`）；失败的发不消耗库存。</param>
-/// <param name="Charges">`chg=` 的 <c>x/y</c>；缺列或写 <c>-</c> 时为 null。</param>
 /// <param name="ChargesBefore">`chgBefore=`；缺列、写 <c>-</c>、或整份日志早于该列上线时为 null（未知）。</param>
 internal sealed record WorldUseRecord(
     long AtMs,
@@ -33,15 +28,10 @@ internal sealed record WorldUseRecord(
     int? ChargesBefore);
 
 /// <summary>
-/// 一段日志的解析计数。全部按行数，不做任何去重：
-/// <see cref="OkLines"/> 是 <see cref="UseLines"/> 里 <c>ok=1</c> 的那些，
-/// <see cref="UnparsedLines"/> 是**认出了 `WORLD use` 但字段读不出来**的那些（其余行不计、也不报错）。
+/// 一段日志的解析计数，全部按行数、不做任何去重；<see cref="UnparsedLines"/> 是认出了 `WORLD use` 但字段读不出来的那些。
 /// </summary>
 /// <param name="TotalLines">日志总行数（末尾换行不算一行）。</param>
-/// <param name="UseLines">含 `| WORLD use |` 标记的行数。</param>
-/// <param name="OkLines">其中 <c>ok=1</c> 的行数。</param>
-/// <param name="UnparsedLines">其中有 `WORLD use` 标记但字段不全/读不出来的行数。</param>
-/// <param name="ChargesBeforeLines">其中带 <c>chgBefore=</c> 数值（不是 <c>-</c>）的行数：这些行才能当账本的 <c>c</c>。</param>
+/// <param name="ChargesBeforeLines">带 <c>chgBefore=</c> 数值（不是 <c>-</c>）的行数：这些行才能当账本的 <c>c</c>。</param>
 internal sealed record WorldUseLogStats(
     int TotalLines,
     int UseLines,
@@ -50,14 +40,9 @@ internal sealed record WorldUseLogStats(
     int ChargesBeforeLines);
 
 /// <summary>
-/// 一份日志的解析结果。
-///
-/// <para>
-/// <see cref="SessionStarts"/> 是**必要的**：模拟器的日志文件按小时追加，每一次 `--combat-run`
-/// 都从头写 <c>t=100</c>，所以同一份文件里会有多场战斗的读数叠在一起。`t` 一旦回退就开新的一段；
-/// 不分段的话两次战斗里同一毫秒的团辅会被并成同一个窗，窗数与窗内发数都会翻倍。
-/// 每段都从 <c>t</c> 的局部原点起算，段内单调。
-/// </para>
+/// 一份日志的解析结果。<see cref="SessionStarts"/> 是必要的：模拟器的日志文件按小时追加，每次 `--combat-run` 都从
+/// <c>t=100</c> 重新起算，所以同一份文件里会叠着多场战斗。`t` 一旦回退就开新的一段；不分段的话两场里同一毫秒的团辅
+/// 会被并成同一个窗，窗数与窗内发数都会翻倍。每段从 <c>t</c> 的局部原点起算，段内单调。
 /// </summary>
 /// <param name="Records">按文件顺序解析出的施放行（同一段内 <see cref="WorldUseRecord.AtMs"/> 单调不减）。</param>
 /// <param name="Stats">解析计数。</param>
@@ -84,17 +69,12 @@ internal sealed record WorldUseLogDocument(
 
 /// <summary>
 /// `WORLD use` 行的解析器：一段日志文本 → <see cref="WorldUseLogDocument"/>。
-///
 /// <para>
-/// <b>为什么按 <c>key=value</c> 拆而不按列位</b>：探针的字段是逐年加出来的（<c>chgBefore</c> 就是
-/// 2026-11-24 才补的），列位会随版本漂移；键名才是契约。认不出的键直接丢掉，所以加列不会破坏解析。
+/// 按 <c>key=value</c> 拆而不按列位：探针的字段是逐年加出来的（<c>chgBefore</c> 就是后来补的），列位会随版本漂移，
+/// 键名才是契约；认不出的键直接丢掉，所以加列不会破坏解析。也不抛——这是读真机产物的入口，截断行、半行、别的组件的输出
+/// 都是常态，一行读不出来只记一笔 <see cref="WorldUseLogStats.UnparsedLines"/>。只认 `| WORLD use |` 行，
+/// `status` / `gauge` / `cd` 等一律忽略（它们不是事件流）。
 /// </para>
-/// <para>
-/// <b>为什么不抛</b>：这是读真机产物的入口，日志里混着截断行、半行、别的组件的输出都是常态。
-/// 一行读不出来只记一笔 <see cref="WorldUseLogStats.UnparsedLines"/>，其余照常读——
-/// 一条坏行不该让整份日志作废。
-/// </para>
-/// <para>只认 `| WORLD use |` 行；`status` / `gauge` / `cd` 等行一律忽略（它们不是事件流，本工具也不推窗口）。</para>
 /// </summary>
 internal static class WorldUseLog
 {
@@ -160,8 +140,7 @@ internal static class WorldUseLog
             if (record.ChargesBefore is not null)
                 chargesBeforeLines++;
 
-            // t 回退 = 探针进程重启（模拟器每次 --combat-run 都从 100 重新起算）。
-            // 同一段内的 t 可以相等（同一毫秒多发），那不算新的一段。
+            // t 回退 = 探针进程重启（模拟器每次 --combat-run 都从 100 重新起算）；同一段内 t 可以相等（同一毫秒多发）。
             if (records.Count > 0 && record.AtMs < sessionMaxMs)
             {
                 sessionStarts.Add(records.Count);
@@ -283,8 +262,7 @@ internal static class WorldUseLog
         return true;
     }
 
-    // `chgBefore=n` 或 `-`；缺列由调用方按"没这个键"处理（旧日志就是缺列）。
-    // `-` 落成 null 而不是 0：0 是"池里真的空了"，这两件事在充能判据里差一整层。
+    // `chgBefore=n` 或 `-`；缺列由调用方按「没这个键」处理。`-` 落成 null 而不是 0：0 是池里真的空了。
     private static bool TryParseChargesBefore(ReadOnlySpan<char> value, out int? chargesBefore)
     {
         chargesBefore = null;

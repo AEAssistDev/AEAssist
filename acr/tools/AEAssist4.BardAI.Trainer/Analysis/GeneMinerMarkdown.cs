@@ -6,13 +6,8 @@ using AEAssist.ACR.BardAI.Valuation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 把一次 `analyze gene-miner` 的读数渲染成 markdown：三节固定顺序（模式表 / 候选与配对 / 缺机制的模式），
-/// 同一份读数逐字节相同（耗时只打控制台，不进文件）。
-///
-/// <para>
-/// 中文文案只出现在这一层：数据层（模式、族、候选、配对读数）全是不带文案的值，
-/// 所以"报告换了措辞"不会碰判据，"判据改了"也不会顺手改掉措辞。
-/// </para>
+/// 把一次 `analyze gene-miner` 的读数渲染成 markdown：三节固定顺序（模式表 / 候选与配对 / 缺机制的模式），同一份读数逐字节相同（耗时只打控制台，不进文件）。
+/// 中文文案只出现在这一层：数据层全是不带文案的值，所以「报告换措辞」不会碰判据。
 /// </summary>
 internal static class GeneMinerMarkdown
 {
@@ -31,7 +26,6 @@ internal static class GeneMinerMarkdown
         return path;
     }
 
-    /// <summary>渲染成 markdown 文本。</summary>
     public static string Render(GeneMinerReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
@@ -44,7 +38,7 @@ internal static class GeneMinerMarkdown
         return text.ToString();
     }
 
-    // 表头：这次跑的 ledger 口径、生效门槛、漏斗、动作族定义、注入面、场景与判定规则。
+    // 表头：ledger 口径、生效门槛、漏斗、动作族定义、注入面、场景与判定规则。
     private static void AppendHeader(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -116,7 +110,7 @@ internal static class GeneMinerMarkdown
         text.Append("`dotAliveMs` / `ppStacks`）逐位相同的候选记「无效」，不计入接受也不计入否决。\n\n");
     }
 
-    // 漏斗：每条模式一个终态，各终态条数相加必须等于模式总数——这是"122 条为什么只有 8 条结论"的账。
+    // 漏斗：每条模式一个终态，各终态条数相加必须等于模式总数。
     private static void AppendFunnel(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -149,7 +143,6 @@ internal static class GeneMinerMarkdown
         text.Append(funnel);
     }
 
-    // 第一节：模式表。
     private static void AppendPatterns(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -213,7 +206,6 @@ internal static class GeneMinerMarkdown
         text.Append('\n');
     }
 
-    // 第二节：候选与配对验证。
     private static void AppendCandidates(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -425,7 +417,6 @@ internal static class GeneMinerMarkdown
         text.Append('\n');
     }
 
-    // 第三节：过了门但还缺机制的模式。
     private static void AppendMechanisms(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -500,8 +491,7 @@ internal static class GeneMinerMarkdown
         text.Append('\n');
     }
 
-    // 视野对照的结论行：这批模式在最长视野里还在不在，以及合计 regret 怎么变。
-    // 结论由读数算出来，不写成固定文案——换了视野档或换了 ledger，这行跟着变。
+    // 视野对照的结论行：这批模式在最长视野里还在不在、合计 regret 怎么变；结论由读数算出，不写成固定文案。
     private static void AppendHorizonVerdict(StringBuilder text, GeneMinerReport report)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -526,9 +516,8 @@ internal static class GeneMinerMarkdown
             if (row is not { } found)
                 continue;
             covered++;
-            var (_, supportMain, totalMain) = found.At(mainHorizon);
+            var (_, _, totalMain) = found.At(mainHorizon);
             var (_, supportLong, totalLong) = found.At(longHorizon);
-            _ = supportMain;
             if (supportLong > 0)
                 survived++;
             if (!double.IsNaN(totalMain))
@@ -555,8 +544,7 @@ internal static class GeneMinerMarkdown
             $"视野结论：{verdict}同一批模式合计 h{mainHorizon} {FormatRegret(mainTotal)} → "
             + $"h{longHorizon} {FormatRegret(longTotal)}（{change}）。\n\n"));
 
-        // 残余不确定性：上面那句只说「还在」，不说「缺口有多大」。模型的 DoT 存量只截到视野内的 GCD 数，
-        // 视野外的跳数没有折进候选分，所以合计 regret 只能当下界读，不能当真实缺口读。
+        // 残余不确定性：上面那句只说「还在」，不说「缺口有多大」。模型只把视野内的 DoT 跳数计入，视作下界。
         text.Append(string.Create(
             invariant,
             $"存在性结论成立（h{longHorizon} 下这 {covered} 条仍全部可评），但**幅度**仍受视野截断低估——"
@@ -574,18 +562,14 @@ internal static class GeneMinerMarkdown
             text.Append(string.Create(invariant, $" h{horizon} 可评 | h{horizon} 总 regret |"));
         text.Append('\n');
         text.Append("|---|");
-        foreach (var horizon in report.Horizons)
-        {
-            _ = horizon;
+        foreach (var _ in report.Horizons)
             text.Append("---:|---:|");
-        }
 
         text.Append('\n');
         var summaryKey = GeneMinerExperiment.BuildDotSummaryKey();
         foreach (var row in report.HorizonRows)
         {
-            // 合计行是**全部** gcd dot 模式（不止上面这 6 条机制模式），必须标出来，
-            // 否则 137→160 会被读成 6 条模式的可评数在涨。
+            // 合计行是**全部** gcd dot 模式（不止上面这 6 条机制模式），必须标出来。
             var label = string.Equals(row.Key, summaryKey, StringComparison.Ordinal)
                 ? string.Create(invariant, $"`{row.Key}`（全部 gcd dot 模式，不止上面这 {report.Mechanisms.Count} 条）")
                 : string.Create(invariant, $"`{row.Key}`");
@@ -604,7 +588,6 @@ internal static class GeneMinerMarkdown
         text.Append('\n');
     }
 
-    // 触发的读法：车道 + 族对 + 相位桶 + 具体动作对（动作对可能因为族级基因而有多条）。
     private static string TriggerOf(GeneCandidate candidate)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -627,7 +610,6 @@ internal static class GeneMinerMarkdown
     private static string VerdictOf(GenePairResult pair) =>
         pair.Inert ? "无效" : pair.Accepted ? "接受候选" : "否决";
 
-    // 判定理由：接受说清两条门都过了，否决逐条点名哪一条没过，无效说明读数逐位相同。
     private static string ReasonOf(GenePairResult pair, int sceneCount)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -667,7 +649,7 @@ internal static class GeneMinerMarkdown
         return string.Join("；", reasons);
     }
 
-    // 诊断档的观测一行：这里只留最可能与 weave-order 相关的两项。
+    // 诊断档的观测一行：只留最可能与 weave-order 相关的两项。
     private static string M0Of(GenePairResult pair)
     {
         var invariant = CultureInfo.InvariantCulture;
@@ -696,7 +678,6 @@ internal static class GeneMinerMarkdown
         _ => "GCD 车道该打哪一发由估值排序决定：四条基因都不表达这一维"
     };
 
-    // 动作是否带 `DotRefresh` 标签（= 续期，`iron-jaws`），否则按施加/重挂读。
     private static bool IsDotRefresh(string key)
     {
         if (!BardActions.TryParseKey(key, out var action))
@@ -794,7 +775,6 @@ internal static class GeneMinerMarkdown
         _ => "受限"
     };
 
-    // ledger 那条轴的读数：场景名不在三集口径里，但报告要给一行（它常常是唯一会触发基因的场次）。
     private static GeneSceneReading? AxisReading(GenePairResult pair, string? axisScene)
     {
         if (axisScene is null)

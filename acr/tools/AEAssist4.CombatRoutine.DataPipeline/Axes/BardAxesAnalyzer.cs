@@ -3,16 +3,9 @@ using System.Globalization;
 namespace AEAssist4.CombatRoutine.DataPipeline.Axes;
 
 /// <summary>
-/// 共识轴分析器：把一批 parse 的 `targetabilityupdate` / 诗人活动折成逐秒事实，
-/// 再投票成窗口，最后与人工轴 / 单 parse 草稿对比并判门。
-///
-/// 口径（也写进 `docs/contracts/brd-axes-v1.md`）：
-/// * 1 秒格从战斗开始铺起，每格在 `startMs + 500` 处采样（即格内多数时间的那一侧）；
-/// * 一个 boss actor 的第一条 targetabilityupdate 是一次切换，之前的状态取其反面；
-///  没有事件的 actor 视为可选中；
-/// * `stop` = 该秒没有诗人的 `cast` / `begincast` / `damage`；
-/// * 置信度 = 胜方票数 / 覆盖该秒的 parse 数；低于阈值或覆盖不足进 `unresolved[]`；
-/// * 窗口由已解析的秒合并，允许桥接 1 秒洞；边界落在网格边上。
+/// 共识轴分析器：把一批 parse 的 `targetabilityupdate` / 诗人活动折成逐秒事实，投票成窗口，再与人工轴 / 单 parse 草稿对比并判门。
+/// 口径见 `docs/contracts/brd-axes-v1.md`；`stop` = 该秒没有诗人的 `cast` / `begincast` / `damage`。
+/// 置信度 = 胜方票数 / 覆盖该秒的 parse 数，低于阈值或覆盖不足进 `unresolved[]`；窗口由已解析的秒合并，允许桥接 1 秒洞。
 /// </summary>
 public static class BardAxesAnalyzer
 {

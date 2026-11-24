@@ -5,16 +5,9 @@ using AEAssist4.BardAI.Trainer.Search;
 namespace AEAssist4.BardAI.Trainer.Genome;
 
 /// <summary>
-/// 搜索空间：基因组里「今天有消费者」的那些维，加上可选的 <see cref="SearchSpace"/> 覆盖。
-///
-/// <para>
-/// 覆盖的规矩是**不静默**：space 文件给的取值域优先（它是运行时的唯一权威），但它与本基因组声明的域不一致时
-/// 每条差异都进 <see cref="Overrides"/>，由调用方打出来；space 里出现基因组没有的旋钮直接报错——
-/// 那说明搜索维度与基因组建模不是同一份世界。
-/// </para>
-/// <para>
-/// 未接线维永远不会出现在这里：<see cref="Genome"/> 的 pending 维没有旋钮，本类也不提供按名字取域的入口。
-/// </para>
+/// 搜索空间：基因组里今天有消费者的那些维，加上可选的 <see cref="SearchSpace"/> 覆盖。
+/// space 文件给的取值域优先，与本基因组声明的域不一致时每条差异进 <see cref="Overrides"/>（不静默）；
+/// space 里出现基因组没有的旋钮直接报错。未接线维不会出现在这里。
 /// </summary>
 internal sealed class StrategyGenomeSpace
 {
@@ -44,9 +37,7 @@ internal sealed class StrategyGenomeSpace
 
         foreach (var range in space.Knobs)
         {
-            // 这里不需要再判「是不是本基因组的维」：`space.Knobs` 只能来自 `SearchKnobs.All`，
-            // 而可搜索维就是那 11 个旋钮，两边是同一份闭集。pending 维没有旋钮，压根进不到这一步
-            // （它们会在 `RejectPendingKnobNames` 里被按「还没有消费者」单独报错）。
+            // space.Knobs 只来自 SearchKnobs.All，与可搜索维是同一份闭集，不需要再判归属；pending 维没有旋钮，进不到这一步。
             var dim = declared[range.Knob];
 
             _values[range.Knob] = range.Values;
@@ -59,15 +50,7 @@ internal sealed class StrategyGenomeSpace
         }
     }
 
-    /// <summary>
-    /// space 文件里出现「声明了但还没有消费者」的维名时，按 pending 单独报错。
-    ///
-    /// <para>
-    /// 为什么要在 <see cref="SearchSpace.Load"/> 之前先看一眼：pending 维不是 <see cref="SearchKnob"/>，
-    /// 直接交给空间解析器只会得到一句 `unknown knob`——那句话是给拼错的旋钮用的，把「声明了、消费者还没接」
-    /// 与「你打错字了」混成一句，是最容易让人把未接线维度当成已被搜的那种误导。
-    /// </para>
-    /// </summary>
+    /// <summary>space 文件里出现「声明了但还没有消费者」的维名时，按 pending 单独报错，而不是报 unknown knob。</summary>
     /// <param name="path">space 文件路径（经 <see cref="RepositoryPath"/> 解析）。</param>
     /// <param name="genome">用来查 pending 名单的基因组。</param>
     public static void RejectPendingKnobNames(string path, StrategyGenome genome)
@@ -76,7 +59,7 @@ internal sealed class StrategyGenomeSpace
         var resolved = RepositoryPath.Resolve(path);
         if (!File.Exists(resolved))
         {
-            // 文件不存在交给 `SearchSpace.Load` 报它那句（同一条错误只该有一处出处）。
+            // 文件不存在交给 SearchSpace.Load 报它那句（同一条错误只该有一处出处）。
             return;
         }
 
@@ -138,10 +121,6 @@ internal sealed class StrategyGenomeSpace
     public IReadOnlyList<SearchKnob> IntegerRangeKnobs =>
         Knobs.Where(k => ValuesOf(k).Count == 0).ToArray();
 
-    /// <summary>非离散维 = 区间维 + 钉死维；它们不参与穷举。</summary>
-    public IReadOnlyList<SearchKnob> ContinuousKnobs =>
-        Knobs.Where(k => ValuesOf(k).Count <= 1).ToArray();
-
     /// <summary>space 文件与基因组声明的差异（空表示一致）。</summary>
     public IReadOnlyList<string> Overrides => _overrides;
 
@@ -160,8 +139,7 @@ internal sealed class StrategyGenomeSpace
             points = Multiply(points, ValuesOf(knob).Count);
         }
 
-        // 区间维的档数只由 `SearchKnobs.Range` 决定：space 不给值它们就不是离散维，给了值它们就进上面的乘积；
-        // 只给一个取值就是钉死，既不进乘积也不进档数。
+        // 区间维的档数只由 SearchKnobs.Range 决定；space 只给一个取值就是钉死，既不进乘积也不进档数。
         var lattice = 1L;
         foreach (var knob in IntegerRangeKnobs)
         {

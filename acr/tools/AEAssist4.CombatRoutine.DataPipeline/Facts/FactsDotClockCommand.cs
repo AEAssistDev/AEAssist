@@ -3,10 +3,7 @@ using System.Text.Json;
 
 namespace AEAssist4.CombatRoutine.DataPipeline.Facts;
 
-/// <summary>
-/// `data facts`：扫描 v2 缓存，核对 DoT 是否共用一条全局 3 秒跳伤钟，写机读报告。
-/// 只读缓存；不建世界、不引用 Simulation / BardAI。
-/// </summary>
+/// <summary>`data facts`：扫描 v2 缓存，核对 DoT 是否共用一条全局 3 秒跳伤钟，写机读报告；只读缓存，不建世界、不引用 Simulation / BardAI。</summary>
 public static class FactsDotClockCommand
 {
     private const string DefaultCorpus = "artifacts/fflogs";
@@ -22,13 +19,13 @@ public static class FactsDotClockCommand
         for (var index = 0; index < args.Length; index++)
         {
             var argument = args[index];
-            if (TryValue(argument, "--corpus", args, ref index, out var corpusValue))
+            if (DataCli.TryValue(argument, "--corpus", args, ref index, out var corpusValue))
             {
                 corpus = corpusValue;
                 continue;
             }
 
-            if (TryValue(argument, "--report", args, ref index, out var reportValue))
+            if (DataCli.TryValue(argument, "--report", args, ref index, out var reportValue))
             {
                 reportPath = reportValue;
                 continue;
@@ -199,30 +196,6 @@ public static class FactsDotClockCommand
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
     };
-
-    private static bool TryValue(string argument, string name, string[] args, ref int index, out string value)
-    {
-        if (argument.StartsWith(name + "=", StringComparison.Ordinal))
-        {
-            value = argument[(name.Length + 1)..];
-            return true;
-        }
-
-        if (string.Equals(argument, name, StringComparison.Ordinal))
-        {
-            if (index + 1 >= args.Length)
-            {
-                value = string.Empty;
-                return true;
-            }
-
-            value = args[++index];
-            return true;
-        }
-
-        value = string.Empty;
-        return false;
-    }
 
     private static string CorpusRelative(string corpus, string path) =>
         Path.GetRelativePath(corpus, path).Replace('\\', '/');

@@ -3,17 +3,9 @@ using System.Globalization;
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 不可行证据里"一方"的标识。它要能回答"这是**谁**提的哪一条"，所以带三维：
-/// 归属（谁）、主体（哪条动作/状态/目标）、来源（哪句说明/哪个提出者）。
-///
-/// <para>
-/// 用得最多的是 <see cref="FromConstraint"/>：把一条约束折成一个可比较的轻量标识。
-/// 这样证据可以只说"玩家意图 vs 外部时间轴"，而不必把整条约束连字符串一起塞进结果里。
-/// </para>
-/// <para>
-/// <see cref="Source"/> 为空串而 <see cref="IsNone"/> 为假，表示"这一方存在但没写来源"——
-/// 它与"没有这一方"是两件事，所以空位用独立的 <see cref="IsNone"/> 表达，不靠字符串为空来推断。
-/// </para>
+/// 不可行证据里"一方"的标识：谁提的哪一条。带归属、主体、来源三维，于是证据可以说"玩家意图 vs 外部时间轴"
+/// 而不必把整条约束连字符串一起塞进结果里。<see cref="Source"/> 为空串而 <see cref="IsNone"/> 为假，
+/// 表示"这一方存在但没写来源"——与"没有这一方"是两件事，所以空位用独立的 <see cref="IsNone"/> 表达。
 /// </summary>
 public readonly record struct PlanEvidenceParty(
     // 归属；None 表示空位。
@@ -36,10 +28,7 @@ public readonly record struct PlanEvidenceParty(
     public static PlanEvidenceParty FromSubject(int subject, string source) =>
         new(PlanConstraintOwnership.Automatic, subject, source, false);
 
-    /// <summary>
-    /// 一行的可读描述（不含中文，符合 AEAS0001）。
-    /// 数值一律走不变文化：跨区域设置必须逐字节一致。
-    /// </summary>
+    /// <summary>一行的可读描述（不含中文，符合 AEAS0001）。数值走不变文化：跨区域设置必须逐字节一致。</summary>
     public string Describe() => IsNone
         ? "-"
         : string.Create(CultureInfo.InvariantCulture, $"{Ownership}[{Subject}] {Source}");

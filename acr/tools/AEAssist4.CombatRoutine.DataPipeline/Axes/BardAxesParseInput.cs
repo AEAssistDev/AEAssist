@@ -3,8 +3,7 @@ using System.Globalization;
 namespace AEAssist4.CombatRoutine.DataPipeline.Axes;
 
 /// <summary>
-/// 一份参与共识的 parse：参考序列里的身份 + 选中的 v2 缓存 + 已解码的事件。
-/// 分析器只读这个值，不碰文件系统；测试可以直接构造它。
+/// 一份参与共识的 parse：参考序列里的身份 + 选中的 v2 缓存 + 已解码的事件；分析器只读这个值，不碰文件系统，测试可以直接构造它。
 /// `actors` 是整份报告的 actor 清单（缓存原样），轴不用；`data buffs` 用它确认队友身份。
 /// </summary>
 public sealed record BardAxesParseInput(

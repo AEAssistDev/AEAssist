@@ -5,17 +5,8 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze headroom` 能测的类别：DoT 刷新与爆发窗内 GCD 槽。
-///
-/// <para>
-/// 点怎么选、替代怎么归类，都用**与 <see cref="DeviationCategory"/> 同一份判据**：
-/// 否则「偏离测量说这一类达标 6.50%」与「可兑现实验说这一类没有余量」就不再是同一个类别，
-/// 两份读数相加也不会给出判决。
-/// </para>
-/// <para>
-/// 绝峰箭/爆裂箭不在本命令里：它已经由 `analyze apex-shadow` 判过（见 `apex-shadow.md`），
-/// 这里只承接没判过的两类。
-/// </para>
+/// `analyze headroom` 能测的类别：DoT 刷新与爆发窗内 GCD 槽。点与替代的归类与
+/// <see cref="DeviationCategory"/> 同一份判据，两份读数才能相加判决；绝峰箭/爆裂箭已由 `analyze apex-shadow` 判过，不在此列。
 /// </summary>
 internal static class HeadroomCategory
 {
@@ -42,9 +33,8 @@ internal static class HeadroomCategory
     };
 
     /// <summary>
-    /// 这一施放段是不是该类别的一个命中点。判据与 <see cref="DeviationCategory.Classify"/> 逐条相同：
-    /// GCD 车道、候选数 ≥ 3、选中动作落在该类的集合里；`burst-gcd` 还要求投影说在爆发窗内
-    /// （此时段尾记录才是真正的决策时刻）。
+    /// 这一施放段是不是该类别的一个命中点：GCD 车道、候选数 ≥ 3、选中动作属于该类；
+    /// `burst-gcd` 还要求投影在爆发窗内（此时段尾记录才是真正的决策时刻）。
     /// </summary>
     public static bool Matches(string category, in ApexCastSegment segment)
     {
@@ -64,14 +54,8 @@ internal static class HeadroomCategory
         catalog is BardAction.IronJaws or BardAction.CausticBite or BardAction.Stormbite;
 
     /// <summary>
-    /// 最优替代相对基线选择的**结构**：换目标 / 换 DoT 动作 / 本格改打填充 / 搬 DoT 进窗 /
-    /// 换窗内 GCD / 改用爆发资源。
-    ///
-    /// <para>
-    /// 归类只看两个目录动作的族：这是报告要回答的「更好替代长什么样」——是换顺序、
-    /// 换到窗外的动作、还是换目标。族相同且动作相同 → 只有目标变了（换目标）；
-    /// 族相同动作不同 → 换的是这一族里的哪一发；跨族 → 换的是"这一格干什么"。
-    /// </para>
+    /// 最优替代相对基线选择的结构，归类只看两个目录动作的族：族同动作同 → 只有目标变了；
+    /// 族同动作异 → 换这一族里的哪一发；跨族 → 换的是「这一格干什么」。
     /// </summary>
     public static string Structure(string category, in GreedyCandidate selected, in GreedyCandidate best)
     {

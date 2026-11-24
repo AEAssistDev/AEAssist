@@ -1,13 +1,12 @@
-﻿using AEAssist4.BardAI.Trainer.Search;
+using AEAssist4.BardAI.Trainer.Search;
 using AEAssist4.BardAI.Trainer.Scenario;
 
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// `MatchLedger`（自对弈对局记录）与报告的读写纪律。
-//
-// 钉三件事：一行一场能往返；PFSP 胜率 = 成员赢（候选被拒）的比例；报告同输入逐字相同。
+// `MatchLedger`（自对弈对局记录）与报告的读写纪律：一行一场能往返；
+// PFSP 胜率 = 成员赢（候选被拒）的比例；报告同输入逐字相同。
 public sealed class MatchLedgerTests
 {
     private const string Date = "2026-11-20";

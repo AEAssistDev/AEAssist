@@ -7,12 +7,9 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
 /// 口径门：证明「结算层缺口」不能靠在 <c>TransitionReward</c> 里加存量项来补。
-///
-/// <para>
-/// 世界收益口径是**分段结算**：动作改变的存量由后续区间的被动累积与后续动作的直伤兑现。
-/// 把同一份存量差再折进动作那一步，在覆盖到兑现点的视界下就是双算；在短视界下
-/// 则等于拿估值补视界外那段，而契约要求短视界用 <c>IsTruncated</c> 如实报下界。
-/// </para>
+/// 世界收益是分段结算：动作改变的存量由后续区间的被动累积与后续动作的直伤兑现。把同一份存量差
+/// 再折进动作那一步，覆盖到兑现点是双算，短视界下则等于拿估值补视界外那段（短视界须由
+/// <c>IsTruncated</c> 如实报下界）。
 /// </summary>
 public sealed class RewardStockDeltaTests
 {
@@ -47,8 +44,7 @@ public sealed class RewardStockDeltaTests
         Assert.False(float.IsNaN(settledByTheWorld));
         Assert.False(float.IsNaN(foldedDelta));
         Assert.Equal(foldedDelta, settledByTheWorld, 3);
-        // 两者是同一个量：后续区间的 passive 已经把它结算过一次。
-        // 再把 Delta 折进 TransferReward，就是在同一条轨迹上收两次。
+        // 两者是同一个量：后续区间的 passive 已结算过一次，再把 Delta 折进动作那一步就是收两次。
     }
 
     [Fact]

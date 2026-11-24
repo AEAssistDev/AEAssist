@@ -10,12 +10,9 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 逐帧装配九项读数。**只读**：每个字段都从世界/策略已有的只读面取，不写任何状态。
-///
-/// <para>
-/// 采样口径：读数在 `Evaluate`（调度器执行之后、同一毫秒）上取，`dt` 用相邻两次求值的时刻差，
-/// 所以累积量（DoT 存活、buff 交叠）的单位是"求值覆盖的毫秒"，不是墙钟。
-/// </para>
+/// 逐帧装配观测读数。**只读**：每个字段都从世界/策略已有的只读面取，不写任何状态。采样口径：读数在 `Evaluate`
+/// （调度器执行之后、同一毫秒）上取，`dt` 用相邻两次求值的时刻差，所以累积量（DoT 存活、buff 交叠）的单位是
+/// "求值覆盖的毫秒"，不是墙钟。
 /// </summary>
 internal sealed class EpisodeObservability
 {
@@ -40,8 +37,8 @@ internal sealed class EpisodeObservability
     private long _songLapseMs;
     private int _songLapseCount;
 
-    // 死亡窗（世界时刻，左闭右开）。死亡期间世界会清掉自身状态、歌也交不出去，那段"无歌"
-    // 不是策略失误；统计断档时从 `[上一首到期, 下一首落地)` 里剔掉它。复活后真没续上的空档照记。
+    // 死亡窗（世界时刻，左闭右开）：死亡期间世界会清自身状态、歌也交不出去，那段"无歌"不是策略失误，
+    // 统计断档时从 `[上一首到期, 下一首落地)` 里剔掉；复活后真没续上的空档照记。
     private readonly List<(long StartMs, long EndMs)> _deathWindows = [];
     private long _deadSinceMs = -1;
 
@@ -84,10 +81,8 @@ internal sealed class EpisodeObservability
     private int _prevEncoreTier;
     private int _encoreTierThisFrame;
 
-    // 每发伶牙俐齿锁进去的那份倍率（两条 DoT 各一个）。判据换成快照差价之后，"这一发锁的是 1.00
-    // 还是 1.15"必须能从读数里直接看见——直方图只说明平均，不说明哪一发在什么倍率下放行。
-    // 提交当帧的状态快照还是**施放前**的（世界下一帧才把新 DoT 写进目标），所以先挂一笔待取，
-    // 下一帧读到新快照再落账。
+    // 每发伶牙俐齿锁进去的那份倍率（两条 DoT 各一个），判据换成快照差价后必须逐发可见——直方图只说明平均。
+    // 提交当帧的状态快照还是**施放前**的（世界下一帧才把新 DoT 写进目标），所以先挂一笔待取、下一帧落账。
     private readonly List<IronJawsSnapshotReading> _ironJaws = new(8);
     private long _pendingIronJawsAtMs = -1;
     private ulong _pendingIronJawsTarget;
@@ -96,9 +91,8 @@ internal sealed class EpisodeObservability
     // 歌的切点余量（策略容差；本场取策略当时的那一份，缺省 = 出厂值）。
     private long _weaveLeadMs = BardPolicyParameters.Default.SongCutWeaveLeadMs;
 
-    // 歌轴切点提前量（按 `BardSong` 下标；null = 没有排班表，退回 `BardSongCycle` 的默认值）。
-    // 读排班表而不是默认值：歌轴余量一改，军神的提前量就从 11 000 变 8 500，
-    // 读数若还按默认值算，`margin` 会凭空好看（或难看）2.5 秒，而报告里同时印着排班表的
+    // 歌轴切点提前量（按 `BardSong` 下标；null = 没有排班表，退回 `BardSongCycle` 的默认值）。必须读排班表：
+    // 军神的提前量从 11 000 变 8 500 时，按默认值算的 `margin` 会凭空好看 2.5 秒，而报告里同时印着排班表的
     // `song 116 8500` 行——两处必须同源。
     private long[]? _songLeadMs;
 
@@ -197,8 +191,8 @@ internal sealed class EpisodeObservability
         var playerId = world.Player.ObjectId;
         var support = world.PartySupportActive;
 
-        // `dotDowntimeMs` 只看"当前目标"：活着、它可选中、但两条 DoT 没同时挂着。
-        // 目标读不到（没有当前目标 / 已消失）就不算停摆——那是没得打，不是漏刷新。
+        // `dotDowntimeMs` 只看"当前目标"：活着、它可选中、但两条 DoT 没同时挂着。目标读不到（没有当前目标 /
+        // 已消失）不算停摆——那是没得打，不是漏刷新。
         var targetId = world.CurrentTargetObjectId;
         var targetSelectable = false;
         if (!world.IsPlayerDead
@@ -349,7 +343,9 @@ internal sealed class EpisodeObservability
     }
 
     private static int ReadGauge(in PlannerState state, PlanGaugeField field) =>
-        BardMechanics.GaugeOf(in state, field);    // 尾声三格各一位，CodaCount 由它们派生（不另读一个可能对不上的总数）。
+        BardMechanics.GaugeOf(in state, field);
+
+    // 尾声三格各一位，CodaCount 由它们派生（不另读一个可能对不上的总数）。
     private static int ReadCodas(in PlannerState state)
     {
         var count = 0;
@@ -387,11 +383,10 @@ internal sealed class EpisodeObservability
                 storm = snapshot;
         }
 
-        // 两条都没读到：要么这一发没落地（被打断 / 目标没了），要么这一帧世界还没写进去。
-        // 等下一帧；超过一个 GCD 槽就不再等——否则这笔账会挂到后面某一发身上，读数会张冠李戴。
+        // 两条都没读到：要么这一发没落地（被打断 / 目标没了），要么这一帧世界还没写进去。只再等一帧，
+        // 下一帧仍没读到就认作没落地——否则这笔账会挂到后面某一发身上，张冠李戴。
         if (caustic < 0 && storm < 0)
         {
-            // 只再等一帧：下一帧还没读到，就认作"这一发没落地"，不把读数挂到后面某一发身上。
             if (_pendingIronJawsSeen)
                 _pendingIronJawsAtMs = -1;
             else
@@ -419,8 +414,7 @@ internal sealed class EpisodeObservability
 
         var pair = PairName(_song!.Value, song);
         var expiry = _songStartMs + BardSongCycle.SongDurationMs;
-        // 断档只记"活着却没歌"的毫秒：死亡窗口里唱不了歌（世界清状态、也交不出歌），
-        // 那一段不是策略失误。剩下的才是真的空档，照实计入，不归零。
+        // 断档只记"活着却没歌"的毫秒：死亡窗里唱不了歌，那一段不是策略失误，剩下的照实计入、不归零。
         var lapse = Math.Max(0, atMs - expiry) - DeadOverlapMs(expiry, atMs);
         if (lapse > 0)
         {
@@ -429,9 +423,8 @@ internal sealed class EpisodeObservability
             _lapseByPair[pair] = _lapseByPair.GetValueOrDefault(pair) + lapse;
         }
 
-        // 切点 due 用上一首的截止提前量推出（取排班表那一份，见 <see cref="Begin"/>）；
-        // ready 是**这首**的复唱就绪时刻，两者之差就是"这一刀是不是抢在复唱之前"
-        // （负数会被 BardScheduler 判非法并整条歌轴搁置 5 秒，成因见 `BardSongCycle.DefaultCycleSlackMs`）。
+        // 切点 due 由上一首的截止提前量推出（取排班表那一份，见 <see cref="Begin"/>）；ready 是**这首**的复唱就绪
+        // 时刻，两者之差就是"这一刀是不是抢在复唱之前"（负数会被 `BardScheduler` 判非法并整条歌轴搁置 5 秒）。
         var dueMs = expiry - LeadFor(_song.Value) - _weaveLeadMs;
         long? margin = null;
         var readyMs = -1L;
@@ -447,8 +440,8 @@ internal sealed class EpisodeObservability
         _songStartMs = atMs;
     }
 
-    // 记死亡窗：进入时记起点，离开时闭合。观测层只在帧上看到翻转（帧落在世界里的事件点之后），
-    // 所以边界取"第一次看到 dead 的那一帧"——最多差一帧，且只影响被迫空档的归属，不改门的判据。
+    // 记死亡窗：进入时记起点，离开时闭合。观测层只在帧上看到翻转，边界取"第一次看到 dead 的那一帧"——
+    // 最多差一帧，只影响被迫空档的归属，不改门的判据。
     private void TrackDeathWindow(long atMs, bool dead)
     {
         if (dead)
@@ -481,10 +474,8 @@ internal sealed class EpisodeObservability
         return overlap;
     }
 
-    // 动画锁：锁从 0 变正的那一刻归到当帧下发的动作上，闭合时记下峰值与持续时间。
-    //
-    // 世界只持一段"剩余锁"（`AnimationLock`），相邻动作的锁会叠在同一个数上；所以在每次新动作
-    // 落地的时刻把上一段切掉，否则"GCD 后紧跟 oGCD"会被并成一段超长锁、峰值也会归错动作。
+    // 动画锁：锁从 0 变正的那一刻归到当帧下发的动作上，闭合时记峰值与持续时间。世界只持一段"剩余锁"，
+    // 相邻动作的锁会叠在同一个数上，所以每次新动作落地就切掉上一段——否则会被并成一段超长锁、峰值归错动作。
     private void ObserveLock(long atMs, SimulatedCombatWorld world, uint? submittedActionId)
     {
         var lockMs = world.AnimationLock;
@@ -522,9 +513,8 @@ internal sealed class EpisodeObservability
     }
 
     /// <summary>
-    /// 本场结束：装配成只读读数（搁置/容量门用调用方给的本场增量）。
-    /// `noteSkippedSong`/`noteSkippedBurst` 是 `NoteSkipped` 的**调用次数**（含 5 秒 grace 内的重试），
-    /// 不是搁置窗口的个数。
+    /// 本场结束：装配成只读读数（搁置/容量门用调用方给的本场增量）。`noteSkippedSong`/`noteSkippedBurst` 是
+    /// `NoteSkipped` 的**调用次数**（含 5 秒 grace 内的重试），不是搁置窗口的个数。
     /// </summary>
     public ObservabilityReadings Build(int weaveDenied, int noteSkippedSong, int noteSkippedBurst)
     {

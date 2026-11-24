@@ -8,8 +8,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // `analyze headroom` 的参数面、类别判据与产物形状：不建世界、不跑重放。
-// 类别判据必须与 `analyze deviation` 的分类逐条一致——否则「偏离测量说这一类达标」与
-// 「可兑现实验说这一类没有余量」就不再是同一个类别，两份读数加起来也不会给出判决。
+// 类别判据必须与 `analyze deviation` 的分类逐条一致，否则两份读数不是同一个类别，加起来也给不出判决。
 public class HeadroomCommandTests
 {
     [Fact]

@@ -4,14 +4,8 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
-/// `reference-sequences.jsonl` 的整行读取器（`Cache.FflogsReferenceSequences` 是只挑身份与动作键的那一份）。
-///
-/// <para>
-/// 两份读同一个文件、口径不同，是有意的：轴推导只需要 `(100ms 桶, ability)` 键做身份校验，
-/// 多解析一遍动作名与 target 是白花钱；而 `data reference` 要出冻结清单，必须拿到
-/// rank / player / durationMs / deaths / 逐动作 kind 与 mapped。坏行的报错口径一致：
-/// 带文件路径与行号，不猜字段。
-/// </para>
+/// `reference-sequences.jsonl` 的整行读取器（`Cache.FflogsReferenceSequences` 只挑身份与动作键）。
+/// 两份读同一文件、口径不同：轴推导只要动作键，`data reference` 要出冻结清单，必须拿到完整一行。坏行报错带路径与行号。
 /// </summary>
 public static class ReferenceSequenceReader
 {

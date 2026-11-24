@@ -5,7 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 钉住配额编译器必须产出的轨迹形状：若干动作步之间夹等待，最后一等待正好落在周期边界上。
+/// 配额编译器必须产出的轨迹形状：若干动作步之间夹等待，最后一个等待正好落在周期边界上。
 /// </summary>
 public sealed class QuotaTrajectoryTests(ITestOutputHelper output)
 {

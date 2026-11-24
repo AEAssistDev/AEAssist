@@ -3,13 +3,8 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 偏差 ledger里一条的判定词表。三档互斥：
-/// * <see cref="Definition"/>：两侧口径 / 场景不同（参考侧拿不到的东西、单目标 vs 含 add、双目标 DoT 分开计），
-///   差值来自定义而不是行为；
-/// * <see cref="Advantage"/>：我们确实更好（少裁剪、少空转、覆盖率高），且有机制解释；
-/// * <see cref="Defect"/>：我们确实更差，必须修，或写进 `negative-results.md` 说明为什么修不掉。
-///
-/// 没有第四档。ledger里不允许出现"待定"：一条 > 5 % 的偏差要么被解释，要么被当成缺陷。
+/// 偏差 ledger 里一条的判定词表。三档互斥：<see cref="Definition"/>（两侧口径 / 场景不同，差值来自定义而不是行为）、<see cref="Advantage"/>（我方确实更好且有机制解释）、<see cref="Defect"/>（我方确实更差，必须修或写进 `negative-results.md`）。
+/// 没有第四档：一条 &gt; 5 % 的偏差要么被解释，要么被当成缺陷。
 /// </summary>
 public static class BardKpiDeviationVerdict
 {
@@ -24,8 +19,7 @@ public static class BardKpiDeviationVerdict
 }
 
 /// <summary>
-/// ledger里的一条：<c>fight</c> + <c>metric</c> 是唯一身份，<c>metric</c> 对逐动作行写成
-/// <c>父指标[动作]</c>（例如 <c>idle-aligned[armys-paeon]</c>），与 `eval kpi` 打印的键一致。
+/// ledger 里的一条：<c>fight</c> + <c>metric</c> 是唯一身份，<c>metric</c> 对逐动作行写成 <c>父指标[动作]</c>（例如 <c>idle-aligned[armys-paeon]</c>），与 `eval kpi` 打印的键一致。
 /// </summary>
 /// <param name="Fight">副本名（lindwurm / m1s / m2s）。</param>
 /// <param name="Metric">指标 id，或 <c>父指标[动作]</c>。</param>
@@ -47,14 +41,8 @@ public sealed class BardKpiDeviationEntry
 }
 
 /// <summary>
-/// `config/kpi-deviation-ledger.json`（`brd-kpi-deviation-v1`）的读取与查表：
-/// **>5 % 偏差必须逐条有判定**（"所有超过 5% 的指标都要严查"）。
-///
-/// <para>
-/// 这个文件只放结论，不放读数：读数每次 `eval kpi` 都会变，ledger按 `(fight, metric)` 记住
-/// "这一条为什么可以存在/为什么必须修"。`eval kpi` 结束时自动跑
-/// <see cref="BardKpiDeviationAudit"/>，出现未登记行就判 2（`--audit-warn` 才降级为只提示）。
-/// </para>
+/// `config/kpi-deviation-ledger.json`（`brd-kpi-deviation-v1`）的读取与查表：&gt;5 % 偏差必须逐条有判定。
+/// 文件只放结论、不放读数：读数每次 `eval kpi` 都会变，ledger 按 `(fight, metric)` 记住"这一条为什么可以存在 / 为什么必须修"；出现未登记行就判 2（`--audit-warn` 才降级为只提示）。
 /// </summary>
 public sealed class BardKpiDeviationLedger
 {
@@ -83,7 +71,7 @@ public sealed class BardKpiDeviationLedger
     /// <summary>条目。</summary>
     public IReadOnlyList<BardKpiDeviationEntry> Entries { get; init; } = [];
 
-    /// <summary>空ledger：文件缺失时用它，于是任何 > 5 % 的偏差都算未登记（宁可判红，不可默认放过）。</summary>
+    /// <summary>空 ledger：文件缺失时用它，于是任何 &gt; 5 % 的偏差都算未登记（宁可判红，不可默认放过）。</summary>
     public static BardKpiDeviationLedger Empty { get; } = new();
 
     /// <summary>读文件；文件不存在返回 <see cref="Empty"/>（不抛，交给审计判定）。</summary>

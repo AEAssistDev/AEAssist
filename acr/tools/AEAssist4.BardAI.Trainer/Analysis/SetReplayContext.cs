@@ -7,12 +7,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// `analyze *` 各命令共用的场景装载：集名 → 第一条 parse（按 Rank 升序，与 `eval scenario --copies=1` 同口径），
-/// 尺子请求 → 绑定好的 <see cref="ScenarioLandscape"/>。
-///
-/// <para>
-/// 抽出来是因为偏离测量与三槽穷举必须吃同一份场景：两份各自装载，「同一个集」就会在
-/// parse 选择与轴绑定上悄悄分叉，而两侧各自都有合理读数。
-/// </para>
+/// 尺子请求 → 绑定好的 <see cref="ScenarioLandscape"/>；偏离测量与三槽穷举必须吃同一份场景，否则"同一个集"会悄悄分叉。
 /// </summary>
 internal static class SetReplayContext
 {

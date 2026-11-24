@@ -4,13 +4,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 窗口库存账的记账口径：窗间"涨了多少"只数逐帧观测到的增量（不建复唱模型）、
-/// 缺口怎么分档、什么时候才算账目自相矛盾。
-///
-/// <para>
-/// 这里<b>不建世界、不跑策略</b>：喂进去的是手写的库存快照与成功施放序列，断言的是账吐出来的数字。
-/// 真实 episode 跑道上的验收锚在 <see cref="WindowInventoryEpisodeTests"/>。
-/// </para>
+/// 窗口库存账的记账口径：窗间「涨了多少」只数逐帧观测到的增量（不建复唱模型）、缺口怎么分档、
+/// 什么时候才算账目自相矛盾。这里不建世界、不跑策略：喂进去的是手写快照与成功施放序列，断言的是
+/// 账吐出来的数字；真实 episode 跑道上的验收锚在 <see cref="WindowInventoryEpisodeTests"/>。
 /// </summary>
 public class WindowInventoryMathTests
 {
@@ -26,9 +22,9 @@ public class WindowInventoryMathTests
     [Fact]
     public void Ledger_ChargeCredit_CountsObservedIncrementsInsteadOfAModelRecast()
     {
-        // 回归：上一版按 `min(cap, carried + floor(elapsed / per))` 推上界，per=15 秒。
-        // 这里窗间 60 秒、碎心箭实际长出来过 7 层（诗心判定会推进复唱，模型的 4 层是错的），
-        // 上一版会报 upper=3、spentOutside=7 —— 自相矛盾。观测增量说下界是 7，缺口可咎责。
+        // 按复唱模型推上界（`min(cap, carried + floor(elapsed / per))`，per=15 秒）会报 upper=3、
+        // spentOutside=7 自相矛盾：这里窗间 60 秒、碎心箭实际长出来过 7 层（诗心判定会推进复唱）。
+        // 观测增量说下界是 7，缺口可咎责。
         var samples = new[]
         {
             Sample(0, heartbreak: 0),
@@ -164,9 +160,8 @@ public class WindowInventoryMathTests
     [Fact]
     public void Ledger_RepertoireRow_StaysObservedOnlyAndCountsCasts()
     {
-        // 诗心：窗间观测到 33 层增量、窗头只有 1 层，按数字"攒得满却没攒到"——
-        // 但产出受在场那首歌与 0.8 概率约束，缺口不可归因，所以档位恒为 observed-only。
-        // 单位也刻意分开：arrived/cap 是层，spentOutside/usedInside 是发（一发 4 层）。
+        // 诗心：窗间观测到 33 层增量、窗头只有 1 层，但产出受在场那首歌与 0.8 概率约束、缺口不可归因，
+        // 所以档位恒为 observed-only。单位刻意分开：arrived/cap 是层，spentOutside/usedInside 是发（一发 4 层）。
         var samples = new[]
         {
             Sample(0, repertoire: 0),
@@ -185,8 +180,7 @@ public class WindowInventoryMathTests
 
         Assert.Equal(1, row.Arrived);
         Assert.Equal(3, row.Increments);
-        // 这一档不给 headroom / capacityLowerBound：窗头少几层既可能是不够攒，也可能是歌不在了，
-        // 账算不出缺口，就不能留一列让读者手算。
+        // 这一档不给 headroom / capacityLowerBound：窗头少几层既可能是不够攒、也可能是歌不在了。
         Assert.Null(row.Headroom);
         Assert.Null(row.CapacityLowerBound);
         Assert.Equal(2, row.SpentOutside);
@@ -232,9 +226,8 @@ public class WindowInventoryMathTests
     [Fact]
     public void Ledger_ChargeRows_SplitSpendingIntoWindowGapsAndWindowInteriors()
     {
-        // 两个窗：[10000,30000) 与 [40000,60000)，中间空 10 秒。
-        // 碎心箭在 5000/12000/15000/25000/35000/45000/55000/65000 各打一发：
-        // 前七发落在 [0,60000) 内，最后一发在账的终点之后，不该被任何一格数到。
+        // 两个窗 [10000,30000) 与 [40000,60000)，中间空 10 秒。碎心箭在 5000/12000/15000/25000/
+        // 35000/45000/55000/65000 各打一发：前七发落在 [0,60000) 内，最后一发在账的终点之后。
         var samples = new[]
         {
             Sample(0, heartbreak: 3),
@@ -404,9 +397,8 @@ public class WindowInventoryMathTests
     [Fact]
     public void Ledger_WindowHeadBetweenTwoFrames_CountsIncrementsOnlyUpToTheLastFrameBeforeIt()
     {
-        // 窗头 40000 落在两帧之间（最后一帧是 30000，下一帧 45000 已经在窗内）。
-        // 增量必须只数到"不晚于窗头的那一帧"——与 `SampleAt` 取 arrived 的口径一致。
-        // 若把 45000 那一帧也算进来，增量会从 2 变成 3，这一格就从"攒不满"翻成"攒得满"。
+        // 窗头 40000 落在两帧之间（最后一帧 30000，下一帧 45000 已在窗内）：增量必须只数到「不晚于窗头的
+        // 那一帧」（与 `SampleAt` 取 arrived 的口径一致）。算进 45000 那帧增量从 2 变成 3，档位就翻了。
         var samples = new[]
         {
             Sample(0, heartbreak: 0),
@@ -451,9 +443,9 @@ public class WindowInventoryMathTests
     [Fact]
     public void Ledger_SpendingOutsideTheWindow_ProvesTheResourceGrew_SoItIsNotABudgetConstraint()
     {
-        // 回归（高危）：窗间一发都不涨（逐帧增量 0）、窗头到手 0，但窗间打出去 15 发碎心箭。
-        // 只数增量会得出"下界 0 < cap 3 ⇒ 复唱约束、不可咎责"——可这 15 发本身就在证明
-        // 至少长出来过 15 层。下界必须取 max(上一窗结束 + 增量, 窗头到手 + 窗间花掉)。
+        // 回归：窗间逐帧增量 0、窗头到手 0，但窗间打出去 15 发碎心箭。只数增量会得出「下界 0 < cap 3
+        // ⇒ 复唱约束、不可咎责」，可这 15 发本身就在证明至少长出来过 15 层。下界必须取
+        // max(上一窗结束 + 增量, 窗头到手 + 窗间花掉)。
         var samples = new[]
         {
             Sample(0, heartbreak: 0),
@@ -492,11 +484,9 @@ public class WindowInventoryMathTests
     [Fact]
     public void Ledger_SpendingOnThePreviousWindowEnd_BelongsToTheGap_NotThePreviousInterior()
     {
-        // 区间开闭写进断言：消耗的两笔是 [上一窗结束, 本窗开) 与 [本窗开, 本窗止)，
-        // 增量那边是 (上一窗结束, 本窗开]。所以
-        //   · 恰好落在 30000（= 上一窗结束）的那一发属于"窗间"，不算上一窗窗内；
-        //   · 恰好落在 40000（= 本窗开）的那一发属于"窗内"，不算窗间。
-        // 两笔各数一次、不重不漏——若把窗间改成左开，30000 那一发会凭空消失一格。
+        // 区间开闭写进断言：消耗两笔是 [上一窗结束, 本窗开) 与 [本窗开, 本窗止)，增量那边是
+        // (上一窗结束, 本窗开]。恰好落在 30000（= 上一窗结束）的那发属于「窗间」；落在 40000（= 本窗开）
+        // 的那发属于「窗内」。两笔各数一次、不重不漏——窗间改成左开，30000 那发会凭空消失一格。
         var samples = new[]
         {
             Sample(0, heartbreak: 0),

@@ -3,14 +3,8 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.DataPipeline.Scoring;
 
 /// <summary>
-/// 计分输入的一行：一份 parse 在某一侧（AI 多 seed 之一 / 人类观测轨迹）的冻结模型读数。
-/// 只承认已声明的字段；缺字段、类型不对、数值非有限都直接抛，不做默认值补全——
-/// 缺项进 <see cref="Top20Score"/> 的排除清单，而不是悄悄当 0。
-/// <para>
-/// <see cref="PartyDelta"/> 可空，而且是故意可空的：`dPartyDelta: 0` 是"这一场团辅贡献确实是 0"，
-/// 字段缺席是"没测"。两者在 `--party-weight≠0` 时的结论不同（前者可比，后者不可比），
-/// 用一个 `0d` 把缺席填平就再也分不出来。
-/// </para>
+/// 计分输入的一行：一份 parse 在某一侧（AI 多 seed 之一 / 人类观测轨迹）的冻结模型读数。缺字段、类型不对、数值非有限都直接抛。
+/// <see cref="PartyDelta"/> 故意可空：`dPartyDelta: 0` 是团辅贡献确实为 0，字段缺席是没测；`--party-weight≠0` 时前者可比、后者不可比。
 /// </summary>
 public sealed record Top20ScoreInputRow(
     string ParseId,
@@ -33,7 +27,7 @@ public static class Top20ScoreSides
 }
 
 /// <summary>
-/// 计分输入的 JSONL 读取器。行格式见 <c>docs/contracts/brd-top20-score-v1.md</c>；
+/// 计分输入的 JSONL 读取器（行格式见 <c>docs/contracts/brd-top20-score-v1.md</c>）。
 /// 读失败是输入错误（退出码 2），不是样本排除——排除只针对结构合法但缺另一侧的行。
 /// </summary>
 public static class Top20ScoreInput

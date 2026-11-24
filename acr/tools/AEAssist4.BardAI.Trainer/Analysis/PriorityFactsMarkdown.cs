@@ -30,9 +30,10 @@ internal static class PriorityFactsMarkdown
         text.Append("即时威力按当前状态取档；授予 buff 的价值只到「声明」这一层（倍率/发动率/DoT tick/触发率），");
         text.Append("facts 没有「一个 buff 值多少威力」的字段，所以不折算。下面的静态表是它在「无 buff、无状态」时的投影。\n\n");
 
+        var rows = PriorityFactsTable.Build(model);
         AppendEffects(text, model);
-        AppendRates(text, model);
-        AppendProjection(text, model);
+        AppendRates(text, rows);
+        AppendProjection(text, rows);
         AppendDependencies(text, model);
         AppendGaps(text, model);
 
@@ -56,7 +57,7 @@ internal static class PriorityFactsMarkdown
         text.Append('\n');
     }
 
-    private static void AppendRates(StringBuilder text, ActionEffectModel model)
+    private static void AppendRates(StringBuilder text, IReadOnlyList<PriorityFactsRow> rows)
     {
         text.Append("## 二、复唱折算率（不是可达速率）\n\n");
         text.Append("`复唱折算率 = 基础威力 × 1000 / 复唱`。它只回答「这个动作自身的复唱值多少威力/秒」，");
@@ -64,7 +65,7 @@ internal static class PriorityFactsMarkdown
         text.Append("0 威力动作（歌/爆发/防御）没有这一列的意义。**它不是优先级。**\n\n");
         text.Append("| 动作 | 类别 | 复唱(ms) | 折算率 | 口径 |\n");
         text.Append("|---|---|---:|---:|---|\n");
-        foreach (var row in PriorityFactsTable.Build(model))
+        foreach (var row in rows)
         {
             if (row.BasePotency <= 0)
                 continue;
@@ -76,14 +77,14 @@ internal static class PriorityFactsMarkdown
         text.Append('\n');
     }
 
-    private static void AppendProjection(StringBuilder text, ActionEffectModel model)
+    private static void AppendProjection(StringBuilder text, IReadOnlyList<PriorityFactsRow> rows)
     {
         text.Append("## 三、静态投影（无 buff、无状态）\n\n");
         text.Append("`应用总量 = 基础威力 + 新买到的 DoT`；`refreshOnly` 的 DoT 单列，因为它只延长剩余时长，");
         text.Append("不新买到 tick。0 威力动作另起一段（它们买的是 buff/歌/量谱，不是即时威力）。\n\n");
         text.Append("| 动作 | 类别 | 即时威力 | 新 DoT | 只刷新 DoT | 应用总量 | 备注 |\n");
         text.Append("|---|---|---:|---:|---:|---:|---|\n");
-        foreach (var row in PriorityFactsTable.Build(model))
+        foreach (var row in rows)
         {
             if (row.BasePotency <= 0)
                 continue;
@@ -94,7 +95,7 @@ internal static class PriorityFactsMarkdown
         }
 
         text.Append("\n0 威力动作（买 buff / 歌 / 量谱，不买即时威力）：\n\n");
-        foreach (var row in PriorityFactsTable.Build(model))
+        foreach (var row in rows)
         {
             if (row.BasePotency > 0)
                 continue;

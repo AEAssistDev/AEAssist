@@ -6,19 +6,9 @@ using AEAssist4.CombatRoutine.DataPipeline.Facts;
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
-/// 一份 v2 缓存 → 一行 `reference-sequences.jsonl`。这是 `data ingest` 的正文：
-/// 只读磁盘、零网络，把 `<report>/f<fight>/{meta,actors,events}` 归一成参考序列。
-///
-/// <para>
-/// 本工具只做归一，不下载：缓存已经落盘，重新归一不该依赖带下载器的程序集，
-/// 也就不存在两条各自限流的下载路径。判据（kind / target / boss 众数）与 Trainer 侧逐条同源：
-/// kind 来自 facts.json（技能表的导出产物），target 的五档规则与 `FflogsSequenceImporter.ClassifyTarget` 一致。
-/// </para>
-/// <para>
-/// 不含：停手窗口（`downtimeWindows` 写空数组，与 v2 通道同口径）、aDPS/rDPS/名次/版本
-/// （缓存里没有这些事实，写占位而不是猜）。自动攻击（guid 8）剔除——缓存的 cast 流混着它，
-/// 参考序列行里没有这一项，保留会让 GCD 计数与参考侧 KPI 全部失真。
-/// </para>
+/// 一份 v2 缓存 → 一行 `reference-sequences.jsonl`（`data ingest` 的正文）：只读磁盘、零网络。
+/// 判据与 Trainer 侧同源：kind 来自 facts.json，target 五档与 `FflogsSequenceImporter.ClassifyTarget` 一致。
+/// 不含停手窗口（写空数组）与 aDPS/rDPS/名次/版本（缓存里没有这些事实，写占位）；自动攻击（guid 8）剔除，否则 GCD 计数与 KPI 失真。
 /// </summary>
 public static class ReferenceSequenceNormalizer
 {
@@ -26,15 +16,8 @@ public static class ReferenceSequenceNormalizer
     public const uint AutoAttack = 8;
 
     /// <summary>
-    /// 读一份缓存目录并归一。目录里缺 `meta.json` / `actors.json` / `events.jsonl` 直接抛。
-    ///
-    /// <para>
-    /// <paramref name="actorOverride"/> 非空时覆盖 `meta.json` 的 `bardActorId`。
-    /// 这一条不是可选项而是必需：缓存里的 `bardActorId` 是下载那一刻挑的那个诗人，
-    /// 而参考集里的身份是榜上那一份；同一场被不同 actor 抓过之后两份就会对不上
-    /// （实测 `7wbB8qYNGMHTkWjx f30` 的 meta 写 9，参考集写 241，而 241 才是这份 parse 的诗人）。
-    /// 覆盖时只换 actor id，其余事实仍从 meta 读。
-    /// </para>
+    /// 读一份缓存目录并归一；缺 `meta.json` / `actors.json` / `events.jsonl` 直接抛。
+    /// <paramref name="actorOverride"/> 非空时覆盖 `meta.json` 的 `bardActorId`（缓存里那个是下载时挑的诗人，不一定就是榜上那份），其余事实仍从 meta 读。
     /// </summary>
     public static ReferenceSequenceRow Normalize(string directory, FactsActionTable table, int? actorOverride = null)
     {
@@ -118,7 +101,7 @@ public static class ReferenceSequenceNormalizer
     }
 
     /// <summary>
-    /// target actor id → 分类。与 `FflogsSequenceImporter.ClassifyTarget` 逐条同源：
+    /// target actor id → 分类，与 `FflogsSequenceImporter.ClassifyTarget` 逐条同源：
     /// `none` / `self` / `boss`（众数）/ `boss2`（actors.json 里另一个 Boss）/ `party`。
     /// </summary>
     public static string ClassifyTarget(long? target, int bardActorId, int bossActorId, IReadOnlySet<long>? bossActors = null)
@@ -218,8 +201,7 @@ public static class ReferenceSequenceNormalizer
             }
         }
 
-        // List.Sort 不稳定，但同一份文件的行顺序是确定的，而这里只按时刻排序、同刻在
-        // 真实日志里不存在（一个 GCD 里只落一次 cast）——用 OrderBy 保证"同刻保留原序"。
+        // List.Sort 不稳定；OrderBy 保证按时刻排序、同刻按 id 升序，结果确定。
         return [.. casts.OrderBy(static cast => cast.T).ThenBy(static cast => cast.Id)];
     }
 
@@ -279,10 +261,7 @@ public static class ReferenceSequenceNormalizer
     private static string Relative(string root, string path) =>
         Path.GetRelativePath(root, path).Replace('\\', '/');
 
-    /// <summary>
-    /// 报错时列出这份缓存里实际有 cast 的诗人，让"该传哪个 --actor"能直接照着填。
-    /// 只读一次 events.jsonl 的 cast sourceID，不建整份数据集。
-    /// </summary>
+    /// <summary>报错时列出这份缓存里实际有 cast 的诗人，让"该传哪个 --actor"能直接照着填；只读一次 cast sourceID。</summary>
     private static string CandidateBards(string eventsPath, IReadOnlyList<FflogsCacheActor> actors, int requested)
     {
         var counts = new Dictionary<long, int>();

@@ -8,27 +8,19 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// `analyze inventory`：窗口库存账（研究工具，不进生产策略、不改任何判据）。
-///
 /// <para>
-/// 它回答的问题与既有发现器不同：不是"这一拍有没有更好的选择"，而是
-/// <b>"每个爆发窗开始的那一刻，各项资源到手多少、窗间至少长出来过多少、差的那部分是谁花掉的"</b>
-///（口径见 <see cref="WindowInventoryLedger"/> 与 <see cref="WindowInventoryWindows"/>）。
+/// 它问的不是「这一拍有没有更好的选择」，而是「每个爆发窗开始那一刻，各项资源到手多少、窗间至少长出来过多少、
+/// 差的那部分是谁花掉的」（口径见 <see cref="WindowInventoryLedger"/> 与 <see cref="WindowInventoryWindows"/>）。
 /// </para>
 /// <para>
-/// <b>两把尺子</b>：<c>selection</c> 走 episode 探针（<see cref="BardEpisodeRunner"/> 的逐停点轨迹），
-/// fflogs 集走 replay 探针（<see cref="ScenarioRunner"/> + 世界出手日志）。两者的窗口起点与施放
-/// 时刻来源不同、读数不可比，所以每组头都打 <c>probe=</c>；并排看之前先确认它们是同一把尺。
+/// 两把尺子：<c>selection</c> 走 episode 探针（<see cref="BardEpisodeRunner"/> 的逐停点轨迹，五场选择集，验收锚在这条），
+/// 其余集名走 fflogs 集（<c>artifacts/fflogs/&lt;set&gt;/reference-sequences.jsonl</c> 的前 N 条，重放宿主的策略出口，
+/// 见 <see cref="ScenarioRunner"/>）。两者窗口起点与施放时刻来源不同、读数不可比，所以每组头都打 <c>probe=</c>。
 /// </para>
 /// <para>
-/// 用法：<c>analyze inventory --allow-research [--sets=selection|reference,...] [--copies=N]
-/// [--step-ms=N] [--out=path]</c>。
+/// 用法：<c>analyze inventory --allow-research [--sets=selection|reference,...] [--copies=N] [--step-ms=N] [--out=path]</c>；
+/// 退出码：参数错 / 数据缺失 / 读不出来 → 2；跑通 → 0。
 /// </para>
-/// <list type="bullet">
-/// <item><description><c>selection</c> = 五场 episode 选择集（生产策略，验收锚在这条）；</description></item>
-/// <item><description>其余名字 = fflogs 集（<c>artifacts/fflogs/&lt;set&gt;/reference-sequences.jsonl</c> 的前 N 条，
-/// 重放宿主的策略出口）。</description></item>
-/// </list>
-/// <para>退出码：参数错 / 数据缺失 / 读不出来 → 2；跑通 → 0。</para>
 /// </summary>
 internal static class InventoryCommand
 {
@@ -158,8 +150,7 @@ internal static class InventoryCommand
             CultureInfo.InvariantCulture,
             $"inventory sets={string.Join(',', sets)} copies={copies} stepMs={stepMs} research-only"));
 
-        // 这一列的口径必须写在读数旁边：它是"窗间至少长出来过多少"，可以大于 cap（池会重新长满），
-        // 判"窗头攒不攒得满"是拿它与 cap 比；不写清楚就会被读成"下界比容量还大 = 账错了"。
+        // 这一列必须写在读数旁边：它是「窗间至少长出来过多少」，可以大于 cap；判「窗头攒不攒得满」是拿它与 cap 比。
         Console.WriteLine(
             "note capacityLowerBound is a lower bound on how much grew during the gap; it can exceed cap "
             + "(the pool refills) and arrived+spentOutside never exceeds it. kind compares it with cap.");
@@ -295,8 +286,7 @@ internal static class InventoryCommand
         return count;
     }
 
-    // 控制台表：一场 × 一窗 × 一行。英文表头与列名，数字一律不变长（报告 JSON 才是机器读的）。
-    // 组头带 `probe=` 与 `stepMs=`：同一个 `analyze inventory` 会同时出现两把尺子。
+    // 控制台表：一场 × 一窗 × 一行。英文表头与列名，数字一律不变长（报告 JSON 才是机器读的）；组头带 `probe=` 与 `stepMs=`。
     private static void PrintGroup(InventoryReportGroup group, int stepMs)
     {
         Console.WriteLine(string.Create(
@@ -309,8 +299,7 @@ internal static class InventoryCommand
             + $"castsAfterLastWindow={group.CastsAfterLastWindow} "
             + $"perWindow={string.Join(',', group.HeartbreakShotsPerWindow)}"));
 
-        // time-unbounded 行（DoT / 尾声）只在窗头读绝对值，不参与缺口归因，
-        // 所以从窗表里摘出来，等所有窗打印完再单独成段——混在归因表里会被读成"缺口=0 就是没问题"。
+        // time-unbounded 行（DoT / 尾声）只在窗头读绝对值、不参与缺口归因，所以从窗表里摘出来单独成段——混在归因表里会被读成「缺口=0 就是没问题」。
         List<(int WindowIndex, InventoryReportRow Row)> unbounded = [];
         foreach (var window in group.Windows)
         {
@@ -329,8 +318,7 @@ internal static class InventoryCommand
                     continue;
                 }
 
-                // 诗心行的 headroom 与 capacityLowerBound 是 null：缺口不可归因，打印成 n/a，
-                // 不要让它看起来像一列可以手算的缺口。
+                // 诗心行的 headroom 与 capacityLowerBound 是 null：缺口不可归因，打印成 n/a，别让它看起来像一列可以手算的缺口。
                 var headroom = FormatNullable(row.Headroom);
                 var capacityLowerBound = FormatNullable(row.CapacityLowerBound);
                 Console.WriteLine(string.Create(

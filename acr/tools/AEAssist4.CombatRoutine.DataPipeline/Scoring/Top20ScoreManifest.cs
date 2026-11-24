@@ -13,8 +13,8 @@ public sealed record Top20ScoreManifestRow(
     string EnvironmentHash);
 
 /// <summary>
-/// 读一份已发布的 `brd-top20-manifest`。只读 <c>--manifest</c> 指的那个文件：
-/// 计分不重新扫语料、不猜身份——清单之外的 parse 直接报输入错误。
+/// 读一份已发布的 `brd-top20-manifest`。只读 <c>--manifest</c> 指的那个文件：不重新扫语料、不猜身份，
+/// 清单之外的 parse 直接报输入错误。
 /// </summary>
 public sealed record Top20ScoreManifest(
     string Schema,

@@ -4,26 +4,11 @@ using AEAssist.ACR.BardAI.Valuation;
 
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>
-/// **即时收益贪心**：<see cref="IPolicyProvider"/> 的一个实现，不是架构里的固定位置。
-///
-/// <para>
-/// 序有三档，全在实现内部：① 候选若挂着软约束（<see cref="BardConstraintRole.SearchOrder"/> 这一档，
-/// 例如被启发式裁剪标记过的那几件在裁剪关掉时仍然合法），它排在软约束更少的候选之后；
-/// ② 即时收益最大；③ 并列按目录序号取小（没有这一条，浮点相等时结果取决于枚举顺序）。
-/// 软约束为 0 时（默认情况）① 完全不改变读数——这是"接线不改行为"的前提。
-/// </para>
-/// <para>
-/// 资源存续依赖（<see cref="ResourceDependency"/>：换歌会销毁诗心）不另立一份 argmax：
-/// 先看上面这档序会选出谁，只有胜者是那个具体的换歌动作时才把被销毁的输入提前；
-/// 而"提前的那一发"同样由这里算。于是本类型是选择规则的唯一实现，
-/// 依赖的判断与策略的判断不可能在软约束序上分叉。
-/// </para>
-/// <para>
-/// 它是无状态纯函数：同一状态 + 同一份候选域永远给同一个答案。装策略数据（价格、优先级）是另一件事，
-/// 不在本类型里。
-/// </para>
-/// </summary>
+/// <summary>即时收益贪心：<see cref="IPolicyProvider"/> 的一个实现，不是架构里的固定位置。</summary>
+/// <para>序有三档，全在实现内部：① 软约束更少者优先（只在 <see cref="BardConstraintRole.SearchOrder"/> 档开着时）；② 即时收益最大；③ 并列按目录序号取小（否则浮点相等时结果取决于枚举顺序）。</para>
+/// <para>软约束为 0 时（默认情况）① 完全不改变读数。资源存续依赖（<see cref="ResourceDependency"/>）不另立一份 argmax：先看这档序选出谁，
+/// 只有胜者是换歌时才把被销毁的输入提前，而「提前的那一发」同样由这里选。</para>
+/// <para>无状态纯函数：同一状态 + 同一份候选域永远给同一个答案。</para>
 public sealed class GreedyPolicy : IPolicyProvider
 {
     private readonly PlanConstraintSet? _constraints;

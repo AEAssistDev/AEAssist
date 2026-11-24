@@ -6,8 +6,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Scoring;
 
 /// <summary>
 /// `data score`：读冻结清单 + 两侧逐份结果，算等权 ratio of means 与聚类配对 bootstrap，
-/// 判 damage 下界、KPI 方向界与优效多重校正，落 `brd-top20-score-v1`。
-/// 只读本地文件：不联网、不读凭据、不读模型权重、不重算伤害。
+/// 判 damage 下界、KPI 方向界与优效多重校正，落 `brd-top20-score-v1`。只读本地文件，不联网、不读凭据、不重算伤害。
 /// </summary>
 public static class Top20ScoreCommand
 {

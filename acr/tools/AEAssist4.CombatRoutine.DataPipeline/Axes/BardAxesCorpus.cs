@@ -5,9 +5,8 @@ using AEAssist4.CombatRoutine.DataPipeline.Cache;
 namespace AEAssist4.CombatRoutine.DataPipeline.Axes;
 
 /// <summary>
-/// 参考集 → v2 缓存的连接器。`reference-sequences.jsonl` 给 `(reportId, fightId)` 与诗人 actor；
-/// 缓存按 `meta.json` 的 `(reportCode, fightId)` 递归索引。同一场可能有多份缓存（`v2-*` 的不同下载参数），
-/// 用动作序列身份校验（≥99%）挑一份，不假设目录名可信。
+/// 参考集 → v2 缓存的连接器：`reference-sequences.jsonl` 给 `(reportId, fightId)` 与诗人 actor，缓存按 `meta.json` 的 `(reportCode, fightId)` 递归索引。
+/// 同一场可能有多份缓存（`v2-*` 的不同下载参数），用动作序列身份校验（≥99%）挑一份，不假设目录名可信。
 /// </summary>
 public static class BardAxesCorpus
 {
@@ -280,4 +279,3 @@ public static class BardAxesCorpus
         }
     }
 }
-

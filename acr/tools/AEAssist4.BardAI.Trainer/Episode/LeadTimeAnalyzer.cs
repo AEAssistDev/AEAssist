@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -220,4 +220,3 @@ public static class LeadTimeAnalyzer
     private static void Count(SortedDictionary<string, int> exclusions, string key) =>
         exclusions[key] = exclusions.GetValueOrDefault(key) + 1;
 }
-

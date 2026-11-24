@@ -11,25 +11,10 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>
-/// 时间轴上的爆发时段真的决定了规划起点里的开关——
-/// 策略因此能和声明的时间轴、手动控制爆发来打配合。
-///
-/// <para>
-/// 这一组钉两件事：
-/// </para>
-/// <list type="number">
-/// <item><description>
-/// `BardTimeline.BurstAllowanceAt` 的四条判据：没声明 ⇒ `null`、命中 `Allowed` ⇒ `true`、
-/// 命中 `Forbidden` ⇒ `false`（且压过 `Allowed`）、声明了但没命中 ⇒ `null`。
-/// 最后一条尤其容易写错成 `false`——那会让没写全的轴把策略锁死在"永远不开爆发"。
-/// </description></item>
-/// <item><description>
-/// 这份声明经过适配器与桥之后，真的改写了规划起点里的 `InBurstWindow`。
-/// 用"只差这一份爆发时段"的两臂比较，把差异锁在这一次投影上。
-/// </description></item>
-/// </list>
-/// </summary>
+/// 时间轴上的爆发时段真的决定了规划起点里的开关，策略因此能与声明的时间轴、手动控制爆发配合。
+/// `BardTimeline.BurstAllowanceAt` 四条判据：没声明 ⇒ `null`、命中 `Allowed` ⇒ `true`、
+/// 命中 `Forbidden` ⇒ `false`（压过 `Allowed`）、声明了但没命中 ⇒ `null`（写成 `false` 会把没写全的轴锁死）。
+/// 这份声明经适配器与桥之后必须真的改写 `InBurstWindow`。
 public sealed class BardBurstWindowFromTimelineTests
 {
     static BardBurstWindowFromTimelineTests() => TrainingWorld.Configure(allowResearch: true);
@@ -86,15 +71,8 @@ public sealed class BardBurstWindowFromTimelineTests
         Assert.False(timeline.BurstAllowanceAt(40_000));
     }
 
-    /// <summary>
-    /// 桥把声明写进状态；没有声明时不拦，有禁止声明时关窗。
-    ///
-    /// <para>
-    /// 两臂把两件事分开钉住：① 无声明 ⇒ `BurstWindowKnown` 为假、`InBurstWindow` 为真
-    /// （没写轴不等于不许开——那会让没写全的轴把策略锁死在"永远不开爆发"）；
-    /// ② 声明整段禁止 ⇒ 已知且关窗，声明真的压过了默认。
-    /// </para>
-    /// </summary>
+    /// 桥把声明写进状态：无声明 ⇒ `BurstWindowKnown` 为假、`InBurstWindow` 为真（没写轴不等于不许开）；
+    /// 整段禁止 ⇒ 已知且关窗。
     [Fact]
     public void TheDeclaredWindowReachesThePlannerStateInsteadOfBeingGuessed()
     {
@@ -111,15 +89,8 @@ public sealed class BardBurstWindowFromTimelineTests
             $"a forbidden declaration must close the switch (now={forbidden.View.NowMs})");
     }
 
-    /// <summary>
-    /// 窗距离（`NextBurstInMs`）在真实投影里也必须是三档，而不是"填了个 0 就算数"。
-    ///
-    /// <para>
-    /// 三条臂各钉一档：允许窗内 ⇒ `0`；整段禁止（声明了但再没有未来允许窗）⇒ `-1`；
-    /// 允许窗在**未来** ⇒ 正值，且等于"起点 − 现在"。最后一条是这一格存在的理由：
-    /// 只有电平位时它读成"窗外"，与"离窗还很远"无法区分。
-    /// </para>
-    /// </summary>
+    /// 窗距离（`NextBurstInMs`）三档：允许窗内 ⇒ `0`；点了禁止且没有未来允许窗 ⇒ `-1`；
+    /// 允许窗在未来 ⇒ 正值 = 起点 − 现在。只有电平位时"窗外"与"离窗很远"无法区分。
     [Fact]
     public void TheDistanceToTheNextWindowIsProjectedAlongsideTheLevelBit()
     {
@@ -147,15 +118,8 @@ public sealed class BardBurstWindowFromTimelineTests
             $"future window distance must be positive and bounded by start-now (got {future.View.NextBurstInMs}, now={future.View.NowMs})");
     }
 
-    /// <summary>
-    /// 时间轴说"这里可以爆发"就必须真的爆发：禁止段内一件开关都不交，允许段开始之后至少交一件。
-    ///
-    /// <para>
-    /// 这一条的性质是"允许窗不空转"——只钉"禁止段不交"的话，策略从此一件开关都不交也能过，
-    /// 而那正是最坏的回归（爆发包整段丢失，读数上看不出来）。判据读的是世界真接受的提交，
-    /// 不是排班表里写了什么：排班写了却交不出去，这里必须红。
-    /// </para>
-    /// </summary>
+    /// 时间轴说"这里可以爆发"就必须真的爆发：禁止段内一件开关都不交，允许段开始后至少交一件。
+    /// 只钉"禁止段不交"的话，策略从此一件都不交也能过；判据读世界真接受的提交。
     [Fact]
     public void NoSwitchIsSubmittedWhileForbiddenAndAtLeastOneFollowsOnceAllowed()
     {
@@ -202,10 +166,7 @@ public sealed class BardBurstWindowFromTimelineTests
     }
     private readonly record struct PlannerView(bool BurstWindowKnown, bool InBurstWindow, long NowMs, long NextBurstInMs);
 
-    /// <summary>
-    /// 跑一场：`BardTimeline` 走生产同一条适配器（`From`），不带时间轴窗口，
-    /// 只带爆发时段——这样差异只可能来自爆发时段。
-    /// </summary>
+    /// 跑一场：`BardTimeline` 走生产同一条适配器（`From`），只带爆发时段，差异只可能来自它。
     private static ArmRun Run(int DurationMs, IReadOnlyList<TimelineBurstWindow> burstWindows)
     {
         var schedule = new FightSchedule(new TimelineSchedule(
@@ -231,4 +192,3 @@ public sealed class BardBurstWindowFromTimelineTests
     private static BardTimeline TimelineWith(params TimelineBurstWindow[] burstWindows)
         => new([], fightEndMs: 120_000, targets: [], dotBlacklist: [], burstWindows: burstWindows);
 }
-

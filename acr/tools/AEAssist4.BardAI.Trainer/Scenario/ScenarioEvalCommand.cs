@@ -14,28 +14,18 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 /// 参数：--sets=a,b,c、--copies=N、--out=路径、--landscape=auto|free|&lt;boss-id&gt;、
 /// --window=&lt;ms&gt;、--constraint-profile=all|none|hard+order+prune（三种约束作用各自开关，默认为全开）。
 ///
-/// <para>
-/// `--landscape` 决定这次读数用的尺子：`free` = 旧口径（全程可打、单目标、DoT 相位 0）；
-/// `auto`（默认）= 按 `DefaultFightMap` 从集名推 boss id 再读 `Schedules/&lt;id&gt;.json`；
-/// `&lt;boss-id&gt;` = 显式指定轴。映射缺失或轴读不到一律退出码 2——尺子不许被悄悄换掉。
-/// </para>
-/// <para>
-/// `--window` 决定这次读数用哪个统计口径：给了就把两侧的威力都截到 <c>[0, N ms)</c> 上累计
-/// （<c>R_window = 策略前缀威力 / 参考前缀威力</c>），不给就是整场。**重放长度不随它改变**：
-/// 副本仍按原长跑完，只在统计侧过滤——截断重放会让「战斗快结束」的判据提前成立。
-/// 整场 `Ratio` 与前缀 `WindowRatio` 在报告里是两个字段，互不覆盖；窗口 ≥ 副本时长时两者逐位相等。
-/// </para>
-/// <para>
-/// `--constraint-profile` 决定约束面开哪几档：`hard`（硬过滤：关掉就会交出不合法动作）、
-/// `order`（搜索排序：关掉只是排序退化成纯收益）、`prune`（启发式裁剪：关掉应得到纯合法集）。
-/// 它存在是为了**归因**——某个动作零次时，能当场看出是哪一档拿掉了它，而不是靠读代码猜。
-/// </para>
-/// <para>
-/// 配对模式（`--paired=a,b` / `--baseline=` / `--snapshot-out=`）在同一个入口里转给
-/// <see cref="PairedScenarioCommand"/>：同一批 parse 上两侧各跑一次，报逐 parse 的 Δ 与符号检验。
-/// 它复用的正是本命令的脚手架——`--sets` / `--copies` / `--landscape` / `--window` /
-/// `--constraint-profile` 的语义完全相同，尺子也只解析一次（两侧共用），所以 Δ 里不会混进分母变化。
-/// </para>
+/// `--landscape` 决定尺子：`free` = 旧口径（全程可打、单目标、DoT 相位 0）；`auto`（默认）= 按 `DefaultFightMap`
+/// 从集名推 boss id 再读 `Schedules/&lt;id&gt;.json`；`&lt;boss-id&gt;` = 显式指定轴。映射缺失或轴读不到一律退出码 2。
+///
+/// `--window` 决定统计口径：给了就把两侧威力都截到 <c>[0, N ms)</c> 上累计
+/// （<c>R_window = 策略前缀威力 / 参考前缀威力</c>），不给就是整场。重放长度不随它改变——只在统计侧过滤，
+/// 截断重放会让「战斗快结束」的判据提前成立。整场 `Ratio` 与前缀 `WindowRatio` 是两个字段，互不覆盖。
+///
+/// `--constraint-profile` 决定约束面开哪几档：`hard`（硬过滤：关掉就会交出不合法动作）、`order`（搜索排序：
+/// 关掉只是排序退化成纯收益）、`prune`（启发式裁剪：关掉应得到纯合法集）。它存在是为了归因。
+///
+/// 配对模式（`--paired=a,b` / `--baseline=` / `--snapshot-out=`）转给 <see cref="PairedScenarioCommand"/>，
+/// 复用本命令的脚手架，尺子只解析一次（两侧共用），所以 Δ 里不会混进分母变化。
 /// 退出码：参数错误 / 数据缺失 → 2；否则 0（读数写在报告里）。
 /// </summary>
 internal static class ScenarioEvalCommand
@@ -107,8 +97,8 @@ internal static class ScenarioEvalCommand
             return PairedScenarioCommand.Execute(paired, sets, copies, sources, profile, windowMs, stepMs, threads);
 
         var overallStamp = ScenarioTiming.Stamp();
-        // 计时器改成"每线程一份 + 全局加锁汇总"之后，并行下阶段表记的是各副本 CPU 之和（不是墙钟），
-        // 所以并行也照样开计时，只是报告里多一行说明（share 的分母仍是墙钟，会超过 100%）。
+        // 计时器每线程一份、汇总时加锁：并行下阶段表记的是各副本 CPU 之和（不是墙钟），
+        // 所以并行也照样开计时（share 的分母仍是墙钟，会超过 100%）。
         PumpTiming.Enabled = ScenarioTiming.Enabled;
         ScenarioTiming.SummedAcrossThreads = threads > 1;
         if (threads > 1)

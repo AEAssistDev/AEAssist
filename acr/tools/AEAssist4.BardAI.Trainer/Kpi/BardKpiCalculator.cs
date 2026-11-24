@@ -4,12 +4,10 @@ using System.Text;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 五原则 KPI 计算器：把一场 episode 的 <see cref="BardKpiInput"/> 折成一份
-/// <see cref="BardKpiReport"/>。指标定义、分母与未测写法以
-/// <c>docs/contracts/brd-kpi-v1.md</c> 为准；这里只做算术，不读世界、不读时钟、不读文件。
-/// 帧下标 0..N-1，<c>dt(i) = frames[i+1].AtMs - frames[i].AtMs</c>（最后一帧 0），
-/// <c>activeDt(i) = dt(i) - max(0, forcedIdle[i+1] - forcedIdle[i])</c>；积分类指标只在 activeDt 上积。
-/// 采样不足两帧（没有可用采样）时所有本来可测的指标都写 <c>untested</c> + "no KPI samples"，不补 0。
+/// 五原则 KPI 计算器：把一场 episode 的 <see cref="BardKpiInput"/> 折成一份 <see cref="BardKpiReport"/>。
+/// 指标定义、分母与未测写法以 <c>docs/contracts/brd-kpi-v1.md</c> 为准；这里只做算术，不读世界、不读时钟、不读文件。
+/// 帧下标 0..N-1，<c>dt(i) = frames[i+1].AtMs - frames[i].AtMs</c>（最后一帧 0），<c>activeDt(i) = dt(i) - max(0, forcedIdle[i+1] - forcedIdle[i])</c>；积分类指标只在 activeDt 上积。
+/// 采样不足两帧时所有本来可测的指标都写 <c>untested</c> + "no KPI samples"，不补 0。
 /// </summary>
 public static class BardKpiCalculator
 {
@@ -37,9 +35,8 @@ public static class BardKpiCalculator
     internal const int ExpectedGcdsPerBurstWindow = 7;
 
     /// <summary>
-    /// 契约指标面：id / direction / unit 与顺序的唯一源。无采样路径按它写未测行，
-    /// <see cref="FormulaSurfaceHash"/> 也按它算公式面哈希——两处读同一张表，指标集合不会各写一份。
-    /// 改这里的顺序或三元组 = 改公式面（<c>formulaHash</c> 会变），契约 <c>brd-kpi-v1.md</c> 要同批改。
+    /// 契约指标面：id / direction / unit 与顺序的唯一源；无采样路径与 <see cref="FormulaSurfaceHash"/> 都读它。
+    /// 改顺序或三元组 = 改公式面（<c>formulaHash</c> 会变），契约 <c>brd-kpi-v1.md</c> 要同批改。
     /// </summary>
     private static readonly MetricSurfaceRow[] MetricSurface =
     [
@@ -69,11 +66,7 @@ public static class BardKpiCalculator
         new("action-potency", BardKpiDirection.Report, "potency", null),
     ];
 
-    /// <summary>
-    /// 当前公式面哈希（与报告里的 <see cref="BardKpiReport.FormulaHash"/> 同源、同一算法）：
-    /// 只读契约指标面的 id / direction / unit 三元组，不跑算术。外部 JSON（参考侧汇总）靠它校验
-    /// "这份汇总是不是当前计算器算出来的"。
-    /// </summary>
+    /// <summary>当前公式面哈希（与报告里的 <see cref="BardKpiReport.FormulaHash"/> 同一算法）：只读 id / direction / unit，不跑算术。外部 JSON 汇总靠它校验"是不是当前计算器算出来的"。</summary>
     public static string FormulaSurfaceHash()
     {
         var metrics = new List<BardKpiMetric>(MetricSurface.Length);
@@ -82,8 +75,7 @@ public static class BardKpiCalculator
         return ComputeFormulaHash(metrics);
     }
 
-    // 公式面哈希：用报告自己的指标行（不是常量表），所以掩码不会改变它，
-    // 而"两侧指标集合漂了"会立刻表现为两个不同的哈希。
+    // 公式面哈希用报告自己的指标行（不是常量表），所以掩码不会改变它，而"两侧指标集合漂了"会立刻表现为两个不同的哈希。
     private static string ComputeFormulaHash(IReadOnlyList<BardKpiMetric> metrics)
     {
         var text = new StringBuilder(FormulaVersion.Length + (metrics.Count * 32));
@@ -110,10 +102,8 @@ public static class BardKpiCalculator
         string? FixedReason);
 
     /// <summary>
-    /// 计算一场 episode 的五原则报告。各原则的读数分别由
-    /// <see cref="BardKpiBurstCalculator"/> / <see cref="BardKpiIdleCalculator"/> /
-    /// <see cref="BardKpiDotCalculator"/> / <see cref="BardKpiDetailCalculator"/> 产出，
-    /// 本方法只负责排序、汇总与"没有采样"这一条退化路径。
+    /// 计算一场 episode 的五原则报告。各原则读数分别由 <see cref="BardKpiBurstCalculator"/> / <see cref="BardKpiIdleCalculator"/> /
+    /// <see cref="BardKpiDotCalculator"/> / <see cref="BardKpiDetailCalculator"/> 产出，本方法只负责排序、汇总与"没有采样"这一条退化路径。
     /// </summary>
     /// <param name="input">这一场的输入；<see cref="BardKpiInput.Samples"/> 必须非 null。</param>
     public static BardKpiReport Calculate(BardKpiInput input)
@@ -137,8 +127,7 @@ public static class BardKpiCalculator
         return draft.Build();
     }
 
-    // 没有可用采样：所有本来可测的指标一律 untested（不补 0、不产出窗口 / 逐动作行），
-    // 两条本来就未测的指标保留契约原因。顺序与正常路径一致，报告 diff 才可比。
+    // 没有可用采样：所有本来可测的指标一律 untested（不补 0、不产出窗口 / 逐动作行），两条本来就未测的指标保留契约原因。顺序与正常路径一致，报告 diff 才可比。
     private static void AddNoSamples(Draft draft)
     {
         foreach (var row in MetricSurface)
@@ -167,10 +156,7 @@ public static class BardKpiCalculator
     internal static long ActiveDt(IReadOnlyList<BardKpiFrame> frames, int index) =>
         Math.Max(0L, Dt(frames, index) - ForcedDelta(frames, index));
 
-    /// <summary>
-    /// 按时刻取帧：最后一个 <c>frames[i].AtMs &lt;= atMs</c> 的下标；早于第一帧时取第 0 帧。
-    /// 二分查找（帧严格递增），不在逐帧循环里分配。
-    /// </summary>
+    /// <summary>按时刻取帧：最后一个 <c>frames[i].AtMs &lt;= atMs</c> 的下标；早于第一帧时取第 0 帧。二分查找（帧严格递增），不在逐帧循环里分配。</summary>
     internal static int FrameIndexAt(IReadOnlyList<BardKpiFrame> frames, long atMs)
     {
         if (frames.Count == 0)
@@ -192,10 +178,7 @@ public static class BardKpiCalculator
         return low;
     }
 
-    /// <summary>
-    /// 计算过程中的可变报告草稿：指标 / 逐动作 / 窗口 / 近似 / 未测五条清单各一份。
-    /// 只有计算器内部用；<see cref="AddMetric"/> 会把未测原因自动登记进未测清单。
-    /// </summary>
+    /// <summary>计算过程中的可变报告草稿：指标 / 逐动作 / 窗口 / 近似 / 未测五条清单各一份。只有计算器内部用；<see cref="AddMetric"/> 会把未测原因自动登记进未测清单。</summary>
     internal sealed class Draft
     {
         private readonly List<string> _untestedReasons = new(4);
@@ -238,9 +221,7 @@ public static class BardKpiCalculator
 
         internal BardKpiReport Build()
         {
-            // 输入面自带的两条清单在这里合并（只有这一处，四个子计算器各写一份就必然漂）：
-            //  1. 掩码：把该指标原地换成 untested（direction / unit 不动）、丢掉它的逐动作行；
-            //  2. 近似：计算器自己的笔记在前，输入自带的追加在后（去重、保序）。
+            // 输入面自带的两条清单在这里合并（只有这一处，四个子计算器各写一份就必然漂）：掩码把该指标原地换成 untested（direction / unit 不动）并丢掉逐动作行；近似笔记计算器自己的在前、输入自带的在后（去重、保序）。
             ApplyUnmeasured();
             for (var index = 0; index < Input.ApproximateNotes.Count; index++)
                 AddApproximate(Input.ApproximateNotes[index]);
@@ -273,8 +254,7 @@ public static class BardKpiCalculator
             return report;
         }
 
-        // 掩码：id 必须真的在报告里（拼错当场抛，不能静默丢掉一条掩码）。
-        // 位置不变、direction / unit 不变——这样两侧的 formulaHash 仍然相等。
+        // 掩码：id 必须真的在报告里（拼错当场抛，不能静默丢掉一条掩码）；位置与 direction / unit 不变，这样两侧的 formulaHash 仍然相等。
         private void ApplyUnmeasured()
         {
             var unmeasured = Input.Unmeasured;
@@ -317,8 +297,5 @@ public static class BardKpiCalculator
 
             return false;
         }
-
-        // 公式面哈希在外层算：契约指标面（<see cref="MetricSurface"/>）与报告指标行同源，
-        // 无采样路径的 <see cref="FormulaSurfaceHash"/> 复用同一个方法。
     }
 }

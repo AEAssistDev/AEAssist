@@ -4,13 +4,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// 诗人 actor 的自动识别：**两种站点形状**必须都认，且永远不猜。
-//
-// 国服报告的 `subType` 是**职业名**（`Bard` / `Summoner` …），`type` 才是 `Player`；
-// 国际服的 `subType` 就是 `Player`。只认 `subType == "Player"` 会在国服报告上报
-// `Cannot pick the bard actor automatically (0 match job 23)`，而报错里那句 `Players:` 还是空的。
-//
-// 这里钉三件事：国服形状能认、国际服形状仍能认、两个诗人仍然拒绝猜。
+// 诗人 actor 的自动识别：国服报告的职业名在 `subType`（`type` 是 `Player`），国际服与合成数据把职业 id 放 `gameID`，
+// 两种形状都要认；两个诗人必须拒绝猜，显式 `--actor` 不在报告里必须抛。
 public sealed class FflogsBardActorPickerTests
 {
     // 国服形状：type = Player，subType = 职业名，gameID = 1_000_000 + actor id（不是职业 id）。

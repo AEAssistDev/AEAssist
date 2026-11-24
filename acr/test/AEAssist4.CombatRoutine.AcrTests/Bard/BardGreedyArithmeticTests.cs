@@ -9,14 +9,9 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 决策面剩余算术的对账门：Gain 必须与「跳数 × 每跳威力 × 快照倍率 × 发动率」的独立闭式相等，
-/// 候选域必须只由合法性决定，选择规则必须只按 Gain 与目录序号。
-///
-/// <para>
-/// 为什么这里手算闭式而不调用第二条路径：DoT 差值走 <c>kernel.Apply</c> 的结算，
-/// 如果测试也走同一个入口，两边一起错时不会有任何断言变红。闭式用的是
-/// <c>CountTicksOver</c> + 状态槽快照字段，与 <see cref="BardExpectedGain.DotDelta"/> 的
-/// "结算前后槽位求差"是两条独立路径。
-/// </para>
+/// 候选域只由合法性决定，选择规则只按 Gain 与目录序号。
+/// 手算闭式而不调第二条路径：DoT 差值走 <c>kernel.Apply</c> 的结算，测试若也走同一入口，
+/// 两边一起错时没有断言会红。闭式用 <c>CountTicksOver</c> + 状态槽快照字段，与 `DotDelta` 的"结算前后求差"是两条独立路径。
 /// </summary>
 public sealed class BardGreedyArithmeticTests
 {
@@ -69,10 +64,9 @@ public sealed class BardGreedyArithmeticTests
     }
 
     /// <summary>
-    /// 刷新一条还在跑的 DoT：只把**手里剩余的跳**从旧快照倍率换成新快照倍率，延长段按它自己
-    /// 到期时刻的倍率对账；剩余跳那一项再按「已经过去的跳数占满存量的比例」折现（S6 真机复核后
-    /// 采纳，见 negative-results.md）。旧快照倍率更高时净收益为负——刷新不是白送的，这条断言钉住
-    /// 「覆盖有代价」：判据不比整整一份 DoT 的差价，也不假装下一格再刷能拿到同样的倍率。
+    /// 刷新一条还在跑的 DoT：只把手里剩余的跳从旧快照倍率换成新快照倍率，延长段按它自己到期时刻的倍率对账；
+    /// 剩余跳那一项再按「已经过去的跳数占满存量的比例」折现。旧快照倍率更高时净收益为负——
+    /// 刷新不是白送的，这条断言钉住「覆盖有代价」：判据不比整整一份 DoT 的差价，也不假装下一格再刷能拿到同样的倍率。
     /// </summary>
     [Fact]
     public void RefreshGainRepricesOnlyTheRemainingTicks()
@@ -103,10 +97,8 @@ public sealed class BardGreedyArithmeticTests
         var newMultiplier = slot.DotSnapshot.DamageMultiplierMilli / 1000f;
 
         // 剩余 13 跳按 (新倍率 − 旧倍率) 重算，再乘新快照的期望发动率（旧快照是手搭的、发动率 0），
-        // 以及「已经过去的跳数占满存量的比例」折现（(15−13)/15，S6 真机复核后采纳）：
-        // 手里还剩 13 跳，说明这一续期已经提前消耗了 2 跳的未来重拍机会，① 只值 2/15。
-        // 延长那 2 跳两侧倍率相同（这一段没有任何增伤），所以结束项为 0——它不是"白送的 2 跳"，
-        // 只是那 2 跳本来就不值钱。
+        // 以及「已经过去的跳数占满存量的比例」折现（(15−13)/15）：手里还剩 13 跳，说明这一续期已经
+        // 提前消耗了 2 跳的未来重拍机会，只值 2/15。延长那 2 跳两侧倍率相同，所以结束项为 0。
         var snapshot = slot.DotSnapshot;
         var expectedFactor = (1f + snapshot.CriticalHitRateMilli / 1000f * (snapshot.CriticalHitMultiplierMilli / 1000f - 1f))
             * (1f + snapshot.DirectHitRateMilli / 1000f * (snapshot.DirectHitMultiplierMilli / 1000f - 1f));
@@ -131,9 +123,8 @@ public sealed class BardGreedyArithmeticTests
         => Assert.Equal(expected, WeaveCapacityFact.Compose(hostRemaining, submitted, maxWeaves).RemainingOgcds);
 
     // ── 资源存续依赖偏序 ──────────────────────────────
-    // 场景：一个 GCD 周期两个织入槽，域里同时有「换歌 + 完美音调 + 碎心箭」。
-    // 换歌 SingSong 会清 Repertoire，先打会让第二槽的 PP 根本打不出来；依赖偏序把 PP 前置。
-    // 规则只认「常规规则会选中的那一发换歌」，与任何二值位无关。
+    // 一个 GCD 周期两个织入槽，域里同时有「换歌 + 完美音调 + 碎心箭」。换歌 SingSong 会清 Repertoire，
+    // 先打会让第二槽的 PP 根本打不出来；依赖偏序把 PP 前置。规则只认「常规规则会选中的那一发换歌」。
 
     private static GreedyCandidate PitchPerfectCandidate(float gain = 200f) =>
         new(BardAction.PitchPerfect, PlanAction.Of(PitchPerfect, PlanActionKind.Ogcd, PlanTarget.Self), gain);
@@ -271,12 +262,8 @@ public sealed class BardGreedyArithmeticTests
     /// <summary>
     /// 绝峰箭要把消耗掉的灵魂之声按同一发的边际价扣回去：档位威力正好是"每点 7 威力"，
     /// 所以灵魂之声不满 80 时净收益为 0（不如填充 GCD），满 80 时净收益恰好是爆裂箭那一段。
-    ///
-    /// <para>
-    /// 这条钉住的是一个真实缺口：不扣资源成本时，决策面会在灵魂之声 40 左右就打绝峰箭，
-    /// 而 <c>blast-ready(2692)</c> 只在施放瞬间灵魂之声 ≥ 80 才授予，于是 700 威力的爆裂箭
-    /// 永远打不出来（ref-102 的参考序列有 8 发）。
-    /// </para>
+    /// 不扣资源成本时，决策面会在灵魂之声 40 左右就打绝峰箭，而 <c>blast-ready(2692)</c> 只在施放瞬间
+    /// 灵魂之声 ≥ 80 才授予，于是 700 威力的爆裂箭永远打不出来（ref-102 的参考序列有 8 发）。
     /// </summary>
     [Theory]
     [InlineData(60, 0f)]
@@ -301,18 +288,11 @@ public sealed class BardGreedyArithmeticTests
 
     /// <summary>
     /// 收益读不出来（`NaN`）时，安全层点名的那一发仍然必须交得出去。
-    ///
-    /// <para>
-    /// DoT 施加了、到期也已知，但**面板快照没锁**时，<see cref="BardRewardModel"/> 的期望发动率读成"未知"，
+    /// DoT 施加了、到期也已知，但面板快照没锁时，<see cref="BardRewardModel"/> 的期望发动率读成"未知"，
     /// 候选收益整条变成 `NaN`。若这一发正好是安全层要续期的伶牙俐齿，在门之后把它当"不合格"剔掉
-    /// 就会让改判在剔完的域里找不到人，于是静默少一次续期（与窗头扣留剔掉伶牙俐齿同一类失效）。
-    /// </para>
-    /// <para>
-    /// 判据：点名的那一发**只**在"落在当前目标上 + 这一发真的打得出去"时以 `Gain = 0` 收进域
-    /// （策略排序自然沉底，只有 <see cref="BardSafetyPolicy.IndexOf"/> 会认领它），并记
-    /// <see cref="BardDecisionAudit.NoteUnknownGain"/>；其余候选的 `NaN` 照旧记
-    /// <see cref="BardCandidateRejection.NonFiniteGain"/> 剔除。
-    /// </para>
+    /// 就会让改判在剔完的域里找不到人，于是静默少一次续期。
+    /// 判据：点名的那一发只在"落在当前目标上 + 真的打得出去"时以 `Gain = 0` 收进域并记
+    /// <see cref="BardDecisionAudit.NoteUnknownGain"/>；其余候选的 `NaN` 照旧记 <see cref="BardCandidateRejection.NonFiniteGain"/> 剔除。
     /// </summary>
     [Fact]
     public void UnknownGainCannotSwallowTheSafetyNamedRefresh()

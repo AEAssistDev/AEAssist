@@ -8,14 +8,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 起手执行器的 30 秒节奏：AI 3G100 与手写 3G100 必须落在同一条 GCD 节拍上。
-//
-// 钉的缺陷：AI 的 09.radiant-finale / 10.radiant-encore 在等待与 Skip 期间仍占着 GCD
-// 周期，策略到 8.2 秒才补 burst-shot，于是 5.2→8.2、8.2→11.2 各丢 500ms；`VoluntaryGapMs`
-// 是 2700，这两拍被记成 2 个 gap（`EpisodeResult.GcdGaps` 计数；v1 每拍扣 900，objective v2 起
-// 只作诊断）。手写包同序但 GCD 不空，
-// 说明问题在 AI 的 plan/策略/调度交互，不在 3G100 数据本身。
-//
-// 两个测试都跑训练器同款跑道（`TrainingWorld` + 生产 `CombatScheduler`），不经过 Simulator 的窗口。
+// AI 的终曲/返场在等待与 Skip 期间仍占 GCD 周期，策略到 8.2 秒才补 burst-shot，
+// 于是 5.2→8.2、8.2→11.2 各丢 500 ms（`VoluntaryGapMs` 2700 记成 gap）；手写包同序但 GCD 不空。
+// 两个测试都跑训练器跑道（`TrainingWorld` + 生产 `CombatScheduler`），不经过 Simulator 窗口。
 public class BardAiOpenerCadenceTests
 {
     static BardAiOpenerCadenceTests() => TrainingWorld.Configure(allowResearch: true);
@@ -59,8 +54,7 @@ public class BardAiOpenerCadenceTests
     // 同一份权重、同一份 3G100 plan、同一条 pull 跑道：与生产包读到的就是这一个权重数组。
     private static EpisodeResult RunAi()
     {
-        // AI 与手写包共用 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs` 的同一份 plan key；训练器不引用
-        // 包，所以这里只能写字面量（`BardOpeners.ThreeG100` 的值，键漂了这条测试当场红）。
+        // 训练器不引用包，plan key 只能写字面量（`BardOpeners.ThreeG100`，键漂了当场红）。
         var runner = new BardEpisodeRunner(BardPolicy.Create(), "opener.3g100");
         return runner.Run(Options(), FreeThirtySeconds());
     }

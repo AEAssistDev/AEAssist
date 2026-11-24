@@ -8,12 +8,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 爆发药硬规则（`BardPotionRule`）的判据矩阵。
-///
-/// <para>
-/// 玩家配了爆发药就该进循环。药没有威力、不在 `BardAction` 决策域里，
-/// 只能由硬规则接管，所以这里逐条钉住：没配药绝不喝、不在爆发窗绝不喝、双团辅只剩尾巴也不喝，
-/// 而"猛者刚落地、双团辅还没开"这一格必须喝。
-/// </para>
+/// 药没有威力、不在 `BardAction` 决策域里，只能由硬规则接管：没配药绝不喝、不在爆发窗绝不喝、
+/// 双团辅只剩尾巴也不喝，而"猛者刚落地、双团辅还没开"这一格必须喝。
 /// </summary>
 public sealed class BardPotionRuleTests
 {

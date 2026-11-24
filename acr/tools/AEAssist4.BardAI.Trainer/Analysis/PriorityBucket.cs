@@ -5,30 +5,9 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 状态桶：只由 <see cref="PlannerState"/> 的可见字段算出，不读世界私有状态。
-///
-/// <para>
-/// 十个维度：战歌（4）× 灵魂之声档（4）× 诗心档（4）× 鹰眼/弹幕 proc（2）× DoT 剩余档（4）×
-/// 自身增伤（2）× 爆发窗档（3）× 目标数档（3）× weave 位档（3）× 窗距离档（5）= 138240 个可能的键。
-/// 表只保留回放里**真的走过的桶**，并硬上限 <see cref="MaxBuckets"/> 行 —— 所以"键空间多大"与
-/// "表多大"是两件事：前者决定两个决策会不会被并成一个桶，后者保护产物不膨胀。
-/// </para>
-/// <para>
-/// 后三个维度补的是：`EnemyCount` 决定 AoE 动作（直线
-/// 光辉箭）在不在候选域，`WeaveSlotsAvailable` 决定这一格能不能塞能力技，爆发窗档给三档电平——
-/// `BurstWindowKnown` 为假时不能读成"窗外"，那其实是**没声明**，与"声明了窗外"是两种不同的知识状态。
-/// </para>
-/// <para>
-/// **窗距离档（第十维）**：`PlannerState.NextBurstInMs` 给出"距下一个爆发窗起点还有多少毫秒"，
-/// 于是"窗前一拍扣住"与"离窗还很远"能分桶；只有电平位 `InBurstWindow` 时，
-/// 窗前 0.5 秒与窗前 20 秒会落到同一个桶里，学习期也就学不出"现在该攒"。档位切成
-/// 窗内 / ≤1 GCD / ≤3 GCD / &gt;3 GCD / 不可知五档，边界用**当帧 GCD 时长**
-/// （`PlannerState.GcdDurationMs`，没有读数时退回 <see cref="DefaultGcdMs"/>）——
-/// 用当帧时长而不是固定的 2.5 s，是因为"窗前一拍"在加速装下的毫秒数本来就不同。
-/// </para>
-/// <para>
-/// 世界侧的**队伍支援窗**（`SimulatedPartySpec` 的 15 % 乘区）同样不进 <see cref="PlannerState"/>：
-/// 它与"自身增伤在身"、"时间轴声明的爆发窗"合起来用，是本仓能给的最接近的可见代理。
-/// </para>
+/// 十个维度（战歌/灵魂之声/诗心/proc/DoT 剩余/自身增伤/爆发窗/目标数/weave 位/窗距离）共 138240 个可能的键；
+/// 表只留回放里真的走过的桶（硬上限 <see cref="MaxBuckets"/> 行）。
+/// 窗距离档用 `PlannerState.NextBurstInMs` 与当帧 GCD 时长切五档，只用电平位时窗前 0.5 秒与 20 秒会同桶。
 /// </summary>
 /// <param name="Song">当前战歌（<see cref="BardSong"/>）。</param>
 /// <param name="SoulVoiceTier">灵魂之声档：0 = 0，1 = 1–39，2 = 40–79，3 = 80–100。</param>
@@ -39,10 +18,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <param name="BurstTier">爆发窗档：0 = 已声明在窗外，1 = 已声明在窗内，2 = 没有声明（不可知）。</param>
 /// <param name="EnemyTier">目标数档：0 = 1 个，1 = 2 个，2 = ≥3 个（只数 `IsUsed` 的敌人）。</param>
 /// <param name="WeaveTier">weave 位档：0 = 0 格，1 = 1 格，2 = ≥2 格或宿主没报读数。</param>
-/// <param name="BurstDistanceTier">
-/// 窗距离档：0 = 已在窗内，1 = 距下一窗起点 ≤1 GCD，2 = ≤3 GCD，3 = &gt;3 GCD，4 = 不可知
-/// （没声明爆发时段，或声明里再没有未来窗）。
-/// </param>
+/// <param name="BurstDistanceTier">窗距离档：0 = 已在窗内，1 = ≤1 GCD，2 = ≤3 GCD，3 = &gt;3 GCD，4 = 不可知。</param>
 internal readonly record struct PriorityBucket(
     BardSong Song,
     int SoulVoiceTier,
@@ -58,19 +34,15 @@ internal readonly record struct PriorityBucket(
     /// <summary>表里最多保留几行（桶数上限）；超出的新桶直接拒绝，不许静默截断。</summary>
     public const int MaxBuckets = 2000;
 
-    /// <summary>十个维度全展开的键空间（138240）；表只留走过的桶。</summary>
     public const int SpaceSize = 4 * 4 * 4 * 2 * 4 * 2 * 3 * 3 * 3 * 5;
 
-    /// <summary>窗距离档的档数（0–4）。</summary>
     public const int BurstDistanceTierCount = 5;
 
     /// <summary>没有 `GcdDurationMs` 读数时的兜底 GCD 时长（毫秒）：按 2.5 s 基础 GCD 切"一拍"。</summary>
     public const long DefaultGcdMs = 2_500;
 
-    /// <summary>DoT 剩余"该补了"的界线。</summary>
     public const long DotShortMs = 7_000;
 
-    /// <summary>DoT 剩余"还新鲜"的界线。</summary>
     public const long DotFreshMs = 20_000;
 
     /// <summary>自身增伤状态（Raging Strikes / Battle Voice / 战歌三档 / Radiant Finale）。</summary>
@@ -86,16 +58,13 @@ internal readonly record struct PriorityBucket(
 
     /// <summary>
     /// 稳定的桶键：`s{song}-v{soul}-r{rep}-p{proc}-d{dot}-f{self}-b{burst}-e{enemy}-w{weave}-n{distance}`，
-    /// 全部十进制、无地区依赖。`-n` 段是窗距离档，末尾追加是为了让旧键仍是新键的**前缀**
-    /// （报告与人工比对时更容易看出"同一条决策多了哪一维"）。
+    /// 全部十进制、无地区依赖；`-n` 段末尾追加，好让旧键仍是新键的前缀（报告里更容易比对）。
     /// </summary>
     public string Key => FormattableString.Invariant(
         $"s{(int)Song}-v{SoulVoiceTier}-r{RepertoireTier}-p{(Proc ? 1 : 0)}-d{DotTier}-f{(SelfBuff ? 1 : 0)}-b{BurstTier}-e{EnemyTier}-w{WeaveTier}-n{BurstDistanceTier}");
 
-    /// <summary>灵魂之声档。</summary>
     public static int SoulVoiceTierOf(int soulVoice) => soulVoice <= 0 ? 0 : soulVoice < 40 ? 1 : soulVoice < 80 ? 2 : 3;
 
-    /// <summary>诗心档。</summary>
     public static int RepertoireTierOf(int repertoire) => repertoire <= 0 ? 0 : repertoire == 1 ? 1 : repertoire == 2 ? 2 : 3;
 
     /// <summary>两条 DoT 剩余（毫秒）取更差的那一档。</summary>
@@ -109,25 +78,19 @@ internal readonly record struct PriorityBucket(
     /// <summary>爆发窗档：0 = 已声明在窗外，1 = 已声明在窗内，2 = 没有声明。</summary>
     public static int BurstTierOf(bool inBurstWindow, bool known) => !known ? 2 : inBurstWindow ? 1 : 0;
 
-    /// <summary>目标数档：0 = 1 个，1 = 2 个，2 = ≥3 个。</summary>
     public static int EnemyTierOf(int usedEnemies) => usedEnemies <= 1 ? 0 : usedEnemies == 2 ? 1 : 2;
 
     /// <summary>weave 位档：0 = 0 格，1 = 1 格，2 = ≥2 格或没有读数（"没报"按"不拦"读，与内核同一极性）。</summary>
     public static int WeaveTierOf(int slots, bool known) => !known ? 2 : slots <= 0 ? 0 : slots == 1 ? 1 : 2;
 
     /// <summary>
-    /// 窗距离档：0 = 已在窗内，1 = 距下一窗起点 ≤1 GCD，2 = ≤3 GCD，3 = &gt;3 GCD，
-    /// 4 = 不可知（没声明爆发时段，或声明里再没有未来窗）。
+    /// 窗距离档：0 = 已在窗内，1 = 距下一窗起点 ≤1 GCD，2 = ≤3 GCD，3 = &gt;3 GCD，4 = 不可知
+    /// （没声明爆发时段，或声明里再没有未来窗）。
     ///
     /// <para>
-    /// 边界用**当帧 GCD 时长**（`PlannerState.GcdDurationMs`），没有读数时退回
-    /// <see cref="DefaultGcdMs"/>：加速装下一拍不是 2.5 s，而"窗前一拍"这个学习的对象
-    /// 就是"还差不到一拍"，用固定 2.5 s 会把它切错。
-    /// </para>
-    /// <para>
-    /// 窗内的读数恒为 0（见 `PlannerState.NextBurstInMs`），所以 `distanceMs == 0` 直接落 0 档；
-    /// `-1` 落 4 档——注意"已知但再没有未来窗"也是 `-1`，它与"没声明"在这一维同档：
-    /// 两者的共同点是"等不到窗"，对"现在该不该攒"是同一个答案。
+    /// 窗内读数恒为 0（见 `PlannerState.NextBurstInMs`），`-1` 落 4 档——「已知但再没有未来窗」与「没声明」
+    /// 在这一维同档：两者都等不到窗，对「现在该不该攒」是同一个答案。边界用当帧 GCD 时长
+    /// （`PlannerState.GcdDurationMs`），没有读数时退回 <see cref="DefaultGcdMs"/>。
     /// </para>
     /// </summary>
     public static int BurstDistanceTierOf(bool inBurstWindow, bool known, long nextBurstInMs, long gcdDurationMs)
@@ -157,7 +120,6 @@ internal readonly record struct PriorityBucket(
             : BurstDistanceTierCount;
     }
 
-    /// <summary>窗距离档的短标签（报告用；档位与 <see cref="BurstDistanceTierOf"/> 一致）。</summary>
     public static string BurstDistanceTierLabel(int tier) => tier switch
     {
         0 => "inside",
@@ -167,7 +129,6 @@ internal readonly record struct PriorityBucket(
         _ => "unknown",
     };
 
-    /// <summary>从当帧投影状态算桶。</summary>
     public static PriorityBucket Of(in PlannerState state)
     {
         var song = state.TryGetGauge(PlanGaugeField.ActiveSong, out var activeSong) ? activeSong : 0;

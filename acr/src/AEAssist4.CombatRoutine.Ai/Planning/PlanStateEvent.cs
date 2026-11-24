@@ -1,29 +1,15 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 一次结算产生的**状态事件**：世界或纯机制真正落账的那一条变化。
+/// 一次结算产生的状态事件：世界或纯机制真正落账的那一条变化。
 ///
 /// <para>
-/// <b>为什么需要它。</b>今天的一次转移只返回 <c>nextState</c> 与一个区间标量
-/// <c>RewardOfTransition</c>；"这 3 秒里到底发生了什么"完全不可读。于是
-/// 同一个 <c>+15</c> 可能来自"挂上的 DoT 跳了两跳"，也可能来自"歌换了、诗心加了一层"，
-/// 而判据无从区分。事件含 epoch/序号/来源/目标分身/因果/时刻/效果类别/数值/证据来源，
-/// 同一事件只入账一次——本类型就是那条事件的载体。
-/// </para>
-/// <para>
-/// <b>身份是 (Epoch, Sequence)，不是内容。</b>两跳 DoT 在同一毫秒、打同一个目标、数值相同，
-/// 语义上仍是两条事件；按内容去重会把合法的同刻 AoE 多目标打成一条。
-/// 反之重放同一次结算两次，(Epoch, Sequence) 相同——于是"只入账一次"有了机械判据，
-/// 不需要靠时间戳去猜（契约对采集侧也冻结了同一条纪律）。
-/// </para>
-/// <para>
-/// <b>同刻全序由 <see cref="PlanEventKey"/> 决定</b>，不由插入顺序决定。契约原话是
-/// "同时刻全序由外部证据决定，并测边界前 1ms/恰好/后 1ms"。
-/// </para>
-/// <para>
-/// <b>为什么不用 <c>record struct</c>。</b>事件要能进 <see cref="Span{T}"/> 且数量以千计，
-/// 逐条合成 <c>Equals</c>/<c>GetHashCode</c>/<c>ToString</c> 既没人用也会拖慢热路径；
-/// 相等性只按身份判，由 <see cref="SameIdentityAs"/> 显式表达。
+/// 需要它是因为一次转移只返回 <c>nextState</c> 与一个区间标量时，"这 3 秒里到底发生了什么"完全不可读：
+/// 同一个 <c>+15</c> 可能来自 DoT 跳了两跳，也可能来自换歌加了一层诗心。身份是 <c>(Epoch, Sequence)</c> 而不是内容——
+/// 两跳 DoT 在同一毫秒、打同一个目标、数值相同仍是两条事件，按内容去重会把合法的同刻 AoE 多目标打成一条；
+/// 而重放同一次结算两次会得到相同身份，于是"只入账一次"有了机械判据。同刻全序由 <see cref="PlanEventKey"/> 决定，
+/// 不由插入顺序决定。不用 <c>record struct</c>：事件要能进 <see cref="Span{T}"/> 且数量以千计，合成出来的
+/// <c>Equals</c>/<c>GetHashCode</c> 既没人用又拖慢热路径，相等性只按身份判（<see cref="SameIdentityAs"/>）。
 /// </para>
 /// </summary>
 public readonly struct PlanStateEvent
@@ -69,13 +55,12 @@ public readonly struct PlanStateEvent
     public PlanTargetId Target { get; }
 
     /// <summary>
-    /// 因果 id：<see cref="PlanEventEffect.Damage"/> 时是动作 id，
-    /// <see cref="PlanEventEffect.DotTick"/> 时是状态 id（DoT 不是"某次动作"发出的，
-    /// 是挂在目标上的状态按时跳），<see cref="PlanEventEffect.None"/> 时为 0。
+    /// 因果 id：<see cref="PlanEventEffect.Damage"/> 时是动作 id，<see cref="PlanEventEffect.DotTick"/> 时是状态 id
+    /// （DoT 是挂在目标上的状态按时跳，不是某次动作发出的），<see cref="PlanEventEffect.None"/> 时为 0。
     /// </summary>
     public int CauseId { get; }
 
-    /// <summary>因果尝试号：这次事件归属哪一次投递/尝试。<c>PlannerClock.UnknownMs</c> 表示不属于任何尝试（环境事件）。</summary>
+    /// <summary>因果尝试号：这次事件归属哪一次投递/尝试；<see cref="PlannerClock.UnknownMs"/> 表示环境事件。</summary>
     public long AttemptId { get; }
 
     /// <summary>数值：伤害量或层数变化量，按 <see cref="Effect"/> 解释。</summary>
@@ -87,10 +72,7 @@ public readonly struct PlanStateEvent
     /// <summary>证据来源与可信度。未知来源绝不能写成"测得的 0"。</summary>
     public PlanFactStamp Stamp { get; }
 
-    /// <summary>
-    /// 事件身份相同：同 epoch 同序号。
-    /// **这是"只入账一次"的唯一判据**，不要用内容比较代替。
-    /// </summary>
+    /// <summary>事件身份相同：同 epoch 同序号。这是"只入账一次"的唯一判据，不要用内容比较代替。</summary>
     public bool SameIdentityAs(in PlanStateEvent other) =>
         Epoch == other.Epoch && Sequence == other.Sequence;
 

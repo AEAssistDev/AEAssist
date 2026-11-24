@@ -2,15 +2,9 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>
-/// **来源串 → (角色, 族) 的唯一映射**。来源串是约束自带的"谁写的"，角色与族是决策面要用的语义；
-/// 两者分开存是为了让 <see cref="PlanConstraintSet"/> 保持通用（它只认 Kind/Hardness/Ownership/Source）。
-///
-/// <para>
-/// 这张表只在**冷路径**上读：候选被挡时的归因、审计表的列名、报告文本。热路径（每帧每个候选）
-/// 走的是ledger（裁剪）与 <c>TryFindProhibition</c>（硬过滤），都不做字符串比较。
-/// </para>
-/// </summary>
+/// <summary>来源串 → (角色, 族) 的唯一映射：来源串是约束自带的「谁写的」，角色与族是决策面要用的语义。</summary>
+/// <para>两者分开存是为了让 <see cref="PlanConstraintSet"/> 保持通用（它只认 Kind/Hardness/Ownership/Source）。</para>
+/// <para>只在冷路径上读：候选被挡时的归因、审计表列名、报告文本；热路径走 ledger 与 <c>TryFindProhibition</c>，都不做字符串比较。</para>
 public static class BardConstraintRoleMap
 {
     /// <summary>玩家控制层的总来源（定时抑制与设置开关共用一族）。</summary>
@@ -68,27 +62,8 @@ public static class BardConstraintRoleMap
         return string.IsNullOrEmpty(source) ? BardConstraintTag.None : BardConstraintTag.Other;
     }
 
-    /// <summary>这条来源在决策面上的作用点。</summary>
-    /// <param name="source">约束的来源串。</param>
-    public static BardConstraintRole RoleOf(string? source) => TagOf(source) switch
-    {
-        BardConstraintTag.None => BardConstraintRole.None,
-        BardConstraintTag.RecoveryBurstHold => BardConstraintRole.HeuristicPrune,
-        BardConstraintTag.ScheduledSongSwitch => BardConstraintRole.HeuristicPrune,
-        BardConstraintTag.ScheduledBurstHeadHold => BardConstraintRole.HeuristicPrune,
-        BardConstraintTag.RecoverySongHold => BardConstraintRole.HeuristicPrune,
-        BardConstraintTag.RecoveryCodaHold => BardConstraintRole.HeuristicPrune,
-        _ => BardConstraintRole.HardFilter,
-    };
-
-    /// <summary>
-    /// 这条来源是不是**本包自己写的**（每帧重建约束时可以丢掉上一帧的那一份）。
-    ///
-    /// <para>
-    /// 判据从族表推出来，不手写清单：任何登记进 <see cref="TagOf"/> 的来源自动算自己人，
-    /// 新加一族不必往别处补一行，也不会静默漏掉（终章门那条 open-ended 的裁剪禁令就是漏出来的）。控制层的总来源在族表上不属于任何族（<c>None</c>），单独放行。
-    /// </para>
-    /// </summary>
+    /// <summary>这条来源是不是本包自己写的（每帧重建约束时可以丢掉上一帧的那一份）。</summary>
+    /// <para>判据从族表推出来，不手写清单：登记进 <see cref="TagOf"/> 的来源自动算自己人；控制层的总来源在族表上不属于任何族（<c>None</c>），单独放行。</para>
     /// <param name="source">约束的来源串。</param>
     public static bool IsOwnedSource(string? source)
     {

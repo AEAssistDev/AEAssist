@@ -5,24 +5,18 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 一个爆发窗内的**最高倍率**：三件团辅的状态在窗内同时在场的那一瞬，这一发该乘多少。
-///
 /// <para>
-/// <b>为什么不是窗头那一瞬</b>：三件团辅不是同一拍落地的（起手是猛者先、战斗之声与光辉序曲后一拍，
-/// 相差一个 GCD），窗头那一拍只有猛者已经生效。攒下来的充能是在窗**里**打出去的，
-/// 它吃到的是"三件都挂上之后"的倍率，所以取窗内最大值才是那一发真实能拿到的倍率。
+/// 三件团辅不是同一拍落地的（起手是猛者先、战斗之声与光辉序曲后一拍，相差一个 GCD），窗头那一拍只有猛者生效；
+/// 攒下来的充能是在窗**里**打出去的，所以取窗内最大值才是那一发真实能拿到的倍率。
 /// </para>
 /// <para>
-/// <b>只认职业事实</b>：状态 id 与其时长来自 <see cref="GeneratedFacts"/>（101 挂 125、118 挂 141、
-/// 25785 挂 2964 与 3863），倍率来自 <see cref="BardDamageModifiers.MultiplierOf"/>，
-/// 层数取 <c>StacksFromGauge == "coda-count"</c> 的那一层所用的尾声数（窗头账本行的 <c>arrived</c>）。
-/// 表里没有倍率的状态（例如战斗之声 141）按 1 乘——世界侧的增伤表同样没有它，
-/// 所以这个读数不把"战斗之声本身"算成增伤，只把它算成开窗条件。
+/// 只认职业事实：状态 id 与时长来自 <see cref="GeneratedFacts"/>，倍率来自 <see cref="BardDamageModifiers.MultiplierOf"/>，
+/// 层数取 <c>StacksFromGauge == "coda-count"</c> 那一层所用的尾声数（窗头账本行的 <c>arrived</c>）。表里没有倍率的状态
+/// （例如战斗之声 141）按 1 乘——世界侧的增伤表同样没有它，所以这个读数只把战斗之声算成开窗条件。
 /// </para>
 /// <para>
-/// <b>囊括不到的东西写在明面上</b>：队友侧支援窗（<c>SimulatedPartySpec</c> 的 ×1.15）、
-/// 爆发药 ×1.10 都不在这里——前者不是本职业施放的状态、后者是道具且不在事实表里
-/// （<see cref="BardDamageModifiers.Potion"/> 的注释已经写明这条差）。所以这个倍率是**下界**，
-/// 折算出来的 <see cref="GapRow.GrossPotencyAtStake"/> 也是下界（可兑现那一列在它之下再按窗内格数截断）。
+/// 囊括不到的写在明面上：队友侧支援窗（<c>SimulatedPartySpec</c> 的 ×1.15）、爆发药 ×1.10 都不在这里，
+/// 所以这个倍率是**下界**，折算出来的 <see cref="GapRow.GrossPotencyAtStake"/> 也是下界（可兑现那一列在它之下再按窗内格数截断）。
 /// </para>
 /// </summary>
 internal static class GapWindowMultiplier

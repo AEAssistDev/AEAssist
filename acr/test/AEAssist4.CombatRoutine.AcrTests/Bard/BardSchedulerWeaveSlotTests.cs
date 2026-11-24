@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Policy;
+using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
@@ -7,14 +7,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 窗头开关的**织入格**（<see cref="BurstHeadStep.WeaveSlot"/>）：同一 GCD 里第 0 格还是第 1 格。
-///
-/// <para>
+/// 窗头开关的织入格（<see cref="BurstHeadStep.WeaveSlot"/>）：同一 GCD 里第 0 格还是第 1 格。
 /// 它把"这一刻能交"拆成两个时刻：槽位 0 = GCD 起点，槽位 1 = 起点 + 一个动画锁预算
-/// （<see cref="BardScheduler.WeaveLockBudgetMs"/> = 600 ms）。判据只有这两条：
-/// **槽位没到不交**（提前交等于把两件团辅挤进同一格，第二件必然掉出窗口），
-/// **同一 GCD 内按槽位先后交**（表序只在同槽时说话）。
-/// </para>
+/// （<see cref="BardScheduler.WeaveLockBudgetMs"/> = 600 ms）。
+/// 判据只有两条：槽位没到不交（提前交等于把两件团辅挤进同一格，第二件必然掉出窗口）、同一 GCD 内按槽位先后交。
 /// </summary>
 public class BardSchedulerWeaveSlotTests
 {

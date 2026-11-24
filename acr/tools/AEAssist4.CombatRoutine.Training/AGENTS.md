@@ -2,7 +2,7 @@
 
 离线训练与保真测量的公共库：只放与职业无关的口径与算法，职业 id 由 `FidelityProfile` 注入。被 `AEAssist4.BardAI.Trainer`、`AEAssist4.CombatRoutine.Fidelity` 与 `AEAssist4.CombatRoutine.Tests` 引用。
 
-两半：直属文件是保真测量（日志 vs 世界的事件级对齐、认证、CSV 读写），`Host/` 是训练宿主（把模拟世界与 Core 生产调度器接成可分段推进的机器）。两半都不认职业 id。
+两半：直属文件是保真测量（日志 vs 世界的事件级对齐、认证），`Host/` 是训练宿主（把模拟世界与 Core 生产调度器接成可分段推进的机器）。两半都不认职业 id。
 
 ## 目录
 
@@ -15,7 +15,6 @@
 - `FidelityStrictMatcher.cs` — 严格一对一认证匹配器（precision / recall 分开）。
 - `FidelityCastLedger.cs` — 原始 cast 证据（目标 actor、包号、源行号）。
 - `FidelityCertification.cs` — 认证门判据与四态结果。
-- `CsvTable.cs` — 训练日志的 CSV 表读写。
 - `Host/` — 训练宿主（见下节）。
 
 ## `Host/`：训练宿主

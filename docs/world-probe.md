@@ -91,13 +91,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 | 射程按技能表声明值（默认 25）判 | 游戏 Action 表射程与 `GetActionInRangeOrLoS` 返回码 | `use.range/rangeCheck`、`blocked` |
 | 等级→充能上限是常量 | 真机按等级算的 `chg/max` | `cd`、`use.chg/chgBefore` |
 | 量谱效果/状态时长是手写声明 | 每次变化的真实歌/灵魂之声/诗心与状态剩余 | `gauge`、`status` |
-| 诗心按歌内的 3 秒判定边界给，每次 80% 的独立伯努利（`BardGaugeModel.cs:369`，概率与间隔在 `BardGaugeFacts.cs:79`、`:90`），诗心变化联动碎心箭复唱 −7.5s | 诗心每次变化的时刻、同帧碎心箭充能与目标 DoT 剩余 | `link` |
+| 诗心按歌内的 3 秒判定边界给，每次 80% 的独立伯努利（`BardGaugeModel.cs:242`，概率与间隔在 `BardGaugeFacts.cs:31`、`:90`），诗心变化联动碎心箭复唱 −7.5s | 诗心每次变化的时刻、同帧碎心箭充能与目标 DoT 剩余 | `link` |
 | **贤者的叙事谣的诗心不显示层数**（真机 `rep` 恒 0），它的效果是即时减碎心箭/死亡箭雨复唱 7.5s，但每次获得诗心仍给 +5 灵魂之声 | 碎心箭 `cd` 相邻采样出现整 7500ms 的额外下降；九天连箭在贤者段那一发只有 `soulDelta=5` / `soulSource=ea`，没有 `songProc` | `cd`（1s 采样）+ `link`（`link` 按量谱变化触发：`rep` 没变但 `soul` 变了照样写） |
 | 事件来源只有"序号推进才认" | 认出来的延迟、认不出来的那一发 | `accept.lagMs`、`miss` |
 | 模拟器按 100ms 步长推进 | 真机帧间隔 | `tick.gapMaxMs/gapAvgMs` |
-| 一首歌的判定次数按"歌内每 3 秒一个边界、每次 80% 成功"推（`BardGaugeModel.cs:424` 的边界口径），研究资料说 14 次、代码推出 15 次机会 / 平均 12 次成功 | 每首歌实际涨了几次诗心、每次在歌里的第几秒 | `songProc`；数 `checkIndex` 的最大值 |
-| 灵魂之声按每获得一层诗心 +5 记（`BardGaugeModel.cs:420`，常量在 `BardGaugeFacts.cs:76`） | 每次灵魂之声变化跟着哪一类事件 | `link.soulDelta` + `soulSource`；`songProc.soulBefore/After` |
-| 军神加护按 1/2/3/4 层加速 1%/2%/4%/12%、最多 4 层（曲线在 `BardGaugeFacts.cs:43`，映射在 `BardGaugeModel.cs:33`，上限 `BardGaugeFacts.cs:66`、时长 `:63`） | 每层对应的 GCD 总时长，以及切歌前的诗心层数（`songProc`/`gauge`） | `muse.gcdDurationMs` + `muse.rep`（反推 `1 − gcd/2500`）；**`museStacks` 读不到**（见下） |
+| 一首歌的判定次数按"歌内每 3 秒一个边界、每次 80% 成功"推（`BardGaugeModel.cs:291` 的边界口径），研究资料说 14 次、代码推出 15 次机会 / 平均 12 次成功 | 每首歌实际涨了几次诗心、每次在歌里的第几秒 | `songProc`；数 `checkIndex` 的最大值 |
+| 灵魂之声按每获得一层诗心 +5 记（`BardGaugeModel.cs:288`，常量在 `BardGaugeFacts.cs:28`） | 每次灵魂之声变化跟着哪一类事件 | `link.soulDelta` + `soulSource`；`songProc.soulBefore/After` |
+| 军神加护按 1/2/3/4 层加速 1%/2%/4%/12%、最多 4 层（曲线在 `BardGaugeFacts.cs:10`，映射在 `BardGaugeModel.cs:13`，上限 `BardGaugeFacts.cs:24`、时长 `:63`） | 每层对应的 GCD 总时长，以及切歌前的诗心层数（`songProc`/`gauge`） | `muse.gcdDurationMs` + `muse.rep`（反推 `1 − gcd/2500`）；**`museStacks` 读不到**（见下） |
 
 ## 读这些数时要注意
 
@@ -146,9 +146,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-report.ps1 `
 
 字段名与格式分两层：**职业中立的骨架**在契约程序集里的 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:18`，行首在 `:24`：`Begin`/`Field`/三态布尔/`AppendStatuses`/`AppendActionState`/`AppendCharges`/只写种类的 `AppendGauge`）；**职业段的字段名归包**。宿主的 `WorldProbeLines` 只是转发骨架（`Begin` 在 `WorldProbeLines.cs:27`），行由 `WorldProbe` 攒：
 
-- 诗人的行与字段：`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:53`（`songProc`/`muse`/`link` 的 token 在 `acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`）
+- 诗人的行与字段：`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:42`（`songProc`/`muse`/`link` 的 token 在 `acr/src/AEAssist4.JobPack.Bard/BardProbeLines.cs`）
 - 机工：`acr/src/AEAssist4.JobPack.Machinist/MachinistProbeTracker.cs:18`
 
-`gauge` 行是**两段拼起来的**，改它要同时看两边：种类那一段归宿主（`WorldProbe.EmitGaugeKindLine`，`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:631`，只写 `gauge=<Kind>`），诗人的字段段归 `BardProbeTracker.EmitGauge`（`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:141`）。契约里的 `JobProbeLines.AppendGauge` 只负责前者——它不认识任何职业字段。
+`gauge` 行是**两段拼起来的**，改它要同时看两边：种类那一段归宿主（`WorldProbe.EmitGaugeKindLine`，`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:631`，只写 `gauge=<Kind>`），诗人的字段段归 `BardProbeTracker.EmitGauge`（`acr/src/AEAssist4.JobPack.Bard/BardProbeTracker.cs:130`）。契约里的 `JobProbeLines.AppendGauge` 只负责前者——它不认识任何职业字段。
 
 **改 token 名等于改 `tools/probe-report.ps1` 的解析与本文件的表**，三处一起改；只改一处的结果是报表安静地少一类数据。增减来源标签的取值（如 `soulSource` 增加 `ea`）不改 token 名，脚本按 `Kind` 通用解析不用动，但本文件的表与逐字断言的测试要同步。**新增字段**（如 `chgBefore`）不改既有 token：`Get-Field` 按 key 解析，`-Compare` 只对比 `dur/cast/range/grp/chg`，新字段不进对比列；但本文件的表、`use` 行的字段列表与测试要一起加。

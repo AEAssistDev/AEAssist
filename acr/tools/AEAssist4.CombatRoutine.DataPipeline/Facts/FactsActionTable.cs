@@ -4,20 +4,8 @@ using AEAssist4.CombatRoutine.DataPipeline.Cache;
 namespace AEAssist4.CombatRoutine.DataPipeline.Facts;
 
 /// <summary>
-/// 从 `artifacts/codegen/facts.json` 读出的动作类别表，供参考序列归一化判 `kind` / `mapped`。
-///
-/// <para>
-/// 为什么读文件而不是引用技能表：本工程只允许 BCL（csproj 里没有任何业务程序集引用），
-/// 而职业包的动作表（`BardActionTable.BardDefaults`）在世界侧——引用它就是循环论证。
-/// facts.json 是 `facts-export` 从那张表导出的产物，读产物不违反边界，
-/// 也不会出现第二份判据：`kind` 只有这一个来源。
-/// </para>
-/// <para>
-/// 口径与 `FflogsSequenceImporter.Classify` 逐条对齐（同一个 guid 必须给同一个答案）：
-/// 表内 ⇒ 按表声明的类别、`mapped=true`；表外 ⇒ guid ≥ <see cref="ItemGuidFloor"/> 记 `item`、
-/// 否则记 `unknown`，两者 `mapped=false`。facts.json 只导出 gcd / ogcd 两类，
-/// 所以表内类别就是这两档。
-/// </para>
+/// 从 `artifacts/codegen/facts.json` 读出的动作类别表，供参考序列归一化判 `kind` / `mapped`（`kind` 只有这一个来源）。
+/// 本工程只允许 BCL，读职业表的导出产物而不引用技能表；口径与 `FflogsSequenceImporter.Classify` 逐条对齐。
 /// </summary>
 public sealed class FactsActionTable
 {
@@ -42,13 +30,11 @@ public sealed class FactsActionTable
     /// <summary>facts.json 自报的 `gameVersion`（空 = 文件里没有这一栏）。</summary>
     public string GameVersion { get; }
 
-    /// <summary>表内动作条数。</summary>
     public int Count => _kinds.Count;
 
     /// <summary>只读快照（哈希与统计用；顺序不保证，调用方自己排）。</summary>
     public IReadOnlyDictionary<uint, string> Entries => _kinds;
 
-    /// <summary>读一份 facts.json；形状不对就带路径抛出，不猜默认值。</summary>
     public static FactsActionTable Load(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

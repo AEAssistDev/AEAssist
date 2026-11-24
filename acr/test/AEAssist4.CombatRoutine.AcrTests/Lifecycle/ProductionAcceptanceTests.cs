@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist4.Config;
 using AEAssist4.Framework.Lifecycle;
@@ -22,19 +22,14 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// ProductionAcceptance相关测试。
-//
-// 归 `CoreLoggerSinkCollection`：本类会经 `RotationManager` 的重载链装载职业包、替换进程级的
-// `CoreLogger` Dalamud 双写目标，两件事都会动进程静态。这个集合 `DisableParallelization = true`，
-// 与其余集合串行——并行时 `JobPackRegistry` 会在 `ProcScriptDerivationTests` 的重放中途被换掉，
-// 读数从 5349 变成 5343。
+// 生产验收：经 `RotationManager` 的重载链装载真实包、替换进程级的 `CoreLogger` Dalamud 双写目标，
+// 两件事都动进程静态，所以归 `CoreLoggerSinkCollection`（`DisableParallelization = true`）——并行时
+// `JobPackRegistry` 会在 `ProcScriptDerivationTests` 的重放中途被换掉，读数从 5349 变成 5343。
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class ProductionAcceptanceTests
 {
-    // ACR 日志门面（`CombatRoutineHostAbilitiesFacade`）要求容器里必须有 `IClock`——限流的窗口靠它。
-    // 真实容器由 `ServiceRegistrar` 注册，而本类两个手搭容器的夹具不注册任何东西：不补这一项，
-    // 门面构造当场抛（`GetRequiredService`），包会话加载不起来、矩阵全红。`Clock` 是 `internal`，
-    // 测试程序集有 `InternalsVisibleTo`（`src/AEAssist4/AssemblyInfo.cs`）。
+    // 日志门面（`CombatRoutineHostAbilitiesFacade`）要求容器里有 `IClock`（限流窗口靠它）；两个手搭容器的
+    // 夹具不注册任何东西，不补这一项门面构造当场抛。`Clock` 是 `internal`，靠本程序集的 `InternalsVisibleTo` 拿到。
     private static IServiceProvider HostServices() =>
         new ServiceCollection().AddSingleton<IClock>(new Clock()).BuildServiceProvider();
 
@@ -102,10 +97,9 @@ public sealed class ProductionAcceptanceTests
         Assert.Equal(0, fixture.Manager.Snapshot.LoadedFolderCount);
     }
 
-    // 单目录重载（UI 的"重载这一个包"按钮）也要重扫职业包：入口 dll 与 `<目录名>.jobpack.dll`
-    // 是两条装载链，只换入口不重扫包，就会留下"新入口 + 旧包"的错配，且入口 ALC 拿不到宿主
-    // 共享表里的那一份包。这里在 fixture 根下铺一个**只有包、没有入口**的目录：入口那一步
-    // 必然 Failed，但包链必须已经把这个职业登记进去。
+    // 单目录重载也要重扫职业包：入口 dll 与 `<目录名>.jobpack.dll` 是两条装载链，只换入口不重扫包会留下
+    // 「新入口 + 旧包」的错配，且入口 ALC 拿不到宿主共享表里的那一份。这里铺一个只有包、没有入口的目录：
+    // 入口那一步必然 Failed，但包链必须已把这个职业登记进去。
     [Fact]
     public void ReloadingOneFolderAlsoRescansJobPacks()
     {
@@ -168,13 +162,10 @@ public sealed class ProductionAcceptanceTests
         Assert.NotNull(fixture.Manager.Snapshot.CurrentRotation);
     }
 
-    // 作者的 `OnEnter` 抛异常必须使 selection 失败并补一次 Exit（`combat-routine-rotation-loading` 规格），
-    // 而且必须留下日志。
-    //
-    // 三层串起来才保证这一点：`PackageInvocationRegistry.Invoke` 会把异常转成 `CallbackFailed`
-    // 返回值吞掉、`PackageRotationProxy.Observe` 只对 `SettingFault` 有反应，于是 `SelectRotation`
-    // 里那个 `catch` 成了死代码——rotation 照常被选中并持久化，唯一痕迹是 `_diagnostics` 里
-    // 一个没有生产读取方的字符串。
+    // 作者的 `OnEnter` 抛异常必须使 selection 失败并补一次 Exit（`combat-routine-rotation-loading` 规格），且必须留下日志。
+    // 三层串起来才保证这一点：`PackageInvocationRegistry.Invoke` 把异常转成 `CallbackFailed` 吞掉、
+    // `PackageRotationProxy.Observe` 只对 `SettingFault` 有反应，于是 `SelectRotation` 里的 `catch` 成了死代码——
+    // rotation 照常被选中并持久化，唯一痕迹是 `_diagnostics` 里一个没有生产读取方的字符串。
     [Fact]
     public void AThrowingOnEnterFailsSelectionAndAttemptsOneExit()
     {
@@ -206,18 +197,16 @@ public sealed class ProductionAcceptanceTests
         Assert.Contains(log.Messages, message => message.Contains("ACR rotation selection failed", StringComparison.Ordinal)
             && message.Contains("folder=faults", StringComparison.Ordinal)
             && message.Contains(nameof(LifecycleFaultPackage.EnterFaultException), StringComparison.Ordinal));
-        // 每一次失败的 selection 都留下恰好一条：两处入口（全量重载末尾的恢复、上面那次显式选择）各一条。
-        // 数出来是为了证明上面那条断言不是"碰巧有一条别的行也能匹配"。
+        // 两次失败的 selection（全量重载末尾的恢复 + 显式这一次）各一条：证明上面那条断言不是碰巧匹配到别的行。
         Assert.Equal(2, log.Messages.Count(message => message.Contains("ACR rotation selection failed", StringComparison.Ordinal)));
         // 注册表那层也要响：异常隔离 ≠ 静默（`_diagnostics` 那个环形缓冲没有生产读取方，日志是唯一出口）。
         Assert.Contains(log.Messages, message => message.Contains("is isolated at the invocation boundary", StringComparison.Ordinal)
             && message.Contains(nameof(LifecycleFaultPackage.EnterFaultException), StringComparison.Ordinal));
     }
 
-    // `OnExit` 自己的 fault 同样不许静默：它至少要在日志里出现一次。
-    //
-    // 这条把"清理用的那次 Exit 自己也炸了"和原始 fault 放在一起跑：spec 要求 Exit fault 继续 stop/close
-    // （不许抛出去打断清理顺序），所以它可观测的路径只剩日志——而清理的失败不许顶掉或盖住原始 fault。
+    // `OnExit` 自己的 fault 同样不许静默。这条把「清理用的那次 Exit 也炸了」和原始 fault 放在一起跑：
+    // 规格要求 Exit fault 继续 stop/close（不许抛出去打断清理顺序），可观测路径只剩日志——而清理的失败
+    // 不许顶掉或盖住原始 fault。
     [Fact]
     public void AThrowingOnExitIsLogged()
     {
@@ -253,17 +242,12 @@ public sealed class ProductionAcceptanceTests
     }
 
     // `LifecycleFaultPackage` 跑在自己的包 ALC 里，与测试运行器加载的那一份不是同一个程序集实例。
-    //
-    // 机制是流加载：入口程序集走 `LoadFromStream`，流加载出来的程序集属于发起它的那个 ALC，
-    // 运行时不会因为"同名程序集在 Default 里已有一份"就复用 Default 那一份——Default 里那一份
-    // 是测试运行器加载的，包 ALC 里这一份是 `faults.dll` 被读进去新建的。
-    // `PackageAssemblyLoadContext.Load` 在这条路径上不参与：它对 `AEAssist4.CombatRoutine.Tests`
-    // 既不命中共享名单、`AssemblyDependencyResolver` 也解不出路径，只会返回 null 让运行时回落到 Default。
-    // 没有文件路径也说明它是流加载的，所以包代码的静态字段与测试那一份互相看不见——
-    // 模式必须经环境变量进、观测必须出文件。
-    //
-    // 这条断言的价值在于它是运行时事实：机制解释改错了、宿主换成 `LoadFromAssemblyPath`、
-    // 或者这个 ALC 不再可回收，这条都会红。
+    // 机制是流加载：入口程序集走 `LoadFromStream`，流加载出的程序集属于发起它的 ALC，运行时不会因为
+    // Default 里已有一份同名程序集就复用它。`PackageAssemblyLoadContext.Load` 在这条路径上不参与——
+    // 它对 `AEAssist4.CombatRoutine.Tests` 既不命中共享名单、`AssemblyDependencyResolver` 也解不出路径，
+    // 只会返回 null 让运行时回落到 Default。所以包代码的静态字段与测试那一份互相看不见：模式必须经
+    // 环境变量进、观测必须出文件。这是运行时事实——机制解释错了、宿主换成 `LoadFromAssemblyPath`、
+    // 或 ALC 不再可回收，这条都会红。
     [Fact]
     public void TheLifecycleFaultPackageRunsInACollectiblePackageAlcCopy()
     {
@@ -284,18 +268,14 @@ public sealed class ProductionAcceptanceTests
         Assert.StartsWith("AEAssist4.ACR.", context.Name);
     }
 
-    // 作者 fault 的唯一真实形状：`OnEnter` 里读设置写错（`SettingAccessException`）。
-    //
-    // 这条与上面那条的区别不是"换了个异常类型"，而是走了一条不同的分支：`Observe` 只对这种异常置
-    // `Faulted`（普通异常只记诊断、rotation 照用），于是紧接着那次补偿 Exit 会撞上
-    // `InvokeNotice` 的 faulted 短路——短路按"成功"返回，调用方分不出"没投递"和"投递成功"，
-    // 清理被跳过这件事一个字都不会留下。上面那条用的是普通异常，走的不是这条路。
-    //
-    // 判据只能是标记文件：`OnExit` 是否被投递，宿主侧没有任何返回值或日志能区分"没投"与"投了"。
-    // 规格（`combat-routine-rotation-loading`）要的是"attempt one Exit"，
-    // 所以这里钉"投了恰好一次"。两种短路各自成立且与之不冲突：作者没声明该时机（cell 为 null）时
-    // 本来就没有作者代码要跑；而"该 rotation 已因设置读取出错停用"这条正是这条测试要破的例外——
-    // 补偿 Exit 是一次性清理义务，不是"继续给一个停用的 rotation 派发回调"。
+    // 作者 fault 的唯一真实形状：`OnEnter` 里读设置写错（`SettingAccessException`）。与上面那条的区别不是
+    // 换了异常类型，而是走了另一条分支：`Observe` 只对这种异常置 `Faulted`（普通异常只记诊断、rotation 照用），
+    // 于是紧接着那次补偿 Exit 会撞上 `InvokeNotice` 的 faulted 短路——短路按「成功」返回，调用方分不出
+    // 「没投递」与「投递成功」，清理被跳过一个字都不会留下。
+    // 判据只能是标记文件：`OnExit` 是否被投递，宿主侧没有任何返回值或日志能区分。规格要的是
+    // 「attempt one Exit」，所以钉「投了恰好一次」；两种短路都不与之冲突——作者没声明该时机时本来没有代码要跑，
+    // 而「该 rotation 已因设置读取出错停用」正是这条测试要破的例外：补偿 Exit 是一次性清理义务，
+    // 不是「继续给一个停用的 rotation 派发回调」。
     [Fact]
     public void ASettingFaultedOnEnterStillAttemptsTheCompensatingExit()
     {
@@ -314,8 +294,8 @@ public sealed class ProductionAcceptanceTests
         // 读设置写错之后这个 rotation 被停用（后续回调一律短路），停用要等重载才恢复。
         Assert.True(loaded.Rotation.Faulted);
         Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
-        // 停用的 rotation 连选中都不许：第二次尝试（这里显式来一次）在碰作者代码之前就被拒，
-        // 所以标记文件里那条 `enter` 只会有一条，`exit` 也只有一条。两次尝试的差别正是"哪条短路"。
+        // 停用的 rotation 连选中都不许：第二次尝试（这里显式来一次）在碰作者代码之前就被拒，所以标记文件里
+        // `enter` 只会有一条、`exit` 也只有一条——两次尝试的差别正是「哪条短路」。
         Assert.False(fixture.Manager.SelectRotationByKey(loaded.Key));
         Assert.Equal(string.Empty, fixture.Configuration.CombatRoutine.SelectedRotationKey);
 
@@ -328,8 +308,8 @@ public sealed class ProductionAcceptanceTests
             && message.Contains(nameof(SettingAccessException), StringComparison.Ordinal));
     }
 
-    // 模式经环境变量进、观测出文件，因为包代码跑在包 ALC 里的另一份程序集拷贝里（机制见上一条测试）。
-    // 环境变量是进程级的，所以用完立刻清掉（本类里的测试顺序跑，别的类不铺这个包）。
+    // 模式经环境变量进、观测出文件（包代码跑在包 ALC 里的另一份程序集拷贝里）。环境变量是进程级的，
+    // 用完立刻清掉；本类测试顺序跑，别的类不铺这个包。
     private sealed class FaultModeScope : IDisposable
     {
         public FaultModeScope(string? enter, string? exit, string marker, string? enterFaultKind = null)
@@ -359,9 +339,8 @@ public sealed class ProductionAcceptanceTests
         fixture.InstallPackage("ai");
         fixture.Manager.ReloadAll();
 
-        // 规格要的是"保留 candidate 的 outcome"，成功也是 outcome。AddRecord 的成功分支只写在
-        // ReloadFolder 里时，ReloadAll 一条成功的都不记——走全量路径（启动加载、"重载全部 ACR"
-        // 按钮）之后 ACR 面板的"加载记录"是空的，只有点过单个目录重载才看得到 Loaded。
+        // 规格要的是「保留 candidate 的 outcome」，成功也是 outcome：`AddRecord` 的成功分支只写在
+        // `ReloadFolder` 里时，走全量路径（启动加载、「重载全部 ACR」按钮）之后 ACR 面板的「加载记录」是空的。
         Assert.Contains(fixture.Manager.Snapshot.Records, record => record.FolderName == "ai" && record.State == RotationLoadState.Loaded);
     }
 
@@ -391,40 +370,33 @@ public sealed class ProductionAcceptanceTests
         stop.Cancel();
         await reader;
 
-        // 严格 break-before-make：全量重载先关掉全部旧会话，再逐个读磁盘。retained 这次指向的目录没有
-        // DLL，加载失败就缺席——不再保留它的旧加载。这是与旧 make-before-break 的语义分界。
+        // 严格 break-before-make：先关掉全部旧会话再逐个读磁盘。retained 这次指向的目录没有 DLL，
+        // 加载失败就缺席——不再保留旧加载（与 make-before-break 的语义分界）。
         var final = fixture.Manager.Snapshot;
         Assert.Equal(["added"], final.LoadedRotations.Select(item => item.FolderName).Distinct().Order());
         Assert.DoesNotContain(final.LoadedRotations, item => item.FolderName is "retained" or "deleted" or "failed-new");
         Assert.Contains(final.Records, record => record.FolderName == "retained" && record.State == RotationLoadState.Failed);
-        // 读者只可能看到三种状态：完整旧快照 / 摘空窗口 / 完整新快照。中间那个空窗口是 break-before-make
-        // 的必然代价（这段期间没有 ACR），不是缺陷。
+        // 读者只可能看到三种状态：完整旧快照 / 摘空窗口 / 完整新快照。空窗口是 break-before-make 的
+        // 必然代价（这段期间没有 ACR），不是缺陷。
         Assert.All(observed, value => Assert.True(
             value.SequenceEqual(["deleted", "retained"]) || value.Length == 0 || value.SequenceEqual(["added"])));
     }
 
     // 快照的每个分区都必须在并发读下不撕裂，不只是会话字典那一个。
-    //
-    // 这条把并发窗口压死。根因只有一个——`Snapshot` 读的诊断记录是个
-    // 就地改的 `List<>`，而写侧 `AddRecord` 在同一份上 `Add`/`RemoveAt`。同一个根因有两种表现：
-    //
-    //   1. 观察到中间态（这条测试稳定抓到的那个）：`Add` 与随后的 `RemoveAt` 之间有窗口，
-    //      读者会读到 201 条——超过 200 的上限，是"读者看到了一半的更新"。
-    //   2. 直接抛（更少见、也更响）：`List<T>.ToArray()` 会在 `new T[_size]` 之后再次读一次
-    //      `_size`，两个读之间挤进一次 `Add` 时拷贝长度超过刚分配的数组，抛
-    //      `ArgumentException: Destination array was not long enough`。全量套件里偶发红的
-    //      `ReloadAllCommitsOneCompleteSnapshotAndDropsMissingOrFailedFolders` 就是它。
-    //
-    // 断言的是"每一次读都自洽且不抛"，不是"等于某一代"：重载期间三分语义（完整旧/空/完整新）
-    // 是允许的，能断言的只有"读出来的这一份自身不矛盾"。
+    // 根因只有一个：`Snapshot` 读的诊断记录是就地改的 `List<>`，写侧 `AddRecord` 在同一份上 `Add`/`RemoveAt`。
+    // 两种表现：① 中间态——`Add` 与随后的 `RemoveAt` 之间有窗口，读者会读到 201 条（超过 200 的上限）；
+    // ② 直接抛——`List<T>.ToArray()` 在 `new T[_size]` 之后又读一次 `_size`，中间挤进一次 `Add` 时
+    // 拷贝长度超过刚分配的数组，抛 `ArgumentException: Destination array was not long enough`
+    // （全量套件里偶发红的 `ReloadAllCommitsOneCompleteSnapshotAndDropsMissingOrFailedFolders` 就是它）。
+    // 断言的是「每一次读都自洽且不抛」，不是「等于某一代」：重载期间三分语义都允许，能断言的只有
+    // 「读出来的这一份自身不矛盾」。
     [Fact]
     public async Task ConcurrentSnapshotReadsNeverThrowDuringReloads()
     {
         using var fixture = new RotationManagerFixture();
         fixture.InstallPackage("ai");
 
-        // 候选目录要够多：`AddRecord` 每个候选写一次，而这条测的是"写在读者读的中间"。
-        // 只有一两个候选时窗口几乎永远撞不上，压不到就等于没有这条门禁。
+        // 候选目录要够多：`AddRecord` 每个候选写一次，只有一两个候选时窗口几乎永远撞不上，压不到等于没有门禁。
         // 空目录是最便宜的失败候选：扫到目录、发现没有 `<folder>.dll`、记一条 Failed 就结束，不建 ALC。
         for (var candidate = 0; candidate < FailCandidates; candidate++)
             Directory.CreateDirectory(Path.Combine(fixture.Manager.AcrRootDirectory, $"empty-{candidate:D2}"));
@@ -467,9 +439,8 @@ public sealed class ProductionAcceptanceTests
     // 严格 break-before-make 的核心分界：一个已经加载过的目录，这轮候选加载不出来时它就是缺席，
     // 不会保留旧加载继续跑（make-before-break 会 retain 旧会话）。
     //
-    // 注意用例的构造方式：不能直接删/覆盖已加载目录的 DLL——ALC 把文件映射住了，Windows 会拒绝写
-    // （IOException / UnauthorizedAccessException）。所以这里让扫描集里的 "ai" 指向另一个没有 DLL
-    // 的同名目录，效果等价：旧会话先被关掉，新候选又加载不出来。
+    // 不能直接删/覆盖已加载目录的 DLL——ALC 把文件映射住了，Windows 会拒绝写。所以让扫描集里的 "ai"
+    // 指向另一个没有 DLL 的同名目录，效果等价：旧会话先被关掉，新候选又加载不出来。
     [Fact]
     public void ReloadAllDropsPreviouslyLoadedFolderWhenItsCandidateNoLongerLoads()
     {
@@ -486,8 +457,8 @@ public sealed class ProductionAcceptanceTests
         Assert.Contains(fixture.Manager.Snapshot.Records, record => record.FolderName == "ai" && record.State == RotationLoadState.Failed);
     }
 
-    // 失败候选的清理必须一个不漏：它已经 RegisterSession + RegisterTranslations 过了，之后才在
-    // 入口校验上抛 InvalidEntry。这条钉的是"候选注册过的会话槽、翻译表、UI session、ALC 全部回收"。
+    // 失败候选的清理必须一个不漏：它已经 RegisterSession + RegisterTranslations 过了，之后才在入口校验上
+    // 抛 InvalidEntry——会话槽、翻译表、UI session、ALC 必须全部回收。
     [Fact]
     public void FailedCandidateRollsBackItsRegistrationsAndCollects()
     {
@@ -513,9 +484,8 @@ public sealed class ProductionAcceptanceTests
         return Assert.IsType<WeakReference>(fixture.Manager.LastFailedCandidateContext);
     }
 
-    // 入口程序集是走 stream 读的，文件不会被映射住，所以这里能直接覆盖一个正在加载中的目录的 DLL
-    // ——这就是作者"改坏了代码、重新编译、点重载"的形状。make-before-break 会让旧会话继续跑，
-    // 严格 break-before-make 下这个目录直接缺席。
+    // 入口程序集是走 stream 读的，文件不会被映射住，所以能直接覆盖一个正在加载中的目录的 DLL——这就是作者
+    // 「改坏了代码、重新编译、点重载」的形状。make-before-break 会让旧会话继续跑，严格 break-before-make 下直接缺席。
     [Fact]
     public void ReloadingCurrentFolderWithBrokenDllLeavesNoCurrentRotation()
     {
@@ -614,31 +584,22 @@ public sealed class ProductionAcceptanceTests
         return (replacedContext, deletedContext);
     }
 
-    // 释放闭包里任何一步抛异常，都不许挡住 `context.Unload()`。
-    //
-    // 最现实的触发者是包内嵌的坏 loc JSON：`RebuildOverlay` 会解析它、解析失败会抛，而卸载时
-    // `UnregisterTranslations` 要把所有外部源重扫一遍，于是同一个异常在释放闭包里再抛一次。
-    // 这条把那条链整个走一遍：真 `LocalizationService`、真语言切换、真 `RotationManager`
-    // 加载/关闭真诗人包、真 collectible ALC。
-    //
-    // 唯一的替身是坏资源的载体：`LoadExternalResource` 只认程序集的清单资源，而 ACR 包的 DLL
-    // 是构建产物、测试往不进去。所以那份故意无效的 zh-cn 文案挂在测试程序集上（csproj 的
-    // `EmbeddedResource`），sourceId 用另一个包的名字。
-    //
-    // 为什么要有"另一个包"这一层：注销是按目录名反注册的，坏源正好是被关掉的那一个时，
-    // `RebuildOverlay` 重扫剩下的源不会再撞上它，整条链会自己痊愈。真正出事的是"关 A 的时候
-    // B 的坏文案还在表里"——也就是"一个包带坏文案、玩家把界面切成中文之后，之后每一次卸载都漏水"。
-    //
-    // 判据取 `Unloading` 事件，不取弱引用回收：把 ALC 的弱引用拿在调用方、跑同一套
-    // `GC.Collect + WaitForPendingFinalizers` 循环，"调用 Unload" 与 "从不调用 Unload" 两种都
-    // 是 `IsAlive == false`——没有 Unload 的 ALC 只要没人引用就会被回收。所以"弱引用还活着"
-    // 根本不是这条不变式的判据，用它写出来的测试会绿得毫无意义。`Unloading` 在 `Unload()` 里
-    // 同步抬起，语义就是"卸载被请求了"，而且不需要靠 GC 撞运气。
+    // 释放闭包里任何一步抛异常，都不许挡住 `context.Unload()`。最现实的触发者是包内嵌的坏 loc JSON：
+    // `RebuildOverlay` 解析失败会抛，而卸载时 `UnregisterTranslations` 要把所有外部源重扫一遍，于是同一个
+    // 异常在释放闭包里再抛一次。这条把那条链整个走一遍：真 `LocalizationService`、真语言切换、真
+    // `RotationManager` 加载/关闭真诗人包、真 collectible ALC。唯一的替身是坏资源的载体：
+    // `LoadExternalResource` 只认程序集的清单资源，而 ACR 包的 DLL 是构建产物、测试写不进去，所以那份故意
+    // 无效的 zh-cn 文案挂在测试程序集上（csproj 的 `EmbeddedResource`），sourceId 用另一个包的名字。
+    // 「另一个包」这一层不能省：注销是按目录名反注册的，坏源正好是被关掉的那一个时，`RebuildOverlay`
+    // 重扫剩下的源不会再撞上它，整条链会自己痊愈。真正出事的是「关 A 的时候 B 的坏文案还在表里」——
+    // 一个包带坏文案、玩家把界面切成中文之后，之后每一次卸载都漏水。
+    // 判据取 `Unloading` 事件而非弱引用回收：把 ALC 弱引用拿在调用方、跑同一套 GC 循环，「调用 Unload」
+    // 与「从不调用」两种都是 `IsAlive == false`——没有 Unload 的 ALC 只要没人引用就会被回收，用它写出的
+    // 断言必然绿得毫无意义。`Unloading` 在 `Unload()` 里同步抬起，语义就是「卸载被请求了」，也不靠 GC 撞运气。
     [Fact]
     public void ABrokenLocalizationResourceDoesNotPinThePackageAlc()
     {
-        // 这份资源是"故意坏的"：被人顺手补上收尾花括号之后，这条测试会静默退化成
-        // "一份合法翻译表不影响卸载"。先自己解析一遍，它必须真的抛。
+        // 这份资源是「故意坏的」：被人顺手补上收尾花括号之后，这条会静默退化成「一份合法翻译表不影响卸载」。
         AssertBrokenLocResourceIsActuallyInvalidJson();
 
         // `CoreLogger` 的 Dalamud 双写目标是唯一能在进程内看到日志原文的缝。它是静态字段
@@ -650,19 +611,16 @@ public sealed class ProductionAcceptanceTests
 
         Assert.True(outcome.IsUnloading(), "带坏 loc JSON 的包关闭后 context.Unload() 没有执行——释放闭包在某一步抛出后跳过了它，该包的程序集不会被卸载。");
 
-        // 坏文案必须是"响的"：作者要能从日志里认出是哪份资源、哪个包——静默跳过等于让他永远
-        // 不知道自己写的文案为什么没生效。
+        // 坏文案必须是「响的」：作者要能从日志里认出是哪份资源、哪个包，否则他永远不知道文案为什么没生效。
         Assert.Contains(log.Messages, message => message.Contains(OtherBrokenPackage, StringComparison.Ordinal) && message.Contains(BrokenLocResourceSuffix, StringComparison.Ordinal));
         // 一份坏文案不许把语言切换和重载一起打断。
         Assert.Equal("zh-CN", outcome.Language);
         Assert.NotNull(outcome.CurrentRotationKey);
     }
 
-    // 上一条走的是"坏文案"这条现实路径；这一条不经过任何 JSON，直接把释放闭包中间那一步钉死：
-    // 注销翻译表永远抛时，`context.Unload()` 仍必须执行。
-    //
-    // 两条互补，缺一不可：坏文案那条会被 `LocalizationService` 自己的容错修好（容错之后它不再抛，
-    // 也就测不到闭包的不变式了），这一条不受那个修复影响——它钉的是"卸载不是可选项"。
+    // 上一条走「坏文案」这条现实路径；这一条不经过任何 JSON，直接把释放闭包中间那一步钉死：注销翻译表
+    // 永远抛时 `context.Unload()` 仍必须执行。两条互补：坏文案那条会被 `LocalizationService` 自己的容错
+    // 修好（修好之后它不再抛，也就测不到闭包的不变式），这一条不受影响——它钉的是「卸载不是可选项」。
     [Fact]
     public void AThrowingReleaseStepNeverSkipsContextUnload()
     {
@@ -685,8 +643,8 @@ public sealed class ProductionAcceptanceTests
     private const string OtherBrokenPackage = "other-acr";
     private const string BrokenLocResourceSuffix = ".loc.zh-cn.json";
 
-    // 观测结果：`Context` 是故意握住的强引用（判据是它的 `Unloading` 事件，不是它能不能被回收）；
-    // 其余只带纯值——测试栈帧里留着 `LoadedRotation` 之类的宿主对象会让别的结论跟着失真。
+    // 观测结果：`Context` 是故意握住的强引用（判据是它的 `Unloading` 事件，不是能否被回收）；其余只带纯值——
+    // 测试栈帧里留着 `LoadedRotation` 之类的宿主对象会让别的结论失真。
     private readonly record struct ReleaseOutcome(PackageAssemblyLoadContext Context, Func<bool> IsUnloading, string? CurrentRotationKey, string Language, IReadOnlyList<string> Diagnostics);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -694,8 +652,8 @@ public sealed class ProductionAcceptanceTests
     {
         using var fixture = new RotationManagerFixture(realLocalization: true);
         var localization = fixture.Localization!;
-        // 另一个包在界面语言是英文时把翻译注册上了：它的 zh-cn.json 是坏的，但这一份此刻不会被解析
-        // ——正是"包已经加载起来、玩家随后把界面切成中文"的状态。
+        // 另一个包在界面语言是英文时把翻译注册上了：它的 zh-cn.json 是坏的，但此刻不会被解析——
+        // 正是「包已经加载起来、玩家随后把界面切成中文」的状态。
         localization.RegisterTranslations(OtherBrokenPackage, typeof(ProductionAcceptanceTests).Assembly);
         fixture.InstallPackage("ai");
         fixture.Manager.ReloadAll();
@@ -729,8 +687,7 @@ public sealed class ProductionAcceptanceTests
         return new(context, () => unloading, null, localization.CurrentLanguage, fixture.RegistryDiagnostics);
     }
 
-    // 故意坏的那份 zh-cn 文案：解析它必须抛。它被人"顺手修好"时这条会红，
-    // 而不是让上面两条测试悄悄失去意义。
+    // 故意坏的那份 zh-cn 文案：解析它必须抛，否则上面两条会悄悄失去意义。
     private static void AssertBrokenLocResourceIsActuallyInvalidJson()
     {
         var assembly = typeof(ProductionAcceptanceTests).Assembly;
@@ -797,8 +754,8 @@ public sealed class ProductionAcceptanceTests
         var context = new WeakReference(AssemblyLoadContext.GetLoadContext(callbackTarget.GetType().Assembly)!);
 
         fixture.Advance();
-        // 采样面真的按包 catalog 配起来了：这是"包通过生产边界跑过一帧"的直接证据。
-        // 不断言"没有提交"——AI 包在战斗中的第一帧就可能出手，那不是生命周期测试要管的事。
+        // 采样面真的按包 catalog 配起来了：这是「包通过生产边界跑过一帧」的直接证据。不断言「没有提交」——
+        // AI 包在战斗中的第一帧就可能出手，那不是生命周期测试要管的事。
         Assert.True(fixture.Source.SampledActions > 0, "the package catalog was never sampled");
 
         var attempt = default(AttemptId);
@@ -828,10 +785,8 @@ public sealed class ProductionAcceptanceTests
     }
 
     // 时间轴的端到端回归网：真磁盘 JSON → 真 EncounterTimelineLoader → 真 TimelineInterpreter →
-    // 经 CombatRoutineService 派发给 AI rotation。
-    //
-    // 它盖的是 `--bard-smoke` 盖不到的一段：那个场景直接调 `ApplyMutation` / `Dispatch`，配置目录
-    // 里也没有任何时间轴文件，`ResolveActiveTimeline` 永远返回 null。所以下面三条从磁盘文件开始走。
+    // 经 CombatRoutineService 派发给 AI rotation。它盖的是 `--bard-smoke` 盖不到的一段：那个场景直接调
+    // `ApplyMutation` / `Dispatch`，配置目录里也没有时间轴文件，`ResolveActiveTimeline` 永远返回 null。
     [Fact]
     public void DiskTimelineLoadsPublishesAndDispatchesThroughTheHost()
     {
@@ -849,8 +804,8 @@ public sealed class ProductionAcceptanceTests
         // 执行：轴里的 setting 动作真的落到了作者设置上。
         var mutation = fixture.UiSession!.Definition.Mutations.Single(item => item.Key == "burst.off");
         Assert.Equal(mutation.Value.Bool, fixture.UiSession.Snapshot.Settings.Read(mutation.SettingKey, SettingValueKind.Bool).Value.Bool);
-        // 执行：轴里拉的那个热键真的把绑定派发到了设置上（热键 → mutation → 设置值）。
-        // AI 包没有 plan 热键，所以这里用它的 DoT 开关热键（`ai.dot.off`，绑定 `dots.off`）。
+        // 执行：轴里拉的热键真的把绑定派发到了设置上。AI 包没有 plan 热键，这里用它真实声明的 DoT 开关
+        // 热键（`ai.dot.off`，绑定 `dots.off`）。
         var hotkeyMutation = fixture.UiSession.Definition.Mutations.Single(item => item.Key == "dots.off");
         Assert.Equal(hotkeyMutation.Value.Bool,
             fixture.UiSession.Snapshot.Settings.Read(hotkeyMutation.SettingKey, SettingValueKind.Bool).Value.Bool);
@@ -959,16 +914,14 @@ public sealed class ProductionAcceptanceTests
 
         public void InstallPackage()
         {
-            // 铺法只有一份：`PackageSessionTests.TestPackage.InstallInto`（入口程序集按目录名命名 + 连子目录复制）。
-            // 目标目录名正好是包自己的名字，所以入口那一步在这里不改变文件名；子目录照样铺进来——
+            // 铺法只有一份：`PackageSessionTests.TestPackage.InstallInto`（入口按目录名命名 + 连子目录复制）。
             // 只 `EnumerateFiles(Root)` 铺顶层会静默漏掉包的其余内容。
             PackageSessionTests.TestPackage.FromAi().InstallInto(Manager.AcrRootDirectory, "BardAI");
         }
 
         public void Advance() { Source.NowMs += 10; _coordinator.OnFrameworkUpdate(); }
 
-        // 往本夹具的插件配置目录放一份时间轴：这条路径走的是真磁盘文件 + 真加载器，
-        // 也就是线上那条。
+        // 走真磁盘文件 + 真加载器（线上那条路径）。
         public void InstallTimeline(string name, string json)
         {
             var directory = Path.Combine(_root, "config", "Timelines", "default");
@@ -983,8 +936,8 @@ public sealed class ProductionAcceptanceTests
             foreach (var callback in callbacks)
             {
                 var cell = callback!.GetType().GetProperty("Value")!.GetValue(callback)!;
-                // 只按 session 取任意一条回调：AI 包不注册 `ExecutionEvent`（那是手写包的形状），
-                // 但每条回调的委托目标都定义在包程序集里，拿它问 ALC 同样成立。
+                // 只按 session 取任意一条回调：AI 包不注册 `ExecutionEvent`（那是手写包的形状），但每条回调的
+                // 委托目标都定义在包程序集里，拿它问 ALC 同样成立。
                 if (Equals(cell.GetType().GetProperty("Owner")!.GetValue(cell), sessionKey))
                     return ((Delegate)cell.GetType().GetProperty("Callback")!.GetValue(cell)!).Target!;
             }
@@ -994,9 +947,8 @@ public sealed class ProductionAcceptanceTests
         public void Dispose() { Manager.Dispose(); try { Directory.Delete(_root, true); } catch (UnauthorizedAccessException) { } }
     }
 
-    // 伪造的帧来源：一个战斗中、单目标、满级诗人的静态世界。它不按场景分叉——生产验收要验的是
-    // 宿主边界（catalog 采样 → resolver → 提交 → target 锁定），不是某个包的决策规则；决策规则
-    // 由各包自己的测试钉。
+    // 伪造的帧来源：一个战斗中、单目标、满级诗人的静态世界。不按场景分叉——生产验收要验的是宿主边界
+    // （catalog 采样 → resolver → 提交 → target 锁定），包的决策规则由各包自己的测试钉。
     private sealed class ProductionSource : ICombatFrameSnapshotSource
     {
         public int SampledActions { get; private set; }
@@ -1057,8 +1009,7 @@ public sealed class ProductionAcceptanceTests
             "GetRemainingGCDMs" => 0f,
             "GetGCDDurationMs" => 2500f,
             "CurrentCastingActionId" => 0u,
-            // 显式列出而不是靠 Default 兜底：未列出成员会静默返回 default，
-            // 测试照过但语义是假的，所以新增的查询成员必须在这里出现在场证明。
+            // 显式列出而不是靠 Default 兜底：未列出成员会静默返回 default，测试照过但语义是假的。
             "GetCastTimeMs" => 0L,
             "GetNextChargeMs" => 0f,
             // 这个代理不模拟游戏的动作序号，所以来源整体不可用——照实说，不谎报"这帧没有动作"。
@@ -1077,8 +1028,8 @@ public sealed class ProductionAcceptanceTests
         private readonly string _assemblyDirectory;
         private readonly ICombatRoutineService _combatRoutine;
 
-        // localization 与 realLocalization 二选一：前者塞一个自定义替身（要让某一步抛时用），
-        // 后者装真的 `LocalizationService`（坏文案那条链只在真实现里）。
+        // localization 与 realLocalization 二选一：前者塞自定义替身（要让某一步抛时用），后者装真的
+        // `LocalizationService`（坏文案那条链只在真实现里）。
         public RotationManagerFixture(ILocalization? localization = null, bool realLocalization = false)
         {
             Root = Path.Combine(Path.GetTempPath(), "AEAssist4.RotationManagerTests", Guid.NewGuid().ToString("N"));
@@ -1086,8 +1037,8 @@ public sealed class ProductionAcceptanceTests
             Directory.CreateDirectory(_assemblyDirectory);
             _combatRoutine = CreateCombatRoutineHost();
             PluginInterface = PluginInterfaceProxy.Create(new FileInfo(Path.Combine(_assemblyDirectory, "AEAssist4.dll")), Path.Combine(Root, "config"));
-            // 同一个实例的两种静态类型：接口给宿主用，具体类型给"抬语言切换"用（生成的代理实例
-            // 派生于 `PluginInterfaceProxy`，转回来就是它自己）。
+            // 同一个实例的两种静态类型：接口给宿主用，具体类型给「抬语言切换」用（生成的代理实例派生于
+            // `PluginInterfaceProxy`，转回来就是它自己）。
             Plugin = (PluginInterfaceProxy)(object)PluginInterface;
             var commands = DispatchProxyStub.Create<ICommandManager>((method, _) => method.Name is "AddHandler" or "RemoveHandler" ? false : DispatchProxyStub.Default(method.ReturnType));
             var chatGui = DispatchProxyStub.Create<IChatGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
@@ -1097,9 +1048,9 @@ public sealed class ProductionAcceptanceTests
             if (realLocalization)
             {
                 Dispatcher = new FrameworkDispatcher();
-                Dispatcher.MarkFrameworkThread();       // Post 的前提（FrameworkDispatcher.cs:43-47）
-                // `LocalizationService` 只读宿主的 PluginInterface（UiLanguage + LanguageChanged），
-                // 其余 16 项没人读——用一个只答这一项的宿主替身，别写一堆假实现。
+                Dispatcher.MarkFrameworkThread();       // `Post` 的前提
+                // `LocalizationService` 只读宿主的 PluginInterface（UiLanguage + LanguageChanged），用一个只答
+                // 这一项的宿主替身即可。
                 var host = DispatchProxyStub.Create<IDalamudHost>((method, _) => method.Name == "get_PluginInterface" ? PluginInterface : DispatchProxyStub.Default(method.ReturnType));
                 Localization = new LocalizationService(host, Dispatcher);
             }
@@ -1110,16 +1061,15 @@ public sealed class ProductionAcceptanceTests
         public IDalamudPluginInterface PluginInterface { get; }
         public PluginInterfaceProxy Plugin { get; }
         public RotationManager Manager { get; }
-        // 宿主的持久化面：`SelectedRotationKey` 是"选择有没有落盘"的唯一判据
-        // （`RotationManager.SaveSelectedRotation` 是它唯一的写点）。
+        // 宿主的持久化面：`SelectedRotationKey` 是「选择有没有落盘」的唯一判据（唯一写点是
+        // `RotationManager.SaveSelectedRotation`）。
         public Configuration Configuration { get; } = new();
         public FrameworkDispatcher? Dispatcher { get; }
         public LocalizationService? Localization { get; }
         public JobId? CurrentJob { get; set; }
 
-        // 语言切换在线上由 Dalamud 抬事件、由 `LocalizationService` 投递到框架线程、每帧排空
-        // （Localization.cs:60-67）。这里点事件 + 当场排空一次，等价于"下一帧到了"；投递出去的回调
-        // 抛异常时由排空方接住并记 Error（FrameworkDispatcher.cs:64-79），不会冒泡到调用方。
+        // 语言切换在线上由 Dalamud 抬事件、`LocalizationService` 投递到框架线程、每帧排空。这里点事件 +
+        // 当场排空一次，等价于「下一帧到了」；投递出去的回调抛异常时由排空方接住并记 Error，不冒泡到调用方。
         public void SwitchLanguage(string language) { Plugin.SwitchLanguage(language); Dispatcher?.OnFrameworkUpdate(); }
 
         public void InstallPackage(string folder)
@@ -1128,11 +1078,9 @@ public sealed class ProductionAcceptanceTests
             PackageSessionTests.TestPackage.FromAi().InstallInto(Manager.AcrRootDirectory, folder);
         }
 
-        // 铺"作者生命周期会抛"的那份包。入口程序集是测试程序集按目录名铺过去的那一份，
-        // 理由与两条约束写在 `LifecycleFaultPackage` 上（本程序集里只能有它一个 `IRoutinePackage`）。
-        //
-        // 恰好一个实现那条约束在这里显式验一次：宿主的判据在碰任何包代码之前就抛 `InvalidEntry`，
-        // 那句话指不到"谁多了一个假包"，所以检查必须在铺包之前、由测试侧喊出来。
+        // 铺「作者生命周期会抛」的那份包：入口程序集是测试程序集按目录名铺过去的那一份，理由与两条约束写在
+        // `LifecycleFaultPackage` 上（本程序集里只能有它一个 `IRoutinePackage`）。这条约束在这里显式验一次——
+        // 宿主的判据在碰任何包代码之前就抛 `InvalidEntry`，那句话指不到「谁多了一个假包」。
         public void InstallLifecycleFaultPackage(string folder)
         {
             LifecycleFaultPackageConstraint.EnsureSingleImplementation();
@@ -1141,8 +1089,8 @@ public sealed class ProductionAcceptanceTests
 
         public WeakReference CaptureContext(PackageSessionKey sessionKey) => new(CaptureLoadContext(sessionKey));
 
-        // 注册表自己记的那份诊断（`CloseReleaseFailed` / `CloseCleanupFailed` / …）：用来断言
-        // "释放闭包有没有把异常漏到注册表那层去"。
+        // 注册表自己记的诊断（`CloseReleaseFailed` / `CloseCleanupFailed` / …）：断言释放闭包有没有把异常
+        // 漏到注册表那层。
         public IReadOnlyList<string> RegistryDiagnostics =>
             ((PackageInvocationRegistry)typeof(RotationManager).GetField("_registry", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Manager)!).Diagnostics;
 
@@ -1152,10 +1100,9 @@ public sealed class ProductionAcceptanceTests
             return Assert.IsType<PackageAssemblyLoadContext>(context);
         }
 
-        // 这个 session 注册的第一个回调的定义程序集：拿它去问 ALC 才能回答"包代码跑在哪一份程序集里"。
-        // 取法是"委托目标类型所在的程序集，静态方法则退回声明类型所在的程序集"——包回调是静态 lambda，
-        // 两种取法在真包与 `LifecycleFaultPackage` 上都指向入口程序集。（`Assembly.Location` 不能当判据：
-        // 包入口是流加载的，那个属性是空串。）
+        // 拿这个 session 第一个回调的定义程序集去问 ALC，才能回答「包代码跑在哪一份程序集里」。取法是
+        // 「委托目标类型所在的程序集，静态方法退回声明类型所在的程序集」——包回调是静态 lambda，两种取法在
+        // 真包与 `LifecycleFaultPackage` 上都指向入口程序集。（`Assembly.Location` 不能当判据：流加载的包入口是空串。）
         public Assembly GetCallbackAssembly(PackageSessionKey sessionKey)
         {
             var registry = typeof(RotationManager).GetField("_registry", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Manager)!;
@@ -1177,7 +1124,7 @@ public sealed class ProductionAcceptanceTests
         public void Dispose()
         {
             Manager.Dispose();
-            // 真实现时它订阅了 Dalamud 的语言切换事件（`LocalizationService.cs:31`），退订由它自己负责。
+            // 真实现时它订阅了 Dalamud 的语言切换事件，退订由它自己负责。
             Localization?.Dispose();
             var retries = int.TryParse(Environment.GetEnvironmentVariable("AEASSIST_UNLOAD_GC_RETRIES"), out var configured) ? configured : 10;
             for (var attempt = 0; ; attempt++)
@@ -1206,17 +1153,14 @@ public sealed class ProductionAcceptanceTests
             var service = (CombatRoutineService)RuntimeHelpers.GetUninitializedObject(typeof(CombatRoutineService));
             typeof(CombatRoutineService).GetField("_execution", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(service, new CombatScheduler());
-            // `_frames` 也得补上：`GetUninitializedObject` 不跑字段初始化器，而这个字段是 `readonly` 的
-            // 对象引用（默认 null）。`ICombatRoutineHost.SetCurrentRotation` 会调
-            // `_frames.ConfigureActions(...)` 把包的动作目录冻进采样计划，于是只要这个用例走到
-            // 卸载/换 rotation，就会在 `Dispose` 的 `SetCurrentRotation(null)` 上 NRE——症状是
-            // 15 条 `ProductionAcceptanceTests` 一起红，而栈顶停在一个与用例断言毫无关系的行上。
-            // 生产里这个字段在构造函数里建（`CombatRoutineService.cs` 的 `new CombatFramePublisher(...)`），
-            // 所以夹具"补一个真发布者"就是在补齐构造，而不是在迁就一条实现细节。
+            // `_frames` 也得补上：`GetUninitializedObject` 不跑字段初始化器，而这个 `readonly` 字段默认是
+            // null。`ICombatRoutineHost.SetCurrentRotation` 会调 `_frames.ConfigureActions(...)` 把包的动作目录
+            // 冻进采样计划，于是走到卸载/换 rotation 就会在 `Dispose` 的 `SetCurrentRotation(null)` 上 NRE——
+            // 症状是 15 条本类测试一起红、栈顶停在与断言毫无关系的行上。生产里它在构造函数里建，所以夹具
+            // 「补一个真发布者」是补齐构造，不是迁就实现细节。
             typeof(CombatRoutineService).GetField("_frames", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(service, new CombatFramePublisher(new SilentSnapshotSource(), new TargetMemory()));
-            // 同一类缺口：`ResetGates` 在换 rotation / 卸载时会读这两份会话状态，
-            // 而 `GetUninitializedObject` 不会跑它们的字段初始化器——不补就是 `Dispose` 上的 NRE。
+            // 同一类缺口：`ResetGates` 在换 rotation / 卸载时会读这两份会话状态，不补就是 `Dispose` 上的 NRE。
             typeof(CombatRoutineService).GetField("_rejections", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(service, new TargetRejectionMemory());
             typeof(CombatRoutineService).GetField("_targetAdmissionLog", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -1224,8 +1168,7 @@ public sealed class ProductionAcceptanceTests
             return service;
         }
 
-        // 只会被 `SetCurrentRotation` 用到 `ConfigureActions` 的夹具源：一帧都不采，
-        // 所以每个 `TryCopy*` 都答"没有"。它存在只是为了让 `CombatFramePublisher` 能构造出来。
+        // 只为让 `SetCurrentRotation` 能调 `ConfigureActions`：一帧都不采，每个 `TryCopy*` 都答「没有」。
         private sealed class SilentSnapshotSource : ICombatFrameSnapshotSource
         {
             public long MonotonicTimeMs => 0;
@@ -1245,8 +1188,8 @@ public sealed class ProductionAcceptanceTests
         private readonly List<IDalamudPluginInterface.LanguageChangedDelegate> _languageChanged = [];
         private string _uiLanguage = "en";
 
-        // 返回接口（宿主各处都要它）；要抬语言切换的调用方再把它转回本类型——`Create<T,TProxy>()`
-        // 返回的生成实例派生于本类，`(PluginInterfaceProxy)(object)…` 就是同一个对象。
+        // 返回接口（宿主各处都要它）；要抬语言切换的调用方再转回本类型——`Create<T,TProxy>()` 的生成实例
+        // 派生于本类，`(PluginInterfaceProxy)(object)…` 就是同一个对象。
         public static IDalamudPluginInterface Create(FileInfo assemblyLocation, string configurationDirectory)
         {
             Directory.CreateDirectory(configurationDirectory);
@@ -1313,9 +1256,7 @@ public sealed class ProductionAcceptanceTests
         }
     }
 
-    // 日志观测点：`CoreLogger` 的 Dalamud 双写目标是唯一能在进程内看到日志原文的缝。
-    //
-    // 它是静态字段（全进程一份），装上之后别的测试类打进来的行也会落在这里，所以断言只认
-    // 本条消息独有的字面量。用完不还原——`SetDalamudLog` 的形参不可空，而下一个装上它的人会替换掉它。
-    // 录制器本身在 `Fixtures/RecordingPluginLog.cs`。
+    // 日志观测点：`CoreLogger` 的 Dalamud 双写目标是唯一能在进程内看到日志原文的缝。它是静态字段（全进程
+    // 一份），别的测试类打进来的行也会落在这里，所以断言只认本条消息独有的字面量；用完不还原，下一个装上它
+    // 的人会替换掉它。录制器在 `Fixtures/RecordingPluginLog.cs`。
 }

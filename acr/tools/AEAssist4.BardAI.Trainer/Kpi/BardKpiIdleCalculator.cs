@@ -1,18 +1,13 @@
 using System.Globalization;
 using System.Text;
-using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 原则 2（空转）：<c>abc-uptime</c> 的 GCD 覆盖率（分母 = 世界有效 GCD 复唱积分）、自由 / 对齐技能的
-/// "满层等待 ÷ 世界有效复唱"、九天连箭的偏移诊断，以及六件被跟踪技能的首发时刻。
-/// 空转只在 <c>activeDt</c> 上积（被时间轴按住的时间不算空转），复唱与充能取世界读数，
-/// 不用静态表反算；<c>idle-aligned</c> 的"到下一个爆发窗"兜底门槛 v1 不实现（参考侧 KPI 才有参考集）。
+/// 原则 2（空转）：<c>abc-uptime</c> 的 GCD 覆盖率（分母 = 世界有效 GCD 复唱积分）、自由 / 对齐技能的"满层等待 ÷ 世界有效复唱"、九天连箭的偏移诊断，以及六件被跟踪技能的首发时刻。
+/// 空转只在 <c>activeDt</c> 上积（被时间轴按住的时间不算空转），复唱与充能取世界读数，不用静态表反算；<c>idle-aligned</c> 的"到下一个爆发窗"兜底门槛 v1 不实现。
 /// </summary>
 internal static class BardKpiIdleCalculator
 {
@@ -107,20 +102,7 @@ internal static class BardKpiIdleCalculator
     }
 
     // 有独立 CD 的技能全集（cd-skill-coverage 的分母来源）：自由 4 项 + 对齐 7 项。
-    private static readonly BardAction[] CdActions =
-    [
-        BardAction.EmpyrealArrow,
-        BardAction.Sidewinder,
-        BardAction.HeartbreakShot,
-        BardAction.RainOfDeath,
-        BardAction.RagingStrikes,
-        BardAction.BattleVoice,
-        BardAction.RadiantFinale,
-        BardAction.Barrage,
-        BardAction.WanderersMinuet,
-        BardAction.MagesBallad,
-        BardAction.ArmysPaeon,
-    ];
+    private static readonly BardAction[] CdActions = [.. FreeActions, .. AlignedActions];
 
     // 首发时刻上限（毫秒）：九天 4 000、战斗之声 / 光明神 7 500、猛者 2 500、纷乱箭 / 侧风 12 000。
     private static readonly (BardAction Action, long LimitMs)[] FirstUseLimits =
@@ -145,15 +127,9 @@ internal static class BardKpiIdleCalculator
         ReportFirstUseOffset(input, draft);
     }
 
-    // abc-uptime：gcdSubmissions / Σ(activeDt / 世界有效 GCD 复唱)。分母积分世界每一帧真正在用的
-    // GCD 复唱（`BurstShot` 的动作行，含动作速度与军神加速），所以分子里的 GCD 与分母同一口径，
-    // 军神段不需要另扣。不夹上界：> 1 是"提交数超过这一场的复唱预算"的信号，夹掉就看不见了。
-    //
-    // 分母还要扣掉"场上没有任何可选中敌对目标"的时段：那段时间按不出 GCD，不是空转。
-    // 场上没有可选中敌对目标时按不出 GCD，不是空转：不扣就会把它摊成"没打"的缺口。
-    // 世界 ledger 的 `ForcedIdleMs` 只记时间轴 `segments` 的全局不可选中，逐目标的可选中区间
-    // 不在里面，所以这里按帧的 `HostileCount == 0` 另算一份并整帧归零（`IdleCasts` 同口径：
-    // 整帧跳过而不是再减一次 forced，避免两套口径重叠时重复扣）。
+    // abc-uptime：gcdSubmissions / Σ(activeDt / 世界有效 GCD 复唱)。分母积分世界每帧真正在用的 GCD 复唱（`BurstShot` 的动作行，含动作速度与军神加速），分子里的 GCD 与分母同口径。
+    // 不夹上界：> 1 是"提交数超过这一场的复唱预算"的信号，夹掉就看不见了。
+    // 分母扣掉场上没有任何可选中敌对目标的时段（那段时间按不出 GCD，不是空转）：逐目标的可选中区间不进世界 ledger 的 `ForcedIdleMs`，所以按帧的 `HostileCount == 0` 另算一份并整帧归零（`IdleCasts` 同口径，避免两套口径重复扣）。
     private static void ReportAbcUptime(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;
@@ -197,11 +173,8 @@ internal static class BardKpiIdleCalculator
         draft.AddApproximate(BardKpiCalculator.AbcUptimeApproximation);
     }
 
-    // 逐动作 Σ activeDt / recastMs，只在"满层且世界给了有效复唱"的帧上积；不要求 Ready
-    //（Ready 会被动画锁 / 资源 / 前提压低，空转问的是"本来可以按却一直满层")。
-    // **按有效分钟归一**（`brd-kpi-v2`）：空转是"满层等待 ÷ 复唱"的积分，
-    // 积分随战长增长，而门槛侧是 20 份不同时长 parse 的均值——不归一，战长差会直接冒充空转差。
-    // `cd-skill-coverage` 仍用未归一的 `IdleCasts`（它的分母是"施放 + 空转"，量纲必须一致）。
+    // 逐动作 Σ activeDt / recastMs，只在"满层且世界给了有效复唱"的帧上积；不要求 Ready（Ready 会被动画锁 / 资源 / 前提压低，空转问的是"本来可以按却一直满层"）。
+    // 按有效分钟归一（<c>brd-kpi-v2</c>）：积分随战长增长，而门槛侧是不同时长 parse 的均值，不归一战长差会冒充空转差；<c>cd-skill-coverage</c> 仍用未归一的 <c>IdleCasts</c>（分母是"施放 + 空转"，量纲必须一致）。
     private static void ReportIdle(
         string metric, IReadOnlyList<BardAction> actions, BardKpiInput input, BardKpiCalculator.Draft draft)
     {
@@ -244,11 +217,7 @@ internal static class BardKpiIdleCalculator
         if (IsBlocked(input, action))
             return 0d;
 
-        // 需要敌对目标的动作，在没有可打目标的那几帧也不算空转：按不出去，不是选择。
-        // 这条不是给数据擦地板：m2s 的两个焦点目标各有自己的可选中区间，并集里有 53 秒 +
-        // 11 秒的空档，而时间轴只把其中 27.4 秒标成 `untargetable`（`Schedules/m2s.json` 的
-        // `segments` 与 `targets[].targetable` 是两套事实）。不加这一条，那 64 秒会记成
-        // "复唱转好了却没按"，`idle-free[empyreal]` 5.29 里大半来自这里。
+        // 需要敌对目标的动作，在没有可打目标的那几帧不算空转：按不出去，不是选择。逐目标可选中区间不进世界 ledger 的 `ForcedIdleMs`，只能在这里按帧判。
         var requiresHostile = BardActions.Of(action).Target == ActionTargetCompatibility.Hostile;
 
         var frames = input.Samples.Frames;
@@ -260,7 +229,7 @@ internal static class BardKpiIdleCalculator
                 continue;
 
             var sample = samples.ActionSample(index, action);
-            // Do NOT require Ready: 满层 + 世界有效复唱 > 0 就是"这一帧本来可以按"。
+            // 不要求 Ready：满层 + 世界有效复唱 > 0 就是"这一帧本来可以按"。
             if (sample.MaxCharges == 0 || sample.Charges != sample.MaxCharges || sample.RecastMs <= 0f)
                 continue;
             total += BardKpiCalculator.ActiveDt(frames, index) / (double)sample.RecastMs;
@@ -294,9 +263,7 @@ internal static class BardKpiIdleCalculator
                 var forcedBetween = frames[BardKpiCalculator.FrameIndexAt(frames, entry.AtMs)].ForcedIdleMs
                                     - frames[BardKpiCalculator.FrameIndexAt(frames, previousAtMs)].ForcedIdleMs;
 
-                // **场上没有可打目标的时段不算空转**：这段时间九天连箭按不出去，把它算进 gap 会得到
-                // "56 秒没打九天"这种假缺口。世界 ledger 里的 `ForcedIdleMs` 只记时间轴 `segments`
-                // 那两段全局不可选中，逐目标的可选中区间不在里面，所以这里按"这一帧敌对数是不是 0"另算一份并扣掉。
+                // 场上没有可打目标的时段不算空转：这段时间九天连箭按不出去，算进 gap 会得到假缺口；逐目标可选中区间不在 `ForcedIdleMs` 里，按帧敌对数另算一份并扣掉。
                 var noTargetMs = NoTargetBetween(frames, previousAtMs, entry.AtMs);
                 var drift = Math.Max(0L, gap - EmpyrealRecastMs - forcedBetween - noTargetMs);
                 totalDrift += drift;
@@ -334,9 +301,7 @@ internal static class BardKpiIdleCalculator
     private static bool IsBlocked(BardKpiInput input, BardAction action) =>
         (input.BlockedActions & (1UL << (int)action)) != 0;
 
-    // `[fromMs, toMs)` 里"场上没有可打目标"的时长：按帧的敌对数是否为 0 逐段累加 dt。
-    // 逐目标可选中区间不进世界的 `ForcedIdleMs`（它只认时间轴 `segments` 那几段全局不可选中），
-    // 所以两段之间必须另算；敌对数读不到时按"有目标"处理，缺失不当成空场。
+    // `[fromMs, toMs)` 里"场上没有可打目标"的时长：按帧敌对数是否为 0 逐段累加 dt。逐目标可选中区间不进世界的 `ForcedIdleMs`，必须另算；敌对数读不到时按"有目标"处理。
     private static long NoTargetBetween(IReadOnlyList<BardKpiFrame> frames, long fromMs, long toMs)
     {
         if (toMs <= fromMs || frames.Count == 0)
@@ -419,4 +384,3 @@ internal static class BardKpiIdleCalculator
             string.Create(CultureInfo.InvariantCulture, $"casts={castActions} violations={violations}{detail}")));
     }
 }
-

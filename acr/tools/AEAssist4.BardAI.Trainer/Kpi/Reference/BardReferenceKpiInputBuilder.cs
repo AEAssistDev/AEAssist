@@ -1,26 +1,12 @@
-using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 参考侧的唯一合成帧的地方：把 <see cref="BardReferenceKpiFacts"/> 铺成与线上同形的
-/// <see cref="BardKpiInput"/>（帧网格 100 ms、每帧 28 条动作行、同一份 <see cref="BardKpiSamples"/>）。
-///
-/// 三条硬口径：
-///  * 帧网格 <c>0, 100, …, DurationMs</c>：末帧必须落在 <c>DurationMs</c>（即使它不整除 100），
-///   否则积分的右端点会比战斗短一格。
-///  * <see cref="BardKpiFrame.ForcedIdleMs"/> 是累计值：计算器用相邻帧差分，写单帧增量会让
-///   <c>activeDt</c> 全错。
-///  * 动作行逐帧重放：每个动作维护充能层数、一段充能结束时刻与施法游标；每帧先补 <c>AtMs</c> 前
-///   已完成的充能，再消耗 <c>castAt &lt;= AtMs</c> 的施法。GCD 用逐帧的局部复唱、oGCD 用静态表；
-///   这是近似（线上读的是实时充能），写进 <see cref="BardReferenceKpiMasks.ApproximateNotes"/>。
-///
-/// 拿不到的字段一律填中性值并用掩码声明算不了（<see cref="BardReferenceKpiMasks.Unmeasured"/>）：
-/// 这里绝不把"不知道"写成 0 之后让计算器当真。
+/// 参考侧唯一合成帧的地方：把 <see cref="BardReferenceKpiFacts"/> 铺成与线上同形的 <see cref="BardKpiInput"/>（帧网格 100 ms、每帧每动作一行、同一份 <see cref="BardKpiSamples"/>）。
+/// 三条硬口径：末帧必须落在 <c>DurationMs</c>（否则积分右端点短一格）；<see cref="BardKpiFrame.ForcedIdleMs"/> 是累计值（计算器用相邻帧差分）；动作行逐帧重放充能与施法游标（GCD 用逐帧局部复唱、oGCD 用静态表，近似点写进 <see cref="BardReferenceKpiMasks.ApproximateNotes"/>）。
+/// 拿不到的字段一律填中性值并用掩码声明算不了（<see cref="BardReferenceKpiMasks.Unmeasured"/>）：绝不把"不知道"写成 0 让计算器当真。
 /// </summary>
 internal static class BardReferenceKpiInputBuilder
 {
@@ -31,18 +17,13 @@ internal static class BardReferenceKpiInputBuilder
     /// <param name="facts">读取器产出的事实。</param>
     public static BardKpiInput Build(BardReferenceKpiFacts facts) => Build(facts, maskMetrics: true, out _);
 
-    /// <summary>
-    /// 把事实铺成输入，并回报"重放里被丢掉的施法数"（正常应为 0：日志里出现的每一发都必须被消耗）。
-    /// </summary>
+    /// <summary>把事实铺成输入，并回报"重放里被丢掉的施法数"（正常应为 0：日志里每一发都必须被消耗）。</summary>
     /// <param name="facts">读取器产出的事实。</param>
     /// <param name="droppedCasts">施法到达时 0 层、按"确实打了"回补的次数。</param>
     public static BardKpiInput Build(BardReferenceKpiFacts facts, out int droppedCasts) =>
         Build(facts, maskMetrics: true, out droppedCasts);
 
-    /// <summary>
-    /// 合帧。<paramref name="maskMetrics"/> = false 时不装配掩码——只服务控制台的诊断打印
-    /// （`abc-uptime` 被掩码，但那一行仍要显示它算出来的值）。
-    /// </summary>
+    /// <summary>合帧。<paramref name="maskMetrics"/> = false 时不装配掩码——只服务控制台诊断打印（`abc-uptime` 被掩码，但那一行仍要显示算出来的值）。</summary>
     /// <param name="facts">读取器产出的事实。</param>
     /// <param name="maskMetrics">是否装配参考侧掩码。</param>
     /// <param name="droppedCasts">施法到达时 0 层、按"确实打了"回补的次数。</param>
@@ -105,11 +86,7 @@ internal static class BardReferenceKpiInputBuilder
             var caustic = ActiveRemainingMs(facts.Caustic, ref causticCursor, causticActive, atMs, out var causticSnapshot);
             var storm = ActiveRemainingMs(facts.Storm, ref stormCursor, stormActive, atMs, out var stormSnapshot);
 
-            // 中性值清单（拿不到的事实）：歌 / 量谱 / proc / 团辅窗 / 决策面一律填 0 或 false。
-            // 它们的指标要么被掩码，要么本来就未测——中性值不会让计算器"算出一个看起来合理的数"。
-            // 例外是目标数：FFLogs 事件不发布"附近有几个敌对目标"，但除被迫空转之外，
-            // 一个在打输出的诗人手上必然有目标；填 1 与"空转只在 activeDt 上积"是同一口径，
-            // 填 0 会让 `idle-free` 的宿主侧判据（无可打目标不算空转）把参考值也算成 0。
+            // 中性值：歌 / 量谱 / proc / 团辅窗 / 决策面一律 0 或 false（对应指标被掩码或本就未测）。目标数例外填 1：除被迫空转外，在打输出的诗人手上必然有目标，填 0 会让 idle-free 的宿主侧判据把参考值也算成 0。
             frames[frameIndex] = new BardKpiFrame(
                 atMs,
                 BardSong.None,
@@ -166,10 +143,7 @@ internal static class BardReferenceKpiInputBuilder
                 {
                     var castAtMs = times[state.Cursor];
                     state.Cursor++;
-                    // 施法永远要消耗：时间戳抖动几十毫秒就会让"回层"晚于这一发，
-                    // 把它丢掉会让这段一直停在满层、凭空记出整段空转。0 层时按"这一发确实打了"处理：
-                    // 认那一层已经回好、被这一发吃掉（层数保持 0，复唱从这一发起算），并计数——
-                    // 正常应为 0，非 0 就不许静默。
+                    // 施法永远要消耗：抖动几十毫秒就会让回层晚于这一发，丢掉会让这段停在满层、凭空记出空转。0 层时按"确实打了"处理（层数保持 0、复唱从这一发起算）并计数——正常应为 0，非 0 不许静默。
                     if (state.Charges <= 0)
                     {
                         droppedCasts++;
@@ -288,10 +262,8 @@ internal static class BardReferenceKpiInputBuilder
         return 0L;
     }
 
-    // DoT 的剩余与快照倍率：段是逐次施加（多目标可能重叠），取覆盖到最晚的那一条——
-    // 世界的帧行只带"当前目标"的剩余，参考侧没有当前目标，用"任一 boss 身上最晚的终点"代替。
-    // 刷新点因此会看到剩余抬升，计算器那套"抬升 = 刷新"的判据才成立（裁剪不会恒 0）。
-    // 倍率取那一段自己的（跳伤 `multiplier`），不在任何段内时是 1.0。
+    // DoT 的剩余与快照倍率：段是逐次施加（多目标可能重叠），取覆盖到最晚的那一条——世界帧行只带"当前目标"的剩余，参考侧没有当前目标。
+    // 刷新点因此看到剩余抬升，计算器那套"抬升 = 刷新"的判据才成立（裁剪不会恒 0）；倍率取那一段自己的，不在任何段内时是 1.0。
     private static long ActiveRemainingMs(
         IReadOnlyList<BardReferenceKpiDotSpan> spans,
         ref int cursor,
@@ -326,4 +298,3 @@ internal static class BardReferenceKpiInputBuilder
         return remaining;
     }
 }
-

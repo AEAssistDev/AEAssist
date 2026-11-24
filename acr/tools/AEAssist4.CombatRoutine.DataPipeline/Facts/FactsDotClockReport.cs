@@ -44,5 +44,5 @@ public sealed record FactsDotClockCounterexample(
     long StartMs,
     string Reason);
 
-/// <summary>整场被跳过的 parse（已知 rank 18：诗人 actor 在 events 里 0 条 cast）。</summary>
+/// <summary>整场被跳过的 parse（诗人 actor 在 events 里没有 cast）。</summary>
 public sealed record FactsDotClockSkippedParse(string Report, int Fight, string Reason);

@@ -7,19 +7,10 @@ namespace AEAssist4.CombatRoutine.Training.Profiles;
 
 /// <summary>
 /// 技能表的规范哈希：把整张 <see cref="SimulatedActionSpec"/> 表（含前提、施加状态、量谱效果、消耗）
-/// 序列化成固定文本，再取 SHA-256。
-/// <para>
-/// 它解决的是"机制 profile 描述的还是不是这张表"：研究资料里写的复唱/等级/威力如果和代码脱节，
-/// 哈希就先对不上，而不是等到训练读数异常才有人怀疑。动作按 `ActionId` 排序，同一张表换声明顺序
-/// 不改变哈希；数字一律按 invariant 文化格式化、浮点写 IEEE 位模式——否则 `sv-SE` 的负号是 U+2212，
-/// 同一张表会算出两个哈希。
-/// </para>
-/// <para>
-/// 范围只有动作表：`BardGaugeRules` / `BardDamageModifiers` / `BardRateModifiers` /
-/// `BardPotencyScalings` / `BardLinearPotencyScalings` / `BardHitScalings` 与世界的实现
-/// （`Advance` 顺序、快照时机）不在哈希内，由测试与真机 probe 负责。profile 的
-/// `unresolved` 与 `docs/contracts/mechanics.md` 写明了这条边界。
-/// </para>
+/// 序列化成固定文本再取 SHA-256，用来回答"机制 profile 描述的还是不是这张表"——资料与代码脱节时哈希先对不上。
+/// 动作按 `ActionId` 排序（换声明顺序不改变哈希）；数字按 invariant 文化格式化、浮点写 IEEE 位模式
+/// （`sv-SE` 的负号是 U+2212，否则同一张表会算出两个哈希）。范围只有动作表：量谱规则、伤害/速率修正、
+/// 威力与命中分段、世界实现与快照时机都不在哈希内，由测试与真机 probe 负责（见 `docs/contracts/mechanics.md`）。
 /// </summary>
 public static class MechanicsProfileHash
 {
@@ -135,8 +126,7 @@ public static class MechanicsProfileHash
     private static void AppendStatuses(StringBuilder builder, IReadOnlyList<SimulatedAppliedStatus>? statuses)
     {
         // `SimulatedAppliedStatus.Proc`（脚本路由标签）故意不进哈希：它只在声明了 `SimulatedProcScript`
-        // 时改变路由，没有脚本时机制走 `ProcPermille` 的概率采样——profile 描述的是缺省口径。
-        // 改缺省采样率照样会经 `ProcPermille` 进来。
+        // 时改变路由，无脚本时走 `ProcPermille` 概率采样，而改采样率照样会经 `ProcPermille` 进来。
         builder.Append('[');
         if (statuses is not null)
         {

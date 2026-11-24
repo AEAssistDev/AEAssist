@@ -7,11 +7,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// 自主搜索（`search run`）的数据面与守卫。
-//
-// 这里钉的是四件"错了会静默出数"的事：拼错的旋钮名必须报错而不是跳过、越界的值必须报错、
-// 一个点只能改它命名的那个数（读回来再写回去必须还原同一个装配）、
-// 以及"装配里没有这一项"必须记成跳过而不是 0。另外两条是命令行的硬门：封存集与未知开关。
+// 自主搜索（`search run`）的数据面与守卫：拼错的旋钮名 / 越界的值 / 封存集 / 未知开关都必须报错，
+// 一个点只改它命名的那个数，「装配里没有这一项」记成跳过而不是 0。
 public sealed class SearchSpaceTests
 {
     private const string SpaceWithUnknownKnob = """

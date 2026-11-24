@@ -1,8 +1,7 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 基因的种类：只列今天策略真的能吃的四档，外加"今天没有机制能表达"的第五档。
-/// 参数面就是这四档各自对应的装配字段，不发明新机制。
+/// 基因的种类：只列策略真的能吃的四档，外加「今天没有机制能表达」的第五档；参数面就是这四档各自的装配字段。
 /// </summary>
 internal enum GeneCandidateKind : byte
 {

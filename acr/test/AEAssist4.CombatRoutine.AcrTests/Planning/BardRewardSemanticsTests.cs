@@ -5,22 +5,11 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 收益模型的门（<c>docs/contracts/planner-v1.md</c> "收益与标签"）。
-///
-/// <para>
-/// 这一组守的是两个读数看起来完全正常的违规：
-/// </para>
-/// <list type="bullet">
-/// <item><description><c>RewardOfTransition</c> 只算动作自身威力，漏掉被动累积（DoT 跳伤）。
-/// 症状：挂着两条 DoT 与什么都没挂时"补一发"同价，搜索学不到"补 DoT 是投资"。</description></item>
-/// <item><description><c>HorizonScore</c> / <c>EstimateTerminalValue</c> 恒返回 <c>0</c>。
-/// 症状：<b>没有</b>。差值恒等式仍然成立、<c>Score</c> 仍然自洽，
-/// 只是策略会被安静地训练到低估爆发窗的方向。</description></item>
-/// </list>
-/// <para>
-/// 所以这里的判据都是手算的绝对值，不是"两次调用相等"：相等只能证明实现自洽，
-/// 证明不了它算的是对的那个数。
-/// </para>
+/// 收益模型的门（<c>docs/contracts/planner-v1.md</c>「收益与标签」）。守两个读数看起来完全正常的违规：
+/// <c>RewardOfTransition</c> 只算动作自身威力、漏掉被动累积（症状：挂着两条 DoT 与空挂时「补一发」同价）；
+/// <c>HorizonScore</c> / <c>EstimateTerminalValue</c> 恒返回 <c>0</c>（无症状：差值恒等式与 <c>Score</c>
+/// 都仍然自洽，策略只是被安静地训练到低估爆发窗的方向）。
+/// 所以判据都是手算的绝对值，不是「两次调用相等」：相等只能证明实现自洽。
 /// </summary>
 public sealed class BardRewardTests
 {
@@ -32,25 +21,11 @@ public sealed class BardRewardTests
     private const float BaseExpected = 1.02f;
 
     /// <summary>
-    /// 区间内的 DoT 跳数是按全局 3 秒相位数出来的，不是"一跳"。
-    ///
-    /// <para>
-    /// 手算（<c>DotTickMs = 3000</c>，相位 0 ⇒ 跳伤落在 3000/6000/9000… 这些绝对时刻上；
-    /// 快照在 0 毫秒锁定到增伤 ×1.0、期望发动率 ×1.0 ⇒ 每跳 20）：
-    /// </para>
-    /// <list type="bullet">
-    /// <item><description><c>(0, 3000]</c> → 1 跳，落在 3000 ⇒ <c>20</c>；</description></item>
-    /// <item><description><c>(0, 9000]</c> → 3 跳（3000/6000/9000）⇒ <c>3 × 20 = 60</c>。</description></item>
-    /// </list>
-    /// <para>
-    /// 把跳数写成"一跳"（丢掉 <c>/DotTickMs</c>）会得到 20 与 20，两条断言都会红。
-    /// </para>
-    /// <para>
-    /// <b>每跳不再乘团队支援窗系数</b>：窗口与世界侧 <c>DamageMultiplierFor</c> 同口径，
-    /// 只在施加那一刻进快照（见 <see cref="PartySupportIsLockedIntoTheSnapshot"/>）。所以这里三个落点
-    /// （3000 在窗外、6000 与 9000 在 <c>[5 s, 25 s)</c> 内）同价，合计 60；按每跳再乘一遍窗相位
-    /// 会得到 66，那 6 点差额与"爆发窗里挂的 DoT 被算成 1.15×1.15"是同一个错。
-    /// </para>
+    /// 区间内的 DoT 跳数是按全局 3 秒相位数出来的，不是「一跳」。
+    /// 手算（<c>DotTickMs = 3000</c>，相位 0 ⇒ 跳伤落在 3000/6000/9000…，快照锁到 ×1.0 ⇒ 每跳 20）：
+    /// <c>(0, 3000]</c> → 1 跳 20；<c>(0, 9000]</c> → 3 跳 60。丢掉 <c>/DotTickMs</c> 写成「一跳」会得到 20 与 20。
+    /// 每跳不再乘支援窗系数：窗只在施加那一刻进快照（见 <see cref="PartySupportIsLockedIntoTheSnapshot"/>），
+    /// 所以三个落点（3000 在窗外、6000 与 9000 在 <c>[5 s, 25 s)</c> 内）同价合计 60；每跳再乘一遍窗相位会得到 66。
     /// </summary>
     [Fact]
     public void RewardIncludesDotTicksInTheInterval()
@@ -78,17 +53,10 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// DoT 收益读的是施加那一刻锁定的快照，不是"当下的面板"。
-    ///
-    /// <para>
-    /// 手算：锁定倍率 1.25、<c>(0, 3000]</c> 一跳、支援窗外 ⇒ <c>20 × 1.25 = 25</c>。
-    /// 然后把提供这份倍率的那个自身 buff 到期清掉，同一区间的读数必须一字不变——
-    /// 已挂上的 DoT 不会因为之后面板变了而改变每跳伤害。
-    /// </para>
-    /// <para>
-    /// 这条针对的是"倍率读当前面板"的实现：那种实现在 buff 到期后会把 25 变成 20，
-    /// 而两个数各自看起来都合理。把倍率恒读成 1.0 也会在这里红（20 ≠ 25）。
-    /// </para>
+    /// DoT 收益读的是施加那一刻锁定的快照，不是当下的面板。
+    /// 手算：锁定倍率 1.25、<c>(0, 3000]</c> 一跳、支援窗外 ⇒ <c>20 × 1.25 = 25</c>。把提供这份倍率的
+    /// 自身 buff 到期清掉，同一区间的读数必须一字不变；反过来改快照才该变（1.0 ⇒ 20），
+    /// 否则「不变」可能只是「什么都没读」。
     /// </summary>
     [Fact]
     public void DotRewardUsesTheLockedSnapshotNotTheCurrentPanel()
@@ -117,16 +85,9 @@ public sealed class BardRewardTests
 
     /// <summary>
     /// 快照未锁定时收益是 <see cref="float.NaN"/>，不是按 1.0 算出来的数。
-    ///
-    /// <para>
-    /// "没锁"与"锁到 1.0"必须是两个不同的状态：前者是"我不知道它按多少结算"，
-    /// 后者是"我知道它按原样结算"。按 1.0 兜底会让两者同价，于是期望伤害凭空多算或少算，
-    /// 而状态、方案、读数全都看起来正常。
-    /// </para>
-    /// <para>
-    /// 判据取两条：确实是 NaN，且不等于"按 1.0 算出来的那个数"（20）——
-    /// 只断言 NaN 的话，一个在 NaN 与 20 之间摇摆的实现仍可能偶然通过。
-    /// </para>
+    /// 「没锁」与「锁到 1.0」必须是两个状态：前者是「不知道按多少结算」，后者是「按原样结算」，
+    /// 按 1.0 兜底会让两者同价，期望伤害凭空多算或少算。
+    /// 判据取两条：确实是 NaN，且不等于按 1.0 算出来的 20——只断言 NaN 的话，摇摆的实现仍可能偶然通过。
     /// </summary>
     [Fact]
     public void UnlockedSnapshotMakesTheRewardUnknown()
@@ -157,23 +118,12 @@ public sealed class BardRewardTests
 
     /// <summary>
     /// 团队支援窗只进快照，不在每跳上再乘一遍。
-    ///
-    /// <para>
-    /// 这是按「按实际生效价值 × 当前获得的所有 buff 的总增益算」之后
-    /// 对齐世界侧的结果：<c>SimulatedCombatWorld.Damage.cs</c> 的 <c>DamageMultiplierFor</c> 是玩家伤害
-    /// （直伤 <b>与 DoT 快照</b>）唯一的增伤入口，支援窗的 ×1.15 在那里乘一次、
-    /// <c>RuntimeFor</c> 施加那一刻把它锁进 <c>StatusRuntime.SnapshotMultiplier</c>，
-    /// 之后每跳读的是这个快照值——<b>不会再按跳的落点去查窗相位</b>。
-    /// </para>
-    /// <para>
-    /// 两头都乘会出事：<c>PlanStatusBonus.At</c> 锁了窗系数、<c>DotSlotValueOver</c> 又按
-    /// <c>PlayerDamageFactorAt(TickAtMs(tick))</c> 乘一次。支援窗里挂的 DoT 因此被算成
-    /// <c>1.15 × 1.15 = 1.32</c>，而真值只有 1.15。
-    /// </para>
-    /// <para>
-    /// 手算（一跳 20、快照倍率锁在 1.0）：三个区间同价，都等于 <c>跳数 × 20</c>。
-    /// 特别钉住 <c>(4000, 6000]</c>：它的落点在窗内，按那种算法会得到 23。
-    /// </para>
+    /// 世界侧 <c>SimulatedCombatWorld.Damage.cs</c> 的 <c>DamageMultiplierFor</c> 是玩家伤害（直伤与 DoT
+    /// 快照）唯一的增伤入口：×1.15 在那里乘一次，<c>RuntimeFor</c> 施加那一刻锁进
+    /// <c>StatusRuntime.SnapshotMultiplier</c>，之后每跳读这个快照值，不再按落点查窗相位。
+    /// 两头都乘（<c>PlanStatusBonus.At</c> 锁了窗系数、<c>DotSlotValueOver</c> 又乘
+    /// <c>PlayerDamageFactorAt(TickAtMs(tick))</c>）会把窗里挂的 DoT 算成 <c>1.15 × 1.15 = 1.32</c>。
+    /// 手算（一跳 20、快照锁在 1.0）：三个区间同价 = <c>跳数 × 20</c>；特别钉 <c>(4000, 6000]</c>，错算法会给 23。
     /// </summary>
     [Fact]
     public void PartySupportWindowDoesNotMultiplyAgainPerTick()
@@ -204,17 +154,10 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// 支援窗在施加那一刻进快照：同一发 DoT，窗内挂与窗外挂，每跳差 15%。
-    ///
-    /// <para>
-    /// 判的是 <see cref="BardMechanics.PlanStatusBonus.At"/> 的绝对值——它是内核里唯一
-    /// "把状态折算成快照面板数"的地方。世界侧同口径：<c>RuntimeFor</c> 调
-    /// <c>DamageMultiplierFor</c>，那份含 <c>PartySupportMultiplier</c>。
-    /// </para>
-    /// <para>
-    /// 两个判据必须同时成立：窗内是 1150（含 1.15），窗外是 1000（不含）。
-    /// 只断言窗内会把"永远乘 1.15"放过去；只断言窗外会把"从来不乘"放过去。
-    /// </para>
+    /// 支援窗在施加那一刻进快照：同一发 DoT 窗内挂与窗外挂，每跳差 15%。
+    /// 判的是 <see cref="BardMechanics.PlanStatusBonus.At"/> 的绝对值——内核里唯一把状态折算成快照面板数
+    /// 的地方；世界侧同口径（<c>RuntimeFor</c> → <c>DamageMultiplierFor</c>，那份含 <c>PartySupportMultiplier</c>）。
+    /// 两个判据必须同时成立：窗内 1150、窗外 1000——只断言一边会放过「永远乘 1.15」或「从来不乘」。
     /// </summary>
     [Fact]
     public void PartySupportIsLockedIntoTheSnapshot()
@@ -239,22 +182,13 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// 每个目标各自一份快照，跳伤相位是全局的、刷新不重置。
-    ///
-    /// <para>
-    /// 三件事必须同时成立，缺一件都会让读数看起来正常而错：
-    /// </para>
-    /// <list type="number">
-    /// <item><description><b>逐目标独立。</b>两个目标各挂一条 DoT、锁定倍率不同（1.25 与 1.0）时，
-    /// 区间收益必须逐目标相加（25 + 20 = 45），而不是"取第一个目标的倍率乘跳数"（40 或 50）。
-    /// 刷其中一个的快照不许动另一个。</description></item>
-    /// <item><description><b>未知不补 1.0。</b>把第二个目标的快照解锁，整段收益必须变 <see cref="float.NaN"/>——
-    /// 按 1.0 兜底会得到 45，与"两个都可知"逐位相同，而这正是被禁的乐观默认值。</description></item>
-    /// <item><description><b>相位全局。</b>跳伤落在绝对时刻 <c>k × 3000</c> 上，与 DoT 何时挂上无关：
-    /// 在 500 毫秒挂上的 DoT 仍然在 3000 跳第一跳（<c>(0,3000]</c> 读 20），
-    /// 在 1000 毫秒刷新之后 <c>(0,9000]</c> 仍是 3 跳（3000/6000/9000 ⇒ 66），
-    /// 不是"从刷新起算 3 秒"（那样会变成 2 跳、40 出头）。</description></item>
-    /// </list>
+    /// 每个目标各自一份快照，跳伤相位是全局的、刷新不重置。三件事必须同时成立：
+    /// ① 逐目标独立：两个目标各挂一条 DoT、倍率 1.25 与 1.0 时区间收益必须相加（45），
+    /// 不是取第一个目标的倍率（40 或 50）；刷其中一个的快照不许动另一个。
+    /// ② 未知不补 1.0：解锁第二个目标的快照，整段收益必须是 <see cref="float.NaN"/>——按 1.0 兜底会得到 45，
+    /// 与「两个都可知」逐位相同。
+    /// ③ 相位全局：跳伤落在绝对时刻 <c>k × 3000</c>，500 毫秒挂上的 DoT 仍在 3000 跳第一跳；
+    /// 1000 毫秒刷新之后 <c>(0,9000]</c> 仍是 3 跳（60），不是「从刷新起算 3 秒」。
     /// </summary>
     [Fact]
     public void PerTargetSnapshotsAreIndependentAndTheTickPhaseIsGlobal()
@@ -307,11 +241,8 @@ public sealed class BardRewardTests
         // 从刷新起算的相位 (4000, 7000] 只有 2 跳 ⇒ 40，不是 60。
         Assert.NotEqual(40f, BardRewardModel.PassiveValueOver(relocked, 0, 9_000), 3);
 
-        // ④ 锁定了但倍率读不到是第三种状态，与"未锁定"不同、与"锁到 1.0"更不同。
-        //
-        // 这种状态在真机上很常见：施加看得到（所以快照锁定、锁定时刻是真的），
-        // 而面板那一刻读不到（所以倍率是 Unknown）。它必须读成未知——
-        // 按 1.0 兜底会得到 20，与"确认它按原样结算"逐位相同。
+        // ④ 锁定了但倍率读不到是第三种状态：真机上很常见（施加看得到、面板那一刻读不到），
+        //    必须读成未知——按 1.0 兜底会得到 20，与「确认它按原样结算」逐位相同。
         var unreadablePanel = StateWithCausticBite(
             multiplierMilli: PlanDotSnapshot.UnknownMilli, expiresAtMs: 45_000);
         var unreadableSlot = unreadablePanel.Enemies[0].Statuses[0];
@@ -326,17 +257,9 @@ public sealed class BardRewardTests
 
     /// <summary>
     /// 算不出视界分时是 <see cref="float.NaN"/>，不是 <c>0</c>；算得出时确实是 0。
-    ///
-    /// <para>
-    /// 这一条是整组断言的核心。<c>0</c> 的意思是"确实没有未来了"：它只在区间已经走完时成立
-    /// （剩余区间是空的，收益恰好是 0）。其余情形下"剩余部分值多少"取决于还没做的决策，
-    /// 而函数拿到的是一个状态、不是一棵搜索树。
-    /// </para>
-    /// <para>
-    /// 用 0 顶替的后果是安静地把策略训练到低估爆发窗的方向，而
-    /// <c>Score = CumulativeReward + 0 + 0</c> 仍然自洽、差值恒等式仍然成立——
-    /// 所以它没有任何可见症状，只能靠这一条把"未知"与"确实是 0"分开。
-    /// </para>
+    /// <c>0</c> 的意思是「确实没有未来了」：只在区间已经走完时成立，其余情形下剩余部分值多少取决于还
+    /// 没做的决策，而函数拿到的是一个状态、不是一棵搜索树。用 0 顶替会把策略安静地训练到低估爆发窗的方向，
+    /// 而 <c>Score</c> 仍然自洽、差值恒等式仍然成立——没有可见症状，只能靠这一条把「未知」与「确实是 0」分开。
     /// </summary>
     [Fact]
     public void HorizonScoreIsUnknownWhenItCannotBeComputed()
@@ -344,17 +267,9 @@ public sealed class BardRewardTests
         var kernel = new BardPlanningKernel(30_000);
         var state = kernel.CreateStart();
 
-        // 区间没走完 ⇒ 读到的是"已经挂上的被动收益"，不是一个占位的常量。
-        //
-        // 契约说 `HorizonScore` 是"搜索区间剩余部分的收益（区间没走完时非零）"；一律 `NaN`
-        // 会让战斗在视界之前结束时教师交不出任何方案（`combatEnd=5000, h=12000` → `BudgetExhausted`，
-        // `unscored=330485`）。
-        //
-        // 实现只补被动那部分：`PassiveValueOver`（已挂 DoT 在剩余区间跳多少），
-        // 它不取决于还没做的决策。"未来动作能赚多少"仍然不填。
-        //
-        // 判据是"必须等于被动收益"：一个挂上 DoT 的状态在剩余区间里必须读出正值，
-        // 而裸状态的剩余被动收益确实是 0。
+        // 区间没走完 ⇒ 读到的是「已经挂上的被动收益」，不是占位常量：契约要求非零（一律 `NaN` 会让
+        // 视界前结束的战斗交不出方案），实现只补 `PassiveValueOver`（已挂 DoT 在剩余区间跳多少），
+        // 「未来动作能赚多少」仍然不填。判据：挂上 DoT 的状态必须读出正值，裸状态确实是 0。
         var bareScore = kernel.HorizonScore(state, 30_000);
         Assert.Equal(0f, bareScore, 3);
 
@@ -368,9 +283,8 @@ public sealed class BardRewardTests
         var dotApplied = false;
         for (var index = 0; index < count; index++)
         {
-            // 必须挑一个真的挂 DoT 的动作。这里只要求"带敌对目标"，
-            // 于是它可能挑到重斩这类只给资源、不留跳伤的动作，`HorizonScore` 读 0
-            // 与"被动收益没实现"分不开。这里直接按 1201（Stormbite）过滤。
+            // 必须挑一个真的挂 DoT 的动作：只按「带敌对目标」过滤会挑到重斩这类只给资源的动作，
+            // 它 `HorizonScore` 读 0 与「被动收益没实现」分不开。这里按 7407（Stormbite）过滤。
             if (buffer[index].ActionId != 7_407 || buffer[index].Target.Enemy.IsNone)
                 continue;
 
@@ -416,23 +330,11 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// 档位威力必须真的进到奖励里，不是只在内核里有一张表。
-    ///
-    /// <para>
-    /// 这条测试防的是"表对了但没人用"：只验
-    /// <see cref="BardPotencyScalings.PotencyOf"/> 与世界侧一致、不经过奖励模型的检查
-    /// 抓不到这个问题。把 `DirectRewardOf` 里的 `PotencyOf` 换成裸 `spec.Potency`，那一组照样全绿——
-    /// 表是对的、没人用它。这正是"绕过被测层去验证那一层"的陷阱。
-    /// </para>
-    /// <para>
-    /// 手算（区间取 3000，落在支援窗 <c>[5 s, 25 s)</c> 之外，系数 1.0；状态里没有 DoT，被动 0）：
-    /// </para>
-    /// <list type="bullet">
-    /// <item><description>绝峰箭（16496，事实表基础档 140）在灵魂之声 100 时
-    /// <c>140 + 7 × (100 − 20) = 700</c>；没有这个量谱字段时退回 140；
-    /// 灵魂之声为 0（低于基准 20）时也退回 140，不是 <c>140 − 7 × 20 = 0</c>。</description></item>
-    /// <item><description>完美音调（7404，基础档 220）在诗心 3 层时 360、1 层时 100。</description></item>
-    /// </list>
+    /// 档位威力必须真的进到奖励里，不是只在内核里有一张表：只验 <see cref="BardPotencyScalings.PotencyOf"/>
+    /// 与世界侧一致、不经过奖励模型的话，把 `DirectRewardOf` 里的 `PotencyOf` 换成裸 `spec.Potency` 也全绿。
+    /// 手算（区间取 3000，落在支援窗 <c>[5 s, 25 s)</c> 之外，系数 1.0，状态里没有 DoT、被动 0）：
+    /// 绝峰箭（16496，基础档 140）灵魂之声 100 时 <c>140 + 7 × (100 − 20) = 700</c>，字段缺失或为 0
+    /// （低于基准 20）时退回 140，不是 <c>140 − 7 × 20 = 0</c>；完美音调（7404，基础档 220）诗心 3 层 360、1 层 100。
     /// </summary>
     [Fact]
     public void TransitionRewardPricesTheDeclaredPotencyTier()
@@ -458,14 +360,9 @@ public sealed class BardRewardTests
 
     /// <summary>
     /// 自身增伤（猛者强击 / 光明神的最终乐章 / 贤者的叙事谣）必须真的进奖励路径。
+    /// 判的是 `TransitionReward` 上的绝对值：只验表对不对的检查，把 `ProductAt` 从 `DirectRewardOf`
+    /// 里摘掉也全绿。取 3 000 毫秒——支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
     /// </summary>
-    /// <remarks>
-    /// 这条与表侧的对拍互补：只验表对不对的检查，把 `ProductAt` 从
-    /// `DirectRewardOf` 里摘掉时它照样全绿——表是对的、没人用。所以这里判的是
-    /// `TransitionReward` 上的绝对值。
-    ///
-    /// 取 3 000 毫秒：支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
-    /// </remarks>
     [Fact]
     public void TransitionRewardPricesTheDeclaredDamageModifiers()
     {
@@ -501,13 +398,9 @@ public sealed class BardRewardTests
 
     /// <summary>
     /// 发动率增益（战斗之声 141 / 放浪神的小步舞曲 2216 / 军神的赞美歌 2218）必须真的进奖励路径。
+    /// 判的是 `TransitionReward` 上的绝对值（只验表的检查不经过奖励路径）；取 3 000 毫秒，
+    /// 支援窗 <c>[5 s, 25 s)</c> 之外系数恒 1.0，手算的威力可以直接比。
     /// </summary>
-    /// <remarks>
-    /// 这条与表侧的对拍互补：只验表对不对的检查，这里判的是
-    /// `TransitionReward` 上的绝对值，确保增益真的进了奖励路径。
-    ///
-    /// 取 3 000 毫秒：支援窗是 `[5 s, 25 s)`，窗外系数恒 1.0，手算的威力可以直接比。
-    /// </remarks>
     [Fact]
     public void TransitionRewardPricesTheDeclaredRateModifiers()
     {
@@ -539,19 +432,11 @@ public sealed class BardRewardTests
     }
 
     /// <summary>
-    /// 拆账必须与总数逐位相等：<c>Direct + Dot + Party</c> 恒等于
-    /// <see cref="BardRewardModel.TransitionReward"/>。
+    /// 拆账必须与总数逐位相等：<c>Direct + Dot + Party</c> 恒等于 <see cref="BardRewardModel.TransitionReward"/>。
+    /// 这是拆账敢当读数用的唯一依据：重复折进、漏掉一段、<c>Party</c> 剥错乘区都会让它红，而单段偏一点
+    /// 只要总数没偏就还在容忍范围内。覆盖窗外/窗内普通 GCD、带 DoT 的推进、带量谱档位的绝峰箭；
+    /// 窗内那格是重点——<c>Party</c> 只在支援窗里非零，且必须从 <c>Direct</c> 里剥出来，不是额外加一份。
     /// </summary>
-    /// <remarks>
-    /// 这条恒等式是拆账敢当读数用的唯一依据。它会在三种情况下变红：
-    /// 某一段被重复折进另一段、某一段被漏掉、或者 `Party` 的剥法用错了乘区。
-    /// 因此这是唯一必须守住的断言——单看某一段的数值偏了，只要总数没偏就还在容忍范围内；
-    /// 总数偏了，整份拆账就不能用来对账。
-    ///
-    /// 覆盖四种形态：窗外普通 GCD、窗内普通 GCD、带 DoT 的推进、带量谱档位的绝峰箭。
-    /// 窗内那一格是重点：`Party` 只有在支援窗里才非零，而它必须从 `Direct` 里剥出来，
-    /// 不是额外加一份。
-    /// </remarks>
     [Fact]
     public void TransitionRewardSplitAlwaysSumsToTheTotal()
     {
@@ -587,12 +472,10 @@ public sealed class BardRewardTests
 
     /// <summary>
     /// `Party` 只在支援窗内非零，且它是从直伤里剥出来的，不是额外加的一份。
-    /// </summary>
-    /// <remarks>
     /// 判据用绝对量：窗外 `Party == 0`；窗内 `Party == Direct_ref × (1.15 − 1) / 1.15`。
-    /// 这条与 <see cref="TransitionRewardSplitAlwaysSumsToTheTotal"/> 分工不同——那条守总数，
-    /// 这条守"队伍那一段真的被单独拿出来了"，否则拆账就退化成 `Party` 恒 0 的摆设。
-    /// </remarks>
+    /// <see cref="TransitionRewardSplitAlwaysSumsToTheTotal"/> 守总数，这条守「队伍那段真的被单独拿出来了」，
+    /// 否则拆账就退化成 `Party` 恒 0 的摆设。
+    /// </summary>
     [Fact]
     public void TransitionRewardSplitIsolatesThePartyWindow()
     {
@@ -614,17 +497,11 @@ public sealed class BardRewardTests
 
     /// <summary>
     /// 固定状态上的逐项对账：三段各自等于它的独立来源，不是一个总数被拆成三段。
+    /// 与 <see cref="TransitionRewardSplitAlwaysSumsToTheTotal"/> 不同，那条只守「加起来对」（胡乱摊派、
+    /// 总和碰巧相等的实现也能过）。这里逐段钉来源：<c>Dot</c> 逐位等于
+    /// <see cref="BardRewardModel.PassiveValueOver"/>（同一读数的另一个出口）；<c>Direct</c> 等于同一发在
+    /// 支援窗外的价格（队伍那份被剥走后的本体）；<c>Party</c> 等于两者的差，不是独立估算。
     /// </summary>
-    /// <remarks>
-    /// 与 <see cref="TransitionRewardSplitAlwaysSumsToTheTotal"/> 的区别：那条只守"加起来对"，
-    /// 一条把三段的账面胡乱摊派、但总和碰巧相等的实现也能通过它。这里逐段各自钉住来源：
-    /// <list type="bullet">
-    /// <item><description><c>Dot</c> 必须逐位等于 <see cref="BardRewardModel.PassiveValueOver"/>——它是同一个读数的另一个出口。</description></item>
-    /// <item><description><c>Direct</c> 必须等于"同一发动作在支援窗外的价格"，即队伍那一份被剥掉之后剩下的本体。</description></item>
-    /// <item><description><c>Party</c> 必须等于两者的差，而不是一个独立的估算。</description></item>
-    /// </list>
-    /// 这三条一起把"拆账"钉成同账换形，而不是第二个算子。
-    /// </remarks>
     [Fact]
     public void TransitionRewardSplitReconcilesEachSegmentAgainstItsOwnSource()
     {

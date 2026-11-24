@@ -7,18 +7,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 歌的机制模型（WS-B）钉四件事，目标是让"最优歌序"从硬编码变成可算出来的顺序：
-///
-/// <list type="number">
-///   <item><b>持续时间是歌的属性</b>：放浪神/贤者 43 秒、军神 34 秒（120 秒周期），
-///         所以三首歌不是等价的格子。</item>
-///   <item><b>每拍价值的排序</b>：默认（诗心 0 层）放浪神 &gt; 贤者 &gt; 军神；
-///         诗心满层时放浪神的完美音调边际归零，它掉到军神之后，顺序应由模型自己翻转。</item>
-///   <item><b>coda 阶梯</b>：第一格 480、第二格 +100、第三格 +300，合计等于三格返场余音
-///         相对一发填充的净值（1 100 − 220）。</item>
-///   <item><b>FFLogs 的两条形状</b>：默认顺序 放浪神 → 贤者 → 军神；空档后没有正在唱的歌时
-///         回到放浪神重新起头（三个参考集各 20 份 parse 全是这个形状）。</item>
-/// </list>
+/// 歌的机制模型钉四件事：各歌持续时间是属性（放浪神/贤者 43 秒、军神 34 秒，120 秒周期）；
+/// 每拍价值默认 放浪神 &gt; 贤者 &gt; 军神，诗心满层时翻到放浪神最弱；
+/// coda 阶梯 480 / +100 / +300 合计等于 1 100 − 220；FFLogs 的形状是默认 放浪神 → 贤者 → 军神、空档后回到放浪神起头。
 /// </summary>
 public class BardSongModelTests
 {
@@ -85,7 +76,7 @@ public class BardSongModelTests
     public void FullRepertoireMakesMinuetTheWeakestAndThePlanTurnsBalladFirst()
     {
         // 诗心满层时完美音调的边际是 0（只剩灵魂之声那 35 点），放浪神从 108/拍掉到 28/拍；
-        // 模型必须自己翻掉"放浪神永远第一"的隐含假设，否则满层期间还先唱它就是白丢。
+        // 模型必须自己翻掉"放浪神永远第一"的假设。
         var state = Idle(repertoire: 3);
         var minuet = BardSongValue.PerTick(BardSongModel.WanderersMinuet, in state);
         var ballad = BardSongValue.PerTick(BardSongModel.MagesBallad, in state);
@@ -117,7 +108,7 @@ public class BardSongModelTests
     [Fact]
     public void TheDefaultCycleIsMinuetBalladPaeon()
     {
-        // FFLogs 三个参考集各 20 份 parse：首曲 20/20 放浪神，三连次序全部 放浪神 → 贤者 → 军神。
+        // FFLogs 三个参考集各 20 份 parse：首曲全是放浪神，三连次序全是 放浪神 → 贤者 → 军神。
         Assert.Equal(
             [BardSongModel.WanderersMinuet, BardSongModel.MagesBallad, BardSongModel.ArmysPaeon],
             BardSongModel.PlanCycle(Idle()));
@@ -126,7 +117,7 @@ public class BardSongModelTests
     [Fact]
     public void AfterAGapWithNoSongWeRestartOnMinuet()
     {
-        // m2s 的一段 53 秒不可选中之后，参考侧也是回到放浪神重新起头（rank2 军神 331.9 → 放浪神 396.7）。
+        // 53 秒不可选中之后，参考侧也是回到放浪神重新起头。
         Assert.Equal(BardSongModel.WanderersMinuet, BardSongModel.NextSong(Idle()));
     }
 
@@ -141,8 +132,7 @@ public class BardSongModelTests
     [Fact]
     public void TicksInsideThePartyWindowAreWorthMore()
     {
-        // 第一条持续时间 0–43 秒，第 2–8 拍（6–24 秒）落在 [5,25) 的增伤窗里；
-        // 同样 14 拍挪到窗外（43 秒起）就不该有这份加成。
+        // 第 2–8 拍（6–24 秒）落在 [5,25) 的增伤窗里；同样 14 拍挪到窗外（43 秒起）就没有这份加成。
         var state = Idle();
         var inside = BardSongModel.TenureValue(BardSongModel.WanderersMinuet, 0, 43_000, in state);
         var outside = BardSongModel.TenureValue(BardSongModel.WanderersMinuet, 43_000, 43_000, in state);

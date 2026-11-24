@@ -4,28 +4,22 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 一条**带状态键**的决策记录。<see cref="RecordingPolicy"/> 只记候选域与选中项，
-/// 记不下"当时的状态键"——<see cref="PlannerState"/> 是 <c>in</c> 参数、只在策略内部可见，
+/// 一条带状态键的决策记录。<see cref="PlannerState"/> 是 <c>in</c> 参数、只在策略内部可见，
 /// 所以键必须在策略内部当场算完再记。
 /// </summary>
 internal sealed class ApexKeyRecord
 {
-    /// <summary>车道。</summary>
     public PlanActionKind Lane { get; init; }
 
     /// <summary>车道内调用序号（不是施放号）。</summary>
     public int LaneIndex { get; init; }
 
-    /// <summary>决策时刻。</summary>
     public long NowMs { get; init; }
 
-    /// <summary>完整状态键。</summary>
     public string Key { get; init; } = "";
 
-    /// <summary>粗状态键。</summary>
     public string CoarseKey { get; init; } = "";
 
-    /// <summary>候选域。</summary>
     public GreedyCandidate[] Candidates { get; init; } = [];
 
     /// <summary>内层策略选中的下标（-1 = 没选）。</summary>
@@ -34,7 +28,6 @@ internal sealed class ApexKeyRecord
     /// <summary>投影说在爆发窗内。</summary>
     public bool InBurstWindow { get; init; }
 
-    /// <summary>投影说爆发窗已知。</summary>
     public bool BurstWindowKnown { get; init; }
 
     /// <summary>域里是否有绝峰箭/爆裂箭。</summary>
@@ -44,10 +37,7 @@ internal sealed class ApexKeyRecord
     public GreedyCandidate? Selected => SelectedIndex >= 0 && SelectedIndex < Candidates.Length ? Candidates[SelectedIndex] : null;
 }
 
-/// <summary>
-/// 只读装饰器：透传内层选择，同时把每次决策的**状态键**记下来。**不改变任何行为**
-/// （与 <see cref="RecordingPolicy"/> 同一条纪律：只观察）。
-/// </summary>
+/// <summary>只读装饰器：透传内层选择，同时把每次决策的状态键记下来；不改变任何行为（与 <see cref="RecordingPolicy"/> 同一条纪律）。</summary>
 internal sealed class ApexKeyRecorder : IPolicyProvider
 {
     private readonly IPolicyProvider _inner;
@@ -63,7 +53,6 @@ internal sealed class ApexKeyRecorder : IPolicyProvider
         _records = new List<ApexKeyRecord>(capacity);
     }
 
-    /// <summary>按发生顺序记录的全部决策。</summary>
     public IReadOnlyList<ApexKeyRecord> Records => _records;
 
     /// <inheritdoc />
@@ -111,12 +100,8 @@ internal sealed class ApexKeyRecorder : IPolicyProvider
 }
 
 /// <summary>
-/// 把 GCD 车道的逐帧记录折成**施放段**：相邻记录的间隔 ≥ <see cref="CastGapMs"/> 就换下一段。
-///
-/// <para>
-/// 段尾那次调用才是生效的那一次（宿主在冷却期间反复问同一个决定，直到某一次真的交出去），
-/// 所以段的**状态键与候选域取段尾记录**，而段的起始时刻取**段首记录**——三槽穷举从那里开始钉。
-/// </para>
+/// 把 GCD 车道的逐帧记录折成施放段：相邻记录的间隔 ≥ <see cref="CastGapMs"/> 就换下一段。
+/// 段尾那次调用才是生效的那一次，所以状态键与候选域取段尾记录，段的起始时刻取段首记录（三槽穷举从那里开始钉）。
 /// </summary>
 internal sealed class ApexCastSegment
 {
@@ -126,34 +111,28 @@ internal sealed class ApexCastSegment
     /// <summary>段序号（从 0 开始，即"施放号"）。</summary>
     public int Index { get; init; }
 
-    /// <summary>段首记录的决策时刻（三槽穷举的起点）。</summary>
+    /// <summary>段首的决策时刻（三槽穷举的起点）。</summary>
     public long FirstAtMs { get; init; }
 
-    /// <summary>段尾记录的决策时刻（生效的那一次）。</summary>
+    /// <summary>段尾的决策时刻（生效的那一次）。</summary>
     public long LastAtMs { get; init; }
 
-    /// <summary>段尾的状态键。</summary>
     public string Key { get; init; } = "";
 
-    /// <summary>段尾的粗状态键。</summary>
     public string CoarseKey { get; init; } = "";
 
-    /// <summary>段尾的候选域。</summary>
     public GreedyCandidate[] Candidates { get; init; } = [];
 
-    /// <summary>段尾内层选中的下标。</summary>
     public int SelectedIndex { get; init; }
 
-    /// <summary>段尾域里是否有绝峰箭/爆裂箭。</summary>
     public bool TouchesApexOrBlast { get; init; }
 
-    /// <summary>段尾投影说在爆发窗内（分类要用；与 <see cref="ApexKeyRecord.InBurstWindow"/> 同一来源）。</summary>
+    /// <summary>段尾投影说在爆发窗内（分类要用）。</summary>
     public bool InBurstWindow { get; init; }
 
     /// <summary>选中的候选；没选时为 null。</summary>
     public GreedyCandidate? Selected => SelectedIndex >= 0 && SelectedIndex < Candidates.Length ? Candidates[SelectedIndex] : null;
 
-    /// <summary>把 GCD 车道记录折成施放段。</summary>
     internal static IReadOnlyList<ApexCastSegment> Fold(IReadOnlyList<ApexKeyRecord> records)
     {
         var segments = new List<ApexCastSegment>();

@@ -20,12 +20,8 @@ public sealed class BardResolverTests
 
     /// <summary>
     /// GCD 转好、目标可打时，新 resolver 会交出一发 GCD，并且它是目录里的合法动作。
-    ///
-    /// <para>
     /// 只断言"Execute"太弱：一个永远返回第一发填充 GCD 的实现也能过。这里同时钉住
-    /// ①判据来自 L1（候选数 > 0）、②动作在 <see cref="BardActions"/> 目录里、
-    /// ③交出的 intent 带的是那条动作自己的目录键。
-    /// </para>
+    /// ①判据来自 L1（候选数 &gt; 0）、②动作在 <see cref="BardActions"/> 目录里、③ intent 带的是那条动作自己的目录键。
     /// </summary>
     [Fact]
     public void TheResolverHandsOutACatalogActionWhenTheGcdIsReady()
@@ -62,11 +58,8 @@ public sealed class BardResolverTests
 
     /// <summary>
     /// 死亡帧一律不出手，而且不许把上一帧的选择当成这一帧的（`HasGcd` 必须清掉）。
-    ///
-    /// <para>
-    /// 死亡时 GCD 复唱照常走，玩家却按不了键；调用方读 <see cref="BardResolver.HasGcd"/>
-    /// 决定要不要用 `LastGcd`，所以这个标志必须每帧重置。
-    /// </para>
+    /// 死亡时 GCD 复唱照常走，玩家却按不了键；调用方读 <see cref="BardResolver.HasGcd"/> 决定要不要用 `LastGcd`，
+    /// 所以这个标志必须每帧重置。
     /// </summary>
     [Fact]
     public void ADeadPlayerNeverActs()
@@ -108,11 +101,8 @@ public sealed class BardResolverTests
 
     /// <summary>
     /// 一格 GCD 刚好转好的帧：GCD 剩余 0、动画锁 0、两个织入槽都在。
-    ///
-    /// <para>
-    /// `GcdQueueOpenMs` 必须非 null：投影层用它判断"织入容量到底报没报"，留 null 会让
-    /// 所有 oGCD 以"容量未知"被挡（那样测到的是缺值语义，不是决策）。
-    /// </para>
+    /// `GcdQueueOpenMs` 必须非 null：投影层用它判断"织入容量到底报没报"，留 null 会让所有 oGCD
+    /// 以"容量未知"被挡（那样测到的是缺值语义，不是决策）。
     /// </summary>
     private static ICombatFrame GcdReadyFrame(bool attackableTarget = true, bool dead = false, long nowMs = 3_000)
     {
@@ -168,4 +158,3 @@ public sealed class BardResolverTests
         return captured;
     }
 }
-

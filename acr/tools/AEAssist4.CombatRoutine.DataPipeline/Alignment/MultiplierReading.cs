@@ -1,7 +1,7 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Alignment;
 
 /// <summary>
-/// 倍率读数：诗人造成的每次伤害事件（直伤与 DoT 分开）的 `multiplier` 字段，按身上同一时刻的增益集合分层。
+/// 倍率读数：诗人造成的每次伤害事件（直伤与 DoT 分开）的 `multiplier` 字段，按同一时刻身上的增益集合分层。
 /// 因子读数 = 其余增益相同的层内，因子开启组中位 ÷ 关闭组中位；层间按样本权重取加权中位。
 /// 分层控制项：战斗连祷、义结金兰、强化药、其余歌与 buff（位序见 `Flags`）。
 /// </summary>
@@ -23,7 +23,6 @@ public static class MultiplierReading
 
     private readonly record struct Sample(bool Dot, int Mask, double Multiplier);
 
-    /// <summary>对 `parses` 求三个因子的分层探针。</summary>
     public static IReadOnlyList<MultiplierProbe> Probe(IReadOnlyList<AlignmentParse> parses)
     {
         ArgumentNullException.ThrowIfNull(parses);
@@ -56,7 +55,6 @@ public static class MultiplierReading
         ];
     }
 
-    /// <summary>把探针转成事实读数。</summary>
     public static IReadOnlyList<FactReading> ToReadings(IReadOnlyList<MultiplierProbe> probes)
     {
         ArgumentNullException.ThrowIfNull(probes);

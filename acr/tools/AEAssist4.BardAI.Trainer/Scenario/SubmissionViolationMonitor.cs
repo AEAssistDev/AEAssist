@@ -9,7 +9,6 @@ internal sealed class SubmissionViolationMonitor
     private readonly SimulatedCombatWorld _world;
     private int _seenRequests;
 
-    /// <summary>构造：world 为被采样世界。</summary>
     public SubmissionViolationMonitor(SimulatedCombatWorld world) =>
         _world = world ?? throw new ArgumentNullException(nameof(world));
 

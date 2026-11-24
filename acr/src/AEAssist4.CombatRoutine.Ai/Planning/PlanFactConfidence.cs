@@ -1,16 +1,9 @@
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 状态字段的**置信度**：四档有序，<see cref="Unknown"/> 是**一等值**而不是 0。
-///
-/// <para>
-/// 契约要求"满时长冒充未知"是禁止的（<c>docs/contracts/planner-v1.md</c> "状态"）。所以读一个未知的量
-/// 必须走 <see cref="Unknown"/> 这一档，配一个未知的数值哨兵，而不是给一个"看起来很合理"的默认值。
-/// </para>
-/// <para>
-/// 排序：<see cref="Unknown"/> &lt; <see cref="Estimated"/> &lt; <see cref="Measured"/> &lt; <see cref="Exact"/>。
-/// "取更可信的那个"因此可以写成 <c>Math.Max((byte)a, (byte)b)</c> 再转回来。
-/// </para>
+/// 状态字段的置信度：四档有序，<see cref="Unknown"/> 是一等值而不是 0。
+/// 契约禁止"满时长冒充未知"，读一个未知的量必须走这一档配一个数值哨兵，而不是给一个看着合理的默认值。
+/// 有序（Unknown &lt; Estimated &lt; Measured &lt; Exact），所以"取更可信的那个"就是取字节较大者。
 /// </summary>
 public enum PlanFactConfidence : byte
 {

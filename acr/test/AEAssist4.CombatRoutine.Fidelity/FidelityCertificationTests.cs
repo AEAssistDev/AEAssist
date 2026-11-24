@@ -1,11 +1,10 @@
-﻿using AEAssist4.BardAI.Trainer;
+using AEAssist4.BardAI.Trainer;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 认证门自身的判据：四态怎么推、UNTESTED 为什么不是通过、分母为 0 为什么不许补 0。
-/// 这一组不碰世界，只钉规则——规则错了，后面所有真读数都会错得看不出来。
+/// 认证门自身的判据：四态怎么推、UNTESTED 为什么不是通过、分母为 0 为什么不许补 0。这一组不碰世界，规则错了后面的真读数会错得看不出来。
 /// </summary>
 public sealed class FidelityCertificationTests
 {
@@ -25,8 +24,7 @@ public sealed class FidelityCertificationTests
     [Fact]
     public void TheTargetIsInclusiveSoHittingItExactlyIsNotAFailure()
     {
-        // 99/100 恰好等于 99 %：判据是"达到"，不是"超过"。浮点比较必须留容差，
-        // 否则 0.9899999999999999 < 0.99 会把达标读成不达标。
+        // 99/100 恰好等于 99 %：判据是"达到"而不是"超过"，浮点比较必须留容差（0.9899999999999999 < 0.99 会把达标读成不达标）。
         var exact = FidelityCertification.Judge("cast-recall", 990, 1000, FidelityCertification.CastTarget, "n/a");
         Assert.Equal(FidelityCertification.Status.Pass, exact.Status);
     }
@@ -38,8 +36,7 @@ public sealed class FidelityCertificationTests
             "buff-battle-voice", 3, 0, FidelityCertification.BuffTarget, "no anchored Battle Voice interval in the log");
 
         Assert.Equal(FidelityCertification.Status.Untested, item.Status);
-        // 关键：Measured 是 null 而不是 0。写 0 会让人读成"一个都没对上"，
-        // 而真相是"根本没有可比对象"。
+        // 关键：Measured 是 null 而不是 0——写 0 会读成"一个都没对上"，真相是"根本没有可比对象"。
         Assert.Null(item.Measured);
         Assert.Equal(0, item.Denominator);
         Assert.Contains("no anchored Battle Voice", item.Detail, StringComparison.Ordinal);

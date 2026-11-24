@@ -3,14 +3,8 @@ using AEAssist.ACR.BardAI.Bard;
 
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>
-/// 一条动作在决策面上的静态条目：机制侧 id、事实规格、车道、群体标记、目标形状。
-///
-/// <para>
-/// 全是**事实**，没有一个是策略判断：id 与规格来自事实表，车道与群体标记来自目录标签，
-/// 目标形状来自事实表的声明（<c>BardActionTable.RequiresHostileTarget</c>）。
-/// </para>
-/// </summary>
+/// <summary>一条动作在决策面上的静态条目：机制侧 id、事实规格、车道、群体标记、目标形状。</summary>
+/// <para>全是事实，没有策略判断：id 与规格来自事实表，车道与群体标记来自目录标签，目标形状来自事实表的声明（<c>BardActionTable.RequiresHostileTarget</c>）。</para>
 public readonly struct BardCatalogEntry
 {
     /// <summary>构造条目。</summary>

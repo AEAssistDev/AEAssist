@@ -6,16 +6,11 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <summary>
 /// 真机日志入口：`WORLD use` 行的解析、窗口推导与 <see cref="WindowInventoryWindows"/> 是否同一份口径、
 /// 以及 <c>analyze inventory --from-log</c> 装配出来的读数。
-///
-/// <para>
-/// <b>不依赖仓库外文件</b>：所有日志都用手写行内嵌在测试里。真机日志会随版本增列、旧日志会缺列，
-/// 拿它们当固定输入等于把产物格式钉进测试；这里要钉的是"解析只认键名"和"缺列就是未知"这两条口径。
-/// </para>
-/// <para>
-/// <b>窗口一律与 <see cref="WindowInventoryWindows.Derive"/> 逐位比对</b>：日志跑道不许自己再算一遍窗，
-/// 否则同一份日志在三个 <c>probe=</c> 下会读成三套窗。时长也从 <see cref="WindowInventoryWindows.DurationOf"/>
-/// 取，不在这里抄毫秒数——事实表改了，这组断言应该跟着动。
-/// </para>
+/// 不依赖仓库外文件：日志都用手写行内嵌。真机日志会随版本增列、旧日志会缺列，拿它们当固定输入等于把产物
+/// 格式钉进测试；这里要钉的是「解析只认键名」与「缺列就是未知」两条口径。
+/// 窗口一律与 <see cref="WindowInventoryWindows.Derive"/> 逐位比对、时长从
+/// <see cref="WindowInventoryWindows.DurationOf"/> 取：日志跑道不许自己再算一遍窗，否则同一份日志在三个
+/// <c>probe=</c> 下会读成三套窗。
 /// </summary>
 public class InventoryFromLogTests
 {
@@ -56,7 +51,7 @@ public class InventoryFromLogTests
     [Fact]
     public void Parse_MissingChgBefore_IsUnknownNotZero()
     {
-        // 2026-11-24 之前产出的日志就是这个形状：chg 有值，chgBefore 整列不存在。
+        // 旧版探针产出的日志就是这个形状：chg 有值，chgBefore 整列不存在。
         var log = WorldUseLog.Parse(Use(3_700, HeartbreakShot, "heartbreak-shot", charges: "2/3"));
 
         var record = Assert.Single(log.Records);
@@ -210,7 +205,7 @@ public class InventoryFromLogTests
         Assert.Null(row.CarriedOver);
         Assert.Equal(1, row.UsedInside);
 
-        // 摘要必须点明这一列是 2026-11-24 之后才有的，否则读者会把 unknown 当成"这局池子空着"。
+        // 摘要必须点明这一列是探针后来才加的，否则读者会把 unknown 当成「这局池子空着」。
         Assert.Contains(
             report.Summary,
             line => line.Contains("chgBefore", StringComparison.Ordinal)
@@ -221,7 +216,7 @@ public class InventoryFromLogTests
     public void Probe_WithChgBefore_UsesItAsTheChargeCountBeforeTheCast()
     {
         // `chg=2/3` 是提交后读到的层数（打完剩 2），`chgBefore=3` 才是这一发打出前池里的层数。
-        // 账本的 c 要后者，所以这里必须是 3——如果哪天真机退回按 chg 记，这一条立刻红。
+        // 账本的 c 要后者，所以这里必须是 3。
         var text = string.Join(
             '\n',
             Use(1_000, RagingStrikes, "raging-strikes", charges: "-"),
@@ -290,9 +285,8 @@ public class InventoryFromLogTests
     [Fact]
     public void Probe_PerCastOutside_JudgesTheChargeCountFromChgBefore()
     {
-        // 窗头在 30 s；这一发在 10 s 打出，c = 1、距窗头 20000 ms。
-        // 判据 (cap 3 − c 1) × 15000 = 30000 >= 20000，所以这一发扣得住——旧输出把整行当不可判，
-        // 这笔已经躺在日志里的账就丢了。
+        // 窗头在 30 s；这一发在 10 s 打出，c = 1、距窗头 20000 ms。判据 (cap 3 − c 1) × 15000 = 30000 >=
+        // 20000，所以这一发扣得住（把整行当不可判会丢掉这笔已经在日志里的账）。
         var text = string.Join(
             '\n',
             Use(10_000, HeartbreakShot, "heartbreak-shot", charges: "0/3", chargesBefore: "1"),
@@ -402,8 +396,8 @@ public class InventoryFromLogTests
         Assert.Contains("cannot tell", gap.Why, StringComparison.Ordinal);
     }
 
-    // 日志跑道的窗必须与 WindowInventoryWindows 对同一组 (时刻, 动作 id) 推出来的一模一样。
-    // 这条断言的意义是：探针不许自己再算一遍窗，也不许只喂 ok=0 的行或别的动作。
+    // 日志跑道的窗必须与 WindowInventoryWindows 对同一组 (时刻, 动作 id) 推出来的一模一样：探针不许自己
+    // 再算一遍窗，也不许只喂 ok=0 的行或别的动作。
     private static void AssertSameWindowsAsSharedDerivation(WorldUseLogDocument log, WindowInventoryLedger ledger)
     {
         List<(long AtMs, uint GameId)> casts = [];

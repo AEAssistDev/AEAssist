@@ -4,28 +4,21 @@ using System.Text;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// PFSP（prioritized fictitious self-play）采样：从联赛里挑"最打不过的"几个成员当本轮对手。
+/// PFSP（prioritized fictitious self-play）采样：从联赛里挑「最打不过的」几个成员当本轮对手。
 ///
-/// <para>
-/// 权重 `w_i ∝ (1 - winRate_i)^2`——候选对某个成员赢得越多，这个成员越不值得再打；
-/// 反过来，还没赢过的成员会被反复端上来。没有战绩时按均匀权重，等价于随机抽。
-/// </para>
-/// <para>
-/// 随机源由 `tag + round` 派生（FNV-1a），**不读时钟**：同一批次重跑两次抽到同一组对手，
-/// 否则"这一代涨了"就无法区分是策略变了还是对手换了。
-/// </para>
+/// 权重 `w_i ∝ (1 - winRate_i)^2`：候选对某个成员赢得越多，这个成员越不值得再打；还没赢过的成员会被反复端上来。
+/// 没有战绩时按均匀权重，等价于随机抽。随机源由 `tag + round` 派生（FNV-1a），不读时钟：
+/// 同一批次重跑两次抽到同一组对手，否则「这一代涨了」就无法区分是策略变了还是对手换了。
 /// </summary>
 internal static class PfspSampler
 {
-    /// <summary>没有历史时的胜率先验（既不是必胜也不是必败）。</summary>
+    /// <summary>还没有对阵记录时的胜率先验（既不是必胜也不是必败）。</summary>
     public const double UnknownWinRate = 0.5d;
 
     /// <summary>权重指数；2 = 强烈偏向没赢过的成员。</summary>
     public const double PriorityExponent = 2d;
 
     /// <summary>由批次标签与轮次派生一个稳定种子。</summary>
-    /// <param name="tag">批次标签。</param>
-    /// <param name="round">轮次（从 1 起）。</param>
     public static int SeedFor(string tag, int round)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tag);
@@ -42,9 +35,7 @@ internal static class PfspSampler
         return (int)(hash & 0x7FFFFFFFu);
     }
 
-    /// <summary>按 PFSP 权重归一化后的概率（与 <paramref name="members"/> 同序）。</summary>
-    /// <param name="members">联赛成员。</param>
-    /// <param name="winRates">指纹 → 候选对它的胜率；缺项按 <see cref="UnknownWinRate"/>。</param>
+    /// <summary>按 PFSP 权重归一化后的概率（与 <paramref name="members"/> 同序）；胜率缺项按 <see cref="UnknownWinRate"/>。</summary>
     public static double[] Weights(
         IReadOnlyList<LeagueSnapshot> members,
         IReadOnlyDictionary<string, double> winRates)
@@ -79,10 +70,6 @@ internal static class PfspSampler
     }
 
     /// <summary>无放回抽 <paramref name="count"/> 个对手；成员不足时返回全部（按指纹排序）。</summary>
-    /// <param name="members">联赛成员。</param>
-    /// <param name="winRates">指纹 → 胜率。</param>
-    /// <param name="count">本轮要几个对手。</param>
-    /// <param name="random">抽样源（调用方用 <see cref="SeedFor"/> 派生）。</param>
     public static IReadOnlyList<LeagueSnapshot> Pick(
         IReadOnlyList<LeagueSnapshot> members,
         IReadOnlyDictionary<string, double> winRates,

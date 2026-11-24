@@ -10,10 +10,8 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 诗人技能效果数据的声明内容。
-//
-// 与另两组的分工：那两组验机制（世界照着声明怎么改），这一组验内容（表里到底声明了什么）。
-// 内容错了要在声明这一层红，而不是等推演出一个怪读数才红——所以半数组用表驱动断言直接查表，
-// 另半数跑一遍世界，钉"声明真的接通了施加链路"。
+// 与另两组的分工：那两组验机制（世界照着声明怎么改），这一组验内容（表里到底声明了什么）——内容错了要在
+// 声明这一层红，而不是等推演出一个怪读数才红，所以半数组表驱动直接查表、另半数跑一遍世界钉施加链路。
 public class SimulatedBardEffectDataTests
 {
     // ── 表驱动：声明本身 ─────────────────────────────────────────────
@@ -21,12 +19,10 @@ public class SimulatedBardEffectDataTests
     // ── 跑一遍世界：声明真的接通了链路 ───────────────────────────────
 
     // 自身 buff 一律提交给玩家自己（`ForObjectId(PlayerObjectId)`）：世界把状态挂到解析出来的那个目标身上，
-    // 提交给 7 的话 HawksEye 会挂在训练假人上，而 ACR 的 `HasOwnedStatus` 读的是"挂在自己身上、施加者也是自己"
-    // ——链路上没错，是这条测试得照真实意图提交。目标 DoT 那几条反之（见下一条用例）。
-    // 鹰眼的低等级来源是重射（官方词条：20% 概率），不是直线射击——直线射击只消费它。
-    // 按真概率采样（`ProcPermille = 200`），不走"每第 5 次"的确定性节拍：
-    // 这条用例只钉住"20% 这个数是 200‰ 且真的参与采样"，命中图案的统计门在
-    // `SimulatedCombatWorldTests.HawksEyeProcIsSampledNotScheduledOnEveryThirdUse` 里。
+    // 提交给 7 的话 HawksEye 会挂在训练假人上，而 ACR 的 `HasOwnedStatus` 读的是「挂在自己身上、施加者也是
+    // 自己」。目标 DoT 那几条反之（见下一条用例）。鹰眼的低等级来源是重射（20% 概率），不是直线射击——直线
+    // 射击只消费它。这里按真概率采样（`ProcPermille = 200`）而非「每第 5 次」，只钉住「20% 是 200‰ 且真的
+    // 参与采样」，命中图案的统计门在 `SimulatedCombatWorldTests.HawksEyeProcIsSampledNotScheduledOnEveryThirdUse`。
     [Fact]
     public void HeavyShotSamplesHawksEyeAtTwentyPercent()
     {
@@ -39,10 +35,8 @@ public class SimulatedBardEffectDataTests
         var status = applied.Single(entry => entry.StatusId == 3861);
         Assert.Equal(200, status.ProcPermille);
 
-        // 连打 20 发：20 × 0.2 = 4，±3 是 ±1.7σ。既防"永远不给"，也防"每次必给"。
-        //
-        // 数的是"施加/刷新"事件而不是"当前挂着"：鹰眼持续 30 秒，挂上之后后面每一发都在
-        // 同一个窗口里，"当前挂着"会把一次命中数成十几次。
+        // 连打 20 发：20 × 0.2 = 4，±3 是 ±1.7σ，既防「永远不给」也防「每次必给」。数的是「施加/刷新」事件而
+        // 不是「当前挂着」：鹰眼持续 30 秒，挂上之后后面每一发都在同一窗口里，「当前挂着」会把一次命中数成十几次。
         world.EnableStatusTimeline();
         for (var use = 0; use < 20; use++)
         {
@@ -63,8 +57,8 @@ public class SimulatedBardEffectDataTests
         Assert.InRange(grants, 1, 7);
     }
 
-    // 等级替换边：真机探针的 `resolvedId` 是 7409（70 级起 straight-shot 解析成 refulgent-arrow）。
-    // 这条同时钉住"低级形态必须还在表里"——70 以下解析要停在 98。
+    // 等级替换边：真机探针的 `resolvedId` 是 7409（70 级起 straight-shot 解析成 refulgent-arrow）。同时钉住
+    // 「低级形态必须还在表里」——70 以下解析要停在 98。
     [Fact]
     public void StraightShotResolvesToRefulgentArrowAtSeventy()
     {
@@ -95,14 +89,11 @@ public class SimulatedBardEffectDataTests
         Assert.True(OwnsStatus(world, PlayerObjectId, 125));
     }
 
-    // 同一条动作、两种量谱：灵魂之声够就授予 Blast Arrow Ready，不够就不授予——而动作本身照打
-    //（它自己的可用性前提是 ≥ 20，那是另一回事）。
-    //
-    // 这条同时钉住施加顺序：Apex Arrow 自己会把灵魂之声打掉（`AddSoulVoice(-100)`），而那条状态的条件是
-    // "灵魂之声 ≥ 80"。量谱效果必须先于状态施加，否则条件读到的永远是打完之后的 0，永远不成立。
-    //
-    // 提交给玩家自己（`PlayerObjectId`）：状态挂到解析出来的那个目标身上，而这是自身 buff。
-    // 世界对"解析出来是自己"这一支不判射程（自己无所谓远近），所以这里不必铺训练假人。
+    // 同一条动作、两种量谱：灵魂之声够就授予 Blast Arrow Ready，不够就不授予——而动作本身照打（它自己的
+    // 可用性前提是 ≥ 20，那是另一回事）。同时钉住施加顺序：Apex Arrow 自己会把灵魂之声打掉
+    // （`AddSoulVoice(-100)`），而那条状态的条件是「灵魂之声 ≥ 80」；量谱效果必须先于状态施加，否则条件读到的
+    // 永远是打完之后的 0。提交给玩家自己（`PlayerObjectId`）：这是自身 buff，世界对「解析出来是自己」那一支
+    // 不判射程，所以不必铺训练假人。
     [Fact]
     public void ApexArrowGrantsBlastArrowReadyOnlyAtHighSoulVoice()
     {
@@ -137,9 +128,8 @@ public class SimulatedBardEffectDataTests
         Assert.Equal(55, afterProc.SoulVoice);               // 50 + 5
     }
 
-    // 贤者的叙事谣下诗心不累积层数：真机整段 `rep=0`，客户端说明里它的诗心效果是
-    // "碎心箭/死亡箭雨的复唱时间缩短 7.5 秒"（即时生效），不是 Pitch Perfect 的档数。
-    // 灵魂之声不受影响：贤者歌的判定同样算"获得诗心"（+5）。
+    // 贤者的叙事谣下诗心不累积层数：真机整段 `rep=0`，它的诗心效果是「碎心箭/死亡箭雨的复唱时间缩短 7.5 秒」
+    // （即时生效），不是 Pitch Perfect 的档数。灵魂之声不受影响：贤者歌的判定同样算「获得诗心」（+5）。
     [Fact]
     public void MagesBalladDoesNotAccumulateRepertoireFromWeaponSkills()
     {

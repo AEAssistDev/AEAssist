@@ -6,17 +6,8 @@ namespace AEAssist4.BardAI.Trainer.Genome;
 
 /// <summary>
 /// 基因组：六项策略数据一维一条地摊平，分成「可搜索 / 未接线」两份清单。
-///
-/// <para>
-/// <see cref="Default"/> 的每个可搜索维都从 <see cref="PolicyAssembly.Default"/> 里读回来
-/// （<see cref="SearchPoint.TryRead"/>），所以「基因组的今天」不可能与生产装配对不上——生产值改了，
-/// 这里跟着改，不需要第二份手抄常量。
-/// </para>
-/// <para>
-/// 这是一张**训练器侧的数据面**：基因不参与生产决策，只用来描述「哪些排班项取值可以被搜、被搜的那一项
-/// 到底写到哪里」。搜索器只认 <see cref="SearchableDimensions"/>；<see cref="PendingDimensions"/> 只进报告，
-/// 理由写在各自的 <see cref="StrategyGeneDimension.Pending"/> 上。
-/// </para>
+/// <see cref="Default"/> 的可搜索维取值从 <see cref="PolicyAssembly.Default"/> 读回，生产值改了这里跟着改。
+/// 这是训练器侧的数据面，不参与生产决策；搜索器只认 <see cref="SearchableDimensions"/>。
 /// </summary>
 internal sealed class StrategyGenome
 {
@@ -25,10 +16,9 @@ internal sealed class StrategyGenome
     private static readonly long[] WeaveLeadValues = [700, 800, 900, 1000];
     private static readonly long[] SkipGraceValues = [3000, 4000, 5000, 6000];
     private static readonly long[] ApexRemainingValues = [8000, 12000, 16000, 20000];
-    // 织入格：一个 GCD 只有两格（BardResolver.MaxWeavesPerCycle = 2），所以只有 0/1 两个档。
-    // 声明成**整数区间维**（与窗头偏移同形）：区间 [0,1] 让 CMA-ES 能采样它；
-    // 离散穷举则靠 space 文件把它写成显式取值表（`acr/config/search-space-burst-head.json` 的 weave-slot-*）。
     private static readonly long[] ApexCooldownValues = [8000, 10000, 12000, 16000];
+    // 织入格：一个 GCD 只有两格（BardResolver.MaxWeavesPerCycle = 2），声明成整数区间 [0,1] 让 CMA-ES 能采样；
+    // 离散穷举靠 space 文件把它写成显式取值表（`acr/config/search-space-burst-head.json` 的 weave-slot-*）。
 
     private StrategyGenome(IReadOnlyList<StrategyGene> genes)
     {
@@ -59,11 +49,7 @@ internal sealed class StrategyGenome
 
     /// <summary>
     /// 维度账目：声明 / 可搜 / 未接线 / 离散与整数区间各几维 / 离散组合总数 / 联合空间大小。
-    ///
-    /// <para>
-    /// <c>discretePoints</c> 只乘有显式取值表的维；整数区间维（爆发窗头偏移，[0,3]）按每维 4 档再乘进
-    /// <c>searchablePoints</c>。两个数都给出来，是为了没人把 32000 当成「搜索空间只有 3 万多点」。
-    /// </para>
+    /// <c>discretePoints</c> 只乘有显式取值表的维；整数区间维按每维档数再乘进 <c>searchablePoints</c>，两个数不要混用。
     /// </summary>
     public StrategyGenomeCounts Counts()
     {
@@ -157,15 +143,14 @@ internal sealed class StrategyGenome
                 StrategyGeneDimension.ForKnob(SearchKnob.BurstHeadOffsetBattleVoice, Current(assembly, SearchKnob.BurstHeadOffsetBattleVoice), values: null),
                 StrategyGeneDimension.ForKnob(SearchKnob.BurstHeadOffsetRadiantFinale, Current(assembly, SearchKnob.BurstHeadOffsetRadiantFinale), values: null),
                 StrategyGeneDimension.ForKnob(SearchKnob.BurstHeadOffsetBarrage, Current(assembly, SearchKnob.BurstHeadOffsetBarrage), values: null),
-                // 织入格：同一 GCD 里的第 0 / 第 1 格。默认全 0 = 今天的行为；用户先验「猛者放第二格」
-                // 由搜索自己判，不写死在排班表里。声明成整数区间（与偏移同形）所以 CMA-ES 也能搜它。
+                // 织入格：同一 GCD 里的第 0 / 第 1 格，默认全 0 = 今天的行为；声明成整数区间所以 CMA-ES 也能搜它。
                 StrategyGeneDimension.ForKnob(SearchKnob.WeaveSlotRaging, Current(assembly, SearchKnob.WeaveSlotRaging), values: null),
                 StrategyGeneDimension.ForKnob(SearchKnob.WeaveSlotBattleVoice, Current(assembly, SearchKnob.WeaveSlotBattleVoice), values: null),
                 StrategyGeneDimension.ForKnob(SearchKnob.WeaveSlotRadiantFinale, Current(assembly, SearchKnob.WeaveSlotRadiantFinale), values: null),
                 StrategyGeneDimension.ForKnob(SearchKnob.WeaveSlotBarrage, Current(assembly, SearchKnob.WeaveSlotBarrage), values: null),
                 StrategyGeneDimension.ForKnob(SearchKnob.ApexRagingRemainingMs, Current(assembly, SearchKnob.ApexRagingRemainingMs), ApexRemainingValues),
                 StrategyGeneDimension.ForKnob(SearchKnob.ApexRagingCooldownMs, Current(assembly, SearchKnob.ApexRagingCooldownMs), ApexCooldownValues),
-                // 排班项搁置时长：爆发轴那条"这一件等不到窗口就搁置多久"的容差，跟本族一起走。
+                // 排班项搁置时长：爆发轴「等不到窗口就搁置多久」的容差。
                 StrategyGeneDimension.ForKnob(SearchKnob.BurstStepSkipGraceMs, Current(assembly, SearchKnob.BurstStepSkipGraceMs), SkipGraceValues),
                 StrategyGeneDimension.ForPending(
                     "burst-axis.permutation",

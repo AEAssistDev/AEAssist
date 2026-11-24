@@ -10,21 +10,10 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <summary>
 /// 一次配对评估的读数：同一批 parse 上，候选装配相对基准装配的逐副本 Δ 及其摘要。
 ///
-/// <para>
-/// 它刻意与 <see cref="PairedScenarioCommand"/> 的 `paired-v1` 报告**共用同一条执行路径**
-/// （<see cref="PairedScenarioCommand.RunOne"/>），而不是自己再写一遍重放：搜索里的每一次接受
-/// 都要能用 `eval scenario --paired` 原样复现，否则"搜出来的收益"只是一次私有口径的数字。
-/// </para>
+/// 它刻意与 <see cref="PairedScenarioCommand"/> 的 `paired-v1` 报告共用同一条执行路径
+/// （<see cref="PairedScenarioCommand.RunOne"/>），而不是自己再写一遍重放：搜索里的每一次接受都要能
+/// 用 `eval scenario --paired` 原样复现，否则「搜出来的收益」只是一次私有口径的数字。
 /// </summary>
-/// <param name="Set">集名。</param>
-/// <param name="Copies">参与配对的实际副本数。</param>
-/// <param name="RatioDelta">逐副本 ΔRatio 的摘要（中位、符号检验）。</param>
-/// <param name="PotencyDelta">逐副本 ΔPolicyPotency 的摘要。</param>
-/// <param name="DamageDelta">逐副本 ΔPolicyDamageDealt 的摘要（世界结算伤害，含队伍窗乘区）。</param>
-/// <param name="DecisionChanges">两侧决策哈希不同的副本数（0 = 这一项没改变任何决策）。</param>
-/// <param name="Replicas">逐副本明细（按 rank 升序），ledger 与终端表都读它。</param>
-/// <param name="ChallengerPrinciples">候选侧六条原则读数在整批副本上的和（G3 的比较面）。</param>
-/// <param name="OpponentPrinciples">对手侧六条原则读数的和。</param>
 internal sealed record SearchEval(
     string Set,
     int Copies,
@@ -58,12 +47,7 @@ internal sealed record SearchEval(
     }
 }
 
-/// <summary>一个副本的配对差（候选减对手）。</summary>
-/// <param name="Rank">副本 rank。</param>
-/// <param name="DeltaRatio">ΔR。</param>
-/// <param name="DeltaPotency">Δ威力。</param>
-/// <param name="DeltaDamage">Δ结算伤害。</param>
-/// <param name="SameDecision">两侧决策哈希是否逐位相同。</param>
+/// <summary>一个副本的配对差（候选减对手）：ΔR、Δ威力、Δ结算伤害，以及两侧决策哈希是否逐位相同。</summary>
 internal sealed record ReplicaDelta(
     int Rank,
     double DeltaRatio,
@@ -72,35 +56,21 @@ internal sealed record ReplicaDelta(
     bool SameDecision);
 
 /// <summary>
-/// 配对评估器：把"两个装配在同一批副本上各跑一遍"收成一个函数，供搜索循环反复调用。
+/// 配对评估器：把「两个装配在同一批副本上各跑一遍」收成一个函数，供搜索循环反复调用。
 ///
-/// <para>
-/// 三条守卫：<br/>
-/// ① 每一轮都**重新加载** parse——<c>ScenarioLandscape.Bind</c> 会就地回填落点，
-///    跨轮复用同一个对象等于让后一轮跑在前一轮改过的形状上；<br/>
-/// ② 同一 parse 的两侧必须给出**逐位相同**的参考侧威力，否则分母被换过，这一轮作废；<br/>
-/// ③ 集与尺子走 `--landscape` 的同一套解析（<see cref="LandscapeSource.Resolve"/>），
-///    不做"搜索用一个尺子、验收用另一个"。
-/// </para>
+/// 三条守卫：每一轮都重新加载 parse（<c>ScenarioLandscape.Bind</c> 会就地回填落点，跨轮复用同一个对象
+/// 等于让后一轮跑在前一轮改过的形状上）；同一 parse 的两侧必须给出逐位相同的参考侧威力（否则分母被换过，
+/// 这一轮作废）；集与尺子走 `--landscape` 的同一套解析（<see cref="LandscapeSource.Resolve"/>），
+/// 不做「搜索用一个尺子、验收用另一个」。
 /// </summary>
 internal static class PairedEvaluator
 {
     /// <summary>在同一批副本上分别跑两侧，返回逐副本 Δ。</summary>
-    /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
-    /// <param name="set">集名。</param>
-    /// <param name="copies">每集取前几个副本。</param>
-    /// <param name="landscape">`--landscape` 的值（auto / 具体轴文件）。</param>
-    /// <param name="baseline">基准装配。</param>
-    /// <param name="candidate">候选装配。</param>
-    /// <param name="profile">基线侧的约束档。</param>
-    /// <param name="threads">并行度（副本之间）。</param>
-    /// <param name="windowMs">窗口；null = 整场。</param>
-    /// <param name="stepMs">步长；null = 生产口径。</param>
     /// <param name="axisFile">把两侧都钉在一条指定的轴上（求应对轴的第二段用）；null = 按 `set` 走 `--landscape`。</param>
-    /// <param name="offset">从第几个副本开始取（升序）；给"同一份轴拆成 fit / select 两半"用。</param>
+    /// <param name="offset">从第几个副本开始取（升序）；给「同一份轴拆成 fit / select 两半」用。</param>
     /// <param name="candidateProfile">
-    /// 候选侧的约束档；null = 与 <paramref name="profile"/> 相同（自对弈的既有调用一律走这条：
-    /// 两侧同档，Δ 只来自装配）。非 null 时只有候选侧重放换档，基线侧仍是生产档。
+    /// 候选侧的约束档；null = 与 <paramref name="profile"/> 相同（自对弈的既有调用一律走这条：两侧同档，
+    /// Δ 只来自装配）。非 null 时只有候选侧重放换档，基线侧仍是生产档。
     /// </param>
     public static SearchEval Evaluate(
         string dataRoot,
@@ -142,18 +112,6 @@ internal static class PairedEvaluator
     /// 只重放指定 rank 的副本（critic hard set 用：一个 hard 点只关心它自己所在的那一场）。
     /// 缺任何一个 rank 都直接失败——静默少跑等于把 hard 点从门里悄悄移走。
     /// </summary>
-    /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
-    /// <param name="set">集名。</param>
-    /// <param name="ranks">要重放的副本 rank 集合。</param>
-    /// <param name="landscape">`--landscape` 的值。</param>
-    /// <param name="baseline">基准装配。</param>
-    /// <param name="candidate">候选装配。</param>
-    /// <param name="profile">基线侧的约束档。</param>
-    /// <param name="threads">并行度。</param>
-    /// <param name="windowMs">窗口；null = 整场。</param>
-    /// <param name="stepMs">步长；null = 生产口径。</param>
-    /// <param name="axisFile">钉死的轴文件；null = 按 `set` 走 `--landscape`。</param>
-    /// <param name="candidateProfile">候选侧的约束档；null = 与 <paramref name="profile"/> 相同。</param>
     public static SearchEval EvaluateRanks(
         string dataRoot,
         string set,

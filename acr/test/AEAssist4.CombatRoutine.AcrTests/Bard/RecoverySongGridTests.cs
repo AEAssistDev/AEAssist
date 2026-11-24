@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Bard;
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Bard;

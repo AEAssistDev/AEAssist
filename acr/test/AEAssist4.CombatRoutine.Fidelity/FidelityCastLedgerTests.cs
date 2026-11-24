@@ -4,8 +4,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 行级 cast 对账表。这些用例钉的不是"表能写出来"，而是它能被信任：
-/// 守恒必须逐位相等、证据必须挂在它自己那一行上、同一份输入必须得到同一份字节。
+/// 行级 cast 对账表：守恒逐位相等、证据挂在自己那一行、同一输入得到同一份字节。
 /// </summary>
 public sealed class FidelityCastLedgerTests
 {
@@ -13,7 +12,6 @@ public sealed class FidelityCastLedgerTests
     private static readonly uint Burst = JobIds.Current.Actions.Burst;
     private static readonly uint Foe = JobIds.Current.Actions.FoeRequiem;
     private static readonly long Boss = JobIds.Current.Actor("castLedger", "boss");
-    private static readonly long Self = JobIds.Current.Actor("castLedger", "self");
     private static readonly long Add = JobIds.Current.Actor("castLedger", "add");
 
     private static List<FidelityCastLedgerRow> Build(
@@ -31,8 +29,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void TheLedgerBalancesOnBothSidesAtEveryOutcome()
     {
-        // 一发配上、一发日志独有、一发世界独有。三条边必须各自落在自己的种类里，
-        // 且 1 + 1 = 2 与 1 + 1 = 2 两边都成立。
+        // 一发配上、一发日志独有、一发世界独有：三条边各自落在自己的种类里，两侧各 1+1。
         var log = new[]
         {
             new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: true, Boss, 1_000),
@@ -63,8 +60,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AMatchedRowCarriesBothSidesEvidenceOnItsOwnLine()
     {
-        // 证据必须挂在它自己那一行：包号/源行号来自日志，请求与排队来自世界。
-        // 一旦错位，表还是"守恒"的，但每一行的因果都是错的——这比没有证据更糟。
+        // 证据必须挂在它自己那一行：包号/源行号来自日志，请求与排队来自世界；错位时表仍守恒，但每行因果都错。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: true, Boss, 1_000) };
         // 世界事件的时刻是 cast 边（推出去那一刻），不是生效时刻；这一发排了 80 ms 队才落地。
         var world = new[] { new FidelityStrictMatcher.StrictWorldEvent(Boulder, IsGcd: true, Boss, 1_000) };
@@ -92,8 +88,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AnExcludedRowKeepsItsReasonAndStaysOutOfTheDenominator()
     {
-        // 排除项必须自带原因。写成"排除但不说为什么"，与把它算进分母一样会让人误判。
-        // 排除项不进 `log`（进分母的是 `log`，排除项单独一档），但它的行必须还在表里。
+        // 排除项必须自带原因；它不进 `log`（分母）但与其它行同在表里。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: true, Boss, 1_000) };
         var excluded = new[]
         {
@@ -116,8 +111,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void TheRowsAreOrderedByEventTimeAndTheOrderIsStable()
     {
-        // 三条边交错：世界多出来的那条按世界接受时刻插入，其余按日志时刻。
-        // 排序不稳定的话，同一份输入两跑会得到不同字节，diff 就没法读。
+        // 三条边交错：世界多出来的那条按世界接受时刻插入，其余按日志时刻；排序不稳定 diff 就没法读。
         var log = new[]
         {
             new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: true, Boss, 1_000),
@@ -151,8 +145,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void EvidenceListsThatDoNotLineUpAreRejectedInsteadOfShifted()
     {
-        // 证据少一行是读取端出了问题，不是"这一条没有证据"。悄悄补 null 会让整张表
-        // 从这一行起全部错位，而守恒自检看不出来（行数还是对的）。
+        // 证据少一行是读取端出了问题。悄悄补 null 会让整张表从这一行起全部错位，而守恒自检看不出来。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: true, Boss, 1_000) };
         var match = FidelityStrictMatcher.Match(log, []);
 
@@ -164,8 +157,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AMissingOriginalCastLeavesTheEvidenceEmptyInsteadOfBorrowingAnotherOne()
     {
-        // 参考序列的一行在原始事件里找不到同 (动作, 时刻) 的那条时，证据留空——
-        // 不能拿"最近的一条同动作施法"顶替，否则包号指向的是别的事件。
+        // 参考序列的一行在原始事件里找不到同 (动作, 时刻) 时证据留空，不能拿「最近的一条同动作施法」顶替。
         var log = new[]
         {
             new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: true, Boss, 1_000),
@@ -184,8 +176,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AWorldRejectionIsReportedAsACauseAndNotAsAbsence()
     {
-        // 未匹配原因要能区分这一条：世界投递过并被拒，与"世界压根没投递"
-        // 在 cast 计数上完全一样，修法相反；两行必须能分开读。
+        // 世界投递过并被拒 vs 压根没投递：cast 计数一样，修法相反，两行必须能分开读。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Burst, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {
@@ -205,8 +196,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AbsenceOfAnySubmissionIsReportedAsAReplayGap()
     {
-        // 反过来：世界根本没投递过要写作重放缺口，不能含混成"世界拒绝了"——
-        // 那会把一个还没接上的重放排程说成世界的判据问题。
+        // 反过来：世界根本没投递过要写成重放缺口，不能含混成「世界拒绝了」。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Burst, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {
@@ -227,8 +217,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AnActionSubmittedToAnotherTargetIsReportedAsARoutingMismatchAndNotAsAbsence()
     {
-        // 同动作、同毫秒、投到了别的目标格：这是路由问题（不能把两个 boss 合并），
-        // 与"重放没排进队列"是两回事——前者要改落点，后者要改排程。
+        // 同动作、同毫秒、投到别的目标格：路由问题（要改落点），与「重放没排进队列」（要改排程）是两回事。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Burst, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {
@@ -249,9 +238,8 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AnActionTheReplaySkippedBeforeTheWorldIsReportedAsATableGap()
     {
-        // 事实表里有、动作目录里没有：重放在 `!TryResolveAction` 那一支就 `continue` 了，
-        // 世界一次都没被问过。`skipped` 的 attempt 目标恒 0，所以判据必须在目标过滤之前，
-        // 否则这条缺口会被写成"重放没排进队列"，而它其实是动作表没接上。
+        // 事实表里有、动作目录里没有：重放直接 `continue`，世界一次没被问过。
+        // `skipped` 的 attempt 目标恒 0，所以判据必须在目标过滤之前，否则会被误写成「重放没排进队列」。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Burst, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {
@@ -271,9 +259,9 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void ARequeuedRejectionOutsideTheWindowStillExplainsTheOriginalRequest()
     {
-        // 重排队的那一次拒绝由这次请求推着世界往前走才发生：`SubmittedAtMs - QueuedMs` 就是日志时刻。
-        // 它天然落在 100 ms 窗口之外（重排队最长 500 ms），若按窗口筛就会被误报成
-        // "重放没排进队列"。实测来源：m2s `Y2HNPQgvhaxtfTjZ` 162 469 ms 的 7404 被拒两次。
+        // 重排队的那次拒绝由这次请求推着世界前进才发生，`SubmittedAtMs - QueuedMs` 即日志时刻。
+        // 它天然落在窗口外（重排队最长 500 ms），按窗口筛会误报成「重放没排进队列」。
+        // 来源：m2s `Y2HNPQgvhaxtfTjZ` 162469 ms 的 7404 被拒两次。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Burst, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {
@@ -300,9 +288,8 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AnExecutionOutsideTheWindowIsReportedAsTimingAndNotAsAbsence()
     {
-        // 世界打过这一发、只是在 100 ms 之外。匹配器按窗口判它没配上，但把原因写成
-        // "did not schedule it" 是错的：一个只是晚了的重放与一个压根没投递的重放要分开修。
-        // 实测 m2s 的 530 条未匹配日志里有 431 条属于这一类（360 条只在 101–200 ms 外）。
+        // 世界打过这一发、只在 100 ms 外：匹配器判它没配上，但原因不能写成「did not schedule it」。
+        // 晚了的重放与压根没投递的重放要分开修；m2s 的 530 条未匹配日志里 431 条属此类。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {
@@ -339,11 +326,8 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AnExecutionQueuedPastTheWindowStillCountsAsTheSameCast()
     {
-        // 排队等待是落地延迟，不是"打晚了"。日志 5 000 ms 按下、世界差 150 ms 冷却，
-        // 于是排队到 5 150 ms 才生效——它仍然是同一发，配对落在 cast 边。
-        //
-        // 这条口径：cast 边确认合法并锁定快照，延迟落地效果用因果队列。
-        // 拿生效时刻去比窗口，会把每一次排队都算成漏打一发、外加多发一发。
+        // 排队等待是落地延迟，不是打晚了：日志 5 000 按下、世界差 150 ms 冷却 → 5 150 生效，仍是同一发。
+        // cast 边确认合法并锁快照、效果走因果队列；拿生效时刻比窗口会把每次排队算成漏一发又多一发。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {
@@ -375,8 +359,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void AWorldExecutionWhoseCastEdgeIsOutsideTheWindowIsStillReportedAsLate()
     {
-        // 队排不下（超过 QueueWindowMs）时世界直接拒，不排队。那种情况下确实"没打"，不是"晚到"。
-        // 反过来，如果 cast 边本来就晚（世界推时钟推多了），仍要如实记成迟到——上一条不是万能免罪符。
+        // 队排不下（超 QueueWindowMs）时世界直接拒，那种情况是真「没打」。cast 边本身晚仍要如实记迟到。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: false, Boss, 5_000) };
         // cast 边（5 300 − 100 = 5 200）本身就晚了 200 ms，排队只占其中 100。
         var attempts = new[]
@@ -399,8 +382,7 @@ public sealed class FidelityCastLedgerTests
     [Fact]
     public void ALogEventTheReplayNeverSubmittedKeepsEveryWorldMomentAtZero()
     {
-        // 反过来：世界压根没投递时，这三个字段必须留 0，不能被"最近的一条别的执行"填上——
-        // 否则"没打"会被读成"打晚了"。6 条 never-submitted 行依赖这一点。
+        // 世界压根没投递时三个字段必须留 0，不能被「最近的一条别的执行」填上，否则「没打」会读成「打晚了」。
         var log = new[] { new FidelityStrictMatcher.StrictLogEvent(Boulder, IsGcd: false, Boss, 5_000) };
         var attempts = new[]
         {

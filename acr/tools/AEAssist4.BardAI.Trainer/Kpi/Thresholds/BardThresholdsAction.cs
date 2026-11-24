@@ -1,10 +1,8 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一个副本 × 一个指标 × 一个动作的相对门槛行（`fights[].perAction[]`）。
-/// 与指标行同一套 `r` / `min` / `max` / CI 口径；`judge` 由父指标的粒度决定，且
-/// <see cref="BardThresholdsJudge.IncomparableActions"/> 里的动作即使有读数也降成 `none`
-/// （共用复唱组 + 诗心加速让两侧不是同一个量），原因写在 <see cref="Reason"/>。
+/// 一个副本 × 一个指标 × 一个动作的相对门槛行（`fights[].perAction[]`）。与指标行同一套 `r` / `min` / `max` / CI 口径。
+/// `judge` 由父指标粒度决定，且 <see cref="BardThresholdsJudge.IncomparableActions"/> 里的动作即使有读数也降成 `none`（共用复唱组 + 诗心加速让两侧不是同一个量），原因写在 <see cref="Reason"/>。
 /// </summary>
 internal sealed class BardThresholdsAction
 {
@@ -17,10 +15,7 @@ internal sealed class BardThresholdsAction
     /// <summary>方向（与父指标同一套）。</summary>
     public string Direction { get; init; } = string.Empty;
 
-    /// <summary>
-    /// 单位取该动作行自己的单位，不一定等于父指标：`first-use-offset` 指标行是 `count`（违规次数），
-    /// 逐动作行是 `ms`（首发偏移毫秒）。其余指标两者一致。
-    /// </summary>
+    /// <summary>单位取该动作行自己的，不一定等于父指标：`first-use-offset` 指标行是 `count`（违规次数）、逐动作行是 `ms`（首发偏移毫秒）；其余指标两者一致。</summary>
     public string Unit { get; init; } = string.Empty;
 
     /// <summary>`per-action` / `none`。</summary>

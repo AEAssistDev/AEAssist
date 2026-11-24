@@ -1,10 +1,8 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 仓库内路径的两件事：相对路径按 ACR 仓根解析、打印时只给仓库内相对路径
-/// （不把绝对路径写进产物 / 日志）。命令层共用这一份，别再各写一份 `Resolve` / `Display`。
-/// 解析规则（宿主仓根写法 `acr/…`、产物树 `artifacts/…` 的去向）全在
-/// <see cref="RepositoryRoot"/>，这里只做转发。
+/// 命令层的路径口径：相对路径按 ACR 仓根解析，打印只给仓库内相对路径（不把绝对路径写进产物）。
+/// 解析规则全在 <see cref="RepositoryRoot"/>，这里只做转发。
 /// </summary>
 internal static class RepositoryPath
 {

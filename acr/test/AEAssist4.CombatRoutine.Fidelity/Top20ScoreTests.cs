@@ -7,9 +7,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 计分尺子：手算小样本、恰好相等样本、重复 seed 不增加有效 n、参考均值容差在同一份
-/// 重采样样本上重算、0.98 / 1.00 边界与多重校正。全部走临时目录里的合成清单与结果，
-/// 不读真实 artifacts、不碰缓存、不联网。
+/// 计分尺子：手算小样本、恰好相等样本、重复 seed 不增加有效 n、参考均值容差在同一份重采样
+/// 上重算、0.98 / 1.00 边界与多重校正。全部走临时目录里的合成清单，不读真实 artifacts。
 /// </summary>
 public sealed class Top20ScoreTests
 {
@@ -59,8 +58,7 @@ public sealed class Top20ScoreTests
             .Row("p2", "r1", "lindwurm", 100d, Repeated(120d, 32))
             .Run();
 
-        // 同一个 report 的两份 parse：seed 从 1 加到 32，点估计与聚类数都不变——
-        // 多 seed 是同一环境的 Monte Carlo 重复，不是新样本。
+        // 同一个 report 的两份 parse：seed 从 1 加到 32，点估计与聚类数都不变——多 seed 是同一环境的重复。
         Assert.Equal(oneSeed.Damage.Point, manySeeds.Damage.Point, 12);
         Assert.Equal(1, manySeeds.Damage.Clusters);
         Assert.Equal(1, oneSeed.Damage.Clusters);
@@ -326,9 +324,8 @@ public sealed class Top20ScoreTests
     }
 
     /// <summary>
-    /// `--party-weight` 是判据的一部分，必须进 `settingsHash`。契约写着"本命令不允许中途换
-    /// `--party-weight` 而不换 `settingsHash`"——回执里没有这个字段时，权重 0 与 1 会得到同一个哈希，
-    /// 那句话就落空了。
+    /// `--party-weight` 是判据的一部分，必须进 `settingsHash`：回执里没有这个字段时，
+    /// 权重 0 与 1 会得到同一个哈希，"不允许中途换权重而不换哈希"就落空了。
     /// </summary>
     [Fact]
     public void ThePartyWeightIsPartOfTheSettingsHash()
@@ -354,9 +351,8 @@ public sealed class Top20ScoreTests
     }
 
     /// <summary>
-    /// 合法的 `dPartyDelta: 0` 与"根本没写这个字段"是两件事：前者代表团辅贡献确实是 0、配对可比，
-    /// 后者代表没测、加权下不可比。用一个 `0d` 填平缺席，就会把真缺失当成合法 0 放进来，
-    /// 同时把合法 0 当成缺失踢出去——两个方向都反了。
+    /// 合法的 `dPartyDelta: 0` 与"根本没写这个字段"是两件事：前者团辅贡献确实为 0、配对可比，
+    /// 后者没测、加权下不可比。用 `0d` 填平缺席会两个方向都反。
     /// </summary>
     [Fact]
     public void ALegitimateZeroPartyDeltaIsNotTheSameAsAMissingOne()
@@ -382,8 +378,8 @@ public sealed class Top20ScoreTests
     }
 
     /// <summary>
-    /// AI 侧同一分界：多 seed 里只要有一个缺 `dPartyDelta`，这一对就不能加权——
-    /// 一半 seed 按 0 算、一半按实测算，平均出来的数没有含义。缺的是参考侧还是 AI 侧都要排除。
+    /// AI 侧同一分界：多 seed 里只要有一个缺 `dPartyDelta`，这一对就不能加权；
+    /// 缺的是参考侧还是 AI 侧都要排除。
     /// </summary>
     [Fact]
     public void AnAiSeedWithoutPartyDeltaExcludesThePairUnderANonZeroWeight()
@@ -490,7 +486,6 @@ public sealed class Top20ScoreTests
             }
             catch (IOException)
             {
-                // 临时目录清不掉不影响断言。
             }
         }
 
@@ -507,8 +502,8 @@ public sealed class Top20ScoreTests
         }
 
         /// <summary>
-        /// 带团辅项的一对样本。两侧的 `dPartyDelta` 各自可空：`null` = 那一侧根本没写这个字段，
-        /// `0` = 写了且确实是 0。`--party-weight≠0` 时前者排除、后者可比——两条新用例钉的就是这个分界。
+        /// 带团辅项的一对样本：`null` = 那一侧没写这个字段，`0` = 写了且确实是 0；
+        /// `--party-weight≠0` 时前者排除、后者可比。
         /// </summary>
         public Fixture PartyRow(
             string parseId,

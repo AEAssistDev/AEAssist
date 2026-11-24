@@ -3,19 +3,14 @@ using System.Globalization;
 namespace AEAssist4.CombatRoutine.Ai.Planning;
 
 /// <summary>
-/// 固定团队模板（<c>docs/contracts/planner-v1.md</c> "固定团队模板"）：把"队友能给我什么"
-/// 冻结成**输入数据**，而不是每次现场估。
+/// 固定团队模板：把"队友能给我什么"冻结成输入数据，而不是每次现场估。
 ///
 /// <para>
-/// 契约冻结的基线值：**120 秒循环**；**玩家伤害 ×1.15 落在 <c>[5 s, 25 s)</c>**；
-/// **团队 DPS = <see cref="DpsRatio"/> × <see cref="ReferencePlayerDps"/>**。
-/// 这三条是<b>基线</b>不是"当前战斗的事实"：实际战斗可以不同，
-/// 但差异必须来自带版本与哈希的输入，不能来自一个偷偷改了的常量。
-/// </para>
-/// <para>
-/// <see cref="Hash"/> 是**内容哈希**，不是调用方随口给的标签：<see cref="Create"/> 按内容算出来，
-/// <see cref="ValidateHash"/> 复核。模板内容变了哈希自然变，于是"用旧模板算出来的样本"
-/// 不会伪装成用新模板算的。
+/// 契约冻结的基线值：120 秒循环；玩家伤害 ×1.15 落在 <c>[5 s, 25 s)</c>；
+/// 团队 DPS = <see cref="DpsRatio"/> × <see cref="ReferencePlayerDps"/>。这三条是基线而不是"当前战斗的事实"：
+/// 实际战斗可以不同，但差异必须来自带版本与哈希的输入，不能来自一个偷偷改了的常量。
+/// <see cref="Hash"/> 是内容哈希：<see cref="Create"/> 按内容算出来，<see cref="ValidateHash"/> 复核，
+/// 内容变了哈希自然变，于是"用旧模板算出来的样本"不会伪装成用新模板算的。
 /// </para>
 /// </summary>
 public sealed class PlanPartyProfile
@@ -84,8 +79,8 @@ public sealed class PlanPartyProfile
     public static PlanPartyProfile Baseline { get; } = Create(1, 3f, 210f);
 
     /// <summary>
-    /// 按内容造一份模板并算好哈希。默认参数就是契约的基线值，
-    /// 于是"基线"与"自定义"走同一条路，不会出现"基线那份绕过了哈希校验"。
+    /// 按内容造一份模板并算好哈希。默认参数就是契约的基线值，于是"基线"与"自定义"走同一条路，
+    /// 不会出现"基线那份绕过了哈希校验"。
     /// </summary>
     public static PlanPartyProfile Create(
         int version,
@@ -114,10 +109,7 @@ public sealed class PlanPartyProfile
         return new(version, hash, dpsRatio, referencePlayerDps, cycleMs, supportStartMs, supportEndMs, playerDamageFactor);
     }
 
-    /// <summary>战斗时刻落在哪个循环的第几趟（0 起）。</summary>
-    public long CycleIndexAt(long atMs) => atMs < 0 ? 0 : atMs / CycleMs;
-
-    /// <summary>给定时刻是否在支援窗口内。**按循环展开**：每个循环都有自己的那一份窗口。</summary>
+    /// <summary>给定时刻是否在支援窗口内。按循环展开：每个循环都有自己的那一份窗口。</summary>
     public bool IsInSupportWindow(long atMs)
     {
         if (atMs < 0)
@@ -129,7 +121,7 @@ public sealed class PlanPartyProfile
     /// <summary>给定时刻的玩家伤害系数（窗口内 <see cref="PlayerDamageFactor"/>，窗口外 1）。</summary>
     public float PlayerDamageFactorAt(long atMs) => IsInSupportWindow(atMs) ? PlayerDamageFactor : 1f;
 
-    /// <summary>把这份模板的**内容**折成规范串（顺序固定、不变量区域性、浮点按 IEEE 位）。</summary>
+    /// <summary>把这份模板的内容折成规范串（顺序固定、不变量区域性、浮点按 IEEE 位）。</summary>
     public string ToCanonicalString() => Canonicalize(
         Version,
         DpsRatio,

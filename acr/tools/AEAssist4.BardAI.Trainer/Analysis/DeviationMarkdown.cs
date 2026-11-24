@@ -4,12 +4,11 @@ using System.Text;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 把 <see cref="DeviationReport"/> 渲染成中文 Markdown：口径、自检证据、分类读数、
-/// 显著正 delta 明细与逐类结论。JSON 是机读产物，这里是给人看的同一份读数。
+/// 把 <see cref="DeviationReport"/> 渲染成中文 Markdown：口径、自检证据、分类读数、显著正 delta 明细与逐类结论。
+/// JSON 是机读产物，这里是给人看的同一份读数。
 /// </summary>
 internal static class DeviationMarkdown
 {
-    /// <summary>渲染成 Markdown 文本。</summary>
     public static string Render(DeviationReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
@@ -52,7 +51,7 @@ internal static class DeviationMarkdown
         File.WriteAllText(full, Render(report), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
-    // 方法：一句话说清「基线一遍 + 逐点强制 + 前缀做差」，并给出成本与预算。
+    // 一句话说清「基线一遍 + 逐点强制 + 前缀做差」，并给出成本与预算。
     private static void AppendMethod(StringBuilder builder, DeviationReport report)
     {
         builder.AppendLine("## 方法");
@@ -150,7 +149,6 @@ internal static class DeviationMarkdown
         builder.AppendLine();
     }
 
-    // 分类表；includeSet 决定是否多一列集名。
     private static void AppendCategoryTable(
         StringBuilder builder,
         DeviationReport report,
@@ -194,7 +192,7 @@ internal static class DeviationMarkdown
             builder.AppendLine();
     }
 
-    // 显著正 delta 明细：最多 20 条，按 delta 降序；同时给出「即时收益差」帮助判断是估值问题还是多步协同。
+    // 显著正 delta 明细：每类最多 4 条、总计最多 20 条，按 delta 降序；同时给出即时收益差。
     private static void AppendTopPositive(StringBuilder builder, DeviationReport report)
     {
         var rows = report.Points
@@ -280,7 +278,6 @@ internal static class DeviationMarkdown
         builder.AppendLine();
     }
 
-    // 口径与取舍说明 + 复现命令。
     private static void AppendNotes(StringBuilder builder, DeviationReport report)
     {
         builder.AppendLine("## 口径与取舍");
@@ -309,17 +306,14 @@ internal static class DeviationMarkdown
         return DeviationRules.Verdict(row.RuleAboveNoiseShare, row.RuleCrossSetSameSign, row.RuleEnoughPoints);
     }
 
-    // 类别代号转人读标签。
     private static string CategoryLabel(string category) => DeviationCategory.Label(category);
 
-    // 强制命中状态。
     private static string ForceState(DeviationRow row) =>
         row.ForceApplied ? "精确"
         : row.ForceApproximated ? "同动作兜底"
         : row.ForceMissed ? "未命中"
         : "未知";
 
-    // 毫秒转 mm:ss.f。
     private static string Clock(long milliseconds)
     {
         var span = TimeSpan.FromMilliseconds(milliseconds);
@@ -328,10 +322,8 @@ internal static class DeviationMarkdown
             $"{(int)span.TotalMinutes:00}:{span.Seconds:00}.{span.Milliseconds / 100}");
     }
 
-    // 整数样式。
     private static string Num(int value) => value.ToString(CultureInfo.InvariantCulture);
 
-    // 整数样式。
     private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);
 
     // 小数样式；NaN 显示为破折号。
@@ -339,7 +331,6 @@ internal static class DeviationMarkdown
         ? "—"
         : value.ToString("0.0", CultureInfo.InvariantCulture);
 
-    // 带符号的差值。
     private static string Signed(double value) => double.IsNaN(value)
         ? "—"
         : value.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture);
@@ -354,7 +345,6 @@ internal static class DeviationMarkdown
         ? "—"
         : value.ToString("0.00", CultureInfo.InvariantCulture) + "%";
 
-    // 是/否。
     private static string YesNo(bool value) => value ? "是" : "否";
 
     // 哈希只显示前 16 位，表格不至于撑爆。

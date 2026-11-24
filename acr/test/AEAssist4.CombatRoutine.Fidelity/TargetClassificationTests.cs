@@ -3,12 +3,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// 参考序列的 target 分类（`FflogsSequenceImporter.ClassifyTarget`）。
-//
-// 日志的 `party` 档分不出第二 boss 与小怪，`actors.json` 里的 `subType == "Boss"` 分得出，
-// 分类器按它把目标判成 boss / boss2 / add。
-//
-// 这一组测试只钉分类器本身（含 null 回退），不碰重放侧怎么用这份分类。
+// 参考序列的 target 分类（`FflogsSequenceImporter.ClassifyTarget`）：按 `actors.json` 的 `subType == "Boss"`
+// 把 `party` 分成 boss / boss2 / add；只钉分类器本身（含 null 回退），不碰重放侧。
 public sealed class TargetClassificationTests
 {
     private static readonly int Bard = (int)JobIds.Current.Actor("targetClassification", "bard");
@@ -18,9 +14,8 @@ public sealed class TargetClassificationTests
 
     private static readonly HashSet<long> Bosses = [ModeBoss, SecondBoss];
 
-    // 第二个 boss 必须与"众数 boss"和"普通小怪"都分开。只把 party 拆成 boss2 而不拆 add，
-    // 是因为 actors.json 的 NPC 同时装着"Watery Grave 这类小怪"和"Environment"（负 targetID 的
-    // AoE 落点），没有可靠判据能分开——不猜。
+    // 第二个 boss 必须与众数 boss、普通小怪都分开；`actors.json` 的 NPC 里混着小怪与负 targetID 的
+    // Environment，没有可靠判据分 add——不猜。
     [Fact]
     public void TheSecondBossIsNotConflatedWithAnAdd()
     {
@@ -29,8 +24,7 @@ public sealed class TargetClassificationTests
         Assert.Equal("party", FflogsSequenceImporter.ClassifyTarget(Add, Bard, ModeBoss, Bosses));
     }
 
-    // 自施与无目标事件优先于 boss 判定：诗人自己也可能出现在 Boss 清单里（实测有 Boss 表含
-    // 玩家 actor 的报告），那时不能把他自己记成 boss2。
+    // 自施与无目标事件优先于 boss 判定：Boss 表也可能含玩家 actor。
     [Fact]
     public void SelfAndNoTargetWinOverEveryBossBucket()
     {
@@ -40,9 +34,7 @@ public sealed class TargetClassificationTests
         Assert.Equal("none", FflogsSequenceImporter.ClassifyTarget(null, Bard, ModeBoss, Bosses));
     }
 
-    // 负 targetID 是 FFLogs 表示"这一发没有单一目标"的哨兵（实测全是 AoE：死亡箭雨 / Ladonsbite /
-    // Shadowbite / Apex Arrow …，actors.json 里是 `id=-1 name=Environment`）。
-    // 它既不是 boss 也不是 boss2，硬塞进某个 boss 会让方向完全错。
+    // 负 targetID 是「这一发没有单一目标」的哨兵（全是 AoE），既不是 boss 也不是 boss2。
     [Fact]
     public void TheEnvironmentSentinelStaysParty()
     {
@@ -50,8 +42,7 @@ public sealed class TargetClassificationTests
         Assert.Equal("party", FflogsSequenceImporter.ClassifyTarget(-42, Bard, ModeBoss, Bosses));
     }
 
-    // 没有 actor 表时必须退回旧的四档，不能把"我没看到清单"当成"没有第二个 boss"。
-    // 这条是这次改动的安全性保证：草稿通道与旧调用方传 null，行为与改动前逐位相同。
+    // 没有 actor 表时退回旧的四档：null 不能被当成「没有第二个 boss」。
     [Fact]
     public void WithoutAnActorTableTheOldFourBucketsSurvive()
     {
@@ -60,7 +51,7 @@ public sealed class TargetClassificationTests
         Assert.Equal("boss", FflogsSequenceImporter.ClassifyTarget(ModeBoss, Bard, ModeBoss, null));
     }
 
-    // 空集 ≠ null：空集是"看过了，这份报告里没有 Boss"，此时所有非众数敌对目标都该归 party。
+    // 空集 ≠ null：空集是「看过了、这份报告里没有 Boss」，非众数敌对目标归 party。
     [Fact]
     public void AnEmptyActorTableIsNotTheSameAsAMissingOne()
     {

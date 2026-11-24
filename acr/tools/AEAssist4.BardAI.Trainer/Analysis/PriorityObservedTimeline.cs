@@ -4,17 +4,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 从世界的状态时间轴（<see cref="SimulatedCombatWorld.StatusTimeline"/>）整理出来的状态窗口表。
-///
-/// <para>
-/// 它只回答一个模型自己看不见的问题：某条 DoT 在某一跳时**挂在哪些宿主身上**。模型的 时间轴 只有
-/// 「谁在什么时候打了什么」，没有目标列，多目标 DoT 的第二份伤害因此无从推断；而世界把每次
-/// 施加/刷新/移除都记了绝对时刻与宿主。把这段观测喂给模型，模型的 DoT 行数与世界才可比。
-/// </para>
-///
-/// <para>
-/// 除了 DoT 宿主，它也用来给 buff 窗口对账（`125`/`141`/`2216`/`2217`/`2218`/`2964` 起止时刻）：
-/// 同一个形状，一侧来自模型账，一侧来自这里。
-/// </para>
+/// 它回答模型自己看不见的问题：某条 DoT 在某一跳时挂在哪些宿主身上（模型的 时间轴 没有目标列）。
+/// 同一个形状也用来给 buff 窗口对账（`125`/`141`/`2216`/`2217`/`2218`/`2964` 的起止时刻）。
 /// </summary>
 internal sealed class PriorityObservedTimeline
 {
@@ -103,27 +94,17 @@ internal sealed class PriorityObservedTimeline
     }
 
     /// <summary>这个状态的所有窗口（所有宿主）。</summary>
-    /// <param name="statusId">状态 id。</param>
     public IReadOnlyList<PriorityStatusWindow> Windows(uint statusId) =>
         _windows.TryGetValue(statusId, out var list) ? list : [];
 
     /// <summary>这个状态在某个宿主上的窗口。</summary>
-    /// <param name="statusId">状态 id。</param>
-    /// <param name="target">宿主 object id。</param>
     public IReadOnlyList<PriorityStatusWindow> Windows(uint statusId, ulong target) =>
         _byTarget.TryGetValue((statusId, target), out var list) ? list : [];
 
     /// <summary>
-    /// 这一刻除 <paramref name="excludeTarget"/> 之外，还有哪些宿主身上挂着这个状态（每一段窗口给一条）。
-    ///
-    /// <para>
-    /// 模型自己记的那一份对应主目标；多目标 DoT 的额外行就由这些窗口补——窗口的**起点**同时也是
-    /// 那一份快照的施加时刻（<see cref="PriorityObservedDamage"/> 按它复算乘区）。
-    /// </para>
+    /// 这一刻除 <paramref name="excludeTarget"/>（主目标）之外，还有哪些宿主身上挂着这个状态（每段窗口一条）。
+    /// 窗口的起点同时是那一份快照的施加时刻（<see cref="PriorityObservedDamage"/> 按它复算乘区）。
     /// </summary>
-    /// <param name="statusId">状态 id。</param>
-    /// <param name="atMs">绝对时刻。</param>
-    /// <param name="excludeTarget">不数进去的宿主（主目标）。</param>
     public IReadOnlyList<PriorityStatusWindow> ExtraWindows(uint statusId, long atMs, ulong excludeTarget)
     {
         List<PriorityStatusWindow>? found = null;
@@ -142,25 +123,6 @@ internal sealed class PriorityObservedTimeline
         }
 
         return found ?? (IReadOnlyList<PriorityStatusWindow>)[];
-    }
-
-    /// <summary>这一刻除了 <paramref name="excludeTarget"/> 之外，还有几个宿主身上挂着这个状态。</summary>
-    /// <param name="statusId">状态 id。</param>
-    /// <param name="atMs">绝对时刻。</param>
-    /// <param name="excludeTarget">不数进去的宿主（主目标）。</param>
-    public int ExtraHosts(uint statusId, long atMs, ulong excludeTarget) =>
-        ExtraWindows(statusId, atMs, excludeTarget).Count;
-
-    /// <summary>这个状态在某个宿主上一共挂了多少毫秒（窗口求和）。</summary>
-    /// <param name="statusId">状态 id。</param>
-    /// <param name="target">宿主 object id。</param>
-    public long CoveredMs(uint statusId, ulong target)
-    {
-        var total = 0L;
-        var list = Windows(statusId, target);
-        for (var index = 0; index < list.Count; index++)
-            total += list[index].CoveredMs;
-        return total;
     }
 
     // 窗口已经按时刻推进，重叠段不会出现（刷新先关旧段）；终点截断对两张表都要做一遍。

@@ -1,18 +1,9 @@
 namespace AEAssist.ACR.BardAI.Decision;
 
-/// <summary>
-/// **三种作用各自的开关**：把角色当成可分别关掉的开关，是"约束集可被验证"的前提。
-///
-/// <para>
-/// 关掉 <see cref="HardFilter"/> 就是在问"如果没有这条硬禁令，这台策略会不会交出不合法动作"；
-/// 关掉 <see cref="HeuristicPrune"/> 就是在问"纯合法集里到底有哪些动作从来没被考虑过"；
-/// 关掉 <see cref="SearchOrder"/> 就是在问"排序真的改变了选择吗，还是估值本来就分得开"。
-/// </para>
-/// <para>
-/// <see cref="Default"/> 三档全开 = 生产行为；它必须逐位等于改造前的读数，否则"接线"与"改策略"
-/// 两件事会同时发生，读数分不开。
-/// </para>
-/// </summary>
+/// <summary>三种作用各自的开关：把角色当成可分别关掉的开关，是「约束集可被验证」的前提。</summary>
+/// <para>关掉 <see cref="HardFilter"/> 问的是「没有这条硬禁令会不会交出不合法动作」；关掉 <see cref="HeuristicPrune"/> 问的是「纯合法集里有哪些动作从没被考虑过」；
+/// 关掉 <see cref="SearchOrder"/> 问的是「排序真的改变了选择吗」。</para>
+/// <para><see cref="Default"/> 三档全开 = 生产行为，必须逐位等于改造前的读数，否则「接线」与「改策略」两件事会同时发生。</para>
 public readonly record struct BardConstraintProfile(bool HardFilter, bool SearchOrder, bool HeuristicPrune)
 {
     /// <summary>生产默认：三档全开。</summary>

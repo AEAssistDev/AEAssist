@@ -152,11 +152,6 @@ internal static class CliOptionParsing
             ? parsed
             : throw new ArgumentException($"--{key} must be an integer.");
 
-    internal static float ParseFloat(string key, string? value) =>
-        float.TryParse(Require(key, value), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-            ? parsed
-            : throw new ArgumentException($"--{key} must be a number.");
-
     internal static double ParseDouble(string key, string? value) =>
         double.TryParse(Require(key, value), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
@@ -173,4 +168,3 @@ internal static class CliOptionParsing
             : throw new ArgumentException($"--{key} must be a finite, non-negative number.");
     }
 }
-

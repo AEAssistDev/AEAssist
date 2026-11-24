@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -8,17 +8,9 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
-/// <summary>
 /// 裁剪面每写一个来源族，角色表都必须认得：<see cref="BardConstraintRoleMap.TagOf"/> 给族、
-/// <see cref="BardConstraintRoleMap.RoleOf"/> 给档、<see cref="BardConstraintRoleMap.SourceOf"/> 能反查回来源串，
-/// 而且 <see cref="BardConstraintSource.Owns"/> 认它——缺任何一条，<see cref="BardConstraintSource"/> 重建约束时
-/// 都会因"来源不可反查"把这条裁剪丢掉，裁剪于是既不进规划也不进不可行证据。
-///
-/// <para>
-/// 只登记一半时 ledger 记了、审计能数到，但约束集里没有它，
-/// 于是"被裁掉的伶牙俐齿"在规划面上完全不存在。
-/// </para>
-/// </summary>
+/// <see cref="BardConstraintRoleMap.RoleOf"/> 给档、`SourceOf` 能反查回来源串，且 <see cref="BardConstraintSource.Owns"/> 认它。
+/// 缺一条，重建约束时这条裁剪会被当成"来源不可反查"丢掉。
 public class BardConstraintRoleMapTests
 {
     // 归属判定的用途只有一个：每帧重建时丢掉自己上一帧写的那一份。所以"Owns 为真"必须

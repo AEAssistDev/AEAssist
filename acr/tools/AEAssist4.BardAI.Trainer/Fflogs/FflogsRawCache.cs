@@ -4,14 +4,9 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `artifacts/fflogs/v2/&lt;code&gt;/f&lt;id&gt;/` 的读写。缓存是这条通道的核心：FFLogs 的配额
-/// 是点数制，一份战斗几十个请求，跑第二次必须一个请求都不发。
-///
-/// 布局：`meta.json` / `actors.json` / `events.jsonl`。缺任何一个文件就当作
-/// 没有缓存（不做部分读取）——半份数据比没有数据危险，它会让探针得出"这个人只打了前 2 分钟"。
-///
-/// 写是原子的：先写 `.tmp` 再 `Move(overwrite)`。中途被打断时，目录里不会出现"看起来能读、
-/// 其实是截断的"那份 jsonl。
+/// `artifacts/fflogs/v2/&lt;code&gt;/f&lt;id&gt;/` 的读写。缓存是这条通道的核心：配额是点数制，跑第二次必须一个请求都不发。
+/// 布局 `meta.json` / `actors.json` / `events.jsonl`，缺一个就当没有缓存（半份数据比没有数据危险）。
+/// 写是原子的：先 `.tmp` 再 `Move(overwrite)`，不会留下截断的 jsonl。
 /// </summary>
 public sealed class FflogsRawCache
 {
@@ -19,23 +14,19 @@ public sealed class FflogsRawCache
     private const string ActorsFileName = "actors.json";
     private const string EventsFileName = "events.jsonl";
 
-    // `meta.json` / `actors.json` 是给人看、给 review 的文件：缩进两格。
-    // 不能把 `WriteIndented` 加进共享的 `FflogsPayload.JsonOptions`——那个选项也用于
-    // `events.jsonl` 的逐行写出，而 JSONL 必须一行一条记录（见下面的 `Write`）。
+    // `meta.json` / `actors.json` 给人看，缩进两格；`WriteIndented` 不进共享选项，因为 JSONL 必须一行一条。
     private static readonly JsonSerializerOptions IndentedJsonOptions = new(FflogsPayload.JsonOptions)
     {
         WriteIndented = true,
     };
 
-    /// <summary>构造。</summary>
-    /// <param name="root">缓存根目录（生产是 `artifacts/fflogs/v2`，测试给临时目录）。</param>
+
     public FflogsRawCache(string root)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         Root = Path.GetFullPath(root);
     }
 
-    /// <summary>缓存根目录。</summary>
     public string Root { get; }
 
     /// <summary>一份数据集落盘的目录。`code` 只允许字母数字，别让拼错的 code 变成路径穿越。</summary>
@@ -110,8 +101,7 @@ public sealed class FflogsRawCache
 
         var eventsPath = Path.Combine(directory, EventsFileName);
         var temp = eventsPath + ".tmp";
-        // `events.jsonl` 是 JSONL：一行一个事件，所以这里刻意用不缩进的共享选项——
-        // 缩进会把一条事件拆成多行，`File.ReadLines` 的逐行解析立刻读到坏 JSON。
+        // `events.jsonl` 是 JSONL：用不缩进的共享选项，缩进会把一条事件拆成多行。
         using (var writer = new StreamWriter(temp, append: false))
         {
             for (var index = 0; index < dataset.Events.Count; index++)

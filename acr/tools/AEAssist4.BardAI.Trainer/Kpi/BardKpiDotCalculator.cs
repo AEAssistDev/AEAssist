@@ -1,20 +1,16 @@
 using System.Globalization;
-using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 原则 3（DoT）：世界 ledger 的覆盖率、提前刷新造成的裁剪（折算到每分钟），以及按
 /// <c>tickPotency × [15·M_new − n·M_old − (15 − n)] / M_new</c> 求和的刷新净收益。
-/// 刷新判定：某条 DoT 的剩余在相邻两帧之间抬升且新剩余 ≥ 40 秒（施加 / 刷新），旧剩余取抬升前一帧；
-/// 只有旧剩余 &gt; 0 才算刷新（"重新铺"不是刷新，不计快照收益）。
+/// 刷新判定：某条 DoT 的剩余在相邻两帧之间抬升且新剩余 ≥ 44 秒（施加 / 刷新），旧剩余取抬升前一帧；只有旧剩余 &gt; 0 才算刷新。
 /// </summary>
 internal static class BardKpiDotCalculator
 {
-    // 新剩余达到共享阈值（44 秒）即视为"刚被拍满"：帧在提交前采好，套用之后第一次看到时约 44_900ms。
+    // 剩余达到共享阈值（44 秒）即视为"刚被拍满"：帧在提交前采好，套用之后第一次看到时已少一步。
     private const long FreshApplyThresholdMs = BardKpiDotConstants.FreshApplyThresholdMs;
 
     private static readonly string CausticKey = BardActions.Of(BardAction.CausticBite).Key.Value;
@@ -78,9 +74,8 @@ internal static class BardKpiDotCalculator
         ReportDotCasts(input, draft);
     }
 
-    // dot-casts：三个 DoT 动作（烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿）的施放次数，报告方向。
-    // 伶牙俐齿是刷新动作，次数多不一定坏；这里只给读数，判据另议。
-    // detail 拆出"落在自身爆发 buff 内"的次数（猛者 / 战斗之声 / 光明神），与 buff-covered-* 同口径（不计队伍窗）。
+    // dot-casts：三个 DoT 动作（烈毒咬箭 / 狂风蚀箭 / 伶牙俐齿）的施放次数，报告方向（伶牙俐齿是刷新动作，次数多不一定坏）。
+    // detail 拆出"落在自身爆发 buff 内"的次数，与 buff-covered-* 同口径（不计队伍窗）。
     private static void ReportDotCasts(BardKpiInput input, BardKpiCalculator.Draft draft)
     {
         var frames = input.Samples.Frames;
@@ -168,11 +163,7 @@ internal static class BardKpiDotCalculator
             return;
         }
 
-        // **按有效分钟归一**（`brd-kpi-v2`）：净值是"每次刷新换进多少威力"，
-        // 顺手也随刷新次数（= 战长）增长。旧口径直接把净值相加，于是 380 秒的 parse 与 420 秒的
-        // parse 值域差出 30 %，门却拿我们的单场读数比这堆混合时长的均值——lindwurm 582 vs 653
-        // 那条"回归"里有一半是这个分母造成的假差距。按分钟归一后所有场次同一把尺，
-        // 与相邻的 `dot-clip-per-min` 也同量纲。
+        // 按有效分钟归一（<c>brd-kpi-v2</c>）：净值随刷新次数（= 战长）增长，不归一的话不同时长的场次不可比；归一后与相邻的 <c>dot-clip-per-min</c> 同量纲。
         var minutes = activeMs / 60_000d;
         var causticPerMinute = causticNet / minutes;
         var stormPerMinute = stormNet / minutes;
@@ -188,8 +179,7 @@ internal static class BardKpiDotCalculator
         draft.AddAction("dot-snapshot-net", StormKey, stormPerMinute, "potency/min");
     }
 
-    // tickPotency × (15·M_new − n·M_old − (15 − n)) / M_new；n 用 ceil 口径（TicksLeft）。
-    // 倍率读不到（≤ 0 / 非有限）时这一跳记 0，不拿 NaN 去比较。
+    // tickPotency × (15·M_new − n·M_old − (15 − n)) / M_new；n 用 ceil 口径（TicksLeft）。倍率读不到（≤ 0 / 非有限）时这一跳记 0，不拿 NaN 去比较。
     private static double SnapshotTerm(
         long oldRemainingMs, float oldMultiplier, float newMultiplier, float tickPotency)
     {
@@ -202,4 +192,3 @@ internal static class BardKpiDotCalculator
                / newMultiplier;
     }
 }
-

@@ -1,19 +1,14 @@
-using AEAssist.ACR.BardAI.Bard;
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
-using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist.ACR.BardAI.Bard;
 
 namespace AEAssist.ACR.BardAI.Valuation;
 
 /// <summary>
-/// 动作表：下标、catalog、静态事实的唯一出处。**加动作只改这里 + <see cref="BardAction"/> 末尾**；
-/// 策略代码按 <see cref="BardAction"/> 分支的地方（期望威力）也必须一起补，否则新动作拿到 0 价值。
-/// 100 级形态直接声明成规范 id（不做替换解析）：这个包第一阶段只对满级负责，
-/// 声明 heavy-shot 再让宿主走替换链会把"低等级也要能跑"这件没做完的事伪装成做完了。
+/// 动作表：下标、catalog、静态事实的唯一出处。加动作只改这里 + <see cref="BardAction"/> 末尾；
+/// 按 <see cref="BardAction"/> 分支的估值（期望威力）也必须一起补，否则新动作拿到 0 价值。
+/// 100 级形态直接声明成规范 id，不做替换解析。
 /// </summary>
 public static class BardActions
 {
@@ -22,10 +17,8 @@ public static class BardActions
     private const ActionTargetCompatibility Self = ActionTargetCompatibility.Self;
 
     /// <summary>
-    /// 逐动作表的**编译期容量**（= <see cref="BardAction"/> 的成员数，28）。
-    /// `[InlineArray]` 只认常量，所以这里必须写死；按它开尺寸的内联表也要一起核。
-    /// 追加 <see cref="BardAction"/> 成员时这里与上面 `Count` 会分叉——静态构造器**当场抛**，
-    /// 而不是让越界的下标悄悄写坏栈上/结构体里的内存。
+    /// 逐动作表的编译期容量（= <see cref="BardAction"/> 成员数，28）。`[InlineArray]` 只认常量，
+    /// 所以必须写死；与之分叉时静态构造器当场抛，而不是让越界下标悄悄写坏内存。
     /// </summary>
     public const int SlotCapacity = 28;
 
@@ -33,35 +26,15 @@ public static class BardActions
     public static readonly int Count = Enum.GetValues<BardAction>().Length;
 
     /// <summary>
-    /// **被有意排除在决策空间之外**的诗人动作（按规范 id）。
-    ///
-    /// <para>
-    /// 事实表里还有五条诗人 ogcd 不在 <see cref="BardAction"/> 里，这是刻意的，不是漏配：
-    /// <list type="bullet">
-    /// <item><c>112 repelling-shot</c>（后跃射击）——位移，零威力。</item>
-    /// <item><c>7551</c>/<c>7553</c>/<c>7554</c>（伤头/伤脚/伤腿）——打断与减速，25 威力，
-    /// 低于任何一发普通 GCD 的 180，且对免疫打断的目标完全无效。</item>
-    /// <item><c>7557 peloton</c>——团队加速，零威力，战斗外才有意义。</item>
-    /// </list>
-    /// 它们都**不产生输出**，进决策空间只会给搜索增加与本职业目标无关的分支（还会挤掉
-    /// `PlanCapacity.CandidateActions` 的额度）。所以这里显式登记"我们知道它们存在、且不要它们"，
-    /// 而不是让"缺 5 条"在缺口表里长期挂成一个看起来像待修的缺陷。
-    /// </para>
-    /// <para>
-    /// **它们仍留在保真度的 cast 分母里**：`DirectWorldReplay` 对这类 mapped cast 记 <c>skipped</c>
-    /// （每场个位数），`FidelityCastLedger` 会按动作 id 逐条说明原因——见
-    /// `DirectWorldReplay.IsExecutable`。也就是说"不打它们"不会让 recall 变好看，分母里照样扣着。
-    /// </para>
-    /// <para>
-    /// 若要重新评估（例如某个副本里减速真的能换出一发输出），把它加进 <see cref="Defs"/>
-    /// 与 <see cref="BardAction"/> 末尾，同时改 <see cref="SlotCapacity"/>——注意那会改变候选表
-    /// 的形状，`BardCandidates` 的缓冲容量要一起改。
-    /// </para>
+    /// 被有意排除在决策空间之外的诗人动作（按规范 id）：后跃射击、伤头/伤脚/伤腿、peloton。
+    /// 它们都不产生输出，进决策空间只会挤掉候选额度。它们仍留在保真度的 cast 分母里
+    /// （`DirectWorldReplay` 记 <c>skipped</c>，`FidelityCastLedger` 逐条说明原因），
+    /// 所以「不打它们」不会让 recall 变好看。要收进来就同时改 <see cref="Defs"/>、<see cref="BardAction"/>
+    /// 末尾与 <see cref="SlotCapacity"/>，候选表缓冲容量也要一起改。
     /// </summary>
     public static readonly uint[] DeliberatelyExcludedActionIds = [112u, 7551u, 7553u, 7554u, 7557u];
 
-    // 枚举成员数 = 内联表容量，且**取值必须是 0..SlotCapacity-1 的稠密整数**（内联表按下标寻址，
-    // 显式值 `Foo = 30` 会让 Count 仍等于 28、却写下标 30 越界）。
+    // 枚举成员数 = 内联表容量，且取值必须是 0..SlotCapacity-1 的稠密整数（内联表按下标寻址）。
     static BardActions()
     {
         var values = Enum.GetValues<BardAction>();
@@ -102,17 +75,14 @@ public static class BardActions
         Ogcd(BardAction.RainOfDeath, "rain-of-death", 117, 15_000, 3, 100, Hostile, BardActionTag.Ogcd | BardActionTag.Aoe),
         Ogcd(BardAction.Sidewinder, "sidewinder", 3562, 60_000, 1, 400, Hostile, BardActionTag.Ogcd),
         Ogcd(BardAction.PitchPerfect, "pitch-perfect", 7404, 1_000, 1, 220, Hostile, BardActionTag.Ogcd),
-        // 三首歌是射程 0 的自身技：只在战斗状态可用，不需要敌对目标。
-        // 声明 Self 后 DeclaredTarget 把目标锁给玩家，射程判定才是自对自。
+        // 三首歌是射程 0 的自身技：声明 Self 后宿主把目标锁给玩家，射程判定才是自对自。
         Ogcd(BardAction.WanderersMinuet, "wanderers-minuet", 3559, 120_000, 1, 0, Self, BardActionTag.Song),
         Ogcd(BardAction.MagesBallad, "mages-ballad", 114, 120_000, 1, 0, Self, BardActionTag.Song),
         Ogcd(BardAction.ArmysPaeon, "armys-paeon", 116, 120_000, 1, 0, Self, BardActionTag.Song),
-        // 两个"友方"动作按自身声明：第一阶段只对自己用（真机两者都可以指向自己），
-        // 声明成 Friendly 会让宿主去锁队友目标，训练器没有"选中队友"这个事实。
+        // 两个「友方」动作按自身声明：真机两者都可以指向自己，声明成 Friendly 会让宿主去锁队友目标，
+        // 而训练器没有「选中队友」这个事实。
         Ogcd(BardAction.Troubadour, "troubadour", 7405, 90_000, 1, 0, Self, BardActionTag.Defensive),
-        // 下面三个的复唱**读生成表**：事实表是世界真正读的那份（Job Guide 7.5：
-        // Natures Minne 120 s、Second Wind 120 s、Arms Length 120 s）。
-        // 若按本地估值写小（90 s / 60 s / 60 s），那些减伤方案在真机上交不出去。
+        // 这三个的复唱必须读生成表（Job Guide 7.5 是 120 s）：本地写小会让减伤方案在真机上交不出去。
         OgcdFromFacts(BardAction.NaturesMinne, "natures-minne", 7408, 1, 0, Self, BardActionTag.Defensive),
         Ogcd(BardAction.WardensPaean, "wardens-paean", 3561, 45_000, 1, 0, Self, BardActionTag.Defensive),
         OgcdFromFacts(BardAction.SecondWind, "second-wind", 7541, 1, 0, Self, BardActionTag.Defensive),
@@ -123,7 +93,7 @@ public static class BardActions
     public static readonly ActionCatalogKey PotionKey = new("potion");
 
     /// <summary>
-    /// 起手 plan 里的爆发药。**只给 plan 解析，不进策略决策空间**（<see cref="BardAction"/> 里没有它）：
+    /// 起手 plan 里的爆发药。只给 plan 解析，不进策略决策空间（<see cref="BardAction"/> 里没有它）：
     /// `CanonicalId = 0` 表示物品 id 由宿主按玩家设置解析；没配药时宿主跳过本步，plan 继续。
     /// </summary>
     private static readonly ActionCatalogEntry PotionEntry = new(
@@ -144,19 +114,18 @@ public static class BardActions
     /// <summary>包声明的动作目录：策略只能从这张表里选，宿主按它采样可用性。</summary>
     public static readonly ActionCatalog Catalog = new(Entries);
 
-    // 反查表：设置里的禁用清单是**字符串 key**，翻译成本文件里的动作下标。
-    // 声明在 `Defs` 之后：静态字段按文本顺序初始化，放前面会先跑这一句、拿到空表。
+    // 反查表：设置里的禁用清单是字符串 key。声明在 Defs 之后——静态字段按文本顺序初始化。
     private static readonly Dictionary<string, BardAction> ByKey = BuildByKey();
 
     public static ref readonly BardActionDef Of(BardAction action) => ref Defs[(int)action];
 
-    // 保留内丹的历史分析序号；施放由框架决定，不进入 ACR 动作目录和候选域。
+    // 内丹由框架按「技能」页调度，不进 ACR 动作目录与候选域。
     internal static bool IsRoutineAction(BardAction action) => action != BardAction.SecondWind;
 
     /// <summary>按 catalog key 反查动作；不认识的 key 返回 false（禁用清单里写了错字不炸循环）。</summary>
     public static bool TryParseKey(string key, out BardAction action) => ByKey.TryGetValue(key, out action);
 
-    /// <summary>按规范动作 id 反查动作；报告与"场景对账"用，不在表里返回 false。</summary>
+    /// <summary>按规范动作 id 反查动作；报告与场景对账用，不在表里返回 false。</summary>
     public static bool TryFindByCanonicalId(uint canonicalId, out BardAction action)
     {
         for (var index = 0; index < Defs.Length; index++)
@@ -180,9 +149,8 @@ public static class BardActions
         return map;
     }
 
-    // 两个工厂只省重复的字段，不藏语义：GCD 的复唱由世界按技能速度另算，这里的 2500 只是声明口径。
-    // **lane 标签由工厂补上**：`Select(GcdTag)`/`Select(OgcdTag)` 只按 tag 过滤，调用点漏写一次
-    // 就等于那个动作永远不进候选（歌与爆发开关就这么整类消失过一次）。
+    // 工厂只省重复字段，不藏语义：GCD 的复唱由世界按技能速度另算，这里的 2500 只是声明口径。
+    // lane 标签由工厂补上——`Select(GcdTag)`/`Select(OgcdTag)` 只按 tag 过滤，调用点漏写就等于整类动作不进候选。
     private static BardActionDef Gcd(BardAction id, string key, uint canonicalId, float potency, BardActionTag tags) =>
         new(id, new ActionCatalogKey(key), canonicalId, ActionKind.Gcd, Hostile, (float)BardJobFacts.GcdSlotMs, 1, potency,
             tags | BardActionTag.Gcd);
@@ -193,18 +161,8 @@ public static class BardActions
             tags | BardActionTag.Ogcd);
 
     /// <summary>
-    /// 同上，但复唱与层数**读生成表**（`GeneratedFacts.Actions`，按 action id 对齐）。
-    ///
-    /// <para>
-    /// 为什么这几个动作要走这条路：它们的复唱必须与世界读的 `facts.json` 表同源，两边各写一次必然分叉
-    /// （`natures-minne` / `second-wind` / `arms-length` 在生成表里是 120 s，按 Job Guide 7.5 那一边是对的）。
-    /// 分叉的后果不是"数字差一点"，而是包以为某个减伤还有 30 秒就好了、世界说还有 60 秒，
-    /// 搜索出来的方案在真机上交不出去。
-    /// </para>
-    /// <para>
-    /// 对齐方式：按 <paramref name="canonicalId"/> 在生成表里找。<b>找不到就抛</b>——
-    /// 一个"表里没有这个动作"的包不该靠猜一个默认复唱继续跑。
-    /// </para>
+    /// 同上，但复唱与层数读生成表（`GeneratedFacts.Actions`）：必须与世界读的 `facts.json` 同源，
+    /// 两边各写一次必然分叉。按 <paramref name="canonicalId"/> 对齐，找不到就抛。
     /// </summary>
     private static BardActionDef OgcdFromFacts(BardAction id, string key, uint canonicalId, byte charges,
         float potency, ActionTargetCompatibility target, BardActionTag tags) =>
@@ -225,4 +183,3 @@ public static class BardActions
             + "The facts table and the package catalog must describe the same actions.");
     }
 }
-

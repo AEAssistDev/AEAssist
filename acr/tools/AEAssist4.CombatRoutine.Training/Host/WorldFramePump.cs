@@ -5,13 +5,9 @@ using AEAssist4.Simulation;
 namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
-/// 世界 + 生产调度器 + 帧发布器，绑成一台可以分段推进的机器：每段推进 100ms，
-/// 然后在同一份世界上求值若干次（两次之间世界不演化）。
-/// <para>
-/// 这是推演时序的唯一实现：episode（<see cref="BardEpisodeRunner"/>）走这里。
-/// 第二处再写一遍 <c>ExecutionHostState</c> 的拼装，就会让"分支里的时序"与真实推演在几百毫秒上对不上，
-/// 而那种偏差不会抛异常。
-/// </para>
+/// 世界 + 生产调度器 + 帧发布器，绑成一台可以分段推进的机器：每段推进 100ms，然后在同一份世界上求值若干次。
+/// 这是推演时序的唯一实现（episode 走这里）：第二处再写一遍 `ExecutionHostState` 的拼装，
+/// 会让"分支里的时序"与真实推演差几百毫秒，而那种偏差不会抛异常。
 /// </summary>
 public sealed class WorldFramePump
 {
@@ -22,19 +18,11 @@ public sealed class WorldFramePump
     // 视线拒绝记忆：发布器与默认执行宿主共用同一份，否则训练器"被挡一次就不再选它"与生产不同口径。
     private readonly TargetRejectionMemory _rejections = new();
 
-    /// <summary>在一个世界上装好调度器/发布器。世界可以是一个 `Fork()` 出来的分支。</summary>
+    /// <summary>在一个世界上装好调度器/发布器；世界可以是一个 `Fork()` 出来的分支。</summary>
     /// <param name="world">要推演的世界。</param>
     /// <param name="rotation">包的 rotation 回调宿主。</param>
     /// <param name="eventCapacity">帧里事件缓冲的容量。</param>
-    /// <param name="executionHost">
-    /// 执行宿主；null = 用世界的标准实现 <see cref="WorldExecutionHost"/>。
-    ///
-    /// <para>
-    /// 存在的理由是拒绝路径只有在这里才走得到：窗口关、`ValidateLive` 拒发、
-    /// `Request` 返回 false 三种提交失败，用标准宿主一次也造不出来（世界要么能放、要么
-    /// 在 `Freeze` 阶段就被挡在动作表外面）。这三条只有替身才造得出来，所以宿主必须可换。
-    /// </para>
-    /// </param>
+    /// <param name="executionHost">执行宿主；<c>null</c> = 用世界的标准实现 <see cref="WorldExecutionHost"/>。</param>
     public WorldFramePump(
         SimulatedCombatWorld world,
         IRotationCallbackHost rotation,
@@ -59,28 +47,21 @@ public sealed class WorldFramePump
     /// <summary>这一段的帧发布器（与生产/模拟器同一份实现）。</summary>
     public CombatFramePublisher Publisher { get; }
 
-    /// <summary>视线拒绝记忆（发布器与默认执行宿主共用同一份；换自定义执行宿主时不参与）。</summary>
-    public TargetRejectionMemory Rejections => _rejections;
-
     /// <summary>这一段的生产调度器——唯一提交路径。</summary>
     public CombatScheduler Scheduler { get; }
 
     /// <summary>
-    /// 实际使用的执行宿主。默认是世界的标准实现；构造时传入替身时就是那个替身。
-    ///
-    /// <para>
-    /// 类型是接口而不是 <see cref="WorldExecutionHost"/>：三种拒绝路径要靠替身
-    /// 才造得出来（见构造函数的 <c>executionHost</c> 参数）。
-    /// </para>
+    /// 实际使用的执行宿主，默认是 <see cref="WorldExecutionHost"/>。类型是接口而不是具体类，
+    /// 因为窗口关、<c>ValidateLive</c> 拒发、<c>Request</c> 返回 false 这三种提交失败用标准宿主一次也造不出来
+    /// （世界要么能放、要么在 <c>Freeze</c> 阶段就被挡在动作表外面），只能靠替身。
     /// </summary>
     public IActionExecutionHost ExecutionHost { get; }
 
     /// <summary>
-    /// 推进 <paramref name="durationMs"/> 并逐帧求值。`onFrame` 在每帧的调度器执行之后调用
-    /// （episode 用它做诊断/采样）；`stop` 返回 true 时立刻停下并返回 false（rollout 的硬预算用它）。
-    /// <paramref name="afterAdvance"/> 在世界推进之后、帧发布之前调用一次（参数 = 世界的
-    /// `MonotonicTimeMs`，即这一帧的 `SampledAtMs`）：配对扰动在这里落地——扰动必须发生在策略
-    /// 看到这一帧之前，否则它只改读数、不改决策。null = 与没有这个参数时逐位相同。
+    /// 推进 <paramref name="durationMs"/> 并逐帧求值。<paramref name="onFrame"/> 在每帧的调度器执行之后调用；
+    /// <paramref name="stop"/> 返回 true 时立刻停下并返回 false。<paramref name="afterAdvance"/> 在世界推进之后、
+    /// 帧发布之前调用一次（参数 = 这一帧的 `SampledAtMs`）：扰动必须发生在策略看到这一帧之前，
+    /// 否则它只改读数、不改决策；<c>null</c> = 与没有这个参数时逐位相同。
     /// </summary>
     public bool Run(
         int durationMs,
@@ -100,7 +81,7 @@ public sealed class WorldFramePump
         {
             if (stop is not null && stop())
                 return false;
-            // 计时分支放在循环外：关着时这一步与没有计时逐位相同（只是少了一个 `if`）。
+            // 计时分支放在循环外：关着时这一步与没有计时逐位相同。
             var advanceStamp = timing ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             World.Advance(stepMs);
             if (timing)
@@ -115,17 +96,11 @@ public sealed class WorldFramePump
 
     /// <summary>
     /// 事件驱动推进：世界的每个停点（事件批、提前入队的出手、倒计时归零）之后求值一次，
-    /// 另外用 <paramref name="stepMs"/> 给宿主一条"最迟多久必须再问策略一次"的决策栅格
-    /// （策略只会在被问到时出手；没有世界事件的时段一样要给它机会）。世界本身不按栅格推进：
-    /// 栅格只决定"下一次求值最晚在什么时候"，两者之间有事件时世界会先停在事件上。
-    /// <para>
-    /// 因此栅格的意义对两类量不同：**对连续量是软阈值**——GCD 剩余、资源、DoT 剩余这类读数
-    /// 最坏比事件时刻偏晚一格且只偏一侧；**对事件锚定的决策为零延迟**——GCD 就绪、
-    /// <c>InputQueueOpen</c>、DoT 跳伤、buff 到期、计划边界本身就是停点，策略在整点被问到。
-    /// 靠动作提交时刻与 buff 窗边界取数的读数（`first-use-offset`、`own-buff-align-share`）
-    /// 因此不受 `stepMs` 污染，不能把它们的变化归因于采样粒度。
-    /// </para>
-    /// <paramref name="onStep"/> 收到"距上一个停点过了多少毫秒"，供按时间累加的读数使用。
+    /// 另外用 <paramref name="stepMs"/> 给宿主一条"最迟多久必须再问策略一次"的决策栅格。
+    /// 世界不按栅格推进——有事件时它会先停在事件上，栅格只决定下一次求值最晚在何时。
+    /// 于是栅格对连续量（GCD 剩余、资源、DoT 剩余）是软阈值，最坏偏晚一格且只偏一侧；
+    /// 对事件锚定的决策（GCD 就绪、<c>InputQueueOpen</c>、DoT 跳伤、buff 到期、计划边界）为零延迟，
+    /// 靠提交时刻与 buff 窗边界取数的读数因此不受采样粒度污染。<paramref name="onStep"/> 收到距上一个停点的毫秒数。
     /// </summary>
     public bool RunEventDriven(
         int durationMs,
@@ -141,8 +116,7 @@ public sealed class WorldFramePump
         _onFrame = onFrame;
         var timing = PumpTiming.Enabled;
         var end = World.MonotonicTimeMs + durationMs;
-        // 开打瞬间先把当下这一毫秒的事件批结算掉（时间轴与目标段从 0 起），再求值一次：
-        // 起手动作必须能被提交，但同一时刻只能有一批、只有一次求值。
+        // 开打瞬间先结算当下这一毫秒的事件批再求值一次：起手动作必须能被提交，但同一时刻只有一批、只有一次求值。
         World.Advance(0);
         PublishOnce(timing);
         onStep?.Invoke(0);
@@ -172,7 +146,7 @@ public sealed class WorldFramePump
     private long _schedulerTicks;
     private long _frameTicks;
 
-    // 一次求值：计时开着时把"整段 / 装状态 / 调度器 / 逐帧回调"四段分别记到 `PumpTiming`。
+    // 一次求值：计时开着时把四段分别记到 `PumpTiming`。
     private void PublishOnce(bool timing)
     {
         if (!timing)
@@ -189,8 +163,7 @@ public sealed class WorldFramePump
         PumpTiming.AddPublish(publishStamp, _sampleTicks, _schedulerTicks, _frameTicks);
     }
 
-    // 一帧的全部求值：执行宿主状态从世界现读，与 `CombatRoutineService.RunFrame` 同一组输入
-    // （GCD 剩余/时长、动画锁、是否读条、GCD 周期号）。窗口计算与提交都在调度器里。
+    // 一帧的全部求值：输入与 `CombatRoutineService.RunFrame` 同一组；窗口计算与提交都在调度器里。
     private void Pump(CombatFrame frame)
     {
         if (PumpTiming.Enabled)
@@ -228,7 +201,7 @@ public sealed class WorldFramePump
             GcdCycle: cycles.Advance(frame.Header.SampledAtMs, gcdRemaining, gcdDuration));
     }
 
-    // 包声明的动作表 → 发布器的采样条目（顺序即声明顺序，发布器自己会稳定排序）。
+    // 包声明的动作表 → 发布器的采样条目（发布器自己会稳定排序）。
     private static ActionSamplerEntry[] CreateEntries(ActionCatalog catalog)
     {
         var entries = new ActionSamplerEntry[catalog.Entries.Count];

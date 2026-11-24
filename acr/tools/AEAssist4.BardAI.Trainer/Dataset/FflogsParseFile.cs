@@ -3,10 +3,8 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `fflogs-v2-import` 复用的输入形状：单份 parse 文件的只读镜像（v2 导入只用其中的
-/// `Death` / `DowntimeWindow` 两个嵌套类型）。
-/// 字段名照脚本输出逐字对齐（`reportID`/`aDPS` 这类混合大小写用 <see cref="JsonPropertyNameAttribute"/>
-/// 点名），不改脚本的输出格式来迁就 C# 命名——脚本是下载侧的契约，这里是消费侧的镜像。
+/// `fflogs-v2-import` 复用的输入形状：单份 parse 文件的只读镜像（导入只用其中的 `Death` / `DowntimeWindow` 两个嵌套类型）。
+/// 字段名照脚本输出逐字对齐（`reportID`/`aDPS` 这类混合大小写用 <see cref="JsonPropertyNameAttribute"/> 点名）。
 /// 所有时刻都是相对战斗开始的毫秒（脚本侧已减掉 fight 的 `start_time`）。
 /// </summary>
 public sealed record FflogsParseFile
@@ -51,7 +49,7 @@ public sealed record FflogsParseFile
     [JsonPropertyName("duration")]
     public long DurationMs { get; init; }
 
-    /// <summary>与 <see cref="DurationMs"/> 同源（脚本写了两个键，保留兼容）。</summary>
+    /// <summary>与 <see cref="DurationMs"/> 同源（脚本写了两个键）。</summary>
     [JsonPropertyName("combatTime")]
     public long CombatTimeMs { get; init; }
 
@@ -59,7 +57,7 @@ public sealed record FflogsParseFile
     [JsonPropertyName("kill")]
     public bool Kill { get; init; }
 
-    /// <summary>施法条数；必须等于 <see cref="Casts"/> 的长度（导入时校验）。</summary>
+    /// <summary>施法条数。</summary>
     [JsonPropertyName("castCount")]
     public int CastCount { get; init; }
 
@@ -76,10 +74,8 @@ public sealed record FflogsParseFile
     public List<Cast> Casts { get; init; } = [];
 
     /// <summary>
-    /// 一次施法。`guid` 是游戏内动作 id，与模拟器 `SimulatedActionSpec.ActionId` 同一个数
-    /// （道具是七位以上的大数，如爆发药 34603667）；`name` 是报告客户端语言的显示名，
-    /// 跨报告可能不同语言——一切判定只认 guid，name 只给人看。
-    /// `target` 是 FFLogs actor id（null = 无目标事件，如自身为中心的团辅）。
+    /// 一次施法。`guid` 是游戏内动作 id（道具是七位以上的大数，如爆发药 34603667）；`name` 只是显示名，
+    /// 跨报告可能不同语言——判定只认 guid。`target` 是 FFLogs actor id（null = 无目标事件）。
     /// </summary>
     public sealed record Cast
     {

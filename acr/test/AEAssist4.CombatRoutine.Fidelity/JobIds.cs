@@ -3,14 +3,12 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 保真测试用的职业 id 场景表，从输出目录的 `Scenarios/brd-ids.json` 读取。
-/// 换职业时换文件；测试代码只引用语义名，不再散落数字。
+/// 保真测试用的职业 id 场景表，从输出目录的 `Scenarios/brd-ids.json` 读取；测试代码只引用语义名。
 /// </summary>
 public sealed class JobIds
 {
     private static readonly Lazy<JobIds> Lazy = new(Load);
 
-    /// <summary>当前加载的场景表。</summary>
     public static JobIds Current => Lazy.Value;
 
     private JobIds(Document document)
@@ -25,25 +23,18 @@ public sealed class JobIds
         _actors = document.Actors;
     }
 
-    /// <summary>职业短名（`brd`）。</summary>
+    /// <summary>职业短名（`brd`）与游戏职业 id。</summary>
     public string Job { get; }
-
-    /// <summary>游戏职业 id。</summary>
     public int JobId { get; }
 
-    /// <summary>状态 id。</summary>
+    // 状态 / 动作 / 对象 / 物品 id 表。
     public StatusTable Statuses { get; }
-
-    /// <summary>动作 id。</summary>
     public ActionTable Actions { get; }
-
-    /// <summary>对象 id（玩家/目标）。</summary>
     public ObjectTable Objects { get; }
 
     /// <summary>仅夹具使用的状态 id。</summary>
     public FixtureStatusTable FixtureStatuses { get; }
 
-    /// <summary>物品 id。</summary>
     public ItemTable Items { get; }
 
     private readonly Dictionary<string, Dictionary<string, long>> _actors;

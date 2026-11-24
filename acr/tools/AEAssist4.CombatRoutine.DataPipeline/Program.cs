@@ -9,17 +9,12 @@ using AEAssist4.CombatRoutine.DataPipeline.Top20;
 namespace AEAssist4.CombatRoutine.DataPipeline;
 
 /// <summary>
-/// `AEAssist4.CombatRoutine.DataPipeline` 的命令入口：数据管道负责把 FFLogs v2 事件归一、
-/// 推导 facts 草案、生成共识轴与参考集清单。不引用世界——facts 与轴不能拿本仓库的模拟器当证据，
-/// 否则是循环论证。
-///
-/// `data facts` 复核 DoT 全局时钟；`data axes` 出逐秒共识轴并与人工轴对比；
-/// `data buffs` 出队友 buff / 自己 buff 的相位分布；`data ingest` 把"已有 v2 缓存"归一成参考序列；
-/// `data reference` 出参考集的冻结清单。不做静默 0：未实现的管道打 0 会让 CI 与脚本以为数据已经产出。
+/// `AEAssist4.CombatRoutine.DataPipeline` 的命令入口：把 FFLogs v2 事件归一、推导 facts 草案、生成共识轴与参考集清单。
+/// 不引用世界——facts 与轴不能拿本仓库的模拟器当证据；也不做静默 0：未产出的管道必须失败，否则 CI 与脚本会以为数据已经产出。
 /// </summary>
 public static class Program
 {
-  /// <summary>入口：`data --help` / `data &lt;subcommand&gt;`。</summary>
+    /// <summary>入口：`data --help` / `data &lt;subcommand&gt;`。</summary>
     public static int Main(string[] args)
     {
         if (args.Length == 0 || IsHelp(args[0]))

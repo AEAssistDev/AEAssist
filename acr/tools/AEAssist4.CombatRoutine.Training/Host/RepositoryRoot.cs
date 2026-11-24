@@ -1,11 +1,10 @@
 namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
-/// ACR 仓库根与宿主夹具的发现。
-/// 仓库根认 `AEAssist.ACR.sln`（独立成仓后它就在根上）。在本仓开发时 ACR 工具的输出落在宿主仓的
-/// `Output/Tools/`，向上只会碰到宿主的 `AEAssist4.sln` 与旁边的 `acr/`，所以那个形态也认。
-/// 宿主夹具（`Simulation` 的机制 profile 与 boss 轴）不读宿主源码目录，而是读构建期
-/// 从 `$(HostFixturesDir)` 复制进输出目录的 `host-fixtures/`——ACR 只吃宿主编译产物。
+/// ACR 仓库根与宿主夹具的发现。仓库根认 `AEAssist.ACR.sln`（独立成仓后它就在根上）；
+/// 本仓开发时 ACR 工具的输出落在宿主仓的 `Output/Tools/`，向上只会碰到宿主的 `AEAssist4.sln` 与旁边的 `acr/`，
+/// 所以那个形态也认。宿主夹具（`Simulation` 的机制 profile 与 boss 轴）不读宿主源码目录，
+/// 读的是构建期从 `$(HostFixturesDir)` 复制进输出目录的 `host-fixtures/`——ACR 只吃宿主编译产物。
 /// </summary>
 public static class RepositoryRoot
 {
@@ -18,7 +17,6 @@ public static class RepositoryRoot
             var own = Path.Combine(directory.FullName, "AEAssist.ACR.sln");
             if (File.Exists(own)) return directory.FullName;
 
-            // 单仓双根的开发形态：宿主 sln 旁有 acr/ 子目录。
             var nested = Path.Combine(directory.FullName, "acr", "AEAssist.ACR.sln");
             if (File.Exists(nested)) return Path.GetDirectoryName(nested)!;
 
@@ -29,10 +27,7 @@ public static class RepositoryRoot
             $"AEAssist.ACR.sln not found above {start ?? AppContext.BaseDirectory}.");
     }
 
-    /// <summary>
-    /// 含 `artifacts/` 的根：单仓开发时宿主仓根（`Output/Tools/` 里的 ACR 工具与 ACR 测试都把产物
-    /// 写回宿主 `artifacts/`，CI 也按宿主根上传），独立成仓时就是 ACR 根。
-    /// </summary>
+    /// <summary>含 `artifacts/` 的根：单仓开发时是宿主仓根（ACR 工具与测试都把产物写回宿主 `artifacts/`），独立成仓时就是 ACR 根。</summary>
     public static string ArtifactsRoot => Path.Combine(ArtifactParent, "artifacts");
 
     /// <summary>产物树的父目录：单仓开发时是宿主仓根，独立成仓时是 ACR 根。</summary>
@@ -48,9 +43,9 @@ public static class RepositoryRoot
     }
 
     /// <summary>
-    /// 按 ACR 根解析相对路径，并吸收宿主仓根写法：
-    /// 开头的 `acr/` 先剥掉；`artifacts/…` 落到 <see cref="ArtifactsRoot"/>（宿主的产物树），
-    /// 其余（`config/…`、`test/…`、`docs/…`）落在 ACR 根。绝对路径原样规范化。
+    /// 按 ACR 根解析相对路径，并吸收宿主仓根写法：开头的 `acr/` 先剥掉；
+    /// `artifacts/…` 落到 <see cref="ArtifactsRoot"/>，其余（`config/…`、`test/…`、`docs/…`）落在 ACR 根。
+    /// 绝对路径原样规范化。
     /// </summary>
     public static string Resolve(string path)
     {
@@ -76,7 +71,6 @@ public static class RepositoryRoot
             return relative.Replace('\\', '/');
         return Path.GetFileName(path);
     }
-
 
     /// <summary>宿主夹具根：构建期从宿主 SDK 复制到输出目录的 `host-fixtures/`。</summary>
     public static string HostFixtures => Path.Combine(AppContext.BaseDirectory, "host-fixtures");

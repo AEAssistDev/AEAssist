@@ -3,12 +3,9 @@ using System.Text;
 
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
-/// <summary>
-/// `analyze apex-shadow` 的 Markdown 报告：中文，读数在前、口径在后。
-/// </summary>
+/// <summary>`analyze apex-shadow` 的 Markdown 报告：中文，读数在前、口径在后。</summary>
 internal static class ApexShadowMarkdown
 {
-    /// <summary>写报告。</summary>
     public static void Write(ApexShadowReport report, string path)
     {
         ArgumentNullException.ThrowIfNull(report);
@@ -228,7 +225,6 @@ internal static class ApexShadowMarkdown
         return builder.ToString();
     }
 
-    // 结论一句话。
     private static string VerdictText(string verdict) => verdict switch
     {
         "none" => "不做",

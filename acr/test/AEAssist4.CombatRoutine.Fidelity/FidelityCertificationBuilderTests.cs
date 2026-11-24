@@ -1,15 +1,12 @@
-﻿using AEAssist4.BardAI.Trainer;
-using Xunit;
-
+using AEAssist4.BardAI.Trainer;
 using AEAssist4.JobPack.Bard;
+using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 认证项从测量记录怎么换算出来。
-///
-/// 这一组钉的是"分母该是谁"：认证失败最常见的伪装不是算错比例，而是偷偷换分母
-/// （只数已映射的、只数有日志侧读取器的、把没量的维度从清单里去掉）。
+/// 认证项从测量记录怎么换算，钉的是"分母该是谁"：认证失败最常见的伪装不是算错比例，
+/// 而是偷偷换分母（只数已映射的、只数有日志侧读取器的、把没量的维度从清单里去掉）。
 /// </summary>
 public sealed class FidelityCertificationBuilderTests
 {
@@ -39,8 +36,7 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void AWorldThatInventsCastsIsCaughtByPrecisionEvenWhenRecallLooksFine()
     {
-        // 日志 100 发全复现，但世界多打了 900 发：召回 100 %、精确率 10 %。
-        // 只报召回会给满分，所以认证必须双向。
+        // 日志 100 发全复现、世界多打 900 发：召回 100 %、精确率 10 %，只报召回会给满分。
         var items = FidelityCertificationBuilder.Build(
             Measurement(strictMatched: 100, strictLog: 100, strictWorld: 1000));
 
@@ -74,11 +70,8 @@ public sealed class FidelityCertificationBuilderTests
     }
 
     /// <summary>
-    /// 全目标口径一旦量得出来，`dot-all-targets` 就必须用它的分子分母，不能借门那一份。
-    ///
-    /// 读数早就在报告里（`dot.allTargets`），认证项却还在报
-    /// `UNTESTED`——"测了但没人读"比"没测"更难发现，因为两者在报告里长得一模一样。
-    /// 夹具刻意让两个口径不同（门 8/10，全目标 12/20），从而分辨用的是哪一份。
+    /// 全目标口径量得出来时，`dot-all-targets` 必须用它的分子分母，不能借门那一份。
+    /// 夹具刻意让两个口径不同（门 8/10、全目标 12/20），从而分辨用的是哪一份。
     /// </summary>
     [Fact]
     public void DotAllTargetsReadsTheAllTargetNumbersNotTheGatesOwn()
@@ -98,10 +91,8 @@ public sealed class FidelityCertificationBuilderTests
     }
 
     /// <summary>
-    /// 全目标口径里也含主目标，所以它的分母永远不小于门的那个分母。
-    ///
-    /// 这是最便宜的一条结构不变量：如果哪天有人把 `DotAll` 误接成"只数非主目标"，两个数的相对大小会立刻反过来，
-    /// 而率本身可能仍然看起来合理。
+    /// 全目标口径含主目标，分母永远不小于门那个分母。若有人把它误接成"只数非主目标"，
+    /// 两个数的相对大小会立刻反过来，而率本身可能仍看起来合理。
     /// </summary>
     [Fact]
     public void TheAllTargetDenominatorNeverShrinksBelowTheMainTargetOne()
@@ -156,9 +147,8 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void KeyBuffsBeyondBattleVoiceNamesTheExcludedPotionsInsteadOfDroppingThem()
     {
-        // 排除项不能静默消失：药是道具，重放不投递道具施法，日志侧读取器也不收它。
-        // 于是这一行读到的计数必然是 0——不许把"没读"印成"真机上没吃药"，
-        // 所以 detail 只该说"排除了谁、为什么测不到"。
+        // 排除项不能静默消失：药是道具，重放不投递、读取器也不收，计数必然是 0——
+        // 不许把"没读"印成"真机上没吃药"，所以 detail 只说排除了谁、为什么测不到。
         var items = FidelityCertificationBuilder.Build(
             Measurement(keyBuffs: [(125u, 100, 100)], excludedPotions: 35));
         var beyond = items[5];
@@ -173,8 +163,7 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void CriticalMappingIsMeasuredInsteadOfHeldUntested()
     {
-        // 这一项必须实测，不许留 UNTESTED（只对账 cast 时它恒 UNTESTED）。世界侧记直伤、日志侧读直伤之后，
-        // 它有了真正的分母，于是"没测"这个状态不该再出现。
+        // 这一项必须实测（只对账 cast 时它恒 UNTESTED）；世界与日志都记直伤之后它有了真正的分母。
         var items = FidelityCertificationBuilder.Build(Measurement(
             damageMatched: 95,
             damageLog: 100,
@@ -202,8 +191,8 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void CriticalMappingNamesTheUnmappedActionsInsteadOfDroppingThem()
     {
-        // "非关键未知必须列明确排除名单"：药与自动攻击世界根本没有，它们不进分母，
-        // 但必须在 detail 里点名。写成 "excluded: none" 等于把排除项说没了。
+        // "非关键未知必须列明确排除名单"：药与自动攻击世界没有、不进分母，但必须在 detail 里点名；
+        // 写 "excluded: none" 等于把排除项说没了。
         var items = FidelityCertificationBuilder.Build(Measurement(
             damageMatched: 40,
             damageLog: 40,
@@ -235,8 +224,7 @@ public sealed class FidelityCertificationBuilderTests
     [Fact]
     public void AFullyMeasuredPassingFightStillCannotCertify()
     {
-        // 这是这一组最重要的断言：即使 cast / dot / buff 全达标，只要 key-buffs / critical-mapping
-        // 还没接线，整场认证就不成立。未测项不得通过。
+        // 即使 cast / dot / buff 全达标，只要 key-buffs / critical-mapping 还没接线，整场认证就不成立。
         var items = FidelityCertificationBuilder.Build(
             Measurement(
                 strictMatched: 1000,

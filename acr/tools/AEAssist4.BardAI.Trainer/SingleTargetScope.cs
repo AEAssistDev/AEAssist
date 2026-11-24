@@ -1,11 +1,9 @@
-using AEAssist4.CombatRoutine.Training;
-
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 进程级评测开关：由 <c>--single-target</c> 在 <see cref="CliOptions.Parse"/> 时设定，默认关。
-/// 开启后，策略侧（AI 臂）看到的帧只保留当前目标为可选中敌对（见 <see cref="SingleTargetFrameSource"/>），
-/// 使覆盖/敌对计数恒为 1；世界结算、重放臂与生产代码都不变。
+/// 开启后策略侧（AI 臂）看到的帧只保留当前目标为可选中敌对（见 <see cref="SingleTargetFrameSource"/>），
+/// 世界结算、重放臂与生产代码都不变。
 /// </summary>
 public static class SingleTargetScope
 {

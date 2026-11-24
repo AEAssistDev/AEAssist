@@ -1,12 +1,8 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 一条模式 + 它的终态 + 它对应的基因草稿（`null` = 今天没有机制能表达它）。
-///
-/// <para>
-/// 草稿在这里留住，是因为报告里两处都要它：覆盖不足那张表要写"再攒够条数就会变成哪种基因"，
-/// 等机制那张表要区分"没有机制"与"只是条数不够"。重算一次分类会让两处有分叉的机会。
-/// </para>
+/// 一条模式 + 它的终态 + 它对应的基因草稿（`null` = 今天没有机制能表达它）。草稿留在这里，
+/// 是为了让「覆盖不足」与「等机制」两张表共用同一份分类结果。
 /// </summary>
 internal sealed record GenePatternFate(GenePattern Pattern, GenePatternStatus Status, GeneDraft? Draft)
 {

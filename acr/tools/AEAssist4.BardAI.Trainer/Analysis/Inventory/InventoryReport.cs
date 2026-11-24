@@ -1,8 +1,5 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
-// 报告落盘用的形状（只读数据面）。字段名一律英文 camelCase（序列化时统一换名），
-// 与账里 tolerance 无关：这里是给人看与给脚本读的投影，不做任何再计算。
-//
 /// <summary>一份窗口库存账报告：所有被测跑道分组的总和。</summary>
 internal sealed record InventoryReport(
     int Copies,
@@ -12,8 +9,8 @@ internal sealed record InventoryReport(
 /// <summary>一组读数：同一个集/场景跑 N 个副本的结果（副本之间应当逐位相同）。</summary>
 internal sealed record InventoryReportGroup(
     string Set,
-    // 读数来源：episode（selection 集，走 BardEpisodeRunner 的逐停点轨迹）或 replay（fflogs 集，
-    // 走 ScenarioRunner + RoutineHost 的世界出手日志）。两把尺子的窗口与施放不可比，所以必须标出来。
+    // 读数来源：episode（走 BardEpisodeRunner 的逐停点轨迹）或 replay（走 ScenarioRunner + RoutineHost）；
+    // 两把尺子的窗口与施放不可比，必须标出来。
     string Probe,
     string Scenario,
     long DurationMs,
@@ -34,16 +31,14 @@ internal sealed record InventoryReportWindow(
     long StartMs,
     long EndMs,
     long LengthMs,
-    // 窗内**估计**能腾出几个织入格（见 `InventoryWeaveCapacity`）：整 GCD 槽 × 每槽两发，
-    // 减去窗头排班强制占掉的 oGCD 件数。不是严格上界也不是严格下界——窗尾不完整的槽偏小、
-    // GCD 网格锚在爆发锚点偏大、同窗其它 oGCD 的占用这里没扣（最大的一项，在缺口队列里按行扣）。
+    // 窗内估计能腾出几个织入格（见 `InventoryWeaveCapacity`）：整 GCD 槽 × 每槽两发，减去窗头排班强制占掉的 oGCD 件数。
+    // 不是严格上界也不是严格下界：窗尾不完整的槽偏小、GCD 网格锚在爆发锚点偏大、同窗其它 oGCD 占用这里没扣。
     int WeaveSlotsEstimate,
     IReadOnlyList<InventoryReportRow> Resources);
 
 /// <summary>
-/// 一格：某窗起点上某一行资源的观测读数（单位见 <see cref="Unit"/>）。
-/// <see cref="CapacityLowerBound"/> 为 null 表示这一行不参与缺口归因（DoT/尾声只报窗头余量）。
-/// <see cref="Headroom"/> 为 null 表示这一档不给缺口（诗心行：产出受歌与概率门控，不可咎责）。
+/// 一格：某窗起点上某一行资源的观测读数（单位见 <see cref="Unit"/>）。<see cref="CapacityLowerBound"/> 为 null
+/// 表示这一行不参与缺口归因（DoT/尾声只报窗头余量）；<see cref="Headroom"/> 为 null 表示这一档不给缺口（诗心行）。
 /// </summary>
 internal sealed record InventoryReportRow(
     string Key,

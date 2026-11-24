@@ -3,31 +3,12 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 死亡场景族的网格：把「死亡时刻 × 死亡时长 × 战斗长度」做成 <b>场景的轴</b>，
-/// 而不是策略侧的旋钮。
+/// 死亡场景族的网格：把「死亡时刻 × 死亡时长 × 战斗长度」做成场景的轴，而不是策略侧的旋钮。
 ///
-/// <para>
-/// 三条基轴只有填充窗（免疫 / 不可选中），死亡段一律由
-/// <see cref="DeathScheduleFactory.BuildDeath"/> 现场造：它与重叠的填充窗做裁剪，再插一段
-/// `PlayerDead`。因此死亡这件事只经 `FightSchedule` 进入推演，策略侧看不到任何新字段
-/// （`BardPolicyParameters` / `SchedulePlan` 一个字不动，也不新增 `StrategyGeneKind`）。
-/// </para>
-/// <para>
-/// 三个关键采样点（`recovery.md` 点名的三个）各自带 <see cref="KeyPointWeight"/>：
-/// <list type="bullet">
-/// <item><description>`window-tail`：窗口内剩 15 秒复活（团辅窗 `[5s, 25s)`，复活在 10 秒）——
-/// 补交判断；</description></item>
-/// <item><description>`window-before`：窗口前 10 秒复活（240 秒轴上复活在 115 秒、窗口在 125 秒）——
-/// 留还是交；</description></item>
-/// <item><description>`mages-landed`：贤者之歌刚落地的同一帧死亡（歌轴实测 43300ms 落地）——
-/// 歌复唱网格的最坏情况。</description></item>
-/// </list>
-/// 其余格按死亡时长（3 / 6 / 8 / 16 / 20 秒）、战斗长度（150 / 240 秒）与其余时刻铺开。
-/// </para>
-/// <para>
-/// 每格都带一条同轴无死亡孪生：死亡族的读数不能用绝对威力比（不同轴长度不可比），
-/// 损失口径只能是 `twin.objective − cell.objective`（与 `death-recovery` 矩阵同一条）。
-/// </para>
+/// 三条基轴只有填充窗（免疫 / 不可选中），死亡段一律由 <see cref="DeathScheduleFactory.BuildDeath"/> 现场造；
+/// 策略侧看不到任何新字段（`BardPolicyParameters` / `SchedulePlan` 不动，也不新增 `StrategyGeneKind`）。
+/// 三个关键采样点各带 <see cref="KeyPointWeight"/>，其余格按死亡时长、战斗长度与其余时刻铺开。
+/// 每格都带一条同轴无死亡孪生：死亡族的损失口径只能是 `twin.objective − cell.objective`（与 `death-recovery` 矩阵同一条）。
 /// </summary>
 internal static class DeathScenarioGrid
 {

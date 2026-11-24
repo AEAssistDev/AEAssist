@@ -5,19 +5,10 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 从一份 v2 数据集推出那份运气脚本（<see cref="SimulatedProcScript"/>）。与按 cast-only 行推导的
-/// `ProcScriptDeriver` 的分工：两条缝的证据来源不同，逐缝标等级。
-///
-///  * 鹰眼 —— `exact(buff)`：`applybuff`/`refreshbuff` 1003861 的时刻就是"发这一发 GCD 的那一刻"
-///   （6 份实测里与诗人上一发 cast 的间隔是 0ms，最多 1ms）。脚本的坐标是"第几次武器技能提交之后"
-///   （1-based），所以序号 = 该时刻紧邻之前那次 GCD 在记录里的序号 —— 观测决定，不再靠回看窗口补。
-///  * 诗心 —— `exact(gauge)` 或 `derived`：`gaugeupdate` 的 `data2` 高位字节是诗心层数，
-///   但只有量谱属于诗人自己时（`data1` 最低字节 = 23，且主人就是 `meta.BardActorId`）才是读数；
-///   否则退回 `repertoire:full` 最大值假设（复用 `ProcScriptDeriver`，不另写一份）。
-///   量谱路径上若有发放锚点找不到空槽、或落在所有歌的跨度之外，发数就不完整：等级降回 `derived`
-///   并在报告里写 `repertoireDropped=N`，不把残缺的脚本标成 `exact(gauge)`。
-///
-/// 报告必须带 <see cref="Result.Describe"/> 那一行；它把两条缝等级、发数、歌数与假设逐项写出来。
+/// 从一份 v2 数据集推出运气脚本（<see cref="SimulatedProcScript"/>），两条缝分标等级。
+/// 鹰眼 = `exact(buff)`：`applybuff` 1003861 的时刻紧邻的上一发 GCD 序号（1-based）。
+/// 诗心 = `exact(gauge)`（量谱属诗人时），否则 `repertoire:full` 最大值假设（复用 `ProcScriptDeriver`）。
+/// 量谱路径有锚点落不到槽时降回 `derived` 并写 `repertoireDropped=N`，不把残缺脚本标成 exact。
 /// </summary>
 public static class FflogsV2ProcScript
 {
@@ -40,8 +31,7 @@ public static class FflogsV2ProcScript
             var ordinal = OrdinalBefore(gcds, at);
             if (ordinal <= 0)
             {
-                // 记录里第一发 GCD 之前就有鹰眼（不可能来自武器技能，只可能是记录缺了前文）：
-                // 1-based 契约的下限是 1，给一份能跑的脚本并在报告里标退化。
+                // 记录里第一发 GCD 之前就有鹰眼：1-based 下限是 1，给一份能跑的脚本并标退化。
                 degenerate = true;
                 hawksEye.Add(1);
                 continue;
@@ -100,12 +90,8 @@ public static class FflogsV2ProcScript
     }
 
     /// <summary>
-    /// 诗心逐首脚本：发数从量谱读（exact(gauge)），落在第几跳是推的（derived）。
-    ///
-    /// 为什么落点只能推：`gaugeupdate` 的样本时刻不在 DoT 跳节拍上——实测发放样本相对前一跳
-    /// DoT 伤害的偏移在 0~3000ms 里散着（中位约 1.6 秒），而相邻两次发放的间隔又是稳定的 ~2990ms。
-    /// 也就是"节拍保住了、相位没保住"（客户端把量谱快照攒着发）。所以只能按"本首歌的跨度 ÷ 本首歌的
-    /// 跳数"把发放时刻折算成槽号；同一首歌内相对位置可信，整体可能整体错开一跳。
+    /// 诗心逐首脚本：发数从量谱读（exact(gauge)），落点是推的（derived）。`gaugeupdate` 的样本时刻
+    /// 不在 DoT 跳节拍上（相位散、节拍稳），只能按"本首歌跨度 ÷ 跳数"折算槽号，整体可能错开一跳。
     /// </summary>
     private static List<IReadOnlyList<bool>> FromGauge(FflogsV2Import import, FflogsV2Gauge gauge, out int droppedAnchors)
     {
@@ -153,8 +139,7 @@ public static class FflogsV2ProcScript
                 if (anchor < start || anchor >= start + span)
                     continue;
 
-                // 就近找空槽：先往后找、再往前找。发数因此一个不丢（除了一首歌里发放比跳数还多的
-                // 退化情形），相对先后也保住了。
+                // 就近找空槽：先往后、再往前；发数一个不丢（除发放比跳数多的退化情形），相对先后保留。
                 var desired = Math.Clamp((int)((anchor - start) / period), 0, ticks - 1);
                 var slot = -1;
                 for (var offset = 0; offset < ticks; offset++)
@@ -184,7 +169,7 @@ public static class FflogsV2ProcScript
             songs.Add(flags);
         }
 
-        // 丢掉锚点意味着脚本的诗心发数不完整，报告与证据等级都要看得见（见 `Result.RepertoireEvidence`）。
+        // 丢掉锚点 = 诗心发数不完整，报告与证据等级都要看得见（见 `Result.RepertoireEvidence`）。
         droppedAnchors = anchors.Count - placed.Count;
         return songs;
     }
@@ -192,18 +177,10 @@ public static class FflogsV2ProcScript
     private static bool IsSong(long actionId) =>
         actionId is ProcScriptDeriver.WanderersMinuet or ProcScriptDeriver.MagesBallad or ProcScriptDeriver.ArmysPaeon;
 
-    /// <summary>
-    /// 推出来的脚本与它的诊断。`Script` 交给 `FflogsReplay`；其余字段只给报告/测试读。
-    /// 两条缝的证据等级分开记，因为"鹰眼是读数、诗心是假设"这种混合必须在报告里看得出来。
-    /// </summary>
-    /// <param name="Script">推出来的运气脚本。</param>
-    /// <param name="RepertoireFromGauge">诗心是否由量谱直接读出（false = `repertoire:full` 假设）。</param>
-    /// <param name="HawksEyeGrants">鹰眼序号个数（去重后）。</param>
-    /// <param name="RepertoireGrants">诗心 true 的个数。</param>
-    /// <param name="Songs">逐首脚本的行数（= 记录里唱过几首歌）。</param>
-    /// <param name="ProcCasts">记录里辉煌箭/影噬箭的发数（鹰眼的证据数）。</param>
-    /// <param name="DegenerateHawksEye">是否出现过"第一发 GCD 之前就有鹰眼"（已退到序号 1）。</param>
-    /// <param name="DroppedRepertoireAnchors">量谱里有发放、但找不到落点（无空槽或不在任何歌跨度内）的锚点数。</param>
+/// <summary>
+/// 推出来的脚本与诊断。`Script` 交给 `FflogsReplay`，其余字段只给报告/测试读；
+/// 两条缝的等级分开记，混合必须在报告里看得出来。
+/// </summary>
     public sealed record Result(
         SimulatedProcScript Script,
         bool RepertoireFromGauge,
@@ -218,8 +195,7 @@ public static class FflogsV2ProcScript
         public string HawksEyeEvidence => "exact(buff)";
 
         /// <summary>
-        /// 诗心那一缝的证据等级：发数是读数、落点是推的。有锚点没落槽时降回 `derived`：
-        /// 发数已经不完整，不能再把整份脚本标成 `exact(gauge)`。
+        /// 诗心证据等级：发数是读数、落点是推的。有锚点没落槽时降回 `derived`（发数已不完整）。
         /// </summary>
         public string RepertoireEvidence => RepertoireFromGauge && DroppedRepertoireAnchors == 0
             ? "exact(gauge)"
@@ -229,9 +205,8 @@ public static class FflogsV2ProcScript
         public string PlacementEvidence => RepertoireFromGauge ? "derived(slot)" : string.Empty;
 
         /// <summary>
-        /// 报告行：`script=exact(buff)+exact(gauge) placement=derived(slot) grants=NN songs=N ...`；
-        /// 诗心是假设时额外带 `assumption=repertoire:full`（逐字，不许省）；有锚点丢掉时带
-        /// `repertoireDropped=N`（逐字，不许省）。
+        /// 报告行。逐字不许省：`script=…+…`；假设时 `assumption=repertoire:full`；
+        /// 丢锚点时 `repertoireDropped=N`。
         /// </summary>
         public string Describe()
         {

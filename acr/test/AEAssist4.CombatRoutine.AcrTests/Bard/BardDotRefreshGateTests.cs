@@ -9,12 +9,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// `BardDotRefreshGate.DotRemaining` 的读数口径：单条 DoT 在目标身上还剩多少。
-///
-/// <para>
-/// 这个读数服务于"单条 DoT 不许提前重铺"（`GreedyCandidates` 的 `singleDotRefresh` 判据）：
-/// 三种返回值各有含义，混掉任意两种都会剪错候选——没挂着要当"到期"（补缺口），
-/// 读不到目标要当"不知道"（不剪），还挂着的才是真的剩余。
-/// </para>
+/// 它服务于"单条 DoT 不许提前重铺"（`GreedyCandidates` 的 `singleDotRefresh`）：
+/// 没挂着要当"到期"（补缺口），读不到目标要当"不知道"（不剪），还挂着的才是真的剩余。
 /// </summary>
 public sealed class BardDotRefreshGateTests
 {

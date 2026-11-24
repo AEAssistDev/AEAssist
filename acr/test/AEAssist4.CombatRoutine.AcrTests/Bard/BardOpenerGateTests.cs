@@ -6,11 +6,7 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 起手期望剩下的唯一落点：药水时点（起手是配置项，训练只产出"第 N 拍开完团辅" + "要不要喝药"）。
-///
-/// <para>
-/// 压制三件自增伤的那个用法已随位策略一起删除：候选域不再有"压到第几拍"的过滤，
-/// 开窗时机由时间轴与候选收益回答。这里只钉"这一段喝不喝"。
-/// </para>
+/// 开窗时机由时间轴与候选收益回答，这里只钉"这一段喝不喝"。
 /// </summary>
 public sealed class BardOpenerGateTests
 {
@@ -40,11 +36,7 @@ public sealed class BardOpenerGateTests
 
     /// <summary>
     /// 药水：默认这一段要喝；声明不喝时压满整段起手爆发窗（目标拍起 8 拍），窗过了第一瓶落在下一个窗头。
-    ///
-    /// <para>
-    /// 压制终点是"第一个爆发窗走完"而不是"目标拍"——`BardPotionRule` 本来就要求双团辅已落地才喝，
-    /// 而那正好发生在目标拍，压到目标拍等于没压。
-    /// </para>
+    /// 压制终点是"第一个爆发窗走完"而不是目标拍——`BardPotionRule` 要求双团辅已落地才喝，压到目标拍等于没压。
     /// </summary>
     [Fact]
     public void ThePotionOnlyWaitsWhenTheOpenerSaysSo()

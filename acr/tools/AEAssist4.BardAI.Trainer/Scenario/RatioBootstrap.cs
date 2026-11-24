@@ -1,4 +1,4 @@
-﻿namespace AEAssist4.BardAI.Trainer.Scenario;
+namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>逐副本比值的分布摘要：中位数 + 固定种子 bootstrap 给出的单侧 95% 区间。</summary>
 internal static class RatioBootstrap

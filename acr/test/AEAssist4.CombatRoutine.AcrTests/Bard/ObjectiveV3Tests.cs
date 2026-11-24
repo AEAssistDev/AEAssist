@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -10,10 +10,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 训练目标（`docs/contracts/objective-v3.md`，北极星）：
-/// 唯一目标 = 每 120 秒的加权威力 `WeightedPotency / ActiveMs × 120000`；原始威力（ACT 口径）、
-/// 期望伤害、团辅增量与 v1 的四项塑形全部只作诊断，不进目标。聚合只按场景权重平均这个"率"，
-/// 不再二次归一；跨代选优用固定选择集（轮换禁用与 `mix*` 只服务候选 fitness）。
+/// 训练目标（`docs/contracts/objective-v3.md`，北极星）：唯一目标 = 每 120 秒的加权威力
+/// `WeightedPotency / ActiveMs × 120000`；原始威力、期望伤害、团辅增量与 v1 的四项塑形只作诊断。
+/// 聚合只按场景权重平均这个"率"，跨代选优用固定选择集。
 /// </summary>
 public class ObjectiveV3Tests
 {

@@ -1,32 +1,16 @@
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 手写诗人 ACR（对照组）：3G 起手 + 一张固定优先级表。存在的唯一目的是给训练出来的策略一个
-/// 同一跑道、同一调度器、同一动作目录下的手写基准——"AI 到底比人写的规则表强还是弱"必须有读数，
-/// 不能只跟自己比。
-///
-/// 规则口径（7.0 诗人通用循环，来源是 NGA `tid=41932841` 与 Wotou 的 3G/5G 谱系）：
-///  * 起手：`3g100` —— 倒计时 1.5 秒预铺狂风蚀箭 → 放浪神歌 → 碎心箭 → 烈毒咬箭 → 药 →
-///   猛者（后半）→ 爆发射击 → 战斗之声（前半）+ 光明神（后半）→ 填充一击拿九天的插槽 → 返场余音。
-    ///   与 `src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs` 的同一份序列逐条一致（这里是手写 ACR 自己的副本，
-    ///   因为训练器不引用 ACR 包，也不能引用 `AEAssist.ACR.BardAI` 的 internal 数据）；改那一边要同步改这里，
-///   否则"AI vs 手写"的对照会同时量到起手差异。
-///  * 歌轴：放浪神 → 贤者 → 军神，按"当前歌剩 2 / 5 / 8 秒"切（45 秒歌 × 3 首必须压进 120 秒复唱周期，
-///   所以总得提前 15 秒切；把提前量全给军神 = 让 120 秒爆发落在军神收尾的 10 秒「军神的加护」上）。
-///  * GCD：双 DoT（缺就补，任一剩 ≤ 3 秒用伶牙俐齿续）→ 爆破箭 / 共鸣箭 / 返场余音（proc）→
-///   绝峰箭（灵魂之声 ≥ 80）→ 辉煌箭（鹰眼/纷乱箭）→ 爆发射击。
-///  * oGCD：猛者 → 战斗之声 → 光明神（≥ 1 种尾声）→ 纷乱箭 → 九天连箭 → 侧风诱导箭 →
-///   碎心箭 → 完美音调（诗心 3 层）。
-///
-/// 它不是生产代码：没有设置面板、没有热键、没有手动控制 UI；场景限制（关爆发/关 DoT/禁用）
-/// 走包内同一份 <see cref="BardControl.IsBlockedBy"/>，所以"受限局面下这条规则表崩不崩"也是一条真读数。
+/// 手写诗人 ACR（对照组）：3G 起手 + 一张固定优先级表，只用于给训练出来的策略提供同一跑道、同一调度器、
+/// 同一动作目录下的手写基准。它不是生产代码：没有设置面板、热键与手动控制 UI。
+/// 起手与 <c>src/AEAssist.ACR.BardAI/Bard/BardOpeners.cs</c> 的 3g100 逐条一致（训练器不能引用包内 internal 数据，
+/// 所以这里是副本）；改那一边要同步改这里，否则"AI vs 手写"会同时量到起手差异。
+/// 场景限制（关爆发/关 DoT/禁用）走包内同一份 <see cref="BardControl.IsBlockedBy"/>。
 /// </summary>
 public sealed class HandwrittenBardRotation : IRotationCallbackHost
 {
@@ -44,12 +28,12 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
         new(OgcdKey, ResolverLane.Ogcd),
     ];
 
-    // 歌轴：当前歌剩多少毫秒时切下一首（旅 2 秒 / 贤 5 秒 / 军 8 秒 → 43 + 40 + 37 = 120 秒）。
+    // 歌轴：当前歌剩多少毫秒时切下一首（军神 2 秒 / 贤者 5 秒 / 放浪神 8 秒 → 43 + 40 + 37 = 120 秒）。
     private const long MinuetCutMs = 2_000;
     private const long BalladCutMs = 5_000;
     private const long PaeonCutMs = 8_000;
 
-    // 伶牙俐齿的续 DoT 窗口：任一条剩不到 3 秒就续（真机上再晚就掉一跳）。
+    // 伶牙俐齿的续 DoT 窗口：任一条剩不到 3 秒就续（再晚就掉一跳）。
     private const long IronJawsWindowMs = 3_000;
 
     // 切歌前给歌轴留出的插槽视野：一个 GCD 周期（2.5 秒）加一点余量。
@@ -119,7 +103,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
     {
         if (_openerRequested)
             return ResolverResult.NoDecision;
-        // 手动控制比起手更硬：序列里有被关掉的动作就整段不跑（与 AI 包的 `BardAiPlans.AllowedBy` 同一条）。
+        // 手动控制比起手更硬：序列里有被关掉的动作就整段不跑（与包内 BardAiPlans.AllowedBy 同一条）。
         foreach (var step in _steps)
         {
             if (step.Kind is ActionKind.Potion or ActionKind.Item)
@@ -135,7 +119,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
     private PlanStepResult ExecuteStep(ICombatFrame frame, in OpenerStep step)
     {
         var key = new ActionCatalogKey(step.Key);
-        // 药水/道具：作者侧不等待，直接交出去；宿主拿不到物品就跳过本步（`PlanStateMachine` 的既定语义）。
+        // 药水/道具：作者侧不等待，直接交出去；宿主拿不到物品就跳过本步（PlanStateMachine 的既定语义）。
         if (step.Kind is ActionKind.Potion or ActionKind.Item)
             return PlanStepResult.Execute(Intent(step, ActionTarget.Self));
 
@@ -151,8 +135,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
         return PlanStepResult.Execute(Intent(step, TargetOf(key)));
     }
 
-    // 目标兼容性以动作目录为准：自身技写 Self，其余打当前目标。目录里每一条都有声明，
-    // 查不到就退回当前目标（不会凭空造一个 Self 技出来）。
+    // 目标兼容性以动作目录为准：自身技写 Self，其余打当前目标；查不到就退回当前目标（不凭空造 Self 技）。
     private static ActionTarget TargetOf(ActionCatalogKey key)
     {
         foreach (var entry in BardActions.Entries)
@@ -205,9 +188,9 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
             });
     }
 
-    // 步骤声明：StepKey 是 plan 内的键，Key 是 catalog 键（两者在 3G 里同名前缀）。
-    // 100 级形状与 `BardOpeners.ThreeG100` 对齐：同一 GCD 的两发 oGCD 第一发 Asap、第二发 SecondHalf；
-    // 填充一拍把九天放在返场余音之前（九天不依赖光明神 3863）。
+    // 步骤声明：StepKey 是 plan 内的键，Key 是 catalog 键（3G 里两者同名前缀）。
+    // 100 级形状与 BardOpeners.ThreeG100 对齐：同一 GCD 的两发 oGCD 第一发 Asap、第二发 SecondHalf；
+    // 填充一拍把九天放在返场余音之前（九天不依赖光明神的 3863）。
     private static OpenerStep[] OpenerSteps() =>
     [
         new("01.stormbite", "stormbite", ActionKind.Gcd, WeaveTiming.Asap, HoldGcdCycle: true, PlanFailurePolicy.Skip, CountdownMs: 1_500),
@@ -233,7 +216,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
             return ResolverResult.NoDecision;
         var state = ReadState(frame);
 
-        // 1. 双 DoT：缺就补；都在但要掉了就伶牙俐齿一次续两条。
+        // 双 DoT：缺就补；都在但要掉了就用伶牙俐齿一次续两条。
         if (!state.DotBlocked)
         {
             if (state.CausticRemainingMs > 0 && state.StormRemainingMs > 0
@@ -246,7 +229,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
                 return Gcd(BardAction.CausticBite);
         }
 
-        // 2. proc 与资源 GCD：按"这一发现在值多少威力"排。
+        // proc 与资源 GCD：按"这一发现在值多少威力"排。
         if (state.BlastReady && Usable(BardAction.BlastArrow, frame))
             return Gcd(BardAction.BlastArrow);
         if (state.ResonantReady && Usable(BardAction.ResonantArrow, frame))
@@ -258,7 +241,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
         if ((state.HawksEye || state.HasBarrageBuff) && Usable(BardAction.RefulgentArrow, frame))
             return Gcd(BardAction.RefulgentArrow);
 
-        // 3. 保底填充。禁不掉（与包内同一条下界）。
+        // 保底填充，禁不掉（与包内同一条下界）。
         return Gcd(BardAction.BurstShot);
     }
 
@@ -268,19 +251,18 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
     {
         var state = ReadState(frame);
 
-        // 1. 歌轴：下一首该唱的歌 + 当前歌的切歌阈值。
+        // 歌轴：下一首该唱的歌 + 当前歌的切歌阈值。
         if (NextSong(state.Song) is { } next
             && Usable(SongAction(next), frame)
             && (state.Song == BardSong.None || state.SongRemainingMs <= CutMsFor(state.Song)))
             return Ogcd(SongAction(next));
 
-        // 1.5 歌轴留插槽：切歌窗口按 NGA 的 2/5/8 秒，可一个 GCD 周期就是 2.5 秒——如果这一拍把仅剩的
-        // 插槽花在碎心/侧风上，切歌就要等下一个周期，而那时歌已经到期（诗心清零 + 空等 120 秒复唱，
-        // 实测代价是整场丢 8%）。所以"离切歌不到一个 GCD 周期"时，非歌 oGCD 一律让路。
+        // 歌轴留插槽：离切歌不到一个 GCD 周期时非歌 oGCD 一律让路——若这一拍把仅剩的插槽花在碎心/侧风上，
+        // 切歌要等下一个周期，那时歌已到期（诗心清零 + 空等 120 秒复唱）。
         if (state.Song != BardSong.None && state.SongRemainingMs <= CutMsFor(state.Song) + SongLookaheadMs)
             return ResolverResult.NoDecision;
 
-        // 2. 爆发四件：有就交（与 AI 包的先验同一个顺序：猛者 → 战斗之声 → 光明神 → 纷乱箭）。
+        // 爆发四件有就交（与 AI 包的先验同一个顺序：猛者 → 战斗之声 → 光明神 → 纷乱箭）。
         if (!state.BurstBlocked)
         {
             if (Usable(BardAction.RagingStrikes, frame))
@@ -293,14 +275,14 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
                 return Ogcd(BardAction.Barrage);
         }
 
-        // 3. 常规 oGCD：九天（15 秒）最值钱，其次侧风（60 秒）与碎心（3 层 × 15 秒）。
+        // 常规 oGCD：九天（15 秒）最值钱，其次侧风（60 秒）与碎心（3 层 × 15 秒）。
         if (Usable(BardAction.EmpyrealArrow, frame))
             return Ogcd(BardAction.EmpyrealArrow);
         if (Usable(BardAction.Sidewinder, frame))
             return Ogcd(BardAction.Sidewinder);
         if (Usable(BardAction.HeartbreakShot, frame))
             return Ogcd(BardAction.HeartbreakShot);
-        // 4. 完美音调只打 3 层（1/2 层的威力远低于把这一插留给别的）。
+        // 完美音调只打 3 层（1/2 层的威力远低于把这一插留给别的）。
         if (state.Song == BardSong.WanderersMinuet && state.Repertoire >= 3 && Usable(BardAction.PitchPerfect, frame))
             return Ogcd(BardAction.PitchPerfect);
         return ResolverResult.NoDecision;
@@ -314,8 +296,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
         _ => BardSong.WanderersMinuet
     };
 
-    // 歌 → 唱它那个动作。歌的文件名（`BardSong`）与动作枚举（`BardAction`）是两套值，
-    // 这里只在"下一首是谁"这一处做一次翻译。
+    // 歌 → 唱它那个动作：歌的枚举与动作枚举是两套值，只在这一处翻译。
     private static BardAction SongAction(BardSong song) => song switch
     {
         BardSong.WanderersMinuet => BardAction.WanderersMinuet,
@@ -330,8 +311,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
         _ => PaeonCutMs
     };
 
-    // 可用 = 帧里说就绪 + 没有被场景/玩家关掉。两个判据分别来自帧与包内 mask，
-    // 与 AI 包的顺序一致（先问玩家禁用，再问就绪不需要——这里只做合取）。
+    // 可用 = 帧里说就绪 + 没有被场景/玩家关掉（两条判据的合取）。
     private bool Usable(BardAction action, ICombatFrame frame) =>
         !_control.IsBlocked(action) && FrameQuery.ActionReady(frame, BardActions.Of(action).Key);
 
@@ -409,4 +389,3 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
         PlanFailurePolicy Failure,
         long? CountdownMs);
 }
-

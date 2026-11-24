@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -24,17 +24,14 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 模拟器与诗人包接起来之后的场景门禁：跑道铺法、事件确认链、无头 `--combat-run` 的属性。
-//
-// 与 `ProductionAcceptanceTests` 同一个 collection：那条无头 `--combat-run` 走
-// `CoreEntry.Initialize` → `App.Initialize` → `CoreLogger.SetDalamudLog`（`App.cs:42`），会覆盖
-// 进程级的 Dalamud 双写目标；而 `ProductionAcceptanceTests` 有两条测试正靠那个目标断言日志原文。
-// 不同 collection 默认并行（本工程没有 `xunit.runner.json`），撞上就是假红。
+// 与 `ProductionAcceptanceTests` 同一个 collection：那条无头 `--combat-run` 走 `CoreEntry.Initialize`
+// → `App.Initialize` → `CoreLogger.SetDalamudLog`（`App.cs:42`），会覆盖进程级的 Dalamud 双写目标，
+// 而 `ProductionAcceptanceTests` 有两条测试正靠那个目标断言日志原文；不同 collection 默认并行，撞上就是假红。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class SimulatorBardScenarioTests
 {
     // 真实适配器的事件来源在单测里建不起来（要真的 ActionManager），但模拟器用的是同一套契约形状：
-    // 动作序号推进 = 用掉了一个动作。这条测试验证"提交 → 下一帧序号事件 → 确认"整条链真的是通的，
-    // 而不是只能一路等到超时。
+    // 动作序号推进 = 用掉了一个动作。这里验证"提交 → 下一帧序号事件 → 确认"整条链真的通，而不是一路等到超时。
     [Fact]
     public void SimulatorActionSourceConfirmsSubmittedAttemptThroughItsSequenceEvent()
     {
@@ -126,10 +123,8 @@ public sealed class SimulatorBardScenarioTests
         public void Dispose() { }
     }
 
-    // "开场爆发之后"：起手那几发（Raging Strikes / Battle Voice / Radiant Finale / Barrage / 爆发药）
-    // 刚过去 20 秒，歌已经唱起来。这条测试钉的是这个场景真能把世界铺成战斗中段——五发都报未就绪，
-    // 而且剩余复唱正好是"总时长减 20 秒"：铺进去的已过去量确实被读了出来，不是笼统地"都不可用"
-    // （那样的话"打完爆发"与"打完爆发 20 秒后"就分不出来了）。
+    // "开场爆发之后"：起手那几发刚过去 20 秒，歌已经唱起来。钉的是世界真能铺成战斗中段——五发都报未就绪，
+    // 且剩余复唱正好是"总时长减 20 秒"，不是笼统地"都不可用"（否则"打完爆发"与"打完爆发 20 秒后"分不出来）。
     [Fact]
     public void PostOpenerScenarioParksTheBurstAbilitiesOnRecast()
     {
@@ -149,8 +144,7 @@ public sealed class SimulatorBardScenarioTests
         Assert.Equal(100_000f, world.GetCooldownMs(BardActions.Of(BardAction.Barrage).CanonicalId));
 
         // 道具的复唱是另一张表，所以要从道具那一路读回来（这正是 `PutItemOnRecast` 存在的原因）。
-        // id 用真正那瓶敏捷药（49235），不是随手编一个数。总时长是共享药 spec 的 270 秒
-        //（`BardActionTable.BardPotionRecastMs`，HQ 真机口径），
+        // id 用真正那瓶敏捷药（49235）；总时长是共享药 spec 的 270 秒（`BardActionTable.BardPotionRecastMs`，HQ 口径），
         // 已过去 20 秒 → 还剩 250 秒。
         var potion = world.ReadItemState(MockMemApiData.DexterityPotionItemId);
         Assert.True(potion.Owned);
@@ -158,10 +152,8 @@ public sealed class SimulatorBardScenarioTests
         Assert.Equal(270_000f, potion.RecastTotalMs);
         Assert.Equal(250_000f, potion.RecastRemainingMs);
 
-        // 量谱：Minuet 在生效、剩 20 秒、诗心 1 层、灵魂之声 60。
-        // 注意哪些字段真的在区分：`ActiveSong` 恰好与世界默认量谱相同（那边也是 Minuet），
-        // 所以它不是这条测试的证据；"这里铺过"由剩余时间（默认 30 秒）、诗心（默认 2 层）与
-        // 灵魂之声（默认 80）三个字段证明——把 `SetGauge` 那句去掉，下面就会红。
+        // 量谱：Minuet 在生效、剩 20 秒、诗心 1 层、灵魂之声 60。`ActiveSong` 恰好与世界默认量谱相同，
+        // 所以不是这条测试的证据；"这里铺过"由剩余时间（默认 30 秒）、诗心（默认 2 层）与灵魂之声（默认 80）证明。
         Assert.True(world.TryReadGauge(out var gauge));
         Assert.NotNull(gauge.Bard);              // BardGauge? 是 Nullable<BardGauge>
         var bard = gauge.Bard!.Value;
@@ -171,9 +163,8 @@ public sealed class SimulatorBardScenarioTests
         Assert.Equal((byte)60, bard.SoulVoice);
     }
 
-    // 技能表是环境那一份，场景能改的始终只有状态。断言写成"两个不同场景的条目数相同，
-    // 且等于环境那套 + 1（那一条是药水）"，而不是拿一个常量去比——
-    // 拿常量比的话，表跟着场景一起变也照样绿，那条正是这张网要拦的。
+    // 技能表是环境那一份，场景能改的始终只有状态。断言写成"两个不同场景的条目数相同，且等于环境那套 + 1（药水）"，
+    // 而不是拿常量去比——拿常量比的话，表跟着场景一起变也照样绿，那正是这张网要拦的。
     [Fact]
     public void ScenarioSetupCannotChangeTheActionTable()
     {
@@ -223,15 +214,11 @@ public sealed class SimulatorBardScenarioTests
         Assert.False(world.TryCopyEntities(entities, out _));
     }
 
-    // `--combat-run` 的断言必须能在没有 GPU / 没有显示的环境里跑。窗口路径（`SimulatorWindow`）
-    // 只是它的一个调用方；这条测试是另一个调用方，走的是同一个 `CombatRunCheck.Verify()`——
-    // 断言逻辑不允许有第二份，否则"120 秒连续推演"这件事就有两个说法。
-    //
-    // 这里没有窗口、没有 OpenGL、也没有 `GameWindow`：装配与窗口路径同源（`CoreEntry.Initialize` +
-    // `SimulatorEnvironment.Apply`，见 `SimulatorWindow.OnLoad`），少掉的只有窗口本身——
-    // 生产每帧链由 `MockFramework.TriggerFrame()` 直接驱动，窗口在这条命令里的作用只是"把这一帧画出来"。
-    //
-    // 1200 步 × 100ms = 120 秒模拟时间，与 `--combat-run` 的步长同源（`CombatRunCheck.StepMs`）。
+    // `--combat-run` 的断言必须能在没有 GPU / 没有显示的环境里跑。窗口路径（`SimulatorWindow`）只是它的一个调用方，
+    // 这条测试是另一个调用方，走的是同一个 `CombatRunCheck.Verify()`——断言逻辑不允许有第二份，否则"120 秒连续推演"
+    // 就有两个说法。这里没有窗口、没有 OpenGL、也没有 `GameWindow`：装配与窗口路径同源（`CoreEntry.Initialize` +
+    // `SimulatorEnvironment.Apply`，见 `SimulatorWindow.OnLoad`），少掉的只有窗口本身——生产每帧链由
+    // `MockFramework.TriggerFrame()` 直接驱动。1200 步 × 100ms = 120 秒，与 `--combat-run` 的步长同源（`CombatRunCheck.StepMs`）。
     [Fact]
     public void CombatRunHoldsItsRegressionBaselineWithoutAGameWindow()
     {
@@ -243,11 +230,9 @@ public sealed class SimulatorBardScenarioTests
         {
             overrides.AddSingleton(controller.World);
             SimulatorEnvironment.Apply(overrides, controller.World);
-            // 无头进程里没有 ImGui context，而生产的热键输入源每帧都要读一次 ImGui 的输入状态
-            // （`ImGui.GetIO().WantTextInput`，见 `DalamudKeyStateHotkeyInput.Capture`）——没有 context 时
-            // 那次调用是进程级访问违例，连 catch 都走不到。键盘走的是 `IKeyState`，但
-            // `ICombatHotkeyInput` 这条缝仍然是"热键判定离开 ImGui 也能测"的唯一入口。替身报"什么都没按"，
-            // 与窗口路径跑 `--combat-run` 时的读数一致——那条命令跑的时候也没有人按键。
+            // 无头进程里没有 ImGui context，而生产的热键输入源每帧都要读 `ImGui.GetIO().WantTextInput`
+            // （见 `DalamudKeyStateHotkeyInput.Capture`）——没有 context 时那次调用是进程级访问违例，连 catch 都走不到。
+            // 替身报"什么都没按"，与窗口路径跑 `--combat-run` 时的读数一致（那条命令跑的时候也没有人按键）。
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
         });
 
@@ -280,24 +265,16 @@ public sealed class SimulatorBardScenarioTests
         // 前缀的实测值。这条测试不复制那些数字：计数基线只有 `CombatRunCheck.Verify` 一份。
         Assert.Contains("推演 120000ms", check.Summary, StringComparison.Ordinal);
 
-        // 无头这条路不落盘：逐发轨迹是 `--combat-run` 窗口路径的产物，而它的判据
-        //（下面这行断言的那一个）不该依赖磁盘。构造时没传落点就是"没有产物"，这条钉住它。
+        // 无头这条路不落盘：逐发轨迹是 `--combat-run` 窗口路径的产物，判据不该依赖磁盘。
         Assert.Null(check.TracePath);
 
-        // 120 秒里没有一格 GCD 空转（实测：48 发，相邻间隔 47 个全部 2500ms）。
-        // 这一句不是复述 `Verify` 的基线，它钉的是另一件事：四个计数只回答"一共打了几发"，
-        // 隔一格发一发只要凑得上总数它照样绿；"有没有漏拍"只有逐对比较才答得了。判据仍然只有
-        // `CombatRunCheck` 一份——这里读的是它算出来的那一行，不是第二份计算。
+        // 120 秒里没有一格 GCD 空转（实测：48 发，相邻间隔 47 个全部 2500ms）。这一句不复述 `Verify` 的基线：
+        // 四个计数只回答"一共打了几发"，隔一格发一发只要凑得上总数照样绿；"有没有漏拍"只有逐对比较才答得了。
         Assert.Contains("空掉一格的次数 0", check.Summary, StringComparison.Ordinal);
 
-        // 这条断言管的是整场总数：它读 `host.MockFramework`——这个测试自己造的那个宿主——
-        // 所以它钉得住"整段推演一共推了多少帧"（共享驱动器 `ObserveAndAdvance` 被改成每步多推/少推，
-        // 这里会红），但看不见窗口进程里那个 `MockFramework`：窗口若在自己的每帧钩子里补推一次，
-        // 这个计数纹丝不动。"两步之间有没有人插队"由 `CombatRunCheck.ObserveAndAdvance` 入口的对账挡
-        // （`CombatRunCheck.cs:215-221`：从上一步收工到现在 `FrameCount` 一次都不许动，窗口与无头两条路径
-        // 都必须过那道闸）——那才是拦得住"窗口补推"的一道，别把希望放在这一条上。
-        // 这一条同样必需：计数基线对"每步多推一次"是瞎的（3 次与 2 次读数逐字相同、饱和），
-        // 而总数断言管的是另一件事（整场推了多少帧，与"两步之间"无关）。
+        // 这条断言管的是整场总数：它读 `host.MockFramework`——这个测试自己造的那个宿主——所以钉得住"整段推演一共推了多少帧"，
+        // 但看不见窗口进程里那个 `MockFramework`：窗口若在自己的每帧钩子里补推一次，这个计数纹丝不动。
+        // "两步之间有没有人插队"由 `CombatRunCheck.ObserveAndAdvance` 入口的对账挡（`CombatRunCheck.cs:215-221`）。
         var frames = host.MockFramework.FrameCount - framesBefore;
         var expected = steps * CombatRunCheck.EvaluationsPerStep;
         Assert.True(frames == expected,
@@ -318,4 +295,3 @@ public sealed class SimulatorBardScenarioTests
                 PressedKeys: new HashSet<int>(), Control: false, Shift: false, Alt: false);
     }
 }
-

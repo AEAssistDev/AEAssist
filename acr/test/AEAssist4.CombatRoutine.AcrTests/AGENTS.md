@@ -22,7 +22,7 @@ ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，
 1. 仓库根以 `AEAssist.ACR.sln` 为标记（`RepositoryRoots.Find()`）；`Output/<配置>/ACR/` 可能在上一级（本仓开发时留在宿主仓根），用 `RepositoryRoots.OutputRoot()` 找（配置取自测试程序集路径）。
 2. 宿主的 `InternalsVisibleTo` 不覆盖本工程；需要宿主 internal 类型时先把它公开进 `HostTestKit` 或宿主 SDK，不要在本工程靠 IVT 绕。
 3. ACR 包与 Trainer 的 `InternalsVisibleTo` 指向 `AEAssist4.CombatRoutine.AcrTests`（连同 `Fidelity`）。
-4. `[Collection(CoreLoggerSinkCollection.Name)]`（`Lifecycle/CoreLoggerSinkCollection.cs`，`DisableParallelization = true`）是本工程**唯一**允许动全进程状态的地方，与其余集合并行即出错：换 `CoreLogger` 双写目标的 `SimulatorBardScenarioTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`WorldProbeBardLinesTests`、`MachinistCombatRunTests`，装职业包的 `ProductionAcceptanceTests`、`PackageSessionTests`。两族合成一个集合是因为撞的是同一批进程静态（sink、`JobPackRegistry`、`HostSharedAssemblies`）；分成两个独占集合时它们的先后由调度器决定，仍会互相穿插。曾经的症状：机器重载时 `WorldProbeBardLinesTests` 的 `Assert.Single()` 拿到空集合（日志被并行的类换了 sink），以及 `ProcScriptDerivationTests` 从 5349 漂到 5343（注册表在重放中途被换）。
+4. `[Collection(CoreLoggerSinkCollection.Name)]`（`Lifecycle/CoreLoggerSinkCollection.cs`，`DisableParallelization = true`）是本工程**唯一**允许动全进程状态的地方，与其余集合并行即出错：换 `CoreLogger` 双写目标的 `SimulatorBardScenarioTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`WorldProbeBardLinesTests`、`MachinistCombatRunTests`，装职业包的 `ProductionAcceptanceTests`、`PackageSessionTests`。两族合成一个集合是因为撞的是同一批进程静态（sink、`JobPackRegistry`、`HostSharedAssemblies`）；分成两个独占集合时它们的先后由调度器决定，仍会互相穿插。症状是两类进程静态被中途换掉：`WorldProbeBardLinesTests` 的 `Assert.Single()` 拿到空集合（sink 被并行的类换走），`ProcScriptDerivationTests` 的摘要漂移（注册表在重放中途被换）。
 5. 新加"换 sink"或"装载职业包"的测试，直接进上面这个集合，不要另建集合。
 6. 模拟器窗口类测试要用 OpenTK 4.9.3（本工程显式 `PackageReference`，不靠传递）。
 

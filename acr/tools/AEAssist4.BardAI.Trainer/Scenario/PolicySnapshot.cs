@@ -6,19 +6,10 @@ using AEAssist.ACR.BardAI.Policy;
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
-/// 策略装配的**快照文件**：把 <see cref="PolicyAssembly"/> 的三个可调面（排班表、两个容差、扣留规则）
-/// 写成可编辑、可 diff、可粘进报告的 JSON。
-///
-/// <para>
-/// 配对评估要回答"两侧只差被判定的那一项吗"，而 `scenario-v1` 报告只带 `scheduleHash` 这一个指纹：
-/// 它覆盖排班表与两个容差，覆盖不了扣留规则，也不带排班表的原值。所以快照是**输入**，
-/// 报告只是**旁证**——`--baseline=&lt;报告&gt;` 只用来确认那份报告的排班就是 `SchedulePlan.Default`，
-/// 指纹不符就报错并让人改给快照，而不是猜。
-/// </para>
-/// <para>
-/// 快照里的 `scheduleHash` / `assemblyHash` 是派生值：写出去是为了人能一眼比对；
-/// 读回来一律**重算并核对**（对不上就说明内容被改过而指纹没跟着改，必须重导出）。
-/// </para>
+/// 策略装配的快照文件：把 <see cref="PolicyAssembly"/> 的三个可调面（排班表、两个容差、扣留规则）写成可编辑、
+/// 可 diff、可粘进报告的 JSON。`scenario-v1` 报告只带 `scheduleHash`，覆盖不了扣留规则也不带排班表原值，
+/// 所以快照是输入、报告只是旁证：`--baseline=&lt;报告&gt;` 只确认那份报告用的是 `SchedulePlan.Default`，
+/// 指纹不符就报错让人改给快照。快照里的 `scheduleHash` / `assemblyHash` 是派生值，读回来一律重算并核对。
 /// </summary>
 internal static class PolicySnapshot
 {
@@ -143,12 +134,8 @@ internal static class PolicySnapshot
     }
 
     /// <summary>
-    /// 从一段 JSON 文本读装配。
-    ///
-    /// <para>
-    /// 独立于 <see cref="Load"/> 是为了让"装配被嵌在别人的 JSON 里"也能复用同一个解析器
-    /// （联赛快照的 `policy` 段就是这种形状）；不落盘，也不接受第二种 schema。
-    /// </para>
+    /// 从一段 JSON 文本读装配。独立于 <see cref="Load"/> 是为了让"装配被嵌在别人的 JSON 里"也能复用同一个解析器；
+    /// 不落盘，也不接受第二种 schema。
     /// </summary>
     /// <param name="json">JSON 文本。</param>
     /// <param name="origin">出错信息里的来源名（路径或标签）。</param>
@@ -289,7 +276,7 @@ internal static class PolicySnapshot
     }
 
     /// <summary>
-    /// 从 `scenario-v1` 报告反推装配：报告只带 `scheduleHash` 与两个容差，排班表只能当作出厂值。
+    /// 从 `scenario-v1` 报告反推装配：报告只带 `scheduleHash` 与两个容差，排班表只能当作出厂值；
     /// 指纹对不上说明那份报告用的不是 `SchedulePlan.Default`，此时必须改给快照。
     /// </summary>
     private static PolicyAssembly FromReport(JsonElement root, string path)
@@ -345,8 +332,8 @@ internal static class PolicySnapshot
             : throw new InvalidDataException($"'{path}': missing '{name}'.");
 
     /// <summary>
-    /// 取属性：先按快照写出的名字（camelCase）找，再按 `scenario-v1` 报告的名字（PascalCase）找。
-    /// 报告是 `JsonSerializer` 用默认命名选项写的，与手写的快照不是一个写法；两处都要认。
+    /// 取属性：先按快照写出的名字（camelCase）找，再按 `scenario-v1` 报告的 PascalCase 找——报告是
+    /// `JsonSerializer` 用默认命名选项写的，两处都要认。
     /// </summary>
     private static bool TryGet(JsonElement parent, string name, out JsonElement value)
     {

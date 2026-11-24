@@ -4,12 +4,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 队伍剖面指纹：同一份 <see cref="SimulatedPartySpec"/> 必须给同一串，九个字段动一个都必须换一串。
-///
-/// <para>
-/// 与排班指纹同一种口径：这里不钉死某个哈希值，钉的是确定性、逐字段敏感与规范文本的行名；
+/// 队伍剖面指纹：同一份 <see cref="SimulatedPartySpec"/> 给同一串，九个字段动一个都必须换一串。
+/// 与排班指纹同一口径：不钉死哈希值，钉的是确定性、逐字段敏感与规范文本的行名——
 /// 钉死哈希会在每次正当调 profile 时要求改测试，反而掩盖"改了尺子"这件事。
-/// </para>
 /// </summary>
 public class ProfileFingerprintTests
 {

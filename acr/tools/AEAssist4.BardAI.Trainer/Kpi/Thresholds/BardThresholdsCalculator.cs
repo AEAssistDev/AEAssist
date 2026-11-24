@@ -3,14 +3,9 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 相对门槛计算器：参考侧汇总（`brd-kpi-reference-summary` version 2）→ 门槛文件
-/// （`brd-thresholds-v1`）。纯函数：不读文件、不读时钟、不建世界，输入只有汇总与几个命令行值。
-///
-/// 三条硬约束：
-///  1. bootstrap 只用逐份值（`metrics[].values` / `perAction[].values`），不从均值或分位数造样本；
-///   每行先校验 `|mean(values) − summary.mean| ≤ 1e-5`，不同源就抛（不许静默拿两批数算 CI）。
-///  2. `n ≥ 10` 才出线（`explicit_rule`）；不足的写 `insufficient-samples` 且读数全 null。
-///  3. 判定粒度与不可比动作取自 <see cref="BardThresholdsJudge"/>，不从汇总推。
+/// 相对门槛计算器：参考侧汇总（`brd-kpi-reference-summary` version 2）→ 门槛文件（`brd-thresholds-v1`）。纯函数：不读文件、不读时钟、不建世界，输入只有汇总与几个命令行值。
+/// 三条硬约束：① bootstrap 只用逐份值（`metrics[].values` / `perAction[].values`），每行先校验 `|mean(values) − summary.mean| ≤ 1e-5`，不同源就抛（不许拿两批数静默算 CI）；
+/// ② `n ≥ 10` 才出线，不足写 `insufficient-samples` 且读数全 null；③ 判定粒度与不可比动作取自 <see cref="BardThresholdsJudge"/>，不从汇总推。
 /// </summary>
 internal static class BardThresholdsCalculator
 {
@@ -25,10 +20,7 @@ internal static class BardThresholdsCalculator
             ["reference-102-dev"] = "m2s",
         };
 
-    /// <summary>
-    /// summary 的 mean / min / max 与逐份值的最大允许差（防两份不同源的数据拼成一份门槛）。
-    /// 三个统计量与 `values` 都按同一个容差校验。
-    /// </summary>
+    /// <summary>summary 的 mean / min / max 与逐份值（升序）的最大允许差：防两份不同源的数据拼成一份门槛。</summary>
     public const double MeanTolerance = 1e-5;
 
     /// <summary>把一份参考侧汇总折成门槛文件。</summary>
@@ -318,7 +310,6 @@ internal static class BardThresholdsCalculator
             Ci95Low = Round(low),
             Ci95High = Round(high),
             Status = BardThresholds.MeasuredStatus,
-            // 不可比动作保留读数，但判定降成 none；原因只在这类行上写。
             Reason = incomparable ? BardThresholdsJudge.IncomparableActionReason : null,
         };
     }

@@ -1,31 +1,15 @@
-using AEAssist4.CombatRoutine.Ai.Planning;
-using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI.Bard;
 
-/// <summary>
-/// 把一段 <see cref="SequenceStep"/> 序列变成一个 <see cref="PlanDefinition"/>，并负责它每帧的推进。
-/// 声明写的是「按序要打什么」，这里负责"这一步现在能不能打、打出去了没有"。
-/// </summary>
-/// <remarks>
-/// 动作目录由构建时闭包带进回调，不从上下文拿：<see cref="IPlanContext"/> 只有 StepKey/上次结果/重试次数，
-/// 拿不到目录。闭包也不是新开销——<c>WithCallback</c> 本来就把序列本身闭包进去了。
-/// </remarks>
+/// <summary>把一段 <see cref="SequenceStep"/> 序列变成一个 <see cref="PlanDefinition"/>，并负责它每帧的推进；声明写的是「按序要打什么」，这里负责「这一步现在能不能打、打出去了没有」。</summary>
+/// <remarks>动作目录由构建时闭包带进回调，不从上下文拿：<see cref="IPlanContext"/> 只有 StepKey / 上次结果 / 重试次数。闭包也不是新开销——<c>WithCallback</c> 本来就把序列闭包进去了。</remarks>
 internal static class PlanSequence
 {
-    /// <summary>
-    /// 构建一个**可由作者自己请求**的起手 plan（<see cref="PlanActivationPolicy.Explicit"/>）。
-    /// </summary>
-    /// <remarks>
-    /// 为什么不是 <see cref="PlanActivationPolicy.Countdown"/>：那条策略是**宿主**在倒计时/战斗开始时
-    /// 自己挑一条激活，挑的是"声明顺序里的第一条"，与用户选的那一条无关（`PlanCoordinator.TryActivateOpener`）。
-    /// 用户能选起手、宿主却永远开第一条，等于选择器是装饰。用 Explicit 才能让选哪一条由包内的
-    /// 触发规则（`BardTriggerTable` / `BardOpeners` 的请求方）在读设置后决定。
-    ///
-    /// 倒计时的 1.5 秒锚点仍然有效：包内的触发规则在**倒计时期间**就会请求 plan（resolver 在倒计时里也运行），
-    /// 第一步按自己的 `CountdownMs` 落在开怪前。
-    /// </remarks>
+    /// <summary>构建一个可由作者自己请求的起手 plan（<see cref="PlanActivationPolicy.Explicit"/>）。</summary>
+    /// <remarks>不用 <see cref="PlanActivationPolicy.Countdown"/>：那条策略是宿主在倒计时/战斗开始时挑「声明顺序里的第一条」、与用户选的那一条无关（<c>PlanCoordinator.TryActivateOpener</c>），
+    /// 等于选择器是装饰。用 Explicit 才能让选哪一条由包内的触发规则（<c>BardTriggerTable</c> / <c>BardOpeners</c>）在读设置后决定。
+    /// 倒计时的 1.5 秒锚点仍然有效：包内触发规则在倒计时期间就会请求 plan，第一步按自己的 <c>CountdownMs</c> 落在开怪前。</remarks>
     public static PlanDefinition BuildOpener(
         string key,
         long deadlineMs,
@@ -64,32 +48,20 @@ internal static class PlanSequence
         if (!TryFind(catalog, actionKey, out var entry))
             return PlanStepResult.Abort(PlanAbortReason.LiveValidation);
 
-        // **每一步提交前都复检一次。**
-        //
-        // 若"玩家关爆发"只在**请求 plan 之前**问一遍
-        // `BardAiPlans.AllowedBy`，起手跑到第 3 步时关掉爆发，第 4 步照样按出去——
-        // 因为一次请求通过之后，整段序列的每一步都不再问任何问题。
-        //
-        // 判据必须放在**药水/道具那条短路之前**：药水不走 `FrameQuery.Action`
-        // （它不在 `BardAction` 决策空间里，`CanonicalId = 0`），否则
-        // 它是唯一一条**完全不复检**的步骤——玩家禁用窗口内照样提交。
+        // 每一步提交前都复检一次：若「玩家关爆发」只在请求 plan 之前问一遍（`BardAiPlans.AllowedBy`），起手跑到第 3 步时关掉爆发，第 4 步照样按出去。
+        // 判据必须在药水/道具那条短路之前：药水不走 `FrameQuery.Action`（不在 `BardAction` 决策空间里，`CanonicalId = 0`），
+        // 否则它是唯一一条完全不复检的步骤——玩家禁用窗口内照样提交。
         if (stepAllowed is { } allowed && !allowed(actionKey))
             return PlanStepResult.Abort(PlanAbortReason.LiveValidation);
 
-        // 药水/道具：作者侧不等待、不决定失败处理，直接交出去。道具在不在、CD 中不中只有宿主答得出来，
-        // 拿不到就当场失败并跳过本步——在这里等只会把步骤预算白费掉。
+        // 药水/道具：作者侧不等待、不决定失败处理，直接交出去。道具在不在、CD 中不中只有宿主答得出来，拿不到就当场失败并跳过本步——在这里等只会把步骤预算白费掉。
         if (entry.Kind is ActionKind.Potion or ActionKind.Item)
             return BuildIntent(context, step, entry, actionKey);
 
-        // **GCD 步骤：这一拍已经有人打出了同一个动作 → 本步直接算完成，别等到动作重新可用。**
-        //
-        // 起手第一步的 `stormbite` 常常是 resolver 在同一帧先打出去的（plan 与 resolver 同帧都在决策，
-        // resolver 先提交预拉/GCD lane）。若让 plan 一直 Wait 到"动作再次可打"，就要等整个
-        // GCD 转完（约 2.5 秒），于是整段起手晚一个 GCD 起步，后续每一步都被挤到下一拍。
-        //
-        // 判据用执行窗口给的事实：GCD 还在转（`GcdRemainingMs > 0`）时，本周期起点是
-        // `采样时刻 −（GCD 总时长 − 剩余）`；该动作在这个周期内已有 `Submitted`/`Confirmed` 记录，
-        // 说明这一拍的 GCD 已经是它了，本步没有可做的事。
+        // GCD 步骤：这一拍已经有人打出了同一个动作 → 本步直接算完成，别等到动作重新可用。
+        // 起手第一步的 `stormbite` 常常是 resolver 在同一帧先打出去的（plan 与 resolver 同帧都在决策）；若让 plan 一直 Wait 到「动作再次可打」，
+        // 就要等整个 GCD 转完（约 2.5 秒），整段起手晚一个 GCD 起步。判据用执行窗口给的事实：GCD 还在转时本周期起点 = 采样时刻 −（GCD 总时长 − 剩余），
+        // 该动作在这个周期内已有 `Submitted`/`Confirmed` 记录，说明这一拍已经是它了。
         if (entry.Kind is ActionKind.Gcd
             && frame.ExecutionWindow is { GcdRemainingMs: > 0, GcdDurationMs: { } gcdDurationMs } window)
         {
@@ -138,8 +110,7 @@ internal static class PlanSequence
             Source: $"plan.{context.StepKey}"));
     }
 
-    // 按步骤键找序号。手写 for 而不是 Array.FindIndex：后者要传一个捕获 context 的 lambda，
-    // 每帧每步都会分配一个闭包，而这条路径就在每帧上。
+    // 按步骤键找序号。手写 for 而不是 Array.FindIndex：后者要传一个捕获 context 的 lambda，每帧每步都会分配一个闭包。
     private static int IndexOfStep(SequenceStep[] sequence, string stepKey)
     {
         for (var i = 0; i < sequence.Length; i++)

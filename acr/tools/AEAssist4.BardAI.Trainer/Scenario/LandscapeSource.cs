@@ -8,14 +8,9 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
-/// 一集的**尺子来源**：轴名、轴文件路径、文件内容哈希（SHA-256），以及非 free 时的轴本体。
-///
-/// <para>
-/// 从 <see cref="ScenarioEvalCommand"/> 里提出来，是因为配对评估（<see cref="PairedScenarioCommand"/>）
-/// 必须与单侧读数用**同一份**尺子解析：两侧各解析一次就可能一边绑到轴、一边退回 free，
-/// 而那种配对算出来的 Δ 不是效应，是换了分母。属性名不叫 `File`：那会在 `Resolve` 里把
-/// `System.IO.File` 遮住（同名静态类解析成实例属性）。
-/// </para>
+/// 一集的尺子来源：轴名、轴文件路径、文件内容哈希（SHA-256），以及非 free 时的轴本体。
+/// 配对评估必须与单侧读数用同一份尺子解析：两侧各解析一次就可能一边绑到轴、一边退回 free，那种配对算出来的 Δ
+/// 是换了分母。属性名不叫 `File`：那会在 <see cref="Resolve"/> 里把 `System.IO.File` 遮住。
 /// </summary>
 /// <param name="Name">尺子名（`free` 或 boss id）。</param>
 /// <param name="Schedule">轴本体；`free` 时 null。</param>
@@ -36,8 +31,6 @@ internal sealed record LandscapeSource(
     /// 解析 `--landscape`：`free` → 旧口径；`auto` → 按 <c>DefaultFightMap</c> 从集名推 boss id；其余当 boss id。
     /// 映射缺失、文件读不到、文件 id 与名字不符都抛（调用方转成退出码 2），绝不静默退回 free。
     /// </summary>
-    /// <param name="set">集名。</param>
-    /// <param name="landscape">`free` / `auto` / boss id。</param>
     public static LandscapeSource Resolve(string set, string landscape, string? axisFile = null)
     {
         if (!string.IsNullOrWhiteSpace(axisFile))
@@ -54,8 +47,8 @@ internal sealed record LandscapeSource(
     }
 
     /// <summary>
-    /// 直接读一份轴文件（`--axis-file` 与求解器写出的候选轴都走这里）。
-    /// 名字取文件自己声明的 id：候选轴的文件名是哈希，与 id 不是一回事。
+    /// 直接读一份轴文件（`--axis-file` 与求解器写出的候选轴都走这里）。名字取文件自己声明的 id：
+    /// 候选轴的文件名是哈希，与 id 不是一回事。
     /// </summary>
     /// <param name="path">轴文件路径。</param>
     /// <param name="expectedId">给了就核对文件里的 id，不符即抛。</param>
@@ -65,17 +58,14 @@ internal sealed record LandscapeSource(
             throw new ArgumentException($"fight schedule file '{path}' does not exist.");
         var bytes = File.ReadAllBytes(path);
         var json = Encoding.UTF8.GetString(bytes);
-        // 轴文件里有带 UTF-8 BOM 的（m3s/m4s1/m4s2）：`File.ReadAllBytes` 不解码 BOM，
-        // 直接交给 `JsonDocument.Parse` 会把首个 `{` 判成非法字节。
+        // 轴文件里有带 UTF-8 BOM 的（m3s/m4s1/m4s2）：`File.ReadAllBytes` 不解码 BOM，直接 Parse 会把首个 `{` 判成非法字节。
         if (json.Length > 0 && json[0] == '\uFEFF')
             json = json[1..];
         var responseJson = ReadResponseOrNull(path);
         var file = FightScheduleFile.Parse(json, path, responseJson, FightScheduleFile.ResponsePath(path));
         if (expectedId is not null && !string.Equals(file.Id, expectedId, StringComparison.Ordinal))
             throw new InvalidDataException($"fight schedule {path} declares id '{file.Id}', not '{expectedId}'.");
-        // 排班来自应对轴（与生产同一条 store 判据）；没有应对轴就是出厂默认。
-        // 传给 store 的必须是副本轴本体：`file.Schedule.Timeline` 已经贴回爆发时段，
-        // 拿它去哈希会恒落 `HashMismatch`。
+        // 排班来自应对轴（与生产同一条 store 判据）；传给 store 的必须是副本轴本体（不含爆发时段），否则会恒落 `HashMismatch`。
         var responsePlan = ResponsePlanSource.Resolve(
             ReadCopyAxis(json, path), responseJson, FightScheduleFile.ResponsePath(path));
         return new LandscapeSource(
@@ -105,8 +95,7 @@ internal sealed record LandscapeSource(
     }
 
     /// <summary>
-    /// 读轴文件旁的应对轴全文（`Schedules/responses/&lt;id&gt;.json` 或 `acr/config/responses/&lt;id&gt;.json`）；
-    /// 没有就返回 null。副本轴 schema 3 不带爆发时段，窗口全部来自这里。
+    /// 读轴文件旁的应对轴全文（`Schedules/responses/&lt;id&gt;.json` 或 `acr/config/responses/&lt;id&gt;.json`），没有返回 null。
     /// </summary>
     internal static string? ReadResponseOrNull(string axisPath)
     {

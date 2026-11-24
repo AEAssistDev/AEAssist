@@ -5,16 +5,12 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 排班指纹：同一个排班必须给同一串，任何一个可调项动一个字都必须换一串。
-///
-/// <para>
-/// 它不是"版本号"，所以这里不钉死某个哈希值——钉死了就会在每次正当调参时要求改测试。
+/// 排班指纹：同一个排班给同一串，任何一个可调项动一个字都必须换一串。
+/// 它不是"版本号"，所以不钉死某个哈希值——钉死了就会在每次正当调参时要求改测试。
 /// 钉的是三条性质：确定性、逐项敏感、与训练器宿主实际跑的那份排班一致。
-/// </para>
 /// </summary>
 public class ScheduleFingerprintTests
 {
-
     [Fact]
     public void TheSamePlanAlwaysGivesTheSameLowercaseHex()
     {

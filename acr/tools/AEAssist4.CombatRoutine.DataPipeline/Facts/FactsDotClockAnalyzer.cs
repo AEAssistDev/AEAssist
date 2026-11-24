@@ -4,18 +4,15 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.DataPipeline.Facts;
 
 /// <summary>
-/// DoT 全局时钟复核：只看 v2 缓存事件，不建世界、不引用 Simulation/BardAI。
-/// 每次 <c>applydebuff</c>/<c>refreshdebuff</c> 成一段，段尾是下一次同状态施加、<c>removedebuff</c>
-/// 或 <c>meta.endTime</c>；段内的跳伤按 <c>damage</c> 事件数（<c>calculateddamage</c> 不取）。
+/// DoT 全局时钟复核：只看 v2 缓存事件，不建世界、不引用 Simulation/BardAI。每次 <c>applydebuff</c>/<c>refreshdebuff</c> 成一段，
+/// 段尾是下一次同状态施加、<c>removedebuff</c> 或 <c>meta.endTime</c>；段内跳伤按 <c>damage</c> 事件数（<c>calculateddamage</c> 不取）。
 /// </summary>
 public static class FactsDotClockAnalyzer
 {
     private const uint StatusIdOffset = 1_000_000;
 
-    /// <summary>烈毒咬箭的状态 id（日志能力 guid 减 1_000_000）。</summary>
     private static readonly uint CausticBite = JobProfile.Current.Statuses.CausticBiteDot - StatusIdOffset;
 
-    /// <summary>狂风蚀箭的状态 id（日志能力 guid 减 1_000_000）。</summary>
     private static readonly uint Stormbite = JobProfile.Current.Statuses.StormbiteDot - StatusIdOffset;
 
     private static readonly long GlobalTickIntervalMs = JobProfile.Current.Timing.GlobalTickMs;

@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// A2：只读 KPI 采样器（`--kpi` / `EpisodeOptions.CollectKpi`）。三条不变量：
+// 只读 KPI 采样器（`--kpi` / `EpisodeOptions.CollectKpi`）。三条不变量：
 // 关掉时读数逐位不变；打开时同 seed 两跑逐位相同；每个 GCD 周期至少有一条 Ready 采样。
 // 直接 API 三条钉住去重 / 容量 / 时间倒退。
 public class BardKpiSamplerTests
@@ -78,9 +78,8 @@ public class BardKpiSamplerTests
         Assert.True(frames.Count > 1, "the sampler recorded at most one frame");
 
         // 采样每个求值帧一条（同一帧的两次求值去重）。本集的停点就是 100ms 决策栅格的
-        // 0, 100, …, EpisodeMs 共 EpisodeMs/100 + 1 个（含 t=0 那一拍）；事件驱动没有在本集产生
-        // 额外的停点，所以这里逐点比对整份时刻表：少一个停点（丢事件）或多一个停点都会红。
-        // 旧断言写成 `Count == EpisodeMs/100` 漏算了 t=0，那个 80 本来就是错的。
+        // 0, 100, …, EpisodeMs 共 EpisodeMs/100 + 1 个（含 t=0 那一拍）；逐点比对整份时刻表，
+        // 少一个停点（丢事件）或多一个停点都会红。
         var expectedTimes = new List<long>((int)(EpisodeMs / 100) + 1);
         for (var step = 0; step <= EpisodeMs / 100; step++)
             expectedTimes.Add(step * 100);
@@ -333,4 +332,3 @@ public class BardKpiSamplerTests
         return false;
     }
 }
-

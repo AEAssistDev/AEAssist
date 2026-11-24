@@ -1,11 +1,11 @@
-﻿using AEAssist4.JobPack;
+using AEAssist4.JobPack;
 using AEAssist4.JobPack.Bard;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 动画锁档位表：默认档必须与动作表逐位一致，压力档必须真的按动作族给出 500/600/700。
-// 一档一测，数值来自 `BardLockProfile` 的常量而不是抄一遍字面量，换档位时两边一起动。
+// 期望值取自 `BardLockProfile` 的常量而不是抄一遍字面量，换档位时两边一起动。
 public class BardLockProfileTests
 {
     [Fact]

@@ -6,14 +6,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 自身状态表的槽位回收：<see cref="PlanCapacity.SelfStatuses"/> 是 16 格，**到期的那一格必须能再被挂上**。
-///
-/// <para>
-/// 这里的状态 id 是合成的：被测的是"表满了会怎样"这条容量语义，不是任何一条具体增益的数值。
-/// 断言只认"第 N 条还能不能挂上"——旧实现按 <c>SelfStatusCount++</c> 只增不减，
-/// 累计挂过 16 条不同状态之后，即使前面全部到期，再挂任何一条都会失败，
-/// 而调用方把它读成"这一发动作失败了"。
-/// </para>
+/// 自身状态表的槽位回收：<see cref="PlanCapacity.SelfStatuses"/> 是 16 格，到期的那一格必须能再被挂上。
+/// 状态 id 是合成的：被测的是「表满了会怎样」这条容量语义，不是任何一条具体增益的数值；
+/// 计数只增不减时，累计挂过 16 条之后即使前面全部到期也挂不上，调用方会把它读成动作失败。
 /// </summary>
 public sealed class BardSelfStatusTableTests
 {
@@ -55,7 +50,7 @@ public sealed class BardSelfStatusTableTests
             BardMechanics.IndexOfSelfStatus(in state, lastStatusId) >= 0,
             "the last applied status must still be in the table");
 
-        // 表本身不许越界增长：回收的意义就是让计数停在容量以内。
+        // 计数不许越界增长：回收的意义就是让它停在容量以内。
         Assert.True(
             state.SelfStatusCount <= PlanCapacity.SelfStatuses,
             $"the self status table grew past its capacity: {state.SelfStatusCount}");

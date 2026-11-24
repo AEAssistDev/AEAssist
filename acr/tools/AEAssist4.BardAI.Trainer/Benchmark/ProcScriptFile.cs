@@ -6,18 +6,14 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// `--proc-script=&lt;path&gt;` 的读写器：把一份很小的 JSON 读成 <see cref="SimulatedProcScript"/>，
-/// 也能把推出来的脚本写回同一份格式。
-///
+/// `--proc-script=&lt;path&gt;` 的读写器：把一份很小的 JSON 读成 <see cref="SimulatedProcScript"/>，也能把推出来的脚本写回同一格式。
 /// 文件形状（两个字段都可缺省，缺省 = 那个接缝不声明、世界按内置节拍）：
 /// <code>
 /// {"hawksEyeAfterWeaponUse":[3,7],"repertoirePerSong":[[true,false,true],[true,true]]}
 /// </code>
-/// 严格解析：字段名写错、类型不对、序号不是 ≥1 的整数、序号重复、逐次判定数组里不是 bool ——
-/// 一律 <see cref="InvalidDataException"/> 并点名出错字段的下标；不存在"读一半"的返回值。
-/// 这一层只做格式校验，不猜语义：脚本本身就是运气，读错一个数字等于换了一套运气，
-/// 静默兜底会让报告里的"同一套运气"变成假的。写的一侧同样不静默丢信息：两字段表达不了的
-/// 通道当场拒绝，不落一份看起来完好、其实换过运气的脚本。
+/// 严格解析：字段名写错、类型不对、序号不是 ≥1 的整数、序号重复、判定不是 bool 一律抛
+/// <see cref="InvalidDataException"/> 并点名下标，不存在"读一半"。写侧同样不静默丢信息：
+/// 两字段表达不了的通道当场拒绝，不落一份看起来完好、其实换过运气的脚本。
 /// </summary>
 public static class ProcScriptFile
 {
@@ -28,11 +24,8 @@ public static class ProcScriptFile
     internal static string FileNameFor(string reportId, int fightId) =>
         string.Format(CultureInfo.InvariantCulture, "{0}-f{1}.json", reportId, fightId);
 
-    /// <summary>
-    /// 把脚本写成 <see cref="Load"/> 能原样读回的两字段 JSON。序号升序、目录自动建、逐字节确定。
-    /// 只有两个接缝（武器技能序号 + 逐首逐跳）能进这份格式；逐发通道或观测级证据表达不了，
-    /// 遇到就抛 <see cref="InvalidOperationException"/>，不静默截断。
-    /// </summary>
+    /// <summary>写成 <see cref="Load"/> 能原样读回的两字段 JSON：序号升序、目录自动建、逐字节确定。</summary>
+    /// <exception cref="InvalidOperationException">脚本用了逐发通道或观测级证据，这份格式表达不了。</exception>
     public static void Write(string path, SimulatedProcScript script)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

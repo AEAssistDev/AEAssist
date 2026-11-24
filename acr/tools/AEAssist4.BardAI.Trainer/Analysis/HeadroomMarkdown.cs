@@ -4,12 +4,8 @@ using System.Text;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze headroom` 的 Markdown 报告：中文，读数在前、口径在后。
-///
-/// <para>
-/// 每一类的报告单独出一份（`headroom-{category}.md`）；两类合起来的判决写在
-/// `artifacts/analysis/headroom.md` 里，由人按这份读数汇总，不在这里自动拼。
-/// </para>
+/// `analyze headroom` 的 Markdown 报告：中文，读数在前、口径在后；每一类单独出一份（`headroom-{category}.md`），
+/// 两类合起来的判决由人按这份读数汇总（`artifacts/analysis/headroom.md`），不在这里自动拼。
 /// </summary>
 internal static class HeadroomMarkdown
 {
@@ -283,7 +279,6 @@ internal static class HeadroomMarkdown
         _ => "",
     };
 
-    // 结论一句话。
     private static string VerdictText(string verdict) => verdict switch
     {
         "none" => "不做",
@@ -291,7 +286,6 @@ internal static class HeadroomMarkdown
         _ => "值得接入",
     };
 
-    // 150 字以内的总结。
     private static string Summary(HeadroomReport report)
     {
         var verdict = report.Verdict;
@@ -303,7 +297,6 @@ internal static class HeadroomMarkdown
             + $"判据落在「{VerdictText(verdict.Verdict)}」。");
     }
 
-    // 毫秒转 m:ss.mmm。
     private static string Time(long milliseconds)
     {
         var span = TimeSpan.FromMilliseconds(milliseconds);

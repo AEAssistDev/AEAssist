@@ -1,7 +1,7 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Axes;
 
 /// <summary>
-/// `data axes` 的机读报告（schema `brd-axes-v1`）：一场战斗的逐秒机器共识轴 + 与人工轴 / 单 parse 草稿的对比。
+/// `data axes` 的机读报告（schema `brd-axes-v1`）：逐秒机器共识轴 + 与人工轴 / 单 parse 草稿的对比。
 /// 纯值记录：分析器只构造、不读文件；字段顺序就是 JSON 顺序，输出必须逐字节可复现。
 /// </summary>
 public sealed record BardAxesReport(
@@ -47,8 +47,7 @@ public sealed record BardAxesMethod(
     string Windows);
 
 /// <summary>
-/// 一个 1 秒格的事实与投票。`*Resolved=false` 表示该事实低于置信度或覆盖不足，
-/// 值仍保留多数派的读数，但窗口/门不采信它。
+/// 一个 1 秒格的事实与投票。`*Resolved=false` 表示该事实低于置信度或覆盖不足：值仍保留多数派读数，但窗口/门不采信它。
 /// </summary>
 public sealed record BardAxesSecond(
     long StartMs,
@@ -150,8 +149,7 @@ public sealed record BardAxesDraftDiff(
     string Detail);
 
 /// <summary>
-/// 门：人工轴复现与草稿差异可解释分开记录；`exitCode` 只反映本报告是否放行。
-/// `no-baseline` 是人工轴没有该类窗口时的显式状态，不是失败。
+/// 门：人工轴复现与草稿差异可解释分开记录；`exitCode` 只反映本报告是否放行，`no-baseline` 是人工轴没有该类窗口时的显式状态，不是失败。
 /// </summary>
 public sealed record BardAxesGate(
     string Status,

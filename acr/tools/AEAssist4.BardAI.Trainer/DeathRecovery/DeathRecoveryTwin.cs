@@ -1,27 +1,12 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 一格死亡场的**无死亡孪生**读数：同一 boss 轴、同一目标数、同一长度、同一运气脚本，
-/// 只把死亡段去掉跑出来的那一场。
+/// 一格死亡场的无死亡孪生读数：同一 boss 轴、同一目标数、同一长度、同一运气脚本，只去掉死亡段。
 ///
-/// <para>
-/// 两个读数各管一件事：
-/// <list type="bullet">
-/// <item><description><see cref="Objective"/> = `EpisodeResult.ObjectiveValue`
-///（<c>WeightedPotency / max(1, ActiveMs) × 120000</c>），只与"这一场打了多少、被强制闲置多久"有关，
-/// 与观察窗无关，所以按轴缓存后可以给任意死亡时刻复用；</description></item>
-/// <item><description><see cref="WindowPotency"/> 按观察窗起点索引：默认矩阵每格只观察一个窗，
-/// 扩展矩阵把同一轴的全部窗一次性喂给孪生那一场，于是每格仍拿到**自己那一段 30 秒**的基线威力，
-/// 不必为了一个窗再跑一场。</description></item>
-/// </list>
-/// </para>
-///
-/// <para>
-/// <see cref="Failure"/> 非 null 或 <see cref="Objective"/> ≤ 0 时这一格标 <c>UNTESTED</c>：
-/// 孪生跑不起来（世界/轴不认这个组合、或整场没有可计威力的活跃时间），这一格就不进任何结论。
-/// 口径沿用 `acr/docs/contracts/brd-fidelity-v1.md` 的 `UNTESTED`：**没量到不等于 0 损失**，
-/// 所以它既不进 `loss mean` 也不进 `loss worst`，只在汇总里单独计数。
-/// </para>
+/// <see cref="Objective"/> 与观察窗无关，按轴缓存后可给任意死亡时刻复用；
+/// <see cref="WindowPotency"/> 按观察窗起点索引，每格取自己那一段 30 秒的基线威力。
+/// <see cref="Failure"/> 非 null 或 <see cref="Objective"/> ≤ 0 时这一格标 `UNTESTED`：没量到不等于 0 损失，
+/// 既不进 `loss mean` 也不进 `loss worst`，只在汇总里单独计数（口径见 `acr/docs/contracts/brd-fidelity-v1.md`）。
 /// </summary>
 internal sealed class DeathRecoveryTwin
 {

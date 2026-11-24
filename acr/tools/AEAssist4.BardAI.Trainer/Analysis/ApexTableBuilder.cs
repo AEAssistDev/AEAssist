@@ -7,7 +7,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 建一个点的结果：表项 + 重放次数 + 叶子数 + 失败原因（失败不抛，交给报告记一行）。
-/// <c>OutsideWindow</c> 表示这个点在 prefixes 窗口之外，前缀差额结构性为 0，根本没跑重放。
+/// <c>OutsideWindow</c> = 点在 prefixes 窗口之外，前缀差额结构性为 0，根本没跑重放。
 /// </summary>
 internal sealed record ApexPointOutcome(
     ApexTableEntry? Entry,
@@ -17,19 +17,11 @@ internal sealed record ApexPointOutcome(
     bool OutsideWindow = false);
 
 /// <summary>
-/// 可达状态表的构建：对**每一个真实出现过的决策点**跑一遍与 `analyze apex` 相同的三槽穷举，
-/// 把"这三格的最优序列"连同它的键一起收进表。
-///
-/// <para>
-/// 与 `analyze apex` 的口径完全一致（同一套 DFS、同一把前缀尺子、同一条 identity 检查），
-/// 唯一的区别是**入口键**：穷举的起点是基线轨迹上这一段的段首时刻，而键取段尾那次决策的状态
-/// （段尾才是真正交出去的决策，见 <see cref="ApexCastSegment"/>）。因此表里每一行都是
-/// "在状态 K 下，这三格最优是 S，量到 +Δ"—— 键是可达的（它来自一条真轨迹），值是重放量出来的。
-/// </para>
+/// 可达状态表的构建：对每个真实出现过的决策点跑一遍与 `analyze apex` 相同的三槽穷举，把「这三格的最优序列」连同键一起收进表。
+/// 口径完全一致（同一套 DFS、前缀尺子与 identity 检查），只有入口键不同：起点是基线轨迹上这一段的段首时刻，键取段尾那次决策的状态。
 /// </summary>
 internal static class ApexTableBuilder
 {
-    /// <summary>一次重放读数（内部用）。</summary>
     private sealed record Probe(double Prefix, GreedyCandidate[]? CapturedDomain, long[] SlotAtMs);
 
     /// <summary>建一个点的表项（默认三槽，与 `analyze apex` 同口径）。</summary>

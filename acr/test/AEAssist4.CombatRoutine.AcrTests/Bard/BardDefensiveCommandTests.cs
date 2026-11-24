@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -11,12 +11,8 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 防御类动作的两条入口：时间轴命令写请求、控制层维护请求窗口。
-///
-/// <para>
-/// 为什么不直接测 resolver：resolver 那一侧已经由 <see cref="BardDefensiveRuleTests"/> 钉住。
-/// 这一组钉的是命令到控制层那一段——它是副本轴唯一的拉动方式，写坏了症状是"轴里配了行吟但从来不交"，
-/// 而这种缺口在读数上只表现为"防御类零发"，看不出是谁的锅。
-/// </para>
+/// resolver 那一侧由 <see cref="BardDefensiveRuleTests"/> 钉住；这里钉命令到控制层那一段——
+/// 它是副本轴唯一的拉动方式，写坏了只表现为"防御类零发"，看不出是谁的锅。
 /// </summary>
 public sealed class BardDefensiveCommandTests
 {
@@ -75,4 +71,3 @@ public sealed class BardDefensiveCommandTests
         return captured;
     }
 }
-

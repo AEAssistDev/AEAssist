@@ -8,24 +8,16 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
-/// `eval scenario` 的**配对**口径：同一批 parse 上分别跑基线与候选，逐 parse 取 Δ_i = 候选 − 基线。
+/// `eval scenario` 的配对口径：同一批 parse 上分别跑基线与候选，逐 parse 取 Δ_i = 候选 − 基线。
+/// 场景确定性，同 parse 重跑逐位相同；但副本之间离散很大，"两次独立运行的比值之差"里绝大部分是"换了一批副本"，
+/// 同 parse 相减才能把那一项方差消掉。`0.3%` 只是效应量下限，不是判决线——判决看 median Δ、两侧符号一致性与符号检验。
 ///
-/// <para>
-/// 为什么要配对：场景是确定性的，同一副本重跑逐位相同（测量噪声精确为 0），但**副本之间**的离散很大
-/// （单副本读数对 20 副本中位的偏差 p50 0.54% / 1.70% / 1.27%，20 副本中位的 90% 半宽
-/// 0.38% / 1.34% / 0.91%）。所以"两次独立运行的比值之差"里绝大部分是"换了一批副本"，不是改动本身；
-/// 同 parse 相减才能把那一项方差消掉，剩下的 Δ 才是效应。`0.3%` 因此只是**效应量下限**，
-/// 不是判决线——判决看 median Δ、两侧符号的一致性（k/n）与符号检验。
-/// </para>
-/// <para>
-/// 三条硬约束：<br/>
-/// ① **两侧只差被判定的那一项**：装配指纹（<see cref="PolicyAssembly.Hash"/>）相同就直接退出 2，
-/// 因为"其实没换"比"没测出"更危险——它会产出一张全零的 Δ 表，看着像"无效应"。<br/>
-/// ② **同一 parse、同一尺子**：两侧用同一个 parse 对象与同一个 <see cref="ScenarioLandscape"/>，
-/// 参考侧威力必须逐位相等，否则说明分母被换过，整轮作废。<br/>
-/// ③ **一次跑完三集**：表按集给出，另有三集合计的 `all` 行；每行都带符号检验与极值。
-/// </para>
-/// <para>
+/// 三条硬约束：
+/// ① 两侧只差被判定的那一项：装配指纹（<see cref="PolicyAssembly.Hash"/>）相同就直接退出 2，
+/// 因为"其实没换"比"没测出"更危险——它会产出一张全零的 Δ 表，看着像"无效应"；
+/// ② 同一 parse、同一尺子：两侧用同一个 parse 对象与同一个 <see cref="ScenarioLandscape"/>，参考侧威力必须逐位相等；
+/// ③ 一次跑完三集：表按集给出，另有三集合计的 `all` 行，每行都带符号检验与极值。
+///
 /// 用法：
 /// <code>
 /// eval scenario --paired=base.json,cand.json [--sets=…] [--copies=20] [--landscape=auto] [--window=170000]
@@ -34,7 +26,6 @@ namespace AEAssist4.BardAI.Trainer.Scenario;
 /// eval scenario --snapshot-out=base.json  # 先导出当前装配，手改后再拿它配对
 /// </code>
 /// 退出码：参数错误 / 数据缺失 / 两侧指纹相同 → 2；否则 0。
-/// </para>
 /// </summary>
 internal static class PairedScenarioCommand
 {
@@ -42,8 +33,7 @@ internal static class PairedScenarioCommand
     public const string DefaultOutputPath = "artifacts/reports/scenario/paired-report.json";
 
     /// <summary>
-    /// 准备阶段：导出快照，或把两侧装配读出来并做指纹守卫。**不碰世界与数据**，
-    /// 所以守卫类错误（两侧同指纹、快照读不动）在加载任何 parse 之前就能报出来。
+    /// 准备阶段：导出快照，或把两侧装配读出来并做指纹守卫。不碰世界与数据，所以守卫类错误在加载任何 parse 之前就报出来。
     /// </summary>
     /// <param name="request">命令行开关。</param>
     public static PairedPlan Prepare(PairedRequest request)

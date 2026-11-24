@@ -4,12 +4,8 @@ using AEAssist4.BardAI.Trainer.Search;
 namespace AEAssist4.BardAI.Trainer.Genome;
 
 /// <summary>
-/// 一次离散穷举的结果：总组合数、实际上限、真枚举到的点，以及截断账。
-///
-/// <para>
-/// <see cref="Total"/> 按可搜索离散维的取值域相乘得到（与「实际枚举了几个」分开记），所以
-/// 截断永远是可核对的：<see cref="Total"/> 减 <see cref="Points"/> 就是被丢掉的组合数。
-/// </para>
+/// 一次离散穷举的结果：总组合数、实际上限、真枚举到的点。
+/// <see cref="Total"/> 按可搜索离散维的取值域相乘得到，所以 <see cref="Total"/> 减 <see cref="Points"/> 就是被丢掉的组合数。
 /// </summary>
 internal sealed record StrategyGenomeEnumeration(
     long Total,

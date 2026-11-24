@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Bard;
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using Xunit;
@@ -6,14 +6,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 周期边界能不能当作同口径比较的截断点。
-///
-/// <para>
-/// 只做「机制层」的证明，不写求解器，也不宣称某条轨迹在周期末守恒：
-/// ① 各资源机制的周期是否整除候选 T；② 空转推进 T 后世界是否仍是不动点；
-/// ③ 带 DoT 存量的非空起点空转 T 后是否守恒（如实记录，不用平凡不动点冒充门通过）；
-/// ④ 推进动作确实走完整 slice（DoT 跳伤被结算），否则 ③ 会是假绿。
-/// </para>
+/// 周期边界能不能当作同口径比较的截断点。只做机制层证明，不写求解器，也不宣称某条轨迹在周期末守恒：
+/// ① 各资源机制的周期是否整除候选 T；② 空转推进 T 后世界是否仍是不动点；③ 带 DoT 存量的非空起点空转
+/// T 后是否守恒（如实记录，不用平凡不动点冒充门通过）；④ 推进确实走完整 slice（DoT 跳伤被结算），否则 ③ 是假绿。
 /// </summary>
 public sealed class PeriodConservationTests
 {
@@ -37,8 +32,8 @@ public sealed class PeriodConservationTests
     }
 
     /// <summary>
-    /// 非空起点的真实读数：挂着 DoT 时，纯空转推进闭合周期后资源维**不**回到起点。
-    /// ⇒ 「state(T) ≡ state(0)」不是机制自动成立的性质，它依赖周期内有一条把存量补回起点的轨迹。
+    /// 非空起点的真实读数：挂着 DoT 时纯空转推进闭合周期后资源维**不**回到起点 ⇒「state(T) ≡ state(0)」
+    /// 不是机制自动成立的性质，它依赖周期内有一条把存量补回起点的轨迹。
     /// </summary>
     [Fact]
     public void ALoadedWorldDoesNotConserveDoTStockWithoutAction()
@@ -56,8 +51,8 @@ public sealed class PeriodConservationTests
     }
 
     /// <summary>
-    /// 防假绿：推进走的是 <c>BardMechanics.AdvanceTo</c> 的完整 slice，DoT 跳伤确实被结算。
-    /// 只比顶层事件边界会把这段跳伤漏掉，于是上面那条守恒断言看起来会「通过」。
+    /// 防假绿：推进走的是 <c>BardMechanics.AdvanceTo</c> 的完整 slice，DoT 跳伤确实被结算——只比顶层事件
+    /// 边界会把这段跳伤漏掉，于是上面那条守恒断言看起来会「通过」。
     /// </summary>
     [Fact]
     public void AdvancingThroughAFullDotPeriodSettlesItsTicks()

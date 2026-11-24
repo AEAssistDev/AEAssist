@@ -18,9 +18,6 @@ internal static class ThresholdsCommand
     /// <summary>`--out` 的默认目录（gitignored 的工作副本）。</summary>
     public const string DefaultOutputDirectory = "artifacts/reports/kpi";
 
-    /// <summary>`--config-out` 的默认目录（进 git 的那一份）。</summary>
-    public const string DefaultConfigDirectory = "config";
-
     private static readonly JsonSerializerOptions SummaryReadOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -58,7 +55,7 @@ internal static class ThresholdsCommand
         var json = thresholds.ToJson();
 
         var outPath = Resolve(options.OutputPath, $"{DefaultOutputDirectory}/thresholds-{version}.json");
-        var configPath = Resolve(options.ConfigOutPath, $"{DefaultConfigDirectory}/thresholds-{version}.json");
+        var configPath = Resolve(options.ConfigOutPath, $"config/thresholds-{version}.json");
         WriteJson(outPath, json);
         WriteJson(configPath, json);
 

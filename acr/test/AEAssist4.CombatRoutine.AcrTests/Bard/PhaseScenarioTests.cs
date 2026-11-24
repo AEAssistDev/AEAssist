@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist4.BardAI.Trainer;
 using Xunit;
 
@@ -54,13 +54,9 @@ public sealed class PhaseScenarioTests
     [Fact]
     public void PartyShift_MovesTheWeightedObjectiveButNotTheRawPotency()
     {
-        // 团辅窗平移现在进目标函数：目标读加权威力（`EpisodeResult.ObjectiveValue =
-        // WeightedPotency / ActiveMs × 120_000`），支援窗的 +15% 乘在"这一发落不落进窗口"上，
-        // 所以窗口挪 7 秒会改哪些伤害事件吃增伤，加权威力与 objective 都跟着动。
-        // 原始威力（ACT 口径）不受影响——它本来就不含增伤，这条同时钉住"没有第二套判据"。
-        // 策略侧的 `BardObservation.PartyBuffPhase` 仍只按 elapsedMs 与常量周期算，不认识被挪过的
-        // 队友窗口。两场各用**独立的** policy 实例，免得把"同一个实例跑两次"的偶然差异
-        // 当成轴的效果。
+        // 团辅窗平移进目标函数：支援窗的 +15 % 乘在"这一发落不落进窗口"上，窗口挪 7 秒会改哪些伤害事件吃增伤，
+        // 加权威力与 objective 跟着动，原始威力不动。策略侧 `PartyBuffPhase` 仍只按 elapsedMs 与常量周期算，
+        // 不认识被挪过的队友窗口；两场各用独立的 policy 实例，免得把同实例跑两次的偶然差异当成轴的效果。
         var options = new EpisodeOptions(DurationMs: 30_000, StepMs: 1);
         var plain = new BardEpisodeRunner(BardPolicy.Create()).Run(
             options,

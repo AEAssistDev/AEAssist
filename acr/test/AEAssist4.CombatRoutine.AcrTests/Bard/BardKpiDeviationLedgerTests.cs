@@ -1,12 +1,12 @@
-﻿using System;
+using System;
 using System.IO;
 using AEAssist4.BardAI.Trainer;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// >5% 偏差 ledger与审计：前者是"每条偏差必须有人判过"，后者是把判定机器化。
-// 全部用合成阈值与合成 `BardKpiReport`，不跑世界；文件用例只碰 `TemporaryDirectory` 与仓库里的真ledger。
+// >5% 偏差 ledger 与审计：前者是"每条偏差必须有人判过"，后者是把判定机器化。
+// 全部用合成阈值与合成 `BardKpiReport`，不跑世界；文件用例只碰 `TemporaryDirectory` 与仓库里的真 ledger。
 public class BardKpiDeviationLedgerTests
 {
     private static BardKpiMetric Measured(string id, BardKpiDirection direction, double value) =>

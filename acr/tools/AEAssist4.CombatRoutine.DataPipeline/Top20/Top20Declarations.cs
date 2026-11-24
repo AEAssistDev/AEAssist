@@ -2,8 +2,7 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Top20;
 
 /// <summary>
 /// 冻结的参考集身份声明：每个 set 对应哪场战斗、encounter / zone / patch 各由哪个文件的哪一行声明。
-/// 这里的值全部是文件声明，不是从原始缓存复核出来的身份——清单把它们记成 `declared` / `unknown`，
-/// 绝不用内部名字（`lindwurm` / `m1s`）推断副本。
+/// 值全部是文件声明，不是从缓存复核出来的身份，清单记成 `declared` / `unknown`，绝不用内部名字推断副本。
 /// </summary>
 public static class Top20Declarations
 {

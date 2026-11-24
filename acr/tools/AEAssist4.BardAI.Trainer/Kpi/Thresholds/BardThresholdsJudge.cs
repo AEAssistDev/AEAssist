@@ -1,9 +1,7 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 相对门槛的判定粒度表：哪些指标的 `R` 按指标比、哪些必须按动作比、哪些不判。
-/// 这张表是代码常量，不从汇总 JSON 推——出处是 `docs/ai-acr/evaluation.md` 的「相对门槛」一节与
-/// `docs/contracts/brd-kpi-v1.md` 的「读数怎么用」：空转类必须逐动作读，诊断线不单独判红。
+/// 相对门槛的判定粒度表：哪些指标按指标比、哪些必须按动作比、哪些不判。表是代码常量、不从汇总 JSON 推，出处见 `docs/ai-acr/evaluation.md`「相对门槛」与 `docs/contracts/brd-kpi-v1.md`「读数怎么用」：空转类必须逐动作读，诊断线不单独判红。
 /// </summary>
 internal static class BardThresholdsJudge
 {
@@ -17,22 +15,12 @@ internal static class BardThresholdsJudge
     public const string None = "none";
 
     /// <summary>
-    /// 不可比动作：`heartbreak-shot`（36975）与 `rain-of-death`（117）共用复唱组 9，
-    /// 且那一组每吃一次诗心就减 7 500 ms；参考侧逐动作独立重放、只用静态 15 s。
-    /// 两边的「满层等待」不是同一个量，所以它们保留读数但 `judge = none`。
-    /// 出处：复唱组与加速在 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`（`RecastGroup = 9` 的
-    /// bloodletter / rain-of-death / heartbreak-shot）与 `acr/src/AEAssist4.JobPack.Bard/BardGaugeModel.cs`
-    /// （`HeartbreakRecastGroup = 9`、`BalladRecastReductionMs = 7_500`）——`BardActions` 表没有复唱组字段；
-    /// 读法见 `docs/ai-acr/evaluation.md`「相对门槛」第 1 条与 `docs/contracts/brd-kpi-v1.md`
-    /// 「动作行是逐动作独立重放的，不模拟复唱组共享」。
+    /// 不可比动作：`heartbreak-shot`（36975）与 `rain-of-death`（117）共用复唱组 9，且该组每吃一次诗心减 7 500 ms；参考侧逐动作独立重放、只用静态 15 s，两边"满层等待"不是同一个量，所以保留读数但 `judge = none`。
+    /// 复唱组与加速在 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`（`RecastGroup = 9`）与 `BardGaugeModel.cs`（`HeartbreakRecastGroup = 9`、`BalladRecastReductionMs = 7_500`）；`BardActions` 表没有复唱组字段。
     /// </summary>
     public static readonly IReadOnlyList<string> IncomparableActions = ["heartbreak-shot", "rain-of-death"];
 
-    /// <summary>
-    /// 两侧都未测的指标：世界侧与参考侧都没有观测面，所以门槛文件里既不是 `masked`
-    /// （参考侧拿不到）也不是样本不足。出处：`docs/contracts/brd-kpi-v1.md` 的「未测与近似」表与
-    /// `BardKpiCalculator` 的两条契约原因（`MuseGcdsReason` / `ControlBlockedGcdsReason`）。
-    /// </summary>
+    /// <summary>两侧都未测的指标：世界与参考侧都没有观测面，所以门槛文件里既不是 `masked` 也不是样本不足。出处见 `docs/contracts/brd-kpi-v1.md`「未测与近似」表与 `BardKpiCalculator` 的 `MuseGcdsReason` / `ControlBlockedGcdsReason`。</summary>
     public static readonly IReadOnlyList<string> BothSidesUntested = ["muse-gcds", "control-blocked-gcds"];
 
     /// <summary>该指标是不是「两侧都未测」。</summary>
@@ -53,14 +41,8 @@ internal static class BardThresholdsJudge
         + "the reference replays the static 15 s recast";
 
     /// <summary>
-    /// 指标 → 判定粒度。现有 24 条代理 KPI **全部降为诊断**（`judge = none`），
-    /// 不再当门槛——判据换成北极星 `WeightedPotency / 120s`（`EpisodeResult.ObjectiveValue`）。
-    /// 保留读数（`status = measured`、`r` / CI 照出）只做归因报告；判红的只剩
-    /// <see cref="BardKpiGate.AddHardRows"/> 里与阈值无关的两条安全硬项
-    /// （`control-violations` / `dot-uptime`）。
-    ///
-    /// 为什么全部降级：`buff-covered-ogcds` 是计数水分、`dot-snapshot-net` 两侧不同尺子，
-    /// 且代理行会把真实威力的提升判成 regression——留在门里只会把好改动误杀。
+    /// 指标 → 判定粒度。现有 24 条代理 KPI 全部降为诊断（`judge = none`）、不当门槛：判据换成北极星 `WeightedPotency / 120s`（`EpisodeResult.ObjectiveValue`），保留 `measured` 读数只做归因；判红只剩 <see cref="BardKpiGate.AddHardRows"/> 里与阈值无关的两条安全硬项（`control-violations` / `dot-uptime`）。
+    /// 全部降级的原因：`buff-covered-ogcds` 是计数水分、`dot-snapshot-net` 两侧不同尺子，且代理行会把真实威力提升判成 regression。
     /// </summary>
     public static string ForMetric(string id) => None;
 

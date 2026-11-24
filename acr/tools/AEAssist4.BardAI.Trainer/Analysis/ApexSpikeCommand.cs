@@ -6,16 +6,8 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze apex`：apex/blast 决策点上的三槽穷举（研究工具，只量上界，不进生产策略）。
-///
-/// <para>
-/// 用法：<c>analyze apex --allow-research [--set=reference] [--landscape=auto] [--max-points=N]
-/// [--max-missed=N] [--horizon=3] [--prefix-ms=N] [--advance-slack-ms=N] [--max-replays=N]
-/// [--threads=N] [--no-verify-full] [--out=path] [--md=path]</c>。
-/// </para>
-/// <para>
+/// `analyze apex`：apex/blast 决策点上的三槽穷举（研究工具，只量上界，不进生产策略），须带 `--allow-research`。
 /// 退出码：参数错误 / 基线不确定 / 数据缺失 / 自检失败 → 2；否则 0。
-/// </para>
 /// </summary>
 internal static class ApexSpikeCommand
 {
@@ -165,7 +157,7 @@ internal static class ApexSpikeCommand
         return options;
     }
 
-    // 取选项值：有内联值就用内联，否则吃下一个参数。
+    // 支持 --key=value 与 --key value 两种写法。
     private static string Value(string[] args, ref int index, string key, string? inline)
     {
         if (inline is not null)
@@ -175,7 +167,6 @@ internal static class ApexSpikeCommand
         return args[++index];
     }
 
-    // 逗号或分号分隔的集名列表。
     private static string[] SplitList(string value)
     {
         var sets = value
@@ -185,7 +176,6 @@ internal static class ApexSpikeCommand
         return sets;
     }
 
-    // 正整数。
     private static int Positive(string value, string key)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
@@ -193,7 +183,6 @@ internal static class ApexSpikeCommand
         return parsed;
     }
 
-    // 非负整数。
     private static int NonNegative(string value, string key)
     {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 0)
@@ -201,7 +190,7 @@ internal static class ApexSpikeCommand
         return parsed;
     }
 
-    // 控制台摘要：英文，便于 CI 日志与终端检索；详细读数在 JSON / Markdown 里。
+    // 控制台摘要用英文（CI 日志便于检索），详细读数在 JSON / Markdown。
     private static void Print(ApexSpikeReport report, string jsonPath, string markdownPath)
     {
         foreach (var baseline in report.Baselines)
@@ -255,7 +244,6 @@ internal static class ApexSpikeCommand
         Console.WriteLine($"markdown={RepositoryPath.Display(markdownPath)}");
     }
 
-    // 序列的紧凑写法：动作名以 > 连接。
     private static string SequenceText(IReadOnlyList<ApexStepRow> sequence)
     {
         var builder = new System.Text.StringBuilder();

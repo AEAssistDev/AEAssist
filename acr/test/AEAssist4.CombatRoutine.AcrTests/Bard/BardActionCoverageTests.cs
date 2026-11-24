@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer;
@@ -6,11 +6,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 逐动作冷却覆盖率（`EpisodeResult.ActionCoverage`）的门禁：
-//  * 表里只放"有复唱、但不是 GCD 填充/药水/防御"的动作；
-//  * 每条读数的口径可复算（`可用次数 = floor(有效时长 × 层数 / 复唱) + 层数`）；
-//  * 没开 KPI 采样的场次是空表，而不是一片 0 空转。
-//
+// 逐动作冷却覆盖率（`EpisodeResult.ActionCoverage`）的门禁：表里只放"有复唱、但不是 GCD 填充/药水/防御"的动作；
+// 读数可复算（可用次数 = floor(有效时长 × 层数 / 复唱) + 层数）；没开 KPI 采样的场次是空表。
 // 跑训练器同款跑道（`TrainingWorld` + 生产 `CombatScheduler`），30 秒足够覆盖一个 GCD 循环。
 public class BardActionCoverageTests
 {
@@ -58,15 +55,9 @@ public class BardActionCoverageTests
         Assert.Equal("coverage=<none>", result.DescribeCoverage());
     }
 
-    /// <summary>
     /// 假人战里爆发包与两条 DoT 都得真的交出去：150 秒里每一项至少两次、且没有整段空转。
-    ///
-    /// <para>
-    /// 这一条钉的是"爆发包整段丢失"：三件开关与纷乱箭的威力一旦登记成 0，
-    /// 逐拍收益排序永远选不中它们，150 秒只在起手 plan 里各交了一发，而没有任何读数变红。
-    /// 判据读世界真接受的提交（`ActionCoverage`），所以排班表写得再对、交不出去也过不了。
-    /// </para>
-    /// </summary>
+    /// 三件开关与纷乱箭的威力一旦登记成 0，逐拍收益排序永远选不中它们，只在起手 plan 里各交一发。
+    /// 判据读世界真接受的提交（`ActionCoverage`），排班表写得再对、交不出去也过不了。
     [Fact]
     public void DummyFightKeepsTheBurstPackageAndDots()
     {

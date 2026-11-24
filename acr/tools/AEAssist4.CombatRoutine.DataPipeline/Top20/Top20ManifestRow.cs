@@ -1,9 +1,6 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Top20;
 
-/// <summary>
-/// 清单里的一行 = 一份被纳入的 parse。身份、主张、缓存证据、环境哈希、观测量（含 knownness）与事件摘要分开记：
-/// 任何一项缺证据都必须留 `unknown` + reason，而不是补 0。
-/// </summary>
+/// <summary>清单里的一行 = 一份被纳入的 parse。任何一项缺证据都必须留 `unknown` + reason，而不是补 0。</summary>
 public sealed record Top20ManifestRow(
     Top20ParseIdentity Identity,
     Top20FightFacts Fight,
@@ -54,11 +51,7 @@ public sealed record Top20CacheCandidate(
     int MetaBardActorId,
     bool Selected);
 
-/// <summary>
-/// 一次 parse 的外生环境：哈希、完备度、缺项，以及逐维度的 `WorldFacts` / `PolicyForecast` 分栏。
-/// 分栏是硬要求：世界知道整场轨迹，规划器在线时只该拿到真实可取得的那一份；
-/// 把两者混成一个字段，就会让"已知轴条件"被当成默认实战条件。
-/// </summary>
+/// <summary>一次 parse 的外生环境：哈希、完备度、缺项，以及逐维度的 `WorldFacts` / `PolicyForecast` 分栏（世界知道整场轨迹，规划器只该拿到已揭示的那份）。</summary>
 public sealed record Top20Environment(
     string Hash,
     string Completeness,
@@ -66,10 +59,7 @@ public sealed record Top20Environment(
     Top20WorldFacts WorldFacts,
     Top20PolicyForecast PolicyForecast);
 
-/// <summary>
-/// 世界侧事实：真的发生过的外生输入。规划器在决策时看不到这些（除了已经揭示的部分）。
-/// 每一维都带 `knownness`，`unknown` 时不许填默认值——那是把"没记录"读成"没有"。
-/// </summary>
+/// <summary>世界侧事实：真的发生过的外生输入。每一维都带 `knownness`，`unknown` 时不许填默认值。</summary>
 public sealed record Top20WorldFacts(
     Top20DeclaredText FightStart,
     Top20DeclaredInt DurationMs,
@@ -81,10 +71,7 @@ public sealed record Top20WorldFacts(
     IReadOnlyList<Top20DeathEvent> Deaths,
     Top20DeclaredText PrePullSource);
 
-/// <summary>
-/// 规划器实际能拿到的那一份：只有战斗内真实揭示的时间轴与已发生状态，不含未来队友 buff / 精确击杀点。
-/// 它与 `WorldFacts` 的差异就是"可选中窗口"与"队友增益窗口"是否已揭示，两者按同一张表对照。
-/// </summary>
+/// <summary>规划器实际能拿到的那一份：只有战斗内真实揭示的时间轴与已发生状态，不含未来队友 buff / 精确击杀点。</summary>
 public sealed record Top20PolicyForecast(
     string Timeline,
     IReadOnlyList<string> Revealed,
@@ -96,10 +83,7 @@ public sealed record Top20TargetabilityWindow(long FromMs, bool Targetable, stri
 /// <summary>一条队友增益窗口：谁在什么时间给诗人上了什么，持续多久。`0` 或空表示日志没给时长。</summary>
 public sealed record Top20BuffWindow(long FromMs, long ToMs, long SourceId, uint AbilityId, string Kind);
 
-/// <summary>
-/// 一类观测量。`values` 只在 known / declared 时出现；`unknown` 必须为空并给 reason。
-/// 单位写在 `unit`，不靠字段名暗示。
-/// </summary>
+/// <summary>一类观测量：`values` 只在 known / declared 时出现，`unknown` 必须为空并给 reason；单位写在 `unit`。</summary>
 public sealed record Top20Observation(
     string Key,
     string Knownness,

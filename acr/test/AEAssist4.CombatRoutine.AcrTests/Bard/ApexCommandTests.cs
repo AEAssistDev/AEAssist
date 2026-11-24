@@ -1,12 +1,11 @@
-﻿using AEAssist4.BardAI.Trainer;
+using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Analysis;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 // `analyze apex` 的参数面：只测解析与拒绝面，不建世界、不跑重放。
-// 真实分发链的退出码也在这里钉住——研究命令没有 `--allow-research` 必须是 2，
-// 参数越界也没有第二次机会（它一跑就是几千次整场重放）。
+// 研究命令没有 `--allow-research` 必须退出 2；参数越界也没有第二次机会（一跑就是几千次整场重放）。
 public class ApexCommandTests
 {
     [Fact]

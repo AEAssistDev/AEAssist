@@ -6,14 +6,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 重放跑道的施放来源：<c>AcceptedCasts</c> 必须只数<b>世界真的提交了</b>的动作。
-///
-/// <para>
-/// 之前重放跑道的窗读 <c>DecisionLog</c>——那是提交决策，包含 weave 拒收 / 未就绪 /
-/// 目标不可打，于是一个没打出去的团辅决策也能开出一个窗（实测 reference#1 的碎心箭读成 52 发，
-/// 真施放量级是 49）。这条用例钉住新读数的两个方向：成功的逐 id 数量与世界自己的账逐位相等；
-/// 成功数不超过决策数（被拒的也在决策日志里）。
-/// </para>
+/// 重放跑道的施放来源：<c>AcceptedCasts</c> 只数世界真的提交了的动作。
+/// 窗读 <c>DecisionLog</c> 会把 weave 拒收 / 未就绪 / 目标不可打的决策也开成窗，
+/// 所以这里钉两个方向：逐 id 数量与世界自己的账相等，且不超过决策数。
 /// </summary>
 public class RoutineHostAcceptedCastsTests
 {

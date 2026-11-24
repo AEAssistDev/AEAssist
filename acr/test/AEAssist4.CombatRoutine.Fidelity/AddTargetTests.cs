@@ -4,18 +4,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 小怪落点：只对"不可能落在 AoE 哨兵上"的单目标 DoT 动作开这个口，而且不设开关时一格都不挪。
-///
-/// <para>
-/// 这一层钉的是「不能为了匹配把 add 合并为 boss」。m2s 的 `party` 桶里
-/// 309 条 DoT 施加（原始 `events.jsonl` 按 `targetID` 符号数，`dotNeg=0`，全是真实小怪）在两种
-/// `SECOND_TARGET` 配置下都落主 boss，正是判据禁止的"合并"。
-/// </para>
-/// <para>
-/// 开口只开给 `7406`/`7407`/`3560`（三条单目标 DoT）：`party` 还混着负 targetID 的环境 AoE 哨兵，
-/// 而 AoE 打小怪本来就该由主目标代表。单目标动作不可能是 AoE 落点，所以对这一族不存在歧义——
-/// 这是「`party` 分不出来所以不猜」的一个有依据的例外。
-/// </para>
+/// 小怪落点：只对不可能落在 AoE 哨兵上的单目标 DoT（7406/7407/3560）开口，且不设开关时一格都不挪。
+/// 这一层钉的是「不能为了匹配把 add 合并为 boss」：m2s 的 `party` 桶里 309 条真实小怪 DoT 施加
+/// 在两种 `SECOND_TARGET` 配置下都落主 boss，正是判据禁止的合并。`party` 还混着负 targetID 的
+/// 环境 AoE 哨兵，AoE 打小怪本就该由主目标代表，单目标动作对这一族不存在歧义。
 /// </summary>
 public sealed class AddTargetTests
 {
@@ -52,7 +44,7 @@ public sealed class AddTargetTests
     }
 
     /// <summary>
-    /// 没打开小怪落点时，连 `party` 上的 DoT 也打主目标——读数必须与改动前逐位相同。
+    /// 没打开小怪落点时连 `party` 上的 DoT 也打主目标：读数必须与改动前逐位相同。
     /// </summary>
     [Fact]
     public void WithoutTheAddSlotEveryHostileRowStaysOnTheMainTarget()
@@ -91,9 +83,8 @@ public sealed class AddTargetTests
     }
 
     /// <summary>
-    /// 三个小怪各占一格，而不是全塞进第 0 格。 60 份 parse 的小怪 DoT 窗口按 actor 集中度：
-    /// 最强 1 个覆盖 83.6 %、前 2 个 96.7 %、前 3 个 100 %。只给一格时剩下 16.4 % 要么丢掉、
-    /// 要么塞进同一格（add 之间互相合并，禁止）。
+    /// 三个小怪各占一格而不是全塞进第 0 格。60 份 parse 的小怪 DoT 窗口按 actor 集中度：
+    /// 最强 1 个覆盖 83.6%、前 2 个 96.7%、前 3 个 100%；只给一格时剩下 16.4% 要么丢掉、要么互相合并（禁止）。
     /// </summary>
     [Fact]
     public void ThreeAddActorsLandInThreeDistinctSlots()
@@ -111,17 +102,10 @@ public sealed class AddTargetTests
     }
 
     /// <summary>
-    /// 表外的小怪（该 parse 第 4 个及以后）仍落第 0 格——那是已知残差，由 `dot.offTarget`
-    /// 如实报出来；但主目标的施法绝不能被它的表吸走。
-    ///
-    /// <para>
-    /// `party` 上的非 DoT 动作按 actor 路由到小怪格：若这一支限制在
-    /// DoT 族，主目标的 `casts.strict` 会从 0.99 掉到 0.92——日志在两个 boss
-    /// 同时不可选中的 `[339900,392900)` 里有 290 发 `16495` 的 `target=party`，
-    /// 全被送回主目标 7 而 7 当时不可选中，于是世界如实拒收。日志证明诗人打的是小怪，
-    /// 所以错的是路由。`Row("party", 7_409, 301)` 因此期望小怪格，而 `boss` 上的
-    /// 同名动作仍必须留在主目标——那一条才是这条用例真正的判据。
-    /// </para>
+    /// 表外的小怪（该 parse 第 4 个及以后）仍落第 0 格——已知残差由 `dot.offTarget` 如实报出。
+    /// `party` 上的非 DoT 动作也按 actor 路由到小怪格：限制在 DoT 族时主目标 `casts.strict` 从 0.99
+    /// 掉到 0.92（两个 boss 同时不可选中的 `[339900,392900)` 里有 290 发 `16495` 的 `target=party`，全被拒收）。
+    /// 真正的判据是 `boss` 上的同名动作仍必须留在主目标。
     /// </summary>
     [Fact]
     public void AnActorOutsideTheTableFallsBackToTheFirstSlotAndBossCastsStayOnTheBoss()

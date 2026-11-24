@@ -9,7 +9,6 @@ public static class Top20ScoreQuantiles
     /// <summary>双侧 95 % 区间只用来看精度（半宽），不参与判定。</summary>
     public const double TwoSidedLowerPercent = 2.5d;
 
-    /// <summary>双侧上端。</summary>
     public const double TwoSidedUpperPercent = 97.5d;
 }
 
@@ -49,10 +48,7 @@ public sealed record Top20ScoreKpiDeclaration(
     string ToleranceKind,
     double Tolerance);
 
-/// <summary>
-/// `--kpis` 文件：显式声明每条 KPI 的方向与容差。没给这份声明时报告里 KPI 段是
-/// `UNTESTED`——缺声明就是缺证据，不能当成通过。
-/// </summary>
+/// <summary>`--kpis` 文件：显式声明每条 KPI 的方向与容差。没给时报告里 KPI 段是 `UNTESTED`——缺声明就是缺证据，不能当成通过。</summary>
 public sealed record Top20ScoreKpiDeclarations(IReadOnlyList<Top20ScoreKpiDeclaration> Kpis);
 
 /// <summary>一对 parse 的输入：人类观测侧一行 + AI 侧多 seed。</summary>
@@ -98,7 +94,7 @@ public sealed record Top20ScoreKpi(
     double ReferenceMean,
     bool Pass);
 
-/// <summary>每份 parse 的逐条读数（保留身份，不只有排序后的数值）。</summary>
+/// <summary>每份 parse 的逐条读数（保留身份，不只是排序后的数值）。</summary>
 public sealed record Top20ScoreParseRow(
     string ParseId,
     string Report,
@@ -160,11 +156,8 @@ public sealed record Top20ScoreReport(
     string SettingsHash);
 
 /// <summary>
-/// 设置回执：判定用的数值与它们是否已冻结。
-/// <para>
-/// <see cref="PartyWeight"/> 必须在这里：主判据是 `D_personal + w_party · D_party_delta`，换权重等于换判据。
-/// 回执里没有它，两次不同权重的运行会得到同一个 <c>settingsHash</c>，"同一份设置"就成了一句空话。
-/// </para>
+/// 设置回执：判定用的数值与它们是否已冻结。<see cref="PartyWeight"/> 必须在里面——主判据是 `D_personal + w_party · D_party_delta`，
+/// 少了它两次不同权重的运行会得到同一个 <c>settingsHash</c>。
 /// </summary>
 public sealed record Top20ScoreSettingsLink(
     int Repetitions,

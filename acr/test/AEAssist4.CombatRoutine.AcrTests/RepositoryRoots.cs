@@ -1,8 +1,7 @@
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// ACR 仓库根的发现。宿主测试有一份同名工具，但两边认的 sln 不同：
-/// 这里认 `AEAssist.ACR.sln`，宿主认 `AEAssist4.sln`。
+/// ACR 仓库根的发现。宿主测试有一份同名工具，但两边认的 sln 不同：这里认 `AEAssist.ACR.sln`。
 /// </summary>
 public static class RepositoryRoots
 {
@@ -24,9 +23,8 @@ public static class RepositoryRoots
     }
 
     /// <summary>
-    /// 找一个含 `Output/&lt;配置&gt;/ACR` 的目录：本仓开发时 ACR 包按构建配置落在宿主仓根的
-    /// `Output/Debug|Release|Experimental/ACR/`（宿主按插件目录的上级找 ACR），独立成仓后落点就在 ACR 仓自己根下。
-    /// 两种布局都要认。
+    /// 找一个含 `Output/&lt;配置&gt;/ACR` 的目录：本仓开发时 ACR 包落在宿主仓根的
+    /// `Output/Debug|Release|Experimental/ACR/`，独立成仓后就在 ACR 仓自己根下，两种布局都要认。
     /// </summary>
     public static string OutputRoot()
     {
@@ -44,7 +42,7 @@ public static class RepositoryRoots
 
     /// <summary>
     /// 测试程序集所在配置（Debug / Release / Experimental）。ACR 包与日志都按配置分目录，
-    /// 所以读产物之前必须先知道自己这一份是哪一档。
+    /// 所以读产物之前要先知道自己这一份是哪一档。
     /// </summary>
     public static string Configuration
     {

@@ -10,9 +10,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// `analyze priority-model` 的实验流程：基线回放 → 模型保真 → beam 求解 → 计划回放 → 判定。
 ///
 /// <para>
-/// 四次跑世界之外没有任何副作用：不写配置、不动生产策略、不改世界。保真门那一步喂给模型的是
-/// 基线**实际提交**的序列（<see cref="RoutineHost.DecisionLog"/>，带每一步观测到的灵魂之声/诗心），
-/// 不是"理论上该打什么"；只有这样才能把模型与世界放在同一条 时间轴 上比。
+/// 不写配置、不动生产策略、不改世界。保真门喂给模型的是基线**实际提交**的序列
+/// （<see cref="RoutineHost.DecisionLog"/>，带每一步观测到的灵魂之声/诗心），不是「理论上该打什么」。
 /// </para>
 /// </summary>
 internal sealed class PriorityModelExperiment
@@ -231,7 +230,6 @@ internal sealed class PriorityModelExperiment
             verdict);
     }
 
-    // 增益百分比：报告与命令行共用同一处算法，避免两边各算一次。
     private static double GainPercent(PriorityReplayReading reading, ScenarioReplicaReading baseline) =>
         baseline.PolicyExpectedDamage > 0
             ? (reading.ExpectedDamage - baseline.PolicyExpectedDamage) / baseline.PolicyExpectedDamage
@@ -403,7 +401,6 @@ internal sealed class PriorityModelExperiment
                 $"timed-plan gcd={policy.Gcd.Accepted}/{policy.Gcd.Waits} ogcd={policy.Ogcd.Accepted}/{policy.Ogcd.Waits} expected={reading.PolicyExpectedDamage:0.#}"));
     }
 
-    // DoT 宿主明细：每个宿主上挂了几段、覆盖多少毫秒，用来看第二份伤害到底从哪来。
     private void ReportDotHosts(PriorityObservedTimeline observed)
     {
         foreach (var statusId in (uint[])[1200, 1201])

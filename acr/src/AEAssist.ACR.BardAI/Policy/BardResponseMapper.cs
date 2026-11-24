@@ -5,16 +5,10 @@ using AEAssist.ACR.BardAI.Valuation;
 namespace AEAssist.ACR.BardAI.Policy;
 
 /// <summary>
-/// 把应对轴（契约侧的纯值）翻译成策略侧的 <see cref="SchedulePlan"/> 与 <see cref="BardPolicyParameters"/>。
-///
-/// <para>
-/// 这一层是**唯一**把"文件里的动作名"变成"动作 id"的地方，所以它严格：名字不在闭集里就整份失败，
-/// 不做"跳过这一项、其余照用"的容错——半份应对轴会让歌轴与窗头错位，比退回出厂排班糟得多。
-/// </para>
-/// <para>
-/// 不翻译爆发窗口：窗口是 `BardTimeline` 的输入（"现在能不能开爆发"），不是排班项；
-/// 副本轴瘦身那一步会把它的来源从时间轴换到应对轴。
-/// </para>
+/// 把应对轴（契约侧纯值）翻成策略侧的 <see cref="SchedulePlan"/> 与 <see cref="BardPolicyParameters"/>。
+/// 这里是**唯一**把「文件里的动作名」变成「动作 id」的地方，所以它严格：名字不在闭集里就整份失败，
+/// 不做「跳过这一项、其余照用」——半份应对轴会让歌轴与窗头错位，比退回出厂排班糟得多。
+/// 不翻译爆发窗口：窗口是 `BardTimeline` 的输入（「现在能不能开爆发」），不是排班项。
 /// </summary>
 public static class BardResponseMapper
 {

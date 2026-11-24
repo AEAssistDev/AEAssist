@@ -26,10 +26,7 @@ internal sealed record PriorityDevReplica(string Set, int Rank, FflogsReferenceS
 /// <param name="Set">集名。</param>
 /// <param name="Eval">配对读数（候选 = 表策略，对手 = 贪心基线）。</param>
 /// <param name="ExpectedDelta">逐副本 Δ期望伤害（`PolicyExpectedDamage`）的摘要。</param>
-/// <param name="ReplayStats">
-/// 候选侧的表执行账（命中 / 桶缺失 / 候选缺失）。它回答"表到底被用上了没有"——
-/// 一张学得很好但桶缺失率极高的表，Δ 不能归因给表。
-/// </param>
+/// <param name="ReplayStats">候选侧的表执行账（命中 / 桶缺失 / 候选缺失）：一张学得好但桶缺失率极高的表，Δ 不能归因给表。</param>
 internal sealed record PrioritySetEval(
     string Set,
     SearchEval Eval,
@@ -37,17 +34,9 @@ internal sealed record PrioritySetEval(
     PriorityReplayStats ReplayStats);
 
 /// <summary>
-/// 表策略的配对重放器：镜像 <see cref="PairedScenarioCommand.RunOne"/>，但候选侧的动作来源是
-/// <see cref="PriorityTablePolicy"/>（构造时用 `policyFactory` 注入）。
-///
-/// <para>
-/// 两条口径与 `eval scenario --paired` 完全一致：同一 parse 上两侧先后跑、参考侧威力必须逐位相等、
-/// 集与尺子走同一套 `--landscape` 解析。所以学习期接受的 Δ 与验收期的 20 副本读数用的是同一把尺子，
-/// 不存在"训练时一个数、验收时另一个数"。
-/// </para>
-/// <para>
-/// 本类不持有跨副本状态：并发只在副本之间（<see cref="ReplicaReplay.Run"/>），学习期的记录与统计由调用方串行维护。
-/// </para>
+/// 表策略的配对重放器：镜像 <see cref="PairedScenarioCommand.RunOne"/>，但候选侧的动作来源是 <see cref="PriorityTablePolicy"/>（构造时注入）。
+/// 两条口径与 `eval scenario --paired` 完全一致（同一 parse 上两侧先后跑、参考侧威力逐位相等、集与尺子走同一套解析），
+/// 所以学习期接受的 Δ 与验收期的 20 副本读数是同一把尺子。本类不持有跨副本状态。
 /// </summary>
 internal sealed class PriorityTableEvaluator
 {
@@ -59,7 +48,6 @@ internal sealed class PriorityTableEvaluator
     private readonly int? _stepMs;
     private readonly Action<RoutineHost>? _inspect;
 
-    /// <summary>构造。</summary>
     /// <param name="dataRoot">参考序列数据根（绝对路径）。</param>
     /// <param name="assembly">两侧共用的装配（默认排班 + 默认标量）。</param>
     /// <param name="profile">基线侧（生产贪心）的约束档。</param>
@@ -122,20 +110,8 @@ internal sealed class PriorityTableEvaluator
         return replicas;
     }
 
-    /// <summary>跑一条 dev 副本：表为 null 就是基线（贪心），给了表就用表策略；可选把决策点记下来。</summary>
-    /// <param name="replica">dev 副本。</param>
-    /// <param name="table">表；null = 基线。</param>
-    /// <param name="decisions">决策记录落点；null = 不记。</param>
-    public ScenarioReplicaReading Replay(
-        PriorityDevReplica replica,
-        PriorityTable? table,
-        List<PriorityDecision>? decisions = null)
-    {
-        return Replay(replica, table, decisions, out _);
-    }
-
     /// <summary>
-    /// 同上，并抄出这条副本上表策略的命中账（`Accepted`/`NoBucket`/`NoCandidate`）。
+    /// 跑一条 dev 副本：表为 null 就是基线（贪心），给了表就用表策略；可选记决策点，并抄出这条副本上表策略的命中账。
     /// 学习期把 dev 副本的账加起来，报告据此证明"注入真的被问到了"，而不是学了一张没人读的表。
     /// </summary>
     /// <param name="replica">dev 副本。</param>

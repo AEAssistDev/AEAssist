@@ -420,7 +420,7 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
 写成 `excluded: none` 等于把实测存在的排除项说没了——本轮踩过一次，现在有测试钉住这一行不许出现。
 
 **分母是伤害事件，不是施法次数——AoE 一发会记多行。** `FidelityLogDamage` 不带目标
-（`FidelityLogData.cs:143` 写明"后者已经是 cast 那本账的事"），所以一发命中三个目标的 AoE
+（`FidelityLogData.cs:71` 写明"后者已经是 cast 那本账的事"），所以一发命中三个目标的 AoE
 在分母里算三条。实测 `117`（rain-of-death）：某份 parse 里 **10 次施法 / 22 个伤害事件 /
 3 个不同目标**，于是 m1s 的 `117` 行读作 114/300、m2s 读作 347/849——分母比复唱允许的施法数
 大出好几倍是**这条口径的必然结果**，不是世界少打了。判据要的是"世界有没有打出日志打出的每一发直伤"，
@@ -496,7 +496,7 @@ m1s 那 `276` 条"`7409` 前提不满足"正是它，而 `HawksEyeLookbackGcds =
   `cast` 晚——新鲜 `applydebuff` 的实测滞后是 **1 241–1 332 ms**（262 对 7406/7407 样本，p50 = 1 292 ms，
   服务器结算节拍，与 `damage` 的 533–1955 ms 同类）；`refreshdebuff` 的滞后更短（失败样例里 623 ms）。
   两者合起来的效果是**世界总比日志早到期**：失败样例里世界 382 149 ms 到期、日志 382 759 ms 才移除，早 610 ms。
-  `Iron Jaws` 的两条 DoT 带 `RefreshOnly: true`（官方词条是"已有的续、没有的不铺"，`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:139`），
+  `Iron Jaws` 的两条 DoT 带 `RefreshOnly: true`（官方词条是"已有的续、没有的不铺"，`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:107`），
   一旦那一发 3560 落在"世界已到期、日志还没到期"的那段缝里，它既不铺也不续——此后整个战斗的
   DoT 都没有了，而重放里没有人补（`Iron Jaws` 是唯一的续法）。实测该形态：`fQrtxmF2LpcKJYPj-f4` 的世界
   DoT 到期于 382 149 ms、日志 `removedebuff` 在 382 759 ms，而日志的 3560 落在 **382 359 ms**——

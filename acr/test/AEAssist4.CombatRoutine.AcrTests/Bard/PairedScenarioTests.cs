@@ -9,19 +9,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 配对判决（`eval scenario --paired`）的跨层门禁：四件事各一条用例钉死。
-///
-/// <list type="number">
-/// <item>同一装配配自己必须给出**精确** 0 差、且符号检验把它数成「零」而不是「正」——
-/// 这是「配对能抵消副本间方差」的前提；如果自比给出 20/20 为正，说明差里混进了非确定项。</item>
-/// <item>真的换掉被判定的那一项，差必须非零且决策序列跟着变；否则工具在测空气。</item>
-/// <item>两侧指纹相同时命令必须退出 2 并在 stderr 说明「其实没换」，不许静默出一张全 0 的表。</item>
-/// <item>装配快照与 `scenario-v1` 报告都能当基线，但报告里的排班指纹不符时必须报错——否则
-/// 基线会悄悄退回出厂排班，配对的两侧就不再是「只换一项」。</item>
-/// </list>
-///
-/// 不用真实 FFLogs 数据：`artifacts/fflogs` 是 gitignore 的，拿它当夹具的用例在没有数据的机器上必红。
-/// 用合成 parse，两侧跑的是同一个 parse 对象、同一把尺子。
+/// 配对判决（`eval scenario --paired`）的跨层门禁：自比给出精确 0 差且符号检验数成「零」；
+/// 换掉被判定的那一项差必须非零、决策序列跟着变；两侧指纹相同必须退出 2 并在 stderr 说明；
+/// 报告基线里的排班指纹不符必须报错，否则两侧就不再是「只换一项」。
+/// 不用真实 FFLogs 数据（`artifacts/fflogs` 是 gitignore 的），用合成 parse、同一把尺子。
 /// </summary>
 public class PairedScenarioTests
 {

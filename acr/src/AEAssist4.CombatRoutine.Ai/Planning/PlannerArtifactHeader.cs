@@ -8,20 +8,13 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 /// 样本/产物的**头部**：schema、版本、以及四个哈希（事实 / 机制 / 模型 / 策略）。
 ///
 /// <para>
-/// 契约（<c>docs/contracts/planner-v1.md</c> "样本与产物"）要求产物带 schema 与各版本哈希；
-/// 这里把它钉成一条**硬规则**：
-/// 哈希不匹配必须**拒绝加载**，不许"尽力而为地读下去"。
-/// 因为头部的意义就是把"这份数据是按什么事实/机制/模型算出来的"钉死；
-/// 允许不匹配就等于允许把用旧机制算的标签喂给新模型。
+/// 契约要求产物带 schema 与各版本哈希，这里把它钉成一条**硬规则**：哈希不匹配必须**拒绝加载**，
+/// 不许"尽力而为地读下去"。头部的意义就是把"这份数据是按什么事实/机制/模型算出来的"钉死；
+/// 允许不匹配就等于允许把用旧机制算的标签喂给新模型，于是 <see cref="Validate"/> 抛而不是返回 false。
 /// </para>
 /// <para>
 /// 哈希的计算方式是**规范字节串**：字段按固定顺序、用不变量区域性、浮点按 IEEE 位模式（<c>X16</c>）
-/// 写出来再 SHA-256。与产物的规范化序列化同一手法
-/// （那里也是先拼规范串再哈希），但字段与 schema 是规划器自己的。
-/// </para>
-/// <para>
-/// 这个类型是 <c>readonly record struct</c>，但**不要用默认 <c>Equals</c> 做"是否同源"判断**：
-/// 请用 <see cref="MatchesExactly"/>，它把"版本 + 四个哈希"一起比，语义明确。
+/// 写出来再 SHA-256。做"是否同源"判断时请比 <see cref="ToCanonicalString"/>，不要用默认 <c>Equals</c>。
 /// </para>
 /// </summary>
 public readonly record struct PlannerArtifactHeader
@@ -74,8 +67,7 @@ public readonly record struct PlannerArtifactHeader
 
     /// <summary>
     /// 校验头部：schema/版本不符或任一哈希为空/形状不对就抛。
-    /// **抛而不是返回 false**：验收契约要求"哈希不匹配 → 拒绝加载"，
-    /// 一个可以被忽略的 false 返回值在实践中就是"尽力而为地读下去"。
+    /// **抛而不是返回 false**：一个可以被忽略的 false 返回值在实践中就是"尽力而为地读下去"。
     /// </summary>
     public void Validate()
     {
@@ -89,15 +81,6 @@ public readonly record struct PlannerArtifactHeader
         RequireHashOrThrow(PolicyHash, nameof(PolicyHash));
     }
 
-    /// <summary>两个头部是否**完全同源**（版本 + 四个哈希都相同）。缓存与"能否复用标签"的唯一判据。</summary>
-    public bool MatchesExactly(in PlannerArtifactHeader other) =>
-        Version == other.Version
-        && string.Equals(Schema, other.Schema, StringComparison.Ordinal)
-        && string.Equals(FactsHash, other.FactsHash, StringComparison.Ordinal)
-        && string.Equals(MechanicsHash, other.MechanicsHash, StringComparison.Ordinal)
-        && string.Equals(ModelHash, other.ModelHash, StringComparison.Ordinal)
-        && string.Equals(PolicyHash, other.PolicyHash, StringComparison.Ordinal);
-
     /// <summary>
     /// 规范字节串：这个头部代表的、用于哈希的稳定文本。字段顺序固定、不变量区域性、
     /// 空值写成 <c>&lt;null&gt;</c> 而不是省略字段（省略会让两个不同的头部撞成同一个串）。
@@ -106,25 +89,6 @@ public readonly record struct PlannerArtifactHeader
         string.Create(
             CultureInfo.InvariantCulture,
             $"schema={Schema ?? "<null>"};version={Version};facts={FactsHash ?? "<null>"};mechanics={MechanicsHash ?? "<null>"};model={ModelHash ?? "<null>"};policy={PolicyHash ?? "<null>"}");
-
-    /// <summary>这个头部自己的内容哈希（用于把头部嵌进更大的产物里）。</summary>
-    public string ComputeSelfHash() =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ToCanonicalString())));
-
-    /// <summary>
-    /// 计算一个**任意输入哈希值**的规范化形式：把浮点按 IEEE 位模式写出来，
-    /// 避免 <c>ToString()</c> 在不同区域性/精度下给出不同文本。
-    /// </summary>
-    public static string HashOfFloats(ReadOnlySpan<float> values)
-    {
-        var builder = new StringBuilder(values.Length * 9);
-        foreach (var value in values)
-        {
-            builder.Append(BitConverter.SingleToInt32Bits(value).ToString("X8", CultureInfo.InvariantCulture));
-        }
-
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
-    }
 
     /// <summary>把若干字符串事实折成一个哈希（顺序敏感，调用方负责先排序）。</summary>
     public static string HashOfStrings(ReadOnlySpan<string> values)

@@ -4,14 +4,11 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 保真度阈值文件（`brd-fidelity-thresholds-v1`，默认 `config/fidelity-thresholds.json`）。
-///
-/// 这份文件是裁定读数，不是配置旋钮：值由「实测 − 2.0 个百分点、向下取到 0.1 %、夹在
-/// [0.60, 0.99]」定出来（规则见 `docs/contracts/brd-fidelity-v1.md`），`fidelity` 只读它、不改它。
-///
-/// 校验刻意严格：未知副本 / 未知字段 / 值不在 (0,1] 一律抛 <see cref="InvalidDataException"/>
-/// （`Program` 映射为退出码 2）。宽松解析的失效方式很隐蔽——字段拼错会被静默忽略、阈值退回默认，
-/// 报告看起来仍是"通过"，只是通过的是另一套数。
+/// 保真度阈值文件（`brd-fidelity-thresholds-v1`，默认 `config/fidelity-thresholds.json`）。它是裁定读数而非
+/// 配置旋钮：值由「实测 − 2.0 个百分点、向下取到 0.1 %、夹在 [0.60, 0.99]」定出（见
+/// `docs/contracts/brd-fidelity-v1.md`），`fidelity` 只读不改。校验刻意严格：未知副本 / 未知字段 / 值不在 (0,1]
+/// 一律抛 <see cref="InvalidDataException"/>（`Program` 映射为退出码 2）——宽松解析会让拼错的字段静默退回默认值，
+/// 报告照样"通过"，只是通过的是另一套数。
 /// </summary>
 public sealed record FidelityThresholds
 {

@@ -1,17 +1,13 @@
 using System.Globalization;
-using AEAssist4.JobPack;
-using AEAssist4.Simulation;
 
 using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 把一次 <see cref="FidelityFightMeasurement"/> 翻成 认证项清单。
-///
-/// 这里只做换算，不含判据：判据在 <see cref="FidelityCertification"/> 的 `Target` 常量上，
-/// 四态由 `Judge` / `NotApplicable` 推。分开的理由是同一个换算要服务单条 parse、整场与汇总三处，
-/// 而判据只能有一份。
+/// 把一次 <see cref="FidelityFightMeasurement"/> 翻成认证项清单。这里只做换算，判据在
+/// <see cref="FidelityCertification"/> 的 `Target` 常量上（四态由 `Judge` / `NotApplicable` 推），
+/// 同一份换算要服务单条 parse、整场与汇总三处，判据只能有一份。
 /// </summary>
 public static class FidelityCertificationBuilder
 {
@@ -68,16 +64,9 @@ public static class FidelityCertificationBuilder
                 ? $"no comparable DoT window: {measurement.Dot.EmptyWindows} window(s) had zero log ticks"
                 : "no DoT window on the main target inside the log window");
 
-    // DoT 要覆盖所有有效目标实例。判据读 `measurement.DotAll`（全目标口径）：主目标 + 第二 boss
-    // （默认开，`SECOND_TARGET=0` 关）+ 每份 parse 里 DoT 窗口最多的三个小怪 actor。分母 = 能表达的全部窗口，
-    // 门外剩下的才是真的残差。只打主目标的口径会把"重放没打第二 boss"整段算成通过。
-    //
-    // 三条口径写死在这里：
-    //  * 分母取 `DotAll.Windows`，不取 `Dot.Windows`——后者是门自己那一份，拿它当分母就是把上面这条
-    //   重新变回"只数主目标"。
-    //  * 有窗口但分母为 0 ⇒ `UNTESTED`，并如实写出门外还剩多少（第二 boss 那块要靠 `SECOND_TARGET=0` 才会留在门外）。
-    //   那是未测，不是通过。
-    //  * 门外窗口为 0 且分母为 0 ⇒ `NOT-APPLICABLE`（这个副本没有非主目标 DoT，结构上测不出差别）。
+    // DoT 要覆盖所有有效目标实例：主目标 + 第二 boss（默认开，`SECOND_TARGET=0` 关）+ 每份 parse 里 DoT 窗口最多的
+    // 三个小怪 actor。分母取 `DotAll.Windows`（门自己那份 `Dot.Windows` 不算）：有窗口但分母 0 ⇒ `UNTESTED`，
+    // 门外 0 且分母 0 ⇒ `NOT-APPLICABLE`；只打主目标的口径会把 second boss 整段算成通过。
     private static FidelityCertification.Item DotAllTargets(FidelityFightMeasurement measurement)
     {
         var all = measurement.DotAll;
@@ -127,15 +116,9 @@ public static class FidelityCertificationBuilder
             "no anchored Battle Voice interval in the log");
     }
 
-    // buff 不能只测 141。141 归上一项，这里量其余全部"世界建模为自身施加"的状态，
-    // 范围由 `FidelityLogData.CertifiedBuffStatuses` 从技能表推出（不在这里抄 id）。
-    //
-    // 这一项从 `UNTESTED` 变成实测（认证）：日志侧的区间读取器原先只认 4 个状态，其余
-    // 全被记成 `unmodelled` 只计数不进区间；读取器放开之后这些状态真的有区间可比了。
-    // 于是它现在是四条判据里最容易 FAIL 的一条——那是真读数，不是口径错。
-    //
-    // 口径：一行一个状态，detail 逐条写出 `id matched/anchored`，让读的人立刻看出是哪几个
-    // 拖累的（实测 m1s 主要是鹰眼 3861 与爆破箭就绪 2692）。
+    // buff 不能只测 141：这里量其余全部"世界建模为自身施加"的状态，范围由
+    // `FidelityLogData.CertifiedBuffStatuses` 从技能表推出（不在这里抄 id）。detail 一行一个状态地写出
+    // `id matched/anchored`，让人看出是哪几个拖累的。它是四条判据里最容易 FAIL 的一条，但那是真读数。
     private static FidelityCertification.Item KeyBuffsBeyondBattleVoice(FidelityFightMeasurement measurement)
     {
         var matched = 0;
@@ -167,11 +150,8 @@ public static class FidelityCertificationBuilder
         };
     }
 
-    // 明确写出来的排除项：世界建模了、但当前重放路径结构上产不出来的状态。
-    //
-    // 不许把"没读"写成"日志里没有"：这些状态连日志侧的区间读取器都不收它们
-    // （`CertifiedBuffStatuses` 从技能表推，药不在 `BardDefaults` 里），所以这里读到的
-    // 计数一定是 0——把 0 印出来会被读成"真机上没吃药"。写清"没读"才是事实。
+    // 明确写出来的排除项：世界建模了、但当前重放路径结构上产不出来的状态。读数一定是 0，不能把
+    // "没读"印成"日志里没有"（会被读成真机上没吃药）。
     private static string DescribeExcluded()
     {
         var parts = new List<string>();
@@ -185,16 +165,9 @@ public static class FidelityCertificationBuilder
         return string.Join("; ", parts);
     }
 
-    // 100 % 映射的分母要含药、自动攻击、关键伤害、资源与状态事件。
-    //
-    // 这一项现在走实测认证：世界侧原先根本不记直伤（`_damageLog` 只在 `isDot`
-    // 分支里写），日志侧 `damage` 事件也只在是 DoT 时才收。两头都补上之后，这一项才有分母。
-    //
-    // 口径（三条，各自都能让读数看起来更好，所以写死）：
-    //  * 分母只含世界动作表里有的伤害动作；日志里那些世界根本没有的（药、自动攻击、别的职业 id）
-    //   逐条按动作点名进 detail，不退化成"未知即排除"。
-    //  * 要求 `Missing == 0`（100 % 映射），不是"率够高就行"——契约写的就是 100 %。
-    //  * DoT 伤害与 DoT 覆盖率分开报：同一个事件不进两个分母。
+    // 100 % 映射的分母要含药、自动攻击、关键伤害、资源与状态事件。三条口径写死（各自都能让读数更好看）：
+    // 分母只含世界动作表里有的伤害动作、其余逐条按动作点名而不是"未知即排除"；要求 `Missing == 0`；
+    // DoT 伤害与 DoT 覆盖率分开报，同一个事件不进两个分母。
     private static FidelityCertification.Item CriticalMapping(FidelityFightMeasurement measurement)
     {
         var damage = measurement.Damage;
@@ -202,9 +175,8 @@ public static class FidelityCertificationBuilder
         detail.Append(CultureInfo.InvariantCulture,
             $"direct hits {damage.Matched}/{damage.LogTotal}, missing {damage.Missing}, extra {damage.Extra}");
 
-        // 分母的粒度必须写出来：`LogTotal` 是发动数，而日志按目标命中各记一条。
-        // 两者在有 AoE 的副本里差得多（lindwurm 2.9 % / m1s 7.7 % / m2s 17.6 %），
-        // 不写清楚会让人把它读成"世界漏打"。
+        // 粒度必须写出来：`LogTotal` 是发动数，日志按目标命中各记一条，有 AoE 的副本里差得多，
+        // 不写会被读成"世界漏打"。
         if (damage.TargetHits > damage.LogTotal)
         {
             // 注意：这一整句必须写成一个插值串（用 `+` 拼普通字符串会退化成 `Append(char*, int)` 重载）。
@@ -234,8 +206,8 @@ public static class FidelityCertificationBuilder
                 $"{entry.ActionId} x{entry.Count}{DescribeUnmapped(entry.ActionId)}"));
         }
 
-        // 自动攻击不经过 `Unmapped`（日志读取器把它扫进单独那条通道），所以必须在这里补上：
-        // 否则报告会写 "excluded: none"，而实测每一场都有上百发自动攻击——那是把排除项说没了。
+        // 自动攻击不经过 `Unmapped`（读取器把它扫进单独那条通道），必须在这里补上，否则报告会写
+        // "excluded: none"。
         if (damage.AutoAttacks > 0)
         {
             unmapped.Insert(0, string.Create(CultureInfo.InvariantCulture,
@@ -244,8 +216,7 @@ public static class FidelityCertificationBuilder
 
         detail.Append("; excluded: ");
         detail.Append(unmapped.Count == 0 ? "none" : string.Join(", ", unmapped));
-        // DoT 伤害在日志侧走 DoT 那条分支，进的是 DoT 覆盖率那本账。这里如实写出来，
-        // 而不是让它看起来像"没测"——它测了，只是不归这一项。
+        // DoT 伤害在日志侧走 DoT 那条分支，归 DoT 覆盖率，不是"没测"。
         detail.Append("; dot damage is reconciled by dot-windows, not here");
 
         return FidelityCertification.Judge(
@@ -268,6 +239,7 @@ public static class FidelityCertificationBuilder
             return " (item)";
         return " (not in the action table)";
     }
+
     // 偏移只能在 calibration 拟合后冻结。现在没有 calibration，所以只允许可观测的 t=0 对齐——
     // 这是契约允许的形态，因此是 NOT-APPLICABLE（有理由），不是没测。
     private static FidelityCertification.Item TimeOffsetPolicy() =>
@@ -275,26 +247,6 @@ public static class FidelityCertificationBuilder
             "time-offset-policy",
             FidelityCertification.CastTarget,
             "no calibration-fitted offset is applied; only the observable t=0 alignment is in force, which §4.4 ⑥ permits for a report that carries no calibration");
-
-    // 世界建模为自身施加的状态集合（从技能表推，不另写 id 表）。
-    private static SortedSet<uint> SelfAppliedStatusIds()
-    {
-        var ids = new SortedSet<uint>();
-        var specs = BardActionTable.BardDefaults;
-        for (var specIndex = 0; specIndex < specs.Count; specIndex++)
-        {
-            if (specs[specIndex].AppliedStatuses is not { } statuses)
-                continue;
-            for (var statusIndex = 0; statusIndex < statuses.Count; statusIndex++)
-            {
-                var status = statuses[statusIndex];
-                if (status.Side == SimulatedStatusSide.Self)
-                    ids.Add(status.StatusId);
-            }
-        }
-
-        return ids;
-    }
 
     private static FidelityMeasurement.BuffAnchoredStatusMatch StatusRow(
         IReadOnlyList<FidelityMeasurement.BuffAnchoredStatusMatch> rows, uint statusId)

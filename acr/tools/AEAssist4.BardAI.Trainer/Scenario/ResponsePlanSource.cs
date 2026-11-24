@@ -6,13 +6,9 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
-/// 一次排班解析的结果：用哪份排班、命中与否、为什么。
-///
-/// <para>
-/// `Applied == false` 是**正常状态**（没有应对轴、哈希对不上、翻不成排班），此时
-/// <see cref="Plan"/> 与 <see cref="Parameters"/> 是出厂默认；`Miss` 与 `Reason` 说明落空原因，
-/// 报告与测试据此区分"没接"与"接错了"。
-/// </para>
+/// 一次排班解析的结果：用哪份排班、命中与否、为什么。`Applied == false` 是正常状态（没有应对轴、哈希对不上、
+/// 翻不成排班），此时 <see cref="Plan"/> 与 <see cref="Parameters"/> 是出厂默认，<see cref="Miss"/> 与
+/// <see cref="Reason"/> 说明落空原因，报告与测试据此区分"没接"与"接错了"。
 /// </summary>
 /// <param name="Plan">生效的排班。</param>
 /// <param name="Parameters">生效的两个排班容差。</param>
@@ -32,18 +28,10 @@ public readonly record struct ResponsePlanResolution(
 }
 
 /// <summary>
-/// 训练器侧的排班来源：与生产装配同一条 <see cref="BardResponseStore"/> 判据
-/// （按**副本轴内容哈希**查，不按副本 id 查），缺省退回 <see cref="SchedulePlan.Default"/>。
-///
-/// <para>
-/// 为什么必须与生产同一条判据：求解与验证要回答的是"这份应对轴在实战里会不会被用上"。
-/// 训练器若自己按 id 找文件、或直接吃排班字面量，哈希对不上的那份在训练器里是冠军、
-/// 在线上却退回出厂——读数就成了另一条路径的读数。
-/// </para>
-/// <para>
-/// 传给 store 的必须是**副本轴本体**（schema 3、不含 `burstWindows`）：应对轴的哈希是在窗口
-/// 摘出去之后算的，拿贴回窗口的完整时间轴去比会恒落 `HashMismatch`。
-/// </para>
+/// 训练器侧的排班来源：与生产装配同一条 <see cref="BardResponseStore"/> 判据（按副本轴内容哈希查，不按 id 查），
+/// 缺省退回 <see cref="SchedulePlan.Default"/>。判据必须与生产一致，否则哈希对不上的那份在训练器里是冠军、
+/// 在线上却退回出厂。传给 store 的必须是副本轴本体（schema 3、不含 `burstWindows`）——应对轴的哈希是在
+/// 窗口摘出去之后算的，贴回窗口的完整时间轴会恒落 `HashMismatch`。
 /// </summary>
 public static class ResponsePlanSource
 {

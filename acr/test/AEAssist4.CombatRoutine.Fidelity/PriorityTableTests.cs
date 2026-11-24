@@ -9,20 +9,14 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
 /// 优先级表的四条门禁：桶键稳定、表序列化往返逐字节相同、注入策略在候选缺失时退回贪心、
-/// 同一份决策账出发的提议次序稳定（两次搜索同表的前提）。
-///
-/// <para>
-/// 这里不跑真实重放：表是"决策账的纯函数"，重放只负责给 Δ。真实的三轴 20 副本读数在
-/// <c>search table</c> 里跑，本文件只钉那些一旦漂了就会让整张表无法复核的性质。
-/// </para>
+/// 同一份决策账出发的提议次序稳定。表是"决策账的纯函数"，重放只负责给 Δ，真实三轴读数在 `search table` 里跑。
 /// </summary>
 public sealed class PriorityTableTests
 {
     [Fact]
     public void TheBucketKeyIsStableAndItsTiersSplitAtTheDocumentedBoundaries()
     {
-        // 桶键是全表的主键：格式一变，旧表与旧报告就对不上，所以逐字钉住。
-        // `-n` 段是窗距离档，追加在末尾——旧九维键因此仍是新键的前缀。
+        // 桶键是全表主键：格式一变旧表与旧报告就对不上。`-n` 段是窗距离档，追加在末尾——旧九维键因此仍是新键的前缀。
         Assert.Equal(
             "s3-v2-r1-p1-d3-f1-b2-e0-w2-n4",
             new PriorityBucket(BardSong.WanderersMinuet, 2, 1, true, 3, SelfBuff: true, BurstTier: 2, EnemyTier: 0, WeaveTier: 2, BurstDistanceTier: 4).Key);
@@ -214,8 +208,7 @@ public sealed class PriorityTableTests
     public void TheJudgeSwitchIsGoneBecauseTheOnlyJudgeIsWeightedPotency()
     {
         // 判据只有一个：`ScenarioReplicaReading.PolicyObjectiveValue`（加权威力 / 120 s）。
-        // `--judge` 保留键名只为报错：静默忽略会让一份旧脚本以为自己在跑
-        // `damage` 判据，实际读的却是加权威力，报告里从此多出一个不存在的第二判据。
+        // `--judge` 保留键名只为报错：静默忽略会让旧脚本以为在跑 `damage` 判据，报告里从此多出一个不存在的第二判据。
         Assert.Throws<ArgumentException>(() =>
             PriorityTableOptions.Parse(["search", "table", "--judge=expected"]));
         Assert.Throws<ArgumentException>(() =>

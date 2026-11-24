@@ -1,16 +1,13 @@
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ai.Planning;
-using AEAssist.ACR.BardAI.Bard;
 
 namespace AEAssist.ACR.BardAI;
 
 /// <summary>
-/// 唯一 rotation 的组合入口：动作目录 + 两条 lane 各一个 resolver + 手动控制的 UI/命令。
+/// 唯一 rotation 的组合入口：动作目录、两条 lane 各一个 resolver、手动控制的 UI 与命令。
 /// 决策在 <see cref="BardPolicy"/> 与 <see cref="Runtime.BardResolver"/> 里，这里只做契约接线。
 /// </summary>
 public sealed class BardAiRotationEntry
@@ -18,12 +15,10 @@ public sealed class BardAiRotationEntry
     /// <summary>rotation 的稳定 id。</summary>
     public const string RotationId = "ai.bard";
 
-    // 运行期的规划器约束集：**包内唯一的一份**，由 resolver 每帧重写、由候选门读取。
-    // 放在 rotation 入口而不是 `BardControl` 里：约束是"这一刻搜索域里什么不许做"，
-    // 控制层是"玩家按了什么"——后者只是前者的一个来源。
+    // 运行期的规划器约束集：包内唯一的一份，由 resolver 每帧重写、由候选门读取。
     private readonly PlanConstraintSet _constraints = new();
-    // 时间轴来源与最后一次已投影的快照。`Create` 之后时间轴可能才被宿主解析出来，
-    // 所以两条决策 lane 每帧调一次 `RefreshTimeline`；引用没变就不重建。
+    // 时间轴来源与最后一次已投影的快照。`Create` 之后时间轴才被宿主解析出来是正常路径，
+    // 所以两条 lane 每帧调一次 `RefreshTimeline`；引用没变就不重建。
     private ICombatTimeline? _timelineSource;
     private TimelineSchedule? _timelineSchedule;
     private IGameLogHost? _timelineLog;
@@ -36,26 +31,18 @@ public sealed class BardAiRotationEntry
 
     /// <summary>
     /// 本包声明的起手 plan 集合（与生产 `Create` 里 `.Plans(...)` 的同一份数据）。
-    /// **给离线跑批用**：训练器要在同一套调度器里复现固定起手对照臂，不能自己抄一份序列——
-    /// 抄一份就等于"训练与交付两个世界"，而对不上不会报错，只会让读数悄悄变好。
+    /// 给离线跑批用：训练器要在同一套调度器里复现固定起手对照臂，不能自己抄一份序列。
     /// </summary>
     public static IReadOnlyList<PlanDefinition> CreateOpenerPlans() => BardAiPlans.Build();
 
     /// <summary>
-    /// 构建起手 plan，**并把 <paramref name="control"/> 作为每一步的复检判据**。
-    ///
-    /// <para>
-    /// 与无参重载的区别就是"每一步提交前问不问玩家控制"。无参版本只用在不带控制语义的
-    /// 场合（例如列 plan 清单）；生产装配走这个，于是"起手跑到一半关爆发"能挡住后续步骤。
-    /// </para>
+    /// 构建起手 plan，并把 <paramref name="control"/> 作为每一步的复检判据：生产装配用它，
+    /// 于是「起手跑到一半关爆发」能挡住后续步骤；无参重载只用在不带控制语义的场合。
     /// </summary>
     public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(BardControl control) =>
         BardAiPlans.Build(control);
 
-    /// <summary>
-    /// 同上，但可以整场剔除药水步（训练器 `--potion=off`）。
-    /// 药水不走候选域，固定序列里的那一步只能在这里拿掉。
-    /// </summary>
+    /// <summary>同上，但可以整场剔除药水步（训练器 `--potion=off`）：药水不走候选域，只能在这里拿掉。</summary>
     public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(bool includePotion) =>
         BardAiPlans.Build(control: null, includePotion);
 
@@ -63,8 +50,8 @@ public sealed class BardAiRotationEntry
     public static string OpenerPlanKey(string? openerSetting) => BardAiSettings.KeyForOpener(openerSetting);
 
     /// <summary>
-    /// 这一套起手在**当前手动控制**下能不能整段跑完（训练器与包共用这一条判据）。
-    /// 序列里只要有一个动作被关掉就整段不跑——固定序列不带候选集，mask 拦不住它。
+    /// 这一套起手在当前手动控制下能不能整段跑完（训练器与包共用这一条判据）：序列里只要有一个动作
+    /// 被关掉就整段不跑——固定序列不带候选集，mask 拦不住它。
     /// </summary>
     public static bool OpenerAllowedBy(string openerPlanKey, BardControl control) =>
         BardAiPlans.AllowedBy(openerPlanKey, control);
@@ -73,13 +60,9 @@ public sealed class BardAiRotationEntry
     public Rotation Create() => Create(new BardControl(), null);
 
     /// <summary>
-    /// 生产装配。<paramref name="control"/> 由包入口持有并跨 rotation 重建复用：
-    /// 玩家按下的"临时关爆发"不该因为一次热重载就被悄悄清掉。
-    ///
-    /// <para>
-    /// 决策出口只有一个：<see cref="BardPolicy"/> 把当前帧投影成候选与收益，宿主可用
-    /// <c>IPolicyProvider</c> 注入显式策略；包内不再装载任何模型。
-    /// </para>
+    /// 生产装配。<paramref name="control"/> 由包入口持有并跨 rotation 重建复用：玩家按下的「临时关爆发」
+    /// 不该因为一次热重载就被悄悄清掉。决策出口只有一个 <see cref="BardPolicy"/>，宿主可用
+    /// <c>IPolicyProvider</c> 注入显式策略。
     /// </summary>
     public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host)
     {
@@ -99,16 +82,16 @@ public sealed class BardAiRotationEntry
                 RefreshTimeline(policy);
                 return policy.ResolveOgcd(frame, context);
             })
-            // 热键绑的两个命名命令（"临时关爆发/DoT"）：mutation 只能写固定值，表达不了时长。
+            // 热键绑的两个命名命令（「临时关爆发/DoT」）：mutation 只能写固定值，表达不了时长。
             .Command(commands.SuppressBurst)
             .Command(commands.SuppressDot)
-            // 时间轴仍可按指定时刻请求四种防御动作。它们不参与伤害打分，也不进 L2 的位表。
+            // 时间轴仍可按指定时刻请求四种防御动作；它们不参与伤害打分，也不进 L2 的位表。
             .Command(commands.Troubadour)
             .Command(commands.NaturesMinne)
             .Command(commands.WardensPaean)
             .Command(commands.ArmsLength)
             .Ui(BardAiSettings.Ui)
-            // 被选中/重开一场时清掉"首次观测时刻"，否则时间特征会沿用上一场的起点。
+            // 被选中/重开一场时清掉「首次观测时刻」，否则时间特征会沿用上一场的起点。
             .OnEnter(_ => ResetForNewRotation(policy));
     }
 
@@ -122,9 +105,8 @@ public sealed class BardAiRotationEntry
         {
             Control = control,
             Timeline = BardTimelineAdapter.From(_timelineSchedule),
-            // **约束链的生产端**：包在运行期持有并发一份规划器约束集。
-            // 集合由 `BardResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
-            // 于是"热键按下 → 下一帧 `IsLegal` 就看得见"是一条真链，而不是一份只有测试在用的类型。
+            // 约束链的生产端：集合由 `BardResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
+            // 于是「热键按下 → 下一帧 `IsLegal` 就看得见」是一条真链。
             Constraints = _constraints,
         };
         var policy = BardPolicy.Create(options);
@@ -136,14 +118,13 @@ public sealed class BardAiRotationEntry
     private void ResetForNewRotation(BardPolicy policy)
     {
         policy.Reset();
-        // 重新进 rotation 时让下一帧重新投影时间轴：宿主可能已经换了一场/换了一份轴。
+        // 重新进 rotation 时让下一帧重新投影时间轴：宿主可能已经换了一场或换了一份轴。
         _timelineSchedule = null;
         _responseLogKey = null;
         policy.ReplaceTimeline(BardTimeline.Empty);
     }
 
-    // 时间轴在 `Create` 之后才被宿主解析出来是正常路径（rotation 先选中、首帧才 ResolveActiveTimeline）。
-    // 每帧比较引用，变了才重建 `BardTimeline`；日志只在切换时打一条，不刷屏。
+    // 每帧比较引用，变了才重建 `BardTimeline`；日志只在切换时打一条。
     private void RefreshTimeline(BardPolicy policy)
     {
         if (_timelineSource is null)
@@ -159,7 +140,7 @@ public sealed class BardAiRotationEntry
     }
 
     // 应对轴随快照一起送达（宿主读文件，包只翻译）：命中则用它的排班与两个容差替换出厂值。
-    // 哈希在这里再验一次——加载方已经按"贴窗之前的副本轴"验过，这里用空窗口还原同一份文本；
+    // 哈希在这里再验一次——加载方已按「贴窗之前的副本轴」验过，这里用空窗口还原同一份文本；
     // 对不上（换了副本轴、版本不同、共享目录混放）就保持出厂，绝不按错的窗/歌轴开打。
     private void ApplyResponse(BardPolicy policy, TimelineSchedule? schedule)
     {
@@ -218,7 +199,4 @@ public sealed class BardAiRotationEntry
 
         log.Info($"Bard AI: timeline active ({schedule.Segments.Count} windows, {schedule.Targets.Count} targets, length={schedule.LengthMs}ms).");
     }
-
-    // 以下三个方法只服务离线对照：训练器 `--opener=...` 在同一套调度器里复现固定起手读数，生产装配不引用。
 }
-

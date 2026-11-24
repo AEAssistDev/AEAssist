@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
@@ -10,35 +10,14 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 没有任何一条自动提交路径能绕过复检。
-///
-/// <para>
-/// 这一组钉的是"旁路关闭"。只在请求 plan 之前问一遍
-/// （<see cref="BardAiRotationEntry.OpenerAllowedBy"/>）时，起手跑到第 3 步时关掉爆发，
-/// 第 4 步照样按出去——一次请求通过之后，整段序列的每一步都不再问任何问题。
-/// 而药水步骤更彻底：它在 `BardAction` 决策空间之外（`CanonicalId = 0`，由宿主解析），
-/// 是唯一一条自己不带判据的步骤。
-/// </para>
-/// <para>
-/// <b>判据一律走公开面</b>：`PlanSequence` / `SequenceStep` 是 `internal`
-/// （BardAI 没有对本工程开放内部访问），所以这里从
-/// <see cref="PlanDefinition.Callback"/> 这个真实执行入口验，
-/// 而不是直接调那个 internal 方法。这样测的正好是生产会走的那条路。
-/// </para>
+/// 没有任何一条自动提交路径能绕过复检：起手每一步在提交时重新过守卫，药水步骤同样经过守卫。
+/// 判据从 <see cref="PlanDefinition.Callback"/> 这个真实执行入口验（`PlanSequence` / `SequenceStep` 是 internal）。
 /// </summary>
 public sealed class PlanBypassTests
 {
     /// <summary>
-    /// 起手每一步都被复检：中途禁用之后，后续步骤必须被挡。
-    ///
-    /// <para>
-    /// 判据：同一个控制对象、同一个 plan。先在"没禁用"时推进第 1 步（必须给出意图），
-    /// 再禁用第 2 步那个动作，然后推进第 2 步——它必须被挡。
-    /// </para>
-    /// <para>
-    /// 这条与"请求前问一遍"的区别正是可观测点：请求前的判据只回答一次、问的是整段序列；
-    /// 若实现只在请求时问，第 2 步仍会返回 `Execute`。
-    /// </para>
+    /// 起手每一步都被复检：请求之后禁用第 2 步的动作，推进第 2 步必须被挡；
+    /// 只在请求时复检的实现会在这里返回 `Execute`。
     /// </summary>
     [Fact]
     public void OpenerStepsAreRecheckedAtEachSubmissionNotJustAtRequest()
@@ -60,7 +39,6 @@ public sealed class PlanBypassTests
         control.ApplySettings(burstDisabled: false, dotDisabled: false, BardControl.ParseBannedActions([actionName]));
 
         // 第 2 步：已被禁用 ⇒ 必须被挡。
-        // 只在请求时复检的实现会在这里返回 Execute。
         PlanStepResult second = default;
         Assert.True(harness.Publish(frame => second = callback(frame, Context(secondKey))));
         Assert.Equal(PlanStepOutcome.Abort, second.Outcome);
@@ -68,18 +46,7 @@ public sealed class PlanBypassTests
     }
 
     /// <summary>
-    /// 没有禁用时守卫一律放行——反例护栏。
-    ///
-    /// <para>
-    /// 加复检这件事如果顺手改变了"什么都没禁"的语义，整段起手会被挡在第一步，
-    /// 而那在读数上表现为"起手不打了"，很难归因到复检上。
-    /// </para>
-    /// <para>
-    /// 判据直接落在守卫上而不是完整执行：起手步骤能不能真的打出去还取决于
-    /// 目标、射程、可用性等一堆 frame 事实，而那些与"复检"无关。
-    /// 这里只问"这一格此刻被允许吗"，问得到的答案必须是"允许"。
-    /// 而"允许"这件事必须有反面配对——同一条测试里禁掉一个动作之后答案必须变"不许"。
-    /// </para>
+    /// 没有禁用时守卫一律放行；同一条测试里禁掉一个动作之后，同一判据必须翻面。
     /// </summary>
     [Fact]
     public void WithoutBansTheGuardAllowsEveryStep()
@@ -109,8 +76,7 @@ public sealed class PlanBypassTests
         }
     }
 
-    // 用包里自己的解析器，不另写一份表：`BardActions.TryParseKey` 是 internal，
-    // 而 `BardControl.ParseBannedActions` 是公开的，所以从它反查。
+    // 用包里公开的 `BardControl.ParseBannedActions` 反查动作。
     private static bool TryParseBardAction(string key, out BardAction action)
     {
         var bits = BardControl.ParseBannedActions([key]);
@@ -129,21 +95,11 @@ public sealed class PlanBypassTests
 
         return false;
     }
+
     /// <summary>
-    /// 药水步骤走的是守卫，不是绕过它——而这一格无法从行为上区分。
-    ///
-    /// <para>
-    /// 药水在 `BardAction` 决策空间之外，本层没有关于它的判据，所以生产守卫对药水返回 `true`。
-    /// 于是"守卫排在药水短路之前"与"排在之后"行为完全相同。
-    /// </para>
-    /// <para>
-    /// <b>这一格是"结构正确但不可观测"</b>，不是"已验"：唯一的保证是
-    /// `PlanSequence` 里守卫写在药水短路之前，给药水加判据时不需要挪结构。
-    /// </para>
-    /// <para>
-    /// 能验的部分仍然验：药水在没禁用时给出意图、禁用一个别的动作不影响它
-    /// （证明它不是因为"整段序列被挡"才通过的）。
-    /// </para>
+    /// 药水步骤走的是守卫，不是绕过它。药水在 `BardAction` 决策空间之外，本层没有关于它的判据，
+    /// 守卫对药水恒为 `true`，所以这一格结构正确但不可观测；能验的是没禁用时给出意图、
+    /// 禁用一个别的动作不影响它。
     /// </summary>
     [Fact]
     public void PotionStepsGoThroughTheGuardNotAroundIt()
@@ -168,13 +124,9 @@ public sealed class PlanBypassTests
         Assert.True(harness.Publish(frame => stillAllowed = potionCallback(frame, Context(potionKey))));
         Assert.Equal(PlanStepOutcome.Execute, stillAllowed.Outcome);
     }
+
     /// <summary>
-    /// 无参重载不改变任何东西：它仍然能构建出全部起手。
-    ///
-    /// <para>
-    /// 反例护栏：无参版本若与带 `control` 的重载语义不一致，
-    /// 所有列 plan 清单的地方都会受影响。
-    /// </para>
+    /// 无参重载与带 `control` 的重载构建出同一份起手清单。
     /// </summary>
     [Fact]
     public void TheParameterlessOverloadStillBuildsEveryOpener()
@@ -215,8 +167,7 @@ public sealed class PlanBypassTests
         return null;
     }
 
-    // 用契约里那个真实的 `PlanContext`，不手写替身：手写会让"这个接口加成员"
-    // 变成测试里的一处编译错误，而不是生产代码里的一处遗漏。
+    // 用契约里真实的 `PlanContext`：接口加成员时这里会编译失败，而不是留下手写替身。
     private static IPlanContext Context(string stepKey) =>
         new PlanContext(
             epoch: 0,
@@ -226,4 +177,3 @@ public sealed class PlanBypassTests
             previousOutcome: PlanPreviousOutcome.None,
             retryCount: 0);
 }
-

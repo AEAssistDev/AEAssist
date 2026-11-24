@@ -7,14 +7,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 窗尾 DoT 排班（<see cref="SchedulePlan.WindowTailDot"/>）的到期判据只认当帧事实：
-/// 本圈有窗、猛者剩余掉进窗尾宽度、目标身上有 DoT 进了机制门、本圈还没交过。
-///
-/// <para>
-/// 四道门缺一不可，其中两道最容易写错：没有时间轴的场次必须已经由歌轴周期起点建过锚点
-/// （否则"窗尾"是无源之水），以及 <c>RefreshWithinMs</c> 是**机制门**而不是收益判断——
-/// DoT 还剩很久时即使猛者已经在收尾也不排，因为这一发买不到"覆盖窗关之后的 45 秒"。
-/// </para>
+/// 窗尾 DoT 排班（<see cref="SchedulePlan.WindowTailDot"/>）的到期判据只认当帧事实：本圈有窗、
+/// 猛者剩余掉进窗尾宽度、目标身上的 DoT 进了机制门、本圈还没交过，四道门缺一不可。
+/// 没有时间轴的场次须已由歌轴周期起点建过锚点；<c>RefreshWithinMs</c> 是机制门而不是收益判断。
 /// </summary>
 public class BardSchedulerWindowTailTests
 {

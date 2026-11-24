@@ -4,13 +4,10 @@ using System.Text.Json;
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// GraphQL 客户端。三件事在这里定死，别在调用方重复：
-///  * 真变量：发 `{"query","variables"}`，不是把值拼进查询串（ffreplay 拼串，报告 code 里出现
-///   一个引号就会变成注入）；
-///  * 401 只重取一次票：票被提前作废是可恢复的，第二次还 401 就是凭据真的不对；
-///  * 503 不按 5xx 退避（见 <see cref="FflogsServiceUnavailableException"/>），其它 5xx 与 429
-///   走 1/2/4/8 秒退避、总量 4 次。
-/// 退避用注入的 `delay`，测试因此不用真的等。
+/// GraphQL 客户端。变量走 `variables` 不拼串（报告 code 里有引号就会变成注入）；
+/// 401 只重取一次票（第二次还 401 就是凭据真不对）；503 不按 5xx 退避（见
+/// <see cref="FflogsServiceUnavailableException"/>），其它 5xx 与 429 走 1/2/4/8 秒、共 4 次。
+/// 退避用注入的 `delay`，测试不用真等。
 /// </summary>
 public sealed class FflogsGraphQlClient
 {
@@ -21,11 +18,7 @@ public sealed class FflogsGraphQlClient
     private readonly FflogsTokenProvider _tokens;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
-    /// <summary>构造。</summary>
-    /// <param name="endpoint">GraphQL 端点（`ApiV2Client`）。</param>
-    /// <param name="transport">网络出口。</param>
-    /// <param name="tokens">取票器。</param>
-    /// <param name="delay">退避等待（默认 `Task.Delay`）。</param>
+
     public FflogsGraphQlClient(
         FflogsEndpoint endpoint,
         IFFLogsTransport transport,
@@ -42,13 +35,10 @@ public sealed class FflogsGraphQlClient
         _delay = delay ?? ((duration, token) => Task.Delay(duration, token));
     }
 
-    /// <summary>本会话发出去的 GraphQL 请求数（报告用；配额是按点数算的，这个只是一阶近似）。</summary>
+    /// <summary>本会话发出的 GraphQL 请求数（配额一阶近似）。</summary>
     public int RequestCount { get; private set; }
 
-    /// <summary>
-    /// 发一条查询，返回 `data`（已 `Clone`，可脱离文档生存）。`variables` 的值必须是 JSON 可序列化的
-    /// 基础类型（long/double/string/数组）。
-    /// </summary>
+    /// <summary>发一条查询，返回 `data`（已 `Clone`）。`variables` 的值必须是 JSON 可序列化基础类型。</summary>
     public async Task<JsonElement> QueryAsync(
         string query,
         IReadOnlyDictionary<string, object?>? variables,

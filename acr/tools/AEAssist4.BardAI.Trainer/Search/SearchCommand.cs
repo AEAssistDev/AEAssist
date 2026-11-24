@@ -12,30 +12,10 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <summary>
 /// `search run`：自己和自己比的自主探索入口。
 ///
-/// <para>
-/// 它不读 FFLogs 参考序列的任何读数——参考侧只在同一个世界里重放一遍，用来保证两侧分母相同。
-/// 因此参考数据丢了也照跑：这正是"数据一丢就没有尺子"那个脆弱点的补丁。
-/// </para>
-/// <para>
-/// 用法：
-/// <code>
-/// search run --space=acr/config/search-space.json --generated-on=&lt;date&gt;
-///            [--champion=artifacts/search/champion.json]   # 从上一轮冠军继续，缺省 = 出厂装配
-///            [--fit=reference] [--select=reference-101]    # 拟合 / 确认两集，封存集一律拒绝
-///            [--verify=reference-102]                      # 事后核对：一条循环没读过的轴，只报告不回灌
-///            [--league=artifacts/self-play/default/league] # 把冠军连同相对起点的读数入册（只增不改）
-///            [--tag=default]                               # 联赛批次标签
-///            [--self-play=on|off]                          # off（缺省）= 现搜索行为逐位不变
-///            [--self-play-matches=3]                       # 自对弈这一轮最多打几场（预算按场计）
-///            [--self-play-dir=artifacts/self-play/default] # ledger 与报告落点，缺省按 tag 推出
-///            [--hard-set=artifacts/self-play/default/hard-set.json]  # 给了才跑 G4
-///            [--copies=20] [--landscape=auto] [--constraint-profile=all]
-///            [--threads=8] [--budget=200] [--max-rounds=3]
-///            [--log=artifacts/search/champion-log.jsonl] [--champion-out=artifacts/search/champion.json]
-///            [--verbose]
-/// </code>
-/// 退出码：0 跑完（不管有没有接受任何一项）；2 参数错误 / 数据缺失 / 装配读不动。
-/// </para>
+/// 它不读 FFLogs 参考序列的任何读数——参考侧只在同一个世界里重放一遍，用来保证两侧分母相同，
+/// 所以参考数据丢了也照跑。`--select` 默认 `reference-101`（循环没读过的那条轴），封存集一律拒绝；
+/// 自对弈只在 `--self-play=on` 时跑，off 时产物逐位不变。退出码：0 跑完（不管有没有接受）；
+/// 2 参数错误 / 数据缺失 / 装配读不动。
 /// </summary>
 internal static class SearchCommand
 {
@@ -48,8 +28,7 @@ internal static class SearchCommand
     /// <summary>一轮自对弈默认挑几个联赛成员当对手。</summary>
     public const int PfspOpponents = 3;
 
-    /// <summary>入口。</summary>
-    /// <param name="args">完整命令行（`search run …`）。</param>
+    /// <summary>入口：按 `search` 的第二个词分发到 match / hard-set / genome / run。</summary>
     public static int Run(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -131,8 +110,8 @@ internal static class SearchCommand
             + $"copies={request.Copies} budget={request.Budget} threads={request.Threads}"));
         Console.WriteLine($"search start {start.Describe()}");
 
-        // 联赛名册与 PFSP 预览：还没有对阵账时胜率一律缺省 0.5、权重均匀；
-        // 先把"下一轮会拿谁当对手"打出来，避免真正开打时才发现抽签口径不对。
+        // 联赛名册与 PFSP 预览：没有对阵记录时胜率一律缺省 0.5、权重均匀，
+        // 先打出「下一轮会拿谁当对手」，抽签口径不对能在开打前发现。
         if (request.LeaguePath is { } leagueDirectory)
         {
             var members = LeagueStore.LoadAll(leagueDirectory);
@@ -160,7 +139,7 @@ internal static class SearchCommand
 
         var dataRoot = RepositoryPath.Resolve(ScenarioConstants.DataRoot);
 
-        // L1 提案：有就只用来排尝试顺序。它不否决旋钮、不给值，判据仍是两道闸。
+        // 提案：有就只用来排尝试顺序。它不否决旋钮、不给值，判据仍是两道闸。
         var regret = request.RegretPath is { } regretPath ? RegretProposal.Load(regretPath) : null;
         if (regret is not null)
             Console.WriteLine($"search regret {regret.Describe()}");
@@ -179,8 +158,7 @@ internal static class SearchCommand
             line => Console.WriteLine(line),
             regret?.Priority);
 
-        // 自对弈轮：只有显式 `--self-play=on` 才跑。off 时下面一个字节都不多写，
-        // 这就是"`--self-play=off` 与不开自对弈的搜索逐位相同"的落点。
+        // 自对弈轮：只有显式 `--self-play=on` 才跑；off 时下面的产物一个字节都不多写。
         SelfPlayRoundResult? selfPlay = null;
         if (request.SelfPlay)
         {
@@ -232,8 +210,8 @@ internal static class SearchCommand
             Console.WriteLine($"search self-play report={selfPlay.ReportPath}");
         }
 
-        // 可选的**事后**核对：用一条循环从未看过的轴读一次冠军对起点的差。
-        // 它只报告、不回灌——看见了负值也不许回去改空间，那等于把这条轴也烧成训练集。
+        // 可选的「事后」核对：用一条循环从未看过的轴读一次冠军对起点的差。
+        // 只报告、不回灌：看见了负值也不许回去改空间，否则这条轴也成了训练集。
         var verify = request.VerifySet is { } verifySet
             ? PairedEvaluator.Evaluate(
                 dataRoot,
@@ -246,8 +224,8 @@ internal static class SearchCommand
                 request.Threads)
             : null;
 
-        // 可选的联赛入册：把这一代冠军连同"相对起点"的读数写进只增不改的目录。
-        // 读数在这里重算而不是从 trial 里捡——trial 记的是"那一项改动"，联赛要的是"整代冠军"。
+        // 可选的联赛入册：把这一代冠军连同「相对起点」的读数写进只增不改的目录。
+        // 读数在这里重算而不是从 trial 里捡——trial 记的是「那一项改动」，联赛要的是「整代冠军」。
         LeagueSnapshot? league = null;
         string? leagueFile = null;
         if (request.LeaguePath is { } leagueOut)
@@ -266,9 +244,8 @@ internal static class SearchCommand
                 outcome.ChampionPoint,
                 [fitReading, selectReading]);
 
-            // 同一个指纹可能早就是成员了（搜索没进项、冠军=起点）。这时不重写：
-            // 联赛只增不改，而"读数"会随尺子版本变化（例如加上 ΔDamage 中位之后），
-            // 让同一成员因读数演进被拒会把正常重跑卡死。
+            // 同一指纹已是成员时不重写：联赛只增不改，而读数会随尺子版本变化，
+            // 让老成员因读数演进被拒会把正常重跑卡死。
             var members = LeagueStore.LoadAll(leagueOut);
             if (members.Any(member => string.Equals(member.Fingerprint, league.Fingerprint, StringComparison.Ordinal)))
             {
@@ -315,8 +292,8 @@ internal static class SearchCommand
     }
 
     /// <summary>
-    /// 写账目：一行一次尝试，末行是汇总。**不带时钟**——`generatedOn` 由命令行给，
-    /// 这样同一份空间与同一批数据跑两次得到逐字节相同的日志（与数据管道的 `--generated-on=` 同一条纪律）。
+    /// 写账目：一行一次尝试，末行是汇总。不带时钟（`generatedOn` 由命令行给），
+    /// 同一份空间与同一批数据跑两次得到逐字节相同的日志。
     /// </summary>
     private static void WriteLog(
         Request request,
@@ -432,7 +409,7 @@ internal static class SearchCommand
         File.WriteAllText(path, builder.ToString());
     }
 
-    /// <summary>NaN 不能进 JSON；写成 null，让"没跑到这一步"与"读数是 0"区分开。</summary>
+    /// <summary>NaN / ±Infinity 不能进 JSON；写成 null，让「没跑到这一步」与「读数是 0」区分开。</summary>
     private static double? Number(double? value) =>
         value is { } number && !double.IsNaN(number) && !double.IsInfinity(number) ? number : null;
 
@@ -466,7 +443,7 @@ internal static class SearchCommand
         string? GenomeReportPath = null,
         bool AllowResearch = false)
     {
-        /// <summary>解析；未知开关一律报错（踩过"静默忽略 `--json=`"的坑）。</summary>
+        /// <summary>解析；未知开关一律报错，不静默忽略。</summary>
         public static Request Parse(string[] args)
         {
             string? space = null;
@@ -594,7 +571,8 @@ internal static class SearchCommand
                 throw new ArgumentException("--max-points must be at least 1.");
             if (optimizer == GenomeOptimizer.Coordinate)
             {
-                // 坐标下降的 `--fit` 是数据集名，走成对评估；今天的默认行为逐位不变。
+                // 坐标下降的 `--fit` / `--select` 是数据集名，走成对评估；基因组模式才是 episode 套餐名，
+                // 两套口径同名不同物，读错就静默换尺子，所以在入口按 optimizer 分开校验。
                 GuardSet(fit, "--fit");
                 if (generations is not null || seed is not null || maxPoints is not null || genomeReport is not null)
                 {
@@ -604,12 +582,11 @@ internal static class SearchCommand
             }
             else
             {
-                // 基因组模式的 `--fit` 是 episode 套餐名：两套口径同名不同物，读错就静默换尺子。
                 GuardGenomeFitness(fit);
             }
 
-            // 基因组模式可以显式放弃收尾的成对读数（`--select=none`）：账目仍然完整，
-            // 只是少了「候选 vs 起点」那一次裁决；坐标下降没有这个口子，`none` 不是数据集名。
+            // 基因组模式可以显式放弃收尾的成对读数（`--select=none`）：账目仍然完整，只是少一次裁决；
+            // 坐标下降没有这个口子，`none` 不是数据集名。
             var skipSelect = optimizer != GenomeOptimizer.Coordinate
                 && string.Equals(select, "none", StringComparison.Ordinal);
             if (!skipSelect)

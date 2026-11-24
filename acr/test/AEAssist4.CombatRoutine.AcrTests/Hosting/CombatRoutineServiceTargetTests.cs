@@ -7,12 +7,11 @@ using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTarget
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// CombatRoutineServiceTarget相关测试。
+
 public sealed class CombatRoutineServiceTargetTests
 {
-    // 目录声明的目标形态优先于作者意图里写的目标。
-    // 射程 0 自身技的 catalog 声明为 Self 时，宿主把目标锁给玩家，射程判定自对自；
-    // 声明为 Hostile 时会带敌人目标过射程判定，游戏回 566。声明是唯一真相：作者漏写不该等于静默失效。
+    // 目录声明的目标形态优先于作者意图：射程 0 自身技声明为 Self 时宿主把目标锁给玩家（射程判定自对自），
+    // 声明为 Hostile 时会带敌人目标过射程判定、游戏回 566。声明是唯一真相，作者漏写不该等于静默失效。
     [Fact]
     public void ACatalogSelfDeclarationOverridesTheAuthorIntentTarget()
     {
@@ -29,9 +28,8 @@ public sealed class CombatRoutineServiceTargetTests
     private static ActionStateSnapshot Snapshot(ActionTargetCompatibility? compatibility) => new(
         new("song"), Availability.Available, 3_559, 3_559, true, true, 30_000, 0, null, null, null, null, null, null, null, compatibility);
 
-    // 用真实动作目录里的歌条目驱动宿主解析，而不是手搓 Snapshot(Self)。
-    // 三首歌是射程 0 的自身技：catalog 必须声明 Self，宿主才会把目标锁给玩家。
-    // 目录声明面一旦改回 Hostile，这条就红——那正是真机整场开不出歌的根因。
+    // 用真实动作目录里的歌条目驱动宿主解析，而不是手搓 Snapshot(Self)：三首歌是射程 0 的自身技，catalog 必须
+    // 声明 Self 宿主才会把目标锁给玩家——声明面一旦改回 Hostile 这条就红，那正是真机整场开不出歌的根因。
     [Theory]
     [InlineData(3559u)]
     [InlineData(114u)]

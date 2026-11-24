@@ -6,13 +6,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 增伤倍率的口径网：<see cref="BardDamageModel.CurrentMultiplier"/> 是 DoT 快照**唯一**读的那个乘区。
-///
-/// <para>
-/// 为什么只钉这一个函数：它回答的是"这一发 DoT 挂上去时世界锁了什么"，不是"这一发值多少威力"——
-/// 后者由 L1 的闭式收益算术（`BardExpectedGain`）与 KPI 的原始威力账各算各的，不再经过一个
-/// 手写的期望伤害表。所以这里的断言只有两类：乘区叠对、以及**不该进这个乘区的量没进来**。
-/// </para>
+/// 增伤倍率的口径网：<see cref="BardDamageModel.CurrentMultiplier"/> 是 DoT 快照唯一读的那个乘区。
+/// 它回答"这一发 DoT 挂上去时世界锁了什么"，不是"这一发值多少威力"——后者由 L1 的闭式收益算术
+/// 与 KPI 原始威力账各算各的。断言只有两类：乘区叠对，以及不该进这个乘区的量没进来。
 /// </summary>
 public class BardDamageMultiplierTests
 {

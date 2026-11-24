@@ -7,14 +7,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 完美音调（PP）攒层：默认开启的职业机制。喂一份投影后的规划状态，断言它吐出的"这一帧扣不扣住 PP"判决，
+/// 完美音调（PP）攒层：喂一份投影后的规划状态，断言它吐出的"这一帧扣不扣住 PP"判决，
 /// 以及这条判决在真实 oGCD 候选域里的结果（被 <c>HeuristicPrune</c> 剔掉 / 不动它）。
-///
-/// <para>
-/// 判据里的每个量都从职业事实表读：档位曲线（100/220/360）、层数上限（放浪神 3 / 军神 4 / 贤者 0）、
-/// 一次诗心判定的间隔（3 秒）。所以测试用 <c>ArmysPaeon</c> 与 <c>MagesBallad</c> 反过来钉住
-/// 「到顶」不是写死的 3，而是由 <c>PitchPerfectPotency</c> 与 <c>MaxRepertoireFor</c> 共同算出。
-/// </para>
+/// 判据里的每个量都从职业事实表读：档位曲线（100/220/360）、层数上限（放浪神 3 / 军神 4 / 贤者 0）。
 /// </summary>
 public sealed class PitchPerfectHoldRuleTests
 {
@@ -37,10 +32,9 @@ public sealed class PitchPerfectHoldRuleTests
     [InlineData(NoSong, LongSongRemainingMs, 2, 1, true, false)]
     // 0 层：这一发本来也打不出来，不放行没有意义。
     [InlineData(WanderersMinuet, LongSongRemainingMs, 0, 1, true, false)]
-    // 放浪神到顶（cap 3，再判定也停在 3 层）：360 → 360，扣住只是在等溢出。
+    // 放浪神到顶（cap 3）：360 → 360，扣住只是在等溢出。
     [InlineData(WanderersMinuet, LongSongRemainingMs, 3, 1, true, false)]
-    // 军神 3 层：上限是 4，但档位曲线在 3 层就饱和（360 → 360），同样必交。
-    // 这条钉住"到顶"取自威力曲线而不是写死的层数 3。
+    // 军神 3 层：上限 4，但档位曲线在 3 层就饱和（360 → 360），必交——"到顶"取自曲线而非写死的 3。
     [InlineData(ArmysPaeon, LongSongRemainingMs, 3, 1, true, false)]
     // 军神 2 层：上限 4、3 层还有 360，还能涨一档 → 扣住。
     [InlineData(ArmysPaeon, LongSongRemainingMs, 2, 1, true, true)]
@@ -71,9 +65,8 @@ public sealed class PitchPerfectHoldRuleTests
     }
 
     /// <summary>
-    /// 机制是默认生效、接在真实候选域上的：能涨一档时，oGCD 域里不许出现 PP，
-    /// 审计里要落一条干净的 <c>HeuristicPrune</c>；而且它先被 <c>Offered</c> 记过一次，
-    /// 说明是判据把它剔掉的、不是机制合法性挡掉的。
+    /// 机制接在真实候选域上：能涨一档时 oGCD 域里不许出现 PP，审计要落一条 `HeuristicPrune`，
+    /// 且它先被 `Offered` 记过一次——剔掉它的是判据，不是机制合法性。
     /// </summary>
     [Fact]
     public void HoldingKeepsPitchPerfectOutOfTheOgcdCandidateDomain()
@@ -88,8 +81,8 @@ public sealed class PitchPerfectHoldRuleTests
     }
 
     /// <summary>
-    /// 到顶必交：同样一份状态只把诗心改成 3 层，攒层判据不再触发，PP 回到 oGCD 域里。
-    /// 这条与上面那条是同一处决策面的两侧，钉住"扣住"与"放行"是同一个开关、不靠外部配置。
+    /// 到顶必交：同一份状态只把诗心改成 3 层，攒层判据不再触发，PP 回到 oGCD 域里。
+    /// 与上一条是同一处决策面的两侧，钉住"扣住"与"放行"是同一个开关。
     /// </summary>
     [Fact]
     public void AtTheTierCapPitchPerfectIsBackInTheOgcdCandidateDomain()

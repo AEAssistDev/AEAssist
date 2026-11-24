@@ -4,26 +4,13 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 第二个敌对落点：路由要精确，而且不设开关时一格都不能挪。
-///
-/// <para>
-/// 串目标的表现：世界侧第二个落点的 DoT 跳全被贴成主 boss 的
-/// actor id，主目标那些窗口凭空多出世界跳，`coverageExcess` 撑满、DoT
-/// 覆盖率塌陷。读数看起来像"双目标把 DoT 弄坏了"，实际是串目标。
-/// 这些测试钉的就是"串目标"这件事的两个面：路由只认 `boss2`，以及换算表只给第二个落点用。
-/// </para>
+/// 第二个敌对落点：路由只认 `boss2`，且不设开关时一格都不能挪。
+/// 串目标会让第二个落点的 DoT 跳贴成主 boss 的 actor id，`coverageExcess` 撑满、DoT 覆盖率塌陷；
+/// 读数看起来像「双目标把 DoT 弄坏了」，实际是串目标。
 /// </summary>
 public sealed class SecondTargetTests
 {
-    /// <summary>
-    /// `boss2` 才进第二落点；`party` / `add` / `boss` 一格都不许挪。
-    ///
-    /// <para>
-    /// 教训：`ClassifyTarget` 的 `party` 档里同时有
-    /// "另一个 boss"和"小怪"，把整个 `party` 挪到第二落点会让本该打主 boss 的施法全部落空。
-    /// 所以有独立的 `boss2` 档之后，第二落点只认这一档。
-    /// </para>
-    /// </summary>
+    /// <summary>`boss2` 才进第二落点；`party` / `add` / `boss` 一格都不许挪。</summary>
     [Fact]
     public void OnlyTheSecondBossBucketMovesToTheSecondSlot()
     {
@@ -40,13 +27,8 @@ public sealed class SecondTargetTests
     }
 
     /// <summary>
-    /// 没打开第二落点时，连 `boss2` 也打主目标——读数必须与单目标重放逐位相同。
-    ///
-    /// <para>
-    /// 这条钉的是开关本身的语义（`SECOND_TARGET=0` 时一格都不许挪），不是"默认值是什么"。
-    /// 默认值现在是"开"（见 <see cref="FidelityFightRunner.SecondTargetEnabled"/>）：
-    /// 默认关的后果是把另一个 boss 的 DoT 施加全砸到主目标上，与「不能把 add 合并为 boss」同类。
-    /// </para>
+    /// 没打开第二落点时连 `boss2` 也打主目标，读数与单目标重放逐位相同。
+    /// 默认值是「开」（见 <see cref="FidelityFightRunner.SecondTargetEnabled"/>）：默认关会把另一个 boss 的 DoT 施加砸到主目标上。
     /// </summary>
     [Fact]
     public void WithoutTheSecondSlotEveryHostileRowStaysOnTheMainTarget()
@@ -60,12 +42,8 @@ public sealed class SecondTargetTests
     }
 
     /// <summary>
-    /// 开关默认开：不设环境变量、或设成 `1`，都启用；只有显式 `0` 才关。
-    ///
-    /// <para>
-    /// 这条是把默认值写死的地方。默认关会把日志算在另一个 boss 上的 DoT 施加白送给主目标，
-    /// 让 `dot-all-targets` 的残差变大而没有任何测试转红；所以默认值不能悄悄回到"关"。
-    /// </para>
+    /// 开关默认开：不设环境变量、或设成 `1` 都用；只有显式 `0` 才关。
+    /// 默认关会让日志算在另一个 boss 上的 DoT 施加白送给主目标，残差变大而没有任何测试转红。
     /// </summary>
     [Fact]
     public void TheSecondSlotIsOnUnlessTheSwitchSaysZero()
@@ -76,9 +54,7 @@ public sealed class SecondTargetTests
         Assert.False(FidelityFightRunner.SecondTargetEnabled("0"));
     }
 
-    /// <summary>
-    /// 只有真的出现 `boss2` 才要第二个落点；否则世界多铺一格会改掉世界的动态。
-    /// </summary>
+    /// <summary>只有真的出现 `boss2` 才要第二个落点；否则世界多铺一格会改掉世界的动态。</summary>
     [Fact]
     public void ASequenceWithoutASecondBossBucketNeverAsksForASecondSlot()
     {

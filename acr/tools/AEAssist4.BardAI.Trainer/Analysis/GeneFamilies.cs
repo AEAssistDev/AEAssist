@@ -5,12 +5,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 动作键 / 动作 → <see cref="GeneFamily"/> 的唯一判据，以及报告表头用的族定义文本。
-///
-/// <para>
-/// 判据只读包内的静态事实（`BardActions.Defs` 的标签与种类、基础威力），不读世界、不读 ledger，
-/// 所以同一份 ledger 在任何一次运行里聚出同一批模式。判据顺序写死在 <see cref="Of(BardAction)"/> 里：
-/// 歌 → DoT → 爆发开关 → proc → 减伤 → 有威力的 oGCD → 其余 GCD → 认不出。
-/// </para>
+/// 判据只读包内静态事实（`BardActions.Defs` 的标签与种类、基础威力），不读世界、不读 ledger，所以同一份 ledger 在任何一次运行里聚出同一批模式。
+/// 判据顺序写死在 <see cref="Of(BardAction)"/> 里：歌 → DoT → 爆发开关 → proc → 减伤 → 有威力的 oGCD → 其余 GCD → 认不出。
 /// </summary>
 internal static class GeneFamilies
 {
@@ -28,7 +24,6 @@ internal static class GeneFamilies
         _ => "other"
     };
 
-    /// <summary>一个动作属于哪个族。</summary>
     public static GeneFamily Of(BardAction action)
     {
         ref readonly var def = ref BardActions.Of(action);

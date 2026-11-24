@@ -1,22 +1,21 @@
 namespace AEAssist4.CombatRoutine.Training;
 
 /// <summary>
-/// episode 的种子分区。sealed / stress 只用于评测：它们不参与训练、不参与调参，
-/// 否则"留出"就没有意义了（见 `EpisodeSplits.IsTuningAllowed` 与 `docs/contracts/trajectory-v1.md`）。
+/// episode 的种子分区。sealed / stress 只用于评测：不参与训练、不参与调参，否则"留出"就没有意义了
+/// （见 `docs/contracts/trajectory-v1.md`）。
 /// </summary>
 public enum EpisodeSplit : byte
 {
-    /// <summary>训练：0–9999。</summary>
     Train,
-    /// <summary>验证：10000–10999，可用来选超参，但不许反过来回填训练。</summary>
+    /// <summary>可用来选超参，但不许反过来回填训练。</summary>
     Validation,
-    /// <summary>封存：20000–21999，只在最后看一次，不许用于任何选择。</summary>
+    /// <summary>只在最后看一次，不许用于任何选择。</summary>
     Sealed,
-    /// <summary>压力：30000–30999，长战斗/极端窗口，只报告。</summary>
+    /// <summary>长战斗/极端窗口，只报告。</summary>
     Stress,
 }
 
-/// <summary>种子 → 分区的唯一映射。同一个种子永远落同一个分区，不许按调用者改判。</summary>
+/// <summary>种子 → 分区的唯一映射：同一个种子永远落同一个分区，不许按调用者改判。</summary>
 public static class EpisodeSplits
 {
     /// <summary>分区的半开区间 `[From, ToExclusive)`。</summary>
@@ -39,10 +38,9 @@ public static class EpisodeSplits
         _ => throw new ArgumentOutOfRangeException(nameof(seed), seed, "seed does not belong to any split."),
     };
 
-    /// <summary>这个分区能不能用来训练/调参。sealed 与 stress 永远不能。</summary>
+    /// <summary>sealed 与 stress 永远不能用来训练或调参。</summary>
     public static bool IsTuningAllowed(EpisodeSplit split) => split is EpisodeSplit.Train or EpisodeSplit.Validation;
 
-    /// <summary>`train|validation|sealed|stress` → 枚举；写错当场抛。</summary>
     public static EpisodeSplit Parse(string name) => name.Trim().ToLowerInvariant() switch
     {
         "train" => EpisodeSplit.Train,

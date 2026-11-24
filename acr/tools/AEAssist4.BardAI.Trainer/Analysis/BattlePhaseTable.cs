@@ -3,25 +3,10 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 一次战斗的**爆发窗相位表**：把"现在离窗末还有几格 GCD"折成一个 0..8 的小整数。
-///
-/// <para>
-/// 相位不是从重放结果里读的（那要等打完才知道），而是从轴文件的 <c>burstWindows</c> 直接派生的
-/// 不可变窗表算出来的：<see cref="PlannerState"/>
-/// 没有"窗末时刻"字段，所以"现在离窗末几格"只能由"当前时刻 + 不可变窗表"现算，
-/// 不能进表当独立维度，也不能靠新增事实（既不许臆造字段，也不许在 <see cref="PlannerState"/> 外面
-/// 另立一套只有本命令认识的时间）。
-/// </para>
-/// <para>
-/// 桶的定义：窗外 = <see cref="OutsidePhase"/>；窗内 = 距窗末的 GCD 格数
-/// （<c>ceil(剩余毫秒 / 名义 GCD)</c>，夹到 1..8，8 表示"还剩 8 格及以上"）；
-/// 轴文件没声明任何 Allowed 窗 = <see cref="UndeclaredPhase"/>（此时"窗内窗外"没有事实依据，
-/// 与"窗外"必须是两个桶，否则会把"不知道"冒充成"不在窗里"）。
-/// </para>
-/// <para>
-/// 名义 GCD 取 <see cref="NominalGcdMs"/>（2.5 秒）而不是实际复唱：实际复唱会随唱歌/缪斯变化，
-/// 拿它分桶会让同一个决策在不同轨迹上落进不同桶，表就永远命不中自己建过的键。
-/// </para>
+/// 一次战斗的爆发窗相位表：把「现在离窗末还有几格 GCD」折成一个 0..8 的小整数。
+/// 相位由轴文件的 <c>burstWindows</c>（不可变窗表）现算：<see cref="PlannerState"/> 没有窗末字段，也不许为它另立事实。
+/// 桶：0 = 窗外；1..8 = 距窗末的 GCD 格数（<c>ceil(剩余毫秒 / 名义 GCD)</c> 夹到 1..8）；9 = 轴文件没声明窗（"不知道"必须与"不在窗里"分开）。
+/// 名义 GCD 取 <see cref="NominalGcdMs"/> 而不是实际复唱，否则同一决策会随唱歌落进不同桶，表就永远命不中自己建过的键。
 /// </summary>
 internal sealed class BattlePhaseTable
 {
@@ -31,7 +16,7 @@ internal sealed class BattlePhaseTable
     /// <summary>轴文件没有声明任何 Allowed 窗。</summary>
     internal const int UndeclaredPhase = 9;
 
-    /// <summary>分桶用的名义 GCD（毫秒）；只用于"距窗末几格"，不参与任何收益计算。</summary>
+    /// <summary>分桶用的名义 GCD（毫秒）；只用于"距窗末几格"，不参与收益计算。</summary>
     internal const long NominalGcdMs = 2_500;
 
     // 窗表：按 StartMs 升序的 [Start, End) 半开区间，只收 Allowed。
@@ -49,7 +34,7 @@ internal sealed class BattlePhaseTable
     /// <summary>Allowed 窗（半开区间），按开始时刻升序。</summary>
     public IReadOnlyList<(long StartMs, long EndMs)> Windows => _windows;
 
-    /// <summary>从轴文件的时间轴建表；没有时间轴时等价于 <see cref="Undeclared"/>。</summary>
+    /// <summary>从轴文件建表；没有时间轴时等价于 <see cref="Undeclared"/>。</summary>
     public static BattlePhaseTable FromTimeline(TimelineSchedule? timeline)
     {
         if (timeline is null)
@@ -72,9 +57,7 @@ internal sealed class BattlePhaseTable
     /// <summary>没有窗表的相位表（"不知道有没有窗"）。</summary>
     public static BattlePhaseTable Undeclared() => new([]);
 
-    /// <summary>
-    /// 某个时刻的相位桶：0 = 窗外，1..8 = 窗内距窗末的 GCD 格数，9 = 未声明。
-    /// </summary>
+    /// <summary>某个时刻的相位桶：0 = 窗外，1..8 = 窗内距窗末的 GCD 格数，9 = 未声明。</summary>
     public int PhaseOf(long nowMs)
     {
         if (!Declared)

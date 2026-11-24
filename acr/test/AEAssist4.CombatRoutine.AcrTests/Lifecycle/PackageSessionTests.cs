@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using System.Reflection;
 using Xunit;
@@ -6,9 +6,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // Package 会话、回调注册表、可回收 ALC 与 catalog 冻结行为的测试。
-//
-// 归 `CoreLoggerSinkCollection`：会经 `JobPackCatalog` 把真包装进进程级 `JobPackRegistry`，
-// 与并行的重放测试共用那份静态；串行执行的理由写在集合定义上。
+// 归 `CoreLoggerSinkCollection`：会经 `JobPackCatalog` 把真包装进进程级 `JobPackRegistry`，与并行的重放
+// 测试共用那份静态；串行执行的理由写在集合定义上。
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class PackageSessionTests
 {
@@ -65,11 +64,10 @@ public sealed class PackageSessionTests
         }
     }
 
-    // 同一个职业包在进程里只能有一份程序集：`JobPackCatalog` 按字节流装进宿主 ALC 之后，
-    // 入口包的 ALC 必须复用那一份，不能按路径再从包目录装第二份——否则同一进程会有两份
-    // 量谱模型/事实表静态，而且包目录的 dll 会被句柄锁住（ACR 下次构建写不进去，
-    // 测试里同进程反复铺包也会撞 `being used by another process`）。这条同时钉两件事：
-    // ①入口 ALC 解析出的 `BardAI.jobpack` 就是 catalog 那份实例；②包目录的 dll 没有句柄，
+    // 同一个职业包在进程里只能有一份程序集：`JobPackCatalog` 按字节流装进宿主 ALC 之后，入口包的 ALC
+    // 必须复用那一份，不能按路径再从包目录装第二份——否则同一进程会有两份量谱模型/事实表静态，而且包目录
+    // 的 dll 会被句柄锁住（ACR 下次构建写不进去，同进程反复铺包也会撞 `being used by another process`）。
+    // 这条同时钉两件事：①入口 ALC 解析出的 `BardAI.jobpack` 就是 catalog 那份实例；②包目录的 dll 没有句柄，
     // 在 ALC 还活着的时候就能独占打开。
     [Fact]
     public void EntryContextReusesTheCatalogJobPackAssemblyAndKeepsTheDllUnlocked()
@@ -363,13 +361,10 @@ public sealed class PackageSessionTests
             return new TestPackage(Path.GetDirectoryName(path)!, Path.GetFileName(path));
         }
 
-        // 把这份包铺进某个 ACR 根目录下的 `<folder>` 子目录——全仓唯一的建包夹具，
-        // 需要真包的测试都从这里走（`ProductionAcceptanceTests` 与 `SimulatorBardScenarioTests`）。
-        //
-        // 两条规则都是宿主加载约定的一部分：入口程序集连同它的 pdb 铺成 `<目录名>.dll` / `<目录名>.pdb`
-        //（宿主就是按 `<目录名>.dll` 找入口、按同目录同名 .pdb 找符号的），其余文件连子目录
-        // 一起按相对路径原样复制。子目录那条不是可选项：只铺顶层文件会让包的其余内容留在原地，
-        // 缺了它加载"成功"但包是残的。
+        // 把这份包铺进某个 ACR 根目录下的 `<folder>` 子目录——全仓唯一的建包夹具，需要真包的测试都从这里走
+        // （`ProductionAcceptanceTests` 与 `SimulatorBardScenarioTests`）。两条规则是宿主加载约定的一部分：
+        // 入口程序集连同 pdb 铺成 `<目录名>.dll` / `<目录名>.pdb`（宿主按 `<目录名>.dll` 找入口、按同目录同名
+        // .pdb 找符号），其余文件连子目录一起按相对路径原样复制——只铺顶层会让包加载「成功」但内容是残的。
         public void InstallInto(string acrRootDirectory, string folder)
         {
             var destination = Path.Combine(acrRootDirectory, folder);
@@ -386,22 +381,19 @@ public sealed class PackageSessionTests
 
                 var target = Path.Combine(destination, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                // 无条件覆写：装载后的包 dll 不持有文件句柄——`<目录名>.jobpack.dll` 由宿主按字节流
-                // 读进 Core ALC（`JobPackCatalog.LoadPack`）并登记进共享表，入口 ALC 复用的是同一份，
-                // 不走 `LoadFromAssemblyPath`；入口程序集本身也不锁。同进程反复铺同一份包因此不会撞上
-                // "being used by another process"（`PackageSessionTests` 里有一条测试专门钉这个前提）。
+                // 无条件覆写：装载后的包 dll 不持有文件句柄——`<目录名>.jobpack.dll` 由宿主按字节流读进
+                // Core ALC（`JobPackCatalog.LoadPack`）并登记进共享表，入口 ALC 复用同一份、不走
+                // `LoadFromAssemblyPath`；入口程序集本身也不锁。同进程反复铺同一份包因此不会撞上
+                // "being used by another process"（`PackageSessionTests` 里有一条专门钉这个前提）。
                 File.Copy(source, target, true);
             }
         }
 
-        // 只铺入口程序集一个文件的那份铺法，给"包目录本身就是测试输出目录"的包用
-        // （`FromThisTestAssembly`）——它不是 `InstallInto` 的简化，而是必须不同：
-        // 整目录复制会把 Core 自己（还有 xunit、Dalamud 一大堆）铺进包目录，而
-        // `PackageAssemblyLoadContext.Load` 对没命中共享名单的名字会回落到包目录里的同名 dll，
-        // 于是包 ALC 里出现第二份 Core。那是一个与生产完全不同的形状（真包的输出目录里
-        // 只有入口程序集、pdb 与 deps.json），测出来的东西也就不作数了。
-        // 不带 pdb：这条链要看的失败都在宿主侧，包里抛异常的行号由
-        // `PackageSymbolsLetPackageStackFramesReportLineNumbers` 用真诗人包单独钉。
+        // 只铺入口程序集一个文件的那份铺法，给「包目录本身就是测试输出目录」的包用（`FromThisTestAssembly`）
+        // ——它不是 `InstallInto` 的简化，而是必须不同：整目录复制会把 Core 自己（还有 xunit、Dalamud 一大堆）
+        // 铺进包目录，而 `PackageAssemblyLoadContext.Load` 对没命中共享名单的名字会回落到包目录里的同名 dll，
+        // 于是包 ALC 里出现第二份 Core，测出来的东西也就不作数了。不带 pdb：这条链要看的失败都在宿主侧，
+        // 包里抛异常的行号由 `PackageSymbolsLetPackageStackFramesReportLineNumbers` 用真诗人包单独钉。
         public void InstallEntryAssemblyOnlyInto(string acrRootDirectory, string folder)
         {
             var destination = Path.Combine(acrRootDirectory, folder);

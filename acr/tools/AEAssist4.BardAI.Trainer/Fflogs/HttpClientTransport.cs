@@ -1,14 +1,10 @@
-using System.Net.Http;
 using System.Text;
 
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// 真机的 HTTP 出口。只有一个 `HttpClient`：FFLogs 的配额是点数制，连接池被打散之后
-/// TLS 握手的开销会盖过请求本身，而抓一份 6 分钟的战斗要几十个请求。
-///
-/// 默认不覆盖代理设置（系统代理照常生效：这台机器的出网就是走系统代理验证过的），
-/// 只把连接寿命钉住，避免长跑时连到已被服务端断开的旧连接。
+/// 真机的 HTTP 出口。只用一个 `HttpClient`：配额是点数制，连接池打散后 TLS 开销会盖过请求本身。
+/// 不覆盖系统代理，只把连接寿命钉住，避免长跑连到已被服务端断开的旧连接。
 /// </summary>
 public sealed class HttpClientTransport : IFFLogsTransport, IDisposable
 {

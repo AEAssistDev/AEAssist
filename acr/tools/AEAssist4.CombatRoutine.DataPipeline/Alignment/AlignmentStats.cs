@@ -5,7 +5,6 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Alignment;
 /// <summary>读数统计的共用原语：最近秩分位、判定带份额与数字格式化；空样本一律给 null，不补 0。</summary>
 public static class AlignmentStats
 {
-    /// <summary>描述一组样本：样本数、中位、5/95 分位与判定带份额。</summary>
     public static FactStat Describe(string label, IReadOnlyList<double> values, double? share)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -19,7 +18,6 @@ public static class AlignmentStats
             AlignmentQuantiles.Round(share, 4));
     }
 
-    /// <summary>最近秩中位；空样本返回 null。</summary>
     public static double? Median(IReadOnlyList<double> values)
     {
         ArgumentNullException.ThrowIfNull(values);

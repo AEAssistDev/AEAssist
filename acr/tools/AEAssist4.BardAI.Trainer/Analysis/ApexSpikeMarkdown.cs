@@ -5,12 +5,8 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 把 <see cref="ApexSpikeReport"/> 渲染成 `artifacts/analysis/apex-spike.md`（中文）。
-///
-/// <para>
-/// 报告面向两个问题：这一对 GCD 已经放在最赚的位置了吗（逐点表），以及
-/// 就算把每个点都摆到它的最优位置，能不能超过 0.3% 的效应量下限（汇总与判定）。
+/// 报告回答两个问题：这一对 GCD 已经放在最赚的位置了吗（逐点表）；就算把每个点都摆到最优位置，能不能超过 0.3% 的效应量下限（汇总与判定）。
 /// 判定与「接不接生产」的建议都由读数算出来，不写死结论。
-/// </para>
 /// </summary>
 internal static class ApexSpikeMarkdown
 {
@@ -23,7 +19,6 @@ internal static class ApexSpikeMarkdown
         File.WriteAllText(resolved, Render(report), new UTF8Encoding(false));
     }
 
-    /// <summary>渲染全文。</summary>
     internal static string Render(ApexSpikeReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
@@ -439,7 +434,6 @@ internal static class ApexSpikeMarkdown
     private static string Num(double value) =>
         double.IsNaN(value) ? "n/a" : value.ToString("0.###", CultureInfo.InvariantCulture);
 
-    // 带符号的数值。
     private static string Signed(double value) =>
         double.IsNaN(value) ? "n/a" : value.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture);
 
@@ -450,7 +444,6 @@ internal static class ApexSpikeMarkdown
     // 百分比常量，保留原样。
     private static string PercentText(double value) => value.ToString("0.###", CultureInfo.InvariantCulture) + "%";
 
-    // 是 / 否。
     private static string YesNo(bool value) => value ? "是" : "**否**";
 
     // 序列：动作名以 → 连接，apex/blast 加粗。
@@ -472,7 +465,6 @@ internal static class ApexSpikeMarkdown
         return builder.ToString();
     }
 
-    // 单格：动作名 + 时刻。
     private static string StepText(ApexStepRow? step) =>
         step is null ? "—" : $"{step.Action} @ {Clock(step.AtMs)}";
 

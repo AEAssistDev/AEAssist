@@ -2,15 +2,7 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
 /// 逐决策点的后悔值 ledger：收集、按桶聚合、按 regret 排序，并守住 <c>best ≥ greedy − ε</c> 这条门。
-///
-/// <para>
-/// 排序一律带显式 tie-breaker（regret 降序 → 时刻升序 → 桶键序 → 动作 id），所以同一份输入
-/// 排出来的前 N 条是确定的——不会有"两次跑同一命令、前 20 条顺序不同"这种事。
-/// </para>
-/// <para>
-/// 只有两侧都拿到模型分的条目（<see cref="PriorityRegretEntry.Scored"/>）参与 regret 的均值、总和、
-/// 排序与门；贪心没出手、或贪心动作在模型里不可评的条目只计条数。这样"没测到"不会以 0 混进均值。
-/// </para>
+/// 只有两侧都拿到模型分的条目（<see cref="PriorityRegretEntry.Scored"/>）参与均值、总和、排序与门，其余只计条数。
 /// </summary>
 internal sealed class PriorityRegretLedger
 {
@@ -54,10 +46,7 @@ internal sealed class PriorityRegretLedger
         return ordered;
     }
 
-    /// <summary>
-    /// 按桶聚合：条数、两种"没有可比基线"的条数，以及只在可评条目上算的平均/最大/总 regret；
-    /// 按总 regret 降序，同值按键序。
-    /// </summary>
+    /// <summary>按桶聚合（只在可评条目上算平均/最大/总 regret），按总 regret 降序、同值按键序。</summary>
     public IReadOnlyList<PriorityRegretBucket> Buckets()
     {
         var order = new List<string>();

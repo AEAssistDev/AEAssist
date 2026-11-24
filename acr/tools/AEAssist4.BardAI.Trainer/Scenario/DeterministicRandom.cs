@@ -1,11 +1,10 @@
-﻿namespace AEAssist4.BardAI.Trainer.Scenario;
+namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>确定性随机源：SplitMix64 播种、xorshift64* 出数，同 seed 且同调用序列逐位一致。</summary>
 internal sealed class DeterministicRandom
 {
     private ulong _state;
 
-    /// <summary>以 seed 播种。</summary>
     public DeterministicRandom(ulong seed)
     {
         _state = SplitMix64(seed);

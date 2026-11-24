@@ -5,11 +5,9 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <summary>
 /// 从 `analyze deviation` 报告里挑硬点：每个决策点取它最贵的那条可信用偏离，按 Δ 降序取前 N。
 ///
-/// <para>
 /// 只用 `ForceApplied` 的偏离——按目录兜底命中（`ForceApproximated`）换掉的不一定是同一个动作，
-/// 它的 Δ 不能当作"这一格值多少"的证据；`ForceMissed` 与带 error 的条直接丢。
-/// 低于效应量下限（0.3%，历史命名 NoiseLine）的点也不进 hard set：它们换掉的不是"已知难点"，只是抖动。
-/// </para>
+/// 它的 Δ 不能当作「这一格值多少」的证据；`ForceMissed` 与带 error 的条直接丢。
+/// 低于效应量下限（`report.NoiseLinePercent`，0.3%）的点也不进 hard set：它们换掉的不是已知难点，只是抖动。
 /// </summary>
 internal static class HardSetBuilder
 {
@@ -17,11 +15,6 @@ internal static class HardSetBuilder
     public const int DefaultMaxPoints = 8;
 
     /// <summary>构造一份 hard set。</summary>
-    /// <param name="report">`analyze deviation` 报告。</param>
-    /// <param name="sourceReport">报告路径（写进快照）。</param>
-    /// <param name="tag">标签。</param>
-    /// <param name="generatedAt">生成时刻（显式给）。</param>
-    /// <param name="maxPoints">最多取几个点。</param>
     public static HardSet Build(
         DeviationReport report,
         string sourceReport,

@@ -7,7 +7,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
-  <!-- 通用训练库：保真测量 / 对齐 / 认证（Fidelity*.cs、CsvTable、WeightsJson）与
+  <!-- 通用训练库：保真测量 / 对齐 / 认证（Fidelity*.cs）与
        职业无关训练宿主（Host/：世界帧推进、执行宿主、episode 分区与轨迹、配对统计、仓库根）。
        两半都不认职业 id，职业侧只提供 profile、场景、KPI 与 CLI。 -->
   <ItemGroup>

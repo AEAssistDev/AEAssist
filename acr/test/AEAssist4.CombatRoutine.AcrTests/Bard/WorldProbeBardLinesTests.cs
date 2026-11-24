@@ -100,8 +100,7 @@ public class WorldProbeBardLinesTests
     }
 
     // 真机上九天提交与它的诗心差 70–80 ms，中间还夹着若干帧；那些帧会把 `_lastFrameMs` 推过提交时刻，
-    // 用"自上帧以来"会把这一发判丢、又因为 3 秒边界号已经写过而被整行吞掉。
-    // 这条复现那个形状：先写一条同边界的自然判定，再让九天在几帧之后给一层，两行都要在。
+    // 用"自上帧以来"会把这一发判丢，又因为 3 秒边界号已经写过而被整行吞掉。这里先写一条同边界的自然判定，再让九天在几帧之后给一层，两行都要在。
     [Fact]
     public void SongProcSourceSurvivesFramesBetweenUseAndGaugeChange()
     {
@@ -182,8 +181,7 @@ public class WorldProbeBardLinesTests
     }
 
     // 相邻两个 3 秒边界的两条读数：边界号不同就是两条，`songElapsed` 取自量谱剩余时间而不是帧时刻。
-    // 真机日志里 `songElapsed=2921`（边界 0）与 `3044`（边界 1）相隔 123 ms，看起来像同一条判定
-    // 写了两遍——边界号是唯一的区分依据。
+    // 真机日志里两条相隔 123 ms、看起来像同一条判定写了两遍，边界号是唯一的区分依据。
     [Fact]
     public void ProcsInDifferentBoundariesWriteOneLineEachWithItsOwnBoundaryIndex()
     {
@@ -329,9 +327,8 @@ public class WorldProbeBardLinesTests
         Assert.Equal("WORLD gauge | t=3000 | gauge=Paladin", lines[1]);
     }
 
-    // 账本要的是"这一发打出前"手里的层数（`analyze inventory` 的 `c`）。帧在每帧开头采样、
-    // 提交发生在帧被消费的过程中，所以快照里的 `CurrentCharges` 就是消费前的值；
-    // 不能用提交之后实时读的 `chg`——那会写出"0 层打碎心箭"这种物理不可能的行。
+    // 账本要的是"这一发打出前"手里的层数（`analyze inventory` 的 `c`）。帧在每帧开头采样、提交发生在帧被消费的过程中，
+    // 所以快照里的 `CurrentCharges` 就是消费前的值；不能用提交之后实时读的 `chg`——那会写出"0 层打碎心箭"这种行。
     [Fact]
     public void UseLineReportsTheChargesBeforeConsumption()
     {

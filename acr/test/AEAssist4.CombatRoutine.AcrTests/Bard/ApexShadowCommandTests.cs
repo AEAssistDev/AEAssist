@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.CombatRoutine.Ai.Planning;
@@ -7,8 +7,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // `analyze apex-shadow` 的参数面 + 表文件的逐位确定性：不建世界、不跑重放。
-// 研究命令没有 `--allow-research` 必须在建世界之前退出 2；表重读时哈希对不上必须拒绝，
-// 否则"表能版本化"就只是报告里的一句话。
+// 没有 `--allow-research` 必须在建世界之前退出 2；表重读时哈希对不上必须拒绝。
 public class ApexShadowCommandTests
 {
     [Fact]

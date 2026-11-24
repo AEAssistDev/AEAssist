@@ -5,12 +5,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
-/// 世界收益 ledger 的同源重放跑道：所有对照臂共用这一个装配与同一条计分口径。
-///
-/// <para>
-/// 所有比较都在同一计分口径下进行，所以这里不自己拼分数，
-/// 一律走 <see cref="PlanIndependentReplay.TryReplay"/>；搜索引擎产出的方案是唯一输入源。
-/// </para>
+/// 世界收益 ledger 的同源重放跑道：所有对照臂共用这一个装配与同一条计分口径，所以这里不自己拼分数，
+/// 一律走 <see cref="PlanIndependentReplay.TryReplay"/>——搜索引擎产出的方案是唯一输入源。
 /// </summary>
 public sealed class RewardLedgerTests
 {
@@ -133,9 +129,9 @@ public sealed class RewardLedgerTests
         var steps = SolveSteps(kernel, start, DefaultHorizonMs);
         var replay = Replay(kernel, start, steps, DefaultHorizonMs);
 
-        // Score 的定义是 Cumulative + HorizonScore(末端) + EstimateTerminalValue(末端)。
-        // 三项都可读时，差值必须恰好是末端两项；这里不重算末端状态，
-        // 只用「Score − Cumulative 可读且有限」钉住「没有第四项、没有 NaN 顶替」。
+        // Score 的定义是 Cumulative + HorizonScore(末端) + EstimateTerminalValue(末端)，三项都可读时差值
+        // 必须恰好是末端两项；这里不重算末端状态，只用「Score − Cumulative 可读且有限」钉住「没有第四项、
+        // 没有 NaN 顶替」。
         var terminalTerms = replay.Score - replay.Cumulative;
         Assert.False(float.IsNaN(terminalTerms));
         Assert.False(float.IsNegativeInfinity(terminalTerms));

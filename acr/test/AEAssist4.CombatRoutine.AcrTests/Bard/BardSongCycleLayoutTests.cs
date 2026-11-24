@@ -7,16 +7,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 歌轴不能是一条固定 43/43/34：周期由**相邻两个爆发窗起点的间隔**决定。
-///
-/// <para>
-/// 举例：周期 130 秒时歌轴就是 43-43-44；周期 140 秒就是 45-45-45，还会留几秒空窗期。三首歌合计最多
-/// 135 秒，所以周期 &gt; 135 秒时多余的部分只能是空窗，不是"再多唱一会儿"。
-/// </para>
-/// <para>
-/// 判据取两侧：周期明确给出时按周期排；周期未知（0）时按 120 秒复唱周期排——训练假人、
-/// 离线标签、教师这些没有时间轴的路径不能因为这条改动换一条时间轴。
-/// </para>
+/// 歌轴不是固定 43/43/34：周期由相邻两个爆发窗起点的间隔决定；三首歌合计最多 135 秒，
+/// 周期 &gt; 135 秒时多余的部分只能是空窗。周期未知（0）时按 120 秒复唱周期排。
 /// </summary>
 public class BardSongCycleLayoutTests
 {
@@ -62,10 +54,7 @@ public class BardSongCycleLayoutTests
         Assert.Equal(0, BardSongCycle.CutLeadMs(BardSong.ArmysPaeon, 140_000));
     }
 
-    /// <summary>
-    /// 余量 0 时是 43/43/34：切点与复唱就绪结构性重合，所有不开余量的路径
-    /// （离线标签、教师、死亡恢复网格）都用这组数。
-    /// </summary>
+    /// <summary>余量 0 时是 43/43/34，切点与复唱就绪结构性重合；所有不开余量的路径都用这组数。</summary>
     [Fact]
     public void ZeroSlackIsTheOldLayoutBitForBit()
     {
@@ -88,8 +77,7 @@ public class BardSongCycleLayoutTests
     }
 
     /// <summary>
-    /// 三首歌的"复唱就绪 → 切进去"余量都恰好等于 slack：这是买余量的**全部目的**，
-    /// 也是"三段怎么分都不影响余量"的那条推导（周期 − 120 秒 = slack，三首同一个周期）。
+    /// 三首歌的"复唱就绪 → 切进去"余量都恰好等于 slack：周期 − 120 秒 = slack，三首同一个周期。
     /// </summary>
     [Theory]
     [InlineData(0)]
@@ -180,10 +168,7 @@ public class BardSongCycleLayoutTests
         Assert.False(BardSongCycle.TryCycleFromBurstWindows(broken, 10_000, out _));
     }
 
-    /// <summary>
-    /// 投影层要把时间轴的周期间隔写进状态：歌轴的门在候选域里读 `state.BurstCycleMs`，
-    /// 状态里没有它，上面那些算术一条也不会生效。
-    /// </summary>
+    /// <summary>投影层把时间轴的周期间隔写进 `state.BurstCycleMs`，候选域的歌轴门读它。</summary>
     [Fact]
     public void TheProjectorReadsTheBurstCycleFromTheTimeline()
     {
@@ -214,8 +199,7 @@ public class BardSongCycleLayoutTests
 
         Assert.Equal(130_000, state.BurstCycleMs);
 
-        // 没有时间轴时必须是 0（不是 120 秒）：0 才表示"退回复唱周期"，写死 120 秒会让
-        // "时间轴缺席"和"时间轴说 120 秒"变成同一件事。
+        // 没有时间轴时必须是 0 而不是 120 秒：0 才表示"退回复唱周期"。
         observation.Timeline = BardTimeline.Empty;
         Assert.True(harness.Publish(frame =>
         {

@@ -5,19 +5,10 @@ namespace AEAssist4.BardAI.Trainer.Analysis;
 /// <summary>
 /// `analyze death-loss`：兜底损失归因命令（只读研究路径，不进生产策略、不改默认值）。
 ///
-/// <para>
-/// 用法：<c>analyze death-loss --allow-research [--top=10] [--verdict-margin=1]
-/// [--out=artifacts/reports/death-loss]</c>。
-/// </para>
-/// <para>
-/// 它跑的是死亡网格（`DeathScenarioGrid`）：每格一遍带恢复门的 `BardPolicy`、一遍同轴
-/// 无死亡孪生，按 `(决策类别 × 相位桶 × 分支)` 汇总 `lossVsTwin`，输出 markdown + JSON + top 表。
-/// **这是损失归因，不是 regret**——真 rollout 的候选面里没有恢复期的三个动作，理由写在
-/// <see cref="DeathLossExperiment"/> 的类注释里。
-/// </para>
-/// <para>
+/// 用法：<c>analyze death-loss --allow-research [--top=10] [--verdict-margin=1] [--out=artifacts/reports/death-loss]</c>。
+/// 跑死亡网格（`DeathScenarioGrid`）：每格一遍带恢复门的 `BardPolicy`、一遍同轴无死亡孪生，
+/// 按 `(决策类别 × 相位桶 × 分支)` 汇总 `lossVsTwin`，输出 markdown + JSON + top 表；这是损失归因，不是 rollout regret。
 /// 退出码：参数错误 / 缺 facts / 数据缺失 / episode 跑不起来 → 2；读数写完 → 0。
-/// </para>
 /// </summary>
 internal static class DeathLossCommand
 {
@@ -57,7 +48,8 @@ internal static class DeathLossCommand
             return 2;
         }
 
-        DeathLossResult result;        try
+        DeathLossResult result;
+        try
         {
             result = new DeathLossExperiment(options, Console.WriteLine).Run();
         }

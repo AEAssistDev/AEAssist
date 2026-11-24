@@ -3,18 +3,9 @@ using System.Globalization;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// `analyze gene-miner` 的参数面：门槛、模式条数上限、候选上限、ledger 回放口径、视野对照档、
-/// 诊断档条数、扰动种子与报告落点。
-///
-/// <para>
-/// 三个默认值是验收口径，不是调参旋钮：支持度门 5 条、平均悔值门 0（只要正的）、模式表 20 行。
-/// 报告表头把实际生效的值逐条写出来——换了参数的报告与验收报告一眼能分开。
-/// </para>
-/// <para>
-/// 视野对照（`--horizon-check`）与诊断档（`--diagnostic-candidates`）都不是判据，是**证据**：
-/// 前者回答"这批模式在长视野下还在不在"，后者回答"weave-order 包装器真的会改口吗"。
-/// 两个默认值都写进报告表头，跑一次就有，不用额外参数。
-/// </para>
+/// `analyze gene-miner` 的参数面：门槛、模式条数上限、候选上限、ledger 回放口径、视野对照档、诊断档条数、扰动种子与报告落点。
+/// 默认值是验收口径（支持度门 5 条、平均悔值门 0、模式表 20 行），报告表头逐条写出实际生效值。
+/// 视野对照与诊断档都不是判据而是证据：前者回答「这批模式在长视野下还在不在」，后者回答「weave-order 包装器真的会改口吗」。
 /// </summary>
 internal sealed class GeneMinerOptions
 {
@@ -24,34 +15,27 @@ internal sealed class GeneMinerOptions
     /// <summary>主回放的视野长度（与 `analyze priority-model` 的默认同一档）。</summary>
     public const int MainHorizon = 8;
 
-    /// <summary>研究门：这条命令会跑 ledger 回放 + 每个候选六场配对，没有它不许跑。</summary>
     public bool AllowResearch { get; set; }
 
-    /// <summary>支持度门（可评条目数）。</summary>
     public int MinSupport { get; set; } = 5;
 
-    /// <summary>平均悔值门（默认 0 = 只要正的）。</summary>
     public double MinMeanRegret { get; set; }
 
-    /// <summary>模式表最多打几行。</summary>
     public int TopPatterns { get; set; } = 20;
 
-    /// <summary>最多验证几个候选（按总悔值排序后截断）。</summary>
     public int MaxCandidates { get; set; } = 8;
 
     /// <summary>诊断档最多强制几个 `weave-order` 候选（0 = 不跑诊断档）。</summary>
     public int DiagnosticCandidates { get; set; } = 4;
 
-    /// <summary>视野对照的档位（主视野恒在第一位）。</summary>
+    /// <summary>视野对照的档位；主视野恒在第一位。</summary>
     public int[] HorizonCheck { get; set; } = [MainHorizon, 16, 24];
 
     /// <summary>配对时的扰动种子；null = 关（与评估路径同口径）。</summary>
     public int? PerturbSeed { get; set; }
 
-    /// <summary>ledger 回放用哪个参考集。</summary>
     public string Set { get; set; } = "reference-101";
 
-    /// <summary>集里第几条副本（按 Rank，1 起）。</summary>
     public int Rank { get; set; } = 1;
 
     /// <summary>轴选择：自由轴 `free` / 自动 `auto` / 具体 bossId。</summary>
@@ -60,7 +44,6 @@ internal sealed class GeneMinerOptions
     /// <summary>世界推进步长（毫秒）；0 = 生产口径。</summary>
     public int StepMs { get; set; }
 
-    /// <summary>报告落盘位置。</summary>
     public string OutputPath { get; set; } = "";
 
     /// <summary>实际生效的视野档（去重、升序，主视野恒在）。</summary>
@@ -76,8 +59,7 @@ internal sealed class GeneMinerOptions
     }
 
     /// <summary>
-    /// ledger 回放的参数：车道固定 `Gcd+Ogcd`（只有这一档记账），续打固定 1（主判据那一档）。
-    /// 关掉 beam 续打那一次回放只是为了省一遍世界——它不改主 ledger 一条读数。
+    /// ledger 回放参数：车道固定 `Gcd+Ogcd`（只有这一档记账），续打固定 1（主判据那一档）。
     /// </summary>
     /// <param name="horizon">视野长度（默认主视野 8）。</param>
     public PriorityModelOptions ToPriorityModelOptions(int horizon = MainHorizon) => new()
@@ -93,8 +75,7 @@ internal sealed class GeneMinerOptions
     };
 
     /// <summary>
-    /// 解析参数（args[0] = `analyze`，args[1] = `gene-miner`）。未知选项、缺值、越界一律抛
-    /// <see cref="ArgumentException"/>；调用方把它翻成退出码 2。
+    /// 解析参数（args[0] = `analyze`，args[1] = `gene-miner`）。未知选项、缺值、越界一律抛 <see cref="ArgumentException"/>；调用方翻成退出码 2。
     /// </summary>
     /// <param name="args">命令行。</param>
     public static GeneMinerOptions Parse(string[] args)
@@ -176,7 +157,7 @@ internal sealed class GeneMinerOptions
         return args[++index];
     }
 
-    // 视野档：逗号分隔的正整数，`none` = 只跑主视野。主视野恒在，重复档自动合并。
+    // 视野档：逗号分隔的正整数；`none` = 只跑主视野。主视野恒在，重复档自动合并。
     private static int[] HorizonList(string value, string key)
     {
         if (string.Equals(value, "none", StringComparison.OrdinalIgnoreCase))

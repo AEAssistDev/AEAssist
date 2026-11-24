@@ -8,12 +8,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
-/// 安全层对「病态错相」的整对重铺。真机日志 Log-2026111109.log 里两条 DoT 相差约 9.6 秒
-/// （stormbite@19243 / caustic-bite@28869），之后每逢续期都在单补较短那条：单补把相位差
-/// 从 d 推到 45000−d，两个值都进不了合并窗，于是伶牙俐齿整场交不出来。这里把「相位差
-/// 超过两个合并带、且较长那条还没攒到半条存量」钉成一次性重铺——顶掉较长那条约 12 秒
-/// 存量，换后续同相、快照能刷新、每周期少一个 GCD。离线跑道的开场形状两条天然差一个
-/// GCD，走不到这条分支，所以基线逐位不变。
+/// 安全层对「病态错相」的整对重铺。真机日志里两条 DoT 相差约 9.6 秒，之后每逢续期都在单补较短那条：
+/// 单补把相位差从 d 推到 45000−d，两个值都进不了合并窗，伶牙俐齿整场交不出来。
+/// 判据：相位差超过两个合并带、且较长那条还没攒到半条存量 ⇒ 一次性重铺（顶掉较长那条约 12 秒存量）。
+/// 离线跑道的开场形状两条天然差一个 GCD，走不到这条分支，基线逐位不变。
 /// </summary>
 public sealed class BardSafetyPolicyRealignTests
 {
@@ -37,7 +35,7 @@ public sealed class BardSafetyPolicyRealignTests
     }
 
     [Theory]
-    // 真机两种朝向都要重铺（改造前分别交 Stormbite / CausticBite，都是单补）。
+    // 真机两种朝向都要重铺：单补哪一个都修不平相位。
     [InlineData(11_221, 1_595, (int)BardAction.IronJaws)]
     [InlineData(3_000, 12_626, (int)BardAction.IronJaws)]
     // 历史红线：另一条还有 8 秒时不许动它，只补快断那条。

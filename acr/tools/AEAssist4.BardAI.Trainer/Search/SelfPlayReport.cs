@@ -7,8 +7,7 @@ namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
 /// 一轮自对弈的 `report.md`：联赛曲线、这一代的接受项、逐场判决、困难样本清单。
-///
-/// <para>只用显式传入的日期，不读墙钟；同样输入写出逐字相同的报告（便于对比两轮）。</para>
+/// 只用显式传入的日期，不读墙钟；同样输入写出逐字相同的报告（便于对比两轮）。
 /// </summary>
 internal static class SelfPlayReport
 {

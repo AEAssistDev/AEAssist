@@ -9,28 +9,22 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// `search run --optimizer=discrete|cmaes`：在**结构基因**上做搜索，适能是一个 episode 套餐的聚合目标。
+/// `search run --optimizer=discrete|cmaes`：在结构基因上搜索，适能是一个 episode 套餐的聚合目标。
 ///
-/// <para>
-/// 与坐标下降的分工：坐标下降一次只动一个旋钮、每步都用成对评估裁决（慢但可比）；
-/// 这里一代动一整批点、用 `eval --suite=` 同一个聚合数排序（快但只是内部尺子），
-/// 最后仍把冠军写回 `PolicySnapshot`，好让 `eval scenario --paired` 用同一套口径复核。
-/// </para>
-/// <para>
-/// 账目口径（也是不骗人的地方）：
-/// 每代一行 <c>generation=&lt;i&gt; evals=&lt;n&gt; best=&lt;Score&gt; mean=&lt;Score&gt; stdev=&lt;x&gt; bestGenome=&lt;hash&gt;</c>，
+/// 与坐标下降的分工：坐标下降一次动一个旋钮、每步用成对评估裁决（慢但可比）；这里一代动一整批点、
+/// 用 `eval --suite=` 同一个聚合数排序（快但只是内部尺子），最后仍把冠军写回 `PolicySnapshot`，
+/// 好让 `eval scenario --paired` 用同一套口径复核。
+///
+/// 账目口径：每代一行 <c>generation=&lt;i&gt; evals=&lt;n&gt; best=&lt;Score&gt; mean=&lt;Score&gt; stdev=&lt;x&gt; bestGenome=&lt;hash&gt;</c>，
 /// 末尾一行 <c>evals=&lt;total&gt; generations=&lt;n&gt; seed=&lt;n&gt; optimizer=&lt;name&gt; fitness=&lt;suite&gt; score=&lt;final&gt;</c>。
 /// 全部数字按不变文化、固定格式输出，且不写墙钟：同一条命令两次运行逐字节相同。
-/// </para>
-/// <para>
-/// 离散基因在 <c>--optimizer=cmaes</c> 下**固定在当前最优值**，账目里有一行 <c>search cmaes pinned=…</c> 写明；
+///
+/// 离散基因在 <c>--optimizer=cmaes</c> 下固定在当前最优值，账目里有一行 <c>search cmaes pinned=…</c> 写明；
 /// 反过来离散穷举时连续维固定在起点。两种口径都不假装优化器搜了别的维度。
-/// </para>
 /// </summary>
 internal static class GenomeSearchCommand
 {
     /// <summary>跑一轮基因组搜索，返回进程退出码（0 跑完，2 参数/数据错误）。</summary>
-    /// <param name="options">请求。</param>
     public static int Execute(GenomeSearchOptions options)
     {
         var genome = StrategyGenome.Default;
@@ -122,8 +116,7 @@ internal static class GenomeSearchCommand
                 + $"decisionChanges={select.DecisionChanges}"));
         }
 
-        // 末行补 `incumbent=`：ledger 的 `best=` 是「不劣于起点的当前冠军分」，末行的 `score=` 就是它，
-        // 两个哈希并排出现，读者不用自己推哪个装配是冠军。
+        // 末行补 `incumbent=`：`best=` 已经是冠军分，两个哈希并排出现，读者不用自己推哪个装配是冠军。
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"evals={evaluations} generations={generations} seed={options.Seed} "
@@ -194,8 +187,8 @@ internal static class GenomeSearchCommand
             }
         }
 
-        // `best` 是冠军分（不劣于起点），`candidateBest` 才是这一代候选里的最大分：
-        // 两个数并排放，读者一眼能看出「搜索没退化，只是没赢过起点」。`mean`/`stdev` 仍只统计候选。
+        // `best`/`bestGenome` 是冠军分（不劣于起点），`candidateBest` 才是这一代候选里的最大分，并排出现
+        // 是为了不让它被读成「搜索退化了」。`mean`/`stdev` 只统计候选。
         ledger.Add(string.Create(
             CultureInfo.InvariantCulture,
             $"generation=0 evals={enumeration.Points.Count} best={Number(bestScore)} "
@@ -216,8 +209,7 @@ internal static class GenomeSearchCommand
             double startScore,
             List<string> ledger)
     {
-        // 采样对象只能是区间维：离散维按当前最优值钉死（见下面 note），space 里只给一个取值的维同样是钉死的，
-        // 采样它等于假装搜了一个不可能变的值。
+        // 采样对象只能是区间维：离散维与只给一个取值的维都按当前最优值钉死，采样它等于假装搜了一个不会变的值。
         var continuous = space.IntegerRangeKnobs;
         var pinned = space.Knobs.Where(knob => !continuous.Contains(knob)).ToArray();
         if (continuous.Count == 0)
@@ -234,8 +226,6 @@ internal static class GenomeSearchCommand
         Console.WriteLine(
             "search cmaes note=discrete genes are pinned at the incumbent value; only continuous dims are sampled "
             + "(the report never claims CMA-ES searched an enumeration)");
-        // 能力边界要用实测说，别让「CMA-ES 也在搜这些维」的错觉留下：
-        // 四个窗头槽位是 [0,3] 的整数格，穷举 4^4=256 点即可覆盖，且同样的选择集分数不低于本采样。
         Console.WriteLine(
             "search cmaes boundary=the four burst-head offsets form an integer lattice of 4^4=256 points; "
             + "'--optimizer=discrete' covers that lattice exactly and scores at least as high on the selection suite "
@@ -267,8 +257,7 @@ internal static class GenomeSearchCommand
                     championPoint = generationPoint;
                 }
 
-                // `best`/`bestGenome` 是**冠军**（不劣于起点），`candidateBest` 是这一代候选里的最大分。
-                // 两个数并排是为了不让「best=起点分 / candidateBest=候选分」被读成「搜索退化了」。
+                // 同上一处：`best`/`bestGenome` 是冠军分，`candidateBest` 是这一代候选里的最大分。
                 ledger.Add(string.Create(
                     CultureInfo.InvariantCulture,
                     $"generation={generation.Index} evals={generation.Evaluations} best={Number(bestScore)} "

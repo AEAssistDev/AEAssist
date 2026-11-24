@@ -3,31 +3,17 @@ using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist.ACR.BardAI.Bard;
-using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
-using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Runtime;
 
 namespace AEAssist.ACR.BardAI.Valuation;
 
 /// <summary>
-/// 三首歌的机制价值模型：把"每拍的诗心/灵魂之声"（<see cref="BardSongValue"/>）再往前推一格——
-/// 歌的**持续时间**、**落在增伤窗里的拍**与**coda → 返场余音**一起定价，于是可以回答"整轮 120 秒
-/// 该按什么顺序排、空档之后从哪一首重新起头"。
-///
-/// <para>
-/// 为什么需要这一层：<see cref="BardSongValue"/> 只比"当前这首歌还剩几拍"与"新歌满 14 拍"，
-/// 对同一格织入槽里的两首候选歌是**同拍数**比较，于是顺序完全由每拍价值决定，而每拍价值的差
-/// （放浪神 108、贤者 100、军神 57）不足以表达另外三件事：
-/// 1. 三首歌的**持续时间不同**（<see cref="BardSongCycle.LayoutFor"/> 给放浪神/贤者 43 秒、军神 34 秒）；
-/// 2. 只有落在增伤窗里的拍才吃到快照倍率，窗外的拍按 1.0 计；
-/// 3. 每唱一首给一格 coda，第三格值 +300 威力（见 <see cref="CodaMarginal"/>）。
-/// </para>
-///
-/// <para>
-/// 歌轴的版本先验：首曲总是放浪神，三连次序是 放浪神 → 贤者 → 军神，切点间隔与
-/// <see cref="BardSongCycle.LayoutFor"/> 的 43/43/34 一致；长时间不可选中之后也会
-/// **回到放浪神重新起头**。这个模型的验收口径就是复现这两条。
-/// </para>
+/// 三首歌的机制价值模型：在 <see cref="BardSongValue"/> 的「每拍诗心」之上再算清三件事——
+/// 各首歌的**持续时间**不同（<see cref="BardSongCycle.LayoutFor"/> 给放浪神/贤者 43 秒、军神 34 秒）、
+/// 只有落在增伤窗里的拍才吃到快照倍率、每唱一首给一格 coda（第三格边际 +300 威力，见 <see cref="CodaMarginal"/>）。
+/// 于是可以回答「整轮 120 秒按什么顺序排、空档之后从哪一首重新起头」。
+/// 版本先验：首曲总是放浪神，三连次序 放浪神 → 贤者 → 军神，切点间隔与 `LayoutFor` 的 43/43/34 一致；
+/// 长时间不可选中之后也回到放浪神重新起头——这就是本模型的验收口径。
 /// </summary>
 public static class BardSongModel
 {
@@ -40,10 +26,7 @@ public static class BardSongModel
     /// <summary>放浪神（<c>BardSong.WanderersMinuet</c>，3559）。</summary>
     public const int WanderersMinuet = (int)BardSong.WanderersMinuet;
 
-    /// <summary>
-    /// 周期里的默认顺序：放浪神 → 贤者 → 军神。与 <see cref="BardSongCycle.Next"/> 相同，
-    /// 也是参考集里的主流顺序（见类型注释）。
-    /// </summary>
+    /// <summary>周期里的默认顺序：放浪神 → 贤者 → 军神，与 <see cref="BardSongCycle.Next"/> 相同。</summary>
     public static readonly int[] CycleOrder = [WanderersMinuet, MagesBallad, ArmysPaeon];
 
     /// <summary>coda 只有三段，第四首不会再多出一档返场余音。</summary>
@@ -59,9 +42,8 @@ public static class BardSongModel
     public const float EncorePotencyAtThreeCodas = 1_100f;
 
     /// <summary>
-    /// 增伤窗内的拍按这个倍率计价。取 1.32 是三条团辅同时挂上时的快照倍率量级
-    /// （猛者 1.15 × 战斗之声 1.10 × 光明神 1.05 ≈ 1.32）；它只用来比较"同一拍放进窗里还是窗外"，
-    /// 不参与任何绝对值结算。
+    /// 增伤窗内的拍按这个倍率计价：三条团辅同时挂上的量级（猛者 1.15 × 战斗之声 1.10 × 光明神 1.05 ≈ 1.32）。
+    /// 只用于比较「同一拍放进窗里还是窗外」，不参与任何绝对值结算。
     /// </summary>
     public const float WindowTickMultiplier = 1.32f;
 
@@ -72,9 +54,9 @@ public static class BardSongModel
             : 0;
 
     /// <summary>
-    /// 第 <paramref name="codasHeld"/> 格 coda 的边际价值：相对"没有它时那一发 GCD"。
-    /// 第一格让返场余音从"打不出"变成 700 威力（替换 220 的填充），第二格 +100、第三格 +300；
-    /// 三格合计 480 + 100 + 300 = 880，正好等于三格返场余音相对一发填充的净值（1 100 − 220）。
+    /// 第 <paramref name="codasHeld"/> 格 coda 的边际价值（相对「没有它时那一发 GCD」）：
+    /// 第一格让返场余音从打不出变成 700 威力（替换 220 填充），第二格 +100、第三格 +300；
+    /// 三格合计 480 + 100 + 300 = 880 = 1 100 − 220，即三格返场余音相对一发填充的净值。
     /// </summary>
     public static float CodaMarginal(int codasHeld)
     {
@@ -95,8 +77,8 @@ public static class BardSongModel
 
     /// <summary>
     /// 一首歌在 <paramref name="tenureMs"/> 内的价值：逐拍按 <see cref="BardSongValue.PerTick"/> 计价，
-    /// 落在增伤窗里的拍再乘 <see cref="WindowTickMultiplier"/>；<paramref name="startOffsetMs"/> 是这段
-    /// 持续时间起点在 120 秒相位上的位置（第一段 0、第二段 43 秒、第三段 86 秒）。
+    /// 落在增伤窗里的拍再乘 <see cref="WindowTickMultiplier"/>。<paramref name="startOffsetMs"/> 是这段
+    /// 起点在 120 秒相位上的位置（第一段 0、第二段 43 秒、第三段 86 秒）。
     /// </summary>
     public static float TenureValue(
         int song,
@@ -189,66 +171,9 @@ public static class BardSongModel
     }
 
     /// <summary>
-    /// 这首歌现在换得过去吗：歌是 120 秒复唱、1 层充能。读不到复唱槽时返回 **false**——
-    /// "不知道"不能当作"可以"，否则弱偏好会在离线夹具里剪掉合法候选（`BardSongScheduleTests` 就是这样抓到它的）。
-    /// </summary>
-    public static bool IsAvailable(in PlannerState state, int song)
-    {
-        var spec = BardActionTable.Find(song);
-        if (spec is null)
-            return true;
-
-        var group = BardActionTable.GroupKeyOf(in spec);
-        var index = state.IndexOfRecastGroup(group);
-        if (index < 0)
-            return true;
-
-        var slot = state.RecastGroups[index];
-        if (!slot.Stamp.IsReliable)
-            return true;
-
-        return slot.HasCharge(state.NowMs) || slot.NextChargeAtMs <= state.NowMs;
-    }
-
-    /// <summary>
-    /// 这一发候选歌是不是该让位：周期要求的那首更好、且它现在换得过去，就让候选等下一次。
-    /// 这是**弱偏好**——只把"顺序"说清楚，不决定能不能换（换歌的时机由 `BardSongCycle` 的
-    /// 剩余时间算术与候选收益共同回答）。
-    /// </summary>
-    public static bool PrefersAnotherSong(
-        in PlannerState state,
-        int candidate,
-        long partyWindowStartMs = BardObservation.DefaultPartyBuffStartMs)
-    {
-        // 起唱阶段不偏好：没有正在唱的歌时"先唱哪一首"由起手计划与 L1 的歌价值决定，
-        // 契约上任何一首都可以起头（`BardSongScheduleTests.WithNoSongAnySongMayStart`）。
-        var current = (int)BardMechanics.SongOf(in state);
-        if (current == 0)
-            return false;
-
-        // 候选就是正在唱的这一首 ⇒ 不是"换哪一首"的问题，交给切歌门的剩余时间判据。
-        if (candidate == current)
-            return false;
-
-        var wanted = NextSong(in state, partyWindowStartMs);
-        if (wanted == 0 || wanted == candidate || current == wanted)
-            return false;
-
-        if (!IsAvailable(in state, wanted) || !IsAvailable(in state, candidate))
-            return false;
-
-        var candidateValue = TenureValue(candidate, 0, TenureMs(candidate), in state, partyWindowStartMs);
-        var wantedValue = TenureValue(wanted, 0, TenureMs(wanted), in state, partyWindowStartMs);
-        return wantedValue > candidateValue * 1.01f;
-    }
-
-    /// <summary>
-    /// 这一拍落在队友增伤窗口里时，DoT 一跳按 <see cref="WindowTickMultiplier"/> 折算。
-    ///
-    /// <para>
-    /// 相位算术只认 <see cref="BardObservation.PartyBuffPhase"/>——包看不到世界，窗口的周期与长度由
-    /// 观测层按世界常量重算一份；估值侧再抄一遍就会两处不同源。起点是参数：它随起手 GCD 数变。
-    /// </para>
+    /// 这一拍落在队友增伤窗口里时按 <see cref="WindowTickMultiplier"/> 折算。相位只认
+    /// <see cref="BardObservation.PartyBuffPhase"/>：包看不到世界，窗口周期与长度由观测层按世界常量重算；
+    /// 估值侧再抄一遍就会两处不同源。起点是参数，它随起手 GCD 数变。
     /// </summary>
     private static float TickMultiplier(long atMs, long partyWindowStartMs)
     {

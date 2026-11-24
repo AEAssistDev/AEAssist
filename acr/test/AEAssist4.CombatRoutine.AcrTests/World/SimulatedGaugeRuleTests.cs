@@ -9,11 +9,9 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 量谱累积规则相关测试（量谱与 120 秒推演变更 Task 4）。
-//
-// 累积规则是环境的声明，不是某个技能的属性：真机上"歌生效期间每打一个武器技能攒灵魂之声"是一条规则。
-// 因此这一组用例全部自己声明一条规则，而不去查 `BardDefaults`——内容层的数据由
-// `SimulatedBardEffectDataTests` 那一组单独钉。
+// 量谱累积规则相关测试。
+// 累积规则是环境的声明，不是某个技能的属性（真机上「歌生效期间每打一个武器技能攒灵魂之声」是一条规则），
+// 所以这一组全部自己声明规则而不查 `BardDefaults`——内容层的数据由 `SimulatedBardEffectDataTests` 单独钉。
 public class SimulatedGaugeRuleTests
 {
     // 这条钉的是顺序：累积的条件要用"本动作自身效果施加之后"的量谱判定，
@@ -73,9 +71,8 @@ public class SimulatedGaugeRuleTests
         Assert.Equal(SongUp30s.Bard!.Value.SoulVoice, ReadBard(world).SoulVoice);
     }
 
-    // 同一类别的规则可以有多条，逐条施加。诗心那条规则自己会把灵魂之声抬 5：量谱模型按官方
-    // Soul Voice 特性在"获得诗心"时加灵魂之声（`GrantRepertoire`），所以这里看到 50 + 5（诗心）+ 5（第二条规则）
-    // = 60。歌里每 GCD +5 不能叠在这个模型上，否则双记。
+    // 同一类别的规则可以有多条，逐条施加。量谱模型按官方 Soul Voice 特性在「获得诗心」时加灵魂之声
+    // （`GrantRepertoire`），所以这里是 50 + 5（诗心）+ 5（第二条规则）= 60。歌里每 GCD +5 不能再叠上去，否则双记。
     [Fact]
     public void EveryMatchingRuleApplies()
     {

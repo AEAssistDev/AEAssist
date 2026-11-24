@@ -6,8 +6,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
 
-// 门 1 数据面只读探针：核对 EpisodeTrace 与 ICombatFrame.Statuses 各自能判什么、判不了什么。
-// 本文件不接任何决策接线，不实现宿主决策，只构造帧与轨迹后读数据。
+// 数据面只读探针：核对 `EpisodeTrace` 与 `ICombatFrame.Statuses` 各自能判什么、判不了什么。
+// 本文件不接决策接线，只构造帧与轨迹后读数据。
 public sealed class S4DotPhaseDataPlaneTests(ITestOutputHelper output)
 {
     static S4DotPhaseDataPlaneTests() => TrainingWorld.Configure(allowResearch: true);
@@ -19,7 +19,7 @@ public sealed class S4DotPhaseDataPlaneTests(ITestOutputHelper output)
 
     private static PlayerSnapshot Player => new(PlayerId, null, null, null, null, null, null, null, null);
 
-    // 帧面判据：两条 DoT 的剩余时长差。这是门 1 第三条要的直接量。
+    // 帧面判据：两条 DoT 的剩余时长差是否在一个 GCD 内。
     private static bool RemainingTimesAligned(long? caustic, long? storm)
         => caustic is { } c && storm is { } s && Math.Abs(c - s) <= OneGcdMs;
 

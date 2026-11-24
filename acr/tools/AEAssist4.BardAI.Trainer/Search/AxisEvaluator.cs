@@ -8,20 +8,11 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// 一次"同一份装配、两份轴"的配对读数：逐副本的 Δ威力与 ΔRatio。
-///
-/// <para>
-/// 与 <see cref="PairedEvaluator"/> 的分工：那个换的是**装配**（歌轴/窗头/容差），世界不变；
-/// 这个换的是**世界**（爆发窗落在哪），装配不变。求应对轴时换的正是后者，
-/// 而 pair 的两侧参考侧威力**可以不同**——队伍增伤窗挪了位置，参考动作打出来的伤害本来就该变，
-/// 所以这里不做"参考侧逐位相同"的守卫，判据落在**我方威力**上。
-/// </para>
+/// 一次"同一份装配、两份轴"的配对读数：逐副本的 Δ威力与 ΔRatio，外加两侧决策哈希不同的副本数。
+/// 判据落在我方威力上：pair 的两侧参考侧威力可以不同（队伍增伤窗挪了位置），所以不做"参考侧逐位相同"的守卫。
 /// </summary>
-/// <param name="Set">集名。</param>
-/// <param name="Copies">参与配对的副本数。</param>
 /// <param name="PotencyDelta">逐副本 ΔPolicyPotency 的摘要（这是目标函数）。</param>
 /// <param name="RatioDelta">逐副本 ΔRatio 的摘要（报告用，参考侧也变了）。</param>
-/// <param name="DecisionChanges">两侧决策哈希不同的副本数。</param>
 internal sealed record AxisEval(
     string Set,
     int Copies,
@@ -32,11 +23,9 @@ internal sealed record AxisEval(
 /// <summary>
 /// 轴对轴评估：同一批副本、同一份装配，分别在两份轴文件上跑一遍，逐副本相减。
 ///
-/// <para>
-/// 三条与 <see cref="PairedEvaluator"/> 相同的守卫：每轮重新加载 parse、两侧共用一个装配对象、
-/// 尺子走同一套解析（<see cref="LandscapeSource.FromFile"/>）。两条不同：参考侧威力不要求相等
-/// （见 <see cref="AxisEval"/>），并且两侧都用**生产口径**的装配——求应对轴时不改策略数据。
-/// </para>
+/// 与 <see cref="PairedEvaluator"/> 的分工：那个换的是装配、世界不变；这个换的是世界（爆发窗落在哪）、装配不变。
+/// 与它相同的守卫：每轮重新加载 parse、两侧共用一个装配对象、尺子走同一套解析。
+/// 与它不同的两条：参考侧威力不要求相等，且两侧都用生产口径的装配（求应对轴时不改策略数据）。
 /// </summary>
 internal static class AxisEvaluator
 {
@@ -52,14 +41,10 @@ internal static class AxisEvaluator
     /// <param name="windowMs">窗口；null = 整场。</param>
     /// <param name="stepMs">步长；null = 生产口径。</param>
     /// <param name="candidateAssembly">
-    /// 候选侧独有的装配；null = 与基准侧同一份。`solve response` 的最后一次复核要同时换轴与换装配
-    /// （窗位 + 爆发排班一起读），而只换轴时留 null。
+    /// 候选侧独有的装配；null = 与基准侧同一份。`solve response` 的最后一次复核要同时换轴与换装配。
     /// </param>
-    /// <param name="partyFollowsAxis">两侧各自按自己那条轴铺队友支援窗（G3 `party-follow`）。</param>
-    /// <param name="offset">
-    /// 从第几个副本开始取（升序），跳过之前那些。给"同一份轴拆成 fit / select 两半"用：
-    /// 一道闸看前 N 份、另一道闸看接着的 N 份，两次读数互不重叠。
-    /// </param>
+    /// <param name="partyFollowsAxis">两侧各自按自己那条轴铺队友支援窗；两侧口径必须对称。</param>
+    /// <param name="offset">从第几个副本开始取（升序），给"同一份轴拆成 fit / select 两半"用。</param>
     public static AxisEval Evaluate(
         string dataRoot,
         string set,
@@ -102,7 +87,7 @@ internal static class AxisEvaluator
             ?? throw new ArgumentException($"axis '{candidateAxis}' declares no schedule body.");
 
         // `party-follow`：两侧各自按自己那条轴的爆发时段铺支援窗（队友跟着我们爆发）。
-        // 两侧口径必须对称——只给候选侧换会让 Δ 里混进"队友相位变了"这一项。
+        // 只给候选侧换会让 Δ 里混进"队友相位变了"这一项。
         var baselineParty = partyFollowsAxis ? PartyOf(baselineSchedule.Timeline) : (SimulatedPartySpec?)null;
         var candidateParty = partyFollowsAxis ? PartyOf(candidateSchedule.Timeline) : (SimulatedPartySpec?)null;
 
@@ -144,8 +129,8 @@ internal static class AxisEvaluator
     private readonly record struct DeltaRow(double DeltaPotency, double DeltaRatio, bool SameDecision);
 
     /// <summary>
-    /// 按一条轴铺"队友跟着我们爆发"的支援窗：窗位取轴里的爆发时段，另外九个字段沿用出厂剖面。
-    /// 轴里没有爆发时段时退回出厂剖面（周期口径）——空表会让支援窗永不成立，那不是"跟着爆发"而是"没有队友"。
+    /// 按一条轴铺"队友跟着我们爆发"的支援窗：窗位取轴里的爆发时段，其余字段沿用出厂剖面。
+    /// 轴里没有爆发时段时退回出厂剖面——空表会让支援窗永不成立，那是"没有队友"而不是"跟着爆发"。
     /// </summary>
     private static SimulatedPartySpec PartyOf(TimelineSchedule schedule)
     {

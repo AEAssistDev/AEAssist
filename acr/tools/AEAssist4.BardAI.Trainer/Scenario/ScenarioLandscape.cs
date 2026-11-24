@@ -4,22 +4,11 @@ using AEAssist4.Simulation;
 namespace AEAssist4.BardAI.Trainer.Scenario;
 
 /// <summary>
-/// 一次重放用的「尺子」：副本时间轴 + 多目标落点 + DoT 全局相位。
-///
-/// <para>
-/// 学生侧与参考侧必须用同一份：R 的分子与分母量的若不是同一个世界，读数就没有意义
-/// （学生侧与参考侧若不在同一个世界上量，读数的分子分母就对不上）。
-/// </para>
-/// <para>
-/// <see cref="Free"/> 是旧口径（无窗口、单目标、相位 0），不传 landscape 的调用点因此逐位不变；
-/// <see cref="Bind"/> 是实战口径：轴来自 `Schedules/&lt;boss-id&gt;.json`，多目标与相位由这条 parse
-/// 自己的日志事实推出（哪条 DoT 挂在哪个 actor 上、第一次 DoT 跳在什么时刻），不按副本名硬编码。
-/// </para>
-/// <para>
-/// 这里的几个推导（回填 actor 目标、第二 boss、小怪 actor、相位）与
-/// `FidelityFightRunner` 的同名私有实现同一套判据，抄过来是因为那边没有把它们开放成可见的 API
-/// （本任务只允许动 `DirectWorldReplay.BindTimelineTargets` 的可见性）。两边判据必须一起改。
-/// </para>
+/// 一次重放用的「尺子」：副本时间轴 + 多目标落点 + DoT 全局相位。学生侧与参考侧必须用同一份——
+/// 分子与分母量的若不是同一个世界，读数就没有意义。
+/// <see cref="Free"/> 是旧口径（无窗口、单目标、相位 0），不传 landscape 的调用点因此逐位不变；<see cref="Bind"/>
+/// 是实战口径：轴来自 `Schedules/&lt;boss-id&gt;.json`，多目标与相位由这条 parse 自己的日志事实推出，不按副本名硬编码。
+/// 这里的几个推导与 `FidelityFightRunner` 的同名私有实现同一套判据（那边没开放成 API），两边必须一起改。
 /// </summary>
 public sealed record ScenarioLandscape(
     string Name,
@@ -40,16 +29,10 @@ public sealed record ScenarioLandscape(
     public static ScenarioLandscape Free() =>
         new("free", FightSchedule.Free, 0, false, false, [], 0, EmptyGameIds, null, null);
 
-    /// <summary>实战口径的尺子：轴 + 本条 parse 日志推出来的多目标与 DoT 相位。</summary>
-    /// <param name="parse">参考序列；它的 `ActorTarget` 会被回填（幂等，只补 0 的行）。</param>
-    /// <param name="name">尺子的名字（轴 id，或 `free`），只用于报告。</param>
-    /// <param name="schedule">轴本体（由命令行按 `DefaultFightMap` / 显式 boss id 读出来）。</param>
-    /// <param name="scheduleFile">轴文件路径（报告用；`free` 时 null）。</param>
-    /// <param name="scheduleHash">轴文件内容哈希（报告用；`free` 时 null）。</param>
-    /// <param name="responsePlan">
-    /// 这条轴解析出的排班（<see cref="LandscapeSource"/> 从同目录或共享目录的应对轴翻出来）；
-    /// null = 没有应对轴，出厂默认。
-    /// </param>
+    /// <summary>
+    /// 实战口径的尺子：轴 + 本条 parse 日志推出来的多目标与 DoT 相位。<paramref name="parse"/> 的 `ActorTarget`
+    /// 会被回填（幂等，只补 0 的行）；<paramref name="responsePlan"/> 为 null = 没有应对轴，出厂默认。
+    /// </summary>
     public static ScenarioLandscape Bind(
         FflogsReferenceSequence parse,
         string name,
@@ -62,20 +45,15 @@ public sealed record ScenarioLandscape(
         ArgumentNullException.ThrowIfNull(schedule);
 
         var log = FidelityLogEvents.Load(RepositoryRoot.ArtifactParent, parse);
-        // 参考序列是在 `actorTarget` 这一列进 schema 之前生成的：不回填，重放就走不进
-        // 「按 actor 分配落点」那条路，`party` 桶里打在小怪身上的动作会全被送进主目标格。
+        // 参考序列是在 `actorTarget` 这一列进 schema 之前生成的：不回填，`party` 桶里打在小怪身上的动作会全被送进主目标格。
         BackfillActorTargets(parse, log);
         var phase = log.DotTicks.Count == 0 ? 0 : (3_000 - (log.DotTicks[0].AtMs % 3_000)) % 3_000;
         var secondTarget = DirectWorldReplay.NeedsSecondTarget(parse);
         var addTarget = DirectWorldReplay.NeedsAddTarget(parse);
         var secondBossActorId = secondTarget ? PickSecondBoss(parse.BossActorId, log) : 0L;
         var addActors = addTarget ? PickAddActors(parse.BossActorId, secondBossActorId, log) : [];
-        // 绑定只在这里做一次，绑后的轴就是尺子本体：学生侧与参考侧拿到的必须是同一份。
-        // 如果只算出 `bound` 却把 `schedule` 交出去，学生侧世界就会按未绑定的 DataId 自己新建
-        // 目标实体（多出一个全程可打的幽灵目标）；`TimelineTargetsBound` 也就成了"报告说绑上了、
-        // 世界其实没绑"的唯一证据。参考侧 `DirectWorldReplay.Run` 内部还会再调一次
-        // `BindTimelineTargets`，但那一步对已绑定的轴是幂等的（`ObjectId` 非 0 的目标不动，
-        // 无改动时返回同一个实例），不会造出第二套实体身份。
+        // 绑定只在这里做一次，绑后的轴就是尺子本体。交出未绑定的 `schedule` 会让学生侧世界按未绑定的 DataId
+        // 自己新建目标实体（多出一个全程可打的幽灵目标）。参考侧内部再绑一次对已绑定的轴是幂等的。
         var bound = DirectWorldReplay.BindTimelineTargets(
             schedule, secondTarget, parse.BossActorId, secondBossActorId, log.ActorGameIds);
         return new ScenarioLandscape(
@@ -88,26 +66,15 @@ public sealed record ScenarioLandscape(
     }
 
     /// <summary>
-    /// 与这条轴配对解析出的排班（应对轴命中则为翻出来的那一份，否则出厂默认）。
-    ///
-    /// <para>
-    /// 与生产同一条来源：`BardResponseStore` 按副本轴内容哈希查。默认值刻意是"未命中"，
-    /// 于是 `Free()` 与不带轴文件的调用点仍然是出厂排班、逐位不变。
-    /// </para>
+    /// 与这条轴配对解析出的排班（应对轴命中则为翻出来的那一份，否则出厂默认）。默认值刻意是"未命中"，
+    /// 于是 <see cref="Free"/> 与不带轴文件的调用点仍是出厂排班、逐位不变。
     /// </summary>
     public ResponsePlanResolution ResponsePlan { get; init; } = ResponsePlanResolution.Default;
 
     /// <summary>
-    /// 轴里按 DataId 声明的目标有没有真的绑到这条跑道铺的格子上。
-    ///
-    /// <para>
-    /// 绑不上时世界会按 DataId 自己新建实体，目标级「可选中区间」于是不落在主目标/第二 boss 上
-    /// ——只剩全局窗口生效。这是接线留下的一处已知残差，读这几个数的人必须看见，不能当成已接上。
-    /// </para>
-    /// <para>
-    /// 为真时 <see cref="Schedule"/> 里的目标已经带着 `ObjectId`（与参考侧同一批实体身份），
-    /// 学生世界与参考世界因此铺的是同一组格子；为假说明这条轴的目标没能落到任何既有实体上。
-    /// </para>
+    /// 轴里按 DataId 声明的目标有没有真的绑到这条跑道铺的格子上。绑不上时世界会按 DataId 自己新建实体，
+    /// 目标级「可选中区间」于是不落在主目标/第二 boss 上，只剩全局窗口生效；这是接线留下的已知残差，
+    /// 读这几个数的人必须看见。为真时 <see cref="Schedule"/> 里的目标已带 `ObjectId`（与参考侧同一批实体身份）。
     /// </summary>
     public bool TimelineTargetsBound { get; init; }
 

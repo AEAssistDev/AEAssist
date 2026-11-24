@@ -5,25 +5,14 @@ using AEAssist4.CombatRoutine.DataPipeline.Facts;
 namespace AEAssist4.CombatRoutine.DataPipeline.Reference;
 
 /// <summary>
-/// `data ingest`：把已经下载好的 v2 缓存归一成 `<corpus>/<set>/reference-sequences.jsonl`。
-///
-/// <para>
-/// 零网络、零凭据。下载器在 Trainer 的 `fflogs-v2-fetch`（它要 client id/secret、限流与重试）；
-/// 这一步只做归一，"已有缓存重新归一"因此不需要带下载器的程序集，
-/// 也不会出现两条各自限流的下载路径。
-/// </para>
-/// <para>
-/// 定位方式：`--report=` 与 `--fight=` 选一场，或 `--set=` 读某一份参考集里的全部 parse 身份
-/// 再逐份找缓存。两种都要求缓存目录里 `{meta,actors,events}` 三件齐全——缺一件就是坏数据，
-/// 不跳过也不补空。
-/// </para>
-/// <para>
-/// 退出码：0 = 写出了序列文件；1 = 没有可归一的 parse（语料为空或全被过滤）；2 = 参数 / 数据形状错误。
-/// </para>
+/// `data ingest`：把已下载好的 v2 缓存归一成 `<corpus>/<set>/reference-sequences.jsonl`；零网络、零凭据（下载器是 Trainer 的 `fflogs-v2-fetch`）。
+/// 定位方式：`--report` 配 `--fight` 选一场，或 `--set` 读参考序列里的全部 parse 身份再逐份找缓存；
+/// 两种都要求缓存目录里 `{meta,actors,events}` 三件齐全，缺一件就是坏数据。
+/// 退出码：0 = 写出了序列文件；1 = 没有可归一的 parse；2 = 参数 / 数据形状错误。
 /// </summary>
 public static class IngestCommand
 {
-    /// <summary>`--corpus` 的默认值：v2 缓存的数据根（与 `data facts` 同一个数）。</summary>
+    /// <summary>`--corpus` 的默认值：v2 缓存的数据根。</summary>
     public const string DefaultCorpus = "artifacts/fflogs";
 
     /// <summary>`--facts` 的默认值：分类用的动作表。</summary>
@@ -142,9 +131,7 @@ public static class IngestCommand
         {
             try
             {
-                // 诗人身份：参考集里的那一行说了算，缓存说的只是"下载那次挑的是谁"。
-                // 批量重归一必须按参考集的身份走，否则"重新归一"会把同一场换成另一个诗人。
-                // 显式给了 `--actor` 就压过参考集；两边都没有才用缓存自己的。
+                // 诗人身份以参考集那一行为准（缓存记的只是下载那次挑的谁）；`--actor` 压过参考集。
                 var actor = actorOverride ?? target.ExpectedActor;
                 rows.Add(ReferenceSequenceNormalizer.Normalize(target.Directory, table, actor));
             }
@@ -186,14 +173,8 @@ public static class IngestCommand
     }
 
     /// <summary>
-    /// 选出要归一的缓存目录。`--report` 给了就只找它（可再配 `--fight`）；
-    /// 没给就按 `--set` 里的序列身份逐份找。两种路径都按 `(report, fight)` 去重、相对路径排序后取胜者。
-    ///
-    /// <para>
-    /// 返回的 <see cref="Target.ExpectedActor"/> 从参考集那一行取：批量重归一必须按参考集的身份
-    /// 挑诗人，否则"重新归一"会悄悄换人（缓存里记的是下载那次挑的 actor，不一定就是榜上那份）。
-    /// `--report` 路径没有参考行可依，此处为 null，由缓存自己的 `bardActorId` 决定。
-    /// </para>
+    /// 选出要归一的缓存目录：给了 `--report` 就只找它（可配 `--fight`），否则按 `--set` 序列身份逐份找；
+    /// 两种路径都按 `(report, fight)` 去重、按相对路径排序。返回的 <see cref="Target.ExpectedActor"/> 取自参考集那一行，`--report` 路径为 null。
     /// </summary>
     internal static IReadOnlyList<Target> ResolveTargets(
         string corpus,

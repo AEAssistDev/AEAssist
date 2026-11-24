@@ -7,10 +7,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// 应对轴求解器的窗口落位：候选必须**结构性合法**，否则后面每一次配对都在拿非法世界做分母。
-//
-// 这里钉五件事：原样那条永远在候选里（冠军至少不能比原轴差）、窗长沿用轴自己的、
-// 任何一窗跨了不可打段就整条候选作废、不越过战斗时长、以及预算上限不被突破。
+// 应对轴求解器的窗口落位：候选必须结构性合法，否则后面每次配对都在拿非法世界做分母。
+// 钉住：原样那条永远在候选里、窗长沿用轴、跨不可打段整条作废、不越战斗时长、预算不被突破。
 public sealed class WindowPlacerTests
 {
     private static FightSchedule World(long lengthMs, params (long StartMs, long EndMs, FightWindow Window)[] segments)

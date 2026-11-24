@@ -6,10 +6,8 @@ using AEAssist4.BardAI.Trainer.Scenario;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 日志账本的一行。<b>可空列就是"未知"</b>：真机日志只有 <c>use</c> 行，没有窗头快照，
-/// 所以 arrived / carried / headroom / increments / capacityLowerBound 一律 null（打印成 <c>unknown</c>），
-/// 不能落成 0——0 在账本里是"窗头池子空着"的可咎责事实，与"没看见"相反。
-/// 精确的只有两列：<see cref="SpentOutside"/> 与 <see cref="UsedInside"/> 的施放数。
+/// 日志账本的一行。<b>可空列就是「未知」</b>：真机日志只有 <c>use</c> 行、没有窗头快照，所以 arrived / carried /
+/// headroom / increments / capacityLowerBound 一律 null（打印成 <c>unknown</c>）——0 在账本里是「窗头池子空着」的可咎责事实。
 /// </summary>
 internal sealed record InventoryLogRow(
     string Key,
@@ -26,8 +24,7 @@ internal sealed record InventoryLogRow(
     bool Inconsistent,
     long? SampledAtMs,
     string? Note,
-    // 逐发可判的两列：只有日志跑道有（其余跑道这一行根本不存在）。它们和窗头那几列无关，
-    // 所以没有窗头快照时它们照样是精确读数——判读时要看的是这两列，不是 Kind。
+    // 逐发可判的两列只有日志跑道有：没有窗头快照时它们照样是精确读数，判读要看的是这两列，不是 Kind。
     long JudgeableOutside,
     long BankableOutside);
 
@@ -41,13 +38,9 @@ internal sealed record InventoryLogWindow(
     IReadOnlyList<InventoryLogRow> Rows);
 
 /// <summary>
-/// `analyze inventory|gaps --from-log` 的输出（控制台逐行来源 + 报告 JSON 的形状）。
-///
-/// <para>
-/// <see cref="Summary"/> 是**打印顺序**的摘要行：日志计数、窗口数、每个充能资源的上限、
-/// 以及"这份日志没有 c"之类的口径提示。把它做成数据而不是在打印函数里现拼，
+/// `analyze inventory|gaps --from-log` 的输出（控制台逐行来源 + 报告 JSON 的形状）。<see cref="Summary"/> 是打印顺序的摘要行：
+/// 日志计数、窗口数、每个充能资源的上限，以及「这份日志没有 c」之类的口径提示。做成数据而不是在打印函数里现拼，
 /// 是为了让测试能直接断言提示存在，而不必去抓控制台。
-/// </para>
 /// </summary>
 internal sealed record InventoryLogReport(
     string Source,
@@ -69,11 +62,8 @@ internal sealed record InventoryLogReport(
     IReadOnlyList<InventoryLogWindow> Windows);
 
 /// <summary>
-/// `analyze gaps --from-log` 的报告（队列行 + 日志读数）。报告里 <see cref="GapRow"/> 的
-/// <c>Arrived</c> / <c>Headroom</c> 在这一模式下**没有观测**（写 0 / null 只是因为形状固定），
-/// 判读要以 <c>Kind</c> 与既有的精确列 <c>SpentOutside</c> / <c>UsedInside</c> 为准：
-/// <c>unobserved</c> 是"一发都判不了"，<c>partial</c> 是"有一部分按发判得了"（两列计数见
-/// <c>JudgeableOutside</c> / <c>BankableOutside</c>，后者已扣掉按发判据不成立的发）。
+/// `analyze gaps --from-log` 的报告（队列行 + 日志读数）。这一模式下 <see cref="GapRow"/> 的 <c>Arrived</c> / <c>Headroom</c>
+/// 没有观测（写 0 / null 只是因为形状固定），判读以 <c>Kind</c> 与精确列 <c>SpentOutside</c> / <c>UsedInside</c> 为准。
 /// </summary>
 internal sealed record GapLogReport(
     string Source,
@@ -88,16 +78,11 @@ internal sealed record GapLogReport(
 
 /// <summary>
 /// 真机日志入口：把 <see cref="WorldUseLog"/> 的解析结果装成与场景跑道同一套报告/队列。
-///
 /// <para>
-/// <b>只复用、不另起一套</b>：窗口来自 <see cref="WindowInventoryWindows.Derive"/>，消耗计数来自
+/// 只复用、不另起一套：窗口来自 <see cref="WindowInventoryWindows.Derive"/>，消耗计数来自
 /// <see cref="WindowInventoryLedger.CountCasts"/>，逐发 <c>c</c> 走 <see cref="WindowInventoryLedger.ReadingAt"/>，
-/// 队列照旧调 <see cref="GapQueue.Build"/>。日志跑道换掉的只有"样本从哪来"，
-/// 口径与 episode / replay 必须逐位一致——否则三个 <c>probe=</c> 的读数没法并排看。
-/// </para>
-/// <para>
-/// <b>进日志模式就不跑场景</b>：不配置训练世界、不读战斗轴、不读 fflogs。
-/// 这是这条入口的意义：读一份真机产物不该依赖本地数据是否齐全。
+/// 队列照旧调 <see cref="GapQueue.Build"/>；换掉的只有「样本从哪来」，口径必须与 episode / replay 逐位一致。
+/// 进日志模式就不跑场景（不配训练世界、不读战斗轴、不读 fflogs）——读一份真机产物不该依赖本地数据是否齐全。
 /// </para>
 /// </summary>
 internal static class InventoryLogCommand
@@ -118,10 +103,7 @@ internal static class InventoryLogCommand
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
 
-    /// <summary>
-    /// 装配函数：解析结果 → 报告（纯函数，不碰控制台与文件）。`analyze inventory --from-log` 打的就是它，
-    /// 端到端测试也直接调它。
-    /// </summary>
+    /// <summary>装配函数：解析结果 → 报告（纯函数，不碰控制台与文件）。`analyze inventory --from-log` 打的就是它，端到端测试也直接调它。</summary>
     /// <param name="source">来源标签（文件路径；内嵌日志用别的字符串）。</param>
     /// <param name="log">解析结果。</param>
     /// <param name="session">段下标；null = 最后一段（最近一场）。</param>
@@ -244,15 +226,13 @@ internal static class InventoryLogCommand
         return 0;
     }
 
-    // 摘要行：先报"读到了什么"（行数 / 窗口数 / 上限），再报"缺什么"（c 的覆盖率与为什么缺）。
-    // 缺 c 不是失败：窗口与窗内/窗外发数照样是精确读数，所以提示语必须把"哪些列还能读"说清楚。
+    // 摘要行：先报「读到了什么」（行数 / 窗口数 / 上限），再报「缺什么」（c 的覆盖率与为什么缺）。缺 c 不是失败——窗口与窗内/窗外发数照样精确。
     private static List<string> BuildSummary(string source, LogInventoryReading reading)
     {
         var stats = reading.Log.Stats;
         var ledger = reading.Ledger;
 
-        // 覆盖率必须与窗口、发数同一段：一份日志按小时追加、可能叠着好几场，拿整份文件的
-        // chgBefore 行数当分子、再拿整份文件的 ok 行数当分母，会读出一个"看起来覆盖了一半"的假数。
+        // 覆盖率必须与窗口、发数同一段：一份日志可能叠着好几场，拿整份文件当分子分母会读出「看起来覆盖了一半」的假数。
         var (sessionFrom, sessionTo) = reading.Log.SessionRange(reading.SessionIndex);
         var sessionOk = 0;
         var sessionChgBefore = 0;
@@ -360,8 +340,8 @@ internal static class InventoryLogCommand
         return null;
     }
 
-    // 占位值在报告里落成 null：账本行是 0（形状要求），但 0 会被读成"窗头空着"，两者不能混。
-    // partial 档与 unobserved 档同样没有窗头读数：那几列照 null，逐发那两列单独给。
+    // 占位值在报告里落成 null：账本行是 0（形状要求），但 0 会被读成「窗头空着」。partial 与 unobserved 档同样没有窗头读数：
+    // 那几列照 null，逐发那两列单独给。
     private static InventoryLogRow ToLogRow(InventoryResourceRow row)
     {
         var noHeadReadings = row.Kind is InventoryRowKind.Unobserved or InventoryRowKind.Partial;

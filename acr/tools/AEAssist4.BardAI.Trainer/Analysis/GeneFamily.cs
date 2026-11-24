@@ -1,8 +1,7 @@
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 基因挖掘的动作族：只从包内动作标签与动作种类推导（不硬编码动作名单），
-/// 报告表头把每个族的判据逐条写出来，所以"这条模式属于哪两个族"可以复核。
+/// 基因挖掘的动作族：只从包内动作标签与动作种类推导（不硬编码动作名单），报告表头写出每个族的判据。
 /// </summary>
 internal enum GeneFamily : byte
 {

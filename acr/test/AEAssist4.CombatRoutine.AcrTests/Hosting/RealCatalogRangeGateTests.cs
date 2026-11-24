@@ -1,4 +1,3 @@
-using System.Linq;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
@@ -8,10 +7,9 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 真正把战歌判死的那条生产接缝：Freeze 读真动作表，Self 声明把目标锁到玩家，
-// ValidateLive 对那个锁定的目标跑 CheckActionRange。射程 0 的自身技能指着敌人，
-// 答案就是 OutOfRange（游戏里那个 566）。把声明改回 Hostile 会保留敌人目标、
-// 复现同一次拒绝，所以这条测试在回归时会红。
+// 真正把战歌判死的那条生产接缝：Freeze 读真动作表，Self 声明把目标锁到玩家，ValidateLive 对那个
+// 锁定的目标跑 CheckActionRange。射程 0 的自身技能指着敌人就是 OutOfRange（游戏里那个 566）;
+// 把声明改回 Hostile 会保留敌人目标、复现同一次拒绝，所以这条测试在回归时会红。
 public sealed class RealCatalogRangeGateTests
 {
     private static readonly (string Key, uint Id)[] Songs =

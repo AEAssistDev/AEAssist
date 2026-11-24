@@ -5,9 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 // `solve response` 的命令行面：这些闸都在读世界之前就拦住，所以不碰缓存、不跑模拟。
-//
-// 钉三件事：拼错的开关不许被当成默认值静默忽略（`eval scenario` 的老毛病）、
-// 缺 `--generated-on` 不许拿墙钟凑数、封存集不许进求解器。
+// 钉住：拼错的开关不许被当成默认值静默忽略、缺 `--generated-on` 不许拿墙钟凑数、封存集不许进求解器。
 public sealed class ResponseSolveOptionTests
 {
     [Fact]
@@ -39,8 +37,7 @@ public sealed class ResponseSolveOptionTests
     [Fact]
     public void TheAssemblyStageIsOnByDefaultAndCanBeTurnedOff()
     {
-        // 开关本身要被认下来：带 `--no-solve-assembly` 时进入的是"读轴"那条路径，
-        // 报错不能是"未知开关"那一句（`--axis` 指向一份不存在的轴，读轴必失败）。
+        // 带 `--no-solve-assembly` 时进入「读轴」路径，报错不能是「未知开关」（`--axis` 指向不存在的轴，读轴必失败）。
         var original = Console.Error;
         using var capture = new StringWriter();
         try
@@ -61,8 +58,7 @@ public sealed class ResponseSolveOptionTests
     [Fact]
     public void TwoGatesOnTheSameSetMustReadDifferentReplicas()
     {
-        // 副本切分式第二道闸：同一份轴上 fit 与 select 各看几份**不重叠**的副本。
-        // 重叠就等于同一批读数当两道闸用，裁判与运动员是同一人。
+        // fit 与 select 必须各看几份不重叠的副本：重叠等于同一批读数当两道闸用。
         var original = Console.Error;
         using var capture = new StringWriter();
         try

@@ -3,19 +3,12 @@ namespace AEAssist4.BardAI.Trainer.Search;
 /// <summary>
 /// 标准 (μ/μ_w, λ)-CMA-ES，只跑连续维，可复现：同一个 seed 同一条命令，两次运行逐点相同。
 ///
-/// <para>
-/// 确定性来自三点：采样只用 <see cref="BardDeterministicRandom"/>（SplitMix64，仓库里既有的确定性随机源），
-/// 不用 <c>Random</c>、不读墙钟、不并行评估；候选与选择的排序都带下标做次序键，同分不会随机翻面。
-/// λ 默认 100（一代 100 次评估），μ = λ/2。
-/// </para>
-/// <para>
+/// 确定性来自三点：采样只用 <see cref="BardDeterministicRandom"/>（SplitMix64）、不读墙钟、不并行评估；
+/// 候选与选择的排序都带下标做次序键，同分不会随机翻面。λ 默认 100（一代 100 次评估），μ = λ/2。
+///
 /// 坐标一律归一化到 [0,1]：调用方把 <see cref="SearchKnobs.Range"/> 的整数区间映射进来，
-/// 采样后钳位、交回时再按区间反算并取整。这样 σ 的量纲与旋钮的实际量纲无关。
-/// </para>
-/// <para>
-/// **离散基因不在这里**：本类只优化连续维；离散维由调用方固定在当前最优值上，并在账目里写明口径。
-/// 不把离散维当实数搜，是为了不让人误以为 CMA-ES 在搜枚举项。
-/// </para>
+/// 采样后钳位、交回时再按区间反算并取整，这样 σ 的量纲与旋钮的实际量纲无关。
+/// 离散基因不在这里：离散维由调用方固定在当前最优值上。
 /// </summary>
 internal sealed class CmaEsOptimizer
 {
@@ -122,9 +115,6 @@ internal sealed class CmaEsOptimizer
 
     /// <summary>连续维数。</summary>
     public int Dimensions => _dimensions;
-
-    /// <summary>种群大小（每代评估次数）。</summary>
-    public int Lambda => _lambda;
 
     /// <summary>跑若干代；<paramref name="fitness"/> 越大越好，<paramref name="observe"/> 每代收一次账。</summary>
     /// <param name="generations">代数（≥1）。</param>

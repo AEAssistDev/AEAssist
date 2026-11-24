@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Runtime;
+using AEAssist.ACR.BardAI.Runtime;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
@@ -7,13 +7,8 @@ namespace AEAssist4.CombatRoutine.Tests.Planning;
 
 /// <summary>
 /// 「距下一个爆发窗还有多久」这一格的三条口径：投影怎么算、什么时候不可知、它进不进相等判定与便宜键。
-///
-/// <para>
-/// 这条读数是给研究侧用的（`PriorityBucket` 的窗距离档），所以它的**默认值**必须是"在窗里"：
-/// 教师、离线标签、内核测试都不投影时间轴，它们读到的状态要与加这个字段之前逐位一致。
-/// 而一旦投影层报了"知道"，它就必须真的参与状态比较——否则"窗前 2 秒"与"窗前 1 秒"
-/// 会被折成同一个节点，桶也分不出来。
-/// </para>
+/// 默认值必须是「在窗里」：教师、离线标签与内核测试都不投影时间轴，读到的状态要与没有这个字段时逐位一致；
+/// 投影层一旦报「知道」，它就必须参与状态比较，否则「窗前 2 秒」与「窗前 1 秒」会折成同一个节点。
 /// </summary>
 public sealed class PlannerStateBurstDistanceTests
 {

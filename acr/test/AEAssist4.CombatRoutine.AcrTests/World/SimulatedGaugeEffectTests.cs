@@ -165,9 +165,8 @@ public class SimulatedGaugeEffectTests
 
     // ── 隔离：量谱状态归每个世界自己持有 ─────────────────────────────
 
-    // 两个世界各自铺过一次量谱之后必须互不可见。世界的 `_gaugeModel` 在 `SetGauge` 之前是
-    // `CreateDefault()` 造的那一份（归属于自己），`SetGauge` 只能换种类、不能换成共用实例——
-    // 共用实例会让"同一 setup → 同一结果"在并行跑测试时不成立（表现为随机某条量谱用例翻红）。
+    // 两个世界各自铺过量谱之后必须互不可见：`_gaugeModel` 在 `SetGauge` 之前是 `CreateDefault()` 造的那一份，
+    // `SetGauge` 只能换种类、不能换成共用实例——共用会让「同一 setup → 同一结果」在并行跑时不成立。
     [Fact]
     public void TwoWorldsDoNotShareGaugeState()
     {

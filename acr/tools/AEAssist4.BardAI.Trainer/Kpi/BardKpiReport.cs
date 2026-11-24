@@ -2,15 +2,12 @@ namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
 /// 一场 episode 的五原则 KPI 报告：场景元数据 + 指标行 + 逐动作行 + 爆发窗行 + 近似清单 + 未测清单。
-/// 报告只由 <see cref="BardKpiCalculator"/> 产出；容器本身不可变（全部 init），所以同一个输入
-/// 重复算出的报告逐字段相同，JSON 也逐位相同。
+/// 只由 <see cref="BardKpiCalculator"/> 产出，容器全部 init，同一输入重复算出的报告逐字段相同、JSON 逐位相同。
 /// </summary>
 public sealed class BardKpiReport
 {
-    /// <summary>场景名。</summary>
     public string Scenario { get; init; } = string.Empty;
 
-    /// <summary>时间轴摘要。</summary>
     public string Schedule { get; init; } = string.Empty;
 
     /// <summary>推演时长（毫秒）。</summary>
@@ -40,11 +37,7 @@ public sealed class BardKpiReport
     /// <summary>公式版本；每个数字都能追到对应版本的公式。</summary>
     public string FormulaVersion { get; init; } = BardKpiCalculator.FormulaVersion;
 
-    /// <summary>
-    /// 公式面哈希：<c>sha256(FormulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)</c>（按报告顺序）的小写十六进制。
-    /// 参考侧把某条指标掩码成 untested 不会改变这三个字段，所以两侧哈希相等是一次真实比对：
-    /// 它证明两份报告用的是同一批指标、同一方向、同一单位。
-    /// </summary>
+    /// <summary>公式面哈希：<c>sha256(FormulaVersion + 每个指标的 "\n" + id + "|" + direction + "|" + unit)</c>（按报告顺序）的小写十六进制。参考侧把某条指标掩码成 untested 不改这三个字段，所以两侧相等是一次真实比对。</summary>
     public string FormulaHash { get; init; } = string.Empty;
 
     /// <summary>指标行（按契约顺序；未测 / 不适用也在里面，Value 为 null）。</summary>
@@ -74,11 +67,7 @@ public sealed class BardKpiReport
         return null;
     }
 
-    /// <summary>
-    /// 校验每条指标的值 / 状态不变式：<c>Value</c> 非 null 当且仅当 <c>Status == measured</c>。
-    /// 计算器在组装完报告后调用它，JSON 落盘前再调用一次——这样"未测却带着 0"或"measured 却是 null"
-    /// 的组装 bug 不会静默出现在读数里。
-    /// </summary>
+    /// <summary>校验每条指标的值 / 状态不变式：<c>Value</c> 非 null 当且仅当 <c>Status == measured</c>；JSON 落盘前调用，"未测却带着 0"不会静默出现在读数里。</summary>
     internal void Validate()
     {
         if (string.IsNullOrEmpty(FormulaHash))

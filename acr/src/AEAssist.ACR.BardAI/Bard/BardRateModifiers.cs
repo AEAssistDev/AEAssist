@@ -1,13 +1,9 @@
 using AEAssist4.CombatRoutine.Ai.Planning;
-using AEAssist4.JobPack.Bard;
 
 namespace AEAssist.ACR.BardAI.Bard;
 
-/// <summary>
-/// 诗人内核对发动率增益的定价：把"这一刻直伤按多少倍期望结算"集中到一处。
-/// 发动率表与世界侧 <c>SimulatedActionSpecs.BardRateModifiers</c> 同源；直伤定价用绝对系数，
-/// DoT 快照在施加时锁定发动率、不走这里。
-/// </summary>
+/// <summary>诗人内核对发动率增益的定价：把「这一刻直伤按多少倍期望结算」集中到一处。</summary>
+/// <para>发动率表与世界侧 <c>SimulatedActionSpecs.BardRateModifiers</c> 同源；直伤定价用绝对系数，DoT 快照在施加时锁定发动率、不走这里。</para>
 public static class BardRateModifiers
 {
     /// <summary>战斗之声：直击发动率 +20%（20 秒，团辅）。</summary>

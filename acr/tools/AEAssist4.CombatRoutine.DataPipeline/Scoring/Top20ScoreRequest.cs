@@ -16,8 +16,8 @@ public sealed record Top20ScoreRequest(
     Top20ScoreKpiDeclarations? KpiDeclarations = null);
 
 /// <summary>
-/// 模型误差证书：声明误差口径、适用域与两个相对误差上界。没有它就不许发布 damage 认证，
-/// 只能发 in-model 读数——报告里 `model-error-certificate` 门是 `UNTESTED`。
+/// 模型误差证书：误差口径、适用域与两个相对误差上界。没有它就不许发布 damage 认证，只能发 in-model 读数
+/// （`model-error-certificate` 门是 `UNTESTED`）。
 /// </summary>
 public sealed record Top20ModelErrorCertificate(
     string Domain,
@@ -29,9 +29,8 @@ public sealed record Top20ModelErrorCertificate(
 public static class Top20ScoreJson
 {
     /// <summary>
-    /// 序列化设置（与其它 Data 报告一致）。允许命名浮点字面量：样本被全部排除时区间是
-    /// <see cref="double.NaN"/>，写成 JSON 字符串 <c>"NaN"</c>——不是数字，读的人一眼看出"没算出来"，
-    /// 也不会被当成 0 参与后续计算。
+    /// 序列化设置（与其它 Data 报告一致）。允许命名浮点字面量：区间是 <see cref="double.NaN"/> 时写成
+    /// JSON 字符串 <c>"NaN"</c>，一眼看出"没算出来"，也不会被当成 0 参与后续计算。
     /// </summary>
     public static readonly JsonSerializerOptions Options = new()
     {

@@ -6,9 +6,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Fidelity;
 
-// critic hard set 的挑选、落盘与判决纪律。
-//
-// 钉四件事：只挑超噪声且真正命中身份的偏离；同一份报告挑出的集合与顺序稳定；
+// critic hard set 的挑选、落盘与判决纪律：只挑超噪声且真正命中身份的偏离，同一份报告挑出的集合与顺序稳定；
 // 快照往返不改字段；G4 逐点硬门，任何一点掉威力都拒。
 public sealed class HardSetTests
 {

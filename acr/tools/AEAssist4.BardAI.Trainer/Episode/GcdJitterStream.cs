@@ -1,9 +1,8 @@
 namespace AEAssist4.BardAI.Trainer;
 
 /// <summary>
-/// GCD 抖动的确定性流：每一格在基准复唱上再加 0..maxJitterMs。
-/// 种子只由场景名与抖动幅度派生（ordinal FNV-1a + SplitMix64），同一 (场景, 幅度) 在任何机器、
-/// 任何运行上逐位相同；不用墙钟、不用 `System.Random`。
+/// GCD 抖动的确定性流：每格在基准复唱上再加 0..maxJitterMs。
+/// 种子只由 (场景名, 幅度) 经 ordinal FNV-1a + SplitMix64 派生，跨机器逐位相同；不读墙钟、不用 `System.Random`。
 /// </summary>
 internal sealed class GcdJitterStream
 {

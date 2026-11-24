@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -13,7 +13,7 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 训练扰动：只在训练侧生效的世界扰动。这里钉四件事：
+// 训练扰动：只在训练侧生效的世界扰动。钉四件事：
 //   1. (seed, 场景) → 五项偏移是纯函数、逐位可复现，且落在声明的幅度里；
 //   2. 同一 (seed, 场景) 的 episode 两次逐位相同；换 seed 至少有一项读数不同；
 //   3. 四个可接线的偏移各自落在正确的接缝上（GCD / DoT 相位 / 队友窗 / 目标寿命）；
@@ -223,4 +223,3 @@ public class TrainingPerturbationTests
         hash *= 1_099_511_628_211UL;
     }
 }
-

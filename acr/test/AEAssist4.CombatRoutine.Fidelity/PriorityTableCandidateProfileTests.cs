@@ -1,4 +1,4 @@
-﻿using AEAssist.ACR.BardAI.Decision;
+using AEAssist.ACR.BardAI.Decision;
 using AEAssist4.BardAI.Trainer;
 using AEAssist4.BardAI.Trainer.Analysis;
 using AEAssist4.BardAI.Trainer.Scenario;
@@ -7,13 +7,9 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Fidelity;
 
 /// <summary>
-/// 「按侧约束档」的贯通门禁：候选侧（表策略）必须真的在候选档下重放，基线侧（生产贪心）必须仍是生产档。
-///
-/// <para>
-/// 这里跑一次最小重放：`PriorityTableEvaluator` 的 `inspect` 钩子拿到的是宿主**实际生效**的
-/// <see cref="RoutineHost.ConstraintProfile"/>，不是命令行的回显——两边一旦接错，差值就会混进
-/// "基线也被放宽了"，而读数上看不出来。合成序列只有两发 GCD，目的是让重放足够短。
-/// </para>
+/// 「按侧约束档」的贯通门禁：候选侧（表策略）在候选档下重放，基线侧（生产贪心）仍是生产档。
+/// 钩子拿到的是宿主实际生效的 <see cref="RoutineHost.ConstraintProfile"/>，不是命令行回显；
+/// 合成序列只有两发 GCD，让重放足够短。
 /// </summary>
 public sealed class PriorityTableCandidateProfileTests
 {
@@ -39,13 +35,13 @@ public sealed class PriorityTableCandidateProfileTests
             LandscapeSource.Resolve("reference", "free"));
 
         // 表为 null = 基线侧：生产贪心，档位必须与加这个开关之前相同。
-        var baseline = evaluator.Replay(replica, table: null);
+        var baseline = evaluator.Replay(replica, table: null, decisions: null, out _);
         Assert.Null(baseline.Error);
         Assert.Single(observed);
         Assert.Equal(BardConstraintProfile.Default, observed[0]);
 
         // 给一张空表 = 候选侧：空表逐条退回贪心，但宿主档位已经换成宽域。
-        var candidate = evaluator.Replay(replica, new PriorityTable());
+        var candidate = evaluator.Replay(replica, new PriorityTable(), decisions: null, out _);
         Assert.Null(candidate.Error);
         Assert.Equal(2, observed.Count);
         Assert.Equal(candidateProfile, observed[1]);
@@ -71,8 +67,7 @@ public sealed class PriorityTableCandidateProfileTests
             candidateProfile,
             inspect: host => observed.Add(host.ConstraintProfile));
 
-        // 验收路径（20 副本那条）走 EvaluateSet：两侧档位在这里接错，CI 会当场红，
-        // 而不是等到一份"看似合理"的报告才发现基线也被放宽了。
+        // 验收路径（20 副本那条）走 EvaluateSet：两侧档位在这里接错，CI 当场红。
         var eval = evaluator.EvaluateSet("reference", 1, "free", new PriorityTable(), threads: 1);
 
         Assert.Equal(2, observed.Count);

@@ -7,21 +7,10 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
 /// <summary>
-/// 配对验证：同一场景、同一运气脚本、同一扰动设置下跑两臂（无基因 / 有基因），
-/// 用 `EpisodeSuite.Aggregate` 的同一份加权口径比较。
-///
-/// <para>
-/// 无基因臂每场只跑一次，被所有候选取用：它不依赖候选，而整条 episode 链是确定性的
-/// （同一条命令跑两次逐位相同），所以"共用基线"与"每个候选各跑一次基线"读数一致。
-/// </para>
-/// <para>
-/// 有基因臂的注入面只有两处，都在 `BardPolicyOptions` 上：`Schedule`（排班面三档基因）与
-/// `Policy`（`weave-order` 的包装器）。生产策略对象一个字节不动。
-/// </para>
-/// <para>
-/// 另有一条**对照臂**（<see cref="RunControl"/>）：装上包装器但参数为空。它证明"包装器本身不改读数"，
-/// 否则后面任何一个 weave-order 候选的读数都无法归因给基因。
-/// </para>
+/// 配对验证：同一场景 / 运气脚本 / 扰动设置下跑两臂（无基因 / 有基因），按 `EpisodeSuite.Aggregate` 的加权口径比较。
+/// 无基因臂每场只跑一次并共用（episode 链确定性，同命令两次逐位相同）。有基因臂的注入面只有
+/// `BardPolicyOptions.Schedule` 与 `Policy` 两处；另有空参数包装器的对照臂（<see cref="RunControl"/>），
+/// 证明包装器本身不改读数。
 /// </summary>
 internal sealed class GenePairing
 {
@@ -113,7 +102,7 @@ internal sealed class GenePairing
             detail);
     }
 
-    // 两臂读数 + 判定。判定只有两条同时成立才算接受：加权聚合 ≥ 0 且最差场次 ≥ 0。
+    // 两臂读数 + 判定：加权聚合 ≥ 0 且最差场次 ≥ 0 才接受；全部场次逐位相同的记 inert，不参与接受计数。
     private GenePairResult Judge(
         IReadOnlyList<EpisodeScenario> scenes,
         IReadOnlyList<EpisodeResult> baselines,
@@ -129,9 +118,6 @@ internal sealed class GenePairing
         var geneAggregate = EpisodeSuite.Aggregate(scenes, geneResults);
         var worst = Worst(readings);
 
-        // 每场读数（objective 与全部观测读数）逐位相同 = 基因在这些场次里没产生任何差异：
-        // 既不能算"接受"（它没证明任何东西），也不能算"否决"（它没被证伪）。这类必须单列，
-        // 否则"接受"计数会被无效基因灌水。
         var inert = true;
         foreach (var reading in readings)
         {
@@ -240,8 +226,7 @@ internal sealed class GenePairing
         return worst;
     }
 
-    // 三集：木桩（free）/ 受限三场（关爆发、关 DoT、禁用）/ 窗口场（lindwurm）。
-    // ledger 自己那条轴的场景不进这三集（它是整场，既不是木桩也不是受限三场之一），单列一行。
+    // 三集：木桩 / 受限三场 / 窗口场；ledger 自己那条轴的场景单列，不进三集。
     private IReadOnlyList<GeneSceneClassDelta> Classes(IReadOnlyList<GeneSceneReading> readings)
     {
         var classes = new List<GeneSceneClassDelta>(3);

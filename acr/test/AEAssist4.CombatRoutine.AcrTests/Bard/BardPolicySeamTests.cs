@@ -11,22 +11,15 @@ namespace AEAssist4.CombatRoutine.Tests.Bard;
 
 /// <summary>
 /// 策略接缝的验收网：换一个 <see cref="IPolicyProvider"/> 实现，候选域与约束集不动，只有选中项变。
-///
-/// <para>
-/// 这条测试钉的是"选择规则不在架构里"这个结构事实：两组 resolver 用同一帧、同一份约束集、同一次
-/// <c>GreedyCandidates.Collect</c>，唯一差别是注入的策略实例。如果哪天有人把裁决顺序写回解析器，
-/// 两组读数就会一起变，这里立刻红。
-/// </para>
+/// 钉的是"选择规则不在架构里"这个结构事实：两组 resolver 用同一帧、同一份约束集、同一次
+/// <c>GreedyCandidates.Collect</c>，唯一差别是注入的策略实例；裁决顺序若写回解析器，两组读数会一起变。
 /// </summary>
 public sealed class BardPolicySeamTests
 {
     /// <summary>
-    /// 同一帧下：两个策略看到**同一个**候选域，却交出不同的动作。
-    ///
-    /// <para>
+    /// 同一帧下两个策略看到同一个候选域，却交出不同的动作。
     /// 前半句证明候选生成不认识策略（`LastCandidateCount` 相等）；后半句证明策略真的在裁决
     /// （默认贪心取最大 Gain，反向策略取最小 Gain，两者在域里都非空时必须不同）。
-    /// </para>
     /// </summary>
     [Fact]
     public void SwappingThePolicyChangesTheChoiceAndLeavesTheCandidateDomainAlone()

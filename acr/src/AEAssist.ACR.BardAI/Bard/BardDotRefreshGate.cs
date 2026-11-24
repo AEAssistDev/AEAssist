@@ -1,44 +1,21 @@
 using AEAssist4.CombatRoutine.Ai.Planning;
-using AEAssist4.JobPack.Bard;
 
 namespace AEAssist.ACR.BardAI.Bard;
 
-/// <summary>
-/// 续期这件事**共用的两样东西**：安全线常量与"这条 DoT 还剩多少"的读法。
-///
-/// <para>
-/// <b>收益判据不在这里。</b>一次续期值不值，唯一的口径是
-/// <see cref="AEAssist.ACR.BardAI.Decision.BardExpectedGain"/> 里的 <c>RefreshSlotGain</c>——把手里那条 DoT 剩余的跳从旧快照倍率
-/// 换成这一发会锁进去的新倍率，差价够不够付这一发 GCD。
-/// 本类型只回答"还剩多少"，不回答"该不该续"：两套并行判据会在同一次续期上给出
-/// 不同答案，而这类分歧最难发现——两边都不抛异常，只是选招不一样。
-/// 所以全仓的续期判据只有 <c>RefreshSlotGain</c> 一处。
-/// </para>
-/// <para>
-/// <b>留下的只有 uptime 地板</b>：剩余不足一个 GCD 时必须刷。这条不进收益比较——
-/// 掉了要两个 GCD 才能重铺（烈毒咬箭 + 狂风蚀箭各一次），比提前一格贵得多。它由
-/// <see cref="BardSafetyPolicy.TryGetForcedRefresh"/> 的安全线执行，不经过候选打分。
-/// </para>
-/// </summary>
+/// <summary>续期这件事共用的两样东西：安全线常量与「这条 DoT 还剩多少」的读法。</summary>
+/// <para>收益判据不在这里：一次续期值不值，唯一口径是 <c>BardExpectedGain.RefreshSlotGain</c>——把手里那条 DoT 剩余的跳从旧快照倍率换成这一发会锁进去的新倍率，
+/// 差价够不够付这一发 GCD。本类型只回答「还剩多少」，不回答「该不该续」：两套并行判据会在同一次续期上给出不同答案，而这类分歧两边都不抛异常。</para>
+/// <para>留下的只有 uptime 地板：剩余不足一个 GCD 时必须刷，由 <see cref="BardSafetyPolicy.TryGetForcedRefresh"/> 的安全线执行、不经过候选打分。</para>
 public static class BardDotRefreshGate
 {
-    /// <summary>
-    /// 剩余不足一个 GCD 时必须刷：再等这一发就掉了，而掉完要**两个** GCD 才能重铺
-    /// （烈毒咬箭 + 狂风蚀箭各一次），比提前一格贵得多。这条是安全线，不是收益判据。
-    /// </summary>
+    /// <summary>剩余不足一个 GCD 时必须刷：再等这一发就掉了，而掉完要两个 GCD 才能重铺（烈毒咬箭 + 狂风蚀箭各一次）。这条是安全线，不是收益判据。</summary>
     public const long RefreshDeadlineMs = 3_000;
 
     /// <summary>事实表里挂在目标身上的状态用这个 <c>Side</c> 标记（自身状态是 <c>self</c>）。</summary>
     private const string StatusSideTarget = "target";
 
-    /// <summary>
-    /// 这一发要挂的**那一条**目标侧 DoT 在目标身上还剩多少毫秒。
-    ///
-    /// <para>
-    /// 没挂着 / 已经掉了返回 0（调用方按"到期"处理，即"这一发是在补缺口"），
-    /// 目标不在帧里返回 -1（调用方当作"读不到"，不要据此剪掉候选）。
-    /// </para>
-    /// </summary>
+    /// <summary>这一发要挂的那一条目标侧 DoT 在目标身上还剩多少毫秒。</summary>
+    /// <para>没挂着 / 已经掉了返回 0（调用方按「到期」处理，即「这一发是在补缺口」）；目标不在帧里返回 -1（调用方当作「读不到」，不要据此剪掉候选）。</para>
     public static long DotRemaining(in PlannerState state, BardActionSpec spec, PlanTargetId target)
     {
         var enemyIndex = state.IndexOfEnemy(target);

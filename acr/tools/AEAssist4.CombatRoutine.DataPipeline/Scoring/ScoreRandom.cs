@@ -1,9 +1,8 @@
 namespace AEAssist4.CombatRoutine.DataPipeline.Scoring;
 
 /// <summary>
-/// 计分用的确定性伪随机流：SplitMix64，一个 64 位状态、纯整数运算、与 BCL 实现无关。
-/// 认证区间必须两跑逐位相同，因此不用 <see cref="Random"/>；算法一旦发布就不能改
-/// （改了所有历史区间都不可复现），改算法要走 <c>brd-top20-score-v1</c> 的版本升级。
+/// 计分用的确定性伪随机流：SplitMix64，纯整数运算、与 BCL 实现无关。认证区间必须两跑逐位相同，所以不用 <see cref="Random"/>。
+/// 算法一旦发布不能改（改了历史区间不可复现），要改走 <c>brd-top20-score-v1</c> 的版本升级。
 /// </summary>
 public sealed class ScoreRandom
 {

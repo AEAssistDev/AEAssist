@@ -4,17 +4,10 @@ using System.Text.Json.Serialization;
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
-/// 搜索空间的一份声明：哪些旋钮参与搜索、每个旋钮允许取哪些值、最多扫几轮。
+/// 搜索空间的一份声明：哪些旋钮参与搜索、每个旋钮允许取哪些值、最多扫几轮。它是数据，不是代码。
 ///
-/// <para>
-/// 它是**数据**，不是代码：换一份 JSON 就换一次探索，而探索的每一次试跑都进日志，
-/// 所以"这次涨的 0.2% 是不是在第 37 次尝试里挑出来的"永远查得到。
-/// </para>
-/// <para>
 /// 三条硬校验：schema 必须对上、旋钮名必须是闭集里的（不认识就报错，不许跳过）、
-/// 每个值必须在该旋钮的形状范围内。校验放在加载时，因为一次搜索要跑几十次评估，
-/// 让一个拼错的名字跑到几十次评估之后才炸，等于白烧十分钟。
-/// </para>
+/// 每个值必须在该旋钮的形状范围内。校验放在加载时，不放到几十次评估之后。
 /// </summary>
 internal sealed record SearchSpace(string Schema, int MaxRounds, IReadOnlyList<SearchKnobRange> Knobs)
 {
@@ -101,10 +94,8 @@ internal sealed record SearchSpace(string Schema, int MaxRounds, IReadOnlyList<S
             ranges.Add(new SearchKnobRange(knob, values));
         }
 
-        return new SearchSpace(file.Schema, file.MaxRounds, ranges);    }
-
-    /// <summary>本空间的评估预算下界：至少要把每个旋钮的每个值和当前值比一遍。</summary>
-    public int MinimumTrials => Knobs.Sum(range => range.Values.Count - 1);
+        return new SearchSpace(file.Schema, file.MaxRounds, ranges);
+    }
 
     /// <summary>一行描述，打在搜索开头，让日志自带"这次允许了什么"。</summary>
     public string Describe() => string.Join(

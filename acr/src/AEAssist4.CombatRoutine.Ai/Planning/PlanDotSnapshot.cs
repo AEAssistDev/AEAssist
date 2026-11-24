@@ -7,29 +7,20 @@ namespace AEAssist4.CombatRoutine.Ai.Planning;
 /// 发动率与倍率。全部用千分比整数存。
 ///
 /// <para>
-/// 存在的理由只有一条：DoT 的每跳伤害按**挂上去那一刻**的面板结算，面板之后怎么变都不影响已经挂着的 DoT。
-/// 所以"倍率是多少"与"它是什么时候定的"必须一起进状态：只存倍率会让"10 秒前锁的 1.25"与
-/// "刚锁的 1.25"变成同一个状态；只存时刻则算不出伤害。世界侧同一件事由
-/// <c>StatusRuntime</c>（`test/AEAssist4.Simulation`）承担，两份快照都在施加时拍下：
-/// 增伤倍率与暴击/直击的发动率。
+/// DoT 的每跳伤害按**挂上去那一刻**的面板结算，面板之后怎么变都不影响已经挂着的 DoT，所以
+/// "倍率是多少"与"它是什么时候定的"必须一起进状态：只存倍率会让"10 秒前锁的 1.25"与"刚锁的 1.25"
+/// 变成同一个状态，只存时刻则算不出伤害。世界侧同一件事由 <c>StatusRuntime</c> 承担。
+/// 锁的是面板，不是每跳威力本身（威力与跳伤间隔由状态机制事实给出，不随面板变化）。
 /// </para>
 /// <para>
-/// <b>这里锁的是面板，不是每跳威力本身。</b>威力与跳伤间隔由状态自身的机制事实给出，不随面板变化，
-/// 所以它们不在快照里——合同"状态"一节列的快照内容也正是"施加那一刻锁定的倍率与发动率"。
-/// </para>
-/// <para>
-/// <b>未知不是满值。</b>从未锁定、或锁定但某个数读不到时，对应的千分比是
-/// <see cref="UnknownMilli"/>，而不是 1.0（1000）、也不是 0。"没锁"与"锁到 1.0"必须是两个不同的状态：
-/// 前者是"我不知道它按多少结算"，后者是"我知道它按原样结算"。
-/// </para>
-/// <para>
-/// <b>锁定之后不可改。</b>数值不对调用方开放写入口：唯一的写路径是 <see cref="Lock"/>（必须给出锁定时刻与
-/// 来源/置信度）与 <see cref="Unlock"/>（回到从未锁定）。这样"施加后过一个 GCD 又按当下的面板重读一遍"
-/// 在数据模型里就没有位置可放。
+/// <b>未知不是满值。</b>从未锁定、或锁定但某个数读不到时用 <see cref="UnknownMilli"/>，而不是
+/// 1000（1.0）或 0："没锁"是"我不知道它按多少结算"，"锁到 1.0"是"我知道它按原样结算"。
+/// 锁定之后不可改：唯一写路径是 <see cref="Lock"/>（必须给出锁定时刻与来源/置信度）与
+/// <see cref="Unlock"/>，于是"施加后过一个 GCD 又按当下面板重读一遍"在数据模型里没有位置可放。
 /// </para>
 /// <para>
 /// 用千分比整数而不是 <c>float</c>：状态要能被复制、比较、折进缓存键，浮点的表示差异会让
-/// "同一个状态"变成两个节点（与 <see cref="PlanTarget"/> 不用浮点存位置是同一条理由）。
+/// "同一个状态"变成两个节点（与 <see cref="PlanTarget"/> 不用浮点存位置同一条理由）。
 /// </para>
 /// </summary>
 public struct PlanDotSnapshot
@@ -57,7 +48,7 @@ public struct PlanDotSnapshot
     // 是否已经锁定过。零值（从未写过）是"未锁定"——0 毫秒是真实时刻，所以不能用时刻本身当这个判断。
     private bool _isLocked;
 
-    /// <summary>从未锁定过的快照（也**就是** <c>default</c> 值）：每个数都是未知。</summary>
+    /// <summary>从未锁定过的快照（也就是 <c>default</c> 值）：每个数都是未知。</summary>
     public static PlanDotSnapshot Unlocked => default;
 
     /// <summary>是否已经锁定过。未锁定时所有读数都是 <see cref="UnknownMilli"/>。</summary>
@@ -88,13 +79,12 @@ public struct PlanDotSnapshot
     public readonly PlanFactStamp Stamp => _isLocked ? _stamp : PlanFactStamp.Unknown;
 
     /// <summary>
-    /// 在某个时刻锁定快照。**这是唯一的写入口**：锁定时刻与来源/置信度都必须给出，
-    /// 于是"什么时候定的、凭什么可信"不会缺一半。
+    /// 在某个时刻锁定快照。**这是唯一的写入口**：锁定时刻与来源/置信度都必须给出，于是
+    /// "什么时候定的、凭什么可信"不会缺一半。
     ///
     /// <para>
     /// 单个数值允许是 <see cref="UnknownMilli"/>（施加看得到、面板读不到是很常见的半知情形），
-    /// 但不允许 0 倍率这类"填了默认值看起来像读数"的值：传 0 会立刻抛，
-    /// 而不是安静地把每跳伤害算成 0。
+    /// 但不允许 0 倍率这类"填了默认值看起来像读数"的值：传 0 会立刻抛，而不是安静地把每跳伤害算成 0。
     /// </para>
     /// </summary>
     public void Lock(
@@ -129,9 +119,7 @@ public struct PlanDotSnapshot
         _isLocked = true;
     }
 
-    /// <summary>
-    /// 清空成"从未锁定"。到期或目标重生时用它：残留的倍率绝不能被当成"刚锁定过"。
-    /// </summary>
+    /// <summary>清空成"从未锁定"。到期或目标重生时用它：残留的倍率绝不能被当成"刚锁定过"。</summary>
     public void Unlock() => this = default;
 
     /// <summary>
@@ -150,8 +138,7 @@ public struct PlanDotSnapshot
 
     /// <summary>
     /// 折进一个便宜的整数（供 <see cref="PlannerState.ComputeCheapKey"/> 用）。
-    /// **方向与 <see cref="ValueEquals"/> 一致**：两份快照相等 ⇒ 这个数相等。
-    /// 反向不要求（可以撞，撞了退化成一次逐字段复检）。
+    /// **方向与 <see cref="ValueEquals"/> 一致**：两份快照相等 ⇒ 这个数相等；反向不要求（撞了退化成逐字段复检）。
     /// </summary>
     public readonly long ComputeCheapKey()
     {

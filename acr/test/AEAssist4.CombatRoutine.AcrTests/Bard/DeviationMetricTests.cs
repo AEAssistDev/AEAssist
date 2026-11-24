@@ -7,17 +7,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// `analyze deviation` 的前缀威力与 `eval scenario --window` 的 <c>PolicyWindowPotency</c>
-/// 必须是同一把尺子（schema `m4-deviation-v3` 的验收）。
-///
-/// <list type="number">
-/// <item>两个工具的调用形态在同一场、同一副本上给出逐位相同的数——偏离测量的前缀就是
-/// 场景报告里印出来的那个字段，不是另一套求和。</item>
-/// <item>那个数就是 <c>DamageLog</c> 里 <c>AtMs &lt; prefixMs</c> 的威力之和：把事件自己加一遍必须逐位相等。
-/// 这条钉的是口径本身（只许量法变），不是某个字段的形状。</item>
-/// <item>`--prefix-ms=0` 仍表示整场：不传窗口，读整场威力（旧实现的退化分支，语义不许悄悄变）。</item>
-/// </list>
-///
+/// `analyze deviation` 的前缀威力与 `eval scenario --window` 的 <c>PolicyWindowPotency</c> 是同一把尺子：
+/// 同一场逐位相同，且等于 <c>DamageLog</c> 里 <c>AtMs &lt; prefixMs</c> 的威力之和；`--prefix-ms=0` 仍表示整场。
 /// 跑在 <see cref="SyntheticBardParse"/> 上：`artifacts/fflogs` 是 gitignore 的，拿真数据当夹具必红。
 /// </summary>
 public class DeviationMetricTests

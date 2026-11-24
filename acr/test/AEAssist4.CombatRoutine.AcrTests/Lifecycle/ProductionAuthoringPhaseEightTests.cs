@@ -1,4 +1,4 @@
-﻿using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
@@ -6,7 +6,7 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// ProductionAuthoringPhaseEight相关测试。
+
 public sealed class ProductionAuthoringPhaseEightTests
 {
     [Fact]
@@ -92,9 +92,9 @@ public sealed class ProductionAuthoringPhaseEightTests
     [Fact]
     public async Task OutOfCombatHotkeysOnlyFireWhenDeclaredNotCombatOnly()
     {
-        // CombatOnly 默认 true（现状语义），声明 false 的热键在战斗外也能按——调试/打日志的测试热键
-        // 不该非得进战斗才能验证。但"战斗外能提交动作"是绝不能开的门，所以那类热键在 freeze 期
-        // 就被限制成只能绑 Command/Mutation（见 Rotation.Freeze 的交叉校验）。
+        // CombatOnly 默认 true（现状语义），声明 false 的热键在战斗外也能按——调试/打日志的测试热键不该非得
+        // 进战斗才能验证。但「战斗外能提交动作」是绝不能开的门，所以那类热键在 freeze 期就被限制成只能绑
+        // Command/Mutation（见 Rotation.Freeze 的交叉校验）。
         using var directory = new TemporaryDirectory();
         var definition = new RotationUi([], [], [
             new("combat", "combat", new(65), new(BindingKind.Command, "cmd")),
