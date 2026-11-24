@@ -18,6 +18,7 @@
 - 一个类一个文件；每个顶层类型至少一行中文注释。
 - 内核不得依赖职业包或 Core；职业专属内容留在 `src/AEAssist.ACR.BardAI/Bard/`。
 - 改动本工程只影响 ACR 半边；跨层行为契约见 `docs/contracts/planner-v1.md`。
+- `Planning/PlanDeadlineSearch.cs` 是预算型搜索的参考实现：**生产链路不调用**，只由 AcrTests 的开局期望/账本用例驱动。改它只影响那些测试基线，不影响线上决策；要接进内核得先论证预算语义与确定性。
 
 ## 验证
 
