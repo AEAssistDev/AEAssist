@@ -74,7 +74,10 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
         _shutdown.Cancel();
         try
         {
-            _worker?.GetAwaiter().GetResult();
+            // 卸载路径：在线资源的 HTTP 请求最长可能挂几十秒，这里最多等 2 秒就放手，
+            // 让取消中的请求在后台自行收尾——不能在框架线程上无限期等。
+            if (_worker is { } worker && !worker.Wait(TimeSpan.FromSeconds(2)))
+                CoreLogger.Warning("Online data worker did not stop within 2 s; abandoning it");
         }
         catch (Exception exception)
         {

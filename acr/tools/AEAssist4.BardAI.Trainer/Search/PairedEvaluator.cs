@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 
 using AEAssist.ACR.BardAI.Decision;
@@ -146,6 +147,20 @@ internal static class PairedEvaluator
         return Run(set, taken, landscape, baseline, candidate, profile, candidateProfile, threads, windowMs, stepMs, axisFile);
     }
 
+    // champion 侧在扫一个旋钮的整段取值时逐点重放同一份基线；按「集合 + 名额 + 装配指纹 +
+    // 剖面 + 窗口/步长 + 轴文件」缓存，省掉一半重放。缓存只存纯函数结果，命中与否不影响读数。
+    private static readonly ConcurrentDictionary<BaselineKey, PairedScenarioCommand.ReplicaRun> BaselineCache = new();
+
+    private readonly record struct BaselineKey(
+        string Set,
+        int Rank,
+        string AssemblyHash,
+        BardConstraintProfile Profile,
+        long? WindowMs,
+        int? StepMs,
+        string? AxisFile,
+        string ScaleName);
+
     /// <summary>配对重放的主体：逐副本两侧各跑一遍，收成 <see cref="SearchEval"/>。</summary>
     private static SearchEval Run(
         string set,
@@ -171,7 +186,12 @@ internal static class PairedEvaluator
                 ? freeScale
                 : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash, source.ResponsePlan);
 
-            var left = PairedScenarioCommand.RunOne(parse, set, scale, baseline, profile, windowMs, stepMs);
+            var key = new BaselineKey(set, parse.Rank, baseline.Hash, profile, windowMs, stepMs, axisFile, scale.Name);
+            if (BaselineCache.Count > 8192)
+                BaselineCache.Clear();
+            var left = BaselineCache.GetOrAdd(
+                key,
+                _ => PairedScenarioCommand.RunOne(parse, set, scale, baseline, profile, windowMs, stepMs));
             var right = PairedScenarioCommand.RunOne(parse, set, scale, candidate, candidateProfile ?? profile, windowMs, stepMs);
 
             if (left.Reading.Error is not null || right.Reading.Error is not null)
