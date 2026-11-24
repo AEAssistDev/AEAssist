@@ -6,10 +6,13 @@ using AEAssist4.Framework.Log;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.CombatRoutine;
 
 // ACR 包的可回收 ALC：共享 Contracts 与宿主程序集，包内依赖优先。
 // 入口与私有托管依赖都通过流加载，允许包运行时重新构建。
+[SuppressMessage("AEAssist4", "AEAS0011",
+    Justification = "Assembly resolution can overlap the unload drain; the gate keeps the loaded set consistent.")]
 public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
 {
     private static readonly string ContractName = typeof(IRoutinePackage).Assembly.GetName().Name!;

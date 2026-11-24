@@ -11,7 +11,7 @@
 | `src/AEAssist4` | 全部宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`；组合根 `Framework/Di/ServiceRegistrar`。 |
 | `src/AEAssist4.Loader` | 实际的 Dalamud 插件，不引用 Core：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `CoreEntry.Initialize`；`OnResolving` 优先复用已加载的 Dalamud/Lumina/ImGui。 |
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` 裸调用替换）、`Layout/`、`Controls/`、`Safety/`。不引用 Core。 |
-| `src/AEAssist4.Analyzers` | 9 条诊断（`AEAS0001`–`AEAS0009`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
+| `src/AEAssist4.Analyzers` | 11 条诊断（`AEAS0001`–`AEAS0011`，含单线程约束 `AEAS0010`/`AEAS0011`）+ 3 个 `IIncrementalGenerator`，产出 DI 注册与每帧注册。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：entry、rotation identity、作者 UI、宿主纯值结果、时间轴的数据面与查询面（`Timeline/`）；不引用 Core。包与宿主用同一份类型身份，兼容性由共享源码与编译期保证。 |
 | `src/AEAssist4.JobPack.Contracts` | 职业包 ABI：`IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource`、世界数据模型、`JobProbeLines`、`JobPackRegistry`。不引用 Core 与 Simulation。 |
 | `test/AEAssist4.Simulation` | 模拟战斗世界：唯一持有可变战斗状态；虚拟时钟推进时间，帧按 `ICombatFrameSnapshotSource` 回填，动作机制按 `IMemApiAction` 回答。 |
@@ -60,6 +60,7 @@ dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --i
 13. **跨半边界**：`src/`、`test/`、`tools/` 下的宿主工程不引用 `acr/` 的任何工程；ACR 工程用 `ProjectReference` 引用宿主工程、不引用宿主源码。边界靠工程引用本身成立，不写扫描 `csproj`/`using` 的测试；ACR 侧加载行为由 `JobFactsBoundaryTests` 这类真跑一遍的用例覆盖。
 14. **职业内容归包**：动作表、量谱模型与钳位上界、职业事实、`WORLD` 行的职业段、时间轴 `jobGauge` 的字段读法都属于职业包（`acr/src/AEAssist4.JobPack.Bard/`、`acr/src/AEAssist4.JobPack.Machinist/`）。宿主与 `test/AEAssist4.Simulation` 不许出现具体职业的数值或分支，只许经 `JobPackRegistry` 查表（宿主侧只留 19 个非包职业的兜底）。加职业的步骤见 `docs/simulation-add-a-job.md`，ABI 见 `docs/contracts/job-pack-v1.md`。
 15. **测试**：只留业务行为测试——给产品喂输入、断言它吐出的决策/动作/状态/数值/错误。扫源码与文档、反射数成员、读常量断言常量、夹具与生成器自检、覆盖率式断言都不要写；边界与契约靠编译期。判定口径见 `docs/conventions/testing.md`。
+16. **单线程只约束生产侧**：宿主与生产级 ACR 不得引入线程或阻塞等待（`AEAS0010`/`AEAS0011` 是 Error），后台 IO 只存在于少数接缝类型上并以 `[SuppressMessage]` 显式豁免；离线工具（`acr/tools`、`acr/test`）不受此限，应尽量用满核，确定性靠「按索引回写、主线程合并」。
 
 ## 文档与代码地图
 

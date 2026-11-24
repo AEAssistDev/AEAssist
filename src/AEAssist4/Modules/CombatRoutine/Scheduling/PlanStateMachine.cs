@@ -1,5 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 
+using System.Collections.ObjectModel;
+
 namespace AEAssist4.CombatRoutine;
 
 // 激活中的 plan 状态机：步骤推进、attempt 绑定观察、重试/跳过/中止策略与状态变化历史。
@@ -16,6 +18,9 @@ internal sealed class ActivePlan
     private const long CountdownCancelledAboveMs = 1_000;
     private readonly PlanDefinition _definition;
     private readonly List<PlanTransition> _history = [];
+    // 历史的只读视图：`AsReadOnly()` 每次调用都会新建包装对象，而 `Snapshot` 每帧都被面板读一次。
+    // 包装对象共享同一个 List，历史变化自动可见，所以只建一次。
+    private readonly ReadOnlyCollection<PlanTransition> _historyView;
     private AttemptId? _bound;
     private int _stepIndex;
     private int _retryCount;
@@ -45,7 +50,7 @@ internal sealed class ActivePlan
     private long _progressSequence;
     private PlanPreviousOutcome _previousOutcome;
     private PlanCancellationReason _cancellationReason;
-    public ActivePlan(PlanDefinition definition, ActivationId activationId) { _definition = definition; ActivationId = activationId; }
+    public ActivePlan(PlanDefinition definition, ActivationId activationId) { _definition = definition; ActivationId = activationId; _historyView = _history.AsReadOnly(); }
     public ActivationId ActivationId { get; }
     public PlanState State { get; private set; } = PlanState.Active;
     public PlanAbortReason AbortReason { get; private set; }
@@ -53,9 +58,8 @@ internal sealed class ActivePlan
     public PlanInvocation Invocation => new(_definition.Key, Step.Key, ActivationId, _previousOutcome, _retryCount);
     // 本步最近一次意图的槽位：宿主用它判断"能动"要不要额外等 GCD 进排队窗口（见 CombatScheduler.CanStepAct）。
     public ActionLane? StepLane => _lastIntentLane;
-    public PlanActivationSnapshot Snapshot => new(State, ActivationId, _definition.Key, State == PlanState.Active ? Step.Key : string.Empty, _stepIndex, _retryCount, _previousOutcome, _bound, _countdownBindingMs, _deadlineMs, ProjectedStepDeadlineMs, AbortReason, _cancellationReason, _history.AsReadOnly());
-    // 逐帧日志要的标量读数。**特意不走 Snapshot**：那一次的 `_history.AsReadOnly()` 每帧都分配，
-    // 而 Snapshot 只在心跳（3 秒一次）那种非热路径上用。
+    public PlanActivationSnapshot Snapshot => new(State, ActivationId, _definition.Key, State == PlanState.Active ? Step.Key : string.Empty, _stepIndex, _retryCount, _previousOutcome, _bound, _countdownBindingMs, _deadlineMs, ProjectedStepDeadlineMs, AbortReason, _cancellationReason, _historyView);
+    // 逐帧日志要的标量读数：不走 Snapshot 只是为了少一次结构体拷贝，历史视图本身已经缓存。
     /// <summary>plan 声明键。</summary>
     public string PlanKey => _definition.Key;
     /// <summary>当前步骤键；plan 已结束时为空串（那时步骤下标已经越界，不能读 Step）。</summary>

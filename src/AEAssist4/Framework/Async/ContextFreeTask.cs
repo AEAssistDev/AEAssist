@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.Async;
 
 // Core 异步出口的返回类型：调用方 await 它时，续体永远不会被拽回调用方线程。
@@ -56,7 +57,9 @@ public readonly struct ContextFreeAwaiter : ICriticalNotifyCompletion
 
     public bool IsCompleted => _task.IsCompleted;
 
-    public void GetResult() => _task.GetAwaiter().GetResult();
+    [SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "Awaiter contract: the compiler calls GetResult only after the task completed or its continuation ran.")]
+public void GetResult() => _task.GetAwaiter().GetResult();
 
     public void OnCompleted(Action continuation) => _task.ConfigureAwait(false).GetAwaiter().OnCompleted(continuation);
 
@@ -72,7 +75,9 @@ public readonly struct ContextFreeAwaiter<T> : ICriticalNotifyCompletion
 
     public bool IsCompleted => _task.IsCompleted;
 
-    public T GetResult() => _task.GetAwaiter().GetResult();
+    [SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "Awaiter contract: the compiler calls GetResult only after the task completed or its continuation ran.")]
+public T GetResult() => _task.GetAwaiter().GetResult();
 
     public void OnCompleted(Action continuation) => _task.ConfigureAwait(false).GetAwaiter().OnCompleted(continuation);
 

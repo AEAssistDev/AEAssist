@@ -7,6 +7,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.Diagnostics;
 
 // 回环 HTTP 服务器：接受循环 + 每连接一个处理任务 + 把取值排到框架线程。
@@ -23,6 +24,8 @@ namespace AEAssist4.Framework.Diagnostics;
 // - `Stop()` 幂等，且必须让在途请求拿到答复或明确失败，不能把它们挂着。
 // - `Start()` 可以重复调用（设置界面勾选就调），`Stop()` 之后端口与发现文件都不再存在。
 [Service]
+[SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "Loopback HTTP server accepts on the thread pool by design; values are marshalled back to the framework thread.")]
 public sealed class DebugRpcServer(
     FrameworkDispatcher dispatcher,
     DebugRpcRouter router,

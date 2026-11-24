@@ -17,11 +17,11 @@
 ```powershell
 # 1) 先构建宿主。ACR 的 ProjectReference 依赖它；Loader 不在测试工程的引用闭包里，
 #    只有整体构建才编译它。
-dotnet build AEAssist4.sln -c Release -p:Platform=x64
+dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild
 
 # 2) 再构建 ACR 半边（10 个工程，对宿主全部 ProjectReference）。
 #    ACR 包落点 Output/<配置>/ACR/<包目录>/：配置必须与第 1 步一致，模拟器/宿主只认同配置的包。
-dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
+dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 
 # 3) 两套测试。项目默认使用 x64，命令也显式指定该平台。
 #    使用 --no-build 时，测试产物位于 bin/x64/Release。
@@ -44,7 +44,7 @@ openspec validate --all --strict
 dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64
 
 # 8) 验证宿主的 Experimental 配置。
-dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
+dotnet build AEAssist4.sln -c Experimental -p:Platform=x64 -t:Rebuild
 ```
 
 第 1、2、3、5、7、8 条在 CI（`.github/workflows/gate.yml`）里；第 4、6 条留在本地手工门禁，原因见「CI」。

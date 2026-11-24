@@ -28,6 +28,7 @@
 - 时间只有两个入口（AEAS0008 是 Error 级）：帧内 `frame.Header.SampledAtMs`，帧外注入 `IClock`；`Stopwatch` / `TickCount64` 跨时基会让步骤预算静默失效。`Clock` 是唯一被放行的 `Stopwatch` 持有者，它把同一个计时器同时交成 `IClock`（环境时基）与 `IComputeClock`（计算耗时）——**搜索预算必须走后者**，否则模拟器替换 `IClock` 之后预算拿不到会走的读数。
 - `FrameworkDispatcher.Post` 永不内联，唯一排空点是它的 `OnFrameworkUpdate`；`SwitchToFrameworkThread()` 返回 `FrameworkThreadHandoff`；未 `MarkFrameworkThread` 就调用会同步抛。
 - `TimerManager` 是单线程最小堆，`Wait(int)` 返回 `TimerDelay`；全文没有锁，`EnsureFrameworkThread` 必须留着——跨线程不崩，而是静默丢定时器。
+- 单线程是编译期约束：`AEAS0010` 禁线程与阻塞等待、`AEAS0011` 禁互斥原语（豁免只允许 `[SuppressMessage]`，清单见 `src/AEAssist4.Analyzers/AGENTS.md`）。离开框架线程的通道只有后台 IO：`DebugRpcServer`、`OnlineDataCenter`、`OnlineJsonResource`、`EnemyAoeRecorder` 的恢复、`AtomicJsonStore` 的写循环。
 
 ## Async
 

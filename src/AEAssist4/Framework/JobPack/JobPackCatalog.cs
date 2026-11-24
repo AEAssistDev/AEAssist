@@ -5,6 +5,7 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Log;
 using AEAssist4.JobPack;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework;
 
 // 宿主的职业包目录装载器。
@@ -18,6 +19,8 @@ namespace AEAssist4.Framework;
 //
 // 入口程序集（`<包目录>/<包目录>.dll`）由 `RotationManager` 自己的装载链负责；这里只碰
 // `*.jobpack.dll` 这个独立文件名，两者同目录不同名，互不干扰。
+[SuppressMessage("AEAssist4", "AEAS0011",
+    Justification = "Pack replacement is serialized against a concurrent rotation switch; readers stay on the framework thread.")]
 public static class JobPackCatalog
 {
     // 职业包的固定文件名后缀：`<目录名>` + 它。入口程序集叫 `<目录名>.dll`，不会撞上。

@@ -38,6 +38,10 @@ public sealed class RotationManager : IDisposable
     private static readonly IReadOnlyDictionary<string, PackageSession> EmptySessions = new Dictionary<string, PackageSession>(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<string, PackageSession> _sessions = EmptySessions;
 
+    // 会话表的只读派生：面板每帧要读它，不能每帧 `SelectMany(...).ToArray()`。
+    // 与 `_sessions` 同时发布——先写数组再写表，读者最多早一帧看到少几个 rotation。
+    private LoadedRotation[] _rotations = [];
+
     // 诊断记录表：**整体替换，不就地改**。与 `_sessions` 同一套发布方式。
     //
     // 为什么不能用 `List<T>`：`Snapshot` 会在读者线程上读它，而 `AddRecord` 在重载线程上写它。
@@ -73,7 +77,21 @@ public sealed class RotationManager : IDisposable
 
     public string AcrRootDirectory { get; }
     public WeakReference? LastFailedCandidateContext { get; private set; }
-    public RotationManagerSnapshot Snapshot { get { var sessions = Volatile.Read(ref _sessions); var rotations = sessions.Values.SelectMany(session => session.Rotations).ToArray(); return new() { AcrRootDirectory = AcrRootDirectory, LoadedFolderCount = sessions.Count, LoadedRotationCount = rotations.Length, CurrentRotation = _currentRotation, LoadedRotations = rotations, Records = Volatile.Read(ref _records) }; } }
+    public RotationManagerSnapshot Snapshot
+    {
+        get
+        {
+            var rotations = Volatile.Read(ref _rotations);
+            return new() { AcrRootDirectory = AcrRootDirectory, LoadedFolderCount = Volatile.Read(ref _sessions).Count, LoadedRotationCount = rotations.Length, CurrentRotation = _currentRotation, LoadedRotations = rotations, Records = Volatile.Read(ref _records) };
+        }
+    }
+
+    // 会话表整体换新；派生数组在同一次调用里发布，避免读者自己重算。
+    private void PublishSessions(IReadOnlyDictionary<string, PackageSession> sessions)
+    {
+        Volatile.Write(ref _rotations, [.. sessions.Values.SelectMany(session => session.Rotations)]);
+        Volatile.Write(ref _sessions, sessions);
+    }
     public void ProcessFrameRequests()
     {
         // 职业观察：每 tick 先于帧发布执行；当前 rotation 不再支持玩家职业时立即退出。
@@ -138,6 +156,7 @@ public sealed class RotationManager : IDisposable
         // 第一段：先断。一次性把字典摘空再逐个关——不能原地清字典，Snapshot 属性里
         // sessions.Values.SelectMany(...) 会枚举它，原地改会抛 InvalidOperationException。
         var previous = Interlocked.Exchange(ref _sessions, EmptySessions);
+        Volatile.Write(ref _rotations, []);
         foreach (var session in previous.Values)
             CloseSession(session);
 
@@ -150,7 +169,7 @@ public sealed class RotationManager : IDisposable
                 next.Add(folderName, candidate);
         }
 
-        Volatile.Write(ref _sessions, next);
+        PublishSessions(next);
         RestoreOrSelectFallbackRotation(preferred);
     }
 
@@ -194,7 +213,7 @@ public sealed class RotationManager : IDisposable
         {
             var withoutPrevious = new Dictionary<string, PackageSession>(previousSnapshot, StringComparer.OrdinalIgnoreCase);
             withoutPrevious.Remove(folderName);
-            Volatile.Write(ref _sessions, withoutPrevious);
+            PublishSessions(withoutPrevious);
             // Active == 0 时同步跑完 CompleteClose。reload 只由用户点按钮驱动（不发生在回调里），
             // 所以这里不会延后 drain。
             CloseSession(previous);
@@ -206,7 +225,7 @@ public sealed class RotationManager : IDisposable
             return false;
 
         var current = Volatile.Read(ref _sessions);
-        Volatile.Write(ref _sessions, new Dictionary<string, PackageSession>(current, StringComparer.OrdinalIgnoreCase) { [folderName] = candidate });
+        PublishSessions(new Dictionary<string, PackageSession>(current, StringComparer.OrdinalIgnoreCase) { [folderName] = candidate });
         return true;
     }
 
@@ -267,8 +286,11 @@ public sealed class RotationManager : IDisposable
                         Release("rotation dispose", () => rotation.Frozen.Dispose?.Invoke());
                         Release("rotation delegate clear", () => { rotation.Frozen.ClearDelegates(); rotation.Fluent.ClearDelegates(); });
                     }
+                    // 卸载路径上等一次 UI 会话排空：会话内只有一个落盘 future，写循环本身有超时。
+#pragma warning disable AEAS0010
                     foreach (var session in uiSessions)
                         Release("ui session dispose", () => session.DisposeAsync().AsTask().GetAwaiter().GetResult());
+#pragma warning restore AEAS0010
                     rotations.Clear(); uiSessions.Clear();
                 }
                 finally
@@ -460,7 +482,7 @@ public sealed class RotationManager : IDisposable
 
     public bool SelectRotation(string folderName, string rotationName) => SelectRotation(rotation => string.Equals(rotation.FolderName, folderName, StringComparison.OrdinalIgnoreCase) && string.Equals(rotation.DisplayName, rotationName, StringComparison.OrdinalIgnoreCase));
     public bool SelectRotationByKey(string key) => SelectRotation(rotation => string.Equals(rotation.Key, key, StringComparison.OrdinalIgnoreCase));
-    public bool SelectRotation(Func<LoadedRotation, bool> predicate) { var rotation = Volatile.Read(ref _sessions).Values.SelectMany(session => session.Rotations).FirstOrDefault(predicate); return rotation != null && SelectRotation(rotation, true); }
+    public bool SelectRotation(Func<LoadedRotation, bool> predicate) { var rotation = Volatile.Read(ref _rotations).FirstOrDefault(predicate); return rotation != null && SelectRotation(rotation, true); }
 
     private bool SelectRotation(LoadedRotation? rotation, bool persist)
     {
@@ -522,7 +544,7 @@ public sealed class RotationManager : IDisposable
     {
         if (_currentRotation != null)
             return;
-        IEnumerable<LoadedRotation> all = Volatile.Read(ref _sessions).Values.SelectMany(session => session.Rotations);
+        IEnumerable<LoadedRotation> all = Volatile.Read(ref _rotations);
         // 恢复/回退只在支持当前职业的 rotation 里挑；职业未知（未登录）时不过滤，保持登录前行为不变。
         var job = _client.CurrentJob;
         if (job is { } current)

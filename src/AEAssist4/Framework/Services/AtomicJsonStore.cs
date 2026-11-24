@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using AEAssist4.Framework.Async;
 using AEAssist4.Framework.Log;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.Services;
 
 // 原子 JSON 加载的恢复路径：主文件 / 备份文件 / 默认值。
@@ -50,6 +51,10 @@ public readonly record struct AtomicJsonStoreState(
 }
 
 // 原子 JSON 持久化：主/备份文件 + 修订号 + 串行写循环。
+[SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "Own background write loop: file IO is offloaded from the framework thread on purpose.")]
+[SuppressMessage("AEAssist4", "AEAS0011",
+    Justification = "The gate pairs the envelope with the file inside the write loop; callers only enqueue.")]
 public sealed class AtomicJsonStore<T> : IAsyncDisposable
 {
     private readonly string _main;
@@ -102,7 +107,10 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
             if (revision < _highestQueuedRevision) return new(AtomicJsonSaveKind.RejectedStale, revision);
             _pending = new(payload, revision, cancellationToken);
             _highestQueuedRevision = revision;
-            if (_writer.IsCompleted) _writer = WriteLoopAsync();
+            // 写循环放到池线程：`CommitAsync` 的同步前段（建目录 + `new FileStream(WriteThrough)`）
+            // 在框架线程上实测 ~0.9 ms，而 `QueueSave` 的调用点全是帧内热路径（改设置、拖浮层、
+            // 记到新 AoE）。写循环本身单写者、顺序由锁与 `_pending` 保证，换线程不换语义。
+            if (_writer.IsCompleted) _writer = Task.Run(WriteLoopAsync);
             return new(AtomicJsonSaveKind.Accepted, revision);
         }
     }

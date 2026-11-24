@@ -9,10 +9,13 @@ using AEAssist4.Framework.Services;
 using Dalamud.Plugin;
 using Microsoft.Extensions.DependencyInjection;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.OnlineData;
 
 // 关联实际敌方读条与动作结算，收集全队受伤而在线名单尚未收录的动作 ID。
 [Service]
+[SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "Restore runs on a pool thread; observations still arrive on the framework thread.")]
 public sealed class EnemyAoeRecorder : IDisposable
 {
     private const long CastEvidenceMs = 1_000;
@@ -49,11 +52,14 @@ public sealed class EnemyAoeRecorder : IDisposable
 
     internal ContextFreeTask Start() => _restore ??= Task.Run(RestoreAsync);
 
+    // 恢复在池线程上跑，观察在框架线程上跑。`_recorded` 是两道之间的门：它非空之前
+    // `Observe` 一律早退，所以"恢复覆盖新记录"的窗口不存在；`_revision` 仍按跨线程字段处理，
+    // 免得以后有人把这道门往前挪时留下一条裸 long 的读写。
     private async Task RestoreAsync()
     {
         var cached = await _store.LoadAsync();
-        _revision = cached.Revision;
         Volatile.Write(ref _recorded, cached.Payload ?? ImmutableSortedSet<uint>.Empty);
+        Volatile.Write(ref _revision, cached.Revision);
     }
 
     internal void UpdateSetting()
@@ -120,7 +126,7 @@ public sealed class EnemyAoeRecorder : IDisposable
         if (!ReferenceEquals(recorded, next))
         {
             Volatile.Write(ref _recorded, next);
-            _store.QueueSave(next, ++_revision);
+            _store.QueueSave(next, Interlocked.Increment(ref _revision));
         }
     }
 

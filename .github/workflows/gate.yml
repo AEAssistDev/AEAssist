@@ -98,7 +98,9 @@ jobs:
       # 第 1 条：宿主整体构建。Loader 不在测试工程的引用闭包里，只有整体构建才编译它。
       - name: Build host
         shell: powershell
-        run: dotnet build AEAssist4.sln -c Release -p:Platform=x64
+        # `-t:Rebuild`：增量构建不会重跑源生成器/分析器，AEAS0010/0011 这类编译期约束
+        # 只改代码不改工程时会被跳过。门禁宁可慢也要让它们每次都真的跑。
+        run: dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild
 
       # 第 3 条：宿主测试。**-p:Platform=x64 不能省**：bin/ 下同时有 bin/Release 与
       # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
@@ -110,7 +112,7 @@ jobs:
       # 在 ACR job 里；宿主三档配置各写各的目录（Output/Debug|Release|Experimental/），互不覆盖。
       - name: Build experimental configuration
         shell: powershell
-        run: dotnet build AEAssist4.sln -c Experimental -p:Platform=x64
+        run: dotnet build AEAssist4.sln -c Experimental -p:Platform=x64 -t:Rebuild
 
   acr:
     # 与 host 同机同标签；两个 job 各自 checkout、各自构建，不共享工作区。
@@ -161,12 +163,14 @@ jobs:
       # 宿主先构建：ACR 半边对宿主工程全部 ProjectReference（抽仓形态换成宿主 SDK 产物）。
       - name: Build host
         shell: powershell
-        run: dotnet build AEAssist4.sln -c Release -p:Platform=x64
+        # `-t:Rebuild`：增量构建不会重跑源生成器/分析器，AEAS0010/0011 这类编译期约束
+        # 只改代码不改工程时会被跳过。门禁宁可慢也要让它们每次都真的跑。
+        run: dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild
 
       # 第 2 条：ACR 半边；包落点 Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll，模拟器只从那里发现包。
       - name: Build ACR
         shell: powershell
-        run: dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
+        run: dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 
       # B5：先从世界动作表导出 facts.json（只读，不建世界），再逐字节校验提交的 Facts.g.cs。
       # 导出与生成都归 ACR：facts.json 写 ACR 的产物树，`Facts.g.cs` 写在职业包里。

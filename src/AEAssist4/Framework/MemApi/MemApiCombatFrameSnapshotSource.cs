@@ -513,7 +513,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private bool? IsDummy(IBattleChara? chara) => chara is null ? null : combat.IsDummy(chara);
 
     // ClassJob RowId → JobId；未知 RowId 归一为 null。
-    private static JobId? ToJobId(uint rowId) => Enum.IsDefined(typeof(JobId), rowId) ? (JobId)rowId : null;
+    private static JobId? ToJobId(uint rowId) => Enum.IsDefined((JobId)rowId) ? (JobId)rowId : null;
 
     // ClassJob.Role → JobRole。0 是"非战斗职业"（能工巧匠/采集），是真实事实所以报 None 而不是 null；
     // 表外（游戏新增的档位）报 null 表示未知，不猜成某一档。

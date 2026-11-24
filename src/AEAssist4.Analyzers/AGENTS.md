@@ -1,6 +1,6 @@
 # AEAssist4.Analyzers — 诊断 + 源生成（Roslyn）
 
-`netstandard2.0`、`IsRoslynComponent=true`；以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入 Core、ImGuiEx、Contracts、Loader 与三个 ACR 包。不产出运行时程序集。9 条诊断全部是 `Error`，没有"先当 warning 放着"的中间态。
+`netstandard2.0`、`IsRoslynComponent=true`；以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入 Core、ImGuiEx、Contracts、Loader 与三个 ACR 包。不产出运行时程序集。11 条诊断全部是 `Error`，没有"先当 warning 放着"的中间态；分析器不挂 `test/`（测试里的并发写法不误伤）。
 
 ## 诊断（一文件一个 `DiagnosticAnalyzer`）
 
@@ -15,6 +15,8 @@
 | `AEAS0007` | `[Module]` 只能标 `IModule` / `IModuleStartup` 实现类 |
 | `AEAS0008` | 禁直接取时间：帧内 `frame.Header.SampledAtMs`，帧外 `IClock`，白名单 `Clock` |
 | `AEAS0009` | Core 内禁手写成对 ImGui 调用（Begin/End、Push/Pop、TreeNode）；走 `ImRaii` 或 `AEAssist4.ImGuiEx`，豁免面 `AEAssist4.ImGuiEx.*` |
+| `AEAS0010` | 生产侧禁线程与阻塞等待：`Task.Run`/`StartNew`/`Parallel`/`ThreadPool`/`new Thread`/`Timer`/`Channel`/`CTS`、返回裸 `Task` 或 `void` 的 `async`；以及 `Task.Wait`、`Task<T>.Result`、`GetAwaiter().GetResult()`、`Thread.Sleep`、`Task.Delay(...).Wait()` |
+| `AEAS0011` | 生产侧禁互斥原语：`lock`、`Monitor`、`System.Collections.Concurrent.*`、`[ThreadStatic]`、`AsyncLocal`/`ThreadLocal`。**不含** `Volatile`/`Interlocked`（宿主用它们整体发布不可变快照，是热重载换表手段） |
 
 ## 源生成器（3 个 `IIncrementalGenerator`）
 
@@ -35,6 +37,22 @@
 
 判定边界（**不是规则本意**）：全角 ASCII/半角片假名算中文（`Ａ`/`１`/`ｱ`）；`/// 中文` XML doc 不报（不是字面量）；字符字面量 `'中'` 不报。
 
+## AEAS0010 / AEAS0011：单线程约束
+
+宿主与生产级 ACR 只跑在框架线程（`App` 是唯一 `IFramework.Update` 订阅点）。两条规则把"不许引入线程"变成编译期约束，豁免只有一种写法：
+
+```csharp
+// 豁免理由写中文注释；Justification 只能用 ASCII（AEAS0001 禁中文字面量）
+[SuppressMessage("AEAssist4", "AEAS0010", Justification = "Loopback HTTP server accepts on the thread pool by design.")]
+public sealed class Whatever
+```
+
+- 类型级豁免给"这类东西本身就是后台 IO 接缝"的类型：`AtomicJsonStore`、`DebugRpcServer`、`OnlineDataCenter`、`OnlineJsonResource`、`EnemyAoeRecorder`、`MemApiEnemyActionEffects`、`FrameworkDispatcher`、`JobPackCatalog`、`PackageAssemblyLoadContext`（以及 `JobPackRegistry` 的 AEAS0011）。
+- 方法级豁免给"等一次"的生命周期接缝：`ContextFreeAwaiter.GetResult`、`RotationUiStore.ApplyRecoveredValues`；单处等待用 `#pragma warning disable AEAS0010` 夹住（`RotationManager` 的卸载路径）。
+- 不按命名空间放行——那等于把白名单藏进分析器代码。
+- 离线工程（`acr/tools`、`acr/test`）不受这两条规则约束，反而应尽量用满核；确定性靠"按索引回写、主线程合并"。
+- 门禁的构建步骤带 `-t:Rebuild`：增量构建不会重跑分析器，只改代码时违规会被跳过。本地验规则要不要红，也别信没改工程的增量构建。
+
 ## 工程约定
 
 - `NoWarn`：`AEAS0001`、`RS1033`、`RS2008`、`RS1036`；`PackageReference Microsoft.CodeAnalysis.CSharp` 4.8.0（`PrivateAssets="all"`）。
@@ -53,5 +71,5 @@ dotnet build src/AEAssist4.Analyzers
 
 ## 直属类型
 
-- 诊断：`FrameworkUpdateServiceAnalyzer`、`ModuleAttributeTargetAnalyzer`、`NoChineseInStringLiteralsAnalyzer`、`NoDalamudNamespaceSegmentAnalyzer`、`NoDirectClockAnalyzer`、`NoFrameworkUpdateSubscriptionAnalyzer`、`NoManualImGuiPairingAnalyzer`、`NoPluginServiceAttributeAnalyzer`、`WindowClassConventionAnalyzer`。
+- 诊断：`FrameworkUpdateServiceAnalyzer`、`ModuleAttributeTargetAnalyzer`、`NoChineseInStringLiteralsAnalyzer`、`NoConcurrencyInProductionAnalyzer`（AEAS0010）、`NoDalamudNamespaceSegmentAnalyzer`、`NoDirectClockAnalyzer`、`NoFrameworkUpdateSubscriptionAnalyzer`、`NoManualImGuiPairingAnalyzer`、`NoPluginServiceAttributeAnalyzer`、`NoSharedMutableStateAnalyzer`（AEAS0011）、`WindowClassConventionAnalyzer`。
 - 生成器：`DalamudHostServiceGenerator`、`ServiceRegistrationGenerator`、`ModuleStartupGenerator`。

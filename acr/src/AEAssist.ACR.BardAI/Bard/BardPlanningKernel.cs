@@ -255,20 +255,22 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <para>charged 只为两个起点服务：true = 夹具假设满层可用，false = 投影的「不知道有没有层」；上限与单层时长是模型常数。</para>
     private static void BuildRecastGroups(ref PlannerState state, bool charged)
     {
-        var seen = new List<int>();
+        // 栈上收集：投影每帧都会走到这里，`new List<int>` 是 368 B/帧的固定账单。
+        // 容量上限就是 PlanCapacity.RecastGroups，超了本来就要抛。
+        Span<int> seen = stackalloc int[PlanCapacity.RecastGroups];
+        var seenCount = 0;
         foreach (var spec in BardActionTable.Actions)
         {
             var groupKey = BardActionTable.GroupKeyOf(spec);
-            if (seen.Contains(groupKey))
+            if (seen[..seenCount].Contains(groupKey))
                 continue;
-            seen.Add(groupKey);
-            if (state.RecastGroupCount >= PlanCapacity.RecastGroups)
+            if (seenCount == seen.Length)
             {
                 throw new InvalidOperationException(
                     $"PlanCapacity.RecastGroups is {PlanCapacity.RecastGroups} but the facts table declares "
-                    + $"at least {seen.Count} distinct recast group keys; the state would silently lose cooldowns.");
+                    + $"at least {seenCount + 1} distinct recast group keys; the state would silently lose cooldowns.");
             }
-
+            seen[seenCount++] = groupKey;
             var index = state.RecastGroupCount++;
             state.RecastGroups[index] = new PlanRecastSlot
             {

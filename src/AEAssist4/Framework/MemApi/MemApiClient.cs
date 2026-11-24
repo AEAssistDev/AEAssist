@@ -33,7 +33,7 @@ public sealed class MemApiClient : IMemApiClient
     // 当前职业（ClassJob RowId → JobId）：未登录或行数据超出已知职业表时为 null（视为未知，宿主据此跳过职业匹配逻辑）。
     public JobId? CurrentJob => _clientState.IsLoggedIn ? ToJobId(_playerState.ClassJob.RowId) : null;
 
-    private static JobId? ToJobId(uint rowId) => Enum.IsDefined(typeof(JobId), rowId) ? (JobId)rowId : null;
+    private static JobId? ToJobId(uint rowId) => Enum.IsDefined((JobId)rowId) ? (JobId)rowId : null;
 
     public bool IsDead => _objectTable.LocalPlayer?.CurrentHp <= 0;
 

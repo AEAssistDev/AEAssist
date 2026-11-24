@@ -6,9 +6,12 @@ using AEAssist4.Framework.Async;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.OnlineData;
 
 // 单份在线 JSON 的后台下载和原子缓存。发布后载荷必须保持不可变，帧线程只读快照。
+[SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "Background refresh loop fetches and validates JSON; consumers read the last valid snapshot.")]
 internal sealed class OnlineJsonResource<T>(Uri source, string cachePath, Func<T, bool> isValid) where T : class
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(6);

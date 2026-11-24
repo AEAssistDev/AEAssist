@@ -4,10 +4,13 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using Dalamud.Plugin;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.OnlineData;
 
 // 宿主的后台在线数据中心。集中声明资源，消费者只读取已验证的不可变快照。
 [Service]
+[SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "Downloads run on background tasks; only immutable snapshots reach the framework thread.")]
 public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : IDisposable
 {
     private const string RawResourceRoot = "https://raw.githubusercontent.com/aeassist-acr/Resource/main/";

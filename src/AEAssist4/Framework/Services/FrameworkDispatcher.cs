@@ -4,6 +4,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.Log;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.Services;
 
 // 框架线程调度器：把工作投递到框架线程，并在每帧排空。
@@ -14,6 +15,8 @@ namespace AEAssist4.Framework.Services;
 // 死锁。所以只有最朴素的形态：想回框架线程就显式调 Post 或 SwitchToFrameworkThread，
 // await 一律不捕获（CA2007 强制）。
 [Service]
+[SuppressMessage("AEAssist4", "AEAS0011",
+    Justification = "Post enqueues from any thread into one queue; the framework thread drains it each frame.")]
 public sealed class FrameworkDispatcher : IFrameworkUpdate
 {
     int IFrameworkUpdate.Priority => UpdatePriorities.SyncContextDrain;

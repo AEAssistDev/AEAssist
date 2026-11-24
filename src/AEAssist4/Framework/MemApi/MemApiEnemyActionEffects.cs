@@ -9,10 +9,13 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.MemApi;
 
 // 只截取同一次结算的伤害目标 ID；敌我、小队和读条关联在纯值帧上判断。
 [Service(typeof(IMemApiEnemyActionEffects))]
+[SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "The hook runs on the game thread, which is the framework thread; the channel is a same-thread ring buffer.")]
 internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider interop, IClock clock)
     : IMemApiEnemyActionEffects, IDisposable
 {

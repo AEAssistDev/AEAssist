@@ -2,6 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
 
+using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.CombatRoutine.Ui;
 
 // 持久化。本文件是 `RotationUiService` 的 `partial`，装着两类东西：
@@ -131,7 +132,9 @@ public sealed partial class RotationUiService
         private OverlayLayout MigrateOverlay()
             => OverlayLayoutReconcile.Apply(null, Panes, Owner);
 
-        private void ApplyRecoveredValues()
+        [SuppressMessage("AEAssist4", "AEAS0010",
+    Justification = "Result is read only after IsCompletedSuccessfully, so the call never blocks.")]
+private void ApplyRecoveredValues()
         {
             if (!_controlRecovered && _controlLoad.IsCompletedSuccessfully && !_controlDirty)
             {

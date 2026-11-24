@@ -220,8 +220,10 @@ public sealed class BardConstraintSource : IPlanConstraintSource
 
         // ③ 禁用名单：逐条 ActionBan，结束未知。
         var banned = _control.BannedActions;
-        foreach (var action in Enum.GetValues<BardAction>())
+        // 走静态定义表而不是 Enum.GetValues：后者每次调用都新开一个数组（实测 144 B/帧）。
+        foreach (var def in BardActions.Defs)
         {
+            var action = def.Id;
             if (action == BardAction.BurstShot)
                 continue; // 保底填充：名单对它无效（与 `BardControl.IsBlockedBy` 同一条下界）。
             if ((banned & (1UL << (int)action)) == 0)

@@ -9,7 +9,7 @@ namespace AEAssist4.CombatRoutine.Contracts;
 ///
 /// 帧参数一律是 <c>in TFrame</c> 泛型（<c>where TFrame : ICombatFrame</c>）而不是直接收
 /// <see cref="ICombatFrame"/>：宿主内部手里握着的是具体的 <see cref="CombatFrame"/> 结构体，
-/// 直接转接口会按值装箱一整个帧（八百多字节），而这条路径每帧要问几十次。
+/// 直接转接口会按值装箱一整个帧（连同借用集合与快照），而这条路径每帧要问几十次。
 /// 泛型走约束调用不装箱，作者侧传接口变量也照常工作，调用点一个字都不用改。
 /// </summary>
 public static class FrameQuery
