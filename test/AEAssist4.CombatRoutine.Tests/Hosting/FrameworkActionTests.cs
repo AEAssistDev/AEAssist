@@ -15,6 +15,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class FrameworkActionTests
 {
     private const uint SecondWind = 7541;
+    private const uint LucidDreaming = 7562;
 
     [Theory]
     [InlineData(JobRole.MeleeDps, 300u, 30, true, false, 100, true, false, false, true)]
@@ -49,6 +50,48 @@ public sealed class FrameworkActionTests
         {
             var attempt = Assert.Single(attempts);
             Assert.Equal(SecondWind, attempt.ActualId);
+            Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
+            Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        }
+    }
+
+    [Theory]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 8000u, null, true, false, 100, true, false, false, false, true)]
+    [InlineData(JobId.RedMage, JobRole.MagicDps, 4000u, 40, true, false, 100, true, false, false, false, true)]
+    [InlineData(JobId.Sage, JobRole.Healer, 0u, 80, true, false, 100, true, false, false, false, true)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 8001u, 80, true, false, 100, true, false, false, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 10_000u, 100, true, false, 100, true, false, false, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 1000u, 0, true, false, 100, true, false, false, false, false)]
+    [InlineData(JobId.Paladin, JobRole.Tank, 1000u, 80, true, false, 100, true, false, false, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 1000u, 80, false, false, 100, true, false, false, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 1000u, 80, true, true, 100, true, false, false, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 1000u, 80, true, false, 13, true, false, false, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 1000u, 80, true, false, 100, false, false, false, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 1000u, 80, true, false, 100, true, true, false, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 1000u, 80, true, false, 100, true, false, true, false, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, 1000u, 80, true, false, 100, true, false, false, true, false)]
+    public void SchedulesLucidDreamingFromTheFrameworkWithoutARotation(JobId job, JobRole role, uint mp, int? threshold,
+        bool inCombat, bool pvp, byte syncedLevel, bool enabled, bool paused, bool cooldown, bool statusActive, bool expected)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = job, Role = role, Level = 100, CurrentMp = mp, MaxMp = 10_000 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player")]);
+        world.SetCurrentTarget(null);
+        world.SetEncounter(world.Encounter with { InCombat = inCombat, IsPvp = pvp, IsLevelSynced = true, SyncedLevel = syncedLevel });
+        world.Declare(SimulatedActionSpec.Ogcd(LucidDreaming, recastMs: 60_000, rangeYalms: 0) with { Level = 14 });
+        if (cooldown)
+            world.PutOnRecast(LucidDreaming, 0);
+        if (statusActive)
+            world.SetStatuses([new(world.Player.ObjectId, 1204, world.Player.ObjectId, 8000, 1)]);
+
+        var attempts = Run(world, new() { IsEnabled = enabled, LucidDreamingMpThresholdPercent = threshold }, paused);
+        Assert.Equal(expected ? 1 : 0, world.ActionRequests);
+        if (expected)
+        {
+            var attempt = Assert.Single(attempts);
+            Assert.Equal(LucidDreaming, attempt.ActualId);
+            Assert.Equal("host.action.lucid-dreaming", attempt.ActionKey.Value);
             Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
             Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
         }

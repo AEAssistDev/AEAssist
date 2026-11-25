@@ -167,6 +167,21 @@ public sealed class WhiteMageCombatRunTests
         Assert.Contains(run, a => a.ActualId == 3571u);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(60, true)]
+    public void WhiteMageUsesLucidDreamingOnlyThroughTheFrameworkThreshold(int threshold, bool expected)
+    {
+        var world = World();
+        world.SetPlayer(world.Player with { CurrentMp = 5000 });
+        var lucid = Run(world, 5000, lucidThreshold: threshold).Where(a => a.ActualId == 7562);
+
+        if (!expected)
+            Assert.Empty(lucid);
+        else
+            Assert.Equal("host.action.lucid-dreaming", Assert.Single(lucid).ActionKey.Value);
+    }
+
     [Fact]
     public void LiliesChargeOnlyInCombatAndThreeHealsEnableMisery()
     {
@@ -228,9 +243,10 @@ public sealed class WhiteMageCombatRunTests
         return world;
     }
 
-    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true) =>
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true, int? lucidThreshold = null) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
+            App.Resolve<Configuration>().CombatRoutine.LucidDreamingMpThresholdPercent = lucidThreshold;
             combat.IsEnabled = true;
             for (var elapsed = 0; elapsed < duration; elapsed += 100)
             {

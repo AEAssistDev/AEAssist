@@ -828,9 +828,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
 
     // 目标型 GCD 可以通过游戏队列出手；地面动作直接使用坐标，没有原生排队路径。
-    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target, bool targetsDead)
+    private bool IsActionPlayable(ActionIntent intent, uint actual, ResolvedActionTarget target, bool checkExplicitTarget)
         => _actions.IsUnlocked(actual) && _actions.IsLevelEnough(actual)
-            && ((targetsDead ? _actions.IsReadyOnTarget(actual, target.ObjectId) : _actions.IsReady(actual))
+            && ((checkExplicitTarget ? _actions.IsReadyOnTarget(actual, target.ObjectId) : _actions.IsReady(actual))
                 || (intent.Kind == Contracts.ActionKind.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
                     && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId)));
 
@@ -856,20 +856,14 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             return ContractErrorCode.ItemUnavailable;
         }
         var frameworkRaise = FrameworkActionDecision.IsRaise(intent.ActionKey);
-        var deadPartyMember = FrameQuery.Action(_execution.LastFrame, intent.ActionKey)?.TargetCompatibility == ActionTargetCompatibility.DeadPartyMember;
+        var compatibility = FrameQuery.Action(_execution.LastFrame, intent.ActionKey)?.TargetCompatibility;
+        var deadPartyMember = compatibility == ActionTargetCompatibility.DeadPartyMember;
         var targetsDead = frameworkRaise || deadPartyMember;
+        var friendlyTarget = compatibility == ActionTargetCompatibility.Friendly
+            && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
-            && !IsActionPlayable(intent, actual, target, targetsDead))
-        {
-            // 三个原因被压成一个 ActionUnavailable 是宿主错误码的设计（作者不需要区分），
-            // 但排查时必须分得开：没解锁 / 等级不够 / 复唱没好，这三件事的处理方式完全不同。
-            // 三项**只在真要打这条日志时才算齐**：`IsLevelEnough` 要查 Excel 表、`IsReady` 要问游戏，
-            // 而上面那句短路的判断已经把绝大多数情况挡在外面了。
-            if (_actionNotUsableGate.ShouldLog((int)actual, _execution.LastFrame.Header.SampledAtMs, 2_000, out var actionSuppressed))
-                CoreLogger.Warning($"ACR action not usable: id={actual} unlocked={_actions.IsUnlocked(actual)} levelEnough={_actions.IsLevelEnough(actual)} ready={_actions.IsReady(actual)} key={intent.ActionKey.Value} suppressed={actionSuppressed}");
-            _probe.ObserveBlocked(ContractErrorCode.ActionUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok, ProbeRotationSettings);
-            return ContractErrorCode.ActionUnavailable;
-        }
+            && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget: targetsDead))
+            return ReportUnavailableAction(intent, actual, target, checkExplicitTarget: targetsDead);
         if (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0)
         {
             _probe.ObserveBlocked(ContractErrorCode.InvalidTarget.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
@@ -914,6 +908,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                     _rejections.Observe(target.ObjectId, _execution.LastFrame.Header.SampledAtMs);
                 _probe.ObserveBlocked(blockedCode.ToString(), intent, actual, target, _execution.LastFrame, rangeCheck, ProbeRotationSettings);
             }
+            // 先记录友方目标的射程与视线，再向原生入口查询该队友的动作可用性。
+            if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok && friendlyTarget
+                && !IsActionPlayable(intent, actual, target, checkExplicitTarget: true))
+                return ReportUnavailableAction(intent, actual, target, checkExplicitTarget: true);
             return rangeCheck switch
             {
                 Framework.MemApi.ActionRangeCheck.Ok => ContractErrorCode.None,
@@ -923,6 +921,18 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             };
         }
         return ContractErrorCode.None;
+    }
+
+    private ContractErrorCode ReportUnavailableAction(ActionIntent intent, uint actual, ResolvedActionTarget target, bool checkExplicitTarget)
+    {
+        // 等级、解锁和游戏就绪原因只在确实需要写日志时补读。
+        if (_actionNotUsableGate.ShouldLog((int)actual, _execution.LastFrame.Header.SampledAtMs, 2_000, out var suppressed))
+        {
+            var ready = checkExplicitTarget ? _actions.IsReadyOnTarget(actual, target.ObjectId) : _actions.IsReady(actual);
+            CoreLogger.Warning($"ACR action not usable: id={actual} unlocked={_actions.IsUnlocked(actual)} levelEnough={_actions.IsLevelEnough(actual)} ready={ready} key={intent.ActionKey.Value} suppressed={suppressed}");
+        }
+        _probe.ObserveBlocked(ContractErrorCode.ActionUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok, ProbeRotationSettings);
+        return ContractErrorCode.ActionUnavailable;
     }
     bool IActionExecutionHost.Request(ActionIntent intent, uint actualId, ResolvedActionTarget target)
     {

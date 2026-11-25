@@ -31,12 +31,10 @@ public static class WhiteMageActions
     public static readonly ActionCatalogEntry Plenary = Ogcd("plenary-indulgence", 7433, Self);
     public static readonly ActionCatalogEntry Temperance = Ogcd("temperance", 16536, Self);
     public static readonly ActionCatalogEntry Caress = Ogcd("divine-caress", 37011, Self);
-    public static readonly ActionCatalogEntry Lucid = Ogcd("lucid-dreaming", 7562, Self);
 
     public static readonly ActionCatalog Catalog = new([
         Filler, Dot, Holy, GlareIV, Misery, Cure, CureII, CureIII, Regen, Medica, MedicaII, Solace, Rapture,
-        Esuna, Presence, Assize, Benediction, Tetra, Benison, Aquaveil, Asylum, Bell, Plenary, Temperance, Caress,
-        Lucid
+        Esuna, Presence, Assize, Benediction, Tetra, Benison, Aquaveil, Asylum, Bell, Plenary, Temperance, Caress
     ]);
 
     private static ActionCatalogEntry Gcd(string key, uint id, ActionTargetCompatibility target, bool replace = false) =>

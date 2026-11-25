@@ -23,6 +23,8 @@ public static class WhiteMageActionTable
     private const uint HolyIII = 25860;
     private const uint MedicaIII = 37010;
     private const uint Swiftcast = 7561;
+    private const uint LucidDreaming = 7562;
+    private const uint LucidDreamingStatus = 1204;
     private const long DotDurationMs = 30_000;
     private static readonly IReadOnlyList<SimulatedActionCondition> HasLily = [GaugeAtLeast(HealingLilyField, 1)];
     private static readonly SimulatedGaugeEffect SpendLily = SimulatedGaugeEffect.Add(HealingLilyField, -1);
@@ -86,9 +88,10 @@ public static class WhiteMageActionTable
         },
         Ogcd(7430, recastMs: 60_000, rangeYalms: 0) with { Level = 58, Charges = 2, AppliedStatuses = [SelfStatus(ThinAirStatus, 12_000)] },
         Ogcd(Swiftcast, recastMs: 60_000, rangeYalms: 0) with { Level = 18, AppliedStatuses = [SelfStatus(SwiftcastStatus, 10_000)] },
-        Ability(Lucid, 14, 60_000) with
+        // 框架在模拟器内提交醒梦时，仍由动作表模拟持续回蓝。
+        Ogcd(LucidDreaming, recastMs: 60_000, rangeYalms: 0) with
         {
-            AppliedStatuses = [SelfStatus(LucidStatus, 21_000) with { MpPerTick = 550 }]
+            Level = 14, AppliedStatuses = [SelfStatus(LucidDreamingStatus, 21_000) with { MpPerTick = 550 }]
         }
     ];
 

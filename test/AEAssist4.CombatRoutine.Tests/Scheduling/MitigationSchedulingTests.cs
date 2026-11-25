@@ -71,7 +71,8 @@ public sealed class MitigationSchedulingTests
         Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
         Assert.Equal(0, rotation.Calls);
         if (expected)
-            Assert.Equal(new MitigationRequest(0, 0, 3_150) { MarkerKind = DamageMarkerKind.TankBuster, MarkerTargetObjectId = 7 }, rotation.LastRequest);
+            Assert.Equal(new MitigationRequest(0, 0, 3_150)
+                { MarkerKind = DamageMarkerKind.TankBuster, MarkerTargetObjectId = 7, TargetObjectId = 7 }, rotation.LastRequest);
     }
 
     [Theory]
@@ -184,7 +185,7 @@ public sealed class MitigationSchedulingTests
         Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false).Succeeded);
         if (expected)
         {
-            Assert.Equal(new MitigationRequest(30, 42, 1_600), rotation.LastRequest);
+            Assert.Equal(new MitigationRequest(30, 42, 1_600) { TargetObjectId = 7 }, rotation.LastRequest);
             Assert.Equal("tank-buster-mitigation", Assert.Single(scheduler.Attempts).Source);
         }
 
@@ -193,6 +194,46 @@ public sealed class MitigationSchedulingTests
         Assert.Equal(expected ? 1 : 0, host.Requests);
         Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
         Assert.Equal(0, rotation.Calls);
+    }
+
+    [Theory]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, false, false)]
+    public void AllyTankBustersRequireOptInAndAValidPartyTarget(bool marker, bool optedIn, bool inParty, bool expected)
+    {
+        var source = new MarkerSource();
+        var tracker = new DamageMarkerTracker(source, ClassifyMarker);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            aoeActions: null, diagnosticsEnabled: false, tankBusterActions: static () => new HashSet<uint> { 42 }, damageMarkers: tracker);
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: true, includePartyTargets: optedIn);
+        var frame = Frame(100, []) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false },
+            Party = inParty ? new[] { default(PartyMemberSnapshot) with { ObjectId = 8, IsDead = false } } : [],
+            ActionStates = new[] { ItemState(MitigationKey, 0) with { IsUsable = false, IsOffCooldown = true } }
+        };
+        tracker.Observe(frame, active: true);
+        if (marker)
+            source.Pending.Enqueue(new(8, TankPath, 150));
+        frame = frame with
+        {
+            Header = new(200, 1, 1),
+            Entities = marker ? [] : new[] { Enemy(30, 42, 1_400) with { CastTargetObjectId = 8 } }
+        };
+        tracker.Observe(frame, active: true);
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(200, gcd: 0), host, rotation, true, false).Succeeded);
+        Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
+        if (expected)
+        {
+            Assert.Equal(8ul, rotation.LastRequest.TargetObjectId);
+            Assert.Equal(marker ? 3_150 : 1_600, rotation.LastRequest.ImpactAtMs);
+        }
     }
 
     [Fact]
@@ -347,13 +388,15 @@ public sealed class MitigationSchedulingTests
     };
 
     // 包回调给出能力技建议，宿主独立校验动作键与能力技窗口。
-    private sealed class MitigationRotation(ActionKind kind = ActionKind.Ogcd, bool tankBuster = false) : IRotationCallbackHost
+    private sealed class MitigationRotation(ActionKind kind = ActionKind.Ogcd, bool tankBuster = false, bool includePartyTargets = false) : IRotationCallbackHost
     {
         public string Name => "test";
         public string Author => "test";
         public bool SupportsMitigation => true;
         public bool SupportsTankBusterMitigation => tankBuster;
-        public ActionCatalog ActionCatalog { get; } = new([new(MitigationKey, kind, 10, ActionTargetCompatibility.Self, false)]);
+        public bool IncludePartyTankBusterTargets { get; } = includePartyTargets;
+        public ActionCatalog ActionCatalog { get; } = new([new(MitigationKey, kind, 10,
+            includePartyTargets ? ActionTargetCompatibility.Friendly : ActionTargetCompatibility.Self, false)]);
         public int Calls { get; private set; }
         public int TankBusterCalls { get; private set; }
         public MitigationRequest LastRequest { get; private set; }
@@ -368,7 +411,8 @@ public sealed class MitigationSchedulingTests
         {
             TankBusterCalls++;
             LastRequest = request;
-            return new(MitigationKey, ActionTarget.Self);
+            return new(MitigationKey, IncludePartyTankBusterTargets && request.TargetObjectId != frame.Player.ObjectId
+                ? ActionTarget.ForObjectId(request.TargetObjectId) : ActionTarget.Self);
         }
         public void Dispose() { }
     }

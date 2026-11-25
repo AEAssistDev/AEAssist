@@ -18,7 +18,6 @@ public static class WhiteMageJobFacts
     public const uint MedicaIIIStatus = 3880;
     public const uint ThinAirStatus = 1217;
     public const uint SwiftcastStatus = 167;
-    public const uint LucidStatus = 1204;
     public const uint RaisePendingStatus = 148;
     public const uint BenisonStatus = 1218;
     public const uint AquaveilStatus = 2708;

@@ -11,7 +11,9 @@ public static class WarriorJobFacts
     public const byte InfuriateMasteryLevel = 66;
     public const byte ReleaseLevel = 70;
     public const byte ChaosLevel = 72;
+    public const byte NascentFlashLevel = 76;
     public const byte InnerChaosLevel = 80;
+    public const byte BloodwhettingLevel = 82;
     public const byte RendLevel = 90;
     public const byte WrathLevel = 96;
     public const byte RuinationLevel = 100;
@@ -28,6 +30,10 @@ public static class WarriorJobFacts
     public const uint WrathReadyStatus = 3901;
     public const uint RawIntuitionStatus = 735;
     public const uint BloodwhettingStatus = 2678;
+    public const uint NascentFlashStatus = 1857;
+    public const uint NascentGlintStatus = 1858;
+    public const uint StemTheFlowStatus = 2679;
+    public const uint StemTheTideStatus = 2680;
     public const uint ThrillStatus = 87;
     public const uint RampartStatus = 1191;
     public const uint VengeanceStatus = 89;
@@ -39,4 +45,5 @@ public static class WarriorJobFacts
     public const float CircleRadius = 5;
     public const float RangedReach = 20;
     public const float ShirkRange = 25;
+    public const float NascentFlashRange = 30;
 }

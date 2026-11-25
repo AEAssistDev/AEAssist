@@ -35,6 +35,7 @@ public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
     bool SupportsMitigation => false;
     MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch) => null;
     bool SupportsTankBusterMitigation => false;
+    bool IncludePartyTankBusterTargets => false;
     MitigationAction? ResolveTankBusterMitigation(ICombatFrame frame, MitigationRequest request, long epoch) => null;
     string Name { get; }
     string Author { get; }

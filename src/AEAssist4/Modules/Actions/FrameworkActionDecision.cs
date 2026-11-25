@@ -10,26 +10,33 @@ namespace AEAssist4.Actions;
 internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IMemApiAction actions)
 {
     private const uint SecondWindId = 7541;
+    private const uint LucidDreamingId = 7562;
+    private const uint LucidDreamingStatusId = 1204;
     private const long RetryDelayMs = 250;
     private static readonly ActionCatalogKey SecondWindKey = new("host.action.second-wind");
+    private static readonly ActionCatalogKey LucidDreamingKey = new("host.action.lucid-dreaming");
     private readonly FrameworkRaiseDecision _raise = new(settings, actions);
-    private long _retryAtMs = long.MinValue;
+    private long _secondWindRetryAtMs = long.MinValue;
+    private long _lucidDreamingRetryAtMs = long.MinValue;
 
-    public static bool OwnsKey(ActionCatalogKey key) => key == SecondWindKey || FrameworkRaiseDecision.OwnsKey(key);
+    public static bool OwnsKey(ActionCatalogKey key) => key == SecondWindKey || key == LucidDreamingKey || FrameworkRaiseDecision.OwnsKey(key);
 
     public static bool IsRaise(ActionCatalogKey key) => FrameworkRaiseDecision.IsRaise(key);
 
     public void NoteFailure(ActionCatalogKey key, long nowMs)
     {
         if (key == SecondWindKey)
-            _retryAtMs = nowMs + RetryDelayMs;
+            _secondWindRetryAtMs = nowMs + RetryDelayMs;
+        else if (key == LucidDreamingKey)
+            _lucidDreamingRetryAtMs = nowMs + RetryDelayMs;
         else if (FrameworkRaiseDecision.OwnsKey(key))
             _raise.DelayRetryUntil(nowMs + RetryDelayMs);
     }
 
     public void Reset()
     {
-        _retryAtMs = long.MinValue;
+        _secondWindRetryAtMs = long.MinValue;
+        _lucidDreamingRetryAtMs = long.MinValue;
         _raise.DelayRetryUntil(long.MinValue);
     }
 
@@ -38,19 +45,39 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         holdFrame = false;
         if (canUseOgcd && SelectSecondWind(frame) is { } secondWind)
             return secondWind;
-        return _raise.Select(frame, canUseOgcd, out holdFrame);
+        var raise = _raise.Select(frame, canUseOgcd, out holdFrame);
+        return raise is not null || holdFrame || !canUseOgcd ? raise : SelectLucidDreaming(frame);
     }
 
     private FrameworkActionChoice? SelectSecondWind(in CombatFrame frame)
     {
         var threshold = settings.EffectiveSecondWindHpThresholdPercent;
-        if (threshold == 0 || frame.Header.SampledAtMs < _retryAtMs || frame.Encounter.IsPvp != false
+        if (threshold == 0 || frame.Header.SampledAtMs < _secondWindRetryAtMs || frame.Encounter.IsPvp != false
             || frame.Player is not { Role: JobRole.MeleeDps or JobRole.RangedDps, InCombat: true,
                 IsDead: not true, CurrentHp: > 0 and var hp, MaxHp: > 0 and var maxHp }
             || hp * 100L > maxHp * (long)threshold
-            || !actions.IsUnlocked(SecondWindId) || !actions.IsLevelEnough(SecondWindId) || !actions.IsReady(SecondWindId))
+            || !CanUse(SecondWindId))
             return null;
 
-        return new(new(SecondWindKey, ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self, Source: "host.action"), SecondWindId);
+        return SelfAbility(SecondWindKey, SecondWindId);
     }
+
+    private FrameworkActionChoice? SelectLucidDreaming(in CombatFrame frame)
+    {
+        var threshold = settings.EffectiveLucidDreamingMpThresholdPercent;
+        if (threshold == 0 || frame.Header.SampledAtMs < _lucidDreamingRetryAtMs || frame.Encounter.IsPvp != false
+            || frame.Player is not { Role: JobRole.Healer or JobRole.MagicDps, InCombat: true, IsDead: false,
+                CurrentMp: { } mp, MaxMp: > 0 and var maxMp }
+            || mp >= maxMp || mp * 100L > maxMp * (long)threshold
+            || FrameQuery.Status(frame, frame.Player.ObjectId, LucidDreamingStatusId) is { RemainingMs: null or > 0 }
+            || !CanUse(LucidDreamingId))
+            return null;
+
+        return SelfAbility(LucidDreamingKey, LucidDreamingId);
+    }
+
+    private bool CanUse(uint actionId) => actions.IsUnlocked(actionId) && actions.IsLevelEnough(actionId) && actions.IsReady(actionId);
+
+    private static FrameworkActionChoice SelfAbility(ActionCatalogKey key, uint actionId) =>
+        new(new(key, ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self, Source: "host.action"), actionId);
 }

@@ -19,6 +19,7 @@ public sealed class Rotation
     private AoeTargetingCallback? _aoeTargeting;
     private MitigationCallback? _mitigation;
     private MitigationCallback? _tankBusterMitigation;
+    private bool _includePartyTankBusterTargets;
     private Action? _dispose;
     private ActionCatalog? _catalog;
     private IReadOnlyList<ICustomUiTab>? _customUiTabs;
@@ -100,8 +101,15 @@ public sealed class Rotation
     public Rotation AoeTargeting(AoeTargetingCallback callback) { SetOnce(ref _aoeTargeting, callback, nameof(AoeTargeting)); return this; }
     /// <summary>声明自动AoE减伤回调；回调只选择动作，提交由宿主负责。</summary>
     public Rotation Mitigation(MitigationCallback callback) { SetOnce(ref _mitigation, callback, nameof(Mitigation)); return this; }
-    /// <summary>声明自动死刑减伤回调，只接收读条明确指向自身的坦克死刑。</summary>
+    /// <summary>声明自动死刑减伤回调，只接收明确指向自身的坦克死刑。</summary>
     public Rotation TankBusterMitigation(MitigationCallback callback) { SetOnce(ref _tankBusterMitigation, callback, nameof(TankBusterMitigation)); return this; }
+    /// <summary>声明自动死刑减伤回调。允许把明确指向其他小队成员的死刑也交给此回调。</summary>
+    public Rotation TankBusterMitigation(MitigationCallback callback, bool includePartyTargets)
+    {
+        TankBusterMitigation(callback);
+        _includePartyTankBusterTargets = includePartyTargets;
+        return this;
+    }
     /// <summary>设置释放回调。</summary>
     public Rotation OnDispose(Action callback) { SetOnce(ref _dispose, callback, nameof(OnDispose)); return this; }
     /// <summary>声明自定义 ImGui tab 集合。每个 tab 必须有非空唯一的 TabNameKey。宿主在 Standard 页面之后渲染。</summary>
@@ -140,7 +148,8 @@ public sealed class Rotation
         {
             AoeTargeting = _aoeTargeting,
             Mitigation = _mitigation,
-            TankBusterMitigation = _tankBusterMitigation
+            TankBusterMitigation = _tankBusterMitigation,
+            IncludePartyTankBusterTargets = _includePartyTankBusterTargets
         };
     }
 
@@ -207,6 +216,8 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
     public AoeTargetingCallback? AoeTargeting { get; set; }
     public MitigationCallback? Mitigation { get; set; }
     public MitigationCallback? TankBusterMitigation { get; set; }
+    /// <summary>是否同时处理指向其他小队成员的死刑。</summary>
+    public bool IncludePartyTankBusterTargets { get; init; }
     public Action? Dispose { get; private set; } = dispose;
     public ActionCatalog ActionCatalog { get; } = catalog;
     /// <summary>自定义 ImGui tab 集合；可能为空。</summary>

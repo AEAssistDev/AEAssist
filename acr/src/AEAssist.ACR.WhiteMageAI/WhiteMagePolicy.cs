@@ -35,9 +35,6 @@ internal static class WhiteMagePolicy
         var allies = new WhiteMageParty(frame);
         if (WhiteMageHealing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal)) is { } healing)
             return healing;
-        if (FrameQuery.MpPercent(frame.Player) is <= 80 && !HasStatus(frame, frame.Player.ObjectId, LucidStatus)
-            && Ready(frame, Lucid))
-            return IntentBuild.Ogcd(Lucid.Key, target: ActionTarget.Self);
 
         return WhiteMageDamage.Ogcd(frame, level, context.ReadBool(WhiteMageSettings.Burst));
     }

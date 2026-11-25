@@ -6,6 +6,8 @@ public sealed class CombatRoutineSettings
 {
     internal const int DefaultSecondWindHpThresholdPercent = 30;
     internal const int MaximumSecondWindHpThresholdPercent = 90;
+    internal const int DefaultLucidDreamingMpThresholdPercent = 80;
+    internal const int MaximumLucidDreamingMpThresholdPercent = 100;
     public bool IsEnabled { get; set; }
     public string SelectedRotationKey { get; set; } = string.Empty;
     public string LastReloadFolder { get; set; } = string.Empty;
@@ -19,6 +21,8 @@ public sealed class CombatRoutineSettings
     public bool AutoMitigation { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }
+    // 未设置时使用宿主默认值，0 表示关闭自动醒梦。
+    public int? LucidDreamingMpThresholdPercent { get; set; }
     // 自动复活与读条许可由框架统一使用。
     public bool AutoRaise { get; set; } = true;
     public bool AllowHardcastRaise { get; set; }
@@ -30,6 +34,8 @@ public sealed class CombatRoutineSettings
 
     internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
+    internal int EffectiveLucidDreamingMpThresholdPercent => Math.Clamp(
+        LucidDreamingMpThresholdPercent ?? DefaultLucidDreamingMpThresholdPercent, 0, MaximumLucidDreamingMpThresholdPercent);
 
     internal RaiseTargetScope EffectiveRaiseScope => RaiseScope is RaiseTargetScope.PartyAndAlliance or RaiseTargetScope.AllPlayers
         ? RaiseScope : RaiseTargetScope.PartyOnly;

@@ -21,15 +21,17 @@ public sealed class WarriorCombatRunTests
     private const ulong Enemy = 10;
 
     [Theory]
-    [InlineData(5, new uint[] { 31, 37, 31 })]
-    [InlineData(35, new uint[] { 31, 37, 42 })]
-    [InlineData(40, new uint[] { 41, 16462 })]
-    [InlineData(100, new uint[] { 31, 37, 45 })]
-    public void LevelSyncChoosesAnAvailableCombo(byte level, uint[] expected)
+    [InlineData(5, new uint[] { 31, 37, 31 }, null)]
+    [InlineData(35, new uint[] { 31, 37, 42 }, 38u)]
+    [InlineData(40, new uint[] { 41, 16462 }, 38u)]
+    [InlineData(100, new uint[] { 31, 37, 45 }, 7389u)]
+    public void LevelSyncChoosesAvailableComboAndBurstActions(byte level, uint[] expected, uint? expectedBurst)
     {
-        var attempts = Run(World(level), 9500, ("burst", false));
+        var attempts = Run(World(level), 9500);
         var weaponSkills = attempts.Where(a => a.ActualId is 31 or 37 or 42 or 45 or 41 or 16462);
         Assert.Equal(expected, weaponSkills.Take(expected.Length).Select(a => a.ActualId));
+        var burstActions = attempts.Where(a => a.ActualId is 38 or 7389).Select(a => a.ActualId);
+        Assert.Equal(expectedBurst is { } burst ? new[] { burst } : Array.Empty<uint>(), burstActions);
     }
 
     [Fact]
@@ -60,8 +62,9 @@ public sealed class WarriorCombatRunTests
         world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(beast) });
         world.SetStatuses([new(world.Player.ObjectId, 2677, world.Player.ObjectId, 40_000, 1)]);
         world.PutOnRecast(52, 0);
+        world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
 
-        var gcds = Run(world, 6500, ("burst", false)).Where(a => a.ActionKind == ActionKind.Gcd);
+        var gcds = Run(world, 6500).Where(a => a.ActionKind == ActionKind.Gcd);
         Assert.Equal(new[] { 31u, 37u, thirdGcd }, gcds.Select(a => a.ActualId));
     }
 
@@ -87,8 +90,9 @@ public sealed class WarriorCombatRunTests
         StatusSnapshot tempest = new(world.Player.ObjectId, 2677, world.Player.ObjectId, 40_000, 1);
         world.SetStatuses(buff == 0 ? [tempest] : [tempest, new(buffTarget, buff, 23, 15_000, 1)]);
         world.PutOnRecast(52, 0);
+        world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
 
-        var attempts = Run(world, 10_000, ("burst", false));
+        var attempts = Run(world, 10_000);
         Assert.Equal(expected, attempts.Count(a => a.ActualId == 7386));
     }
 
@@ -103,12 +107,13 @@ public sealed class WarriorCombatRunTests
         world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
         world.SetStatuses([new(player, 2677, player, 40_000, 1)]);
         world.PutOnRecast(52, 0);
+        world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
         var attempts = RunWithFrames(world, 8000, (scenario, elapsed) =>
         {
             scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 127_000 + elapsed });
             if (receivesBuff && elapsed == arrival)
                 scenario.SetStatuses([new(player, 2677, player, 40_000, 1), new(player, 141, 23, 15_000, 1)]);
-        }, ("burst", false));
+        });
 
         var charges = attempts.Where(a => a.ActualId == 7386).ToArray();
         Assert.Equal(receivesBuff ? 3 : 1, charges.Length);
@@ -128,6 +133,7 @@ public sealed class WarriorCombatRunTests
         world.SetStatuses([tempest, chaos]);
         world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) });
         world.PutOnRecast(52, 0);
+        world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
         if (hasPartyBuffer)
             world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
 
@@ -136,7 +142,7 @@ public sealed class WarriorCombatRunTests
             scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 122_000 + elapsed });
             if (hasPartyBuffer && elapsed == arrival)
                 scenario.SetStatuses([tempest, chaos with { RemainingMs = 20_000 - arrival }, new(player, 141, 23, 15_000, 1)]);
-        }, ("burst", false));
+        });
 
         var spender = Assert.Single(attempts, a => a.ActualId == 16465);
         Assert.Equal(hasPartyBuffer ? 31u : 16465u, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
@@ -215,15 +221,19 @@ public sealed class WarriorCombatRunTests
         Assert.DoesNotContain(attempts, a => a.ActualId is 7387 or 3549 or 16465);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OutsideMeleeUsesTomahawkAndOnlyClosesDistanceWhenEnabled(bool gapCloser)
+    [Fact]
+    public void OutsideMeleeUsesTomahawkAndHoldsOnslaughtAndPrimalRend()
     {
-        var attempts = Run(World(distance: 12), 5000, ("gap-closer", gapCloser));
+        var world = World(distance: 12);
+        var player = world.Player.ObjectId;
+        world.SetStatuses([
+            new(player, WarriorJobFacts.TempestStatus, player, 20_000, 1),
+            new(player, WarriorJobFacts.RendReadyStatus, player, 2_000, 1)
+        ]);
+
+        var attempts = Run(world, 5000);
         Assert.Contains(attempts, a => a.ActualId == 46 && a.TargetObjectId == Enemy);
-        Assert.Equal(gapCloser, attempts.Any(a => a.ActualId == 7386 && a.TargetObjectId == Enemy));
-        Assert.DoesNotContain(attempts, a => a.ActualId == 31);
+        Assert.DoesNotContain(attempts, a => a.ActualId is 31 or 7386 or 25753);
     }
 
     [Fact]
@@ -247,6 +257,95 @@ public sealed class WarriorCombatRunTests
         Assert.Contains(enabled, a => a.ActualId == 25751);
         Assert.DoesNotContain(enabled, a => a.ActualId == 48);
     }
+
+    [Theory]
+    [InlineData(100, true, false, 100u, true)]
+    [InlineData(76, true, false, 100u, true)]
+    [InlineData(75, true, false, 100u, false)]
+    [InlineData(100, false, false, 100u, false)]
+    [InlineData(100, true, true, 100u, false)]
+    [InlineData(100, true, false, 60u, false)]
+    public void NascentFlashProtectsTheLowestEligibleAllyAndSharesTheSelfDefensiveRecast(
+        byte level, bool mitigate, bool onRecast, uint selfHp, bool expected)
+    {
+        var world = World(level, hp: selfHp);
+        var allies = new[] { PartyAlly(2, 20, 45, 5), PartyAlly(3, 21, 20, 6),
+            PartyAlly(4, 22, 10, 7), PartyAlly(5, 23, 5, 40), PartyAlly(6, 24, 0, 3) };
+        world.SetParty(allies);
+        world.SetEntities([.. world.Entities, .. allies.Select(ally =>
+        {
+            var entity = Entity(ally.ObjectId, CombatEntityCategory.PartyMember, ally.PositionYalms!.Value, ally.CurrentHp!.Value);
+            return entity with { Snapshot = entity.Snapshot with { IsDead = ally.IsDead } };
+        })]);
+        world.SetStatuses([new(22, WarriorJobFacts.NascentGlintStatus, 20, 8_000, 1)]);
+        var selfDefensive = level >= 82 ? WarriorActions.BloodwhettingId : WarriorActions.Intuition.CanonicalId;
+        if (onRecast)
+            world.PutOnRecast(selfDefensive, 0);
+
+        var attempts = RunWithFrames(world, 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = mitigate;
+        });
+
+        var flashes = attempts.Where(a => a.ActualId == WarriorActions.NascentFlash.CanonicalId);
+        if (expected)
+        {
+            Assert.Equal(21ul, Assert.Single(flashes).TargetObjectId);
+            Assert.True(world.TryGetStatus(WarriorJobFacts.NascentGlintStatus, 21, out _));
+            Assert.True(world.GetCooldownMs(selfDefensive) > 0);
+        }
+        else
+        {
+            Assert.Empty(flashes);
+        }
+        if (selfHp == 60)
+            Assert.Contains(attempts, attempt => attempt.ActualId == selfDefensive && attempt.TargetObjectId == world.Player.ObjectId);
+        Assert.Equal(Enemy, world.CurrentTargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(5, 0L, true)]
+    [InlineData(29, 1_000L, true)]
+    [InlineData(5, 4_000L, false)]
+    [InlineData(32, 0L, false)]
+    public void AllyTankBusterProtectsTheMarkedMemberEvenAtFullHp(float distance, long glintMs, bool expected)
+    {
+        var ally = PartyAlly(2, 20, 100, distance);
+        InRotation(World(), (_, loaded) =>
+        {
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100,
+                    PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
+                },
+                Party = new[] { ally },
+                Statuses = glintMs > 0 ? new[] { new StatusSnapshot(ally.ObjectId, WarriorJobFacts.NascentGlintStatus, 21, glintMs, 1) } : [],
+                ActionStates = new[] { default(ActionStateSnapshot) with
+                {
+                    ActionKey = WarriorActions.NascentFlash.Key,
+                    Availability = Availability.Available, IsUnlocked = true, IsUsable = false, IsOffCooldown = true,
+                    ResolvedId = WarriorActions.NascentFlash.CanonicalId
+                } }
+            };
+            var request = new MitigationRequest(Enemy, 1000, 2_500) { TargetObjectId = ally.ObjectId };
+            var action = loaded.Rotation.ResolveTankBusterMitigation(frame, request, 1);
+            if (expected)
+                Assert.Equal(new MitigationAction(WarriorActions.NascentFlash.Key, ActionTarget.ForObjectId(ally.ObjectId)), action);
+            else
+                Assert.Null(action);
+            return true;
+        });
+    }
+
+    private static PartyMemberSnapshot PartyAlly(byte slot, ulong id, uint hp, float distance) =>
+        new(slot, id, JobId.WhiteMage, 100, hp, 100, 10_000, 10_000, hp == 0)
+        {
+            Role = JobRole.Healer, PositionYalms = new Vector3(distance, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
+        };
 
     [Theory]
     [InlineData(true, true)]

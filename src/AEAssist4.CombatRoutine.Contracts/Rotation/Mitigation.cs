@@ -11,6 +11,9 @@ public readonly record struct MitigationRequest(ulong CasterObjectId, uint Enemy
 
     /// <summary>标记附着的单位；只有读条或目标未知时为 0。</summary>
     public ulong MarkerTargetObjectId { get; init; }
+
+    /// <summary>死刑明确指向的小队成员或玩家；未识别到独立伤害目标时为 0。</summary>
+    public ulong TargetObjectId { get; init; }
 }
 
 /// <summary>在线特效名单识别出的伤害标记。</summary>

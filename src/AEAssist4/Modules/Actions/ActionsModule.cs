@@ -13,25 +13,31 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
 {
     private static readonly RaiseTargetScope[] RaiseScopes = Enum.GetValues<RaiseTargetScope>();
 
-    public ModuleInfo Info { get; } = new("actions", "module.actions", ModuleOrder.Actions); // 技能
+    public ModuleInfo Info { get; } = new("actions", "module.actions", ModuleOrder.Actions); // 共通技能
 
     public void DrawContent()
     {
         var settings = configuration.CombatRoutine;
-        UiText.Label(App.Loc("actions.healing")); // 治疗
-        var threshold = settings.EffectiveSecondWindHpThresholdPercent;
-        if (UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref threshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent)) // 内丹血量阈值（%）
-        {
-            settings.SecondWindHpThresholdPercent = Math.Clamp(threshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent);
-            configuration.Save(pluginInterface);
-        }
+        UiText.Label(App.Loc("actions.recovery")); // 恢复
+        var hpThreshold = settings.EffectiveSecondWindHpThresholdPercent;
+        var changed = UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent); // 内丹血量阈值（%）
+        if (changed)
+            settings.SecondWindHpThresholdPercent = Math.Clamp(hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent);
         UiTooltip.ForLast(App.Loc("actions.second_wind_hp_hint")); // 启用战斗调度后由框架自动使用内丹，设为 0 关闭
+
+        var mpThreshold = settings.EffectiveLucidDreamingMpThresholdPercent;
+        if (UiInput.SliderInt(App.Loc("actions.lucid_dreaming_mp"), ref mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent)) // 醒梦 MP 阈值（%）
+        {
+            settings.LucidDreamingMpThresholdPercent = Math.Clamp(mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent);
+            changed = true;
+        }
+        UiTooltip.ForLast(App.Loc("actions.lucid_dreaming_mp_hint")); // 启用战斗调度后由框架按 MP 阈值自动使用醒梦，设为 0 关闭
 
         UiLayout.Spacer();
         UiLayout.Divider();
         UiLayout.Spacer();
         UiText.Label(App.Loc("actions.raising")); // 复活
-        var changed = ConfigCheckbox.Draw(App.Loc("actions.auto_raise"), settings.AutoRaise, value => settings.AutoRaise = value); // 自动复活
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_raise"), settings.AutoRaise, value => settings.AutoRaise = value); // 自动复活
         UiTooltip.ForLast(App.Loc("actions.auto_raise_hint")); // 战斗内外均可按所选范围自动复活，无需选择 ACR
         changed |= DrawRaiseScope(settings);
         if (settings.AutoRaise)

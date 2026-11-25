@@ -34,6 +34,7 @@ public static class WarriorActions
     public static readonly ActionCatalogEntry Onslaught = Ogcd("onslaught", 7386, Hostile);
     public static readonly ActionCatalogEntry Defiance = Ogcd("defiance", 48);
     public static readonly ActionCatalogEntry Intuition = Ogcd("raw-intuition", 3551, replace: true);
+    public static readonly ActionCatalogEntry NascentFlash = Ogcd("nascent-flash", 16464, Friendly);
     public static readonly ActionCatalogEntry Equilibrium = Ogcd("equilibrium", 3552);
     public static readonly ActionCatalogEntry Thrill = Ogcd("thrill-of-battle", 40);
     public static readonly ActionCatalogEntry Rampart = Ogcd("rampart", 7531);
@@ -47,7 +48,7 @@ public static class WarriorActions
     public static readonly ActionCatalog Catalog = new([
         HeavySwing, Maim, StormsPath, StormsEye, Tomahawk, Overpower, Tempest, SingleSpender, AreaSpender,
         InnerChaos, ChaoticCyclone, Rend, Ruination, Burst, Infuriate, Wrath, Upheaval, Orogeny, Onslaught,
-        Defiance, Intuition, Equilibrium, Thrill, Rampart, Vengeance, Holmgang, Shake, Reprisal, Shirk, Potion
+        Defiance, Intuition, NascentFlash, Equilibrium, Thrill, Rampart, Vengeance, Holmgang, Shake, Reprisal, Shirk, Potion
     ]);
 
     // 职业升级允许替换；原初的混沌和原初的怒震各有自己的动作键。

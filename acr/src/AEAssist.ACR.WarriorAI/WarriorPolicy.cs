@@ -29,7 +29,6 @@ internal static class WarriorPolicy
                 : ResolverResult.NoDecision;
 
         var hits = CountNearby(frame);
-        var autoAoe = context.ReadBool(WarriorSettings.Aoe);
         var gcdMs = GcdDuration(frame);
         var raid = WarriorPartyBurst.Read(frame, target);
         var expectedSoon = raid.ExpectedSoon(gcdMs);
@@ -38,20 +37,19 @@ internal static class WarriorPolicy
         var releaseStacks = release is { RemainingMs: null or > 0 } ? release.Value.Stacks ?? 1 : 0;
         var beast = frame.JobGauge?.Warrior?.Beast;
         var infuriateNeedsRoom = NeedsInfuriateRoom(frame, beast, InfuriateCapHorizon(level, gcdMs));
-        var roomBeforeRelease = NeedsRoomBeforeRelease(frame, context, level, beast, gcdMs);
+        var roomBeforeRelease = NeedsRoomBeforeRelease(frame, level, beast, gcdMs);
         var extendWithRelease = tempest > gcdMs + ProcMarginMs && Ready(frame, Burst)
-            && context.ReadBool(WarriorSettings.Burst) && !roomBeforeRelease && releaseStacks == 0;
+            && !roomBeforeRelease && releaseStacks == 0;
         var refreshTempest = tempest <= Math.Clamp(4 * gcdMs, 7000, 15_000) && !extendWithRelease;
-        var combo = PickCombo(frame, level, melee, hits, autoAoe, refreshTempest);
+        var combo = PickCombo(frame, level, melee, hits, refreshTempest);
         var overflow = combo is { } next && beast + WarriorActionTable.ComboBeastGain(next, level) > BeastCap;
 
         var ruinationReady = melee && HasStatus(frame, RuinationReadyStatus) && Ready(frame, Ruination);
-        var rendInRange = melee || (distance is <= RangedReach && context.ReadBool(WarriorSettings.GapCloser));
-        var rendReady = rendInRange && HasStatus(frame, RendReadyStatus) && Ready(frame, Rend);
+        var rendReady = melee && HasStatus(frame, RendReadyStatus) && Ready(frame, Rend);
         var chaos = beast is >= BeastCost && HasStatus(frame, NascentChaosStatus)
-            ? PickChaos(frame, level, melee, hits, autoAoe) : null;
+            ? PickChaos(frame, level, melee, hits) : null;
         var spender = beast is >= BeastCost || releaseStacks > 0
-            ? PickSpender(frame, level, melee, hits, autoAoe) : null;
+            ? PickSpender(frame, level, melee, hits) : null;
 
         var releaseDeadline = releaseStacks * gcdMs + ProcMarginMs;
         if (releaseStacks > 0 && spender is { } urgentSpender && release?.RemainingMs <= releaseDeadline)
@@ -61,7 +59,7 @@ internal static class WarriorPolicy
             return WeaponSkill(clearChaos, hostile);
         if (ruinationReady && Remaining(frame, RuinationReadyStatus) <= gcdMs + ProcMarginMs)
             return IntentBuild.Gcd(Ruination.Key, hostile);
-        if (rendReady && (!melee || Remaining(frame, RendReadyStatus) <= gcdMs + ProcMarginMs))
+        if (rendReady && Remaining(frame, RendReadyStatus) <= gcdMs + ProcMarginMs)
             return IntentBuild.Gcd(Rend.Key, hostile);
         if (chaos is { } urgentChaos && Remaining(frame, NascentChaosStatus) <= gcdMs + ProcMarginMs)
             return WeaponSkill(urgentChaos, hostile);
@@ -96,6 +94,8 @@ internal static class WarriorPolicy
 
         if (WarriorDefense.Personal(frame) is { } defense)
             return defense;
+        if (WarriorDefense.AllyEmergency(frame, level) is { } allyDefense)
+            return allyDefense;
         if (context.ReadBool(WarriorSettings.Defiance)
             && FrameQuery.Status(frame, frame.Player.ObjectId, DefianceStatus) is null && Ready(frame, Defiance))
             return SelfOgcd(Defiance);
@@ -106,8 +106,7 @@ internal static class WarriorPolicy
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
         var hits = CountNearby(frame);
         var tempest = HasStatus(frame, TempestStatus);
-        var autoAoe = context.ReadBool(WarriorSettings.Aoe);
-        var canApplyTempest = level >= TempestSingleLevel || (autoAoe && level >= TempestAoeLevel);
+        var canApplyTempest = level >= TempestAoeLevel;
         var hasUptime = melee || hits > 0;
         var gcdMs = GcdDuration(frame);
         var raid = WarriorPartyBurst.Read(frame, target);
@@ -118,9 +117,9 @@ internal static class WarriorPolicy
             && (!expectedSoon || Remaining(frame, WrathReadyStatus) <= gcdMs || Ready(frame, Burst)))
             return SelfOgcd(Wrath);
 
-        if (hasUptime && (!canApplyTempest || tempest) && context.ReadBool(WarriorSettings.Burst)
+        if (hasUptime && (!canApplyTempest || tempest)
             && !releasing && !HasStatus(frame, BerserkStatus) && !HasStatus(frame, WrathReadyStatus)
-            && Ready(frame, Burst) && !NeedsRoomBeforeRelease(frame, context, level, beast, gcdMs))
+            && Ready(frame, Burst) && !NeedsRoomBeforeRelease(frame, level, beast, gcdMs))
             return SelfOgcd(Burst);
 
         if (melee && releasing && target is ({ IsBoss: true } or { IsDummy: true })
@@ -138,7 +137,7 @@ internal static class WarriorPolicy
 
         if (hasUptime && (!canApplyTempest || tempest) && !expectedSoon)
         {
-            if (autoAoe && hits * WarriorActionTable.OrogenyPotency > WarriorActionTable.UpheavalPotency(level)
+            if (hits * WarriorActionTable.OrogenyPotency > WarriorActionTable.UpheavalPotency(level)
                 && Ready(frame, Orogeny))
                 return SelfOgcd(Orogeny);
             if (melee && Ready(frame, Upheaval))
@@ -148,24 +147,21 @@ internal static class WarriorPolicy
         }
 
         // 团辅中倾泻猛攻，平时只防充能停转，给下一轮团辅蓄层。
-        if (distance is <= RangedReach && Ready(frame, Onslaught)
-            && (melee ? tempest && (raid.RemainingMs > ProcMarginMs
-                    || !expectedSoon && NearChargeCap(FrameQuery.Action(frame, Onslaught.Key), gcdMs))
-                : context.ReadBool(WarriorSettings.GapCloser)))
+        if (melee && tempest && Ready(frame, Onslaught)
+            && (raid.RemainingMs > ProcMarginMs || !expectedSoon && NearChargeCap(FrameQuery.Action(frame, Onslaught.Key), gcdMs)))
             return IntentBuild.Ogcd(Onslaught.Key, target: hostile);
 
         return ResolverResult.NoDecision;
     }
 
-    private static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, bool melee, int hits, bool autoAoe,
-        bool refreshTempest)
+    private static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, bool melee, int hits, bool refreshTempest)
     {
         var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
-        if (hits > 0 && combo == Overpower.CanonicalId && Ready(frame, Tempest) && (autoAoe || refreshTempest))
+        if (hits > 0 && combo == Overpower.CanonicalId && Ready(frame, Tempest))
             return Tempest;
 
         // 40–49 级只有秘银暴风能建立战场风暴。
-        if (autoAoe && hits > 0 && (hits >= 3 || hits >= 2 && level < 26
+        if (hits > 0 && (hits >= 3 || hits >= 2 && level < 26
             || refreshTempest && level is >= TempestAoeLevel and < TempestSingleLevel)
             && Ready(frame, Overpower))
             return Overpower;
@@ -184,19 +180,19 @@ internal static class WarriorPolicy
         return Ready(frame, HeavySwing) ? HeavySwing : null;
     }
 
-    private static ActionCatalogEntry? PickSpender(ICombatFrame frame, byte level, bool melee, int hits, bool autoAoe)
+    private static ActionCatalogEntry? PickSpender(ICombatFrame frame, byte level, bool melee, int hits)
     {
-        if (hits > 0 && (!melee || autoAoe
-            && hits * WarriorActionTable.AreaSpenderPotency(level) > WarriorActionTable.SingleSpenderPotency(level))
+        if (hits > 0 && (!melee
+            || hits * WarriorActionTable.AreaSpenderPotency(level) > WarriorActionTable.SingleSpenderPotency(level))
             && Ready(frame, AreaSpender))
             return AreaSpender;
         return melee && Ready(frame, SingleSpender) ? SingleSpender : null;
     }
 
-    private static ActionCatalogEntry? PickChaos(ICombatFrame frame, byte level, bool melee, int hits, bool autoAoe)
+    private static ActionCatalogEntry? PickChaos(ICombatFrame frame, byte level, bool melee, int hits)
     {
         if (hits > 0 && (!melee || level < InnerChaosLevel
-            || autoAoe && hits * WarriorActionTable.ChaoticCyclonePotency > WarriorActionTable.InnerChaosPotency)
+            || hits * WarriorActionTable.ChaoticCyclonePotency > WarriorActionTable.InnerChaosPotency)
             && Ready(frame, ChaoticCyclone))
             return ChaoticCyclone;
         return melee && Ready(frame, InnerChaos) ? InnerChaos : null;
@@ -206,8 +202,8 @@ internal static class WarriorPolicy
         beast is > BeastCap - BeastCost && !HasStatus(frame, NascentChaosStatus)
         && NearChargeCap(FrameQuery.Action(frame, Infuriate.Key), horizon);
 
-    private static bool NeedsRoomBeforeRelease(ICombatFrame frame, ICallbackContext context, byte level, byte? beast, long gcdMs) =>
-        level >= ReleaseLevel && context.ReadBool(WarriorSettings.Burst)
+    private static bool NeedsRoomBeforeRelease(ICombatFrame frame, byte level, byte? beast, long gcdMs) =>
+        level >= ReleaseLevel
         && !HasStatus(frame, ReleaseStatus) && !HasStatus(frame, WrathReadyStatus)
         && FrameQuery.ActionReadySoon(frame, Burst.Key, gcdMs)
         && NeedsInfuriateRoom(frame, beast, ReleaseChargeHorizonMs);

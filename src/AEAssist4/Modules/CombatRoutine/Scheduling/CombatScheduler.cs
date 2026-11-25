@@ -618,12 +618,13 @@ public sealed class CombatScheduler
         if (!allowAoe && !allowTankBuster)
             return default;
 
-        var (tankBuster, aoe) = _mitigation.Find(frame, allowAoe, allowTankBuster);
-        if (aoe is { } party && (tankBuster is not { } personal || party.ImpactAtMs < personal.ImpactAtMs))
-            return ResolveMitigation(frame, rotation, aoe, DecisionSource.Mitigation)
-                ?? ResolveMitigation(frame, rotation, tankBuster, DecisionSource.TankBusterMitigation) ?? default;
-        return ResolveMitigation(frame, rotation, tankBuster, DecisionSource.TankBusterMitigation)
-            ?? ResolveMitigation(frame, rotation, aoe, DecisionSource.Mitigation) ?? default;
+        var (tankBuster, aoe, allyTankBuster) = _mitigation.Find(frame, allowAoe, allowTankBuster, rotation.IncludePartyTankBusterTargets);
+        var decision = aoe is { } party && (tankBuster is not { } personal || party.ImpactAtMs < personal.ImpactAtMs)
+            ? ResolveMitigation(frame, rotation, aoe, DecisionSource.Mitigation)
+                ?? ResolveMitigation(frame, rotation, tankBuster, DecisionSource.TankBusterMitigation)
+            : ResolveMitigation(frame, rotation, tankBuster, DecisionSource.TankBusterMitigation)
+                ?? ResolveMitigation(frame, rotation, aoe, DecisionSource.Mitigation);
+        return decision ?? ResolveMitigation(frame, rotation, allyTankBuster, DecisionSource.TankBusterMitigation) ?? default;
     }
 
     private FrameDecision? ResolveMitigation(in CombatFrame frame, IRotationCallbackHost rotation,
@@ -635,13 +636,18 @@ public sealed class CombatScheduler
         var selection = tankBuster
             ? rotation.ResolveTankBusterMitigation(_callbackFrame, request, _epoch)
             : rotation.ResolveMitigation(_callbackFrame, request, _epoch);
-        if (selection is not { } action || !FrameQuery.ActionReady(frame, action.ActionKey))
+        if (selection is not { } action)
             return null;
 
         foreach (var entry in rotation.ActionCatalog.Entries)
         {
             if (entry.Key != action.ActionKey || entry.Kind != ActionKind.Ogcd)
                 continue;
+            var ready = entry.TargetCompatibility == ActionTargetCompatibility.Friendly && action.Target.Kind == ActionTargetKind.ObjectId
+                ? FrameQuery.ActionReadyForExplicitTarget(frame, action.ActionKey)
+                : FrameQuery.ActionReady(frame, action.ActionKey);
+            if (!ready)
+                return null;
             var intent = new ActionIntent(action.ActionKey, ActionKind.Ogcd, ActionLane.Ogcd, action.Target,
                 DeadlineMs: IncomingDamageMitigation.Deadline(request),
                 Source: tankBuster ? "tank-buster-mitigation" : "mitigation");

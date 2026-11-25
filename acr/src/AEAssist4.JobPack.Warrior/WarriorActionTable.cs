@@ -11,6 +11,7 @@ public static class WarriorActionTable
 {
     private const long ComboMs = 30_000;
     private const ushort SharedDamageRecast = 9;
+    private const ushort SharedShortMitigationRecast = 7;
     private static readonly IReadOnlyList<SimulatedActionSpec>[] ByLevel =
         Enumerable.Range(0, 101).Select(level => Create((byte)level)).ToArray();
 
@@ -78,10 +79,12 @@ public static class WarriorActionTable
                 Preconditions = [LacksStatus(DefianceStatus)],
                 AppliedStatuses = [SelfStatus(DefianceStatus, int.MaxValue)]
             },
-            Ability(Intuition, 56, 25, upgrade: level >= 82 ? BloodwhettingId : 0) with
+            Ability(Intuition, 56, 25, upgrade: level >= BloodwhettingLevel ? BloodwhettingId : 0) with
             {
-                AppliedStatuses = level >= 82 ? [SelfStatus(BloodwhettingStatus, 8000)] : [SelfStatus(RawIntuitionStatus, 6000)]
+                RecastGroup = SharedShortMitigationRecast,
+                AppliedStatuses = level >= BloodwhettingLevel ? [SelfStatus(BloodwhettingStatus, 8000)] : [SelfStatus(RawIntuitionStatus, 6000)]
             },
+            NascentFlashAction(level),
             Ability(Equilibrium, 58, 60),
             Ability(Thrill, 30, 90) with { AppliedStatuses = [SelfStatus(ThrillStatus, 10_000)] },
             Ability(Rampart, 8, 90) with { AppliedStatuses = [SelfStatus(RampartStatus, 20_000)] },
@@ -176,6 +179,14 @@ public static class WarriorActionTable
                 : level >= TempestAoeLevel ? [buff, extend] : [buff]
         };
     }
+
+    private static SimulatedActionSpec NascentFlashAction(byte level) => Ability(NascentFlash, NascentFlashLevel, 25, NascentFlashRange) with
+    {
+        RecastGroup = SharedShortMitigationRecast,
+        AppliedStatuses = level >= BloodwhettingLevel
+            ? [SelfStatus(NascentFlashStatus, 8000), new(NascentGlintStatus, 8000), new(StemTheFlowStatus, 4000), new(StemTheTideStatus, 20_000)]
+            : [SelfStatus(NascentFlashStatus, 6000), new(NascentGlintStatus, 6000)]
+    };
 
     private static SimulatedActionSpec Weapon(ActionCatalogEntry action, byte level, int potency,
         float range = MeleeRange, uint upgrade = 0) =>
