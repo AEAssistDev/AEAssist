@@ -9,6 +9,7 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 
@@ -30,7 +31,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     IMemApiCombat combat,
     IMemApiTarget target,
     IPotionItemResolver potions,
-    IClock clock) : ICombatFrameSnapshotSource
+    IClock clock,
+    IMemApiData data) : ICombatFrameSnapshotSource
 {
     private bool _wasLoggedIn;
     private uint _territoryId;
@@ -64,17 +66,18 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     public PlayerSnapshot? ReadPlayer()
     {
         var player = objectTable.LocalPlayer;
-        return player == null
-            ? null
-            : new PlayerSnapshot(player.EntityId, ToJobId(player.ClassJob.RowId), player.Level, player.Position, player.Rotation,
-                player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, combat.IsMoving(), player.IsCasting,
-                player.IsCasting ? player.CastActionId : null, CastRemainingMs(player),
-                player.CurrentHp == 0, condition[ConditionFlag.InCombat], player.TargetObject?.EntityId)
-            {
-                Role = ToJobRole(player.ClassJob.Value.Role),
-                HitboxRadiusYalms = player.HitboxRadius,
-                Combo = actions.ReadCombo()
-            };
+        if (player is null)
+            return null;
+        var cast = NativeBattleCast.Read(player.Address);
+        return new PlayerSnapshot(player.EntityId, ToJobId(player.ClassJob.RowId), player.Level, player.Position, player.Rotation,
+            player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, combat.IsMoving(), cast?.IsCasting,
+            CastingActionId(cast), CastRemainingMs(cast, local: true),
+            player.CurrentHp == 0, condition[ConditionFlag.InCombat], player.TargetObject?.EntityId)
+        {
+            Role = ToJobRole(player.ClassJob.Value.Role),
+            HitboxRadiusYalms = player.HitboxRadius,
+            Combo = actions.ReadCombo()
+        };
     }
 
     public bool TryReadCurrentTarget(out CurrentTargetSnapshot target)
@@ -87,12 +90,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count)
     {
         count = 0;
+        var localPlayerId = objectTable.LocalPlayer?.EntityId;
         foreach (var gameObject in objectTable)
         {
             if (gameObject == null)
                 continue;
             if (count < destination.Length)
-                destination[count] = ToSnapshot(gameObject);
+                destination[count] = ToSnapshot(gameObject, localPlayerId);
             count++;
         }
 
@@ -102,6 +106,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count)
     {
         count = 0;
+        var localPlayer = objectTable.LocalPlayer;
         for (var index = 0; index < partyList.Length; index++)
         {
             var member = partyList[index];
@@ -111,7 +116,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             {
                 var character = objectTable.SearchById(member.EntityId) as ICharacter;
                 // 读条事实在 IBattleChara 上，位置/朝向/hitbox/职业在 ICharacter 上，两边都从同一个对象读。
-                var battleChara = character as IBattleChara;
+                var cast = character is IBattleChara battleChara ? NativeBattleCast.Read(battleChara.Address) : null;
                 destination[count] = new PartyMemberSnapshot((byte)(index + 1), member.EntityId,
                     character == null ? null : ToJobId(character.ClassJob.RowId),
                     character?.Level, character?.CurrentHp, character?.MaxHp, character?.CurrentMp, character?.MaxMp, character?.CurrentHp == 0)
@@ -121,9 +126,9 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                     PositionYalms = character?.Position,
                     FacingRadians = character?.Rotation,
                     HitboxRadiusYalms = character?.HitboxRadius,
-                    IsCasting = battleChara?.IsCasting,
-                    CastActionId = battleChara is { IsCasting: true } ? battleChara.CastActionId : null,
-                    CastRemainingMs = CastRemainingMs(battleChara),
+                    IsCasting = cast?.IsCasting,
+                    CastActionId = CastingActionId(cast),
+                    CastRemainingMs = CastRemainingMs(cast, member.EntityId == localPlayer?.EntityId),
                     IsTargetable = character?.IsTargetable
                 };
             }
@@ -131,9 +136,11 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         }
 
         // 单人时以玩家自身作为 1 号小队成员兜底，保证 PartySlot 目标可用（所以槽位是从 1 数起的）。
-        if (count == 0 && objectTable.LocalPlayer is { } player)
+        if (count == 0 && localPlayer is { } player)
         {
             if (!destination.IsEmpty)
+            {
+                var cast = NativeBattleCast.Read(player.Address);
                 destination[0] = new PartyMemberSnapshot(1, player.EntityId, ToJobId(player.ClassJob.RowId), player.Level,
                     player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, player.CurrentHp == 0)
                 {
@@ -141,11 +148,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                     PositionYalms = player.Position,
                     FacingRadians = player.Rotation,
                     HitboxRadiusYalms = player.HitboxRadius,
-                    IsCasting = player.IsCasting,
-                    CastActionId = player is { IsCasting: true } ? player.CastActionId : null,
-                    CastRemainingMs = CastRemainingMs(player),
+                    IsCasting = cast?.IsCasting,
+                    CastActionId = CastingActionId(cast),
+                    CastRemainingMs = CastRemainingMs(cast, local: true),
                     IsTargetable = player.IsTargetable
                 };
+            }
             count = 1;
         }
 
@@ -157,26 +165,26 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         count = 0;
         foreach (var gameObject in objectTable)
         {
-            if (gameObject is not IBattleChara character) continue;
-            foreach (var status in character.StatusList)
+            if (gameObject is not IBattleChara character
+                || !NativeBattleStatuses.TryRead(character.Address, out var manager))
+                continue;
+
+            var actorId = character.EntityId;
+            foreach (ref readonly var status in manager.Status)
             {
                 if (status.StatusId == 0) continue;
                 if (count < destination.Length)
                 {
                     // 可驱散是游戏 Status 表的属性，同一 StatusId 的表值不会变，按 id 记一份：
                     // 不记就等于每帧对每条状态查一次表（状态表容量是 512）。读不到表值时报 null。
-                    bool? canDispel = null;
-                    if (status.GameData.IsValid)
+                    if (!_dispellableByStatus.TryGetValue(status.StatusId, out var canDispel))
                     {
-                        if (!_dispellableByStatus.TryGetValue(status.StatusId, out var known))
-                        {
-                            known = status.GameData.Value.CanDispel;
-                            _dispellableByStatus[status.StatusId] = known;
-                        }
-                        canDispel = known;
+                        canDispel = data.GetStatusCanDispel(status.StatusId);
+                        _dispellableByStatus[status.StatusId] = canDispel;
                     }
-                    destination[count] = new StatusSnapshot(character.EntityId, status.StatusId,
-                        status.SourceId == 0 ? null : status.SourceId, Math.Max(0, (long)(Math.Abs(status.RemainingTime) * 1000)),
+                    var sourceId = status.SourceObject.ObjectId;
+                    destination[count] = new StatusSnapshot(actorId, status.StatusId,
+                        sourceId == 0 ? null : sourceId, Math.Max(0, (long)(Math.Abs(status.RemainingTime) * 1000)),
                         (byte)Math.Min(status.Param, byte.MaxValue))
                     {
                         CanDispel = canDispel
@@ -304,7 +312,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     }
 
     // StatusId → 可驱散。表值随 id 固定，缓存只在遇到新 id 时插入，稳态零分配。
-    private readonly Dictionary<uint, bool> _dispellableByStatus = new();
+    private readonly Dictionary<uint, bool?> _dispellableByStatus = new();
 
     public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count)
     {
@@ -461,18 +469,19 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return true;
     }
 
-    private EntitySnapshot ToSnapshot(IGameObject gameObject)
+    private EntitySnapshot ToSnapshot(IGameObject gameObject, uint? localPlayerId)
     {
         var battleChara = gameObject as IBattleChara;
         var player = gameObject as IPlayerCharacter;
+        var cast = battleChara is not null ? NativeBattleCast.Read(gameObject.Address) : null;
         var flags = battleChara?.StatusFlags ?? StatusFlags.None;
         var isDummy = IsDummy(battleChara);
         var category = GetCategory(gameObject, isDummy == true);
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
-            IsMoving: null, IsCasting: battleChara?.IsCasting, CastActionId: battleChara is { IsCasting: true } ? battleChara.CastActionId : null,
+            IsMoving: null, IsCasting: cast?.IsCasting, CastActionId: CastingActionId(cast),
             // 读条剩余是打断判断的唯一依据。
-            CastRemainingMs: CastRemainingMs(battleChara),
+            CastRemainingMs: CastRemainingMs(cast, gameObject.EntityId == localPlayerId),
             IsTargetable: gameObject.IsTargetable, IsHostile: category == CombatEntityCategory.Hostile,
             IsDead: battleChara is { CurrentHp: 0 },
             InCombat: battleChara is null ? null : (flags & StatusFlags.InCombat) != 0,
@@ -487,30 +496,33 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsPlayerCharacter = player is not null,
             IsAllianceMember = player is not null && (flags & StatusFlags.AllianceMember) != 0,
             Role = ToJobRole(player?.ClassJob.Value.Role),
-            CastTargetObjectId = ReadCastTarget(battleChara)
+            CastTargetObjectId = ResolveCastTarget(cast)
         };
     }
 
-    private ulong? ReadCastTarget(IBattleChara? caster)
+    private ulong? ResolveCastTarget(in CastInfo? cast)
     {
         // Dalamud 给的是 GameObjectId，战斗帧中的 ObjectId 用的是 EntityId。
-        if (caster is not { IsCasting: true, CastTargetObjectId: not (0 or 0xE0000000) and var targetId })
+        if (cast is not { IsCasting: true } value || (ulong)value.TargetId is 0 or 0xE0000000)
             return null;
-        return objectTable.SearchById(targetId) is { EntityId: > 0 and not 0xE0000000 and var entityId }
+        return objectTable.SearchById(value.TargetId) is { EntityId: > 0 and not 0xE0000000 and var entityId }
             ? entityId : null;
     }
 
     // 读条剩余。没在读条就是"没有这件事"，报 null 而不是 0——0 会被下游读成"读条刚好走到头"。
     // 不是角色的对象同样报 null：它们没有读条这回事。
     //
-    // 非玩家角色要额外加 0.3 秒：NPC 的读条剩余上报值一贯比实际短 0.3 秒（BossMod 把这条
+    // 非本地角色额外加 0.3 秒：NPC 的读条剩余上报值一贯比实际短 0.3 秒（BossMod 把这条
     // 硬编码成 NPCFinishDelay）。按上报值算打断窗口会早 0.3 秒，也就是打断技能落在读条结束之后。
     // 玩家自己的读条不加——玩家读条剩余是滑步窗口的依据，多 0.3 秒会把滑步起点算错。
-    private long? CastRemainingMs(IBattleChara? chara)
+    private static uint? CastingActionId(in CastInfo? cast) => cast is { IsCasting: true } value ? value.ActionId : null;
+
+    private static long? CastRemainingMs(in CastInfo? cast, bool local)
     {
-        if (chara is not { IsCasting: true }) return null;
-        var remaining = chara.TotalCastTime - chara.CurrentCastTime;
-        if (chara.EntityId != objectTable.LocalPlayer?.EntityId)
+        if (cast is not { IsCasting: true } value) return null;
+        var remaining = value.TotalCastTime - value.CurrentCastTime;
+        if (!float.IsFinite(remaining)) return null;
+        if (!local)
             remaining += NpcCastFinishDelaySeconds;
         return (long)Math.Max(0f, remaining * 1000f);
     }

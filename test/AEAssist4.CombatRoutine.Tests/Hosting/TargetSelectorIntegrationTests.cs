@@ -301,7 +301,7 @@ public sealed class TargetSelectorIntegrationTests
         var targets = new MemApiTarget(host.TargetManager, host.ObjectTable, new MockTargetFacts(world), combat);
         var source = new MemApiCombatFrameSnapshotSource(
             host.ClientState, host.PlayerState, host.ObjectTable, host.PartyList, host.TargetManager,
-            host.Condition, null!, null!, null!, world, combat, targets, null!, world.Clock);
+            host.Condition, null!, null!, null!, world, combat, targets, null!, world.Clock, null!);
         var header = source.ReadHeader(world.MonotonicTimeMs);
         var memory = new TargetMemory();
 

@@ -30,6 +30,10 @@
       <HintPath>$(DalamudDevPath)\FFXIVClientStructs.dll</HintPath>
       <Private>true</Private>
     </Reference>
+    <Reference Include="InteropGenerator.Runtime">
+      <HintPath>$(DalamudDevPath)\InteropGenerator.Runtime.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
     <!-- 对象层的断言会碰到 `RowRef<T>`（Dalamud 的接口签名里有它），它是 Lumina 的类型。 -->
     <Reference Include="Lumina">
       <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>

@@ -56,6 +56,8 @@
 - `CheckActionRange` 只用 `ActionManager.GetActionInRangeOrLoS` 按返回码分流：566 超距、562 视线被挡，对的是锁定后的提交目标。别自己打 `BGCollisionModule` 射线：那是第二套判定，且 `ErrorCode` 必须把 `OutOfRange` 与 `LineOfSightBlocked` 分开。
 - `Elapsed` = 当前攒了多少，用掉一层是扣除而不是清零。等级同步后，组的 `Total` 仍可能按未同步的层数记账。多充能动作的单次复唱用 `GetAdjustedRecastTime`，充能上限用有效等级；普通动作和公共 GCD 继续读组时长。"还要多久能用" = `max(0, 单次复唱 − Elapsed)`，附加复唱组与主冷却取较大者。
 - `CastRemainingMs` 对非玩家角色加 0.3 秒（`NPCFinishDelay`，在 `MemApiCombatFrameSnapshotSource.cs`）：NPC 上报一贯短 0.3 秒，按它算打断会落在读条之后。
+- 战斗角色可没有 `CastInfo`。`NativeBattleCast` 判空后一次复制读条数据，读不到时帧只缺该角色的读条字段。帧采样及取消读条共用此入口。
+- `NativeBattleStatuses` 整体复制可读的状态管理器并扫描固定槽位。角色没有状态管理器时跳过该角色，战斗帧仍可发布。
 
 ## 事件与爆发药
 

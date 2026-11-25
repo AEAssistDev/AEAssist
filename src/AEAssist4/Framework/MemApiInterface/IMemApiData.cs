@@ -9,6 +9,9 @@ public interface IMemApiData
     /// <summary>获取游戏状态名称，来源未提供时返回 null。</summary>
     string? GetStatusName(uint statusId) => null;
 
+    /// <summary>读取状态是否可驱散，来源未提供时返回 null。</summary>
+    bool? GetStatusCanDispel(uint statusId) => null;
+
     /// <summary>读取技能名、客户端 tooltip 的说明原文，以及说明的宏表示。
     /// 威力只写在说明里（`Action` 表没有威力列），所以这是取威力的唯一数据源；
     /// 中文说明里的数字常常是 SeString 参数，`ToString()` 会留下空位，`ToMacroString()` 保留占位结构。

@@ -448,16 +448,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 每帧调用（CombatRoutineService）。
     // 当前签名返回 uint，读不到时返回 0（表示未读条）。
     // 此处对 Address == 0 及 GetCastInfo() 为空做守卫防御，避免无效地址解引用。
-    public unsafe uint CurrentCastingActionId()
-    {
-        var local = _objectTable.LocalPlayer;
-        if (local == null || local.Address == 0) return 0;
-        var chara = (BattleChara*)(void*)local.Address;
-        // `GetCastInfo()` 对某些 Character 子类本来就返回 null（FFXIVClientStructs 的文档写明
-        // "May be null for certain Character subclasses, e.g. Companion"），所以这一判空是**真的会命中**的。
-        var castInfo = chara->GetCastInfo();
-        return castInfo != null ? castInfo->ActionId : 0u;
-    }
+    public uint CurrentCastingActionId() => NativeBattleCast.Read(_objectTable.LocalPlayer?.Address ?? 0)?.ActionId ?? 0u;
 
     public unsafe void SuppressCombatActions(ulong expectedPlayerId)
     {
@@ -473,7 +464,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         if (ui == null)
             return;
 
-        if (player.IsCasting && Hotbar.MemberFunctionPointers.CancelCast != null)
+        if (Hotbar.MemberFunctionPointers.CancelCast != null && NativeBattleCast.Read(player.Address) is { IsCasting: true })
             ui->Hotbar.CancelCast();
         if (ui->WeaponState.AutoAttackState.IsAutoAttacking && AutoAttackState.MemberFunctionPointers.Set != null)
             ui->WeaponState.AutoAttackState.Set(false);

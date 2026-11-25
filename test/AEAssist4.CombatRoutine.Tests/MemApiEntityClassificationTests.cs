@@ -1,10 +1,14 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using Xunit;
+using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -40,17 +44,83 @@ public sealed class MemApiEntityClassificationTests
     [InlineData(0x100000007ul, 7ul)]
     [InlineData(0x100000009ul, null)]
     [InlineData(0xE0000000ul, null)]
-    public void EnemyCastUsesGameObjectIdToResolveTheTargetEntity(ulong castTarget, ulong? expected)
+    public unsafe void ActorWithoutCastInfoDoesNotPreventReadingTheNextActorsCast(ulong castTarget, ulong? expected)
     {
+        var noCastVtable = new NativeCharacter.CharacterVirtualTable { GetCastInfo = &MissingCastInfo };
+        var noCast = new NativeCharacter { VirtualTable = &noCastVtable };
+        var castVtable = new NativeCharacter.CharacterVirtualTable { GetCastInfo = &PresentCastInfo };
+        var casting = new CharacterWithCast
+        {
+            Character = new() { VirtualTable = &castVtable },
+            Cast = new() { IsCasting = true, ActionId = 42, TargetId = new() { Id = castTarget },
+                CurrentCastTime = 1, TotalCastTime = 2 }
+        };
+        var companion = BattleNpc(6, 1, Vector3.Zero, StatusFlags.None, address: (nint)(&noCast));
         var target = BattleNpc(7, 1, Vector3.Zero, StatusFlags.None, gameObjectId: 0x100000007ul);
         var selected = BattleNpc(8, 1, Vector3.Zero, StatusFlags.None);
-        var boss = BattleNpc(1, 1, Vector3.Zero, StatusFlags.Hostile, castTarget: castTarget, selected: selected);
-        var entities = new EntitySnapshot[3];
+        var boss = BattleNpc(1, 1, Vector3.Zero, StatusFlags.Hostile, address: (nint)(&casting), selected: selected);
+        var entities = new EntitySnapshot[4];
 
-        Assert.True(Source([boss, target, selected]).TryCopyEntities(entities, out var count));
-        Assert.Equal(3, count);
-        Assert.Equal(8ul, entities[0].CurrentTargetObjectId);
-        Assert.Equal(expected, entities[0].CastTargetObjectId);
+        Assert.True(Source([companion, boss, target, selected]).TryCopyEntities(entities, out var count));
+        Assert.Equal(4, count);
+        Assert.Equal(6ul, entities[0].ObjectId);
+        Assert.Null(entities[0].IsCasting);
+        Assert.Null(entities[0].CastActionId);
+        Assert.Null(entities[0].CastRemainingMs);
+        Assert.True(entities[1].IsCasting);
+        Assert.Equal(42u, entities[1].CastActionId);
+        Assert.Equal(1300L, entities[1].CastRemainingMs);
+        Assert.Equal(8ul, entities[1].CurrentTargetObjectId);
+        Assert.Equal(expected, entities[1].CastTargetObjectId);
+    }
+
+    [UnmanagedCallersOnly]
+    private static unsafe CastInfo* MissingCastInfo(NativeCharacter* _) => null;
+
+    [Fact]
+    public unsafe void ActorWithoutStatusManagerDoesNotDiscardOtherActorsStatuses()
+    {
+        var missing = new NativeCharacter.CharacterVirtualTable { GetStatusManager = &MissingStatusManager };
+        var companion = new NativeCharacter { VirtualTable = &missing };
+        var present = new NativeCharacter.CharacterVirtualTable { GetStatusManager = &PresentStatusManager };
+        var boss = new CharacterWithStatuses { Character = new() { VirtualTable = &present } };
+        boss.Statuses.Status[59] = new()
+        {
+            StatusId = 1457, Param = 280, RemainingTime = -2.5f, SourceObject = new() { Id = 0x100000007UL }
+        };
+        var source = Source([
+            BattleNpc(6, 1, Vector3.Zero, StatusFlags.None, address: (nint)(&companion)),
+            BattleNpc(7, 1, Vector3.Zero, StatusFlags.Hostile, address: (nint)(&boss))
+        ]);
+        var statuses = new StatusSnapshot[1];
+
+        Assert.True(source.TryCopyStatuses(statuses, out var count));
+        Assert.Equal(1, count);
+        Assert.Equal(new StatusSnapshot(7, 1457, 7, 2500, 255) { CanDispel = true }, statuses[0]);
+    }
+
+    [UnmanagedCallersOnly]
+    private static unsafe StatusManager* MissingStatusManager(NativeCharacter* _) => null;
+
+    [UnmanagedCallersOnly]
+    private static unsafe StatusManager* PresentStatusManager(NativeCharacter* character) =>
+        &((CharacterWithStatuses*)character)->Statuses;
+
+    // 使用真实 SDK 的状态槽位和虚表签名，避免通过托管状态列表夹具绕开原生读取。
+    private struct CharacterWithStatuses
+    {
+        public NativeCharacter Character;
+        public StatusManager Statuses;
+    }
+
+    [UnmanagedCallersOnly]
+    private static unsafe CastInfo* PresentCastInfo(NativeCharacter* character) => &((CharacterWithCast*)character)->Cast;
+
+    // 使用真实 SDK 虚表调用形状，分别模拟缺少读条的角色和普通施法者。
+    private struct CharacterWithCast
+    {
+        public NativeCharacter Character;
+        public CastInfo Cast;
     }
 
     private static MemApiCombatFrameSnapshotSource Source(IGameObject[] objects, uint? dummyId = null)
@@ -65,15 +135,19 @@ public sealed class MemApiEntityClassificationTests
         var combat = DispatchProxyStub.Create<IMemApiCombat>((method, args) => method.Name == "IsDummy"
             ? args?[0] is IBattleChara actor && actor.EntityId == dummyId : DispatchProxyStub.Default(method.ReturnType));
         var target = DispatchProxyStub.Create<IMemApiTarget>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var data = DispatchProxyStub.Create<IMemApiData>((method, args) => method.Name == "GetStatusCanDispel"
+            ? (bool?)((uint)args![0]! == 1457) : DispatchProxyStub.Default(method.ReturnType));
         return new MemApiCombatFrameSnapshotSource(
             clientState: null!, playerState: null!, objectTable: table, partyList: party, targetManager: null!, condition: null!,
-            jobGauges: null!, countdown: null!, duty: null!, actions: null!, combat: combat, target: target, potions: null!, clock: null!);
+            jobGauges: null!, countdown: null!, duty: null!, actions: null!, combat: combat, target: target, potions: null!, clock: null!,
+            data: data);
     }
 
     private static IBattleNpc BattleNpc(uint id, uint dataId, Vector3 position, StatusFlags flags,
-        ulong? gameObjectId = null, ulong? castTarget = null, IGameObject? selected = null) =>
+        ulong? gameObjectId = null, nint address = 0, IGameObject? selected = null) =>
         DispatchProxyStub.Create<IBattleNpc>((method, _) => method.Name switch
         {
+            "get_Address" => address,
             "get_EntityId" => id,
             "get_GameObjectId" => gameObjectId ?? id,
             "get_BaseId" => dataId,
@@ -83,8 +157,7 @@ public sealed class MemApiEntityClassificationTests
             "get_IsTargetable" => true,
             "get_CurrentHp" or "get_MaxHp" => 100u,
             "get_StatusFlags" => flags,
-            "get_IsCasting" => castTarget.HasValue,
-            "get_CastTargetObjectId" => castTarget ?? 0ul,
+            "get_IsCasting" => throw new NullReferenceException(),
             "get_TargetObject" => selected,
             _ => DispatchProxyStub.Default(method.ReturnType),
         });
