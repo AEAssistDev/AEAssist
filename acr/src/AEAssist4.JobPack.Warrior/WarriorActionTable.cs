@@ -99,7 +99,8 @@ public static class WarriorActionTable
             {
                 AoeRadiusYalms = CircleRadius, AoeAppliesTargetStatuses = true,
                 AppliedStatuses = [new(ReprisalStatus, level >= 98 ? 15_000 : 10_000)]
-            }
+            },
+            Ability(Shirk, 48, 120, ShirkRange)
         ];
         return Array.AsReadOnly(actions.Where(a => a.Level <= level).Select(a =>
             level < ReleaseLevel && a.Kind == SimulatedActionKind.Gcd

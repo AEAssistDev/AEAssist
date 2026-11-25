@@ -38,4 +38,5 @@ public static class WarriorJobFacts
     public const float MeleeRange = 3;
     public const float CircleRadius = 5;
     public const float RangedReach = 20;
+    public const float ShirkRange = 25;
 }

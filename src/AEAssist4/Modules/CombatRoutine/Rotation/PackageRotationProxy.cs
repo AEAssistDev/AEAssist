@@ -50,6 +50,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public IReadOnlyList<ResolverRegistration> ResolverRegistrations => _resolverRegistrations;
     public IReadOnlyList<PlanDefinition> Plans => Metadata.Plans;
     public IReadOnlyList<Command> NamedCommands => Metadata.Commands;
+    public PackageSessionKey SessionKey => _sessionKey;
     public ActionCatalog ActionCatalog => Metadata.ActionCatalog;
     public IReadOnlyList<ICustomUiTab> CustomUiTabs => Metadata.CustomUiTabs;
     public IReadOnlyList<RotationFactDeclaration> FactDeclarations => _facts.Declarations;

@@ -242,6 +242,80 @@ public sealed class WarriorCombatRunTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ShirkHotkeyTargetsOnlyAnAvailableCoTankInCombat(bool hasValidTank, bool inCombat)
+    {
+        const uint shirk = 7537;
+        const ulong coTank = 30;
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = inCombat });
+        var player = world.Player.ObjectId;
+        PartyMemberSnapshot[] party =
+        [
+            Member(7, 31, JobId.Gunbreaker, JobRole.Tank, 4, targetable: hasValidTank),
+            Member(1, player, JobId.Warrior, JobRole.Tank, 0),
+            Member(2, 20, JobId.Bard, JobRole.RangedDps, 2),
+            Member(3, 21, JobId.Paladin, JobRole.Tank, 3, dead: true),
+            Member(4, 22, JobId.DarkKnight, JobRole.Tank, 40),
+            Member(5, coTank, JobId.Paladin, JobRole.Tank, 6, targetable: hasValidTank),
+        ];
+        world.SetParty(party);
+        world.SetEntities([
+            Entity(player, CombatEntityCategory.PartyMember, Vector3.Zero, 100),
+            Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000),
+            .. party.Where(m => m.ObjectId != player).Select(m =>
+            {
+                var entity = Entity(m.ObjectId, CombatEntityCategory.PartyMember, m.PositionYalms!.Value, m.CurrentHp!.Value);
+                return entity with { Snapshot = entity.Snapshot with { IsDead = m.IsDead, IsTargetable = m.IsTargetable } };
+            }),
+        ]);
+        var input = new HeadlessHotkeyInput();
+
+        InRotation(world, (host, _) =>
+        {
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = true;
+            Advance(1500);
+            Assert.DoesNotContain(combat.Snapshot.Attempts, a => a.ActualId == shirk);
+
+            input.ShirkPressed = true;
+            Advance(4000);
+
+            if (hasValidTank && inCombat)
+            {
+                var attempt = Assert.Single(combat.Snapshot.Attempts, a => a.ActualId == shirk);
+                Assert.Equal(coTank, attempt.TargetObjectId);
+                Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+            }
+            else
+            {
+                Assert.DoesNotContain(combat.Snapshot.Attempts, a => a.ActualId == shirk);
+            }
+            Assert.Equal(Enemy, world.CurrentTargetObjectId);
+            return true;
+
+            void Advance(int duration)
+            {
+                for (var elapsed = 0; elapsed < duration; elapsed += 100)
+                {
+                    world.Advance(100);
+                    host.MockFramework.TriggerFrame();
+                    host.MockFramework.TriggerFrame();
+                }
+            }
+        }, input);
+
+        static PartyMemberSnapshot Member(byte slot, ulong id, JobId job, JobRole role, float distance,
+            bool dead = false, bool targetable = true) =>
+            new(slot, id, job, 100, dead ? 0u : 100u, 100, 10_000, 10_000, dead)
+            {
+                Role = role, PositionYalms = new Vector3(distance, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = targetable,
+            };
+    }
+
+    [Theory]
     [InlineData(3, false, true, "reprisal")]
     [InlineData(12, false, true, "shake-it-off")]
     [InlineData(3, true, true, null)]
@@ -359,7 +433,8 @@ public sealed class WarriorCombatRunTests
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
         });
 
-    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run)
+    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
+        ICombatHotkeyInput? hotkeyInput = null)
     {
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
@@ -368,7 +443,7 @@ public sealed class WarriorCombatRunTests
         using var core = CoreEntry.Initialize(services, overrides =>
         {
             SimulatorEnvironment.Apply(overrides, world);
-            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            overrides.AddSingleton<ICombatHotkeyInput>(hotkeyInput ?? new HeadlessHotkeyInput());
         });
         var manager = App.Resolve<RotationManager>();
         PackageSessionTests.TestPackage.FromWarrior().InstallInto(manager.AcrRootDirectory, "WarriorAI");
@@ -381,12 +456,16 @@ public sealed class WarriorCombatRunTests
         return run(host, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
     }
 
-    /// <summary>离线环境不读取键盘热键。</summary>
+    /// <summary>离线环境仅接收测试给出的按键。</summary>
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
     {
         private static readonly HashSet<int> NoKeys = [];
+        private static readonly HashSet<int> ShirkKeys = [VirtualKeys.VK_T];
+
+        public bool ShirkPressed { get; set; }
 
         public HostInputState Capture(bool isPaused, bool inCombat) =>
-            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+            new(true, false, isPaused, inCombat, ShirkPressed ? ShirkKeys : NoKeys,
+                Control: ShirkPressed, Shift: false, Alt: ShirkPressed);
     }
 }

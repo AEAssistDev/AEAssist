@@ -23,6 +23,7 @@ public sealed class WarriorPackageEntry : IRoutinePackage
         return Rotation.Create()
             .ActionCatalog(WarriorActions.Catalog)
             .Ui(WarriorSettings.Ui)
+            .Command(WarriorCommands.ShirkOtherTank)
             .Mitigation(WarriorDefense.Mitigation)
             .Resolver(ResolverLane.Gcd, "warrior-gcd", WarriorPolicy.Gcd)
             .Resolver(ResolverLane.Ogcd, "warrior-ogcd", WarriorPolicy.Ogcd);

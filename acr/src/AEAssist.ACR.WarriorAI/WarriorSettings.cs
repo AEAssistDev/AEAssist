@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Warrior;
 
 namespace AEAssist.ACR.WarriorAI;
 
@@ -13,6 +14,7 @@ internal static class WarriorSettings
     public const string Holmgang = "holmgang";
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
+    private const string ShirkOtherTank = "shirk-other-tank";
 
     public static readonly RotationUi Ui = new(
         Controls:
@@ -27,6 +29,19 @@ internal static class WarriorSettings
             new(Potion, "ai.war.potion", UiControlKind.Toggle, SettingValue.FromBool(false)) // 双数分钟爆发使用力量药
         ],
         Settings: [],
-        Hotkeys: [],
-        Mutations: []);
+        Hotkeys:
+        [
+            new(ShirkOtherTank, "ai.war.hotkey.shirk_other_tank", // 退避给另一名坦克
+                new HotkeyChord(VirtualKeys.VK_T, Control: true, Alt: true),
+                new Binding(BindingKind.Command, nameof(WarriorCommands.ShirkOtherTank)))
+            {
+                IconActionId = WarriorActions.Shirk.CanonicalId,
+            },
+        ])
+    {
+        Panes =
+        [
+            new("hotkeys", "ai.war.overlay.hotkeys_title", OverlayPaneKind.Hotkeys, [ShirkOtherTank]) // AI 热键
+        ],
+    };
 }
