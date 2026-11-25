@@ -140,7 +140,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, actions),
-            tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers);
+            tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
+            actions: actions);
         _aoeRecorder = aoeRecorder;
         _onlineData = onlineData;
         _targetSelector = targetSelector;

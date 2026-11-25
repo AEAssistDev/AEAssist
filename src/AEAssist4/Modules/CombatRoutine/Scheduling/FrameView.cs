@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.MemApi;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -13,8 +14,11 @@ namespace AEAssist4.CombatRoutine;
 // 复用实例对正确代码没有可观察差别：契约本来就规定作者只能在当前 callback 内读帧、不许保留引用。
 // 越界留下的引用会读到新一帧的数据，而持有一个装箱帧则会读到旧数据——两种都是错的，
 // 都不是可以依赖的行为，所以这里不为了迁就它而每帧多分配一次。
-internal sealed class FrameView : ICombatFrame
+internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
 {
+    private const int RangeCheckCapacity = 32;
+    private readonly Dictionary<(uint ActionId, ulong TargetId), bool> _rangeChecks = new(RangeCheckCapacity);
+
     public CombatFrameHeader Header { get; private set; }
     public PlayerSnapshot Player { get; private set; }
     public CurrentTargetSnapshot CurrentTarget { get; private set; }
@@ -36,10 +40,32 @@ internal sealed class FrameView : ICombatFrame
     public AoeTargetingDecision AoeTargeting { get; private set; }
     public bool AutoMitigationEnabled { get; private set; }
 
+    public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId)
+    {
+        if (actions is null || targetObjectId is 0 or 0xE0000000
+            || FrameQuery.Action(this, action) is not { Availability: Availability.Available, IsUnlocked: true,
+                ResolvedId: > 0 and var actionId, TargetCompatibility: ActionTargetCompatibility.Hostile or ActionTargetCompatibility.Friendly or ActionTargetCompatibility.DeadPartyMember })
+            return null;
+
+        var key = (actionId, targetObjectId);
+        if (_rangeChecks.TryGetValue(key, out var reachable))
+            return reachable;
+        if (_rangeChecks.Count == RangeCheckCapacity)
+            return null;
+
+        reachable = actions.CheckActionRange(actionId, ResolvedActionTarget.ForObjectId(targetObjectId)) == ActionRangeCheck.Ok;
+        _rangeChecks.Add(key, reachable);
+        return reachable;
+    }
+
+    public void BeginFrame() => _rangeChecks.Clear();
+
     /// <summary>把这个帧变成当前帧。逐字段抄一遍——加了新字段忘了抄会编译不过（属性没有 setter 之外的去处）。
     /// 借用集合（Party/Entities/Statuses/ActionStates/Events）指向宿主轮换缓冲，有效期与帧本身一样，只在当前 callback 内有效。</summary>
     public void Update(in CombatFrame frame)
     {
+        if (Header != frame.Header)
+            _rangeChecks.Clear();
         Header = frame.Header;
         Player = frame.Player;
         CurrentTarget = frame.CurrentTarget;

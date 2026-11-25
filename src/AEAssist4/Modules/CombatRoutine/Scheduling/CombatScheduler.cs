@@ -7,6 +7,7 @@ using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutio
 // 逐类型别名而非整个命名空间 using：后者会把 MemApi 的 ActionKind 引进来，与契约侧同名枚举冲突。
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTargetKind;
+using IMemApiAction = AEAssist4.Framework.MemApi.IMemApiAction;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -35,7 +36,7 @@ public sealed class CombatScheduler
     // 包侧回调共用的帧视图。调度器手里是具体 CombatFrame 结构体，而回调形参是 ICombatFrame——
     // 每传一次就装箱一个八百多字节的帧，而 resolver 每帧要问几十次。每帧就地改写这一个实例，
     // 见 Scheduling/FrameView.cs。
-    private readonly FrameView _callbackFrame = new();
+    private readonly FrameView _callbackFrame;
     // 状态变化回调每帧要交给 ledger 三次（关联/道具确认/超时）。方法组每转一次都会分配一个委托，
     // 缓存成字段，稳态帧才真的是零分配。
     private readonly AttemptTransitioned _onAttemptTransition;
@@ -74,8 +75,11 @@ public sealed class CombatScheduler
     private bool _settleDeliver;
 
 
-    public CombatScheduler(bool diagnosticsEnabled = true)
+    public CombatScheduler(bool diagnosticsEnabled = true) : this(diagnosticsEnabled, null) { }
+
+    private CombatScheduler(bool diagnosticsEnabled, IMemApiAction? actions)
     {
+        _callbackFrame = new(actions);
         _diagnostics = new(diagnosticsEnabled);
         _plan = new(_diagnostics);
         _resolvers = new(_plan, _diagnostics);
@@ -85,8 +89,9 @@ public sealed class CombatScheduler
 
     internal CombatScheduler(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?>? aoeActions,
         bool diagnosticsEnabled = true, FrameworkActionDecision? frameworkActionDecision = null,
-        Func<IReadOnlySet<uint>?>? tankBusterActions = null, DamageMarkerTracker? damageMarkers = null)
-        : this(diagnosticsEnabled)
+        Func<IReadOnlySet<uint>?>? tankBusterActions = null, DamageMarkerTracker? damageMarkers = null,
+        IMemApiAction? actions = null)
+        : this(diagnosticsEnabled, actions)
     {
         _settings = settings;
         if (aoeActions is not null || tankBusterActions is not null || damageMarkers is not null)
@@ -417,6 +422,7 @@ public sealed class CombatScheduler
     //      窗口未开放是正常等待（静默跳过）；提交失败按错误码终止本帧，不 fallback。
     public ContractExecutionResult ExecuteFrame(CombatFrame frame, ExecutionHostState hostState, IActionExecutionHost host, IRotationCallbackHost? rotation, bool enabled, bool paused)
     {
+        _callbackFrame.BeginFrame();
         paused |= hostState.ActionsSuppressed;
         LastResult = default;
         _executingFrame = frame.Header.SampledAtMs;

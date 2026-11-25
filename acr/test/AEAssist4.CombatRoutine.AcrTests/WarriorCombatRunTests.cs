@@ -236,6 +236,25 @@ public sealed class WarriorCombatRunTests
         Assert.DoesNotContain(attempts, a => a.ActualId is 31 or 7386 or 25753);
     }
 
+    [Theory]
+    [InlineData(false, false, false, new uint[] { 46, 46 })]
+    [InlineData(true, false, false, new uint[] { 31, 31 })]
+    [InlineData(true, true, false, new uint[] { 31, 37 })]
+    [InlineData(true, true, true, new uint[0])]
+    public void OutsideNominalMeleeUsesTheReachabilityOfTheActualActions(
+        bool heavySwingReachable, bool maimReachable, bool blocked, uint[] expected)
+    {
+        var world = World(distance: 4.5f);
+        foreach (var action in new WarriorJobPack().World.ActionsForLevel(100))
+            if (action.ActionId == 31 && heavySwingReachable || action.ActionId == 37 && maimReachable)
+                world.Declare(action with { RangeYalms = 5 });
+        world.DeclareLineOfSightBlocked(Enemy, blocked);
+
+        var attempts = Run(world, 4500);
+
+        Assert.Equal(expected, attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId).Take(2));
+    }
+
     [Fact]
     public void HostMitigationControlsWarriorSelfDefenseAndDefianceRemainsIndependent()
     {

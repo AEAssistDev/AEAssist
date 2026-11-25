@@ -22,6 +22,8 @@ public interface ICombatFrame
     JobGaugePayload? JobGauge { get; }
     /// <summary>动作状态表；仅在当前 callback 内有效。</summary>
     ReadOnlyMemory<ActionStateSnapshot> ActionStates { get; }
+    /// <summary>当前回调内查询已声明动作对指定对象的原生射程和视线。无法提供查询时返回 null。</summary>
+    bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => null;
     /// <summary>遭遇状态（逐事实可空）。</summary>
     EncounterSnapshot Encounter { get; }
     /// <summary>GCD/插槽执行窗口。</summary>

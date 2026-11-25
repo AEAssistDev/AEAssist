@@ -20,11 +20,11 @@ internal static class WarriorPolicy
 
         var target = AttackTarget(frame);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
-        var melee = distance is <= MeleeRange;
+        var withinMeleeRange = distance is <= MeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
         if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
             return countdown <= TomahawkLeadMs && target is ({ IsBoss: true } or { IsDummy: true })
-                && distance is <= RangedReach && context.ReadBool(WarriorSettings.CountdownPull) && Ready(frame, Tomahawk)
+                && context.ReadBool(WarriorSettings.CountdownPull) && ReadyOnTarget(frame, Tomahawk, target, distance is <= RangedReach)
                 ? IntentBuild.Gcd(Tomahawk.Key, hostile, prePull: true)
                 : ResolverResult.NoDecision;
 
@@ -41,15 +41,19 @@ internal static class WarriorPolicy
         var extendWithRelease = tempest > gcdMs + ProcMarginMs && Ready(frame, Burst)
             && !roomBeforeRelease && releaseStacks == 0;
         var refreshTempest = tempest <= Math.Clamp(4 * gcdMs, 7000, 15_000) && !extendWithRelease;
-        var combo = PickCombo(frame, level, melee, hits, refreshTempest);
+        var combo = PickCombo(frame, level, target, withinMeleeRange, hits, refreshTempest);
         var overflow = combo is { } next && beast + WarriorActionTable.ComboBeastGain(next, level) > BeastCap;
 
-        var ruinationReady = melee && HasStatus(frame, RuinationReadyStatus) && Ready(frame, Ruination);
-        var rendReady = melee && HasStatus(frame, RendReadyStatus) && Ready(frame, Rend);
+        var ruinationReady = HasStatus(frame, RuinationReadyStatus)
+            && CanReach(frame, HeavySwing, target, withinMeleeRange)
+            && ReadyOnTarget(frame, Ruination, target, withinMeleeRange);
+        var rendReady = HasStatus(frame, RendReadyStatus)
+            && CanReach(frame, HeavySwing, target, withinMeleeRange)
+            && ReadyOnTarget(frame, Rend, target, withinMeleeRange);
         var chaos = beast is >= BeastCost && HasStatus(frame, NascentChaosStatus)
-            ? PickChaos(frame, level, melee, hits) : null;
+            ? PickChaos(frame, level, target, withinMeleeRange, hits) : null;
         var spender = beast is >= BeastCost || releaseStacks > 0
-            ? PickSpender(frame, level, melee, hits) : null;
+            ? PickSpender(frame, level, target, withinMeleeRange, hits) : null;
 
         var releaseDeadline = releaseStacks * gcdMs + ProcMarginMs;
         if (releaseStacks > 0 && spender is { } urgentSpender && release?.RemainingMs <= releaseDeadline)
@@ -83,7 +87,7 @@ internal static class WarriorPolicy
         if (combo is { } comboAction)
             return WeaponSkill(comboAction, hostile);
 
-        return distance is <= RangedReach && Ready(frame, Tomahawk)
+        return ReadyOnTarget(frame, Tomahawk, target, distance is <= RangedReach)
             ? IntentBuild.Gcd(Tomahawk.Key, hostile) : ResolverResult.NoDecision;
     }
 
@@ -102,7 +106,8 @@ internal static class WarriorPolicy
 
         var target = AttackTarget(frame);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
-        var melee = distance is <= MeleeRange;
+        var withinMeleeRange = distance is <= MeleeRange;
+        var melee = CanReach(frame, HeavySwing, target, withinMeleeRange);
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
         var hits = CountNearby(frame);
         var tempest = HasStatus(frame, TempestStatus);
@@ -140,21 +145,22 @@ internal static class WarriorPolicy
             if (hits * WarriorActionTable.OrogenyPotency > WarriorActionTable.UpheavalPotency(level)
                 && Ready(frame, Orogeny))
                 return SelfOgcd(Orogeny);
-            if (melee && Ready(frame, Upheaval))
+            if (ReadyOnTarget(frame, Upheaval, target, withinMeleeRange))
                 return IntentBuild.Ogcd(Upheaval.Key, target: hostile);
             if (!melee && hits > 0 && Ready(frame, Orogeny))
                 return SelfOgcd(Orogeny);
         }
 
         // 团辅中倾泻猛攻，平时只防充能停转，给下一轮团辅蓄层。
-        if (melee && tempest && Ready(frame, Onslaught)
+        if (melee && tempest && ReadyOnTarget(frame, Onslaught, target, withinMeleeRange)
             && (raid.RemainingMs > ProcMarginMs || !expectedSoon && NearChargeCap(FrameQuery.Action(frame, Onslaught.Key), gcdMs)))
             return IntentBuild.Ogcd(Onslaught.Key, target: hostile);
 
         return ResolverResult.NoDecision;
     }
 
-    private static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, bool melee, int hits, bool refreshTempest)
+    private static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, EntitySnapshot? target,
+        bool withinMeleeRange, int hits, bool refreshTempest)
     {
         var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
         if (hits > 0 && combo == Overpower.CanonicalId && Ready(frame, Tempest))
@@ -166,36 +172,40 @@ internal static class WarriorPolicy
             && Ready(frame, Overpower))
             return Overpower;
 
-        if (!melee)
-            return null;
         if (combo == Maim.CanonicalId)
         {
-            if (refreshTempest && Ready(frame, StormsEye))
+            if (refreshTempest && ReadyOnTarget(frame, StormsEye, target, withinMeleeRange))
                 return StormsEye;
-            if (Ready(frame, StormsPath))
+            if (ReadyOnTarget(frame, StormsPath, target, withinMeleeRange))
                 return StormsPath;
         }
-        if (combo == HeavySwing.CanonicalId && Ready(frame, Maim))
+        if (combo == HeavySwing.CanonicalId && ReadyOnTarget(frame, Maim, target, withinMeleeRange))
             return Maim;
-        return Ready(frame, HeavySwing) ? HeavySwing : null;
+        return ReadyOnTarget(frame, HeavySwing, target, withinMeleeRange) ? HeavySwing : null;
     }
 
-    private static ActionCatalogEntry? PickSpender(ICombatFrame frame, byte level, bool melee, int hits)
+    private static ActionCatalogEntry? PickSpender(ICombatFrame frame, byte level, EntitySnapshot? target,
+        bool withinMeleeRange, int hits)
     {
-        if (hits > 0 && (!melee
+        var singleReady = Ready(frame, SingleSpender);
+        var singleInRange = withinMeleeRange || singleReady && CanReach(frame, SingleSpender, target, withinMeleeRange);
+        if (hits > 0 && (!singleInRange
             || hits * WarriorActionTable.AreaSpenderPotency(level) > WarriorActionTable.SingleSpenderPotency(level))
             && Ready(frame, AreaSpender))
             return AreaSpender;
-        return melee && Ready(frame, SingleSpender) ? SingleSpender : null;
+        return singleInRange && singleReady ? SingleSpender : null;
     }
 
-    private static ActionCatalogEntry? PickChaos(ICombatFrame frame, byte level, bool melee, int hits)
+    private static ActionCatalogEntry? PickChaos(ICombatFrame frame, byte level, EntitySnapshot? target,
+        bool withinMeleeRange, int hits)
     {
-        if (hits > 0 && (!melee || level < InnerChaosLevel
+        var singleReady = Ready(frame, InnerChaos);
+        var singleInRange = withinMeleeRange || singleReady && CanReach(frame, InnerChaos, target, withinMeleeRange);
+        if (hits > 0 && (!singleInRange || level < InnerChaosLevel
             || hits * WarriorActionTable.ChaoticCyclonePotency > WarriorActionTable.InnerChaosPotency)
             && Ready(frame, ChaoticCyclone))
             return ChaoticCyclone;
-        return melee && Ready(frame, InnerChaos) ? InnerChaos : null;
+        return singleInRange && singleReady ? InnerChaos : null;
     }
 
     private static bool NeedsInfuriateRoom(ICombatFrame frame, byte? beast, long horizon) =>
@@ -232,6 +242,13 @@ internal static class WarriorPolicy
         FrameQuery.Action(frame, action.Key) is
             { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } id }
         && Accepts(action, id);
+
+    // 常规射程内沿用原筛选；超出时只在宿主确认该动作对该目标可达后保留候选。
+    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
+        Ready(frame, action) && CanReach(frame, action, target, withinRange);
+
+    private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
+        target is { } enemy && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
