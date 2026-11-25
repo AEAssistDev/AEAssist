@@ -2,8 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace AEAssist4.Framework.MemApi;
 
-// 原生动作效果回调的进程内有界复制；无效地址交给系统拒绝。
-internal static unsafe class ActionEffectCaptureMemory
+// 原生战斗回调的进程内有界复制；无效地址交给系统拒绝。
+internal static unsafe class NativeCaptureMemory
 {
     private const uint Committed = 0x1000;
     private const uint Guarded = 0x100;

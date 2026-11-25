@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.WhiteMageAI.WhiteMagePolicy;
 using static AEAssist4.JobPack.WhiteMage.WhiteMageActions;
@@ -5,7 +6,7 @@ using static AEAssist4.JobPack.WhiteMage.WhiteMageJobFacts;
 
 namespace AEAssist.ACR.WhiteMageAI;
 
-/// <summary>由血线和覆盖决定治疗优先级，团伤减伤走宿主的读条回调。</summary>
+/// <summary>由血线和覆盖决定治疗优先级，团伤减伤走宿主的伤害机制回调。</summary>
 internal static class WhiteMageHealing
 {
     private const int CriticalHp = 25;
@@ -75,8 +76,7 @@ internal static class WhiteMageHealing
             if (Ready(frame, Asylum) && party.BestCenter(AsylumRadius, GroupAbilityHp, GroupSize) is { Position: { } asylum }
                 && Geometry.IsFinite(asylum) && !HasStatus(frame, frame.Player.ObjectId, AsylumStatus))
                 return IntentBuild.Ogcd(Asylum.Key, target: ActionTarget.ForLocation(asylum));
-            if (Ready(frame, Bell) && !HasStatus(frame, frame.Player.ObjectId, BellStatus)
-                && FrameQuery.Action(frame, Bell.Key)?.ResolvedId == Bell.CanonicalId
+            if (CanPlaceBell(frame)
                 && party.BestCenter(BellRadius, EmergencyGcdHp, GroupSize) is { Position: { } bell } && Geometry.IsFinite(bell))
                 return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(bell));
         }
@@ -97,7 +97,15 @@ internal static class WhiteMageHealing
             return null;
         var impact = request.ImpactAtMs - frame.Header.SampledAtMs;
         var self = frame.Player.ObjectId;
-        if (impact <= 0 || HasStatus(frame, self, ConfessionStatus, impact)
+        if (impact <= 0)
+            return null;
+
+        // 连续分摊前预放礼仪之铃。已有团减时，铃仍可在白魔连续受伤时提供恢复。
+        if (request.MarkerKind == DamageMarkerKind.MultiHitStack && context.ReadBool(WhiteMageSettings.Heal)
+            && CanPlaceBell(frame) && BellCenter(frame, request.MarkerTargetObjectId) is { } center)
+            return new(Bell.Key, ActionTarget.ForLocation(center));
+
+        if (HasStatus(frame, self, ConfessionStatus, impact)
             || HasStatus(frame, self, TemperanceStatus, impact) || HasStatus(frame, self, TemperancePartyStatus, impact))
             return null;
 
@@ -107,6 +115,18 @@ internal static class WhiteMageHealing
         if (impact < 20_000 && Ready(frame, Temperance))
             return new(Temperance.Key, ActionTarget.Self);
         return null;
+    }
+
+    private static bool CanPlaceBell(ICombatFrame frame) => Ready(frame, Bell) && !HasStatus(frame, frame.Player.ObjectId, BellStatus)
+        && FrameQuery.Action(frame, Bell.Key)?.ResolvedId == Bell.CanonicalId;
+
+    private static Vector3? BellCenter(ICombatFrame frame, ulong markedTarget)
+    {
+        foreach (ref readonly var member in frame.Party.Span)
+            if (member.ObjectId == markedTarget && WhiteMageParty.InReach(frame, member)
+                && member.PositionYalms is { } markedPosition && Geometry.IsFinite(markedPosition))
+                return markedPosition;
+        return frame.Player.PositionYalms is { } self && Geometry.IsFinite(self) ? self : null;
     }
 
     private static ResolverResult? Single(ICombatFrame frame, WhiteMageParty.Ally ally, bool useLily)

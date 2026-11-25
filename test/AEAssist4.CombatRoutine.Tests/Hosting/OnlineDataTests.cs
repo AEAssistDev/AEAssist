@@ -90,6 +90,27 @@ public sealed class OnlineDataTests
         Assert.Null(restored.Snapshot.DownloadedAtUtc);
     }
 
+    [Theory]
+    [InlineData("[\"\"]")]
+    [InlineData("[null]")]
+    [InlineData("[\"vfx/../eff/share\"]")]
+    public async Task InvalidDamageMarkerUpdateLeavesTheLastUsablePrefixes(string invalid)
+    {
+        using var directory = new TemporaryDirectory();
+        var url = new Uri("https://data.invalid/MultiHitSharedVfx.json");
+        var cache = Path.Combine(directory.Path, "MultiHitSharedVfx.json");
+        var resource = new OnlineJsonResource<ImmutableHashSet<string>>(url, cache, OnlineDataCenter.IsValidVfxList);
+        using var initial = Client(_ => Reply(HttpStatusCode.OK, "[\"vfx/lockon/eff/com_share4a1\"]", "\"first\""));
+        Assert.True(await resource.RefreshAsync(initial, TestCancellation));
+        using var update = Client(_ => Reply(HttpStatusCode.OK, invalid, "\"bad\""));
+        await Assert.ThrowsAsync<InvalidDataException>(() => resource.RefreshAsync(update, TestCancellation).AsTask());
+        var restored = new OnlineJsonResource<ImmutableHashSet<string>>(url, cache, OnlineDataCenter.IsValidVfxList);
+        await restored.RestoreAsync(TestCancellation);
+
+        Assert.Equal("vfx/lockon/eff/com_share4a1", Assert.Single(resource.Current!));
+        Assert.True(resource.Current!.SetEquals(restored.Current!));
+    }
+
     private static OnlineJsonResource<ImmutableHashSet<uint>> Resource(TemporaryDirectory directory) =>
         new(new Uri("https://data.invalid/AoeActions.json"), Path.Combine(directory.Path, "AoeActions.json"),
             static ids => ids.Count > 0 && !ids.Contains(0));

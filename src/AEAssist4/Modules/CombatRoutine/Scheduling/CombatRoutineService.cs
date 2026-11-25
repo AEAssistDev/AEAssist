@@ -30,6 +30,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private const int CodePathRequestPriority = 100;
     private readonly CombatScheduler _execution;
     private readonly EnemyAoeRecorder? _aoeRecorder;
+    private readonly DamageMarkerTracker? _damageMarkers;
     private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
     private HotbarPressSequence _hotbarPresses;
@@ -126,7 +127,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         ICombatFrameTargetSelector? targetSelector = null,
         IMemApiTargetOutline? targetOutline = null,
         OnlineDataCenter? onlineData = null,
-        EnemyAoeRecorder? aoeRecorder = null)
+        EnemyAoeRecorder? aoeRecorder = null,
+        IMemApiDamageVfx? damageVfx = null)
     {
         _actions = actions;
         _auras = auras;
@@ -134,9 +136,11 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _source = source;
+        if (onlineData is not null && damageVfx is not null)
+            _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, actions),
-            tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence);
+            tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers);
         _aoeRecorder = aoeRecorder;
         _onlineData = onlineData;
         _targetSelector = targetSelector;
@@ -247,6 +251,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             if (!_frames.TryPublish(frame => RunFrame(frame, timeline, dispatcher)))
             {
                 _aoeRecorder?.Idle();
+                _damageMarkers?.Reset();
                 _hotbarPresses.Reset();
                 ClearAoeOutline();
             }
@@ -453,6 +458,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 判据只有一处：`MemApiAura.IsPlayerOccupied`；回归网 `PlayerOccupancyGateTests`。
         var occupied = _auras.IsPlayerOccupied();
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
+        _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _configuration.CombatRoutine.AutoMitigation
+            && _onlineData?.HasDamageVfx == true);
         _noCastingStatusId = executionEnabled && !IsStopped ? FindNoCastingStatus(frame, _onlineData?.NoCastingStatus) : null;
         var actionsSuppressed = _noCastingStatusId.HasValue;
         var effectivePaused = IsPaused || actionsSuppressed;

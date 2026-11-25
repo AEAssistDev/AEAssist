@@ -1,5 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.OnlineData;
 using Xunit;
 using ActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 using ActionTarget = AEAssist4.CombatRoutine.Contracts.ActionTarget;
@@ -8,10 +10,116 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 验证从敌方读条，经包回调，到常规能力技提交的完整调度路径。
+// 验证从敌方读条或伤害标记，经包回调，到常规能力技提交的完整调度路径。
 public sealed class MitigationSchedulingTests
 {
     private static readonly ActionCatalogKey MitigationKey = new("action-10");
+    private const string MultiHitPath = "vfx/lockon/eff/com_share4a1.avfx";
+    private const string SpreadPath = "vfx/lockon/eff/x6r9_loc01_t0a1.avfx";
+    private const string TankPath = "vfx/lockon/eff/tank_lockon.avfx";
+
+    [Theory]
+    [InlineData("VFX/LOCKON/EFF/COM_SHARE4A1.AVFX", DamageMarkerKind.MultiHitStack)]
+    [InlineData("vfx/lockon/eff/com_share.avfx", DamageMarkerKind.Stack)]
+    [InlineData(SpreadPath, DamageMarkerKind.Spread)]
+    public void RecognizedPartyMarkerCanMitigateWithoutAListedCast(string path, DamageMarkerKind kind)
+    {
+        var source = new MarkerSource();
+        var tracker = new DamageMarkerTracker(source, ClassifyMarker);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            aoeActions: null, diagnosticsEnabled: false, damageMarkers: tracker);
+        var host = new Host();
+        using var rotation = new MitigationRotation();
+        tracker.Observe(Frame(100, []), active: true);
+        var frame = Frame(300, []) with { Party = new[] { default(PartyMemberSnapshot) with { ObjectId = 8, IsDead = false } } };
+        source.Pending.Enqueue(new(9, path, 110)); // 邻队成员，即使路径在名单中也忽略。
+        source.Pending.Enqueue(new(8, "vfx/lockon/eff/unknown.avfx", 120));
+        source.Pending.Enqueue(new(8, path, 150));
+        tracker.Observe(frame, active: true);
+
+        Assert.True(scheduler.ExecuteFrame(frame, State(300), host, rotation, true, false).Succeeded);
+        Assert.Equal(new MitigationRequest(0, 0, 3_150) { MarkerKind = kind, MarkerTargetObjectId = 8 }, rotation.LastRequest);
+
+        frame = frame with { Header = new(400, 1, 1) };
+        source.Pending.Enqueue(new(7, path, 360)); // 同一波的另一个标记。
+        tracker.Observe(frame, active: true);
+        Assert.False(scheduler.ExecuteFrame(frame, State(400, cycle: 2), host, rotation, true, false).Succeeded);
+        Assert.Equal(1, rotation.Calls);
+    }
+
+    [Theory]
+    [InlineData(7ul, JobRole.Tank, true)]
+    [InlineData(8ul, JobRole.Tank, false)]
+    [InlineData(7ul, JobRole.Healer, false)]
+    public void TankMarkerUsesPersonalMitigationOnlyForTheMarkedLocalTank(ulong target, JobRole role, bool expected)
+    {
+        var source = new MarkerSource();
+        var tracker = new DamageMarkerTracker(source, ClassifyMarker);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            aoeActions: null, diagnosticsEnabled: false, damageMarkers: tracker);
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: true);
+        var frame = Frame(100, []);
+        frame = frame with { Player = frame.Player with { Role = role },
+            Party = new[] { default(PartyMemberSnapshot) with { ObjectId = 8, IsDead = false } } };
+        tracker.Observe(frame, active: true);
+        source.Pending.Enqueue(new(target, TankPath, 150));
+        frame = frame with { Header = new(200, 1, 1) };
+        tracker.Observe(frame, active: true);
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(200, gcd: 0), host, rotation, true, false).Succeeded);
+        Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
+        Assert.Equal(0, rotation.Calls);
+        if (expected)
+            Assert.Equal(new MitigationRequest(0, 0, 3_150) { MarkerKind = DamageMarkerKind.TankBuster, MarkerTargetObjectId = 7 }, rotation.LastRequest);
+    }
+
+    [Theory]
+    [InlineData(4_000L, 1u)] // 标记已过期。
+    [InlineData(500L, 2u)] // 切换区域，清除旧标记。
+    public void UnusedPartyMarkerDoesNotFireAfterExpiryOrScopeChange(long now, uint territory)
+    {
+        var source = new MarkerSource();
+        var tracker = new DamageMarkerTracker(source, ClassifyMarker);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            aoeActions: null, diagnosticsEnabled: false, damageMarkers: tracker);
+        var host = new Host();
+        using var rotation = new MitigationRotation();
+        tracker.Observe(Frame(100, []), active: true);
+        source.Pending.Enqueue(new(7, MultiHitPath, 150));
+        var frame = Frame(200, []);
+        tracker.Observe(frame, active: true);
+        Assert.False(scheduler.ExecuteFrame(frame, State(200, gcd: 0), host, rotation, true, false).Succeeded);
+
+        frame = frame with { Header = new(now, territory, 1) };
+        tracker.Observe(frame, active: true);
+        Assert.False(scheduler.ExecuteFrame(frame, State(now, cycle: 2), host, rotation, true, false).Succeeded);
+        Assert.Equal(0, rotation.Calls);
+    }
+
+    [Fact]
+    public void MatchingCastAndMarkerUseTheRealImpactAndSubmitOnce()
+    {
+        var source = new MarkerSource();
+        var tracker = new DamageMarkerTracker(source, ClassifyMarker);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            static () => new HashSet<uint> { 42 }, diagnosticsEnabled: false, damageMarkers: tracker);
+        var host = new Host();
+        using var rotation = new MitigationRotation();
+        tracker.Observe(Frame(100, []), active: true);
+        source.Pending.Enqueue(new(7, MultiHitPath, 150));
+        var enemy = Enemy(30, 42, 2_700) with { CastTargetObjectId = 7 };
+        var frame = Frame(300, [enemy]);
+        tracker.Observe(frame, active: true);
+
+        Assert.True(scheduler.ExecuteFrame(frame, State(300), host, rotation, true, false).Succeeded);
+        Assert.Equal(new MitigationRequest(30, 42, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack, MarkerTargetObjectId = 7 }, rotation.LastRequest);
+
+        frame = Frame(500, []);
+        tracker.Observe(frame, active: true);
+        Assert.False(scheduler.ExecuteFrame(frame, State(500, cycle: 2), host, rotation, true, false).Succeeded);
+        Assert.Equal(1, rotation.Calls);
+    }
 
     [Fact]
     public void EarliestWideCastIsSubmittedOnceWhileStillCasting()
@@ -204,6 +312,24 @@ public sealed class MitigationSchedulingTests
 
     private static CombatScheduler Scheduler(bool enabled = true) =>
         new(new CombatRoutineSettings { AutoMitigation = enabled }, static () => new HashSet<uint> { 41, 42 }, diagnosticsEnabled: false);
+
+    private static DamageMarkerKind ClassifyMarker(string path) => OnlineDataCenter.ClassifyDamageVfx(path,
+        new HashSet<string> { "vfx/lockon/eff/com_share4a1" },
+        new HashSet<string> { "vfx/lockon/eff/com_share", "vfx/lockon/eff/x6r9_loc01_t0a1" },
+        new HashSet<string> { "vfx/lockon/eff/x6r9_loc01_t0a1" },
+        new HashSet<string> { "vfx/lockon/eff/tank_lockon" });
+
+    // 只替换原生特效输入，识别和减伤提交都走生产路径。
+    private sealed class MarkerSource : IMemApiDamageVfx
+    {
+        public Queue<DamageVfxObservation> Pending { get; } = new();
+        public void SetCaptureActive(bool active)
+        {
+            if (!active)
+                Pending.Clear();
+        }
+        public bool TryRead(out DamageVfxObservation observation) => Pending.TryDequeue(out observation);
+    }
 
     private static CombatFrame Frame(long now, EntitySnapshot[] enemies) => default(CombatFrame) with
     {

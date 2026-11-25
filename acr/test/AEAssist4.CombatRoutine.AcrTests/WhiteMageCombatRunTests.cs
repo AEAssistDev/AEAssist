@@ -103,6 +103,40 @@ public sealed class WhiteMageCombatRunTests
     }
 
     [Theory]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, 25862u, "liturgy-of-the-bell")]
+    [InlineData(DamageMarkerKind.Stack, true, 25862u, "plenary-indulgence")]
+    [InlineData(DamageMarkerKind.MultiHitStack, false, 25862u, "plenary-indulgence")]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, 28509u, "plenary-indulgence")]
+    public void MultiHitMitigationPlacesBellAtTheMarkedPartyMemberWhenAvailable(
+        DamageMarkerKind kind, bool heal, uint resolvedBell, string expected)
+    {
+        var ally = Ally(FirstAlly, 2, 100, 5);
+        InRotation(World(100, ally), mitigate: true, heal, (_, combat, rotation) =>
+        {
+            var entries = rotation.ActionCatalog.Entries.Where(entry => entry.CanonicalId is 25862 or 7433);
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.WhiteMage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                },
+                Party = new[] { ally },
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId == 25862 ? resolvedBell : entry.CanonicalId, IsUnlocked = true, IsUsable = true
+                }).ToArray()
+            };
+            var request = new MitigationRequest(0, 0, 2_500) { MarkerKind = kind, MarkerTargetObjectId = ally.ObjectId };
+            var action = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, combat.Snapshot.Epoch));
+            Assert.Equal(expected, action.ActionKey.Value);
+            Assert.Equal(expected == "liturgy-of-the-bell" ? ActionTarget.ForLocation(ally.PositionYalms!.Value) : ActionTarget.Self, action.Target);
+            return true;
+        });
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void RaisePreparesWithThinAirAndSwiftcastAndSkipsPendingRevive(bool inCombat)
@@ -194,7 +228,23 @@ public sealed class WhiteMageCombatRunTests
         return world;
     }
 
-    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true)
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true) =>
+        InRotation(world, mitigate, heal, (host, combat, _) =>
+        {
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < duration; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        });
+
+    private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate, bool heal,
+        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run)
     {
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
@@ -219,17 +269,8 @@ public sealed class WhiteMageCombatRunTests
         if (!heal)
             Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
         ui.PublishFrame();
-        combat.IsEnabled = true;
-
-        for (var elapsed = 0; elapsed < duration; elapsed += 100)
-        {
-            world.Advance(100);
-            host.MockFramework.TriggerFrame();
-            host.MockFramework.TriggerFrame();
-        }
-        Assert.Equal(0u, world.LastFailureActionId);
-        Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
-        return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        host.MockFramework.TriggerFrame();
+        return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);
     }
 
     private static PartyMemberSnapshot Ally(ulong id, byte slot, uint hp, float x) =>

@@ -19,9 +19,13 @@ ACR 是仓库和发布流程控制的同进程受信任内部 DLL，不是外部
 
 ### 自动AoE减伤
 
-用 `rotation.Mitigation((frame, context, request) => action)` 注册可选回调。框架在用户开启宿主的「自动减伤」后，按在线数据中心的 [AoeActions.json](https://github.com/aeassist-acr/Resource/blob/main/AoeActions.json) 名单识别副本战斗中的敌方读条。名单在插件启动后后台刷新，成功后每 6 小时检查一次，失败每 15 分钟重试并继续用上一份有效数据。读条减伤需要有效在线名单或其缓存。`MitigationRequest` 提供施法者 `ObjectId`、敌方动作 ID 和预计命中时刻 `ImpactAtMs`，可用帧的 `SampledAtMs` 算出剩余时间。
+用 `rotation.Mitigation((frame, context, request) => action)` 注册可选回调。开启「自动减伤」后，框架按 [AoeActions.json](https://github.com/aeassist-acr/Resource/blob/main/AoeActions.json) 识别副本战斗中的敌方读条，也按 [AEAssistDev/Resources](https://github.com/AEAssistDev/Resources) 识别普通分摊、连续分摊和分散特效。名单在插件启动后后台刷新，成功后每 6 小时检查一次，失败后每 15 分钟重试并继续使用上一份有效数据。标记路径和同步状态可在「在线数据中心 → 伤害标记」查看。
 
-回调可以返回 `new MitigationAction(key, ActionTarget.Self)` 指定团队减伤，或用 `ActionTarget.ForObjectId(request.CasterObjectId)` 指定敌方减伤。动作键必须是当前目录里已声明的 oGCD。若技能没转好、同类减伤已覆盖或目标不可用，返回 `null`。宿主可能在下一帧重新调用，回调只选择动作。提交沿用正常插槽、目标准入和实时校验。同一读条已成功提交时会去重。此机制独立于目标选择器和时间轴命令。
+`MitigationRequest.MarkerKind` 为 `MultiHitStack` 时可选择适合连续分摊的能力技。`MarkerTargetObjectId` 是特效附着的对象。`ImpactAtMs` 使用战斗帧的单调时钟，可减去 `SampledAtMs` 算剩余时间。仅观察到标记时，施法者和动作 ID 为 0，框架用观察时刻加 3 秒估算命中并在可用插槽内尽快响应。标记名单不含实际命中时间和连击次数。
+
+白魔法师开启自动治疗和自动减伤时，会在连续分摊前优先放置可用的礼仪之铃，优先落在可触及的被标记队友脚下，位置不可用时落在自己脚下。
+
+回调可以返回 `new MitigationAction(key, ActionTarget.Self)` 指定团队减伤。仅在 `CasterObjectId` 已知且敌方目标可用时，才用 `ActionTarget.ForObjectId(request.CasterObjectId)` 指定敌方减伤。动作键必须是当前目录里已声明的 oGCD。若技能没转好、同类减伤已覆盖或目标不可用，返回 `null`。宿主可能在下一帧重新调用，回调只选择动作。提交沿用正常插槽、目标准入和实时校验。同一读条或同批标记已成功提交时会去重。
 
 「在线数据中心 → 本地记录」可选择记录未收录的敌方技能。采集需观察到副本内的敌方读条，同一笔结算对至少四人的小队全员有伤害结果才会保存。记录在插件配置目录的 `OnlineData/RecordedAoeActions.json`，也可在页面复制 ID 数组。自动减伤的名单由在线资源维护。
 
@@ -29,7 +33,7 @@ ACR 启用并处于运行或手动暂停时，框架按 [NoCastingStatus.json](h
 
 ### 自动死刑减伤
 
-开启宿主的「自动减伤」后，坦克循环通过 `rotation.TankBusterMitigation(callback)` 接收宿主识别的死刑读条。宿主在副本战斗中匹配 `TankDeathSentence.json`，并确认读条指向玩家自身。战士优先选择原初的直觉／原初的血气，其次铁壁、复仇／戮罪。已有个人减伤覆盖命中时会保留技能。
+开启宿主的「自动减伤」后，坦克循环通过 `rotation.TankBusterMitigation(callback)` 接收宿主识别的死刑。宿主在副本战斗中匹配 `TankDeathSentence.json` 的读条或 `TankBusterVfx.json` 的特效，并确认目标为本地坦克。战士优先选择原初的直觉／原初的血气，其次铁壁、复仇／戮罪。已有个人减伤覆盖命中时会保留技能。
 
 职业循环内按血量或状态自动触发的防护也读取同一个宿主开关，通过 `ICombatFrame.AutoMitigationEnabled` 取得本帧的设置值。
 

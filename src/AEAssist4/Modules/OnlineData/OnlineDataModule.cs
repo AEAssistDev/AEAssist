@@ -21,6 +21,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     Configuration configuration, IDalamudPluginInterface pluginInterface) : IModule
 {
     private const string ResourcePageRoot = "https://github.com/aeassist-acr/Resource/blob/main/";
+    private const string DamageVfxPageRoot = "https://github.com/AEAssistDev/Resources/blob/main/";
     private readonly OnlineDataListView _aoeActions = new(gameData.GetActionName);
     private readonly OnlineDataListView _tankActions = new(gameData.GetActionName);
     private readonly OnlineDataListView _invincibleStatuses = new(gameData.GetStatusName, showStatuses: true);
@@ -28,6 +29,8 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     private readonly OnlineDataListView _recordedActions = new(gameData.GetActionName);
     private bool _showTankActions;
     private bool _showNoCastingStatuses;
+    private ImmutableHashSet<string>? _shownVfxPaths;
+    private string[] _sortedVfxPaths = [];
 
     public ModuleInfo Info { get; } = new("online_data", "module.online_data", ModuleOrder.OnlineData);
     // 在线数据中心
@@ -38,6 +41,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         [
             App.Loc("online_data.actions"), // 技能
             App.Loc("online_data.statuses"), // 状态
+            App.Loc("online_data.damage_vfx"), // 伤害标记
             App.Loc("online_data.recordings") // 本地记录
         ];
         switch (SegmentedTabs.Draw("##online-data-tabs", labels))
@@ -47,6 +51,9 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
                 break;
             case 1:
                 DrawStatuses();
+                break;
+            case 2:
+                DrawDamageVfx();
                 break;
             default:
                 DrawRecordings();
@@ -96,8 +103,42 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
 
     private static void DrawOnlineList(string fileName, OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot, OnlineDataListView list)
     {
+        DrawResourceHeader(ResourcePageRoot, fileName, snapshot);
+        if (snapshot.Data is { } ids)
+            list.Draw(fileName, ids);
+    }
+
+    private void DrawDamageVfx()
+    {
+        string[] labels =
+        [
+            App.Loc("online_data.multi_hit_stack"), // 连续分摊
+            App.Loc("online_data.stack"), // 普通分摊
+            App.Loc("online_data.spread"), // 分散
+            App.Loc("online_data.tank_death_sentence") // 坦克死刑
+        ];
+        var (fileName, snapshot) = SegmentedTabs.Draw("##online-vfx-tabs", labels) switch
+        {
+            1 => (OnlineDataCenter.SharedDamageVfxFile, dataCenter.SharedDamageVfxSnapshot),
+            2 => (OnlineDataCenter.SpreadDamageVfxFile, dataCenter.SpreadDamageVfxSnapshot),
+            3 => (OnlineDataCenter.TankBusterVfxFile, dataCenter.TankBusterVfxSnapshot),
+            _ => (OnlineDataCenter.MultiHitSharedVfxFile, dataCenter.MultiHitSharedVfxSnapshot)
+        };
+        DrawResourceHeader(DamageVfxPageRoot, fileName, snapshot);
+
+        if (!ReferenceEquals(_shownVfxPaths, snapshot.Data))
+        {
+            _shownVfxPaths = snapshot.Data;
+            _sortedVfxPaths = snapshot.Data?.Order(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
+        }
+        foreach (var path in _sortedVfxPaths)
+            UiText.Label(path);
+    }
+
+    private static void DrawResourceHeader<T>(string root, string fileName, OnlineResourceSnapshot<T> snapshot) where T : class
+    {
         if (ScaledButton.Small(fileName))
-            Util.OpenLink(ResourcePageRoot + fileName);
+            Util.OpenLink(root + fileName);
         UiTooltip.ForLast(App.Loc("online_data.open_source")); // 在 GitHub 查看数据源
 
         DrawSyncStatus(snapshot);
@@ -106,8 +147,6 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         if (snapshot.CheckedAtUtc is { } checkedAt)
             UiText.Disabled(App.Loc("online_data.checked_at", FormatTime(checkedAt))); // 最近检查 {0}
 
-        if (snapshot.Data is { } ids)
-            list.Draw(fileName, ids);
     }
 
     private void DrawRecordings()
@@ -137,7 +176,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         _recordedActions.Draw("RecordedAoeActions", ids);
     }
 
-    private static void DrawSyncStatus(OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot)
+    private static void DrawSyncStatus<T>(OnlineResourceSnapshot<T> snapshot) where T : class
     {
         if (snapshot.IsRefreshing)
         {

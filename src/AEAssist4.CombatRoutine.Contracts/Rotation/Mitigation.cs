@@ -1,10 +1,35 @@
 namespace AEAssist4.CombatRoutine.Contracts;
 
-/// <summary>宿主发现的敌方伤害读条；预计命中时刻使用战斗帧的单调时钟。</summary>
-public readonly record struct MitigationRequest(ulong CasterObjectId, uint EnemyActionId, long ImpactAtMs);
+/// <summary>宿主发现的伤害机制；预计命中时刻使用战斗帧的单调时钟。</summary>
+/// <param name="CasterObjectId">已识别的施法者；未知时为 0。</param>
+/// <param name="EnemyActionId">已识别的敌方动作 ID；未知时为 0。</param>
+/// <param name="ImpactAtMs">预计命中时刻；只有标记时由宿主按反应窗口估算。</param>
+public readonly record struct MitigationRequest(ulong CasterObjectId, uint EnemyActionId, long ImpactAtMs)
+{
+    /// <summary>识别到的伤害标记；只有读条时为 <see cref="DamageMarkerKind.None"/>。</summary>
+    public DamageMarkerKind MarkerKind { get; init; }
+
+    /// <summary>标记附着的单位；只有读条或目标未知时为 0。</summary>
+    public ulong MarkerTargetObjectId { get; init; }
+}
+
+/// <summary>在线特效名单识别出的伤害标记。</summary>
+public enum DamageMarkerKind : byte
+{
+    /// <summary>未识别到标记。</summary>
+    None,
+    /// <summary>普通分摊。</summary>
+    Stack,
+    /// <summary>连续分摊。</summary>
+    MultiHitStack,
+    /// <summary>分散伤害。</summary>
+    Spread,
+    /// <summary>坦克死刑。</summary>
+    TankBuster
+}
 
 /// <summary>本次减伤使用的能力技与目标，动作键必须来自当前循环的目录。</summary>
 public readonly record struct MitigationAction(ActionCatalogKey ActionKey, ActionTarget Target);
 
-/// <summary>按伤害读条选择减伤能力技；返回 null 表示当前不出手。宿主可能在后续帧重新求值。</summary>
+/// <summary>按伤害机制选择减伤能力技；返回 null 表示当前不出手。宿主可能在后续帧重新求值。</summary>
 public delegate MitigationAction? MitigationCallback(ICombatFrame frame, ICallbackContext context, MitigationRequest request);

@@ -1,0 +1,102 @@
+using System.Text;
+using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Log;
+using AEAssist4.Framework.Services;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Hooking;
+using Dalamud.Plugin.Services;
+using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+
+namespace AEAssist4.Framework.MemApi;
+
+// 在游戏线程观察角色特效创建。只复制路径和对象标识，所有机制判断都在宿主帧上完成。
+[Service(typeof(IMemApiDamageVfx))]
+internal sealed unsafe class MemApiDamageVfx(IGameInteropProvider interop, IFramework framework, IObjectTable objects, IClock clock)
+    : IMemApiDamageVfx, IDisposable
+{
+    private const int Capacity = 128;
+    private const int MaxPathBytes = 256;
+    // RotationSolverReborn ActorVfxCreate；国服客户端 2026.11.03 的 .text 中唯一命中。
+    private const string ActorVfxCreateSignature = "40 53 55 56 57 48 81 EC ?? ?? ?? ?? 0F 29 B4 24 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 ?? ?? ?? ?? 0F B6 AC 24 ?? ?? ?? ?? 0F 28 F3 49 8B F8";
+    private readonly Queue<DamageVfxObservation> _pending = new(Capacity);
+    private Hook<ActorVfxCreate>? _hook;
+    private bool _startAttempted;
+    private bool _captureActive;
+    private bool _loggedCaptureFailure;
+
+    // Windows x64 ABI：标志位由原生函数按 8 位读取，第六个参数宽 16 位。
+    private delegate nint ActorVfxCreate(byte* path, nint target, nint source, float scale, byte flags, ushort effect, byte variant);
+
+    public void SetCaptureActive(bool active)
+    {
+        if (active && !_startAttempted)
+        {
+            _startAttempted = true;
+            try
+            {
+                _hook = interop.HookFromSignature<ActorVfxCreate>(ActorVfxCreateSignature, Observe);
+                if (!NativeCaptureMemory.IsExecutable(_hook.Address))
+                    throw new InvalidOperationException("The actor VFX creation address is not executable.");
+                _hook.Enable();
+            }
+            catch (Exception exception)
+            {
+                _hook?.Dispose();
+                _hook = null;
+                CoreLogger.Warning($"Damage VFX capture unavailable: {exception.Message}");
+            }
+        }
+
+        _captureActive = active && _hook is not null;
+        if (!_captureActive)
+            _pending.Clear();
+    }
+
+    public bool TryRead(out DamageVfxObservation observation) => _pending.TryDequeue(out observation);
+
+    public void Dispose()
+    {
+        SetCaptureActive(false);
+        _hook?.Dispose();
+        _hook = null;
+    }
+
+    private nint Observe(byte* path, nint target, nint source, float scale, byte flags, ushort effect, byte variant)
+    {
+        var original = _hook!.Original;
+        if (framework.IsInFrameworkUpdateThread && _captureActive && target != 0)
+            Capture(path, target);
+        return original(path, target, source, scale, flags, effect, variant);
+    }
+
+    private void Capture(byte* path, nint target)
+    {
+        try
+        {
+            Span<byte> bytes = stackalloc byte[MaxPathBytes];
+            if (!NativeCaptureMemory.TryCopy(path, bytes) || !(bytes.StartsWith("vfx/"u8) || bytes.StartsWith("VFX/"u8)))
+                return;
+
+            var length = bytes.IndexOf((byte)0);
+            Span<GameObject> actor = stackalloc GameObject[1];
+            if (length <= 4 || !NativeCaptureMemory.TryCopy((GameObject*)target, actor)
+                || actor[0].ObjectIndex >= objects.Length
+                || objects[actor[0].ObjectIndex] is not IBattleChara battle || battle.Address != target
+                // 战斗帧的 ObjectId 使用 EntityId。
+                || battle.EntityId is not (> 0 and not 0xE0000000 and var targetId))
+                return;
+
+            if (_pending.Count == Capacity)
+                _pending.Dequeue();
+            _pending.Enqueue(new(targetId, Encoding.ASCII.GetString(bytes[..length]), clock.ElapsedMs));
+        }
+        catch (Exception exception)
+        {
+            if (!_loggedCaptureFailure)
+            {
+                _loggedCaptureFailure = true;
+                CoreLogger.Warning($"Damage VFX capture failed: {exception.Message}");
+            }
+        }
+    }
+}

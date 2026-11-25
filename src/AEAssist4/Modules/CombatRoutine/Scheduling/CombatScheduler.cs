@@ -42,7 +42,7 @@ public sealed class CombatScheduler
     private readonly SchedulerDiagnostics _diagnostics;
     private readonly PlanCoordinator _plan;
     private readonly PriorityRequestFacade _priority = new();
-    private readonly EnemyCastMitigation? _mitigation;
+    private readonly IncomingDamageMitigation? _mitigation;
     private readonly CombatRoutineSettings? _settings;
     private readonly FrameworkActionDecision? _frameworkActionDecision;
     private long _epoch = 1;
@@ -85,12 +85,12 @@ public sealed class CombatScheduler
 
     internal CombatScheduler(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?>? aoeActions,
         bool diagnosticsEnabled = true, FrameworkActionDecision? frameworkActionDecision = null,
-        Func<IReadOnlySet<uint>?>? tankBusterActions = null)
+        Func<IReadOnlySet<uint>?>? tankBusterActions = null, DamageMarkerTracker? damageMarkers = null)
         : this(diagnosticsEnabled)
     {
         _settings = settings;
-        if (aoeActions is not null || tankBusterActions is not null)
-            _mitigation = new(aoeActions, tankBusterActions);
+        if (aoeActions is not null || tankBusterActions is not null || damageMarkers is not null)
+            _mitigation = new(aoeActions, tankBusterActions, damageMarkers);
         _frameworkActionDecision = frameworkActionDecision;
     }
 
@@ -643,7 +643,7 @@ public sealed class CombatScheduler
             if (entry.Key != action.ActionKey || entry.Kind != ActionKind.Ogcd)
                 continue;
             var intent = new ActionIntent(action.ActionKey, ActionKind.Ogcd, ActionLane.Ogcd, action.Target,
-                DeadlineMs: EnemyCastMitigation.Deadline(request),
+                DeadlineMs: IncomingDamageMitigation.Deadline(request),
                 Source: tankBuster ? "tank-buster-mitigation" : "mitigation");
             return new(intent, source, null, false, request);
         }

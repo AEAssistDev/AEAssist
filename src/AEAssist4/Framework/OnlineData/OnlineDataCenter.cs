@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net.Http;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using Dalamud.Plugin;
@@ -14,14 +15,23 @@ namespace AEAssist4.Framework.OnlineData;
 public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : IDisposable
 {
     private const string RawResourceRoot = "https://raw.githubusercontent.com/aeassist-acr/Resource/main/";
+    private const string DamageVfxResourceRoot = "https://raw.githubusercontent.com/AEAssistDev/Resources/main/";
     internal const string AoeActionsFile = "AoeActions.json";
     internal const string TankDeathSentenceFile = "TankDeathSentence.json";
     internal const string InvincibleStatusFile = "InvincibleStatus.json";
     internal const string NoCastingStatusFile = "NoCastingStatus.json";
+    internal const string MultiHitSharedVfxFile = "MultiHitSharedVfx.json";
+    internal const string SharedDamageVfxFile = "SharedDamageVfx.json";
+    internal const string SpreadDamageVfxFile = "SpreadDamageVfx.json";
+    internal const string TankBusterVfxFile = "TankBusterVfx.json";
     private readonly OnlineJsonResource<ImmutableHashSet<uint>> _aoeActions = CreateIdList(pluginInterface, AoeActionsFile);
     private readonly OnlineJsonResource<ImmutableHashSet<uint>> _tankDeathSentence = CreateIdList(pluginInterface, TankDeathSentenceFile);
     private readonly OnlineJsonResource<ImmutableHashSet<uint>> _invincibleStatus = CreateIdList(pluginInterface, InvincibleStatusFile);
     private readonly OnlineJsonResource<ImmutableHashSet<uint>> _noCastingStatus = CreateIdList(pluginInterface, NoCastingStatusFile);
+    private readonly OnlineJsonResource<ImmutableHashSet<string>> _multiHitSharedVfx = CreateVfxList(pluginInterface, MultiHitSharedVfxFile);
+    private readonly OnlineJsonResource<ImmutableHashSet<string>> _sharedDamageVfx = CreateVfxList(pluginInterface, SharedDamageVfxFile);
+    private readonly OnlineJsonResource<ImmutableHashSet<string>> _spreadDamageVfx = CreateVfxList(pluginInterface, SpreadDamageVfxFile);
+    private readonly OnlineJsonResource<ImmutableHashSet<string>> _tankBusterVfx = CreateVfxList(pluginInterface, TankBusterVfxFile);
     private readonly HttpClient _client = new()
     {
         Timeout = TimeSpan.FromSeconds(10),
@@ -47,6 +57,39 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
     internal OnlineResourceSnapshot<ImmutableHashSet<uint>> TankDeathSentenceSnapshot => _tankDeathSentence.Snapshot;
     internal OnlineResourceSnapshot<ImmutableHashSet<uint>> InvincibleStatusSnapshot => _invincibleStatus.Snapshot;
     internal OnlineResourceSnapshot<ImmutableHashSet<uint>> NoCastingStatusSnapshot => _noCastingStatus.Snapshot;
+    internal OnlineResourceSnapshot<ImmutableHashSet<string>> MultiHitSharedVfxSnapshot => _multiHitSharedVfx.Snapshot;
+    internal OnlineResourceSnapshot<ImmutableHashSet<string>> SharedDamageVfxSnapshot => _sharedDamageVfx.Snapshot;
+    internal OnlineResourceSnapshot<ImmutableHashSet<string>> SpreadDamageVfxSnapshot => _spreadDamageVfx.Snapshot;
+    internal OnlineResourceSnapshot<ImmutableHashSet<string>> TankBusterVfxSnapshot => _tankBusterVfx.Snapshot;
+
+    internal bool HasDamageVfx => _multiHitSharedVfx.Current is not null || _sharedDamageVfx.Current is not null
+        || _spreadDamageVfx.Current is not null || _tankBusterVfx.Current is not null;
+
+    internal DamageMarkerKind ClassifyDamageVfx(string path) => ClassifyDamageVfx(path,
+        _multiHitSharedVfx.Current, _sharedDamageVfx.Current, _spreadDamageVfx.Current, _tankBusterVfx.Current);
+
+    internal static DamageMarkerKind ClassifyDamageVfx(string path, IReadOnlySet<string>? multiHitShared,
+        IReadOnlySet<string>? shared, IReadOnlySet<string>? spread, IReadOnlySet<string>? tankBuster)
+    {
+        // 连续分摊路径可能命中普通分摊前缀；分散名单也与普通分摊名单有重叠。
+        if (MatchesPrefix(path, multiHitShared))
+            return DamageMarkerKind.MultiHitStack;
+        if (MatchesPrefix(path, tankBuster))
+            return DamageMarkerKind.TankBuster;
+        if (MatchesPrefix(path, spread))
+            return DamageMarkerKind.Spread;
+        return MatchesPrefix(path, shared) ? DamageMarkerKind.Stack : DamageMarkerKind.None;
+    }
+
+    private static bool MatchesPrefix(string path, IReadOnlySet<string>? prefixes)
+    {
+        if (prefixes is null)
+            return false;
+        foreach (var prefix in prefixes)
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
 
     internal void Start()
     {
@@ -58,12 +101,26 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
             _aoeActions.RunAsync(_client, cancellationToken).AsTask(),
             _tankDeathSentence.RunAsync(_client, cancellationToken).AsTask(),
             _invincibleStatus.RunAsync(_client, cancellationToken).AsTask(),
-            _noCastingStatus.RunAsync(_client, cancellationToken).AsTask()));
+            _noCastingStatus.RunAsync(_client, cancellationToken).AsTask(),
+            _multiHitSharedVfx.RunAsync(_client, cancellationToken).AsTask(),
+            _sharedDamageVfx.RunAsync(_client, cancellationToken).AsTask(),
+            _spreadDamageVfx.RunAsync(_client, cancellationToken).AsTask(),
+            _tankBusterVfx.RunAsync(_client, cancellationToken).AsTask()));
     }
 
     private static OnlineJsonResource<ImmutableHashSet<uint>> CreateIdList(IDalamudPluginInterface pluginInterface, string fileName) =>
         new(new Uri(RawResourceRoot + fileName), Path.Combine(pluginInterface.GetPluginConfigDirectory(), "OnlineData", fileName),
             static ids => ids.Count > 0 && !ids.Contains(0));
+
+    private static OnlineJsonResource<ImmutableHashSet<string>> CreateVfxList(IDalamudPluginInterface pluginInterface, string fileName) =>
+        new(new Uri(DamageVfxResourceRoot + fileName), Path.Combine(pluginInterface.GetPluginConfigDirectory(), "OnlineData", fileName),
+            IsValidVfxList);
+
+    internal static bool IsValidVfxList(ImmutableHashSet<string> paths) => paths.Count is > 0 and <= 1024
+        && paths.All(static path => path is { Length: > 4 and < 256 }
+            && path.StartsWith("vfx/", StringComparison.OrdinalIgnoreCase)
+            && !path.EndsWith('/') && !path.Contains("..", StringComparison.Ordinal)
+            && path.All(static ch => char.IsAsciiLetterOrDigit(ch) || ch is '/' or '_' or '-' or '.'));
 
     public void Dispose()
     {

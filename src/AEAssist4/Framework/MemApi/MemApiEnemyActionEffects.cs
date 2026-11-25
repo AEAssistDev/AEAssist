@@ -40,7 +40,7 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
 
         var address = (nint)ActionEffectHandler.MemberFunctionPointers.Receive;
         if (sizeof(ActionEffectHandler.Header) != 0x28 || sizeof(ActionEffectHandler.TargetEffects) != 64 || sizeof(GameObjectId) != 8
-            || !ActionEffectCaptureMemory.IsExecutable(address))
+            || !NativeCaptureMemory.IsExecutable(address))
             return "The installed action effect handler is unavailable or has an unsupported layout.";
         try
         {
@@ -91,13 +91,13 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
     {
         result = default;
         Span<ActionEffectHandler.Header> headerCopy = stackalloc ActionEffectHandler.Header[1];
-        if (source == 0 || !ActionEffectCaptureMemory.TryCopy(header, headerCopy)
+        if (source == 0 || !NativeCaptureMemory.TryCopy(header, headerCopy)
             || headerCopy[0] is not { ActionType: (byte)ActionType.Action, ActionId: > 0, NumTargets: >= MinTargets and <= MaxTargets } action)
             return false;
 
         Span<ActionEffectHandler.TargetEffects> effectCopy = stackalloc ActionEffectHandler.TargetEffects[action.NumTargets];
         Span<ulong> targetIds = stackalloc ulong[action.NumTargets];
-        if (!ActionEffectCaptureMemory.TryCopy(effects, effectCopy) || !ActionEffectCaptureMemory.TryCopy((ulong*)targets, targetIds))
+        if (!NativeCaptureMemory.TryCopy(effects, effectCopy) || !NativeCaptureMemory.TryCopy((ulong*)targets, targetIds))
             return false;
 
         Span<ulong> damaged = stackalloc ulong[MaxTargets];
