@@ -577,6 +577,66 @@ public sealed class MachinistCombatRunTests
         Assert.True(trace.First(x => x.Id == Hypercharge).Ms > firstTool.Ms);
     }
 
+    [Theory]
+    [InlineData(MaxLevel, 1, AirAnchor, AirAnchorRecastMs, BlazingShot)]
+    [InlineData(MaxLevel, 6, AirAnchor, AirAnchorRecastMs, AutoCrossbow)]
+    [InlineData(80, 1, Drill, DrillRecastMs, BlazingShot)]
+    [InlineData(MaxLevel, 1, Drill, DrillRecastMs, BlazingShot)]
+    [InlineData(MaxLevel, 1, ChainSaw, ChainSawRecastMs, BlazingShot)]
+    [InlineData(MaxLevel, 6, ChainSaw, ChainSawRecastMs, AutoCrossbow)]
+    public void KeepsToolsAheadOfHyperchargeWhenOverheatWeaponsReportInsufficientResources(
+        byte level, int targets, uint tool, long toolRecast, uint heatWeapon)
+    {
+        var trace = Run(24_000, enableBurst: false, level, prepare: world =>
+        {
+            world.SetPlayer(world.Player with { CurrentMp = 0 });
+            world.SetEntities(Pack(targets));
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(tool, toolRecast - 5_000);
+
+            // 用模拟器的 MP 门槛复现真机读数：开超荷后，两种过热战技才报告资源充足。
+            var specs = MachinistActionSpecs.ForLevel(level);
+            foreach (var spec in specs.Where(x => x.ActionId is BlazingShot or AutoCrossbow))
+                world.Declare(spec with { ResourceCost = 2_000 });
+            world.Declare(specs.Single(x => x.ActionId == Hypercharge) with { RestoreMpPercent = 100 });
+        });
+
+        var firstTool = trace.First(x => x.Id == tool);
+        Assert.InRange(firstTool.Ms, 5_000, 5_100);
+        var hypercharge = trace.First(x => x.Id == Hypercharge);
+        Assert.True(hypercharge.Ms > firstTool.Ms);
+        if (tool == ChainSaw)
+            Assert.InRange(trace.First(x => x.Id == Excavator).Ms, firstTool.Ms + 1, hypercharge.Ms - 1);
+        Assert.Equal(Enumerable.Repeat(heatWeapon, OverheatStacks),
+            trace.Where(x => x.Ms > hypercharge.Ms && x.Kind == SimulatedActionKind.Gcd)
+                .Take(OverheatStacks).Select(x => x.Id));
+    }
+
+    [Fact]
+    public void UsesADrillThatReturnsDuringTheLastOverheatGcdAsTheSixthWildfireHitAtLevel80()
+    {
+        var trace = Run(20_000, enableBurst: true, level: 80, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            foreach (var action in new[] { AirAnchor, BarrelStabilizer, Reassemble, SplitShot })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(Drill, DrillRecastMs - 8_700);
+        });
+
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        var hits = trace.Where(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs).Select(x => x.Id);
+        Assert.Equal(Enumerable.Repeat(BlazingShot, OverheatStacks).Append(Drill), hits);
+    }
+
     [Fact]
     public void ReducesBothAbilityChargesBeforeAnUnpairedHypercharge()
     {

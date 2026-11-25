@@ -120,11 +120,16 @@ internal sealed class MachinistPolicy
     private static ActionCatalogEntry? PickOverheatGcd(ICombatFrame frame, in AttackContext attack,
         in MachinistConeCoverage coverage, ReadOnlySpan<EntitySnapshot> enemies, long? forecastMs)
     {
-        // 开超荷前过热弹还不能按，这时只检查解锁、动作替换、目标和到下一拍的复唱。
-        var heatReady = ReadyForGcd(frame, MachinistActions.HeatShot, attack.NativeTarget, forecastMs);
-        if (coverage.IsPack
-            && ReadyForGcd(frame, MachinistActions.Crossbow, attack.NativeTarget, forecastMs)
-            && (!heatReady || MachinistAoe.PreferCrossbow(frame, attack.Target, enemies, attack.Level, coverage.Hits, attack.NativeTarget)))
+        var nativeTarget = attack.NativeTarget;
+        var beforeOverheat = frame.JobGauge?.Machinist is { IsOverheated: false };
+        // 真机在超荷前会报告过热战技资源不足。预估超荷后的战技时，过热层数由这次超荷提供。
+        bool Available(ActionCatalogEntry entry) => beforeOverheat && forecastMs is { } at
+            ? ReadyBy(frame, entry, at, nativeTarget, requireResources: false)
+            : ReadyForGcd(frame, entry, nativeTarget, forecastMs);
+
+        var heatReady = Available(MachinistActions.HeatShot);
+        if (coverage.IsPack && Available(MachinistActions.Crossbow)
+            && (!heatReady || MachinistAoe.PreferCrossbow(frame, attack.Target, enemies, attack.Level, coverage.Hits, nativeTarget)))
             return MachinistActions.Crossbow;
         return heatReady ? MachinistActions.HeatShot : null;
     }
@@ -407,10 +412,12 @@ internal sealed class MachinistPolicy
     private static bool ReadyForGcd(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget, long? forecastMs)
         => forecastMs is { } at ? ReadyBy(frame, entry, at, nativeTarget) : Ready(frame, entry, nativeTarget);
 
-    private static bool ReadyBy(ICombatFrame frame, ActionCatalogEntry entry, long deadlineMs, ulong? nativeTarget)
+    private static bool ReadyBy(ICombatFrame frame, ActionCatalogEntry entry, long deadlineMs, ulong? nativeTarget,
+        bool requireResources = true)
         => FrameQuery.Action(frame, entry.Key) is
-            { Availability: Availability.Available, IsUnlocked: true, IsResourceSufficient: not false,
+            { Availability: Availability.Available, IsUnlocked: true,
                 ResolvedId: { } actual, CooldownRemainingMs: >= 0 and { } wait } state
+            && (!requireResources || state.IsResourceSufficient is not false)
             && MachinistActions.Accepts(entry, actual) && wait <= deadlineMs && AcceptsTarget(state, nativeTarget);
 
     private static bool Unlocked(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget = null)
