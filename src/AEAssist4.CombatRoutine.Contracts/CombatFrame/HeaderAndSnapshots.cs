@@ -174,6 +174,8 @@ public readonly record struct EntitySnapshot(
     public bool IsAllianceMember { get; init; }
     // 玩家角色的职能。
     public JobRole? Role { get; init; }
+    // 这次读条实际指向的实体 ObjectId；无目标或未知时为 null。
+    public ulong? CastTargetObjectId { get; init; }
 }
 
 /// <summary>单个状态（Buff/Debuff）快照。</summary>

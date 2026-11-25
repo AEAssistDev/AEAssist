@@ -51,27 +51,37 @@ internal static class WhiteMageHealing
         return null;
     }
 
-    public static ResolverResult? Ogcd(ICombatFrame frame, in WhiteMageParty party)
+    public static ResolverResult? Ogcd(ICombatFrame frame, in WhiteMageParty party, bool heal)
     {
-        if (party.Lowest is { Hp: <= CriticalHp } critical && Ready(frame, Benediction))
-            return IntentBuild.Ogcd(Benediction.Key, target: critical.Target(frame));
-        if (party.Lowest is { Hp: <= SingleGcdHp } injured && Ready(frame, Tetra))
-            return IntentBuild.Ogcd(Tetra.Key, target: injured.Target(frame));
+        var mitigate = frame.AutoMitigationEnabled;
+        if (!heal && !mitigate)
+            return null;
+
+        if (heal)
+        {
+            if (party.Lowest is { Hp: <= CriticalHp } critical && Ready(frame, Benediction))
+                return IntentBuild.Ogcd(Benediction.Key, target: critical.Target(frame));
+            if (party.Lowest is { Hp: <= SingleGcdHp } injured && Ready(frame, Tetra))
+                return IntentBuild.Ogcd(Tetra.Key, target: injured.Target(frame));
+        }
 
         var hurt = party.HurtNearPlayer(AssizeRadius, GroupAbilityHp);
-        if (hurt >= GroupSize && Ready(frame, Assize))
+        if (heal && hurt >= GroupSize && Ready(frame, Assize))
             return IntentBuild.Ogcd(Assize.Key, target: ActionTarget.Self);
-        if (hurt >= GroupSize && HasStatus(frame, frame.Player.ObjectId, DivineGraceStatus) && Ready(frame, Caress))
+        if (mitigate && hurt >= GroupSize && HasStatus(frame, frame.Player.ObjectId, DivineGraceStatus) && Ready(frame, Caress))
             return IntentBuild.Ogcd(Caress.Key, target: ActionTarget.Self);
-        if (Ready(frame, Asylum) && party.BestCenter(AsylumRadius, GroupAbilityHp, GroupSize) is { Position: { } asylum }
-            && Geometry.IsFinite(asylum) && !HasStatus(frame, frame.Player.ObjectId, AsylumStatus))
-            return IntentBuild.Ogcd(Asylum.Key, target: ActionTarget.ForLocation(asylum));
-        if (Ready(frame, Bell) && !HasStatus(frame, frame.Player.ObjectId, BellStatus)
-            && FrameQuery.Action(frame, Bell.Key)?.ResolvedId == Bell.CanonicalId
-            && party.BestCenter(BellRadius, EmergencyGcdHp, GroupSize) is { Position: { } bell } && Geometry.IsFinite(bell))
-            return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(bell));
+        if (heal)
+        {
+            if (Ready(frame, Asylum) && party.BestCenter(AsylumRadius, GroupAbilityHp, GroupSize) is { Position: { } asylum }
+                && Geometry.IsFinite(asylum) && !HasStatus(frame, frame.Player.ObjectId, AsylumStatus))
+                return IntentBuild.Ogcd(Asylum.Key, target: ActionTarget.ForLocation(asylum));
+            if (Ready(frame, Bell) && !HasStatus(frame, frame.Player.ObjectId, BellStatus)
+                && FrameQuery.Action(frame, Bell.Key)?.ResolvedId == Bell.CanonicalId
+                && party.BestCenter(BellRadius, EmergencyGcdHp, GroupSize) is { Position: { } bell } && Geometry.IsFinite(bell))
+                return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(bell));
+        }
 
-        if (party.Lowest is { Role: JobRole.Tank, Hp: <= SingleGcdHp } tank)
+        if (mitigate && party.Lowest is { Role: JobRole.Tank, Hp: <= SingleGcdHp } tank)
         {
             if (Ready(frame, Aquaveil) && !HasStatus(frame, tank.Id, AquaveilStatus))
                 return IntentBuild.Ogcd(Aquaveil.Key, target: tank.Target(frame));
@@ -83,7 +93,7 @@ internal static class WhiteMageHealing
 
     public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!TryLevel(frame, out _) || !context.ReadBool(WhiteMageSettings.Heal))
+        if (!TryLevel(frame, out _))
             return null;
         var impact = request.ImpactAtMs - frame.Header.SampledAtMs;
         var self = frame.Player.ObjectId;

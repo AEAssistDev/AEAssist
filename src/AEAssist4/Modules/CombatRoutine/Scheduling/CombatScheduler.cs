@@ -42,7 +42,8 @@ public sealed class CombatScheduler
     private readonly SchedulerDiagnostics _diagnostics;
     private readonly PlanCoordinator _plan;
     private readonly PriorityRequestFacade _priority = new();
-    private readonly EnemyAoeMitigation? _mitigation;
+    private readonly EnemyCastMitigation? _mitigation;
+    private readonly CombatRoutineSettings? _settings;
     private readonly FrameworkActionDecision? _frameworkActionDecision;
     private long _epoch = 1;
     private long _executingFrame = long.MinValue;
@@ -83,11 +84,13 @@ public sealed class CombatScheduler
     }
 
     internal CombatScheduler(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?>? aoeActions,
-        bool diagnosticsEnabled = true, FrameworkActionDecision? frameworkActionDecision = null)
+        bool diagnosticsEnabled = true, FrameworkActionDecision? frameworkActionDecision = null,
+        Func<IReadOnlySet<uint>?>? tankBusterActions = null)
         : this(diagnosticsEnabled)
     {
-        if (aoeActions is not null)
-            _mitigation = new(settings, aoeActions);
+        _settings = settings;
+        if (aoeActions is not null || tankBusterActions is not null)
+            _mitigation = new(aoeActions, tankBusterActions);
         _frameworkActionDecision = frameworkActionDecision;
     }
 
@@ -405,7 +408,7 @@ public sealed class CombatScheduler
     //   4. 意图选择（SelectIntent），优先级从高到低：
     //        Forced 请求（可打断 Plan，外部强制"下一个技能是 XXX"）
     //        → 宿主 Utility（冲刺）
-    //        → 自动AoE减伤（使用常规能力技插槽）
+    //        → 自动死刑和AoE减伤（GCD 转动时使用常规能力技插槽）
     //        → 框架共通技能（例如内丹）
     //        → 激活中的 Plan（序列步骤）
     //        → High 请求（比常规 resolver 更优先的插队动作）
@@ -468,6 +471,7 @@ public sealed class CombatScheduler
         ForcedRequest,
         Utility,
         Mitigation,
+        TankBusterMitigation,
         FrameworkAction,
         Plan,
         HighRequest,
@@ -498,8 +502,8 @@ public sealed class CombatScheduler
                 ? new(utility, DecisionSource.Utility, null, false)
                 : default;
 
-        // AoE有明确截止时间，占用一个常规插槽；激活中的 plan 留到下一帧继续推进。
-        var mitigation = SelectMitigation(packageFrame, rotation);
+        // 减伤有明确截止时间；激活中的 plan 留到下一帧继续推进。
+        var mitigation = SelectMitigation(packageFrame, hostState, rotation);
         if (mitigation.Intent is not null)
             return mitigation;
 
@@ -604,23 +608,46 @@ public sealed class CombatScheduler
         return deferredPlanIntent is { } deferred ? new(deferred, DecisionSource.Plan, null, false) : default;
     }
 
-    private FrameDecision SelectMitigation(in CombatFrame frame, IRotationCallbackHost? rotation)
+    private FrameDecision SelectMitigation(in CombatFrame frame, in ExecutionHostState hostState, IRotationCallbackHost? rotation)
     {
-        if (!LastWindow.CanSubmitOgcd || LastWindow.ClosedForCycle || rotation is not { SupportsMitigation: true }
-            || _mitigation?.Find(frame) is not { } request
-            || rotation.ResolveMitigation(_callbackFrame, request, _epoch) is not { } action
-            || !FrameQuery.ActionReady(frame, action.ActionKey))
+        if (!frame.AutoMitigationEnabled || _mitigation is null || rotation is null)
             return default;
+
+        var allowAoe = rotation.SupportsMitigation && LastWindow.CanSubmitOgcd && !LastWindow.ClosedForCycle;
+        var allowTankBuster = rotation.SupportsTankBusterMitigation && ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
+        if (!allowAoe && !allowTankBuster)
+            return default;
+
+        var (tankBuster, aoe) = _mitigation.Find(frame, allowAoe, allowTankBuster);
+        if (aoe is { } party && (tankBuster is not { } personal || party.ImpactAtMs < personal.ImpactAtMs))
+            return ResolveMitigation(frame, rotation, aoe, DecisionSource.Mitigation)
+                ?? ResolveMitigation(frame, rotation, tankBuster, DecisionSource.TankBusterMitigation) ?? default;
+        return ResolveMitigation(frame, rotation, tankBuster, DecisionSource.TankBusterMitigation)
+            ?? ResolveMitigation(frame, rotation, aoe, DecisionSource.Mitigation) ?? default;
+    }
+
+    private FrameDecision? ResolveMitigation(in CombatFrame frame, IRotationCallbackHost rotation,
+        MitigationRequest? candidate, DecisionSource source)
+    {
+        if (candidate is not { } request)
+            return null;
+        var tankBuster = source == DecisionSource.TankBusterMitigation;
+        var selection = tankBuster
+            ? rotation.ResolveTankBusterMitigation(_callbackFrame, request, _epoch)
+            : rotation.ResolveMitigation(_callbackFrame, request, _epoch);
+        if (selection is not { } action || !FrameQuery.ActionReady(frame, action.ActionKey))
+            return null;
 
         foreach (var entry in rotation.ActionCatalog.Entries)
         {
             if (entry.Key != action.ActionKey || entry.Kind != ActionKind.Ogcd)
                 continue;
             var intent = new ActionIntent(action.ActionKey, ActionKind.Ogcd, ActionLane.Ogcd, action.Target,
-                DeadlineMs: EnemyAoeMitigation.Deadline(request), Source: "mitigation");
-            return new(intent, DecisionSource.Mitigation, null, false, request);
+                DeadlineMs: EnemyCastMitigation.Deadline(request),
+                Source: tankBuster ? "tank-buster-mitigation" : "mitigation");
+            return new(intent, source, null, false, request);
         }
-        return default;
+        return null;
     }
 
     // 这一步该不该给 GCD 让位：它是 oGCD、"有位置就插"，而本帧 GCD 已经能交出去（进排队窗口且本周期还没提交过）。
@@ -639,7 +666,7 @@ public sealed class CombatScheduler
             _priority.Queue.RecordSelected(priority, hostState.NowMs);
         LastResult = Submit(intent, packageFrame, hostState, host, rotation, decision);
         if (decision.Mitigation is { } mitigation)
-            _mitigation?.Record(mitigation, LastResult.AttemptId, hostState.NowMs);
+            _mitigation?.Record(mitigation, decision.Source == DecisionSource.TankBusterMitigation, LastResult.AttemptId, hostState.NowMs);
         if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
             _frameworkActionDecision?.NoteFailure(intent.ActionKey, hostState.NowMs);
         if (decision.PrioritySource is { } source)
@@ -686,9 +713,11 @@ public sealed class CombatScheduler
         var currentWindow = CalculateWindow(state, PrePullOpenMsOf(frame));
         if (intent.DeadlineMs is { } deadline && state.NowMs > deadline)
             return Fail(ContractErrorCode.DeadlineExpired, intent);
-        var allowed = decision.Source == DecisionSource.FrameworkAction
-            ? ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state)
-            : ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan);
+        var allowed = decision.Source switch
+        {
+            DecisionSource.FrameworkAction or DecisionSource.TankBusterMitigation => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
+            _ => ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan)
+        };
         if (!allowed)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
         var frozen = decision.FrameworkAction ?? (decision.PrioritySource is { } source
@@ -904,6 +933,7 @@ public sealed class CombatScheduler
         var view = frame with
         {
             ExecutionWindow = LastWindow,
+            AutoMitigationEnabled = _settings?.AutoMitigation ?? frame.AutoMitigationEnabled,
             ExecutionHistory = _attempts.Snapshot(),
             PriorityRequestHistory = _priority.Queue.Snapshot()
         };

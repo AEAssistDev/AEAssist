@@ -54,6 +54,58 @@ public sealed class MitigationSchedulingTests
     }
 
     [Theory]
+    [InlineData(7ul, 42u, JobRole.Tank, true, true, true)]
+    [InlineData(8ul, 42u, JobRole.Tank, true, true, false)]
+    [InlineData(null, 42u, JobRole.Tank, true, true, false)]
+    [InlineData(7ul, 43u, JobRole.Tank, true, true, false)]
+    [InlineData(7ul, 42u, JobRole.Healer, true, true, false)]
+    [InlineData(7ul, 42u, JobRole.Tank, false, true, false)]
+    [InlineData(7ul, 42u, JobRole.Tank, true, false, false)]
+    public void TankBusterUsesTheCastTargetAndCanMitigateWithIdleGcd(
+        ulong? target, uint actionId, JobRole role, bool supports, bool enabled, bool expected)
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = enabled },
+            aoeActions: null, diagnosticsEnabled: false,
+            tankBusterActions: static () => new HashSet<uint> { 42 });
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: supports);
+        var cast = Enemy(30, actionId, 1_500) with { CastTargetObjectId = target, CurrentTargetObjectId = 7 };
+        var frame = Frame(100, [cast]);
+        frame = frame with { Player = frame.Player with { Role = role } };
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false).Succeeded);
+        if (expected)
+        {
+            Assert.Equal(new MitigationRequest(30, 42, 1_600), rotation.LastRequest);
+            Assert.Equal("tank-buster-mitigation", Assert.Single(scheduler.Attempts).Source);
+        }
+
+        frame = frame with { Header = new(400, 1, 1), Entities = new[] { cast with { CastRemainingMs = 1_200 } } };
+        scheduler.ExecuteFrame(frame, State(400, gcd: 0, cycle: 2), host, rotation, true, false);
+        Assert.Equal(expected ? 1 : 0, host.Requests);
+        Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
+        Assert.Equal(0, rotation.Calls);
+    }
+
+    [Fact]
+    public void ASpellOnBothListsCanTriggerIndividualAndPartyMitigation()
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            aoeActions: static () => new HashSet<uint> { 42 }, diagnosticsEnabled: false,
+            tankBusterActions: static () => new HashSet<uint> { 42 });
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: true);
+        var cast = Enemy(30, 42, 2_000) with { CastTargetObjectId = 7 };
+        var frame = Frame(100, [cast]);
+        frame = frame with { Player = frame.Player with { Role = JobRole.Tank } };
+
+        Assert.True(scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false).Succeeded);
+        frame = frame with { Header = new(800, 1, 1), Entities = new[] { cast with { CastRemainingMs = 1_300 } } };
+        Assert.True(scheduler.ExecuteFrame(frame, State(800, cycle: 2), host, rotation, true, false).Succeeded);
+        Assert.Equal(new[] { "tank-buster-mitigation", "mitigation" }, scheduler.Attempts.Select(attempt => attempt.Source));
+    }
+
+    [Theory]
     [InlineData(false, true, false, true, 1_500, 1_000)]
     [InlineData(true, false, false, true, 1_500, 1_000)]
     [InlineData(true, true, true, true, 1_500, 1_000)]
@@ -169,18 +221,26 @@ public sealed class MitigationSchedulingTests
     };
 
     // 包回调给出能力技建议，宿主独立校验动作键与能力技窗口。
-    private sealed class MitigationRotation(ActionKind kind = ActionKind.Ogcd) : IRotationCallbackHost
+    private sealed class MitigationRotation(ActionKind kind = ActionKind.Ogcd, bool tankBuster = false) : IRotationCallbackHost
     {
         public string Name => "test";
         public string Author => "test";
         public bool SupportsMitigation => true;
+        public bool SupportsTankBusterMitigation => tankBuster;
         public ActionCatalog ActionCatalog { get; } = new([new(MitigationKey, kind, 10, ActionTargetCompatibility.Self, false)]);
         public int Calls { get; private set; }
+        public int TankBusterCalls { get; private set; }
         public MitigationRequest LastRequest { get; private set; }
         public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
         public MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch)
         {
             Calls++;
+            LastRequest = request;
+            return new(MitigationKey, ActionTarget.Self);
+        }
+        public MitigationAction? ResolveTankBusterMitigation(ICombatFrame frame, MitigationRequest request, long epoch)
+        {
+            TankBusterCalls++;
             LastRequest = request;
             return new(MitigationKey, ActionTarget.Self);
         }

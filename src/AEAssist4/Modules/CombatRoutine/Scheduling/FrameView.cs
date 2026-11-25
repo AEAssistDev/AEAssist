@@ -34,6 +34,7 @@ internal sealed class FrameView : ICombatFrame
     public EnemyListSnapshot EnemyList { get; private set; }
     public ReadOnlyMemory<BlockedTarget> BlockedTargets { get; private set; }
     public AoeTargetingDecision AoeTargeting { get; private set; }
+    public bool AutoMitigationEnabled { get; private set; }
 
     /// <summary>把这个帧变成当前帧。逐字段抄一遍——加了新字段忘了抄会编译不过（属性没有 setter 之外的去处）。
     /// 借用集合（Party/Entities/Statuses/ActionStates/Events）指向宿主轮换缓冲，有效期与帧本身一样，只在当前 callback 内有效。</summary>
@@ -58,5 +59,6 @@ internal sealed class FrameView : ICombatFrame
         EnemyList = frame.EnemyList;
         BlockedTargets = frame.BlockedTargets;
         AoeTargeting = frame.AoeTargeting;
+        AutoMitigationEnabled = frame.AutoMitigationEnabled;
     }
 }

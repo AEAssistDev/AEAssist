@@ -51,4 +51,7 @@ public readonly record struct CombatFrame(
 
     // 当前 ACR 的AoE建议，绑定技能键和实际主目标。
     public AoeTargetingDecision AoeTargeting { get; init; }
+
+    // 由宿主发布的全局自动减伤设置。
+    public bool AutoMitigationEnabled { get; init; }
 }

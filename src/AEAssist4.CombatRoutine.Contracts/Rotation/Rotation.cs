@@ -18,6 +18,7 @@ public sealed class Rotation
     private ExecutionEventCallback? _events;
     private AoeTargetingCallback? _aoeTargeting;
     private MitigationCallback? _mitigation;
+    private MitigationCallback? _tankBusterMitigation;
     private Action? _dispose;
     private ActionCatalog? _catalog;
     private IReadOnlyList<ICustomUiTab>? _customUiTabs;
@@ -99,6 +100,8 @@ public sealed class Rotation
     public Rotation AoeTargeting(AoeTargetingCallback callback) { SetOnce(ref _aoeTargeting, callback, nameof(AoeTargeting)); return this; }
     /// <summary>声明自动AoE减伤回调；回调只选择动作，提交由宿主负责。</summary>
     public Rotation Mitigation(MitigationCallback callback) { SetOnce(ref _mitigation, callback, nameof(Mitigation)); return this; }
+    /// <summary>声明自动死刑减伤回调，只接收读条明确指向自身的坦克死刑。</summary>
+    public Rotation TankBusterMitigation(MitigationCallback callback) { SetOnce(ref _tankBusterMitigation, callback, nameof(TankBusterMitigation)); return this; }
     /// <summary>设置释放回调。</summary>
     public Rotation OnDispose(Action callback) { SetOnce(ref _dispose, callback, nameof(OnDispose)); return this; }
     /// <summary>声明自定义 ImGui tab 集合。每个 tab 必须有非空唯一的 TabNameKey。宿主在 Standard 页面之后渲染。</summary>
@@ -136,7 +139,8 @@ public sealed class Rotation
         return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, commands, new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts)
         {
             AoeTargeting = _aoeTargeting,
-            Mitigation = _mitigation
+            Mitigation = _mitigation,
+            TankBusterMitigation = _tankBusterMitigation
         };
     }
 
@@ -202,6 +206,7 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
     public ExecutionEventCallback? Events { get; private set; } = events;
     public AoeTargetingCallback? AoeTargeting { get; set; }
     public MitigationCallback? Mitigation { get; set; }
+    public MitigationCallback? TankBusterMitigation { get; set; }
     public Action? Dispose { get; private set; } = dispose;
     public ActionCatalog ActionCatalog { get; } = catalog;
     /// <summary>自定义 ImGui tab 集合；可能为空。</summary>
@@ -213,7 +218,7 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
         // 清空全部委托根，确保 collectible ALC 可回收。resolver/command handler 表、plan callback 与 custom UI tab 一并清。
         ResolverHandlers.Clear(); CommandHandlers.Clear();
         foreach (var plan in Plans) plan.ClearCallback();
-        Enter = null; Exit = null; Update = null; Events = null; AoeTargeting = null; Mitigation = null; Dispose = null;
+        Enter = null; Exit = null; Update = null; Events = null; AoeTargeting = null; Mitigation = null; TankBusterMitigation = null; Dispose = null;
         CustomUiTabs = [];
     }}
 

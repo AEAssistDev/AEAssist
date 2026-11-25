@@ -135,7 +135,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _pluginInterface = pluginInterface;
         _source = source;
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
-            frameworkActionDecision: new(configuration.CombatRoutine, actions));
+            frameworkActionDecision: new(configuration.CombatRoutine, actions),
+            tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence);
         _aoeRecorder = aoeRecorder;
         _onlineData = onlineData;
         _targetSelector = targetSelector;

@@ -415,7 +415,9 @@ public sealed class RotationManager : IDisposable
         CallbackId? executionEvent = rotation.Events is null ? null : _registry.Register(sessionKey, PackageCallbackKind.ExecutionEvent, rotation.Events);
         CallbackId? targeting = rotation.AoeTargeting is null ? null : _registry.Register(sessionKey, PackageCallbackKind.AoeTargeting, rotation.AoeTargeting);
         CallbackId? mitigation = rotation.Mitigation is null ? null : _registry.Register(sessionKey, PackageCallbackKind.Mitigation, rotation.Mitigation);
-        return new PackageCallbackMap { Resolvers = resolvers, Commands = commands, Plans = plans, Enter = enter, Exit = exit, Update = update, ExecutionEvent = executionEvent, AoeTargeting = targeting, Mitigation = mitigation };
+        CallbackId? tankBusterMitigation = rotation.TankBusterMitigation is null ? null
+            : _registry.Register(sessionKey, PackageCallbackKind.Mitigation, rotation.TankBusterMitigation);
+        return new PackageCallbackMap { Resolvers = resolvers, Commands = commands, Plans = plans, Enter = enter, Exit = exit, Update = update, ExecutionEvent = executionEvent, AoeTargeting = targeting, Mitigation = mitigation, TankBusterMitigation = tankBusterMitigation };
     }
 
     private static void ValidateDefinitions(IReadOnlyList<RotationInfo> definitions)

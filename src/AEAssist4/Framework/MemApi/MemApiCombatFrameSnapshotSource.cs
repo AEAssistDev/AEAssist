@@ -486,8 +486,18 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             ShieldPercent = gameObject is ICharacter ? target.ShieldPercent(gameObject) : null,
             IsPlayerCharacter = player is not null,
             IsAllianceMember = player is not null && (flags & StatusFlags.AllianceMember) != 0,
-            Role = ToJobRole(player?.ClassJob.Value.Role)
+            Role = ToJobRole(player?.ClassJob.Value.Role),
+            CastTargetObjectId = ReadCastTarget(battleChara)
         };
+    }
+
+    private ulong? ReadCastTarget(IBattleChara? caster)
+    {
+        // Dalamud 给的是 GameObjectId，战斗帧中的 ObjectId 用的是 EntityId。
+        if (caster is not { IsCasting: true, CastTargetObjectId: not (0 or 0xE0000000) and var targetId })
+            return null;
+        return objectTable.SearchById(targetId) is { EntityId: > 0 and not 0xE0000000 and var entityId }
+            ? entityId : null;
     }
 
     // 读条剩余。没在读条就是"没有这件事"，报 null 而不是 0——0 会被下游读成"读条刚好走到头"。

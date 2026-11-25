@@ -44,4 +44,6 @@ public interface ICombatFrame
     ReadOnlyMemory<BlockedTarget> BlockedTargets { get; }
     /// <summary>宿主批准的AoE建议，当前帧无建议时为默认值。</summary>
     AoeTargetingDecision AoeTargeting => default;
+    /// <summary>宿主的全局自动减伤开关，供职业的自动防护规则读取。</summary>
+    bool AutoMitigationEnabled => false;
 }

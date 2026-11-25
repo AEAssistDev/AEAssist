@@ -94,7 +94,7 @@ internal static class WarriorPolicy
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
 
-        if (WarriorDefense.Personal(frame, context) is { } defense)
+        if (WarriorDefense.Personal(frame) is { } defense)
             return defense;
         if (context.ReadBool(WarriorSettings.Defiance)
             && FrameQuery.Status(frame, frame.Player.ObjectId, DefianceStatus) is null && Ready(frame, Defiance))

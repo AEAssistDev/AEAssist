@@ -5,18 +5,15 @@ using static AEAssist4.JobPack.Warrior.WarriorJobFacts;
 
 namespace AEAssist.ACR.WarriorAI;
 
-/// <summary>按血量使用自保，并为宿主识别的团队伤害选择减伤。</summary>
+/// <summary>按血量使用自保，并为宿主识别的团队伤害与坦克死刑选择减伤。</summary>
 internal static class WarriorDefense
 {
-    public static ResolverResult? Personal(ICombatFrame frame, ICallbackContext context)
+    public static ResolverResult? Personal(ICombatFrame frame)
     {
-        if (FrameQuery.HpPercent(frame.Player) is not { } hp)
+        if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
-        if (hp <= 12 && context.ReadBool(WarriorSettings.Holmgang)
-            && !HasStatus(frame, HolmgangStatus) && Ready(frame, Holmgang))
+        if (hp <= 12 && !HasStatus(frame, HolmgangStatus) && Ready(frame, Holmgang))
             return SelfOgcd(Holmgang);
-        if (!context.ReadBool(WarriorSettings.Defense))
-            return null;
 
         if (hp <= 45 && Ready(frame, Equilibrium))
             return SelfOgcd(Equilibrium);
@@ -38,7 +35,7 @@ internal static class WarriorDefense
 
     public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!TryLevel(frame, out _) || !context.ReadBool(WarriorSettings.Defense))
+        if (!TryLevel(frame, out _))
             return null;
 
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
@@ -56,6 +53,29 @@ internal static class WarriorDefense
             && !HasStatus(frame, VengeanceStatus) && !HasStatus(frame, DamnationStatus) && !HasStatus(frame, ThrillStatus))
             return new(Shake.Key, ActionTarget.Self);
         return null;
+    }
+
+    public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    {
+        if (!TryLevel(frame, out _))
+            return null;
+
+        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
+        var player = frame.Player.ObjectId;
+        if (remaining <= 0
+            || CoversImpact(FrameQuery.Status(frame, player, RawIntuitionStatus), remaining)
+            || CoversImpact(FrameQuery.Status(frame, player, BloodwhettingStatus), remaining)
+            || CoversImpact(FrameQuery.Status(frame, player, RampartStatus), remaining)
+            || CoversImpact(FrameQuery.Status(frame, player, VengeanceStatus), remaining)
+            || CoversImpact(FrameQuery.Status(frame, player, DamnationStatus), remaining)
+            || CoversImpact(FrameQuery.Status(frame, player, HolmgangStatus), remaining))
+            return null;
+
+        if (Ready(frame, Intuition))
+            return new(Intuition.Key, ActionTarget.Self);
+        if (Ready(frame, Rampart))
+            return new(Rampart.Key, ActionTarget.Self);
+        return Ready(frame, Vengeance) ? new(Vengeance.Key, ActionTarget.Self) : null;
     }
 
     private static bool CoversImpact(StatusSnapshot? status, long untilImpact) =>

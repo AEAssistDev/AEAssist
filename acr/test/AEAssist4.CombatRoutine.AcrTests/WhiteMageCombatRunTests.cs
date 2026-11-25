@@ -88,6 +88,21 @@ public sealed class WhiteMageCombatRunTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void AllyMitigationUsesTheHostSettingIndependentlyOfHealing(bool mitigate, bool heal)
+    {
+        var tank = Ally(FirstAlly, 2, 50, 5);
+        var run = Run(World(100, tank), 3_500, mitigate, heal);
+        var protection = run.Where(a => a.ActualId is 25861u or 7432u).ToArray();
+        var recovery = run.Where(a => a.ActualId is 135u or 3570u or 16531u).ToArray();
+        Assert.Equal(mitigate, protection.Length != 0);
+        Assert.Equal(heal, recovery.Length != 0);
+        Assert.All(protection.Concat(recovery), a => Assert.Equal(tank.ObjectId, a.TargetObjectId));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void RaisePreparesWithThinAirAndSwiftcastAndSkipsPendingRevive(bool inCombat)
@@ -179,9 +194,10 @@ public sealed class WhiteMageCombatRunTests
         return world;
     }
 
-    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration)
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true)
     {
-        var host = new MockDalamudHost(world);
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         using var core = CoreEntry.Initialize(services, overrides =>
@@ -193,11 +209,15 @@ public sealed class WhiteMageCombatRunTests
         PackageSessionTests.TestPackage.FromWhiteMage().InstallInto(manager.AcrRootDirectory, "WhiteMageAI");
         manager.ReloadAll();
         Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WhiteMageAI::ai.whm"));
-        App.Resolve<Configuration>().TargetSelector.Enabled = false;
+        var configuration = App.Resolve<Configuration>();
+        configuration.TargetSelector.Enabled = false;
+        configuration.CombatRoutine.AutoMitigation = mitigate;
         var combat = App.Resolve<ICombatRoutineService>();
         combat.IsEnabled = false;
         host.MockFramework.TriggerFrame();
         var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+        if (!heal)
+            Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
         ui.PublishFrame();
         combat.IsEnabled = true;
 

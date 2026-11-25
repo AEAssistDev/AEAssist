@@ -227,18 +227,25 @@ public sealed class WarriorCombatRunTests
     }
 
     [Fact]
-    public void DefianceAndHolmgangAreOptInAndTargetSelf()
+    public void HostMitigationControlsWarriorSelfDefenseAndDefianceRemainsIndependent()
     {
         var world = World(hp: 10);
         var defaults = Run(world, 5000);
-        Assert.DoesNotContain(defaults, a => a.ActualId is 43 or 48);
-        Assert.Contains(defaults, a => a.ActualId == 3552);
-        Assert.Contains(defaults, a => a.ActualId == 25751);
+        Assert.DoesNotContain(defaults, a => a.ActualId is 43 or 48 or 3552 or 25751);
 
-        var enabled = Run(World(hp: 10), 5000, ("defiance", true), ("holmgang", true), ("defense", false));
+        var stanceOnly = Run(World(hp: 10), 5000, ("defiance", true));
+        Assert.Single(stanceOnly, a => a.ActualId == 48 && a.TargetObjectId == world.Player.ObjectId);
+        Assert.DoesNotContain(stanceOnly, a => a.ActualId is 43 or 3552 or 25751);
+
+        var enabled = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        });
         Assert.Single(enabled, a => a.ActualId == 43 && a.TargetObjectId == world.Player.ObjectId);
-        Assert.Single(enabled, a => a.ActualId == 48 && a.TargetObjectId == world.Player.ObjectId);
-        Assert.DoesNotContain(enabled, a => a.ActualId is 3552 or 25751);
+        Assert.Contains(enabled, a => a.ActualId == 3552);
+        Assert.Contains(enabled, a => a.ActualId == 25751);
+        Assert.DoesNotContain(enabled, a => a.ActualId == 48);
     }
 
     [Theory]
@@ -316,16 +323,14 @@ public sealed class WarriorCombatRunTests
     }
 
     [Theory]
-    [InlineData(3, false, true, "reprisal")]
-    [InlineData(12, false, true, "shake-it-off")]
-    [InlineData(3, true, true, null)]
-    [InlineData(3, false, false, null)]
-    public void PartyMitigationRespectsRangeExistingCoverageAndToggle(float distance, bool covered, bool defense, string? expected)
+    [InlineData(3, false, "reprisal")]
+    [InlineData(12, false, "shake-it-off")]
+    [InlineData(3, true, null)]
+    public void PartyMitigationRespectsRangeAndExistingCoverage(float distance, bool covered, string? expected)
     {
         InRotation(World(), (_, loaded) =>
         {
             var rotation = loaded.Rotation;
-            rotation.SettingsValues = new Dictionary<string, SettingValue> { ["defense"] = SettingValue.FromBool(defense) };
             var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 7535 or 7388);
             var frame = default(CombatFrame) with
             {
@@ -343,6 +348,41 @@ public sealed class WarriorCombatRunTests
                 }).ToArray()
             };
             var action = rotation.ResolveMitigation(frame, new MitigationRequest(Enemy, 1000, 2500), 1);
+            Assert.Equal(expected, action?.ActionKey.Value);
+            if (action is { } selected)
+                Assert.Equal(ActionTarget.Self, selected.Target);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(true, true, 0u, 0, "raw-intuition")]
+    [InlineData(false, true, 0u, 0, "rampart")]
+    [InlineData(false, false, 0u, 0, "vengeance")]
+    [InlineData(true, true, 1191u, 3_000, null)]
+    [InlineData(true, true, 1191u, 500, "raw-intuition")]
+    public void TankBusterDefensePrefersShortCooldownAndRespectsExistingCoverage(
+        bool bloodwhettingReady, bool rampartReady, uint statusId, long statusRemaining, string? expected)
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 3551 or 7531 or 44);
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with { JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100 },
+                Statuses = statusId == 0 ? Array.Empty<StatusSnapshot>() : new[] { new StatusSnapshot(1, statusId, 1, statusRemaining, 1) },
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId switch { 3551 => 25751u, 44 => 36923u, _ => entry.CanonicalId },
+                    IsUnlocked = true,
+                    IsUsable = entry.CanonicalId switch { 3551 => bloodwhettingReady, 7531 => rampartReady, _ => true }
+                }).ToArray()
+            };
+
+            var action = rotation.ResolveTankBusterMitigation(frame, new MitigationRequest(Enemy, 1000, 2_500), 1);
             Assert.Equal(expected, action?.ActionKey.Value);
             if (action is { } selected)
                 Assert.Equal(ActionTarget.Self, selected.Target);

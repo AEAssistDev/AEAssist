@@ -71,12 +71,19 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     }
 
     public bool SupportsMitigation => !Faulted && _callbacks.Mitigation is not null;
+    public bool SupportsTankBusterMitigation => !Faulted && _callbacks.TankBusterMitigation is not null;
 
     public MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch)
+        => ResolveMitigation(frame, request, epoch, _callbacks.Mitigation, "mitigation");
+
+    public MitigationAction? ResolveTankBusterMitigation(ICombatFrame frame, MitigationRequest request, long epoch)
+        => ResolveMitigation(frame, request, epoch, _callbacks.TankBusterMitigation, "tank-buster-mitigation");
+
+    private MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch, CallbackId? callbackId, string source)
     {
-        if (Faulted || _callbacks.Mitigation is not { } id)
+        if (Faulted || callbackId is not { } id)
             return null;
-        var context = new ResolverContext(epoch, Invocation(InvocationKind.Resolver, "mitigation"), SettingsValues, _facts);
+        var context = new ResolverContext(epoch, Invocation(InvocationKind.Resolver, source), SettingsValues, _facts);
         var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.Mitigation,
             callback => ((MitigationCallback)callback)(frame, context, request));
         Observe(result);
@@ -212,6 +219,7 @@ public sealed class PackageCallbackMap
 {
     public CallbackId? AoeTargeting { get; init; }
     public CallbackId? Mitigation { get; init; }
+    public CallbackId? TankBusterMitigation { get; init; }
     public required Dictionary<string, CallbackId> Resolvers { get; init; }
     public required Dictionary<string, CallbackId> Commands { get; init; }
     public required Dictionary<string, CallbackId> Plans { get; init; }

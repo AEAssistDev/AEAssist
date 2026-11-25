@@ -15,7 +15,7 @@ internal static class WhiteMagePolicy
         var allies = new WhiteMageParty(frame);
         var heal = context.ReadBool(WhiteMageSettings.Heal);
         var lilies = frame.JobGauge?.WhiteMage;
-        if (heal && frame.ExecutionWindow.CanSubmitOgcd && WhiteMageHealing.Ogcd(frame, allies) is not null)
+        if (frame.ExecutionWindow.CanSubmitOgcd && WhiteMageHealing.Ogcd(frame, allies, heal) is not null)
             return ResolverResult.NoDecision;
         if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: true) is { } emergency)
             return emergency;
@@ -33,7 +33,7 @@ internal static class WhiteMagePolicy
             return ResolverResult.NoDecision;
 
         var allies = new WhiteMageParty(frame);
-        if (context.ReadBool(WhiteMageSettings.Heal) && WhiteMageHealing.Ogcd(frame, allies) is { } healing)
+        if (WhiteMageHealing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal)) is { } healing)
             return healing;
         if (FrameQuery.MpPercent(frame.Player) is <= 80 && !HasStatus(frame, frame.Player.ObjectId, LucidStatus)
             && Ready(frame, Lucid))
