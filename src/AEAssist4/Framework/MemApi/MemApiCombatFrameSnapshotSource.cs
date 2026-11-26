@@ -103,6 +103,18 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return true;
     }
 
+    public bool TryReadLiveEntity(ulong objectId, out EntitySnapshot entity)
+    {
+        if (objectId is > 0 and <= uint.MaxValue && objectTable.SearchByEntityId((uint)objectId) is { } gameObject)
+        {
+            entity = ToSnapshot(gameObject, objectTable.LocalPlayer?.EntityId);
+            return true;
+        }
+
+        entity = default;
+        return false;
+    }
+
     public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count)
     {
         count = 0;
@@ -480,7 +492,6 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
             IsMoving: null, IsCasting: cast?.IsCasting, CastActionId: CastingActionId(cast),
-            // 读条剩余是打断判断的唯一依据。
             CastRemainingMs: CastRemainingMs(cast, gameObject.EntityId == localPlayerId),
             IsTargetable: gameObject.IsTargetable, IsHostile: category == CombatEntityCategory.Hostile,
             IsDead: battleChara is { CurrentHp: 0 },
@@ -496,6 +507,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsPlayerCharacter = player is not null,
             IsAllianceMember = player is not null && (flags & StatusFlags.AllianceMember) != 0,
             Role = ToJobRole(player?.ClassJob.Value.Role),
+            IsCastInterruptible = cast is { IsCasting: true } currentCast ? currentCast.Interruptible : null,
             CastTargetObjectId = ResolveCastTarget(cast)
         };
     }

@@ -19,12 +19,14 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private static readonly ActionCatalogKey LucidDreamingKey = new("host.action.lucid-dreaming");
     private static readonly ActionCatalogKey PelotonKey = new("host.action.peloton");
     private readonly FrameworkRaiseDecision _raise = new(settings, actions);
+    private readonly FrameworkInterruptDecision _interrupt = new(settings, actions);
     private long _secondWindRetryAtMs = long.MinValue;
     private long _lucidDreamingRetryAtMs = long.MinValue;
     private long _pelotonRetryAtMs = long.MinValue;
 
     public static bool OwnsKey(ActionCatalogKey key) =>
-        key == SecondWindKey || key == LucidDreamingKey || key == PelotonKey || FrameworkRaiseDecision.OwnsKey(key);
+        key == SecondWindKey || key == LucidDreamingKey || key == PelotonKey
+        || FrameworkRaiseDecision.OwnsKey(key) || FrameworkInterruptDecision.OwnsKey(key);
 
     public static bool IsRaise(ActionCatalogKey key) => FrameworkRaiseDecision.IsRaise(key);
 
@@ -38,6 +40,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             _pelotonRetryAtMs = nowMs + RetryDelayMs;
         else if (FrameworkRaiseDecision.OwnsKey(key))
             _raise.DelayRetryUntil(nowMs + RetryDelayMs);
+        else if (FrameworkInterruptDecision.OwnsKey(key))
+            _interrupt.DelayRetryUntil(nowMs + RetryDelayMs);
     }
 
     public void Reset()
@@ -46,13 +50,14 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         _lucidDreamingRetryAtMs = long.MinValue;
         _pelotonRetryAtMs = long.MinValue;
         _raise.DelayRetryUntil(long.MinValue);
+        _interrupt.DelayRetryUntil(long.MinValue);
     }
 
     public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame)
     {
         holdFrame = false;
-        if (canUseOgcd && SelectSecondWind(frame) is { } secondWind)
-            return secondWind;
+        if (canUseOgcd && (_interrupt.Select(frame) ?? SelectSecondWind(frame)) is { } immediate)
+            return immediate;
         var raise = _raise.Select(frame, canUseOgcd, out holdFrame);
         return raise is not null || holdFrame || !canUseOgcd
             ? raise : SelectLucidDreaming(frame) ?? SelectPeloton(frame);

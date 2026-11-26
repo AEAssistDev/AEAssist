@@ -11,13 +11,15 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 通过正式调度入口验证框架能在没有 ACR 和敌方目标时使用共通技能。
+// 通过正式调度入口验证框架能在没有 ACR 时使用共通技能。
 public sealed class FrameworkActionTests
 {
     private const uint SecondWind = 7541;
     private const uint LucidDreaming = 7562;
     private const uint Peloton = 7557;
     private const uint PelotonStatus = 1199;
+    private const uint HeadGraze = 7551;
+    private const uint Interject = 7538;
 
     [Theory]
     [InlineData(JobRole.MeleeDps, 300u, 30, true, false, 100, true, false, false, true)]
@@ -149,6 +151,71 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
+    [InlineData(JobId.Machinist, JobRole.RangedDps, 24, true, false, HeadGraze, "host.action.head-graze")]
+    [InlineData(JobId.Warrior, JobRole.Tank, 18, false, true, Interject, "host.action.interject")]
+    public void UsesTheRoleInterruptOnTheCurrentTargetWithoutARotation(JobId job, JobRole role, byte syncedLevel,
+        bool autoHeadGraze, bool autoInterject, uint expectedAction, string expectedKey)
+    {
+        var world = InterruptWorld(CastingEnemy(20, 1_200));
+        world.SetPlayer(world.Player with { Job = job, Role = role });
+        world.SetEncounter(world.Encounter with { SyncedLevel = syncedLevel });
+        world.SetCurrentTarget(20);
+
+        var attempt = Assert.Single(Run(world, new()
+        {
+            IsEnabled = true, AutoHeadGraze = autoHeadGraze, AutoInterject = autoInterject
+        }));
+
+        Assert.Equal(expectedAction, attempt.ActualId);
+        Assert.Equal(expectedKey, attempt.ActionKey.Value);
+        Assert.Equal(20UL, attempt.TargetObjectId);
+        Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        Assert.Equal(1, world.ActionRequests);
+    }
+
+    [Theory]
+    [InlineData(false, true, false, 24, true, false, true, true, 1_200L)]
+    [InlineData(true, false, false, 24, true, false, true, true, 1_200L)]
+    [InlineData(true, true, true, 24, true, false, true, true, 1_200L)]
+    [InlineData(true, true, false, 23, true, false, true, true, 1_200L)]
+    [InlineData(true, true, false, 24, false, false, true, true, 1_200L)]
+    [InlineData(true, true, false, 24, true, true, true, true, 1_200L)]
+    [InlineData(true, true, false, 24, true, false, false, true, 1_200L)]
+    [InlineData(true, true, false, 24, true, false, true, false, 1_200L)]
+    [InlineData(true, true, false, 24, true, false, true, null, 1_200L)]
+    [InlineData(true, true, false, 24, true, false, true, true, 0L)]
+    public void SkipsInterruptWhenTheActionOrCastIsIneligible(bool autoHeadGraze, bool enabled, bool paused,
+        byte syncedLevel, bool inCombat, bool pvp, bool ready, bool? interruptible, long remainingMs)
+    {
+        var enemy = CastingEnemy(20, remainingMs);
+        var world = InterruptWorld(enemy with { Snapshot = enemy.Snapshot with { IsCastInterruptible = interruptible } });
+        world.SetCurrentTarget(20);
+        world.SetEncounter(world.Encounter with { InCombat = inCombat, IsPvp = pvp, SyncedLevel = syncedLevel });
+        if (!ready)
+            world.PutOnRecast(HeadGraze, 0);
+
+        Assert.Empty(Run(world, new() { IsEnabled = enabled, AutoHeadGraze = autoHeadGraze, AutoInterject = true }, paused));
+        Assert.Equal(0, world.ActionRequests);
+    }
+
+    [Fact]
+    public void InterruptsTheEarliestReachableEngagedEnemyWithoutSwitchingTargets()
+    {
+        var world = InterruptWorld(CastingEnemy(20, 400, distance: 30), CastingEnemy(21, 600),
+            CastingEnemy(22, 800), CastingEnemy(23, 1_200), CastingEnemy(24, 2_000));
+        world.SetCurrentTarget(20);
+        world.SetEnemyList([21, 23, 24]);
+        world.DeclareLineOfSightBlocked(21, true);
+
+        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, AutoHeadGraze = true }));
+
+        Assert.Equal(HeadGraze, attempt.ActualId);
+        Assert.Equal(23UL, attempt.TargetObjectId);
+        Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        Assert.Equal(20UL, world.CurrentTargetObjectId);
+    }
+
+    [Theory]
     [InlineData(JobId.Conjurer, 125u, 167u)]
     [InlineData(JobId.WhiteMage, 125u, 167u)]
     [InlineData(JobId.Arcanist, 173u, 167u)]
@@ -255,6 +322,27 @@ public sealed class FrameworkActionTests
             Assert.Equal(30UL, Assert.Single(attempts).TargetObjectId);
         else
             Assert.Empty(attempts);
+    }
+
+    private static SimEntity CastingEnemy(ulong id, long remainingMs, float distance = 2) =>
+        new(new(id, (uint)id, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 0.5f, 0,
+            null, true, 100, remainingMs, true, true, false, true, 100, 100, null, null, null)
+        {
+            IsCastInterruptible = true
+        }, "Casting enemy");
+
+    private static SimulatedCombatWorld InterruptWorld(params SimEntity[] enemies)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.Machinist, Role = JobRole.RangedDps, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player"), .. enemies]);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, IsLevelSynced = true, SyncedLevel = 100 });
+        world.DeclareRange([
+            SimulatedActionSpec.Ogcd(HeadGraze, recastMs: 30_000, rangeYalms: 25) with { Level = 24 },
+            SimulatedActionSpec.Ogcd(Interject, recastMs: 30_000, rangeYalms: 3) with { Level = 18 }
+        ]);
+        return world;
     }
 
     private static SimEntity OtherPlayer(ulong id, JobRole role, bool alliance = false) =>

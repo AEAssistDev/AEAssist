@@ -174,6 +174,8 @@ public readonly record struct EntitySnapshot(
     public bool IsAllianceMember { get; init; }
     // 玩家角色的职能。
     public JobRole? Role { get; init; }
+    // 当前读条能否被打断；没有读条或来源未提供时为 null。
+    public bool? IsCastInterruptible { get; init; }
     // 这次读条实际指向的实体 ObjectId；无目标或未知时为 null。
     public ulong? CastTargetObjectId { get; init; }
 }

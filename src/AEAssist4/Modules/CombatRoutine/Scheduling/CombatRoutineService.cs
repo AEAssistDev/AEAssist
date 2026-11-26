@@ -933,14 +933,16 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             return ContractErrorCode.ItemUnavailable;
         }
         var frameworkRaise = FrameworkActionDecision.IsRaise(intent.ActionKey);
+        var frameworkInterrupt = FrameworkInterruptDecision.OwnsKey(intent.ActionKey);
         var compatibility = FrameQuery.Action(_execution.LastFrame, intent.ActionKey)?.TargetCompatibility;
         var deadPartyMember = compatibility == ActionTargetCompatibility.DeadPartyMember;
         var targetsDead = frameworkRaise || deadPartyMember;
         var friendlyTarget = compatibility == ActionTargetCompatibility.Friendly
             && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
+        var checkExplicitTarget = targetsDead || frameworkInterrupt;
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
-            && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget: targetsDead))
-            return ReportUnavailableAction(intent, actual, target, checkExplicitTarget: targetsDead);
+            && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget))
+            return ReportUnavailableAction(intent, actual, target, checkExplicitTarget);
         if (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0)
         {
             _probe.ObserveBlocked(ContractErrorCode.InvalidTarget.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
@@ -954,6 +956,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
                 || live.IsDead != targetsDead
                 || (frameworkRaise && !FrameworkRaiseDecision.AllowsTarget(_execution.LastFrame, live, _configuration.CombatRoutine.EffectiveRaiseScope))
+                || (frameworkInterrupt && !FrameworkInterruptDecision.IsInterruptibleCast(live))
                 || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))
             {
                 _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
