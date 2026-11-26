@@ -17,6 +17,8 @@ public sealed class CombatRoutineSettings
     public bool VerboseLog { get; set; }
     // 宿主插槽策略：允许常规决策占第三插（plan 里明确声明要第三插的步骤不受这个开关限制）。
     public bool AllowTripleWeave { get; set; }
+    // 将 PvE 战斗中手动按下的热栏技能交给 ACR 调度。
+    public bool QueueManualActions { get; set; }
     // 所有 ACR 共用的自动爆发开关。
     public bool BurstEnabled { get; set; } = true;
     // 所有 ACR 共用的进攻性AoE开关。

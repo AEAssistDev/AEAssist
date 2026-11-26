@@ -21,6 +21,8 @@
   "actions.movement": "Movement",
   "actions.auto_peloton": "Automatic Peloton",
   "actions.auto_peloton_hint": "With combat scheduling enabled, physical ranged jobs use Peloton while moving outside combat in PvE. It is skipped during a countdown or while Peloton is active. An active ACR is optional.",
+  "actions.queue_manual": "Queue manual actions",
+  "actions.queue_manual_hint": "While an ACR is running in PvE combat, hotbar actions you press use the next available window. Ground targeting remains native.",
   "actions.interrupts": "Interrupts",
   "actions.auto_head_graze": "Automatic Head Graze",
   "actions.auto_head_graze_hint": "With combat scheduling enabled, physical ranged jobs use Head Graze on enemies with flashing red cast bars in PvE combat. No active ACR is required.",

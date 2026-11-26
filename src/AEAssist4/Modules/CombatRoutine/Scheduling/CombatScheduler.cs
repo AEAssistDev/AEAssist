@@ -8,6 +8,7 @@ using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutio
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTargetKind;
 using IMemApiAction = AEAssist4.Framework.MemApi.IMemApiAction;
+using ManualActionPress = AEAssist4.Framework.MemApi.ManualActionPress;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -43,6 +44,8 @@ public sealed class CombatScheduler
     private readonly SchedulerDiagnostics _diagnostics;
     private readonly PlanCoordinator _plan;
     private readonly PriorityRequestFacade _priority = new();
+    private readonly ManualActionQueue _manualActions = new();
+    private readonly IMemApiAction? _actions;
     private readonly IncomingDamageMitigation? _mitigation;
     private readonly CombatRoutineSettings? _settings;
     private readonly FrameworkActionDecision? _frameworkActionDecision;
@@ -79,6 +82,7 @@ public sealed class CombatScheduler
 
     private CombatScheduler(bool diagnosticsEnabled, IMemApiAction? actions)
     {
+        _actions = actions;
         _callbackFrame = new(actions);
         _diagnostics = new(diagnosticsEnabled);
         _plan = new(_diagnostics);
@@ -145,6 +149,7 @@ public sealed class CombatScheduler
 
     public void UnloadPublication()
     {
+        _manualActions.Reset();
         // 先使所有未确认 attempt 终止，再删除全部旧包 callback 可达的调度状态。
         BeginDetachedSettlement();
         _attempts.CancelSubmitted(_onAttemptTransition);
@@ -216,7 +221,11 @@ public sealed class CombatScheduler
 
     public void SetPaused(bool paused, long nowMs)
     {
-        if (paused) _pausedAt ??= nowMs;
+        if (paused)
+        {
+            _manualActions.Reset();
+            _pausedAt ??= nowMs;
+        }
         else if (_pausedAt is { } started)
         {
             _plan.ActivePlan?.Resume(nowMs, nowMs - started);
@@ -229,6 +238,7 @@ public sealed class CombatScheduler
     {
         if (_stopped) return;
         _stopped = true;
+        _manualActions.Reset();
         BeginDetachedSettlement();
         _attempts.CancelSubmitted(_onAttemptTransition);
         // 同上：全部取自帧。`ActivePlan` 的输入在别处也都是 frame.Header.SampledAtMs，
@@ -263,6 +273,7 @@ public sealed class CombatScheduler
     {
         if (_stopped) return;
         _stopped = true;
+        _manualActions.Reset();
         _settleAtMs = frame.Header.SampledAtMs;
         _settleRotation = rotation;
         _settleFrame = frame;
@@ -299,6 +310,10 @@ public sealed class CombatScheduler
     public void CancelPlan(PlanCancellationReason reason, long nowMs) => _plan.Cancel(reason, nowMs);
 
     public void InterruptPlan(long nowMs) => _plan.Interrupt(nowMs);
+
+    internal bool TryQueueManualAction(ManualActionPress press) => _manualActions.TryEnqueue(press);
+
+    internal void ResetManualActions() => _manualActions.Reset();
 
     public ExecutionWindow CalculateWindow(ExecutionHostState state, long? prePullOpenMs = null)
     {
@@ -412,6 +427,7 @@ public sealed class CombatScheduler
     //   3. 生命周期（RunLifecycle）：plan 初始化/边界 + OnUpdate。
     //   4. 意图选择（SelectIntent），优先级从高到低：
     //        Forced 请求（可打断 Plan，外部强制"下一个技能是 XXX"）
+    //        → 手动热栏技能
     //        → 宿主 Utility（冲刺）
     //        → 自动死刑和AoE减伤（GCD 转动时使用常规能力技插槽）
     //        → 框架共通技能（例如内丹）
@@ -431,6 +447,7 @@ public sealed class CombatScheduler
         OpenerJustActivated = false;
         _diagnostics.NoteFrameStart();
         ObserveScope(frame);
+        _manualActions.Observe(frame, hostState.ManualActionsEnabled && enabled && !paused && !_stopped && rotation is not null);
         ObservePullWindow(frame);
         TryActivateOpener(frame);
         Settle(frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
@@ -454,7 +471,7 @@ public sealed class CombatScheduler
         if (!enabled || paused || _stopped)
             return LastResult;
 
-        var decision = SelectIntent(frame, packageFrame, hostState, rotation);
+        var decision = SelectIntent(frame, packageFrame, hostState, host, rotation);
         if (decision.StopFrame || decision.Intent is not { } intent)
         {
             if (_diagnostics.Enabled && decision.Intent is null)
@@ -471,13 +488,14 @@ public sealed class CombatScheduler
         PendingPriorityRequest? PrioritySource,
         bool StopFrame,
         MitigationRequest? Mitigation = null,
-        FrozenSubmission? FrameworkAction = null);
+        FrozenSubmission? FrozenAction = null);
 
     // 本帧意图的决策来源：决定提交后的反馈路径。
     private enum DecisionSource : byte
     {
         None,
         ForcedRequest,
+        ManualAction,
         Utility,
         Mitigation,
         TankBusterMitigation,
@@ -487,7 +505,8 @@ public sealed class CombatScheduler
         Resolver
     }
 
-    private FrameDecision SelectIntent(CombatFrame frame, CombatFrame packageFrame, ExecutionHostState hostState, IRotationCallbackHost? rotation)
+    private FrameDecision SelectIntent(CombatFrame frame, CombatFrame packageFrame, ExecutionHostState hostState,
+        IActionExecutionHost host, IRotationCallbackHost? rotation)
     {
         // 战斗相关性 gate：玩家或当前目标进战、倒计时窗口内、或倒计时归零后的开怪窗口里运行；
         // Forced 请求与宿主 utility 是显式发起，不在战斗外拦截。
@@ -504,6 +523,10 @@ public sealed class CombatScheduler
                 InterruptPlan(hostState.NowMs);
             return new(forced.Intent, DecisionSource.ForcedRequest, forced, false);
         }
+
+        if (host is IManualActionExecutionHost manualHost
+            && _manualActions.Select(LastWindow, hostState, manualHost, _attempts, _actions) is { } manual)
+            return new(manual.Intent, DecisionSource.ManualAction, null, false, FrozenAction: manual.Frozen);
 
         // 宿主 utility：窗口未开放 = 正常等待（静默跳过，且后续 resolver 队列不参与——显式请求等待时不让填充动作插队）。
         if (_priority.PendingUtility is { } utility)
@@ -523,7 +546,7 @@ public sealed class CombatScheduler
             if (selection is { } action && !_attempts.HasSubmittedAction(action.ActionId)
                 && (action.Target ?? ActionTargetResolver.Resolve(frame, action.Intent.Target).Target) is { } target)
                 return new(action.Intent, DecisionSource.FrameworkAction, null, false,
-                    FrameworkAction: new(ContractErrorCode.None, action.ActionId, target) { ExpectedCastTimeMs = action.CastTimeMs });
+                    FrozenAction: new(ContractErrorCode.None, action.ActionId, target) { ExpectedCastTimeMs = action.CastTimeMs });
             if (holdFrame)
                 return new(null, DecisionSource.FrameworkAction, null, true);
         }
@@ -724,7 +747,8 @@ public sealed class CombatScheduler
         // 请求门在调用前关闭，因此 host 重入也不能在同一 frame 发起第二次游戏请求。
         if (_executingFrame != frame.Header.SampledAtMs || _submittedThisFrame)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
-        var toggleRejection = CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog);
+        var manual = decision.Source == DecisionSource.ManualAction;
+        var toggleRejection = manual ? ContractErrorCode.None : CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog);
         if (toggleRejection != ContractErrorCode.None)
             return Fail(toggleRejection, intent);
 
@@ -733,19 +757,21 @@ public sealed class CombatScheduler
             return Fail(ContractErrorCode.DeadlineExpired, intent);
         var allowed = decision.Source switch
         {
+            DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state),
             DecisionSource.FrameworkAction or DecisionSource.TankBusterMitigation => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
             _ => ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan)
         };
         if (!allowed)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
-        var frozen = decision.FrameworkAction ?? (decision.PrioritySource is { } source
+        var frozen = decision.FrozenAction ?? (decision.PrioritySource is { } source
             ? new FrozenSubmission(ContractErrorCode.None, source.ActualId, source.Frozen) : host.Freeze(intent, frame));
         if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null)
             return Fail(frozen.ErrorCode, intent);
-        if (frame.AoeDisabled &&
+        if (!manual && frame.AoeDisabled &&
             CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, frozen.ActualId) == ContractErrorCode.AoeDisabled)
             return Fail(ContractErrorCode.AoeDisabled, intent);
-        var liveError = host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
+        // 手动候选在同一调用栈内已实时验证，暂时不可用时选择器会继续看其他动作。
+        var liveError = manual ? ContractErrorCode.None : host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
         if (liveError != ContractErrorCode.None)
             return Fail(liveError, intent);
         _submittedThisFrame = true;

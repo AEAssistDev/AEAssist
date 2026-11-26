@@ -20,7 +20,7 @@ namespace AEAssist4.CombatRoutine;
 // CombatRoutine 调度服务的门面：`ICombatRoutineService`（UI 与外部请求）、`ICombatRoutineHost`（rotation
 // 生命周期）、`IActionExecutionHost`（提交与实时校验）三个接口都落在这一个对象上，共用同一份会话状态。
 [Service]
-public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost
+public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost
 {
     private const int SnapshotSchemaVersion = 7;
     private const int AoeOutlineDurationMs = 2_500;
@@ -35,6 +35,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private readonly GcdCycleTracker _gcdCycles = new();
     private HotbarPressSequence _hotbarPresses;
     private readonly IMemApiAction _actions;
+    private readonly IMemApiManualActions? _manualActions;
+    private readonly Func<ManualActionPress, bool> _captureManualAction;
     private readonly IMemApiAura _auras;
     private readonly IMemApiClient _client;
     private readonly Configuration _configuration;
@@ -130,9 +132,11 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         IMemApiTargetOutline? targetOutline = null,
         OnlineDataCenter? onlineData = null,
         EnemyAoeRecorder? aoeRecorder = null,
-        IMemApiDamageVfx? damageVfx = null)
+        IMemApiDamageVfx? damageVfx = null,
+        IMemApiManualActions? manualActions = null)
     {
         _actions = actions;
+        _manualActions = manualActions;
         _auras = auras;
         _client = client;
         _configuration = configuration;
@@ -144,6 +148,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             frameworkActionDecision: new(configuration.CombatRoutine, actions),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
             actions: actions);
+        _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
         _aoeRecorder = aoeRecorder;
         _onlineData = onlineData;
         _targetSelector = targetSelector;
@@ -270,6 +275,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     }
     public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts, _targetSelectionDiagnostics)
     { NoCastingStatusId = _noCastingStatusId };
+    private bool CanCaptureManualActions => _configuration.CombatRoutine.QueueManualActions
+        && IsEnabled && !IsPaused && !IsStopped && _rotation is not null;
+
     internal void ProcessFrame(CombatRoutineHotkeys hotkeys, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
         if (_updating)
@@ -287,6 +295,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _aoeRecorder?.UpdateSetting();
             // 输入采样独立于帧发布：跳帧（未登录/采样失败）时热键仍要处理，否则按住的键无法等待释放。
             hotkeys.Process(IsEnabled, IsPaused, IsStopped, _auras.IsInCombat(), monotonicMs);
+            _manualActions?.SetCapture(CanCaptureManualActions ? _captureManualAction : null);
             // 设置随框架更新发布；没有本地玩家时也要让界面显示本次修改和已加载的配置。
             if (_rotation is { } rotation)
             {
@@ -299,6 +308,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 _aoeRecorder?.Idle();
                 _damageMarkers?.Reset();
                 _hotbarPresses.Reset();
+                _execution.ResetManualActions();
                 ClearAoeOutline();
             }
             EmitPublishDiagnostics(monotonicMs);
@@ -308,6 +318,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         catch (Exception exception)
         {
             _hotbarPresses.Reset();
+            _execution.ResetManualActions();
             ClearAoeOutline();
             EmitPipelineFault(exception, monotonicMs);
         }
@@ -525,7 +536,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _actions.CurrentCastingActionId() != 0,
             GcdCycle: _gcdCycles.Advance(frame.Header.SampledAtMs, gcdRemainingMs, gcdDurationMs),
             AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave)
-        { ActionsSuppressed = actionsSuppressed };
+        {
+            ActionsSuppressed = actionsSuppressed,
+            ManualActionsEnabled = CanCaptureManualActions
+        };
         if (!isDead && !betweenAreas && !occupied && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state);
         // 这个总闸默认完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
@@ -910,6 +924,24 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             && ((checkExplicitTarget ? _actions.IsReadyOnTarget(actual, target.ObjectId) : _actions.IsReady(actual))
                 || (intent.Kind == Contracts.ActionKind.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
                     && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId)));
+
+    ContractErrorCode IManualActionExecutionHost.ValidateManualAction(ActionIntent intent, uint actual, ResolvedActionTarget target)
+    {
+        if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
+            || live.DataId != target.FrozenDataId)
+            return ContractErrorCode.TargetUnavailable;
+        if (_actions.ReadActionQueue() is { ActionId: > 0 })
+            return ContractErrorCode.WindowUnavailable;
+        if (!IsActionPlayable(intent, actual, target, checkExplicitTarget: true))
+            return ContractErrorCode.ActionUnavailable;
+        return _actions.CheckActionRange(actual, target) switch
+        {
+            Framework.MemApi.ActionRangeCheck.Ok => ContractErrorCode.None,
+            Framework.MemApi.ActionRangeCheck.OutOfRange => ContractErrorCode.OutOfRange,
+            Framework.MemApi.ActionRangeCheck.LineOfSightBlocked => ContractErrorCode.LineOfSightBlocked,
+            _ => ContractErrorCode.TargetUnavailable
+        };
+    }
 
     ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
     {

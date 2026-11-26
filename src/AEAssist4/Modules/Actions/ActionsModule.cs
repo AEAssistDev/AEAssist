@@ -18,11 +18,18 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
     public void DrawContent()
     {
         var settings = configuration.CombatRoutine;
+        var changed = ConfigCheckbox.Draw(App.Loc("actions.queue_manual"), settings.QueueManualActions, value => settings.QueueManualActions = value); // 手动技能插队
+        UiTooltip.ForLast(App.Loc("actions.queue_manual_hint")); // ACR 运行时，将 PvE 战斗中手动按下的热栏技能排入下一个可用窗口。地面技能保留原生操作。
+        UiLayout.Spacer();
+        UiLayout.Divider();
+        UiLayout.Spacer();
         UiText.Label(App.Loc("actions.recovery")); // 恢复
         var hpThreshold = settings.EffectiveSecondWindHpThresholdPercent;
-        var changed = UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent); // 内丹血量阈值（%）
-        if (changed)
+        if (UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent)) // 内丹血量阈值（%）
+        {
             settings.SecondWindHpThresholdPercent = Math.Clamp(hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent);
+            changed = true;
+        }
         UiTooltip.ForLast(App.Loc("actions.second_wind_hp_hint")); // 启用战斗调度后由框架自动使用内丹，设为 0 关闭
 
         var mpThreshold = settings.EffectiveLucidDreamingMpThresholdPercent;
