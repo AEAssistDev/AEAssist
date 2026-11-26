@@ -12,14 +12,19 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const uint SecondWindId = 7541;
     private const uint LucidDreamingId = 7562;
     private const uint LucidDreamingStatusId = 1204;
+    private const uint PelotonId = 7557;
+    private const uint PelotonStatusId = 1199;
     private const long RetryDelayMs = 250;
     private static readonly ActionCatalogKey SecondWindKey = new("host.action.second-wind");
     private static readonly ActionCatalogKey LucidDreamingKey = new("host.action.lucid-dreaming");
+    private static readonly ActionCatalogKey PelotonKey = new("host.action.peloton");
     private readonly FrameworkRaiseDecision _raise = new(settings, actions);
     private long _secondWindRetryAtMs = long.MinValue;
     private long _lucidDreamingRetryAtMs = long.MinValue;
+    private long _pelotonRetryAtMs = long.MinValue;
 
-    public static bool OwnsKey(ActionCatalogKey key) => key == SecondWindKey || key == LucidDreamingKey || FrameworkRaiseDecision.OwnsKey(key);
+    public static bool OwnsKey(ActionCatalogKey key) =>
+        key == SecondWindKey || key == LucidDreamingKey || key == PelotonKey || FrameworkRaiseDecision.OwnsKey(key);
 
     public static bool IsRaise(ActionCatalogKey key) => FrameworkRaiseDecision.IsRaise(key);
 
@@ -29,6 +34,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             _secondWindRetryAtMs = nowMs + RetryDelayMs;
         else if (key == LucidDreamingKey)
             _lucidDreamingRetryAtMs = nowMs + RetryDelayMs;
+        else if (key == PelotonKey)
+            _pelotonRetryAtMs = nowMs + RetryDelayMs;
         else if (FrameworkRaiseDecision.OwnsKey(key))
             _raise.DelayRetryUntil(nowMs + RetryDelayMs);
     }
@@ -37,6 +44,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     {
         _secondWindRetryAtMs = long.MinValue;
         _lucidDreamingRetryAtMs = long.MinValue;
+        _pelotonRetryAtMs = long.MinValue;
         _raise.DelayRetryUntil(long.MinValue);
     }
 
@@ -46,7 +54,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         if (canUseOgcd && SelectSecondWind(frame) is { } secondWind)
             return secondWind;
         var raise = _raise.Select(frame, canUseOgcd, out holdFrame);
-        return raise is not null || holdFrame || !canUseOgcd ? raise : SelectLucidDreaming(frame);
+        return raise is not null || holdFrame || !canUseOgcd
+            ? raise : SelectLucidDreaming(frame) ?? SelectPeloton(frame);
     }
 
     private FrameworkActionChoice? SelectSecondWind(in CombatFrame frame)
@@ -74,6 +83,19 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             return null;
 
         return SelfAbility(LucidDreamingKey, LucidDreamingId);
+    }
+
+    private FrameworkActionChoice? SelectPeloton(in CombatFrame frame)
+    {
+        if (!settings.AutoPeloton || frame.Header.SampledAtMs < _pelotonRetryAtMs
+            || frame.Encounter is not { IsPvp: false, InCombat: false }
+            || frame.Encounter.CountdownRemainingMs is >= 0
+            || frame.Player is not { Role: JobRole.RangedDps, InCombat: false, IsDead: false, IsMoving: true }
+            || FrameQuery.Status(frame, frame.Player.ObjectId, PelotonStatusId) is { RemainingMs: null or > 0 }
+            || !CanUse(PelotonId))
+            return null;
+
+        return SelfAbility(PelotonKey, PelotonId);
     }
 
     private bool CanUse(uint actionId) => actions.IsUnlocked(actionId) && actions.IsLevelEnough(actionId) && actions.IsReady(actionId);

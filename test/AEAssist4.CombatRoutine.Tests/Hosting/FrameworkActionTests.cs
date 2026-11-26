@@ -16,6 +16,8 @@ public sealed class FrameworkActionTests
 {
     private const uint SecondWind = 7541;
     private const uint LucidDreaming = 7562;
+    private const uint Peloton = 7557;
+    private const uint PelotonStatus = 1199;
 
     [Theory]
     [InlineData(JobRole.MeleeDps, 300u, 30, true, false, 100, true, false, false, true)]
@@ -95,6 +97,55 @@ public sealed class FrameworkActionTests
             Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
             Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
         }
+    }
+
+    [Theory]
+    [InlineData(true, true, false, false, 20, JobRole.RangedDps, false, null, false, true)]
+    [InlineData(false, true, false, false, 20, JobRole.RangedDps, false, null, false, false)]
+    [InlineData(true, false, false, false, 20, JobRole.RangedDps, false, null, false, false)]
+    [InlineData(true, true, true, false, 20, JobRole.RangedDps, false, null, false, false)]
+    [InlineData(true, true, null, false, 20, JobRole.RangedDps, false, null, false, false)]
+    [InlineData(true, true, false, true, 20, JobRole.RangedDps, false, null, false, false)]
+    [InlineData(true, true, false, false, 19, JobRole.RangedDps, false, null, false, false)]
+    [InlineData(true, true, false, false, 20, JobRole.Tank, false, null, false, false)]
+    [InlineData(true, true, false, false, 20, JobRole.RangedDps, true, null, false, false)]
+    [InlineData(true, true, false, false, 20, JobRole.RangedDps, false, 0L, false, false)]
+    [InlineData(true, true, false, false, 20, JobRole.RangedDps, false, null, true, false)]
+    public void UsesPelotonWhileMovingOutsideCombatWithoutARotation(bool autoPeloton, bool moving, bool? inCombat,
+        bool pvp, byte syncedLevel, JobRole role, bool statusActive, long? countdown, bool paused, bool expected)
+    {
+        var world = new SimulatedCombatWorld();
+        var job = role == JobRole.RangedDps ? JobId.Bard : JobId.Warrior;
+        world.SetPlayer(world.Player with { Job = job, Role = role, IsMoving = moving, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player")]);
+        world.SetCurrentTarget(null);
+        world.SetEncounter(world.Encounter with
+        {
+            InCombat = inCombat, IsPvp = pvp, IsLevelSynced = true,
+            SyncedLevel = syncedLevel, CountdownRemainingMs = countdown
+        });
+        world.Declare(SimulatedActionSpec.Ogcd(Peloton, recastMs: 5_000, rangeYalms: 0) with
+        {
+            Level = 20,
+            AppliedStatuses = [new(PelotonStatus, 30_000, Side: SimulatedStatusSide.Self)]
+        });
+        if (statusActive)
+            world.SetStatuses([new(world.Player.ObjectId, PelotonStatus, 21, 30_000, 1)]);
+
+        var attempts = Run(world, new() { IsEnabled = true, AutoPeloton = autoPeloton }, paused, frameCount: 70);
+
+        Assert.Equal(expected ? 1 : 0, world.ActionRequests);
+        if (expected)
+        {
+            var attempt = Assert.Single(attempts);
+            Assert.Equal(Peloton, attempt.ActualId);
+            Assert.Equal("host.action.peloton", attempt.ActionKey.Value);
+            Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
+            Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        }
+        else
+            Assert.Empty(attempts);
     }
 
     [Theory]
@@ -241,7 +292,7 @@ public sealed class FrameworkActionTests
             };
     }
 
-    private static ActionAttempt[] Run(SimulatedCombatWorld world, CombatRoutineSettings settings, bool paused = false)
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, CombatRoutineSettings settings, bool paused = false, int frameCount = 10)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
@@ -258,7 +309,7 @@ public sealed class FrameworkActionTests
         var hotkeys = provider.GetRequiredService<CombatRoutineHotkeys>();
         var timeline = provider.GetRequiredService<TimelineInterpreter>();
         var dispatcher = provider.GetRequiredService<IBindingDispatcher>();
-        for (var frame = 0; frame < 10; frame++)
+        for (var frame = 0; frame < frameCount; frame++)
         {
             world.Advance(100);
             routine.ProcessFrame(hotkeys, timeline, dispatcher);

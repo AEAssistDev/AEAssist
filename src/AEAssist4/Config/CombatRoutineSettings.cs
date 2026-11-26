@@ -31,6 +31,8 @@ public sealed class CombatRoutineSettings
     public bool AutoRaise { get; set; } = true;
     public bool AllowHardcastRaise { get; set; }
     public RaiseTargetScope RaiseScope { get; set; } = RaiseTargetScope.PartyOnly;
+    // 在非战斗移动时自动使用速行。
+    public bool AutoPeloton { get; set; }
     // 战斗浮层布局设置独立持久化在 overlay-layout.json（见 Framework/Windows/OverlayLayout.cs）。
     // 用户为每种主属性选定的爆发药物品 id（0 或缺失表示还没选）。这是全局偏好，与具体 ACR 无关；
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。

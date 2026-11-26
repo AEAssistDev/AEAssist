@@ -235,7 +235,10 @@ public readonly record struct SimulatedPlayer(
     /// <summary>场景提供的玩家职能。</summary>
     public JobRole? Role { get; init; }
 
-    /// <summary>转成帧里那份玩家快照。不在记录里的事实（移动/读条/当前目标/战斗状态）由调用方补齐。</summary>
+    /// <summary>场景提供的移动标志，与坐标分别设定。</summary>
+    public bool IsMoving { get; init; }
+
+    /// <summary>转成帧里那份玩家快照。读条、当前目标和战斗状态由世界补齐。</summary>
     public PlayerSnapshot ToSnapshot() => new(
         ObjectId,
         Job,
@@ -246,8 +249,7 @@ public readonly record struct SimulatedPlayer(
         MaxHp,
         CurrentMp,
         MaxMp,
-        // 移动仍然不模拟（没有移动规则）；读条由 `ReadPlayer` 从世界的咏唱状态补上。
-        IsMoving: false,
+        IsMoving: IsMoving,
         IsCasting: false,
         CastActionId: null,
         CastRemainingMs: null,

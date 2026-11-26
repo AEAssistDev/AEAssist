@@ -45,6 +45,14 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
             changed |= ConfigCheckbox.Draw(App.Loc("actions.hardcast_raise"), settings.AllowHardcastRaise, value => settings.AllowHardcastRaise = value); // 允许读条复活
             UiTooltip.ForLast(App.Loc("actions.hardcast_raise_hint")); // 瞬发不可用、停止移动且队伍血量稳定时才读条复活
         }
+
+        UiLayout.Spacer();
+        UiLayout.Divider();
+        UiLayout.Spacer();
+        UiText.Label(App.Loc("actions.movement")); // 移动
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_peloton"), settings.AutoPeloton, value => settings.AutoPeloton = value); // 自动速行
+        UiTooltip.ForLast(App.Loc("actions.auto_peloton_hint")); // 战斗调度开启时，远敏在 PvE 非战斗移动中自动使用速行
+
         if (changed)
             configuration.Save(pluginInterface);
     }
