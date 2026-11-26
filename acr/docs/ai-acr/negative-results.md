@@ -1047,3 +1047,53 @@ DoT 一次刷新锁 45 秒，团辅周期 120 秒。45 与 120 不可约（45/12
 1. 判「某个动作的相位值不值得对齐」，先算 `团辅周期 / 复唱` 能不能整除、以及落点集合是不是均匀铺满——**均匀铺满的那一类挪相位没有收益**，别再从估值上给它加钱。
 2. 能靠相位赚钱的是「落点少且能自我维持」的那一类：周期 60、40、30 秒的动作，以及有充能池可攒的动作（碎心箭 3 层）。对齐的收益要按「窗内占比从 X 提到 Y」算，不是按「每发差价」算。
 3. `--suite=phase` 变好不能替代三集配对：这次 `phase` 套件 `+0.15%`（团辅位移 ±2s 各 +129、DoT 相位 ±1s 各 +104），而三集配对 `−0.34%`、p<1e-7。**相位扰动套件会奖励「对相位的敏感」，但敏感不等于收益**——两者方向相反时，以三集配对为准。
+
+## S12 换尺子：分子并入期望发动率（objective v3 → v4，2026-11-26，采纳）
+
+**为什么换**：v3 的分子 `TotalWeightedPotency = Σ 威力 × 增伤倍率` 把暴击/直击的发动率整块剔除了（[objective-v3.md](../contracts/objective-v3.md) §2）。owner 逐字：「所有加暴击率/直击率的buff 都应该折算成威力增益倍率(独立乘区)再去计算」「要换尺子」。在 v3 下，战斗之声（141，直击 +20%）与光明神/放浪神（2216，暴击 +2%）对 `ObjectiveValue` 的边际贡献**恒等于 0**——不是"很小"，是数学上的 0：分子里没有任何一项读发动率。同一条 DoT 在 BV 里铺与在 BV 外铺，只要增伤倍率相同，v3 读数逐位相同。
+
+**这条因果要单独记住**：**此前所有「发动率对齐」类实验在 v3 下必然得 0 分。** S10 的窗尾双 DoT、S11 的相位项只能通过 ×1.15 的增伤快照被看见，率的 ×1.25/×1.4 那一份从未进账；只改 BV/RF 时机、不改增伤分布的方案，Δ 恒为 0，既不能判正也不能判负。生产决策层其实一直按发动率定价（`BardRateModifiers.ExpectedFactorAt`，`BardRateModifiers.cs:78-88`），只是训练判据和它不在一把尺子上——这次换尺子就是把这个缺口补上。
+
+**新公式**（`docs/contracts/objective-v4.md`）：
+
+```text
+ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120_000
+RatedPotency   = Σ_每次结算 ( 威力 × 增伤倍率 × e )
+e              = (1 + 暴击率 × (暴击倍率 − 1)) × (1 + 直击率 × (直击倍率 − 1))
+```
+
+- 直伤的率取**结算当帧**：`DealDamage` 先调 `CurrentHitRates()`（`SimulatedCombatWorld.Damage.cs:309`，实现 :221-241），基准面板率 + 当帧成立的 141/2216/2218 状态增益，钳 `[0,1]`。
+- DoT 每跳的率取**施加那一刻**锁进 `StatusRuntime` 的快照：`RuntimeFor` 用 `CurrentHitRates()` 拍（`SimulatedCombatWorld.Effects.cs:252-265`），`HandleDotTick` 原样传给 `DealDamage`（`SimulatedCombatWorld.Events.cs:364-367`）。
+- 累加在旧账之后另起一笔：`SimulatedCombatWorld.Damage.cs:374` 是 `TotalWeightedPotency += potency * multiplier;`，:378-380 是 `TotalRatedPotency += potency * multiplier * (1 + criticalRate × (criticalMultiplier − 1)) × (1 + directHitRate × (directHitMultiplier − 1));`。旧账三本原值不动。
+- 信念与 DoT 速度**不进**新分子，仍留在 `TotalExpectedDamage` 诊断账；`TotalAdjustedPotency` 不动。
+- 研究侧判据同步换：`ScenarioReading.PolicyRatedPotency` → `PolicyObjectiveValue`（`ScenarioReading.cs:119` / `:125`），`PolicyWeightedPotency` 保留为旧口径诊断；`search table` 若还读 v3 就等于继续优化旧尺子。
+
+**为什么这次不会把 6~8% 的假收益带回来**：v3 剔除发动率的理由之一是「相位一错位，实际伤害凭空多 6~8%」。新分子用的是**逐事件期望** `e`，不是掷骰结果；换一个 GCD 不会改变每发的期望（与 `TotalExpectedDamage` 同性质，后者早就在账上、也在保真门里跑过）。实际暴击/直击仍只进 `TotalDamageDealt` / `TotalAdjustedPotency`，不进分子。
+
+**作废的读数**：v3 的 selection `25802.17`、phase `28762.64`、`tail score=21464.48` / `28439.68`，以及 S10/S11 里所有 `25802.17` / `25726.28` / 逐场 objective 都不能再与现行判据比较。`--ai-run` 与 KPI 门读的是原始威力/硬项，不受影响（见下）。
+
+**重取（v3 → v4，同一台机、同一批二进制重建之后）**
+
+selection（`eval --suite=selection --allow-research`）：
+
+| 场景 | v3 objective | v4 objective | 比值 |
+|---|---:|---:|---:|
+| free | 29090 | 30395 | 1.0449 |
+| burst-locked | 21332 | 21863 | 1.0249 |
+| dot-locked | 25114 | 26093 | 1.0390 |
+| banned | 20605 | 21341 | 1.0357 |
+| lindwurm | 28323 | 29607 | 1.0453 |
+| **aggregate** | **25802.17** | **26845.96** | **1.0405** |
+
+`tail score` 21464.48 → 22208.94，worst `banned:21340.87`，floors 仍 PASS（dotUptime 99.54%）。
+
+phase（`eval --suite=phase --allow-research`）：aggregate **28762.64 → 30039.42（×1.0444）**，tail 28439.68 → 29696.98，worst `phase-lindwurm-2415:29602.98`；逐场比值 1.0442–1.0449（`phase-2500` 与 selection 的 `free` 是同一场，1.0449 对得上）。比 selection 整齐，因为 phase 没有 burst-off 那类只吃 5% 基础暴击的场。
+
+KPI 门（`eval kpi --thresholds=acr/config/thresholds-7.5.json --allow-research`）：`rows=12 pass=7 below-mean=0 regression=0 skip=1 no-reference=4`，与 v3 **逐项相同**；三指纹 `tableHash=967a026f…` / `scheduleHash=f784f2af…` / `profileHash=932750b7…` 全部未变——换的是判据的分子，没碰排班表与模型哈希。
+
+`--ai-run`：六阶段全过，`free potency=23530 damage=27141`、`banned=20610`、`timed=23030`、`pull` 各项与 v3 逐位相同；`AiRunCheck` 八条未顶红（它读 `TotalPotency` / `TotalDamageDealt`，不读目标函数）。
+
+**给下一次的三条**：
+1. 判「发动率 buff 值不值钱」现在有尺子可读了：改 BV/RF 相位、把 DoT 铺进 BV、把高威力 GCD 压在 BV 里的方案，Δobjective 不再是恒 0；但**只有率变化、没有增伤分布变化**的改动才会给出纯净的读数，两者一起动时要靠 `rated= - potency=` 的差把率那一份单独看出来。
+2. 三指纹没变说明这次只动了判据，不动世界时序；若某次换尺子把 `scheduleHash`/`profileHash` 也动了，先停下来解释——那已经越界。
+3. v4 的 `e` 用世界面板的实际倍率（暴击 3200 时 ×1.6），ACR 侧 `ExpectedFactorAt` 仍按裸装 ×1.4/×1.25 定价；面板越高两边差越大。要判「对齐发动率」的净收益，读世界 `rated=`，别拿 ACR 的估值当判据。

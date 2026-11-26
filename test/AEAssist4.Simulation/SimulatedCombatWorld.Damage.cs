@@ -19,8 +19,10 @@ namespace AEAssist4.Simulation;
 //   减 1。长期频率精确等于发动率，序列确定可复现（发动率 25% 就是每 4 次一发，50% 就是隔一发）。
 //
 // 三份账分开记，因为它们是不同的问题：
-//   * 加权威力（`TotalWeightedPotency` 与直伤/DoT 两张分表）是训练判据：每次结算的威力乘上本次
-//     增伤倍率，不含信念/暴击/直击/DoT 速度（`docs/contracts/objective-v3.md`）；
+//   * 加权威力（`TotalWeightedPotency` 与直伤/DoT 两张分表）是 v3 的判据：每次结算的威力乘上本次
+//     增伤倍率，不含信念/暴击/直击/DoT 速度（`docs/contracts/objective-v3.md`，历史存档）；
+//     计权威力（`TotalRatedPotency`）是 v4 起的判据：加权威力再乘本次结算的期望发动率系数 `e`
+//     （`docs/contracts/objective-v4.md`）；
 //   * 原始威力（`TotalPotency` 与 `PotencyByAction`/`PotencyByStatus`）是"这段推演的输出量"，
 //     与真机 ACT 的 potency 口径对齐，只做对照与诊断，不进评分；
 //   * 伤害（`TotalDamageDealt`）是乘完增伤/信念/暴击/直击之后的数。
@@ -50,10 +52,26 @@ public sealed partial class SimulatedCombatWorld
 
     /// <summary>
     /// 整场累计**加权威力**：每次伤害结算按 `本次威力 × 本次增伤倍率` 累加——直伤取结算当帧的
-    /// `DamageMultiplierFor`，DoT 每跳取施加那一刻锁定的 `SnapshotMultiplier`。它是训练判据
-    /// （`ObjectiveValue`）唯一的分子：含增伤，不含信念/暴击/直击/DoT 速度。
+    /// `DamageMultiplierFor`，DoT 每跳取施加那一刻锁定的 `SnapshotMultiplier`。它是 v3 判据的分子
+    /// （历史口径）：含增伤，不含信念/暴击/直击/DoT 速度。v4 起判据改读
+    /// <see cref="TotalRatedPotency"/>，这本保留原值供历史对照与诊断。
     /// </summary>
     public double TotalWeightedPotency { get; private set; }
+
+    /// <summary>
+    /// 整场累计**计权威力**（v4 起训练判据的分子）：每次伤害结算按
+    /// `本次威力 × 本次增伤倍率 × 本次期望发动率系数` 累加，其中
+    /// `e = (1 + 暴击率 × (暴击倍率 − 1)) × (1 + 直击率 × (直击倍率 − 1))`。
+    ///
+    /// 率取自本次结算：直伤是结算当帧的 <see cref="CurrentHitRates"/>（含当帧成立的发动率增益），
+    /// DoT 每跳是 `StatusRuntime` 里施加那一刻锁下的快照。信念与 DoT 速度**不在**这里——
+    /// 它们仍在 <see cref="TotalExpectedDamage"/> 的诊断账里。
+    ///
+    /// 与 <see cref="TotalWeightedPotency"/> 的关系：旧账 = 只含增伤（v3），新账 = 旧账再乘 `e`（v4）。
+    /// 旧账与 <see cref="WeightedDirectPotency"/> / <see cref="WeightedDotPotency"/> 保留原值，
+    /// 供历史对照与诊断；判据只读这一本（`docs/contracts/objective-v4.md`）。
+    /// </summary>
+    public double TotalRatedPotency { get; private set; }
 
     /// <summary>累计直伤加权威力（动作每一段各记一次；含增伤，不含信念/暴击/直击）。</summary>
     public double WeightedDirectPotency { get; private set; }
@@ -68,8 +86,8 @@ public sealed partial class SimulatedCombatWorld
     /// 落进队友支援窗口的原始威力（诊断账，只进报告）：`TotalPotency` 里有多少点是在
     /// `PartySupportActive` 成立时打出去的。它回答"这套计划有没有把高威力技能留到窗口里"，
     /// 而不改 `TotalPotency`/`DirectPotency`/`DotPotency` 任何一个——那三本是"不含增伤"的
-    /// 原始口径，只服务 ACT/FFLogs 对照与诊断；判据读的是 `TotalWeightedPotency`
-    /// （`docs/contracts/objective-v3.md`）。
+    /// 原始口径，只服务 ACT/FFLogs 对照与诊断；判据读的是 `TotalRatedPotency`
+    /// （`docs/contracts/objective-v4.md`）。
     /// </summary>
     public double PotencyInSupportWindow { get; private set; }
 
@@ -352,8 +370,14 @@ public sealed partial class SimulatedCombatWorld
         DamageEvents++;
         TotalPotency += potency;
         // 加权威力：本次威力 × 本次增伤倍率（直伤是当帧的 `DamageMultiplierFor`，DoT 是施加时的快照）。
-        // 训练判据只认这一本；信念/暴击/直击/DoT 速度都不进它（`docs/contracts/objective-v3.md`）。
+        // 旧账只到这一层；v4 的判据读下一行那本「再乘期望发动率」的账（`docs/contracts/objective-v4.md`）。
         TotalWeightedPotency += potency * multiplier;
+        // 计权威力：旧账 × 本次结算的期望发动率系数。直伤用当帧率、DoT 用快照率——两者都是传进来的
+        // 这组 rate（`HandleDotTick` 传的是 `StatusRuntime` 的快照），不另取一次当前值。
+        // 信念与 DoT 速度刻意不在这里（它们在下面的 `TotalExpectedDamage` 诊断账里）。
+        TotalRatedPotency += potency * multiplier
+                             * (1 + criticalRate * (criticalMultiplier - 1))
+                             * (1 + directHitRate * (directHitMultiplier - 1));
         // 复活后 30 秒恢复窗里的原始威力（与 `TotalPotency` 同口径；DoT 每跳也走这个入口）。
         if (InRecoveryWindow(_clock.ElapsedMs))
             PostResurrectionPotency += potency;
@@ -447,6 +471,7 @@ public sealed partial class SimulatedCombatWorld
         DirectPotency = 0;
         DotPotency = 0;
         TotalWeightedPotency = 0;
+        TotalRatedPotency = 0;
         WeightedDirectPotency = 0;
         WeightedDotPotency = 0;
         TotalAdjustedPotency = 0;

@@ -1,5 +1,8 @@
 # 训练目标契约（objective v3）
 
+> **历史存档，已被 v4 取代**：v4 起分子含期望发动率，**v3 的基线全部作废**（selection 25802.17、
+> phase 28762.64 等读数不能再与现行判据比较）。现行契约见 [objective-v4.md](objective-v4.md)。
+
 训练器判好坏只用一个数：**每 120 秒的加权威力**。本文写清这个数的分子、分母、聚合方式，
 以及为什么把信念、暴击/直击、DoT 速度剔出去。实现位置：`EpisodeResult`（目标）、
 `EpisodeSuite.Aggregate`（聚合）、`test/AEAssist4.Simulation/SimulatedCombatWorld.Damage.cs`（结算账）。

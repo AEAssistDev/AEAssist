@@ -29,7 +29,7 @@
 1. **Profile 门禁**：`TrainingWorld` 初始化必须通过 `Profile.RequireDeployable`；研究口径必须给 `--allow-research`；`tableHash` 不匹配拒绝启动。
 2. **严格确定性**：同 seed 两次运行逐位一致；不用 `System.Random`；按停点推进（事件批 / 提前入队的出手 / 倒计时归零），每个停点求值一次。
 3. **场景分区**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（mix5..8，不参与选优）、`Reference`（`lindwurm`/`m1s`/`m2s`，只服务只读 KPI 门）、`Phase`（8 场相位压力，只测不选）、`Death`（死亡网格）；长度与局面族由 `EpisodeScenarios.ForSeed` 按 seed 哈希选。起手状态族 `--opener=none|2g100|3g100|4g100`：`none` 是生产与 `eval`/`trace` 的默认，其余三档是**更差的离线对照臂**。
-4. **目标函数**：`ObjectiveValue = WeightedPotency / max(1, ActiveMs) × 120_000`，`WeightedPotency = Σ 威力 × 增伤倍率`（只乘增伤，不含信念/暴击/直击/DoT 速度），无塑形项；`Aggregate` 只按场景权重平均。口径见 [`objective-v3.md`](../../docs/contracts/objective-v3.md)。
+4. **目标函数**：`ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120_000`，`RatedPotency = Σ 威力 × 增伤倍率 × e`，`e = (1 + 暴击率 × (暴击倍率 − 1)) × (1 + 直击率 × (直击倍率 − 1))`（直伤取结算当帧的率、DoT 每跳取施加时的快照率；不含信念/DoT 速度），无塑形项；`Aggregate` 只按场景权重平均。口径见 [`objective-v4.md`](../../docs/contracts/objective-v4.md)。
 5. **场景权重**：判决看逐副本配对 Δ + 符号检验，**没有固定的 0.3% 接受/拒绝线**（0.3% 低于 20 副本中位半宽，只作效应量下限）。
 6. **没有权重/没有模型文件**：有 `Genome/` 与 CMA-ES，但没有 `--weights` / `train` / `bundle`、没有梯度、不落模型文件；决策层没有位策略与教师蒸馏，策略出口是包外的 `IPolicyProvider`。
 7. **隔离边界**：禁止引用 Simulator；训练器不修改包逻辑，只做重放与读数。

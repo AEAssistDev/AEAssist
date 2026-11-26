@@ -812,6 +812,7 @@ public sealed class BardEpisodeRunner
             DirectPotency = (float)_world.DirectPotency,
             DotPotency = (float)_world.DotPotency,
             WeightedPotency = (float)_world.TotalWeightedPotency,
+            RatedPotency = _world.TotalRatedPotency,
             WeightedDirectPotency = (float)_world.WeightedDirectPotency,
             WeightedDotPotency = (float)_world.WeightedDotPotency,
             DamageDealt = _world.TotalDamageDealt,

@@ -1,4 +1,4 @@
-> 回答什么问题 / 读者 / 不回答什么：回答五原则 KPI 的**机读形状**——指标 id、公式、分母、采样时机、未测怎么写、JSON 字段；读者是改采集器、写报告、接相对门槛的人。不回答「为什么这么判」（见 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）、不回答分数与读数（由命令现取）、不回答目标函数（见 [objective-v3.md](objective-v3.md)）。
+> 回答什么问题 / 读者 / 不回答什么：回答五原则 KPI 的**机读形状**——指标 id、公式、分母、采样时机、未测怎么写、JSON 字段；读者是改采集器、写报告、接相对门槛的人。不回答「为什么这么判」（见 [ai-acr/evaluation.md](../ai-acr/evaluation.md)）、不回答分数与读数（由命令现取）、不回答目标函数（见 [objective-v4.md](objective-v4.md)）。
 
 > 状态：**v2**。`schemaVersion = 2`，`formulaVersion = "brd-kpi-v2"`。文件名保留 `brd-kpi-v1.md` 只因为它是被代码注释与跨文档引用的稳定链接；正文以 v2 为准。人读定义与外部裁定在 [ai-acr/evaluation.md](../ai-acr/evaluation.md)；本文只把同一批指标钉成可解析的字段。公式版本只随**定义**（分母、窗口、加权方式）变，不随实现重构变；`schemaVersion` 随 JSON 字段形状变（v2 起顶层带 `formulaHash`）。
 
@@ -17,7 +17,7 @@
 
 # 一句话
 
-一场 episode 一份 KPI 记录：逐帧采到策略当时看到的事实，再由**同一个计算器**折成五原则读数 + 一条执行侧审计行。记录只做门与审计，**不进训练目标**（`fitness = WeightedPotency / max(1, ActiveMs) × 120_000`，见 [objective-v3.md](objective-v3.md)）；24 条代理 KPI 全为 `judge = none`，不判红。
+一场 episode 一份 KPI 记录：逐帧采到策略当时看到的事实，再由**同一个计算器**折成五原则读数 + 一条执行侧审计行。记录只做门与审计，**不进训练目标**（`fitness = RatedPotency / max(1, ActiveMs) × 120_000`，见 [objective-v4.md](objective-v4.md)）；24 条代理 KPI 全为 `judge = none`，不判红。
 
 # 采样面与时机
 

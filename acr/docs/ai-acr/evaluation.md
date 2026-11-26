@@ -66,7 +66,7 @@
 | 侧向一致性 | 参考侧与线上侧用**同一个公式**算（见下），所以近似误差同向，比值可比 |
 | 更新时机 | 每次拉新一批 parse 就重算 `R`；`R` 落盘成 JSON，带副本 id、样本数、日期与公式版本 |
 
-**门槛的落盘形状**：`eval kpi-thresholds --summary=<参考侧汇总 v2> --version=7.5 --generated-on=<日期>` 生成 `brd-thresholds-v1`（工作副本 `artifacts/reports/kpi/thresholds-<version>.json`，镜像 `config/thresholds-<version>.json` 进 git）。每行带 `n`、`r`、`min`/`max`、`ci95Low`/`ci95High`、`judge` 与 `status`；`n < 10` 写 `insufficient-samples` 且读数全 null，参考侧掩码 / 两侧都未测 / 不适用 / 只报各有独立状态（`masked` / `untested` / `not-applicable` / `report-only`），从不补 0。**24 条代理 KPI 的 `judge` 全为 `none`**：读数（`r` / CI）照出，但只做归因诊断、不进 A7 判红——训练目标的判据是 `ObjectiveValue = WeightedPotency / max(1, ActiveMs) × 120 000`（**加权威力**，见 [objective-v3.md](../contracts/objective-v3.md)）；KPI 与参考集门槛仍按原始威力比（与 ACT / `fflogs-top20.json` 同口径），两者不可互减。`--against` 只报差异（旧 v2 汇总走两样本 bootstrap，旧 v1 汇总或旧 thresholds 只报点差并标 `no-samples`）。字段与刷新流程见 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)。
+**门槛的落盘形状**：`eval kpi-thresholds --summary=<参考侧汇总 v2> --version=7.5 --generated-on=<日期>` 生成 `brd-thresholds-v1`（工作副本 `artifacts/reports/kpi/thresholds-<version>.json`，镜像 `config/thresholds-<version>.json` 进 git）。每行带 `n`、`r`、`min`/`max`、`ci95Low`/`ci95High`、`judge` 与 `status`；`n < 10` 写 `insufficient-samples` 且读数全 null，参考侧掩码 / 两侧都未测 / 不适用 / 只报各有独立状态（`masked` / `untested` / `not-applicable` / `report-only`），从不补 0。**24 条代理 KPI 的 `judge` 全为 `none`**：读数（`r` / CI）照出，但只做归因诊断、不进 A7 判红——训练目标的判据是 `ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120 000`（**计权威力**，见 [objective-v4.md](../contracts/objective-v4.md)）；KPI 与参考集门槛仍按原始威力比（与 ACT / `fflogs-top20.json` 同口径），两者不可互减。`--against` 只报差异（旧 v2 汇总走两样本 bootstrap，旧 v1 汇总或旧 thresholds 只报点差并标 `no-samples`）。字段与刷新流程见 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)。
 
 **KPI 门（只读）**：`eval kpi --suite=reference --thresholds=config/thresholds-<version>.json` 把每个场景的 KPI 报告逐行对比门槛（只读、恒退出 0）。scenario 名与 `fights[].fight` 同名才比；`--suite=reference` 是三条实战轴 `lindwurm` / `m1s` / `m2s`（各 `n=20`，也是 `BardThresholdsCalculator.DefaultFightMap` 的三个副本）。**相对门槛行全为 `SKIP`**：24 条代理 KPI 的 `judge = none`、阈值行与报告行 `status ≠ measured` 都跳过。判红只剩两条与 `judge` 无关的安全硬项：`control-violations > 0`、`dot-uptime < 0.95`（该场 `DotBlocked` 时不判 DoT 断档），逐副本各判一行；当前读数 `gate rows=260 pass=6 below-mean=0 regression=0 skip=254`（`action-potency` 的指标行与逐动作行都按 `judge = none` 跳过）。`--fail-on-regression` 现在只会被安全硬项触发，属于测试该抓的缺陷。规则唯一出处是 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md) 的「A7 怎么消费」。
 
@@ -192,11 +192,11 @@ idleCasts   = Σ(满层帧的 activeDt ÷ 该动作当时的有效复唱)   // �
 因此判据的形态是：
 
 ```
-fitness = WeightedPotency / max(1, ActiveMs) × 120000     // 每 120 秒的加权总威力（v3）
+fitness = RatedPotency / max(1, ActiveMs) × 120000     // 每 120 秒的计权威力（v4；含增伤 × 期望发动率）
 gate    = 安全硬项（control-violations / dot-uptime）逐副本判；其余 24 条代理 KPI 全为诊断（judge = none）
 ```
 
-北极星是世界结算的**加权威力**（`WeightedPotency = Σ 威力 × 倍率`，倍率取世界结算的增伤快照），不含信念 / 暴击 / 直击；v2 的原始威力口径与 v3 **不可比**，v2 基线全部作废。原始威力仍留在 `fflogs-top20.json` 的对外对照里（与 ACT / FFLogs 同口径），但不再进训练目标。相对门槛与偏差审计不再拿代理指标判红，详见 [objective-v3.md](../contracts/objective-v3.md) 与 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)。
+北极星是世界结算的**计权威力**（`RatedPotency = Σ 威力 × 增伤倍率 × e`，`e` 是暴击/直击的期望发动系数：直伤取结算当帧的率、DoT 每跳取施加时的快照率），不含信念 / DoT 速度（它们留在 `TotalExpectedDamage` 诊断账）；v3（只含增伤）与 v2（原始威力）的口径都与 v4 **不可比**，旧基线全部作废。原始威力仍留在 `fflogs-top20.json` 的对外对照里（与 ACT / FFLogs 同口径），但不再进训练目标。相对门槛与偏差审计不再拿代理指标判红，详见 [objective-v4.md](../contracts/objective-v4.md) 与 [brd-thresholds-v1.md](../contracts/brd-thresholds-v1.md)。
 
 # 单一出处
 
@@ -207,7 +207,7 @@ gate    = 安全硬项（control-violations / dot-uptime）逐副本判；其余
 | 世界机制的数值与外部对照 | [世界机制的外部核对表](../ffxiv-mechanics-crosscheck.md) | 本文只引裁定，不抄数值 |
 | 当前读数 | 由 `eval kpi` 等命令现取 | 本文不抄任何分数 |
 | 训练门与噪声线 | [tuning.md](tuning.md) | 本文只给指标门槛 |
-| 训练目标与计分口径 | [objective-v3.md](../contracts/objective-v3.md) | — |
+| 训练目标与计分口径 | [objective-v4.md](../contracts/objective-v4.md) | — |
 
 # 附录：xivanalysis 引用清单
 

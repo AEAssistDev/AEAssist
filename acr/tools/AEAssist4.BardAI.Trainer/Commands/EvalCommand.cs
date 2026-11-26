@@ -137,6 +137,7 @@ internal static class EvalCommand
         var workers = EpisodeScenarioWorkers(options);
         var results = EpisodeEvaluation.EvaluateIndependent(episode, scenarios, workers);
         var potencies = new List<double>(scenarios.Length);
+        var rated = new List<double>(scenarios.Length);
         var objectives = new List<double>(scenarios.Length);
         var partyBuff = new List<double>(scenarios.Length);
         var leadReports = options.LeadTime ? new List<LeadTimeReport>() : null;
@@ -145,10 +146,11 @@ internal static class EvalCommand
             var scenario = scenarios[index];
             var result = results[index];
             potencies.Add(result.WeightedPotency);
+            rated.Add(result.RatedPotency);
             objectives.Add(result.ObjectiveValue);
             partyBuff.Add(result.PartyBuffDamage);
             Console.WriteLine($"  schedule: {result.Schedule}");
-            var line = $"{scenario.Name,-12} potency={result.WeightedPotency,7:0} "
+            var line = $"{scenario.Name,-12} rated={result.RatedPotency,7:0} potency={result.WeightedPotency,7:0} "
                        + $"objective={result.ObjectiveValue,7:0} partyBuff={result.PartyBuffDamage,6:0} "
                        + $"gcd={result.GcdSubmissions,3} dot={result.DotUptime,6:P1} "
                        + $"waste={result.WastedBurstMs,6}ms active={result.ActiveMs / 1000.0,5:0.0}s "
@@ -167,7 +169,7 @@ internal static class EvalCommand
             }
         }
 
-        Console.WriteLine($"mean   potency={Stats.Mean(potencies),7:0} [{Stats.Min(potencies):0}..{Stats.Max(potencies):0}] "
+        Console.WriteLine($"mean   rated={Stats.Mean(rated),7:0} potency={Stats.Mean(potencies),7:0} [{Stats.Min(potencies):0}..{Stats.Max(potencies):0}] "
                           + $"objective={Stats.Mean(objectives),7:0} [{Stats.Min(objectives):0}..{Stats.Max(objectives):0}] "
                           + $"partyBuff={Stats.Mean(partyBuff),6:0} [{Stats.Min(partyBuff):0}..{Stats.Max(partyBuff):0}]");
         var aggregate = EpisodeSuite.Aggregate(scenarios, results);
@@ -178,7 +180,7 @@ internal static class EvalCommand
         var tail = SuiteTailScore.Compute(scenarios, results, options.WorstWeight, options.StdevWeight);
         Console.WriteLine(tail.DescribeScoreLine());
         // phase 族的三根轴现在都带适应度压力：GCD 与 DoT 改威力账，支援窗平移改「哪些伤害落进
-        // +15% 窗口」，两者都进 `ObjectiveValue = WeightedPotency / ActiveMs × 120_000`
+        // +15% 窗口」，两者都进 `ObjectiveValue = RatedPotency / ActiveMs × 120_000`
         //（`EpisodeResult.cs`）。策略侧 `BardObservation.PartyBuffPhase` 仍只按 elapsedMs 与常量算
         //（`Runtime/BardObservation.cs:703`），所以这根轴当前测的是"世界窗口动了、读数跟着动"，
         // 不是"策略会把爆发挪过去"——后者要观测层先认相位，不在这一族里做。

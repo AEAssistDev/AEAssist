@@ -234,8 +234,10 @@ public static class ScenarioRunner
                 // 期望伤害：相位不敏感的评分口径（见 `ScenarioReplicaReading.PolicyExpectedDamage`）。
                 // 与实际伤害并列报；两者都不是生产判据，只作诊断。
                 PolicyExpectedDamage = world.TotalExpectedDamage,
-                // 加权威力：与生产 `ObjectiveValue` 同货币，研究侧判据只读这一项。
+                // 加权威力：v3 旧口径，只作诊断与保真门对照。
                 PolicyWeightedPotency = world.TotalWeightedPotency,
+                // 计权威力：v4 起与生产 `ObjectiveValue` 同货币，研究侧判据只读这一项。
+                PolicyRatedPotency = world.TotalRatedPotency,
                 // G3 的原则账：同一次重放，不额外采样、不额外跑世界。
                 Principle = principle,
                 // C（尺子归因）：与上面同一份 DamageLog 的只读拆账，judge=none。

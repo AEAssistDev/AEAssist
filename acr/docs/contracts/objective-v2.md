@@ -1,7 +1,7 @@
 # 训练目标契约（objective v2）
 
-> **已被 v3 取代**：当前训练判据是每 120 秒的加权威力，见 [objective-v3.md](objective-v3.md)。
-> 本文保留为历史契约——v2 的读数、基线与 `--fail-below` 门限不可与 v3 互比。
+> **已被 v3 → v4 取代**：当前训练判据是每 120 秒的计权威力（威力 × 增伤 × 期望发动率），见 [objective-v4.md](objective-v4.md)；v3 契约存档在 [objective-v3.md](objective-v3.md)。
+> 本文保留为历史契约——v2 的读数、基线与 `--fail-below` 门限不可与 v3 / v4 互比。
 
 训练器的目标、场景形状、选择集、队友支援窗口、观测布局与 mask 政策。实现位置：训练器
 `EpisodeResult`（目标）、`EpisodeSuite.Aggregate`（聚合）、`test/AEAssist4.Simulation`（战斗世界与队伍账）、

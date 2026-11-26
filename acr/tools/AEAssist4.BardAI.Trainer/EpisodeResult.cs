@@ -40,9 +40,17 @@ public sealed class EpisodeResult
 
     /// <summary>
     /// 加权威力（直伤 + DoT）：每次伤害结算的威力乘本次增伤倍率——直伤按结算当帧、DoT 按施加那一刻的快照。
-    /// 这是唯一判据的分子：含增伤，不含信念/暴击/直击/DoT 速度。
+    /// 这是 v3 判据的分子：含增伤，不含信念/暴击/直击/DoT 速度。v4 起只作历史对照与诊断，
+    /// 判据改读 <see cref="RatedPotency"/>。
     /// </summary>
     public required float WeightedPotency { get; init; }
+
+    /// <summary>
+    /// 计权威力（v4 判据的分子）：在 <see cref="WeightedPotency"/> 的每一笔上再乘本次结算的期望发动率系数
+    /// `e = (1 + 暴击率 × (暴击倍率 − 1)) × (1 + 直击率 × (直击倍率 − 1))`——直伤取结算当帧的率，
+    /// DoT 每跳取施加那一刻锁进快照的率。信念与 DoT 速度仍留在 <see cref="ExpectedDamage"/> 的诊断账里。
+    /// </summary>
+    public required double RatedPotency { get; init; }
 
     /// <summary>直伤加权威力。</summary>
     public required float WeightedDirectPotency { get; init; }
@@ -148,11 +156,12 @@ public sealed class EpisodeResult
     public BardKpiSamples? KpiSamples { get; init; }
 
     /// <summary>
-    /// 唯一目标：每 120 秒的加权威力（<c>docs/contracts/objective-v3.md</c>）。
-    /// 分子是 <see cref="WeightedPotency"/>（含增伤，不含信念/暴击/直击/DoT 速度），分母是 <see cref="ActiveMs"/>（已扣被迫空转）。
-    /// 没有塑形项：DoT 覆盖率、GCD 漏拍、团辅增量只作诊断。与 v2 的原始威力读数不可比，两代的 <c>--fail-below</c> 门限也不能互套。
+    /// 唯一目标：每 120 秒的计权威力（<c>docs/contracts/objective-v4.md</c>）。
+    /// 分子是 <see cref="RatedPotency"/>（含增伤与期望发动率，不含信念/DoT 速度），分母是 <see cref="ActiveMs"/>（已扣被迫空转）。
+    /// 没有塑形项：DoT 覆盖率、GCD 漏拍、团辅增量只作诊断。v3（只含增伤）与 v2（原始威力）的读数都不可比，
+    /// 三代的 <c>--fail-below</c> 门限也不能互套。
     /// </summary>
-    public double ObjectiveValue => WeightedPotency / (double)Math.Max(1, ActiveMs) * 120_000d;
+    public double ObjectiveValue => RatedPotency / Math.Max(1, ActiveMs) * 120_000d;
 
     /// <summary>直伤 GCD/oGCD 落在 Raging / Battle Voice / Radiant Finale 窗口里的比例；只作诊断，不进目标。</summary>
     public double BuffCoveredDamageRatio { get; init; }
@@ -191,7 +200,7 @@ public sealed class EpisodeResult
 
     /// <summary>一行摘要，训练日志与报告共用。</summary>
     public string Summary() =>
-        $"objective={ObjectiveValue:0} scenario={Scenario} potency={WeightedPotency:0} (direct={WeightedDirectPotency:0}/dot={WeightedDotPotency:0}) "
+        $"objective={ObjectiveValue:0} scenario={Scenario} rated={RatedPotency:0} potency={WeightedPotency:0} (direct={WeightedDirectPotency:0}/dot={WeightedDotPotency:0}) "
         + $"party={PartyDamage:0} partyBuff={PartyBuffDamage:0} "
         + $"gcd={GcdSubmissions} ogcd={OgcdSubmissions} kinds={DistinctActions} "
         + $"gap={GcdGaps} first={FirstGcdMs}ms interval={MinGcdIntervalMs}/{AverageGcdIntervalMs}/{MaxGcdIntervalMs}ms "

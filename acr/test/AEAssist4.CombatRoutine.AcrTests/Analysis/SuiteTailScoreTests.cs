@@ -240,7 +240,7 @@ public sealed class SuiteTailScoreTests
     private static EpisodeScenario[] Scenes(params (string Name, double Weight)[] scenes) =>
         [.. scenes.Select(scene => new EpisodeScenario(scene.Name, FitnessWeight: scene.Weight))];
 
-    // `ActiveMs = 120_000` 时 `ObjectiveValue` 恰好等于 `WeightedPotency`，objective 可以直接当整数写。
+    // `ActiveMs = 120_000` 时 `ObjectiveValue` 恰好等于 `RatedPotency`，objective 可以直接当整数写。
     private static EpisodeResult Episode(
         double objective,
         float dotUptime = 1f,
@@ -260,6 +260,7 @@ public sealed class SuiteTailScoreTests
             DirectPotency = 0,
             DotPotency = 0,
             WeightedPotency = (float)objective,
+            RatedPotency = objective,
             WeightedDirectPotency = (float)objective,
             WeightedDotPotency = 0,
             DamageDealt = 0,

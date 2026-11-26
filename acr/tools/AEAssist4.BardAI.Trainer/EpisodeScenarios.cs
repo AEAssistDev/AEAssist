@@ -38,7 +38,7 @@ public static class EpisodeScenarios
     ];
 
     /// <summary>
-    /// 固定选择集：跨代比较"哪一代最好"只在它上面评（<c>docs/contracts/objective-v3.md</c>）。
+    /// 固定选择集：跨代比较"哪一代最好"只在它上面评（<c>docs/contracts/objective-v4.md</c>）。
     /// 每代完全一样；轮换禁用名单与 <c>mix1..mix4</c>、lindwurm 截短变体只服务候选 fitness，<see cref="HeldOut"/> 永不参与选优。
     /// 必须是方法：<c>Windowed</c> 里的 <c>BossAxis</c> 要求宿主先 <c>FightSchedules.LoadDirectory</c>，静态字段会在类初始化时当场抛。
     /// </summary>

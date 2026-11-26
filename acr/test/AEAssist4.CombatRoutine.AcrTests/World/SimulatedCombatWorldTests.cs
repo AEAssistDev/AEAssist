@@ -976,6 +976,8 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(1.0, world.DamageCoefficient, 6);        // 每 1 点威力换回 1 点伤害
         // 没声明队伍、也没有增伤修正时增伤倍率恒 1：加权威力与原始威力逐位相同。
         Assert.Equal(170d, world.TotalWeightedPotency);
+        // 计权威力再乘期望发动率：裸装面板暴击 5% / ×1.4、直击 0 ⇒ e = 1 + 0.05×0.4 = 1.02。
+        Assert.Equal(173.4, world.TotalRatedPotency, 6);
         Assert.Equal(world.DirectPotency, world.WeightedDirectPotency);
         Assert.Equal(world.DotPotency, world.WeightedDotPotency);
     }
@@ -1110,6 +1112,56 @@ public sealed class SimulatedCombatWorldTests
         Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
         Assert.True(world.LastDamageWasDirectHit);
         Assert.Equal(188, world.LastDamageAmount);      // 150 × 1.25 = 187.5 → 188
+    }
+
+    // v4 的分子：直伤取结算当帧的率、DoT 每跳取施加那一刻的快照率。这条钉的正是「什么时候抬率」
+    // 会不会改变判据——DoT 先铺后抬率，跳伤一分不多；直伤在抬率后打，立刻按 100% 直击折算。
+    [Fact]
+    public void RatedPotencyUsesSettlementRatesForDirectHitsAndSnapshotRatesForDots()
+    {
+        var world = ReadyWorld(SimulatedActionSpec.Gcd(7406, animationLockMs: 0) with
+        {
+            Level = 64,
+            Potency = 150,
+            AppliedStatuses = [new SimulatedAppliedStatus(1200, 45_000, Potency: 20f)]
+        });
+        world.SetPlayerLevel(100);
+        world.SetHitRates(new SimulatedHitRates(0, 1.4, 0, 1.25));
+        world.DeclareRateModifiers(new SimulatedRateModifier(
+            SimulatedActionCondition.GaugeAtLeast(SimulatedGaugeField.SoulVoice, 50), DirectHitRateBonus: 1.0));
+
+        Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        Assert.Equal(150d, world.TotalRatedPotency, 6);      // 率还是 0：e = 1
+        Assert.Equal(150d, world.DirectPotency);
+
+        world.Advance(3_000);
+        Assert.Equal(170d, world.TotalRatedPotency, 6);      // DoT 快照率 0 → 这一跳 e = 1
+
+        SetGaugeWithSoulVoice(world, 50);                    // 抬到 100% 直击
+        world.Advance(3_000);
+        Assert.Equal(190d, world.TotalRatedPotency, 6);      // 已在跳的 DoT 仍用快照率 0，不是当帧的 1.25
+
+        world.Advance(60_000);                               // DoT 到期、复唱与动画锁转好
+        var before = world.TotalRatedPotency;
+        Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        Assert.Equal(before + 187.5, world.TotalRatedPotency, 6);   // 直伤用当帧率：150 × 1.25
+    }
+
+    // 信念不进计权威力：同一发 100 威力在 3200/2000/3220 面板下 rated = 100×1.15×1.078 = 123.97，
+    // 而 TotalExpectedDamage 再乘信念 1.14 = 141.3258——两本账的差就是信念那一份。
+    [Fact]
+    public void RatedPotencyFoldsHitRatesButNotDetermination()
+    {
+        var world = ReadyWorld(SimulatedActionSpec.Gcd(7406, animationLockMs: 0) with { Level = 64, Potency = 100 });
+        world.SetPlayerLevel(100);
+        world.SetCombatStats(new SimulatedCombatStats(CriticalHit: 3_200, DirectHit: 2_000, Determination: 3_220));
+
+        Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+
+        // e = (1 + 0.25 × 0.6) × (1 + 0.312 × 0.25) = 1.15 × 1.078 = 1.2397
+        Assert.Equal(123.97, world.TotalRatedPotency, 6);
+        Assert.Equal(123.97 * 1.14, world.TotalExpectedDamage, 6);
+        Assert.Equal(100d, world.TotalWeightedPotency, 6);   // v3 旧账不受发动率影响
     }
 
     // 唱歌累积尾声：三种歌各给一种；重复唱不重复给。`CodaCount` 是从三个槽位派生的字段。

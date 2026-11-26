@@ -266,12 +266,12 @@ internal sealed class PriorityTableSearch
             // 记录是透传的，读数必须与"不记录时"逐位相同；不同就说明装饰器改变了决策，后面每个 Δ 都不能信。
             for (var index = 0; index < _dev.Count; index++)
             {
-                if (recorded[index].Reading.PolicyWeightedPotency != current[index].Reading.PolicyWeightedPotency)
+                if (recorded[index].Reading.PolicyRatedPotency != current[index].Reading.PolicyRatedPotency)
                 {
                     throw new InvalidOperationException(string.Create(
                         CultureInfo.InvariantCulture,
                         $"the recording decorator changed {recorded[index].Copy}: "
-                        + $"{current[index].Reading.PolicyWeightedPotency:0.###} -> {recorded[index].Reading.PolicyWeightedPotency:0.###}."));
+                        + $"{current[index].Reading.PolicyRatedPotency:0.###} -> {recorded[index].Reading.PolicyRatedPotency:0.###}."));
                 }
             }
 
@@ -428,7 +428,7 @@ internal sealed class PriorityTableSearch
     }
 
     /// <summary>
-    /// 判据读数：每 120 秒归一的加权威力（<see cref="ScenarioReplicaReading.PolicyObjectiveValue"/>）。
+    /// 判据读数：每 120 秒归一的计权威力（<see cref="ScenarioReplicaReading.PolicyObjectiveValue"/>）。
     /// 世界结算伤害（含暴击/直击掷骰）与期望伤害只作诊断列：拿它们接受交换等于另立一把尺子。
     /// </summary>
     private static double Value(ScenarioReplicaReading reading) => reading.PolicyObjectiveValue;

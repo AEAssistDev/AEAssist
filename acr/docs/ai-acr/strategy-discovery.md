@@ -43,9 +43,9 @@ DoT 那条与 [negative-results.md](negative-results.md)（「靠挑时机买覆
 
 ## 3 现行目标函数与观测读数
 
-**目标函数**：`ObjectiveValue = WeightedPotency / max(1, ActiveMs) × 120_000`，`WeightedPotency = Σ 威力 × 倍率`（倍率取世界结算的增伤快照：猛者 1.15、队伍支援 1.15、光明神尾声 1.02–1.06、药水 1.10 等），不含信念 / 暴击 / 直击。定义见 [objective-v3.md](../contracts/objective-v3.md)，`EpisodeResult.ObjectiveValue` 是唯一实现；objective-v2 的原始威力读数不可比。
+**目标函数**：`ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120_000`，`RatedPotency = Σ 威力 × 增伤倍率 × e`（增伤倍率取世界结算的快照：猛者 1.15、队伍支援 1.15、光明神尾声 1.02–1.06、药水 1.10 等；`e` 是暴击/直击的期望发动系数，直伤取结算当帧、DoT 每跳取施加时的快照），不含信念 / DoT 速度。定义见 [objective-v4.md](../contracts/objective-v4.md)，`EpisodeResult.ObjectiveValue` 是唯一实现；objective-v3（只含增伤）与 v2 的读数不可比。
 
-硬下限 `加权 objective + worst-case + 方差惩罚 + 硬下限（dotUptime / songLapse / weaveDenied / noteSkipped.song）` 默认 advisory（只打 PASS/FAIL 并点名场次，`--fail-on-floors` 才阻断）。`phase` 族三根轴都带适应度压力：目标函数看得见倍率，团辅窗平移会改世界伤害、也会改 `WeightedPotency`（实测 `phase` 八场 `mean=28 737.15`、`worst=28 391.62`、`stdev=203.86`，报告打 `phase axes fitness=gcd,dot,party`）。`Selection` 五场是跨代尺子，只读 audit 另设。
+硬下限 `加权 objective + worst-case + 方差惩罚 + 硬下限（dotUptime / songLapse / weaveDenied / noteSkipped.song）` 默认 advisory（只打 PASS/FAIL 并点名场次，`--fail-on-floors` 才阻断）。`phase` 族三根轴都带适应度压力：目标函数看得见倍率，团辅窗平移会改世界伤害、也会改 `RatedPotency`（v3 时期的 `phase` 读数 `mean=28 737.15`、`worst=28 391.62`、`stdev=203.86` 已随换尺子作废；v4 现取 30 039.42 / 29 602.98 / 248.42，报告打 `phase axes fitness=gcd,dot,party`）。`Selection` 五场是跨代尺子，只读 audit 另设。
 
 `trace`/`eval` 的观测读数（写进 `BardProbeTracker` 与 summary）：
 
@@ -96,7 +96,7 @@ DoT 那条与 [negative-results.md](negative-results.md)（「靠挑时机买覆
 ### 5.2 为什么没被自主迭代出来：四个边界同时成立
 
 - **搜索面写不出组合维度**：`StrategyGenome.cs` 31 维声明 / 15 维可搜 / 16 维 pending；`SearchPoint.cs:14` 是 `Dictionary<SearchKnob, long>`（只能标量）；`opener-policy.sequence`（`StrategyGenome.cs:205-210`）、`dot-policy.anchor/lead-ms/min-remaining-ms`（:189-191）、`weave-policy.slot-preference`（:210）全 `ForPending`，`StrategyGenomeSpace.cs:80-83` 对 pending 维直接抛 `InvalidDataException`（主动拒绝参与搜索）。`acr/config/search-space*.json` 全是时机标量或槽位序号。这四条细节要的是「组合动作 / 序列 / 逐窗排序」，不是换一个时机标量；`search.md:19` 已写「逐旋钮下降找不到『两个旋钮必须一起动』的收益…当前没有这条路」。
-- **尺子不归因局部损失**：`objective-v3.md:11` `ObjectiveValue = WeightedPotency / max(1, ActiveMs) × 120000` 是整场单标量、:26「目标里没有塑形项」；`evaluation.md:69,71` 24 条代理 KPI 全 `judge=none`，只剩 `control-violations>0` / `dot-uptime<0.95` 两条硬项；:46 `empyreal-drift` 单次 >2000 ms 才计、:47 `first-use-offset` 是诊断线。**一个被浪费的 GCD、一发延后的 EA、一发窗外的 HB，都不会单独进目标**；`evaluation.md:190` 试过加塑形项，结果 DoT 覆盖 98.7 %→90.6 %、总分 −3.01 %，被刷高。
+- **尺子不归因局部损失**：`objective-v4.md:15` `ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120000` 是整场单标量、:38「目标里没有塑形项」；`evaluation.md:69,71` 24 条代理 KPI 全 `judge=none`，只剩 `control-violations>0` / `dot-uptime<0.95` 两条硬项；:46 `empyreal-drift` 单次 >2000 ms 才计、:47 `first-use-offset` 是诊断线。**一个被浪费的 GCD、一发延后的 EA、一发窗外的 HB，都不会单独进目标**；`evaluation.md:190` 试过加塑形项，结果 DoT 覆盖 98.7 %→90.6 %、总分 −3.01 %，被刷高。
 - **世界缺效果落地这个事实**：（**2026-11-23 当时的口径**；S1 换代已补上，见本文 §5.6 与 `negative-results.md`「S7 状态落地换代」）`test/AEAssist4.Simulation/SimulatedCombatWorld.Action.cs:294-307` 当时状态同帧立即生效，只有 `RefreshOnlyGraceMs = 1_900` 这个未认证过渡补丁；**没有服务器固定 0.3 s + 网络的效果落地延迟**，`BardStateProjector.cs:286-331 ProjectInFlight` 也没有「已提交效果待落地」槽位。依赖精确 buff/DoT 相位的策略（问题 1/2/3）在模拟里根本没有可学的信号；`negative-results.md:205` `solve response` `written=no` 要先做「队友跟着我们爆发」这条世界事实，:214,217 支援窗对策略不可观测。
 - **训练产物靠手工写回编译默认值**：`tuning.md:38,40` 搜索接受只是提案，采纳值手工写回 `SchedulePlan.Default` / `BardPolicyParameters.Default` 再编译；判据本体是「改代码分支」而不是「换一个旋钮值」。`workflow.md:9`「顺序不能换——尺子是可训面的前置，可训面是数据的前置，数据是世界的前置」、:113 逐副本配对 Δ + 符号检验、:116 KPI 只做审计、:123「必须存在的机制直接默认开启，不做成开关」。
 

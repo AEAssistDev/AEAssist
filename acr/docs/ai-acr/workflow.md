@@ -13,7 +13,7 @@
 | S0 定职责 | 一条要新增/修改的判据 | 「判据归属」表里恰好一行、恰好一层 | [decision-path.md](decision-path.md) |
 | S1 世界与事实 | 职业的量谱/动作/状态在模拟世界里成立 | 世界对账、探针行与时间轴字段都有测试；事实与代码对账 | [simulation-add-a-job.md](../../../docs/simulation-add-a-job.md)、[brd-facts-v1.md](../contracts/brd-facts-v1.md) |
 | S2 外部事实 | FFLogs v2 缓存 | 数据管道五组断言全绿；清单缺失项带 `reason` | [DataPipeline/AGENTS.md](../../tools/AEAssist4.CombatRoutine.DataPipeline/AGENTS.md) |
-| S3 尺子 | 场景分区 + 目标函数 + 门槛文件 | 同 seed 逐位一致；`Selection` 有可比基线 | [objective-v3.md](../contracts/objective-v3.md)、[evaluation.md](evaluation.md) |
+| S3 尺子 | 场景分区 + 目标函数 + 门槛文件 | 同 seed 逐位一致；`Selection` 有可比基线 | [objective-v4.md](../contracts/objective-v4.md)、[evaluation.md](evaluation.md) |
 | S4 训练 | 排班项与标量 | held-out `R` 中位 ≥ 1.0；报告哈希可复算 | [tuning.md](tuning.md) |
 | S5 验收 | 一次改动 | 六道门全过；等价基线逐位相同 | [verification.md](verification.md) |
 | S6 真机 | 一份 Release 构建 | 探针与裁决寄存器读数自洽 | `field-testing.md` |
@@ -23,7 +23,7 @@
 
 1. **事实形式只有三种**：代码事实（符号名 + 文件）、命令读数（现取，不落文档）、测试断言。写不进这三种的句子，删掉或改写成其中一种（[README.md](README.md)「事实形式」）。
 2. **单一出处**：同一事实只在一处定义，别处给链接。门禁命令与取舍只以 `combat-routine-release-baseline.md` 的「CI」一节为准。
-3. **口径变了历史读数就不可比**：目标函数、分母、门槛的定义是定义级的决定，改它等于把之前所有读数作废，必须与门槛文件同一次改。
+3. **口径变了历史读数就不可比**：目标函数、分母、门槛的定义是定义级的决定，改它等于把之前所有读数作废，必须与门槛文件同一次改。**v4 生效点（2026-11-26）**：分子从「威力 × 增伤」换成「威力 × 增伤 × 期望发动率」，v3 与 v2 的全部 objective 读数同时作废（见 [objective-v4.md](../contracts/objective-v4.md)、`negative-results.md`「S12」）。
 
 # S0 定职责：先决定哪一部分能被训练
 
@@ -107,7 +107,7 @@ AI 训练的 ACR 不读游戏，只读模拟世界。世界先得能被复现，
 
 这一阶段的目标是「同一份改动，两次读数能比」。缺了它，训练只会产出无法复算的分数。
 
-- **目标函数**：`ObjectiveValue = WeightedPotency / max(1, ActiveMs) × 120_000`，`WeightedPotency = Σ 威力 × 增伤倍率`（不含信念 / 暴击 / 直击 / DoT 速度），即每 120 秒的加权威力；`ActiveMs` 已扣被迫空转；**没有塑形项**。聚合只按场景权重平均，不再二次折算。v2 的「原始总威力」读数与之不可比（公式与差异见 [objective-v3](../contracts/objective-v3.md)，旧契约存档在 [objective-v2](../contracts/objective-v2.md)）。
+- **目标函数**：`ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120_000`，`RatedPotency = Σ 威力 × 增伤倍率 × e`，`e = (1 + 暴击率 × (暴击倍率 − 1)) × (1 + 直击率 × (直击倍率 − 1))`——直伤取结算当帧的率、DoT 每跳取施加那一刻锁进快照的率；**不含信念 / DoT 速度**（它们留在 `TotalExpectedDamage` 诊断账），即每 120 秒的计权威力；`ActiveMs` 已扣被迫空转；**没有塑形项**。聚合只按场景权重平均，不再二次折算。v3（只含增伤）与 v2（原始威力）的读数都不可比（公式与差异见 [objective-v4](../contracts/objective-v4.md)，旧契约存档在 [objective-v3](../contracts/objective-v3.md)、[objective-v2](../contracts/objective-v2.md)）。
 - **场景分区不可混**：`Training`（11 场轮换）、`Selection`（5 场固定，唯一跨代尺子）、`HeldOut`（`mix5..8`，**永不参与选优**）、`Death`。`Selection` 的权重是 `2 : 1 : 1 : 1` 加 `lindwurm` 的 `1.5`。
 - **封存集一次性**：`artifacts/fflogs-heldout/heldout-*` 每一批只许被整个消费一次（那是「没见过的轴」的唯一来源）；测过一轮就作废，下一轮要按 `artifacts/fflogs-heldout/README.md` 与本文「数据集丢了怎么重建」重新取一批，同一批不许二次选优。消费记录写进 `artifacts/analysis/heldout-acceptance.md`，现值同样不落文档。
 - **判决口径是逐副本配对 Δ + 符号检验**：同副本重跑恒为 0，单副本 / 单集的 level 差只作诊断；判决看同一批 parse 上两侧逐副本 `Δ = R_cand − R_base` 的中位与符号检验（`--paired`，20 副本起，`k` 为负条数、双侧精确 `p`）。接受 = 三集合计为正且合计符号检验支持、无任一集成立地为负、机制能一句话说清，几个 bp 的真收益也收。**不再有固定 0.3% 的接受 / 拒绝线**：0.3% 低于 20 副本中位半宽（实测 0.38%–1.66%），拿它当「某集劣化」的判决线会把真收益和噪声一起挡掉；它只保留「单集 / 单副本读数不足此值时不单独下结论」的效应量下限用途（见 [tuning.md](tuning.md) 的「0.3 % 实测怎么读」）。

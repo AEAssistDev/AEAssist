@@ -51,8 +51,8 @@ internal static class PriorityTableMarkdown
             CultureInfo.InvariantCulture,
             $"表落 `{report.TablePath}`（SHA-256 `{report.TableHash}`，{report.Search.Table.BucketCount} 桶 / "
             + $"{report.Search.Table.EntryCount} 条目），耗时 {Elapsed(report.Elapsed)}。\n\n"));
-        text.Append("学习判据读 `ScenarioReplicaReading.PolicyObjectiveValue`（每 120 秒归一的加权威力，"
-            + "与生产 `EpisodeResult.ObjectiveValue` 同一个式子）；学习与验收只有一个判据。"
+        text.Append("学习判据读 `ScenarioReplicaReading.PolicyObjectiveValue`（每 120 秒归一的计权威力，"
+            + "含期望发动率；与生产 `EpisodeResult.ObjectiveValue` 同一个式子）；学习与验收只有一个判据。"
             + "世界结算伤害与期望伤害只在诊断表里并列，不参与接受/拒绝。\n\n");
         text.Append("判据只用**配对重放**的读数（两侧同集同副本同种子，差值来自策略）；");
 
@@ -137,7 +137,7 @@ internal static class PriorityTableMarkdown
             + "所以「提交序列变了、Δ期望恰好为 0」不是矛盾，而是这一族的常态（见「六、局限」）。\n");
         text.Append("「决策没变」与「改了但没赚」是两件事，下面分开报。\n\n");
 
-        text.Append("判据列是 `PolicyObjectiveValue`（加权威力 / 120 s）；`Δ期望` 一列是**旧口径诊断**，"
+        text.Append("判据列是 `PolicyObjectiveValue`（计权威力 / 120 s，含期望发动率）；`Δ期望` 一列是**旧口径诊断**，"
             + "只回答「这一次改动动没动暴击/直击账」，不参与接受/拒绝。\n\n");
         text.Append("| dev | 基线 objective | 最终 objective | Δobjective | Δ期望（诊断） | 决策改变 |\n");
         text.Append("|---|---:|---:|---:|---:|---|\n");

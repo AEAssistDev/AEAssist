@@ -158,9 +158,9 @@ internal sealed class PriorityTableOptions
                     };
                     break;
                 case "judge":
-                    // 判据只有一个：加权威力。这个分支只负责把 `--judge` 报成明确的参数错误，而不是静默忽略。
+                    // 判据只有一个：计权威力。这个分支只负责把 `--judge` 报成明确的参数错误，而不是静默忽略。
                     throw new ArgumentException(
-                        "--judge has been removed: the learning judge is always weighted potency "
+                        "--judge has been removed: the learning judge is always rated potency "
                         + "(`ScenarioReplicaReading.PolicyObjectiveValue`).");
                 case "copies":
                     options.Copies = Positive(Value(args, ref index, key, inline), key);

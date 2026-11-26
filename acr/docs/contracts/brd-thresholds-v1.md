@@ -110,7 +110,7 @@ dotnet Output/Tools/AEAssist4.BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval k
 ## 判定粒度（`judge`）
 
 这张表是代码常量（`BardThresholdsJudge`），不从汇总推。24 条代理 KPI 的 `judge` 全为 `none`：
-训练目标的判据是[每 120 秒的加权总威力](objective-v3.md)，代理指标只做归因诊断，读数（`status` /
+训练目标的判据是[每 120 秒的计权威力](objective-v4.md)（威力 × 增伤 × 期望发动率），代理指标只做归因诊断，读数（`status` /
 `r` / CI）照出但不判红——其中 `buff-covered-ogcds` 会被低层 PP 的计数刷高、`dot-snapshot-net`
 两侧不同尺子，拿它们当判据会把真实威力提升判成回归。判红只剩两条与 `judge` 无关的安全硬项：
 `control-violations > 0`、`dot-uptime < 0.95`（`BardKpiGate.AddHardRows`，任何 scenario 都判）。
