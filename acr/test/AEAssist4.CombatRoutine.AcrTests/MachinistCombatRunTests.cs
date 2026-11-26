@@ -508,6 +508,44 @@ public sealed class MachinistCombatRunTests
     }
 
     [Theory]
+    [InlineData(20, 2_300, 20_000, true)]
+    [InlineData(50, 7_000, 20_000, true)]
+    [InlineData(20, 12_000, 20_000, true)]
+    [InlineData(20, 7_000, 4_000, false)]
+    [InlineData(50, 12_000, 20_000, false)]
+    public void ReservesFreeHyperchargeWhenSpendingItWouldDelayWildfire(
+        byte heat, long wildfireCooldownMs, long freeHeatRemainingMs, bool reserve)
+    {
+        var trace = Run(25_000, enableBurst: true, prepare: world =>
+        {
+            var player = SimulatedPlayer.Default.ObjectId;
+            world.SetStatuses([new StatusSnapshot(player, Hypercharged, player, freeHeatRemainingMs, 0)]);
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = heat }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw, Reassemble, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(GaussRound, ChargeShotRecastMs);
+            world.PutOnRecast(Ricochet, ChargeShotRecastMs);
+            world.PutOnRecast(Wildfire, BurstRecastMs - wildfireCooldownMs);
+        });
+
+        var firstHeat = trace.First(x => x.Id == Hypercharge);
+        if (!reserve)
+        {
+            Assert.InRange(firstHeat.Ms, 0, BaseGcdMs);
+            return;
+        }
+
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        Assert.InRange(wildfire.Ms, wildfireCooldownMs, wildfireCooldownMs + BaseGcdMs);
+        Assert.InRange(firstHeat.Ms - wildfire.Ms, 1, 1_000);
+        Assert.Equal(6, trace.Count(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
+    }
+
+    [Theory]
     [InlineData(false, false, true)]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]

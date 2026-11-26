@@ -144,7 +144,8 @@ internal sealed class MachinistPolicy
         var nativeTarget = attack.NativeTarget;
         var gauge = frame.JobGauge?.Machinist;
         var overheated = gauge is { IsOverheated: true };
-        var freeHeat = HasSelfStatus(frame, MachinistJobFacts.Hypercharged);
+        var freeHeatRemainingMs = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.Hypercharged) ?? 0;
+        var freeHeat = freeHeatRemainingMs > 0;
         var fullMetal = !frame.AoeDisabled && HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
         var canHeat = gauge is { IsOverheated: false } heat && (freeHeat || heat.Heat >= MachinistJobFacts.HeatCost)
             && Ready(frame, MachinistActions.Hypercharge);
@@ -154,11 +155,15 @@ internal sealed class MachinistPolicy
         var allowWildfire = burst && (attack.Target.IsBoss == true || !context.ReadBool(MachinistSettings.WildfireBossOnly));
         var wildfire = FrameQuery.Action(frame, MachinistActions.Wildfire.Key);
         var wildfireReady = allowWildfire && Ready(wildfire, MachinistActions.Wildfire, nativeTarget);
-        var wildfireSoon = allowWildfire && wildfire is { Availability: Availability.Available, IsUnlocked: true,
-            ResolvedId: MachinistJobFacts.Wildfire, CooldownRemainingMs: > 0 and <= WildfireHeatReserveMs }
+        var wildfireCooldownMs = wildfire?.CooldownRemainingMs ?? 0;
+        var wildfireSoon = allowWildfire && wildfireCooldownMs is > 0 and <= WildfireHeatReserveMs
+            && wildfire is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: MachinistJobFacts.Wildfire }
             && AcceptsTarget(wildfire, nativeTarget);
-        // 野火快转好时，付费超荷若会花掉下轮需要的 50 热量，就把它留给野火。
-        var reserveHeat = wildfireSoon && !freeHeat && gauge is { Heat: < 2 * MachinistJobFacts.HeatCost };
+        // 给野火转好后的插槽留一拍。免费超荷若会让野火等超荷复唱或缺热，也留到野火使用。
+        var reserveHeat = wildfireSoon && (freeHeat
+            ? freeHeatRemainingMs > wildfireCooldownMs + NormalGcdMs(frame)
+                && (wildfireCooldownMs < MachinistJobFacts.HyperchargeRecastMs || gauge is { Heat: < MachinistJobFacts.HeatCost })
+            : gauge is { Heat: < 2 * MachinistJobFacts.HeatCost });
         var poolForWildfire = wildfireSoon && !overheated && !wildfireUp && !freeHeat && !fullMetal;
         // 野火一经确认，下一格必须接超荷；不能让刚退场的人偶或其他能力技拆开这对插入。
         if (canHeat && wildfireUp)
@@ -187,7 +192,7 @@ internal sealed class MachinistPolicy
         var reassemble = FrameQuery.Action(frame, MachinistActions.Reassemble.Key);
         var holdReassemble = poolForWildfire && reassemble is
             { CurrentCharges: 1, MaximumCharges: > 1, NextChargeRemainingMs: { } nextReassembleMs }
-            && nextReassembleMs > wildfire?.CooldownRemainingMs;
+            && nextReassembleMs > wildfireCooldownMs;
         var canReassemble = burst && !overheated && !reassembled && Ready(reassemble, MachinistActions.Reassemble)
             && frame.Header.SampledAtMs >= _countdownReassembleHoldUntilMs && !holdReassemble;
         var canStartHeat = canHeat && !fullMetal && !reassembled;
