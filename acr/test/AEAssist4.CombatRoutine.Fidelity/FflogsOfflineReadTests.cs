@@ -5,6 +5,7 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 // `fflogs-v2-*` 的离线读缓存路径：整份数据集已在磁盘上时不该再要凭据，缓存未命中才要求凭据。
 // 用 `FflogsRawCache.Write` 铺最小数据集、清空 `FFLOGS_CLIENT_ID`/`FFLOGS_CLIENT_SECRET`，走 `FflogsV2Command.Run` 公开入口。
+[Collection(ConsoleCaptureCollection.Name)]
 public sealed class FflogsOfflineReadTests
 {
     private const string Report = "OfflineProbe1";

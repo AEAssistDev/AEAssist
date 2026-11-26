@@ -6,6 +6,7 @@ namespace AEAssist4.CombatRoutine.Fidelity;
 
 // `solve response` 的命令行面：这些闸都在读世界之前就拦住，所以不碰缓存、不跑模拟。
 // 钉住：拼错的开关不许被当成默认值静默忽略、缺 `--generated-on` 不许拿墙钟凑数、封存集不许进求解器。
+[Collection(ConsoleCaptureCollection.Name)]
 public sealed class ResponseSolveOptionTests
 {
     [Fact]

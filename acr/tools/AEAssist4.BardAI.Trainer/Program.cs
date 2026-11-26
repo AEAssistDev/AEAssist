@@ -28,6 +28,7 @@ internal static class Program
         ["death-loss"] = Analysis.DeathLossCommand.Run,
         ["inventory"] = Analysis.InventoryCommand.Run,
         ["gaps"] = Analysis.GapsCommand.Run,
+        ["opportunity"] = Analysis.OpportunityCommand.Run,
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码。
@@ -232,6 +233,7 @@ internal static class Program
               analyze death-loss      死亡网格 × 无死亡孪生，出 loss 归因（不是 regret）。
               analyze inventory       窗口库存账：到手量 vs 窗间库存下界（--from-log=path 可只读一份日志）。
               analyze gaps            机制缺口队列：窗间消费按充能攒层区折成可省层数并排序。
+              analyze opportunity     oGCD charge-pool upper bounds: phase stability, best casts/window, gross potency/cycle.
               search table         用配对重放当裁判，坐标上升学「状态桶 → 动作优先级」表。
               search genome        六项结构基因的两列表 + 维度账目 + 组合规模（只读，不跑评估）。
               search run           [--optimizer=coordinate|discrete|cmaes] [--generations=N] [--max-points=N]
