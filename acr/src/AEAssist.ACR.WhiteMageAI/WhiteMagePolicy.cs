@@ -24,7 +24,7 @@ internal static class WhiteMagePolicy
         if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: false) is { } healing)
             return healing;
 
-        return WhiteMageDamage.Gcd(frame, level, lilies, context.ReadBool(WhiteMageSettings.Aoe));
+        return WhiteMageDamage.Gcd(frame, level, lilies);
     }
 
     public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
@@ -36,7 +36,7 @@ internal static class WhiteMagePolicy
         if (WhiteMageHealing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal)) is { } healing)
             return healing;
 
-        return WhiteMageDamage.Ogcd(frame, level, context.ReadBool(WhiteMageSettings.Burst));
+        return WhiteMageDamage.Ogcd(frame, level);
     }
 
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
@@ -44,7 +44,8 @@ internal static class WhiteMagePolicy
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry entry) =>
         FrameQuery.Action(frame, entry.Key) is { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } id }
-        && (entry.RequiresReplacementResolution || id == entry.CanonicalId);
+        && (entry.RequiresReplacementResolution || id == entry.CanonicalId)
+        && (!frame.AoeDisabled || !entry.HasOffensiveAoe(id));
 
     internal static bool CanCast(ICombatFrame frame, ActionCatalogEntry entry) =>
         Ready(frame, entry) && (frame.Player.IsMoving != true

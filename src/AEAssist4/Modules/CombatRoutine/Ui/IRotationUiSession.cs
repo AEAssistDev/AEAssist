@@ -30,7 +30,7 @@ public interface IRotationUiSession : IAsyncDisposable
     bool EvaluateHotkeys(HostInputState input, Func<HotkeyDispatch, bool> dispatch);
     /// <summary>合并后的「设定键 → 值」，供 ACR callback 读设置。每次 PublishFrame 换新实例。</summary>
     IReadOnlyDictionary<string, SettingValue> ContractSettings { get; }
-    /// <summary>浮层窗格声明：作者声明的，或宿主在没声明时合成的两窗（会话生命周期内不变）。</summary>
+    /// <summary>浮层窗格声明，包含宿主补充的 Controls 项，会话生命周期内不变。</summary>
     IReadOnlyList<OverlayPane> Panes { get; }
     /// <summary>浮层布局（第五个持久化文件）：与 <see cref="Panes"/> reconcile 之后的每窗格布局 + 全局外观。</summary>
     OverlayLayout OverlayLayout { get; }

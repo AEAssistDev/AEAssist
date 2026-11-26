@@ -60,6 +60,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private bool _enabled;
     private bool _paused;
     private bool _stopped;
+    private long _burstSuppressedUntilMs = long.MinValue;
+    private bool _timelineHoldsBurst;
     private uint? _noCastingStatusId;
     private PackageSessionKey _timelineOwner;
     private uint _lastTerritoryId;
@@ -158,6 +160,49 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     {
         get => _enabled;
         set => SetEnabled(value);
+    }
+
+    public bool IsAutoMitigationEnabled
+    {
+        get => _configuration.CombatRoutine.AutoMitigation;
+        set
+        {
+            if (IsAutoMitigationEnabled == value)
+                return;
+            _configuration.CombatRoutine.AutoMitigation = value;
+            _configuration.Save(_pluginInterface);
+        }
+    }
+
+    public bool IsBurstEnabled
+    {
+        get => _configuration.CombatRoutine.BurstEnabled;
+        set
+        {
+            if (value)
+                _burstSuppressedUntilMs = long.MinValue;
+            if (IsBurstEnabled == value)
+                return;
+            _configuration.CombatRoutine.BurstEnabled = value;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: burstEnabled={value}");
+        }
+    }
+
+    private bool BurstDisabledAt(long nowMs) =>
+        !IsBurstEnabled || _timelineHoldsBurst || nowMs < _burstSuppressedUntilMs;
+
+    public bool IsAoeEnabled
+    {
+        get => _configuration.CombatRoutine.AoeEnabled;
+        set
+        {
+            if (IsAoeEnabled == value)
+                return;
+            _configuration.CombatRoutine.AoeEnabled = value;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: aoeEnabled={value}");
+        }
     }
 
     private void SetEnabled(bool value, bool preserveOpener = false)
@@ -447,6 +492,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     private void RunFrame(CombatFrame frame, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
+        frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs), AoeDisabled = !IsAoeEnabled };
         _aoeRecorder?.Observe(frame);
         // 来源不支持敌对列表时只报一次：列表规则会退化成既有行为，这件事必须看得见。
         _targetAdmissionLog.ObserveEnemyList(frame.EnemyList);
@@ -499,6 +545,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                              || _appliedTimelineOverride != _timelineOverride;
             if (needReload)
             {
+                _timelineHoldsBurst = false;
                 _lastTerritoryId = frame.Header.TerritoryId;
                 _timelineOwner = active.SessionKey;
                 _appliedTimelineOverride = _timelineOverride;
@@ -523,12 +570,16 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             {
                 // 树按帧携带的遭遇事实自己判断"战斗相关"，宿主不必每帧再喂身份四元组。
                 // 命名事实由 ACR 在上一帧的 OnUpdate 里写（它在时间轴之后跑），所以这里拿到的是上一帧的值。
+                var run = timeline.RunGeneration;
                 timeline.Tick(frame, active.Rotation.FactSource);
+                if (timeline.RunGeneration != run)
+                    _timelineHoldsBurst = false;
                 foreach (var action in timeline.DrainDispatched())
                 {
                     if (action is SettingMutationAction mutation)
                     {
-                        active.Ui.ApplyMutation(mutation.MutationKey);
+                        if (!ApplyTimelineBurstMutation(mutation.MutationKey))
+                            active.Ui.ApplyMutation(mutation.MutationKey);
                         continue;
                     }
 
@@ -556,6 +607,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                                 CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={declared.Key} requestKey={declared.Binding.Name} reason=unresolved-request-template");
                             continue;
                         }
+                        if (declared.Binding.Kind == BindingKind.Mutation && ApplyTimelineBurstMutation(declared.Binding.Name))
+                            continue;
                         dispatcher.Dispatch(declared.Binding, active.SessionKey, declared.Key);
                         continue;
                     }
@@ -565,6 +618,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 }
             }
         }
+        frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs) };
         _execution.ExecuteFrame(frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
         RefreshAoeOutline(frame, executionEnabled && !actionsSuppressed);
         if (executionEnabled && !effectivePaused && !IsStopped)
@@ -598,7 +652,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     {
         try
         {
-            var provider = IsEnabled && !IsPaused && !IsStopped && _execution.PlanState != PlanState.Active
+            var provider = !frame.AoeDisabled && IsEnabled && !IsPaused && !IsStopped && _execution.PlanState != PlanState.Active
                 ? _rotation?.Rotation : null;
             var targetingFrame = frame with
             {
@@ -609,7 +663,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 }
             };
             var switched = selector.TrySelectTarget(targetingFrame, provider, _execution.Epoch, out var objectId, out var aoe);
-            frame = frame with { AoeTargeting = aoe };
+            frame = frame with { AoeTargeting = frame.AoeDisabled ? default : aoe };
             if (!switched)
                 return;
 
@@ -633,7 +687,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         if (_aoeOutline is not { } outline)
             return;
 
-        if (executionEnabled && !IsPaused && !IsStopped && _configuration.TargetSelector.Enabled
+        if (!frame.AoeDisabled && executionEnabled && !IsPaused && !IsStopped && _configuration.TargetSelector.Enabled
             && frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress }
             && frame.Header.RuntimeSessionId == outline.Scope.RuntimeSessionId
             && frame.Header.TerritoryId == outline.Scope.TerritoryId
@@ -655,11 +709,22 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     private IReadOnlyDictionary<string, SettingValue>? ProbeRotationSettings => _rotation?.Rotation.SettingsValues;
 
+    // 时间轴只能在当前一轮内暂缓爆发；全局开关始终拥有最终决定权。
+    private bool ApplyTimelineBurstMutation(string key)
+    {
+        if (!FrameworkBurst.IsMutation(key))
+            return false;
+        _timelineHoldsBurst = key == FrameworkBurst.Disable;
+        return true;
+    }
+
     private TimelinePublication? ResolveActiveTimeline(LoadedRotation rotation, uint territoryId)
     {
         // 外部 timeline 归主工程：场景（territory）→ 按 acrId 过滤 → 多份时用用户临时选择。
         // 无匹配则返回 null，职业循环照常跑。
         var mutationKeys = (rotation.Ui.Definition.Mutations ?? []).Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
+        mutationKeys.Add(FrameworkBurst.Enable);
+        mutationKeys.Add(FrameworkBurst.Disable);
         // 没有 plan 名的白名单：外部数据不得命名 plan，时间轴影响 plan 激活只能靠写偏好（mutation）。
         var commandNames = rotation.Rotation.NamedCommands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var hotkeyKeys = rotation.Ui.Definition.Hotkeys.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
@@ -721,6 +786,15 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         try
         {
             var result = _execution.InvokeNamedCommand(name, _execution.LastFrame, _rotation.Rotation);
+            if (result.Outcome == NamedCommandOutcome.SuppressBurst)
+            {
+                var frame = _execution.LastFrame;
+                if (frame.Header.RuntimeSessionId == 0 || result.BurstSuppressionMs <= 0)
+                    return false;
+                _burstSuppressedUntilMs = Math.Max(_burstSuppressedUntilMs, checked(frame.Header.SampledAtMs + result.BurstSuppressionMs));
+                CoreLogger.Info($"ACR state: burst suppressed for {result.BurstSuppressionMs}ms");
+                return true;
+            }
             if (result.Outcome != NamedCommandOutcome.Execute)
                 // Completed（含"故意什么都不做"，如只打日志）与 RequestPlan 都算派发成功，只有 Rejected 不算。
                 return result.Outcome != NamedCommandOutcome.Rejected;
@@ -753,7 +827,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey)
     {
         if (_rotation is null) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
-        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), _execution.LastFrame, this, _rotation.Rotation);
+        var frame = _execution.LastFrame;
+        frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs), AoeDisabled = !IsAoeEnabled };
+        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), frame, this, _rotation.Rotation);
     }
     // 宿主发起的通用动作请求。药水已经不在这条路上——作者在自己的 catalog 里声明一个
     // CanonicalId 为 0 的 Potion 条目、宿主按用户配置解析成具体物品，不需要宿主代为决定吃什么。
@@ -986,6 +1062,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _frames.ConfigureActions(catalog.Select(entry => new ActionSamplerEntry(entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution)).ToArray());
         // 换 rotation 就是换时间轴数据源：候选、生效项、用户的临时选择全部作废，下一帧重新解析。
         _timelineOwner = default;
+        _timelineHoldsBurst = false;
         _appliedTimelineOverride = null;
         _timelineOverride = null;
         _activeTimeline = null;

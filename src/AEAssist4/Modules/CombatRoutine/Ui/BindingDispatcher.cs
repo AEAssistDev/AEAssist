@@ -37,6 +37,8 @@ public sealed class BindingDispatcher(ICombatRoutineService combatRoutine, IRota
         var accepted = binding.Kind switch
         {
             BindingKind.Command => combatRoutine.InvokeNamedCommand(binding.Name, invokerKey),
+            BindingKind.Mutation when FrameworkBurst.IsMutation(binding.Name) =>
+                SetBurstEnabled(binding.Name == FrameworkBurst.Enable),
             // 偏好：写一个已声明的设置值。哪一步做什么由 ACR 读设置后自己决定，派发方不再往下管。
             BindingKind.Mutation => current.ApplyMutation(binding.Name),
             // 预设：写一组已声明的设置值。和偏好档走同一条写入路径，只是逐条应用。
@@ -45,6 +47,13 @@ public sealed class BindingDispatcher(ICombatRoutineService combatRoutine, IRota
         };
         return new(accepted ? BindingDispatchOutcome.Accepted : BindingDispatchOutcome.Rejected);
     }
+
+    private bool SetBurstEnabled(bool enabled)
+    {
+        combatRoutine.IsBurstEnabled = enabled;
+        return true;
+    }
+
     public BindingDispatchResult Dispatch(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, PackageSessionKey? sessionKey = null)
     {
         var current = ui.Current;

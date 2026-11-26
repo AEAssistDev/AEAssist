@@ -615,6 +615,8 @@ internal sealed class RotationPanel
     // 项的标签：控件与热键都按声明的标签键本地化，查不到就退回原始键（不猜、也不藏）。
     private static string OverlayItemLabel(IRotationUiSession ui, string itemKey)
     {
+        if (FrameworkCombatToggle.FindOverlayToggle(itemKey, ui.Definition.Controls, ui.Definition.Hotkeys) is { } toggle)
+            return App.Loc(toggle.LabelKey); // 框架开关的标签
         foreach (var control in ui.Definition.Controls)
             if (string.Equals(control.Key, itemKey, StringComparison.Ordinal))
                 return App.Loc(control.LabelKey); // 浮层项的标签（由 ACR 声明）
@@ -665,12 +667,16 @@ internal sealed class RotationPanel
         // 说明性文字只走 tooltip（`Tips`）：常驻一行会把它下面那一屏窗格列表往下推。
         UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 开启后一次 GCD 里允许安排三个能力技…
 
-        ConfigCheckbox.Draw(App.Loc("combat.auto_mitigation"), _configuration.CombatRoutine.AutoMitigation, value => // 自动减伤
-        {
-            _configuration.CombatRoutine.AutoMitigation = value;
-            SaveConfiguration();
-        });
-        UiTooltip.ForLast(App.Loc("combat.auto_mitigation_hint")); // 统一控制当前 ACR 的自动自保、护盾、团减与死刑减伤。
+        DrawFrameworkToggle(FrameworkCombatToggle.AutoMitigation);
+        UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Burst));
+        UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Aoe));
+    }
+
+    private void DrawFrameworkToggle(FrameworkCombatToggle toggle)
+    {
+        ConfigCheckbox.Draw(App.Loc(toggle.LabelKey), toggle.Read(_combatRoutine), value => // 框架开关名称
+            toggle.Write(_combatRoutine, value));
+        UiTooltip.ForLast(App.Loc(toggle.DescriptionKey)); // 框架开关说明
     }
 
     private void DrawDiagnostics(IRotationUiSession? ui, CombatRoutineSnapshot snapshot)

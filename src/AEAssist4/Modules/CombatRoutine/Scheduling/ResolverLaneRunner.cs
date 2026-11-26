@@ -69,6 +69,9 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                     diagnostics.EmitResolverFault(registration.Key, exception, callbackFrame.Header.SampledAtMs);
                     result = ResolverResult.NoDecision;
                 }
+                if (result.Outcome == ResolverOutcome.Execute &&
+                    CombatActionToggleGate.RejectionReason(callbackFrame, result.Intent, rotation.ActionCatalog) != ErrorCode.None)
+                    continue;
                 if (result.Outcome != ResolverOutcome.NoDecision)
                 {
                     diagnostics.Record($"Resolver:{registration.Key}:{result.Outcome}");

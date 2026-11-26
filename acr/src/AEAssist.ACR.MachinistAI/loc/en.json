@@ -1,10 +1,6 @@
 {
-  "ai.mch.burst": "Use burst abilities",
-  "ai.mch.burst_hint": "Turn off to hold Wildfire, Barrel Stabilizer, and Reassemble. Tools, Hypercharge, and Automaton Queen remain enabled.",
   "ai.mch.wildfire_boss_only": "Wildfire on bosses only",
   "ai.mch.wildfire_boss_only_hint": "Automatically use Wildfire only when the current target is classified as a boss. Striking dummies count as bosses.",
-  "ai.mch.aoe": "Use area attacks",
-  "ai.mch.aoe_hint": "Use Spread Shot / Scattergun, Auto Crossbow, and Bioblaster when the cone toward your current target covers at least three enemies.",
   "ai.mch.robot_battery": "Summon Battery",
   "ai.mch.robot_battery_hint": "With a fixed value, summon Rook Autoturret or Automaton Queen once Battery reaches that amount. Auto can summon early for burst or to prevent overcap.",
   "ai.mch.robot_battery_auto": "Auto (burst and overcap)",

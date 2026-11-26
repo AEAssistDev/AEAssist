@@ -23,8 +23,7 @@ namespace AEAssist4.Framework.Windows;
 // `Window` 子类固定在 `Framework/Windows`、`internal sealed`、`[Service]` 注册——那样每多一格
 // 就要多一个类型，作者声明面根本表达不出来。裸 `ImGui.Begin` 没有这个限制。
 //
-// 为什么它写在 `Framework/Windows`（本目录惯例是"不放模块专有的东西"）：它画的是当前 ACR 会话
-// 自己那份布局，没有一份"框架级"的数据可以传进来。
+// 浮层按当前 ACR 会话的布局画。框架级格子共享调度设置，其余格子使用当前会话的设置。
 //
 // **窗格尺寸是自适应的**：每格用 `AlwaysAutoResize` 跟随内容，按钮尺寸由自己的文本或图标决定
 // （`MeasureItem` 量出整格统一的格宽/格高）。用户能摆的只有位置、显隐、每行个数、透明度与锁定；
@@ -55,6 +54,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
 
     private readonly IRotationUiService _ui;
     private readonly IBindingDispatcher _dispatcher;
+    private readonly ICombatRoutineService _combatRoutine;
     private readonly IClock _clock;
     private readonly IMemApiIcon _icons;
     private readonly IMemApiAction _action;
@@ -75,10 +75,11 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
     private long? _dirtySinceMs;
 
     public RotationOverlayRenderer(IRotationUiService ui, IBindingDispatcher dispatcher, IClock clock, IMemApiIcon icons,
-        IMemApiAction action, IMemApiTargetOutline? targetOutline = null)
+        IMemApiAction action, ICombatRoutineService combatRoutine, IMemApiTargetOutline? targetOutline = null)
     {
         _ui = ui;
         _dispatcher = dispatcher;
+        _combatRoutine = combatRoutine;
         _clock = clock;
         _icons = icons;
         _action = action;
@@ -376,14 +377,24 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
         var on = ReadToggle(session, item);
         if (_skin.Draw(item.Key, cell, null, LocalizeLabel(item.LabelKey), ToggleBadge(on), enabled: true,
                 active: false, troubled: false, face: on ? AccentFace(accent) : null))
-            session.SetControl(item.Key, SettingValue.FromBool(!on));
+            SetToggle(session, item, !on);
         ShowControlTooltip(item);
     }
 
-    private static bool ReadToggle(IRotationUiSession session, OverlayItem item)
+    internal bool ReadToggle(IRotationUiSession session, OverlayItem item)
     {
+        if (item.FrameworkToggle is { } frameworkToggle)
+            return frameworkToggle.Read(_combatRoutine);
         var read = session.Snapshot.Controls.Read(item.Key, SettingValueKind.Bool);
         return read.Kind == SettingReadStatus.Found && read.Value.Bool;
+    }
+
+    internal void SetToggle(IRotationUiSession session, OverlayItem item, bool enabled)
+    {
+        if (item.FrameworkToggle is { } frameworkToggle)
+            frameworkToggle.Write(_combatRoutine, enabled);
+        else
+            session.SetControl(item.Key, SettingValue.FromBool(enabled));
     }
 
     private static string ToggleBadge(bool on)
@@ -563,6 +574,16 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
                 continue;
             }
 
+            if (FrameworkCombatToggle.FindOverlayToggle(key, controls, hotkeys) is { } toggle)
+            {
+                items[key] = new OverlayItem(key, OverlayItemRenderKind.Toggle, toggle.LabelKey, binding: null, isHotkey: false)
+                {
+                    DescriptionKey = toggle.DescriptionKey,
+                    FrameworkToggle = toggle,
+                };
+                continue;
+            }
+
             if (FindControl(controls, key) is not { } control)
             {
                 items[key] = OverlayItem.Unrenderable(key);
@@ -643,6 +664,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate
         public string LabelKey { get; } = labelKey;
         public Binding? Binding { get; } = binding;
         public bool IsHotkey { get; } = isHotkey;
+        internal FrameworkCombatToggle? FrameworkToggle { get; init; }
         public string? DescriptionKey { get; init; }
         // 热键的长按重复声明，只用于 tooltip 的说明文字（渲染侧不实现重复，那是会话的语义）。
         public int RepeatDelayMs { get; init; }

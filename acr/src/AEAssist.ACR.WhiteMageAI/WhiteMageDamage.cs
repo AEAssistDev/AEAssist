@@ -15,12 +15,12 @@ internal static class WhiteMageDamage
     private const long DotMovementRefreshMs = 7500;
     private const long OpenerPresenceMs = 5000;
 
-    public static ResolverResult Gcd(ICombatFrame frame, byte level, WhiteMageGauge? gauge, bool aoe)
+    public static ResolverResult Gcd(ICombatFrame frame, byte level, WhiteMageGauge? gauge)
     {
         var self = frame.Player.ObjectId;
         var hasTarget = AttackTarget(frame, out var target);
         var filler = WhiteMageActionTable.Resolve(Filler, level);
-        var holy = aoe && CanCast(frame, Holy) ? WhiteMageActionTable.Resolve(Holy, level) : null;
+        var holy = CanCast(frame, Holy) ? WhiteMageActionTable.Resolve(Holy, level) : null;
         var holyHits = holy is { } area ? CountHits(frame, frame.Player.PositionYalms, area.AoeRadiusYalms) : 0;
         var holyPotency = holy?.Potency * holyHits ?? 0;
         var canHoly = holyHits >= 2 && holyPotency >= (filler?.Potency ?? 0);
@@ -53,7 +53,7 @@ internal static class WhiteMageDamage
                 return IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(target.ObjectId));
             // 百合已满或移动会丢一拍时，消耗一层给血百合蓄能。
             if (level >= BloodLilyLevel && !bloodFull && gauge is { Lily: > 0 } lilies
-                && ((lilies.Lily == LilyCap && ShouldSpendCappedLily(frame, target, level, holyPotency, canHoly))
+                && ((!frame.AoeDisabled && lilies.Lily == LilyCap && ShouldSpendCappedLily(frame, target, level, holyPotency, canHoly))
                     || (frame.Player.IsMoving == true && !canHoly && !CanCast(frame, Filler))))
             {
                 if (CanCast(frame, Rapture))
@@ -73,9 +73,9 @@ internal static class WhiteMageDamage
         return canHoly ? IntentBuild.Gcd(Holy.Key, ActionTarget.Self) : ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, byte level, bool burst)
+    public static ResolverResult Ogcd(ICombatFrame frame, byte level)
     {
-        if (burst && AttackTarget(frame, out var target) && Ready(frame, Presence)
+        if (!frame.BurstDisabled && AttackTarget(frame, out var target) && Ready(frame, Presence)
             && !HasStatus(frame, frame.Player.ObjectId, SacredSightStatus)
             && (level < SacredSightLevel || target is not ({ IsBoss: true } or { IsDummy: true })
                 || frame.Encounter.CombatElapsedMs is not (>= 0 and < OpenerPresenceMs)))

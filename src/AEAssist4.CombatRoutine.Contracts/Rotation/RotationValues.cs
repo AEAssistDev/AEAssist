@@ -94,7 +94,19 @@ public readonly record struct ActionCatalogEntry(
     // 目标兼容类别。
     ActionTargetCompatibility TargetCompatibility,
     // 是否需要动作变换解析（如技能替换）。
-    bool RequiresReplacementResolution);
+    bool RequiresReplacementResolution)
+{
+    /// <summary>开启爆发的动作。关闭框架爆发开关时，宿主会跳过该动作；爆发药自动受控。</summary>
+    public bool StartsBurst { get; init; }
+    /// <summary>动作会造成范围伤害，包括附带溅射伤害的动作。</summary>
+    public bool IsOffensiveAoe { get; init; }
+    /// <summary>基础动作是单体、只有指定替换形态造成范围伤害时，填替换后的动作 ID。</summary>
+    public uint AoeReplacementId { get; init; }
+
+    /// <summary>按当前的动作形态判定是否会造成范围伤害。</summary>
+    public bool HasOffensiveAoe(uint? resolvedId = null) =>
+        IsOffensiveAoe || AoeReplacementId != 0 && AoeReplacementId == resolvedId;
+}
 
 /// <summary>不可变动作目录。</summary>
 public sealed record ActionCatalog
@@ -389,7 +401,11 @@ public enum ErrorCode : byte
     /// <summary>回调故障（宿主兜底）。</summary>
     CallbackFault,
     /// <summary>请求未被接受。</summary>
-    RequestNotAccepted
+    RequestNotAccepted,
+    /// <summary>框架当前禁止爆发。</summary>
+    BurstDisabled,
+    /// <summary>框架当前禁止AoE。</summary>
+    AoeDisabled
 }
 
 /// <summary>动作执行提交结果。</summary>

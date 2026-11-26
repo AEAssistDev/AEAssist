@@ -395,7 +395,7 @@ public sealed class BardResolver
 
         // **爆发药**：玩家配了药就在每个爆发窗头喝一瓶。药水没有威力、`CanonicalId = 0`、不在决策域里，收益算术永远
         // 选不中它——所以硬规则接管，判据全在 `BardPotionRule`。
-        if (frame.Header.SampledAtMs >= _potionHoldUntilMs
+        if (!frame.BurstDisabled && !_control.BurstBlocked && frame.Header.SampledAtMs >= _potionHoldUntilMs
             && _openerGate.AllowsPotion
             && BardPotionRule.ShouldDrink(_observation.State, FrameQuery.Action(frame, BardActions.PotionKey)))
         {
@@ -624,7 +624,7 @@ public sealed class BardResolver
         _prePullWindow = frame.ExecutionWindow.PrePullOpenMs is not null;
         _countdownRemainingMs = frame.Encounter.CountdownRemainingMs ?? long.MinValue;
         if (context is not null)
-            SyncControl(context);
+            SyncControl(frame, context);
 
         // 安全冗余同期同步：-1 = 还没同步过（首帧取配置快照），之后每帧跟随设置项。只在值变了时写（安全层每格读它）。
         if (_ironJawsSafetyMs < 0)
@@ -804,11 +804,12 @@ public sealed class BardResolver
     // "还早" = 倒计时严格大于 0。不用投影的 `InCountdown`：归零当帧它已是 false，而宿主仍算"没进战斗"。
     private bool BeforePullInstant => _prePullWindow && _countdownRemainingMs > 0;
 
-    private void SyncControl(ICallbackContext context) =>
+    private void SyncControl(ICombatFrame frame, ICallbackContext context) =>
         _control.ApplySettings(
-            burstDisabled: !context.ReadBool(BardAiSettings.BurstEnabled),
+            burstDisabled: frame.BurstDisabled,
             dotDisabled: !context.ReadBool(BardAiSettings.DotEnabled),
-            banned: BardControl.ParseBannedActions(context.ReadStringList(BardAiSettings.BannedActions)));
+            banned: BardControl.ParseBannedActions(context.ReadStringList(BardAiSettings.BannedActions))
+                | (frame.AoeDisabled ? BardActions.OffensiveAoeMask : 0));
 
     // 回执对账：上一帧交出去的那一发，在 `ExecutionHistory` 里真的出现 `Submitted` 才算落地。
     private void ReconcilePendingSubmission(ICombatFrame frame)

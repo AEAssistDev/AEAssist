@@ -171,7 +171,7 @@ public sealed class BardScenarioController
     /// </summary>
     public void PinHeadlessToggles()
     {
-        _ui?.Current?.ApplyMutation("burst.on");
+        _dispatcher?.Dispatch(new Binding(BindingKind.Mutation, FrameworkBurst.Enable));
         _ui?.Current?.ApplyMutation("dots.on");
     }
 
@@ -338,8 +338,7 @@ public sealed class BardScenarioController
                 _dispatcher?.Dispatch(Priority("request.troubadour", "troubadour", ActionTarget.Self), InvocationKind.NamedCommand, "simulator.interrupt", current.SessionKey);
                 break;
             case BardSimulatorScenario.SettingsHotkeyTimeline:
-                // AI 包的开关：`burst.on` / `dots.off` 都是它自己声明的 mutation。
-                _ui?.Current?.ApplyMutation("burst.on");
+                _dispatcher?.Dispatch(new Binding(BindingKind.Mutation, FrameworkBurst.Enable), current.SessionKey);
                 _ui?.Current?.ApplyMutation("dots.off");
                 _dispatcher?.Dispatch(Priority("request.iron-jaws", "iron-jaws", ActionTarget.CurrentTarget), InvocationKind.Hotkey, "hotkey.iron-jaws", current.SessionKey);
                 break;

@@ -286,6 +286,51 @@ public sealed class SimulatorBardScenarioTests
             + "改了它，基线与文档里关于推演形状的说法必须一起改（每步少于两次会真的改基线，两次及以上读数饱和）。");
     }
 
+    [Fact]
+    public void BardFallsBackToSingleTargetAndResumesAoeWhenTheFrameworkSwitchIsReenabled()
+    {
+        using var directory = new TemporaryDirectory();
+        var controller = new BardScenarioController();
+        controller.SetupCombatRun();
+        var world = controller.World;
+        world.SetGauge(new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.WanderersMinuet, 40_000, 3, 100,
+            BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+        });
+        var manager = App.Resolve<RotationManager>();
+        PackageSessionTests.TestPackage.FromAi().InstallInto(manager.AcrRootDirectory, "BardAI");
+        controller.Attach(manager, App.Resolve<IRotationUiService>(), App.Resolve<IBindingDispatcher>());
+        Assert.True(manager.SelectRotationByKey("AEAssist.ACR.BardAI::ai.bard"));
+        var combat = App.Resolve<ICombatRoutineService>();
+        combat.IsAoeEnabled = false;
+        combat.IsEnabled = true;
+        Advance(10_000);
+
+        var attempts = combat.Snapshot.Attempts;
+        Assert.Contains(attempts, a => a.ActualId is 16495 or 7409);
+        Assert.DoesNotContain(attempts, a => a.ActualId is 16496 or 25784 or 36976 or 36977 or 25783 or 16494 or 117 or 7404);
+
+        combat.IsAoeEnabled = true;
+        Advance(15_000);
+        Assert.Contains(combat.Snapshot.Attempts, a => a.ActualId is 16496 or 7404);
+
+        void Advance(int durationMs)
+        {
+            for (var elapsed = 0; elapsed < durationMs; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+        }
+    }
+
     // 无头环境没有键盘、也没有 ImGui context。它替代的是每帧要问一次 ImGui 的生产输入源
     // （`DalamudKeyStateHotkeyInput.Capture` 里那一句 `ImGui.GetIO().WantTextInput`）——生产链其余部分一个字没换。
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput

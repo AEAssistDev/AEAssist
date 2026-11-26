@@ -54,4 +54,8 @@ public readonly record struct CombatFrame(
 
     // 由宿主发布的全局自动减伤设置。
     public bool AutoMitigationEnabled { get; init; }
+    /// <summary>框架当前禁止 ACR 开启爆发或使用爆发药。</summary>
+    public bool BurstDisabled { get; init; }
+    /// <summary>框架当前禁止有范围伤害的动作和AoE目标推荐。</summary>
+    public bool AoeDisabled { get; init; }
 }

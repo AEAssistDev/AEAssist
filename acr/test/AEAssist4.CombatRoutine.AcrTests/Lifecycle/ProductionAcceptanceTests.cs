@@ -787,12 +787,15 @@ public sealed class ProductionAcceptanceTests
     // 时间轴的端到端回归网：真磁盘 JSON → 真 EncounterTimelineLoader → 真 TimelineInterpreter →
     // 经 CombatRoutineService 派发给 AI rotation。它盖的是 `--bard-smoke` 盖不到的一段：那个场景直接调
     // `ApplyMutation` / `Dispatch`，配置目录里也没有时间轴文件，`ResolveActiveTimeline` 永远返回 null。
-    [Fact]
-    public void DiskTimelineLoadsPublishesAndDispatchesThroughTheHost()
+    [Theory]
+    [InlineData(true, "burst.off")]
+    [InlineData(false, "burst.on")]
+    public void DiskTimelineLoadsPublishesAndDispatchesThroughTheHost(bool burstEnabled, string mutationKey)
     {
         using var fixture = new ProductionPackageFixture();
         fixture.InstallPackage();
-        fixture.InstallTimeline("opener", OpenerTimeline);
+        fixture.InstallTimeline("opener", OpenerTimeline.Replace("burst.off", mutationKey, StringComparison.Ordinal));
+        fixture.Service.IsBurstEnabled = burstEnabled;
         SelectPackage(fixture);
 
         for (var frame = 0; frame < 20; frame++)
@@ -801,14 +804,31 @@ public sealed class ProductionAcceptanceTests
         // 加载与挑选：候选被发现、被选中、被发布。
         Assert.Contains("opener", fixture.Service.TimelineCandidates);
         Assert.Equal("opener", fixture.Service.ActiveTimelineName);
-        // 执行：轴里的 setting 动作真的落到了作者设置上。
-        var mutation = fixture.UiSession!.Definition.Mutations.Single(item => item.Key == "burst.off");
-        Assert.Equal(mutation.Value.Bool, fixture.UiSession.Snapshot.Settings.Read(mutation.SettingKey, SettingValueKind.Bool).Value.Bool);
+        Assert.Equal(burstEnabled, fixture.Service.IsBurstEnabled);
+        Assert.True(fixture.Service.Snapshot.LastFrame.BurstDisabled);
         // 执行：轴里拉的热键真的把绑定派发到了设置上。AI 包没有 plan 热键，这里用它真实声明的 DoT 开关
         // 热键（`ai.dot.off`，绑定 `dots.off`）。
-        var hotkeyMutation = fixture.UiSession.Definition.Mutations.Single(item => item.Key == "dots.off");
+        var hotkeyMutation = fixture.UiSession!.Definition.Mutations.Single(item => item.Key == "dots.off");
         Assert.Equal(hotkeyMutation.Value.Bool,
             fixture.UiSession.Snapshot.Settings.Read(hotkeyMutation.SettingKey, SettingValueKind.Bool).Value.Bool);
+    }
+
+    [Fact]
+    public void BardSuppressionCommandTemporarilyHoldsFrameworkBurst()
+    {
+        using var fixture = new ProductionPackageFixture();
+        fixture.InstallPackage();
+        SelectPackage(fixture);
+        fixture.Advance();
+
+        Assert.True(fixture.Service.InvokeNamedCommand("SuppressBurst"));
+        fixture.Advance();
+        Assert.True(fixture.Service.Snapshot.LastFrame.BurstDisabled);
+        Assert.True(fixture.Service.IsBurstEnabled);
+
+        fixture.Source.NowMs += 60_000;
+        fixture.Advance();
+        Assert.False(fixture.Service.Snapshot.LastFrame.BurstDisabled);
     }
 
     [Fact]

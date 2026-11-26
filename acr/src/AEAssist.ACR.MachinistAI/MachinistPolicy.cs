@@ -52,14 +52,14 @@ internal sealed class MachinistPolicy
         }
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
+    public ResolverResult Gcd(ICombatFrame frame)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is > 0
             || !frame.ExecutionWindow.CanSubmitGcd)
             return ResolverResult.NoDecision;
 
         var aoe = frame.AoeTargeting;
-        if (aoe.IsValid && context.ReadBool(MachinistSettings.Aoe)
+        if (!frame.AoeDisabled && aoe.IsValid
             && TargetSelection.Admit(frame, aoe.ObjectId) == TargetAdmission.Admitted
             && IsAoeDecisionReady(frame, aoe.ActionKey))
             return IntentBuild.Gcd(aoe.ActionKey, ActionTarget.ForObjectId(aoe.ObjectId));
@@ -68,7 +68,7 @@ internal sealed class MachinistPolicy
             return ResolverResult.NoDecision;
 
         var enemies = frame.Entities.Span;
-        var coverage = MeasureCurrentCone(frame, context, attack, enemies);
+        var coverage = MeasureCurrentCone(frame, attack, enemies);
         return SelectGcd(frame, attack, coverage, enemies) is { } action
             ? IntentBuild.Gcd(action.Key) : ResolverResult.NoDecision;
     }
@@ -140,12 +140,12 @@ internal sealed class MachinistPolicy
         if (window.PrePullOpenMs is > 0 || !TryReadAttackContext(frame, out var attack))
             return ResolverResult.NoDecision;
 
-        var burst = context.ReadBool(MachinistSettings.Burst);
+        var burst = !frame.BurstDisabled;
         var nativeTarget = attack.NativeTarget;
         var gauge = frame.JobGauge?.Machinist;
         var overheated = gauge is { IsOverheated: true };
         var freeHeat = HasSelfStatus(frame, MachinistJobFacts.Hypercharged);
-        var fullMetal = HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
+        var fullMetal = !frame.AoeDisabled && HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
         var canHeat = gauge is { IsOverheated: false } heat && (freeHeat || heat.Heat >= MachinistJobFacts.HeatCost)
             && Ready(frame, MachinistActions.Hypercharge);
         var target = attack.Target.ObjectId;
@@ -197,7 +197,7 @@ internal sealed class MachinistPolicy
         var forecastNextGcd = preventBatteryOvercap || canReassemble || standaloneHeat;
         var enemies = frame.Entities.Span;
         var coverage = forecastNextGcd || pairWithWildfire
-            ? MeasureCurrentCone(frame, context, attack, enemies) : default;
+            ? MeasureCurrentCone(frame, attack, enemies) : default;
         var nextGcdMs = window.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
         var nextGcd = forecastNextGcd ? SelectGcd(frame, attack, coverage, enemies, nextGcdMs) : null;
         if (preventBatteryOvercap && battery + BatteryGain(nextGcd) > MachinistJobFacts.GaugeMax)
@@ -213,8 +213,8 @@ internal sealed class MachinistPolicy
 
         var first = FrameQuery.Action(frame, MachinistActions.Gauss.Key);
         var second = FrameQuery.Action(frame, MachinistActions.Ricochet.Key);
-        var firstReady = Ready(first, MachinistActions.Gauss, nativeTarget);
-        var secondReady = Ready(second, MachinistActions.Ricochet, nativeTarget);
+        var firstReady = Ready(first, MachinistActions.Gauss, nativeTarget, frame.AoeDisabled);
+        var secondReady = Ready(second, MachinistActions.Ricochet, nativeTarget, frame.AoeDisabled);
         if (standaloneHeat && !IsTool(nextGcd) && !comboDuringHeat)
         {
             var nextHeatGcd = PickOverheatGcd(frame, attack, coverage, enemies, nextGcdMs);
@@ -245,7 +245,7 @@ internal sealed class MachinistPolicy
     public bool CanPreparePull(ICombatFrame frame)
         => TryReadAttackContext(frame, out _)
             && frame.JobGauge?.Machinist is not { IsOverheated: true }
-            && !HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
+            && (frame.AoeDisabled || !HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist));
 
     public void BeginCountdownPull(ICombatFrame frame)
         => _countdownReassembleHoldUntilMs = frame.Header.SampledAtMs + 2 * NormalGcdMs(frame);
@@ -336,9 +336,9 @@ internal sealed class MachinistPolicy
             + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
     }
 
-    private static MachinistConeCoverage MeasureCurrentCone(ICombatFrame frame, ICallbackContext context,
+    private static MachinistConeCoverage MeasureCurrentCone(ICombatFrame frame,
         in AttackContext attack, ReadOnlySpan<EntitySnapshot> enemies)
-        => context.ReadBool(MachinistSettings.Aoe) && MachinistAoe.TryAim(frame.Player, attack.Target, out var cone)
+        => !frame.AoeDisabled && MachinistAoe.TryAim(frame.Player, attack.Target, out var cone)
             ? MeasureCone(frame, attack.Target, enemies, cone, attack.NativeTarget) : default;
 
     public static MachinistConeCoverage MeasureCone(ICombatFrame frame, in EntitySnapshot target,
@@ -418,6 +418,7 @@ internal sealed class MachinistPolicy
             { Availability: Availability.Available, IsUnlocked: true,
                 ResolvedId: { } actual, CooldownRemainingMs: >= 0 and { } wait } state
             && (!requireResources || state.IsResourceSufficient is not false)
+            && (!frame.AoeDisabled || !entry.HasOffensiveAoe(actual))
             && MachinistActions.Accepts(entry, actual) && wait <= deadlineMs && AcceptsTarget(state, nativeTarget);
 
     private static bool Unlocked(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget = null)
@@ -436,10 +437,11 @@ internal sealed class MachinistPolicy
     }
 
     private static bool Ready(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget = null)
-        => Ready(FrameQuery.Action(frame, entry.Key), entry, nativeTarget);
+        => Ready(FrameQuery.Action(frame, entry.Key), entry, nativeTarget, frame.AoeDisabled);
 
-    private static bool Ready(ActionStateSnapshot? state, ActionCatalogEntry entry, ulong? nativeTarget = null)
+    private static bool Ready(ActionStateSnapshot? state, ActionCatalogEntry entry, ulong? nativeTarget = null, bool aoeDisabled = false)
         => state is { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } actual }
+            && (!aoeDisabled || !entry.HasOffensiveAoe(actual))
             && MachinistActions.Accepts(entry, actual) && AcceptsTarget(state, nativeTarget);
 
     private static bool AcceptsTarget(ActionStateSnapshot? state, ulong? nativeTarget)

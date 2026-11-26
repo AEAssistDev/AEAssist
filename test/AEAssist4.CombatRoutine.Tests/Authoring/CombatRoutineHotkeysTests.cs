@@ -104,6 +104,9 @@ public sealed class CombatRoutineHotkeysTests
         public bool IsEnabled { get; set; } = true;
         public bool IsPaused { get; set; }
         public bool IsStopped { get; set; }
+        public bool IsAutoMitigationEnabled { get; set; }
+        public bool IsBurstEnabled { get; set; } = true;
+        public bool IsAoeEnabled { get; set; } = true;
         public CombatRoutineSnapshot Snapshot => throw new NotSupportedException();
         public ContractExecutionResult RequestSprint(string source = "ui-sprint") => throw new NotSupportedException();
         public bool InvokeNamedCommand(string name, string? invokerKey = null) => throw new NotSupportedException();

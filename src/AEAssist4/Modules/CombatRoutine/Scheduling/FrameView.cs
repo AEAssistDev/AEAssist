@@ -39,6 +39,8 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
     public ReadOnlyMemory<BlockedTarget> BlockedTargets { get; private set; }
     public AoeTargetingDecision AoeTargeting { get; private set; }
     public bool AutoMitigationEnabled { get; private set; }
+    public bool BurstDisabled { get; private set; }
+    public bool AoeDisabled { get; private set; }
 
     public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId)
     {
@@ -86,5 +88,7 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
         BlockedTargets = frame.BlockedTargets;
         AoeTargeting = frame.AoeTargeting;
         AutoMitigationEnabled = frame.AutoMitigationEnabled;
+        BurstDisabled = frame.BurstDisabled;
+        AoeDisabled = frame.AoeDisabled;
     }
 }

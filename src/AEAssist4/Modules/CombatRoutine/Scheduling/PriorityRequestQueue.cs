@@ -19,7 +19,11 @@ internal sealed record PendingPriorityRequest(
     uint ActualId,
     ResolvedActionTarget Frozen,
     long CreatedAtMs,
-    long ExpiresAtMs);
+    long ExpiresAtMs)
+{
+    public bool RequiresBurst { get; init; }
+    public bool IsOffensiveAoe { get; init; }
+}
 
 // 优先级请求队列：有界存储、选择与过期，历史有界保留。
 internal sealed class PriorityRequestQueue
@@ -71,6 +75,18 @@ internal sealed class PriorityRequestQueue
         for (var index = _requests.Count - 1; index >= 0; index--)
             if (_requests[index].ExpiresAtMs <= nowMs || _requests[index].Template.DeadlineMs is { } deadline && deadline <= nowMs)
                 TerminalAt(index, PriorityRequestHistoryState.Expired, ContractErrorCode.DeadlineExpired, nowMs);
+    }
+
+    public void CancelDisabledActions(long nowMs, bool burstDisabled, bool aoeDisabled)
+    {
+        for (var index = _requests.Count - 1; index >= 0; index--)
+        {
+            var request = _requests[index];
+            if (burstDisabled && request.RequiresBurst)
+                TerminalAt(index, PriorityRequestHistoryState.Cancelled, ContractErrorCode.BurstDisabled, nowMs);
+            else if (aoeDisabled && request.IsOffensiveAoe)
+                TerminalAt(index, PriorityRequestHistoryState.Cancelled, ContractErrorCode.AoeDisabled, nowMs);
+        }
     }
 
     public void Clear(PriorityRequestHistoryState state, ContractErrorCode error, long nowMs)

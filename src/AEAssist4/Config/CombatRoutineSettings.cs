@@ -17,6 +17,10 @@ public sealed class CombatRoutineSettings
     public bool VerboseLog { get; set; }
     // 宿主插槽策略：允许常规决策占第三插（plan 里明确声明要第三插的步骤不受这个开关限制）。
     public bool AllowTripleWeave { get; set; }
+    // 所有 ACR 共用的自动爆发开关。
+    public bool BurstEnabled { get; set; } = true;
+    // 所有 ACR 共用的进攻性AoE开关。
+    public bool AoeEnabled { get; set; } = true;
     // 统一控制副本读条减伤和职业循环的自动防护。
     public bool AutoMitigation { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。

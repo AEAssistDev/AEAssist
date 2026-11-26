@@ -184,7 +184,7 @@ public sealed class CombatScheduler
             _priority.Session = rotation.SessionKey;
         if (epoch != _epoch)
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
-        return _priority.SubmitCore(template, ownerSession, epoch, source, frame, host, rotation);
+        return _priority.SubmitCore(template, ownerSession, epoch, source, ApplyActionToggles(frame), host, rotation);
     }
 
     internal PriorityRequestResult CancelPriorityRequest(RequestId requestId, PackageSessionKey ownerSession, long nowMs)
@@ -423,6 +423,7 @@ public sealed class CombatScheduler
     public ContractExecutionResult ExecuteFrame(CombatFrame frame, ExecutionHostState hostState, IActionExecutionHost host, IRotationCallbackHost? rotation, bool enabled, bool paused)
     {
         _callbackFrame.BeginFrame();
+        frame = ApplyActionToggles(frame);
         paused |= hostState.ActionsSuppressed;
         LastResult = default;
         _executingFrame = frame.Header.SampledAtMs;
@@ -436,6 +437,8 @@ public sealed class CombatScheduler
         _priority.Queue.Expire(hostState.NowMs);
         LastWindow = CalculateWindow(hostState, PrePullOpenMsOf(frame));
         // 包侧回调统一看到补齐后的帧：发布帧 + 本帧执行窗口 + scheduler 持有的两份历史。每帧只构造一次并只装箱一次。
+        if (frame.BurstDisabled || frame.AoeDisabled)
+            _priority.Queue.CancelDisabledActions(hostState.NowMs, frame.BurstDisabled, frame.AoeDisabled);
         var packageFrame = PackageView(frame);
         LastFrame = packageFrame;
         LastHostState = hostState;
@@ -721,6 +724,9 @@ public sealed class CombatScheduler
         // 请求门在调用前关闭，因此 host 重入也不能在同一 frame 发起第二次游戏请求。
         if (_executingFrame != frame.Header.SampledAtMs || _submittedThisFrame)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
+        var toggleRejection = CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog);
+        if (toggleRejection != ContractErrorCode.None)
+            return Fail(toggleRejection, intent);
 
         var currentWindow = CalculateWindow(state, PrePullOpenMsOf(frame));
         if (intent.DeadlineMs is { } deadline && state.NowMs > deadline)
@@ -736,6 +742,9 @@ public sealed class CombatScheduler
             ? new FrozenSubmission(ContractErrorCode.None, source.ActualId, source.Frozen) : host.Freeze(intent, frame));
         if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null)
             return Fail(frozen.ErrorCode, intent);
+        if (frame.AoeDisabled &&
+            CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, frozen.ActualId) == ContractErrorCode.AoeDisabled)
+            return Fail(ContractErrorCode.AoeDisabled, intent);
         var liveError = host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
         if (liveError != ContractErrorCode.None)
             return Fail(liveError, intent);
@@ -942,7 +951,7 @@ public sealed class CombatScheduler
     // 执行事件投递可能发生在本帧窗口计算前（Correlate 阶段），此时窗口沿用上一帧值，历史已包含刚记录的条目。
     private CombatFrame PackageView(CombatFrame frame)
     {
-        var view = frame with
+        var view = ApplyActionToggles(frame) with
         {
             ExecutionWindow = LastWindow,
             AutoMitigationEnabled = _settings?.AutoMitigation ?? frame.AutoMitigationEnabled,
@@ -953,6 +962,12 @@ public sealed class CombatScheduler
         _callbackFrame.Update(view);
         return view;
     }
+
+    private CombatFrame ApplyActionToggles(in CombatFrame frame) => frame with
+    {
+        BurstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false,
+        AoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false,
+    };
 
     // plan 初始化/边界 + OnUpdate：enabled 且未暂停/停止时每帧调用（与是否在战斗中无关）。
     private void RunLifecycle(CombatFrame packageFrame, ExecutionHostState hostState, IRotationCallbackHost? rotation, bool enabled, bool paused)

@@ -38,7 +38,7 @@ internal static class WarriorPolicy
         var beast = frame.JobGauge?.Warrior?.Beast;
         var infuriateNeedsRoom = NeedsInfuriateRoom(frame, beast, InfuriateCapHorizon(level, gcdMs));
         var roomBeforeRelease = NeedsRoomBeforeRelease(frame, level, beast, gcdMs);
-        var extendWithRelease = tempest > gcdMs + ProcMarginMs && Ready(frame, Burst)
+        var extendWithRelease = !frame.BurstDisabled && tempest > gcdMs + ProcMarginMs && Ready(frame, Burst)
             && !roomBeforeRelease && releaseStacks == 0;
         var refreshTempest = tempest <= Math.Clamp(4 * gcdMs, 7000, 15_000) && !extendWithRelease;
         var combo = PickCombo(frame, level, target, withinMeleeRange, hits, refreshTempest);
@@ -111,7 +111,7 @@ internal static class WarriorPolicy
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
         var hits = CountNearby(frame);
         var tempest = HasStatus(frame, TempestStatus);
-        var canApplyTempest = level >= TempestAoeLevel;
+        var canApplyTempest = level >= (frame.AoeDisabled ? TempestSingleLevel : TempestAoeLevel);
         var hasUptime = melee || hits > 0;
         var gcdMs = GcdDuration(frame);
         var raid = WarriorPartyBurst.Read(frame, target);
@@ -122,12 +122,12 @@ internal static class WarriorPolicy
             && (!expectedSoon || Remaining(frame, WrathReadyStatus) <= gcdMs || Ready(frame, Burst)))
             return SelfOgcd(Wrath);
 
-        if (hasUptime && (!canApplyTempest || tempest)
+        if (!frame.BurstDisabled && hasUptime && (!canApplyTempest || tempest)
             && !releasing && !HasStatus(frame, BerserkStatus) && !HasStatus(frame, WrathReadyStatus)
             && Ready(frame, Burst) && !NeedsRoomBeforeRelease(frame, level, beast, gcdMs))
             return SelfOgcd(Burst);
 
-        if (melee && releasing && target is ({ IsBoss: true } or { IsDummy: true })
+        if (!frame.BurstDisabled && melee && releasing && target is ({ IsBoss: true } or { IsDummy: true })
             && WarriorPartyBurst.Phase(frame) is <= 22_000 && context.ReadBool(WarriorSettings.Potion)
             && FrameQuery.ActionReady(frame, Potion.Key))
             return IntentBuild.Potion(Potion.Key);
@@ -213,7 +213,7 @@ internal static class WarriorPolicy
         && NearChargeCap(FrameQuery.Action(frame, Infuriate.Key), horizon);
 
     private static bool NeedsRoomBeforeRelease(ICombatFrame frame, byte level, byte? beast, long gcdMs) =>
-        level >= ReleaseLevel
+        !frame.BurstDisabled && level >= ReleaseLevel
         && !HasStatus(frame, ReleaseStatus) && !HasStatus(frame, WrathReadyStatus)
         && FrameQuery.ActionReadySoon(frame, Burst.Key, gcdMs)
         && NeedsInfuriateRoom(frame, beast, ReleaseChargeHorizonMs);
@@ -241,7 +241,8 @@ internal static class WarriorPolicy
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
         FrameQuery.Action(frame, action.Key) is
             { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } id }
-        && Accepts(action, id);
+        && Accepts(action, id)
+        && (!frame.AoeDisabled || !action.HasOffensiveAoe(id));
 
     // 常规射程内沿用原筛选；超出时只在宿主确认该动作对该目标可达后保留候选。
     private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
@@ -265,7 +266,7 @@ internal static class WarriorPolicy
 
     private static int CountNearby(ICombatFrame frame)
     {
-        if (frame.Player.PositionYalms is not { } position)
+        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
             return 0;
 
         var circle = new AoeCircle(position, CircleRadius);

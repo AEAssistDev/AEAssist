@@ -291,7 +291,9 @@ public enum NamedCommandOutcome : byte
     /// <summary>请求激活一个 plan。</summary>
     RequestPlan,
     /// <summary>提交一个动作意图。</summary>
-    Execute
+    Execute,
+    /// <summary>请求框架临时关闭自动爆发。</summary>
+    SuppressBurst
 }
 
 /// <summary>命名命令声明。</summary>
@@ -299,7 +301,7 @@ public readonly record struct Command(
     // 命令名（如 "burst"）。
     string Name);
 
-/// <summary>命名命令回调的返回值。四种结果里只有 Execute 会提交动作，且由宿主包装成 forced 请求进入调度。</summary>
+/// <summary>命名命令回调的返回值。只有 Execute 会提交动作，且由宿主包装成 forced 请求进入调度。</summary>
 public readonly record struct NamedCommandResult(
     // 结果。
     NamedCommandOutcome Outcome,
@@ -308,6 +310,9 @@ public readonly record struct NamedCommandResult(
     // Execute 时要提交的动作意图。
     ActionIntent Intent = default)
 {
+    /// <summary>临时关闭自动爆发的毫秒数。</summary>
+    public long BurstSuppressionMs { get; init; }
+
     /// <summary>命令完成：已处理，但故意不产生动作（打日志、发 IPC、写命名事实）。</summary>
     public static NamedCommandResult Completed => new(NamedCommandOutcome.Completed, default);
     /// <summary>命令被拒绝。</summary>
@@ -316,4 +321,7 @@ public readonly record struct NamedCommandResult(
     public static NamedCommandResult Request(PlanRequest value) => new(NamedCommandOutcome.RequestPlan, value);
     /// <summary>提交一个动作意图；目标可以由 handler 在按下这一刻从帧里算出来。</summary>
     public static NamedCommandResult Execute(ActionIntent value) => new(NamedCommandOutcome.Execute, default, value);
+    /// <summary>请求框架在指定时长内关闭自动爆发。</summary>
+    public static NamedCommandResult SuppressBurstFor(long durationMs) =>
+        new(NamedCommandOutcome.SuppressBurst, default) { BurstSuppressionMs = durationMs };
 }

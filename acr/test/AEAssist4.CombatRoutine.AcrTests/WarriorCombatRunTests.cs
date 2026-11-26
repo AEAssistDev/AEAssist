@@ -208,6 +208,21 @@ public sealed class WarriorCombatRunTests
     }
 
     [Fact]
+    public void FrameworkBurstCanResumeInnerReleaseWithoutRestartingTheRotation()
+    {
+        const int enableAtMs = 10_000;
+        var attempts = RunWithFrames(World(), 20_000, (_, elapsed) =>
+        {
+            if (elapsed is 100 or enableAtMs)
+                App.Resolve<ICombatRoutineService>().IsBurstEnabled = elapsed == enableAtMs;
+        });
+
+        var release = Assert.Single(attempts, a => a.ActualId == 7389);
+        Assert.True(release.SubmittedAtMs >= enableAtMs);
+        Assert.Contains(attempts, a => a.ActualId == 45 && a.SubmittedAtMs < enableAtMs);
+    }
+
+    [Fact]
     public void AreaBurstCountsNearbyHitsAndUsesSelfForPointBlankActions()
     {
         var world = World(enemies: 4);
@@ -219,6 +234,21 @@ public sealed class WarriorCombatRunTests
         Assert.Contains(attempts, a => a.ActualId == 16463 && a.TargetObjectId == self);
         Assert.Contains(attempts, a => a.ActualId == 25752 && a.TargetObjectId == self);
         Assert.DoesNotContain(attempts, a => a.ActualId is 7387 or 3549 or 16465);
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeKeepsWarriorOnSingleTargetInAPack()
+    {
+        var attempts = RunWithFrames(World(enemies: 4), 24_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is 41 or 16462 or 51 or 3550 or 16463 or 25753 or 36925 or 36924 or 25752);
+        Assert.Contains(attempts, a => a.ActualId == 45 && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == 3549 && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == 7387 && a.TargetObjectId == Enemy);
     }
 
     [Fact]
