@@ -178,6 +178,14 @@ public readonly record struct EntitySnapshot(
     public bool? IsCastInterruptible { get; init; }
     // 这次读条实际指向的实体 ObjectId；无目标或未知时为 null。
     public ulong? CastTargetObjectId { get; init; }
+    // 该敌人所属的 FATE；0 表示不属于 FATE，null 表示没有采样。
+    public ushort? FateId { get; init; }
+    // 是否匹配游戏精英狩猎表的战斗 NPC；未采样时为 null。
+    public bool? IsHuntMark { get; init; }
+    // 目标持有的攻击标记编号（1～8）；无攻击标记或未采样时为 null。
+    public byte? AttackMarkerNumber { get; init; }
+    // 目标是否持有禁止 1 或禁止 2 标记；未采样时为 false。
+    public bool HasIgnoreMarker { get; init; }
 }
 
 /// <summary>单个状态（Buff/Debuff）快照。</summary>

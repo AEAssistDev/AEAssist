@@ -13,6 +13,9 @@ public interface IMemApiTarget
     /// <summary>清除当前目标</summary>
     void ClearTarget();
 
+    /// <summary>仅在当前硬目标仍匹配指定实体和数据 ID 时清除。未清除或读回不符时返回 false。</summary>
+    bool TryClearTarget(ulong objectId, uint dataId);
+
     /// <summary>
     /// 在框架线程写入硬目标。当前目标须仍与快照相同，候选须仍是同一存活、可选中的敌人。
     /// 找不到、条件已变化或设置后读回不符时返回 false。

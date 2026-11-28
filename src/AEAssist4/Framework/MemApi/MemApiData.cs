@@ -18,6 +18,8 @@ internal sealed class MemApiData : IMemApiData
 
     private readonly IDataManager _dataManager;
     private IReadOnlyList<PotionItemInfo>? _potionItems;
+    private HashSet<(uint BaseId, uint NameId)>? _huntMarks;
+    private bool _huntMarksLoaded;
 
     public MemApiData(IDataManager dataManager)
     {
@@ -36,6 +38,25 @@ internal sealed class MemApiData : IMemApiData
 
     public bool? GetStatusCanDispel(uint statusId) =>
         _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.CanDispel : null;
+
+    public bool? IsHuntMark(uint baseId, uint nameId)
+    {
+        if (!_huntMarksLoaded)
+        {
+            // 直接走 Lumina 的可空入口，表缺失或列版本不匹配时仍能发布战斗帧。
+            if (_dataManager.GameData?.GetExcelSheet<NotoriousMonster>() is { } sheet)
+            {
+                var marks = new HashSet<(uint, uint)>();
+                // 同时匹配两列，避免同名怪或复用同一个 BaseId 的普通怪触发狩猎。
+                foreach (var row in sheet)
+                    if (row is { Rank: >= 1 and <= 3, BNpcBase.RowId: > 0, BNpcName.RowId: > 0 })
+                        marks.Add((row.BNpcBase.RowId, row.BNpcName.RowId));
+                _huntMarks = marks;
+            }
+            _huntMarksLoaded = true;
+        }
+        return _huntMarks?.Contains((baseId, nameId));
+    }
 
     public bool TryGetActionText(uint actionId, out string name, out string description, out string macro)
     {

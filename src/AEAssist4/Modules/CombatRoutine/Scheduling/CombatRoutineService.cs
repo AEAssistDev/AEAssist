@@ -681,10 +681,11 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             if (!switched)
                 return;
 
+            ulong? confirmedTarget = objectId == 0 ? null : objectId;
             frame = frame with
             {
-                CurrentTarget = new CurrentTargetSnapshot(objectId),
-                Player = frame.Player with { CurrentTargetObjectId = objectId }
+                CurrentTarget = new CurrentTargetSnapshot(confirmedTarget),
+                Player = frame.Player with { CurrentTargetObjectId = confirmedTarget }
             };
             _source.OnProgrammaticTargetSelected(objectId);
         }

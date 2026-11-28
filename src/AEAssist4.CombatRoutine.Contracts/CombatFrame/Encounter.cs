@@ -51,4 +51,6 @@ public readonly record struct EncounterSnapshot(
     public bool? IsBetweenAreas { get; init; }
     // 客户端是否已确认当前副本开始。副本外或未采样时为 null。
     public bool? IsDutyStarted { get; init; }
+    // 玩家当前所在的进行中 FATE。未进入、活动已结束或来源未提供时为 null。
+    public ushort? ActiveFateId { get; init; }
 }

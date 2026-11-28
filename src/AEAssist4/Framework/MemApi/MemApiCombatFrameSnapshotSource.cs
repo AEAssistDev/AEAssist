@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
@@ -10,8 +11,11 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using FFXIVClientStructs.FFXIV.Client.Game.Fate;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
+using GameObjectId = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObjectId;
+using NativeGameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -32,7 +36,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     IMemApiTarget target,
     IPotionItemResolver potions,
     IClock clock,
-    IMemApiData data) : ICombatFrameSnapshotSource
+    IMemApiData data,
+    Configuration? configuration = null) : ICombatFrameSnapshotSource
 {
     private bool _wasLoggedIn;
     private uint _territoryId;
@@ -91,12 +96,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     {
         count = 0;
         var localPlayerId = objectTable.LocalPlayer?.EntityId;
+        var targetMarkers = ReadTargetMarkers();
         foreach (var gameObject in objectTable)
         {
             if (gameObject == null)
                 continue;
             if (count < destination.Length)
-                destination[count] = ToSnapshot(gameObject, localPlayerId);
+                destination[count] = ToSnapshot(gameObject, localPlayerId, targetMarkers);
             count++;
         }
 
@@ -107,7 +113,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     {
         if (objectId is > 0 and <= uint.MaxValue && objectTable.SearchByEntityId((uint)objectId) is { } gameObject)
         {
-            entity = ToSnapshot(gameObject, objectTable.LocalPlayer?.EntityId);
+            entity = ToSnapshot(gameObject, objectTable.LocalPlayer?.EntityId, ReadTargetMarkers());
             return true;
         }
 
@@ -297,6 +303,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         bool? isLevelSynced = playerState.IsLoaded ? playerState.IsLevelSynced : null;
         var effectiveLevel = isLevelSynced == true ? playerState.EffectiveLevel : 0;
         byte? syncLevel = effectiveLevel is > 0 and <= byte.MaxValue ? (byte)effectiveLevel : null;
+        var betweenAreas = condition[ConditionFlag.BetweenAreas];
         encounter = new EncounterSnapshot(inCombat, CombatElapsedMs(inCombat), countdownMs, clientState.TerritoryType,
             info?.RowId, duty.IsOver() ? DutyState.Complete : duty.IsBoundByDuty() ? DutyState.InProgress : DutyState.None,
             duty.GetWeatherId(), duty.IsPvP(), duty.IsHighEndDuty(), isLevelSynced, syncLevel)
@@ -305,8 +312,10 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             InMission = duty.InMission(),
             InDeepDungeon = duty.InDeepDungeon(),
             // 宿主自己就用它 gate 整条执行链；作者拿到它才能解释"这帧为什么什么都没发生"。
-            IsBetweenAreas = condition[ConditionFlag.BetweenAreas],
-            IsDutyStarted = duty.IsDutyStarted()
+            IsBetweenAreas = betweenAreas,
+            IsDutyStarted = duty.IsDutyStarted(),
+            ActiveFateId = SamplesTargetActivity && !betweenAreas && !condition[ConditionFlag.BetweenAreas51]
+                ? ReadActiveFateId() : null
         };
         return true;
     }
@@ -481,7 +490,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return true;
     }
 
-    private EntitySnapshot ToSnapshot(IGameObject gameObject, uint? localPlayerId)
+    private EntitySnapshot ToSnapshot(IGameObject gameObject, uint? localPlayerId, ReadOnlySpan<GameObjectId> targetMarkers)
     {
         var battleChara = gameObject as IBattleChara;
         var player = gameObject as IPlayerCharacter;
@@ -489,6 +498,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         var flags = battleChara?.StatusFlags ?? StatusFlags.None;
         var isDummy = IsDummy(battleChara);
         var category = GetCategory(gameObject, isDummy == true);
+        var sampleTargetActivity = category == CombatEntityCategory.Hostile && SamplesTargetActivity;
+        var markerTargetId = !targetMarkers.IsEmpty && gameObject.ObjectKind == ObjectKind.BattleNpc ? gameObject.GameObjectId : 0;
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
             IsMoving: null, IsCasting: cast?.IsCasting, CastActionId: CastingActionId(cast),
@@ -508,9 +519,38 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsAllianceMember = player is not null && (flags & StatusFlags.AllianceMember) != 0,
             Role = ToJobRole(player?.ClassJob.Value.Role),
             IsCastInterruptible = cast is { IsCasting: true } currentCast ? currentCast.Interruptible : null,
-            CastTargetObjectId = ResolveCastTarget(cast)
+            CastTargetObjectId = ResolveCastTarget(cast),
+            FateId = sampleTargetActivity ? ReadFateId(gameObject.Address) : null,
+            IsHuntMark = sampleTargetActivity && battleChara is not null && isDummy != true
+                ? data.IsHuntMark(gameObject.BaseId, battleChara.NameId) : null,
+            AttackMarkerNumber = NativeTargetMarkers.AttackNumberOf(targetMarkers, markerTargetId),
+            HasIgnoreMarker = NativeTargetMarkers.HasIgnoreMarker(targetMarkers, markerTargetId)
         };
     }
+
+    private bool SamplesTargetActivity =>
+        configuration?.TargetSelector is { Enabled: true, SmartMode: true };
+
+    private ReadOnlySpan<GameObjectId> ReadTargetMarkers() =>
+        configuration?.TargetSelector is { Enabled: true } settings
+            ? NativeTargetMarkers.Read(settings.PrioritizeAttackMarkers, settings.ExcludeIgnoreMarkedTargets) : default;
+
+    private static unsafe ushort? ReadActiveFateId()
+    {
+        // 未解析的 SDK 地址或尚未创建的管理器均没有可用的 FATE 数据。
+        if (FateManager.StaticAddressPointers.ppInstance == null)
+            return null;
+        var manager = FateManager.Instance();
+        if (manager == null)
+            return null;
+
+        var fate = manager->CurrentFate;
+        return fate != null && fate->FateId > 0 && fate->State is FateState.Running or FateState.Ending
+            ? fate->FateId : null;
+    }
+
+    private static unsafe ushort? ReadFateId(nint address) =>
+        address == 0 ? null : ((NativeGameObject*)address)->FateId;
 
     private ulong? ResolveCastTarget(in CastInfo? cast)
     {

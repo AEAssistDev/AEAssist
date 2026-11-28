@@ -30,6 +30,15 @@ public sealed class MemApiTarget : IMemApiTarget
     public void ClearTarget() =>
         _targetManager.Target = null;
 
+    public bool TryClearTarget(ulong objectId, uint dataId)
+    {
+        if (_targetManager.Target is not { } current || current.EntityId != objectId || current.BaseId != dataId)
+            return false;
+
+        ClearTarget();
+        return _targetManager.Target is null;
+    }
+
     public bool TrySetHostileTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId) =>
         TrySetBattleNpcTarget(objectId, dataId, expectedCurrentTargetId, requireHostile: true);
 

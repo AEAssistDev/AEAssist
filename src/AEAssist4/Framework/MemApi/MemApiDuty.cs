@@ -136,6 +136,7 @@ public sealed class MemApiDuty : IMemApiDuty
         FFXIVClientStructs.FFXIV.Client.Game.GameMain.IsInPvPArea();
 
     public bool InDeepDungeon() =>
-        GetCurrentTerritoryId() is 1099 or 1100 or 1101 or 1102 or 1103
+        _condition[ConditionFlag.InDeepDungeon]
+        || GetCurrentTerritoryId() is 1099 or 1100 or 1101 or 1102 or 1103
             or 1104 or 1105 or 1106 or 1107 or 1108;
 }

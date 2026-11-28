@@ -1385,10 +1385,11 @@ public sealed class MachinistCombatRunTests
         var targetSettings = App.Resolve<Configuration>().TargetSelector;
         // 模拟器会加载其他用例留下的设置；在第一帧前归零，避免它们改掉本用例的起始目标。
         targetSettings.Enabled = false;
+        targetSettings.SmartMode = false;
+        targetSettings.PrioritizeAttackMarkers = false;
         targetSettings.KeepCurrentTarget = false;
         targetSettings.ExcludeTrainingDummies = false;
         targetSettings.Priority = TargetSelectorPriority.Nearest;
-        targetSettings.RangeYalms = 30;
 
         var combat = App.Resolve<ICombatRoutineService>();
         combat.IsEnabled = false;
