@@ -7,6 +7,7 @@ using AEAssist4.Framework.Modules;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
@@ -192,6 +193,93 @@ public sealed class TargetSelectorIntegrationTests
         world.Advance(160);
         Publish(provider, routine);
         Assert.Equal(minion.ObjectId, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Theory]
+    [InlineData(4542u, 11UL)]
+    [InlineData(4543u, 12UL)]
+    [InlineData(4544u, 13UL)]
+    [InlineData(4545u, 14UL)]
+    public void MesoTerminalSelectsTheAssignedHeadsmanUntilTheLocalPlayerEscapes(uint assignment, ulong expectedTarget)
+    {
+        var world = World();
+        world.SetHeader(1292, 1);
+        world.SetEncounter(world.Encounter with { ContentId = 1028 });
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 5) with { DataId = 18576 }, "Bloody Headsman"),
+            new(EnemyTargetRankerTests.Enemy(12, 6) with { DataId = 18577 }, "Pale Headsman"),
+            new(EnemyTargetRankerTests.Enemy(13, 7) with { DataId = 18578 }, "Ravenous Headsman"),
+            new(EnemyTargetRankerTests.Enemy(14, 8) with { DataId = 18579 }, "Pestilent Headsman")
+        ]);
+        world.SetEnemyList([11, 12, 13, 14]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        StatusSnapshot[] captors = [new(11, 4546, null, 0, null), new(12, 4547, null, 0, null),
+            new(13, 4548, null, 0, null), new(14, 4549, null, 0, null)];
+        world.SetCurrentTarget(null);
+        world.Advance(160);
+        world.SetStatuses(captors);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+
+        var playerId = world.Player.ObjectId;
+        world.Advance(160);
+        world.SetStatuses([.. captors, new(playerId, assignment, null, 0, null), new(2, 4550, null, 0, null)]);
+        Publish(provider, routine);
+        Assert.Equal(expectedTarget, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEnemyList(expectedTarget == 11 ? [12, 13, 14] : [11, 12, 13, 14]);
+        world.SetCurrentTarget(null);
+        world.Advance(160);
+        world.SetStatuses([.. captors, new(playerId, 4550, null, 0, null)]);
+        Publish(provider, routine);
+        Assert.Equal(expectedTarget == 11 ? 12UL : 11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void MesoTerminalSelectsItsNeutralHellmakerOutsideTheEnemyListAndReturnsToTheBossAfterward()
+    {
+        var world = World();
+        world.SetHeader(1292, 1);
+        world.SetEncounter(world.Encounter with { ContentId = 1028 });
+        var boss = EnemyTargetRankerTests.Enemy(11, 12) with { DataId = 18579 };
+        var own = EnemyTargetRankerTests.Enemy(12, 22) with
+        {
+            DataId = 18642, Category = CombatEntityCategory.Friendly, IsHostile = false, InCombat = false
+        };
+        var other = own with { ObjectId = 13, PositionYalms = new(-16, 0, 0) };
+        var friendly = own with { ObjectId = 14, DataId = 10490, CurrentHp = 1 };
+        var bossEntity = new SimEntity(boss, "Pestilent Headsman");
+        var ownEntity = new SimEntity(own, "Own Hellmaker") { ObjectKind = ObjectKind.BattleNpc };
+        var otherEntity = new SimEntity(other, "Other Hellmaker") { ObjectKind = ObjectKind.BattleNpc };
+        var friendlyEntity = new SimEntity(friendly, "Friendly NPC") { ObjectKind = ObjectKind.BattleNpc };
+        world.SetEntities([bossEntity, otherEntity, friendlyEntity]);
+        world.SetEnemyList([11]);
+        world.SetStatuses([new(world.Player.ObjectId, 4545, null, null, null)]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        world.SetEntities([bossEntity, ownEntity, otherEntity, friendlyEntity]);
+        world.SetEnemyList([]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEntities([bossEntity, ownEntity with { Snapshot = own with { CurrentHp = 0, IsDead = true } },
+            otherEntity, friendlyEntity]);
+        world.SetEnemyList([11]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
     }
 
     [Fact]

@@ -30,7 +30,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
         var enemyList = frame.EnemyList;
         var restrictToList = enemyList.IsAvailable && (inCombat || !enemyList.Entries.IsEmpty);
-        if (restrictToList && enemyList.Entries.IsEmpty)
+        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules);
+        if (rules is null && restrictToList && enemyList.Entries.IsEmpty)
             return null;
 
         _listed.Clear();
@@ -43,7 +44,6 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if (entry.ExpiresAtMs > frame.Header.SampledAtMs)
                 _blocked.Add(entry.ObjectId);
 
-        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules);
         var entities = frame.Entities.Span;
         var current = frame.CurrentTarget.ObjectId ?? 0;
         var keepCurrent = settings.KeepCurrentTarget && current != 0;
@@ -65,21 +65,24 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
                 continue;
 
             var hostile = entity.Category == CombatEntityCategory.Hostile && entity.IsHostile == true && id != frame.Player.ObjectId;
+            var mechanicTarget = id != frame.Player.ObjectId
+                && entity.Category is CombatEntityCategory.Friendly or CombatEntityCategory.Hostile
+                && IsMechanicTarget(rules, frame, entity);
             var alive = entity.IsDead == false && entity.CurrentHp != 0 && entity.IsTargetable == true;
             if (id == current)
             {
                 // 保留玩家选中的队友、友方或交互物，也不为它们推送AoE建议。
-                if (!hostile)
+                if (!hostile && !mechanicTarget)
                     return null;
                 keepCurrent |= preserveCurrent && alive;
             }
 
-            if (!hostile || !alive)
+            if ((!hostile && !mechanicTarget) || !alive)
                 continue;
             if (_blocked.Contains(id)
                 || invincibleTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
-                || (restrictToList ? !_listed.Contains(id) : inCombat && entity.InCombat != true)
+                || !mechanicTarget && (restrictToList ? !_listed.Contains(id) : inCombat && entity.InCombat != true)
                 || !TryGetDutyPriority(rules, frame, entity, out var dutyPriority))
             {
                 if (canUseAoe && excludedCount < _excluded.Length)
@@ -140,6 +143,15 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         !_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)
         || (TargetSelection.TryFindEntity(frame, objectId, out var entity)
             && TryGetDutyPriority(rules, frame, entity, out _));
+
+    private static bool IsMechanicTarget(IDutyTargetRule[]? rules, in CombatFrame frame, in EntitySnapshot entity)
+    {
+        if (rules is not null)
+            foreach (var rule in rules)
+                if (rule.IsMechanicTarget(frame, entity))
+                    return true;
+        return false;
+    }
 
     private static bool TryGetDutyPriority(IDutyTargetRule[]? rules, in CombatFrame frame, in EntitySnapshot entity, out long priority)
     {

@@ -201,7 +201,11 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
 // 世界里的一个实体：帧里那份快照 + 一个显示名。
 // 名字多出来是因为 `EntitySnapshot` 没有名字字段，而"按 Dalamud 的形状问世界"（对象表、目标表）
 // 要能答名字。名字由场景 setup 声明，不在替身里另存一份。
-public readonly record struct SimEntity(EntitySnapshot Snapshot, string Name);
+public readonly record struct SimEntity(EntitySnapshot Snapshot, string Name)
+{
+    // 场景可声明原生对象类型，例如不带敌对标志的战斗 NPC。
+    public Dalamud.Game.ClientState.Objects.Enums.ObjectKind? ObjectKind { get; init; }
+}
 
 // 世界里的本地玩家：身份 + 采样读数。帧的 `PlayerSnapshot` 与 `IMemApiClient` 的 `PlayerInfo` 都从这一份派生。
 // 只有一个 id：帧侧拿它匹配动作事件（ObjectId），客户端侧把它当实体 id 报出去（`PlayerInfo.EntityId`）——

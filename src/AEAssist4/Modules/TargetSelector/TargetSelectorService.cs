@@ -109,8 +109,13 @@ internal sealed class TargetSelectorService(
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
             out aoeDecision, canScoreAoe ? aoe : null, epoch, _invincibleTargets);
         _aoeDecision = aoeDecision;
-        if (ranked is not { } candidate
-            || !targets.TrySetHostileTarget(candidate.ObjectId, candidate.DataId, current))
+        if (ranked is not { } candidate)
+            return false;
+        // 排序器只允许副本明确识别的机制目标绕过敌对标志。
+        var selected = candidate is { Category: CombatEntityCategory.Hostile, IsHostile: true }
+            ? targets.TrySetHostileTarget(candidate.ObjectId, candidate.DataId, current)
+            : targets.TrySetMechanicTarget(candidate.ObjectId, candidate.DataId, current);
+        if (!selected)
             return false;
 
         _observedTarget = selectedObjectId = candidate.ObjectId;
