@@ -23,7 +23,7 @@ public sealed class CombatRoutineSettings
     public bool BurstEnabled { get; set; } = true;
     // 所有 ACR 共用的进攻性AoE开关。
     public bool AoeEnabled { get; set; } = true;
-    // 统一控制副本读条减伤和职业循环的自动防护。
+    // 控制职业循环的副本读条减伤和自动防护。
     public bool AutoMitigation { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }

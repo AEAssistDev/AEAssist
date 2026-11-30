@@ -3,6 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 using ActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
+using static AEAssist4.Config.PhantomActionOption;
 
 namespace AEAssist4.Framework.Automation;
 
@@ -11,7 +12,6 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
 {
     public const string KeyPrefix = "host.duty-action.";
     private const string Source = "host.duty-action";
-    private const ulong NoTarget = 0xE000_0000;
     private const long RetryDelayMs = 1500;
 
     private readonly OccultCrescentActionRules _occultCrescent = new(actions, data);
@@ -23,51 +23,75 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
 
     public void NoteFailure(uint actionId, long nowMs) => _retryAt[actionId] = nowMs + RetryDelayMs;
 
-    public DutyActionChoice? Select(in CombatFrame frame, bool gcdOpen, bool ogcdOpen, float gcdRemainingMs, Func<uint, bool> pending)
+    public bool IsMitigationEnabled(in CombatFrame frame)
+    {
+        if (!OccultCrescentActionRules.InOccultCrescent(frame.Header.TerritoryId)
+            || configuration.DutyActions is not { AutoUseOccultCrescentActions: true } settings)
+            return false;
+        foreach (var action in OccultCrescentCatalog.Actions.Values)
+            if (action.Mitigation != PhantomMitigation.None && settings.IsActionEnabled(action.Id))
+                return true;
+        return false;
+    }
+
+    public DutyActionChoice? Select(in CombatFrame frame, bool gcdOpen, bool ogcdOpen, float gcdRemainingMs, Func<uint, bool> pending,
+        MitigationRequest? damage = null)
     {
         if ((!gcdOpen && !ogcdOpen) || frame.Player.IsDead != false || frame.Encounter.CountdownRemainingMs is >= 0
-            || configuration.DutyActions is not { OccultCrescentEnabled: true, EnabledOccultCrescentActions: { Count: > 0 } enabled }
+            || configuration.DutyActions is not { AutoUseOccultCrescentActions: true } settings
             || !OccultCrescentActionRules.InOccultCrescent(frame.Header.TerritoryId)
             || actions.ReadActionQueue() is { ActionId: > 0 })
             return null;
 
         var active = _occultCrescent.ReadActions(frame);
         DutyActionChoice? best = null;
-        var bestPriority = int.MinValue;
+        var bestRank = (Priority: int.MinValue, WeaknessPotency: 0);
+        var gcdWaitMs = (long)Math.Ceiling(Math.Max(0, gcdRemainingMs));
         for (var index = 0; index < PhantomActionSlots.Count; index++)
         {
             var id = active[index];
-            if (!enabled.Contains(id) || !OccultCrescentCatalog.Actions.TryGetValue(id, out var rule)
+            if (!settings.IsActionEnabled(id) || !OccultCrescentCatalog.Actions.TryGetValue(id, out var rule)
                 || (rule.IsGcd ? !gcdOpen : !ogcdOpen) || pending(id)
-                || _retryAt.TryGetValue(id, out var retryAt) && frame.Header.SampledAtMs < retryAt
-                || rule.MinimumIntervalMs > 0 && FrameQuery.RecentlyUsedAction(frame, rule.Key, rule.MinimumIntervalMs))
+                || _retryAt.TryGetValue(id, out var retryAt) && frame.Header.SampledAtMs < retryAt)
                 continue;
 
-            var priority = OccultCrescentActionRules.Priority(frame, rule);
-            if (priority <= bestPriority)
+            var policy = rule.Policy(settings);
+            var repeatMs = rule.MinimumIntervalMs;
+            if (repeatMs > 0 && FrameQuery.RecentlyUsedAction(frame, rule.Key, repeatMs))
                 continue;
-            if (rule.IsGcd && frame.Player.Combo is { LastActionId: > 0, RemainingMs: > 0 }
-                && rule.Trigger is PhantomTrigger.Attack or PhantomTrigger.HpCostAttack or PhantomTrigger.GroundDamage)
+
+            if (damage is null && rule.IsGcd && frame.Player.Combo is { LastActionId: > 0, RemainingMs: > 0 }
+                && rule.Trigger is PhantomTrigger.Attack or PhantomTrigger.HpCostAttack)
                 continue;
-            if (_occultCrescent.SelectTarget(frame, rule, enabled) is not { } proposed)
+            var selected = damage is { } incoming ? _occultCrescent.SelectMitigationTarget(frame, rule, incoming)
+                : _occultCrescent.SelectTarget(frame, rule, settings, policy);
+            if (selected is not { } proposed)
                 continue;
             var castTime = actions.GetCastTimeMs(id);
-            if (castTime > 0 && frame.Player.IsMoving != false)
+            if (castTime > 0 && (frame.Player.IsMoving != false || policy[OnlyInstant] != 0))
+                continue;
+            var applicationDelayMs = castTime + (rule.IsGcd ? gcdWaitMs : 0);
+            long? deadline = null;
+            if (damage is { } request)
+            {
+                var now = frame.Header.SampledAtMs;
+                deadline = IncomingDamageMitigation.Deadline(request) - applicationDelayMs;
+                // 较长的咏唱需要提前开始；瞬发仍使用常规减伤窗口。
+                if (deadline <= now || request.ImpactAtMs - now > Math.Max(IncomingDamageMitigation.LeadMs, applicationDelayMs + 1000))
+                    continue;
+            }
+            var rank = OccultCrescentActionRules.Rank(frame, rule, proposed, applicationDelayMs);
+            if (rank.CompareTo(bestRank) <= 0)
                 continue;
 
-            var target = proposed.Kind == ResolvedActionTargetKind.ObjectId ? proposed.ObjectId : NoTarget;
-            var waitForGround = proposed.Kind == ResolvedActionTargetKind.Location && rule.IsGcd && gcdRemainingMs > 0;
-            if (waitForGround
-                ? !actions.CanQueueGcd(id, actions.GetCooldownMs(id))
-                : !CanSubmit(rule, proposed))
+            if (!CanSubmit(rule, proposed))
                 continue;
 
-            var intentTarget = proposed.Kind == ResolvedActionTargetKind.Location ? ActionTarget.ForLocation(proposed.Location)
-                : target == frame.Player.ObjectId ? ActionTarget.Self : ActionTarget.ForObjectId(target);
+            var intentTarget = proposed.ObjectId == frame.Player.ObjectId ? ActionTarget.Self : ActionTarget.ForObjectId(proposed.ObjectId);
             var intent = new ActionIntent(rule.Key, rule.IsGcd ? ActionKind.Gcd : ActionKind.Ogcd,
-                rule.IsGcd ? ActionLane.Gcd : ActionLane.Ogcd, intentTarget, Source: Source);
-            best = new(intent, id, castTime, proposed, waitForGround);
-            bestPriority = priority;
+                rule.IsGcd ? ActionLane.Gcd : ActionLane.Ogcd, intentTarget, DeadlineMs: deadline, Source: Source);
+            best = new(intent, id, castTime, proposed);
+            bestRank = rank;
         }
         return best;
     }
@@ -77,28 +101,24 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
     {
         if (!OccultCrescentCatalog.Actions.TryGetValue(id, out var rule) || key != rule.Key
             || !OccultCrescentActionRules.InOccultCrescent(frame.Header.TerritoryId)
-            || configuration.DutyActions is not { OccultCrescentEnabled: true, EnabledOccultCrescentActions: { } enabled }
-            || !enabled.Contains(id))
+            || configuration.DutyActions is not { AutoUseOccultCrescentActions: true } settings
+            || !settings.IsActionEnabled(id))
             return ErrorCode.ActionUnavailable;
         var active = _occultCrescent.ReadActions(frame);
         ReadOnlySpan<uint> activeIds = active;
         if (!activeIds.Contains(id))
             return ErrorCode.ActionUnavailable;
-        // 对象形态复用框架帧来源复查身份、存活情况和射程，坐标形态由游戏校验落点。
-        if (target.Kind == ResolvedActionTargetKind.ObjectId
-            && (!source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
-                || live.IsDead != rule.TargetsDead || live.DataId != target.FrozenDataId
-                || rule.TargetsDead && !ActionTargetResolver.IsDeadPartyMember(frame, live)))
+        // 复用框架帧来源复查目标身份与存活情况，再由游戏校验射程。
+        if (target.Kind != ResolvedActionTargetKind.ObjectId
+            || !source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
+            || live.IsDead != rule.TargetsDead || live.DataId != target.FrozenDataId
+            || rule.TargetsDead && !ActionTargetResolver.IsDeadPartyMember(frame, live))
             return ErrorCode.TargetUnavailable;
         return CanSubmit(rule, target) ? ErrorCode.None : ErrorCode.ActionUnavailable;
     }
 
-    private bool CanSubmit(PhantomAction rule, in ResolvedActionTarget target)
-    {
-        var ground = target.Kind == ResolvedActionTargetKind.Location;
-        var targetId = ground ? NoTarget : target.ObjectId;
-        return actions.CheckActionRange(rule.Id, target) == ActionRangeCheck.Ok
-            && (actions.IsReadyOnTarget(rule.Id, targetId)
-                || (!ground && rule.IsGcd && actions.CanQueueGcd(rule.Id, actions.GetCooldownMs(rule.Id), targetId)));
-    }
+    private bool CanSubmit(PhantomAction rule, in ResolvedActionTarget target) =>
+        actions.CheckActionRange(rule.Id, target) == ActionRangeCheck.Ok
+        && (actions.IsReadyOnTarget(rule.Id, target.ObjectId)
+            || rule.IsGcd && actions.CanQueueGcd(rule.Id, actions.GetCooldownMs(rule.Id), target.ObjectId));
 }

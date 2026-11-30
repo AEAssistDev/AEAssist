@@ -18,7 +18,38 @@ public sealed class DutyActionSchedulingTests
     private const uint FireScroll = 49065;
     private const uint Dance = 46598;
     private const uint SwordDance = 46599;
-    private const uint GroundAttack = 41601;
+
+    [Fact]
+    public void NewConfigurationAutomaticallyUsesEquippedAttacks()
+    {
+        var scheduler = CreateScheduler(new Configuration(), [Shuriken]);
+        var executor = new HarnessExecutionHost();
+
+        scheduler.ExecuteFrame(Frame(North), State(), executor, null, true, false);
+
+        Assert.Equal(Shuriken, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
+    [Theory]
+    [InlineData("{}", true)]
+    [InlineData("{\"DisabledOccultCrescentActions\":[46599]}", false)]
+    [InlineData("{\"AutoUseOccultCrescentActions\":false}", false)]
+    public void FollowUpsAreEnabledUnlessDisabledInTheSavedConfiguration(string save, bool expected)
+    {
+        var config = new Configuration
+        {
+            DutyActions = System.Text.Json.JsonSerializer.Deserialize<DutyActionSettings>(save)!
+        };
+        var scheduler = CreateScheduler(config, [Dance]);
+        var executor = new HarnessExecutionHost();
+        var frame = Frame(South) with { Statuses = new[] { new StatusSnapshot(Player, 4794, Player, 10_000, null) } };
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), executor, null, true, false);
+
+        Assert.Equal(expected ? 1 : 0, executor.Requests);
+        if (expected)
+            Assert.Equal(SwordDance, Assert.Single(scheduler.Attempts).ActualId);
+    }
 
     [Theory]
     [InlineData(South, true, true, true, false, true)]
@@ -31,7 +62,7 @@ public sealed class DutyActionSchedulingTests
     public void OnlyEnabledEquippedActionsAreSubmittedThroughTheActiveLoop(
         int territory, bool master, bool equipped, bool enabled, bool paused, bool expected)
     {
-        var config = new Configuration { DutyActions = new() { OccultCrescentEnabled = master, EnabledOccultCrescentActions = [Shuriken] } };
+        var config = new Configuration { DutyActions = new() { AutoUseOccultCrescentActions = master, DisabledOccultCrescentActions = [FireScroll] } };
         var executor = new HarnessExecutionHost();
         var scheduler = CreateScheduler(config, equipped ? [FireScroll, Shuriken] : [FireScroll]);
 
@@ -75,20 +106,25 @@ public sealed class DutyActionSchedulingTests
         }
     }
 
-    [Fact]
-    public void GroundActionWaitsForRecastAndLocksTheEnemyPosition()
+    [Theory]
+    [InlineData(41601u, 8, false)] // 魔猎鹰
+    [InlineData(41621u, 8, false)] // 魔强减速
+    [InlineData(49075u, 8, false)] // 魔蛙变
+    [InlineData(41592u, 3, false)] // 狂怒，敌人在近战范围内
+    [InlineData(49078u, 15, true)] // 前踏步，玩家面向目标移动
+    public void RemovedActionsAreIgnoredEvenIfStillEnabledAndEquipped(uint action, float distance, bool moving)
     {
-        var scheduler = CreateScheduler(Enabled(GroundAttack), [GroundAttack], queueable: true);
+        var scheduler = CreateScheduler(Enabled(action), [action]);
         var executor = new HarnessExecutionHost();
         var frame = Frame(South);
+        var entities = frame.Entities.ToArray();
+        entities[1] = entities[1] with { PositionYalms = new(0, 0, distance) };
+        frame = frame with { Entities = entities, Player = frame.Player with { IsMoving = moving, FacingRadians = 0 } };
 
-        scheduler.ExecuteFrame(frame, State(gcdRemaining: 300), executor, null, true, false);
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), executor, null, true, false);
+
+        Assert.Empty(scheduler.Attempts);
         Assert.Equal(0, executor.Requests);
-
-        scheduler.ExecuteFrame(frame with { Header = new(1300, South, 1) }, State(1300, 0), executor, null, true, false);
-        Assert.Equal(1, executor.Requests);
-        Assert.Equal(ResolvedActionTargetKind.Location, executor.Target.Kind);
-        Assert.Equal(frame.Entities.Span[1].PositionYalms, executor.Target.Location);
     }
 
     [Fact]
@@ -101,6 +137,171 @@ public sealed class DutyActionSchedulingTests
         entities[1] = entities[1] with { InCombat = false };
         scheduler.ExecuteFrame(frame with { Entities = entities }, State(), executor, null, true, false);
         Assert.Equal(0, executor.Requests);
+    }
+
+    [Theory]
+    [InlineData(5322u, 49072u)] // 魔爆炎
+    [InlineData(5323u, 49073u)] // 魔冰封
+    [InlineData(5324u, 49074u)] // 魔暴雷
+    public void ExposedWeaknessPrioritizesTheMatchingSpellOverOtherOffense(uint weakness, uint expected)
+    {
+        uint[] equipped = [49076, 49072, 49073, 49074]; // 魔核爆、共享复唱的三个属性法术
+        var scheduler = CreateScheduler(Enabled(equipped), equipped);
+        var executor = new HarnessExecutionHost();
+        var frame = Frame(North) with { Statuses = new[] { new StatusSnapshot(Enemy, weakness, 7, 10_000, null) } };
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), executor, null, true, false);
+
+        Assert.Equal(expected, Assert.Single(scheduler.Attempts).ActualId);
+        Assert.Equal(Enemy, executor.Target.ObjectId);
+    }
+
+    [Theory]
+    [InlineData(true, true, 49091u)]
+    [InlineData(false, true, 49089u)]
+    [InlineData(true, false, 49089u)]
+    public void WindWeaknessUsesTheStrongestAvailableBlueMagic(bool strongestEnabled, bool strongestReady, uint expected)
+    {
+        const uint strongest = 49091; // 魔暴风
+        uint[] equipped = [49085, 49089, strongest]; // 魔疾风、魔烈风、魔暴风
+        var config = strongestEnabled ? Enabled(equipped) : Enabled(49085, 49089);
+        var scheduler = CreateScheduler(config, equipped, unavailable: strongestReady ? 0u : strongest);
+        var executor = new HarnessExecutionHost();
+        var frame = Frame(North) with { Statuses = new[] { new StatusSnapshot(Enemy, 5325, 7, 10_000, null) } };
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), executor, null, true, false);
+
+        Assert.Equal(expected, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
+    [Theory]
+    [InlineData(Enemy, 2000, 49073u)]
+    [InlineData(Enemy, 1700, 49076u)]
+    [InlineData(Enemy, 0, 49076u)]
+    [InlineData(7ul, 10_000, 49076u)]
+    public void OnlyWeaknessOnTheTargetThatLastsThroughTheQueuedCastGainsPriority(ulong target, long remainingMs, uint expected)
+    {
+        const uint ice = 49073;
+        uint[] equipped = [49076, ice];
+        var scheduler = CreateScheduler(Enabled(equipped), equipped, queueable: true, castTimeMs: 1500, unavailable: ice);
+        var executor = new HarnessExecutionHost();
+        var frame = Frame(North) with { Statuses = new[] { new StatusSnapshot(target, 5323, 7, remainingMs, null) } };
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 300), executor, null, true, false);
+
+        Assert.Equal(expected, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
+    [Theory]
+    [InlineData(true, true, 42u, 2400, true)]
+    [InlineData(false, true, 42u, 2400, true)]
+    [InlineData(true, false, 42u, 2400, false)]
+    [InlineData(false, true, 42u, 4200, false)]
+    [InlineData(false, true, 43u, 2400, false)]
+    public void PartyShieldUsesItsOwnModuleSwitchForListedRaidwides(bool acrMitigation, bool phantomAutomation,
+        uint enemyAction, long remainingMs, bool expected)
+    {
+        const uint shield = 41602; // 魔独角兽
+        var config = Enabled(shield);
+        config.CombatRoutine.AutoMitigation = acrMitigation;
+        config.DutyActions.AutoUseOccultCrescentActions = phantomAutomation;
+        var scheduler = CreateScheduler(config, [shield], knownAoe: 42);
+        var executor = new HarnessExecutionHost();
+        var frame = DamageFrame(enemyAction, remainingMs);
+
+        scheduler.ExecuteFrame(frame, State(), executor, null, true, false);
+
+        Assert.Equal(expected ? 1 : 0, executor.Requests);
+        if (expected)
+        {
+            Assert.Equal(shield, Assert.Single(scheduler.Attempts).ActualId);
+            Assert.Equal(Player, executor.Target.ObjectId);
+        }
+    }
+
+    [Fact]
+    public void AnEarlyThreatDoesNotSpendPersonalMitigationBeforeTheListedCastWindow()
+    {
+        const uint guard = 41588; // 防护
+        var config = Enabled(guard);
+        var scheduler = CreateScheduler(config, [guard], knownBuster: 42);
+        var executor = new HarnessExecutionHost();
+        var early = DamageFrame(42, 4200, target: Player);
+        Assert.False(scheduler.ExecuteFrame(early, State(), executor, null, true, false).Succeeded);
+
+        var imminent = DamageFrame(42, 2000, target: Player) with { Header = new(3200, North, 1) };
+        Assert.True(scheduler.ExecuteFrame(imminent, State(3200), executor, null, true, false).Succeeded);
+        Assert.Equal(guard, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
+    [Theory]
+    [InlineData(ActionDamageType.Magical, true)]
+    [InlineData(ActionDamageType.Physical, false)]
+    [InlineData(null, false)]
+    public void MagicWardProtectsTheMarkedPartyMemberOnlyForMagicalBusters(ActionDamageType? type, bool expected)
+    {
+        const ulong ally = 2;
+        const uint ward = 49069; // 魔闪躲
+        var config = Enabled(ward);
+        var scheduler = CreateScheduler(config, [ward], knownBuster: 42, damageType: type);
+        var executor = new HarnessExecutionHost();
+        var frame = DamageFrame(42, 2000, target: ally);
+        EntitySnapshot[] entities = [.. frame.Entities.Span,
+            CombatRoutineServiceFixture.Member(ally, 0) with { PositionYalms = new(3, 0, 0) }];
+        frame = frame with { Entities = entities, Party = new[] { new PartyMemberSnapshot { ObjectId = ally, IsDead = false } } };
+
+        scheduler.ExecuteFrame(frame, State(), executor, null, true, false);
+
+        Assert.Equal(expected ? 1 : 0, executor.Requests);
+        if (expected)
+            Assert.Equal(ally, executor.Target.ObjectId);
+    }
+
+    [Theory]
+    [InlineData(3400, true)]
+    [InlineData(3000, false)]
+    public void CastTimeShieldIsSubmittedOnlyIfItCanApplyBeforeImpact(long remainingMs, bool expected)
+    {
+        const uint shield = 49082; // 大地之壁
+        var config = Enabled(shield);
+        var scheduler = CreateScheduler(config, [shield], castTimeMs: 2500, knownAoe: 42);
+        var executor = new HarnessExecutionHost();
+
+        scheduler.ExecuteFrame(DamageFrame(42, remainingMs), State(gcdRemaining: 0), executor, null, true, false);
+
+        Assert.Equal(expected ? 1 : 0, executor.Requests);
+    }
+
+    [Fact]
+    public void NewMoonIslandDamageMarkerCanMitigateOnceWithoutARotationOrListedCast()
+    {
+        const uint shield = 41602;
+        const string stack = "vfx/lockon/eff/com_share.avfx";
+        var config = Enabled(shield);
+        var markerSource = new DamageVfxSource();
+        var tracker = new DamageMarkerTracker(markerSource, path => path == stack ? DamageMarkerKind.Stack : DamageMarkerKind.None);
+        var scheduler = CreateScheduler(config, [shield], damageMarkers: tracker);
+        var executor = new HarnessExecutionHost();
+        var frame = Frame(North);
+        tracker.Observe(frame, active: true);
+        markerSource.Pending.Enqueue(new(Player, stack, 1000));
+        frame = frame with { Header = new(1100, North, 1) };
+        tracker.Observe(frame, active: true);
+
+        scheduler.ExecuteFrame(frame, State(1100), executor, null, true, false);
+
+        Assert.Equal(shield, Assert.Single(scheduler.Attempts).ActualId);
+        Assert.Equal(Player, executor.Target.ObjectId);
+
+        frame = frame with
+        {
+            Header = new(1500, North, 1),
+            Events = new CombatEventBatch(1100, 1500, new(EventLossKind.Complete, null),
+                new[] { new CombatEvent(CombatEventKind.ActionEffect, Player, shield, 1250, 0, 1, Player) })
+        };
+        tracker.Observe(frame, active: true);
+        scheduler.ExecuteFrame(frame, State(1500) with { GcdCycle = 2 }, executor, null, true, false);
+        Assert.Equal(1, executor.Requests);
     }
 
     [Fact]
@@ -125,12 +326,110 @@ public sealed class DutyActionSchedulingTests
         Assert.Equal(3ul, executor.Target.ObjectId);
     }
 
-    private static Configuration Enabled(uint action) => new()
+    [Theory]
+    [InlineData(35, false, 0ul)]
+    [InlineData(45, false, 2ul)]
+    [InlineData(45, true, Player)]
+    public void SavedHealOptionsChangeBothThresholdAndEligibleTargets(int threshold, bool selfOnly, ulong expected)
     {
-        DutyActions = new() { OccultCrescentEnabled = true, EnabledOccultCrescentActions = [action] }
+        const uint heal = 41631;
+        var config = Enabled(heal);
+        config.DutyActions.OccultCrescentConditions[heal] = new()
+        {
+            [PhantomActionOption.HpAtMost] = threshold,
+            [PhantomActionOption.SelfOnly] = selfOnly ? 1 : 0
+        };
+        var saved = System.Text.Json.JsonSerializer.Serialize(config.DutyActions);
+        config.DutyActions = System.Text.Json.JsonSerializer.Deserialize<DutyActionSettings>(saved)!;
+        var scheduler = CreateScheduler(config, [heal]);
+        var executor = new HarnessExecutionHost();
+        var frame = Frame(South);
+        EntitySnapshot[] entities = [.. frame.Entities.Span, CombatRoutineServiceFixture.Member(2, 0) with
+            { PositionYalms = new(3, 0, 0), CurrentHp = 40, MaxHp = 100 }];
+        entities[0] = entities[0] with { CurrentHp = 44, MaxHp = 100 };
+        frame = frame with { Player = frame.Player with { CurrentHp = 44 }, Entities = entities };
+
+        Assert.Equal(expected != 0, scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), executor, null, true, false).Succeeded);
+        if (expected != 0)
+            Assert.Equal(expected, executor.Target.ObjectId);
+    }
+
+    [Theory]
+    [InlineData(40, false)]
+    [InlineData(70, true)]
+    public void PredictUsesTheEnabledCardsConfiguredThreshold(int threshold, bool expected)
+    {
+        const uint predict = 41636;
+        const uint blessing = 41639;
+        var config = Enabled(predict, blessing);
+        config.DutyActions.OccultCrescentConditions[blessing] = new() { [PhantomActionOption.HpAtMost] = threshold };
+        var scheduler = CreateScheduler(config, [predict]);
+        var frame = Frame(North);
+        frame = frame with { Player = frame.Player with { CurrentHp = 60 } };
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(0, false, true)]
+    [InlineData(8000, false, false)]
+    [InlineData(8000, true, true)]
+    public void CometDefaultsToInstantCastsAndAllowsOptingInToHardcasts(long castTime, bool allowHardcast, bool expected)
+    {
+        const uint comet = 41623;
+        var config = Enabled(comet);
+        if (allowHardcast)
+            config.DutyActions.OccultCrescentConditions[comet] = new() { [PhantomActionOption.OnlyInstant] = 0 };
+        var scheduler = CreateScheduler(config, [comet], castTimeMs: castTime);
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(Frame(North), State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public void ZeninageReservesConsumablesForBossesByDefault(bool boss, bool allowTrash, bool expected)
+    {
+        const uint zeninage = 41606;
+        var config = Enabled(zeninage);
+        if (allowTrash)
+            config.DutyActions.OccultCrescentConditions[zeninage] = new() { [PhantomActionOption.OnlyBoss] = 0 };
+        var scheduler = CreateScheduler(config, [zeninage]);
+        var frame = Frame(North);
+        var entities = frame.Entities.ToArray();
+        entities[1] = entities[1] with { IsBoss = boss };
+        frame = frame with { Entities = entities };
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(30, false)]
+    public void NecromancerCanUseEmpoweredSpellsWithoutDroppingItsHpFloor(uint hp, bool expected)
+    {
+        const uint freeze = 49098;
+        var config = Enabled(freeze);
+        var scheduler = CreateScheduler(config, [freeze]);
+        var frame = Frame(North);
+        frame = frame with
+        {
+            Player = frame.Player with { CurrentHp = hp },
+            Statuses = new[] { new StatusSnapshot(Player, 5326, Player, 4000, null) }
+        };
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
+    }
+
+    private static Configuration Enabled(params uint[] actions) => new()
+    {
+        DutyActions = new() { DisabledOccultCrescentActions = [.. OccultCrescentCatalog.Actions.Keys.Except(actions)] }
     };
 
-    private static CombatScheduler CreateScheduler(Configuration config, uint[] equipped, bool queueable = false)
+    private static CombatScheduler CreateScheduler(Configuration config, uint[] equipped, bool queueable = false,
+        long castTimeMs = 0, uint unavailable = 0, uint? knownAoe = null, uint? knownBuster = null,
+        ActionDamageType? damageType = null, DamageMarkerTracker? damageMarkers = null)
     {
         PhantomActionSlots slots = default;
         for (var index = 0; index < equipped.Length; index++)
@@ -140,11 +439,16 @@ public sealed class DutyActionSchedulingTests
             nameof(IMemApiAction.ReadPhantomActions) => slots,
             nameof(IMemApiAction.CheckActionChange) => (uint)args![0]!,
             nameof(IMemApiAction.CheckActionRange) => ActionRangeCheck.Ok,
-            nameof(IMemApiAction.IsReadyOnTarget) => true,
+            nameof(IMemApiAction.IsReadyOnTarget) => (uint)args![0]! != unavailable,
             nameof(IMemApiAction.CanQueueGcd) => queueable,
+            nameof(IMemApiAction.GetCastTimeMs) => castTimeMs,
             _ => DispatchProxyStub.Default(method.ReturnType)
         });
-        return new(config.CombatRoutine, null, diagnosticsEnabled: false, actions: actions, dutyActions: new(config, actions, null));
+        var data = DispatchProxyStub.Create<IMemApiData>((method, _) => method.Name == nameof(IMemApiData.GetActionDamageType)
+            ? damageType : DispatchProxyStub.Default(method.ReturnType));
+        return new(config.CombatRoutine, knownAoe is { } aoe ? () => new HashSet<uint> { aoe } : null,
+            diagnosticsEnabled: false, tankBusterActions: knownBuster is { } buster ? () => new HashSet<uint> { buster } : null,
+            damageMarkers: damageMarkers, actions: actions, dutyActions: new(config, actions, data));
     }
 
     private static ExecutionHostState State(long now = 1000, float gcdRemaining = 1200) =>
@@ -163,4 +467,20 @@ public sealed class DutyActionSchedulingTests
             CombatRoutineServiceFixture.Enemy(Enemy, 100) with { PositionYalms = new(8, 0, 3), InCombat = true }
         }
     };
+
+    private static CombatFrame DamageFrame(uint actionId, long remainingMs, ulong? target = null)
+    {
+        var frame = Frame(North);
+        var entities = frame.Entities.ToArray();
+        entities[1] = entities[1] with { IsCasting = true, CastActionId = actionId, CastRemainingMs = remainingMs, CastTargetObjectId = target };
+        return frame with { CurrentTarget = default, Entities = entities };
+    }
+
+    // 为宿主提供本帧原生伤害标记的观察值。
+    private sealed class DamageVfxSource : IMemApiDamageVfx
+    {
+        public Queue<DamageVfxObservation> Pending { get; } = new();
+        public void SetCaptureActive(bool active) { }
+        public bool TryRead(out DamageVfxObservation observation) => Pending.TryDequeue(out observation);
+    }
 }

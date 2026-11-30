@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using AEAssist4.Framework.MemApi;
 
 namespace AEAssist4.Framework.Automation;
 
@@ -11,18 +12,14 @@ internal static class OccultCrescentCatalog
     [
         new(0, [ // 辅助自由人
             new(41650, true, PhantomTrigger.SelfHeal, 65), // 魔急救
-            new(41651, false, PhantomTrigger.Treasure, MinimumIntervalMs: 120000), // 魔寻宝
-            new(46606, false, PhantomTrigger.Crystal, MinimumIntervalMs: 30000), // 探求心
-            new(49102, false, PhantomTrigger.ResetCooldowns), // 风之睿智
         ]),
         new(1, [ // 辅助骑士
-            new(41588, false, PhantomTrigger.SelfDefense, 4231), // 防护
+            new(41588, false, PhantomTrigger.SelfDefense, 4231, Mitigation: PhantomMitigation.Self), // 防护
             new(41589, true, PhantomTrigger.SelfRegen, 4232), // 祈祷
             new(41590, false, PhantomTrigger.Heal, 55), // 魔疗愈
-            new(41591, false, PhantomTrigger.EmergencyGuard, 4234), // 起誓
+            new(41591, false, PhantomTrigger.EmergencyGuard, 4234, Mitigation: PhantomMitigation.Ally), // 起誓
         ]),
         new(2, [ // 辅助狂战士
-            new(41592, false, PhantomTrigger.MeleeBuff, 4235), // 狂怒
             new(41594, true, PhantomTrigger.Attack), // 一击
         ]),
         new(3, [ // 辅助武僧
@@ -33,13 +30,11 @@ internal static class OccultCrescentCatalog
         ]),
         new(4, [ // 辅助猎人
             new(41599, false, PhantomTrigger.CombatBuff, 4240), // 狙击
-            new(41600, false, PhantomTrigger.GapCloser, 15), // 魔猎步
-            new(41601, true, PhantomTrigger.GroundDamage, 30, MinimumIntervalMs: 12000), // 魔猎鹰
-            new(41602, false, PhantomTrigger.PartyDefense, 4243), // 魔独角兽
+            new(41602, false, PhantomTrigger.PartyDefense, 4243, Mitigation: PhantomMitigation.Party, MitigationRadius: 15), // 魔独角兽
         ]),
         new(5, [ // 辅助武士
             new(41603, true, PhantomTrigger.EnemyControl, 2), // 刀背打
-            new(41604, false, PhantomTrigger.SelfDefense, 4245), // 空手接白刃
+            new(41604, false, PhantomTrigger.SelfDefense, 4245, Mitigation: PhantomMitigation.Self, DamageType: ActionDamageType.Physical), // 空手接白刃
             new(41605, true, PhantomTrigger.Attack), // 居合斩
             new(41606, true, PhantomTrigger.Attack), // 扔钱
         ]),
@@ -56,16 +51,14 @@ internal static class OccultCrescentCatalog
             new(41620, true, PhantomTrigger.Float, 4258), // 浮空
             new(41613, true, PhantomTrigger.PartyHeal, 15), // 日光浴
             new(41614, true, PhantomTrigger.PartyHeal, 15), // 晚风凉
-            new(41615, true, PhantomTrigger.PartyDefense, 4253), // 恩惠雨
+            new(41615, true, PhantomTrigger.PartyDefense, 4253, Mitigation: PhantomMitigation.Party, MitigationRadius: 15), // 恩惠雨
             new(41616, true, PhantomTrigger.PartyDefense, 4254), // 空蜃景
             new(41617, true, PhantomTrigger.Travel, 4255), // 水蜃景
             new(41618, true, PhantomTrigger.CombatBuff, 4256), // 以太浴
         ]),
         new(8, [ // 辅助时魔法师
-            new(41621, true, PhantomTrigger.EnemyDebuff, 9, MinimumIntervalMs: 18000), // 魔强减速
             new(41623, true, PhantomTrigger.Attack), // 魔彗星
             new(41624, false, PhantomTrigger.EnemyDebuff, 4259), // 魔封魔
-            new(41622, true, PhantomTrigger.Dispel, MinimumIntervalMs: 2500), // 魔驱魔
             new(41625, true, PhantomTrigger.CombatBuff, 4260), // 魔神速
         ]),
         new(9, [ // 辅助炮击士
@@ -86,7 +79,7 @@ internal static class OccultCrescentCatalog
             new(41641, false, PhantomTrigger.Cleanse, 4271), // 痊愈宣告
             new(41642, false, PhantomTrigger.EnemyDebuff, 4273), // 死亡宣告
             new(41643, false, PhantomTrigger.DelayedHeal, 4274), // 治愈宣告
-            new(41644, false, PhantomTrigger.EmergencyGuard, 4275), // 不死宣告
+            new(41644, false, PhantomTrigger.EmergencyGuard, 4275, Mitigation: PhantomMitigation.Ally), // 不死宣告
             new(41637, false, PhantomTrigger.PointBlankDamage, 20), // 神圣审判
             new(41638, false, PhantomTrigger.PointBlankDamage, 20), // 天崩地裂
             new(41639, false, PhantomTrigger.PartyHeal, 20), // 天之恩典
@@ -96,25 +89,24 @@ internal static class OccultCrescentCatalog
             new(41646, false, PhantomTrigger.Travel, 4276, MinimumIntervalMs: 10000), // 魔冲刺
             new(41645, false, PhantomTrigger.Attack), // 偷盗
             new(41647, false, PhantomTrigger.PreEngage, 4277), // 警戒
-            new(41648, false, PhantomTrigger.Traps, MinimumIntervalMs: 8000), // 陷阱感知
             new(41649, false, PhantomTrigger.EnemyDebuff, 4279), // 偷盗武器
         ]),
         new(13, [ // 辅助魔法剑士
             new(46591, true, PhantomTrigger.Attack), // 魔法剑·石化
-            new(46590, false, PhantomTrigger.ThreatenedAlly, 4788), // 魔法屏障
+            new(46590, false, PhantomTrigger.ThreatenedAlly, 4788, Mitigation: PhantomMitigation.Ally), // 魔法屏障
             new(46592, true, PhantomTrigger.Attack), // 魔法剑·神圣
             new(46593, true, PhantomTrigger.EnemyDebuff, 4791), // 魔法剑·核爆
         ]),
         new(14, [ // 辅助剑斗士
             new(46594, true, PhantomTrigger.Attack), // 必杀
-            new(46595, false, PhantomTrigger.SelfDefense, 4792), // 防御
+            new(46595, false, PhantomTrigger.SelfDefense, 4792, Mitigation: PhantomMitigation.Self), // 防御
             new(46596, true, PhantomTrigger.Attack), // 后列斩
             new(46597, true, PhantomTrigger.PointBlankDamage, 8), // 全斩
         ]),
         new(15, [ // 辅助舞者
             new(46598, false, PhantomTrigger.Dance), // 跳舞
             new(46603, false, PhantomTrigger.SelfMaintenance, 4798), // 快步
-            new(46604, false, PhantomTrigger.SelfDefense, 4800), // 停顿舞姿
+            new(46604, false, PhantomTrigger.SelfDefense, 4800, Mitigation: PhantomMitigation.Ally), // 停顿舞姿
             new(46605, false, PhantomTrigger.EnemyDebuff, 4802), // 魅惑
             new(46599, true, PhantomTrigger.Attack), // 剑舞
             new(46600, true, PhantomTrigger.Attack), // 魅惑探戈
@@ -124,57 +116,55 @@ internal static class OccultCrescentCatalog
         new(16, [ // 辅助忍者
             new(49062, false, PhantomTrigger.Attack), // 风魔手里剑
             new(49063, false, PhantomTrigger.SelfMaintenance, 5327), // 烟雾弹
-            new(49064, false, PhantomTrigger.Attack), // 雷遁之术
-            new(49065, false, PhantomTrigger.Attack), // 火遁之术
-            new(49066, false, PhantomTrigger.CombatBuff), // 分身
+            new(49064, false, PhantomTrigger.Attack, Weakness: PhantomWeakness.Lightning, WeaknessPotency: 195), // 雷遁之术
+            new(49065, false, PhantomTrigger.Attack, Weakness: PhantomWeakness.Fire, WeaknessPotency: 195), // 火遁之术
+            new(49066, false, PhantomTrigger.CombatBuff, 4873, Mitigation: PhantomMitigation.Self, DamageType: ActionDamageType.Physical), // 分身
         ]),
         new(17, [ // 辅助白魔法师
             new(49067, true, PhantomTrigger.Heal, 65), // 魔救疗
             new(49068, true, PhantomTrigger.AreaHealTarget, 15), // 魔愈疗
-            new(49069, false, PhantomTrigger.ThreatenedAlly, 5316), // 魔闪躲
+            new(49069, false, PhantomTrigger.ThreatenedAlly, 5316, Mitigation: PhantomMitigation.Ally, DamageType: ActionDamageType.Magical), // 魔闪躲
             new(49070, true, PhantomTrigger.Raise), // 魔复活
             new(49071, true, PhantomTrigger.Attack), // 魔神圣
         ]),
         new(18, [ // 辅助黑魔法师
-            new(49072, true, PhantomTrigger.Attack), // 魔爆炎
-            new(49073, true, PhantomTrigger.Attack), // 魔冰封
-            new(49074, true, PhantomTrigger.Attack), // 魔暴雷
-            new(49075, true, PhantomTrigger.EnemyDebuff, 5317, MinimumIntervalMs: 15000), // 魔蛙变
+            new(49072, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Fire, WeaknessPotency: 520), // 魔爆炎
+            new(49073, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Ice, WeaknessPotency: 520), // 魔冰封
+            new(49074, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Lightning, WeaknessPotency: 520), // 魔暴雷
             new(49076, true, PhantomTrigger.Attack), // 魔核爆
         ]),
         new(19, [ // 辅助龙骑士
-            new(49077, true, PhantomTrigger.Attack), // 魔跳跃
-            new(49078, false, PhantomTrigger.GroundGapCloser, 10), // 前踏步
+            new(49077, true, PhantomTrigger.Attack, Mitigation: PhantomMitigation.Counterattack), // 魔跳跃
             new(49079, false, PhantomTrigger.Attack), // 龙剑
         ]),
         new(20, [ // 辅助召唤师
-            new(49080, true, PhantomTrigger.Attack), // 地狱之火炎
-            new(49081, true, PhantomTrigger.Attack), // 制裁之雷
-            new(49082, true, PhantomTrigger.PartyDefense, 5320), // 大地之壁
-            new(49083, true, PhantomTrigger.Attack), // 雷暴
+            new(49080, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Fire, WeaknessPotency: 780), // 地狱之火炎
+            new(49081, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Lightning, WeaknessPotency: 780), // 制裁之雷
+            new(49082, true, PhantomTrigger.PartyDefense, 5320, Mitigation: PhantomMitigation.Party, MitigationRadius: 20), // 大地之壁
+            new(49083, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Wind, WeaknessPotency: 780), // 雷暴
             new(49084, true, PhantomTrigger.Attack), // 百万核爆
         ]),
         new(21, [ // 辅助青魔法师
-            new(49085, true, PhantomTrigger.Attack), // 魔疾风
+            new(49085, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Wind, WeaknessPotency: 195), // 魔疾风
             new(49086, true, PhantomTrigger.Missile), // 魔导弹
             new(49087, true, PhantomTrigger.Attack), // 魔水流吐息
-            new(49088, true, PhantomTrigger.PartyDefense, 5321), // 魔强力守护
+            new(49088, true, PhantomTrigger.PartyDefense, 5321, Mitigation: PhantomMitigation.Party, MitigationRadius: 20), // 魔强力守护
             new(49090, true, PhantomTrigger.WhiteWind, 15), // 魔白风
-            new(49089, true, PhantomTrigger.Attack), // 魔烈风
-            new(49091, true, PhantomTrigger.Attack), // 魔暴风
+            new(49089, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Wind, WeaknessPotency: 260), // 魔烈风
+            new(49091, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Wind, WeaknessPotency: 325), // 魔暴风
         ]),
         new(22, [ // 辅助赤魔法师
-            new(49092, true, PhantomTrigger.Attack), // 魔烈炎
+            new(49092, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Fire, WeaknessPotency: 390), // 魔烈炎
             new(49093, true, PhantomTrigger.Heal, 65), // 魔救疗
             new(49094, false, PhantomTrigger.ExposeWeakness), // 魔侦测
-            new(49095, true, PhantomTrigger.Attack), // 魔冰冻
-            new(49096, true, PhantomTrigger.Attack), // 魔震雷
+            new(49095, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Ice, WeaknessPotency: 390), // 魔冰冻
+            new(49096, true, PhantomTrigger.Attack, Weakness: PhantomWeakness.Lightning, WeaknessPotency: 390), // 魔震雷
         ]),
         new(23, [ // 辅助亡灵法师
             new(49097, false, PhantomTrigger.Vampire, 5326), // 吸血触
-            new(49098, true, PhantomTrigger.HpCostAttack), // 深度冻结
-            new(49099, true, PhantomTrigger.HpCostAttack), // 地狱之风
-            new(49100, true, PhantomTrigger.HpCostAttack), // 混沌疾雷
+            new(49098, true, PhantomTrigger.HpCostAttack, Weakness: PhantomWeakness.Ice, WeaknessPotency: 390), // 深度冻结
+            new(49099, true, PhantomTrigger.HpCostAttack, Weakness: PhantomWeakness.Wind, WeaknessPotency: 390), // 地狱之风
+            new(49100, true, PhantomTrigger.HpCostAttack, Weakness: PhantomWeakness.Lightning, WeaknessPotency: 390), // 混沌疾雷
             new(49101, true, PhantomTrigger.HpCostAttack), // 惩戒之光
         ]),
     ];

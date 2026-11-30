@@ -520,8 +520,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 判据只有一处：`MemApiAura.IsPlayerOccupied`；回归网 `PlayerOccupancyGateTests`。
         var occupied = _auras.IsPlayerOccupied();
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
-        _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _configuration.CombatRoutine.AutoMitigation
-            && _onlineData?.HasDamageVfx == true);
+        _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
+            && (_configuration.CombatRoutine.AutoMitigation || _dutyActions.IsMitigationEnabled(frame)));
         _noCastingStatusId = executionEnabled && !IsStopped ? FindNoCastingStatus(frame, _onlineData?.NoCastingStatus) : null;
         var actionsSuppressed = _noCastingStatusId.HasValue;
         var effectivePaused = IsPaused || actionsSuppressed;

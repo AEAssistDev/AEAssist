@@ -562,13 +562,7 @@ public sealed class CombatScheduler
         if (_dutyActions is { } duty && !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
             && duty.Select(packageFrame, LastWindow.CanSubmitGcd,
                 ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState), hostState.GcdRemainingMs, _hasSubmittedAction) is { } dutyAction)
-        {
-            if (dutyAction.WaitForGcd)
-                return new(null, DecisionSource.DutyAction, null, true);
-            return new(dutyAction.Intent, DecisionSource.DutyAction, null, false,
-                FrozenAction: new(ContractErrorCode.None, dutyAction.ActionId, dutyAction.Target)
-                { ExpectedCastTimeMs = dutyAction.CastTimeMs });
-        }
+            return DutyDecision(dutyAction);
 
         // Plan：激活中的序列步骤在战斗相关时推进；已激活的 plan 即使战斗相关性消失也继续推进——
         // opener 在倒计时期间被激活，倒计时结束后 combatRelevant 变 false，但 plan 需要完成自己的序列。
@@ -661,28 +655,52 @@ public sealed class CombatScheduler
 
     private FrameDecision SelectMitigation(in CombatFrame frame, in ExecutionHostState hostState, IRotationCallbackHost? rotation)
     {
-        if (!frame.AutoMitigationEnabled || _mitigation is null || rotation is null)
+        if (_mitigation is null)
             return default;
 
-        var allowAoe = rotation.SupportsMitigation && LastWindow.CanSubmitOgcd && !LastWindow.ClosedForCycle;
-        var allowTankBuster = rotation.SupportsTankBusterMitigation && ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
-        if (!allowAoe && !allowTankBuster)
+        var ogcdOpen = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
+        var allowDuty = !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
+            && (LastWindow.CanSubmitGcd || ogcdOpen) && _dutyActions?.IsMitigationEnabled(frame) == true;
+        var allowRotation = frame.AutoMitigationEnabled && frame.Encounter.DutyState == DutyState.InProgress;
+        var allowAoe = allowRotation && rotation?.SupportsMitigation == true && LastWindow.CanSubmitOgcd && !LastWindow.ClosedForCycle;
+        var allowTankBuster = allowRotation && rotation?.SupportsTankBusterMitigation == true && frame.Player.Role == JobRole.Tank && ogcdOpen;
+        if (!allowAoe && !allowTankBuster && !allowDuty)
             return default;
 
-        var (tankBuster, aoe, allyTankBuster) = _mitigation.Find(frame, allowAoe, allowTankBuster, rotation.IncludePartyTankBusterTargets);
-        var decision = aoe is { } party && (tankBuster is not { } personal || party.ImpactAtMs < personal.ImpactAtMs)
-            ? ResolveMitigation(frame, rotation, aoe, DecisionSource.Mitigation)
-                ?? ResolveMitigation(frame, rotation, tankBuster, DecisionSource.TankBusterMitigation)
-            : ResolveMitigation(frame, rotation, tankBuster, DecisionSource.TankBusterMitigation)
-                ?? ResolveMitigation(frame, rotation, aoe, DecisionSource.Mitigation);
-        return decision ?? ResolveMitigation(frame, rotation, allyTankBuster, DecisionSource.TankBusterMitigation) ?? default;
+        var (tankBuster, aoe, allyTankBuster) = _mitigation.Find(frame, allowAoe || allowDuty, allowTankBuster || allowDuty,
+            allowDuty || rotation?.IncludePartyTankBusterTargets == true,
+            allowDuty ? IncomingDamageMitigation.PhantomLeadMs : IncomingDamageMitigation.LeadMs);
+        var aoeFirst = aoe is { } party && (tankBuster is not { } personal || party.ImpactAtMs < personal.ImpactAtMs);
+        return ResolveIncomingDamage(frame, hostState, rotation, aoeFirst ? aoe : tankBuster, allowAoe, allowTankBuster, allowDuty)
+            ?? ResolveIncomingDamage(frame, hostState, rotation, aoeFirst ? tankBuster : aoe, allowAoe, allowTankBuster, allowDuty)
+            ?? ResolveIncomingDamage(frame, hostState, rotation, allyTankBuster, allowAoe, allowTankBuster, allowDuty) ?? default;
     }
 
-    private FrameDecision? ResolveMitigation(in CombatFrame frame, IRotationCallbackHost rotation,
-        MitigationRequest? candidate, DecisionSource source)
+    private FrameDecision? ResolveIncomingDamage(in CombatFrame frame, in ExecutionHostState state, IRotationCallbackHost? rotation,
+        MitigationRequest? candidate, bool allowAoe, bool allowTankBuster, bool allowDuty)
     {
         if (candidate is not { } request)
             return null;
+        var tankBuster = request.TargetObjectId != 0;
+        var allowRotation = tankBuster
+            ? allowTankBuster && (request.TargetObjectId == frame.Player.ObjectId || rotation?.IncludePartyTankBusterTargets == true)
+            : allowAoe;
+        if (allowRotation && rotation is not null && request.ImpactAtMs - frame.Header.SampledAtMs <= IncomingDamageMitigation.LeadMs
+            && ResolveMitigation(frame, rotation, request, tankBuster ? DecisionSource.TankBusterMitigation : DecisionSource.Mitigation) is { } decision)
+            return decision;
+        if (allowDuty && _dutyActions?.Select(frame, LastWindow.CanSubmitGcd,
+                ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, state), state.GcdRemainingMs, _hasSubmittedAction, request) is { } action)
+            return DutyDecision(action, request);
+        return null;
+    }
+
+    private static FrameDecision DutyDecision(DutyActionChoice action, MitigationRequest? damage = null) =>
+        new(action.Intent, DecisionSource.DutyAction, null, false, damage,
+            new(ContractErrorCode.None, action.ActionId, action.Target) { ExpectedCastTimeMs = action.CastTimeMs });
+
+    private FrameDecision? ResolveMitigation(in CombatFrame frame, IRotationCallbackHost rotation,
+        MitigationRequest request, DecisionSource source)
+    {
         var tankBuster = source == DecisionSource.TankBusterMitigation;
         var selection = tankBuster
             ? rotation.ResolveTankBusterMitigation(_callbackFrame, request, _epoch)
@@ -723,7 +741,7 @@ public sealed class CombatScheduler
             _priority.Queue.RecordSelected(priority, hostState.NowMs);
         LastResult = Submit(intent, packageFrame, hostState, host, rotation, decision);
         if (decision.Mitigation is { } mitigation)
-            _mitigation?.Record(mitigation, decision.Source == DecisionSource.TankBusterMitigation, LastResult.AttemptId, hostState.NowMs);
+            _mitigation?.Record(mitigation, LastResult.AttemptId, hostState.NowMs);
         if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
             _frameworkActionDecision?.NoteFailure(intent.ActionKey, hostState.NowMs);
         if (decision.Source == DecisionSource.DutyAction && !LastResult.Succeeded && decision.FrozenAction is { } dutyAction)

@@ -6,6 +6,9 @@ public interface IMemApiData
     /// <summary>获取技能名称 (来自 Lumina 数据表)</summary>
     string? GetActionName(uint actionId);
 
+    /// <summary>查询动作明确标注的物理或魔法类型。其它类型与未知值返回 null。</summary>
+    ActionDamageType? GetActionDamageType(uint actionId) => null;
+
     /// <summary>获取状态类别（1 为强化、2 为弱化），读不到时返回 null。</summary>
     byte? GetStatusCategory(uint statusId) => null;
 
@@ -30,4 +33,11 @@ public interface IMemApiData
     /// <summary>列出全部爆发药，按物品品级降序（新的在前）。供宿主设置界面按属性展示可选药水。
     /// 判定依据是物品表自己的字段（FilterGroup / ItemAction / ItemFood），不是硬编码 id 清单。</summary>
     IReadOnlyList<PotionItemInfo> GetPotionItems();
+}
+
+// 用于判断仅能抵御某种伤害的技能能否生效。
+public enum ActionDamageType : byte
+{
+    Physical,
+    Magical
 }

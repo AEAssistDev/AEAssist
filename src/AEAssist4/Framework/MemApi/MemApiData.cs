@@ -33,6 +33,19 @@ internal sealed class MemApiData : IMemApiData
         return row.Name.ToString();
     }
 
+    public ActionDamageType? GetActionDamageType(uint actionId)
+    {
+        if (!_dataManager.GetExcelSheet<global::Lumina.Excel.Sheets.Action>().TryGetRow(actionId, out var row))
+            return null;
+        // AttackType 表中斩、突、打、射为物理，魔法单列。吐息、音波及无分类动作不推断。
+        return row.AttackType.RowId switch
+        {
+            >= 1 and <= 4 => ActionDamageType.Physical,
+            5 => ActionDamageType.Magical,
+            _ => null
+        };
+    }
+
     public string? GetStatusName(uint statusId) =>
         _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.Name.ToString() : null;
 

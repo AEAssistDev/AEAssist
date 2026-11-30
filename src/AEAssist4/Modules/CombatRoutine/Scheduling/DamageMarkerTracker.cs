@@ -17,7 +17,7 @@ internal sealed class DamageMarkerTracker(IMemApiDamageVfx source, Func<string, 
 
     public void Observe(in CombatFrame frame, bool active)
     {
-        if (!active || frame.Encounter is not { InCombat: true, DutyState: DutyState.InProgress, IsPvp: false }
+        if (!active || !IncomingDamageMitigation.CanObserve(frame)
             || frame.Player is not { ObjectId: > 0, IsDead: false })
         {
             Reset();
@@ -59,7 +59,7 @@ internal sealed class DamageMarkerTracker(IMemApiDamageVfx source, Func<string, 
             };
             if (kind == DamageMarkerKind.TankBuster)
             {
-                if (frame.Player.Role == JobRole.Tank && IsPartyRecipient(frame, target))
+                if (IsPartyRecipient(frame, target))
                     ObserveTankBuster(request with { TargetObjectId = target });
             }
             else if (IsPartyRecipient(frame, target) || IsHostileRecipient(frame, target))
