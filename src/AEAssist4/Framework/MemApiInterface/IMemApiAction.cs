@@ -38,6 +38,8 @@ public interface IMemApiAction
 
     /// <summary>以指定对象检查就绪，用于目标状态参与原生判定的动作。</summary>
     bool IsReadyOnTarget(uint spellId, ulong targetObjectId) => IsReady(spellId);
+    /// <summary>读取新月岛当前已解锁的辅助技能槽，来源不可用时返回全空。</summary>
+    PhantomActionSlots ReadPhantomActions() => default;
     /// <summary>目标型 GCD 能否在复唱结束前进入游戏队列；读不到时为 false。</summary>
     bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000) => false;
     /// <summary>等级是否满足技能要求</summary>

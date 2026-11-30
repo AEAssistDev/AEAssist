@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Log;
 using AEAssist4.Actions;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
@@ -49,6 +50,8 @@ public sealed class CombatScheduler
     private readonly IncomingDamageMitigation? _mitigation;
     private readonly CombatRoutineSettings? _settings;
     private readonly FrameworkActionDecision? _frameworkActionDecision;
+    private readonly DutyActionAutomation? _dutyActions;
+    private readonly Func<uint, bool> _hasSubmittedAction;
     private long _epoch = 1;
     private long _executingFrame = long.MinValue;
     // 最后一次已知的帧时间；`LastFrame` 是完整包侧视图，这里只留时间戳，供帧外的
@@ -89,18 +92,20 @@ public sealed class CombatScheduler
         _resolvers = new(_plan, _diagnostics);
         _onAttemptTransition = OnAttemptTransition;
         _attempts = new(AttemptCapacity, ExecutionHistoryCapacity, _diagnostics.Record);
+        _hasSubmittedAction = _attempts.HasSubmittedAction;
     }
 
     internal CombatScheduler(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?>? aoeActions,
         bool diagnosticsEnabled = true, FrameworkActionDecision? frameworkActionDecision = null,
         Func<IReadOnlySet<uint>?>? tankBusterActions = null, DamageMarkerTracker? damageMarkers = null,
-        IMemApiAction? actions = null)
+        IMemApiAction? actions = null, DutyActionAutomation? dutyActions = null)
         : this(diagnosticsEnabled, actions)
     {
         _settings = settings;
         if (aoeActions is not null || tankBusterActions is not null || damageMarkers is not null)
             _mitigation = new(aoeActions, tankBusterActions, damageMarkers);
         _frameworkActionDecision = frameworkActionDecision;
+        _dutyActions = dutyActions;
     }
 
     public long Epoch => _epoch;
@@ -161,6 +166,7 @@ public sealed class CombatScheduler
         _plan.Reset();
         _mitigation?.Reset();
         _frameworkActionDecision?.Reset();
+        _dutyActions?.Reset();
         _observedTerritory = null;
         _observedRuntimeSession = null;
         _observedJob = null;
@@ -431,6 +437,7 @@ public sealed class CombatScheduler
     //        → 宿主 Utility（冲刺）
     //        → 自动死刑和AoE减伤（GCD 转动时使用常规能力技插槽）
     //        → 框架共通技能（例如内丹）
+    //        → 副本技能自动化
     //        → 激活中的 Plan（序列步骤）
     //        → High 请求（比常规 resolver 更优先的插队动作）
     //        → Resolver 链（Always → Gcd → Ogcd 队列，声明序即优先级）
@@ -500,6 +507,7 @@ public sealed class CombatScheduler
         Mitigation,
         TankBusterMitigation,
         FrameworkAction,
+        DutyAction,
         Plan,
         HighRequest,
         Resolver
@@ -549,6 +557,17 @@ public sealed class CombatScheduler
                     FrozenAction: new(ContractErrorCode.None, action.ActionId, target) { ExpectedCastTimeMs = action.CastTimeMs });
             if (holdFrame)
                 return new(null, DecisionSource.FrameworkAction, null, true);
+        }
+
+        if (_dutyActions is { } duty && !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
+            && duty.Select(packageFrame, LastWindow.CanSubmitGcd,
+                ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState), hostState.GcdRemainingMs, _hasSubmittedAction) is { } dutyAction)
+        {
+            if (dutyAction.WaitForGcd)
+                return new(null, DecisionSource.DutyAction, null, true);
+            return new(dutyAction.Intent, DecisionSource.DutyAction, null, false,
+                FrozenAction: new(ContractErrorCode.None, dutyAction.ActionId, dutyAction.Target)
+                { ExpectedCastTimeMs = dutyAction.CastTimeMs });
         }
 
         // Plan：激活中的序列步骤在战斗相关时推进；已激活的 plan 即使战斗相关性消失也继续推进——
@@ -707,6 +726,8 @@ public sealed class CombatScheduler
             _mitigation?.Record(mitigation, decision.Source == DecisionSource.TankBusterMitigation, LastResult.AttemptId, hostState.NowMs);
         if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
             _frameworkActionDecision?.NoteFailure(intent.ActionKey, hostState.NowMs);
+        if (decision.Source == DecisionSource.DutyAction && !LastResult.Succeeded && decision.FrozenAction is { } dutyAction)
+            _dutyActions?.NoteFailure(dutyAction.ActualId, hostState.NowMs);
         if (decision.PrioritySource is { } source)
         {
             if (LastResult.Succeeded)
@@ -758,7 +779,7 @@ public sealed class CombatScheduler
         var allowed = decision.Source switch
         {
             DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state),
-            DecisionSource.FrameworkAction or DecisionSource.TankBusterMitigation => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
+            DecisionSource.FrameworkAction or DecisionSource.DutyAction or DecisionSource.TankBusterMitigation => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
             _ => ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan)
         };
         if (!allowed)
@@ -868,6 +889,8 @@ public sealed class CombatScheduler
             _mitigation?.Reject(attempt.Id, _settleAtMs);
             if (FrameworkActionDecision.OwnsKey(attempt.ActionKey))
                 _frameworkActionDecision?.NoteFailure(attempt.ActionKey, _settleAtMs);
+            if (DutyActionAutomation.OwnsKey(attempt.ActionKey))
+                _dutyActions?.NoteFailure(attempt.ActualId, _settleAtMs);
             CoreLogger.Warning($"Combat action attempt {state}: action={attempt.ActualId} key={attempt.ActionKey.Value} source={attempt.Source} evidence={evidence}{DescribeAttemptRecast(attempt)}");
         }
         _attempts.RecordTerminal(attempt, requestId, _settleAtMs, state);
@@ -908,6 +931,7 @@ public sealed class CombatScheduler
             _plan.ClearOpenerDedup();
             _mitigation?.Reset();
             _frameworkActionDecision?.Reset();
+            _dutyActions?.Reset();
             // 换 scope 也把开怪窗口作废：上一张图的倒计时不是这一张图的"马上开打"。
             _pullWindowUntilMs = 0;
             _lastCountdownMs = null;

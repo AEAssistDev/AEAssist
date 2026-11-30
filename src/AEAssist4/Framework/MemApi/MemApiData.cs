@@ -36,6 +36,9 @@ internal sealed class MemApiData : IMemApiData
     public string? GetStatusName(uint statusId) =>
         _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.Name.ToString() : null;
 
+    public byte? GetStatusCategory(uint statusId) =>
+        _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.StatusCategory : null;
+
     public bool? GetStatusCanDispel(uint statusId) =>
         _dataManager.GetExcelSheet<Status>().TryGetRow(statusId, out var row) ? row.CanDispel : null;
 

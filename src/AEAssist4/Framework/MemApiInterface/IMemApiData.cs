@@ -6,6 +6,9 @@ public interface IMemApiData
     /// <summary>获取技能名称 (来自 Lumina 数据表)</summary>
     string? GetActionName(uint actionId);
 
+    /// <summary>获取状态类别（1 为强化、2 为弱化），读不到时返回 null。</summary>
+    byte? GetStatusCategory(uint statusId) => null;
+
     /// <summary>获取游戏状态名称，来源未提供时返回 null。</summary>
     string? GetStatusName(uint statusId) => null;
 

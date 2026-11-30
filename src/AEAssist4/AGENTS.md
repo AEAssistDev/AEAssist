@@ -19,6 +19,7 @@ Core 不实现 `IDalamudPlugin`。宿主与 Core 之间的契约面只有 `IDala
 - `Modules/` — 业务模块，目录不参与命名空间：`CombatRoutine/`（ACR 宿主编排，见 `Modules/CombatRoutine/AGENTS.md`）、`Home/`（`HomeModule` + `AuthState`：`Unverified` 画输入框、`Verified` 画通过提示；判据是 `HomeModule.cs` 里的字面量 `"123456"`，对上才写 `Configuration.AuthKey` 并 `Save`）。
   - `TargetSelector/` — 独立的目标选择页、框架目标切换服务、通用排序、副本规则接口与温达斯亚历山大的绝对防御规则，见 [目标选择器](../../docs/target-selector.md)。
   - `OnlineData/` — 在线数据中心页面，展示同步状态、数据来源与可搜索的AoE 技能名单。
+  - `Automation/` — 自动设置页，按辅助职业配置新月岛的副本技能。
 - `Resources/` — 构建资源（技能图、图标框等），由 csproj `Content` 拷到输出目录。
 
 ## 组合与注册

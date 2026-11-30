@@ -114,6 +114,23 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return manager != null && manager->GetActionStatus(ActionType.Action, spellId, targetObjectId) == 0;
     }
 
+    public unsafe PhantomActionSlots ReadPhantomActions()
+    {
+        if (DutyActionManager.Addresses.GetInstanceIfReady.Value == 0)
+            return default;
+
+        // 游戏当前启用副本动作后才读取槽位；动作的冷却、资源和解锁条件仍交给原生就绪检查。
+        var manager = DutyActionManager.GetInstanceIfReady();
+        if (manager == null || !manager->ActionActive[0])
+            return default;
+        var ids = manager->ActionId;
+        var length = Math.Min(PhantomActionSlots.Count, Math.Min(manager->NumValidSlots, ids.Length));
+        PhantomActionSlots slots = default;
+        for (var index = 0; index < length; index++)
+            slots[index] = ids[index];
+        return slots;
+    }
+
     // 留一点余量给游戏的约半秒排队窗；技能自己的复唱也必须能随本次 GCD 一起转好。
     private const float GcdQueueLeadMs = 450;
 

@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.Log;
@@ -33,6 +34,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private readonly DamageMarkerTracker? _damageMarkers;
     private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
+    private readonly DutyActionAutomation _dutyActions;
     private HotbarPressSequence _hotbarPresses;
     private readonly IMemApiAction _actions;
     private readonly IMemApiManualActions? _manualActions;
@@ -133,7 +135,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         OnlineDataCenter? onlineData = null,
         EnemyAoeRecorder? aoeRecorder = null,
         IMemApiDamageVfx? damageVfx = null,
-        IMemApiManualActions? manualActions = null)
+        IMemApiManualActions? manualActions = null,
+        IMemApiData? data = null)
     {
         _actions = actions;
         _manualActions = manualActions;
@@ -142,12 +145,13 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _source = source;
+        _dutyActions = new(configuration, actions, data);
         if (onlineData is not null && damageVfx is not null)
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, actions),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
-            actions: actions);
+            actions: actions, dutyActions: _dutyActions);
         _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
         _aoeRecorder = aoeRecorder;
         _onlineData = onlineData;
@@ -869,7 +873,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     FrozenSubmission IActionExecutionHost.Freeze(ActionIntent intent, CombatFrame frame)
     {
-        if (FrameworkActionDecision.OwnsKey(intent.ActionKey))
+        if (FrameworkActionDecision.OwnsKey(intent.ActionKey) || DutyActionAutomation.OwnsKey(intent.ActionKey))
             return new(ContractErrorCode.CapabilityDenied, 0, null);
 
         var query = FrameQuery.Action(frame, intent.ActionKey);
@@ -946,6 +950,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
     {
+        if (DutyActionAutomation.OwnsKey(intent.ActionKey))
+            return _dutyActions.Validate(_execution.LastFrame, intent.ActionKey, actual, target, _source);
         if (_rotation is null && !FrameworkActionDecision.OwnsKey(intent.ActionKey))
             return ContractErrorCode.StaleSession;
         // 窗口不在此处校验：已由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 中判决完毕。

@@ -16,6 +16,8 @@ public class Configuration : IPluginConfiguration
 
     public TargetSelectorSettings TargetSelector { get; set; } = new();
 
+    public DutyActionSettings DutyActions { get; set; } = new();
+
     // 在线数据中心的本地AoE采集开关。
     public bool RecordEnemyAoes { get; set; }
 
