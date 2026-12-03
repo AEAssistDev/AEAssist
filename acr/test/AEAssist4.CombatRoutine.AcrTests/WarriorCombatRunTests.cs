@@ -267,6 +267,34 @@ public sealed class WarriorCombatRunTests
     }
 
     [Theory]
+    [InlineData(13f, true, false, new uint[] { 46, 46 })]
+    [InlineData(2.5f, true, true, new uint[] { 31, 31 })]
+    [InlineData(2.5f, true, false, new uint[] { 46, 46 })]
+    [InlineData(2.5f, false, false, new uint[0])]
+    public void AnUnflaggedCurrentTargetRequiresNativeApprovalForEachAttack(
+        float distance, bool acceptsTomahawk, bool acceptsHeavySwing, uint[] expected)
+    {
+        var world = World();
+        var core = Entity(Enemy, CombatEntityCategory.Friendly, new Vector3(distance, 0, 0), 1_536_528);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            core with { Snapshot = core.Snapshot with { DataId = 19948, IsDummy = false } },
+        ]);
+        world.DeclareActionUsableOnTarget(Enemy, WarriorActions.Tomahawk.CanonicalId, acceptsTomahawk);
+        world.DeclareActionUsableOnTarget(Enemy, WarriorActions.HeavySwing.CanonicalId, acceptsHeavySwing);
+        world.DeclareActionUsableOnTarget(Enemy, WarriorActions.Maim.CanonicalId, false);
+
+        var gcds = Run(world, 4000).Where(a => a.ActionKind == ActionKind.Gcd).ToArray();
+
+        Assert.Equal(expected, gcds.Select(a => a.ActualId));
+        Assert.All(gcds, a =>
+        {
+            Assert.Equal(Enemy, a.TargetObjectId);
+            Assert.Equal(ActionAttemptState.Confirmed, a.State);
+        });
+    }
+
+    [Theory]
     [InlineData(false, false, false, new uint[] { 46, 46 })]
     [InlineData(true, false, false, new uint[] { 31, 31 })]
     [InlineData(true, true, false, new uint[] { 31, 37 })]

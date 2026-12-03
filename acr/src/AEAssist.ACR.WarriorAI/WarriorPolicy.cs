@@ -187,25 +187,25 @@ internal static class WarriorPolicy
     private static ActionCatalogEntry? PickSpender(ICombatFrame frame, byte level, EntitySnapshot? target,
         bool withinMeleeRange, int hits)
     {
-        var singleReady = Ready(frame, SingleSpender);
-        var singleInRange = withinMeleeRange || singleReady && CanReach(frame, SingleSpender, target, withinMeleeRange);
+        var singleReady = ReadyOnTarget(frame, SingleSpender, target, withinMeleeRange);
+        var singleInRange = withinMeleeRange || singleReady;
         if (hits > 0 && (!singleInRange
             || hits * WarriorActionTable.AreaSpenderPotency(level) > WarriorActionTable.SingleSpenderPotency(level))
             && Ready(frame, AreaSpender))
             return AreaSpender;
-        return singleInRange && singleReady ? SingleSpender : null;
+        return singleReady ? SingleSpender : null;
     }
 
     private static ActionCatalogEntry? PickChaos(ICombatFrame frame, byte level, EntitySnapshot? target,
         bool withinMeleeRange, int hits)
     {
-        var singleReady = Ready(frame, InnerChaos);
-        var singleInRange = withinMeleeRange || singleReady && CanReach(frame, InnerChaos, target, withinMeleeRange);
+        var singleReady = ReadyOnTarget(frame, InnerChaos, target, withinMeleeRange);
+        var singleInRange = withinMeleeRange || singleReady;
         if (hits > 0 && (!singleInRange || level < InnerChaosLevel
             || hits * WarriorActionTable.ChaoticCyclonePotency > WarriorActionTable.InnerChaosPotency)
             && Ready(frame, ChaoticCyclone))
             return ChaoticCyclone;
-        return singleInRange && singleReady ? InnerChaos : null;
+        return singleReady ? InnerChaos : null;
     }
 
     private static bool NeedsInfuriateRoom(ICombatFrame frame, byte? beast, long horizon) =>
@@ -244,12 +244,14 @@ internal static class WarriorPolicy
         && Accepts(action, id)
         && (!frame.AoeDisabled || !action.HasOffensiveAoe(id));
 
-    // 常规射程内沿用原筛选；超出时只在宿主确认该动作对该目标可达后保留候选。
+    // 无敌对标志的当前目标必须由游戏逐技能确认；超出常规射程时仍查原生射程和视线。
     private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         Ready(frame, action) && CanReach(frame, action, target, withinRange);
 
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
-        target is { } enemy && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
+        target is { } enemy
+        && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
+        && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
@@ -260,9 +262,21 @@ internal static class WarriorPolicy
     private static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
 
-    private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
-        FrameQuery.TryCurrentEntity(frame, out var target) && target.IsHostile == true
-        && TargetSelection.Admit(frame, target.ObjectId) == TargetAdmission.Admitted ? target : null;
+    private static EntitySnapshot? AttackTarget(ICombatFrame frame)
+    {
+        if (!FrameQuery.TryCurrentEntity(frame, out var target)
+            || TargetSelection.Admit(frame, target.ObjectId) != TargetAdmission.Admitted)
+            return null;
+        if (target.IsHostile == true)
+            return target;
+        if (target.Category != CombatEntityCategory.Friendly)
+            return null;
+
+        foreach (ref readonly var action in frame.ActionStates.Span)
+            if (action.NativeAcceptedTargetObjectId == target.ObjectId)
+                return target;
+        return null;
+    }
 
     private static int CountNearby(ICombatFrame frame)
     {

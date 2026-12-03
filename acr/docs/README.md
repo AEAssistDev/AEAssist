@@ -42,3 +42,9 @@ ACR 半边（`acr/`）的现行参考。宿主文档在仓库根的 `docs/README
 ## 规范
 
 文档写法、注释与 i18n、图的规则沿用宿主仓的 `docs/conventions/`；本半边不另立一套。
+
+### 攻击目标准入
+
+- 所有 ACR 都复用宿主的 [TargetSelection](../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/TargetSelection.cs)。用 `Admit` 检查指定目标，用 `Collect` 收集候选。存活、可选中、视线阻挡冷却、敌对列表和倒计时等通用准入规则由宿主契约统一处理。职业策略不要重复实现这些检查，也不要用 `IsHostile` 再次否决宿主已准入的当前目标。
+- 当前目标缺少敌对标志时，读取 [ActionStateSnapshot.NativeAcceptedTargetObjectId](../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ActionState.cs)，逐个确认候选技能接受同一个目标 ID。查询具体技能的射程和视线时，使用 [ICombatFrame.IsActionTargetReachable](../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ICombatFrame.cs)。
+- 通用准入规则需要调整时，在宿主契约中统一修正。职业策略在准入结果之上决定技能优先级、目标优先级和 AoE 收益。
