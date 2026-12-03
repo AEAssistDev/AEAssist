@@ -10,7 +10,7 @@ public sealed partial class SimulatedCombatWorld
     // 敌对列表容量。游戏侧只有 32 槽，这里留一倍余量给显式覆盖。
     public const int EnemyListCapacity = 64;
 
-    private readonly ulong[] _enemyListOverride = new ulong[EnemyListCapacity];
+    private readonly EnemyListEntry[] _enemyListOverride = new EnemyListEntry[EnemyListCapacity];
     private int _enemyListOverrideCount;
     private bool _enemyListDeclared;
     // 被声明为视线阻挡的目标：真实环境里由 `ActionManager.GetActionInRangeOrLoS` 的 562 回答。
@@ -31,7 +31,7 @@ public sealed partial class SimulatedCombatWorld
             {
                 if (count >= destination.Length)
                     return false;
-                destination[count++] = new EnemyListEntry(_enemyListOverride[index], 0);
+                destination[count++] = _enemyListOverride[index];
             }
 
             return true;
@@ -57,7 +57,16 @@ public sealed partial class SimulatedCombatWorld
     public void SetEnemyList(ReadOnlySpan<ulong> objectIds)
     {
         _enemyListOverrideCount = Math.Min(objectIds.Length, EnemyListCapacity);
-        objectIds[.._enemyListOverrideCount].CopyTo(_enemyListOverride);
+        for (var index = 0; index < _enemyListOverrideCount; index++)
+            _enemyListOverride[index] = new EnemyListEntry(objectIds[index], 0);
+        _enemyListDeclared = true;
+    }
+
+    /// <summary>声明带逐只敌人仇恨读数的列表，用于重放游戏上报的仇恨变化。</summary>
+    public void SetEnemyListEntries(ReadOnlySpan<EnemyListEntry> entries)
+    {
+        _enemyListOverrideCount = Math.Min(entries.Length, EnemyListCapacity);
+        entries[.._enemyListOverrideCount].CopyTo(_enemyListOverride);
         _enemyListDeclared = true;
     }
 

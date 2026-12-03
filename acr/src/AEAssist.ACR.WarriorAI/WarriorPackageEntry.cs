@@ -26,6 +26,9 @@ public sealed class WarriorPackageEntry : IRoutinePackage
             .Command(WarriorCommands.ShirkOtherTank)
             .Mitigation(WarriorDefense.Mitigation)
             .TankBusterMitigation(WarriorDefense.TankBusterMitigation, includePartyTargets: true)
+            .Resolver(ResolverLane.Pull, "warrior-pull", WarriorEnmity.Pull)
+            .Resolver(ResolverLane.Always, "warrior-idle-enmity-ogcd", WarriorEnmity.IdleOgcd)
+            .Resolver(ResolverLane.Gcd, "warrior-enmity-gcd", WarriorEnmity.Gcd)
             .Resolver(ResolverLane.Gcd, "warrior-gcd", WarriorPolicy.Gcd)
             .Resolver(ResolverLane.Ogcd, "warrior-ogcd", WarriorPolicy.Ogcd);
     }

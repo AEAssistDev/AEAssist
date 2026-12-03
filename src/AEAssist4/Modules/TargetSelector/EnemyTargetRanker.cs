@@ -26,19 +26,16 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 
     public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
         out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0,
-        IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null)
+        IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null, bool treasureHuntOnly = false)
     {
         aoeDecision = default;
         var context = targetingContext ?? SmartTargetContext.Resolve(frame, settings);
-        if (context.Scene == SmartTargetScene.FieldIdle)
-            return null;
-
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
         var enemyList = frame.EnemyList;
         var restrictToList = enemyList.IsAvailable && (inCombat || !enemyList.Entries.IsEmpty);
         _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules);
-        if (context.Scene == SmartTargetScene.DeepDungeonCombat && (!enemyList.IsAvailable || enemyList.Entries.IsEmpty)
-            || rules is null && context.UsesStandardEnmityFilter && restrictToList && enemyList.Entries.IsEmpty)
+        var exclusiveTarget = GetExclusiveTarget(rules, frame);
+        if (context.Scene == SmartTargetScene.DeepDungeonCombat && (!enemyList.IsAvailable || enemyList.Entries.IsEmpty))
             return null;
 
         _listed.Clear();
@@ -93,13 +90,15 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if ((!hostile && !mechanicTarget) || !alive)
                 continue;
             var onEnemyList = _listed.Contains(id);
+            var treasureEnemy = SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity);
             if (_blocked.Contains(id)
                 || entity.CurrentHp == 1
                 || excludedTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
-                || !context.Allows(frame, entity, onEnemyList)
-                || !mechanicTarget && context.UsesStandardEnmityFilter
-                    && (restrictToList ? !onEnemyList : inCombat && !HasCombatEvidence(frame, context.Scene, entity))
+                || exclusiveTarget is { } required && id != required
+                || !treasureEnemy && (treasureHuntOnly || !context.Allows(frame, entity, onEnemyList)
+                    || !mechanicTarget && context.UsesStandardEnmityFilter
+                        && (restrictToList ? !onEnemyList : inCombat && !HasCombatEvidence(frame, context.Scene, entity)))
                 || !TryGetDutyPriority(rules, frame, entity, out var dutyPriority))
             {
                 if (canUseAoe && excludedCount < _excluded.Length)
@@ -164,8 +163,21 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 
     public bool IsAllowedByDuty(in CombatFrame frame, ulong objectId) =>
         !_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)
-        || (TargetSelection.TryFindEntity(frame, objectId, out var entity)
+        || ((GetExclusiveTarget(rules, frame) is not { } required || required == objectId)
+            && TargetSelection.TryFindEntity(frame, objectId, out var entity)
             && TryGetDutyPriority(rules, frame, entity, out _));
+
+    public ulong? GetExclusiveTarget(in CombatFrame frame) =>
+        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules) ? GetExclusiveTarget(rules, frame) : null;
+
+    private static ulong? GetExclusiveTarget(IDutyTargetRule[]? rules, in CombatFrame frame)
+    {
+        if (rules is not null)
+            foreach (var rule in rules)
+                if (rule.GetExclusiveTarget(frame) is { } target)
+                    return target;
+        return null;
+    }
 
     private static bool HasCombatEvidence(in CombatFrame frame, SmartTargetScene scene, in EntitySnapshot entity)
     {

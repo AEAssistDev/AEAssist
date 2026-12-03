@@ -26,7 +26,7 @@ internal sealed class TargetSelectorService(
     private ulong? _observedTarget;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
     private (bool SmartMode, bool PrioritizeAttackMarkers, TargetSelectorPriority? Priority, ushort? ActiveFateId,
-        SmartTargetScene DeepDungeon) _strategy;
+        SmartTargetScene DeepDungeon, bool WaitingForDuty) _strategy;
     private long _nextEvaluationAtMs;
     private long _preserveCurrentUntilMs;
     // AoE提供者是否在场。它在启用/暂停/停止/计划切换时会变，而"没有提供者"的那一帧
@@ -80,18 +80,19 @@ internal sealed class TargetSelectorService(
 
         var deepDungeon = settings.SmartMode ? SmartTargetContext.DeepDungeonScene(frame) : SmartTargetScene.Fixed;
         // 通用副本等待起始圈解开。深层迷宫按客户端的迷宫标记与战斗状态选择策略。
-        if (frame.Encounter.IsDutyStarted == false && deepDungeon == SmartTargetScene.Fixed)
+        var waitingForDuty = frame.Encounter.IsDutyStarted == false && deepDungeon == SmartTargetScene.Fixed;
+        if (waitingForDuty && !SmartTargetContext.IsFieldTreasureHuntArea(frame))
         {
             _nextEvaluationAtMs = now;
             _aoeDecision = default;
             return false;
         }
 
-        var canScoreAoe = aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
+        var canScoreAoe = !waitingForDuty && aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
         var strategy = (settings.SmartMode, settings.PrioritizeAttackMarkers,
             settings.SmartMode ? settings.SmartPriority : settings.Priority,
-            settings.SmartMode ? frame.Encounter.ActiveFateId : null, deepDungeon);
+            settings.SmartMode ? frame.Encounter.ActiveFateId : null, deepDungeon, waitingForDuty);
         if (provider != _aoeProvider || strategy != _strategy)
         {
             _aoeProvider = provider;
@@ -123,7 +124,7 @@ internal sealed class TargetSelectorService(
         _aoeDecision = default;
         var context = SmartTargetContext.Resolve(frame, settings);
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
-            out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context);
+            out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty);
         _aoeDecision = aoeDecision;
         if (ranked is not { } candidate)
         {
@@ -132,8 +133,10 @@ internal sealed class TargetSelectorService(
                 return false;
 
             var excluded = _excludedTargets.Contains(automatic.ObjectId)
+                || _ranker.GetExclusiveTarget(frame) is { } required && required != automatic.ObjectId
                 || (context.Scene is SmartTargetScene.Fate or SmartTargetScene.Hunt or SmartTargetScene.FieldIdle or SmartTargetScene.DeepDungeonCombat
                     && TargetSelection.TryFindEntity(frame, automatic.ObjectId, out var entity)
+                    && !SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity)
                     && !context.Allows(frame, entity, requireEnemyList && frame.EnemyList.Contains(automatic.ObjectId)));
             if (!excluded || !targets.TryClearTarget(automatic.ObjectId, automatic.DataId))
                 return false;

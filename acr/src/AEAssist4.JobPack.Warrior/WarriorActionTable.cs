@@ -31,8 +31,8 @@ public static class WarriorActionTable
             {
                 AppliedStatuses = [ExtendTempest(30_000) with { Condition = ComboAfter(Maim.CanonicalId) }]
             },
-            Weapon(Tomahawk, 15, 150, RangedReach),
-            Weapon(Overpower, 10, 110) with { AoeRadiusYalms = CircleRadius, ComboDurationMs = ComboMs },
+            Weapon(Tomahawk, TomahawkLevel, 150, RangedReach),
+            Weapon(Overpower, OverpowerLevel, 110) with { AoeRadiusYalms = CircleRadius, ComboDurationMs = ComboMs },
             Combo(Tempest, Overpower, TempestAoeLevel, 100, 140, ComboBeastGain(Tempest, level)) with
             {
                 AoeRadiusYalms = CircleRadius,
@@ -79,6 +79,7 @@ public static class WarriorActionTable
                 Preconditions = [LacksStatus(DefianceStatus)],
                 AppliedStatuses = [SelfStatus(DefianceStatus, int.MaxValue)]
             },
+            Ability(Provoke, 15, 30, ProvokeRange),
             Ability(Intuition, 56, 25, upgrade: level >= BloodwhettingLevel ? BloodwhettingId : 0) with
             {
                 RecastGroup = SharedShortMitigationRecast,

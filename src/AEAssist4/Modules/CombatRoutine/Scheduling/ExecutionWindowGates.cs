@@ -30,7 +30,8 @@ internal static class ExecutionWindowGates
             return false;
         // 常规决策按 `CanSubmitOgcd`（已扣掉本周期已用插槽）；plan 步骤的序列布局本身就是容量声明，
         // 只看"从此刻起还插不插得下"，不再拿整周期总数和已用数相减。
-        if (!planStep && !window.CanSubmitOgcd)
+        if (!planStep && !window.CanSubmitOgcd
+            && !(intent is { Lane: ActionLane.Ogcd, AllowIdleOgcd: true } && window.CanSubmitIdleOgcd))
             return false;
         if (planStep && window.WeavesThatFit <= 0)
             return false;

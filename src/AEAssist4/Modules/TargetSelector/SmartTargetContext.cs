@@ -65,6 +65,14 @@ internal readonly record struct SmartTargetContext(SmartTargetScene Scene, ushor
 
     public bool UsesStandardEnmityFilter => Scene is SmartTargetScene.Fixed or SmartTargetScene.Duty or SmartTargetScene.FieldCombat;
 
+    // 野外挖宝也会触发副本绑定，区域没有匹配副本的内容 ID。
+    public static bool IsFieldTreasureHuntArea(in CombatFrame frame) =>
+        frame.Encounter is { ContentId: null or 0, InDeepDungeon: not true };
+
+    public static bool IsFieldTreasureHuntEnemy(in CombatFrame frame, in EntitySnapshot entity) =>
+        entity is { IsTreasureHuntEnemy: true, Category: CombatEntityCategory.Hostile, IsHostile: true }
+        && IsFieldTreasureHuntArea(frame);
+
     private static bool IsHuntNearby(in PlayerSnapshot player, in EntitySnapshot entity, float range)
     {
         if (player.PositionYalms is not { } playerPosition || entity.PositionYalms is not { } position)

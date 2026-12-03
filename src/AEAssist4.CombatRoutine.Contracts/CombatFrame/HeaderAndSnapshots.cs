@@ -170,6 +170,8 @@ public readonly record struct EntitySnapshot(
     public uint? ShieldPercent { get; init; }
     // 是否为玩家角色；来源未提供对象类型时为 null。
     public bool? IsPlayerCharacter { get; init; }
+    // 战斗 NPC 的 BNpcName 行 ID；非战斗 NPC 或未采样时为 null。
+    public uint? BattleNpcNameId { get; init; }
     // 客户端的团队成员标志。小队身份以小队快照为准。
     public bool IsAllianceMember { get; init; }
     // 玩家角色的职能。
@@ -182,6 +184,8 @@ public readonly record struct EntitySnapshot(
     public ushort? FateId { get; init; }
     // 是否匹配游戏精英狩猎表的战斗 NPC；未采样时为 null。
     public bool? IsHuntMark { get; init; }
+    // 战斗 NPC 的姓名板是否带挖宝头标；未采样时为 null。
+    public bool? IsTreasureHuntEnemy { get; init; }
     // 目标持有的攻击标记编号（1～8）；无攻击标记或未采样时为 null。
     public byte? AttackMarkerNumber { get; init; }
     // 目标是否持有禁止 1 或禁止 2 标记；未采样时为 false。

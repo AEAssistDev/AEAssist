@@ -18,7 +18,7 @@ internal static class WarriorPolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var target = AttackTarget(frame);
+        var target = AttackTarget(frame) ?? WarriorEnmity.OwnedTarget(frame, context);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
@@ -100,11 +100,13 @@ internal static class WarriorPolicy
             return defense;
         if (WarriorDefense.AllyEmergency(frame, level) is { } allyDefense)
             return allyDefense;
+        if (WarriorEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
+            return enmity;
         if (context.ReadBool(WarriorSettings.Defiance)
             && FrameQuery.Status(frame, frame.Player.ObjectId, DefianceStatus) is null && Ready(frame, Defiance))
             return SelfOgcd(Defiance);
 
-        var target = AttackTarget(frame);
+        var target = AttackTarget(frame) ?? WarriorEnmity.OwnedTarget(frame, context);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
         var melee = CanReach(frame, HeavySwing, target, withinMeleeRange);
@@ -166,10 +168,11 @@ internal static class WarriorPolicy
         if (hits > 0 && combo == Overpower.CanonicalId && Ready(frame, Tempest))
             return Tempest;
 
-        // 40–49 级只有秘银暴风能建立战场风暴。
-        if (hits > 0 && (hits >= 3 || hits >= 2 && level < 26
-            || refreshTempest && level is >= TempestAoeLevel and < TempestSingleLevel)
-            && Ready(frame, Overpower))
+        // 拉小怪时覆盖两只即可起手打范围连击。40–49 级也可用秘银暴风建立战场风暴。
+        var preferAreaCombo = hits >= 3 || hits == 2
+            && (level < 26 || target is { IsHostile: true, IsBoss: not true, IsDummy: not true });
+        var needsAreaTempest = hits > 0 && refreshTempest && level is >= TempestAoeLevel and < TempestSingleLevel;
+        if ((preferAreaCombo || needsAreaTempest) && Ready(frame, Overpower))
             return Overpower;
 
         if (combo == Maim.CanonicalId)

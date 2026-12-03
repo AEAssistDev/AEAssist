@@ -56,6 +56,35 @@ public static class TargetSelection
     {
         if (objectId == 0 || !TryFindEntity(frame, objectId, out var entity))
             return TargetAdmission.Missing;
+        return AdmitEntity(frame, entity);
+    }
+
+    /// <summary>迷宫里的仇恨技能也可以锁定尚未进入敌人列表的小怪。</summary>
+    public static TargetAdmission AdmitDungeonTrash<TFrame>(in TFrame frame, ulong objectId) where TFrame : ICombatFrame
+    {
+        if (!IsDungeonTrashPhase(frame.Encounter))
+            return TargetAdmission.NotListed;
+        if (objectId == 0 || !TryFindEntity(frame, objectId, out var entity))
+            return TargetAdmission.Missing;
+        var admission = AdmitEntity(frame, entity);
+        return admission is TargetAdmission.Admitted or TargetAdmission.NotListed
+            ? IsDungeonTrash(entity) ? TargetAdmission.Admitted : TargetAdmission.NotHostile
+            : admission;
+    }
+
+    /// <summary>小怪仇恨决策只在已经开场的 PvE 迷宫中运行。</summary>
+    public static bool IsDungeonTrashPhase(in EncounterSnapshot encounter) =>
+        encounter is { IsDungeon: true, IsDutyStarted: true, IsPvp: false, DutyState: not DutyState.Complete,
+            CountdownRemainingMs: null or < 0 };
+
+    /// <summary>确认是可主动拉的小怪，排除首领、木桩、禁止标记和特殊血量目标。</summary>
+    public static bool IsDungeonTrash(in EntitySnapshot entity) =>
+        entity is { Category: CombatEntityCategory.Hostile, IsHostile: true, IsBoss: false, IsDummy: false,
+            CurrentHp: > 1, HasIgnoreMarker: false };
+
+    private static TargetAdmission AdmitEntity<TFrame>(in TFrame frame, in EntitySnapshot entity) where TFrame : ICombatFrame
+    {
+        var objectId = entity.ObjectId;
         if (entity.IsDead != false)
             return TargetAdmission.Dead;
         if (entity.IsTargetable != true)

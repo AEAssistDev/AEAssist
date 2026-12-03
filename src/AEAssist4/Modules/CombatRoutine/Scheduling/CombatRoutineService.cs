@@ -905,18 +905,16 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             return new(target.ErrorCode, actual, null);
         }
 
-        // 目标准入：倒计时只许玩家当前选中的目标，其余时间只许敌对列表成员或当前目标。
+        // 目标准入：倒计时只许当前目标，常规战斗追加敌人列表，迷宫仇恨动作可补列表外的小怪。
         // 这是**否决**——拒绝同一个 ObjectId，绝不重解析成另一个目标（见 combat-routine-targeting spec）；
         // 只对敌对意图生效，治伤/上盾/地面 AoE 不归这里管。判定与训练器共用 HostileTargetAdmission。
-        if (HostileTargetAdmission.ObjectIdOf(query, frame, target.Target) is { } hostileObjectId)
+        var admission = HostileTargetAdmission.Check(query, frame, target.Target, intent.DungeonTrash);
+        if (admission != TargetAdmission.Admitted)
         {
-            var admission = TargetSelection.Admit(frame, hostileObjectId);
-            if (admission != TargetAdmission.Admitted)
-            {
-                _targetAdmissionLog.Reject(frame.Header.SampledAtMs, intent, hostileObjectId, admission, TargetSelection.PhaseOf(frame));
-                _targetSelectionDiagnostics = _targetSelectionDiagnostics.RejectedAs(admission);
-                return new(ContractErrorCode.TargetUnavailable, actual, null);
-            }
+            _targetAdmissionLog.Reject(frame.Header.SampledAtMs, intent, target.Target.GetValueOrDefault().ObjectId,
+                admission, TargetSelection.PhaseOf(frame));
+            _targetSelectionDiagnostics = _targetSelectionDiagnostics.RejectedAs(admission);
+            return new(ContractErrorCode.TargetUnavailable, actual, null);
         }
 
         return new(ContractErrorCode.None, actual, target.Target);
@@ -978,7 +976,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         var targetsDead = frameworkRaise || deadPartyMember;
         var friendlyTarget = compatibility == ActionTargetCompatibility.Friendly
             && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
-        var checkExplicitTarget = targetsDead || frameworkInterrupt;
+        var checkExplicitTarget = targetsDead || frameworkInterrupt || intent.DungeonTrash;
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
             && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget))
             return ReportUnavailableAction(intent, actual, target, checkExplicitTarget);
@@ -996,6 +994,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 || live.IsDead != targetsDead
                 || (frameworkRaise && !FrameworkRaiseDecision.AllowsTarget(_execution.LastFrame, live, _configuration.CombatRoutine.EffectiveRaiseScope))
                 || (frameworkInterrupt && !FrameworkInterruptDecision.IsInterruptibleCast(live))
+                || (intent.DungeonTrash && !TargetSelection.IsDungeonTrash(live))
                 || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))
             {
                 _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);

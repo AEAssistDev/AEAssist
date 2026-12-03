@@ -15,35 +15,28 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
 
     public void Reset() => _resolvers.Reset();
 
-    /// <param name="planRequestsOnly">
-    /// **完全不可玩**时的受限扫描：只跑 Always 守卫/触发，且**只接受"请求 plan"**。
-    /// 普通规则在这里出手会把 Boss 提前拉起来——那不是起手，是事故。
-    /// </param>
-    /// <param name="prePullOnly">
-    /// **倒计时里**的受限扫描：三条 lane 照常跑（谁该预拉由 owner 自己从当帧事实决定），
-    /// 但只有 <see cref="ActionIntent.PrePull"/> 为真的意图能被交出去。
-    ///
-    /// <para>
-    /// 它与 <paramref name="planRequestsOnly"/> 是两件事，别合并：那个是"外面根本还没打算开打"，
-    /// 这个是"还有 N 毫秒就开打、作者显式声明了一发要提前落地"。合并起来就等于回到
-    /// "倒计时只能请求固定 plan"——那会把预拉动作的选择权交给一份写死的序列。
-    /// </para>
-    /// </param>
+    // 主动开怪只运行 Pull 队列。倒计时由常规队列产出显式标记的预拉意图。
     public (ActionIntent? Intent, bool StopFrame) Resolve(
         IRotationCallbackHost rotation,
         FrameView callbackFrame,
         long epoch,
         in ExecutionWindow window,
-        bool planRequestsOnly = false,
+        bool pullOnly = false,
         bool prePullOnly = false)
     {
+        if (pullOnly && !window.CanSubmitGcd && !window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
+            return (null, false);
+
         var registrations = _resolvers.Ensure(rotation);
         Span<ResolverLane> lanes = stackalloc ResolverLane[3];
         var laneCount = 1;
-        lanes[0] = ResolverLane.Always;
-        if (!planRequestsOnly && window.CanSubmitGcd) lanes[laneCount++] = ResolverLane.Gcd;
-        // 按宿主策略已经没有插槽容量时不必再问 oGCD 规则（意图级的三插放宽只走 plan 路径）。
-        if (!planRequestsOnly && window.CanSubmitOgcd) lanes[laneCount++] = ResolverLane.Ogcd;
+        lanes[0] = pullOnly ? ResolverLane.Pull : ResolverLane.Always;
+        if (!pullOnly)
+        {
+            if (window.CanSubmitGcd) lanes[laneCount++] = ResolverLane.Gcd;
+            // 按宿主策略已经没有插槽容量时不必再问 oGCD 规则（意图级的三插放宽只走 plan 路径）。
+            if (window.CanSubmitOgcd) lanes[laneCount++] = ResolverLane.Ogcd;
+        }
         for (var laneIndex = 0; laneIndex < laneCount; laneIndex++)
         {
             var lane = lanes[laneIndex];
@@ -69,6 +62,10 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                     diagnostics.EmitResolverFault(registration.Key, exception, callbackFrame.Header.SampledAtMs);
                     result = ResolverResult.NoDecision;
                 }
+                if (pullOnly && (result.Outcome == ResolverOutcome.PlanRequest
+                    || result.Outcome == ResolverOutcome.Execute
+                        && (result.Intent.Lane == ActionLane.Utility || !ExecutionWindowGates.Allows(result.Intent, window))))
+                    continue;
                 if (result.Outcome == ResolverOutcome.Execute &&
                     CombatActionToggleGate.RejectionReason(callbackFrame, result.Intent, rotation.ActionCatalog) != ErrorCode.None)
                     continue;
@@ -102,9 +99,6 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                 }
                 if (result.Outcome == ResolverOutcome.Execute)
                 {
-                    // 完全不可玩的受限扫描不交动作：守卫/触发以外的结果一律当"没决定"。
-                    if (planRequestsOnly)
-                        continue;
                     // 倒计时里只放行作者显式声明的预拉动作（窗口由宿主封顶，见 `ExecutionWindow.PrePullOpenMs`）。
                     if (prePullOnly && !result.Intent.PrePull)
                         continue;

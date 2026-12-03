@@ -625,27 +625,24 @@ public sealed class CombatScheduler
         if (high is not null)
             return new(high.Intent, DecisionSource.HighRequest, high, false);
 
-        // Resolver 链：玩家与当前目标都未进战时不开放，开怪窗口与倒计时里除外——倒计时归零是
-        // 外部给的马上开打信号，第一发本来就落在服务器把 InCombat 翻成 true 之前。
-        // 倒计时里两条决策 lane 照常执行，但只有显式声明 ActionIntent.PrePull 且处于预拉窗口的意图才被接受（见 IsPrePullAllowed）。
-        // 预拉选择权由包侧根据动作前摇与落地延迟自主决定，避免硬编码时机。
+        // 玩家与当前目标均未进战时，只开放主动开怪队列。倒计时期间改由常规队列提交显式声明的预拉动作。
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
-        if (rotation == null || (!playable && !countdownRunning))
+        var pullOnly = !playable && !countdownRunning;
+        if (rotation is null || pullOnly && _plan.State == PlanState.Active)
             return default;
         var (intent, stopFrame) = _resolvers.Resolve(
             rotation,
             _callbackFrame,
             _epoch,
             LastWindow,
-            planRequestsOnly: !playable && !countdownRunning,
+            pullOnly: pullOnly,
             prePullOnly: !playable && countdownRunning);
         if (stopFrame)
             return new(null, DecisionSource.None, null, true);
         if (intent is not null)
         {
-            // 战斗还没开始：只有作者显式声明的预拉动作能落地，其余一律当"这一帧没有决定"。
-            if (!playable && !IsPrePullAllowed(intent.Value, LastWindow))
+            if (!playable && countdownRunning && !IsPrePullAllowed(intent.Value, LastWindow))
                 return default;
             return new(intent, DecisionSource.Resolver, null, false);
         }

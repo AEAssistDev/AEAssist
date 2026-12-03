@@ -93,6 +93,97 @@ public sealed class TargetSelectorIntegrationTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void FieldTreasureEnemiesAreSelectableOutsideTheEnemyList(bool smartMode, bool inCombat, bool? dutyStarted)
+    {
+        var world = World(inCombat: inCombat);
+        world.SetEncounter(world.Encounter with
+        {
+            ContentId = 0,
+            DutyState = dutyStarted.HasValue ? DutyState.InProgress : DutyState.None,
+            IsDutyStarted = dutyStarted
+        });
+        var treasureEnemy = EnemyTargetRankerTests.Enemy(12, 8) with { IsTreasureHuntEnemy = true, InCombat = false };
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 2), "Ambient"),
+            new(treasureEnemy, "Treasure enemy"),
+            new(treasureEnemy with { ObjectId = 13, PositionYalms = new Vector3(3, 0, 0), CurrentHp = 1 }, "Protected treasure enemy"),
+        ]);
+        world.SetEnemyList(dutyStarted == false ? [11] : []);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = smartMode;
+
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(558u, 5090u, false)]
+    [InlineData(1000u, 10835u, true)]
+    [InlineData(1209u, 13242u, false)]
+    public void MandragoraCrewWaitsForTheFirstLivingMemberThenReturnsToRegularTargets(
+        uint territoryId, uint onionNameId, bool smartMode)
+    {
+        var world = World();
+        world.SetHeader(territoryId, 1);
+        world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress, IsDutyStarted = true });
+        var ambient = new SimEntity(EnemyTargetRankerTests.Enemy(11, 1, hp: 10) with { AttackMarkerNumber = 1 }, "Regular enemy");
+        var crew = Enumerable.Range(0, 5).Select(i => new SimEntity(EnemyTargetRankerTests.Enemy(25UL - (ulong)i, 20 - i) with
+        {
+            BattleNpcNameId = onionNameId + (uint)i,
+            AttackMarkerNumber = (byte)(6 - i)
+        }, $"Crew member {i + 1}")).ToArray();
+        world.SetEnemyList([11]);
+        world.SetEntities([ambient]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = smartMode;
+        settings.PrioritizeAttackMarkers = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        var first = crew[0];
+        crew[0] = first with { Snapshot = first.Snapshot with { IsTargetable = false } };
+        PublishCrew();
+        Assert.Null(world.CurrentTargetObjectId);
+
+        crew[0] = first;
+        for (var index = 0; index < crew.Length; index++)
+        {
+            var member = crew[index];
+            PublishCrew();
+            Assert.Equal(member.Snapshot.ObjectId, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+            PublishCrew();
+            Assert.Equal(member.Snapshot.ObjectId, world.CurrentTargetObjectId);
+            crew[index] = member with { Snapshot = member.Snapshot with { IsDead = true, CurrentHp = 0 } };
+        }
+
+        PublishCrew();
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        void PublishCrew()
+        {
+            world.SetEntities([ambient, .. crew.Reverse()]);
+            world.Advance(160);
+            Publish(provider, routine);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void SelectorAcquiresOrSwitchesHardTargetWhileCasting(bool previousTargetCleared)

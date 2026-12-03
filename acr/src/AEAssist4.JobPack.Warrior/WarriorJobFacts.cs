@@ -5,6 +5,8 @@ public static class WarriorJobFacts
 {
     public const byte BeastCap = 100;
     public const byte BeastCost = 50;
+    public const byte OverpowerLevel = 10;
+    public const byte TomahawkLevel = 15;
     public const byte BeastLevel = 35;
     public const byte TempestAoeLevel = 40;
     public const byte TempestSingleLevel = 50;
@@ -44,6 +46,7 @@ public static class WarriorJobFacts
     public const float MeleeRange = 3;
     public const float CircleRadius = 5;
     public const float RangedReach = 20;
+    public const float ProvokeRange = 25;
     public const float ShirkRange = 25;
     public const float NascentFlashRange = 30;
 }

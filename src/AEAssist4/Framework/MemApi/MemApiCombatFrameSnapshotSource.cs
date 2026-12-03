@@ -314,11 +314,15 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             // 宿主自己就用它 gate 整条执行链；作者拿到它才能解释"这帧为什么什么都没发生"。
             IsBetweenAreas = betweenAreas,
             IsDutyStarted = duty.IsDutyStarted(),
+            IsDungeon = info is { ContentType.IsValid: true } content ? content.ContentType.RowId == DungeonContentType : null,
             ActiveFateId = SamplesTargetActivity && !betweenAreas && !condition[ConditionFlag.BetweenAreas51]
                 ? ReadActiveFateId() : null
         };
         return true;
     }
+
+    // 国服 ContentType 表的迷宫挑战行。
+    private const uint DungeonContentType = 2;
 
     private long? _combatStartedAtMs;
 
@@ -484,7 +488,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             // 容量不够按来源故障处理：发布侧会整帧跳过，绝不发半张表（"集合为空即确实为空"的反面）。
             if (count >= destination.Length)
                 return false;
-            destination[count++] = new EnemyListEntry(entityId, haters[index].Enmity);
+            // 敌人列表的读数按每只怪分别归一化，100 表示本地玩家当前是一仇。
+            var enmity = haters[index].Enmity;
+            destination[count++] = new EnemyListEntry(entityId, enmity)
+            {
+                HasTopEnmity = enmity is >= 0 and <= 100 ? enmity == 100 : null
+            };
         }
 
         return true;
@@ -516,6 +525,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             // 护盾是角色才有的；非角色报 null（ShieldPercent 对非角色返回 0，那个 0 是"没有这个字段"而不是"没盾"）。
             ShieldPercent = gameObject is ICharacter ? target.ShieldPercent(gameObject) : null,
             IsPlayerCharacter = player is not null,
+            BattleNpcNameId = gameObject.ObjectKind == ObjectKind.BattleNpc ? battleChara?.NameId : null,
             IsAllianceMember = player is not null && (flags & StatusFlags.AllianceMember) != 0,
             Role = ToJobRole(player?.ClassJob.Value.Role),
             IsCastInterruptible = cast is { IsCasting: true } currentCast ? currentCast.Interruptible : null,
@@ -523,6 +533,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             FateId = sampleTargetActivity ? ReadFateId(gameObject.Address) : null,
             IsHuntMark = sampleTargetActivity && battleChara is not null && isDummy != true
                 ? data.IsHuntMark(gameObject.BaseId, battleChara.NameId) : null,
+            IsTreasureHuntEnemy = category == CombatEntityCategory.Hostile && configuration?.TargetSelector.Enabled == true
+                ? ReadTreasureHuntMarker(gameObject.Address) : null,
             AttackMarkerNumber = NativeTargetMarkers.AttackNumberOf(targetMarkers, markerTargetId),
             HasIgnoreMarker = NativeTargetMarkers.HasIgnoreMarker(targetMarkers, markerTargetId)
         };
@@ -551,6 +563,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     private static unsafe ushort? ReadFateId(nint address) =>
         address == 0 ? null : ((NativeGameObject*)address)->FateId;
+
+    // 野外藏宝图敌人的姓名板宝箱图标。
+    private const uint TreasureHuntEnemyIconId = 60094;
+
+    private static unsafe bool? ReadTreasureHuntMarker(nint address) =>
+        address == 0 ? null : ((NativeGameObject*)address)->NamePlateIconId == TreasureHuntEnemyIconId;
 
     private ulong? ResolveCastTarget(in CastInfo? cast)
     {

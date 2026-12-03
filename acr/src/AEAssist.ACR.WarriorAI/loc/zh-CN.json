@@ -1,5 +1,6 @@
 {
   "ai.war.defiance": "战斗中自动开启守护",
+  "ai.war.auto_pull": "自动拉怪并维持一仇（迷宫）",
   "ai.war.countdown_pull": "倒计时飞斧开怪",
   "ai.war.potion": "双数分钟爆发使用力量药",
   "ai.war.hotkey.shirk_other_tank": "退避给另一名坦克",

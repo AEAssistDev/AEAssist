@@ -31,8 +31,8 @@ public sealed class WorldExecutionHost(SimulatedCombatWorld world, TargetRejecti
         if (!resolution.Succeeded)
             return new FrozenSubmission(resolution.ErrorCode, actual, null);
 
-        // 与生产同一道准入闸门：倒计时只许当前选中目标，其余时间只许敌对列表成员或当前目标。
-        if (HostileTargetAdmission.Check(query, frame, resolution.Target) != TargetAdmission.Admitted)
+        // 与生产共用敌对目标和迷宫小怪的准入闸门。
+        if (HostileTargetAdmission.Check(query, frame, resolution.Target, intent.DungeonTrash) != TargetAdmission.Admitted)
             return new FrozenSubmission(ContractErrorCode.TargetUnavailable, actual, null);
 
         return new FrozenSubmission(ContractErrorCode.None, actual, resolution.Target);
@@ -41,14 +41,16 @@ public sealed class WorldExecutionHost(SimulatedCombatWorld world, TargetRejecti
     /// <inheritdoc />
     public ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target)
     {
-        if (!world.IsUnlocked(actualId) || !world.IsLevelEnough(actualId) || !world.IsReady(actualId))
+        if (!world.IsUnlocked(actualId) || !world.IsLevelEnough(actualId)
+            || !(intent.DungeonTrash ? ((IMemApiAction)world).IsReadyOnTarget(actualId, target.ObjectId) : world.IsReady(actualId)))
             return ContractErrorCode.ActionUnavailable;
 
         if (target.Kind == ResolvedActionTargetKind.ObjectId)
         {
             var source = (ICombatFrameSnapshotSource)world;
             if (!source.TryReadLiveEntity(target.ObjectId, out var live)
-                || live.IsTargetable != true || live.IsDead != false)
+                || live.IsTargetable != true || live.IsDead != false
+                || intent.DungeonTrash && !TargetSelection.IsDungeonTrash(live))
                 return ContractErrorCode.TargetUnavailable;
         }
 
