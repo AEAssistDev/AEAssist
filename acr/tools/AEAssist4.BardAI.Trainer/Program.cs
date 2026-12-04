@@ -29,6 +29,8 @@ internal static class Program
         ["inventory"] = Analysis.InventoryCommand.Run,
         ["gaps"] = Analysis.GapsCommand.Run,
         ["opportunity"] = Analysis.OpportunityCommand.Run,
+        ["dot-refresh"] = Analysis.DotRefreshCommand.Run,
+        ["dot-ledger"] = Analysis.DotLedgerCommand.Run,
     };
 
     // `internal` 而不是 `private`：测试要按真实分发链断言退出码。
