@@ -1,3 +1,4 @@
+using AEAssist.ACR.BardAI.Bard;
 using AEAssist.ACR.BardAI.Runtime;
 
 namespace AEAssist.ACR.BardAI.Valuation;
@@ -23,7 +24,7 @@ public static class BardDamageModel
 
     // 爆发药（状态 49「强化药」，30 秒）：`SimulatedActionSpec.BardPotionDamageMultiplier`（1.10）。
     // 读得到该状态才乘——真机上药水状态是否可读不由本包决定，读不到就按 1.0（不猜）。
-    private const float PotionMultiplier = 1.10f;
+    // 倍率本身与内核共用一份，别在这里再抄一个 1.10。
 
     // 世界的表加起来最高约 1.542，2.0 只兜住技能表加新 buff 的情形，不让倍率无界放大。
     private const float LowerBound = 1f;
@@ -47,7 +48,7 @@ public static class BardDamageModel
         if (state.PartyBuffActive)
             multiplier *= PartySupportMultiplier;
         if (state.HasPotionBuff)
-            multiplier *= PotionMultiplier;
+            multiplier *= BardDamageModifiers.PotionMultiplier;
         return Math.Clamp(multiplier, LowerBound, UpperBound);
     }
 

@@ -69,12 +69,13 @@ public class ObservabilityReadingsTests
             zeroSlack.Observability.Cuts,
             cut => cut.MarginMs is < 0 && cut.LapseMs > 0);
 
-        // 出厂余量 1 500 把同一刀推到复唱就绪之后：断档照旧，余量不再为负——这是期望形状。
-        var withSlack = Run(145_000, schedule);
-        Assert.True(withSlack.Observability.SongLapseMs > 0, "出厂余量下这一场仍然要有断档");
-        Assert.DoesNotContain(
+        // 出厂余量 0（硬 120 秒）：网格把这一刀钉在 120 秒那一刻，死亡窗口跨过去就必然既断档又负余量。
+        // 余量再大也挪不动切点（`SongCycleSlackMs` 现在只服务「切歌为诗心让位」的预算），所以两档读数同形。
+        var withSlack = Run(145_000, schedule, songCycleSlackMs: 1_500);
+        Assert.True(withSlack.Observability.SongLapseMs > 0, "换余量不该消掉这一场的断档");
+        Assert.Contains(
             withSlack.Observability.Cuts,
-            cut => cut.MarginMs is < 0);
+            cut => cut.MarginMs is < 0 && cut.LapseMs > 0);
     }
 
     private static EpisodeResult Run(int durationMs, FightSchedule? schedule, long songCycleSlackMs = -1)

@@ -55,6 +55,11 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <para>同一内核上的直伤、DoT 快照、转移收益必须看到同一份模板。</para>
     public PlanPartyProfile PartyProfile { get; set; } = PlanPartyProfile.Baseline;
 
+    /// <summary>此刻是否挂着爆发药；药水是道具不是动作，进不了事实表，所以由 <c>BardResolver.Refresh</c> 每帧把它推进来。</summary>
+    /// <para>只有「此刻」的 DoT 快照倍率用它：到期时刻与 T+45 的估值不能假设药水还在（它 30 秒就到期）。地址与 <see cref="PartyProfile"/> 相同——运行时事实当参数，
+    /// 不往 <see cref="PlannerState"/> 加字段。</para>
+    public bool PotionActive { get; set; }
+
     /// <summary>本内核的机制模型哈希，直接取自 <see cref="BardModelHash.Current"/>。</summary>
     public ulong ModelHash => BardModelHash.Current;
     /// <summary>环境哈希的静态基底：只折构造期常量（视界、动画锁），返回非 0 表示「已计算」。</summary>
@@ -700,7 +705,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         ApplyGaugeEffects(ref next, spec, effective, in conditionState);
 
         // 状态施加：按世界的三段顺序——量谱效果 → 状态；条件读的是上面的前置快照。
-        if (!ApplyStatuses(ref next, spec, action, effective, in conditionState, ref emitter, PartyProfile))
+        if (!ApplyStatuses(ref next, spec, action, effective, in conditionState, ref emitter, PartyProfile, PotionActive))
         {
             nextState = state;
             return false;
@@ -734,11 +739,12 @@ public sealed class BardPlanningKernel : IPlanningKernel
         long effectiveAtMs,
         in PlannerState conditionState,
         ref PlanEventEmitter emitter,
-        PlanPartyProfile partyProfile)
+        PlanPartyProfile partyProfile,
+        bool potionActive)
     {
         var useOrdinal = state.ActionUseCountOf(spec.ActionId) + 1;
         var target = action.Target.IsEnemy ? action.Target.Enemy : PlanTargetId.None;
-        var bonus = BardMechanics.PlanStatusBonus.At(in state, effectiveAtMs, partyProfile);
+        var bonus = BardMechanics.PlanStatusBonus.At(in state, effectiveAtMs, partyProfile, potionActive);
 
         if (spec.AppliedStatuses.Length == 0)
         {

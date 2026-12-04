@@ -64,6 +64,56 @@ public sealed class BardGreedyArithmeticTests
     }
 
     /// <summary>
+    /// 药水是运行时事实：内核把它当参数传进来时，新刷 DoT 的快照锁住 ×1.10；到期时刻的估值不假设药水还在。
+    /// </summary>
+    [Fact]
+    public void PotionActiveLocksRuntimePotionIntoTheNewSnapshot()
+    {
+        var plainKernel = new BardPlanningKernel(60_000);
+        var potionKernel = new BardPlanningKernel(60_000) { PotionActive = true };
+        var state = BareState();
+        var action = PlanAction.Of(CausticBite, PlanActionKind.Gcd, PlanTarget.EnemyOf(EnemyIdentity));
+
+        Assert.True(plainKernel.Apply(state, action, out var plain, out var plainAt));
+        Assert.True(potionKernel.Apply(state, action, out var withPotion, out var potionAt));
+        Assert.Equal(plainAt, potionAt);
+
+        var plainMilli = plain.Enemies[0].Statuses[0].DotSnapshot.DamageMultiplierMilli;
+        var potionMilli = withPotion.Enemies[0].Statuses[0].DotSnapshot.DamageMultiplierMilli;
+        Assert.Equal(1.10, potionMilli / (double)plainMilli, 2);
+
+        // 快照锁在施加那一刻；之后的到期估值没有药水参数，不能再乘一次。
+        var atExpiry = BardMechanics.PlanStatusBonus.At(
+            in withPotion, potionAt + DotDurationMs).DamageMultiplierMilli;
+        Assert.True(atExpiry < potionMilli, "potion must not leak into the deferred multiplier");
+    }
+
+    /// <summary>
+    /// 伶牙俐齿的候选收益里，自身直伤只出现一次：扣掉 DirectRewardOf 之后，剩下的正好是续期价
+    /// <see cref="BardExpectedGain.RefreshSlotGain"/>（一次续两条）。
+    /// </summary>
+    [Fact]
+    public void IronJawsGainCountsItsOwnDirectDamageExactlyOnce()
+    {
+        var kernel = new BardPlanningKernel(60_000);
+        var state = BareState();
+        var old = new PlanStatusSlot { StatusId = CausticBiteStatus, Stacks = 1, Stamp = PlanFactStamp.Applied };
+        old.RefreshDotUntil(40_000, 1, PlanFactStamp.Applied, 0, 1_250, 0, 1_600, 0, 1_250);
+        state.Enemies[0].Statuses[0] = old;
+
+        var action = PlanAction.Of(IronJaws, PlanActionKind.Gcd, PlanTarget.EnemyOf(EnemyIdentity));
+        var gain = BardExpectedGain.Of(kernel, state, action);
+        Assert.True(float.IsFinite(gain));
+        Assert.True(kernel.Apply(state, action, out var after, out var effectiveAtMs));
+
+        var direct = BardRewardModel.DirectRewardOf(state, IronJaws, effectiveAtMs);
+        var slotGain = BardExpectedGain.RefreshSlotGain(
+            in state, in old, in after.Enemies[0].Statuses[0], effectiveAtMs, long.MaxValue, null);
+        Assert.True(direct > 0f);
+        Assert.Equal(slotGain, gain - direct, Relative(MathF.Abs(slotGain) + 1f));
+    }
+
+    /// <summary>
     /// 刷新一条还在跑的 DoT：只把手里剩余的跳从旧快照倍率换成新快照倍率，延长段按它自己到期时刻的倍率对账；
     /// 剩余跳那一项再按「已经过去的跳数占满存量的比例」折现。旧快照倍率更高时净收益为负——
     /// 刷新不是白送的，这条断言钉住「覆盖有代价」：判据不比整整一份 DoT 的差价，也不假装下一格再刷能拿到同样的倍率。

@@ -200,10 +200,9 @@ public class ScheduleFingerprintTests
         Assert.Equal(13, baselineText.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
 
         // 默认值下的整串指纹逐字节钉住：条件行不出现时，出厂排班的 hash 不许悄悄变。
-        // 当前默认是 `song 116 9500`（歌轴余量 1 500 落在军神段）、窗头 0/1/1/3，
-        // 装配 hash 与冠军快照逐字节相同。
+        // 当前默认是 `song 116 11000`（歌轴硬 120 秒、军神提前量 11 000）、窗头 0/1/1/3。
         Assert.Equal(
-            "f784f2af5ffef8a2e87ec5a501873617878c905786c95c88bc75d334ea4a5ca0",
+            "3e0ddf32fcf9602ff7c7419dea6da950b66ceaee28872bdc21e9a4153951e606",
             ScheduleFingerprint.ProductionDefault);
 
         var tail = SchedulePlan.Default with { WindowTailDot = new WindowTailDotStep(3_560, 1_500, 12_000) };

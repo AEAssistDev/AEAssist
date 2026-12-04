@@ -127,7 +127,7 @@ public sealed class BardResponseStoreTests
             [
                 new BardResponseSongStep("wanderers-minuet", cutLeadMs),
                 new BardResponseSongStep("mages-ballad", 2_000),
-                new BardResponseSongStep("armys-paeon", 9_500)
+                new BardResponseSongStep("armys-paeon", 11_000)
             ],
             [
                 new BardResponseBurstHeadStep(headAction, 0, null),

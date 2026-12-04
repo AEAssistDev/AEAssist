@@ -103,23 +103,28 @@ public class BardSongCycleLayoutTests
         }
     }
 
-    /// <summary>出厂余量 1 500 ⇒ 43/43/35.5，总计 121.5 秒，军神的切点提前量从 11 秒缩到 9.5 秒。</summary>
+    /// <summary>出厂余量 0 ⇒ 43/43/34，总计正好 120 秒；余量仍然只落在军神段（1 500 档 = 43/43/35.5）。</summary>
     [Fact]
-    public void TheDefaultSlackBuysOneAndAHalfSecondsOnTheArmysSegment()
+    public void TheShippedDefaultIsAHardOneHundredAndTwentySeconds()
     {
         var layout = BardSongCycle.LayoutFor(0, BardSongCycle.DefaultCycleSlackMs);
 
-        Assert.Equal(1_500, BardSongCycle.DefaultCycleSlackMs);
-        Assert.Equal((43_000L, 43_000L, 35_500L), (layout.WanderersMs, layout.MagesMs, layout.ArmysMs));
-        Assert.Equal(121_500, layout.TotalMs);
-        Assert.Equal(121_500, layout.PeriodMs);
+        Assert.Equal(0, BardSongCycle.DefaultCycleSlackMs);
+        Assert.Equal((43_000L, 43_000L, 34_000L), (layout.WanderersMs, layout.MagesMs, layout.ArmysMs));
+        Assert.Equal(120_000, layout.TotalMs);
+        Assert.Equal(120_000, layout.PeriodMs);
         Assert.Equal(0, layout.GapMs);
 
         // 余量只落在军神段：两首团辅歌的时长与切点一个字都没动。
-        Assert.Equal(43_000, BardSongCycle.CutDurationMs(BardSong.WanderersMinuet, 0, 1_500));
-        Assert.Equal(43_000, BardSongCycle.CutDurationMs(BardSong.MagesBallad, 0, 1_500));
-        Assert.Equal(2_000, BardSongCycle.CutLeadMs(BardSong.WanderersMinuet, 0, 1_500));
-        Assert.Equal(2_000, BardSongCycle.CutLeadMs(BardSong.MagesBallad, 0, 1_500));
+        Assert.Equal(43_000, BardSongCycle.CutDurationMs(BardSong.WanderersMinuet, 0, 0));
+        Assert.Equal(43_000, BardSongCycle.CutDurationMs(BardSong.MagesBallad, 0, 0));
+        Assert.Equal(2_000, BardSongCycle.CutLeadMs(BardSong.WanderersMinuet, 0, 0));
+        Assert.Equal(2_000, BardSongCycle.CutLeadMs(BardSong.MagesBallad, 0, 0));
+        Assert.Equal(11_000, BardSongCycle.CutLeadMs(BardSong.ArmysPaeon, 0, 0));
+
+        var slack = BardSongCycle.LayoutFor(0, 1_500);
+        Assert.Equal((43_000L, 43_000L, 35_500L), (slack.WanderersMs, slack.MagesMs, slack.ArmysMs));
+        Assert.Equal(121_500, slack.TotalMs);
         Assert.Equal(9_500, BardSongCycle.CutLeadMs(BardSong.ArmysPaeon, 0, 1_500));
     }
 

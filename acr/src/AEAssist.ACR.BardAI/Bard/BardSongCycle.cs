@@ -32,11 +32,14 @@ public static class BardSongCycle
     /// <summary>见 <see cref="MinBurstCycleMs"/>。</summary>
     public const long MaxBurstCycleMs = 200_000;
 
-    /// <summary>歌轴每个周期的显式余量（毫秒）：出厂 1 500，允许 <see cref="MinCycleSlackMs"/>..<see cref="MaxCycleSlackMs"/>。</summary>
-    /// <para>歌轴周期 = <see cref="CycleMs"/> + slack；「复唱就绪 → 真正切进去」的余量恒等于 slack，三首歌一样多。</para>
-    /// <para>余量 0 时切点与复唱就绪结构性重合，任何 +600 ms 的位移（完美音调让位）都会把切点推到复唱就绪之前。</para>
-    /// <para>余量全落在军神段，它同时是让位记账的预算上界（<c>BardScheduler.CanDeferSongCut</c>）。</para>
-    public const long DefaultCycleSlackMs = 1_500;
+    /// <summary>歌轴每个周期的显式余量（毫秒）：出厂 0（硬 120 秒），允许 <see cref="MinCycleSlackMs"/>..<see cref="MaxCycleSlackMs"/>。</summary>
+    /// <para>歌轴周期 = <see cref="CycleMs"/> + slack；余量 0 时三段合计正好一个复唱周期（43 / 43 / 34 秒），
+    /// 切歌由<b>绝对网格</b>判（<c>BardScheduler.TryDueSong</c>：过圈锚点 + 本首偏移就切），
+    /// 所以「复唱就绪 → 真正切进去」晚到的那一格只让本首短一点，不折成周期漂移——旧版按剩余量切，
+    /// 每圈累计 +1.2 秒，三圈之后放浪神（提前量 2 秒）就落到猛者之后了。</para>
+    /// <para>余量全落在军神段，它同时是让位记账的预算上界（<c>BardScheduler.CanDeferSongCut</c>）：
+    /// 余量 0 时这条让位（完美音调先占一格）自动关闭，切歌不再为诗心让位。</para>
+    public const long DefaultCycleSlackMs = 0;
 
     /// <summary>允许的最小余量（毫秒）：0 = 不买余量（三段合计正好 120 秒，切点与复唱就绪重合）。</summary>
     public const long MinCycleSlackMs = 0;

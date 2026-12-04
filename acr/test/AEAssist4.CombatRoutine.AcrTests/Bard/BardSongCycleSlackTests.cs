@@ -75,17 +75,18 @@ public class BardSongCycleSlackTests
     [Fact]
     public void TheFingerprintFollowsTheSlack()
     {
-        var tunedText = ScheduleFingerprint.CanonicalText(SchedulePlan.Default, BardPolicyParameters.Default);
-        Assert.Contains("song 116 9500\n", tunedText, StringComparison.Ordinal);
+        // 出厂余量 0：军神提前量就是「45 − 34」= 11 000，指纹里写的是这个数。
+        var shippedText = ScheduleFingerprint.CanonicalText(SchedulePlan.Default, BardPolicyParameters.Default);
+        Assert.Contains("song 116 11000\n", shippedText, StringComparison.Ordinal);
 
-        var zeroText = ScheduleFingerprint.CanonicalText(
-            SchedulePlan.Default.WithSongCycleSlack(0), BardPolicyParameters.Default);
-        Assert.Contains("song 116 11000\n", zeroText, StringComparison.Ordinal);
-        Assert.DoesNotContain("song 116 9500\n", zeroText, StringComparison.Ordinal);
+        var slackText = ScheduleFingerprint.CanonicalText(
+            SchedulePlan.Default.WithSongCycleSlack(1_500), BardPolicyParameters.Default);
+        Assert.Contains("song 116 9500\n", slackText, StringComparison.Ordinal);
+        Assert.DoesNotContain("song 116 11000\n", slackText, StringComparison.Ordinal);
 
         Assert.NotEqual(
             ScheduleFingerprint.Of(SchedulePlan.Default, BardPolicyParameters.Default),
-            ScheduleFingerprint.Of(SchedulePlan.Default.WithSongCycleSlack(0), BardPolicyParameters.Default));
+            ScheduleFingerprint.Of(SchedulePlan.Default.WithSongCycleSlack(1_500), BardPolicyParameters.Default));
     }
 
     // 走两圈：先在放浪神（轴首曲）锚一次第一拍，再在第二圈的轴首曲上重锚爆发窗头。

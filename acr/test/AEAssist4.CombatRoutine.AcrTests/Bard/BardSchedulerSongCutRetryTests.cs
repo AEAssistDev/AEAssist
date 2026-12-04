@@ -109,9 +109,10 @@ public class BardSchedulerSongCutRetryTests
         scheduler.NoteSkipped(in step, in state);
         Assert.Equal(1, scheduler.SongBlockCount);
 
-        // 换场/重开：计数归零，且下一段从 1 重新记（不是累加）。
+        // 换场/重开：计数归零，且下一段从 1 重新记（不是累加）。歌轴网格也从下一帧的观测重新对时。
         scheduler.Reset();
         Assert.Equal(0, scheduler.SongBlockCount);
+        scheduler.Observe(in state);
 
         Assert.True(scheduler.TryDue(in state, out step));
         scheduler.NoteSkipped(in step, in state);

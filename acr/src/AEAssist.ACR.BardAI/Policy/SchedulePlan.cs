@@ -14,7 +14,7 @@ namespace AEAssist.ACR.BardAI.Policy;
 public sealed record SchedulePlan
 {
     /// <summary>
-    /// 出厂排班：歌轴 WM→MB→AP（43 / 43 / 35.5 秒），四件团辅压在第 N-1、N 两拍上。
+    /// 出厂排班：歌轴 WM→MB→AP（43 / 43 / 34 秒，合计硬 120 秒），四件团辅压在第 N-1、N 两拍上。
     /// 窗头四件的 <see cref="BurstHeadStep.GcdOffset"/> **相对锚点那一拍**（锚点 = 猛者的落地拍）：
     /// 猛者当拍（0），战斗之声与光明神下一拍（1），纷乱箭第 4 拍（3）。一个 GCD 只有两个织入槽
     /// （<c>BardResolver.MaxWeavesPerCycle</c> = 2），offset 1 的两件分别落在那一拍的两个格子上，
@@ -24,9 +24,9 @@ public sealed record SchedulePlan
     /// 槽位可以按窗头是否织得进去分叉（<see cref="BurstHeadStep.GcdOffsetWhenHeadUnweavable"/> 与
     /// <see cref="ApexHoldStep.RagingRemainingAtLeastMsWhenHeadUnweavable"/>）：这是排班能力，出厂不启用——
     /// 条件化在事件驱动尺子上三集整场为负，未条件化的宽版每集更好但也被 m4s2 单目标窗口否证。
-    /// 切点写的是**提前量**：43 秒 = 45 − 2，35.5 秒 = 45 − 9.5。三段合计 = 复唱周期 120 秒 +
-    /// <see cref="BardSongCycle.DefaultCycleSlackMs"/>，即每首歌「复唱就绪 → 切进去」都留 1.5 秒余量；
-    /// 余量 0 时回到旧表的 43/43/34（提前量 2 000/2 000/11 000）。
+    /// 切点写的是**提前量**（相对自然到期的余量，`BardSongCycle.CutLeadMs` 推）：43 = 45 − 2、34 = 45 − 11；
+    /// 三段合计 = 复唱周期 120 秒 + <see cref="BardSongCycle.DefaultCycleSlackMs"/>（出厂 0 = 硬 120 秒）。
+    /// 切歌的判据是**绝对网格**而不是剩余量，所以提前量在这里只决定每段多长，不再折成周期漂移。
     /// </summary>
     public static readonly SchedulePlan Default = new()
     {
@@ -42,7 +42,12 @@ public sealed record SchedulePlan
         ],
         // 绝峰箭暂缓保持 8 s / 12 s：加宽到 16 s / 20 s 的三集整场为负，故默认不启用（能力仍在，见步骤定义）。
         ApexHold = new ApexHoldStep(16_496, 8_000, 12_000),
-        // DoT 续期那一发押在窗头未交齐时，快照会早于团辅落地：扣到窗头四件都交出再续。
+        // 窗头扣留伶牙俐齿：续期早于团辅落地会把快照记成没吃到增伤，之后每一跳都按低基准结算。
+        // 返场余音**不在这里扣**：它的门槛是「光辉的 3863 已挂」，而窗头四件里纷乱箭排在第 4 拍（offset 3），
+        // 按「整组交齐」扣会把起手/参考轴的「猛者 → 光辉 → 返场余音」形状系统性推到纷乱箭之后
+        // （训练器 3G100 实测：前 6 个 GCD 的节拍因此偏 200 ms）。战斗之声被推迟的成因是它自己在
+        // 「复唱差 120 ms」时占掉整格被搁置，已由 `TryDueBurst` 的「没充能不让位」+ `BurstRetryMs`
+        // 下界 600 ms 修掉，不需要扣 Encore。
         BurstHeadHold = [new BurstHeadHoldStep(3_560)],
         // 窗尾 DoT 排班：默认关。
         WindowTailDot = null
@@ -54,7 +59,8 @@ public sealed record SchedulePlan
     /// <summary>
     /// 按歌轴余量推出整条歌轴（WM→MB→AP 的切点提前量）。三首的提前量全部由
     /// <see cref="BardSongCycle.CutLeadMs"/> 推、不手写：余量只加在军神段，所以放浪神/贤者恒 2 000，
-    /// 军神 = 45 000 − (120 000 + slack − 86 000) = 11 000 − slack（slack=1 500 → 2 000/2 000/9 500）。
+    /// 军神 = 45 000 − (120 000 + slack − 86 000) = 11 000 − slack（出厂 slack = 0 → 2 000/2 000/11 000，
+    /// 三段 43/43/34 秒，合计正好 120 秒）。
     /// 这条链是单向的：改 <see cref="BardSongCycle.DefaultCycleSlackMs"/> 或走
     /// <see cref="WithSongCycleSlack"/> 都会同时改掉三段长度与切点，不存在「只改一半」的状态。
     /// </summary>
@@ -79,9 +85,9 @@ public sealed record SchedulePlan
     /// <summary>
     /// 这张表自己带的歌轴余量（毫秒）= 每首歌「旧的出厂提前量 − 表里的提前量」的最大值，夹到 ≥ 0。
     /// 排班表只存提前量、不存 slack（slack 是它的输入，存两份迟早对不上），所以余量从提前量**反推**：
-    /// 出厂表 2 000/2 000/9 500 反推出 1 500，`WithSongCycleSlack(2 500)` 反推出 2 500，余量 0 的表反推出 0；
+    /// 出厂表 2 000/2 000/11 000 反推出 0（硬 120 秒），`WithSongCycleSlack(2 500)` 反推出 2 500，
     /// 手写出比出厂提前量还大的表时反推为 0。唯一消费者是让位记账的预算上界
-    /// （<c>BardScheduler.CanDeferSongCut</c>）：一圈最多花 slack 毫秒，花完就不再让位。
+    /// （<c>BardScheduler.CanDeferSongCut</c>）：一圈最多花 slack 毫秒，花完就不再让位；出厂 0 = 不让位。
     /// </summary>
     public long SongCycleSlackMs
     {

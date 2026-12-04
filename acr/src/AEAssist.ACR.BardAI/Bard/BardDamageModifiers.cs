@@ -20,9 +20,12 @@ public static class BardDamageModifiers
     public const uint MagesBallad = 2_217u;
 
     /// <summary>药水「强化药」：自身伤害 ×1.10。规划状态里没有这一条（药水是道具不是动作，<c>facts.json</c> 只导动作表，<see cref="PlannerState.SelfStatuses"/> 永远读不到 49）。</summary>
-    /// <remarks>这个常量与倍率是为对账而留：世界侧有它、内核读不到它，这条差要写在代码里，而不是让读者以为两边一致。
-    /// 想让它生效得先把道具状态导进事实表（会改 <c>FactsHash</c>），所以这里不凭一个规划状态里不存在的 id 去乘。</remarks>
+    /// <remarks>内核不按这个 id 去乘：药水是否挂着由 <c>BardPlanningKernel.PotionActive</c> 这个运行时参数带进来，
+    /// 只有「此刻」的倍率用它；到期时刻与 T+45 的倍率不能假设药水还在。</remarks>
     public const uint Potion = 49u;
+
+    /// <summary>药水的倍率；只由运行时参数决定用不用，不扫状态槽。</summary>
+    public const float PotionMultiplier = 1.10f;
 
     /// <summary>猛者强击的倍率。</summary>
     public const float RagingStrikesMultiplier = 1.15f;

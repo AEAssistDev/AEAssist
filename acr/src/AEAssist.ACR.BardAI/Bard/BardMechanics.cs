@@ -482,16 +482,18 @@ public static class BardMechanics
         int DirectHitMultiplierMilli)
     {
         /// <summary>在某个生效时刻锁定的面板数（千分比）。</summary>
-        /// <para>与世界侧 <c>SimulatedCombatWorld.Damage.cs</c> 的 <c>RuntimeFor</c> 同口径：增伤倍率 = 自身所有增益的乘积 × 队伍支援窗系数，
+        /// <para>与世界侧 <c>SimulatedCombatWorld.Damage.cs</c> 的 <c>RuntimeFor</c> 同口径：增伤倍率 = 自身所有增益的乘积 × 队伍支援窗系数 ×（此刻药水是否挂着 ? 1.10 : 1），
         /// 发动率 = 绝对暴击/直击率（含裸装基准），倍率 = 1.4 / 1.25。必须带 <paramref name="state"/>，否则看不见身上任何一条增益。</para>
         /// <para>那几条倍率在 <see cref="BardDamageModifiers"/> 与 <see cref="BardRateModifiers"/> 里（与 <c>SimulatedActionSpec</c> 必须逐位一致），
-        /// 不能以「没进 facts.json」为由跳过。药水（状态 49，×1.10）不在里面：facts.json 只导动作不导道具状态，49 永远进不了 <see cref="PlannerState.SelfStatuses"/>，
-        /// <see cref="BardDamageModifiers.Potion"/> 那条天然不命中；观测侧用的是投影层拍下的倍率，那一份含药水。</para>
+        /// 不能以「没进 facts.json」为由跳过。药水（状态 49，×1.10）是运行时事实而不是规划状态字段：facts.json 只导动作不导道具状态，49 进不了
+        /// <see cref="PlannerState.SelfStatuses"/>，所以由 <paramref name="potionActive"/> 显式带进来，且只对「此刻」传 true——到期时刻与 T+45 的倍率不能假设药水还在。</para>
         public static PlanStatusBonus At(
-            in PlannerState state, long effectiveAtMs, PlanPartyProfile? partyProfile = null)
+            in PlannerState state, long effectiveAtMs, PlanPartyProfile? partyProfile = null, bool potionActive = false)
         {
             var multiplier = BardDamageModifiers.ProductAt(in state, effectiveAtMs)
                              * (partyProfile ?? PlanPartyProfile.Baseline).PlayerDamageFactorAt(effectiveAtMs);
+            if (potionActive)
+                multiplier *= BardDamageModifiers.PotionMultiplier;
 
             BardRateModifiers.RatesAt(in state, effectiveAtMs, out var criticalRate, out var directRate);
 

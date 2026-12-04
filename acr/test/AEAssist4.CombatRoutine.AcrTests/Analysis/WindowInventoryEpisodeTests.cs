@@ -37,12 +37,13 @@ public class WindowInventoryEpisodeTests
         // 窗区间逐位钉死：这是"团辅实际落地的时刻并集连通分量"推出来的，
         // 与战斗轴无关，也是这个功能能被对拍的那一部分。
         Assert.Equal(
-            [(1_200L, 25_600L), (125_600L, 148_400L), (247_700L, 270_200L), (368_600L, 391_100L)],
+            [(1_200L, 25_600L), (125_200L, 148_000L), (245_300L, 268_100L), (366_000L, 388_200L)],
             ledger.Windows.Select(window => (window.StartMs, window.EndMs)).ToArray());
 
-        // 验收锚：每窗碎心箭发数 3,2,1,2（窗内合计 8）。
+        // 验收锚：每窗碎心箭发数 3,2,2,1（窗内合计 8）。窗沿跟着团辅落地时刻走，歌轴钉成硬 120 秒之后
+        // 第三、四窗各前移约 2.4 秒，第二、三窗之间那一发因此从「第三窗尾」挪到「第三窗内」，合计不变。
         Assert.Equal(
-            [3L, 2L, 1L, 2L],
+            [3L, 2L, 2L, 1L],
             ledger.Windows.Select(window => window.RowOf("heartbreak-shot").UsedInside).ToArray());
 
         // 窗内 8 发、整场 49 发：与背景里那份实测读数一致。
@@ -87,7 +88,7 @@ public class WindowInventoryEpisodeTests
         var ledger = EpisodeInventoryProbe.Run(scenario);
 
         var window = ledger.Windows[1];
-        Assert.Equal(125_600, window.StartMs);
+        Assert.Equal(125_200, window.StartMs);
 
         var row = window.RowOf("empyreal-arrow");
         Assert.Equal(0, row.Arrived);

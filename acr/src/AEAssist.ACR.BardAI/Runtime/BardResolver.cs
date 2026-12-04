@@ -204,6 +204,9 @@ public sealed class BardResolver
     /// <summary>这一帧是否交出了爆发药（见 <see cref="BardPotionRule"/>）。</summary>
     public bool HasPotion { get; private set; }
 
+    /// <summary>这一帧观测到的药水状态是否还挂着（与 <see cref="BardState.HasPotionBuff"/> 同一口径）；DoT 的「此刻」倍率读它。</summary>
+    public bool HasPotionBuff => _kernel.PotionActive;
+
     /// <summary>最近一发 GCD 的目标（宿主对象身份；自身动作为 null）。</summary>
     public PlanTargetId LastGcdTarget { get; private set; }
 
@@ -659,6 +662,9 @@ public sealed class BardResolver
         // DoT 的快照倍率是跨帧事实，必须写回观测层再投影——否则投影出来的 `Potency` 用的是旧倍率。
         _memory.ProjectDotSnapshots(frame, _observation);
         var state = _observation.State;
+
+        // 药水是运行时事实而不是规划状态字段：把它推进内核，候选择优看的「此刻」倍率才与观测层那份快照同一把尺子。
+        _kernel.PotionActive = state.HasPotionBuff;
 
         // **安全层判决每帧只算一次**，且必须早于裁剪：窗头扣留要知道"这一拍是不是非要续期"，命中就让开
         // （`BardPruneRules` 不登记那一发）。判据本身仍只有 `BardSafetyPolicy` 一份实现。

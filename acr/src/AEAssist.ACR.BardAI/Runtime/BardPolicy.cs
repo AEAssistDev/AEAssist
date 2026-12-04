@@ -212,6 +212,9 @@ public sealed class BardPolicy
     /// <summary>狂风蚀箭身上那份快照的增伤倍率（语义同上）。</summary>
     public float StormSnapshotMultiplier => _memory.StormSnapshotMultiplier;
 
+    /// <summary>这一帧药水是否还挂着（诊断/离线复算用）；DoT 的「此刻」倍率与观测侧快照读的是同一份事实。</summary>
+    public bool HasPotionBuff => _resolver.HasPotionBuff;
+
     public bool IsDead => _recovery.IsDead;
 
     public int DeathCount => _recovery.DeathCount;

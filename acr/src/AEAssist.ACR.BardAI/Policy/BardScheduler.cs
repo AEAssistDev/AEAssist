@@ -15,10 +15,10 @@ public readonly record struct ScheduledStep(uint ActionId);
 
 /// <summary>
 /// 把 <see cref="SchedulePlan"/> 变成「这一帧该交哪一件」的状态机，一个策略实例一个。
-/// 它只做两件事：**歌轴**（本首歌剩余量到了切点就交出轴上的下一首）与**爆发窗头**（窗头之后按 GCD 序号
-/// 交出开关）。两件事都是「到点就交」，不参与收益排序——三首歌的复唱是 120 秒、开关与纷乱箭的威力是 0，
-/// 逐拍估值给不出这两个答案。排班未覆盖的地方一律放行：歌轴空时换歌仍由
-/// <see cref="Valuation.BardSongValue.Delta"/> 裁决，爆发项为空时零威力动作照旧不交。
+/// 它只做两件事：**歌轴**（过了一圈锚点 + 本首偏移的绝对网格目标就交出轴上的下一首，天然硬 120 秒）
+/// 与**爆发窗头**（窗头之后按 GCD 序号交出开关）。两件事都是「到点就交」，不参与收益排序——
+/// 三首歌的复唱是 120 秒、开关与纷乱箭的威力是 0，逐拍估值给不出这两个答案。排班未覆盖的地方一律放行：
+/// 歌轴空时换歌仍由 <see cref="Valuation.BardSongValue.Delta"/> 裁决，爆发项为空时零威力动作照旧不交。
 /// 爆发窗锚点有三处来源，**时间轴优先**：声明了 `Allowed` 窗时锚点取窗头（<see cref="PlannerState.InBurstWindow"/>
 /// 的上升沿）；复活后落网格的重锚取当帧（<see cref="AlignCycleAnchor"/>）；两者都没有时退回**开打第一拍**
 /// （<see cref="AnchorAtCombatFirstBeat"/>）+ `(N-1)` 个 GCD 槽并按 120 秒周期复现——
@@ -52,6 +52,16 @@ public sealed class BardScheduler
     // 一首一圈最多让一次、一刀 +600 毫秒，三首就是 1 800 毫秒，已经超过出厂余量 1 500——
     // 所以「每首一次」不够，必须再拿这个总账卡住第三刀（见 `CanDeferSongCut`）。
     private long _songDeferralSpentMs;
+
+    // 歌轴周期的**绝对**起点（毫秒，轴首曲起唱的时刻）。`NeverMs` = 还没起唱。
+    // 切歌判据是「现在过了这一首的网格目标没有」而不是「这一首还剩多少」：按剩余量切，每次都会晚到下一个
+    // 织入格，一圈累计 +1 秒以上，几圈之后放浪神就会落到猛者之后。网格目标按整圈推进（+120 秒），
+    // 于是晚到的织入格只让这一段短一点，不会带到下一圈。
+    private long _songGridAnchorMs = NeverMs;
+
+    // 本帧要去切的网格目标时刻（`NoteSubmitted` 用它推进 `_songGridAnchorMs`）。
+    // 落点写成目标而不是实际落地时刻，是「延迟不积累」的那一半保证。
+    private long _songCutTargetMs = NeverMs;
 
     // 爆发窗头的锚点与每一件「这一圈交出没有 / 什么时候可以再试」。`NeverMs` = 当前没有可排的窗。
     private long _burstAnchorMs = NeverMs;
@@ -115,6 +125,12 @@ public sealed class BardScheduler
     /// 而 <c>ExecutionWindow.WeaveLockBudgetMs</c> 的出厂值就是 600。所以「本 GCD 第二格」= GCD 起点 + 600 ms。
     /// </summary>
     public const long WeaveLockBudgetMs = 600;
+
+    /// <summary>
+    /// 歌轴网格的「重新对齐」阈值（毫秒）：一刀比网格目标晚出这么多还没交出去（被搁置、歌断档、刚复活），
+    /// 就把网格钉到这一刀上重新开始，而不是按原网格连切两首去追。正常晚到只有几百毫秒（下一个织入格）。
+    /// </summary>
+    public const long SongGridResyncMs = 5_000;
 
     /// <summary>
     /// 一个 GCD 槽里最多几发 oGCD（两发）：**宿主执行面的策略默认值**（`ExecutionHostState.MaxWeaves`，
@@ -217,6 +233,8 @@ public sealed class BardScheduler
         _songBlockActive = false;
         _songCutDeferredSong = -1;
         _songDeferralSpentMs = 0;
+        _songGridAnchorMs = NeverMs;
+        _songCutTargetMs = NeverMs;
         _lastWindowOpen = false;
         _combatFirstBeatMs = NeverMs;
         ClearBurst();
@@ -234,6 +252,12 @@ public sealed class BardScheduler
         _observedAtMs = state.NowMs;
 
         var song = BardMechanics.SongOf(in state);
+
+        // 第一次看到在唱的歌 = 这一把的歌轴原点：从「当前这首已经唱了多久」反推周期起点，
+        // 这样起手 plan 预铺的放浪神（或中途复活时先起唱的第二首）也能把网格对上。
+        if (song != 0 && _songGridAnchorMs == NeverMs)
+            _songGridAnchorMs = SongGridStartOf(in state, song);
+
         if (song != _lastSong)
         {
             _lastSong = song;
@@ -248,6 +272,15 @@ public sealed class BardScheduler
             if (_plan.SongAxis.Count > 0 && song == SongOfStep(0))
             {
                 _songDeferralSpentMs = 0;
+
+                // 网格按整圈推进。走排班自己切的路径已经在 `NoteSubmitted` 里推过（锚点 = 目标时刻，
+                // 落地晚多少都不带进下一圈）；这里只补「歌不是排班切的」——起手 plan 与恢复控制器会直接切。
+                if (_songGridAnchorMs != NeverMs && state.NowMs - _songGridAnchorMs >= SongCycleLengthMs)
+                {
+                    var cycles = (state.NowMs - _songGridAnchorMs) / SongCycleLengthMs;
+                    _songGridAnchorMs += cycles * SongCycleLengthMs;
+                }
+
                 if (!state.BurstWindowKnown)
                     RestartBurst(in state);
             }
@@ -329,6 +362,15 @@ public sealed class BardScheduler
 
         // 歌落地 = 这一段搁置成功结束，下一次被判非法要重新记一段。
         _songBlockActive = false;
+
+        // 切到轴首曲 = 一个整圈结束：锚点推进到**目标时刻**而不是落地时刻，晚到多少都不进下一圈。
+        if (_songCutTargetMs != NeverMs
+            && _plan.SongAxis.Count > 0
+            && step.ActionId == _plan.SongAxis[0].ActionId)
+        {
+            _songGridAnchorMs = _songCutTargetMs;
+            _songCutTargetMs = NeverMs;
+        }
     }
 
     /// <summary>
@@ -370,15 +412,17 @@ public sealed class BardScheduler
         }
     }
 
-    // 搁置多久再看：调用方能算出「复唱还差多久」时按那个数走（夹在一个 GCD 槽与整段搁置之间），算不出就用整段。
-    // 夹下界：一被拒就每帧重问会把 `noteSkipped` 刷成帧数，读数就没意义了；夹上界：复唱差 5 秒以上时整段仍更便宜。
+    // 搁置多久再看：调用方能算出「复唱还差多久」时按那个数走（夹在一个**织入格**与整段搁置之间），算不出就用整段。
+    // 下界是织入格（600 毫秒）而不是整个 GCD 槽：差 120 毫秒的复唱必须能在同一 GCD 的第二格补上，
+    // 夹到 2 000 毫秒等于把窗头的一件推到下一个 GCD（本场实测：战斗之声被推到返场余音之后）。
+    // 上界：复唱差 5 秒以上时整段仍更便宜。
     private long BurstRetryMs(long retryAfterMs)
     {
         var grace = _parameters.BurstStepSkipGraceMs;
         if (retryAfterMs <= 0)
             return grace;
 
-        return Math.Clamp(retryAfterMs, GeneratedFacts.GcdSlotMs, grace);
+        return Math.Clamp(retryAfterMs, WeaveLockBudgetMs, grace);
     }
 
     /// <summary>
@@ -532,11 +576,13 @@ public sealed class BardScheduler
         return written;
     }
 
-    // 歌分支：正在唱轴上的歌，且本首剩余量到了「提前量 + 织入余量」，就交出下一首（环形）。
+    // 歌分支：网格目标过了就交出下一首（环形）。目标 = 圈锚点 + 这一首在本圈的偏移；圈锚点按**整圈**推进，
+    // 所以织入格晚到的几百毫秒只让上一首短一点，不会带到下一圈（按剩余量切的旧写法每圈累计 +1.2 秒，
+    // 几圈之后放浪神就落到猛者之后了）。
     private bool TryDueSong(in PlannerState state, out ScheduledStep step)
     {
         step = default;
-        if (_plan.SongAxis.Count == 0)
+        if (_plan.SongAxis.Count == 0 || _songGridAnchorMs == NeverMs)
             return false;
 
         var index = IndexOf(BardMechanics.SongOf(in state));
@@ -546,22 +592,64 @@ public sealed class BardScheduler
         if (state.NowMs < _songBlockedUntilMs)
             return false;
 
-        if (!state.TryGetGauge(PlanGaugeField.SongRemainingMs, out var remainingMs))
+        var nextIndex = (index + 1) % _plan.SongAxis.Count;
+        var gridTargetMs = _songGridAnchorMs
+            + (nextIndex == 0 ? SongCycleLengthMs : OffsetOfSong(nextIndex));
+
+        // 提前量只用来抵消宿主的一次提交延迟（旧写法的 `SongCutWeaveLeadMs`）：它让这一刀落在网格目标**之前**
+        // 一个织入余量，而锚点推进的始终是**未平移**的网格目标，所以逐圈不会积累成相位漂移。
+        if (state.NowMs + _parameters.SongCutWeaveLeadMs < gridTargetMs)
             return false;
 
-        if (remainingMs > _plan.SongAxis[index].CutLeadMs + _parameters.SongCutWeaveLeadMs)
-            return false;
+        var next = _plan.SongAxis[nextIndex];
 
-        var next = _plan.SongAxis[(index + 1) % _plan.SongAxis.Count];
-
-        // 复唱没就绪就不叫「到期」。切点按歌剩余算，而下一首的充能比它晚 1-2 秒是**常态**（一首歌被切得比
-        // 它自己的复唱略早）；照旧交出去只会被拒一次、记一次 `noteSkipped.song`，于是这个读数变成
-        // 「每个周期一条」的相位噪声而不是失误数——歌该在哪一拍切完全没变。
+        // 复唱没就绪：静默等下一帧，**不搁置、不计数**。下一首的充能正好落在目标时刻（它自己 120 秒前那一刀
+        // + 120 秒），而那一刀可能晚到过一格，所以「目标已过、充能还差几百毫秒」是常态；照旧搁置
+        // `SongCutRetryMs` 会把这一刀推到下一个 GCD，相位就是从这种地方开始偏的。
         if (!HasCharge(in state, next.ActionId))
             return false;
 
+        // 已经晚了半圈以上（被搁置、断档、复活）：把网格重新钉到这一刀上，否则接下来会连切两首。
+        if (state.NowMs - gridTargetMs > SongGridResyncMs)
+            gridTargetMs = state.NowMs;
+
         step = new ScheduledStep(next.ActionId);
+        _songCutTargetMs = gridTargetMs;
         return true;
+    }
+
+    // 一圈的总长（毫秒）：一首的时长 = 自然时长 − 提前量；余量为 0 时正好 120 000。
+    private long SongCycleLengthMs
+    {
+        get
+        {
+            var total = 0L;
+            foreach (var entry in _plan.SongAxis)
+                total += BardSongCycle.SongDurationMs - entry.CutLeadMs;
+
+            return total > 0 ? total : BardSongCycle.CycleMs;
+        }
+    }
+
+    // 轴上第 index 首起唱时，本圈已经过了多久（毫秒）。
+    private long OffsetOfSong(int index)
+    {
+        var offset = 0L;
+        for (var i = 0; i < index && i < _plan.SongAxis.Count; i++)
+            offset += BardSongCycle.SongDurationMs - _plan.SongAxis[i].CutLeadMs;
+
+        return offset;
+    }
+
+    // 从「当前这首已经唱了多久」反推圈锚点（起手预铺、中途复活都靠它把网格对上）。
+    private long SongGridStartOf(in PlannerState state, int song)
+    {
+        var index = Math.Max(0, IndexOf(song));
+        var elapsed = 0L;
+        if (state.TryGetGauge(PlanGaugeField.SongRemainingMs, out var remaining) && remaining > 0)
+            elapsed = Math.Clamp(BardSongCycle.SongDurationMs - remaining, 0, BardSongCycle.SongDurationMs);
+
+        return state.NowMs - elapsed - OffsetOfSong(index);
     }
 
     // 这一发在自己的复唱组里还有充能吗。查不到动作或查不到组就当「有」：调度器不猜职业表。
@@ -597,6 +685,12 @@ public sealed class BardScheduler
 
             var item = _plan.BurstHead[index];
             if (state.NowMs < DueAt(item))
+                continue;
+
+            // 复唱没就绪的件**不让位**：`DueAt` 只是「排班说该在这一格」，差 120 毫秒也是差。让它先占住这一格
+            // 再被拒，同一格里后面的那一件（战斗之声 / 光辉）就会被整段搁置，窗头直接滑到下一个 GCD。
+            // 这里静默跳过它，后面那件照常交出，它自己在同一 GCD 的第二格补上——顺序不变，只少丢一格。
+            if (!HasCharge(in state, item.ActionId))
                 continue;
 
             // 本圈保序：猛者（101）还没交出时，光辉（25785）到期也不交出，否则光辉先落地、它的返场余音会早猛者
@@ -700,7 +794,15 @@ public sealed class BardScheduler
             return state.NowMs;
 
         var leadMs = Math.Max(0, PartyWindowStartMs - GeneratedFacts.GcdSlotMs);
-        var cycles = Math.Max(0, (state.NowMs - _combatFirstBeatMs) / PartyBuffCycleMs);
+
+        // 周期号**四舍五入**，不整除截断：歌轴固定在 120 秒网格上之后，放浪神比第一拍早约一个半秒起唱，
+        // 截断会把这一圈算成上一圈，`RestartBurst` 于是退回上一个窗头、四件立刻全部到期。
+        var cycles = Math.Max(
+            0,
+            (long)Math.Round(
+                (double)(state.NowMs - _combatFirstBeatMs) / PartyBuffCycleMs,
+                MidpointRounding.AwayFromZero));
+
         return _combatFirstBeatMs + leadMs + (cycles * PartyBuffCycleMs);
     }
 
