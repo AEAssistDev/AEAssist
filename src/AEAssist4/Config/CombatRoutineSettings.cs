@@ -17,7 +17,13 @@ public sealed class CombatRoutineSettings
     public bool VerboseLog { get; set; }
     // 宿主插槽策略：允许常规决策占第三插（plan 里明确声明要第三插的步骤不受这个开关限制）。
     public bool AllowTripleWeave { get; set; }
-    // 统一控制副本读条减伤和职业循环的自动防护。
+    // 将 PvE 战斗中手动按下的热栏技能交给 ACR 调度。
+    public bool QueueManualActions { get; set; }
+    // 所有 ACR 共用的自动爆发开关。
+    public bool BurstEnabled { get; set; } = true;
+    // 所有 ACR 共用的进攻性AoE开关。
+    public bool AoeEnabled { get; set; } = true;
+    // 控制职业循环的副本读条减伤和自动防护。
     public bool AutoMitigation { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }
@@ -27,6 +33,11 @@ public sealed class CombatRoutineSettings
     public bool AutoRaise { get; set; } = true;
     public bool AllowHardcastRaise { get; set; }
     public RaiseTargetScope RaiseScope { get; set; } = RaiseTargetScope.PartyOnly;
+    // 在非战斗移动时自动使用速行。
+    public bool AutoPeloton { get; set; }
+    // 在 PvE 战斗中自动打断敌人的可打断读条，按当前职能读取对应开关。
+    public bool AutoHeadGraze { get; set; }
+    public bool AutoInterject { get; set; }
     // 战斗浮层布局设置独立持久化在 overlay-layout.json（见 Framework/Windows/OverlayLayout.cs）。
     // 用户为每种主属性选定的爆发药物品 id（0 或缺失表示还没选）。这是全局偏好，与具体 ACR 无关；
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。

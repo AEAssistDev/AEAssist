@@ -9,6 +9,9 @@ public interface ICombatRoutineService
     bool IsEnabled { get; set; }
     bool IsPaused { get; set; }
     bool IsStopped { get; set; }
+    bool IsAutoMitigationEnabled { get; set; }
+    bool IsBurstEnabled { get; set; }
+    bool IsAoeEnabled { get; set; }
     CombatRoutineSnapshot Snapshot { get; }
     ContractExecutionResult RequestSprint(string source = "ui-sprint");
     /// <summary>调用命名命令。<paramref name="invokerKey"/> 是触发它的把手名（热键 key 等），只用于诊断来源。</summary>

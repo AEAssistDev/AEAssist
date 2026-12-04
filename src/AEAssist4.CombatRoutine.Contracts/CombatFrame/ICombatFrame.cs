@@ -48,4 +48,8 @@ public interface ICombatFrame
     AoeTargetingDecision AoeTargeting => default;
     /// <summary>宿主的全局自动减伤开关，供职业的自动防护规则读取。</summary>
     bool AutoMitigationEnabled => false;
+    /// <summary>框架当前禁止 ACR 开启爆发或使用爆发药。</summary>
+    bool BurstDisabled => false;
+    /// <summary>框架当前禁止有范围伤害的动作和AoE目标推荐。</summary>
+    bool AoeDisabled => false;
 }

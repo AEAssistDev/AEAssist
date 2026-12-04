@@ -56,10 +56,7 @@ public sealed class MachinistProbeTracker : IJobProbeTracker
         JobProbeLines.Field(_builder, "key", key);
         JobProbeLines.Field(_builder, "id", actualId);
         JobProbeLines.Field(_builder, "seq", sequence);
-        var settings = context.Settings;
-        var enabled = settings is not null && settings.TryGetValue("aoe", out var setting) && setting.Kind == SettingValueKind.Bool
-            ? setting.Bool : (bool?)null;
-        JobProbeLines.Field(_builder, "aoe", enabled);
+        JobProbeLines.Field(_builder, "aoe", !context.Frame.AoeDisabled);
         AppendFrame(_builder, context.Frame);
         sink.Append("mchAoe", _builder.ToString());
     }

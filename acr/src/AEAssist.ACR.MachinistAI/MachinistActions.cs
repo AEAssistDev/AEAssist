@@ -11,20 +11,21 @@ internal static class MachinistActions
     public static readonly ActionCatalogEntry Clean = Gcd("heated-clean-shot", MachinistJobFacts.CleanShot, resolve: true);
     public static readonly ActionCatalogEntry Drill = Gcd("drill", MachinistJobFacts.Drill);
     public static readonly ActionCatalogEntry Anchor = Gcd("air-anchor", MachinistJobFacts.HotShot, resolve: true);
-    public static readonly ActionCatalogEntry ChainSaw = Gcd("chain-saw", MachinistJobFacts.ChainSaw, resolve: true);
-    public static readonly ActionCatalogEntry Excavator = Gcd("excavator", MachinistJobFacts.Excavator);
-    public static readonly ActionCatalogEntry FullMetal = Gcd("full-metal-field", MachinistJobFacts.FullMetalField);
+    public static readonly ActionCatalogEntry ChainSaw = Gcd("chain-saw", MachinistJobFacts.ChainSaw, resolve: true) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Excavator = Gcd("excavator", MachinistJobFacts.Excavator) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry FullMetal = Gcd("full-metal-field", MachinistJobFacts.FullMetalField) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry HeatShot = Gcd("blazing-shot", MachinistJobFacts.HeatBlast, resolve: true);
-    public static readonly ActionCatalogEntry Spread = Gcd("scattergun", MachinistJobFacts.SpreadShot, resolve: true);
-    public static readonly ActionCatalogEntry Crossbow = Gcd("auto-crossbow", MachinistJobFacts.AutoCrossbow);
-    public static readonly ActionCatalogEntry Bioblaster = Gcd("bioblaster", MachinistJobFacts.Bioblaster);
-    public static readonly ActionCatalogEntry Reassemble = Ogcd("reassemble", MachinistJobFacts.Reassemble, self: true);
-    public static readonly ActionCatalogEntry Wildfire = Ogcd("wildfire", MachinistJobFacts.Wildfire, resolve: true);
-    public static readonly ActionCatalogEntry Barrel = Ogcd("barrel-stabilizer", MachinistJobFacts.BarrelStabilizer, self: true);
+    public static readonly ActionCatalogEntry Spread = Gcd("scattergun", MachinistJobFacts.SpreadShot, resolve: true) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Crossbow = Gcd("auto-crossbow", MachinistJobFacts.AutoCrossbow) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Bioblaster = Gcd("bioblaster", MachinistJobFacts.Bioblaster) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Reassemble = Ogcd("reassemble", MachinistJobFacts.Reassemble, self: true) with { StartsBurst = true };
+    public static readonly ActionCatalogEntry Wildfire = Ogcd("wildfire", MachinistJobFacts.Wildfire, resolve: true) with { StartsBurst = true };
+    public static readonly ActionCatalogEntry Barrel = Ogcd("barrel-stabilizer", MachinistJobFacts.BarrelStabilizer, self: true) with { StartsBurst = true };
     public static readonly ActionCatalogEntry Hypercharge = Ogcd("hypercharge", MachinistJobFacts.Hypercharge, self: true);
     public static readonly ActionCatalogEntry Robot = Ogcd("automaton-queen", MachinistJobFacts.RookAutoturret, self: true, resolve: true);
-    public static readonly ActionCatalogEntry Gauss = Ogcd("double-check", MachinistJobFacts.GaussRound, resolve: true);
-    public static readonly ActionCatalogEntry Ricochet = Ogcd("checkmate", MachinistJobFacts.Ricochet, resolve: true);
+    public static readonly ActionCatalogEntry Gauss = Ogcd("double-check", MachinistJobFacts.GaussRound, resolve: true)
+        with { AoeReplacementId = MachinistJobFacts.DoubleCheck };
+    public static readonly ActionCatalogEntry Ricochet = Ogcd("checkmate", MachinistJobFacts.Ricochet, resolve: true) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry Tactician = Ogcd("tactician", MachinistJobFacts.Tactician, self: true);
     public static readonly ActionCatalogEntry Dismantle = Ogcd("dismantle", MachinistJobFacts.Dismantle);
 

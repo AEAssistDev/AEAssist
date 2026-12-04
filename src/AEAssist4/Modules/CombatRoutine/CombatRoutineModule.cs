@@ -38,7 +38,7 @@ public sealed class CombatRoutineModule : IModule
 
     public void DrawContent()
     {
-        // ── 顶部工具栏：启用/暂停/停止，始终可见，不随页签切换消失 ──
+        // ── 顶部工具栏：启用调度、暂停、停止，始终可见 ──
         ConfigCheckbox.Draw(App.Loc("combat.enabled"), _combatRoutine.IsEnabled, enabled => // 启用调度
             _combatRoutine.IsEnabled = enabled);
 

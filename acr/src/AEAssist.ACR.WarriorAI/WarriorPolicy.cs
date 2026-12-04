@@ -18,7 +18,7 @@ internal static class WarriorPolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var target = AttackTarget(frame);
+        var target = AttackTarget(frame) ?? WarriorEnmity.OwnedTarget(frame, context);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
@@ -38,7 +38,7 @@ internal static class WarriorPolicy
         var beast = frame.JobGauge?.Warrior?.Beast;
         var infuriateNeedsRoom = NeedsInfuriateRoom(frame, beast, InfuriateCapHorizon(level, gcdMs));
         var roomBeforeRelease = NeedsRoomBeforeRelease(frame, level, beast, gcdMs);
-        var extendWithRelease = tempest > gcdMs + ProcMarginMs && Ready(frame, Burst)
+        var extendWithRelease = !frame.BurstDisabled && tempest > gcdMs + ProcMarginMs && Ready(frame, Burst)
             && !roomBeforeRelease && releaseStacks == 0;
         var refreshTempest = tempest <= Math.Clamp(4 * gcdMs, 7000, 15_000) && !extendWithRelease;
         var combo = PickCombo(frame, level, target, withinMeleeRange, hits, refreshTempest);
@@ -100,18 +100,20 @@ internal static class WarriorPolicy
             return defense;
         if (WarriorDefense.AllyEmergency(frame, level) is { } allyDefense)
             return allyDefense;
+        if (WarriorEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
+            return enmity;
         if (context.ReadBool(WarriorSettings.Defiance)
             && FrameQuery.Status(frame, frame.Player.ObjectId, DefianceStatus) is null && Ready(frame, Defiance))
             return SelfOgcd(Defiance);
 
-        var target = AttackTarget(frame);
+        var target = AttackTarget(frame) ?? WarriorEnmity.OwnedTarget(frame, context);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
         var melee = CanReach(frame, HeavySwing, target, withinMeleeRange);
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
         var hits = CountNearby(frame);
         var tempest = HasStatus(frame, TempestStatus);
-        var canApplyTempest = level >= TempestAoeLevel;
+        var canApplyTempest = level >= (frame.AoeDisabled ? TempestSingleLevel : TempestAoeLevel);
         var hasUptime = melee || hits > 0;
         var gcdMs = GcdDuration(frame);
         var raid = WarriorPartyBurst.Read(frame, target);
@@ -122,12 +124,12 @@ internal static class WarriorPolicy
             && (!expectedSoon || Remaining(frame, WrathReadyStatus) <= gcdMs || Ready(frame, Burst)))
             return SelfOgcd(Wrath);
 
-        if (hasUptime && (!canApplyTempest || tempest)
+        if (!frame.BurstDisabled && hasUptime && (!canApplyTempest || tempest)
             && !releasing && !HasStatus(frame, BerserkStatus) && !HasStatus(frame, WrathReadyStatus)
             && Ready(frame, Burst) && !NeedsRoomBeforeRelease(frame, level, beast, gcdMs))
             return SelfOgcd(Burst);
 
-        if (melee && releasing && target is ({ IsBoss: true } or { IsDummy: true })
+        if (!frame.BurstDisabled && melee && releasing && target is ({ IsBoss: true } or { IsDummy: true })
             && WarriorPartyBurst.Phase(frame) is <= 22_000 && context.ReadBool(WarriorSettings.Potion)
             && FrameQuery.ActionReady(frame, Potion.Key))
             return IntentBuild.Potion(Potion.Key);
@@ -166,10 +168,11 @@ internal static class WarriorPolicy
         if (hits > 0 && combo == Overpower.CanonicalId && Ready(frame, Tempest))
             return Tempest;
 
-        // 40–49 级只有秘银暴风能建立战场风暴。
-        if (hits > 0 && (hits >= 3 || hits >= 2 && level < 26
-            || refreshTempest && level is >= TempestAoeLevel and < TempestSingleLevel)
-            && Ready(frame, Overpower))
+        // 拉小怪时覆盖两只即可起手打范围连击。40–49 级也可用秘银暴风建立战场风暴。
+        var preferAreaCombo = hits >= 3 || hits == 2
+            && (level < 26 || target is { IsHostile: true, IsBoss: not true, IsDummy: not true });
+        var needsAreaTempest = hits > 0 && refreshTempest && level is >= TempestAoeLevel and < TempestSingleLevel;
+        if ((preferAreaCombo || needsAreaTempest) && Ready(frame, Overpower))
             return Overpower;
 
         if (combo == Maim.CanonicalId)
@@ -187,25 +190,25 @@ internal static class WarriorPolicy
     private static ActionCatalogEntry? PickSpender(ICombatFrame frame, byte level, EntitySnapshot? target,
         bool withinMeleeRange, int hits)
     {
-        var singleReady = Ready(frame, SingleSpender);
-        var singleInRange = withinMeleeRange || singleReady && CanReach(frame, SingleSpender, target, withinMeleeRange);
+        var singleReady = ReadyOnTarget(frame, SingleSpender, target, withinMeleeRange);
+        var singleInRange = withinMeleeRange || singleReady;
         if (hits > 0 && (!singleInRange
             || hits * WarriorActionTable.AreaSpenderPotency(level) > WarriorActionTable.SingleSpenderPotency(level))
             && Ready(frame, AreaSpender))
             return AreaSpender;
-        return singleInRange && singleReady ? SingleSpender : null;
+        return singleReady ? SingleSpender : null;
     }
 
     private static ActionCatalogEntry? PickChaos(ICombatFrame frame, byte level, EntitySnapshot? target,
         bool withinMeleeRange, int hits)
     {
-        var singleReady = Ready(frame, InnerChaos);
-        var singleInRange = withinMeleeRange || singleReady && CanReach(frame, InnerChaos, target, withinMeleeRange);
+        var singleReady = ReadyOnTarget(frame, InnerChaos, target, withinMeleeRange);
+        var singleInRange = withinMeleeRange || singleReady;
         if (hits > 0 && (!singleInRange || level < InnerChaosLevel
             || hits * WarriorActionTable.ChaoticCyclonePotency > WarriorActionTable.InnerChaosPotency)
             && Ready(frame, ChaoticCyclone))
             return ChaoticCyclone;
-        return singleInRange && singleReady ? InnerChaos : null;
+        return singleReady ? InnerChaos : null;
     }
 
     private static bool NeedsInfuriateRoom(ICombatFrame frame, byte? beast, long horizon) =>
@@ -213,7 +216,7 @@ internal static class WarriorPolicy
         && NearChargeCap(FrameQuery.Action(frame, Infuriate.Key), horizon);
 
     private static bool NeedsRoomBeforeRelease(ICombatFrame frame, byte level, byte? beast, long gcdMs) =>
-        level >= ReleaseLevel
+        !frame.BurstDisabled && level >= ReleaseLevel
         && !HasStatus(frame, ReleaseStatus) && !HasStatus(frame, WrathReadyStatus)
         && FrameQuery.ActionReadySoon(frame, Burst.Key, gcdMs)
         && NeedsInfuriateRoom(frame, beast, ReleaseChargeHorizonMs);
@@ -241,14 +244,17 @@ internal static class WarriorPolicy
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
         FrameQuery.Action(frame, action.Key) is
             { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } id }
-        && Accepts(action, id);
+        && Accepts(action, id)
+        && (!frame.AoeDisabled || !action.HasOffensiveAoe(id));
 
-    // 常规射程内沿用原筛选；超出时只在宿主确认该动作对该目标可达后保留候选。
+    // 无敌对标志的当前目标必须由游戏逐技能确认；超出常规射程时仍查原生射程和视线。
     private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         Ready(frame, action) && CanReach(frame, action, target, withinRange);
 
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
-        target is { } enemy && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
+        target is { } enemy
+        && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
+        && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
@@ -259,13 +265,25 @@ internal static class WarriorPolicy
     private static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
 
-    private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
-        FrameQuery.TryCurrentEntity(frame, out var target) && target.IsHostile == true
-        && TargetSelection.Admit(frame, target.ObjectId) == TargetAdmission.Admitted ? target : null;
+    private static EntitySnapshot? AttackTarget(ICombatFrame frame)
+    {
+        if (!FrameQuery.TryCurrentEntity(frame, out var target)
+            || TargetSelection.Admit(frame, target.ObjectId) != TargetAdmission.Admitted)
+            return null;
+        if (target.IsHostile == true)
+            return target;
+        if (target.Category != CombatEntityCategory.Friendly)
+            return null;
+
+        foreach (ref readonly var action in frame.ActionStates.Span)
+            if (action.NativeAcceptedTargetObjectId == target.ObjectId)
+                return target;
+        return null;
+    }
 
     private static int CountNearby(ICombatFrame frame)
     {
-        if (frame.Player.PositionYalms is not { } position)
+        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
             return 0;
 
         var circle = new AoeCircle(position, CircleRadius);

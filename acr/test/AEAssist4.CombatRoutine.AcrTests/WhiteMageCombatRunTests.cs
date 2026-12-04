@@ -74,17 +74,34 @@ public sealed class WhiteMageCombatRunTests
         Assert.Equal(Enemy, world.CurrentTargetObjectId);
     }
 
-    [Fact]
-    public void GroupHealUsesLiliesAndDispelTargetsTheActualDebuff()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GroupHealUsesLiliesAndDispelTargetsTheActualDebuff(bool aoeEnabled)
     {
         var first = Ally(FirstAlly, 2, 63, 4);
         var world = World(100, first, Ally(FirstAlly + 1, 3, 62, 5), Ally(FirstAlly + 2, 4, 62, 6));
         world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 20_000) });
         world.SetStatuses([new StatusSnapshot(first.ObjectId, 999, Enemy, 15_000, 1) { CanDispel = true }]);
-        var run = Run(world, 6000);
+        var run = Run(world, 6000, aoeEnabled: aoeEnabled);
         Assert.Contains(run, a => a.ActualId == 7568u && a.TargetObjectId == first.ObjectId);
         Assert.Contains(run, a => a.ActualId == 16534u && a.TargetObjectId == world.Player.ObjectId);
         Assert.False(world.TryGetStatus(999, (uint)first.ObjectId, out _));
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeHoldsWhiteMageAreaDamageEvenWithFullResources()
+    {
+        var world = World();
+        world.SetEntities([Self(), Hostile(Enemy, 3), Hostile(Enemy + 1, 4), Hostile(Enemy + 2, 5)]);
+        world.SetEnemyList([Enemy, Enemy + 1, Enemy + 2]);
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(3, 3, 20_000) });
+        world.SetStatuses([new(world.Player.ObjectId, WhiteMageJobFacts.SacredSightStatus, world.Player.ObjectId, 12_000, 3)]);
+
+        var attempts = Run(world, 12_000, aoeEnabled: false);
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is 139 or 25860 or 37009 or 16535 or 3571);
+        Assert.Contains(attempts, a => a.ActualId == 25859 && a.TargetObjectId == Enemy);
     }
 
     [Theory]
@@ -158,12 +175,14 @@ public sealed class WhiteMageCombatRunTests
         Assert.True(world.TryGetStatus(148, (uint)tank.ObjectId, out _));
     }
 
-    [Fact]
-    public void BurstConsumesAllThreeSacredSightStacks()
+    [Theory]
+    [InlineData(true, 1, 3)]
+    [InlineData(false, 0, 0)]
+    public void FrameworkBurstControlsPresenceOfMindAndItsSacredSightStacks(bool burstEnabled, int presenceUses, int glareIvUses)
     {
-        var run = Run(World(), 19_000);
-        Assert.Single(run, a => a.ActualId == 136u);
-        Assert.Equal(3, run.Count(a => a.ActualId == 37009u));
+        var run = Run(World(), 19_000, burstEnabled: burstEnabled);
+        Assert.Equal(presenceUses, run.Count(a => a.ActualId == 136u));
+        Assert.Equal(glareIvUses, run.Count(a => a.ActualId == 37009u));
         Assert.Contains(run, a => a.ActualId == 3571u);
     }
 
@@ -243,10 +262,13 @@ public sealed class WhiteMageCombatRunTests
         return world;
     }
 
-    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true, int? lucidThreshold = null) =>
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true,
+        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
             App.Resolve<Configuration>().CombatRoutine.LucidDreamingMpThresholdPercent = lucidThreshold;
+            combat.IsBurstEnabled = burstEnabled;
+            combat.IsAoeEnabled = aoeEnabled;
             combat.IsEnabled = true;
             for (var elapsed = 0; elapsed < duration; elapsed += 100)
             {

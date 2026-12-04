@@ -76,6 +76,9 @@ public sealed class DebugRpcCombatSectionsTests
         public bool IsEnabled { get; set; }
         public bool IsPaused { get; set; }
         public bool IsStopped { get; set; }
+        public bool IsAutoMitigationEnabled { get; set; }
+        public bool IsBurstEnabled { get; set; } = true;
+        public bool IsAoeEnabled { get; set; } = true;
         public CombatRoutineSnapshot Snapshot { get; } = snapshot;
         public ActionExecutionResult RequestSprint(string source = "ui-sprint") => default;
         public bool InvokeNamedCommand(string name, string? invokerKey = null) => false;

@@ -178,10 +178,8 @@ public sealed partial class RotationUiService : IRotationUiService
             Catalog = catalog;
             ValidateDefinition(definition, commands);
             Definition = Freeze(definition);
-            // 合成在这里发生、且只在这里发生一次：会话是布局的所有者，而 `SynthesizePanes` 的产物
-            // 就是"浮层上有哪几个窗格"的唯一答案。渲染器与设置页都从 `Panes` 读，不各自再合成一遍
-            // （那个函数每次调用都新建两个 `OverlayPane`，放在每帧的绘制路径上就是每帧两次分配）。
-            Panes = SynthesizePanes(Definition);
+            // 会话创建时装配一次浮层窗格，布局、设置页与渲染器共用同一份结果。
+            Panes = BuildOverlayPanes(Definition);
             _controlStore = new(Path.Combine(directory, ControlPanelFile), 1, new(identity, new()));
             _settingsStore = new(Path.Combine(directory, PrivateSettingsFile), 1, new(identity, new()));
             _preferenceStore = new(Path.Combine(directory, HostPreferencesFile), 1, new(identity, new()));

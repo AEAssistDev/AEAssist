@@ -9,6 +9,7 @@ public static class WarriorActions
     public const uint FellCleaveId = 3549;
     public const uint DecimateId = 3550;
     public const uint InnerReleaseId = 7389;
+    private const uint PrimalWrathId = 36924;
     public const uint BloodwhettingId = 25751;
     public const uint DamnationId = 36923;
 
@@ -17,22 +18,24 @@ public static class WarriorActions
     public static readonly ActionCatalogEntry StormsPath = Gcd("storms-path", 42);
     public static readonly ActionCatalogEntry StormsEye = Gcd("storms-eye", 45);
     public static readonly ActionCatalogEntry Tomahawk = Gcd("tomahawk", 46);
-    public static readonly ActionCatalogEntry Overpower = Gcd("overpower", 41, Self);
-    public static readonly ActionCatalogEntry Tempest = Gcd("mythril-tempest", 16462, Self);
+    public static readonly ActionCatalogEntry Overpower = Gcd("overpower", 41, Self) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Tempest = Gcd("mythril-tempest", 16462, Self) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry SingleSpender = Gcd("inner-beast", 49, replace: true);
-    public static readonly ActionCatalogEntry AreaSpender = Gcd("steel-cyclone", 51, Self, replace: true);
+    public static readonly ActionCatalogEntry AreaSpender = Gcd("steel-cyclone", 51, Self, replace: true) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry InnerChaos = Gcd("inner-chaos", 16465);
-    public static readonly ActionCatalogEntry ChaoticCyclone = Gcd("chaotic-cyclone", 16463, Self);
-    public static readonly ActionCatalogEntry Rend = Gcd("primal-rend", 25753);
-    public static readonly ActionCatalogEntry Ruination = Gcd("primal-ruination", 36925);
+    public static readonly ActionCatalogEntry ChaoticCyclone = Gcd("chaotic-cyclone", 16463, Self) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Rend = Gcd("primal-rend", 25753) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Ruination = Gcd("primal-ruination", 36925) with { IsOffensiveAoe = true };
 
-    public static readonly ActionCatalogEntry Burst = Ogcd("berserk", 38, replace: true);
+    public static readonly ActionCatalogEntry Burst = Ogcd("berserk", 38, replace: true)
+        with { StartsBurst = true, AoeReplacementId = PrimalWrathId };
     public static readonly ActionCatalogEntry Infuriate = Ogcd("infuriate", 52);
-    public static readonly ActionCatalogEntry Wrath = Ogcd("primal-wrath", 36924);
+    public static readonly ActionCatalogEntry Wrath = Ogcd("primal-wrath", PrimalWrathId) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry Upheaval = Ogcd("upheaval", 7387, Hostile);
-    public static readonly ActionCatalogEntry Orogeny = Ogcd("orogeny", 25752);
+    public static readonly ActionCatalogEntry Orogeny = Ogcd("orogeny", 25752) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry Onslaught = Ogcd("onslaught", 7386, Hostile);
     public static readonly ActionCatalogEntry Defiance = Ogcd("defiance", 48);
+    public static readonly ActionCatalogEntry Provoke = Ogcd("provoke", 7533, Hostile);
     public static readonly ActionCatalogEntry Intuition = Ogcd("raw-intuition", 3551, replace: true);
     public static readonly ActionCatalogEntry NascentFlash = Ogcd("nascent-flash", 16464, Friendly);
     public static readonly ActionCatalogEntry Equilibrium = Ogcd("equilibrium", 3552);
@@ -48,7 +51,7 @@ public static class WarriorActions
     public static readonly ActionCatalog Catalog = new([
         HeavySwing, Maim, StormsPath, StormsEye, Tomahawk, Overpower, Tempest, SingleSpender, AreaSpender,
         InnerChaos, ChaoticCyclone, Rend, Ruination, Burst, Infuriate, Wrath, Upheaval, Orogeny, Onslaught,
-        Defiance, Intuition, NascentFlash, Equilibrium, Thrill, Rampart, Vengeance, Holmgang, Shake, Reprisal, Shirk, Potion
+        Defiance, Provoke, Intuition, NascentFlash, Equilibrium, Thrill, Rampart, Vengeance, Holmgang, Shake, Reprisal, Shirk, Potion
     ]);
 
     // 职业升级允许替换；原初的混沌和原初的怒震各有自己的动作键。

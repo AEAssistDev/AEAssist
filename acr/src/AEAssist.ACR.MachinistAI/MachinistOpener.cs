@@ -25,7 +25,7 @@ internal sealed class MachinistOpener(MachinistPolicy policy)
 
         if (context.StepKey == ReassembleStep)
         {
-            if (!context.ReadBool(MachinistSettings.Burst) || !policy.CanPreparePull(frame)
+            if (frame.BurstDisabled || !policy.CanPreparePull(frame)
                 || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.Reassembled) > 0)
                 return PlanStepResult.Skip;
             if (FrameQuery.Action(frame, MachinistActions.Reassemble.Key) is not
@@ -46,7 +46,7 @@ internal sealed class MachinistOpener(MachinistPolicy policy)
                 ActionTarget.Self, PrePull: true));
         }
 
-        var decision = policy.Gcd(frame, context);
+        var decision = policy.Gcd(frame);
         if (decision.Outcome != ResolverOutcome.Execute)
             return PlanStepResult.Wait;
         policy.BeginCountdownPull(frame);

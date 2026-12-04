@@ -4,19 +4,12 @@ namespace AEAssist4.Config;
 [Serializable]
 public sealed class TargetSelectorSettings
 {
-    public const int MinRangeYalms = 1;
-    public const int MaxRangeYalms = 50;
-
-    private int _rangeYalms = 30;
-
     public bool Enabled { get; set; }
+    public bool SmartMode { get; set; }
+    public bool PrioritizeAttackMarkers { get; set; }
+    public bool ExcludeIgnoreMarkedTargets { get; set; }
     public bool ExcludeTrainingDummies { get; set; }
     public bool KeepCurrentTarget { get; set; }
     public TargetSelectorPriority Priority { get; set; } = TargetSelectorPriority.Nearest;
-
-    public int RangeYalms
-    {
-        get => _rangeYalms;
-        set => _rangeYalms = Math.Clamp(value, MinRangeYalms, MaxRangeYalms);
-    }
+    public TargetSelectorPriority? SmartPriority { get; set; }
 }

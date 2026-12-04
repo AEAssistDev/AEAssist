@@ -4,7 +4,7 @@ namespace AEAssist4.CombatRoutine.Contracts;
 
 // ─────────────────────────── Resolver / 动作槽位 ───────────────────────────
 
-/// <summary>Resolver 的执行队列：Always 每帧全跑，Gcd/Ogcd 各自成链。</summary>
+/// <summary>Resolver 的执行队列，开怪和常规战斗分别调度。</summary>
 public enum ResolverLane : byte
 {
     /// <summary>每帧无条件参与解析。</summary>
@@ -12,7 +12,9 @@ public enum ResolverLane : byte
     /// <summary>GCD 队列（战斗 GCD 动作决策）。</summary>
     Gcd,
     /// <summary>能力技队列（插槽决策）。</summary>
-    Ogcd
+    Ogcd,
+    /// <summary>没有倒计时且战斗尚未开始时，可以准备姿态或开怪。包侧判断何时允许开怪。</summary>
+    Pull
 }
 
 /// <summary>Resolver 的决策结果。</summary>
@@ -94,7 +96,19 @@ public readonly record struct ActionCatalogEntry(
     // 目标兼容类别。
     ActionTargetCompatibility TargetCompatibility,
     // 是否需要动作变换解析（如技能替换）。
-    bool RequiresReplacementResolution);
+    bool RequiresReplacementResolution)
+{
+    /// <summary>开启爆发的动作。关闭框架爆发开关时，宿主会跳过该动作；爆发药自动受控。</summary>
+    public bool StartsBurst { get; init; }
+    /// <summary>动作会造成范围伤害，包括附带溅射伤害的动作。</summary>
+    public bool IsOffensiveAoe { get; init; }
+    /// <summary>基础动作是单体、只有指定替换形态造成范围伤害时，填替换后的动作 ID。</summary>
+    public uint AoeReplacementId { get; init; }
+
+    /// <summary>按当前的动作形态判定是否会造成范围伤害。</summary>
+    public bool HasOffensiveAoe(uint? resolvedId = null) =>
+        IsOffensiveAoe || AoeReplacementId != 0 && AoeReplacementId == resolvedId;
+}
 
 /// <summary>不可变动作目录。</summary>
 public sealed record ActionCatalog
@@ -210,7 +224,13 @@ public readonly record struct ActionIntent(
     // `CountdownRemainingMs in [0, CombatScheduler.PrePullLeadMs)`。
     // 默认 false：提前出手会把 Boss 拉起来，那是事故。倒计时里预铺 DoT 这类需求
     // 由作者显式声明、由宿主封顶。
-    bool PrePull = false);
+    bool PrePull = false)
+{
+    /// <summary>按迷宫小怪规则准入显式敌对目标，允许补到尚未进入本地敌人列表的怪。</summary>
+    public bool DungeonTrash { get; init; }
+    /// <summary>允许姿态或挑衅等能力技在 GCD 空闲时立即提交。</summary>
+    public bool AllowIdleOgcd { get; init; }
+}
 
 /// <summary>Resolver 返回的决策值。</summary>
 public readonly record struct ResolverResult(
@@ -286,7 +306,12 @@ public readonly record struct ExecutionWindow(
     //
     // 这是倒计时里唯一能让普通决策 lane 出手的凭据：帧事实说还没进战斗，
     // 但外部承诺再过这么多毫秒就开怪。作者据此交出显式声明 `ActionIntent.PrePull` 的意图。
-    long? PrePullOpenMs = null);
+    long? PrePullOpenMs = null)
+{
+    /// <summary>GCD 空闲、无在途动作且没有倒计时限制时，可提交显式声明的能力技。</summary>
+    public bool CanSubmitIdleOgcd => OgcdQueueOpen && !ClosedForCycle && GcdRemainingMs == 0
+        && SubmittedReservations == 0 && PrePullOpenMs is not > 0;
+}
 
 // ─────────────────────────── 动作执行与结果 ───────────────────────────
 
@@ -389,7 +414,11 @@ public enum ErrorCode : byte
     /// <summary>回调故障（宿主兜底）。</summary>
     CallbackFault,
     /// <summary>请求未被接受。</summary>
-    RequestNotAccepted
+    RequestNotAccepted,
+    /// <summary>框架当前禁止爆发。</summary>
+    BurstDisabled,
+    /// <summary>框架当前禁止AoE。</summary>
+    AoeDisabled
 }
 
 /// <summary>动作执行提交结果。</summary>

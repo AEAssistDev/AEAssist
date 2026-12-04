@@ -227,7 +227,7 @@
 }
 ```
 
-这份示例引用的 `burst.on` / `dots.on` / `ai.burst.off` / `ai.dot.off` 都是 `AEAssist.ACR.BardAI` 真实声明过的名字（mutation 与热键各两条，见 `acr/src/AEAssist.ACR.BardAI/BardAiSettings.cs`）。换别的 rotation 时，这些必须在它的声明名单里存在，否则整份会被拒。
+`burst.off` 暂缓本轮时间轴的自动爆发，`burst.on` 解除暂缓。这两个框架设置动作适用于所有 ACR，发生脱战、换轴或换职业时复位。玩家关闭「启用爆发」时，时间轴仍遵守该开关。`ai.burst.off` 热键由诗人包声明，时间轴调用它时也只暂缓本轮爆发。`dots.on` 和 `ai.dot.off` 需要在当前 ACR 的声明中存在。
 
 ## 出错时怎么查
 

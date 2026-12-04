@@ -9,9 +9,9 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
 {
     private readonly PreviewFrame _preview = new();
 
-    public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
+    public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext _, AoeTargetingContext targets)
     {
-        if (!context.ReadBool(MachinistSettings.Aoe) || frame.Player.JobId != JobId.Machinist)
+        if (frame.AoeDisabled || frame.Player.JobId != JobId.Machinist)
             return default;
         var best = default(AoeTargetingDecision);
         var bestPriority = double.NegativeInfinity;
@@ -21,7 +21,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
             foreach (ref readonly var candidate in targets.Candidates.Span)
             {
                 _preview.SetTarget(candidate.Entity);
-                var intent = policy.Gcd(_preview, context);
+                var intent = policy.Gcd(_preview);
                 if (intent.Outcome != ResolverOutcome.Execute
                     || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } action)
                     continue;

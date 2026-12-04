@@ -81,7 +81,11 @@ public enum PriorityRequestReason : byte
     /// <summary>非请求所有者。</summary>
     NotOwner,
     /// <summary>请求已结束。</summary>
-    AlreadyTerminal
+    AlreadyTerminal,
+    /// <summary>框架当前禁止爆发。</summary>
+    BurstDisabled,
+    /// <summary>框架当前禁止AoE。</summary>
+    AoeDisabled
 }
 
 /// <summary>提交结果值。</summary>

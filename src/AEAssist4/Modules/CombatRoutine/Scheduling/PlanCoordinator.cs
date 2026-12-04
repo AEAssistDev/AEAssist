@@ -195,6 +195,8 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
         return result.Outcome switch
         {
             PlanStepOutcome.Wait => _activePlan.Wait(frame.Header.SampledAtMs),
+            PlanStepOutcome.Execute when CombatActionToggleGate.RejectionReason(frame, result.Intent, rotation.ActionCatalog) != ContractErrorCode.None =>
+                Skip(frame.Header.SampledAtMs),
             PlanStepOutcome.Execute => _activePlan.Select(result.Intent, frame.Header.SampledAtMs),
             PlanStepOutcome.Complete => Complete(frame.Header.SampledAtMs),
             PlanStepOutcome.Skip => Skip(frame.Header.SampledAtMs),

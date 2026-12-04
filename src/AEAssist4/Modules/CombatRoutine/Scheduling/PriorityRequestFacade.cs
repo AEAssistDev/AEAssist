@@ -66,10 +66,18 @@ internal sealed class PriorityRequestFacade
         var catalog = rotation.ActionCatalog.Entries.FirstOrDefault(entry => entry.Key == template.ActionKey);
         if (string.IsNullOrWhiteSpace(catalog.Key.Value))
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.UnknownAction);
+        var requiresBurst = CombatActionToggleGate.RequiresBurst(catalog);
+        if (frame.BurstDisabled && requiresBurst)
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.BurstDisabled);
+        if (frame.AoeDisabled && catalog.HasOffensiveAoe(FrameQuery.Action(frame, catalog.Key)?.ResolvedId))
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.AoeDisabled);
         var intent = new ActionIntent(template.ActionKey, catalog.Kind, template.Lane, template.Target, template.Weave, template.DeadlineMs, Source: template.SourceKey, ConfirmPolicy: template.ConfirmPolicy);
         var frozen = host.Freeze(intent, frame);
         if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null)
             return new(PriorityRequestSubmitOutcome.Rejected, null, frozen.ErrorCode == ContractErrorCode.SourceUnavailable ? PriorityRequestReason.SourceUnavailable : PriorityRequestReason.InvalidTarget);
+        var offensiveAoe = catalog.HasOffensiveAoe(frozen.ActualId);
+        if (frame.AoeDisabled && offensiveAoe)
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.AoeDisabled);
         if (_priority.IsFull && string.IsNullOrEmpty(template.ReplacementKey))
             return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Capacity);
 
@@ -82,7 +90,8 @@ internal sealed class PriorityRequestFacade
         }
         if (_priority.IsFull)
             return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Capacity);
-        _priority.Enqueue(new(id, ownerSession, epoch, _priority.NextCreationSequence(), template, intent, frozen.ActualId, frozen.Target.Value, nowMs, checked(nowMs + template.TtlMs)));
+        _priority.Enqueue(new(id, ownerSession, epoch, _priority.NextCreationSequence(), template, intent, frozen.ActualId, frozen.Target.Value, nowMs, checked(nowMs + template.TtlMs))
+        { RequiresBurst = requiresBurst, IsOffensiveAoe = offensiveAoe });
         return new(PriorityRequestSubmitOutcome.Accepted, id, PriorityRequestReason.None);
     }
 

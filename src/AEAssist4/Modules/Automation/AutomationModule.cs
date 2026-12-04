@@ -1,0 +1,119 @@
+using AEAssist4.Config;
+using AEAssist4.Framework.Automation;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Modules;
+using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Primitives;
+using Dalamud.Interface.Utility.Raii;
+using Dalamud.Plugin;
+using static AEAssist4.Config.PhantomActionOption;
+
+namespace AEAssist4.Automation;
+
+// 左侧自动化页面。按辅助职业展开，每个实际动作保存独立开关与选项。
+[Module]
+internal sealed class AutomationModule(Configuration configuration, IDalamudPluginInterface pluginInterface, IMemApiData data) : IModule
+{
+    public ModuleInfo Info { get; } = new("automation", "module.automation", ModuleOrder.Automation); // 自动
+
+    public void DrawContent()
+    {
+        var settings = configuration.DutyActions;
+        UiText.Label(App.Loc("automation.occult_crescent")); // 蜃景幻界新月岛
+        var changed = ConfigCheckbox.Draw(App.Loc("automation.occult_crescent.enabled"), settings.AutoUseOccultCrescentActions,
+            enabled => settings.AutoUseOccultCrescentActions = enabled); // 自动使用辅助技能
+        UiText.Wrapped(App.Loc("automation.occult_crescent.help")); // 战斗循环启用时自动使用当前辅助职业的技能。新配置默认勾选所有技能和变招。
+
+        foreach (var job in OccultCrescentCatalog.Jobs)
+        {
+            using var jobId = ImRaii.PushId((int)job.RowId);
+            using var section = ImRaii.TreeNode(App.Loc($"automation.phantom_job.{job.RowId}")); // 各辅助职业名称
+            if (!section)
+                continue;
+            foreach (var action in job.Actions)
+            {
+                using var actionId = ImRaii.PushId((int)action.Id);
+                var name = data.GetActionName(action.Id);
+                changed |= ConfigCheckbox.Draw(string.IsNullOrWhiteSpace(name) ? $"#{action.Id}" : name,
+                    settings.IsActionEnabled(action.Id), enabled =>
+                    {
+                        if (enabled)
+                            settings.DisabledOccultCrescentActions.Remove(action.Id);
+                        else
+                            settings.DisabledOccultCrescentActions.Add(action.Id);
+                    });
+                if (action.Id is 41636 or 46598)
+                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.followups")); // 至少启用一种后续技能后才会自动发动。预言有落空风险。
+                else if (action.Id is 41606 or 41631 or 41633 or 41635)
+                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.consumable")); // 自动使用会消耗对应的辅助道具。
+                else if (action.Id == 41640)
+                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.starfall")); // 陨石会消耗自身最大体力的 90%。
+                if (action.Options.Length > 0)
+                    UiLayout.SameLine(() => changed |= DrawConditions(settings, action));
+            }
+        }
+
+        if (changed)
+            configuration.Save(pluginInterface);
+    }
+
+    public void OnSelected() { }
+    public void OnDeselected() { }
+
+    private static bool DrawConditions(DutyActionSettings settings, PhantomAction action)
+    {
+        using var section = ImRaii.TreeNode(App.Loc("automation.phantom_options")); // 使用条件
+        if (!section)
+            return false;
+
+        var policy = action.Policy(settings);
+        var all = settings.OccultCrescentConditions;
+        var changed = false;
+        foreach (var option in action.Options)
+        {
+            var value = policy[option.Key];
+            if (!DrawOption(option, ref value))
+                continue;
+            if (value == option.Default)
+            {
+                if (all.TryGetValue(action.Id, out var overrides) && overrides.Remove(option.Key) && overrides.Count == 0)
+                    all.Remove(action.Id);
+            }
+            else
+            {
+                if (!all.TryGetValue(action.Id, out var overrides))
+                    all[action.Id] = overrides = [];
+                overrides[option.Key] = Math.Clamp(value, option.Min, option.Max);
+            }
+            changed = true;
+        }
+
+        if (all.ContainsKey(action.Id) && ScaledButton.Small(App.Loc("automation.phantom_options.reset"))) // 恢复默认条件
+            changed |= all.Remove(action.Id);
+        return changed;
+    }
+
+    private static bool DrawOption(PhantomOptionDefinition option, ref int value)
+    {
+        var label = OptionLabel(option.Key);
+        if (option.Min == 0 && option.Max == 1)
+        {
+            var enabled = value != 0;
+            if (!ConfigCheckbox.Draw(label, enabled, selected => enabled = selected))
+                return false;
+            value = enabled ? 1 : 0;
+            return true;
+        }
+        return UiInput.SliderInt(label, ref value, option.Min, option.Max);
+    }
+
+    private static string OptionLabel(PhantomActionOption option) => option switch
+    {
+        HpAtMost => App.Loc("automation.phantom_options.hp_at_most"), // HP 不高于（%）
+        MpAtMost => App.Loc("automation.phantom_options.mp_at_most"), // MP 不高于（%）
+        SelfOnly => App.Loc("automation.phantom_options.self_only"), // 只对自己施放
+        OnlyInstant => App.Loc("automation.phantom_options.only_instant"), // 仅在瞬发时使用
+        OnlyBoss => App.Loc("automation.phantom_options.only_boss"), // 只对首领使用
+        _ => throw new ArgumentOutOfRangeException(nameof(option))
+    };
+}

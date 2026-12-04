@@ -107,12 +107,24 @@ public static class BardActions
     public static readonly ActionCatalogEntry[] Entries =
     [
         .. Defs.Where(static def => IsRoutineAction(def.Id)).Select(static def => new ActionCatalogEntry(
-            def.Key, def.Kind, def.CanonicalId, def.Target, RequiresReplacementResolution: false)),
+            def.Key, def.Kind, def.CanonicalId, def.Target, RequiresReplacementResolution: false)
+        {
+            StartsBurst = (def.Tags & BardActionTag.BurstCooldown) != 0,
+            IsOffensiveAoe = DealsAreaDamage(def),
+        }),
         PotionEntry,
     ];
 
     /// <summary>包声明的动作目录：策略只能从这张表里选，宿主按它采样可用性。</summary>
     public static readonly ActionCatalog Catalog = new(Entries);
+
+    internal static readonly ulong OffensiveAoeMask = Defs.Where(DealsAreaDamage)
+        .Aggregate(0UL, static (mask, def) => mask | (1UL << (int)def.Id));
+
+    // 伤害类别包含溅射技；估值标签仍按策略原有的命中模型。
+    private static bool DealsAreaDamage(BardActionDef def) => (def.Tags & BardActionTag.Aoe) != 0
+        || def.Id is BardAction.ApexArrow or BardAction.BlastArrow or BardAction.ResonantArrow
+            or BardAction.RadiantEncore or BardAction.PitchPerfect;
 
     // 反查表：设置里的禁用清单是字符串 key。声明在 Defs 之后——静态字段按文本顺序初始化。
     private static readonly Dictionary<string, BardAction> ByKey = BuildByKey();

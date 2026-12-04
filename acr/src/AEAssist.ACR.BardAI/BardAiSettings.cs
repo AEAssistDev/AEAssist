@@ -14,8 +14,6 @@ namespace AEAssist.ACR.BardAI;
 public static class BardAiSettings
 {
     // —— 控件键（也是设置存储键；键名一换，玩家已保存的选择就失效）——
-    public const string BurstEnabled = "burst";
-
     public const string DotEnabled = "dot";
 
     /// <summary>禁用技能清单（动作 catalog key，有序去重）。</summary>
@@ -37,10 +35,6 @@ public static class BardAiSettings
     public const string BurstStartGcd = "burst_start_gcd";
 
     // —— mutation 键（热键与按钮引用；固定值写入）——
-    public const string MutBurstOn = "burst.on";
-
-    public const string MutBurstOff = "burst.off";
-
     public const string MutDotOn = "dots.on";
 
     public const string MutDotOff = "dots.off";
@@ -90,7 +84,7 @@ public static class BardAiSettings
     public static string KeyForOpener(string? opener)
         => BardOpeners.KeyForSetting(opener) ?? BardOpeners.Default;
 
-    /// <summary>控制面板：三个「实战里要能立刻改」的开关/清单 + 一个恢复按钮。</summary>
+    /// <summary>诗人控制面板：起手、DoT、禁用技能和恢复按钮。</summary>
     private static readonly IReadOnlyList<UiControl> Controls =
     [
         new UiControl(
@@ -102,15 +96,6 @@ public static class BardAiSettings
         {
             DescriptionKey = "ai.bard.opener_hint", // 起手只声明团辅落点与药水期望，每一步仍交给策略
             SectionKey = "ai.bard.section.opener", // 起手序列
-        },
-        new UiControl(
-            BurstEnabled,
-            "ai.bard.burst", // 启用爆发
-            UiControlKind.Toggle,
-            SettingValue.FromBool(true))
-        {
-            DescriptionKey = "ai.bard.burst_hint", // 关掉后猛者/战斗之声/光明神/纷乱箭一律不出手
-            SectionKey = "ai.bard.section.burst", // 爆发
         },
         new UiControl(
             DotEnabled,
@@ -135,7 +120,7 @@ public static class BardAiSettings
         },
         new UiControl(
             "restore",
-            "ai.bard.restore", // 恢复全部开关
+            "ai.bard.restore", // 恢复 DoT 并清空禁用技能
             UiControlKind.Button,
             SettingValue.FromBool(false),
             Binding: new Binding(BindingKind.Preset, PresetRestore))
@@ -193,7 +178,7 @@ public static class BardAiSettings
             HotkeyBurstOn,
             "ai.bard.hotkey.burst_on", // 开启爆发
             new HotkeyChord(VirtualKeys.VK_B, Control: true),
-            new Binding(BindingKind.Mutation, MutBurstOn))
+            new Binding(BindingKind.Mutation, FrameworkBurst.Enable))
         {
             IconActionId = BardActions.Of(BardAction.RagingStrikes).CanonicalId,
         },
@@ -201,7 +186,7 @@ public static class BardAiSettings
             HotkeyBurstOff,
             "ai.bard.hotkey.burst_off", // 关闭爆发
             new HotkeyChord(VirtualKeys.VK_B, Control: true, Shift: true),
-            new Binding(BindingKind.Mutation, MutBurstOff))
+            new Binding(BindingKind.Mutation, FrameworkBurst.Disable))
         {
             IconActionId = BardActions.Of(BardAction.RagingStrikes).CanonicalId,
         },
@@ -242,27 +227,24 @@ public static class BardAiSettings
     /// <summary>named mutation：每个键原子替换一个设置值。</summary>
     private static readonly IReadOnlyList<NamedSettingMutation> Mutations =
     [
-        new NamedSettingMutation(MutBurstOn, BurstEnabled, SettingValue.FromBool(true)),
-        new NamedSettingMutation(MutBurstOff, BurstEnabled, SettingValue.FromBool(false)),
         new NamedSettingMutation(MutDotOn, DotEnabled, SettingValue.FromBool(true)),
         new NamedSettingMutation(MutDotOff, DotEnabled, SettingValue.FromBool(false)),
         new NamedSettingMutation(MutClearBan, BannedActions, SettingValue.FromOrderedUniqueList([])),
     ];
 
-    /// <summary>具名预设：一次把三个开关恢复成"全部允许"。</summary>
+    /// <summary>具名预设：恢复 DoT 并清空禁用技能。</summary>
     private static readonly IReadOnlyList<NamedSettingPreset> Presets =
     [
-        new NamedSettingPreset(PresetRestore, [MutBurstOn, MutDotOn, MutClearBan]),
+        new NamedSettingPreset(PresetRestore, [MutDotOn, MutClearBan]),
     ];
 
-    /// <summary>浮层窗格：一格装两个开关，一格装六条热键（开关类热键按「设置」画文本，不画技能图标）。</summary>
+    /// <summary>浮层窗格：DoT 开关与六条热键。</summary>
     private static readonly IReadOnlyList<OverlayPane> Panes =
     [
         new(Key: OverlayPaneControls,
             TitleKey: "ai.bard.overlay.controls_title",          // 浮层标题：AI 控制
             Kind: OverlayPaneKind.Controls,
-            ItemKeys: [BurstEnabled, DotEnabled],
-            DefaultPerRow: 2),
+            ItemKeys: [DotEnabled]),
         new(Key: OverlayPaneHotkeys,
             TitleKey: "ai.bard.overlay.hotkeys_title",           // 浮层标题：AI 热键
             Kind: OverlayPaneKind.Hotkeys,

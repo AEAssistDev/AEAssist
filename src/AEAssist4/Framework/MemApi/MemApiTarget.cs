@@ -30,7 +30,22 @@ public sealed class MemApiTarget : IMemApiTarget
     public void ClearTarget() =>
         _targetManager.Target = null;
 
-    public bool TrySetHostileTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId)
+    public bool TryClearTarget(ulong objectId, uint dataId)
+    {
+        if (_targetManager.Target is not { } current || current.EntityId != objectId || current.BaseId != dataId)
+            return false;
+
+        ClearTarget();
+        return _targetManager.Target is null;
+    }
+
+    public bool TrySetHostileTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId) =>
+        TrySetBattleNpcTarget(objectId, dataId, expectedCurrentTargetId, requireHostile: true);
+
+    public bool TrySetMechanicTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId) =>
+        TrySetBattleNpcTarget(objectId, dataId, expectedCurrentTargetId, requireHostile: false);
+
+    private bool TrySetBattleNpcTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId, bool requireHostile)
     {
         if (objectId is 0 or > uint.MaxValue || objectId == expectedCurrentTargetId
             || _targetManager.Target?.EntityId != expectedCurrentTargetId)
@@ -40,7 +55,7 @@ public sealed class MemApiTarget : IMemApiTarget
         if (_objectTable.SearchByEntityId(id) is not IBattleChara
             { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, IsDead: false, CurrentHp: > 0 } candidate
             || candidate.EntityId != id || candidate.BaseId != dataId
-            || ((candidate.StatusFlags & StatusFlags.Hostile) == 0 && !_combat.IsDummy(candidate)))
+            || (requireHostile && (candidate.StatusFlags & StatusFlags.Hostile) == 0 && !_combat.IsDummy(candidate)))
             return false;
 
         SetTarget(candidate);

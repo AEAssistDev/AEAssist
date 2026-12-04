@@ -7,6 +7,8 @@ namespace AEAssist4.TargetSelector;
 // 在已有帧快照上做线性匹配和选优，工作表复用且只在框架线程使用。
 internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 {
+    private const float SelectionRangeYalms = 30f;
+
     private readonly Dictionary<uint, IDutyTargetRule[]> _dutyRules = dutyRules
         .SelectMany(rule => rule.TerritoryIds.Select(territoryId => (territoryId, rule)))
         .GroupBy(entry => entry.territoryId, entry => entry.rule)
@@ -24,13 +26,16 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 
     public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
         out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0,
-        IReadOnlySet<ulong>? invincibleTargets = null)
+        IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null, bool treasureHuntOnly = false)
     {
         aoeDecision = default;
+        var context = targetingContext ?? SmartTargetContext.Resolve(frame, settings);
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
         var enemyList = frame.EnemyList;
         var restrictToList = enemyList.IsAvailable && (inCombat || !enemyList.Entries.IsEmpty);
-        if (restrictToList && enemyList.Entries.IsEmpty)
+        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules);
+        var exclusiveTarget = GetExclusiveTarget(rules, frame);
+        if (context.Scene == SmartTargetScene.DeepDungeonCombat && (!enemyList.IsAvailable || enemyList.Entries.IsEmpty))
             return null;
 
         _listed.Clear();
@@ -43,15 +48,20 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if (entry.ExpiresAtMs > frame.Header.SampledAtMs)
                 _blocked.Add(entry.ObjectId);
 
-        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules);
         var entities = frame.Entities.Span;
         var current = frame.CurrentTarget.ObjectId ?? 0;
         var keepCurrent = settings.KeepCurrentTarget && current != 0;
         var bestIndex = -1;
-        long bestDutyPriority = 0;
-        double bestScore = 0;
-        var priority = settings.Priority;
-        var range = settings.RangeYalms;
+        (long Duty, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) bestRank = default;
+        var defaultPriority = context.Scene switch
+        {
+            SmartTargetScene.Fixed => settings.Priority,
+            SmartTargetScene.Fate => TargetSelectorPriority.LowestCurrentHp,
+            SmartTargetScene.Duty when inCombat => TargetSelectorPriority.LowestCurrentHp,
+            _ => TargetSelectorPriority.Nearest
+        };
+        var hardTargetPriority = context.Scene is SmartTargetScene.Fixed or SmartTargetScene.DeepDungeonIdle
+            ? defaultPriority : settings.SmartPriority ?? defaultPriority;
         var enemyCount = 0;
         var excludedCount = 0;
         var candidateCount = 0;
@@ -65,21 +75,30 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
                 continue;
 
             var hostile = entity.Category == CombatEntityCategory.Hostile && entity.IsHostile == true && id != frame.Player.ObjectId;
+            var mechanicTarget = id != frame.Player.ObjectId
+                && entity.Category is CombatEntityCategory.Friendly or CombatEntityCategory.Hostile
+                && IsMechanicTarget(rules, frame, entity);
             var alive = entity.IsDead == false && entity.CurrentHp != 0 && entity.IsTargetable == true;
             if (id == current)
             {
                 // 保留玩家选中的队友、友方或交互物，也不为它们推送AoE建议。
-                if (!hostile)
+                if (!hostile && !mechanicTarget)
                     return null;
                 keepCurrent |= preserveCurrent && alive;
             }
 
-            if (!hostile || !alive)
+            if ((!hostile && !mechanicTarget) || !alive)
                 continue;
+            var onEnemyList = _listed.Contains(id);
+            var treasureEnemy = SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity);
             if (_blocked.Contains(id)
-                || invincibleTargets?.Contains(id) == true
+                || entity.CurrentHp == 1
+                || excludedTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
-                || (restrictToList ? !_listed.Contains(id) : inCombat && entity.InCombat != true)
+                || exclusiveTarget is { } required && id != required
+                || !treasureEnemy && (treasureHuntOnly || !context.Allows(frame, entity, onEnemyList)
+                    || !mechanicTarget && context.UsesStandardEnmityFilter
+                        && (restrictToList ? !onEnemyList : inCombat && !HasCombatEvidence(frame, context.Scene, entity)))
                 || !TryGetDutyPriority(rules, frame, entity, out var dutyPriority))
             {
                 if (canUseAoe && excludedCount < _excluded.Length)
@@ -93,10 +112,13 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             else
                 canUseAoe = false;
             if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance
-                || !float.IsFinite(distance) || distance > range)
+                || !float.IsFinite(distance) || distance > SelectionRangeYalms)
                 continue;
 
-            var score = Score(priority, entity, distance);
+            var score = Score(hardTargetPriority, entity, distance);
+            var attackMarkerPriority = settings.PrioritizeAttackMarkers && entity.AttackMarkerNumber is >= 1 and <= 8 and { } marker
+                ? 9 - marker : 0;
+            var activityPriority = context.PriorityOf(frame, entity, onEnemyList);
             if (canUseAoe && dutyPriority > candidateDutyPriority)
             {
                 candidateDutyPriority = dutyPriority;
@@ -105,22 +127,25 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if (canUseAoe && dutyPriority == candidateDutyPriority)
             {
                 if (candidateCount < _candidates.Length)
-                    _candidates[candidateCount++] = new(entity, score);
+                    _candidates[candidateCount++] = new(entity, hardTargetPriority == defaultPriority
+                        ? score : Score(defaultPriority, entity, distance));
                 else
                     canUseAoe = false;
             }
-            if (bestIndex >= 0 && !Beats(id, dutyPriority, score, entities[bestIndex].ObjectId, bestDutyPriority, bestScore, current))
+            // 同分时先保留当前目标。智能策略用距离处理其余并列，固定策略沿用实体 ID。
+            var rank = (context.Scene == SmartTargetScene.DeepDungeonIdle ? 0 : dutyPriority, attackMarkerPriority,
+                activityPriority, score, id == current, context.Scene == SmartTargetScene.Fixed ? 0f : -distance, ulong.MaxValue - id);
+            if (bestIndex >= 0 && rank.CompareTo(bestRank) <= 0)
                 continue;
             bestIndex = i;
-            bestDutyPriority = dutyPriority;
-            bestScore = score;
+            bestRank = rank;
         }
 
         if (canUseAoe && candidateCount > 1 && enemyCount > 1)
         {
-            var context = new AoeTargetingContext(_candidates.AsMemory(0, candidateCount), _enemies.AsMemory(0, enemyCount),
+            var aoeContext = new AoeTargetingContext(_candidates.AsMemory(0, candidateCount), _enemies.AsMemory(0, enemyCount),
                 _excluded.AsMemory(0, excludedCount), frame.CurrentTarget.ObjectId);
-            var decision = aoe!.SelectAoeTarget(frame, context, epoch);
+            var decision = aoe!.SelectAoeTarget(frame, aoeContext, epoch);
             if (decision.IsValid)
                 for (var i = 0; i < candidateCount; i++)
                     if (_candidates[i].Entity.ObjectId == decision.ObjectId)
@@ -138,8 +163,46 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 
     public bool IsAllowedByDuty(in CombatFrame frame, ulong objectId) =>
         !_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)
-        || (TargetSelection.TryFindEntity(frame, objectId, out var entity)
+        || ((GetExclusiveTarget(rules, frame) is not { } required || required == objectId)
+            && TargetSelection.TryFindEntity(frame, objectId, out var entity)
             && TryGetDutyPriority(rules, frame, entity, out _));
+
+    public ulong? GetExclusiveTarget(in CombatFrame frame) =>
+        _dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules) ? GetExclusiveTarget(rules, frame) : null;
+
+    private static ulong? GetExclusiveTarget(IDutyTargetRule[]? rules, in CombatFrame frame)
+    {
+        if (rules is not null)
+            foreach (var rule in rules)
+                if (rule.GetExclusiveTarget(frame) is { } target)
+                    return target;
+        return null;
+    }
+
+    private static bool HasCombatEvidence(in CombatFrame frame, SmartTargetScene scene, in EntitySnapshot entity)
+    {
+        if (entity.InCombat != true)
+            return false;
+        if (scene != SmartTargetScene.FieldCombat || entity.ObjectId == frame.CurrentTarget.ObjectId)
+            return true;
+        if (entity.CurrentTargetObjectId is not > 0)
+            return false;
+        if (entity.CurrentTargetObjectId == frame.Player.ObjectId)
+            return true;
+        foreach (ref readonly var member in frame.Party.Span)
+            if (member.ObjectId == entity.CurrentTargetObjectId)
+                return true;
+        return false;
+    }
+
+    private static bool IsMechanicTarget(IDutyTargetRule[]? rules, in CombatFrame frame, in EntitySnapshot entity)
+    {
+        if (rules is not null)
+            foreach (var rule in rules)
+                if (rule.IsMechanicTarget(frame, entity))
+                    return true;
+        return false;
+    }
 
     private static bool TryGetDutyPriority(IDutyTargetRule[]? rules, in CombatFrame frame, in EntitySnapshot entity, out long priority)
     {
@@ -162,15 +225,4 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         TargetSelectorPriority.LowestCurrentHp => entity.CurrentHp is { } current ? -(double)current : double.NegativeInfinity,
         _ => -distance
     };
-
-    private static bool Beats(ulong id, long dutyPriority, double score, ulong bestId, long bestDutyPriority, double bestScore, ulong current)
-    {
-        if (dutyPriority != bestDutyPriority)
-            return dutyPriority > bestDutyPriority;
-        if (score != bestScore)
-            return score > bestScore;
-        if (id == current || bestId == current)
-            return id == current;
-        return id < bestId;
-    }
 }

@@ -7,8 +7,12 @@ namespace AEAssist4.CombatRoutine.Contracts;
 public readonly record struct EnemyListEntry(
     // 目标实体 id（游戏侧是 uint，按帧统一口径加宽）。
     ulong ObjectId,
-    // 仇恨值；列表内相对大小有意义，绝对值没有跨场可比性。
-    int Enmity);
+    // 游戏上报的原始仇恨读数。
+    int Enmity)
+{
+    /// <summary>本地玩家是否是该敌人的一仇。未取得可靠读数时为 null。</summary>
+    public bool? HasTopEnmity { get; init; }
+}
 
 /// <summary>
 /// 敌对列表分区。游戏侧最多 32 项。<see cref="Availability.Unavailable"/> 表示来源不支持报这张表，
@@ -24,13 +28,20 @@ public readonly record struct EnemyListSnapshot(
     public bool IsAvailable => Availability == AvailabilityState;
 
     /// <summary>该 ObjectId 是否在列表里（线性扫描，零分配）。列表不可用时恒 false——"读不到"不等于"不在表里"。</summary>
-    public bool Contains(ulong objectId)
+    public bool Contains(ulong objectId) => TryGetEntry(objectId, out _);
+
+    /// <summary>查找指定敌人的列表条目。列表不可用或未收录时返回 false。</summary>
+    public bool TryGetEntry(ulong objectId, out EnemyListEntry entry)
     {
+        entry = default;
         if (!IsAvailable) return false;
         var entries = Entries.Span;
         for (var index = 0; index < entries.Length; index++)
             if (entries[index].ObjectId == objectId)
+            {
+                entry = entries[index];
                 return true;
+            }
         return false;
     }
 

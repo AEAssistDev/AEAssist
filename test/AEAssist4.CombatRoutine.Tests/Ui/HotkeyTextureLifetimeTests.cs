@@ -47,7 +47,7 @@ public sealed class HotkeyTextureLifetimeTests
             ActionId = hotkey.IconActionId,
         };
         var icons = new FrameIcons();
-        var overlay = new RotationOverlayRenderer(null!, null!, null!, icons, null!);
+        var overlay = new RotationOverlayRenderer(null!, null!, null!, icons, null!, null!);
 
         AssertFrameLifetime(icons, () => overlay.ResolveIcon(item));
         AssertRequest(source, icons.LastRequest);

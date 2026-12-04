@@ -7,6 +7,7 @@ namespace AEAssist.ACR.WarriorAI;
 internal static class WarriorSettings
 {
     public const string Defiance = "defiance";
+    public const string AutoPull = "auto-pull";
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
     private const string ShirkOtherTank = "shirk-other-tank";
@@ -15,6 +16,7 @@ internal static class WarriorSettings
         Controls:
         [
             new(Defiance, "ai.war.defiance", UiControlKind.Toggle, SettingValue.FromBool(false)), // 战斗中自动开启守护
+            new(AutoPull, "ai.war.auto_pull", UiControlKind.Toggle, SettingValue.FromBool(false)), // 自动拉怪并维持一仇（迷宫）
             new(CountdownPull, "ai.war.countdown_pull", UiControlKind.Toggle, SettingValue.FromBool(false)), // 倒计时飞斧开怪
             new(Potion, "ai.war.potion", UiControlKind.Toggle, SettingValue.FromBool(false)) // 双数分钟爆发使用力量药
         ],

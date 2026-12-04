@@ -14,7 +14,7 @@
 
 ## 接口层（`MemApiInterface/`）
 
-只有声明、没有实现：17 个 `.cs` 全是接口/枚举/纯值，无 `unsafe`、无 FFXIVClientStructs；唯一裸句柄是 `IMemApiTexture.ImGuiHandle` 的 `nint`。接口一律 `IMemApiXxx`（另有 `ITargetFacts`），纯值 `PlayerInfo` / `PotionItemInfo` / `ActionTarget`。
+只放接口、枚举和纯值，无 `unsafe`、无 FFXIVClientStructs；唯一裸句柄是 `IMemApiTexture.ImGuiHandle` 的 `nint`。接口一律 `IMemApiXxx`（另有 `ITargetFacts`），纯值包括 `PlayerInfo` / `PotionItemInfo` / `ActionTarget` / `PhantomActionSlots`。
 
 - 值类型不加 `MemApi` 前缀；量谱直接返回契约类型，不另开 `<职业>GaugeData`。Simulator 替换的必须是接口。
 - 公开成员写中文 XML 注释，必须说清"读不到"长什么样（null / 默认值 / Unavailable）；纯值里没有就填默认值，不用乐观值伪装可用。

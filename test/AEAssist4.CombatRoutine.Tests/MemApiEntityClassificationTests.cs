@@ -7,14 +7,36 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Xunit;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>验证真机帧适配器的敌对分类与读条目标。</summary>
+/// <summary>验证真机帧适配器的敌对分类、读条目标和目标标记。</summary>
 public sealed class MemApiEntityClassificationTests
 {
+    [Theory]
+    [InlineData(0, 1, false)]
+    [InlineData(4, 5, false)]
+    [InlineData(5, null, false)]
+    [InlineData(8, null, true)]
+    [InlineData(9, null, true)]
+    [InlineData(13, null, false)]
+    [InlineData(14, 6, false)]
+    [InlineData(16, 8, false)]
+    public void NativeTargetMarkersRecognizeAttackAndIgnoreSlotsByFullObjectId(int slot, int? attackNumber, bool ignore)
+    {
+        const ulong gameObjectId = 0x200000007;
+        var controller = new MarkingController();
+        controller.Markers[slot].Id = gameObjectId;
+
+        Assert.Equal(attackNumber, (int?)NativeTargetMarkers.AttackNumberOf(controller.Markers, gameObjectId));
+        Assert.Equal(ignore, NativeTargetMarkers.HasIgnoreMarker(controller.Markers, gameObjectId));
+        Assert.Null(NativeTargetMarkers.AttackNumberOf(controller.Markers, 7));
+        Assert.False(NativeTargetMarkers.HasIgnoreMarker(controller.Markers, 7));
+    }
+
     [Fact]
     public void BossWithFriendlyBattleNpcsCountsAsOneAndTrainingDummiesRemainAttackable()
     {

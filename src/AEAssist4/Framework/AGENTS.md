@@ -5,6 +5,7 @@
 ## 直属子目录
 
 - `Async/` — `ContextFreeTask` 与 awaiter。
+- `Automation/` — 副本动作选择和提交复核，以及新月岛的技能目录与触发条件。
 - `Di/` — 组合根 `ServiceRegistrar` 与 `[Service]`。
 - `Diagnostics/` — `IDebugStateProvider` + 回环 HTTP + `runtime` section。
 - `Extension/` — 游戏对象接口上的纯扩展方法。

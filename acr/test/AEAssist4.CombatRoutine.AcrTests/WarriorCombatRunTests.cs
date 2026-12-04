@@ -179,6 +179,229 @@ public sealed class WarriorCombatRunTests
     }
 
     [Theory]
+    [InlineData(100, 12f, 46u)]
+    [InlineData(100, 4f, 41u)]
+    [InlineData(12, 4f, 41u)]
+    [InlineData(5, 2f, 31u)]
+    public void AutoPullUsesAnAvailableWeaponSkillAtTheSelectedTrashMob(byte level, float distance, uint expected)
+    {
+        var world = AutoPullWorld(level, distance);
+
+        Assert.Empty(Run(world, 1000));
+        var attempt = Assert.Single(Run(world, 1000, ("auto-pull", true)));
+
+        Assert.Equal(expected, attempt.ActualId);
+        Assert.Equal(expected == 41 ? world.Player.ObjectId : Enemy, attempt.TargetObjectId);
+    }
+
+    [Fact]
+    public void AutoPullLeavesTheBossOutOfTheOpeningAoe()
+    {
+        var world = AutoPullWorld(distance: 2f);
+        var boss = Entity(Enemy + 1, CombatEntityCategory.Hostile, new Vector3(4, 0, 0), 100_000);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            IdlePullTarget(2f),
+            boss with { Snapshot = boss.Snapshot with { IsBoss = true, InCombat = false } }
+        ]);
+
+        var attempt = Assert.Single(Run(world, 1000, ("auto-pull", true)));
+        Assert.Equal(46u, attempt.ActualId);
+        Assert.Equal(Enemy, attempt.TargetObjectId);
+    }
+
+    [Fact]
+    public void AutoPullUsesTomahawkWhenAoeIsDisabled()
+    {
+        var attempts = RunWithFrames(AutoPullWorld(distance: 4f), 1000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        }, ("auto-pull", true));
+
+        var attempt = Assert.Single(attempts);
+        Assert.Equal(46u, attempt.ActualId);
+        Assert.Equal(Enemy, attempt.TargetObjectId);
+    }
+
+    [Fact]
+    public void AutoPullUsesTheHostSelectorAndHandsOffToTheCombatRotation()
+    {
+        var world = AutoPullWorld();
+        world.SetCurrentTarget(null);
+
+        var attempts = RunWithFrames(world, 4000, (scenario, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().TargetSelector.Enabled = true;
+            if (elapsed != 800)
+                return;
+
+            var enemy = IdlePullTarget(2f);
+            scenario.SetEntities([
+                Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+                enemy with { Snapshot = enemy.Snapshot with { InCombat = true } }
+            ]);
+            scenario.SetEnemyList([Enemy]);
+            scenario.SetEncounter(scenario.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        }, ("auto-pull", true));
+
+        var gcds = attempts.Where(attempt => attempt.ActionKind == ActionKind.Gcd).ToArray();
+        Assert.Equal(new[] { 46u, 31u }, gcds.Select(attempt => attempt.ActualId));
+        Assert.All(gcds, attempt => Assert.Equal(Enemy, attempt.TargetObjectId));
+    }
+
+    [Theory]
+    [InlineData("before-duty")]
+    [InlineData("outside-duty")]
+    [InlineData("outside-dungeon")]
+    [InlineData("countdown")]
+    [InlineData("boss")]
+    [InlineData("dummy")]
+    [InlineData("ignore-marker")]
+    [InlineData("no-target")]
+    [InlineData("line-of-sight")]
+    [InlineData("out-of-range")]
+    public void AutoPullWaitsForAnEligibleDutyTarget(string condition)
+    {
+        var world = AutoPullWorld(distance: condition switch { "out-of-range" => 26f, "no-target" => 12f, _ => 4f });
+        switch (condition)
+        {
+            case "before-duty":
+                world.SetEncounter(world.Encounter with { IsDutyStarted = false });
+                break;
+            case "outside-duty":
+                world.SetEncounter(world.Encounter with { IsDungeon = null, ContentId = null });
+                break;
+            case "outside-dungeon":
+                world.SetEncounter(world.Encounter with { IsDungeon = false });
+                break;
+            case "countdown":
+                world.SetEncounter(world.Encounter with { CountdownRemainingMs = 5000 });
+                break;
+            case "no-target":
+                world.SetCurrentTarget(null);
+                break;
+            case "line-of-sight":
+                world.DeclareLineOfSightBlocked(Enemy, true);
+                break;
+            case "boss" or "dummy" or "ignore-marker":
+                var enemy = IdlePullTarget(4f);
+                world.SetEntities([
+                    Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+                    enemy with { Snapshot = enemy.Snapshot with
+                    {
+                        IsBoss = condition == "boss", IsDummy = condition == "dummy", HasIgnoreMarker = condition == "ignore-marker"
+                    } }
+                ]);
+                break;
+        }
+
+        Assert.Empty(Run(world, 1000, ("auto-pull", true)));
+    }
+
+    [Fact]
+    public void AutoPullCoversUnselectedTrashAndRestoresOnlyLostEnmity()
+    {
+        const ulong healer = 20;
+        const ulong second = Enemy + 1;
+        const ulong distant = Enemy + 2;
+        var world = AutoPullWorld();
+        world.SetCurrentTarget(null);
+        world.SetParty([new(2, healer, JobId.WhiteMage, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetEncounter(world.Encounter with { InCombat = true });
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            Trash(Enemy, 2f, victim: healer),
+            Trash(second, 4f, victim: healer),
+            Trash(distant, 22f, victim: healer)
+        ]);
+        world.SetEnemyListEntries([Enmity(Enemy, 10), Enmity(second, 40)]);
+
+        var attempts = RunWithFrames(world, 6200, (scenario, elapsed) =>
+        {
+            if (elapsed == 600)
+            {
+                // 模拟世界结算 AoE 命中。逐只仇恨名次作为客户端输入送回下一帧。
+                Assert.Equal(new[] { Enemy, second }, scenario.DamageLog.Where(hit => hit.SourceId == 41)
+                    .Select(hit => hit.TargetObjectId).Order());
+                scenario.SetEnemyListEntries([Enmity(Enemy, 100), Enmity(second, 100)]);
+            }
+            if (elapsed == 1800)
+                scenario.SetEnemyListEntries([Enmity(Enemy, 100), Enmity(second, 100), Enmity(distant, 100)]);
+            if (elapsed == 4100)
+                scenario.SetEnemyListEntries([Enmity(Enemy, 100), Enmity(second, 45), Enmity(distant, 100)]);
+        }, ("auto-pull", true));
+
+        Assert.Equal(41u, attempts.First(attempt => attempt.ActionKind == ActionKind.Gcd).ActualId);
+        var provoke = Assert.Single(attempts, attempt => attempt.ActualId == 7533);
+        Assert.Equal(distant, provoke.TargetObjectId);
+        Assert.InRange(provoke.SubmittedAtMs, 600, 1700);
+        Assert.Contains(attempts, attempt => attempt.ActualId is 41 or 16462 && attempt.SubmittedAtMs >= 4100);
+    }
+
+    [Fact]
+    public void AutoPullThrowsAtTheLooseMobInsteadOfTheSelectedTopEnmityMob()
+    {
+        const ulong healer = 20;
+        const ulong loose = Enemy + 1;
+        var world = AutoPullWorld();
+        world.SetEncounter(world.Encounter with { InCombat = true });
+        world.SetParty([new(2, healer, JobId.WhiteMage, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            Trash(Enemy, 2f, victim: healer),
+            Trash(loose, 12f, victim: healer),
+            Trash(loose + 1, 8f, victim: healer, boss: true)
+        ]);
+        world.SetEnemyListEntries([Enmity(Enemy, 100), Enmity(loose + 1, 0)]);
+        var attempts = RunWithFrames(world, 4100, (scenario, elapsed) =>
+        {
+            if (elapsed == 500)
+                scenario.SetEnemyListEntries([Enmity(Enemy, 100), Enmity(loose, 100), Enmity(loose + 1, 0)]);
+        }, ("auto-pull", true));
+
+        var gcds = attempts.Where(attempt => attempt.ActionKind == ActionKind.Gcd).ToArray();
+        Assert.Equal(46u, gcds[0].ActualId);
+        Assert.Equal(loose, gcds[0].TargetObjectId);
+        Assert.Equal(31u, gcds[1].ActualId);
+        Assert.Equal(Enemy, gcds[1].TargetObjectId);
+        Assert.DoesNotContain(attempts, attempt => attempt.ActualId == 7533 || attempt.TargetObjectId == loose + 1);
+    }
+
+    [Fact]
+    public void AutoPullEnablesDefianceAndTagsAnUnselectedNearbyPack()
+    {
+        var world = AutoPullWorld(distance: 4f);
+        world.SetCurrentTarget(null);
+        world.SetStatuses([]);
+
+        var attempts = Run(world, 2500, ("auto-pull", true));
+
+        Assert.Equal(new[] { 48u, 41u }, attempts.Select(attempt => attempt.ActualId));
+    }
+
+    [Fact]
+    public void AutoPullCanProvokeBeyondTomahawkRangeWithAnIdleGcd()
+    {
+        var world = AutoPullWorld();
+        world.SetEncounter(world.Encounter with { InCombat = true });
+        world.SetCurrentTarget(null);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            Trash(Enemy, 22f, victim: 20)
+        ]);
+        world.SetEnemyListEntries([Enmity(Enemy, 50)]);
+
+        var attempt = Assert.Single(Run(world, 1000, ("auto-pull", true)));
+
+        Assert.Equal(7533u, attempt.ActualId);
+        Assert.Equal(Enemy, attempt.TargetObjectId);
+    }
+
+    private static EnemyListEntry Enmity(ulong id, int enmity) => new(id, enmity) { HasTopEnmity = enmity == 100 };
+
+    [Theory]
     [InlineData(true, true, 360_000, true)]
     [InlineData(true, true, 300_000, false)]
     [InlineData(false, true, 0, false)]
@@ -208,6 +431,21 @@ public sealed class WarriorCombatRunTests
     }
 
     [Fact]
+    public void FrameworkBurstCanResumeInnerReleaseWithoutRestartingTheRotation()
+    {
+        const int enableAtMs = 10_000;
+        var attempts = RunWithFrames(World(), 20_000, (_, elapsed) =>
+        {
+            if (elapsed is 100 or enableAtMs)
+                App.Resolve<ICombatRoutineService>().IsBurstEnabled = elapsed == enableAtMs;
+        });
+
+        var release = Assert.Single(attempts, a => a.ActualId == 7389);
+        Assert.True(release.SubmittedAtMs >= enableAtMs);
+        Assert.Contains(attempts, a => a.ActualId == 45 && a.SubmittedAtMs < enableAtMs);
+    }
+
+    [Fact]
     public void AreaBurstCountsNearbyHitsAndUsesSelfForPointBlankActions()
     {
         var world = World(enemies: 4);
@@ -219,6 +457,45 @@ public sealed class WarriorCombatRunTests
         Assert.Contains(attempts, a => a.ActualId == 16463 && a.TargetObjectId == self);
         Assert.Contains(attempts, a => a.ActualId == 25752 && a.TargetObjectId == self);
         Assert.DoesNotContain(attempts, a => a.ActualId is 7387 or 3549 or 16465);
+    }
+
+    [Theory]
+    [InlineData(3f, true, false, new uint[] { 41, 16462 })]
+    [InlineData(8f, true, false, new uint[] { 31, 37 })]
+    [InlineData(3f, false, false, new uint[] { 31, 37 })]
+    [InlineData(3f, true, true, new uint[] { 31, 37 })]
+    public void TwoNearbyAdmittedTrashTargetsUseTheAreaCombo(float secondDistance, bool secondListed, bool bossSelected,
+        uint[] expected)
+    {
+        var world = World();
+        var primary = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            primary with { Snapshot = primary.Snapshot with { IsDummy = false, IsBoss = bossSelected } },
+            Entity(Enemy + 1, CombatEntityCategory.Hostile, new Vector3(secondDistance, 0, 0), 100_000)
+        ]);
+        world.SetEnemyList(secondListed ? [Enemy, Enemy + 1] : [Enemy]);
+
+        var gcds = Run(world, 4000).Where(a => a.ActionKind == ActionKind.Gcd).ToArray();
+
+        Assert.Equal(expected, gcds.Select(a => a.ActualId));
+        var expectedTarget = expected[0] == 41 ? world.Player.ObjectId : Enemy;
+        Assert.All(gcds, a => Assert.Equal(expectedTarget, a.TargetObjectId));
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeKeepsWarriorOnSingleTargetInAPack()
+    {
+        var attempts = RunWithFrames(World(enemies: 4), 24_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is 41 or 16462 or 51 or 3550 or 16463 or 25753 or 36925 or 36924 or 25752);
+        Assert.Contains(attempts, a => a.ActualId == 45 && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == 3549 && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == 7387 && a.TargetObjectId == Enemy);
     }
 
     [Fact]
@@ -234,6 +511,34 @@ public sealed class WarriorCombatRunTests
         var attempts = Run(world, 5000);
         Assert.Contains(attempts, a => a.ActualId == 46 && a.TargetObjectId == Enemy);
         Assert.DoesNotContain(attempts, a => a.ActualId is 31 or 7386 or 25753);
+    }
+
+    [Theory]
+    [InlineData(13f, true, false, new uint[] { 46, 46 })]
+    [InlineData(2.5f, true, true, new uint[] { 31, 31 })]
+    [InlineData(2.5f, true, false, new uint[] { 46, 46 })]
+    [InlineData(2.5f, false, false, new uint[0])]
+    public void AnUnflaggedCurrentTargetRequiresNativeApprovalForEachAttack(
+        float distance, bool acceptsTomahawk, bool acceptsHeavySwing, uint[] expected)
+    {
+        var world = World();
+        var core = Entity(Enemy, CombatEntityCategory.Friendly, new Vector3(distance, 0, 0), 1_536_528);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            core with { Snapshot = core.Snapshot with { DataId = 19948, IsDummy = false } },
+        ]);
+        world.DeclareActionUsableOnTarget(Enemy, WarriorActions.Tomahawk.CanonicalId, acceptsTomahawk);
+        world.DeclareActionUsableOnTarget(Enemy, WarriorActions.HeavySwing.CanonicalId, acceptsHeavySwing);
+        world.DeclareActionUsableOnTarget(Enemy, WarriorActions.Maim.CanonicalId, false);
+
+        var gcds = Run(world, 4000).Where(a => a.ActionKind == ActionKind.Gcd).ToArray();
+
+        Assert.Equal(expected, gcds.Select(a => a.ActualId));
+        Assert.All(gcds, a =>
+        {
+            Assert.Equal(Enemy, a.TargetObjectId);
+            Assert.Equal(ActionAttemptState.Confirmed, a.State);
+        });
     }
 
     [Theory]
@@ -563,6 +868,28 @@ public sealed class WarriorCombatRunTests
         new(new(id, (uint)id, category, position, 0.5f, 0, null, false, null, null, true,
             category == CombatEntityCategory.Hostile, false, true, hp, Math.Max(100, hp),
             10_000, 10_000, null, IsDummy: id == Enemy), $"Actor {id}");
+
+    private static SimulatedCombatWorld AutoPullWorld(byte level = 100, float distance = 12f)
+    {
+        var world = World(level);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, IsDutyStarted = true, IsDungeon = true });
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            IdlePullTarget(distance)
+        ]);
+        world.SetEnemyList([]);
+        world.SetStatuses([new(world.Player.ObjectId, 91, world.Player.ObjectId, 30_000, 1)]);
+        return world;
+    }
+
+    private static SimEntity IdlePullTarget(float distance) => Trash(Enemy, distance);
+
+    private static SimEntity Trash(ulong id, float distance, ulong? victim = null, bool boss = false)
+    {
+        var enemy = Entity(id, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000);
+        return enemy with { Snapshot = enemy.Snapshot with { IsBoss = boss, IsDummy = false,
+            InCombat = victim.HasValue, CurrentTargetObjectId = victim } };
+    }
 
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, params (string Key, bool Enabled)[] toggles) =>
         RunWithFrames(world, duration, null, toggles);

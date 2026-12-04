@@ -314,7 +314,7 @@ public static class WorldObjectReader
             facts = new WorldObjectFacts(
                 DataId: snapshot.DataId,
                 EntityId: (uint)snapshot.ObjectId,
-                Kind: KindOf(snapshot.Category),
+                Kind: entity.ObjectKind ?? KindOf(snapshot.Category),
                 ObjectIndex: IndexOf(world, objectId),
                 PositionYalms: snapshot.PositionYalms,
                 HitboxRadiusYalms: snapshot.HitboxRadiusYalms,

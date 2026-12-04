@@ -201,7 +201,11 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
 // 世界里的一个实体：帧里那份快照 + 一个显示名。
 // 名字多出来是因为 `EntitySnapshot` 没有名字字段，而"按 Dalamud 的形状问世界"（对象表、目标表）
 // 要能答名字。名字由场景 setup 声明，不在替身里另存一份。
-public readonly record struct SimEntity(EntitySnapshot Snapshot, string Name);
+public readonly record struct SimEntity(EntitySnapshot Snapshot, string Name)
+{
+    // 场景可声明原生对象类型，例如不带敌对标志的战斗 NPC。
+    public Dalamud.Game.ClientState.Objects.Enums.ObjectKind? ObjectKind { get; init; }
+}
 
 // 世界里的本地玩家：身份 + 采样读数。帧的 `PlayerSnapshot` 与 `IMemApiClient` 的 `PlayerInfo` 都从这一份派生。
 // 只有一个 id：帧侧拿它匹配动作事件（ObjectId），客户端侧把它当实体 id 报出去（`PlayerInfo.EntityId`）——
@@ -235,7 +239,10 @@ public readonly record struct SimulatedPlayer(
     /// <summary>场景提供的玩家职能。</summary>
     public JobRole? Role { get; init; }
 
-    /// <summary>转成帧里那份玩家快照。不在记录里的事实（移动/读条/当前目标/战斗状态）由调用方补齐。</summary>
+    /// <summary>场景提供的移动标志，与坐标分别设定。</summary>
+    public bool IsMoving { get; init; }
+
+    /// <summary>转成帧里那份玩家快照。读条、当前目标和战斗状态由世界补齐。</summary>
     public PlayerSnapshot ToSnapshot() => new(
         ObjectId,
         Job,
@@ -246,8 +253,7 @@ public readonly record struct SimulatedPlayer(
         MaxHp,
         CurrentMp,
         MaxMp,
-        // 移动仍然不模拟（没有移动规则）；读条由 `ReadPlayer` 从世界的咏唱状态补上。
-        IsMoving: false,
+        IsMoving: IsMoving,
         IsCasting: false,
         CastActionId: null,
         CastRemainingMs: null,

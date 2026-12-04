@@ -46,7 +46,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(2, pane.PerRow);
         Assert.Equal(0.6, pane.Alpha, 3);
         // 集合字段是往返里最容易丢的那一类：丢了几条、顺序变了、或者变成 null。
-        Assert.Equal(["a", "b"], pane.Order);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], pane.Order);
         Assert.Equal(["a"], pane.Hidden);
         // 第二格没被改过，但它也得跟着全局透明度一起变。
         Assert.Equal(0.6, layout.Panes[1].Alpha, 3);
@@ -55,6 +55,67 @@ public sealed class OverlayLayoutSessionTests
 
     // 没有布局文件、也没有旧值可迁：每格按声明默认值出现（全可见、不锁、不透明），
     // 且第二格的位置不与第一格重叠。
+    [Fact]
+    public async Task AnExistingLayoutAppendsFrameworkTogglesAfterItsSavedOrder()
+    {
+        using var directory = new TemporaryDirectory();
+        var oldLayout = new OverlayLayout(OverlayLayoutLimits.SchemaVersion, new(Identity), 1,
+            [new("pane.a", true, 320, 48, 2, 0.6, true, ["b", "a"], ["a"])],
+            OverlayLayoutLimits.DefaultAccentColor(), false);
+        await using (var store = new AtomicJsonStore<OverlayLayout>(
+            Path.Combine(directory.Path, RotationUiService.OverlayLayoutFile), 1, oldLayout))
+        {
+            var saved = store.QueueSave(oldLayout, oldLayout.Revision, TestContext.Current.CancellationToken);
+            Assert.Equal(AtomicJsonSaveKind.Accepted, saved.Kind);
+            Assert.Equal(oldLayout.Revision, (await store.DrainAsync()).LastSavedRevision);
+        }
+
+        var service = new RotationUiService();
+        await using var session = service.CreateSession(Identity, PackageSessionKey.Create("overlay-upgrade"),
+            directory.Path, Definition(), new HashSet<string>());
+        var layout = await WaitForLayout(session, candidate => candidate.Panes[0].Locked);
+        var pane = layout.Panes[0];
+
+        Assert.True(pane.Locked);
+        Assert.Equal(320f, pane.X);
+        Assert.Equal(48f, pane.Y);
+        Assert.Equal(2, pane.PerRow);
+        Assert.Equal(0.6, pane.Alpha, 3);
+        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], pane.Order);
+        Assert.Equal(["a"], pane.Hidden);
+    }
+
+    [Fact]
+    public async Task FrameworkToggleValuesAreSharedAcrossRotationOverlays()
+    {
+        using var directory = new TemporaryDirectory();
+        var ui = new RotationUiService();
+        await using var first = ui.CreateSession(Identity, PackageSessionKey.Create("overlay-one"),
+            Path.Combine(directory.Path, "one"), Definition(), new HashSet<string>());
+        await using var second = ui.CreateSession(new(new("package"), new("other")), PackageSessionKey.Create("overlay-two"),
+            Path.Combine(directory.Path, "two"), RotationUi.Empty, new HashSet<string>());
+        var combat = new CombatRoutineServiceFixture(CombatRoutineServiceFixture.DataIdOfA).Service;
+        var overlay = new RotationOverlayRenderer(ui, new BindingDispatcher(combat, ui), null!, null!, null!, combat);
+        var firstItems = RotationOverlayRenderer.BuildItems(first.Panes[0], first.Definition.Controls, first.Definition.Hotkeys);
+        var secondItems = RotationOverlayRenderer.BuildItems(second.Panes[0], second.Definition.Controls, second.Definition.Hotkeys);
+        var mitigationKey = FrameworkCombatToggle.AutoMitigation.Key;
+        var burstKey = FrameworkCombatToggle.Burst.Key;
+        var aoeKey = FrameworkCombatToggle.Aoe.Key;
+
+        overlay.SetToggle(first, firstItems[mitigationKey], true);
+        overlay.SetToggle(first, firstItems[burstKey], false);
+        overlay.SetToggle(first, firstItems[aoeKey], false);
+
+        Assert.True(combat.IsAutoMitigationEnabled);
+        Assert.False(combat.IsBurstEnabled);
+        Assert.False(combat.IsAoeEnabled);
+        Assert.True(overlay.ReadToggle(second, secondItems[mitigationKey]));
+        Assert.False(overlay.ReadToggle(second, secondItems[burstKey]));
+        Assert.False(overlay.ReadToggle(second, secondItems[aoeKey]));
+        Assert.Equal(["a", "b"], first.ContractSettings.Keys.Order());
+        Assert.Empty(second.ContractSettings);
+    }
+
     [Fact]
     public async Task AFreshDirectoryStartsFromThePaneDefaults()
     {
@@ -76,12 +137,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.NotEqual(layout.Panes[0].Y, layout.Panes[1].Y);
     }
 
-    // 会话真的走了合成，而不是"`SynthesizePanes` 自己有一条单测，所以它一定被调用"。
-    //
-    // 这一条只能钉在会话层：函数层的网（`OverlayPaneContractTests.EmptyPanesSynthesizeTwoPanes`）直接调
-    // `SynthesizePanes`，所以它对"构造函数里那一行有没有接线"完全瞎——把 `Panes = SynthesizePanes(Definition)`
-    // 换成 `Panes = Definition.Panes`，函数单测照样全绿，而线上"不声明窗格的 ACR"从此一格浮层都没有
-    // （浮层开着、界面上一片空白，正是用户抱怨过的那个形态）。
+    // 默认窗格包含作者开关与框架开关，两者都进入布局。
     [Fact]
     public async Task ASessionWithoutDeclaredPanesSynthesizesTheTwoDefaultPanes()
     {
@@ -103,7 +159,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(OverlayPaneKind.Controls, controls.Kind);
         Assert.Equal(OverlayPaneKind.Hotkeys, hotkeys.Kind);
         // Controls 窗只收 Toggle：同一声明里的 Slider 与 Button 一个都不许出现。
-        Assert.Equal(["a", "b"], controls.ItemKeys);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], controls.ItemKeys);
         // Hotkeys 窗收全部热键，顺序即声明序。
         Assert.Equal(["fire", "burst"], hotkeys.ItemKeys);
         // 合成出来的那两格才是浮层真正要画的东西：布局里也必须是这两格（不是一份没人用的声明）。
@@ -112,11 +168,8 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(hotkeys.Key, session.OverlayLayout.Panes[1].PaneKey);
     }
 
-    // 反向那一条：声明了窗格的会话原样用作者那两份——不合成、也不追加。
-    // 两条一起才钉住"合成只在空的时候发生"；单有上面那条的话，一个"永远合成并接在作者窗格后面"的
-    // 实现也能让它全绿，而那种实现会让作者声明的窗格在浮层上出现两遍。
     [Fact]
-    public async Task ASessionWithDeclaredPanesUsesThemVerbatim()
+    public async Task ASessionAddsFrameworkTogglesToOnlyItsPrimaryControlsPane()
     {
         using var directory = new TemporaryDirectory();
         var service = new RotationUiService();
@@ -132,13 +185,40 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal("pane.b", session.Panes[1].Key);
         Assert.NotEqual(RotationUiService.SynthesizedControlsPaneKey, session.Panes[0].Key);
         Assert.NotEqual(RotationUiService.SynthesizedHotkeysPaneKey, session.Panes[1].Key);
-        // 作者写的东西逐项原样在（标题、类别、项表），合成没有改动它们。
         Assert.Equal("pane.a.title", session.Panes[0].TitleKey);
         Assert.Equal(string.Empty, session.Panes[1].TitleKey);
         Assert.Equal(OverlayPaneKind.Controls, session.Panes[0].Kind);
-        Assert.Equal(["a", "b"], session.Panes[0].ItemKeys);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], session.Panes[0].ItemKeys);
         Assert.Equal(["b"], session.Panes[1].ItemKeys);
         Assert.Equal(2, session.OverlayLayout.Panes.Count);
+    }
+
+    [Theory]
+    [InlineData("hotkeys", "controls")]
+    [InlineData("controls", "controls.1")]
+    public async Task ASessionWithOnlyHotkeysGetsAnInteractiveControlsPane(string hotkeyPaneKey, string controlsPaneKey)
+    {
+        using var directory = new TemporaryDirectory();
+        var service = new RotationUiService();
+        var definition = DefinitionWithoutPanes() with
+        {
+            Panes = [new(hotkeyPaneKey, string.Empty, OverlayPaneKind.Hotkeys, ["fire", "burst"])],
+        };
+        await using var session = service.CreateSession(Identity, PackageSessionKey.Create("overlay-hotkeys-only"),
+            directory.Path, definition, new HashSet<string> { "command" });
+
+        Assert.Equal(["fire", "burst"], session.Panes[0].ItemKeys);
+        var controls = Assert.Single(session.Panes, pane => pane.Kind == OverlayPaneKind.Controls);
+        Assert.Equal(controlsPaneKey, controls.Key);
+        var layout = Assert.Single(session.OverlayLayout.Panes, pane => pane.PaneKey == controls.Key);
+        Assert.True(layout.Visible);
+        var items = RotationOverlayRenderer.BuildItems(controls, session.Definition.Controls, session.Definition.Hotkeys);
+
+        Assert.Collection(layout.Order,
+            key => Assert.Equal("combat.auto_mitigation", items[key].LabelKey),
+            key => Assert.Equal("combat.burst_enabled", items[key].LabelKey),
+            key => Assert.Equal("combat.aoe_enabled", items[key].LabelKey));
+        Assert.All(items.Values, item => Assert.Equal(OverlayItemRenderKind.Toggle, item.RenderKind));
     }
 
     private static readonly RotationIdentity Identity = new(new PackageId("package"), new RotationId("rotation"));

@@ -35,6 +35,8 @@ public readonly record struct ExecutionHostState(
 {
     // 状态要求临时停手，覆盖整个执行窗口。
     public bool ActionsSuppressed { get; init; }
+    // 宿主设置已启用，且热栏请求可以交给当前 ACR。
+    internal bool ManualActionsEnabled { get; init; }
 }
 
 // 目标锁定/验证后的提交单元（错误码 + 实际动作 id + 已解析目标）。
@@ -59,4 +61,10 @@ public interface IActionExecutionHost
     // 这里若也判一次、用更窄的策略上限，计划的第三插会先被放行、再被拒。
     ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target);
     bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target);
+}
+
+// 手动动作以热栏确认的目标为准，目标和资源许可由游戏实时复核。
+internal interface IManualActionExecutionHost
+{
+    ContractErrorCode ValidateManualAction(ActionIntent intent, uint actualId, ResolvedActionTarget target);
 }

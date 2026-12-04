@@ -36,12 +36,12 @@ public sealed class OverlayPaneContractTests
         // 前提：这条声明确实没有窗格（否则下面测的就不是合成路径了）。
         Assert.Empty(ui.Panes);
 
-        var panes = RotationUiService.SynthesizePanes(ui);
+        var panes = RotationUiService.BuildOverlayPanes(ui);
         Assert.Equal(2, panes.Count);
 
         var controls = panes.Single(x => x.Kind == OverlayPaneKind.Controls);
         // 只收 Toggle：Button 与值类控件在浮层里表达不出"按一下有确定后果"。
-        Assert.Equal(["use_songs"], controls.ItemKeys);
+        Assert.Equal(["use_songs", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], controls.ItemKeys);
         // 合成窗格也得有稳定的 key（布局存档按它存）。
         Assert.False(string.IsNullOrWhiteSpace(controls.Key));
         // 空串 TitleKey = "这一格不显示标题文字"：合成窗格没有作者的词条可查，宿主不替它编一个。

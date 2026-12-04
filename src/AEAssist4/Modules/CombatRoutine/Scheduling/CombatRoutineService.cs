@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.Log;
@@ -20,7 +21,7 @@ namespace AEAssist4.CombatRoutine;
 // CombatRoutine 调度服务的门面：`ICombatRoutineService`（UI 与外部请求）、`ICombatRoutineHost`（rotation
 // 生命周期）、`IActionExecutionHost`（提交与实时校验）三个接口都落在这一个对象上，共用同一份会话状态。
 [Service]
-public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost
+public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost
 {
     private const int SnapshotSchemaVersion = 7;
     private const int AoeOutlineDurationMs = 2_500;
@@ -33,8 +34,11 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private readonly DamageMarkerTracker? _damageMarkers;
     private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
+    private readonly DutyActionAutomation _dutyActions;
     private HotbarPressSequence _hotbarPresses;
     private readonly IMemApiAction _actions;
+    private readonly IMemApiManualActions? _manualActions;
+    private readonly Func<ManualActionPress, bool> _captureManualAction;
     private readonly IMemApiAura _auras;
     private readonly IMemApiClient _client;
     private readonly Configuration _configuration;
@@ -60,6 +64,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     private bool _enabled;
     private bool _paused;
     private bool _stopped;
+    private long _burstSuppressedUntilMs = long.MinValue;
+    private bool _timelineHoldsBurst;
     private uint? _noCastingStatusId;
     private PackageSessionKey _timelineOwner;
     private uint _lastTerritoryId;
@@ -128,20 +134,25 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         IMemApiTargetOutline? targetOutline = null,
         OnlineDataCenter? onlineData = null,
         EnemyAoeRecorder? aoeRecorder = null,
-        IMemApiDamageVfx? damageVfx = null)
+        IMemApiDamageVfx? damageVfx = null,
+        IMemApiManualActions? manualActions = null,
+        IMemApiData? data = null)
     {
         _actions = actions;
+        _manualActions = manualActions;
         _auras = auras;
         _client = client;
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _source = source;
+        _dutyActions = new(configuration, actions, data);
         if (onlineData is not null && damageVfx is not null)
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, actions),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
-            actions: actions);
+            actions: actions, dutyActions: _dutyActions);
+        _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
         _aoeRecorder = aoeRecorder;
         _onlineData = onlineData;
         _targetSelector = targetSelector;
@@ -158,6 +169,49 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     {
         get => _enabled;
         set => SetEnabled(value);
+    }
+
+    public bool IsAutoMitigationEnabled
+    {
+        get => _configuration.CombatRoutine.AutoMitigation;
+        set
+        {
+            if (IsAutoMitigationEnabled == value)
+                return;
+            _configuration.CombatRoutine.AutoMitigation = value;
+            _configuration.Save(_pluginInterface);
+        }
+    }
+
+    public bool IsBurstEnabled
+    {
+        get => _configuration.CombatRoutine.BurstEnabled;
+        set
+        {
+            if (value)
+                _burstSuppressedUntilMs = long.MinValue;
+            if (IsBurstEnabled == value)
+                return;
+            _configuration.CombatRoutine.BurstEnabled = value;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: burstEnabled={value}");
+        }
+    }
+
+    private bool BurstDisabledAt(long nowMs) =>
+        !IsBurstEnabled || _timelineHoldsBurst || nowMs < _burstSuppressedUntilMs;
+
+    public bool IsAoeEnabled
+    {
+        get => _configuration.CombatRoutine.AoeEnabled;
+        set
+        {
+            if (IsAoeEnabled == value)
+                return;
+            _configuration.CombatRoutine.AoeEnabled = value;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: aoeEnabled={value}");
+        }
     }
 
     private void SetEnabled(bool value, bool preserveOpener = false)
@@ -225,6 +279,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     }
     public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts, _targetSelectionDiagnostics)
     { NoCastingStatusId = _noCastingStatusId };
+    private bool CanCaptureManualActions => _configuration.CombatRoutine.QueueManualActions
+        && IsEnabled && !IsPaused && !IsStopped && _rotation is not null;
+
     internal void ProcessFrame(CombatRoutineHotkeys hotkeys, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
         if (_updating)
@@ -242,6 +299,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _aoeRecorder?.UpdateSetting();
             // 输入采样独立于帧发布：跳帧（未登录/采样失败）时热键仍要处理，否则按住的键无法等待释放。
             hotkeys.Process(IsEnabled, IsPaused, IsStopped, _auras.IsInCombat(), monotonicMs);
+            _manualActions?.SetCapture(CanCaptureManualActions ? _captureManualAction : null);
             // 设置随框架更新发布；没有本地玩家时也要让界面显示本次修改和已加载的配置。
             if (_rotation is { } rotation)
             {
@@ -254,6 +312,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 _aoeRecorder?.Idle();
                 _damageMarkers?.Reset();
                 _hotbarPresses.Reset();
+                _execution.ResetManualActions();
                 ClearAoeOutline();
             }
             EmitPublishDiagnostics(monotonicMs);
@@ -263,6 +322,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         catch (Exception exception)
         {
             _hotbarPresses.Reset();
+            _execution.ResetManualActions();
             ClearAoeOutline();
             EmitPipelineFault(exception, monotonicMs);
         }
@@ -447,6 +507,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     private void RunFrame(CombatFrame frame, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
+        frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs), AoeDisabled = !IsAoeEnabled };
         _aoeRecorder?.Observe(frame);
         // 来源不支持敌对列表时只报一次：列表规则会退化成既有行为，这件事必须看得见。
         _targetAdmissionLog.ObserveEnemyList(frame.EnemyList);
@@ -459,8 +520,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         // 判据只有一处：`MemApiAura.IsPlayerOccupied`；回归网 `PlayerOccupancyGateTests`。
         var occupied = _auras.IsPlayerOccupied();
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
-        _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _configuration.CombatRoutine.AutoMitigation
-            && _onlineData?.HasDamageVfx == true);
+        _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
+            && (_configuration.CombatRoutine.AutoMitigation || _dutyActions.IsMitigationEnabled(frame)));
         _noCastingStatusId = executionEnabled && !IsStopped ? FindNoCastingStatus(frame, _onlineData?.NoCastingStatus) : null;
         var actionsSuppressed = _noCastingStatusId.HasValue;
         var effectivePaused = IsPaused || actionsSuppressed;
@@ -479,7 +540,10 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             _actions.CurrentCastingActionId() != 0,
             GcdCycle: _gcdCycles.Advance(frame.Header.SampledAtMs, gcdRemainingMs, gcdDurationMs),
             AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave)
-        { ActionsSuppressed = actionsSuppressed };
+        {
+            ActionsSuppressed = actionsSuppressed,
+            ManualActionsEnabled = CanCaptureManualActions
+        };
         if (!isDead && !betweenAreas && !occupied && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state);
         // 这个总闸默认完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
@@ -499,6 +563,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                              || _appliedTimelineOverride != _timelineOverride;
             if (needReload)
             {
+                _timelineHoldsBurst = false;
                 _lastTerritoryId = frame.Header.TerritoryId;
                 _timelineOwner = active.SessionKey;
                 _appliedTimelineOverride = _timelineOverride;
@@ -523,12 +588,16 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             {
                 // 树按帧携带的遭遇事实自己判断"战斗相关"，宿主不必每帧再喂身份四元组。
                 // 命名事实由 ACR 在上一帧的 OnUpdate 里写（它在时间轴之后跑），所以这里拿到的是上一帧的值。
+                var run = timeline.RunGeneration;
                 timeline.Tick(frame, active.Rotation.FactSource);
+                if (timeline.RunGeneration != run)
+                    _timelineHoldsBurst = false;
                 foreach (var action in timeline.DrainDispatched())
                 {
                     if (action is SettingMutationAction mutation)
                     {
-                        active.Ui.ApplyMutation(mutation.MutationKey);
+                        if (!ApplyTimelineBurstMutation(mutation.MutationKey))
+                            active.Ui.ApplyMutation(mutation.MutationKey);
                         continue;
                     }
 
@@ -556,6 +625,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                                 CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={declared.Key} requestKey={declared.Binding.Name} reason=unresolved-request-template");
                             continue;
                         }
+                        if (declared.Binding.Kind == BindingKind.Mutation && ApplyTimelineBurstMutation(declared.Binding.Name))
+                            continue;
                         dispatcher.Dispatch(declared.Binding, active.SessionKey, declared.Key);
                         continue;
                     }
@@ -565,6 +636,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 }
             }
         }
+        frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs) };
         _execution.ExecuteFrame(frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
         RefreshAoeOutline(frame, executionEnabled && !actionsSuppressed);
         if (executionEnabled && !effectivePaused && !IsStopped)
@@ -598,7 +670,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     {
         try
         {
-            var provider = IsEnabled && !IsPaused && !IsStopped && _execution.PlanState != PlanState.Active
+            var provider = !frame.AoeDisabled && IsEnabled && !IsPaused && !IsStopped && _execution.PlanState != PlanState.Active
                 ? _rotation?.Rotation : null;
             var targetingFrame = frame with
             {
@@ -609,14 +681,15 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 }
             };
             var switched = selector.TrySelectTarget(targetingFrame, provider, _execution.Epoch, out var objectId, out var aoe);
-            frame = frame with { AoeTargeting = aoe };
+            frame = frame with { AoeTargeting = frame.AoeDisabled ? default : aoe };
             if (!switched)
                 return;
 
+            ulong? confirmedTarget = objectId == 0 ? null : objectId;
             frame = frame with
             {
-                CurrentTarget = new CurrentTargetSnapshot(objectId),
-                Player = frame.Player with { CurrentTargetObjectId = objectId }
+                CurrentTarget = new CurrentTargetSnapshot(confirmedTarget),
+                Player = frame.Player with { CurrentTargetObjectId = confirmedTarget }
             };
             _source.OnProgrammaticTargetSelected(objectId);
         }
@@ -633,7 +706,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         if (_aoeOutline is not { } outline)
             return;
 
-        if (executionEnabled && !IsPaused && !IsStopped && _configuration.TargetSelector.Enabled
+        if (!frame.AoeDisabled && executionEnabled && !IsPaused && !IsStopped && _configuration.TargetSelector.Enabled
             && frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress }
             && frame.Header.RuntimeSessionId == outline.Scope.RuntimeSessionId
             && frame.Header.TerritoryId == outline.Scope.TerritoryId
@@ -655,11 +728,22 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     private IReadOnlyDictionary<string, SettingValue>? ProbeRotationSettings => _rotation?.Rotation.SettingsValues;
 
+    // 时间轴只能在当前一轮内暂缓爆发；全局开关始终拥有最终决定权。
+    private bool ApplyTimelineBurstMutation(string key)
+    {
+        if (!FrameworkBurst.IsMutation(key))
+            return false;
+        _timelineHoldsBurst = key == FrameworkBurst.Disable;
+        return true;
+    }
+
     private TimelinePublication? ResolveActiveTimeline(LoadedRotation rotation, uint territoryId)
     {
         // 外部 timeline 归主工程：场景（territory）→ 按 acrId 过滤 → 多份时用用户临时选择。
         // 无匹配则返回 null，职业循环照常跑。
         var mutationKeys = (rotation.Ui.Definition.Mutations ?? []).Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
+        mutationKeys.Add(FrameworkBurst.Enable);
+        mutationKeys.Add(FrameworkBurst.Disable);
         // 没有 plan 名的白名单：外部数据不得命名 plan，时间轴影响 plan 激活只能靠写偏好（mutation）。
         var commandNames = rotation.Rotation.NamedCommands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var hotkeyKeys = rotation.Ui.Definition.Hotkeys.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
@@ -721,6 +805,15 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         try
         {
             var result = _execution.InvokeNamedCommand(name, _execution.LastFrame, _rotation.Rotation);
+            if (result.Outcome == NamedCommandOutcome.SuppressBurst)
+            {
+                var frame = _execution.LastFrame;
+                if (frame.Header.RuntimeSessionId == 0 || result.BurstSuppressionMs <= 0)
+                    return false;
+                _burstSuppressedUntilMs = Math.Max(_burstSuppressedUntilMs, checked(frame.Header.SampledAtMs + result.BurstSuppressionMs));
+                CoreLogger.Info($"ACR state: burst suppressed for {result.BurstSuppressionMs}ms");
+                return true;
+            }
             if (result.Outcome != NamedCommandOutcome.Execute)
                 // Completed（含"故意什么都不做"，如只打日志）与 RequestPlan 都算派发成功，只有 Rejected 不算。
                 return result.Outcome != NamedCommandOutcome.Rejected;
@@ -753,7 +846,9 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
     public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey)
     {
         if (_rotation is null) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
-        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), _execution.LastFrame, this, _rotation.Rotation);
+        var frame = _execution.LastFrame;
+        frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs), AoeDisabled = !IsAoeEnabled };
+        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), frame, this, _rotation.Rotation);
     }
     // 宿主发起的通用动作请求。药水已经不在这条路上——作者在自己的 catalog 里声明一个
     // CanonicalId 为 0 的 Potion 条目、宿主按用户配置解析成具体物品，不需要宿主代为决定吃什么。
@@ -778,7 +873,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
 
     FrozenSubmission IActionExecutionHost.Freeze(ActionIntent intent, CombatFrame frame)
     {
-        if (FrameworkActionDecision.OwnsKey(intent.ActionKey))
+        if (FrameworkActionDecision.OwnsKey(intent.ActionKey) || DutyActionAutomation.OwnsKey(intent.ActionKey))
             return new(ContractErrorCode.CapabilityDenied, 0, null);
 
         var query = FrameQuery.Action(frame, intent.ActionKey);
@@ -810,18 +905,16 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             return new(target.ErrorCode, actual, null);
         }
 
-        // 目标准入：倒计时只许玩家当前选中的目标，其余时间只许敌对列表成员或当前目标。
+        // 目标准入：倒计时只许当前目标，常规战斗追加敌人列表，迷宫仇恨动作可补列表外的小怪。
         // 这是**否决**——拒绝同一个 ObjectId，绝不重解析成另一个目标（见 combat-routine-targeting spec）；
         // 只对敌对意图生效，治伤/上盾/地面 AoE 不归这里管。判定与训练器共用 HostileTargetAdmission。
-        if (HostileTargetAdmission.ObjectIdOf(query, frame, target.Target) is { } hostileObjectId)
+        var admission = HostileTargetAdmission.Check(query, frame, target.Target, intent.DungeonTrash);
+        if (admission != TargetAdmission.Admitted)
         {
-            var admission = TargetSelection.Admit(frame, hostileObjectId);
-            if (admission != TargetAdmission.Admitted)
-            {
-                _targetAdmissionLog.Reject(frame.Header.SampledAtMs, intent, hostileObjectId, admission, TargetSelection.PhaseOf(frame));
-                _targetSelectionDiagnostics = _targetSelectionDiagnostics.RejectedAs(admission);
-                return new(ContractErrorCode.TargetUnavailable, actual, null);
-            }
+            _targetAdmissionLog.Reject(frame.Header.SampledAtMs, intent, target.Target.GetValueOrDefault().ObjectId,
+                admission, TargetSelection.PhaseOf(frame));
+            _targetSelectionDiagnostics = _targetSelectionDiagnostics.RejectedAs(admission);
+            return new(ContractErrorCode.TargetUnavailable, actual, null);
         }
 
         return new(ContractErrorCode.None, actual, target.Target);
@@ -835,8 +928,28 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
                 || (intent.Kind == Contracts.ActionKind.Gcd && target.Kind == ResolvedActionTargetKind.ObjectId
                     && _actions.CanQueueGcd(actual, _actions.GetCooldownMs(actual), target.ObjectId)));
 
+    ContractErrorCode IManualActionExecutionHost.ValidateManualAction(ActionIntent intent, uint actual, ResolvedActionTarget target)
+    {
+        if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
+            || live.DataId != target.FrozenDataId)
+            return ContractErrorCode.TargetUnavailable;
+        if (_actions.ReadActionQueue() is { ActionId: > 0 })
+            return ContractErrorCode.WindowUnavailable;
+        if (!IsActionPlayable(intent, actual, target, checkExplicitTarget: true))
+            return ContractErrorCode.ActionUnavailable;
+        return _actions.CheckActionRange(actual, target) switch
+        {
+            Framework.MemApi.ActionRangeCheck.Ok => ContractErrorCode.None,
+            Framework.MemApi.ActionRangeCheck.OutOfRange => ContractErrorCode.OutOfRange,
+            Framework.MemApi.ActionRangeCheck.LineOfSightBlocked => ContractErrorCode.LineOfSightBlocked,
+            _ => ContractErrorCode.TargetUnavailable
+        };
+    }
+
     ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
     {
+        if (DutyActionAutomation.OwnsKey(intent.ActionKey))
+            return _dutyActions.Validate(_execution.LastFrame, intent.ActionKey, actual, target, _source);
         if (_rotation is null && !FrameworkActionDecision.OwnsKey(intent.ActionKey))
             return ContractErrorCode.StaleSession;
         // 窗口不在此处校验：已由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 中判决完毕。
@@ -857,14 +970,16 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             return ContractErrorCode.ItemUnavailable;
         }
         var frameworkRaise = FrameworkActionDecision.IsRaise(intent.ActionKey);
+        var frameworkInterrupt = FrameworkInterruptDecision.OwnsKey(intent.ActionKey);
         var compatibility = FrameQuery.Action(_execution.LastFrame, intent.ActionKey)?.TargetCompatibility;
         var deadPartyMember = compatibility == ActionTargetCompatibility.DeadPartyMember;
         var targetsDead = frameworkRaise || deadPartyMember;
         var friendlyTarget = compatibility == ActionTargetCompatibility.Friendly
             && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
+        var checkExplicitTarget = targetsDead || frameworkInterrupt || intent.DungeonTrash;
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
-            && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget: targetsDead))
-            return ReportUnavailableAction(intent, actual, target, checkExplicitTarget: targetsDead);
+            && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget))
+            return ReportUnavailableAction(intent, actual, target, checkExplicitTarget);
         if (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0)
         {
             _probe.ObserveBlocked(ContractErrorCode.InvalidTarget.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
@@ -878,6 +993,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
                 || live.IsDead != targetsDead
                 || (frameworkRaise && !FrameworkRaiseDecision.AllowsTarget(_execution.LastFrame, live, _configuration.CombatRoutine.EffectiveRaiseScope))
+                || (frameworkInterrupt && !FrameworkInterruptDecision.IsInterruptibleCast(live))
+                || (intent.DungeonTrash && !TargetSelection.IsDungeonTrash(live))
                 || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))
             {
                 _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable.ToString(), intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
@@ -986,6 +1103,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         _frames.ConfigureActions(catalog.Select(entry => new ActionSamplerEntry(entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution)).ToArray());
         // 换 rotation 就是换时间轴数据源：候选、生效项、用户的临时选择全部作废，下一帧重新解析。
         _timelineOwner = default;
+        _timelineHoldsBurst = false;
         _appliedTimelineOverride = null;
         _timelineOverride = null;
         _activeTimeline = null;

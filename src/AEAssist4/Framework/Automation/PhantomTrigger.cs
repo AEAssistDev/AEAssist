@@ -1,0 +1,40 @@
+namespace AEAssist4.Framework.Automation;
+
+// 根据技能效果选择目标并判断是否值得施放。
+internal enum PhantomTrigger : byte
+{
+    AreaHealTarget,
+    Attack,
+    Chakra,
+    Cleanse,
+    CombatBuff,
+    Dance,
+    DelayedHeal,
+    EmergencyGuard,
+    EnemyControl,
+    EnemyDebuff,
+    ExposeWeakness,
+    Float,
+    Heal,
+    HpCostAttack,
+    ManaHeal,
+    Missile,
+    PartyDefense,
+    PartyElixir,
+    PartyHeal,
+    PointBlankControl,
+    PointBlankDamage,
+    PreEngage,
+    Predict,
+    Raise,
+    SelfDefense,
+    SelfHeal,
+    SelfMaintenance,
+    SelfRegen,
+    Starfall,
+    ThreatenedAlly,
+    Travel,
+    Vampire,
+    Weather,
+    WhiteWind
+}

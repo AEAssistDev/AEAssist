@@ -33,7 +33,7 @@ public sealed class MachinistCombatRunTests
     [InlineData(false)]
     public void AnUnflaggedCurrentTargetRequiresNativeApprovalForEachAttack(bool accepted)
     {
-        var trace = Run(2_300, enableBurst: false, enableAoe: false, prepare: world =>
+        var trace = Run(2_300, enableBurst: false, prepare: world =>
         {
             var target = EnemyEntity(DummyId, new(0, 0, 3)).Snapshot with
             {
@@ -63,7 +63,7 @@ public sealed class MachinistCombatRunTests
     [InlineData(true, false, false, SplitShot, 10UL)]
     [InlineData(true, true, true, SpreadShot, 11UL)]
     [InlineData(false, true, false, SplitShot, 10UL)]
-    public void DutyTargetingFindsTheConePackAndRespectsBothMasterAndAcrOptions(
+    public void DutyTargetingFindsTheConePackAndRespectsTheFrameworkAoeSwitch(
         bool targeting, bool aoe, bool keep, uint firstGcd, ulong target)
     {
         var trace = Run(1_000, enableBurst: false, level: 18, enableAoe: aoe, prepare: world =>
@@ -508,6 +508,44 @@ public sealed class MachinistCombatRunTests
     }
 
     [Theory]
+    [InlineData(20, 2_300, 20_000, true)]
+    [InlineData(50, 7_000, 20_000, true)]
+    [InlineData(20, 12_000, 20_000, true)]
+    [InlineData(20, 7_000, 4_000, false)]
+    [InlineData(50, 12_000, 20_000, false)]
+    public void ReservesFreeHyperchargeWhenSpendingItWouldDelayWildfire(
+        byte heat, long wildfireCooldownMs, long freeHeatRemainingMs, bool reserve)
+    {
+        var trace = Run(25_000, enableBurst: true, prepare: world =>
+        {
+            var player = SimulatedPlayer.Default.ObjectId;
+            world.SetStatuses([new StatusSnapshot(player, Hypercharged, player, freeHeatRemainingMs, 0)]);
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = heat }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw, Reassemble, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+            world.PutOnRecast(GaussRound, ChargeShotRecastMs);
+            world.PutOnRecast(Ricochet, ChargeShotRecastMs);
+            world.PutOnRecast(Wildfire, BurstRecastMs - wildfireCooldownMs);
+        });
+
+        var firstHeat = trace.First(x => x.Id == Hypercharge);
+        if (!reserve)
+        {
+            Assert.InRange(firstHeat.Ms, 0, BaseGcdMs);
+            return;
+        }
+
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        Assert.InRange(wildfire.Ms, wildfireCooldownMs, wildfireCooldownMs + BaseGcdMs);
+        Assert.InRange(firstHeat.Ms - wildfire.Ms, 1, 1_000);
+        Assert.Equal(6, trace.Count(x => x.Kind == SimulatedActionKind.Gcd
+            && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
+    }
+
+    [Theory]
     [InlineData(false, false, true)]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
@@ -516,7 +554,7 @@ public sealed class MachinistCombatRunTests
         bool bossOnly, bool? currentTargetIsBoss, bool usesWildfire)
     {
         const long wildfireCooldownMs = 17_000;
-        var trace = Run(24_000, enableBurst: true, enableAoe: false, wildfireBossOnly: bossOnly, prepare: world =>
+        var trace = Run(24_000, enableBurst: true, wildfireBossOnly: bossOnly, prepare: world =>
         {
             var current = EnemyEntity(DummyId, new(0, 0, 3));
             var otherBoss = EnemyEntity(DummyId + 1, new(0, 0, 5));
@@ -1040,9 +1078,23 @@ public sealed class MachinistCombatRunTests
     [Fact]
     public void TurningOffAoeKeepsTheSingleTargetLoopInAPack()
     {
-        var single = Run(120_000, enableBurst: true);
+        var single = Run(120_000, enableBurst: true, enableAoe: false);
         var pack = Run(120_000, enableBurst: true, prepare: world => world.SetEntities(Pack()), enableAoe: false);
         Assert.Equal(single, pack);
+        Assert.Contains(pack, action => action.Id == HeatedCleanShot);
+        Assert.DoesNotContain(pack, action => action.Id is Scattergun or AutoCrossbow or Bioblaster
+            or ChainSaw or Excavator or FullMetalField or DoubleCheck or Checkmate);
+    }
+
+    [Theory]
+    [InlineData(91, true)]
+    [InlineData(92, false)]
+    public void DisablingFrameworkAoeDistinguishesGaussRoundFromDoubleCheck(byte level, bool usesGauss)
+    {
+        var trace = Run(12_000, enableBurst: false, level: level, enableAoe: false);
+
+        Assert.Equal(usesGauss, trace.Any(action => action.Id == GaussRound));
+        Assert.DoesNotContain(trace, action => action.Id is DoubleCheck or Ricochet or Checkmate);
     }
 
     [Theory]
@@ -1157,12 +1209,14 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(new[] { manualAction, nextAction }, gcds.Skip(manualFirst ? 0 : 1).Take(2));
     }
 
-    [Fact]
-    public void AoeProbePreservesRejectedEntitiesAndSeparatesTheObservedShotFrame()
+    [Theory]
+    [InlineData(true, "1")]
+    [InlineData(false, "0")]
+    public void AoeProbePreservesRejectedEntitiesAndSeparatesTheObservedShotFrame(bool enableAoe, string expected)
     {
         var log = new RecordingPluginLog();
         var usedExternally = false;
-        Run(6_000, enableBurst: false, level: CleanShotLevel, probeLog: log,
+        Run(6_000, enableBurst: false, level: CleanShotLevel, probeLog: log, enableAoe: enableAoe,
             prepare: world =>
             {
                 var pack = Pack();
@@ -1188,12 +1242,13 @@ public sealed class MachinistCombatRunTests
 
         var use = Assert.Single(log.InfosMatching("WORLD mchAoe"), line => line.Contains(" | source=use | "));
         Assert.Contains(" | key=heated-split-shot | id=2866 | ", use);
-        Assert.Contains(" | aoe=1 | ", use);
+        Assert.Contains($" | aoe={expected} | ", use);
         Assert.Contains("11:11:Hostile:1:0:0:0.12345678,0,3.2:0.5:-", use);
         Assert.Contains("12:12:Hostile:1:1:0:0,0,3.4:-:-", use);
 
         var observed = Assert.Single(log.InfosMatching("WORLD mchAoe"), line => line.Contains(" | source=observed | "));
         Assert.Contains(" | id=2870 | ", observed);
+        Assert.Contains($" | aoe={expected} | ", observed);
         Assert.Contains("11:11:Hostile:1:1:0:1,0,3.2:0.5:-", observed);
         Assert.Contains("12:12:Hostile:1:1:0:0,0,3.4:0.5:-", observed);
     }
@@ -1330,21 +1385,21 @@ public sealed class MachinistCombatRunTests
         var targetSettings = App.Resolve<Configuration>().TargetSelector;
         // 模拟器会加载其他用例留下的设置；在第一帧前归零，避免它们改掉本用例的起始目标。
         targetSettings.Enabled = false;
+        targetSettings.SmartMode = false;
+        targetSettings.PrioritizeAttackMarkers = false;
         targetSettings.KeepCurrentTarget = false;
         targetSettings.ExcludeTrainingDummies = false;
         targetSettings.Priority = TargetSelectorPriority.Nearest;
-        targetSettings.RangeYalms = 30;
 
         var combat = App.Resolve<ICombatRoutineService>();
         combat.IsEnabled = false;
+        combat.IsBurstEnabled = enableBurst;
+        combat.IsAoeEnabled = enableAoe;
         host.MockFramework.TriggerFrame();
         var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-        Assert.True(ui.SetControl("burst", SettingValue.FromBool(enableBurst)));
         Assert.True(ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(wildfireBossOnly)));
-        Assert.True(ui.SetControl("aoe", SettingValue.FromBool(enableAoe)));
         Assert.True(ui.SetControl("robot-battery", SettingValue.FromOptionKey(robotBattery)));
         ui.PublishFrame();
-        Assert.Equal(enableBurst, ui.ContractSettings["burst"].Bool);
         targeting?.Invoke(targetSettings);
         combat.IsEnabled = true;
 
@@ -1373,10 +1428,10 @@ public sealed class MachinistCombatRunTests
             host.MockFramework.TriggerFrame();
         }
         Assert.Equal(recorded, world.ActionRequests);
-        ui.SetControl("burst", SettingValue.FromBool(true));
+        combat.IsBurstEnabled = true;
+        combat.IsAoeEnabled = true;
         ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(false));
         config.CombatRoutine.SecondWindHpThresholdPercent = null;
-        ui.SetControl("aoe", SettingValue.FromBool(true));
         ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
         return trace.ToArray();
 

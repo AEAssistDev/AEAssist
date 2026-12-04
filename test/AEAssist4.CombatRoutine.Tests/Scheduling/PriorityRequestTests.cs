@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using Xunit;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
@@ -78,6 +79,31 @@ public sealed class PriorityRequestTests
         Execute(high, 100);
         Assert.Equal(2u, high.Host.LastActualId);
         Assert.Equal(0, high.Rotation.ResolverCalls);
+    }
+
+    [Theory]
+    [InlineData(true, PriorityRequestReason.BurstDisabled, ContractErrorCode.BurstDisabled)]
+    [InlineData(false, PriorityRequestReason.AoeDisabled, ContractErrorCode.AoeDisabled)]
+    public void DisablingAnActionCategoryCancelsQueuedRequestsAndSkipsThePlanStepAndResolver(
+        bool disableBurst, PriorityRequestReason requestReason, ContractErrorCode error)
+    {
+        var settings = new CombatRoutineSettings();
+        var setup = Setup(plan: true, settings: settings, burstResolver: true);
+        var forced = Submit(setup, Template("two") with { InterruptionPolicy = PriorityInterruptionPolicy.InterruptPlan });
+        Assert.Equal(PriorityRequestSubmitOutcome.Accepted, forced.Outcome);
+        Assert.Equal(PlanRequestResult.Accepted, setup.Scheduler.RequestPlan(new("plan", "test")));
+
+        settings.BurstEnabled = !disableBurst;
+        settings.AoeEnabled = disableBurst;
+        Assert.Equal(requestReason, Submit(setup, Template("two")).Reason);
+        Execute(setup, 100);
+
+        Assert.Equal(PlanPreviousOutcome.Skipped, setup.Scheduler.ActivePlanSnapshot!.Value.PreviousOutcome);
+        Assert.Equal(1, setup.Host.Requests);
+        Assert.Equal(1u, setup.Host.LastActualId);
+        Assert.Single(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(),
+            x => x.RequestId == forced.RequestId && x.State == PriorityRequestHistoryState.Cancelled
+                && x.ErrorCode == error);
     }
 
     [Fact]
@@ -163,10 +189,10 @@ public sealed class PriorityRequestTests
         Assert.Equal(PlanState.Active, setup.Scheduler.PlanState);
     }
 
-    private static SetupState Setup(bool plan = false, bool idle = false)
+    private static SetupState Setup(bool plan = false, bool idle = false, CombatRoutineSettings? settings = null, bool burstResolver = false)
     {
-        var scheduler = new CombatScheduler();
-        var rotation = new RequestRotation(plan, idle);
+        var scheduler = settings is null ? new CombatScheduler() : new CombatScheduler(settings, aoeActions: null);
+        var rotation = new RequestRotation(plan, idle, burstResolver);
         scheduler.InstallPublication(rotation);
         if (plan) scheduler.RegisterPlans(rotation.Plans);
         CombatFrame frame = default;
@@ -181,17 +207,25 @@ public sealed class PriorityRequestTests
     private static ActionIntent Intent(string key) => new(new(key), ActionKind.Ogcd, ActionLane.Ogcd, AEAssist4.CombatRoutine.Contracts.ActionTarget.Self, Source: "test");
 
     private sealed record SetupState(CombatScheduler Scheduler, RequestRotation Rotation, Host Host, CombatFrame Frame);
-    private sealed class RequestRotation(bool plan = false, bool idle = false) : IRotationCallbackHost
+    private sealed class RequestRotation(bool plan = false, bool idle = false, bool burstResolver = false) : IRotationCallbackHost
     {
         public PackageSessionKey SessionKey { get; } = PackageSessionKey.Create("request");
         public string Name => "request";
         public string Author => "test";
-        public ActionCatalog ActionCatalog { get; } = new([new(new("one"), ActionKind.Ogcd, 1, ActionTargetCompatibility.Self, false), new(new("two"), ActionKind.Ogcd, 2, ActionTargetCompatibility.Self, false)]);
-        public IReadOnlyList<ResolverRegistration> ResolverRegistrations => [new("resolver", ResolverLane.Ogcd)];
+        public ActionCatalog ActionCatalog { get; } = new([
+            new(new("one"), ActionKind.Ogcd, 1, ActionTargetCompatibility.Self, false),
+            new(new("two"), ActionKind.Ogcd, 2, ActionTargetCompatibility.Self, false) { StartsBurst = true, IsOffensiveAoe = true }]);
+        public IReadOnlyList<ResolverRegistration> ResolverRegistrations => burstResolver
+            ? [new("burst", ResolverLane.Ogcd), new("resolver", ResolverLane.Ogcd)]
+            : [new("resolver", ResolverLane.Ogcd)];
         public IReadOnlyList<PlanDefinition> Plans => plan ? [PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit).WithSteps([new("step")]).WithCallback((_, _) => PlanStepResult.Wait)] : [];
         public int ResolverCalls { get; private set; }
         public int PlanCalls { get; private set; }
-        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) { ResolverCalls++; return idle ? ResolverResult.NoDecision : ResolverResult.Execute(Intent("one")); }
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
+        {
+            ResolverCalls++;
+            return idle ? ResolverResult.NoDecision : ResolverResult.Execute(Intent(resolverKey == "burst" ? "two" : "one"));
+        }
         // 形参必须是 `ICombatFrame`：接口成员收的是它，写成 `CombatFrame` 就不算实现，
         // 于是这里的 PlanCalls 永远停在 0，`ForcedInterruptsPlanWhileHighRunsBeforeResolver` 里
         // 那条"plan 一次都没被求值"的断言会变成恒真。

@@ -5,8 +5,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist.ACR.BardAI;
 
 /// <summary>
-/// 手动控制的命令面：热键绑到这两个命名命令，按设置里的时长临时关掉一个类别。
-/// 走命令而非 mutation，因为 mutation 只能写固定值，表达不了「从现在起 60 秒」。
+/// 手动控制命令：爆发交由框架限时关闭，DoT 由诗人循环限时关闭。
 /// </summary>
 public sealed class BardAiCommands
 {
@@ -20,11 +19,23 @@ public sealed class BardAiCommands
         _host = host;
     }
 
-    public NamedCommandResult SuppressBurst(ICombatFrame frame, INamedCommandContext context) =>
-        Suppress(frame, context, burst: true);
+    public NamedCommandResult SuppressBurst(ICombatFrame frame, INamedCommandContext context)
+    {
+        if (frame.Header.RuntimeSessionId == 0)
+            return NamedCommandResult.Rejected;
+        var seconds = (long)Math.Round(context.ReadFloat(BardAiSettings.LockSeconds));
+        _host?.Chat.Print($"ai.bard: burst suppressed for {seconds}s");
+        return NamedCommandResult.SuppressBurstFor(seconds * 1_000);
+    }
 
-    public NamedCommandResult SuppressDot(ICombatFrame frame, INamedCommandContext context) =>
-        Suppress(frame, context, burst: false);
+    public NamedCommandResult SuppressDot(ICombatFrame frame, INamedCommandContext context)
+    {
+        var seconds = (long)Math.Round(context.ReadFloat(BardAiSettings.LockSeconds));
+        _control.SuppressDot(seconds * 1_000, frame.Header.SampledAtMs);
+        _host?.Chat.Print($"ai.bard: dots suppressed for {seconds}s");
+        _host?.Log.Info($"manual suppression: dots {seconds}s");
+        return NamedCommandResult.Completed;
+    }
 
     // 时间轴写的「机制落地前拉一下」，窗口要能覆盖一次 GCD 落点又不跨复唱；不用设置项是因为它是外部数据给的时刻。
     private const long DefensiveRequestWindowMs = 3_000;
@@ -66,24 +77,6 @@ public sealed class BardAiCommands
         // 时基与消费方同一个（resolver 每帧用 frame.Header.SampledAtMs 判定）。
         _control.RequestDefensive(action, DefensiveRequestWindowMs, frame.Header.SampledAtMs);
         _host?.Log.Info($"defensive request: {BardActions.Of(action).Key.Value}");
-        return NamedCommandResult.Completed;
-    }
-
-    private NamedCommandResult Suppress(ICombatFrame frame, INamedCommandContext context, bool burst)
-    {
-        // 时长按秒存（人按秒想事），时间按毫秒走；换算只在这一处。
-        var seconds = (long)Math.Round(context.ReadFloat(BardAiSettings.LockSeconds));
-
-        // 抑制窗口起点只从帧里取：拿不到时传 UnknownMs，于是什么都不写（「不知道起点」≠「起点是 0」）。
-        var nowMs = frame.Header.SampledAtMs;
-        if (burst)
-            _control.SuppressBurst(seconds * 1_000, nowMs);
-        else
-            _control.SuppressDot(seconds * 1_000, nowMs);
-
-        // 热键没有界面反馈，必须给一条提示，否则玩家不知道按到了没有。
-        _host?.Chat.Print($"ai.bard: {(burst ? "burst" : "dots")} suppressed for {seconds}s");
-        _host?.Log.Info($"manual suppression: {(burst ? "burst" : "dots")} {seconds}s");
         return NamedCommandResult.Completed;
     }
 }

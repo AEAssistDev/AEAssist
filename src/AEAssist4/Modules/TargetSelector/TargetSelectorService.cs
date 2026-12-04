@@ -20,10 +20,13 @@ internal sealed class TargetSelectorService(
 
     private readonly EnemyTargetRanker _ranker = new(dutyRules);
     private readonly Func<IReadOnlySet<uint>?>? _invincibleStatus = onlineData is null ? null : () => onlineData.InvincibleStatus;
-    private HashSet<ulong> _invincibleTargets = [];
-    private HashSet<ulong> _nextInvincibleTargets = [];
+    private HashSet<ulong> _excludedTargets = [];
+    private HashSet<ulong> _nextExcludedTargets = [];
     private (uint TerritoryId, ulong RuntimeSessionId, ulong PlayerId)? _scope;
     private ulong? _observedTarget;
+    private (ulong ObjectId, uint DataId)? _automaticTarget;
+    private (bool SmartMode, bool PrioritizeAttackMarkers, TargetSelectorPriority? Priority, ushort? ActiveFateId,
+        SmartTargetScene DeepDungeon, bool WaitingForDuty) _strategy;
     private long _nextEvaluationAtMs;
     private long _preserveCurrentUntilMs;
     // AoE提供者是否在场。它在启用/暂停/停止/计划切换时会变，而"没有提供者"的那一帧
@@ -61,6 +64,7 @@ internal sealed class TargetSelectorService(
         {
             _scope = scope;
             _observedTarget = current;
+            _automaticTarget = null;
             _nextEvaluationAtMs = now;
             _preserveCurrentUntilMs = now;
             _aoeDecision = default;
@@ -68,24 +72,31 @@ internal sealed class TargetSelectorService(
         else if (current != _observedTarget)
         {
             _observedTarget = current;
+            _automaticTarget = null;
             _preserveCurrentUntilMs = current is > 0 ? now + ManualSelectionHoldMs : now;
             _nextEvaluationAtMs = now;
             _aoeDecision = default;
         }
 
-        // 等起始圈解除后立即重新评估，期间仍记录手动选中的目标。
-        if (frame.Encounter.IsDutyStarted == false)
+        var deepDungeon = settings.SmartMode ? SmartTargetContext.DeepDungeonScene(frame) : SmartTargetScene.Fixed;
+        // 通用副本等待起始圈解开。深层迷宫按客户端的迷宫标记与战斗状态选择策略。
+        var waitingForDuty = frame.Encounter.IsDutyStarted == false && deepDungeon == SmartTargetScene.Fixed;
+        if (waitingForDuty && !SmartTargetContext.IsFieldTreasureHuntArea(frame))
         {
             _nextEvaluationAtMs = now;
             _aoeDecision = default;
             return false;
         }
 
-        var canScoreAoe = aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
+        var canScoreAoe = !waitingForDuty && aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
-        if (provider != _aoeProvider)
+        var strategy = (settings.SmartMode, settings.PrioritizeAttackMarkers,
+            settings.SmartMode ? settings.SmartPriority : settings.Priority,
+            settings.SmartMode ? frame.Encounter.ActiveFateId : null, deepDungeon, waitingForDuty);
+        if (provider != _aoeProvider || strategy != _strategy)
         {
             _aoeProvider = provider;
+            _strategy = strategy;
             _nextEvaluationAtMs = now;
             _aoeDecision = default;
         }
@@ -93,11 +104,16 @@ internal sealed class TargetSelectorService(
         if (settings.KeepCurrentTarget && current is > 0 && !canScoreAoe)
             return false;
 
-        // 某个覆盖范围内的单位开始或结束无敌时，上一发的AoE评分也随之失效。
-        var invincibilityChanged = RefreshInvincibleTargets(frame);
+        // 无敌状态、1 HP 或禁止标记改变后，重新检查上一发 AoE 的覆盖范围。
+        var exclusionsChanged = RefreshExcludedTargets(frame, settings.ExcludeIgnoreMarkedTargets);
+        var requireEnemyList = deepDungeon == SmartTargetScene.DeepDungeonCombat;
+        var automaticTargetLeftEnemyList = requireEnemyList && !settings.KeepCurrentTarget
+            && _automaticTarget is { } tracked && tracked.ObjectId == current && !frame.EnemyList.Contains(tracked.ObjectId);
         // 副本状态变化可能在节流期内使上一帧的AoE主目标失效。
-        if (!invincibilityChanged && now < _nextEvaluationAtMs
-            && (!_aoeDecision.IsValid || _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
+        if (!exclusionsChanged && !automaticTargetLeftEnemyList && now < _nextEvaluationAtMs
+            && (!_aoeDecision.IsValid
+                || (!requireEnemyList || frame.EnemyList.Contains(_aoeDecision.ObjectId))
+                    && _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
         {
             if (_aoeDecision.IsValid && TargetSelection.Admit(frame, _aoeDecision.ObjectId) == TargetAdmission.Admitted)
                 aoeDecision = _aoeDecision;
@@ -106,30 +122,57 @@ internal sealed class TargetSelectorService(
 
         _nextEvaluationAtMs = now + EvaluationIntervalMs;
         _aoeDecision = default;
+        var context = SmartTargetContext.Resolve(frame, settings);
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
-            out aoeDecision, canScoreAoe ? aoe : null, epoch, _invincibleTargets);
+            out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty);
         _aoeDecision = aoeDecision;
-        if (ranked is not { } candidate
-            || !targets.TrySetHostileTarget(candidate.ObjectId, candidate.DataId, current))
+        if (ranked is not { } candidate)
+        {
+            // 没有替代目标时，只释放选择器自己留下的已被排除或超出活动范围的目标。
+            if (settings.KeepCurrentTarget || _automaticTarget is not { } automatic || automatic.ObjectId != current)
+                return false;
+
+            var excluded = _excludedTargets.Contains(automatic.ObjectId)
+                || _ranker.GetExclusiveTarget(frame) is { } required && required != automatic.ObjectId
+                || (context.Scene is SmartTargetScene.Fate or SmartTargetScene.Hunt or SmartTargetScene.FieldIdle or SmartTargetScene.DeepDungeonCombat
+                    && TargetSelection.TryFindEntity(frame, automatic.ObjectId, out var entity)
+                    && !SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity)
+                    && !context.Allows(frame, entity, requireEnemyList && frame.EnemyList.Contains(automatic.ObjectId)));
+            if (!excluded || !targets.TryClearTarget(automatic.ObjectId, automatic.DataId))
+                return false;
+
+            _observedTarget = null;
+            _automaticTarget = null;
+            return true;
+        }
+        // 排序器只允许副本明确识别的机制目标绕过敌对标志。
+        var selected = candidate is { Category: CombatEntityCategory.Hostile, IsHostile: true }
+            ? targets.TrySetHostileTarget(candidate.ObjectId, candidate.DataId, current)
+            : targets.TrySetMechanicTarget(candidate.ObjectId, candidate.DataId, current);
+        if (!selected)
             return false;
 
         _observedTarget = selectedObjectId = candidate.ObjectId;
+        _automaticTarget = (candidate.ObjectId, candidate.DataId);
         _preserveCurrentUntilMs = now;
         return true;
     }
 
-    private bool RefreshInvincibleTargets(in CombatFrame frame)
+    private bool RefreshExcludedTargets(in CombatFrame frame, bool excludeIgnoreMarkedTargets)
     {
-        _nextInvincibleTargets.Clear();
+        _nextExcludedTargets.Clear();
         if (_invincibleStatus?.Invoke() is { } statusIds)
             foreach (ref readonly var status in frame.Statuses.Span)
                 if (statusIds.Contains(status.StatusId))
-                    _nextInvincibleTargets.Add(status.TargetObjectId);
+                    _nextExcludedTargets.Add(status.TargetObjectId);
+        foreach (ref readonly var entity in frame.Entities.Span)
+            if (entity.CurrentHp == 1 || excludeIgnoreMarkedTargets && entity.HasIgnoreMarker)
+                _nextExcludedTargets.Add(entity.ObjectId);
 
-        if (_invincibleTargets.SetEquals(_nextInvincibleTargets))
+        if (_excludedTargets.SetEquals(_nextExcludedTargets))
             return false;
 
-        (_invincibleTargets, _nextInvincibleTargets) = (_nextInvincibleTargets, _invincibleTargets);
+        (_excludedTargets, _nextExcludedTargets) = (_nextExcludedTargets, _excludedTargets);
         return true;
     }
 }

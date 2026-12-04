@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -7,6 +8,8 @@ using AEAssist4.Framework.Modules;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.TargetSelector;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
@@ -90,6 +93,97 @@ public sealed class TargetSelectorIntegrationTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void FieldTreasureEnemiesAreSelectableOutsideTheEnemyList(bool smartMode, bool inCombat, bool? dutyStarted)
+    {
+        var world = World(inCombat: inCombat);
+        world.SetEncounter(world.Encounter with
+        {
+            ContentId = 0,
+            DutyState = dutyStarted.HasValue ? DutyState.InProgress : DutyState.None,
+            IsDutyStarted = dutyStarted
+        });
+        var treasureEnemy = EnemyTargetRankerTests.Enemy(12, 8) with { IsTreasureHuntEnemy = true, InCombat = false };
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 2), "Ambient"),
+            new(treasureEnemy, "Treasure enemy"),
+            new(treasureEnemy with { ObjectId = 13, PositionYalms = new Vector3(3, 0, 0), CurrentHp = 1 }, "Protected treasure enemy"),
+        ]);
+        world.SetEnemyList(dutyStarted == false ? [11] : []);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = smartMode;
+
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(558u, 5090u, false)]
+    [InlineData(1000u, 10835u, true)]
+    [InlineData(1209u, 13242u, false)]
+    public void MandragoraCrewWaitsForTheFirstLivingMemberThenReturnsToRegularTargets(
+        uint territoryId, uint onionNameId, bool smartMode)
+    {
+        var world = World();
+        world.SetHeader(territoryId, 1);
+        world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress, IsDutyStarted = true });
+        var ambient = new SimEntity(EnemyTargetRankerTests.Enemy(11, 1, hp: 10) with { AttackMarkerNumber = 1 }, "Regular enemy");
+        var crew = Enumerable.Range(0, 5).Select(i => new SimEntity(EnemyTargetRankerTests.Enemy(25UL - (ulong)i, 20 - i) with
+        {
+            BattleNpcNameId = onionNameId + (uint)i,
+            AttackMarkerNumber = (byte)(6 - i)
+        }, $"Crew member {i + 1}")).ToArray();
+        world.SetEnemyList([11]);
+        world.SetEntities([ambient]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = smartMode;
+        settings.PrioritizeAttackMarkers = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        var first = crew[0];
+        crew[0] = first with { Snapshot = first.Snapshot with { IsTargetable = false } };
+        PublishCrew();
+        Assert.Null(world.CurrentTargetObjectId);
+
+        crew[0] = first;
+        for (var index = 0; index < crew.Length; index++)
+        {
+            var member = crew[index];
+            PublishCrew();
+            Assert.Equal(member.Snapshot.ObjectId, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+            PublishCrew();
+            Assert.Equal(member.Snapshot.ObjectId, world.CurrentTargetObjectId);
+            crew[index] = member with { Snapshot = member.Snapshot with { IsDead = true, CurrentHp = 0 } };
+        }
+
+        PublishCrew();
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        void PublishCrew()
+        {
+            world.SetEntities([ambient, .. crew.Reverse()]);
+            world.Advance(160);
+            Publish(provider, routine);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void SelectorAcquiresOrSwitchesHardTargetWhileCasting(bool previousTargetCleared)
@@ -145,6 +239,335 @@ public sealed class TargetSelectorIntegrationTests
         Assert.Null(world.CurrentTargetObjectId);
     }
 
+    [Fact]
+    public void SmartPriorityAndFixedPriorityAreIndependentWhenSwitchingModes()
+    {
+        var world = World(inCombat: false);
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 5, hp: 40) with { FateId = 400 }, "Nearest"),
+            new(EnemyTargetRankerTests.Enemy(12, 8, hp: 90) with { FateId = 400 }, "Stronger"),
+            new(EnemyTargetRankerTests.Enemy(13, 7, hp: 20) with { FateId = 400 }, "Weaker")
+        ]);
+        world.SetEnemyList([]);
+        world.SetEncounter(world.Encounter with { ActiveFateId = 400 });
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.Priority = TargetSelectorPriority.HighestCurrentHp;
+
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+
+        settings.SmartMode = true;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(13UL, world.CurrentTargetObjectId);
+
+        settings.SmartPriority = TargetSelectorPriority.Nearest;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        settings.SmartMode = false;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+
+        settings.SmartMode = true;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        settings.SmartPriority = null;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(13UL, world.CurrentTargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AttackMarkerPreferenceRanksEligibleMarksByNumber(bool smartMode)
+    {
+        var world = World();
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 2, hp: 200, maxHp: 200), "Unmarked"),
+            new(EnemyTargetRankerTests.Enemy(12, 5) with { AttackMarkerNumber = 8 }, "Attack 8"),
+            new(EnemyTargetRankerTests.Enemy(13, 8) with { AttackMarkerNumber = 6 }, "Attack 6"),
+            new(EnemyTargetRankerTests.Enemy(14, 1) with { AttackMarkerNumber = 1 }, "Unengaged attack 1")
+        ]);
+        world.SetEncounter(world.Encounter with { InDeepDungeon = true, DutyState = DutyState.InProgress });
+        world.SetEnemyList([11, 12, 13]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = smartMode;
+        settings.SmartPriority = TargetSelectorPriority.HighestCurrentHp;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        settings.PrioritizeAttackMarkers = true;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(13UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEnemyList([11, 12]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void IgnoreMarkerExclusionRespondsToSettingsAndMarkerChanges()
+    {
+        var world = World();
+        var near = EnemyTargetRankerTests.Enemy(11, 5) with { HasIgnoreMarker = true };
+        var far = EnemyTargetRankerTests.Enemy(12, 8);
+        world.SetEntities([new(near, "Near"), new(far, "Far")]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        settings.ExcludeIgnoreMarkedTargets = true;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        far = far with { HasIgnoreMarker = true };
+        world.SetEntities([new(near, "Near"), new(far, "Far")]);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+        Assert.Null(routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEntities([new(near with { HasIgnoreMarker = false }, "Near"), new(far, "Far")]);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void OneHpTargetsAreReleasedAndBecomeEligibleAgainAtTwoHp()
+    {
+        var world = World();
+        var marked = EnemyTargetRankerTests.Enemy(11, 5, hp: 1) with { AttackMarkerNumber = 1 };
+        var other = EnemyTargetRankerTests.Enemy(12, 8);
+        world.SetEntities([new(marked, "Marked"), new(other, "Unmarked")]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.PrioritizeAttackMarkers = true;
+
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        other = other with { CurrentHp = 1 };
+        world.SetEntities([new(marked, "Marked"), new(other, "Unmarked")]);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+        Assert.Null(routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEntities([new(marked with { CurrentHp = 2 }, "Marked"), new(other, "Unmarked")]);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void OnlineInvincibilityClearsAnAutomaticTargetAndLetsItReturnWhenTheStatusEnds()
+    {
+        var world = World();
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 5) with { AttackMarkerNumber = 1 }, "Marked"),
+            new(EnemyTargetRankerTests.Enemy(12, 8), "Unmarked")
+        ]);
+        using var provider = Services(world, new HashSet<uint> { 325 });
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.PrioritizeAttackMarkers = true;
+
+        var markedInvincible = new StatusSnapshot(11, 325, null, 0, null);
+        var otherInvincible = new StatusSnapshot(12, 325, null, null, null);
+        world.SetStatuses([markedInvincible]);
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(16);
+        world.SetStatuses([markedInvincible, otherInvincible]);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+        Assert.Null(routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(16);
+        world.SetStatuses([otherInvincible]);
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetCurrentTarget(12);
+        world.Advance(16);
+        world.SetStatuses([markedInvincible, otherInvincible]);
+        Publish(provider, routine);
+
+        world.Advance(1_250);
+        world.SetStatuses([markedInvincible, otherInvincible]);
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void SmartDeepDungeonSwitchesBetweenNearestTargetAndEnemyListWithCombatState()
+    {
+        var world = World(inCombat: false);
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 5), "Near"),
+            new(EnemyTargetRankerTests.Enemy(12, 12, hp: 200, maxHp: 200), "Far")
+        ]);
+        var idle = world.Encounter with { InDeepDungeon = true, DutyState = DutyState.InProgress, IsDutyStarted = false };
+        world.SetEncounter(idle);
+        world.SetEnemyList([12]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = true;
+        settings.SmartPriority = TargetSelectorPriority.HighestCurrentHp;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(16);
+        world.SetEncounter(idle with { InCombat = true });
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(16);
+        world.SetEnemyList([]);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+        Assert.Null(routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(16);
+        world.SetEncounter(idle);
+        world.SetEnemyList([12]);
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void SmartFateUsesOnlyTheCurrentEventAndReleasesItsOwnOutOfScopeTarget()
+    {
+        var world = World();
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 2, hp: 1), "Ambient"),
+            new(EnemyTargetRankerTests.Enemy(12, 5, hp: 30) with { FateId = 400 }, "Fate A"),
+            new(EnemyTargetRankerTests.Enemy(13, 4, hp: 10) with { FateId = 401 }, "Fate B"),
+            new(EnemyTargetRankerTests.Enemy(14, 6) with { IsHuntMark = true }, "Elite Mark")
+        ]);
+        world.SetEnemyList([11, 13]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = true;
+
+        world.SetEncounter(world.Encounter with { ActiveFateId = 400 });
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(16);
+        world.SetEncounter(world.Encounter with { ActiveFateId = 401 });
+        Publish(provider, routine);
+        Assert.Equal(13UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(16);
+        world.SetEncounter(world.Encounter with { ActiveFateId = 402 });
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+        Assert.Null(routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+        Assert.Null(routine.Snapshot.LastFrame.Player.CurrentTargetObjectId);
+
+        world.Advance(16);
+        world.SetEncounter(world.Encounter with { ActiveFateId = null });
+        Publish(provider, routine);
+        Assert.Equal(14UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void SmartFateRespectsManualSelectionAndKeepCurrentTarget()
+    {
+        var world = World();
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 2), "Manual"),
+            new(EnemyTargetRankerTests.Enemy(12, 7) with { FateId = 400 }, "Fate")
+        ]);
+        world.SetEncounter(world.Encounter with { ActiveFateId = 400 });
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = true;
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+
+        world.SetCurrentTarget(11);
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        settings.KeepCurrentTarget = true;
+        world.Advance(1_250);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        settings.KeepCurrentTarget = false;
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void SmartHuntUsesNearMarksAndKeepsTheCurrentMarkAtTheBoundary()
+    {
+        var world = World(inCombat: false);
+        var ambient = new SimEntity(EnemyTargetRankerTests.Enemy(11, 2) with { InCombat = false }, "Ambient");
+        var mark = EnemyTargetRankerTests.Enemy(12, 22) with { IsHuntMark = true, InCombat = false };
+        var highMark = EnemyTargetRankerTests.Enemy(13, 1) with { IsHuntMark = true, PositionYalms = new Vector3(1, 30, 0) };
+        var fateMark = EnemyTargetRankerTests.Enemy(14, 4) with { IsHuntMark = true, FateId = 400 };
+        world.SetEnemyList([]);
+        world.SetEntities([ambient, new(mark, "Elite Mark"), new(highMark, "Upper Mark"), new(fateMark, "Fate Mark")]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.SmartMode = true;
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+
+        world.SetEntities([ambient, new(mark with { PositionYalms = new Vector3(18, 0, 0) }, "Elite Mark")]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+
+        world.SetEntities([ambient, new(mark, "Elite Mark")]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+
+        world.SetEntities([ambient, new(mark with { PositionYalms = new Vector3(27, 0, 0) }, "Elite Mark")]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+    }
+
     [Theory]
     [InlineData(1290u, 1041u, 18666u, 18667u, 18668u)]
     [InlineData(1333u, 1065u, 18666u, 18667u, 18668u)]
@@ -192,6 +615,93 @@ public sealed class TargetSelectorIntegrationTests
         world.Advance(160);
         Publish(provider, routine);
         Assert.Equal(minion.ObjectId, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Theory]
+    [InlineData(4542u, 11UL)]
+    [InlineData(4543u, 12UL)]
+    [InlineData(4544u, 13UL)]
+    [InlineData(4545u, 14UL)]
+    public void MesoTerminalSelectsTheAssignedHeadsmanUntilTheLocalPlayerEscapes(uint assignment, ulong expectedTarget)
+    {
+        var world = World();
+        world.SetHeader(1292, 1);
+        world.SetEncounter(world.Encounter with { ContentId = 1028 });
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 5) with { DataId = 18576 }, "Bloody Headsman"),
+            new(EnemyTargetRankerTests.Enemy(12, 6) with { DataId = 18577 }, "Pale Headsman"),
+            new(EnemyTargetRankerTests.Enemy(13, 7) with { DataId = 18578 }, "Ravenous Headsman"),
+            new(EnemyTargetRankerTests.Enemy(14, 8) with { DataId = 18579 }, "Pestilent Headsman")
+        ]);
+        world.SetEnemyList([11, 12, 13, 14]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        StatusSnapshot[] captors = [new(11, 4546, null, 0, null), new(12, 4547, null, 0, null),
+            new(13, 4548, null, 0, null), new(14, 4549, null, 0, null)];
+        world.SetCurrentTarget(null);
+        world.Advance(160);
+        world.SetStatuses(captors);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+
+        var playerId = world.Player.ObjectId;
+        world.Advance(160);
+        world.SetStatuses([.. captors, new(playerId, assignment, null, 0, null), new(2, 4550, null, 0, null)]);
+        Publish(provider, routine);
+        Assert.Equal(expectedTarget, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEnemyList(expectedTarget == 11 ? [12, 13, 14] : [11, 12, 13, 14]);
+        world.SetCurrentTarget(null);
+        world.Advance(160);
+        world.SetStatuses([.. captors, new(playerId, 4550, null, 0, null)]);
+        Publish(provider, routine);
+        Assert.Equal(expectedTarget == 11 ? 12UL : 11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
+    [Fact]
+    public void MesoTerminalSelectsItsNeutralHellmakerOutsideTheEnemyListAndReturnsToTheBossAfterward()
+    {
+        var world = World();
+        world.SetHeader(1292, 1);
+        world.SetEncounter(world.Encounter with { ContentId = 1028 });
+        var boss = EnemyTargetRankerTests.Enemy(11, 12) with { DataId = 18579 };
+        var own = EnemyTargetRankerTests.Enemy(12, 22) with
+        {
+            DataId = 18642, Category = CombatEntityCategory.Friendly, IsHostile = false, InCombat = false
+        };
+        var other = own with { ObjectId = 13, PositionYalms = new(-16, 0, 0) };
+        var friendly = own with { ObjectId = 14, DataId = 10490, CurrentHp = 1 };
+        var bossEntity = new SimEntity(boss, "Pestilent Headsman");
+        var ownEntity = new SimEntity(own, "Own Hellmaker") { ObjectKind = ObjectKind.BattleNpc };
+        var otherEntity = new SimEntity(other, "Other Hellmaker") { ObjectKind = ObjectKind.BattleNpc };
+        var friendlyEntity = new SimEntity(friendly, "Friendly NPC") { ObjectKind = ObjectKind.BattleNpc };
+        world.SetEntities([bossEntity, otherEntity, friendlyEntity]);
+        world.SetEnemyList([11]);
+        world.SetStatuses([new(world.Player.ObjectId, 4545, null, null, null)]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        world.SetEntities([bossEntity, ownEntity, otherEntity, friendlyEntity]);
+        world.SetEnemyList([]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEntities([bossEntity, ownEntity with { Snapshot = own with { CurrentHp = 0, IsDead = true } },
+            otherEntity, friendlyEntity]);
+        world.SetEnemyList([11]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
     }
 
     [Fact]
@@ -335,13 +845,17 @@ public sealed class TargetSelectorIntegrationTests
         return world;
     }
 
-    private static ServiceProvider Services(SimulatedCombatWorld world)
+    private static ServiceProvider Services(SimulatedCombatWorld world, IReadOnlySet<uint>? invincibleStatusIds = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
         ServiceRegistrar.Register(services);
         SimulatorEnvironment.Apply(services, world);
         services.AddSingleton(new Configuration { Probe = new ProbeSettings { Enabled = false } });
+        if (invincibleStatusIds is not null)
+            services.AddSingleton<ICombatFrameTargetSelector>(sp => new TargetSelectorService(
+                sp.GetRequiredService<Configuration>(), sp.GetRequiredService<IMemApiTarget>(),
+                sp.GetServices<IDutyTargetRule>(), () => invincibleStatusIds));
         return services.BuildServiceProvider();
     }
 

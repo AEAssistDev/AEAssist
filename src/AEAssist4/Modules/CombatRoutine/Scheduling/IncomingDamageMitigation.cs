@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Automation;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -6,22 +7,22 @@ namespace AEAssist4.CombatRoutine;
 internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeActions, Func<IReadOnlySet<uint>?>? tankBusterActions,
     DamageMarkerTracker? damageMarkers)
 {
-    private const long LeadMs = 3_000;
+    internal const long LeadMs = 3_000;
+    internal const long PhantomLeadMs = 4_000;
     private const long ApplicationMarginMs = 650;
     private const long ImpactToleranceMs = 400;
     private const long RetryDelayMs = 250;
     private readonly List<Reaction> _reactions = [];
 
     public (MitigationRequest? TankBuster, MitigationRequest? Aoe, MitigationRequest? AllyTankBuster) Find(
-        in CombatFrame frame, bool allowAoe, bool allowTankBuster, bool includePartyTargets)
+        in CombatFrame frame, bool allowAoe, bool allowTankBuster, bool includePartyTargets, long leadMs = LeadMs)
     {
         if (frame.Encounter.InCombat != true)
         {
             Reset();
             return default;
         }
-        if (frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false }
-            || frame.Player.IsDead == true)
+        if (!CanObserve(frame) || frame.Player.IsDead == true)
             return default;
 
         var now = frame.Header.SampledAtMs;
@@ -32,7 +33,7 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                 _reactions.RemoveAt(i);
         }
 
-        var canMitigateTankBuster = allowTankBuster && frame.Player is { Role: JobRole.Tank, ObjectId: > 0 };
+        var canMitigateTankBuster = allowTankBuster && frame.Player.ObjectId > 0;
         var knownAoeActions = allowAoe ? aoeActions?.Invoke() : null;
         var knownTankBusters = canMitigateTankBuster ? tankBusterActions?.Invoke() : null;
         var partyMarker = allowAoe ? damageMarkers?.Party : null;
@@ -49,7 +50,7 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
             {
                 if (enemy is not { ObjectId: > 0, Category: CombatEntityCategory.Hostile, IsHostile: true, IsDead: false,
                         IsCasting: true, CastActionId: > 0 and { } actionId,
-                        CastRemainingMs: > ApplicationMarginMs and <= LeadMs and { } remaining })
+                        CastRemainingMs: > ApplicationMarginMs and { } remaining } || remaining > leadMs)
                     continue;
                 var request = new MitigationRequest(enemy.ObjectId, actionId, now + remaining);
                 if (knownTankBusters?.Contains(actionId) == true && enemy.CastTargetObjectId is > 0 and { } target
@@ -65,10 +66,10 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                         break;
                     }
                     ref var earliest = ref (target == frame.Player.ObjectId ? ref earliestTankBuster : ref earliestAllyTankBuster);
-                    Consider(buster, ref earliest, true, now);
+                    Consider(buster, ref earliest, now);
                 }
                 if (knownAoeActions?.Contains(actionId) == true)
-                    Consider(WithMatchingMarker(request, enemy.CastTargetObjectId, ref partyMarker), ref earliestAoe, false, now);
+                    Consider(WithMatchingMarker(request, enemy.CastTargetObjectId, ref partyMarker), ref earliestAoe, now);
             }
         }
         for (var i = 0; i < tankMarkers.Length; i++)
@@ -77,18 +78,23 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                 continue;
             var marker = tankMarkers[i];
             if (marker.TargetObjectId == frame.Player.ObjectId)
-                Consider(marker, ref earliestTankBuster, true, now);
+                Consider(marker, ref earliestTankBuster, now);
             else if (includePartyTargets)
-                Consider(marker, ref earliestAllyTankBuster, true, now);
+                Consider(marker, ref earliestAllyTankBuster, now);
         }
         if (partyMarker is { } party)
-            Consider(party, ref earliestAoe, false, now);
+            Consider(party, ref earliestAoe, now);
         return (earliestTankBuster, earliestAoe, earliestAllyTankBuster);
     }
 
-    private void Consider(MitigationRequest candidate, ref MitigationRequest? earliest, bool tankBuster, long now)
+    internal static bool CanObserve(in CombatFrame frame) =>
+        frame.Encounter is { InCombat: true, IsPvp: false }
+        && (frame.Encounter.DutyState == DutyState.InProgress
+            || frame.Encounter.DutyState != DutyState.Complete && OccultCrescentActionRules.InOccultCrescent(frame.Header.TerritoryId));
+
+    private void Consider(MitigationRequest candidate, ref MitigationRequest? earliest, long now)
     {
-        if (Deadline(candidate) > now && IsEarlier(candidate, earliest) && !AlreadyRequested(candidate, tankBuster))
+        if (Deadline(candidate) > now && IsEarlier(candidate, earliest) && !AlreadyRequested(candidate))
             earliest = candidate;
     }
 
@@ -114,8 +120,8 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
 
     public static long Deadline(MitigationRequest request) => request.ImpactAtMs - ApplicationMarginMs;
 
-    public void Record(MitigationRequest request, bool tankBuster, AttemptId? attempt, long now) =>
-        _reactions.Add(new(request, tankBuster, attempt, attempt is null ? now + RetryDelayMs : long.MaxValue));
+    public void Record(MitigationRequest request, AttemptId? attempt, long now) =>
+        _reactions.Add(new(request, attempt, attempt is null ? now + RetryDelayMs : long.MaxValue));
 
     public void Reject(AttemptId attempt, long now)
     {
@@ -129,11 +135,10 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
 
     public void Reset() => _reactions.Clear();
 
-    private bool AlreadyRequested(MitigationRequest request, bool tankBuster)
+    private bool AlreadyRequested(MitigationRequest request)
     {
         foreach (var reaction in _reactions)
-            if (reaction.TankBuster == tankBuster
-                && reaction.Request.TargetObjectId == request.TargetObjectId
+            if (reaction.Request.TargetObjectId == request.TargetObjectId
                 && Math.Abs(reaction.Request.ImpactAtMs - request.ImpactAtMs) <= ImpactToleranceMs
                 && (request.CasterObjectId != 0 && reaction.Request.CasterObjectId == request.CasterObjectId
                     && reaction.Request.EnemyActionId == request.EnemyActionId
@@ -143,5 +148,5 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
     }
 
     // 用预计结束时间区分同一敌人连续读同一个技能；容忍采样时钟与读条读数的误差。
-    private readonly record struct Reaction(MitigationRequest Request, bool TankBuster, AttemptId? Attempt, long RetryAtMs);
+    private readonly record struct Reaction(MitigationRequest Request, AttemptId? Attempt, long RetryAtMs);
 }

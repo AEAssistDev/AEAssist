@@ -31,7 +31,12 @@ public static class HostileTargetAdmission
     /// <summary>准入结论；不是敌对意图时返回 Admitted（闸门只拦敌对意图）。</summary>
     public static TargetAdmission Check<TFrame>(ActionStateSnapshot? query, in TFrame frame, ResolvedActionTarget? target)
         where TFrame : ICombatFrame
+        => Check(query, frame, target, dungeonTrash: false);
+
+    /// <summary>对主动声明的仇恨动作使用迷宫小怪准入。</summary>
+    public static TargetAdmission Check<TFrame>(ActionStateSnapshot? query, in TFrame frame, ResolvedActionTarget? target,
+        bool dungeonTrash) where TFrame : ICombatFrame
         => ObjectIdOf(query, frame, target) is { } objectId
-            ? TargetSelection.Admit(frame, objectId)
+            ? (dungeonTrash ? TargetSelection.AdmitDungeonTrash(frame, objectId) : TargetSelection.Admit(frame, objectId))
             : TargetAdmission.Admitted;
 }

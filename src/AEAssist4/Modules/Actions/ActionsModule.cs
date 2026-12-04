@@ -18,11 +18,18 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
     public void DrawContent()
     {
         var settings = configuration.CombatRoutine;
+        var changed = ConfigCheckbox.Draw(App.Loc("actions.queue_manual"), settings.QueueManualActions, value => settings.QueueManualActions = value); // 手动技能插队
+        UiTooltip.ForLast(App.Loc("actions.queue_manual_hint")); // ACR 运行时，将 PvE 战斗中手动按下的热栏技能排入下一个可用窗口。地面技能保留原生操作。
+        UiLayout.Spacer();
+        UiLayout.Divider();
+        UiLayout.Spacer();
         UiText.Label(App.Loc("actions.recovery")); // 恢复
         var hpThreshold = settings.EffectiveSecondWindHpThresholdPercent;
-        var changed = UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent); // 内丹血量阈值（%）
-        if (changed)
+        if (UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent)) // 内丹血量阈值（%）
+        {
             settings.SecondWindHpThresholdPercent = Math.Clamp(hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent);
+            changed = true;
+        }
         UiTooltip.ForLast(App.Loc("actions.second_wind_hp_hint")); // 启用战斗调度后由框架自动使用内丹，设为 0 关闭
 
         var mpThreshold = settings.EffectiveLucidDreamingMpThresholdPercent;
@@ -45,6 +52,23 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
             changed |= ConfigCheckbox.Draw(App.Loc("actions.hardcast_raise"), settings.AllowHardcastRaise, value => settings.AllowHardcastRaise = value); // 允许读条复活
             UiTooltip.ForLast(App.Loc("actions.hardcast_raise_hint")); // 瞬发不可用、停止移动且队伍血量稳定时才读条复活
         }
+
+        UiLayout.Spacer();
+        UiLayout.Divider();
+        UiLayout.Spacer();
+        UiText.Label(App.Loc("actions.movement")); // 移动
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_peloton"), settings.AutoPeloton, value => settings.AutoPeloton = value); // 自动速行
+        UiTooltip.ForLast(App.Loc("actions.auto_peloton_hint")); // 战斗调度开启时，远敏在 PvE 非战斗移动中自动使用速行
+
+        UiLayout.Spacer();
+        UiLayout.Divider();
+        UiLayout.Spacer();
+        UiText.Label(App.Loc("actions.interrupts")); // 打断
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_head_graze"), settings.AutoHeadGraze, value => settings.AutoHeadGraze = value); // 自动伤头
+        UiTooltip.ForLast(App.Loc("actions.auto_head_graze_hint")); // 远程物理职业用伤头打断敌人的红色读条
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_interject"), settings.AutoInterject, value => settings.AutoInterject = value); // 自动插言
+        UiTooltip.ForLast(App.Loc("actions.auto_interject_hint")); // 坦克用插言打断敌人的红色读条
+
         if (changed)
             configuration.Save(pluginInterface);
     }

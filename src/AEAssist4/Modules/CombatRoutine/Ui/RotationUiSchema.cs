@@ -78,43 +78,52 @@ public sealed partial class RotationUiService
     internal const string SynthesizedControlsPaneKey = "controls";
     internal const string SynthesizedHotkeysPaneKey = "hotkeys";
 
-    // 把作者声明落成浮层真正要画的窗格列表。判据就是"空集合即合成"——`Panes` 是具名 init、默认空列表，
-    // 所以"没声明"与"声明了一个空列表"是同一件事，不需要再区分 null。
-    //
-    // 合成放在宿主侧、不放进契约：契约只负责"作者声明的数据长什么样"，"没声明就给他两个窗"是
-    // 宿主侧的兜底做法，换策略（比如按 lane 拆窗）不该动 ABI。
-    // Controls 窗只收 `Toggle`——浮层只渲染"按一下有确定后果"的项：`Button` 的 binding 也可能有用，
-    // 但默认合成的窗是给"什么都没声明的 ACR"用的，收 `Button` 会把它面板上的预设按钮同时搬进浮层；
-    // 值类控件（Select/Slider/Text/Integer/列表）根本不进浮层（滑块要么只读像坏的、
-    // 要么做成循环点像猜谜）。Hotkeys 窗收全部——热键本来就是"按一下"。
-    //
-    // 合成窗格的 `TitleKey` 是空串：作者没声明窗格就没有作者的词条可查，而空串的语义正是
-    // "这一格不显示标题文字"（渲染器拿 paneKey 当拖动把手）。
-    // **不在这里把它替换成 paneKey**：替换了就再也分不出"作者写了空串"与"作者写了 paneKey"。
-    internal static IReadOnlyList<OverlayPane> SynthesizePanes(RotationUi ui)
+    // 默认窗格只收作者的布尔开关和热键。框架开关追加到每个 ACR 的主 Controls 窗。
+    // 自定义窗格中优先复用标准键，其次用第一个 Controls 窗。保留布局使用的原窗格键。
+    internal static IReadOnlyList<OverlayPane> BuildOverlayPanes(RotationUi ui)
     {
-        if (ui.Panes.Count > 0)
-            return ui.Panes;
-
-        return Array.AsReadOnly(new[]
+        var frameworkKeys = FrameworkCombatToggle.All.Select(toggle => toggle.OverlayKey(ui.Controls, ui.Hotkeys)).ToArray();
+        if (ui.Panes.Count == 0)
         {
-            new OverlayPane(
-                SynthesizedControlsPaneKey,
-                string.Empty,
-                OverlayPaneKind.Controls,
-                Array.AsReadOnly(ui.Controls.Where(x => x.Kind == UiControlKind.Toggle).Select(x => x.Key).ToArray())),
-            new OverlayPane(
-                SynthesizedHotkeysPaneKey,
-                string.Empty,
-                OverlayPaneKind.Hotkeys,
-                Array.AsReadOnly(ui.Hotkeys.Select(x => x.Key).ToArray())),
-        });
+            return Array.AsReadOnly(new[]
+            {
+                new OverlayPane(
+                    SynthesizedControlsPaneKey,
+                    string.Empty,
+                    OverlayPaneKind.Controls,
+                    Array.AsReadOnly(ui.Controls.Where(x => x.Kind == UiControlKind.Toggle).Select(x => x.Key).Concat(frameworkKeys).ToArray())),
+                new OverlayPane(
+                    SynthesizedHotkeysPaneKey,
+                    string.Empty,
+                    OverlayPaneKind.Hotkeys,
+                    Array.AsReadOnly(ui.Hotkeys.Select(x => x.Key).ToArray())),
+            });
+        }
+
+        var panes = ui.Panes.ToList();
+        var controlsIndex = panes.FindIndex(pane => pane.Kind == OverlayPaneKind.Controls && pane.Key == SynthesizedControlsPaneKey);
+        if (controlsIndex < 0)
+            controlsIndex = panes.FindIndex(pane => pane.Kind == OverlayPaneKind.Controls);
+        if (controlsIndex >= 0)
+        {
+            var controls = panes[controlsIndex];
+            panes[controlsIndex] = new OverlayPane(controls.Key, controls.TitleKey, controls.Kind,
+                Array.AsReadOnly(controls.ItemKeys.Concat(frameworkKeys).ToArray()), controls.DefaultPerRow);
+        }
+        else
+        {
+            var key = SynthesizedControlsPaneKey;
+            for (var suffix = 1; panes.Exists(pane => pane.Key == key); suffix++)
+                key = $"{SynthesizedControlsPaneKey}.{suffix}";
+            panes.Add(new OverlayPane(key, string.Empty, OverlayPaneKind.Controls, Array.AsReadOnly(frameworkKeys)));
+        }
+        return panes.AsReadOnly();
     }
     private static bool Resolve(Binding binding, IReadOnlySet<string> commands, IReadOnlySet<string> mutations, IReadOnlySet<string> requests, IReadOnlySet<string> presets)
         => !string.IsNullOrWhiteSpace(binding.Name) && binding.Kind switch
         {
             BindingKind.Command => commands.Contains(binding.Name),
-            BindingKind.Mutation => mutations.Contains(binding.Name),
+            BindingKind.Mutation => mutations.Contains(binding.Name) || FrameworkBurst.IsMutation(binding.Name),
             BindingKind.Preset => presets.Contains(binding.Name),
             BindingKind.PriorityRequest => requests.Contains(binding.Name),
             // 未知档一律 false：新枚举值忘了在这里加一支，就会在 CreateSession 抛而不是静默放行。
