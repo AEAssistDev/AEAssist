@@ -1,6 +1,5 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Config;
 
 namespace AEAssist4.TargetSelector;
 
@@ -10,47 +9,31 @@ internal readonly record struct SmartTargetContext(SmartTargetScene Scene, ushor
     private const float HuntEnterYalms = 20;
     private const float HuntRetainYalms = 25;
 
-    public static SmartTargetContext Resolve(in CombatFrame frame, TargetSelectorSettings settings)
+    public static SmartTargetContext Resolve(in CombatFrame frame)
     {
-        if (!settings.SmartMode)
-            return default;
-        var deepDungeon = DeepDungeonScene(frame);
-        if (deepDungeon != SmartTargetScene.Fixed)
-            return new(deepDungeon);
+        if (frame.Encounter.InDeepDungeon == true)
+            return new(SmartTargetScene.DeepDungeon);
         if (frame.Encounter.ActiveFateId is > 0 and { } fateId)
             return new(SmartTargetScene.Fate, FateId: fateId);
-        if (frame.Encounter.DutyState == DutyState.InProgress || frame.Encounter.IsDutyStarted.HasValue)
-            return new(SmartTargetScene.Duty);
-
+        if (frame.Encounter.DutyState == DutyState.InProgress || frame.Encounter.IsDutyStarted.HasValue || frame.Encounter.ContentId is > 0)
+            return default;
         var hunt = new SmartTargetContext(SmartTargetScene.Hunt);
         foreach (ref readonly var entity in frame.Entities.Span)
             if (entity is { ObjectId: > 0, IsDead: false, CurrentHp: not 0, IsTargetable: true }
                 && hunt.Allows(frame, entity))
                 return hunt;
 
-        return new((frame.Encounter.InCombat ?? frame.Player.InCombat) == true
-            || frame.EnemyList.IsAvailable && !frame.EnemyList.Entries.IsEmpty
-            ? SmartTargetScene.FieldCombat : SmartTargetScene.FieldIdle);
+        return new(SmartTargetScene.Field);
     }
 
-    public static SmartTargetScene DeepDungeonScene(in CombatFrame frame)
-    {
-        if (frame.Encounter.InDeepDungeon != true)
-            return SmartTargetScene.Fixed;
-        return (frame.Encounter.InCombat ?? frame.Player.InCombat) == false
-            ? SmartTargetScene.DeepDungeonIdle : SmartTargetScene.DeepDungeonCombat;
-    }
-
-    public bool Allows(in CombatFrame frame, in EntitySnapshot entity, bool onEnemyList = false) => Scene switch
+    public bool Allows(in CombatFrame frame, in EntitySnapshot entity) => Scene switch
     {
         SmartTargetScene.Fate => entity is { Category: CombatEntityCategory.Hostile, IsHostile: true }
             && entity.FateId == FateId,
-        SmartTargetScene.DeepDungeonIdle => entity is { Category: CombatEntityCategory.Hostile, IsHostile: true },
-        SmartTargetScene.DeepDungeonCombat => onEnemyList,
+        SmartTargetScene.DeepDungeon => entity.InCombat == true,
         SmartTargetScene.Hunt => entity is { Category: CombatEntityCategory.Hostile, IsHostile: true, IsHuntMark: true, FateId: not > 0 }
             && IsHuntNearby(frame.Player, entity,
                 entity.ObjectId == frame.CurrentTarget.ObjectId ? HuntRetainYalms : HuntEnterYalms),
-        SmartTargetScene.FieldIdle => false,
         _ => true
     };
 
@@ -58,12 +41,10 @@ internal readonly record struct SmartTargetContext(SmartTargetScene Scene, ushor
     public int PriorityOf(in CombatFrame frame, in EntitySnapshot entity, bool onEnemyList) => Scene switch
     {
         SmartTargetScene.Fate when onEnemyList => 2,
-        SmartTargetScene.Fate or SmartTargetScene.FieldCombat when entity.CurrentTargetObjectId == frame.Player.ObjectId => 1,
+        SmartTargetScene.Fate or SmartTargetScene.Field when entity.CurrentTargetObjectId == frame.Player.ObjectId => 1,
         SmartTargetScene.Hunt when entity.ObjectId == frame.CurrentTarget.ObjectId => 1,
         _ => 0
     };
-
-    public bool UsesStandardEnmityFilter => Scene is SmartTargetScene.Fixed or SmartTargetScene.Duty or SmartTargetScene.FieldCombat;
 
     // 野外挖宝也会触发副本绑定，区域没有匹配副本的内容 ID。
     public static bool IsFieldTreasureHuntArea(in CombatFrame frame) =>
@@ -91,9 +72,6 @@ internal enum SmartTargetScene
     Fixed,
     Fate,
     Hunt,
-    Duty,
-    DeepDungeonIdle,
-    DeepDungeonCombat,
-    FieldCombat,
-    FieldIdle
+    DeepDungeon,
+    Field
 }

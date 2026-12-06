@@ -315,7 +315,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsBetweenAreas = betweenAreas,
             IsDutyStarted = duty.IsDutyStarted(),
             IsDungeon = info is { ContentType.IsValid: true } content ? content.ContentType.RowId == DungeonContentType : null,
-            ActiveFateId = SamplesTargetActivity && !betweenAreas && !condition[ConditionFlag.BetweenAreas51]
+            ActiveFateId = configuration?.TargetSelector is { Enabled: true } && !betweenAreas && !condition[ConditionFlag.BetweenAreas51]
                 ? ReadActiveFateId() : null
         };
         return true;
@@ -507,7 +507,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         var flags = battleChara?.StatusFlags ?? StatusFlags.None;
         var isDummy = IsDummy(battleChara);
         var category = GetCategory(gameObject, isDummy == true);
-        var sampleTargetActivity = category == CombatEntityCategory.Hostile && SamplesTargetActivity;
+        var sampleTargetActivity = category == CombatEntityCategory.Hostile && configuration?.TargetSelector is { Enabled: true };
         var markerTargetId = !targetMarkers.IsEmpty && gameObject.ObjectKind == ObjectKind.BattleNpc ? gameObject.GameObjectId : 0;
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
@@ -533,15 +533,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             FateId = sampleTargetActivity ? ReadFateId(gameObject.Address) : null,
             IsHuntMark = sampleTargetActivity && battleChara is not null && isDummy != true
                 ? data.IsHuntMark(gameObject.BaseId, battleChara.NameId) : null,
-            IsTreasureHuntEnemy = category == CombatEntityCategory.Hostile && configuration?.TargetSelector.Enabled == true
+            IsTreasureHuntEnemy = sampleTargetActivity
                 ? ReadTreasureHuntMarker(gameObject.Address) : null,
             AttackMarkerNumber = NativeTargetMarkers.AttackNumberOf(targetMarkers, markerTargetId),
             HasIgnoreMarker = NativeTargetMarkers.HasIgnoreMarker(targetMarkers, markerTargetId)
         };
     }
-
-    private bool SamplesTargetActivity =>
-        configuration?.TargetSelector is { Enabled: true, SmartMode: true };
 
     private ReadOnlySpan<GameObjectId> ReadTargetMarkers() =>
         configuration?.TargetSelector is { Enabled: true } settings

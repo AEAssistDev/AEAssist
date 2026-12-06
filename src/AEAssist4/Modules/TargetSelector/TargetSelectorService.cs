@@ -25,8 +25,8 @@ internal sealed class TargetSelectorService(
     private (uint TerritoryId, ulong RuntimeSessionId, ulong PlayerId)? _scope;
     private ulong? _observedTarget;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
-    private (bool SmartMode, bool PrioritizeAttackMarkers, TargetSelectorPriority? Priority, ushort? ActiveFateId,
-        SmartTargetScene DeepDungeon, bool WaitingForDuty) _strategy;
+    private (bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
+        ushort? ActiveFateId, bool InDeepDungeon, bool WaitingForDuty) _strategy;
     private long _nextEvaluationAtMs;
     private long _preserveCurrentUntilMs;
     // AoE提供者是否在场。它在启用/暂停/停止/计划切换时会变，而"没有提供者"的那一帧
@@ -78,9 +78,9 @@ internal sealed class TargetSelectorService(
             _aoeDecision = default;
         }
 
-        var deepDungeon = settings.SmartMode ? SmartTargetContext.DeepDungeonScene(frame) : SmartTargetScene.Fixed;
-        // 通用副本等待起始圈解开。深层迷宫按客户端的迷宫标记与战斗状态选择策略。
-        var waitingForDuty = frame.Encounter.IsDutyStarted == false && deepDungeon == SmartTargetScene.Fixed;
+        var inDeepDungeon = frame.Encounter.InDeepDungeon == true;
+        // 通用副本等待起始圈解开。深层迷宫检查敌人自身的进战状态。
+        var waitingForDuty = frame.Encounter.IsDutyStarted == false && !inDeepDungeon;
         if (waitingForDuty && !SmartTargetContext.IsFieldTreasureHuntArea(frame))
         {
             _nextEvaluationAtMs = now;
@@ -90,9 +90,8 @@ internal sealed class TargetSelectorService(
 
         var canScoreAoe = !waitingForDuty && aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
-        var strategy = (settings.SmartMode, settings.PrioritizeAttackMarkers,
-            settings.SmartMode ? settings.SmartPriority : settings.Priority,
-            settings.SmartMode ? frame.Encounter.ActiveFateId : null, deepDungeon, waitingForDuty);
+        var strategy = (settings.PrioritizeAttackMarkers, settings.Priority,
+            frame.Encounter.ActiveFateId, inDeepDungeon, waitingForDuty);
         if (provider != _aoeProvider || strategy != _strategy)
         {
             _aoeProvider = provider;
@@ -106,13 +105,12 @@ internal sealed class TargetSelectorService(
 
         // 无敌状态、1 HP 或禁止标记改变后，重新检查上一发 AoE 的覆盖范围。
         var exclusionsChanged = RefreshExcludedTargets(frame, settings.ExcludeIgnoreMarkedTargets);
-        var requireEnemyList = deepDungeon == SmartTargetScene.DeepDungeonCombat;
-        var automaticTargetLeftEnemyList = requireEnemyList && !settings.KeepCurrentTarget
-            && _automaticTarget is { } tracked && tracked.ObjectId == current && !frame.EnemyList.Contains(tracked.ObjectId);
+        var automaticTargetDisengaged = inDeepDungeon && !settings.KeepCurrentTarget
+            && _automaticTarget is { } tracked && tracked.ObjectId == current && !IsEngaged(frame, tracked.ObjectId);
         // 副本状态变化可能在节流期内使上一帧的AoE主目标失效。
-        if (!exclusionsChanged && !automaticTargetLeftEnemyList && now < _nextEvaluationAtMs
+        if (!exclusionsChanged && !automaticTargetDisengaged && now < _nextEvaluationAtMs
             && (!_aoeDecision.IsValid
-                || (!requireEnemyList || frame.EnemyList.Contains(_aoeDecision.ObjectId))
+                || (!inDeepDungeon || IsEngaged(frame, _aoeDecision.ObjectId))
                     && _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
         {
             if (_aoeDecision.IsValid && TargetSelection.Admit(frame, _aoeDecision.ObjectId) == TargetAdmission.Admitted)
@@ -122,7 +120,7 @@ internal sealed class TargetSelectorService(
 
         _nextEvaluationAtMs = now + EvaluationIntervalMs;
         _aoeDecision = default;
-        var context = SmartTargetContext.Resolve(frame, settings);
+        var context = SmartTargetContext.Resolve(frame);
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
             out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty);
         _aoeDecision = aoeDecision;
@@ -132,12 +130,13 @@ internal sealed class TargetSelectorService(
             if (settings.KeepCurrentTarget || _automaticTarget is not { } automatic || automatic.ObjectId != current)
                 return false;
 
-            var excluded = _excludedTargets.Contains(automatic.ObjectId)
+            var excluded = automaticTargetDisengaged || _excludedTargets.Contains(automatic.ObjectId)
                 || _ranker.GetExclusiveTarget(frame) is { } required && required != automatic.ObjectId
-                || (context.Scene is SmartTargetScene.Fate or SmartTargetScene.Hunt or SmartTargetScene.FieldIdle or SmartTargetScene.DeepDungeonCombat
+                || context.Scene == SmartTargetScene.Field && !frame.EnemyList.Contains(automatic.ObjectId)
+                || (context.Scene is SmartTargetScene.Fate or SmartTargetScene.Hunt
                     && TargetSelection.TryFindEntity(frame, automatic.ObjectId, out var entity)
                     && !SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity)
-                    && !context.Allows(frame, entity, requireEnemyList && frame.EnemyList.Contains(automatic.ObjectId)));
+                    && !context.Allows(frame, entity));
             if (!excluded || !targets.TryClearTarget(automatic.ObjectId, automatic.DataId))
                 return false;
 
@@ -157,6 +156,9 @@ internal sealed class TargetSelectorService(
         _preserveCurrentUntilMs = now;
         return true;
     }
+
+    private static bool IsEngaged(in CombatFrame frame, ulong objectId) =>
+        TargetSelection.TryFindEntity(frame, objectId, out var entity) && entity.InCombat == true;
 
     private bool RefreshExcludedTargets(in CombatFrame frame, bool excludeIgnoreMarkedTargets)
     {

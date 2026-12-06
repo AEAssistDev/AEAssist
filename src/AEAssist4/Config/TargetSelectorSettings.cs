@@ -5,11 +5,9 @@ namespace AEAssist4.Config;
 public sealed class TargetSelectorSettings
 {
     public bool Enabled { get; set; }
-    public bool SmartMode { get; set; }
     public bool PrioritizeAttackMarkers { get; set; }
     public bool ExcludeIgnoreMarkedTargets { get; set; }
     public bool ExcludeTrainingDummies { get; set; }
     public bool KeepCurrentTarget { get; set; }
     public TargetSelectorPriority Priority { get; set; } = TargetSelectorPriority.Nearest;
-    public TargetSelectorPriority? SmartPriority { get; set; }
 }
