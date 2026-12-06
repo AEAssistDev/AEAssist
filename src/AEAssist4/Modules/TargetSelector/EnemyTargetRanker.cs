@@ -33,7 +33,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
         var enemyList = frame.EnemyList;
         var ordinaryField = context.Scene == SmartTargetScene.Field;
-        if (ordinaryField && (!enemyList.IsAvailable || enemyList.Entries.IsEmpty))
+        if (ordinaryField && settings.ExcludeTrainingDummies && enemyList.Entries.IsEmpty)
             return null;
 
         var restrictToList = enemyList.IsAvailable && (inCombat || !enemyList.Entries.IsEmpty);
@@ -95,7 +95,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
                 || excludedTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
                 || exclusiveTarget is { } required && id != required
-                || ordinaryField && !onEnemyList
+                || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
                 || !treasureEnemy && (treasureHuntOnly || !context.Allows(frame, entity)
                     || !mechanicTarget && context.Scene == SmartTargetScene.Fixed
                         && (restrictToList ? !onEnemyList : inCombat && entity.InCombat != true))

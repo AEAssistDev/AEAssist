@@ -117,7 +117,7 @@
   "target_selector.lowest_max_hp": "Lowest maximum HP",
   "target_selector.highest_current_hp": "Highest current HP",
   "target_selector.lowest_current_hp": "Lowest current HP",
-  "target_selector.scenes.help": "Ordinary open-world targeting uses the enmity list. Deep dungeons target enemies already in combat, including enemies pulled by other players. FATE targeting selects only enemies from the current FATE. Hunting mode activates automatically near elite marks. Ordinary duties use the fixed target priority.",
+  "target_selector.scenes.help": "Open-world targeting uses the enmity list. When it is empty, training dummies can be selected if allowed. Deep dungeons target enemies already in combat, including other players' pulls. FATE targeting stays within the current event. Hunting activates near elite marks. Ordinary duties use fixed priority.",
   "home.verify_prompt": "Enter the verification key to unlock all features:",
   "home.verify": "Verify",
   "home.verified": "✓ Verified",

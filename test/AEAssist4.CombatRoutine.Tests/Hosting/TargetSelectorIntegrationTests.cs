@@ -759,6 +759,39 @@ public sealed class TargetSelectorIntegrationTests
     }
 
     [Fact]
+    public void HousingSelectsOnlyAllowedTrainingDummiesWhenTheEnemyListIsEmpty()
+    {
+        var world = World(inCombat: false);
+        world.SetHeader(641, 1);
+        world.SetEnemyList([]);
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 5) with { InCombat = false }, "Unengaged enemy"),
+            new(EnemyTargetRankerTests.Enemy(12, 12) with { InCombat = false, IsDummy = true }, "Training dummy")
+        ]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = settings.ExcludeTrainingDummies = true;
+
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+
+        settings.ExcludeTrainingDummies = false;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+
+        settings.ExcludeTrainingDummies = true;
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+    }
+
+    [Fact]
     public void OptionsKeepAManuallySelectedDummyAndSkipItAfterTheTargetIsCleared()
     {
         var world = World();

@@ -46,6 +46,10 @@ internal readonly record struct SmartTargetContext(SmartTargetScene Scene, ushor
         _ => 0
     };
 
+    // 木人通常在被攻击后才进入仇恨列表。列表为空时允许预先选中木人。
+    public static bool CanSelectUnlistedFieldTarget(in CombatFrame frame, in EntitySnapshot entity) =>
+        entity.IsDummy == true && frame.EnemyList.Entries.IsEmpty;
+
     // 野外挖宝也会触发副本绑定，区域没有匹配副本的内容 ID。
     public static bool IsFieldTreasureHuntArea(in CombatFrame frame) =>
         frame.Encounter is { ContentId: null or 0, InDeepDungeon: not true };

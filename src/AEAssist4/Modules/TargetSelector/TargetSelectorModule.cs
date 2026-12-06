@@ -28,7 +28,7 @@ internal sealed class TargetSelectorModule(Configuration configuration, IDalamud
 
         UiLayout.Spacer();
         changed |= DrawPriority(settings);
-        UiText.Wrapped(App.Loc("target_selector.scenes.help")); // 普通野外只选仇恨列表里的敌人。深层迷宫只选已进战的敌人，包括其他玩家拉住的敌人。FATE 只选本场敌人，靠近精英狩猎怪时自动进入狩猎策略。普通副本使用固定选敌优先级。
+        UiText.Wrapped(App.Loc("target_selector.scenes.help")); // 普通野外按仇恨列表选敌。列表为空时可选未排除的木人。深层迷宫只选已进战的敌人，包括其他玩家拉住的敌人。FATE 只选本场敌人，靠近精英狩猎怪时启用狩猎策略。普通副本使用固定优先级。
 
         UiLayout.Spacer();
         UiText.Wrapped(App.Loc("target_selector.help")); // 副本战斗中，支持联动的 ACR 可为 AoE 技能单独指定目标，兼容「当前有目标时不切换」。手动切换后会短暂保留目标，开怪倒计时期间不会切换。

@@ -103,8 +103,8 @@ internal sealed class TargetSelectorService(
         if (settings.KeepCurrentTarget && current is > 0 && !canScoreAoe)
             return false;
 
-        // 无敌状态、1 HP 或禁止标记改变后，重新检查上一发 AoE 的覆盖范围。
-        var exclusionsChanged = RefreshExcludedTargets(frame, settings.ExcludeIgnoreMarkedTargets);
+        // 排除目标变化后立即重评硬目标和上一发 AoE 的覆盖范围。
+        var exclusionsChanged = RefreshExcludedTargets(frame, settings);
         var automaticTargetDisengaged = inDeepDungeon && !settings.KeepCurrentTarget
             && _automaticTarget is { } tracked && tracked.ObjectId == current && !IsEngaged(frame, tracked.ObjectId);
         // 副本状态变化可能在节流期内使上一帧的AoE主目标失效。
@@ -133,6 +133,8 @@ internal sealed class TargetSelectorService(
             var excluded = automaticTargetDisengaged || _excludedTargets.Contains(automatic.ObjectId)
                 || _ranker.GetExclusiveTarget(frame) is { } required && required != automatic.ObjectId
                 || context.Scene == SmartTargetScene.Field && !frame.EnemyList.Contains(automatic.ObjectId)
+                    && (!TargetSelection.TryFindEntity(frame, automatic.ObjectId, out var fieldTarget)
+                        || !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, fieldTarget))
                 || (context.Scene is SmartTargetScene.Fate or SmartTargetScene.Hunt
                     && TargetSelection.TryFindEntity(frame, automatic.ObjectId, out var entity)
                     && !SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity)
@@ -160,7 +162,7 @@ internal sealed class TargetSelectorService(
     private static bool IsEngaged(in CombatFrame frame, ulong objectId) =>
         TargetSelection.TryFindEntity(frame, objectId, out var entity) && entity.InCombat == true;
 
-    private bool RefreshExcludedTargets(in CombatFrame frame, bool excludeIgnoreMarkedTargets)
+    private bool RefreshExcludedTargets(in CombatFrame frame, TargetSelectorSettings settings)
     {
         _nextExcludedTargets.Clear();
         if (_invincibleStatus?.Invoke() is { } statusIds)
@@ -168,7 +170,8 @@ internal sealed class TargetSelectorService(
                 if (statusIds.Contains(status.StatusId))
                     _nextExcludedTargets.Add(status.TargetObjectId);
         foreach (ref readonly var entity in frame.Entities.Span)
-            if (entity.CurrentHp == 1 || excludeIgnoreMarkedTargets && entity.HasIgnoreMarker)
+            if (entity.CurrentHp == 1 || settings.ExcludeIgnoreMarkedTargets && entity.HasIgnoreMarker
+                || settings.ExcludeTrainingDummies && entity.IsDummy == true)
                 _nextExcludedTargets.Add(entity.ObjectId);
 
         if (_excludedTargets.SetEquals(_nextExcludedTargets))
