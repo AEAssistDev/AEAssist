@@ -61,9 +61,9 @@ public sealed class WorldProbe : IWorldProbe
     private readonly StringBuilder _builder = new(2048);
     private readonly List<PendingUse> _pending = new(PendingCapacity);
     private readonly Dictionary<uint, ActionTally> _tallies = new();
-    private readonly LogOnceSet _faultOnce;
-    private readonly LogPeriodicGate _faultRepeat;
-    private readonly LogChangeGate _blockedGate;
+    private LogOnceSet _faultOnce;
+    private LogPeriodicGate _faultRepeat;
+    private LogChangeGate _blockedGate;
 
     // 本帧里每个动作已经成功提交掉的充能层数。帧快照是"本帧开始时手里有几层"，
     // 同一帧第二发再读快照就会抄到第一发之前的数；扣掉这里的计数才是"这一发打出前"。
@@ -227,7 +227,7 @@ public sealed class WorldProbe : IWorldProbe
     /// 一次提交在 `ValidateLive` 被挡下时调用。与 `use` 行共用同一套原始读数，
     /// 差别只在 `code=`：它回答"想动、但游戏说不行，是哪一条不行"。
     /// </summary>
-    public void ObserveBlocked(string code, in ActionIntent intent, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck rangeCheck,
+    public void ObserveBlocked(ErrorCode code, in ActionIntent intent, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck rangeCheck,
         IReadOnlyDictionary<string, SettingValue>? settings = null)
     {
         if (!IsEnabled)
@@ -235,7 +235,7 @@ public sealed class WorldProbe : IWorldProbe
         try
         {
             var now = frame.Header.SampledAtMs;
-            var key = (actualId.GetHashCode() * 397) ^ code.GetHashCode();
+            var key = (actualId.GetHashCode() * 397) ^ (int)code;
             if (!_blockedGate.ShouldLog(key, now, 2_000, out var suppressed))
                 return;
 
@@ -243,7 +243,7 @@ public sealed class WorldProbe : IWorldProbe
             // 被挡下的这一发没有消耗层数：这里读到的就是"想打的那一刻手里有几层"。
             var chargeBefore = ChargeBeforeUse(frame, intent.ActionKey, actualId, tracker);
             var builder = WorldProbeLines.Begin(_builder, "blocked", now);
-            WorldProbeLines.Field(builder, "code", code);
+            WorldProbeLines.Field(builder, "code", code.ToString());
             WorldProbeLines.Field(builder, "key", intent.ActionKey.Value);
             WorldProbeLines.Field(builder, "id", actualId);
             WorldProbeLines.Field(builder, "kind", intent.Kind.ToString());

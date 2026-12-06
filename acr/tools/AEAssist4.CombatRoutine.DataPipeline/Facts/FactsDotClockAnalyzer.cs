@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 
 namespace AEAssist4.CombatRoutine.DataPipeline.Facts;
@@ -44,9 +45,37 @@ public static class FactsDotClockAnalyzer
         var statusTicks = new SortedDictionary<uint, int>();
         var includedParses = 0;
 
-        foreach (var parse in ordered)
+        // 按 parse 下标并行流式解析事件，主线程按有序索引聚合，保证 100% 确定性。
+        var parsedEvents = new (List<ParsedEvent>? Events, Exception? Error)[ordered.Length];
+        if (ordered.Length > 1)
         {
-            var events = ReadEvents(parse);
+            Parallel.For(
+                0,
+                ordered.Length,
+                new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, ordered.Length) },
+                i =>
+                {
+                    try
+                    {
+                        parsedEvents[i] = (ReadEvents(ordered[i]), null);
+                    }
+                    catch (Exception exception)
+                    {
+                        parsedEvents[i] = (null, exception);
+                    }
+                });
+        }
+        else if (ordered.Length == 1)
+        {
+            parsedEvents[0] = (ReadEvents(ordered[0]), null);
+        }
+
+        for (var parseIndex = 0; parseIndex < ordered.Length; parseIndex++)
+        {
+            if (parsedEvents[parseIndex].Error is { } error)
+                ExceptionDispatchInfo.Capture(error).Throw();
+            var parse = ordered[parseIndex];
+            var events = parsedEvents[parseIndex].Events!;
             if (!events.Any(item => item.Type == "cast" && item.Source == parse.BardActorId))
             {
                 skipped.Add(new FactsDotClockSkippedParse(
@@ -232,12 +261,19 @@ public static class FactsDotClockAnalyzer
 
     private static List<ParsedEvent> ReadEvents(FactsParseInput parse)
     {
-        var events = new List<ParsedEvent>(parse.EventLines.Count);
-        for (var index = 0; index < parse.EventLines.Count; index++)
+        IEnumerable<string> sourceLines = parse.EventsPath is { } path
+            ? File.ReadLines(path)
+            : parse.EventLines;
+        var events = parse.EventsPath is null
+            ? new List<ParsedEvent>(parse.EventLines.Count)
+            : new List<ParsedEvent>();
+        var index = 0;
+        foreach (var line in sourceLines)
         {
+            var order = index++;
             try
             {
-                using var document = JsonDocument.Parse(parse.EventLines[index]);
+                using var document = JsonDocument.Parse(line);
                 var root = document.RootElement;
                 var type = root.TryGetProperty("type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String
                     ? typeElement.GetString() ?? string.Empty
@@ -272,12 +308,12 @@ public static class FactsDotClockAnalyzer
                     ? packetElement.GetRawText()
                     : string.Empty;
 
-                events.Add(new ParsedEvent(timestamp, type, source, target, statusId, packet, index));
+                events.Add(new ParsedEvent(timestamp, type, source, target, statusId, packet, order));
             }
             catch (JsonException exception)
             {
                 throw new InvalidDataException(
-                    $"Facts event line {index + 1} of {parse.ReportCode}/f{parse.FightId} is not valid JSON.", exception);
+                    $"Facts event line {order + 1} of {parse.ReportCode}/f{parse.FightId} is not valid JSON.", exception);
             }
         }
 
@@ -287,15 +323,12 @@ public static class FactsDotClockAnalyzer
     private static List<ParsedEvent> DeduplicateTicks(List<ParsedEvent> events, int bardActorId)
     {
         var ticks = new List<ParsedEvent>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<(string Packet, long Timestamp, uint StatusId, int Source, ulong Target)>();
         foreach (var item in events)
         {
             if (item.Type != "damage" || item.Source != bardActorId || item.Target is null || !IsDot(item.StatusId))
                 continue;
-            var key = string.Create(
-                CultureInfo.InvariantCulture,
-                $"{item.Packet}|{item.Timestamp}|{item.StatusId}|{item.Source}|{item.Target}");
-            if (seen.Add(key))
+            if (seen.Add((item.Packet, item.Timestamp, item.StatusId, item.Source, item.Target.Value)))
                 ticks.Add(item);
         }
 

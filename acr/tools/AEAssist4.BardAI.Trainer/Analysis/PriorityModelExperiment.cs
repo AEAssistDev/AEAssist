@@ -39,7 +39,7 @@ internal sealed class PriorityModelExperiment
                 $"set '{_options.Set}' has no reference parses under {ScenarioConstants.DataRoot}."));
         }
 
-        var parse = parses.Find(candidate => candidate.Rank == _options.Rank)
+        var parse = parses.FirstOrDefault(candidate => candidate.Rank == _options.Rank)
             ?? throw new InvalidDataException(string.Create(
                 CultureInfo.InvariantCulture,
                 $"set '{_options.Set}' has no replica ranked {_options.Rank}."));

@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 
@@ -53,38 +54,49 @@ public static class FactsDotClockCommand
             return 2;
         }
 
-        IReadOnlyList<string> metaFiles;
+        IReadOnlyList<MetaEntry> metaEntries;
         try
         {
-            metaFiles = DiscoverMetaFiles(corpus, fightFilter);
+            metaEntries = DiscoverMetaEntries(corpus, fightFilter);
         }
-        catch (Exception exception) when (exception is InvalidDataException or JsonException)
+        catch (Exception exception) when (exception is InvalidDataException or JsonException or IOException)
         {
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
 
-        if (metaFiles.Count == 0)
+        if (metaEntries.Count == 0)
         {
             Console.Error.WriteLine($"no usable v2 cache found under {corpus}.");
             return 1;
         }
 
-        var parses = new List<FactsParseInput>(metaFiles.Count);
-        foreach (var metaPath in metaFiles)
+        // 单遍 meta.json 已收集全部窗口与 actor 信息；events.jsonl 交由分析器按 parse 并行流式读取（无 ReadAllLines LOH 分配）。
+        var parses = new List<FactsParseInput>(metaEntries.Count);
+        foreach (var entry in metaEntries)
         {
-            try
+            parses.Add(new FactsParseInput(
+                entry.ReportCode,
+                entry.FightId,
+                entry.StartTime,
+                entry.EndTime,
+                entry.BardActorId,
+                [])
             {
-                parses.Add(ReadParse(corpus, metaPath));
-            }
-            catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException)
-            {
-                Console.Error.WriteLine($"could not read {CorpusRelative(corpus, metaPath)}: {exception.Message}");
-                return 2;
-            }
+                EventsPath = Path.Combine(entry.Directory, "events.jsonl"),
+            });
         }
 
-        var report = FactsDotClockAnalyzer.Analyze(parses, corpus);
+        FactsDotClockReport report;
+        try
+        {
+            report = FactsDotClockAnalyzer.Analyze(parses, corpus);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException)
+        {
+            Console.Error.WriteLine($"could not read events: {exception.Message}");
+            return 2;
+        }
         try
         {
             WriteReport(reportPath, report);
@@ -103,63 +115,102 @@ public static class FactsDotClockCommand
         return 0;
     }
 
+    /// <summary>单遍扫描解析出的一条 `meta.json` 元数据。</summary>
+    internal readonly record struct MetaEntry(
+        string MetaPath,
+        string Directory,
+        string ReportCode,
+        int FightId,
+        long StartTime,
+        long EndTime,
+        int BardActorId);
+
     /// <summary>递归找 `&lt;report&gt;/f&lt;fight&gt;/{meta,actors,events}`，按 `(report, fight)` 去重后排序。</summary>
     internal static IReadOnlyList<string> DiscoverMetaFiles(string corpus, int? fightFilter)
     {
-        var byKey = new SortedDictionary<(string Report, int Fight), string>(
+        var entries = DiscoverMetaEntries(corpus, fightFilter);
+        var files = new string[entries.Count];
+        for (var i = 0; i < entries.Count; i++)
+            files[i] = entries[i].MetaPath;
+        return files;
+    }
+
+    /// <summary>单遍递归发现并并行解析 `meta.json`，主线程按 `(report, fight)` 去重排序，消除重复读盘。</summary>
+    internal static IReadOnlyList<MetaEntry> DiscoverMetaEntries(string corpus, int? fightFilter)
+    {
+        var candidates = Directory
+            .EnumerateFiles(corpus, "meta.json", SearchOption.AllDirectories)
+            .OrderBy(path => CorpusRelative(corpus, path), StringComparer.Ordinal)
+            .Where(static metaPath =>
+            {
+                var directory = Path.GetDirectoryName(metaPath)!;
+                return File.Exists(Path.Combine(directory, "events.jsonl"))
+                    && File.Exists(Path.Combine(directory, "actors.json"));
+            })
+            .ToArray();
+
+        var parsed = new (MetaEntry Entry, Exception? Error)[candidates.Length];
+        if (candidates.Length > 1)
+        {
+            Parallel.For(
+                0,
+                candidates.Length,
+                new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, candidates.Length) },
+                i =>
+                {
+                    try
+                    {
+                        parsed[i] = (ParseMetaEntry(corpus, candidates[i]), null);
+                    }
+                    catch (Exception exception)
+                    {
+                        parsed[i] = (default, exception);
+                    }
+                });
+        }
+        else if (candidates.Length == 1)
+        {
+            parsed[0] = (ParseMetaEntry(corpus, candidates[0]), null);
+        }
+
+        var byKey = new SortedDictionary<(string Report, int Fight), MetaEntry>(
             Comparer<(string Report, int Fight)>.Create(static (left, right) =>
             {
                 var report = string.CompareOrdinal(left.Report, right.Report);
                 return report != 0 ? report : left.Fight.CompareTo(right.Fight);
             }));
 
-        var candidates = Directory
-            .EnumerateFiles(corpus, "meta.json", SearchOption.AllDirectories)
-            .OrderBy(path => CorpusRelative(corpus, path), StringComparer.Ordinal);
-        foreach (var metaPath in candidates)
+        for (var i = 0; i < parsed.Length; i++)
         {
-            var directory = Path.GetDirectoryName(metaPath)!;
-            if (!File.Exists(Path.Combine(directory, "events.jsonl"))
-                || !File.Exists(Path.Combine(directory, "actors.json")))
-            {
-                continue;
-            }
+            if (parsed[i].Error is { } error)
+                ExceptionDispatchInfo.Capture(error).Throw();
 
-            using var document = JsonDocument.Parse(File.ReadAllText(metaPath));
-            var root = document.RootElement;
-            var reportCode = root.TryGetProperty("reportCode", out var reportElement)
-                ? reportElement.GetString()
-                : null;
-            var fightId = root.TryGetProperty("fightId", out var fightElement)
-                && fightElement.ValueKind == JsonValueKind.Number
-                && fightElement.TryGetInt32(out var parsedFight)
-                    ? parsedFight
-                    : 0;
-            if (string.IsNullOrWhiteSpace(reportCode) || fightId <= 0)
-                throw new InvalidDataException($"malformed meta.json: {CorpusRelative(corpus, metaPath)}");
-            if (fightFilter is { } filter && fightId != filter)
+            var entry = parsed[i].Entry;
+            if (fightFilter is { } filter && entry.FightId != filter)
                 continue;
 
             // 同一场可能在 v2/、v2-101-aX/、v2-www/ 各一份；排序后第一份胜出。
-            byKey.TryAdd((reportCode, fightId), metaPath);
+            byKey.TryAdd((entry.ReportCode, entry.FightId), entry);
         }
 
         return byKey.Values.ToArray();
     }
 
-    private static FactsParseInput ReadParse(string corpus, string metaPath)
+    private static MetaEntry ParseMetaEntry(string corpus, string metaPath)
     {
         var directory = Path.GetDirectoryName(metaPath)!;
         using var document = JsonDocument.Parse(File.ReadAllText(metaPath));
         var root = document.RootElement;
         var reportCode = root.TryGetProperty("reportCode", out var reportElement)
-            ? reportElement.GetString() ?? string.Empty
-            : string.Empty;
+            ? reportElement.GetString()
+            : null;
         var fightId = root.TryGetProperty("fightId", out var fightElement)
             && fightElement.ValueKind == JsonValueKind.Number
             && fightElement.TryGetInt32(out var parsedFight)
                 ? parsedFight
                 : 0;
+        if (string.IsNullOrWhiteSpace(reportCode) || fightId <= 0)
+            throw new InvalidDataException($"malformed meta.json: {CorpusRelative(corpus, metaPath)}");
         var startTime = root.TryGetProperty("startTime", out var startElement)
             && startElement.ValueKind == JsonValueKind.Number
             && startElement.TryGetInt64(out var parsedStart)
@@ -176,8 +227,7 @@ public static class FactsDotClockCommand
                 ? parsedBard
                 : 0;
 
-        var lines = File.ReadAllLines(Path.Combine(directory, "events.jsonl"));
-        return new FactsParseInput(reportCode, fightId, startTime, endTime, bardActorId, lines);
+        return new MetaEntry(metaPath, directory, reportCode, fightId, startTime, endTime, bardActorId);
     }
 
     private static void WriteReport(string path, FactsDotClockReport report)

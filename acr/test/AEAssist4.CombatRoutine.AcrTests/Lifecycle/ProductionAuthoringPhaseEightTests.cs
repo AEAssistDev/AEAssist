@@ -120,7 +120,7 @@ public sealed class ProductionAuthoringPhaseEightTests
     [Fact]
     public void TimelineUnknownIsNotFalseAndARejectedPublishKeepsThePreviousTree()
     {
-        WithUnavailableFrame(frame => Assert.Equal(TimelineTruth.Unknown, TimelineConditionEvaluator.Evaluate(new TimelineBardGaugeCondition(TimelineBardGaugeFact.SoulVoice, TimelineCompareOperator.GreaterOrEqual, 80), frame)));
+        WithUnavailableFrame(frame => Assert.Equal(TimelineTruth.Unknown, TimelineConditionEvaluator.Evaluate(new TimelineJobGaugeCondition("SoulVoice", TimelineCompareOperator.GreaterOrEqual, 80), frame)));
 
         var owner = PackageSessionKey.Create("timeline");
         var interpreter = new TimelineInterpreter();

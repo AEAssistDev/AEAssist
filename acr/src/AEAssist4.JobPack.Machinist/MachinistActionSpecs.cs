@@ -1,3 +1,4 @@
+using System.Threading;
 using AEAssist4.JobPack;
 using static AEAssist4.JobPack.Machinist.MachinistJobFacts;
 
@@ -10,7 +11,19 @@ public static class MachinistActionSpecs
     private static readonly IReadOnlyList<SimulatedGaugeEffect> HeatGain = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Heat, ComboHeat)];
     private static readonly IReadOnlyList<SimulatedGaugeEffect> BatteryGain = [SimulatedGaugeEffect.Add(SimulatedGaugeField.Battery, ToolBattery)];
 
+    private static readonly IReadOnlyList<SimulatedActionSpec>?[] ByLevelCache = new IReadOnlyList<SimulatedActionSpec>?[101];
+
     public static IReadOnlyList<SimulatedActionSpec> ForLevel(byte level)
+    {
+        var clamped = Math.Min((int)level, 100);
+        if (Volatile.Read(ref ByLevelCache[clamped]) is { } cached)
+            return cached;
+
+        var built = BuildForLevel((byte)clamped);
+        return Interlocked.CompareExchange(ref ByLevelCache[clamped], built, null) ?? built;
+    }
+
+    private static IReadOnlyList<SimulatedActionSpec> BuildForLevel(byte level)
     {
         var heatGain = level >= HyperchargeLevel ? HeatGain : null;
         var batteryGain = level >= RookAutoturretLevel ? BatteryGain : null;
@@ -18,7 +31,7 @@ public static class MachinistActionSpecs
             ? new[] { HeatGain[0], SimulatedGaugeEffect.Add(SimulatedGaugeField.Battery, ComboBattery) }
             : heatGain;
         var shotCharges = level >= EnhancedChargeShotLevel ? (byte)3 : (byte)2;
-        return
+        SimulatedActionSpec[] all =
         [
             Weapon(SplitShot, MinLevel, BasicSplitPotency) with { GaugeEffects = heatGain, ComboDurationMs = ComboDurationMs },
             Weapon(SlugShot, SlugShotLevel, BasicSlugComboPotency) with { GaugeEffects = heatGain, ComboDurationMs = ComboDurationMs },
@@ -123,6 +136,23 @@ public static class MachinistActionSpecs
             Upgrade(Ability(Checkmate, ChargeShotMasteryLevel, ChargeShotRecastMs, CheckmateGroup, shotCharges)
                 with { Potency = ChargeShotPotency }, Ricochet)
         ];
+
+        var count = 0;
+        for (var index = 0; index < all.Length; index++)
+        {
+            if (all[index].Level <= level)
+                count++;
+        }
+
+        var filtered = new SimulatedActionSpec[count];
+        var cursor = 0;
+        for (var index = 0; index < all.Length; index++)
+        {
+            if (all[index].Level <= level)
+                filtered[cursor++] = all[index];
+        }
+
+        return Array.AsReadOnly(filtered);
     }
 
     private static SimulatedActionSpec Upgrade(SimulatedActionSpec spec, uint baseId)

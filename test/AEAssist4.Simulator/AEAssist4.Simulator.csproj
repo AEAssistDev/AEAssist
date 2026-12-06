@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
+    <ProjectReference Include="..\AEAssist4.Simulator.Mocks\AEAssist4.Simulator.Mocks.csproj" />
     <!-- 职业包不在这里引用：运行期由 `JobPackCatalog` 从 Output 下的职业包目录装载
          `*.jobpack.dll`，模拟器与宿主走同一条装载路径；两侧引用边界由宿主测试钉住。 -->
   </ItemGroup>
@@ -61,14 +62,5 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>Resources\AE2Logo.png</Link>
     </None>
-  </ItemGroup>
-
-  <!-- 让 xUnit 侧能直接钉住 `Program.ParseLevel`：命令行等级参数的校验是"把另一个分支变成不可能"，
-       而它此前**没有任何自动化覆盖**（面板上的等级读数也没人盯）。**摆在文件末尾**是为了不动
-       `AGENTS.md` 里 `:57-66` / `:62-65` 那几处行号引用。 -->
-  <ItemGroup>
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
-      <_Parameter1>AEAssist4.CombatRoutine.Tests</_Parameter1>
-    </AssemblyAttribute>
   </ItemGroup>
 </Project>

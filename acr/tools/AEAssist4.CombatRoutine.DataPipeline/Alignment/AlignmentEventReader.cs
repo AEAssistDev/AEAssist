@@ -5,16 +5,27 @@ namespace AEAssist4.CombatRoutine.DataPipeline.Alignment;
 /// <summary>把 v2 `events.jsonl` 行读成 <see cref="AlignmentEvent"/>；只取对齐读数需要的字段，坏行抛 <see cref="InvalidDataException"/>。</summary>
 public static class AlignmentEventReader
 {
-    /// <summary>逐行解析；`Order` 为文件内行号，用于同一时刻的稳定排序。</summary>
+    /// <summary>逐行解析内存中的事件行集合；`Order` 为文件内行号，用于同一时刻的稳定排序。</summary>
     public static IReadOnlyList<AlignmentEvent> Read(IReadOnlyList<string> lines)
     {
         ArgumentNullException.ThrowIfNull(lines);
-        var events = new List<AlignmentEvent>(lines.Count);
-        for (var index = 0; index < lines.Count; index++)
+        return Read((IEnumerable<string>)lines);
+    }
+
+    /// <summary>流式逐行解析事件行序列（配合 <see cref="File.ReadLines(string)"/> 避免大数组 LOH 分配）。</summary>
+    public static IReadOnlyList<AlignmentEvent> Read(IEnumerable<string> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        var events = lines is ICollection<string> collection
+            ? new List<AlignmentEvent>(collection.Count)
+            : new List<AlignmentEvent>();
+        var index = 0;
+        foreach (var line in lines)
         {
+            var order = index++;
             try
             {
-                using var document = JsonDocument.Parse(lines[index]);
+                using var document = JsonDocument.Parse(line);
                 var root = document.RootElement;
                 events.Add(new AlignmentEvent(
                     ReadLong(root, "timestamp") ?? 0,
@@ -25,11 +36,11 @@ public static class AlignmentEventReader
                     ReadDouble(root, "multiplier"),
                     ReadLong(root, "amount"),
                     ReadLong(root, "duration"),
-                    index));
+                    order));
             }
             catch (JsonException exception)
             {
-                throw new InvalidDataException($"alignment event line {index + 1} is not valid JSON.", exception);
+                throw new InvalidDataException($"alignment event line {order + 1} is not valid JSON.", exception);
             }
         }
 

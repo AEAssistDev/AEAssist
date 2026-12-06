@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <!-- 供 IDE 识别解决方案映射的项目配置。 -->
-    <Configurations>Debug;Release;Experimental</Configurations>
+    <Configurations>Debug;Release</Configurations>
+    <!-- 跨解决方案引用外部工程时不清除父级 Configuration/Platform，防止 Release 构建回退到 Debug 产物。 -->
+    <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
     <!-- 直接构建项目或由另一套解决方案引用时，默认使用与解决方案一致的平台。 -->
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -55,8 +57,8 @@
     <WarningsAsErrors>$(WarningsAsErrors);CS0105</WarningsAsErrors>
   </PropertyGroup>
 
-  <!-- 测试工程：MSBuildProjectName 以 .Tests / .Fidelity 结尾；比按目录判更稳（不依赖路径分隔符）。 -->
-  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) Or $(MSBuildProjectName.EndsWith('.Fidelity'))">
+  <!-- 测试工程：MSBuildProjectName 以 .Tests / .Fidelity / .AcrTests 结尾；比按目录判更稳（不依赖路径分隔符）。 -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) Or $(MSBuildProjectName.EndsWith('.Fidelity')) Or $(MSBuildProjectName.EndsWith('.AcrTests'))">
     <WarningsAsErrors>$(WarningsAsErrors);xUnit1051;xUnit1031;xUnit2013;xUnit2029</WarningsAsErrors>
   </PropertyGroup>
 

@@ -17,11 +17,13 @@
     <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
   </ItemGroup>
 
-  <!-- 职业包注册入口：`JobPacks.RegisterAll()` 把诗人/机工包装进 JobPackRegistry。
+  <!-- 职业包注册入口：`JobPacks.RegisterAll()` 把生产职业包装进 JobPackRegistry。
        包只在运行期提供职业数据，训练库仍不认职业 id；此处引用是为了让可执行侧能一键注册。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.WhiteMage\AEAssist4.JobPack.WhiteMage.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Warrior\AEAssist4.JobPack.Warrior.csproj" />
   </ItemGroup>
 
   <ItemGroup>

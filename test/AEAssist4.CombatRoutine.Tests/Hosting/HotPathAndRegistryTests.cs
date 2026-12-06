@@ -1,0 +1,242 @@
+using System.Runtime.CompilerServices;
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Localization;
+using AEAssist4.Framework.Services;
+using AEAssist4.HostTestKit;
+using AEAssist4.JobPack;
+using Dalamud.Plugin;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// 宿主热路径、ABI 联合体、实体索引、无锁职业包注册表与框架安全边界的业务回归测试。
+public sealed class HotPathAndRegistryTests
+{
+    [Fact]
+    public void JobGaugePayloadUnionLayoutIsCompactAndPreservesSemantics()
+    {
+        var size = Unsafe.SizeOf<JobGaugePayload>();
+        // 改造前 21 个可空槽位平铺在结构体上超过 400 字节；显式联合体改造后应控制在 64 字节以内。
+        Assert.InRange(size, 16, 64);
+
+        var bard = new BardGauge(BardSong.WanderersMinuet, 30_000, 3, 80, BardCoda.Wanderer, BardCoda.Mage, BardCoda.None);
+        var payload = new JobGaugePayload(JobGaugeKind.Bard, 1, bard);
+        var (kind, schemaVersion, unpackedBard) = payload;
+        Assert.Equal(JobGaugeKind.Bard, kind);
+        Assert.Equal(1, schemaVersion);
+        Assert.Equal(bard, unpackedBard);
+        Assert.Null(payload.Warrior);
+        Assert.Null(payload.WhiteMage);
+
+        var modified = payload with { SchemaVersion = 2 };
+        Assert.Equal(2, modified.SchemaVersion);
+        Assert.Equal(bard, modified.Bard);
+        Assert.NotEqual(payload, modified);
+
+        var warrior = new JobGaugePayload(JobGaugeKind.Warrior, 1, null) { Warrior = new WarriorGauge(70) };
+        var warriorCopy = new JobGaugePayload(JobGaugeKind.Warrior, 1, null) { Warrior = new WarriorGauge(70) };
+        Assert.Equal(warrior, warriorCopy);
+        Assert.Equal(warrior.GetHashCode(), warriorCopy.GetHashCode());
+        Assert.Equal((byte)70, warrior.Warrior?.Beast);
+        Assert.Null(warrior.Bard);
+    }
+
+    [Fact]
+    public void EntityIndexMatchesLinearScanAndSurvivesBufferRotation()
+    {
+        var source = new EntitySource();
+        source.Entities.Add(Entity(10, 100));
+        source.Entities.Add(Entity(20, 200));
+        source.Entities.Add(Entity(0, 999));
+
+        var publisher = new CombatFramePublisher(source, new TargetMemory());
+        CombatFrame first = default;
+        Assert.True(publisher.TryPublish((in CombatFrame frame) => first = frame));
+        Assert.False(first.EntityIndex.IsEmpty);
+
+        // 第二帧切换双缓冲并换一批实体：第一帧的实体索引必须仍指向第一帧的数据。
+        source.Entities.Clear();
+        source.Entities.Add(Entity(30, 300));
+        source.NowMs += 33;
+        CombatFrame second = default;
+        Assert.True(publisher.TryPublish((in CombatFrame frame) => second = frame));
+
+        Assert.True(FrameQuery.TryFindEntity(first, 10, out var e10));
+        Assert.Equal(100u, e10.DataId);
+        Assert.True(FrameQuery.TryFindEntity(first, 20, out var e20));
+        Assert.Equal(200u, e20.DataId);
+        Assert.False(FrameQuery.TryFindEntity(first, 30, out _));
+        Assert.False(FrameQuery.TryFindEntity(first, 0, out _));
+
+        Assert.True(FrameQuery.TryFindEntity(second, 30, out var e30));
+        Assert.Equal(300u, e30.DataId);
+        Assert.False(FrameQuery.TryFindEntity(second, 10, out _));
+    }
+
+    [Fact]
+    public void FrameworkDispatcherBoundsReentrantPostsAndBurstPerFrame()
+    {
+        var dispatcher = new FrameworkDispatcher();
+        dispatcher.MarkFrameworkThread();
+
+        // 重入自投递不应在同一帧死循环：本帧只跑进入时那 1 条，重入的新项留到下一帧。
+        var reentrantRuns = 0;
+        void Reentrant()
+        {
+            reentrantRuns++;
+            if (reentrantRuns < 5)
+                dispatcher.Post(Reentrant);
+        }
+
+        dispatcher.Post(Reentrant);
+        dispatcher.OnFrameworkUpdate();
+        Assert.Equal(1, reentrantRuns);
+
+        dispatcher.OnFrameworkUpdate();
+        Assert.Equal(2, reentrantRuns);
+
+        // 洪峰上限截断：一次入队 200 条，单帧至多执行 128 条，其余下一帧继续。
+        var burstDispatcher = new FrameworkDispatcher();
+        burstDispatcher.MarkFrameworkThread();
+        var burstCount = 0;
+        for (var i = 0; i < 200; i++)
+            burstDispatcher.Post(() => burstCount++);
+
+        burstDispatcher.OnFrameworkUpdate();
+        Assert.Equal(128, burstCount);
+
+        burstDispatcher.OnFrameworkUpdate();
+        Assert.Equal(200, burstCount);
+    }
+
+    [Fact]
+    public void PackageInvocationRegistryGenericInvokeAllocatesZeroBytes()
+    {
+        var registry = new PackageInvocationRegistry();
+        var session = PackageSessionKey.Create("zero-alloc-test");
+        registry.RegisterSession(session, static () => { });
+        Func<int, int> handler = static x => x + 1;
+        var callbackId = registry.Register(session, PackageCallbackKind.Resolve, handler);
+
+        for (var i = 0; i < 32; i++)
+        {
+            var warmup = registry.Invoke(callbackId, session, PackageCallbackKind.Resolve, in i, static (cb, v) => ((Func<int, int>)cb)(v));
+            Assert.True(warmup.Succeeded);
+            Assert.Equal(i + 1, warmup.Value);
+        }
+
+        var minAllocated = long.MaxValue;
+        for (var round = 0; round < 8; round++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 200; i++)
+            {
+                var res = registry.Invoke(callbackId, session, PackageCallbackKind.Resolve, in i, static (cb, v) => ((Func<int, int>)cb)(v));
+                if (!res.Succeeded)
+                    throw new InvalidOperationException("Unexpected failure.");
+            }
+            minAllocated = Math.Min(minAllocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        Assert.Equal(0, minAllocated);
+        registry.Close(session);
+        Assert.Equal(0, registry.SessionCount);
+    }
+
+    [Fact]
+    public void JobPackRegistryUnregisterAndReplacementCleanBothIndices()
+    {
+        // 使用隔离的自定义枚举值，避免与并行测试中注册的真实职业相互干扰。
+        const JobId testJob = (JobId)240;
+        const JobGaugeKind firstKind = (JobGaugeKind)240;
+        const JobGaugeKind secondKind = (JobGaugeKind)241;
+
+        var first = new SyntheticPack("test-pack-a", testJob, firstKind);
+        var replacement = new SyntheticPack("test-pack-b", testJob, secondKind);
+
+        try
+        {
+            JobPackRegistry.Register(first);
+            Assert.True(JobPackRegistry.Has(testJob));
+            Assert.Same(first, JobPackRegistry.For(testJob));
+            Assert.Same(first, JobPackRegistry.ForGauge(firstKind));
+
+            // 同 Job 替换为新 GaugeKind 时，旧 GaugeKind 映射必须清理，不留悬空条目。
+            JobPackRegistry.Register(replacement);
+            Assert.Same(replacement, JobPackRegistry.For(testJob));
+            Assert.Null(JobPackRegistry.ForGauge(firstKind));
+            Assert.Same(replacement, JobPackRegistry.ForGauge(secondKind));
+
+            // 按包 Id 注销应同步清理双向索引。
+            Assert.True(JobPackRegistry.Unregister("test-pack-b"));
+            Assert.False(JobPackRegistry.Has(testJob));
+            Assert.Null(JobPackRegistry.For(testJob));
+            Assert.Null(JobPackRegistry.ForGauge(secondKind));
+            Assert.False(JobPackRegistry.Unregister("test-pack-b"));
+        }
+        finally
+        {
+            JobPackRegistry.Unregister(testJob);
+        }
+    }
+
+    [Fact]
+    public void LocalizationServiceFallsBackGracefullyOnMalformedFormat()
+    {
+        var pluginInterface = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) =>
+            method.Name == "get_UiLanguage" ? "en" : DispatchProxyStub.Default(method.ReturnType));
+        var host = DispatchProxyStub.Create<IDalamudHost>((method, _) =>
+            method.Name == "get_PluginInterface" ? pluginInterface : DispatchProxyStub.Default(method.ReturnType));
+        var dispatcher = new FrameworkDispatcher();
+        dispatcher.MarkFrameworkThread();
+
+        using var loc = new LocalizationService(host, dispatcher, new FakeClock());
+        // 未命中的 key 本身带有非法格式花括号作为模板：不应抛 FormatException，应退回原文。
+        var brokenTemplate = "broken {0 template {not-a-number}";
+        var translated = loc.Translate(brokenTemplate, 42);
+        Assert.Equal(brokenTemplate, translated);
+    }
+
+    private static EntitySnapshot Entity(ulong objectId, uint dataId) =>
+        new(objectId, dataId, CombatEntityCategory.Hostile, System.Numerics.Vector3.Zero, 1f, 0f,
+            false, false, null, null, true, true, false, true, 100, 100, 0, 0, null);
+
+    private sealed class FakeClock : IClock
+    {
+        public long ElapsedMs => 10_000;
+        public long ElapsedMicroseconds => 10_000_000;
+    }
+
+    private sealed class SyntheticPack(string id, JobId job, JobGaugeKind gaugeKind) : IJobPack
+    {
+        public string Id { get; } = id;
+        public JobId Job { get; } = job;
+        public JobGaugeKind GaugeKind { get; } = gaugeKind;
+        public string FactsHash => string.Empty;
+        public IJobWorld World { get; } = new TestJobWorld();
+        public IJobClient Client { get; } = new TestJobClient();
+    }
+
+    private sealed class EntitySource : ICombatFrameSnapshotSource
+    {
+        public readonly List<EntitySnapshot> Entities = [];
+        public long NowMs = 100;
+
+        public long MonotonicTimeMs => NowMs;
+        public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
+        public PlayerSnapshot? ReadPlayer() => new(1, JobId.Bard, 100, System.Numerics.Vector3.Zero, 0, 100, 100, 100, 100);
+
+        public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count)
+        {
+            count = Entities.Count;
+            for (var i = 0; i < Math.Min(count, destination.Length); i++)
+                destination[i] = Entities[i];
+            return true;
+        }
+
+        public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count) { count = 0; return true; }
+        public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return true; }
+        public int CopyEvents(long windowStartMs, long windowEndMs, Span<CombatEvent> destination, out EventLoss loss) { loss = new(EventLossKind.Complete, null); return 0; }
+    }
+}

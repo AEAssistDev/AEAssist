@@ -9,6 +9,7 @@ using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack.Bard;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -172,12 +173,13 @@ public sealed class BardTimelineWiringTests
     {
         // 应对轴随快照送达：排班与两个容差来自文件，不是出厂值。
         var bare = new TimelineSchedule(120_000, [], [], [], []);
-        var response = Response(BardResponseHash.Of(bare), cutLeadMs: 5_000);
+        var hash = BardResponseHash.Of(bare);
+        var payload = ResponsePayload(hash, cutLeadMs: 5_000);
         var schedule = bare
             .WithBurstWindows([new TimelineBurstWindow(5_000, 25_000, TimelineBurstMode.Allowed)])
-            .WithResponse(response);
-        // 贴窗/换副本不许把应对轴本体丢掉，否则包这边就只剩窗口、拿不到排班。
-        Assert.Same(response, schedule.WithBurstWindows([]).Response);
+            .WithResponsePayload(payload);
+        // 贴窗/换副本不许把应对轴载荷丢掉，否则包这边就只剩窗口、拿不到排班。
+        Assert.Same(payload, schedule.WithBurstWindows([]).ResponsePayload);
 
         var host = new FakeHost(schedule);
         var entry = new BardAiRotationEntry();
@@ -187,7 +189,7 @@ public sealed class BardTimelineWiringTests
         var policy = Assert.IsType<BardPolicy>(createPolicy.Invoke(entry, [new BardControl(), host]));
 
         Assert.Equal(5_000, policy.Schedule.SongAxis[0].CutLeadMs);
-        Assert.Equal(response.Parameters.SongCutWeaveLeadMs, policy.Parameters.SongCutWeaveLeadMs);
+        Assert.Equal(900, policy.Parameters.SongCutWeaveLeadMs);
         Assert.Contains(host.Log.Messages, message => message.Contains("response axis", StringComparison.Ordinal)
             && message.Contains("applied", StringComparison.Ordinal));
     }
@@ -197,10 +199,10 @@ public sealed class BardTimelineWiringTests
     {
         // 哈希对不上（换了副本轴、版本不同、共享目录混放）：保持出厂，并且只警告一次。
         var bare = new TimelineSchedule(120_000, [], [], [], []);
-        var stale = Response("0000000000000000", cutLeadMs: 5_000);
+        var stale = ResponsePayload("0000000000000000", cutLeadMs: 5_000);
         var schedule = bare
             .WithBurstWindows([new TimelineBurstWindow(5_000, 25_000, TimelineBurstMode.Allowed)])
-            .WithResponse(stale);
+            .WithResponsePayload(stale);
         var host = new FakeHost(schedule);
 
         var entry = new BardAiRotationEntry();
@@ -228,28 +230,34 @@ public sealed class BardTimelineWiringTests
         Assert.Null(provider.Current);
     }
 
-    private static BardResponse Response(string hash, int cutLeadMs) => new(
-        1,
-        "synthetic",
+    private static TimelineResponsePayload ResponsePayload(string hash, int cutLeadMs) => new(
+        $$"""
+        {
+          "schemaVersion": 1,
+          "fightId": "synthetic",
+          "scheduleHash": "{{hash}}",
+          "lengthMs": 120000,
+          "burstWindows": [ { "startMs": 5000, "endMs": 25000 } ],
+          "songAxis": [
+            { "song": "wanderers-minuet", "cutLeadMs": {{cutLeadMs}} },
+            { "song": "mages-ballad", "cutLeadMs": 2000 },
+            { "song": "armys-paeon", "cutLeadMs": 11000 }
+          ],
+          "burstHead": [
+            { "action": "raging-strikes", "gcdOffset": 0 },
+            { "action": "battle-voice", "gcdOffset": 1 },
+            { "action": "radiant-finale", "gcdOffset": 1 },
+            { "action": "barrage", "gcdOffset": 2 }
+          ],
+          "apexHold": { "ragingRemainingAtLeastMs": 8000, "ragingCooldownBelowMs": 12000 },
+          "burstHeadHold": [ 3560 ],
+          "dotPhaseBlacklist": [],
+          "parameters": { "songCutWeaveLeadMs": 900, "burstStepSkipGraceMs": 4000 },
+          "solver": { "name": "test", "generatedOn": "2026-11-20", "budget": 0, "fitSet": "reference", "selectSet": "reference", "verifySet": "reference" }
+        }
+        """,
         hash,
-        120_000,
-        [new BardResponseWindow(5_000, 25_000)],
-        [
-            new BardResponseSongStep("wanderers-minuet", cutLeadMs),
-            new BardResponseSongStep("mages-ballad", 2_000),
-            new BardResponseSongStep("armys-paeon", 11_000)
-        ],
-        [
-            new BardResponseBurstHeadStep("raging-strikes", 0, null),
-            new BardResponseBurstHeadStep("battle-voice", 1, null),
-            new BardResponseBurstHeadStep("radiant-finale", 1, null),
-            new BardResponseBurstHeadStep("barrage", 2, null)
-        ],
-        new BardResponseApexHold(8_000, 12_000),
-        [3_560],
-        [],
-        new BardResponseParameters(900, 4_000),
-        new BardResponseSolver("test", "2026-11-20", 0, "reference", "reference", "reference"));
+        "<synthetic>");
 
     private sealed class FakeHost : ICombatRoutineHostAbilities
     {

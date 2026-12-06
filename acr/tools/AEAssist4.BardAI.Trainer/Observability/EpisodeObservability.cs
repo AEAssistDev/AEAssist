@@ -177,7 +177,7 @@ internal sealed class EpisodeObservability
         ObserveLock(atMs, world, submittedActionId);
 
         // 记下这一帧结束时的量谱，供下一发（下一帧提交）读"施放前"的层数。
-        _prevRepertoire = world.Repertoire;
+        _prevRepertoire = world.ReadRepertoire();
         _prevCodas = hasState ? ReadCodas(in state) : 0;
         _prevEncoreTier = _encoreTierThisFrame;
     }

@@ -52,7 +52,7 @@ public sealed class BardDotRefreshGateTests
 
     private static BardActionSpec Spec(BardAction action)
     {
-        var spec = BardActionTable.Find((int)BardActions.Of(action).CanonicalId);
+        var spec = BardKernelActionTable.Find((int)BardActions.Of(action).CanonicalId);
         Assert.NotNull(spec);
         return spec!;
     }

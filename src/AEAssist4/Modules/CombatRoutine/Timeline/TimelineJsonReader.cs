@@ -14,7 +14,7 @@ internal static class TimelineJsonReader
     /// 支持的 schema 版本。v2 起顶层是统一文档：`root`（触发器树）与 `schedule`（环境数据）
     /// 至少一个；旧 schema 3 与 schema 1 直接拒——不做兼容层，两套模型并存才是最大的理解成本。
     /// </summary>
-    public const int SupportedSchemaVersion = 3;
+    public const int SupportedSchemaVersion = TimelineDocumentValidator.SupportedSchemaVersion;
 
     public static TimelinePublication Parse(string json, PackageSessionKey sessionKey)
     {
@@ -50,7 +50,7 @@ internal static class TimelineJsonReader
         // acrId 必填：它是"这份时间轴属于谁"的唯一依据，缺了就没法在候选里定位，宁可当场拒绝。
         if (root.GetStringOrDefault("acrId", string.Empty) is not { Length: > 0 } acrId || string.IsNullOrWhiteSpace(acrId))
             throw new FormatException("Top-level acrId is required.");
-        EnsureOnlyProperties(root, "schemaVersion", "acrId", "id", "title", "root", "schedule", "variables", "evidence", "unresolved");
+        EnsureOnlyProperties(root, TimelineDocumentValidator.HostTopLevelProperties);
 
         TimelineNode node;
         if (root.TryGetProperty("root", out var rootNode))
@@ -148,8 +148,9 @@ internal static class TimelineJsonReader
             case "any": return new TimelineAnyCondition(ParseConditionList(element.GetProperty("operands")));
             case "compare": return new TimelineCompareCondition(Enum.Parse<TimelineFactKind>(element.GetProperty("fact").GetString()!), Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
             case "encounter": return new TimelineEncounterCondition(Enum.Parse<TimelineEncounterFact>(element.GetProperty("fact").GetString()!), Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
-            case "bardGauge": return new TimelineBardGaugeCondition(Enum.Parse<TimelineBardGaugeFact>(element.GetProperty("fact").GetString()!), Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
             // 职业无关的量谱条件：`fact` 直接就是包要的字段名，不在宿主侧枚举化——加一个职业不需要改宿主。
+            // 历史 `bardGauge` 写法在解析期统一映射为通用 `TimelineJobGaugeCondition`，求值全部交由职业包。
+            case "bardGauge":
             case "jobGauge": return new TimelineJobGaugeCondition(element.GetProperty("fact").GetString()!, Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
             case "action": return new TimelineActionCondition(new ActionCatalogKey(element.GetProperty("actionKey").GetString()!), Enum.Parse<TimelineActionFact>(element.GetProperty("fact").GetString()!), Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
             case "sourceStatus": return new TimelineSourceStatusCondition(element.GetProperty("statusId").GetUInt32(), element.GetProperty("targetObjectId").GetUInt64(), element.TryGetProperty("sourceObjectId", out var source) ? source.GetUInt64() : null, element.TryGetProperty("minimumRemainingMs", out var minimum) ? minimum.GetInt64() : null);
@@ -183,7 +184,7 @@ internal static class TimelineJsonReader
         };
     }
 
-    private static void EnsureOnlyProperties(JsonElement element, params string[] allowed)
+    private static void EnsureOnlyProperties(JsonElement element, IReadOnlyList<string> allowed)
     {
         foreach (var property in element.EnumerateObject())
         {

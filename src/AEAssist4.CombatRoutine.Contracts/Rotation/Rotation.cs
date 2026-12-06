@@ -185,7 +185,7 @@ public sealed class Rotation
         }
     }
 
-    public void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _mitigation = null; _dispose = null; _customUiTabs = null; }
+    public void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _mitigation = null; _tankBusterMitigation = null; _dispose = null; _customUiTabs = null; }
     private static bool InvalidKeys(IEnumerable<string> keys) { var values = keys.ToArray(); return values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length; }
     /// <summary>从 handler 方法名派生诊断名；编译器生成名回退为 fallback（如 "Gcd#3"）。</summary>
     private static string DeriveDiagnosticName(string? methodName, string fallback) =>
@@ -213,9 +213,9 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
     /// <summary>每帧回调；未声明时为 null。</summary>
     public LifecycleUpdateCallback? Update { get; private set; } = onUpdate;
     public ExecutionEventCallback? Events { get; private set; } = events;
-    public AoeTargetingCallback? AoeTargeting { get; set; }
-    public MitigationCallback? Mitigation { get; set; }
-    public MitigationCallback? TankBusterMitigation { get; set; }
+    public AoeTargetingCallback? AoeTargeting { get; internal set; }
+    public MitigationCallback? Mitigation { get; internal set; }
+    public MitigationCallback? TankBusterMitigation { get; internal set; }
     /// <summary>是否同时处理指向其他小队成员的死刑。</summary>
     public bool IncludePartyTankBusterTargets { get; init; }
     public Action? Dispose { get; private set; } = dispose;

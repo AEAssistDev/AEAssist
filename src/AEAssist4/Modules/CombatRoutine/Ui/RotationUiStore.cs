@@ -52,6 +52,7 @@ public sealed partial class RotationUiService
         private bool _controlDirty;
         private bool _settingsDirty;
         private bool _preferencesDirty;
+        private bool _hotkeysDirty;
         private bool _overlayDirty;
         private bool _controlRecovered;
         private bool _settingsRecovered;
@@ -101,6 +102,7 @@ public sealed partial class RotationUiService
             _hotkeys[key] = new(enabled, chord);
             // 生效键位参与候选排序（组合键具体度），所以热键变更也要重排。
             _hotkeyOrderDirty = true;
+            _hotkeysDirty = true;
             MarkDeclarationsChanged();
             _hotkeyStore.QueueSave(new(Owner.Rotation, new(_hotkeys, StringComparer.Ordinal)), ++_hotkeyRevision);
             return true;
@@ -166,7 +168,7 @@ private void ApplyRecoveredValues()
                 MarkDeclarationsChanged();
                 _preferencesRecovered = true;
             }
-            if (!_hotkeysRecovered && _hotkeyLoad.IsCompletedSuccessfully)
+            if (!_hotkeysRecovered && _hotkeyLoad.IsCompletedSuccessfully && !_hotkeysDirty)
             {
                 var loaded = _hotkeyLoad.Result;
                 _hotkeyRevision = loaded.Revision;

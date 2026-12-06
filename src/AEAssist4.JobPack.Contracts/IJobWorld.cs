@@ -47,4 +47,10 @@ public interface IJobWorld
 
     /// <summary>按 catalog key 取动作 id；该 key 不在这个包的动作表里时返回 false。</summary>
     bool TryGetActionId(string catalogKey, out uint? actionId);
+
+    /// <summary>职业包可选的模拟扩展钩子；无自定义模拟逻辑时为 null。</summary>
+    IJobSimulationHooks? SimulationHooks => null;
+
+    /// <summary>职业包自管量谱字段元数据；默认空表。</summary>
+    IReadOnlyList<CustomGaugeFieldMetadata> CustomGaugeFields => [];
 }

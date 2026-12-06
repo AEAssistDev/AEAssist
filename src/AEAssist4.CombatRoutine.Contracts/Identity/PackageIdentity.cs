@@ -62,11 +62,24 @@ public readonly record struct RequestId(
     // 请求序号。
     long Value);
 
-/// <summary>包入口构造前可读取的程序集级声明：只声明 package id，没有 ABI 版本号。</summary>
+/// <summary>ACR 契约 ABI 版本常量：用于宿主加载包时的显式版本握手。</summary>
+public static class CombatRoutineContractVersion
+{
+    /// <summary>当前契约 ABI 版本。</summary>
+    public const int Current = 1;
+
+    /// <summary>宿主支持的最低契约 ABI 版本。</summary>
+    public const int MinSupported = 1;
+}
+
+/// <summary>包入口构造前可读取的程序集级声明：声明 package id 与契约 ABI 版本。</summary>
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = false)]
 public sealed class CombatRoutinePackageAttribute(string packageId) : Attribute
 {
     public string PackageId { get; } = packageId;
+
+    /// <summary>包编译所针对的契约 ABI 版本；未显式指定时默认等于 <see cref="CombatRoutineContractVersion.Current"/>。</summary>
+    public int ContractVersion { get; init; } = CombatRoutineContractVersion.Current;
 }
 
 /// <summary>不包含实现类型的循环目录项。</summary>

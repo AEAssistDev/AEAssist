@@ -79,17 +79,25 @@ public sealed class EncounterTimelineLoader
             return [];
 
         var candidates = new List<TimelineCandidate>();
-        foreach (var file in Directory.EnumerateFiles(directory, "*.json"))
+        try
         {
-            if (!TryReadIdentity(file, out var acrId, out var diagnostic))
+            foreach (var file in Directory.EnumerateFiles(directory, "*.json"))
             {
-                WarnIdentityOnce(file, diagnostic);
-                continue;
+                if (!TryReadIdentity(file, out var acrId, out var diagnostic))
+                {
+                    WarnIdentityOnce(file, diagnostic);
+                    continue;
+                }
+                // 身份读得出来但不是当前 ACR 的，是本来的用法，不是问题，静默跳过。
+                if (!string.Equals(acrId, rotationId, StringComparison.Ordinal))
+                    continue;
+                candidates.Add(new(file, acrId, Path.GetFileNameWithoutExtension(file)));
             }
-            // 身份读得出来但不是当前 ACR 的，是本来的用法，不是问题，静默跳过。
-            if (!string.Equals(acrId, rotationId, StringComparison.Ordinal))
-                continue;
-            candidates.Add(new(file, acrId, Path.GetFileNameWithoutExtension(file)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            WarnIdentityOnce(directory, $"directory scan failed: {ex.Message}");
+            return [];
         }
         // 按名字排一遍，让"没选过就取第一份"是确定的——文件系统的枚举顺序不保证稳定。
         candidates.Sort(static (left, right) => string.CompareOrdinal(left.Name, right.Name));
@@ -138,6 +146,10 @@ public sealed class EncounterTimelineLoader
                 catch (FormatException ex)
                 {
                     return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Response error: {ex.Message}");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Response file read failed: {ex.Message}");
                 }
             }
         }

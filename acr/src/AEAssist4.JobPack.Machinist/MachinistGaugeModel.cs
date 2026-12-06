@@ -9,7 +9,7 @@ internal sealed class MachinistGaugeModel : JobGaugeModel
     /// <summary>量谱载荷结构版本；契约固定为 1，本包自带这份常量，不依赖模拟世界。</summary>
     private const int PayloadSchemaVersion = 1;
 
-    private MachinistGauge? _gauge;
+    private MachinistGauge? _gauge = new MachinistGauge();
     private int _overheatStacks;
     private int _pendingChargeAdvances;
 
@@ -79,6 +79,19 @@ internal sealed class MachinistGaugeModel : JobGaugeModel
         if (heat == 0)
             _overheatStacks = 0;
         _gauge = g with { OverheatRemainingMs = heat, IsOverheated = heat > 0, RobotRemainingMs = robot, IsRobotActive = robot > 0 };
+    }
+
+    public override long NextTimerBoundaryAtMs(long nowMs)
+    {
+        if (_gauge is not { } g)
+            return long.MaxValue;
+
+        var next = long.MaxValue;
+        if (g.OverheatRemainingMs > 0)
+            next = Math.Min(next, nowMs + g.OverheatRemainingMs);
+        if (g.RobotRemainingMs > 0)
+            next = Math.Min(next, nowMs + g.RobotRemainingMs);
+        return next;
     }
 
     public override bool TryTakeRecastAdvance(out ushort recastGroup, out long advanceMs)

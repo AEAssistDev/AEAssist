@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
 
 using AEAssist.ACR.BardAI.Valuation;
 

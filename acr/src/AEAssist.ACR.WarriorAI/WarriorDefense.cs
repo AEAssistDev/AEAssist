@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.WarriorAI.WarriorPolicy;
 using static AEAssist4.JobPack.Warrior.WarriorActions;
@@ -115,19 +116,12 @@ internal static class WarriorDefense
     private static bool CanUseNascentFlash(ICombatFrame frame, byte level) => level >= NascentFlashLevel
         && FrameQuery.ActionReadyForExplicitTarget(frame, NascentFlash.Key);
 
-    private static bool CanProtectAlly(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact)
-    {
-        if (member is not { ObjectId: > 0, IsDead: false, IsTargetable: true } || member.ObjectId == frame.Player.ObjectId
-            || FrameQuery.HitboxDistanceYalms(frame.Player, member) is not <= NascentFlashRange)
-            return false;
-        foreach (var blocked in frame.BlockedTargets.Span)
-            if (blocked.ObjectId == member.ObjectId)
-                return false;
-        return !CoversImpact(FrameQuery.Status(frame, member.ObjectId, NascentGlintStatus), untilImpact)
-            && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, BloodwhettingStatus), untilImpact)
-            && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, RawIntuitionStatus), untilImpact)
-            && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, HolmgangStatus), untilImpact);
-    }
+    private static bool CanProtectAlly(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact) =>
+        PartyQuery.IsAllyReachable(frame, member, NascentFlashRange)
+        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, NascentGlintStatus), untilImpact)
+        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, BloodwhettingStatus), untilImpact)
+        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, RawIntuitionStatus), untilImpact)
+        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, HolmgangStatus), untilImpact);
 
     private static bool HasEnemyInReach(ICombatFrame frame)
     {

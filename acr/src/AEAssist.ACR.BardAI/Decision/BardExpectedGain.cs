@@ -1,7 +1,6 @@
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
-using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
@@ -48,7 +47,7 @@ public static class BardExpectedGain
         if (BardMechanics.IndexOfSelfStatus(in state, (int)BardStatusIds.HawksEye) < 0)
             return 0f;
 
-        var spec = BardActionTable.Find(actionId);
+        var spec = BardKernelActionTable.Find(actionId);
         if (spec is null)
             return 0f;
 

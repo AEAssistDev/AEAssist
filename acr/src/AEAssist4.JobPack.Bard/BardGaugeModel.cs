@@ -439,6 +439,9 @@ internal sealed class BardGaugeModel : JobGaugeModel
             case SimulatedGaugeFieldId.EthosRemainingMs:
                 value = (int)Math.Clamp(_ethosRemainingMs, 0, int.MaxValue);
                 return true;
+            case SimulatedGaugeFieldId.SongProcCount:
+                value = _scriptTicksInSong;
+                return true;
             default:
                 value = 0;
                 return false;

@@ -11,6 +11,7 @@ using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.BardAI.Trainer.Search;
 using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer.Solver;

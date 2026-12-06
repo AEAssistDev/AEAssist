@@ -1,7 +1,6 @@
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
-using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Planning;
@@ -184,10 +183,10 @@ public sealed class BardKernelTests
         var kernel = MakeKernel();
         var state = kernel.CreateStart();
 
-        var groupKey = BardActionTable.GroupKeyOf(BardActionTable.Find(Bloodletter)!);
-        Assert.Equal(BardActionTable.BloodletterRecastGroup, groupKey);
-        Assert.Equal(groupKey, BardActionTable.GroupKeyOf(BardActionTable.Find(RainOfDeath)!));
-        Assert.Equal(groupKey, BardActionTable.GroupKeyOf(BardActionTable.Find(HeartbreakShot)!));
+        var groupKey = BardKernelActionTable.GroupKeyOf(BardKernelActionTable.Find(Bloodletter)!);
+        Assert.Equal(BardKernelActionTable.BloodletterRecastGroup, groupKey);
+        Assert.Equal(groupKey, BardKernelActionTable.GroupKeyOf(BardKernelActionTable.Find(RainOfDeath)!));
+        Assert.Equal(groupKey, BardKernelActionTable.GroupKeyOf(BardKernelActionTable.Find(HeartbreakShot)!));
 
         var index = state.IndexOfRecastGroup(groupKey);
         Assert.True(index >= 0);
@@ -229,7 +228,7 @@ public sealed class BardKernelTests
 
     private static byte SharedChargesOf(in PlannerState state, int actionId)
     {
-        var key = BardActionTable.GroupKeyOf(BardActionTable.Find(actionId)!);
+        var key = BardKernelActionTable.GroupKeyOf(BardKernelActionTable.Find(actionId)!);
         var index = state.IndexOfRecastGroup(key);
         return index < 0 ? (byte)0 : state.RecastGroups[index].Charges;
     }

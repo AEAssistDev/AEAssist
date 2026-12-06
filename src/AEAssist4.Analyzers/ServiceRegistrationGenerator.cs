@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
@@ -24,12 +23,15 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var services = context.SyntaxProvider.ForAttributeWithMetadataName(
-            ServiceAttr,
-            predicate: static (n, _) => n is ClassDeclarationSyntax,
-            transform: static (ctx, _) => ExtractService(ctx));
+        var services = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                ServiceAttr,
+                predicate: static (n, _) => n is ClassDeclarationSyntax,
+                transform: static (ctx, _) => ExtractService(ctx))
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<ServiceInfo>(items));
 
-        context.RegisterSourceOutput(services.Collect(), static (sp, items) => Emit(sp, items));
+        context.RegisterSourceOutput(services, static (sp, items) => Emit(sp, items));
     }
 
     private static ServiceInfo ExtractService(GeneratorAttributeSyntaxContext ctx)
@@ -46,19 +48,25 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
         return new ServiceInfo(TypeName.From(impl), serviceType, isFrameworkUpdate);
     }
 
-    private static void Emit(SourceProductionContext sp, ImmutableArray<ServiceInfo> services)
+    private static void Emit(SourceProductionContext sp, EquatableArray<ServiceInfo> services)
     {
-        if (services.IsDefaultOrEmpty)
+        if (services.IsEmpty)
             return;
 
-        var distinctServices = services.Distinct().ToImmutableArray();
-        var allTypes = distinctServices.Select(s => s.Impl).Concat(distinctServices.Where(s => s.Service != null).Select(s => s.Service!.Value));
-        var collisions = allTypes.GroupBy(t => t.Name).Where(g => g.Select(t => t.Fqn).Distinct().Count() > 1).Select(g => g.Key).ToImmutableHashSet();
+        var distinctServices = services.AsImmutableArray().Distinct().ToImmutableArray();
+        var allTypes = distinctServices
+            .Select(s => s.Impl)
+            .Concat(distinctServices.Where(s => s.Service != null).Select(s => s.Service!.Value));
+        var collisions = allTypes
+            .GroupBy(t => t.Name)
+            .Where(g => g.Select(t => t.Fqn).Distinct().Count() > 1)
+            .Select(g => g.Key)
+            .ToImmutableHashSet();
         var namespaces = allTypes
             .Where(t => !collisions.Contains(t.Name) && t.Namespace.Length > 0)
             .Select(t => t.Namespace)
             .Distinct()
-            .OrderBy(ns => ns)
+            .OrderBy(ns => ns, StringComparer.Ordinal)
             .ToImmutableArray();
 
         var sb = new StringBuilder();
@@ -76,7 +84,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
         sb.AppendLine("    {");
 
         // 按 FQN 排序保证确定性：产出对"源文件在编译里的先后顺序"不敏感，因而可以做逐字节比较。
-        // 口径与 ModuleStartupGenerator.cs:78 一致。
+        // 口径与 ModuleStartupGenerator 一致。
         foreach (var s in distinctServices.OrderBy(x => x.Impl.Fqn, StringComparer.Ordinal))
         {
             var impl = FormatType(s.Impl, collisions);
@@ -126,70 +134,5 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
         sb.AppendLine($"        services.TryAddEnumerable(global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Singleton<global::AEAssist4.Framework.Lifecycle.IFrameworkUpdate, {impl}>(static sp => sp.GetRequiredService<{impl}>()));");
 
     // [Service] 扫描结果（实现类型 + 可选接口类型 + 是否每帧服务），供生成 AddGeneratedServices。
-    private readonly struct ServiceInfo
-    {
-        public ServiceInfo(TypeName impl, TypeName? service, bool isFrameworkUpdate)
-        {
-            Impl = impl;
-            Service = service;
-            IsFrameworkUpdate = isFrameworkUpdate;
-        }
-
-        public TypeName Impl { get; }
-        public TypeName? Service { get; }
-        public bool IsFrameworkUpdate { get; }
-    }
-
-    // 类型符号的轻量标识（FQN/命名空间/简单名），用于生成注册代码。
-    private readonly struct TypeName
-    {
-        public TypeName(string fqn, string ns, string name)
-        {
-            Fqn = fqn;
-            Namespace = ns;
-            Name = name;
-        }
-
-        public string Fqn { get; }
-        public string Namespace { get; }
-        public string Name { get; }
-
-        public static TypeName From(INamedTypeSymbol symbol) => new(
-            symbol.ToDisplayString(FqnFormat),
-            ContainingNamespaceOf(symbol),
-            DisplayNameOf(symbol));
-
-        // 嵌套类型（`Outer.Inner`）的命名空间走"取最外层那个类型"的写法。
-        // `symbol.ContainingNamespace` 对嵌套类型本来返回的就是最外层类型的命名空间
-        //（`Sample.Deep.Outer+Middle+Inner` → `Sample.Deep`），所以这一层是**防御性**的：
-        // 它保证"显示名带上包含类型"与"命名空间取自哪一层"这两件事不会各自变得不一致。
-        // 真正的落点在下面的 DisplayNameOf，不在命名空间。
-        private static string ContainingNamespaceOf(INamedTypeSymbol symbol)
-        {
-            var outermost = symbol;
-            while (outermost.ContainingType is { } outer)
-                outermost = outer;
-
-            return outermost.ContainingNamespace.IsGlobalNamespace
-                ? string.Empty
-                : outermost.ContainingNamespace.ToDisplayString();
-        }
-
-        // 不带 `global::` 的可用名：非嵌套就是简单名（生成的 `using` 靠它），
-        // 嵌套类型则必须是 `Outer.Inner` —— 若恒用 symbol.Name，嵌套的 [Service]/[Module]
-        // 会生成裸 `Inner`，在命名空间层根本不存在 → CS0246，而作者那边没有任何提示说
-        // "你的服务类嵌套了"。
-        private static string DisplayNameOf(INamedTypeSymbol symbol)
-        {
-            if (symbol.ContainingType is null)
-                return symbol.Name;
-
-            var parts = new List<string>();
-            for (var current = symbol; current is not null; current = current.ContainingType)
-                parts.Add(current.Name);
-
-            parts.Reverse();
-            return string.Join(".", parts);
-        }
-    }
+    private readonly record struct ServiceInfo(TypeName Impl, TypeName? Service, bool IsFrameworkUpdate);
 }

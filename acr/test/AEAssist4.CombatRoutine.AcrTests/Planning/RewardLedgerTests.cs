@@ -26,7 +26,7 @@ public sealed class RewardLedgerTests
             horizonMs,
             PlanDeadline.Unbounded,
             maxDepth: 8,
-            valueOf: (s, h) => kernel.HorizonScore(s, h),
+            valueOf: kernel.HorizonScore,
             candidateBuffer: candidates,
             nodeBudget: 200);
         Assert.True(result.HasPlan,

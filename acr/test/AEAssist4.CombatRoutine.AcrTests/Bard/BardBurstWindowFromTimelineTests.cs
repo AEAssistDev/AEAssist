@@ -156,7 +156,7 @@ public sealed class BardBurstWindowFromTimelineTests
     private static HashSet<uint> CollectSwitchIds()
     {
         var ids = new HashSet<uint>();
-        foreach (var spec in BardActionTable.Actions)
+        foreach (var spec in BardKernelActionTable.Actions)
         {
             if (BardBurstSwitches.IsSwitch(in spec))
                 ids.Add((uint)spec.ActionId);

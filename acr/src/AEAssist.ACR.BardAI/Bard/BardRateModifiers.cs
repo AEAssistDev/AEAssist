@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist.ACR.BardAI.Bard;
 
@@ -7,13 +8,13 @@ namespace AEAssist.ACR.BardAI.Bard;
 public static class BardRateModifiers
 {
     /// <summary>战斗之声：直击发动率 +20%（20 秒，团辅）。</summary>
-    public const uint BattleVoice = 141u;
+    public const uint BattleVoice = BardJobStatusIds.BattleVoice;
 
     /// <summary>放浪神的小步舞曲：暴击发动率 +2%（45 秒，团辅）。</summary>
-    public const uint WanderersMinuet = 2_216u;
+    public const uint WanderersMinuet = BardJobStatusIds.WanderersMinuet;
 
     /// <summary>军神的赞美歌：直击发动率 +3%（45 秒，团辅）。</summary>
-    public const uint ArmysPaeon = 2_218u;
+    public const uint ArmysPaeon = BardJobStatusIds.ArmysPaeon;
 
     /// <summary>裸装 100 级的暴击发动率。</summary>
     public const float BaseCriticalRate = 0.05f;

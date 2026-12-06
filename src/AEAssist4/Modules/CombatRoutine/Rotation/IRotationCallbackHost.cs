@@ -49,6 +49,10 @@ public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
     PackageSessionKey SessionKey => default;
     ActionCatalog ActionCatalog => ActionCatalog.Empty;
     IReadOnlyList<ICustomUiTab> CustomUiTabs => [];
+    /// <summary>本 rotation 声明的自定义 UI 页签名称键（按声明顺序；只存纯字符串，不持有包对象引用）。</summary>
+    IReadOnlyList<string> CustomUiTabKeys => [];
+    /// <summary>在租约与异常限流保护下绘制指定的自定义 UI 页签。</summary>
+    void DrawCustomUiTab(string tabNameKey, ICustomUiTabContext context) { }
     /// <summary>本 rotation 声明的命名事实；时间轴条件按名字读它们。</summary>
     IReadOnlyList<RotationFactDeclaration> FactDeclarations => [];
     /// <summary>本 rotation 当前的命名事实值；时间轴 Tick 时读它。</summary>

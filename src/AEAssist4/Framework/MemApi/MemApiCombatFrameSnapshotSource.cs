@@ -42,6 +42,10 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private bool _wasLoggedIn;
     private uint _territoryId;
     private ulong _runtimeSessionId;
+    // 单帧内由 TryCopyEntities 顺手收集的 IBattleChara，供紧随其后的 TryCopyStatuses 复用，
+    // 避免同一帧二次全扫 objectTable。消费完或新帧开始即清空，不跨帧持留游戏对象引用。
+    private readonly List<IBattleChara> _frameBattleCharas = new(64);
+    private bool _battleCharasCaptured;
 
     // 帧时间轴的唯一来源。用插件级单调时钟而不是自开机的 Stopwatch：日志与诊断里的 SampledAtMs
     // 因此是"插件启动后多少毫秒"，不是让人没法读的九位数。
@@ -49,6 +53,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     public CombatFrameHeader ReadHeader(long sampledAtMs)
     {
+        _frameBattleCharas.Clear();
+        _battleCharasCaptured = false;
         if (clientState.IsLoggedIn != _wasLoggedIn)
         {
             _wasLoggedIn = clientState.IsLoggedIn;
@@ -95,17 +101,25 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count)
     {
         count = 0;
+        _frameBattleCharas.Clear();
         var localPlayerId = objectTable.LocalPlayer?.EntityId;
+        // 帧头一次性把本地玩家与小队成员 EntityId 抄到栈上，避免在实体循环里反复读 LocalPlayer 与 O(N*P) 扫 partyList。
+        Span<ulong> partyIds = stackalloc ulong[16];
+        var partyCount = CollectPartyIds(localPlayerId, partyIds);
+        var activePartyIds = partyIds[..partyCount];
         var targetMarkers = ReadTargetMarkers();
         foreach (var gameObject in objectTable)
         {
             if (gameObject == null)
                 continue;
+            if (gameObject is IBattleChara battleChara)
+                _frameBattleCharas.Add(battleChara);
             if (count < destination.Length)
-                destination[count] = ToSnapshot(gameObject, localPlayerId, targetMarkers);
+                destination[count] = ToSnapshot(gameObject, localPlayerId, targetMarkers, activePartyIds);
             count++;
         }
 
+        _battleCharasCaptured = true;
         return true;
     }
 
@@ -113,7 +127,10 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     {
         if (objectId is > 0 and <= uint.MaxValue && objectTable.SearchByEntityId((uint)objectId) is { } gameObject)
         {
-            entity = ToSnapshot(gameObject, objectTable.LocalPlayer?.EntityId, ReadTargetMarkers());
+            var localPlayerId = objectTable.LocalPlayer?.EntityId;
+            Span<ulong> partyIds = stackalloc ulong[16];
+            var partyCount = CollectPartyIds(localPlayerId, partyIds);
+            entity = ToSnapshot(gameObject, localPlayerId, ReadTargetMarkers(), partyIds[..partyCount]);
             return true;
         }
 
@@ -181,37 +198,57 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count)
     {
         count = 0;
+        if (_battleCharasCaptured)
+        {
+            try
+            {
+                for (var index = 0; index < _frameBattleCharas.Count; index++)
+                    CopyCharacterStatuses(_frameBattleCharas[index], destination, ref count);
+            }
+            finally
+            {
+                _frameBattleCharas.Clear();
+                _battleCharasCaptured = false;
+            }
+            return true;
+        }
+
         foreach (var gameObject in objectTable)
         {
-            if (gameObject is not IBattleChara character
-                || !NativeBattleStatuses.TryRead(character.Address, out var manager))
-                continue;
-
-            var actorId = character.EntityId;
-            foreach (ref readonly var status in manager.Status)
-            {
-                if (status.StatusId == 0) continue;
-                if (count < destination.Length)
-                {
-                    // 可驱散是游戏 Status 表的属性，同一 StatusId 的表值不会变，按 id 记一份：
-                    // 不记就等于每帧对每条状态查一次表（状态表容量是 512）。读不到表值时报 null。
-                    if (!_dispellableByStatus.TryGetValue(status.StatusId, out var canDispel))
-                    {
-                        canDispel = data.GetStatusCanDispel(status.StatusId);
-                        _dispellableByStatus[status.StatusId] = canDispel;
-                    }
-                    var sourceId = status.SourceObject.ObjectId;
-                    destination[count] = new StatusSnapshot(actorId, status.StatusId,
-                        sourceId == 0 ? null : sourceId, Math.Max(0, (long)(Math.Abs(status.RemainingTime) * 1000)),
-                        (byte)Math.Min(status.Param, byte.MaxValue))
-                    {
-                        CanDispel = canDispel
-                    };
-                }
-                count++;
-            }
+            if (gameObject is IBattleChara character)
+                CopyCharacterStatuses(character, destination, ref count);
         }
         return true;
+    }
+
+    private void CopyCharacterStatuses(IBattleChara character, Span<StatusSnapshot> destination, ref int count)
+    {
+        if (!NativeBattleStatuses.TryRead(character.Address, out var manager))
+            return;
+
+        var actorId = character.EntityId;
+        foreach (ref readonly var status in manager.Status)
+        {
+            if (status.StatusId == 0) continue;
+            if (count < destination.Length)
+            {
+                // 可驱散是游戏 Status 表的属性，同一 StatusId 的表值不会变，按 id 记一份：
+                // 不记就等于每帧对每条状态查一次表（状态表容量是 512）。读不到表值时报 null。
+                if (!_dispellableByStatus.TryGetValue(status.StatusId, out var canDispel))
+                {
+                    canDispel = data.GetStatusCanDispel(status.StatusId);
+                    _dispellableByStatus[status.StatusId] = canDispel;
+                }
+                var sourceId = status.SourceObject.ObjectId;
+                destination[count] = new StatusSnapshot(actorId, status.StatusId,
+                    sourceId == 0 ? null : sourceId, Math.Max(0, (long)(Math.Abs(status.RemainingTime) * 1000)),
+                    (byte)Math.Min(status.Param, byte.MaxValue))
+                {
+                    CanDispel = canDispel
+                };
+            }
+            count++;
+        }
     }
 
     // 本来源在事件批里的固定序号位。序号本身由游戏维护，这里只标记"这批事件来自玩家动作序号"。
@@ -276,7 +313,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     // 帧确实发布出去才清：CopyEvents 在本帧被判定跳帧之前就会跑，若那时就消费掉，
     // 一次来源抖动就永久丢掉一次动作确认。
-    public void OnPublished() => _pendingAction = null;
+    public void OnPublished()
+    {
+        _pendingAction = null;
+        _frameBattleCharas.Clear();
+        _battleCharasCaptured = false;
+    }
 
     // 按当前职业装一份量谱载荷；分发与映射在 JobGaugeMapping（纯函数，能拿假来源测）。
     // 没有量谱分区的职业与读取失败都返回 false——帧照发，只是量谱缺失。
@@ -342,11 +384,21 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count)
     {
         count = 0;
-        if (!clientState.IsLoggedIn || objectTable.LocalPlayer == null || entries.Length > destination.Length) return false;
+        var localPlayer = objectTable.LocalPlayer;
+        if (!clientState.IsLoggedIn || localPlayer == null || entries.Length > destination.Length) return false;
         // 只补查手选的存活战斗 NPC。实体分类仍保留游戏的敌对标记，供自动选敌与AoE统计使用。
-        var fallbackTarget = targetManager.Target is IBattleChara { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, CurrentHp: > 0 } currentTarget
-            && GetCategory(currentTarget, IsDummy(currentTarget) == true) == CombatEntityCategory.Friendly
-            ? currentTarget : null;
+        IBattleChara? fallbackTarget = null;
+        if (targetManager?.Target is IBattleChara { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, CurrentHp: > 0 } currentTarget)
+        {
+            Span<ulong> partyIds = stackalloc ulong[16];
+            var partyCount = CollectPartyIds(localPlayer.EntityId, partyIds);
+            if (GetCategory(currentTarget, IsDummy(currentTarget) == true, partyIds[..partyCount]) == CombatEntityCategory.Friendly)
+                fallbackTarget = currentTarget;
+        }
+        var playerJob = ToJobId(localPlayer.ClassJob.RowId);
+        var animationLockMs = (long)Math.Max(0, actions.AnimationLock);
+        var nativeActions = actions as MemApiAction;
+        var effectiveLevel = nativeActions?.GetEffectivePlayerLevel() ?? 0;
         foreach (var entry in entries)
         {
             // 物品/药水（Kind 2/3）：动作表查不到它们，但它们有两个真事实——背包持有与道具复唱。
@@ -358,8 +410,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                 // 用户在设置里换药立刻生效。解析不出就是 0 —— 下面的 ResolvedId 报 null，
                 // 作者侧 ActionReady 自然为 false，失败结果是"不吃药"而不是"吃错药"。
                 var itemId = entry.CanonicalId;
-                if (itemId == 0 && objectTable.LocalPlayer is { } owner)
-                    itemId = potions.ResolveForJob(ToJobId(owner.ClassJob.RowId)) ?? 0u;
+                if (itemId == 0)
+                    itemId = potions.ResolveForJob(playerJob) ?? 0u;
                 var item = actions.ReadItemState(itemId);
                 destination[count++] = new ActionStateSnapshot(
                     ActionKey: entry.Key,
@@ -386,6 +438,20 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                 destination[count++] = new ActionStateSnapshot(entry.Key, Availability.Unavailable, entry.CanonicalId, null, null, null, null, null, null, null, null, null, null, null, null, null);
                 continue;
             }
+
+            if (nativeActions is not null)
+            {
+                var sampled = nativeActions.SampleActionState(entry, effectiveLevel, animationLockMs, out var nativeResolved, out var nativeUnlocked);
+                if (fallbackTarget is { } nativeCandidate && nativeUnlocked && nativeResolved != 0
+                    && entry.TargetCompatibility == (byte)ActionTargetCompatibility.Hostile
+                    && target.CanUseActionOn(nativeCandidate, nativeResolved))
+                {
+                    sampled = sampled with { NativeAcceptedTargetObjectId = nativeCandidate.EntityId };
+                }
+                destination[count++] = sampled;
+                continue;
+            }
+
             var resolved = entry.RequiresReplacementResolution ? actions.CheckActionChange(entry.CanonicalId) : entry.CanonicalId;
             // 三个冷却事实各答一个问题，不要互相顶替：
             //   总时长 = 按一次要等多久（多充能技能是单层时长）
@@ -406,7 +472,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             destination[count++] = new ActionStateSnapshot(entry.Key, Availability.Available, entry.CanonicalId, resolved,
                 unlocked, usable, (long)Math.Max(0, duration), (long)Math.Max(0, remaining),
                 (byte)Math.Clamp(current, 0u, byte.MaxValue), (byte)Math.Clamp(maximum, 0, byte.MaxValue),
-                (long)Math.Max(0, nextCharge), actions.GetCastTimeMs(resolved), (long)Math.Max(0, actions.AnimationLock), actions.RecastGroup(resolved),
+                (long)Math.Max(0, nextCharge), actions.GetCastTimeMs(resolved), animationLockMs, actions.RecastGroup(resolved),
                 actions.GetActionRange(resolved), (ActionTargetCompatibility)entry.TargetCompatibility,
                 IsOffCooldown: actions.IsActionOffCooldown(resolved), IsResourceSufficient: actions.IsResourceSufficient(resolved))
             {
@@ -454,10 +520,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         if (target is null)
             return false;
 
+        Span<ulong> partyIds = stackalloc ulong[16];
+        var partyCount = CollectPartyIds(objectTable.LocalPlayer?.EntityId, partyIds);
         observation = new UserTargetObservation(
             TargetObservationOrigin.User,
             objectId,
-            GetCategory(target, IsDummy(target as IBattleChara) == true),
+            GetCategory(target, IsDummy(target as IBattleChara) == true, partyIds[..partyCount]),
             MonotonicTimeMs);
         return true;
     }
@@ -499,14 +567,14 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return true;
     }
 
-    private EntitySnapshot ToSnapshot(IGameObject gameObject, uint? localPlayerId, ReadOnlySpan<GameObjectId> targetMarkers)
+    private EntitySnapshot ToSnapshot(IGameObject gameObject, uint? localPlayerId, ReadOnlySpan<GameObjectId> targetMarkers, ReadOnlySpan<ulong> partyIds)
     {
         var battleChara = gameObject as IBattleChara;
         var player = gameObject as IPlayerCharacter;
         var cast = battleChara is not null ? NativeBattleCast.Read(gameObject.Address) : null;
         var flags = battleChara?.StatusFlags ?? StatusFlags.None;
         var isDummy = IsDummy(battleChara);
-        var category = GetCategory(gameObject, isDummy == true);
+        var category = GetCategory(gameObject, isDummy == true, partyIds);
         var sampleTargetActivity = category == CombatEntityCategory.Hostile && SamplesTargetActivity;
         var markerTargetId = !targetMarkers.IsEmpty && gameObject.ObjectKind == ObjectKind.BattleNpc ? gameObject.GameObjectId : 0;
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
@@ -613,9 +681,9 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     private static JobRole? ToJobRole(byte? role) => role is { } value ? ToJobRole(value) : null;
 
-    private CombatEntityCategory GetCategory(IGameObject gameObject, bool isDummy)
+    private static CombatEntityCategory GetCategory(IGameObject gameObject, bool isDummy, ReadOnlySpan<ulong> partyIds)
     {
-        if (IsPartyMember(gameObject.EntityId))
+        if (ContainsPartyMember(partyIds, gameObject.EntityId))
             return CombatEntityCategory.PartyMember;
 
         // BattleNpc 是对象类型，仙女、后式自走人偶与助战 NPC 也属于它。敌对读游戏的标志，木桩单独保留。
@@ -625,15 +693,30 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             : CombatEntityCategory.Friendly;
     }
 
-    private bool IsPartyMember(ulong objectId)
+    private int CollectPartyIds(uint? localPlayerId, Span<ulong> destination)
     {
-        if (objectTable.LocalPlayer?.EntityId == objectId)
-            return true;
+        var count = 0;
+        if (localPlayerId is > 0 and var selfId && count < destination.Length)
+            destination[count++] = selfId;
 
-        for (var index = 0; index < partyList.Length; index++)
-            if (partyList[index]?.EntityId == objectId)
+        if (partyList is null)
+            return count;
+
+        var length = partyList.Length;
+        for (var index = 0; index < length && count < destination.Length; index++)
+        {
+            var entityId = partyList[index]?.EntityId ?? 0;
+            if (entityId != 0 && entityId != localPlayerId)
+                destination[count++] = entityId;
+        }
+        return count;
+    }
+
+    private static bool ContainsPartyMember(ReadOnlySpan<ulong> partyIds, ulong objectId)
+    {
+        for (var index = 0; index < partyIds.Length; index++)
+            if (partyIds[index] == objectId)
                 return true;
-
         return false;
     }
 }

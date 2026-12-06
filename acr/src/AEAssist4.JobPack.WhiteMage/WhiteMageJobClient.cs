@@ -8,7 +8,7 @@ namespace AEAssist4.JobPack.WhiteMage;
 internal sealed class WhiteMageJobClient : IJobClient
 {
     public IReadOnlyList<JobGaugeBound> GaugeBounds { get; } =
-        [new(HealingLilyField.Name, LilyCap), new(BloodLilyField.Name, LilyCap), new(LilyRemainingField.Name, (int)LilyIntervalMs)];
+        [new(HealingLilyField.Id, HealingLilyField.Name, LilyCap), new(BloodLilyField.Id, BloodLilyField.Name, LilyCap), new(LilyRemainingField.Id, LilyRemainingField.Name, (int)LilyIntervalMs)];
 
     public IReadOnlyList<JobStatsDebugField> StatsDebugFields { get; } =
     [

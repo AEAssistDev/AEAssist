@@ -159,9 +159,10 @@ public sealed partial class RotationUiService : IRotationUiService
         // 候选排序只取决于声明面与生效键位，与每帧输入无关：算一次，声明面变了才重排。
         private HotkeyCandidate[] _hotkeyOrder = [];
         private bool _hotkeyOrderDirty = true;
-        // 每帧剪枝的复用缓冲区：`_held.Keys.Where(...).ToArray()` 每次都会新建一个数组。
+        // 每帧剪枝与按住仲裁的复用缓冲区：避免每帧分配数组或 HashSet。
         private readonly List<string> _releasedScratch = [];
         private readonly List<int> _suppressedScratch = [];
+        private readonly HashSet<string> _heldScratch = new(StringComparer.Ordinal);
         // 声明面版本：控件/设定/偏好/热键任一变化才重建快照里那几份字典。
         private long _declarationVersion = 1;
         private long _viewVersion;
@@ -274,14 +275,19 @@ public sealed partial class RotationUiService : IRotationUiService
             // "这一帧只能给已按住的那些热键"在开始派发前定一次：`TryDispatch` 会给它试过的热键写 `_held`，
             // 边试边判会把排在后面的候选当成"这一帧已经有人按住了"而跳过（这就是原来的惰性排序天然避开的）。
             var arbitrating = _held.Count != 0;
-            HashSet<string>? heldKeys = arbitrating ? new(_held.Keys, StringComparer.Ordinal) : null;
+            if (arbitrating)
+            {
+                _heldScratch.Clear();
+                foreach (var key in _held.Keys)
+                    _heldScratch.Add(key);
+            }
             foreach (var candidate in _hotkeyOrder)
             {
                 var item = candidate.Item;
                 if (!_hotkeys.TryGetValue(item.Key, out var value)) continue;
                 if (!PassesActivationGates(item, value, input.InCombat)) continue;
                 if (_suppressedKeys.Contains(value.Chord.KeyCode) || !MatchesHeld(value.Chord, input)) continue;
-                if (arbitrating && !heldKeys!.Contains(item.Key)) continue;
+                if (arbitrating && !_heldScratch.Contains(item.Key)) continue;
                 // "这一次算不算一次新的按下"只有一份实现（`TryDispatch`）：1 秒保底、按住重复、
                 // `_held` 的写入、`Consume` 的处理全在里面，点击路径调的是同一个函数。
                 // `Skipped` = 这一条候选没被采纳（继续试下一条）；`Accepted` / `Rejected` = 已经消费了这次输入，
@@ -454,24 +460,24 @@ public sealed partial class RotationUiService : IRotationUiService
 
         private RotationUiSnapshot CreateSnapshot()
         {
-            // 声明面没变就复用上一份字典：这条路径每帧都跑，而作者 UI 的变更以"秒"计。
-            if (_viewVersion != _declarationVersion)
-            {
-                var controls = new Dictionary<string, SettingValue>(_controls);
-                var settings = new Dictionary<string, SettingValue>(_settings);
-                var merged = new Dictionary<string, SettingValue>(controls.Count + settings.Count, StringComparer.Ordinal);
-                foreach (var pair in controls) merged[pair.Key] = pair.Value;
-                foreach (var pair in settings) merged[pair.Key] = pair.Value;
-                _controlView = controls;
-                _settingsView = settings;
-                _contractSettingsView = merged;
-                _preferenceView = new Dictionary<HostPreferenceKey, SettingValue>(_preferences);
-                _viewVersion = _declarationVersion;
-            }
+            // 声明面没变且快照已建好时直接复用同一份不可变快照：每帧 PublishFrame 零分配。
+            if (_viewVersion == _declarationVersion && Snapshot is not null)
+                return Snapshot;
+
+            var controls = new Dictionary<string, SettingValue>(_controls);
+            var settings = new Dictionary<string, SettingValue>(_settings);
+            var merged = new Dictionary<string, SettingValue>(controls.Count + settings.Count, StringComparer.Ordinal);
+            foreach (var pair in controls) merged[pair.Key] = pair.Value;
+            foreach (var pair in settings) merged[pair.Key] = pair.Value;
+            _controlView = controls;
+            _settingsView = settings;
+            _contractSettingsView = merged;
+            _preferenceView = new Dictionary<HostPreferenceKey, SettingValue>(_preferences);
+            _viewVersion = _declarationVersion;
 
             var version = ++_publication;
-            ContractSettings = _contractSettingsView!;
-            return new(new(Owner, version, _controlView!), new(Owner, version, _settingsView!), _preferenceView!);
+            ContractSettings = _contractSettingsView;
+            return new(new(Owner, version, _controlView), new(Owner, version, _settingsView), _preferenceView);
         }
 
         private static bool MatchesHeld(HotkeyChord chord, HostInputState input) => input.PressedKeys.Contains(chord.KeyCode) && chord.Control == input.Control && chord.Shift == input.Shift && chord.Alt == input.Alt;

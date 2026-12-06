@@ -8,7 +8,6 @@ using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
-using AEAssist4.Simulator;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -235,55 +234,62 @@ public sealed class SimulatorBardScenarioTests
             // 替身报"什么都没按"，与窗口路径跑 `--combat-run` 时的读数一致（那条命令跑的时候也没有人按键）。
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
         });
-
-        // 诗人包：`--combat-run` 跑的就是它，而 `RotationManager` 只从 ACR 根目录发现包，
-        // 所以先把它铺进那个目录 `<测试输出>/bin/ACR`（由插件程序集位置推出）。铺法只有一份：
-        // `PackageSessionTests.TestPackage.InstallInto`。
-        var rotationManager = App.Resolve<RotationManager>();
-        PackageSessionTests.TestPackage.FromAi().InstallInto(rotationManager.AcrRootDirectory, "BardAI");
-        controller.Attach(rotationManager, App.Resolve<IRotationUiService>(), App.Resolve<IBindingDispatcher>());
-        controller.Select(BardSimulatorScenario.SingleTarget);
-
-        var check = new CombatRunCheck(controller.World, controller, host.MockFramework);
-
-        check.Seed();
-        // 跑道把玩家铺成 `CombatRunLevel`（100 级），而计数基线（oGCD 28 / 动作 17 种）只在这一级成立：
-        // 92 级的 heartbreak-shot 在默认的 90 级是锁着的，少铺这一级就会稳定读成 oGCD 18 / 动作 15 种。
-        // 这条钉住基线的前提，别让"世界的默认等级从 90 改成别的"悄悄改掉那组数字却没人知道为什么。
-        Assert.Equal(BardScenarioController.CombatRunLevel, controller.World.ReadPlayer()?.Level);
-        // 每步只调 `ObserveAndAdvance`：这一步要推几次生产管线是 `CombatRunCheck` 自己的定义
-        // （`EvaluationsPerStep`），窗口路径也走它。额外的 `TriggerFrame` 会变成"一步"的第二个定义，
-        // 且跟着窗口循环的 update:render 比值走。
-        const int steps = 1200;
-        var framesBefore = host.MockFramework.FrameCount;
-        for (var step = 0; step < steps; step++)
+        try
         {
-            if (check.ObserveAndAdvance(CombatRunCheck.StepMs)) break;
+            // 诗人包：`--combat-run` 跑的就是它，而 `RotationManager` 只从 ACR 根目录发现包，
+            // 所以先把它铺进那个目录 `<测试输出>/bin/ACR`（由插件程序集位置推出）。铺法只有一份：
+            // `PackageSessionTests.TestPackage.InstallInto`。
+            var rotationManager = App.Resolve<RotationManager>();
+            PackageSessionTests.TestPackage.FromAi().InstallInto(rotationManager.AcrRootDirectory, "BardAI");
+            controller.Attach(rotationManager, App.Resolve<IRotationUiService>(), App.Resolve<IBindingDispatcher>());
+            controller.Select(BardSimulatorScenario.SingleTarget);
+
+            var check = new CombatRunCheck(controller.World, controller, host.MockFramework);
+
+            check.Seed();
+            // 跑道把玩家铺成 `CombatRunLevel`（100 级），而计数基线（oGCD 28 / 动作 17 种）只在这一级成立：
+            // 92 级的 heartbreak-shot 在默认的 90 级是锁着的，少铺这一级就会稳定读成 oGCD 18 / 动作 15 种。
+            // 这条钉住基线的前提，别让"世界的默认等级从 90 改成别的"悄悄改掉那组数字却没人知道为什么。
+            Assert.Equal(BardScenarioController.CombatRunLevel, controller.World.ReadPlayer()?.Level);
+            // 每步只调 `ObserveAndAdvance`：这一步要推几次生产管线是 `CombatRunCheck` 自己的定义
+            // （`EvaluationsPerStep`），窗口路径也走它。额外的 `TriggerFrame` 会变成"一步"的第二个定义，
+            // 且跟着窗口循环的 update:render 比值走。
+            const int steps = 1200;
+            var framesBefore = host.MockFramework.FrameCount;
+            for (var step = 0; step < steps; step++)
+            {
+                if (check.ObserveAndAdvance(CombatRunCheck.StepMs)) break;
+            }
+
+            // 跑满必须发生在上面那圈之外——`Verify` 在跑满那一步内部执行，断言失败会带出 `--combat-run:`
+            // 前缀的实测值。这条测试不复制那些数字：计数基线只有 `CombatRunCheck.Verify` 一份。
+            Assert.Contains("推演 120000ms", check.Summary, StringComparison.Ordinal);
+
+            // 无头这条路不落盘：逐发轨迹是 `--combat-run` 窗口路径的产物，判据不该依赖磁盘。
+            Assert.Null(check.TracePath);
+
+            // 120 秒里没有一格 GCD 空转（实测：48 发，相邻间隔 47 个全部 2500ms）。这一句不复述 `Verify` 的基线：
+            // 四个计数只回答"一共打了几发"，隔一格发一发只要凑得上总数照样绿；"有没有漏拍"只有逐对比较才答得了。
+            Assert.Contains("空掉一格的次数 0", check.Summary, StringComparison.Ordinal);
+
+            // 这条断言管的是整场总数：它读 `host.MockFramework`——这个测试自己造的那个宿主——所以钉得住"整段推演一共推了多少帧"，
+            // 但看不见窗口进程里那个 `MockFramework`：窗口若在自己的每帧钩子里补推一次，这个计数纹丝不动。
+            // "两步之间有没有人插队"由 `CombatRunCheck.ObserveAndAdvance` 入口的对账挡（`CombatRunCheck.cs:215-221`）。
+            var frames = host.MockFramework.FrameCount - framesBefore;
+            var expected = steps * CombatRunCheck.EvaluationsPerStep;
+            Assert.True(frames == expected,
+                $"推演一共推了 {frames} 帧，期望 {steps} 步 × {CombatRunCheck.EvaluationsPerStep} 次 = {expected} 次。" +
+                "这是**整场总数**（读的是本测试自己造的那个宿主）：对不上说明共享的 `ObserveAndAdvance` 每步推的"
+                + "次数被改了，或者推演没跑满步数。**它看不见窗口进程里那个 `MockFramework`**——"
+                + "『窗口在自己的每帧钩子里又补推一次』由 `CombatRunCheck.ObserveAndAdvance` 入口的对账负责"
+                + "（`CombatRunCheck.cs:215-221`）。这个次数就是 `CombatRunCheck.Verify` 那四个计数基线的定义："
+                + "改了它，基线与文档里关于推演形状的说法必须一起改（每步少于两次会真的改基线，两次及以上读数饱和）。");
         }
-
-        // 跑满必须发生在上面那圈之外——`Verify` 在跑满那一步内部执行，断言失败会带出 `--combat-run:`
-        // 前缀的实测值。这条测试不复制那些数字：计数基线只有 `CombatRunCheck.Verify` 一份。
-        Assert.Contains("推演 120000ms", check.Summary, StringComparison.Ordinal);
-
-        // 无头这条路不落盘：逐发轨迹是 `--combat-run` 窗口路径的产物，判据不该依赖磁盘。
-        Assert.Null(check.TracePath);
-
-        // 120 秒里没有一格 GCD 空转（实测：48 发，相邻间隔 47 个全部 2500ms）。这一句不复述 `Verify` 的基线：
-        // 四个计数只回答"一共打了几发"，隔一格发一发只要凑得上总数照样绿；"有没有漏拍"只有逐对比较才答得了。
-        Assert.Contains("空掉一格的次数 0", check.Summary, StringComparison.Ordinal);
-
-        // 这条断言管的是整场总数：它读 `host.MockFramework`——这个测试自己造的那个宿主——所以钉得住"整段推演一共推了多少帧"，
-        // 但看不见窗口进程里那个 `MockFramework`：窗口若在自己的每帧钩子里补推一次，这个计数纹丝不动。
-        // "两步之间有没有人插队"由 `CombatRunCheck.ObserveAndAdvance` 入口的对账挡（`CombatRunCheck.cs:215-221`）。
-        var frames = host.MockFramework.FrameCount - framesBefore;
-        var expected = steps * CombatRunCheck.EvaluationsPerStep;
-        Assert.True(frames == expected,
-            $"推演一共推了 {frames} 帧，期望 {steps} 步 × {CombatRunCheck.EvaluationsPerStep} 次 = {expected} 次。" +
-            "这是**整场总数**（读的是本测试自己造的那个宿主）：对不上说明共享的 `ObserveAndAdvance` 每步推的"
-            + "次数被改了，或者推演没跑满步数。**它看不见窗口进程里那个 `MockFramework`**——"
-            + "『窗口在自己的每帧钩子里又补推一次』由 `CombatRunCheck.ObserveAndAdvance` 入口的对账负责"
-            + "（`CombatRunCheck.cs:215-221`）。这个次数就是 `CombatRunCheck.Verify` 那四个计数基线的定义："
-            + "改了它，基线与文档里关于推演形状的说法必须一起改（每步少于两次会真的改基线，两次及以上读数饱和）。");
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+        }
     }
 
     [Fact]
@@ -303,22 +309,30 @@ public sealed class SimulatorBardScenarioTests
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
         });
-        var manager = App.Resolve<RotationManager>();
-        PackageSessionTests.TestPackage.FromAi().InstallInto(manager.AcrRootDirectory, "BardAI");
-        controller.Attach(manager, App.Resolve<IRotationUiService>(), App.Resolve<IBindingDispatcher>());
-        Assert.True(manager.SelectRotationByKey("AEAssist.ACR.BardAI::ai.bard"));
-        var combat = App.Resolve<ICombatRoutineService>();
-        combat.IsAoeEnabled = false;
-        combat.IsEnabled = true;
-        Advance(10_000);
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            PackageSessionTests.TestPackage.FromAi().InstallInto(manager.AcrRootDirectory, "BardAI");
+            controller.Attach(manager, App.Resolve<IRotationUiService>(), App.Resolve<IBindingDispatcher>());
+            Assert.True(manager.SelectRotationByKey("AEAssist.ACR.BardAI::ai.bard"));
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsAoeEnabled = false;
+            combat.IsEnabled = true;
+            Advance(10_000);
 
-        var attempts = combat.Snapshot.Attempts;
-        Assert.Contains(attempts, a => a.ActualId is 16495 or 7409);
-        Assert.DoesNotContain(attempts, a => a.ActualId is 16496 or 25784 or 36976 or 36977 or 25783 or 16494 or 117 or 7404);
+            var attempts = combat.Snapshot.Attempts;
+            Assert.Contains(attempts, a => a.ActualId is 16495 or 7409);
+            Assert.DoesNotContain(attempts, a => a.ActualId is 16496 or 25784 or 36976 or 36977 or 25783 or 16494 or 117 or 7404);
 
-        combat.IsAoeEnabled = true;
-        Advance(15_000);
-        Assert.Contains(combat.Snapshot.Attempts, a => a.ActualId is 16496 or 7404);
+            combat.IsAoeEnabled = true;
+            Advance(15_000);
+            Assert.Contains(combat.Snapshot.Attempts, a => a.ActualId is 16496 or 7404);
+        }
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+        }
 
         void Advance(int durationMs)
         {
@@ -335,8 +349,10 @@ public sealed class SimulatorBardScenarioTests
     // （`DalamudKeyStateHotkeyInput.Capture` 里那一句 `ImGui.GetIO().WantTextInput`）——生产链其余部分一个字没换。
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
     {
+        private static readonly HashSet<int> EmptyKeys = [];
+
         public HostInputState Capture(bool isPaused, bool inCombat) =>
             new(IsFocused: true, IsTyping: false, IsPaused: isPaused, InCombat: inCombat,
-                PressedKeys: new HashSet<int>(), Control: false, Shift: false, Alt: false);
+                PressedKeys: EmptyKeys, Control: false, Shift: false, Alt: false);
     }
 }

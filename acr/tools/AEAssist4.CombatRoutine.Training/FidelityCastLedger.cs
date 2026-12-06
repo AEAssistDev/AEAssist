@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.CombatRoutine.Training;
@@ -39,7 +40,7 @@ public readonly record struct FidelityWorldAttempt(
 public sealed record FidelityCastLedgerRow(
     string Report,
     int FightId,
-    int BardActorId,
+    [property: JsonPropertyName("bardActorId")] int ActorId,
     FidelityCastLedgerOutcome Outcome,
     string Lane,
     uint ActionId,
@@ -58,6 +59,10 @@ public sealed record FidelityCastLedgerRow(
 {
     /// <summary>行类型标记。JSONL 的第一行是表头，同样带 `kind`，靠它区分，不靠行号。</summary>
     public string Kind { get; init; } = "row";
+
+    /// <summary>向后兼容的旧属性名，等价于 <see cref="ActorId"/>。</summary>
+    [JsonIgnore]
+    public int BardActorId => ActorId;
 }
 
 /// <summary>对账表一行的种类。名字即结论，不允许出现"未知"这种能进任何一档的取值。</summary>
@@ -85,26 +90,35 @@ public enum FidelityCastLedgerOutcome : byte
 /// </summary>
 public static class FidelityCastLedger
 {
-    /// <summary>行级对账表的 schema 名。与报告里的 `brd-fidelity-summary-v2` 不是同一份东西，名字必须分开。</summary>
+    /// <summary>默认（诗人）行级对账表的 schema 名。与报告里的 `brd-fidelity-summary-v2` 不是同一份东西，名字必须分开。</summary>
     public const string Schema = "brd-fidelity-cast-ledger-v1";
+
+    /// <summary>按职业短名生成行级对账表的 schema 名（如 <c>brd</c> -&gt; <c>brd-fidelity-cast-ledger-v1</c>）。</summary>
+    public static string SchemaFor(string jobId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+        return $"{jobId.Trim().ToLowerInvariant()}-fidelity-cast-ledger-v1";
+    }
 
     /// <summary>把一次严格配对摊成行。行的顺序只是版面（按时刻），身份靠 <c>LogIndex</c> / <c>WorldIndex</c>。</summary>
     public static IReadOnlyList<FidelityCastLedgerRow> Build(
         string report,
         int fightId,
-        int bardActorId,
+        int actorId,
         IReadOnlyList<FidelityStrictMatcher.StrictLogEvent> log,
         IReadOnlyList<FidelityCastEvidence?> logEvidence,
         IReadOnlyList<FidelityStrictMatcher.StrictWorldEvent> world,
         IReadOnlyList<FidelityWorldEvidence?> worldEvidence,
         FidelityStrictMatcher.StrictMatch match,
-        IReadOnlyList<FidelityWorldAttempt>? attempts = null)
+        IReadOnlyList<FidelityWorldAttempt>? attempts = null,
+        FidelityProfile? profile = null)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(logEvidence);
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(worldEvidence);
+        var activeProfile = profile ?? FidelityMeasurement.Profile;
         if (logEvidence.Count != log.Count)
         {
             throw new ArgumentException(
@@ -134,7 +148,7 @@ public static class FidelityCastLedger
             rows.Add(new FidelityCastLedgerRow(
                 report,
                 fightId,
-                bardActorId,
+                actorId,
                 FidelityCastLedgerOutcome.Matched,
                 entry.IsGcd ? "gcd" : "ogcd",
                 entry.ActionId,
@@ -169,7 +183,7 @@ public static class FidelityCastLedger
             rows.Add(new FidelityCastLedgerRow(
                 report,
                 fightId,
-                bardActorId,
+                actorId,
                 FidelityCastLedgerOutcome.UnmatchedLog,
                 entry.IsGcd ? "gcd" : "ogcd",
                 entry.ActionId,
@@ -184,7 +198,7 @@ public static class FidelityCastLedger
                 evidence?.PacketId ?? 0,
                 evidence?.Line ?? 0,
                 late is { } lag ? lag.SubmittedAtMs - entry.AtMs : 0,
-                DescribeUnmatchedLog(entry, attempts)));
+                DescribeUnmatchedLog(entry, attempts, activeProfile)));
         }
 
         // 世界多出来的执行：`Match` 已经把用掉的世界事件标出来了，这里只补齐没被用到的。
@@ -200,7 +214,7 @@ public static class FidelityCastLedger
             rows.Add(new FidelityCastLedgerRow(
                 report,
                 fightId,
-                bardActorId,
+                actorId,
                 FidelityCastLedgerOutcome.UnmatchedWorld,
                 entry.IsGcd ? "gcd" : "ogcd",
                 entry.ActionId,
@@ -225,7 +239,7 @@ public static class FidelityCastLedger
             rows.Add(new FidelityCastLedgerRow(
                 report,
                 fightId,
-                bardActorId,
+                actorId,
                 FidelityCastLedgerOutcome.Excluded,
                 exclusion.Event.IsGcd ? "gcd" : "ogcd",
                 exclusion.Event.ActionId,
@@ -271,7 +285,8 @@ public static class FidelityCastLedger
     /// </summary>
     private static string DescribeUnmatchedLog(
         FidelityStrictMatcher.StrictLogEvent entry,
-        IReadOnlyList<FidelityWorldAttempt>? attempts)
+        IReadOnlyList<FidelityWorldAttempt>? attempts,
+        FidelityProfile profile)
     {
         var window = FidelityStrictMatcher.CastWindowMs;
         if (attempts is null)
@@ -289,9 +304,9 @@ public static class FidelityCastLedger
                 && attempt.IsGcd == entry.IsGcd
                 && string.Equals(attempt.Reason, "skipped", StringComparison.Ordinal))
             {
-                return FidelityMeasurement.Profile.IsDeliberatelyExcluded(entry.ActionId)
+                return profile.IsDeliberatelyExcluded(entry.ActionId)
                     ? $"the replay skipped action {entry.ActionId} at {entry.AtMs} ms on purpose: "
-                      + "the package deliberately keeps it out of the decision space (see BardActions.DeliberatelyExcludedActionIds), "
+                      + $"the package deliberately keeps it out of the decision space (see {profile.ExcludedActionsReference}), "
                       + "so the cast stays in the denominator and counts against recall"
                     : $"the replay skipped action {entry.ActionId} at {entry.AtMs} ms before reaching the world: "
                       + "the id resolves in the facts table but has no entry in the action catalog";

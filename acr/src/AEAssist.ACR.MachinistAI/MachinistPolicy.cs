@@ -1,4 +1,5 @@
 using System.Globalization;
+using AEAssist4.ACR.Common;
 using AEAssist4.JobPack.Machinist;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -71,16 +72,6 @@ internal sealed class MachinistPolicy
         var coverage = MeasureCurrentCone(frame, attack, enemies);
         return SelectGcd(frame, attack, coverage, enemies) is { } action
             ? IntentBuild.Gcd(action.Key) : ResolverResult.NoDecision;
-    }
-
-    // 自动选敌传入宿主已经过滤的候选和覆盖结果，使用下一拍的复唱预测。
-    public ActionCatalogEntry? PreviewGcd(ICombatFrame frame, in EntitySnapshot target,
-        byte level, in MachinistConeCoverage coverage, ReadOnlySpan<EntitySnapshot> enemies)
-    {
-        if (!InWeaponRange(frame, target))
-            return null;
-        return SelectGcd(frame, new(target, level, null), coverage, enemies,
-            Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0));
     }
 
     private ActionCatalogEntry? SelectGcd(ICombatFrame frame, in AttackContext attack,
@@ -179,11 +170,14 @@ internal sealed class MachinistPolicy
         if (canSummon)
         {
             var summonBattery = context.ReadOption(MachinistSettings.RobotBattery);
-            preventBatteryOvercap = summonBattery == MachinistSettings.AutomaticRobotBattery;
-            // 自动模式为爆发预留进场时间；固定档位只看设定电能。
-            var summonNow = preventBatteryOvercap
+            var threshold = 0;
+            var useAutomatic = summonBattery == MachinistSettings.AutomaticRobotBattery
+                || !int.TryParse(summonBattery, CultureInfo.InvariantCulture, out threshold);
+            preventBatteryOvercap = useAutomatic;
+            // 自动模式（含非法配置安全回退）为爆发预留进场时间；固定档位只看设定电能。
+            var summonNow = useAutomatic
                 ? battery == MachinistJobFacts.GaugeMax || burst && (freeHeat || fullMetal || wildfireReady || wildfireUp)
-                : battery >= int.Parse(summonBattery, CultureInfo.InvariantCulture);
+                : battery >= threshold;
             if (summonNow)
                 return Self(MachinistActions.Robot);
         }
@@ -294,44 +288,20 @@ internal sealed class MachinistPolicy
             || ReadyBy(frame, MachinistActions.ChainSaw, deadlineMs, nativeTarget)
             || (HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady) && ReadyBy(frame, MachinistActions.Excavator, deadlineMs, nativeTarget));
 
-    // 选招前复用宿主目标准入；另读机工的等级、模式、射程和逐技能目标校验。
+    // 选招前复用统一守卫与目标准入；友好机制目标靠原生准入回退建立上下文，具体技能再逐项复核。
     private static bool TryReadAttackContext(ICombatFrame frame, out AttackContext attack)
     {
         attack = default;
         if (!TryReadLevel(frame, out var level)
-            || !FrameQuery.TryCurrentEntity(frame, out var target)
-            || TargetSelection.Admit(frame, target.ObjectId) != TargetAdmission.Admitted
-            || !InWeaponRange(frame, target))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out var nativeTarget, MachinistJobFacts.WeaponRangeYalms))
             return false;
 
-        if (target.IsHostile == true)
-        {
-            attack = new(target, level, null);
-            return true;
-        }
-        if (target.Category != CombatEntityCategory.Friendly)
-            return false;
-
-        // 一条原生接受结果可建立攻击上下文；每个候选技能仍须有它自己的结果。
-        foreach (ref readonly var action in frame.ActionStates.Span)
-        {
-            if (action.NativeAcceptedTargetObjectId != target.ObjectId)
-                continue;
-            attack = new(target, level, target.ObjectId);
-            return true;
-        }
-        return false;
+        attack = new(target, level, nativeTarget);
+        return true;
     }
 
     public static bool TryReadLevel(ICombatFrame frame, out byte level)
-    {
-        var encounter = frame.Encounter;
-        level = (encounter.IsLevelSynced == true ? encounter.SyncedLevel : frame.Player.Level) ?? 0;
-        return encounter.IsPvp != true && level is >= MachinistJobFacts.MinLevel and <= MachinistJobFacts.MaxLevel;
-    }
-
-    private static bool InWeaponRange(ICombatFrame frame, in EntitySnapshot target)
-        => FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > MachinistJobFacts.WeaponRangeYalms;
+        => RoutineGuard.TryActiveLevel(frame, JobId.Machinist, MachinistJobFacts.MinLevel, MachinistJobFacts.MaxLevel, out level);
 
     private static bool CanDeferFullMetal(in ExecutionWindow window, long remainingMs, long nextGcdMs)
     {
@@ -419,17 +389,14 @@ internal sealed class MachinistPolicy
 
     private static bool ReadyBy(ICombatFrame frame, ActionCatalogEntry entry, long deadlineMs, ulong? nativeTarget,
         bool requireResources = true)
-        => FrameQuery.Action(frame, entry.Key) is
-            { Availability: Availability.Available, IsUnlocked: true,
-                ResolvedId: { } actual, CooldownRemainingMs: >= 0 and { } wait } state
-            && (!requireResources || state.IsResourceSufficient is not false)
-            && (!frame.AoeDisabled || !entry.HasOffensiveAoe(actual))
-            && MachinistActions.Accepts(entry, actual) && wait <= deadlineMs && AcceptsTarget(state, nativeTarget);
+        => ActionReadyQuery.TryReadyByResolved(
+                FrameQuery.Action(frame, entry.Key), entry, deadlineMs, frame.AoeDisabled,
+                out var actual, nativeTarget, requireResources)
+            && MachinistActions.Accepts(entry, actual);
 
     private static bool Unlocked(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget = null)
-        => FrameQuery.Action(frame, entry.Key) is
-            { Availability: Availability.Available, IsUnlocked: true, ResolvedId: { } actual } state
-            && MachinistActions.Accepts(entry, actual) && AcceptsTarget(state, nativeTarget);
+        => ActionReadyQuery.TryUnlockedResolved(FrameQuery.Action(frame, entry.Key), out var actual, nativeTarget)
+            && MachinistActions.Accepts(entry, actual);
 
     // 提交前按当前帧重查动作，预测窗口不会把复唱或资源状态当成已就绪。
     private static bool IsAoeDecisionReady(ICombatFrame frame, ActionCatalogKey key)
@@ -445,12 +412,12 @@ internal sealed class MachinistPolicy
         => Ready(FrameQuery.Action(frame, entry.Key), entry, nativeTarget, frame.AoeDisabled);
 
     private static bool Ready(ActionStateSnapshot? state, ActionCatalogEntry entry, ulong? nativeTarget = null, bool aoeDisabled = false)
-        => state is { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } actual }
-            && (!aoeDisabled || !entry.HasOffensiveAoe(actual))
-            && MachinistActions.Accepts(entry, actual) && AcceptsTarget(state, nativeTarget);
+        => ActionReadyQuery.TryReadyResolved(state, entry, aoeDisabled, out var actual)
+            && MachinistActions.Accepts(entry, actual)
+            && AcceptsTarget(state, nativeTarget);
 
     private static bool AcceptsTarget(ActionStateSnapshot? state, ulong? nativeTarget)
-        => nativeTarget is null || state?.NativeAcceptedTargetObjectId == nativeTarget;
+        => ActionReadyQuery.AcceptsNativeTarget(state, nativeTarget);
 
     private static int CompareCharge(in ActionStateSnapshot a, in ActionStateSnapshot b)
     {

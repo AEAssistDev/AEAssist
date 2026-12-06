@@ -164,6 +164,9 @@ public sealed partial class SimulatedCombatWorld
         // 这两个也是声明，跟着一起回到默认值（场景要改就在 Reset 之后的 setup 里改）。
         _gcdDurationMs = (long)_timing.GcdRecastMs;
         _gcdDurationOverrideMs = null;
+        _skillSpeed = null;
+        _spellSpeed = null;
+        _spellSpeedMultiplier = 1f;
         _dotSpeedMultiplier = 1.0;
         _potionItemId = 0;
         _nextExclusiveRecastGroup = (ushort)(_timing.GcdRecastGroup + 1);
@@ -234,7 +237,7 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>声明"这个 BaseId 是不是全方位"（真机上是 BNpcBase 表的 IsOmnidirectional 列）。</summary>
     public void DeclareOmnidirectional(uint baseId, bool omnidirectional)
     {
-        var index = IndexOfKey(_omnidirectional, _omnidirectionalCount, baseId, OmnidirectionalBaseIdOf);
+        var index = IndexOfKey<OmnidirectionalFact, uint, OmnidirectionalBaseIdSelector>(_omnidirectional, _omnidirectionalCount, baseId);
         if (index >= 0)
         {
             _omnidirectional[index] = new OmnidirectionalFact(baseId, omnidirectional);
@@ -247,7 +250,7 @@ public sealed partial class SimulatedCombatWorld
 
     public bool TryReadOmnidirectional(uint baseId, out bool omnidirectional)
     {
-        if (TryGetByKey(_omnidirectional, _omnidirectionalCount, baseId, OmnidirectionalBaseIdOf, out var fact))
+        if (TryGetByKey<OmnidirectionalFact, uint, OmnidirectionalBaseIdSelector>(_omnidirectional, _omnidirectionalCount, baseId, out var fact))
         {
             omnidirectional = fact.Omnidirectional;
             return true;
@@ -260,7 +263,7 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>声明"能不能对这个目标用这个动作"（真机上是 `ActionManager.CanUseActionOnTarget`）。</summary>
     public void DeclareActionUsableOnTarget(ulong targetObjectId, uint actionId, bool usable)
     {
-        var index = IndexOfKey(_actionUsable, _actionUsableCount, (targetObjectId, actionId), ActionUsableKeyOf);
+        var index = IndexOfKey<ActionUsableFact, (ulong TargetObjectId, uint ActionId), ActionUsableKeySelector>(_actionUsable, _actionUsableCount, (targetObjectId, actionId));
         if (index >= 0)
         {
             _actionUsable[index] = new ActionUsableFact(targetObjectId, actionId, usable);
@@ -273,7 +276,7 @@ public sealed partial class SimulatedCombatWorld
 
     public bool TryReadActionUsableOnTarget(ulong targetObjectId, uint actionId, out bool usable)
     {
-        if (TryGetByKey(_actionUsable, _actionUsableCount, (targetObjectId, actionId), ActionUsableKeyOf, out var fact))
+        if (TryGetByKey<ActionUsableFact, (ulong TargetObjectId, uint ActionId), ActionUsableKeySelector>(_actionUsable, _actionUsableCount, (targetObjectId, actionId), out var fact))
         {
             usable = fact.Usable;
             return true;
@@ -283,11 +286,16 @@ public sealed partial class SimulatedCombatWorld
         return false;
     }
 
-    // 键投影：静态 lambda，JIT 内联，不分配委托也不捕获。
-    private static readonly Func<OmnidirectionalFact, uint> OmnidirectionalBaseIdOf = static fact => fact.BaseId;
+    // 值类型键提取器：供定长表泛型特化内联。
+    private readonly struct OmnidirectionalBaseIdSelector : IKeySelector<OmnidirectionalFact, uint>
+    {
+        public uint Select(in OmnidirectionalFact item) => item.BaseId;
+    }
 
-    private static readonly Func<ActionUsableFact, (ulong TargetObjectId, uint ActionId)> ActionUsableKeyOf =
-        static fact => (fact.TargetObjectId, fact.ActionId);
+    private readonly struct ActionUsableKeySelector : IKeySelector<ActionUsableFact, (ulong TargetObjectId, uint ActionId)>
+    {
+        public (ulong TargetObjectId, uint ActionId) Select(in ActionUsableFact item) => (item.TargetObjectId, item.ActionId);
+    }
 
     public void SetEncounter(EncounterSnapshot encounter)
     {
@@ -486,12 +494,16 @@ public sealed partial class SimulatedCombatWorld
             ? SimulatedCombatStats.DotSpeedMultiplier(dotSpeed)
             : 1.0;
     }
-    /// <summary>声明"宿主按用户配置解析出的爆发药物品 id"；0 = 用户没配（于是药水条目报不可用）。</summary>
-    public void SetSpellSpeed(uint? spellSpeed) =>
+    /// <summary>按满级咏唱速度改写读条时长倍率；null = 恢复无修正（1.0）。</summary>
+    public void SetSpellSpeed(uint? spellSpeed)
+    {
+        _spellSpeed = spellSpeed;
         _spellSpeedMultiplier = spellSpeed is { } value
             ? SimulatedActionTiming.SpeedScaledMs(1_000f, value) / 1_000f
             : 1f;
+    }
 
+    /// <summary>声明"宿主按用户配置解析出的爆发药物品 id"；0 = 用户没配（于是药水条目报不可用）。</summary>
     public void SetPotionItemId(uint itemId) => _potionItemId = itemId;
 
     // ── 铺中间态（setup 阶段）────────────────────────────────────────

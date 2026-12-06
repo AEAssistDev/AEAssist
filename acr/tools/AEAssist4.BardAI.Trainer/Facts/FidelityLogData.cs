@@ -199,6 +199,9 @@ public readonly record struct FidelityProcGrantDiagnostics(
 /// <summary>把诗人事实装进通用测量层。模块加载时执行一次；换职业时改这里，而不是改 `FidelityMeasurement`。</summary>
 internal static class FidelityProfileBootstrap
 {
+    /// <summary>诗人三首歌的仅诊断语义 buff 状态 id。</summary>
+    private static readonly uint[] BardDiagnosticOnlyBuffStatuses = [2_216u, 2_217u, 2_218u];
+
     /// <summary>设置测量层使用的职业 profile。</summary>
     [ModuleInitializer]
     internal static void Initialize() =>
@@ -206,5 +209,8 @@ internal static class FidelityProfileBootstrap
             FidelityLogData.DotStatuses,
             [FidelityLogData.AutoAttackActionId],
             FidelityLogData.CertifiedBuffStatuses,
-            BardActions.DeliberatelyExcludedActionIds);
+            BardActions.DeliberatelyExcludedActionIds,
+            diagnosticOnlyBuffStatuses: BardDiagnosticOnlyBuffStatuses,
+            excludedActionsReference: "BardActions.DeliberatelyExcludedActionIds",
+            castLedgerSchema: FidelityCastLedger.SchemaFor("brd"));
 }

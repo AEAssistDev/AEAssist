@@ -158,7 +158,7 @@ public static class BardRewardModel
     public static float DirectRewardOf(
         in PlannerState state, int actionId, long effectiveAtMs, PlanPartyProfile? partyProfile = null)
     {
-        var spec = BardActionTable.Find(actionId);
+        var spec = BardKernelActionTable.Find(actionId);
         if (spec is null)
             return 0f;
         if (spec.Potency <= 0f)

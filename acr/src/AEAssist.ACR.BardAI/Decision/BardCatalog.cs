@@ -56,14 +56,14 @@ public static class BardCatalog
         }
 
         var actionId = (int)definition.CanonicalId;
-        var spec = BardActionTable.Find(actionId);
+        var spec = BardKernelActionTable.Find(actionId);
         if (spec is null)
         {
             rejection = BardCandidateRejection.NoFacts;
             return false;
         }
 
-        if (BardActionTable.IsSuperseded(actionId))
+        if (BardKernelActionTable.IsSuperseded(actionId))
         {
             rejection = BardCandidateRejection.Superseded;
             return false;
@@ -74,7 +74,7 @@ public static class BardCatalog
             spec,
             LaneOf(catalog),
             IsAoe(catalog),
-            BardActionTable.RequiresHostileTarget(spec));
+            BardKernelActionTable.RequiresHostileTarget(spec));
         rejection = BardCandidateRejection.None;
         return true;
     }

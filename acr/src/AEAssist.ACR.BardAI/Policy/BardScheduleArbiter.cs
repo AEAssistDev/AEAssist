@@ -40,7 +40,7 @@ public static class BardScheduleArbiter
         if (!scheduler.TryDue(in state, out step))
             return false;
 
-        var spec = BardActionTable.Find((int)step.ActionId);
+        var spec = BardKernelActionTable.Find((int)step.ActionId);
         if (spec is null || spec.Kind != PlanActionKind.Ogcd)
         {
             scheduler.NoteSkipped(in step, in state);
@@ -93,7 +93,7 @@ public static class BardScheduleArbiter
     /// </summary>
     private static long RecastWaitMs(in PlannerState state, in BardActionSpec spec)
     {
-        var index = state.IndexOfRecastGroup(BardActionTable.GroupKeyOf(spec));
+        var index = state.IndexOfRecastGroup(BardKernelActionTable.GroupKeyOf(spec));
         if (index < 0)
             return 0;
 
@@ -108,6 +108,10 @@ public static class BardScheduleArbiter
     /// <summary>能当「剩余复唱」读的上界：两个 GCD 槽。超过它的读数只说明「还没好」。</summary>
     private const long PlausibleRecastWaitMs = 2 * BardJobFacts.GcdSlotMs;
 
+    // 排班搁置诊断开关：启动时读取一次环境变量，避免热路径反复读取进程环境块。
+    private static readonly bool TraceNoteSkippedEnabled =
+        Environment.GetEnvironmentVariable("BARD_TRACE_NOTE_SKIPPED") is not null;
+
     /// <summary>
     /// 排班项被搁置时的一行诊断（env `BARD_TRACE_NOTE_SKIPPED` 打开才打）。
     /// 搁置是**静默**的：读数只有 `noteSkipped` 一个计数，看不出是「复唱没好」还是「动画锁还占着」；
@@ -116,7 +120,7 @@ public static class BardScheduleArbiter
     /// </summary>
     private static void TraceSkip(in ScheduledStep step, in PlannerState state, string? reason)
     {
-        if (Environment.GetEnvironmentVariable("BARD_TRACE_NOTE_SKIPPED") is null)
+        if (!TraceNoteSkippedEnabled)
             return;
 
         Console.Error.WriteLine(

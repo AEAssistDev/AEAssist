@@ -43,6 +43,8 @@ internal static class Program
         // 构建期导出只读动作表，不建世界、不读 profile，先于 CLI/训练器初始化接走。
         if (string.Equals(mode, "facts-export", StringComparison.Ordinal))
             return FactsExportCommand.Run(args[1..]);
+        if (string.Equals(mode, "ai-run", StringComparison.Ordinal))
+            return AiRunCheck.RunCommand(args[1..]);
         if (string.Equals(mode, "fidelity", StringComparison.Ordinal))
         {
             TrainingWorld.Configure(allowResearch: true);
@@ -208,6 +210,8 @@ internal static class Program
               trace    [--episode-ms=150000] [--schedule=free|demo|immune|mix1..mix4] [--opener=…] [--ban=…]
 
             评测与门禁
+              ai-run [--config=Debug|Release] [--acr-dir=<path>]
+                       诗人 AI 六阶段端到端无头验收（自由/关爆发/关 DoT/禁用技能/定时抑制/倒计时开怪）。
               eval kpi [--json=path] [--tag=name] [--thresholds=<path>] [--fail-on-regression]
                        五原则 KPI 表；默认只读，--fail-on-regression 才判红。
               eval kpi-reference [--sets=reference,reference-101,reference-102] [--out=artifacts/fflogs]

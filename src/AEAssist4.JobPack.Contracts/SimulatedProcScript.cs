@@ -98,6 +98,8 @@ public sealed class SimulatedProcScript
     /// </summary>
     public SimulatedProcEvidence HawksEyeEvidence { get; }
 
+    private readonly IReadOnlyDictionary<SimulatedProcKind, SimulatedStatusProcChannel> _statusProcs;
+
     /// <summary>
     /// 按集合/数组构造。两个参数都可为 null（= 那个接缝不声明）。
     /// 鹰眼序号必须 ≥ 1；重复序号会去重（集合语义），但显式传 0 或负数当场抛——
@@ -107,7 +109,8 @@ public sealed class SimulatedProcScript
         IEnumerable<int>? hawksEyeAfterWeaponUse = null,
         IEnumerable<IEnumerable<bool>>? repertoirePerSong = null,
         IReadOnlyDictionary<uint, IReadOnlySet<int>>? hawksEyeAfterActionUse = null,
-        SimulatedProcEvidence hawksEyeEvidence = SimulatedProcEvidence.Unscripted)
+        SimulatedProcEvidence hawksEyeEvidence = SimulatedProcEvidence.Unscripted,
+        IReadOnlyDictionary<SimulatedProcKind, SimulatedStatusProcChannel>? statusProcs = null)
     {
         var hawksEye = new HashSet<int>();
         if (hawksEyeAfterWeaponUse is not null)
@@ -174,5 +177,66 @@ public sealed class SimulatedProcScript
             : HawksEyeAfterWeaponUse.Count > 0 || perActionGrants > 0
                 ? SimulatedProcEvidence.CastOnlyInference
                 : SimulatedProcEvidence.Unscripted;
+
+        var channels = new Dictionary<SimulatedProcKind, SimulatedStatusProcChannel>();
+        if (statusProcs is not null)
+        {
+            foreach (var (kind, channel) in statusProcs)
+            {
+                if (kind == SimulatedProcKind.None)
+                    continue;
+                ArgumentNullException.ThrowIfNull(channel, nameof(statusProcs));
+                channels[kind] = channel;
+            }
+        }
+
+        if (!channels.ContainsKey(SimulatedProcKind.HawksEye)
+            && (HawksEyeEvidence != SimulatedProcEvidence.Unscripted
+                || HawksEyeAfterActionUse.Count > 0
+                || HawksEyeAfterWeaponUse.Count > 0))
+        {
+            channels[SimulatedProcKind.HawksEye] = new SimulatedStatusProcChannel(
+                HawksEyeAfterWeaponUse,
+                HawksEyeAfterActionUse,
+                HawksEyeEvidence);
+        }
+
+        _statusProcs = new ReadOnlyDictionary<SimulatedProcKind, SimulatedStatusProcChannel>(channels);
+    }
+
+    /// <summary>
+    /// 按通用 proc 种类查询脚本裁决：命中已声明的脚本通道时返回 <c>true</c>/<c>false</c>；
+    /// 未声明该通道（且不是 <see cref="SimulatedProcEvidence.GrantObserved"/>）时返回 <c>null</c>，由调用方回落到概率采样。
+    /// </summary>
+    public bool? TryEvaluateStatusProc(SimulatedProcKind kind, uint actionId, int useOrdinal, int weaponUseOrdinal)
+    {
+        if (kind == SimulatedProcKind.None || !_statusProcs.TryGetValue(kind, out var channel))
+            return null;
+
+        if (channel.Evidence == SimulatedProcEvidence.GrantObserved)
+        {
+            return channel.AfterActionUse.Count > 0
+                && channel.AfterActionUse.TryGetValue(actionId, out var observed)
+                && observed.Contains(useOrdinal);
+        }
+
+        if (channel.AfterActionUse.Count > 0
+            && channel.AfterActionUse.TryGetValue(actionId, out var ordinals)
+            && ordinals.Contains(useOrdinal))
+        {
+            return true;
+        }
+
+        if (channel.AfterWeaponUse.Count > 0
+            && weaponUseOrdinal > 0
+            && channel.AfterWeaponUse.Contains(weaponUseOrdinal))
+        {
+            return true;
+        }
+
+        if (channel.AfterActionUse.Count > 0 || channel.AfterWeaponUse.Count > 0)
+            return false;
+
+        return null;
     }
 }

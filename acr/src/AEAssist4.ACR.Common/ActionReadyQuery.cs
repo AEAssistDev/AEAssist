@@ -1,0 +1,81 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.ACR.Common;
+
+/// <summary>统一的技能就绪、AoE 禁用与替换/升级 ID 校验查询（零堆分配）。</summary>
+public static class ActionReadyQuery
+{
+    /// <summary>检查动作快照是否就绪并遵守 AoE 禁用开关，命中时输出解析后的实际动作 ID。</summary>
+    public static bool TryReadyResolved(
+        ActionStateSnapshot? state,
+        in ActionCatalogEntry entry,
+        bool aoeDisabled,
+        out uint resolvedId)
+    {
+        if (state is { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } actual }
+            && (!aoeDisabled || !entry.HasOffensiveAoe(actual)))
+        {
+            resolvedId = actual;
+            return true;
+        }
+
+        resolvedId = 0;
+        return false;
+    }
+
+    /// <summary>检查动作在当前帧是否就绪、遵守 AoE 开关，且在不要求替换解析时与规范 ID 一致。</summary>
+    public static bool IsReady(ICombatFrame frame, in ActionCatalogEntry entry) =>
+        TryReadyResolved(FrameQuery.Action(frame, entry.Key), entry, frame.AoeDisabled, out var resolvedId)
+        && (entry.RequiresReplacementResolution || resolvedId == entry.CanonicalId);
+
+    /// <summary>检查动作是否已解锁且满足可选原生目标准入，命中时输出解析后的实际动作 ID。</summary>
+    public static bool TryUnlockedResolved(
+        ActionStateSnapshot? state,
+        out uint resolvedId,
+        ulong? nativeTargetObjectId = null)
+    {
+        if (state is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: { } actual }
+            && AcceptsNativeTarget(state, nativeTargetObjectId))
+        {
+            resolvedId = actual;
+            return true;
+        }
+
+        resolvedId = 0;
+        return false;
+    }
+
+    /// <summary>检查动作在指定截止时间内冷却是否就绪（含可选资源、AoE 开关与原生目标准入）。</summary>
+    public static bool TryReadyByResolved(
+        ActionStateSnapshot? state,
+        in ActionCatalogEntry entry,
+        long deadlineMs,
+        bool aoeDisabled,
+        out uint resolvedId,
+        ulong? nativeTargetObjectId = null,
+        bool requireResources = true)
+    {
+        if (state is
+            {
+                Availability: Availability.Available,
+                IsUnlocked: true,
+                ResolvedId: { } actual,
+                CooldownRemainingMs: >= 0 and { } remaining
+            }
+            && remaining <= deadlineMs
+            && (!requireResources || state.Value.IsResourceSufficient is not false)
+            && (!aoeDisabled || !entry.HasOffensiveAoe(actual))
+            && AcceptsNativeTarget(state, nativeTargetObjectId))
+        {
+            resolvedId = actual;
+            return true;
+        }
+
+        resolvedId = 0;
+        return false;
+    }
+
+    /// <summary>检查当前动作快照是否接受指定原生目标（未要求原生目标时恒为 true）。</summary>
+    public static bool AcceptsNativeTarget(ActionStateSnapshot? state, ulong? nativeTargetObjectId) =>
+        nativeTargetObjectId is null || state?.NativeAcceptedTargetObjectId == nativeTargetObjectId;
+}

@@ -29,6 +29,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     private readonly IDataManager _dataManager;
     private readonly IObjectTable _objectTable;
     private readonly IPlayerState _playerState;
+    // 静态 Action 表元信息缓存（ClassJobLevel 与 TargetArea 在运行期不变），避免每帧对每个动作查 Excel。
+    private readonly Dictionary<uint, (byte ClassJobLevel, bool TargetArea, bool Found)> _actionMetaCache = new();
 
     private float _animationLock;
 
@@ -152,8 +154,137 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         var local = _objectTable.LocalPlayer;
         if (local == null) return false;
-        return _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>() is { } sheet
-            && sheet.TryGetRow(spellId, out var row) && EffectivePlayerLevel >= row.ClassJobLevel;
+        return IsLevelEnoughForLevel(spellId, EffectivePlayerLevel);
+    }
+
+    internal int GetEffectivePlayerLevel() => EffectivePlayerLevel;
+
+    private bool IsLevelEnoughForLevel(uint spellId, int effectiveLevel)
+    {
+        var meta = ReadActionMeta(spellId);
+        return meta.Found && effectiveLevel >= meta.ClassJobLevel;
+    }
+
+    private (byte ClassJobLevel, bool TargetArea, bool Found) ReadActionMeta(uint spellId)
+    {
+        if (_actionMetaCache.TryGetValue(spellId, out var cached))
+            return cached;
+
+        var meta = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>() is { } sheet
+            && sheet.TryGetRow(spellId, out var row)
+            ? (row.ClassJobLevel, row.TargetArea, true)
+            : ((byte)0, false, false);
+        _actionMetaCache[spellId] = meta;
+        return meta;
+    }
+
+    // 帧采样热路径批量读取单个动作的全部实时状态：复用同一次 ActionManager 指针、GetAdjustedActionId 与 GetActionStatus。
+    internal unsafe ActionStateSnapshot SampleActionState(
+        AEAssist4.CombatRoutine.ActionSamplerEntry entry,
+        int effectiveLevel,
+        long animationLockMs,
+        out uint resolved,
+        out bool unlocked)
+    {
+        var am = ReadableInstance();
+        resolved = entry.RequiresReplacementResolution && am != null
+            ? am->GetAdjustedActionId(entry.CanonicalId)
+            : entry.CanonicalId;
+
+        var adjusted = am != null ? am->GetAdjustedActionId(resolved) : resolved;
+        var cap = am != null ? Math.Max((int)ActionManager.GetMaxCharges(adjusted, (uint)effectiveLevel), 1) : 0;
+        var current = am != null ? am->GetCurrentCharges(resolved) : 0u;
+        var group = am != null ? am->GetRecastGroup((int)ActionType.Action, adjusted) : -1;
+        var resolvedGroup = am != null
+            ? (resolved == adjusted ? group : am->GetRecastGroup((int)ActionType.Action, resolved))
+            : -1;
+        var detail = group >= 0 ? Detail(am, group) : null;
+
+        float perChargeSeconds = group < 0 || am == null
+            ? 0f
+            : group != GcdRecastGroup && cap > 1
+                ? SingleChargeSeconds(adjusted)
+                : am->GetRecastTimeForGroup(group);
+
+        var durationMs = am == null ? 0d : perChargeSeconds * 1000d;
+
+        float remainingMs;
+        if (am == null)
+        {
+            remainingMs = CooldownUnknownMs;
+        }
+        else
+        {
+            var readySeconds = group < 0
+                ? 0f
+                : detail == null
+                    ? CooldownUnknownMs
+                    : detail->IsActive ? MathF.Max(0f, perChargeSeconds - detail->Elapsed) : 0f;
+            var extra = am->GetAdditionalRecastGroup(ActionType.Action, adjusted);
+            if (extra >= 0)
+                readySeconds = MathF.Max(readySeconds, GroupRemainingSeconds(am, extra));
+            remainingMs = readySeconds * 1000f;
+        }
+
+        float nextChargeMs;
+        if (am == null)
+        {
+            nextChargeMs = CooldownUnknownMs;
+        }
+        else if (cap <= 1 || am->GetCurrentCharges(adjusted) >= cap)
+        {
+            nextChargeMs = 0f;
+        }
+        else if (detail == null)
+        {
+            nextChargeMs = CooldownUnknownMs;
+        }
+        else
+        {
+            var perCharge = SingleChargeSeconds(adjusted);
+            if (perCharge <= 0f)
+            {
+                nextChargeMs = 0f;
+            }
+            else
+            {
+                var progress = detail->Elapsed % perCharge;
+                nextChargeMs = (progress <= 0f ? perCharge : perCharge - progress) * 1000f;
+            }
+        }
+
+        var actionStatus = am != null ? am->GetActionStatus(ActionType.Action, resolved) : uint.MaxValue;
+        unlocked = am != null && actionStatus != 559 && IsLevelEnoughForLevel(resolved, effectiveLevel);
+        var ready = am != null && actionStatus == 0;
+        var usable = unlocked && (ready
+            || (entry.Kind == (byte)CombatRoutine.Contracts.ActionKind.Gcd
+                && entry.TargetCompatibility != (byte)ActionTargetCompatibility.Ground
+                && CanQueueGcd(resolved, remainingMs)));
+
+        var castTimeMs = am != null ? Math.Max(0, ActionManager.GetAdjustedCastTime(ActionType.Action, adjusted)) : 0L;
+        ushort? recastGroup = resolvedGroup < 0 ? null : (ushort)Math.Min(resolvedGroup, ushort.MaxValue);
+        var offCooldown = am != null && am->IsActionOffCooldown(ActionType.Action, adjusted);
+        var resourceSufficient = am != null && am->CheckActionResources(ActionType.Action, adjusted) == 0;
+
+        return new ActionStateSnapshot(
+            entry.Key,
+            Availability.Available,
+            entry.CanonicalId,
+            resolved,
+            unlocked,
+            usable,
+            (long)Math.Max(0d, durationMs),
+            (long)Math.Max(0f, remainingMs),
+            (byte)Math.Clamp(current, 0u, byte.MaxValue),
+            (byte)Math.Clamp(cap, 0, byte.MaxValue),
+            (long)Math.Max(0f, nextChargeMs),
+            castTimeMs,
+            animationLockMs,
+            recastGroup,
+            ActionManager.GetActionRange(resolved),
+            (ActionTargetCompatibility)entry.TargetCompatibility,
+            IsOffCooldown: offCooldown,
+            IsResourceSufficient: resourceSufficient);
     }
 
     // 冷却是否转好交给游戏判定：它会算上滑步窗口，拿 Total/Elapsed 自己比会漏掉那一段。
@@ -414,11 +545,11 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         if (ResolveEntity(frozenTarget.ObjectId).GameObject is not { } targetObject)
             return ActionRangeCheck.TargetUnresolved;
 
-        var row = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>()?.GetRow(spellId);
-        if (row == null)
+        var meta = ReadActionMeta(spellId);
+        if (!meta.Found)
             return ActionRangeCheck.TargetUnresolved;
         // 地面 AoE 类动作没有可判定的目标，游戏也只要求能放下。
-        if (row.Value.TargetArea)
+        if (meta.TargetArea)
             return ActionRangeCheck.Ok;
 
         var source = (GameObject*)(void*)player.Address;

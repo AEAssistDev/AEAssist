@@ -22,10 +22,8 @@ test/AEAssist4.CombatRoutine.Tests/ACR/
 # `git add -A` 会把整份快照（含 44 个 .cs 副本）写进历史。这里写进仓库级忽略。
 .superpowers/
 
-# codemap MCP 服务的数据目录（`index.json` 索引 + `CODE_MAP.md` 总览，2 MB 上下）。
-# 它是生成物：删掉只会让下一次查询多花约 0.5 s 重建，不该进历史。
-# 服务源码在 `.dsh/codemap-mcp/`，那个目录要进版本库。
-.dsh/codemap/
+# .dsh 目录（含 codemap 索引与本地临时工作文件）：忽略不提交。
+.dsh/
 
 # 本机凭据/密钥（FFLogs client id+secret 等）：只落本地，永不进版本控制。
 # 用法：把 `{ "clientId": "...", "clientSecret": "..." }` 写进 config/local/fflogs.json，

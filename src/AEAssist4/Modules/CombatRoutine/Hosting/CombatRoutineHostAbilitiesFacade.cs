@@ -48,7 +48,7 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
         _toastGui = toastGui;
         _pluginInterface = pluginInterface;
         _clock = services.GetRequiredService<IClock>();
-        Services = new CombatRoutineHostServicesFacade(services);
+        Services = new CombatRoutineHostServicesFacade(this, services);
         Commands = new ChatCommandHost(this);
         Ipc = new InterPluginHost(this);
         Chat = new GameChatHost(this);
@@ -73,26 +73,35 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
         _ipc.Clear();
     }
 
-    private void RegisterCommand(string command, ChatCommandHandler handler)
+    private static string NormalizeCommand(string command)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(command);
+        return command.StartsWith('/') ? command : "/" + command;
+    }
+
+    private ChatCommandRegistration RegisterCommand(string command, ChatCommandHandler handler)
     {
         ThrowIfDisposed();
-        ArgumentException.ThrowIfNullOrWhiteSpace(command);
+        var normalized = NormalizeCommand(command);
         ArgumentNullException.ThrowIfNull(handler);
-        if (!command.StartsWith('/')) command = "/" + command;
-        UnregisterCommand(command);
-        _commandManager.AddHandler(command, new CommandInfo(Handle) { HelpMessage = "ACR command", ShowInHelp = false });
-        _commands[command] = new(command, handler);
-        return;
+        UnregisterCommand(normalized);
+        _commandManager.AddHandler(normalized, new CommandInfo(Handle) { HelpMessage = "ACR command", ShowInHelp = false });
+        var registration = new ChatCommandRegistrationImpl(normalized, () => UnregisterCommand(normalized));
+        _commands[normalized] = new(normalized, handler, registration);
+        return registration;
 
         void Handle(string _, string arguments) => handler(arguments);
     }
 
     private void UnregisterCommand(string command)
     {
-        if (_commands.Remove(command, out var entry))
+        if (string.IsNullOrWhiteSpace(command))
+            return;
+        var normalized = command.StartsWith('/') ? command : "/" + command;
+        if (_commands.Remove(normalized, out var entry))
         {
             _commandManager.RemoveHandler(entry.Command);
-            entry.MarkReleased();
+            entry.Registration.MarkReleased();
         }
     }
 
@@ -187,14 +196,11 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
-    // 内部结构：聊天命令注册项。
+    // 内部结构：聊天命令注册项（持有句柄以在替换或注销时失效旧句柄，避免旧句柄 Dispose 误删新注册）。
     private sealed record CommandEntry(
         string Command,
-        ChatCommandHandler Handler)
-    {
-        public bool Released { get; private set; }
-        public void MarkReleased() => Released = true;
-    }
+        ChatCommandHandler Handler,
+        ChatCommandRegistrationImpl Registration);
 
     // 内部结构：IPC 通道注册项。
     private sealed record IpcEntry(
@@ -220,10 +226,7 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
     private sealed class ChatCommandHost(CombatRoutineHostAbilitiesFacade owner) : IChatCommandHost
     {
         public ChatCommandRegistration Register(string command, ChatCommandHandler handler)
-        {
-            owner.RegisterCommand(command, handler);
-            return new ChatCommandRegistrationImpl(command, () => owner.UnregisterCommand(command));
-        }
+            => owner.RegisterCommand(command, handler);
         public void Unregister(string command) => owner.UnregisterCommand(command);
     }
 
@@ -266,10 +269,30 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
         public void Error(string message) => owner.EmitLog(LogLevel.Error, message);
     }
 
-    // 宿主服务访问门面实现：从 Core DI 容器解析服务。ACR 通过共享程序集保证类型身份一致。
-    private sealed class CombatRoutineHostServicesFacade(IServiceProvider services) : ICombatRoutineHostServices
+    // 宿主服务访问门面实现：仅放行白名单内的 Contracts 服务与无事件/无原生钩子的只读 Dalamud 服务，
+    // 拦截 Core 内部服务与危险事件源（如 IFramework/IClientState/ICondition/IDutyState/IGameInteropProvider 等），
+    // 防止 ACR 绕过受管门面或订阅事件导致 ALC 卸载钉死。
+    private sealed class CombatRoutineHostServicesFacade(CombatRoutineHostAbilitiesFacade owner, IServiceProvider services) : ICombatRoutineHostServices
     {
-        public T? Get<T>() where T : class => services.GetService<T>();
-        public object? Get(Type serviceType) => services.GetService(serviceType);
+        private static readonly HashSet<Type> AllowedServices =
+        [
+            typeof(ICombatTimeline),
+            typeof(ICombatRoutineClock),
+            typeof(IDataManager),
+            typeof(ITextureProvider),
+            typeof(IObjectTable),
+            typeof(IPartyList),
+            typeof(ITargetManager),
+            typeof(IJobGauges),
+            typeof(IPlayerState),
+            typeof(IBuddyList),
+            typeof(IKeyState),
+        ];
+
+        public T? Get<T>() where T : class =>
+            owner._disposed || !AllowedServices.Contains(typeof(T)) ? null : services.GetService<T>();
+
+        public object? Get(Type serviceType) =>
+            owner._disposed || serviceType is null || !AllowedServices.Contains(serviceType) ? null : services.GetService(serviceType);
     }
 }

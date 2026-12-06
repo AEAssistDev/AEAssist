@@ -103,7 +103,8 @@ public sealed partial class SimulatedCombatWorld
     {
         _lastAdvanceActionId = actionId;
         _actionSequence++;
-        _useLog.Add((MonotonicTimeMs, actionId));
+        if (RecordDiagnostics)
+            _useLog.Add((MonotonicTimeMs, actionId));
 
         if (StorageSlotOf(spec, out var stored))
             _usedActionCounts[stored]++;
@@ -142,7 +143,7 @@ public sealed partial class SimulatedCombatWorld
     // 内容相等不代表同一行（两条 id 不同的条目可以有逐字段相同的其余部分），所以只认 id。
     private bool StorageSlotOf(in SimulatedActionSpec spec, out int stored)
     {
-        var slot = SortedSlotOf(_specIds, _specCount, spec.ActionId, SpecIdOf, out var found);
+        var slot = SortedSlotOf<uint, uint, IdentityUIntSelector>(_specIds, _specCount, spec.ActionId, out var found);
         stored = found ? _specSlots[slot] : -1;
         return found && (uint)stored < (uint)_usedActionCounts.Length;
     }
@@ -172,12 +173,18 @@ public sealed partial class SimulatedCombatWorld
     // 二分找 id 的槽位；found 为 false 时返回的是它该插入的位置（表按 id 升序）。
     // 二分本体在 `FixedTable` 那一份里（与替换边共用），这里只提供"拿什么当键"。
     private int SpecInsertionSlot(uint actionId, out bool found) =>
-        SortedSlotOf(_specIds, _specCount, actionId, SpecIdOf, out found);
+        SortedSlotOf<uint, uint, IdentityUIntSelector>(_specIds, _specCount, actionId, out found);
 
-    // 键投影：静态 lambda，JIT 会把它内联掉，不分配委托、也不捕获任何东西。
-    private static readonly Func<Replacement, uint> ReplacementFromOf = edge => edge.From;
+    // 值类型键提取器：供定长表泛型特化内联，避免热路径委托间接调用。
+    private readonly struct ReplacementFromSelector : IKeySelector<Replacement, uint>
+    {
+        public uint Select(in Replacement item) => item.From;
+    }
 
-    private static readonly Func<uint, uint> SpecIdOf = static id => id;
+    private readonly struct IdentityUIntSelector : IKeySelector<uint, uint>
+    {
+        public uint Select(in uint item) => item;
+    }
 
     private void SetReplacement(uint from, uint to, byte minLevel)
     {
@@ -221,7 +228,7 @@ public sealed partial class SimulatedCombatWorld
 
     // 二分找替换边的槽位。二分本体在 `FixedTable` 那一份里（与技能表共用）。
     private int ReplacementInsertionSlot(uint from, out bool found) =>
-        SortedSlotOf(_replacements, _replacementCount, from, ReplacementFromOf, out found);
+        SortedSlotOf<Replacement, uint, ReplacementFromSelector>(_replacements, _replacementCount, from, out found);
 
     // 一条单步替换边。多步链由多条边接起来，`Declare` 负责把规格里那两个字段翻成边。
     // `MinLevel` 是这一跳生效的最低等级（0 = 无条件）；它就是 `SimulatedActionSpec.ReplacementMinLevel`

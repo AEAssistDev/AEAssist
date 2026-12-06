@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
     <!-- 程序集名 = `<包目录名>.jobpack`：宿主按 `<文件夹名>/<文件夹名>.jobpack.dll` 找职业包，
          入口程序集仍是同目录的 `MachinistAI.dll`。两者同目录不同名，宿主不会把包当成 entry。 -->
     <AssemblyName>MachinistAI.jobpack</AssemblyName>

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
@@ -19,23 +18,23 @@ public sealed class ModuleStartupGenerator : IIncrementalGenerator
 {
     private const string ModuleAttr = "AEAssist4.Framework.Modules.ModuleAttribute";
     private const string IModuleFqn = "AEAssist4.Framework.Modules.IModule";
-    // 必须带 `global::` 前缀：line 47 是拿它和 ToDisplayString(FullyQualifiedFormat) 比的，
-    // 那个格式**一定**产出 `global::AEAssist4.Framework.Modules.IModuleStartup`。
-    // 常量漏掉前缀，比较就恒 false，IsDirectModule 永远为 true——于是文档写的"复杂模块"
-    // 路径（实例化并调 ConfigureServices，line 92-96）从未执行过，而且不报错、只是静默换了分支。
-    // 写法与 ServiceRegistrationGenerator.cs:19 的 FrameworkUpdateInterface 对齐。
+    // 必须带 `global::` 前缀：与 ToDisplayString(FullyQualifiedFormat) 保持一致，
+    // 否则复杂模块路径会静默退化。写法与 ServiceRegistrationGenerator 对齐。
     private const string IModuleStartupFqn = "global::AEAssist4.Framework.Modules.IModuleStartup";
 
     private static readonly SymbolDisplayFormat FqnFormat = SymbolDisplayFormat.FullyQualifiedFormat;
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var modules = context.SyntaxProvider.ForAttributeWithMetadataName(
-            ModuleAttr,
-            predicate: static (n, _) => n is ClassDeclarationSyntax,
-            transform: static (ctx, _) => ExtractModule(ctx));
+        var modules = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                ModuleAttr,
+                predicate: static (n, _) => n is ClassDeclarationSyntax,
+                transform: static (ctx, _) => ExtractModule(ctx))
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<ModuleInfo>(items));
 
-        context.RegisterSourceOutput(modules.Collect(), static (sp, arr) => Emit(sp, arr));
+        context.RegisterSourceOutput(modules, static (sp, arr) => Emit(sp, arr));
     }
 
     // 返回 (FQN, IsDirectModule)。IsDirectModule=true 表示该类直接实现 IModule（非 IModuleStartup）。
@@ -49,15 +48,19 @@ public sealed class ModuleStartupGenerator : IIncrementalGenerator
         return new ModuleInfo(TypeName.From(symbol), !implementsStartup);
     }
 
-    private static void Emit(SourceProductionContext sp, ImmutableArray<ModuleInfo> modules)
+    private static void Emit(SourceProductionContext sp, EquatableArray<ModuleInfo> modules)
     {
-        if (modules.IsDefaultOrEmpty)
+        if (modules.IsEmpty)
             return;
 
-        var distinctModules = modules.Distinct().ToImmutableArray();
+        var distinctModules = modules.AsImmutableArray().Distinct().ToImmutableArray();
         var moduleInterface = new TypeName($"global::{IModuleFqn}", "AEAssist4.Framework.Modules", "IModule");
         var allTypes = distinctModules.Select(m => m.Type).Concat(new[] { moduleInterface });
-        var collisions = allTypes.GroupBy(t => t.Name).Where(g => g.Select(t => t.Fqn).Distinct().Count() > 1).Select(g => g.Key).ToImmutableHashSet();
+        var collisions = allTypes
+            .GroupBy(t => t.Name)
+            .Where(g => g.Select(t => t.Fqn).Distinct().Count() > 1)
+            .Select(g => g.Key)
+            .ToImmutableHashSet();
         var namespaces = allTypes
             .Where(t => !collisions.Contains(t.Name) && t.Namespace.Length > 0)
             .Select(t => t.Namespace)
@@ -106,64 +109,5 @@ public sealed class ModuleStartupGenerator : IIncrementalGenerator
         collisions.Contains(type.Name) ? type.Fqn : type.Name;
 
     // 模块元信息（类型 + 是否直接 IModule 而非 IModuleStartup），供生成 AddGeneratedModules。
-    private readonly struct ModuleInfo
-    {
-        public ModuleInfo(TypeName type, bool isDirectModule)
-        {
-            Type = type;
-            IsDirectModule = isDirectModule;
-        }
-
-        public TypeName Type { get; }
-        public bool IsDirectModule { get; }
-    }
-
-    // 类型符号的轻量标识（FQN/命名空间/简单名），用于生成注册代码。
-    private readonly struct TypeName
-    {
-        public TypeName(string fqn, string ns, string name)
-        {
-            Fqn = fqn;
-            Namespace = ns;
-            Name = name;
-        }
-
-        public string Fqn { get; }
-        public string Namespace { get; }
-        public string Name { get; }
-
-        public static TypeName From(INamedTypeSymbol symbol) => new(
-            symbol.ToDisplayString(FqnFormat),
-            ContainingNamespaceOf(symbol),
-            DisplayNameOf(symbol));
-
-        // 与 ServiceRegistrationGenerator.TypeName.From 同一口径（两处必须一致，否则同一个
-        // 嵌套类型在两个生成器里会得到两个不同的名字）。命名空间走"取最外层那个类型"的写法：
-        // symbol.ContainingNamespace 对嵌套类型本来就返回最外层那个命名空间，所以这一层是
-        // 防御性的；真正的落点在下面的 DisplayNameOf。
-        private static string ContainingNamespaceOf(INamedTypeSymbol symbol)
-        {
-            var outermost = symbol;
-            while (outermost.ContainingType is { } outer)
-                outermost = outer;
-
-            return outermost.ContainingNamespace.IsGlobalNamespace
-                ? string.Empty
-                : outermost.ContainingNamespace.ToDisplayString();
-        }
-
-        // 嵌套类型必须是 `Outer.Inner`；简单名在命名空间层不存在，会生成 CS0246 的代码。
-        private static string DisplayNameOf(INamedTypeSymbol symbol)
-        {
-            if (symbol.ContainingType is null)
-                return symbol.Name;
-
-            var parts = new List<string>();
-            for (var current = symbol; current is not null; current = current.ContainingType)
-                parts.Add(current.Name);
-
-            parts.Reverse();
-            return string.Join(".", parts);
-        }
-    }
+    private readonly record struct ModuleInfo(TypeName Type, bool IsDirectModule);
 }

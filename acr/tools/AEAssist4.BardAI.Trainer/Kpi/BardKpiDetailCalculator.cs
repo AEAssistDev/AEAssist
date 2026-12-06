@@ -79,7 +79,7 @@ internal static class BardKpiDetailCalculator
     // 这一发会不会给自己挂鹰眼：事实表里带 `ProcPermille > 0` 的鹰眼状态才算。
     private static bool GrantsHawksEye(int actionId)
     {
-        var spec = BardActionTable.Find(actionId);
+        var spec = BardKernelActionTable.Find(actionId);
         if (spec is null)
             return false;
 

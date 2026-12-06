@@ -1,5 +1,6 @@
 using AEAssist.ACR.BardAI.Policy;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests.Bard;

@@ -119,16 +119,16 @@ public class DeathRecoveryPolicyTests
             new BardGauge(BardSong.WanderersMinuet, 30_000, 2, 80, BardCoda.Wanderer, BardCoda.Mage, BardCoda.None)));
         // 铺一份"正在唱放浪神、带 80 灵魂之声 / 2 层诗心"的量谱；死亡必须清成空，不是回到训练跑道的初始资源。
         Assert.Equal(BardSong.WanderersMinuet, world.ReadActiveSong());
-        Assert.True(world.SoulVoice > 0);
-        Assert.True(world.Repertoire > 0);
+        Assert.True(world.ReadSoulVoice() > 0);
+        Assert.True(world.ReadRepertoire() > 0);
 
         world.SetSchedule(new FightSchedule([new FightSegment(0, 8_000, FightWindow.PlayerDead)]));
         world.Advance(100);
 
         Assert.True(world.IsPlayerDead);
         Assert.Equal(BardSong.None, world.ReadActiveSong());
-        Assert.Equal(0, world.SoulVoice);
-        Assert.Equal(0, world.Repertoire);
+        Assert.Equal(0, world.ReadSoulVoice());
+        Assert.Equal(0, world.ReadRepertoire());
     }
 
     private static EpisodeResult Run(BardPolicy policy, int? deathStartMs, int durationMs)

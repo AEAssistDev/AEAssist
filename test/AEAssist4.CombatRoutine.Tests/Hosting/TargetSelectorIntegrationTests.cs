@@ -677,9 +677,9 @@ public sealed class TargetSelectorIntegrationTests
         var other = own with { ObjectId = 13, PositionYalms = new(-16, 0, 0) };
         var friendly = own with { ObjectId = 14, DataId = 10490, CurrentHp = 1 };
         var bossEntity = new SimEntity(boss, "Pestilent Headsman");
-        var ownEntity = new SimEntity(own, "Own Hellmaker") { ObjectKind = ObjectKind.BattleNpc };
-        var otherEntity = new SimEntity(other, "Other Hellmaker") { ObjectKind = ObjectKind.BattleNpc };
-        var friendlyEntity = new SimEntity(friendly, "Friendly NPC") { ObjectKind = ObjectKind.BattleNpc };
+        var ownEntity = new SimEntity(own, "Own Hellmaker") { ObjectKind = SimObjectKind.BattleNpc };
+        var otherEntity = new SimEntity(other, "Other Hellmaker") { ObjectKind = SimObjectKind.BattleNpc };
+        var friendlyEntity = new SimEntity(friendly, "Friendly NPC") { ObjectKind = SimObjectKind.BattleNpc };
         world.SetEntities([bossEntity, otherEntity, friendlyEntity]);
         world.SetEnemyList([11]);
         world.SetStatuses([new(world.Player.ObjectId, 4545, null, null, null)]);

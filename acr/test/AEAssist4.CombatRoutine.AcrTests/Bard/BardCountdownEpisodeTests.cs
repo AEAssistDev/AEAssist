@@ -98,10 +98,10 @@ public sealed class BardCountdownEpisodeTests
     // "目标侧施加状态"或"纯伤害"：诗人所有伤害动作要么有威力，要么给目标挂 DoT。
     private static bool HitsTarget(uint actionId)
     {
-        var spec = BardActionTable.Find((int)actionId);
+        var spec = BardKernelActionTable.Find((int)actionId);
         if (spec is null)
             return false;
-        return BardActionTable.RequiresHostileTarget(spec) || spec.Potency > 0f;
+        return BardKernelActionTable.RequiresHostileTarget(spec) || spec.Potency > 0f;
     }
 
     private static string Describe(EpisodeResult result)

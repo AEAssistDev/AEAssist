@@ -12,26 +12,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
-    <ProjectReference Include="..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- 夹具用 Assert 做前置校验，故与测试工程同一套 xunit。 -->
-    <PackageReference Include="xunit.v3.extensibility.core" Version="3.2.2" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="Dalamud">
       <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Lumina">
-      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="Lumina.Excel">
-      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>

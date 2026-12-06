@@ -28,7 +28,9 @@ public enum PackageCallbackKind
     /// <summary>只读AoE目标评估。</summary>
     AoeTargeting,
     /// <summary>自动AoE减伤决策。</summary>
-    Mitigation
+    Mitigation,
+    /// <summary>自定义 UI 页签绘制。</summary>
+    CustomUiTab
 }
 
 // 全局唯一的回调单元 id。
@@ -92,6 +94,25 @@ public sealed class PackageInvocationRegistry
     public IReadOnlyList<string> Diagnostics => _diagnostics;
     public PackageRegistryRootCount RootCount => new(_sessions.Count, _callbacks.Count, _sessions.Values.Sum(session => session.Active));
 
+    /// <summary>查询指定目录是否仍有尚未完成关闭的会话（含正在排空中的关闭会话）。</summary>
+    public bool HasActiveSessionForFolder(string folderName)
+    {
+        foreach (var pair in _sessions)
+            if (string.Equals(pair.Key.FolderName, folderName, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
+    /// <summary>查询指定目录当前仍处于借用中的租约总数。</summary>
+    public int GetActiveLeasesForFolder(string folderName)
+    {
+        var active = 0;
+        foreach (var pair in _sessions)
+            if (string.Equals(pair.Key.FolderName, folderName, StringComparison.OrdinalIgnoreCase))
+                active += pair.Value.Active;
+        return active;
+    }
+
     public void RegisterSession(PackageSessionKey sessionKey, Action release)
     {
         _sessions.Add(sessionKey, new SessionState(release));
@@ -107,43 +128,61 @@ public sealed class PackageInvocationRegistry
     }
 
     public InvocationResult<T> Invoke<T>(CallbackId id, PackageSessionKey owner, PackageCallbackKind kind, Func<Delegate, T> invoke)
+        => Invoke(id, owner, kind, in invoke, static (callback, fn) => fn(callback));
+
+    /// <summary>
+    /// 零分配包回调调用：以泛型状态参数配合静态委托消除调用方闭包，并在方法内以 try/finally
+    /// 直接维护会话活跃计数与关闭排空，不再每次回调分配 InvocationLease 与 Release 闭包。
+    /// </summary>
+    public InvocationResult<TResult> Invoke<TState, TResult>(
+        CallbackId id,
+        PackageSessionKey owner,
+        PackageCallbackKind kind,
+        in TState state,
+        Func<Delegate, TState, TResult> invoke)
     {
-        var lease = TryAcquire(id, owner, kind);
-        if (lease == null)
+        if (!_callbacks.TryGetValue(id, out var cell)
+            || cell.Owner != owner
+            || cell.Kind != kind
+            || !_sessions.TryGetValue(owner, out var session)
+            || session.Closing && !(session.AllowExit && kind == PackageCallbackKind.Exit))
         {
             Record($"CallbackRejected:{kind}");
             return new(false, PackageResultReason.CallbackRejected, default);
         }
-        using (lease)
+
+        session.Active++;
+        try
         {
-            try
-            {
-                return new(true, PackageResultReason.None, invoke(lease.Callback));
-            }
-            catch (SettingAccessException exception)
-            {
-                // 设置读取出错是作者写错了 key 或 reader，不能跟普通回调异常一样静默吞掉——否则表现
-                // 成"开关点了没反应"，没人查得出来。单独归类，由 PackageRotationProxy 把该 rotation 停掉。
-                // 原文随结果交回调用方（`Fault`），proxy 从这里取详情打日志。
-                Record($"SettingFault:{exception.Message}");
-                return new(false, PackageResultReason.SettingFault, default, exception);
-            }
-            catch (Exception exception)
-            {
-                // 职责 1（异常隔离）：包 callback 的任何异常都在此边界吞掉并转为失败结果。
-                // 不吞的话异常会沿 PackageRotationProxy → CombatScheduler → IFramework.Update
-                // 一路冒泡，单个 ACR 的 bug 就能打断整帧主循环。这里是"隔离"，不止是"检测"。
-                //
-                // 隔离 ≠ 静默：结果里的 `Fault` 带走异常（生命周期通知据此让 selection 失败、填 `FaultDetail`），
-                // 日志里再按门控留一条 Warning。这条 Warning 是**唯一**覆盖全部回调种类（resolver / plan step /
-                // command / Enter / Exit / Update / execution event）的落盘痕迹——`_diagnostics` 那个环形缓冲
-                // 撑不起这个职责：它今天没有任何生产读取方，只在内存里、没人读的字符串等于没记。
-                // 门控不是整洁要求：`OnUpdate` 每帧都可能抛，不限流的话 async sink 满了会把别的日志一起悄悄丢掉。
-                if (_sessions.TryGetValue(owner, out var session) && ShouldLogFault(session, kind, exception))
-                    CoreLogger.Warning($"ACR callback {kind} faulted; the fault is isolated at the invocation boundary and the host continues. {exception}");
-                Record($"CallbackFailed:{kind}");
-                return new(false, PackageResultReason.CallbackFailed, default, exception);
-            }
+            return new(true, PackageResultReason.None, invoke(cell.Callback, state));
+        }
+        catch (SettingAccessException exception)
+        {
+            // 设置读取出错是作者写错了 key 或 reader，不能跟普通回调异常一样静默吞掉——否则表现
+            // 成"开关点了没反应"，没人查得出来。单独归类，由 PackageRotationProxy 把该 rotation 停掉。
+            // 原文随结果交回调用方（`Fault`），proxy 从这里取详情打日志。
+            Record($"SettingFault:{exception.Message}");
+            return new(false, PackageResultReason.SettingFault, default, exception);
+        }
+        catch (Exception exception)
+        {
+            // 职责 1（异常隔离）：包 callback 的任何异常都在此边界吞掉并转为失败结果。
+            // 不吞的话异常会沿 PackageRotationProxy → CombatScheduler → IFramework.Update
+            // 一路冒泡，单个 ACR 的 bug 就能打断整帧主循环。这里是"隔离"，不止是"检测"。
+            //
+            // 隔离 ≠ 静默：结果里的 `Fault` 带走异常（生命周期通知据此让 selection 失败、填 `FaultDetail`），
+            // 日志里再按门控留一条 Warning。这条 Warning 是**唯一**覆盖全部回调种类（resolver / plan step /
+            // command / Enter / Exit / Update / execution event）的落盘痕迹——`_diagnostics` 那个环形缓冲
+            // 撑不起这个职责：它今天没有任何生产读取方，只在内存里、没人读的字符串等于没记。
+            // 门控不是整洁要求：`OnUpdate` 每帧都可能抛，不限流的话 async sink 满了会把别的日志一起悄悄丢掉。
+            if (ShouldLogFault(session, kind, exception))
+                CoreLogger.Warning($"ACR callback {kind} faulted; the fault is isolated at the invocation boundary and the host continues. {exception}");
+            Record($"CallbackFailed:{kind}");
+            return new(false, PackageResultReason.CallbackFailed, default, exception);
+        }
+        finally
+        {
+            Release(owner, session);
         }
     }
 

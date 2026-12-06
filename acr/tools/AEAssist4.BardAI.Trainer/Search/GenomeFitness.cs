@@ -77,9 +77,15 @@ internal sealed class GenomeFitness
     };
 
     /// <summary>评估一份装配；值越大越好。</summary>
-    public double Evaluate(PolicyAssembly assembly)
+    public double Evaluate(PolicyAssembly assembly) => Evaluate(assembly, _threads);
+
+    /// <summary>
+    /// 按指定内层场景并行度评估一份装配；外层已按候选并行（如 CMA-ES / 离散穷举）时传 1，
+    /// 避免嵌套 Parallel.For 造成线程池过度竞争，同时在外层跑满全核并保持 100% 确定性。
+    /// </summary>
+    public double Evaluate(PolicyAssembly assembly, int innerThreads)
     {
-        var results = EpisodeEvaluation.EvaluateIndependent(_episode, _scenarios, _threads, assembly);
+        var results = EpisodeEvaluation.EvaluateIndependent(_episode, _scenarios, Math.Max(1, innerThreads), assembly);
         return EpisodeSuite.Aggregate(_scenarios, results);
     }
 }

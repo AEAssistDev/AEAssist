@@ -117,11 +117,10 @@ public sealed partial class SimulatedCombatWorld
 
     public float AnimationLock => _animationLockMs;
 
-    // 世界不建模玩家速度：技能速度/咏唱速度报"读不到"（null），而不是编一个 0。
-    // 这样 `stats` section 在模拟器里显示 `-`，不会把"没建模"伪装成"速度是 0、GCD 2500"。
-    public uint? SkillSpeed => null;
+    // 返回世界配置的速度属性；未声明速度覆盖时为 null，避免把"未配置"伪装成 0。
+    public uint? SkillSpeed => _skillSpeed;
 
-    public uint? SpellSpeed => null;
+    public uint? SpellSpeed => _spellSpeed;
 
     // 暴击/直击/信念是世界建模的面板输入（`SetCombatStats`，等价于真机的 PlayerState.Attributes），
     // 所以报实际值：模拟器面板与 `stats` section 读到的就是这一场推演用的属性。

@@ -21,6 +21,7 @@
        但 `WhiteMageAI.jobpack.dll` 与本包并列发布在同一个包目录，不再复制一份。 -->
   <ItemGroup>
     <ProjectReference Include="..\AEAssist4.JobPack.WhiteMage\AEAssist4.JobPack.WhiteMage.csproj" Private="false" />
+    <ProjectReference Include="..\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" />
   </ItemGroup>
 
   <ItemGroup>

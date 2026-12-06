@@ -5,7 +5,7 @@
     <PackageProjectUrl>https://github.com/anonymous/AEAssist4</PackageProjectUrl>
     <IsPackable>false</IsPackable>
     <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\$(Configuration)\AEAssist4\</OutputPath>
-    <DalamudLibPath Condition="$(DALAMUD_HOME) == ''">$(AppData)\XIVLauncherCN\addon\Hooks\dev\</DalamudLibPath>
+    <DalamudLibPath Condition="'$(DALAMUD_HOME)' == ''">$(DalamudDevPath)\</DalamudLibPath>
     <Platforms>x64</Platforms>
     <!-- DalamudPackager 既生成插件清单 JSON（Dalamud 靠它加载），也会顺手打一个 zip。
          清单必须有，zip 不需要（本仓分发形态是整目录拷贝）；打包与否由本工程的

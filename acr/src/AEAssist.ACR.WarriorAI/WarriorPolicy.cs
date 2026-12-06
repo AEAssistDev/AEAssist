@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Warrior;
 using static AEAssist4.JobPack.Warrior.WarriorActions;
@@ -234,18 +235,12 @@ internal static class WarriorPolicy
     private static ResolverResult WeaponSkill(in ActionCatalogEntry action, ActionTarget hostile) =>
         IntentBuild.Gcd(action.Key, action.TargetCompatibility == ActionTargetCompatibility.Self ? ActionTarget.Self : hostile);
 
-    internal static bool TryLevel(ICombatFrame frame, out byte level)
-    {
-        level = (frame.Encounter.IsLevelSynced == true ? frame.Encounter.SyncedLevel : frame.Player.Level) ?? 0;
-        return frame.Player is { JobId: JobId.Warrior, IsDead: false } && frame.Encounter.IsPvp != true
-            && level is >= 1 and <= 100;
-    }
+    internal static bool TryLevel(ICombatFrame frame, out byte level) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.Warrior, 1, 100, out level);
 
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
-        FrameQuery.Action(frame, action.Key) is
-            { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } id }
-        && Accepts(action, id)
-        && (!frame.AoeDisabled || !action.HasOffensiveAoe(id));
+        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
+        && Accepts(action, id);
 
     // 无敌对标志的当前目标必须由游戏逐技能确认；超出常规射程时仍查原生射程和视线。
     private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
@@ -265,33 +260,9 @@ internal static class WarriorPolicy
     private static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
 
-    private static EntitySnapshot? AttackTarget(ICombatFrame frame)
-    {
-        if (!FrameQuery.TryCurrentEntity(frame, out var target)
-            || TargetSelection.Admit(frame, target.ObjectId) != TargetAdmission.Admitted)
-            return null;
-        if (target.IsHostile == true)
-            return target;
-        if (target.Category != CombatEntityCategory.Friendly)
-            return null;
+    private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
+        TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
 
-        foreach (ref readonly var action in frame.ActionStates.Span)
-            if (action.NativeAcceptedTargetObjectId == target.ObjectId)
-                return target;
-        return null;
-    }
-
-    private static int CountNearby(ICombatFrame frame)
-    {
-        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
-            return 0;
-
-        var circle = new AoeCircle(position, CircleRadius);
-        var result = 0;
-        foreach (ref readonly var enemy in frame.Entities.Span)
-            if (enemy.IsHostile == true && circle.Contains(enemy)
-                && TargetSelection.Admit(frame, enemy.ObjectId) == TargetAdmission.Admitted)
-                result++;
-        return result;
-    }
+    private static int CountNearby(ICombatFrame frame) =>
+        frame.AoeDisabled ? 0 : TargetQuery.CountAdmittedInCircle(frame, frame.Player.PositionYalms, CircleRadius);
 }

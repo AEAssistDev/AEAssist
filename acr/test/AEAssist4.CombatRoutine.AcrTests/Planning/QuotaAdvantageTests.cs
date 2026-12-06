@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using AEAssist.ACR.BardAI.Bard;
-using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
@@ -32,9 +31,9 @@ internal sealed class QuotaCompiler
         _periodMs = periodMs;
 
         BardActionSpec? selected = null;
-        foreach (var spec in BardActionTable.Actions)
+        foreach (var spec in BardKernelActionTable.Actions)
         {
-            if (BardActionTable.IsSuperseded(spec.ActionId) || !feature(spec))
+            if (BardKernelActionTable.IsSuperseded(spec.ActionId) || !feature(spec))
                 continue;
             selected = spec;
             break;
@@ -42,7 +41,7 @@ internal sealed class QuotaCompiler
 
         var picked = selected ?? throw new InvalidOperationException(
             "the semantic feature must select at least one fact-table action");
-        Assert.False(BardActionTable.RequiresHostileTarget(picked),
+        Assert.False(BardKernelActionTable.RequiresHostileTarget(picked),
             "C1 uses a self-target action; a hostile-target action needs an enemy in the state");
 
         _actionId = picked.ActionId;
@@ -149,7 +148,7 @@ public sealed class QuotaAdvantageTests(ITestOutputHelper output)
     // 换动作名、重排 catalog 都改不了这一选。
     private static readonly ResourceFeature DirectGcdFeature =
         (in BardActionSpec spec) => spec.Potency > 0f && spec.IsGcd
-                                    && !BardActionTable.RequiresHostileTarget(spec)
+                                    && !BardKernelActionTable.RequiresHostileTarget(spec)
                                     && spec.Preconditions is not { Length: > 0 };
 
     private static readonly QuotaPredicate Always = (in PlannerState _) => true;

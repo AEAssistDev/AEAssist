@@ -10,21 +10,37 @@ namespace AEAssist4.CombatRoutine;
 
 // CombatRoutine 热键：接收宿主输入并派发命中热键。
 [Service]
-public sealed class CombatRoutineHotkeys(IRotationUiService ui, IBindingDispatcher dispatcher, ICombatHotkeyInput input, HotkeyCapture capture)
+public sealed class CombatRoutineHotkeys
 {
+    private readonly IRotationUiService _ui;
+    private readonly IBindingDispatcher _dispatcher;
+    private readonly ICombatHotkeyInput _input;
+    private readonly HotkeyCapture _capture;
+    private readonly Func<HotkeyDispatch, bool> _dispatchHandler;
+    private IRotationUiSession? _activeSession;
+
+    public CombatRoutineHotkeys(IRotationUiService ui, IBindingDispatcher dispatcher, ICombatHotkeyInput input, HotkeyCapture capture)
+    {
+        _ui = ui;
+        _dispatcher = dispatcher;
+        _input = input;
+        _capture = capture;
+        _dispatchHandler = DispatchActive;
+    }
+
     public void Process(bool enabled, bool paused, bool stopped, bool inCombat, long monotonicMs)
     {
-        var session = ui.Current;
+        var session = _ui.Current;
         if (session is null)
             return;
 
-        var snapshot = input.Capture(paused, inCombat) with { IsEnabled = enabled, IsStopped = stopped, MonotonicMs = monotonicMs };
+        var snapshot = _input.Capture(paused, inCombat) with { IsEnabled = enabled, IsStopped = stopped, MonotonicMs = monotonicMs };
 
         // 边沿先采、且不受录制状态影响：录制期间"上一帧按住的集合"照样每帧推进，
         // 否则退出录制的那一帧会把录制时按着的那个键算成一次新按下。
-        capture.Observe(snapshot.PressedKeys);
+        _capture.Observe(snapshot.PressedKeys);
 
-        if (capture.IsRecording)
+        if (_capture.IsRecording)
         {
             // 录制期间一次都不派发：改键时按下去的那一下真的打出动作（或喝掉一瓶药），在副本里是事故。
             // 但输入仍要交给会话——它据此把按住的键记进抑制集合、并把这些键标成"这一帧已经按过了"，
@@ -35,8 +51,19 @@ public sealed class CombatRoutineHotkeys(IRotationUiService ui, IBindingDispatch
         }
 
         // 触发它的热键 key 一起传下去，只用于诊断来源——声明式模板那条路本来就这么记。
-        session.EvaluateHotkeys(snapshot, candidate => Dispatch(dispatcher, session, candidate));
+        _activeSession = session;
+        try
+        {
+            session.EvaluateHotkeys(snapshot, _dispatchHandler);
+        }
+        finally
+        {
+            _activeSession = null;
+        }
     }
+
+    private bool DispatchActive(HotkeyDispatch candidate)
+        => _activeSession is { } session && Dispatch(_dispatcher, session, candidate);
 
     // 一个命中候选 → 一次派发。**按键路径与"点浮层按钮"共用这一张映射表**：
     // 分成两份的那天，同一个热键会按"你是按的还是点的"给出两种行为，而那种不一致是最难解释的

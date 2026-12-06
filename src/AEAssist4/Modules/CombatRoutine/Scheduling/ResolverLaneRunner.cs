@@ -27,7 +27,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
         if (pullOnly && !window.CanSubmitGcd && !window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
             return (null, false);
 
-        var registrations = _resolvers.Ensure(rotation);
+        _resolvers.Ensure(rotation);
         Span<ResolverLane> lanes = stackalloc ResolverLane[3];
         var laneCount = 1;
         lanes[0] = pullOnly ? ResolverLane.Pull : ResolverLane.Always;
@@ -39,12 +39,10 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
         }
         for (var laneIndex = 0; laneIndex < laneCount; laneIndex++)
         {
-            var lane = lanes[laneIndex];
-            for (var index = 0; index < registrations.Length; index++)
+            var laneRegistrations = _resolvers.ForLane(lanes[laneIndex]);
+            for (var index = 0; index < laneRegistrations.Length; index++)
             {
-                var registration = registrations[index];
-                if (registration.Lane != lane)
-                    continue;
+                var registration = laneRegistrations[index];
 
                 diagnostics.NoteRuleEvaluated();
 

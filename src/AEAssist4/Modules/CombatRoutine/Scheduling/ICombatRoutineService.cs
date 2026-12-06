@@ -12,6 +12,8 @@ public interface ICombatRoutineService
     bool IsAutoMitigationEnabled { get; set; }
     bool IsBurstEnabled { get; set; }
     bool IsAoeEnabled { get; set; }
+    /// <summary>当前生效的禁咏唱/临时停手状态 id；无停手状态时为 null（供用户面轻量查询，避免构造全量 Snapshot）。</summary>
+    uint? NoCastingStatusId => null;
     CombatRoutineSnapshot Snapshot { get; }
     ContractExecutionResult RequestSprint(string source = "ui-sprint");
     /// <summary>调用命名命令。<paramref name="invokerKey"/> 是触发它的把手名（热键 key 等），只用于诊断来源。</summary>

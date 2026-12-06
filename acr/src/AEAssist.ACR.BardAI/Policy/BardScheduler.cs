@@ -5,7 +5,6 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Bard;
 
 using AEAssist.ACR.BardAI.Bard;
-using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 using AEAssist.ACR.BardAI.Valuation;
 
 namespace AEAssist.ACR.BardAI.Policy;
@@ -26,6 +25,10 @@ public readonly record struct ScheduledStep(uint ActionId);
 /// </summary>
 public sealed class BardScheduler
 {
+    // 爆发搁置诊断开关：启动时读取一次环境变量，避免热路径反复读取进程环境块。
+    private static readonly bool TraceBurstBlockEnabled =
+        Environment.GetEnvironmentVariable("BARD_TRACE_BURST_BLOCK") is not null;
+
     private const long NeverMs = long.MinValue;
 
     private SchedulePlan _plan;
@@ -402,7 +405,7 @@ public sealed class BardScheduler
         _burstStepSkipCount++;
 
         _burstBlockedUntil[index] = state.NowMs + BurstRetryMs(retryAfterMs);
-        if (Environment.GetEnvironmentVariable("BARD_TRACE_BURST_BLOCK") is not null)
+        if (TraceBurstBlockEnabled)
         {
             Console.Error.WriteLine(
                 "[burst-block] now=" + state.NowMs.ToString(CultureInfo.InvariantCulture)
@@ -476,7 +479,7 @@ public sealed class BardScheduler
             return false;
 
         // 目录项的规范 id 与事实表的动作 id 同值（100 级形态；不做替换解析），所以这里直接查事实表。
-        var spec = BardActionTable.Find((int)BardActions.Of(catalog).CanonicalId);
+        var spec = BardKernelActionTable.Find((int)BardActions.Of(catalog).CanonicalId);
         return spec is not null && BardSongCycle.TryTargetSong(in spec, out _);
     }
 
@@ -655,10 +658,10 @@ public sealed class BardScheduler
     // 这一发在自己的复唱组里还有充能吗。查不到动作或查不到组就当「有」：调度器不猜职业表。
     private static bool HasCharge(in PlannerState state, uint actionId)
     {
-        if (BardActionTable.Find((int)actionId) is not { } spec)
+        if (BardKernelActionTable.Find((int)actionId) is not { } spec)
             return true;
 
-        var group = state.IndexOfRecastGroup(BardActionTable.GroupKeyOf(spec));
+        var group = state.IndexOfRecastGroup(BardKernelActionTable.GroupKeyOf(spec));
         return group < 0 || state.RecastGroups[group].Charges > 0;
     }
 
@@ -776,7 +779,7 @@ public sealed class BardScheduler
     // 两者的对应关系由事实表给出，不在这里另写一张表。
     private int SongOfStep(int index)
     {
-        var spec = BardActionTable.Find((int)_plan.SongAxis[index].ActionId);
+        var spec = BardKernelActionTable.Find((int)_plan.SongAxis[index].ActionId);
         return spec is not null && BardSongCycle.TryTargetSong(in spec, out var song) ? (int)song : 0;
     }
 

@@ -11,8 +11,8 @@ namespace AEAssist4.Simulation;
 // （跳一跳 DoT、到期一条状态、放出一发排队动作、重排下一个事件）。
 public sealed partial class SimulatedCombatWorld
 {
-    // 事件队列容量。一场 10 分钟的战斗大约几千条（GCD 每次 3 条、DoT 每 3 秒每条 1 条），
-    // 32768 留足余量；满了抛异常而不是丢，见 `WorldEventQueue.Push`。
+    // 事件队列初始容量与上限：初始 1024 避开 LOH，按需翻倍扩容至 32768；达到上限抛异常而不是丢，见 `WorldEventQueue.Push`。
+    private const int InitialEventCapacity = 1024;
     private const int EventCapacity = 32768;
 
     // 诊断用的"最近一批"只留前若干条；计数仍是全量。
@@ -21,7 +21,7 @@ public sealed partial class SimulatedCombatWorld
     // 同一时刻的批处理最多收敛这么多轮。正常一轮就结束；超过说明某个处理器在 `now` 上自我重排。
     private const int BatchRoundLimit = 4096;
 
-    private readonly WorldEventQueue _events = new(EventCapacity);
+    private readonly WorldEventQueue _events = new(InitialEventCapacity, EventCapacity);
     private readonly WorldEvent[] _lastBatch = new WorldEvent[LastBatchCapacity];
     private int _lastBatchSize;
     private long _nextEventSequence;
@@ -222,7 +222,7 @@ public sealed partial class SimulatedCombatWorld
         _nextStatusInstance = 0;
         _scheduledProcAtMs = -1;
         _scheduledGaugeAtMs = -1;
-        Array.Clear(_landings);
+        Array.Clear(_landings, 0, _landingCount);
         _landingCount = 0;
     }
 
@@ -236,7 +236,11 @@ public sealed partial class SimulatedCombatWorld
     private void ScheduleStatusLanding(ulong host, in SimulatedAppliedStatus status)
     {
         if (_landingCount >= _landings.Length)
-            throw new InvalidOperationException("待落地状态表满了（与事件队列同量级，见 EventCapacity）");
+        {
+            if (_landings.Length >= EventCapacity)
+                throw new InvalidOperationException("待落地状态表满了（与事件队列同量级，见 EventCapacity）");
+            Array.Resize(ref _landings, Math.Min(_landings.Length * 2, EventCapacity));
+        }
         var slot = _landingCount++;
         _landings[slot] = new StatusLanding(host, status, Pending: true);
         Enqueue(WorldEventKind.StatusLand, _clock.ElapsedMs + StatusLandDelayMs, slot);
@@ -263,7 +267,7 @@ public sealed partial class SimulatedCombatWorld
     // 只在改变复唱状态的入口调用（用掉一层、量谱推进复唱、铺中间态）。
     private void ScheduleRecastEvents(ushort group)
     {
-        var index = IndexOfKey(_recasts, _recastCount, group, RecastGroupOfState);
+        var index = IndexOfKey<RecastState, ushort, RecastGroupSelector>(_recasts, _recastCount, group);
         if (index < 0)
             return;
         var readyIn = _recasts[index].ReadyInMs;

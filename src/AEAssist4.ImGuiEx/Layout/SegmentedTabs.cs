@@ -15,7 +15,11 @@ namespace AEAssist4.ImGuiEx.Layout;
 /// </remarks>
 public static class SegmentedTabs
 {
+    private const int MaxTrackedTabs = 64;
+    private const int StackWidthLimit = 16;
+
     private static readonly Dictionary<string, int> Selected = new(StringComparer.Ordinal);
+    private static readonly Queue<string> InsertionOrder = new();
 
     /// <summary>
     /// 当前选中的索引，钳进 <c>[0, count)</c>：没记过、或标签比上次少了，都回到第 0 项。
@@ -48,7 +52,11 @@ public static class SegmentedTabs
         var segHeight = fontSize + segPadY * 2;
         var barHeight = segHeight + framePad * 2;
 
-        var widths = new float[labels.Count];
+        // 小列表（<= 16 个页签）在栈上测量宽度，消除每帧堆数组分配；超出时平滑退回堆分配。
+        Span<float> stackWidths = stackalloc float[StackWidthLimit];
+        var widths = labels.Count <= StackWidthLimit
+            ? stackWidths[..labels.Count]
+            : new float[labels.Count];
         var total = framePad * 2;
         for (var i = 0; i < labels.Count; i++)
         {
@@ -88,7 +96,10 @@ public static class SegmentedTabs
             }
 
             if (hovered >= 0 && hovered != active && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-                Selected[id] = active = hovered;
+            {
+                active = hovered;
+                RecordSelection(id, hovered);
+            }
         }
 
         // 各分段
@@ -117,6 +128,18 @@ public static class SegmentedTabs
         }
 
         return active;
+    }
+
+    private static void RecordSelection(string id, int index)
+    {
+        if (!Selected.ContainsKey(id))
+        {
+            while (Selected.Count >= MaxTrackedTabs && InsertionOrder.Count > 0)
+                Selected.Remove(InsertionOrder.Dequeue());
+            InsertionOrder.Enqueue(id);
+        }
+
+        Selected[id] = index;
     }
 
     private static string Strip(string label)

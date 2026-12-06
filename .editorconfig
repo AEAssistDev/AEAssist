@@ -38,3 +38,6 @@ dotnet_diagnostic.CA2007.severity = error
 
 [test/AEAssist4.Simulator/**/*.cs]
 dotnet_diagnostic.CA2007.severity = error
+
+[test/AEAssist4.Simulator.Mocks/**/*.cs]
+dotnet_diagnostic.CA2007.severity = error

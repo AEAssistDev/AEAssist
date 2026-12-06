@@ -161,19 +161,25 @@ internal static class GenomeSearchCommand
                 $"search generations requested={options.Generations} applied=1 note=discrete enumerates one sweep"));
         }
 
-        var scores = new double[enumeration.Points.Count];
+        var points = enumeration.Points;
+        var candidates = new PolicyAssembly[points.Count];
+        // 候选级并行 + 内层场景串行（innerThreads: 1），按枚举下标回写后主线程有序收敛，100% 确定性。
+        var scores = ReplicaReplay.Run(points.Count, options.Threads, index =>
+        {
+            var candidate = points[index].Apply(start, "genome-discrete-candidate");
+            candidates[index] = candidate;
+            return fitness.Evaluate(candidate, innerThreads: 1);
+        });
         var bestScore = startScore;
         var champion = start;
         var championPoint = baseline;
-        for (var index = 0; index < enumeration.Points.Count; index++)
+        for (var index = 0; index < points.Count; index++)
         {
-            var candidate = enumeration.Points[index].Apply(start, "genome-discrete-candidate");
-            scores[index] = fitness.Evaluate(candidate);
             if (scores[index] > bestScore)
             {
                 bestScore = scores[index];
-                champion = candidate;
-                championPoint = enumeration.Points[index];
+                champion = candidates[index];
+                championPoint = points[index];
             }
         }
 
@@ -242,9 +248,12 @@ internal static class GenomeSearchCommand
         var bestScore = startScore;
         var champion = start;
         var championPoint = baseline;
+        // 候选级 Parallel.For（threads: options.Threads）+ 内层单候选并行度 1，避免嵌套竞争并跑满全核。
         var run = optimizer.Run(
             options.Generations,
-            coordinates => fitness.Evaluate(PointOf(baseline, continuous, coordinates).Apply(start, "genome-cmaes-candidate")),
+            coordinates => fitness.Evaluate(
+                PointOf(baseline, continuous, coordinates).Apply(start, "genome-cmaes-candidate"),
+                innerThreads: 1),
             generation =>
             {
                 var generationPoint = PointOf(baseline, continuous, generation.BestPoint);
@@ -264,7 +273,8 @@ internal static class GenomeSearchCommand
                     + $"mean={Number(generation.Mean)} stdev={Number(generation.Stdev)} bestGenome={champion.Hash} "
                     + $"candidateBest={Number(generation.Best)}"));
                 Console.WriteLine(ledger[^1]);
-            });
+            },
+            threads: options.Threads);
 
         return (bestScore, champion, championPoint, run.Generations, 1 + run.Evaluations);
     }

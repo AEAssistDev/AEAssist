@@ -65,4 +65,76 @@ public static class UiLayout
         ImGui.SetNextItemWidth(logicalWidth * ImGuiHelpers.GlobalScale);
         control();
     }
+
+    /// <summary>
+    /// 控件宽度作用域，一对一替换 <c>ImGui.PushItemWidth</c> / <c>ImGui.PopItemWidth</c>。
+    /// <paramref name="logicalWidth"/> 为逻辑像素，内部乘 <c>GlobalScale</c>；用 <c>readonly struct</c> + <c>using</c> 避免每帧闭包分配。
+    /// </summary>
+    public static ItemWidthScope WithItemWidth(float logicalWidth)
+    {
+        ImGui.PushItemWidth(logicalWidth * ImGuiHelpers.GlobalScale);
+        return new ItemWidthScope(active: true);
+    }
+
+    /// <summary>
+    /// 禁用态作用域，一对一替换 <c>ImGui.BeginDisabled</c> / <c>ImGui.EndDisabled</c>。
+    /// <paramref name="disabled"/> 为 <c>false</c> 时不压栈，退出也不弹栈；用 <c>readonly struct</c> + <c>using</c> 避免每帧闭包分配。
+    /// </summary>
+    public static DisabledScope Disabled(bool disabled = true)
+    {
+        if (disabled)
+            ImGui.BeginDisabled(true);
+        return new DisabledScope(disabled);
+    }
+
+    /// <summary>
+    /// 缩进作用域，一对一替换 <c>ImGui.Indent</c> / <c>ImGui.Unindent</c>。
+    /// 用 <c>readonly struct</c> + <c>using</c> 避免每帧闭包分配，且保证早退/异常时缩进栈一定恢复。
+    /// </summary>
+    public static IndentScope Indent(float width = 0f)
+    {
+        ImGui.Indent(width);
+        return new IndentScope(width);
+    }
+
+    /// <summary><see cref="WithItemWidth"/> 返回的控件宽度作用域。</summary>
+    public readonly struct ItemWidthScope : IDisposable
+    {
+        private readonly bool _active;
+
+        internal ItemWidthScope(bool active) => _active = active;
+
+        /// <summary>弹出当前控件宽度。</summary>
+        public void Dispose()
+        {
+            if (_active)
+                ImGui.PopItemWidth();
+        }
+    }
+
+    /// <summary><see cref="Disabled"/> 返回的禁用态作用域。</summary>
+    public readonly struct DisabledScope : IDisposable
+    {
+        private readonly bool _active;
+
+        internal DisabledScope(bool active) => _active = active;
+
+        /// <summary>退出禁用态作用域。</summary>
+        public void Dispose()
+        {
+            if (_active)
+                ImGui.EndDisabled();
+        }
+    }
+
+    /// <summary><see cref="Indent"/> 返回的缩进作用域。</summary>
+    public readonly struct IndentScope : IDisposable
+    {
+        private readonly float _width;
+
+        internal IndentScope(float width) => _width = width;
+
+        /// <summary>恢复缩进。</summary>
+        public void Dispose() => ImGui.Unindent(_width);
+    }
 }

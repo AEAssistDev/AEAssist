@@ -1,0 +1,594 @@
+using System.Text.Json;
+
+namespace AEAssist4.CombatRoutine.Contracts;
+
+/// <summary>
+/// 外部时间轴与副本轴 JSON（schema v3）的共享结构校验器。
+/// 仅依赖纯 BCL <see cref="System.Text.Json"/>，零宿主 Core 依赖，供宿主与离线校验工具共享唯一真相：
+/// 版本号、顶层字段白名单、<c>acrId</c> 约束、变量/条件/动作值类型（含 <c>jobGauge</c> 与历史 <c>bardGauge</c>、
+/// <c>eventKind</c> 为 <see cref="byte"/>）及 <c>schedule</c> 段语义。
+/// </summary>
+public static class TimelineDocumentValidator
+{
+    /// <summary>唯一支持的统一时间轴文档 schema 版本。</summary>
+    public const int SupportedSchemaVersion = 3;
+
+    /// <summary>触发器树允许的最大嵌套深度。</summary>
+    public const int MaxNestingDepth = 64;
+
+    /// <summary>单个循环节点允许的最大重复次数（0 表示无限循环）。</summary>
+    public const int MaxLoopTimes = 1024;
+
+    /// <summary>单个延迟节点允许的最大毫秒数（1 小时）。</summary>
+    public const long MaxDelayMs = 3_600_000;
+
+    /// <summary>宿主外部 encounter timeline 允许的顶层字段白名单。</summary>
+    public static readonly IReadOnlyList<string> HostTopLevelProperties =
+    [
+        "schemaVersion",
+        "acrId",
+        "id",
+        "title",
+        "root",
+        "schedule",
+        "variables",
+        "evidence",
+        "unresolved",
+    ];
+
+    /// <summary>副本轴（纯 schedule）文档额外允许的副本元数据顶层字段。</summary>
+    private static readonly IReadOnlyList<string> ScheduleDocumentTopLevelProperties =
+    [
+        "schemaVersion",
+        "acrId",
+        "id",
+        "title",
+        "root",
+        "schedule",
+        "variables",
+        "evidence",
+        "unresolved",
+        "encounter",
+        "zone",
+        "patch",
+        "layout",
+    ];
+
+    private static readonly string[] ParallelModes = ["WaitAll", "FirstWins"];
+    private static readonly string[] TruthValues = ["False", "True", "Unknown"];
+    private static readonly string[] CompareOperators =
+        ["Equal", "NotEqual", "Less", "LessOrEqual", "Greater", "GreaterOrEqual"];
+    private static readonly string[] ValueKinds =
+        ["Bool", "Int64", "FiniteDouble", "Utf8String", "DurationMs"];
+    private static readonly string[] BaseFacts =
+        ["SampledAtMs", "TerritoryId", "RuntimeSessionId", "PlayerCurrentHp", "PlayerMaxHp"];
+    private static readonly string[] EncounterFacts =
+        ["InCombat", "CombatElapsedMs", "CountdownRemainingMs", "TerritoryId", "ContentId", "IsPvp", "IsHighEndDuty", "IsLevelSynced"];
+    private static readonly string[] ActionFacts =
+        ["Available", "Unlocked", "Usable", "CooldownRemainingMs", "Charges", "ResolvedId"];
+    private static readonly string[] TargetFacts =
+        ["CurrentTargetExists", "EntityExists", "HostileCount", "PartyCount"];
+
+    /// <summary>
+    /// 校验一段外部时间轴或副本轴 JSON 文本；语法或结构非法统一抛 <see cref="FormatException"/>。
+    /// </summary>
+    /// <param name="json">JSON 原文。</param>
+    /// <param name="origin">诊断信息中的来源标识（文件路径或 `&lt;inline&gt;`）。</param>
+    /// <param name="requireAcrId">
+    /// 是否强制要求顶层 <c>acrId</c> 且使用宿主严格顶层字段白名单（宿主 encounter timeline 传 true；
+    /// 离线校验工具同时兼容纯副本轴，传 false）。
+    /// </param>
+    public static void Validate(string json, string origin = "<inline>", bool requireAcrId = false)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(origin);
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException exception)
+        {
+            throw new FormatException($"{origin}: invalid JSON: {exception.Message}", exception);
+        }
+
+        using (document)
+        {
+            Validate(document.RootElement, origin, requireAcrId);
+        }
+    }
+
+    /// <summary>
+    /// 校验已解析的根 <see cref="JsonElement"/>；任何不合法之处均抛 <see cref="FormatException"/>。
+    /// </summary>
+    public static void Validate(JsonElement root, string origin = "<inline>", bool requireAcrId = false)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"{origin}: top-level value must be a JSON object.");
+
+        if (!root.TryGetProperty("schemaVersion", out var versionElement)
+            || versionElement.ValueKind != JsonValueKind.Number
+            || !versionElement.TryGetInt32(out var schemaVersion))
+        {
+            throw new FormatException($"{origin}: schemaVersion is required and must be an integer.");
+        }
+
+        if (schemaVersion != SupportedSchemaVersion)
+        {
+            throw new FormatException(
+                $"{origin}: unsupported schemaVersion {schemaVersion} (expected {SupportedSchemaVersion}).");
+        }
+
+        var hasRoot = root.TryGetProperty("root", out var rootNode);
+        var hasSchedule = root.TryGetProperty("schedule", out var scheduleElement);
+        if (!hasRoot && !hasSchedule)
+            throw new FormatException($"{origin}: top-level root or schedule is required.");
+
+        var allowedProperties = requireAcrId || !hasSchedule
+            ? HostTopLevelProperties
+            : ScheduleDocumentTopLevelProperties;
+        EnsureOnlyProperties(root, origin, allowedProperties);
+
+        ValidateAcrId(root, origin, required: requireAcrId || hasRoot);
+
+        if (root.TryGetProperty("variables", out var variablesElement))
+            ValidateVariables(variablesElement, origin);
+
+        if (hasSchedule)
+            TimelineScheduleReader.Read(scheduleElement, origin);
+
+        if (hasRoot)
+            ValidateNode(rootNode, origin, 0);
+    }
+
+    private static void ValidateAcrId(JsonElement root, string origin, bool required)
+    {
+        if (!root.TryGetProperty("acrId", out var acrIdElement))
+        {
+            if (required)
+                throw new FormatException($"{origin}: top-level acrId is required.");
+            return;
+        }
+
+        if (acrIdElement.ValueKind != JsonValueKind.String
+            || acrIdElement.GetString() is not { Length: > 0 } acrId
+            || string.IsNullOrWhiteSpace(acrId))
+        {
+            throw new FormatException($"{origin}: top-level acrId must be a non-empty string.");
+        }
+    }
+
+    private static void ValidateVariables(JsonElement element, string origin)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"{origin}: variables must be an array.");
+
+        foreach (var item in element.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"{origin}: variable entry must be an object.");
+
+            RequireString(item, "name", origin);
+            var valueKind = RequireString(item, "kind", origin, ValueKinds);
+            if (!item.TryGetProperty("default", out var defaultValue))
+                throw new FormatException($"{origin}: variable default is required.");
+            ValidateTypedValue(defaultValue, valueKind, "default", origin);
+        }
+    }
+
+    private static void ValidateNode(JsonElement node, string origin, int depth)
+    {
+        if (depth > MaxNestingDepth)
+            throw new FormatException($"{origin}: trigger tree is nested deeper than {MaxNestingDepth} levels.");
+        if (node.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"{origin}: node must be an object.");
+
+        var kind = RequireString(node, "kind", origin);
+        switch (kind)
+        {
+            case "sequence":
+                ValidateChildren(node, origin, depth);
+                break;
+
+            case "parallel":
+                ValidateChildren(node, origin, depth);
+                if (node.TryGetProperty("mode", out var modeElement))
+                {
+                    if (modeElement.ValueKind != JsonValueKind.String
+                        || modeElement.GetString() is not { } mode
+                        || !Contains(ParallelModes, mode))
+                    {
+                        throw new FormatException($"{origin}: parallel mode must be WaitAll or FirstWins.");
+                    }
+                }
+                break;
+
+            case "loop":
+                if (!node.TryGetProperty("times", out var timesElement)
+                    || timesElement.ValueKind != JsonValueKind.Number
+                    || !timesElement.TryGetInt32(out var times))
+                {
+                    throw new FormatException($"{origin}: loop times is required and must be an integer.");
+                }
+
+                if (times is < 0 or > MaxLoopTimes)
+                    throw new FormatException($"{origin}: loop times must be 0..{MaxLoopTimes}.");
+                ValidateChildren(node, origin, depth);
+                if (times == 0 && !HasBlockingNode(node))
+                    throw new FormatException($"{origin}: an infinite loop needs at least one wait or delay.");
+                break;
+
+            case "wait":
+                if (!node.TryGetProperty("condition", out var condition))
+                    throw new FormatException($"{origin}: wait condition is required.");
+                ValidateCondition(condition, origin, depth + 1);
+                break;
+
+            case "delay":
+                if (!node.TryGetProperty("durationMs", out var durationElement)
+                    || durationElement.ValueKind != JsonValueKind.Number
+                    || !durationElement.TryGetInt64(out var durationMs))
+                {
+                    throw new FormatException($"{origin}: delay durationMs is required and must be an integer.");
+                }
+
+                if (durationMs is < 0 or > MaxDelayMs)
+                    throw new FormatException($"{origin}: delay durationMs must be 0..{MaxDelayMs}.");
+                break;
+
+            case "action":
+                ValidateActions(node, origin);
+                break;
+
+            default:
+                throw new FormatException($"{origin}: unknown node kind '{kind}'.");
+        }
+    }
+
+    private static void ValidateChildren(JsonElement node, string origin, int depth)
+    {
+        if (!node.TryGetProperty("children", out var children) || children.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"{origin}: node children must be an array.");
+        if (children.GetArrayLength() == 0)
+            throw new FormatException($"{origin}: node children must not be empty.");
+        foreach (var child in children.EnumerateArray())
+            ValidateNode(child, origin, depth + 1);
+    }
+
+    private static bool HasBlockingNode(JsonElement node)
+    {
+        if (node.TryGetProperty("kind", out var kindElement)
+            && kindElement.ValueKind == JsonValueKind.String
+            && kindElement.GetString() is "wait" or "delay")
+        {
+            return true;
+        }
+
+        if (!node.TryGetProperty("children", out var children) || children.ValueKind != JsonValueKind.Array)
+            return false;
+        foreach (var child in children.EnumerateArray())
+        {
+            if (HasBlockingNode(child))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static void ValidateCondition(JsonElement condition, string origin, int depth)
+    {
+        if (depth > MaxNestingDepth)
+            throw new FormatException($"{origin}: condition is nested deeper than {MaxNestingDepth} levels.");
+        if (condition.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"{origin}: condition must be an object.");
+
+        var kind = RequireString(condition, "kind", origin);
+        switch (kind)
+        {
+            case "constant":
+                RequireString(condition, "value", origin, TruthValues);
+                break;
+
+            case "not":
+                if (!condition.TryGetProperty("operand", out var operand))
+                    throw new FormatException($"{origin}: not operand is required.");
+                ValidateCondition(operand, origin, depth + 1);
+                break;
+
+            case "all":
+            case "any":
+                if (!condition.TryGetProperty("operands", out var operands)
+                    || operands.ValueKind != JsonValueKind.Array
+                    || operands.GetArrayLength() == 0)
+                {
+                    throw new FormatException($"{origin}: {kind} operands must be a non-empty array.");
+                }
+
+                foreach (var entry in operands.EnumerateArray())
+                    ValidateCondition(entry, origin, depth + 1);
+                break;
+
+            case "compare":
+                RequireString(condition, "fact", origin, BaseFacts);
+                RequireString(condition, "op", origin, CompareOperators);
+                RequireInt64(condition, "value", origin);
+                break;
+
+            case "encounter":
+                RequireString(condition, "fact", origin, EncounterFacts);
+                RequireString(condition, "op", origin, CompareOperators);
+                RequireInt64(condition, "value", origin);
+                break;
+
+            // 职业无关的量谱条件：`fact` 为职业包解释的不透明字段名；历史 `bardGauge` 与 `jobGauge` 同口径。
+            case "bardGauge":
+            case "jobGauge":
+                RequireString(condition, "fact", origin);
+                RequireString(condition, "op", origin, CompareOperators);
+                RequireInt64(condition, "value", origin);
+                break;
+
+            case "action":
+                RequireString(condition, "actionKey", origin);
+                RequireString(condition, "fact", origin, ActionFacts);
+                RequireString(condition, "op", origin, CompareOperators);
+                RequireInt64(condition, "value", origin);
+                break;
+
+            case "sourceStatus":
+                RequireUInt32(condition, "statusId", origin);
+                RequireUInt64(condition, "targetObjectId", origin);
+                OptionalUInt64(condition, "sourceObjectId", origin);
+                OptionalInt64(condition, "minimumRemainingMs", origin);
+                break;
+
+            case "target":
+                RequireString(condition, "fact", origin, TargetFacts);
+                RequireString(condition, "op", origin, CompareOperators);
+                RequireInt64(condition, "value", origin);
+                OptionalUInt64(condition, "objectId", origin);
+                break;
+
+            case "event":
+                // 与宿主 TimelineJsonReader 唯一口径一致：eventKind 是 CombatEventKind 的原始 byte 值。
+                RequireByte(condition, "eventKind", origin);
+                OptionalUInt32(condition, "dataId", origin);
+                OptionalUInt64(condition, "objectId", origin);
+                OptionalUInt64(condition, "targetObjectId", origin);
+                OptionalBoolean(condition, "rejected", origin);
+                break;
+
+            case "variable":
+            case "fact":
+                RequireString(condition, "name", origin);
+                RequireString(condition, "op", origin, CompareOperators);
+                ValidateOptionalValueKindAndValue(condition, origin);
+                break;
+
+            default:
+                throw new FormatException($"{origin}: unknown condition kind '{kind}'.");
+        }
+    }
+
+    private static void ValidateActions(JsonElement node, string origin)
+    {
+        if (!node.TryGetProperty("actions", out var actions)
+            || actions.ValueKind != JsonValueKind.Array
+            || actions.GetArrayLength() == 0)
+        {
+            throw new FormatException($"{origin}: action actions must be a non-empty array.");
+        }
+
+        foreach (var action in actions.EnumerateArray())
+        {
+            if (action.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"{origin}: action entry must be an object.");
+
+            var kind = RequireString(action, "kind", origin);
+            switch (kind)
+            {
+                case "setting":
+                    RequireString(action, "mutationKey", origin);
+                    break;
+                case "command":
+                    RequireString(action, "name", origin);
+                    break;
+                case "hotkey":
+                    RequireString(action, "hotkeyKey", origin);
+                    break;
+                case "variable":
+                    RequireString(action, "name", origin);
+                    ValidateOptionalValueKindAndValue(action, origin);
+                    break;
+                default:
+                    throw new FormatException($"{origin}: unknown action kind '{kind}'.");
+            }
+        }
+    }
+
+    private static void ValidateOptionalValueKindAndValue(JsonElement element, string origin)
+    {
+        var valueKind = "Bool";
+        if (element.TryGetProperty("valueKind", out var kindElement))
+        {
+            if (kindElement.ValueKind != JsonValueKind.String
+                || kindElement.GetString() is not { Length: > 0 } parsedKind
+                || !Contains(ValueKinds, parsedKind))
+            {
+                throw new FormatException($"{origin}: valueKind must be one of {string.Join('/', ValueKinds)}.");
+            }
+
+            valueKind = parsedKind;
+        }
+
+        if (!element.TryGetProperty("value", out var valueElement))
+            throw new FormatException($"{origin}: value is required.");
+        ValidateTypedValue(valueElement, valueKind, "value", origin);
+    }
+
+    private static void ValidateTypedValue(JsonElement element, string valueKind, string fieldName, string origin)
+    {
+        switch (valueKind)
+        {
+            case "Bool":
+                if (element.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new FormatException($"{origin}: {fieldName} must be a boolean for valueKind Bool.");
+                break;
+
+            case "Int64":
+                if (element.ValueKind != JsonValueKind.Number || !element.TryGetInt64(out _))
+                    throw new FormatException($"{origin}: {fieldName} must be an int64 for valueKind Int64.");
+                break;
+
+            case "FiniteDouble":
+                if (element.ValueKind != JsonValueKind.Number
+                    || !element.TryGetDouble(out var number)
+                    || !double.IsFinite(number))
+                {
+                    throw new FormatException($"{origin}: {fieldName} must be a finite number for valueKind FiniteDouble.");
+                }
+                break;
+
+            case "Utf8String":
+                if (element.ValueKind != JsonValueKind.String)
+                    throw new FormatException($"{origin}: {fieldName} must be a string for valueKind Utf8String.");
+                break;
+
+            case "DurationMs":
+                if (element.ValueKind != JsonValueKind.Number
+                    || !element.TryGetInt64(out var durationMs)
+                    || durationMs < 0)
+                {
+                    throw new FormatException($"{origin}: {fieldName} must be a non-negative integer for valueKind DurationMs.");
+                }
+                break;
+
+            default:
+                throw new FormatException($"{origin}: unsupported valueKind '{valueKind}'.");
+        }
+    }
+
+    private static void EnsureOnlyProperties(JsonElement element, string origin, IReadOnlyList<string> allowed)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            var known = false;
+            for (var index = 0; index < allowed.Count; index++)
+            {
+                if (string.Equals(allowed[index], property.Name, StringComparison.Ordinal))
+                {
+                    known = true;
+                    break;
+                }
+            }
+
+            if (!known)
+                throw new FormatException($"{origin}: unknown top-level field '{property.Name}'.");
+        }
+    }
+
+    private static string RequireString(JsonElement element, string name, string origin, params string[] allowed)
+    {
+        if (!element.TryGetProperty(name, out var value)
+            || value.ValueKind != JsonValueKind.String
+            || value.GetString() is not { Length: > 0 } text)
+        {
+            throw new FormatException($"{origin}: {name} is required.");
+        }
+
+        if (allowed.Length > 0 && !Contains(allowed, text))
+            throw new FormatException($"{origin}: {name} '{text}' is not one of {string.Join('/', allowed)}.");
+
+        return text;
+    }
+
+    private static void RequireByte(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetByte(out _))
+        {
+            throw new FormatException($"{origin}: {name} must be a byte (0..255).");
+        }
+    }
+
+    private static void RequireUInt32(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetUInt32(out _))
+        {
+            throw new FormatException($"{origin}: {name} must be an unsigned 32-bit integer.");
+        }
+    }
+
+    private static void RequireUInt64(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetUInt64(out _))
+        {
+            throw new FormatException($"{origin}: {name} must be an unsigned 64-bit integer.");
+        }
+    }
+
+    private static void RequireInt64(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt64(out _))
+        {
+            throw new FormatException($"{origin}: {name} must be an integer.");
+        }
+    }
+
+    private static void OptionalUInt32(JsonElement element, string name, string origin)
+    {
+        if (element.TryGetProperty(name, out var value)
+            && (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt32(out _)))
+        {
+            throw new FormatException($"{origin}: {name} must be an unsigned 32-bit integer.");
+        }
+    }
+
+    private static void OptionalUInt64(JsonElement element, string name, string origin)
+    {
+        if (element.TryGetProperty(name, out var value)
+            && (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt64(out _)))
+        {
+            throw new FormatException($"{origin}: {name} must be an unsigned 64-bit integer.");
+        }
+    }
+
+    private static void OptionalInt64(JsonElement element, string name, string origin)
+    {
+        if (element.TryGetProperty(name, out var value)
+            && (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out _)))
+        {
+            throw new FormatException($"{origin}: {name} must be an integer.");
+        }
+    }
+
+    private static void OptionalBoolean(JsonElement element, string name, string origin)
+    {
+        if (element.TryGetProperty(name, out var value)
+            && value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new FormatException($"{origin}: {name} must be a boolean.");
+        }
+    }
+
+    private static bool Contains(string[] values, string target)
+    {
+        for (var index = 0; index < values.Length; index++)
+        {
+            if (string.Equals(values[index], target, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+}

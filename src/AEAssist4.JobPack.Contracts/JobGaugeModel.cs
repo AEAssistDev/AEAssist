@@ -111,6 +111,19 @@ public abstract class JobGaugeModel
     /// </summary>
     public abstract bool TryReadField(SimulatedGaugeFieldId field, out int value);
 
+    /// <summary>本模型自管的自定义量谱字段元数据；默认空表。</summary>
+    public virtual IReadOnlyList<CustomGaugeFieldMetadata> CustomGaugeFields => [];
+
+    /// <summary>按槽位读取职业包自管量谱字段；未声明该槽位时返回 false。</summary>
+    public virtual bool TryReadCustomField(byte slot, out int value)
+    {
+        value = 0;
+        return false;
+    }
+
+    /// <summary>按槽位写入职业包自管量谱字段；未声明该槽位或越界时返回 false。</summary>
+    public virtual bool TryWriteCustomField(byte slot, int value) => false;
+
     /// <summary>
     /// 复制一份模型状态。给 `SimulatedCombatWorld.Fork()` 用：量谱的计时器与节拍计数是各模型的私有字段，
     /// 世界的浅拷贝抄不到它们，只能由模型自己给。

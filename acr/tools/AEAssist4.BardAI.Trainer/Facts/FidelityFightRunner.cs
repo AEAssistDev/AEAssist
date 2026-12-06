@@ -2,6 +2,7 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
@@ -173,9 +174,17 @@ public static class FidelityFightRunner
         var canonicalUnmeasured = 0;
         var directUnmeasured = 0;
 
-        foreach (var parse in parses)
+        // 按 parse 下标并行重放并回写预分配数组，主线程按原 parse 顺序合并计数、原因表与列表，保证逐位确定性。
+        var measuredRuns = ReplicaReplay.Run(
+            parses.Count,
+            ReplicaReplay.DefaultThreads,
+            index => MeasureParse(parses[index], schedule, request.RepositoryRoot));
+
+        for (var runIndex = 0; runIndex < measuredRuns.Length; runIndex++)
         {
-            var measured = MeasureParse(parse, schedule, request.RepositoryRoot, ref reasons);
+            var measured = measuredRuns[runIndex];
+            foreach (var (reasonKey, count) in measured.Reasons)
+                reasons[reasonKey] = reasons.GetValueOrDefault(reasonKey) + count;
             rows.Add(measured.Parse);
 
             castMatched += measured.Parse.Cast.Matched;
@@ -514,10 +523,10 @@ public static class FidelityFightRunner
     /// 回填靠 `(abilityGuid, 相对时刻)` 精确连接，只在为 0 时补；不回写磁盘（`reference-sequences.jsonl`
     /// 是生成的产物，生成器仍是唯一写入方）。
     /// </summary>
-    private static void BackfillActorTargets(FflogsReferenceSequence parse, FidelityLogData log)
+    private static FflogsReferenceSequence BackfillActorTargets(FflogsReferenceSequence parse, FidelityLogData log)
     {
         if (parse.Actions.Count == 0 || log.Casts.Count == 0)
-            return;
+            return parse;
 
         var byKey = new Dictionary<(uint ActionId, long AtMs), long>(log.Casts.Count);
         for (var index = 0; index < log.Casts.Count; index++)
@@ -528,25 +537,31 @@ public static class FidelityFightRunner
         }
 
         if (byKey.Count == 0)
-            return;
+            return parse;
 
+        List<FflogsReferenceSequence.ActionRow>? updated = null;
         for (var index = 0; index < parse.Actions.Count; index++)
         {
             var action = parse.Actions[index];
             if (action.ActorTarget != 0 || action.Id is <= 0 or > uint.MaxValue)
                 continue;
-            if (byKey.TryGetValue(((uint)action.Id, action.T), out var actorTarget))
-                parse.Actions[index] = action with { ActorTarget = actorTarget };
+            if (!byKey.TryGetValue(((uint)action.Id, action.T), out var actorTarget))
+                continue;
+
+            updated ??= new List<FflogsReferenceSequence.ActionRow>(parse.Actions);
+            updated[index] = action with { ActorTarget = actorTarget };
         }
+
+        return updated is null ? parse : parse with { Actions = updated };
     }
 
-    // 一条 parse 的四次重放与对账。
+    // 一条 parse 的四次重放与对账（无共享可变状态，可安全跨 parse 并行执行）。
     private static ParseRun MeasureParse(
         FflogsReferenceSequence parse,
         FightSchedule schedule,
-        string repositoryRoot,
-        ref SortedDictionary<string, int> reasons)
+        string repositoryRoot)
     {
+        var reasons = new SortedDictionary<string, int>(StringComparer.Ordinal);
         // 分母只数 mapped 的 gcd/ogcd（item/unknown 不是世界能执行的东西）；世界没有的仍留在分母里，
         // 只单独记 `casts.skipped`。
         var logCasts = new List<FidelityMeasurement.LogCast>();
@@ -562,7 +577,7 @@ public static class FidelityFightRunner
         }
 
         var log = FidelityLogEvents.Load(repositoryRoot, parse);
-        BackfillActorTargets(parse, log);
+        parse = BackfillActorTargets(parse, log);
         var phase = log.DotTicks.Count == 0 ? 0 : (3_000 - (log.DotTicks[0].AtMs % 3_000)) % 3_000;
         var gcd = MedianGcd(logCasts);
         // 两条推导互斥，不取并集：有因果证据（packet / extraAbility 双路 join）就只发有证据的那几发
@@ -774,7 +789,7 @@ public static class FidelityFightRunner
             // 否则 m2s 会报出 5522/4720 = 117 %。
             FidelityMeasurement.MatchDotTicksGlobal(
                 BossTargetTicks(log.DotTicks, parse.BossActorId), worldTicks),
-            log.DotWindows.Count, worldApplies, rejectedDotCasts);
+            log.DotWindows.Count, worldApplies, rejectedDotCasts, reasons);
     }
 
     /// <summary>
@@ -1420,7 +1435,8 @@ public static class FidelityFightRunner
         int GlobalDotMatched,
         int LogApplies,
         int WorldApplies,
-        int RejectedDotCasts);
+        int RejectedDotCasts,
+        IReadOnlyDictionary<string, int> Reasons);
 
     private sealed class BuffAnchoredAggregate
     {

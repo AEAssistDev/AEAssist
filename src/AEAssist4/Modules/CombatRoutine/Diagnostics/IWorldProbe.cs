@@ -17,7 +17,7 @@ public interface IWorldProbe
         IReadOnlyDictionary<string, SettingValue>? settings = null);
 
     /// <summary>一次提交在 `ValidateLive` 被挡下时调用；`rangeCheck` 是本次射程/视线判定的结果。</summary>
-    void ObserveBlocked(string code, in ActionIntent intent, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck rangeCheck,
+    void ObserveBlocked(ErrorCode code, in ActionIntent intent, uint actualId, in ResolvedActionTarget target, in CombatFrame frame, ActionRangeCheck rangeCheck,
         IReadOnlyDictionary<string, SettingValue>? settings = null);
 
     /// <summary>会话结束前调用（日志 sink 还活着的时候）。</summary>

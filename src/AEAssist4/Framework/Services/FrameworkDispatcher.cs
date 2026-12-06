@@ -63,9 +63,17 @@ public sealed class FrameworkDispatcher : IFrameworkUpdate
         return new FrameworkThreadHandoff(this);
     }
 
+    // 单帧排空上限：防止回调内重入 Post 或突发洪峰在同一帧无限循环卡死游戏线程。
+    private const int MaxCallbacksPerFrame = 128;
+
     public void OnFrameworkUpdate()
     {
-        while (_pending.TryDequeue(out var action))
+        if (_pending.IsEmpty)
+            return;
+
+        // 按进入本帧时的队列快照数量与固定上限取较小值截断排空；回调内新投递的工作留待下一帧。
+        var remaining = Math.Min(Math.Max(_pending.Count, 1), MaxCallbacksPerFrame);
+        while (remaining-- > 0 && _pending.TryDequeue(out var action))
         {
             // 单个回调抛异常不能带走本帧其余工作：它会冒泡出 App.OnFrameworkUpdate，
             // 导致同帧所有后续 IFrameworkUpdate 被跳过，而且掉队的项永久留在队列里。

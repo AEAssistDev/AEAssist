@@ -3,6 +3,7 @@ using AEAssist.ACR.BardAI.Policy;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist.ACR.BardAI;
 
@@ -147,16 +148,28 @@ public sealed class BardAiRotationEntry
         if (schedule is null)
             return;
 
-        var response = schedule.Response;
+        var payload = schedule.ResponsePayload;
         var expected = BardResponseHash.Of(schedule.WithBurstWindows([]));
-        var key = response is null ? "none" : $"{response.ScheduleHash}/{response.FightId}";
+        var key = payload is null ? "none" : $"{payload.ScheduleHash}/{payload.Origin}";
         if (string.Equals(key, _responseLogKey, StringComparison.Ordinal))
             return;
         _responseLogKey = key;
 
-        if (response is null)
+        if (payload is null)
         {
             _timelineLog?.Info("Bard AI: timeline has no response axis; policy uses the factory schedule.");
+            return;
+        }
+
+        BardResponse response;
+        try
+        {
+            response = BardResponseReader.Read(payload.RawJson, payload.Origin);
+        }
+        catch (FormatException exception)
+        {
+            _timelineLog?.Warning(
+                $"Bard AI: response axis {payload.Origin} could not be parsed ({exception.Message}); keeping the factory schedule.");
             return;
         }
 

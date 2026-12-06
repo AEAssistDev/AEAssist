@@ -6,8 +6,6 @@ using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Bard;
 
-// JobPack 与 ACR 两侧各有一张同名的 BardActionTable；这里要的是内核侧那张（带 RecastGroup 的事实形状）。
-using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 
 namespace AEAssist4.BardAI.Trainer.Analysis;
 
@@ -21,7 +19,7 @@ internal static class OpportunityAnalyzer
     /// <summary>报告里的 <c>generatedBy</c>：固定字符串，保证产物可复现。</summary>
     public const string GeneratedBy = "analyze opportunity";
 
-    /// <summary>池来自事实表声明的复唱组（<c>BardActionTable</c> 的 <c>RecastGroup</c>）。</summary>
+    /// <summary>池来自事实表声明的复唱组（<c>BardKernelActionTable</c> 的 <c>RecastGroup</c>）。</summary>
     public const string PoolBasisDeclared = "declared-recast-group";
 
     /// <summary>池是按 <c>(recastMs, charges)</c> 相同 + 恰好一个 <c>Aoe</c> 推断的，不是声明的。</summary>
@@ -114,7 +112,7 @@ internal static class OpportunityAnalyzer
             if (def.Kind != ActionKind.Ogcd)
                 continue;
 
-            var fact = BardActionTable.Find((int)def.CanonicalId);
+            var fact = BardKernelActionTable.Find((int)def.CanonicalId);
             entries.Add(new PoolEntry(
                 def,
                 fact is { Preconditions.Length: > 0 },
@@ -226,9 +224,9 @@ internal static class OpportunityAnalyzer
         // 只数满级形态：事实表同时记着低级形态与升级形态，被取代的那些不算（否则 17 条会全加起来）。
         var forms = 0;
         var potencySum = 0m;
-        foreach (var spec in BardActionTable.Actions)
+        foreach (var spec in BardKernelActionTable.Actions)
         {
-            if (spec.Kind != PlanActionKind.Gcd || spec.Level > 100 || BardActionTable.IsSuperseded(spec.ActionId))
+            if (spec.Kind != PlanActionKind.Gcd || spec.Level > 100 || BardKernelActionTable.IsSuperseded(spec.ActionId))
                 continue;
 
             forms++;
@@ -263,7 +261,7 @@ internal static class OpportunityAnalyzer
             if (def.Kind != ActionKind.Ogcd)
                 continue;
 
-            var fact = BardActionTable.Find((int)def.CanonicalId);
+            var fact = BardKernelActionTable.Find((int)def.CanonicalId);
             if (fact is null)
             {
                 notes.Add($"{def.Key.Value}: no fact row with action id {def.CanonicalId}.");
@@ -295,7 +293,7 @@ internal static class OpportunityAnalyzer
         }
 
         List<string> keys = [];
-        foreach (var spec in BardActionTable.Actions)
+        foreach (var spec in BardKernelActionTable.Actions)
         {
             if (spec.Kind == PlanActionKind.Ogcd && !declared.Contains(spec.ActionId))
                 keys.Add(spec.Key);

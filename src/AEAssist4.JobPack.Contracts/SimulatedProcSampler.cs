@@ -59,6 +59,10 @@ public static class SimulatedProcSampler
     public static double Fraction(ulong seed, SimulatedProcSource source, long atMs, int ordinal) =>
         Mix(seed, source, atMs, ordinal) / (double)ulong.MaxValue;
 
+    /// <summary>按通用 <see cref="SimulatedProcKind"/> 映射到采样源标识（保持与既有数值逐位一致）。</summary>
+    public static SimulatedProcSource SourceFor(SimulatedProcKind kind) =>
+        kind == SimulatedProcKind.None ? SimulatedProcSource.StatusProc : (SimulatedProcSource)((byte)kind + 1);
+
     // splitmix64 的收尾混合：三个分量先折叠进同一个 64 位字，再走一次雪崩。
     private static ulong Mix(ulong seed, SimulatedProcSource source, long atMs, int ordinal)
     {
@@ -83,6 +87,9 @@ public enum SimulatedProcSource : byte
     /// <summary>战歌的诗心判定（挂歌自己的 3 秒计时器）。</summary>
     SongRepertoire = 1,
 
-    /// <summary>武器技能给鹰眼。</summary>
+    /// <summary>通用状态 proc 采样通道（兼容既有数值 2）。</summary>
+    StatusProc = 2,
+
+    /// <summary>武器技能给鹰眼（与 <see cref="StatusProc"/> 同值）。</summary>
     HawksEye = 2
 }

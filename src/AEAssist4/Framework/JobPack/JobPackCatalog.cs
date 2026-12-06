@@ -1,24 +1,23 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
-using System.Runtime.Loader;
-using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Log;
 using AEAssist4.JobPack;
 
-using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework;
 
 // 宿主的职业包目录装载器。
 //
 // **宿主不知道有哪些职业**：职业包由 ACR 目录里的契约决定——每个 `<包目录>/<包目录>.jobpack.dll`
 // 自己声明 `IJobPack`，宿主只按形状认出它、注册进 `JobPackRegistry`。
-// 所以这里不认职业 id、不读包内配置，只做"目录 → 程序集 → IJobPack → 注册"。
+// 所以这里不认职业 id、不读包内配置，只做"目录 → 可回收 ALC → 程序集 → IJobPack → 注册"。
+//
+// **可回收生命周期**：每个职业包目录拥有独立可回收的 `JobPackAssemblyLoadContext`，通过字节流加载
+// `*.jobpack.dll`，不污染全局静态共享表，也不锁盘。热重载或关闭会话时按目录卸载旧职业包
+//（`JobPackRegistry.Unregister` + `alc.Unload()`）并重新流式加载新版，消除入口包与职业包分裂脑。
 //
 // **加载失败只降级**：某个包坏了不该挡住插件启动，也不该带走同目录其余包。任何异常都转成一条
 // 告警后继续；没有包时对应职业的量谱与世界内容为空，宿主照常发布帧。
-//
-// 入口程序集（`<包目录>/<包目录>.dll`）由 `RotationManager` 自己的装载链负责；这里只碰
-// `*.jobpack.dll` 这个独立文件名，两者同目录不同名，互不干扰。
 [SuppressMessage("AEAssist4", "AEAS0011",
     Justification = "Pack replacement is serialized against a concurrent rotation switch; readers stay on the framework thread.")]
 public static class JobPackCatalog
@@ -26,10 +25,10 @@ public static class JobPackCatalog
     // 职业包的固定文件名后缀：`<目录名>` + 它。入口程序集叫 `<目录名>.dll`，不会撞上。
     private const string Suffix = ".jobpack.dll";
 
-    // 上一次装载留下的"文件戳 + 程序集实例"。只用来回答一个问题：文件换了、但运行期给回来的还是
-    // 同一个程序集实例吗？是的话说明新字节没进来（同一个 ALC 里同一身份只装一次），必须让用户知道。
-    private static readonly Dictionary<string, (DateTime Stamp, long Length, Assembly Assembly)> Loaded = new(StringComparer.OrdinalIgnoreCase);
+    // 按规范化包目录索引的可卸载职业包句柄表：供热重载卸载旧代次，也供对应目录的入口 ALC 复用同一份程序集。
+    private static readonly Dictionary<string, LoadedJobPackHandle> Handles = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object Gate = new();
+    private static long _generation;
 
     /// <summary>
     /// 扫描 <paramref name="acrRoot"/> 的直接子目录，把每个 `<目录名>.jobpack.dll` 里的 `IJobPack` 注册进
@@ -45,79 +44,208 @@ public static class JobPackCatalog
         }
 
         var registered = 0;
+        var seenFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var directory in Directory.EnumerateDirectories(acrRoot))
         {
-            var folderName = Path.GetFileName(directory);
-            // 文件名大小写不敏感：包目录名按作者习惯大小写不一，不能因为一个字母就静默漏装。
-            var candidate = Directory
-                .EnumerateFiles(directory)
-                .FirstOrDefault(file => string.Equals(Path.GetFileName(file), folderName + Suffix, StringComparison.OrdinalIgnoreCase));
-            if (candidate is null)
-                continue;
-
-            try
-            {
-                var assembly = LoadPack(candidate);
-                // 入口包（`<目录名>.dll`）编译期引用了同一个 `*.jobpack.dll`。把宿主这一份登记进入口
-                // ALC 的共享表，它才会复用这一份；否则入口 ALC 会按路径在包目录里再装一份并锁住文件，
-                // 同进程出现两份事实表/量谱模型静态，ACR 下次构建也写不进去。
-                PackageAssemblyLoadContext.AddHostAssembly(assembly);
-                WarnIfLoadServedStaleBytes(candidate, assembly, warn);
-                var found = 0;
-                foreach (var type in assembly.GetTypes())
-                {
-                    if (type.IsAbstract || !typeof(IJobPack).IsAssignableFrom(type))
-                        continue;
-                    if (Activator.CreateInstance(type) is not IJobPack pack)
-                        continue;
-                    found++;
-                    if (TryRegister(pack, Path.GetFileName(candidate), warn))
-                        registered++;
-                }
-
-                // 装载成功却一个包都没认出来，最常见的成因是契约程序集跨 ALC 出现了两份；
-                // 这时必须留一条告警，否则表现为"目录里有包但职业永远缺席"。
-                if (found == 0)
-                    warn?.Invoke($"[JobPack] {candidate} loaded but declares no IJobPack implementation (contract identity mismatch?)");
-            }
-            catch (Exception exception)
-            {
-                // 坏包（缺依赖、版本不匹配、构造函数抛）只让这个包缺席，不影响其余目录。
-                warn?.Invoke($"[JobPack] Failed to load job pack {candidate}: {exception.GetType().Name}: {exception.Message}");
-            }
+            seenFolders.Add(NormalizeDirectory(directory));
+            registered += RegisterFolder(directory, warn);
         }
 
+        // 卸载该根目录下已被删除的旧目录句柄，避免已删目录残留在注册表与内存中。
+        UnloadRemovedSubfolders(acrRoot, seenFolders);
         return registered;
     }
 
     /// <summary>
-    /// 重新扫一遍 <paramref name="acrRoot"/> 并注册（热重载用）。扫描规则与
-    /// <see cref="RegisterFromDirectory"/> 完全同一份，这里只把"这是第二遍"的意图写进名字。
-    ///
-    /// 为什么需要单独一个入口：包 dll（`*.jobpack.dll`）与入口 dll（`&lt;目录名&gt;.dll`）是两条装载链，
-    /// `RotationManager.ReloadAll` 只换入口那一条。入口换了新版本、包还是旧的那份时，两边的事实哈希与
-    /// 量谱字段名会对不上，症状是"重载成功了但量谱/诊断行按旧契约解析"。
-    ///
-    /// 不需要先清表：`JobPackRegistry.Register` 是 last-wins，同 `JobId` 的旧包会被新包原地覆盖；
-    /// 先清表反而会留出一段"这个职业没有包"的空窗，那期间发布的帧会按无量谱处理。
-    ///
-    /// **它换不掉已经装过的字节**：同一个 `AssemblyLoadContext` 里同一程序集身份只装一次，第二次
-    /// `LoadFromStream` 返回的是已加载的那个实例（不抛，也不重装）。所以重扫能处理的是
-    /// "包目录**新增**、程序集身份变了（版本号改了）"，换不掉"同名同版本原地重编"。后一种情况会走
-    /// `WarnIfLoadServedStaleBytes` 留一条告警，不静默。
-    ///
-    /// **包目录被移除或换名也不会注销**：`JobPackRegistry` 只有 `Clear`（整表清空，只给测试用），
-    /// 没有按 `JobId` 摘除——运行期把某个职业的包抽走会让那个职业的量谱/规则在帧侧突然消失，
-    /// 那不是热重载该做的事。删包等于改部署，要重启。
+    /// 为单个包目录加载并注册 `<目录名>.jobpack.dll`；若该目录已有旧代次职业包，先卸载旧 ALC 再流式加载新版。
+    /// 目录不存在或没有 `<目录名>.jobpack.dll` 时卸载旧句柄并返回 0（不产生告警）。
+    /// </summary>
+    public static int RegisterFolder(string folderPath, Action<string>? warn = null)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+            return 0;
+
+        var normalizedDir = NormalizeDirectory(folderPath);
+        if (!Directory.Exists(normalizedDir))
+        {
+            UnloadFolder(normalizedDir);
+            return 0;
+        }
+
+        var folderName = Path.GetFileName(normalizedDir);
+        // 文件名大小写不敏感：包目录名按作者习惯大小写不一，不能因为一个字母就静默漏装。
+        var candidate = Directory
+            .EnumerateFiles(normalizedDir)
+            .FirstOrDefault(file => string.Equals(Path.GetFileName(file), folderName + Suffix, StringComparison.OrdinalIgnoreCase));
+        if (candidate is null)
+        {
+            UnloadFolder(normalizedDir);
+            return 0;
+        }
+
+        // 先卸载同一目录的旧代次，确保同目录只有一个活跃 JobPackAssemblyLoadContext。
+        UnloadFolder(normalizedDir);
+
+        var generation = Interlocked.Increment(ref _generation);
+        JobPackAssemblyLoadContext? context = null;
+        var registeredPackIds = new List<string>();
+        try
+        {
+            context = new JobPackAssemblyLoadContext(candidate, generation);
+            var assembly = context.LoadManagedFile(candidate);
+            var assemblyName = assembly.GetName().Name ?? Path.GetFileNameWithoutExtension(candidate);
+            var found = 0;
+            foreach (var type in assembly.GetTypes())
+            {
+                if (type.IsAbstract || !typeof(IJobPack).IsAssignableFrom(type))
+                    continue;
+                if (Activator.CreateInstance(type) is not IJobPack pack)
+                    continue;
+                found++;
+                if (TryRegister(pack, Path.GetFileName(candidate), warn))
+                    registeredPackIds.Add(pack.Id);
+            }
+
+            // 装载成功却一个包都没认出来，最常见的成因是契约程序集跨 ALC 出现了两份；
+            // 这时必须留一条告警并立刻卸载该 ALC，不留泄漏句柄。
+            if (found == 0)
+            {
+                warn?.Invoke($"[JobPack] {candidate} loaded but declares no IJobPack implementation (contract identity mismatch?)");
+                context.Unload();
+                return 0;
+            }
+
+            if (registeredPackIds.Count == 0)
+            {
+                context.Unload();
+                return 0;
+            }
+
+            var handle = new LoadedJobPackHandle(
+                normalizedDir,
+                candidate,
+                assemblyName,
+                assembly,
+                context,
+                registeredPackIds.ToArray());
+
+            lock (Gate)
+                Handles[normalizedDir] = handle;
+
+            return registeredPackIds.Count;
+        }
+        catch (Exception exception)
+        {
+            // 坏包（缺依赖、版本不匹配、构造函数抛）只让这个包缺席，不留半成品句柄，不影响其余目录。
+            foreach (var packId in registeredPackIds)
+                JobPackRegistry.Unregister(packId);
+            context?.Unload();
+            warn?.Invoke($"[JobPack] Failed to load job pack {candidate}: {exception.GetType().Name}: {exception.Message}");
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// 重新扫一遍 <paramref name="acrRoot"/> 并用新代次可回收 ALC 重新加载注册（热重载用）。
     /// </summary>
     public static int Refresh(string acrRoot, Action<string>? warn = null) => RegisterFromDirectory(acrRoot, warn);
 
+    /// <summary>卸载指定包目录当前持有的职业包：注销 <see cref="JobPackRegistry"/> 映射并卸载其可回收 ALC。</summary>
+    public static bool UnloadFolder(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+            return false;
+
+        var normalizedDir = NormalizeDirectory(folderPath);
+        LoadedJobPackHandle? removed;
+        lock (Gate)
+            Handles.Remove(normalizedDir, out removed);
+
+        if (removed is null)
+            return false;
+
+        UnloadHandle(removed);
+        return true;
+    }
+
+    /// <summary>卸载指定 ACR 根目录下所有已加载的职业包（可按目录名跳过仍在关闭中的目录）。</summary>
+    public static int UnloadDirectory(string acrRoot, Func<string, bool>? shouldSkipFolder = null)
+    {
+        if (string.IsNullOrWhiteSpace(acrRoot))
+            return 0;
+
+        var normalizedRoot = NormalizeDirectory(acrRoot);
+        var prefix = normalizedRoot + Path.DirectorySeparatorChar;
+        List<LoadedJobPackHandle>? toUnload = null;
+
+        lock (Gate)
+        {
+            List<string>? keysToRemove = null;
+            foreach (var pair in Handles)
+            {
+                if (!pair.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(pair.Key, normalizedRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var folderName = Path.GetFileName(pair.Key);
+                if (shouldSkipFolder?.Invoke(folderName) == true)
+                    continue;
+
+                (keysToRemove ??= []).Add(pair.Key);
+                (toUnload ??= []).Add(pair.Value);
+            }
+
+            if (keysToRemove is not null)
+            {
+                foreach (var key in keysToRemove)
+                    Handles.Remove(key);
+            }
+        }
+
+        if (toUnload is null)
+            return 0;
+
+        foreach (var handle in toUnload)
+            UnloadHandle(handle);
+        return toUnload.Count;
+    }
+
+    /// <summary>
+    /// 供 <see cref="PackageAssemblyLoadContext"/> 按包目录解析同一目录对应的 <c>*.jobpack.dll</c>，
+    /// 保证入口包与宿主使用同一份职业包程序集身份，且热重载后旧代次不会滞留在全局共享表中。
+    /// </summary>
+    internal static bool TryResolvePackAssembly(string packageDirectory, string assemblyName, [NotNullWhen(true)] out Assembly? assembly)
+    {
+        var normalizedDir = NormalizeDirectory(packageDirectory);
+        lock (Gate)
+        {
+            if (Handles.TryGetValue(normalizedDir, out var handle)
+                && string.Equals(handle.AssemblyName, assemblyName, StringComparison.OrdinalIgnoreCase))
+            {
+                assembly = handle.Assembly;
+                return true;
+            }
+        }
+
+        assembly = null;
+        return false;
+    }
+
+    // 仅供测试验证可回收 ALC 是否已被 GC 回收，不暴露强引用。
+    internal static WeakReference? CaptureLoadedContextWeakReference(string folderPath)
+    {
+        var normalizedDir = NormalizeDirectory(folderPath);
+        lock (Gate)
+        {
+            return Handles.TryGetValue(normalizedDir, out var handle)
+                ? new WeakReference(handle.LoadContext)
+                : null;
+        }
+    }
+
     // 认出一个包之后唯一的门：量谱种类自洽，然后注册。
-    //
-    // 为什么要在装载期拦：`JobPackRegistry.Register` 按 `Job` 与 `GaugeKind` 各写一把键。包自称诗人、
-    // 造出来的却是僧模型时，"诗人"这把键指向僧量谱，另一个职业的 `ForGauge` 被静默换人回答——症状是
-    // 某个职业突然读不到自己的量谱，排查时完全看不出是哪个包干的。宁可让它缺席并留下一条告警。
-    //
     // `origin` 只用于告警文案（文件名）。返回是否注册成功。internal 供门禁直接喂合成包。
     internal static bool TryRegister(IJobPack pack, string origin, Action<string>? warn = null)
     {
@@ -133,39 +261,67 @@ public static class JobPackCatalog
         return true;
     }
 
-    // 文件戳变了、但 ALC 给回来的还是上一次那个程序集实例：说明新字节没进来。
-    // 不在这里抛、也不拦注册（旧包仍然比没有包好），只把"重启才生效"说清楚——静默换成旧字节
-    // 正是这一层最难查的故障：重载看起来成功了，量谱字段却按旧契约解析。
-    private static void WarnIfLoadServedStaleBytes(string path, Assembly assembly, Action<string>? warn)
+    private static void UnloadRemovedSubfolders(string acrRoot, HashSet<string> activeSubfolders)
     {
-        var info = new FileInfo(path);
-        var current = (info.LastWriteTimeUtc, info.Length);
+        var normalizedRoot = NormalizeDirectory(acrRoot);
+        var prefix = normalizedRoot + Path.DirectorySeparatorChar;
+        List<LoadedJobPackHandle>? removed = null;
+
         lock (Gate)
         {
-            if (Loaded.TryGetValue(path, out var previous))
+            List<string>? keysToRemove = null;
+            foreach (var pair in Handles)
             {
-                var changed = previous.Stamp != current.LastWriteTimeUtc || previous.Length != current.Length;
-                if (changed && ReferenceEquals(previous.Assembly, assembly))
-                {
-                    warn?.Invoke($"[JobPack] {path} changed on disk but {assembly.GetName().Name} is already loaded in this session; restart to pick up the new bytes");
-                }
+                if (!pair.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (activeSubfolders.Contains(pair.Key))
+                    continue;
+                (keysToRemove ??= []).Add(pair.Key);
+                (removed ??= []).Add(pair.Value);
             }
 
-            Loaded[path] = (current.LastWriteTimeUtc, current.Length, assembly);
+            if (keysToRemove is not null)
+            {
+                foreach (var key in keysToRemove)
+                    Handles.Remove(key);
+            }
         }
+
+        if (removed is null)
+            return;
+
+        foreach (var handle in removed)
+            UnloadHandle(handle);
     }
 
-    // 装载必须发生在 `IJobPack` 所在的 ALC 里，不能写死 `AssemblyLoadContext.Default`：
-    // 生产里 Core 被 Loader 装进可回收的 `AEAssist4Core` ALC，装进 Default 会让包看到另一份
-    // `AEAssist4.JobPack.Contracts`，`typeof(IJobPack).IsAssignableFrom` 永远为假，注册静默落空；
-    // 模拟器与测试里两者本来就是同一个 Default，行为不变。
-    private static Assembly LoadPack(string path)
+    private static void UnloadHandle(LoadedJobPackHandle handle)
     {
-        var context = AssemblyLoadContext.GetLoadContext(typeof(IJobPack).Assembly) ?? AssemblyLoadContext.Default;
-        // 按字节流入 ALC（与 `RotationManager` 装载入口程序集同一理由）：`LoadFromAssemblyPath`
-        // 会在整个会话期间映射住 dll，ACR 半边下次构建时就写不进去。
-        var bytes = File.ReadAllBytes(path);
-        using var stream = new MemoryStream(bytes);
-        return context.LoadFromStream(stream);
+        foreach (var packId in handle.PackIds)
+        {
+            JobPackRegistry.Unregister(packId);
+            CoreLogger.Info($"[JobPack] unloaded {packId} ({Path.GetFileName(handle.PackFilePath)})");
+        }
+
+        handle.LoadContext.Unload();
+    }
+
+    private static string NormalizeDirectory(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    // 单个职业包目录的可卸载句柄。
+    private sealed class LoadedJobPackHandle(
+        string directoryPath,
+        string packFilePath,
+        string assemblyName,
+        Assembly assembly,
+        JobPackAssemblyLoadContext loadContext,
+        string[] packIds)
+    {
+        public string DirectoryPath { get; } = directoryPath;
+        public string PackFilePath { get; } = packFilePath;
+        public string AssemblyName { get; } = assemblyName;
+        public Assembly Assembly { get; } = assembly;
+        public JobPackAssemblyLoadContext LoadContext { get; } = loadContext;
+        public string[] PackIds { get; } = packIds;
     }
 }

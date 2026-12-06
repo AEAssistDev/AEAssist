@@ -65,7 +65,7 @@ public sealed partial class SimulatedCombatWorld
         if (!TryFindSpec(spellId, out var spec))
             return TimeSpan.Zero;
         if (spec.Kind == SimulatedActionKind.Gcd && !spec.UsesAdditionalGlobalCooldown
-            && GroupRecast(_timing.GcdRecastGroup) is { } state)
+            && GroupRecast(_timing.GcdRecastGroup) is { } state && state.ReadyInMs > 0)
             return TimeSpan.FromMilliseconds(state.PerChargeMs);
         return TimeSpan.FromMilliseconds(PerChargeOf(spec));
     }
@@ -163,8 +163,9 @@ public sealed partial class SimulatedCombatWorld
         if (!IsLevelEnoughFor(spec))
             return Fail(actionId, ActionUseFailureKind.UseActionFailed,
                 $"动作 {actionId} 等级不够：需要 {spec.Level}，当前 {EffectivePlayerLevel}");
-        if (!PreconditionsMet(spec, out var unmet))
-            return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 前提不满足：{Describe(unmet)}");
+        if (!PreconditionsMet(spec, out var unmet, out var rejectedByHook))
+            return Fail(actionId, ActionUseFailureKind.UseActionFailed,
+                rejectedByHook ? $"动作 {actionId} 职业模拟条件不满足" : $"动作 {actionId} 前提不满足：{Describe(unmet)}");
 
         // 资源不随时间变化，不能靠排队绕过：不够就是失败，排进去只会在放出来那一刻再失败一次，
         // 而宿主那时已经收到过"成功"，它不会再等一个它没预期的失败。
@@ -360,6 +361,19 @@ public sealed partial class SimulatedCombatWorld
         {
             _comboActionId = actionId;
             _comboExpiresAtMs = _clock.ElapsedMs + spec.ComboDurationMs;
+        }
+
+        if (_simulationHooks is { } hooks)
+        {
+            _hookActionTargetObjectId = statusTarget;
+            try
+            {
+                hooks.ApplyAfterAction(actionId, HookWorldView, HookWorldMutator);
+            }
+            finally
+            {
+                _hookActionTargetObjectId = 0;
+            }
         }
 
         RecordActionUsed(actionId, spec);

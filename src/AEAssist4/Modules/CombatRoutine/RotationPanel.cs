@@ -1,9 +1,9 @@
-using System.Numerics;
-using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Services;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
@@ -11,16 +11,15 @@ using AEAssist4.ImGuiEx.Primitives;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
-using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine;
 
 /// <summary>
 /// Rotation 管理面板，分成用户面和开发者面两个入口。
-/// 用户面：选择器、ACR 设置、调度策略、自定义 tab。
-/// 开发者面：ACR 信息、重载、运行状态、诊断面板。
+/// 用户面：选择器、ACR 设置、浮层配置（<c>RotationPanel.Overlay.cs</c>）、热键页、调度策略、自定义 tab。
+/// 开发者面：ACR 信息、重载、运行状态、诊断面板（<c>RotationPanel.Developer.cs</c>）。
 /// </summary>
-internal sealed class RotationPanel
+internal sealed partial class RotationPanel
 {
     private readonly ICombatRoutineService _combatRoutine;
     private readonly RotationManager _rotationManager;
@@ -59,7 +58,7 @@ internal sealed class RotationPanel
     // ════════════════════════════════════════════════════════════
 
     /// <summary>绘制用户面：选择器、三个固定页签（设置 / 浮层 / 热键）与每个自定义 tab。</summary>
-    public void DrawUser(CombatRoutineSnapshot combatSnapshot)
+    public void DrawUser()
     {
         var snapshot = _rotationManager.Snapshot;
 
@@ -83,15 +82,15 @@ internal sealed class RotationPanel
         if (AcrComponentRenderer.UnsavedSettingsNotice(ui) is { } unsaved)
             UiText.Label(App.Loc("combat.settings_unsaved", unsaved)); // 设置未能保存（{0}），重启后会回退；详见日志
 
-        var customTabs = current.Rotation.CustomUiTabs;
+        var customTabKeys = current.Rotation.CustomUiTabKeys;
 
         // 页签装配只有 `UserPageKeys` 一份声明，绘制按**位置**分派：第 i 个位置画的就是它第 i 项那一页。
-        // 位置 0/1/2 是固定三页（`FixedPageKeys` 的顺序），之后的位置依次对应 `customTabs`。
+        // 位置 0/1/2 是固定三页（`FixedPageKeys` 的顺序），之后的位置依次对应 `customTabKeys`。
         // 把"有 custom tab"与"没有 custom tab"写成两套重复正文，补一支漏一支都是静默的界面缺失。
         //
         // 页签条用 `SegmentedTabs`：它是"一次画完、返回选中索引"的形状，与这里按位置分派正文天然对齐，
         // 也没有 Begin/End 要配对。
-        var pageKeys = UserPageKeys(customTabs);
+        var pageKeys = UserPageKeys(customTabKeys);
         var labels = new string[pageKeys.Count];
         for (var index = 0; index < labels.Length; index++)
             labels[index] = App.Loc(pageKeys[index]); // 页标题（固定三页 + ACR 自定义 tab 的标题）
@@ -116,10 +115,10 @@ internal sealed class RotationPanel
             return;
         }
 
-        var tab = customTabs[pageIndex - FixedPageKeys.Length];
-        try { tab.Draw(_customUiTabContext); }
-        catch (Exception ex) { CoreLogger.Error($"Custom UI tab '{tab.TabNameKey}' threw: {ex}"); }
+        var tabKey = customTabKeys[pageIndex - FixedPageKeys.Length];
+        current.Rotation.DrawCustomUiTab(tabKey, _customUiTabContext);
     }
+
     // 用户面的固定三页，顺序即页签顺序。`UserPageKeys` 把它摆在 custom tab 前面，`DrawUser`
     // 按同一个位置分派正文——所以"哪三页、什么顺序"只有这一份声明，不是装配与绘制各写一遍。
     private static readonly string[] FixedPageKeys =
@@ -131,12 +130,12 @@ internal sealed class RotationPanel
 
     // 用户面的页签装配：固定三页 + 每个 custom tab 一项（按声明顺序）。
     // 抽成纯函数是为了它能在无头进程里被断言——ImGui 的 `BeginTabItem` 没有 context 时是进程级访问违例。
-    internal static IReadOnlyList<string> UserPageKeys(IReadOnlyList<ICustomUiTab> customTabs)
+    internal static IReadOnlyList<string> UserPageKeys(IReadOnlyList<string> customTabKeys)
     {
-        var keys = new List<string>(FixedPageKeys.Length + customTabs.Count);
+        var keys = new List<string>(FixedPageKeys.Length + customTabKeys.Count);
         keys.AddRange(FixedPageKeys);
-        foreach (var tab in customTabs)
-            keys.Add(tab.TabNameKey);
+        foreach (var tabKey in customTabKeys)
+            keys.Add(tabKey);
         return keys;
     }
 
@@ -153,86 +152,7 @@ internal sealed class RotationPanel
     }
 
     // ════════════════════════════════════════════════════════════
-    //  开发者面：调试与诊断
-    // ════════════════════════════════════════════════════════════
-
-    /// <summary>绘制开发者面：ACR 信息、重载、运行状态、诊断面板。</summary>
-    public void DrawDeveloper(CombatRoutineSnapshot combatSnapshot)
-    {
-        var snapshot = _rotationManager.Snapshot;
-
-        // ── ACR 信息与重载 ──
-        using (var infoNode = ImRaii.TreeNode(App.Loc("combat.dev_acr_info"))) // ACR 信息
-        {
-            if (infoNode)
-            {
-                UiText.Label(App.Loc("combat.acr_root", snapshot.AcrRootDirectory)); // ACR 目录：{0}
-                UiText.Label(App.Loc("combat.acr_loaded", snapshot.LoadedFolderCount, snapshot.LoadedRotationCount)); // 已加载文件夹：{0}，入口：{1}
-                UiText.Label(App.Loc("combat.current_rotation", snapshot.CurrentRotation?.DisplayName ?? App.Loc("combat.none"))); // 当前 ACR：{0}
-                if (snapshot.CurrentRotation != null)
-                {
-                    var current = snapshot.CurrentRotation;
-                    UiText.Label(App.Loc("combat.current_rotation_detail", current.FolderName, current.Kind, current.MinLevel, current.MaxLevel)); // 当前 ACR 详情
-                }
-
-                if (snapshot.LoadedRotations.Count > 0)
-                {
-                    UiLayout.Spacer();
-                    UiText.Label(App.Loc("combat.acr_entries")); // 已加载 ACR：
-                    foreach (var rotation in snapshot.LoadedRotations)
-                        UiText.Bullet($"{rotation.FolderName}: {rotation.DisplayName} [{rotation.Kind}] Lv.{rotation.MinLevel}-{rotation.MaxLevel}");
-                }
-
-                UiLayout.Spacer();
-
-                // 重载按钮
-                var reloadRequested = false;
-                if (ScaledButton.Draw(App.Loc("combat.reload_all_acr"))) // 重载全部 ACR
-                {
-                    _rotationManager.ReloadAll();
-                    reloadRequested = true;
-                }
-
-                UiLayout.SameLine(() =>
-                {
-                    if (ScaledButton.Draw(App.Loc("combat.reload_acr"))) // 重载指定 ACR
-                    {
-                        _rotationManager.Reload(_reloadFolderName);
-                        reloadRequested = true;
-                    }
-                });
-
-                UiLayout.SameLine(DrawReloadFolderInput);
-
-                if (reloadRequested)
-                    return;
-            }
-        }
-
-        // ── 运行状态 ──
-        using (var stateNode = ImRaii.TreeNode(App.Loc("combat.dev_runtime_state"))) // 运行状态
-        {
-            if (stateNode)
-            {
-                UiText.Label(App.Loc("combat.state", $"epoch {combatSnapshot.Epoch}")); // 状态：{0}
-                UiText.Label(App.Loc("combat.runtime_flags", combatSnapshot.IsEnabled, combatSnapshot.IsPaused, combatSnapshot.IsStopped)); // 运行标记
-                UiText.Label(App.Loc("combat.plan_state", combatSnapshot.PlanState)); // 当前计划：{0}
-                UiText.Label(App.Loc("combat.current_action", combatSnapshot.Attempts.LastOrDefault().ActualId)); // 当前动作：{0}
-                UiText.Label(App.Loc("combat.current_action_detail", combatSnapshot.Window.CanSubmitGcd, combatSnapshot.Window.CanSubmitOgcd)); // 当前动作详情
-                UiText.Label(App.Loc("combat.queue_counts", combatSnapshot.Attempts.Count, combatSnapshot.Window.RemainingWeaveCapacity, combatSnapshot.Window.SubmittedReservations)); // 队列计数
-
-                UiLayout.Spacer();
-                if (ScaledButton.Draw(App.Loc("combat.enqueue_sprint"))) // 测试插入冲刺
-                    _combatRoutine.RequestSprint();
-            }
-        }
-
-        // ── 诊断面板 ──
-        DrawDiagnostics(snapshot.CurrentRotation?.Ui, combatSnapshot);
-    }
-
-    // ════════════════════════════════════════════════════════════
-    //  共用组件
+    //  共用组件与热键页
     // ════════════════════════════════════════════════════════════
 
     private void DrawRotationSelector(RotationManagerSnapshot snapshot)
@@ -449,213 +369,6 @@ internal sealed class RotationPanel
         _hotkeyCapture.Cancel();
     }
 
-    // 浮层页：全局一节（主色 / 不透明度 / 鼠标穿透 / 全部显示·全部隐藏）+ 每个窗格一节。
-    //
-    // 所有编辑都走 `OverlayLayoutEdit` 那三个纯函数：页面不就地改 record、也不自己算新旧值，
-    // 于是"点了按钮到底改了什么"由那三个纯函数决定，页面这一半只负责摆控件。
-    // 每次编辑都从会话**重新读一份**布局再改：同一帧里前一个控件写进去的值不该被后一个控件的
-    // 旧快照盖掉（两个控件在同一帧都变化只可能来自脚本，但"盖掉"是静默的）。
-    private void DrawOverlayPage(IRotationUiSession ui)
-    {
-        UiLayout.Divider();
-        UiText.Label(App.Loc("combat.overlay_global_section")); // 全局
-
-        var accent = ui.OverlayLayout.AccentColor;
-        var color = new Vector3((float)accent[0], (float)accent[1], (float)accent[2]);
-        UiLayout.Width(220f, () =>
-        {
-            if (UiInput.Color(App.Loc("combat.overlay_accent"), ref color)) // 主色
-                ApplyOverlay(ui, current => current with { AccentColor = [color.X, color.Y, color.Z] });
-        });
-
-        // 全局不透明度读第一格：正常用下来它们一致，逐格调过才会不同（那种情况下逐格那一节的滑杆
-        // 才是权威，这里是"一次改全部"）。
-        var panes = ui.OverlayLayout.Panes;
-        var alpha = panes.Count > 0 ? (float)panes[0].Alpha : (float)OverlayLayoutLimits.DefaultPaneAlpha;
-        UiLayout.Width(220f, () =>
-        {
-            if (UiInput.SliderFloat(App.Loc("combat.overlay_alpha"), ref alpha, (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha)) // 背景不透明度
-                ApplyOverlay(ui, current => OverlayLayoutEdit.SetAllAlpha(current, alpha));
-        });
-
-        ConfigCheckbox.Draw(App.Loc("combat.overlay_clickthrough"), ui.OverlayLayout.Clickthrough, clickthrough => // 鼠标穿透
-            ApplyOverlay(ui, current => current with { Clickthrough = clickthrough }));
-        // 这句不是客套：穿透开着时浮层真的不吃鼠标（`NoInputs`），而用户的第一反应是"按钮坏了"。
-        // 说明性文字一律走 tooltip（`Tips`），不占版面——常驻一行会把下面的窗格列表往下推。
-        UiTooltip.ForLast(App.Loc("combat.overlay_clickthrough_hint")); // 穿透开着时浮层上的按钮点不动，窗格也拖不动
-
-        if (ScaledButton.Draw(App.Loc("combat.overlay_show_all"))) // 全部显示
-            ApplyOverlay(ui, current => OverlayLayoutEdit.SetAllVisible(current, true));
-        UiLayout.SameLine(() =>
-        {
-            if (ScaledButton.Draw(App.Loc("combat.overlay_hide_all"))) // 全部隐藏
-                ApplyOverlay(ui, current => OverlayLayoutEdit.SetAllVisible(current, false));
-        });
-
-        UiLayout.Divider();
-        foreach (var pane in ui.OverlayLayout.Panes)
-            DrawOverlayPaneSection(ui, pane);
-    }
-
-    // 一个窗格一节。标题是**固定字符串**（作者的标题键 / 没有标题时那个通用词）——ImGui 按标题
-    // 文本做 ID，标题里塞动态数据会让折叠状态每帧丢失；`##` 之后那段只算 ID、不显示，所以两个
-    // 空标题的窗格不会互相折叠。动态数值全部在展开后的正文里。
-    private void DrawOverlayPaneSection(IRotationUiSession ui, OverlayPaneLayout pane)
-    {
-        var titleKey = PaneTitleKey(ui, pane.PaneKey);
-        var title = string.IsNullOrEmpty(titleKey)
-            ? App.Loc("combat.overlay_pane_section")   // 窗格
-            : App.Loc(titleKey);                       // 窗格标题（由 ACR 声明）
-        using var node = ImRaii.TreeNode($"{title}##overlay-pane-{pane.PaneKey}");
-        if (!node)
-            return;
-
-        ConfigCheckbox.Draw(App.Loc("combat.overlay_visible"), pane.Visible, visible => // 显示
-            ApplyOverlay(ui, current => OverlayLayoutEdit.Update(current, pane.PaneKey, target => target with { Visible = visible })));
-        UiLayout.SameLine(() => ConfigCheckbox.Draw(App.Loc("combat.overlay_locked"), pane.Locked, locked => // 锁定
-            ApplyOverlay(ui, current => OverlayLayoutEdit.Update(current, pane.PaneKey, target => target with { Locked = locked }))));
-
-        var perRow = pane.PerRow;
-        UiLayout.Width(220f, () =>
-        {
-            if (UiInput.SliderInt(App.Loc("combat.overlay_per_row"), ref perRow, OverlayLayoutLimits.MinPerRow, OverlayLayoutLimits.MaxPerRow)) // 每行个数
-                ApplyOverlay(ui, current => OverlayLayoutEdit.Update(current, pane.PaneKey, target => target with { PerRow = perRow }));
-        });
-        // 窗格尺寸与按钮尺寸**没有**手动项：窗格用 `AlwaysAutoResize` 跟随内容，按钮按自己的文本/
-        // 图标定尺寸（见 `RotationOverlayRenderer`）。留一个"按钮多宽"的滑杆，等于把"内容变多之后
-        // 装不下"变成用户的活，而且它跟自适应布局必然对不上。
-
-        var paneAlpha = (float)pane.Alpha;
-        UiLayout.Width(220f, () =>
-        {
-            if (UiInput.SliderFloat(App.Loc("combat.overlay_alpha"), ref paneAlpha, (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha)) // 背景不透明度（这一格）
-                ApplyOverlay(ui, current => OverlayLayoutEdit.Update(current, pane.PaneKey, target => target with { Alpha = paneAlpha }));
-        });
-
-        var x = pane.X;
-        UiLayout.Width(120f, () =>
-        {
-            if (UiInput.DragFloat(App.Loc("combat.overlay_position_x"), ref x, 1f)) // 位置 X
-                ApplyOverlay(ui, current => OverlayLayoutEdit.Update(current, pane.PaneKey, target => target with { X = x }));
-        });
-        var y = pane.Y;
-        UiLayout.SameLine(() =>
-        {
-            UiLayout.Width(120f, () =>
-            {
-                if (UiInput.DragFloat(App.Loc("combat.overlay_position_y"), ref y, 1f)) // 位置 Y
-                    ApplyOverlay(ui, current => OverlayLayoutEdit.Update(current, pane.PaneKey, target => target with { Y = y }));
-            });
-        });
-        UiLayout.SameLine(() =>
-        {
-            if (ScaledButton.Draw(App.Loc("combat.overlay_recentre"))) // 重置位置
-            {
-                // "重置位置" = 把它摆回**默认位置**（空列表落在主面板右侧，已有窗格时落在它们下面），
-                // 也就是它第一次出现的地方。位置规则只有 `OverlayGrid.NextPanePosition` 一份。
-                var position = OverlayGrid.NextPanePosition(OtherPanes(ui.OverlayLayout, pane.PaneKey), ImGui.GetWindowPos(), ImGui.GetWindowSize());
-                ApplyOverlay(ui, current => OverlayLayoutEdit.Recentre(current, pane.PaneKey, position));
-            }
-        });
-
-        DrawOverlayItems(ui, pane);
-    }
-
-    // 项列表：每项一个勾选框（显隐）+ 上移/下移。
-    //
-    // 顺序与显隐都是**用户改过的东西**：reconcile 只在新键出现时往末尾追加，被去掉的静默退出
-    // （判据在 `OverlayLayoutReconcile`）。
-    private void DrawOverlayItems(IRotationUiSession ui, OverlayPaneLayout pane)
-    {
-        UiText.Label(App.Loc("combat.overlay_items")); // 项
-        for (var index = 0; index < pane.Order.Count; index++)
-        {
-            var key = pane.Order[index];
-            var shown = !Contains(pane.Hidden, key);
-            ConfigCheckbox.Draw($"{OverlayItemLabel(ui, key)}##overlay-item-{pane.PaneKey}-{key}", shown, visible =>
-                ApplyOverlay(ui, current => OverlayLayoutEdit.Update(current, pane.PaneKey, target => target with
-                {
-                    Hidden = visible ? WithoutHidden(target.Hidden, key) : WithHidden(target.Hidden, key),
-                })));
-            // 与有序列表控件共用同一对文案键：同一件"上移/下移"在两处写两个词是没有理由的。
-            UiLayout.SameLine(() =>
-            {
-                if (ScaledButton.Small($"{App.Loc("combat.list_move_up")}##overlay-up-{pane.PaneKey}-{key}")) // 上移
-                    MoveOverlayItem(ui, pane, index, index - 1);
-            });
-            UiLayout.SameLine(() =>
-            {
-                if (ScaledButton.Small($"{App.Loc("combat.list_move_down")}##overlay-down-{pane.PaneKey}-{key}")) // 下移
-                    MoveOverlayItem(ui, pane, index, index + 1);
-            });
-        }
-    }
-
-    // 相邻交换的判据在 `OrderedListEdit.Move` 里（越界返回 null = 调用方原样不动）：
-    // 第一项的上移目标是 -1，而"移除"是另一个方法——两者不能共用一个哨兵。
-    private void MoveOverlayItem(IRotationUiSession ui, OverlayPaneLayout pane, int from, int to)
-    {
-        if (OrderedListEdit.Move(pane.Order, from, to) is not { } moved)
-            return;
-        ApplyOverlay(ui, current => OverlayLayoutEdit.Update(current, pane.PaneKey, target => target with { Order = moved }));
-    }
-
-    // 每次编辑的唯一入口：从会话读当前布局、应用纯函数、写回（会话负责排队落盘）。
-    private static void ApplyOverlay(IRotationUiSession ui, Func<OverlayLayout, OverlayLayout> change)
-        => ui.ApplyOverlayLayout(change(ui.OverlayLayout));
-
-    private static string? PaneTitleKey(IRotationUiSession ui, string paneKey)
-    {
-        foreach (var pane in ui.Panes)
-            if (string.Equals(pane.Key, paneKey, StringComparison.Ordinal))
-                return pane.TitleKey;
-        return null;
-    }
-
-    // 项的标签：控件与热键都按声明的标签键本地化，查不到就退回原始键（不猜、也不藏）。
-    private static string OverlayItemLabel(IRotationUiSession ui, string itemKey)
-    {
-        if (FrameworkCombatToggle.FindOverlayToggle(itemKey, ui.Definition.Controls, ui.Definition.Hotkeys) is { } toggle)
-            return App.Loc(toggle.LabelKey); // 框架开关的标签
-        foreach (var control in ui.Definition.Controls)
-            if (string.Equals(control.Key, itemKey, StringComparison.Ordinal))
-                return App.Loc(control.LabelKey); // 浮层项的标签（由 ACR 声明）
-        foreach (var hotkey in ui.Definition.Hotkeys)
-            if (string.Equals(hotkey.Key, itemKey, StringComparison.Ordinal))
-                return App.Loc(hotkey.LabelKey); // 浮层项的标签（由 ACR 声明）
-        return itemKey;
-    }
-
-    // 除某一格之外的所有窗格：`NextPanePosition` 需要"已经摆好的那些"。
-    private static IReadOnlyList<OverlayPaneLayout> OtherPanes(OverlayLayout layout, string paneKey)
-    {
-        var others = new List<OverlayPaneLayout>(layout.Panes.Count);
-        foreach (var pane in layout.Panes)
-            if (!string.Equals(pane.PaneKey, paneKey, StringComparison.Ordinal))
-                others.Add(pane);
-        return others;
-    }
-
-    private static bool Contains(IReadOnlyList<string> keys, string key)
-    {
-        for (var index = 0; index < keys.Count; index++)
-            if (string.Equals(keys[index], key, StringComparison.Ordinal))
-                return true;
-        return false;
-    }
-
-    private static IReadOnlyList<string> WithHidden(IReadOnlyList<string> hidden, string key)
-        => Contains(hidden, key) ? hidden : [.. hidden, key];
-
-    private static IReadOnlyList<string> WithoutHidden(IReadOnlyList<string> hidden, string key)
-    {
-        var kept = new List<string>(hidden.Count);
-        foreach (var entry in hidden)
-            if (!string.Equals(entry, key, StringComparison.Ordinal))
-                kept.Add(entry);
-        return kept;
-    }
-
     private void DrawSchedulingPolicy()
     {
         ConfigCheckbox.Draw(App.Loc("combat.allow_triple_weave"), _configuration.CombatRoutine.AllowTripleWeave, allowTriple => // 允许第三插
@@ -677,154 +390,6 @@ internal sealed class RotationPanel
         ConfigCheckbox.Draw(App.Loc(toggle.LabelKey), toggle.Read(_combatRoutine), value => // 框架开关名称
             toggle.Write(_combatRoutine, value));
         UiTooltip.ForLast(App.Loc(toggle.DescriptionKey)); // 框架开关说明
-    }
-
-    private void DrawDiagnostics(IRotationUiSession? ui, CombatRoutineSnapshot snapshot)
-    {
-        var expanded = _configuration.CombatRoutine.AuthoringDiagnosticsExpanded;
-        ConfigCheckbox.Draw(App.Loc("combat.authoring_diagnostics_enabled"), expanded, value => // 显示开发诊断
-        {
-            expanded = value;
-            _configuration.CombatRoutine.AuthoringDiagnosticsExpanded = value;
-            SaveConfiguration();
-        });
-
-        UiLayout.SameLine(() => ConfigCheckbox.Draw(App.Loc("combat.verbose_log"), _configuration.CombatRoutine.VerboseLog, value => // 详细日志（含 Debug 级）
-        {
-            _configuration.CombatRoutine.VerboseLog = value;
-            SaveConfiguration();
-            if (value)
-                CoreLogger.SetMinimumLevel(LogLevel.Debug);
-            else
-                CoreLogger.ResetMinimumLevel();
-            CoreLogger.Info($"ACR verbose log: {(value ? "on" : "off")}");
-        }));
-
-        if (!expanded)
-            return;
-
-        // TreeNode 标题必须是固定字符串：ImGui 按标题文本做 ID，标题里塞动态数据会让折叠状态每帧丢失。
-
-        // ── 身份 ──
-        if (ui is not null)
-        {
-            using var identityNode = ImRaii.TreeNode(App.Loc("combat.diag_identity_section")); // 身份
-            if (identityNode)
-            {
-                UiText.Label($"Rotation: {ui.Owner.Rotation}");
-                UiText.Label($"Session: {ui.SessionKey}");
-                UiText.Label($"Publication rev: {ui.Snapshot.Controls.PublicationVersion}");
-            }
-        }
-
-        // ── 帧发布 ──
-        var publish = snapshot.PublishDiagnostics;
-        using (var frameNode = ImRaii.TreeNode(App.Loc("combat.diag_frames_section"))) // 帧发布
-        {
-            if (frameNode)
-            {
-                UiText.Label($"Published: {publish.PublishedFrames}");
-                UiText.Label($"Skipped: {publish.SkippedFrames}");
-                if (publish.SkippedFrames > 0)
-                {
-                    // **这一处没有换成 ImRaii**：Dalamud 的 `ImRaii.IndentDisposable` 只有实例方法
-                    // `Indent(...)` / `Unindent(...)`，没有静态工厂，`using` 形状写不出来。两块之间没有早退，
-                    // 配对是安全的；`AEAS0009` 也不管 `Indent`/`Unindent`——它们不是 Begin/End，不压栈。
-                    ImGui.Indent();
-                    UiText.Label($"No player: {publish.SkippedNoPlayer}");
-                    UiText.Label($"Source fault: {publish.SkippedSourceFault}");
-                    UiText.Label($"Capacity overflow: {publish.SkippedCapacityOverflow}");
-                    UiText.Label($"Sampler fault: {publish.SkippedActionSamplerFault}");
-                    UiText.Label($"Generation skew: {publish.SkippedGenerationSkew}");
-                    ImGui.Unindent();
-                }
-
-                // 量谱那两路**不是跳帧**（帧照发），所以画在跳过计数外面：丢分区是"这一帧量谱缺失"，
-                // 离谱读数是"这个值越界了但照原样带出去了"。
-                UiText.Label($"Gauge dropped: {publish.DroppedInvalidGauge} ({publish.GaugeDrop})");
-                UiText.Label($"Gauge anomalies: {publish.GaugeAnomalies} ({publish.GaugeAnomaly}={publish.GaugeAnomalyValue})");
-            }
-        }
-
-        // ── 执行窗口 ──
-        var window = snapshot.Window;
-        using (var windowNode = ImRaii.TreeNode(App.Loc("combat.diag_window_section"))) // 执行窗口
-        {
-            if (windowNode)
-            {
-                UiText.Label($"GCD: {window.CanSubmitGcd}  oGCD: {window.CanSubmitOgcd}  Closed: {window.ClosedForCycle}");
-                UiText.Label($"Weaves: {window.ConfirmedWeaveCount}+{window.SubmittedWeaveReservations}/{window.AllowedWeaves}  Remaining: {window.RemainingWeaveCapacity}");
-                UiText.Label($"Cycle: {window.GcdCycle}  Remain: {window.GcdRemainingMs}ms  Dur: {window.GcdDurationMs}ms  Lock: {window.AnimationLockRemainingMs}ms");
-                UiText.Label($"Second half: {window.SecondHalfOpen}");
-            }
-        }
-
-        // ── 计划 ──
-        using (var planNode = ImRaii.TreeNode(App.Loc("combat.diag_plan_section"))) // 计划
-        {
-            if (planNode)
-            {
-                if (snapshot.Plan is { } plan)
-                {
-                    UiText.Label($"Key: {plan.PlanKey}  State: {plan.State}");
-                    UiText.Label($"Step: {plan.StepKey}#{plan.StepIndex}  Retry: {plan.RetryCount}");
-                    UiText.Label($"Abort: {plan.AbortReason}  Cancel: {plan.CancellationReason}");
-
-                    if (plan.History.Count > 0)
-                    {
-                        UiLayout.Spacer();
-                        UiText.Label(App.Loc("combat.diag_plan_history", plan.History.Count)); // 计划迁移（共 {0} 条）
-                        foreach (var transition in plan.History)
-                            UiText.Bullet($"#{transition.Sequence} t={transition.OccurredAtMs} {transition.Kind} step={transition.StepKey} retry={transition.RetryCount} abort={transition.AbortReason} cancel={transition.CancellationReason}");
-                    }
-                }
-                else
-                {
-                    UiText.Label($"State: {snapshot.PlanState}  (no active plan)");
-                }
-            }
-        }
-
-        // ── 执行历史 ──
-        using (var attemptsNode = ImRaii.TreeNode(App.Loc("combat.diag_attempts_section"))) // 执行历史
-        {
-            if (attemptsNode)
-            {
-                UiText.Label($"Count: {snapshot.Attempts.Count}");
-                foreach (var attempt in snapshot.Attempts)
-                    UiText.Bullet($"{attempt.Id.Epoch}:{attempt.Id.Sequence} {attempt.ActionKey.Value} id={attempt.ActualId} {attempt.State} cycle={attempt.GcdCycle} src={attempt.Source}");
-            }
-        }
-
-        // ── 调度诊断 ──
-        using (var diagNode = ImRaii.TreeNode(App.Loc("combat.diag_scheduler_section"))) // 调度诊断
-        {
-            if (diagNode)
-            {
-                UiText.Label($"Count: {snapshot.Diagnostics.Count}");
-                foreach (var entry in snapshot.Diagnostics)
-                    UiText.Bullet(entry);
-            }
-        }
-    }
-
-    // "重载指定 ACR"那一行末尾的目录输入框：宽度 180 逻辑像素，改完立刻记住（下次启动还是这个目录）。
-    private void DrawReloadFolderInput()
-    {
-        UiLayout.Width(180f, () =>
-        {
-            if (UiInput.Text("##CombatRoutineReloadAcrFolder", ref _reloadFolderName, 128))
-                SaveLastReloadFolder();
-        });
-    }
-
-    private void SaveLastReloadFolder()
-    {
-        if (string.Equals(_configuration.CombatRoutine.LastReloadFolder, _reloadFolderName, StringComparison.Ordinal))
-            return;
-
-        _configuration.CombatRoutine.LastReloadFolder = _reloadFolderName;
-        SaveConfiguration();
     }
 
     private void SaveConfiguration() => _configuration.Save(_pluginInterface);

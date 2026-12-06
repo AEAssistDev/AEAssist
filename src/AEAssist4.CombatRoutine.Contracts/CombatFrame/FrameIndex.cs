@@ -185,3 +185,82 @@ public readonly record struct StatusIndex(
         return (int)(mixed >> 32);
     }
 }
+
+/// <summary>
+/// 实体索引：<c>ObjectId</c> → <see cref="CombatFrame.Entities"/> 的槽位。
+///
+/// 由宿主每帧在双缓冲上原址重建（零堆分配），用于加速 <see cref="FrameQuery.TryFindEntity"/>、
+/// <see cref="FrameQuery.TryCurrentEntity"/> 等高频实体反查。
+/// <see cref="Buckets"/> 为空表示这一帧没有索引（手工构造的帧），查询方回退线扫。
+/// </summary>
+public readonly record struct EntityIndex(
+    // 开放寻址桶表：值 = 槽位 + 1，0 表示空桶。长度恒为 2 的幂。
+    ReadOnlyMemory<int> Buckets,
+    // 桶表长度减一。
+    int Mask)
+{
+    /// <summary>这一帧没有索引，调用方回退线扫。</summary>
+    public bool IsEmpty => Buckets.IsEmpty;
+
+    /// <summary>该容量下的桶表长度：取 2 倍容量的下一个 2 的幂，保证装载因子不超过 0.5。</summary>
+    internal static int TableSize(int capacity)
+    {
+        var size = 8;
+        var needed = capacity <= 0 ? 1 : checked(capacity * 2);
+        while (size < needed)
+            size <<= 1;
+        return size;
+    }
+
+    /// <summary>宿主每帧原址建表：按槽位顺序写入，ObjectId 为 0 的无效条目跳过；同键保留首个槽位，与线扫语义一致。</summary>
+    internal static EntityIndex Build(Memory<int> buckets, ReadOnlySpan<EntitySnapshot> entities)
+    {
+        var table = buckets.Span;
+        table.Clear();
+        var mask = table.Length - 1;
+        for (var slot = 0; slot < entities.Length; slot++)
+        {
+            var objectId = entities[slot].ObjectId;
+            if (objectId == 0)
+                continue;
+            var probeStart = Hash(objectId) & mask;
+            for (var probe = 0; probe <= mask; probe++)
+            {
+                var at = (probeStart + probe) & mask;
+                var entry = table[at];
+                if (entry == 0)
+                {
+                    table[at] = slot + 1;
+                    break;
+                }
+                if (entities[entry - 1].ObjectId == objectId)
+                    break;
+            }
+        }
+        return new(buckets, mask);
+    }
+
+    /// <summary>查询实体槽位；未命中返回 -1。</summary>
+    public int IndexOf(ReadOnlySpan<EntitySnapshot> entities, ulong objectId)
+    {
+        if (Buckets.IsEmpty || objectId == 0)
+            return -1;
+
+        var table = Buckets.Span;
+        var mask = Mask;
+        var probeStart = Hash(objectId) & mask;
+        for (var probe = 0; probe <= mask; probe++)
+        {
+            var at = (probeStart + probe) & mask;
+            var entry = table[at];
+            if (entry == 0)
+                return -1;
+            var slot = entry - 1;
+            if ((uint)slot < (uint)entities.Length && entities[slot].ObjectId == objectId)
+                return slot;
+        }
+        return -1;
+    }
+
+    private static int Hash(ulong objectId) => (int)((objectId * 0x9E3779B97F4A7C15UL) >> 32);
+}

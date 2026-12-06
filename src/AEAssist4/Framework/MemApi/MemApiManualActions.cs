@@ -92,15 +92,18 @@ internal sealed unsafe class MemApiManualActions(
     {
         _capture = null;
         _executeSlot?.Dispose();
-        _executeSlot = null;
+        Volatile.Write(ref _executeSlot, null);
         _useAction?.Dispose();
-        _useAction = null;
+        Volatile.Write(ref _useAction, null);
         _installAttempted = false;
     }
 
     private byte ExecuteSlot(RaptureHotbarModule* self, RaptureHotbarModule.HotbarSlot* slot)
     {
-        var original = _executeSlot!.Original;
+        var hook = Volatile.Read(ref _executeSlot);
+        if (hook is null)
+            return 0;
+        var original = hook.Original;
         if (_capture is null || !framework.IsInFrameworkUpdateThread)
             return original(self, slot);
 
@@ -121,7 +124,10 @@ internal sealed unsafe class MemApiManualActions(
     private bool UseAction(ActionManager* self, ActionType type, uint actionId, ulong targetId, uint extraParam,
         ActionManager.UseActionMode mode, uint comboRouteId, bool* outAreaTargeted)
     {
-        var original = _useAction!.Original;
+        var hook = Volatile.Read(ref _useAction);
+        if (hook is null)
+            return false;
+        var original = hook.Original;
         if (type == ActionType.Action && mode == ActionManager.UseActionMode.None && comboRouteId == 0
             && extraParam == 0 && actionId != 0 && framework.IsInFrameworkUpdateThread && _slotActionId != 0)
         {

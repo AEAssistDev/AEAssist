@@ -58,8 +58,10 @@ public sealed class EnemyAoeRecorder : IDisposable
     private async Task RestoreAsync()
     {
         var cached = await _store.LoadAsync();
-        Volatile.Write(ref _recorded, cached.Payload ?? ImmutableSortedSet<uint>.Empty);
+        // 严格 Release-Acquire 序：先写 _revision 再写 _recorded，确保框架线程看到非空 _recorded 时，
+        // 紧随其后的 Interlocked.Increment(ref _revision) 一定基于恢复后的修订号。
         Volatile.Write(ref _revision, cached.Revision);
+        Volatile.Write(ref _recorded, cached.Payload ?? ImmutableSortedSet<uint>.Empty);
     }
 
     internal void UpdateSetting()
@@ -162,7 +164,27 @@ public sealed class EnemyAoeRecorder : IDisposable
         _disposed = true;
         if (_attempted)
             _effects.Stop();
-        _restore?.GetAwaiter().GetResult();
-        _store.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        if (_restore is { } restore)
+        {
+            try
+            {
+                if (!restore.Wait(TimeSpan.FromSeconds(2)))
+                    CoreLogger.Warning("Enemy AoE recorder restore did not finish within 2 s; abandoning it");
+            }
+            catch (Exception exception)
+            {
+                CoreLogger.Warning($"Enemy AoE recorder restore failed during dispose: {exception.Message}");
+            }
+        }
+        try
+        {
+            var disposeTask = _store.DisposeAsync().AsTask();
+            if (!disposeTask.Wait(TimeSpan.FromSeconds(2)))
+                CoreLogger.Warning("Enemy AoE recorder store dispose did not finish within 2 s; abandoning it");
+        }
+        catch (Exception exception)
+        {
+            CoreLogger.Warning($"Enemy AoE recorder store dispose failed: {exception.Message}");
+        }
     }
 }

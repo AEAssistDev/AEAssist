@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Ai.Planning;
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist.ACR.BardAI.Bard;
 
@@ -11,18 +12,18 @@ namespace AEAssist.ACR.BardAI.Bard;
 public static class BardDamageModifiers
 {
     /// <summary>猛者强击：自身伤害 ×1.15。</summary>
-    public const uint RagingStrikes = 125u;
+    public const uint RagingStrikes = BardJobStatusIds.RagingStrikes;
 
     /// <summary>光明神的最终乐章：自身与队伍伤害 1 + 2%×层数。</summary>
-    public const uint RadiantFinale = 2_964u;
+    public const uint RadiantFinale = BardJobStatusIds.RadiantFinale;
 
     /// <summary>贤者的叙事谣：自身与队伍伤害 ×1.01。</summary>
-    public const uint MagesBallad = 2_217u;
+    public const uint MagesBallad = BardJobStatusIds.MagesBallad;
 
     /// <summary>药水「强化药」：自身伤害 ×1.10。规划状态里没有这一条（药水是道具不是动作，<c>facts.json</c> 只导动作表，<see cref="PlannerState.SelfStatuses"/> 永远读不到 49）。</summary>
     /// <remarks>内核不按这个 id 去乘：药水是否挂着由 <c>BardPlanningKernel.PotionActive</c> 这个运行时参数带进来，
     /// 只有「此刻」的倍率用它；到期时刻与 T+45 的倍率不能假设药水还在。</remarks>
-    public const uint Potion = 49u;
+    public const uint Potion = BardJobStatusIds.Potion;
 
     /// <summary>药水的倍率；只由运行时参数决定用不用，不扫状态槽。</summary>
     public const float PotionMultiplier = 1.10f;

@@ -106,6 +106,92 @@ public static class BardMechanics
     public static int GaugeOf(in PlannerState state, PlanGaugeField field) =>
         state.TryGetGauge(field, out var value) ? value : 0;
 
+    /// <summary>施放动作改量谱前的量谱条件快照：仅提取条件判定会读到的标量，取代 7 KB 的整份 <see cref="PlannerState"/> 拷贝。</summary>
+    public readonly record struct CastConditionSnapshot(
+        int SoulVoice,
+        int Repertoire,
+        int ActiveSong,
+        int SongRemainingMs,
+        byte CodaCount,
+        byte KnownMask)
+    {
+        private const byte MaskSoulVoice = 1 << 0;
+        private const byte MaskRepertoire = 1 << 1;
+        private const byte MaskActiveSong = 1 << 2;
+        private const byte MaskSongRemainingMs = 1 << 3;
+
+        /// <summary>在改量谱之前捕获量谱条件的标量快照。</summary>
+        public static CastConditionSnapshot Capture(in PlannerState state)
+        {
+            byte mask = 0;
+            if (TryReadGauge(in state, PlanGaugeField.SoulVoice, out var soulVoice))
+                mask |= MaskSoulVoice;
+            if (TryReadGauge(in state, PlanGaugeField.Repertoire, out var repertoire))
+                mask |= MaskRepertoire;
+            if (TryReadGauge(in state, PlanGaugeField.ActiveSong, out var activeSong))
+                mask |= MaskActiveSong;
+            if (TryReadGauge(in state, PlanGaugeField.SongRemainingMs, out var songRemainingMs))
+                mask |= MaskSongRemainingMs;
+
+            return new CastConditionSnapshot(
+                soulVoice,
+                repertoire,
+                activeSong,
+                songRemainingMs,
+                (byte)CodaCountOf(in state),
+                mask);
+        }
+
+        /// <summary>按事实表字段名读取快照里的量谱值；字段未知返回 false。</summary>
+        public bool TryReadField(string field, out int value)
+        {
+            switch (field)
+            {
+                case "soul-voice":
+                    value = SoulVoice;
+                    return (KnownMask & MaskSoulVoice) != 0;
+                case "repertoire":
+                    value = Repertoire;
+                    return (KnownMask & MaskRepertoire) != 0;
+                case "active-song":
+                    value = ActiveSong;
+                    return (KnownMask & MaskActiveSong) != 0;
+                case "song-remaining":
+                    value = SongRemainingMs;
+                    return (KnownMask & MaskSongRemainingMs) != 0;
+                case "coda-count":
+                    value = CodaCount;
+                    return true;
+                default:
+                    value = 0;
+                    return false;
+            }
+        }
+    }
+
+    /// <summary>判断一个量谱/状态前提；量谱字段读自改量谱前的 <paramref name="gaugeSnapshot"/>，状态表读自 <paramref name="state"/>。</summary>
+    public static bool Satisfies(
+        in PlannerState state,
+        in CastConditionSnapshot gaugeSnapshot,
+        in GeneratedFactCondition condition)
+    {
+        switch (condition.Kind)
+        {
+            case "owns-status":
+                return OwnsStatus(in state, condition.StatusId);
+            case "owns-any-status":
+                return OwnsStatus(in state, condition.StatusId) || OwnsStatus(in state, (uint)condition.Value);
+            case "gauge-at-least":
+                return gaugeSnapshot.TryReadField(condition.Field, out var atLeast) && atLeast >= condition.Value;
+            case "gauge-equals":
+                return gaugeSnapshot.TryReadField(condition.Field, out var equals) && equals == condition.Value;
+            case "gauge-not-equals":
+                return gaugeSnapshot.TryReadField(condition.Field, out var notEquals) && notEquals != condition.Value;
+            default:
+                throw new InvalidOperationException($"The facts table declares an unknown precondition kind '{condition.Kind}'.");
+        }
+    }
+
     /// <summary>判断一个量谱前提；读到未知一律判不合法——拿「不知道」去证明「现在能打」就是把猜测当证据。</summary>
     public static bool Satisfies(in PlannerState state, in GeneratedFactCondition condition)
     {
@@ -299,6 +385,32 @@ public static class BardMechanics
             var existing = status.Side == StatusSideSelf
                 ? IndexOfSelfStatus(state, status.StatusId)
                 : IndexOfEnemyStatus(state, target, status.StatusId);
+            if (existing < 0)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>同 <see cref="ShouldApplyStatus(in PlannerState, in GeneratedFactAppliedStatus, bool, PlanTargetId)"/>，但量谱条件读改量谱前的轻量快照。</summary>
+    public static bool ShouldApplyStatus(
+        in PlannerState state,
+        in CastConditionSnapshot gaugeSnapshot,
+        in GeneratedFactAppliedStatus status,
+        bool procAllowed,
+        PlanTargetId target)
+    {
+        if (!procAllowed)
+            return false;
+
+        if (status.Condition is { } condition && !Satisfies(in state, in gaugeSnapshot, in condition))
+            return false;
+
+        if (status.RefreshOnly)
+        {
+            var existing = status.Side == StatusSideSelf
+                ? IndexOfSelfStatus(in state, status.StatusId)
+                : IndexOfEnemyStatus(in state, target, status.StatusId);
             if (existing < 0)
                 return false;
         }

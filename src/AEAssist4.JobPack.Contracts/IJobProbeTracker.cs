@@ -47,7 +47,7 @@ public enum JobProbeTrigger : byte
 //
 // 这些都是宿主在调用点已经拿到的事实；包不能自己读世界，所以必须整份传进来。只加具名 init 属性，
 // 不往主构造器追位置参数——ABI 的既有规矩。
-public sealed class JobProbeContext
+public readonly struct JobProbeContext
 {
     /// <summary>采样时刻（毫秒，单调时钟）。</summary>
     public long NowMs { get; init; }

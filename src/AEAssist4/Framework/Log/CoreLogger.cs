@@ -135,5 +135,12 @@ public static class CoreLogger
         _dalamudLog?.Error(message);
     }
 
-    public static void Shutdown() => (_logger as IDisposable)?.Dispose();
+    public static void Shutdown()
+    {
+        var logger = _logger;
+        _logger = null;
+        _levelSwitch = null;
+        _dalamudLog = null;
+        (logger as IDisposable)?.Dispose();
+    }
 }

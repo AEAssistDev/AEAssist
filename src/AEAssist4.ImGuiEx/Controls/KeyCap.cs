@@ -48,22 +48,15 @@ public static class KeyCap
             return;
 
         var min = ImGui.GetCursorScreenPos();
-        var size = Size(text);
-        Paint(min, text, ink);
-        ImGui.Dummy(size);
+        var metrics = Measure(text, maxWidth: 0f);
+        PaintCore(min, text, metrics, ink);
+        ImGui.Dummy(metrics.Size);
     }
 
     /// <summary>一枚键位牌占多大（屏幕像素）。</summary>
     /// <param name="text">显示文本。</param>
     /// <param name="maxWidth">可用的最大宽度；0 表示不限制。超出时缩字号，不截断。</param>
-    public static Vector2 Size(string text, float maxWidth = 0)
-    {
-        var scale = ImGuiHelpers.GlobalScale;
-        var padX = 5f * scale;
-        var padY = 2f * scale;
-        var fontScale = FittingFontScale(text, maxWidth, padX);
-        return new Vector2(ImGui.CalcTextSize(text).X * fontScale + padX * 2f, ImGui.GetTextLineHeight() * fontScale + padY * 2f);
-    }
+    public static Vector2 Size(string text, float maxWidth = 0) => Measure(text, maxWidth).Size;
 
     /// <summary>把一枚键位牌画在给定左上角（不占布局位）。</summary>
     /// <param name="min">左上角（屏幕坐标）。</param>
@@ -75,35 +68,52 @@ public static class KeyCap
         if (string.IsNullOrEmpty(text))
             return;
 
+        PaintCore(min, text, Measure(text, maxWidth), ink);
+    }
+
+    // 单次绘制只调一次 ImGui.CalcTextSize 与 GetTextLineHeight，消除 Size/Paint/FittingFontScale 间的冗余 P/Invoke。
+    private static Metrics Measure(string text, float maxWidth)
+    {
         var scale = ImGuiHelpers.GlobalScale;
         var padX = 5f * scale;
         var padY = 2f * scale;
-        var fontScale = FittingFontScale(text, maxWidth, padX);
-        var font = ImGui.GetFont();
+        var rawTextWidth = ImGui.CalcTextSize(text).X;
+        var fontScale = FittingFontScale(rawTextWidth, maxWidth, padX);
+        var textWidth = rawTextWidth * fontScale;
         var fontSize = ImGui.GetTextLineHeight() * fontScale;
-        var size = Size(text, maxWidth);
-        var drawList = ImGui.GetWindowDrawList();
-        var rounding = size.Y * 0.28f;
+        var size = new Vector2(textWidth + padX * 2f, fontSize + padY * 2f);
+        return new Metrics(size, padY, fontSize, textWidth);
+    }
 
-        drawList.AddRectFilled(min, min + size, ImGui.GetColorU32(Face), rounding);
-        drawList.AddRect(min, min + size, ImGui.GetColorU32(Edge), rounding);
+    private static void PaintCore(Vector2 min, string text, in Metrics metrics, Vector4? ink)
+    {
+        var font = ImGui.GetFont();
+        var drawList = ImGui.GetWindowDrawList();
+        var rounding = metrics.Size.Y * 0.28f;
+
+        drawList.AddRectFilled(min, min + metrics.Size, ImGui.GetColorU32(Face), rounding);
+        drawList.AddRect(min, min + metrics.Size, ImGui.GetColorU32(Edge), rounding);
         // 字在牌子里居中：`AddText` 收的是字形左上角，所以两边的余量都要减掉。
-        var textWidth = ImGui.CalcTextSize(text).X * fontScale;
-        drawList.AddText(font, fontSize, new Vector2(min.X + (size.X - textWidth) * 0.5f, min.Y + padY), ImGui.GetColorU32(ink ?? Ink), text);
+        drawList.AddText(font, metrics.FontSize,
+            new Vector2(min.X + (metrics.Size.X - metrics.TextWidth) * 0.5f, min.Y + metrics.PadY),
+            ImGui.GetColorU32(ink ?? Ink), text);
     }
 
     // 字号按可用宽度收：先按默认比例，放不下就按比例缩，缩到底线为止。
     // 不截断文本——"C+S+Page"这种读数比缩小字号更糟，用户会以为自己绑的是另一个键。
-    private static float FittingFontScale(string text, float maxWidth, float padX)
+    private static float FittingFontScale(float rawTextWidth, float maxWidth, float padX)
     {
         if (maxWidth <= 0f)
             return FontScale;
 
-        var natural = ImGui.CalcTextSize(text).X * FontScale + padX * 2f;
+        var natural = rawTextWidth * FontScale + padX * 2f;
         if (natural <= maxWidth)
             return FontScale;
 
-        var fitted = (maxWidth - padX * 2f) / MathF.Max(1f, ImGui.CalcTextSize(text).X);
+        var fitted = (maxWidth - padX * 2f) / MathF.Max(1f, rawTextWidth);
         return Math.Clamp(fitted, MinimumFontScale, FontScale);
     }
+
+    // 单次测量的布局度量缓存。
+    private readonly record struct Metrics(Vector2 Size, float PadY, float FontSize, float TextWidth);
 }

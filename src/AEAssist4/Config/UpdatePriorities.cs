@@ -11,7 +11,7 @@ public static class UpdatePriorities
     public const int MemApiActionTracking = 3;
     public const int CombatRoutine = 5;
     public const int ModuleUpdate = 6;
-    // 浮层布局的节流落盘（`Framework/Windows/RotationOverlayRenderer`）：拖动窗格之后最多每
+    // 浮层布局的节流落盘（`Modules/CombatRoutine/Ui/RotationOverlayRenderer`）：拖动窗格之后最多每
     // 500ms 落盘一次。放在 ModuleUpdate 之后是因为它**不参与任何决策**——它只把渲染器攒下的
     // 位置写进 `overlay-layout.json`，早一点晚一点不影响本帧任何结果。
     public const int OverlayLayoutFlush = 7;

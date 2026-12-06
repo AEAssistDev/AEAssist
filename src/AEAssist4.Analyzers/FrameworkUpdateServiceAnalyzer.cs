@@ -33,24 +33,44 @@ public sealed class FrameworkUpdateServiceAnalyzer : DiagnosticAnalyzer
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
-        context.RegisterSyntaxNodeAction(Analyze, SyntaxKind.ClassDeclaration);
+        context.RegisterCompilationStartAction(OnCompilationStart);
     }
 
-    private static void Analyze(SyntaxNodeAnalysisContext context)
+    private static void OnCompilationStart(CompilationStartAnalysisContext context)
     {
-        var declaration = (ClassDeclarationSyntax)context.Node;
-        if (context.SemanticModel.GetDeclaredSymbol(declaration) is not INamedTypeSymbol type)
+        var frameworkUpdateType = context.Compilation.GetTypeByMetadataName(IFrameworkUpdateFqn);
+        if (frameworkUpdateType is null)
             return;
 
-        if (!Implements(type, IFrameworkUpdateFqn) || HasAttribute(type, ServiceAttributeFqn))
+        var serviceAttrType = context.Compilation.GetTypeByMetadataName(ServiceAttributeFqn);
+
+        context.RegisterSyntaxNodeAction(
+            ctx => Analyze(ctx, frameworkUpdateType, serviceAttrType),
+            SyntaxKind.ClassDeclaration);
+    }
+
+    private static void Analyze(
+        SyntaxNodeAnalysisContext context,
+        INamedTypeSymbol frameworkUpdateType,
+        INamedTypeSymbol? serviceAttrType)
+    {
+        var declaration = (ClassDeclarationSyntax)context.Node;
+        if (context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is not INamedTypeSymbol type)
+            return;
+
+        if (type.IsAbstract)
+            return;
+
+        if (!Implements(type, frameworkUpdateType) || HasAttribute(type, serviceAttrType))
             return;
 
         context.ReportDiagnostic(Diagnostic.Create(Rule, declaration.Identifier.GetLocation()));
     }
 
-    private static bool Implements(INamedTypeSymbol type, string interfaceFqn) => type.AllInterfaces
-        .Any(i => i.ToDisplayString() == interfaceFqn);
+    private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol interfaceType)
+        => type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, interfaceType));
 
-    private static bool HasAttribute(INamedTypeSymbol type, string attributeFqn) => type.GetAttributes()
-        .Any(attr => attr.AttributeClass?.ToDisplayString() == attributeFqn);
+    private static bool HasAttribute(INamedTypeSymbol type, INamedTypeSymbol? attributeType)
+        => attributeType is not null
+            && type.GetAttributes().Any(attr => SymbolEqualityComparer.Default.Equals(attr.AttributeClass, attributeType));
 }

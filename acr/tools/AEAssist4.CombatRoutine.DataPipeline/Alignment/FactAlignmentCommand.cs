@@ -66,7 +66,8 @@ public static class FactAlignmentCommand
         if (sets.Length == 0)
             return DataCli.Fail("--sets needs at least one reference set name.");
 
-        Dictionary<string, string> metaByKey;
+        // 单遍扫描并解析全部 meta.json（同时取得起止时间与目录），消除原先 3 遍重复解析。
+        Dictionary<(string Report, int Fight), FactsDotClockCommand.MetaEntry> metaByKey;
         try
         {
             metaByKey = IndexMeta(corpus);
@@ -76,10 +77,10 @@ public static class FactAlignmentCommand
             return DataCli.Fail(exception.Message);
         }
 
-        var parses = new List<AlignmentParse>();
+        var jobs = new List<ParseLoadJob>();
         var missing = new List<MissingParse>();
         var gcdIds = new HashSet<uint>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<(string Report, int Fight, int Actor)>();
         var duplicates = 0;
         foreach (var set in sets)
         {
@@ -100,28 +101,63 @@ public static class FactAlignmentCommand
                     var actor = root.GetProperty("bardActorId").GetInt32();
                     CollectGcdIds(root, gcdIds);
 
-                    if (!seen.Add($"{reportCode}/{fight}/{actor}"))
+                    if (!seen.Add((reportCode, fight, actor)))
                     {
                         duplicates++;
                         continue;
                     }
 
-                    var key = $"{reportCode}/{fight}";
-                    if (!metaByKey.TryGetValue(key, out var metaPath))
+                    if (!metaByKey.TryGetValue((reportCode, fight), out var meta))
                     {
                         missing.Add(new MissingParse(set, reportCode, fight, "no v2 cache with meta.json + events.jsonl + actors.json"));
                         continue;
                     }
 
-                    var (start, end) = ReadWindow(metaPath);
-                    var lines = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(metaPath)!, "events.jsonl"));
-                    parses.Add(new AlignmentParse(reportCode, fight, start, end, actor, AlignmentEventReader.Read(lines)));
+                    jobs.Add(new ParseLoadJob(
+                        sequencePath,
+                        reportCode,
+                        fight,
+                        meta.StartTime,
+                        meta.EndTime,
+                        actor,
+                        Path.Combine(meta.Directory, "events.jsonl")));
                 }
                 catch (Exception exception) when (exception is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or IOException)
                 {
                     return DataCli.Fail($"could not read {sequencePath}: {exception.Message}");
                 }
             }
+        }
+
+        // 预分配结果数组 + 按 parse 索引流式 Parallel.For 读取 events.jsonl + 主线程按序检查错误并合并。
+        var loaded = new (AlignmentParse? Parse, string? Error)[jobs.Count];
+        if (jobs.Count > 0)
+        {
+            Parallel.For(
+                0,
+                jobs.Count,
+                new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, jobs.Count) },
+                i =>
+                {
+                    var job = jobs[i];
+                    try
+                    {
+                        var events = AlignmentEventReader.Read(File.ReadLines(job.EventsPath));
+                        loaded[i] = (new AlignmentParse(job.ReportCode, job.FightId, job.StartTime, job.EndTime, job.ActorId, events), null);
+                    }
+                    catch (Exception exception) when (exception is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or IOException)
+                    {
+                        loaded[i] = (null, $"could not read {job.SequencePath}: {exception.Message}");
+                    }
+                });
+        }
+
+        var parses = new List<AlignmentParse>(jobs.Count);
+        for (var i = 0; i < loaded.Length; i++)
+        {
+            if (loaded[i].Error is { } error)
+                return DataCli.Fail(error);
+            parses.Add(loaded[i].Parse!);
         }
 
         if (parses.Count == 0)
@@ -192,27 +228,25 @@ public static class FactAlignmentCommand
         }
     }
 
-    private static Dictionary<string, string> IndexMeta(string corpus)
+    private static Dictionary<(string Report, int Fight), FactsDotClockCommand.MetaEntry> IndexMeta(string corpus)
     {
-        var index = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var metaPath in FactsDotClockCommand.DiscoverMetaFiles(corpus, null))
+        var entries = FactsDotClockCommand.DiscoverMetaEntries(corpus, null);
+        var index = new Dictionary<(string Report, int Fight), FactsDotClockCommand.MetaEntry>(entries.Count);
+        for (var i = 0; i < entries.Count; i++)
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(metaPath));
-            var root = document.RootElement;
-            var report = root.GetProperty("reportCode").GetString() ?? string.Empty;
-            var fight = root.GetProperty("fightId").GetInt32();
-            index[$"{report}/{fight}"] = metaPath;
+            var entry = entries[i];
+            index[(entry.ReportCode, entry.FightId)] = entry;
         }
 
         return index;
     }
 
-    private static (long Start, long End) ReadWindow(string metaPath)
-    {
-        using var document = JsonDocument.Parse(File.ReadAllText(metaPath));
-        var root = document.RootElement;
-        var start = root.TryGetProperty("startTime", out var startElement) && startElement.TryGetInt64(out var parsedStart) ? parsedStart : 0L;
-        var end = root.TryGetProperty("endTime", out var endElement) && endElement.TryGetInt64(out var parsedEnd) ? parsedEnd : 0L;
-        return (start, end);
-    }
+    private readonly record struct ParseLoadJob(
+        string SequencePath,
+        string ReportCode,
+        int FightId,
+        long StartTime,
+        long EndTime,
+        int ActorId,
+        string EventsPath);
 }

@@ -14,10 +14,10 @@ public static class FflogsReferenceSequences
             throw new InvalidDataException($"reference sequences not found: {path}");
 
         var rows = new List<FflogsReferenceSequence>();
-        var lines = File.ReadAllLines(path);
-        for (var index = 0; index < lines.Length; index++)
+        var index = 0;
+        foreach (var line in File.ReadLines(path))
         {
-            var line = lines[index];
+            var lineIndex = index++;
             if (string.IsNullOrWhiteSpace(line))
                 continue;
             try
@@ -25,14 +25,14 @@ public static class FflogsReferenceSequences
                 using var document = JsonDocument.Parse(line);
                 var root = document.RootElement;
                 if (root.ValueKind != JsonValueKind.Object)
-                    throw new InvalidDataException($"{path} line {index + 1}: row must be an object.");
+                    throw new InvalidDataException($"{path} line {lineIndex + 1}: row must be an object.");
 
                 var reportCode = FflogsCacheJson.ReadString(root, "reportId")
-                    ?? throw new InvalidDataException($"{path} line {index + 1}: missing reportId.");
+                    ?? throw new InvalidDataException($"{path} line {lineIndex + 1}: missing reportId.");
                 var fightId = FflogsCacheJson.ReadInt(root, "fightId")
-                    ?? throw new InvalidDataException($"{path} line {index + 1}: missing fightId.");
+                    ?? throw new InvalidDataException($"{path} line {lineIndex + 1}: missing fightId.");
                 var bardActorId = FflogsCacheJson.ReadInt(root, "bardActorId")
-                    ?? throw new InvalidDataException($"{path} line {index + 1}: missing bardActorId.");
+                    ?? throw new InvalidDataException($"{path} line {lineIndex + 1}: missing bardActorId.");
                 var rank = FflogsCacheJson.ReadInt(root, "rank") ?? 0;
                 var keys = new HashSet<(long Bucket, uint Ability)>();
                 if (root.TryGetProperty("actions", out var actions) && actions.ValueKind == JsonValueKind.Array)
@@ -71,7 +71,7 @@ public static class FflogsReferenceSequences
             }
             catch (JsonException exception)
             {
-                throw new InvalidDataException($"{path} line {index + 1} is not valid JSON.", exception);
+                throw new InvalidDataException($"{path} line {lineIndex + 1} is not valid JSON.", exception);
             }
         }
 

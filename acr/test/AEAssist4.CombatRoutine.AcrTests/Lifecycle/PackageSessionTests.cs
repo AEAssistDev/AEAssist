@@ -103,6 +103,8 @@ public sealed class PackageSessionTests
         }
         finally
         {
+            AEAssist4.Framework.JobPackCatalog.UnloadDirectory(root);
+            JobPacks.RegisterAll();
             Directory.Delete(root, recursive: true);
         }
     }

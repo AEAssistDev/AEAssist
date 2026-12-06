@@ -18,7 +18,7 @@
       <Link>host-fixtures\Schedules\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="$(HostFixturesDir)Profiles\*.json">
+    <Content Include="$(AcrProfilesDir)*.json">
       <Link>host-fixtures\Profiles\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

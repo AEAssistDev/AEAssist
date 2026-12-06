@@ -91,7 +91,7 @@ public sealed class CombatScheduler
         _plan = new(_diagnostics);
         _resolvers = new(_plan, _diagnostics);
         _onAttemptTransition = OnAttemptTransition;
-        _attempts = new(AttemptCapacity, ExecutionHistoryCapacity, _diagnostics.Record);
+        _attempts = new(AttemptCapacity, ExecutionHistoryCapacity, _diagnostics.Enabled ? _diagnostics.Record : null);
         _hasSubmittedAction = _attempts.HasSubmittedAction;
     }
 
@@ -443,34 +443,39 @@ public sealed class CombatScheduler
     //        → Resolver 链（Always → Gcd → Ogcd 队列，声明序即优先级）
     //   5. 提交（Commit → Submit）：窗口校验 → 锁定目标 → live 验证 → 游戏 request → attempt 记账。
     //      窗口未开放是正常等待（静默跳过）；提交失败按错误码终止本帧，不 fallback。
-    public ContractExecutionResult ExecuteFrame(CombatFrame frame, ExecutionHostState hostState, IActionExecutionHost host, IRotationCallbackHost? rotation, bool enabled, bool paused)
+    public ContractExecutionResult ExecuteFrame(in CombatFrame inputFrame, ExecutionHostState hostState, IActionExecutionHost host, IRotationCallbackHost? rotation, bool enabled, bool paused)
     {
         _callbackFrame.BeginFrame();
-        frame = ApplyActionToggles(frame);
+        var burstDisabled = inputFrame.BurstDisabled || _settings?.BurstEnabled == false;
+        var aoeDisabled = inputFrame.AoeDisabled || _settings?.AoeEnabled == false;
+        var toggled = burstDisabled != inputFrame.BurstDisabled || aoeDisabled != inputFrame.AoeDisabled;
+        var frame = toggled
+            ? inputFrame with { BurstDisabled = burstDisabled, AoeDisabled = aoeDisabled }
+            : inputFrame;
         paused |= hostState.ActionsSuppressed;
         LastResult = default;
         _executingFrame = frame.Header.SampledAtMs;
         _submittedThisFrame = false;
         OpenerJustActivated = false;
         _diagnostics.NoteFrameStart();
-        ObserveScope(frame);
+        ObserveScope(in frame);
         _manualActions.Observe(frame, hostState.ManualActionsEnabled && enabled && !paused && !_stopped && rotation is not null);
-        ObservePullWindow(frame);
-        TryActivateOpener(frame);
-        Settle(frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
+        ObservePullWindow(in frame);
+        TryActivateOpener(in frame);
+        Settle(in frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
         _priority.Queue.Expire(hostState.NowMs);
-        LastWindow = CalculateWindow(hostState, PrePullOpenMsOf(frame));
+        LastWindow = CalculateWindow(hostState, PrePullOpenMsOf(in frame));
         // 包侧回调统一看到补齐后的帧：发布帧 + 本帧执行窗口 + scheduler 持有的两份历史。每帧只构造一次并只装箱一次。
         if (frame.BurstDisabled || frame.AoeDisabled)
             _priority.Queue.CancelDisabledActions(hostState.NowMs, frame.BurstDisabled, frame.AoeDisabled);
-        var packageFrame = PackageView(frame);
+        var packageFrame = PackageView(in frame);
         LastFrame = packageFrame;
         LastHostState = hostState;
         // 帧时间轴的"最后一次已知时间"就在这一行定下来：它是帧外入口（Stop / UnloadPublication /
         // ObserveScope 的 detach 结算）唯一的时间来源，也是 `LastFrame.Header.SampledAtMs` 的同一个值。
         _lastFrameMs = packageFrame.Header.SampledAtMs;
         _diagnostics.NoteFrame(packageFrame.Header.SampledAtMs);
-        RunLifecycle(packageFrame, hostState, rotation, enabled, paused);
+        RunLifecycle(in packageFrame, hostState, rotation, enabled, paused);
         // plan 状态变化探测器放在生命周期之后：这一帧里 plan 可能被激活、推进、中止或取消，
         // 位置放到最后才能一次看全，而不必在七八个变化入口各插一条。
         if (_diagnostics.Enabled)
@@ -478,14 +483,14 @@ public sealed class CombatScheduler
         if (!enabled || paused || _stopped)
             return LastResult;
 
-        var decision = SelectIntent(frame, packageFrame, hostState, host, rotation);
+        var decision = SelectIntent(in frame, in packageFrame, hostState, host, rotation);
         if (decision.StopFrame || decision.Intent is not { } intent)
         {
             if (_diagnostics.Enabled && decision.Intent is null)
                 _diagnostics.EmitNoDecision(frame, hostState, decision.StopFrame, LastWindow, _plan.ActivePlan, _priority.Session);
             return LastResult;
         }
-        return Commit(decision, intent, packageFrame, hostState, host, rotation);
+        return Commit(decision, intent, in packageFrame, hostState, host, rotation);
     }
 
     // 帧内意图决策结果：来源决定提交后的反馈路径（仅 Plan 来源能推进/失败 plan；优先级请求需记账）。
@@ -513,7 +518,7 @@ public sealed class CombatScheduler
         Resolver
     }
 
-    private FrameDecision SelectIntent(CombatFrame frame, CombatFrame packageFrame, ExecutionHostState hostState,
+    private FrameDecision SelectIntent(in CombatFrame frame, in CombatFrame packageFrame, ExecutionHostState hostState,
         IActionExecutionHost host, IRotationCallbackHost? rotation)
     {
         // 战斗相关性 gate：玩家或当前目标进战、倒计时窗口内、或倒计时归零后的开怪窗口里运行；
@@ -730,13 +735,13 @@ public sealed class CombatScheduler
             && LastWindow.CanSubmitGcd;
 
     // 提交与提交后反馈：优先级请求记账 → plan 推进/失败 → fire-and-forget 当帧确认。
-    private ContractExecutionResult Commit(FrameDecision decision, ActionIntent intent, CombatFrame packageFrame, ExecutionHostState hostState, IActionExecutionHost host, IRotationCallbackHost? rotation)
+    private ContractExecutionResult Commit(FrameDecision decision, ActionIntent intent, in CombatFrame packageFrame, ExecutionHostState hostState, IActionExecutionHost host, IRotationCallbackHost? rotation)
     {
         // 有人做出了决策：no-decision 的那个"已经持续多久"从这里重新起算。
         _diagnostics.NoteCommitSuccess();
         if (decision.PrioritySource is { } priority)
             _priority.Queue.RecordSelected(priority, hostState.NowMs);
-        LastResult = Submit(intent, packageFrame, hostState, host, rotation, decision);
+        LastResult = Submit(intent, in packageFrame, hostState, host, rotation, decision);
         if (decision.Mitigation is { } mitigation)
             _mitigation?.Record(mitigation, LastResult.AttemptId, hostState.NowMs);
         if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
@@ -778,7 +783,7 @@ public sealed class CombatScheduler
         return LastResult;
     }
 
-    private ContractExecutionResult Submit(ActionIntent intent, CombatFrame frame, ExecutionHostState state, IActionExecutionHost host, IRotationCallbackHost? rotation, FrameDecision decision)
+    private ContractExecutionResult Submit(ActionIntent intent, in CombatFrame frame, ExecutionHostState state, IActionExecutionHost host, IRotationCallbackHost? rotation, FrameDecision decision)
     {
         // 请求门在调用前关闭，因此 host 重入也不能在同一 frame 发起第二次游戏请求。
         if (_executingFrame != frame.Header.SampledAtMs || _submittedThisFrame)
@@ -831,14 +836,14 @@ public sealed class CombatScheduler
         _attempts.Add(attempt);
         // 执行历史记录 Submitted 起点状态。
         _attempts.RecordSubmitted(attempt, state.NowMs);
-        _diagnostics.Record($"Submitted:{id.Epoch}:{id.Sequence}");
         // 完整的动作序列是复盘旋转的唯一依据，因此这一行不限流：它的出现频率等于动作频率（GCD 2.5 秒上下）。
         if (_diagnostics.Enabled)
         {
+            _diagnostics.Record($"Submitted:{id.Epoch}:{id.Sequence}");
             _diagnostics.NoteSubmitOk(intent, frozen.ActualId, state, state.NowMs);
             CoreLogger.Info($"ACR submit ok: action={intent.ActionKey.Value} id={frozen.ActualId} kind={intent.Kind} lane={intent.Lane} weave={intent.Weave} target={DescribeTarget(frozen.Target.Value)} source={intent.Source} cycle={state.GcdCycle} gcdRemain={state.GcdRemainingMs:F0} attempt={id.Epoch}:{id.Sequence} confirm={intent.ConfirmPolicy}");
         }
-        Deliver(rotation, frame, attempt, true);
+        Deliver(rotation, in frame, attempt, true);
         return ContractExecutionResult.Submitted(id);
     }
 
@@ -867,7 +872,7 @@ public sealed class CombatScheduler
     }
 
     // 结算：事件关联 + 超时（状态变化副作用经 OnAttemptTransition），plan 观察随后。
-    private void Settle(CombatFrame frame, long nowMs, IRotationCallbackHost? rotation, bool deliver)
+    private void Settle(in CombatFrame frame, long nowMs, IRotationCallbackHost? rotation, bool deliver)
     {
         _settleAtMs = frame.Header.SampledAtMs;
         _settleRotation = rotation;
@@ -909,7 +914,8 @@ public sealed class CombatScheduler
             CoreLogger.Warning($"Combat action attempt {state}: action={attempt.ActualId} key={attempt.ActionKey.Value} source={attempt.Source} evidence={evidence}{DescribeAttemptRecast(attempt)}");
         }
         _attempts.RecordTerminal(attempt, requestId, _settleAtMs, state);
-        _diagnostics.Record($"{state}:{attempt.Id.Sequence}");
+        if (_diagnostics.Enabled)
+            _diagnostics.Record($"{state}:{attempt.Id.Sequence}");
         if (_settleFrame is { } settleFrame)
             Deliver(_settleRotation, settleFrame, attempt, _settleDeliver);
     }
@@ -930,7 +936,7 @@ public sealed class CombatScheduler
         return " recast=<unsampled>";
     }
 
-    private void ObserveScope(CombatFrame frame)
+    private void ObserveScope(in CombatFrame frame)
     {
         var runtimeChanged = _observedRuntimeSession is { } runtime && runtime != frame.Header.RuntimeSessionId;
         var territoryChanged = _observedTerritory is { } territory && territory != frame.Header.TerritoryId;
@@ -994,7 +1000,7 @@ public sealed class CombatScheduler
         || frame.Encounter.CountdownRemainingMs is >= 0
         || pullWindowOpen;
 
-    private void TryActivateOpener(CombatFrame frame)
+    private void TryActivateOpener(in CombatFrame frame)
     {
         var (activatedKey, policy, alreadyActivated) = _plan.TryActivateOpener(frame);
         if (activatedKey is not null)
@@ -1014,28 +1020,33 @@ public sealed class CombatScheduler
 
     // 包侧帧视图 = 发布帧 + 当前窗口 + scheduler 持有的两份历史；resolver/plan/command/lifecycle 回调每帧共用一次构造。
     // 执行事件投递可能发生在本帧窗口计算前（Correlate 阶段），此时窗口沿用上一帧值，历史已包含刚记录的条目。
-    private CombatFrame PackageView(CombatFrame frame)
+    private CombatFrame PackageView(in CombatFrame frame)
     {
-        var view = ApplyActionToggles(frame) with
+        var view = frame with
         {
+            BurstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false,
+            AoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false,
             ExecutionWindow = LastWindow,
             AutoMitigationEnabled = _settings?.AutoMitigation ?? frame.AutoMitigationEnabled,
             ExecutionHistory = _attempts.Snapshot(),
             PriorityRequestHistory = _priority.Queue.Snapshot()
         };
         // 就地刷新共用视图：所有包侧回调都用它，避免按值装箱。
-        _callbackFrame.Update(view);
+        _callbackFrame.Update(in view);
         return view;
     }
 
-    private CombatFrame ApplyActionToggles(in CombatFrame frame) => frame with
+    private CombatFrame ApplyActionToggles(in CombatFrame frame)
     {
-        BurstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false,
-        AoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false,
-    };
+        var burstDisabled = frame.BurstDisabled || _settings?.BurstEnabled == false;
+        var aoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false;
+        return burstDisabled == frame.BurstDisabled && aoeDisabled == frame.AoeDisabled
+            ? frame
+            : frame with { BurstDisabled = burstDisabled, AoeDisabled = aoeDisabled };
+    }
 
     // plan 初始化/边界 + OnUpdate：enabled 且未暂停/停止时每帧调用（与是否在战斗中无关）。
-    private void RunLifecycle(CombatFrame packageFrame, ExecutionHostState hostState, IRotationCallbackHost? rotation, bool enabled, bool paused)
+    private void RunLifecycle(in CombatFrame packageFrame, ExecutionHostState hostState, IRotationCallbackHost? rotation, bool enabled, bool paused)
     {
         if (!enabled || paused || _stopped)
             return;
@@ -1055,11 +1066,11 @@ public sealed class CombatScheduler
         }
     }
 
-    private void Deliver(IRotationCallbackHost? rotation, CombatFrame frame, ActionAttempt attempt, bool deliver)
+    private void Deliver(IRotationCallbackHost? rotation, in CombatFrame frame, ActionAttempt attempt, bool deliver)
     {
         if (!deliver || rotation == null) return;
         // 投递可能发生在本帧 PackageView 之前（Settle 阶段），所以要先把视图刷成这一帧的样子。
-        PackageView(frame);
+        PackageView(in frame);
         try { rotation.OnExecutionEvent(new(ExecutionEventKind.AttemptTransition, attempt.Id, attempt.State, string.Empty, ContractErrorCode.None), _callbackFrame); }
         catch (Exception exception)
         {
@@ -1072,9 +1083,11 @@ public sealed class CombatScheduler
 
     private ContractExecutionResult Fail(ContractErrorCode code, ActionIntent intent)
     {
-        _diagnostics.Record($"Error:{code}:{intent.ActionKey.Value}:{intent.Source}");
         if (_diagnostics.Enabled)
+        {
+            _diagnostics.Record($"Error:{code}:{intent.ActionKey.Value}:{intent.Source}");
             _diagnostics.EmitSubmitFailure(code, intent, LastFrame, LastWindow);
+        }
         return ContractExecutionResult.Error(code);
     }
 

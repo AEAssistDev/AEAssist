@@ -9,14 +9,16 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
     <PackageReference Include="xunit.v3" Version="3.2.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <ProjectReference Include="..\..\src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <!-- `ImGuiExTests` 直接断言 ImGuiEx 的纯逻辑面（Card 的标识派生与高度缓存、PageHost 的选中语义）。
          Core 虽然间接引用它，但显式引用才说明"这个工程的测试目标是谁"。 -->
     <ProjectReference Include="..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
-    <ProjectReference Include="..\AEAssist4.Simulator\AEAssist4.Simulator.csproj" />
+    <ProjectReference Include="..\AEAssist4.Simulator.Mocks\AEAssist4.Simulator.Mocks.csproj" />
     <ProjectReference Include="..\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
     <!-- 跨程序集共享的测试面：无头 harness 与夹具；ACR 侧通过宿主 SDK 的 dll 引用同一份。 -->
     <ProjectReference Include="..\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
@@ -50,14 +52,7 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <!-- 坏文案那条链的载体：`LocalizationService.LoadExternalResource` 只认程序集的**清单资源**，
-         而 ACR 包的 DLL 是构建产物、测试往不进去。所以这份"故意无效"的 zh-cn 文案挂在测试程序集上，
-         由 `ProductionAcceptanceTests.ABrokenLocalizationResourceDoesNotPinThePackageAlc` 用它
-         冒充"另一个 ACR 包"的翻译表（理由写在那条测试的注释里）。
-         `WithCulture="false"` 不是可选项：文件名里的 `zh-cn` 会被 SDK 当成**附属程序集的文化**，
-         资源会被搬到 satellite 里去（实测主程序集的清单资源是空的，`GetManifestResourceNames()`
-         一个都没有）。关掉文化推断 + 显式写死逻辑资源名，它才真的落在主程序集里，
-         并且以 `LoadExternalResource` 匹配的 `.loc.zh-cn.json` 收尾。 -->
+    <!-- 宿主目标选择器集成测试用的小怪目标规则夹具。 -->
     <EmbeddedResource Include="Assets\windurst-alexander-adds.json" />
   </ItemGroup>
 </Project>

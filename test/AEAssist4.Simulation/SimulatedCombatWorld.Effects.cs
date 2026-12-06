@@ -66,9 +66,32 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>
     /// 规格声明的全部前提是否满足；不满足时通过 <paramref name="unmet"/> 给出是哪一条——
     /// 只说"前提不满足"而不说是哪条，推演跑红时看不出该改什么。
+    /// 若当前职业包声明了 <see cref="IJobSimulationHooks"/>，先询问 <see cref="IJobSimulationHooks.EvaluateCondition"/>：
+    /// 返回 <c>true</c>/<c>false</c> 时覆写结果，返回 <c>null</c> 时走通用前提表。
     /// </summary>
-    private bool PreconditionsMet(in SimulatedActionSpec spec, out SimulatedActionCondition unmet)
+    private bool PreconditionsMet(in SimulatedActionSpec spec, out SimulatedActionCondition unmet) =>
+        PreconditionsMet(spec, out unmet, out _);
+
+    private bool PreconditionsMet(in SimulatedActionSpec spec, out SimulatedActionCondition unmet, out bool rejectedByHook)
     {
+        rejectedByHook = false;
+        if (_simulationHooks is { } hooks)
+        {
+            var decision = hooks.EvaluateCondition(spec.ActionId, HookWorldView);
+            if (decision is true)
+            {
+                unmet = default;
+                return true;
+            }
+
+            if (decision is false)
+            {
+                unmet = default;
+                rejectedByHook = true;
+                return false;
+            }
+        }
+
         // null = 这条规格没有前提（绝大多数动作如此），直接算满足。
         if (spec.Preconditions is not { } conditions)
         {
@@ -153,10 +176,12 @@ public sealed partial class SimulatedCombatWorld
 
     // 状态表的键是（挂载目标, 状态 id）——同一个状态挂在两个人身上是两条。
     private static int IndexOfStatus(ReadOnlySpan<StatusSnapshot> table, int count, ulong targetObjectId, uint statusId) =>
-        IndexOfKey(table, count, (targetObjectId, statusId), StatusKeyOf);
+        IndexOfKey<StatusSnapshot, (ulong TargetObjectId, uint StatusId), StatusKeySelector>(table, count, (targetObjectId, statusId));
 
-    private static readonly Func<StatusSnapshot, (ulong TargetObjectId, uint StatusId)> StatusKeyOf =
-        static status => (status.TargetObjectId, status.StatusId);
+    private readonly struct StatusKeySelector : IKeySelector<StatusSnapshot, (ulong TargetObjectId, uint StatusId)>
+    {
+        public (ulong TargetObjectId, uint StatusId) Select(in StatusSnapshot item) => (item.TargetObjectId, item.StatusId);
+    }
 
     private bool CanApplyStatus(ulong targetObjectId, in SimulatedAppliedStatus status)
     {
@@ -264,52 +289,15 @@ public sealed partial class SimulatedCombatWorld
     }
 
     // proc 的裁决。两条来源互斥，不是一个叠一个：
-    //   * 声明了脚本（对应接缝非空）→ 只按脚本判。鹰眼的契约是"第几次武器技能提交之后给"，
-    //     所以查的是 `weaponUseOrdinal`，不是 `useOrdinal`——后者数的是"这个动作自己的提交次数"
-    //     （`_usedActionCounts`，见 `Action.cs:195`），与"武器技能序号"不是一回事：同一个全局序号下，
-    //     打的是 Burst Shot 还是 Ladonsbite 会让 `useOrdinal` 分别是 1 和 2。
-    //   * 没声明脚本（或该接缝的集合为空）→ 按 `ProcPermille` 做概率采样（不用
-    //     `EveryNthUse` 的确定性节拍）。真机口径是百分比：鹰眼 35%（重射/速射 20%）。
+    //   * 声明了脚本（对应接缝非空）→ 只按脚本中对应 `SimulatedProcKind` 通道判；
+    //   * 没声明脚本（或该接缝未覆盖）→ 按 `ProcPermille` 做概率采样。
     private bool ProcAllows(uint actionId, in SimulatedAppliedStatus status, int useOrdinal, int weaponUseOrdinal)
     {
-        if (status.Proc == SimulatedProcKind.HawksEye && _procScript is { } hawksScript)
+        if (status.Proc != SimulatedProcKind.None
+            && _procScript is { } procScript
+            && procScript.TryEvaluateStatusProc(status.Proc, actionId, useOrdinal, weaponUseOrdinal) is { } scripted)
         {
-            // 观测到的 grant 流是最高优先级：日志里那一条 `applybuff` 有 packet 级因果证据，
-            // 它说"这一发给了"就是给了、说"没给"就是没给。这一档不与序号通道取并集、
-            // 也不回落到概率采样——否则"哪个更容易给就给"会把覆盖率当成绩，实测白送 650 次
-            // 假 grant、漏 50 次真的。
-            if (hawksScript.HawksEyeEvidence == SimulatedProcEvidence.GrantObserved)
-            {
-                return hawksScript.HawksEyeAfterActionUse.Count > 0
-                    && hawksScript.HawksEyeAfterActionUse.TryGetValue(actionId, out var observed)
-                    && observed.Contains(useOrdinal);
-            }
-
-            // 逐发通道优先：键是 `(动作 id, 这个动作自己的第几次提交)`。它不受"重放漏了一发别的 GCD"
-            // 影响，而全局武器技能序号会——逐发通道因此取代了按全局序号匹配。
-            //
-            // 两处都用而不是"有逐发就不看序号"：逐发通道只覆盖有日志证据的那几发（实测 946 段
-            // 对应 946 发），而序号那条覆盖的是"这一发之后世界该有鹰眼"的整段可达范围。回看窗口
-            // （`HawksEyeLookbackGcds`）在序号那条上的作用就是给世界多个可挂点，不是多给运气。
-            // 这一档是 `CastOnlyInference`：两路都只是推断、没有观测证据，才允许取并集。
-            if (hawksScript.HawksEyeAfterActionUse.Count > 0
-                && hawksScript.HawksEyeAfterActionUse.TryGetValue(actionId, out var ordinals)
-                && ordinals.Contains(useOrdinal))
-            {
-                return true;
-            }
-
-            if (hawksScript.HawksEyeAfterWeaponUse.Count > 0)
-            {
-                // 非武器技能（`weaponUseOrdinal == 0`）不可能是"武器技能之后"：脚本只说武器技能序号。
-                if (weaponUseOrdinal > 0 && hawksScript.HawksEyeAfterWeaponUse.Contains(weaponUseOrdinal))
-                    return true;
-            }
-
-            // 声明了任一通道就是显式声明"其余各发不发"：不再回落到概率采样，否则那条随机源
-            // 会在同一次提交里与脚本争谁说了算，而两种判据的失败症状完全不同（一个多发、一个少发）。
-            if (hawksScript.HawksEyeAfterActionUse.Count > 0 || hawksScript.HawksEyeAfterWeaponUse.Count > 0)
-                return false;
+            return scripted;
         }
 
         if (status.ProcPermille <= 0)
@@ -321,7 +309,7 @@ public sealed partial class SimulatedCombatWorld
         //   混用全局序号会让"多打一发别的技能"改变这一发的运气。
         return SimulatedProcSampler.Judge(
             ProcSeed,
-            SimulatedProcSource.HawksEye,
+            SimulatedProcSampler.SourceFor(status.Proc),
             _clock.ElapsedMs,
             useOrdinal,
             status.ProcPermille,

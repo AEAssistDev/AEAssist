@@ -107,5 +107,7 @@ public enum SimulatedGaugeFieldId : byte
     /// <summary>白魔法师百合充能剩余毫秒。</summary>
     LilyRemainingMs,
     /// <summary>战士兽魂。</summary>
-    Beast
+    Beast,
+    /// <summary>诗人当前战歌生效以来的资源判定次数（模拟侧探针读数）。</summary>
+    SongProcCount
 }

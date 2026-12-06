@@ -19,10 +19,10 @@ public static class BardModelHash
     /// <summary>当前模型哈希：等于默认重载 <see cref="Compute()"/> 的结果。</summary>
     public static ulong Current { get; } = Compute();
 
-    /// <summary>从此刻的现行源取值算哈希：动作表（<see cref="BardActionTable.Actions"/>）、量谱规则（<see cref="GeneratedFacts.Gauge"/>）、结算序（<see cref="PlanEventOrder.KindsInOrder"/>）。</summary>
+    /// <summary>从此刻的现行源取值算哈希：动作表（<see cref="BardKernelActionTable.Actions"/>）、量谱规则（<see cref="GeneratedFacts.Gauge"/>）、结算序（<see cref="PlanEventOrder.KindsInOrder"/>）。</summary>
     /// <para>它是生产路径的唯一入口；测试若要验「改了模型哈希就变」请用显式参数的重载——两条路走同一个实现，测到的结论对生产同样成立。</para>
     public static ulong Compute() =>
-        Compute(BardActionTable.Actions, GeneratedFacts.Gauge, PlanEventOrder.KindsInOrder);
+        Compute(BardKernelActionTable.Actions, GeneratedFacts.Gauge, PlanEventOrder.KindsInOrder);
 
     /// <summary>从显式输入算哈希。必须是纯函数：同样的表、规则与结算序必须给出同样的值，否则「模型没变但缓存失效」与「模型变了但缓存没失效」会同时发生。</summary>
     /// <param name="actions">动作表快照（只读；本方法不持有它）。</param>

@@ -359,7 +359,7 @@ public sealed class SimulatedCombatWorldTests
 
         // 到期这一刻：诗心归零、不给加速（Muse 只由"唱贤者歌/放浪神歌"这个动作给）。
         world.Advance(1_000);
-        Assert.Equal(0, world.Repertoire);
+        Assert.Equal(0, world.ReadRepertoire());
         Assert.True(world.TryUseAction(BurstShotId, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
         Assert.Equal(2_500f, world.GetGCDDurationMs());
 
@@ -432,11 +432,11 @@ public sealed class SimulatedCombatWorldTests
         SetBardSong(world, BardSong.ArmysPaeon);
 
         world.Advance(2_999);
-        Assert.Equal(0, world.Repertoire);
+        Assert.Equal(0, world.ReadRepertoire());
         world.Advance(1);
-        Assert.Equal(1, world.Repertoire);
+        Assert.Equal(1, world.ReadRepertoire());
         world.Advance(3_000);
-        Assert.Equal(2, world.Repertoire);
+        Assert.Equal(2, world.ReadRepertoire());
     }
 
     // 放浪神的诗心上限 3：15 秒里的 4 次成功也只攒到 3。
@@ -447,7 +447,7 @@ public sealed class SimulatedCombatWorldTests
         SetBardSong(world, BardSong.WanderersMinuet);
 
         world.Advance(15_000);
-        Assert.Equal(3, world.Repertoire);
+        Assert.Equal(3, world.ReadRepertoire());
     }
 
     // 贤者的诗心不显示层数，而是每次成功判定把碎心箭那一组的复唱往前推 7.5 秒。
@@ -480,13 +480,13 @@ public sealed class SimulatedCombatWorldTests
         var withoutSong = ReadyWorld(spec);
         withoutSong.SetPlayerLevel(100);
         Assert.True(withoutSong.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
-        Assert.Equal(0, withoutSong.Repertoire);
+        Assert.Equal(0, withoutSong.ReadRepertoire());
 
         var withSong = ReadyWorld(spec);
         withSong.SetPlayerLevel(100);
         SetBardSong(withSong, BardSong.WanderersMinuet);
         Assert.True(withSong.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
-        Assert.Equal(1, withSong.Repertoire);
+        Assert.Equal(1, withSong.ReadRepertoire());
     }
 
     // 满层诗心不阻止灵魂之声；自然判定和九天连箭都必须如此。
@@ -500,11 +500,11 @@ public sealed class SimulatedCombatWorldTests
         SetBardSong(world, song, (byte)cap);
         world.DeclareProcScript(new SimulatedProcScript(repertoirePerSong: [[true]]));
         world.Advance(3_000);
-        Assert.Equal(cap, world.Repertoire);
-        Assert.Equal(5, world.SoulVoice);
+        Assert.Equal(cap, world.ReadRepertoire());
+        Assert.Equal(5, world.ReadSoulVoice());
         Assert.True(world.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
-        Assert.Equal(cap, world.Repertoire);
-        Assert.Equal(10, world.SoulVoice);
+        Assert.Equal(cap, world.ReadRepertoire());
+        Assert.Equal(10, world.ReadSoulVoice());
     }
 
     // 贤者下九天连箭的减复唱必须提交当场兑现，不能等下一帧，也不能给可见诗心层数。
@@ -521,8 +521,8 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(14_400f, world.GetNextChargeMs(36975));
         Assert.True(world.TryUseAction(3558, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
         Assert.Equal(6_900f, world.GetNextChargeMs(36975));
-        Assert.Equal(0, world.Repertoire);
-        Assert.Equal(5, world.SoulVoice);
+        Assert.Equal(0, world.ReadRepertoire());
+        Assert.Equal(5, world.ReadSoulVoice());
         world.Advance(1);
         Assert.Equal(6_899f, world.GetNextChargeMs(36975));
     }
@@ -1689,7 +1689,7 @@ public sealed class SimulatedCombatWorldTests
                 }
 
                 var song = world.ReadActiveSong();
-                gaugeReadings.Add(new GaugeReading(song, world.SoulVoice, world.Repertoire));
+                gaugeReadings.Add(new GaugeReading(song, world.ReadSoulVoice(), world.ReadRepertoire()));
 
                 for (var index = 0; index < BardActionTable.BardDefaults.Count; index++)
                 {
@@ -1872,7 +1872,7 @@ public sealed class SimulatedCombatWorldTests
         // （标定来自 cast-only 参考序列的施法对齐；v2 重新标定记在 `unresolved`，方法见 `.dsh/skills/fflogs-cn-data/SKILL.md`）。
         // 它是数据文件 `Schedules/lindwurm.json`（boss 轴一个 boss 一份，不是 C# 属性）；
         // 窗口数值依然不是可调参数：改它 = 改这条实战标定的证据面，必须重跑对齐。
-        FightSchedules.LoadDirectory(SchedulesSourceDirectory);
+        FightSchedules.LoadDirectory(RepositoryRoot.HostSchedulesDirectory);
         var schedule = FightSchedules.Resolve("lindwurm");
 
         var segment = Assert.Single(schedule.Segments);
@@ -1969,19 +1969,5 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(0f, world.GetActionRange(songId));
         Assert.Equal(ActionRangeCheck.OutOfRange, world.CheckActionRange(songId, onEnemy));
         Assert.Equal(ActionRangeCheck.Ok, world.CheckActionRange(songId, onPlayer));
-    }
-
-    // boss 轴目录的源路径（与机制 profile 同法：从仓库源码树读，不依赖输出目录）。
-    internal static string SchedulesSourceDirectory
-    {
-        get
-        {
-            var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "AEAssist4.sln")))
-                directory = directory.Parent;
-            if (directory is null)
-                throw new DirectoryNotFoundException($"AEAssist4.sln not found above {AppContext.BaseDirectory}.");
-            return Path.Combine(directory.FullName, "test", "AEAssist4.Simulation", "Schedules");
-        }
     }
 }

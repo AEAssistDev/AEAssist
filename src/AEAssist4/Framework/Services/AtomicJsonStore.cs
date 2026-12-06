@@ -66,6 +66,7 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
     private readonly object _gate = new();
     private Candidate? _pending;
     private Task _writer = Task.CompletedTask;
+    private bool _running;
     private long _highestQueuedRevision;
     private AtomicJsonStoreState _state;
     private bool _disposed;
@@ -110,7 +111,11 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
             // 写循环放到池线程：`CommitAsync` 的同步前段（建目录 + `new FileStream(WriteThrough)`）
             // 在框架线程上实测 ~0.9 ms，而 `QueueSave` 的调用点全是帧内热路径（改设置、拖浮层、
             // 记到新 AoE）。写循环本身单写者、顺序由锁与 `_pending` 保证，换线程不换语义。
-            if (_writer.IsCompleted) _writer = Task.Run(WriteLoopAsync);
+            if (!_running)
+            {
+                _running = true;
+                _writer = Task.Run(WriteLoopAsync);
+            }
             return new(AtomicJsonSaveKind.Accepted, revision);
         }
     }
@@ -124,10 +129,17 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
 
     public async ContextFreeTask<AtomicJsonStoreState> DrainAsync()
     {
-        Task writer;
-        lock (_gate) writer = _writer;
-        await writer.ConfigureAwait(false);
-        return State;
+        while (true)
+        {
+            Task writer;
+            lock (_gate) writer = _writer;
+            await writer.ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (ReferenceEquals(writer, _writer) && !_running)
+                    return _state;
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -138,64 +150,76 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
 
     private async Task WriteLoopAsync()
     {
-        while (true)
+        try
         {
-            Candidate candidate;
-            lock (_gate)
+            while (true)
             {
-                if (_pending is not { } next) return;
-                candidate = next;
-                _pending = null;
-            }
-            try
-            {
-                await CommitAsync(candidate, candidate.CancellationToken).ConfigureAwait(false);
+                Candidate candidate;
                 lock (_gate)
                 {
-                    if (candidate.Revision > _state.LastSavedRevision)
+                    if (_pending is not { } next)
                     {
-                        _state = _state with
+                        _running = false;
+                        return;
+                    }
+                    candidate = next;
+                    _pending = null;
+                }
+                try
+                {
+                    await CommitAsync(candidate, candidate.CancellationToken).ConfigureAwait(false);
+                    lock (_gate)
+                    {
+                        if (candidate.Revision > _state.LastSavedRevision)
                         {
-                            LastSavedRevision = candidate.Revision,
-                            LastFailure = candidate.Revision >= _state.LastFailedRevision ? null : _state.LastFailure
-                        };
+                            _state = _state with
+                            {
+                                LastSavedRevision = candidate.Revision,
+                                LastFailure = candidate.Revision >= _state.LastFailedRevision ? null : _state.LastFailure
+                            };
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                // 写入失败被记录为状态，而不是未被观察的任务异常；后续排队的修订版本仍可恢复。
-                string? previousFailure;
-                string failure;
-                lock (_gate)
+                catch (Exception ex)
                 {
-                    previousFailure = _state.LastFailure;
-                    failure = ex.GetType().Name;
-                    _state = _state with
+                    // 写入失败被记录为状态，而不是未被观察的任务异常；后续排队的修订版本仍可恢复。
+                    string? previousFailure;
+                    string failure;
+                    lock (_gate)
                     {
-                        LastFailedRevision = candidate.Revision,
-                        LastFailure = failure
-                    };
-                }
+                        previousFailure = _state.LastFailure;
+                        failure = ex.GetType().Name;
+                        _state = _state with
+                        {
+                            LastFailedRevision = candidate.Revision,
+                            LastFailure = failure
+                        };
+                    }
 
-                // 失败状态变化时打一条 Error（带文件路径与异常类型）。这是用户唯一的线索：
-                // `QueueSave` 在落盘之前就返回 Accepted，内存快照里还是刚改的新值，界面看起来
-                // 一切正常，重启才发现设置回退了——没有这条日志，失败与成功无从区分。
-                //
-                // 判"要不要打"的键是"哪个文件 + 哪种失败"这一对（`FailureKey`），取的是上一次
-                // 记录下来的状态，而不是另设一个"已经报过了"的布尔位：布尔位会把"先 IOException、
-                // 后 JsonException"这第二次**不同的**失败一起吞掉。同类型的重复失败只降到 Debug——
-                // 每次编辑都会重新拉起写循环，不挡就是刷屏，而主日志的 async sink 满了是静默丢行，
-                // 会把别的线索一起丢掉。成功一次后 LastFailure 被清成 null，下一次失败自然又算一次
-                // 变化，不需要额外复位门控。
-                //
-                // 日志在锁外打：Error 那一路 sink 是**同步落盘**的，握着 _gate 打会让框架线程上的
-                // `QueueSave` 跟着一起等。
-                if (!string.Equals(FailureKey(previousFailure), FailureKey(failure), StringComparison.Ordinal))
-                    CoreLogger.Error($"JSON store write failed: {_main} ({failure})");
-                else if (CoreLogger.IsDebugEnabled)
-                    CoreLogger.Debug($"JSON store write failed again: {_main} ({failure})");
+                    // 失败状态变化时打一条 Error（带文件路径与异常类型）。这是用户唯一的线索：
+                    // `QueueSave` 在落盘之前就返回 Accepted，内存快照里还是刚改的新值，界面看起来
+                    // 一切正常，重启才发现设置回退了——没有这条日志，失败与成功无从区分。
+                    //
+                    // 判"要不要打"的键是"哪个文件 + 哪种失败"这一对（`FailureKey`），取的是上一次
+                    // 记录下来的状态，而不是另设一个"已经报过了"的布尔位：布尔位会把"先 IOException、
+                    // 后 JsonException"这第二次**不同的**失败一起吞掉。同类型的重复失败只降到 Debug——
+                    // 每次编辑都会重新拉起写循环，不挡就是刷屏，而主日志的 async sink 满了是静默丢行，
+                    // 会把别的线索一起丢掉。成功一次后 LastFailure 被清成 null，下一次失败自然又算一次
+                    // 变化，不需要额外复位门控。
+                    //
+                    // 日志在锁外打：Error 那一路 sink 是**同步落盘**的，握着 _gate 打会让框架线程上的
+                    // `QueueSave` 跟着一起等。
+                    if (!string.Equals(FailureKey(previousFailure), FailureKey(failure), StringComparison.Ordinal))
+                        CoreLogger.Error($"JSON store write failed: {_main} ({failure})");
+                    else if (CoreLogger.IsDebugEnabled)
+                        CoreLogger.Debug($"JSON store write failed again: {_main} ({failure})");
+                }
             }
+        }
+        catch
+        {
+            lock (_gate) _running = false;
+            throw;
         }
     }
 

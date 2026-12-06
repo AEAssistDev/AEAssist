@@ -1,4 +1,6 @@
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework;
 using AEAssist4.HostTestKit;
@@ -7,18 +9,17 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 热重载会重新扫一遍 ACR 目录（`RotationManager.ReloadAll` → `JobPackCatalog.Refresh`）。这里钉住两件事：
-// 重扫不会把已注册的包弄丢，也不会因为"同一个程序集身份装第二遍"而抛异常；文件字节换了但 ALC 仍给回
-// 旧实例时，必须留一条"重启才生效"的告警，不能静默按旧契约跑。
+// 职业包目录装载器与可回收 ALC 生命周期测试：
+// 验证扫描注册、重写文件热重载新字节、旧代次 JobPackAssemblyLoadContext 卸载回收，
+// 以及异常包/空包/量谱不自洽包的降级与告警行为。
 //
 // 归 `JobPackRegistryCollection`：这里铺的是 HostTestKit 整个程序集，扫到的 `IJobPack` 会全部
 // 进进程级注册表（含占着 Bard 的 `GaugeBoundsJobPack`），与 `JobGaugeMappingTests` 并行时会赛跑。
-// 扫完必须**复位**（`Dispose` 里 `Clear`）：注册表是进程级的，留着的包会让本进程里后面创建的
-// `SimulatedCombatWorld` 拿到"别人的"量谱模型，绿灯就取决于执行顺序了。
 [Collection(JobPackRegistryCollection.Name)]
 public sealed class JobPackCatalogTests : IDisposable
 {
     public void Dispose() => JobPackRegistry.Clear();
+
     [Fact]
     public void RescanningAnUnchangedDirectoryRegistersThePackAgainWithoutWarnings()
     {
@@ -26,40 +27,104 @@ public sealed class JobPackCatalogTests : IDisposable
         var directory = Directory.CreateDirectory(Path.Combine(root.Path, "Probe"));
         var packPath = Path.Combine(directory.FullName, "Probe.jobpack.dll");
         File.Copy(typeof(TestJobPack).Assembly.Location, packPath, overwrite: true);
+        try
+        {
+            var firstWarnings = new List<string>();
+            var first = JobPackCatalog.RegisterFromDirectory(root.Path, firstWarnings.Add);
+            var secondWarnings = new List<string>();
+            var second = JobPackCatalog.Refresh(root.Path, secondWarnings.Add);
 
-        var firstWarnings = new List<string>();
-        var first = JobPackCatalog.RegisterFromDirectory(root.Path, firstWarnings.Add);
-        var secondWarnings = new List<string>();
-        var second = JobPackCatalog.Refresh(root.Path, secondWarnings.Add);
-
-        Assert.True(first > 0);
-        Assert.Equal(first, second);
-        Assert.Empty(firstWarnings);
-        Assert.Empty(secondWarnings);
+            Assert.True(first > 0);
+            Assert.Equal(first, second);
+            Assert.Empty(firstWarnings);
+            Assert.Empty(secondWarnings);
+        }
+        finally
+        {
+            JobPackCatalog.UnloadDirectory(root.Path);
+        }
     }
 
+    // 职业包进入独立可回收 ALC 后，磁盘字节更新并触发 Refresh 必须加载出全新程序集实例，
+    // 不再报"需要重启"，且旧代次 JobPackAssemblyLoadContext 能被 GC 完整回收。
     [Fact]
-    public void RescanningARewrittenPackFileReportsThatTheNewBytesNeedARestart()
+    public void RescanningARewrittenPackFileLoadsFreshBytesAndCollectsPreviousContext()
     {
         using var root = new TemporaryDirectory();
-        var directory = Directory.CreateDirectory(Path.Combine(root.Path, "Probe"));
+        try
+        {
+            var previousContext = RegisterRewriteAndRefresh(root.Path);
+            CollectUntilUnloaded(previousContext);
+
+            Assert.False(previousContext.IsAlive, "旧代次 JobPackAssemblyLoadContext 在热重载后未被 GC 回收");
+        }
+        finally
+        {
+            JobPackCatalog.UnloadDirectory(root.Path);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RegisterRewriteAndRefresh(string rootPath)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(rootPath, "Probe"));
         var packPath = Path.Combine(directory.FullName, "Probe.jobpack.dll");
         File.Copy(typeof(TestJobPack).Assembly.Location, packPath, overwrite: true);
 
         var warnings = new List<string>();
-        Assert.True(JobPackCatalog.RegisterFromDirectory(root.Path, warnings.Add) > 0);
+        Assert.True(JobPackCatalog.RegisterFromDirectory(rootPath, warnings.Add) > 0);
         Assert.Empty(warnings);
 
-        // 同一个程序集身份重装一遍拿到的是已加载的实例（运行期缓存），所以这里只要让文件戳变。
+        var firstPack = JobPackRegistry.For(JobId.Pugilist);
+        Assert.NotNull(firstPack);
+        var firstAssembly = firstPack.GetType().Assembly;
+        var firstContext = Assert.IsType<JobPackAssemblyLoadContext>(AssemblyLoadContext.GetLoadContext(firstAssembly));
+        Assert.True(firstContext.IsCollectible);
+        var previousWeak = new WeakReference(firstContext);
+
+        // 重写磁盘字节后热刷新：应得到新代次程序集实例且无告警。
         File.WriteAllBytes(packPath, File.ReadAllBytes(packPath));
         File.SetLastWriteTimeUtc(packPath, DateTime.UtcNow.AddMinutes(1));
+        firstPack = null;
+        firstContext = null;
 
-        var refreshed = JobPackCatalog.Refresh(root.Path, warnings.Add);
+        var refreshed = JobPackCatalog.Refresh(rootPath, warnings.Add);
 
         Assert.True(refreshed > 0);
-        var warning = Assert.Single(warnings);
-        Assert.Contains("changed on disk", warning);
-        Assert.Contains("restart to pick up the new bytes", warning);
+        Assert.Empty(warnings);
+        var secondPack = JobPackRegistry.For(JobId.Pugilist);
+        Assert.NotNull(secondPack);
+        Assert.False(ReferenceEquals(firstAssembly, secondPack.GetType().Assembly));
+        return previousWeak;
+    }
+
+    [Fact]
+    public void UnloadingFolderUnregistersPackAndCollectsContext()
+    {
+        using var root = new TemporaryDirectory();
+        var unloadedContext = LoadAndUnloadFolder(root.Path);
+
+        CollectUntilUnloaded(unloadedContext);
+
+        Assert.Null(JobPackRegistry.For(JobId.Pugilist));
+        Assert.False(unloadedContext.IsAlive, "已卸载职业包的 JobPackAssemblyLoadContext 未被 GC 回收");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference LoadAndUnloadFolder(string rootPath)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(rootPath, "Probe"));
+        var packPath = Path.Combine(directory.FullName, "Probe.jobpack.dll");
+        File.Copy(typeof(TestJobPack).Assembly.Location, packPath, overwrite: true);
+
+        var warnings = new List<string>();
+        Assert.True(JobPackCatalog.RegisterFolder(directory.FullName, warnings.Add) > 0);
+        Assert.Empty(warnings);
+        Assert.NotNull(JobPackRegistry.For(JobId.Pugilist));
+
+        var weak = Assert.IsType<WeakReference>(JobPackCatalog.CaptureLoadedContextWeakReference(directory.FullName));
+        Assert.True(JobPackCatalog.UnloadFolder(directory.FullName));
+        return weak;
     }
 
     // 包自称诗人、造出来的却是僧量谱：`JobPackRegistry` 会按两个键各写一把，其中一个被静默劫持。
@@ -112,6 +177,19 @@ public sealed class JobPackCatalogTests : IDisposable
         Assert.Equal(0, registered);
         var warning = Assert.Single(warnings);
         Assert.Contains("declares no IJobPack implementation", warning, StringComparison.Ordinal);
+    }
+
+    private static void CollectUntilUnloaded(WeakReference weak)
+    {
+        var retries = int.TryParse(Environment.GetEnvironmentVariable("AEASSIST_UNLOAD_GC_RETRIES"), out var configured)
+            ? configured
+            : 10;
+        for (var attempt = 0; weak.IsAlive && attempt < retries; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
     }
 
     // 合成的不自洽包：身份说诗人，世界却是 HostTestKit 的默认实现（造 Monk 模型）。

@@ -58,12 +58,15 @@ internal sealed unsafe class MemApiDamageVfx(IGameInteropProvider interop, IFram
     {
         SetCaptureActive(false);
         _hook?.Dispose();
-        _hook = null;
+        Volatile.Write(ref _hook, null);
     }
 
     private nint Observe(byte* path, nint target, nint source, float scale, byte flags, ushort effect, byte variant)
     {
-        var original = _hook!.Original;
+        var hook = Volatile.Read(ref _hook);
+        if (hook is null)
+            return 0;
+        var original = hook.Original;
         if (framework.IsInFrameworkUpdateThread && _captureActive && target != 0)
             Capture(path, target);
         return original(path, target, source, scale, flags, effect, variant);

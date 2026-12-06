@@ -19,105 +19,117 @@ namespace AEAssist4;
 // 完成模块注册、窗口注册与生命周期绑定。
 public class CoreEntry : IDisposable
 {
-    private readonly IWindowHost _windowHost;
-    private readonly MainWindow _mainWindow;
-    private readonly RotationOverlayRenderer _overlayRenderer;
-    private readonly IUiBuilder _uiBuilder;
+    private readonly IWindowHost? _windowHost;
+    private readonly MainWindow? _mainWindow;
+    private readonly IUiOverlayRenderer[]? _overlayRenderers;
+    private readonly IUiBuilder? _uiBuilder;
     private readonly IWorldProbe? _worldProbe;
     private readonly OnlineDataCenter? _onlineData;
     private readonly EnemyAoeRecorder? _aoeRecorder;
+    private bool _appInitialized;
+    private bool _uiSubscribed;
     private bool _disposed;
 
     private CoreEntry(IServiceProvider provider, bool startOnlineData)
     {
-        var pluginInterface = provider.GetRequiredService<IDalamudPluginInterface>();
-        var baseDir = pluginInterface.AssemblyLocation.Directory?.FullName
-            ?? Path.GetDirectoryName(typeof(CoreEntry).Assembly.Location)!;
-
-        // 模块统一从容器收集（各 IModuleStartup / [Module] 已注册自身为 IModule）。
-        var moduleManager = provider.GetRequiredService<ModuleManager>();
-        foreach (var module in provider.GetServices<IModule>())
-            moduleManager.Register(module);
-        moduleManager.Initialize();
-
-        // 日志根：开发布局（`Output/<配置>/<角色>/`）集中到 `Output/<配置>/Log/<角色>/`，宿主与模拟器各一份；
-        // 真机布局（`...\plugin\AEAssist4`）保持插件目录下的 `Log`。角色名就是输出目录名。
-        var parent = Directory.GetParent(baseDir);
-        var logDir = parent is not null && parent.Name is "Debug" or "Release" or "Experimental"
-            ? Path.Combine(parent.FullName, "Log", new DirectoryInfo(baseDir).Name)
-            : Path.Combine(baseDir, "Log");
-
-        App.Initialize(provider, baseDir, logDir);
-
-        // 职业包：在第一次发布帧之前扫一遍 ACR 目录。宿主不知道有哪些职业，包由目录里的契约决定；
-        // 没有包也不报错（ACR 目录还没构建时，靠包提供内容的职业只是缺内容）。
         try
         {
-            var acrRoot = RotationManager.ResolveAcrRootDirectory(pluginInterface);
-            var packs = JobPackCatalog.RegisterFromDirectory(acrRoot, message => CoreLogger.Warning(message));
-            if (packs > 0)
-                CoreLogger.Info($"Registered {packs} job pack(s) from {acrRoot}");
+            var pluginInterface = provider.GetRequiredService<IDalamudPluginInterface>();
+            var baseDir = pluginInterface.AssemblyLocation.Directory?.FullName
+                ?? Path.GetDirectoryName(typeof(CoreEntry).Assembly.Location)!;
+
+            // 模块统一从容器收集（各 IModuleStartup / [Module] 已注册自身为 IModule）。
+            var moduleManager = provider.GetRequiredService<ModuleManager>();
+            foreach (var module in provider.GetServices<IModule>())
+                moduleManager.Register(module);
+            moduleManager.Initialize();
+
+            // 日志根：开发布局（`Output/<配置>/<角色>/`）集中到 `Output/<配置>/Log/<角色>/`，宿主与模拟器各一份；
+            // 真机布局（`...\plugin\AEAssist4`）保持插件目录下的 `Log`。角色名就是输出目录名。
+            var parent = Directory.GetParent(baseDir);
+            var logDir = parent is not null && parent.Name is "Debug" or "Release"
+                ? Path.Combine(parent.FullName, "Log", new DirectoryInfo(baseDir).Name)
+                : Path.Combine(baseDir, "Log");
+
+            _appInitialized = true;
+            App.Initialize(provider, baseDir, logDir);
+
+            // 职业包：在第一次发布帧之前扫一遍 ACR 目录。宿主不知道有哪些职业，包由目录里的契约决定；
+            // 没有包也不报错（ACR 目录还没构建时，靠包提供内容的职业只是缺内容）。
+            try
+            {
+                var acrRoot = RotationManager.ResolveAcrRootDirectory(pluginInterface);
+                var packs = JobPackCatalog.RegisterFromDirectory(acrRoot, message => CoreLogger.Warning(message));
+                if (packs > 0)
+                    CoreLogger.Info($"Registered {packs} job pack(s) from {acrRoot}");
+            }
+            catch (Exception exception)
+            {
+                CoreLogger.Warning($"Job pack catalog failed: {exception.Message}");
+            }
+
+            // 世界探针：摘要要在日志 sink 关掉之前写出去，所以这里先解析出来、`Dispose` 里显式 Flush。
+            // 容器自身的 Dispose 发生在 `App.Shutdown()` 里，必须在关闭日志前刷完。
+            _worldProbe = provider.GetService<IWorldProbe>();
+            // 生成器扫不到 `[Service]` 时不会报错，钩子为空、探针静静不注册——那会让"日志里没有 WORLD 行"
+            // 和"这版根本没编进探针"长得一模一样。显式留一条 WRN，把这两种情况分开。
+            if (_worldProbe is null)
+                CoreLogger.Warning("World probe is not registered; no WORLD diagnostics will be written.");
+
+            // 调试 RPC：默认关着，配置里开着才起。**连 resolve 带 Start 一起包在 try/catch 里**——
+            // 这条是引导路径，任何异常穿出去在 Loader 路径上都是**插件加载失败**。
+            // `DebugRpcServer.Start()` 自己也不抛（绑不上只写状态并打一条 Error），这里是最后一道兜底。
+            try
+            {
+                var debugRpc = provider.GetRequiredService<DebugRpcServer>();
+                if (provider.GetRequiredService<Configuration>().DebugRpc.Enabled)
+                    debugRpc.Start();
+            }
+            catch (Exception exception)
+            {
+                CoreLogger.Warning($"Debug RPC could not be initialized: {exception.Message}");
+            }
+
+            // 窗口壳的宿主是一层可替换的服务（`IWindowHost`）：生产实现包住 Dalamud 的 `WindowSystem`，
+            // 模拟环境换成能跑的那一份（`WindowSystem.Draw()` 在 Dalamud 进程之外永久阻塞，理由见那个接口）。
+            // 注册窗口这一动作仍然只在这里做一次——换宿主不该换掉"有哪些窗口"。
+            _windowHost = provider.GetRequiredService<IWindowHost>();
+            _mainWindow = provider.GetRequiredService<MainWindow>();
+            _windowHost.Add(_mainWindow);
+            // 设置窗口也要注册：只把 IsOpen 置位而不注册， Dalamud 的"打开设置"按钮点了不会有任何反应。
+            _windowHost.Add(provider.GetRequiredService<ConfigWindow>());
+
+            // 动态浮层不是静态 Window 子类（窗格数量由运行期数据决定）：各模块经 IUiOverlayRenderer 暴露，
+            // CoreEntry 按容器集合统一订阅到 IUiBuilder.Draw，避免核心入口与框架窗口层耦合具体业务模块。
+            _overlayRenderers = provider.GetServices<IUiOverlayRenderer>().ToArray();
+
+            _uiBuilder = provider.GetRequiredService<IUiBuilder>();
+            _uiBuilder.Draw += _windowHost.Draw;
+            foreach (var overlayRenderer in _overlayRenderers)
+                _uiBuilder.Draw += overlayRenderer.Draw;
+            _uiBuilder.OpenConfigUi += OpenConfigUi;
+            _uiBuilder.OpenMainUi += OpenMainUi;
+            _uiSubscribed = true;
+
+            // 加载后自动打开主窗口，不需要用户手动去找入口。
+            _mainWindow.IsOpen = true;
+
+            // 模拟器使用固定战斗输入；线上刷新只随实际插件实例启动。
+            if (startOnlineData)
+            {
+                _onlineData = provider.GetRequiredService<OnlineDataCenter>();
+                _onlineData.Start();
+                _aoeRecorder = provider.GetRequiredService<EnemyAoeRecorder>();
+                _ = _aoeRecorder.Start();
+            }
+
+            CoreLogger.Info($"AEAssist4 initialized: {pluginInterface.Manifest.Name}, baseDir: {baseDir}, logDir: {logDir}, buildUtc: {DescribeBuildUtc(baseDir, pluginInterface.AssemblyLocation?.FullName)}");
         }
-        catch (Exception exception)
+        catch
         {
-            CoreLogger.Warning($"Job pack catalog failed: {exception.Message}");
+            CleanupOnInitializeFailure(provider);
+            throw;
         }
-
-        // 世界探针：摘要要在日志 sink 关掉之前写出去，所以这里先解析出来、`Dispose` 里显式 Flush。
-        // 容器自身的 Dispose 发生在 `App.Shutdown()`（关日志）之后，那时再写就静默丢了。
-        _worldProbe = provider.GetService<IWorldProbe>();
-        // 生成器扫不到 `[Service]` 时不会报错，钩子为空、探针静静不注册——那会让"日志里没有 WORLD 行"
-        // 和"这版根本没编进探针"长得一模一样。显式留一条 WRN，把这两种情况分开。
-        if (_worldProbe is null)
-            CoreLogger.Warning("World probe is not registered; no WORLD diagnostics will be written.");
-
-        // 调试 RPC：默认关着，配置里开着才起。**连 resolve 带 Start 一起包在 try/catch 里**——
-        // 这条是引导路径，任何异常穿出去在 Loader 路径上都是**插件加载失败**。
-        // `DebugRpcServer.Start()` 自己也不抛（绑不上只写状态并打一条 Error），这里是最后一道兜底。
-        try
-        {
-            var debugRpc = provider.GetRequiredService<DebugRpcServer>();
-            if (provider.GetRequiredService<Configuration>().DebugRpc.Enabled)
-                debugRpc.Start();
-        }
-        catch (Exception exception)
-        {
-            CoreLogger.Warning($"Debug RPC could not be initialized: {exception.Message}");
-        }
-
-        // 窗口壳的宿主是一层可替换的服务（`IWindowHost`）：生产实现包住 Dalamud 的 `WindowSystem`，
-        // 模拟环境换成能跑的那一份（`WindowSystem.Draw()` 在 Dalamud 进程之外永久阻塞，理由见那个接口）。
-        // 注册窗口这一动作仍然只在这里做一次——换宿主不该换掉"有哪些窗口"。
-        _windowHost = provider.GetRequiredService<IWindowHost>();
-        _mainWindow = provider.GetRequiredService<MainWindow>();
-        _windowHost.Add(_mainWindow);
-        // 设置窗口也要注册：只把 IsOpen 置位而不注册， Dalamud 的"打开设置"按钮点了不会有任何反应。
-        _windowHost.Add(provider.GetRequiredService<ConfigWindow>());
-
-        // 战斗浮层不是窗口：它的窗格数量是运行期数据（作者声明几个就画几个），所以它是一段
-        // 订阅在 `IUiBuilder.Draw` 上的渲染器（`Framework/Windows/RotationOverlayRenderer.cs`）。
-        // 与窗口宿主并列订阅：两个互不依赖，顺序无关。
-        _overlayRenderer = provider.GetRequiredService<RotationOverlayRenderer>();
-
-        _uiBuilder = provider.GetRequiredService<IUiBuilder>();
-        _uiBuilder.Draw += _windowHost.Draw;
-        _uiBuilder.Draw += _overlayRenderer.Draw;
-        _uiBuilder.OpenConfigUi += OpenConfigUi;
-        _uiBuilder.OpenMainUi += OpenMainUi;
-
-        // 加载后自动打开主窗口，不需要用户手动去找入口。
-        _mainWindow.IsOpen = true;
-
-        // 模拟器使用固定战斗输入；线上刷新只随实际插件实例启动。
-        if (startOnlineData)
-        {
-            _onlineData = provider.GetRequiredService<OnlineDataCenter>();
-            _onlineData.Start();
-            _aoeRecorder = provider.GetRequiredService<EnemyAoeRecorder>();
-            _ = _aoeRecorder.Start();
-        }
-
-        CoreLogger.Info($"AEAssist4 initialized: {pluginInterface.Manifest.Name}, logDir: {baseDir}, buildUtc: {DescribeBuildUtc(baseDir, pluginInterface.AssemblyLocation?.FullName)}");
     }
 
     // Loader 反射路径：入口签名仅含 Dalamud/BCL 类型（Loader 不引用 Core）。
@@ -166,28 +178,73 @@ public class CoreEntry : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        _uiBuilder.Draw -= _windowHost.Draw;
-        _uiBuilder.Draw -= _overlayRenderer.Draw;
-        _uiBuilder.OpenConfigUi -= OpenConfigUi;
-        _uiBuilder.OpenMainUi -= OpenMainUi;
+        try
+        {
+            ReleaseCoreResources(flushWorldProbe: true);
+            CoreLogger.Info("AEAssist4 disposed");
+        }
+        finally
+        {
+            App.Shutdown();
+        }
+    }
 
-        _windowHost.RemoveAll();
-        _aoeRecorder?.Dispose();
-        _onlineData?.Dispose();
+    private void CleanupOnInitializeFailure(IServiceProvider provider)
+    {
+        _disposed = true;
+        ReleaseCoreResources(flushWorldProbe: false);
+        if (_appInitialized)
+        {
+            SafeCleanup("App.Shutdown", App.Shutdown);
+        }
+        else if (provider is IDisposable disposableProvider)
+        {
+            SafeCleanup("ServiceProvider.Dispose", disposableProvider.Dispose);
+        }
+    }
+
+    private void ReleaseCoreResources(bool flushWorldProbe)
+    {
+        if (_uiSubscribed && _uiBuilder is not null)
+        {
+            _uiSubscribed = false;
+            SafeCleanup("UiBuilder.Unsubscribe", () =>
+            {
+                if (_windowHost is not null)
+                    _uiBuilder.Draw -= _windowHost.Draw;
+                if (_overlayRenderers is not null)
+                {
+                    foreach (var overlayRenderer in _overlayRenderers)
+                        _uiBuilder.Draw -= overlayRenderer.Draw;
+                }
+                _uiBuilder.OpenConfigUi -= OpenConfigUi;
+                _uiBuilder.OpenMainUi -= OpenMainUi;
+            });
+        }
+
+        if (_windowHost is not null)
+            SafeCleanup("WindowHost.RemoveAll", _windowHost.RemoveAll);
+        if (_aoeRecorder is not null)
+            SafeCleanup("EnemyAoeRecorder.Dispose", _aoeRecorder.Dispose);
+        if (_onlineData is not null)
+            SafeCleanup("OnlineDataCenter.Dispose", _onlineData.Dispose);
 
         // 探针摘要：一份会话的逐动作读数范围比逐行日志更容易对照模拟器。
         // 它自己吞异常——一个诊断旁路不许有能力挡住卸载路径。
+        if (flushWorldProbe && _worldProbe is not null)
+            SafeCleanup("WorldProbe.FlushSummary", _worldProbe.FlushSummary);
+    }
+
+    private static void SafeCleanup(string step, Action action)
+    {
         try
         {
-            _worldProbe?.FlushSummary();
+            action();
         }
         catch (Exception exception)
         {
-            CoreLogger.Warning($"World probe summary failed: {exception}");
+            CoreLogger.Warning($"Core cleanup step '{step}' failed: {exception}");
         }
-
-        CoreLogger.Info("AEAssist4 disposed");
-        App.Shutdown();
     }
 
     private void OpenConfigUi()
@@ -197,22 +254,36 @@ public class CoreEntry : IDisposable
 
     private void OpenMainUi()
     {
-        _mainWindow.IsOpen = true;
+        if (_mainWindow is not null)
+            _mainWindow.IsOpen = true;
     }
 
-    // 构建时间戳：真机上"这次跑的是哪一版"最便宜的判据。Loader 用 `LoadFromStream` 装 Core，
-    // `Assembly.Location` 为空（`CoreBridge.cs:179-189`），所以按约定路径 `{baseDir}/AEAssist4/AEAssist4.dll`
-    // 取 Core dll 的写入时间；拿不到再退到 Loader 自己的路径，最后才用程序集位置。
+    // 解析当前 Core 产物文件路径：Loader 用 `LoadFromStream` 装 Core，`Assembly.Location` 为空，
+    // 因此优先按约定路径 `{baseDir}/AEAssist4/AEAssist4.dll` 定位 Core DLL，再退到 Loader 路径与程序集位置。
+    internal static string? ResolveAssemblyFilePath(string? baseDir, string? loaderLocation)
+    {
+        if (!string.IsNullOrEmpty(baseDir))
+        {
+            var corePath = Path.Combine(baseDir, "AEAssist4", "AEAssist4.dll");
+            if (File.Exists(corePath))
+                return corePath;
+        }
+
+        if (!string.IsNullOrEmpty(loaderLocation) && File.Exists(loaderLocation))
+            return loaderLocation;
+
+        var assemblyLocation = typeof(CoreEntry).Assembly.Location;
+        return !string.IsNullOrEmpty(assemblyLocation) && File.Exists(assemblyLocation)
+            ? assemblyLocation
+            : null;
+    }
+
+    // 构建时间戳：真机上"这次跑的是哪一版"最便宜的判据，复用 ResolveAssemblyFilePath 的路径解析策略。
     private static string DescribeBuildUtc(string baseDir, string? loaderLocation)
     {
         try
         {
-            var corePath = Path.Combine(baseDir, "AEAssist4", "AEAssist4.dll");
-            var location = File.Exists(corePath)
-                ? corePath
-                : !string.IsNullOrEmpty(loaderLocation)
-                    ? loaderLocation
-                    : typeof(CoreEntry).Assembly.Location;
+            var location = ResolveAssemblyFilePath(baseDir, loaderLocation);
             return string.IsNullOrEmpty(location)
                 ? "-"
                 : File.GetLastWriteTimeUtc(location).ToString("O");

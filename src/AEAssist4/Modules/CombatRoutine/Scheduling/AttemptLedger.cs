@@ -12,9 +12,10 @@ internal delegate void AttemptTransitioned(int index, ActionAttemptState state, 
 internal sealed class AttemptLedger
 {
     private readonly List<ActionAttempt> _attempts = [];
-    private readonly HashSet<(ushort Source, ulong Sequence)> _consumedEvents = [];
+    // 按 SourceOrdinal 维护高水位 + 64 位滑窗位图，有界 O(1) 去重（兼容批内小幅乱序与重复回放，避免整场无界增长）。
+    private readonly Dictionary<ushort, SourceSequenceWindow> _consumedEvents = [];
     private readonly BoundedHistory<ExecutionHistoryEntry> _history;
-    private readonly Action<string> _log;
+    private readonly Action<string>? _log;
     private readonly int _historyCapacity;
     private long _attemptSequence;
     private long _submitted;
@@ -23,7 +24,7 @@ internal sealed class AttemptLedger
     // 只在 `Record` 且容量已满时推进。
     private long _historyCutoffMs;
 
-    public AttemptLedger(int attemptCapacity, int historyCapacity, Action<string> log)
+    public AttemptLedger(int attemptCapacity, int historyCapacity, Action<string>? log = null)
     {
         Capacity = attemptCapacity;
         _historyCapacity = historyCapacity;
@@ -66,13 +67,14 @@ internal sealed class AttemptLedger
     {
         foreach (var item in batch.Events.Span)
         {
-            if (!_consumedEvents.Add((item.SourceOrdinal, item.SourceSequence)))
+            if (!TryConsumeEvent(item.SourceOrdinal, item.SourceSequence))
                 continue;
 
             var index = FindMatchingAttempt(item, batch.Events.Span, epoch);
             if (index < 0)
             {
-                _log($"External:{item.ActionId}");
+                if (_log is not null)
+                    _log($"External:{item.ActionId}");
                 continue;
             }
 
@@ -203,6 +205,51 @@ internal sealed class AttemptLedger
 
     // publication 换 generation：只清事件消费集（执行历史与已结束的 attempt 保留，供跨 publication 诊断）。
     public void Reset() => _consumedEvents.Clear();
+
+    private bool TryConsumeEvent(ushort sourceOrdinal, ulong sequence)
+    {
+        _consumedEvents.TryGetValue(sourceOrdinal, out var window);
+        if (!window.TryMark(sequence))
+            return false;
+        _consumedEvents[sourceOrdinal] = window;
+        return true;
+    }
+
+    // 单个事件来源的有界序号去重窗口：记录最高序号 Max 与最近 64 个序号的位图（bit 0 = Max，Mask == 0 表示尚未初始化）。
+    private struct SourceSequenceWindow
+    {
+        private ulong _max;
+        private ulong _mask;
+
+        public bool TryMark(ulong sequence)
+        {
+            if (_mask == 0)
+            {
+                _max = sequence;
+                _mask = 1UL;
+                return true;
+            }
+
+            if (sequence > _max)
+            {
+                var shift = sequence - _max;
+                _mask = shift >= 64 ? 1UL : (_mask << (int)shift) | 1UL;
+                _max = sequence;
+                return true;
+            }
+
+            var delta = _max - sequence;
+            if (delta >= 64)
+                return false;
+
+            var bit = 1UL << (int)delta;
+            if ((_mask & bit) != 0)
+                return false;
+
+            _mask |= bit;
+            return true;
+        }
+    }
 
     // 提交起点入执行历史（Submitted；优先级请求路径上此时尚无绑定记录）。
     public void RecordSubmitted(ActionAttempt attempt, long occurredAtMs) =>

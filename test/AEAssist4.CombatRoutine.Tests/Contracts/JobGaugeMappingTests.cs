@@ -13,7 +13,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 归 `JobPackRegistryCollection`：本类按职业遍历全部量谱种类，读数取决于进程级注册表里有谁；
 // 与 `JobPackCatalogTests`（会把 HostTestKit 里的 `GaugeBoundsJobPack` 注册到 Bard）并行就会赛跑。
 [Collection(JobPackRegistryCollection.Name)]
-public sealed class JobGaugeMappingTests
+public sealed class JobGaugeMappingTests : IDisposable
 {
     // 量谱由职业包回答的职业用合成包覆盖宿主路由。生产包实现由 ACR 侧测试验证。
     private static readonly IJobPack BardPack = new SourceJobPack(
@@ -26,12 +26,15 @@ public sealed class JobGaugeMappingTests
         JobId.WhiteMage, JobGaugeKind.WhiteMage,
         source => new(JobGaugeKind.WhiteMage, JobGaugeMapping.PayloadSchemaVersion, null) { WhiteMage = source.WhiteMage });
 
-    static JobGaugeMappingTests()
+    public JobGaugeMappingTests()
     {
+        JobPackRegistry.Clear();
         JobPackRegistry.Register(BardPack);
         JobPackRegistry.Register(MachinistPack);
         JobPackRegistry.Register(WhiteMagePack);
     }
+
+    public void Dispose() => JobPackRegistry.Clear();
     // JobGaugeKind 的成员名与 JobId 的成员名一一对应（青魔是个例外：它有种类名但没有分区）。
     // 用名字对上，是为了让"加了枚举成员忘了加槽位/忘了接分发"必然打挂下面几条测试。
     private static IEnumerable<(JobId Job, JobGaugeKind Kind)> CombatJobs()

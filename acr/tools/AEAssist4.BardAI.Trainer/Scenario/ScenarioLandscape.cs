@@ -30,8 +30,9 @@ public sealed record ScenarioLandscape(
         new("free", FightSchedule.Free, 0, false, false, [], 0, EmptyGameIds, null, null);
 
     /// <summary>
-    /// 实战口径的尺子：轴 + 本条 parse 日志推出来的多目标与 DoT 相位。<paramref name="parse"/> 的 `ActorTarget`
-    /// 会被回填（幂等，只补 0 的行）；<paramref name="responsePlan"/> 为 null = 没有应对轴，出厂默认。
+    /// 实战口径的尺子：轴 + 本条 parse 日志推出来的多目标与 DoT 相位。
+    /// 绝不就地修改传入的 <paramref name="parse"/>：需要回填的 <c>ActorTarget</c> 通过不可变浅拷贝投影保存，
+    /// 以便同一批 parse 在进程内缓存并跨轮安全复用；<paramref name="responsePlan"/> 为 null = 没有应对轴，出厂默认。
     /// </summary>
     public static ScenarioLandscape Bind(
         FflogsReferenceSequence parse,
@@ -46,24 +47,81 @@ public sealed record ScenarioLandscape(
 
         var log = FidelityLogEvents.Load(RepositoryRoot.ArtifactParent, parse);
         // 参考序列是在 `actorTarget` 这一列进 schema 之前生成的：不回填，`party` 桶里打在小怪身上的动作会全被送进主目标格。
-        BackfillActorTargets(parse, log);
+        // 改为返回浅拷贝新对象（不就地改写 parse.Actions），使 parse 可以跨搜索轮次安全缓存复用。
+        var backfillMap = BuildActorTargetMap(log);
+        var effectiveParse = BackfillActorTargets(parse, backfillMap);
         var phase = log.DotTicks.Count == 0 ? 0 : (3_000 - (log.DotTicks[0].AtMs % 3_000)) % 3_000;
-        var secondTarget = DirectWorldReplay.NeedsSecondTarget(parse);
-        var addTarget = DirectWorldReplay.NeedsAddTarget(parse);
-        var secondBossActorId = secondTarget ? PickSecondBoss(parse.BossActorId, log) : 0L;
-        var addActors = addTarget ? PickAddActors(parse.BossActorId, secondBossActorId, log) : [];
+        var secondTarget = DirectWorldReplay.NeedsSecondTarget(effectiveParse);
+        var addTarget = DirectWorldReplay.NeedsAddTarget(effectiveParse);
+        var secondBossActorId = secondTarget ? PickSecondBoss(effectiveParse.BossActorId, log) : 0L;
+        var addActors = addTarget ? PickAddActors(effectiveParse.BossActorId, secondBossActorId, log) : [];
         // 绑定只在这里做一次，绑后的轴就是尺子本体。交出未绑定的 `schedule` 会让学生侧世界按未绑定的 DataId
         // 自己新建目标实体（多出一个全程可打的幽灵目标）。参考侧内部再绑一次对已绑定的轴是幂等的。
         var bound = DirectWorldReplay.BindTimelineTargets(
-            schedule, secondTarget, parse.BossActorId, secondBossActorId, log.ActorGameIds);
+            schedule, secondTarget, effectiveParse.BossActorId, secondBossActorId, log.ActorGameIds);
         return new ScenarioLandscape(
             name, bound, phase, secondTarget, addTarget, addActors, secondBossActorId,
             log.ActorGameIds, scheduleFile, scheduleHash)
         {
             TimelineTargetsBound = !ReferenceEquals(bound, schedule),
             ResponsePlan = responsePlan ?? ResponsePlanResolution.Default,
+            BossActorId = effectiveParse.BossActorId,
+            SourceParse = parse,
+            BoundParse = effectiveParse,
+            BackfillMap = backfillMap,
         };
     }
+
+    /// <summary>
+    /// 在保留同一条 parse 推导出的日志事实（相位、多目标、小怪、ActorTarget 回填投影）的前提下，
+    /// 切换到另一份副本轴并仅重新绑定目标表；供轴对轴配对评估消除重复 <see cref="Bind"/> 调用。
+    /// </summary>
+    public ScenarioLandscape WithSchedule(
+        string name,
+        FightSchedule schedule,
+        string? scheduleFile,
+        string? scheduleHash,
+        ResponsePlanResolution? responsePlan = null)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        var bound = DirectWorldReplay.BindTimelineTargets(
+            schedule, SecondTarget, BossActorId, SecondBossActorId, ActorGameIds);
+        return this with
+        {
+            Name = name,
+            Schedule = bound,
+            ScheduleFile = scheduleFile,
+            ScheduleHash = scheduleHash,
+            TimelineTargetsBound = !ReferenceEquals(bound, schedule),
+            ResponsePlan = responsePlan ?? ResponsePlanResolution.Default,
+        };
+    }
+
+    /// <summary>
+    /// 返回已应用 <c>ActorTarget</c> 回填投影的只读序列（不修改调用方传入的 <paramref name="parse"/>）。
+    /// 当 <paramref name="parse"/> 就是绑定时的原始引用时直接返回预构建投影（零分配）；
+    /// 若调用方传入截断副本，则按同一张回填表生成浅拷贝。
+    /// </summary>
+    internal FflogsReferenceSequence ResolveParse(FflogsReferenceSequence parse)
+    {
+        if (BoundParse is not null && ReferenceEquals(parse, SourceParse))
+            return BoundParse;
+        if (BackfillMap is { Count: > 0 })
+            return BackfillActorTargets(parse, BackfillMap);
+        return parse;
+    }
+
+    /// <summary>本条 parse 的主 boss actor id（供 <see cref="WithSchedule"/> 重新绑定目标表使用）。</summary>
+    internal int BossActorId { get; init; }
+
+    /// <summary>绑定时的原始 parse 引用，用于热路径零分配命中 <see cref="BoundParse"/>。</summary>
+    internal FflogsReferenceSequence? SourceParse { get; init; }
+
+    /// <summary>已回填 <c>ActorTarget</c> 的不可变投影；原 parse 未被修改。</summary>
+    public FflogsReferenceSequence? BoundParse { get; init; }
+
+    /// <summary>日志 cast 的 (动作 id, 相对时刻) → 目标 actor 映射，供截断副本按需投影。</summary>
+    internal IReadOnlyDictionary<(uint ActionId, long AtMs), long>? BackfillMap { get; init; }
 
     /// <summary>
     /// 与这条轴配对解析出的排班（应对轴命中则为翻出来的那一份，否则出厂默认）。默认值刻意是"未命中"，
@@ -129,11 +187,11 @@ public sealed record ScenarioLandscape(
         return ranked;
     }
 
-    // 靠 (动作 id, 相对时刻) 把日志 cast 的真实目标 actor 回填进参考序列；已带值的行不动。
-    private static void BackfillActorTargets(FflogsReferenceSequence parse, FidelityLogData log)
+    // 构建日志 cast 的 (动作 id, 相对时刻) → 目标 actor 映射。
+    private static Dictionary<(uint ActionId, long AtMs), long>? BuildActorTargetMap(FidelityLogData log)
     {
-        if (parse.Actions.Count == 0 || log.Casts.Count == 0)
-            return;
+        if (log.Casts.Count == 0)
+            return null;
 
         var byKey = new Dictionary<(uint ActionId, long AtMs), long>(log.Casts.Count);
         for (var index = 0; index < log.Casts.Count; index++)
@@ -143,16 +201,30 @@ public sealed record ScenarioLandscape(
                 byKey[(cast.ActionId, cast.AtMs)] = cast.TargetId;
         }
 
-        if (byKey.Count == 0)
-            return;
+        return byKey.Count == 0 ? null : byKey;
+    }
 
+    // 靠 (动作 id, 相对时刻) 生成回填 ActorTarget 后的浅拷贝新对象；若无需补齐则原样返回，绝不就地改写 parse.Actions。
+    private static FflogsReferenceSequence BackfillActorTargets(
+        FflogsReferenceSequence parse,
+        IReadOnlyDictionary<(uint ActionId, long AtMs), long>? byKey)
+    {
+        if (parse.Actions.Count == 0 || byKey is null || byKey.Count == 0)
+            return parse;
+
+        List<FflogsReferenceSequence.ActionRow>? updated = null;
         for (var index = 0; index < parse.Actions.Count; index++)
         {
             var action = parse.Actions[index];
             if (action.ActorTarget != 0 || action.Id is <= 0 or > uint.MaxValue)
                 continue;
-            if (byKey.TryGetValue(((uint)action.Id, action.T), out var actorTarget))
-                parse.Actions[index] = action with { ActorTarget = actorTarget };
+            if (!byKey.TryGetValue(((uint)action.Id, action.T), out var actorTarget))
+                continue;
+
+            updated ??= new List<FflogsReferenceSequence.ActionRow>(parse.Actions);
+            updated[index] = action with { ActorTarget = actorTarget };
         }
+
+        return updated is null ? parse : parse with { Actions = updated };
     }
 }

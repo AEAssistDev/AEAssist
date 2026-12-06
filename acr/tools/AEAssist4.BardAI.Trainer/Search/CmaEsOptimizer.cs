@@ -1,10 +1,13 @@
+using System.Runtime.ExceptionServices;
+
 namespace AEAssist4.BardAI.Trainer.Search;
 
 /// <summary>
 /// 标准 (μ/μ_w, λ)-CMA-ES，只跑连续维，可复现：同一个 seed 同一条命令，两次运行逐点相同。
 ///
-/// 确定性来自三点：采样只用 <see cref="BardDeterministicRandom"/>（SplitMix64）、不读墙钟、不并行评估；
-/// 候选与选择的排序都带下标做次序键，同分不会随机翻面。λ 默认 100（一代 100 次评估），μ = λ/2。
+/// 确定性来自三点：采样只在主线程用 <see cref="BardDeterministicRandom"/>（SplitMix64）按序生成、不读墙钟、
+/// 候选评估按索引回写预分配数组后主线程排序与更新；候选与选择的排序都带下标做次序键，同分不会随机翻面。
+/// λ 默认 100（一代 100 次评估），μ = λ/2。
 ///
 /// 坐标一律归一化到 [0,1]：调用方把 <see cref="SearchKnobs.Range"/> 的整数区间映射进来，
 /// 采样后钳位、交回时再按区间反算并取整，这样 σ 的量纲与旋钮的实际量纲无关。
@@ -118,12 +121,14 @@ internal sealed class CmaEsOptimizer
 
     /// <summary>跑若干代；<paramref name="fitness"/> 越大越好，<paramref name="observe"/> 每代收一次账。</summary>
     /// <param name="generations">代数（≥1）。</param>
-    /// <param name="fitness">评估一个归一化坐标点，返回越大越好的分数。</param>
+    /// <param name="fitness">评估一个归一化坐标点，返回越大越好的分数（并发调用时需无共享可变状态）。</param>
     /// <param name="observe">每代结束时的账目回调（可选）。</param>
+    /// <param name="threads">候选级并行度（≤1 串行；&gt;1 时按索引回写 <c>scores[i]</c>，结果逐位等价）。</param>
     public CmaEsRun Run(
         int generations,
         Func<IReadOnlyList<double>, double> fitness,
-        Action<CmaEsGeneration>? observe = null)
+        Action<CmaEsGeneration>? observe = null,
+        int threads = 1)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(generations, 1);
         ArgumentNullException.ThrowIfNull(fitness);
@@ -132,15 +137,33 @@ internal sealed class CmaEsOptimizer
         var bestPoint = (double[])_mean.Clone();
         var bestScore = double.NegativeInfinity;
         var completed = 0;
+        var degree = Math.Min(Math.Max(1, threads), _lambda);
         while (completed < generations)
         {
             var candidates = Sample();
             var scores = new double[_lambda];
-            for (var i = 0; i < _lambda; i++)
+            if (degree <= 1)
             {
-                scores[i] = fitness(candidates[i]);
-                _evaluations++;
+                for (var i = 0; i < _lambda; i++)
+                    scores[i] = fitness(candidates[i]);
             }
+            else
+            {
+                try
+                {
+                    Parallel.For(
+                        0,
+                        _lambda,
+                        new ParallelOptions { MaxDegreeOfParallelism = degree },
+                        i => scores[i] = fitness(candidates[i]));
+                }
+                catch (AggregateException aggregate)
+                {
+                    ExceptionDispatchInfo.Capture(aggregate.InnerExceptions[0]).Throw();
+                }
+            }
+
+            _evaluations += _lambda;
 
             // 越大越好：按分数降序取前 μ 个，同分用下标做次序键（OrderBy 是稳定排序）。
             var order = Enumerable.Range(0, _lambda)

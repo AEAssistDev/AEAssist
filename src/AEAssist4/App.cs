@@ -127,18 +127,43 @@ public static class App
 
     internal static void Shutdown()
     {
-        Services.GetRequiredService<IFramework>().Update -= OnFrameworkUpdate;
+        var services = _services;
         _updates = null;
         _localization = null;
 
         // 调度器无需卸载：它没有装载任何线程状态，标记的线程 id 随进程内的 Shutdown 一起失效。
+        try
+        {
+            if (services is not null)
+            {
+                try
+                {
+                    if (services.GetService<IFramework>() is { } framework)
+                        framework.Update -= OnFrameworkUpdate;
+                }
+                catch (Exception exception)
+                {
+                    CoreLogger.Warning($"Failed to detach IFramework.Update during shutdown: {exception.Message}");
+                }
 
-        CoreLogger.Shutdown();
-
-        // 释放容器：单例（TimerManager / WebServer 等）按注册逆序 Dispose（均为幂等）。
-        if (_services is IDisposable disposableProvider)
-            disposableProvider.Dispose();
-        _services = null;
+                // 释放容器：单例（TimerManager / WebServer / RotationManager 等）按注册逆序 Dispose（均为幂等）。
+                // 放在 CoreLogger.Shutdown() 之前，确保释放期间产生的日志仍可正常落盘。
+                try
+                {
+                    if (services is IDisposable disposableProvider)
+                        disposableProvider.Dispose();
+                }
+                catch (Exception exception)
+                {
+                    CoreLogger.Warning($"Failed to dispose service provider during shutdown: {exception.Message}");
+                }
+            }
+        }
+        finally
+        {
+            _services = null;
+            CoreLogger.Shutdown();
+        }
     }
 
     private static void OnFrameworkUpdate(IFramework framework)

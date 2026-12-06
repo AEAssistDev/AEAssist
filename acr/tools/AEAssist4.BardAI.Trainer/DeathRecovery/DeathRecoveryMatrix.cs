@@ -4,6 +4,7 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist4.BardAI.Trainer.Scenario;
 using AEAssist4.Simulation;
 
 namespace AEAssist4.BardAI.Trainer;
@@ -65,9 +66,9 @@ internal static class DeathRecoveryMatrix
             .ToArray();
 
         var planned = bossIds.Count * deathTimes.Count * deathWindows.Count * lengths.Count * 2;
-        var cells = new List<DeathRecoveryCell>(planned);
-        var twins = new DeathRecoveryTwinCache();
-        var index = 0;
+        var cellPlans = new List<CellPlan>(planned);
+        var twinPlanList = new List<TwinPlan>();
+        var twinPlanSeen = new HashSet<(string Boss, int Targets, int EpisodeMs)>();
         foreach (var bossId in bossIds)
         {
             var schedule = FightSchedules.Resolve(bossId);
@@ -90,13 +91,7 @@ internal static class DeathRecoveryMatrix
                         {
                             for (var targetCount = 1; targetCount <= 2; targetCount++)
                             {
-                                index++;
-                                Console.WriteLine(
-                                    extended
-                                        ? $"[{index}/{planned}] {bossId} deathMs={deathAtMs} deathWin={deathWindowMs} "
-                                          + $"length={capacityMs} targets={targetCount} skipped"
-                                        : $"[{index}/{planned}] {bossId} deathMs={deathAtMs} targets={targetCount} skipped");
-                                cells.Add(new DeathRecoveryCell
+                                var skippedCell = new DeathRecoveryCell
                                 {
                                     Boss = bossId,
                                     TargetCount = targetCount,
@@ -110,7 +105,10 @@ internal static class DeathRecoveryMatrix
                                         : $"boss length {totalLengthMs}ms < death {deathAtMs}ms + death window "
                                           + $"{deathWindowMs}ms + recovery budget "
                                           + $"{DeathScheduleFactory.RecoveryBudgetMs}ms",
-                                });
+                                };
+                                cellPlans.Add(new CellPlan(
+                                    bossId, schedule, deathAtMs, deathWindowMs, targetCount, episodeMs, capacityMs,
+                                    SkippedCell: skippedCell));
                             }
 
                             continue;
@@ -122,37 +120,88 @@ internal static class DeathRecoveryMatrix
                             .ToArray();
                         for (var targetCount = 1; targetCount <= 2; targetCount++)
                         {
-                            index++;
-                            var twin = twins.GetOrRun(
-                                bossId,
-                                targetCount,
-                                episodeMs,
-                                () => RunTwin(schedule, targetCount, episodeMs, axisWindowStarts));
-                            var cell = RunCell(
-                                bossId,
-                                schedule,
-                                deathAtMs,
-                                deathWindowMs,
-                                targetCount,
-                                episodeMs,
-                                twin);
-                            Console.WriteLine(
-                                $"[{index}/{planned}] {bossId} deathMs={deathAtMs} "
-                                + (extended ? $"deathWin={deathWindowMs} len={episodeMs} " : string.Empty)
-                                + $"targets={targetCount} phase={cell.PhaseName} "
-                                + $"ratio={(cell.Ratio is { } value ? value.ToString("0.###", CultureInfo.InvariantCulture) : "n/a")} "
-                                + $"recoveryGcds={cell.RecoveryGcds} reopened={cell.ReopenedBurst} "
-                                + $"worldGcds={cell.WorldRecoveryGcds} "
-                                + $"dotDown={cell.DotDowntimeMs}ms "
-                                + $"windowPost={cell.DeathWindowPotency.ToString("0.#", CultureInfo.InvariantCulture)} "
-                                + $"coda={cell.CodaAtRf}{(cell.CodaHeldAtRf ? "(held)" : string.Empty)} "
-                                + $"loss={(cell.LossVsTwin is { } loss ? loss.ToString("0.##", CultureInfo.InvariantCulture) : "untested")} "
-                                + (cell.Failed ? $"FAIL({string.Join(',', cell.FailedGates)})" : "pass"));
-                            cells.Add(cell);
+                            var twinKey = (bossId, targetCount, episodeMs);
+                            if (twinPlanSeen.Add(twinKey))
+                                twinPlanList.Add(new TwinPlan(bossId, schedule, targetCount, episodeMs, axisWindowStarts));
+                            cellPlans.Add(new CellPlan(
+                                bossId, schedule, deathAtMs, deathWindowMs, targetCount, episodeMs, capacityMs,
+                                SkippedCell: null));
                         }
                     }
                 }
             }
+        }
+
+        // 两段按索引并行：先并行计算去重后的全部无死亡孪生，再并行计算全部死亡格，
+        // 主线程按原嵌套循环顺序打印与聚合，保证 100% 确定性。
+        var workers = Math.Clamp(options.Threads, 1, Environment.ProcessorCount);
+        var twinResults = ReplicaReplay.Run(
+            twinPlanList.Count,
+            workers,
+            index =>
+            {
+                var plan = twinPlanList[index];
+                return RunTwin(plan.Schedule, plan.TargetCount, plan.EpisodeMs, plan.WindowStarts);
+            });
+        var twins = new DeathRecoveryTwinCache();
+        for (var index = 0; index < twinPlanList.Count; index++)
+        {
+            var plan = twinPlanList[index];
+            var result = twinResults[index];
+            twins.GetOrRun(plan.BossId, plan.TargetCount, plan.EpisodeMs, () => result);
+        }
+
+        var computedCells = ReplicaReplay.Run(
+            cellPlans.Count,
+            workers,
+            index =>
+            {
+                var plan = cellPlans[index];
+                if (plan.SkippedCell is not null)
+                    return plan.SkippedCell;
+                var twin = twins.GetOrRun(plan.BossId, plan.TargetCount, plan.EpisodeMs,
+                    static () => throw new InvalidOperationException("twin missing from precomputed cache"));
+                return RunCell(
+                    plan.BossId,
+                    plan.Schedule,
+                    plan.DeathAtMs,
+                    plan.DeathWindowMs,
+                    plan.TargetCount,
+                    plan.EpisodeMs,
+                    twin);
+            });
+
+        var cells = new List<DeathRecoveryCell>(computedCells.Length);
+        for (var i = 0; i < computedCells.Length; i++)
+        {
+            var plan = cellPlans[i];
+            var cell = computedCells[i];
+            var displayIndex = i + 1;
+            if (cell.Skipped)
+            {
+                Console.WriteLine(
+                    extended
+                        ? $"[{displayIndex}/{planned}] {plan.BossId} deathMs={plan.DeathAtMs} deathWin={plan.DeathWindowMs} "
+                          + $"length={plan.CapacityMs} targets={plan.TargetCount} skipped"
+                        : $"[{displayIndex}/{planned}] {plan.BossId} deathMs={plan.DeathAtMs} targets={plan.TargetCount} skipped");
+            }
+            else
+            {
+                Console.WriteLine(
+                    $"[{displayIndex}/{planned}] {plan.BossId} deathMs={plan.DeathAtMs} "
+                    + (extended ? $"deathWin={plan.DeathWindowMs} len={plan.EpisodeMs} " : string.Empty)
+                    + $"targets={plan.TargetCount} phase={cell.PhaseName} "
+                    + $"ratio={(cell.Ratio is { } value ? value.ToString("0.###", CultureInfo.InvariantCulture) : "n/a")} "
+                    + $"recoveryGcds={cell.RecoveryGcds} reopened={cell.ReopenedBurst} "
+                    + $"worldGcds={cell.WorldRecoveryGcds} "
+                    + $"dotDown={cell.DotDowntimeMs}ms "
+                    + $"windowPost={cell.DeathWindowPotency.ToString("0.#", CultureInfo.InvariantCulture)} "
+                    + $"coda={cell.CodaAtRf}{(cell.CodaHeldAtRf ? "(held)" : string.Empty)} "
+                    + $"loss={(cell.LossVsTwin is { } loss ? loss.ToString("0.##", CultureInfo.InvariantCulture) : "untested")} "
+                    + (cell.Failed ? $"FAIL({string.Join(',', cell.FailedGates)})" : "pass"));
+            }
+
+            cells.Add(cell);
         }
 
         Console.WriteLine();
@@ -317,4 +366,21 @@ internal static class DeathRecoveryMatrix
 
         return (actions.Count, actions);
     }
+
+    private readonly record struct TwinPlan(
+        string BossId,
+        FightSchedule Schedule,
+        int TargetCount,
+        int EpisodeMs,
+        long[] WindowStarts);
+
+    private readonly record struct CellPlan(
+        string BossId,
+        FightSchedule Schedule,
+        long DeathAtMs,
+        int DeathWindowMs,
+        int TargetCount,
+        int EpisodeMs,
+        long CapacityMs,
+        DeathRecoveryCell? SkippedCell);
 }

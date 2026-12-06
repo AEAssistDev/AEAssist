@@ -94,11 +94,16 @@ internal static class AxisEvaluator
         var rows = ReplicaReplay.Run(taken.Count, threads, index =>
         {
             var parse = taken[index];
+            // 同一条 parse 只 Bind 一次日志事实；候选轴通过 WithSchedule 复用相位/多目标/回填投影。
+            var baselineScale = ScenarioLandscape.Bind(
+                parse, baseline.Name, baselineSchedule, baseline.AxisFile, baseline.Hash, baseline.ResponsePlan);
+            var candidateScale = baselineScale.WithSchedule(
+                candidate.Name, candidateSchedule, candidate.AxisFile, candidate.Hash, candidate.ResponsePlan);
             var left = PairedScenarioCommand.RunOne(
-                parse, set, ScenarioLandscape.Bind(parse, baseline.Name, baselineSchedule, baseline.AxisFile, baseline.Hash, baseline.ResponsePlan),
+                parse, set, baselineScale,
                 assembly, profile, windowMs, stepMs, baselineParty);
             var right = PairedScenarioCommand.RunOne(
-                parse, set, ScenarioLandscape.Bind(parse, candidate.Name, candidateSchedule, candidate.AxisFile, candidate.Hash, candidate.ResponsePlan),
+                parse, set, candidateScale,
                 candidateAssembly ?? assembly, profile, windowMs, stepMs, candidateParty);
 
             if (left.Reading.Error is not null || right.Reading.Error is not null)

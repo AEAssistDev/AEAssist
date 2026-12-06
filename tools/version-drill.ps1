@@ -1,4 +1,4 @@
-# 版本升级演练（E1）：在一次性 git worktree 里跑「7.5 → 7.6」的改 facts → 重算哈希 →
+﻿# 版本升级演练（E1）：在一次性 git worktree 里跑「7.5 → 7.6」的改 facts → 重算哈希 →
 # 保真度 → 相对门槛 → 出「版更第一小时」清单。live 树只新增
 # artifacts/reports/version-drill/<tag>.md（artifacts 已 gitignore），不改任何 tracked 文件。
 #
@@ -310,7 +310,7 @@ $tableAfter = $null
 try {
     $factsPath = Join-Path $worktreePath "artifacts/codegen/facts.json"
     $specPath = Join-Path $worktreePath "acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs"
-    $profilePath = Join-Path $worktreePath "test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json"
+    $profilePath = Join-Path $worktreePath "acr/config/profiles/brd-research-7x-l100.json"
 
     $hashBefore = (Get-Json $factsPath).factsHash
     $profileBefore = Get-Json $profilePath
@@ -357,7 +357,7 @@ $codegenWatch = [Diagnostics.Stopwatch]::StartNew()
 try {
     $factsPath = Join-Path $worktreePath "artifacts/codegen/facts.json"
     $generatedPath = Join-Path $worktreePath "acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs"
-    $profilePath = Join-Path $worktreePath "test/AEAssist4.Simulation/Profiles/brd-research-7x-l100.json"
+    $profilePath = Join-Path $worktreePath "acr/config/profiles/brd-research-7x-l100.json"
 
     $verifyBefore = Invoke-Dotnet -Arguments @($codegenDll, "--verify", "--in=artifacts/codegen/facts.json", "--out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-verify-before"
     $generate = Invoke-Dotnet -Arguments @($codegenDll, "--generate", "--in=artifacts/codegen/facts.json", "--out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs") -Directory $worktreePath -LogName "codegen-generate"

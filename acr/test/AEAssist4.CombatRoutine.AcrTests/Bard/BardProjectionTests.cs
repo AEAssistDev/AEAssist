@@ -333,7 +333,7 @@ public sealed class BardProjectionTests
 
     /// <summary>
     /// 复唱层数按内核的组键填，不按帧里的冷却组下标。
-    /// 帧的 `ActionStateSnapshot.RecastGroup` 是游戏自己的组下标，内核的组键由 `BardActionTable.GroupKeyOf` 派生
+    /// 帧的 `ActionStateSnapshot.RecastGroup` 是游戏自己的组下标，内核的组键由 `BardKernelActionTable.GroupKeyOf` 派生
     /// （GCD=57、失血箭族=9、独占=100+动作 id）；直接比会让所有独占组永远填不上充能，症状只是"那些 oGCD 从来不合法"。
     /// 这里给失血箭（组 9）报 2 层，断言内核那一组的层数真的是 2。
     /// </summary>
@@ -362,16 +362,16 @@ public sealed class BardProjectionTests
             state = projector.Project(kernel, observation, withActions);
         }));
 
-        var group = FindGroup(state, BardActionTable.BloodletterRecastGroup);
+        var group = FindGroup(state, BardKernelActionTable.BloodletterRecastGroup);
 
         // 夹具恰好报 2 层（真实是 3 层上限）；读的是帧，不是事实表。
         Assert.Equal(2, group.Charges);
-        Assert.Equal(BardActionTable.BloodletterRecastGroup, group.GroupKey);
+        Assert.Equal(BardKernelActionTable.BloodletterRecastGroup, group.GroupKey);
         Assert.True(group.Stamp.IsKnown);
         Assert.Equal(3_000L + 8_000L, group.NextChargeAtMs);
 
         // GCD 组没被这条动作带偏：它仍然是 0 层 + 未知。
-        var gcdGroup = FindGroup(state, BardActionTable.GcdRecastGroup);
+        var gcdGroup = FindGroup(state, BardKernelActionTable.GcdRecastGroup);
         Assert.Equal(0, gcdGroup.Charges);
         Assert.False(gcdGroup.Stamp.IsKnown);
     }

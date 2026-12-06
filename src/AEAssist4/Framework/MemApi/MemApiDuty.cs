@@ -14,6 +14,10 @@ public sealed class MemApiDuty : IMemApiDuty
     private readonly IDataManager _dataManager;
     private readonly IPartyList _partyList;
     private readonly IDutyState _dutyState;
+    private uint? _cachedDutyTerritoryId;
+    private ContentFinderCondition? _cachedDutyInfo;
+    private uint? _cachedHighEndTerritoryId;
+    private bool _cachedHighEndDuty;
 
     public MemApiDuty(
         ICondition condition,
@@ -51,8 +55,21 @@ public sealed class MemApiDuty : IMemApiDuty
 
     public ContentFinderCondition? DutyInfo()
     {
-        var territory = _dataManager.GetExcelSheet<TerritoryType>()?.GetRow(_clientState.TerritoryType);
-        return territory?.ContentFinderCondition.Value;
+        var territoryId = _clientState.TerritoryType;
+        if (_cachedDutyTerritoryId == territoryId)
+            return _cachedDutyInfo;
+
+        ContentFinderCondition? info = null;
+        if (_dataManager.GetExcelSheet<TerritoryType>() is { } sheet
+            && sheet.TryGetRow(territoryId, out var territory)
+            && territory.ContentFinderCondition.IsValid)
+        {
+            info = territory.ContentFinderCondition.Value;
+        }
+
+        _cachedDutyTerritoryId = territoryId;
+        _cachedDutyInfo = info;
+        return info;
     }
 
     public string DutyName()
@@ -98,8 +115,10 @@ public sealed class MemApiDuty : IMemApiDuty
         var currentContentID = gameMain->CurrentContentFinderConditionId;
         if (currentContentID == 0) return null;
 
-        var contentData = _dataManager.GetExcelSheet<ContentFinderCondition>()?.GetRow(currentContentID);
-        return contentData?.ClassJobLevelSync;
+        return _dataManager.GetExcelSheet<ContentFinderCondition>() is { } sheet
+            && sheet.TryGetRow(currentContentID, out var contentData)
+            ? contentData.ClassJobLevelSync
+            : null;
     }
 
     public unsafe uint GetCurrentTerritoryId()
@@ -125,11 +144,17 @@ public sealed class MemApiDuty : IMemApiDuty
     {
         var tid = GetCurrentTerritoryId();
         if (tid == 0) return false;
-        var sheet = _dataManager.GetExcelSheet<TerritoryType>();
-        if (sheet == null) return false;
-        var row = sheet.GetRow(tid);
-        if (!row.ContentFinderCondition.IsValid) return false;
-        return row.ContentFinderCondition.Value.HighEndDuty;
+        if (_cachedHighEndTerritoryId == tid)
+            return _cachedHighEndDuty;
+
+        var isHighEnd = _dataManager.GetExcelSheet<TerritoryType>() is { } sheet
+            && sheet.TryGetRow(tid, out var row)
+            && row.ContentFinderCondition.IsValid
+            && row.ContentFinderCondition.Value.HighEndDuty;
+
+        _cachedHighEndTerritoryId = tid;
+        _cachedHighEndDuty = isHighEnd;
+        return isHighEnd;
     }
 
     public bool IsPvP() =>

@@ -30,11 +30,11 @@ public static class BardBurstWindow
             }
         }
 
-        foreach (var spec in BardActionTable.Actions)
+        foreach (var spec in BardKernelActionTable.Actions)
         {
             if (!BardBurstSwitches.IsSwitch(in spec))
                 continue;
-            if (IsReady(state, BardActionTable.GroupKeyOf(in spec)))
+            if (IsReady(state, BardKernelActionTable.GroupKeyOf(in spec)))
             {
                 anyReady = true;
                 break;
@@ -49,7 +49,7 @@ public static class BardBurstWindow
     public static bool IsSwitchStatus(uint statusId)
     {
         Span<uint> owned = stackalloc uint[4];
-        foreach (var spec in BardActionTable.Actions)
+        foreach (var spec in BardKernelActionTable.Actions)
         {
             if (!BardBurstSwitches.IsSwitch(in spec))
                 continue;

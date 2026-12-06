@@ -43,7 +43,9 @@ public enum PackageResultReason : byte
     /// <summary>宿主正在关闭。</summary>
     Closing,
     /// <summary>作者读设置出错（key 没声明过，或 reader 与控件类型对不上）。</summary>
-    SettingFault
+    SettingFault,
+    /// <summary>包声明的契约 ABI 版本不在宿主支持范围内。</summary>
+    IncompatibleContractVersion
 }
 
 // ACR 加载结果的类别。

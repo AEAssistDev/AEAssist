@@ -554,7 +554,7 @@ public sealed class BardEpisodeRunner
         if (_trace.Count < TraceCapacity)
         {
             _trace.Add(new EpisodeTrace(atMs, actionId, isGcd));
-            _gaugeAtSubmit.Add((atMs, _world.SoulVoice, _world.Repertoire));
+            _gaugeAtSubmit.Add((atMs, _world.ReadSoulVoice(), _world.ReadRepertoire()));
         }
         // 场景对账：mask 漏一个动作、或哪条路径绕过了 policy，都会在这里露出来（两路读的是同一份位图，不再重复判）。
         if (BardActions.TryFindByCanonicalId(actionId, out var used) && _scenario.IsBlocked(used))

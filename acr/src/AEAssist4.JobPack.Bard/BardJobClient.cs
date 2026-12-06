@@ -7,11 +7,11 @@ namespace AEAssist4.JobPack.Bard;
 public sealed class BardJobClient : IJobClient
 {
     // 钳位上界：真机量谱接口偶发读出超过上限的值（观测到过 101 灵魂之声），超限即读数错位，宿主要计数告警。
-    // 字段名必须与 `IJobWorld.TryReadGaugeField` 的口径一致，宿主不自己认识 `Repertoire`/`SoulVoice`。
+    // FieldId 与 `IJobWorld.TryReadGaugeField` 强类型对齐，宿主不自己认识 `Repertoire`/`SoulVoice`。
     private static readonly JobGaugeBound[] Bounds =
     [
-        new("Repertoire", 4),
-        new("SoulVoice", 100),
+        new(SimulatedGaugeFieldId.Repertoire, "Repertoire", 4),
+        new(SimulatedGaugeFieldId.SoulVoice, "SoulVoice", 100),
     ];
 
     // 调试面板的三个键是对外契约（文档与用户的对照表按它们写），不许换名。
@@ -60,7 +60,7 @@ public sealed class BardJobClient : IJobClient
                 value = bard.SoulVoice;
                 return true;
             case "CodaCount":
-                value = FrameQuery.CodaCount(in bard);
+                value = bard.CodaCount();
                 return true;
             default:
                 return false;

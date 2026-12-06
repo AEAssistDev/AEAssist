@@ -5,7 +5,6 @@ using AEAssist4.Config;
 using AEAssist4.JobPack;
 using AEAssist4.JobPack.Warrior;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -930,15 +929,23 @@ public sealed class WarriorCombatRunTests
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(hotkeyInput ?? new HeadlessHotkeyInput());
         });
-        var manager = App.Resolve<RotationManager>();
-        PackageSessionTests.TestPackage.FromWarrior().InstallInto(manager.AcrRootDirectory, "WarriorAI");
-        manager.ReloadAll();
-        Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WarriorAI::ai.war"));
-        App.Resolve<Configuration>().TargetSelector.Enabled = false;
-        var combat = App.Resolve<ICombatRoutineService>();
-        combat.IsEnabled = false;
-        host.MockFramework.TriggerFrame();
-        return run(host, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            PackageSessionTests.TestPackage.FromWarrior().InstallInto(manager.AcrRootDirectory, "WarriorAI");
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WarriorAI::ai.war"));
+            App.Resolve<Configuration>().TargetSelector.Enabled = false;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            return run(host, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
+        }
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+        }
     }
 
     /// <summary>离线环境仅接收测试给出的按键。</summary>

@@ -21,8 +21,8 @@ public interface IJobClient
     IReadOnlyList<JobStatsDebugField> StatsDebugFields { get; }
 }
 
-// 一个量谱字段的钳位上界。
-public sealed record JobGaugeBound(string Field, int Max);
+// 一个量谱字段的钳位上界：FieldId 为强类型字段标识，Field 为诊断日志展示名。
+public sealed record JobGaugeBound(SimulatedGaugeFieldId FieldId, string Field, int Max);
 
 // 调试面板的一行：key 是展示名，Read 从载荷里取值（取不到给 null）。
 public sealed record JobStatsDebugField(string Key, Func<JobGaugePayload, object?> Read);

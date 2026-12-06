@@ -37,21 +37,6 @@ public enum TimelineActionFact : byte
     ResolvedId
 }
 
-/// <summary>诗人量表事实。</summary>
-public enum TimelineBardGaugeFact : byte
-{
-    /// <summary>当前歌。</summary>
-    ActiveSong,
-    /// <summary>歌曲剩余毫秒。</summary>
-    SongRemainingMs,
-    /// <summary>诗心层数。</summary>
-    Repertoire,
-    /// <summary>魂之声。</summary>
-    SoulVoice,
-    /// <summary>尾声计数。</summary>
-    CodaCount
-}
-
 /// <summary>遭遇相关事实。</summary>
 public enum TimelineEncounterFact : byte
 {
@@ -140,15 +125,6 @@ public sealed record TimelineActionCondition(
     ActionCatalogKey ActionKey,
     // 采样的事实。
     TimelineActionFact Fact,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 比较目标值。
-    long Value) : TimelineCondition;
-
-/// <summary>诗人量表事实条件。量谱载荷缺失时整条判断是 Unknown。</summary>
-public sealed record TimelineBardGaugeCondition(
-    // 采样的事实。
-    TimelineBardGaugeFact Fact,
     // 比较运算符。
     TimelineCompareOperator Operator,
     // 比较目标值。

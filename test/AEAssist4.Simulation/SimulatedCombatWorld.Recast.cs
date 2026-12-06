@@ -64,7 +64,14 @@ public sealed partial class SimulatedCombatWorld
             : spec.RecastMs;
         if (scalesWithGcd)
             recast *= ActionSpeedMultiplier;
-        return Math.Max(1, (long)recast);
+        var baseRecastMs = Math.Max(1, (long)recast);
+        if (_simulationHooks is { } hooks
+            && hooks.AdjustRecastMs(spec.ActionId, (int)Math.Min(baseRecastMs, int.MaxValue), HookWorldView) is { } adjusted)
+        {
+            return Math.Max(1, adjusted);
+        }
+
+        return baseRecastMs;
     }
 
     // 动作落在哪个复唱组。没声明组的（oGCD/道具）在 `Declare` 里已经被分配了独占组，所以这一跳
@@ -88,17 +95,20 @@ public sealed partial class SimulatedCombatWorld
             : main;
 
     private RecastState? GroupRecast(ushort group) =>
-        TryGetByKey(_recasts, _recastCount, group, RecastGroupOfState, out var state) ? state : null;
+        TryGetByKey<RecastState, ushort, RecastGroupSelector>(_recasts, _recastCount, group, out var state) ? state : null;
 
     // 找复唱组的条目，没有就按"满条"补一条——从没被碰过的资源条本来就是满的。
     // 这是唯一一处往 `_recasts` 里新增条目的地方：用掉一层与铺中间态都走它，
     // 免得"条目是从哪儿来的"出现第二份实现（两处各写一遍就是两个可能不同的答案）。
     private int EnsureRecastSlot(ushort group, long perChargeMs, byte charges) =>
-        IndexOfKeyOrAppend(_recasts, ref _recastCount, group, RecastGroupOfState,
+        IndexOfKeyOrAppend<RecastState, ushort, RecastGroupSelector>(_recasts, ref _recastCount, group,
             RecastState.Full(group, perChargeMs, charges), "复唱组");
 
-    // 键投影：静态 lambda，JIT 内联，不分配委托也不捕获。
-    private static readonly Func<RecastState, ushort> RecastGroupOfState = static state => state.Group;
+    // 值类型键提取器：供定长表泛型特化内联。
+    private readonly struct RecastGroupSelector : IKeySelector<RecastState, ushort>
+    {
+        public ushort Select(in RecastState item) => item.Group;
+    }
 
     // 用掉一层：把已过去量扣掉单次复唱，不是清零。
     private void UseRecastCharge(in SimulatedActionSpec spec)
@@ -151,7 +161,7 @@ public sealed partial class SimulatedCombatWorld
         if (advanceMs <= 0)
             return;
 
-        var index = IndexOfKey(_recasts, _recastCount, group, RecastGroupOfState);
+        var index = IndexOfKey<RecastState, ushort, RecastGroupSelector>(_recasts, _recastCount, group);
         if (index < 0)
             return;
 

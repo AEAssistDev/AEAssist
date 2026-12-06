@@ -4,7 +4,7 @@ using AEAssist4.JobPack.Bard;
 namespace AEAssist.ACR.BardAI.Bard;
 
 /// <summary>
-/// 诗人机制内核：把 <see cref="BardActionTable"/> 与 <see cref="BardMechanics"/> 组合成 <see cref="IPlanningKernel"/>。
+/// 诗人机制内核：把 <see cref="BardKernelActionTable"/> 与 <see cref="BardMechanics"/> 组合成 <see cref="IPlanningKernel"/>。
 /// </summary>
 /// <para>时间口径：生效时刻 = 提交时刻 + 读条（瞬发不加动画锁）；GCD 从生效时刻起算；连投两发 oGCD 的生效时刻相隔一个动画锁。</para>
 /// <para>机制约束全部判在生效时刻上；<c>pruneCandidateDomain</c> 关掉时只去掉被替换的低级形态，不剪决策形状。</para>
@@ -167,7 +167,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     /// <summary>状态覆盖查询：查动作事实表的 AppliedStatuses，EffectObligation 判定依赖它。</summary>
     public bool AppliesStatus(in PlanAction action, int statusId)
     {
-        if (BardActionTable.Find(action.ActionId) is not { } spec)
+        if (BardKernelActionTable.Find(action.ActionId) is not { } spec)
             return false;
         foreach (var applied in spec.AppliedStatuses)
         {
@@ -179,7 +179,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
     }
 
     private static PlanActionKind? ResolveActionKind(int actionId) =>
-        BardActionTable.Find(actionId) is { } spec ? spec.Kind : null;
+        BardKernelActionTable.Find(actionId) is { } spec ? spec.Kind : null;
 
     /// <summary>给起点状态填一个可攻击的敌人（当前目标与最多两个 focus 由调用方给）。</summary>
     /// <para>Stamp 用 <see cref="PlanFactStamp.Observed"/>：IsActionable 要求可靠戳，用 Estimated 会让这个敌人不可攻击。</para>
@@ -240,10 +240,18 @@ public sealed class BardPlanningKernel : IPlanningKernel
 /// <summary>显式「什么都不知道」的起点：每个字段留未知，一个都不猜。</summary>
 /// <para>与 <see cref="CreateStart"/> 的差别：量谱一个槽都不写（GaugeSlotCount = 0）、复唱层数为 0 且戳未知、
 /// CombatEndMs 为 UnknownMs、Hp/MaxHp/Mp 全为 0。</para>
-    /// <para>不保证产出可用的状态：投影负责把它读得到的字段填进去，读不到的留在这里并记进 ProjectionGaps。</para>
+    /// <summary>不保证产出可用的状态：投影负责把它读得到的字段填进去，读不到的留在这里并记进 ProjectionGaps。</summary>
     public PlannerState EmptyUnknown()
     {
         var state = default(PlannerState);
+        InitEmptyUnknown(ref state);
+        return state;
+    }
+
+    /// <summary>就地把 <paramref name="state"/> 重置为「什么都不知道」的起点，消除按值返回 7 KB 拷贝。</summary>
+    public void InitEmptyUnknown(ref PlannerState state)
+    {
+        state = default;
         state.NowMs = 0;
         state.GcdRemainingMs = 0;
         state.GcdDurationMs = GeneratedFacts.GcdSlotMs;
@@ -251,8 +259,6 @@ public sealed class BardPlanningKernel : IPlanningKernel
         state.Versions = PlanStateVersions.Initial.WithModelHash(BardModelHash.Current);
 
         BuildRecastGroups(ref state, charged: false);
-
-        return state;
     }
 
     /// <summary>按事实表把复唱组建出来。</summary>
@@ -264,9 +270,9 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 容量上限就是 PlanCapacity.RecastGroups，超了本来就要抛。
         Span<int> seen = stackalloc int[PlanCapacity.RecastGroups];
         var seenCount = 0;
-        foreach (var spec in BardActionTable.Actions)
+        foreach (var spec in BardKernelActionTable.Actions)
         {
-            var groupKey = BardActionTable.GroupKeyOf(spec);
+            var groupKey = BardKernelActionTable.GroupKeyOf(spec);
             if (seen[..seenCount].Contains(groupKey))
                 continue;
             if (seenCount == seen.Length)
@@ -366,7 +372,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             return true;
         }
 
-        var spec = BardActionTable.Find(action.ActionId);
+        var spec = BardKernelActionTable.Find(action.ActionId);
         if (spec is null)
         {
             rejection = new(PlanRejectionKind.UnknownAction);
@@ -413,7 +419,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
             var pullAtMs = state.PullAtMs;
             if (PlannerClock.IsKnown(pullAtMs))
             {
-                var hitsTarget = spec.Potency > 0f || BardActionTable.RequiresHostileTarget(spec);
+                var hitsTarget = spec.Potency > 0f || BardKernelActionTable.RequiresHostileTarget(spec);
                 if (hitsTarget)
                 {
                     var landingMs = effectiveMs + PrePullLandingDelayMs;
@@ -434,7 +440,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         }
 
         // 目标形状：声明「挂到目标身上」的动作必须指向一个此刻可行的敌人，其余动作不接受敌对目标。
-        var requiresHostile = BardActionTable.RequiresHostileTarget(spec);
+        var requiresHostile = BardKernelActionTable.RequiresHostileTarget(spec);
         if (requiresHostile != action.Target.IsEnemy)
         {
             rejection = new(requiresHostile ? PlanRejectionKind.NeedsHostileTarget : PlanRejectionKind.HostileTargetNotAccepted);
@@ -481,7 +487,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
             // DoT 要跳得完才铺：寿命未知时放行，低于 MinimumDotTicks 判不合法。
             // 估值按 ExpiresAtMs 算满跳、不知道目标会先走，不拦就会优先挑快死的目标。
-            if (BardActionTable.IsDotAction(spec))
+            if (BardKernelActionTable.IsDotAction(spec))
             {
                 var ticks = state.Enemies[enemyIndex].DotTicksWithin(GeneratedFacts.DotDurationMs, GeneratedFacts.DotTickMs);
                 if (ticks < MinimumDotTicks)
@@ -493,7 +499,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         }
 
         // 复唱组：至少一层可用。
-        var groupKey = BardActionTable.GroupKeyOf(spec);
+        var groupKey = BardKernelActionTable.GroupKeyOf(spec);
         var groupIndex = state.IndexOfRecastGroup(groupKey);
         if (groupIndex >= 0 && state.RecastGroups[groupIndex].Charges == 0)
         {
@@ -548,17 +554,17 @@ public sealed class BardPlanningKernel : IPlanningKernel
                 targets[targetCount++] = state.Enemies[index].Identity;
         }
 
-        foreach (var spec in BardActionTable.Actions)
+        foreach (var spec in BardKernelActionTable.Actions)
         {
             // 被替换掉的低级形态不进候选域：事实表里 97 与 16495 是同一槽位的两种形态，包的动作目录只认后者。
-            if (BardActionTable.IsSuperseded(spec.ActionId))
+            if (BardKernelActionTable.IsSuperseded(spec.ActionId))
                 continue;
 
             // oGCD 不因「GCD 已就绪」被排除：这判的不是能不能打，而是这一格接不接得住。
             // 放进 IsLegal 会让内核与世界分叉；放进候选域会让 CandidateDomainCoversEveryActionKind 看不到 Ogcd。
 
             // 候选域只过三种判据：被替换的低级形态、IsLegal、归属门；决策形状的剪枝由时间轴与约束集表达。
-            if (BardActionTable.RequiresHostileTarget(spec))
+            if (BardKernelActionTable.RequiresHostileTarget(spec))
             {
                 for (var index = 0; index < targetCount; index++)
                 {
@@ -635,19 +641,18 @@ public sealed class BardPlanningKernel : IPlanningKernel
         out PlannerState nextState,
         out long effectiveAtMs)
     {
+        // 热路径只拷贝一次 7 KB：之后全部在 nextState 上原址修改，消除 Clone / conditionState / 出口回写 3 次整结构拷贝。
         nextState = state;
         effectiveAtMs = state.NowMs;
 
         if (action.IsWait)
         {
-            var waited = state.Clone();
-            BardMechanics.AdvanceTo(ref waited, action.WaitUntilMs, ref emitter);
-            nextState = waited;
+            BardMechanics.AdvanceTo(ref nextState, action.WaitUntilMs, ref emitter);
             effectiveAtMs = action.WaitUntilMs;
             return !emitter.Stopped;
         }
 
-        var spec = BardActionTable.Find(action.ActionId);
+        var spec = BardKernelActionTable.Find(action.ActionId);
         if (spec is null)
             return false;
 
@@ -655,16 +660,17 @@ public sealed class BardPlanningKernel : IPlanningKernel
         var effective = EffectiveInstantOf(state.NowMs, spec);
         effectiveAtMs = effective;
 
-        var next = state.Clone();
-
         // 先把时间推进到生效时刻：到期、恢复、跳伤都在这一段里结算，且可能跨过诗心边界。
-        BardMechanics.AdvanceTo(ref next, effective, ref emitter);
+        BardMechanics.AdvanceTo(ref nextState, effective, ref emitter);
         if (emitter.Stopped)
+        {
+            nextState = state;
             return false;
+        }
 
         // 复唱组：用掉一层，并让这一发的单次复唱跟着此刻的动作速度走（动作速度唯一的落点）。
-        var groupKey = BardActionTable.GroupKeyOf(spec);
-        var groupIndex = next.IndexOfRecastGroup(groupKey);
+        var groupKey = BardKernelActionTable.GroupKeyOf(spec);
+        var groupIndex = nextState.IndexOfRecastGroup(groupKey);
         if (groupIndex >= 0)
         {
             var perCharge = spec.RecastMs;
@@ -673,39 +679,39 @@ public sealed class BardPlanningKernel : IPlanningKernel
                 // 基准档读 GeneratedFacts.GcdSlotMs，不是 state.GcdDurationMs：后者是上一发算出来的结果，
                 // 拿它再乘一次速度就是二次缩放。
                 var baseline = GeneratedFacts.GcdSlotMs;
-                perCharge = (long)Math.Round(baseline * BardMechanics.ActionSpeedMultiplier(next));
+                perCharge = (long)Math.Round(baseline * BardMechanics.ActionSpeedMultiplier(in nextState));
             }
 
-            next.RecastGroups[groupIndex].ConsumeCharge(effective, perCharge);
+            nextState.RecastGroups[groupIndex].ConsumeCharge(effective, perCharge);
         }
 
         // GCD 的剩余量从复唱槽派生，不另存一份算术。
         if (spec.IsGcd && groupIndex >= 0)
         {
-            var group = next.RecastGroups[groupIndex];
-            next.GcdDurationMs = group.PerChargeMs;
-            next.GcdRemainingMs = group.RemainingToNextChargeMs(effective);
+            var group = nextState.RecastGroups[groupIndex];
+            nextState.GcdDurationMs = group.PerChargeMs;
+            nextState.GcdRemainingMs = group.RemainingToNextChargeMs(effective);
         }
         else if (spec.IsGcd)
         {
             // 没有 GCD 复唱组（事实表没给 GCD 分组时）：退回基准档乘速度。
-            var gcd = (long)Math.Round(GeneratedFacts.GcdSlotMs * BardMechanics.ActionSpeedMultiplier(next));
-            next.GcdDurationMs = gcd;
-            next.GcdRemainingMs = gcd;
+            var gcd = (long)Math.Round(GeneratedFacts.GcdSlotMs * BardMechanics.ActionSpeedMultiplier(in nextState));
+            nextState.GcdDurationMs = gcd;
+            nextState.GcdRemainingMs = gcd;
         }
 
         // 动画锁每一发都要设，GCD 也一样：它挡的是「这一发之后还能不能马上再按」。
-        next.AnimationLockRemainingMs = Math.Max(next.AnimationLockRemainingMs, spec.AnimationLockMs);
+        nextState.AnimationLockRemainingMs = Math.Max(nextState.AnimationLockRemainingMs, spec.AnimationLockMs);
 
-        // 条件快照：世界侧在改量谱之前拍下 castGauge，这里必须拍同一份。
-        // 唯一消费者是 apex-arrow 的「灵魂之声 ≥ 80 才授予爆破箭预备」：先改量谱再判条件会让它恒假。
-        var conditionState = next;
+        // 条件快照：世界侧在改量谱之前拍下 castGauge，这里仅拍 20 B 标量快照（而非 7 KB 整状态拷贝）。
+        // 唯一消费者是 empyreal-arrow 的 active-song != 0 与 apex-arrow 的「灵魂之声 ≥ 80 才授予爆破箭预备」。
+        var conditionSnapshot = BardMechanics.CastConditionSnapshot.Capture(in nextState);
 
         // 量谱效果：换歌、加减诗心/灵魂之声、清尾声。
-        ApplyGaugeEffects(ref next, spec, effective, in conditionState);
+        ApplyGaugeEffects(ref nextState, spec, effective, in conditionSnapshot);
 
-        // 状态施加：按世界的三段顺序——量谱效果 → 状态；条件读的是上面的前置快照。
-        if (!ApplyStatuses(ref next, spec, action, effective, in conditionState, ref emitter, PartyProfile, PotionActive))
+        // 状态施加：按世界的三段顺序——量谱效果 → 状态；量谱条件读的是上面的前置快照。
+        if (!ApplyStatuses(ref nextState, spec, action, effective, in conditionSnapshot, ref emitter, PartyProfile, PotionActive))
         {
             nextState = state;
             return false;
@@ -714,18 +720,17 @@ public sealed class BardPlanningKernel : IPlanningKernel
         // 与世界相同：二选一资源按声明顺序消耗首个存在项，不双吃。
         foreach (var consumed in spec.ConsumedStatuses)
         {
-            if (BardMechanics.IndexOfSelfStatus(next, consumed) < 0)
+            if (BardMechanics.IndexOfSelfStatus(in nextState, consumed) < 0)
                 continue;
-            BardMechanics.ConsumeSelfStatus(ref next, consumed);
+            BardMechanics.ConsumeSelfStatus(ref nextState, consumed);
             if (spec.ConsumeOnlyFirstAvailableStatus)
                 break;
         }
 
         // 义务推进：这一发的生效效果可能完成一条动作义务 / 效果义务 / 触发要求。
         // 放在状态定稿之前（义务进度是状态的一部分），判的是生效时刻。
-        BardMechanics.AdvanceObligations(ref next, spec.ActionId, effective, effective, action.Target.Enemy);
+        BardMechanics.AdvanceObligations(ref nextState, spec.ActionId, effective, effective, action.Target.Enemy);
 
-        nextState = next;
         return true;
     }
 
@@ -737,7 +742,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         in BardActionSpec spec,
         in PlanAction action,
         long effectiveAtMs,
-        in PlannerState conditionState,
+        in BardMechanics.CastConditionSnapshot conditionSnapshot,
         ref PlanEventEmitter emitter,
         PlanPartyProfile partyProfile,
         bool potionActive)
@@ -760,7 +765,7 @@ public sealed class BardPlanningKernel : IPlanningKernel
         {
             var status = spec.AppliedStatuses[index];
             var procAllowed = BardMechanics.JudgeProcForStatus(status, effectiveAtMs, useOrdinal, ref emitter);
-            if (!BardMechanics.ShouldApplyStatus(conditionState, status, procAllowed, target))
+            if (!BardMechanics.ShouldApplyStatus(in state, in conditionSnapshot, status, procAllowed, target))
                 continue;
             applied[appliedCount++] = index;
         }
@@ -824,12 +829,12 @@ public sealed class BardPlanningKernel : IPlanningKernel
         ref PlannerState state,
         in BardActionSpec spec,
         long effectiveAtMs,
-        in PlannerState conditionState)
+        in BardMechanics.CastConditionSnapshot conditionSnapshot)
     {
         foreach (var effect in spec.GaugeEffects)
         {
             // 条件读改量谱之前的快照（世界侧同一个 castGauge）：empyreal-arrow 的「诗心 +1」条件是 active-song != 0。
-            if (effect.Condition is { } condition && !BardMechanics.Satisfies(conditionState, condition))
+            if (effect.Condition is { } condition && !BardMechanics.Satisfies(in state, in conditionSnapshot, in condition))
                 continue;
 
             switch (effect.Kind)
@@ -893,9 +898,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
 
         // GCD 已经是好的时候这里不挡：那道门属于搜索层（PlanDeadlineSearch 的推进边），不属于机制原语。
         // AdvanceToNextEvent 要负责复唱恢复、义务截止、读条与动画锁结束，这些推进与「这段时间里能不能出 GCD」无关。
-        var advanced = state.Clone();
-        BardMechanics.AdvanceTo(ref advanced, atMs.DueAtMs);
-        nextState = advanced;
+        nextState = state;
+        BardMechanics.AdvanceTo(ref nextState, atMs.DueAtMs);
         return nextState.NowMs > state.NowMs;
     }
 
@@ -925,8 +929,8 @@ public sealed class BardPlanningKernel : IPlanningKernel
         }
 
         var emitter = new PlanEventEmitter(sink: null, epoch: 0, source);
-        var advanced = state.Clone();
-        BardMechanics.AdvanceTo(ref advanced, atMs.DueAtMs, ref emitter);
+        nextState = state;
+        BardMechanics.AdvanceTo(ref nextState, atMs.DueAtMs, ref emitter);
 
         // 来源答不了这一段的裁决时停下并报告没有推进，不拿混合口径的状态继续算。
         if (emitter.Stopped)
@@ -936,7 +940,6 @@ public sealed class BardPlanningKernel : IPlanningKernel
             return false;
         }
 
-        nextState = advanced;
         return nextState.NowMs > state.NowMs;
     }
 

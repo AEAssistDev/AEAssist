@@ -1,7 +1,4 @@
 using AEAssist4.CombatRoutine.Training;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Warrior;
-using AEAssist4.JobPack.WhiteMage;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -9,10 +6,5 @@ namespace AEAssist4.CombatRoutine.Tests;
 internal static class JobPackRegistration
 {
     [System.Runtime.CompilerServices.ModuleInitializer]
-    internal static void Register()
-    {
-        JobPacks.RegisterAll();
-        JobPackRegistry.Register(new WhiteMageJobPack());
-        JobPackRegistry.Register(new WarriorJobPack());
-    }
+    internal static void Register() => JobPacks.RegisterAll();
 }

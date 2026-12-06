@@ -1,21 +1,17 @@
 namespace AEAssist4.Simulator;
 
 /// <summary>
-/// 模拟器的四种无人值守模式的开关值。它们互斥（见 `Program.ParseMode`）：
-/// 三者驱动的是同一个 rotation，同帧交错会互相改状态，跑出一条看着像产品 bug 的红。
-///
-/// <see cref="None"/> = 交互模式（`--smoke` 与 `--level=N` 都不是"模式"，它们与任何一个模式都能并存）。
+/// 模拟器的职业无关无人值守模式。互斥约束由 <c>Program.ParseMode</c> 保证；
+/// <see cref="None"/> 表示交互窗口模式。
 /// </summary>
 public enum SimulatorMode : byte
 {
-    /// <summary>交互模式：开窗口、等人操作。</summary>
+    /// <summary>交互模式：打开模拟器窗口，等待人工操作。</summary>
     None,
-    /// <summary>`--bard-smoke`：依次跑完全部 Bard 场景，每个推一格。</summary>
-    BardSmoke,
-    /// <summary>`--combat-smoke`：画出战斗模块的 ACR 面板并换一次 rotation。</summary>
+
+    /// <summary><c>--combat-smoke</c>：切到战斗模块并校验 ACR 面板与切换链。</summary>
     CombatSmoke,
-    /// <summary>`--combat-run`：跑满 120 秒模拟时间，断一组不变量。</summary>
-    CombatRun,
-    /// <summary>`--ai-run`：把 AI 诗人包装进生产装配跑满 120 秒，断当前 AI 的基线；不开窗口。</summary>
-    AiRun
+
+    /// <summary><c>--headless-smoke</c>：不开窗口、不碰 OpenGL，仅验证宿主装配与虚拟帧管线健康。</summary>
+    HeadlessSmoke
 }

@@ -37,9 +37,13 @@ public sealed partial class SimulatedCombatWorld
     // 没有模型管得着时原样保存的载荷（未注册职业的量谱：世界不解释它，只负责搬运）。
     private JobGaugePayload _unmanagedGauge;
 
-    // 字段初始化器读不到 `_player`（它也是字段初始化器），所以默认量谱放在构造器里：
+    // 字段初始化器读不到 `_player`（它也是字段初始化器），所以默认量谱与职业包钩子放在构造器里：
     // 到那时所有字段初始化器都已跑完，`_player` 一定是默认玩家。
-    public SimulatedCombatWorld() => ResetGaugeModel(CreateDefaultGaugeModel());
+    public SimulatedCombatWorld()
+    {
+        ResolveJobTiming();
+        ResetGaugeModel(CreateDefaultGaugeModel());
+    }
 
     // `Reset` 与构造器用同一个默认：按当前玩家职业查注册表，没包就是空量谱。
     private JobGaugeModel? CreateDefaultGaugeModel() =>
@@ -140,52 +144,4 @@ public sealed partial class SimulatedCombatWorld
 
     private bool CanAdvanceGauge(JobGaugeModel model) =>
         EffectivePlayerLevel >= model.MinimumTimerLevel && (!model.TimersRequireCombat || (IsInCombat && !IsPlayerDead));
-
-    // ── 量谱的标量读数（驱动器与面板用）────────────────────────────
-    //
-    // 它们是模型的转发，不是世界自己读槽位：世界不知道"SoulVoice"是哪个字段，也不该知道。
-    // 名字保留成既有那两个，是因为驱动（`CombatRunCheck`）与测试用的是这两个词；
-    // 换个职业跑时，驱动那一侧要跟着换读数，而世界这一侧只是把同一个问题的答案转出去。
-    // 活动歌没有专属属性：读它走中立的 `TryReadGaugeField(SimulatedGaugeFieldId.ActiveSong, …)`，
-    // 枚举解释留在调用侧（ACR 侧 helper 仍叫 `ReadActiveSong`）。
-
-    /// <summary>当前灵魂之声；读不到时报 0。</summary>
-    public byte SoulVoice =>
-        TryReadGaugeField(SimulatedGaugeFieldId.SoulVoice, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
-
-    /// <summary>当前诗心层数；读不到时报 0。</summary>
-    public byte Repertoire =>
-        TryReadGaugeField(SimulatedGaugeFieldId.Repertoire, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
-
-    /// <summary>
-    /// 歌生效以来「每 3 秒一次」的资源判定了几次；换歌/死亡归零。对应真机探针的 `WORLD songProc.checkIndex`，
-    /// 证据等级待探针。
-    /// 这是模拟侧探针量，不是宿主契约；不进 `CombatFrame`。
-    /// </summary>
-    public int SongProcCount => _gaugeModel?.SongProcCount ?? 0;
-
-    // ── Army's Muse / Army's Ethos 的四个只读读数 ─────────────────────────────
-    //
-    // 形状与上面那四个完全一样：世界不认识"军神的加护"，只把同一个问题的答案从模型转出去。
-    // 这四个量从前没有任何读取口，于是推演侧算出来的 Muse/Ethos 无法与世界对账，
-    // 两边"看起来一致"只是因为没人比。
-    //
-    // 只读：没有对应的方法能改它们。改它们的唯一路径仍是 `Advance`/`Apply` → 职业包量谱模型
-    // 的私有写入点（换歌那一刻、军神自然到期那一刻、计时递减），也就是说这四条路读不到也写不进。
-
-    /// <summary>Army's Muse 的层数（0..4）；读不到时报 0。</summary>
-    public byte MuseStacks =>
-        TryReadGaugeField(SimulatedGaugeFieldId.MuseStacks, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
-
-    /// <summary>Army's Muse 的剩余毫秒（0 = 没有）；读不到时报 0。</summary>
-    public long MuseRemainingMs =>
-        TryReadGaugeField(SimulatedGaugeFieldId.MuseRemainingMs, out var value) ? Math.Max(0, value) : 0L;
-
-    /// <summary>Army's Ethos 存下来的层数（0..4）；读不到时报 0。</summary>
-    public byte EthosStacks =>
-        TryReadGaugeField(SimulatedGaugeFieldId.EthosStacks, out var value) ? (byte)Math.Clamp(value, 0, 255) : (byte)0;
-
-    /// <summary>Army's Ethos 的剩余毫秒（0 = 没有）；读不到时报 0。</summary>
-    public long EthosRemainingMs =>
-        TryReadGaugeField(SimulatedGaugeFieldId.EthosRemainingMs, out var value) ? Math.Max(0, value) : 0L;
 }

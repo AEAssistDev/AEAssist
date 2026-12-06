@@ -51,6 +51,12 @@ public sealed class GenomeSearchTests
         Assert.Equal(first.Evaluations, second.Evaluations);
         Assert.Equal(first.BestPoint, second.BestPoint);
 
+        // 候选级并行必须与单线程逐位等价（按索引回写 scores[i] 后主线程排序更新）。
+        var parallel = new CmaEsOptimizer(3, [0.5, 0.5, 0.5], seed: 12345, lambda: 20).Run(5, Bowl, threads: 4);
+        Assert.Equal(first.Best, parallel.Best);
+        Assert.Equal(first.Evaluations, parallel.Evaluations);
+        Assert.Equal(first.BestPoint, parallel.BestPoint);
+
         // 换种子必须换轨迹，否则确定性其实是常数。
         var other = new CmaEsOptimizer(3, [0.5, 0.5, 0.5], seed: 54321, lambda: 20).Run(5, Bowl);
         Assert.NotEqual(first.Best, other.Best);

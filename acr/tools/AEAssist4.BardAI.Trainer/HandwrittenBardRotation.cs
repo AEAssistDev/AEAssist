@@ -2,6 +2,7 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.BardAI.Trainer;
 
@@ -367,7 +368,7 @@ public sealed class HandwrittenBardRotation : IRotationCallbackHost
             gauge.SongRemainingMs,
             gauge.Repertoire,
             gauge.SoulVoice,
-            FrameQuery.CodaCount(gauge),
+            gauge.CodaCount(),
             targetId == 0 ? 0 : FrameQuery.OwnedStatusRemaining(frame, targetId, BardStatusIds.CausticBite) ?? 0,
             targetId == 0 ? 0 : FrameQuery.OwnedStatusRemaining(frame, targetId, BardStatusIds.Stormbite) ?? 0,
             FrameQuery.OwnedStatusRemaining(frame, playerId, BardStatusIds.HawksEye) is not null,

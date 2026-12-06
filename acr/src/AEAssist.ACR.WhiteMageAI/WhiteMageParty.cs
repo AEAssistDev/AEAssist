@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.JobPack.WhiteMage.WhiteMageJobFacts;
 
@@ -74,16 +75,8 @@ internal readonly ref struct WhiteMageParty
         return true;
     }
 
-    public static bool InReach(ICombatFrame frame, in PartyMemberSnapshot member)
-    {
-        if (member.ObjectId == 0 || member.ObjectId == frame.Player.ObjectId || member.IsDead != false
-            || member.IsTargetable != true || FrameQuery.HitboxDistanceYalms(frame.Player, member) is not <= HealRange)
-            return false;
-        foreach (var blocked in frame.BlockedTargets.Span)
-            if (blocked.ObjectId == member.ObjectId)
-                return false;
-        return true;
-    }
+    public static bool InReach(ICombatFrame frame, in PartyMemberSnapshot member) =>
+        PartyQuery.IsAllyReachable(frame, member, HealRange);
 
     private static bool Covered(in Ally ally, Vector3? center, ulong centerObjectId, float radius, int hp) =>
         ally.Hp <= hp && (ally.Id == centerObjectId || (center is { } origin && ally.Position is { } position

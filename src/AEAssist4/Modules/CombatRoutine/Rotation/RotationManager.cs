@@ -75,7 +75,14 @@ public sealed class RotationManager : IDisposable
         AcrRootDirectory = ResolveAcrRootDirectory(pluginInterface);
     }
 
-    public string AcrRootDirectory { get; }
+    public string AcrRootDirectory { get; private set; }
+
+    /// <summary>覆写 ACR 根目录（供无头验收工具与模拟器 <c>--acr=&lt;dir&gt;</c> 指定包目录，保证首帧自动重载扫同一目录）。</summary>
+    public void SetAcrRootDirectory(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        AcrRootDirectory = Path.GetFullPath(directory);
+    }
     public WeakReference? LastFailedCandidateContext { get; private set; }
     public RotationManagerSnapshot Snapshot
     {
@@ -135,17 +142,10 @@ public sealed class RotationManager : IDisposable
     public void ReloadAll()
     {
         Directory.CreateDirectory(AcrRootDirectory);
-        // 入口 dll 与包 dll 是两条装载链，且**包必须先就位**：入口 ALC 的 `Load` 靠
-        // `PackageAssemblyLoadContext` 的共享表复用宿主装的那一份包程序集（见
-        // `JobPackCatalog.RegisterFromDirectory`）。顺序反了，入口会在包目录里按路径再装一份、
-        // 锁住 dll，同进程出现两份事实表/量谱模型静态，本次热重载也拿不到新包字节。
-        // 包扫描失败只告警，不改变这一次重载的结果——`ReloadAll` 的语义是"入口全都换新"，
-        // 包缺席由帧侧降级承担。
-        AEAssist4.Framework.JobPackCatalog.Refresh(AcrRootDirectory, message => CoreLogger.Warning(message));
         ReloadAll(Directory.EnumerateDirectories(AcrRootDirectory));
     }
 
-    // 全量重载：全局先断后建。
+    // 全量重载：全局先断后建（入口包与职业包成对原子卸载与重载）。
     //
     // 快照语义是三种：完整旧 / 空 / 完整新。中间那个空窗口是严格 break-before-make 的必然代价
     // （旧的全关掉、新的还没建起来），也就是"这期间没有 ACR"。这是预期行为，不是缺陷。
@@ -158,13 +158,34 @@ public sealed class RotationManager : IDisposable
         var previous = Interlocked.Exchange(ref _sessions, EmptySessions);
         Volatile.Write(ref _rotations, []);
         foreach (var session in previous.Values)
+        {
             CloseSession(session);
+            if (!_registry.HasActiveSessionForFolder(session.SessionKey.FolderName)
+                && Path.GetDirectoryName(session.AssemblyPath) is { } previousFolder)
+            {
+                AEAssist4.Framework.JobPackCatalog.UnloadFolder(previousFolder);
+            }
+        }
 
-        // 第二段：后建。加载失败的目录这轮就是缺席，不再保留它的旧加载。
+        // 同步卸载本 ACR 根目录下其余已关闭/无入口的旧职业包可回收 ALC，确保热重载无旧代次残留。
+        AEAssist4.Framework.JobPackCatalog.UnloadDirectory(AcrRootDirectory, _registry.HasActiveSessionForFolder);
+
+        // 第二段：后建。每个目录先用新代次可回收 ALC 加载职业包，再加载入口包（入口 ALC 按目录复用新版职业包）。
+        // 加载失败的目录这轮就是缺席，不再保留它的旧加载。
         var next = new Dictionary<string, PackageSession>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in scannedFolders.OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
         {
             var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+            if (_registry.HasActiveSessionForFolder(folderName))
+            {
+                CoreLogger.Warning($"RotationManager skipped reloading {folderName}: previous session is still closing.");
+                AddRecord(folderName, folder, null, RotationLoadState.Failed, "previous session is still closing", default, PackageResultReason.Closing);
+                continue;
+            }
+
+            if (Directory.Exists(folder))
+                AEAssist4.Framework.JobPackCatalog.RegisterFolder(folder, message => CoreLogger.Warning(message));
+
             if (TryCreateCandidate(folderName, folder) is { } candidate)
                 next.Add(folderName, candidate);
         }
@@ -176,11 +197,6 @@ public sealed class RotationManager : IDisposable
     public void Reload(string folderName)
     {
         if (string.IsNullOrWhiteSpace(folderName)) return;
-        // 单目录重载同样走"入口 + 包"两条链：只换入口、不重扫包会留下"新入口 + 旧包"的错配；
-        // 而且入口 ALC 拿不到共享表里的那一份，就会在包目录里按路径再装一份并锁住 dll。
-        // 全根重扫（而不是只扫这个目录）是 `JobPackCatalog` 的既有语义：包按 `JobId` last-wins，
-        // 重扫其余目录只是重复登记同一份字节，不会丢包。
-        AEAssist4.Framework.JobPackCatalog.Refresh(AcrRootDirectory, message => CoreLogger.Warning(message));
         // 关旧之前先把身份记下来：ReloadFolder 第一段就会把 _currentRotation 清空。
         var preferred = _currentRotation?.Identity;
         var loaded = ReloadFolder(Path.Combine(AcrRootDirectory, folderName));
@@ -189,7 +205,8 @@ public sealed class RotationManager : IDisposable
     }
 
     // 单个目录的严格 break-before-make：先把旧会话彻底关掉（拒新回调 → drain → Exit →
-    // 注销翻译表和聊天指令 → 释放 package root → Unload），再从磁盘读新 DLL。
+    // 注销翻译表和聊天指令 → 释放 package root → 入口 ALC Unload → 职业包注销与 ALC Unload），
+    // 再从磁盘流式读新版职业包与新版入口 DLL。
     //
     // 两段的顺序不能反：旧会话是按**名字**反注册翻译 overlay 和聊天指令的，一旦它晚于新会话
     // 注册才关，就会把新会话刚装上的同名资源一起抹掉——make-before-break 正是这样把新包
@@ -200,26 +217,43 @@ public sealed class RotationManager : IDisposable
     {
         var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folderPath));
 
-        // break-before-make 成立的前提是"关旧能同步跑完"（"先完整卸掉旧的、再开始建新的"）。
-        // reload 只由 ImGui 按钮驱动，而 Dalamud 里绘制和 framework update 是同一个线程、
-        // 回调不会插进来，所以 Active 必然是 0。这里只是把这个前提钉在日志里，不改行为。
-        var leases = _registry.RootCount.ActiveLeases;
-        if (leases > 0)
-            CoreLogger.Warning($"RotationManager reloading {folderName} while {leases} callback lease(s) are still active; the old session may close late.");
+        // 严格 break-before-make：若该目录旧会话仍有在途回调租约（Active > 0），
+        // 关闭会被延后到外层回调返回后才跑 CompleteClose；如果现在就建新会话，
+        // 旧会话延迟清理时会按目录名误注销新会话的翻译表与聊天指令。
+        // 生产侧单线程下同栈等待会死锁，因此拒绝本次竞态覆盖并记诊断。
+        var folderLeases = _registry.GetActiveLeasesForFolder(folderName);
+        if (folderLeases > 0)
+        {
+            CoreLogger.Warning($"RotationManager rejected reload of {folderName}: {folderLeases} callback lease(s) are still active on the previous session.");
+            AddRecord(folderName, folderPath, null, RotationLoadState.Failed, "previous session still has active callback leases", default, PackageResultReason.Closing);
+            return false;
+        }
 
-        // 第一段：关旧。
+        // 第一段：关旧。先卸载旧入口会话，再卸载同目录旧职业包可回收 ALC。
         var previousSnapshot = Volatile.Read(ref _sessions);
         if (previousSnapshot.TryGetValue(folderName, out var previous))
         {
             var withoutPrevious = new Dictionary<string, PackageSession>(previousSnapshot, StringComparer.OrdinalIgnoreCase);
             withoutPrevious.Remove(folderName);
             PublishSessions(withoutPrevious);
-            // Active == 0 时同步跑完 CompleteClose。reload 只由用户点按钮驱动（不发生在回调里），
-            // 所以这里不会延后 drain。
+            // Active == 0 时同步跑完 CompleteClose。
             CloseSession(previous);
         }
 
-        // 第二段：建新。失败就到此为止——这个目录这轮没有 ACR，作者修好再点一次。
+        // 双重保险：确认旧会话已同步完成 CompleteClose 并从注册表移除，再卸载职业包并建新候选。
+        if (_registry.HasActiveSessionForFolder(folderName))
+        {
+            CoreLogger.Warning($"RotationManager deferred reload of {folderName}: previous session has not finished closing.");
+            AddRecord(folderName, folderPath, null, RotationLoadState.Failed, "previous session is still closing", default, PackageResultReason.Closing);
+            return false;
+        }
+
+        AEAssist4.Framework.JobPackCatalog.UnloadFolder(folderPath);
+
+        // 第二段：建新。先以新代次可回收 ALC 加载同目录职业包，再加载入口包；入口失败就到此为止。
+        if (Directory.Exists(folderPath))
+            AEAssist4.Framework.JobPackCatalog.RegisterFolder(folderPath, message => CoreLogger.Warning(message));
+
         var candidate = TryCreateCandidate(folderName, folderPath);
         if (candidate == null)
             return false;
@@ -304,11 +338,35 @@ public sealed class RotationManager : IDisposable
             _localization.RegisterTranslations(folderName, assembly);
             var packageAttribute = assembly.GetCustomAttributesData().SingleOrDefault(attribute => attribute.AttributeType == typeof(CombatRoutinePackageAttribute));
             string? declaredPackageId = null;
-            if (packageAttribute is not null
-                && packageAttribute.ConstructorArguments.Count >= 1
-                && packageAttribute.ConstructorArguments[0].Value is string packageIdValue
-                && !string.IsNullOrWhiteSpace(packageIdValue))
-                declaredPackageId = packageIdValue;
+            if (packageAttribute is not null)
+            {
+                if (packageAttribute.ConstructorArguments.Count >= 1
+                    && packageAttribute.ConstructorArguments[0].Value is string packageIdValue
+                    && !string.IsNullOrWhiteSpace(packageIdValue))
+                {
+                    declaredPackageId = packageIdValue;
+                }
+
+                // 显式 ABI 版本握手：在构造任何包入口类型前校验契约版本，不兼容立即拒绝并释放 ALC。
+                var contractVersion = CombatRoutineContractVersion.Current;
+                foreach (var named in packageAttribute.NamedArguments)
+                {
+                    if (string.Equals(named.MemberName, nameof(CombatRoutinePackageAttribute.ContractVersion), StringComparison.Ordinal)
+                        && named.TypedValue.Value is int declaredVersion)
+                    {
+                        contractVersion = declaredVersion;
+                        break;
+                    }
+                }
+
+                if (contractVersion < CombatRoutineContractVersion.MinSupported
+                    || contractVersion > CombatRoutineContractVersion.Current)
+                {
+                    throw new CandidateException(
+                        PackageResultReason.IncompatibleContractVersion,
+                        $"Incompatible ContractVersion {contractVersion}: supported range is [{CombatRoutineContractVersion.MinSupported}, {CombatRoutineContractVersion.Current}]");
+                }
+            }
             var entryTypes = assembly.GetTypes().Where(type => !type.IsAbstract && !type.IsInterface && typeof(IRoutinePackage).IsAssignableFrom(type)).ToArray();
             entry = entryTypes.Length == 1 ? Activator.CreateInstance(entryTypes[0]) as IRoutinePackage : null;
             if (entry is null)
@@ -348,7 +406,9 @@ public sealed class RotationManager : IDisposable
                 ValidateFacts(frozen.Facts);
                 var callbacks = RegisterCallbacks(sessionKey, frozen);
                 var factStore = new RotationFactStore(frozen.Facts, _timeline);
-                var metadata = new RotationMetadata(identity, definition.Name, definition.Author, definition.SupportedJobs.ToArray(), definition.MinLevel, definition.MaxLevel, definition.Kind, resolverRegistrations, plans, namedCommands, frozen.ActionCatalog, frozen.CustomUiTabs);
+                // 不把 frozen.CustomUiTabs 实例传进 RotationMetadata：自定义页签通过 registry 租约回调派发，
+                // 避免元数据长期持有旧包 ALC 中的 ICustomUiTab 实例引用阻塞卸载。
+                var metadata = new RotationMetadata(identity, definition.Name, definition.Author, definition.SupportedJobs.ToArray(), definition.MinLevel, definition.MaxLevel, definition.Kind, resolverRegistrations, plans, namedCommands, frozen.ActionCatalog);
                 // 构造时就把设置值塞进去：OnEnter 可能早于第一帧 RunFrame，那时候读设置不能是空的。
                 var proxy = new PackageRotationProxy(_registry, sessionKey, metadata, callbacks, factStore) { SettingsValues = uiSession.ContractSettings };
                 loaded.Add(new LoadedRotation(folderName, assemblyPath, proxy, uiSession, identity, sessionKey));
@@ -364,14 +424,15 @@ public sealed class RotationManager : IDisposable
         catch (Exception ex)
         {
             var reason = ex is CandidateException candidate ? candidate.Reason : PackageResultReason.PrepareFailed;
+            var detail = ex is CandidateException detailed ? detailed.Detail : reason.ToString();
             if (context != null)
                 LastFailedCandidateContext = new WeakReference(context);
             // 统一清理：session 已注册就走完整的 Close 协议。afterDrain 传 null——失败候选从没进过
             // Enter，不该投 Exit——但 release 闭包里的 Stop / Dispose / UnregisterTranslations /
             // UI 释放 / ALC.Unload 一个都不会漏。
             if (sessionRegistered) _registry.Close(sessionKey); else context?.Unload();
-            AddRecord(folderName, folderPath, assemblyPath, RotationLoadState.Failed, reason.ToString(), sessionKey, reason);
-            CoreLogger.Error($"RotationManager candidate failed {folderName}: {reason}. {ex}");
+            AddRecord(folderName, folderPath, assemblyPath, RotationLoadState.Failed, detail, sessionKey, reason);
+            CoreLogger.Error($"RotationManager candidate failed {folderName}: {reason} ({detail}). {ex}");
             return null;
         }
     }
@@ -417,9 +478,21 @@ public sealed class RotationManager : IDisposable
         CallbackId? mitigation = rotation.Mitigation is null ? null : _registry.Register(sessionKey, PackageCallbackKind.Mitigation, rotation.Mitigation);
         CallbackId? tankBusterMitigation = rotation.TankBusterMitigation is null ? null
             : _registry.Register(sessionKey, PackageCallbackKind.Mitigation, rotation.TankBusterMitigation);
+        var customUiTabKeys = new string[rotation.CustomUiTabs.Count];
+        Dictionary<string, CallbackId>? customUiTabs = rotation.CustomUiTabs.Count > 0
+            ? new Dictionary<string, CallbackId>(rotation.CustomUiTabs.Count, StringComparer.Ordinal)
+            : null;
+        for (var index = 0; index < rotation.CustomUiTabs.Count; index++)
+        {
+            var tab = rotation.CustomUiTabs[index];
+            customUiTabKeys[index] = tab.TabNameKey;
+            Action<ICustomUiTabContext> draw = tab.Draw;
+            customUiTabs![tab.TabNameKey] = _registry.Register(sessionKey, PackageCallbackKind.CustomUiTab, draw);
+        }
         return new PackageCallbackMap { Resolvers = resolvers, Commands = commands, Plans = plans, Enter = enter, Exit = exit, Update = update,
             ExecutionEvent = executionEvent, AoeTargeting = targeting, Mitigation = mitigation, TankBusterMitigation = tankBusterMitigation,
-            IncludePartyTankBusterTargets = rotation.IncludePartyTankBusterTargets };
+            IncludePartyTankBusterTargets = rotation.IncludePartyTankBusterTargets,
+            CustomUiTabKeys = customUiTabKeys, CustomUiTabs = customUiTabs };
     }
 
     private static void ValidateDefinitions(IReadOnlyList<RotationInfo> definitions)
@@ -589,8 +662,15 @@ public sealed class RotationManager : IDisposable
             InvokeLifecycle(current, PackageCallbackKind.Exit, current.Rotation.OnExit);
         SetCurrentRotation(null);
         var sessions = Interlocked.Exchange(ref _sessions, EmptySessions);
+        Volatile.Write(ref _rotations, []);
         foreach (var session in sessions.Values)
+        {
             CloseSession(session);
+            if (Path.GetDirectoryName(session.AssemblyPath) is { } sessionFolder)
+                AEAssist4.Framework.JobPackCatalog.UnloadFolder(sessionFolder);
+        }
+
+        AEAssist4.Framework.JobPackCatalog.UnloadDirectory(AcrRootDirectory);
     }
     // 追加一条诊断记录：构造一份新的、整体换上去（见 `_records` 的注释）。
     // 容量与"挤掉最旧的"语义：上限 200，满了丢最旧的；与"整体替换、不就地改"的发布方式配套。
@@ -609,7 +689,7 @@ public sealed class RotationManager : IDisposable
     // 宿主启动时的职业包目录与 `RotationManager` 的 ACR 根同一口径。两种布局分开算：
     // 开发布局 `Output/<配置>/AEAssist4` 里 ACR 与插件目录同级（`Output/<配置>/ACR`，按配置分）；
     // 真机布局 `...\plugin\AEAssist4` 里 ACR 在 Dalamud 根（退两级）。按父目录名判布局，
-    // 因为只有开发布局的父目录恰好叫 Debug/Release/Experimental。
+    // 因为只有开发布局的父目录恰好叫 Debug/Release。
     // 公开它是为了让 Core 的启动链（`CoreEntry`）能装载 `*.jobpack.dll`；装载口径本身没有第二个版本。
     public static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface)
     {
@@ -620,9 +700,13 @@ public sealed class RotationManager : IDisposable
             : parent?.Parent?.FullName ?? directory;
         return Path.Combine(root, "ACR");
     }
-    private static bool IsBuildConfigurationDirectory(string name) => name is "Debug" or "Release" or "Experimental";
+    private static bool IsBuildConfigurationDirectory(string name) => name is "Debug" or "Release";
     // 内部结构：候选包校验失败的异常载体。
-    private sealed class CandidateException(PackageResultReason reason) : Exception { public PackageResultReason Reason { get; } = reason; }
+    private sealed class CandidateException(PackageResultReason reason, string? detail = null) : Exception(detail ?? reason.ToString())
+    {
+        public PackageResultReason Reason { get; } = reason;
+        public string Detail { get; } = detail ?? reason.ToString();
+    }
     // 内部结构：一个已加载包会话（assembly 路径 + rotations）。
     private sealed class PackageSession(PackageSessionKey sessionKey, string assemblyPath, IReadOnlyList<LoadedRotation> rotations, PackageInvocationRegistry registry) { public PackageSessionKey SessionKey { get; } = sessionKey; public string AssemblyPath { get; } = assemblyPath; public IReadOnlyList<LoadedRotation> Rotations { get; } = rotations; public void Close(Action afterDrain) => registry.Close(SessionKey, afterDrain); }
 }

@@ -53,13 +53,13 @@ public sealed class GaugeBoundsJobWorld : TestJobWorld
     }
 }
 
-// 字段名与读接口同名（`JobGaugeBound.Field` 按 `SimulatedGaugeFieldId` 解析），顺序即遍历顺序。
+// 强类型字段标识与读接口一致，顺序即遍历顺序。
 public sealed class GaugeBoundsJobClient : TestJobClient
 {
     private static readonly JobGaugeBound[] Bounds =
     [
-        new("Repertoire", 4),
-        new("SoulVoice", 100)
+        new(SimulatedGaugeFieldId.Repertoire, "Repertoire", 4),
+        new(SimulatedGaugeFieldId.SoulVoice, "SoulVoice", 100)
     ];
 
     public override IReadOnlyList<JobGaugeBound> GaugeBounds => Bounds;

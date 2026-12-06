@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
@@ -13,40 +14,52 @@ public sealed class DalamudHostServiceGenerator : IIncrementalGenerator
 {
     private const string HostFqn = "AEAssist4.IDalamudHost";
 
-    private static readonly SymbolDisplayFormat FqnFormat = SymbolDisplayFormat.FullyQualifiedFormat;
-
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var hostProperties = context.CompilationProvider.Select(static (compilation, _) => ExtractProperties(compilation));
         context.RegisterSourceOutput(hostProperties, static (sp, properties) => Emit(sp, properties));
     }
 
-    private static ImmutableArray<HostProperty> ExtractProperties(Compilation compilation)
+    private static EquatableArray<HostProperty> ExtractProperties(Compilation compilation)
     {
         var hostType = compilation.GetTypeByMetadataName(HostFqn);
-        if (hostType == null)
-            return ImmutableArray<HostProperty>.Empty;
+        if (hostType is null)
+            return EquatableArray<HostProperty>.Empty;
 
-        return hostType.GetMembers()
-            .OfType<IPropertySymbol>()
-            .Where(p => !p.IsStatic && p.GetMethod != null && p.Parameters.Length == 0)
-            .Select(p => new HostProperty(TypeName.From((INamedTypeSymbol)p.Type), p.Name))
-            .ToImmutableArray();
+        var builder = ImmutableArray.CreateBuilder<HostProperty>();
+        foreach (var member in hostType.GetMembers())
+        {
+            if (member is IPropertySymbol p
+                && !p.IsStatic
+                && p.GetMethod is not null
+                && p.Parameters.Length == 0
+                && p.Type is INamedTypeSymbol named)
+            {
+                builder.Add(new HostProperty(TypeName.From(named), p.Name));
+            }
+        }
+
+        return new EquatableArray<HostProperty>(builder.ToImmutable());
     }
 
-    private static void Emit(SourceProductionContext sp, ImmutableArray<HostProperty> properties)
+    private static void Emit(SourceProductionContext sp, EquatableArray<HostProperty> properties)
     {
-        if (properties.IsDefaultOrEmpty)
+        if (properties.IsEmpty)
             return;
 
+        var items = properties.AsImmutableArray();
         var hostType = new TypeName("global::AEAssist4.IDalamudHost", "AEAssist4", "IDalamudHost");
-        var allTypes = properties.Select(p => p.Type).Concat(new[] { hostType });
-        var collisions = allTypes.GroupBy(t => t.Name).Where(g => g.Select(t => t.Fqn).Distinct().Count() > 1).Select(g => g.Key).ToImmutableHashSet();
+        var allTypes = items.Select(p => p.Type).Concat(new[] { hostType });
+        var collisions = allTypes
+            .GroupBy(t => t.Name)
+            .Where(g => g.Select(t => t.Fqn).Distinct().Count() > 1)
+            .Select(g => g.Key)
+            .ToImmutableHashSet();
         var namespaces = allTypes
             .Where(t => !collisions.Contains(t.Name) && t.Namespace.Length > 0)
             .Select(t => t.Namespace)
             .Distinct()
-            .OrderBy(ns => ns)
+            .OrderBy(ns => ns, StringComparer.Ordinal)
             .ToImmutableArray();
 
         var sb = new StringBuilder();
@@ -64,7 +77,7 @@ public sealed class DalamudHostServiceGenerator : IIncrementalGenerator
 
         var host = FormatType(hostType, collisions);
 
-        foreach (var property in properties)
+        foreach (var property in items)
             sb.AppendLine($"        services.AddSingleton<{FormatType(property.Type, collisions)}>(sp => sp.GetRequiredService<{host}>().{property.PropertyName});");
 
         sb.AppendLine("    }");
@@ -77,35 +90,5 @@ public sealed class DalamudHostServiceGenerator : IIncrementalGenerator
         collisions.Contains(type.Name) ? type.Fqn : type.Name;
 
     // IDalamudHost 服务袋的一个属性（类型符号 + 属性名），供生成 AddGeneratedDalamudServices 注册。
-    private readonly struct HostProperty
-    {
-        public HostProperty(TypeName type, string propertyName)
-        {
-            Type = type;
-            PropertyName = propertyName;
-        }
-
-        public TypeName Type { get; }
-        public string PropertyName { get; }
-    }
-
-    // 类型符号的轻量标识（FQN/命名空间/简单名），用于生成注册代码。
-    private readonly struct TypeName
-    {
-        public TypeName(string fqn, string ns, string name)
-        {
-            Fqn = fqn;
-            Namespace = ns;
-            Name = name;
-        }
-
-        public string Fqn { get; }
-        public string Namespace { get; }
-        public string Name { get; }
-
-        public static TypeName From(INamedTypeSymbol symbol) => new(
-            symbol.ToDisplayString(FqnFormat),
-            symbol.ContainingNamespace.IsGlobalNamespace ? string.Empty : symbol.ContainingNamespace.ToDisplayString(),
-            symbol.Name);
-    }
+    private readonly record struct HostProperty(TypeName Type, string PropertyName);
 }

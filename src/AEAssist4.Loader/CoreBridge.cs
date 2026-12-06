@@ -74,6 +74,7 @@ public class CoreBridge
 
     public void Load()
     {
+        var loaded = false;
         try
         {
             var coreDir = _pluginInterface.AssemblyLocation.Directory?.FullName;
@@ -106,12 +107,24 @@ public class CoreBridge
             }
 
             _coreEntry = initMethod.Invoke(null, _services) as IDisposable;
+            if (_coreEntry == null)
+            {
+                _log.Error("CoreEntry.Initialize did not return an IDisposable");
+                return;
+            }
 
+            loaded = true;
             _log.Information("AEAssist4 loaded successfully");
         }
         catch (Exception ex)
         {
             _log.Error($"Failed to load AEAssist4: {ex}");
+        }
+        finally
+        {
+            // 任何失败路径都必须解绑 Resolving 并卸载 ALC，避免半成品上下文常驻泄漏。
+            if (!loaded)
+                ReleaseLoadContext();
         }
     }
 
@@ -127,14 +140,19 @@ public class CoreBridge
         }
         _coreEntry = null;
 
-        if (_loadContext != null)
-        {
-            _loadContext.Resolving -= OnResolving;
-            _loadContext.Unload();
-            _loadContext = null;
-        }
+        ReleaseLoadContext();
 
         _log.Information("AEAssist4 unloaded");
+    }
+
+    private void ReleaseLoadContext()
+    {
+        if (_loadContext == null)
+            return;
+
+        _loadContext.Resolving -= OnResolving;
+        _loadContext.Unload();
+        _loadContext = null;
     }
 
     private Assembly? OnResolving(AssemblyLoadContext context, AssemblyName name)

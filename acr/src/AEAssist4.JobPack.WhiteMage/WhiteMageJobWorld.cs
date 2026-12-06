@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack.WhiteMage;
@@ -5,6 +6,9 @@ namespace AEAssist4.JobPack.WhiteMage;
 /// <summary>供模拟器读取的白魔法师动作表、量谱和时序。</summary>
 internal sealed class WhiteMageJobWorld : IJobWorld
 {
+    private static readonly FrozenDictionary<string, uint> ActionIdsByKey = WhiteMageActions.Catalog.Entries
+        .ToFrozenDictionary(entry => entry.Key.Value, entry => entry.CanonicalId, StringComparer.OrdinalIgnoreCase);
+
     internal static readonly JobWorldTiming SpellTiming = new()
     {
         HasteStatusId = WhiteMageJobFacts.PresenceStatus,
@@ -30,13 +34,12 @@ internal sealed class WhiteMageJobWorld : IJobWorld
 
     public bool TryGetActionId(string catalogKey, out uint? actionId)
     {
-        foreach (var entry in WhiteMageActions.Catalog.Entries)
+        if (ActionIdsByKey.TryGetValue(catalogKey, out var id))
         {
-            if (!string.Equals(entry.Key.Value, catalogKey, StringComparison.Ordinal))
-                continue;
-            actionId = entry.CanonicalId;
+            actionId = id == 0 ? null : id;
             return true;
         }
+
         actionId = null;
         return false;
     }

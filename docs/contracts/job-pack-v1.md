@@ -1,6 +1,6 @@
 > 回答什么问题 / 读者 / 不回答什么：回答"职业内容外部化之后，宿主与职业包之间那份 ABI 长什么样"——包放在哪、宿主怎么装载、`IJobPack` / `IJobWorld` / `IJobClient` 的每个成员谁在消费、哪些状态不许跨帧、哪一步失败时宿主退到什么程度。读者是写职业包的人、改宿主职业接缝的人、排查"包在目录里但量谱/诊断行为空"的人。不回答诗人与机工的具体数值与选招策略（见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md) 与 `acr/docs/ai-acr/`），也不回答 ACR 包的作者面、回调协议与规划内核（见 `docs/contracts/planner-v1.md`、`src/AEAssist4.CombatRoutine.Contracts/AGENTS.md`）。
 
-> 状态：**现行 ABI**。两个职业的世界数据、量谱、事实与诊断行都住在职业包里，宿主不认识具体职业。本文件是这条边界的现状描述。改 `IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` 的签名等于改 ABI：同一次改动必须带上两个包、`test/AEAssist4.HostTestKit/TestJobPack.cs` 与本文。
+> 状态：**现行 ABI**。四个生产职业（诗人、机工士、白魔法师、战士）的世界数据、量谱、事实与诊断行都住在职业包里，宿主不认识具体职业。本文件是这条边界的现状描述。改 `IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` / `IJobSimulationHooks` 的签名等于改 ABI：同一次改动必须带上全部 4 个职业包、`test/AEAssist4.HostTestKit/TestJobPack.cs` 与本文。
 
 # 落点与身份
 
@@ -10,21 +10,23 @@ src/AEAssist4.JobPack.Contracts/               ABI 工程（net10.0-windows，�
 
 acr/src/AEAssist4.JobPack.Bard/                诗人职业内容（程序集 BardAI.jobpack）
 acr/src/AEAssist4.JobPack.Machinist/           机工职业内容（程序集 MachinistAI.jobpack）
+acr/src/AEAssist4.JobPack.WhiteMage/           白魔职业内容（程序集 WhiteMageAI.jobpack）
+acr/src/AEAssist4.JobPack.Warrior/             战士职业内容（程序集 WarriorAI.jobpack）
 
-Output/<配置>/ACR/BardAI/BardAI.dll              入口程序集（RotationManager 的装载链）
-Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog 的装载链）
+Output/<配置>/ACR/<包目录名>/<包目录名>.dll          入口程序集（RotationManager 的装载链）
+Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业内容（JobPackCatalog 的装载链）
 ```
 
-两条装载链共用"目录名 = 入口程序集名"这条既成事实，靠**文件名后缀**分开：职业包的 dll 必须叫 `<包目录名>.jobpack.dll`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:24` 的 `Suffix`），入口仍叫 `<包目录名>.dll`。
+两条装载链共用"目录名 = 入口程序集名"这条既成事实，靠**文件名后缀**分开：职业包的 dll 必须叫 `<包目录名>.jobpack.dll`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs` 的 `Suffix`），入口仍叫 `<包目录名>.dll`。
 
 - **不能改成短名**（`BardAI.dll`、`jobpack.dll`）：宿主扫描时按 `<目录名> + 后缀` 在目录里找，短名要么命中入口程序集、要么在别的包目录里撞名，症状是"包静默漏装"——扫描器不报错，只是找不到。
-- **不能合并进入口 dll**：入口是 ACR 的装载单元，热重载会整目录换掉它；职业内容一旦绑在入口里，"只换内容不换入口"和"只换入口不换内容"都不可能。而且宿主在不装载入口的场合也要用包：模拟器只装职业包不装 ACR 包（`test/AEAssist4.Simulator/Program.cs:12`），量谱映射在框架层按 `JobId` 查注册表。单 DLL 与类型身份分叉的教训见 [planner-v1.md](planner-v1.md) 的「落点与身份」：跨包引用会让可回收 ALC 里的类型身份分叉，所以包只以 `Private=false` 引用宿主工程，运行期复用宿主那一份契约程序集。
+- **不能合并进入口 dll**：入口是 ACR 的装载单元，热重载会整目录换掉它；职业内容一旦绑在入口里，"只换内容不换入口"和"只换入口不换内容"都不可能。而且宿主在不装载入口的场合也要用包：模拟器启动时只装职业包不装 ACR 包（`test/AEAssist4.Simulator/Program.cs`），量谱映射在框架层按 `JobId` 查注册表。包以 `Private=false` 引用宿主契约工程，运行期复用宿主那一份契约程序集，保证类型身份唯一。
 
-宿主的装载动作有三处：启动时一次（`src/AEAssist4/CoreEntry.cs:47`）、每次 `RotationManager.ReloadAll`（`src/AEAssist4/Modules/CombatRoutine/Rotation/RotationManager.cs:126` 在重建会话**之前**调 `JobPackCatalog.Refresh`），以及 UI 那个"重载这一个包"按钮走的 `RotationManager.Reload(folderName)`（同文件 `:164` 也先刷包——只换入口不重扫包会留下"新入口 + 旧包"的错配）。扫描规则写在 `JobPackCatalog.RegisterFromDirectory`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs:36`）：逐个直接子目录、大小写不敏感地找那个文件名、按字节流读进 `IJobPack` 所在的 ALC（`JobPackCatalog.cs:159` 的 `LoadPack`，用 `LoadFromStream`，**不锁 dll**——ACR 下一次构建要能覆写它）、实例化每个实现 `IJobPack` 的非抽象类型、交给 `TryRegister`（`JobPackCatalog.cs:119`）。`TryRegister` 只做两件事：**校验包自报的 `GaugeKind` 与它造的模型一致**（不一致就告警并让它缺席——见下面「装载期就拦」），然后交给 `JobPackRegistry.Register`。装完立刻把程序集登记进入口 ALC 的共享表（`JobPackCatalog.cs:61` 调 `PackageAssemblyLoadContext.AddHostAssembly`）：入口包对同名包程序集的引用命中共享表，复用宿主这一份，不会在包目录里再装第二份、也不会把 dll 按路径锁住。成功注册时打一条 `[JobPack] loaded <Id> (<文件>) job=<Job> gauge=<GaugeKind>`（`JobPackCatalog.cs:129`），排查"目录里是哪个包"就看它。
+宿主的装载动作有三处：启动时一次（`src/AEAssist4/CoreEntry.cs`）、每次 `RotationManager.ReloadAll`（重建会话前先卸载并刷新 `JobPackCatalog`），以及 UI 那个"重载这一个包"按钮走的 `RotationManager.Reload(folderName)`（同目录先刷包再重载入口，避免"新入口 + 旧包"错配）。扫描规则写在 `JobPackCatalog.RegisterFromDirectory` / `RegisterFolder`（`src/AEAssist4/Framework/JobPack/JobPackCatalog.cs`）：逐个直接子目录、大小写不敏感地找 `<目录名>.jobpack.dll`，为每个目录建立独立可回收的 `JobPackAssemblyLoadContext`（`src/AEAssist4/Framework/JobPack/JobPackAssemblyLoadContext.cs`），通过字节流（`LoadFromStream`）加载职业包与私有依赖（**不锁 dll**——ACR 下一次构建可直接覆写）、实例化每个实现 `IJobPack` 的非抽象类型、交给 `TryRegister`。`TryRegister` 校验包自报的 `GaugeKind` 与它造的模型一致（不一致就告警并跳过），再写入 `JobPackRegistry.Register`。入口 ALC（`PackageAssemblyLoadContext`）经 `JobPackCatalog.TryResolvePackAssembly` 按包目录复用同代次的职业包程序集，不会在全局静态表留下旧代次强引用。成功注册时打一条 `[JobPack] loaded <Id> (<文件>) job=<Job> gauge=<GaugeKind>`。
 
 **装载期就拦的那一条（`GaugeKind` 自洽）**：`JobPackRegistry.Register` 会按 `Job` 与 `GaugeKind` 各写一把键，包如果自称诗人、造出来的却是僧量谱，那"诗人"这把键就指向僧模型，另一个职业的 `ForGauge` 被静默换人回答。所以 `JobPackCatalog.TryRegister` 会调一次 `pack.World.CreateGaugeModel()`，种类不匹配就告警 `<文件> declares gauge=X but its world builds Y models; skipped` 并且不注册。这是装载器**唯一**会调包方法的地方。
 
-**热重载只处理"加"和"换"，不处理"删"**：同 ALC 同身份的程序集只装一次，重扫换不掉"同名同版本原地重编"（会告警 `changed on disk … restart to pick up the new bytes`）；删掉或改名一个包目录也不会注销——注册表没有按 `JobId` 摘除的入口（`Clear` 是整表清空，只给测试）。删包等于改部署，要重启。
+**可回收热重载（支持增 / 删 / 原地重编）**：每个职业包目录拥有独立可回收 `JobPackAssemblyLoadContext`。重扫（`Refresh` / `RegisterFolder`）或目录被移除时，`JobPackCatalog` 先调用 `JobPackRegistry.Unregister` 注销旧代次映射并触发 `alc.Unload()` 释放旧字节，再以新代次 ALC 流式加载新版 DLL，不再受限于单 ALC 同身份无法原地热替换。
 
 装载器**不认职业**：它不读职业 id、不校验 `Job` 与目录名是否匹配、不用 `FactsHash`、不读包内配置。所以 `IJobPack` 是"按形状认出来"的契约，而不是宿主侧的一张职业表。
 
@@ -49,16 +51,18 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 
 | 成员 | 语义 | 谁消费它 |
 |---|---|---|
-| `Actions`（`:10`） | 完整动作表（`SimulatedActionSpec`：种类、威力、复唱、动画锁、目标、条件、量谱后果） | 模拟器场景把它整表铺进世界（`test/AEAssist4.Simulator/DalamudMock/BardScenarioController.cs:208`） |
-| `Potion`（`:13`） | 这个职业用哪瓶爆发药（可为 `null`） | 场景控制器挑药（`BardScenarioController.cs:64`、`:213`） |
-| `Timing`（`:16`） | 世界的时间口径：GCD 复唱毫秒与复唱组、DoT 节拍、默认动画锁 | 模拟世界在 setup 阶段取一次（`test/AEAssist4.Simulation/SimulatedCombatWorld.Timing.cs:24` 的 `ResolveJobTiming`），之后热路径只读字段；没有包时回落中立默认（同文件 `:14`） |
-| `GaugeRules`（`:19`） | 状态/事件驱动的量谱累积规则 | 场景整表声明（`BardScenarioController.cs:297`） |
-| `DamageModifiers`（`:22`） / `RateModifiers`（`:25`） | 增伤与速率修正（条件 + 系数） | 同上（`BardScenarioController.cs:298`、`:299`） |
-| `PotencyScalings`（`:28`） / `LinearPotencyScalings`（`:31`） / `HitScalings`（`:34`） | 威力按条件改写、按属性线性缩放、按条件改命中段数 | 同上（`BardScenarioController.cs:300`、`:301`、`:302`） |
-| `CreateGaugeModel`（`:37`） | 造一份本职业的可变量谱模型（每个世界一份） | 世界建默认量谱（`test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs:46`，按**当前玩家的 `JobId`** 查包；无包时为空模型） |
-| `TryReadGaugeField`（`:43`） | 按字段身份读一份载荷里的读数 | 帧发布时的钳位诊断（`src/AEAssist4/Modules/CombatRoutine/Targeting/CombatFramePublisher.cs:356`）与模拟世界的读字段转发（`SimulatedCombatWorld.Gauge.cs:87` 的公开读口） |
-| `ActionsForLevel`（`:46`） | 按等级过滤后的动作表 | 按等级跑的场景（`acr/test/AEAssist4.CombatRoutine.AcrTests/MachinistCombatRunTests.cs:549`） |
-| `TryGetActionId`（`:49`） | 目录 key → 游戏动作 id | `--combat-run` 的动作键解析（`test/AEAssist4.Simulator/CombatRunCheck.cs:138`） |
+| `Actions`（`:10`） | 完整动作表（`SimulatedActionSpec`：种类、威力、复唱、动画锁、目标、条件、量谱后果） | 训练宿主与 ACR 侧模拟测试把动作表铺进 `SimulatedCombatWorld` |
+| `Potion`（`:13`） | 这个职业用哪瓶爆发药（可为 `null`） | 训练宿主与模拟场景挑药 |
+| `Timing`（`:16`） | 世界的时间口径：GCD 复唱毫秒与复唱组、DoT 节拍、默认动画锁 | 模拟世界在 setup 阶段取一次（`test/AEAssist4.Simulation/SimulatedCombatWorld.Timing.cs` 的 `ResolveJobTiming`），之后热路径只读字段；没有包时回落中立默认 |
+| `GaugeRules`（`:19`） | 状态/事件驱动的量谱累积规则 | 训练宿主与模拟场景整表声明 |
+| `DamageModifiers`（`:22`） / `RateModifiers`（`:25`） | 增伤与速率修正（条件 + 系数） | 同上 |
+| `PotencyScalings`（`:28`） / `LinearPotencyScalings`（`:31`） / `HitScalings`（`:34`） | 威力按条件改写、按属性线性缩放、按条件改命中段数 | 同上 |
+| `CreateGaugeModel`（`:37`） | 造一份本职业的可变量谱模型（每个世界一份） | 世界建默认量谱（`test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs`，按**当前玩家的 `JobId`** 查包；无包时为空模型） |
+| `TryReadGaugeField`（`:43`） | 按字段身份读一份载荷里的读数 | 帧发布时的钳位诊断（`src/AEAssist4/Modules/CombatRoutine/Targeting/CombatFramePublisher.cs`）与模拟世界的读字段转发（`SimulatedCombatWorld.Gauge.cs` 的公开读口） |
+| `ActionsForLevel`（`:46`） | 按等级过滤后的动作表 | 按等级跑的 ACR 场景测试 |
+| `TryGetActionId`（`:49`） | 目录 key → 游戏动作 id | 训练宿主与测试的动作键解析 |
+| `SimulationHooks`（`:52`） | 可选模拟扩展钩子（`IJobSimulationHooks?`，默认 `null`）：在通用动作表无法表达的职业机制处介入 `EvaluateCondition`、`ApplyAfterAction`、`AdjustPotency`、`AdjustRecastMs` | `SimulatedCombatWorld` 在条件判定、动作结算、威力与复唱计算处按需回调 |
+| `CustomGaugeFields`（`:55`） | 职业包自管量谱字段元数据（默认空表） | 模拟世界与诊断工具读取包自定义量谱字段说明 |
 
 一句话记住方向：`World` 是"模拟器与门禁用的世界数据"，`Client` 是"真机上从游戏内存读数的适配器"。把两者混在一起会立刻破掉"宿主不许引用 `acr/`"这条边界——世界数据在宿主侧的类型只能在 `test/AEAssist4.Simulation` 里出现。
 
@@ -107,8 +111,8 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 ```
 
 - `IMemApiJobGauge` 只是 `IJobGaugeSource` 的宿主实现（`src/AEAssist4/Framework/MemApiInterface/IMemApiJobGauge.cs:14`）；21 个属性的声明全部在契约里（`src/AEAssist4.JobPack.Contracts/IJobGaugeSource.cs:12`）。它只放契约类型，不放 `HasPet` 这类宿主私有读数。
-- **转成 `JobGaugePayload` 的知识在包里**：选哪个槽位、哪些字段是派生的、哪些读数为 0 时该报"没有量谱"，都是职业内容。诗人包在 `acr/src/AEAssist4.JobPack.Bard/BardJobClient.cs`，机工在 `MachinistJobClient.cs`。
-- `JobGaugeMapping` 只给**非包职业**兜底：包优先（`JobGaugeMapping.cs:46`），包没有或拒读时落到 19 个非包职业的 switch。所以"宿主认识 19 个职业"是兜底现状，不是职业表。
+- **转成 `JobGaugePayload` 的知识在包里**：选哪个槽位、哪些字段是派生的、哪些读数为 0 时该报"没有量谱"，都是职业内容。四个职业包分别在 `BardJobClient`、`MachinistJobClient`、`WhiteMageJobClient`、`WarriorJobClient`。
+- `JobGaugeMapping` 只给**非包职业或无包场景**兜底：包优先（`JobGaugeMapping.cs:45`）；诗人/机工/白魔无宿主分支，其余 18 个分支留在宿主兜底（含 `JobId.Warrior`，确保未装载 `WarriorJobPack` 时宿主单测与基础场景仍可读取兽魂量谱；装载 `WarriorJobPack` 后由职业包优先接管）。
 - `PayloadSchemaVersion` 保持 1（`src/AEAssist4/Framework/MemApi/JobGaugeMapping.cs:21`）。职业包不给载荷加版本：槽位形状是契约的一部分，改形状等于改 `JobGaugePayload`，走契约变更流程而不是包内版本号。
 
 # 诊断行与时间轴
@@ -159,13 +163,13 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 | 目录里没有 `*.jobpack.dll` | 静默跳过这个目录，返回 0；不告警（这是"这个包只提供入口"的正常形态） |
 | dll 里没有 `IJobPack` 实现 | 告警 `loaded but declares no IJobPack implementation (contract identity mismatch?)`（`JobPackCatalog.cs:79`）——最常见成因是契约程序集跨 ALC 出现两份 |
 | dll 加载或构造抛异常 | 告警 `[JobPack] Failed to load job pack <path>: <类型>: <消息>`（`JobPackCatalog.cs:84`），只让这一个包缺席 |
-| 版本不符（字段改名/字节换了但程序集身份没换） | 重扫时文件戳变了却仍拿回已加载的实例，告警 `changed on disk but <name> is already loaded in this session; restart to pick up the new bytes`（`JobPackCatalog.cs:123`）。**不会静默换成旧字节**，也不会假装新字节生效 |
-| 重扫时同名 `JobId` 已有包 | last-wins 覆盖（`JobPackRegistry.cs:14`），不先清表——清表会留出一段"这个职业没有包"的空窗 |
-| 没有包 | 该职业的 `JobGaugeMapping.TryBuild` 落到宿主兜底；量谱种类在时间轴里判 `Unknown`；`PlayerStatsDebugStateProvider` 没有额外字段；`WorldProbe` 仍写一行仅含种类的 `gauge`（首帧/换种类，`WorldProbe.cs:631`），不写包 tracker 的那些职业行；模拟世界里该职业没有动作表，量谱模型为空 |
+| 原地重编或删目录（`Refresh` / `RegisterFolder` / `UnloadFolder`） | 每个目录拥有独立可回收 `JobPackAssemblyLoadContext`：重扫时先注销旧 `JobPackRegistry` 映射并卸载旧 ALC，再流式加载新版字节；目录被删或移除 `.jobpack.dll` 时自动卸载并注销旧包 |
+| 重扫时同名 `JobId` 已有包 | 先按目录卸载旧代次，再注册新代次（跨目录同 `JobId` 时 last-wins 覆盖） |
+| 没有包 | 该职业的 `JobGaugeMapping.TryBuild` 落到宿主兜底（无兜底分支的职业报无量谱）；量谱种类在时间轴里判 `Unknown`；`PlayerStatsDebugStateProvider` 没有额外字段；`WorldProbe` 仍写一行仅含种类的 `gauge`（首帧/换种类），不写包 tracker 的那些职业行；模拟世界里该职业没有动作表，量谱模型为空 |
 
-热重载的语义边界要说清：`Refresh` 能处理"包目录增删"和"程序集身份变了"（版本号改了），**换不掉同名同版本的原地重编**——同一个 ALC 里同一程序集身份只装一次，第二次 `LoadFromStream` 返回已加载的那个实例（`test/AEAssist4.CombatRoutine.Tests/Contracts/JobPackCatalogTests.cs` 钉住这条：文件戳变了必须留告警）。要让新字节生效，只能重启会话或改 `AssemblyVersion`。
+热重载的语义边界：`Refresh` / `RegisterFolder` 与 `UnloadFolder` / `UnloadDirectory` 均基于可回收 `JobPackAssemblyLoadContext`，支持包目录新增、删除与同名同版本原地重编热替换，不会残留旧字节或旧程序集强引用。
 
-装载**不留文件句柄**：包 dll 走 `LoadFromStream`，且装完登记进共享表，入口 ALC 不会再用 `LoadFromAssemblyPath` 装第二份。两条测试钉这个前提：`acr/test/AEAssist4.CombatRoutine.AcrTests/Lifecycle/PackageSessionTests.cs` 的 `EntryContextReusesTheCatalogJobPackAssemblyAndKeepsTheDllUnlocked`（装完对包 dll 做 `FileAccess.ReadWrite` + `FileShare.None` 打开，并在入口 ALC 里解析 `BardAI.jobpack` 时拿到宿主那一份实例），以及同一文件的 `TestPackage.InstallInto` 现在**无条件覆写**旧文件（同进程反复铺同一份包不再撞 `being used by another process`）。
+装载**不留文件句柄**：包 dll 与可选 pdb 均走 `LoadFromStream`，入口 ALC 经 `JobPackCatalog.TryResolvePackAssembly` 按目录复用同代次职业包程序集，不会再用 `LoadFromAssemblyPath` 锁盘。
 
 # 新增一个职业要改什么
 
@@ -189,34 +193,26 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 
 # 契约稳定性
 
-`src/AEAssist4.JobPack.Contracts/` **没有公开面快照，也没有 ABI 版本号**：兼容性靠共享源码与编译期、本文件，以及两个包与宿主在同一次改动里同步改。改 `IJobWorld` / `IJobClient` 的成员或 `SimulatedActionCondition` 这类动作表的公开类型，同样需要重编宿主和职业包。语义兼容性靠下面三件事：
+`src/AEAssist4.JobPack.Contracts/` **没有公开面快照，也没有独立 ABI 版本号**：兼容性靠共享源码与编译期、本文件，以及全部 4 个职业包与宿主在同一次改动里同步改。改 `IJobWorld` / `IJobClient` / `IJobSimulationHooks` 的成员或 `SimulatedActionCondition` 这类动作表的公开类型，同样需要重编宿主和职业包。语义兼容性靠下面三件事：
 
-1. **共享源码 + 编译期**：宿主与两个包引用同一个工程，签名对不上就编译不过；包以 `Private=false` 引用，运行期复用宿主那份程序集，类型身份唯一。
+1. **共享源码 + 编译期**：宿主与 4 个职业包引用同一个工程，签名对不上就编译不过；包以 `Private=false` 引用，运行期复用宿主那份程序集，类型身份唯一。
 2. **同一份骨架**：`JobProbeLines` 与 `JobProbeContext` 在契约里，宿主与包不可能各自发明一套分隔符与行首；`JobProbeLines` 只放职业中立的原语，职业段（字段名、来源标签、行内顺序）归包——诗人在 `BardProbeLines` + `BardProbeTracker.EmitGauge`。所以"加一条职业诊断行"不需要改 ABI，只有"改行首/改未知值的写法"才要。
-3. **跨包一致性门禁**：`acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs:13` 要求每个包对外的 `FactsHash` 等于它自己事实内容算出来的值；`Contracts/JobPackRegistryTests.cs` 与 `Contracts/JobPackCatalogTests.cs` 钉注册与重扫语义。
+3. **跨包一致性门禁**：`acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs` 要求每个包对外的 `FactsHash` 等于它自己事实内容算出来的值；`Contracts/JobPackRegistryTests.cs` 与 `Contracts/JobPackCatalogTests.cs` 钉注册、卸载与可回收重扫语义。
 
-代价是明确的：改 `IJobWorld`/`IJobClient` 的成员是**破坏性变更**，没有版本协商，两个包与 `test/AEAssist4.HostTestKit/TestJobPack.cs` 必须同批改；漏改哪一边都在编译期直接报错，不会拖到运行期才发现包与宿主对不上。
+代价是明确的：改 `IJobWorld`/`IJobClient`/`IJobSimulationHooks` 的成员是**破坏性变更**，没有版本协商，全部职业包与 `test/AEAssist4.HostTestKit/TestJobPack.cs` 必须同批改；漏改哪一边都在编译期直接报错，不会拖到运行期才发现包与宿主对不上。
 
-`JobPackRegistry` 只做 last-wins 的查询索引，不是包清单：包在不在看目录与 `[JobPack] loaded` 日志，真要列举就从磁盘扫。
+`JobPackRegistry` 只做查询索引，不是包清单：包在不在看目录与 `[JobPack] loaded` 日志，真要列举就从磁盘扫。
 
 # 已知例外
 
-这条边界上有七处"宿主或 Simulation 侧仍带具体职业"的地方。每处都写了怎么改，不要只留一句"以后再说"。
-
-判据要分清两件事：**可执行判断**（"如果是诗人就……"、按 `JobGaugeKind` 分支、职业专属数值常量）是违规；**按字段名转发**（`SimulatedCombatWorld` 上那几个 `SoulVoice`/`Repertoire` 属性，实现只有一行 `TryReadGaugeField`，世界不知道谁在读）不算判断，但它把职业词汇留在了世界侧，所以列进例外而不是当成干净的。
+`test/AEAssist4.Simulator` 的诗人场景夹具（原 `BardScenarioController` / `--ai-run`）与 `SimulatedCombatWorld.Gauge.cs` 上的 7 个诗人字段转发属性均已清零，目前宿主与 `Simulation` 侧仅保留以下结构性例外：
 
 ## `SimulatedPlayer.Default` 的默认职业是诗人（测试便利默认值）
 
-`test/AEAssist4.Simulation/SimulatedCombatWorld.cs:244` 的 `Default` 是 90 级诗人。它是**测试便利默认值**，不是职业包内容：宿主的许多用例直接 `new SimulatedCombatWorld()` 就靠它起手（`Default` 只在 `Reset()` 与 `SetPlayer` 路径上用）。
+`test/AEAssist4.Simulation/SimulatedCombatWorld.cs` 的 `Default` 是 90 级诗人。它是**测试便利默认值**，不是职业包内容：宿主的许多用例直接 `new SimulatedCombatWorld()` 就靠它起手（`Default` 只在 `Reset()` 与 `SetPlayer` 路径上用）。
 
-- 为什么不改：`SimulatedPlayer.Default` 被直接点名 11 处（宿主测试 5、ACR 测试 6），但 `new SimulatedCombatWorld()` 有 115 处（宿主 29、ACR 86）靠它隐式起手——默认玩家换成中立职业，这 100+ 个用例的世界就都没有诗人量谱，凡是读歌/诗心/灵魂之声的断言要逐个改成显式 `SetPlayer`。改动面不是一个默认值，是半个测试面的语义前提。
-- 怎么改：把 `Default` 换成中立职业（例如 `JobId.Gladiator`），再把依赖诗人数值的用例改成在夹具里显式 `SetPlayer` 一个诗人；两半（`test/` 与 `acr/test/`）要同批改，先数调用点再动手。
-
-## `test/AEAssist4.Simulator` 的诗人场景是发布门禁的验收夹具
-
-`test/AEAssist4.Simulator/DalamudMock/BardScenarioController.cs` 及其驱动的 `--ai-run` / `--combat-run` 是**验收夹具**：`--ai-run` 那行六阶段读数逐字进发布判据。它按"诗人这一个职业"写死（技能 id、状态 id、场景轴），因为门禁要钉的是一条完整的真实战斗，而不是通用场景框架。
-
-- 怎么改：把它降级成"通用场景控制器 + 每职业一份场景数据"，诗人那份搬进 `acr/src/AEAssist4.JobPack.Bard`（世界数据面已经在 `IJobWorld` 里，缺的是 Dalamud mock 这一侧的驱动）；代价是 `--ai-run` 的读数要重新定基线，Simulator 也会第一次出现"按 `JobPackRegistry` 选场景"的分支。那是独立重构，不是补丁。
+- 为什么不改：大量现有测试默认调用 `new SimulatedCombatWorld()` 隐式起手，直接改默认职业需成批改造两半测试夹具。
+- 怎么改：把 `Default` 换成中立职业（例如 `JobId.Gladiator`），再把依赖具体职业数值的用例改成显式 `SetPlayer`；两半（`test/` 与 `acr/test/`）同批修改。
 
 ## `PotionItemResolver` 的 job→主属性表是 Core 的游戏数据兜底
 
@@ -252,13 +248,6 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 - 为什么不可去：宿主独占 Dalamud 与 FFXIVClientStructs（职业包不引 Dalamud，这是硬边界），所以"内存结构 → 契约类型"这一跳只能写在宿主。包拿到的是已经 typed 的 `IJobGaugeSource`，它不碰内存布局。
 - 怎么改：改不了，也不该改；这条列进例外是为了让后来人知道"看到诗人字段出现在宿主，不一定是漏搬"。真正的判据是：这里只做**结构到契约**的搬运，不出现职业规则（钳位、歌时长、判定概率都在包里）。
 
-## `SimulatedCombatWorld.Gauge.cs` 上按字段名转发的属性
-
-`test/AEAssist4.Simulation/SimulatedCombatWorld.Gauge.cs:148/152/160/172-185` 有 `SoulVoice`、`Repertoire`、`SongProcCount`、`MuseStacks`、`MuseRemainingMs`、`EthosStacks`、`EthosRemainingMs` 七个公开属性，实现都是一行 `TryReadGaugeField` 转发（其中 `SongProcCount` 走 `_gaugeModel.SongProcCount`）。
-
-- 为什么留着：ACR 侧测试与探针读这些名字比读枚举更直观，且它们**不构成职业判断**——世界不知道调用方是谁，无包时一律读不到。
-- 怎么改：改成 `TryReadGaugeField(SimulatedGaugeFieldId.MuseStacks, out var stacks)`，把调用点从属性改成方法（ACR 侧约 40 处）。收益是把职业词汇从世界侧彻底清掉，代价是一批可读性；P4 判断不值得，列在这里等下一次大改。
-
 # 验证
 
 ```powershell
@@ -266,7 +255,7 @@ dotnet build AEAssist4.sln -c Debug -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
 dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~JobPack|FullyQualifiedName~JobGaugeMapping"
 dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64
-dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --ai-run
+dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```
 
-`--ai-run` 是端到端那条：它从 `Output/<配置>/ACR/` 装职业包、用包的世界数据铺模拟环境、按诗人跑道跑六个阶段。读数变化要么是策略变了，要么是包的世界的数字变了，两者都得能解释。
+`--headless-smoke` 走职业无关的无头模拟器端到端链路，从 `Output/<配置>/ACR/` 动态装载已构建的职业包与入口包并完成健康校验；各职业策略与保真验收由 `AcrTests` 与 `Fidelity` 覆盖。

@@ -116,7 +116,7 @@ public sealed partial class SimulatedCombatWorld
     private void StartItemRecast(uint itemId, in SimulatedActionSpec spec)
     {
         var total = PerChargeOf(spec);
-        var index = IndexOfKeyOrAppend(_itemRecasts, ref _itemRecastCount, itemId, ItemRecastItemIdOf,
+        var index = IndexOfKeyOrAppend<ItemRecastState, uint, ItemRecastItemIdSelector>(_itemRecasts, ref _itemRecastCount, itemId,
             new ItemRecastState(itemId, total, 0), "道具复唱表");
         _itemRecasts[index] = new ItemRecastState(itemId, total, 0);
     }
@@ -138,10 +138,13 @@ public sealed partial class SimulatedCombatWorld
 
     // 道具复唱条目的下标；-1 = 这个道具不在复唱中（从没喝过，或者早就转好了）。
     private int FindItemRecast(uint itemId) =>
-        IndexOfKey(_itemRecasts, _itemRecastCount, itemId, ItemRecastItemIdOf);
+        IndexOfKey<ItemRecastState, uint, ItemRecastItemIdSelector>(_itemRecasts, _itemRecastCount, itemId);
 
-    // 键投影：静态 lambda，JIT 内联，不分配委托也不捕获。
-    private static readonly Func<ItemRecastState, uint> ItemRecastItemIdOf = static state => state.ItemId;
+    // 值类型键提取器：供定长表泛型特化内联。
+    private readonly struct ItemRecastItemIdSelector : IKeySelector<ItemRecastState, uint>
+    {
+        public uint Select(in ItemRecastState item) => item.ItemId;
+    }
 
     // null = 这个道具不在复唱中（从没喝过，或者早就转好了）。
     private long? ItemRecastElapsedMs(uint itemId)

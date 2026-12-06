@@ -35,6 +35,7 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
     public TargetMemorySnapshot TargetMemory { get; private set; }
     public ActionStateIndex ActionIndex { get; private set; }
     public StatusIndex StatusIndex { get; private set; }
+    public EntityIndex EntityIndex { get; private set; }
     public EnemyListSnapshot EnemyList { get; private set; }
     public ReadOnlyMemory<BlockedTarget> BlockedTargets { get; private set; }
     public AoeTargetingDecision AoeTargeting { get; private set; }
@@ -84,6 +85,7 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
         TargetMemory = frame.TargetMemory;
         ActionIndex = frame.ActionIndex;
         StatusIndex = frame.StatusIndex;
+        EntityIndex = frame.EntityIndex;
         EnemyList = frame.EnemyList;
         BlockedTargets = frame.BlockedTargets;
         AoeTargeting = frame.AoeTargeting;

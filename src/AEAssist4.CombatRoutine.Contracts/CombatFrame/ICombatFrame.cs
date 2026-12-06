@@ -40,6 +40,8 @@ public interface ICombatFrame
     ActionStateIndex ActionIndex { get; }
     /// <summary>状态索引。为空表示这一帧没有索引，查询方回退线扫。</summary>
     StatusIndex StatusIndex { get; }
+    /// <summary>实体索引。为空表示这一帧没有索引，查询方回退线扫。</summary>
+    EntityIndex EntityIndex => default;
     /// <summary>敌对列表（游戏"敌人列表"）。Unavailable 表示来源不支持报这张表，不是"没有敌人"。</summary>
     EnemyListSnapshot EnemyList { get; }
     /// <summary>刚被游戏以视线阻挡拒绝过的目标；只在当前 callback 内有效。</summary>

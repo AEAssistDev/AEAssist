@@ -450,28 +450,16 @@ public sealed class TimelineInterpreterTests
         Assert.True(timeline.DrainDispatched().IsEmpty);
     }
 
-    // 下面三条各钉一个 switch 的默认分支（量谱 fact / 整数运算符 / 浮点运算符）：未来给枚举加成员
-    // 而忘了补 switch 时，条件必须变成惰性（Unknown），不能悄悄算成 0（`Equal 0` 会当场成立）或
-    // false（`NotEqual 1` 会当场成立）。分成三条是因为合在一起时第一处失败会挡住后面两处。
-    [Fact]
-    public void AnUndefinedGaugeFactIsUnknownNotZero() =>
-        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
-            new TimelineBardGaugeCondition((TimelineBardGaugeFact)200, TimelineCompareOperator.Equal, 0)));
-
-    // 量谱条件现在按"不透明字段名"求值：帧上没有量谱（这里正是）或没有注册包时都是 Unknown，
+    // 量谱条件按"不透明字段名"求值：空白字段名、未注册字段、或帧上没有量谱时都必须是 Unknown，
     // 绝不能算成 0 —— `Equal 0` 会当场成立，等于让整份时间轴在没量谱的职业上乱触发。
     [Theory]
+    [InlineData("")]
     [InlineData("SoulVoice")]
+    [InlineData("Repertoire")]
     [InlineData("NoSuchField")]
     public void AJobGaugeConditionWithoutAGaugeIsUnknownNotFalse(string field) =>
         Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
             new TimelineJobGaugeCondition(field, TimelineCompareOperator.Equal, 0)));
-
-    // 旧 `bardGauge` 条件走同一条求值路径（字段名由枚举映射），同样不能算成 0。
-    [Fact]
-    public void TheLegacyBardGaugeConditionAlsoGoesThroughTheJobPackPath() =>
-        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
-            new TimelineBardGaugeCondition(TimelineBardGaugeFact.Repertoire, TimelineCompareOperator.Equal, 0)));
 
     [Fact]
     public void AnUndefinedIntegerCompareOperatorIsUnknownNotFalse() =>

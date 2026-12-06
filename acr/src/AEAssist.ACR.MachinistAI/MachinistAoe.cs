@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.JobPack.Machinist;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -12,15 +13,9 @@ internal static class MachinistAoe
         var crossbow = CrossbowPotency(level);
         var shot = level < MachinistJobFacts.BlazingShotLevel ? MachinistJobFacts.HeatBlastPotency
             : level >= MachinistJobFacts.EnhancedDrillLevel ? MachinistJobFacts.BlazingPotency : MachinistJobFacts.BasicBlazingPotency;
-        var circleHits = 1;
-        if (target.PositionYalms is { } position)
-        {
-            circleHits = 0;
-            var circle = new AoeCircle(position, MachinistJobFacts.AbilityAoeRadiusYalms);
-            foreach (ref readonly var enemy in enemies)
-                if (IsAttackable(enemy) && circle.Contains(enemy))
-                    circleHits++;
-        }
+        var circleHits = target.PositionYalms is { } position
+            ? TargetQuery.CountAdmittedInCircle(frame, enemies, position, MachinistJobFacts.AbilityAoeRadiusYalms)
+            : 1;
         var splash = 1 + Math.Max(0, circleHits - 1) * MachinistJobFacts.ChargeShotSplashMultiplier;
         // 每次单体过热弹缩短两组各半层充能；升级后的两组能力技都带溅射。
         var renewedShots = (ChargeDamage(frame, MachinistActions.Gauss, splash, nativeTarget)
@@ -34,10 +29,8 @@ internal static class MachinistAoe
 
     private static float ChargeDamage(ICombatFrame frame, ActionCatalogEntry entry, float splash, ulong? nativeTarget)
     {
-        if (FrameQuery.Action(frame, entry.Key) is not
-            { Availability: Availability.Available, IsUnlocked: true, ResolvedId: { } actual } state
-            || !MachinistActions.Accepts(entry, actual)
-            || (nativeTarget is { } id && state.NativeAcceptedTargetObjectId != id))
+        if (!ActionReadyQuery.TryUnlockedResolved(FrameQuery.Action(frame, entry.Key), out var actual, nativeTarget)
+            || !MachinistActions.Accepts(entry, actual))
             return 0;
         var upgraded = actual is MachinistJobFacts.DoubleCheck or MachinistJobFacts.Checkmate;
         var potency = upgraded ? MachinistJobFacts.ChargeShotPotency : MachinistJobFacts.BasicChargeShotPotency;

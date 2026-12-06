@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using AEAssist4.JobPack.WhiteMage;
@@ -18,7 +19,7 @@ internal static class WhiteMageDamage
     public static ResolverResult Gcd(ICombatFrame frame, byte level, WhiteMageGauge? gauge)
     {
         var self = frame.Player.ObjectId;
-        var hasTarget = AttackTarget(frame, out var target);
+        var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
         var filler = WhiteMageActionTable.Resolve(Filler, level);
         var holy = CanCast(frame, Holy) ? WhiteMageActionTable.Resolve(Holy, level) : null;
         var holyHits = holy is { } area ? CountHits(frame, frame.Player.PositionYalms, area.AoeRadiusYalms) : 0;
@@ -32,9 +33,9 @@ internal static class WhiteMageDamage
                 ? FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, statuses[0].StatusId) ?? 0 : 0;
             var bloodFull = gauge is { BloodLily: >= LilyCap };
             var sacred = FrameQuery.Status(frame, self, SacredSightStatus);
-            var glare = sacred is { Stacks: not 0 } && CanCast(frame, GlareIV)
+            var glare = sacred is { Stacks: not 0 } && CanCastOnTarget(frame, GlareIV, nativeTarget)
                 ? WhiteMageActionTable.Resolve(GlareIV, level) : null;
-            var misery = bloodFull && CanCast(frame, Misery) ? WhiteMageActionTable.Resolve(Misery, level) : null;
+            var misery = bloodFull && CanCastOnTarget(frame, Misery, nativeTarget) ? WhiteMageActionTable.Resolve(Misery, level) : null;
             var gcdMs = frame.ExecutionWindow.GcdDurationMs is > 0 and { } duration ? duration : 2500;
             var glareExpiring = glare.HasValue && sacred is { RemainingMs: { } remaining }
                 && remaining <= gcdMs * Math.Max(1, (int)(sacred.Value.Stacks ?? 1));
@@ -49,12 +50,12 @@ internal static class WhiteMageDamage
                 return IntentBuild.Gcd(GlareIV.Key, ActionTarget.ForObjectId(target.ObjectId));
 
             var maintainDot = (target.IsBoss == true || target.IsDummy == true || !canHoly) && dot.HasValue;
-            if (maintainDot && dotRemaining <= DotRefreshMs && CanCast(frame, Dot))
+            if (maintainDot && dotRemaining <= DotRefreshMs && CanCastOnTarget(frame, Dot, nativeTarget))
                 return IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(target.ObjectId));
             // 百合已满或移动会丢一拍时，消耗一层给血百合蓄能。
             if (level >= BloodLilyLevel && !bloodFull && gauge is { Lily: > 0 } lilies
                 && ((!frame.AoeDisabled && lilies.Lily == LilyCap && ShouldSpendCappedLily(frame, target, level, holyPotency, canHoly))
-                    || (frame.Player.IsMoving == true && !canHoly && !CanCast(frame, Filler))))
+                    || (frame.Player.IsMoving == true && !canHoly && !CanCastOnTarget(frame, Filler, nativeTarget))))
             {
                 if (CanCast(frame, Rapture))
                     return IntentBuild.Gcd(Rapture.Key, ActionTarget.Self);
@@ -64,9 +65,9 @@ internal static class WhiteMageDamage
 
             if (canHoly)
                 return IntentBuild.Gcd(Holy.Key, ActionTarget.Self);
-            if (CanCast(frame, Filler))
+            if (CanCastOnTarget(frame, Filler, nativeTarget))
                 return IntentBuild.Gcd(Filler.Key, ActionTarget.ForObjectId(target.ObjectId));
-            if (frame.Player.IsMoving == true && dotRemaining <= DotMovementRefreshMs && CanCast(frame, Dot))
+            if (frame.Player.IsMoving == true && dotRemaining <= DotMovementRefreshMs && CanCastOnTarget(frame, Dot, nativeTarget))
                 return IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(target.ObjectId));
         }
 
@@ -75,7 +76,7 @@ internal static class WhiteMageDamage
 
     public static ResolverResult Ogcd(ICombatFrame frame, byte level)
     {
-        if (!frame.BurstDisabled && AttackTarget(frame, out var target) && Ready(frame, Presence)
+        if (!frame.BurstDisabled && AttackTarget(frame, out var target, out _) && Ready(frame, Presence)
             && !HasStatus(frame, frame.Player.ObjectId, SacredSightStatus)
             && (level < SacredSightLevel || target is not ({ IsBoss: true } or { IsDummy: true })
                 || frame.Encounter.CombatElapsedMs is not (>= 0 and < OpenerPresenceMs)))
@@ -86,10 +87,11 @@ internal static class WhiteMageDamage
         return ResolverResult.NoDecision;
     }
 
-    private static bool AttackTarget(ICombatFrame frame, out EntitySnapshot target) =>
-        FrameQuery.TryCurrentEntity(frame, out target) && target.IsHostile == true
-        && TargetSelection.Admit(frame, target.ObjectId) == TargetAdmission.Admitted
-        && FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > AttackRange;
+    private static bool AttackTarget(ICombatFrame frame, out EntitySnapshot target, out ulong? nativeTarget) =>
+        TargetQuery.TryAttackTarget(frame, out target, out nativeTarget, AttackRange);
+
+    private static bool CanCastOnTarget(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget) =>
+        CanCast(frame, entry) && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, entry.Key), nativeTarget);
 
     // AoE可用时，比较三次百合加一次苦难这一整组，避免为防溢出牺牲更高的AoE收益。
     private static bool ShouldSpendCappedLily(ICombatFrame frame, in EntitySnapshot target, byte level, float holyPotency, bool canHoly) =>
@@ -101,16 +103,6 @@ internal static class WhiteMageDamage
                 * action.AoeSecondaryPotencyMultiplier)
             : 0;
 
-    private static int CountHits(ICombatFrame frame, Vector3? origin, float radius)
-    {
-        if (origin is not { } position)
-            return 0;
-        var circle = new AoeCircle(position, radius);
-        var count = 0;
-        foreach (ref readonly var entity in frame.Entities.Span)
-            if (entity.IsHostile == true && circle.Contains(entity)
-                && TargetSelection.Admit(frame, entity.ObjectId) == TargetAdmission.Admitted)
-                count++;
-        return count;
-    }
+    private static int CountHits(ICombatFrame frame, Vector3? origin, float radius) =>
+        TargetQuery.CountAdmittedInCircle(frame, origin, radius);
 }

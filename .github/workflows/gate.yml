@@ -3,10 +3,10 @@
 # 仓库是单仓双根：宿主 `AEAssist4.sln` 与 ACR 半边 `acr/AEAssist.ACR.sln`。
 # 门禁按两半分成两个 job，与将来的两个仓一一对应：
 #
-#   * `host`——本体骨架：宿主构建、宿主套件、`-c Experimental` 宿主构建。
+#   * `host`——本体骨架：宿主构建、宿主套件。
 #     这一条里没有任何一步读 ACR 的源码或产物。
 #   * `acr`——职业内容：宿主构建（ACR 以 ProjectReference 依赖宿主工程；抽仓形态换成宿主
-#     编译产物）、ACR 构建、facts/codegen、KPI、ACR 套件、Fidelity、`--ai-run`、Benchmark。
+#     编译产物）、ACR 构建、facts/codegen、KPI、ACR 套件、Fidelity、`ai-run`、Benchmark。
 #     抽仓时这一整个 job 的步骤跟着 `acr/` 走。
 #
 # 本机等价物是 `artifacts/gate-run.ps1 -Subset host|acr|all`（默认 all = 两个 job 的并集）。
@@ -106,13 +106,7 @@ jobs:
       # bin/x64/Release 两份产物，不加这个参数（尤其配 --no-build 时）会静默读到旧 DLL。
       - name: Test host
         shell: powershell
-        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64
-
-      # 第 8 条（宿主半边）：实验构建配置。只构建宿主 sln——ACR 的 Experimental 步骤
-      # 在 ACR job 里；宿主三档配置各写各的目录（Output/Debug|Release|Experimental/），互不覆盖。
-      - name: Build experimental configuration
-        shell: powershell
-        run: dotnet build AEAssist4.sln -c Experimental -p:Platform=x64 -t:Rebuild
+        run: dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --no-build
 
   acr:
     # 与 host 同机同标签；两个 job 各自 checkout、各自构建，不共享工作区。
@@ -172,6 +166,11 @@ jobs:
         shell: powershell
         run: dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 
+      # 离线校验现行 boss 副本轴夹具目录（共享 schema v3 校验器）。
+      - name: Timeline schema verify
+        shell: powershell
+        run: dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules
+
       # B5：先从世界动作表导出 facts.json（只读，不建世界），再逐字节校验提交的 Facts.g.cs。
       # 导出与生成都归 ACR：facts.json 写 ACR 的产物树，`Facts.g.cs` 写在职业包里。
       # 生成器落点与 -c 无关（csproj 的 OutputPath 是 Output/Tools/JobFacts.Codegen/）。
@@ -216,32 +215,28 @@ jobs:
       # 宿主对象走 ProjectReference（抽仓形态是宿主编译产物），与宿主测试无引用关系。
       - name: Test ACR
         shell: powershell
-        run: dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64
+        run: dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --no-build
 
       # 第 7 条：事件级保真——把日志动作重放进模拟世界，逐事件对账。
       - name: Fidelity
         shell: powershell
-        run: dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64
+        run: dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64 --no-build
 
       # ACR 唯一的端到端验收：倒计时预拉 + 六阶段行为（自由 / 关爆发 / 关 DoT / 禁用能力技 /
       # 定时爆发 / 倒计时开怪）。
       #
-      # 模拟器落点按配置分（Output/<配置>/Simulator/），这里**必须是 Release**：
-      # Output/Debug/Simulator/ 下的同名 DLL 可能是一份旧件，跑它等于验一个没构建的版本；
-      # 包也只从 Output/Release/ACR/ 读（前面 Build ACR 已按 Release 构建）。
-      # 无头、不开窗口、约 2 秒。
+      # 入口归 ACR 侧训练器（`Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll ai-run`），
+      # 显式指定 `--config=Release` 从 `Output/Release/ACR/` 装载本轮刚构建的包；无头、不开窗口、约 2 秒。
       - name: AI run
         shell: powershell
-        run: dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --ai-run
+        run: dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll ai-run --config=Release
 
       # 第 5 条：性能门禁。任一档 B/frame 超过"相对 +20% 或绝对 +0.05 B/frame"
       # （两条同时满足才算超）即 exit 1；基线文件缺失也 exit 1。只比分配、不比耗时。
       - name: Benchmark gate
         shell: powershell
-        run: dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
+        run: dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks
 
-      # 第 8 条只有宿主那半有：ACR 半边只声明 `Debug;Release` 两个配置
-      # （`acr/Directory.Build.props`），`-c Experimental` 在 ACR sln 上本来就是无效配置。
       # benchmark 红了也要留下报告——那正是要看它的时刻。
       - name: Upload benchmark report
         if: always()

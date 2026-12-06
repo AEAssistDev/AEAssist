@@ -190,8 +190,9 @@ public sealed class MemApiCombat : IMemApiCombat
     private bool IsBossRank(uint baseId)
     {
         if (_bossRankByBaseId.TryGetValue(baseId, out var cached)) return cached;
-        var row = _dataManager.GetExcelSheet<BNpcBase>()?.GetRow(baseId);
-        var isBossRank = row?.Rank is 2 or 6;
+        var isBossRank = _dataManager.GetExcelSheet<BNpcBase>() is { } sheet
+            && sheet.TryGetRow(baseId, out var row)
+            && row.Rank is 2 or 6;
         _bossRankByBaseId[baseId] = isBossRank;
         return isBossRank;
     }

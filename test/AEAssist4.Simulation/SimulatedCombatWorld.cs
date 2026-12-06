@@ -97,13 +97,21 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private readonly OmnidirectionalFact[] _omnidirectional = new OmnidirectionalFact[FactCapacity];
     private readonly ActionUsableFact[] _actionUsable = new ActionUsableFact[FactCapacity];
     private readonly SimulatedGaugeRule[] _gaugeRules = new SimulatedGaugeRule[GaugeRuleCapacity];
+    // 初始待落地状态容量：轻量起步避开 LOH，写满按需翻倍扩容至 EventCapacity。
+    private const int InitialLandingCapacity = 256;
     // 待落地的状态：一发动作在 use 时刻把「资格已裁决、层数已取好」的 (目标, 状态) 捕获成一条，
     // 排到 `now + StatusLandDelayMs` 的 `StatusLand` 事件里，落地时刻才真正挂状态/拍快照/起算 45 秒。
     // `WorldEvent.SourceOrdinal` 就是本数组的下标；下标只增不复用（与 `Queue.cs` 的 `_queuedFires`
     // 同款按战斗累积、`ClearEvents` 清空），因此上一场残留的陈旧事件靠 `Pending = false` 判掉，
-    // 不会把旧槽读成新状态。落地项按战斗累积、数量与事件同量级，容量取 `EventCapacity` 足够。
-    private readonly StatusLanding[] _landings = new StatusLanding[EventCapacity];
+    // 不会把旧槽读成新状态。
+    private StatusLanding[] _landings = new StatusLanding[InitialLandingCapacity];
     private int _landingCount;
+
+    /// <summary>
+    /// 是否记录诊断日志（<see cref="DamageLog"/>、<see cref="UseLog"/>、<see cref="QueuedFires"/>）。
+    /// 默认开启以兼容全部既有测试与归因工具；离线高频 Rollout 可关闭以消除热路径列表追加。
+    /// </summary>
+    public bool RecordDiagnostics { get; set; } = true;
 
     private int _entityCount;
     private int _partyCount;
@@ -161,6 +169,8 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private long? _gcdDurationOverrideMs;
     // 满级技能速度覆盖；null = 沿用 2500ms 基准。只在 Declare 时作用于仍用基准的 GCD。
     private uint? _skillSpeed;
+    // 满级咏唱速度覆盖；null = 无修正。
+    private uint? _spellSpeed;
     // 满级咏唱速度倍率；1 = 无修正。读条时长 = spec.CastMs × 这个 × 量谱动作速度倍率。
     private float _spellSpeedMultiplier = 1f;
     private ushort _nextExclusiveRecastGroup = SimulatedActionTiming.GcdRecastGroup + 1;
@@ -203,8 +213,8 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
 // 要能答名字。名字由场景 setup 声明，不在替身里另存一份。
 public readonly record struct SimEntity(EntitySnapshot Snapshot, string Name)
 {
-    // 场景可声明原生对象类型，例如不带敌对标志的战斗 NPC。
-    public Dalamud.Game.ClientState.Objects.Enums.ObjectKind? ObjectKind { get; init; }
+    // 场景可声明中立对象类型，例如不带敌对标志的战斗 NPC（由对象层映射为 Dalamud ObjectKind）。
+    public SimObjectKind? ObjectKind { get; init; }
 }
 
 // 世界里的本地玩家：身份 + 采样读数。帧的 `PlayerSnapshot` 与 `IMemApiClient` 的 `PlayerInfo` 都从这一份派生。

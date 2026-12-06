@@ -10,9 +10,12 @@ using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.OnlineData;
 
 // 单份在线 JSON 的后台下载和原子缓存。发布后载荷必须保持不可变，帧线程只读快照。
+// 后台缓存与状态面板需要墙上 UTC 时间戳，因此一并豁免 AEAS0008。
 [SuppressMessage("AEAssist4", "AEAS0010",
     Justification = "Background refresh loop fetches and validates JSON; consumers read the last valid snapshot.")]
-internal sealed class OnlineJsonResource<T>(Uri source, string cachePath, Func<T, bool> isValid) where T : class
+[SuppressMessage("AEAssist4", "AEAS0008",
+    Justification = "Background online cache records wall-clock UTC timestamps for cache metadata and UI status display.")]
+internal sealed class OnlineJsonResource<T>(Uri source, string cachePath, Func<T, bool> isValid) : IAsyncDisposable where T : class
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(15);
@@ -107,6 +110,8 @@ internal sealed class OnlineJsonResource<T>(Uri source, string cachePath, Func<T
         {
         }
     }
+
+    public ValueTask DisposeAsync() => _cache.DisposeAsync();
 
     private void Publish(OnlineResourceSnapshot<T> snapshot) => Volatile.Write(ref _snapshot, snapshot);
 

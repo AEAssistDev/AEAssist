@@ -1,12 +1,13 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework;
 using AEAssist4.Framework.Log;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
-using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.CombatRoutine;
 
 // ACR 包的可回收 ALC：共享 Contracts 与宿主程序集，包内依赖优先。
@@ -60,6 +61,11 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         if (string.Equals(name, ContractName, StringComparison.Ordinal))
             return typeof(IRoutinePackage).Assembly;
 
+        // 优先按当前包目录复用 JobPackCatalog 装载的可回收职业包程序集，
+        // 保证同目录入口包与宿主共享同一份职业包身份，且卸载时不会因全局静态缓存阻断 GC 回收。
+        if (name != null && JobPackCatalog.TryResolvePackAssembly(_packageDirectory, name, out var jobPackAssembly))
+            return jobPackAssembly;
+
         // 首个 ACR 可能先于 Core 使用宿主侧公共依赖（职业包 ABI 等），由当前 Core 的上下文按需
         // 解析同一份——冷启动时 Core 整个住在可回收 ALC 里，`AppDomain` 扫描会先扫到别处的副本。
         if (IsSharedAssemblyName(name) && GetLoadContext(typeof(PackageAssemblyLoadContext).Assembly) is { } coreContext
@@ -85,7 +91,8 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         if (IsSharedAssemblyName(name))
         {
             var shared = AppDomain.CurrentDomain.GetAssemblies()
-                .FirstOrDefault(assembly => !assembly.IsDynamic && GetLoadContext(assembly) is not PackageAssemblyLoadContext
+                .FirstOrDefault(assembly => !assembly.IsDynamic
+                    && GetLoadContext(assembly) is not (PackageAssemblyLoadContext or JobPackAssemblyLoadContext)
                     && string.Equals(assembly.GetName().Name, name, StringComparison.Ordinal));
             if (shared != null)
                 return shared;
@@ -133,14 +140,13 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         || name?.StartsWith("System.", StringComparison.Ordinal) == true
         || name?.StartsWith("Microsoft.", StringComparison.Ordinal) == true;
 
-    private static bool IsSharedAssemblyName(string? name) =>
+    internal static bool IsSharedAssemblyName(string? name) =>
         name != null && SharedAssemblyPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
 
-    // 登记宿主已装载的程序集，供各入口 ALC 的 `Load` 优先复用。
-    //
-    // 也用于职业包：`JobPackCatalog` 用 `LoadFromStream` 装 `*.jobpack.dll`（不锁文件），入口包
-    // 编译期引用了同一个包，靠这条登记让入口 ALC 复用宿主这一份，而不是在包目录里按路径再装第二份
-    // （那会锁住 dll，且同进程出现两份事实表/量谱模型静态）。
+    internal static bool TryGetHostSharedAssembly(string name, [NotNullWhen(true)] out Assembly? assembly) =>
+        HostSharedAssemblies.TryGetValue(name, out assembly);
+
+    // 登记宿主固定共享程序集（Dalamud/ImGui/Lumina/FFXIVClientStructs），供可回收 ALC 复用。
     internal static void AddHostAssembly(Assembly assembly)
     {
         HostSharedAssemblies[assembly.GetName().Name!] = assembly;

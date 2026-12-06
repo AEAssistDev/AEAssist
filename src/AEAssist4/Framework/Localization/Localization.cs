@@ -13,21 +13,26 @@ public sealed class LocalizationService : ILocalization, IDisposable
 {
     private readonly IDalamudHost _host;
     private readonly FrameworkDispatcher _dispatcher;
-    // 两个字典整体换新、从不就地改（`Load`/`RebuildOverlay` 都是先建好再整体赋值），所以跨线程
-    // 读到的永远是某个完整版本。`_externalSources` 不一样：它是就地增删的 Dictionary，必须和
-    // 重建在同一线程上——那由 `OnLanguageChanged` 投递到框架线程保证。
-    private Dictionary<string, string> _strings = new(StringComparer.Ordinal);
+    private readonly IClock? _clock;
+    // 两个字典整体换新、从不就地改（`Load`/`RebuildOverlay` 都是先建好再整体赋值），volatile 保证跨线程
+    // 发布/读取可见性。`_externalSources` 不一样：它是就地增删的 Dictionary，必须和重建在同一线程上——
+    // 那由 `OnLanguageChanged` 投递到框架线程保证。
+    private volatile Dictionary<string, string> _strings = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Assembly> _externalSources = new(StringComparer.Ordinal);
-    private Dictionary<string, string> _overlay = new(StringComparer.Ordinal);
+    private volatile Dictionary<string, string> _overlay = new(StringComparer.Ordinal);
+    // 坏格式模板告警的跨线程无锁限流戳（毫秒，每 5 秒最多一条，防止 ImGui 重绘刷屏）。
+    private long _lastFormatWarnMs = long.MinValue;
+    private const long FormatWarnIntervalMs = 5_000;
 
     public string CurrentLanguage { get; private set; } = string.Empty;
 
     public event Action? LanguageChanged;
 
-    public LocalizationService(IDalamudHost host, FrameworkDispatcher dispatcher)
+    public LocalizationService(IDalamudHost host, FrameworkDispatcher dispatcher, IClock? clock = null)
     {
         _host = host;
         _dispatcher = dispatcher;
+        _clock = clock;
         _host.PluginInterface.LanguageChanged += OnLanguageChanged;
         // 构造发生在框架线程上（DI 解析），所以直接同步加载。
         Load(_host.PluginInterface.UiLanguage);
@@ -36,12 +41,31 @@ public sealed class LocalizationService : ILocalization, IDisposable
     public string Translate(string key, params object?[] args)
     {
         var value = _strings.GetValueOrDefault(key) ?? _overlay.GetValueOrDefault(key, key);
-        // 有参数时模板走 `string.Format`：**模板**里的花括号是格式位，写坏了会当场抛 `FormatException`
-        // ——而调用点大多在 ImGui 绘制路径（框架线程）上，等于把窗口画炸。模板是 loc 表里那条文案
-        // （查不到 key 时就是 key 本身），ACR 包自带表里的归作者，所以这条约束落在"模板"这一侧。
-        // 参数不一样：它是逐字插入的，值里带 `{` 不会出事（`string.Format("{0}", "{")` 原样
-        // 返回 `{`），别把同一条约束写成对参数的要求。
-        return args.Length > 0 ? string.Format(value, args) : value;
+        if (args.Length == 0)
+            return value;
+
+        // 模板里的花括号写坏时会抛 FormatException；捕获后退回原始文案并限流告警，避免画炸 ImGui。
+        try
+        {
+            return string.Format(value, args);
+        }
+        catch (FormatException exception)
+        {
+            if (ShouldLogFormatWarning())
+                CoreLogger.Warning($"Localization format failed for key '{key}': {exception.Message}");
+            return value;
+        }
+    }
+
+    private bool ShouldLogFormatWarning()
+    {
+        if (_clock is null)
+            return Interlocked.Exchange(ref _lastFormatWarnMs, 1) == long.MinValue;
+
+        var now = _clock.ElapsedMs;
+        var previous = Volatile.Read(ref _lastFormatWarnMs);
+        return (previous == long.MinValue || now - previous >= FormatWarnIntervalMs)
+            && Interlocked.CompareExchange(ref _lastFormatWarnMs, now, previous) == previous;
     }
 
     public void RegisterTranslations(string sourceId, Assembly assembly)

@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
-using Xunit;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
@@ -20,7 +19,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // `ActionManager.Instance()` 在无头进程里直接抛（见 `Framework/MemApi/AGENTS.md` 的甲族说明）。
 //
 // 两条装配约束不是啰嗦，都有实测代价：
-//   1. 发帧必须走服务自己那台发布器（构造函数里反射取 `_frames`）。另建一台的话，
+//   1. 发帧必须走服务自己那台发布器（经 `Service.TryPublishFrame` 受控转发）。另建一台的话，
 //      `SetCurrentRotation` → `ConfigureActions` 落在另一边，测试发出的帧里动作表是空的，
 //      `Freeze` 会先报 `ActionUnavailable`，目标那一段根本走不到。
 //   2. rotation 必须是真 `PackageRotationProxy`：它只从 `Metadata` 里取动作 catalog 去
@@ -40,7 +39,6 @@ public sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     // 第二条动作：目录声明 Friendly，用来证明"非敌对意图不过目标准入闸门"。
     public const uint FriendlyActionId = 2;
 
-    private readonly CombatFramePublisher _publisher;
     private readonly PackageRotationProxy _rotation;
 
     public CombatRoutineServiceFixture(uint dataId, ActionCatalog? catalog = null, IMemApiAction? action = null)
@@ -61,7 +59,6 @@ public sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
             new EncounterTimelineLoader(),
             new CombatTimelineService(),
             new WorldProbe(configuration, CombatRoutineServiceStubs.Action(), CombatRoutineServiceStubs.Aura()));
-        _publisher = (CombatFramePublisher)typeof(CombatRoutineService).GetField("_frames", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Service)!;
         _rotation = InstallRotation(catalog);
         Host = new ReportingExecutionHost(Service);
         Scheduler = new CombatScheduler();
@@ -98,7 +95,7 @@ public sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     // 不一定是"这一帧最后的结果"。
     public (bool Published, ContractErrorCode ErrorCode, AttemptId? AttemptId) Execute(Action<CombatFrame> body)
     {
-        var published = _publisher.TryPublish(body);
+        var published = Service.TryPublishFrame(body);
         return (published, Scheduler.LastResult.ErrorCode, Scheduler.LastResult.AttemptId);
     }
 

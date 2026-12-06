@@ -4,7 +4,6 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.JobPack.WhiteMage;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -243,6 +242,148 @@ public sealed class WhiteMageCombatRunTests
         Assert.Contains("gauge=WhiteMage:lily=1,bloodLily=0,lilyRemainingMs=19000", Assert.Single(sink.Rows));
     }
 
+    [Fact]
+    public void LongFightMaintainsMpWithLucidDreamingAndAssize()
+    {
+        var world = World();
+        world.SetPlayer(world.Player with { CurrentMp = 6_000 });
+
+        var run = Run(world, 90_000, lucidThreshold: 70);
+
+        // 90 秒长战应触发至少 2 次醒梦（60s CD）和至少 2 次法令（40s CD），并持续稳定输出不空蓝。
+        Assert.True(run.Count(a => a.ActualId == 7562u) >= 2, "expected Lucid Dreaming to trigger repeatedly in a 90s fight");
+        Assert.True(run.Count(a => a.ActualId == 3571u) >= 2, "expected Assize to restore MP repeatedly in a 90s fight");
+        Assert.True(run.Count(a => a.ActualId == 25859u) >= 20, "expected sustained Glare III casts throughout the fight");
+        Assert.True(world.Player.CurrentMp > 0, $"expected positive MP after sustained fight, got {world.Player.CurrentMp}");
+    }
+
+    [Fact]
+    public void LowMpRaiseUsesThinAirForFreeCastAndLucidDreamingRecoversMp()
+    {
+        var deadTank = Ally(FirstAlly, 2, 0, 5) with { Role = JobRole.Tank };
+        var world = World(100, deadTank);
+        world.SetPlayer(world.Player with { CurrentMp = 1_000 });
+
+        var run = Run(world, 15_000, lucidThreshold: 70);
+
+        // 蓝量不足 2400 时，必须先开无中生有（7430）+ 即刻咏唱（7561）免费拉人（125），并开启醒梦（7562）持续回蓝。
+        var raiseSequence = run.Where(a => a.ActualId is 7430u or 7561u or 125u).Select(a => a.ActualId).ToArray();
+        Assert.Equal([7430u, 7561u, 125u], raiseSequence);
+        Assert.Contains(run, a => a.ActualId == 7562u);
+        Assert.True(world.Player.CurrentMp > 1_000, $"expected Lucid Dreaming to recover MP above 1000, got {world.Player.CurrentMp}");
+    }
+
+    [Theory]
+    [InlineData(100, 16534u)]
+    [InlineData(74, 16531u)]
+    public void MovingSkipsCastTimeFillerAndSpendsInstantLilySpell(byte level, uint expectedLilySpell)
+    {
+        var world = World(level);
+        world.SetPlayer(world.Player with { IsMoving = true });
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 10_000) });
+        // 目标已有充足的天辉 DoT，移动期间不读条闪耀/神圣，转而用瞬发百合（狂喜/慰藉）续血百合。
+        world.SetStatuses([new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, world.Player.ObjectId, 20_000, 1)]);
+
+        var run = Run(world, 2_500);
+
+        Assert.DoesNotContain(run, a => a.ActualId is 16533u or 25859u or 139u or 25860u);
+        Assert.Contains(run, a => a.ActualId == expectedLilySpell);
+    }
+
+    [Fact]
+    public void MovingWithoutLiliesRefreshesDiaEarlyInsteadOfCastingGlare()
+    {
+        var world = World();
+        world.SetPlayer(world.Player with { IsMoving = true });
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 0, 19_000) });
+        // 天辉剩余 6000ms（大于常态 2400ms，但在移动续 DoT 窗口 7500ms 内），移动时应切瞬发天辉而非卡死读条。
+        world.SetStatuses([new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, world.Player.ObjectId, 6_000, 1)]);
+
+        var run = Run(world, 2_000);
+
+        Assert.DoesNotContain(run, a => a.ActualId == 25859u);
+        Assert.Contains(run, a => a.ActualId == 16532u && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void MovingEmergencyHealFallsBackToInstantRegenWhenNoLilyIsAvailable()
+    {
+        var hurt = Ally(FirstAlly, 2, 30, 5);
+        var world = World(100, hurt);
+        world.SetPlayer(world.Player with { IsMoving = true });
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 0, 19_000) });
+
+        var run = Run(world, 2_000);
+
+        // 移动且无百合时无法读条救疗/治疗，应退化为瞬发再生（137）急救，且不读条救疗（135）/治疗（120）。
+        Assert.DoesNotContain(run, a => a.ActualId is 135u or 120u);
+        Assert.Contains(run, a => a.ActualId == 137u && a.TargetObjectId == hurt.ObjectId);
+    }
+
+    [Fact]
+    public void MovingRaiseUsesSwiftcastAndPrioritizesHealerOverTankAndDps()
+    {
+        var deadDps = Ally(FirstAlly, 2, 0, 5) with { Role = JobRole.MeleeDps };
+        var deadTank = Ally(FirstAlly + 1, 3, 0, 6) with { Role = JobRole.Tank };
+        var deadHealer = Ally(FirstAlly + 2, 4, 0, 7) with { Role = JobRole.Healer };
+        var world = World(100, deadDps, deadTank, deadHealer);
+        world.SetPlayer(world.Player with { IsMoving = true });
+
+        var run = Run(world, 6_000);
+
+        var swiftcast = Assert.Single(run, a => a.ActualId == 7561u);
+        var raise = Assert.Single(run, a => a.ActualId == 125u);
+        Assert.True(swiftcast.SubmittedAtMs <= raise.SubmittedAtMs);
+        Assert.Equal(deadHealer.ObjectId, raise.TargetObjectId);
+        Assert.True(world.TryGetStatus(WhiteMageJobFacts.RaisePendingStatus, (uint)deadHealer.ObjectId, out _));
+    }
+
+    [Fact]
+    public void CriticalLivingAllyDelaysSwiftcastRaiseUntilEmergencyHealIsHandled()
+    {
+        var deadTank = Ally(FirstAlly, 2, 0, 5) with { Role = JobRole.Tank };
+        var criticalAlly = Ally(FirstAlly + 1, 3, 20, 6) with { Role = JobRole.MeleeDps };
+        var world = World(100, deadTank, criticalAlly);
+
+        var run = Run(world, 1_500);
+
+        // 存在血线低于 35% 的存活队友时，必须先救急治疗（天赐/慰藉/救疗），不得在队友垂危时抢先拉人。
+        Assert.DoesNotContain(run, a => a.ActualId == 125u);
+        Assert.Contains(run, a => a.ActualId is 140u or 3570u or 16531u or 135u && a.TargetObjectId == criticalAlly.ObjectId);
+    }
+
+    [Fact]
+    public void MultipleInjuredAlliesPrioritizeLowestHpTargetBeforeGroupOrSecondaryTargets()
+    {
+        var moderate = Ally(FirstAlly, 2, 48, 4);
+        var critical = Ally(FirstAlly + 1, 3, 22, 5);
+        var injured = Ally(FirstAlly + 2, 4, 32, 6);
+        var world = World(100, moderate, critical, injured);
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 10_000) });
+
+        var run = Run(world, 1_500);
+
+        // 多队友残血时，能力技（天赐 140）和急救 GCD（慰藉 16531）必须优先锁定血量最低的 22% 队友。
+        var firstSingleHeal = run.First(a => a.ActualId is 140u or 3570u or 16531u or 135u);
+        Assert.Equal(critical.ObjectId, firstSingleHeal.TargetObjectId);
+    }
+
+    [Fact]
+    public void ClusteredModeratePartyDamageUsesCureIIIWhenLiliesAreEmptyAndHotIsActive()
+    {
+        var allyA = Ally(FirstAlly, 2, 55, 4);
+        var allyB = Ally(FirstAlly + 1, 3, 58, 5);
+        var allyC = Ally(FirstAlly + 2, 4, 60, 6);
+        var world = World(100, allyA, allyB, allyC);
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 0, 19_000) });
+        // 已有医养持续恢复且无百合，3 名非危急队友聚集在愈疗 10m 范围内时，应选择愈疗（131）。
+        world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, WhiteMageJobFacts.MedicaIIIStatus, world.Player.ObjectId, 12_000, 1)]);
+
+        var run = Run(world, 2_500);
+
+        Assert.Contains(run, a => a.ActualId == 131u);
+    }
+
     private static WhiteMageGauge Gauge(SimulatedCombatWorld world)
     {
         Assert.True(world.TryReadGauge(out var payload));
@@ -293,22 +434,30 @@ public sealed class WhiteMageCombatRunTests
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
         });
-        var manager = App.Resolve<RotationManager>();
-        PackageSessionTests.TestPackage.FromWhiteMage().InstallInto(manager.AcrRootDirectory, "WhiteMageAI");
-        manager.ReloadAll();
-        Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WhiteMageAI::ai.whm"));
-        var configuration = App.Resolve<Configuration>();
-        configuration.TargetSelector.Enabled = false;
-        configuration.CombatRoutine.AutoMitigation = mitigate;
-        var combat = App.Resolve<ICombatRoutineService>();
-        combat.IsEnabled = false;
-        host.MockFramework.TriggerFrame();
-        var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-        if (!heal)
-            Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
-        ui.PublishFrame();
-        host.MockFramework.TriggerFrame();
-        return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            PackageSessionTests.TestPackage.FromWhiteMage().InstallInto(manager.AcrRootDirectory, "WhiteMageAI");
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WhiteMageAI::ai.whm"));
+            var configuration = App.Resolve<Configuration>();
+            configuration.TargetSelector.Enabled = false;
+            configuration.CombatRoutine.AutoMitigation = mitigate;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            if (!heal)
+                Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
+            ui.PublishFrame();
+            host.MockFramework.TriggerFrame();
+            return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);
+        }
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+        }
     }
 
     private static PartyMemberSnapshot Ally(ulong id, byte slot, uint hp, float x) =>

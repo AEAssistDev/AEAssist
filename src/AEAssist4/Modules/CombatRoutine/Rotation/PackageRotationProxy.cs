@@ -53,6 +53,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public PackageSessionKey SessionKey => _sessionKey;
     public ActionCatalog ActionCatalog => Metadata.ActionCatalog;
     public IReadOnlyList<ICustomUiTab> CustomUiTabs => Metadata.CustomUiTabs;
+    public IReadOnlyList<string> CustomUiTabKeys => _callbacks.CustomUiTabKeys;
     public IReadOnlyList<RotationFactDeclaration> FactDeclarations => _facts.Declarations;
     public ITimelineFactSource? FactSource => _facts;
     public IReadOnlyDictionary<string, SettingValue>? SettingsValues { get; set; }
@@ -64,8 +65,9 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         // delegate-first：按 resolverKey 查表找到该声明的 handler cell；未命中或回调失败一律 NoDecision。
         if (Faulted || !_callbacks.Resolvers.TryGetValue(resolverKey, out var id))
             return ResolverResult.NoDecision;
-        var context = new ResolverContext(epoch, Invocation(InvocationKind.Resolver, resolverKey), SettingsValues, _facts);
-        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.Resolve, callback => ((ResolverCallback)callback)(frame, context));
+        var state = (Frame: frame, Context: new ResolverContext(epoch, Invocation(InvocationKind.Resolver, resolverKey), SettingsValues, _facts));
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.Resolve, in state,
+            static (callback, s) => ((ResolverCallback)callback)(s.Frame, s.Context));
         Observe(result);
         return result.Succeeded ? result.Value : ResolverResult.NoDecision;
     }
@@ -84,9 +86,9 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     {
         if (Faulted || callbackId is not { } id)
             return null;
-        var context = new ResolverContext(epoch, Invocation(InvocationKind.Resolver, source), SettingsValues, _facts);
-        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.Mitigation,
-            callback => ((MitigationCallback)callback)(frame, context, request));
+        var state = (Frame: frame, Context: new ResolverContext(epoch, Invocation(InvocationKind.Resolver, source), SettingsValues, _facts), Request: request);
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.Mitigation, in state,
+            static (callback, s) => ((MitigationCallback)callback)(s.Frame, s.Context, s.Request));
         Observe(result);
         return result.Succeeded ? result.Value : null;
     }
@@ -98,9 +100,9 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         _targetingFrame.Update(frame);
         try
         {
-            var context = new ResolverContext(epoch, Invocation(InvocationKind.Resolver, "aoe-targeting"), SettingsValues);
-            var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.AoeTargeting,
-                callback => ((AoeTargetingCallback)callback)(_targetingFrame, context, targets));
+            var state = (Frame: (ICombatFrame)_targetingFrame, Context: new ResolverContext(epoch, Invocation(InvocationKind.Resolver, "aoe-targeting"), SettingsValues), Targets: targets);
+            var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.AoeTargeting, in state,
+                static (callback, s) => ((AoeTargetingCallback)callback)(s.Frame, s.Context, s.Targets));
             Observe(result);
             return result.Succeeded ? result.Value : default;
         }
@@ -115,8 +117,9 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         // 未命中表示无此 command；回调失败保守 Rejected。
         if (Faulted || !_callbacks.Commands.TryGetValue(commandName, out var id))
             return NamedCommandResult.Rejected;
-        var context = new NamedCommandContext(epoch, Invocation(InvocationKind.NamedCommand, commandName), SettingsValues, _facts);
-        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.NamedCommand, callback => ((NamedCommandCallback)callback)(frame, context));
+        var state = (Frame: frame, Context: new NamedCommandContext(epoch, Invocation(InvocationKind.NamedCommand, commandName), SettingsValues, _facts));
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.NamedCommand, in state,
+            static (callback, s) => ((NamedCommandCallback)callback)(s.Frame, s.Context));
         Observe(result);
         return result.Succeeded ? result.Value : NamedCommandResult.Rejected;
     }
@@ -126,8 +129,9 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         // 未命中或回调失败视为 callback 故障 Abort。
         if (Faulted || !_callbacks.Plans.TryGetValue(invocation.PlanKey, out var id))
             return PlanStepResult.Abort(PlanAbortReason.CallbackFault);
-        var context = new PlanContext(epoch, Invocation(InvocationKind.PlanStep, $"{invocation.PlanKey}:{invocation.StepKey}"), invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts);
-        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.PlanStep, callback => ((PlanStepCallback)callback)(frame, context));
+        var state = (Frame: frame, Context: new PlanContext(epoch, Invocation(InvocationKind.PlanStep, $"{invocation.PlanKey}:{invocation.StepKey}"), invocation.ActivationId, invocation.StepKey, invocation.PreviousOutcome, invocation.RetryCount, SettingsValues, _facts));
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.PlanStep, in state,
+            static (callback, s) => ((PlanStepCallback)callback)(s.Frame, s.Context));
         Observe(result);
         return result.Succeeded ? result.Value : PlanStepResult.Abort(PlanAbortReason.CallbackFault);
     }
@@ -145,11 +149,11 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public void OnUpdate(ICombatFrame frame, long epoch)
     {
         if (Faulted || _callbacks.Update is not { } updateId) return;
-        var context = new LifecycleContext(epoch, Invocation(InvocationKind.Update, "update"), SettingsValues, _facts);
-        var result = _registry.Invoke<object?>(updateId, _sessionKey, PackageCallbackKind.Update, callback =>
+        var state = (Frame: frame, Context: new LifecycleContext(epoch, Invocation(InvocationKind.Update, "update"), SettingsValues, _facts));
+        var result = _registry.Invoke(updateId, _sessionKey, PackageCallbackKind.Update, in state, static (callback, s) =>
         {
-            ((LifecycleUpdateCallback)callback)(frame, context);
-            return null;
+            ((LifecycleUpdateCallback)callback)(s.Frame, s.Context);
+            return 0;
         });
         Observe(result);
         // 失败已被 registry 边界吞掉；Update 每帧继续尝试，不因异常停用。
@@ -158,11 +162,23 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public void OnExecutionEvent(ExecutionEvent executionEvent, ICombatFrame frame)
     {
         if (Faulted || _callbacks.ExecutionEvent is not { } eventId) return;
-        var context = new ExecutionEventContext(executionEvent.AttemptId?.Epoch ?? 0, Invocation(InvocationKind.ExecutionEvent, "execution-event"), SettingsValues, _facts);
-        var result = _registry.Invoke<object?>(eventId, _sessionKey, PackageCallbackKind.ExecutionEvent, callback =>
+        var state = (Event: executionEvent, Frame: frame, Context: new ExecutionEventContext(executionEvent.AttemptId?.Epoch ?? 0, Invocation(InvocationKind.ExecutionEvent, "execution-event"), SettingsValues, _facts));
+        var result = _registry.Invoke(eventId, _sessionKey, PackageCallbackKind.ExecutionEvent, in state, static (callback, s) =>
         {
-            ((ExecutionEventCallback)callback)(executionEvent, frame, context);
-            return null;
+            ((ExecutionEventCallback)callback)(s.Event, s.Frame, s.Context);
+            return 0;
+        });
+        Observe(result);
+    }
+
+    public void DrawCustomUiTab(string tabNameKey, ICustomUiTabContext context)
+    {
+        if (Faulted || _callbacks.CustomUiTabs is null || !_callbacks.CustomUiTabs.TryGetValue(tabNameKey, out var id))
+            return;
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.CustomUiTab, in context, static (callback, ctx) =>
+        {
+            ((Action<ICustomUiTabContext>)callback)(ctx);
+            return 0;
         });
         Observe(result);
     }
@@ -195,10 +211,10 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         if (id is not { } callbackId || (Faulted && !attemptEvenWhenFaulted))
             return LifecycleNoticeResult.Success;
         var context = new LifecycleContext(0, Invocation(InvocationKind.Lifecycle, key), SettingsValues, _facts);
-        var result = _registry.Invoke<object?>(callbackId, _sessionKey, kind, callback =>
+        var result = _registry.Invoke(callbackId, _sessionKey, kind, in context, static (callback, ctx) =>
         {
-            ((LifecycleNoticeCallback)callback)(context);
-            return null;
+            ((LifecycleNoticeCallback)callback)(ctx);
+            return 0;
         });
         Observe(result);
         return result.Succeeded ? LifecycleNoticeResult.Success : LifecycleNoticeResult.Faulted(DescribeFault(result));
@@ -232,4 +248,8 @@ public sealed class PackageCallbackMap
     /// <summary>每帧更新 cell；作者没声明 OnUpdate 时为 null。</summary>
     public CallbackId? Update { get; init; }
     public CallbackId? ExecutionEvent { get; init; }
+    /// <summary>自定义 UI 页签名称键（声明顺序；纯字符串，不持有包对象引用）。</summary>
+    public IReadOnlyList<string> CustomUiTabKeys { get; init; } = [];
+    /// <summary>自定义 UI 页签绘制 cell 映射。</summary>
+    public Dictionary<string, CallbackId>? CustomUiTabs { get; init; }
 }

@@ -14,19 +14,19 @@
     <PackageReference Include="xunit.v3" Version="3.2.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.9" />
-    <PackageReference Include="OpenTK" Version="4.9.3" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.Simulation\AEAssist4.Simulation.csproj" />
-    <ProjectReference Include="..\..\..\test\AEAssist4.Simulator\AEAssist4.Simulator.csproj" />
+    <ProjectReference Include="..\..\..\test\AEAssist4.Simulator.Mocks\AEAssist4.Simulator.Mocks.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.MachinistAI\AEAssist.ACR.MachinistAI.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WhiteMageAI\AEAssist.ACR.WhiteMageAI.csproj" ReferenceOutputAssembly="false" />
@@ -38,6 +38,7 @@
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Warrior\AEAssist4.JobPack.Warrior.csproj" />
     <!-- trainer 是 Exe，被库工程引用时只取程序集，不把入口点带进来。 -->
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
+    <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Research\AEAssist4.BardAI.Research.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
     <Using Include="AEAssist4.CombatRoutine.Training" />
     <Using Include="AEAssist4.CombatRoutine.Training.Profiles" />
@@ -64,8 +65,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 宿主夹具（机制 profile 与 boss 轴）：构建期从宿主树复制，测试不读宿主源码目录。 -->
-    <Content Include="$(HostFixturesDir)Profiles\*.json">
+    <!-- 机制 profile（ACR 侧）与宿主 boss 轴夹具：构建期复制到输出目录，测试不读宿主源码目录。 -->
+    <Content Include="$(AcrProfilesDir)*.json">
       <Link>host-fixtures\Profiles\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

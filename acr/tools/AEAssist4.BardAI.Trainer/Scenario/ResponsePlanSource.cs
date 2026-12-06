@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using AEAssist.ACR.BardAI.Policy;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
 
 namespace AEAssist4.BardAI.Trainer.Scenario;
 

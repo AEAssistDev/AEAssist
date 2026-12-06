@@ -1,5 +1,7 @@
 using AEAssist.ACR.BardAI.Bard;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
 
 using AEAssist.ACR.BardAI.Valuation;
 
@@ -22,7 +24,7 @@ public sealed class BardObservation
     /// 队友支援窗口的周期（毫秒）。**包看不到世界**，这里按 `ElapsedMs` 自己重算相位，数字与
     /// `SimulatedPartySpec.Default` 重复一份；两边必须逐位相等。
     /// </summary>
-    public const long PartyBuffCycleMs = 120_000;
+    public const long PartyBuffCycleMs = RaidBuffQuery.CycleMs;
 
     /// <summary>
     /// 支援窗口起点的**默认**位置（毫秒）：每 120 秒的第 5 秒进窗口。真起点是 <see cref="PartyWindowStartMs"/>
@@ -225,7 +227,7 @@ public sealed class BardObservation
         var songRemaining = gauge.SongRemainingMs;
         var repertoire = (int)gauge.Repertoire;
         var soulVoice = (int)gauge.SoulVoice;
-        var codaCount = FrameQuery.CodaCount(gauge);
+        var codaCount = gauge.CodaCount();
 
         var caustic = targetId == 0 ? 0 : FrameQuery.OwnedStatusRemaining(frame, targetId, BardStatusIds.CausticBite) ?? 0;
         var storm = targetId == 0 ? 0 : FrameQuery.OwnedStatusRemaining(frame, targetId, BardStatusIds.Stormbite) ?? 0;
@@ -263,6 +265,10 @@ public sealed class BardObservation
                 ? Math.Max(0, now - _combatFirstSeenMs)
                 : 0;
         var partyBuff = PartyBuffPhase(elapsed, _partyWindowStartMs);
+        // 统一复用团辅状态表识别队友实发团辅（排除诗人自身施加的状态，避免提前触发模拟相位），并与周期相位取并集。
+        var observedPartyBuffMs = RaidBuffQuery.ActiveRemainingMs(frame, targetId, excludePlayerSource: true);
+        var partyBuffActive = partyBuff.Active || observedPartyBuffMs > 0;
+        var nextPartyBuffMs = partyBuffActive ? 0 : partyBuff.NextMs;
 
         // 目标表：时间轴声明「有哪些、谁是焦点、何时消失」，帧负责「此刻的 id / HP / DoT」；
         // 没有目标表时只建当前目标一格，单目标逻辑读的仍是同一批字段。
@@ -297,8 +303,8 @@ public sealed class BardObservation
             gcdRemaining,
             weaveCapacity,
             inCombat,
-            partyBuff.Active,
-            partyBuff.NextMs)
+            partyBuffActive,
+            nextPartyBuffMs)
         {
             HasPotionBuff = potionBuff,
             IsDead = player.IsDead == true,

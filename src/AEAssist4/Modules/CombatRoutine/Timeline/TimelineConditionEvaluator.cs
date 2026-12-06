@@ -34,7 +34,6 @@ public static class TimelineConditionEvaluator
             case TimelineCompareCondition value: return Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
             case TimelineEventCondition value: return Enum.IsDefined((CombatEventKind)value.EventKind);
             case TimelineActionCondition value: return !string.IsNullOrWhiteSpace(value.ActionKey.Value) && Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
-            case TimelineBardGaugeCondition value: return Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
             case TimelineJobGaugeCondition value: return !string.IsNullOrWhiteSpace(value.Field) && Enum.IsDefined(value.Operator);
             case TimelineSourceStatusCondition value: return value.StatusId != 0 && value.TargetObjectId != 0 && value.MinimumRemainingMs is null or >= 0;
             case TimelineEncounterCondition value: return Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
@@ -70,7 +69,6 @@ public static class TimelineConditionEvaluator
                 return ReadFact(value.Fact, frame) is { } fact ? Compare(fact, value.Operator, value.Value) : TimelineTruth.Unknown;
             case TimelineEventCondition value: return MatchEvent(value, frame);
             case TimelineActionCondition value: return ActionFact(value, frame);
-            case TimelineBardGaugeCondition value: return GaugeFact(value, frame);
             case TimelineJobGaugeCondition value: return JobGaugeFact(value.Field, value.Operator, value.Value, frame);
             case TimelineSourceStatusCondition value: return StatusFact(value, frame);
             case TimelineEncounterCondition value: return EncounterFact(value, frame);
@@ -198,22 +196,6 @@ public static class TimelineConditionEvaluator
             _ => null
         };
         return value is { } number ? Compare(number, condition.Operator, condition.Value) : TimelineTruth.Unknown;
-    }
-
-    private static TimelineTruth GaugeFact(TimelineBardGaugeCondition condition, in CombatFrame frame)
-    {
-        // 遗留类型冻结在 ABI 里，但求值不再认识诗人：把枚举映射成字段名，与 `jobGauge` 走同一条包路径。
-        string? field = condition.Fact switch
-        {
-            TimelineBardGaugeFact.ActiveSong => "ActiveSong",
-            TimelineBardGaugeFact.SongRemainingMs => "SongRemainingMs",
-            TimelineBardGaugeFact.Repertoire => "Repertoire",
-            TimelineBardGaugeFact.SoulVoice => "SoulVoice",
-            TimelineBardGaugeFact.CodaCount => "CodaCount",
-            // 枚举里没有的 fact 是 Unknown，不是 0——将来加成员忘了补这里时，`{"op":"Equal","value":0}` 不该当场成立。
-            _ => null
-        };
-        return JobGaugeFact(field, condition.Operator, condition.Value, frame);
     }
 
     // 量谱字段的解释权在职业包：字段名是包与量谱世界之间的契约，宿主只负责把载荷和字段名递过去。

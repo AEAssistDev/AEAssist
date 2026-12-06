@@ -10,8 +10,9 @@ namespace AEAssist4.Framework.MemApi;
 // 而"按职业分发"恰好是这块里唯一带分支的逻辑，做成只依赖两个接口的静态纯函数之后，
 // 22 条路径就能用假 `IMemApiJobGauge` 全部走一遍。
 //
-// **职业包先回答**：注册了职业包的职业（诗人/机工）由包把 typed 量谱读成载荷；宿主不认这两个职业的量谱形状。
-// 剩下的 19 个分支留在宿主，因为它们的量谱类型是 ABI 的一部分，不需要包也能装。
+// **职业包先回答**：已注册职业包的职业（当前 ACR 侧含诗人/机工/白魔/战士）由包把 typed 量谱读成载荷；
+// 诗人/机工/白魔不在宿主留分支，其余 18 个分支留在宿主作为无包时的兜底（含战士，确保仅跑宿主单测或
+// 未装载 WarriorJobPack 时仍可读出基础兽魂量谱；装载 WarriorJobPack 后由职业包优先接管）。
 //
 // **一帧只装一个职业**：有量谱分区的职业各走一个分支，其余（基础职业、能工采集匠、青魔法师）返回 false。
 // 返回 false 时帧上的量谱缺失，但**帧照发**——量谱只是帧的一项事实，读不到不等于整帧不可信。
@@ -51,6 +52,7 @@ internal static class JobGaugeMapping
                 payload = new(JobGaugeKind.Paladin, PayloadSchemaVersion, null) { Paladin = source.Paladin };
                 return true;
             case JobId.Warrior:
+                // 仅作未注册 WarriorJobPack 时的宿主兜底；装载 WarriorJobPack 后会由上方 JobPackRegistry 优先接管。
                 payload = new(JobGaugeKind.Warrior, PayloadSchemaVersion, null) { Warrior = source.Warrior };
                 return true;
             case JobId.DarkKnight:

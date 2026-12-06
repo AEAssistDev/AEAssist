@@ -42,6 +42,28 @@ public sealed class ProductionAcceptanceTests
         Assert.False(result.Context.IsAlive, "collectible AI package context remained alive after the production session closed");
     }
 
+    // 全职业生产包（诗人/机工/白魔/战士）可回收 ALC 装载、运行、热重载与卸载回收防泄漏门禁。
+    [Theory]
+    [InlineData("BardAI", "AEAssist.ACR.BardAI", "ai.bard", JobId.Bard)]
+    [InlineData("MachinistAI", "AEAssist.ACR.MachinistAI", "ai.mch", JobId.Machinist)]
+    [InlineData("WhiteMageAI", "AEAssist.ACR.WhiteMageAI", "ai.whm", JobId.WhiteMage)]
+    [InlineData("WarriorAI", "AEAssist.ACR.WarriorAI", "ai.war", JobId.Warrior)]
+    public void EveryProductionPackageRunsThroughCoordinatorReloadsAndCollectsAfterClose(
+        string folder,
+        string expectedPackageId,
+        string expectedRotationId,
+        JobId job)
+    {
+        var (initialContext, reloadedContext) = RunAndReloadProductionPackage(
+            folder, expectedPackageId, expectedRotationId, job);
+
+        CollectUntilUnloaded(initialContext);
+        CollectUntilUnloaded(reloadedContext);
+
+        Assert.False(initialContext.IsAlive, $"collectible ALC for '{folder}' (before reload) remained alive after unload");
+        Assert.False(reloadedContext.IsAlive, $"collectible ALC for '{folder}' (after reload) remained alive after close");
+    }
+
     [Fact]
     public void ProfileDrivenAiLoadReloadCloseAndUnload()
     {
@@ -738,6 +760,64 @@ public sealed class ProductionAcceptanceTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference Initial, WeakReference Reloaded) RunAndReloadProductionPackage(
+        string folder,
+        string expectedPackageId,
+        string expectedRotationId,
+        JobId job)
+    {
+        using var fixture = new ProductionPackageFixture(job);
+        fixture.InstallPackage(PackageFor(folder), folder);
+        fixture.Manager.ReloadAll();
+
+        var initial = Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
+        Assert.Equal(new PackageId(expectedPackageId), initial.Identity.PackageId);
+        Assert.Equal(new RotationId(expectedRotationId), initial.Identity.RotationId);
+        Assert.True(fixture.Manager.SelectRotationByKey(initial.Key));
+
+        var initialAssembly = fixture.GetCallbackAssembly(initial.SessionKey);
+        Assert.Same(typeof(IRoutinePackage).Assembly, initialAssembly.GetReferencedAssemblies()
+            .Select(Assembly.Load).Single(assembly => assembly.GetName().Name == typeof(IRoutinePackage).Assembly.GetName().Name));
+        var initialContext = new WeakReference(AssemblyLoadContext.GetLoadContext(initialAssembly)!);
+        var initialSessionKey = initial.SessionKey;
+
+        fixture.Advance();
+        Assert.True(fixture.Source.SampledActions > 0, $"the package catalog for '{folder}' was never sampled");
+
+        initialAssembly = null!;
+        initial = null!;
+
+        fixture.Manager.Reload(folder);
+        var reloaded = fixture.Manager.Snapshot.CurrentRotation;
+        Assert.NotNull(reloaded);
+        Assert.Equal(new PackageId(expectedPackageId), reloaded.Identity.PackageId);
+        Assert.Equal(new RotationId(expectedRotationId), reloaded.Identity.RotationId);
+        Assert.NotEqual(initialSessionKey, reloaded.SessionKey);
+
+        var reloadedAssembly = fixture.GetCallbackAssembly(reloaded.SessionKey);
+        var reloadedContext = new WeakReference(AssemblyLoadContext.GetLoadContext(reloadedAssembly)!);
+
+        fixture.Advance();
+        Assert.True(fixture.Source.SampledActions > 0, $"the reloaded package catalog for '{folder}' was never sampled");
+
+        reloadedAssembly = null!;
+        reloaded = null;
+        fixture.Manager.Dispose();
+        Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Equal(0, fixture.Manager.Snapshot.LoadedFolderCount);
+        return (initialContext, reloadedContext);
+    }
+
+    private static PackageSessionTests.TestPackage PackageFor(string folder) => folder switch
+    {
+        "BardAI" => PackageSessionTests.TestPackage.FromAi(),
+        "MachinistAI" => PackageSessionTests.TestPackage.FromMachinist(),
+        "WhiteMageAI" => PackageSessionTests.TestPackage.FromWhiteMage(),
+        "WarriorAI" => PackageSessionTests.TestPackage.FromWarrior(),
+        _ => throw new ArgumentOutOfRangeException(nameof(folder), folder, "Unknown production package folder."),
+    };
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference Context, AttemptId Attempt) RunBuiltAiProductionPath()
     {
         using var fixture = new ProductionPackageFixture();
@@ -898,7 +978,7 @@ public sealed class ProductionAcceptanceTests
         private readonly RotationUiService _ui = new();
         private readonly IFrameworkUpdate _coordinator;
 
-        public ProductionPackageFixture()
+        public ProductionPackageFixture(JobId currentJob = JobId.Bard)
         {
             _root = Path.Combine(Path.GetTempPath(), "AEAssist4.ProductionAi", Guid.NewGuid().ToString("N"));
             var assemblyDirectory = Path.Combine(_root, "bin", "plugin");
@@ -908,11 +988,11 @@ public sealed class ProductionAcceptanceTests
             configuration.CombatRoutine.IsEnabled = true;
             // 生产验收不测探针：关掉它，免得每条用例都往进程级日志 sink 里写 WORLD 行。
             configuration.Probe.Enabled = false;
-            Source = new ProductionSource();
+            Source = new ProductionSource(currentJob);
             var actions = ActionProxy.Create();
             Actions = (ActionProxy)(object)actions;
             var auras = DispatchProxyStub.Create<IMemApiAura>((method, _) => method.Name == "IsInCombat" ? true : method.Name == "IsBetweenAreas" ? false : DispatchProxyStub.Default(method.ReturnType));
-            var client = DispatchProxyStub.Create<IMemApiClient>((method, _) => method.Name == "get_IsDead" ? false : method.Name == "get_CurrentJob" ? (JobId?)JobId.Bard : DispatchProxyStub.Default(method.ReturnType));
+            var client = DispatchProxyStub.Create<IMemApiClient>((method, _) => method.Name == "get_IsDead" ? false : method.Name == "get_CurrentJob" ? (JobId?)currentJob : DispatchProxyStub.Default(method.ReturnType));
             var commands = DispatchProxyStub.Create<ICommandManager>((method, _) => method.Name is "AddHandler" or "RemoveHandler" ? false : DispatchProxyStub.Default(method.ReturnType));
             var chatGui = DispatchProxyStub.Create<IChatGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
             var toastGui = DispatchProxyStub.Create<IToastGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
@@ -936,7 +1016,12 @@ public sealed class ProductionAcceptanceTests
         {
             // 铺法只有一份：`PackageSessionTests.TestPackage.InstallInto`（入口按目录名命名 + 连子目录复制）。
             // 只 `EnumerateFiles(Root)` 铺顶层会静默漏掉包的其余内容。
-            PackageSessionTests.TestPackage.FromAi().InstallInto(Manager.AcrRootDirectory, "BardAI");
+            InstallPackage(PackageSessionTests.TestPackage.FromAi(), "BardAI");
+        }
+
+        public void InstallPackage(PackageSessionTests.TestPackage package, string folder)
+        {
+            package.InstallInto(Manager.AcrRootDirectory, folder);
         }
 
         public void Advance() { Source.NowMs += 10; _coordinator.OnFrameworkUpdate(); }
@@ -947,6 +1032,21 @@ public sealed class ProductionAcceptanceTests
             var directory = Path.Combine(_root, "config", "Timelines", "default");
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, name + ".json"), json);
+        }
+
+        public Assembly GetCallbackAssembly(PackageSessionKey sessionKey)
+        {
+            var registry = typeof(RotationManager).GetField("_registry", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Manager)!;
+            var callbacks = (System.Collections.IEnumerable)registry.GetType().GetField("_callbacks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(registry)!;
+            foreach (var callback in callbacks)
+            {
+                var cell = callback!.GetType().GetProperty("Value")!.GetValue(callback)!;
+                if (!Equals(cell.GetType().GetProperty("Owner")!.GetValue(cell), sessionKey))
+                    continue;
+                var packageCallback = (Delegate)cell.GetType().GetProperty("Callback")!.GetValue(cell)!;
+                return packageCallback.Target?.GetType().Assembly ?? packageCallback.Method.DeclaringType!.Assembly;
+            }
+            throw new InvalidOperationException("The package did not register callbacks for its session.");
         }
 
         public object GetCallbackTarget(PackageSessionKey sessionKey)
@@ -964,12 +1064,17 @@ public sealed class ProductionAcceptanceTests
             throw new InvalidOperationException("The package did not register callbacks for its session.");
         }
 
-        public void Dispose() { Manager.Dispose(); try { Directory.Delete(_root, true); } catch (UnauthorizedAccessException) { } }
+        public void Dispose()
+        {
+            Manager.Dispose();
+            JobPacks.RegisterAll();
+            try { Directory.Delete(_root, true); } catch (UnauthorizedAccessException) { }
+        }
     }
 
-    // 伪造的帧来源：一个战斗中、单目标、满级诗人的静态世界。不按场景分叉——生产验收要验的是宿主边界
+    // 伪造的帧来源：一个战斗中、单目标、满级指定职业的静态世界。不按场景分叉——生产验收要验的是宿主边界
     // （catalog 采样 → resolver → 提交 → target 锁定），包的决策规则由各包自己的测试钉。
-    private sealed class ProductionSource : ICombatFrameSnapshotSource
+    private sealed class ProductionSource(JobId job = JobId.Bard) : ICombatFrameSnapshotSource
     {
         public int SampledActions { get; private set; }
         public long NowMs { get; set; } = 100;
@@ -977,13 +1082,13 @@ public sealed class ProductionAcceptanceTests
         public long MonotonicTimeMs => NowMs;
         public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
         // 位置给真值而不是 default：`PositionYalms` 是可空的，传 default 得到的是 null（"位置读不到"）。
-        public PlayerSnapshot? ReadPlayer() => new(1, JobId.Bard, 100, System.Numerics.Vector3.Zero, 0, 100u, 100, 10_000, 10_000, false, false, null, null, false, true, 7);
+        public PlayerSnapshot? ReadPlayer() => new(1, job, 100, System.Numerics.Vector3.Zero, 0, 100u, 100, 10_000, 10_000, false, false, null, null, false, true, 7);
         public bool TryReadCurrentTarget(out CurrentTargetSnapshot target) { target = new(7); return true; }
         public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count)
         {
             destination[0] = new(1, 1, CombatEntityCategory.Friendly, System.Numerics.Vector3.Zero, 0, 0, null, null, null, null, true, false, false, null, null, null, null, null, null);
-            // 目标放在玩家正前方 4 yalms。玩家在原点、朝向 0（+Z），两者不能重合。
-            destination[1] = Hostile(7, new(1, 0, 4));
+            // 目标放在玩家正前方 2.5 yalms，兼顾近战与远程攻击距离。玩家在原点、朝向 0（+Z），两者不能重合。
+            destination[1] = Hostile(7, new(0, 0, 2.5f));
             count = 2;
             return true;
         }
@@ -995,7 +1100,17 @@ public sealed class ProductionAcceptanceTests
             destination[count++] = new(7, 1201, 1, 20_000, 0);
             return true;
         }
-        public bool TryReadGauge(out JobGaugePayload gauge) { gauge = new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.None, 0, 0, 0, BardCoda.None, BardCoda.None, BardCoda.None)); return true; }
+        public bool TryReadGauge(out JobGaugePayload gauge)
+        {
+            gauge = job switch
+            {
+                JobId.Machinist => new(JobGaugeKind.Machinist, 1, null) { Machinist = new(50, 50, false, false, 0, 0, 0) },
+                JobId.WhiteMage => new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(2, 0, 10_000) },
+                JobId.Warrior => new(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) },
+                _ => new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.None, 0, 0, 0, BardCoda.None, BardCoda.None, BardCoda.None)),
+            };
+            return true;
+        }
         public bool TryReadEncounter(out EncounterSnapshot encounter) { encounter = new(true, 10_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100); return true; }
         public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count)
         {
@@ -1144,6 +1259,7 @@ public sealed class ProductionAcceptanceTests
         public void Dispose()
         {
             Manager.Dispose();
+            JobPacks.RegisterAll();
             // 真实现时它订阅了 Dalamud 的语言切换事件，退订由它自己负责。
             Localization?.Dispose();
             var retries = int.TryParse(Environment.GetEnvironmentVariable("AEASSIST_UNLOAD_GC_RETRIES"), out var configured) ? configured : 10;

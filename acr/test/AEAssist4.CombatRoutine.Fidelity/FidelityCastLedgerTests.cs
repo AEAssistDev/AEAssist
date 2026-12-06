@@ -399,4 +399,47 @@ public sealed class FidelityCastLedgerTests
         Assert.Equal(0, row.WorldQueuedMs);
         Assert.Equal(0, row.DeltaMs);
     }
+
+    [Fact]
+    public void ExplicitFidelityProfileDrivesDiagnosticOnlyBuffsAndExcludedReasonWithoutMutatingStaticDefault()
+    {
+        // 非诗人职业可以显式传入独立的 FidelityProfile，不依赖也不改写全局 FidelityMeasurement.Profile。
+        const uint CustomDiagnosticBuff = 3_866u;
+        const uint CustomExcludedAction = 2_890u;
+        var customProfile = new FidelityProfile(
+            dotStatuses: [],
+            autoAttackActionIds: [7u],
+            certifiedBuffStatuses: [CustomDiagnosticBuff],
+            deliberatelyExcludedActionIds: [CustomExcludedAction],
+            diagnosticOnlyBuffStatuses: [CustomDiagnosticBuff],
+            excludedActionsReference: "MachinistActions.Excluded",
+            castLedgerSchema: FidelityCastLedger.SchemaFor("mch"));
+
+        Assert.Equal("mch-fidelity-cast-ledger-v1", customProfile.CastLedgerSchema);
+        Assert.True(customProfile.IsDiagnosticOnlyBuff(CustomDiagnosticBuff));
+        Assert.False(customProfile.IsDiagnosticOnlyBuff(2_216u));
+
+        // 显式 profile 驱动 MatchAnchoredBuffIntervals 的 Semantic 归类（只认该 profile 声明的状态）。
+        var anchored = FidelityMeasurement.MatchAnchoredBuffIntervals(
+            log: [],
+            world: [new FidelityBuffInterval(CustomDiagnosticBuff, 1_000, 11_000)],
+            profile: customProfile);
+        Assert.Equal(1, anchored.Extra);
+        Assert.Equal(1, anchored.Semantic);
+
+        // 显式 profile 驱动 FidelityCastLedger 的刻意排除文案与 ActorId。
+        var log = new[] { new FidelityStrictMatcher.StrictLogEvent(CustomExcludedAction, IsGcd: false, Boss, 5_000) };
+        var attempts = new[]
+        {
+            new FidelityWorldAttempt(CustomExcludedAction, IsGcd: false, 0, 5_000, Accepted: false, "skipped"),
+        };
+        var match = FidelityStrictMatcher.Match(log, []);
+        var rows = FidelityCastLedger.Build(
+            "report", 7, 42, log, [null], [], [], match, attempts, customProfile);
+        var row = Assert.Single(rows);
+        Assert.Equal(42, row.ActorId);
+        Assert.Equal(42, row.BardActorId);
+        Assert.Contains("MachinistActions.Excluded", row.Reason!, StringComparison.Ordinal);
+        Assert.DoesNotContain("BardActions", row.Reason!, StringComparison.Ordinal);
+    }
 }

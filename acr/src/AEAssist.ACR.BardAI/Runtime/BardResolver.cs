@@ -1,4 +1,5 @@
 using System.Globalization;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist.ACR.BardAI.Bard;
@@ -317,8 +318,8 @@ public sealed class BardResolver
         HasGcd = false;
         LastGcdTarget = PlanTargetId.None;
 
-        // 死亡期间不排任何 GCD：复唱照常走，但玩家不能出手。
-        if (_observation.State.IsDead)
+        // 死亡期间、PvP 或非诗人/有效等级越界时不排任何 GCD：复唱照常走，但玩家不能出手。
+        if (_observation.State.IsDead || !RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
             return ResolverResult.NoDecision;
 
         // GCD lane 每一条都对敌：没有被准入的目标就一律不出手。判据与宿主共用 `TargetSelection`——各写一份就会出现
@@ -384,7 +385,7 @@ public sealed class BardResolver
         HasOgcd = false;
         HasPotion = false;
 
-        if (_observation.State.IsDead)
+        if (_observation.State.IsDead || !RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
             return ResolverResult.NoDecision;
 
         // 织入预算：内核只判"这一帧还有没有槽"、不随本格已交发数递减，所以与宿主剩余容量取小，再按 GCD 周期自己箍一道。
@@ -565,11 +566,15 @@ public sealed class BardResolver
         return window.ConfirmedWeaveCount + window.SubmittedWeaveReservations >= MaxWeavesPerCycle;
     }
 
+    // 织入拒绝诊断开关：启动时读取一次环境变量，避免热路径反复 P/Invoke 读进程环境块。
+    private static readonly bool TraceWeaveDeniedEnabled =
+        Environment.GetEnvironmentVariable("BARD_TRACE_WEAVE_DENIED") is not null;
+
     // 拒绝点的触发标签（env `BARD_TRACE_WEAVE_DENIED` 打开时才打一行到 stderr）：`capacity` 是宿主说这一格放不下，
     // `cycle` 是本解析器按"一格里两发"箍住的上限。
     private void TraceWeaveDenial(ICombatFrame frame)
     {
-        if (Environment.GetEnvironmentVariable("BARD_TRACE_WEAVE_DENIED") is null)
+        if (!TraceWeaveDeniedEnabled)
             return;
 
         var window = frame.ExecutionWindow;
@@ -623,6 +628,10 @@ public sealed class BardResolver
     private void Refresh(ICombatFrame frame, ICallbackContext? context, in BardResolverConfig config)
     {
         var now = frame.Header.SampledAtMs;
+        if (now == _refreshedAtMs)
+            return;
+        _refreshedAtMs = now;
+
         _control.Advance(now);
         _prePullWindow = frame.ExecutionWindow.PrePullOpenMs is not null;
         _countdownRemainingMs = frame.Encounter.CountdownRemainingMs ?? long.MinValue;
@@ -652,10 +661,6 @@ public sealed class BardResolver
         if (context is not null)
             ApplyPartyWindowStart(BardPartyWindow.StartMsFor(
                 (long)Math.Round(context.ReadFloat(BardAiSettings.BurstStartGcd))));
-
-        if (now == _refreshedAtMs)
-            return;
-        _refreshedAtMs = now;
 
         _observation.Timeline = config.Timeline;
         _observation.Refresh(frame);
@@ -726,9 +731,9 @@ public sealed class BardResolver
         if (!_recovery.IsDead)
             _recovery.RecordLiveState(in state);
 
-        // 投影放在最后：它读的是这一帧已经完成控制同步、快照写回与边沿识别之后的观测。
+        // 投影放在最后：直接写入 _state，消除按值返回 7 KB 拷贝。
         if (!state.IsDead)
-            _state = _projector.Project(_kernel, _observation, frame);
+            _projector.Project(_kernel, _observation, frame, ref _state);
         else
             _state = default;
 

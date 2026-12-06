@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.JobPack.Machinist;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -54,7 +55,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
             case MachinistJobFacts.Scattergun:
                 return AoeTargetingQuery.Score(frame, targets, candidate, key, cone, new(MachinistJobFacts.ScattergunPotency, MachinistJobFacts.ScattergunPotency));
             case MachinistJobFacts.AutoCrossbow:
-                var level = frame.Encounter.IsLevelSynced == true ? frame.Encounter.SyncedLevel : frame.Player.Level;
+                var level = RoutineGuard.EffectiveLevel(frame);
                 var potency = level >= MachinistJobFacts.EnhancedDrillLevel
                     ? MachinistJobFacts.AutoCrossbowPotency : MachinistJobFacts.BasicAutoCrossbowPotency;
                 return AoeTargetingQuery.Score(frame, targets, candidate, key, cone, new(potency, potency));
@@ -78,11 +79,11 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
     }
 
     // 每个候选只替换当前目标与可攻击敌人视图；回调结束时清空借用引用。
-    private sealed class PreviewFrame : ICombatFrame
+    internal sealed class PreviewFrame : ICombatFrame
     {
         private ICombatFrame? _source;
         private EntitySnapshot _target;
-        private readonly ActionStateSnapshot[] _actions = new ActionStateSnapshot[256];
+        private ActionStateSnapshot[] _actions = new ActionStateSnapshot[64];
         public ReadOnlyMemory<EntitySnapshot> Entities { get; private set; }
         public ReadOnlyMemory<ActionStateSnapshot> ActionStates { get; private set; }
         public void Prepare(ICombatFrame source, ReadOnlyMemory<EntitySnapshot> enemies)
@@ -91,7 +92,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
             Entities = enemies;
             var states = source.ActionStates.Span;
             if (states.Length > _actions.Length)
-                throw new InvalidOperationException("Action preview capacity exceeded.");
+                _actions = new ActionStateSnapshot[Math.Max(states.Length, _actions.Length * 2)];
             var untilGcd = Math.Max(0, source.ExecutionWindow.GcdRemainingMs ?? 0);
             for (var i = 0; i < states.Length; i++)
             {
@@ -121,6 +122,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         public ReadOnlyMemory<PartyMemberSnapshot> Party => _source!.Party;
         public ReadOnlyMemory<StatusSnapshot> Statuses => _source!.Statuses;
         public JobGaugePayload? JobGauge => _source!.JobGauge;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => _source!.IsActionTargetReachable(action, targetObjectId);
         public EncounterSnapshot Encounter => _source!.Encounter;
         public CombatEventBatch Events => _source!.Events;
         public ExecutionHistory ExecutionHistory => _source!.ExecutionHistory;
@@ -128,7 +130,14 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         public TargetMemorySnapshot TargetMemory => _source!.TargetMemory;
         public ActionStateIndex ActionIndex => _source!.ActionIndex;
         public StatusIndex StatusIndex => _source!.StatusIndex;
+        // Entities 已被替换为候选敌人子切片，旧帧实体索引的槽位不再对应；显式留空以回退线扫。
+        public EntityIndex EntityIndex => default;
         public EnemyListSnapshot EnemyList => _source!.EnemyList;
         public ReadOnlyMemory<BlockedTarget> BlockedTargets => _source!.BlockedTargets;
+        // 预览阶段评估候选本身，显式清空外部 AoE 决策避免短路返回上一帧建议。
+        public AoeTargetingDecision AoeTargeting => default;
+        public bool AutoMitigationEnabled => _source!.AutoMitigationEnabled;
+        public bool BurstDisabled => _source!.BurstDisabled;
+        public bool AoeDisabled => _source!.AoeDisabled;
     }
 }

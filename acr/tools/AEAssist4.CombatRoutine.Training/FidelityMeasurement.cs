@@ -12,10 +12,16 @@ namespace AEAssist4.CombatRoutine.Training;
 /// </summary>
 public static class FidelityMeasurement
 {
+    private static FidelityProfile _profile = FidelityProfile.Empty;
+
     /// <summary>
-    /// 当前职业的保真事实。由职业适配层在模块初始化时设置；测量本身不认任何职业 id。
+    /// 默认职业保真事实（向后兼容入口）。新代码应优先向各测量方法显式传入 <see cref="FidelityProfile"/> 以避免全局可变状态。
     /// </summary>
-    public static FidelityProfile Profile { get; set; } = FidelityProfile.Empty;
+    public static FidelityProfile Profile
+    {
+        get => Volatile.Read(ref _profile);
+        set => Volatile.Write(ref _profile, value ?? throw new ArgumentNullException(nameof(value)));
+    }
 
     /// <summary>cast 配对容差。</summary>
     public const long CastWindowMs = 100;
@@ -130,12 +136,14 @@ public static class FidelityMeasurement
         IReadOnlyList<FidelityLogDamage> log,
         IReadOnlyList<DiagnosticDamageEvent> world,
         IReadOnlySet<uint> mappedActionIds,
-        IReadOnlyList<LogCast> anchors)
+        IReadOnlyList<LogCast> anchors,
+        FidelityProfile? profile = null)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(mappedActionIds);
         ArgumentNullException.ThrowIfNull(anchors);
+        var activeProfile = profile ?? Profile;
 
         // 世界侧只留直伤；DoT 跳归 DoT 那本账。
         var direct = new List<DiagnosticDamageEvent>(world.Count);
@@ -168,7 +176,7 @@ public static class FidelityMeasurement
             // 日志侧的 DoT 伤害也走 `damage` 类型，`guid` 是 `1_000_000 + statusId`，单独计数、不进直伤分母。
             // 两种写法都要认（读取器交原始 `guid`，`IsDot` 认状态 id）：只认后者会让 DoT 伤害被当成
             // "表外动作"静默滑进 `Unmapped`，分母少一大块而没人发现。
-            if (Profile.IsDot(entry.ActionId) || Profile.IsDot(DotStatusOf(entry.ActionId)))
+            if (activeProfile.IsDot(entry.ActionId) || activeProfile.IsDot(DotStatusOf(entry.ActionId)))
             {
                 dotLog++;
                 var dotHit = false;
@@ -182,7 +190,7 @@ public static class FidelityMeasurement
                 continue;
             }
 
-            if (Profile.IsAutoAttack(entry.ActionId))
+            if (activeProfile.IsAutoAttack(entry.ActionId))
             {
                 autoAttacks++;
                 unmapped.Add(entry);
@@ -484,15 +492,17 @@ public static class FidelityMeasurement
     /// <summary>按状态与动作锚点对齐 buff 区间（门口径）。</summary>
     public static BuffAnchoredMatch MatchAnchoredBuffIntervals(
         IReadOnlyList<FidelityBuffInterval> log,
-        IReadOnlyList<FidelityBuffInterval> world)
+        IReadOnlyList<FidelityBuffInterval> world,
+        FidelityProfile? profile = null)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
+        var activeProfile = profile ?? Profile;
 
         // 铺行的范围 = 认证范围（全部建模的自身 buff）；棘轮只读 status 141 那一行，扩范围不改变单个状态的配对。
         var statusIds = new SortedSet<uint>();
-        for (var index = 0; index < Profile.CertifiedBuffStatuses.Count; index++)
-            statusIds.Add(Profile.CertifiedBuffStatuses[index]);
+        for (var index = 0; index < activeProfile.CertifiedBuffStatuses.Count; index++)
+            statusIds.Add(activeProfile.CertifiedBuffStatuses[index]);
         for (var index = 0; index < log.Count; index++)
             statusIds.Add(log[index].StatusId);
         for (var index = 0; index < world.Count; index++)
@@ -614,7 +624,7 @@ public static class FidelityMeasurement
             }
 
             var extra = orderedWorld.Length - usedCount;
-            var semantic = statusId is 2_216 or 2_217 or 2_218 ? extra : 0;
+            var semantic = activeProfile.IsDiagnosticOnlyBuff(statusId) ? extra : 0;
             var logDurations = new List<long>();
             for (var index = 0; index < anchoredLog.Count; index++)
                 logDurations.Add(anchoredLog[index].EndMs - anchoredLog[index].StartMs);
@@ -871,15 +881,17 @@ public static class FidelityMeasurement
         IReadOnlySet<long>? bossActors = null,
         long secondBossTargetId = 0,
         long addTargetId = 0,
-        IReadOnlyList<long>? addTargetIds = null)
+        IReadOnlyList<long>? addTargetIds = null,
+        FidelityProfile? profile = null)
     {
         ArgumentNullException.ThrowIfNull(windows);
         ArgumentNullException.ThrowIfNull(logTicks);
         ArgumentNullException.ThrowIfNull(worldTicks);
+        var activeProfile = profile ?? Profile;
 
         var statusIds = new SortedSet<uint>();
-        for (var index = 0; index < Profile.DotStatuses.Count; index++)
-            statusIds.Add(Profile.DotStatuses[index]);
+        for (var index = 0; index < activeProfile.DotStatuses.Count; index++)
+            statusIds.Add(activeProfile.DotStatuses[index]);
         for (var index = 0; index < windows.Count; index++)
             statusIds.Add(windows[index].StatusId);
 
@@ -1077,15 +1089,17 @@ public static class FidelityMeasurement
     /// </summary>
     public static BuffMatch MatchBuffIntervals(
         IReadOnlyList<FidelityBuffInterval> log,
-        IReadOnlyList<FidelityBuffInterval> world)
+        IReadOnlyList<FidelityBuffInterval> world,
+        FidelityProfile? profile = null)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(world);
+        var activeProfile = profile ?? Profile;
 
         // 铺行的范围 = 认证范围（全部建模的自身 buff）；棘轮只读 status 141 那一行，扩范围不改变单个状态的配对。
         var statusIds = new SortedSet<uint>();
-        for (var index = 0; index < Profile.CertifiedBuffStatuses.Count; index++)
-            statusIds.Add(Profile.CertifiedBuffStatuses[index]);
+        for (var index = 0; index < activeProfile.CertifiedBuffStatuses.Count; index++)
+            statusIds.Add(activeProfile.CertifiedBuffStatuses[index]);
         for (var index = 0; index < log.Count; index++)
             statusIds.Add(log[index].StatusId);
         for (var index = 0; index < world.Count; index++)

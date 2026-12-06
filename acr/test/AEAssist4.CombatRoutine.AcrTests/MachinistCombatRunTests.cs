@@ -8,7 +8,6 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.JobPack;
 using AEAssist4.JobPack.Machinist;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -605,7 +604,10 @@ public sealed class MachinistCombatRunTests
                 Machinist = new MachinistGauge { Heat = heat }
             });
             foreach (var action in new[] { Drill, AirAnchor, ChainSaw })
-                world.PutOnRecast(action, 0);
+            {
+                if (world.IsDeclared(action, out _))
+                    world.PutOnRecast(action, 0);
+            }
             var recast = tool == Drill ? DrillRecastMs : tool == AirAnchor ? AirAnchorRecastMs : ChainSawRecastMs;
             world.PutOnRecast(tool, recast - 5_000);
         });
@@ -634,7 +636,10 @@ public sealed class MachinistCombatRunTests
                 Machinist = new MachinistGauge { Heat = HeatCost }
             });
             foreach (var action in new[] { Drill, AirAnchor, ChainSaw })
-                world.PutOnRecast(action, 0);
+            {
+                if (world.IsDeclared(action, out _))
+                    world.PutOnRecast(action, 0);
+            }
             world.PutOnRecast(tool, toolRecast - 5_000);
 
             // 用模拟器的 MP 门槛复现真机读数：开超荷后，两种过热战技才报告资源充足。
@@ -685,7 +690,10 @@ public sealed class MachinistCombatRunTests
                 Machinist = new MachinistGauge { Heat = HeatCost }
             });
             foreach (var action in new[] { Drill, AirAnchor, ChainSaw })
-                world.PutOnRecast(action, 0);
+            {
+                if (world.IsDeclared(action, out _))
+                    world.PutOnRecast(action, 0);
+            }
         });
 
         var beforeHeat = trace.TakeWhile(x => x.Id != Hypercharge).ToArray();
@@ -801,8 +809,10 @@ public sealed class MachinistCombatRunTests
             {
                 Machinist = new MachinistGauge { Battery = battery }
             });
-            world.PutOnRecast(Drill, 0);
-            world.PutOnRecast(ChainSaw, 0);
+            if (world.IsDeclared(Drill, out _))
+                world.PutOnRecast(Drill, 0);
+            if (world.IsDeclared(ChainSaw, out _))
+                world.PutOnRecast(ChainSaw, 0);
         });
 
         var summon = trace.First(x => x.Id == robot);
@@ -1184,7 +1194,8 @@ public sealed class MachinistCombatRunTests
             prepare: world =>
             {
                 world.PutOnRecast(HotShot, 0);
-                world.PutOnRecast(Drill, 0);
+                if (world.IsDeclared(Drill, out _))
+                    world.PutOnRecast(Drill, 0);
             },
             onFrame: (world, _) =>
             {
@@ -1369,82 +1380,90 @@ public sealed class MachinistCombatRunTests
             if (outline is not null)
                 overrides.AddSingleton(outline);
         });
-        var config = App.Resolve<Configuration>();
-        config.CombatRoutine.SecondWindHpThresholdPercent = secondWindHp;
-        if (probeLog is not null)
+        try
         {
-            config.Probe.Enabled = true;
-            config.CombatRoutine.VerboseLog = true;
-            CoreLogger.SetDalamudLog(probeLog.Log);
-        }
-
-        var manager = App.Resolve<RotationManager>();
-        PackageSessionTests.TestPackage.FromMachinist().InstallInto(manager.AcrRootDirectory, PackageFolder);
-        manager.ReloadAll();
-        Assert.True(manager.SelectRotationByKey(RotationKey));
-        var targetSettings = App.Resolve<Configuration>().TargetSelector;
-        // 模拟器会加载其他用例留下的设置；在第一帧前归零，避免它们改掉本用例的起始目标。
-        targetSettings.Enabled = false;
-        targetSettings.SmartMode = false;
-        targetSettings.PrioritizeAttackMarkers = false;
-        targetSettings.KeepCurrentTarget = false;
-        targetSettings.ExcludeTrainingDummies = false;
-        targetSettings.Priority = TargetSelectorPriority.Nearest;
-
-        var combat = App.Resolve<ICombatRoutineService>();
-        combat.IsEnabled = false;
-        combat.IsBurstEnabled = enableBurst;
-        combat.IsAoeEnabled = enableAoe;
-        host.MockFramework.TriggerFrame();
-        var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
-        Assert.True(ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(wildfireBossOnly)));
-        Assert.True(ui.SetControl("robot-battery", SettingValue.FromOptionKey(robotBattery)));
-        ui.PublishFrame();
-        targeting?.Invoke(targetSettings);
-        combat.IsEnabled = true;
-
-        var trace = new List<(long, uint, SimulatedActionKind)>();
-        int recorded = 0;
-        for (var elapsed = 0; elapsed < durationMs; elapsed += stepMs)
-        {
-            onFrame?.Invoke(world, elapsed);
-            RecordAction();
-            world.Advance(stepMs);
-            for (var evaluation = 0; evaluation < 2; evaluation++)
+            var config = App.Resolve<Configuration>();
+            config.CombatRoutine.SecondWindHpThresholdPercent = secondWindHp;
+            if (probeLog is not null)
             {
-                host.MockFramework.TriggerFrame();
+                config.Probe.Enabled = true;
+                config.CombatRoutine.VerboseLog = true;
+                CoreLogger.SetDalamudLog(probeLog.Log);
+            }
+
+            var manager = App.Resolve<RotationManager>();
+            PackageSessionTests.TestPackage.FromMachinist().InstallInto(manager.AcrRootDirectory, PackageFolder);
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey(RotationKey));
+            var targetSettings = App.Resolve<Configuration>().TargetSelector;
+            // 模拟器会加载其他用例留下的设置；在第一帧前归零，避免它们改掉本用例的起始目标。
+            targetSettings.Enabled = false;
+            targetSettings.SmartMode = false;
+            targetSettings.PrioritizeAttackMarkers = false;
+            targetSettings.KeepCurrentTarget = false;
+            targetSettings.ExcludeTrainingDummies = false;
+            targetSettings.Priority = TargetSelectorPriority.Nearest;
+
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            combat.IsBurstEnabled = enableBurst;
+            combat.IsAoeEnabled = enableAoe;
+            host.MockFramework.TriggerFrame();
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(wildfireBossOnly)));
+            Assert.True(ui.SetControl("robot-battery", SettingValue.FromOptionKey(robotBattery)));
+            ui.PublishFrame();
+            targeting?.Invoke(targetSettings);
+            combat.IsEnabled = true;
+
+            var trace = new List<(long, uint, SimulatedActionKind)>();
+            int recorded = 0;
+            for (var elapsed = 0; elapsed < durationMs; elapsed += stepMs)
+            {
+                onFrame?.Invoke(world, elapsed);
                 RecordAction();
+                world.Advance(stepMs);
+                for (var evaluation = 0; evaluation < 2; evaluation++)
+                {
+                    host.MockFramework.TriggerFrame();
+                    RecordAction();
+                }
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts, x => x.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            inspect?.Invoke(world);
+            world.SetCurrentTarget(null);
+            world.SetEntities([PlayerEntity()]);
+            for (var i = 0; i < 40; i++)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+            }
+            Assert.Equal(recorded, world.ActionRequests);
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(false));
+            config.CombatRoutine.SecondWindHpThresholdPercent = null;
+            ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
+            return trace.ToArray();
+
+            void RecordAction()
+            {
+                if (world.ActionRequests == recorded)
+                    return;
+                Assert.Equal(recorded + 1, world.ActionRequests);
+                recorded = world.ActionRequests;
+                var actionId = world.LastSuccessfulActionId;
+                Assert.True(world.IsDeclared(actionId, out var kind));
+                trace.Add((world.MonotonicTimeMs, actionId, kind));
+                onAction?.Invoke(world, actionId);
             }
         }
-
-        Assert.Equal(0u, world.LastFailureActionId);
-        Assert.DoesNotContain(combat.Snapshot.Attempts, x => x.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
-        inspect?.Invoke(world);
-        world.SetCurrentTarget(null);
-        world.SetEntities([PlayerEntity()]);
-        for (var i = 0; i < 40; i++)
+        finally
         {
-            world.Advance(100);
-            host.MockFramework.TriggerFrame();
-        }
-        Assert.Equal(recorded, world.ActionRequests);
-        combat.IsBurstEnabled = true;
-        combat.IsAoeEnabled = true;
-        ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(false));
-        config.CombatRoutine.SecondWindHpThresholdPercent = null;
-        ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
-        return trace.ToArray();
-
-        void RecordAction()
-        {
-            if (world.ActionRequests == recorded)
-                return;
-            Assert.Equal(recorded + 1, world.ActionRequests);
-            recorded = world.ActionRequests;
-            var actionId = world.LastSuccessfulActionId;
-            Assert.True(world.IsDeclared(actionId, out var kind));
-            trace.Add((world.MonotonicTimeMs, actionId, kind));
-            onAction?.Invoke(world, actionId);
+            core.Dispose();
+            JobPacks.RegisterAll();
         }
     }
 

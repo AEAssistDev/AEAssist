@@ -418,7 +418,7 @@ public sealed class RoutineHost : IRotationCallbackHost
         if (BardGameIds.TryGameId(catalog, out var gameId))
         {
             _castsByGameId[gameId] = _castsByGameId.GetValueOrDefault(gameId) + 1;
-            _decisionLog.Add((_world.MonotonicTimeMs, gameId, _world.SoulVoice, _world.Repertoire));
+            _decisionLog.Add((_world.MonotonicTimeMs, gameId, _world.ReadSoulVoice(), _world.ReadRepertoire()));
             if (resolvedTarget.Kind == ActionTargetKind.ObjectId)
             {
                 var key = (gameId, resolvedTarget.Value);

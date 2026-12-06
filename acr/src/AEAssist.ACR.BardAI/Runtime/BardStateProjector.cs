@@ -1,5 +1,4 @@
 using AEAssist.ACR.BardAI.Bard;
-using BardActionTable = AEAssist.ACR.BardAI.Bard.BardActionTable;
 using AEAssist4.JobPack.Bard;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
@@ -136,10 +135,20 @@ public sealed class BardStateProjector
     /// </summary>
     public PlannerState Project(BardPlanningKernel kernel, BardObservation observation, ICombatFrame frame)
     {
+        var state = default(PlannerState);
+        Project(kernel, observation, frame, ref state);
+        return state;
+    }
+
+    /// <summary>
+    /// 就地把当帧观测投影写入 <paramref name="state"/>，消除按值返回 7 KB <see cref="PlannerState"/> 拷贝。
+    /// </summary>
+    public void Project(BardPlanningKernel kernel, BardObservation observation, ICombatFrame frame, ref PlannerState state)
+    {
         // 起点是 `EmptyUnknown`，不是 `CreateStart`：后者是训练夹具的起点（满层复唱、满资源、11 个「已知的 0」），
         // 那些假设对生产帧是编造——玩家可能正在冷却、正在读条、量谱可能根本读不到。
         _gaps.Clear();
-        var state = kernel.EmptyUnknown();
+        kernel.InitEmptyUnknown(ref state);
         var facts = observation.State;
 
         state.NowMs = facts.NowMs;
@@ -189,9 +198,7 @@ public sealed class BardStateProjector
         if (TimelineProjection.Dropped > 0)
             _gaps.Add(BardProjectionMatrix.TimelineEvents + ":truncated");
 
-        ProjectionGaps = _gaps.ToArray();
-
-        return state;
+        ProjectionGaps = _gaps.Count == 0 ? Array.Empty<string>() : _gaps.ToArray();
     }
 
     /// <summary>
@@ -402,15 +409,15 @@ public sealed class BardStateProjector
 
     /// <summary>
     /// 把帧里的一个动作状态归到内核的复唱组键。**必须按动作 id 查事实表**，不能拿帧里的 `RecastGroup` 直接比：
-    /// 那是游戏的冷却组下标，而内核的组键是 <see cref="BardActionTable.GroupKeyOf"/> 派生的（独占动作是
+    /// 那是游戏的冷却组下标，而内核的组键是 <see cref="BardKernelActionTable.GroupKeyOf"/> 派生的（独占动作是
     /// `100 + 动作 id`，游戏侧报 -1/0），直接比会让所有独占组永远填不上，只表现为那些动作从来不合法。
     /// </summary>
     private static int? GroupKeyOf(in ActionStateSnapshot action)
     {
         if (action.CanonicalId == 0)
             return null;
-        return BardActionTable.Find((int)action.CanonicalId) is { } spec
-            ? BardActionTable.GroupKeyOf(spec)
+        return BardKernelActionTable.Find((int)action.CanonicalId) is { } spec
+            ? BardKernelActionTable.GroupKeyOf(spec)
             : null;
     }
 

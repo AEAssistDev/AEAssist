@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.JobPack.WhiteMage.WhiteMageActions;
 using static AEAssist4.JobPack.WhiteMage.WhiteMageJobFacts;
@@ -43,20 +44,13 @@ internal static class WhiteMagePolicy
         FrameQuery.Status(frame, target, id) is { } status && (status.RemainingMs is null || status.RemainingMs > afterMs);
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry entry) =>
-        FrameQuery.Action(frame, entry.Key) is { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: { } id }
-        && (entry.RequiresReplacementResolution || id == entry.CanonicalId)
-        && (!frame.AoeDisabled || !entry.HasOffensiveAoe(id));
+        ActionReadyQuery.IsReady(frame, entry);
 
     internal static bool CanCast(ICombatFrame frame, ActionCatalogEntry entry) =>
         Ready(frame, entry) && (frame.Player.IsMoving != true
             || FrameQuery.Action(frame, entry.Key) is { CastTimeMs: 0 }
             || HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus));
 
-    internal static bool TryLevel(ICombatFrame frame, out byte level)
-    {
-        var encounter = frame.Encounter;
-        level = (encounter.IsLevelSynced == true ? encounter.SyncedLevel : frame.Player.Level) ?? 0;
-        return frame.Player is { IsDead: false, JobId: JobId.WhiteMage } && encounter.IsPvp != true
-            && level is >= 1 and <= 100;
-    }
+    internal static bool TryLevel(ICombatFrame frame, out byte level) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.WhiteMage, 1, 100, out level);
 }

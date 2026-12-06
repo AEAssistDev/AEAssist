@@ -1,5 +1,6 @@
 using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.BardAI;
@@ -47,16 +48,10 @@ public sealed class BardAiCommands
     internal static MitigationAction? SelectMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
         var key = BardActions.Of(BardAction.Troubadour).Key;
-        if (!FrameQuery.ActionReady(frame, key))
+        if (!FrameQuery.ActionReady(frame, key)
+            || !RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
+            || RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining))
             return null;
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        foreach (ref readonly var status in frame.Statuses.Span)
-        {
-            // 行吟、策动和防守之桑巴互斥，已覆盖本次命中就保留技能。
-            if (status.TargetObjectId == frame.Player.ObjectId && status.StatusId is 1934 or 1951 or 1826
-                && status.RemainingMs > remaining)
-                return null;
-        }
         return new(key, ActionTarget.Self);
     }
 

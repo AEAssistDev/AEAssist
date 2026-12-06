@@ -59,7 +59,7 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
     {
         _captureActive = false;
         _hook?.Dispose();
-        _hook = null;
+        Volatile.Write(ref _hook, null);
         while (_pending.Reader.TryRead(out _)) { }
     }
 
@@ -70,7 +70,10 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
     private void Receive(uint source, Character* caster, Vector3* position, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
     {
-        var original = _hook!.Original;
+        var hook = Volatile.Read(ref _hook);
+        if (hook is null)
+            return;
+        var original = hook.Original;
         try
         {
             if (_captureActive && TryReadDamagedTargets(source, header, effects, targets, clock.ElapsedMs, out var result))

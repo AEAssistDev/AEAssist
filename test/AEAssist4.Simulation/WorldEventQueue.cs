@@ -7,21 +7,30 @@ namespace AEAssist4.Simulation;
 /// </summary>
 public sealed class WorldEventQueue
 {
-    private readonly WorldEvent[] _heap;
+    private WorldEvent[] _heap;
+    private readonly int _maxCapacity;
     private int _count;
 
     public WorldEventQueue(int capacity)
+        : this(capacity, capacity)
     {
-        if (capacity <= 0)
-            throw new ArgumentOutOfRangeException(nameof(capacity));
-        _heap = new WorldEvent[capacity];
+    }
+
+    public WorldEventQueue(int initialCapacity, int maxCapacity)
+    {
+        if (initialCapacity <= 0)
+            throw new ArgumentOutOfRangeException(nameof(initialCapacity));
+        if (maxCapacity < initialCapacity)
+            throw new ArgumentOutOfRangeException(nameof(maxCapacity));
+        _heap = new WorldEvent[initialCapacity];
+        _maxCapacity = maxCapacity;
     }
 
     /// <summary>排队中的事件数。</summary>
     public int Count => _count;
 
-    /// <summary>容量。</summary>
-    public int Capacity => _heap.Length;
+    /// <summary>最大容量。</summary>
+    public int Capacity => _maxCapacity;
 
     public void Clear() => _count = 0;
 
@@ -42,7 +51,11 @@ public sealed class WorldEventQueue
     public void Push(in WorldEvent value)
     {
         if (_count >= _heap.Length)
-            throw new InvalidOperationException($"事件队列满了（容量 {_heap.Length}）");
+        {
+            if (_heap.Length >= _maxCapacity)
+                throw new InvalidOperationException($"事件队列满了（容量 {_maxCapacity}）");
+            Array.Resize(ref _heap, Math.Min(_heap.Length * 2, _maxCapacity));
+        }
 
         var slot = _count++;
         while (slot > 0)

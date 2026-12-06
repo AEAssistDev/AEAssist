@@ -1,7 +1,7 @@
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 一份纯值时间轴：战斗总长、全局窗口、DoT 黑名单、目标表与爆发时段。
+/// 一份纯值时间轴：战斗总长、全局窗口、DoT 黑名单、目标表、爆发时段与可选的原始应对轴载荷。
 /// 它只描述数据；解析、校验与绑定 live actor 由消费方完成。
 /// </summary>
 public sealed class TimelineSchedule
@@ -28,7 +28,7 @@ public sealed class TimelineSchedule
         IReadOnlyList<TimelineDotBlacklistEntry> dotBlacklist,
         IReadOnlyList<TimelineTarget> targets,
         IReadOnlyList<TimelineBurstWindow> burstWindows,
-        BardResponse? response)
+        TimelineResponsePayload? responsePayload)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(lengthMs);
         ArgumentNullException.ThrowIfNull(segments);
@@ -41,7 +41,7 @@ public sealed class TimelineSchedule
         DotBlacklist = dotBlacklist.ToArray();
         Targets = targets.ToArray();
         BurstWindows = burstWindows.ToArray();
-        Response = response;
+        ResponsePayload = responsePayload;
     }
 
     /// <summary>战斗总长（毫秒）。</summary>
@@ -60,24 +60,22 @@ public sealed class TimelineSchedule
     public IReadOnlyList<TimelineBurstWindow> BurstWindows { get; }
 
     /// <summary>
-    /// 加载方读到的应对轴；null = 这份时间轴没有应对轴。
+    /// 加载方读到的原始应对轴载荷（职业无关）；null = 这份时间轴没有应对轴。
     ///
     /// <para>
-    /// 这只是**送达通道**：文件由宿主读（ACR 包不读文件），应对轴里的爆发时段经
-    /// <see cref="WithBurstWindows"/> 贴回快照，排班与两个容差则留在这里，由包翻译成
-    /// `SchedulePlan` / `BardPolicyParameters`。一份应对轴只服务它被解出来的那张副本轴，
-    /// 是否对得上由加载方在贴窗时验过（`TimelineResponseWindows.Bind`）；包侧再验一次时，
-    /// 用 <see cref="WithBurstWindows"/> 传空表还原"贴窗之前"的哈希。
+    /// 这是宿主到 ACR 包的只读送达通道：文件由宿主读（ACR 包不读文件），应对轴的通用爆发时段经
+    /// <see cref="WithBurstWindows"/> 贴回快照，完整原始 JSON 与哈希留在 <see cref="ResponsePayload"/>，
+    /// 由各职业包自行解析其职业专属排班与参数。
     /// </para>
     /// </summary>
-    public BardResponse? Response { get; }
+    public TimelineResponsePayload? ResponsePayload { get; }
 
     /// <summary>
     /// 带上爆发时段的副本。
     ///
     /// <para>
     /// 副本轴（schema 3）不携带爆发时段——那是角色行为，属于应对轴。落盘时它住在
-    /// `acr/config/responses/&lt;fight-id&gt;.json`，由加载方读出来贴回这份快照上，
+    /// `responses/&lt;fight-id&gt;.json`，由加载方读出来贴回这份快照上，
     /// 于是"两个文件、一份内存快照"：文件分开，消费方看到的仍是一份完整时间轴。
     /// </para>
     /// </summary>
@@ -85,11 +83,11 @@ public sealed class TimelineSchedule
     public TimelineSchedule WithBurstWindows(IReadOnlyList<TimelineBurstWindow> burstWindows)
     {
         ArgumentNullException.ThrowIfNull(burstWindows);
-        return new TimelineSchedule(LengthMs, Segments, DotBlacklist, Targets, burstWindows, Response);
+        return new TimelineSchedule(LengthMs, Segments, DotBlacklist, Targets, burstWindows, ResponsePayload);
     }
 
-    /// <summary>带上应对轴本体的副本（其余字段不变）。</summary>
-    /// <param name="response">加载方读到的应对轴；null 表示这份时间轴没有应对轴。</param>
-    public TimelineSchedule WithResponse(BardResponse? response) =>
-        new(LengthMs, Segments, DotBlacklist, Targets, BurstWindows, response);
+    /// <summary>带上原始应对轴载荷的副本（其余字段不变）。</summary>
+    /// <param name="responsePayload">加载方读到的原始应对轴载荷；null 表示没有应对轴。</param>
+    public TimelineSchedule WithResponsePayload(TimelineResponsePayload? responsePayload) =>
+        new(LengthMs, Segments, DotBlacklist, Targets, BurstWindows, responsePayload);
 }

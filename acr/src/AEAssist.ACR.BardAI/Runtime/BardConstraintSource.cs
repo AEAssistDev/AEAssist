@@ -193,30 +193,32 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         // 缺的那条照样能补；窗口两端都已知（复活时刻 / + `RecoveryDotGuardMs`），所以走 `AddWindowed`。
         if (_dotGuardActive)
         {
-            var guarded = new List<(BardAction Action, PlanActionKind Kind)>(3);
+            Span<BardAction> guarded = stackalloc BardAction[3];
+            var guardedCount = 0;
             if (_dotGuardCaustic)
-                guarded.Add((BardAction.CausticBite, PlanActionKind.Gcd));
+                guarded[guardedCount++] = BardAction.CausticBite;
             if (_dotGuardStorm)
-                guarded.Add((BardAction.Stormbite, PlanActionKind.Gcd));
+                guarded[guardedCount++] = BardAction.Stormbite;
             if (_dotGuardCaustic && _dotGuardStorm)
-                guarded.Add((BardAction.IronJaws, PlanActionKind.Gcd));
-            written += AddWindowed(destination, nowMs, _dotGuardUntilMs, [.. guarded], RecoveryDotSource, nowMs, ref full);
+                guarded[guardedCount++] = BardAction.IronJaws;
+            if (guardedCount > 0)
+                written += AddWindowed(destination, nowMs, _dotGuardUntilMs, guarded[..guardedCount], RecoveryDotSource, nowMs, ref full);
         }
 
         // ① 定时抑制：绝对窗口 [按下, 解禁)，两端都已知，规划器能把它排进未来。
         written += AddIfActive(
             destination, nowMs, _control.BurstSuppressStartMs, _control.BurstSuppressUntilMs,
-            () => BurstActions(), BurstSource, ref full);
+            BurstActions, BurstSource, ref full);
         written += AddIfActive(
             destination, nowMs, _control.DotSuppressStartMs, _control.DotSuppressUntilMs,
-            () => DotActions(), DotSource, ref full);
+            DotActions, DotSource, ref full);
 
         // ② 设置开关：结束时刻未知，必须 CreateOpenEnded——编一个"到视界为止"的结束时刻
         // 会把一条仍然生效的禁令悄悄放掉，那是契约点名禁止的。
         if (_control.BurstBlocked && !IsTimedActive(_control.BurstSuppressUntilMs, nowMs))
-            written += AddOpenEnded(destination, nowMs, BurstActions(), BurstSource, ref full);
+            written += AddOpenEnded(destination, nowMs, BurstActions, BurstSource, ref full);
         if (_control.DotBlocked && !IsTimedActive(_control.DotSuppressUntilMs, nowMs))
-            written += AddOpenEnded(destination, nowMs, DotActions(), DotSource, ref full);
+            written += AddOpenEnded(destination, nowMs, DotActions, DotSource, ref full);
 
         // ③ 禁用名单：逐条 ActionBan，结束未知。
         var banned = _control.BannedActions;
@@ -228,7 +230,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
                 continue; // 保底填充：名单对它无效（与 `BardControl.IsBlockedBy` 同一条下界）。
             if ((banned & (1UL << (int)action)) == 0)
                 continue;
-            written += AddOpenEnded(destination, nowMs, [(action, ActionKindOgcdOrGcd(action))], BanSource, ref full);
+            written += AddOpenEnded(destination, nowMs, action, BanSource, ref full);
         }
 
         // ④ 启发式裁剪：**软** ActionBan。与 ①②③ 只差硬度，但决定性：那三条进 `IsProhibited`（永远非法），
@@ -281,12 +283,12 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         PlannerClock.IsKnown(untilMs) && untilMs > nowMs;
 
     // 把一组动作写成带绝对窗口的 ActionBan。
-    private int AddIfActive(
+    private static int AddIfActive(
         PlanConstraintSet destination,
         long nowMs,
         long startMs,
         long untilMs,
-        Func<(BardAction Action, PlanActionKind Kind)[]> actions,
+        ReadOnlySpan<BardAction> actions,
         string source,
         ref int full)
     {
@@ -297,7 +299,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         if (!PlannerClock.IsKnown(startMs))
             return 0;
 
-        return AddWindowed(destination, startMs, untilMs, actions(), source, nowMs, ref full);
+        return AddWindowed(destination, startMs, untilMs, actions, source, nowMs, ref full);
     }
 
     // 写一组带已知窗口的 ActionBan。
@@ -305,7 +307,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
         PlanConstraintSet destination,
         long startMs,
         long endMs,
-        (BardAction Action, PlanActionKind Kind)[] actions,
+        ReadOnlySpan<BardAction> actions,
         string source,
         long nowMs,
         ref int full)
@@ -315,7 +317,7 @@ public sealed class BardConstraintSource : IPlanConstraintSource
             return 0;
 
         var written = 0;
-        foreach (var (action, kind) in actions)
+        foreach (var action in actions)
         {
             var constraint = PlanConstraint.Create(
                 PlanConstraintKind.ActionBan,
@@ -341,65 +343,66 @@ public sealed class BardConstraintSource : IPlanConstraintSource
     }
 
     // 写一组"结束时刻未知"的 ActionBan（设置开关与禁用名单）。
+    // 起点固定为 0 而非 nowMs：避免每帧 StartMs 变化导致 ReplaceAll 认为内容改变、进而每帧递增 ConstraintVersion。
     private static int AddOpenEnded(
         PlanConstraintSet destination,
         long nowMs,
-        (BardAction Action, PlanActionKind Kind)[] actions,
+        ReadOnlySpan<BardAction> actions,
         string source,
         ref int full)
     {
         var written = 0;
-        foreach (var (action, _) in actions)
-        {
-            var constraint = PlanConstraint.CreateOpenEnded(
-                PlanConstraintKind.ActionBan,
-                PlanHardness.Hard,
-                PlanConstraintOwnership.PlayerHeld,
-                (int)ActionIdOf(action),
-                nowMs,
-                source);
-            switch (destination.TryAdd(constraint, nowMs))
-            {
-                case PlanConstraintAddResult.Added:
-                case PlanConstraintAddResult.EvictedExpired:
-                    written++;
-                    break;
-                default:
-                    full++;
-                    break;
-            }
-        }
+        foreach (var action in actions)
+            written += AddOpenEnded(destination, nowMs, action, source, ref full);
 
         return written;
     }
 
-    // 爆发类动作：与 `BardControl.IsBlockedBy` 用**同一组标签**，两处各写一份名单早晚会分叉。
-    private static (BardAction Action, PlanActionKind Kind)[] BurstActions() =>
-        Tagged(a => (a.Tags & (BardActionTag.BurstBuff | BardActionTag.BurstCooldown)) != 0);
-
-    // DoT 类动作：同一条标签判据。
-    private static (BardAction Action, PlanActionKind Kind)[] DotActions() =>
-        Tagged(a => (a.Tags & (BardActionTag.Dot | BardActionTag.DotRefresh)) != 0);
-
-    private static (BardAction Action, PlanActionKind Kind)[] Tagged(Func<BardActionDef, bool> predicate)
+    // 单条"结束时刻未知"的 ActionBan 重载，消除单元素数组分配。
+    private static int AddOpenEnded(
+        PlanConstraintSet destination,
+        long nowMs,
+        BardAction action,
+        string source,
+        ref int full)
     {
-        var result = new List<(BardAction, PlanActionKind)>();
-        foreach (var action in Enum.GetValues<BardAction>())
+        var constraint = PlanConstraint.CreateOpenEnded(
+            PlanConstraintKind.ActionBan,
+            PlanHardness.Hard,
+            PlanConstraintOwnership.PlayerHeld,
+            (int)ActionIdOf(action),
+            startMs: 0,
+            source);
+        switch (destination.TryAdd(constraint, nowMs))
         {
-            ref readonly var def = ref BardActions.Of(action);
-            if (!predicate(def))
-                continue;
-            result.Add((action, KindOf(def)));
+            case PlanConstraintAddResult.Added:
+            case PlanConstraintAddResult.EvictedExpired:
+                return 1;
+            default:
+                full++;
+                return 0;
+        }
+    }
+
+    // 爆发类动作（预计算静态数组，消除每帧 List + Enum.GetValues 分配）：与 `BardControl.IsBlockedBy` 用同一组标签。
+    private static readonly BardAction[] BurstActions =
+        CollectByTag(static def => (def.Tags & (BardActionTag.BurstBuff | BardActionTag.BurstCooldown)) != 0);
+
+    // DoT 类动作（预计算静态数组）：同一条标签判据。
+    private static readonly BardAction[] DotActions =
+        CollectByTag(static def => (def.Tags & (BardActionTag.Dot | BardActionTag.DotRefresh)) != 0);
+
+    private static BardAction[] CollectByTag(Func<BardActionDef, bool> predicate)
+    {
+        var result = new List<BardAction>();
+        foreach (var def in BardActions.Defs)
+        {
+            if (predicate(def))
+                result.Add(def.Id);
         }
 
         return [.. result];
     }
-
-    // 计划侧的动作种类只影响诊断可读性：`ActionBan` 只看动作 id。
-    private static PlanActionKind KindOf(in BardActionDef def) =>
-        (def.Tags & BardActionTag.Gcd) != 0 ? PlanActionKind.Gcd : PlanActionKind.Ogcd;
-
-    private static PlanActionKind ActionKindOgcdOrGcd(BardAction action) => KindOf(BardActions.Of(action));
 
     /// <summary>
     /// 诗人动作的机制侧 id（事实表里的那个数），转换的唯一出处。

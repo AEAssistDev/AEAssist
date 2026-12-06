@@ -1,6 +1,6 @@
 # AEAssist4.Analyzers — 诊断 + 源生成（Roslyn）
 
-`netstandard2.0`、`IsRoslynComponent=true`；以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入 Core、ImGuiEx、Contracts、Loader 与三个 ACR 包。不产出运行时程序集。11 条诊断全部是 `Error`，没有"先当 warning 放着"的中间态；分析器不挂 `test/`（测试里的并发写法不误伤）。
+`netstandard2.0`、`IsRoslynComponent=true`；以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入 Core、ImGuiEx、Contracts、JobPack.Contracts、Loader 与全部 4 个生产 ACR 包。不产出运行时程序集。11 条诊断全部是 `Error`，没有"先当 warning 放着"的中间态；分析器不挂 `test/`（测试里的并发写法不误伤）。
 
 ## 诊断（一文件一个 `DiagnosticAnalyzer`）
 
@@ -65,9 +65,10 @@ public sealed class Whatever
 
 ```powershell
 dotnet build src/AEAssist4.Analyzers
+dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~AnalyzerTests"
 ```
 
-分析器目前没有自动化测试：改规则靠构建，以及拿手写的违规样例在消费方工程里看诊断有没有报。
+11 条诊断均配有自动化单元测试，位于 `test/AEAssist4.CombatRoutine.Tests/Analyzers/`（`AnalyzerTestHarness`、`HostRulesAnalyzerTests`、`ConcurrencyAndSharedStateAnalyzerTests`），覆盖正反用例与豁免语义。
 
 ## 直属类型
 

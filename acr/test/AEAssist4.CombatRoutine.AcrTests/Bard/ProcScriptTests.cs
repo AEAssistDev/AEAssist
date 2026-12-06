@@ -44,8 +44,8 @@ public class ProcScriptTests
         Assert.Equal(absent.TotalPotency, empty.TotalPotency);
         Assert.Equal(absent.TotalExpectedDamage, empty.TotalExpectedDamage);
         Assert.Equal(absent.TotalDamageDealt, empty.TotalDamageDealt);
-        Assert.Equal(absent.Repertoire, empty.Repertoire);
-        Assert.Equal(absent.SoulVoice, empty.SoulVoice);
+        Assert.Equal(absent.ReadRepertoire(), empty.ReadRepertoire());
+        Assert.Equal(absent.ReadSoulVoice(), empty.ReadSoulVoice());
     }
 
     [Fact]
@@ -93,14 +93,14 @@ public class ProcScriptTests
         var world = Build(script, BardSong.ArmysPaeon);
 
         world.Advance(30_000);
-        Assert.Equal(3, world.Repertoire);
-        Assert.Equal(15, world.SoulVoice);           // Soul Voice 特性：每获得 1 层 +5
+        Assert.Equal(3, world.ReadRepertoire());
+        Assert.Equal(15, world.ReadSoulVoice());           // Soul Voice 特性：每获得 1 层 +5
 
         Assert.True(Use(world, MagesBalladAction));        // 换歌 = 第 2 首
-        Assert.Equal(0, world.Repertoire);           // 换歌清诗心（既有规则）
+        Assert.Equal(0, world.ReadRepertoire());           // 换歌清诗心（既有规则）
         world.Advance(9_000);                        // 3 跳；只有第 3 跳被脚本命中
-        Assert.Equal(20, world.SoulVoice);           // 贤者不加层，但"获得诗心"照样 +5
-        Assert.Equal(0, world.Repertoire);
+        Assert.Equal(20, world.ReadSoulVoice());           // 贤者不加层，但"获得诗心"照样 +5
+        Assert.Equal(0, world.ReadRepertoire());
     }
 
     [Fact]
@@ -109,21 +109,21 @@ public class ProcScriptTests
         // 军神 30 秒有 10 跳；脚本只写 1 跳 → 只给 1 层，其余越界一律不给，且不抛。
         var one = Build(new SimulatedProcScript(repertoirePerSong: [new[] { true }]), BardSong.ArmysPaeon);
         one.Advance(30_000);
-        Assert.Equal(1, one.Repertoire);
-        Assert.Equal(5, one.SoulVoice);
+        Assert.Equal(1, one.ReadRepertoire());
+        Assert.Equal(5, one.ReadSoulVoice());
 
         // 空的内层数组 = 这首歌一跳都不给（脚本仍在，所以不退化成内置 4/5 节拍）。
         var none = Build(new SimulatedProcScript(repertoirePerSong: [Array.Empty<bool>()]), BardSong.ArmysPaeon);
         none.Advance(30_000);
-        Assert.Equal(0, none.Repertoire);
-        Assert.Equal(0, none.SoulVoice);
+        Assert.Equal(0, none.ReadRepertoire());
+        Assert.Equal(0, none.ReadSoulVoice());
 
         // 歌下标越界：脚本只有第 1 首，但已经在唱第 2 首。
         var secondSong = Build(new SimulatedProcScript(repertoirePerSong: [new[] { true, true }]), BardSong.ArmysPaeon);
         Assert.True(Use(secondSong, MagesBalladAction));
         secondSong.Advance(30_000);
-        Assert.Equal(0, secondSong.SoulVoice);
-        Assert.Equal(0, secondSong.Repertoire);
+        Assert.Equal(0, secondSong.ReadSoulVoice());
+        Assert.Equal(0, secondSong.ReadRepertoire());
     }
 
     [Fact]
@@ -154,9 +154,9 @@ public class ProcScriptTests
                 BardSong.ArmysPaeon);
             loaded.Advance(30_000);
             built.Advance(30_000);
-            Assert.Equal(2, loaded.Repertoire);
-            Assert.Equal(built.Repertoire, loaded.Repertoire);
-            Assert.Equal(built.SoulVoice, loaded.SoulVoice);
+            Assert.Equal(2, loaded.ReadRepertoire());
+            Assert.Equal(built.ReadRepertoire(), loaded.ReadRepertoire());
+            Assert.Equal(built.ReadSoulVoice(), loaded.ReadSoulVoice());
         }
         finally
         {
@@ -296,7 +296,7 @@ public class ProcScriptTests
         Assert.True(Use(world, WanderersMinuetAction));
         for (var elapsed = 0; elapsed < 30_000; elapsed += 100)
         {
-            if (world.IsReady(PitchPerfect) && world.Repertoire >= 3)
+            if (world.IsReady(PitchPerfect) && world.ReadRepertoire() >= 3)
                 Use(world, PitchPerfect);
             if (world.IsReady(EmpyrealArrow))
                 Use(world, EmpyrealArrow);

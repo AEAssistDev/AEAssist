@@ -32,7 +32,14 @@ public static class BardActions
     /// 所以「不打它们」不会让 recall 变好看。要收进来就同时改 <see cref="Defs"/>、<see cref="BardAction"/>
     /// 末尾与 <see cref="SlotCapacity"/>，候选表缓冲容量也要一起改。
     /// </summary>
-    public static readonly uint[] DeliberatelyExcludedActionIds = [112u, 7551u, 7553u, 7554u, 7557u];
+    public static readonly uint[] DeliberatelyExcludedActionIds =
+    [
+        BardActionIds.RepellingShot,
+        BardActionIds.HeadGraze,
+        BardActionIds.FootGraze,
+        BardActionIds.LegGraze,
+        BardActionIds.Peloton,
+    ];
 
     // 枚举成员数 = 内联表容量，且取值必须是 0..SlotCapacity-1 的稠密整数（内联表按下标寻址）。
     static BardActions()
@@ -54,39 +61,39 @@ public static class BardActions
     /// <summary>按 <see cref="BardAction"/> 下标索引的静态定义。</summary>
     public static readonly BardActionDef[] Defs =
     [
-        Gcd(BardAction.BurstShot, "burst-shot", 16495, 220, BardActionTag.Gcd),
-        Gcd(BardAction.RefulgentArrow, "refulgent-arrow", 7409, 280, BardActionTag.Gcd | BardActionTag.Proc),
-        Gcd(BardAction.CausticBite, "caustic-bite", 7406, BardJobFacts.CausticBiteBasePotency, BardActionTag.Gcd | BardActionTag.Dot),
-        Gcd(BardAction.Stormbite, "stormbite", 7407, BardJobFacts.StormbiteBasePotency, BardActionTag.Gcd | BardActionTag.Dot),
-        Gcd(BardAction.IronJaws, "iron-jaws", 3560, BardJobFacts.IronJawsBasePotency, BardActionTag.Gcd | BardActionTag.DotRefresh),
-        Gcd(BardAction.ApexArrow, "apex-arrow", 16496, 140, BardActionTag.Gcd),
-        Gcd(BardAction.BlastArrow, "blast-arrow", 25784, 700, BardActionTag.Gcd | BardActionTag.Proc),
-        Gcd(BardAction.ResonantArrow, "resonant-arrow", 36976, 640, BardActionTag.Gcd | BardActionTag.Proc),
-        Gcd(BardAction.RadiantEncore, "radiant-encore", 36977, 700, BardActionTag.Gcd | BardActionTag.Proc),
-        Gcd(BardAction.Ladonsbite, "ladonsbite", 25783, 140, BardActionTag.Gcd | BardActionTag.Aoe),
-        Gcd(BardAction.Shadowbite, "shadowbite", 16494, 200, BardActionTag.Gcd | BardActionTag.Aoe | BardActionTag.Proc),
+        Gcd(BardAction.BurstShot, "burst-shot", BardActionIds.BurstShot, 220, BardActionTag.Gcd),
+        Gcd(BardAction.RefulgentArrow, "refulgent-arrow", BardActionIds.RefulgentArrow, 280, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.CausticBite, "caustic-bite", BardActionIds.CausticBite, BardJobFacts.CausticBiteBasePotency, BardActionTag.Gcd | BardActionTag.Dot),
+        Gcd(BardAction.Stormbite, "stormbite", BardActionIds.Stormbite, BardJobFacts.StormbiteBasePotency, BardActionTag.Gcd | BardActionTag.Dot),
+        Gcd(BardAction.IronJaws, "iron-jaws", BardActionIds.IronJaws, BardJobFacts.IronJawsBasePotency, BardActionTag.Gcd | BardActionTag.DotRefresh),
+        Gcd(BardAction.ApexArrow, "apex-arrow", BardActionIds.ApexArrow, 140, BardActionTag.Gcd),
+        Gcd(BardAction.BlastArrow, "blast-arrow", BardActionIds.BlastArrow, 700, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.ResonantArrow, "resonant-arrow", BardActionIds.ResonantArrow, 640, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.RadiantEncore, "radiant-encore", BardActionIds.RadiantEncore, 700, BardActionTag.Gcd | BardActionTag.Proc),
+        Gcd(BardAction.Ladonsbite, "ladonsbite", BardActionIds.Ladonsbite, 140, BardActionTag.Gcd | BardActionTag.Aoe),
+        Gcd(BardAction.Shadowbite, "shadowbite", BardActionIds.Shadowbite, 200, BardActionTag.Gcd | BardActionTag.Aoe | BardActionTag.Proc),
 
-        Ogcd(BardAction.RagingStrikes, "raging-strikes", 101, 120_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
-        Ogcd(BardAction.BattleVoice, "battle-voice", 118, 120_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
-        Ogcd(BardAction.RadiantFinale, "radiant-finale", 25785, 110_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
-        Ogcd(BardAction.Barrage, "barrage", 107, 120_000, 1, 0, Self, BardActionTag.BurstCooldown),
-        Ogcd(BardAction.EmpyrealArrow, "empyreal-arrow", 3558, 15_000, 1, 260, Hostile, BardActionTag.Ogcd),
-        Ogcd(BardAction.HeartbreakShot, "heartbreak-shot", 36975, 15_000, 3, 180, Hostile, BardActionTag.Ogcd),
-        Ogcd(BardAction.RainOfDeath, "rain-of-death", 117, 15_000, 3, 100, Hostile, BardActionTag.Ogcd | BardActionTag.Aoe),
-        Ogcd(BardAction.Sidewinder, "sidewinder", 3562, 60_000, 1, 400, Hostile, BardActionTag.Ogcd),
-        Ogcd(BardAction.PitchPerfect, "pitch-perfect", 7404, 1_000, 1, 220, Hostile, BardActionTag.Ogcd),
+        Ogcd(BardAction.RagingStrikes, "raging-strikes", BardActionIds.RagingStrikes, 120_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
+        Ogcd(BardAction.BattleVoice, "battle-voice", BardActionIds.BattleVoice, 120_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
+        Ogcd(BardAction.RadiantFinale, "radiant-finale", BardActionIds.RadiantFinale, 110_000, 1, 0, Self, BardActionTag.BurstBuff | BardActionTag.BurstCooldown),
+        Ogcd(BardAction.Barrage, "barrage", BardActionIds.Barrage, 120_000, 1, 0, Self, BardActionTag.BurstCooldown),
+        Ogcd(BardAction.EmpyrealArrow, "empyreal-arrow", BardActionIds.EmpyrealArrow, 15_000, 1, 260, Hostile, BardActionTag.Ogcd),
+        Ogcd(BardAction.HeartbreakShot, "heartbreak-shot", BardActionIds.HeartbreakShot, 15_000, 3, 180, Hostile, BardActionTag.Ogcd),
+        Ogcd(BardAction.RainOfDeath, "rain-of-death", BardActionIds.RainOfDeath, 15_000, 3, 100, Hostile, BardActionTag.Ogcd | BardActionTag.Aoe),
+        Ogcd(BardAction.Sidewinder, "sidewinder", BardActionIds.Sidewinder, 60_000, 1, 400, Hostile, BardActionTag.Ogcd),
+        Ogcd(BardAction.PitchPerfect, "pitch-perfect", BardActionIds.PitchPerfect, 1_000, 1, 220, Hostile, BardActionTag.Ogcd),
         // 三首歌是射程 0 的自身技：声明 Self 后宿主把目标锁给玩家，射程判定才是自对自。
-        Ogcd(BardAction.WanderersMinuet, "wanderers-minuet", 3559, 120_000, 1, 0, Self, BardActionTag.Song),
-        Ogcd(BardAction.MagesBallad, "mages-ballad", 114, 120_000, 1, 0, Self, BardActionTag.Song),
-        Ogcd(BardAction.ArmysPaeon, "armys-paeon", 116, 120_000, 1, 0, Self, BardActionTag.Song),
+        Ogcd(BardAction.WanderersMinuet, "wanderers-minuet", BardActionIds.WanderersMinuet, 120_000, 1, 0, Self, BardActionTag.Song),
+        Ogcd(BardAction.MagesBallad, "mages-ballad", BardActionIds.MagesBallad, 120_000, 1, 0, Self, BardActionTag.Song),
+        Ogcd(BardAction.ArmysPaeon, "armys-paeon", BardActionIds.ArmysPaeon, 120_000, 1, 0, Self, BardActionTag.Song),
         // 两个「友方」动作按自身声明：真机两者都可以指向自己，声明成 Friendly 会让宿主去锁队友目标，
         // 而训练器没有「选中队友」这个事实。
-        Ogcd(BardAction.Troubadour, "troubadour", 7405, 90_000, 1, 0, Self, BardActionTag.Defensive),
+        Ogcd(BardAction.Troubadour, "troubadour", BardActionIds.Troubadour, 90_000, 1, 0, Self, BardActionTag.Defensive),
         // 这三个的复唱必须读生成表（Job Guide 7.5 是 120 s）：本地写小会让减伤方案在真机上交不出去。
-        OgcdFromFacts(BardAction.NaturesMinne, "natures-minne", 7408, 1, 0, Self, BardActionTag.Defensive),
-        Ogcd(BardAction.WardensPaean, "wardens-paean", 3561, 45_000, 1, 0, Self, BardActionTag.Defensive),
-        OgcdFromFacts(BardAction.SecondWind, "second-wind", 7541, 1, 0, Self, BardActionTag.Defensive),
-        OgcdFromFacts(BardAction.ArmsLength, "arms-length", 7548, 1, 0, Self, BardActionTag.Defensive),
+        OgcdFromFacts(BardAction.NaturesMinne, "natures-minne", BardActionIds.NaturesMinne, 1, 0, Self, BardActionTag.Defensive),
+        Ogcd(BardAction.WardensPaean, "wardens-paean", BardActionIds.WardensPaean, 45_000, 1, 0, Self, BardActionTag.Defensive),
+        OgcdFromFacts(BardAction.SecondWind, "second-wind", BardActionIds.SecondWind, 1, 0, Self, BardActionTag.Defensive),
+        OgcdFromFacts(BardAction.ArmsLength, "arms-length", BardActionIds.ArmsLength, 1, 0, Self, BardActionTag.Defensive),
     ];
 
     /// <summary>爆发药的目录键：起手 plan 与稳态的 <see cref="Bard.BardPotionRule"/> 共用这一个。</summary>

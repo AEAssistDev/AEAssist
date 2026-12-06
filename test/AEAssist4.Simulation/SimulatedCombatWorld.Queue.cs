@@ -107,7 +107,7 @@ public sealed partial class SimulatedCombatWorld
     public string? LastQueuedFireFailureReason { get; private set; }
 
     /// <summary>本场真正从队列里放出来的动作数（不是"排进去多少"）。</summary>
-    public int QueuedActionsFired => _queuedFires.Count;
+    public int QueuedActionsFired => _queuedActionsFired;
 
     /// <summary>
     /// 每一次真正放出来的记录，按放出顺序。重放靠它把"世界在哪一刻执行了这一发"写进对账表：
@@ -116,6 +116,7 @@ public sealed partial class SimulatedCombatWorld
     public IReadOnlyList<QueuedFire> QueuedFires => _queuedFires;
 
     private readonly List<QueuedFire> _queuedFires = [];
+    private int _queuedActionsFired;
 
     /// <summary>
     /// 一次从队列里放出来的记录。<see cref="FireAtMs"/> 就是这一发真正生效的时刻——
@@ -249,13 +250,17 @@ public sealed partial class SimulatedCombatWorld
         var result = TryUseActionCore(queued.ActionId, queued.Kind, queued.Target, allowQueue: false);
         LastQueuedFireSucceeded = result.Succeeded;
         LastQueuedFireFailureReason = result.Succeeded ? null : result.FailureReason;
-        _queuedFires.Add(new QueuedFire(
-            queued.ActionId,
-            queued.RequestedAtMs,
-            _clock.ElapsedMs,
-            result.Succeeded,
-            result.Succeeded ? null : result.FailureReason,
-            queued.Blocker));
+        _queuedActionsFired++;
+        if (RecordDiagnostics)
+        {
+            _queuedFires.Add(new QueuedFire(
+                queued.ActionId,
+                queued.RequestedAtMs,
+                _clock.ElapsedMs,
+                result.Succeeded,
+                result.Succeeded ? null : result.FailureReason,
+                queued.Blocker));
+        }
     }
 
     private void ClearQueue()
@@ -267,6 +272,7 @@ public sealed partial class SimulatedCombatWorld
         LastQueuedFiredAtMs = 0;
         LastQueuedFireSucceeded = null;
         LastQueuedFireFailureReason = null;
+        _queuedActionsFired = 0;
         _queuedFires.Clear();
     }
 }

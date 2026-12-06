@@ -225,12 +225,9 @@ public sealed class EncounterTimelineLoaderTests
         var sequence = Assert.IsType<TimelineSequenceNode>(result.Publication!.Root);
         var wait = Assert.IsType<TimelineWaitNode>(sequence.Children[0]);
 
-        // `jobGauge` 是通用形状（字段名不透明）；`bardGauge` 保留成独立的冻结类型，求值时映射到同一路径，
-        // 这样已发出去的轴文件不必改写，而解析结果仍然能一眼看出"这是旧写法"。
-        if (kind == "jobGauge")
-            Assert.Equal("SoulVoice", Assert.IsType<TimelineJobGaugeCondition>(wait.Condition).Field);
-        else
-            Assert.Equal(TimelineBardGaugeFact.SoulVoice, Assert.IsType<TimelineBardGaugeCondition>(wait.Condition).Fact);
+        // `jobGauge` 与历史 `bardGauge` 都在解析期统一映射为通用 `TimelineJobGaugeCondition`，
+        // 宿主侧不再保留诗人专属条件类型，求值统一交由职业包处理。
+        Assert.Equal("SoulVoice", Assert.IsType<TimelineJobGaugeCondition>(wait.Condition).Field);
     }
 
     [Fact]
@@ -312,7 +309,7 @@ public sealed class EncounterTimelineLoaderTests
         var dir = new TemporaryDirectory();
         try
         {
-            var hash = BardResponseHash.Of(new TimelineSchedule(1_000, [], [], [], []));
+            var hash = TimelineScheduleHash.Of(new TimelineSchedule(1_000, [], [], [], []));
             var response =
                 $$"""{"schemaVersion":1,"fightId":"synthetic","scheduleHash":"{{hash}}","lengthMs":1000,"burstWindows":[{"startMs":100,"endMs":900}]}""";
             Write(dir.Path, "default", "bard.json", """{"schemaVersion":3,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
@@ -324,8 +321,9 @@ public sealed class EncounterTimelineLoaderTests
             var schedule = Assert.IsType<TimelineSchedule>(result.Publication?.Schedule);
             Assert.Single(schedule.BurstWindows);
             Assert.Equal(100, schedule.BurstWindows[0].StartMs);
-            Assert.Equal("synthetic", schedule.Response?.FightId);
-            Assert.Equal(hash, schedule.Response?.ScheduleHash);
+            Assert.NotNull(schedule.ResponsePayload);
+            Assert.Equal(hash, schedule.ResponsePayload.ScheduleHash);
+            Assert.Contains("\"fightId\":\"synthetic\"", schedule.ResponsePayload.RawJson, StringComparison.Ordinal);
         }
         finally { dir.Dispose(); }
     }

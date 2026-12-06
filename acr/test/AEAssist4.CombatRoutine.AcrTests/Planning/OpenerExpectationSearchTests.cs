@@ -23,7 +23,7 @@ public sealed class OpenerExpectationSearchTests
             start.NowMs + 15_000,
             PlanDeadline.Unbounded,
             maxDepth: 8,
-            valueOf: (s, h) => kernel.HorizonScore(s, h),
+            valueOf: kernel.HorizonScore,
             candidateBuffer: candidates,
             nodeBudget: 200);
     }
@@ -106,7 +106,7 @@ public sealed class OpenerExpectationSearchTests
             expected.NowMs + 15_000,
             PlanDeadline.Unbounded,
             maxDepth: 8,
-            valueOf: (s, h) => kernel.HorizonScore(s, h)
+            valueOf: (in s, h) => kernel.HorizonScore(in s, h)
                                + (s.ObligationCount > 0 && s.Obligations[0].IsSatisfied ? 5_000f : 0f),
             candidateBuffer: candidates,
             nodeBudget: 200);

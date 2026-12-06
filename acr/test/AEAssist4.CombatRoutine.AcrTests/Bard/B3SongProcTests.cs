@@ -25,20 +25,20 @@ public sealed class B3SongProcTests
         var world = Build(BardSong.ArmysPaeon);
 
         world.Advance(2_999);
-        Assert.Equal(0, world.SongProcCount);
-        Assert.Equal(0, world.Repertoire);
+        Assert.Equal(0, world.ReadSongProcCount());
+        Assert.Equal(0, world.ReadRepertoire());
 
         world.Advance(1);
-        Assert.Equal(1, world.SongProcCount);
-        Assert.Equal(1, world.Repertoire);
+        Assert.Equal(1, world.ReadSongProcCount());
+        Assert.Equal(1, world.ReadRepertoire());
 
         world.Advance(42_000); // 45.0 s：自然到期，45.0 s 那次不判
-        Assert.Equal(14, world.SongProcCount);
+        Assert.Equal(14, world.ReadSongProcCount());
         Assert.Equal(BardSong.None, world.ReadActiveSong());
-        Assert.Equal(0, world.Repertoire);
+        Assert.Equal(0, world.ReadRepertoire());
 
         world.Advance(3_000);
-        Assert.Equal(14, world.SongProcCount);
+        Assert.Equal(14, world.ReadSongProcCount());
     }
 
     [Fact]
@@ -46,16 +46,16 @@ public sealed class B3SongProcTests
     {
         var world = Build(BardSong.ArmysPaeon);
         world.Advance(43_000);
-        Assert.Equal(14, world.SongProcCount);
+        Assert.Equal(14, world.ReadSongProcCount());
 
         Assert.True(Use(world, 3559)); // Wanderer's Minuet
         Assert.Equal(BardSong.WanderersMinuet, world.ReadActiveSong());
-        Assert.Equal(0, world.SongProcCount);
+        Assert.Equal(0, world.ReadSongProcCount());
 
         world.Advance(2_999);
-        Assert.Equal(0, world.SongProcCount);
+        Assert.Equal(0, world.ReadSongProcCount());
         world.Advance(1);
-        Assert.Equal(1, world.SongProcCount);
+        Assert.Equal(1, world.ReadSongProcCount());
     }
 
     [Fact]
@@ -65,14 +65,14 @@ public sealed class B3SongProcTests
         world.Advance(2_900);
         SetSong(world, BardSong.ArmysPaeon);
         world.Advance(2_999);
-        Assert.Equal(0, world.SongProcCount);
+        Assert.Equal(0, world.ReadSongProcCount());
 
         world.Advance(1);
-        Assert.Equal(1, world.SongProcCount);
+        Assert.Equal(1, world.ReadSongProcCount());
 
         world.Advance(31_000); // 34 s
-        Assert.Equal(11, world.SongProcCount);
-        Assert.Equal(4, world.Repertoire);
+        Assert.Equal(11, world.ReadSongProcCount());
+        Assert.Equal(4, world.ReadRepertoire());
     }
 
     [Fact]
@@ -80,14 +80,14 @@ public sealed class B3SongProcTests
     {
         var world = Build(BardSong.WanderersMinuet);
         world.Advance(10_000);
-        Assert.Equal(3, world.SongProcCount); // 3 / 6 / 9 s
+        Assert.Equal(3, world.ReadSongProcCount()); // 3 / 6 / 9 s
 
         SetSong(world, BardSong.ArmysPaeon);
-        Assert.Equal(0, world.SongProcCount);
+        Assert.Equal(0, world.ReadSongProcCount());
         world.Advance(2_999);
-        Assert.Equal(0, world.SongProcCount);
+        Assert.Equal(0, world.ReadSongProcCount());
         world.Advance(1);
-        Assert.Equal(1, world.SongProcCount);
+        Assert.Equal(1, world.ReadSongProcCount());
     }
 
     [Fact]
@@ -97,18 +97,18 @@ public sealed class B3SongProcTests
         world.SetSchedule(new FightSchedule([new FightSegment(5_000, 6_000, FightWindow.PlayerDead)]));
 
         world.Advance(4_500);
-        Assert.Equal(1, world.SongProcCount);
+        Assert.Equal(1, world.ReadSongProcCount());
 
         world.Advance(500); // 5.0 s：死亡清歌
-        Assert.Equal(0, world.SongProcCount);
+        Assert.Equal(0, world.ReadSongProcCount());
         Assert.Equal(BardSong.None, world.ReadActiveSong());
 
         world.Advance(1_000); // 6.0 s：复活，新歌从这里起算
         SetSong(world, BardSong.WanderersMinuet);
         world.Advance(2_999);
-        Assert.Equal(0, world.SongProcCount);
+        Assert.Equal(0, world.ReadSongProcCount());
         world.Advance(1);
-        Assert.Equal(1, world.SongProcCount);
+        Assert.Equal(1, world.ReadSongProcCount());
     }
 
     [Fact]
@@ -121,12 +121,12 @@ public sealed class B3SongProcTests
         Assert.True(Use(world, CausticBite));
 
         world.Advance(1_000); // 3.0 s：全局 DoT 跳一次；歌自己的计时器才走 2 s
-        Assert.Equal(0, world.SongProcCount);
-        Assert.Equal(0, world.Repertoire);
+        Assert.Equal(0, world.ReadSongProcCount());
+        Assert.Equal(0, world.ReadRepertoire());
 
         world.Advance(1_000); // 4.0 s：歌自己的 3 s 边界才到
-        Assert.Equal(1, world.SongProcCount);
-        Assert.Equal(1, world.Repertoire);
+        Assert.Equal(1, world.ReadSongProcCount());
+        Assert.Equal(1, world.ReadRepertoire());
     }
 
     [Fact]
@@ -138,8 +138,8 @@ public sealed class B3SongProcTests
         world.DeclareProcScript(new SimulatedProcScript(repertoirePerSong: [[true, true]]));
 
         world.Advance(10_000); // 3 次判定：第 0/1 次给，第 2 次脚本越界 = 不给
-        Assert.Equal(3, world.SongProcCount);
-        Assert.Equal(2, world.Repertoire);
+        Assert.Equal(3, world.ReadSongProcCount());
+        Assert.Equal(2, world.ReadRepertoire());
     }
 
     private static bool Use(SimulatedCombatWorld world, uint actionId) =>

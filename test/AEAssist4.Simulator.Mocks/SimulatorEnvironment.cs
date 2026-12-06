@@ -1,0 +1,251 @@
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Lifecycle;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Services;
+using AEAssist4.Simulation;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AEAssist4.Simulator.DalamudMock;
+
+// 模拟环境往容器里注册什么，以及"每个适配器在这个环境下跑真代码还是被整体替换"的账目。
+//
+// 这张表是唯一出处：`SimulatorWindow` 不再自己写 `ReplaceSingleton` 调用，它调 `Apply`。
+// 加一项、删一项、或者绕过这张表手工注册一项，容器里就会缺项或多出一份替身，模拟器与 `--ai-run` 当场露馅。
+//
+// 详述在 `src/AEAssist4/Framework/MemApi/AGENTS.md` 的"环境面"一节（清单本身）与
+// `DalamudMock/AGENTS.md` 的归属表（逐个适配器的判据与理由），这里只放它们的机械对应物。
+public static class SimulatorEnvironment
+{
+    // ── 环境面：换一个环境必须提供什么 ──────────────────────────────
+    //
+    // 判据是"这个读数会不会随战斗变化"。会变的那几个就是环境面——它们必须由环境提供，替身提供不了，
+    // 因为替身不许持有会随战斗变化的状态。其余 `IMemApiXxx` 是"游戏能告诉你什么"（静态表、图标、纹理、
+    // 量谱、队伍、副本、聊天），不随战斗变化，按各自的判据处理而不是当作环境的一部分。
+
+    /// <summary>
+    /// 环境面每项在模拟器里由谁提供。<c>Provider</c> 为 null 表示跑真实适配器——
+    /// 模拟侧不替换它，只负责让它读的服务由世界供给。
+    /// </summary>
+    public static readonly EnvironmentMember[] Face =
+    [
+        new(
+            typeof(ICombatFrameSnapshotSource),
+            world => world,
+            "读世界：一个环境要能把当前战斗状态按帧回填成纯值"),
+        new(
+            typeof(IMemApiAction),
+            world => world,
+            "动作机制：读写同一个子系统（它同时是帧的动作状态分区与执行侧的提交入口）"),
+        new(
+            typeof(IClock),
+            world => world.Clock,
+            "时钟：该环境的唯一时基"),
+        new(
+            typeof(IMemApiAura),
+            null,
+            "帧外标量：战斗/读图状态（跳帧时热键门控与执行门也要能判）——跑真实的 MemApiAura，它只读 ICondition"),
+        new(
+            typeof(IMemApiClient),
+            null,
+            "帧外标量：死亡状态——跑真实的 MemApiClient，它读 IClientState/IPlayerState/IObjectTable")
+    ];
+
+    // ── 逐适配器归属 ──────────────────────────────────────────────
+    //
+    // 判据一句话：一个适配器能不能在模拟下跑真代码，取决于它的每一处读是不是都落在"服务接口 + 标量/纯值"上。
+    // 看它怎么读世界，不看签名里有没有游戏对象——`IMemApiTarget` 的签名全是 IBattleChara 却有一半只是几何，
+    // `IMemApiClient` 的签名全是纯值却要读对象表，两者没有对应关系。
+    //
+    // 为什么不考虑"假一份 FFXIVClientStructs 内存"：给游戏结构体分配一份镜像让真实适配器照读，
+    // 等于自己重写一遍游戏，而且 struct 布局跟着客户端版本走——收益不如把同样的力气投进世界模型。
+    // 三面墙（内存 / Lumina 表 / 不可构造的固有类型）本身翻不过去，这一点不变。
+
+    public static readonly AdapterLedgerEntry[] Ledger =
+    [
+        new(typeof(IMemApiAura), AdapterVerdict.RunsRealImplementation,
+            "每处读都是 ICondition（`MemApiAura`）；MockCondition 由世界供给",
+            "不适用"),
+        new(typeof(IMemApiClient), AdapterVerdict.RunsRealImplementation,
+            "读 IClientState / IPlayerState / IObjectTable（`MemApiClient.cs:22-41`），模拟侧三者都由世界供给",
+            "不适用"),
+        new(typeof(IMemApiTextures), AdapterVerdict.RunsRealImplementation,
+            "每处读都是 ITextureProvider（`MemApiTextures.cs:20-21`）",
+            "不适用"),
+        new(typeof(IMemApiTexture), AdapterVerdict.RunsRealImplementation,
+            "只是一张已经到手的图；`MemApiTexture` 不是注册服务，由 `MemApiTextures` 产出",
+            "不适用"),
+        new(typeof(IMemApiTarget), AdapterVerdict.RunsRealAfterNarrowPort,
+            "只有 3 处撞墙：CanUseActionOn/ShieldPercent 读内存、HasPositional 读 BNpcBase 表。"
+            + "其余成员（含身位几何与硬目标切换）使用模拟侧的对象表与目标管理器",
+            "不适用，三处读取由 ITargetFacts 回答"),
+        new(typeof(IMemApiTargetOutline), AdapterVerdict.RealImplementationStillLive,
+            "原生模型描边需要游戏对象地址；模拟对象的 Address 恒为 0，适配器直接跳过",
+            "不适用"),
+        new(typeof(IMemApiAction), AdapterVerdict.SubstitutedForSimulator,
+            "整份适配器有 24 处 `ActionManager.*` 调用，读的是 `RecastDetail*` 这类指针（`MemApiAction.cs:99-102`）",
+            "模拟战斗世界整体接走（技能表里有行的动作才有后果）；服务注册已在 Face 完成，此处仅记账并抑制每帧槽",
+            Caveat: "接口被世界接走之后，真实 `MemApiAction` 的**具体类型**仍是 Core 注册的每帧服务"
+            + "（IFrameworkUpdate，优先级 3），它的 OnFrameworkUpdate 读 ActionManager、脱离游戏进程每帧抛异常。"
+            + "该每帧槽由 `Suppress` 声明挡在链外（见 `harden-frame-update-pipeline`）；"
+            + "`App` 另有逐项失败隔离兜底，一个服务抛异常不再带走本帧其余服务。",
+            Suppress: new FrameworkUpdateSuppression(typeof(MemApiAction),
+                "每帧槽读 ActionManager（游戏内存），本环境里没有；它的接口已由模拟战斗世界接走，槽没有作用")),
+        new(typeof(IMemApiData), AdapterVerdict.SubstitutedForSimulator,
+            "Lumina 数据表（IDataManager 后面是 Excel sheet）",
+            "MockMemApiData：内置少量技能/物品名与 5 瓶药；静态数据，不进世界",
+            Substitute: _ => new MockMemApiData()),
+        new(typeof(IMemApiEnemyActionEffects), AdapterVerdict.RealImplementationStillLive,
+            "需要游戏原生动作效果入口；模拟器的 Core 入口不启动采集",
+            "不适用"),
+        new(typeof(IMemApiDamageVfx), AdapterVerdict.RealImplementationStillLive,
+            "需要游戏原生特效创建入口；模拟器的 Core 入口不启动在线名单，也不启动监听",
+            "不适用"),
+        new(typeof(IMemApiIcon), AdapterVerdict.SubstitutedForSimulator,
+            "Lumina 数据表（`MemApiIcon.cs:25`、`:65`）",
+            "MockMemApiIcon：取图/id 一律报取不到（id 返 0、纹理返 null），UI 走既有降级分支",
+            Substitute: _ => new MockMemApiIcon()),
+        new(typeof(IMemApiJobGauge), AdapterVerdict.SubstitutedForSimulator,
+            "量谱类型是 Dalamud 那侧不可构造的 sealed 类型（`IJobGauges.Get<T>`）",
+            "MockMemApiJobGauge：只报世界当前那一份量谱，其余职业报形状正确的空值",
+            Substitute: world => new MockMemApiJobGauge(world)),
+        new(typeof(IMemApiDuty), AdapterVerdict.SubstitutedForSimulator,
+            "表查询与内存分支并存",
+            "MockMemApiDuty：随战斗变化的那部分读世界的遭遇快照，副本名与人数是固定 fixture",
+            Substitute: world => new MockMemApiDuty(world)),
+        new(typeof(IMemApiCombat), AdapterVerdict.RealImplementationStillLive,
+            "读 FFXIVClientStructs 内存（ActionManager / AgentMap）",
+            "今天没有任何替身"),
+        new(typeof(IMemApiCountdown), AdapterVerdict.RealImplementationStillLive,
+            "纯内存（AgentMap / Director）",
+            "今天没有任何替身")
+    ];
+
+    // ── 窄口子的模拟侧绑定 ────────────────────────────────────────
+    //
+    // 与归属表的 `RunsRealAfterNarrowPort` 成对出现：那条说"这个适配器开了窄口子之后整体跑真代码"，
+    // 这张表说"口子由谁回答"。少了这张表，适配器确实跑真代码，但口子读的是生产实现——
+    // `ITargetFacts` 漏在这里时，`HasPositional` 撞的是 `MockDataManager` 的 `NotImplementedException`、
+    // `CanUseActionOn` 拿 `Address == 0` 去调游戏内存，而不是 `MockTargetFacts` 那句能指点下一步的
+    // `NotSupportedException`。归属表里"三处读取由 `ITargetFacts` 回答"这句话，落点就是这里。
+    //
+    // 这条最容易漏，机械核对也看不见它：核对按 `IMemApi` 前缀过滤，而 `ITargetFacts` 一条都不占。
+    // 现在核对比对容器里的全部注册项，"表里有、注册项里没有"与"注册项里有、表里没有"都会当场变红。
+
+    public static readonly NarrowPortBinding[] Ports =
+    [
+        new(typeof(ITargetFacts), world => new MockTargetFacts(world),
+            "`MemApiTarget` 的三处撞墙读取由它回答：护盾读世界实体，另两个由场景声明")
+    ];
+
+    /// <summary>把三张表里该注册的项注册进容器。这是模拟器唯一的替换入口。</summary>
+    public static void Apply(IServiceCollection services, SimulatedCombatWorld world)
+    {
+        foreach (var member in Face)
+        {
+            if (member.Provider is { } provider)
+                Register(services, member.Service, provider(world));
+        }
+
+        foreach (var entry in Ledger)
+        {
+            if (entry.Substitute is { } substitute)
+                Register(services, entry.Service, substitute(world));
+        }
+
+        foreach (var port in Ports)
+            Register(services, port.Service, port.Binding(world));
+
+        ApplySuppressions(services);
+    }
+
+    // 每帧服务的排除声明。它们是多条，而 `Register` 会先摘掉同 ServiceType 的全部描述符，
+    // 所以不能逐条走 `Register`（后一条会把前一条摘掉）——先摘一次，再逐条加。
+    private static void ApplySuppressions(IServiceCollection services)
+    {
+        var suppressions = Ledger
+            .Where(entry => entry.Suppress is not null)
+            .Select(entry => entry.Suppress!)
+            .ToArray();
+        if (suppressions.Length == 0)
+            return;
+
+        for (var index = services.Count - 1; index >= 0; index--)
+        {
+            if (services[index].ServiceType == typeof(IFrameworkUpdateSuppression))
+                services.RemoveAt(index);
+        }
+
+        foreach (var suppression in suppressions)
+            services.AddSingleton(suppression);
+    }
+
+    /// <summary>环境面里由环境提供的那几项（`Provider` 不为 null）。机械核对拿它与实际注册项比对。</summary>
+    public static IEnumerable<Type> ProvidedFaceServices =>
+        Face.Where(member => member.Provider is not null).Select(member => member.Service);
+
+    /// <summary>归属表里说"用替身整体替换"的那几项。</summary>
+    public static IEnumerable<Type> SubstitutedServices =>
+        Ledger.Where(entry => entry.Substitute is not null).Select(entry => entry.Service);
+
+    /// <summary>
+    /// 三张表加起来一共会往容器里放哪些服务类型。机械核对拿它与容器里的全部注册项比对——
+    /// 加表、加行、或者绕过表手工注册一项，都会当场变红。
+    /// </summary>
+    public static IEnumerable<Type> DeclaredServices =>
+        ProvidedFaceServices
+            .Concat(SubstitutedServices)
+            .Concat(Ports.Select(port => port.Service))
+            .Concat(Ledger.Where(entry => entry.Suppress is not null).Select(_ => typeof(IFrameworkUpdateSuppression)));
+
+    private static void Register(IServiceCollection services, Type service, object instance)
+    {
+        // 先摘掉 Core 那一份，再放这一份：两边都留着会变成"谁最后解析谁赢"，而容器不报错。
+        for (var index = services.Count - 1; index >= 0; index--)
+        {
+            if (services[index].ServiceType == service)
+                services.RemoveAt(index);
+        }
+
+        services.AddSingleton(service, instance);
+    }
+}
+
+/// <summary>环境面的一项。</summary>
+public sealed record EnvironmentMember(
+    Type Service,
+    Func<SimulatedCombatWorld, object>? Provider,
+    string Why);
+
+/// <summary>一个适配器在模拟环境下的归属。</summary>
+public enum AdapterVerdict : byte
+{
+    /// <summary>每处读都落在服务接口 + 标量/纯值上：模拟环境下跑真实实现，不留平行的模拟实现。</summary>
+    RunsRealImplementation,
+    /// <summary>只差少数几处读取：开窄口子之后整体跑真实实现。</summary>
+    RunsRealAfterNarrowPort,
+    /// <summary>撞墙：模拟环境用替身整体替换该接口。</summary>
+    SubstitutedForSimulator,
+    /// <summary>撞墙，且今天没有任何替身——真实实现仍活在模拟进程里。本变更只把它记进表里，不修：
+    /// 它今天没炸只因为没人读它，而"没人读"不是"安全"。</summary>
+    RealImplementationStillLive
+}
+
+/// <summary>归属表的一行。</summary>
+public sealed record AdapterLedgerEntry(
+    Type Service,
+    AdapterVerdict Verdict,
+    string Basis,
+    string Degradation,
+    Func<SimulatedCombatWorld, object>? Substitute = null,
+    string? Caveat = null,
+    IFrameworkUpdateSuppression? Suppress = null);
+
+/// <summary>窄口子在模拟环境里的绑定。</summary>
+public sealed record NarrowPortBinding(Type Service, Func<SimulatedCombatWorld, object> Binding, string Why);
+
+/// <summary>
+/// 一条每帧服务的排除声明。放在归属表的那一行里，是因为"这个适配器的每帧槽要不要关"
+/// 与"这个适配器怎么归"是同一件事的两面——分开写就会出现"账目里说了、表里没说"的分裂。
+/// </summary>
+public sealed record FrameworkUpdateSuppression(Type ServiceType, string Why) : IFrameworkUpdateSuppression;

@@ -48,6 +48,9 @@ public interface ICombatFrameSnapshotSource
     }
 }
 
+// 战斗帧发布回调委托：按只读引用传入帧体，避免大结构体按值拷贝。
+public delegate void CombatFrameHandler(in CombatFrame frame);
+
 // 战斗帧发布者：两块固定缓冲轮换，把快照源数据组装为不可变 CombatFrame。
 // 采样不连贯（玩家缺失/拷贝失败/容量溢出/generation 变了/量谱损坏）时整帧跳过——回调不执行，只累计跳过计数；
 // 已发布的帧保证完全可信：集合为空即确实为空，未知事实用可空字段表示。
@@ -102,10 +105,22 @@ public sealed class CombatFramePublisher
     // 帧发布诊断（只增不减的累计计数）。
     public FramePublishDiagnostics Diagnostics => _diagnostics;
 
+    /// <summary>采样连贯时组装帧并按只读引用调用 callback（返回 true）；不连贯整帧跳过（返回 false），事件窗口边界照常推进保持连续。</summary>
+    public bool TryPublish(CombatFrameHandler callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        return TryPublishCore(new RefFrameCallback(callback));
+    }
+
     /// <summary>采样连贯时组装帧并调用 callback（返回 true）；不连贯整帧跳过（返回 false），事件窗口边界照常推进保持连续。</summary>
     public bool TryPublish(Action<CombatFrame> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
+        return TryPublishCore(new ValueFrameCallback(callback));
+    }
+
+    private bool TryPublishCore<TCallback>(TCallback callback) where TCallback : struct, IFrameCallback
+    {
         // 两块固定缓冲轮换：当前 callback 完成前不会被下一帧覆盖。
         var buffer = _buffers[_next];
         _next ^= 1;
@@ -199,9 +214,10 @@ public sealed class CombatFramePublisher
         if (_source.SnapshotGeneration != sourceGeneration || Volatile.Read(ref _samplerGeneration) != samplerGeneration)
             return Skip(counters => counters with { SkippedGenerationSkew = counters.SkippedGenerationSkew + 1 });
 
-        // 状态索引每帧重建：状态表的内容每帧都在变，不像动作表那样能跨帧复用。
+        // 状态索引与实体索引每帧原址重建：表内容每帧都在变，不像动作表那样能跨帧复用。
         // 放在这一步——跳帧分支与 generation 检查都过了，被跳掉的帧不需要建表。
         var statusIndex = StatusIndex.Build(buffer.StatusIndexBuckets, buffer.StatusIndexNext, buffer.Statuses.AsSpan(0, statusCount));
+        var entityIndex = EntityIndex.Build(buffer.EntityIndexBuckets, buffer.Entities.AsSpan(0, entityCount));
 
         // ExecutionWindow/两份历史由 scheduler 在包侧回调前补齐；发布帧只承载采样面。
         // 视线拒绝记忆没有"可用性"这一档：宿主没喂过它就是空的，空就是真的没有。
@@ -225,9 +241,10 @@ public sealed class CombatFramePublisher
             statusIndex)
         {
             EnemyList = enemyList,
-            BlockedTargets = buffer.BlockedTargets.AsMemory(0, blockedCount)
+            BlockedTargets = buffer.BlockedTargets.AsMemory(0, blockedCount),
+            EntityIndex = entityIndex
         };
-        callback(frame);
+        callback.Invoke(in frame);
         Published();
         // 只在真正投递之后才让来源清掉待投递事件；callback 抛异常时不会走到这里，事件下帧重发。
         _source.OnPublished();
@@ -296,37 +313,11 @@ public sealed class CombatFramePublisher
         return GaugeDropReason.None;
     }
 
-    // 槽位一致性：种类对应的那个槽位必须非空。青魔在游戏侧没有量谱分区，所以 `_ => false`——
-    // 它永远不该出现在载荷里，而"这个种类填不出槽位"正是它该被丢掉的原因。
-    private static bool SlotFilledForKind(in JobGaugePayload value) => value.Kind switch
-    {
-        JobGaugeKind.Paladin => value.Paladin is not null,
-        JobGaugeKind.Warrior => value.Warrior is not null,
-        JobGaugeKind.DarkKnight => value.DarkKnight is not null,
-        JobGaugeKind.Gunbreaker => value.Gunbreaker is not null,
-        JobGaugeKind.WhiteMage => value.WhiteMage is not null,
-        JobGaugeKind.Scholar => value.Scholar is not null,
-        JobGaugeKind.Astrologian => value.Astrologian is not null,
-        JobGaugeKind.Sage => value.Sage is not null,
-        JobGaugeKind.Monk => value.Monk is not null,
-        JobGaugeKind.Dragoon => value.Dragoon is not null,
-        JobGaugeKind.Ninja => value.Ninja is not null,
-        JobGaugeKind.Samurai => value.Samurai is not null,
-        JobGaugeKind.Reaper => value.Reaper is not null,
-        JobGaugeKind.Viper => value.Viper is not null,
-        JobGaugeKind.Bard => value.Bard is not null,
-        JobGaugeKind.Machinist => value.Machinist is not null,
-        JobGaugeKind.Dancer => value.Dancer is not null,
-        JobGaugeKind.BlackMage => value.BlackMage is not null,
-        JobGaugeKind.Summoner => value.Summoner is not null,
-        JobGaugeKind.RedMage => value.RedMage is not null,
-        JobGaugeKind.Pictomancer => value.Pictomancer is not null,
-        // 青魔在游戏侧没有量谱分区，所以永远不该出现在载荷里。
-        _ => false
-    };
+    // 槽位一致性：种类对应的那个槽位必须非空；青魔永远无槽位，HasSlotForKind 返回 false。
+    private static bool SlotFilledForKind(in JobGaugePayload value) => value.HasSlotForKind;
 
     // 诗人诗心的已知内容上界是 4（官方职业技能表 Army's Paeon 词条："Can be stacked up to 4 times"）；
-    // 灵魂之声是 0..100。这两条是**职业内容知识**，所以上界由诗人包给出，宿主只按字段名读同一份载荷再比较。
+    // 灵魂之声是 0..100。这两条是**职业内容知识**，所以上界由职业包给出，宿主直接按强类型 FieldId 读取比较。
     //
     // 超出已知上界的读数**只记一笔报告，不影响发布**：字段与取值进诊断，由 `CombatRoutineService` 按门控
     // 打一条 Warning。存在理由：若只留下"量谱损坏"这一个词，就没有任何线索指向是哪个字段、值是多少，
@@ -349,11 +340,9 @@ public sealed class CombatFramePublisher
         for (var index = 0; index < bounds.Count; index++)
         {
             var bound = bounds[index];
-            // 字段名是包与量谱世界之间的契约（`JobGaugeBound.Field` 与 `SimulatedGaugeFieldId` 同名）；
-            // 解析不了就跳过这一条，而不是把整帧判坏。
-            if (!Enum.TryParse<SimulatedGaugeFieldId>(bound.Field, out var fieldId))
+            if (bound.FieldId == SimulatedGaugeFieldId.None)
                 continue;
-            if (!pack.World.TryReadGaugeField(value, fieldId, out var reading) || reading <= bound.Max)
+            if (!pack.World.TryReadGaugeField(value, bound.FieldId, out var reading) || reading <= bound.Max)
                 continue;
 
             anomalies++;
@@ -372,35 +361,8 @@ public sealed class CombatFramePublisher
         };
     }
 
-    // 恰好一个槽位被填。写成"数非空个数"而不是"取槽位再比"，是因为后者要把值类型装箱成 object。
-    private static bool SingleSlot(in JobGaugePayload value) => FilledSlotCount(value) == 1;
-
-    private static int FilledSlotCount(in JobGaugePayload value)
-    {
-        var count = 0;
-        if (value.Bard is not null) count++;
-        if (value.Paladin is not null) count++;
-        if (value.Warrior is not null) count++;
-        if (value.DarkKnight is not null) count++;
-        if (value.Gunbreaker is not null) count++;
-        if (value.WhiteMage is not null) count++;
-        if (value.Scholar is not null) count++;
-        if (value.Astrologian is not null) count++;
-        if (value.Sage is not null) count++;
-        if (value.Monk is not null) count++;
-        if (value.Dragoon is not null) count++;
-        if (value.Ninja is not null) count++;
-        if (value.Samurai is not null) count++;
-        if (value.Reaper is not null) count++;
-        if (value.Viper is not null) count++;
-        if (value.Machinist is not null) count++;
-        if (value.Dancer is not null) count++;
-        if (value.BlackMage is not null) count++;
-        if (value.Summoner is not null) count++;
-        if (value.RedMage is not null) count++;
-        if (value.Pictomancer is not null) count++;
-        return count;
-    }
+    // 恰好一个槽位被填：联合体由位掩码直接 POPCNT 计数，O(1) 无需 21 路判空。
+    private static bool SingleSlot(in JobGaugePayload value) => value.FilledSlotCount == 1;
 
     private static bool IsFinite(System.Numerics.Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
 
@@ -474,9 +436,10 @@ public sealed class CombatFramePublisher
             ActionStates = new ActionStateSnapshot[actionStateCapacity];
             EnemyList = new EnemyListEntry[enemyListCapacity];
             BlockedTargets = new BlockedTarget[blockedTargetCapacity];
-            // 状态索引跟着缓冲走：两块的索引互不干扰，每帧原地重建自己那一份。
+            // 状态索引与实体索引跟着缓冲走：两块的索引互不干扰，每帧原地重建自己那一份。
             StatusIndexBuckets = new int[StatusIndex.TableSize(statusCapacity)];
             StatusIndexNext = new int[statusCapacity];
+            EntityIndexBuckets = new int[EntityIndex.TableSize(entityCapacity)];
         }
 
         public EntitySnapshot[] Entities { get; }
@@ -488,6 +451,23 @@ public sealed class CombatFramePublisher
         public BlockedTarget[] BlockedTargets { get; }
         public int[] StatusIndexBuckets { get; }
         public int[] StatusIndexNext { get; }
+        public int[] EntityIndexBuckets { get; }
+    }
+
+    // 内部回调抽象：通过值类型泛型包装避免 Action<CombatFrame> 适配为 CombatFrameHandler 时产生闭包分配。
+    private interface IFrameCallback
+    {
+        void Invoke(in CombatFrame frame);
+    }
+
+    private readonly struct RefFrameCallback(CombatFrameHandler handler) : IFrameCallback
+    {
+        public void Invoke(in CombatFrame frame) => handler(in frame);
+    }
+
+    private readonly struct ValueFrameCallback(Action<CombatFrame> handler) : IFrameCallback
+    {
+        public void Invoke(in CombatFrame frame) => handler(frame);
     }
 
     // 内部结构：冻结的动作采样配置。声明条目与它的查询索引必须同生同死——分开持有就会出现

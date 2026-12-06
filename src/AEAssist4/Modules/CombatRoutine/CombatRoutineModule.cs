@@ -18,6 +18,7 @@ public sealed class CombatRoutineModule : IModule
 {
     private readonly ICombatRoutineService _combatRoutine;
     private readonly RotationPanel _rotationPanel;
+    private readonly string[] _tabLabels = new string[2];
 
     public CombatRoutineModule(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IRotationUiService uiService, IBindingDispatcher bindingDispatcher,
@@ -48,8 +49,7 @@ public sealed class CombatRoutineModule : IModule
         UiLayout.SameLine(() => ConfigCheckbox.Draw(App.Loc("combat.stopped"), _combatRoutine.IsStopped, stopped => // 停止
             _combatRoutine.IsStopped = stopped));
 
-        var snapshot = _combatRoutine.Snapshot;
-        if (snapshot.NoCastingStatusId is { } statusId)
+        if (_combatRoutine.NoCastingStatusId is { } statusId)
             StatusBadge.Warning(App.Loc("combat.no_casting_status", statusId)); // 临时停手（状态 ID {0}）
 
         UiLayout.Divider();
@@ -57,15 +57,12 @@ public sealed class CombatRoutineModule : IModule
         // ── 页签：战斗循环 / 开发者 ──
         // 用 `SegmentedTabs`：一次画完、返回选中索引，没有 BeginTabBar/BeginTabItem/EndTabItem 要配对。
         // 这三层若各包一个 try/finally，正文里任何一处抛异常都要靠 finally 把三层栈补齐才不至于错位。
-        var labels = new[]
-        {
-            App.Loc("combat.tab_user"), // 战斗循环
-            App.Loc("combat.tab_dev"),  // 开发者
-        };
-        if (SegmentedTabs.Draw("##combat-module-tabs", labels) == 0)
-            _rotationPanel.DrawUser(snapshot);
+        _tabLabels[0] = App.Loc("combat.tab_user"); // 战斗循环
+        _tabLabels[1] = App.Loc("combat.tab_dev");  // 开发者
+        if (SegmentedTabs.Draw("##combat-module-tabs", _tabLabels) == 0)
+            _rotationPanel.DrawUser();
         else
-            _rotationPanel.DrawDeveloper(snapshot);
+            _rotationPanel.DrawDeveloper(_combatRoutine.Snapshot);
     }
 
     public void OnSelected() { }

@@ -34,8 +34,10 @@ public sealed partial class SimulatedCombatWorld
     // 两张表分开是因为同一个数字域里两种 id 会撞（动作 1200 与状态 1200 不是一回事）。
     private readonly Dictionary<uint, double> _potencyByAction = [];
     private readonly Dictionary<uint, double> _potencyByStatus = [];
-    // 诊断：逐次 DoT 跳的绝对时刻/来源/目标；只读，不参与结算、不影响读数。
-    private readonly List<DiagnosticDamageEvent> _damageLog = new(4_096);
+    // 诊断：逐次 DoT 跳与直伤的绝对时刻/来源/目标；只读，不参与结算、不影响读数。
+    // 小容量起步避开 LOH，达到上限时批量截断而非逐条 RemoveAt(0)。
+    private const int MaxDamageLogEntries = 65_536;
+    private readonly List<DiagnosticDamageEvent> _damageLog = new(64);
     public IReadOnlyList<DiagnosticDamageEvent> DamageLog => _damageLog;
 
     /// <summary>整场累计伤害（威力 × 增伤 × 信念 × 暴击/直击，逐段）；换场景时随其余战斗态归零。</summary>
@@ -244,6 +246,28 @@ public sealed partial class SimulatedCombatWorld
     // 判据用动作落下之前的量谱（`castGauge`）——Apex Arrow 会把灵魂之声打空，用它之后的读数会算成 140。
     internal float ResolvePotency(in SimulatedActionSpec spec, in JobGaugePayload gauge)
     {
+        var basePotency = ResolveBasePotency(spec, gauge);
+        if (_simulationHooks is not { } hooks)
+            return basePotency;
+
+        _hookCastGauge = gauge;
+        _hasHookCastGauge = true;
+        try
+        {
+            if (hooks.AdjustPotency(spec.ActionId, (int)MathF.Round(basePotency), HookWorldView) is { } adjusted)
+                return Math.Max(0, adjusted);
+        }
+        finally
+        {
+            _hasHookCastGauge = false;
+            _hookCastGauge = default;
+        }
+
+        return basePotency;
+    }
+
+    private float ResolveBasePotency(in SimulatedActionSpec spec, in JobGaugePayload gauge)
+    {
         // 线性形式先查（每一点都涨的：绝峰箭）。它只有一个字段，读不到就退回固定威力。
         for (var linearIndex = 0; linearIndex < _linearPotencyScalingCount; linearIndex++)
         {
@@ -402,15 +426,18 @@ public sealed partial class SimulatedCombatWorld
         // 诊断账：DoT 跳与直伤都记。只记 DoT 时，"世界打了这一发直伤吗"在报告里无从回答，
         // 而 `critical-mapping` 要的正是这件事。直伤与 DoT 用同一个 SourceId 空间：
         // DoT 的 sourceId 是 `1000000 + statusId`（与日志 `ability.guid` 同构），直伤是动作 id。
-        _damageLog.Add(new DiagnosticDamageEvent(
-            atMs ?? _clock.ElapsedMs,
-            sourceId,
-            targetObjectId ?? 0,
-            potency,
-            statusRemainingMs,
-            isDot));
-        if (_damageLog.Count > 65_536)
-            _damageLog.RemoveAt(0);
+        if (RecordDiagnostics)
+        {
+            if (_damageLog.Count >= MaxDamageLogEntries)
+                _damageLog.RemoveRange(0, MaxDamageLogEntries / 4);
+            _damageLog.Add(new DiagnosticDamageEvent(
+                atMs ?? _clock.ElapsedMs,
+                sourceId,
+                targetObjectId ?? 0,
+                potency,
+                statusRemainingMs,
+                isDot));
+        }
     }
 
     // AoE 的溅射段：圆心 = 主目标位置，半径 = 动作声明；圈内（含被判定方 hitbox）可选中、敌对、活着的

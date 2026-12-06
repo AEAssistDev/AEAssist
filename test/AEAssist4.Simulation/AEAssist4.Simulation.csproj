@@ -13,23 +13,4 @@
     <!-- 职业包契约（动作规格、量谱模型与效果声明）：世界与 ACR 包读同一份类型身份。 -->
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" />
   </ItemGroup>
-
-  <!-- 只为实现 IGameObject/ICharacter/IBattleChara 一族接口（对象层），不读 Dalamud 的任何实现：
-       这几个类型是"用 Dalamud 的形状问世界"的必要形状，脱离游戏进程也能有内容。
-       与 Core 的引用一样 Private=false——模拟器进程里已经有一份 Dalamud.dll，不要复制第二份。 -->
-  <ItemGroup>
-    <Reference Include="Dalamud">
-      <HintPath>$(DalamudDevPath)\Dalamud.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <!-- Dalamud 的接口签名里有 RowRef<T>（Lumina.Excel），假对象要实现那几个成员就绕不开它。 -->
-    <Reference Include="Lumina">
-      <HintPath>$(DalamudDevPath)\Lumina.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Lumina.Excel">
-      <HintPath>$(DalamudDevPath)\Lumina.Excel.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
 </Project>

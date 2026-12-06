@@ -17,8 +17,9 @@ namespace AEAssist4.CombatRoutine;
 [Service(typeof(ICombatHotkeyInput))]
 public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyInput
 {
-    // 每帧复用同一个集合：热键采样在框架线程的每帧路径上，不能每帧新建一个 HashSet。
+    // 每帧复用同一个集合与有效虚键表：热键采样在框架线程的每帧路径上，避免每帧分配集合或枚举器。
     private readonly HashSet<int> _pressedKeys = [];
+    private VirtualKey[]? _validKeys;
 
     public HostInputState Capture(bool isPaused, bool inCombat)
     {
@@ -27,7 +28,8 @@ public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyIn
         // 注意它**不能**拿来当焦点判据：`WantCaptureKeyboard` 的意思是"ImGui 要吃键盘"，
         // 主窗口一弹出它就是这个状态，旧实现用它填 `IsFocused`，于是真机上所有热键都被第一道门吃掉。
         var isTyping = ImGui.GetIO().WantTextInput;
-        return CaptureCore(keys, _pressedKeys, isTyping, isPaused, inCombat);
+        var validKeys = _validKeys ??= [.. keys.GetValidVirtualKeys()];
+        return CaptureCore(keys, validKeys, _pressedKeys, isTyping, isPaused, inCombat);
     }
 
     // `Capture` 去掉 ImGui 之后剩下的部分：抽成纯函数，无头测试才能直接驱动整条采样链
@@ -35,22 +37,29 @@ public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyIn
     public static HostInputState CaptureCore(IKeyState keys, HashSet<int> pressedKeys, bool isTyping, bool isPaused, bool inCombat)
     {
         CollectPressedKeys(keys, pressedKeys);
-
-        return new(
-            // 恒真，且这是**修正**而不是权宜：宿主是游戏插件的进程内窗口，后台窗口收不到键盘消息，
-            // 所以"某个键按下了"这个事实本身就已经证明了当时是前台。焦点门没有第三态可表达，
-            // 而它错一次的代价是所有热键静默失效。
-            IsFocused: true,
-            IsTyping: isTyping,
-            IsPaused: isPaused,
-            InCombat: inCombat,
-            PressedKeys: pressedKeys,
-            // 三个修饰键也一律取自这台键盘：`io.KeyCtrl` 那一路是第二个来源，
-            // 两个来源在录制（按下什么）与派发（匹配什么）之间迟早给出不同答案。
-            Control: CtrlHeld(keys),
-            Shift: ShiftHeld(keys),
-            Alt: AltHeld(keys));
+        return BuildState(keys, pressedKeys, isTyping, isPaused, inCombat);
     }
+
+    private static HostInputState CaptureCore(IKeyState keys, VirtualKey[] validKeys, HashSet<int> pressedKeys, bool isTyping, bool isPaused, bool inCombat)
+    {
+        CollectPressedKeys(keys, validKeys, pressedKeys);
+        return BuildState(keys, pressedKeys, isTyping, isPaused, inCombat);
+    }
+
+    private static HostInputState BuildState(IKeyState keys, HashSet<int> pressedKeys, bool isTyping, bool isPaused, bool inCombat) => new(
+        // 恒真，且这是**修正**而不是权宜：宿主是游戏插件的进程内窗口，后台窗口收不到键盘消息，
+        // 所以"某个键按下了"这个事实本身就已经证明了当时是前台。焦点门没有第三态可表达，
+        // 而它错一次的代价是所有热键静默失效。
+        IsFocused: true,
+        IsTyping: isTyping,
+        IsPaused: isPaused,
+        InCombat: inCombat,
+        PressedKeys: pressedKeys,
+        // 三个修饰键也一律取自这台键盘：`io.KeyCtrl` 那一路是第二个来源，
+        // 两个来源在录制（按下什么）与派发（匹配什么）之间迟早给出不同答案。
+        Control: CtrlHeld(keys),
+        Shift: ShiftHeld(keys),
+        Alt: AltHeld(keys));
 
     // 采样循环的语义只有一句："虚键码 → 按住"，不做任何过滤。
     // 修饰键也在集合里——它们是"按住的键"，而"这次按键算不算某条热键"是下游
@@ -61,6 +70,17 @@ public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyIn
         // 手写 foreach，不用 LINQ：这条循环每帧都跑，而 `GetValidVirtualKeys()` 每次调用都返回一份新枚举。
         foreach (var key in keys.GetValidVirtualKeys())
         {
+            if (keys[key])
+                target.Add((int)key);
+        }
+    }
+
+    private static void CollectPressedKeys(IKeyState keys, VirtualKey[] validKeys, HashSet<int> target)
+    {
+        target.Clear();
+        for (var index = 0; index < validKeys.Length; index++)
+        {
+            var key = validKeys[index];
             if (keys[key])
                 target.Add((int)key);
         }

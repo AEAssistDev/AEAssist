@@ -80,7 +80,7 @@ if "%DO_CLEAN%"=="1" (
 )
 
 echo.
-echo === [1/2] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts) ===
+echo === [1/2] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts / Simulation / Mocks) ===
 dotnet build AEAssist4.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
@@ -90,7 +90,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [2/2] acr\AEAssist.ACR.sln (ACR: BardAI / MachinistAI / JobPack / planner / tools) ===
+echo === [2/2] acr\AEAssist.ACR.sln (ACR: BardAI / MachinistAI / WhiteMageAI / WarriorAI / JobPack / Common / tools) ===
 dotnet build acr\AEAssist.ACR.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
@@ -103,7 +103,7 @@ echo.
 echo ============================================================
 echo  build finished
 echo    host    Output\%CONFIG%\AEAssist4\  (Loader in place, Core in AEAssist4\AEAssist4\)
-echo    ACR     Output\%CONFIG%\ACR\BardAI\  Output\%CONFIG%\ACR\MachinistAI\
+echo    ACR     Output\%CONFIG%\ACR\BardAI\  MachinistAI\  WhiteMageAI\  WarriorAI\
 echo    sim     Output\%CONFIG%\Simulator\
 echo    tools   Output\Tools\
 echo ============================================================

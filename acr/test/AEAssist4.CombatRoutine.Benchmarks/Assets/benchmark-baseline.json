@@ -64,6 +64,18 @@
     {
       "name": "scenario decisions",
       "bytesPerFrame": 324.8072
+    },
+    {
+      "name": "machinist decisions",
+      "bytesPerFrame": 0.05
+    },
+    {
+      "name": "white mage decisions",
+      "bytesPerFrame": 0.05
+    },
+    {
+      "name": "warrior decisions",
+      "bytesPerFrame": 0.05
     }
   ]
 }

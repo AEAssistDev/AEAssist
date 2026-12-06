@@ -212,8 +212,17 @@ internal static class AcrComponentRenderer
 
     internal static float IntegerSpeed(Contracts.UiControl definition) => (float)Math.Max(definition.Step, 1);
 
+    // 步长小数位格式常量：避免每帧通过字符串插值重复分配。
+    private const string DragFormatZeroDecimals = "%.0f";
+    private const string DragFormatOneDecimal = "%.1f";
+    private const string DragFormatTwoDecimals = "%.2f";
+
     // 步长决定显示几位小数：步长 ≥1 零位、≥0.1 一位、否则两位。写死两位会让整数设置看起来像浮点。
-    internal static string DragFormat(double step) => $"%.{(step >= 1 ? 0 : step >= 0.1 ? 1 : 2)}f";
+    internal static string DragFormat(double step) => step >= 1
+        ? DragFormatZeroDecimals
+        : step >= 0.1
+            ? DragFormatOneDecimal
+            : DragFormatTwoDecimals;
 
     private static bool DrawText(string label, ref SettingRead read)
     {

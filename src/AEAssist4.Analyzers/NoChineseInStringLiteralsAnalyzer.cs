@@ -7,8 +7,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace AEAssist4.Analyzers;
 
 /// <summary>
-/// 禁止字符串字面量（含插值字符串）中出现中文。所有中文 UI 文案必须经 i18n
-    /// （App.Loc("key")）取自 Config/loc/*.json。
+/// 禁止字符串字面量（含 UTF-8 字面量与插值字符串）中出现中文。所有中文 UI 文案必须经 i18n
+/// （App.Loc("key")）取自 Config/loc/*.json。
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NoChineseInStringLiteralsAnalyzer : DiagnosticAnalyzer
@@ -31,7 +31,10 @@ public sealed class NoChineseInStringLiteralsAnalyzer : DiagnosticAnalyzer
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
-        context.RegisterSyntaxNodeAction(AnalyzeStringLiteral, SyntaxKind.StringLiteralExpression);
+        context.RegisterSyntaxNodeAction(
+            AnalyzeStringLiteral,
+            SyntaxKind.StringLiteralExpression,
+            SyntaxKind.Utf8StringLiteralExpression);
         context.RegisterSyntaxNodeAction(AnalyzeInterpolatedString, SyntaxKind.InterpolatedStringExpression);
     }
 

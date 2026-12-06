@@ -59,9 +59,9 @@ internal sealed record ReplicaDelta(
 /// <summary>
 /// 配对评估器：把「两个装配在同一批副本上各跑一遍」收成一个函数，供搜索循环反复调用。
 ///
-/// 三条守卫：每一轮都重新加载 parse（<c>ScenarioLandscape.Bind</c> 会就地回填落点，跨轮复用同一个对象
-/// 等于让后一轮跑在前一轮改过的形状上）；同一 parse 的两侧必须给出逐位相同的参考侧威力（否则分母被换过，
-/// 这一轮作废）；集与尺子走 `--landscape` 的同一套解析（<see cref="LandscapeSource.Resolve"/>），
+/// 三条守卫：parse 按进程只读缓存复用（<c>ScenarioLandscape.Bind</c> 通过不可变投影回填落点，不就地改写原对象）；
+/// 同一 parse 的两侧必须给出逐位相同的参考侧威力（否则分母被换过，这一轮作废）；
+/// 集与尺子走 `--landscape` 的同一套解析（<see cref="LandscapeSource.Resolve"/>），
 /// 不做「搜索用一个尺子、验收用另一个」。
 /// </summary>
 internal static class PairedEvaluator
@@ -106,7 +106,7 @@ internal static class PairedEvaluator
                 $"set '{set}' has {parses.Count} parses, so offset {offset} leaves nothing to replay."));
         }
 
-        return Run(set, taken, landscape, baseline, candidate, profile, candidateProfile, threads, windowMs, stepMs, axisFile);
+        return Run(dataRoot, set, taken, landscape, baseline, candidate, profile, candidateProfile, threads, windowMs, stepMs, axisFile);
     }
 
     /// <summary>
@@ -144,25 +144,87 @@ internal static class PairedEvaluator
                 $"set '{set}' has no parse for rank(s) {string.Join(", ", missing)}; the hard set would silently shrink."));
         }
 
-        return Run(set, taken, landscape, baseline, candidate, profile, candidateProfile, threads, windowMs, stepMs, axisFile);
+        return Run(dataRoot, set, taken, landscape, baseline, candidate, profile, candidateProfile, threads, windowMs, stepMs, axisFile);
     }
 
-    // champion 侧在扫一个旋钮的整段取值时逐点重放同一份基线；按「集合 + 名额 + 装配指纹 +
-    // 剖面 + 窗口/步长 + 轴文件」缓存，省掉一半重放。缓存只存纯函数结果，命中与否不影响读数。
-    private static readonly ConcurrentDictionary<BaselineKey, PairedScenarioCommand.ReplicaRun> BaselineCache = new();
+    // champion 侧在扫一个旋钮的整段取值时逐点重放同一份基线；按「规范化数据根 + 原始 landscape +
+    // 集合 + 名额 + 装配指纹 + 剖面 + 窗口/步长 + 规范化轴文件 + 尺子名」缓存，省掉一半重放。
+    // 采用双代有界会话缓存：在 Parallel.For 外部按原子计数轮换世代，并行循环内部只做无锁 TryGetValue / TryAdd，
+    // 彻底消除 ConcurrentDictionary.Count 全桶加锁与并行中途 Clear 导致的锁雪崩。
+    private const int MaxBaselineCacheEntries = 8192;
+    private static readonly object BaselineCacheGate = new();
+    private static ConcurrentDictionary<BaselineKey, PairedScenarioCommand.ReplicaRun> _currentBaselineCache = new();
+    private static ConcurrentDictionary<BaselineKey, PairedScenarioCommand.ReplicaRun> _previousBaselineCache = new();
+    private static int _currentBaselineCount;
+
+    /// <summary>清空会话级基线缓存（用于长会话重置或测试隔离）。</summary>
+    internal static void ResetBaselineCache()
+    {
+        lock (BaselineCacheGate)
+        {
+            _currentBaselineCache = new();
+            _previousBaselineCache = new();
+            Interlocked.Exchange(ref _currentBaselineCount, 0);
+        }
+    }
+
+    private static BaselineCacheSnapshot AcquireBaselineCache()
+    {
+        if (Volatile.Read(ref _currentBaselineCount) > MaxBaselineCacheEntries)
+        {
+            lock (BaselineCacheGate)
+            {
+                if (Volatile.Read(ref _currentBaselineCount) > MaxBaselineCacheEntries)
+                {
+                    _previousBaselineCache = _currentBaselineCache;
+                    _currentBaselineCache = new();
+                    Interlocked.Exchange(ref _currentBaselineCount, 0);
+                }
+            }
+        }
+
+        return new BaselineCacheSnapshot(_currentBaselineCache, _previousBaselineCache);
+    }
+
+    private readonly record struct BaselineCacheSnapshot(
+        ConcurrentDictionary<BaselineKey, PairedScenarioCommand.ReplicaRun> Current,
+        ConcurrentDictionary<BaselineKey, PairedScenarioCommand.ReplicaRun> Previous)
+    {
+        public PairedScenarioCommand.ReplicaRun GetOrCompute(
+            BaselineKey key,
+            Func<PairedScenarioCommand.ReplicaRun> compute)
+        {
+            if (Current.TryGetValue(key, out var cached))
+                return cached;
+            if (Previous.TryGetValue(key, out cached))
+            {
+                if (Current.TryAdd(key, cached))
+                    Interlocked.Increment(ref _currentBaselineCount);
+                return cached;
+            }
+
+            var computed = compute();
+            if (Current.TryAdd(key, computed))
+                Interlocked.Increment(ref _currentBaselineCount);
+            return computed;
+        }
+    }
 
     private readonly record struct BaselineKey(
+        string NormalizedDataRoot,
+        string Landscape,
         string Set,
         int Rank,
         string AssemblyHash,
         BardConstraintProfile Profile,
         long? WindowMs,
         int? StepMs,
-        string? AxisFile,
+        string? NormalizedAxisFile,
         string ScaleName);
 
     /// <summary>配对重放的主体：逐副本两侧各跑一遍，收成 <see cref="SearchEval"/>。</summary>
     private static SearchEval Run(
+        string dataRoot,
         string set,
         IReadOnlyList<FflogsReferenceSequence> taken,
         string landscape,
@@ -175,9 +237,13 @@ internal static class PairedEvaluator
         int? stepMs,
         string? axisFile)
     {
+        var normalizedDataRoot = Path.GetFullPath(dataRoot);
+        var normalizedAxisFile = axisFile is null ? null : Path.GetFullPath(axisFile);
         // 指定了轴文件就两侧都用它：换装配的搜索本来就不该顺带换世界。
         var source = axisFile is null ? LandscapeSource.Resolve(set, landscape) : LandscapeSource.FromFile(axisFile);
         var freeScale = ScenarioLandscape.Free();
+        // 在并行重放开始前获取缓存世代快照；Parallel.For 内部零 Count / Clear 调用。
+        var baselineCache = AcquireBaselineCache();
 
         var deltas = ReplicaReplay.Run(taken.Count, threads, index =>
         {
@@ -186,12 +252,20 @@ internal static class PairedEvaluator
                 ? freeScale
                 : ScenarioLandscape.Bind(parse, source.Name, source.Schedule, source.AxisFile, source.Hash, source.ResponsePlan);
 
-            var key = new BaselineKey(set, parse.Rank, baseline.Hash, profile, windowMs, stepMs, axisFile, scale.Name);
-            if (BaselineCache.Count > 8192)
-                BaselineCache.Clear();
-            var left = BaselineCache.GetOrAdd(
+            var key = new BaselineKey(
+                normalizedDataRoot,
+                landscape,
+                set,
+                parse.Rank,
+                baseline.Hash,
+                profile,
+                windowMs,
+                stepMs,
+                normalizedAxisFile,
+                scale.Name);
+            var left = baselineCache.GetOrCompute(
                 key,
-                _ => PairedScenarioCommand.RunOne(parse, set, scale, baseline, profile, windowMs, stepMs));
+                () => PairedScenarioCommand.RunOne(parse, set, scale, baseline, profile, windowMs, stepMs));
             var right = PairedScenarioCommand.RunOne(parse, set, scale, candidate, candidateProfile ?? profile, windowMs, stepMs);
 
             if (left.Reading.Error is not null || right.Reading.Error is not null)

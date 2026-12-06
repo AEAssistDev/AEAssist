@@ -22,11 +22,12 @@ internal sealed class MemApiIcon : IMemApiIcon
     {
         textureWrap = null;
 
-        var action = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>()?.GetRow(spellId);
-        if (action == null) return false;
+        if (_dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>() is not { } sheet
+            || !sheet.TryGetRow(spellId, out var action))
+            return false;
 
         if (!_textureProvider.TryGetFromGameIcon(
-                new GameIconLookup(action.Value.Icon, false, true), out var texture))
+                new GameIconLookup(action.Icon, false, true), out var texture))
             return false;
 
         textureWrap = texture.GetWrapOrDefault();
@@ -62,7 +63,9 @@ internal sealed class MemApiIcon : IMemApiIcon
 
     public int GetPotionIconId(uint itemId)
     {
-        var item = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>()?.GetRow(itemId);
-        return item != null ? (int)item.Value.Icon : 0;
+        return _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>() is { } sheet
+            && sheet.TryGetRow(itemId, out var item)
+            ? (int)item.Icon
+            : 0;
     }
 }

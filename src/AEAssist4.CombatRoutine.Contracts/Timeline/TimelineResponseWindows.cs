@@ -3,71 +3,122 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 把应对轴的爆发时段贴回副本轴快照。
+/// 把应对轴的通用信封（爆发时段 + 原始载荷）贴回副本轴快照（职业无关）。
 ///
 /// <para>
-/// 副本轴（schema 3）只描述 Boss 与怪物的事实；"什么时候开爆发"是角色行为，
-/// 落盘在应对轴里。加载方读完两份文件后调 <see cref="Bind(TimelineSchedule, BardResponse, string)"/>
-/// 合出一份内存快照，于是每个消费方（`CombatTimeline`、`BardTimeline`、指纹）都还看到同一份时间轴。
-/// 应对轴本体也留在快照上（<see cref="TimelineSchedule.Response"/>），包靠它拿排班与两个容差。
+/// 副本轴（schema 3）只描述 Boss 与怪物的事实；爆发时段与职业专属排班住在应对轴文件里。
+/// 宿主加载方调用 <see cref="Bind(TimelineSchedule, string, string)"/> 核对副本轴哈希、提取通用爆发时段
+/// 并附带原始 <see cref="TimelineResponsePayload"/>；职业专属字段由对应职业包自行解析。
 /// </para>
 /// </summary>
 public static class TimelineResponseWindows
 {
-    /// <summary>应对轴窗口 → 快照窗口。应对轴只声明"这里该爆发"，所以一律 <see cref="TimelineBurstMode.Allowed"/>。</summary>
-    /// <param name="response">解析好的应对轴。</param>
-    public static IReadOnlyList<TimelineBurstWindow> Of(BardResponse response)
-    {
-        ArgumentNullException.ThrowIfNull(response);
-        if (response.BurstWindows.Count == 0)
-            return [];
+    /// <summary>唯一接受的应对轴信封版本。</summary>
+    public const int SchemaVersion = 1;
 
-        var windows = new TimelineBurstWindow[response.BurstWindows.Count];
-        for (var index = 0; index < windows.Length; index++)
+    /// <summary>
+    /// 读一段应对轴 JSON 信封并贴回副本轴：核对副本轴内容哈希，提取 <c>burstWindows</c>，
+    /// 并将原始 JSON 与哈希挂到 <see cref="TimelineSchedule.ResponsePayload"/>。
+    /// </summary>
+    /// <param name="schedule">从副本轴文件读出的快照；爆发时段由本次调用写入。</param>
+    /// <param name="json">应对轴文件的全文。</param>
+    /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
+    public static TimelineSchedule Bind(TimelineSchedule schedule, string json, string origin)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(json);
+
+        JsonDocument document;
+        try
         {
-            var window = response.BurstWindows[index];
-            windows[index] = new TimelineBurstWindow(window.StartMs, window.EndMs, TimelineBurstMode.Allowed);
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException exception)
+        {
+            throw new FormatException($"Response {origin} is not valid JSON: {exception.Message}", exception);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Response {origin} must be a JSON object.");
+
+            var version = RequiredInt(root, "schemaVersion", origin);
+            if (version != SchemaVersion)
+                throw new FormatException($"Response {origin} declares schemaVersion={version}; only {SchemaVersion} is read.");
+
+            var scheduleHash = RequiredString(root, "scheduleHash", origin);
+            var lengthMs = RequiredLong(root, "lengthMs", origin);
+            if (lengthMs <= 0)
+                throw new FormatException($"Response {origin} has lengthMs={lengthMs}; it must be positive.");
+
+            var expected = TimelineScheduleHash.Of(schedule);
+            if (!string.Equals(scheduleHash, expected, StringComparison.Ordinal))
+            {
+                throw new FormatException(
+                    $"Response {origin} was solved for schedule {scheduleHash}, but this timeline hashes to {expected}. Re-run `solve response` for it.");
+            }
+
+            var windows = ReadBurstWindows(root, lengthMs, origin);
+            var payload = new TimelineResponsePayload(json, scheduleHash, origin);
+            return schedule.WithBurstWindows(windows).WithResponsePayload(payload);
+        }
+    }
+
+    private static IReadOnlyList<TimelineBurstWindow> ReadBurstWindows(JsonElement root, long lengthMs, string origin)
+    {
+        if (!root.TryGetProperty("burstWindows", out var element))
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Response {origin} field 'burstWindows' must be an array.");
+
+        var windows = new List<TimelineBurstWindow>(element.GetArrayLength());
+        var previousEnd = 0L;
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Response {origin} has a non-object 'burstWindows' entry.");
+
+            var startMs = RequiredLong(entry, "startMs", origin);
+            var endMs = RequiredLong(entry, "endMs", origin);
+            if (startMs < 0)
+                throw new FormatException($"Response {origin} has a 'burstWindows' entry starting at {startMs}ms (negative).");
+            if (endMs <= startMs)
+                throw new FormatException($"Response {origin} has an empty or inverted 'burstWindows' interval [{startMs},{endMs}).");
+            if (startMs < previousEnd)
+                throw new FormatException($"Response {origin} has overlapping or unsorted 'burstWindows' entries at {startMs}ms.");
+            if (endMs > lengthMs)
+                throw new FormatException($"Response {origin} has a 'burstWindows' interval ending at {endMs}ms past lengthMs={lengthMs}.");
+
+            previousEnd = endMs;
+            windows.Add(new TimelineBurstWindow(startMs, endMs, TimelineBurstMode.Allowed));
         }
 
         return windows;
     }
 
-    /// <summary>读一段应对轴 JSON。格式错、未知字段、版本不对都抛 <see cref="FormatException"/>。</summary>
-    /// <param name="json">应对轴文件的全文。</param>
-    /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
-    public static BardResponse Read(string json, string origin)
+    private static string RequiredString(JsonElement element, string name, string origin)
     {
-        ArgumentNullException.ThrowIfNull(json);
-        using var document = JsonDocument.Parse(json);
-        return BardResponseReader.Read(document.RootElement, origin);
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+            throw new FormatException($"Response {origin} field '{name}' must be a string.");
+        var text = value.GetString();
+        if (string.IsNullOrWhiteSpace(text))
+            throw new FormatException($"Response {origin} field '{name}' must not be empty.");
+        return text;
     }
 
-    /// <summary>
-    /// 把应对轴贴回副本轴。对应关系由副本轴指纹保证：应对轴认的是它被解出来的那张轴，
-    /// 换了轴就必须重解，否则直接拒绝（宁可不爆发，也不要按错的窗开）。
-    /// </summary>
-    /// <param name="schedule">从副本轴文件读出的快照；爆发时段由本次调用写入。</param>
-    /// <param name="response">解析好的应对轴。</param>
-    /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
-    public static TimelineSchedule Bind(TimelineSchedule schedule, BardResponse response, string origin)
+    private static long RequiredLong(JsonElement element, string name, string origin)
     {
-        ArgumentNullException.ThrowIfNull(schedule);
-        ArgumentNullException.ThrowIfNull(response);
-
-        var expected = BardResponseHash.Of(schedule);
-        if (!string.Equals(response.ScheduleHash, expected, StringComparison.Ordinal))
-        {
-            throw new FormatException(
-                $"Response {origin} was solved for schedule {response.ScheduleHash}, but this timeline hashes to {expected}. Re-run `solve response` for it.");
-        }
-
-        return schedule.WithBurstWindows(Of(response)).WithResponse(response);
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var parsed))
+            throw new FormatException($"Response {origin} field '{name}' must be an integer.");
+        return parsed;
     }
 
-    /// <summary>读一段应对轴 JSON 并贴回副本轴；等价于 <see cref="Read"/> 后调 <see cref="Bind(TimelineSchedule, BardResponse, string)"/>。</summary>
-    /// <param name="schedule">从副本轴文件读出的快照；爆发时段由本次调用写入。</param>
-    /// <param name="json">应对轴文件的全文。</param>
-    /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
-    public static TimelineSchedule Bind(TimelineSchedule schedule, string json, string origin) =>
-        Bind(schedule, Read(json, origin), origin);
+    private static int RequiredInt(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var parsed))
+            throw new FormatException($"Response {origin} field '{name}' must be an integer.");
+        return parsed;
+    }
 }

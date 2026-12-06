@@ -24,7 +24,7 @@ public static class RepositoryRoots
 
     /// <summary>
     /// 找一个含 `Output/&lt;配置&gt;/ACR` 的目录：本仓开发时 ACR 包落在宿主仓根的
-    /// `Output/Debug|Release|Experimental/ACR/`，独立成仓后就在 ACR 仓自己根下，两种布局都要认。
+    /// `Output/Debug|Release/ACR/`，独立成仓后就在 ACR 仓自己根下，两种布局都要认。
     /// </summary>
     public static string OutputRoot()
     {
@@ -41,7 +41,7 @@ public static class RepositoryRoots
     }
 
     /// <summary>
-    /// 测试程序集所在配置（Debug / Release / Experimental）。ACR 包与日志都按配置分目录，
+    /// 测试程序集所在配置（Debug / Release）。ACR 包与日志都按配置分目录，
     /// 所以读产物之前要先知道自己这一份是哪一档。
     /// </summary>
     public static string Configuration
@@ -51,7 +51,7 @@ public static class RepositoryRoots
             var directory = new DirectoryInfo(AppContext.BaseDirectory);
             while (directory is not null)
             {
-                if (directory.Name is "Debug" or "Release" or "Experimental")
+                if (directory.Name is "Debug" or "Release")
                 {
                     return directory.Name;
                 }

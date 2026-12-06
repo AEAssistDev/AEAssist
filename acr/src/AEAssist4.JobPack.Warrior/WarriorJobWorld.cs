@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack.Warrior;
@@ -5,6 +6,12 @@ namespace AEAssist4.JobPack.Warrior;
 /// <summary>模拟器使用的战士动作表与战场风暴增伤。</summary>
 internal sealed class WarriorJobWorld : IJobWorld
 {
+    private static readonly FrozenDictionary<string, uint> ActionIdsByKey = WarriorActions.Catalog.Entries
+        .ToFrozenDictionary(
+            entry => entry.Key.Value,
+            entry => entry.Kind == ActionKind.Potion ? 0u : entry.CanonicalId,
+            StringComparer.OrdinalIgnoreCase);
+
     internal static IReadOnlyList<SimulatedDamageModifier> Damage { get; } =
         [new(WarriorJobFacts.TempestStatus, SimulatedDamageSide.Player, 1.1f)];
 
@@ -27,13 +34,12 @@ internal sealed class WarriorJobWorld : IJobWorld
 
     public bool TryGetActionId(string catalogKey, out uint? actionId)
     {
-        foreach (var entry in WarriorActions.Catalog.Entries)
+        if (ActionIdsByKey.TryGetValue(catalogKey, out var id))
         {
-            if (entry.Key.Value != catalogKey)
-                continue;
-            actionId = entry.Kind == ActionKind.Potion ? null : entry.CanonicalId;
+            actionId = id == 0 ? null : id;
             return true;
         }
+
         actionId = null;
         return false;
     }

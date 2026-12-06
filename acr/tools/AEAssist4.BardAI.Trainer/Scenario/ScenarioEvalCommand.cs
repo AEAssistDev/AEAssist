@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -612,16 +613,29 @@ internal static class ScenarioEvalCommand
         map[key] = (current.Casts + casts, current.Potency + potency);
     }
 
+    // 进程内只读缓存：ScenarioLandscape.Bind 不再就地改写 FflogsReferenceSequence，
+    // 按规范化路径与文件大小/修改时间缓存参考序列，消除搜索循环中的重复读盘与反序列化。
+    private static readonly ConcurrentDictionary<ParsesCacheKey, IReadOnlyList<FflogsReferenceSequence>> ParsesCache = new();
+
+    private readonly record struct ParsesCacheKey(string NormalizedPath, long Length, long LastWriteTicks);
+
     // 读取某集的 parse，按 Rank 升序；文件缺失时返回空列表（调用方据此报错，不补数）。
     // internal：配对模式（`--paired`）必须与单侧读数读**同一份** parse，不能再写一份加载逻辑。
-    internal static List<FflogsReferenceSequence> LoadParses(string dataRoot, string set)
+    internal static IReadOnlyList<FflogsReferenceSequence> LoadParses(string dataRoot, string set)
     {
-        var path = Path.Combine(dataRoot, set, FflogsSequenceImporter.SequencesFileName);
-        if (!File.Exists(path))
+        var path = Path.GetFullPath(Path.Combine(dataRoot, set, FflogsSequenceImporter.SequencesFileName));
+        var info = new FileInfo(path);
+        if (!info.Exists)
             return [];
+
+        var key = new ParsesCacheKey(path, info.Length, info.LastWriteTimeUtc.Ticks);
+        if (ParsesCache.TryGetValue(key, out var cached))
+            return cached;
+
         var sequences = new List<FflogsReferenceSequence>(FflogsSequenceImporter.ReadSequences(path));
         sequences.Sort(static (left, right) => left.Rank.CompareTo(right.Rank));
-        return sequences;
+        IReadOnlyList<FflogsReferenceSequence> frozen = sequences.ToArray();
+        return ParsesCache.GetOrAdd(key, frozen);
     }
 
     private static IReadOnlyList<string> Deviations(bool landscapeBound, long? windowMs)

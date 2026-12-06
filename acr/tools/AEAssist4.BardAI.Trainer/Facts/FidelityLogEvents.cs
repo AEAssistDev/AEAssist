@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using AEAssist4.JobPack;
@@ -21,6 +22,39 @@ public static class FidelityLogEvents
     /// <summary>FFLogs v2 的状态 id 口径：`ability.guid` = 1_000_000 + 状态 id。</summary>
     public const uint StatusGuidOffset = FidelityReplayFacts.StatusGuidOffset;
 
+    // 进程内只读缓存：离线搜索与配对评估会在同一批 parse 上反复调用 Load，
+    // 键携带规范化路径、actorId、fight 长度与文件大小/修改时间，文件被测试原地覆写时自动失效。
+    private static readonly ConcurrentDictionary<LocateCacheKey, CachedLocation> LocateCache = new();
+    private static readonly ConcurrentDictionary<LogCacheKey, FidelityLogData> LogCache = new();
+
+    private readonly record struct LocateCacheKey(
+        string NormalizedRepositoryRoot,
+        string ReportId,
+        int FightId,
+        int BardActorId);
+
+    private readonly record struct CachedLocation(
+        string Directory,
+        long StartTime,
+        long MetaLength,
+        long MetaLastWriteTicks);
+
+    private readonly record struct LogCacheKey(
+        string NormalizedEventsPath,
+        int BardActorId,
+        long FightEndMs,
+        long StartTime,
+        long EventsLength,
+        long EventsLastWriteTicks,
+        long ActorsLength,
+        long ActorsLastWriteTicks);
+
+    private static (long Length, long LastWriteTicks) StatFile(string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists ? (info.Length, info.LastWriteTimeUtc.Ticks) : (-1L, 0L);
+    }
+
     /// <summary>读一条 parse 的日志事实；缺缓存/坏行/actor 不符都不抛，返回 `EventsAvailable=false`。</summary>
     public static FidelityLogData Load(string repositoryRoot, FflogsReferenceSequence parse)
     {
@@ -30,15 +64,39 @@ public static class FidelityLogEvents
         if (located.Directory is null)
             return FidelityLogData.Unavailable(located.Reason ?? "no v2 event cache");
 
-        var eventsPath = Path.Combine(located.Directory, "events.jsonl");
-        var fightEndMs = parse.DurationMs;
-        var bard = parse.BardActorId;
+        var eventsPath = Path.GetFullPath(Path.Combine(located.Directory, "events.jsonl"));
+        var actorsPath = Path.Combine(located.Directory, "actors.json");
+        var (eventsLength, eventsTicks) = StatFile(eventsPath);
+        var (actorsLength, actorsTicks) = StatFile(actorsPath);
+        var cacheKey = new LogCacheKey(
+            eventsPath,
+            parse.BardActorId,
+            parse.DurationMs,
+            located.StartTime,
+            eventsLength,
+            eventsTicks,
+            actorsLength,
+            actorsTicks);
 
+        if (LogCache.TryGetValue(cacheKey, out var cached))
+            return cached;
+
+        var loaded = LoadCore(located.Directory, eventsPath, located.StartTime, parse.DurationMs, parse.BardActorId);
+        return LogCache.GetOrAdd(cacheKey, loaded);
+    }
+
+    private static FidelityLogData LoadCore(
+        string directory,
+        string eventsPath,
+        long startTime,
+        long fightEndMs,
+        int bard)
+    {
         // DoT 施加：按文件顺序收，最后按 (时刻, 文件序) 稳定排序。
         var dotApplies = new List<(long AtMs, uint StatusId, long TargetId)>();
         var dotRemovals = new List<(long AtMs, uint StatusId, long TargetId)>();
         var dotTicks = new List<FidelityLogTick>();
-        var tickKeys = new HashSet<string>(StringComparer.Ordinal);
+        var tickKeys = new HashSet<(long AtMs, uint StatusId, long TargetId)>();
         var buffEvents = new List<(long AtMs, uint StatusId, string Type, long PacketId)>();
         // 直伤：世界打过的每一条都收，分类在报告层按动作表做；与 DoT 分两本账（DoT 要按 (状态, 目标) 开窗）。
         var damageEvents = new List<FidelityLogDamage>();
@@ -53,7 +111,7 @@ public static class FidelityLogEvents
         var targetabilityUpdates = new List<FidelityTargetabilityUpdate>();
         // grant 的事件身份去重：分页捕获时边界附近可能整行重复，重复行不是"又发了一次 proc"。
         // 键取完整身份（时刻/状态/类型/目标/包号/效果动作）——同刻不同包号是两条真事件。
-        var grantKeys = new HashSet<string>(StringComparer.Ordinal);
+        var grantKeys = new HashSet<(long AtMs, uint StatusId, bool IsRefresh, long TargetId, long PacketId, uint ExtraActionId)>();
         // packet → (cast 时刻, 动作 id)。第二遍 join 的唯一索引，只收诗人自己投出的 cast。
         var castByPacket = new Dictionary<long, (long AtMs, uint ActionId)>();
 
@@ -90,7 +148,7 @@ public static class FidelityLogEvents
                         && castAbility.TryGetProperty("guid", out var castGuid)
                         && castGuid.ValueKind == JsonValueKind.Number)
                     {
-                        var castAtMs = ReadRelativeMs(item, located.StartTime, fightEndMs);
+                        var castAtMs = ReadRelativeMs(item, startTime, fightEndMs);
                         castByPacket[castPacket] = (castAtMs, castGuid.GetUInt32());
                         // 行级对账表要的原始身份：包号能指回同一个包里的 apply/damage，行号能指回原文件那一行。
                         TryReadInt64(item, "targetID", out var castTarget);
@@ -110,7 +168,7 @@ public static class FidelityLogEvents
                     {
                         targetabilityUpdates.Add(new FidelityTargetabilityUpdate(
                             targetableActor,
-                            ReadRelativeMs(item, located.StartTime, fightEndMs),
+                            ReadRelativeMs(item, startTime, fightEndMs),
                             targetableElement.GetBoolean()));
                     }
 
@@ -127,7 +185,7 @@ public static class FidelityLogEvents
                 {
                     if (TryReadInt64(item, "targetID", out var deadTarget))
                     {
-                        deaths.Add(new FidelityLogDeath(deadTarget, ReadRelativeMs(item, located.StartTime, fightEndMs)));
+                        deaths.Add(new FidelityLogDeath(deadTarget, ReadRelativeMs(item, startTime, fightEndMs)));
                     }
 
                     continue;
@@ -141,7 +199,7 @@ public static class FidelityLogEvents
                     continue;
                 var guid = guidElement.GetUInt32();
                 var status = guid >= StatusGuidOffset ? guid - StatusGuidOffset : guid;
-                var atMs = ReadRelativeMs(item, located.StartTime, fightEndMs);
+                var atMs = ReadRelativeMs(item, startTime, fightEndMs);
                 var hasTarget = TryReadInt64(item, "targetID", out var targetId);
 
                 switch (type)
@@ -161,11 +219,10 @@ public static class FidelityLogEvents
                     {
                         if (FidelityLogData.IsDot(status))
                         {
-                            // 去重键与旧口径一致：时刻 / 状态 / 目标。
-                            var key = string.Create(
-                                CultureInfo.InvariantCulture, $"{atMs}:{status}:{(hasTarget ? targetId : 0)}");
-                            if (tickKeys.Add(key))
-                                dotTicks.Add(new FidelityLogTick(status, hasTarget ? targetId : 0, atMs));
+                            // 去重键与旧口径一致：时刻 / 状态 / 目标（结构体元组零字符串分配）。
+                            var effectiveTarget = hasTarget ? targetId : 0;
+                            if (tickKeys.Add((atMs, status, effectiveTarget)))
+                                dotTicks.Add(new FidelityLogTick(status, effectiveTarget, atMs));
                             break;
                         }
 
@@ -199,13 +256,12 @@ public static class FidelityLogEvents
                             if (type is "applybuff" or "refreshbuff"
                                 && ProcScriptStatuses.Contains(status))
                             {
-                                // 事件身份去重，见 `grantKeys`；同刻不同包号是两条真事件。
-                                var identity = string.Create(
-                                    CultureInfo.InvariantCulture,
-                                    $"{atMs}:{status}:{type}:{(hasTarget ? targetId : 0)}:{packet}:{ReadExtraAbilityGuid(item)}");
+                                // 事件身份去重，见 `grantKeys`；同刻不同包号是两条真事件（结构体元组零字符串分配）。
+                                var extraAbilityGuid = ReadExtraAbilityGuid(item);
+                                var identity = (atMs, status, type == "refreshbuff", hasTarget ? targetId : 0, packet, extraAbilityGuid);
                                 if (grantKeys.Add(identity))
                                 {
-                                    rawGrants.Add((atMs, status, packet, ReadExtraAbilityGuid(item)));
+                                    rawGrants.Add((atMs, status, packet, extraAbilityGuid));
                                 }
                             }
                         }
@@ -235,44 +291,59 @@ public static class FidelityLogEvents
         damageEvents.Sort(static (left, right) => left.AtMs.CompareTo(right.AtMs));
         autoAttacks.Sort();
 
+        var (bossActorIds, actorGameIds) = ReadActors(directory);
         return new FidelityLogData(true, null, windows, dotTicks, intervals, unmodelledRows,
-            ReadBossActors(located.Directory), deaths, damageEvents, autoAttacks, grants, grantDiagnostics)
+            bossActorIds, deaths, damageEvents, autoAttacks, grants, grantDiagnostics)
         {
             Casts = casts,
             TargetabilityUpdates = targetabilityUpdates,
-            ActorGameIds = ReadActorGameIds(located.Directory),
+            ActorGameIds = actorGameIds,
         };
     }
 
-    // actor id → gameID（DataId）：时间轴按 gameID 声明目标，日志与这张表按 actor id 说话，缺了接不上。
-    private static IReadOnlyDictionary<long, uint> ReadActorGameIds(string directory)
+    // 单次解析 actors.json，同时产出 Boss actor id 列表与 actor id → gameID（DataId）映射，避免重复读盘与双遍解析。
+    private static (IReadOnlyList<long> BossActorIds, IReadOnlyDictionary<long, uint> ActorGameIds) ReadActors(string directory)
     {
         var path = Path.Combine(directory, "actors.json");
         if (!File.Exists(path))
-            return new Dictionary<long, uint>();
+            return ([], EmptyGameIds);
         try
         {
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             if (document.RootElement.ValueKind != JsonValueKind.Array)
-                return new Dictionary<long, uint>();
-            var map = new Dictionary<long, uint>();
+                return ([], EmptyGameIds);
+            var bossIds = new List<long>();
+            var gameIds = new Dictionary<long, uint>();
             foreach (var actor in document.RootElement.EnumerateArray())
             {
                 if (!TryReadInt64(actor, "id", out var id))
                     continue;
-                if (!actor.TryGetProperty("gameID", out var gameId) || gameId.ValueKind != JsonValueKind.Number)
-                    continue;
-                if (gameId.TryGetUInt32(out var value) && value != 0)
-                    map[id] = value;
+                if (actor.TryGetProperty("subType", out var subType)
+                    && subType.ValueKind == JsonValueKind.String
+                    && string.Equals(subType.GetString(), "Boss", StringComparison.Ordinal))
+                {
+                    bossIds.Add(id);
+                }
+
+                if (actor.TryGetProperty("gameID", out var gameId)
+                    && gameId.ValueKind == JsonValueKind.Number
+                    && gameId.TryGetUInt32(out var value)
+                    && value != 0)
+                {
+                    gameIds[id] = value;
+                }
             }
 
-            return map;
+            bossIds.Sort();
+            return (bossIds, gameIds);
         }
         catch (JsonException)
         {
-            return new Dictionary<long, uint>();
+            return ([], EmptyGameIds);
         }
     }
+
+    private static readonly IReadOnlyDictionary<long, uint> EmptyGameIds = new Dictionary<long, uint>();
 
     // 相对时刻：与导入器同一条口径（`timestamp - meta.startTime`），截到 [0, fightEnd]；缺 timestamp 按 0
     // （导入器已把这类行判成坏数据，这里只是不让它把整条 parse 变成不可测）。
@@ -566,42 +637,23 @@ public static class FidelityLogEvents
         return map;
     }
 
-    // actors.json 里 subType = Boss 的 actor：m1s/m2s 的"第二个 Boss actor"（阶段切换）与 add 要分开报。
-    private static IReadOnlyList<long> ReadBossActors(string directory)
-    {
-        var path = Path.Combine(directory, "actors.json");
-        if (!File.Exists(path))
-            return [];
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            if (document.RootElement.ValueKind != JsonValueKind.Array)
-                return [];
-            var ids = new List<long>();
-            foreach (var actor in document.RootElement.EnumerateArray())
-            {
-                if (!TryReadInt64(actor, "id", out var id))
-                    continue;
-                if (!actor.TryGetProperty("subType", out var subType) || subType.ValueKind != JsonValueKind.String)
-                    continue;
-                if (!string.Equals(subType.GetString(), "Boss", StringComparison.Ordinal))
-                    continue;
-                ids.Add(id);
-            }
-
-            ids.Sort();
-            return ids;
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
-
     // 在 artifacts/fflogs/* 下找这份报告/战斗的缓存，且 meta 里的诗人 actor 必须与参考序列一致。
+    // 命中路径缓存时只核对 meta.json 长度/修改时间与 events.jsonl 存在性，避免每次扫目录重读 meta。
     private static Located Locate(string repositoryRoot, string reportId, int fightId, int bardActorId)
     {
-        var fflogsRoot = Path.Combine(repositoryRoot, "artifacts", "fflogs");
+        var normalizedRoot = Path.GetFullPath(repositoryRoot);
+        var locateKey = new LocateCacheKey(normalizedRoot, reportId, fightId, bardActorId);
+        if (LocateCache.TryGetValue(locateKey, out var cached))
+        {
+            var cachedMeta = Path.Combine(cached.Directory, "meta.json");
+            var cachedEvents = Path.Combine(cached.Directory, "events.jsonl");
+            var (metaLength, metaTicks) = StatFile(cachedMeta);
+            if (metaLength == cached.MetaLength && metaTicks == cached.MetaLastWriteTicks && File.Exists(cachedEvents))
+                return new Located(cached.Directory, cached.StartTime, null);
+            LocateCache.TryRemove(locateKey, out _);
+        }
+
+        var fflogsRoot = Path.Combine(normalizedRoot, "artifacts", "fflogs");
         if (!Directory.Exists(fflogsRoot))
             return new Located(null, 0, "artifacts/fflogs does not exist");
 
@@ -626,6 +678,8 @@ public static class FidelityLogEvents
                 continue;
             }
 
+            var (metaLength, metaTicks) = StatFile(metaPath);
+            LocateCache[locateKey] = new CachedLocation(directory, meta.Value.StartTime, metaLength, metaTicks);
             return new Located(directory, meta.Value.StartTime, null);
         }
 

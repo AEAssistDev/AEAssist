@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.JobPack.Warrior.WarriorActions;
 using static AEAssist4.JobPack.Warrior.WarriorJobFacts;
@@ -17,10 +18,9 @@ internal static class WarriorCommands
         PartyMemberSnapshot? target = null;
         foreach (ref readonly var member in frame.Party.Span)
         {
-            if (member is not { Role: JobRole.Tank, ObjectId: not 0, IsDead: false, IsTargetable: true }
-                || member.ObjectId == frame.Player.ObjectId
-                || (target is { } best && member.Slot >= best.Slot)
-                || FrameQuery.HitboxDistanceYalms(frame.Player, member) is not <= ShirkRange)
+            if (member.Role != JobRole.Tank
+                || !PartyQuery.IsAllyReachable(frame, member, ShirkRange)
+                || (target is { } best && member.Slot >= best.Slot))
                 continue;
 
             target = member;

@@ -1,20 +1,44 @@
 <Project>
 
-  <!-- acr/ 子树继承仓库根的公共设置（输出目录约定、警告闸、DalamudDevPath）。
-       抽成独立仓时这一段换成 ACR 仓自己的 Directory.Build.props（同样的属性名），
-       下面的三个目录都可以从命令行覆盖。 -->
-  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <!-- acr/ 子树在单仓开发时继承仓库根的公共设置（输出目录约定、警告闸、DalamudDevPath）；
+       脱离单仓独立构建时使用下方兜底默认值，并可通过属性切换为宿主 SDK 产物引用。 -->
+  <PropertyGroup>
+    <_ParentBuildProps>$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))</_ParentBuildProps>
+  </PropertyGroup>
+  <Import Project="$(_ParentBuildProps)" Condition="'$(_ParentBuildProps)' != '' And Exists('$(_ParentBuildProps)')" />
 
   <PropertyGroup>
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <RepoRoot Condition="'$(RepoRoot)' == ''">$(MSBuildThisFileDirectory)</RepoRoot>
+    <ArtifactsDir Condition="'$(ArtifactsDir)' == ''">$(RepoRoot)artifacts\</ArtifactsDir>
+    <OutputRoot Condition="'$(OutputRoot)' == ''">$(RepoRoot)Output\</OutputRoot>
+    <DalamudDevPath Condition="'$(DalamudDevPath)' == ''">$(AppData)\XIVLauncherCN\addon\Hooks\dev</DalamudDevPath>
     <Configurations>Debug;Release</Configurations>
-    <!-- 单仓开发形态：ACR 工程用 ProjectReference 引用宿主工程；拆成独立仓后整批换成对宿主编译产物的引用。 -->
-    <!-- 宿主战斗夹具（机制 profile 与 boss 轴）：直接取宿主树里的源文件，构建期复制到输出 host-fixtures/。 -->
+    <!-- 单仓开发形态默认 true（走 ProjectReference）；独立仓可传 -p:UseHostProjectReferences=false 并指定 HostSdkDir/HostFixturesDir。 -->
+    <UseHostProjectReferences Condition="'$(UseHostProjectReferences)' == ''">true</UseHostProjectReferences>
+    <HostSdkDir Condition="'$(HostSdkDir)' == ''">$(OutputRoot)$(Configuration)\HostSdk\</HostSdkDir>
+    <!-- 宿主战斗夹具（boss 轴）：单仓取宿主树里的源文件，独立仓可覆盖为宿主 SDK 夹具目录。 -->
     <HostFixturesDir Condition="'$(HostFixturesDir)' == ''">$(RepoRoot)test\AEAssist4.Simulation\</HostFixturesDir>
-    <!-- ACR 包落到仓库根的 Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll：宿主按文件夹名 + 同名 dll 加载。
-         按配置分目录之后，Debug 宿主只认 Debug 的包、Release 宿主只认 Release 的包——少一个配置就少一个包，
-         不会再有"ACR 已按新契约编译、跑的却是旧 Core"那种跨配置错配。 -->
+    <!-- ACR 侧机制 profile 目录（随 ACR 仓库走，不再放宿主 Simulation 目录）。 -->
+    <AcrProfilesDir Condition="'$(AcrProfilesDir)' == ''">$(MSBuildThisFileDirectory)config\profiles\</AcrProfilesDir>
+    <!-- ACR 包落到 Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll：宿主按文件夹名 + 同名 dll 加载。 -->
     <AcrOutputDir Condition="'$(AcrOutputDir)' == ''">$(OutputRoot)$(Configuration)\ACR\</AcrOutputDir>
     <AcrToolsOutputDir Condition="'$(AcrToolsOutputDir)' == ''">$(OutputRoot)Tools\</AcrToolsOutputDir>
+  </PropertyGroup>
+
+  <!-- 独立仓构建（无上级 Directory.Build.props）时补齐同一套警告闸。 -->
+  <PropertyGroup Condition="'$(_ParentBuildProps)' == '' Or !Exists('$(_ParentBuildProps)')">
+    <WarningsAsErrors>$(WarningsAsErrors);CS0105</WarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup Condition="('$(_ParentBuildProps)' == '' Or !Exists('$(_ParentBuildProps)')) And ($(MSBuildProjectName.EndsWith('.Tests')) Or $(MSBuildProjectName.EndsWith('.Fidelity')) Or $(MSBuildProjectName.EndsWith('.AcrTests')))">
+    <WarningsAsErrors>$(WarningsAsErrors);xUnit1051;xUnit1031;xUnit2013;xUnit2029</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- 跨解决方案引用外部宿主工程时不清除父级 Configuration/Platform，确保 Release 构建全链链接宿主 Release 产物。 -->
+  <PropertyGroup>
+    <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
   </PropertyGroup>
 
 </Project>

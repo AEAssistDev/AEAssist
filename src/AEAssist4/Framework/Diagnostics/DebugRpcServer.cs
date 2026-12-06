@@ -54,22 +54,33 @@ public sealed class DebugRpcServer(
     // 超时之后排队的闭包仍会执行，用这个挡住停止之后的投影。`volatile` 是因为它被请求线程的
     // 闭包读、被 UI/释放路径的线程写。
     private volatile bool _running;
+    private volatile bool _disposed;
 
     // 在途请求数。测试与状态行都读它——"忙"是可观测的事实，不该只能靠猜。
-    public int InFlight => MaxConcurrentRequests - _slots.CurrentCount;
+    public int InFlight
+    {
+        get
+        {
+            if (_disposed)
+                return 0;
+            try { return MaxConcurrentRequests - _slots.CurrentCount; }
+            catch (ObjectDisposedException) { return 0; }
+        }
+    }
 
     public void Start()
     {
-        if (_running)
+        if (_disposed || _running)
             return;
 
         _running = true;
+        TcpListener? listener = null;
         try
         {
             // 令牌每次启动生成一次，之后不再变。`GetHexString` 走加密随机源。
             state.Token = RandomNumberGenerator.GetHexString(32);
 
-            var listener = new TcpListener(IPAddress.Loopback, configuration.DebugRpc.Port);
+            listener = new TcpListener(IPAddress.Loopback, configuration.DebugRpc.Port);
             listener.Start();
             _listener = listener;
 
@@ -84,9 +95,15 @@ public sealed class DebugRpcServer(
         }
         catch (Exception exception)
         {
-            // 绑不上（端口被占、权限不足）不是致命错误：把原因如实记进状态，然后**继续**跑插件。
+            // 绑不上（端口被占、权限不足）或后续启动失败时，关闭已启动的 listener 并把原因如实记进状态，然后继续跑插件。
             _running = false;
             _listener = null;
+            try { listener?.Stop(); }
+            catch (SocketException) { }
+            var shutdown = _shutdown;
+            _shutdown = null;
+            try { shutdown?.Dispose(); }
+            catch (ObjectDisposedException) { }
             state.Status = new(Enabled: true, Bound: false, Url: null, FailureReason: exception.Message);
             CoreLogger.Error($"Debug RPC could not bind port {configuration.DebugRpc.Port}: {exception.Message}");
         }
@@ -143,6 +160,9 @@ public sealed class DebugRpcServer(
 
     public void Dispose()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
         Stop();
         _slots.Dispose();
     }
@@ -163,61 +183,82 @@ public sealed class DebugRpcServer(
             }
 
             // 每个连接一个任务，不 await：接受循环必须立刻回去接下一个。
-            _ = HandleConnectionAsync(client);
+            _ = HandleConnectionAsync(client, cancellationToken);
         }
     }
 
-    private async Task HandleConnectionAsync(TcpClient client)
+    private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
     {
         using (client)
         {
-            // **先把请求读干净，再判并发。** 两个理由：
-            // 1. 不读就关连接，Windows 会因为接收缓冲里还有未读数据而发 **RST** 而不是 FIN，调用方看到的是
-            //    "连接被中止"——那个 429 就丢了。"太忙"必须是一个能送到对方手里的答案，否则它和
-            //    "框架线程卡住"在调用方看来长得一模一样。读干净之后关就是正常的 FIN。
-            // 2. 槽位因此只包住"路由 + 封送"这一段，而不是整条连接的寿命。
-            var request = await ReadRequestAsync(client).ConfigureAwait(false);
-            if (request is null)
-            {
-                await TryWriteAsync(client, DebugHttpResponse.Json(400, "{\"error\":\"bad-request\"}")).ConfigureAwait(false);
-                return;
-            }
-
-            if (!await _slots.WaitAsync(0).ConfigureAwait(false))
-            {
-                await TryWriteAsync(client, DebugHttpResponse.Json(429, "{\"error\":\"busy\"}")).ConfigureAwait(false);
-                return;
-            }
-
+            var acquired = false;
             try
             {
-                await TryWriteAsync(client, await RouteAsync(request).ConfigureAwait(false)).ConfigureAwait(false);
+                // **先把请求读干净，再判并发。** 两个理由：
+                // 1. 不读就关连接，Windows 会因为接收缓冲里还有未读数据而发 **RST** 而不是 FIN，调用方看到的是
+                //    "连接被中止"——那个 429 就丢了。"太忙"必须是一个能送到对方手里的答案，否则它和
+                //    "框架线程卡住"在调用方看来长得一模一样。读干净之后关就是正常的 FIN。
+                // 2. 槽位因此只包住"路由 + 封送"这一段，而不是整条连接的寿命。
+                var request = await ReadRequestAsync(client, cancellationToken).ConfigureAwait(false);
+                if (request is null)
+                {
+                    await TryWriteAsync(client, DebugHttpResponse.Json(400, "{\"error\":\"bad-request\"}")).ConfigureAwait(false);
+                    return;
+                }
+
+                if (_disposed || !_running)
+                {
+                    await TryWriteAsync(client, DebugHttpResponse.Json(503, "{\"error\":\"stopped\"}")).ConfigureAwait(false);
+                    return;
+                }
+
+                acquired = await _slots.WaitAsync(0, cancellationToken).ConfigureAwait(false);
+                if (!acquired)
+                {
+                    await TryWriteAsync(client, DebugHttpResponse.Json(429, "{\"error\":\"busy\"}")).ConfigureAwait(false);
+                    return;
+                }
+
+                await TryWriteAsync(client, await RouteAsync(request, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // 服务器正在停止：在途连接随关闭安全退出，不记故障日志。
+            }
+            catch (ObjectDisposedException) when (_disposed)
+            {
+                // 服务器已释放（如 _slots / _shutdown 已释放）：在途连接安全退出。
             }
             catch (Exception exception)
             {
-                // 一个连接出事不能带走接受循环。`ReadRequest` 契约上不抛，剩下的（socket 层）在这里兜。
+                // 一个连接出事不能带走接受循环或留下未观察异常。
                 CoreLogger.Warning($"Debug RPC connection failed: {exception.Message}");
             }
             finally
             {
-                _slots.Release();
+                if (acquired)
+                {
+                    try { _slots.Release(); }
+                    catch (ObjectDisposedException) { }
+                }
             }
         }
     }
 
-    private static async Task<DebugHttpRequest?> ReadRequestAsync(TcpClient client)
+    private static async Task<DebugHttpRequest?> ReadRequestAsync(TcpClient client, CancellationToken cancellationToken)
     {
         var stream = client.GetStream();
         var chunk = new byte[ReceiveBufferBytes];
         var accumulated = new byte[AccumulatedBufferBytes];
         var length = 0;
 
-        // 一个连接一个超时：慢客户端不能占着槽位不放。
-        using var timeout = new CancellationTokenSource(RequestTimeout);
+        // 一个连接一个超时，并与服务器关闭令牌联动：慢客户端不能占着连接，服务器关闭也能立刻中断读取。
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(RequestTimeout);
 
         while (true)
         {
-            var read = await stream.ReadAsync(chunk, timeout.Token).ConfigureAwait(false);
+            var read = await stream.ReadAsync(chunk, linked.Token).ConfigureAwait(false);
             if (read <= 0)
                 return null;
 
@@ -236,7 +277,7 @@ public sealed class DebugRpcServer(
         }
     }
 
-    private async Task<DebugHttpResponse> RouteAsync(DebugHttpRequest request)
+    private async Task<DebugHttpResponse> RouteAsync(DebugHttpRequest request, CancellationToken cancellationToken)
     {
         // 已经在框架线程上（模拟器里某些路径就是这样）就地取，省一次投递与等待。
         if (dispatcher.IsFrameworkThread)
@@ -247,7 +288,12 @@ public sealed class DebugRpcServer(
 
         try
         {
-            return await completion.Task.WaitAsync(RequestTimeout).ConfigureAwait(false);
+            return await completion.Task.WaitAsync(RequestTimeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // 服务器停止时立刻给在途调用方明确答复，不让其白等超时。
+            return DebugHttpResponse.Json(503, "{\"error\":\"stopped\"}");
         }
         catch (TimeoutException)
         {

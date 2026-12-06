@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 
@@ -48,7 +49,7 @@ public static class BardActionTable
     /// <summary>药水复唱毫秒：HQ 口径 4 分 30 秒（NQ 是 5 分钟）；不是 `ItemRecastMs` 的通用占位值。</summary>
     public const float BardPotionRecastMs = 270_000f;
     /// <summary>药水授予的状态 id：49「强化药」（真机 Status 表）。</summary>
-    public const uint BardPotionStatusId = 49;
+    public const uint BardPotionStatusId = BardJobStatusIds.Potion;
     /// <summary>药水状态时长毫秒：客户端物品说明"持续时间：30秒"。</summary>
     public const long BardPotionStatusDurationMs = 30_000;
     /// <summary>药水的增伤倍率：×1.10 定时增伤（把 HQ +10% 灵巧建模成伤害提高）。</summary>
@@ -61,6 +62,24 @@ public static class BardActionTable
     {
         AppliedStatuses = [new SimulatedAppliedStatus(BardPotionStatusId, BardPotionStatusDurationMs, Side: SimulatedStatusSide.Self)]
     };
+
+    // ── DoT 与本体威力手写源（上游事实，不反向引用下游生成的 BardJobFacts / GeneratedFacts）──
+    // `BardDefaults` 是 `facts.json` 与 `Facts.g.cs` 的上游源头；引用下游生成物会形成自引用环。
+
+    /// <summary>烈毒咬箭（Caustic Bite）单跳威力。出处：官方 "DoT 20/跳"。</summary>
+    public const float CausticTickPotency = 20f;
+
+    /// <summary>狂风蚀箭（Stormbite）单跳威力。出处：官方 "DoT 25/跳"。</summary>
+    public const float StormTickPotency = 25f;
+
+    /// <summary>伶牙俐齿（Iron Jaws）本体威力。出处：官方 100。</summary>
+    public const float IronJawsBasePotency = 100f;
+
+    /// <summary>烈毒咬箭本体威力。出处：官方 "初始 150"。</summary>
+    public const float CausticBiteBasePotency = 150f;
+
+    /// <summary>狂风蚀箭本体威力。出处：官方 "初始 100"。</summary>
+    public const float StormbiteBasePotency = 100f;
 
     // 1-100 替换链上会出现的全部动作 id（现役 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 加上低级形态），
     // 改客户端版本时跟着重核。等级、替换链、复唱与充能是查证后人工填的，不是从 catalog 反推的
@@ -86,7 +105,7 @@ public static class BardActionTable
         SimulatedActionSpec.Gcd(98) with { Level = 2, Potency = 200 },  // straight-shot
         // 毒系 DoT 在等级替换两侧各有状态 id（真机：Venomous Bite 给 124、Caustic Bite 给 1200），
         // 所以 100→124 与 7406→1200 是两条事实，不是重复声明。
-        SimulatedActionSpec.Gcd(100) with { Level = 6, Potency = 100, AppliedStatuses = [new SimulatedAppliedStatus(124, BardJobFacts.DotDurationMs, Potency: 15f)] },   // venomous-bite（低级形态：不带边）
+        SimulatedActionSpec.Gcd(100) with { Level = 6, Potency = 100, AppliedStatuses = [new SimulatedAppliedStatus(124, BardGaugeFacts.DotDurationMs, Potency: 15f)] },   // venomous-bite（低级形态：不带边）
         SimulatedActionSpec.Gcd(106) with
         {
             AoeRadiusYalms = BardAoeRadiusYalms,
@@ -94,18 +113,18 @@ public static class BardActionTable
             Potency = 110,
             AppliedStatuses = [new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 200, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)]
         },  // quick-nock（低级形态：不带边）
-        SimulatedActionSpec.Gcd(113) with { Level = 30, Potency = 60, AppliedStatuses = [new SimulatedAppliedStatus(129, BardJobFacts.DotDurationMs, Potency: 20f)] },  // windbite（低级形态：不带边）
+        SimulatedActionSpec.Gcd(113) with { Level = 30, Potency = 60, AppliedStatuses = [new SimulatedAppliedStatus(129, BardGaugeFacts.DotDurationMs, Potency: 20f)] },  // windbite（低级形态：不带边）
         // Iron Jaws 只刷新已有的那一条（`RefreshOnly`）：词条是"If the target is suffering from a Caustic Bite
         // or Stormbite effect inflicted by you, the effect timer is reset"——已有的续、没有的不铺。
         // 没有 `RefreshOnly` 时"没 DoT 时打 Iron Jaws"会白送两条 45 秒 DoT，训练出的策略把它当起手。
         SimulatedActionSpec.Gcd(3560) with
         {
             Level = 56,
-            Potency = BardJobFacts.IronJawsBasePotency,
+            Potency = IronJawsBasePotency,
             AppliedStatuses =
             [
-                new SimulatedAppliedStatus(1200, BardJobFacts.DotDurationMs, Potency: BardJobFacts.CausticTickPotency, RefreshOnly: true),
-                new SimulatedAppliedStatus(1201, BardJobFacts.DotDurationMs, Potency: BardJobFacts.StormTickPotency, RefreshOnly: true),
+                new SimulatedAppliedStatus(1200, BardGaugeFacts.DotDurationMs, Potency: CausticTickPotency, RefreshOnly: true),
+                new SimulatedAppliedStatus(1201, BardGaugeFacts.DotDurationMs, Potency: StormTickPotency, RefreshOnly: true),
                 new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
             ]
         },  // iron-jaws
@@ -113,10 +132,10 @@ public static class BardActionTable
         {
             Level = 64,
             ReplacementMinLevel = 64,
-            Potency = BardJobFacts.CausticBiteBasePotency,
+            Potency = CausticBiteBasePotency,
             AppliedStatuses =
             [
-                new SimulatedAppliedStatus(1200, BardJobFacts.DotDurationMs, Potency: BardJobFacts.CausticTickPotency),
+                new SimulatedAppliedStatus(1200, BardGaugeFacts.DotDurationMs, Potency: CausticTickPotency),
                 new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
             ]
         },   // caustic-bite ← venomous-bite
@@ -124,10 +143,10 @@ public static class BardActionTable
         {
             Level = 64,
             ReplacementMinLevel = 64,
-            Potency = BardJobFacts.StormbiteBasePotency,
+            Potency = StormbiteBasePotency,
             AppliedStatuses =
             [
-                new SimulatedAppliedStatus(1201, BardJobFacts.DotDurationMs, Potency: BardJobFacts.StormTickPotency),
+                new SimulatedAppliedStatus(1201, BardGaugeFacts.DotDurationMs, Potency: StormTickPotency),
                 new SimulatedAppliedStatus(3861, 30_000, ProcPermille: 350, Side: SimulatedStatusSide.Self, Proc: SimulatedProcKind.HawksEye)
             ]
         },   // stormbite ← windbite
@@ -240,19 +259,19 @@ public static class BardActionTable
         SimulatedActionSpec.Ogcd(112, recastMs: 30_000) with { Level = 15 },   // repelling-shot（官方 30s）
         // 歌：效果是设置活动歌，时长 45 秒。ACR 的换歌判据按这个上限算窗口
         //（`OgcdSongRules.AdvanceSongCycle`），声明别的值会让换歌时机整体错位。复唱是真机实测 120s。
-        SimulatedActionSpec.Ogcd(114, recastMs: BardJobFacts.SongCycleMs) with
+        SimulatedActionSpec.Ogcd(114, recastMs: BardGaugeFacts.SongCycleMs) with
         {
             Level = 30,
-            GaugeEffects = [BardGaugeEffects.SetSong(BardSong.MagesBallad, BardJobFacts.SongDurationMs)],
+            GaugeEffects = [BardGaugeEffects.SetSong(BardSong.MagesBallad, BardGaugeFacts.SongDurationMs)],
             // 团辅状态 2217：伤害修正与发动率增益都读它；换歌时由下一条歌的 `ConsumedStatuses` 清掉另两条。
-            AppliedStatuses = [new SimulatedAppliedStatus(2217, BardJobFacts.SongDurationMs, Side: SimulatedStatusSide.Self)],
+            AppliedStatuses = [new SimulatedAppliedStatus(2217, BardGaugeFacts.SongDurationMs, Side: SimulatedStatusSide.Self)],
             ConsumedStatuses = [2216, 2218]
         },   // mages-ballad（真机复唱 120s）
-        SimulatedActionSpec.Ogcd(116, recastMs: BardJobFacts.SongCycleMs) with
+        SimulatedActionSpec.Ogcd(116, recastMs: BardGaugeFacts.SongCycleMs) with
         {
             Level = 40,
-            GaugeEffects = [BardGaugeEffects.SetSong(BardSong.ArmysPaeon, BardJobFacts.SongDurationMs)],
-            AppliedStatuses = [new SimulatedAppliedStatus(2218, BardJobFacts.SongDurationMs, Side: SimulatedStatusSide.Self)],
+            GaugeEffects = [BardGaugeEffects.SetSong(BardSong.ArmysPaeon, BardGaugeFacts.SongDurationMs)],
+            AppliedStatuses = [new SimulatedAppliedStatus(2218, BardGaugeFacts.SongDurationMs, Side: SimulatedStatusSide.Self)],
             ConsumedStatuses = [2216, 2217]
         },    // armys-paeon（真机复唱 120s）
         // 不在替换链上：92 级只升级 bloodletter（Enhanced Bloodletter 只加充能层数），rain-of-death 一直是它自己。
@@ -263,11 +282,11 @@ public static class BardActionTable
         // 九天连箭：等级 ≥68 时，若自身有歌，额外给 1 层诗心（词条原文）。贤者段它加不了层（上限 0），
         // 但真机上它同样会触发 7.5 秒减复唱——那一半今天没有声明入口，记在 `test/AEAssist4.Simulation/AGENTS.md`。
         SimulatedActionSpec.Ogcd(3558, recastMs: 15_000) with { Level = 54, Potency = 260, GaugeEffects = [BardGaugeEffects.AddRepertoire(+1) with { Condition = SimulatedActionCondition.SongActive() }] }, // empyreal-arrow
-        SimulatedActionSpec.Ogcd(3559, recastMs: BardJobFacts.SongCycleMs) with
+        SimulatedActionSpec.Ogcd(3559, recastMs: BardGaugeFacts.SongCycleMs) with
         {
             Level = 52,
-            GaugeEffects = [BardGaugeEffects.SetSong(BardSong.WanderersMinuet, BardJobFacts.SongDurationMs)],
-            AppliedStatuses = [new SimulatedAppliedStatus(2216, BardJobFacts.SongDurationMs, Side: SimulatedStatusSide.Self)],
+            GaugeEffects = [BardGaugeEffects.SetSong(BardSong.WanderersMinuet, BardGaugeFacts.SongDurationMs)],
+            AppliedStatuses = [new SimulatedAppliedStatus(2216, BardGaugeFacts.SongDurationMs, Side: SimulatedStatusSide.Self)],
             ConsumedStatuses = [2217, 2218]
         }, // wanderers-minuet（真机复唱 120s）
         SimulatedActionSpec.Ogcd(3561, recastMs: 45_000) with { Level = 35 }, // wardens-paean
@@ -371,7 +390,7 @@ public static class BardActionTable
     ];
 
     // 分段段数：真机上纷乱箭（128）让下一发单体武器技能打 3 段。只对直线射击/辉煌箭那一对成立；
-    // AoE 的影噬箭/百首龙牙箭在纷乱箭下是威力变 300/220，不是 3 段——混成一条会让群怪循环凭空多两倍段数。
+    // AoE 的影噬箭/广域齐射在纷乱箭下是威力变 300/220，不是 3 段——混成一条会让群怪循环凭空多两倍段数。
     // 98 是 70 级以下形态、7409 是 70 级以上形态，两条都声明。
     public static IReadOnlyList<SimulatedHitScaling> BardHitScalings { get; } =
     [
@@ -386,7 +405,8 @@ public static class BardActionTable
     // 药水的值是 null 而不是 0：它的 catalog 条目 `CanonicalId` 声明成 0（"物品 id 由宿主按用户配置解析"），
     // 这条 key 没有固定 id。null 与 0 是两件事——"没有固定 id" vs "根本没这条 key"——分开报。
     // 键抄自 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `ActionCatalogKey`，改版本时跟着重核。
-    private static readonly Dictionary<string, uint?> BardActionIdsByKey = new(StringComparer.Ordinal)
+    // 药水存 0u（无固定动作 id），对外经 `TryGetActionId` 还原为 null。
+    private static readonly FrozenDictionary<string, uint> BardActionIdsByKey = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase)
     {
         ["heavy-shot"] = 97, ["straight-shot"] = 98, ["venomous-bite"] = 100, ["raging-strikes"] = 101,
         ["quick-nock"] = 106, ["barrage"] = 107, ["bloodletter"] = 110, ["repelling-shot"] = 112,
@@ -398,32 +418,27 @@ public static class BardActionTable
         ["leg-graze"] = 7554, ["peloton"] = 7557, ["shadowbite"] = 16494, ["burst-shot"] = 16495,
         ["apex-arrow"] = 16496, ["ladonsbite"] = 25783, ["blast-arrow"] = 25784, ["radiant-finale"] = 25785,
         ["wide-volley"] = 36974, ["heartbreak-shot"] = 36975, ["resonant-arrow"] = 36976, ["radiant-encore"] = 36977,
-        // 药水：catalog key 在，但没有固定动作 id。
-        ["potion"] = null
-    };
+        // 药水：catalog key 在，但没有固定动作 id（以 0 哨兵表示）。
+        ["potion"] = 0
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly FrozenDictionary<uint, string> BardActionKeysById = BardActionIdsByKey
+        .Where(pair => pair.Value != 0)
+        .ToFrozenDictionary(pair => pair.Value, pair => pair.Key);
 
     /// <summary>
     /// catalog key 对应的动作 id；这条 key 没有固定 id 时返回 0，没有这条 key 时返回 <c>false</c>。
     /// </summary>
-    public static bool TryGetBardActionId(string key, out uint actionId)
-    {
-        actionId = 0;
-        if (!BardActionIdsByKey.TryGetValue(key, out var mapped))
-            return false;
-        actionId = mapped ?? 0u;
-        return true;
-    }
+    public static bool TryGetBardActionId(string key, out uint actionId) =>
+        BardActionIdsByKey.TryGetValue(key, out actionId);
 
     /// <summary>动作 id 反向查 catalog key；表外 id 返回 false。facts 导出的只读查询。</summary>
     public static bool TryGetBardActionKey(uint actionId, out string key)
     {
-        foreach (var pair in BardActionIdsByKey)
+        if (BardActionKeysById.TryGetValue(actionId, out var mapped))
         {
-            if (pair.Value == actionId)
-            {
-                key = pair.Key;
-                return true;
-            }
+            key = mapped;
+            return true;
         }
 
         key = string.Empty;
@@ -436,8 +451,12 @@ public static class BardActionTable
     /// </summary>
     public static bool TryGetActionId(string key, out uint? actionId)
     {
-        if (BardActionIdsByKey.TryGetValue(key, out actionId))
+        if (BardActionIdsByKey.TryGetValue(key, out var id))
+        {
+            actionId = id == 0 ? null : id;
             return true;
+        }
+
         actionId = null;
         return false;
     }

@@ -28,7 +28,7 @@ public static class FrameQuery
         // 索引为空（手工构造的帧）才回退线扫；索引存在但没命中，就是真的没有这一条。
         if (!frame.ActionIndex.IsEmpty)
             return null;
-        foreach (var state in states)
+        foreach (ref readonly var state in states)
             if (state.ActionKey == key) return state;
         return null;
     }
@@ -42,7 +42,7 @@ public static class FrameQuery
             return statuses[slot];
         if (!frame.StatusIndex.IsEmpty)
             return null;
-        foreach (var status in statuses)
+        foreach (ref readonly var status in statuses)
             if (status.TargetObjectId == targetObjectId && status.StatusId == statusId) return status;
         return null;
     }
@@ -110,7 +110,7 @@ public static class FrameQuery
             {
                 if ((uint)current >= (uint)statuses.Length)
                     break;
-                var candidate = statuses[current];
+                ref readonly var candidate = ref statuses[current];
                 if (candidate.SourceObjectId == player)
                     return candidate.RemainingMs;
             }
@@ -118,7 +118,7 @@ public static class FrameQuery
         }
         if (!frame.StatusIndex.IsEmpty)
             return null;
-        foreach (var status in statuses)
+        foreach (ref readonly var status in statuses)
         {
             if (status.TargetObjectId == targetObjectId && status.StatusId == statusId && status.SourceObjectId == player)
                 return status.RemainingMs;
@@ -136,16 +136,43 @@ public static class FrameQuery
             || use.Confirmed is not null;
     }
 
-    /// <summary>当前目标是否存在且可攻击（targetable + hostile + alive）。</summary>
-    public static bool HasAttackableTarget<TFrame>(in TFrame frame) where TFrame : ICombatFrame
+    /// <summary>按 ObjectId 查找实体快照；有索引时 O(1)，手工帧无索引时回退线扫。</summary>
+    public static bool TryFindEntity<TFrame>(in TFrame frame, ulong objectId, out EntitySnapshot entity) where TFrame : ICombatFrame
     {
-        var targetId = frame.CurrentTarget.ObjectId ?? 0;
-        if (targetId == 0) return false;
-        foreach (var entity in frame.Entities.Span)
-            if (entity.ObjectId == targetId)
-                return entity.IsTargetable == true && entity.IsHostile == true && entity.IsDead == false;
+        if (objectId == 0)
+        {
+            entity = default;
+            return false;
+        }
+
+        var entities = frame.Entities.Span;
+        var slot = frame.EntityIndex.IndexOf(entities, objectId);
+        if (slot >= 0)
+        {
+            entity = entities[slot];
+            return true;
+        }
+        if (!frame.EntityIndex.IsEmpty)
+        {
+            entity = default;
+            return false;
+        }
+        foreach (ref readonly var candidate in entities)
+        {
+            if (candidate.ObjectId == objectId)
+            {
+                entity = candidate;
+                return true;
+            }
+        }
+        entity = default;
         return false;
     }
+
+    /// <summary>当前目标是否存在且可攻击（targetable + hostile + alive）。</summary>
+    public static bool HasAttackableTarget<TFrame>(in TFrame frame) where TFrame : ICombatFrame
+        => TryCurrentEntity(frame, out var entity)
+            && entity.IsTargetable == true && entity.IsHostile == true && entity.IsDead == false;
 
     /// <summary>按真实形状统计这一发会打到几个敌对实体：可攻击 + 敌对 + 存活，且实体 hitbox 与形状相交即算命中。
     /// 位置或 hitbox 读不到的实体不计入——判不了就不算命中，与帧里其余缺失语义一致。
@@ -156,7 +183,7 @@ public static class FrameQuery
         where TShape : struct, IAoeShape
     {
         var count = 0;
-        foreach (var entity in frame.Entities.Span)
+        foreach (ref readonly var entity in frame.Entities.Span)
         {
             if (entity.IsTargetable != true || entity.IsHostile != true || entity.IsDead != false) continue;
             if (shape.Contains(entity)) count++;
@@ -170,7 +197,7 @@ public static class FrameQuery
         if (!TryCurrentEntity(frame, out var center)) return 0;
         if (center.PositionYalms is not { } position || center.HitboxRadiusYalms is not { } centerRadius) return 0;
         var count = 0;
-        foreach (var entity in frame.Entities.Span)
+        foreach (ref readonly var entity in frame.Entities.Span)
         {
             if (entity.IsTargetable != true || entity.IsHostile != true || entity.IsDead != false) continue;
             if (entity.PositionYalms is not { } other || entity.HitboxRadiusYalms is not { } radius) continue;
@@ -184,14 +211,7 @@ public static class FrameQuery
 
     /// <summary>获取当前目标实体。未命中返回 false。</summary>
     public static bool TryCurrentEntity<TFrame>(in TFrame frame, out EntitySnapshot entity) where TFrame : ICombatFrame
-    {
-        entity = default;
-        var targetId = frame.CurrentTarget.ObjectId ?? 0;
-        if (targetId == 0) return false;
-        foreach (var candidate in frame.Entities.Span)
-            if (candidate.ObjectId == targetId) { entity = candidate; return true; }
-        return false;
-    }
+        => TryFindEntity(frame, frame.CurrentTarget.ObjectId ?? 0, out entity);
 
     /// <summary>玩家当前读条剩余毫秒；没在读条返回 null。
     /// 对敌对目标则读 <see cref="EntitySnapshot.CastRemainingMs"/>——那是打断窗口的依据。</summary>
@@ -199,11 +219,7 @@ public static class FrameQuery
 
     /// <summary>指定实体当前读条剩余毫秒；没在读条或实体不存在返回 null。</summary>
     public static long? CastRemainingMs<TFrame>(in TFrame frame, ulong objectId) where TFrame : ICombatFrame
-    {
-        foreach (var entity in frame.Entities.Span)
-            if (entity.ObjectId == objectId) return entity.CastRemainingMs;
-        return null;
-    }
+        => TryFindEntity(frame, objectId, out var entity) ? entity.CastRemainingMs : null;
 
     /// <summary>当前目标是不是训练假人。读不到（不是角色/未采样）返回 null。</summary>
     public static bool? CurrentTargetIsDummy<TFrame>(in TFrame frame) where TFrame : ICombatFrame
@@ -271,7 +287,7 @@ public static class FrameQuery
     public static bool HasDispellableDebuff<TFrame>(in TFrame frame, ulong targetObjectId) where TFrame : ICombatFrame
     {
         if (targetObjectId == 0) return false;
-        foreach (var status in frame.Statuses.Span)
+        foreach (ref readonly var status in frame.Statuses.Span)
             if (status.TargetObjectId == targetObjectId && status.CanDispel == true) return true;
         return false;
     }
@@ -280,19 +296,7 @@ public static class FrameQuery
     /// 未命中返回 false。参数用 <c>in</c> 传，避免按值拷一份队友快照。</summary>
     public static bool TryPartyEntity<TFrame>(in TFrame frame, in PartyMemberSnapshot member, out EntitySnapshot entity)
         where TFrame : ICombatFrame
-    {
-        entity = default;
-        if (member.ObjectId == 0) return false;
-        foreach (var candidate in frame.Entities.Span)
-            if (candidate.ObjectId == member.ObjectId) { entity = candidate; return true; }
-        return false;
-    }
-
-    /// <summary>诗人已持有的尾声数（0-3）。定长槽里数非 None 的个数，别让每个作者各写一遍三目链。</summary>
-    public static int CodaCount(in BardGauge gauge)
-        => (gauge.Coda1 != BardCoda.None ? 1 : 0)
-         + (gauge.Coda2 != BardCoda.None ? 1 : 0)
-         + (gauge.Coda3 != BardCoda.None ? 1 : 0);
+        => TryFindEntity(frame, member.ObjectId, out entity);
 
     // 水平距离（X/Z），与 Geometry/ 的形状判定口径一致；中心距减去双方 hitbox 半径，下限 0。
     private static float? HitboxDistance(Vector3? firstPosition, float? firstRadius, Vector3? secondPosition, float? secondRadius)

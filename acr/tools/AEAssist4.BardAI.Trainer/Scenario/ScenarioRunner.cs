@@ -75,10 +75,11 @@ public static class ScenarioRunner
             throw new ArgumentOutOfRangeException(nameof(stepMs), stepMs, "step must be a positive number of milliseconds.");
         var step = stepMs ?? ScenarioConstants.StepMs;
         var scale = landscape ?? ScenarioLandscape.Free();
+        var effectiveParse = scale.ResolveParse(parse);
         // 参考侧与学生侧共用一个步长：两侧步长不同的话 R 的分子与分母就不是同一把尺子。
         var referenceStamp = ScenarioTiming.Stamp();
         var reference = includeReference
-            ? ReferenceReading(parse, scale, windowMs, step)
+            ? ReferenceReading(effectiveParse, scale, windowMs, step)
             : EmptyReference;
         ScenarioTiming.Since("1.reference-replay", referenceStamp);
         try

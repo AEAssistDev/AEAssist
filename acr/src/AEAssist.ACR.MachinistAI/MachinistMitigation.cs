@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Machinist;
 
@@ -10,19 +11,11 @@ internal static class MachinistMitigation
     {
         var tacticianReady = FrameQuery.ActionReady(frame, MachinistActions.Tactician.Key);
         var dismantleReady = FrameQuery.ActionReady(frame, MachinistActions.Dismantle.Key);
-        if (!tacticianReady && !dismantleReady)
+        if ((!tacticianReady && !dismantleReady)
+            || !RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
+            || RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining)
+            || RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, MachinistJobFacts.DismantledStatus, remaining))
             return null;
-
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        foreach (ref readonly var status in frame.Statuses.Span)
-        {
-            if (status.RemainingMs is not { } duration || duration <= remaining)
-                continue;
-            if (status.TargetObjectId == frame.Player.ObjectId && status.StatusId is
-                    MachinistJobFacts.TacticianStatus or MachinistJobFacts.TroubadourStatus or MachinistJobFacts.ShieldSambaStatus
-                || status.TargetObjectId == request.CasterObjectId && status.StatusId == MachinistJobFacts.DismantledStatus)
-                return null;
-        }
 
         if (tacticianReady)
             return new(MachinistActions.Tactician.Key, ActionTarget.Self);

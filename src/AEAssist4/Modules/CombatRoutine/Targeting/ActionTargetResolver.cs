@@ -44,7 +44,7 @@ public static class ActionTargetResolver
                 break;
             case ActionTargetKind.PartySlot:
                 objectId = 0;
-                foreach (var member in frame.Party.Span)
+                foreach (ref readonly var member in frame.Party.Span)
                     if (member.Slot == target.Value) { objectId = member.ObjectId; break; }
                 if (objectId == 0) return TargetResolution.Error(ErrorCode.TargetMissing);
                 category = CombatEntityCategory.PartyMember;
@@ -65,16 +65,15 @@ public static class ActionTargetResolver
         if (objectId == 0)
             return TargetResolution.Error(ErrorCode.InvalidTarget);
 
-        foreach (var entity in frame.Entities.Span)
-            if (entity.ObjectId == objectId)
-                return (entity.IsTargetable != true || entity.IsDead != deadPartyMember ||
-                        (deadPartyMember && !IsDeadPartyMember(frame, entity)) ||
-                        (category.HasValue && entity.Category != category.Value) ||
-                        (category == CombatEntityCategory.PartyMember && !IsPartyMember(frame, objectId)))
-                    ? TargetResolution.Error(ErrorCode.TargetUnavailable)
-                    // DataId 一起锁进来：ObjectId 会被回收，提交前的 live 校验靠它确认"还是那个单位"。
-                    // 地面坐标形态没有这个可比项，那边的 FrozenDataId 留 null（见 MemApiInterface/ActionTarget.cs）。
-                    : TargetResolution.Success(FreezeEntity(entity));
+        if (FrameQuery.TryFindEntity(frame, objectId, out var entity))
+            return (entity.IsTargetable != true || entity.IsDead != deadPartyMember ||
+                    (deadPartyMember && !IsDeadPartyMember(frame, entity)) ||
+                    (category.HasValue && entity.Category != category.Value) ||
+                    (category == CombatEntityCategory.PartyMember && !IsPartyMember(frame, objectId)))
+                ? TargetResolution.Error(ErrorCode.TargetUnavailable)
+                // DataId 一起锁进来：ObjectId 会被回收，提交前的 live 校验靠它确认"还是那个单位"。
+                // 地面坐标形态没有这个可比项，那边的 FrozenDataId 留 null（见 MemApiInterface/ActionTarget.cs）。
+                : TargetResolution.Success(FreezeEntity(entity));
         return TargetResolution.Error(ErrorCode.TargetMissing);
     }
 
@@ -87,7 +86,7 @@ public static class ActionTargetResolver
 
     private static bool IsPartyMember(in CombatFrame frame, ulong objectId)
     {
-        foreach (var member in frame.Party.Span)
+        foreach (ref readonly var member in frame.Party.Span)
             if (member.ObjectId == objectId)
                 return true;
 

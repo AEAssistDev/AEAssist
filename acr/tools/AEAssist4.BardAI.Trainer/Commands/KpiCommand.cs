@@ -58,17 +58,19 @@ internal static class KpiCommand
             }
         }
 
-        var reports = new List<BardKpiReport>(scenarios.Length);
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"kpi policy scheduleHash={ScheduleFingerprint.ProductionDefault} "
             + $"profileHash={ProfileFingerprint.Default} "
             + $"songCutWeaveLeadMs={BardPolicyParameters.Default.SongCutWeaveLeadMs} "
             + $"burstStepSkipGraceMs={BardPolicyParameters.Default.BurstStepSkipGraceMs}"));
-        foreach (var scenario in scenarios)
+        // 场景之间互相独立：按索引并行评估，主线程按原顺序算表与打印，保证 100% 确定性。
+        var workers = Math.Clamp(options.Threads, 1, Environment.ProcessorCount);
+        var results = EpisodeEvaluation.EvaluateIndependent(episode, scenarios, workers);
+        var reports = new List<BardKpiReport>(scenarios.Length);
+        for (var index = 0; index < scenarios.Length; index++)
         {
-            var result = EpisodeEvaluation.Evaluate(episode, scenario);
-            var report = BardKpiCalculator.Calculate(BardKpiInput.From(scenario, result));
+            var report = BardKpiCalculator.Calculate(BardKpiInput.From(scenarios[index], results[index]));
             reports.Add(report);
             BardKpiTable.Print(report);
             Console.WriteLine();

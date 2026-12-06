@@ -129,21 +129,56 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
 
         _disposed = true;
         _shutdown.Cancel();
+        var workerStopped = true;
         try
         {
             // 卸载路径：在线资源的 HTTP 请求最长可能挂几十秒，这里最多等 2 秒就放手，
             // 让取消中的请求在后台自行收尾——不能在框架线程上无限期等。
             if (_worker is { } worker && !worker.Wait(TimeSpan.FromSeconds(2)))
-                CoreLogger.Warning("Online data worker did not stop within 2 s; abandoning it");
+            {
+                workerStopped = false;
+                CoreLogger.Warning("Online data worker did not stop within 2 s; deferring transport and cache disposal until worker completion");
+                _ = worker.ContinueWith(
+                    _ => DisposeCachesAndTransport(),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
         }
         catch (Exception exception)
         {
             CoreLogger.Warning($"Online data worker stopped with an error: {exception.Message}");
         }
+
+        if (workerStopped)
+            DisposeCachesAndTransport();
+    }
+
+    private void DisposeCachesAndTransport()
+    {
+        try
+        {
+            var disposeCaches = Task.WhenAll(
+                _aoeActions.DisposeAsync().AsTask(),
+                _tankDeathSentence.DisposeAsync().AsTask(),
+                _invincibleStatus.DisposeAsync().AsTask(),
+                _noCastingStatus.DisposeAsync().AsTask(),
+                _multiHitSharedVfx.DisposeAsync().AsTask(),
+                _sharedDamageVfx.DisposeAsync().AsTask(),
+                _spreadDamageVfx.DisposeAsync().AsTask(),
+                _tankBusterVfx.DisposeAsync().AsTask());
+            disposeCaches.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception exception)
+        {
+            CoreLogger.Warning($"Online data cache disposal failed: {exception.Message}");
+        }
         finally
         {
-            _shutdown.Dispose();
-            _client.Dispose();
+            try { _shutdown.Dispose(); }
+            catch (ObjectDisposedException) { }
+            try { _client.Dispose(); }
+            catch (ObjectDisposedException) { }
         }
     }
 }

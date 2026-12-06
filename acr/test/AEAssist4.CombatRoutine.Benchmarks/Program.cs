@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -7,6 +8,9 @@ using AEAssist.ACR.BardAI.Runtime;
 using AEAssist.ACR.BardAI.Valuation;
 using AEAssist.ACR.BardAI.Decision;
 using AEAssist.ACR.BardAI.Diagnostics;
+using AEAssist.ACR.MachinistAI;
+using AEAssist.ACR.WarriorAI;
+using AEAssist.ACR.WhiteMageAI;
 using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
@@ -48,7 +52,7 @@ if (Environment.Is64BitProcess is false)
 BenchmarkOptions options;
 try
 {
-    var root = FindRepositoryRoot();
+    var root = RepositoryRoot.Find();
     options = ParseOptions(args, root);
 }
 // 配置类错误（未知开关、参数缺失或非有限、找不到仓库根）落成 exit 2 并带一句话说明。
@@ -83,7 +87,10 @@ var profiles = new[]
     Profile("hotkeys idle", static () => new HotkeyIdleScenario()),
     // 决策高压帧：两层执行面真的决策了一次的那些帧单独统计，以免被 idle 帧稀释。
     // 放最后是因为它建立得最慢，而前面的档必须在同一进程里先量完才保持基线可比。
-    Profile("scenario decisions", static () => new ScenarioDecisionScenario())
+    Profile("scenario decisions", static () => new ScenarioDecisionScenario()),
+    Profile("machinist decisions", static () => RotationDecisionScenario.Machinist()),
+    Profile("white mage decisions", static () => RotationDecisionScenario.WhiteMage()),
+    Profile("warrior decisions", static () => RotationDecisionScenario.Warrior())
 };
 
 // 绝对上限与"相对基线"互补：基线一旦带着某次回归被重新生成，相对门禁就永久放过它；
@@ -106,7 +113,10 @@ var caps = new Dictionary<string, double>(StringComparer.Ordinal)
     ["timeline tree advance"] = 32,
     ["rotation ui publish"] = 256,
     ["hotkeys idle"] = 200,
-    ["scenario decisions"] = 500
+    ["scenario decisions"] = 500,
+    ["machinist decisions"] = 64,
+    ["white mage decisions"] = 64,
+    ["warrior decisions"] = 64
 };
 
 // 实例缓存复用：每个 JsonSerializerOptions 自带一份元数据缓存，逐文件各 new 一个是明确的坑。
@@ -289,7 +299,7 @@ static string? ReadNote(string path)
         return null;
     try
     {
-        return JsonSerializer.Deserialize<BaselineFile>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })?.Note;
+        return JsonSerializer.Deserialize<BaselineFile>(File.ReadAllText(path), BenchmarkJsonOptions.Read)?.Note;
     }
     catch (JsonException)
     {
@@ -303,7 +313,7 @@ static IReadOnlyList<BaselineProfile> ReadBaseline(string path)
     BaselineFile? baseline;
     try
     {
-        baseline = JsonSerializer.Deserialize<BaselineFile>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        baseline = JsonSerializer.Deserialize<BaselineFile>(File.ReadAllText(path), BenchmarkJsonOptions.Read);
     }
     catch (JsonException exception)
     {
@@ -452,11 +462,11 @@ static string HeavySection(IReadOnlyList<BenchmarkProfile> profiles)
 
     return string.Join(Environment.NewLine, lines);
 }
-static string FindRepositoryRoot()
+
+// 缓存基线反序列化配置，避免重复构造 JsonSerializerOptions 元数据缓存。
+static class BenchmarkJsonOptions
 {
-    var directory = new DirectoryInfo(AppContext.BaseDirectory);
-    while (directory != null && !File.Exists(Path.Combine(directory.FullName, "AEAssist.ACR.sln"))) directory = directory.Parent;
-    return directory?.FullName ?? throw new DirectoryNotFoundException("Repository root not found.");
+    public static readonly JsonSerializerOptions Read = new() { PropertyNameCaseInsensitive = true };
 }
 
 // 最小每帧场景：空帧喂给调度器、空 rotation 不产方案，测调度器自己的每帧开销。
@@ -859,6 +869,276 @@ sealed class ScenarioDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     }
 
     public void Dispose() => _resolver.Reset();
+}
+
+// 通用全职业决策热路径基准场景：通过生产 IRoutinePackage 冻结循环，按 60 fps GCD 相位驱动
+// OnUpdate + 全车道 Resolver（经可复用 FrameView，零装箱），单独统计高压 GCD 决策帧延迟与每帧 GC 分配。
+sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
+{
+    private const int GcdFramesPerCycle = 156;
+    private readonly HeadlessCombatHarness _harness = new();
+    private readonly FrameView _view = new();
+    private readonly FrozenRotation _rotation;
+    private readonly Action<CombatFrame> _publish;
+    private readonly LifecycleContext _lifecycleContext;
+    private readonly (ResolverLane Lane, ResolverCallback Handler, IResolverContext Context)[] _resolvers;
+
+    private long _frames;
+    private long _heavyCalls;
+    private long _heavyNone;
+    private long _gcdDecisions;
+    private long _ogcdDecisions;
+    private bool _heavy;
+
+    private RotationDecisionScenario(
+        IRoutinePackage package,
+        RotationId rotationId,
+        JobId jobId,
+        JobRole role,
+        JobGaugePayload gauge,
+        PartyMemberSnapshot[]? party = null,
+        StatusSnapshot[]? statuses = null)
+    {
+        _publish = Publish;
+        _rotation = package.CreateRotation(rotationId).Freeze();
+
+        var settings = new Dictionary<string, SettingValue>(StringComparer.Ordinal);
+        if (_rotation.Ui is { } ui)
+        {
+            foreach (var control in ui.Controls)
+                settings[control.Key] = control.DefaultValue;
+            foreach (var setting in ui.Settings)
+                settings[setting.Key] = setting.DefaultValue;
+        }
+
+        var identity = new RotationIdentity(package.PackageId, rotationId);
+        _lifecycleContext = new LifecycleContext(1, new InvocationIdentity(identity, InvocationKind.Update, "benchmark"), settings);
+        _resolvers = _rotation.Resolvers
+            .Where(registration => registration.Lane is ResolverLane.Always or ResolverLane.Gcd or ResolverLane.Ogcd)
+            .Select(registration => (
+                registration.Lane,
+                _rotation.ResolverHandlers[registration.Key],
+                (IResolverContext)new ResolverContext(
+                    1,
+                    new InvocationIdentity(identity, InvocationKind.Resolver, registration.Key),
+                    settings)))
+            .ToArray();
+
+        _harness.NowMs = 3_000;
+        _harness.ConfigureActions([.. _rotation.ActionCatalog.Entries.Select(entry => new ActionSamplerEntry(
+            entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
+
+        _harness.Player = new PlayerSnapshot(
+            ObjectId: 1,
+            JobId: jobId,
+            Level: 100,
+            PositionYalms: Vector3.Zero,
+            FacingRadians: 0,
+            CurrentHp: 100_000,
+            MaxHp: 100_000,
+            CurrentMp: 10_000,
+            MaxMp: 10_000,
+            IsMoving: false,
+            IsCasting: false,
+            CastActionId: null,
+            CastRemainingMs: null,
+            IsDead: false,
+            InCombat: true,
+            CurrentTargetObjectId: 7)
+        {
+            Role = role,
+        };
+        _harness.Gauge = gauge;
+        _harness.CurrentTarget = new CurrentTargetSnapshot(7);
+
+        _harness.Entities.Clear();
+        _harness.Entities.Add(new(
+            ObjectId: 1,
+            DataId: 1,
+            Category: CombatEntityCategory.Friendly,
+            PositionYalms: Vector3.Zero,
+            HitboxRadiusYalms: 0.5f,
+            FacingRadians: 0,
+            IsMoving: false,
+            IsCasting: false,
+            CastActionId: null,
+            CastRemainingMs: null,
+            IsTargetable: true,
+            IsHostile: false,
+            IsDead: false,
+            InCombat: true,
+            CurrentHp: 100_000,
+            MaxHp: 100_000,
+            CurrentMp: 10_000,
+            MaxMp: 10_000,
+            CurrentTargetObjectId: 7));
+        _harness.Entities.Add(new(
+            ObjectId: 7,
+            DataId: 1,
+            Category: CombatEntityCategory.Hostile,
+            PositionYalms: new Vector3(0, 0, 2.5f),
+            HitboxRadiusYalms: 0.5f,
+            FacingRadians: 0,
+            IsMoving: false,
+            IsCasting: false,
+            CastActionId: null,
+            CastRemainingMs: null,
+            IsTargetable: true,
+            IsHostile: true,
+            IsDead: false,
+            InCombat: true,
+            CurrentHp: 1_000_000,
+            MaxHp: 1_000_000,
+            CurrentMp: 0,
+            MaxMp: 0,
+            CurrentTargetObjectId: 1) { IsBoss = true });
+
+        _harness.Party.Clear();
+        if (party is { Length: > 0 })
+        {
+            foreach (var member in party)
+            {
+                _harness.Party.Add(member);
+                _harness.Entities.Add(new(
+                    ObjectId: member.ObjectId,
+                    DataId: (uint)member.ObjectId,
+                    Category: CombatEntityCategory.PartyMember,
+                    PositionYalms: member.PositionYalms,
+                    HitboxRadiusYalms: member.HitboxRadiusYalms ?? 0.5f,
+                    FacingRadians: 0,
+                    IsMoving: false,
+                    IsCasting: false,
+                    CastActionId: null,
+                    CastRemainingMs: null,
+                    IsTargetable: true,
+                    IsHostile: false,
+                    IsDead: member.IsDead == true,
+                    InCombat: true,
+                    CurrentHp: member.CurrentHp,
+                    MaxHp: member.MaxHp,
+                    CurrentMp: member.CurrentMp,
+                    MaxMp: member.MaxMp,
+                    CurrentTargetObjectId: 7));
+            }
+        }
+
+        _harness.Statuses.Clear();
+        if (statuses is { Length: > 0 })
+            _harness.Statuses.AddRange(statuses);
+
+        _rotation.Enter?.Invoke(_lifecycleContext);
+    }
+
+    public static RotationDecisionScenario Machinist() => new(
+        new MachinistPackageEntry(),
+        new RotationId("ai.mch"),
+        JobId.Machinist,
+        JobRole.RangedDps,
+        new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = new(50, 50, false, false, 0, 0, 0) });
+
+    public static RotationDecisionScenario WhiteMage() => new(
+        new WhiteMagePackageEntry(),
+        new RotationId("ai.whm"),
+        JobId.WhiteMage,
+        JobRole.Healer,
+        new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(2, 1, 10_000) },
+        [
+            new(2, 20, JobId.Paladin, 100, 62_000, 100_000, 10_000, 10_000, false)
+            { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(4, 0, 0), Role = JobRole.Tank },
+            new(3, 21, JobId.Monk, 100, 64_000, 100_000, 10_000, 10_000, false)
+            { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(5, 0, 0), Role = JobRole.MeleeDps },
+            new(4, 22, JobId.Bard, 100, 82_000, 100_000, 10_000, 10_000, false)
+            { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(6, 0, 0), Role = JobRole.RangedDps },
+        ]);
+
+    public static RotationDecisionScenario Warrior() => new(
+        new WarriorPackageEntry(),
+        new RotationId("ai.war"),
+        JobId.Warrior,
+        JobRole.Tank,
+        new JobGaugePayload(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) },
+        statuses: [new StatusSnapshot(1, 2677, 1, 25_000, 1)]);
+
+    public bool IsHeavyFrame => _heavy;
+
+    public double? NoPlanRate => _heavyCalls == 0 ? null : _heavyNone / (double)_heavyCalls;
+
+    public string? Note => $"calls={_heavyCalls}, gcd={_gcdDecisions}, ogcd={_ogcdDecisions}, none={_heavyNone}";
+
+    public void Frame()
+    {
+        _frames++;
+        _harness.NowMs += 16;
+        if (_harness.Publish(_publish) is false)
+            throw new InvalidOperationException($"the benchmark harness refused to publish frame {_frames}.");
+    }
+
+    private void Publish(CombatFrame frame)
+    {
+        var phase = _frames % GcdFramesPerCycle;
+        _heavy = phase == 0;
+        var ready = frame with
+        {
+            ExecutionWindow = frame.ExecutionWindow with
+            {
+                GcdCycle = _frames / GcdFramesPerCycle,
+                GcdDurationMs = 2_500,
+                GcdRemainingMs = _heavy ? 0 : 2_500 - (phase * 16),
+                GcdQueueOpenMs = 0,
+                AnimationLockRemainingMs = 0,
+                EstimatedLatencyMs = 0,
+                SafetyMarginMs = 0,
+                WeaveLockBudgetMs = 600,
+                WeavesThatFit = 2,
+                AllowedWeaves = 2,
+                ConfirmedWeaveCount = 0,
+                SubmittedWeaveReservations = 0,
+                SubmittedReservations = 0,
+                RemainingWeaveCapacity = 2,
+                CanSubmitGcd = _heavy,
+                OgcdQueueOpen = true,
+                CanSubmitOgcd = true,
+                SecondHalfOpen = false,
+                ClosedForCycle = false,
+            },
+        };
+        _view.Update(in ready);
+        _rotation.Update?.Invoke(_view, _lifecycleContext);
+
+        var decidedGcd = false;
+        var decidedOgcd = false;
+        for (var index = 0; index < _resolvers.Length; index++)
+        {
+            var (lane, handler, context) = _resolvers[index];
+            if (lane == ResolverLane.Gcd && !_heavy)
+                continue;
+            var outcome = handler(_view, context).Outcome;
+            if (outcome != ResolverOutcome.Execute)
+                continue;
+            if (lane == ResolverLane.Gcd)
+                decidedGcd = true;
+            else
+                decidedOgcd = true;
+        }
+
+        if (_heavy)
+        {
+            _heavyCalls++;
+            if (decidedGcd)
+                _gcdDecisions++;
+            else
+                _heavyNone++;
+        }
+
+        if (decidedOgcd)
+            _ogcdDecisions++;
+    }
+
+    public void Dispose()
+    {
+        _rotation.Dispose?.Invoke();
+        _rotation.ClearDelegates();
+    }
 }
 
 // 优先级请求替换路径：同一模板每帧提交两次，测替换与合并的开销。
