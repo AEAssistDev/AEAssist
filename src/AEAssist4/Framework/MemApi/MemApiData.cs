@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using Dalamud.Plugin.Services;
@@ -32,6 +33,10 @@ internal sealed class MemApiData : IMemApiData
             return null;
         return row.Name.ToString();
     }
+
+    public JobId? GetBaseJob(JobId job) =>
+        _dataManager.GetExcelSheet<ClassJob>().TryGetRow((uint)job, out var row) && row.ClassJobParent.RowId != 0
+            ? (JobId)row.ClassJobParent.RowId : null;
 
     public ActionDamageType? GetActionDamageType(uint actionId)
     {

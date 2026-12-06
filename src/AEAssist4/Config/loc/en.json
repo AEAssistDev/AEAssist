@@ -66,6 +66,8 @@
   "actions.auto_head_graze_hint": "With combat scheduling enabled, physical ranged jobs use Head Graze on enemies with flashing red cast bars in PvE combat. No active ACR is required.",
   "actions.auto_interject": "Automatic Interject",
   "actions.auto_interject_hint": "With combat scheduling enabled, tanks use Interject on enemies with flashing red cast bars in PvE combat. No active ACR is required.",
+  "actions.auto_tank_stance": "Automatic Tank Stance",
+  "actions.auto_tank_stance_hint": "With combat scheduling enabled, tanks enter their stance in and out of PvE combat. No active ACR is required.",
   "online_data.actions": "Actions",
   "online_data.statuses": "Statuses",
   "online_data.damage_vfx": "Damage Markers",

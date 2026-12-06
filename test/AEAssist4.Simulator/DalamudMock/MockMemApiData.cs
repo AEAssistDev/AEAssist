@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 
@@ -35,6 +36,13 @@ public sealed class MockMemApiData : IMemApiData
 
     public string? GetActionName(uint actionId) =>
         Actions.TryGetValue(actionId, out var name) ? name : null;
+
+    public JobId? GetBaseJob(JobId job) => job switch
+    {
+        JobId.Paladin => JobId.Gladiator,
+        JobId.Warrior => JobId.Marauder,
+        _ => job
+    };
 
     // 模拟器没有 Lumina 表：说明文本读不到，返回 false 而不是编一段。
     public bool TryGetActionText(uint actionId, out string name, out string description, out string macro)

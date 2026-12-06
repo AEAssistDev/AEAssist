@@ -20,6 +20,8 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
         var settings = configuration.CombatRoutine;
         var changed = ConfigCheckbox.Draw(App.Loc("actions.queue_manual"), settings.QueueManualActions, value => settings.QueueManualActions = value); // 手动技能插队
         UiTooltip.ForLast(App.Loc("actions.queue_manual_hint")); // ACR 运行时，将 PvE 战斗中手动按下的热栏技能排入下一个可用窗口。地面技能保留原生操作。
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_tank_stance"), settings.AutoTankStance, value => settings.AutoTankStance = value); // 自动盾姿
+        UiTooltip.ForLast(App.Loc("actions.auto_tank_stance_hint")); // 启用调度后，坦克在 PvE 战斗内外自动开启盾姿，无需选择 ACR。
         UiLayout.Spacer();
         UiLayout.Divider();
         UiLayout.Spacer();

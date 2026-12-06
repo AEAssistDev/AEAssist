@@ -149,7 +149,7 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         if (onlineData is not null && damageVfx is not null)
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
-            frameworkActionDecision: new(configuration.CombatRoutine, actions),
+            frameworkActionDecision: new(configuration.CombatRoutine, actions, data),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
             actions: actions, dutyActions: _dutyActions);
         _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
@@ -214,18 +214,13 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         }
     }
 
-    private void SetEnabled(bool value, bool preserveOpener = false)
+    private void SetEnabled(bool value)
     {
         if (_enabled == value)
             return;
         _enabled = value;
         if (value)
-        {
-            if (preserveOpener)
-                _execution.RestartForOpener(_rotation?.Rotation);
-            else
-                _execution.Restart(_rotation?.Rotation);
-        }
+            _execution.Restart(_rotation?.Rotation);
         else
         {
             _hotbarPresses.Reset();
@@ -644,12 +639,6 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
         else
             _hotbarPresses.Reset();
 
-        // 倒计时/战斗开始激活了 opener，但用户还没手动启用调度——自动打开。
-        // opener 激活在执行门之前跑（TryActivateOpener → 执行门），所以这里能检测到"opener 刚激活但 enabled=false"。
-        // 不自动启用的话，opener 会一直卡在 step 0 永远不推进，日志里只有满屏 enabled=False。
-        if (_execution.OpenerJustActivated && !IsEnabled)
-            SetEnabled(true, preserveOpener: true);
-
         // 世界探针放在最后：这一帧的决策、提交与结算都已经发生，读到的是"ACR 完整看过一遍的世界"。
         // 传的是调度器补过窗口的 `LastFrame`（`PackageView` 的产物），**不是**发布器交进来的原始帧：
         // 后者的 `ExecutionWindow` 还是默认值，GCD/插槽字段会全是 `-`。它自带异常隔离，
@@ -952,6 +941,8 @@ public sealed class CombatRoutineService : ICombatRoutineService, ICombatRoutine
             return _dutyActions.Validate(_execution.LastFrame, intent.ActionKey, actual, target, _source);
         if (_rotation is null && !FrameworkActionDecision.OwnsKey(intent.ActionKey))
             return ContractErrorCode.StaleSession;
+        if (FrameworkActionDecision.IsTankStance(intent.ActionKey) && _actions.CheckActionChange(actual) != actual)
+            return ContractErrorCode.ActionUnavailable;
         // 窗口不在此处校验：已由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 中判决完毕。
         // 此处刻意不重复判定，避免策略上限（如常规 2 插）冲突覆盖 plan 允许的第三插物理上限。
         // 回归网：CombatRoutineServiceWindowTests。

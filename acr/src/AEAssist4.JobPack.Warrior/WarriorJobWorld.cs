@@ -27,6 +27,11 @@ internal sealed class WarriorJobWorld : IJobWorld
 
     public bool TryGetActionId(string catalogKey, out uint? actionId)
     {
+        if (catalogKey == WarriorActions.Defiance.Key.Value)
+        {
+            actionId = WarriorActions.Defiance.CanonicalId;
+            return true;
+        }
         foreach (var entry in WarriorActions.Catalog.Entries)
         {
             if (entry.Key.Value != catalogKey)

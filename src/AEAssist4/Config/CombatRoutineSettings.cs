@@ -35,6 +35,8 @@ public sealed class CombatRoutineSettings
     public RaiseTargetScope RaiseScope { get; set; } = RaiseTargetScope.PartyOnly;
     // 在非战斗移动时自动使用速行。
     public bool AutoPeloton { get; set; }
+    // 在 PvE 战斗内外维持坦克盾姿。
+    public bool AutoTankStance { get; set; }
     // 在 PvE 战斗中自动打断敌人的可打断读条，按当前职能读取对应开关。
     public bool AutoHeadGraze { get; set; }
     public bool AutoInterject { get; set; }

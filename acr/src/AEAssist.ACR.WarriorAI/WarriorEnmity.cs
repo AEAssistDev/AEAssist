@@ -12,13 +12,10 @@ internal static class WarriorEnmity
         if (!Enabled(frame, context) || !WarriorPolicy.TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var attack = frame.ExecutionWindow.CanSubmitGcd ? PickGcd(frame, level) : ResolverResult.NoDecision;
-        if (!frame.ExecutionWindow.CanSubmitOgcd && !frame.ExecutionWindow.CanSubmitIdleOgcd)
+        if (frame.ExecutionWindow.CanSubmitGcd && PickGcd(frame, level) is { Outcome: ResolverOutcome.Execute } attack)
             return attack;
-
-        if (attack.Outcome == ResolverOutcome.NoDecision)
-            attack = PickProvoke(frame);
-        return attack.Outcome == ResolverOutcome.Execute && NeedsDefiance(frame) ? EnableDefiance() : attack;
+        return frame.ExecutionWindow.CanSubmitOgcd || frame.ExecutionWindow.CanSubmitIdleOgcd
+            ? PickProvoke(frame) : ResolverResult.NoDecision;
     }
 
     public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context) =>
@@ -35,13 +32,6 @@ internal static class WarriorEnmity
     {
         if (!Enabled(frame, context) || !WarriorPolicy.TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
-
-        if (NeedsDefiance(frame))
-            foreach (ref readonly var enemy in frame.Entities.Span)
-                if (TargetSelection.IsDungeonTrash(enemy)
-                    && (frame.EnemyList.Contains(enemy.ObjectId) || Priority(frame, enemy, near: false) > 0)
-                    && TargetSelection.AdmitDungeonTrash(frame, enemy.ObjectId) == TargetAdmission.Admitted)
-                    return EnableDefiance();
 
         var provoke = PickProvoke(frame, beyondTomahawk);
         return beyondTomahawk && provoke.Outcome == ResolverOutcome.Execute && frame.ExecutionWindow.CanSubmitGcd
@@ -70,12 +60,6 @@ internal static class WarriorEnmity
 
     private static bool Enabled(ICombatFrame frame, IResolverContext context) =>
         context.ReadBool(WarriorSettings.AutoPull) && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
-
-    private static bool NeedsDefiance(ICombatFrame frame) =>
-        !WarriorPolicy.HasStatus(frame, DefianceStatus) && WarriorPolicy.Ready(frame, Defiance);
-
-    private static ResolverResult EnableDefiance() => ResolverResult.Execute(
-        new(Defiance.Key, ActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self) { AllowIdleOgcd = true });
 
     private static ResolverResult PickGcd(ICombatFrame frame, byte level)
     {

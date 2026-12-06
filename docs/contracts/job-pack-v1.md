@@ -73,6 +73,7 @@ Output/<配置>/ACR/BardAI/BardAI.jobpack.dll      职业内容（JobPackCatalog
 | `CreateProbeTracker`（`:15`） | 造一个探针记录器（每个探针一份） | `WorldProbe` 在包或量谱种类变化时换 tracker（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/WorldProbe.cs:622`） |
 | `TryReadTimelineField`（`:18`） | 按不透明字段名读一个时间轴条件要的 `long` | 时间轴的 `jobGauge` 条件（`src/AEAssist4/Modules/CombatRoutine/Timeline/TimelineConditionEvaluator.cs:226`） |
 | `StatsDebugFields`（`:21`） | 统计面板要展示的字段（key + 从载荷取值的读法） | 玩家统计调试面板（`src/AEAssist4/Modules/CombatRoutine/Diagnostics/PlayerStatsDebugStateProvider.cs:53`） |
+| `TankStance` | 开启盾姿的动作和常驻状态 ID，默认返回 `null` | 共通技能按职业包读取盾姿事实，无包时按基础职业查宿主内置数据 |
 
 # 无状态要求
 

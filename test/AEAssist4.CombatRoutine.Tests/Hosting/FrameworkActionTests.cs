@@ -22,6 +22,83 @@ public sealed class FrameworkActionTests
     private const uint Interject = 7538;
 
     [Theory]
+    [InlineData(JobId.Paladin, 28u, 79u, false)]
+    [InlineData(JobId.Paladin, 28u, 79u, true)]
+    [InlineData(JobId.Warrior, 48u, 91u, false)]
+    [InlineData(JobId.Warrior, 48u, 91u, true)]
+    [InlineData(JobId.DarkKnight, 3629u, 743u, false)]
+    [InlineData(JobId.DarkKnight, 3629u, 743u, true)]
+    [InlineData(JobId.Gunbreaker, 16142u, 1833u, false)]
+    [InlineData(JobId.Gunbreaker, 16142u, 1833u, true)]
+    [InlineData(JobId.Gladiator, 28u, 79u, false)]
+    [InlineData(JobId.Marauder, 48u, 91u, false)]
+    public void EnablesTankStanceInAndOutOfCombatWithoutARotation(JobId job, uint actionId, uint statusId, bool inCombat)
+    {
+        var world = TankStanceWorld(job, actionId, statusId, inCombat);
+        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, AutoTankStance = true }, frameCount: 45));
+
+        Assert.Equal(actionId, attempt.ActualId);
+        Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
+        Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        Assert.True(world.TryGetStatus(statusId, (uint)world.Player.ObjectId, out _));
+    }
+
+    [Fact]
+    public void EnablesTankStanceDuringCountdownOnlyAfterCombatSchedulingIsEnabled()
+    {
+        var world = TankStanceWorld(JobId.Warrior, 48, 91, inCombat: false);
+        world.SetEncounter(world.Encounter with { CountdownRemainingMs = 5000 });
+        var settings = new CombatRoutineSettings { AutoTankStance = true };
+
+        var attempts = Run(world, settings, beforeFrame: (routine, index) =>
+        {
+            if (index == 2)
+            {
+                Assert.Equal(0, world.ActionRequests);
+                routine.IsEnabled = true;
+            }
+        });
+
+        Assert.Equal(48u, Assert.Single(attempts).ActualId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SkipsTankStanceWhenStatusIsPresentOrButtonResolvesToCancellation(bool buttonIsCancellation)
+    {
+        var world = TankStanceWorld(JobId.Warrior, 48, 91, inCombat: true);
+        if (buttonIsCancellation)
+            world.Declare(SimulatedActionSpec.Ogcd(32066, canonicalId: 48, recastMs: 1000, rangeYalms: 0));
+
+        Assert.Empty(Run(world, new() { IsEnabled = true, AutoTankStance = true }, beforeFrame: (_, _) =>
+        {
+            if (!buttonIsCancellation)
+                world.SetStatuses([new(world.Player.ObjectId, 91, world.Player.ObjectId, 0, 0)]);
+        }));
+        Assert.Equal(0, world.ActionRequests);
+    }
+
+    [Theory]
+    [InlineData(false, true, false, false, false, 100)]
+    [InlineData(true, false, false, false, false, 100)]
+    [InlineData(true, true, true, false, false, 100)]
+    [InlineData(true, true, false, true, false, 100)]
+    [InlineData(true, true, false, false, true, 100)]
+    [InlineData(true, true, false, false, false, 9)]
+    public void TankStanceRespectsTheTogglesAndActionSafetyGates(bool autoTankStance, bool schedulerEnabled, bool paused,
+        bool stopped, bool pvp, byte level)
+    {
+        var world = TankStanceWorld(JobId.Warrior, 48, 91, inCombat: true);
+        world.SetEncounter(world.Encounter with { IsPvp = pvp, IsLevelSynced = true, SyncedLevel = level });
+        var attempts = Run(world, new() { IsEnabled = schedulerEnabled, AutoTankStance = autoTankStance },
+            paused, beforeFrame: (routine, _) => routine.IsStopped = stopped);
+
+        Assert.Empty(attempts);
+        Assert.Equal(0, world.ActionRequests);
+    }
+
+    [Theory]
     [InlineData(JobRole.MeleeDps, 300u, 30, true, false, 100, true, false, false, true)]
     [InlineData(JobRole.RangedDps, 300u, null, true, false, 100, true, false, false, true)]
     [InlineData(JobRole.RangedDps, 301u, 30, true, false, 100, true, false, false, false)]
@@ -380,7 +457,24 @@ public sealed class FrameworkActionTests
             };
     }
 
-    private static ActionAttempt[] Run(SimulatedCombatWorld world, CombatRoutineSettings settings, bool paused = false, int frameCount = 10)
+    private static SimulatedCombatWorld TankStanceWorld(JobId job, uint actionId, uint statusId, bool inCombat)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = job, Role = JobRole.Tank, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player")]);
+        world.SetCurrentTarget(null);
+        world.SetEncounter(world.Encounter with { InCombat = inCombat, IsPvp = false });
+        world.Declare(SimulatedActionSpec.Ogcd(actionId, recastMs: 2000, rangeYalms: 0) with
+        {
+            Level = 10,
+            AppliedStatuses = [new(statusId, 60_000, Side: SimulatedStatusSide.Self)]
+        });
+        return world;
+    }
+
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, CombatRoutineSettings settings, bool paused = false,
+        int frameCount = 10, Action<CombatRoutineService, int>? beforeFrame = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
@@ -400,6 +494,7 @@ public sealed class FrameworkActionTests
         for (var frame = 0; frame < frameCount; frame++)
         {
             world.Advance(100);
+            beforeFrame?.Invoke(routine, frame);
             routine.ProcessFrame(hotkeys, timeline, dispatcher);
         }
 

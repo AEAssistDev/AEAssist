@@ -102,9 +102,6 @@ internal static class WarriorPolicy
             return allyDefense;
         if (WarriorEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
             return enmity;
-        if (context.ReadBool(WarriorSettings.Defiance)
-            && FrameQuery.Status(frame, frame.Player.ObjectId, DefianceStatus) is null && Ready(frame, Defiance))
-            return SelfOgcd(Defiance);
 
         var target = AttackTarget(frame) ?? WarriorEnmity.OwnedTarget(frame, context);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
