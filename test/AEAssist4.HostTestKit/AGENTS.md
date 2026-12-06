@@ -1,20 +1,27 @@
-# AEAssist4.HostTestKit — 跨半公开的测试面
+# AEAssist4.HostTestKit — 跨半公开测试面
 
-宿主编译产物之一，随宿主构建输出，宿主测试与 ACR 测试都通过它访问宿主的测试支撑。这里的类型一律 `public`：本工程存在的意义就是替代 `InternalsVisibleTo`，让 ACR 半边只拿 DLL 也能构造无头宿主。
+宿主纯库，无 `OutputPath`，随宿主工程构建输出；供 `AEAssist4.CombatRoutine.Tests` 与 `acr/test/AEAssist4.CombatRoutine.AcrTests` 共同引用。所有类型均为 `public`，使 ACR 半边不依赖 `InternalsVisibleTo` 即可构造无头宿主与测试夹具。引用 Core、`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Simulation` 与 `Dalamud.dll`（`Private=true`）。
 
-## 目录
+## 目录与直属类型
 
-- 根 `Harness/` — `HeadlessCombatHarness`、`HarnessExecutionHost`、`HarnessRotation`、`CombatRoutineServiceFixture`：起 Core 容器、铺 rotation、推进帧、回答动作确认。
-- 根 `Fixtures/` — `DispatchProxyStub`、`RecordingDispatcher`、`RecordingInput`、`RecordingPluginLog`、`SchedulerDoubles`、`SchedulerRotations`、`SchedulerScaffold`、`StubLocalization`、`TemporaryDirectory`、`IlReferenceScan`。
+| 子目录 | 职责 |
+|---|---|
+| `Harness/` | 无头战斗驱动：`HeadlessCombatHarness`、`HarnessExecutionHost`、`HarnessRotation`、`CombatRoutineServiceFixture`（含 `CombatRoutineServiceStubs`、`ReportingExecutionHost`） |
+| `Fixtures/` | 调度与日志替身：`DispatchProxyStub`、`RecordingDispatcher`、`RecordingInput`、`RecordingPluginLog`、`SchedulerDoubles`（`Host`/`Source`/`ItemSource`/`CountdownSource`）、`SchedulerRotations`、`SchedulerScaffold`、`StubLocalization`、`TemporaryDirectory` |
 
-## 不变量
+直属 `.cs` 顶层类型（测试用合成职业包，命名空间 `AEAssist4.HostTestKit`）：
+- `TestJobPack.cs`：`TestJobPack`、`TestJobWorld`、`TestJobClient`、`TestGaugeModel`、`TestProbeTracker`（Pugilist/Monk 最小合成包，提供 1 个 GCD + 1 个 oGCD，量谱恒读不到）
+- `GaugeBoundsJobPack.cs`：`GaugeBoundsJobPack`、`GaugeBoundsJobWorld`、`GaugeBoundsJobClient`、`GaugeBoundsGaugeModel`（Bard 合成钳位包，提供 `Repertoire`/`SoulVoice` 上界与读数，用于验证宿主“超界只报不拦”）
 
-1. 不引用 ACR 工程；`SyntheticBardParse` 这类依赖 BardAI/Trainer 的夹具留在 ACR 测试工程，不在这里。
-2. 成员公开是契约：改名或改签名等于改 ACR 侧的编译面，改完两侧都要重建。
-3. `IlReferenceScan` 是纯反射工具（`CalledMethods` / `StringLiterals`），宿主 Ui 测试与 ACR Planning 测试共用。
+## 本地约定与失败模式
+
+1. **跨半边界**：不引用任何 `acr/` 工程；依赖具体职业包或训练器的夹具留在 ACR 测试工程。
+2. **公开 ABI 契约**：所有公开类型与成员均被 ACR 测试引用，修改签名或名称后需同步重建宿主与 ACR 两侧。
+3. **受控发帧**：`CombatRoutineServiceFixture.Execute` 经 `CombatRoutineService.TryPublishFrame` 转发发帧，不通过私有反射访问发布器（`Harness/CombatRoutineServiceFixture.cs:96-100`）；内部 rotation 必须使用 `PackageRotationProxy` 以触发 `ConfigureActions`（`Harness/CombatRoutineServiceFixture.cs:21-26`）。
+4. **注册表隔离**：`TestJobPack` 若写入进程级 `JobPackRegistry`，调用方测试须归入串行集合并在收尾清理；`GaugeBoundsJobPack` 由测试直接注入 `CombatFramePublisher` 的 resolver，不注册进全局 `JobPackRegistry`（`TestJobPack.cs:8-9`、`GaugeBoundsJobPack.cs:10-11`）。
 
 ## 验证
 
 ```powershell
-dotnet build test/AEAssist4.HostTestKit/AEAssist4.HostTestKit.csproj -c Debug -p:Platform=x64
+dotnet build test/AEAssist4.HostTestKit -c Debug -p:Platform=x64
 ```

@@ -1,101 +1,69 @@
 # 轨迹契约（trajectory v1）
 
-一次 seeded episode 的**机读记录**。产物是 JSONL：一行一个对象，键集固定，读不到的事实写 `null`。
-它只描述"这一场发生了什么"，不参与决策，也不替代 `EpisodeResult` 的汇总读数。
+单次 seeded episode 的机读记录，输出为 JSONL（每行一个 JSON 对象，camelCase，固定键集，不可得字段写 `null`）。只描述执行事实，不参与决策。
 
-代码：`tools/AEAssist4.BardAI.Trainer/Episode/`（`EpisodeRunOptions`、`EpisodeSuite`、`EpisodeTraceRecord`、
-`EpisodeTraceWriter`、`EpisodeSplits`、`PairedStats`）。
+实现位置：
+- 通用数据结构与统计：`acr/tools/AEAssist4.CombatRoutine.Training/Host/`（`EpisodeSplit`、`EpisodeSplits`、`EpisodeTraceRecord`、`EpisodeTraceWriter`、`PairedStats`）
+- 诗人运行入口与场景派发：`acr/tools/AEAssist4.BardAI.Trainer/Episode/`（`EpisodeRunOptions`、`EpisodeSuite`、`TrainingPerturbation`）与 `Commands/EpisodeCommands.cs`
 
-## 一次运行的输入
+## 输入（`EpisodeRunOptions`）
 
-| 输入 | 说明 |
+| 字段 | 说明 |
 |---|---|
-| `Seed` | **确定性场景变体 id，不是随机数**。场景的控制局面/时间轴由 `EpisodeScenarios.ForSeed` 按 seed 的算术算出；世界没有随机源 |
-| `Split` | `train` / `validation` / `sealed` / `stress`；必须与 `EpisodeSplits.Of(seed)` 一致，否则抛 |
-| `EpisodeOptions` | 推演时长、步长、每步求值次数、起手 plan、跑道 |
-| `TracePath` | 可选；一场一份文件（追加写） |
+| `Seed` | 确定性场景变体 ID（非随机数）；由 `EpisodeScenarios.ForSeed(seed, durationMs)` 确定场景与时间轴 |
+| `Split` | `Train` / `Validation` / `Sealed` / `Stress`，必须与 `EpisodeSplits.Of(seed)` 一致，否则抛 `ArgumentException` |
+| `Episode` | `EpisodeOptions`（推演时长、步长、起手方案、可选 `PerturbSeed` 等） |
+| `TracePath` | 可选单场轨迹路径；覆盖写（`append: false`），一文件对应一场 |
 
-## 种子分区（唯一映射）
+## 种子分区（`EpisodeSplits`）
 
-| split | 区间 `[from, to)` | 用途 |
+| split | 区间 `[From, ToExclusive)` | 用途 | `IsTuningAllowed` |
+|---|---|---|---|
+| `train` | `0`–`10000` | 训练/搜索 | `true` |
+| `validation` | `10000`–`11000` | 超参/方案选择 | `true` |
+| `sealed` | `20000`–`22000` | 留出评测 | `false` |
+| `stress` | `30000`–`31000` | 长战斗/极端窗口报告 | `false` |
+
+落在空档区间（`11000–19999`、`22000–29999`、`< 0` 或 `≥ 31000`）的 seed 直接抛 `ArgumentOutOfRangeException`。
+
+## JSONL 字段（`EpisodeTraceRecord`）
+
+每条记录键集固定（`DefaultIgnoreCondition.Never`）：
+
+| 字段 | 类型 | 赋值规则 |
 |---|---|---|
-| `train` | 0–9999 | 训练 |
-| `validation` | 10000–10999 | 选超参/早期停止 |
-| `sealed` | 20000–21999 | **只看一次**；`tuning: true` 的入口直接拒绝 |
-| `stress` | 30000–30999 | 长战斗/极端窗口；只报告 |
+| `episodeId` | `string` | 恒有值，格式 `{split}:{seed}`（如 `validation:10002`） |
+| `profileHash` | `string` | 恒有值，`MechanicsProfileHash.Compute(BardActionTable.BardDefaults)` |
+| `policy` | `string` | 恒为 `"ai"`（`run` 子命令拒绝 `--rotation=handwritten`） |
+| `scenario` | `string` | 恒有值，场景短名（如 `seed10002`） |
+| `seed` | `int` | 恒有值 |
+| `split` | `string` | 恒有值，小写分区名 |
+| `atMs` | `long?` | `start` 行为 `null`；`action` 行为提交时刻；`end` 行为 `DurationMs` |
+| `event` | `string` | `"start"` / `"action"` / `"end"` |
+| `action` | `uint?` | 仅 `action` 行为动作 ID，其余 `null` |
+| `window` | `string?` | 仅 `action` 行为 `"gcd"` 或 `"ogcd"`，其余 `null` |
+| `resources` | `string?` | 仅 `end` 行为 `"gcd={GcdSubmissions};ogcd={OgcdSubmissions}"`，其余 `null` |
+| `damage` | `double?` | 仅 `end` 行为 `ExpectedDamage`，其余 `null` |
+| `pending` | `int?` | 保留字段，当前恒 `null` |
 
-落在空档（11000–19999、22000–29999、≥31000）的 seed 当场抛，不猜。
-`EpisodeSplits.IsTuningAllowed` 只有 `train` / `validation` 为真。
+文件首行恒为 `start`，末行恒为 `end`，中间为每次成功提交对应的 `action` 行。
 
-## JSONL 字段
+## 不变量
 
-| 字段 | 类型 | 何时有值 |
-|---|---|---|
-| `episodeId` | string | 永远；`split:seed`，例如 `validation:10002` |
-| `profileHash` | string | 永远；机制 profile 的动作表哈希（`docs/contracts/mechanics.md`） |
-| `policy` | string | 永远；恒 `ai`（`run` 拒绝 `--rotation=handwritten`，手写臂走 `eval`/`trace`） |
-| `scenario` | string | 永远；场景短名（`seed10002`） |
-| `seed` | int | 永远 |
-| `split` | string | 永远 |
-| `atMs` | long? | `start` 行是 `null`；`action`/`end` 是模拟毫秒 |
-| `event` | string | `start` / `action` / `end` |
-| `action` | uint? | 只有 `action` 行 |
-| `window` | string? | 只有 `action` 行：`gcd` / `ogcd` |
-| `resources` | string? | 只有 `end` 行：`gcd=N;ogcd=M` |
-| `damage` | double? | 只有 `end` 行：`ExpectedDamage` |
-| `pending` | int? | 保留；当前恒 `null`（在途 attempt 由帧侧记录，不在轨迹里重算） |
+1. **确定性**：相同 `(seed, policy, EpisodeOptions)` 两次运行逐位一致（`EpisodeRunnerTests.TheSameSeedRunsBitIdentical`）。
+2. **留出隔离**：`EpisodeSuite.RunRange(..., tuning: true)` 拒绝 `sealed` 与 `stress`。
+3. **单文件单场**：多 seed 运行（`to - from > 1`）拒绝指定单文件 `TracePath` / `--trace-jsonl`；`EpisodeTraceWriter` 采用覆盖写。
+4. **扰动隔离**：`EpisodeOptions.PerturbSeed` 默认 `null`（不执行扰动代码）；非 `null` 时 `TrainingPerturbation.For(seed, scenario)` 以 SplitMix64 + FNV-1a 确定性派生五项偏移（DoT 相位 `±1500ms`、GCD 余量 `±100ms`、提交延迟 `±100ms` 仅报告不应用、支援窗起点 `±2000ms`、目标寿命 `±min(2000ms, 5%)`）。
+5. **可复现配对统计**：`PairedStats.Bootstrap(pairedDeltas, resamples: 10_000, confidence: 0.95, effectiveSamples: 0)` 使用固定种子 `0x9E37_79B9` 的 xorshift32，当 `effectiveSamples < Samples` 时按 `√(n / n_eff)` 放宽置信区间半宽。
 
-`start` 是每个文件的第一行，`end` 是最后一行。中间每个成功提交一行 `action`。
-**一个文件恰好一场**：同路径重跑是覆盖（不是追加），要保留多场就一场一个路径。
-
-## 不变式
-
-1. **同一 `(seed, weights, EpisodeOptions)` 两次运行逐位相同**：世界无随机、无墙钟、无并行。
-   `EpisodeRunnerTests.TheSameSeedRunsBitIdentical` 钉着这条。
-2. **sealed/stress 不进调参**：`EpisodeSuite.RunRange(..., tuning: true)` 与训练器的 `train` 都拒绝。
-3. **一场一份轨迹**：多 seed 时 `RunRange` 拒绝单文件路径，避免不同 seed 混在一个文件里。
-4. **键集固定**：读不到写 `null`，不省略字段；消费者可以按列解析。
-5. **bootstrap 可复现**：`PairedStats.Bootstrap` 用固定种子的 xorshift，同一批差值重跑区间一样。
-
-## 确定性边界：训练扰动 vs 评估
-
-`trajectory-v1` 的确定性口径只描述**没有扰动**的那条路径。C5 的训练侧扰动是另开的入口：
-
-- 训练可以读扰动：`train --perturb=<seed>` 让 `TrainingPerturbation` 按 `(seed, 场景名)` 派生
-  DoT 相位、GCD 余量、队友支援窗起点与目标寿命（提交延迟偏移照算但当前没有接缝，不应用）；
-  同一 seed 两次逐位相同，换 seed 换偏移。
-- 评估只用未扰动路径：`eval` / `eval kpi` / `run` / `trace` / `baseline` 拒绝 `--perturb`（退出码 2）。
-  `EpisodeOptions.PerturbSeed` 默认 `null`，为 null 时 `BardEpisodeRunner.Run` 不执行任何扰动代码。
-- **C3 的队友 buff 相位已收口**：原 `train --party-buffs=<fight>.json` 只改训练侧世界的
-  `SimulatedPartySpec.SupportStartMs`，会让训练与评估出现两套相位；2026-10-26 起该开关与其装载器
-  不再是当前形状（[negative-results.md](../ai-acr/negative-results.md) §18），世界对每一场都用同一份
-  `SimulatedPartySpec.Default`（`[5 s, 25 s)` ×1.15）。`EpisodeOptions` 不再有 `PartyBuffs`
-  字段，因此没有"训练一套、评测另一套"的分叉。
-- 因此不变式 1 仍成立：带扰动的训练轨迹是**另一个** `EpisodeOptions`（多了一个非 null 的
-  `PerturbSeed` 与不同的世界配置），不是同一份输入；不启用扰动时读数逐位不变。
-- 评测侧要多样性就用**固定 seed 集**，不随机抽样；扰动种子本身也是命令行里写死的整数。
-
-## 配对比较
-
-`PairedStats.Bootstrap(deltas, resamples: 10000, confidence: 0.95)`：
-
-- `deltas[i] = 新策略在 seed[i] 的 Score − 基线在 seed[i] 的 Score`（同一 seed、同一场景、同一权重顺序）；
-- 返回均值与百分位区间；**区间跨 0 就是"这点差异还分不出来"**；
-- 单场方差约 ±1%，小于 1% 的差值不进结论。
-
-命令行：
+## CLI
 
 ```powershell
-# 一个 seed，落一份轨迹
-dotnet run --project tools/AEAssist4.BardAI.Trainer -- run --seed=10000 --split=validation `
+# 单 seed 运行并写出 JSONL 轨迹
+dotnet run --project acr/tools/AEAssist4.BardAI.Trainer -- run --seed=10000 --split=validation `
   --episode-ms=150000 --trace-jsonl=artifacts/bard-ai/trace/10000.jsonl --allow-research
 
-# 一段 validation seed，对另一份权重做配对 bootstrap
-dotnet run --project tools/AEAssist4.BardAI.Trainer -- run --seeds=10000:10100 `
-  --against=artifacts/bard-ai/genome.json --bootstrap --allow-research
+# 连续 seed 区间运行（不支持 --trace-jsonl）
+dotnet run --project acr/tools/AEAssist4.BardAI.Trainer -- run --seeds=10000:10010 `
+  --episode-ms=150000 --allow-research
 ```
-
-## 不做什么
-
-- 不在轨迹里存帧（帧是 `BardEpisodeRunner` 的决策快照，容量与用途不同）。
-- 不在世界内写文件：落盘只在 episode 结束后由 `EpisodeSuite` 做一次。

@@ -1,13 +1,28 @@
-# Machinist ACR — 机工士
+# AEAssist.ACR.MachinistAI — 机工士包
 
-1–100 级 PvE 单体与AoE ACR，package `AEAssist.ACR.MachinistAI`，rotation `ai.mch`。只运行手写基线，包不引用 Core。现有循环、边界与测试入口见 [机工士基线](../../docs/ai-acr/machinist-baseline.md)。
+产物 `Output/<配置>/ACR/MachinistAI/MachinistAI.dll`；1–100 级 PvE 单体与 AoE ACR，`PackageId = "AEAssist.ACR.MachinistAI"`，`RotationId = "ai.mch"`。对宿主 DLL 一律 `Private=false`，职业事实取自 `acr/src/AEAssist4.JobPack.Machinist` 的 `MachinistJobFacts`。循环细节与边界见 [`machinist-baseline.md`](../../docs/ai-acr/machinist-baseline.md)。
 
-- `MachinistPackageEntry`：装配方向、动作目录、标准控件与生命周期。
-- `MachinistActions`：以稳定键和基础动作 id 声明技能，使用宿主解析的等级替换和解锁状态；职业事实取职业包 `src/AEAssist4.JobPack.Machinist/` 的 `MachinistJobFacts`。
-- `MachinistPolicy`：两条 resolver 读取玩家帧快照的连击，野火确认与倒计时整备按执行会话隔离；循环启动由宿主裁决。
-- `MachinistOpener`：倒计时整备与归零首发，取消由宿主 plan 处理，第二次整备留给开怪五秒后的工具技。
-- `MachinistAoe`：当前目标方向的 12 码扇形覆盖、自身毒菌 DoT 的刷新，以及自动弩与单体过热弹回转能力技的收益比较。
-- `MachinistTargeting`：在框架预过滤候选上复用下一发 GCD 预测，扇形命中与毒菌时长的测量结果由选招和评分共用。
-- `MachinistMitigation`：响应宿主的AoE减伤请求，按现有减伤覆盖和动作状态选择策动或武装解除。
-- `MachinistSettings`：野火仅用于 Boss 与召唤电能的 schema。爆发和AoE开关从宿主战斗帧读取。
-- `loc/`：内嵌的中文和英文控件标签。
+## 直属类型
+
+- `MachinistPackageEntry`：`IRoutinePackage` 入口，装配动作目录、标准控件、热键与生命周期。
+- `MachinistActions`：以稳定键与基础动作 ID 声明技能，依赖宿主解析的等级替换与解锁状态。
+- `MachinistPolicy`：GCD / oGCD 两条 resolver，读取帧快照连击状态；野火确认与倒计时整备按执行会话隔离。
+- `MachinistOpener`：倒计时整备与归零首发，取消交由宿主 plan 处理。
+- `MachinistAoe`：当前目标方向 12 码扇形覆盖、自身毒菌 DoT 刷新，以及自动弩与单体过热弹回转能力技比较。
+- `MachinistConeCoverage`：单次扇形扫描的纯值结果（命中数、是否含主目标、第三目标毒菌剩余与缺口），供选招与选敌共用。
+- `MachinistTargeting`（含 `PreviewFrame`）：在框架预过滤候选上复用下一发 GCD 预测与扇形/毒菌评分。
+- `MachinistMitigation`：响应宿主 AoE 减伤请求，按减伤覆盖与动作状态选择策动或武装解除。
+- `MachinistSettings`：野火仅用于 Boss 与召唤电能的 schema；爆发与 AoE 开关从宿主战斗帧读取。
+
+## 目录
+
+| 目录 | 职责 |
+|---|---|
+| `loc/` | 内嵌 `zh-CN.json` / `en.json` 控件与热键文案 |
+
+## 验证
+
+```powershell
+dotnet build acr/src/AEAssist.ACR.MachinistAI -c Debug -p:Platform=x64
+dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~Machinist"
+```

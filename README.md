@@ -1,11 +1,16 @@
 # AEAssist4
 
-基于 Dalamud 的 FFXIV 插件，仅用于本地开发，不发布到 Dalamud 公共插件仓库。
+基于 Dalamud 的 FFXIV 插件，面向本地开发与测试，不发布到 Dalamud 公共插件仓库。
 
 ## 快速开始
 
-1. 用 IDE 打开 `AEAssist4.sln`，构建。
-2. 游戏中 `/xlsettings` → Experimental → Dev Plugin Locations → 添加 Loader 的 DLL。
-3. 或运行 `dotnet run --project test/AEAssist4.Simulator` 进行离线 UI 测试。
+1. 使用 .NET 10 SDK 构建宿主与 ACR：
+   - 宿主：`dotnet build AEAssist4.sln -c Debug -p:Platform=x64`
+   - ACR：`dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64`
+   - Release 全量：`.\build-release.bat`
+2. 游戏中打开 `/xlsettings` → Experimental → Dev Plugin Locations → 添加 `Output\<Config>\AEAssist4\AEAssist4.Loader.dll`。
+3. 离线运行模拟器：
+   - 窗口模式：`dotnet run --project test/AEAssist4.Simulator`
+   - 无头健康校验：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke`
 
-全仓约定见 [AGENTS.md](AGENTS.md)，文档索引见 [docs/README.md](docs/README.md)。
+全仓约定见 [AGENTS.md](AGENTS.md)，宿主文档索引见 [docs/README.md](docs/README.md)，ACR 文档索引见 [acr/docs/README.md](acr/docs/README.md)。

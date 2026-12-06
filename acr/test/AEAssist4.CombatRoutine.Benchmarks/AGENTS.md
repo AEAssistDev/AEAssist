@@ -1,15 +1,36 @@
 # AEAssist4.CombatRoutine.Benchmarks — 每帧分配基准
 
-独立 exe，`CombatScheduler` 每帧热路径的手工基准。只比每帧分配 `B/frame`，不比耗时。
+独立 x64 可执行基准，测量 `CombatScheduler` 与四职业决策热路径的每帧字节分配（`B/frame`），不以耗时作回归门禁。无头 harness 取自 `AEAssist4.HostTestKit`，启动时经 `JobPacks.RegisterAll()` 注册四职业包。
+
+要求关闭 Server GC 且运行在 x64 进程（`Program.cs:45-48`）。默认预热 10 000 帧、测量 100 000 帧，可通过 `AE4_BENCH_WARMUP_FRAMES` / `AE4_BENCH_FRAMES` 覆盖（解析失败直接抛异常，不静默回退，`Program.cs:28-39`）。
+
+## 直属类型
+
+`Program.cs` 为顶层入口，声明基准场景与模型：`Scenario`、`IFrameScenario`、`PublisherScenario`、`TimelineScenario`、`GeometryScenario`、`ActionLookupScenario`、`StatusLookupScenario`、`ScenarioDecisionScenario`、`RotationDecisionScenario`、`ReplacementScenario`、`RotationUiPublishScenario`、`HotkeyIdleScenario`、`BenchmarkArtifact`、`BenchmarkProfile`、`BaselineFile`、`BaselineProfile`、`BenchmarkOptions`。
+
+## 目录
+
+| 目录 | 职责 |
+|---|---|
+| `Assets/` | 19 档每帧分配基线 `benchmark-baseline.json`（从仓库源路径读取） |
+
+## 基准覆盖
+
+共 19 档（`Program.cs:66-94`），包含调度器/发布器/几何/查表/时间轴/作者 UI（`rotation ui publish`、`hotkeys idle`）及四职业决策热路径：
+- `scenario decisions`（诗人 `BardResolver` + `BardObservation` + `BardStateProjector`，cap `500 B/frame`）：通过可复用 class `FrameView` 传参，避免 `CombatFrame` struct 传给 `ICombatFrame` 产生每车道 1360 B 装箱。
+- `machinist decisions`（cap `64 B/frame`）、`white mage decisions`（cap `64 B/frame`）、`warrior decisions`（cap `64 B/frame`）：由 `RotationDecisionScenario` 测量真实决策调用的每帧分配。
+
+## 回归判定
+
+回归判定由「相对倍数 + 绝对地板」与「每档绝对上限 `caps`」共同构成（`Program.cs:99-120, 335-389`）：
+
+1. **相对回归**：同时满足 `overshoot > --min-absolute`（默认 `0.05 B/frame`，`Program.cs:42`）且 `actual > baseline * (1 + --max-regression / 100)`（默认 `20%`，`Program.cs:252`）时判回归（`Program.cs:376`）。纯百分比会在 `0 B/frame` 基线档把任何微弱抖动误报为回归；纯绝对地板无法约束高分配档的倍增。
+2. **绝对上限 `caps`**：每档必须在 `caps` 字典声明硬上限，缺 cap 抛错，超 cap 判失败（`Program.cs:345-347, 383-385`），防止基线随回归被 `--update-baseline` 逐步抬高。
+3. **集合一致性**：实测 profile 集合与 `Assets/benchmark-baseline.json` 必须一一对应且无重名；增删 profile 后需执行 `--update-baseline` 更新基线。
+4. **退出码**：`0` 达标（或 `--update-baseline` 写完基线）；`1` 超阈值或基线缺失；`2` 用法错误、选项非法或基线格式错误。
+
+## 验证
 
 ```powershell
-dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -- --output artifacts/CombatRoutineBenchmarks
+dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 -- --output artifacts/CombatRoutineBenchmarks
 ```
-
-`overshoot > --min-absolute`(0.05) 且 `actual > 基线 × (1 + --max-regression/100)`(20) 才算回归；另有每档绝对上限 `caps`（`Program.cs`），`actual > cap` 同样红——相对门禁挡不住「基线被抬高」，上限挡它。基线 `Assets/benchmark-baseline.json`（16 档，从仓库源路径读），profile 增删或改 cap 后跑 `--update-baseline`，集合对不上就红；没有 cap 的档直接判失败。退出码 0 达标 / 1 超阈值或基线缺失 / 2 用法或格式错误。
-
-`scenario decisions` 这一档量的是**决策面在自己的决策点上**的每帧成本（`BardResolver` + `BardObservation` + `BardStateProjector`，60 fps 的 GCD 相位）。帧必须走 `FrameView`（生产同款可复用 class 视图）：`ICombatFrame` 形参吃 struct 必装箱，直接传 `CombatFrame` 会让两条车道各箱 1360 字节，量到的是夹具自己。它的分配是确定量，**已进分配门禁**；报告里另单列高压帧 p99/max 与无方案率，那一列只看不设门。
-
-`rotation ui publish` 与 `hotkeys idle` 两档覆盖宿主作者面：前者量设置/控制/偏好视图的发布（按声明面版本缓存），后者量热键候选排序与仲裁（按声明面版本重排）。
-
-无头 harness 来自 `AEAssist4.HostTestKit`（单仓里是 `ProjectReference`，抽仓后是 DLL），不再跨目录 `Compile Include` 宿主测试源码。

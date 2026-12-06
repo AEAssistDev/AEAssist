@@ -1,30 +1,34 @@
-# AEAssist4.CombatRoutine.AcrTests — ACR 侧场景与门禁
+# AEAssist4.CombatRoutine.AcrTests — ACR 侧场景与门禁测试
 
-诗人/机工的端到端场景、Planner 内核语义、包生命周期、UI 接线。宿主对象全部经 `HostTestKit` DLL 访问，不读宿主源码。
+覆盖诗人、机工士、白魔法师、战士端到端场景、Planning 内核语义、公共库、包生命周期、宿主接线与 UI 行为。对宿主内部面一律经 `AEAssist4.HostTestKit` 访问。
 
-ProjectReference：`BardAI`、`MachinistAI`（`ReferenceOutputAssembly=false`，只做构建依赖）、`BardAI.Trainer`、`CombatRoutine.Training`、`JobPack.Bard`、`JobPack.Machinist`；宿主 DLL 引用 `Core`、`Simulation`、`Simulator`、`Contracts`、`JobPack.Contracts`、`ImGuiEx`、`HostTestKit`。
+工程依赖：宿主侧引用 `AEAssist4`、`Simulation`、`Simulator.Mocks`、`Contracts`、`ImGuiEx`、`HostTestKit`；ACR 侧引用 `AEAssist4.ACR.Common`、`BardAI`、四个 `JobPack.*`、`BardAI.Trainer`、`BardAI.Research`、`CombatRoutine.Training`，以及 `MachinistAI` / `WhiteMageAI` / `WarriorAI`（`ReferenceOutputAssembly=false`，仅作构建依赖以确保产物落盘）。
+
+## 直属类型
+
+`AcrCommonTests`、`BardSmokeCheckTests`、`JobPackRegistration`（`ModuleInitializer` 注册四职业包）、`MachinistCombatRunTests`、`PackageOutputHygieneTests`、`PlanConstraintSourceTests`、`RepositoryRoots`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`WarriorCombatRunTests`、`WhiteMageCombatRunTests`。
 
 ## 目录
 
-- `Assets/` — `benchmark-profile.json`、`broken.loc.zh-cn.json`（故意写坏的翻译，内嵌给生产验收当坏包）
-- `Bard/` — 诗人规则/爆发/起手/复唱反查、模拟器场景、AI 包阈值、训练器 objective、FFLogs 重放、boss 轴契约、观测投影、候选生成与收益算术
-- `Planning/` — 内核语义门禁：`PlannerState`、DoT 快照、约束集、Bard 内核与奖励；只测"内核怎么算"，不测"引擎怎么搜"
-- `Dataset/` — 训练器 `Dataset/` 与 `Fflogs/` 的跨层门禁
-- `Analysis/` — 训练器 `Analysis/` 与 `Search/`、`Genome/` 的跨层门禁：优先级模型/后悔账（`PriorityRegret*`）、发现器（`Gene*`）、结构基因搜索与 CMA-ES（`GenomeSearchTests` 等）
-- `DeathRecovery/` — 死亡恢复读数的自由函数门禁（`DeathRecoveryDotDowntimeTests` 钉 `dotDowntimeMs` 的四个事实真值表）
-- `Lifecycle/` — 包会话、ALC 回收、生产验收
-- `Fixtures/` — 共用夹具（`SyntheticBardParse` 等依赖 BardAI/Trainer 的替身）
-- `World/` — 从宿主搬来的世界内容测试（`SimulatedCombatWorldTests`、`SimulatedBardEffectDataTests`、`SimulatedGaugeEffectTests`、`SimulatedGaugeRuleTests`、`EventLedgerCounterexampleTests`；命名空间仍是 `AEAssist4.CombatRoutine.Tests`）
-- 根 — `BardSmokeCheckTests`、`MachinistCombatRunTests`、`PlanConstraintSourceTests`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`RepositoryRoots`
+| 目录 | 职责 |
+|---|---|
+| `Analysis/` | 训练器 `Analysis/`、`Search/`、`Genome/` 跨层测试（优先模型/后悔账、基因发现、结构基因与 CMA-ES 搜索） |
+| `Assets/` | 测试静态资产：`benchmark-profile.json` 与内嵌坏翻译 `broken.loc.zh-cn.json` |
+| `Bard/` | 诗人规则、爆发/起手/复唱反查、模拟器场景、AI 阈值、目标函数、FFLogs 重放、投影与候选收益测试 |
+| `Dataset/` | 训练器 `Dataset/` 与 `Fflogs/` 跨层测试 |
+| `DeathRecovery/` | 死亡恢复读数自由函数测试（`DeathRecoveryDotDowntimeTests` 四态真值表等） |
+| `Fixtures/` | 依赖 BardAI / Trainer 的共用测试夹具 |
+| `Hosting/` | 宿主服务目标准入与真实目录射程门禁测试（`CombatRoutineServiceTargetTests`、`RealCatalogRangeGateTests`） |
+| `Lifecycle/` | 包会话、ALC 可回收性、生产验收与独占串行集合 `CoreLoggerSinkCollection` |
+| `Planning/` | 规划内核语义测试（`PlannerState`、DoT 快照、约束集、Bard 内核与奖励） |
+| `Ui/` | 覆层与模拟器接线测试（`OverlaySimulatorWiringTests`） |
+| `World/` | 模拟世界内容、量谱规则与事件账本反例测试 |
 
-## 不变量
+## 本地约定与失败模式
 
-1. 仓库根以 `AEAssist.ACR.sln` 为标记（`RepositoryRoots.Find()`）；`Output/<配置>/ACR/` 可能在上一级（本仓开发时留在宿主仓根），用 `RepositoryRoots.OutputRoot()` 找（配置取自测试程序集路径）。
-2. 宿主的 `InternalsVisibleTo` 不覆盖本工程；需要宿主 internal 类型时先把它公开进 `HostTestKit` 或宿主 SDK，不要在本工程靠 IVT 绕。
-3. ACR 包与 Trainer 的 `InternalsVisibleTo` 指向 `AEAssist4.CombatRoutine.AcrTests`（连同 `Fidelity`）。
-4. `[Collection(CoreLoggerSinkCollection.Name)]`（`Lifecycle/CoreLoggerSinkCollection.cs`，`DisableParallelization = true`）是本工程**唯一**允许动全进程状态的地方，与其余集合并行即出错：换 `CoreLogger` 双写目标的 `SimulatorBardScenarioTests`、`OverlaySimulatorWiringTests`、`OverlayHotkeyInvocationTests`、`WorldProbeBardLinesTests`、`MachinistCombatRunTests`，装职业包的 `ProductionAcceptanceTests`、`PackageSessionTests`。两族合成一个集合是因为撞的是同一批进程静态（sink、`JobPackRegistry`、`HostSharedAssemblies`）；分成两个独占集合时它们的先后由调度器决定，仍会互相穿插。症状是两类进程静态被中途换掉：`WorldProbeBardLinesTests` 的 `Assert.Single()` 拿到空集合（sink 被并行的类换走），`ProcScriptDerivationTests` 的摘要漂移（注册表在重放中途被换）。
-5. 新加"换 sink"或"装载职业包"的测试，直接进上面这个集合，不要另建集合。
-6. 模拟器窗口类测试要用 OpenTK 4.9.3（本工程显式 `PackageReference`，不靠传递）。
+1. **仓库与产物路径**：ACR 根以 `AEAssist.ACR.sln` 为标记（`RepositoryRoots.Find()`）；包输出通过 `RepositoryRoots.OutputRoot()` 定位 `Output/<配置>/ACR/`；夹具从构建期复制的 `host-fixtures/` 读取。
+2. **IVT 边界**：ACR 包与 Trainer 的 `InternalsVisibleTo` 面向本工程；宿主 `InternalsVisibleTo` 不包含本工程，宿主能力统一经 `HostTestKit` 暴露。
+3. **进程级静态串行化**：`[Collection(CoreLoggerSinkCollection.Name)]`（`Lifecycle/CoreLoggerSinkCollection.cs:10`，`DisableParallelization = true`，集合名 `"CoreLogger Dalamud sink"`）是本工程唯一允许修改进程静态（`CoreLogger` 双写 sink、`JobPackRegistry`、`HostSharedAssemblies`）的集合。当前成员包含 `PackageSessionTests`、`ProductionAcceptanceTests`、`MachinistCombatRunTests`、`WarriorCombatRunTests`、`WhiteMageCombatRunTests`、`SimulatorBardScenarioTests`、`WorldProbeBardLinesTests`、`OverlaySimulatorWiringTests`。任何改动 sink 或装载职业包的新测试必须加入该集合，不可另建独占集合（不同独占集合之间仍会被 xUnit 交错调度，导致探针断言空集或重放注册表漂移）。
 
 ## 验证
 

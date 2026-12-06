@@ -1,479 +1,132 @@
-> 回答什么问题 / 读者 / 不回答什么：回答模型驱动规划器的**机读语义**——时间与时钟、状态、动作、约束与义务、三态结果、收益与标签、样本与产物、随机信息边界、固定团队模板；读者是写内核 / 状态估计 / 执行桥 / 教师 / 训练器的人。不回答在线预算与验收门槛、不回答诗人职业事实的出处（见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md)）。
+# 规划内核契约（planner v1）
 
-> 状态：**现行契约**。本文件里的类型名与语义就是内核的机读语义；改它们等于改契约，必须同步改共享源码、测试与本文。文中只写当前实现里存在的类型，模型产物、认证、MLP 与训练损失不在代码库里，本文件不描述它们。
+本契约规定模型驱动规划内核的机读语义，约束 `acr/src/AEAssist.ACR.BardAI/Planning/`（命名空间 `AEAssist4.CombatRoutine.Ai.Planning`）、诗人机制实现 `acr/src/AEAssist.ACR.BardAI/Bard/`，以及离线搜索与重放扩展 `acr/tools/AEAssist4.BardAI.Research/Planning/`。职业事实表出处见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md)。
 
-# 落点与身份
+## 落点与边界
 
-规划器内核是 ACR 半边里的独立程序集（`acr/src/`），随诗人包发布：
+- **规划内核**：位于 `acr/src/AEAssist.ACR.BardAI/Planning/`，随 `AEAssist.ACR.BardAI` 单包编译发布，宿主工程不引用它；职业机制扩展位于 `acr/src/AEAssist.ACR.BardAI/Bard/`（命名空间 `AEAssist.ACR.BardAI.Bard`）。
+- **研究搜索与重放**：`PlanDeadlineSearch`、`PlanFeasibility`、`PlanSearchTruncation`、`PlanInfeasibilityKind`、`PlanIndependentReplay`、`PlannerArtifactHeader` 等离线搜索与重放类型位于 `acr/tools/AEAssist4.BardAI.Research/Planning/`。
+- **职业事实归属**：`BardJobFacts` 与 `Generated/Facts.g.cs` 位于职业包 `acr/src/AEAssist4.JobPack.Bard/`。
+- **与宿主的边界**：规划器不直接提交动作、不读游戏内存、不读文件、不读墙钟；只消费帧快照、约束快照、时间轴快照与编译期常量，动作出口仅经 ACR 返回的 `ActionIntent` 交由宿主 `CombatScheduler` 提交。执行反馈在包内经下一帧 `ExecutionHistory`、`CombatEventBatch` 与 `OnExecutionEvent` 事后可见。
 
-```text
-acr/src/AEAssist4.CombatRoutine.Ai/        规划内核工程（net10.0，只含 Planning/）
-    ├─ ProjectReference 进 ACR 包 AEAssist.ACR.BardAI（程序集名 `BardAI`，随包复制）
-    └─ ProjectReference 进 acr/test/AEAssist4.CombatRoutine.AcrTests
-```
+## 时间与时钟
 
-理由是有先例的硬约束，不是风格偏好：ACR 包必须单 DLL，跨包引用会让可回收 `AssemblyLoadContext` 里的类型身份分叉
-（`acr/src/AEAssist.ACR.BardAI/AEAssist.ACR.BardAI.csproj`、`docs/architecture.md`）。宿主不引用本工程；
-`PackageAssemblyLoadContext` 对 `AEAssist4` 前缀的 DLL 先复用默认加载上下文里已加载的那份，没加载就从包目录解析——
-生产环境内核与包在同一目录，类型身份仍然唯一。
-
-职业事实**不在本工程**：`BardJobFacts` / `MachinistJobFacts` / `Generated/Facts.g.cs` 随职业内容一起住在 ACR 半边的
-`acr/src/AEAssist4.JobPack.Bard/` 与 `acr/src/AEAssist4.JobPack.Machinist/`。宿主运行期经 `JobPackRegistry` 拿到包，
-不编译期引用这两个工程；导出与生成（`acr/tools/AEAssist4.JobFacts.Codegen`）都归 ACR 半边，默认写回包内
-`Generated/Facts.g.cs`。
-
-命名空间 `AEAssist4.CombatRoutine.Ai.Planning`（目录不参与命名空间）。职业机制扩展放
-`AEAssist4.CombatRoutine.Ai.Planning.Jobs.<Job>`，一个职业一组文件。
-
-# 时间与时钟
-
-- **单位**：毫秒，`long`，字段名带 `Ms`。不用 `float` 秒，不用 `TimeSpan` 参与搜索状态。
-- **时基**：战斗开始为 `0`，锚 `EncounterSnapshot.CombatElapsedMs`。内核**不读墙钟、不读 `DateTime`**、
-  不自带计时器；`Advance` 只接受正的 `deltaMs`，负值抛。墙钟只在评测侧用于测延迟（`Stopwatch` 在工具里，
-  不进内核）。
-- **三个时刻必须分开**，任何出现在约束、义务、确认逻辑里的时刻都必须是其中之一：
-  - `SubmittedAtMs` — 宿主接受提交的时刻；
-  - `EffectiveAtMs` — 动作**实际生效**（伤害结算 / 状态施加 / 效果覆盖）的时刻；
-  - `ObservedConfirmedAtMs` — 本地观测到确认的时刻。
+- **单位与时基**：统一使用毫秒 `long`（字段名带 `Ms`），以战斗开始为 `0`（锚定 `EncounterSnapshot.CombatElapsedMs`）。内核不读墙钟、`DateTime` 或内置计时器；`Advance` 仅接受严格向前推进。
+- **三时刻分离**：
+  - `SubmittedAtMs`：宿主接受提交的时刻；
+  - `EffectiveAtMs`：动作实际生效（伤害结算 / 状态施加 / 效果覆盖）的时刻；
+  - `ObservedConfirmedAtMs`：本地观测到确认的时刻。
   机制约束落在 `EffectiveAtMs`；确认晚到不得判机制失败，也不得触发重复补招。
-- **事件驱动**：状态推进由事件队列驱动，事件种类至少含 GCD 就绪、施法结束、动画锁结束、充能恢复、
-  buff/proc/连击到期、DoT 跳、随机判定、敌人出现/消失/可攻击性变化、战斗终止、义务截止。
-- **同刻事件的顺序是契约**：同一毫秒内按 `(到期时刻, 事件种类序, 来源序号)` 全序结算，种类序在
-  `PlanEventOrder` 里写死并有边界测试。两发 oGCD 各按自己的效果时间推进，**不视为同刻生效**。
-- GCD 时长来自状态与机制，**不固定为 2500 ms**；2500 只是诗人的基准档（`BardJobFacts.GcdSlotMs`）。
+- **同刻事件全序**：同一毫秒内按 `(到期时刻, 事件种类序, 来源序号)` 结算，种类序由 `PlanEventOrder.KindsInOrder` 固定。两发 oGCD 按各自生效时刻推进，不视为同刻生效。
+- **GCD 时长**：由当前状态与机制决定，不写死为 2500 ms。
 
-# 动作与等待
+## 动作、等待与转移
 
-- `PlanActionKind { Gcd, Ogcd, Item, Potion, Wait }`。等待是**一等动作**，不是"没有动作"。
-- 一个搜索动作 = `PlanAction(PlanActionId Action, PlanActionKind Kind, PlanTarget Target)`；
-  `PlanTarget` 至少区分 `Self` / `Enemy(对象身份)` / `Ground(位置)`。
-- 目标用**生命周期身份**（`PlanTargetId`），不是裸 `ObjectId`：同一 `ObjectId` 复用给重生后的敌人时，
-  旧 DoT 快照与旧义务必须一起作废。
-- 等待的生成只围绕**有意义事件**（下一次就绪 / 下一次到期 / 义务截止 / 敌人状态切换）与必要的延迟边界，
-  不允许毫秒级穷举。这一条由等待生成器的单元测试与节点数上限共同保证。
+- **动作与目标**：`PlanActionKind` 含 `Gcd`、`Ogcd`、`Item`、`Potion`、`Wait`（等待为一等动作）；`PlanAction(ActionId, Kind, Target)`；`PlanTarget` 区分 `Self`、`Enemy`、`Ground`。敌方目标使用生命周期身份 `PlanTargetId`，`ObjectId` 复用给新敌人时旧 DoT 快照与义务同步作废。等待仅在有意义事件边界生成，不做毫秒级穷举。
+- **纯函数转移核（`IPlanningKernel`）**：所有方法为纯函数，无隐藏可变状态。统一转移入口：
+  - `ApplyAction(in PlannerState, in PlanAction, in PlanRandomOutcome, IPlanEventSink?)`
+  - `AdvanceTo(in PlannerState, long toMs, in PlanRandomOutcome, IPlanEventSink?)`
+  二者共用返回值 `PlanTransitionResult`（下一状态、生效时刻、收益、待裁决 `PlanRandomRequest`、有效性/原因）。
+- **时间推进计收益**：`AdvanceTo` 必须逐段经 `AdvanceToNextEvent` 推进，每段按同一 `RewardOfTransition` 结算后累加，避免跳过中间事件或让等待变成零成本。
+- **非法分支不抛异常**：不成立的转移返回 `PlanTransitionResult.Invalid`（`IsValid == false`、`Reward == NaN`、`EffectiveAtMs == PlannerClock.UnknownMs`、`NextState` 保持入口状态、附可机读 `Reason`），不以异常控流。
+- **事件与收益同源**：DoT 跳伤时刻由单一算术源（`BardRewardModel.TryResolveTickWindow` / `TickAtMs`）同时服务事件与收益。事件按世代号与序号（`PlanStateEvent.SameIdentityAs`）标识，禁止按内容去重。不传 `IPlanEventSink` 时结算状态与收益完全一致；有界收集器满时置 `Overflowed` 停收。
+- **随机判定协议**：一次转移最多登记一个 `PlanRandomRequest`（语义键 `(接缝, 绝对时刻, 同刻序号)` + 分布），未给 `PlanRandomOutcome` 时返回 `PlanTransitionResult.Pending`（与 `Invalid` 严格分离，不提交半条转移）。`PlanRandomPolicy` 区分 `Explicit`（仅用显式 outcome）与 `Quadrature`（确定性低差异求积 `floor(n·p) > floor((n-1)·p)`，仅用于规划期望估值，不作世界证据）。`PlanRandomSampler` 与模拟世界 `SimulatedProcSampler` 逐键同构。
 
-# 转移与事件
+## 状态
 
-动作与推进是**同一个结算规则**的两个入口，共用同一种返回值
-`PlanTransitionResult = nextState + emittedEvents + nextRandomRequest + validity`：
+`PlannerState` 是内核唯一可变状态结构，必须支持纯值复制且复制零堆分配。
 
-```text
-PlanTransitionResult ApplyAction(in PlannerState, in PlanAction, in PlanRandomOutcome, IPlanEventSink?)
-PlanTransitionResult AdvanceTo  (in PlannerState, long toMs,     in PlanRandomOutcome, IPlanEventSink?)
-```
+### 必备状态组
 
-- **时间推进也计 reward**。`AdvanceTo` 逐段走 `AdvanceToNextEvent`，每段用同一份
-  `RewardOfTransition(before, default, after, from, to)` 计价后相加；跳过中间时刻、只算末态的实现
-  会让"挂着 DoT 干等"变成免费动作。等待动作走完全相同的路径，不许另写一套。
-- **不成立不是异常，也不是零收益**。转移不成立时 `IsValid` 为假、`Reward` 为 `NaN`
-  （`0` 是"这段确实没有收益"）、`EffectiveAtMs` 为 `PlannerClock.UnknownMs`、
-  `NextState` 等于入口状态、`Reason` 给出可机械匹配的原因串。调用方据此跳过分支，不靠捕获异常控流。
-- **事件与收益是同一段结算的两种读法**。跳伤落在哪一刻只能有一份算术：
-  `BardRewardModel.TryResolveTickWindow` / `TickAtMs` 同时服务收益与事件，两处各写一遍必然出现
-  "数得出 3 跳、收益按 2 跳算"。事件金额记的是**快照伤害**，收益额外乘逐跳的队友系数——
-  两者的差是有意的，写入断言而不是让它们悄悄相等。
-- **事件身份是世代号 + 序号**，判据只有 `PlanStateEvent.SameIdentityAs`。**不许按内容去重**：
-  双目标同威力的一跳是两条合法事件，按内容去重会静默少算一半。
-- **事件是旁路**：不传 sink 时结算结果、状态与收益必须逐字相同，且序号不前进。
-  有界收集器满了置 `Overflowed` 并停收——"我看到的不全"必须可判定，默默全收会把
-  "切片粒度太粗"这个信号一起吞掉。
-- **随机判定只登记、不裁决**。一次转移最多登记一个待裁决判定
-  （`PlanRandomRequest`，带语义键与分布）；机制拿到世界的
-  `PlanRandomOutcome`（只有键与是否命中，不含 seed/计数器/脚本下标）后才继续。
-  登记第二个说明切片粒度错了，不是需要一张队列。节拍类分布**不可**读作单次概率
-  （读它抛异常），否则 4/5 会被当成每跳独立 80%。
-- **采样按语义键，不按调用序号**。键是 `(接缝, 绝对时刻, 同刻序号)`：绝对时刻跨歌唯一，
-  而自增调用序号会让"候选多打一发"整体错位（§4.3 点名的错配）。接缝分
-  `SongRepertoire`（歌内 3 秒边界，序号 = 该首歌里的第几次）与 `HawksEye`（序号 = 该动作自己的第几次提交）。
-- **三档裁决**（`PlanRandomPolicy`）：`Explicit` 只用世界给的 outcome，没给就停；
-  `Quadrature` 是规划侧对机会节点的确定性低差异求积（`floor(n·p) > floor((n-1)·p)`），
-  给搜索确定的期望值，但**不是**世界模型、不能当证据。`BardPlanningKernel` 按"有没有 outcome"
-  自动选档（`PolicyFor`），不接受外部再传一个 policy——那只会多一种搞反的方式。
-- **未裁决不是死路**。`PlanTransitionResult.Pending` 与 `Invalid` 分开：前者是"缺输入"
-  （交回 `RandomRequest` 与 `NextState` = 入口状态，半条转移不提交），后者是剪枝。
-  混成一个会让搜索把"还不知道"读成"不可能"，带随机的分支整体消失且无断言可见。
-- **两份采样互为契约**。世界（`SimulatedProcSampler`）与规划（`PlanRandomSampler`）各有一份
-  逐位相同的实现——刻意不共享源码，避免链接类型在测试编译里撞名——两份必须逐键一致。
-- **`CycleOfTrials` 是历史形状，不再参与裁决**：保留它只为让产物能读出世界走了哪条路；
-  裁决器读到它抛 `NotSupportedException`，`Probability` 读它抛 `InvalidOperationException`。
-
-# 状态
-
-`PlannerState` 是内核唯一可变结构，**必须可纯值复制**（复制后两份互不影响），且复制不分配堆内存。
-
-必须包含（字段缺失就是缺口，不得用乐观默认值顶替）：
-
-| 组 | 内容 |
+| 分组 | 内容 |
 |---|---|
-| 自己 | 实际 GCD 剩余与时长、每个复唱组/充能（层数、单次、剩余、下一层）、资源、连击与剩余时间、施法（动作、剩余、是否可打断）、动画锁 |
-| 状态 | 每个 buff/proc 的剩余毫秒、层数、来源、可驱散；DoT 的剩余与**快照**（施加那一刻锁定的倍率与发动率） |
+| 自身 | 实际 GCD 剩余与时长、各复唱组/充能（层数、单次、剩余、下一层）、资源与量谱、连击与剩余时间、施法（动作、剩余、可打断性）、动画锁 |
+| 状态 | 自身 buff/proc 剩余毫秒、层数、来源、可驱散性；DoT 剩余与施加时刻锁定的快照倍率/发动率 |
 | 执行 | 在途动作（已提交未生效、已生效未确认）、队列、上次确认序号 |
 | 生存 | HP、MP、护盾、减伤、免疫 |
-| 每个敌人 | 生命周期身份、HP、可攻击性、距离/范围事实、状态、自身 DoT 快照 |
+| 敌人 | 生命周期身份 `PlanTargetId`、HP、可攻击性、距离/范围事实、状态、自身 DoT 快照 |
 | 环境 | 阶段、未来可攻击区间、已知伤害/击退事件、战斗终点估计、固定团队模板相位 |
-| 版本 | 状态版本、约束版本、环境版本、模型版本（缓存键的四个分量） |
-| 爆发窗 | 时间轴有没有声明（`BurstWindowKnown`）、此刻在不在窗内（`InBurstWindow`）、**距下一个窗起点还有多少毫秒**（`NextBurstInMs`）、两窗起点的间隔（`BurstCycleMs`） |
+| 版本 | `PlanStateVersions` 四元组：状态版本、约束版本、环境版本、模型版本 |
+| 爆发窗 | `BurstWindowKnown`、`InBurstWindow`、`NextBurstInMs`、`BurstCycleMs` |
 
-**爆发窗那一组的三态纪律**（`NextBurstInMs`，单位毫秒 `long`）：`0` = 已声明**此刻在窗内**；
-`> 0` = 窗外，值是距**最近一个未来 `Allowed` 窗起点**的毫秒数；`-1` = **不可知**——投影层在时间轴没声明爆发时段
-（`BurstWindowKnown == false`）时写 `-1`，或声明了但再没有未来的 `Allowed` 窗可以等（例如只声明了 `Forbidden`）。
-窗边界是半开的 `[StartMs, EndMs)`，与 `BurstAllowanceAt` 同源；`Forbidden` 窗不是"窗起点"，不参与等待。
+### 爆发窗三态与来源置信度
 
-投影层保证 `BurstWindowKnown == false ⇒ NextBurstInMs == -1`。但 `default(PlannerState)` 的 `0` 只表示"没被投影"
-（教师、离线标签、内核测试走这条），**消费前必须先查 `BurstWindowKnown`**；这是唯一一处读 `0` 会拿到"在窗里"的地方，
-与投影层未声明时的 `InBurstWindow = true` 同向。内核与包不读它做决策，
-但 `BurstWindowKnown == true` 时它参与 `ValueEquals`/`ComputeCheapKey`（状态身份的一部分）；
-唯一读它做决策的是 Trainer 的 `PriorityBucket`（窗距离档），候选域与生产决策不因它变化。
+- `NextBurstInMs`（毫秒 `long`，半开窗 `[StartMs, EndMs)`）：`0` 表示已声明且当前在 `Allowed` 窗内；`> 0` 表示窗外距下一个 `Allowed` 窗起点的毫秒数；`-1` 表示不可知（`BurstWindowKnown == false` 或无后续 `Allowed` 窗，`Forbidden` 窗不参与等待）。消费前必须先检查 `BurstWindowKnown`；`BurstWindowKnown == true` 时参与 `ValueEquals` 与 `ComputeCheapKey`。
+- 字段来源与置信度：`PlanFactOrigin`（`Observed` / `Applied` / `Inferred`）与 `PlanFactConfidence`（`Unknown` 为一等值，禁止用 `0` 或乐观满时长冒充未知）。
 
-每个字段带**来源**与**置信度**：`PlanFactOrigin { Observed, Applied, Inferred }`。跨帧推断只能是
-`Inferred`，且推断值必须能与观测值区分——"满时长冒充未知"是禁止的（`PlanFactConfidence` 里 `Unknown`
-是一等值，不是 0）。
+### 版本四元组（`PlanStateVersions`）
 
-# 约束、许可与义务
+缓存键包含状态、约束、环境、模型四个分量；全 0（`PlanStateVersions.Initial`）表示求解器未声明版本（视为未知，不得当成“未变化”）：
+
+- **约束版本**：直接由 `IPlanningKernel.Constraints` 的 `(Epoch, Version)` 导出；
+- **模型版本**：由 `IPlanningKernel.ModelHash`（诗人侧为 `BardModelHash.Compute`，覆盖动作表、量谱参数与 `PlanEventOrder`）折入；
+- **环境版本**：无状态 `EnvironmentHash` 仅折构造期常量，带状态 `EnvironmentHashAt(state)` 折入时间轴、敌人集合/可打性/无敌与阶段，排除 `NowMs`（进度）与 `CombatEndMs`（避免重复折叠并由方案 `HorizonMs` 单独承载）。
+
+## 约束/许可/义务
 
 ```text
 PlanConstraintSet { Epoch, Version, Constraints[] }
-PlanConstraint     { Kind, Hardness, Ownership, Subject, StartMs, EndMs, Source, Version }
+PlanConstraint    { Kind, Hardness, Ownership, Subject, StartMs, EndMs, HasKnownEnd, Source, Version }
 ```
 
-- `Kind` 至少覆盖：`ActionBan` / `CategoryBan` / `WindowBan` / `TargetBan` /
-  `ActionObligation`（指定目标上的指定动作须在窗口内生效）/ `EffectObligation`（某事件时效果有效：
-  防击退、减伤覆盖、护盾或血线）/ `TriggerRequirement`（HP 等条件触发指定动作）/ `RiskBudget`
-  （已知伤害后的存活余量与声明的不确定性包络）。
-- 另有 `TargetObligation`（**敌对目标面义务**）：窗口内至少 N 次效果落在**某个敌人**身上，
-  `Subject` 是 N 而**不是动作 id**。
-  - 它存在的理由是一条硬约束：`ActionObligation` 按定义必须点名一个动作 id，而"课程/教师不提供
-    职业优先级或固定爆发顺序"这条约定禁止点名。用点名的方式逼出带目标动作，得到的证据
-    是伪造的——把 subject 换成域里不存在的 id，"方案里有带目标动作"立刻回到假。
-  - **判据必须是"瞄的是不是敌人"，不能是"这一发有没有目标"。** 每个技能使用时都需要目标，
-    所以后者恒为真、什么也筛不出来。目标形式至少有：以自己为目标、以某个敌人为目标、
-    以自己或队友为目标、以周围一群为目标、以一个指定位置为目标。
-    `PlanTargetId.None` 在这一格里读作"**没有敌人身份**"，不是"这一发没有目标"。
-  - **目标形式与效果范围是两个维度。** 以自身为目标的技能可以给全队加 buff；以敌人为目标的
-    技能可能打单体也可能打周围全部。本格只判目标，效果覆盖由 `EffectObligation` 负责。
-  - 累计语义：`Progress` 对 `RequiredCount`，**恰好达到**即满足（`>=`，不是 `>`）；
-    已满足不再累加；已错过不得复活。进度必须进 `ValueEquals` 与 `ComputeCheapKey`——
-    否则"已落过一次地"与"还没落地"会是同一个搜索节点。
-  - 冲突检测**不得**把它的 `Subject`（次数）与别的约束的 `Subject`（动作 id）按数值相等当作
-    "同一主体"：那会造出假冲突，而假冲突把可行方案说成不可行。
-- **`WindowBan` 的语义必须钉死，不许两边都要**：它禁的是**动作**（GCD / oGCD / 道具 / 药水）在窗口内发起，
-  **不禁止等待**。等待不是一个"动作选择"，它是"这段时间不选动作"，禁掉它会让状态变成无合法动作、
-  进而把"这段时间只能不打"误判成不可行。若确实需要"连等待都不许"（例如锁行动），
-  那是一个**独立种类**（`ActionLock`），而它的逃逸路径**必须明写并测到**：
-  `ActionLock` 只由 `AdvanceToNextEvent` 越过（时间推进到窗口结束后重新有合法动作），
-  不是靠"等到窗口外"的等待动作——因为窗口内的等待本身也被禁。任何接入 `ActionLock` 的内核
-  必须走 `AdvanceToNextEvent`，否则会在窗口内死锁。
-  这两条各由测试固定：`WindowBan` 窗口内 `Wait` 仍合法；起点落在 `ActionLock` 窗口内的搜索能返回
-  **每一个动作步都通过内核 `IsLegal` 复检**、且第一步就越过 `EndMs` 的可行方案。
+### 约束种类（`PlanConstraintKind`）
 
-  **等待的合法性按整段 `(NowMs, WaitUntilMs]` 判定，不只按出发时刻。** 这条是上面整段讨论的地基：
-  若只看出发时刻，一条足够长的等待可以在锁窗口开始之前发起、整段跨过 `ActionLock`，
-  于是"连等待都不许"在实现上被绕开，而它的违规在契约里找不到明文。
-  **"没锁"与"整段无锁"是两件事**，判定必须覆盖区间。
+| 种类 | 语义 |
+|---|---|
+| `ActionBan` | 指定动作（`Subject` = 动作 ID）在窗口内禁止发起 |
+| `CategoryBan` | 指定动作类别（`Subject` = `PlanActionKind`）在窗口内禁止发起 |
+| `WindowBan` | 窗口内禁止发起动作（GCD/oGCD/道具/药水），**不禁止等待** |
+| `TargetBan` | 指定目标（按生命周期序号）在窗口内禁止选中 |
+| `ActionObligation` | 指定目标上的指定动作须在窗口内生效 |
+| `EffectObligation` | 指定事件或窗口内目标效果必须有效（如防击退、减伤、护盾、血线） |
+| `TriggerRequirement` | 血量等条件触发指定动作 |
+| `RiskBudget` | 已知伤害后的存活余量与声明的不确定性包络 |
+| `ActionLock` | 行动锁：窗口内连等待亦禁止，仅可由 `AdvanceToNextEvent` 推进越过 |
+| `TargetObligation` | 敌对目标面义务：窗口内至少 `N` 次效果落在敌对目标上（`Subject` = `N`，非动作 ID） |
 
-  **越过 `ActionLock` 的那次推进不是一个动作，必须与动作在类型上可区分。**
-  把推进物化成一个 `PlanAction.Wait` 写进方案步骤，会让"已证明最优"的方案自身含一条
-  内核判非法的步骤——这是"硬约束违规 = 0"的直接违反，不是表示法偏好。因此方案步骤是
-  **动作步或推进步的判别联合**：动作步要能按顺序喂回 `IsLegal` 且全部为真；
-  推进步不参与 `IsLegal`（它本来就绕开了候选域），但必须能从它**前一步的状态**用
-  `AdvanceToNextEvent` 重新导出同一个时刻，才算被复核过。
-  对应测试必须**逐步**复检返回的方案，只断言"步骤非空"不算——那正好放过一条非法步骤。
+### 关键语义不变量
 
-  **"没有锁"与"锁着但不知道什么时候解禁"必须是两态。** 用同一个未知哨兵表达这两件事，
-  调用方会把"此刻自由"读成"永久锁死"（或反过来）。查询接口因此要能回答"是否被锁"，
-  而不只是"解禁时刻是多少"。解禁时刻未知时规划器必须报风险，不许猜一个时刻。
+- **`WindowBan` vs `ActionLock`**：等待合法性按整段区间 `(NowMs, WaitUntilMs]` 判定，不允许发起跨过 `ActionLock` 的等待。越过 `ActionLock` 的推进步骤与动作步骤在类型上区分：动作步均须通过 `IsLegal`，推进步须可由前状态经 `AdvanceToNextEvent` 复现。
+- **未知解禁两态**：`HasKnownEnd == false` 表示结束时刻未知，与“无锁”严格区分。任意未知解禁的硬 `ActionLock` 与 `[起点, 视界]` 相交时，先于搜索报风险，不得猜测解禁时刻。
+- **`TargetObligation`**：判据为是否命中真实敌对目标身份（`PlanTargetId.None` 表示无敌方身份，不满足）；`Progress >= RequiredCount` 即满足且不再累加，错过不复活；进度进入 `ValueEquals` / `ComputeCheapKey`；冲突检测不得把次数 `Subject` 与动作 ID 混比。
+- **硬度与归属**：`PlanHardness { Hard, Soft }`——硬约束进合法域不参与加权，软约束仅影响排序。`PlanConstraintOwnership { Automatic, PlayerHeld, ExternalHeld }`——非 `Automatic` 动作不得自发选择，但参与可行性判断。
+- **版本与冲突**：`Epoch` 为会话级批次号，`Version` 为内容变更序号，缓存键同时包含二者。硬约束冲突不得静默放宽；冲突输出超容时须显式标记截断。全动作被禁时允许等待，无保底技能豁免。
 
-  **未知解禁的判定按"区间相交"且先于搜索，与有没有找到解无关。** 只要有一条解禁未知的硬
-  `ActionLock` 与 `[起点, 视界]` 相交，就必须报风险并降级为 `BudgetExhaustedWithoutFeasible`
-  + 点名该约束；**不许**因为"起点此刻不在锁内"而跳过检查，也**不许**因为"搜索恰好找到了一条解"
-  就把风险字段整段省掉。只在起点时刻查锁，等于把"锁从未来开始"读成"没有锁"——
-  这是本契约明令禁止的"猜一个时刻"。
-- `Hardness { Hard, Soft }`：硬约束进合法域，**不参与加权**；软约束只影响候选排序，且必须显式标注。
-- `Ownership { Automatic, PlayerHeld, ExternalHeld }`：自动可决定 / 玩家持有 / 外部计划持有。
-  非 `Automatic` 的动作不得被规划器自发选择，但必须仍参与可行性判断。
-- **版本**：`Epoch` 是会话级（整批换掉），`Version` 每次内容变更递增。缓存键必须同时含 `Epoch` 与 `Version`
-  ——只看 `Version` 会把"换了一批但条数碰巧相同"当成同一批。版本变化不得复用旧方案，
-  且**这个联结必须是代码而不是约定**：约束集的版本要能直接导出状态里的约束版本分量。
-  **只知道当前开关而不知道未来恢复时刻时标记未知**（`EndMs` 允许未知，配显式"已知结束"标志）；
-  已知的定时解禁必须进入未来规划。
-- **冲突政策**：相互矛盾的要求**不得静默放宽**。冲突记 `Infeasible` 并给出冲突双方，
-  除非契约里声明了应急政策（那时按政策执行并记 `EmergencyPolicyApplied = true`，
-  且必须记下**是哪条政策**，不能只留一个布尔）。冲突检测本身也不许静默丢：
-  检测结果超过输出容量时必须能看出来被截断，不能与"没有更多冲突"同形。
-- 用户把全部动作禁用时允许等待；**没有保底技能豁免**。
+## 结果三态与搜索完备性
 
-# 结果三态
+离线搜索与读数层（`acr/tools/AEAssist4.BardAI.Research/Planning/`）以正交字段区分可行性、截断与停止原因：
 
-| 状态 | 含义 | 允许的行为 |
-|---|---|---|
-| `Feasible` | 已找到通过复检的可行方案 | 执行其近期动作 |
-| `BudgetExhaustedWithoutFeasible` | 预算内没找到可行方案，**不代表无解** | 只用重验仍可行的旧动作/等待，并报降级 |
-| `Infeasible` | 已证明冲突或有明确不可行证据 | 报原因 + 执行声明的仲裁政策 |
+- **`PlanFeasibility`**：
+  - `Feasible`：在完整合法域内找到通过复检的可行方案；
+  - `ProvenInfeasible`：合法域收全且已证明无解（附 `PlanInfeasibilityKind`：`ConstraintConflict` / `ObligationUnreachable` / `TargetUnavailable` / `DomainExhaustive`）；
+  - `Unknown`：预算耗尽、域截断或存在未知解禁硬约束（`UnknownReleaseBlocksDomain`），**不代表无解**。启发式或受限搜索失败严禁标为 `ProvenInfeasible`。
+- **`PlanSearchTruncation`（位标志）**：`None` / `Candidates`（候选表溢出）/ `Depth`（步数上限）/ `Information`（收益或估值读出 `NaN`）。仅当 `StopReason` 完备且 `TruncatedDimensions == None` 时搜索才算完备。
+- **分数分离**：可重放累计分 `Score`（由 `PlanIndependentReplay` 精确复现）与含叶值估值的比较分 `EstimatedTotal` 分开存储。
 
-启发式搜索失败**不许**标 `Infeasible`。等待也不是无条件安全：会错过硬截止点时必须报风险，不能用等待掩盖。
+## 收益与标签
 
-**方案必须能从生成它的状态上读到"生成时的版本四元组"**（`PlannerState.Versions`，类型 `PlanStateVersions`）。缓存键是四个分量，而"这份方案在哪个键下有效"
-必须能从起点状态上读到——否则调用方只能拿**当前**版本去存缓存条目，把"生成时"与"现在"混成同一个东西。
-四个分量里，状态/约束/模型早已有写入点，而**环境分量**这一条最容易变成"写进去、没人读"：
-内核自报的哈希若只折构造期常量（视界、动画锁），那么时间轴被改写、敌人出现或消失、敌人变得不可攻击时，
-哈希一动不动，`EnvironmentChanged` 就只在"换了一个内核"时可达——而换内核不是环境变化。
-因此环境哈希有**两个形态**：无状态那份只折内核常量，带状态那份（`EnvironmentHashAt`）折**状态里的环境事实**
-（时间轴逐条内容、敌人数量/身份/可打性/无敌、阶段）。
-两个明确的**排除项**：`NowMs` 与 `CombatEndMs`。前者是进度不是环境；后者只由时间轴的声明总长
-换算到规划时基（`BardTimelineProjection.Project`，来源 `Estimated`），而同一份声明已经以
-`CombatEnd` 事件的形式折进了时间轴表——再折一次是把同一个事实折两遍。（事件表装满时按"最近优先"
-丢掉最远的终点事件，这一格确实会漏，见 `brd-projection-v1`。）
-**"战斗终点估计"因此不单独占环境哈希的一位，也不以"视界"的形式参与**：无状态那份折的是内核
-**构造期**的 `horizonMs`，它在包内就是常量 `EventHorizonMs = 2_000`，和战斗终点估计没有关系。
-已知的**提前结束**（调用方用 `PlannerState.HorizonOf` 把起点收紧）在环境分量上因此**不可见**——调用方
-不得把"环境没变"读成"战斗终点没变"；那条信息由方案自身的 `HorizonMs` 与执行回路的到期判定承载。
-
-**零值语义**：`PlanStateVersions.Initial`（全 0）表示该求解器不声明版本
-（参照求解器、手工构造的夹具）。调用方必须读成"不知道"，不得读成"和现在一样"。
-
-**不可行证据是三选一的联合体**，`BlameKind` 说明是哪一种：
-
-| `BlameKind` | 携带 | 用于 |
-|---|---|---|
-| 冲突类（`ConstraintConflict`） | 冲突**双方**（各自的归属、主体、来源、id） | 两条硬约束互相矛盾——"谁和谁冲突"才是解释 |
-| 单方类（`ObligationUnreachable` / `WindowTooShort` 等） | **一条**约束的身份（`ConstraintId`）**加**截止时刻（`DeadlineMs`，不适用时未知） | 单个要求无法在期限内满足——"哪条要求、到什么时刻为止"才是解释 |
-| 穷举类（`DomainExhaustive`） | 起点时刻 + 被穷举的合法域规模（候选总数与展开节点数） | 整个合法域穷举完仍无解，**没有单一元凶** |
-
-第三类不是漏洞而是诚实：穷举证明的是"全都不行"，硬要它点名一条约束就只能编。它携带的
-起点时刻与域规模是可复核的——别人可以用同样的域重跑一遍确认"确实没有"。
-**三类的共同要求**：证据里的每一个身份都必须真的存在过（真实约束、真实时刻、真实的域），
-不许用哨兵主体或占位值糊过去；拿不出任何可复核的身份，就只能报
-`BudgetExhaustedWithoutFeasible`。
-
-**第四种情形不是证据而是"我搞不清"，必须单独一档**：一条硬约束**已经生效、但结束时刻未知**时，
-可见视界内的合法域会被清空，于是"整个域走完都没解"形式成立，前提却不成立——
-禁掉未知时长的未来，不等于未来不存在。此时：
-
-- 结论是 **`BudgetExhaustedWithoutFeasible`**（即"不知道"），**不是** `Infeasible`；
-- 证据是 `UnknownReleaseBlocksDomain` 这一类，且**必须点名那条约束**（不能只说"域空了"）；
-- 这一档是唯一允许"非 `Infeasible` 却带证据"的情形，而它的证据只能属于未知类；
-  拿一条冲突类证据来配它、或把未知类证据配给 `Infeasible`，都判违规——
-  否则"我搞不清"就会变成"我证明不行"的后门。
-
-## 这条纪律同样适用于 anytime 搜索的结果
-
-`PlanDeadlineSearch.Result` 不带版本字段，但同一套三态纪律用两个正交字段表达，
-不许挤成一个枚举：
-
-| 字段 | 取值 | 为什么必须分开 |
-|---|---|---|
-| `Feasibility`（`PlanFeasibility`） | `Feasible` / `ProvenInfeasible` / `Unknown` | 与上表三态一一对应；只有**域收全**时才允许给出前两个 |
-| `TruncatedDimensions`（`PlanSearchTruncation`） | `None` / `Candidates` / `Depth` / `Information` 的位组合 | 三个维度的处置方向不同：扩 `PlanCapacity.CandidateActions` / 抬 `maxDepth` / 补一条事实。合成"域不完整"一个布尔就不知道接下来该改什么 |
-| `StopReason` | `Exhausted` / `NodeBudget` / `Deadline` / `Depth` / `Capacity` / `InformationGap` | 前沿为空的**原因**，不是"域空了"的同义词 |
-
-`Result.IsComplete => StopReason.IsComplete() && DomainComplete`（两个条件都要），
-`DomainComplete => TruncatedDimensions == None`。旧实现把深度到顶、候选溢出、收益读不出
-三种情形一律报 `Exhausted`，于是"我没搜完"与"我搜完了且确实没有"在结果上完全同形——
-那正是 197 行那句"启发式搜索失败不许标 `Infeasible`"在 anytime 搜索里的对应形态。
-
-`Score` 与 `EstimatedTotal` 也必须分开：前者**始终**是可被 `PlanIndependentReplay` 复现的
-ledger 数，后者才是含叶值估值的比较分。把估值混进 `Score` 会让"重放自己的轨迹"从此对不上分，
-而那条等式是整条打分链的自洽性锚点。
-
-# 收益与标签
-
-四个量**分字段存，禁止混用**。前两个向后看（已发生），后两个向前看（还要发生），
-**单位一律与真实收益相同**（浮点收益值，不是毫秒、不是时刻）：
+四个收益量严格分字段，统一使用真实收益浮点单位（非毫秒、非时刻），不得互相顶替：
 
 | 字段 | 定义 | 方向 |
 |---|---|---|
-| `CumulativeReward` | 从该次搜索起点到当前**已经发生**的真实累计收益。不含任何估值 | 向后 |
-| `HorizonScore` | 搜索区间**剩余部分**的收益（区间没走完时非零） | 向后 |
-| `TerminalValue` | `V(末端状态, 剩余环境与契约)`：视界截断补偿，从末端状态到终点与契约结束的**期望收益** | 向前 |
-| `ReturnToGo` | 训练标签：从**被标注的状态**出发到终点与契约结束的期望收益 | 向前 |
+| `CumulativeReward` | 搜索起点至当前已发生的真实累计收益（不含估值） | 向后 |
+| `HorizonScore` | 搜索区间剩余部分的收益 | 向后 |
+| `TerminalValue` | `V(末端状态, 剩余环境与契约)`：视界截断补偿 | 向前 |
+| `ReturnToGo` | 从被标注状态到战斗与契约结束的期望收益（训练标签） | 向前 |
 
 ```text
-Score = 搜索区间内真实收益 + V(末端状态, 剩余环境与契约)
-      = CumulativeReward + HorizonScore + TerminalValue
+Score = CumulativeReward + HorizonScore + TerminalValue
 ```
 
-**`TerminalValue` 与 `ReturnToGo` 的区别是"参是谁"，不是"算不算末端"。** 两者的算式是同一个
-`ReturnToGo` 函数：`TerminalValue` 是把它作用在**视界末端那个状态**上，`ReturnToGo` 是把它作用在
-**被标注的那个状态**上（可以是任意状态，不一定是末端）。因此：
+### 一致性与拆账规则
 
-- "对任何状态都令 `TerminalValue(s) = ReturnToGo(s)`"不是另一种合理实现，它就是定义本身；
-- 真正被禁止的是**在同一个非末端状态上混用**：搜索用 `TerminalValue` 做截断补偿，
-  训练用 `ReturnToGo` 做标签，两者不许互相顶替，也**不许把同一个状态的标签既当区间收益又当截断补偿**；
-- `Score` 只加 `TerminalValue`，**绝不加** `ReturnToGo`。把标签加进 `Score` 就是重复计算存量。
+- **定义边界**：`TerminalValue` 与 `ReturnToGo` 是同一函数分别作用于视界末端状态与被标注状态；`Score` 只加 `TerminalValue`，绝不叠加 `ReturnToGo`；搜索必须最大化 `Score`。
+- **标签自洽性（双检）**：对合法域内状态须同时满足 Bellman 方程 `ReturnToGo(s) = max_a [r(s,a) + ReturnToGo(s')]`（锁定绝对水平）与最优轨迹单步差 `ReturnToGo(s) − ReturnToGo(s') = r`（锁定斜率）。算不出精确期望时返回 `NaN`，不得用简化替代量或 `0` 顶替（`0` 仅表示确无后续收益）。
+- **三段拆账（`PlanRewardSplit`）**：单次转移收益拆为 `Direct`（扣团队窗后的直伤）+ `Dot`（已挂 DoT 跳伤快照值）+ `Party`（团队支援窗直伤增量），`Total == TransitionReward`；任一段不可读时三段同时为 `NaN`（`PlanRewardSplit.Unreadable`）。
+- **截断不冒充终局**：停止原因独立于置信度记录，区分真实终局（战斗结束、死亡）与截断（视界到达、上限剪枝、预算耗尽、信息缺口）；真终局末端补偿必为 `0`，截断状态须如实标注。
+- **硬合法性独立**：硬约束由 `PlanConstraintSet` 与内核 `IsLegal` 保证，不由价值函数替代；完整 `V` 已含存量后果，不重复叠加同存量价格。
 
-**向后/向前量之间不允许互相顶替**。特别是：
-- `TerminalValue` 不是"多打几下"的收益，它是截断补偿；把它当区间收益加进去会重复计算。
-- 搜索**必须最大化 `Score`**，不是最大化 `CumulativeReward` 再拿 `Score` 去报"最优"。
-  两者在 `TerminalValue` 随状态变化时不同，而"最优"必须是对被声称的那个目标而言的最优。
+## 随机信息边界与固定团队模板
 
-**标签一致性（硬要求，可机械检查，两条都要过）**：
-
-1. **Bellman 自洽（钉住水平）**：对合法域内任意状态，
-
-```text
-ReturnToGo(s) = max over a in 合法域 [ r(s,a) + ReturnToGo(s') ]
-```
-
-2. **单步差（钉住斜率）**：沿最优轨迹相邻两步 `s → s'`，收益为 `r`，必须
-
-```text
-ReturnToGo(s) − ReturnToGo(s') = r
-```
-
-容差为浮点精度。**第 2 条单独不够**：形如 `ReturnToGo + c`（`c` 为与状态无关的常数）的错标签
-能过第 2 条而在第 1 条上露馅——常数偏移在减法里抵消，在 `max` 里不抵消。所以两条必须一起用，
-且**至少一条测试要用手算的绝对值标签**（不是只验差值），把水平真正钉住。
-
-**标签必须是真实现收益的期望，不许用替代量顶替。** `ReturnToGo` 的定义是"按机制真实结算出来"的
-期望收益：窗口倍率、proc、资源、DoT 存量等**全部算在内**。因此：
-
-- 内核**不许**用一个"看起来单调"的闭式替代量（例如"还能打几下 × 单发威力"）来回答它——
-  这种量会把窗口倍率整段漏掉，于是标签系统性低估临近窗口的状态，而 Bellman 检验恰好会在
-  **那些状态**上失败（起点可能因为巧合通过）。
-- 算不出精确期望时**返回 `NaN`**，不要返回替代量。错标签比没有标签更危险：它会安静地把策略
-  训练到低估爆发窗的方向，而且差值恒等式仍然成立、看不出来。
-- 只有一种情况允许近似：契约显式声明了替代目标（塑形），此时 Bellman 一致性**是为那个替代目标**
-  承担的，并且必须在产物里记下替代目标的版本——不得让它冒充真实收益。
-
-**回本时刻不是收益，不设字段**。需要"什么时候收回成本"时由调用方从 `ReturnToGo` 与单步收益
-现算（`ceil(ReturnToGo / 单步收益)`），那是调用方的语义，不是收益分解的语义。
-
-## 截断不得冒充终局
-
-同一份标签上还有第三个正交维度：**这一集为什么停下来**。它是一档独立的枚举，
-七档，**不能**由置信度推出来：
-
-| 档 | 含义 | 处置 |
-|---|---|---|
-| 未知 | 没跑到末端，或调用方没给可判定的视界 | 两句话都不许说 |
-| 战斗结束 | 真实终局：`CombatEndMs` 已知且不晚于末端。若这个已知值来自时间轴的**声明总长**，它是"声明终局"（`Inferred`/`Estimated`），不是观测到的击杀时刻；报告与标签不得把后者说成前者 | 末端那笔 0 是精确读数 |
-| 死亡 | 真实终局：角色死亡 | 同上，且它截短了未来 |
-| 视界到达 | 截断：视界到了，战斗终点在视界之后（或未知） | 换视界 |
-| 上限剪枝 | 截断：oracle 自身上限剪过枝 | 改上限 |
-| 预算耗尽 | 截断：节点预算用完 | 加预算 |
-| 信息缺口 | 截断：某条末端收益读不出 | **补一条事实**，加预算没用 |
-
-**为什么不能压成一个"截断"布尔**：后三档的处置方向互不相同。报一个笼统的"预算不够"会让
-"补一条 DoT 快照"和"把节点预算翻倍"在同一条日志上同形，而只有一件是对的。
-
-**为什么必须与置信度分开**：置信度说"我有多信这个数"，这一档说"视界之外还有没有未来"。
-一次把视界钉在战斗终点上的穷举既"已证明"又是真终局；一次在战斗打到一半时到点的搜索
-既"受预算限制"又是截断。最容易错的第三种是——**搜索很干净地穷尽了，但它穷尽的是一个
-提前钉死的窗口**：最优性已证明、上限剪枝这一档为假、既有读数全部正常，
-唯一的证据是"这个窗口早于战斗终点"。因此这个判据**必须用调用方给的起点**，
-不能用 `PlanScoringWindow.Prepare` 内部收紧过 `CombatEndMs` 的那份（它为了让末端估值可读会把终点钉到视界上）。
-
-**"不给零尾回报"的落点**：标签的"可用"判据只有一条——终止档必须落在"真实终局"上；
-样本校验另加两条判据——① oracle 样本必须说清窗口怎么结束（一维声称精确、
-另一维"未知"时下游无从判断那笔 0 的含义）；② 声称真终局的样本末端补偿必须为零
-（战斗都结束了，之后不可能还有收益）。反方向（截断却带 0 终值）不拦：战斗有可能正好在窗口内结束，
-那种 0 是真的，靠终止档如实标注分辨。
-
-其他规则：
-
-- 训练标签用 `ReturnToGo`；`CumulativeReward` / `HorizonScore` / `TerminalValue` 只作诊断与搜索用。
-- 硬合法性由**约束集本身**（`PlanConstraintSet`）与内核的游戏合法性判定共同保证，
-  不由价值函数承担：价值函数**永远不能**成为某动作被排除的唯一理由。
-- 完整 `V` 已含 DoT、资源与剩余 buff 的后果，**不再无条件叠加同一存量的价格**。
-- 真实 reward 与 overflow 类启发式分开；引入塑形必须声明新目标并验证不改变期望最优策略。
-- 选择动作时可学 advantage 或 pairwise 排序；动作身份、资源变化、状态后果必须可区分。
-  碰撞（两个语义不同的动作被编码成同一个特征）是**硬项**：两个语义不同的动作不得共享同一特征。
-- **未知不是零**：`ReturnToGo` / `TerminalValue` 读不到时用 `NaN` 或显式 `Has…` 标志，
-  不得用 `0` 顶替（`0` 表示"确实没有未来了"）。
-
-# 样本与产物
-
-样本至少记录：状态、环境、契约、候选动作/目标/时间、`ReturnToGo`、`TerminalValue`、可行性、教师预算、
-视界、随机场景（含 seed 与配对组标识）、证据等级（oracle / 高预算教师 / 模型 / 启发式）。
-
-**形状先冻结，再填内容**：字段与类型先冻结（谁都能编译），产生真实样本要等教师。
-没有样本类型就等于没有标签契约。
-
-**样本的别名与可复现性**：样本可以持有对调用方缓冲区的引用（不为每份样本深拷贝几百 KB），
-但代价必须写明——(a) 调用方后续改写底层数组会穿透样本；(b) 约束里带字符串来源时，
-"样本可逐字节复现"依赖的是字符串内容与驻留，不只是数值。因此**写样本的那一侧**必须
-要么在写出前拷走，要么保证缓冲区在样本生命周期内不被复用；这是写出侧的检查项，不是形状的缺陷。
-训练与评估读样本时不得假设它背后没人改。
-
-产物至少记录：机制/状态/动作/约束的编码哈希、目标版本、训练配置、数据集与拆分、教师版本、模型结构、
-参数、验证报告、部署接受状态。
-
-**装载契约**：任何哈希或 schema 版本不匹配一律**明确拒绝**，不做兼容猜测（装载器要
-schema + version + factsHash + 产物 hash + 结构校验全对才返回，
-否则 `InvalidDataException` 并提示重新导出）。
-
-# 随机信息边界
-
-- 真实随机 proc 用机制概率（确定性节拍在离线世界里是**世界的性质**，不是内核的假设）。
-- 固定 seed 只用于复现，**不构成线上可知未来**。禁止"先知道 proc 结果再选择动作"的预知式规划；
-  只有观察到结果之后才允许分支。
-- 未知相位用分布或区间表示。比较候选时用**配对**随机场景，避免把抽样差异当策略收益。
-- 教师与学生必须使用**同一信息条件**；教师预知未知未来的部分必须显式标注并从差距归因里扣除。
-
-# 固定团队模板（PartyProfile）
-
-- 队友按**理想化固定模板**建模：一条 DPS 曲线 + 一个明确的支援窗；不建队友延后爆发、死亡、阵容变化预测。
-- 模板是**输入数据**，不是内核常量：`PlanPartyProfile` 随产物带版本与哈希。
-- 现行基准值（与模拟世界同源，改这里等于改基准）：120 秒周期，`[5 s, 25 s)` 玩家伤害 ×1.15，
-  队友 DPS = `DpsRatio × ReferencePlayerDps`。
-- 生存假设：模板里的治疗量是**声明值**，不是保证；风险预算按声明的不确定性包络算，不按乐观预期算。
-
-# 可观测性边界
-
-- 状态字段带来源与置信度（见"状态"节）。切目标、目标回收、死亡、未知快照都必须有测试。
-- 价值模型不必逐字输入完整状态，但**任何有损表示都要过可辨识性测试**：被压成同一输入的两个状态，
-  若最优动作或可行性明显不同，编码必须修正。
-- 帧上暂时读不到、但对规划必需的量（歌内已判跳数、全局 proc 序号等）记为**已知缺口**，
-  写进验收文档的"未测/未覆盖"栏，不得用启发式默认值静默补齐。
-
-# 与宿主的边界
-
-- 规划器**不**直接调用提交接口。包内唯一的动作出口仍是 resolver / plan / command 返回的
-  `ActionIntent`，由宿主 `CombatScheduler` 提交（`Submit` 是私有的，包直接调不到）。
-- 规划器**不**访问游戏内存、不读文件、不读墙钟。它只吃：回调期帧、契约快照、时间轴快照、编译进包的常量。
-- 执行反馈只从三处来：下一帧的 `ExecutionHistory`、`CombatEventBatch`、`OnExecutionEvent` 回调。
-  这三处在包内是**事后**可见的，离线侧同一组读数可直接读——两条通路的可见性差异必须在测试里注明，
-  不得假设包内能同步拿到提交结果。
-
-## 模型产物：特征序、拒载与黄金向量
-
-模型 bundle 是一份**冻结的、可被拒载的**产物，不是一组"能读出数就先用着"的权重。三件事必须分开看：
-
-**一、特征是一张定序表，不是一串想写什么写什么的值。** 特征是定序表，维度 165 维（32 总览 + 13 量谱 + 8 敌人槽 × 12 + 8 自身状态槽 × 3），每个下标都是具名常量。两条约束跟着它走：
-
-| 约束 | 为什么 |
-|---|---|
-| 未知量写 0 并置掩码位，**永不写 NaN** | NaN 进网络会让整行输出无意义，而"这一列读不到"与"这一列恰好是 0"是两件不同的事；压成一个数之后，下游无法区分"缺事实"与"真的没有" |
-| 多目标槽按 `PlanTargetId.LifecycleOrdinal` 排序，**不按 `ObjectId`** | 报告与游戏分配的编号会变；按它排会让同一场战斗在目标重命名后得到不同的特征行，而那正是"训练/推理输入不一致"最难查的一种 |
-
-超容量不静默丢：置 `FlagEnemiesTruncated` / `FlagSelfStatusesTruncated`，并把标志写进特征本身。归一统计（均值 + 尺度）**进产物**，尺度必须严格为正——尺度 0 会让 `(x−mean)/0` 把整行污染成 NaN，症状是"输出恒为 NaN"，而那一刻没人会想到问题出在某列训练集方差恰好为 0。
-
-**二、拒载判据只能有一处。** 校验若同时写在构造器和装载器里，装载器里的那些分支就**永远执行不到**——它们看起来像检查，实际是装饰。所以分工是固定的：产物类型只保存字段（全部可空）、装载器的 `Inspect`/`Load` 是唯一判定者、可估值的产物由私有构造函数给出。判据顺序也是刻意的：版本/形状/有限性 → 环境 → 黄金向量。顺序反了会给出误导性的理由——一份被截断的产物不该被报成"环境不匹配"，因为重新导出也修不好它。
-
-拒载理由的九档**每档只对应一种处置**（重新导出 / 重新训练 / 修归一化 / 补事实 / 查代码缺陷），但**控制流只有一条**：装载失败即抛。不为每种错误设计恢复分支，是因为"尽力而为地读下去"在实践中就是"带着一份半坏的模型上线"。
-
-**三、黄金向量要验的是"两份前向是不是同一条"。** 手写的期望值验的是"我以为我的前向是什么"；导出时算出来的验的是包内那条与训练器那条是否一致。后者才是会悄悄坏掉的那个——两份代码各自都自洽，合起来才错。两条附加要求：
-
-- 加载时**必须**见到 `MissingInput` 与 `Saturated` 各至少一条。只拿一批正常样本对账，会让"掩码全置上时数学上仍然对"这种情形从来没被走到过，而矩阵乘法最容易在饱和区算错。
-- 容差用**装载环境声明的**，不用产物自报的。否则一份把容差写成 `1e9` 的产物可以自证清白。
-
-**保存/重载**走 BCL JSON，浮点用 `R` 往返格式。非有限值连落盘都做不到——BCL 默认拒写 NaN，而这条成立的理由不是我们写了检查，是**没有**打开 `AllowNamedFloatingPointLiterals`。
-
-## `Own` 路由必须决定选招，不只是允许出手
-
-首动作 token 的四个路由档（`Free` / `Own` / `Yield` / `Weave`）里，`Yield` 是**否定式**的：本 lane 不出手，把位置让给另一条。`Own` 是**肯定式**的：这一发由方案决定。两者不对称，而且只有 `Yield` 是自证的——"我没出手"看得见，"我出的是方案说的那一发"必须逐项对上才成立。
-
-所以 `Own` 档要落地成三次具体判断：
-
-1. **机制动作 id → 包内动作**。方案里的 `ActionId` 是机制的 canonical id，包用 `BardActions.TryFindByCanonicalId` 翻译。翻译不出来就是"包不认识这个动作"，退回搜索并记下理由——**不许**猜一个同义动作顶着。
-2. **lane 种类必须对上**。token 的 lane 决定"谁负责交"，动作自己的 `Kind` 决定"它属于哪条 lane"，两者不一致说明方案本身有问题，同样退回搜索并记理由。
-3. **目标身份必须能落到观测层**。方案给的是 `PlanTargetId`（生命周期序号 + `ObjectId`），投影层只能把它换回 `ObjectId`；真正的目标对象必须从**观测层**取。投影是这一帧的静态快照，DoT 剩余、距离、可打性都在观测层——凭投影造一个目标，会让"复活后不重上已有 DoT"那类门读到 0 剩余而失效，而失效的方向是**多打**，不会有人注意到。
-
-**读数要能分辨"搜索选的"与"方案定的"**。两条 lane 各有一个 `LastGcd/OgcdFromFirstIntent`，命中时 `LastGcd/OgcdScore` 必须是 `NaN`：搜索根本没跑过，报一个分等于声称"搜索选了它"。这类读数一旦说谎，后面所有"方案是否生效"的统计都会跟着错。
-
-**被拒了要说为什么**。三条拒绝路径（不认识的动作 / lane 不匹配 / 目标当帧不可打，另有爆发开关挂起这类安全门）在措辞上是三种完全不同的处置：前两条是产物或代码缺陷，第三条是**世界变了**、下一帧可能就好了。只报"没按方案打"会让这三种混在一起。
-
-**交出去之后必须把这一步划掉**。首动作 token 回答的是"这一帧该由哪条 lane 交出哪一个动作"。它说"哪一个"，就隐含"交出去之后这一步就过去了"——所以命中 `Own` 之后调用方要推进游标，而不是让下一帧从同一格重签。
-
-少了这一句，同一条方案会在它的**整个视界**里每帧重签同一发：视界两秒等于三到四发 GCD，症状是"方案说先补伶仃、连补三次"。它长期没被发现，是因为视界到点会整体换方案——到期这件事把游标没动盖住了。判据要**同时**排除两条会假绿的理由：视界（用一条远长于测试跨度的方案，否则第二帧不签是因为"越过视界"）与就绪（跨过一整格 GCD，否则不签是因为"GCD 还没转好"）。两条都排除之后仍然重签，才是游标的问题。只推进一格、不清空：方案里剩下的步仍然要按顺序交出去。
-
+- **信息边界**：随机 proc 使用机制概率；固定 seed 仅用于复现，禁止预知未观测结果的规划；候选比较采用配对随机场景；教师与学生保持相同信息条件。
+- **固定团队模板（`PlanPartyProfile`）**：作为带 `Version` 与 SHA-256 `Hash`（`ValidateHash` 强校验）的输入数据传入，不硬编码进内核。冻结基线 `PlanPartyProfile.Baseline`：120 s 周期、支援窗 `[5 s, 25 s)` 玩家伤害 `×1.15`、团队 DPS = `3 × 210`。生存风险预算按声明不确定性包络计算。

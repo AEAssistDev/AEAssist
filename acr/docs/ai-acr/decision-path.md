@@ -1,82 +1,59 @@
-> 回答什么问题 / 读者 / 不回答什么：回答每个目标模块负责什么、一条判据归哪一层、改代码前必须守住哪些不变量；读者是改决策 / 候选生成 / 约束集 / 估值的人；不回答公式推导（见 [valuation.md](valuation.md)）与调参流程（见 [tuning.md](tuning.md)）。
+# 决策链路、判据归属与不变量
 
-> 代码行号锚定当前工作树。行号仍会随重构失效；与当前工作树不一致时以符号名为准。
+## 模块装配
 
-# 目标架构与装配
+决策面只有一个出口：**动作空间 × 约束集 → 合法候选域 → 闭式收益 → 策略选择 / 排班强交 → 安全层改判**。装配入口唯一为 `BardAiRotationEntry.Create` → `BardPolicy.Create(BardPolicyOptions)`，全部策略数据由 `SchedulePlan.Default` 与 `BardPolicyParameters.Default` 提供，不读取外部模型或权重文件。
 
-决策面只有一个出口：**动作空间 × 约束集 → 候选域，选择规则只是一个策略实现**。`BardCatalog` 是动作空间（目录全动作 + 规范化 id + 事实表），`GreedyCandidates.Collect` 把它展开成"合法目标 × 精确即时收益"的候选域，`BardConstraintSource` 每帧发布约束集并由 `BardCandidateGate` 在域上过滤，最后由注入的 `IPolicyProvider` 选出这一发；默认实现是 `GreedyPolicy`（即时收益贪心）。包里没有第二决策者，没有优先写死的候选清单，也没有位图、模型装载与手写优先级门。
-
-把「展开」与「选谁」拆开是为了让后者可替换：换一个策略实现（`IPolicyProvider`）不需要碰 `BardCatalog`、`GreedyCandidates` 与 `BardConstraintSource` 中任何一行。
-
-| 模块 | 实现 | 职责 |
+| 模块 | 位置（`acr/src/AEAssist.ACR.BardAI/`） | 职责 |
 |---|---|---|
-| `BardAiPackageEntry` | 同名 | 唯一 `IRoutinePackage`；`CreateRotation` 只装配策略，不装载任何模型文件 |
-| `BardAiRotationEntry` | 同名 | 动作目录、两条 lane 的 resolver、命令与 UI；**唯一装配入口**是 `BardAiRotationEntry.Create`，策略经 `BardPolicy.Create` + `BardPolicyOptions` 装配 |
-| `BardResolver` | `Runtime/BardResolver.cs` | 每帧执行面：刷新 → 投影 → 约束重建 → 候选展开 → `IPolicyProvider` 选择 → 提交；`BardPolicy` 只有一行转发 |
-| `BardObservation` / `BardState` | `BardObservation.Refresh` → `BardStateProjector.Project` | 一帧只读事实：State / Timeline / Control |
-| `BardStateProjector` | 同名 | world → `PlannerState` 的唯一投影入口（宿主的伤口径都在这里） |
-| `BardSessionMemory` | 同名 | 上一发 GCD、窗起点、DoT 刷新与快照、历史水位 |
-| `BardRecoveryController` | 同名 | 死亡 / 复活、补歌、补 DoT、爆发开关保持 |
-| `BardCatalog` | `Decision/BardCatalog.cs` | **动作空间**：目录全动作的规范枚举（canonical id + 事实表 + 非被取代），不含任何"哪个动作值得考虑"的判断 |
-| `GreedyCandidates` | `Decision/GreedyCandidates.cs` | 动作空间的**薄适配器**：车道 × 合法目标 × `kernel.IsLegalIgnoringConstraints` × 约束门 × 精确收益；不持有候选清单 |
-| `BardExpectedGain` | `Decision/BardExpectedGain.cs` | **唯一**打分：直伤 + DoT 差值 + 灵魂之声存量 |
-| `IPolicyProvider` | `Decision/IPolicyProvider.cs` | 策略接缝：`TrySelect(in PlannerState, ReadOnlySpan<GreedyCandidate>, PlanActionKind, in WeaveCapacityFact, out GreedyCandidate)` |
-| `GreedyPolicy` | `Decision/GreedyPolicy.cs` | 默认策略实现：资源存续依赖偏序 → 软裁排序 → 最大 Gain → 目录序号小者；`oGCD` 最优 ≤ 0 不织 |
-| `ResourceDependency` | `Decision/ResourceDependency.cs` | 资源存续依赖的三个结构谓词（`Applies` / `IsDestroyer` / `IsDestroyedInput`）：换歌清空诗心，所以本格还剩 ≥2 发时诗心出口要提到换歌之前再排一次；它**不做选择**，选谁由 `GreedyPolicy.SelectBest` 的同一套排序决定 |
-| `WeaveCapacityFact` | `Decision/WeaveCapacityFact.cs` | 「本 GCD 周期还剩几发可提交 oGCD」的合成事实，作策略入参 |
-| `BardConstraintSource` | `Runtime/BardConstraintSource.cs` | **唯一**约束生产者：玩家控制 / 定时抑制 / 复活 DoT 门 / 禁用名单（硬）+ 启发式裁剪（软） |
-| `BardConstraintLedger` | `Decision/BardConstraintLedger.cs` | 本帧裁剪 ledger（动作 → 来源族），定长无分配，候选项按它裁剪 |
-| `BardPruneRules` | `Decision/BardPruneRules.cs` | 裁剪的**裁定**：问恢复期锁了哪几件、排班覆盖了哪些换歌（名单不在这里） |
-| `BardConstraintProfile` | `Decision/BardConstraintProfile.cs` | 三种作用（硬过滤 / 搜索排序 / 启发式裁剪）各自的开关，默认为三档全开 |
-| `BardConstraintScope` | `Decision/BardConstraintScope.cs` | 当帧约束面的一份只读快照（集合 + ledger + 档位 + 审计） |
-| `BardCandidateGate` | `Decision/BardCandidateGate.cs` | 候选资格门：先裁剪、后硬过滤；三档全关时恒放行（= 纯合法集） |
-| `BardDecisionAudit` | `Decision/BardDecisionAudit.cs` | 逐动作审计（进域 / 选中 / 拒绝原因 / 拒绝来源族），定长计数 |
-| `BardOpenerGate` | `Decision/BardOpenerGate.cs` | 起手期望剩下的唯一落点：这一段喝不喝药 |
-| `BardSafetyPolicy` | `Decision/BardSafetyPolicy.cs` | 安全冗余改判（伶牙俐齿），在策略之后覆盖 |
-| `BardJobFacts` | 职业包 `AEAssist4.JobPack.Bard` 的 `BardJobFacts.cs` | 唯一职业数据表（GCD / 歌 / DoT / 威力），世界与包同源 |
-| `BardDamageModel` / `BardDotValuation` | 同名 | 动作 → 伤害；DoT 跳数 / 快照 / 刷新 |
-| — | — | 没有可调参数集：收益算术是闭式的，选择规则由 `IPolicyProvider` 提供 |
-| `BardDiagnostics` | 同名 | 诊断；热路径一次 null 判断；`IBardOgcdCommitObserver` 是提交测量接缝 |
+| `BardAiPackageEntry` / `BardAiRotationEntry` | 根目录 | 包入口、动作目录、GCD/oGCD resolver、命令、UI 与应对轴切换 |
+| `BardPolicy` / `BardResolver` | `Runtime/` | 每帧单次刷新、投影、约束构建、排班强交、候选展开、选择与提交 |
+| `BardObservation` / `BardState` / `BardStateProjector` | `Runtime/` | 一帧只读观测与 `CombatFrame → PlannerState` 唯一投影入口 |
+| `BardSessionMemory` | `Runtime/` | 上发 GCD、爆发窗起点、DoT 快照倍率与历史水位 |
+| `BardRecoveryController` | `Runtime/` | 死亡边沿、爆发保持、尾声门、复活 DoT 门与歌复唱网格恢复 |
+| `BardScheduler` / `BardScheduleArbiter` | `Policy/` | 消费 `SchedulePlan` 与 `BardPolicyParameters`，执行歌轴/爆发窗头强交与绝峰暂缓 |
+| `BardCatalog` | `Decision/` | 动作空间：目录全动作规范枚举与事实表，不含优先级判断 |
+| `GreedyCandidates` | `Decision/` | 按车道 × 目标 × `kernel.IsLegalIgnoringConstraints` × 约束门 × `PitchPerfectHoldRule` 展开候选并计分 |
+| `BardExpectedGain` | `Decision/` | 唯一闭式打分：直伤 + DoT 差值 + 灵魂之声存量 + 战歌增量 − 鹰眼顶掉代价 |
+| `IPolicyProvider` / `GreedyPolicy` | `Decision/` | 策略接缝与默认实现：资源依赖偏序 → 软裁少者 → 最大 Gain → 目录序号小者；oGCD 最优 ≤ 0 不织 |
+| `ResourceDependency` / `WeaveCapacityFact` | `Decision/` | 换歌清空诗心时的结构偏序谓词与本周期剩余织入容量事实 |
+| `PitchPerfectHoldRule` | `Decision/` | 默认开启的 PP 攒层机制（按档位曲线、歌剩余与目标可打判定），无开关 |
+| `BardConstraintSource` / `BardPruneRules` / `BardCandidateGate` | `Runtime/`、`Decision/` | 唯一约束生产者、软裁剪裁定与候选资格过滤（硬过滤 / 搜索排序 / 启发式裁剪三档独立） |
+| `BardConstraintLedger` / `BardConstraintProfile` / `BardConstraintScope` / `BardDecisionAudit` | `Decision/` | 帧内无分配裁剪账本、约束档位快照与逐动作审计计数 |
+| `BardOpenerGate` | `Decision/` | 起手喝药门（`AllowsPotion`） |
+| `BardSafetyPolicy` | `Decision/` | `iron_jaws_safety` 强制续期改判（命中时覆盖策略选择并计 `IronJawsOverrides`） |
+| `BardPlanningKernel` / `PlannerState` | `Bard/`、`Planning/` | 职业合法性、状态转移、动作规格与内联定长状态表 |
+| `BardDamageModel` / `BardDotValuation` / `BardSongValue` | `Valuation/` | 倍率计算、DoT 跳伤估值、战歌存量与换歌损失 |
+| `BardJobFacts` | `acr/src/AEAssist4.JobPack.Bard/` | 职业事实唯一源（含 Codegen 生成的 `Generated/Facts.g.cs`） |
 
-**默认值**：全部是常量，没有外部参数文件。装配入口只有 `BardPolicy.Create`，它只收 `BardPolicyOptions`：训练器经 `EpisodePolicyOptions.ToPolicyOptions` 把 `EpisodeOptions` 映射过来。显式策略数据（排班项与标量参数）都在 `BardPolicyOptions` 与 `BardPolicyParameters` 里，没有外部参数文件。
+## 判据归属
 
-# 判据归属
+一条判据只归一层：
 
-一条判据只归一层。归属错了会出现「把确定性换成噪声」或「mask 藏在常量 0 里」。
-
-| 判据 | 归属 | 实现 |
+| 判据 | 归属层 | 实现 |
 |---|---|---|
-| 等级 / 复唱 / 射程 / 前提 / 织入槽 / 预拉 | 游戏事实 | `BardPlanningKernel.IsLegal`（`IsLegalIgnoringConstraints` 是同一段的"不查约束"入口，给候选展开用） |
-| 玩家禁用 / 关爆发 / 关 DoT（含定时抑制） | 玩家意图 | `BardConstraintSource.ContributeMerged` → 内核约束集（硬） |
-| 死亡 / 复活期间禁用 DoT 动作、保持爆发开关 | 产品行为 | `BardRecoveryController` 的 DoT 门（硬，进约束集）/ 爆发开关的软裁剪（进 ledger） |
-| 无可攻击目标不出手 | 环境事实 | `FrameQuery.HasAttackableTarget`（`BardResolver.ResolveGcd`） |
-| 零威力动作什么时候交 | 策略实现 | 收益算术给不出正值；`IPolicyProvider` 的替代实现可以在指定时刻交出 |
-| DoT 必须续期 | 安全冗余（用户设置） | `BardSafetyPolicy.TryGetForcedRefresh(in BardState, long, out BardAction)`，命中即改判（加价不行） |
-| 防御类零威力动作何时交 | 时间轴命令或宿主决策 | 内丹由宿主按全局血量阈值调度。行吟 / 大地神的抒情恋歌 / 光阴神的礼赞凯歌 / 亲疏自行由副本轴 `command` 节点经 `BardControl.RequestDefensive` 请求，三秒窗口内由 resolver 认领 |
-| 换歌会清空诗心（同一格内的先后） | 职业结构 | `ResourceDependency.Applies` / `IsDestroyer` / `IsDestroyedInput`：只在这一格确实还剩第二发时，让 `GreedyPolicy` 在「被清空的诗心出口」子域里再排一次 |
-| 起手这一瓶药喝不喝 | 玩家意图 | `BardOpenerGate.AllowsPotion`；拍数来自设置项 `opener` |
-| 外部时间轴窗禁爆发 | 环境事实 | `PlannerState.BurstWindowKnown && !InBurstWindow`，在候选域里拦掉 |
-| 歌轴覆盖时的换歌 | 排班（软裁剪） | `BardScheduler.CollectBlockedSongSwitches` → ledger；关掉裁剪档即回到"合法就先看收益" |
-| AoE 技能按覆盖数放大 | 环境事实 | `PlanEnemySlot.AoeCoverage` → `GreedyCandidates.Collect` 的 `coverage` 乘子 |
-| 每 GCD 周期至多 2 发 oGCD | 协议 | `BardResolver` 的 `MaxWeavesPerCycle` 与本周期 `RemainingWeaveCapacity` 取小 |
-| 倒计时窗口内才发预拉 | 协议 | `ExecutionWindow.PrePullOpenMs` → `IntentBuild.Gcd/Ogcd(prePull: true)` |
+| 等级 / 复唱 / 射程 / 前提 / 织入槽 / 预拉 | 游戏事实 | `BardPlanningKernel.IsLegal` / `IsLegalIgnoringConstraints` |
+| 玩家禁用 / 关爆发 / 关 DoT / 定时抑制 | 玩家意图（硬约束） | `BardConstraintSource.ContributeMerged` → 约束集 |
+| 死亡/复活 DoT 门、爆发保持、尾声保持 | 产品行为 | `BardRecoveryController`（硬门进约束集；保持进软裁剪并拦截排班强交） |
+| 无可攻击目标不出手 | 环境事实 | `FrameQuery.HasAttackableTarget`（`BardResolver`） |
+| 歌轴切点、爆发窗头开关、绝峰暂缓、窗头扣留 | 策略排班面 | `SchedulePlan` + `BardScheduler` / `BardScheduleArbiter` |
+| DoT 临断强制续期 | 安全冗余（用户设置） | `BardSafetyPolicy.TryGetForcedRefresh`（改判，非加价） |
+| 防御类零威力动作 | 宿主调度 / 时间轴命令 | 内丹归宿主全局阈值；行吟 / 抒情恋歌 / 礼赞凯歌 / 亲疏自行经 `BardControl.RequestDefensive` 认领（3s 窗） |
+| 同格换歌与诗心出口先后 | 职业结构 | `ResourceDependency`（仅在常规胜者为换歌且本周期剩余织入槽 ≥ 2 时生效） |
+| 外部时间轴禁爆发窗 | 环境事实（硬掩码） | `PlannerState.BurstWindowKnown && !InBurstWindow` |
+| AoE 技能按覆盖数放大 | 环境事实 | `PlanEnemySlot.AoeCoverage` → `GreedyCandidates.Collect` |
+| 每 GCD 周期至多 2 发 oGCD | 协议 | `BardResolver.MaxWeavesPerCycle = 2` 与宿主 `RemainingWeaveCapacity` 取小 |
+| 倒计时预拉窗口 | 协议 | `ExecutionWindow.PrePullOpenMs` → `IntentBuild.Gcd/Ogcd(prePull: true)` |
 
-两条容易误判的边界：
+- **防御动作收益为 0 而非被 mask**：`BardExpectedGain` 对零威力防御技返回 0，常规收益选择不会选中它们，仅由宿主阈值或时间轴命令触发。
+- **续期是改判而非加价**：`BardSafetyPolicy` 在策略选择后直接替换结果；安全层命中时 `BurstHeadHold` 对该动作自动豁免（`BardPruneRules` 放行并计 `LastPruneExemptions`）。
 
-- **防御动作的价是 0，不是被 mask**：`BardExpectedGain` 对零威力动作返回 0，所以收益算术事实上选不中它们。文档写「本包不打防御技」，不写「交给估值」。
-- **续期是改判，不是加价**：`BardSafetyPolicy` 命中时 `BardResolver` 直接把选择换成判据指定的那一个（两条都快断→伶牙俐齿，否则只补快断的那条）并计 `IronJawsOverrides`；把它做成增益项会让它和爆发箭竞争，实测会把 68 个 GCD 从 220 威力换成 100 威力。
+## 硬不变量
 
-# 不变量
-
-1. 宿主每帧至多一次动作提交；GCD 与 oGCD 各一个 resolver（`BardAiRotationEntry.Create`）。
-2. 每帧只刷新一次：两条 lane 共享同一份 `PlannerState`（`BardResolver` 的 `_refreshedAtMs` 帧门）。
-3. 决策面绕不过玩家控制、DoT 黑名单与复活保护：硬的那几条全部压在约束集与 `kernel.IsLegal`（`GreedyCandidates.Collect` 的 `IsLegalIgnoringConstraints` + `BardCandidateGate` 的硬过滤档），没有"先选再拒"的通道。
-4. 候选面只有「游戏事实 + 玩家意图 + 约束集」；战术判据要么进约束集，要么进策略实现，不再写进候选生成。三种约束作用（硬过滤 / 搜索排序 / 启发式裁剪）可分别关掉：全关时候选域等于纯机制合法集。
-5. **零威力动作里只有歌有价**：三件爆发开关与纷乱箭的收益恒 0，本轮默认不交；三首歌由 `BardSongValue.Delta` 按"诗心拍数 + coda 阶梯"定价，所以默认仍会换歌。
-6. **填充 GCD 永不被 Hold**：GCD 车道只要有合法候选就必须交出一发。
-7. DoT 在施加 / 刷新那一刻锁倍率，之后每跳按快照结算（`BardSessionMemory` / `PlanStatusSlot.DotSnapshot`）。
-8. 死亡帧清空计划与缓存；复活后重新求值，不续跑死前那一条（`BardRecoveryController` 识别边沿，`BardResolver` 清窗起点）。
-9. 裁决顺序由策略实现决定，不在架构里固定：`GreedyPolicy` 的顺序是资源存续依赖偏序 → 软裁少者优先 → 最大 Gain → 目录序号小者。依赖偏序只在「常规胜者是换歌、本格还剩 ≥2 发、域里有诗心出口」三件同时成立时生效。
-10. 时间轴是输入，不是 mask；它只让执行面避开窗口、让 DoT 估值终点按战斗结束收紧（`BardTimeline`）。
-11. 安全层在贪心之后覆盖，不在评分里加价（`BardSafetyPolicy` + `IronJawsOverrides`）。
-12. 安全参数不进策略数据：`iron_jaws_safety` 只出现在用户设置与安全层默认值里（[tuning.md](tuning.md)）。
+1. 每帧至多一次动作提交；GCD 与 oGCD 两条车道共享同一帧刷新（`_refreshedAtMs` 帧门）。
+2. 玩家控制、DoT 黑名单与复活硬门均在候选过滤阶段生效，不存在“先选再拒”的旁路。
+3. 约束三档（硬过滤 / 搜索排序 / 启发式裁剪）全关时，候选域严格等于纯机制合法集。
+4. 填充 GCD 永不被 Hold：GCD 车道存在合法候选时必交出一发；oGCD 车道最优 Gain ≤ 0 且无排班强交时不织入。
+5. DoT 在施加/刷新时刻锁定快照倍率与发动率，后续跳伤按快照结算。
+6. 死亡边沿冻结爆发窗锚点并清空在途缓存；死亡期两条车道均返回 `NoDecision`。
+7. `iron_jaws_safety` 只归用户设置与 `BardSafetyPolicy`，不进策略优化数据面。

@@ -1,66 +1,41 @@
-> 回答什么问题 / 读者 / 不回答什么：回答「训练与评估的时间花在哪、哪些地方已经并行、为什么不上 GPU、一次改动该拿什么当证据」；读者是要跑长任务或想提速的人。不回答「哪个策略更好」（见 [evaluation.md](evaluation.md)）、不回答命令全集（见 [tools/AEAssist4.BardAI.Trainer/AGENTS.md](../../tools/AEAssist4.BardAI.Trainer/AGENTS.md)）、不回答读数（由命令现取）。
+# 离线性能、并行边界与分配约束
 
-# 训练与评估的墙钟账
+离线工具（`acr/tools/AEAssist4.BardAI.Trainer`）的耗时集中在三处：构建配置（Debug 关闭 JIT 内联与边界消除，实测较 Release 慢约 3.2 倍）、模拟世界推进与逐帧候选求值。
 
-## 一句话
+## 构建配置纪律
 
-同一份代码，**Debug 比 Release 慢约 3.2 倍**，这是目前最大的一项；再往下是 rollout 与状态表的堆分配。能并行的只有「场」和「候选」两个维度，两者都已经在用了；**一场战斗内部是串行的**（世界状态机）。GPU 对这个负载不划算，理由见下。
+`Debug` 与 `Release` 共享工具输出目录 `Output/Tools/BardAI.Trainer/`，后一次构建覆盖前一次产物：
 
-## 实测（i7-12700K / 20 逻辑核，Release）
+- 计时、长跑、`search run` 与矩阵扫描前显式构建 Release：`dotnet build acr/tools/AEAssist4.BardAI.Trainer -c Release -p:Platform=x64`。
+- 直接运行产物 DLL，避免 `dotnet run` 默认触发 Debug 构建。
 
-命令：`AEAssist4.BardAI.Trainer.exe eval --suite=selection --allow-research`（5 场，合计 888 模拟秒）。
+## 并行机制与边界
 
-| 配置 | 墙钟 | 说明 |
-|---|---|---|
-| Debug | 12.1 s | `dotnet run` 的默认配置 |
-| Release | 3.6 s | 同一个二进制目录、同一份代码 |
-| Release，`--threads=1` | 4.0 s | 关掉场景并行后的对照 |
-| Release，场景并行（默认） | 2.4 s | 5 场各占一核；上限由最长的一场（lindwurm 378 秒）决定 |
-| Release，`--rotation=handwritten` | 0.63 s | 地板：世界推进 + 调度 + 记账 |
+副本与场景级并行由 `acr/tools/AEAssist4.CombatRoutine.Training/Host/ReplicaReplay.cs` 提供：按索引以 `Parallel.For` 派发，worker 持独立世界/宿主/审计，结果按原下标回填后主线程有序汇总。
 
-**读法**：`--rotation=handwritten` 是地板（世界推进 + 调度 + 记账）；候选生成与选择的决策成本在这之上。任何**改变候选数**的改动都会直接改行为，属于策略变更，不能当性能优化做。
-
-## 并行已经用在哪，以及它的边界
-
-| 位置 | 开关 | 默认 | 备注 |
+| 工作负载 | 并行维度 | 开关（默认逻辑核数） | 确定性 |
 |---|---|---|---|
-| 训练的候选 | `--threads` | 核数 | `Parallel.For` 逐个候选跑整族场景；这一层已经吃满 20 核 |
-| `eval --suite` | `--threads` | 核数 | 按场景并行（每场一份 `BardPolicy`，读数逐位不变） |
+| `eval --suite` | 场景间并行 | `--threads=N` | `--threads=1` 与 `N` 输出逐字节一致 |
+| `eval scenario --paired` | parse 间并行（单 parse 内两臂串行） | `--threads=N` | 按 parse 下标回填，顺序不变 |
+| `death-recovery` | 孪生轴并行 + 死亡格并行 | `--threads=N` | 按固定格序汇总 |
+| `search run` | 候选/副本并行 | `--threads=N` | 固定种子与下标汇总 |
 
-**不能并行的**：一场战斗的推进（下一个 100 ms 依赖上一个的结算）、以及 `train` 的世界内并行（候选维度已经满了，再嵌一层只会把线程池撑爆）。
+**不可并行边界**：单场世界状态机严格串行；不在候选并行内再嵌套世界内并行。`ReplicaReplay.Run` 通过 `ExceptionDispatchInfo` 重抛原始异常，避免 `AggregateException` 破坏参数错误退出码 2。
 
-所以「多线程」这条路的余量基本用完了；剩下的只有**每场更快**。
+## 内存分配约束
 
-## Debug 与 Release
+- **内联定长状态表**：`PlannerState` 各表采用 `[InlineArray]`（`acr/src/AEAssist.ACR.BardAI/Planning/PlanInlineTables.cs`），状态复制为纯值拷贝、零堆分配。`BardActions.SlotCapacity = 28`（`Valuation/BardActions.cs:23`）须等于 `BardAction` 稠密枚举成员数（静态构造器校验）；`[InlineArray]` 默认 `Equals`/`GetHashCode` 会抛 `NotSupportedException`，比较须逐字段实现。
+- **每帧分配门禁**：`acr/test/AEAssist4.CombatRoutine.Benchmarks/Program.cs` 在关闭 Server GC 的 x64 进程中跑 19 档场景（默认 10,000 预热 + 100,000 测量，可用 `AE4_BENCH_WARMUP_FRAMES` / `AE4_BENCH_FRAMES` 覆盖），`scenario decisions` 上限 `500 B/frame`，其余职业决策档上限 `64 B/frame`。
+- **硬件适配**：负载为串行状态机 + 小结构体拷贝 + 查表，受延迟与分配约束，不适合 GPU；提速顺序为 `Release 构建 → 降每帧分配与冗余重放 → 多进程按种子分片`。
 
-两个配置写到**同一个** `Output/Tools/BardAI.Trainer/`：最后一个 build 的配置会覆盖前一个。`dotnet run` 默认 Debug，而决策与内核是纯标量热循环，Debug 的 JIT 不内联、不做边界消除，慢 3.2 倍。规矩：
-
-- 计时、长跑、任何会写 artifact 的命令一律 `-c Release`；
-- 跑之前确认刚 build 的是 Release（同一条命令在 Debug 下只是"慢"，读数不变，所以很容易跑一整夜才发现）；
-- `--threads=1` 是给对照用的，不是提速。
-
-## 分配：状态表用 `[InlineArray]`
-
-`PlannerState` 的逐动作 / 状态表（`PlanInlineTables.cs`）是定长内联数组：`[InlineArray]` 把缓冲区直接放进结构体，因此状态复制是一次纯值拷贝、不分配堆数组。容量由 `PlanCapacity` 的常量给定；`BardActions.SlotCapacity = 28` 必须等于 `BardAction` 的成员数（静态构造器校验），且枚举值必须稠密递增。`[InlineArray]` 的生成 `Equals`/`GetHashCode` 会抛 `NotSupportedException`，需要逐字段比较。
-
-## GPU 为什么不划算（3070 Ti 也一样）
-
-- **不是浮点密集**：负载是状态机 + 结构体拷贝 + 查表，卡在延迟与分配上，不在 FLOPS 上；显存带宽帮不上。
-- **并行度不够**：被学的对象是 12 位二值策略的 55 维线性模型，每帧几百次乘加；世界推进在一场战斗内又是串行的。GPU 要的是上万条独立 lane。
-- **移植成本**：世界 + 策略是几千行 C#（`SimulatedCombatWorld` + `BardPolicy`），搬上 GPU 等于重写，还要重新证明浮点确定性。作为对照，把 Debug 换成 Release 是 3.2 倍，改一天就能拿到。
-
-真要压时间，正确的顺序是：Release → 减少每场开销（分配、前缀重放）→ 加机器（多个进程各跑一组 seed，反正训练本来就可分片）。**不要**为了 GPU 去改执行结构。
-
-## 怎么自己量
+## 同机配对计时
 
 ```powershell
-dotnet build tools/AEAssist4.BardAI.Trainer -c Release
-$exe = "Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.exe"
-Measure-Command { & $exe eval --suite=selection --allow-research }
-# 对照：关掉场景并行
-Measure-Command { & $exe eval --suite=selection --allow-research --threads=1 }
-# 地板：手工循环
-Measure-Command { & $exe eval --suite=selection --allow-research --rotation=handwritten }
+dotnet build acr/tools/AEAssist4.BardAI.Trainer -c Release -p:Platform=x64
+$dll = "Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll"
+Measure-Command { dotnet $dll eval --suite=selection --allow-research }
+Measure-Command { dotnet $dll eval --suite=selection --allow-research --threads=1 }
+Measure-Command { dotnet $dll eval --suite=selection --allow-research --rotation=handwritten }
 ```
 
-计时的唯一用途是**同机、同配置的配对比较**；绝对值受机器负载影响（同一台机器上同一命令能差 10%）。
+`--rotation=handwritten` 为世界推进与调度记账地板；计时仅作同机同配置配对比较。

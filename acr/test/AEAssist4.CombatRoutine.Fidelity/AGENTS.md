@@ -1,57 +1,37 @@
-# AEAssist4.CombatRoutine.Fidelity — 事件级保真度
+# AEAssist4.CombatRoutine.Fidelity — 事件级保真度与数据门禁测试
 
-重放工程：把日志动作重放进模拟世界、逐事件对账，回答「世界与日志差在哪」。
+将日志事件重放进模拟世界并逐事件对账，同时覆盖数据管道、职业事实哈希一致性、搜索空间、优先模型与自对弈测试。通用保真测量/对齐/认证实现来自 `AEAssist4.CombatRoutine.Training`，本工程承载诗人场景、配置与断言。
 
-唯一的逐事件重放门禁（CI 独立一步）；测量/对齐/认证实现来自 `AEAssist4.CombatRoutine.Training`，本工程只留诗人场景、配置与断言。
-
-## 目录
-
-- 直属 `FactsReconciliationTests.cs`：两个包暴露的 `FactsHash` 与各自事实内容算出来的一致。
-- 直属 `FactsDotClockTests.cs`：日志事实的 DoT 全局时钟证据。
-- 直属 `AxesConsensusTests.cs`：机器共识轴——可选中状态机、逐秒投票与低置信度、1 秒洞合并、人工轴 ±1000 ms 配对、两跑逐字节相同、`brd-axes-v1` 字段形状。
-- 直属 `PartyBuffsTests.cs`：队友 buff 相位——队友 / 自己 / 未知源归类、缺 `removebuff` 的战斗结束收口、nearest-rank 分位、两跑逐字节相同、`brd-party-buffs-v1` 字段形状。不读真实缓存，不重复轴测试。
-- 直属 `DirectWorldReplayTests.cs`：重放器的**排队重试语义**三条——踩在 GCD 中间记录的一发 oGCD 要等**动画锁**而不是等 GCD 转好（`AnOgcdRecordedInsideAGcdWindowIsNotMadeToWaitForTheGcd`，断言落在 1 600–2 000 ms）、GCD 自己仍要等 GCD 转好（`AGcdRecordedBeforeTheGcdIsUpStillWaits`）、动画锁没有一起放宽（`TheAnimationLockStillBlocksAnOgcdEvenWithTheRelaxedWait`，`QueuedMs > 0` 且不早于 1 600 ms）。变异读数：把等待量改回两条 lane 共用的 `max(剩余 GCD, 复唱)`，前两条同时红。这三条钉的规则一旦写错会吃掉 8 个百分点 recall。
-- 直属 `AddTargetTests.cs`：小怪落点单目标 DoT 动作（7406/7407/3560）落点测试，不设开关时不挪动，防止为匹配把 add 合并为 boss。
-- 直属 `SecondTargetTests.cs`：第二敌对落点路由精确性（只认 `boss2`），换算表只给第二落点用，不设开关时不挪动，防串目标。
-- 直属 `TargetClassificationTests.cs`：参考序列 target 分类（`FflogsSequenceImporter.ClassifyTarget`）及 null 回退。
-- 直属 `FflogsOfflineReadTests.cs`：`fflogs-v2-*` 的离线读缓存路径，缓存命中时不读凭据、未命中退出码 2。
-- 直属 `FidelityCastLedgerTests.cs`：行级 cast 对账表守恒、行级证据挂载与两跑逐字节确定性。
-- 直属 `FidelityCertificationTests.cs`：认证门自身判据（四态推导、UNTESTED 非通过、分母为 0 不补 0）。
-- 直属 `FidelityCertificationBuilderTests.cs`：认证项换算规则与真实分母核验（防偷换分母）。
-- 直属 `FidelityStrictMatcherTests.cs`：严格外部认证匹配器（动作/目标/类型一对一配对、双向报遗漏、禁止逐 parse 搜索时间偏移）。
-- 直属 `FidelityGateTests.cs`：对齐器与门的单元测试——DoT 窗口 ±1 跳容差与失败归因、add 窗口排除、buff 刷新不切段与 cast 锚点、阈值文件校验、identity / shift300 控制组、两次测量报告逐字节相同。测量与对齐实现来自 `AEAssist4.CombatRoutine.Training`，日志读取与重放入口来自 Trainer；合成数据集只写临时目录。**`TheReaderCollectsEverySelfAppliedStatusTheWorldModelsNotJustBattleVoice`** 钉日志侧读取器的范围：技能表建模的每个自身状态（125/128/2692/2964/3861/3862/3863 + 三首歌）都要真的产出区间，不能被判成 `unmodelled` 只计数。
-  直伤那一半在同一个文件里另有四条：`TheDamageReaderKeepsDirectHitsAndAutoAttacksOnSeparateTracks`（直伤留在原始 `guid` 空间、DoT 伤害仍归 DoT、自动攻击走独立通道）、`ADirectHitIsMatchedOnItsCastAnchorNotOnTheDamageTimestamp`（**锚到 cast 而不是 `damage.timestamp`**；同一夹具传空锚点必须判成没对上）、`AnActionTheWorldDoesNotModelIsNamedInsteadOfCountedAgainstIt`（`Unmapped` 是**逐事件列表**不是计数，按动作汇总的是 `UnmappedByAction`）、`OneWorldHitCannotBeReusedToMatchSeveralLogHits`（贪心配对一条世界事件只配一次）。变异读数：`AnchorOf(...)` 换成 `entry.AtMs` ⇒ 第二条红；`IsAutoAttack` 短路 ⇒ 第三条红；`IsDot` 只认状态 id 不认 `1_000_000 + statusId` ⇒ 第三条红。
-- 直属 `Top20ScoreTests.cs`：计分尺子的合成样本门禁——手算 ratio of means、完全相等的样本不给优效、重复种子不增加有效样本、种子梯子缩不小按 report 聚类的区间、门判在聚类下界而不是点估计、未取整阈值拒绝 0.979999、KPI 按方向取上下界且 `referenceRelative` 容差在同一次重采样上重算、Holm 单调且 `--primary-fight` 跳过校正、缺一侧的行落排除而不是补值、环境哈希不符让 `paired-identity` 失败、无误差证书只发 in-model、两次运行 `settingsHash` 相同、单侧下界不是两侧下端的改名、命令用法错误与必守门失败退出码。
-- 直属 `Top20AuditTests.cs`：冻结清单的合成语料门禁——完整 parse 建行与 10 条必守门、缺 `events.jsonl` 落排除而不是补 0、稀疏 `combatantinfo` 让 substats 保持 `unknown` 且带 reason、重复缓存按动作序列身份选对副本、同 report 多场共用一份分组与划分、两跑逐字节相同且从不读 `.token.json`、`--out` 落进语料 / 未知 `--set` / 缺 `--source-commit` / schedule 与常量不符四种失败面。
-- 直属 `Top20EnvironmentTests.cs`：逐 parse 环境事件证据折成不可变 `EnvironmentSpec` 的语义测试。
+工程引用宿主 `AEAssist4`、`Simulation`、`Contracts`、`ImGuiEx` 与 ACR 侧 `BardAI`、四个 `JobPack.*`、`BardAI.Trainer`、`BardAI.Research`、`CombatRoutine.Training`、`CombatRoutine.DataPipeline`。
 
 ## 直属类型
 
-`AddTargetTests`、`AxesConsensusTests`、`DirectWorldReplayTests`、`FactsDotClockTests`、`FactsReconciliationTests`、`FflogsOfflineReadTests`、`FidelityCastLedgerTests`、`FidelityCertificationBuilderTests`、`FidelityCertificationTests`、`FidelityGateTests`、`FidelityStrictMatcherTests`、`PartyBuffsTests`、`SecondTargetTests`、`TargetClassificationTests`、`Top20AuditTests`、`Top20EnvironmentTests`、`Top20ScoreTests`。
+- **基础与注册**：`JobIds`（含 `StatusTable` / `ActionTable` / `ObjectTable` / `FixtureStatusTable` / `ItemTable`）、`JobPackRegistration`（`ModuleInitializer` 注册四职业包）、`ConsoleCaptureCollection`。
+- **保真重放与认证**：`DirectWorldReplayTests`、`FidelityCastLedgerTests`、`FidelityCertificationTests`、`FidelityCertificationBuilderTests`、`FidelityStrictMatcherTests`、`FidelityGateTests`、`AddTargetTests`、`SecondTargetTests`、`TargetClassificationTests`。
+- **事实与数据管道**：`FactsReconciliationTests`、`FactsDotClockTests`、`AxesConsensusTests`、`PartyBuffsTests`、`FflogsBardActorPickerTests`、`FflogsOfflineReadTests`、`JobProfileTests`、`ReferencePipelineTests`、`LearnedFactAlignmentTests`、`Top20AuditTests`、`Top20EnvironmentTests`、`Top20ScoreTests`。
+- **规划、搜索与自对弈**：`HardSetTests`、`LeagueStoreTests`、`LearnedCrnTests`、`MatchLedgerTests`、`PfspSamplerTests`、`PriorityFactsTests`、`PriorityModelTests`、`PriorityTableCandidateProfileTests`、`PriorityTableTests`、`RegretProposalTests`、`ResponseSolveOptionTests`、`SearchSpaceTests`、`SelfPlayMatchTests`、`WindowPlacerTests`。
 
-## 引用
+## 目录
 
-- `test/AEAssist4.Simulation`：重放的对象。
-- `tools/AEAssist4.CombatRoutine.DataPipeline`：轴、事实与参考序列的读取与对齐实现。
-- `tools/AEAssist4.CombatRoutine.Training`：通用保真测量/对齐/认证实现；本工程只放诗人场景与断言。
-- `tools/AEAssist4.BardAI.Trainer`：诗人侧日志读取、重放与报告入口。
-- `src/AEAssist.ACR.BardAI`：诗人包的动作目录与调优先验；职业事实在 `src/AEAssist4.JobPack.Bard/`，世界与包共享同一份契约类型。
+| 目录 | 职责 |
+|---|---|
+| `Scenarios/` | `brd-ids.json`：测试用诗人状态/动作/对象 ID 表，随输出复制并由 `JobIds` 加载 |
 
-## 职业 id
+## 关键门禁语义
 
-`Scenarios/brd-ids.json` 是测试用的职业 id 表，由 `JobIds.cs` 从输出目录加载；测试只引用语义名。换职业时换 JSON 与场景类，不改测量实现。
+- **重放排队语义**（`DirectWorldReplayTests`）：GCD 窗口内的 oGCD 只等动画锁而非 GCD 转好；GCD 仍等 GCD 转好；动画锁始终生效。
+- **目标落点隔离**（`AddTargetTests`、`SecondTargetTests`）：小怪单目标 DoT（7406/7407/3560）与第二敌对目标（`boss2`）路由默认不合并、不串目标。
+- **状态与直伤对账**（`FidelityGateTests`）：日志读取器覆盖技能表建模的全部自身状态（125/128/2692/2964/3861/3862/3863 与三首歌）；直伤与自动攻击分轨、直伤锚定施法时刻而非伤害时间戳、未建模动作保留逐事件列表（`Unmapped` / `UnmappedByAction`）、单条世界事件不可重复配对。
+- **Top20 审计与评分**（`Top20AuditTests`、`Top20ScoreTests`、`Top20EnvironmentTests`）：缺失缓存/字段落排除并附 reason 而不补 0；报告级聚类 bootstrap 取单侧下界，双跑逐字节确定且不触碰凭据文件。
+- **事实对账**（`FactsReconciliationTests`）：核验各职业包暴露的 `FactsHash` 与其自身事实一致。
 
 ## 本地约定
 
-- 测试只碰 `TemporaryDirectory` 风格的临时目录；不读真缓存、不写 `artifacts/`。
-- 重放断言在这一层：`FidelityGateTests` 用合成数据集跑 `FidelityFightRunner`（不读真实 artifacts），并把报告 JSON 两跑对比。
+- 全部测试仅使用临时目录，不读真实 FFLogs 缓存、不写仓库 `artifacts/`。
+- `Scenarios/brd-ids.json` 提供语义名映射，测试不写死零散数字 ID。
 
 ## 验证
 
 ```powershell
-dotnet build test/AEAssist4.CombatRoutine.Fidelity
-test/AEAssist4.CombatRoutine.Fidelity/bin/x64/Debug/AEAssist4.CombatRoutine.Fidelity.exe -noColor
+dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64
 ```
-
-CI 用 `dotnet test test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64`；本机 vstest testhost 不可用时用上面的 in-process runner（TMP/TEMP 指到工作区）。
-
