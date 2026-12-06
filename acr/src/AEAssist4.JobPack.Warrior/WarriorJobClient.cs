@@ -7,6 +7,8 @@ namespace AEAssist4.JobPack.Warrior;
 /// <summary>职业包通过帧快照向时间轴和诊断提供兽魂。</summary>
 internal sealed class WarriorJobClient : IJobClient
 {
+    public (uint ActionId, uint StatusId)? TankStance => (WarriorActions.Defiance.CanonicalId, DefianceStatus);
+
     public IReadOnlyList<JobGaugeBound> GaugeBounds { get; } = [new(BeastField.Id, BeastField.Name, BeastCap)];
 
     public IReadOnlyList<JobStatsDebugField> StatsDebugFields { get; } =

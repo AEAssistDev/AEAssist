@@ -1,3 +1,5 @@
+using AEAssist4.CombatRoutine.Contracts;
+
 namespace AEAssist4.Framework.MemApi;
 // 游戏数据（技能/物品名）MemApi 接口。
 
@@ -5,6 +7,9 @@ public interface IMemApiData
 {
     /// <summary>获取技能名称 (来自 Lumina 数据表)</summary>
     string? GetActionName(uint actionId);
+
+    /// <summary>获取职业的基础职业；没有转职前形态时为职业本身，读不到时为 null。</summary>
+    JobId? GetBaseJob(JobId job) => null;
 
     /// <summary>查询动作明确标注的物理或魔法类型。其它类型与未知值返回 null。</summary>
     ActionDamageType? GetActionDamageType(uint actionId) => null;

@@ -7,6 +7,7 @@ namespace AEAssist4.JobPack.Warrior;
 internal sealed class WarriorJobWorld : IJobWorld
 {
     private static readonly FrozenDictionary<string, uint> ActionIdsByKey = WarriorActions.Catalog.Entries
+        .Append(WarriorActions.Defiance)
         .ToFrozenDictionary(
             entry => entry.Key.Value,
             entry => entry.Kind == ActionKind.Potion ? 0u : entry.CanonicalId,

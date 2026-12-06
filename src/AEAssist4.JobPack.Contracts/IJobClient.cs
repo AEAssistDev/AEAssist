@@ -19,6 +19,9 @@ public interface IJobClient
 
     /// <summary>调试面板要展示的字段表。</summary>
     IReadOnlyList<JobStatsDebugField> StatsDebugFields { get; }
+
+    /// <summary>开启盾姿的动作和常驻状态；没有盾姿时返回 null。</summary>
+    (uint ActionId, uint StatusId)? TankStance => null;
 }
 
 // 一个量谱字段的钳位上界：FieldId 为强类型字段标识，Field 为诊断日志展示名。

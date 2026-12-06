@@ -368,16 +368,27 @@ public sealed class WarriorCombatRunTests
         Assert.DoesNotContain(attempts, attempt => attempt.ActualId == 7533 || attempt.TargetObjectId == loose + 1);
     }
 
-    [Fact]
-    public void AutoPullEnablesDefianceAndTagsAnUnselectedNearbyPack()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutoPullTagsAnUnselectedNearbyPackAndLeavesDefianceToTheHost(bool autoTankStance)
     {
         var world = AutoPullWorld(distance: 4f);
         world.SetCurrentTarget(null);
         world.SetStatuses([]);
 
-        var attempts = Run(world, 2500, ("auto-pull", true));
+        var attempts = RunWithFrames(world, 1000, (_, _) =>
+            App.Resolve<Configuration>().CombatRoutine.AutoTankStance = autoTankStance,
+            ("auto-pull", true));
 
-        Assert.Equal(new[] { 48u, 41u }, attempts.Select(attempt => attempt.ActualId));
+        Assert.Equal(41u, attempts.First(attempt => attempt.ActionKind == ActionKind.Gcd).ActualId);
+        if (autoTankStance)
+        {
+            Assert.Equal(48u, attempts[0].ActualId);
+            Assert.Equal("host.action", Assert.Single(attempts, attempt => attempt.ActualId == 48).Source);
+        }
+        else
+            Assert.DoesNotContain(attempts, attempt => attempt.ActualId == 48);
     }
 
     [Fact]
@@ -566,7 +577,8 @@ public sealed class WarriorCombatRunTests
         var defaults = Run(world, 5000);
         Assert.DoesNotContain(defaults, a => a.ActualId is 43 or 48 or 3552 or 25751);
 
-        var stanceOnly = Run(World(hp: 10), 5000, ("defiance", true));
+        var stanceOnly = RunWithFrames(World(hp: 10), 5000, (_, _) =>
+            App.Resolve<Configuration>().CombatRoutine.AutoTankStance = true);
         Assert.Single(stanceOnly, a => a.ActualId == 48 && a.TargetObjectId == world.Player.ObjectId);
         Assert.DoesNotContain(stanceOnly, a => a.ActualId is 43 or 3552 or 25751);
 

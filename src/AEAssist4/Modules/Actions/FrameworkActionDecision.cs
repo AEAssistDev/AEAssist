@@ -2,12 +2,13 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.JobPack;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 
 namespace AEAssist4.Actions;
 
 // 框架按战斗事实和全局配置选择共通技能，交由战斗调度器校验和提交。
-internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IMemApiAction actions)
+internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IMemApiAction actions, IMemApiData? data = null)
 {
     private const uint SecondWindId = 7541;
     private const uint LucidDreamingId = 7562;
@@ -18,17 +19,20 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private static readonly ActionCatalogKey SecondWindKey = new("host.action.second-wind");
     private static readonly ActionCatalogKey LucidDreamingKey = new("host.action.lucid-dreaming");
     private static readonly ActionCatalogKey PelotonKey = new("host.action.peloton");
+    private static readonly ActionCatalogKey TankStanceKey = new("host.action.tank-stance");
     private readonly FrameworkRaiseDecision _raise = new(settings, actions);
     private readonly FrameworkInterruptDecision _interrupt = new(settings, actions);
     private long _secondWindRetryAtMs = long.MinValue;
     private long _lucidDreamingRetryAtMs = long.MinValue;
     private long _pelotonRetryAtMs = long.MinValue;
+    private long _tankStanceRetryAtMs = long.MinValue;
 
     public static bool OwnsKey(ActionCatalogKey key) =>
-        key == SecondWindKey || key == LucidDreamingKey || key == PelotonKey
+        key == SecondWindKey || key == LucidDreamingKey || key == PelotonKey || IsTankStance(key)
         || FrameworkRaiseDecision.OwnsKey(key) || FrameworkInterruptDecision.OwnsKey(key);
 
     public static bool IsRaise(ActionCatalogKey key) => FrameworkRaiseDecision.IsRaise(key);
+    public static bool IsTankStance(ActionCatalogKey key) => key == TankStanceKey;
 
     public void NoteFailure(ActionCatalogKey key, long nowMs)
     {
@@ -38,6 +42,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             _lucidDreamingRetryAtMs = nowMs + RetryDelayMs;
         else if (key == PelotonKey)
             _pelotonRetryAtMs = nowMs + RetryDelayMs;
+        else if (key == TankStanceKey)
+            _tankStanceRetryAtMs = nowMs + RetryDelayMs;
         else if (FrameworkRaiseDecision.OwnsKey(key))
             _raise.DelayRetryUntil(nowMs + RetryDelayMs);
         else if (FrameworkInterruptDecision.OwnsKey(key))
@@ -49,6 +55,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         _secondWindRetryAtMs = long.MinValue;
         _lucidDreamingRetryAtMs = long.MinValue;
         _pelotonRetryAtMs = long.MinValue;
+        _tankStanceRetryAtMs = long.MinValue;
         _raise.DelayRetryUntil(long.MinValue);
         _interrupt.DelayRetryUntil(long.MinValue);
     }
@@ -62,6 +69,32 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         return raise is not null || holdFrame || !canUseOgcd
             ? raise : SelectLucidDreaming(frame) ?? SelectPeloton(frame);
     }
+
+    public FrameworkActionChoice? SelectTankStance(in CombatFrame frame)
+    {
+        if (!settings.AutoTankStance || frame.Header.SampledAtMs < _tankStanceRetryAtMs || frame.Encounter.IsPvp != false
+            || frame.Player is not { JobId: { } job, Role: JobRole.Tank, IsDead: false })
+            return null;
+
+        var stance = JobPackRegistry.For(job)?.Client.TankStance ?? BaseTankStance(data?.GetBaseJob(job) ?? job);
+        // 盾姿是常驻状态，剩余时间为 0 时仍然有效。状态未同步时也拒绝按钮的解除形态。
+        if (stance is not { } entry || FrameQuery.Status(frame, frame.Player.ObjectId, entry.StatusId) is not null
+            || actions.CheckActionChange(entry.ActionId) != entry.ActionId || !CanUse(entry.ActionId))
+            return null;
+
+        return new(new(TankStanceKey, ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self,
+            Source: "host.action", PrePull: true), entry.ActionId);
+    }
+
+    // 未安装职业包时，从游戏表里的基础职业取共用盾姿。
+    private static (uint ActionId, uint StatusId)? BaseTankStance(JobId job) => job switch
+    {
+        JobId.Gladiator => (28, 79), // 钢铁信念
+        JobId.Marauder => (48, 91), // 守护
+        JobId.DarkKnight => (3629, 743), // 深恶痛绝
+        JobId.Gunbreaker => (16142, 1833), // 王室亲卫
+        _ => null
+    };
 
     private FrameworkActionChoice? SelectSecondWind(in CombatFrame frame)
     {

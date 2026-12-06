@@ -202,6 +202,21 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(6, gcds.Count(x => x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
     }
 
+    [Fact]
+    public void CountdownAndCombatStartLeaveDisabledSchedulingOff()
+    {
+        var trace = Run(10_000, enableBurst: true, schedulerEnabled: false,
+            prepare: world => PrepareCountdown(world, 5_000),
+            onFrame: (world, elapsed) =>
+            {
+                if (elapsed == 5_000)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null, CombatElapsedMs = 0 });
+            },
+            inspect: _ => Assert.False(App.Resolve<ICombatRoutineService>().IsEnabled));
+
+        Assert.Empty(trace);
+    }
+
     [Theory]
     [InlineData((byte)1, SplitShot, false)]
     [InlineData((byte)9, HotShot, false)]
@@ -1365,7 +1380,7 @@ public sealed class MachinistCombatRunTests
         RecordingPluginLog? probeLog = null, int stepMs = 100, Action<TargetSelectorSettings>? targeting = null,
         Action<SimulatedCombatWorld, uint>? onAction = null, IMemApiTargetOutline? outline = null,
         string robotBattery = "auto", bool wildfireBossOnly = false,
-        int? secondWindHp = null)
+        int? secondWindHp = null, bool schedulerEnabled = true)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
@@ -1398,7 +1413,6 @@ public sealed class MachinistCombatRunTests
             var targetSettings = App.Resolve<Configuration>().TargetSelector;
             // 模拟器会加载其他用例留下的设置；在第一帧前归零，避免它们改掉本用例的起始目标。
             targetSettings.Enabled = false;
-            targetSettings.SmartMode = false;
             targetSettings.PrioritizeAttackMarkers = false;
             targetSettings.KeepCurrentTarget = false;
             targetSettings.ExcludeTrainingDummies = false;
@@ -1414,7 +1428,7 @@ public sealed class MachinistCombatRunTests
             Assert.True(ui.SetControl("robot-battery", SettingValue.FromOptionKey(robotBattery)));
             ui.PublishFrame();
             targeting?.Invoke(targetSettings);
-            combat.IsEnabled = true;
+            combat.IsEnabled = schedulerEnabled;
 
             var trace = new List<(long, uint, SimulatedActionKind)>();
             int recorded = 0;

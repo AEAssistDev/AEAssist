@@ -59,8 +59,6 @@ public sealed class CombatScheduler
     private long _lastFrameMs;
     private bool _submittedThisFrame;
     private bool _stopped;
-    /// <summary>本帧 opener 是否刚被激活（倒计时/战斗开始）。每帧开头清零，供 service 层读取后自动启用。</summary>
-    internal bool OpenerJustActivated { get; private set; }
     /// <summary>开怪窗口还剩多少毫秒（0 = 没开）。诊断心跳与离线用例读这一个读数。</summary>
     internal long PullWindowRemainingMs => Math.Max(0, _pullWindowUntilMs - _lastFrameMs);
     private bool _entered;
@@ -295,18 +293,12 @@ public sealed class CombatScheduler
         _entered = false;
     }
 
-    public void Restart(IRotationCallbackHost? rotation) => Restart(rotation, preserveOpener: false);
-
-    // 倒计时先激活 opener、服务随后自动启用时，恢复执行但保留刚激活且尚未提交的序列。
-    internal void RestartForOpener(IRotationCallbackHost? rotation) => Restart(rotation, preserveOpener: true);
-
-    private void Restart(IRotationCallbackHost? rotation, bool preserveOpener)
+    public void Restart(IRotationCallbackHost? rotation)
     {
         if (!_stopped) return;
         _stopped = false;
         _pausedAt = null;
-        if (!preserveOpener)
-            _plan.ClearActivation();
+        _plan.ClearActivation();
         _attempts.Reset();
         _diagnostics.ResetGates();
         _epoch++;
@@ -456,12 +448,12 @@ public sealed class CombatScheduler
         LastResult = default;
         _executingFrame = frame.Header.SampledAtMs;
         _submittedThisFrame = false;
-        OpenerJustActivated = false;
         _diagnostics.NoteFrameStart();
         ObserveScope(in frame);
         _manualActions.Observe(frame, hostState.ManualActionsEnabled && enabled && !paused && !_stopped && rotation is not null);
         ObservePullWindow(in frame);
-        TryActivateOpener(in frame);
+        if (enabled && !paused && !_stopped)
+            TryActivateOpener(in frame);
         Settle(in frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
         _priority.Queue.Expire(hostState.NowMs);
         LastWindow = CalculateWindow(hostState, PrePullOpenMsOf(in frame));
@@ -556,13 +548,15 @@ public sealed class CombatScheduler
         {
             var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
             var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame);
-            if (selection is { } action && !_attempts.HasSubmittedAction(action.ActionId)
-                && (action.Target ?? ActionTargetResolver.Resolve(frame, action.Intent.Target).Target) is { } target)
-                return new(action.Intent, DecisionSource.FrameworkAction, null, false,
-                    FrozenAction: new(ContractErrorCode.None, action.ActionId, target) { ExpectedCastTimeMs = action.CastTimeMs });
+            if (selection is { } action && PrepareFrameworkAction(frame, action) is { Intent: not null } prepared)
+                return prepared;
             if (holdFrame)
                 return new(null, DecisionSource.FrameworkAction, null, true);
         }
+
+        var stance = SelectTankStance(packageFrame, hostState);
+        if (stance.Intent is not null)
+            return stance;
 
         if (_dutyActions is { } duty && !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
             && duty.Select(packageFrame, LastWindow.CanSubmitGcd,
@@ -725,6 +719,20 @@ public sealed class CombatScheduler
             return new(intent, source, null, false, request);
         }
         return null;
+    }
+
+    private FrameDecision SelectTankStance(in CombatFrame frame, in ExecutionHostState state) =>
+        ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, state, allowPrePull: true)
+        && _frameworkActionDecision?.SelectTankStance(frame) is { } action
+            ? PrepareFrameworkAction(frame, action) : default;
+
+    private FrameDecision PrepareFrameworkAction(in CombatFrame frame, in FrameworkActionChoice action)
+    {
+        if (_attempts.HasSubmittedAction(action.ActionId)
+            || (action.Target ?? ActionTargetResolver.Resolve(frame, action.Intent.Target).Target) is not { } target)
+            return default;
+        return new(action.Intent, DecisionSource.FrameworkAction, null, false,
+            FrozenAction: new(ContractErrorCode.None, action.ActionId, target) { ExpectedCastTimeMs = action.CastTimeMs });
     }
 
     // 这一步该不该给 GCD 让位：它是 oGCD、"有位置就插"，而本帧 GCD 已经能交出去（进排队窗口且本周期还没提交过）。
@@ -1005,7 +1013,6 @@ public sealed class CombatScheduler
         var (activatedKey, policy, alreadyActivated) = _plan.TryActivateOpener(frame);
         if (activatedKey is not null)
         {
-            OpenerJustActivated = true;
             if (_diagnostics.Enabled)
                 CoreLogger.Info($"ACR opener: activated plan={activatedKey} policy={policy} territory={frame.Header.TerritoryId} runtime={frame.Header.RuntimeSessionId}");
             return;

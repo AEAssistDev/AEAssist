@@ -212,6 +212,7 @@ public sealed class EnemyTargetRankerTests
             [Enemy(11, 10, 35, 60) with { HitboxRadiusYalms = 6 }, Enemy(12, 8, 55, 400),
                 Enemy(13, 12, 25, 30), Enemy(14, 14, 80, 100), Enemy(15, 16, 6, 70)],
             15, 13, 12, 14, 11);
+        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
         var picked = new EnemyTargetRanker([]).Pick(frame, new() { Priority = priority }, preserveCurrent: false);
         Assert.Equal(expected, picked?.ObjectId);
     }
@@ -228,6 +229,7 @@ public sealed class EnemyTargetRankerTests
                 Enemy(17, 1, 100, 100), Enemy(18, 60, 100, 100), Enemy(19, 1, 100, 100) with { PositionYalms = null }],
             11, 14, 15, 16, 17, 18, 19)
             with { BlockedTargets = new BlockedTarget[] { new(17, 1_100) } };
+        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
         var ranker = new EnemyTargetRanker([]);
         Assert.Equal(11UL, ranker.Pick(frame, new(), false)?.ObjectId);
         Assert.Equal(12UL, ranker.Pick(frame with { EnemyList = new(Availability.Unavailable, default) }, new(), false)?.ObjectId);
@@ -243,34 +245,38 @@ public sealed class EnemyTargetRankerTests
         Assert.Equal(13UL, ranker.Pick(outsideCombat, new(), false)?.ObjectId);
     }
 
-    [Fact]
-    public void SmartFieldCombatPrefersThePlayersAttackerAndIgnoresOtherFights()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OrdinaryFieldRequiresEnemyListMembershipRegardlessOfPlayerCombat(bool inCombat)
     {
         var frame = Frame([
             Enemy(11, 2) with { CurrentTargetObjectId = 99 },
             Enemy(12, 8) with { CurrentTargetObjectId = 1 },
-            Enemy(13, 9, hp: 900) with { CurrentTargetObjectId = 1 }
+            Enemy(13, 9, hp: 900) with { CurrentTargetObjectId = 1 },
+            Enemy(14, 1) with { CurrentTargetObjectId = 1, IsTreasureHuntEnemy = true }
         ], 11, 12, 13);
+        frame = frame with { Encounter = frame.Encounter with { InCombat = inCombat } };
         var ranker = new EnemyTargetRanker([]);
-        var settings = new TargetSelectorSettings { SmartMode = true, Priority = TargetSelectorPriority.HighestCurrentHp };
+        var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.HighestCurrentHp };
         Assert.Equal(12UL, ranker.Pick(frame, settings, false)?.ObjectId);
 
         var unavailable = frame with { EnemyList = new(Availability.Unavailable, default) };
-        Assert.Equal(12UL, ranker.Pick(unavailable, settings, false)?.ObjectId);
-        Assert.Null(ranker.Pick(unavailable with { Entities = frame.Entities[..1] }, settings, false));
+        Assert.Null(ranker.Pick(unavailable, settings, false));
         Assert.Null(ranker.Pick(frame with { EnemyList = new(Availability.Available, default) }, settings, false));
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SelectsAtThirtyYalmsBetweenHitboxesAndExcludesEnemiesBeyondIt(bool smartMode)
+    [InlineData(DutyState.None)]
+    [InlineData(DutyState.InProgress)]
+    public void SelectsAtThirtyYalmsBetweenHitboxesAndExcludesEnemiesBeyondIt(DutyState duty)
     {
         var frame = Frame([
             Enemy(11, 32) with { HitboxRadiusYalms = 2 },
             Enemy(12, 30.25f, hp: 200) with { CurrentTargetObjectId = 1 }
         ], 11, 12);
-        var settings = new TargetSelectorSettings { SmartMode = smartMode, Priority = TargetSelectorPriority.HighestCurrentHp };
+        frame = frame with { Encounter = frame.Encounter with { DutyState = duty } };
+        var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.HighestCurrentHp };
 
         Assert.Equal(11UL, new EnemyTargetRanker([]).Pick(frame, settings, false)?.ObjectId);
     }
@@ -285,45 +291,64 @@ public sealed class EnemyTargetRankerTests
         ], 12, 13);
         frame = frame with { Encounter = frame.Encounter with { ActiveFateId = 400 } };
         var ranker = new EnemyTargetRanker([]);
-        var settings = new TargetSelectorSettings { SmartMode = true };
+        var settings = new TargetSelectorSettings();
         Assert.Equal(13UL, ranker.Pick(frame, settings, false)?.ObjectId);
         Assert.Equal(11UL, ranker.Pick(frame with { EnemyList = new(Availability.Available, default) }, settings, false)?.ObjectId);
+    }
 
-        settings.SmartPriority = TargetSelectorPriority.Nearest;
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeepDungeonUsesEnemyCombatStatusRegardlessOfPlayerCombatOrEnmity(bool inCombat)
+    {
+        var frame = Frame([Enemy(11, 1) with { InCombat = false }, Enemy(12, 6), Enemy(13, 9)], 11, 13);
+        frame = frame with { Encounter = frame.Encounter with { InCombat = inCombat, InDeepDungeon = true, DutyState = DutyState.InProgress } };
+        var ranker = new EnemyTargetRanker([]);
+        var settings = new TargetSelectorSettings();
         Assert.Equal(12UL, ranker.Pick(frame, settings, false)?.ObjectId);
+        Assert.Equal(12UL, ranker.Pick(frame with { EnemyList = new(Availability.Available, default) }, settings, false)?.ObjectId);
+        Assert.Equal(12UL, ranker.Pick(frame with { EnemyList = new(Availability.Unavailable, default) }, settings, false)?.ObjectId);
+        Assert.Null(ranker.Pick(frame with { Entities = frame.Entities[..1] }, settings, false));
     }
 
     [Fact]
-    public void SmartDeepDungeonWaitsForAnAvailableEnemyListInCombat()
+    public void DeepDungeonAoeCountsOtherPlayersEnemiesAndKeepsAdmittedPrimaryTargets()
     {
-        var frame = Frame([Enemy(11, 1), Enemy(12, 6)], 12);
+        var frame = Frame([Enemy(11, 1) with { InCombat = false }, Enemy(12, 4), Enemy(13, 6), Enemy(14, 8)], 11, 13, 14);
         frame = frame with { Encounter = frame.Encounter with { InDeepDungeon = true, DutyState = DutyState.InProgress } };
         var ranker = new EnemyTargetRanker([]);
-        var settings = new TargetSelectorSettings { SmartMode = true };
-        Assert.Null(ranker.Pick(frame with { EnemyList = new(Availability.Unavailable, default) }, settings, false));
-        Assert.Equal(12UL, ranker.Pick(frame, settings, false)?.ObjectId);
+        var provider = new AoeProvider(13);
+
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, out var advice, provider)?.ObjectId);
+        Assert.Equal(13UL, advice.ObjectId);
+        Assert.Equal(new ulong[] { 13, 14 }, provider.CandidateIds);
+        Assert.Equal(new ulong[] { 12, 13, 14 }, provider.EnemyIds);
+        Assert.Equal(new ulong[] { 11 }, provider.ExcludedIds);
     }
 
     [Fact]
-    public void SmartDutyUsesMechanicPriorityBeforeFinishingAnEnemy()
+    public void OrdinaryDutyUsesFixedPriorityAfterMechanicsEvenWithAnEliteMarkNearby()
     {
         var frame = Frame([
-            Enemy(11, 1) with { IsHuntMark = true },
+            Enemy(11, 1, hp: 60) with { IsHuntMark = true, CurrentTargetObjectId = 1 },
             Enemy(12, 5, hp: 5),
-            Enemy(13, 7)
+            Enemy(13, 7, hp: 90)
         ], 11, 12, 13);
         frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
-        var settings = new TargetSelectorSettings { SmartMode = true };
+        var settings = new TargetSelectorSettings
+        {
+            Priority = TargetSelectorPriority.HighestCurrentHp
+        };
 
-        Assert.Equal(12UL, new EnemyTargetRanker([]).Pick(frame, settings, false)?.ObjectId);
-        settings.SmartPriority = TargetSelectorPriority.Nearest;
-        Assert.Equal(13UL, new EnemyTargetRanker([new Rule(70, 13, 10)]).Pick(frame, settings, false)?.ObjectId);
+        Assert.Equal(13UL, new EnemyTargetRanker([]).Pick(frame, settings, false)?.ObjectId);
+        Assert.Equal(12UL, new EnemyTargetRanker([new Rule(70, 12, 10)]).Pick(frame, settings, false)?.ObjectId);
     }
 
     [Fact]
     public void TiesRetainCurrentEnemyAndHaveStableFallback()
     {
         var frame = Frame([Enemy(12, 5, 50, 100), Enemy(11, 4, 50, 100), Enemy(9, 1, 1, 10) with { CurrentHp = null }], 12, 11, 9);
+        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
         var ranker = new EnemyTargetRanker([]);
         var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.LowestCurrentHp };
         Assert.Equal(11UL, ranker.Pick(frame, settings, false)?.ObjectId);
@@ -352,6 +377,7 @@ public sealed class EnemyTargetRankerTests
             entities[i] = Enemy(listed[i], 10, (uint)i + 1, 100);
         }
         var frame = Frame(entities, listed);
+        frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
         var settings = new TargetSelectorSettings { Priority = TargetSelectorPriority.HighestCurrentHp };
         var ranker = new EnemyTargetRanker([]);
         for (var i = 0; i < 512; i++)

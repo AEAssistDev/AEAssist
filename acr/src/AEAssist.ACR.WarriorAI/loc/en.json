@@ -1,5 +1,4 @@
 {
-  "ai.war.defiance": "Enable Defiance in combat",
   "ai.war.auto_pull": "Pull dungeon trash and maintain top enmity",
   "ai.war.countdown_pull": "Pull with Tomahawk at the end of a countdown",
   "ai.war.potion": "Use strength potion in even-minute burst windows",
