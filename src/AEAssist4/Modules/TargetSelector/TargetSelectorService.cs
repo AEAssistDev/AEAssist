@@ -7,7 +7,7 @@ using AEAssist4.Framework.OnlineData;
 
 namespace AEAssist4.TargetSelector;
 
-// 在节流与手动切换宽限期之外选优；每次最多向游戏提交一个硬目标。
+// 按战斗帧评估 AoE 建议，按用户设置自动切换或清除硬目标。
 [Service(typeof(ICombatFrameTargetSelector))]
 internal sealed class TargetSelectorService(
     Configuration configuration,
@@ -25,7 +25,7 @@ internal sealed class TargetSelectorService(
     private (uint TerritoryId, ulong RuntimeSessionId, ulong PlayerId)? _scope;
     private ulong? _observedTarget;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
-    private (bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
+    private (bool AutoSelectEnabled, bool PrioritizeAttackMarkers, TargetSelectorPriority Priority,
         ushort? ActiveFateId, bool InDeepDungeon, bool WaitingForDuty) _strategy;
     private long _nextEvaluationAtMs;
     private long _preserveCurrentUntilMs;
@@ -47,7 +47,12 @@ internal sealed class TargetSelectorService(
     {
         selectedObjectId = 0;
         aoeDecision = default;
-        if (configuration.TargetSelector is not { Enabled: true } settings
+        var inDeepDungeon = frame.Encounter.InDeepDungeon == true;
+        // 通用副本等待起始圈解开。深层迷宫检查敌人自身的进战状态。
+        var waitingForDuty = frame.Encounter.IsDutyStarted == false && !inDeepDungeon;
+        var canScoreAoe = !waitingForDuty && aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
+        if (configuration.TargetSelector is not { } settings
+            || (!settings.Enabled && !canScoreAoe)
             || frame.Header.TerritoryId == 0
             || frame.Encounter.IsPvp != false
             || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
@@ -78,9 +83,6 @@ internal sealed class TargetSelectorService(
             _aoeDecision = default;
         }
 
-        var inDeepDungeon = frame.Encounter.InDeepDungeon == true;
-        // 通用副本等待起始圈解开。深层迷宫检查敌人自身的进战状态。
-        var waitingForDuty = frame.Encounter.IsDutyStarted == false && !inDeepDungeon;
         if (waitingForDuty && !SmartTargetContext.IsFieldTreasureHuntArea(frame))
         {
             _nextEvaluationAtMs = now;
@@ -88,9 +90,11 @@ internal sealed class TargetSelectorService(
             return false;
         }
 
-        var canScoreAoe = !waitingForDuty && aoe is not null && EnemyTargetRanker.CanScoreAoe(frame);
+        if (!settings.Enabled)
+            _automaticTarget = null;
+
         var provider = (canScoreAoe, canScoreAoe ? epoch : 0);
-        var strategy = (settings.PrioritizeAttackMarkers, settings.Priority,
+        var strategy = (settings.Enabled, settings.PrioritizeAttackMarkers, settings.Priority,
             frame.Encounter.ActiveFateId, inDeepDungeon, waitingForDuty);
         if (provider != _aoeProvider || strategy != _strategy)
         {
@@ -124,6 +128,9 @@ internal sealed class TargetSelectorService(
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
             out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty);
         _aoeDecision = aoeDecision;
+        if (!settings.Enabled)
+            return false;
+
         if (ranked is not { } candidate)
         {
             // 没有替代目标时，只释放选择器自己留下的已被排除或超出活动范围的目标。

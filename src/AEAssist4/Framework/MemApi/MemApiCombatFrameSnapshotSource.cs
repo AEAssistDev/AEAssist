@@ -357,7 +357,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsBetweenAreas = betweenAreas,
             IsDutyStarted = duty.IsDutyStarted(),
             IsDungeon = info is { ContentType.IsValid: true } content ? content.ContentType.RowId == DungeonContentType : null,
-            ActiveFateId = configuration?.TargetSelector is { Enabled: true } && !betweenAreas && !condition[ConditionFlag.BetweenAreas51]
+            ActiveFateId = !betweenAreas && !condition[ConditionFlag.BetweenAreas51]
                 ? ReadActiveFateId() : null
         };
         return true;
@@ -575,7 +575,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         var flags = battleChara?.StatusFlags ?? StatusFlags.None;
         var isDummy = IsDummy(battleChara);
         var category = GetCategory(gameObject, isDummy == true, partyIds);
-        var sampleTargetActivity = category == CombatEntityCategory.Hostile && configuration?.TargetSelector is { Enabled: true };
+        var sampleTargetActivity = category == CombatEntityCategory.Hostile;
         var markerTargetId = !targetMarkers.IsEmpty && gameObject.ObjectKind == ObjectKind.BattleNpc ? gameObject.GameObjectId : 0;
         return new EntitySnapshot(gameObject.EntityId, gameObject.BaseId, category,
             gameObject.Position, gameObject.HitboxRadius, gameObject.Rotation,
@@ -609,7 +609,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     }
 
     private ReadOnlySpan<GameObjectId> ReadTargetMarkers() =>
-        configuration?.TargetSelector is { Enabled: true } settings
+        configuration?.TargetSelector is { } settings
             ? NativeTargetMarkers.Read(settings.PrioritizeAttackMarkers, settings.ExcludeIgnoreMarkedTargets) : default;
 
     private static unsafe ushort? ReadActiveFateId()

@@ -8,7 +8,7 @@
 
 | 设置项 | 属性名 | 默认值 | 说明 |
 |---|---|---|---|
-| 自动选择敌人 | `Enabled` | `false` | 总开关 |
+| 自动选择敌人 | `Enabled` | `false` | 允许插件自动选中、切换或清除硬目标 |
 | 优先选中攻击标记目标 | `PrioritizeAttackMarkers` | `false` | 在允许候选中优先选「攻击 1」–「攻击 8」（按编号升序），再按其他条件排序 |
 | 排除带禁止标记的目标 | `ExcludeIgnoreMarkedTargets` | `false` | 从自动选敌与 AoE 选优中排除带「禁止 1」/「禁止 2」的敌人 |
 | 排除训练假人 | `ExcludeTrainingDummies` | `false` | 按帧中 `IsDummy` 标记排除训练假人，不强制清除手动选中的训练假人 |
@@ -46,7 +46,7 @@
 
 ## 联动 ACR 的 AoE 选优
 
-总开关开启、副本战斗中（`DutyState == InProgress && InCombat == true`）、玩家未读条、ACR 启用且无活动序列时，选择器调用当前 ACR 的可选 `IAoeTargetingProvider`（经 `.AoeTargeting(callback)` 注册）：
+开启「启用 AoE」后，选择器在副本战斗中（`DutyState == InProgress && InCombat == true`）、玩家未读条、ACR 启用且无活动序列时调用当前 ACR 的可选 `IAoeTargetingProvider`（经 `.AoeTargeting(callback)` 注册）。关闭「自动选择敌人」时，AoE 建议与技能目标描边照常生效：
 
 - 副本排除规则先执行，仅最高副本优先级的候选参与 AoE 主目标比较，其余可攻击敌人计入覆盖统计；
 - AoE 建议须覆盖至少 2 个允许攻击的敌人，且不命中任何被过滤的存活敌人（含副本排除、禁止标记、无敌、列表外或视线阻挡单位）；

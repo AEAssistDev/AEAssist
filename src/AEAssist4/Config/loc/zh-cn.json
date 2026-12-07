@@ -111,7 +111,7 @@
   "target_selector.exclude_training_dummies": "排除训练假人",
   "target_selector.keep_current_target": "当前有目标时不切换",
   "target_selector.priority": "固定选敌优先级",
-  "target_selector.help": "副本战斗中，支持联动的 ACR 可为 AoE 技能单独指定目标，兼容「当前有目标时不切换」。手动切换后会短暂保留目标，开怪倒计时期间不会切换。",
+  "target_selector.help": "「自动选择敌人」只控制插件是否自动切换或清除硬目标。开启「启用 AoE」后，支持此功能的 ACR 可在副本战斗中为范围技能单独选择目标。手动切换后会短暂保留硬目标，开怪倒计时期间暂停自动切换。",
   "target_selector.nearest": "离自己最近",
   "target_selector.highest_max_hp": "最大生命值最高",
   "target_selector.lowest_max_hp": "最大生命值最低",

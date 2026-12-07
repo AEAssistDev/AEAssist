@@ -61,7 +61,8 @@ public sealed class MachinistCombatRunTests
     [InlineData(true, true, false, SpreadShot, 11UL)]
     [InlineData(true, false, false, SplitShot, 10UL)]
     [InlineData(true, true, true, SpreadShot, 11UL)]
-    [InlineData(false, true, false, SplitShot, 10UL)]
+    [InlineData(false, true, false, SpreadShot, 11UL)]
+    [InlineData(false, false, false, SplitShot, 10UL)]
     public void DutyTargetingFindsTheConePackAndRespectsTheFrameworkAoeSwitch(
         bool targeting, bool aoe, bool keep, uint firstGcd, ulong target)
     {
@@ -108,8 +109,10 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(12UL, actualTarget);
     }
 
-    [Fact]
-    public void DutyTargetingResortsTheHardTargetAndOutlinesTheSeparateAoeTargetOnSubmission()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DutyTargetingOutlinesTheSeparateAoeTargetAndOnlyResortsTheHardTargetWhenEnabled(bool autoSelect)
     {
         var outline = new RecordingTargetOutline();
         long? submittedAt = null;
@@ -125,16 +128,14 @@ public sealed class MachinistCombatRunTests
             world.PutOnRecast(HotShot, 0);
         }, targeting: settings =>
         {
-            settings.Enabled = true;
+            settings.Enabled = autoSelect;
             settings.Priority = TargetSelectorPriority.HighestMaxHp;
         }, outline: outline, onFrame: (world, elapsed) =>
         {
             if (elapsed == 800)
                 App.Resolve<Configuration>().TargetSelector.Priority = TargetSelectorPriority.Nearest;
-            if (elapsed <= 800)
-                Assert.Equal(10UL, world.CurrentTargetObjectId);
-            if (elapsed >= 1_000)
-                Assert.Equal(14UL, world.CurrentTargetObjectId);
+            if (!autoSelect || elapsed <= 800 || elapsed >= 1_000)
+                Assert.Equal(autoSelect && elapsed >= 1_000 ? 14UL : 10UL, world.CurrentTargetObjectId);
 
             var expected = submittedAt is { } at && world.MonotonicTimeMs < at + 2_500 ? 11UL : (ulong?)null;
             Assert.Equal(expected, outline.TargetId);

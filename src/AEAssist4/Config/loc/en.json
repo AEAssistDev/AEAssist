@@ -111,7 +111,7 @@
   "target_selector.exclude_training_dummies": "Exclude training dummies",
   "target_selector.keep_current_target": "Keep current target while selected",
   "target_selector.priority": "Fixed target priority",
-  "target_selector.help": "During duty combat, supported ACRs can aim an AoE action at a separate target, including when Keep current target is enabled. Holds your target briefly after a manual switch and never switches during the pull countdown.",
+  "target_selector.help": "Automatically select enemies controls whether the plugin switches or clears your hard target. With AoE enabled, supported ACRs can choose a separate target for AoE actions during duty combat. Automatic switching waits briefly after manual targeting and pauses during the pull countdown.",
   "target_selector.nearest": "Nearest",
   "target_selector.highest_max_hp": "Highest maximum HP",
   "target_selector.lowest_max_hp": "Lowest maximum HP",

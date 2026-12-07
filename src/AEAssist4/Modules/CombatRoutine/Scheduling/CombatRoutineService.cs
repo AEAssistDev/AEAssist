@@ -407,7 +407,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         if (_aoeOutline is not { } outline)
             return;
 
-        if (!frame.AoeDisabled && executionEnabled && !IsPaused && !IsStopped && _configuration.TargetSelector.Enabled
+        if (!frame.AoeDisabled && executionEnabled && !IsPaused && !IsStopped
             && frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress }
             && frame.Header.RuntimeSessionId == outline.Scope.RuntimeSessionId
             && frame.Header.TerritoryId == outline.Scope.TerritoryId
