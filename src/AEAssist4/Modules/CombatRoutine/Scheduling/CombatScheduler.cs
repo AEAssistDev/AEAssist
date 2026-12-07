@@ -492,7 +492,8 @@ public sealed class CombatScheduler
         PendingPriorityRequest? PrioritySource,
         bool StopFrame,
         MitigationRequest? Mitigation = null,
-        FrozenSubmission? FrozenAction = null);
+        FrozenSubmission? FrozenAction = null,
+        bool MitigationPreparation = false);
 
     // 本帧意图的决策来源：决定提交后的反馈路径。
     private enum DecisionSource : byte
@@ -716,7 +717,7 @@ public sealed class CombatScheduler
             var intent = new ActionIntent(action.ActionKey, ActionKind.Ogcd, ActionLane.Ogcd, action.Target,
                 DeadlineMs: IncomingDamageMitigation.Deadline(request),
                 Source: tankBuster ? "tank-buster-mitigation" : "mitigation");
-            return new(intent, source, null, false, request);
+            return new(intent, source, null, false, request, MitigationPreparation: action.IsPreparation);
         }
         return null;
     }
@@ -751,7 +752,7 @@ public sealed class CombatScheduler
             _priority.Queue.RecordSelected(priority, hostState.NowMs);
         LastResult = Submit(intent, in packageFrame, hostState, host, rotation, decision);
         if (decision.Mitigation is { } mitigation)
-            _mitigation?.Record(mitigation, LastResult.AttemptId, hostState.NowMs);
+            _mitigation?.Record(mitigation, LastResult.AttemptId, hostState.NowMs, decision.MitigationPreparation);
         if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
             _frameworkActionDecision?.NoteFailure(intent.ActionKey, hostState.NowMs);
         if (decision.Source == DecisionSource.DutyAction && !LastResult.Succeeded && decision.FrozenAction is { } dutyAction)
@@ -911,6 +912,8 @@ public sealed class CombatScheduler
         var requestId = _priority.Queue.TakeBound(attempt.Id);
         if (requestId is { } bound)
             _priority.Queue.RecordAttemptTerminal(bound, state, _settleAtMs);
+        if (state == ActionAttemptState.Confirmed)
+            _mitigation?.Confirm(attempt.Id, _settleAtMs);
         // 服务器拒绝/超时 = 该次动作失败：记警告日志（含来源），队列已释放，本帧/后续帧的决策管线可再决策。
         if (state is ActionAttemptState.Rejected or ActionAttemptState.TimedOut)
         {

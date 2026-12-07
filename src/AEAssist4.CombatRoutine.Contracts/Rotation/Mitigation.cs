@@ -32,7 +32,11 @@ public enum DamageMarkerKind : byte
 }
 
 /// <summary>本次减伤使用的能力技与目标，动作键必须来自当前循环的目录。</summary>
-public readonly record struct MitigationAction(ActionCatalogKey ActionKey, ActionTarget Target);
+public readonly record struct MitigationAction(ActionCatalogKey ActionKey, ActionTarget Target)
+{
+    /// <summary>动作确认后允许宿主为同一伤害机制继续求值，例如把准备好的个人盾转换成团盾。</summary>
+    public bool IsPreparation { get; init; }
+}
 
 /// <summary>按伤害机制选择减伤能力技；返回 null 表示当前不出手。宿主可能在后续帧重新求值。</summary>
 public delegate MitigationAction? MitigationCallback(ICombatFrame frame, ICallbackContext context, MitigationRequest request);

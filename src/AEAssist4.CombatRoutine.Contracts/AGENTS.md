@@ -1,6 +1,6 @@
 # CombatRoutine Contracts — ACR 与宿主的 ABI
 
-独立 ABI 程序集（`net10.0`）：提供纯值、接口、枚举及只依赖纯值的时间轴解析、校验与查询类型。不引用 Core、Dalamud、ImGui，不读文件、不读实时帧；唯一 `ProjectReference` 是 `AEAssist4.Analyzers`。加载期通过 `CombatRoutineContractVersion`（`Current = 1`、`MinSupported = 1`）与 `CombatRoutinePackageAttribute.ContractVersion` 完成显式 ABI 版本握手。
+独立 ABI 程序集（`net10.0`）：提供纯值、接口、枚举及只依赖纯值的时间轴解析、校验与查询类型。不引用 Core、Dalamud、ImGui，不读文件、不读实时帧；唯一 `ProjectReference` 是 `AEAssist4.Analyzers`。加载期通过 `CombatRoutineContractVersion`（`Current = 2`、`MinSupported = 1`）与 `CombatRoutinePackageAttribute.ContractVersion` 完成显式 ABI 版本握手。
 
 ## 本目录顶层类型
 

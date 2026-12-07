@@ -43,18 +43,20 @@ public sealed class MemApiEntityClassificationTests
         const uint dummyId = 5;
         IGameObject[] objects =
         [
-            BattleNpc(1, 19063, new(0, 0, 7), StatusFlags.Hostile),
-            BattleNpc(2, 1008, new(1, 0, 6), StatusFlags.InCombat),
+            BattleNpc(1, 19063, new(0, 0, 7), StatusFlags.None),
+            BattleNpc(2, 1008, new(1, 0, 6), StatusFlags.InCombat | StatusFlags.Hostile),
             BattleNpc(3, 10490, new(-1, 0, 6), StatusFlags.InCombat),
             BattleNpc(4, 19035, new(1, 0, 7), StatusFlags.InCombat),
             BattleNpc(dummyId, 1000, new(0, 0, 20), StatusFlags.None),
         ];
-        var source = Source(objects, dummyId);
+        var source = Source(objects, dummyId, attackableId: 1);
         var entities = new EntitySnapshot[objects.Length];
         Assert.True(source.TryCopyEntities(entities, out var count));
         var frame = default(CombatFrame) with { Entities = entities.AsMemory(0, count) };
         Assert.Equal(1, FrameQuery.CountHostileHits(frame, new AoeCone(Vector3.Zero, 0, 12, MathF.PI / 4)));
         Assert.True(FrameQuery.HasAttackableTarget(frame with { CurrentTarget = new(dummyId) }));
+        Assert.True(entities[0].IsHostile);
+        Assert.False(entities[1].IsHostile);
         Assert.False(entities[0].InCombat);
         Assert.True(entities[1].InCombat);
         Assert.True(entities[2].InCombat);
@@ -145,7 +147,7 @@ public sealed class MemApiEntityClassificationTests
         public CastInfo Cast;
     }
 
-    private static MemApiCombatFrameSnapshotSource Source(IGameObject[] objects, uint? dummyId = null)
+    private static MemApiCombatFrameSnapshotSource Source(IGameObject[] objects, uint? dummyId = null, uint? attackableId = null)
     {
         var table = DispatchProxyStub.Create<IObjectTable>((method, args) => method.Name switch
         {
@@ -156,7 +158,8 @@ public sealed class MemApiEntityClassificationTests
         var party = DispatchProxyStub.Create<IPartyList>((method, _) => DispatchProxyStub.Default(method.ReturnType));
         var combat = DispatchProxyStub.Create<IMemApiCombat>((method, args) => method.Name == "IsDummy"
             ? args?[0] is IBattleChara actor && actor.EntityId == dummyId : DispatchProxyStub.Default(method.ReturnType));
-        var target = DispatchProxyStub.Create<IMemApiTarget>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var target = DispatchProxyStub.Create<IMemApiTarget>((method, args) => method.Name == nameof(IMemApiTarget.CanAttackBattleNpc)
+            ? args?[0] is IGameObject actor && actor.EntityId == attackableId : DispatchProxyStub.Default(method.ReturnType));
         var data = DispatchProxyStub.Create<IMemApiData>((method, args) => method.Name == "GetStatusCanDispel"
             ? (bool?)((uint)args![0]! == 1457) : DispatchProxyStub.Default(method.ReturnType));
         return new MemApiCombatFrameSnapshotSource(

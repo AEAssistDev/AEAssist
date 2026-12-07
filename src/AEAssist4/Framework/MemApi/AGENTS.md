@@ -41,7 +41,7 @@
 
 ## 敌对列表、标记与描边
 
-- 实体表与当前目标共用分类：非小队 `BattleNpc` 读 `StatusFlags.Hostile`，训练木桩（`MemApiCombat.TrainingDummyNameId = 541`，`MemApiCombat.cs:167`）单独标为可攻击目标，宠物/召唤物/助战 NPC 不算敌人。
+- 实体表与当前目标共用分类：非小队 `BattleNpc` 通过 `CanUseActionOnTarget(7411, target)` 判定敌对，训练木桩（`MemApiCombat.TrainingDummyNameId = 541`）单独标为可攻击目标。原始敌对标志只用于区分副本敌对列表外的机制目标。
 - 敌对列表只读 `UIState.Instance()->Hater`（32 槽，仅 `EntityId` 与 `Enmity`，无血量/可选性，需结合实体分区与 `CheckActionRange` 判定）；不用 `AgentHUD` 的队友仇恨条。它归属 `ICombatFrameSnapshotSource`（`SupportsEnemyList` + `TryCopyEnemyList`），采样失败整帧跳过，不发“0 敌人”可信帧。
 - `NativeTargetMarkers` 在框架线程借用 `MarkingController` 目标标记表（攻击 1–8 槽位 `[0,1,2,3,4,14,15,16]`，禁止 `[8,9]`）。
 - `MemApiTarget.TrySetHostileTarget` 按候选 `ObjectId` 复核实时 `DataId`、敌对/木桩性、存活、可选性与预期当前硬目标一致后再切换，并读回确认。

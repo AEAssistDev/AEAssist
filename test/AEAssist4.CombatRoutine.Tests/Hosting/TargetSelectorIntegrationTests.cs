@@ -722,6 +722,106 @@ public sealed class TargetSelectorIntegrationTests
         Assert.Equal(11UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TitanPrioritizesTargetableGraniteGaolOutsideTheEnemyList(bool hostile)
+    {
+        var world = World();
+        world.SetHeader(293, 1);
+        world.SetEncounter(world.Encounter with { ContentId = 60, DutyState = DutyState.InProgress, IsDutyStarted = true });
+        var titan = new SimEntity(EnemyTargetRankerTests.Enemy(11, 4) with { DataId = 247, AttackMarkerNumber = 1 }, "Titan");
+        var gaol = EnemyTargetRankerTests.Enemy(12, 15, hp: 3417) with
+        {
+            DataId = 1505, Category = hostile ? CombatEntityCategory.Hostile : CombatEntityCategory.Friendly,
+            IsHostile = hostile, InCombat = false
+        };
+        var boulder = new SimEntity(gaol with { ObjectId = 13, DataId = 1443 }, "Bomb Boulder")
+        {
+            ObjectKind = SimObjectKind.BattleNpc
+        };
+        world.SetEnemyList([11]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.PrioritizeAttackMarkers = true;
+        settings.ExcludeIgnoreMarkedTargets = true;
+
+        AssertTarget(gaol with { IsTargetable = false }, 11);
+        AssertTarget(gaol with { HasIgnoreMarker = true }, 11);
+        AssertTarget(gaol, 12);
+        AssertTarget(gaol with { CurrentHp = 0, IsDead = true }, 11);
+
+        void AssertTarget(EntitySnapshot snapshot, ulong expected)
+        {
+            var stone = new SimEntity(snapshot, "Granite Gaol") { ObjectKind = SimObjectKind.BattleNpc };
+            world.SetEntities([titan, stone, boulder]);
+            world.Advance(160);
+            Publish(provider, routine);
+            Assert.Equal(expected, world.CurrentTargetObjectId);
+            Assert.Equal(expected, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+        }
+    }
+
+    [Fact]
+    public void OrdinaryDutyCanSelectAnAttackableNeutralBattleNpcWithoutADutyRule()
+    {
+        var world = World();
+        world.SetHeader(70, 1);
+        world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress, IsDutyStarted = true });
+        var boss = new SimEntity(EnemyTargetRankerTests.Enemy(11, 15), "Boss");
+        var neutral = EnemyTargetRankerTests.Enemy(12, 5) with
+        {
+            Category = CombatEntityCategory.Friendly, IsHostile = false, InCombat = false, BattleNpcNameId = 1804
+        };
+        var npc = new SimEntity(neutral, "Attackable mechanism") { ObjectKind = SimObjectKind.BattleNpc };
+        var ally = npc with { Snapshot = neutral with { ObjectId = 13, PositionYalms = new Vector3(3, 0, 0) } };
+        world.SetEnemyList([11]);
+        world.SetEntities([boss, npc, ally]);
+        world.DeclareActionUsableOnTarget(13, 7411, false);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        world.DeclareActionUsableOnTarget(12, 7411, true);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+
+        world.SetEntities([boss, npc with { Snapshot = neutral with { CurrentHp = 0, IsDead = true } }, ally]);
+        world.Advance(160);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void OrdinaryDutyAdmitsUnlistedEnemyFightingThePartyAndLeavesOtherPacksAlone()
+    {
+        var world = World();
+        world.SetHeader(70, 1);
+        world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress, IsDutyStarted = true });
+        world.SetParty([new(2, 31, JobId.Warrior, 100, 10_000, 10_000, 10_000, 10_000, false)]);
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 20), "Listed"),
+            new(EnemyTargetRankerTests.Enemy(12, 10) with { InCombat = true, CurrentTargetObjectId = 31 }, "Fighting teammate"),
+            new(EnemyTargetRankerTests.Enemy(13, 2) with { InCombat = false, CurrentTargetObjectId = null }, "Unpulled"),
+            new(EnemyTargetRankerTests.Enemy(14, 3) with { InCombat = true, CurrentTargetObjectId = 32 }, "Fighting outsider")
+        ]);
+        world.SetEnemyList([11]);
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+        Assert.Equal(12UL, routine.Snapshot.LastFrame.CurrentTarget.ObjectId);
+    }
+
     [Fact]
     public void LiveSetterRejectsChangedCurrentTargetAndRecycledEntityIdentity()
     {
@@ -734,6 +834,27 @@ public sealed class TargetSelectorIntegrationTests
         Assert.False(targets.TrySetHostileTarget(11, 42, 12));
         Assert.Equal(12UL, world.CurrentTargetObjectId);
         Assert.True(targets.TrySetHostileTarget(11, 11, 12));
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void HostileTargetSetterUsesAction7411OverTheRawHostileFlag()
+    {
+        var world = World();
+        var mechanic = EnemyTargetRankerTests.Enemy(11, 5) with { Category = CombatEntityCategory.Friendly, IsHostile = false };
+        world.SetEntities([
+            new SimEntity(mechanic, "Attackable mechanism") { ObjectKind = SimObjectKind.BattleNpc },
+            new(EnemyTargetRankerTests.Enemy(12, 8), "Rejected enemy")
+        ]);
+        world.DeclareActionUsableOnTarget(11, 7, false);
+        world.DeclareActionUsableOnTarget(11, 7411, true);
+        world.DeclareActionUsableOnTarget(12, 7, true);
+        world.DeclareActionUsableOnTarget(12, 7411, false);
+        using var provider = Services(world);
+        var targets = provider.GetRequiredService<IMemApiTarget>();
+
+        Assert.False(targets.TrySetHostileTarget(12, 12, null));
+        Assert.True(targets.TrySetHostileTarget(11, 11, null));
         Assert.Equal(11UL, world.CurrentTargetObjectId);
     }
 

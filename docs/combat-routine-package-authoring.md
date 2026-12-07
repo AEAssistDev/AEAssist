@@ -4,7 +4,7 @@
 
 ## 边界与 ABI
 
-- **版本握手**：包程序集必须标注 `[assembly: CombatRoutinePackage("PackageId")]`（可选 `ContractVersion`，默认等于 `CombatRoutineContractVersion.Current`）。宿主加载时核对 `ContractVersion` 落在 `[CombatRoutineContractVersion.MinSupported, CombatRoutineContractVersion.Current]`（当前均为 `1`），不兼容直接拒载。
+- **版本握手**：包程序集必须标注 `[assembly: CombatRoutinePackage("PackageId")]`（可选 `ContractVersion`，默认等于 `CombatRoutineContractVersion.Current`）。宿主加载时核对 `ContractVersion` 落在 `[CombatRoutineContractVersion.MinSupported, CombatRoutineContractVersion.Current]`（当前为 `[1, 2]`），不兼容直接拒载。
 - **引用边界**：ACR 项目只引用 `AEAssist4.CombatRoutine.Contracts`（`Private=false`），不得引用 Core。自定义 UI tab 可引用 `Dalamud.Bindings.ImGui`；需要宿主服务时经 `ICombatRoutinePackageHost.Start(ICombatRoutineHostAbilities)` 通过 `host.Services.Get<T>()` 获取。
 - **信任与加载**：ACR 是同进程受信任内部 DLL，必须包含唯一 `IRoutinePackage`。宿主仅从 `ACR/{目录名}/{目录名}.dll` 加载，复用默认加载上下文中的 Contracts 与 Dalamud/Lumina 程序集，其余依赖从包目录私有解析；目录内不得复制宿主契约 DLL。
 - **生命周期借用约束**：`CombatFrame`、借用集合与回调上下文仅在当前回调返回前有效。跨帧只保存标量，禁止缓存 frame、memory、context、delegate 或宿主对象。
@@ -23,6 +23,7 @@
 
 - **团伤减伤**：`rotation.Mitigation((frame, context, request) => action)`。开启宿主「自动减伤」后，框架按在线 `AoeActions.json` 识别副本敌方读条，并按在线资源识别普通分摊、连续分摊（`MitigationRequest.MarkerKind == MultiHitStack`）与分散特效。仅观察到特效时 `CasterObjectId` 与动作 ID 为 0，框架按观察时刻加 3 秒估算 `ImpactAtMs`。
   - 回调返回 `new MitigationAction(key, ActionTarget.Self)` 或（`CasterObjectId` 有效时）`ActionTarget.ForObjectId(request.CasterObjectId)`；`key` 必须是当前目录已声明的 oGCD。不适用时返回 `null`。同一读条或同批标记成功提交后去重。
+  - 需要连续施放时，将前置动作的 `IsPreparation` 设为 `true`，并在包上显式声明 `ContractVersion` 为 2 或更高版本。宿主等待该动作确认，随后可针对仍在有效窗口内的同一机制重新调用回调，例如先上个人盾再转团盾。后续动作走常规插槽检查，成功提交后去重。
 - **死刑减伤**：坦克循环通过 `rotation.TankBusterMitigation(callback, includePartyTargets: false)` 接收宿主匹配的 `TankDeathSentence.json` 读条或 `TankBusterVfx.json` 特效，确认目标位于 `MitigationRequest.TargetObjectId`。`includePartyTargets: true` 时在自身死刑与团伤之后额外处理指向队友的死刑。
 - **循环内读取开关**：通过 `ICombatFrame.AutoMitigationEnabled` 读取本帧「自动减伤」状态。
 - **停手状态**：ACR 处于运行或手动暂停时，命中在线 `NoCastingStatus.json` 状态会暂停动作提交与时间轴派发，并取消当前读条、原生队列动作与自动攻击；状态消失后恢复。

@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.TargetSelector;
 using Xunit;
@@ -10,6 +11,9 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 直接用发布帧的候选事实验证通用排序、准入和副本优先级。
 public sealed class EnemyTargetRankerTests
 {
+    private static readonly IMemApiTarget Targets =
+        DispatchProxyStub.Create<IMemApiTarget>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+
     [Fact]
     public void AoeProviderReceivesOnlyTheHighestDutyCandidatesAndCannotReintroduceExcludedTargets()
     {
@@ -47,7 +51,7 @@ public sealed class EnemyTargetRankerTests
             Statuses = new StatusSnapshot[] { new(frame.Player.ObjectId, 4560, null, 180_000, null) }
         };
         var configuration = new Configuration { TargetSelector = new() { Enabled = true, KeepCurrentTarget = true } };
-        var selector = new TargetSelectorService(configuration, null!, [new PilgrimsTraverseTargetRule()]);
+        var selector = new TargetSelectorService(configuration, Targets, [new PilgrimsTraverseTargetRule()]);
         var provider = new AoeProvider(11);
 
         Assert.False(selector.TrySelectTarget(frame, provider, 1, out _, out var advice));
@@ -94,7 +98,7 @@ public sealed class EnemyTargetRankerTests
         };
         IReadOnlySet<uint>? statusIds = null;
         var configuration = new Configuration { TargetSelector = new() { Enabled = true, KeepCurrentTarget = true } };
-        var selector = new TargetSelectorService(configuration, null!, [], () => statusIds);
+        var selector = new TargetSelectorService(configuration, Targets, [], () => statusIds);
         var provider = new AoeProvider(11);
 
         Assert.False(selector.TrySelectTarget(frame, provider, 1, out _, out var advice));
@@ -134,7 +138,7 @@ public sealed class EnemyTargetRankerTests
         {
             TargetSelector = new() { Enabled = true, KeepCurrentTarget = true, ExcludeIgnoreMarkedTargets = true }
         };
-        var selector = new TargetSelectorService(configuration, null!, []);
+        var selector = new TargetSelectorService(configuration, Targets, []);
         var provider = new AoeProvider(11);
         Assert.False(selector.TrySelectTarget(frame, provider, 1, out _, out var advice));
         Assert.Equal(11UL, advice.ObjectId);

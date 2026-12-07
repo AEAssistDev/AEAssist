@@ -2,7 +2,7 @@
 
 ## 支持范围
 
-- **Contracts ABI 版本握手**：`CombatRoutineContractVersion`（`Current = 1`、`MinSupported = 1`）与 `[assembly: CombatRoutinePackage(..., ContractVersion = ...)]`。宿主加载包时校验版本兼容性，不兼容即拒绝加载；Contracts 程序集始终由宿主默认加载上下文提供，保证类型身份唯一。
+- **Contracts ABI 版本握手**：`CombatRoutineContractVersion`（`Current = 2`、`MinSupported = 1`）与 `[assembly: CombatRoutinePackage(..., ContractVersion = ...)]`。宿主加载包时校验版本兼容性，不兼容即拒绝加载；Contracts 程序集始终由宿主默认加载上下文提供，保证类型身份唯一。
 - **ACR 信任模型**：仓库与发布流程控制的同进程受信任内部 DLL，不做安全沙箱、签名或程序集黑名单。
 - **生产 ACR identity**：
   - 诗人：`AEAssist.ACR.BardAI::ai.bard`

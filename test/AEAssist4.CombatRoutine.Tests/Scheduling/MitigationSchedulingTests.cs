@@ -14,6 +14,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class MitigationSchedulingTests
 {
     private static readonly ActionCatalogKey MitigationKey = new("action-10");
+    private static readonly ActionCatalogKey PreparationKey = new("action-11");
     private const string MultiHitPath = "vfx/lockon/eff/com_share4a1.avfx";
     private const string SpreadPath = "vfx/lockon/eff/x6r9_loc01_t0a1.avfx";
     private const string TankPath = "vfx/lockon/eff/tank_lockon.avfx";
@@ -141,6 +142,39 @@ public sealed class MitigationSchedulingTests
 
         frame = Frame(1_900, [Enemy(30, 42, 1_500)]);
         Assert.True(scheduler.ExecuteFrame(frame, State(1_900, cycle: 3), host, rotation, true, false).Succeeded);
+        Assert.Equal(2, host.Requests);
+    }
+
+    [Fact]
+    public void MitigationPreparationWaitsForConfirmationBeforeAllowingOneFollowUp()
+    {
+        var scheduler = Scheduler();
+        var host = new Host();
+        using var rotation = new MitigationRotation(prepareFirst: true);
+
+        CombatFrame CastFrame(long now) => Frame(now, [Enemy(20, 41, 2_700 - now)]) with
+        {
+            ActionStates = new[] { ItemState(MitigationKey, 0), ItemState(PreparationKey, 0) }
+        };
+
+        Assert.True(scheduler.ExecuteFrame(CastFrame(100), State(100), host, rotation, true, false).Succeeded);
+        Assert.Equal(11u, Assert.Single(scheduler.Attempts).ActualId);
+        scheduler.ExecuteFrame(CastFrame(450), State(450, cycle: 2), host, rotation, true, false);
+        Assert.Equal(1, rotation.Calls);
+
+        var confirmed = CastFrame(500) with
+        {
+            Events = new CombatEventBatch(450, 500, new(EventLossKind.Complete, null),
+                new[] { new CombatEvent(CombatEventKind.ActionEffect, 7, 11, 480, 0, 1, 7) })
+        };
+        scheduler.ExecuteFrame(confirmed, State(500, cycle: 2), host, rotation, true, false);
+        Assert.Equal(ActionAttemptState.Confirmed, Assert.Single(scheduler.Attempts).State);
+        Assert.Equal(1, rotation.Calls);
+
+        Assert.True(scheduler.ExecuteFrame(CastFrame(800), State(800, cycle: 3), host, rotation, true, false).Succeeded);
+        Assert.Equal(10u, scheduler.Attempts.Last().ActualId);
+        scheduler.ExecuteFrame(CastFrame(1_100), State(1_100, cycle: 4), host, rotation, true, false);
+        Assert.Equal(2, rotation.Calls);
         Assert.Equal(2, host.Requests);
     }
 
@@ -388,15 +422,18 @@ public sealed class MitigationSchedulingTests
     };
 
     // 包回调给出能力技建议，宿主独立校验动作键与能力技窗口。
-    private sealed class MitigationRotation(ActionKind kind = ActionKind.Ogcd, bool tankBuster = false, bool includePartyTargets = false) : IRotationCallbackHost
+    private sealed class MitigationRotation(ActionKind kind = ActionKind.Ogcd, bool tankBuster = false,
+        bool includePartyTargets = false, bool prepareFirst = false) : IRotationCallbackHost
     {
         public string Name => "test";
         public string Author => "test";
         public bool SupportsMitigation => true;
         public bool SupportsTankBusterMitigation => tankBuster;
         public bool IncludePartyTankBusterTargets { get; } = includePartyTargets;
-        public ActionCatalog ActionCatalog { get; } = new([new(MitigationKey, kind, 10,
-            includePartyTargets ? ActionTargetCompatibility.Friendly : ActionTargetCompatibility.Self, false)]);
+        public ActionCatalog ActionCatalog { get; } = new([
+            new(MitigationKey, kind, 10, includePartyTargets ? ActionTargetCompatibility.Friendly : ActionTargetCompatibility.Self, false),
+            new(PreparationKey, ActionKind.Ogcd, 11, ActionTargetCompatibility.Self, false)
+        ]);
         public int Calls { get; private set; }
         public int TankBusterCalls { get; private set; }
         public MitigationRequest LastRequest { get; private set; }
@@ -405,7 +442,9 @@ public sealed class MitigationSchedulingTests
         {
             Calls++;
             LastRequest = request;
-            return new(MitigationKey, ActionTarget.Self);
+            return prepareFirst && Calls == 1
+                ? new(PreparationKey, ActionTarget.Self) { IsPreparation = true }
+                : new(MitigationKey, ActionTarget.Self);
         }
         public MitigationAction? ResolveTankBusterMitigation(ICombatFrame frame, MitigationRequest request, long epoch)
         {

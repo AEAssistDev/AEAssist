@@ -18,7 +18,7 @@ internal sealed class TargetSelectorService(
     private const long EvaluationIntervalMs = 150;
     private const long ManualSelectionHoldMs = 1_200;
 
-    private readonly EnemyTargetRanker _ranker = new(dutyRules);
+    private readonly EnemyTargetRanker _ranker = new(dutyRules, targets.CanAttackUnflaggedBattleNpc);
     private readonly Func<IReadOnlySet<uint>?>? _invincibleStatus = onlineData is null ? null : () => onlineData.InvincibleStatus;
     private HashSet<ulong> _excludedTargets = [];
     private HashSet<ulong> _nextExcludedTargets = [];
@@ -126,7 +126,8 @@ internal sealed class TargetSelectorService(
         _aoeDecision = default;
         var context = SmartTargetContext.Resolve(frame);
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
-            out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty);
+            out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty,
+            automaticTargetId: _automaticTarget?.ObjectId);
         _aoeDecision = aoeDecision;
         if (!settings.Enabled)
             return false;
@@ -153,7 +154,7 @@ internal sealed class TargetSelectorService(
             _automaticTarget = null;
             return true;
         }
-        // 排序器只允许副本明确识别的机制目标绕过敌对标志。
+        // 副本规则或客户端的攻击判定允许部分战斗 NPC 绕过敌对标志。
         var selected = candidate is { Category: CombatEntityCategory.Hostile, IsHostile: true }
             ? targets.TrySetHostileTarget(candidate.ObjectId, candidate.DataId, current)
             : targets.TrySetMechanicTarget(candidate.ObjectId, candidate.DataId, current);

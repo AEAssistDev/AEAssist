@@ -29,9 +29,9 @@
 |---|---|---|
 | 1 | 深层迷宫 | `InDeepDungeon == true`；仅选已进战敌人（含其他玩家拉进战斗的敌人），同级按距离最近排序。 |
 | 2 | FATE | `ActiveFateId > 0`；仅选同 FATE ID 的敌对单位，优先级为敌对列表内 > 正在攻击自己 > 其他，同组按当前生命值最低排序；无候选时等待。 |
-| 3 | 普通副本 | `DutyState == InProgress`、`IsDutyStarted.HasValue` 或 `ContentId > 0`；等起始圈解开后选敌，先比较副本机制优先级，再按攻击标记与 `Priority` 排序。战斗中或敌对列表非空时受敌对列表约束；无列表时战斗中仅选已进战敌对实体。 |
+| 3 | 普通副本 | `DutyState == InProgress`、`IsDutyStarted.HasValue` 或 `ContentId > 0`；等起始圈解开后选敌，先比较副本机制优先级，再按攻击标记与 `Priority` 排序。战斗中允许已进战且正以本队成员为目标的列表外敌人，以及原始敌对标志缺失但能被热分裂弹指定的战斗 NPC。其余敌人仍按敌对列表或进战状态筛选。 |
 | 4 | 野外精英狩猎 | 存在存活且可选中的非 FATE 狩猎怪（`NotoriousMonster` 核对 BaseId 与 NameId）且计入高度差的命中圈间距 ≤ 20 雅尔姆时进入；仅选狩猎怪，当前已选中狩猎怪保留距离放宽至 25 雅尔姆。 |
-| 5 | 普通野外与房区 | 优先敌对列表内以自己为目标的敌人，再按距离排序。敌对列表为空且未勾选「排除训练假人」时，可选中 30 雅尔姆内的训练假人（含住宅区训练假人：`MemApiCombat.IsDummy` 按 `NameId == 541` 识别，快照采样与 `MemApiTarget.TrySetHostileTarget` 对其豁免 `StatusFlags.Hostile` 检查）。 |
+| 5 | 普通野外与房区 | 优先敌对列表内以自己为目标的敌人，再按距离排序。敌对列表为空且未勾选「排除训练假人」时，可选中 30 雅尔姆内的训练假人（含住宅区训练假人，由 `MemApiCombat.IsDummy` 按 `NameId == 541` 识别）。 |
 
 野外挖宝触发无 `ContentId` 的副本绑定时，带宝箱标记的敌对怪物（`IsTreasureHuntEnemy`）在进入敌对列表前亦可入选。
 
@@ -40,7 +40,7 @@
 1. 在 Core 实现 `IDutyTargetRule` 并标注 `[Service(typeof(IDutyTargetRule))]`，在 `TerritoryIds` 中声明适用区域（同地图多内容时在规则内复核 `frame.Encounter.ContentId`）。
 2. `GetPriority` 只读当前帧，返回 `null` 排除、`0` 无偏好、正数提高优先级、负数降低优先级；同地图多条规则的优先级相加，任一返回 `null` 即排除。
 3. `GetExclusiveTarget` 可返回当前机制要求唯一考虑的目标 ID（目标暂时不可选时等待）。
-4. `IsMechanicTarget` 可将客户端未标 `Hostile` 的可攻击机制单位纳入候选（写入经 `IMemApiTarget.TrySetMechanicTarget` 复核战斗 NPC 类型与身份）。
+4. `IsMechanicTarget` 可显式确认特殊机制单位的选敌资格。战斗帧使用客户端对热分裂弹（动作 7411）的目标兼容性判断敌对，训练假人保留单独识别。写入机制目标时经 `IMemApiTarget.TrySetMechanicTarget` 复核战斗 NPC 类型与身份。
 
 规则按 `TerritoryId` 预分组，单帧线性遍历复用工作表，通用排序无堆分配。
 
@@ -61,6 +61,7 @@
 
 | 规则类 | 适用内容 | 选敌规则 |
 |---|---|---|
+| `TitanHardTargetRule` | 泰坦歼灭战（区域 293，内容 60） | 花岗石牢（`DataId` 1505）可在敌对列表外参与选敌，进入可选状态后优先击破，随后恢复常规选敌。 |
 | `MandragoraCrewTargetRule` | 10 个挖宝副本（区域 558/712/725/794/879/924/1000/1123/1209/1279） | 按 `BNpcName` 连续 ID 顺序独占锁定：洋葱 → 茄子 → 蒜头 → 番茄 → 王后；当前顺位存活期间仅考虑该单位，击破后切下一顺位，清完恢复常规选敌。 |
 | `WindurstAlexanderTargetRule` | 温达斯第三巡行（区域 1368，内容 1117） | 戈耳狄系统（`DataId` 19805）带绝对防御状态 5377 时排除，无盾时优先级 +1；亚历山大（`DataId` 19804）带状态 5376 时排除。读取帧内状态（含剩余时间 0），移除后立即恢复。 |
 | `PilgrimsTraverseTargetRule` | 朝圣交错路 91–100 层（1290/1041）、卓异的悲寂歼灭战（1333/1065）与深想战（1311/1063） | 卓异的悲寂（`DataId` 18666/18670）要求玩家带光之回音（4560），被侵蚀的食罪灵（18667/18671）要求暗之回音（4559）；不满足或目标停在 1 HP 时排除。 |

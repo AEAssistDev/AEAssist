@@ -19,10 +19,13 @@ internal sealed class MemApiTargetFacts : ITargetFacts
         _dataManager = dataManager;
     }
 
-    public unsafe bool CanUseActionOn(IGameObject? target, uint actionId)
+    public bool CanUseActionOn(IGameObject? target, uint actionId) =>
+        target is not null && TryCanUseActionOn(target, actionId) == true;
+
+    public unsafe bool? TryCanUseActionOn(IGameObject target, uint actionId)
     {
-        if (target is null || target.Address == 0) return false;
-        return ActionManager.CanUseActionOnTarget(actionId, (GameObject*)target.Address);
+        var address = target.Address;
+        return address == 0 ? null : ActionManager.CanUseActionOnTarget(actionId, (GameObject*)address);
     }
 
     public unsafe uint ShieldPercent(IGameObject? target)

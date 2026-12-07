@@ -5,7 +5,7 @@ using AEAssist4.Framework.Modules;
 namespace AEAssist4.TargetSelector;
 
 // 在已有帧快照上做线性匹配和选优，工作表复用且只在框架线程使用。
-internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
+internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, Func<ulong, uint, bool>? canAttackUnflaggedBattleNpc = null)
 {
     private const float SelectionRangeYalms = 30f;
 
@@ -26,13 +26,16 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 
     public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
         out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0,
-        IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null, bool treasureHuntOnly = false)
+        IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null, bool treasureHuntOnly = false,
+        ulong? automaticTargetId = null)
     {
         aoeDecision = default;
         var context = targetingContext ?? SmartTargetContext.Resolve(frame);
         var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
         var enemyList = frame.EnemyList;
         var ordinaryField = context.Scene == SmartTargetScene.Field;
+        var inDutyCombat = context.Scene == SmartTargetScene.Fixed && inCombat
+            && frame.Encounter is { IsDutyStarted: not false, DutyState: not DutyState.Complete };
         if (ordinaryField && settings.ExcludeTrainingDummies && enemyList.Entries.IsEmpty)
             return null;
 
@@ -73,22 +76,27 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
             if (id == 0)
                 continue;
 
-            var hostile = entity.Category == CombatEntityCategory.Hostile && entity.IsHostile == true && id != frame.Player.ObjectId;
-            var mechanicTarget = id != frame.Player.ObjectId
-                && entity.Category is CombatEntityCategory.Friendly or CombatEntityCategory.Hostile
+            var other = id != frame.Player.ObjectId;
+            var hostile = other && entity.Category == CombatEntityCategory.Hostile && entity.IsHostile == true;
+            var mechanicTarget = other && entity.Category is CombatEntityCategory.Friendly or CombatEntityCategory.Hostile
                 && IsMechanicTarget(rules, frame, entity);
             var alive = entity.IsDead == false && entity.CurrentHp != 0 && entity.IsTargetable == true;
+            var onEnemyList = _listed.Contains(id);
+            var attackableNpc = other && inDutyCombat && !onEnemyList && !mechanicTarget && alive
+                && entity is { Category: CombatEntityCategory.Friendly or CombatEntityCategory.Hostile, BattleNpcNameId: not null, CurrentHp: > 1 }
+                && canAttackUnflaggedBattleNpc?.Invoke(id, entity.DataId) == true;
             if (id == current)
             {
                 // 保留玩家选中的队友、友方或交互物，也不为它们推送AoE建议。
-                if (!hostile && !mechanicTarget)
+                if (!hostile && !mechanicTarget && !attackableNpc && automaticTargetId != id)
                     return null;
                 keepCurrent |= preserveCurrent && alive;
             }
 
-            if ((!hostile && !mechanicTarget) || !alive)
+            if ((!hostile && !mechanicTarget && !attackableNpc) || !alive)
                 continue;
-            var onEnemyList = _listed.Contains(id);
+            var partyCombatTarget = inDutyCombat && restrictToList && !onEnemyList && hostile && entity.InCombat == true
+                && IsPartyTarget(frame, entity.CurrentTargetObjectId);
             var treasureEnemy = SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity);
             if (_blocked.Contains(id)
                 || entity.CurrentHp == 1
@@ -97,7 +105,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
                 || exclusiveTarget is { } required && id != required
                 || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
                 || !treasureEnemy && (treasureHuntOnly || !context.Allows(frame, entity)
-                    || !mechanicTarget && context.Scene == SmartTargetScene.Fixed
+                    || !mechanicTarget && !attackableNpc && !partyCombatTarget && context.Scene == SmartTargetScene.Fixed
                         && (restrictToList ? !onEnemyList : inCombat && entity.InCombat != true))
                 || !TryGetDutyPriority(rules, frame, entity, out var dutyPriority))
             {
@@ -124,8 +132,9 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
                 candidateDutyPriority = dutyPriority;
                 candidateCount = 0;
             }
-            // 深层迷宫可覆盖其他玩家拉住的敌人；AoE 主目标仍须符合敌对动作的准入条件。
+            // 可计入溅射的额外单位仍要通过敌对动作的准入条件，才能成为 AoE 主目标。
             if (canUseAoe && dutyPriority == candidateDutyPriority
+                && (!(attackableNpc || partyCombatTarget) || id == current)
                 && (context.Scene != SmartTargetScene.DeepDungeon || id == current || hostile && (!enemyList.IsAvailable || onEnemyList)))
             {
                 if (candidateCount < _candidates.Length)
@@ -161,6 +170,18 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules)
 
     public static bool CanScoreAoe(in CombatFrame frame) =>
         frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress } && frame.Player.IsCasting != true;
+
+    private static bool IsPartyTarget(in CombatFrame frame, ulong? targetId)
+    {
+        if (targetId is not > 0)
+            return false;
+        if (targetId == frame.Player.ObjectId)
+            return true;
+        foreach (ref readonly var member in frame.Party.Span)
+            if (member.ObjectId == targetId)
+                return true;
+        return false;
+    }
 
     public bool IsAllowedByDuty(in CombatFrame frame, ulong objectId) =>
         !_dutyRules.TryGetValue(frame.Header.TerritoryId, out var rules)

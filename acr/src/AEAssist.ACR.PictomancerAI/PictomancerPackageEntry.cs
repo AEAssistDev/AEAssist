@@ -1,7 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Pictomancer;
 
-[assembly: CombatRoutinePackage("AEAssist.ACR.PictomancerAI")]
+[assembly: CombatRoutinePackage("AEAssist.ACR.PictomancerAI", ContractVersion = CombatRoutineContractVersion.Current)]
 
 namespace AEAssist.ACR.PictomancerAI;
 
@@ -29,6 +29,8 @@ public sealed class PictomancerPackageEntry : IRoutinePackage
                 Settings: [], Hotkeys: []))
             .Plans([PictomancerOpener.Build()])
             .AoeTargeting(PictomancerTargeting.Select)
+            .Mitigation(PictomancerMitigation.Select)
+            .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, _) => PictomancerPolicy.PickGcd(frame))
             .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, _) => PictomancerPolicy.Gcd(frame))
             .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, _) => PictomancerPolicy.Ogcd(frame));
     }

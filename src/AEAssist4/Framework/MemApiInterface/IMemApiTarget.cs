@@ -22,8 +22,14 @@ public interface IMemApiTarget
     /// </summary>
     bool TrySetHostileTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId);
 
+    /// <summary>查询客户端是否允许对该战斗 NPC 使用敌对判定技能。</summary>
+    bool CanAttackBattleNpc(IGameObject target);
+
+    /// <summary>核对身份、存活和可选性后，确认缺少原始敌对标志的战斗 NPC 允许被攻击。</summary>
+    bool CanAttackUnflaggedBattleNpc(ulong objectId, uint dataId);
+
     /// <summary>
-    /// 写入已由副本规则确认可攻击的机制目标。复核当前目标及候选的身份、战斗 NPC 类型、存活和可选状态。
+    /// 写入选敌规则确认可攻击的机制目标。复核当前目标及候选的身份、战斗 NPC 类型、存活和可选状态。
     /// 找不到、条件已变化或读回不符时返回 false。
     /// </summary>
     bool TrySetMechanicTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId);

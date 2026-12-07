@@ -386,7 +386,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         count = 0;
         var localPlayer = objectTable.LocalPlayer;
         if (!clientState.IsLoggedIn || localPlayer == null || entries.Length > destination.Length) return false;
-        // 只补查手选的存活战斗 NPC。实体分类仍保留游戏的敌对标记，供自动选敌与AoE统计使用。
+        // 对通用敌对探测未命中的手选战斗 NPC，仍按具体技能补查目标兼容性。
         IBattleChara? fallbackTarget = null;
         if (targetManager?.Target is IBattleChara { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, CurrentHp: > 0 } currentTarget)
         {
@@ -678,14 +678,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     private static JobRole? ToJobRole(byte? role) => role is { } value ? ToJobRole(value) : null;
 
-    private static CombatEntityCategory GetCategory(IGameObject gameObject, bool isDummy, ReadOnlySpan<ulong> partyIds)
+    private CombatEntityCategory GetCategory(IGameObject gameObject, bool isDummy, ReadOnlySpan<ulong> partyIds)
     {
         if (ContainsPartyMember(partyIds, gameObject.EntityId))
             return CombatEntityCategory.PartyMember;
 
-        // BattleNpc 是对象类型，仙女、后式自走人偶与助战 NPC 也属于它。敌对读游戏的标志，木桩单独保留。
-        return gameObject.ObjectKind == ObjectKind.BattleNpc && gameObject is IBattleChara chara
-            && (isDummy || (chara.StatusFlags & StatusFlags.Hostile) != 0)
+        // 战斗 NPC 由客户端的技能目标兼容性分类，训练假人单独保留。
+        return gameObject.ObjectKind == ObjectKind.BattleNpc && (isDummy || target.CanAttackBattleNpc(gameObject))
             ? CombatEntityCategory.Hostile
             : CombatEntityCategory.Friendly;
     }

@@ -26,6 +26,9 @@ public interface ITargetFacts
     /// </summary>
     bool CanUseActionOn(IGameObject? target, uint actionId);
 
+    /// <summary>在可选探测中查询动作目标兼容性；未提供读数时返回 null。</summary>
+    bool? TryCanUseActionOn(IGameObject target, uint actionId);
+
     /// <summary>
     /// 目标的护盾百分比（0 表示没有护盾；真机上读 `Character.CharacterData.ShieldValue`）。
     /// 非角色对象报 0；模拟环境从世界的实体记录读，读不到报 0。

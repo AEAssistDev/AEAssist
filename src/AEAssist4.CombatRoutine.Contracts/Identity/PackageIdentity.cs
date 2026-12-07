@@ -66,7 +66,7 @@ public readonly record struct RequestId(
 public static class CombatRoutineContractVersion
 {
     /// <summary>当前契约 ABI 版本。</summary>
-    public const int Current = 1;
+    public const int Current = 2;
 
     /// <summary>宿主支持的最低契约 ABI 版本。</summary>
     public const int MinSupported = 1;

@@ -11,7 +11,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>经宿主加载绘灵 ACR，检验开场、轮转和等级同步。</summary>
 [Collection("CoreLogger Dalamud sink")]
-public sealed class PictomancerCombatRunTests
+public sealed partial class PictomancerCombatRunTests
 {
     private const ulong Dummy = 10;
     private const int FrameMs = 10;
@@ -55,6 +55,63 @@ public sealed class PictomancerCombatRunTests
         Assert.Equal(2, stars.Length);
         Assert.InRange(stars[1].SubmittedAtMs - stars[0].SubmittedAtMs, 119_900, 124_500);
         Assert.Contains(attempts, x => x.ActualId == 34677 && x.SubmittedAtMs < stars[1].SubmittedAtMs + 20_000);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WaitsForPartyStarryToExpireWhileSpendingPersonalBurst(bool playerReceivedBuff)
+    {
+        const ulong partyPictomancer = 23;
+        const int allyStarryExpiresAt = 18_000;
+        var attempts = Run(100, enemyCount: 1, duration: 42_000, prepare: world =>
+        {
+            world.SetParty([new(2, partyPictomancer, JobId.Pictomancer, 100, 100, 100, 10_000, 10_000, false)]);
+            world.SetGauge(new(JobGaugeKind.Pictomancer, 1, null)
+            {
+                Pictomancer = new(50, 1,
+                    PictomancerCanvasFlags.Wing | PictomancerCanvasFlags.Weapon | PictomancerCanvasFlags.Landscape,
+                    PictomancerCreatureFlags.MadeenPortrait)
+            });
+            var recipient = playerReceivedBuff ? world.Player.ObjectId : partyPictomancer;
+            world.SetStatuses([new(recipient, 3685, partyPictomancer, allyStarryExpiresAt, 1)]);
+        });
+
+        var starry = Assert.Single(attempts, action => action.ActualId == 34675);
+        Assert.InRange(starry.SubmittedAtMs, allyStarryExpiresAt, allyStarryExpiresAt + 4_000);
+        var duringAllyStarry = attempts.Where(action => action.SubmittedAtMs < allyStarryExpiresAt)
+            .Select(action => action.ActualId).ToArray();
+        Assert.Contains(34683u, duringAllyStarry);
+        Assert.Contains(34663u, duringAllyStarry);
+        Assert.Contains(34677u, duringAllyStarry);
+        Assert.Contains(34671u, duringAllyStarry);
+        Assert.Contains(34674u, duringAllyStarry);
+        Assert.Contains(34678u, duringAllyStarry);
+        Assert.DoesNotContain(34681u, duringAllyStarry);
+        Assert.True(attempts.Any(action => action.ActualId == 34681 && action.SubmittedAtMs > starry.SubmittedAtMs),
+            string.Join(", ", attempts.Select(action => $"{action.ActualId}@{action.SubmittedAtMs}")));
+    }
+
+    [Fact]
+    public void SameJobWithoutPartyStarryDoesNotDelayItsUse()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 8_000, prepare: world =>
+        {
+            const ulong partyPictomancer = 23;
+            const ulong partyBard = 25;
+            world.SetParty([
+                new(2, partyPictomancer, JobId.Pictomancer, 100, 100, 100, 10_000, 10_000, false),
+                new(3, partyBard, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)
+            ]);
+            world.SetGauge(new(JobGaugeKind.Pictomancer, 1, null)
+            {
+                Pictomancer = new(0, 0, PictomancerCanvasFlags.Wing | PictomancerCanvasFlags.Landscape,
+                    PictomancerCreatureFlags.None)
+            });
+            world.SetStatuses([new(24, 3685, 24, 18_000, 1), new(world.Player.ObjectId, 141, partyBard, 18_000, 1)]);
+        });
+
+        Assert.Single(attempts, action => action.ActualId == 34675);
     }
 
     [Fact]
@@ -107,14 +164,15 @@ public sealed class PictomancerCombatRunTests
 
     private static ActionAttempt[] Run(byte level, int enemyCount, int duration, int? countdownMs = null,
         bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
-        Action<SimulatedCombatWorld>? inspect = null)
+        Action<SimulatedCombatWorld>? inspect = null,
+        Action<IRotationCallbackHost, long>? inspectRotation = null, bool startsOutOfCombat = false)
     {
         JobPacks.RegisterAll();
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Pictomancer, Level = 100, Role = JobRole.MagicDps });
         // 木桩样本的基础复唱约 2.45 秒，帧间隔约 10 毫秒。
         world.SetSpellSpeed(850);
-        var inCombat = countdownMs is null;
+        var inCombat = countdownMs is null && !startsOutOfCombat;
         world.SetEncounter(world.Encounter with
         {
             InCombat = inCombat, CombatElapsedMs = inCombat ? 0 : null, CountdownRemainingMs = countdownMs,
@@ -123,8 +181,11 @@ public sealed class PictomancerCombatRunTests
         var jobWorld = new PictomancerJobPack().World;
         world.DeclareRange(jobWorld.ActionsForLevel(level));
         world.DeclareDamageModifiers(jobWorld.DamageModifiers.ToArray());
-        world.SetCurrentTarget(Dummy);
-        world.SetUserTargetObservation(TargetObservationOrigin.User, Dummy, CombatEntityCategory.Hostile);
+        if (enemyCount > 0)
+        {
+            world.SetCurrentTarget(Dummy);
+            world.SetUserTargetObservation(TargetObservationOrigin.User, Dummy, CombatEntityCategory.Hostile);
+        }
         var hostiles = Enumerable.Range(0, enemyCount).Select(index => new SimEntity(
             new((ulong)index + Dummy, (uint)index + 1, CombatEntityCategory.Hostile,
                 dutyTargeting ? PackPosition(index) : new Vector3(5, 0, index), 0.5f,
@@ -173,6 +234,8 @@ public sealed class PictomancerCombatRunTests
                 world.Advance(FrameMs);
                 if (countdownMs is { } countdown && elapsed < countdown && elapsed + FrameMs >= countdown)
                     world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
+                if (startsOutOfCombat && world.Encounter.InCombat == false && world.TotalDamageDealt > 0)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
                 host.MockFramework.TriggerFrame();
                 host.MockFramework.TriggerFrame();
                 foreach (var attempt in combat.Snapshot.Attempts)
@@ -185,6 +248,8 @@ public sealed class PictomancerCombatRunTests
             Assert.DoesNotContain(combat.Snapshot.Attempts,
                 action => action.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             inspect?.Invoke(world);
+            if (inspectRotation is not null)
+                inspectRotation(Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation, combat.Snapshot.Epoch);
             return confirmed.Values.OrderBy(x => x.SubmittedAtMs).ToArray();
         }
         finally

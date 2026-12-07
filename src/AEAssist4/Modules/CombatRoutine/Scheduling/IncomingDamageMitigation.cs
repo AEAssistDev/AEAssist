@@ -120,8 +120,19 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
 
     public static long Deadline(MitigationRequest request) => request.ImpactAtMs - ApplicationMarginMs;
 
-    public void Record(MitigationRequest request, AttemptId? attempt, long now) =>
-        _reactions.Add(new(request, attempt, attempt is null ? now + RetryDelayMs : long.MaxValue));
+    public void Record(MitigationRequest request, AttemptId? attempt, long now, bool isPreparation = false) =>
+        _reactions.Add(new(request, attempt, attempt is null ? now + RetryDelayMs : long.MaxValue, isPreparation));
+
+    public void Confirm(AttemptId attempt, long now)
+    {
+        for (var i = 0; i < _reactions.Count; i++)
+        {
+            var reaction = _reactions[i];
+            // 客户端确认动作后，给状态下发留出短窗口，再允许作者判断下一步。
+            if (reaction.IsPreparation && reaction.Attempt == attempt)
+                _reactions[i] = reaction with { Attempt = null, RetryAtMs = now + RetryDelayMs };
+        }
+    }
 
     public void Reject(AttemptId attempt, long now)
     {
@@ -148,5 +159,5 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
     }
 
     // 用预计结束时间区分同一敌人连续读同一个技能；容忍采样时钟与读条读数的误差。
-    private readonly record struct Reaction(MitigationRequest Request, AttemptId? Attempt, long RetryAtMs);
+    private readonly record struct Reaction(MitigationRequest Request, AttemptId? Attempt, long RetryAtMs, bool IsPreparation);
 }

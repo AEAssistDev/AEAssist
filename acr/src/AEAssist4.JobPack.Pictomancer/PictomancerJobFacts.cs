@@ -14,6 +14,9 @@ public static class PictomancerJobFacts
     public const byte AreaRedLevel = 25;
     public const byte AreaGreenLevel = 35;
     public const byte AreaBlueLevel = 45;
+    public const byte AddleLevel = 8;
+    public const byte TemperaCoatLevel = 10;
+    public const byte TemperaGrassaLevel = 88;
     public const byte HolyLevel = 80;
     public const byte HammerComboLevel = 86;
     public const byte CometLevel = 90;
@@ -24,6 +27,7 @@ public static class PictomancerJobFacts
     public const float SplashRadius = 5;
     public const float LineLength = 25;
     public const float LineHalfWidth = 2;
+    public const float TemperaGrassaRadius = 30;
     public const int MotifRecastMs = 4000;
     public const int PrecombatMotifRecastMs = 1500;
     public const int NormalRecastMs = 2500;
@@ -33,6 +37,7 @@ public static class PictomancerJobFacts
     public const int StatusDurationMs = 30_000;
     public const int StarryDurationMs = 20_000;
     public const int StarryRecastMs = 120_000;
+    public const int TemperaDurationMs = 10_000;
     public const float HyperphantasiaSpeed = 0.75f;
     public const uint Subtractive = 3674;
     public const uint Hue = 3675;
@@ -41,12 +46,15 @@ public static class PictomancerJobFacts
     public const uint Hammer = 3680;
     public const uint PrismReady = 3681;
     public const uint Starry = 3685;
+    public const uint TemperaCoatStatus = 3686;
+    public const uint TemperaGrassaStatus = 3687;
     public const uint Hyperphantasia = 3688;
     public const uint Inspiration = 3689;
     public const uint FreePalette = 3690;
     public const uint Monochrome = 3691;
     public const uint Swift = 167;
     public const uint LucidStatus = 1204;
+    public const uint AddleStatus = 1203;
 
     public const PictomancerCanvasFlags CreatureCanvas = PictomancerCanvasFlags.Pom | PictomancerCanvasFlags.Wing
         | PictomancerCanvasFlags.Claw | PictomancerCanvasFlags.Maw;

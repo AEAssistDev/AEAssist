@@ -11,6 +11,9 @@ namespace AEAssist4.Framework.MemApi;
 [Service(typeof(IMemApiTarget))]
 public sealed class MemApiTarget : IMemApiTarget
 {
+    // 热分裂弹仅允许敌对目标。只查询目标兼容性，不检查复唱或请求施放。
+    public const uint HostileTargetProbeActionId = 7411;
+
     private readonly ITargetManager _targetManager;
     private readonly IObjectTable _objectTable;
     private readonly ITargetFacts _facts;
@@ -42,25 +45,35 @@ public sealed class MemApiTarget : IMemApiTarget
     public bool TrySetHostileTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId) =>
         TrySetBattleNpcTarget(objectId, dataId, expectedCurrentTargetId, requireHostile: true);
 
+    public bool CanAttackBattleNpc(IGameObject target) =>
+        target is IBattleChara { ObjectKind: ObjectKind.BattleNpc }
+        && _facts.TryCanUseActionOn(target, HostileTargetProbeActionId) == true;
+
+    public bool CanAttackUnflaggedBattleNpc(ulong objectId, uint dataId) =>
+        FindTargetableBattleNpc(objectId, dataId) is { } candidate
+        && (candidate.StatusFlags & StatusFlags.Hostile) == 0 && CanAttackBattleNpc(candidate);
+
     public bool TrySetMechanicTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId) =>
         TrySetBattleNpcTarget(objectId, dataId, expectedCurrentTargetId, requireHostile: false);
 
     private bool TrySetBattleNpcTarget(ulong objectId, uint dataId, ulong? expectedCurrentTargetId, bool requireHostile)
     {
-        if (objectId is 0 or > uint.MaxValue || objectId == expectedCurrentTargetId
-            || _targetManager.Target?.EntityId != expectedCurrentTargetId)
+        if (objectId == expectedCurrentTargetId || _targetManager.Target?.EntityId != expectedCurrentTargetId
+            || FindTargetableBattleNpc(objectId, dataId) is not { } candidate)
             return false;
 
-        var id = (uint)objectId;
-        if (_objectTable.SearchByEntityId(id) is not IBattleChara
-            { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, IsDead: false, CurrentHp: > 0 } candidate
-            || candidate.EntityId != id || candidate.BaseId != dataId
-            || (requireHostile && (candidate.StatusFlags & StatusFlags.Hostile) == 0 && !_combat.IsDummy(candidate)))
+        if (requireHostile && !_combat.IsDummy(candidate) && !CanAttackBattleNpc(candidate))
             return false;
 
         SetTarget(candidate);
-        return _targetManager.Target is { } actual && actual.EntityId == id && actual.BaseId == dataId;
+        return _targetManager.Target is { } actual && actual.EntityId == objectId && actual.BaseId == dataId;
     }
+
+    private IBattleChara? FindTargetableBattleNpc(ulong objectId, uint dataId) =>
+        objectId is > 0 and <= uint.MaxValue
+        && _objectTable.SearchByEntityId((uint)objectId) is IBattleChara
+            { ObjectKind: ObjectKind.BattleNpc, IsTargetable: true, IsDead: false, CurrentHp: > 0 } candidate
+        && candidate.EntityId == objectId && candidate.BaseId == dataId ? candidate : null;
 
     public Vector3 FrontPosition(IBattleChara? target)
     {

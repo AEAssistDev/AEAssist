@@ -21,11 +21,20 @@ public sealed class MockTargetFacts(SimulatedCombatWorld world) : ITargetFacts
         if (target == null)
             return false;
 
-        return world.TryReadActionUsableOnTarget(target.GameObjectId, actionId, out var usable)
-            ? usable
-            : throw new NotSupportedException(
+        return TryCanUseActionOn(target, actionId)
+            ?? throw new NotSupportedException(
                 $"场景没有声明过“能不能对目标 {target.GameObjectId} 用动作 {actionId}”。"
                 + "用 world.DeclareActionUsableOnTarget(...) 声明它——口子不猜值。");
+    }
+
+    public bool? TryCanUseActionOn(IGameObject target, uint actionId)
+    {
+        if (world.TryReadActionUsableOnTarget(target.GameObjectId, actionId, out var usable))
+            return usable;
+
+        // 普通模拟场景的快照已声明敌对性。需要测试特殊目标时可显式覆盖这条技能读数。
+        return actionId == MemApiTarget.HostileTargetProbeActionId && world.TryGetEntity(target.GameObjectId, out var entity)
+            ? entity.Snapshot.IsHostile : null;
     }
 
     // 护盾值是世界里真有的那条事实（`EntitySnapshot.ShieldPercent`），如实读；读不到（没这个对象）报 0。

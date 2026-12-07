@@ -70,7 +70,18 @@ public static class PictomancerActionTable
             Splash(Polish, HammerComboLevel, level >= 94 ? 600 : 580, SmallSplash) with { GuaranteedCriticalDirectHit = true },
             Splash(Prism, PrismLevel, 1100, SmallSplash),
             Ability(Palette, 60, 1000, group: 1),
+            Ability(TemperaCoat, TemperaCoatLevel, 120_000, group: 22) with
+            {
+                AppliedStatuses = [new(TemperaCoatStatus, TemperaDurationMs, Side: SimulatedStatusSide.Self)]
+            },
+            Ability(TemperaGrassa, TemperaGrassaLevel, 1000, group: 2) with
+            {
+                Preconditions = [SimulatedActionCondition.OwnsStatus(TemperaCoatStatus)],
+                ConsumedStatuses = [TemperaCoatStatus],
+                AppliedStatuses = [new(TemperaGrassaStatus, TemperaDurationMs, Side: SimulatedStatusSide.Self)]
+            },
             Line(Splash(Rainbow, RainbowLevel, 1000, 0.15f, RainbowRecastMs, 4000)) with { InstantCastStatus = RainbowReady },
+            Ability(Addle, AddleLevel, 90_000, group: 47) with { AppliedStatuses = [new(AddleStatus, level >= 98 ? 15_000 : 10_000)] },
             Ability(Swiftcast, 18, level >= 94 ? 40_000 : 60_000, group: 4),
             Ability(Lucid, 14, 60_000, group: 5)
         ];
