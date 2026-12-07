@@ -62,6 +62,8 @@ public sealed partial class SimulatedCombatWorld
         var recast = scalesWithGcd && _gcdDurationOverrideMs is { } overrideMs
             ? overrideMs
             : spec.RecastMs;
+        if (spec.UsesSpellSpeed && _spellSpeed is { } speed && _gcdDurationOverrideMs is null)
+            recast = SimulatedActionTiming.SpeedScaledMs(recast, speed);
         if (scalesWithGcd)
             recast *= ActionSpeedMultiplier;
         var baseRecastMs = Math.Max(1, (long)recast);

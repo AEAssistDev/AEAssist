@@ -44,5 +44,5 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 ## 门禁数据与内容范围
 
 - 门禁配置文件位于 `acr/config/`：`thresholds-7.5.json`（相对门槛）、`fidelity-thresholds.json`、`kpi-deviation-ledger.json`、`fflogs-top20.json` 与搜索空间配置 `search-space*.json`。
-- 四个职业包（`JobPack.Bard` / `JobPack.Machinist` / `JobPack.Warrior` / `JobPack.WhiteMage`）、四个 ACR 入口包（`BardAI` / `MachinistAI` / `WarriorAI` / `WhiteMageAI`）、共享库 `AEAssist4.ACR.Common`、三套测试工程、六个离线工具工程及 `acr/openspec/` 规格均随 `acr/` 管理。
+- 职业包与 ACR 入口包、共享库 `AEAssist4.ACR.Common`、测试与离线工具，以及 `acr/openspec/` 规格均随 `acr/` 管理。项目列表见 [ACR 半边](../README.md)。
 - ACR 包与 Trainer 仅通过 `InternalsVisibleTo("AEAssist4.CombatRoutine.AcrTests")` 向 ACR 测试暴露内部成员，对宿主对象一律经 `AEAssist4.HostTestKit` 公开面访问。

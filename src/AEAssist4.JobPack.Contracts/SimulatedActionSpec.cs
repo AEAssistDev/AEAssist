@@ -79,6 +79,8 @@ public readonly record struct SimulatedActionSpec(
     public float Potency { get; init; }
     /// <summary>此战技耗自己的复唱或充能，同时启动和受公共 GCD 限制。</summary>
     public bool UsesAdditionalGlobalCooldown { get; init; }
+    /// <summary>此魔法的 GCD 复唱按场景的咏唱速度缩放。</summary>
+    public bool UsesSpellSpeed { get; init; }
     /// <summary>
     /// AoE 半径（雅尔姆）；0 = 单体。非 0 时直伤在主目标之外，对圆心（主目标位置）半径内、可选中的其余敌对实体
     /// 各结算一份同样的威力（见 `DealAoeSplash`）。圆形是对扇形/地面圈的统一近似，口径与 AI 估值的
@@ -91,6 +93,8 @@ public readonly record struct SimulatedActionSpec(
     public bool AoeFromSelf { get; init; }
     /// <summary>非零时使用以玩家为原点、朝向主目标的扇形；半径沿用 AoeRadiusYalms。</summary>
     public float AoeConeHalfAngleRadians { get; init; }
+    /// <summary>非零时使用从玩家朝主目标延伸的矩形；长度沿用 AoeRadiusYalms。</summary>
+    public float AoeLineHalfWidthYalms { get; init; }
     /// <summary>把目标侧状态同时施加到范围内的其余敌人；自身状态仍只施加一次。</summary>
     public bool AoeAppliesTargetStatuses { get; init; }
     /// <summary>非零时，此动作出手后用实际动作 id 刷新连击，时长为此值（毫秒）。</summary>

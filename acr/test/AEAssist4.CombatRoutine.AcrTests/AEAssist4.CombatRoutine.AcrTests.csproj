@@ -31,6 +31,7 @@
     <ProjectReference Include="..\..\src\AEAssist.ACR.MachinistAI\AEAssist.ACR.MachinistAI.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WhiteMageAI\AEAssist.ACR.WhiteMageAI.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WarriorAI\AEAssist.ACR.WarriorAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.PictomancerAI\AEAssist.ACR.PictomancerAI.csproj" ReferenceOutputAssembly="false" />
     <!-- 职业包数据面：测试经 `JobPacks.RegisterAll()`（ModuleInitializer）注册诗人/机工包。 -->
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />

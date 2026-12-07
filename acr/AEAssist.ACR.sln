@@ -45,12 +45,24 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist.ACR.WarriorAI", "s
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.ACR.Common", "src\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj", "{6B2E4C9A-8D1F-4E37-A5B0-9C84E1D2F7A3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.JobPack.Pictomancer", "src\AEAssist4.JobPack.Pictomancer\AEAssist4.JobPack.Pictomancer.csproj", "{82A45E2A-D9EC-4D3F-92AD-25CA4AD75CBC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist.ACR.PictomancerAI", "src\AEAssist.ACR.PictomancerAI\AEAssist.ACR.PictomancerAI.csproj", "{C98011FA-22CB-427C-AC76-37F4FB63952C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
 		Release|x64 = Release|x64
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{82A45E2A-D9EC-4D3F-92AD-25CA4AD75CBC}.Debug|x64.ActiveCfg = Debug|x64
+		{82A45E2A-D9EC-4D3F-92AD-25CA4AD75CBC}.Debug|x64.Build.0 = Debug|x64
+		{82A45E2A-D9EC-4D3F-92AD-25CA4AD75CBC}.Release|x64.ActiveCfg = Release|x64
+		{82A45E2A-D9EC-4D3F-92AD-25CA4AD75CBC}.Release|x64.Build.0 = Release|x64
+		{C98011FA-22CB-427C-AC76-37F4FB63952C}.Debug|x64.ActiveCfg = Debug|x64
+		{C98011FA-22CB-427C-AC76-37F4FB63952C}.Debug|x64.Build.0 = Debug|x64
+		{C98011FA-22CB-427C-AC76-37F4FB63952C}.Release|x64.ActiveCfg = Release|x64
+		{C98011FA-22CB-427C-AC76-37F4FB63952C}.Release|x64.Build.0 = Release|x64
 		{EE0A58FA-F0F9-467E-8EFB-298E25B34327}.Debug|x64.ActiveCfg = Debug|x64
 		{EE0A58FA-F0F9-467E-8EFB-298E25B34327}.Debug|x64.Build.0 = Debug|x64
 		{EE0A58FA-F0F9-467E-8EFB-298E25B34327}.Release|x64.ActiveCfg = Release|x64
@@ -140,6 +152,8 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{82A45E2A-D9EC-4D3F-92AD-25CA4AD75CBC} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{C98011FA-22CB-427C-AC76-37F4FB63952C} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{EE0A58FA-F0F9-467E-8EFB-298E25B34327} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{17AD8AF5-E433-45FB-BAFE-964EA5116410} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{CCF02144-19E3-42A3-B959-1D7AA9847B76} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}

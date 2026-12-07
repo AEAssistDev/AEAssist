@@ -107,10 +107,13 @@ public sealed partial class SimulatedCombatWorld
 
     // 读条时间吃两层：满级咏唱速度倍率 × 量谱动作速度倍率（诗人 Repertoire 的官方口径同时覆盖
     // weaponskill/spell 的 cast 与 recast）。
-    private long EffectiveCastMs(in SimulatedActionSpec spec) =>
-        spec.CastMs > 0 && !HasActionStatus(spec.InstantCastStatus)
-            ? Math.Max(1, (long)(spec.CastMs * _spellSpeedMultiplier * ActionSpeedMultiplier))
-            : 0;
+    private long EffectiveCastMs(in SimulatedActionSpec spec)
+    {
+        if (spec.CastMs <= 0 || HasActionStatus(spec.InstantCastStatus))
+            return 0;
+        var castMs = Math.Max(1, (long)(spec.CastMs * _spellSpeedMultiplier * ActionSpeedMultiplier));
+        return Math.Max(0, _simulationHooks?.AdjustCastMs(spec.ActionId, castMs, HookWorldView) ?? castMs);
+    }
 
     private bool HasActionStatus(uint id) => id != 0 && IndexOfOwnedStatus(id) >= 0;
 

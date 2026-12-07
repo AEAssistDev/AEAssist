@@ -1,0 +1,210 @@
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.JobPack.Pictomancer.PictomancerGaugeModel;
+using static AEAssist4.JobPack.Pictomancer.PictomancerJobFacts;
+
+namespace AEAssist4.JobPack.Pictomancer;
+
+/// <summary>结算画布和肖像、以太色调、黑白颜料及绘灵幻景层数。</summary>
+internal sealed class PictomancerSimulationHooks : IJobSimulationHooks
+{
+    public bool? EvaluateCondition(uint id, ISimulatedWorldView world)
+    {
+        var canvas = (PictomancerCanvasFlags)Read(world, CanvasSlot);
+        var creature = (PictomancerCreatureFlags)Read(world, CreatureSlot);
+        if (id is >= 34650 and <= 34661)
+        {
+            var dark = id is >= 34653 and <= 34655 or >= 34659;
+            return dark == world.HasPlayerStatus(Subtractive) && (HueStep(id) switch
+            {
+                0 => !world.HasPlayerStatus(Hue) && !world.HasPlayerStatus(HueTwo),
+                1 => world.HasPlayerStatus(Hue),
+                _ => world.HasPlayerStatus(HueTwo)
+            });
+        }
+
+        return id switch
+        {
+            34662 or 34663 => Read(world, PaintSlot) > 0 && (id == 34663) == world.HasPlayerStatus(Monochrome),
+            >= 34664 and <= 34667 => (canvas & CreatureCanvas) == 0
+                && CreaturePart(id - 34664) == NextCreature(creature, world.PlayerLevel),
+            34668 => (canvas & PictomancerCanvasFlags.Weapon) == 0 && !world.HasPlayerStatus(Hammer),
+            34669 => (canvas & PictomancerCanvasFlags.Landscape) == 0 && !world.HasPlayerStatus(Starry),
+            >= 34670 and <= 34673 => (canvas & CreaturePart(id - 34670)) != 0,
+            34674 => world.InCombat && (canvas & PictomancerCanvasFlags.Weapon) != 0 && !world.HasPlayerStatus(Hammer),
+            34675 => world.InCombat && (canvas & PictomancerCanvasFlags.Landscape) != 0,
+            34676 => (creature & PictomancerCreatureFlags.MooglePortrait) != 0,
+            34677 => (creature & PictomancerCreatureFlags.MadeenPortrait) != 0,
+            34678 => world.PlayerStatusStacks(Hammer) == 3
+                || world.PlayerLevel < HammerComboLevel && world.HasPlayerStatus(Hammer),
+            34679 => world.PlayerStatusStacks(Hammer) == 2,
+            34680 => world.PlayerStatusStacks(Hammer) == 1 && world.PlayerLevel >= HammerComboLevel,
+            34681 => world.HasPlayerStatus(PrismReady),
+            34683 => !world.HasPlayerStatus(Subtractive)
+                && (world.HasPlayerStatus(FreePalette) || Read(world, PaletteSlot) >= PaletteCost),
+            _ => null
+        };
+    }
+
+    public int? AdjustRecastMs(uint id, int baseRecastMs, ISimulatedWorldView world)
+    {
+        if (IsMotif(id))
+            return world.InCombat ? MotifRecastMs : PrecombatMotifRecastMs;
+        if (id == 34688 && world.HasPlayerStatus(RainbowReady))
+            return baseRecastMs * EnhancedRainbowRecastMs / RainbowRecastMs;
+        return UsesInspiration(id) && world.HasPlayerStatus(Inspiration)
+            ? (int)(baseRecastMs * HyperphantasiaSpeed) : null;
+    }
+
+    public long? AdjustCastMs(uint id, long castMs, ISimulatedWorldView world)
+    {
+        if (IsMotif(id))
+            return world.InCombat ? 3000 : 0;
+        return UsesInspiration(id) && world.HasPlayerStatus(Inspiration)
+            ? (long)(castMs * HyperphantasiaSpeed) : null;
+    }
+
+    public void ApplyAfterAction(uint id, ISimulatedWorldView world, ISimulatedWorldMutator mutator)
+    {
+        if (id is >= 34650 and <= 34661)
+            FinishColor(id, world, mutator);
+        else if (id is >= 34664 and <= 34677)
+            ApplyCanvasAction(id, world, mutator);
+        else
+            ApplyOtherAction(id, world, mutator);
+
+        if (!UsesInspiration(id) || !world.HasPlayerStatus(Inspiration))
+            return;
+
+        var stacks = world.PlayerStatusStacks(Hyperphantasia);
+        mutator.RemovePlayerStatus(Hyperphantasia, singleStack: true);
+        if (stacks <= 1)
+        {
+            mutator.RemovePlayerStatus(Inspiration);
+            if (world.PlayerLevel >= RainbowLevel)
+                mutator.ApplyPlayerStatus(RainbowReady, StatusDurationMs);
+        }
+    }
+
+    private static void FinishColor(uint id, ISimulatedWorldView world, ISimulatedWorldMutator mutator)
+    {
+        var step = HueStep(id);
+        if (step == 0)
+            mutator.ApplyPlayerStatus(Hue, StatusDurationMs);
+        else
+        {
+            mutator.RemovePlayerStatus(step == 1 ? Hue : HueTwo);
+            if (step == 1)
+                mutator.ApplyPlayerStatus(HueTwo, StatusDurationMs);
+        }
+        var dark = id is >= 34653 and <= 34655 or >= 34659;
+        if (dark)
+            mutator.RemovePlayerStatus(Subtractive, singleStack: true);
+        if (step != 2)
+            return;
+        if (!dark && world.PlayerLevel >= 60)
+            Add(world, mutator, PaletteSlot, PaletteGain);
+        if (world.PlayerLevel >= HolyLevel)
+            Add(world, mutator, PaintSlot, 1);
+    }
+
+    private static void ApplyCanvasAction(uint id, ISimulatedWorldView world, ISimulatedWorldMutator mutator)
+    {
+        var canvas = (PictomancerCanvasFlags)Read(world, CanvasSlot);
+        var creature = (PictomancerCreatureFlags)Read(world, CreatureSlot);
+        switch (id)
+        {
+            case >= 34664 and <= 34667:
+                canvas |= CreaturePart(id - 34664);
+                break;
+            case 34668:
+                canvas |= PictomancerCanvasFlags.Weapon;
+                break;
+            case 34669:
+                canvas |= PictomancerCanvasFlags.Landscape;
+                break;
+            case >= 34670 and <= 34673:
+                canvas &= ~CreatureCanvas;
+                var keptPortrait = creature & Portrait;
+                creature = id switch
+                {
+                    34670 => keptPortrait | PictomancerCreatureFlags.Pom,
+                    34671 => PictomancerCreatureFlags.MooglePortrait
+                        | (world.PlayerLevel >= MadeenLevel
+                            ? PictomancerCreatureFlags.Pom | PictomancerCreatureFlags.Wings : 0),
+                    34672 => creature | PictomancerCreatureFlags.Claw,
+                    _ => PictomancerCreatureFlags.MadeenPortrait
+                };
+                break;
+            case 34674:
+                canvas &= ~PictomancerCanvasFlags.Weapon;
+                mutator.ApplyPlayerStatus(Hammer, StatusDurationMs, 3);
+                break;
+            case 34675:
+                canvas &= ~PictomancerCanvasFlags.Landscape;
+                mutator.ApplyPlayerStatus(Starry, StarryDurationMs);
+                mutator.ApplyPlayerStatus(FreePalette, StatusDurationMs);
+                if (world.PlayerLevel >= 82)
+                {
+                    mutator.ApplyPlayerStatus(Hyperphantasia, StatusDurationMs, 5);
+                    mutator.ApplyPlayerStatus(Inspiration, StatusDurationMs);
+                }
+                if (world.PlayerLevel >= PrismLevel)
+                    mutator.ApplyPlayerStatus(PrismReady, StarryDurationMs);
+                break;
+            case 34676 or 34677:
+                creature &= ~Portrait;
+                break;
+        }
+        mutator.TryWriteCustomGaugeField(CanvasSlot, (byte)canvas);
+        mutator.TryWriteCustomGaugeField(CreatureSlot, (byte)creature);
+    }
+
+    private static void ApplyOtherAction(uint id, ISimulatedWorldView world, ISimulatedWorldMutator mutator)
+    {
+        switch (id)
+        {
+            case 34662:
+            case 34663:
+                Add(world, mutator, PaintSlot, -1);
+                if (id == 34663)
+                    mutator.RemovePlayerStatus(Monochrome);
+                break;
+            case 34678 or 34679 or 34680:
+                mutator.RemovePlayerStatus(Hammer, singleStack: true);
+                break;
+            case 34681:
+                mutator.RemovePlayerStatus(PrismReady);
+                break;
+            case 34683:
+                if (world.HasPlayerStatus(FreePalette))
+                    mutator.RemovePlayerStatus(FreePalette);
+                else
+                    Add(world, mutator, PaletteSlot, -PaletteCost);
+                mutator.ApplyPlayerStatus(Subtractive, int.MaxValue, 3);
+                if (world.PlayerLevel >= CometLevel)
+                    mutator.ApplyPlayerStatus(Monochrome, int.MaxValue);
+                break;
+            case 34688:
+                Add(world, mutator, PaintSlot, 1);
+                break;
+            case 7561:
+                mutator.ApplyPlayerStatus(Swift, 10_000);
+                break;
+            case 7562:
+                mutator.ApplyPlayerStatus(LucidStatus, 21_000);
+                mutator.ModifyMp(3850);
+                break;
+        }
+    }
+
+    private static int HueStep(uint id) => (int)((id - 34650) % 3);
+    private static bool UsesInspiration(uint id) => id is >= 34650 and <= 34663 or 34681;
+    private static bool IsMotif(uint id) => id is >= 34664 and <= 34669;
+    private static PictomancerCanvasFlags CreaturePart(uint index) => (PictomancerCanvasFlags)(1 << (int)index);
+
+    private static int Read(ISimulatedWorldView world, byte slot) =>
+        world.TryReadCustomGaugeField(slot, out var value) ? value : 0;
+
+    private static void Add(ISimulatedWorldView world, ISimulatedWorldMutator mutator, byte slot, int delta) =>
+        mutator.TryWriteCustomGaugeField(slot, Math.Clamp(Read(world, slot) + delta, 0, Fields[slot].MaxValue));
+}

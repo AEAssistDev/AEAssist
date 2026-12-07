@@ -2,7 +2,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>校验四个 ACR 包产物目录的发布洁净度，防止宿主 DLL、离线库或 .deps.json 泄露进包目录。</summary>
+/// <summary>校验 ACR 包产物目录的发布洁净度，防止宿主 DLL、离线库或 .deps.json 泄露进包目录。</summary>
 public sealed class PackageOutputHygieneTests
 {
     private static readonly string[] ForbiddenExactFiles =
@@ -19,6 +19,7 @@ public sealed class PackageOutputHygieneTests
     [InlineData("MachinistAI")]
     [InlineData("WhiteMageAI")]
     [InlineData("WarriorAI")]
+    [InlineData("PictomancerAI")]
     public void BuiltPackageDirectoryContainsOnlySelfContainedArtifactsAndNoForbiddenHostFiles(string folder)
     {
         var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder);

@@ -1,0 +1,212 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.JobPack.Pictomancer;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>经宿主加载绘灵 ACR，检验开场、轮转和等级同步。</summary>
+[Collection("CoreLogger Dalamud sink")]
+public sealed class PictomancerCombatRunTests
+{
+    private const ulong Dummy = 10;
+    private const int FrameMs = 10;
+
+    [Fact]
+    public void CountdownPaintsThreeCanvasesAndOpensWithRainbowThenSpendsTheBurstKit()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 46_000, countdownMs: 15_000);
+        var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).ToArray();
+        Assert.Equal(new uint[] { 34664, 34668, 34669, 34688 }, gcds.Take(4).Select(x => x.ActualId));
+        Assert.All(gcds.Take(3), x => Assert.Equal(1ul, x.TargetObjectId));
+        Assert.Equal(Dummy, gcds[3].TargetObjectId);
+        var starry = Assert.Single(attempts, x => x.ActualId == 34675);
+        var burst = gcds.Where(x => x.SubmittedAtMs >= starry.SubmittedAtMs
+            && x.SubmittedAtMs < starry.SubmittedAtMs + 20_000).Select(x => x.ActualId).ToArray();
+        Assert.Contains(34681u, burst);
+        Assert.Contains(34663u, burst);
+        Assert.Contains(34688u, burst);
+        Assert.True(burst.Where(id => id is >= 34678 and <= 34680).SequenceEqual(new uint[] { 34678, 34679, 34680 }),
+            string.Join(", ", attempts.Select(x => $"{x.ActualId}@{x.SubmittedAtMs - starry.SubmittedAtMs}")));
+        Assert.Contains(attempts, action => action.ActualId == 34676 && action.SubmittedAtMs >= starry.SubmittedAtMs);
+    }
+
+    [Theory]
+    [InlineData(15, 1, false, new uint[] { 34650, 34651, 34652 })]
+    [InlineData(30, 1, false, new uint[] { 34650, 34651, 34652 })]
+    [InlineData(30, 3, false, new uint[] { 34656, 34651, 34652 })]
+    [InlineData(100, 3, true, new uint[] { 34650, 34651, 34652 })]
+    public void ColorFillerFollowsEffectiveLevelAndAoeSwitch(byte level, int enemyCount, bool disableAoe, uint[] expected)
+    {
+        var attempts = Run(level, enemyCount, duration: 17_000, disableAoe: disableAoe);
+        var colors = attempts.Where(x => x.ActualId is >= 34650 and <= 34661).Select(x => x.ActualId);
+        Assert.Equal(expected, colors.Take(expected.Length));
+    }
+
+    [Fact]
+    public void SustainedCombatCreatesMadeenAndRepeatsStarry()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 160_000, countdownMs: 15_000);
+        var stars = attempts.Where(x => x.ActualId == 34675).ToArray();
+        Assert.Equal(2, stars.Length);
+        Assert.InRange(stars[1].SubmittedAtMs - stars[0].SubmittedAtMs, 119_900, 124_500);
+        Assert.Contains(attempts, x => x.ActualId == 34677 && x.SubmittedAtMs < stars[1].SubmittedAtMs + 20_000);
+    }
+
+    [Fact]
+    public void AreaFillerFindsAClusterEvenWhenTheCurrentTargetIsAlone()
+    {
+        var attempts = Run(25, enemyCount: 7, duration: 2_000, dutyTargeting: true);
+        var spell = Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd);
+        Assert.Equal(34656u, spell.ActualId);
+        Assert.Equal(11ul, spell.TargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(3681u, 34681u, 11ul, 34677u, 14ul, PictomancerCanvasFlags.None, PictomancerCreatureFlags.MadeenPortrait)]
+    [InlineData(3679u, 34688u, 14ul, 34670u, 11ul, PictomancerCanvasFlags.Pom, PictomancerCreatureFlags.None)]
+    public void ConsecutiveSpellAndAbilityCanAimAtDifferentPacks(uint readyStatus, uint spellId, ulong spellTarget,
+        uint abilityId, ulong abilityTarget, PictomancerCanvasFlags canvas, PictomancerCreatureFlags portrait)
+    {
+        var attempts = Run(100, enemyCount: 7, duration: 1_800, dutyTargeting: true, prepare: world =>
+        {
+            world.SetGauge(new(JobGaugeKind.Pictomancer, 1, null) { Pictomancer = new(0, 0, canvas, portrait) });
+            world.SetStatuses([new(world.Player.ObjectId, readyStatus, world.Player.ObjectId, 10_000, 1)]);
+        }, inspect: world =>
+        {
+            Assert.Equal(Dummy, world.CurrentTargetObjectId);
+            var expectedSpellHits = spellTarget == 11ul ? new ulong[] { 11, 12, 13 } : [14, 15, 16];
+            var expectedAbilityHits = abilityTarget == 11ul ? new ulong[] { 11, 12, 13 } : [14, 15, 16];
+            Assert.Equal(expectedSpellHits, world.DamageLog.Where(damage => damage.SourceId == spellId)
+                .Select(damage => damage.TargetObjectId).Order());
+            Assert.Equal(expectedAbilityHits, world.DamageLog.Where(damage => damage.SourceId == abilityId)
+                .Select(damage => damage.TargetObjectId).Order());
+        });
+        Assert.Equal(spellTarget, Assert.Single(attempts, a => a.ActualId == spellId).TargetObjectId);
+        Assert.Equal(abilityTarget, Assert.Single(attempts, a => a.ActualId == abilityId).TargetObjectId);
+    }
+
+    [Fact]
+    public void MarkedEnemyMakesTheCloserCircleClusterIneligible()
+    {
+        var attempts = Run(100, enemyCount: 10, duration: 1_100, dutyTargeting: true, prepare: world =>
+        {
+            world.SetStatuses([new(world.Player.ObjectId, 3681u, world.Player.ObjectId, 10_000, 1)]);
+        }, inspect: world =>
+        {
+            Assert.Equal(Dummy, world.CurrentTargetObjectId);
+            Assert.Equal(new ulong[] { 17, 18, 19 }, world.DamageLog.Where(damage => damage.SourceId == 34681)
+                .Select(damage => damage.TargetObjectId).Order());
+        });
+        Assert.Equal(17ul, Assert.Single(attempts, a => a.ActualId == 34681).TargetObjectId);
+    }
+
+    private static ActionAttempt[] Run(byte level, int enemyCount, int duration, int? countdownMs = null,
+        bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
+        Action<SimulatedCombatWorld>? inspect = null)
+    {
+        JobPacks.RegisterAll();
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Pictomancer, Level = 100, Role = JobRole.MagicDps });
+        // 木桩样本的基础复唱约 2.45 秒，帧间隔约 10 毫秒。
+        world.SetSpellSpeed(850);
+        var inCombat = countdownMs is null;
+        world.SetEncounter(world.Encounter with
+        {
+            InCombat = inCombat, CombatElapsedMs = inCombat ? 0 : null, CountdownRemainingMs = countdownMs,
+            IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null
+        });
+        var jobWorld = new PictomancerJobPack().World;
+        world.DeclareRange(jobWorld.ActionsForLevel(level));
+        world.DeclareDamageModifiers(jobWorld.DamageModifiers.ToArray());
+        world.SetCurrentTarget(Dummy);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, Dummy, CombatEntityCategory.Hostile);
+        var hostiles = Enumerable.Range(0, enemyCount).Select(index => new SimEntity(
+            new((ulong)index + Dummy, (uint)index + 1, CombatEntityCategory.Hostile,
+                dutyTargeting ? PackPosition(index) : new Vector3(5, 0, index), 0.5f,
+                0, false, false, null, null, true, true, false, inCombat, 10_000_000, 10_000_000,
+                0, 0, null, IsDummy: !dutyTargeting && index == 0)
+            { HasIgnoreMarker = dutyTargeting && enemyCount == 10 && index == 3 }, $"Enemy {index}"));
+        var self = new SimEntity(new(world.Player.ObjectId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f,
+            0, false, false, null, null, true, false, false, inCombat, 100, 100, 10_000, 10_000, null), "Player");
+        world.SetEntities([self, .. hostiles]);
+        if (dutyTargeting)
+        {
+            world.SetHeader(70, 1);
+            world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress });
+            world.SetEnemyList(Enumerable.Range(0, enemyCount).Select(index => Dummy + (ulong)index).ToArray());
+        }
+        prepare?.Invoke(world);
+
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+        });
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            PackageSessionTests.TestPackage.FromPictomancer().InstallInto(manager.AcrRootDirectory, "PictomancerAI");
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey("AEAssist.ACR.PictomancerAI::ai.pct"));
+            var settings = App.Resolve<AEAssist4.Config.Configuration>().TargetSelector;
+            settings.Enabled = dutyTargeting;
+            settings.KeepCurrentTarget = true;
+            settings.ExcludeIgnoreMarkedTargets = true;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            combat.IsEnabled = true;
+            combat.IsAoeEnabled = !disableAoe;
+            combat.IsBurstEnabled = !dutyTargeting;
+            var confirmed = new Dictionary<AttemptId, ActionAttempt>();
+            for (var elapsed = 0; elapsed < duration; elapsed += FrameMs)
+            {
+                world.Advance(FrameMs);
+                if (countdownMs is { } countdown && elapsed < countdown && elapsed + FrameMs >= countdown)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+                foreach (var attempt in combat.Snapshot.Attempts)
+                {
+                    if (attempt.State == ActionAttemptState.Confirmed)
+                        confirmed.TryAdd(attempt.Id, attempt);
+                }
+            }
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts,
+                action => action.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            inspect?.Invoke(world);
+            return confirmed.Values.OrderBy(x => x.SubmittedAtMs).ToArray();
+        }
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+        }
+    }
+
+    private static Vector3 PackPosition(int index) => index switch
+    {
+        0 => new(-7, 0, 0),
+        1 => new(8, 0, 0), 2 => new(10, 0, 3.5f), 3 => new(10, 0, -3.5f),
+        4 => new(0, 0, 8), 5 => new(0.5f, 0, 15), 6 => new(-0.5f, 0, 22),
+        7 => new(0, 0, -12), 8 => new(3.5f, 0, -14), _ => new(-3.5f, 0, -14)
+    };
+
+    /// <summary>复用宿主调度，隔离桌面输入。</summary>
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+}

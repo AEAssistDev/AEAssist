@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.WhiteMage\AEAssist4.JobPack.WhiteMage.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Warrior\AEAssist4.JobPack.Warrior.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Pictomancer\AEAssist4.JobPack.Pictomancer.csproj" />
   </ItemGroup>
 
   <ItemGroup>

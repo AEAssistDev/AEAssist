@@ -343,6 +343,7 @@ public sealed class PackageSessionTests
 
         public static TestPackage FromWhiteMage() => FromBuiltPackage("WhiteMageAI", "WhiteMageAI.dll");
         public static TestPackage FromWarrior() => FromBuiltPackage("WarriorAI", "WarriorAI.dll");
+        public static TestPackage FromPictomancer() => FromBuiltPackage("PictomancerAI", "PictomancerAI.dll");
 
         private static TestPackage FromBuiltPackage(string folder, string assemblyName)
         {

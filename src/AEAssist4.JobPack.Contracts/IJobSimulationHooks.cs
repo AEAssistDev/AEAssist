@@ -22,4 +22,7 @@ public interface IJobSimulationHooks
 
     /// <summary>动态调整动作单次复唱时长（毫秒）；返回 <c>null</c> 表示沿用 <paramref name="baseRecastMs"/>。</summary>
     int? AdjustRecastMs(uint actionId, int baseRecastMs, ISimulatedWorldView world) => null;
+
+    /// <summary>调整已算好通用速度修正的咏唱时间；返回 <c>null</c> 表示沿用原值。</summary>
+    long? AdjustCastMs(uint actionId, long castMs, ISimulatedWorldView world) => null;
 }

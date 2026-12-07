@@ -20,12 +20,14 @@ public sealed partial class SimulatedCombatWorld
             origin = position;
         }
 
-        if (spec.AoeConeHalfAngleRadians <= 0)
+        if (spec.AoeConeHalfAngleRadians <= 0 && spec.AoeLineHalfWidthYalms <= 0)
             return new AoeCircle(origin, spec.AoeRadiusYalms).Contains(entity);
 
         var direction = origin - _player.PositionYalms;
         var facing = direction.X != 0 || direction.Z != 0
             ? MathF.Atan2(direction.X, direction.Z) : _player.FacingRadians;
+        if (spec.AoeLineHalfWidthYalms > 0)
+            return new AoeRect(_player.PositionYalms, facing, spec.AoeRadiusYalms, spec.AoeLineHalfWidthYalms).Contains(entity);
         return new AoeCone(_player.PositionYalms, facing, spec.AoeRadiusYalms, spec.AoeConeHalfAngleRadians).Contains(entity);
     }
 
