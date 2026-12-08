@@ -1079,13 +1079,20 @@ public sealed class MachinistCombatRunTests
         }
     }
 
-    [Fact]
-    public void CrossbowCanWinAtThreeTargetsWhenTheAbilitiesCannotSplashTheOtherTwo()
+    [Theory]
+    [InlineData(5f, 8f, true)]
+    [InlineData(1f, 2f, false)]
+    public void CrossbowCountsAbilitySplashOnEnemiesOutsideTheEnemyList(float x, float z, bool useCrossbow)
     {
-        var trace = Run(30_000, enableBurst: true, prepare: world => world.SetEntities([
-            PlayerEntity(), EnemyEntity(DummyId, new Vector3(0, 0, 1)),
-            EnemyEntity(DummyId + 1, new Vector3(-5, 0, 8)), EnemyEntity(DummyId + 2, new Vector3(5, 0, 8))]));
-        Assert.Contains(trace, x => x.Id == AutoCrossbow);
+        var trace = Run(30_000, enableBurst: true, prepare: world =>
+        {
+            world.SetEntities([
+                PlayerEntity(), EnemyEntity(DummyId, new Vector3(0, 0, 1)),
+                EnemyEntity(DummyId + 1, new Vector3(-x, 0, z)), EnemyEntity(DummyId + 2, new Vector3(x, 0, z))]);
+            world.SetEnemyList([DummyId]);
+        });
+        Assert.Equal(useCrossbow, trace.Any(action => action.Id == AutoCrossbow));
+        Assert.Contains(trace, action => action.Id == (useCrossbow ? AutoCrossbow : BlazingShot));
     }
 
     [Theory]
@@ -1171,6 +1178,60 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(new[] { SplitShot, SlugShot }, gcds.Take(2).Select(x => x.Id));
         Assert.Contains(gcds, x => x.Id == SpreadShot);
         Assert.Equal(SplitShot, gcds.First(x => x.Ms >= 11_000).Id);
+    }
+
+    [Theory]
+    [InlineData(81, SpreadShot, true)]
+    [InlineData(82, Scattergun, false)]
+    public void AreaFillerOnlyPreparesReassembleBeforeScattergunUnlocks(byte level, uint filler, bool prepares)
+    {
+        var trace = Run(3_000, enableBurst: true, level, prepare: world =>
+        {
+            world.SetEntities(Pack());
+            foreach (var action in new[] { Drill, AirAnchor, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+        });
+
+        Assert.Equal(filler, trace.First(action => action.Kind == SimulatedActionKind.Gcd).Id);
+        Assert.Equal(prepares, trace.Any(action => action.Id == Reassemble));
+    }
+
+    [Theory]
+    [InlineData(true, 4_000, Drill)]
+    [InlineData(true, 8_000, HeatedSplitShot)]
+    [InlineData(false, 4_000, Drill)]
+    [InlineData(false, 8_000, HeatedSplitShot)]
+    public void ActiveReassembleUsesAnAvailableToolBeforeItExpires(bool packDisappears, int drillReadyAt, uint expected)
+    {
+        var trace = Run(6_000, enableBurst: false, prepare: world =>
+        {
+            world.SetEntities(Pack());
+            world.PutOnRecast(Drill, DrillRecastMs - drillReadyAt);
+            foreach (var action in new[] { AirAnchor, ChainSaw, BarrelStabilizer })
+                world.PutOnRecast(action, 0);
+        }, onFrame: (world, elapsed) =>
+        {
+            if (elapsed == 0)
+                Assert.True(world.TryUseAction(Reassemble, MemActionKind.Action,
+                    ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded);
+        }, onAction: (world, action) =>
+        {
+            if (packDisappears && action == Reassemble)
+                world.SetEntities(Pack(1));
+        });
+
+        var reassemble = Assert.Single(trace, action => action.Id == Reassemble);
+        var nextGcd = trace.First(action => action.Ms > reassemble.Ms && action.Kind == SimulatedActionKind.Gcd);
+        Assert.Equal(expected, nextGcd.Id);
+        Assert.InRange(nextGcd.Ms - reassemble.Ms, 1, ReassembleDurationMs - 1);
+        if (expected == Drill)
+            Assert.True(nextGcd.Ms >= drillReadyAt);
+        else
+        {
+            Assert.True(nextGcd.Ms <= BaseGcdMs + 100);
+            if (!packDisappears)
+                Assert.Contains(trace, action => action.Id == Scattergun && action.Ms > nextGcd.Ms);
+        }
     }
 
     [Theory]

@@ -470,11 +470,45 @@ public sealed class WarriorCombatRunTests
     }
 
     [Theory]
+    [InlineData(true, true, 8f, WarriorJobFacts.ReleaseStatus, 3550u)]
+    [InlineData(true, false, 8f, WarriorJobFacts.ReleaseStatus, 3550u)]
+    [InlineData(true, false, 8f, WarriorJobFacts.NascentChaosStatus, 16463u)]
+    [InlineData(true, false, 8f, 0u, 41u)]
+    [InlineData(true, false, 10f, WarriorJobFacts.ReleaseStatus, 3549u)]
+    [InlineData(false, true, 8f, WarriorJobFacts.ReleaseStatus, 3549u)]
+    public void BossAndTwoAddsInRangeUseAreaWeaponskills(
+        bool bossBattle, bool addsListed, float tailCenter, uint status, uint expected)
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InBossBattle = bossBattle });
+        var player = world.Player.ObjectId;
+        var tail = Trash(Enemy + 2, tailCenter);
+        world.SetEntities([
+            Entity(player, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            Trash(Enemy, 2.5f, boss: true),
+            Trash(Enemy + 1, 3f),
+            tail with { Snapshot = tail.Snapshot with { HitboxRadiusYalms = 3f } }
+        ]);
+        world.SetEnemyList(addsListed ? [Enemy, Enemy + 1, Enemy + 2] : [Enemy]);
+        if (status == WarriorJobFacts.NascentChaosStatus)
+            world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) });
+        StatusSnapshot tempest = new(player, WarriorJobFacts.TempestStatus, player, 40_000, 1);
+        world.SetStatuses(status == 0 ? [tempest] : [tempest, new(player, status, player, 1500, 1)]);
+        world.PutOnRecast(52, 0);
+
+        var gcd = Assert.Single(Run(world, 2000), a => a.ActionKind == ActionKind.Gcd);
+
+        Assert.Equal(expected, gcd.ActualId);
+        Assert.Equal(expected == 3549 ? Enemy : player, gcd.TargetObjectId);
+        Assert.Equal(ActionAttemptState.Confirmed, gcd.State);
+    }
+
+    [Theory]
     [InlineData(3f, true, false, new uint[] { 41, 16462 })]
     [InlineData(8f, true, false, new uint[] { 31, 37 })]
-    [InlineData(3f, false, false, new uint[] { 31, 37 })]
+    [InlineData(3f, false, false, new uint[] { 41, 16462 })]
     [InlineData(3f, true, true, new uint[] { 31, 37 })]
-    public void TwoNearbyAdmittedTrashTargetsUseTheAreaCombo(float secondDistance, bool secondListed, bool bossSelected,
+    public void TwoNearbyTrashTargetsUseTheAreaCombo(float secondDistance, bool secondListed, bool bossSelected,
         uint[] expected)
     {
         var world = World();

@@ -29,7 +29,7 @@ internal static class WarriorPolicy
                 ? IntentBuild.Gcd(Tomahawk.Key, hostile, prePull: true)
                 : ResolverResult.NoDecision;
 
-        var hits = CountNearby(frame);
+        var (hits, preferAreaSpenders) = NearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
         var raid = WarriorPartyBurst.Read(frame, target);
         var expectedSoon = raid.ExpectedSoon(gcdMs);
@@ -52,9 +52,9 @@ internal static class WarriorPolicy
             && CanReach(frame, HeavySwing, target, withinMeleeRange)
             && ReadyOnTarget(frame, Rend, target, withinMeleeRange);
         var chaos = beast is >= BeastCost && HasStatus(frame, NascentChaosStatus)
-            ? PickChaos(frame, level, target, withinMeleeRange, hits) : null;
+            ? PickChaos(frame, level, target, withinMeleeRange, hits, preferAreaSpenders) : null;
         var spender = beast is >= BeastCost || releaseStacks > 0
-            ? PickSpender(frame, level, target, withinMeleeRange, hits) : null;
+            ? PickSpender(frame, level, target, withinMeleeRange, hits, preferAreaSpenders) : null;
 
         var releaseDeadline = releaseStacks * gcdMs + ProcMarginMs;
         if (releaseStacks > 0 && spender is { } urgentSpender && release?.RemainingMs <= releaseDeadline)
@@ -109,7 +109,7 @@ internal static class WarriorPolicy
         var withinMeleeRange = distance is <= MeleeRange;
         var melee = CanReach(frame, HeavySwing, target, withinMeleeRange);
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
-        var hits = CountNearby(frame);
+        var hits = NearbyTargets(frame).Hits;
         var tempest = HasStatus(frame, TempestStatus);
         var canApplyTempest = level >= (frame.AoeDisabled ? TempestSingleLevel : TempestAoeLevel);
         var hasUptime = melee || hits > 0;
@@ -186,11 +186,11 @@ internal static class WarriorPolicy
     }
 
     private static ActionCatalogEntry? PickSpender(ICombatFrame frame, byte level, EntitySnapshot? target,
-        bool withinMeleeRange, int hits)
+        bool withinMeleeRange, int hits, bool preferAreaSpenders)
     {
         var singleReady = ReadyOnTarget(frame, SingleSpender, target, withinMeleeRange);
         var singleInRange = withinMeleeRange || singleReady;
-        if (hits > 0 && (!singleInRange
+        if (hits > 0 && (preferAreaSpenders || !singleInRange
             || hits * WarriorActionTable.AreaSpenderPotency(level) > WarriorActionTable.SingleSpenderPotency(level))
             && Ready(frame, AreaSpender))
             return AreaSpender;
@@ -198,11 +198,11 @@ internal static class WarriorPolicy
     }
 
     private static ActionCatalogEntry? PickChaos(ICombatFrame frame, byte level, EntitySnapshot? target,
-        bool withinMeleeRange, int hits)
+        bool withinMeleeRange, int hits, bool preferAreaSpenders)
     {
         var singleReady = ReadyOnTarget(frame, InnerChaos, target, withinMeleeRange);
         var singleInRange = withinMeleeRange || singleReady;
-        if (hits > 0 && (!singleInRange || level < InnerChaosLevel
+        if (hits > 0 && (preferAreaSpenders || !singleInRange || level < InnerChaosLevel
             || hits * WarriorActionTable.ChaoticCyclonePotency > WarriorActionTable.InnerChaosPotency)
             && Ready(frame, ChaoticCyclone))
             return ChaoticCyclone;
@@ -260,6 +260,25 @@ internal static class WarriorPolicy
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
 
-    private static int CountNearby(ICombatFrame frame) =>
-        frame.AoeDisabled ? 0 : TargetQuery.CountAdmittedInCircle(frame, frame.Player.PositionYalms, CircleRadius);
+    private static (int Hits, bool PreferAreaSpenders) NearbyTargets(ICombatFrame frame)
+    {
+        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
+            return default;
+
+        var bossBattle = frame.Encounter is { InCombat: true, InBossBattle: true, DutyState: DutyState.InProgress };
+        var circle = new AoeCircle(position, CircleRadius);
+        var hits = 0;
+        var includesBoss = false;
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (!TargetQuery.CanBeHitByAoe(entity) || !circle.Contains(entity))
+                continue;
+
+            hits++;
+            includesBoss |= bossBattle && entity is { IsBoss: true, CurrentHp: > 1, IsDummy: not true, HasIgnoreMarker: false };
+        }
+
+        // 同时命中首领与多个目标时，优先对部位和小怪分摊兽魂伤害。
+        return (hits, includesBoss && hits >= 3);
+    }
 }

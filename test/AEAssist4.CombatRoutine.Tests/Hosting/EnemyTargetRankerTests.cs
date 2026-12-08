@@ -17,20 +17,26 @@ public sealed class EnemyTargetRankerTests
     [Fact]
     public void AoeProviderReceivesOnlyTheHighestDutyCandidatesAndCannotReintroduceExcludedTargets()
     {
-        var frame = Frame([Enemy(11, 1), Enemy(12, 5), Enemy(13, 7), Enemy(14, 6), Enemy(15, 40)], 11, 12, 13, 14, 15);
+        var mechanic = Enemy(17, 9) with { Category = CombatEntityCategory.Friendly, IsHostile = false, BattleNpcNameId = 100 };
+        var frame = Frame([Enemy(11, 1), Enemy(12, 5), Enemy(13, 7), Enemy(14, 6), Enemy(15, 40), Enemy(16, 8), mechanic],
+            11, 12, 13, 14, 15, 17);
         frame = frame with { Encounter = frame.Encounter with { DutyState = DutyState.InProgress } };
         var provider = new AoeProvider(13);
-        var ranker = new EnemyTargetRanker([new Rule(70, 12, 10), new Rule(70, 13, 10), new Rule(70, 14, null)]);
+        var ranker = new EnemyTargetRanker([new Rule(70, 12, 10), new Rule(70, 13, 10), new Rule(70, 14, null), new Rule(70, 16, 20)],
+            (id, _) => id == mechanic.ObjectId);
         Assert.Equal(12UL, ranker.Pick(frame, new(), false, out var advice, provider, 42)?.ObjectId);
         Assert.Equal(13UL, advice.ObjectId);
         Assert.Equal(new ulong[] { 12, 13 }, provider.CandidateIds);
-        Assert.Equal(new ulong[] { 11, 12, 13, 15 }, provider.EnemyIds); // 超出主目标距离的实体仍可用于范围覆盖。
+        Assert.Equal(new ulong[] { 11, 12, 13, 15, 16, 17 }, provider.EnemyIds); // 超出主目标距离或未进敌对列表的实体仍可被溅射命中。
         Assert.Equal(new ulong[] { 14 }, provider.ExcludedIds);
         Assert.Equal(42, provider.Epoch);
         provider.Target = 14;
         Assert.Equal(12UL, ranker.Pick(frame, new(), false, out advice, provider)?.ObjectId);
         Assert.False(advice.IsValid);
         provider.Target = 11;
+        Assert.Equal(12UL, ranker.Pick(frame, new(), false, out advice, provider)?.ObjectId);
+        Assert.False(advice.IsValid);
+        provider.Target = 16;
         Assert.Equal(12UL, ranker.Pick(frame, new(), false, out advice, provider)?.ObjectId);
         Assert.False(advice.IsValid);
         provider.Target = 999;

@@ -39,4 +39,4 @@ ACR 半边（`acr/`）的现行文档索引。宿主文档索引在 `../../docs/
 
 - 所有 ACR 复用宿主 [TargetSelection](../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/TargetSelection.cs)，使用 `Admit` 检查指定目标、`Collect` 收集候选。存活、可选中、视线阻挡冷却、敌对列表与倒计时等通用准入规则由宿主契约统一处理；职业策略不重复实现准入检查，也不以 `IsHostile` 否决宿主已准入的当前目标。
 - 当前目标缺少敌对标志时，读取 [ActionStateSnapshot.NativeAcceptedTargetObjectId](../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ActionState.cs) 逐技能确认目标匹配；射程与视线查询使用 [ICombatFrame.IsActionTargetReachable](../../src/AEAssist4.CombatRoutine.Contracts/CombatFrame/ICombatFrame.cs)。
-- 职业策略在宿主准入结果之上裁决技能优先级、目标优先级与 AoE 收益。
+- 职业策略在宿主准入结果之上裁决技能和主目标优先级。AoE 命中数按技能形状与可攻击实体的碰撞箱相交统计，敌对列表外的单位也能计入溅射。

@@ -14,7 +14,7 @@ internal static class MachinistAoe
         var shot = level < MachinistJobFacts.BlazingShotLevel ? MachinistJobFacts.HeatBlastPotency
             : level >= MachinistJobFacts.EnhancedDrillLevel ? MachinistJobFacts.BlazingPotency : MachinistJobFacts.BasicBlazingPotency;
         var circleHits = target.PositionYalms is { } position
-            ? TargetQuery.CountAdmittedInCircle(frame, enemies, position, MachinistJobFacts.AbilityAoeRadiusYalms)
+            ? TargetQuery.CountHostileInCircle(enemies, position, MachinistJobFacts.AbilityAoeRadiusYalms)
             : 1;
         var splash = 1 + Math.Max(0, circleHits - 1) * MachinistJobFacts.ChargeShotSplashMultiplier;
         // 每次单体过热弹缩短两组各半层充能；升级后的两组能力技都带溅射。
@@ -52,7 +52,7 @@ internal static class MachinistAoe
         earliest.Fill(long.MaxValue);
         foreach (ref readonly var entity in enemies)
         {
-            if (!IsAttackable(entity) || !cone.Contains(entity))
+            if (!TargetQuery.CanBeHitByAoe(entity) || !cone.Contains(entity))
                 continue;
             hits++;
             includesTarget |= entity.ObjectId == target.ObjectId;
@@ -84,7 +84,4 @@ internal static class MachinistAoe
         cone = new(origin, facing, MachinistJobFacts.AoeRangeYalms, MachinistJobFacts.AoeHalfAngleRadians);
         return true;
     }
-
-    private static bool IsAttackable(in EntitySnapshot entity)
-        => entity is { IsHostile: true, IsTargetable: true, IsDead: false };
 }

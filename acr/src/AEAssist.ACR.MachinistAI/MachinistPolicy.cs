@@ -62,7 +62,7 @@ internal sealed class MachinistPolicy
         var aoe = frame.AoeTargeting;
         if (!frame.AoeDisabled && aoe.IsValid
             && TargetSelection.Admit(frame, aoe.ObjectId) == TargetAdmission.Admitted
-            && IsAoeDecisionReady(frame, aoe.ActionKey))
+            && IsAoeDecisionReady(frame, aoe))
             return IntentBuild.Gcd(aoe.ActionKey, ActionTarget.ForObjectId(aoe.ObjectId));
 
         if (!TryReadAttackContext(frame, out var attack))
@@ -83,7 +83,8 @@ internal sealed class MachinistPolicy
 
         var nextGcdMs = Math.Max(0, forecastMs ?? frame.ExecutionWindow.GcdRemainingMs ?? 0);
         var filler = Filler(frame, nextGcdMs, attack.NativeTarget);
-        var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled, forecastMs ?? 0);
+        var reassembleRemainingMs = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.Reassembled) ?? 0;
+        var reassembled = reassembleRemainingMs > (forecastMs ?? 0);
         var remainingMs = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.FullMetalMachinist) ?? 0;
         var fullMetal = remainingMs > (forecastMs ?? 0)
             && ReadyForGcd(frame, MachinistActions.FullMetal, attack.NativeTarget, forecastMs);
@@ -102,8 +103,17 @@ internal sealed class MachinistPolicy
         if (tool is not null)
             return tool;
 
-        if (coverage.IsPack && ReadyForGcd(frame, MachinistActions.Spread, attack.NativeTarget, forecastMs))
+        if (coverage.IsPack && CanUseSpread(frame, reassembled)
+            && ReadyForGcd(frame, MachinistActions.Spread, attack.NativeTarget, forecastMs))
             return MachinistActions.Spread;
+
+        // 群攻覆盖变化后，只有能在整备到期前打出工具技时才延后填充。
+        var toolDeadlineMs = reassembleRemainingMs - (frame.ExecutionWindow.EstimatedLatencyMs ?? 0)
+            - (frame.ExecutionWindow.SafetyMarginMs ?? 0);
+        if (fillerReady && frame.Encounter.InCombat == true && toolDeadlineMs > nextGcdMs
+            && PickTool(frame, attack, coverage, toolDeadlineMs, reassembled: true) is { } upcomingTool
+            && FrameQuery.Action(frame, upcomingTool.Key)?.CooldownRemainingMs is > 0)
+            return null;
 
         return fillerReady ? filler : null;
     }
@@ -367,10 +377,10 @@ internal sealed class MachinistPolicy
 
         var fillerPotency = coverage.Hits * (attack.Level >= MachinistJobFacts.ScattergunLevel
             ? MachinistJobFacts.ScattergunPotency : MachinistJobFacts.SpreadPotency);
-        // 毒菌仍在跳时保留共享充能，避免钻头把下一轮毒菌的充能花掉。
-        // 已有整备时用其他工具或AoE 填充消耗，不借用毒菌的共享充能。
-        return !Unlocked(frame, MachinistActions.Bioblaster)
-            && MachinistJobFacts.ToolPotency >= fillerPotency && Available(MachinistActions.Drill)
+        // 整备期间禁用霰弹枪，必要时用钻头消耗。其余情况按毒菌充能和范围威力判断。
+        return (reassembled && !IsBaseSpread(frame)
+            || !Unlocked(frame, MachinistActions.Bioblaster) && MachinistJobFacts.ToolPotency >= fillerPotency)
+            && Available(MachinistActions.Drill)
                 ? MachinistActions.Drill : null;
     }
 
@@ -378,7 +388,8 @@ internal sealed class MachinistPolicy
         in MachinistConeCoverage coverage, ActionCatalogEntry? nextGcd)
     {
         if (coverage.IsPack)
-            return nextGcd == MachinistActions.Spread || (IsTool(nextGcd) && nextGcd != MachinistActions.Bioblaster);
+            return (nextGcd == MachinistActions.Spread && IsBaseSpread(frame))
+                || (IsTool(nextGcd) && nextGcd != MachinistActions.Bioblaster);
         if (attack.Level < MachinistJobFacts.AirAnchorLevel && Unlocked(frame, MachinistActions.Drill))
             return nextGcd == MachinistActions.Drill;
         return IsTool(nextGcd) || (attack.Level < MachinistJobFacts.AirAnchorLevel && nextGcd == MachinistActions.Clean);
@@ -398,9 +409,40 @@ internal sealed class MachinistPolicy
         => ActionReadyQuery.TryUnlockedResolved(FrameQuery.Action(frame, entry.Key), out var actual, nativeTarget)
             && MachinistActions.Accepts(entry, actual);
 
-    // 提交前按当前帧重查动作，预测窗口不会把复唱或资源状态当成已就绪。
-    private static bool IsAoeDecisionReady(ICombatFrame frame, ActionCatalogKey key)
+    private static bool IsBaseSpread(ICombatFrame frame) =>
+        FrameQuery.Action(frame, MachinistActions.Spread.Key)?.ResolvedId == MachinistJobFacts.SpreadShot;
+
+    private static bool CanUseSpread(ICombatFrame frame, bool reassembled)
     {
+        if (IsBaseSpread(frame))
+            return true;
+
+        // 整备请求到状态出现之间也先拦住霰弹枪。
+        var applicationWindowMs = (frame.ExecutionWindow.WeaveLockBudgetMs ?? 600)
+            + (frame.ExecutionWindow.EstimatedLatencyMs ?? 0) + (frame.ExecutionWindow.SafetyMarginMs ?? 0);
+        return !reassembled && !FrameQuery.RecentlyUsedAction(frame, MachinistActions.Reassemble.Key, applicationWindowMs);
+    }
+
+    // 提交前按当前帧重查动作，预测窗口不会把复唱或资源状态当成已就绪。
+    private static bool IsAoeDecisionReady(ICombatFrame frame, in AoeTargetingDecision decision)
+    {
+        var key = decision.ActionKey;
+        var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
+        if (key == MachinistActions.Spread.Key && !CanUseSpread(frame, reassembled))
+            return false;
+        if (reassembled)
+        {
+            if (key == MachinistActions.Bioblaster.Key)
+                return false;
+
+            // 选优建议有缓存，整备期间提交低等级散射前重新检查候选方向的覆盖。
+            if (key == MachinistActions.Spread.Key
+                && (!FrameQuery.TryFindEntity(frame, decision.ObjectId, out var target)
+                    || !MachinistAoe.TryAim(frame.Player, target, out var cone)
+                    || !MachinistAoe.MeasureCone(frame, target, frame.Entities.Span, cone, measureDots: false).IsPack))
+                return false;
+        }
+
         var entries = MachinistActions.Catalog.Entries;
         for (var i = 0; i < entries.Count; i++)
             if (entries[i].Key == key)

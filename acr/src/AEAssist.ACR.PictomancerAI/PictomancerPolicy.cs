@@ -288,7 +288,7 @@ internal static class PictomancerPolicy
     }
 
     private static bool IsPack(ICombatFrame frame, in EntitySnapshot target, int? circleHits) =>
-        !frame.AoeDisabled && (circleHits ?? TargetQuery.CountAdmittedInCircle(frame, target.PositionYalms, SplashRadius)) >= 3;
+        !frame.AoeDisabled && (circleHits ?? TargetQuery.CountHostileInCircle(frame.Entities.Span, target.PositionYalms, SplashRadius)) >= 3;
 
     internal static ActionCatalogEntry? CreatureMotif(PictomancerGauge gauge, byte level)
     {

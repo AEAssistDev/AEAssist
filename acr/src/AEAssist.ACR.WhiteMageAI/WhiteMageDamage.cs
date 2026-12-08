@@ -104,5 +104,5 @@ internal static class WhiteMageDamage
             : 0;
 
     private static int CountHits(ICombatFrame frame, Vector3? origin, float radius) =>
-        TargetQuery.CountAdmittedInCircle(frame, origin, radius);
+        TargetQuery.CountHostileInCircle(frame.Entities.Span, origin, radius);
 }

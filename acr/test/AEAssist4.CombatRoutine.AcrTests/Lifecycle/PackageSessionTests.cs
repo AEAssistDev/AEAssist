@@ -40,6 +40,27 @@ public sealed class PackageSessionTests
     }
 
     [Fact]
+    public void PackageLoadsItsOwnCommonLibraryWhenAnotherCopyIsAlreadyLoaded()
+    {
+        var existing = typeof(AEAssist4.ACR.Common.TargetQuery).Assembly;
+        using var directory = new TemporaryDirectory();
+        TestPackage.FromAi().InstallInto(directory.Path, "BardAI");
+        var entryPath = Path.Combine(directory.Path, "BardAI", "BardAI.dll");
+        var context = new PackageAssemblyLoadContext(entryPath, PackageSessionKey.Create("private-common"));
+        try
+        {
+            var dependency = context.LoadFromAssemblyName(existing.GetName());
+
+            Assert.NotSame(existing, dependency);
+            Assert.Same(context, System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(dependency));
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    [Fact]
     public void APrivateManagedAssemblyCanBeRebuiltWhileItsPackageIsLoaded()
     {
         using var directory = new TemporaryDirectory();

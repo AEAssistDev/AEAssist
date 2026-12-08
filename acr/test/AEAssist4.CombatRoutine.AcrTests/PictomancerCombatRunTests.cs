@@ -42,7 +42,8 @@ public sealed partial class PictomancerCombatRunTests
     [InlineData(100, 3, true, new uint[] { 34650, 34651, 34652 })]
     public void ColorFillerFollowsEffectiveLevelAndAoeSwitch(byte level, int enemyCount, bool disableAoe, uint[] expected)
     {
-        var attempts = Run(level, enemyCount, duration: 17_000, disableAoe: disableAoe);
+        var attempts = Run(level, enemyCount, duration: 17_000, disableAoe: disableAoe,
+            prepare: world => world.SetEnemyList([Dummy]));
         var colors = attempts.Where(x => x.ActualId is >= 34650 and <= 34661).Select(x => x.ActualId);
         Assert.Equal(expected, colors.Take(expected.Length));
     }

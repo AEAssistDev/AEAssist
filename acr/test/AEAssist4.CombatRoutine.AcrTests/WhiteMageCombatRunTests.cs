@@ -52,7 +52,7 @@ public sealed class WhiteMageCombatRunTests
         var enemies = Enumerable.Range(0, enemyCount).Select(index => Hostile(Enemy + (ulong)index, 3 + index)).ToArray();
         world.SetCurrentTarget(null);
         world.SetEntities([Self(), .. enemies]);
-        world.SetEnemyList(enemies.Select(enemy => enemy.Snapshot.ObjectId).ToArray());
+        world.SetEnemyList([]);
 
         var run = Run(world, 1800);
 

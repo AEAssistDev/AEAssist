@@ -82,13 +82,15 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 && IsMechanicTarget(rules, frame, entity);
             var alive = entity.IsDead == false && entity.CurrentHp != 0 && entity.IsTargetable == true;
             var onEnemyList = _listed.Contains(id);
-            var attackableNpc = other && inDutyCombat && !onEnemyList && !mechanicTarget && alive
+            var attackableNpc = other && inDutyCombat && (!hostile || !onEnemyList) && !mechanicTarget && alive
                 && entity is { Category: CombatEntityCategory.Friendly or CombatEntityCategory.Hostile, BattleNpcNameId: not null, CurrentHp: > 1 }
                 && canAttackUnflaggedBattleNpc?.Invoke(id, entity.DataId) == true;
+            var unlistedAttackableNpc = attackableNpc && !onEnemyList;
+            var canSelect = hostile || mechanicTarget || unlistedAttackableNpc;
             if (id == current)
             {
                 // 保留玩家选中的队友、友方或交互物，也不为它们推送AoE建议。
-                if (!hostile && !mechanicTarget && !attackableNpc && automaticTargetId != id)
+                if (!canSelect && automaticTargetId != id)
                     return null;
                 keepCurrent |= preserveCurrent && alive;
             }
@@ -103,10 +105,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 || excludedTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
                 || exclusiveTarget is { } required && id != required
-                || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
-                || !treasureEnemy && (treasureHuntOnly || !context.Allows(frame, entity)
-                    || !mechanicTarget && !attackableNpc && !partyCombatTarget && context.Scene == SmartTargetScene.Fixed
-                        && (restrictToList ? !onEnemyList : inCombat && entity.InCombat != true))
+                || !treasureEnemy && (treasureHuntOnly || !context.Allows(frame, entity))
                 || !TryGetDutyPriority(rules, frame, entity, out var dutyPriority))
             {
                 if (canUseAoe && excludedCount < _excluded.Length)
@@ -119,6 +118,13 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 _enemies[enemyCount++] = entity;
             else
                 canUseAoe = false;
+
+            // 仇恨列表限制自动锁定的主目标。已经通过副本规则的敌人仍可被溅射命中。
+            if (!canSelect || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
+                || !treasureEnemy && !mechanicTarget && !unlistedAttackableNpc && !partyCombatTarget && context.Scene == SmartTargetScene.Fixed
+                    && (restrictToList ? !onEnemyList : inCombat && entity.InCombat != true))
+                continue;
+
             if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance
                 || !float.IsFinite(distance) || distance > SelectionRangeYalms)
                 continue;
@@ -134,7 +140,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
             }
             // 可计入溅射的额外单位仍要通过敌对动作的准入条件，才能成为 AoE 主目标。
             if (canUseAoe && dutyPriority == candidateDutyPriority
-                && (!(attackableNpc || partyCombatTarget) || id == current)
+                && (!(unlistedAttackableNpc || partyCombatTarget) || id == current)
                 && (context.Scene != SmartTargetScene.DeepDungeon || id == current || hostile && (!enemyList.IsAvailable || onEnemyList)))
             {
                 if (candidateCount < _candidates.Length)

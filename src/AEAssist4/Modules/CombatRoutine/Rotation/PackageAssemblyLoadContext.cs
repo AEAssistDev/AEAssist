@@ -17,6 +17,8 @@ namespace AEAssist4.CombatRoutine;
 public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
 {
     private static readonly string ContractName = typeof(IRoutinePackage).Assembly.GetName().Name!;
+    // ACR 公共库随各入口包发布，热重载时必须从当前包目录解析。
+    private const string PackageCommonAssemblyName = "AEAssist4.ACR.Common";
     // 宿主共享程序集缓存：种子为 Core 自身引用的 Dalamud/Lumina/ImGui/FFXIVClientStructs，
     // 避免 ACR 先于 Core 触发这些程序集加载时产生跨 ALC 类型身份不一致。
     //
@@ -141,7 +143,8 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
         || name?.StartsWith("Microsoft.", StringComparison.Ordinal) == true;
 
     internal static bool IsSharedAssemblyName(string? name) =>
-        name != null && SharedAssemblyPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
+        name != null && name != PackageCommonAssemblyName
+        && SharedAssemblyPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
 
     internal static bool TryGetHostSharedAssembly(string name, [NotNullWhen(true)] out Assembly? assembly) =>
         HostSharedAssemblies.TryGetValue(name, out assembly);

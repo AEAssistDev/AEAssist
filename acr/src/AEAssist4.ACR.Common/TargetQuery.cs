@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.ACR.Common;
 
-/// <summary>统一的攻击目标解析（含友好机制目标的原生准入回退）与圆形范围准入计数查询。</summary>
+/// <summary>统一的攻击目标解析（含友好机制目标的原生准入回退）与范围命中查询。</summary>
 public static class TargetQuery
 {
     /// <summary>
@@ -55,16 +55,12 @@ public static class TargetQuery
         return false;
     }
 
-    /// <summary>统计帧内位于指定圆形范围且通过 <see cref="TargetSelection.Admit{TFrame}"/> 准入校验的敌对实体数量。</summary>
-    public static int CountAdmittedInCircle(ICombatFrame frame, Vector3? center, float radiusYalms) =>
-        CountAdmittedInCircle(frame, frame.Entities.Span, center, radiusYalms);
+    /// <summary>范围技能可命中的敌对实体。仇恨列表只参与指定主目标的准入。</summary>
+    public static bool CanBeHitByAoe(in EntitySnapshot entity) =>
+        entity is { IsHostile: true, IsTargetable: true, IsDead: false };
 
-    /// <summary>统计给定实体切片中位于指定圆形范围且通过 <see cref="TargetSelection.Admit{TFrame}"/> 准入校验的敌对实体数量。</summary>
-    public static int CountAdmittedInCircle(
-        ICombatFrame frame,
-        ReadOnlySpan<EntitySnapshot> entities,
-        Vector3? center,
-        float radiusYalms)
+    /// <summary>统计给定实体切片中碰撞箱与圆相交的敌对单位。</summary>
+    public static int CountHostileInCircle(ReadOnlySpan<EntitySnapshot> entities, Vector3? center, float radiusYalms)
     {
         if (center is not { } origin)
             return 0;
@@ -73,9 +69,7 @@ public static class TargetQuery
         var count = 0;
         foreach (ref readonly var entity in entities)
         {
-            if (entity.IsHostile == true
-                && circle.Contains(entity)
-                && TargetSelection.Admit(frame, entity.ObjectId) == TargetAdmission.Admitted)
+            if (CanBeHitByAoe(entity) && circle.Contains(entity))
                 count++;
         }
 

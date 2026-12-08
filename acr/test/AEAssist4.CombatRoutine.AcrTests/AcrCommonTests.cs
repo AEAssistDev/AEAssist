@@ -75,7 +75,7 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
-    public void TargetQueryFallsBackToNativeAcceptedFriendlyTargetAndCountsOnlyAdmittedEnemies()
+    public void TargetQueryFallsBackToNativeAcceptedFriendlyTarget()
     {
         var friendlyTarget = HostileEntity(TargetId, new(0, 0, 5)) with
         {
@@ -101,7 +101,11 @@ public sealed class AcrCommonTests
         Assert.True(TargetQuery.TryAttackTarget(withNative, out var resolvedTarget, out var nativeId, 25f));
         Assert.Equal(TargetId, resolvedTarget.ObjectId);
         Assert.Equal(TargetId, nativeId);
+    }
 
+    [Fact]
+    public void CircleCountsEnemiesWithoutUsingDirectTargetAdmission()
+    {
         var admittedEnemy = HostileEntity(20, new(0, 0, 3));
         var blockedEnemy = HostileEntity(21, new(0, 0, 4));
         var unlistedEnemy = HostileEntity(22, new(0, 0, 4));
@@ -110,7 +114,9 @@ public sealed class AcrCommonTests
         {
             Header = new(1_000, 1, 1),
             CurrentTarget = new(20),
-            Entities = new[] { admittedEnemy, blockedEnemy, unlistedEnemy, farEnemy },
+            Entities = new[] { admittedEnemy, blockedEnemy, unlistedEnemy, farEnemy,
+                HostileEntity(24, Vector3.Zero) with { IsDead = true },
+                HostileEntity(25, Vector3.Zero) with { IsTargetable = false } },
             EnemyList = new EnemyListSnapshot(Availability.Available, new[]
             {
                 new EnemyListEntry(20, 100),
@@ -120,7 +126,9 @@ public sealed class AcrCommonTests
             BlockedTargets = new[] { new BlockedTarget(21, 5_000) },
         };
 
-        Assert.Equal(1, TargetQuery.CountAdmittedInCircle(circleFrame, Vector3.Zero, 8f));
+        Assert.Equal(TargetAdmission.Blocked, TargetSelection.Admit(circleFrame, blockedEnemy.ObjectId));
+        Assert.Equal(TargetAdmission.NotListed, TargetSelection.Admit(circleFrame, unlistedEnemy.ObjectId));
+        Assert.Equal(3, TargetQuery.CountHostileInCircle(circleFrame.Entities.Span, Vector3.Zero, 8f));
     }
 
     [Fact]
