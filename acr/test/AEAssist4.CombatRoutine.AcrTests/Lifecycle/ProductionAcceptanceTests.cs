@@ -162,8 +162,10 @@ public sealed class ProductionAcceptanceTests
         Assert.False(fixture.Manager.SelectRotationByKey(fixture.Manager.Snapshot.LoadedRotations[0].Key));
     }
 
-    [Fact]
-    public void JobChangeExitsCurrentRotationAndUnknownJobKeepsSelection()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReturningFromAnUnsupportedJobReactivatesTheLoadedRotation(bool logOutBeforeReturning)
     {
         using var fixture = new RotationManagerFixture { CurrentJob = JobId.Bard };
         fixture.InstallPackage("first");
@@ -176,12 +178,22 @@ public sealed class ProductionAcceptanceTests
         fixture.Manager.ProcessFrameRequests();
         Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
 
-        // 职业缩写未知（未登录/读取失败）时不做职业处理，当前选择保持不变。
+        if (logOutBeforeReturning)
+        {
+            fixture.CurrentJob = null;
+            fixture.Manager.ProcessFrameRequests();
+            Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
+        }
+
+        // 切回有已加载 ACR 的职业时，无需手选或重载，下一帧自动恢复原来的循环。
         fixture.CurrentJob = JobId.Bard;
-        Assert.True(fixture.Manager.SelectRotationByKey(current!.Key));
+        fixture.Manager.ProcessFrameRequests();
+        Assert.Same(current, fixture.Manager.Snapshot.CurrentRotation);
+
+        // 暂时读不到职业时保持当前选择。
         fixture.CurrentJob = null;
         fixture.Manager.ProcessFrameRequests();
-        Assert.NotNull(fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Same(current, fixture.Manager.Snapshot.CurrentRotation);
     }
 
     // 作者的 `OnEnter` 抛异常必须使 selection 失败并补一次 Exit（`combat-routine-rotation-loading` 规格），且必须留下日志。
@@ -511,17 +523,20 @@ public sealed class ProductionAcceptanceTests
     [Fact]
     public void ReloadingCurrentFolderWithBrokenDllLeavesNoCurrentRotation()
     {
-        using var fixture = new RotationManagerFixture();
+        using var fixture = new RotationManagerFixture { CurrentJob = JobId.Bard };
         fixture.InstallPackage("ai");
+        fixture.InstallLifecycleFaultPackage("fallback");
         fixture.Manager.ReloadAll();
-        Assert.NotNull(fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Equal("ai", fixture.Manager.Snapshot.CurrentRotation?.FolderName);
 
         // 覆盖成无效程序集：能加载，但没有 IRoutinePackage 实现 → InvalidEntry。
         File.Copy(typeof(IRoutinePackage).Assembly.Location, Path.Combine(fixture.Manager.AcrRootDirectory, "ai", "ai.dll"), true);
         fixture.Manager.Reload("ai");
+        fixture.Manager.ProcessFrameRequests();
 
         Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
         Assert.DoesNotContain(fixture.Manager.Snapshot.LoadedRotations, item => item.FolderName == "ai");
+        Assert.Contains(fixture.Manager.Snapshot.LoadedRotations, item => item.FolderName == "fallback");
         Assert.Contains(fixture.Manager.Snapshot.Records, record => record.FolderName == "ai" && record.State == RotationLoadState.Failed);
     }
 

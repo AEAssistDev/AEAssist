@@ -56,6 +56,7 @@ public sealed class RotationManager : IDisposable
     private readonly ILocalization _localization;
     private readonly IServiceProvider _services;
     private LoadedRotation? _currentRotation;
+    private JobId? _observedJob;
     private bool _disposed;
 
     public RotationManager(ICombatRoutineService combatRoutine, IMemApiClient client, IRotationUiService uiService, ILocalization localization, IDalamudPluginInterface pluginInterface, ICommandManager commandManager, IChatGui chatGui, IToastGui toastGui, Configuration configuration, IServiceProvider services, TimelineInterpreter timeline)
@@ -101,8 +102,7 @@ public sealed class RotationManager : IDisposable
     }
     public void ProcessFrameRequests()
     {
-        // 职业观察：每 tick 先于帧发布执行；当前 rotation 不再支持玩家职业时立即退出。
-        ExitWhenJobUnsupported();
+        UpdateRotationForJob();
         ExitWhenFaulted();
     }
 
@@ -120,20 +120,29 @@ public sealed class RotationManager : IDisposable
         SetCurrentRotation(null);
     }
 
-    // 职业匹配退出：当前职业未知（未登录/读取失败）时不动当前选择；退出不覆盖持久化的选择 key，切回后可由用户重选。
-    // 退出后自动尝试选择一个支持新职业的 rotation——玩家切职后不应该需要手动去面板重新选。
-    private void ExitWhenJobUnsupported()
+    // 未知职业保留当前选择；切回有已加载 ACR 的职业时，即使之前没有运行中的 ACR 也恢复选择。
+    private void UpdateRotationForJob()
     {
-        var rotation = _currentRotation;
-        if (rotation == null)
-            return;
         var job = _client.CurrentJob;
-        if (job is not { } current || SupportsJob(rotation, current))
+        var jobChanged = job != _observedJob;
+        _observedJob = job;
+        if (job is not { } current)
             return;
-        CoreLogger.Warning($"Rotation {rotation.Key} no longer supports current job {current}; exiting rotation.");
-        InvokeLifecycle(rotation, PackageCallbackKind.Exit, rotation.Rotation.OnExit);
-        SetCurrentRotation(null);
-        RestoreOrSelectFallbackRotation(allowCrossFolderFallback: true);
+
+        if (_currentRotation is { } rotation)
+        {
+            if (SupportsJob(rotation, current))
+                return;
+            CoreLogger.Warning($"Rotation {rotation.Key} no longer supports current job {current}; exiting rotation.");
+            InvokeLifecycle(rotation, PackageCallbackKind.Exit, rotation.Rotation.OnExit);
+            SetCurrentRotation(null);
+        }
+        else if (!jobChanged)
+        {
+            return;
+        }
+
+        RestoreOrSelectFallbackRotation(current);
     }
 
     private static bool SupportsJob(LoadedRotation rotation, JobId job)
@@ -191,7 +200,7 @@ public sealed class RotationManager : IDisposable
         }
 
         PublishSessions(next);
-        RestoreOrSelectFallbackRotation(preferred);
+        RestoreOrSelectFallbackRotation(_client.CurrentJob, preferred);
     }
 
     public void Reload(string folderName)
@@ -201,7 +210,7 @@ public sealed class RotationManager : IDisposable
         var preferred = _currentRotation?.Identity;
         var loaded = ReloadFolder(Path.Combine(AcrRootDirectory, folderName));
         // 点谁重载就只认谁：这个目录没加载成功，那就是"没有当前 ACR"，不要悄悄跳到别的目录去。
-        RestoreOrSelectFallbackRotation(preferred, allowCrossFolderFallback: loaded);
+        RestoreOrSelectFallbackRotation(_client.CurrentJob, preferred, allowCrossFolderFallback: loaded);
     }
 
     // 单个目录的严格 break-before-make：先把旧会话彻底关掉（拒新回调 → drain → Exit →
@@ -617,13 +626,14 @@ public sealed class RotationManager : IDisposable
     // preferred：关旧之前记下来的身份，重载完尽量选中同一个 rotation。
     // allowCrossFolderFallback：false 表示"只认 preferred 和持久化的选择 key"，挑不到就干脆不选。
     //   单目录重载传这个——点谁重载就只认谁，那个目录坏了就是没有当前 ACR，不该悄悄跳到别的目录去。
-    private void RestoreOrSelectFallbackRotation(RotationIdentity? preferred = null, bool allowCrossFolderFallback = true)
+    private void RestoreOrSelectFallbackRotation(JobId? job, RotationIdentity? preferred = null, bool allowCrossFolderFallback = true)
     {
         if (_currentRotation != null)
             return;
+        // 重载已对这个职业做过选择；下一帧只在职业变化时重新尝试。
+        _observedJob = job;
         IEnumerable<LoadedRotation> all = Volatile.Read(ref _rotations);
         // 恢复/回退只在支持当前职业的 rotation 里挑；职业未知（未登录）时不过滤，保持登录前行为不变。
-        var job = _client.CurrentJob;
         if (job is { } current)
             all = all.Where(rotation => SupportsJob(rotation, current));
         var candidates = all.ToArray();
