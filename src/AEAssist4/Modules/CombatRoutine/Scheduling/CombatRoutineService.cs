@@ -24,6 +24,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly CombatScheduler _execution;
     private readonly EnemyAoeRecorder? _aoeRecorder;
     private readonly DamageMarkerTracker? _damageMarkers;
+    private readonly BossModRebornIpc _bossModReborn;
     private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
     private readonly DutyActionAutomation _dutyActions;
@@ -84,6 +85,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _client = client;
         _configuration = configuration;
         _pluginInterface = pluginInterface;
+        _bossModReborn = new(pluginInterface);
         _source = source;
         _dutyActions = new(configuration, actions, data);
         if (onlineData is not null && damageVfx is not null)
@@ -309,6 +311,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         if (actionsSuppressed)
             _actions.SuppressCombatActions(frame.Player.ObjectId);
 
+        var bossMod = executionEnabled && !effectivePaused && !IsStopped ? _bossModReborn.Read(in frame) : default;
         var gcdRemainingMs = _actions.GetRemainingGCDMs();
         var gcdDurationMs = _actions.GetGCDDurationMs();
         var state = new ExecutionHostState(
@@ -322,6 +325,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave)
         {
             ActionsSuppressed = actionsSuppressed,
+            HoldCasts = bossMod.HoldCasts,
+            RaidwideAtMs = bossMod.RaidwideAtMs,
             ManualActionsEnabled = CanCaptureManualActions
         };
         if (!isDead && !betweenAreas && !occupied && !actionsSuppressed && _targetSelector is { } selector)

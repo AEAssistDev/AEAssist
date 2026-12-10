@@ -65,12 +65,12 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
 
     /// <summary>把这个帧变成当前帧。逐字段抄一遍——加了新字段忘了抄会编译不过（属性没有 setter 之外的去处）。
     /// 借用集合（Party/Entities/Statuses/ActionStates/Events）指向宿主轮换缓冲，有效期与帧本身一样，只在当前 callback 内有效。</summary>
-    public void Update(in CombatFrame frame)
+    public void Update(in CombatFrame frame, bool holdCasts = false)
     {
         if (Header != frame.Header)
             _rangeChecks.Clear();
         Header = frame.Header;
-        Player = frame.Player;
+        Player = holdCasts ? frame.Player with { IsMoving = true } : frame.Player;
         CurrentTarget = frame.CurrentTarget;
         Party = frame.Party;
         Entities = frame.Entities;

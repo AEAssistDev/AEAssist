@@ -20,6 +20,49 @@ public sealed class MitigationSchedulingTests
     private const string TankPath = "vfx/lockon/eff/tank_lockon.avfx";
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BossModRaidwideUsesTheExistingMitigationSwitchAndActionPath(bool enabled)
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = enabled },
+            aoeActions: null, diagnosticsEnabled: false);
+        using var rotation = new MitigationRotation();
+        var state = State(1_000) with { RaidwideAtMs = 2_800, HoldCasts = true };
+
+        Assert.Equal(enabled, scheduler.ExecuteFrame(Frame(1_000, []), state, new Host(), rotation, true, false).Succeeded);
+        Assert.Equal(enabled ? 1 : 0, rotation.Calls);
+        if (enabled)
+        {
+            Assert.Equal(new MitigationRequest(0, 0, 2_800), rotation.LastRequest);
+            Assert.Equal(10u, Assert.Single(scheduler.Attempts).ActualId);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALocalCastAndBossModPredictionOnlyMitigateTheSameHitOnce(bool predictionFirst)
+    {
+        var scheduler = Scheduler();
+        var host = new Host();
+        using var rotation = new MitigationRotation();
+        var first = Frame(1_000, predictionFirst ? [] : [Enemy(30, 42, 1_900)]);
+        var firstState = State(1_000) with { RaidwideAtMs = 2_700 };
+        Assert.True(scheduler.ExecuteFrame(first, firstState, host, rotation, true, false).Succeeded);
+        Assert.Equal(predictionFirst ? new MitigationRequest(0, 0, 2_700) : new MitigationRequest(30, 42, 2_900),
+            rotation.LastRequest);
+
+        var second = Frame(1_200, predictionFirst ? [Enemy(30, 42, 1_700)] : []);
+        var secondState = State(1_200, cycle: 2) with { RaidwideAtMs = predictionFirst ? null : 2_800 };
+        Assert.False(scheduler.ExecuteFrame(second, secondState, host, rotation, true, false).Succeeded);
+        Assert.Equal(1, rotation.Calls);
+
+        var later = Frame(4_000, [Enemy(30, 42, 1_400)]);
+        Assert.True(scheduler.ExecuteFrame(later, State(4_000, cycle: 3), host, rotation, true, false).Succeeded);
+        Assert.Equal(new MitigationRequest(30, 42, 5_400), rotation.LastRequest);
+    }
+
+    [Theory]
     [InlineData("VFX/LOCKON/EFF/COM_SHARE4A1.AVFX", DamageMarkerKind.MultiHitStack)]
     [InlineData("vfx/lockon/eff/com_share.avfx", DamageMarkerKind.Stack)]
     [InlineData(SpreadPath, DamageMarkerKind.Spread)]

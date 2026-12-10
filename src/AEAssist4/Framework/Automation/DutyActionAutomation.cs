@@ -35,7 +35,7 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
     }
 
     public DutyActionChoice? Select(in CombatFrame frame, bool gcdOpen, bool ogcdOpen, float gcdRemainingMs, Func<uint, bool> pending,
-        MitigationRequest? damage = null)
+        MitigationRequest? damage = null, bool holdCasts = false)
     {
         if ((!gcdOpen && !ogcdOpen) || frame.Player.IsDead != false || frame.Encounter.CountdownRemainingMs is >= 0
             || configuration.DutyActions is not { AutoUseOccultCrescentActions: true } settings
@@ -68,7 +68,7 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
             if (selected is not { } proposed)
                 continue;
             var castTime = actions.GetCastTimeMs(id);
-            if (castTime > 0 && (frame.Player.IsMoving != false || policy[OnlyInstant] != 0))
+            if (castTime > 0 && (holdCasts || frame.Player.IsMoving != false || policy[OnlyInstant] != 0))
                 continue;
             var applicationDelayMs = castTime + (rule.IsGcd ? gcdWaitMs : 0);
             long? deadline = null;

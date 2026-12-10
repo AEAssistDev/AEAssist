@@ -84,6 +84,53 @@ public sealed partial class CombatSchedulerTests
     }
 
     [Fact]
+    public void MovementHoldSkipsACastAndLetsTheNextInstantResolverRun()
+    {
+        var hardcast = Intent(10, ActionLane.Gcd);
+        var instant = Intent(11, ActionLane.Gcd);
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        using var rotation = new ScriptedRotation(
+            [new("spell", ResolverLane.Gcd), new("instant", ResolverLane.Gcd)],
+            [ResolverResult.Execute(hardcast), ResolverResult.Execute(instant), ResolverResult.Execute(hardcast)]);
+        ActionStateSnapshot[] spells =
+        [
+            ItemState(hardcast.ActionKey, 0) with { CastTimeMs = 1_500, ResolvedId = 10 },
+            ItemState(instant.ActionKey, 0) with { CastTimeMs = 0, ResolvedId = 11 }
+        ];
+        WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = spells },
+            State(100, gcd: 0) with { HoldCasts = true }, host, rotation, true, false));
+
+        Assert.Equal(11u, Assert.Single(scheduler.Attempts).ActualId);
+
+        WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = spells },
+            State(300, gcd: 0, cycle: 2), host, rotation, true, false), nowMs: 300);
+        Assert.Equal(new uint[] { 11, 10 }, scheduler.Attempts.Select(attempt => attempt.ActualId));
+    }
+
+    [Fact]
+    public void MovementHoldAllowsTheSameSpellWhenItsCurrentCastTimeIsZero()
+    {
+        var spell = Intent(10, ActionLane.Gcd);
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        using var rotation = new ScriptedRotation([new("spell", ResolverLane.Gcd)],
+            [ResolverResult.Execute(spell), ResolverResult.Execute(spell)]);
+
+        WithFrame(frame => Cast(frame, 1_500), nowMs: 100);
+        Assert.Empty(scheduler.Attempts);
+        WithFrame(frame => Cast(frame, 0), nowMs: 200);
+        Assert.Equal(10u, Assert.Single(scheduler.Attempts).ActualId);
+
+        void Cast(CombatFrame frame, long castTime)
+        {
+            ActionStateSnapshot[] actions = [ItemState(spell.ActionKey, 0) with { CastTimeMs = castTime, ResolvedId = 10 }];
+            scheduler.ExecuteFrame(frame with { ActionStates = actions },
+                State(frame.Header.SampledAtMs, gcd: 0) with { HoldCasts = true }, host, rotation, true, false);
+        }
+    }
+
+    [Fact]
     public void CorrelationDeduplicatesBatchIdentityAndMatchesAttemptsFifo()
     {
         var scheduler = new CombatScheduler();

@@ -35,6 +35,10 @@ public readonly record struct ExecutionHostState(
 {
     // 状态要求临时停手，覆盖整个执行窗口。
     public bool ActionsSuppressed { get; init; }
+    // BMR 正在走位或等待走位结束，只限制需要读条的动作。
+    internal bool HoldCasts { get; init; }
+    // BMR 从当前副本帧预测的团伤命中时刻，使用帧单调毫秒。
+    internal long? RaidwideAtMs { get; init; }
     // 宿主设置已启用，且热栏请求可以交给当前 ACR。
     internal bool ManualActionsEnabled { get; init; }
 }

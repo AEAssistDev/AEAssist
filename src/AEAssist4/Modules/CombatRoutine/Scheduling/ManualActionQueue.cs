@@ -68,7 +68,8 @@ internal sealed class ManualActionQueue
                 _pending.RemoveAt(i);
                 continue;
             }
-            if (!Allows(intent, window, state) || attempts.HasSubmittedAction(press.ActualId))
+            if (!Allows(intent, window, state) || attempts.HasSubmittedAction(press.ActualId)
+                || state.HoldCasts && actions?.GetCastTimeMs(press.ActualId) is > 0)
             {
                 i++;
                 continue;

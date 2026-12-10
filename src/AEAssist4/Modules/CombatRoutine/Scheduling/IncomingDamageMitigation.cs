@@ -15,7 +15,8 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
     private readonly List<Reaction> _reactions = [];
 
     public (MitigationRequest? TankBuster, MitigationRequest? Aoe, MitigationRequest? AllyTankBuster) Find(
-        in CombatFrame frame, bool allowAoe, bool allowTankBuster, bool includePartyTargets, long leadMs = LeadMs)
+        in CombatFrame frame, bool allowAoe, bool allowTankBuster, bool includePartyTargets, long leadMs = LeadMs,
+        long? raidwideAtMs = null)
     {
         if (frame.Encounter.InCombat != true)
         {
@@ -84,6 +85,10 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
         }
         if (partyMarker is { } party)
             Consider(party, ref earliestAoe, now);
+        // BMR 只给出命中时间。相近的本地读条或标记保留其来源信息，供职业选择定向减伤。
+        if (allowAoe && raidwideAtMs is { } impact && impact - now <= leadMs
+            && (earliestAoe is not { } local || !SameImpact(impact, local.ImpactAtMs)))
+            Consider(new MitigationRequest(0, 0, impact), ref earliestAoe, now);
         return (earliestTankBuster, earliestAoe, earliestAllyTankBuster);
     }
 
@@ -108,7 +113,9 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
     }
 
     private static bool MatchesMarker(MitigationRequest cast, ulong? castTarget, MitigationRequest marker) =>
-        castTarget == marker.MarkerTargetObjectId && Math.Abs(cast.ImpactAtMs - marker.ImpactAtMs) <= ImpactToleranceMs;
+        castTarget == marker.MarkerTargetObjectId && SameImpact(cast.ImpactAtMs, marker.ImpactAtMs);
+
+    private static bool SameImpact(long first, long second) => Math.Abs(first - second) <= ImpactToleranceMs;
 
     private static MitigationRequest WithMarker(MitigationRequest cast, MitigationRequest marker) =>
         cast with { MarkerKind = marker.MarkerKind, MarkerTargetObjectId = marker.MarkerTargetObjectId };
@@ -150,13 +157,17 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
     {
         foreach (var reaction in _reactions)
             if (reaction.Request.TargetObjectId == request.TargetObjectId
-                && Math.Abs(reaction.Request.ImpactAtMs - request.ImpactAtMs) <= ImpactToleranceMs
+                && SameImpact(reaction.Request.ImpactAtMs, request.ImpactAtMs)
                 && (request.CasterObjectId != 0 && reaction.Request.CasterObjectId == request.CasterObjectId
                     && reaction.Request.EnemyActionId == request.EnemyActionId
-                    || request.MarkerKind != DamageMarkerKind.None && reaction.Request.MarkerKind != DamageMarkerKind.None))
+                    || request.MarkerKind != DamageMarkerKind.None && reaction.Request.MarkerKind != DamageMarkerKind.None
+                    || IsRaidwidePrediction(request) || IsRaidwidePrediction(reaction.Request)))
                 return true;
         return false;
     }
+
+    private static bool IsRaidwidePrediction(MitigationRequest request) =>
+        request is { TargetObjectId: 0, CasterObjectId: 0, EnemyActionId: 0, MarkerKind: DamageMarkerKind.None };
 
     // 用预计结束时间区分同一敌人连续读同一个技能；容忍采样时钟与读条读数的误差。
     private readonly record struct Reaction(MitigationRequest Request, AttemptId? Attempt, long RetryAtMs, bool IsPreparation);

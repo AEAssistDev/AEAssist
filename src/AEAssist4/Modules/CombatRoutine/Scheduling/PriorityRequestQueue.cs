@@ -56,13 +56,14 @@ internal sealed class PriorityRequestQueue
         _requests.FindIndex(request => request.OwnerSession == ownerSession && request.Template.ReplacementKey == replacementKey);
 
     // 选择：lane 升序 → 类别内 priority 降序 → 创建序（FIFO）→ id；仅放行当前窗口允许的请求。
-    public PendingPriorityRequest? Select(PriorityClass priorityClass, ExecutionWindow window)
+    public PendingPriorityRequest? Select(PriorityClass priorityClass, ExecutionWindow window, ICombatFrame? holdCastsFrame = null)
     {
         PendingPriorityRequest? selected = null;
         for (var index = 0; index < _requests.Count; index++)
         {
             var candidate = _requests[index];
-            if (candidate.Template.PriorityClass != priorityClass || !ExecutionWindowGates.Allows(candidate.Intent, window))
+            if (candidate.Template.PriorityClass != priorityClass || !ExecutionWindowGates.Allows(candidate.Intent, window)
+                || holdCastsFrame is not null && ExecutionWindowGates.HoldsCast(holdCastsFrame, candidate.Intent))
                 continue;
             if (selected is null || Compare(candidate, selected) < 0)
                 selected = candidate;

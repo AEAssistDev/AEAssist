@@ -27,7 +27,7 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
     public static bool IsRaise(ActionCatalogKey key) => key == RaiseKey;
     public void DelayRetryUntil(long atMs) => _retryAtMs = atMs;
 
-    public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame)
+    public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame, bool holdCasts = false)
     {
         holdFrame = false;
         var window = frame.ExecutionWindow;
@@ -54,7 +54,7 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         var instant = HasStatus(frame, self, SwiftcastStatus) || (job == JobId.RedMage && HasStatus(frame, self, DualcastStatus));
         var thinAir = job == JobId.WhiteMage && HasStatus(frame, self, ThinAirStatus);
         var swiftReady = !instant && Ready(Swiftcast);
-        var hardcast = settings.AllowHardcastRaise && frame.Player.IsMoving == false && PartyHealthy(frame, range, StableHp);
+        var hardcast = settings.AllowHardcastRaise && !holdCasts && frame.Player.IsMoving == false && PartyHealthy(frame, range, StableHp);
         var enoughMp = actions.IsResourceSufficient(raiseId);
 
         var waitingForPreparation = (!instant && FrameQuery.RecentlyUsedAction(frame, SwiftcastKey, StatusLandingMs))

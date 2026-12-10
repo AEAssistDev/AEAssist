@@ -60,12 +60,12 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         _interrupt.DelayRetryUntil(long.MinValue);
     }
 
-    public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame)
+    public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame, bool holdCasts = false)
     {
         holdFrame = false;
         if (canUseOgcd && (_interrupt.Select(frame) ?? SelectSecondWind(frame)) is { } immediate)
             return immediate;
-        var raise = _raise.Select(frame, canUseOgcd, out holdFrame);
+        var raise = _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts);
         return raise is not null || holdFrame || !canUseOgcd
             ? raise : SelectLucidDreaming(frame) ?? SelectPeloton(frame);
     }
