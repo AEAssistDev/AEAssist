@@ -1,0 +1,240 @@
+using System.Globalization;
+using System.Text;
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.Timeline.Validator.Studio;
+
+/// <summary>
+/// Timeline Studio 路径安全守卫与临时目录/备份文件辅助器：
+/// 负责白名单根目录维护、路径穿越（<c>..</c>）与扩展名校验、草稿脚本落盘以及 <c>.bak</c> 备份生成。
+/// </summary>
+internal sealed class StudioPathGuard
+{
+    public static readonly string[] AllowedTimelineExtensions = [".encounter.json", ".job.json", ".json"];
+    public static readonly string[] AllowedScriptExtensions = [".cs"];
+
+    private readonly string _timelinesDir;
+    private readonly object _rootsLock = new();
+    private readonly HashSet<string> _allowedRoots = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>使用基准 <paramref name="timelinesDir"/> 初始化路径白名单守卫。</summary>
+    public StudioPathGuard(string timelinesDir)
+    {
+        _timelinesDir = timelinesDir;
+        _allowedRoots.Add(EnsureTrailingSeparator(timelinesDir));
+    }
+
+    /// <summary>将指定文件所在目录纳入允许覆盖保存的白名单根目录。</summary>
+    public void AddAllowedDirectoryForFile(string fullFilePath)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(fullFilePath));
+        if (string.IsNullOrEmpty(dir))
+            return;
+
+        lock (_rootsLock)
+        {
+            _allowedRoots.Add(EnsureTrailingSeparator(dir));
+        }
+    }
+
+    /// <summary>校验路径安全性：拒绝 <c>..</c> 越界段、非法字符、不允许的扩展名以及白名单根目录外的写入目标。</summary>
+    public bool TryResolveSafePath(
+        string? rawPath,
+        IReadOnlyList<string> allowedExtensions,
+        bool requireInAllowedRoots,
+        string? relativeBaseDir,
+        out string fullPath,
+        out string error)
+    {
+        fullPath = string.Empty;
+        error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            error = "Path cannot be empty.";
+            return false;
+        }
+
+        var trimmed = rawPath.Trim();
+        if (trimmed.IndexOf('\0') >= 0 || trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            error = $"Path '{rawPath}' contains invalid characters.";
+            return false;
+        }
+
+        var segments = trimmed.Split(['/', '\\'], StringSplitOptions.None);
+        foreach (var seg in segments)
+        {
+            if (seg == "..")
+            {
+                error = $"Path '{rawPath}' must not contain '..' traversal segments.";
+                return false;
+            }
+        }
+
+        string candidate;
+        if (Path.IsPathRooted(trimmed))
+        {
+            candidate = Path.GetFullPath(trimmed);
+        }
+        else if (!string.IsNullOrWhiteSpace(relativeBaseDir))
+        {
+            candidate = Path.GetFullPath(Path.Combine(relativeBaseDir, trimmed));
+        }
+        else
+        {
+            candidate = Path.GetFullPath(Path.Combine(_timelinesDir, trimmed));
+        }
+
+        var hasAllowedExt = false;
+        for (var i = 0; i < allowedExtensions.Count; i++)
+        {
+            if (candidate.EndsWith(allowedExtensions[i], StringComparison.OrdinalIgnoreCase))
+            {
+                hasAllowedExt = true;
+                break;
+            }
+        }
+
+        if (!hasAllowedExt)
+        {
+            error = $"Path '{rawPath}' has disallowed extension (expected {string.Join(", ", allowedExtensions)}).";
+            return false;
+        }
+
+        if (requireInAllowedRoots)
+        {
+            lock (_rootsLock)
+            {
+                var allowed = false;
+                foreach (var root in _allowedRoots)
+                {
+                    if (candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    {
+                        allowed = true;
+                        break;
+                    }
+                }
+
+                if (!allowed)
+                {
+                    error = $"Path '{rawPath}' is outside allowed session directories.";
+                    return false;
+                }
+            }
+        }
+
+        fullPath = candidate;
+        return true;
+    }
+
+    /// <summary>校验并标准化草稿随附的相对脚本路径列表（拒绝空路径、非法路径与重复项）。</summary>
+    public static bool TryValidateDraftScripts(
+        IReadOnlyList<ScriptDraftItem>? scripts,
+        out List<(string RelativePath, string Content)> normalized,
+        out string error)
+    {
+        normalized = [];
+        error = string.Empty;
+        if (scripts is null || scripts.Count == 0)
+            return true;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in scripts)
+        {
+            if (string.IsNullOrWhiteSpace(item.RelativePath))
+            {
+                error = "Script relativePath cannot be empty.";
+                return false;
+            }
+
+            if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(item.RelativePath, out var cleanPath, out var reason))
+            {
+                error = $"Invalid script path '{item.RelativePath}': {reason}.";
+                return false;
+            }
+
+            if (!seen.Add(cleanPath))
+            {
+                error = $"Duplicate script path '{cleanPath}'.";
+                return false;
+            }
+
+            normalized.Add((cleanPath, item.Content ?? string.Empty));
+        }
+
+        return true;
+    }
+
+    /// <summary>将草稿脚本安全写入隔离临时目录。</summary>
+    public static async Task WriteScriptsToDirectoryAsync(string baseDir, List<(string RelativePath, string Content)> scripts)
+    {
+        var baseWithSep = EnsureTrailingSeparator(Path.GetFullPath(baseDir));
+        foreach (var (rel, content) in scripts)
+        {
+            var dest = Path.GetFullPath(Path.Combine(baseDir, rel));
+            if (!dest.StartsWith(baseWithSep, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Script path '{rel}' escapes target directory.");
+
+            EnsureParentDir(dest);
+            await File.WriteAllTextAsync(dest, content, Encoding.UTF8).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>规范化目录路径并以目录分隔符结尾。</summary>
+    public static string EnsureTrailingSeparator(string path)
+    {
+        var full = Path.GetFullPath(path);
+        return full.EndsWith(Path.DirectorySeparatorChar) ? full : full + Path.DirectorySeparatorChar;
+    }
+
+    /// <summary>确保目标文件路径的父目录已创建。</summary>
+    public static void EnsureParentDir(string filePath)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+    }
+
+    /// <summary>当开启备份且原文件存在时创建时间戳 <c>.bak</c> 副本。</summary>
+    public static string? CreateBackupIfExists(string targetPath, bool backup)
+    {
+        if (!backup || !File.Exists(targetPath))
+            return null;
+
+        var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        var candidate = $"{targetPath}.bak.{timestamp}";
+        var suffix = 1;
+        while (File.Exists(candidate))
+        {
+            candidate = $"{targetPath}.bak.{timestamp}.{suffix}";
+            suffix++;
+        }
+
+        File.Copy(targetPath, candidate, overwrite: false);
+        return candidate;
+    }
+
+    /// <summary>创建用于单次校验或部署的隔离临时目录。</summary>
+    public static string CreateIsolatedTempDir()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ae4-studio-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    /// <summary>静默清理隔离临时目录。</summary>
+    public static void DeleteDirectoryQuietly(string dir)
+    {
+        if (!Directory.Exists(dir))
+            return;
+
+        try
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+        catch
+        {
+        }
+    }
+}

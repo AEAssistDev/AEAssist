@@ -25,14 +25,15 @@ public static class TimelineL5Simulator
     private const uint BossMaxHp = 10_000_000;
     private const long StepMs = 100;
 
-    /// <summary>执行 L5 多路径离线仿真校验。</summary>
+    /// <summary>执行 L5 多路径离线仿真校验（<paramref name="fastMode"/> 为 <c>true</c> 时仅跑基准 + 主正常轨迹）。</summary>
     public static (List<ValidationFinding> Findings, Dictionary<string, double> Metrics) Simulate(
         ParsedValidationContext context,
         TimelinePublication? publication,
         string? encounterJson,
         string? jobJson,
         string? acrDir,
-        string? jobOrigin)
+        string? jobOrigin,
+        bool fastMode = false)
     {
         var findings = new List<ValidationFinding>();
         var metrics = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -114,6 +115,11 @@ public static class TimelineL5Simulator
         var expectedMitigations = ParseExpectedMitigations(context.JobRoot.Value, schedule);
         var sequenceWaitWatches = BuildSequenceWaitWatches(publication.Root);
         var trajectories = GenerateTrajectories(schedule);
+        if (fastMode && trajectories.Count > 1)
+        {
+            trajectories = [trajectories[0]];
+            metrics["fastMode"] = 1;
+        }
 
         // 先跑无时间轴基线，获取正常轨迹总威力。
         var normalTrajectory = trajectories[0];

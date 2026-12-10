@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
@@ -23,6 +25,8 @@ public sealed record ExportedAcrPackage(
 /// </summary>
 public static class CapabilitiesCommand
 {
+    private static readonly ConcurrentDictionary<string, CachedAcrDirectoryExport> ExportCache = new(StringComparer.OrdinalIgnoreCase);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -77,8 +81,27 @@ public static class CapabilitiesCommand
         if (!Directory.Exists(fullAcrDir))
             throw new DirectoryNotFoundException($"ACR directory not found: {fullAcrDir}");
 
-        var previousPacks = JobPackRegistry.All.ToArray();
         var folders = DiscoverAcrFolders(fullAcrDir);
+        if (warn is null)
+        {
+            var fingerprint = ComputeAcrDirectoryFingerprint(folders);
+            if (ExportCache.TryGetValue(fullAcrDir, out var cached)
+                && string.Equals(cached.Fingerprint, fingerprint, StringComparison.Ordinal))
+            {
+                return FilterPackages(cached.Packages, acrFilter);
+            }
+
+            var allPackages = LoadAllPackagesFromFolders(folders, warn: null);
+            ExportCache[fullAcrDir] = new CachedAcrDirectoryExport(fingerprint, allPackages);
+            return FilterPackages(allPackages, acrFilter);
+        }
+
+        return FilterPackages(LoadAllPackagesFromFolders(folders, warn), acrFilter);
+    }
+
+    private static List<ExportedAcrPackage> LoadAllPackagesFromFolders(List<string> folders, Action<string>? warn)
+    {
+        var previousPacks = JobPackRegistry.All.ToArray();
         var exported = new List<ExportedAcrPackage>();
 
         try
@@ -105,13 +128,6 @@ public static class CapabilitiesCommand
                         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
                         foreach (var info in package.GetRotations())
                         {
-                            if (!string.IsNullOrWhiteSpace(acrFilter)
-                                && !string.Equals(info.RotationId.Value, acrFilter, StringComparison.OrdinalIgnoreCase)
-                                && !string.Equals(folderName, acrFilter, StringComparison.OrdinalIgnoreCase))
-                            {
-                                continue;
-                            }
-
                             var rotation = package.CreateRotation(info.RotationId);
                             var primaryJob = info.SupportedJobs.Count > 0 ? info.SupportedJobs[0] : default;
                             IJobPack? jobPack = null;
@@ -152,6 +168,38 @@ public static class CapabilitiesCommand
 
         return exported;
     }
+
+    private static IReadOnlyList<ExportedAcrPackage> FilterPackages(IReadOnlyList<ExportedAcrPackage> packages, string? acrFilter)
+    {
+        if (string.IsNullOrWhiteSpace(acrFilter))
+            return packages;
+
+        return packages
+            .Where(p => string.Equals(p.Info.RotationId.Value, acrFilter, StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(p.FolderName, acrFilter, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+    }
+
+    private static string ComputeAcrDirectoryFingerprint(List<string> folders)
+    {
+        var sb = new StringBuilder();
+        foreach (var folder in folders)
+        {
+            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+            var entryDll = Path.Combine(folder, folderName + ".dll");
+            var fi = new FileInfo(entryDll);
+            sb.Append(folderName)
+              .Append('|')
+              .Append(fi.Exists ? fi.LastWriteTimeUtc.Ticks : 0L)
+              .Append('|')
+              .Append(fi.Exists ? fi.Length : -1L)
+              .Append(';');
+        }
+
+        return sb.ToString();
+    }
+
+    private sealed record CachedAcrDirectoryExport(string Fingerprint, IReadOnlyList<ExportedAcrPackage> Packages);
 
     /// <summary>序列化能力清单为 JSON。</summary>
     public static string SerializeManifest(AcrCapabilityManifest manifest)

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Repository;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
@@ -32,16 +33,20 @@ internal sealed partial class RotationPanel
     private readonly HotkeyIconSkin _hotkeySkin;
     // 图标服务：只给热键页取图用（解析顺序在 `HotkeyIconResolver`）。
     private readonly IMemApiIcon _icons;
+    private readonly AcrRepositoryService? _repositoryService;
     private readonly CustomUiTabContext _customUiTabContext = new();
     private string _reloadFolderName;
     // 恢复默认按钮的两步确认状态：第一次点只提出问题，第二次才写。
     private bool _resetDefaultsPending;
     // 热键页上一帧有没有被画过。录制状态靠它判活：见 `TickHotkeyRecording`。
     private bool _hotkeyPageSeen;
+    // 外部时间轴编辑器启动失败提示。
+    private string? _studioLaunchError;
 
     public RotationPanel(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IBindingDispatcher bindingDispatcher, Configuration configuration,
-        IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture, IMemApiIcon icons)
+        IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture, IMemApiIcon icons,
+        AcrRepositoryService? repositoryService = null)
     {
         _combatRoutine = combatRoutine;
         _rotationManager = rotationManager;
@@ -50,6 +55,7 @@ internal sealed partial class RotationPanel
         _pluginInterface = pluginInterface;
         _hotkeyCapture = hotkeyCapture;
         _icons = icons;
+        _repositoryService = repositoryService;
         _hotkeySkin = new HotkeyIconSkin(icons);
         _reloadFolderName = configuration.CombatRoutine.LastReloadFolder;
     }
@@ -212,15 +218,107 @@ internal sealed partial class RotationPanel
 
         UiLayout.SameLine(() =>
         {
+            if (ScaledButton.Draw(App.Loc("combat.timeline_open_studio"))) // 打开时间轴编辑器
+                OpenTimelineStudio(status);
+        });
+
+        UiLayout.SameLine(() =>
+        {
             if (ScaledButton.Draw(App.Loc("combat.timeline_copy_recap"))) // 复制复盘给 AI
                 ImGui.SetClipboardText(_combatRoutine.BuildTimelineRecapMarkdown());
         });
+
+        if (!string.IsNullOrWhiteSpace(_studioLaunchError))
+            StatusBadge.Warning(_studioLaunchError);
 
         if (!string.IsNullOrWhiteSpace(status.LastDiagnostic))
             UiText.Label(App.Loc("combat.timeline_load_error", status.LastDiagnostic)); // 时间轴加载失败：{0}
 
         if (status.ScriptState == TimelineScriptRuntimeState.Tripped)
             UiText.Label(App.Loc("combat.timeline_script_tripped", status.ScriptTripReason ?? string.Empty)); // 时间轴脚本已熔断：{0}
+    }
+
+    private void OpenTimelineStudio(TimelineRuntimeStatus status)
+    {
+        _studioLaunchError = null;
+        var timelinesDir = !string.IsNullOrWhiteSpace(status.TimelinesRootDirectory)
+            ? status.TimelinesRootDirectory
+            : App.TimelinesDirectory;
+        var skillsDir = App.TimelineSkillsDirectory;
+        var cliDll = string.IsNullOrWhiteSpace(skillsDir)
+            ? string.Empty
+            : Path.Combine(skillsDir, "cli", "AEAssist4.Timeline.Validator.dll");
+        var openBat = string.IsNullOrWhiteSpace(skillsDir)
+            ? string.Empty
+            : Path.Combine(skillsDir, "open-studio.bat");
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(timelinesDir))
+                Directory.CreateDirectory(timelinesDir);
+
+            ProcessStartInfo startInfo;
+            if (!string.IsNullOrEmpty(cliDll) && File.Exists(cliDll))
+            {
+                startInfo = new ProcessStartInfo
+                {
+                    FileName = "dotnet",
+                    WorkingDirectory = skillsDir,
+                    UseShellExecute = true,
+                };
+                startInfo.ArgumentList.Add(cliDll);
+                startInfo.ArgumentList.Add("studio");
+            }
+            else if (!string.IsNullOrEmpty(openBat) && File.Exists(openBat))
+            {
+                startInfo = new ProcessStartInfo
+                {
+                    FileName = openBat,
+                    WorkingDirectory = skillsDir,
+                    UseShellExecute = true,
+                };
+            }
+            else
+            {
+                _studioLaunchError = App.Loc("combat.timeline_studio_missing", skillsDir); // 未找到时间轴编辑器（目录：{0}）
+                CoreLogger.Warning($"Timeline Studio CLI not found under '{skillsDir}'.");
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(timelinesDir))
+            {
+                startInfo.ArgumentList.Add("--timelines-dir");
+                startInfo.ArgumentList.Add(timelinesDir);
+            }
+
+            var acrDir = _rotationManager.AcrRootDirectory;
+            if (!string.IsNullOrWhiteSpace(acrDir) && Directory.Exists(acrDir))
+            {
+                startInfo.ArgumentList.Add("--acr-dir");
+                startInfo.ArgumentList.Add(acrDir);
+            }
+
+            if (!string.IsNullOrWhiteSpace(status.ActiveFilePath) && File.Exists(status.ActiveFilePath))
+            {
+                if (status.ActiveFilePath.EndsWith(".encounter.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    startInfo.ArgumentList.Add("--encounter");
+                    startInfo.ArgumentList.Add(status.ActiveFilePath);
+                }
+                else if (status.ActiveFilePath.EndsWith(".job.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    startInfo.ArgumentList.Add("--job");
+                    startInfo.ArgumentList.Add(status.ActiveFilePath);
+                }
+            }
+
+            using var _ = Process.Start(startInfo);
+        }
+        catch (Exception ex)
+        {
+            _studioLaunchError = App.Loc("combat.timeline_studio_launch_failed", ex.Message); // 启动时间轴编辑器失败：{0}
+            CoreLogger.Warning($"Failed to launch Timeline Studio: {ex.Message}");
+        }
     }
 
     private static void OpenTimelinesDirectory(string rootDirectory)

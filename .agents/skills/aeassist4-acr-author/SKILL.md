@@ -1,15 +1,15 @@
 ---
 name: aeassist4-acr-author
-description: Create, build, and verify external AEAssist4 combat routine packages (ACRs) using AcrSdk, StarterAcr, standard mit.*/util.* commands, and verify-acr offline self-checks.
+description: Create, build, verify, and publish external AEAssist4 combat routine packages (ACRs) by referencing the open-source AEAssist4 repo via ProjectReference and publishing acr-repo.json v1 repositories.
 ---
 
 # AEAssist4 External ACR Authoring
 
-Use this skill when creating a new external ACR or updating an existing one with `AcrSdk` (outside the AEAssist4 source tree).
+Use this skill when creating a new external ACR or updating an existing one against the open-source AEAssist4 repository.
 
-## 1. Project Setup from `StarterAcr/`
+## 1. Project Setup from `templates/ExternalAcr/StarterAcr/`
 
-Copy `AcrSdk/StarterAcr/` to `<YourAcr>/` alongside `AcrSdk/lib/` (or keep `<HintPath>` pointing to `AcrSdk/lib/`):
+Copy `templates/ExternalAcr/StarterAcr/` into your own ACR repository and point `AEAssistRepoRoot` (or `AEASSIST4_REPO_ROOT`) at your local AEAssist4 checkout:
 
 1. **Identity alignment (mandatory)**:
    - Folder name: `ACR/<Name>/`
@@ -17,13 +17,13 @@ Copy `AcrSdk/StarterAcr/` to `<YourAcr>/` alongside `AcrSdk/lib/` (or keep `<Hin
    - Assembly attribute: `[assembly: CombatRoutinePackage("<PackageId>")]`
    - `IRoutinePackage.PackageId`: `new("<PackageId>")` (must match the attribute if attribute is present)
    - `RotationInfo.RotationId`: stable lowercase ID (e.g. `new("my.brd")`) used by timelines & settings storage.
-2. **Reference boundary (`Private=false` on host contracts)**:
-   - `AEAssist4.CombatRoutine.Contracts.dll` -> `<Private>false</Private>`
-   - `AEAssist4.JobPack.Contracts.dll` -> `<Private>false</Private>`
-   - `AEAssist4.ACR.Common.dll` -> `<Private>true</Private>` (shipped inside `ACR/<Name>/`)
-   - `AEAssist4.Analyzers.dll` -> `<Analyzer Include="..\lib\AEAssist4.Analyzers.dll" />`
-   - **Never** copy `AEAssist4.CombatRoutine.Contracts.dll`, `AEAssist4.JobPack.Contracts.dll`, or `Dalamud.*.dll` into `ACR/<Name>/`. Duplicate contract assemblies in a package folder cause type-identity mismatches.
-   - **Zero Core/Dalamud source dependency** unless explicitly implementing `ICustomUiTab` (which may reference `Dalamud.Bindings.ImGui` with `Private=false` and `ImRaii` / `AEAssist4.ImGuiEx`).
+2. **Source `<ProjectReference>` boundary (`Private="false"` on host contracts)**:
+   - `$(AEAssistRepoRoot)src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj` -> `<Private>false</Private>`
+   - `$(AEAssistRepoRoot)src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj` -> `<Private>false</Private>`
+   - `$(AEAssistRepoRoot)acr\src\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj` -> `<Private>true</Private>` (shipped inside `ACR/<Name>/`)
+   - `$(AEAssistRepoRoot)src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj` -> `<Analyzer>` (`OutputItemType="Analyzer" ReferenceOutputAssembly="false"`)
+   - **Never** copy `AEAssist4.CombatRoutine.Contracts.dll`, `AEAssist4.JobPack.Contracts.dll`, `AEAssist4*.dll`, or `Dalamud.*.dll` into `ACR/<Name>/`. Duplicate or host assemblies cause type-identity mismatches and are blocked by the repository installer.
+   - Optional references: `AEAssist4.ImGuiEx` (`Private="false"`) for `ICustomUiTab`, or `test\AEAssist4.HostTestKit` + `test\AEAssist4.Simulation` in your test project.
 3. **Compile-time rules (`AEAS0001`–`AEAS0011`)**:
    - All 11 rules are compile errors (`AEAS0001` forbids Chinese characters in C# string literals—put UI text in `loc/zh-CN.json` and `loc/en.json` as `<EmbeddedResource LogicalName="$(AssemblyName).loc.zh-CN.json" />` and `<EmbeddedResource LogicalName="$(AssemblyName).loc.en.json" />`).
    - Production code is single-threaded (`AEAS0010`/`AEAS0011`): no `Task.Run`, `Thread`, `lock`, or `ConcurrentDictionary`.
@@ -49,7 +49,7 @@ Copy `AcrSdk/StarterAcr/` to `<YourAcr>/` alongside `AcrSdk/lib/` (or keep `<Hin
 Declare `RotationUi` with `Controls` (public panel), `Settings` (private), `Hotkeys`, `Mutations`, `PriorityRequests`, `Panes`, and `Presets`:
 - **`PriorityRequest`**: declarative action template with fixed target policy.
 - **`Mutation`**: declarative setting write (`NamedSettingMutation`), applied for the next frame snapshot.
-- **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)`, `Completed`, `Rejected`, or `RequestPlan`.
+- **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)` , `Completed`, `Rejected`, or `RequestPlan`.
 - Read settings inside callbacks with typed readers (`context.ReadBool`, `ReadInt`, `ReadFloat`, `ReadString`, `ReadOption`, `ReadStringList`, `ReadSteps`). Reading an undeclared key or mismatched kind throws `SettingAccessException`, causing `SettingFault` and disabling the rotation until reload.
 
 ### Standardized `mit.*` / `util.*` Commands
@@ -59,23 +59,22 @@ Register standardized named commands so `export-capabilities` and `aeassist4-job
 - Utility: `util.anti_kb` (Arm's Length / Surecast), `util.sprint`, `util.cleanse.<skill>`
 - Use `ActionReadyQuery.IsOffCooldownForCommand(frame, entry)` inside command handlers so commands can queue within the host priority window during animation lock.
 
-## 3. Build, Verify & Reload Loop
+## 3. Build, Verify & Publish Loop
 
 1. **Build & stage into `ACR/<Name>/`**:
    ```powershell
    dotnet build <Name>.csproj -c Release -p:Platform=x64 -p:AEAssistAcrRoot=.\out\ACR
    ```
 2. **Run offline self-check & capability export**:
-   ```bat
-   AcrSdk\verify-acr.bat --acr-dir .\out\ACR --acr <Name> --export-capabilities .\out\caps --json .\out\verify-report.json
+   ```powershell
+   dotnet <AEAssistRepoRoot>\Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll verify-acr --acr-dir .\out\ACR --acr <Name> --export-capabilities .\out\caps --json .\out\verify-report.json
    ```
    Verify exit code `0`, `casts > 0` (when target dummy is in range), `warnings` reviewed (`mit.*`/`util.*` declared), and zero `SettingFault` / unhandled callback exceptions.
-3. **Deploy to AEAssist4**:
-   - Copy `.\out\ACR\<Name>\` (`<Name>.dll`, `AEAssist4.ACR.Common.dll`, optional `<Name>.pdb`) to AEAssist4's `ACR\<Name>\` directory:
-     - Release/Dalamud install: `<DalamudPluginRoot>\ACR\<Name>\<Name>.dll` (sibling of the `AEAssist4\` plugin folder; user settings persist separately under `%AppData%\XIVLauncherCN\pluginConfigs\AEAssist4\CombatRoutine\Settings\<PackageId>\<RotationId>\`).
-     - Repo dev build: `Output\Release\ACR\<Name>\<Name>.dll`.
-4. **In-game Reload & Diagnostics**:
-   - Open the AEAssist4 **Combat → Developer** tab, click **Reload All ACR** (or enter `<Name>` and click **Reload ACR**).
-   - If the ACR does not appear, check the **Failed ACRs** list (`<Folder> [<Reason>]: <Message>`) right below the loaded list and enable **Authoring Diagnostics** / **Verbose Log** to inspect `PackageResultReason` (`IncompatibleContractVersion`, `InvalidEntry`, `InvalidDefinition`, `PrepareFailed`, `SettingFault`).
+3. **Publish for runtime download (`acr-repo.json` v1)**:
+   - Run `tools/package-acr-repo.ps1 -AcrDir .\out\ACR -OutDir .\out\AcrRepo -Version 1.0.0` (or package `<Name>-v1.0.0.zip` + `acr-repo.json` following `docs/contracts/external-acr-repo-v1.md`).
+   - Upload the zip assets to your GitHub/Gitee Release and commit `acr-repo.json` to your repository root.
+   - Users paste your repository URL into AEAssist4 **Combat Routine → External ACRs** to download, update, and hot-reload in-game.
+4. **Local in-game reload & diagnostics**:
+   - Copy `.\out\ACR\<Name>\` into AEAssist4's `ACR\` directory (sibling of `AEAssist4.Loader.dll` or `Output\Release\ACR\`) and click **Reload All ACR** in **Combat Routine → Developer**.
 
 See [references/acr-contracts-cheatsheet.md](references/acr-contracts-cheatsheet.md) for `ICombatFrame` fields, `FrameQuery` helpers, `ExecutionWindow`, and `AEAS0001`–`AEAS0011` details.

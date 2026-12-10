@@ -1,0 +1,488 @@
+(() => {
+  'use strict';
+
+  const S = window.Studio;
+  const { $, t, escapeHtml, deepClone } = S;
+
+  function applyStaticTranslations() {
+    document.documentElement.lang = S.state.lang;
+    $('langSelect').value = S.state.lang;
+    document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  }
+
+  S.showToast = function (text, kind = '') {
+    const el = $('toast');
+    el.textContent = text;
+    el.className = 'toast show' + (kind === 'ok' ? ' ok' : kind === 'err' ? ' err' : '');
+    if (S.state.toastTimer) clearTimeout(S.state.toastTimer);
+    S.state.toastTimer = setTimeout(() => { el.classList.remove('show'); }, 3400);
+  };
+
+  function showHelpForButton(btn, pin = false) {
+    const key = btn && btn.dataset && btn.dataset.help;
+    if (!key) return;
+    const topics = S.HELP_TOPICS[S.state.lang] || S.HELP_TOPICS['zh-CN'];
+    const pair = topics[key] || S.HELP_TOPICS['en'][key];
+    if (!pair) return;
+
+    if (S.state.helpHideTimer) { clearTimeout(S.state.helpHideTimer); S.state.helpHideTimer = null; }
+    if (S.state.helpPinnedBtn && S.state.helpPinnedBtn !== btn) S.state.helpPinnedBtn.classList.remove('active');
+    if (pin) {
+      S.state.helpPinnedBtn = btn;
+      btn.classList.add('active');
+    }
+
+    const tip = $('helpTooltip');
+    $('helpTooltipTitle').textContent = pair[0];
+    $('helpTooltipDesc').textContent = pair[1];
+    tip.classList.add('open');
+
+    const rect = btn.getBoundingClientRect(), tipRect = tip.getBoundingClientRect();
+    let left = rect.left + rect.width / 2 - tipRect.width / 2;
+    let top = rect.bottom + 8;
+    if (left + tipRect.width > window.innerWidth - 10) left = window.innerWidth - tipRect.width - 10;
+    if (left < 10) left = 10;
+    if (top + tipRect.height > window.innerHeight - 10) top = rect.top - tipRect.height - 8;
+    if (top < 10) top = 10;
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }
+
+  function hideHelpTooltip(force = false) {
+    if (!force && S.state.helpPinnedBtn) return;
+    if (S.state.helpPinnedBtn) { S.state.helpPinnedBtn.classList.remove('active'); S.state.helpPinnedBtn = null; }
+    $('helpTooltip').classList.remove('open');
+  }
+
+  S.makeHelpBtn = function (helpKey) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'help-q';
+    b.dataset.help = helpKey;
+    b.textContent = '?';
+    return b;
+  };
+
+  function updateHeaderIndicators() {
+    $('dirtyDot').classList.toggle('show', S.state.encounterDirty || S.state.jobDirty);
+    const encId = (S.state.serverState && S.state.serverState.encounter && S.state.serverState.encounter.encounterId)
+      || (S.state.encounterDoc && S.state.encounterDoc.id)
+      || (S.state.jobDoc && S.state.jobDoc.encounterId);
+    const acrId = (S.state.editMode === 'combined' && S.state.jobDoc && S.state.jobDoc.acrId) || null;
+    if (!encId && !S.state.jobDoc) $('filePickerLabel').textContent = t('file.unloaded');
+    else if (acrId) $('filePickerLabel').textContent = `${encId || '-'} · ${acrId}`;
+    else $('filePickerLabel').textContent = `${encId || '-'} · ${t('file.encOnlyTag')}`;
+  }
+
+  S.markEncounterDirty = () => { S.state.encounterDirty = true; updateHeaderIndicators(); };
+  S.markJobDirty = () => { S.state.jobDirty = true; updateHeaderIndicators(); };
+  function clearDirty() { S.state.encounterDirty = false; S.state.jobDirty = false; updateHeaderIndicators(); }
+
+  S.pushUndo = function () {
+    if (!S.state.encounterDoc && !S.state.jobDoc) return;
+    S.state.undoStack.push({
+      encounterDoc: deepClone(S.state.encounterDoc), jobDoc: deepClone(S.state.jobDoc), scripts: deepClone(S.state.scripts),
+      activePhaseId: S.state.activePhaseId, encounterDirty: S.state.encounterDirty, jobDirty: S.state.jobDirty
+    });
+    if (S.state.undoStack.length > 35) S.state.undoStack.shift();
+    $('btnUndo').disabled = S.state.undoStack.length === 0;
+  };
+
+  function undo() {
+    if (S.state.undoStack.length === 0) return;
+    const prev = S.state.undoStack.pop();
+    S.state.encounterDoc = prev.encounterDoc; S.state.jobDoc = prev.jobDoc; S.state.scripts = prev.scripts;
+    S.state.activePhaseId = prev.activePhaseId || S.state.activePhaseId;
+    S.state.encounterDirty = !!prev.encounterDirty; S.state.jobDirty = !!prev.jobDirty;
+    S.state.selected = null;
+    $('btnUndo').disabled = S.state.undoStack.length === 0;
+    updateHeaderIndicators();
+    S.renderAll();
+    S.showToast(t('toast.undone'), 'ok');
+  }
+
+  S.syncModeControls = function () {
+    const isCombined = S.state.editMode === 'combined';
+    $('modeCombinedBtn').classList.toggle('active', isCombined);
+    $('modeEncounterBtn').classList.toggle('active', !isCombined);
+    $('autoSyncHashWrap').style.display = isCombined ? 'flex' : 'none';
+    $('btnValidate').textContent = isCombined ? t('btn.validateFast') : t('btn.validateEnc');
+    $('btnValidateFull').disabled = !isCombined || !S.state.jobDoc;
+    $('btnReportRunFull').style.display = (isCombined && S.state.jobDoc) ? 'inline-flex' : 'none';
+    updateHeaderIndicators();
+  };
+
+  function setEditMode(mode) {
+    if (mode === 'combined' && !S.state.jobDoc) {
+      S.showToast(t('toast.noJob'), 'err');
+      S.state.editMode = 'encounter';
+    } else {
+      S.state.editMode = mode;
+    }
+    if (S.state.selected && S.state.editMode === 'encounter' && ['burst', 'mitigation', 'rule', 'script'].includes(S.state.selected.lane)) {
+      S.state.selected = null;
+    }
+    S.renderWorkspace();
+  }
+
+  function populateFileDropdowns() {
+    const srv = S.state.serverState;
+    if (!srv) return;
+    const encSel = $('encSelect'), curEnc = (srv.encounter && srv.encounter.path) || '';
+    encSel.innerHTML = `<option value="">${escapeHtml(t('file.selectEnc'))}</option>`;
+    for (const item of (srv.discoveredEncounters || [])) {
+      const opt = document.createElement('option');
+      opt.value = item.path;
+      opt.textContent = item.territoryId ? `[${item.territoryId}] ${item.name}` : item.name;
+      encSel.appendChild(opt);
+    }
+    encSel.value = curEnc; $('encPathInput').value = curEnc;
+
+    const jobSel = $('jobSelect'), curJob = (srv.job && srv.job.path) || '';
+    jobSel.innerHTML = `<option value="">${escapeHtml(t('file.selectJob'))}</option><option value="__clear__">${escapeHtml(t('file.encounterOnlyOpt'))}</option>`;
+    for (const item of (srv.discoveredJobs || [])) {
+      const opt = document.createElement('option');
+      opt.value = item.path;
+      opt.textContent = item.acrId ? `[${item.acrId}] ${item.name}` : item.name;
+      jobSel.appendChild(opt);
+    }
+    jobSel.value = curJob || (S.state.encounterDoc ? '__clear__' : '');
+    $('jobPathInput').value = curJob;
+  }
+
+  function applyServerState(srv) {
+    S.state.serverState = srv;
+    S.state.encounterDoc = srv.encounter && srv.encounter.json ? JSON.parse(srv.encounter.json) : null;
+    S.state.jobDoc = srv.job && srv.job.json ? JSON.parse(srv.job.json) : null;
+    S.state.scripts = (srv.scripts || []).map(s => ({ relativePath: s.relativePath, content: s.content || '', path: s.path || '' }));
+    S.state.activeScriptPath = S.state.scripts.length > 0 ? S.state.scripts[0].relativePath : '';
+    S.state.selected = null; S.state.undoStack = []; S.state.userZoomManual = false;
+    $('btnUndo').disabled = true;
+    clearDirty();
+
+    S.state.editMode = S.state.jobDoc ? 'combined' : 'encounter';
+    S.state.viewMode = 'phase'; S.state.selectedPathIndex = -1;
+    populateFileDropdowns();
+    S.computeGraphMetadata();
+    const phases = S.getPhases();
+    if (phases.length > 0) {
+      const sched = S.getSchedule();
+      S.state.activePhaseId = (sched && sched.phaseGraph && sched.phaseGraph.initialPhaseId) || phases[0].id;
+    }
+    S.renderAll();
+    requestAnimationFrame(() => S.fitZoomToViewport(true));
+  }
+
+  function syncDrawerState() {
+    $('drawer').classList.toggle('collapsed', !S.state.drawerOpen);
+    $('btnToggleDrawer').textContent = S.state.drawerOpen ? '▼' : '▲';
+  }
+
+  function setDrawerOpen(open) {
+    S.state.drawerOpen = !!open;
+    syncDrawerState();
+  }
+
+  S.openDrawerTab = function (name) {
+    S.state.activeTab = name;
+    setDrawerOpen(true);
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === name));
+    document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.toggle('active', pane.id === `pane-${name}`));
+  };
+
+  function renderReportTab() {
+    const rep = S.state.lastReport, body = $('findingsBody'), pill = $('drawerStatusPill');
+    body.innerHTML = '';
+    if (!rep) {
+      $('reportSummary').textContent = t('report.emptyHint'); $('tabReportBadge').textContent = '';
+      pill.textContent = t('report.notRun'); pill.className = 'status-pill'; return;
+    }
+    const errCount = (rep.findings || []).filter(f => f.severity === 'error').length;
+    pill.textContent = rep.passed ? t('report.passBadge', errCount) : t('report.failBadge', errCount);
+    pill.className = 'status-pill ' + (rep.passed ? 'pass' : 'fail');
+    const metricsText = rep.metrics ? ' | ' + Object.entries(rep.metrics).map(([k, v]) => `${k}=${typeof v === 'number' ? v.toFixed(3) : v}`).join(', ') : '';
+    $('reportSummary').innerHTML = `<strong style="color:${rep.passed ? '#4ade80' : '#f87171'}">${escapeHtml(rep.summary)}</strong>${escapeHtml(metricsText)}`;
+    $('tabReportBadge').textContent = `(${(rep.findings || []).length})`;
+    for (const f of (rep.findings || [])) {
+      const tr = document.createElement('tr'); tr.className = 'tbl-row';
+      const sevClass = f.severity === 'error' ? 'sev-error' : f.severity === 'warning' ? 'sev-warning' : 'sev-info';
+      tr.innerHTML = `<td>${escapeHtml(f.level)}</td><td class="${sevClass}">${escapeHtml(f.severity)}</td><td>${escapeHtml(f.code)}</td><td class="wrap-cell">${escapeHtml(f.message)}</td><td>${escapeHtml(f.location || '')}</td>`;
+      tr.onclick = () => jumpToFinding(f);
+      body.appendChild(tr);
+    }
+  }
+
+  function jumpToFinding(f) {
+    const loc = f.location || '', msg = f.message || '', mitMatch = /mitigationPlan\[(\d+)\]/i.exec(loc);
+    if (mitMatch && S.state.jobDoc && S.state.jobDoc.mitigationPlan) {
+      const idx = Number(mitMatch[1]), m = S.state.jobDoc.mitigationPlan[idx];
+      if (m) {
+        const spec = S.getMitigationSpec(m, S.buildEventLookup());
+        if (spec.phaseId && spec.phaseId !== 'global' && S.getPhaseById(spec.phaseId)) { S.state.viewMode = 'phase'; S.state.selectedPathIndex = -1; S.state.activePhaseId = spec.phaseId; }
+        S.selectItem({ lane: 'mitigation', index: idx, key: `mitigation:${idx}` }, true); return;
+      }
+    }
+    const csMatch = /([^\s"']+\.cs)/i.exec(loc) || /([^\s"']+\.cs)/i.exec(msg);
+    if (csMatch) {
+      const target = S.state.scripts.find(s => csMatch[1].toLowerCase().endsWith(s.relativePath.toLowerCase()));
+      if (target) { S.state.activeScriptPath = target.relativePath; S.renderScriptsTab(); S.openDrawerTab('scripts'); return; }
+    }
+    if (loc && S.getPhaseById(loc)) { S.switchToPhase(loc); return; }
+    const msMatch = /(\d+)\s*ms\b/i.exec(msg), secMatch = /(\d+(?:\.\d+)?)\s*s\b/i.exec(msg);
+    if (msMatch) S.scrollGanttToMs(Number(msMatch[1]));
+    else if (secMatch) S.scrollGanttToMs(S.secToMs(secMatch[1]));
+  }
+
+  S.renderScriptsTab = function () {
+    const sel = $('scriptSelect'); sel.innerHTML = '';
+    for (const s of S.state.scripts) { const opt = document.createElement('option'); opt.value = s.relativePath; opt.textContent = s.relativePath; sel.appendChild(opt); }
+    $('tabScriptsBadge').textContent = `(${S.state.scripts.length})`;
+    const active = S.state.scripts.find(s => s.relativePath === S.state.activeScriptPath) || S.state.scripts[0] || null;
+    S.state.activeScriptPath = active ? active.relativePath : '';
+    sel.value = S.state.activeScriptPath; $('scriptEditor').value = active ? active.content : '';
+    $('scriptEditor').disabled = !active; $('btnRemoveScript').disabled = !active;
+  };
+
+  S.removeScriptByPath = function (relPath) {
+    S.state.scripts = S.state.scripts.filter(s => s.relativePath !== relPath);
+    if (S.state.jobDoc && Array.isArray(S.state.jobDoc.scripts)) {
+      S.state.jobDoc.scripts = S.state.jobDoc.scripts.filter(p => p !== relPath);
+      if (S.state.jobDoc.scripts.length === 0) delete S.state.jobDoc.scripts;
+    }
+    if (S.state.activeScriptPath === relPath) S.state.activeScriptPath = S.state.scripts.length > 0 ? S.state.scripts[0].relativePath : '';
+  };
+
+  S.renderWorkspace = function () {
+    S.syncModeControls();
+    S.renderPhaseBar();
+    S.renderGantt();
+    S.renderInspector();
+    S.renderTimelineTable();
+  };
+
+  S.renderAll = function () {
+    applyStaticTranslations();
+    syncDrawerState();
+    populateFileDropdowns();
+    S.renderWorkspace();
+    renderReportTab();
+    S.renderScriptsTab();
+  };
+
+  async function apiJson(url, options) {
+    const res = await fetch(url, options), data = await res.json();
+    if (!res.ok && data && data.error) { const err = new Error(data.error); err.payload = data; throw err; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return data;
+  }
+
+  async function syncEncounterHashIfNeeded() {
+    if (S.state.editMode !== 'combined' || !S.state.encounterDoc || !S.state.jobDoc) return;
+    if (!S.state.encounterDirty || !$('chkAutoSyncHash').checked) return;
+    const res = await apiJson('/api/compute-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ encounterJson: JSON.stringify(S.state.encounterDoc) }) });
+    if (res && res.encounterHash && S.state.jobDoc.encounterHash !== res.encounterHash) { S.state.jobDoc.encounterHash = res.encounterHash; S.markJobDirty(); }
+  }
+
+  async function loadFiles(encounterPath, jobPath, clearJob = false) {
+    try {
+      const data = await apiJson('/api/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ encounterPath: encounterPath || null, jobPath: jobPath || null, clearJob: clearJob || undefined }) });
+      S.state.lastReport = null; applyServerState(data); $('filePopover').classList.remove('open');
+      S.showToast(clearJob ? t('toast.encOnlyLoaded') : t('toast.loaded'), 'ok');
+    } catch (err) { S.showToast(err.message, 'err'); }
+  }
+
+  async function runValidation(fastMode = true) {
+    if (!S.state.encounterDoc && !S.state.jobDoc) return;
+    const isEncOnly = S.state.editMode === 'encounter';
+    $('morePopover').classList.remove('open');
+    S.showToast(t('toast.validating'));
+    try {
+      await syncEncounterHashIfNeeded();
+      const report = await apiJson('/api/validate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          encounterJson: S.state.encounterDoc ? JSON.stringify(S.state.encounterDoc, null, 2) : null,
+          jobJson: (!isEncOnly && S.state.jobDoc) ? JSON.stringify(S.state.jobDoc, null, 2) : null,
+          scripts: isEncOnly ? [] : S.state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })),
+          levels: isEncOnly ? 'L1,L2' : 'all',
+          fast: !isEncOnly && !!fastMode
+        })
+      });
+      S.state.lastReport = report; renderReportTab(); S.openDrawerTab('report');
+      S.showToast(report.summary || (report.passed ? 'PASS' : 'FAIL'), report.passed ? 'ok' : 'err');
+    } catch (err) { S.showToast(err.message, 'err'); }
+  }
+
+  async function saveChanges(mode) {
+    const isEncOnly = S.state.editMode === 'encounter', sendEnc = !!S.state.encounterDoc, sendJob = !isEncOnly && !!S.state.jobDoc;
+    if (!sendEnc && !sendJob) return;
+    S.showToast(mode === 'deploy' ? t('toast.deploying') : t('toast.saving'));
+    try {
+      await syncEncounterHashIfNeeded();
+      const srv = S.state.serverState || {};
+      const res = await apiJson('/api/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode, encounterJson: sendEnc ? JSON.stringify(S.state.encounterDoc, null, 2) : null,
+          jobJson: sendJob ? JSON.stringify(S.state.jobDoc, null, 2) : null,
+          encounterPath: srv.encounter ? srv.encounter.path : null, jobPath: sendJob && srv.job ? srv.job.path : null,
+          scripts: sendJob ? S.state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })) : [], backup: true
+        })
+      });
+      if (sendEnc) S.state.encounterDirty = false; if (sendJob) S.state.jobDirty = false;
+      updateHeaderIndicators();
+      if (res.validation) { S.state.lastReport = res.validation; renderReportTab(); }
+      const savedCount = (res.savedPaths || []).length, bakCount = (res.backupPaths || []).length;
+      S.showToast(mode === 'deploy' ? t('toast.deployed', savedCount, bakCount) : t('toast.saved', savedCount, bakCount), 'ok');
+      S.state.serverState = await apiJson('/api/state');
+    } catch (err) {
+      if (err.payload && err.payload.validation) { S.state.lastReport = err.payload.validation; renderReportTab(); S.openDrawerTab('report'); }
+      S.showToast(err.message, 'err');
+    }
+  }
+
+  function openRawModal(target) {
+    if (target === 'job' && !S.state.jobDoc) target = 'encounter';
+    if (target === 'encounter' && !S.state.encounterDoc) target = 'job';
+    S.state.rawModalTarget = target;
+    $('rawTabEncBtn').classList.toggle('active', target === 'encounter'); $('rawTabJobBtn').classList.toggle('active', target === 'job');
+    $('rawTabEncBtn').disabled = !S.state.encounterDoc; $('rawTabJobBtn').disabled = !S.state.jobDoc;
+    const doc = target === 'encounter' ? S.state.encounterDoc : S.state.jobDoc;
+    $('rawJsonText').value = doc ? JSON.stringify(doc, null, 2) : '';
+    $('morePopover').classList.remove('open'); $('rawModal').classList.add('open');
+  }
+
+  window.addEventListener('scroll', () => hideHelpTooltip(true), { passive: true });
+  let resizeFitTimer = null;
+  window.addEventListener('resize', () => {
+    if (S.state.userZoomManual) return;
+    clearTimeout(resizeFitTimer);
+    resizeFitTimer = setTimeout(() => S.fitZoomToViewport(true), 120);
+  });
+
+  document.addEventListener('mouseover', ev => {
+    const btn = ev.target.closest && ev.target.closest('.help-q');
+    if (btn && !S.state.helpPinnedBtn) showHelpForButton(btn, false);
+  });
+  document.addEventListener('mouseout', ev => {
+    const btn = ev.target.closest && ev.target.closest('.help-q');
+    if (btn && !S.state.helpPinnedBtn) S.state.helpHideTimer = setTimeout(() => hideHelpTooltip(false), 120);
+  });
+  document.addEventListener('click', ev => {
+    const helpBtn = ev.target.closest && ev.target.closest('.help-q');
+    if (helpBtn) {
+      ev.preventDefault(); ev.stopPropagation();
+      if (S.state.helpPinnedBtn === helpBtn) hideHelpTooltip(true);
+      else showHelpForButton(helpBtn, true);
+      return;
+    }
+    if (!ev.target.closest('#helpTooltip')) hideHelpTooltip(true);
+    if (!ev.target.closest('#filePopover') && !ev.target.closest('#btnFilePicker')) $('filePopover').classList.remove('open');
+    if (!ev.target.closest('#morePopover') && !ev.target.closest('#btnMoreMenu')) $('morePopover').classList.remove('open');
+  });
+
+  $('btnFilePicker').addEventListener('click', ev => { ev.stopPropagation(); $('morePopover').classList.remove('open'); $('filePopover').classList.toggle('open'); });
+  $('btnMoreMenu').addEventListener('click', ev => { ev.stopPropagation(); $('filePopover').classList.remove('open'); $('morePopover').classList.toggle('open'); });
+  $('langSelect').addEventListener('change', () => { S.state.lang = $('langSelect').value; try { localStorage.setItem('ae4.studio.lang', S.state.lang); } catch {} hideHelpTooltip(true); S.renderAll(); });
+
+  $('modeCombinedBtn').addEventListener('click', () => setEditMode('combined'));
+  $('modeEncounterBtn').addEventListener('click', () => setEditMode('encounter'));
+
+  $('encSelect').addEventListener('change', () => {
+    $('encPathInput').value = $('encSelect').value;
+    if ($('encSelect').value) { const curJob = $('jobSelect').value; loadFiles($('encSelect').value, curJob && curJob !== '__clear__' ? curJob : null, curJob === '__clear__'); }
+  });
+  $('jobSelect').addEventListener('change', () => {
+    const val = $('jobSelect').value;
+    if (val === '__clear__') { $('jobPathInput').value = ''; loadFiles($('encPathInput').value.trim() || null, null, true); }
+    else if (val) { $('jobPathInput').value = val; loadFiles(null, val, false); }
+  });
+  $('btnLoad').addEventListener('click', () => {
+    const enc = $('encPathInput').value.trim() || null, job = $('jobPathInput').value.trim() || null;
+    loadFiles(enc, job, !job && !!enc);
+  });
+
+  $('pathPreviewSelect').addEventListener('change', () => {
+    const v = $('pathPreviewSelect').value;
+    if (v === '') { S.state.viewMode = 'phase'; S.state.selectedPathIndex = -1; }
+    else { S.state.viewMode = 'path'; S.state.selectedPathIndex = Number(v); }
+    S.renderWorkspace();
+    if (!S.state.userZoomManual) requestAnimationFrame(() => S.fitZoomToViewport(true));
+  });
+
+  $('btnAddPhase').addEventListener('click', S.addNewPhase);
+  $('btnEditPhase').addEventListener('click', () => { if (S.getPhases().length > 0) S.selectItem({ lane: 'phase', phaseId: S.state.activePhaseId, key: `phase:${S.state.activePhaseId}` }); });
+
+  $('zoomSlider').addEventListener('input', () => { S.state.userZoomManual = true; S.renderGantt(); });
+  $('btnZoomIn').addEventListener('click', () => { S.state.userZoomManual = true; $('zoomSlider').value = String(Math.min(36, Number($('zoomSlider').value) + 2)); S.renderGantt(); });
+  $('btnZoomOut').addEventListener('click', () => { S.state.userZoomManual = true; $('zoomSlider').value = String(Math.max(4, Number($('zoomSlider').value) - 2)); S.renderGantt(); });
+  $('btnZoomFit').addEventListener('click', () => { S.state.userZoomManual = false; S.fitZoomToViewport(false); });
+
+  $('btnValidate').addEventListener('click', () => runValidation(true));
+  $('btnValidateFull').addEventListener('click', () => runValidation(false));
+  $('btnReportRunFull').addEventListener('click', () => runValidation(false));
+  $('btnSaveInplace').addEventListener('click', () => saveChanges('inplace'));
+  $('btnDeploy').addEventListener('click', () => saveChanges('deploy'));
+  $('btnUndo').addEventListener('click', undo);
+  $('btnDeleteNode').addEventListener('click', S.deleteSelectedNode);
+  $('btnToggleLock').addEventListener('click', S.toggleLockSelected);
+  $('btnDeselect').addEventListener('click', () => S.selectItem(null));
+
+  $('tableSearch').addEventListener('input', () => { S.state.tableQuery = $('tableSearch').value; S.renderTimelineTable(); });
+
+  $('btnToggleDrawer').addEventListener('click', () => setDrawerOpen(!S.state.drawerOpen));
+  document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => S.openDrawerTab(btn.dataset.tab)));
+
+  $('scriptSelect').addEventListener('change', () => { S.state.activeScriptPath = $('scriptSelect').value; S.renderScriptsTab(); });
+  $('scriptEditor').addEventListener('input', () => { const active = S.state.scripts.find(s => s.relativePath === S.state.activeScriptPath); if (active) { active.content = $('scriptEditor').value; S.markJobDirty(); } });
+  $('btnAddScript').addEventListener('click', () => {
+    if (!S.state.jobDoc) return;
+    const idx = S.state.scripts.length + 1, rel = `scripts/CustomHook${idx}.cs`;
+    if (S.state.scripts.some(s => s.relativePath === rel)) return;
+    S.pushUndo();
+    const content = `using AEAssist4.CombatRoutine.Contracts;\n\nnamespace TimelineScripts;\n\npublic sealed class CustomHook${idx} : ITimelineScript\n{\n    public void OnFightStart(ITimelineScriptContext context) { }\n    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }\n    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }\n    public void OnFightEnd(ITimelineScriptContext context) { }\n}\n`;
+    S.state.scripts.push({ relativePath: rel, content, path: '' });
+    if (!Array.isArray(S.state.jobDoc.scripts)) S.state.jobDoc.scripts = [];
+    if (!S.state.jobDoc.scripts.includes(rel)) S.state.jobDoc.scripts.push(rel);
+    S.state.activeScriptPath = rel; S.markJobDirty(); S.renderAll(); S.openDrawerTab('scripts');
+  });
+  $('btnRemoveScript').addEventListener('click', () => { if (!S.state.activeScriptPath) return; S.pushUndo(); S.removeScriptByPath(S.state.activeScriptPath); S.markJobDirty(); S.renderAll(); });
+
+  $('btnRawJson').addEventListener('click', () => openRawModal(S.state.editMode === 'encounter' ? 'encounter' : 'job'));
+  $('rawTabEncBtn').addEventListener('click', () => openRawModal('encounter'));
+  $('rawTabJobBtn').addEventListener('click', () => openRawModal('job'));
+  $('btnCloseRawJson').addEventListener('click', () => $('rawModal').classList.remove('open'));
+  $('rawModal').addEventListener('click', ev => { if (ev.target === $('rawModal')) $('rawModal').classList.remove('open'); });
+  $('btnApplyRawJson').addEventListener('click', () => {
+    try {
+      const parsed = JSON.parse($('rawJsonText').value); S.pushUndo();
+      if (S.state.rawModalTarget === 'encounter') { S.state.encounterDoc = parsed; S.markEncounterDirty(); }
+      else { S.state.jobDoc = parsed; S.markJobDirty(); }
+      $('rawModal').classList.remove('open'); S.renderAll(); S.showToast(t('toast.jsonApplied'), 'ok');
+    } catch (e) { S.showToast(t('toast.jsonErr') + e.message, 'err'); }
+  });
+
+  document.addEventListener('keydown', ev => {
+    const tag = ev.target && ev.target.tagName, isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !isEditable) { ev.preventDefault(); undo(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); saveChanges('inplace'); return; }
+    if (ev.key === 'Escape') {
+      hideHelpTooltip(true); $('filePopover').classList.remove('open'); $('morePopover').classList.remove('open'); $('rawModal').classList.remove('open');
+      if (S.state.selected && !isEditable) S.selectItem(null);
+      return;
+    }
+    if (isEditable || !S.state.selected) return;
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); S.nudgeSelectedMs((ev.key === 'ArrowRight' ? 1 : -1) * (ev.shiftKey ? 1000 : 100)); }
+    else if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); S.deleteSelectedNode(); }
+  });
+
+  (async () => {
+    applyStaticTranslations();
+    try {
+      const srv = await apiJson('/api/state');
+      applyServerState(srv);
+      S.showToast(t('toast.connected'), 'ok');
+    } catch (err) { S.showToast(err.message, 'err'); }
+  })();
+})();

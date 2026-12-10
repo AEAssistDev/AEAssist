@@ -25,8 +25,9 @@ function Find-Discovery {
     if ($explicit) {
         $candidates += $(if (Test-Path (Join-Path $explicit 'Log')) { Join-Path $explicit 'Log' } else { $explicit })
     }
-    $candidates += (Join-Path $env:APPDATA 'XIVLauncherCN\pluginConfigs\AEAssist4\Log')
+    $candidates += (Join-Path $env:APPDATA 'XIVLauncherCN\installedPlugins\AEAssist4\Log')
     $candidates += (Join-Path $env:APPDATA 'XIVLauncherCN\plugin\AEAssist4\Log')
+    $candidates += (Join-Path $env:APPDATA 'XIVLauncherCN\pluginConfigs\AEAssist4\Log')
     $candidates += (Join-Path $PSScriptRoot '..\Output\Debug\Log\Simulator')
     $candidates += (Join-Path $PSScriptRoot '..\Output\Release\Log\Simulator')
     foreach ($dir in $candidates) {

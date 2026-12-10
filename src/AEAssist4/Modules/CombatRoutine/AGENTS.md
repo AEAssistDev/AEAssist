@@ -5,14 +5,15 @@
 ## 本目录顶层类型
 
 - `CombatRoutineModule` — 顶层开关与 `SegmentedTabs` 页签；`Update()` 仅驱动热键录制超时 `TickHotkeyRecording`（非 `IFrameworkUpdate`）。
-- `RotationPanel` — 拆为 3 个 `partial` 文件：`RotationPanel.cs`（用户面主面板）、`RotationPanel.Developer.cs`（开发者面加载清单/热重载/诊断树）、`RotationPanel.Overlay.cs`（浮层全局样式与窗格布局页）。
+- `RotationPanel` — 拆为 4 个 `partial` 文件：`RotationPanel.cs`（用户面主面板与外部 Timeline Studio 启动）、`RotationPanel.Repositories.cs`（外部 ACR 仓库配置/探查/按需下载/卸载界面）、`RotationPanel.Developer.cs`（开发者面加载清单/热重载/诊断树）、`RotationPanel.Overlay.cs`（浮层全局样式与窗格布局页）。
 - `AcrComponentRenderer` — `internal static` 声明式控件渲染器（`DrawComponents` / `DrawOne`）。
 - `HotkeyFormatter` — `internal static` 键位格式化（`Format` 缩写 `C`/`S`/`A`、`Describe` 全称 `Ctrl`/`Shift`/`Alt`、`KeyName`）。
 
 ## 直属子目录
 
 - `Scheduling/` — 帧调度、plan 状态机、lane、提交门、手操插队、自动减伤与 attempt ledger，见 `Scheduling/AGENTS.md`。
-- `Rotation/` — ACR 包发现、可回收 ALC 加载、ABI 版本握手、回调门控与热重载（`RotationManager`、`PackageAssemblyLoadContext`、`PackageInvocationRegistry`、`PackageRotationProxy`、`RotationFactStore`）。
+- `Rotation/` — ACR 包发现、可回收 ALC 加载、ABI 版本握手、回调门控与热重载/单包卸载（`RotationManager`、`PackageAssemblyLoadContext`、`PackageInvocationRegistry`、`PackageRotationProxy`、`RotationFactStore`）。
+- `Repository/` — 外部 ACR 仓库探查与按需下载（`AcrRepositoryService`、`AcrRepositoryUrlResolver`、`AcrRepositoryManifest`、`AcrPackageInstaller`、`AcrRepositoryModels`），支持 GitHub/Gitee `acr-repo.json` v1、Release 资产优先与 zip/散文件回退、SHA-256 校验与安全暂存替换。
 - `Timeline/` — 外部 JSON 时间轴加载、校验与解释（`CombatTimelineService`、`CombatTimelineProvider`、`EncounterTimelineLoader`、`TimelineInterpreter`）。
 - `Targeting/` — 帧采样发布（`CombatFramePublisher`）、目标记忆/解析与 `Selection/` 敌对准入及拒绝记忆。
 - `Ui/` — 作者声明式 UI 会话/持久化、绑定派发、框架战斗开关与浮层渲染器（`RotationOverlayRenderer`、`RotationUiService`、`BindingDispatcher`、`HotkeyIconResolver`、`FrameworkCombatToggle`）。
@@ -40,7 +41,7 @@
 
 ## Timeline：外部 JSON 时间轴
 
-- 位于宿主配置目录 `Timelines/{territoryId}/*.json`（回退 `Timelines/default/`），ACR 仅注册 mutation / command / hotkey / fact / 变量；触发器树只派发不直接提交动作。
+- 位于 Loader 运行时同级目录 `Timelines/{territoryId}/*.json`（兼容旧式 `{pluginConfigDir}/Timelines`、回退 `Timelines/default/`），ACR 仅注册 mutation / command / hotkey / fact / 变量；触发器树只派发不直接提交动作。用户可在界面一键打开同级 `TimelineSkills/` 中的 Studio 编辑器直接精修当前目录。
 - 加载期经共享校验器校验 schema v3 及所有引用键与容量上限，越界整份拒绝不截断。三值逻辑：缺数据一律 `Unknown`，空集合按 0 处理。
 - `Publish` 为缓存重置与唯一编译校验点，校验失败保留上一份快照；每帧顺序 `SetPaused` → 按需 `Publish` → `Tick` → `DrainDispatched`。DFS 前序扁平数组存储节点状态，`ResetRun` 为唯一换 generation 入口。
 

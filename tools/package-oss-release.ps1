@@ -18,7 +18,7 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 
 $CoreSrc = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\Core"
 $ResourcesSrc = Join-Path $CoreSrc "Resources"
-$AcrSrc = Join-Path $RepoRoot "Output\$Configuration\ACR"
+$TimelineSkillsSrc = Join-Path $RepoRoot "Output\$Configuration\TimelineSkills"
 $LoaderManifestPath = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\AEAssist4.Loader.json"
 $ContractVersionSource = Join-Path $RepoRoot "src\AEAssist4.CombatRoutine.Contracts\Identity\PackageIdentity.cs"
 
@@ -28,8 +28,9 @@ if (-not (Test-Path (Join-Path $CoreSrc "AEAssist4.dll"))) {
 if (-not (Test-Path $ResourcesSrc)) {
     throw "Core Resources directory not found: $ResourcesSrc. Build AEAssist4.sln ($Configuration|x64) first."
 }
-if (-not (Test-Path $AcrSrc)) {
-    throw "ACR output directory not found: $AcrSrc. Build acr/AEAssist.ACR.sln ($Configuration|x64) first."
+if (-not (Test-Path (Join-Path $TimelineSkillsSrc "cli\AEAssist4.Timeline.Validator.dll")) -or
+    -not (Test-Path (Join-Path $TimelineSkillsSrc "open-studio.bat"))) {
+    throw "TimelineSkills output not found or incomplete: $TimelineSkillsSrc. Run tools/package-timeline-skills.ps1 ($Configuration) first."
 }
 
 if (Test-Path $OutDir) {
@@ -39,8 +40,8 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $CoreDest = Join-Path $OutDir "Core"
 $ResourcesDest = Join-Path $OutDir "Resources"
-$AcrDest = Join-Path $OutDir "ACR"
-New-Item -ItemType Directory -Force -Path $CoreDest, $ResourcesDest, $AcrDest | Out-Null
+$TimelineSkillsDest = Join-Path $OutDir "TimelineSkills"
+New-Item -ItemType Directory -Force -Path $CoreDest, $ResourcesDest, $TimelineSkillsDest | Out-Null
 
 # 1. Stage Core runtime assemblies (excluding Resources, Loader, docs XML, deps.json, and optional PDBs).
 $AllowedExtensions = if ($IncludePdb) { @(".dll", ".pdb") } else { @(".dll") }
@@ -80,30 +81,20 @@ Get-ChildItem -Path $ResourcesSrcFull -Recurse -File | ForEach-Object {
     Copy-Item -Path $_.FullName -Destination $destPath -Force
 }
 
-# 3. Stage ACR package directories (only managed DLLs and optional PDBs).
-$AcrPackageCount = 0
-Get-ChildItem -Path $AcrSrc -Directory | Sort-Object Name | ForEach-Object {
-    $pkgName = $_.Name
-    $pkgSrcFull = $_.FullName
-    $pkgDest = Join-Path $AcrDest $pkgName
-    New-Item -ItemType Directory -Force -Path $pkgDest | Out-Null
-
-    Get-ChildItem -Path $pkgSrcFull -Recurse -File | ForEach-Object {
-        if ($AllowedExtensions -notcontains $_.Extension.ToLowerInvariant()) {
-            return
-        }
-        $rel = $_.FullName.Substring($pkgSrcFull.Length).TrimStart('\', '/')
-        $destPath = Join-Path $pkgDest $rel
-        $destDir = Split-Path -Parent $destPath
-        if (-not (Test-Path $destDir)) {
-            New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-        }
-        Copy-Item -Path $_.FullName -Destination $destPath -Force
+# 3. Stage TimelineSkills bundle (excluding *.xml and optional PDBs).
+$TimelineSkillsSrcFull = (Resolve-Path $TimelineSkillsSrc).Path
+$TimelineSkillsExcludedExtensions = if ($IncludePdb) { @(".xml") } else { @(".xml", ".pdb") }
+Get-ChildItem -Path $TimelineSkillsSrcFull -Recurse -File | ForEach-Object {
+    if ($TimelineSkillsExcludedExtensions -contains $_.Extension.ToLowerInvariant()) {
+        return
     }
-
-    if (Test-Path (Join-Path $pkgDest "$pkgName.dll")) {
-        $AcrPackageCount++
+    $rel = $_.FullName.Substring($TimelineSkillsSrcFull.Length).TrimStart('\', '/')
+    $destPath = Join-Path $TimelineSkillsDest $rel
+    $destDir = Split-Path -Parent $destPath
+    if (-not (Test-Path $destDir)) {
+        New-Item -ItemType Directory -Force -Path $destDir | Out-Null
     }
+    Copy-Item -Path $_.FullName -Destination $destPath -Force
 }
 
 # 4. Pre-upload hygiene and contract assertions.
@@ -111,7 +102,9 @@ $RequiredFiles = @(
     "Core\AEAssist4.dll",
     "Core\AEAssist4.CombatRoutine.Contracts.dll",
     "Core\AEAssist4.JobPack.Contracts.dll",
-    "Resources\Spells\Icon\iconframe.png"
+    "Resources\Spells\Icon\iconframe.png",
+    "TimelineSkills\open-studio.bat",
+    "TimelineSkills\cli\AEAssist4.Timeline.Validator.dll"
 )
 foreach ($req in $RequiredFiles) {
     $reqPath = Join-Path $OutDir $req
@@ -119,26 +112,15 @@ foreach ($req in $RequiredFiles) {
         throw "Required OSS release file missing: $req"
     }
 }
-if ($AcrPackageCount -lt 1) {
-    throw "No valid ACR package (<PkgName>/<PkgName>.dll) found under $AcrDest"
-}
 
-$ForbiddenAcrContracts = @("AEAssist4.CombatRoutine.Contracts.dll", "AEAssist4.JobPack.Contracts.dll")
-foreach ($forbidden in $ForbiddenAcrContracts) {
-    $hits = Get-ChildItem -Path $AcrDest -Recurse -File -Filter $forbidden
-    if ($hits) {
-        throw "Forbidden host contract found under ACR staging: $($hits[0].FullName)"
-    }
-}
-
-$RuntimeGeneratedDirs = @("Log", "Timelines", "OnlineData", "CombatRoutine")
+$RuntimeGeneratedDirs = @("Log", "Timelines", "OnlineData", "CombatRoutine", "ACR")
 $OutDirFull = (Resolve-Path $OutDir).Path
 
 Get-ChildItem -Path $OutDirFull -Recurse -Directory | ForEach-Object {
     $relDir = $_.FullName.Substring($OutDirFull.Length).TrimStart('\', '/')
     $segments = $relDir -split '[\\/]'
     if ($RuntimeGeneratedDirs -contains $segments[0]) {
-        throw "Runtime-generated directory must not be staged for OSS upload: $relDir"
+        throw "Runtime-generated or external directory must not be staged for OSS upload: $relDir"
     }
 }
 
@@ -151,8 +133,11 @@ foreach ($file in $StagedFiles) {
     if ($file.Name -like "AEAssist4.Loader.*") {
         throw "Loader file must not be staged in OSS payload: $rel"
     }
-    if ($file.Extension -in @(".xml", ".json")) {
-        throw "Unexpected metadata file in OSS payload before manifest generation: $rel"
+    if ($file.Extension -eq ".xml") {
+        throw "Unexpected XML metadata file in OSS payload: $rel"
+    }
+    if ($file.Extension -eq ".json" -and ($rel.StartsWith("Core\", [System.StringComparison]::OrdinalIgnoreCase) -or $rel.StartsWith("Resources\", [System.StringComparison]::OrdinalIgnoreCase))) {
+        throw "Unexpected metadata JSON file under Core/Resources in OSS payload: $rel"
     }
     if (-not $IncludePdb -and $file.Extension -eq ".pdb") {
         throw "Unexpected PDB file in OSS payload without -IncludePdb: $rel"
@@ -186,8 +171,8 @@ try {
                 "core"
             } elseif ($relPosix.StartsWith("Resources/", [System.StringComparison]::Ordinal)) {
                 "resources"
-            } elseif ($relPosix -match '^ACR/([^/]+)/') {
-                "acr:$($Matches[1])"
+            } elseif ($relPosix.StartsWith("TimelineSkills/", [System.StringComparison]::Ordinal)) {
+                "timeline-skills"
             } else {
                 "other"
             }
@@ -217,7 +202,7 @@ $Manifest = [ordered]@{
     schemaVersion       = 1
     contractVersion     = $ContractVersion
     minLoaderVersion    = $MinLoaderVersion
-    runtimeIgnoredPaths = @("Log/", "Timelines/", "OnlineData/", "CombatRoutine/")
+    runtimeIgnoredPaths = @("Log/", "Timelines/", "OnlineData/", "CombatRoutine/", "ACR/")
     files               = $FileEntries
 }
 
@@ -227,4 +212,4 @@ $ManifestPath = Join-Path $OutDirFull "manifest.json"
 
 $TotalBytes = ($StagedFiles | Measure-Object -Property Length -Sum).Sum
 $TotalMB = [math]::Round($TotalBytes / 1MB, 2)
-Write-Host ("OK   packaged OssRelease -> {0} ({1} files, {2} MB, {3} ACR packages)" -f $OutDirFull, $FileEntries.Count, $TotalMB, $AcrPackageCount)
+Write-Host ("OK   packaged OssRelease -> {0} ({1} files, {2} MB, includes Core + Resources + TimelineSkills)" -f $OutDirFull, $FileEntries.Count, $TotalMB)

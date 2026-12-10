@@ -45,6 +45,9 @@ public sealed class CombatRoutineSettings
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。
     public Dictionary<PotionStat, uint> PotionChoices { get; set; } = new();
 
+    // 用户配置的外部 ACR 仓库地址列表（GitHub / Gitee / acr-repo.json 直链）。
+    public List<ExternalAcrSourceEntry> ExternalAcrSources { get; set; } = [];
+
     internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
     internal int EffectiveLucidDreamingMpThresholdPercent => Math.Clamp(

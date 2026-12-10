@@ -115,6 +115,17 @@ public sealed class TimelineCliDxTests
 
             Directory.CreateDirectory(cnTimelines);
             Assert.Equal(cnTimelines, TimelineCliConfig.DetectDefaultTimelinesDir(appData));
+
+            // 当工具位于 <RuntimeRoot>/TimelineSkills/cli/ 时，默认优先打开同级 <RuntimeRoot>/Timelines 与 ACR。
+            var runtimeRoot = Path.Combine(tempDir, "RuntimePlugin");
+            var cliBaseDir = Path.Combine(runtimeRoot, "TimelineSkills", "cli");
+            Directory.CreateDirectory(cliBaseDir);
+            Directory.CreateDirectory(Path.Combine(runtimeRoot, "Core"));
+            File.WriteAllBytes(Path.Combine(runtimeRoot, "Core", "AEAssist4.dll"), []);
+            Directory.CreateDirectory(Path.Combine(runtimeRoot, "ACR"));
+
+            Assert.Equal(Path.Combine(runtimeRoot, "Timelines"), TimelineCliConfig.DetectDefaultTimelinesDir(appData, cliBaseDir));
+            Assert.Equal(Path.Combine(runtimeRoot, "ACR"), TimelineCliConfig.DetectDefaultAcrDir(cliBaseDir));
         }
         finally
         {

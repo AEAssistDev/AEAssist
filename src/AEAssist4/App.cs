@@ -45,6 +45,12 @@ public static class App
     // 只读静态资源目录（如 `.../Resources` 或 `.../Core/Resources`）。
     public static string ResourcesDirectory { get; private set; } = string.Empty;
 
+    // 时间轴工具与技能包目录（如 `.../TimelineSkills`）。
+    public static string TimelineSkillsDirectory { get; private set; } = string.Empty;
+
+    // 运行时时间轴根目录（如 `.../Timelines`）。
+    public static string TimelinesDirectory { get; private set; } = string.Empty;
+
     public static T Resolve<T>() where T : notnull =>
         _services == null
             ? throw new InvalidOperationException("App not initialized. Call App.Initialize() first.")
@@ -55,7 +61,9 @@ public static class App
         string baseDirectory,
         string? logDirectory = null,
         string? coreDirectory = null,
-        string? resourcesDirectory = null)
+        string? resourcesDirectory = null,
+        string? timelineSkillsDirectory = null,
+        string? timelinesDirectory = null)
     {
         _services = services;
 
@@ -64,6 +72,12 @@ public static class App
         ResourcesDirectory = string.IsNullOrWhiteSpace(resourcesDirectory)
             ? Path.Combine(baseDirectory, "Resources")
             : resourcesDirectory;
+        TimelineSkillsDirectory = string.IsNullOrWhiteSpace(timelineSkillsDirectory)
+            ? Path.Combine(baseDirectory, "TimelineSkills")
+            : timelineSkillsDirectory;
+        TimelinesDirectory = string.IsNullOrWhiteSpace(timelinesDirectory)
+            ? Path.Combine(baseDirectory, "Timelines")
+            : timelinesDirectory;
 
         // 开发布局把日志集中到 `Output/<配置>/Log/<角色>/`（宿主与模拟器各一份，避免两个进程写同一份文件）；
         // 真机布局仍落在插件目录下的 `Log`。具体路径由启动链算好传进来，`App` 不猜自己跑在哪。

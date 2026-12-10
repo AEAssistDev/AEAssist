@@ -32,7 +32,7 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 
 ## 引用与输出约定
 
-- 五个入口包（`BardAI` / `MachinistAI` / `PictomancerAI` / `WhiteMageAI` / `WarriorAI`）对宿主 DLL 一律 `Private=false`；共享库 `AEAssist4.ACR.Common` 随入口包发布。
+- 五个入口包（`BardAI` / `MachinistAI` / `PictomancerAI` / `WhiteMageAI` / `WarriorAI`）对宿主 DLL 一律 `Private=false`；共享库 `AEAssist4.ACR.Common` 随入口包发布。外部开源开发者可从仓库根 `templates/ExternalAcr/` 直接以 `ProjectReference` 引用宿主契约与公共库开发，并通过 `tools/package-acr-repo.ps1` 生成符合 `acr-repo.json` v1 规范的 GitHub/Gitee Release 仓库。
 - 五个职业内容包（`AEAssist4.JobPack.*`）只 `Private=false` 引用宿主的 `Contracts` 与 `JobPack.Contracts`；入口包以 `Private=false` 引用对应职业包；宿主经可回收 `JobPackAssemblyLoadContext` 按目录装载/卸载 `<文件夹名>.jobpack.dll`。
 - 可执行工程（`Trainer`、`Fidelity`、`Benchmarks`、`AcrTests`、`Timeline.Validator`）复制宿主运行时 DLL 至输出目录（`Private=true`）。
 - 生产包输出落点：`Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`（`BardAI` / `MachinistAI` / `WhiteMageAI` / `WarriorAI`，目录名与入口程序集名一致），同目录并列 `<文件夹名>.jobpack.dll`；工具输出在 `Output/Tools/`。

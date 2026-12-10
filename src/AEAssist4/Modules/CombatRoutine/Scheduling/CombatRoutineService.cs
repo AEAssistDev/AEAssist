@@ -103,6 +103,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _timelineLoader = timelineLoader;
         _timelineSnapshot = timelineSnapshot;
         _probe = probe;
+        _runtimeRoot = pluginInterface.AssemblyLocation?.Directory?.FullName
+            ?? Path.GetDirectoryName(typeof(CombatRoutineService).Assembly.Location)
+            ?? AppContext.BaseDirectory;
         _pluginConfigDirectory = pluginInterface.GetPluginConfigDirectory();
         _frames = new CombatFramePublisher(source, new TargetMemory(), rejections: _rejections);
         _enabled = configuration.CombatRoutine.IsEnabled;

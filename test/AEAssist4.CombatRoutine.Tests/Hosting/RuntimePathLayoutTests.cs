@@ -22,11 +22,13 @@ public sealed class RuntimePathLayoutTests
         Assert.Equal(coreDir, layout.CoreDirectory);
         Assert.Equal(coreResources, layout.ResourcesDirectory);
         Assert.Equal(Path.Combine(root.Path, "Release", "ACR"), layout.AcrRootDirectory);
+        Assert.Equal(Path.Combine(root.Path, "Release", "TimelineSkills"), layout.TimelineSkillsDirectory);
+        Assert.Equal(Path.Combine(root.Path, "Release", "Timelines"), layout.TimelinesDirectory);
         Assert.Equal(Path.Combine(root.Path, "Release", "Log", "AEAssist4"), layout.LogDirectory);
     }
 
     [Fact]
-    public void OssManagedRuntimeLayoutKeepsReadOnlyAssetsTogetherAndLogsInConfigDirectory()
+    public void OssManagedRuntimeLayoutKeepsAllDirectoriesUnderRuntimeRoot()
     {
         using var root = new TemporaryDirectory();
         var configDir = Path.Combine(root.Path, "pluginConfigs", "AEAssist4");
@@ -34,9 +36,13 @@ public sealed class RuntimePathLayoutTests
         var coreDir = Path.Combine(runtimeRoot, "Core");
         var resourcesDir = Path.Combine(runtimeRoot, "Resources");
         var acrDir = Path.Combine(runtimeRoot, "ACR");
+        var skillsDir = Path.Combine(runtimeRoot, "TimelineSkills");
+        var timelinesDir = Path.Combine(runtimeRoot, "Timelines");
         Directory.CreateDirectory(coreDir);
         Directory.CreateDirectory(resourcesDir);
         Directory.CreateDirectory(acrDir);
+        Directory.CreateDirectory(skillsDir);
+        Directory.CreateDirectory(timelinesDir);
 
         var loaderDir = Path.Combine(root.Path, "installedPlugins", "AEAssist4", "0.0.0.1");
         var layout = RuntimePathLayout.Resolve(runtimeRoot, loaderDir, configDir);
@@ -45,11 +51,13 @@ public sealed class RuntimePathLayoutTests
         Assert.Equal(coreDir, layout.CoreDirectory);
         Assert.Equal(resourcesDir, layout.ResourcesDirectory);
         Assert.Equal(acrDir, layout.AcrRootDirectory);
-        Assert.Equal(Path.Combine(configDir, "Log"), layout.LogDirectory);
+        Assert.Equal(skillsDir, layout.TimelineSkillsDirectory);
+        Assert.Equal(timelinesDir, layout.TimelinesDirectory);
+        Assert.Equal(Path.Combine(runtimeRoot, "Log"), layout.LogDirectory);
     }
 
     [Fact]
-    public void FreshProdLayoutDoesNotEscapeIntoInstalledPluginsParentWhenAcrDoesNotExist()
+    public void FreshProdLayoutResolvesAcrTimelineSkillsTimelinesAndLogsRelativeToLoader()
     {
         using var root = new TemporaryDirectory();
         var loaderDir = Path.Combine(root.Path, "installedPlugins", "AEAssist4", "0.0.0.1");
@@ -60,7 +68,26 @@ public sealed class RuntimePathLayoutTests
         var layout = RuntimePathLayout.Resolve(explicitRuntimeRoot: null, loaderDir, configDir);
 
         Assert.Equal(Path.Combine(loaderDir, "ACR"), layout.AcrRootDirectory);
-        Assert.Equal(Path.Combine(configDir, "Log"), layout.LogDirectory);
+        Assert.Equal(Path.Combine(loaderDir, "TimelineSkills"), layout.TimelineSkillsDirectory);
+        Assert.Equal(Path.Combine(loaderDir, "Timelines"), layout.TimelinesDirectory);
+        Assert.Equal(Path.Combine(loaderDir, "Log"), layout.LogDirectory);
+    }
+
+    [Fact]
+    public void LegacyPluginConfigTimelinesDirIsPreservedWhenLoaderTimelinesDoesNotExist()
+    {
+        using var root = new TemporaryDirectory();
+        var loaderDir = Path.Combine(root.Path, "installedPlugins", "AEAssist4", "0.0.0.1");
+        Directory.CreateDirectory(Path.Combine(loaderDir, "Core"));
+        var configDir = Path.Combine(root.Path, "pluginConfigs", "AEAssist4");
+        var legacyTimelines = Path.Combine(configDir, "Timelines");
+        Directory.CreateDirectory(legacyTimelines);
+
+        var resolved = RuntimePathLayout.ResolveTimelinesDirectory(loaderDir, configDir);
+        Assert.Equal(legacyTimelines, resolved);
+
+        Directory.CreateDirectory(Path.Combine(loaderDir, "Timelines"));
+        Assert.Equal(Path.Combine(loaderDir, "Timelines"), RuntimePathLayout.ResolveTimelinesDirectory(loaderDir, configDir));
     }
 
     [Fact]

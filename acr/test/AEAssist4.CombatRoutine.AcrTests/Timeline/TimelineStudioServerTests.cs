@@ -91,11 +91,62 @@ public sealed class TimelineStudioServerTests
 
             using var http = new HttpClient { BaseAddress = server.BaseUri };
 
-            // 1. GET / 返回包含 Studio 标记的完整单页 HTML。
+            // 1. GET / 返回引用模块化 /assets/* 的精简 HTML，并验证每个内置资源（含 ETag 304 与 404）。
             var homeResp = await http.GetAsync("/", ct);
             Assert.Equal(HttpStatusCode.OK, homeResp.StatusCode);
             var html = await homeResp.Content.ReadAsStringAsync(ct);
             Assert.Contains("AEAssist4 Timeline Studio", html);
+            Assert.Contains("/assets/studio.css", html);
+            Assert.Contains("/assets/studio-i18n.js", html);
+            Assert.Contains("/assets/studio-gantt.js", html);
+            Assert.Contains("/assets/studio-inspector.js", html);
+            Assert.Contains("/assets/studio-app.js", html);
+            Assert.Contains("help-q", html);
+            Assert.Contains("pane-table", html);
+
+            var expectedAssets = new (string Path, string MediaType)[]
+            {
+                ("/assets/studio.css", "text/css"),
+                ("/assets/studio-i18n.js", "application/javascript"),
+                ("/assets/studio-gantt.js", "application/javascript"),
+                ("/assets/studio-inspector.js", "application/javascript"),
+                ("/assets/studio-app.js", "application/javascript"),
+            };
+            var bundleText = new StringBuilder(html);
+            foreach (var (assetPath, mediaType) in expectedAssets)
+            {
+                var assetResp = await http.GetAsync(assetPath, ct);
+                Assert.Equal(HttpStatusCode.OK, assetResp.StatusCode);
+                Assert.Equal(mediaType, assetResp.Content.Headers.ContentType?.MediaType);
+                var etag = assetResp.Headers.ETag?.Tag;
+                Assert.False(string.IsNullOrWhiteSpace(etag), $"Expected ETag for {assetPath}");
+                bundleText.AppendLine(await assetResp.Content.ReadAsStringAsync(ct));
+
+                using var condReq = new HttpRequestMessage(HttpMethod.Get, assetPath);
+                condReq.Headers.TryAddWithoutValidation("If-None-Match", etag);
+                var notModified = await http.SendAsync(condReq, ct);
+                Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
+            }
+
+            var missingResp = await http.GetAsync("/assets/missing.js", ct);
+            Assert.Equal(HttpStatusCode.NotFound, missingResp.StatusCode);
+
+            var allAssetText = bundleText.ToString();
+            Assert.Contains("zh-CN", allAssetText);
+            Assert.Contains("'en'", allAssetText);
+            Assert.Contains("'ja'", allAssetText);
+            Assert.Contains("color-scheme: dark", allAssetText);
+            Assert.Contains("inspectorAdvOpen", allAssetText);
+            Assert.Contains("mkSecNum", allAssetText);
+            Assert.Contains("SKILL_CATALOG", allAssetText);
+            Assert.Contains("局部时机 (s)", allAssetText);
+            Assert.Contains("Local Offset (s)", allAssetText);
+            Assert.DoesNotContain("'局部时机 (ms)'", allAssetText);
+            Assert.DoesNotContain("'Local Offset (ms)'", allAssetText);
+            Assert.DoesNotContain("inspAiNote", allAssetText);
+            Assert.DoesNotContain("promptPreview", allAssetText);
+            Assert.DoesNotContain("impactOffsetMs'", allAssetText);
+            Assert.DoesNotContain("splitResizer", allAssetText);
 
             // 2. GET /api/state 返回发现的副本轴与职业轴列表。
             var stateJson = await http.GetStringAsync("/api/state", ct);
@@ -152,18 +203,37 @@ public sealed class TimelineStudioServerTests
 
             using var http = new HttpClient { BaseAddress = server.BaseUri };
 
-            // 1. 合法草稿（含脚本）通过 L1-L5 全量校验。
+            // 1. 合法草稿（含脚本）通过 L1-L5 全量校验与快速单轨校验。
             var okResp = await http.PostAsJsonAsync("/api/validate", new
             {
                 encounterJson = encJson,
                 jobJson = validJobJson,
                 scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = ValidScriptSource } },
                 levels = "L1,L2,L3,L4,L5",
+                fast = false,
             }, ct);
             Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
             using (var doc = JsonDocument.Parse(await okResp.Content.ReadAsStringAsync(ct)))
             {
                 Assert.True(doc.RootElement.GetProperty("passed").GetBoolean(), doc.RootElement.GetRawText());
+                Assert.True(doc.RootElement.GetProperty("metrics").GetProperty("trajectoryCount").GetDouble() > 1);
+                Assert.False(doc.RootElement.GetProperty("metrics").TryGetProperty("fastMode", out _));
+            }
+
+            var fastResp = await http.PostAsJsonAsync("/api/validate", new
+            {
+                encounterJson = encJson,
+                jobJson = validJobJson,
+                scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = ValidScriptSource } },
+                levels = "L1,L2,L3,L4,L5",
+                fast = true,
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, fastResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await fastResp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.True(doc.RootElement.GetProperty("passed").GetBoolean(), doc.RootElement.GetRawText());
+                Assert.Equal(1, doc.RootElement.GetProperty("metrics").GetProperty("trajectoryCount").GetDouble());
+                Assert.Equal(1, doc.RootElement.GetProperty("metrics").GetProperty("fastMode").GetDouble());
             }
 
             // 2. 畸形 JSON 返回结构化失败（passed == false）。
@@ -349,6 +419,92 @@ public sealed class TimelineStudioServerTests
                 Assert.NotEmpty(doc2.RootElement.GetProperty("backupPaths").EnumerateArray());
             }
             Assert.NotEmpty(Directory.GetFiles(Path.GetDirectoryName(deployedJob)!, "studio-test.job.json.bak.*"));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+            JobPacks.RegisterAll();
+        }
+    }
+
+    [Fact]
+    public async Task ComputeHashClearJobAndEncounterOnlySaveWorkEndToEnd()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempDir = CreateTempDir();
+        try
+        {
+            var workDir = Path.Combine(tempDir, "work");
+            var timelinesDir = Path.Combine(tempDir, "Timelines");
+            Directory.CreateDirectory(workDir);
+
+            var (encJson, jobDoc, encResult) = CreateRichEncounterAndJob("bard");
+            var encPath = Path.Combine(workDir, "studio-test.encounter.json");
+            var jobPath = Path.Combine(workDir, "studio-test.job.json");
+
+            File.WriteAllText(encPath, encJson);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc));
+
+            await using var server = new TimelineStudioServer(new TimelineStudioOptions
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+                Port = 0,
+                OpenBrowser = false,
+            });
+            server.Start();
+
+            using var http = new HttpClient { BaseAddress = server.BaseUri };
+
+            // 1. POST /api/compute-hash 返回精确的 TimelineScheduleHash，畸形 JSON 返回 HTTP 400。
+            var expectedHash = TimelineScheduleHash.Of(encResult.Schedule);
+            var hashResp = await http.PostAsJsonAsync("/api/compute-hash", new { encounterJson = encJson }, ct);
+            Assert.Equal(HttpStatusCode.OK, hashResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await hashResp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal(expectedHash, doc.RootElement.GetProperty("encounterHash").GetString());
+            }
+
+            var badHashResp = await http.PostAsJsonAsync("/api/compute-hash", new { encounterJson = "{ bad json" }, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, badHashResp.StatusCode);
+
+            // 2. POST /api/load { clearJob: true } 卸载当前职业轴并保留副本轴。
+            var clearResp = await http.PostAsJsonAsync("/api/load", new { clearJob = true }, ct);
+            Assert.Equal(HttpStatusCode.OK, clearResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await clearResp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.Equal(Path.GetFullPath(encPath), doc.RootElement.GetProperty("encounter").GetProperty("path").GetString());
+                Assert.True(
+                    !doc.RootElement.TryGetProperty("job", out var jobProp) || jobProp.ValueKind == JsonValueKind.Null,
+                    doc.RootElement.GetRawText());
+            }
+
+            // 3. 仅修改副本轴事件并以 encounterJson-only 在 inplace 与 deploy 模式下保存通过 L1 校验。
+            var modifiedEncJson = encJson.Replace("Opening AoE", "Opening AoE Edited");
+            var inplaceEncResp = await http.PostAsJsonAsync("/api/save", new
+            {
+                mode = "inplace",
+                encounterJson = modifiedEncJson,
+                encounterPath = encPath,
+                backup = true,
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, inplaceEncResp.StatusCode);
+            Assert.Contains("Opening AoE Edited", File.ReadAllText(encPath));
+            Assert.NotEmpty(Directory.GetFiles(workDir, "studio-test.encounter.json.bak.*"));
+
+            var deployEncResp = await http.PostAsJsonAsync("/api/save", new
+            {
+                mode = "deploy",
+                encounterJson = modifiedEncJson,
+                backup = true,
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, deployEncResp.StatusCode);
+
+            var deployedEnc = Path.Combine(timelinesDir, "encounters", "1228", "studio-test.encounter.json");
+            Assert.True(File.Exists(deployedEnc));
+            Assert.Contains("Opening AoE Edited", File.ReadAllText(deployedEnc));
         }
         finally
         {

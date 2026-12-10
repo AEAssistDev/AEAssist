@@ -1,0 +1,26 @@
+# StarterAcr
+
+Minimal external Bard (`JobId.Bard`) ACR template referencing AEAssist4 source projects (`<ProjectReference>`).
+
+## 3-Step Quickstart
+
+1. **Build** (analyzers `AEAS0001`–`AEAS0011` run automatically; also deploys if `-p:AEAssistAcrRoot=...` is passed):
+
+   ```powershell
+   dotnet build StarterAcr.csproj -c Release -p:Platform=x64 -p:AEAssistAcrRoot=.\out\ACR
+   ```
+
+   If building outside the AEAssist4 repository, pass `-p:AEAssistRepoRoot=C:\path\to\AEAssist4` (or set `AEASSIST4_REPO_ROOT`).
+
+2. **Verify offline** with `Timeline.Validator`:
+
+   ```powershell
+   dotnet <AEAssistRepoRoot>\Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll verify-acr --acr-dir .\out\ACR --acr StarterAcr --export-capabilities .\out\caps
+   ```
+
+3. **Deploy or publish**:
+
+   - Local testing: copy `.\out\ACR\StarterAcr\` (`StarterAcr.dll`, `AEAssist4.ACR.Common.dll`, optional `StarterAcr.pdb`) into AEAssist4's `ACR\` directory (sibling of `AEAssist4.Loader.dll` or `Output\Release\ACR\`) and click **Reload All ACR** in **Combat Routine → Developer**.
+   - Distribution: run `tools/package-acr-repo.ps1` and publish to GitHub/Gitee Releases with `acr-repo.json`.
+
+> **Renaming:** Update `<AssemblyName>` in `StarterAcr.csproj`, `[assembly: CombatRoutinePackage("...")]` / `PackageId` in `StarterPackage.cs`, and the deployed folder name together so `ACR/<Name>/<Name>.dll` matches.

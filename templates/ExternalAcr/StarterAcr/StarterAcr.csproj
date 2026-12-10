@@ -2,33 +2,33 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Platforms>x64</Platforms>
+    <Configurations>Debug;Release</Configurations>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
     <!-- Rename AssemblyName and folder name together so ACR/<Name>/<Name>.dll matches. -->
     <AssemblyName>StarterAcr</AssemblyName>
+    <!-- Point AEAssistRepoRoot at a local AEAssist4 source checkout (or set AEASSIST4_REPO_ROOT). -->
+    <AEAssistRepoRoot Condition="'$(AEAssistRepoRoot)' == '' and '$(AEASSIST4_REPO_ROOT)' != ''">$(AEASSIST4_REPO_ROOT)</AEAssistRepoRoot>
+    <AEAssistRepoRoot Condition="'$(AEAssistRepoRoot)' == ''">..\..\..</AEAssistRepoRoot>
+    <AEAssistRepoRoot>$([MSBuild]::EnsureTrailingSlash('$(AEAssistRepoRoot)'))</AEAssistRepoRoot>
+    <DalamudDevPath Condition="'$(DalamudDevPath)' == ''">$(AppData)\XIVLauncherCN\addon\Hooks\dev</DalamudDevPath>
   </PropertyGroup>
 
   <!-- Host contracts are provided by AEAssist4 at runtime (Private="false"). -->
   <ItemGroup>
-    <Reference Include="AEAssist4.CombatRoutine.Contracts">
-      <HintPath>..\lib\AEAssist4.CombatRoutine.Contracts.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="AEAssist4.JobPack.Contracts">
-      <HintPath>..\lib\AEAssist4.JobPack.Contracts.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="AEAssist4.ACR.Common">
-      <HintPath>..\lib\AEAssist4.ACR.Common.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
+    <ProjectReference Include="$(AEAssistRepoRoot)src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
+    <ProjectReference Include="$(AEAssistRepoRoot)src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" Private="false" />
+    <ProjectReference Include="$(AEAssistRepoRoot)acr\src\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" Private="true" />
   </ItemGroup>
 
   <!-- AEAssist4 compile-time analyzers (AEAS0001-AEAS0011). -->
   <ItemGroup>
-    <Analyzer Include="..\lib\AEAssist4.Analyzers.dll" />
+    <ProjectReference Include="$(AEAssistRepoRoot)src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- Embedded i18n resource tables resolved by folder sourceId and ".loc.{lang}.json". -->

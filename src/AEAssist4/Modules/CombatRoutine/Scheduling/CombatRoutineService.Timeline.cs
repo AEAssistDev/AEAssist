@@ -11,8 +11,10 @@ public sealed partial class CombatRoutineService
     private readonly EncounterTimelineLoader _timelineLoader;
     // ACR 可读的当前时间轴快照。写入只在这里；ACR 经 ICombatTimeline 读到同一份对象。
     private readonly CombatTimelineService? _timelineSnapshot;
-    // 时间轴数据归主工程所有，放在插件配置目录下的 Timelines/；ACR 包不携带这一层。
+    // 时间轴数据归主工程所有，默认相对运行时根目录下的 Timelines/（并兼容旧插件配置目录）；ACR 包不携带这一层。
+    private readonly string _runtimeRoot;
     private readonly string _pluginConfigDirectory;
+    private string? _explicitTimelinesDirectory;
     private bool _timelineHoldsBurst;
     private PackageSessionKey _timelineOwner;
     private uint _lastTerritoryId;
@@ -40,6 +42,21 @@ public sealed partial class CombatRoutineService
     public string? ActiveTimelineName => _activeTimelineName;
     public void SelectTimeline(string? candidateName) => _timelineOverride = string.IsNullOrWhiteSpace(candidateName) ? null : candidateName;
 
+    /// <summary>同步运行时解析得到的时间轴根目录，并在目录变化时标记重载。</summary>
+    internal void SetTimelinesDirectory(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        var full = Path.GetFullPath(directory);
+        if (string.Equals(_explicitTimelinesDirectory, full, StringComparison.OrdinalIgnoreCase))
+            return;
+        _explicitTimelinesDirectory = full;
+        _timelineReloadRequested = true;
+    }
+
+    private string EffectiveTimelinesDirectory =>
+        _explicitTimelinesDirectory
+        ?? Framework.RuntimePathLayout.ResolveTimelinesDirectory(_runtimeRoot, _pluginConfigDirectory);
+
     public void ReloadTimeline()
     {
         _timelineReloadRequested = true;
@@ -56,9 +73,6 @@ public sealed partial class CombatRoutineService
                 { IsTripped: true } => TimelineScriptRuntimeState.Tripped,
                 _ => TimelineScriptRuntimeState.Active,
             };
-            var rootDir = string.IsNullOrEmpty(_pluginConfigDirectory)
-                ? string.Empty
-                : Path.Combine(_pluginConfigDirectory, EncounterTimelineLoader.TimelinesFolderName);
             return new TimelineRuntimeStatus(
                 _activeTimelineName,
                 _activeTimelineFilePath,
@@ -68,7 +82,7 @@ public sealed partial class CombatRoutineService
                 _lastObservedPhaseState.PhaseElapsedMs,
                 scriptState,
                 _scriptHost?.TripReason,
-                rootDir,
+                EffectiveTimelinesDirectory,
                 _recapTracker?.Count ?? 0);
         }
     }
@@ -320,7 +334,7 @@ public sealed partial class CombatRoutineService
         // 命名事实名也进白名单：时间轴条件里写错事实名要当场拒，不能等到运行期静默永不通过。
         var factNames = rotation.Rotation.FactDeclarations.Select(fact => fact.Name).ToHashSet(StringComparer.Ordinal);
 
-        _timelineCandidates = _timelineLoader.FindCandidates(_pluginConfigDirectory, territoryId, rotation.Identity.RotationId.Value);
+        _timelineCandidates = _timelineLoader.FindCandidatesInTimelinesRoot(EffectiveTimelinesDirectory, territoryId, rotation.Identity.RotationId.Value);
         _timelineCandidateNames = _timelineCandidates.Select(candidate => candidate.Name).ToArray();
 
         if (PickTimelineCandidate() is not { } candidate)

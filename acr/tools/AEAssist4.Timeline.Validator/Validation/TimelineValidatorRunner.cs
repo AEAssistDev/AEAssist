@@ -27,6 +27,9 @@ public sealed record ValidationRequest
 
     /// <summary>可选 JSON 报告输出路径。</summary>
     public string? JsonReportPath { get; init; }
+
+    /// <summary>是否启用 L5 快速预览模式（仅跑基准 + 主正常轨迹，默认 <c>false</c> 执行全量多路径回归）。</summary>
+    public bool FastSimulation { get; init; }
 }
 
 /// <summary>五级时间轴校验调度器：协调 L1（结构指纹）、L2（阶段图与下沉）、L3（能力绑定与 CD 推演）、L4（脚本编译与安全/性能门禁）与 L5（多路径仿真）。</summary>
@@ -173,7 +176,8 @@ public static class TimelineValidatorRunner
                 encounterJson,
                 jobJson,
                 request.AcrDirectory,
-                request.JobPath);
+                request.JobPath,
+                request.FastSimulation);
             allFindings.AddRange(l5Findings);
             levelResults.Add(SummarizeLevel("L5", l5Findings));
             if (l5Metrics.Count > 0)

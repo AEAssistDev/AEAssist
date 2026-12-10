@@ -1,0 +1,501 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Repository;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.Framework.Localization;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Services;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>
+/// 外部 ACR 仓库规范、URL 解析、Manifest 校验、按需下载安装（Release 优先与 zip 回退）、
+/// 安全拦截（SHA-256 / 越界路径 / 禁止宿主 DLL / 缺入口程序集）及本地化键对称回归测试。
+/// </summary>
+public sealed class ExternalAcrRepositoryTests
+{
+    [Fact]
+    public void UrlResolverParsesGitHubGiteeAndDirectUrlsAndRejectsUnsafeSchemes()
+    {
+        Assert.True(AcrRepositoryUrlResolver.TryParse("https://github.com/AEAssistDev/ExampleACRs.git/", out var gh, out var err));
+        Assert.Null(err);
+        Assert.Equal(AcrRepositoryProvider.GitHub, gh!.Provider);
+        Assert.Equal("https://github.com/AEAssistDev/ExampleACRs", gh.NormalizedInputUrl);
+
+        var ghProbes = AcrRepositoryUrlResolver.BuildManifestProbeCandidates(gh);
+        Assert.Equal(3, ghProbes.Count);
+        Assert.Equal("https://raw.githubusercontent.com/AEAssistDev/ExampleACRs/main/acr-repo.json", ghProbes[0].Uri.AbsoluteUri);
+        Assert.Equal("https://raw.githubusercontent.com/AEAssistDev/ExampleACRs/master/acr-repo.json", ghProbes[1].Uri.AbsoluteUri);
+        Assert.Equal("https://github.com/AEAssistDev/ExampleACRs/releases/latest/download/acr-repo.json", ghProbes[2].Uri.AbsoluteUri);
+
+        Assert.True(AcrRepositoryUrlResolver.TryParse("https://gitee.com/aeassist/acrs/tree/dev", out var gitee, out _));
+        Assert.Equal(AcrRepositoryProvider.Gitee, gitee!.Provider);
+        Assert.Equal("https://gitee.com/aeassist/acrs/tree/dev", gitee.NormalizedInputUrl);
+        var giteeProbes = AcrRepositoryUrlResolver.BuildManifestProbeCandidates(gitee);
+        Assert.Equal(2, giteeProbes.Count);
+        Assert.Equal("https://gitee.com/aeassist/acrs/raw/dev/acr-repo.json", giteeProbes[0].Uri.AbsoluteUri);
+        Assert.True(giteeProbes[1].IsGiteeLatestReleaseApi);
+
+        Assert.True(AcrRepositoryUrlResolver.TryParse("https://example.com/custom/acr-repo.json", out var direct, out _));
+        Assert.Equal(AcrRepositoryProvider.Direct, direct!.Provider);
+
+        Assert.False(AcrRepositoryUrlResolver.TryParse("http://example.com/acr-repo.json", out _, out _));
+        Assert.False(AcrRepositoryUrlResolver.TryParse("file:///C:/acr-repo.json", out _, out _));
+        Assert.True(AcrRepositoryUrlResolver.TryParse("http://127.0.0.1:8080/acr-repo.json", out _, out _));
+    }
+
+    [Fact]
+    public void ManifestParserValidatesSchemaFoldersChecksumsAndContractRange()
+    {
+        var validJson = Encoding.UTF8.GetBytes("""
+            {
+              "schemaVersion": 1,
+              "name": "Sample Repo",
+              "packages": [
+                {
+                  "folderName": "SampleAcr",
+                  "version": "1.0.0",
+                  "contractVersion": 2,
+                  "release": { "tag": "v1.0.0", "asset": "SampleAcr-v1.0.0.zip" },
+                  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                }
+              ]
+            }
+            """);
+
+        Assert.True(AcrRepositoryManifest.TryParse(validJson, out var manifest, out var err));
+        Assert.Null(err);
+        var pkg = Assert.Single(manifest!.Packages);
+        Assert.Equal("SampleAcr", pkg.DisplayName);
+        Assert.True(AcrRepositoryManifest.IsContractCompatible(pkg.ContractVersion));
+        Assert.False(AcrRepositoryManifest.IsContractCompatible(CombatRoutineContractVersion.Current + 1));
+
+        var badFolderJson = Encoding.UTF8.GetBytes("""
+            {
+              "schemaVersion": 1,
+              "packages": [
+                {
+                  "folderName": "../Escape",
+                  "downloadUrl": "https://example.com/a.zip"
+                }
+              ]
+            }
+            """);
+        Assert.False(AcrRepositoryManifest.TryParse(badFolderJson, out _, out _));
+
+        var missingSourceJson = Encoding.UTF8.GetBytes("""
+            {
+              "schemaVersion": 1,
+              "packages": [
+                {
+                  "folderName": "NoDownload"
+                }
+              ]
+            }
+            """);
+        Assert.False(AcrRepositoryManifest.TryParse(missingSourceJson, out _, out _));
+    }
+
+    [Fact]
+    public async Task ProbeAndInstallPreferReleaseAndFallbackToDownloadUrlAndUninstallCleansUp()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var dir = new TemporaryDirectory();
+        var acrRoot = Path.Combine(dir.Path, "ACR");
+        var zipBytes = BuildZip(
+            ("DemoAcr/DemoAcr.dll", [1, 2, 3, 4]),
+            ("DemoAcr/AEAssist4.ACR.Common.dll", [5, 6, 7, 8]));
+        var zipHash = Sha256Hex(zipBytes);
+
+        var manifestJson = $$"""
+            {
+              "schemaVersion": 1,
+              "name": "Demo Repo",
+              "packages": [
+                {
+                  "folderName": "DemoAcr",
+                  "packageId": "DemoAcr",
+                  "version": "1.2.3",
+                  "jobs": ["BRD"],
+                  "contractVersion": 2,
+                  "release": { "tag": "v1.2.3", "asset": "DemoAcr-v1.2.3.zip" },
+                  "downloadUrl": "https://cdn.example.com/DemoAcr-v1.2.3.zip",
+                  "sha256": "{{zipHash}}"
+                }
+              ]
+            }
+            """;
+
+        var requestedUrls = new List<string>();
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            var url = req.RequestUri!.AbsoluteUri;
+            requestedUrls.Add(url);
+            return url switch
+            {
+                "https://raw.githubusercontent.com/owner/repo/main/acr-repo.json"
+                    => StubHttpMessageHandler.Text(HttpStatusCode.OK, manifestJson),
+                // 模拟 Release 404，验证自动回退到 downloadUrl。
+                "https://github.com/owner/repo/releases/download/v1.2.3/DemoAcr-v1.2.3.zip"
+                    => StubHttpMessageHandler.Empty(HttpStatusCode.NotFound),
+                "https://cdn.example.com/DemoAcr-v1.2.3.zip"
+                    => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, zipBytes),
+                _ => StubHttpMessageHandler.Empty(HttpStatusCode.NotFound),
+            };
+        });
+
+        var reloaded = new List<string>();
+        var unloaded = new List<string>();
+        var (service, manager) = CreateRepositoryService(dir.Path, acrRoot, handler, reloaded.Add, folder =>
+        {
+            unloaded.Add(folder);
+            return true;
+        });
+
+        using (manager)
+        using (service)
+        {
+            var config = new Configuration();
+            Assert.True(service.AddSource("https://github.com/owner/repo", "Demo", out var addErr));
+            Assert.Null(addErr);
+            Assert.True(await service.ProbeSourceAsync("https://github.com/owner/repo", ct));
+
+            var snap = service.Snapshot;
+            var source = Assert.Single(snap.Sources);
+            Assert.Equal(AcrSourceProbeState.Ready, source.State);
+            Assert.NotNull(source.Manifest);
+
+            Assert.True(await service.InstallPackageAsync("https://github.com/owner/repo", "DemoAcr", ct));
+            Assert.Single(reloaded, "DemoAcr");
+
+            var installedDll = Path.Combine(acrRoot, "DemoAcr", "DemoAcr.dll");
+            Assert.True(File.Exists(installedDll));
+            Assert.True(File.Exists(Path.Combine(acrRoot, "DemoAcr", AcrPackageInstaller.SourceMetadataFileName)));
+
+            var installedMeta = service.Snapshot.InstalledByFolder["DemoAcr"];
+            Assert.Equal("1.2.3", installedMeta.Version);
+            Assert.True(installedMeta.ManagedByRepository);
+
+            Assert.Contains("https://github.com/owner/repo/releases/download/v1.2.3/DemoAcr-v1.2.3.zip", requestedUrls);
+            Assert.Contains("https://cdn.example.com/DemoAcr-v1.2.3.zip", requestedUrls);
+
+            Assert.True(service.UninstallPackage("DemoAcr"));
+            Assert.Single(unloaded, "DemoAcr");
+            Assert.False(Directory.Exists(Path.Combine(acrRoot, "DemoAcr")));
+            Assert.False(service.Snapshot.InstalledByFolder.ContainsKey("DemoAcr"));
+            _ = config;
+        }
+    }
+
+    [Fact]
+    public async Task GiteeLatestReleaseApiResolvesAndDownloadsAsset()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var dir = new TemporaryDirectory();
+        var acrRoot = Path.Combine(dir.Path, "ACR");
+        var zipBytes = BuildZip(("GiteeAcr.dll", [9, 8, 7, 6]));
+        var zipHash = Sha256Hex(zipBytes);
+
+        var manifestJson = $$"""
+            {
+              "schemaVersion": 1,
+              "packages": [
+                {
+                  "folderName": "GiteeAcr",
+                  "version": "2.0.0",
+                  "contractVersion": 2,
+                  "release": { "tag": "latest", "asset": "GiteeAcr-v2.0.0.zip" },
+                  "sha256": "{{zipHash}}"
+                }
+              ]
+            }
+            """;
+
+        var giteeLatestJson = """
+            {
+              "tag_name": "v2.0.0",
+              "assets": [
+                {
+                  "name": "GiteeAcr-v2.0.0.zip",
+                  "browser_download_url": "https://gitee.com/owner/acrs/releases/download/v2.0.0/GiteeAcr-v2.0.0.zip"
+                }
+              ]
+            }
+            """;
+
+        var handler = new StubHttpMessageHandler(req => req.RequestUri!.AbsoluteUri switch
+        {
+            "https://gitee.com/owner/acrs/raw/main/acr-repo.json"
+                => StubHttpMessageHandler.Text(HttpStatusCode.OK, manifestJson),
+            "https://gitee.com/api/v5/repos/owner/acrs/releases/latest"
+                => StubHttpMessageHandler.Text(HttpStatusCode.OK, giteeLatestJson),
+            "https://gitee.com/owner/acrs/releases/download/v2.0.0/GiteeAcr-v2.0.0.zip"
+                => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, zipBytes),
+            _ => StubHttpMessageHandler.Empty(HttpStatusCode.NotFound),
+        });
+
+        var (service, manager) = CreateRepositoryService(dir.Path, acrRoot, handler, _ => { }, _ => true);
+        using (manager)
+        using (service)
+        {
+            Assert.True(service.AddSource("https://gitee.com/owner/acrs", null, out _));
+            Assert.True(await service.ProbeSourceAsync("https://gitee.com/owner/acrs", ct));
+            Assert.True(await service.InstallPackageAsync("https://gitee.com/owner/acrs", "GiteeAcr", ct));
+            Assert.True(File.Exists(Path.Combine(acrRoot, "GiteeAcr", "GiteeAcr.dll")));
+        }
+    }
+
+    [Fact]
+    public async Task RejectsChecksumMismatchForbiddenHostAssembliesZipSlipAndMissingEntry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var dir = new TemporaryDirectory();
+        var acrRoot = Path.Combine(dir.Path, "ACR");
+
+        var validZip = BuildZip(("SafeAcr/SafeAcr.dll", [1, 2]));
+        var forbiddenZip = BuildZip(
+            ("ForbiddenAcr/ForbiddenAcr.dll", [1]),
+            ("ForbiddenAcr/AEAssist4.CombatRoutine.Contracts.dll", [2]));
+        var slipZip = BuildZip(("../../../evil.dll", [1]));
+        var missingEntryZip = BuildZip(("NoEntryAcr/Other.dll", [1]));
+
+        var manifestJson = $$"""
+            {
+              "schemaVersion": 1,
+              "packages": [
+                {
+                  "folderName": "SafeAcr",
+                  "contractVersion": 2,
+                  "downloadUrl": "https://127.0.0.1/safe.zip",
+                  "sha256": "{{new string('a', 64)}}"
+                },
+                {
+                  "folderName": "ForbiddenAcr",
+                  "contractVersion": 2,
+                  "downloadUrl": "https://127.0.0.1/forbidden.zip",
+                  "sha256": "{{Sha256Hex(forbiddenZip)}}"
+                },
+                {
+                  "folderName": "SlipAcr",
+                  "contractVersion": 2,
+                  "downloadUrl": "https://127.0.0.1/slip.zip",
+                  "sha256": "{{Sha256Hex(slipZip)}}"
+                },
+                {
+                  "folderName": "NoEntryAcr",
+                  "contractVersion": 2,
+                  "downloadUrl": "https://127.0.0.1/noentry.zip",
+                  "sha256": "{{Sha256Hex(missingEntryZip)}}"
+                }
+              ]
+            }
+            """;
+
+        var handler = new StubHttpMessageHandler(req => req.RequestUri!.AbsoluteUri switch
+        {
+            "https://127.0.0.1/acr-repo.json" => StubHttpMessageHandler.Text(HttpStatusCode.OK, manifestJson),
+            "https://127.0.0.1/safe.zip" => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, validZip),
+            "https://127.0.0.1/forbidden.zip" => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, forbiddenZip),
+            "https://127.0.0.1/slip.zip" => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, slipZip),
+            "https://127.0.0.1/noentry.zip" => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, missingEntryZip),
+            _ => StubHttpMessageHandler.Empty(HttpStatusCode.NotFound),
+        });
+
+        var (service, manager) = CreateRepositoryService(dir.Path, acrRoot, handler, _ => { }, _ => true);
+        using (manager)
+        using (service)
+        {
+            Assert.True(service.AddSource("https://127.0.0.1/acr-repo.json", "Local", out _));
+            Assert.True(await service.ProbeSourceAsync("https://127.0.0.1/acr-repo.json", ct));
+
+            Assert.False(await service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "SafeAcr", ct));
+            Assert.Contains("SHA-256", service.Snapshot.OperationsByFolder["SafeAcr"].Error, StringComparison.OrdinalIgnoreCase);
+
+            Assert.False(await service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "ForbiddenAcr", ct));
+            Assert.Contains("Forbidden host assembly", service.Snapshot.OperationsByFolder["ForbiddenAcr"].Error, StringComparison.OrdinalIgnoreCase);
+
+            Assert.False(await service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "SlipAcr", ct));
+            Assert.False(File.Exists(Path.Combine(dir.Path, "evil.dll")));
+
+            Assert.False(await service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "NoEntryAcr", ct));
+            Assert.Contains("entry assembly", service.Snapshot.OperationsByFolder["NoEntryAcr"].Error, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void LocalizationFilesContainAllExternalAcrAndStudioKeys()
+    {
+        var repoRoot = LocateRepoRoot();
+        var zhPath = Path.Combine(repoRoot, "src", "AEAssist4", "Config", "loc", "zh-cn.json");
+        var enPath = Path.Combine(repoRoot, "src", "AEAssist4", "Config", "loc", "en.json");
+
+        using var zhDoc = JsonDocument.Parse(File.ReadAllText(zhPath));
+        using var enDoc = JsonDocument.Parse(File.ReadAllText(enPath));
+
+        string[] requiredKeys =
+        [
+            "combat.tab_repositories",
+            "combat.timeline_open_studio",
+            "combat.timeline_studio_missing",
+            "combat.timeline_studio_launch_failed",
+            "combat.repo_refresh_all",
+            "combat.repo_open_acr_dir",
+            "combat.repo_empty",
+            "combat.repo_add_title",
+            "combat.repo_url_label",
+            "combat.repo_url_hint",
+            "combat.repo_name_label",
+            "combat.repo_add_btn",
+            "combat.repo_refresh",
+            "combat.repo_remove",
+            "combat.repo_no_packages",
+            "combat.repo_col_package",
+            "combat.repo_col_jobs",
+            "combat.repo_col_version",
+            "combat.repo_col_status",
+            "combat.repo_col_actions",
+            "combat.repo_local_unknown_ver",
+            "combat.repo_status_idle",
+            "combat.repo_status_probing",
+            "combat.repo_status_ready",
+            "combat.repo_status_failed",
+            "combat.repo_op_downloading",
+            "combat.repo_op_installing",
+            "combat.repo_op_uninstalling",
+            "combat.repo_op_failed",
+            "combat.repo_incompatible",
+            "combat.repo_not_installed",
+            "combat.repo_update_available",
+            "combat.repo_installed",
+            "combat.repo_download",
+            "combat.repo_update",
+            "combat.repo_uninstall",
+        ];
+
+        foreach (var key in requiredKeys)
+        {
+            Assert.True(zhDoc.RootElement.TryGetProperty(key, out var zhVal), $"Missing zh-cn key: {key}");
+            Assert.False(string.IsNullOrWhiteSpace(zhVal.GetString()), $"Empty zh-cn key: {key}");
+
+            Assert.True(enDoc.RootElement.TryGetProperty(key, out var enVal), $"Missing en key: {key}");
+            Assert.False(string.IsNullOrWhiteSpace(enVal.GetString()), $"Empty en key: {key}");
+        }
+    }
+
+    private static (AcrRepositoryService Service, RotationManager Manager) CreateRepositoryService(
+        string rootDir,
+        string acrRoot,
+        HttpMessageHandler handler,
+        Action<string> reloadCallback,
+        Func<string, bool> unloadCallback)
+    {
+        var pluginDir = Path.Combine(rootDir, "plugin");
+        var configDir = Path.Combine(rootDir, "config");
+        Directory.CreateDirectory(pluginDir);
+        Directory.CreateDirectory(configDir);
+
+        var pluginInterface = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch
+        {
+            "get_AssemblyLocation" => new FileInfo(Path.Combine(pluginDir, "AEAssist4.Loader.dll")),
+            "GetPluginConfigDirectory" => configDir,
+            "SavePluginConfig" => null,
+            "get_UiLanguage" => "en",
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+
+        var combatRoutine = (CombatRoutineService)RuntimeHelpers.GetUninitializedObject(typeof(CombatRoutineService));
+        typeof(CombatRoutineService).GetField("_execution", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(combatRoutine, new CombatScheduler());
+
+        var client = DispatchProxyStub.Create<IMemApiClient>((method, _) =>
+            method.Name == "get_CurrentJob" ? (JobId?)JobId.Bard : DispatchProxyStub.Default(method.ReturnType));
+        var commands = DispatchProxyStub.Create<ICommandManager>((method, _) =>
+            method.Name is "AddHandler" or "RemoveHandler" ? false : DispatchProxyStub.Default(method.ReturnType));
+        var chatGui = DispatchProxyStub.Create<IChatGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var toastGui = DispatchProxyStub.Create<IToastGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var services = new ServiceCollection().AddSingleton<IClock>(new Clock()).BuildServiceProvider();
+        var config = new Configuration();
+
+        var manager = new RotationManager(
+            combatRoutine,
+            client,
+            new RotationUiService(),
+            new StubLocalization(),
+            pluginInterface,
+            commands,
+            chatGui,
+            toastGui,
+            config,
+            services,
+            new TimelineInterpreter());
+        manager.SetAcrRootDirectory(acrRoot);
+
+        var service = new AcrRepositoryService(config, pluginInterface, manager, handler, reloadCallback, unloadCallback);
+        return (service, manager);
+    }
+
+    private static byte[] BuildZip(params (string Path, byte[] Content)[] entries)
+    {
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (path, content) in entries)
+            {
+                var entry = archive.CreateEntry(path);
+                using var stream = entry.Open();
+                stream.Write(content, 0, content.Length);
+            }
+        }
+        return ms.ToArray();
+    }
+
+    private static string Sha256Hex(byte[] bytes) =>
+        Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    private static string LocateRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "AEAssist4.sln")))
+            dir = dir.Parent;
+        return dir?.FullName ?? throw new DirectoryNotFoundException($"AEAssist4.sln not found above {AppContext.BaseDirectory}");
+    }
+
+    private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(responder(request));
+
+        public static HttpResponseMessage Text(HttpStatusCode code, string content) =>
+            new(code) { Content = new StringContent(content, Encoding.UTF8, "application/json") };
+
+        public static HttpResponseMessage Bytes(HttpStatusCode code, byte[] bytes) =>
+            new(code) { Content = new ByteArrayContent(bytes) };
+
+        public static HttpResponseMessage Empty(HttpStatusCode code) => new(code);
+    }
+
+    private sealed class StubLocalization : ILocalization
+    {
+        public string CurrentLanguage => "en";
+        public event Action? LanguageChanged
+        {
+            add { }
+            remove { }
+        }
+        public string Translate(string key, params object?[] args) => args.Length == 0 ? key : $"{key}:{string.Join(",", args)}";
+        public void RegisterTranslations(string sourceId, Assembly assembly) { }
+        public void UnregisterTranslations(string sourceId) { }
+    }
+}

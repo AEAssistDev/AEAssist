@@ -64,6 +64,11 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Studio\StudioAssets\index.html" LogicalName="AEAssist4.Timeline.Validator.Studio.index.html" />
+    <EmbeddedResource Include="Studio\StudioAssets\studio.css" LogicalName="AEAssist4.Timeline.Validator.Studio.studio.css" />
+    <EmbeddedResource Include="Studio\StudioAssets\studio-i18n.js" LogicalName="AEAssist4.Timeline.Validator.Studio.studio-i18n.js" />
+    <EmbeddedResource Include="Studio\StudioAssets\studio-gantt.js" LogicalName="AEAssist4.Timeline.Validator.Studio.studio-gantt.js" />
+    <EmbeddedResource Include="Studio\StudioAssets\studio-inspector.js" LogicalName="AEAssist4.Timeline.Validator.Studio.studio-inspector.js" />
+    <EmbeddedResource Include="Studio\StudioAssets\studio-app.js" LogicalName="AEAssist4.Timeline.Validator.Studio.studio-app.js" />
   </ItemGroup>
 
   <ItemGroup>

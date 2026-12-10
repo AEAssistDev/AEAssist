@@ -80,11 +80,16 @@ public sealed class EncounterTimelineLoader
     public void ClearIdentityWarnings() => _identityWarnings.Clear();
 
     /// <summary>
-    /// 列出某个场景下属于该 rotation 的候选时间轴（包括双文件职业轴、单文件统一轴以及未被职业轴覆盖的纯副本轴）。
+    /// 从配置根目录下的 <c>Timelines/</c> 子目录列出属于该 rotation 的候选时间轴。
     /// </summary>
     public IReadOnlyList<TimelineCandidate> FindCandidates(string configDirectory, uint territoryId, string rotationId)
+        => FindCandidatesInTimelinesRoot(Path.Combine(configDirectory, TimelinesFolderName), territoryId, rotationId);
+
+    /// <summary>
+    /// 列出某个场景下属于该 rotation 的候选时间轴（直接以 <paramref name="timelinesRoot"/> 为 <c>Timelines/</c> 根目录）。
+    /// </summary>
+    public IReadOnlyList<TimelineCandidate> FindCandidatesInTimelinesRoot(string timelinesRoot, uint territoryId, string rotationId)
     {
-        var timelinesRoot = Path.Combine(configDirectory, TimelinesFolderName);
         var territoryText = territoryId.ToString(CultureInfo.InvariantCulture);
         var candidates = new List<TimelineCandidate>();
         var coveredEncounters = new HashSet<string>(StringComparer.Ordinal);

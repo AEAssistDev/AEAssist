@@ -73,10 +73,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ## 构建
 
-输出统一落到 `Output\`（`Directory.Build.props` 关闭 TFM/RID 子目录）。`Output/<Config>/` 下含 `AEAssist4/`（Loader，Core 在其 `Core/` 子目录）、`ACR/`、`OssRelease/`（云端发布 staging + `manifest.json`）、`Simulator/`，日志在 `Output/<Config>/Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建与运行都显式带 `-p:Platform=x64`，否则会命中 `bin/` 下陈旧产物）。
+输出统一落到 `Output\`（`Directory.Build.props` 关闭 TFM/RID 子目录）。`Output/<Config>/` 下含 `AEAssist4/`（Loader，Core 在其 `Core/` 子目录）、`ACR/`、`TimelineSkills/`、`OssRelease/`（OSS 发布 staging + `manifest.json`，含 `Core/` + `Resources/` + `TimelineSkills/`，不含 `ACR/`）、`Simulator/`，日志在 `Output/<Config>/Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建与运行都显式带 `-p:Platform=x64`，否则会命中 `bin/` 下陈旧产物）。
 
 ```powershell
-.\build-release.bat                                  # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills / AcrSdk / OssRelease 打包
+.\build-release.bat                                  # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease 打包
 dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```
@@ -98,7 +98,7 @@ CI 门禁定义在 `.github/workflows/gate.yml`（仅 `workflow_dispatch` 手动
 7. **文件组织**：一类一文件（紧密相关的纯值/枚举/消息可同文件）；每个顶层类型至少一行中文注释。
 8. **Loader 标识**：`AEAssist4.Loader` 的 `InternalName` 不可更改。
 9. **配置与日志**：配置经 `IPluginConfiguration` 持久化（集中于 `src/AEAssist4/Config/`）；日志走 `IPluginLog` 与 Serilog `CoreLogger`。
-10. **跨半边界**：`src/`、`test/`、`tools/` 不引用 `acr/` 工程；ACR 经 `ProjectReference` 引用宿主工程、不读宿主源码。
+10. **跨半边界与开源引用**：`src/`、`test/`、`tools/` 不引用 `acr/` 工程；ACR（含外部源码开发模板 `templates/ExternalAcr/`）经 `ProjectReference`（`Private=false`）按需引用宿主工程，不读宿主 Core 内部源码。外部 ACR 分发遵循 `docs/contracts/external-acr-repo-v1.md`，不进入宿主 OSS 包。
 11. **职业内容归包**：动作表、量谱模型/钳位上界、职业事实、`WORLD` 职业段与时间轴 `jobGauge` 字段读法均由职业包提供；宿主与 `Simulation` 仅经 `JobPackRegistry` 查表（宿主以可回收 `JobPackAssemblyLoadContext` 按目录装载/卸载职业包）。详见 `docs/contracts/job-pack-v1.md` 与 `docs/simulation-add-a-job.md`。
 12. **测试口径**：只写业务行为测试（输入 → 决策/动作/状态/数值/错误），见 `docs/conventions/testing.md`。
 13. **生产单线程**：宿主与生产 ACR 受 `AEAS0010`/`AEAS0011`（Error）约束，后台 IO 接缝须用 `[SuppressMessage]` 显式豁免；离线工具与测试（`acr/tools`、`acr/test`）不受此限。

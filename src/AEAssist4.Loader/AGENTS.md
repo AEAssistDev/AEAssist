@@ -15,7 +15,7 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 ## 反射加载与 ALC
 
 - Core 以 `LoadFromStream` 从内存字节加载进独立可回收 `AssemblyLoadContext("AEAssist4Core", true)`（`CoreBridge.Load`、`CoreBridge.LoadAssemblyFromFile`），不锁盘、不进 `Default` 上下文。
-- Core 路径按 `{loaderDir}/Core/AEAssist4.dll` → `{loaderDir}/AEAssist4/AEAssist4.dll` → `{pluginConfigDir}/Runtime/Core/AEAssist4.dll` 探测，并将解析出的 `runtimeRoot` 优先经 `EntrySignatureWithRuntimeRoot`（19 项服务 + `string? runtimeRoot`）传给 `CoreEntry.Initialize`（旧 Core 回退 19 项重载）。
+- Core 路径按 `{loaderDir}/Core/AEAssist4.dll` → `{loaderDir}/AEAssist4/AEAssist4.dll` → `{pluginConfigDir}/Runtime/Core/AEAssist4.dll` 探测，并将解析出的 `runtimeRoot`（默认即 Loader 所在目录；Core、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 与 `Log/` 均相对此根目录解析）优先经 `EntrySignatureWithRuntimeRoot`（19 项服务 + `string? runtimeRoot`）传给 `CoreEntry.Initialize`（旧 Core 回退 19 项重载）。
 - `CoreBridge.OnResolving`仅对宿主运行时共享程序集前缀复用已加载实例：`Dalamud`、`Lumina`、`FFXIVClientStructs`、`InteropGenerator.Runtime`、`Serilog`、`TerraFX.Interop.Windows`（`CoreBridge.SharedAssemblyPrefixes`）。
 - 复用通过扫描 `AppDomain.CurrentDomain.GetAssemblies()` 完成（`CoreBridge.OnResolving` 末段），不局限于 `AssemblyLoadContext.Default.Assemblies`。
 - Core 自有依赖（`Contracts` / `ImGuiEx` / `ME.DI` 等）优先从已解析的 `Core` 目录（含文化子目录）与 `runtimeRoot` 流式加载进收集上下文，避免热重载后跨代次绑定旧契约程序集。

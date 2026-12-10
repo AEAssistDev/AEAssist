@@ -79,7 +79,9 @@ $env:AEASSIST4_TIMELINE_CLI = (Resolve-Path ./cli/AEAssist4.Timeline.Validator.d
 
 ## Deploying Timelines to AEAssist4
 
-Use the `deploy` subcommand to validate and install timelines into your AEAssist4 plugin configuration directory (`Timelines/`, auto-detected from `timeline-cli.json` or `XIVLauncherCN`/`XIVLauncher`, creating `.bak.<timestamp>` backups before overwriting):
+In OSS-packaged runtimes, `TimelineSkills/` sits directly beside `Core/` and `Timelines/` under the Loader directory. When launched from `<LoaderDir>/TimelineSkills/` (via `open-studio.bat` or the in-game **Open Timeline Studio** button), `Timeline.Validator` and Studio automatically detect `<LoaderDir>/Timelines/` and `<LoaderDir>/ACR/` without requiring manual `--timelines-dir` configuration (falling back to `%AppData%/XIVLauncherCN/pluginConfigs/AEAssist4/Timelines` only when no Loader-relative runtime root is detected).
+
+Use the `deploy` subcommand to validate and install timelines into your AEAssist4 `Timelines/` directory (creating `.bak.<timestamp>` backups before overwriting):
 
 ```powershell
 dotnet $Cli deploy --encounter <fight.encounter.json> --job <fight.job.json>

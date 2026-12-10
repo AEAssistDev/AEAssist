@@ -8,9 +8,9 @@
 - `Validation/`：
   - `VerifyAcrCommand`（`verify-acr`）：加载并冻结 ACR 包与可选职业包、导出能力清单、运行无头战斗烟雾检查。
   - `CapabilitiesCommand`（`export-capabilities`）：通过宿主 `PackageAssemblyLoadContext` 与 `JobPackCatalog` 导出标准化 `AcrCapabilityManifest`。
-  - `TimelineValidatorRunner`（`validate`）：L1–L5 五级时间轴校验（L1 结构/指纹、L2 阶段图/下沉、L3 能力绑定/CD 推导、L4 脚本沙箱/帧预算、L5 多路径仿真）。
+  - `TimelineValidatorRunner`（`validate`）：L1–L5 五级时间轴校验（L1 结构/指纹、L2 阶段图/下沉、L3 能力绑定/CD 推导、L4 脚本沙箱/帧预算、L5 多路径仿真，支持 `FastSimulation` 快速单轨预览）；`CapabilitiesCommand` 缓存同目录未变更的 ACR 导出结果。
 - `Generation/`：`generate-encounter`、`generate-job`、`inspect`。
-- `Studio/`：`init`、`deploy`、`studio` 本地交互式可视化服务与配置部署。
+- `Studio/`：`init`、`deploy`、`studio` 本地交互式可视化服务，拆分为 `TimelineStudioServer`（HTTP 调度）、`StudioStaticAssets`（`/assets/*` 与 `ETag` 投递）、`StudioWorkspaceDiscovery`（mtime 缓存发现）、`StudioPathGuard`（路径与脚本安全）及 `StudioApiContracts`。
 
 ## 子命令与退出码
 

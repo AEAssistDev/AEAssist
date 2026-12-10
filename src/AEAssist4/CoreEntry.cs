@@ -47,11 +47,19 @@ public class CoreEntry : IDisposable
             moduleManager.Initialize();
 
             _appInitialized = true;
-            App.Initialize(provider, layout.RuntimeRoot, layout.LogDirectory, layout.CoreDirectory, layout.ResourcesDirectory);
+            App.Initialize(
+                provider,
+                layout.RuntimeRoot,
+                layout.LogDirectory,
+                layout.CoreDirectory,
+                layout.ResourcesDirectory,
+                layout.TimelineSkillsDirectory,
+                layout.TimelinesDirectory);
 
-            // RotationManager 在 moduleManager.Initialize() 期间先于 App.Initialize 由 DI 构造，
-            // 若 Loader 传入了独立的 runtimeRoot，须在此同步为同一份 ACR 根目录。
+            // RotationManager 与 CombatRoutineService 在 moduleManager.Initialize() 期间先于 App.Initialize 由 DI 构造，
+            // 若 Loader 传入了独立的 runtimeRoot，须在此同步为同一份 ACR 与 Timelines 根目录。
             provider.GetService<RotationManager>()?.SetAcrRootDirectory(layout.AcrRootDirectory);
+            provider.GetService<CombatRoutineService>()?.SetTimelinesDirectory(layout.TimelinesDirectory);
 
             // 职业包：在第一次发布帧之前扫一遍 ACR 目录。宿主不知道有哪些职业，包由目录里的契约决定；
             // 没有包也不报错（ACR 目录还没构建时，靠包提供内容的职业只是缺内容）。

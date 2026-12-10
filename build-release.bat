@@ -80,7 +80,7 @@ if "%DO_CLEAN%"=="1" (
 )
 
 echo.
-echo === [1/5] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts / Simulation / Mocks) ===
+echo === [1/4] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts / Simulation / Mocks) ===
 dotnet build AEAssist4.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
@@ -90,7 +90,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [2/5] acr\AEAssist.ACR.sln (ACR: BardAI / MachinistAI / PictomancerAI / WhiteMageAI / WarriorAI / JobPack / Common / tools) ===
+echo === [2/4] acr\AEAssist.ACR.sln (ACR: BardAI / MachinistAI / PictomancerAI / WhiteMageAI / WarriorAI / JobPack / Common / tools) ===
 dotnet build acr\AEAssist.ACR.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
@@ -100,7 +100,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [3/5] Package TimelineSkills bundle ===
+echo === [3/4] Package TimelineSkills bundle ===
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-timeline-skills.ps1 -Configuration %CONFIG%
 if errorlevel 1 (
   echo.
@@ -110,17 +110,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [4/5] Package AcrSdk bundle ===
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-acr-sdk.ps1 -Configuration %CONFIG%
-if errorlevel 1 (
-  echo.
-  echo [ERR] AcrSdk packaging failed.
-  set "EXITCODE=1"
-  goto done
-)
-
-echo.
-echo === [5/5] Package OssRelease bundle ===
+echo === [4/4] Package OssRelease bundle ===
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-oss-release.ps1 -Configuration %CONFIG%
 if errorlevel 1 (
   echo.
@@ -137,7 +127,6 @@ echo    ACR     Output\%CONFIG%\ACR\BardAI\  MachinistAI\  PictomancerAI\  White
 echo    oss     Output\%CONFIG%\OssRelease\
 echo    sim     Output\%CONFIG%\Simulator\
 echo    skills  Output\%CONFIG%\TimelineSkills\
-echo    acrsdk  Output\%CONFIG%\AcrSdk\
 echo    tools   Output\Tools\
 echo ============================================================
 

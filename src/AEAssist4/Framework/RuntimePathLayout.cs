@@ -1,14 +1,16 @@
 namespace AEAssist4.Framework;
 
 /// <summary>
-/// 宿主运行时路径布局：统一解析 Core、Resources、ACR 与 Log 目录，
-/// 区分只读程序/云端同步目录与运行期生成目录，避免各模块重复拼接。
+/// 宿主运行时路径布局：统一解析 Core、Resources、ACR、TimelineSkills、Timelines 与 Log 目录，
+/// 以 Loader 所在运行时根目录为锚点，区分只读程序/云端同步目录与运行期生成目录，避免各模块重复拼接。
 /// </summary>
 public sealed record RuntimePathLayout(
     string RuntimeRoot,
     string CoreDirectory,
     string ResourcesDirectory,
     string AcrRootDirectory,
+    string TimelineSkillsDirectory,
+    string TimelinesDirectory,
     string LogDirectory)
 {
     /// <summary>按显式运行时根目录、Loader 所在目录与插件配置目录解析统一路径布局。</summary>
@@ -27,9 +29,72 @@ public sealed record RuntimePathLayout(
         var coreDirectory = ResolveCoreDirectory(runtimeRoot);
         var resourcesDirectory = ResolveResourcesDirectory(runtimeRoot, coreDirectory);
         var acrRootDirectory = ResolveAcrRootDirectory(runtimeRoot);
-        var logDirectory = ResolveLogDirectory(runtimeRoot, pluginConfigDirectory);
+        var timelineSkillsDirectory = ResolveTimelineSkillsDirectory(runtimeRoot);
+        var timelinesDirectory = ResolveTimelinesDirectory(runtimeRoot, pluginConfigDirectory);
+        var logDirectory = ResolveLogDirectory(runtimeRoot);
 
-        return new RuntimePathLayout(runtimeRoot, coreDirectory, resourcesDirectory, acrRootDirectory, logDirectory);
+        return new RuntimePathLayout(
+            runtimeRoot,
+            coreDirectory,
+            resourcesDirectory,
+            acrRootDirectory,
+            timelineSkillsDirectory,
+            timelinesDirectory,
+            logDirectory);
+    }
+
+    /// <summary>
+    /// 解析 TimelineSkills 目录：优先取运行时根目录下的 <c>TimelineSkills</c>，
+    /// 其次识别 <c>Output/&lt;Cfg&gt;/</c> 开发布局。
+    /// </summary>
+    public static string ResolveTimelineSkillsDirectory(string runtimeRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeRoot);
+
+        var normalized = NormalizeDirectoryPath(Path.GetFullPath(runtimeRoot));
+        var direct = Path.Combine(normalized, "TimelineSkills");
+        if (Directory.Exists(direct))
+            return direct;
+
+        var parent = Directory.GetParent(normalized);
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+            return Path.Combine(parent.FullName, "TimelineSkills");
+
+        return direct;
+    }
+
+    /// <summary>
+    /// 解析时间轴根目录：优先使用运行时根目录下的 <c>Timelines</c>（或开发布局 <c>Output/&lt;Cfg&gt;/Timelines</c>）；
+    /// 若两者均不存在且旧式插件配置目录下已有 <c>Timelines</c>，则兼容读取旧目录；新建场景默认落在运行时根目录下。
+    /// </summary>
+    public static string ResolveTimelinesDirectory(string runtimeRoot, string? pluginConfigDirectory = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeRoot);
+
+        var normalized = NormalizeDirectoryPath(Path.GetFullPath(runtimeRoot));
+        var direct = Path.Combine(normalized, "Timelines");
+        if (Directory.Exists(direct))
+            return direct;
+
+        var parent = Directory.GetParent(normalized);
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+        {
+            var devSibling = Path.Combine(parent.FullName, "Timelines");
+            if (Directory.Exists(devSibling))
+                return devSibling;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pluginConfigDirectory))
+        {
+            var legacyConfig = Path.Combine(NormalizeDirectoryPath(Path.GetFullPath(pluginConfigDirectory)), "Timelines");
+            if (Directory.Exists(legacyConfig))
+                return legacyConfig;
+        }
+
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+            return Path.Combine(parent.FullName, "Timelines");
+
+        return direct;
     }
 
     /// <summary>
@@ -119,14 +184,11 @@ public sealed record RuntimePathLayout(
         return direct;
     }
 
-    private static string ResolveLogDirectory(string runtimeRoot, string? pluginConfigDirectory)
+    private static string ResolveLogDirectory(string runtimeRoot)
     {
         var parent = Directory.GetParent(runtimeRoot);
         if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
             return Path.Combine(parent.FullName, "Log", new DirectoryInfo(runtimeRoot).Name);
-
-        if (!string.IsNullOrWhiteSpace(pluginConfigDirectory))
-            return Path.Combine(NormalizeDirectoryPath(Path.GetFullPath(pluginConfigDirectory)), "Log");
 
         return Path.Combine(runtimeRoot, "Log");
     }

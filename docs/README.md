@@ -10,8 +10,8 @@
 | ACR 半边文档 | [acr/docs/README.md](../acr/docs/README.md) |
 
 `docs/` 只放现行参考，不设 plans/archive/history/design 子目录。
-仓库分两半：宿主以 `AEAssist4.sln` 为根，ACR 以 `acr/AEAssist.ACR.sln` 为根。单仓形态下 ACR 用 `ProjectReference` 引用宿主工程（`Private=false`，不读宿主源码、不复制宿主 DLL 进包目录）；独立仓形态下替换为宿主编译产物。
-发布构建（`build-release.bat`）除插件本体与 `ACR/` 外，还会打包外部时间轴工具包 `Output/<Config>/TimelineSkills/`（含 CLI 与时间轴技能）与外部自研 ACR 开发套件 `Output/<Config>/AcrSdk/`（含 `StarterAcr` 模板、`lib/`、`verify-acr.bat` 与 `aeassist4-acr-author` 技能）。
+仓库分两半：宿主以 `AEAssist4.sln` 为根，ACR 以 `acr/AEAssist.ACR.sln` 为根。开源模式下，外部 ACR 直接拉取仓库源码以 `ProjectReference` 引用宿主工程（`Private=false`，不向包目录复制宿主 DLL；起步模板见 `templates/ExternalAcr/`），并通过外部仓库规范（[contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md)）在运行时按需下载安装。
+发布构建（`build-release.bat`）将插件本体 `Core/`、`Resources/` 与外部时间轴工具包 `Output/<Config>/TimelineSkills/`（含 CLI、Studio Web 编辑器与时间轴技能）一起打包进 `Output/<Config>/OssRelease/`（不再包含 `ACR/` 与二进制 `AcrSdk`）。
 
 ## `AGENTS.md` 索引
 
@@ -53,6 +53,7 @@
 ## 契约
 
 - [contracts/job-pack-v1.md](contracts/job-pack-v1.md) — 职业包 ABI：`IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` / `IJobSimulationHooks`、无状态要求、量谱方向、`WORLD` 行、时间轴条件与装载降级。
+- [contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md) — 外部 ACR 仓库规范（`acr-repo.json` v1）：GitHub/Gitee 探测顺序、Release/zip/散文件下载回退、安全准入与打包脚本。
 - [contracts/planner-v1.md](contracts/planner-v1.md) — 模型驱动规划内核（`acr/src/AEAssist.ACR.BardAI/Planning/`）契约：时间、状态、约束/许可/义务、结果三态、收益与标签、随机边界与团队模板。
 - [contracts/mechanics.md](contracts/mechanics.md) — 机制 profile JSON schema（v3）、`tableHash` 算法、证据等级与部署门。
 - [contracts/fight-schedule.md](contracts/fight-schedule.md) — 副本轴 JSON 格式（schema 3）、应对轴信封与边界规则。

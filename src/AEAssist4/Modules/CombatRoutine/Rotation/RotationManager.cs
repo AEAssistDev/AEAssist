@@ -214,6 +214,49 @@ public sealed class RotationManager : IDisposable
         RestoreOrSelectFallbackRotation(_client.CurrentJob, preferred, allowCrossFolderFallback: loaded);
     }
 
+    /// <summary>
+    /// 卸载指定目录的 ACR 与同目录职业包（用于外部 ACR 删除/卸载前释放 ALC 文件句柄与会话）。
+    /// 返回 true 表示该目录当前已无活跃会话或已成功卸载；若旧回调租约未排空则返回 false。
+    /// </summary>
+    public bool Unload(string folderName)
+    {
+        if (string.IsNullOrWhiteSpace(folderName))
+            return true;
+
+        if (_currentRotation is { } active &&
+            string.Equals(active.FolderName, folderName, StringComparison.OrdinalIgnoreCase))
+        {
+            InvokeLifecycle(active, PackageCallbackKind.Exit, active.Rotation.OnExit);
+            SetCurrentRotation(null);
+        }
+
+        var folderLeases = _registry.GetActiveLeasesForFolder(folderName);
+        if (folderLeases > 0)
+        {
+            CoreLogger.Warning($"RotationManager deferred unload of {folderName}: {folderLeases} callback lease(s) are still active.");
+            return false;
+        }
+
+        var folderPath = Path.Combine(AcrRootDirectory, folderName);
+        var previousSnapshot = Volatile.Read(ref _sessions);
+        if (previousSnapshot.TryGetValue(folderName, out var previous))
+        {
+            var withoutPrevious = new Dictionary<string, PackageSession>(previousSnapshot, StringComparer.OrdinalIgnoreCase);
+            withoutPrevious.Remove(folderName);
+            PublishSessions(withoutPrevious);
+            CloseSession(previous);
+        }
+
+        if (_registry.HasActiveSessionForFolder(folderName))
+        {
+            CoreLogger.Warning($"RotationManager deferred unload of {folderName}: previous session has not finished closing.");
+            return false;
+        }
+
+        AEAssist4.Framework.JobPackCatalog.UnloadFolder(folderPath);
+        return true;
+    }
+
     // 单个目录的严格 break-before-make：先把旧会话彻底关掉（拒新回调 → drain → Exit →
     // 注销翻译表和聊天指令 → 释放 package root → 入口 ALC Unload → 职业包注销与 ALC Unload），
     // 再从磁盘流式读新版职业包与新版入口 DLL。

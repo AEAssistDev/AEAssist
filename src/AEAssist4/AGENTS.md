@@ -5,7 +5,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 ## 本目录顶层类型
 
 - `App` — 全局静态门面：`Resolve<T>()` / `GetServices<T>()` / `Loc()`，缓存 `IServiceProvider`、`BaseDirectory`、`CoreDirectory`、`ResourcesDirectory`、`LogDirectory`，持有 Core 唯一的 `IFramework.Update` 订阅点。
-- `CoreEntry` — 三个 `Initialize` 重载（Loader 反射路径无参/带 `runtimeRoot` 双重载，与 Simulator `IServiceCollection` + `overrides` 路径）；由 `RuntimePathLayout` 统一解析运行目录、静态资源、ACR 根与日志目录（开发布局落 `Output/<Cfg>/Log/<Role>`，生产布局落 `{pluginConfigDir}/Log`），装配模块、职业包、Debug RPC、窗口与浮层，挂接 `App.Shutdown`，启动时打开 `MainWindow`。
+- `CoreEntry` — 三个 `Initialize` 重载（Loader 反射路径无参/带 `runtimeRoot` 双重载，与 Simulator `IServiceCollection` + `overrides` 路径）；由 `RuntimePathLayout` 以 Loader 所在目录为基准统一解析运行目录、静态资源、ACR 根、`TimelineSkills`、`Timelines` 与日志目录（开发布局日志落 `Output/<Cfg>/Log/<Role>`，生产布局统一落 `{RuntimeRoot}/Log`，时间轴与外部 ACR 目录均落在 Loader 同级，并保留旧 `{pluginConfigDir}/Timelines` 只读兼容），装配模块、职业包、Debug RPC、窗口与浮层，挂接 `App.Shutdown`，启动时打开 `MainWindow`。
 - `IDalamudHost` — 宿主服务袋（含 `IGameInteropProvider`、`IDutyState` 等）。
 - `DalamudServiceHost` — `IDalamudHost` 实现；`UiBuilder` 由 `IDalamudPluginInterface` 派生，构造参数比 `IDalamudHost` 属性少 1 个，数量与顺序与 Loader 的 `EntrySignature` 逐位一致。
 - `AssemblyInfo.cs` — 仅声明 `InternalsVisibleTo`（`AEAssist4.CombatRoutine.Tests`、`AEAssist4.CombatRoutine.Benchmarks`、`AEAssist4.Simulator`），无顶层类型。

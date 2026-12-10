@@ -59,19 +59,87 @@ public sealed record TimelineCliConfig
         return Path.Combine(home, ".config", "aeassist4", "timeline-cli.json");
     }
 
-    /// <summary>自动探测默认 Timelines 目录（依次检查 <c>XIVLauncherCN</c> 与 <c>XIVLauncher</c>；均不存在时返回国服默认路径）。</summary>
+    /// <summary>
+    /// 基于插件 <c>cli/</c> 或工具目录向上探测 AEAssist4 运行时根目录（包含 <c>Core/AEAssist4.dll</c>、
+    /// <c>AEAssist4.Loader.dll</c>、<c>AEAssist4/Core/AEAssist4.dll</c> 或 <c>Timelines/</c> 的目录）。
+    /// </summary>
+    public static string? TryDetectRuntimeRootFromBaseDirectory(string? baseDir = null)
+    {
+        var start = string.IsNullOrWhiteSpace(baseDir) ? AppContext.BaseDirectory : baseDir;
+        if (string.IsNullOrWhiteSpace(start))
+            return null;
+
+        string current;
+        try
+        {
+            current = Path.GetFullPath(start);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        // 检查自身（TimelineSkills/）、上一级（TimelineSkills/cli/ -> TimelineSkills/）与上两级（Loader 根目录）。
+        var cursor = Path.TrimEndingDirectorySeparator(current);
+        for (var depth = 0; depth < 3 && !string.IsNullOrEmpty(cursor); depth++)
+        {
+            if (IsRuntimeRootDirectory(cursor))
+                return cursor;
+
+            var parent = Path.GetDirectoryName(cursor);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, cursor, StringComparison.OrdinalIgnoreCase))
+                break;
+            cursor = parent;
+        }
+
+        return null;
+    }
+
+    private static bool IsRuntimeRootDirectory(string dir)
+    {
+        if (!Directory.Exists(dir))
+            return false;
+
+        return File.Exists(Path.Combine(dir, "Core", "AEAssist4.dll"))
+            || File.Exists(Path.Combine(dir, "AEAssist4.Loader.dll"))
+            || File.Exists(Path.Combine(dir, "AEAssist4", "Core", "AEAssist4.dll"))
+            || Directory.Exists(Path.Combine(dir, "Timelines"));
+    }
+
+    /// <summary>基于运行时根目录探测默认的同级 <c>ACR/</c> 目录（不存在时返回 null）。</summary>
+    public static string? DetectDefaultAcrDir(string? baseDir = null)
+    {
+        var runtimeRoot = TryDetectRuntimeRootFromBaseDirectory(baseDir);
+        if (runtimeRoot is null)
+            return null;
+
+        var acrDir = Path.Combine(runtimeRoot, "ACR");
+        return Directory.Exists(acrDir) ? acrDir : null;
+    }
+
+    /// <summary>自动探测默认 Timelines 目录（优先取 Loader 运行时根目录下的 <c>Timelines/</c>，否则回退至 <c>XIVLauncherCN</c> / <c>XIVLauncher</c>）。</summary>
     public static string DetectDefaultTimelinesDir()
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (string.IsNullOrWhiteSpace(appData))
             appData = Environment.GetEnvironmentVariable("APPDATA") ?? string.Empty;
 
-        return DetectDefaultTimelinesDir(appData);
+        return DetectDefaultTimelinesDir(appData, AppContext.BaseDirectory);
     }
 
     /// <summary>基于指定 Roaming AppData 根目录探测默认 Timelines 目录（便于测试隔离）。</summary>
     public static string DetectDefaultTimelinesDir(string appDataDir)
+        => DetectDefaultTimelinesDir(appDataDir, baseDir: null);
+
+    /// <summary>
+    /// 基于指定 Roaming AppData 根目录与工具基准目录探测默认 Timelines 目录：
+    /// 优先命中与 Loader 同级的运行时 <c>Timelines/</c>，未命中时回退至 <c>XIVLauncherCN</c> / <c>XIVLauncher</c>。
+    /// </summary>
+    public static string DetectDefaultTimelinesDir(string appDataDir, string? baseDir)
     {
+        if (!string.IsNullOrWhiteSpace(baseDir) && TryDetectRuntimeRootFromBaseDirectory(baseDir) is { } runtimeRoot)
+            return Path.Combine(runtimeRoot, "Timelines");
+
         var cnPath = Path.Combine(appDataDir, "XIVLauncherCN", "pluginConfigs", "AEAssist4", "Timelines");
         if (Directory.Exists(cnPath))
             return cnPath;

@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Repository;
 using AEAssist4.Config;
 using AEAssist4.Framework.Modules;
 using AEAssist4.ImGuiEx.Controls;
@@ -11,23 +12,23 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine;
 
-// CombatRoutine 模块：顶层用 TabBar 分成"战斗循环"（用户日常操作）和"开发者"（调试诊断）两个页签。
-// 用户页只放开关、选择器、ACR 设置；开发者页收纳重载、运行状态、诊断面板。
+// CombatRoutine 模块：顶层用 TabBar 分成"战斗循环"（用户日常操作）、"外部 ACR"（仓库探查与按需下载）和"开发者"（调试诊断）三个页签。
+// 用户页只放开关、选择器、ACR 设置；外部 ACR 页管理 GitHub/Gitee 等仓库源；开发者页收纳重载、运行状态、诊断面板。
 [Module]
 public sealed class CombatRoutineModule : IModule
 {
     private readonly ICombatRoutineService _combatRoutine;
     private readonly RotationPanel _rotationPanel;
-    private readonly string[] _tabLabels = new string[2];
+    private readonly string[] _tabLabels = new string[3];
 
     public CombatRoutineModule(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IRotationUiService uiService, IBindingDispatcher bindingDispatcher,
         Configuration configuration, IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture,
-        IMemApiIcon icons)
+        IMemApiIcon icons, AcrRepositoryService repositoryService)
     {
         _combatRoutine = combatRoutine;
         _rotationPanel = new RotationPanel(combatRoutine, rotationManager, bindingDispatcher,
-            configuration, pluginInterface, hotkeyCapture, icons);
+            configuration, pluginInterface, hotkeyCapture, icons, repositoryService);
     }
 
     public ModuleInfo Info { get; } = new("combat", "module.combat", ModuleOrder.CombatRoutine, "");
@@ -54,13 +55,17 @@ public sealed class CombatRoutineModule : IModule
 
         UiLayout.Divider();
 
-        // ── 页签：战斗循环 / 开发者 ──
+        // ── 页签：战斗循环 / 外部 ACR / 开发者 ──
         // 用 `SegmentedTabs`：一次画完、返回选中索引，没有 BeginTabBar/BeginTabItem/EndTabItem 要配对。
         // 这三层若各包一个 try/finally，正文里任何一处抛异常都要靠 finally 把三层栈补齐才不至于错位。
-        _tabLabels[0] = App.Loc("combat.tab_user"); // 战斗循环
-        _tabLabels[1] = App.Loc("combat.tab_dev");  // 开发者
-        if (SegmentedTabs.Draw("##combat-module-tabs", _tabLabels) == 0)
+        _tabLabels[0] = App.Loc("combat.tab_user");         // 战斗循环
+        _tabLabels[1] = App.Loc("combat.tab_repositories"); // 外部 ACR
+        _tabLabels[2] = App.Loc("combat.tab_dev");          // 开发者
+        var activeTab = SegmentedTabs.Draw("##combat-module-tabs", _tabLabels);
+        if (activeTab == 0)
             _rotationPanel.DrawUser();
+        else if (activeTab == 1)
+            _rotationPanel.DrawRepositories();
         else
             _rotationPanel.DrawDeveloper(_combatRoutine.Snapshot);
     }

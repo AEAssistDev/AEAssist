@@ -391,8 +391,10 @@ public sealed class TimelineHotReloadAndRecapTests
 
     private static async Task<TimelineServiceHarness> CreateTimelineServiceHarnessAsync(string configDir)
     {
+        var pluginDir = Path.Combine(configDir, "plugin");
+        Directory.CreateDirectory(pluginDir);
         var pluginInterface = CreatePluginInterface(
-            new FileInfo(typeof(TimelineHotReloadAndRecapTests).Assembly.Location),
+            new FileInfo(Path.Combine(pluginDir, "AEAssist4.dll")),
             configDir);
         var source = new MutableSnapshotSource();
         var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
