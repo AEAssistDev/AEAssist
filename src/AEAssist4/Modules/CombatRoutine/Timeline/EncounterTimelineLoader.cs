@@ -1,15 +1,16 @@
+using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
+using AEAssist4.Timeline.Scripting;
+using Dalamud.Plugin;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AEAssist4.CombatRoutine;
 
 /// <summary>
 /// 外部 encounter timeline 加载结果。
-/// 没有 "NotFound"：<see cref="Load"/> 收的是显式路径、自己不再找文件，"这个场景下没有候选"
-/// 在选择阶段就返回 null 了，到不了这一层。
-/// <see cref="None"/> 留着当零值是有意的——默认构造的结果必须落在"没加载"上，不能落在 <see cref="Loaded"/> 上。
 /// </summary>
 public enum EncounterTimelineLoadOutcome
 {
@@ -17,9 +18,9 @@ public enum EncounterTimelineLoadOutcome
     None,
     /// <summary>解析与引用校验都通过。</summary>
     Loaded,
-    /// <summary>文件读不了，或 JSON 不合 schema。</summary>
+    /// <summary>文件读不了，或 JSON 不合 schema / hash。</summary>
     InvalidJson,
-    /// <summary>JSON 合法，但引用了 rotation 没声明的东西。</summary>
+    /// <summary>JSON 合法，但引用了 rotation 或 encounter 没声明的东西。</summary>
     InvalidReference
 }
 
@@ -28,7 +29,9 @@ public sealed record EncounterTimelineLoadResult(
     EncounterTimelineLoadOutcome Outcome,
     TimelinePublication? Publication,
     string? FilePath,
-    string Diagnostic);
+    string Diagnostic,
+    CompiledTimelineScript? CompiledScript = null,
+    string? ScriptInitFailureReason = null);
 
 /// <summary>
 /// 某个场景下的一份候选时间轴：文件路径 + 它自己声明的 <c>acrId</c> + 显示名（文件名去扩展名）。
@@ -43,15 +46,12 @@ public sealed record TimelineCandidate(
     string Name);
 
 /// <summary>
-/// 从宿主配置目录下的 <c>Timelines/{territoryId}/*.json</c> 加载外部 timeline，回退 <c>Timelines/default/</c>。
-///
-/// 时间轴数据归主工程所有（由专门的编辑器产出），**不在 ACR 包里**——ACR 与时间轴是两个松耦合的东西：
-/// 时间轴声明自己适用于哪个 ACR（顶层 <c>acrId</c>），ACR 只注册"可被时间轴拉动的行为"（named mutation /
-/// named command / hotkey / 变量），完全不知道时间轴的存在。
-///
-/// 一个场景下可以有多份候选（同一个 <c>acrId</c> 也可以有多份）。挑选顺序是：场景 → 按 acrId 过滤 →
-/// 仍有多份时用用户的临时选择，没选过就取第一份。见 <see cref="CombatRoutineService.ResolveActiveTimeline"/>。
-///
+/// 从宿主配置目录下的 <c>Timelines/</c> 加载外部 timeline（schema v4），支持三种布局：
+/// <list type="bullet">
+/// <item><c>Timelines/encounters/{territoryId}/*.encounter.json</c>（回退 <c>encounters/default/</c>）</item>
+/// <item><c>Timelines/jobs/{territoryId}/{acrId}/*.job.json</c>（回退 <c>jobs/default/{acrId}/</c>，按 <c>encounterId</c> 关联副本轴并校验 <c>encounterHash</c>）</item>
+/// <item>单文件 <c>Timelines/{territoryId}/*.json</c>（回退 <c>Timelines/default/</c>）</item>
+/// </list>
 /// 读盘只发生在 rotation 或 territory 变化这些边界上，不在每帧热路径里。
 /// </summary>
 [Service]
@@ -60,52 +60,131 @@ public sealed class EncounterTimelineLoader
     /// <summary>时间轴数据在插件配置目录下的子目录名。</summary>
     public const string TimelinesFolderName = "Timelines";
 
-    // 已经为哪份文件报过"顶层身份读不出来"。换场景/换 rotation 都会重扫一遍目录，
-    // 按路径去重，免得同一份坏文件每次重载都刷一条。
+    private readonly IDalamudPluginInterface? _pluginInterface;
     private readonly HashSet<string> _identityWarnings = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>无参构造（供离线校验器与单元测试直接使用）。</summary>
+    public EncounterTimelineLoader()
+        : this(null)
+    {
+    }
+
+    /// <summary>DI 构造（从插件接口定位 Core 程序集目录以支持流式加载回退）。</summary>
+    [ActivatorUtilitiesConstructor]
+    public EncounterTimelineLoader(IDalamudPluginInterface? pluginInterface)
+    {
+        _pluginInterface = pluginInterface;
+    }
+
     /// <summary>
-    /// 列出某个场景下属于该 rotation 的候选时间轴。只读 JSON 顶层的身份字段，不解析条件与动作——
-    /// 候选可能有多份，没必要为"列出"付整份解析的钱。
-    /// 场景目录不存在时回退 <c>default/</c>；都不存在就是没有候选。
+    /// 列出某个场景下属于该 rotation 的候选时间轴（包括双文件职业轴、单文件统一轴以及未被职业轴覆盖的纯副本轴）。
     /// </summary>
     public IReadOnlyList<TimelineCandidate> FindCandidates(string configDirectory, uint territoryId, string rotationId)
     {
         var timelinesRoot = Path.Combine(configDirectory, TimelinesFolderName);
-        var directory = Path.Combine(timelinesRoot, territoryId.ToString());
-        if (!Directory.Exists(directory))
-            directory = Path.Combine(timelinesRoot, "default");
-        if (!Directory.Exists(directory))
-            return [];
-
+        var territoryText = territoryId.ToString(CultureInfo.InvariantCulture);
         var candidates = new List<TimelineCandidate>();
-        try
+        var coveredEncounters = new HashSet<string>(StringComparer.Ordinal);
+
+        // 1. 双文件职业轴：Timelines/jobs/{territoryId}/{acrId}/*.job.json -> 回退 jobs/default/{acrId}/
+        var jobDir = Path.Combine(timelinesRoot, "jobs", territoryText, rotationId);
+        if (!Directory.Exists(jobDir))
+            jobDir = Path.Combine(timelinesRoot, "jobs", "default", rotationId);
+        if (Directory.Exists(jobDir))
         {
-            foreach (var file in Directory.EnumerateFiles(directory, "*.json"))
+            var jobCandidates = new List<TimelineCandidate>();
+            try
             {
-                if (!TryReadIdentity(file, out var acrId, out var diagnostic))
+                foreach (var file in Directory.EnumerateFiles(jobDir, "*.job.json"))
                 {
-                    WarnIdentityOnce(file, diagnostic);
-                    continue;
+                    if (!TryReadIdentity(file, out var acrId, out var encounterId, out var diagnostic))
+                    {
+                        WarnIdentityOnce(file, diagnostic);
+                        continue;
+                    }
+                    if (!string.Equals(acrId, rotationId, StringComparison.Ordinal))
+                        continue;
+                    if (!string.IsNullOrWhiteSpace(encounterId))
+                        coveredEncounters.Add(encounterId);
+                    jobCandidates.Add(new(file, acrId, Path.GetFileNameWithoutExtension(file)));
                 }
-                // 身份读得出来但不是当前 ACR 的，是本来的用法，不是问题，静默跳过。
-                if (!string.Equals(acrId, rotationId, StringComparison.Ordinal))
-                    continue;
-                candidates.Add(new(file, acrId, Path.GetFileNameWithoutExtension(file)));
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                WarnIdentityOnce(jobDir, $"directory scan failed: {ex.Message}");
+            }
+            jobCandidates.Sort(static (left, right) => string.CompareOrdinal(left.Name, right.Name));
+            candidates.AddRange(jobCandidates);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+        // 2. 单文件轴：Timelines/{territoryId}/*.json -> 回退 default/
+        var singleDir = Path.Combine(timelinesRoot, territoryText);
+        if (!Directory.Exists(singleDir))
+            singleDir = Path.Combine(timelinesRoot, "default");
+        if (Directory.Exists(singleDir))
         {
-            WarnIdentityOnce(directory, $"directory scan failed: {ex.Message}");
-            return [];
+            var singleCandidates = new List<TimelineCandidate>();
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(singleDir, "*.json"))
+                {
+                    if (file.EndsWith(".encounter.json", StringComparison.OrdinalIgnoreCase)
+                        || file.EndsWith(".job.json", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (!TryReadIdentity(file, out var acrId, out _, out var diagnostic))
+                    {
+                        WarnIdentityOnce(file, diagnostic);
+                        continue;
+                    }
+                    if (!string.Equals(acrId, rotationId, StringComparison.Ordinal))
+                        continue;
+                    singleCandidates.Add(new(file, acrId, Path.GetFileNameWithoutExtension(file)));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                WarnIdentityOnce(singleDir, $"directory scan failed: {ex.Message}");
+            }
+            singleCandidates.Sort(static (left, right) => string.CompareOrdinal(left.Name, right.Name));
+            candidates.AddRange(singleCandidates);
         }
-        // 按名字排一遍，让"没选过就取第一份"是确定的——文件系统的枚举顺序不保证稳定。
-        candidates.Sort(static (left, right) => string.CompareOrdinal(left.Name, right.Name));
+
+        // 3. 独立副本轴：Timelines/encounters/{territoryId}/*.encounter.json -> 回退 encounters/default/
+        //    若同一 encounterId 已有对应的 .job.json，则优先走职业轴不重复列出。
+        var encounterDir = Path.Combine(timelinesRoot, "encounters", territoryText);
+        if (!Directory.Exists(encounterDir))
+            encounterDir = Path.Combine(timelinesRoot, "encounters", "default");
+        if (Directory.Exists(encounterDir))
+        {
+            var encounterCandidates = new List<TimelineCandidate>();
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(encounterDir, "*.encounter.json"))
+                {
+                    if (!TryReadEncounterIdentity(file, out var encounterId, out var diagnostic))
+                    {
+                        WarnIdentityOnce(file, diagnostic);
+                        continue;
+                    }
+                    if (encounterId is not null && coveredEncounters.Contains(encounterId))
+                        continue;
+                    encounterCandidates.Add(new(file, rotationId, Path.GetFileNameWithoutExtension(file)));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                WarnIdentityOnce(encounterDir, $"directory scan failed: {ex.Message}");
+            }
+            encounterCandidates.Sort(static (left, right) => string.CompareOrdinal(left.Name, right.Name));
+            candidates.AddRange(encounterCandidates);
+        }
+
         return candidates;
     }
 
     /// <summary>
-    /// 加载一份指定的时间轴文件，校验声明名单引用后返回 <see cref="TimelinePublication"/>。
+    /// 加载一份指定的时间轴文件（单文件、职业轴 `.job.json` 或副本轴 `.encounter.json`），校验声明名单引用后返回 <see cref="TimelinePublication"/>。
     /// </summary>
     public EncounterTimelineLoadResult Load(
         string filePath,
@@ -120,15 +199,101 @@ public sealed class EncounterTimelineLoader
         try { json = File.ReadAllText(filePath); }
         catch (Exception ex) { return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"File read failed: {ex.Message}"); }
 
-        TimelinePublication publication;
-        // 只认一种异常：TimelineJsonReader 把"这份文件读不了"的全都收成 FormatException 了
-        // （JSON 语法错、字段缺失或类型不对、枚举拼错都算）。漏掉任何一种都会从 RunFrame 炸到框架线程。
-        try { publication = TimelineJsonReader.Parse(json, sessionKey); }
-        catch (FormatException ex) { return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}"); }
+        JsonDocument document;
+        try { document = JsonDocument.Parse(json); }
+        catch (JsonException ex) { return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}"); }
 
-        // 副本轴 schema 3 不带爆发时段：同目录 `responses/<文件名>.json` 存在就贴回。
-        // 没有应对轴也能跑（不爆发），有但对不上这张轴则整份拒——按错的窗开爆发比不爆发更糟。
-        if (publication.Schedule is { } schedule)
+        TimelinePublication publication;
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, "Schema error: top-level JSON must be an object.");
+
+            var docKind = root.TryGetProperty("kind", out var kindEl) && kindEl.ValueKind == JsonValueKind.String
+                ? kindEl.GetString()
+                : null;
+
+            var isEncounterOnly = docKind == "encounter"
+                || filePath.EndsWith(".encounter.json", StringComparison.OrdinalIgnoreCase)
+                || (docKind is null && !root.TryGetProperty("acrId", out _) && root.TryGetProperty("schedule", out _));
+
+            if (isEncounterOnly)
+            {
+                try
+                {
+                    TimelineDocumentValidator.Validate(root, filePath, requireAcrId: false);
+                    var schedule = TimelineScheduleReader.Read(root.GetProperty("schedule"), filePath);
+                    publication = new TimelinePublication(sessionKey, new TimelineDelayNode(0), [], schedule);
+                }
+                catch (FormatException ex)
+                {
+                    return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}");
+                }
+            }
+            else
+            {
+                var isJobFile = docKind == "job"
+                    || filePath.EndsWith(".job.json", StringComparison.OrdinalIgnoreCase)
+                    || root.TryGetProperty("encounterId", out _)
+                    || root.TryGetProperty("burstPlan", out _)
+                    || root.TryGetProperty("mitigationPlan", out _)
+                    || root.TryGetProperty("jobResponse", out _)
+                    || root.TryGetProperty("rules", out _)
+                    || root.TryGetProperty("scripts", out _);
+
+                if (isJobFile)
+                {
+                    try
+                    {
+                        TimelineDocumentValidator.Validate(root, filePath, requireAcrId: true);
+                    }
+                    catch (FormatException ex)
+                    {
+                        return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}");
+                    }
+
+                    TimelineSchedule? encounterSchedule = null;
+                    if (root.TryGetProperty("encounterId", out var encIdEl)
+                        && encIdEl.ValueKind == JsonValueKind.String
+                        && encIdEl.GetString() is { Length: > 0 } encounterId)
+                    {
+                        if (!TryResolveEncounterSchedule(filePath, encounterId, out encounterSchedule, out var encOutcome, out var encDiagnostic))
+                            return new(encOutcome, null, filePath, encDiagnostic);
+
+                        var actualHash = TimelineScheduleHash.Of(encounterSchedule!);
+                        var declaredHash = root.TryGetProperty("encounterHash", out var hashEl) && hashEl.ValueKind == JsonValueKind.String
+                            ? hashEl.GetString()
+                            : null;
+                        if (!string.Equals(declaredHash, actualHash, StringComparison.Ordinal))
+                        {
+                            return new(
+                                EncounterTimelineLoadOutcome.InvalidJson,
+                                null,
+                                filePath,
+                                $"Encounter hash mismatch for '{encounterId}': expected '{declaredHash ?? "<missing>"}', actual '{actualHash}'.");
+                        }
+                    }
+
+                    try
+                    {
+                        publication = TimelineJobLowering.Lower(root, encounterSchedule, sessionKey, filePath);
+                    }
+                    catch (FormatException ex)
+                    {
+                        return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}");
+                    }
+                }
+                else
+                {
+                    try { publication = TimelineJsonReader.Parse(json, sessionKey); }
+                    catch (FormatException ex) { return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}"); }
+                }
+            }
+        }
+
+        // 同目录 `responses/<文件名>.json` 存在且尚未附带 ResponsePayload 时贴回。
+        if (publication.Schedule is { ResponsePayload: null } existingSchedule)
         {
             var responsePath = Path.Combine(
                 Path.GetDirectoryName(filePath) ?? string.Empty,
@@ -140,7 +305,7 @@ public sealed class EncounterTimelineLoader
                 {
                     publication = publication with
                     {
-                        Schedule = TimelineResponseWindows.Bind(schedule, File.ReadAllText(responsePath), responsePath),
+                        Schedule = TimelineResponseWindows.Bind(existingSchedule, File.ReadAllText(responsePath), responsePath),
                     };
                 }
                 catch (FormatException ex)
@@ -157,7 +322,265 @@ public sealed class EncounterTimelineLoader
         if (!ValidateReferences(publication, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, out var diagnostic))
             return new(EncounterTimelineLoadOutcome.InvalidReference, null, filePath, diagnostic);
 
-        return new(EncounterTimelineLoadOutcome.Loaded, publication, filePath, "Loaded.");
+        CompiledTimelineScript? compiledScript = null;
+        string? scriptInitFailureReason = null;
+        if (publication.ScriptPaths is { Length: > 0 } scriptPaths)
+        {
+            if (!TryLoadAndCompileScripts(
+                    filePath,
+                    scriptPaths,
+                    out compiledScript,
+                    out scriptInitFailureReason,
+                    out var scriptOutcome,
+                    out var scriptDiagnostic))
+            {
+                return new(scriptOutcome, null, filePath, scriptDiagnostic);
+            }
+        }
+
+        return new(EncounterTimelineLoadOutcome.Loaded, publication, filePath, "Loaded.", compiledScript, scriptInitFailureReason);
+    }
+
+    private bool TryLoadAndCompileScripts(
+        string timelineFilePath,
+        string[] scriptPaths,
+        out CompiledTimelineScript? compiledScript,
+        out string? initFailureReason,
+        out EncounterTimelineLoadOutcome failureOutcome,
+        out string failureDiagnostic)
+    {
+        compiledScript = null;
+        initFailureReason = null;
+        failureOutcome = EncounterTimelineLoadOutcome.None;
+        failureDiagnostic = string.Empty;
+
+        var fullTimelinePath = Path.GetFullPath(timelineFilePath);
+        var timelineDir = Path.GetDirectoryName(fullTimelinePath);
+        if (string.IsNullOrEmpty(timelineDir))
+        {
+            failureOutcome = EncounterTimelineLoadOutcome.InvalidReference;
+            failureDiagnostic = "Cannot resolve directory for timeline scripts.";
+            return false;
+        }
+
+        var timelineDirWithSep = timelineDir.EndsWith(Path.DirectorySeparatorChar)
+            ? timelineDir
+            : timelineDir + Path.DirectorySeparatorChar;
+
+        var sources = new List<TimelineScriptSource>(scriptPaths.Length);
+        for (var i = 0; i < scriptPaths.Length; i++)
+        {
+            var relPath = scriptPaths[i];
+            if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(relPath, out var normalizedRel, out var reason))
+            {
+                failureOutcome = EncounterTimelineLoadOutcome.InvalidReference;
+                failureDiagnostic = $"Invalid script path '{relPath}': {reason}.";
+                return false;
+            }
+
+            var candidatePath = Path.GetFullPath(Path.Combine(timelineDir, normalizedRel));
+            if (!candidatePath.StartsWith(timelineDirWithSep, StringComparison.OrdinalIgnoreCase))
+            {
+                failureOutcome = EncounterTimelineLoadOutcome.InvalidReference;
+                failureDiagnostic = $"Script path '{relPath}' escapes timeline directory.";
+                return false;
+            }
+
+            if (!File.Exists(candidatePath))
+            {
+                failureOutcome = EncounterTimelineLoadOutcome.InvalidReference;
+                failureDiagnostic = $"Referenced timeline script not found: '{normalizedRel}'.";
+                return false;
+            }
+
+            try
+            {
+                var sourceText = File.ReadAllText(candidatePath);
+                sources.Add(new TimelineScriptSource(normalizedRel, candidatePath, sourceText));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failureOutcome = EncounterTimelineLoadOutcome.InvalidJson;
+                failureDiagnostic = $"Timeline script read failed '{normalizedRel}': {ex.Message}";
+                return false;
+            }
+        }
+
+        var cacheDir = TryLocateTimelinesRootAndTerritory(fullTimelinePath, out var timelinesRoot, out _)
+            ? Path.Combine(timelinesRoot, ".cache")
+            : Path.Combine(timelineDir, ".cache");
+
+        var coreDir = ResolveCoreAssemblyDirectory();
+        var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(sources, cacheDir, coreDir);
+
+        for (var i = 0; i < compileResult.Diagnostics.Count; i++)
+        {
+            var d = compileResult.Diagnostics[i];
+            if (d.Severity == TimelineScriptDiagnosticSeverity.Warning)
+                CoreLogger.Warning($"Timeline script warning: {d}");
+        }
+
+        if (!compileResult.Success || compileResult.Compiled is null)
+        {
+            var allInitFailures = compileResult.Diagnostics.Count > 0;
+            for (var i = 0; i < compileResult.Diagnostics.Count; i++)
+            {
+                if (compileResult.Diagnostics[i].Severity == TimelineScriptDiagnosticSeverity.Error
+                    && compileResult.Diagnostics[i].Code != "SCRIPT-INIT")
+                {
+                    allInitFailures = false;
+                    break;
+                }
+            }
+
+            if (allInitFailures)
+            {
+                initFailureReason = compileResult.Diagnostics[0].Message;
+                return true;
+            }
+
+            failureOutcome = EncounterTimelineLoadOutcome.InvalidJson;
+            failureDiagnostic = FormatFirstErrorDiagnostics(compileResult.Diagnostics);
+            return false;
+        }
+
+        compiledScript = compileResult.Compiled;
+        return true;
+    }
+
+    private string? ResolveCoreAssemblyDirectory()
+    {
+        var pluginDir = _pluginInterface?.AssemblyLocation.Directory?.FullName;
+        if (!string.IsNullOrWhiteSpace(pluginDir))
+        {
+            var nestedCore = Path.Combine(pluginDir, "AEAssist4");
+            if (Directory.Exists(nestedCore))
+                return nestedCore;
+            return pluginDir;
+        }
+
+        var resolvedCorePath = CoreEntry.ResolveAssemblyFilePath(null, null);
+        return resolvedCorePath is null ? AppContext.BaseDirectory : Path.GetDirectoryName(resolvedCorePath);
+    }
+
+    private static string FormatFirstErrorDiagnostics(IReadOnlyList<TimelineScriptDiagnostic> diagnostics)
+    {
+        var messages = new List<string>(3);
+        for (var i = 0; i < diagnostics.Count && messages.Count < 3; i++)
+        {
+            if (diagnostics[i].Severity == TimelineScriptDiagnosticSeverity.Error)
+                messages.Add(diagnostics[i].ToString());
+        }
+        return messages.Count > 0
+            ? $"Timeline script compilation/security error: {string.Join(" | ", messages)}"
+            : "Timeline script compilation failed.";
+    }
+
+    private static bool TryResolveEncounterSchedule(
+        string jobFilePath,
+        string encounterId,
+        out TimelineSchedule? schedule,
+        out EncounterTimelineLoadOutcome outcome,
+        out string diagnostic)
+    {
+        schedule = null;
+        outcome = EncounterTimelineLoadOutcome.None;
+        diagnostic = string.Empty;
+
+        if (!TryLocateTimelinesRootAndTerritory(jobFilePath, out var timelinesRoot, out var territoryFolder))
+        {
+            outcome = EncounterTimelineLoadOutcome.InvalidReference;
+            diagnostic = $"Referenced encounter '{encounterId}' cannot be resolved outside a Timelines directory.";
+            return false;
+        }
+
+        string? encounterPath = FindEncounterFile(Path.Combine(timelinesRoot, "encounters", territoryFolder), encounterId)
+            ?? FindEncounterFile(Path.Combine(timelinesRoot, "encounters", "default"), encounterId);
+
+        if (encounterPath is null)
+        {
+            outcome = EncounterTimelineLoadOutcome.InvalidReference;
+            diagnostic = $"Referenced encounter '{encounterId}' was not found under '{Path.Combine(timelinesRoot, "encounters")}'.";
+            return false;
+        }
+
+        try
+        {
+            var encounterJson = File.ReadAllText(encounterPath);
+            using var doc = JsonDocument.Parse(encounterJson);
+            TimelineDocumentValidator.Validate(doc.RootElement, encounterPath, requireAcrId: false);
+            schedule = TimelineScheduleReader.Read(doc.RootElement.GetProperty("schedule"), encounterPath);
+            return true;
+        }
+        catch (Exception ex) when (TimelineJsonReader.IsShapeError(ex))
+        {
+            outcome = EncounterTimelineLoadOutcome.InvalidJson;
+            diagnostic = $"Encounter '{encounterId}' schema error: {ex.Message}";
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            outcome = EncounterTimelineLoadOutcome.InvalidJson;
+            diagnostic = $"Encounter '{encounterId}' read failed: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static bool TryLocateTimelinesRootAndTerritory(string jobFilePath, out string timelinesRoot, out string territoryFolder)
+    {
+        // 标准布局：<config>/Timelines/jobs/{territory}/{acrId}/{name}.job.json
+        var acrDir = Path.GetDirectoryName(Path.GetFullPath(jobFilePath));
+        var territoryDir = acrDir is null ? null : Path.GetDirectoryName(acrDir);
+        var jobsDir = territoryDir is null ? null : Path.GetDirectoryName(territoryDir);
+        var rootDir = jobsDir is null ? null : Path.GetDirectoryName(jobsDir);
+
+        if (rootDir is not null
+            && jobsDir is not null
+            && string.Equals(Path.GetFileName(jobsDir), "jobs", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Path.GetFileName(rootDir), TimelinesFolderName, StringComparison.OrdinalIgnoreCase))
+        {
+            timelinesRoot = rootDir;
+            territoryFolder = Path.GetFileName(territoryDir)!;
+            return true;
+        }
+
+        // 回退：向上查找名为 Timelines 的祖先目录。
+        var cursor = acrDir;
+        while (!string.IsNullOrEmpty(cursor))
+        {
+            if (string.Equals(Path.GetFileName(cursor), TimelinesFolderName, StringComparison.OrdinalIgnoreCase))
+            {
+                timelinesRoot = cursor;
+                territoryFolder = "default";
+                return true;
+            }
+            cursor = Path.GetDirectoryName(cursor);
+        }
+
+        timelinesRoot = string.Empty;
+        territoryFolder = string.Empty;
+        return false;
+    }
+
+    private static string? FindEncounterFile(string directory, string encounterId)
+    {
+        if (!Directory.Exists(directory))
+            return null;
+
+        var direct = Path.Combine(directory, encounterId + ".encounter.json");
+        if (File.Exists(direct))
+            return direct;
+
+        foreach (var file in Directory.EnumerateFiles(directory, "*.encounter.json"))
+        {
+            if (TryReadEncounterIdentity(file, out var id, out _)
+                && string.Equals(id, encounterId, StringComparison.Ordinal))
+            {
+                return file;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>校验外部 timeline 全部 action 与 condition 引用命中 rotation 声明的声明名单。</summary>
@@ -177,7 +600,6 @@ public sealed class EncounterTimelineLoader
         return ValidateNode(timeline.Root, mutationKeys, commandNames, hotkeyKeys, actionKeys, variableNames, factNames, out diagnostic);
     }
 
-    // 节点树是递归结构，校验要跟着递归走：动作节点查动作引用，等待节点查条件引用。
     private static bool ValidateNode(
         TimelineNode node,
         IReadOnlySet<string> mutationKeys,
@@ -198,8 +620,6 @@ public sealed class EncounterTimelineLoader
                 return true;
 
             case TimelineWaitNode wait:
-                // `action` 条件引用的也是 ACR 的 catalog 键。它若不在白名单里：写错不报错，
-                // 运行期在动作表里查不到就当条件为假，表现为"这条 wait 静默永不通过"。
                 return ValidateCondition(wait.Condition, actionKeys, variableNames, factNames, out diagnostic);
 
             case TimelineSequenceNode sequence:
@@ -212,7 +632,6 @@ public sealed class EncounterTimelineLoader
                 return ValidateNodes(loop.Children, mutationKeys, commandNames, hotkeyKeys, actionKeys, variableNames, factNames, out diagnostic);
 
             default:
-                // 延迟节点没有可校验的引用。
                 diagnostic = string.Empty;
                 return true;
         }
@@ -263,8 +682,12 @@ public sealed class EncounterTimelineLoader
         }
     }
 
-    // 条件是一棵树（not / all / any 带子条件），逐层走下去找 action 条件与变量引用。
-    private static bool ValidateCondition(TimelineCondition condition, IReadOnlySet<string> actionKeys, IReadOnlySet<string> variableNames, IReadOnlySet<string> factNames, out string diagnostic)
+    private static bool ValidateCondition(
+        TimelineCondition condition,
+        IReadOnlySet<string> actionKeys,
+        IReadOnlySet<string> variableNames,
+        IReadOnlySet<string> factNames,
+        out string diagnostic)
     {
         switch (condition)
         {
@@ -289,7 +712,12 @@ public sealed class EncounterTimelineLoader
         }
     }
 
-    private static bool ValidateConditions(TimelineCondition[] conditions, IReadOnlySet<string> actionKeys, IReadOnlySet<string> variableNames, IReadOnlySet<string> factNames, out string diagnostic)
+    private static bool ValidateConditions(
+        TimelineCondition[] conditions,
+        IReadOnlySet<string> actionKeys,
+        IReadOnlySet<string> variableNames,
+        IReadOnlySet<string> factNames,
+        out string diagnostic)
     {
         for (var index = 0; index < conditions.Length; index++)
         {
@@ -300,12 +728,10 @@ public sealed class EncounterTimelineLoader
         return true;
     }
 
-    // 只读顶层身份字段。读不出来（文件坏了 / schema 版本不认识 / 没写 acrId）的不列进候选，
-    // 但要给出行之有效的诊断：数据从包里搬到配置目录之后，"放错地方 / 忘写 acrId / 还是旧 schema"
-    // 会变成常态，静默跳过等于让"时间轴没生效"无从查起。
-    private static bool TryReadIdentity(string filePath, out string acrId, out string diagnostic)
+    private static bool TryReadIdentity(string filePath, out string acrId, out string? encounterId, out string diagnostic)
     {
         acrId = string.Empty;
+        encounterId = null;
         diagnostic = string.Empty;
         try
         {
@@ -332,16 +758,44 @@ public sealed class EncounterTimelineLoader
                 diagnostic = "top-level acrId is blank";
                 return false;
             }
+            if (root.TryGetProperty("encounterId", out var encEl) && encEl.ValueKind == JsonValueKind.String)
+                encounterId = encEl.GetString();
             return true;
         }
-        // 和 TimelineJsonReader.Parse 收同一族异常：`"schemaVersion": "3"` 这种引号包起来的写法
-        // 抛的是 InvalidOperationException，漏掉它会让扫目录整个抛出去。
         catch (Exception ex) when (TimelineJsonReader.IsShapeError(ex)) { diagnostic = $"JSON parse failed: {ex.Message}"; return false; }
         catch (IOException ex) { diagnostic = $"file read failed: {ex.Message}"; return false; }
         catch (UnauthorizedAccessException ex) { diagnostic = $"file read failed: {ex.Message}"; return false; }
     }
 
-    // 同一份文件只报一次。
+    private static bool TryReadEncounterIdentity(string filePath, out string? encounterId, out string diagnostic)
+    {
+        encounterId = null;
+        diagnostic = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(filePath));
+            var root = document.RootElement;
+            if (!root.TryGetProperty("schemaVersion", out var version))
+            {
+                diagnostic = "top-level schemaVersion is missing";
+                return false;
+            }
+            if (version.GetInt32() != TimelineJsonReader.SupportedSchemaVersion)
+            {
+                diagnostic = $"unsupported schemaVersion (expected {TimelineJsonReader.SupportedSchemaVersion})";
+                return false;
+            }
+            if (root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String)
+                encounterId = idEl.GetString();
+            else
+                encounterId = Path.GetFileNameWithoutExtension(filePath);
+            return true;
+        }
+        catch (Exception ex) when (TimelineJsonReader.IsShapeError(ex)) { diagnostic = $"JSON parse failed: {ex.Message}"; return false; }
+        catch (IOException ex) { diagnostic = $"file read failed: {ex.Message}"; return false; }
+        catch (UnauthorizedAccessException ex) { diagnostic = $"file read failed: {ex.Message}"; return false; }
+    }
+
     private void WarnIdentityOnce(string filePath, string diagnostic)
     {
         if (_identityWarnings.Add(filePath))

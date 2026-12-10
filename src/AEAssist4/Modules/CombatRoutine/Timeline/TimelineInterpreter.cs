@@ -67,6 +67,10 @@ public sealed class TimelineInterpreter(
     private PackageSessionKey _ownerSessionKey;
     private bool _paused;
     private bool _running;
+    private readonly EncounterPhaseTracker _phaseTracker = new();
+
+    /// <summary>当前阶段状态机快照。</summary>
+    public TimelinePhaseState PhaseState => _phaseTracker.CurrentState;
 
     /// <summary>当前变量表（只读视图）。生产代码里没有读取方，供诊断与测试用。</summary>
     public IReadOnlyDictionary<string, TimelineValue> Variables => _variableValues;
@@ -118,6 +122,7 @@ public sealed class TimelineInterpreter(
         _frameIndex = 0;
         _variables = publication.Variables;
         _ownerSessionKey = currentSessionKey;
+        _phaseTracker.SetGraph(publication.Schedule?.PhaseGraph);
         ResetRun();
         return TimelineRejectionReason.None;
     }
@@ -128,7 +133,7 @@ public sealed class TimelineInterpreter(
     /// <summary>
     /// 推进一帧。战斗相关（在战斗中或倒计时进行中）时自动启动；脱战自动复位，下次进战斗从头跑。
     /// </summary>
-    public void Tick(in CombatFrame frame, ITimelineFactSource? facts = null)
+    public void Tick(in CombatFrame frame, ITimelineFactSource? facts = null, TimelineScriptHost? scriptHost = null)
     {
         if (_kinds.Length == 0)
             return;
@@ -136,7 +141,10 @@ public sealed class TimelineInterpreter(
         if (!IsCombatRelevant(frame))
         {
             if (_running)
+            {
+                scriptHost?.OnFightEnd();
                 ResetRun();
+            }
             return;
         }
         if (_paused)
@@ -144,15 +152,48 @@ public sealed class TimelineInterpreter(
 
         // 换运行时会话（换号 / 宿主重启）等于换一场：旧 run 的状态与变量全部作废。
         if (_running && frame.Header.RuntimeSessionId != _lastRuntimeSessionId)
+        {
+            scriptHost?.OnFightEnd();
             ResetRun();
+        }
         _lastRuntimeSessionId = frame.Header.RuntimeSessionId;
 
+        var startingFight = !_running;
         _facts = facts;
         _running = true;
         _frameIndex++;
         _stepsThisFrame = 0;
         ApplyPendingVariables();
-        Advance(0, frame, frame.Header.SampledAtMs);
+
+        var prevPhaseId = _phaseTracker.CurrentState.PhaseId;
+        var prevTransitions = _phaseTracker.CurrentState.TransitionCount;
+        var phaseState = _phaseTracker.Tick(in frame, _variableValues);
+
+        if (scriptHost is not null)
+        {
+            scriptHost.BeginFrame(in frame, phaseState, _variableValues, facts);
+            if (startingFight)
+                scriptHost.OnFightStart();
+            if (phaseState.PhaseId is { } phaseId
+                && (startingFight
+                    || !string.Equals(phaseId, prevPhaseId, StringComparison.Ordinal)
+                    || phaseState.TransitionCount != prevTransitions))
+            {
+                scriptHost.OnPhaseEnter(phaseId);
+            }
+            scriptHost.OnFrame(in frame);
+        }
+
+        Advance(0, frame, frame.Header.SampledAtMs, scriptHost);
+    }
+
+    /// <summary>缓冲写入一个已声明的时间轴变量，将在下一次 <see cref="Tick"/> 生效。</summary>
+    public bool QueueVariableMutation(string name, TimelineValue value)
+    {
+        if (!_variableValues.TryGetValue(name, out var existing) || existing.Kind != value.Kind)
+            return false;
+        _pendingVariables.Add((name, value));
+        return true;
     }
 
     /// <summary>
@@ -172,7 +213,7 @@ public sealed class TimelineInterpreter(
 
     // 推进一个节点；返回 true 表示该节点（含整棵子树）已完成。
     // 返回 false 表示它停在某个等待上——调用方必须立刻停止推进，否则同一条链会把后续节点提前跑掉。
-    private bool Advance(int index, in CombatFrame frame, long nowMs)
+    private bool Advance(int index, in CombatFrame frame, long nowMs, TimelineScriptHost? scriptHost)
     {
         if (_done[index])
             return true;
@@ -186,7 +227,7 @@ public sealed class TimelineInterpreter(
             {
                 for (; _cursor[index] < _childCounts[index]; _cursor[index]++)
                 {
-                    if (!Advance(Child(index, _cursor[index]), frame, nowMs))
+                    if (!Advance(Child(index, _cursor[index]), frame, nowMs, scriptHost))
                         return false;
                 }
                 return _done[index] = true;
@@ -199,7 +240,7 @@ public sealed class TimelineInterpreter(
                     var child = Child(index, offset);
                     if (_done[child])
                         continue;
-                    if (!Advance(child, frame, nowMs))
+                    if (!Advance(child, frame, nowMs, scriptHost))
                         continue;
                     // FirstWins：整体当场完成，其余分支不再推进（作废）。
                     if (_parallelModes[index] == TimelineParallelMode.FirstWins)
@@ -222,7 +263,7 @@ public sealed class TimelineInterpreter(
                 {
                     for (var offset = 0; offset < _childCounts[index]; offset++)
                     {
-                        if (!Advance(Child(index, offset), frame, nowMs))
+                        if (!Advance(Child(index, offset), frame, nowMs, scriptHost))
                             return false;
                     }
                     // 一轮走完，整棵子树进入下一轮。复位分两半，**只有 `delay` 槽位**多走一步：
@@ -252,7 +293,7 @@ public sealed class TimelineInterpreter(
                 // 本帧已经完成过一次就不再重入——这是 WhileTrue 语义与防自旋的共同落点。
                 if (_firedFrame[index] == _frameIndex)
                     return false;
-                if (TimelineConditionEvaluator.Evaluate(_conditions[_payloadIndex[index]], frame, _variableValues, _facts) != TimelineTruth.True)
+                if (TimelineConditionEvaluator.Evaluate(_conditions[_payloadIndex[index]], frame, _variableValues, _facts, _phaseTracker.CurrentState, scriptHost) != TimelineTruth.True)
                     return false;
                 _firedFrame[index] = _frameIndex;
                 return _done[index] = true;
@@ -325,6 +366,7 @@ public sealed class TimelineInterpreter(
         _facts = null;
         _dispatchedCount = 0;
         _pendingVariables.Clear();
+        _phaseTracker.Reset();
         // 树在这一次 run 里整体重来：每个节点的完成位、游标与截止时刻都清掉。`_firedFrame`
         // 不在其中——它存的是帧号，而 `_frameIndex` 只增不减（Publish 之外没有重置点），
         // 所以上一个 run 留下的帧号在新 run 里天然不再相等，清了反而是多此一举。
@@ -582,6 +624,7 @@ public sealed class TimelineInterpreter(
             TimelineVariableMutationAction value => !string.IsNullOrWhiteSpace(value.Name),
             SettingMutationAction value => !string.IsNullOrWhiteSpace(value.MutationKey),
             HotkeyInvocationAction value => !string.IsNullOrWhiteSpace(value.HotkeyKey),
+            ScriptInvocationAction value => !string.IsNullOrWhiteSpace(value.Entry),
             _ => false
         };
     }

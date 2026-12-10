@@ -204,7 +204,7 @@ public static class FflogsV2ScheduleDraft
             writer.WriteEndArray();
             writer.WriteStartArray("targets");
             writer.WriteEndArray();
-            // 爆发时段不在副本轴里（schema 3）：草稿只写 Boss 与怪物的事实，窗口由 `solve response` 解。
+            // 爆发时段不在副本轴里（schema 4）：草稿只写 Boss 与怪物的事实，窗口由 `solve response` 或 `.job.json` 解。
             writer.WriteEndObject();
 
             writer.WriteStartArray("evidence");

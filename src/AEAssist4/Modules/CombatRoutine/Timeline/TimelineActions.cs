@@ -1,3 +1,5 @@
+using AEAssist4.CombatRoutine.Contracts;
+
 namespace AEAssist4.CombatRoutine;
 
 // 时间轴能执行的动作，全部是纯值。动作不直接提交游戏技能——它只能拉动 ACR 声明过的把手
@@ -31,3 +33,8 @@ public sealed record SettingMutationAction(
 public sealed record HotkeyInvocationAction(
     // 热键 key。
     string HotkeyKey) : TimelineTriggerAction;
+
+/// <summary>调用受控 C# 脚本命名动作（委派给 <see cref="ITimelineScript.ExecuteAction"/>）。</summary>
+public sealed record ScriptInvocationAction(
+    // 脚本动作入口名（非空）。
+    string Entry) : TimelineTriggerAction;

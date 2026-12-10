@@ -4,16 +4,12 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.CombatRoutine;
 
 /// <summary>
-/// 把外部 timeline JSON 解析成 <see cref="TimelinePublication"/> 纯值。
-/// 每个对象用 "kind" 字段区分子类型——**认不出的 kind 直接抛**，到加载层就变成整份 timeline 被拒。
-/// 格式参考见 <c>docs/combat-routine-timeline-format.md</c>。
+/// 把外部 timeline JSON 解析成 <see cref="TimelinePublication"/> 纯值（schema v4）。
+/// 每个对象用 "kind" 字段区分子类型——认不出的 kind 直接抛，到加载层就变成整份 timeline 被拒。
 /// </summary>
 internal static class TimelineJsonReader
 {
-    /// <summary>
-    /// 支持的 schema 版本。v2 起顶层是统一文档：`root`（触发器树）与 `schedule`（环境数据）
-    /// 至少一个；旧 schema 3 与 schema 1 直接拒——不做兼容层，两套模型并存才是最大的理解成本。
-    /// </summary>
+    /// <summary>支持的 schema 版本。</summary>
     public const int SupportedSchemaVersion = TimelineDocumentValidator.SupportedSchemaVersion;
 
     public static TimelinePublication Parse(string json, PackageSessionKey sessionKey)
@@ -22,20 +18,12 @@ internal static class TimelineJsonReader
         {
             return ParseCore(json, sessionKey);
         }
-        // JSON 语法合法、但字段写错（枚举拼错 / 字段缺失 / 类型不对）时，System.Text.Json 抛的是
-        // ArgumentException、KeyNotFoundException、InvalidOperationException 这一族，不是 FormatException。
-        // 在这一层统一翻译成 FormatException：调用方只需要认识"这份文件读不了"这一种结局。
-        // 不在这里兜底的话，一个拼错的枚举值会从 RunFrame 一路炸到框架线程——而 spec 要求"文件写坏，
-        // 记录警告、退回无 timeline、职业循环照常运行"。
         catch (Exception ex) when (IsShapeError(ex))
         {
             throw new FormatException(ex.Message, ex);
         }
     }
 
-    // 只翻译"这份 JSON 写坏了"这一类异常。真出 bug（空引用、下标越界）照旧往上抛，
-    // 不能被当成格式错误静默掩盖。候选扫描（`EncounterTimelineLoader.TryReadIdentity`）自己读
-    // 顶层字段，也要用同一份名单，免得两处的口径漂开。
     internal static bool IsShapeError(Exception exception) => exception
         is JsonException or FormatException or ArgumentException or InvalidOperationException
         or KeyNotFoundException or OverflowException or NotSupportedException;
@@ -47,6 +35,7 @@ internal static class TimelineJsonReader
         var schemaVersion = root.GetInt32OrDefault("schemaVersion", 0);
         if (schemaVersion != SupportedSchemaVersion)
             throw new FormatException($"Unsupported schemaVersion {schemaVersion} (expected {SupportedSchemaVersion}).");
+
         // acrId 必填：它是"这份时间轴属于谁"的唯一依据，缺了就没法在候选里定位，宁可当场拒绝。
         if (root.GetStringOrDefault("acrId", string.Empty) is not { Length: > 0 } acrId || string.IsNullOrWhiteSpace(acrId))
             throw new FormatException("Top-level acrId is required.");
@@ -65,10 +54,13 @@ internal static class TimelineJsonReader
         var schedule = root.TryGetProperty("schedule", out var scheduleElement)
             ? TimelineScheduleReader.Read(scheduleElement, "timeline")
             : null;
-        return new TimelinePublication(sessionKey, node, variables, schedule);
+        var scriptPaths = root.TryGetProperty("scripts", out var scriptsElement)
+            ? ParseScriptPaths(scriptsElement, "timeline")
+            : null;
+        return new TimelinePublication(sessionKey, node, variables, schedule, scriptPaths);
     }
 
-    private static TimelineNode ParseNode(JsonElement element)
+    internal static TimelineNode ParseNode(JsonElement element)
     {
         var kind = element.GetProperty("kind").GetString()!;
         switch (kind)
@@ -100,7 +92,7 @@ internal static class TimelineJsonReader
         return nodes;
     }
 
-    private static TimelineVariableDefinition[] ParseVariables(JsonElement element)
+    internal static TimelineVariableDefinition[] ParseVariables(JsonElement element)
     {
         var definitions = new TimelineVariableDefinition[element.GetArrayLength()];
         var index = 0;
@@ -113,7 +105,7 @@ internal static class TimelineJsonReader
         return definitions;
     }
 
-    private static TimelineTriggerAction[] ParseActions(JsonElement element)
+    internal static TimelineTriggerAction[] ParseActions(JsonElement element)
     {
         var actions = new TimelineTriggerAction[element.GetArrayLength()];
         var index = 0;
@@ -128,11 +120,16 @@ internal static class TimelineJsonReader
         switch (kind)
         {
             case "setting": return new SettingMutationAction(element.GetProperty("mutationKey").GetString()!);
-            // "plan" 没有对应 action 了：外部数据不得命名 plan，只能写偏好（setting）让 ACR 自己决定。
-            // 旧文件里的 plan action 走 default 分支被拒，诊断里会看到 "Unknown action kind 'plan'"。
             case "command": return new NamedCommandInvocationAction(element.GetProperty("name").GetString()!);
             case "hotkey": return new HotkeyInvocationAction(element.GetProperty("hotkeyKey").GetString()!);
             case "variable": return new TimelineVariableMutationAction(element.GetProperty("name").GetString()!, ParseValue(element.GetProperty("value"), Enum.Parse<TimelineValueKind>(element.GetStringOrDefault("valueKind", "Bool"))));
+            case "script":
+            {
+                var entry = element.GetProperty("entry").GetString();
+                if (string.IsNullOrWhiteSpace(entry))
+                    throw new FormatException("Script action entry must be a non-empty string.");
+                return new ScriptInvocationAction(entry);
+            }
             default: throw new FormatException($"Unknown action kind '{kind}'.");
         }
     }
@@ -148,19 +145,72 @@ internal static class TimelineJsonReader
             case "any": return new TimelineAnyCondition(ParseConditionList(element.GetProperty("operands")));
             case "compare": return new TimelineCompareCondition(Enum.Parse<TimelineFactKind>(element.GetProperty("fact").GetString()!), Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
             case "encounter": return new TimelineEncounterCondition(Enum.Parse<TimelineEncounterFact>(element.GetProperty("fact").GetString()!), Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
+            case "phase":
+            {
+                var fact = Enum.Parse<TimelinePhaseFact>(element.GetProperty("fact").GetString()!);
+                var op = Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!);
+                return fact == TimelinePhaseFact.PhaseId
+                    ? new TimelinePhaseCondition(fact, op, 0, element.GetProperty("value").GetString()!)
+                    : new TimelinePhaseCondition(fact, op, element.GetProperty("value").GetInt64());
+            }
+            case "entity":
+            {
+                var fact = Enum.Parse<TimelineEntityFact>(element.GetProperty("fact").GetString()!);
+                var op = Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!);
+                var value = element.GetProperty("value").GetInt64();
+                uint? dataId = element.TryGetProperty("dataId", out var dataIdEl) && dataIdEl.ValueKind != JsonValueKind.Null ? dataIdEl.GetUInt32() : null;
+                uint? bnpcNameId = element.TryGetProperty("bnpcNameId", out var bnpcEl) && bnpcEl.ValueKind != JsonValueKind.Null ? bnpcEl.GetUInt32() : null;
+                var bossOnly = element.TryGetProperty("bossOnly", out var bossEl) && bossEl.ValueKind == JsonValueKind.True;
+                return new TimelineEntityCondition(fact, op, value, dataId, bnpcNameId, bossOnly);
+            }
             // 职业无关的量谱条件：`fact` 直接就是包要的字段名，不在宿主侧枚举化——加一个职业不需要改宿主。
-            // 历史 `bardGauge` 写法在解析期统一映射为通用 `TimelineJobGaugeCondition`，求值全部交由职业包。
             case "bardGauge":
             case "jobGauge": return new TimelineJobGaugeCondition(element.GetProperty("fact").GetString()!, Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
             case "action": return new TimelineActionCondition(new ActionCatalogKey(element.GetProperty("actionKey").GetString()!), Enum.Parse<TimelineActionFact>(element.GetProperty("fact").GetString()!), Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64());
-            case "sourceStatus": return new TimelineSourceStatusCondition(element.GetProperty("statusId").GetUInt32(), element.GetProperty("targetObjectId").GetUInt64(), element.TryGetProperty("sourceObjectId", out var source) ? source.GetUInt64() : null, element.TryGetProperty("minimumRemainingMs", out var minimum) ? minimum.GetInt64() : null);
+            case "sourceStatus":
+            case "statusByDataId":
+            {
+                var statusId = element.GetProperty("statusId").GetUInt32();
+                var targetScope = ParseStatusTargetScope(element.TryGetProperty("targetScope", out var scopeEl) ? scopeEl.GetString() : null);
+                uint? targetDataId = element.TryGetProperty("targetDataId", out var targetDataIdEl) && targetDataIdEl.ValueKind != JsonValueKind.Null ? targetDataIdEl.GetUInt32() : null;
+                var targetObjectId = element.TryGetProperty("targetObjectId", out var targetObjEl) && targetObjEl.ValueKind != JsonValueKind.Null ? targetObjEl.GetUInt64() : 0UL;
+                ulong? sourceObjectId = element.TryGetProperty("sourceObjectId", out var source) && source.ValueKind != JsonValueKind.Null ? source.GetUInt64() : null;
+                long? minimumRemainingMs = element.TryGetProperty("minimumRemainingMs", out var minimum) && minimum.ValueKind != JsonValueKind.Null ? minimum.GetInt64() : null;
+                return new TimelineSourceStatusCondition(statusId, targetObjectId, sourceObjectId, minimumRemainingMs, targetScope, targetDataId);
+            }
             case "target": return new TimelineTargetCondition(Enum.Parse<TimelineTargetFact>(element.GetProperty("fact").GetString()!), Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), element.GetProperty("value").GetInt64(), element.GetUInt64OrDefault("objectId", 0));
-            case "event": return new TimelineEventCondition(element.GetProperty("eventKind").GetByte(), element.TryGetProperty("dataId", out var dataId) ? dataId.GetUInt32() : null, element.TryGetProperty("objectId", out var objectId) ? objectId.GetUInt64() : null, element.TryGetProperty("targetObjectId", out var targetObjectId) ? targetObjectId.GetUInt64() : null, element.TryGetProperty("rejected", out var rejected) ? rejected.GetBoolean() : null);
+            case "event":
+            {
+                var eventKind = element.GetProperty("eventKind").GetByte();
+                uint? dataId = element.TryGetProperty("dataId", out var dataIdEl) && dataIdEl.ValueKind != JsonValueKind.Null ? dataIdEl.GetUInt32() : null;
+                ulong? objectId = element.TryGetProperty("objectId", out var objectIdEl) && objectIdEl.ValueKind != JsonValueKind.Null ? objectIdEl.GetUInt64() : null;
+                ulong? targetObjectId = element.TryGetProperty("targetObjectId", out var targetObjectIdEl) && targetObjectIdEl.ValueKind != JsonValueKind.Null ? targetObjectIdEl.GetUInt64() : null;
+                bool? rejected = element.TryGetProperty("rejected", out var rejectedEl) && rejectedEl.ValueKind != JsonValueKind.Null ? rejectedEl.GetBoolean() : null;
+                uint? actorDataId = element.TryGetProperty("actorDataId", out var actorDataIdEl) && actorDataIdEl.ValueKind != JsonValueKind.Null ? actorDataIdEl.GetUInt32() : null;
+                return new TimelineEventCondition(eventKind, dataId, objectId, targetObjectId, rejected, actorDataId);
+            }
             case "fact": return new TimelineFactCondition(element.GetProperty("name").GetString()!, Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), ParseValue(element.GetProperty("value"), Enum.Parse<TimelineValueKind>(element.GetStringOrDefault("valueKind", "Bool"))));
             case "variable": return new TimelineVariableCondition(element.GetProperty("name").GetString()!, Enum.Parse<TimelineCompareOperator>(element.GetProperty("op").GetString()!), ParseValue(element.GetProperty("value"), Enum.Parse<TimelineValueKind>(element.GetStringOrDefault("valueKind", "Bool"))));
+            case "script":
+            {
+                var entry = element.GetProperty("entry").GetString();
+                if (string.IsNullOrWhiteSpace(entry))
+                    throw new FormatException("Script condition entry must be a non-empty string.");
+                return new TimelineScriptCondition(entry);
+            }
             default: throw new FormatException($"Unknown condition kind '{kind}'.");
         }
     }
+
+    private static TimelineStatusTargetScope ParseStatusTargetScope(string? scope) => scope switch
+    {
+        null => TimelineStatusTargetScope.ExplicitObjectId,
+        "player" => TimelineStatusTargetScope.Player,
+        "currentTarget" => TimelineStatusTargetScope.CurrentTarget,
+        "boss" => TimelineStatusTargetScope.Boss,
+        "anyParty" => TimelineStatusTargetScope.AnyParty,
+        _ => throw new FormatException($"Unknown status targetScope '{scope}'."),
+    };
 
     private static TimelineCondition[] ParseConditionList(JsonElement element)
     {
@@ -171,7 +221,32 @@ internal static class TimelineJsonReader
         return conditions;
     }
 
-    private static TimelineValue ParseValue(JsonElement element, TimelineValueKind expectedKind)
+    internal static string[] ParseScriptPaths(JsonElement element, string origin)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"{origin}: scripts must be an array.");
+
+        var list = new List<string>(element.GetArrayLength());
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in element.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String
+                || item.GetString() is not { } rawPath
+                || !TimelineDocumentValidator.TryValidateRelativeScriptPath(rawPath, out var normalized, out var reason))
+            {
+                throw new FormatException($"{origin}: invalid scripts entry: must be a valid relative .cs path without '..' traversal.");
+            }
+
+            if (!seen.Add(normalized))
+                throw new FormatException($"{origin}: duplicate scripts entry '{rawPath}'.");
+
+            list.Add(normalized);
+        }
+
+        return list.ToArray();
+    }
+
+    internal static TimelineValue ParseValue(JsonElement element, TimelineValueKind expectedKind)
     {
         return expectedKind switch
         {

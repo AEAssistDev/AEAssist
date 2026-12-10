@@ -68,6 +68,17 @@ public sealed class Rotation
         _commands.Add(new(name));
         return this;
     }
+
+    /// <summary>逐声明注册一个显式命名的 named command 及其 handler。</summary>
+    public Rotation Command(string name, NamedCommandCallback handler)
+    {
+        EnsureMutable();
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(handler);
+        if (!_commandHandlers.TryAdd(name, handler)) throw new ArgumentException($"Duplicate command diagnostic name: {name}", nameof(handler));
+        _commands.Add(new(name));
+        return this;
+    }
     /// <summary>设置循环的 UI 定义。</summary>
     public Rotation Ui(RotationUi ui) { SetOnce(ref _ui, ui, nameof(Ui)); return this; }
     /// <summary>声明 plan 集合；每个 plan 必须已通过 <see cref="PlanDefinition.WithCallback"/> 绑定自己的回调。
@@ -183,6 +194,18 @@ public sealed class Rotation
                     throw new InvalidOperationException($"Hotkey '{hotkey.Key}' is not combat-only but binds a priority request; out-of-combat hotkeys may only bind commands or mutations.");
             }
         }
+    }
+
+    internal AcrCapabilityManifest ExportCapabilityManifest(RotationInfo info, IReadOnlyList<string>? jobGaugeFields)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return AcrCapabilityManifest.Build(
+            info.RotationId.Value,
+            (_catalog ?? Contracts.ActionCatalog.Empty).Entries,
+            _ui,
+            _commands,
+            _facts ?? [],
+            jobGaugeFields);
     }
 
     public void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _mitigation = null; _tankBusterMitigation = null; _dispose = null; _customUiTabs = null; }

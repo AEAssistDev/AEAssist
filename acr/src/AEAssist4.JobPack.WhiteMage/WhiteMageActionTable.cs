@@ -82,6 +82,7 @@ public static class WhiteMageActionTable
         Ability(Bell, 90, 180_000) with { AppliedStatuses = [SelfStatus(BellStatus, 20_000, 5)] },
         Ability(Plenary, 70, 60_000) with { AppliedStatuses = [SelfStatus(ConfessionStatus, 10_000)] },
         Ability(Temperance, 80, 120_000) with { AppliedStatuses = [SelfStatus(TemperanceStatus, 20_000)] },
+        Ability(Surecast, 44, 120_000),
         Ability(Caress, 100, 1000) with
         {
             Preconditions = [OwnsStatus(DivineGraceStatus)], ConsumedStatuses = [DivineGraceStatus],

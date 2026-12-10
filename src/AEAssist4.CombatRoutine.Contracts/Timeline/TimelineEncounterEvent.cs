@@ -1,0 +1,146 @@
+namespace AEAssist4.CombatRoutine.Contracts;
+
+/// <summary>副本机制事件类别，用于区分团伤、死刑、Dot、连续分摊、击退等语义。</summary>
+public enum TimelineEncounterEventKind : byte
+{
+    /// <summary>全屏团队伤害。</summary>
+    Raidwide = 0,
+
+    /// <summary>坦克死刑。</summary>
+    TankBuster = 1,
+
+    /// <summary>持续流血伤害。</summary>
+    Bleed = 2,
+
+    /// <summary>多段连续判定（多段分摊/连续重击）。</summary>
+    MultiHit = 3,
+
+    /// <summary>击退机制。</summary>
+    Knockback = 4,
+
+    /// <summary>分摊机制。</summary>
+    Stack = 5,
+
+    /// <summary>分散机制。</summary>
+    Spread = 6,
+
+    /// <summary>狂暴机制。</summary>
+    Enrage = 7,
+
+    /// <summary>通用机制。</summary>
+    Mechanic = 8,
+}
+
+/// <summary>副本机制事件的伤害属性。</summary>
+public enum TimelineDamageType : byte
+{
+    /// <summary>未知或无伤害属性。</summary>
+    Unknown = 0,
+
+    /// <summary>物理伤害。</summary>
+    Physical = 1,
+
+    /// <summary>魔法伤害。</summary>
+    Magical = 2,
+
+    /// <summary>无属性（暗属性）伤害。</summary>
+    Darkness = 3,
+}
+
+/// <summary>副本机制事件的严重程度分级。</summary>
+public enum TimelineEventSeverity : byte
+{
+    /// <summary>低威胁。</summary>
+    Low = 0,
+
+    /// <summary>中等威胁。</summary>
+    Medium = 1,
+
+    /// <summary>高威胁，需减伤或抬血覆盖。</summary>
+    High = 2,
+
+    /// <summary>致死级机制。</summary>
+    Lethal = 3,
+}
+
+/// <summary>
+/// 副本时间轴中的单条机制事件纯值：记录唯一标识、相对时间偏移、技能 ID、读条与命中时刻、机制分类与标签。
+/// </summary>
+public sealed record TimelineEncounterEvent
+{
+    /// <summary>构造一条副本机制事件；标签列表会被复制为不可变副本。</summary>
+    public TimelineEncounterEvent(
+        string id,
+        long offsetMs,
+        uint actionId,
+        string? name,
+        long castMs,
+        long impactOffsetMs,
+        TimelineEncounterEventKind kind,
+        TimelineDamageType damageType,
+        TimelineEventSeverity severity,
+        string? phaseId = null,
+        bool skippable = false,
+        IReadOnlyList<string>? tags = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentOutOfRangeException.ThrowIfNegative(offsetMs);
+        ArgumentOutOfRangeException.ThrowIfNegative(castMs);
+        ArgumentOutOfRangeException.ThrowIfNegative(impactOffsetMs);
+        if (!Enum.IsDefined(kind))
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Invalid encounter event kind.");
+        if (!Enum.IsDefined(damageType))
+            throw new ArgumentOutOfRangeException(nameof(damageType), damageType, "Invalid damage type.");
+        if (!Enum.IsDefined(severity))
+            throw new ArgumentOutOfRangeException(nameof(severity), severity, "Invalid event severity.");
+
+        Id = id;
+        OffsetMs = offsetMs;
+        ActionId = actionId;
+        Name = name;
+        CastMs = castMs;
+        ImpactOffsetMs = impactOffsetMs;
+        Kind = kind;
+        DamageType = damageType;
+        Severity = severity;
+        PhaseId = string.IsNullOrWhiteSpace(phaseId) ? null : phaseId;
+        Skippable = skippable;
+        Tags = tags is null ? [] : tags.ToArray();
+    }
+
+    /// <summary>事件唯一标识。</summary>
+    public string Id { get; }
+
+    /// <summary>事件相对所属阶段（或战斗起点）的时间偏移（毫秒）。</summary>
+    public long OffsetMs { get; }
+
+    /// <summary>关联的游戏技能 ID（0 表示无特定技能 ID）。</summary>
+    public uint ActionId { get; }
+
+    /// <summary>可选人读名称。</summary>
+    public string? Name { get; }
+
+    /// <summary>读条时长（毫秒，0 表示瞬发或未知）。</summary>
+    public long CastMs { get; }
+
+    /// <summary>相对事件起点的实际判定命中偏移（毫秒）。</summary>
+    public long ImpactOffsetMs { get; }
+
+    /// <summary>机制分类。</summary>
+    public TimelineEncounterEventKind Kind { get; }
+
+    /// <summary>伤害属性。</summary>
+    public TimelineDamageType DamageType { get; }
+
+    /// <summary>严重程度。</summary>
+    public TimelineEventSeverity Severity { get; }
+
+    /// <summary>所属阶段 ID；null 表示位于顶层全局轴。</summary>
+    public string? PhaseId { get; }
+
+    /// <summary>是否可能因击杀速度跳过。</summary>
+    public bool Skippable { get; }
+
+    /// <summary>附加标签集合。</summary>
+    public IReadOnlyList<string> Tags { get; }
+}

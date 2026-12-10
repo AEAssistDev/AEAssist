@@ -1,0 +1,78 @@
+[CmdletBinding()]
+param(
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration = "Release",
+    [string]$OutDir = "",
+    [string]$AcrDir = "",
+    [switch]$Zip,
+    [switch]$SkipCapabilityExport
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    $OutDir = Join-Path $RepoRoot "Output\$Configuration\TimelineSkills"
+} else {
+    $OutDir = [System.IO.Path]::GetFullPath($OutDir)
+}
+
+if ([string]::IsNullOrWhiteSpace($AcrDir)) {
+    $AcrDir = Join-Path $RepoRoot "Output\$Configuration\ACR"
+} else {
+    $AcrDir = [System.IO.Path]::GetFullPath($AcrDir)
+}
+
+$SkillsSrc = Join-Path $RepoRoot "skills"
+$ValidatorOut = Join-Path $RepoRoot "Output\Tools\Timeline.Validator"
+$ProfilesSrc = Join-Path $RepoRoot "acr\config\job-profiles"
+
+if (-not (Test-Path $SkillsSrc)) {
+    throw "Skills directory not found: $SkillsSrc"
+}
+if (-not (Test-Path (Join-Path $ValidatorOut "AEAssist4.Timeline.Validator.dll"))) {
+    throw "Timeline.Validator output not found: $ValidatorOut. Build acr/AEAssist.ACR.sln first."
+}
+
+if (Test-Path $OutDir) {
+    Remove-Item -Recurse -Force $OutDir
+}
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+# 1. Copy user-facing skills & Python visualization scripts.
+Copy-Item -Path (Join-Path $SkillsSrc "*") -Destination $OutDir -Recurse -Force
+
+# 2. Copy self-contained Timeline.Validator CLI into cli/.
+$CliDest = Join-Path $OutDir "cli"
+New-Item -ItemType Directory -Force -Path $CliDest | Out-Null
+Copy-Item -Path (Join-Path $ValidatorOut "*") -Destination $CliDest -Recurse -Force
+
+# 3. Copy job-profiles into job-profiles/.
+$ProfilesDest = Join-Path $OutDir "job-profiles"
+New-Item -ItemType Directory -Force -Path $ProfilesDest | Out-Null
+if (Test-Path $ProfilesSrc) {
+    Copy-Item -Path (Join-Path $ProfilesSrc "*.json") -Destination $ProfilesDest -Force
+}
+
+# 4. Export ACR capability manifests into capabilities/.
+$CapsDest = Join-Path $OutDir "capabilities"
+New-Item -ItemType Directory -Force -Path $CapsDest | Out-Null
+if (-not $SkipCapabilityExport -and (Test-Path $AcrDir)) {
+    $CliDll = Join-Path $CliDest "AEAssist4.Timeline.Validator.dll"
+    & dotnet $CliDll export-capabilities --acr-dir $AcrDir --out-dir $CapsDest
+    if ($LASTEXITCODE -ne 0) {
+        throw "export-capabilities failed with exit code $LASTEXITCODE"
+    }
+}
+
+Write-Host "OK   packaged TimelineSkills -> $OutDir"
+
+if ($Zip) {
+    $ZipPath = "$OutDir.zip"
+    if (Test-Path $ZipPath) {
+        Remove-Item -Force $ZipPath
+    }
+    Compress-Archive -Path (Join-Path $OutDir "*") -DestinationPath $ZipPath -Force
+    Write-Host "OK   archived -> $ZipPath"
+}

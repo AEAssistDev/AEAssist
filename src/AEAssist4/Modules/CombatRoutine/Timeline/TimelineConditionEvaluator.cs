@@ -6,7 +6,7 @@ namespace AEAssist4.CombatRoutine;
 
 /// <summary>
 /// 时间轴条件求值的静态工具：先校验结构（节点数 / 深度上限），再在三值逻辑上求值。
-/// 纯函数、无分配、只读传入的 <see cref="CombatFrame"/>——不实时查询任何其他来源。
+/// 纯函数、无分配、只读传入的 <see cref="CombatFrame"/> 与阶段状态——不实时查询任何其他来源。
 /// </summary>
 public static class TimelineConditionEvaluator
 {
@@ -35,11 +35,26 @@ public static class TimelineConditionEvaluator
             case TimelineEventCondition value: return Enum.IsDefined((CombatEventKind)value.EventKind);
             case TimelineActionCondition value: return !string.IsNullOrWhiteSpace(value.ActionKey.Value) && Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
             case TimelineJobGaugeCondition value: return !string.IsNullOrWhiteSpace(value.Field) && Enum.IsDefined(value.Operator);
-            case TimelineSourceStatusCondition value: return value.StatusId != 0 && value.TargetObjectId != 0 && value.MinimumRemainingMs is null or >= 0;
+            case TimelineSourceStatusCondition value:
+                return value.StatusId != 0
+                    && value.MinimumRemainingMs is null or >= 0
+                    && Enum.IsDefined(value.TargetScope)
+                    && (value.TargetScope != TimelineStatusTargetScope.ExplicitObjectId || value.TargetObjectId != 0 || value.TargetDataId is > 0);
             case TimelineEncounterCondition value: return Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
             case TimelineTargetCondition value: return Enum.IsDefined(value.Fact) && Enum.IsDefined(value.Operator);
             case TimelineVariableCondition value: return !string.IsNullOrWhiteSpace(value.Name) && Enum.IsDefined(value.Operator) && Enum.IsDefined(value.Value.Kind);
             case TimelineFactCondition value: return !string.IsNullOrWhiteSpace(value.Name) && Enum.IsDefined(value.Operator) && Enum.IsDefined(value.Value.Kind);
+            case TimelinePhaseCondition value:
+                return Enum.IsDefined(value.Fact)
+                    && Enum.IsDefined(value.Operator)
+                    && (value.Fact != TimelinePhaseFact.PhaseId
+                        || (!string.IsNullOrWhiteSpace(value.PhaseId) && value.Operator is TimelineCompareOperator.Equal or TimelineCompareOperator.NotEqual));
+            case TimelineEntityCondition value:
+                return Enum.IsDefined(value.Fact)
+                    && Enum.IsDefined(value.Operator)
+                    && (value.DataId is > 0 || value.BnpcNameId is > 0 || value.BossOnly);
+            case TimelineScriptCondition value:
+                return !string.IsNullOrWhiteSpace(value.Entry);
             default: return false;
         }
     }
@@ -57,26 +72,126 @@ public static class TimelineConditionEvaluator
     /// 求值一条条件。返回三值真值：缺数据是 <see cref="TimelineTruth.Unknown"/>，不是 False。
     /// <paramref name="variables"/> 是本场 run 的时间轴变量表；传 null 表示这一帧没有变量。
     /// </summary>
-    public static TimelineTruth Evaluate(TimelineCondition condition, in CombatFrame frame, IReadOnlyDictionary<string, TimelineValue>? variables = null, ITimelineFactSource? facts = null)
+    public static TimelineTruth Evaluate(
+        TimelineCondition condition,
+        in CombatFrame frame,
+        IReadOnlyDictionary<string, TimelineValue>? variables = null,
+        ITimelineFactSource? facts = null,
+        TimelinePhaseState phaseState = default,
+        TimelineScriptHost? scriptHost = null)
     {
         switch (condition)
         {
             case TimelineConstantCondition value: return value.Value;
-            case TimelineNotCondition value: return Not(Evaluate(value.Operand, frame, variables, facts));
-            case TimelineAllCondition value: return All(value.Operands, frame, variables, facts);
-            case TimelineAnyCondition value: return Any(value.Operands, frame, variables, facts);
+            case TimelineNotCondition value: return Not(Evaluate(value.Operand, in frame, variables, facts, phaseState, scriptHost));
+            case TimelineAllCondition value: return All(value.Operands, in frame, variables, facts, phaseState, scriptHost);
+            case TimelineAnyCondition value: return Any(value.Operands, in frame, variables, facts, phaseState, scriptHost);
             case TimelineCompareCondition value:
-                return ReadFact(value.Fact, frame) is { } fact ? Compare(fact, value.Operator, value.Value) : TimelineTruth.Unknown;
-            case TimelineEventCondition value: return MatchEvent(value, frame);
-            case TimelineActionCondition value: return ActionFact(value, frame);
-            case TimelineJobGaugeCondition value: return JobGaugeFact(value.Field, value.Operator, value.Value, frame);
-            case TimelineSourceStatusCondition value: return StatusFact(value, frame);
-            case TimelineEncounterCondition value: return EncounterFact(value, frame);
-            case TimelineTargetCondition value: return TargetFact(value, frame);
+                return ReadFact(value.Fact, in frame) is { } fact ? Compare(fact, value.Operator, value.Value) : TimelineTruth.Unknown;
+            case TimelineEventCondition value: return MatchEvent(value, in frame);
+            case TimelineActionCondition value: return ActionFact(value, in frame);
+            case TimelineJobGaugeCondition value: return JobGaugeFact(value.Field, value.Operator, value.Value, in frame);
+            case TimelineSourceStatusCondition value: return StatusFact(value, in frame);
+            case TimelineEncounterCondition value: return EncounterFact(value, in frame);
+            case TimelineTargetCondition value: return TargetFact(value, in frame);
             case TimelineVariableCondition value: return VariableFact(value, variables);
             case TimelineFactCondition value: return DeclaredFact(value, facts);
+            case TimelinePhaseCondition value: return PhaseFact(value, phaseState);
+            case TimelineEntityCondition value: return EntityFact(value, in frame);
+            case TimelineScriptCondition value: return scriptHost is not null ? scriptHost.EvaluateCondition(value.Entry, in frame) : TimelineTruth.Unknown;
             default: return TimelineTruth.Unknown;
         }
+    }
+
+    private static TimelineTruth PhaseFact(TimelinePhaseCondition condition, TimelinePhaseState phaseState)
+    {
+        if (string.IsNullOrEmpty(phaseState.PhaseId))
+            return TimelineTruth.Unknown;
+
+        if (condition.Fact == TimelinePhaseFact.PhaseId)
+        {
+            if (condition.PhaseId is null)
+                return TimelineTruth.Unknown;
+            var equals = string.Equals(phaseState.PhaseId, condition.PhaseId, StringComparison.Ordinal);
+            return condition.Operator switch
+            {
+                TimelineCompareOperator.Equal => equals ? TimelineTruth.True : TimelineTruth.False,
+                TimelineCompareOperator.NotEqual => !equals ? TimelineTruth.True : TimelineTruth.False,
+                _ => TimelineTruth.Unknown,
+            };
+        }
+
+        if (condition.Fact == TimelinePhaseFact.PhaseElapsedMs)
+            return Compare(phaseState.PhaseElapsedMs, condition.Operator, condition.Value);
+
+        return TimelineTruth.Unknown;
+    }
+
+    private static TimelineTruth EntityFact(TimelineEntityCondition condition, in CombatFrame frame)
+    {
+        var entities = frame.Entities.Span;
+        if (condition.Fact == TimelineEntityFact.Count)
+        {
+            var count = 0L;
+            for (var index = 0; index < entities.Length; index++)
+            {
+                if (MatchesEntitySelector(in entities[index], condition))
+                    count++;
+            }
+            return Compare(count, condition.Operator, condition.Value);
+        }
+
+        if (condition.Fact == TimelineEntityFact.Exists)
+        {
+            var exists = false;
+            for (var index = 0; index < entities.Length; index++)
+            {
+                if (MatchesEntitySelector(in entities[index], condition))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            return Compare(exists ? 1L : 0L, condition.Operator, condition.Value);
+        }
+
+        for (var index = 0; index < entities.Length; index++)
+        {
+            ref readonly var entity = ref entities[index];
+            if (!MatchesEntitySelector(in entity, condition))
+                continue;
+
+            long? value = condition.Fact switch
+            {
+                TimelineEntityFact.HpPercent => entity.CurrentHp is { } cur && entity.MaxHp is > 0 and { } max
+                    ? (long)((cur * 100L) / max)
+                    : null,
+                TimelineEntityFact.HpPermille => entity.CurrentHp is { } cur && entity.MaxHp is > 0 and { } max
+                    ? (long)((cur * 1000L) / max)
+                    : null,
+                TimelineEntityFact.IsTargetable => entity.IsTargetable is { } targetable ? targetable ? 1L : 0L : null,
+                TimelineEntityFact.IsCasting => entity.IsCasting is { } casting ? casting ? 1L : 0L : null,
+                TimelineEntityFact.CastActionId => entity.CastActionId is { } castId ? (long)castId : null,
+                TimelineEntityFact.CastRemainingMs => entity.CastRemainingMs,
+                _ => null,
+            };
+
+            return value is { } number ? Compare(number, condition.Operator, condition.Value) : TimelineTruth.Unknown;
+        }
+
+        // 未找到匹配实体时，属性读取属于缺失数据 -> Unknown。
+        return TimelineTruth.Unknown;
+    }
+
+    private static bool MatchesEntitySelector(in EntitySnapshot entity, TimelineEntityCondition condition)
+    {
+        if (condition.DataId is { } dataId && entity.DataId != dataId)
+            return false;
+        if (condition.BnpcNameId is { } bnpcNameId && entity.BattleNpcNameId != bnpcNameId)
+            return false;
+        if (condition.BossOnly && entity.IsBoss != true)
+            return false;
+        return true;
     }
 
     // 变量没声明过（或这一帧没有变量表）是 Unknown，不是 False——"读不到"和"确实是假"必须分得开。
@@ -144,7 +259,16 @@ public static class TimelineConditionEvaluator
                 && (match.ObjectId is null || item.ActorObjectId == match.ObjectId)
                 && (match.TargetObjectId is null || item.TargetObjectId == match.TargetObjectId)
                 && (match.Rejected is null || rejected == match.Rejected))
+            {
+                if (match.ActorDataId is { } actorDataId)
+                {
+                    if (!Contracts.FrameQuery.TryFindEntity(frame, item.ActorObjectId, out var actor)
+                        || actor.DataId != actorDataId)
+                        continue;
+                }
+
                 return TimelineTruth.True;
+            }
         }
         // 事件批不完整时"没找到"不等于"没发生"。
         return frame.Events.Loss.Kind == EventLossKind.Complete ? TimelineTruth.False : TimelineTruth.Unknown;
@@ -212,32 +336,109 @@ public static class TimelineConditionEvaluator
 
     private static TimelineTruth StatusFact(TimelineSourceStatusCondition condition, in CombatFrame frame)
     {
+        switch (condition.TargetScope)
+        {
+            case TimelineStatusTargetScope.Player:
+                return HasMatchingStatusOnObject(in frame, frame.Player.ObjectId, condition)
+                    ? TimelineTruth.True
+                    : TimelineTruth.False;
+
+            case TimelineStatusTargetScope.CurrentTarget:
+                if (frame.CurrentTarget.ObjectId is not { } currentTargetId)
+                    return TimelineTruth.Unknown;
+                return HasMatchingStatusOnObject(in frame, currentTargetId, condition)
+                    ? TimelineTruth.True
+                    : TimelineTruth.False;
+
+            case TimelineStatusTargetScope.Boss:
+            {
+                var entities = frame.Entities.Span;
+                var foundBoss = false;
+                for (var index = 0; index < entities.Length; index++)
+                {
+                    ref readonly var entity = ref entities[index];
+                    if (entity.IsBoss != true)
+                        continue;
+                    if (condition.TargetDataId is { } bossDataId && entity.DataId != bossDataId)
+                        continue;
+                    foundBoss = true;
+                    if (HasMatchingStatusOnObject(in frame, entity.ObjectId, condition))
+                        return TimelineTruth.True;
+                }
+                return foundBoss ? TimelineTruth.False : TimelineTruth.Unknown;
+            }
+
+            case TimelineStatusTargetScope.AnyParty:
+            {
+                if (HasMatchingStatusOnObject(in frame, frame.Player.ObjectId, condition))
+                    return TimelineTruth.True;
+                var party = frame.Party.Span;
+                for (var index = 0; index < party.Length; index++)
+                {
+                    if (HasMatchingStatusOnObject(in frame, party[index].ObjectId, condition))
+                        return TimelineTruth.True;
+                }
+                return TimelineTruth.False;
+            }
+
+            case TimelineStatusTargetScope.ExplicitObjectId:
+            default:
+                if (condition.TargetDataId is { } dataId)
+                {
+                    var entities = frame.Entities.Span;
+                    var foundEntity = false;
+                    for (var index = 0; index < entities.Length; index++)
+                    {
+                        ref readonly var entity = ref entities[index];
+                        if (entity.DataId != dataId)
+                            continue;
+                        foundEntity = true;
+                        if (HasMatchingStatusOnObject(in frame, entity.ObjectId, condition))
+                            return TimelineTruth.True;
+                    }
+                    return foundEntity ? TimelineTruth.False : TimelineTruth.Unknown;
+                }
+
+                return HasMatchingStatusOnObject(in frame, condition.TargetObjectId, condition)
+                    ? TimelineTruth.True
+                    : TimelineTruth.False;
+        }
+    }
+
+    private static bool HasMatchingStatusOnObject(
+        in CombatFrame frame,
+        ulong targetObjectId,
+        TimelineSourceStatusCondition condition)
+    {
         // 条件可能还带施加者/剩余时长过滤，所以不能只看同键链的首条——同键的每一条都要过一遍。
         var statuses = frame.Statuses.Span;
-        var head = frame.StatusIndex.First(statuses, condition.TargetObjectId, condition.StatusId);
+        var head = frame.StatusIndex.First(statuses, targetObjectId, condition.StatusId);
         if (head < 0)
         {
             // 索引存在但没命中就是这个键确实不在；只有索引为空（手工构造的帧）才退回整表扫描。
             if (!frame.StatusIndex.IsEmpty)
-                return TimelineTruth.False;
+                return false;
             for (var index = 0; index < statuses.Length; index++)
-                if (StatusMatches(statuses[index], condition))
-                    return TimelineTruth.True;
-            return TimelineTruth.False;
+                if (StatusMatches(in statuses[index], targetObjectId, condition))
+                    return true;
+            return false;
         }
         for (var current = head; current >= 0; current = frame.StatusIndex.Next(current))
         {
             if ((uint)current >= (uint)statuses.Length)
                 break;
-            if (StatusMatches(statuses[current], condition))
-                return TimelineTruth.True;
+            if (StatusMatches(in statuses[current], targetObjectId, condition))
+                return true;
         }
-        return TimelineTruth.False;
+        return false;
     }
 
-    private static bool StatusMatches(in StatusSnapshot status, TimelineSourceStatusCondition condition) =>
+    private static bool StatusMatches(
+        in StatusSnapshot status,
+        ulong targetObjectId,
+        TimelineSourceStatusCondition condition) =>
         status.StatusId == condition.StatusId
-        && status.TargetObjectId == condition.TargetObjectId
+        && status.TargetObjectId == targetObjectId
         && (condition.SourceObjectId is null || status.SourceObjectId == condition.SourceObjectId)
         && (condition.MinimumRemainingMs is null || status.RemainingMs >= condition.MinimumRemainingMs);
 
@@ -307,24 +508,36 @@ public static class TimelineConditionEvaluator
     }
 
     // 与 / 或在 Unknown 上不成立但会传染：任一子条件 Unknown 且没有决定性结果时，整体是 Unknown。
-    private static TimelineTruth All(TimelineCondition[] values, in CombatFrame frame, IReadOnlyDictionary<string, TimelineValue>? variables, ITimelineFactSource? facts)
+    private static TimelineTruth All(
+        TimelineCondition[] values,
+        in CombatFrame frame,
+        IReadOnlyDictionary<string, TimelineValue>? variables,
+        ITimelineFactSource? facts,
+        TimelinePhaseState phaseState,
+        TimelineScriptHost? scriptHost)
     {
         var unknown = false;
         for (var index = 0; index < values.Length; index++)
         {
-            var result = Evaluate(values[index], frame, variables, facts);
+            var result = Evaluate(values[index], in frame, variables, facts, phaseState, scriptHost);
             if (result == TimelineTruth.False) return result;
             unknown |= result == TimelineTruth.Unknown;
         }
         return unknown ? TimelineTruth.Unknown : TimelineTruth.True;
     }
 
-    private static TimelineTruth Any(TimelineCondition[] values, in CombatFrame frame, IReadOnlyDictionary<string, TimelineValue>? variables, ITimelineFactSource? facts)
+    private static TimelineTruth Any(
+        TimelineCondition[] values,
+        in CombatFrame frame,
+        IReadOnlyDictionary<string, TimelineValue>? variables,
+        ITimelineFactSource? facts,
+        TimelinePhaseState phaseState,
+        TimelineScriptHost? scriptHost)
     {
         var unknown = false;
         for (var index = 0; index < values.Length; index++)
         {
-            var result = Evaluate(values[index], frame, variables, facts);
+            var result = Evaluate(values[index], in frame, variables, facts, phaseState, scriptHost);
             if (result == TimelineTruth.True) return result;
             unknown |= result == TimelineTruth.Unknown;
         }

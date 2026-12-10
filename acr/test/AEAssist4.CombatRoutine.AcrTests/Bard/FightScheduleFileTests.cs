@@ -14,11 +14,11 @@ namespace AEAssist4.CombatRoutine.Tests;
 public class FightScheduleFileTests
 {
     // 一份最小合法文件：两段窗口（含组合 window token），证据一条，unresolved 空。
-    // schema 3 起副本轴不带 `burstWindows`——爆发时段住在应对轴里（见下方的贴回测试）。
+    // schema 4 起副本轴不带 `burstWindows`——爆发时段住在应对轴/职业轴里（见下方的贴回测试）。
     private const string MinimalJson = """
         {
           "id": "test-boss",
-          "schemaVersion": 3,
+          "schemaVersion": 4,
           "schedule": {
             "lengthMs": 300000,
             "segments": [
@@ -62,7 +62,7 @@ public class FightScheduleFileTests
         const string json = """
             {
               "id": "target-test",
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "schedule": {
                 "lengthMs": 300000,
                 "segments": [ { "startMs": 1000, "endMs": 2000, "window": "player-dead" } ],
@@ -139,10 +139,11 @@ public class FightScheduleFileTests
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["id"] = "-test")));
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["id"] = "test--boss")));
 
-        // schemaVersion 必须逐字相等（当前 3；2 带 burstWindows，4 不存在）
+        // schemaVersion 必须逐字相等（当前 4；1/2/3/5 均拒绝）
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 1)));
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 2)));
-        Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 4)));
+        Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 3)));
+        Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json => json["schemaVersion"] = 5)));
 
         // 副本轴不接受 burstWindows：它是角色行为，必须住在应对轴里。
         Assert.Throws<InvalidDataException>(() => FightScheduleFile.Parse(Mutated(json =>

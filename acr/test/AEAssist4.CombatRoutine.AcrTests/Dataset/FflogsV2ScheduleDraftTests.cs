@@ -16,7 +16,7 @@ public class FflogsV2ScheduleDraftTests
         var file = FflogsV2ScheduleDraft.Generate(dataset, new FflogsV2ScheduleDraft.Options(
             "test-boss", outPath, LengthMs: 20_000));
 
-        Assert.Equal(3, FightScheduleFile.CurrentSchemaVersion);
+        Assert.Equal(4, FightScheduleFile.CurrentSchemaVersion);
         Assert.Equal(20_000, file.LengthMs);
         Assert.Contains(file.Schedule.Segments, segment => segment.StartMs == 1_000 && segment.EndMs == 10_000);
         Assert.Contains(file.Unresolved, entry => entry.Id == "top20-consensus");

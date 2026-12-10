@@ -17,7 +17,7 @@ public static class MachinistJobFacts
     /// Fidelity 的 <c>EveryJobPackExposesAFactsHashMatchingItsOwnFacts</c> 会把分叉钉红。
     /// </para>
     /// </summary>
-    public const string FactsHash = "2057c03a7940e380ba5dec7d849c393a7ce5b2cbf28cde2b11bc2a3be12c1c8d";
+    public const string FactsHash = "288e674f8d10801f95f731d07aee44ec63f4af17a39255f955b4b7d3d2a5a61d";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;
@@ -50,6 +50,7 @@ public static class MachinistJobFacts
     public const uint DoubleCheck = 36979;
     public const uint Checkmate = 36980;
     public const uint SecondWind = 7541;
+    public const uint ArmsLength = 7548;
     public const uint Tactician = 16889;
     public const uint Dismantle = 2887;
 
@@ -61,6 +62,7 @@ public static class MachinistJobFacts
     public const byte SpreadShotLevel = 18;
     public const byte CleanShotLevel = 26;
     public const byte HyperchargeLevel = 30;
+    public const byte ArmsLengthLevel = 32;
     public const byte HeatBlastLevel = 35;
     public const byte RookAutoturretLevel = 40;
     public const byte WildfireLevel = 45;
@@ -174,6 +176,7 @@ public static class MachinistJobFacts
     public const long QueenRecastMs = 6_000;
     public const long ChargeShotRecastMs = 30_000;
     public const long SecondWindRecastMs = 120_000;
+    public const long ArmsLengthRecastMs = 120_000;
     public const ushort DoubleCheckGroup = 14;
     public const ushort CheckmateGroup = 15;
 

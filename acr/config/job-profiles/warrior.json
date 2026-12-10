@@ -1,0 +1,114 @@
+{
+  "acrId": "ai.war",
+  "jobName": "Warrior",
+  "role": "Tank",
+  "burstProfile": {
+    "cycleMs": 60000,
+    "windowDurationMs": 15000,
+    "openerOffsetMs": 5000,
+    "minUptimeBeforeDowntimeMs": 8000,
+    "potionCooldownMs": 270000,
+    "potionPreferredMinutes": [0, 6]
+  },
+  "mitigationProfile": [
+    {
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "cooldownMs": 60000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "priority": 10,
+      "exclusivityGroup": null
+    },
+    {
+      "command": "mit.party.shake_it_off",
+      "actionKey": "shake-it-off",
+      "cooldownMs": 90000,
+      "durationMs": 30000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "priority": 8,
+      "exclusivityGroup": "war-shake-personal"
+    },
+    {
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "cooldownMs": 25000,
+      "durationMs": 8000,
+      "leadMs": 2000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 10,
+      "exclusivityGroup": "war-shake-personal"
+    },
+    {
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "cooldownMs": 90000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 8,
+      "exclusivityGroup": null
+    },
+    {
+      "command": "mit.self.vengeance",
+      "actionKey": "vengeance",
+      "cooldownMs": 120000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 7,
+      "exclusivityGroup": "war-shake-personal"
+    },
+    {
+      "command": "mit.self.thrill",
+      "actionKey": "thrill-of-battle",
+      "cooldownMs": 90000,
+      "durationMs": 10000,
+      "leadMs": 2500,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 5,
+      "exclusivityGroup": "war-shake-personal"
+    },
+    {
+      "command": "mit.self.holmgang",
+      "actionKey": "holmgang",
+      "cooldownMs": 240000,
+      "durationMs": 10000,
+      "leadMs": 2000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 3,
+      "exclusivityGroup": null
+    },
+    {
+      "command": "mit.ally.nascent_flash",
+      "actionKey": "nascent-flash",
+      "cooldownMs": 25000,
+      "durationMs": 8000,
+      "leadMs": 2000,
+      "scope": "ally",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 6,
+      "exclusivityGroup": null
+    },
+    {
+      "command": "util.anti_kb",
+      "actionKey": "arms-length",
+      "cooldownMs": 120000,
+      "durationMs": 6000,
+      "leadMs": 2500,
+      "scope": "self",
+      "effectiveAgainst": ["Knockback"],
+      "priority": 10,
+      "exclusivityGroup": null
+    }
+  ]
+}

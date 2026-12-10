@@ -68,4 +68,8 @@ public sealed class BardJobClient : IJobClient
     }
 
     public IReadOnlyList<JobStatsDebugField> StatsDebugFields => DebugFields;
+
+    /// <summary>时间轴 `jobGauge` 条件可查询的诗人量谱字段名。</summary>
+    public IReadOnlyList<string> TimelineGaugeFields { get; } =
+        ["ActiveSong", "SongRemainingMs", "Repertoire", "SoulVoice", "CodaCount"];
 }

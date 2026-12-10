@@ -14,6 +14,8 @@ internal sealed class WarriorJobClient : IJobClient
     public IReadOnlyList<JobStatsDebugField> StatsDebugFields { get; } =
         [new(BeastField.Name, gauge => gauge.Warrior?.Beast)];
 
+    public IReadOnlyList<string> TimelineGaugeFields { get; } = [BeastField.Name];
+
     public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
     {
         payload = new(JobGaugeKind.Warrior, 1, null) { Warrior = source.Warrior };

@@ -7,9 +7,11 @@
 ## Requirements
 
 ### Requirement: 时间轴是一棵有界的节点树
-时间轴 SHALL 由宿主唯一 production interpreter 解释，并以一棵**节点树**表示：节点种类 SHALL 仅为 `sequence` / `parallel` / `wait` / `delay` / `loop` / `action`。树是纯值，不含脚本、反射、委托、服务定位符或宿主对象；认不出的节点种类 SHALL 在加载期拒绝整份时间轴。
+时间轴 SHALL 由宿主唯一 production interpreter 解释，并以一棵**节点树**表示：节点种类 SHALL 仅为 `sequence` / `parallel` / `wait` / `delay` / `loop` / `action`。声明式节点树是纯值，不含委托、服务定位符或宿主对象；认不出的节点种类 SHALL 在加载期拒绝整份时间轴。
 
-树 SHALL 装载期编译成扁平数组并一次校验规模：节点总数 ≤ 256、动作总数 ≤ 256、变量数 ≤ 32、单个循环次数 ∈ {0} ∪ [1,1024]（0 表示无限）、单个延迟 ∈ [0, 3600000] 毫秒。任一超限 SHALL 整次拒绝，不扩容、不截断、不半生效。
+受控 C# 脚本扩展（schema v4 `scripts[]`）只能以独立编译沙箱挂载在 `TimelineScriptHost` 上，经 `ITimelineScript` / `ITimelineScriptContext` 与 `script` 条件/动作节点交互；脚本不得直接持有宿主对象或绕过白名单。
+
+树 SHALL 装载期编译成扁平数组并一次校验规模：节点总数 ≤ 1024、动作总数 ≤ 1024、变量数 ≤ 64、单个循环次数 ∈ {0} ∪ [1,1024]（0 表示无限）、单个延迟 ∈ [0, 3600000] 毫秒。任一超限 SHALL 整次拒绝，不扩容、不截断、不半生效。
 
 #### Scenario: 未知节点种类
 - **WHEN** 外部 JSON 的某个节点 `kind` 不在封闭集合内
@@ -56,9 +58,9 @@
 - **THEN** 整体当场完成；其余分支即使条件随后成立也不再派发
 
 ### Requirement: Condition 是封闭 AST
-condition SHALL 仅包含 bounded boolean composition、typed compare、event match、action-state fact、versioned gauge fact、source-aware status fact、encounter fact、target/entity count fact、timeline variable fact 与 rotation 命名事实比较。节点数 ≤ 64、深度 ≤ 8；`all`/`any` 的操作数不能为空。
+condition SHALL 仅包含 bounded boolean composition、typed compare、event match（含 `actorDataId`）、action-state fact、versioned gauge fact、source/scope-aware status fact（`sourceStatus` / `statusByDataId`）、encounter fact、phase fact（`PhaseId` / `PhaseElapsedMs`）、entity fact、target/entity count fact、timeline variable fact、rotation 命名事实比较，以及受控脚本命名条件（`script`：`entry`）。节点数 ≤ 64、深度 ≤ 8；`all`/`any` 的操作数不能为空。
 
-condition SHALL 只读取当前 `CombatFrame`、当次 run 的时间轴变量，以及当前 rotation 通过命名事实发布的值；不得实时查询其他来源。缺失数据 SHALL 求值为 `Unknown`，`Unknown` 永不等于 `False`，也永远不让一个 `wait` 通过。
+condition SHALL 只读取当前 `CombatFrame`、当次 run 的阶段状态与时间轴变量、当前 rotation 通过命名事实发布的值，以及受控脚本对当前帧的纯只读求值；不得实时查询其他来源。缺失数据或脚本未加载/已熔断 SHALL 求值为 `Unknown`，`Unknown` 永不等于 `False`，也永远不让一个 `wait` 通过。
 
 #### Scenario: 量谱条件不可用
 - **WHEN** 歌曲触发器比较 repertoire 但量谱载荷不可用
@@ -72,12 +74,12 @@ condition SHALL 只读取当前 `CombatFrame`、当次 run 的时间轴变量，
 - **WHEN** `fact` 条件读一条本帧还没被写入的命名事实
 - **THEN** 条件为 `Unknown`，而不是 `False`
 
-#### Scenario: 时间轴提供 script
-- **WHEN** condition 携带 script 或 callback
-- **THEN** binding 被拒绝
+#### Scenario: 脚本条件在未装载或熔断时返回 Unknown
+- **WHEN** `script` 条件引用了脚本入口但未装载脚本或脚本熔断器已跳闸
+- **THEN** 该条件求值为 `Unknown`，不会让 `wait` 通过，也不会中断声明式时间轴
 
-### Requirement: Trigger action 只有四类
-action SHALL 仅为 `NamedCommandInvocation`、`TimelineVariableMutation`、`SettingMutation`、`HotkeyInvocation`。一个动作节点的全部动作 SHALL 一起入队。不得仅因 definition 缺失而静默完成。
+### Requirement: Trigger action 只有五类
+action SHALL 仅为 `NamedCommandInvocation`、`TimelineVariableMutation`、`SettingMutation`、`HotkeyInvocation`、`ScriptInvocation`。一个动作节点的全部动作 SHALL 一起入队。不得仅因 definition 缺失而静默完成。
 
 NamedCommand SHALL 通过当前 rotation 会话的统一 named-flow dispatcher。HotkeyInvocation SHALL 通过当前 rotation 会话的统一 hotkey dispatch 路径（`BindingDispatcher`），SHALL NOT 检查 hotkey Conditions 或 enabled 状态——timeline 触发视为强制执行；运行期查不到对应 hotkey key 时 SHALL 安全跳过该次派发，不得抛异常或中断本帧。
 
@@ -134,3 +136,12 @@ run SHALL 在"战斗相关"（`InCombat` 为真，或倒计时进行中）时启
 #### Scenario: 下一场重新开始
 - **WHEN** 离开战斗后再次进入战斗
 - **THEN** 树从根重新推进，变量回默认值
+
+### Requirement: 阶段状态机与受控 C# 脚本边界
+当 `schedule.phaseGraph` 存在时，`EncounterPhaseTracker` SHALL 随每帧同步推进阶段状态机，在同优先级下按声明顺序竞争转移边（FirstWins），并在同步点窗口内校准阶段时钟；`phase` 条件读取 `TimelinePhaseState`。
+
+当文档声明了 `scripts[]` 时，宿主 SHALL 仅经白名单 `MetadataReference` 与 `TimelineScriptSecurityAnalyzer` 在加载期编译并校验 `.cs` 脚本，将其装入可回收 `TimelineScriptLoadContext`；每次回调包裹异常计数（连续 3 次或初始化 1 次异常跳闸）与单帧耗时检查（连续 5 帧 > 1.0ms 跳闸），熔断后仅停用脚本扩展，声明式时间轴与 ACR 照常运行；所有脚本输出经 `ITimelineScriptContext` 缓冲并在宿主按白名单校验后派发。
+
+#### Scenario: 脚本异常触发熔断而不拖垮声明式时间轴
+- **WHEN** 已加载的 C# 脚本在 `OnFrame` 中连续 3 帧抛出异常
+- **THEN** 宿主记录告警并跳闸停用脚本扩展，声明式 `mitigationPlan` 与 `burstPlan` 以及 ACR 循环继续正常执行

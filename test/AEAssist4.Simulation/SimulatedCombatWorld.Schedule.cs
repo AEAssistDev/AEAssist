@@ -13,6 +13,8 @@ public sealed partial class SimulatedCombatWorld
     // 目标表与黑名单都是这一场的声明，规模很小；用定长数组而不是集合，与世界的其余存储同一条口径。
     private const int TimelineTargetCapacity = 16;
     private const int DotBlacklistCapacity = 32;
+    private const int MaxPhaseCount = 32;
+    private const int MaxActivePhaseWindows = 64;
     // 时间轴目标没有声明血量时的兜底。它只影响 `ApplyDamage` 能不能把目标打死；
     // 目标寿命的预计由 `despawnMs` 与实体血量共同回答，不靠这个数。
     private const uint DefaultTimelineTargetMaxHp = 1_000_000;
@@ -30,6 +32,31 @@ public sealed partial class SimulatedCombatWorld
     private readonly uint[] _dotBlacklist = new uint[DotBlacklistCapacity];
     private int _timelineTargetCount;
     private int _dotBlacklistCount;
+
+    private int _phaseIndex = -1;
+    private long _phaseStartMs;
+    private long _phaseClockOffsetMs;
+    private int _phaseTransitionCount;
+    private readonly bool[] _phaseSyncFired = new bool[MaxPhaseCount];
+    private readonly PhaseActiveWindow[] _phaseWindows = new PhaseActiveWindow[MaxActivePhaseWindows];
+    private int _phaseWindowCount;
+    private readonly ulong[] _phaseKnownActors = new ulong[EntityCapacity];
+    private int _phaseKnownActorCount;
+    private readonly (ulong ObjectId, bool Targetable)[] _phaseTargetability = new (ulong, bool)[EntityCapacity];
+    private int _phaseTargetabilityCount;
+
+    /// <summary>当前所处的阶段 ID；未配置阶段图时为 null。</summary>
+    public string? CurrentPhaseId =>
+        _schedule.Timeline.PhaseGraph is { } graph && (uint)_phaseIndex < (uint)graph.Phases.Count
+            ? graph.Phases[_phaseIndex].Id
+            : null;
+
+    /// <summary>当前阶段内已流逝毫秒数（含同步点校准偏移）。</summary>
+    public long PhaseElapsedMs =>
+        CurrentPhaseId is null ? 0 : Math.Max(0L, (_clock.ElapsedMs - _phaseStartMs) + _phaseClockOffsetMs);
+
+    /// <summary>本场战斗累计发生的阶段切换次数。</summary>
+    public int PhaseTransitionCount => _phaseTransitionCount;
 
     /// <summary>本场战斗的时间轴。</summary>
     public FightSchedule Schedule => _schedule;
@@ -121,12 +148,22 @@ public sealed partial class SimulatedCombatWorld
         for (var index = 0; index < schedule.Timeline.DotBlacklist.Count; index++)
             _dotBlacklist[_dotBlacklistCount++] = schedule.Timeline.DotBlacklist[index].DataId;
 
-        ApplyWindow(schedule.WindowAt(_clock.ElapsedMs));
+        ResetPhaseState();
+        if (schedule.Timeline.PhaseGraph is { } graph)
+        {
+            var initialIdx = FindPhaseIndex(graph, graph.InitialPhaseId);
+            if (initialIdx >= 0)
+                EnterPhase(graph, initialIdx, _clock.ElapsedMs, scheduleEvents: false);
+            RefreshPhaseEntityCaches();
+        }
+
+        ApplyWindow(_schedule.WindowAt(_clock.ElapsedMs) | ActivePhaseGlobalWindowAt(_clock.ElapsedMs));
         AdvanceTimelineTargets(_clock.ElapsedMs);
         FinalizeTimelineTargets();
         // 时间轴的边（段、目标出现/离场/可选中、死亡/复活、战斗结束）各排一条事件：
         // 阶段二的求值点就落在这些时刻，不再靠 100ms 网格碰。
         ScheduleTimelineEvents();
+        ScheduleCurrentPhaseEvents();
     }
 
     /// <summary>某个时刻是否在 DoT 黑名单上（按 live 实体的 DataId 判）。</summary>
@@ -182,7 +219,17 @@ public sealed partial class SimulatedCombatWorld
             _untargetableMs += _schedule.UntargetableMs(fromMs, toMs);
         }
 
-        var window = _schedule.WindowAt(toMs);
+        if (_phaseWindowCount > 0)
+        {
+            _forcedIdleMs += PhaseCoveredMs(FightWindow.Untargetable | FightWindow.ActionLocked | FightWindow.PlayerDead, fromMs, toMs);
+            _invulnerableMs += PhaseCoveredMs(FightWindow.Invulnerable, fromMs, toMs);
+            _untargetableMs += PhaseCoveredMs(FightWindow.Untargetable, fromMs, toMs);
+        }
+
+        if (_schedule.Timeline.PhaseGraph is { } graph && _phaseIndex >= 0)
+            AdvancePhaseGraph(graph, toMs);
+
+        var window = _schedule.WindowAt(toMs) | ActivePhaseGlobalWindowAt(toMs);
         if (window != _window)
             ApplyWindow(window);
 
@@ -323,6 +370,7 @@ public sealed partial class SimulatedCombatWorld
 
         ApplyLayoutPosition(runtime.ObjectId, target.Id, nowMs);
         runtime.Targetable = (_window & FightWindow.Untargetable) == 0
+                              && !HasActiveTargetPhaseUntargetable(target.Id, nowMs)
                               && TimelineAllowsTargetable(target, nowMs);
         SetEntityTargetable(runtime.ObjectId, runtime.Targetable);
     }
@@ -554,6 +602,8 @@ public sealed partial class SimulatedCombatWorld
         if (runtime.Dead
             || atMs < target.SpawnMs
             || (target.DespawnMs is { } despawn && atMs >= despawn))
+            return true;
+        if (HasActiveTargetPhaseUntargetable(target.Id, atMs))
             return true;
         // 空区间 = 整个存活期都可选中（与 `TimelineTarget.Targetable` 的文档一致）。
         if (target.Targetable.Count == 0)
@@ -789,5 +839,309 @@ public sealed partial class SimulatedCombatWorld
         public bool Dead;
         public bool Despawning;
         public bool Created;
+    }
+
+    private readonly record struct PhaseActiveWindow(long StartMs, long EndMs, FightWindow Window, string? TargetId);
+
+    private void ResetPhaseState()
+    {
+        _phaseIndex = -1;
+        _phaseStartMs = 0;
+        _phaseClockOffsetMs = 0;
+        _phaseTransitionCount = 0;
+        _phaseWindowCount = 0;
+        _phaseKnownActorCount = 0;
+        _phaseTargetabilityCount = 0;
+        Array.Clear(_phaseSyncFired);
+    }
+
+    private void EnterPhase(TimelinePhaseGraph graph, int phaseIndex, long atMs, bool scheduleEvents)
+    {
+        _phaseIndex = phaseIndex;
+        _phaseStartMs = atMs;
+        _phaseClockOffsetMs = 0;
+        Array.Clear(_phaseSyncFired);
+
+        var phase = graph.Phases[phaseIndex];
+        _phaseWindowCount = 0;
+        var limit = Math.Min(phase.Windows.Count, _phaseWindows.Length);
+        for (var index = 0; index < limit; index++)
+        {
+            var script = phase.Windows[index];
+            _phaseWindows[_phaseWindowCount++] = new PhaseActiveWindow(
+                atMs + script.OffsetMs,
+                atMs + script.OffsetMs + script.DurationMs,
+                (FightWindow)(byte)script.Window,
+                script.TargetId);
+        }
+
+        if (scheduleEvents)
+            ScheduleCurrentPhaseEvents();
+    }
+
+    private void ScheduleCurrentPhaseEvents()
+    {
+        for (var index = 0; index < _phaseWindowCount; index++)
+        {
+            var w = _phaseWindows[index];
+            EnqueueIfDue(WorldEventKind.ScheduleBoundary, w.StartMs, 1000 + (index * 2));
+            EnqueueIfDue(WorldEventKind.ScheduleBoundary, w.EndMs, 1000 + (index * 2) + 1);
+            if ((w.Window & FightWindow.PlayerDead) != 0)
+            {
+                EnqueueIfDue(WorldEventKind.Death, w.StartMs, 1000 + index);
+                EnqueueIfDue(WorldEventKind.Resurrect, w.EndMs, 1000 + index);
+            }
+        }
+
+        if (_schedule.Timeline.PhaseGraph is { } graph && (uint)_phaseIndex < (uint)graph.Phases.Count)
+        {
+            var phase = graph.Phases[_phaseIndex];
+            for (var index = 0; index < phase.Transitions.Count; index++)
+            {
+                var trigger = phase.Transitions[index].Trigger;
+                if (trigger.Kind == TimelinePhaseTriggerKind.Time)
+                    EnqueueIfDue(WorldEventKind.ScheduleBoundary, _phaseStartMs + trigger.AtMs, 2000 + index);
+            }
+        }
+    }
+
+    private void AdvancePhaseGraph(TimelinePhaseGraph graph, long toMs)
+    {
+        var phase = graph.Phases[_phaseIndex];
+        var elapsed = Math.Max(0L, (toMs - _phaseStartMs) + _phaseClockOffsetMs);
+
+        // 按 Priority 降序、声明顺序竞争（FirstWins，无分配扫描）。
+        var bestIdx = -1;
+        var bestPriority = int.MinValue;
+        var bestTargetIndex = -1;
+        for (var index = 0; index < phase.Transitions.Count; index++)
+        {
+            var transition = phase.Transitions[index];
+            var targetIdx = FindPhaseIndex(graph, transition.TargetPhaseId);
+            if (targetIdx < 0 || (targetIdx == _phaseIndex && !graph.Phases[targetIdx].Reentrant))
+                continue;
+
+            if (transition.Priority > bestPriority || bestIdx < 0)
+            {
+                if (EvaluatePhaseTrigger(transition.Trigger, elapsed))
+                {
+                    bestIdx = index;
+                    bestPriority = transition.Priority;
+                    bestTargetIndex = targetIdx;
+                }
+            }
+        }
+
+        if (bestIdx >= 0)
+        {
+            _phaseTransitionCount++;
+            EnterPhase(graph, bestTargetIndex, toMs, scheduleEvents: true);
+            phase = graph.Phases[_phaseIndex];
+            elapsed = 0;
+        }
+
+        for (var index = 0; index < phase.SyncPoints.Count && index < _phaseSyncFired.Length; index++)
+        {
+            if (_phaseSyncFired[index])
+                continue;
+            var sync = phase.SyncPoints[index];
+            var minMs = sync.ExpectedOffsetMs - sync.WindowBeforeMs;
+            var maxMs = sync.ExpectedOffsetMs + sync.WindowAfterMs;
+            if (elapsed < minMs || elapsed > maxMs)
+                continue;
+            if (EvaluatePhaseTrigger(sync.Trigger, elapsed))
+            {
+                _phaseSyncFired[index] = true;
+                _phaseClockOffsetMs += sync.ExpectedOffsetMs - elapsed;
+                elapsed = sync.ExpectedOffsetMs;
+            }
+        }
+
+        RefreshPhaseEntityCaches();
+    }
+
+    private bool EvaluatePhaseTrigger(TimelinePhaseTrigger trigger, long elapsedMs)
+    {
+        switch (trigger.Kind)
+        {
+            case TimelinePhaseTriggerKind.Time:
+                return elapsedMs >= trigger.AtMs;
+
+            case TimelinePhaseTriggerKind.HpBelow:
+                for (var index = 0; index < _entityCount; index++)
+                {
+                    var snapshot = _entities[index].Snapshot;
+                    if (snapshot.Category != CombatEntityCategory.Hostile)
+                        continue;
+                    if (trigger.EntityDataId is { } dId && snapshot.DataId != dId)
+                        continue;
+                    if (trigger.BnpcNameId is { } bId && snapshot.BattleNpcNameId != bId)
+                        continue;
+                    if (snapshot.CurrentHp is { } cur && snapshot.MaxHp is > 0 and { } max)
+                    {
+                        if ((cur * 100.0) / max < trigger.HpPercent)
+                            return true;
+                    }
+                }
+                return false;
+
+            case TimelinePhaseTriggerKind.AbilityCast:
+                for (var index = 0; index < _entityCount; index++)
+                {
+                    var snapshot = _entities[index].Snapshot;
+                    if (snapshot.IsCasting == true && snapshot.CastActionId == trigger.ActionId
+                        && (trigger.EntityDataId is null || snapshot.DataId == trigger.EntityDataId)
+                        && (trigger.BnpcNameId is null || snapshot.BattleNpcNameId == trigger.BnpcNameId))
+                        return true;
+                }
+                return false;
+
+            case TimelinePhaseTriggerKind.ActorSpawn:
+                for (var index = 0; index < _entityCount; index++)
+                {
+                    var snapshot = _entities[index].Snapshot;
+                    if (trigger.NameId != 0 && snapshot.BattleNpcNameId != trigger.NameId)
+                        continue;
+                    if (trigger.EntityDataId is { } dId && snapshot.DataId != dId)
+                        continue;
+                    if (!ContainsKnownPhaseActor(snapshot.ObjectId))
+                        return true;
+                }
+                return false;
+
+            case TimelinePhaseTriggerKind.TargetableChanged:
+                for (var index = 0; index < _entityCount; index++)
+                {
+                    var snapshot = _entities[index].Snapshot;
+                    if (trigger.EntityDataId is { } dId && snapshot.DataId != dId)
+                        continue;
+                    if (trigger.BnpcNameId is { } bId && snapshot.BattleNpcNameId != bId)
+                        continue;
+                    if (snapshot.IsTargetable is { } cur
+                        && TryGetPrevPhaseTargetable(snapshot.ObjectId, out var prev)
+                        && prev != cur
+                        && cur == trigger.Targetable)
+                        return true;
+                }
+                return false;
+
+            case TimelinePhaseTriggerKind.Any:
+                for (var index = 0; index < trigger.Children.Count; index++)
+                {
+                    if (EvaluatePhaseTrigger(trigger.Children[index], elapsedMs))
+                        return true;
+                }
+                return false;
+
+            case TimelinePhaseTriggerKind.All:
+                if (trigger.Children.Count == 0)
+                    return false;
+                for (var index = 0; index < trigger.Children.Count; index++)
+                {
+                    if (!EvaluatePhaseTrigger(trigger.Children[index], elapsedMs))
+                        return false;
+                }
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private FightWindow ActivePhaseGlobalWindowAt(long ms)
+    {
+        var window = FightWindow.None;
+        for (var index = 0; index < _phaseWindowCount; index++)
+        {
+            var w = _phaseWindows[index];
+            if (w.TargetId is not null)
+                continue;
+            if (ms >= w.StartMs && ms < w.EndMs)
+                window |= w.Window;
+        }
+        return window;
+    }
+
+    private bool HasActiveTargetPhaseUntargetable(string targetId, long ms)
+    {
+        for (var index = 0; index < _phaseWindowCount; index++)
+        {
+            var w = _phaseWindows[index];
+            if (w.TargetId is null || !string.Equals(w.TargetId, targetId, StringComparison.Ordinal))
+                continue;
+            if ((w.Window & FightWindow.Untargetable) != 0 && ms >= w.StartMs && ms < w.EndMs)
+                return true;
+        }
+        return false;
+    }
+
+    private long PhaseCoveredMs(FightWindow mask, long fromMs, long toMs)
+    {
+        if (mask == FightWindow.None || toMs <= fromMs)
+            return 0;
+
+        var total = 0L;
+        for (var index = 0; index < _phaseWindowCount; index++)
+        {
+            var w = _phaseWindows[index];
+            if (w.TargetId is not null || (w.Window & mask) == 0)
+                continue;
+            var start = Math.Max(w.StartMs, fromMs);
+            var end = Math.Min(w.EndMs, toMs);
+            if (end > start)
+                total += end - start;
+        }
+        return total;
+    }
+
+    private static int FindPhaseIndex(TimelinePhaseGraph graph, string phaseId)
+    {
+        for (var index = 0; index < graph.Phases.Count; index++)
+        {
+            if (string.Equals(graph.Phases[index].Id, phaseId, StringComparison.Ordinal))
+                return index;
+        }
+        return -1;
+    }
+
+    private bool ContainsKnownPhaseActor(ulong objectId)
+    {
+        for (var index = 0; index < _phaseKnownActorCount; index++)
+        {
+            if (_phaseKnownActors[index] == objectId)
+                return true;
+        }
+        return false;
+    }
+
+    private bool TryGetPrevPhaseTargetable(ulong objectId, out bool targetable)
+    {
+        for (var index = 0; index < _phaseTargetabilityCount; index++)
+        {
+            if (_phaseTargetability[index].ObjectId == objectId)
+            {
+                targetable = _phaseTargetability[index].Targetable;
+                return true;
+            }
+        }
+        targetable = false;
+        return false;
+    }
+
+    private void RefreshPhaseEntityCaches()
+    {
+        var count = Math.Min(_entityCount, _phaseKnownActors.Length);
+        for (var index = 0; index < count; index++)
+            _phaseKnownActors[index] = _entities[index].Snapshot.ObjectId;
+        _phaseKnownActorCount = count;
+
+        var tCount = 0;
+        for (var index = 0; index < _entityCount && tCount < _phaseTargetability.Length; index++)
+        {
+            var snapshot = _entities[index].Snapshot;
+            if (snapshot.IsTargetable is { } targetable)
+                _phaseTargetability[tCount++] = (snapshot.ObjectId, targetable);
+        }
+        _phaseTargetabilityCount = tCount;
     }
 }

@@ -4,21 +4,21 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 共享 <see cref="TimelineDocumentValidator"/> 的 schema v3 校验测试：
-/// 覆盖合法 v3 文档、拒绝 v2、坏 JSON、未知顶层字段、<c>jobGauge</c>/<c>bardGauge</c>、
-/// <c>eventKind</c> 字节校验、以及多类型 <c>variable</c>/<c>fact</c>。
+/// 共享 <see cref="TimelineDocumentValidator"/> 的 schema v4 校验测试：
+/// 覆盖合法 v4 文档、拒绝 v3 及更早版本、encounter/job 双格式、坏 JSON、未知顶层字段、
+/// 以及 <c>phase</c> / <c>entity</c> / <c>statusByDataId</c> / <c>sourceStatus</c> / <c>event.actorDataId</c> 新条件。
 /// </summary>
 public sealed class TimelineDocumentValidatorTests
 {
     [Fact]
-    public void AcceptsValidV3TriggerAndScheduleDocumentWithAllValueKinds()
+    public void AcceptsValidV4TriggerAndScheduleDocumentWithAllValueKindsAndNewConditions()
     {
         const string json = """
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "acrId": "bard",
-              "id": "demo-v3",
-              "title": "Demo v3",
+              "id": "demo-v4",
+              "title": "Demo v4",
               "variables": [
                 { "name": "flag", "kind": "Bool", "default": true },
                 { "name": "count", "kind": "Int64", "default": 42 },
@@ -30,7 +30,50 @@ public sealed class TimelineDocumentValidatorTests
                 "lengthMs": 60000,
                 "segments": [
                   { "startMs": 10000, "endMs": 15000, "window": "untargetable" }
-                ]
+                ],
+                "events": [
+                  {
+                    "id": "raidwide-1",
+                    "offsetMs": 12000,
+                    "actionId": 10001,
+                    "name": "Opening Raidwide",
+                    "castMs": 4000,
+                    "impactOffsetMs": 4000,
+                    "kind": "Raidwide",
+                    "damageType": "Magical",
+                    "severity": "High",
+                    "skippable": false,
+                    "tags": ["mitigate"]
+                  }
+                ],
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    {
+                      "id": "p1",
+                      "name": "Phase 1",
+                      "transitions": [
+                        {
+                          "targetPhaseId": "p2",
+                          "priority": 10,
+                          "trigger": { "kind": "hp-below", "hpPercent": 70 }
+                        }
+                      ],
+                      "syncPoints": [
+                        {
+                          "expectedOffsetMs": 20000,
+                          "windowBeforeMs": 3000,
+                          "windowAfterMs": 3000,
+                          "trigger": { "kind": "ability-cast", "actionId": 10001 }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "p2",
+                      "name": "Phase 2"
+                    }
+                  ]
+                }
               },
               "root": {
                 "kind": "sequence",
@@ -42,7 +85,12 @@ public sealed class TimelineDocumentValidatorTests
                       "operands": [
                         { "kind": "jobGauge", "fact": "SoulVoice", "op": "GreaterOrEqual", "value": 50 },
                         { "kind": "bardGauge", "fact": "Repertoire", "op": "Equal", "value": 3 },
-                        { "kind": "event", "eventKind": 1, "dataId": 101, "rejected": false },
+                        { "kind": "phase", "fact": "PhaseId", "op": "Equal", "value": "p2" },
+                        { "kind": "phase", "fact": "PhaseElapsedMs", "op": "GreaterOrEqual", "value": 1000 },
+                        { "kind": "entity", "bossOnly": true, "fact": "HpPercent", "op": "Less", "value": 70 },
+                        { "kind": "statusByDataId", "statusId": 1234, "targetScope": "boss", "minimumRemainingMs": 2000 },
+                        { "kind": "sourceStatus", "statusId": 5678, "targetScope": "anyParty", "targetDataId": 999 },
+                        { "kind": "event", "eventKind": 1, "dataId": 101, "actorDataId": 19287, "rejected": false },
                         { "kind": "variable", "name": "flag", "op": "Equal", "value": true },
                         { "kind": "variable", "name": "count", "op": "Greater", "valueKind": "Int64", "value": 10 },
                         { "kind": "variable", "name": "ratio", "op": "LessOrEqual", "valueKind": "FiniteDouble", "value": 2.5 },
@@ -73,9 +121,12 @@ public sealed class TimelineDocumentValidatorTests
     {
         const string json = """
             {
+              "kind": "encounter",
               "id": "m2s",
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "title": "Two bosses",
+              "territoryId": 1228,
+              "contentId": 992,
               "encounter": 102,
               "zone": 73,
               "patch": "7.5",
@@ -93,11 +144,47 @@ public sealed class TimelineDocumentValidatorTests
         Assert.Contains("unknown top-level field", hostError.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void AcceptsDualFileJobDocumentWithLoweringPlans()
+    {
+        const string json = """
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "ai.bard",
+              "id": "bard-m2s",
+              "title": "Bard M2S",
+              "encounterId": "m2s",
+              "encounterHash": "0123456789abcdef",
+              "burstPlan": [
+                { "startMs": 2000, "endMs": 22000, "mode": "allowed" }
+              ],
+              "mitigationPlan": [
+                { "eventId": "raidwide-1", "leadMs": 3000, "command": "mit.party.troubadour" }
+              ],
+              "jobResponse": {
+                "songAxis": []
+              },
+              "rules": [
+                {
+                  "when": { "kind": "entity", "bossOnly": true, "fact": "IsCasting", "op": "Equal", "value": 1 },
+                  "then": [ { "kind": "command", "name": "util.anti_kb" } ],
+                  "repeat": "cooldown",
+                  "cooldownMs": 5000
+                }
+              ]
+            }
+            """;
+
+        TimelineDocumentValidator.Validate(json, "bard.job.json", requireAcrId: true);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    [InlineData(4)]
-    public void RejectsNonV3SchemaVersions(int version)
+    [InlineData(3)]
+    [InlineData(5)]
+    public void RejectsNonV4SchemaVersions(int version)
     {
         var json = $$"""{ "schemaVersion": {{version}}, "acrId": "bard", "schedule": { "lengthMs": 1000 } }""";
 
@@ -118,7 +205,7 @@ public sealed class TimelineDocumentValidatorTests
     {
         const string json = """
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "acrId": "bard",
               "unknownExtra": 123,
               "schedule": { "lengthMs": 1000 }
@@ -134,7 +221,7 @@ public sealed class TimelineDocumentValidatorTests
     {
         const string json = """
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "root": { "kind": "delay", "durationMs": 500 }
             }
             """;
@@ -151,7 +238,7 @@ public sealed class TimelineDocumentValidatorTests
     {
         var json = $$"""
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "acrId": "bard",
               "root": {
                 "kind": "wait",
@@ -174,7 +261,7 @@ public sealed class TimelineDocumentValidatorTests
     {
         var variableJson = $$"""
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "acrId": "bard",
               "root": {
                 "kind": "wait",
@@ -186,7 +273,7 @@ public sealed class TimelineDocumentValidatorTests
 
         var factJson = $$"""
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "acrId": "bard",
               "root": {
                 "kind": "wait",
@@ -202,7 +289,7 @@ public sealed class TimelineDocumentValidatorTests
     {
         const string missingOp = """
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "acrId": "bard",
               "root": {
                 "kind": "wait",
@@ -214,7 +301,7 @@ public sealed class TimelineDocumentValidatorTests
 
         const string nonIntValue = """
             {
-              "schemaVersion": 3,
+              "schemaVersion": 4,
               "acrId": "bard",
               "root": {
                 "kind": "wait",
@@ -223,5 +310,46 @@ public sealed class TimelineDocumentValidatorTests
             }
             """;
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(nonIntValue, "gauge2.json"));
+    }
+
+    [Fact]
+    public void RejectsInvalidPhaseGraphAndDuplicateEventIds()
+    {
+        const string badTransition = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "schedule": {
+                "lengthMs": 60000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    {
+                      "id": "p1",
+                      "transitions": [
+                        { "targetPhaseId": "missing", "trigger": { "kind": "time", "atMs": 5000 } }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+            """;
+        Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(badTransition, "bad-trans.json"));
+
+        const string duplicateEvent = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "schedule": {
+                "lengthMs": 60000,
+                "events": [
+                  { "id": "ev1", "offsetMs": 1000, "kind": "Raidwide" },
+                  { "id": "ev1", "offsetMs": 2000, "kind": "Raidwide" }
+                ]
+              }
+            }
+            """;
+        Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(duplicateEvent, "dup-ev.json"));
     }
 }

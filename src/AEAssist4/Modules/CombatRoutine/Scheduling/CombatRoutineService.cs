@@ -17,7 +17,7 @@ namespace AEAssist4.CombatRoutine;
 // 按职责拆分为四个 partial 文件：主文件（生命周期与每帧编排）、Telemetry（日志门控与心跳）、
 // Timeline（外部时间轴选择与派发）、Execution（请求冻结、实时校验与提交）。
 [Service]
-public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost
+public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IDisposable
 {
     private const int SnapshotSchemaVersion = 7;
     private const int AoeOutlineDurationMs = 2_500;
@@ -425,6 +425,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             return;
         _aoeOutline = null;
         _targetOutline?.Update(null);
+    }
+
+    public void Dispose()
+    {
+        DisposeTimelineScript();
     }
 
     private IReadOnlyDictionary<string, SettingValue>? ProbeRotationSettings => _rotation?.Rotation.SettingsValues;

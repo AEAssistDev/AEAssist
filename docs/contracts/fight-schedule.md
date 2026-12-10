@@ -1,4 +1,4 @@
-# Boss 时间轴文件契约（schema 3）
+# Boss 时间轴文件契约（schema 4）
 
 `test/AEAssist4.Simulation/Schedules/*.json` 描述实战标定的 Boss 时间轴数据：战斗总长、不可攻击/机制窗口、目标生命周期、DoT 黑名单、可选阶段图与站位轨迹、标定证据及未确认项。运行时战斗世界按 `FightSchedule` 执行，JSON 文件是其持久化输入格式，采用严格解析与全量校验。
 
@@ -29,7 +29,7 @@
 | 字段 | 类型 | 约束 |
 |---|---|---|
 | `id` | string | 必填，kebab-case `[a-z0-9]+(-[a-z0-9]+)*`；等于去扩展名后的文件名及 `--schedule=` 键；不得与内置预设重名 |
-| `schemaVersion` | int | 必填，必须等于 `3`（其他版本直接拒绝，不做兼容猜测） |
+| `schemaVersion` | int | 必填，必须等于 `4`（其他版本直接拒绝，不做兼容猜测） |
 | `title` | string | 可选，人类可读说明 |
 | `encounter` / `zone` | int | 可选，FFLogs 元数据 |
 | `patch` | string | 可选，标定游戏版本 |
@@ -38,7 +38,7 @@
 | `schedule.dotBlacklist[]` | object[] | 可选，`{ dataId, name? }`，`dataId > 0` 且唯一；禁止施加 DoT 的单位 |
 | `schedule.targets[]` | object[] | 可选，目标生命周期表；任意时刻最多 2 个可选中的 `focus` 目标，`aoe` 不限 |
 | `schedule.burstWindows` | — | **禁止出现**；爆发时段属于应对轴，副本轴声明该字段直接报错 |
-| `schedule.phases[]` | object[] | 可选，阶段图定义；缺省或空数组解析为 `null` |
+| `schedule.phases[]` / `schedule.phaseGraph` | object / object[] | 可选，阶段图定义（运行时由 `EncounterPhaseTracker` 推进并校准时钟）；缺省解析为 `null` |
 | `layout` | object | 可选，仅 Simulation 侧使用：`{ dummyHost?, tracks[] }`。每条 track 为 `{ targetId, keyframes: [[atMs, x, z], ...] }`，`targetId` 与 `dummyHost` 必须在 `schedule.targets` 中声明，`atMs ≥ 0` 严格升序，阶梯保持（早于首帧取首帧）；缺省保持原点 |
 | `evidence[]` | object[] | 必填且至少 1 条；`kind` ∈ `fflogs\|code\|probe\|external` |
 | `unresolved[]` | object[] | 必填（可为空数组）；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
@@ -76,8 +76,10 @@
 副本轴只描述 Boss 与怪物事实；爆发时段与职业专属排班存放在同目录 `responses/<id>.json`（通用信封 `schemaVersion = 1`）。
 
 ```text
-Schedules/m1s.json              副本轴（schema 3，不含 burstWindows）
-Schedules/responses/m1s.json    应对轴（通用信封 burstWindows/scheduleHash + 职业专属字段）
+Schedules/m1s.json                       副本轴（schema 4，不含 burstWindows）
+Schedules/responses/m1s.json             应对轴（通用信封 burstWindows/scheduleHash + 职业专属字段）
+Timelines/encounters/{territoryId}/      独立副本轴（*.encounter.json）
+Timelines/jobs/{territoryId}/{acrId}/    双文件职业轴（*.job.json，通过 encounterId + encounterHash 绑定）+ 可选 scripts/*.cs
 ```
 
 1. **宿主与加载方（职业无关）**：`FightScheduleFile.Load`、`EncounterTimelineLoader.Load` 等调用 `TimelineResponseWindows.Bind(schedule, json, origin)`：
@@ -99,7 +101,7 @@ Schedules/responses/m1s.json    应对轴（通用信封 burstWindows/scheduleHa
 
 ## 校验与注册规则
 
-- 格式、schema 版本、字段越界或未知字段均抛出 `InvalidDataException`（带 `origin`），不返回部分解析结果；非 `3` 版本在 `FightScheduleFile.cs:153` 拒绝。
+- 格式、schema 版本、字段越界或未知字段均抛出 `InvalidDataException` / `FormatException`（带 `origin`），不返回部分解析结果；非 `4` 版本直接拒绝。
 - `FightSchedules.LoadDirectory(path)` 按文件名 ordinal 顺序加载 `*.json` 并注册。
 - `FightSchedules.Register` 幂等：同 `id` 且总长、窗口、目标、黑名单、爆发时段完全一致为 no-op，内容不同或与内置预设名（`free`/`none`/`demo`/`immune`/`mix1..mix8`/`death-burst`/`death-song`/`death-empty`）冲突时抛异常。
 - `FightSchedules.Resolve` 优先匹配内置名，再查小写化后的文件注册表；`TryGetFile` 仅查文件注册表。

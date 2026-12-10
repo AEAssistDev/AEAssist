@@ -63,7 +63,7 @@ public sealed record TimelineVariableDefinition(
     // 默认值；种类必须与 Kind 一致。
     TimelineValue DefaultValue);
 
-/// <summary>一份已解析的时间轴发布：根节点 + 变量声明 + 可选的环境 schedule，绑定到产出它的那次包加载。</summary>
+/// <summary>一份已解析的时间轴发布：根节点 + 变量声明 + 可选的环境 schedule + 可选的 C# 脚本相对路径列表，绑定到产出它的那次包加载。</summary>
 public sealed record TimelinePublication(
     // 产出这份发布的包会话；宿主发布时校验它仍是当前会话。
     PackageSessionKey OwnerSessionKey,
@@ -71,4 +71,6 @@ public sealed record TimelinePublication(
     TimelineNode Root,
     TimelineVariableDefinition[] Variables,
     // 统一文档的 schedule 段；纯触发器文档为 null。
-    TimelineSchedule? Schedule = null);
+    TimelineSchedule? Schedule = null,
+    // 关联的 C# 脚本相对路径数组；无脚本时为 null 或空数组。
+    string[]? ScriptPaths = null);

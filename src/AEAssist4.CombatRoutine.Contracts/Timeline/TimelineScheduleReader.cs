@@ -3,34 +3,32 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 把统一文档里的 `schedule` 段解析成 <see cref="TimelineSchedule"/> 纯值。
+/// 把统一文档里的 `schedule` 段解析成 <see cref="TimelineSchedule"/> 纯值（schema v4）。
 /// 只读 JSON；不绑定 live actor、不读文件、不依赖 Core 的 timeline 树。
 /// </summary>
 public static class TimelineScheduleReader
 {
+    private const int MaxTriggerDepth = 16;
+
     /// <summary>解析一个 `schedule` 对象；任何格式问题都抛 <see cref="FormatException"/>。</summary>
     /// <param name="schedule">`schedule` 段的 JSON 元素。</param>
     /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
     /// <param name="allowBurstWindows">
     /// 是否接受 `burstWindows`。默认不接受：副本轴只管 Boss 与怪物的事实，爆发时段是角色行为，
-    /// 住在应对轴里（`acr/config/responses/&lt;fight-id&gt;.json`），由加载方
-    /// <see cref="TimelineSchedule.WithBurstWindows"/> 贴回快照。
+    /// 住在应对轴或职业轴里，由加载方 <see cref="TimelineSchedule.WithBurstWindows"/> 贴回快照。
     /// </param>
     public static TimelineSchedule Read(JsonElement schedule, string origin, bool allowBurstWindows = false)
     {
         if (schedule.ValueKind != JsonValueKind.Object)
             throw new FormatException($"Timeline schedule {origin} must be a JSON object.");
 
-        // `phases` 是阶段图的输入（阶段起点 + 阶段内相对偏移），由数据层与模拟世界
-        // 展开成绝对 `segments`；这里只容忍这个键，不当作拼错的字段拒绝。
         EnsureOnlyProperties(schedule, origin,
-            "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows", "phases");
+            "lengthMs", "segments", "dotBlacklist", "targets", "burstWindows", "events", "phaseGraph");
 
         if (!allowBurstWindows && schedule.TryGetProperty("burstWindows", out _))
             throw new FormatException(
                 $"Timeline schedule {origin} still declares 'burstWindows'. Burst windows are a response, not a fight fact: "
-                + "move them to responses/<fight-id>.json next to this file (or acr/config/responses/<fight-id>.json) "
-                + "and bump schemaVersion to 3.");
+                + "move them to a job timeline (.job.json) or responses/<fight-id>.json.");
 
         var lengthMs = RequiredLong(schedule, "lengthMs", origin);
         if (lengthMs <= 0)
@@ -40,6 +38,25 @@ public static class TimelineScheduleReader
         var dotBlacklist = ReadDotBlacklist(schedule, origin);
         var targets = ReadTargets(schedule, origin);
         var burstWindows = allowBurstWindows ? ReadBurstWindows(schedule, origin) : [];
+        var seenEventIds = new HashSet<string>(StringComparer.Ordinal);
+        var events = ReadEvents(schedule, origin, defaultPhaseId: null, seenEventIds);
+        var phaseGraph = ReadPhaseGraph(schedule, origin, seenEventIds);
+
+        if (phaseGraph is not null)
+        {
+            var knownPhases = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var phase in phaseGraph.Phases)
+                knownPhases.Add(phase.Id);
+
+            foreach (var ev in events)
+            {
+                if (ev.PhaseId is not null && !knownPhases.Contains(ev.PhaseId))
+                {
+                    throw new FormatException(
+                        $"Timeline schedule {origin} event '{ev.Id}' references unknown phaseId '{ev.PhaseId}'.");
+                }
+            }
+        }
 
         if (segments.Count > 0 && segments[^1].EndMs > lengthMs)
             throw new FormatException($"Timeline schedule {origin} declares lengthMs={lengthMs} but a segment ends at {segments[^1].EndMs}ms.");
@@ -48,7 +65,7 @@ public static class TimelineScheduleReader
 
         try
         {
-            return new TimelineSchedule(lengthMs, segments, dotBlacklist, targets, burstWindows);
+            return new TimelineSchedule(lengthMs, segments, dotBlacklist, targets, burstWindows, events, phaseGraph);
         }
         catch (ArgumentException exception)
         {
@@ -190,6 +207,7 @@ public static class TimelineScheduleReader
             throw new FormatException($"Timeline schedule {origin} field 'burstWindows' must be an array.");
 
         var windows = new List<TimelineBurstWindow>(element.GetArrayLength());
+        var previousEnd = 0L;
         foreach (var entry in element.EnumerateArray())
         {
             if (entry.ValueKind != JsonValueKind.Object)
@@ -200,11 +218,338 @@ public static class TimelineScheduleReader
             var endMs = RequiredLong(entry, "endMs", origin);
             if (startMs < 0 || endMs <= startMs)
                 throw new FormatException($"Timeline schedule {origin} has invalid burst window [{startMs},{endMs}).");
+            if (startMs < previousEnd)
+                throw new FormatException($"Timeline schedule {origin} has overlapping or unsorted burst windows at {startMs}ms.");
+            previousEnd = endMs;
             var mode = ParseBurstMode(RequiredString(entry, "mode", origin), origin);
             windows.Add(new TimelineBurstWindow(startMs, endMs, mode));
         }
 
         return windows;
+    }
+
+    private static IReadOnlyList<TimelineEncounterEvent> ReadEvents(
+        JsonElement container,
+        string origin,
+        string? defaultPhaseId,
+        HashSet<string> seenEventIds)
+    {
+        if (!container.TryGetProperty("events", out var element))
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} field 'events' must be an array.");
+
+        var events = new List<TimelineEncounterEvent>(element.GetArrayLength());
+        var previousOffset = 0L;
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Timeline schedule {origin} has a non-object event entry.");
+            EnsureOnlyProperties(entry, origin,
+                "id", "offsetMs", "actionId", "name", "castMs", "impactOffsetMs",
+                "kind", "damageType", "severity", "phaseId", "skippable", "tags");
+
+            var id = RequiredString(entry, "id", origin);
+            if (!seenEventIds.Add(id))
+                throw new FormatException($"Timeline schedule {origin} declares duplicate event id '{id}'.");
+
+            var offsetMs = RequiredLong(entry, "offsetMs", origin);
+            if (offsetMs < 0)
+                throw new FormatException($"Timeline schedule {origin} event '{id}' has negative offsetMs {offsetMs}.");
+            if (offsetMs < previousOffset)
+                throw new FormatException($"Timeline schedule {origin} event '{id}' is out of order ({offsetMs}ms < {previousOffset}ms).");
+            previousOffset = offsetMs;
+
+            var actionId = OptionalUIntAllowZero(entry, "actionId", origin) ?? 0u;
+            var name = OptionalString(entry, "name", origin);
+            var castMs = OptionalLong(entry, "castMs", origin) ?? 0L;
+            var impactOffsetMs = OptionalLong(entry, "impactOffsetMs", origin) ?? castMs;
+            if (castMs < 0 || impactOffsetMs < 0)
+                throw new FormatException($"Timeline schedule {origin} event '{id}' has negative castMs or impactOffsetMs.");
+
+            var kind = ParseEventKind(RequiredString(entry, "kind", origin), origin);
+            var damageType = entry.TryGetProperty("damageType", out _)
+                ? ParseDamageType(RequiredString(entry, "damageType", origin), origin)
+                : TimelineDamageType.Unknown;
+            var severity = entry.TryGetProperty("severity", out _)
+                ? ParseSeverity(RequiredString(entry, "severity", origin), origin)
+                : TimelineEventSeverity.Medium;
+            var phaseId = OptionalString(entry, "phaseId", origin) ?? defaultPhaseId;
+            if (defaultPhaseId is not null && !string.Equals(phaseId, defaultPhaseId, StringComparison.Ordinal))
+            {
+                throw new FormatException(
+                    $"Timeline schedule {origin} event '{id}' inside phase '{defaultPhaseId}' declares mismatched phaseId '{phaseId}'.");
+            }
+
+            var skippable = OptionalBool(entry, "skippable", origin) ?? false;
+            var tags = ReadTags(entry, origin);
+
+            try
+            {
+                events.Add(new TimelineEncounterEvent(
+                    id, offsetMs, actionId, name, castMs, impactOffsetMs,
+                    kind, damageType, severity, phaseId, skippable, tags));
+            }
+            catch (ArgumentException exception)
+            {
+                throw new FormatException($"Timeline schedule {origin} event '{id}' is invalid: {exception.Message}", exception);
+            }
+        }
+
+        return events;
+    }
+
+    private static IReadOnlyList<string> ReadTags(JsonElement entry, string origin)
+    {
+        if (!entry.TryGetProperty("tags", out var element) || element.ValueKind == JsonValueKind.Null)
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} event 'tags' must be an array.");
+        var tags = new List<string>(element.GetArrayLength());
+        foreach (var item in element.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.GetString()))
+                throw new FormatException($"Timeline schedule {origin} event 'tags' entries must be non-empty strings.");
+            tags.Add(item.GetString()!);
+        }
+
+        return tags;
+    }
+
+    private static TimelinePhaseGraph? ReadPhaseGraph(
+        JsonElement schedule,
+        string origin,
+        HashSet<string> seenEventIds)
+    {
+        if (!schedule.TryGetProperty("phaseGraph", out var element) || element.ValueKind == JsonValueKind.Null)
+            return null;
+        if (element.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"Timeline schedule {origin} field 'phaseGraph' must be an object.");
+
+        EnsureOnlyProperties(element, origin, "initialPhaseId", "phases");
+        var initialPhaseId = RequiredString(element, "initialPhaseId", origin);
+        var phasesElement = RequiredProperty(element, "phases", origin);
+        if (phasesElement.ValueKind != JsonValueKind.Array || phasesElement.GetArrayLength() == 0)
+            throw new FormatException($"Timeline schedule {origin} phaseGraph 'phases' must be a non-empty array.");
+
+        var phases = new List<TimelinePhase>(phasesElement.GetArrayLength());
+        var seenPhaseIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in phasesElement.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Timeline schedule {origin} has a non-object phase entry.");
+            EnsureOnlyProperties(entry, origin,
+                "id", "name", "entryTrigger", "windows", "events", "transitions", "syncPoints", "reentrant");
+
+            var id = RequiredString(entry, "id", origin);
+            if (!seenPhaseIds.Add(id))
+                throw new FormatException($"Timeline schedule {origin} declares duplicate phase id '{id}'.");
+
+            var name = OptionalString(entry, "name", origin);
+            TimelinePhaseTrigger? entryTrigger = null;
+            if (entry.TryGetProperty("entryTrigger", out var triggerElement) && triggerElement.ValueKind != JsonValueKind.Null)
+                entryTrigger = ReadPhaseTrigger(triggerElement, origin, id, depth: 0);
+
+            var windows = ReadPhaseWindows(entry, origin, id);
+            var events = ReadEvents(entry, origin, defaultPhaseId: id, seenEventIds);
+            var transitions = ReadPhaseTransitions(entry, origin, id);
+            var syncPoints = ReadPhaseSyncPoints(entry, origin, id);
+            var reentrant = OptionalBool(entry, "reentrant", origin) ?? false;
+
+            try
+            {
+                phases.Add(new TimelinePhase(id, name, entryTrigger, windows, events, transitions, syncPoints, reentrant));
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+            {
+                throw new FormatException($"Timeline schedule {origin} phase '{id}' is invalid: {exception.Message}", exception);
+            }
+        }
+
+        try
+        {
+            return new TimelinePhaseGraph(initialPhaseId, phases);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new FormatException($"Timeline schedule {origin} phaseGraph is invalid: {exception.Message}", exception);
+        }
+    }
+
+    private static IReadOnlyList<TimelinePhaseScript> ReadPhaseWindows(JsonElement phase, string origin, string phaseId)
+    {
+        if (!phase.TryGetProperty("windows", out var element) || element.ValueKind == JsonValueKind.Null)
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' field 'windows' must be an array.");
+
+        var windows = new List<TimelinePhaseScript>(element.GetArrayLength());
+        var previousEndByTarget = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has a non-object window entry.");
+            EnsureOnlyProperties(entry, origin, "offsetMs", "durationMs", "window", "targetId");
+
+            var offsetMs = RequiredLong(entry, "offsetMs", origin);
+            var durationMs = RequiredLong(entry, "durationMs", origin);
+            if (offsetMs < 0)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' window offsetMs {offsetMs} must be >= 0.");
+            if (durationMs <= 0)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' window durationMs {durationMs} must be > 0.");
+
+            var window = ParseWindow(RequiredString(entry, "window", origin), origin);
+            var targetId = OptionalString(entry, "targetId", origin);
+            var key = targetId ?? string.Empty;
+            if (previousEndByTarget.TryGetValue(key, out var prevEnd) && offsetMs < prevEnd)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has overlapping or unsorted windows at {offsetMs}ms.");
+            previousEndByTarget[key] = offsetMs + durationMs;
+
+            windows.Add(new TimelinePhaseScript(offsetMs, durationMs, window, targetId));
+        }
+
+        return windows;
+    }
+
+    private static IReadOnlyList<TimelinePhaseTransition> ReadPhaseTransitions(JsonElement phase, string origin, string phaseId)
+    {
+        if (!phase.TryGetProperty("transitions", out var element) || element.ValueKind == JsonValueKind.Null)
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' field 'transitions' must be an array.");
+
+        var transitions = new List<TimelinePhaseTransition>(element.GetArrayLength());
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has a non-object transition entry.");
+            EnsureOnlyProperties(entry, origin, "targetPhaseId", "trigger", "priority");
+
+            var targetPhaseId = RequiredString(entry, "targetPhaseId", origin);
+            var trigger = ReadPhaseTrigger(RequiredProperty(entry, "trigger", origin), origin, phaseId, depth: 0);
+            var priority = OptionalInt(entry, "priority", origin) ?? 0;
+            transitions.Add(new TimelinePhaseTransition(targetPhaseId, trigger, priority));
+        }
+
+        return transitions;
+    }
+
+    private static IReadOnlyList<TimelinePhaseSyncPoint> ReadPhaseSyncPoints(JsonElement phase, string origin, string phaseId)
+    {
+        if (!phase.TryGetProperty("syncPoints", out var element) || element.ValueKind == JsonValueKind.Null)
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' field 'syncPoints' must be an array.");
+
+        var syncPoints = new List<TimelinePhaseSyncPoint>(element.GetArrayLength());
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has a non-object syncPoint entry.");
+            EnsureOnlyProperties(entry, origin, "expectedOffsetMs", "windowBeforeMs", "windowAfterMs", "trigger");
+
+            var expectedOffsetMs = RequiredLong(entry, "expectedOffsetMs", origin);
+            var windowBeforeMs = OptionalLong(entry, "windowBeforeMs", origin) ?? 0L;
+            var windowAfterMs = OptionalLong(entry, "windowAfterMs", origin) ?? 0L;
+            if (expectedOffsetMs < 0 || windowBeforeMs < 0 || windowAfterMs < 0)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' syncPoint offsets/windows must be non-negative.");
+
+            var trigger = ReadPhaseTrigger(RequiredProperty(entry, "trigger", origin), origin, phaseId, depth: 0);
+            syncPoints.Add(new TimelinePhaseSyncPoint(expectedOffsetMs, windowBeforeMs, windowAfterMs, trigger));
+        }
+
+        return syncPoints;
+    }
+
+    internal static TimelinePhaseTrigger ReadPhaseTrigger(JsonElement trigger, string origin, string phaseId, int depth)
+    {
+        if (depth > MaxTriggerDepth)
+            throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' trigger exceeds max nesting depth {MaxTriggerDepth}.");
+        if (trigger.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' trigger must be an object.");
+
+        var kind = RequiredString(trigger, "kind", origin);
+        switch (kind)
+        {
+            case "time" or "Time":
+                EnsureOnlyProperties(trigger, origin, "kind", "atMs");
+                var atMs = RequiredLong(trigger, "atMs", origin);
+                if (atMs < 0)
+                    throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' time trigger atMs must be >= 0.");
+                return TimelinePhaseTrigger.Time(atMs);
+
+            case "hp-below" or "HpBelow" or "hpBelow":
+                EnsureOnlyProperties(trigger, origin, "kind", "hpPercent", "entityDataId", "bnpcNameId");
+                try
+                {
+                    return TimelinePhaseTrigger.HpBelow(
+                        RequiredFloat(trigger, "hpPercent", origin),
+                        OptionalUInt(trigger, "entityDataId", origin),
+                        OptionalUInt(trigger, "bnpcNameId", origin));
+                }
+                catch (ArgumentOutOfRangeException exception)
+                {
+                    throw new FormatException(
+                        $"Timeline schedule {origin} phase '{phaseId}' has invalid hpPercent: {exception.Message}", exception);
+                }
+
+            case "ability-cast" or "AbilityCast" or "abilityCast":
+                EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId");
+                return TimelinePhaseTrigger.AbilityCast(
+                    RequiredUInt(trigger, "actionId", origin),
+                    OptionalUInt(trigger, "entityDataId", origin),
+                    OptionalUInt(trigger, "bnpcNameId", origin));
+
+            case "action-effect" or "ActionEffect" or "actionEffect":
+                EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId");
+                return TimelinePhaseTrigger.ActionEffect(
+                    RequiredUInt(trigger, "actionId", origin),
+                    OptionalUInt(trigger, "entityDataId", origin),
+                    OptionalUInt(trigger, "bnpcNameId", origin));
+
+            case "actor-spawn" or "ActorSpawn" or "actorSpawn":
+                EnsureOnlyProperties(trigger, origin, "kind", "nameId", "entityDataId");
+                var nameId = OptionalUIntAllowZero(trigger, "nameId", origin) ?? 0u;
+                var entityDataId = OptionalUInt(trigger, "entityDataId", origin);
+                if (nameId == 0 && entityDataId is null)
+                    throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' actor-spawn requires nameId or entityDataId.");
+                return TimelinePhaseTrigger.ActorSpawn(nameId, entityDataId);
+
+            case "targetable-changed" or "TargetableChanged" or "targetableChanged":
+                EnsureOnlyProperties(trigger, origin, "kind", "targetable", "entityDataId", "bnpcNameId");
+                return TimelinePhaseTrigger.TargetableChanged(
+                    RequiredBool(trigger, "targetable", origin),
+                    OptionalUInt(trigger, "entityDataId", origin),
+                    OptionalUInt(trigger, "bnpcNameId", origin));
+
+            case "voice-line" or "VoiceLine" or "voiceLine":
+                EnsureOnlyProperties(trigger, origin, "kind", "text");
+                return TimelinePhaseTrigger.VoiceLine(RequiredString(trigger, "text", origin));
+
+            case "variable" or "Variable":
+                EnsureOnlyProperties(trigger, origin, "kind", "variableName", "variableValue");
+                return TimelinePhaseTrigger.Variable(
+                    RequiredString(trigger, "variableName", origin),
+                    OptionalScalarAsString(trigger, "variableValue", origin));
+
+            case "any" or "Any":
+            case "all" or "All":
+                EnsureOnlyProperties(trigger, origin, "kind", "children", "triggers");
+                var childrenElement = trigger.TryGetProperty("children", out var c)
+                    ? c
+                    : RequiredProperty(trigger, "triggers", origin);
+                if (childrenElement.ValueKind != JsonValueKind.Array || childrenElement.GetArrayLength() == 0)
+                    throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' {kind} trigger requires non-empty children.");
+                var children = new List<TimelinePhaseTrigger>(childrenElement.GetArrayLength());
+                foreach (var child in childrenElement.EnumerateArray())
+                    children.Add(ReadPhaseTrigger(child, origin, phaseId, depth + 1));
+                return kind is "any" or "Any"
+                    ? TimelinePhaseTrigger.Any(children)
+                    : TimelinePhaseTrigger.All(children);
+
+            default:
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has unknown trigger kind '{kind}'.");
+        }
     }
 
     private static void ValidateAgainstLength(
@@ -297,6 +642,38 @@ public static class TimelineScheduleReader
         _ => throw new FormatException($"Timeline schedule {origin} has burst mode '{text}'; expected allowed|forbidden."),
     };
 
+    private static TimelineEncounterEventKind ParseEventKind(string text, string origin) => text switch
+    {
+        "Raidwide" or "raidwide" => TimelineEncounterEventKind.Raidwide,
+        "TankBuster" or "tankBuster" or "tank-buster" => TimelineEncounterEventKind.TankBuster,
+        "Bleed" or "bleed" => TimelineEncounterEventKind.Bleed,
+        "MultiHit" or "multiHit" or "multi-hit" => TimelineEncounterEventKind.MultiHit,
+        "Knockback" or "knockback" => TimelineEncounterEventKind.Knockback,
+        "Stack" or "stack" => TimelineEncounterEventKind.Stack,
+        "Spread" or "spread" => TimelineEncounterEventKind.Spread,
+        "Enrage" or "enrage" => TimelineEncounterEventKind.Enrage,
+        "Mechanic" or "mechanic" => TimelineEncounterEventKind.Mechanic,
+        _ => throw new FormatException($"Timeline schedule {origin} has unknown event kind '{text}'."),
+    };
+
+    private static TimelineDamageType ParseDamageType(string text, string origin) => text switch
+    {
+        "Unknown" or "unknown" => TimelineDamageType.Unknown,
+        "Physical" or "physical" => TimelineDamageType.Physical,
+        "Magical" or "magical" => TimelineDamageType.Magical,
+        "Darkness" or "darkness" => TimelineDamageType.Darkness,
+        _ => throw new FormatException($"Timeline schedule {origin} has unknown damageType '{text}'."),
+    };
+
+    private static TimelineEventSeverity ParseSeverity(string text, string origin) => text switch
+    {
+        "Low" or "low" => TimelineEventSeverity.Low,
+        "Medium" or "medium" => TimelineEventSeverity.Medium,
+        "High" or "high" => TimelineEventSeverity.High,
+        "Lethal" or "lethal" => TimelineEventSeverity.Lethal,
+        _ => throw new FormatException($"Timeline schedule {origin} has unknown severity '{text}'."),
+    };
+
     private static void EnsureOnlyProperties(JsonElement element, string origin, params string[] allowed)
     {
         foreach (var property in element.EnumerateObject())
@@ -330,6 +707,46 @@ public static class TimelineScheduleReader
         return value.GetString();
     }
 
+    private static string? OptionalScalarAsString(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            JsonValueKind.Number => value.GetRawText(),
+            _ => throw new FormatException($"Timeline schedule {origin} field '{name}' must be a scalar value."),
+        };
+    }
+
+    private static bool RequiredBool(JsonElement element, string name, string origin)
+    {
+        var value = RequiredProperty(element, name, origin);
+        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a boolean.");
+        return value.GetBoolean();
+    }
+
+    private static bool? OptionalBool(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a boolean or null.");
+        return value.GetBoolean();
+    }
+
+    private static int? OptionalInt(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var result))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be an integer or null.");
+        return result;
+    }
+
     private static long RequiredLong(JsonElement element, string name, string origin)
     {
         var value = RequiredProperty(element, name, origin);
@@ -347,6 +764,17 @@ public static class TimelineScheduleReader
         return result;
     }
 
+    private static float RequiredFloat(JsonElement element, string name, string origin)
+    {
+        var value = RequiredProperty(element, name, origin);
+        if (value.ValueKind != JsonValueKind.Number)
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a number.");
+        var parsed = (float)value.GetDouble();
+        if (!float.IsFinite(parsed))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a finite number.");
+        return parsed;
+    }
+
     private static uint RequiredUInt(JsonElement element, string name, string origin)
     {
         var value = RequiredProperty(element, name, origin);
@@ -361,6 +789,15 @@ public static class TimelineScheduleReader
             return null;
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt32(out var result) || result == 0)
             throw new FormatException($"Timeline schedule {origin} field '{name}' must be a positive integer or null.");
+        return result;
+    }
+
+    private static uint? OptionalUIntAllowZero(JsonElement element, string name, string origin)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt32(out var result))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a non-negative 32-bit integer or null.");
         return result;
     }
 }

@@ -7,11 +7,18 @@
 ## Requirements
 
 ### Requirement: 外部时间轴数据加载
-宿主 SHALL 从**插件配置目录**下的 `Timelines/{territoryId}/*.json` 加载外部时间轴数据，场景目录不存在时回退 `Timelines/default/`。时间轴数据 SHALL 归主工程所有，SHALL NOT 位于 ACR 包目录内，也 SHALL NOT 随包分发——它由专门的编辑器产出。
+宿主 SHALL 从**插件配置目录**下的 `Timelines/` 加载 schema v4 外部时间轴数据，支持三种布局：
+1. 双文件职业轴：`Timelines/jobs/{territoryId}/{acrId}/*.job.json`（回退 `Timelines/jobs/default/{acrId}/`），按 `encounterId` 关联 `Timelines/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）并校验 `encounterHash`；
+2. 单文件统一轴：`Timelines/{territoryId}/*.json`（回退 `Timelines/default/`）；
+3. 独立副本轴：`Timelines/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）。
 
-每份 JSON SHALL 在顶层声明 `acrId`（值等于目标 rotation 的 `RotationId.Value`）与 `schemaVersion`；顶层 `acrId` 缺失或 schema 版本不受支持 SHALL 被拒绝。文档 SHALL 由 `root`（触发器树）与 `schedule`（环境数据）至少一个组成；`schedule` 的 `lengthMs`、全局窗口、目标、DoT 黑名单与爆发时段 SHALL 按 `docs/contracts/fight-schedule.md` 的 schema 2 校验。宿主 SHALL 按 **场景 → `acrId` → 用户选择** 的顺序挑一份：扫场景目录、只读每份 JSON 的顶层身份字段、留下 `acrId` 匹配的作为候选并按显示名排序；候选为空则本场景没有时间轴，候选一份则用它，候选多份则用用户在本会话里的临时选择、没有临时选择就取排在最前的那份。**文件名 SHALL NOT 参与识别**（显示名只是给用户看的标签与临时选择的键）。
+时间轴数据 SHALL 归主工程所有，SHALL NOT 位于 ACR 包目录内，也 SHALL NOT 随包分发。
 
-宿主 SHALL 在加载时校验所有触发动作与条件引用都命中当前 Rotation 声明的声明名单：mutation 的 key 命中 `RotationUi` 的 `Mutations`、command 名命中已声明的 `Command`、热键 key 命中 `RotationUi` 的 `Hotkeys`、**`action` 条件引用的 catalog 键命中该 Rotation 的 `ActionCatalog`**；变量名 SHALL 命中该时间轴自身 `variables` 列表声明的名字。**外部数据 SHALL NOT 命名 plan**——没有 plan 名的声明名单，也不存在按名字请求 plan 的动作。`action` 条件可能嵌在 `not`/`all`/`any` 构成的树里，校验 SHALL 走完整棵树。未命中 SHALL 拒绝该时间轴并回退。场景变化、rotation 变化或用户的临时选择变化时 SHALL 重新加载匹配的时间轴。
+每份文档 SHALL 在顶层声明 `schemaVersion: 4`（拒绝 v3 及更早版本）；职业/统一文档 SHALL 在顶层声明 `acrId`（值等于目标 rotation 的 `RotationId.Value`），且由 `root`、`schedule`、`burstPlan`/`mitigationPlan`/`jobResponse`/`rules`/`scripts` 至少一个组成；`schedule` 按 `docs/contracts/fight-schedule.md` 的 schema 4 校验。宿主 SHALL 按 **场景 → `acrId` → 用户选择** 的顺序挑一份：扫场景目录、只读每份 JSON 的顶层身份字段、留下 `acrId` 匹配的作为候选并按显示名排序；候选为空则本场景没有时间轴，候选一份则用它，候选多份则用用户在本会话里的临时选择、没有临时选择就取排在最前的那份。**文件名 SHALL NOT 参与识别**（显示名只是给用户看的标签与临时选择的键）。
+
+若文档声明了 `scripts[]` 相对 `.cs` 路径，宿主 SHALL 在加载期校验路径位于当前时间轴目录内（拒绝 `..` 路径穿越与绝对路径），经 `TimelineScriptCompiler` + `TimelineScriptSecurityAnalyzer` 编译并校验安全性（禁用 `unsafe`、指针、`DllImport`、`System.IO` / `System.Net` / `System.Reflection` / `System.Threading` / `System.Diagnostics.Process` 等黑名单 API），按源码/契约/Roslyn/安全规则 SHA-256 哈希在 `Timelines/.cache/{hash}.dll` 缓存，并通过 `LoadFromStream` 装入可回收 `TimelineScriptLoadContext`。
+
+宿主 SHALL 在加载时校验所有触发动作与条件引用都命中当前 Rotation 声明的声明名单：mutation 的 key 命中 `RotationUi` 的 `Mutations`、command 名命中已声明的 `Command`、热键 key 命中 `RotationUi` 的 `Hotkeys`、**`action` 条件引用的 catalog 键命中该 Rotation 的 `ActionCatalog`**、`fact` 条件命中 `Rotation.Facts`；变量名 SHALL 命中该时间轴自身 `variables` 列表声明的名字。**外部数据 SHALL NOT 命名 plan**——没有 plan 名的声明名单，也不存在按名字请求 plan 的动作。`action` 条件可能嵌在 `not`/`all`/`any` 构成的树里，校验 SHALL 走完整棵树。未命中 SHALL 拒绝该时间轴并回退。场景变化、rotation 变化、用户临时选择变化或卸载时 SHALL 重新加载并 `Dispose()` 旧脚本上下文。
 
 **加载失败 SHALL 留下可见的诊断**：宿主 SHALL 对非 `Loaded` 的结局记录一条含结局、诊断与文件路径的警告，并 SHALL NOT 丢弃运行时 `Publish` 的返回值。候选发现阶段对读不出身份字段的文件 MAY 静默跳过（那是每次扫目录都会发生的事，逐条告警会刷屏），但在真正加载该文件时 SHALL 给出具体诊断。
 
@@ -43,9 +50,9 @@
 - **WHEN** 外部 JSON 的条件里写了 `TimelineActionCondition`，它的动作 key 不在当前 Rotation 的 catalog 中（无论是在顶层还是嵌在 `all`/`any`/`not` 里）
 - **THEN** 宿主在加载期拒绝该时间轴并记录诊断，而不是让它在运行期静默永不触发
 
-#### Scenario: 文件写坏或引用写错
-- **WHEN** 候选文件 JSON 非法、schema 版本不支持、或引用校验失败
-- **THEN** 宿主记录一条含结局与文件路径的警告，本场景退回无时间轴，职业循环照常运行
+#### Scenario: 引用未声明的脚本路径穿越或危险 API
+- **WHEN** `scripts[]` 包含 `../outside.cs`，或脚本源码使用了 `System.IO.File` / `unsafe` / `Task.Run` / `DllImport`
+- **THEN** 宿主在加载期拒绝该时间轴并记录诊断，不加载不安全程序集，职业循环照常运行
 
 #### Scenario: JSON 声明不支持的 schemaVersion
 - **WHEN** 外部 JSON 顶层 `schemaVersion` 为不受支持的取值

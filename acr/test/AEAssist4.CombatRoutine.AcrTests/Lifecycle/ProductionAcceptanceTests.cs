@@ -970,7 +970,7 @@ public sealed class ProductionAcceptanceTests
     // 外部数据不能命名 plan；这里拉的是 AI 包真实声明的 DoT 开关热键，由它自己的绑定写设置。
     private const string OpenerTimeline = """
         {
-          "schemaVersion": 3,
+          "schemaVersion": 4,
           "acrId": "ai.bard",
           "variables": [],
           "root": {

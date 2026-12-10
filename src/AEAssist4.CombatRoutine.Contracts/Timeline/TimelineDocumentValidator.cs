@@ -3,15 +3,15 @@ using System.Text.Json;
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 外部时间轴与副本轴 JSON（schema v3）的共享结构校验器。
+/// 外部时间轴、副本轴与职业应对轴 JSON（schema v4）的共享结构校验器。
 /// 仅依赖纯 BCL <see cref="System.Text.Json"/>，零宿主 Core 依赖，供宿主与离线校验工具共享唯一真相：
-/// 版本号、顶层字段白名单、<c>acrId</c> 约束、变量/条件/动作值类型（含 <c>jobGauge</c> 与历史 <c>bardGauge</c>、
-/// <c>eventKind</c> 为 <see cref="byte"/>）及 <c>schedule</c> 段语义。
+/// 版本号、顶层字段白名单、<c>acrId</c> 约束、变量/条件/动作值类型（含 <c>phase</c> / <c>entity</c> /
+/// <c>statusByDataId</c> / <c>jobGauge</c>）、职业下沉计划以及 <c>schedule</c> 段语义。
 /// </summary>
 public static class TimelineDocumentValidator
 {
     /// <summary>唯一支持的统一时间轴文档 schema 版本。</summary>
-    public const int SupportedSchemaVersion = 3;
+    public const int SupportedSchemaVersion = 4;
 
     /// <summary>触发器树允许的最大嵌套深度。</summary>
     public const int MaxNestingDepth = 64;
@@ -22,42 +22,52 @@ public static class TimelineDocumentValidator
     /// <summary>单个延迟节点允许的最大毫秒数（1 小时）。</summary>
     public const long MaxDelayMs = 3_600_000;
 
-    /// <summary>宿主外部 encounter timeline 允许的顶层字段白名单。</summary>
+    /// <summary>宿主外部职业/统一时间轴允许的顶层字段白名单。</summary>
     public static readonly IReadOnlyList<string> HostTopLevelProperties =
     [
         "schemaVersion",
+        "kind",
         "acrId",
         "id",
         "title",
+        "encounterId",
+        "encounterHash",
+        "burstPlan",
+        "mitigationPlan",
+        "jobResponse",
+        "rules",
         "root",
-        "schedule",
         "variables",
+        "scripts",
+        "schedule",
         "evidence",
         "unresolved",
     ];
 
-    /// <summary>副本轴（纯 schedule）文档额外允许的副本元数据顶层字段。</summary>
-    private static readonly IReadOnlyList<string> ScheduleDocumentTopLevelProperties =
+    /// <summary>纯副本轴（encounter）文档允许的顶层字段白名单。</summary>
+    private static readonly IReadOnlyList<string> EncounterDocumentTopLevelProperties =
     [
         "schemaVersion",
-        "acrId",
+        "kind",
         "id",
         "title",
-        "root",
-        "schedule",
-        "variables",
-        "evidence",
-        "unresolved",
+        "territoryId",
+        "contentId",
         "encounter",
         "zone",
         "patch",
         "layout",
+        "schedule",
+        "evidence",
+        "unresolved",
     ];
 
+    private static readonly string[] DocumentKinds = ["encounter", "job"];
     private static readonly string[] ParallelModes = ["WaitAll", "FirstWins"];
     private static readonly string[] TruthValues = ["False", "True", "Unknown"];
     private static readonly string[] CompareOperators =
         ["Equal", "NotEqual", "Less", "LessOrEqual", "Greater", "GreaterOrEqual"];
+    private static readonly string[] EqualityOperators = ["Equal", "NotEqual"];
     private static readonly string[] ValueKinds =
         ["Bool", "Int64", "FiniteDouble", "Utf8String", "DurationMs"];
     private static readonly string[] BaseFacts =
@@ -68,6 +78,16 @@ public static class TimelineDocumentValidator
         ["Available", "Unlocked", "Usable", "CooldownRemainingMs", "Charges", "ResolvedId"];
     private static readonly string[] TargetFacts =
         ["CurrentTargetExists", "EntityExists", "HostileCount", "PartyCount"];
+    private static readonly string[] PhaseFacts =
+        ["PhaseId", "PhaseElapsedMs"];
+    private static readonly string[] EntityFacts =
+        ["Exists", "HpPercent", "HpPermille", "IsTargetable", "IsCasting", "CastActionId", "CastRemainingMs", "Count"];
+    private static readonly string[] StatusTargetScopes =
+        ["player", "currentTarget", "boss", "anyParty"];
+    private static readonly string[] BurstModes =
+        ["allowed", "forbidden", "Allowed", "Forbidden"];
+    private static readonly string[] RuleRepeatModes =
+        ["once", "everyFrame", "cooldown"];
 
     /// <summary>
     /// 校验一段外部时间轴或副本轴 JSON 文本；语法或结构非法统一抛 <see cref="FormatException"/>。
@@ -75,7 +95,7 @@ public static class TimelineDocumentValidator
     /// <param name="json">JSON 原文。</param>
     /// <param name="origin">诊断信息中的来源标识（文件路径或 `&lt;inline&gt;`）。</param>
     /// <param name="requireAcrId">
-    /// 是否强制要求顶层 <c>acrId</c> 且使用宿主严格顶层字段白名单（宿主 encounter timeline 传 true；
+    /// 是否强制要求顶层 <c>acrId</c> 且使用宿主职业/统一时间轴顶层字段白名单（宿主单文件加载传 true；
     /// 离线校验工具同时兼容纯副本轴，传 false）。
     /// </param>
     public static void Validate(string json, string origin = "<inline>", bool requireAcrId = false)
@@ -122,23 +142,78 @@ public static class TimelineDocumentValidator
                 $"{origin}: unsupported schemaVersion {schemaVersion} (expected {SupportedSchemaVersion}).");
         }
 
+        string? docKind = null;
+        if (root.TryGetProperty("kind", out var kindElement))
+        {
+            if (kindElement.ValueKind != JsonValueKind.String
+                || kindElement.GetString() is not { Length: > 0 } parsedKind
+                || !Contains(DocumentKinds, parsedKind))
+            {
+                throw new FormatException($"{origin}: kind must be 'encounter' or 'job'.");
+            }
+            docKind = parsedKind;
+        }
+
+        var hasAcrId = root.TryGetProperty("acrId", out _);
         var hasRoot = root.TryGetProperty("root", out var rootNode);
         var hasSchedule = root.TryGetProperty("schedule", out var scheduleElement);
-        if (!hasRoot && !hasSchedule)
-            throw new FormatException($"{origin}: top-level root or schedule is required.");
+        var hasBurstPlan = root.TryGetProperty("burstPlan", out var burstPlanElement);
+        var hasMitigationPlan = root.TryGetProperty("mitigationPlan", out var mitigationPlanElement);
+        var hasJobResponse = root.TryGetProperty("jobResponse", out var jobResponseElement);
+        var hasRules = root.TryGetProperty("rules", out var rulesElement);
+        var hasScripts = root.TryGetProperty("scripts", out var scriptsElement);
 
-        var allowedProperties = requireAcrId || !hasSchedule
-            ? HostTopLevelProperties
-            : ScheduleDocumentTopLevelProperties;
-        EnsureOnlyProperties(root, origin, allowedProperties);
+        var isJobDocument = docKind == "job"
+            || (docKind is null && (hasAcrId || hasRoot || hasBurstPlan || hasMitigationPlan || hasJobResponse || hasRules || hasScripts));
+        var isEncounterDocument = docKind == "encounter" || (!isJobDocument && hasSchedule);
 
-        ValidateAcrId(root, origin, required: requireAcrId || hasRoot);
+        if (!isJobDocument && !isEncounterDocument)
+            throw new FormatException($"{origin}: top-level root, schedule, or job timeline payload is required.");
+
+        if (isEncounterDocument)
+        {
+            if (requireAcrId)
+            {
+                EnsureOnlyProperties(root, origin, HostTopLevelProperties);
+                ValidateAcrId(root, origin, required: true);
+            }
+            else
+            {
+                EnsureOnlyProperties(root, origin, EncounterDocumentTopLevelProperties);
+            }
+
+            if (!hasSchedule)
+                throw new FormatException($"{origin}: encounter document requires top-level schedule.");
+            TimelineScheduleReader.Read(scheduleElement, origin);
+            return;
+        }
+
+        EnsureOnlyProperties(root, origin, HostTopLevelProperties);
+        ValidateAcrId(root, origin, required: true);
+
+        if (!hasRoot && !hasSchedule && !hasBurstPlan && !hasMitigationPlan && !hasJobResponse && !hasRules && !hasScripts)
+            throw new FormatException($"{origin}: job timeline requires root, schedule, or lowering plan sections.");
 
         if (root.TryGetProperty("variables", out var variablesElement))
             ValidateVariables(variablesElement, origin);
 
         if (hasSchedule)
             TimelineScheduleReader.Read(scheduleElement, origin);
+
+        if (hasBurstPlan)
+            ValidateBurstPlan(burstPlanElement, origin);
+
+        if (hasMitigationPlan)
+            ValidateMitigationPlan(mitigationPlanElement, origin);
+
+        if (hasJobResponse && jobResponseElement.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null))
+            throw new FormatException($"{origin}: jobResponse must be an object.");
+
+        if (hasRules)
+            ValidateRules(rulesElement, origin);
+
+        if (hasScripts)
+            ValidateScripts(scriptsElement, origin);
 
         if (hasRoot)
             ValidateNode(rootNode, origin, 0);
@@ -177,6 +252,197 @@ public static class TimelineDocumentValidator
                 throw new FormatException($"{origin}: variable default is required.");
             ValidateTypedValue(defaultValue, valueKind, "default", origin);
         }
+    }
+
+    private static void ValidateBurstPlan(JsonElement element, string origin)
+    {
+        JsonElement windows;
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            windows = element;
+        }
+        else if (element.ValueKind == JsonValueKind.Object)
+        {
+            if (!element.TryGetProperty("windows", out windows) || windows.ValueKind != JsonValueKind.Array)
+                throw new FormatException($"{origin}: burstPlan.windows must be an array.");
+        }
+        else
+        {
+            throw new FormatException($"{origin}: burstPlan must be an array or object.");
+        }
+
+        foreach (var entry in windows.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"{origin}: burstPlan window entry must be an object.");
+            RequireInt64(entry, "startMs", origin);
+            RequireInt64(entry, "endMs", origin);
+            if (entry.TryGetProperty("mode", out _))
+                RequireString(entry, "mode", origin, BurstModes);
+        }
+    }
+
+    private static void ValidateMitigationPlan(JsonElement element, string origin)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"{origin}: mitigationPlan must be an array.");
+
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"{origin}: mitigationPlan entry must be an object.");
+
+            RequireString(entry, "eventId", origin);
+            OptionalInt64(entry, "leadMs", origin);
+            OptionalInt64(entry, "offsetMs", origin);
+
+            var hasCommand = entry.TryGetProperty("command", out _);
+            var hasSetting = entry.TryGetProperty("setting", out _);
+            var hasHotkey = entry.TryGetProperty("hotkey", out _);
+            var hasAction = entry.TryGetProperty("action", out var actionElement);
+            var hasActions = entry.TryGetProperty("actions", out var actionsElement);
+
+            if (!hasCommand && !hasSetting && !hasHotkey && !hasAction && !hasActions)
+                throw new FormatException($"{origin}: mitigationPlan entry requires command, setting, hotkey, action, or actions.");
+
+            if (hasCommand)
+                RequireString(entry, "command", origin);
+            if (hasSetting)
+                RequireString(entry, "setting", origin);
+            if (hasHotkey)
+                RequireString(entry, "hotkey", origin);
+            if (hasAction)
+                ValidateActionEntry(actionElement, origin);
+            if (hasActions)
+                ValidateActions(entry, origin);
+        }
+    }
+
+    private static void ValidateRules(JsonElement element, string origin)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"{origin}: rules must be an array.");
+
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"{origin}: rule entry must be an object.");
+
+            var condition = entry.TryGetProperty("when", out var whenEl)
+                ? whenEl
+                : entry.TryGetProperty("condition", out var condEl)
+                    ? condEl
+                    : throw new FormatException($"{origin}: rule entry requires 'when' or 'condition'.");
+            ValidateCondition(condition, origin, 0);
+
+            if (entry.TryGetProperty("then", out var thenEl))
+            {
+                if (thenEl.ValueKind != JsonValueKind.Array || thenEl.GetArrayLength() == 0)
+                    throw new FormatException($"{origin}: rule 'then' must be a non-empty array.");
+                foreach (var act in thenEl.EnumerateArray())
+                    ValidateActionEntry(act, origin);
+            }
+            else
+            {
+                ValidateActions(entry, origin);
+            }
+
+            if (entry.TryGetProperty("repeat", out _))
+                RequireString(entry, "repeat", origin, RuleRepeatModes);
+            OptionalInt64(entry, "cooldownMs", origin);
+        }
+    }
+
+    private static void ValidateScripts(JsonElement element, string origin)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"{origin}: scripts must be an array.");
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.String
+                || entry.GetString() is not { } rawPath
+                || !TryValidateRelativeScriptPath(rawPath, out var normalized, out var reason))
+            {
+                var detail = entry.ValueKind == JsonValueKind.String ? entry.GetString() : entry.ValueKind.ToString();
+                throw new FormatException($"{origin}: invalid scripts entry '{detail}': must be a valid relative .cs path without '..' traversal.");
+            }
+
+            if (!seen.Add(normalized))
+                throw new FormatException($"{origin}: duplicate scripts entry '{rawPath}'.");
+        }
+    }
+
+    /// <summary>
+    /// 校验时间轴文档 <c>scripts[]</c> 中的脚本路径：必须是相对路径、以 <c>.cs</c> 结尾且不含 <c>..</c> 越界段。
+    /// </summary>
+    public static bool TryValidateRelativeScriptPath(string rawPath, out string normalizedPath, out string reason)
+    {
+        normalizedPath = string.Empty;
+        reason = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            reason = "script path cannot be empty";
+            return false;
+        }
+
+        var trimmed = rawPath.Trim();
+        if (trimmed.IndexOf('\0') >= 0 || trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            reason = "script path contains invalid characters";
+            return false;
+        }
+
+        if (Path.IsPathRooted(trimmed)
+            || trimmed.StartsWith('/')
+            || trimmed.StartsWith('\\')
+            || trimmed.Contains(':'))
+        {
+            reason = "script path must be a relative path";
+            return false;
+        }
+
+        var rawSegments = trimmed.Split(['/', '\\']);
+        var cleanSegments = new List<string>(rawSegments.Length);
+        for (var i = 0; i < rawSegments.Length; i++)
+        {
+            var seg = rawSegments[i];
+            if (seg.Length == 0 || seg == ".")
+            {
+                if (i == rawSegments.Length - 1)
+                {
+                    reason = "script path must point to a .cs file";
+                    return false;
+                }
+                continue;
+            }
+
+            if (seg == "..")
+            {
+                reason = "script path must not contain '..' traversal";
+                return false;
+            }
+
+            cleanSegments.Add(seg);
+        }
+
+        if (cleanSegments.Count == 0)
+        {
+            reason = "script path cannot be empty";
+            return false;
+        }
+
+        var joined = string.Join('/', cleanSegments);
+        if (!joined.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "script path must end with .cs";
+            return false;
+        }
+
+        normalizedPath = joined;
+        return true;
     }
 
     private static void ValidateNode(JsonElement node, string origin, int depth)
@@ -323,6 +589,39 @@ public static class TimelineDocumentValidator
                 RequireInt64(condition, "value", origin);
                 break;
 
+            case "phase":
+            {
+                var fact = RequireString(condition, "fact", origin, PhaseFacts);
+                if (fact == "PhaseId")
+                {
+                    RequireString(condition, "op", origin, EqualityOperators);
+                    RequireString(condition, "value", origin);
+                }
+                else
+                {
+                    RequireString(condition, "op", origin, CompareOperators);
+                    RequireInt64(condition, "value", origin);
+                }
+                break;
+            }
+
+            case "entity":
+            {
+                RequireString(condition, "fact", origin, EntityFacts);
+                RequireString(condition, "op", origin, CompareOperators);
+                RequireInt64(condition, "value", origin);
+                OptionalUInt32(condition, "dataId", origin);
+                OptionalUInt32(condition, "bnpcNameId", origin);
+                OptionalBoolean(condition, "bossOnly", origin);
+
+                var hasDataId = condition.TryGetProperty("dataId", out var dataIdEl) && dataIdEl.TryGetUInt32(out var dId) && dId > 0;
+                var hasBnpc = condition.TryGetProperty("bnpcNameId", out var bnpcEl) && bnpcEl.TryGetUInt32(out var bId) && bId > 0;
+                var hasBoss = condition.TryGetProperty("bossOnly", out var bossEl) && bossEl.ValueKind == JsonValueKind.True;
+                if (!hasDataId && !hasBnpc && !hasBoss)
+                    throw new FormatException($"{origin}: entity condition requires dataId, bnpcNameId, or bossOnly=true.");
+                break;
+            }
+
             // 职业无关的量谱条件：`fact` 为职业包解释的不透明字段名；历史 `bardGauge` 与 `jobGauge` 同口径。
             case "bardGauge":
             case "jobGauge":
@@ -339,11 +638,25 @@ public static class TimelineDocumentValidator
                 break;
 
             case "sourceStatus":
+            case "statusByDataId":
+            {
                 RequireUInt32(condition, "statusId", origin);
-                RequireUInt64(condition, "targetObjectId", origin);
+                var hasScope = condition.TryGetProperty("targetScope", out _);
+                var hasDataId = condition.TryGetProperty("targetDataId", out _);
+                if (hasScope)
+                    RequireString(condition, "targetScope", origin, StatusTargetScopes);
+                if (hasDataId)
+                    RequireUInt32(condition, "targetDataId", origin);
+
+                if (hasScope || hasDataId)
+                    OptionalUInt64(condition, "targetObjectId", origin);
+                else
+                    RequireUInt64(condition, "targetObjectId", origin);
+
                 OptionalUInt64(condition, "sourceObjectId", origin);
-                OptionalInt64(condition, "minimumRemainingMs", origin);
+                OptionalNonNegativeInt64(condition, "minimumRemainingMs", origin);
                 break;
+            }
 
             case "target":
                 RequireString(condition, "fact", origin, TargetFacts);
@@ -356,6 +669,7 @@ public static class TimelineDocumentValidator
                 // 与宿主 TimelineJsonReader 唯一口径一致：eventKind 是 CombatEventKind 的原始 byte 值。
                 RequireByte(condition, "eventKind", origin);
                 OptionalUInt32(condition, "dataId", origin);
+                OptionalUInt32(condition, "actorDataId", origin);
                 OptionalUInt64(condition, "objectId", origin);
                 OptionalUInt64(condition, "targetObjectId", origin);
                 OptionalBoolean(condition, "rejected", origin);
@@ -366,6 +680,10 @@ public static class TimelineDocumentValidator
                 RequireString(condition, "name", origin);
                 RequireString(condition, "op", origin, CompareOperators);
                 ValidateOptionalValueKindAndValue(condition, origin);
+                break;
+
+            case "script":
+                RequireNonBlankString(condition, "entry", origin);
                 break;
 
             default:
@@ -383,29 +701,35 @@ public static class TimelineDocumentValidator
         }
 
         foreach (var action in actions.EnumerateArray())
-        {
-            if (action.ValueKind != JsonValueKind.Object)
-                throw new FormatException($"{origin}: action entry must be an object.");
+            ValidateActionEntry(action, origin);
+    }
 
-            var kind = RequireString(action, "kind", origin);
-            switch (kind)
-            {
-                case "setting":
-                    RequireString(action, "mutationKey", origin);
-                    break;
-                case "command":
-                    RequireString(action, "name", origin);
-                    break;
-                case "hotkey":
-                    RequireString(action, "hotkeyKey", origin);
-                    break;
-                case "variable":
-                    RequireString(action, "name", origin);
-                    ValidateOptionalValueKindAndValue(action, origin);
-                    break;
-                default:
-                    throw new FormatException($"{origin}: unknown action kind '{kind}'.");
-            }
+    private static void ValidateActionEntry(JsonElement action, string origin)
+    {
+        if (action.ValueKind != JsonValueKind.Object)
+            throw new FormatException($"{origin}: action entry must be an object.");
+
+        var kind = RequireString(action, "kind", origin);
+        switch (kind)
+        {
+            case "setting":
+                RequireString(action, "mutationKey", origin);
+                break;
+            case "command":
+                RequireString(action, "name", origin);
+                break;
+            case "hotkey":
+                RequireString(action, "hotkeyKey", origin);
+                break;
+            case "variable":
+                RequireString(action, "name", origin);
+                ValidateOptionalValueKindAndValue(action, origin);
+                break;
+            case "script":
+                RequireNonBlankString(action, "entry", origin);
+                break;
+            default:
+                throw new FormatException($"{origin}: unknown action kind '{kind}'.");
         }
     }
 
@@ -505,6 +829,14 @@ public static class TimelineDocumentValidator
         return text;
     }
 
+    private static string RequireNonBlankString(JsonElement element, string name, string origin)
+    {
+        var text = RequireString(element, name, origin);
+        if (string.IsNullOrWhiteSpace(text))
+            throw new FormatException($"{origin}: {name} must not be blank.");
+        return text;
+    }
+
     private static void RequireByte(JsonElement element, string name, string origin)
     {
         if (!element.TryGetProperty(name, out var value)
@@ -569,6 +901,15 @@ public static class TimelineDocumentValidator
             && (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out _)))
         {
             throw new FormatException($"{origin}: {name} must be an integer.");
+        }
+    }
+
+    private static void OptionalNonNegativeInt64(JsonElement element, string name, string origin)
+    {
+        if (element.TryGetProperty(name, out var value)
+            && (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var result) || result < 0))
+        {
+            throw new FormatException($"{origin}: {name} must be a non-negative integer.");
         }
     }
 

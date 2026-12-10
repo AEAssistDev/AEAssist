@@ -1,0 +1,442 @@
+using System.Runtime.CompilerServices;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Timeline.Scripting;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>
+/// Phase 4 受控 C# 时间轴脚本编译、沙箱、缓存、卸载与熔断回归测试：
+/// 1. <c>Assembly.Location == ""</c> 时经 <c>coreAssemblyDirectory</c> 字节镜像回退编译成功；
+/// 2. 二次装载命中内容哈希缓存（<c>FromCache == true</c>），且不锁定磁盘缓存 DLL（可覆盖/删除）；
+/// 3. 编译期安全扫描拒绝 <c>System.IO.File</c>、<c>unsafe</c>、<c>Task.Run</c>、<c>System.Reflection</c>、<c>DllImport</c>；
+/// 4. 运行期连续 3 次异常、1 次初始化异常、连续 5 帧 &gt; 1.0ms 触发熔断停用脚本，声明式时间轴与 ACR 照常运行；
+/// 5. <c>WeakReference</c> + <c>GC.Collect()</c> 确认 <see cref="TimelineScriptLoadContext"/> 在 <c>Dispose()</c> 后可完整回收。
+/// </summary>
+public sealed class TimelineScriptingTests
+{
+    private const string ValidScriptSource = """
+        using AEAssist4.CombatRoutine.Contracts;
+
+        namespace TestScripts;
+
+        public sealed class SampleTimelineScript : ITimelineScript
+        {
+            public bool Started { get; private set; }
+            public string? LastPhase { get; private set; }
+            public int FrameCount { get; private set; }
+            public bool Ended { get; private set; }
+
+            public void OnFightStart(ITimelineScriptContext context)
+            {
+                Started = true;
+                context.SetVariable("script_started", TimelineValue.FromBool(true));
+            }
+
+            public void OnPhaseEnter(string phaseId, ITimelineScriptContext context)
+            {
+                LastPhase = phaseId;
+                context.LogInfo("Entered phase");
+            }
+
+            public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+            {
+                FrameCount++;
+                if (frame.Encounter.CombatElapsedMs >= 500)
+                    context.SetBurstHold(true);
+            }
+
+            public void OnFightEnd(ITimelineScriptContext context)
+            {
+                Ended = true;
+            }
+
+            public bool EvaluateCondition(string name, in CombatFrame frame, ITimelineScriptContext context)
+                => name == "ReadyToCleanse" && frame.Encounter.CombatElapsedMs >= 200;
+
+            public void ExecuteAction(string name, in CombatFrame frame, ITimelineScriptContext context)
+            {
+                if (name == "DoCleanse")
+                    context.InvokeCommand("cmd");
+            }
+        }
+        """;
+
+    [Fact]
+    public void CompilesViaCoreAssemblyDirectoryImageFallbackWhenAssemblyLocationIsEmpty()
+    {
+        using var temp = new TemporaryDirectory();
+        var coreDir = Path.Combine(temp.Path, "CoreFallback");
+        var cacheDir = Path.Combine(temp.Path, "cache");
+        Directory.CreateDirectory(coreDir);
+
+        // 将 Contracts DLL 复制到模拟的 Core 目录（模拟 Loader LoadFromStream 场景）。
+        var contractsPath = typeof(ITimelineScript).Assembly.Location;
+        var jobPackPath = typeof(AEAssist4.JobPack.IJobPack).Assembly.Location;
+        Assert.False(string.IsNullOrEmpty(contractsPath));
+        Assert.False(string.IsNullOrEmpty(jobPackPath));
+
+        File.Copy(contractsPath, Path.Combine(coreDir, "AEAssist4.CombatRoutine.Contracts.dll"));
+        File.Copy(jobPackPath, Path.Combine(coreDir, "AEAssist4.JobPack.Contracts.dll"));
+
+        // 模拟 Assembly.Location == ""：解析到的 Contracts 引用应走 CreateFromImage（FilePath 为 null）。
+        var refs = TimelineScriptMetadataReferences.Resolve(coreDir, static _ => string.Empty);
+        Assert.NotEmpty(refs);
+        var imageRefs = refs.OfType<Microsoft.CodeAnalysis.PortableExecutableReference>()
+            .Where(static r => string.IsNullOrEmpty(r.FilePath))
+            .ToArray();
+        Assert.Equal(2, imageRefs.Length);
+
+        var source = new TimelineScriptSource("scripts/Sample.cs", Path.Combine(temp.Path, "Sample.cs"), ValidScriptSource);
+        var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [source],
+            cacheDir,
+            coreDir,
+            assemblyLocationSelector: static _ => string.Empty);
+
+        Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
+        Assert.NotNull(compile.Compiled);
+        using (compile.Compiled)
+        {
+            var script = Assert.Single(compile.Compiled!.Scripts);
+            Assert.IsAssignableFrom<ITimelineScript>(script);
+        }
+    }
+
+    [Fact]
+    public void CacheHitDoesNotRecompileAndDoesNotLockDiskDll()
+    {
+        using var temp = new TemporaryDirectory();
+        var cacheDir = Path.Combine(temp.Path, ".cache");
+        var scriptPath = Path.Combine(temp.Path, "Sample.cs");
+        File.WriteAllText(scriptPath, ValidScriptSource);
+        var source = new TimelineScriptSource("Sample.cs", scriptPath, ValidScriptSource);
+
+        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        Assert.True(first.Success, string.Join(" | ", first.Diagnostics));
+        Assert.False(first.FromCache);
+        Assert.NotNull(first.Compiled);
+        var cacheDll = first.Compiled!.CacheDllPath;
+        Assert.True(File.Exists(cacheDll));
+        first.Compiled.Dispose();
+
+        // 记录缓存 DLL 写入时间戳，二次加载必须命中缓存而不重写磁盘文件。
+        var originalWriteUtc = File.GetLastWriteTimeUtc(cacheDll);
+        var second = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        Assert.True(second.Success, string.Join(" | ", second.Diagnostics));
+        Assert.True(second.FromCache);
+        Assert.NotNull(second.Compiled);
+        Assert.Equal(originalWriteUtc, File.GetLastWriteTimeUtc(cacheDll));
+
+        // 在脚本仍处于加载状态时删除磁盘缓存 DLL，确认 LoadFromStream 绝不锁定文件。
+        File.Delete(cacheDll);
+        Assert.False(File.Exists(cacheDll));
+
+        second.Compiled!.Dispose();
+    }
+
+    [Theory]
+    [InlineData("using System.IO; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = File.Exists(\"a\"); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("public sealed class Bad : ITimelineScript { public unsafe void OnFightStart(ITimelineScriptContext c) { int x = 0; int* p = &x; } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC001")]
+    [InlineData("using System.Threading.Tasks; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = Task.Run(() => {}); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("using System.Reflection; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = typeof(Bad).GetMethods(); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("using System.Runtime.InteropServices; public sealed class Bad : ITimelineScript { [DllImport(\"kernel32.dll\")] private static extern int GetCurrentThreadId(); public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC005")]
+    public void SecurityAnalyzerRejectsForbiddenApisAtCompileTime(string body, string expectedSecurityCode)
+    {
+        using var temp = new TemporaryDirectory();
+        var code = "using AEAssist4.CombatRoutine.Contracts;\n" + body;
+        var source = new TimelineScriptSource("Bad.cs", Path.Combine(temp.Path, "Bad.cs"), code);
+
+        var result = TimelineScriptCompiler.CompileOrLoadFromCache([source], Path.Combine(temp.Path, ".cache"));
+
+        Assert.False(result.Success);
+        Assert.Null(result.Compiled);
+        Assert.Contains(result.Diagnostics, d => d.Severity == TimelineScriptDiagnosticSeverity.Error && d.Code == expectedSecurityCode);
+    }
+
+    [Fact]
+    public void SecurityAnalyzerRequiresPublicSealedClassWithParameterlessConstructor()
+    {
+        using var temp = new TemporaryDirectory();
+        const string nonSealed = """
+            using AEAssist4.CombatRoutine.Contracts;
+            public class NotSealed : ITimelineScript
+            {
+                public void OnFightStart(ITimelineScriptContext c) {}
+                public void OnPhaseEnter(string p, ITimelineScriptContext c) {}
+                public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {}
+                public void OnFightEnd(ITimelineScriptContext c) {}
+            }
+            """;
+        var result = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource("NotSealed.cs", Path.Combine(temp.Path, "NotSealed.cs"), nonSealed)],
+            Path.Combine(temp.Path, ".cache"));
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, static d => d.Code is "SEC007" or "SEC008");
+    }
+
+    [Fact]
+    public void CircuitBreakerTripsOnThreeConsecutiveExceptionsWithoutDisruptingDeclarativeTimeline()
+    {
+        var throwingScript = new ThrowingTestScript();
+        var warnings = new List<string>();
+        using var host = new TimelineScriptHost(
+            [throwingScript],
+            schedule: null,
+            declaredVariables: new HashSet<string>(StringComparer.Ordinal),
+            mutationKeys: new HashSet<string>(["burst.on"], StringComparer.Ordinal),
+            commandNames: new HashSet<string>(["cmd"], StringComparer.Ordinal),
+            hotkeyKeys: new HashSet<string>(StringComparer.Ordinal),
+            logWarning: msg => warnings.Add(msg));
+
+        var interpreter = new TimelineInterpreter();
+        var owner = PackageSessionKey.Create("test");
+        var declarativeTree = new TimelineLoopNode(0,
+        [
+            new TimelineWaitNode(new TimelineConstantCondition(TimelineTruth.True)),
+            new TimelineActionNode([new NamedCommandInvocationAction("cmd")]),
+        ]);
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, declarativeTree, []), owner));
+
+        for (var i = 0; i < 5; i++)
+        {
+            var frame = MakeCombatFrame(1000 + i * 100, elapsedMs: i * 100L);
+            interpreter.Tick(in frame, null, host);
+            var dispatched = interpreter.DrainDispatched();
+            host.EndFrame();
+            host.ClearBufferedOutputs();
+
+            // 声明式时间轴每帧都照常派发，不受脚本异常影响。
+            var act = Assert.Single(dispatched.ToArray());
+            Assert.Equal("cmd", Assert.IsType<NamedCommandInvocationAction>(act).Name);
+        }
+
+        Assert.True(host.IsTripped);
+        Assert.False(host.IsActive);
+        // 第 1/2/3 帧抛异常后即跳闸，第 4/5 帧不再调用脚本。
+        Assert.Equal(3, throwingScript.Calls);
+        Assert.Equal(TimelineTruth.Unknown, host.EvaluateCondition("any", MakeCombatFrame(2000, 1000)));
+        Assert.Contains(warnings, static w => w.Contains("circuit breaker tripped", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CircuitBreakerTripsOnOneConstructorException()
+    {
+        var warnings = new List<string>();
+        using var host = TimelineScriptHost.CreateWithInitializer(
+            static () => throw new InvalidOperationException("ctor boom"),
+            schedule: null,
+            declaredVariables: new HashSet<string>(StringComparer.Ordinal),
+            mutationKeys: new HashSet<string>(StringComparer.Ordinal),
+            commandNames: new HashSet<string>(StringComparer.Ordinal),
+            hotkeyKeys: new HashSet<string>(StringComparer.Ordinal),
+            logWarning: msg => warnings.Add(msg));
+
+        Assert.True(host.IsTripped);
+        Assert.False(host.IsActive);
+        Assert.Contains(warnings, static w => w.Contains("initialization exception", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CircuitBreakerTripsAfterFiveConsecutiveSlowFrames()
+    {
+        var slowScript = new SlowTestScript(busySpinMs: 2.0);
+        var warnings = new List<string>();
+        using var host = new TimelineScriptHost(
+            [slowScript],
+            schedule: null,
+            declaredVariables: new HashSet<string>(StringComparer.Ordinal),
+            mutationKeys: new HashSet<string>(StringComparer.Ordinal),
+            commandNames: new HashSet<string>(StringComparer.Ordinal),
+            hotkeyKeys: new HashSet<string>(StringComparer.Ordinal),
+            logWarning: msg => warnings.Add(msg));
+
+        for (var i = 0; i < 6; i++)
+        {
+            var frame = MakeCombatFrame(1000 + i * 100, elapsedMs: i * 100L);
+            host.BeginFrame(in frame, default);
+            host.OnFrame(in frame);
+            host.EndFrame();
+            host.ClearBufferedOutputs();
+        }
+
+        Assert.True(host.IsTripped);
+        Assert.Equal(TimelineScriptHost.MaxConsecutiveSlowFrames, slowScript.Calls);
+        Assert.Contains(warnings, static w => w.Contains("circuit breaker tripped", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CollectibleLoadContextUnloadsCleanlyOnDispose()
+    {
+        using var temp = new TemporaryDirectory();
+        var weakRef = CompileRunAndDisposeInIsolatedFrame(temp.Path);
+
+        for (var i = 0; i < 12 && weakRef.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+
+        Assert.False(weakRef.IsAlive);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference CompileRunAndDisposeInIsolatedFrame(string tempRoot)
+    {
+        var scriptPath = Path.Combine(tempRoot, "Sample.cs");
+        File.WriteAllText(scriptPath, ValidScriptSource);
+        var source = new TimelineScriptSource("Sample.cs", scriptPath, ValidScriptSource);
+        var result = TimelineScriptCompiler.CompileOrLoadFromCache([source], Path.Combine(tempRoot, ".cache"));
+        Assert.True(result.Success, string.Join(" | ", result.Diagnostics));
+
+        var compiled = result.Compiled!;
+        var weakRef = compiled.CreateLoadContextWeakReference();
+        Assert.True(weakRef.IsAlive);
+
+        using (var host = new TimelineScriptHost(
+            compiled,
+            schedule: null,
+            declaredVariables: new HashSet<string>(["script_started"], StringComparer.Ordinal),
+            mutationKeys: new HashSet<string>(StringComparer.Ordinal),
+            commandNames: new HashSet<string>(["cmd"], StringComparer.Ordinal),
+            hotkeyKeys: new HashSet<string>(StringComparer.Ordinal)))
+        {
+            var frame = MakeCombatFrame(2000, 500);
+            host.BeginFrame(in frame, new TimelinePhaseState("p1", 500, 0));
+            host.OnFightStart();
+            host.OnPhaseEnter("p1");
+            host.OnFrame(in frame);
+            Assert.Equal(TimelineTruth.True, host.EvaluateCondition("ReadyToCleanse", in frame));
+            host.ExecuteAction("DoCleanse", in frame);
+            host.EndFrame();
+            Assert.Single(host.PendingVariables);
+            Assert.Single(host.PendingCommands);
+            Assert.True(host.PendingBurstHold);
+        }
+
+        return weakRef;
+    }
+
+    [Fact]
+    public void ValidatorAndLoaderRejectPathTraversalAndCompileAndDriveValidScripts()
+    {
+        using var dir = new TemporaryDirectory();
+        var jobDir = Path.Combine(dir.Path, "Timelines", "jobs", "default", "bard");
+        var scriptsDir = Path.Combine(jobDir, "scripts");
+        Directory.CreateDirectory(scriptsDir);
+
+        File.WriteAllText(Path.Combine(scriptsDir, "Sample.cs"), ValidScriptSource);
+        var jobPath = Path.Combine(jobDir, "test.job.json");
+
+        // 1. 拒绝路径穿越。
+        var traversalJson = """
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "bard",
+              "scripts": [ "../outside.cs" ]
+            }
+            """;
+        Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(traversalJson, jobPath, requireAcrId: true));
+
+        // 2. 合法 scripts[] + script 条件/动作通过校验与 Loader 编译，并可在 Interpreter 中执行。
+        var validJson = """
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "bard",
+              "variables": [
+                { "name": "script_started", "kind": "Bool", "default": false }
+              ],
+              "scripts": [ "scripts/Sample.cs" ],
+              "rules": [
+                {
+                  "when": { "kind": "script", "entry": "ReadyToCleanse" },
+                  "then": [ { "kind": "script", "entry": "DoCleanse" } ],
+                  "repeat": "once"
+                }
+              ]
+            }
+            """;
+        File.WriteAllText(jobPath, validJson);
+        TimelineDocumentValidator.Validate(validJson, jobPath, requireAcrId: true);
+
+        var loader = new EncounterTimelineLoader();
+        var mutKeys = new HashSet<string>(["burst.on"], StringComparer.Ordinal);
+        var cmdNames = new HashSet<string>(["cmd"], StringComparer.Ordinal);
+        var hkKeys = new HashSet<string>(StringComparer.Ordinal);
+        var actKeys = new HashSet<string>(StringComparer.Ordinal);
+        var factNames = new HashSet<string>(StringComparer.Ordinal);
+        var owner = PackageSessionKey.Create("bard");
+
+        var loadResult = loader.Load(jobPath, owner, mutKeys, cmdNames, hkKeys, actKeys, factNames);
+        Assert.Equal(EncounterTimelineLoadOutcome.Loaded, loadResult.Outcome);
+        Assert.NotNull(loadResult.CompiledScript);
+
+        using var host = new TimelineScriptHost(
+            loadResult.CompiledScript!,
+            loadResult.Publication!.Schedule,
+            new HashSet<string>(["script_started"], StringComparer.Ordinal),
+            mutKeys,
+            cmdNames,
+            hkKeys);
+
+        var interpreter = new TimelineInterpreter();
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(loadResult.Publication, owner));
+
+        var frame1 = MakeCombatFrame(1000, elapsedMs: 0);
+        interpreter.Tick(in frame1, null, host);
+        Assert.Empty(interpreter.DrainDispatched().ToArray());
+        host.EndFrame();
+        host.ClearBufferedOutputs();
+
+        var frame2 = MakeCombatFrame(1250, elapsedMs: 250);
+        interpreter.Tick(in frame2, null, host);
+        var dispatched = interpreter.DrainDispatched().ToArray();
+        var scriptAction = Assert.IsType<ScriptInvocationAction>(Assert.Single(dispatched));
+        Assert.Equal("DoCleanse", scriptAction.Entry);
+        host.ExecuteAction(scriptAction.Entry, in frame2);
+        host.EndFrame();
+        Assert.Equal("cmd", Assert.Single(host.PendingCommands));
+    }
+
+    private static CombatFrame MakeCombatFrame(long sampledAtMs, long elapsedMs) =>
+        default(CombatFrame) with
+        {
+            Header = new CombatFrameHeader(sampledAtMs, 1, 1),
+            Encounter = new EncounterSnapshot(true, elapsedMs, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
+            Player = new PlayerSnapshot(1, JobId.Bard, 100, System.Numerics.Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000),
+        };
+
+    private sealed class ThrowingTestScript : ITimelineScript
+    {
+        public int Calls { get; private set; }
+        public void OnFightStart(ITimelineScriptContext context) { }
+        public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
+        public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+        {
+            Calls++;
+            throw new InvalidOperationException("boom");
+        }
+        public void OnFightEnd(ITimelineScriptContext context) { }
+    }
+
+    private sealed class SlowTestScript(double busySpinMs) : ITimelineScript
+    {
+        public int Calls { get; private set; }
+        public void OnFightStart(ITimelineScriptContext context) { }
+        public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
+        public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+        {
+            Calls++;
+            var target = System.Diagnostics.Stopwatch.GetTimestamp()
+                + (long)(busySpinMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+            while (System.Diagnostics.Stopwatch.GetTimestamp() < target)
+            {
+            }
+        }
+        public void OnFightEnd(ITimelineScriptContext context) { }
+    }
+}

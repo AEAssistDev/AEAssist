@@ -1,0 +1,63 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.Timeline.Scripting;
+
+/// <summary>
+/// 已编译并加载到可回收 <see cref="TimelineScriptLoadContext"/> 的时间轴脚本实例集合。
+/// <see cref="Dispose"/> 会立即清空脚本实例引用并卸载 ALC，确保无托管引用泄漏。
+/// </summary>
+public sealed class CompiledTimelineScript : IDisposable
+{
+    private TimelineScriptLoadContext? _alc;
+    private ITimelineScript[] _scripts;
+    private bool _disposed;
+
+    internal CompiledTimelineScript(
+        TimelineScriptLoadContext alc,
+        ITimelineScript[] scripts,
+        TimelineScriptMetadata metadata,
+        IReadOnlyList<TimelineScriptDiagnostic> warnings,
+        string cacheDllPath,
+        bool fromCache)
+    {
+        _alc = alc;
+        _scripts = scripts;
+        Metadata = metadata;
+        Warnings = warnings;
+        CacheDllPath = cacheDllPath;
+        FromCache = fromCache;
+    }
+
+    /// <summary>脚本元信息（源码哈希、路径与导出类名）。</summary>
+    public TimelineScriptMetadata Metadata { get; }
+
+    /// <summary>编译期警告列表（无警告时为空）。</summary>
+    public IReadOnlyList<TimelineScriptDiagnostic> Warnings { get; }
+
+    /// <summary>磁盘缓存 DLL 路径。</summary>
+    public string CacheDllPath { get; }
+
+    /// <summary>本次装载是否命中了内容哈希磁盘缓存。</summary>
+    public bool FromCache { get; }
+
+    /// <summary>已实例化的脚本对象列表（释放后为空）。</summary>
+    public IReadOnlyList<ITimelineScript> Scripts => _scripts;
+
+    /// <summary>创建指向底层 <see cref="TimelineScriptLoadContext"/> 的弱引用，供卸载回归验证使用。</summary>
+    public WeakReference CreateLoadContextWeakReference() => new(_alc);
+
+    /// <summary>释放全部脚本实例引用并卸载可回收 <see cref="TimelineScriptLoadContext"/>。</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+
+        Array.Clear(_scripts);
+        _scripts = [];
+
+        var alc = _alc;
+        _alc = null;
+        alc?.Unload();
+    }
+}

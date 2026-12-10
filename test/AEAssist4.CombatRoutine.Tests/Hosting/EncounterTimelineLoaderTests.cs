@@ -241,17 +241,20 @@ public sealed class EncounterTimelineLoaderTests
     [Fact]
     public void RejectsTimelineWithoutAcrId()
     {
-        var result = LoadJson("""{"schemaVersion":3,"variables":[],"root":{"kind":"action","actions":[{"kind":"plan","name":"start.opener.3g100"}]}}""");
+        var result = LoadJson("""{"schemaVersion":4,"variables":[],"root":{"kind":"action","actions":[{"kind":"plan","name":"start.opener.3g100"}]}}""");
 
         Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, result.Outcome);
         Assert.Contains("acrId", result.Diagnostic);
     }
 
-    // v2 起顶层是统一文档；schema 1 的扁平 trigger 表不再被接受——不做兼容层。
-    [Fact]
-    public void RejectsLegacyFlatTriggerTable()
+    // schema 3 及更早版本直接拒——不做兼容层。
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RejectsLegacySchemaVersions(int version)
     {
-        var result = LoadJson("""{"schemaVersion":1,"acrId":"bard","timelineSessionId":1,"triggers":[],"variables":[]}""");
+        var result = LoadJson($$$"""{"schemaVersion":{{{version}}},"acrId":"bard","root":{"kind":"delay","durationMs":100}}""");
 
         Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, result.Outcome);
         Assert.Contains("schemaVersion", result.Diagnostic);
@@ -260,7 +263,7 @@ public sealed class EncounterTimelineLoaderTests
     [Fact]
     public void RejectsUnknownNodeKind()
     {
-        var result = LoadJson("""{"schemaVersion":3,"acrId":"bard","variables":[],"root":{"kind":"branch","children":[]}}""");
+        var result = LoadJson("""{"schemaVersion":4,"acrId":"bard","variables":[],"root":{"kind":"branch","children":[]}}""");
 
         Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, result.Outcome);
         Assert.Contains("Unknown node kind", result.Diagnostic);
@@ -270,10 +273,10 @@ public sealed class EncounterTimelineLoaderTests
     // 而是 ArgumentException / KeyNotFoundException / InvalidOperationException。这些必须在加载层
     // 被收成 InvalidJson，否则会从 RunFrame 一路炸到框架线程——"文件写坏"不该拖垮职业循环。
     [Theory]
-    [InlineData("{\"schemaVersion\":3,\"acrId\":\"bard\",\"root\":{\"kind\":\"parallel\",\"mode\":\"Bogus\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
-    [InlineData("{\"schemaVersion\":3,\"acrId\":\"bard\",\"root\":{\"kind\":\"loop\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
-    [InlineData("{\"schemaVersion\":3,\"acrId\":\"bard\",\"root\":{\"kind\":\"delay\",\"durationMs\":\"soon\"}}")]
-    [InlineData("{\"schemaVersion\":3,\"acrId\":\"bard\",\"root\":{\"kind\":\"wait\",\"condition\":{\"kind\":\"encounter\",\"fact\":\"Nope\",\"op\":\"Equal\",\"value\":1}}}")]
+    [InlineData("{\"schemaVersion\":4,\"acrId\":\"bard\",\"root\":{\"kind\":\"parallel\",\"mode\":\"Bogus\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
+    [InlineData("{\"schemaVersion\":4,\"acrId\":\"bard\",\"root\":{\"kind\":\"loop\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
+    [InlineData("{\"schemaVersion\":4,\"acrId\":\"bard\",\"root\":{\"kind\":\"delay\",\"durationMs\":\"soon\"}}")]
+    [InlineData("{\"schemaVersion\":4,\"acrId\":\"bard\",\"root\":{\"kind\":\"wait\",\"condition\":{\"kind\":\"encounter\",\"fact\":\"Nope\",\"op\":\"Equal\",\"value\":1}}}")]
     public void RejectsStructurallyMalformedFieldsAsInvalidJson(string json)
     {
         Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, LoadJson(json).Outcome);
@@ -286,7 +289,7 @@ public sealed class EncounterTimelineLoaderTests
         var dir = new TemporaryDirectory();
         try
         {
-            Write(dir.Path, "default", "bard.json", "{\"schemaVersion\":\"2\",\"acrId\":\"bard\"}");
+            Write(dir.Path, "default", "bard.json", "{\"schemaVersion\":\"4\",\"acrId\":\"bard\"}");
             Assert.Empty(new EncounterTimelineLoader().FindCandidates(dir.Path, 1, "bard"));
         }
         finally { dir.Dispose(); }
@@ -295,7 +298,7 @@ public sealed class EncounterTimelineLoaderTests
     [Fact]
     public void AcceptsScheduleOnlyDocument()
     {
-        var result = LoadJson("""{"schemaVersion":3,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
+        var result = LoadJson("""{"schemaVersion":4,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
 
         Assert.Equal(EncounterTimelineLoadOutcome.Loaded, result.Outcome);
         Assert.NotNull(result.Publication);
@@ -312,7 +315,7 @@ public sealed class EncounterTimelineLoaderTests
             var hash = TimelineScheduleHash.Of(new TimelineSchedule(1_000, [], [], [], []));
             var response =
                 $$"""{"schemaVersion":1,"fightId":"synthetic","scheduleHash":"{{hash}}","lengthMs":1000,"burstWindows":[{"startMs":100,"endMs":900}]}""";
-            Write(dir.Path, "default", "bard.json", """{"schemaVersion":3,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
+            Write(dir.Path, "default", "bard.json", """{"schemaVersion":4,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
             Write(dir.Path, Path.Combine("default", "responses"), "bard.json", response);
 
             var result = LoadFrom(dir.Path, Path.Combine(dir.Path, "Timelines", "default", "bard.json"));
@@ -334,7 +337,7 @@ public sealed class EncounterTimelineLoaderTests
         var dir = new TemporaryDirectory();
         try
         {
-            Write(dir.Path, "default", "bard.json", """{"schemaVersion":3,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
+            Write(dir.Path, "default", "bard.json", """{"schemaVersion":4,"acrId":"bard","schedule":{"lengthMs":1000,"segments":[]}}""");
             Write(dir.Path, Path.Combine("default", "responses"), "bard.json",
                 """{"schemaVersion":1,"fightId":"synthetic","scheduleHash":"0000000000000000","lengthMs":1000,"burstWindows":[]}""");
 
@@ -344,6 +347,85 @@ public sealed class EncounterTimelineLoaderTests
             Assert.Contains("was solved for schedule", result.Diagnostic);
         }
         finally { dir.Dispose(); }
+    }
+
+    [Fact]
+    public void LoadsDualFileEncounterAndJobTimelinesAndRejectsEncounterHashMismatch()
+    {
+        using var dir = new TemporaryDirectory();
+        const string encounterJson = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "id": "m2s",
+              "schedule": {
+                "lengthMs": 120000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    {
+                      "id": "p1",
+                      "events": [
+                        { "id": "rw-1", "offsetMs": 15000, "kind": "Raidwide", "severity": "High" }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+            """;
+
+        var encDir = Path.Combine(dir.Path, "Timelines", "encounters", "default");
+        Directory.CreateDirectory(encDir);
+        var encPath = Path.Combine(encDir, "m2s.encounter.json");
+        File.WriteAllText(encPath, encounterJson);
+
+        using var encDoc = System.Text.Json.JsonDocument.Parse(encounterJson);
+        var encSchedule = TimelineScheduleReader.Read(encDoc.RootElement.GetProperty("schedule"), encPath);
+        var validHash = TimelineScheduleHash.Of(encSchedule);
+
+        var jobDir = Path.Combine(dir.Path, "Timelines", "jobs", "1228", "bard");
+        Directory.CreateDirectory(jobDir);
+        var jobPath = Path.Combine(jobDir, "m2s.job.json");
+        File.WriteAllText(jobPath, $$"""
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "bard",
+              "encounterId": "m2s",
+              "encounterHash": "{{validHash}}",
+              "burstPlan": [
+                { "startMs": 2000, "endMs": 22000, "mode": "allowed" }
+              ],
+              "mitigationPlan": [
+                { "eventId": "rw-1", "leadMs": 3000, "command": "cmd" }
+              ]
+            }
+            """);
+
+        var candidates = new EncounterTimelineLoader().FindCandidates(dir.Path, 1228, "bard");
+        var candidate = Assert.Single(candidates);
+        Assert.Equal(jobPath, candidate.FilePath);
+
+        var loaded = LoadFrom(dir.Path, candidate.FilePath);
+        Assert.Equal(EncounterTimelineLoadOutcome.Loaded, loaded.Outcome);
+        Assert.NotNull(loaded.Publication?.Schedule);
+        Assert.Single(loaded.Publication!.Schedule!.BurstWindows);
+
+        // 篡改 encounterHash 后必须拒绝加载并给出诊断。
+        File.WriteAllText(jobPath, """
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "bard",
+              "encounterId": "m2s",
+              "encounterHash": "deadbeef00000000",
+              "burstPlan": []
+            }
+            """);
+        var mismatched = LoadFrom(dir.Path, jobPath);
+        Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, mismatched.Outcome);
+        Assert.Contains("Encounter hash mismatch", mismatched.Diagnostic);
     }
 
     private static EncounterTimelineLoadResult LoadJson(string json)
@@ -370,7 +452,7 @@ public sealed class EncounterTimelineLoaderTests
     private static string TriggerJson(string actions, string? condition = null, string acrId = "bard", string variables = "[]")
     {
         var wait = condition is null ? string.Empty : "{\"kind\":\"wait\",\"condition\":" + condition + "},";
-        return "{\"schemaVersion\":3,\"acrId\":\"" + acrId + "\",\"variables\":" + variables
+        return "{\"schemaVersion\":4,\"acrId\":\"" + acrId + "\",\"variables\":" + variables
             + ",\"root\":{\"kind\":\"sequence\",\"children\":[" + wait
             + "{\"kind\":\"action\",\"actions\":" + actions + "}]}}";
     }

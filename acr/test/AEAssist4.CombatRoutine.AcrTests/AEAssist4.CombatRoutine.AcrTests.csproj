@@ -41,6 +41,7 @@
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Trainer\AEAssist4.BardAI.Trainer.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Research\AEAssist4.BardAI.Research.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
+    <ProjectReference Include="..\..\tools\AEAssist4.Timeline.Validator\AEAssist4.Timeline.Validator.csproj" />
     <Using Include="AEAssist4.CombatRoutine.Training" />
     <Using Include="AEAssist4.CombatRoutine.Training.Profiles" />
     <Using Include="AEAssist4.BardAI.Trainer" />

@@ -1,0 +1,283 @@
+using System.Text.Json;
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework;
+using AEAssist4.JobPack;
+
+namespace AEAssist4.Timeline.Validator.Validation;
+
+/// <summary>导出的 ACR 包元数据与能力清单。</summary>
+public sealed record ExportedAcrPackage(
+    string FolderName,
+    string FolderPath,
+    string EntryAssemblyPath,
+    RotationIdentity Identity,
+    RotationInfo Info,
+    JobId PrimaryJob,
+    AcrCapabilityManifest Manifest);
+
+/// <summary>
+/// <c>export-capabilities</c> 子命令实现与能力清单解析器：
+/// 通过宿主 <see cref="PackageAssemblyLoadContext"/> 与 <see cref="JobPackCatalog"/> 加载 ACR 包及其职业包，
+/// 调用 <see cref="AcrCapabilityExporter.FromRotation"/> 导出标准化能力清单 JSON。
+/// </summary>
+public static class CapabilitiesCommand
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    /// <summary>解析 ACR 目录（未显式指定时按默认路径探测 Output/Release/ACR 或 Output/Debug/ACR）。</summary>
+    public static string? TryResolveAcrDirectory(string? explicitAcrDir)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitAcrDir))
+        {
+            var full = Path.GetFullPath(explicitAcrDir);
+            return Directory.Exists(full) ? full : null;
+        }
+
+        var candidates = new List<string>
+        {
+            Path.Combine(Directory.GetCurrentDirectory(), "ACR"),
+            Path.Combine(AppContext.BaseDirectory, "ACR"),
+            Path.Combine(AppContext.BaseDirectory, "..", "ACR"),
+        };
+
+        foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+        {
+            var cursor = start;
+            for (var i = 0; i < 8 && !string.IsNullOrEmpty(cursor); i++)
+            {
+                candidates.Add(Path.Combine(cursor, "Output", "Release", "ACR"));
+                candidates.Add(Path.Combine(cursor, "Output", "Debug", "ACR"));
+                cursor = Path.GetDirectoryName(cursor);
+            }
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (Directory.Exists(candidate) && HasAnyAcrFolder(candidate))
+                return Path.GetFullPath(candidate);
+        }
+
+        return null;
+    }
+
+    /// <summary>从 ACR 目录加载所有（或指定）ACR 包并导出能力清单。</summary>
+    public static IReadOnlyList<ExportedAcrPackage> ExportFromAcrDirectory(
+        string acrDir,
+        string? acrFilter = null,
+        Action<string>? warn = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(acrDir);
+        var fullAcrDir = Path.GetFullPath(acrDir);
+        if (!Directory.Exists(fullAcrDir))
+            throw new DirectoryNotFoundException($"ACR directory not found: {fullAcrDir}");
+
+        var previousPacks = JobPackRegistry.All.ToArray();
+        var folders = DiscoverAcrFolders(fullAcrDir);
+        var exported = new List<ExportedAcrPackage>();
+
+        try
+        {
+            foreach (var folder in folders)
+            {
+                var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+                var entryDll = Path.Combine(folder, folderName + ".dll");
+                if (!File.Exists(entryDll))
+                    continue;
+
+                var loadedPackCount = JobPackCatalog.RegisterFolder(folder, warn);
+                var sessionKey = PackageSessionKey.Create(folderName);
+                var alc = new PackageAssemblyLoadContext(entryDll, sessionKey);
+                try
+                {
+                    var asm = alc.LoadFromAssemblyPath(entryDll);
+                    var packageTypes = asm.GetTypes()
+                        .Where(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface)
+                        .ToArray();
+
+                    foreach (var packageType in packageTypes)
+                    {
+                        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+                        foreach (var info in package.GetRotations())
+                        {
+                            if (!string.IsNullOrWhiteSpace(acrFilter)
+                                && !string.Equals(info.RotationId.Value, acrFilter, StringComparison.OrdinalIgnoreCase)
+                                && !string.Equals(folderName, acrFilter, StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+
+                            var rotation = package.CreateRotation(info.RotationId);
+                            var primaryJob = info.SupportedJobs.Count > 0 ? info.SupportedJobs[0] : default;
+                            IJobPack? jobPack = null;
+                            foreach (var job in info.SupportedJobs)
+                            {
+                                jobPack = JobPackRegistry.For(job);
+                                if (jobPack is not null)
+                                    break;
+                            }
+
+                            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, jobPack);
+                            var identity = new RotationIdentity(package.PackageId, info.RotationId);
+                            exported.Add(new ExportedAcrPackage(
+                                folderName,
+                                folder,
+                                entryDll,
+                                identity,
+                                info,
+                                primaryJob,
+                                manifest));
+                        }
+                    }
+                }
+                finally
+                {
+                    alc.Unload();
+                    if (loadedPackCount > 0)
+                        JobPackCatalog.UnloadFolder(folder);
+                }
+            }
+        }
+        finally
+        {
+            // 恢复调用前已经注册的职业包，避免影响同进程其它调用方或测试。
+            foreach (var pack in previousPacks)
+                JobPackRegistry.Register(pack);
+        }
+
+        return exported;
+    }
+
+    /// <summary>序列化能力清单为 JSON。</summary>
+    public static string SerializeManifest(AcrCapabilityManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        return JsonSerializer.Serialize(manifest, JsonOptions);
+    }
+
+    /// <summary>从 JSON 反序列化能力清单。</summary>
+    public static AcrCapabilityManifest DeserializeManifest(string json)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(json);
+        var manifest = JsonSerializer.Deserialize<AcrCapabilityManifest>(json, JsonOptions)
+            ?? throw new FormatException("Invalid capability manifest JSON.");
+        if (string.IsNullOrWhiteSpace(manifest.AcrId))
+            throw new FormatException("Capability manifest is missing acrId.");
+        return manifest;
+    }
+
+    /// <summary>按优先级解析指定 <paramref name="acrId"/> 的能力清单。</summary>
+    public static AcrCapabilityManifest? ResolveManifestForAcr(
+        string acrId,
+        string? capabilitiesPath,
+        string? acrDir,
+        Action<string>? warn = null)
+    {
+        if (!string.IsNullOrWhiteSpace(capabilitiesPath))
+        {
+            var resolved = TryLoadFromCapabilitiesPath(capabilitiesPath, acrId);
+            if (resolved is not null)
+                return resolved;
+        }
+
+        var acrResolvedDir = TryResolveAcrDirectory(acrDir);
+        if (acrResolvedDir is not null)
+        {
+            var exported = ExportFromAcrDirectory(acrResolvedDir, acrId, warn);
+            if (exported.Count > 0)
+                return exported[0].Manifest;
+        }
+
+        // 回退检查打包随附的 capabilities/ 目录。
+        foreach (var capDir in new[]
+        {
+            Path.Combine(Directory.GetCurrentDirectory(), "capabilities"),
+            Path.Combine(AppContext.BaseDirectory, "capabilities"),
+            Path.Combine(AppContext.BaseDirectory, "..", "capabilities"),
+        })
+        {
+            if (Directory.Exists(capDir))
+            {
+                var found = TryLoadFromCapabilitiesPath(capDir, acrId);
+                if (found is not null)
+                    return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static AcrCapabilityManifest? TryLoadFromCapabilitiesPath(string path, string acrId)
+    {
+        var fullPath = Path.GetFullPath(path);
+        if (File.Exists(fullPath))
+        {
+            var manifest = DeserializeManifest(File.ReadAllText(fullPath));
+            return string.Equals(manifest.AcrId, acrId, StringComparison.Ordinal) ? manifest : null;
+        }
+
+        if (!Directory.Exists(fullPath))
+            return null;
+
+        var directFile = Path.Combine(fullPath, $"acr-capabilities.{acrId}.json");
+        if (File.Exists(directFile))
+            return DeserializeManifest(File.ReadAllText(directFile));
+
+        foreach (var file in Directory.EnumerateFiles(fullPath, "*.json", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                var manifest = DeserializeManifest(File.ReadAllText(file));
+                if (string.Equals(manifest.AcrId, acrId, StringComparison.Ordinal))
+                    return manifest;
+            }
+            catch (Exception ex) when (ex is JsonException or FormatException)
+            {
+                // 跳过非能力清单 JSON 文件。
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasAnyAcrFolder(string dir)
+    {
+        var selfName = Path.GetFileName(Path.TrimEndingDirectorySeparator(dir));
+        if (File.Exists(Path.Combine(dir, selfName + ".dll")))
+            return true;
+
+        foreach (var sub in Directory.EnumerateDirectories(dir))
+        {
+            var name = Path.GetFileName(sub);
+            if (File.Exists(Path.Combine(sub, name + ".dll")))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static List<string> DiscoverAcrFolders(string acrDir)
+    {
+        var result = new List<string>();
+        var selfName = Path.GetFileName(Path.TrimEndingDirectorySeparator(acrDir));
+        if (File.Exists(Path.Combine(acrDir, selfName + ".dll")))
+        {
+            result.Add(acrDir);
+            return result;
+        }
+
+        foreach (var sub in Directory.EnumerateDirectories(acrDir).OrderBy(static d => d, StringComparer.OrdinalIgnoreCase))
+        {
+            var name = Path.GetFileName(sub);
+            if (File.Exists(Path.Combine(sub, name + ".dll")))
+                result.Add(sub);
+        }
+
+        return result;
+    }
+}

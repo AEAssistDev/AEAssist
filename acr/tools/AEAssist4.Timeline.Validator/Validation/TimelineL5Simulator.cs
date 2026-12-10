@@ -1,0 +1,1150 @@
+using System.Numerics;
+using System.Text.Json;
+using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.Framework;
+using AEAssist4.JobPack;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AEAssist4.Timeline.Validator.Validation;
+
+/// <summary>
+/// L5 校验器（多路径离线仿真）：
+/// 使用 <see cref="SimulatedCombatWorld"/> + <see cref="EncounterPhaseTracker"/> +
+/// <see cref="TimelineInterpreter"/> + 真实 ACR 包，自动生成并执行快杀、慢杀、
+/// 随机分支/乱序池排列及 ±300ms 时序扰动轨迹，并与无时间轴基线对照 DPS 回归。
+/// </summary>
+public static class TimelineL5Simulator
+{
+    private const ulong PlayerObjectId = 1;
+    private const ulong BossObjectId = 10;
+    private const uint BossMaxHp = 10_000_000;
+    private const long StepMs = 100;
+
+    /// <summary>执行 L5 多路径离线仿真校验。</summary>
+    public static (List<ValidationFinding> Findings, Dictionary<string, double> Metrics) Simulate(
+        ParsedValidationContext context,
+        TimelinePublication? publication,
+        string? encounterJson,
+        string? jobJson,
+        string? acrDir,
+        string? jobOrigin)
+    {
+        var findings = new List<ValidationFinding>();
+        var metrics = new Dictionary<string, double>(StringComparer.Ordinal);
+        var origin = jobOrigin ?? "<l5>";
+
+        if (context.Schedule is not { } schedule)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L5,
+                ValidationSeverity.Warning,
+                "L5-NO-SCHEDULE",
+                "Skipped L5 simulation because no encounter schedule is present.",
+                origin));
+            return (findings, metrics);
+        }
+
+        // 若无职业轴（仅副本轴验证），则跑纯阶段图仿真以确认状态机不卡死且全路径可执行。
+        if (context.JobRoot is null || string.IsNullOrWhiteSpace(context.AcrId))
+        {
+            RunEncounterOnlyTrajectories(schedule, findings, metrics);
+            return (findings, metrics);
+        }
+
+        var acrId = context.AcrId!;
+        var resolvedAcrDir = CapabilitiesCommand.TryResolveAcrDirectory(acrDir);
+        if (resolvedAcrDir is null)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L5,
+                ValidationSeverity.Error,
+                "L5-ACR-DIR-NOT-FOUND",
+                $"ACR directory not found for L5 simulation of '{acrId}'. Pass --acr-dir <dir>.",
+                origin));
+            return (findings, metrics);
+        }
+
+        ExportedAcrPackage? pkg;
+        try
+        {
+            var packages = CapabilitiesCommand.ExportFromAcrDirectory(resolvedAcrDir, acrId);
+            pkg = packages.FirstOrDefault(p => string.Equals(p.Info.RotationId.Value, acrId, StringComparison.Ordinal));
+        }
+        catch (Exception ex)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L5,
+                ValidationSeverity.Error,
+                "L5-ACR-LOAD-FAILED",
+                $"Failed to inspect ACR package for '{acrId}' in '{resolvedAcrDir}': {ex.Message}",
+                origin));
+            return (findings, metrics);
+        }
+
+        if (pkg is null)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L5,
+                ValidationSeverity.Error,
+                "L5-ACR-NOT-FOUND",
+                $"ACR '{acrId}' was not found in '{resolvedAcrDir}'.",
+                origin));
+            return (findings, metrics);
+        }
+
+        if (publication is null)
+        {
+            try
+            {
+                publication = TimelineJobLowering.Lower(context.JobRoot.Value, schedule, PackageSessionKey.Create(acrId), origin);
+            }
+            catch (FormatException ex)
+            {
+                findings.Add(new ValidationFinding(ValidationLevel.L5, ValidationSeverity.Error, "L5-LOWERING-FAILED", ex.Message, origin));
+                return (findings, metrics);
+            }
+        }
+
+        var expectedBurstWindows = ParseExpectedBurstWindows(context.JobRoot.Value);
+        var expectedMitigations = ParseExpectedMitigations(context.JobRoot.Value, schedule);
+        var sequenceWaitWatches = BuildSequenceWaitWatches(publication.Root);
+        var trajectories = GenerateTrajectories(schedule);
+
+        // 先跑无时间轴基线，获取正常轨迹总威力。
+        var normalTrajectory = trajectories[0];
+        var baselineResult = ExecuteTrajectory(
+            normalTrajectory,
+            schedule,
+            pkg,
+            resolvedAcrDir,
+            encounterJson: null,
+            jobJson: null,
+            context.EncounterId,
+            sequenceWaitWatches: [],
+            jobOrigin: jobOrigin,
+            captureTimeline: false);
+
+        metrics["baselinePotency"] = baselineResult.TotalPotency;
+        metrics["trajectoryCount"] = trajectories.Count;
+
+        var previousPacks = JobPackRegistry.All.ToArray();
+        try
+        {
+            for (var i = 0; i < trajectories.Count; i++)
+            {
+                var traj = trajectories[i];
+                var result = ExecuteTrajectory(
+                    traj,
+                    schedule,
+                    pkg,
+                    resolvedAcrDir,
+                    encounterJson,
+                    jobJson,
+                    context.EncounterId,
+                    sequenceWaitWatches,
+                    jobOrigin: jobOrigin,
+                    captureTimeline: true);
+
+                if (!result.TimelineActivated)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-INTERPRETER-REJECTED",
+                        $"Trajectory '{traj.Name}': timeline was not activated or was rejected by TimelineInterpreter ({result.ErrorDetail ?? "unknown reason"}).",
+                        origin));
+                    continue;
+                }
+
+                // 1. 断言减伤命令按时触发且未被 ACR 拒绝。
+                VerifyScheduledMitigations(traj, result, expectedMitigations, origin, findings);
+
+                // 2. 断言 traversed paths 上的序列 wait 节点没有卡死。
+                VerifyNoStuckSequenceWaits(traj, result, sequenceWaitWatches, origin, findings);
+
+                // 3. 断言 burst.off / burst.on 爆发控制窗口被遵守。
+                VerifyBurstControl(traj, result, expectedBurstWindows, origin, findings);
+
+                // 4. 记录主轨迹与基线 DPS 对照。
+                if (i == 0)
+                {
+                    metrics["timelinePotency"] = result.TotalPotency;
+                    if (baselineResult.TotalPotency > 0)
+                    {
+                        var ratio = result.TotalPotency / baselineResult.TotalPotency;
+                        metrics["potencyRatio"] = ratio;
+                        if (ratio < 0.50)
+                        {
+                            findings.Add(new ValidationFinding(
+                                ValidationLevel.L5,
+                                ValidationSeverity.Error,
+                                "L5-DPS-REGRESSION",
+                                $"Severe simulated DPS drop on trajectory '{traj.Name}': timeline potency {result.TotalPotency:F0} vs baseline {baselineResult.TotalPotency:F0} ({ratio:P1}).",
+                                origin));
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            foreach (var p in previousPacks)
+                JobPackRegistry.Register(p);
+        }
+
+        return (findings, metrics);
+    }
+
+    private static void RunEncounterOnlyTrajectories(
+        TimelineSchedule schedule,
+        List<ValidationFinding> findings,
+        Dictionary<string, double> metrics)
+    {
+        var trajectories = GenerateTrajectories(schedule);
+        metrics["trajectoryCount"] = trajectories.Count;
+
+        foreach (var traj in trajectories)
+        {
+            var tracker = new EncounterPhaseTracker();
+            tracker.SetGraph(schedule.PhaseGraph);
+
+            var driver = new PhaseTrajectoryDriver(schedule, traj);
+            var reachedAny = false;
+
+            for (long elapsed = 0; elapsed <= traj.SimDurationMs; elapsed += StepMs)
+            {
+                var bossHp = driver.ComputeBossHp(elapsed);
+                var castId = driver.GetActiveCast(elapsed, tracker.CurrentState.PhaseId, tracker.CurrentState.PhaseElapsedMs);
+                var bossEntity = new EntitySnapshot(
+                    BossObjectId,
+                    driver.PrimaryBossDataId,
+                    CombatEntityCategory.Hostile,
+                    new Vector3(0, 0, 2.5f),
+                    1f,
+                    0f,
+                    IsMoving: false,
+                    IsCasting: castId != 0,
+                    CastActionId: castId == 0 ? null : castId,
+                    CastRemainingMs: castId == 0 ? null : 1500L,
+                    IsTargetable: driver.IsBossTargetable(elapsed, tracker.CurrentState.PhaseId, tracker.CurrentState.PhaseElapsedMs),
+                    IsHostile: true,
+                    IsDead: false,
+                    InCombat: true,
+                    CurrentHp: bossHp,
+                    MaxHp: BossMaxHp,
+                    CurrentMp: null,
+                    MaxMp: null,
+                    CurrentTargetObjectId: PlayerObjectId,
+                    IsDummy: true)
+                {
+                    IsBoss = true,
+                };
+
+                var entities = driver.BuildEntities(elapsed, bossEntity, tracker.CurrentState.PhaseId, tracker.CurrentState.PhaseElapsedMs);
+                var frame = default(CombatFrame) with
+                {
+                    Header = new CombatFrameHeader(1000 + elapsed, 1, 1),
+                    Encounter = new EncounterSnapshot(true, elapsed, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
+                    Entities = entities,
+                };
+
+                var state = tracker.Tick(in frame);
+                if (state.PhaseId is not null)
+                    reachedAny = true;
+            }
+
+            if (schedule.PhaseGraph is not null && !reachedAny)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Error,
+                    "L5-PHASE-TRACKER-STUCK",
+                    $"EncounterPhaseTracker failed to enter any phase during trajectory '{traj.Name}'."));
+            }
+        }
+    }
+
+    private static TrajectoryRunResult ExecuteTrajectory(
+        SimulationTrajectory traj,
+        TimelineSchedule schedule,
+        ExportedAcrPackage pkg,
+        string acrDir,
+        string? encounterJson,
+        string? jobJson,
+        string? encounterId,
+        IReadOnlyList<SequenceWaitWatch> sequenceWaitWatches,
+        string? jobOrigin,
+        bool captureTimeline)
+    {
+        var tempConfigDir = Path.Combine(Path.GetTempPath(), "ae-l5-sim-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempConfigDir);
+
+        try
+        {
+            if (captureTimeline && jobJson is not null)
+                StageTimelineFiles(tempConfigDir, pkg.Info.RotationId.Value, encounterJson, jobJson, encounterId, jobOrigin);
+
+            var world = new SimulatedCombatWorld();
+            var role = InferJobRole(pkg.PrimaryJob);
+            world.SetPlayer(SimulatedPlayer.Default with { Job = pkg.PrimaryJob, Level = 100, Role = role });
+            world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress, IsHighEndDuty = true });
+
+            var packRegistered = JobPackCatalog.RegisterFolder(pkg.FolderPath);
+            var jobPack = JobPackRegistry.For(pkg.PrimaryJob);
+            if (jobPack is not null)
+            {
+                world.DeclareRange(jobPack.World.ActionsForLevel(100));
+                world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+            }
+
+            var driver = new PhaseTrajectoryDriver(schedule, traj);
+            var initialBoss = CreateBossSimEntity(driver, 0, BossMaxHp, 0, null, 0);
+            var initialParty = BuildParty(pkg.PrimaryJob, role);
+            world.SetParty(initialParty);
+            world.SetEntities(BuildWorldEntities(world.Player, initialBoss, initialParty, driver, 0, null, 0));
+            world.SetCurrentTarget(BossObjectId);
+            world.SetUserTargetObservation(TargetObservationOrigin.User, BossObjectId, CombatEntityCategory.Hostile);
+            world.SetSchedule(new FightSchedule(schedule));
+
+            var dispatches = new List<RecordedDispatch>();
+            var host = new MockDalamudHost(world, tempConfigDir);
+            var services = new ServiceCollection();
+            services.AddSingleton<IDalamudHost>(host);
+
+            using var core = CoreEntry.Initialize(services, overrides =>
+            {
+                overrides.AddSingleton(world);
+                SimulatorEnvironment.Apply(overrides, world);
+                overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+                RemoveService(overrides, typeof(IBindingDispatcher));
+                overrides.AddSingleton<IBindingDispatcher>(sp =>
+                {
+                    var inner = new BindingDispatcher(
+                        sp.GetRequiredService<ICombatRoutineService>(),
+                        sp.GetRequiredService<IRotationUiService>());
+                    return new RecordingBindingDispatcher(inner, dispatches, world);
+                });
+            });
+
+            var config = App.Resolve<Configuration>();
+            config.Probe.Enabled = false;
+
+            var manager = App.Resolve<RotationManager>();
+            manager.SetAcrRootDirectory(acrDir);
+            manager.ReloadAll();
+
+            var rotationKey = $"{pkg.Identity.PackageId.Value}::{pkg.Identity.RotationId.Value}";
+            if (!manager.SelectRotationByKey(rotationKey))
+            {
+                return new TrajectoryRunResult(
+                    false,
+                    $"Could not select rotation '{rotationKey}'.",
+                    0,
+                    [],
+                    [],
+                    [],
+                    new Dictionary<int, bool>());
+            }
+
+            var combat = App.Resolve<ICombatRoutineService>();
+            var interpreter = App.Resolve<TimelineInterpreter>();
+            combat.IsEnabled = true;
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+
+            var phaseVisits = new List<PhaseVisitRecord>();
+            var burstSamples = new List<(long ElapsedMs, bool BurstDisabled)>();
+            var waitTriggeredEver = new Dictionary<int, bool>();
+            string? lastPhaseId = null;
+            long lastPhaseTransitionCount = -1;
+            PhaseVisitRecord? currentVisit = null;
+
+            for (long elapsed = 0; elapsed <= traj.SimDurationMs; elapsed += StepMs)
+            {
+                var currentPhaseId = interpreter.PhaseState.PhaseId;
+                var currentPhaseElapsed = interpreter.PhaseState.PhaseElapsedMs;
+                var bossHp = driver.ComputeBossHp(elapsed);
+                var bossEntity = CreateBossSimEntity(driver, elapsed, bossHp, driver.GetActiveCast(elapsed, currentPhaseId, currentPhaseElapsed), currentPhaseId, currentPhaseElapsed);
+                world.SetEntities(BuildWorldEntities(world.Player, bossEntity, initialParty, driver, elapsed, currentPhaseId, currentPhaseElapsed));
+                world.SetCurrentTarget(BossObjectId);
+
+                world.Advance(StepMs);
+                host.MockFramework.TriggerFrame();
+
+                var state = interpreter.PhaseState;
+                if (state.PhaseId is not null)
+                {
+                    if (!string.Equals(state.PhaseId, lastPhaseId, StringComparison.Ordinal) || state.TransitionCount != lastPhaseTransitionCount)
+                    {
+                        currentVisit = new PhaseVisitRecord(state.PhaseId, elapsed, state.PhaseElapsedMs);
+                        phaseVisits.Add(currentVisit);
+                        lastPhaseId = state.PhaseId;
+                        lastPhaseTransitionCount = state.TransitionCount;
+                    }
+                    else if (currentVisit is not null && state.PhaseElapsedMs > currentVisit.MaxElapsedMs)
+                    {
+                        currentVisit.MaxElapsedMs = state.PhaseElapsedMs;
+                    }
+                }
+
+                var lastFrame = combat.Snapshot.LastFrame;
+                burstSamples.Add((elapsed, lastFrame.BurstDisabled));
+
+                if (captureTimeline && sequenceWaitWatches.Count > 0)
+                {
+                    foreach (var watch in sequenceWaitWatches)
+                    {
+                        if (!waitTriggeredEver.GetValueOrDefault(watch.Id)
+                            && TimelineConditionEvaluator.Evaluate(watch.Condition, in lastFrame, interpreter.Variables, null, state) == TimelineTruth.True)
+                        {
+                            waitTriggeredEver[watch.Id] = true;
+                        }
+                    }
+                }
+            }
+
+            if (captureTimeline && combat.ActiveTimelineName is null)
+            {
+                return new TrajectoryRunResult(
+                    false,
+                    "CombatRoutineService.ActiveTimelineName remained null after simulation ticks.",
+                    world.TotalPotency,
+                    phaseVisits,
+                    dispatches,
+                    burstSamples,
+                    waitTriggeredEver);
+            }
+
+            if (packRegistered > 0)
+                JobPackCatalog.UnloadFolder(pkg.FolderPath);
+
+            return new TrajectoryRunResult(
+                true,
+                null,
+                world.TotalPotency,
+                phaseVisits,
+                dispatches,
+                burstSamples,
+                waitTriggeredEver);
+        }
+        finally
+        {
+            if (Directory.Exists(tempConfigDir))
+            {
+                try { Directory.Delete(tempConfigDir, recursive: true); }
+                catch { /* ignore cleanup lock */ }
+            }
+        }
+    }
+
+    private static void VerifyScheduledMitigations(
+        SimulationTrajectory traj,
+        TrajectoryRunResult result,
+        IReadOnlyList<ExpectedMitigation> expected,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        foreach (var item in expected)
+        {
+            var matchingVisits = item.PhaseId is null
+                ? [new PhaseVisitRecord("global", 0, traj.SimDurationMs)]
+                : result.PhaseVisits.Where(v => string.Equals(v.PhaseId, item.PhaseId, StringComparison.Ordinal)).ToList();
+
+            foreach (var visit in matchingVisits)
+            {
+                if (visit.MaxElapsedMs < item.TriggerOffsetMs + 500)
+                    continue;
+
+                var expectedWorldMs = visit.EnterWorldMs + item.TriggerOffsetMs;
+                var dispatched = result.Dispatches.FirstOrDefault(d =>
+                    d.Kind == BindingKind.Command
+                    && string.Equals(d.Name, item.Command, StringComparison.Ordinal)
+                    && d.WorldMs >= visit.EnterWorldMs - 100
+                    && d.WorldMs <= expectedWorldMs + 1_500);
+
+                if (dispatched is null)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-MITIGATION-NOT-FIRED",
+                        $"Trajectory '{traj.Name}': scheduled mitigation '{item.Command}' for event '{item.EventId}' (phase '{item.PhaseId ?? "global"}'@{item.TriggerOffsetMs}ms) did not dispatch.",
+                        origin));
+                }
+                else if (dispatched.Outcome == BindingDispatchOutcome.Rejected)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-MITIGATION-REJECTED",
+                        $"Trajectory '{traj.Name}': scheduled mitigation '{item.Command}' for event '{item.EventId}' was rejected at {dispatched.WorldMs}ms (likely on cooldown or unavailable).",
+                        origin));
+                }
+            }
+        }
+    }
+
+    private static void VerifyNoStuckSequenceWaits(
+        SimulationTrajectory traj,
+        TrajectoryRunResult result,
+        IReadOnlyList<SequenceWaitWatch> watches,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        foreach (var watch in watches)
+        {
+            if (watch.DownstreamCommand is null)
+                continue;
+
+            if (!result.WaitConditionSatisfied.GetValueOrDefault(watch.Id))
+                continue;
+
+            var fired = result.Dispatches.Any(d =>
+                d.Kind == BindingKind.Command
+                && string.Equals(d.Name, watch.DownstreamCommand, StringComparison.Ordinal));
+
+            if (!fired)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Error,
+                    "L5-STUCK-WAIT",
+                    $"Trajectory '{traj.Name}': wait node condition became True on traversed path, but downstream action '{watch.DownstreamCommand}' never fired (blocked by an earlier wait in sequence).",
+                    origin));
+            }
+        }
+    }
+
+    private static void VerifyBurstControl(
+        SimulationTrajectory traj,
+        TrajectoryRunResult result,
+        IReadOnlyList<ExpectedBurstWindow> windows,
+        string origin,
+        List<ValidationFinding> findings)
+    {
+        foreach (var win in windows)
+        {
+            if (win.EndMs - win.StartMs < 1_500)
+                continue;
+
+            var checkStart = win.StartMs + 600;
+            var checkEnd = Math.Min(win.EndMs - 400, traj.SimDurationMs);
+            if (checkEnd <= checkStart)
+                continue;
+
+            var sample = result.BurstSamples.FirstOrDefault(s => s.ElapsedMs >= checkStart && s.ElapsedMs <= checkEnd);
+            if (sample == default && result.BurstSamples.All(s => s.ElapsedMs < checkStart))
+                continue;
+
+            var expectedDisabled = !win.Allowed;
+            if (sample.BurstDisabled != expectedDisabled)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Error,
+                    "L5-BURST-CONTROL-VIOLATED",
+                    $"Trajectory '{traj.Name}': burst window [{win.StartMs},{win.EndMs}) mode={(win.Allowed ? "allowed" : "forbidden")} expected BurstDisabled={expectedDisabled} at {sample.ElapsedMs}ms, observed {sample.BurstDisabled}.",
+                    origin));
+            }
+        }
+    }
+
+    private static List<SimulationTrajectory> GenerateTrajectories(TimelineSchedule schedule)
+    {
+        var list = new List<SimulationTrajectory>();
+        var nominalLen = Math.Max(5_000L, schedule.LengthMs);
+
+        list.Add(new SimulationTrajectory("normal", nominalLen, nominalLen, 0, new Dictionary<string, int>(StringComparer.Ordinal)));
+
+        var fastSimLen = Math.Max(15_000L, (long)(nominalLen * 0.70));
+        var fastHpLen = Math.Max(10_000L, (long)(nominalLen * 0.55));
+        list.Add(new SimulationTrajectory("fast-kill", fastSimLen, fastHpLen, 0, new Dictionary<string, int>(StringComparer.Ordinal)));
+
+        var slowHpLen = (long)(nominalLen * 1.25);
+        list.Add(new SimulationTrajectory("slow-kill", nominalLen, slowHpLen, 0, new Dictionary<string, int>(StringComparer.Ordinal)));
+
+        list.Add(new SimulationTrajectory("perturb+300ms", nominalLen, nominalLen, +300, new Dictionary<string, int>(StringComparer.Ordinal)));
+        list.Add(new SimulationTrajectory("perturb-300ms", nominalLen, nominalLen, -300, new Dictionary<string, int>(StringComparer.Ordinal)));
+
+        if (schedule.PhaseGraph is { } graph)
+        {
+            foreach (var phase in graph.Phases)
+            {
+                if (phase.Transitions.Count < 2)
+                    continue;
+
+                // 非 Time 分支选项逐一覆盖，避免遗漏随机分支与乱序池顺序。
+                for (var t = 0; t < phase.Transitions.Count && list.Count < 12; t++)
+                {
+                    if (t == 0 && !phase.Reentrant)
+                        continue;
+
+                    var choices = new Dictionary<string, int>(StringComparer.Ordinal) { [phase.Id] = t };
+                    list.Add(new SimulationTrajectory($"branch-{phase.Id}-opt{t}", nominalLen, nominalLen, 0, choices));
+                }
+            }
+        }
+
+        return list;
+    }
+
+    private static void StageTimelineFiles(
+        string tempConfigDir,
+        string acrId,
+        string? encounterJson,
+        string jobJson,
+        string? encounterId,
+        string? jobOrigin)
+    {
+        var timelinesRoot = Path.Combine(tempConfigDir, EncounterTimelineLoader.TimelinesFolderName);
+        string targetJobDir;
+        if (encounterJson is not null)
+        {
+            var encDir = Path.Combine(timelinesRoot, "encounters", "default");
+            targetJobDir = Path.Combine(timelinesRoot, "jobs", "default", acrId);
+            Directory.CreateDirectory(encDir);
+            Directory.CreateDirectory(targetJobDir);
+
+            var encName = string.IsNullOrWhiteSpace(encounterId) ? "encounter" : encounterId;
+            File.WriteAllText(Path.Combine(encDir, $"{encName}.encounter.json"), encounterJson);
+            File.WriteAllText(Path.Combine(targetJobDir, $"{encName}.job.json"), jobJson);
+        }
+        else
+        {
+            targetJobDir = Path.Combine(timelinesRoot, "default");
+            Directory.CreateDirectory(targetJobDir);
+            File.WriteAllText(Path.Combine(targetJobDir, "timeline.json"), jobJson);
+        }
+
+        CopyReferencedScripts(jobJson, jobOrigin, targetJobDir);
+    }
+
+    private static void CopyReferencedScripts(string jobJson, string? jobOrigin, string targetJobDir)
+    {
+        if (string.IsNullOrWhiteSpace(jobOrigin) || !File.Exists(jobOrigin))
+            return;
+
+        var srcJobDir = Path.GetDirectoryName(Path.GetFullPath(jobOrigin));
+        if (string.IsNullOrEmpty(srcJobDir))
+            return;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(jobJson);
+            if (!doc.RootElement.TryGetProperty("scripts", out var scriptsEl) || scriptsEl.ValueKind != JsonValueKind.Array)
+                return;
+
+            var srcDirWithSep = srcJobDir.EndsWith(Path.DirectorySeparatorChar) ? srcJobDir : srcJobDir + Path.DirectorySeparatorChar;
+            var targetDirWithSep = targetJobDir.EndsWith(Path.DirectorySeparatorChar) ? targetJobDir : targetJobDir + Path.DirectorySeparatorChar;
+
+            foreach (var entry in scriptsEl.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.String || entry.GetString() is not { } rawPath)
+                    continue;
+                if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(rawPath, out var normalized, out _))
+                    continue;
+
+                var srcPath = Path.GetFullPath(Path.Combine(srcJobDir, normalized));
+                var dstPath = Path.GetFullPath(Path.Combine(targetJobDir, normalized));
+                if (!srcPath.StartsWith(srcDirWithSep, StringComparison.OrdinalIgnoreCase)
+                    || !dstPath.StartsWith(targetDirWithSep, StringComparison.OrdinalIgnoreCase)
+                    || !File.Exists(srcPath))
+                {
+                    continue;
+                }
+
+                var dstDir = Path.GetDirectoryName(dstPath);
+                if (!string.IsNullOrEmpty(dstDir))
+                    Directory.CreateDirectory(dstDir);
+                File.Copy(srcPath, dstPath, overwrite: true);
+            }
+        }
+        catch (JsonException)
+        {
+            // 忽略 JSON 解析异常，交由 L1/L5 报告。
+        }
+    }
+
+    private static List<ExpectedBurstWindow> ParseExpectedBurstWindows(JsonElement jobRoot)
+    {
+        var result = new List<ExpectedBurstWindow>();
+        if (!jobRoot.TryGetProperty("burstPlan", out var bp))
+            return result;
+
+        var windowsEl = bp.ValueKind == JsonValueKind.Object && bp.TryGetProperty("windows", out var w) ? w : bp;
+        if (windowsEl.ValueKind != JsonValueKind.Array)
+            return result;
+
+        foreach (var entry in windowsEl.EnumerateArray())
+        {
+            var startMs = entry.GetProperty("startMs").GetInt64();
+            var endMs = entry.GetProperty("endMs").GetInt64();
+            var mode = entry.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : "allowed";
+            var allowed = !string.Equals(mode, "forbidden", StringComparison.OrdinalIgnoreCase);
+            result.Add(new ExpectedBurstWindow(startMs, endMs, allowed));
+        }
+        return result;
+    }
+
+    private static List<ExpectedMitigation> ParseExpectedMitigations(JsonElement jobRoot, TimelineSchedule schedule)
+    {
+        var result = new List<ExpectedMitigation>();
+        if (!jobRoot.TryGetProperty("mitigationPlan", out var mitEl) || mitEl.ValueKind != JsonValueKind.Array)
+            return result;
+
+        var lookup = new Dictionary<string, (TimelineEncounterEvent Ev, string? PhaseId)>(StringComparer.Ordinal);
+        foreach (var ev in schedule.Events)
+            lookup[ev.Id] = (ev, ev.PhaseId);
+        if (schedule.PhaseGraph is { } graph)
+        {
+            foreach (var p in graph.Phases)
+                foreach (var ev in p.Events)
+                    lookup[ev.Id] = (ev, ev.PhaseId ?? p.Id);
+        }
+
+        foreach (var entry in mitEl.EnumerateArray())
+        {
+            if (!entry.TryGetProperty("command", out var cmdEl) || cmdEl.ValueKind != JsonValueKind.String)
+                continue;
+            var eventId = entry.GetProperty("eventId").GetString()!;
+            if (!lookup.TryGetValue(eventId, out var resolved))
+                continue;
+
+            var leadMs = entry.TryGetProperty("leadMs", out var leadEl) && leadEl.ValueKind != JsonValueKind.Null ? leadEl.GetInt64() : 0L;
+            var offsetMs = entry.TryGetProperty("offsetMs", out var offEl) && offEl.ValueKind != JsonValueKind.Null ? offEl.GetInt64() : resolved.Ev.OffsetMs;
+            var phaseId = entry.TryGetProperty("phaseId", out var phaseEl) && phaseEl.ValueKind != JsonValueKind.Null ? phaseEl.GetString() : resolved.PhaseId;
+            result.Add(new ExpectedMitigation(eventId, phaseId, Math.Max(0L, offsetMs - leadMs), cmdEl.GetString()!));
+        }
+
+        return result;
+    }
+
+    private static List<SequenceWaitWatch> BuildSequenceWaitWatches(TimelineNode root)
+    {
+        var watches = new List<SequenceWaitWatch>();
+        var nextId = 0;
+
+        void Visit(TimelineNode node, bool inFirstWins)
+        {
+            switch (node)
+            {
+                case TimelineSequenceNode seq when !inFirstWins:
+                    for (var i = 0; i < seq.Children.Length; i++)
+                    {
+                        if (seq.Children[i] is TimelineWaitNode wait)
+                        {
+                            string? downstreamCmd = null;
+                            for (var j = i + 1; j < seq.Children.Length; j++)
+                            {
+                                if (seq.Children[j] is TimelineActionNode act)
+                                {
+                                    downstreamCmd = act.Actions.OfType<NamedCommandInvocationAction>().FirstOrDefault()?.Name;
+                                    if (downstreamCmd is not null)
+                                        break;
+                                }
+                            }
+                            if (downstreamCmd is not null)
+                                watches.Add(new SequenceWaitWatch(nextId++, wait.Condition, downstreamCmd));
+                        }
+                        else
+                        {
+                            Visit(seq.Children[i], inFirstWins);
+                        }
+                    }
+                    break;
+
+                case TimelineParallelNode par:
+                    var fw = inFirstWins || par.Mode == TimelineParallelMode.FirstWins;
+                    foreach (var c in par.Children)
+                        Visit(c, fw);
+                    break;
+            }
+        }
+
+        Visit(root, inFirstWins: false);
+        return watches;
+    }
+
+    private static SimEntity CreateBossSimEntity(
+        PhaseTrajectoryDriver driver,
+        long elapsed,
+        uint bossHp,
+        uint castId,
+        string? phaseId,
+        long phaseElapsed)
+    {
+        var targetable = driver.IsBossTargetable(elapsed, phaseId, phaseElapsed);
+        return new SimEntity(new EntitySnapshot(
+            BossObjectId,
+            driver.PrimaryBossDataId,
+            CombatEntityCategory.Hostile,
+            new Vector3(0, 0, 2.5f),
+            1f,
+            0f,
+            IsMoving: false,
+            IsCasting: castId != 0,
+            CastActionId: castId == 0 ? null : castId,
+            CastRemainingMs: castId == 0 ? null : 1500L,
+            IsTargetable: targetable,
+            IsHostile: true,
+            IsDead: false,
+            InCombat: true,
+            CurrentHp: bossHp,
+            MaxHp: BossMaxHp,
+            CurrentMp: null,
+            MaxMp: null,
+            CurrentTargetObjectId: PlayerObjectId,
+            IsDummy: true)
+        {
+            IsBoss = true,
+        }, "Encounter Boss");
+    }
+
+    private static PartyMemberSnapshot[] BuildParty(JobId playerJob, JobRole playerRole) =>
+    [
+        new(1, PlayerObjectId, playerJob, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            Role = playerRole,
+            PositionYalms = Vector3.Zero,
+            IsTargetable = true,
+        },
+        new(2, 2, JobId.Warrior, 100, 85_000, 100_000, 10_000, 10_000, false)
+        {
+            Role = JobRole.Tank,
+            PositionYalms = new Vector3(2f, 0, 0),
+            IsTargetable = true,
+        },
+        new(3, 3, JobId.WhiteMage, 100, 95_000, 100_000, 10_000, 10_000, false)
+        {
+            Role = JobRole.Healer,
+            PositionYalms = new Vector3(-2f, 0, 0),
+            IsTargetable = true,
+        },
+    ];
+
+    private static SimEntity[] BuildWorldEntities(
+        SimulatedPlayer player,
+        SimEntity boss,
+        PartyMemberSnapshot[] party,
+        PhaseTrajectoryDriver driver,
+        long elapsed,
+        string? phaseId,
+        long phaseElapsed)
+    {
+        var list = new List<SimEntity>(8)
+        {
+            new(new EntitySnapshot(
+                player.ObjectId,
+                (uint)player.Job,
+                CombatEntityCategory.PartyMember,
+                Vector3.Zero,
+                0.5f,
+                0f,
+                false,
+                false,
+                null,
+                null,
+                true,
+                false,
+                false,
+                true,
+                100_000,
+                100_000,
+                10_000,
+                10_000,
+                BossObjectId), player.Name),
+            boss,
+        };
+
+        foreach (var m in party)
+        {
+            if (m.ObjectId == player.ObjectId)
+                continue;
+            list.Add(new SimEntity(new EntitySnapshot(
+                m.ObjectId,
+                (uint)(m.JobId ?? JobId.Paladin),
+                CombatEntityCategory.PartyMember,
+                m.PositionYalms ?? Vector3.Zero,
+                0.5f,
+                0f,
+                false,
+                false,
+                null,
+                null,
+                true,
+                false,
+                false,
+                true,
+                m.CurrentHp,
+                m.MaxHp,
+                m.CurrentMp,
+                m.MaxMp,
+                BossObjectId), $"Ally-{m.Slot}"));
+        }
+
+        foreach (var extra in driver.BuildExtraEntities(elapsed, phaseId, phaseElapsed))
+            list.Add(new SimEntity(extra, "PhaseActor"));
+
+        return list.ToArray();
+    }
+
+    private static JobRole InferJobRole(JobId job) => job switch
+    {
+        JobId.Paladin or JobId.Warrior or JobId.DarkKnight or JobId.Gunbreaker => JobRole.Tank,
+        JobId.WhiteMage or JobId.Scholar or JobId.Astrologian or JobId.Sage => JobRole.Healer,
+        JobId.Bard or JobId.Machinist or JobId.Dancer => JobRole.RangedDps,
+        JobId.BlackMage or JobId.Summoner or JobId.RedMage or JobId.Pictomancer => JobRole.MagicDps,
+        _ => JobRole.MeleeDps,
+    };
+
+    private static void RemoveService(IServiceCollection services, Type serviceType)
+    {
+        for (var i = services.Count - 1; i >= 0; i--)
+        {
+            if (services[i].ServiceType == serviceType)
+                services.RemoveAt(i);
+        }
+    }
+
+    private sealed record SimulationTrajectory(
+        string Name,
+        long SimDurationMs,
+        long HpDurationMs,
+        long PerturbMs,
+        Dictionary<string, int> BranchChoiceByPhase);
+
+    private sealed record ExpectedBurstWindow(long StartMs, long EndMs, bool Allowed);
+
+    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, string Command);
+
+    private sealed record SequenceWaitWatch(int Id, TimelineCondition Condition, string? DownstreamCommand);
+
+    private sealed class PhaseVisitRecord(string phaseId, long enterWorldMs, long maxElapsedMs)
+    {
+        public string PhaseId { get; } = phaseId;
+        public long EnterWorldMs { get; } = enterWorldMs;
+        public long MaxElapsedMs { get; set; } = maxElapsedMs;
+    }
+
+    private sealed record RecordedDispatch(long WorldMs, BindingKind Kind, string Name, BindingDispatchOutcome Outcome);
+
+    private sealed record TrajectoryRunResult(
+        bool TimelineActivated,
+        string? ErrorDetail,
+        double TotalPotency,
+        List<PhaseVisitRecord> PhaseVisits,
+        List<RecordedDispatch> Dispatches,
+        List<(long ElapsedMs, bool BurstDisabled)> BurstSamples,
+        Dictionary<int, bool> WaitConditionSatisfied);
+
+    private sealed class PhaseTrajectoryDriver
+    {
+        private readonly TimelineSchedule _schedule;
+        private readonly SimulationTrajectory _traj;
+        private readonly Dictionary<string, TimelinePhase> _phasesById = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _visitCounts = new(StringComparer.Ordinal);
+        private string? _lastSeenPhaseId;
+
+        public uint PrimaryBossDataId { get; }
+
+        public PhaseTrajectoryDriver(TimelineSchedule schedule, SimulationTrajectory traj)
+        {
+            _schedule = schedule;
+            _traj = traj;
+            PrimaryBossDataId = schedule.Targets.FirstOrDefault(static t => t.Role == TimelineTargetRole.Focus)?.DataId ?? 19287u;
+            if (schedule.PhaseGraph is { } graph)
+            {
+                foreach (var p in graph.Phases)
+                    _phasesById[p.Id] = p;
+            }
+        }
+
+        public uint ComputeBossHp(long elapsed)
+        {
+            if (_traj.HpDurationMs <= 0)
+                return BossMaxHp;
+            var progress = Math.Clamp((double)elapsed / _traj.HpDurationMs, 0.0, 0.99);
+            var hp = (uint)Math.Max(1.0, BossMaxHp * (1.0 - progress));
+            return hp;
+        }
+
+        public bool IsBossTargetable(long elapsed, string? phaseId, long phaseElapsed)
+        {
+            foreach (var seg in _schedule.Segments)
+            {
+                if (elapsed >= seg.StartMs && elapsed < seg.EndMs && (seg.Window & TimelineWindowFlags.Untargetable) != 0)
+                    return false;
+            }
+
+            if (phaseId is not null && _phasesById.TryGetValue(phaseId, out var phase))
+            {
+                foreach (var win in phase.Windows)
+                {
+                    if (win.TargetId is null && (win.Window & TimelineWindowFlags.Untargetable) != 0
+                        && phaseElapsed >= win.OffsetMs && phaseElapsed < win.OffsetMs + win.DurationMs)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            var focus = _schedule.Targets.FirstOrDefault(static t => t.Role == TimelineTargetRole.Focus);
+            if (focus is not null && focus.Targetable.Count > 0)
+            {
+                var insideAny = false;
+                foreach (var interval in focus.Targetable)
+                {
+                    if (elapsed >= interval.StartMs && elapsed < interval.EndMs)
+                    {
+                        insideAny = true;
+                        break;
+                    }
+                }
+                if (!insideAny)
+                    return false;
+            }
+
+            return true;
+        }
+
+        public uint GetActiveCast(long elapsed, string? phaseId, long phaseElapsed)
+        {
+            if (phaseId is null || !_phasesById.TryGetValue(phaseId, out var phase) || phase.Transitions.Count == 0)
+                return 0;
+
+            if (!string.Equals(phaseId, _lastSeenPhaseId, StringComparison.Ordinal))
+            {
+                _lastSeenPhaseId = phaseId;
+                _visitCounts[phaseId] = _visitCounts.GetValueOrDefault(phaseId) + 1;
+            }
+
+            var chosenIdx = ResolveChosenTransitionIndex(phase);
+            if (chosenIdx < 0 || chosenIdx >= phase.Transitions.Count)
+                return 0;
+
+            var tr = phase.Transitions[chosenIdx];
+            if (tr.Trigger.Kind == TimelinePhaseTriggerKind.AbilityCast)
+            {
+                var triggerAt = EstimateTriggerOffset(phase) + _traj.PerturbMs;
+                triggerAt = Math.Max(500L, triggerAt);
+                if (phaseElapsed >= triggerAt && phaseElapsed < triggerAt + 400)
+                    return tr.Trigger.ActionId;
+            }
+
+            return 0;
+        }
+
+        public EntitySnapshot[] BuildEntities(long elapsed, EntitySnapshot boss, string? phaseId, long phaseElapsed)
+        {
+            var extra = BuildExtraEntities(elapsed, phaseId, phaseElapsed);
+            var arr = new EntitySnapshot[extra.Length + 1];
+            arr[0] = boss;
+            Array.Copy(extra, 0, arr, 1, extra.Length);
+            return arr;
+        }
+
+        public EntitySnapshot[] BuildExtraEntities(long elapsed, string? phaseId, long phaseElapsed)
+        {
+            if (phaseId is null || !_phasesById.TryGetValue(phaseId, out var phase))
+                return [];
+
+            var chosenIdx = ResolveChosenTransitionIndex(phase);
+            if (chosenIdx < 0 || chosenIdx >= phase.Transitions.Count)
+                return [];
+
+            var tr = phase.Transitions[chosenIdx];
+            if (tr.Trigger.Kind == TimelinePhaseTriggerKind.ActorSpawn)
+            {
+                var triggerAt = Math.Max(500L, EstimateTriggerOffset(phase) + _traj.PerturbMs);
+                if (phaseElapsed >= triggerAt)
+                {
+                    return
+                    [
+                        new EntitySnapshot(
+                            0x5000_0001UL,
+                            tr.Trigger.EntityDataId ?? 99999u,
+                            CombatEntityCategory.Hostile,
+                            new Vector3(0, 0, 5f),
+                            1f,
+                            0f,
+                            false,
+                            false,
+                            null,
+                            null,
+                            true,
+                            true,
+                            false,
+                            true,
+                            100_000,
+                            100_000,
+                            null,
+                            null,
+                            null)
+                        {
+                            BattleNpcNameId = tr.Trigger.NameId,
+                        }
+                    ];
+                }
+            }
+
+            return [];
+        }
+
+        private int ResolveChosenTransitionIndex(TimelinePhase phase)
+        {
+            if (phase.Transitions.Count == 0)
+                return -1;
+
+            if (_traj.BranchChoiceByPhase.TryGetValue(phase.Id, out var explicitIdx))
+            {
+                var visit = _visitCounts.GetValueOrDefault(phase.Id, 1);
+                if (phase.Reentrant && phase.Transitions.Count >= 2)
+                {
+                    // 乱序池重入：按访问次数轮流选择分支，使全部池分支都得以执行，随后由 Variable 转移收敛。
+                    var nonVarCount = phase.Transitions.Count(static t => t.Trigger.Kind != TimelinePhaseTriggerKind.Variable);
+                    if (nonVarCount > 0)
+                        return (explicitIdx + visit - 1) % nonVarCount;
+                }
+                return Math.Clamp(explicitIdx, 0, phase.Transitions.Count - 1);
+            }
+
+            return 0;
+        }
+
+        private static long EstimateTriggerOffset(TimelinePhase phase)
+        {
+            var maxEv = phase.Events.Count > 0 ? phase.Events.Max(static e => e.OffsetMs + 2_000L) : 5_000L;
+            return Math.Max(5_000L, maxEv);
+        }
+    }
+
+    private sealed class RecordingBindingDispatcher(
+        IBindingDispatcher inner,
+        List<RecordedDispatch> dispatches,
+        SimulatedCombatWorld world) : IBindingDispatcher
+    {
+        public BindingDispatchResult Dispatch(Binding binding, PackageSessionKey? sessionKey = null, string? invokerKey = null)
+        {
+            var result = inner.Dispatch(binding, sessionKey, invokerKey);
+            dispatches.Add(new RecordedDispatch(world.MonotonicTimeMs, binding.Kind, binding.Name, result.Outcome));
+            return result;
+        }
+
+        public BindingDispatchResult Dispatch(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, PackageSessionKey? sessionKey = null) =>
+            inner.Dispatch(template, sourceKind, sourceKey, sessionKey);
+    }
+
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> EmptyKeys = [];
+
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(IsFocused: true, IsTyping: false, IsPaused: isPaused, InCombat: inCombat,
+                PressedKeys: EmptyKeys, Control: false, Shift: false, Alt: false);
+    }
+}

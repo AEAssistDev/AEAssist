@@ -25,6 +25,7 @@ public sealed partial class CombatRoutineService
     // 上一次据此解析过时间轴的 override 值——它变了就得重新挑一份。
     private string? _appliedTimelineOverride;
     private string? _activeTimelineName;
+    private TimelineScriptHost? _scriptHost;
 
     public IReadOnlyList<string> TimelineCandidates => _timelineCandidateNames;
     public string? ActiveTimelineName => _activeTimelineName;
@@ -40,6 +41,7 @@ public sealed partial class CombatRoutineService
                          || _appliedTimelineOverride != _timelineOverride;
         if (needReload)
         {
+            DisposeTimelineScript();
             _timelineHoldsBurst = false;
             _lastTerritoryId = frame.Header.TerritoryId;
             _timelineOwner = active.SessionKey;
@@ -53,6 +55,7 @@ public sealed partial class CombatRoutineService
                 && rejection != TimelineRejectionReason.None)
             {
                 CoreLogger.Warning($"Timeline '{_activeTimelineName}' was rejected by the runtime ({rejection}); continuing without a timeline.");
+                DisposeTimelineScript();
                 _activeTimeline = null;
                 _activeTimelineName = null;
             }
@@ -67,9 +70,9 @@ public sealed partial class CombatRoutineService
         // 树按帧携带的遭遇事实自己判断"战斗相关"，宿主不必每帧再喂身份四元组。
         // 命名事实由 ACR 在上一帧的 OnUpdate 里写（它在时间轴之后跑），所以这里拿到的是上一帧的值。
         var run = timeline.RunGeneration;
-        timeline.Tick(frame, active.Rotation.FactSource);
-        if (timeline.RunGeneration != run)
-            _timelineHoldsBurst = false;
+        var scriptHost = _scriptHost;
+        timeline.Tick(frame, active.Rotation.FactSource, scriptHost);
+        _timelineSnapshot?.SetPhaseState(timeline.PhaseState);
         foreach (var action in timeline.DrainDispatched())
         {
             if (action is SettingMutationAction mutation)
@@ -79,39 +82,95 @@ public sealed partial class CombatRoutineService
                 continue;
             }
 
-            // timeline 触发的热键按物理热键同样的口径派发。指向 PriorityRequest 的热键，
-            // 它的模板得从 Definition.PriorityRequests 里按 SourceKey 取、走模板重载——
-            // 只把 Binding 丢给 Dispatch 会被它的 switch 落到 default 分支，静默拒绝（不报错、不生效）。
-            // 物理热键那条路在 CombatRoutineHotkeys 里做的是同一件事。
             if (action is HotkeyInvocationAction invocation)
             {
-                // timeline 里引用了未声明的热键 key 时 FirstOrDefault 会返回 null，不能直接解 .Binding。
-                if (active.Ui.Definition.Hotkeys.FirstOrDefault(h => h.Key == invocation.HotkeyKey) is not { } declared)
-                {
-                    // 静默 continue 既不会报错也不会生效，作者只看到"这条时间轴动作没反应"。
-                    if (_timelineHotkeyMissGate.ShouldLog(invocation.HotkeyKey.GetHashCode()))
-                        CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={invocation.HotkeyKey} reason=undeclared-hotkey");
-                    continue;
-                }
-                if (declared.Binding.Kind == BindingKind.PriorityRequest)
-                {
-                    // 指向 PriorityRequest 的模板要按 SourceKey 从 Definition.PriorityRequests 里重载，
-                    // 解析不到就是作者把名字写错了；键空间来自包内声明表，有界。
-                    if (active.Ui.Definition.PriorityRequests.FirstOrDefault(template => template.SourceKey == declared.Binding.Name) is { } request)
-                        dispatcher.Dispatch(request, InvocationKind.Hotkey, declared.Key, active.SessionKey);
-                    else if (_timelineRequestMissGate.ShouldLog(declared.Binding.Name.GetHashCode()))
-                        CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={declared.Key} requestKey={declared.Binding.Name} reason=unresolved-request-template");
-                    continue;
-                }
-                if (declared.Binding.Kind == BindingKind.Mutation && ApplyTimelineBurstMutation(declared.Binding.Name))
-                    continue;
-                dispatcher.Dispatch(declared.Binding, active.SessionKey, declared.Key);
+                DispatchHotkey(invocation.HotkeyKey, active, dispatcher);
                 continue;
             }
 
             if (action is NamedCommandInvocationAction command)
+            {
                 dispatcher.Dispatch(new Binding(BindingKind.Command, command.Name), active.SessionKey);
+                continue;
+            }
+
+            if (action is ScriptInvocationAction scriptAction)
+                scriptHost?.ExecuteAction(scriptAction.Entry, in frame);
         }
+
+        if (scriptHost is not null)
+        {
+            scriptHost.EndFrame();
+            DrainScriptOutputs(scriptHost, timeline, active, dispatcher);
+        }
+
+        if (timeline.RunGeneration != run)
+            _timelineHoldsBurst = false;
+    }
+
+    private void DispatchHotkey(string hotkeyKey, LoadedRotation active, IBindingDispatcher dispatcher)
+    {
+        // timeline 触发的热键按物理热键同样的口径派发。指向 PriorityRequest 的热键，
+        // 它的模板得从 Definition.PriorityRequests 里按 SourceKey 取、走模板重载——
+        // 只把 Binding 丢给 Dispatch 会被它的 switch 落到 default 分支，静默拒绝（不报错、不生效）。
+        // 物理热键那条路在 CombatRoutineHotkeys 里做的是同一件事。
+        // timeline 里引用了未声明的热键 key 时 FirstOrDefault 会返回 null，不能直接解 .Binding。
+        if (active.Ui.Definition.Hotkeys.FirstOrDefault(h => h.Key == hotkeyKey) is not { } declared)
+        {
+            // 静默 continue 既不会报错也不会生效，作者只看到"这条时间轴动作没反应"。
+            if (_timelineHotkeyMissGate.ShouldLog(hotkeyKey.GetHashCode()))
+                CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={hotkeyKey} reason=undeclared-hotkey");
+            return;
+        }
+        if (declared.Binding.Kind == BindingKind.PriorityRequest)
+        {
+            // 指向 PriorityRequest 的模板要按 SourceKey 从 Definition.PriorityRequests 里重载，
+            // 解析不到就是作者把名字写错了；键空间来自包内声明表，有界。
+            if (active.Ui.Definition.PriorityRequests.FirstOrDefault(template => template.SourceKey == declared.Binding.Name) is { } request)
+                dispatcher.Dispatch(request, InvocationKind.Hotkey, declared.Key, active.SessionKey);
+            else if (_timelineRequestMissGate.ShouldLog(declared.Binding.Name.GetHashCode()))
+                CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={declared.Key} requestKey={declared.Binding.Name} reason=unresolved-request-template");
+            return;
+        }
+        if (declared.Binding.Kind == BindingKind.Mutation && ApplyTimelineBurstMutation(declared.Binding.Name))
+            return;
+        dispatcher.Dispatch(declared.Binding, active.SessionKey, declared.Key);
+    }
+
+    private void DrainScriptOutputs(
+        TimelineScriptHost scriptHost,
+        TimelineInterpreter timeline,
+        LoadedRotation active,
+        IBindingDispatcher dispatcher)
+    {
+        var pendingVars = scriptHost.PendingVariables;
+        for (var i = 0; i < pendingVars.Count; i++)
+        {
+            var (name, value) = pendingVars[i];
+            if (!timeline.QueueVariableMutation(name, value))
+                CoreLogger.Warning($"Timeline script attempted to write incompatible or undeclared variable '{name}'.");
+        }
+
+        var pendingMutations = scriptHost.PendingMutations;
+        for (var i = 0; i < pendingMutations.Count; i++)
+        {
+            var key = pendingMutations[i];
+            if (!ApplyTimelineBurstMutation(key))
+                active.Ui.ApplyMutation(key);
+        }
+
+        var pendingCommands = scriptHost.PendingCommands;
+        for (var i = 0; i < pendingCommands.Count; i++)
+            dispatcher.Dispatch(new Binding(BindingKind.Command, pendingCommands[i]), active.SessionKey);
+
+        var pendingHotkeys = scriptHost.PendingHotkeys;
+        for (var i = 0; i < pendingHotkeys.Count; i++)
+            DispatchHotkey(pendingHotkeys[i], active, dispatcher);
+
+        if (scriptHost.PendingBurstHold is { } hold)
+            _timelineHoldsBurst = hold;
+
+        scriptHost.ClearBufferedOutputs();
     }
 
     // 时间轴只能在当前一轮内暂缓爆发；全局开关始终拥有最终决定权。
@@ -151,8 +210,26 @@ public sealed partial class CombatRoutineService
         if (result.Outcome == EncounterTimelineLoadOutcome.Loaded && result.Publication is { } external)
         {
             _activeTimelineName = candidate.Name;
+            if (result.CompiledScript is not null || result.ScriptInitFailureReason is not null)
+            {
+                var declaredVars = new HashSet<string>(StringComparer.Ordinal);
+                for (var i = 0; i < external.Variables.Length; i++)
+                    declaredVars.Add(external.Variables[i].Name);
+
+                _scriptHost = result.CompiledScript is not null
+                    ? new TimelineScriptHost(result.CompiledScript, external.Schedule, declaredVars, mutationKeys, commandNames, hotkeyKeys)
+                    : TimelineScriptHost.CreateTripped(
+                        result.ScriptInitFailureReason ?? "script initialization failed",
+                        external.Schedule,
+                        declaredVars,
+                        mutationKeys,
+                        commandNames,
+                        hotkeyKeys);
+            }
             return external;
         }
+
+        result.CompiledScript?.Dispose();
 
         // 静默处理的话：文件写坏、引用写错、schema 版本不对，作者看到的只是"时间轴没生效"。
         // 数据从包里搬出来之后"忘了放"会变成常态，至少要留下一条能查的日志。
@@ -180,6 +257,7 @@ public sealed partial class CombatRoutineService
 
     private void ResetTimelineState()
     {
+        DisposeTimelineScript();
         _timelineOwner = default;
         _timelineHoldsBurst = false;
         _appliedTimelineOverride = null;
@@ -189,5 +267,12 @@ public sealed partial class CombatRoutineService
         _timelineSnapshot?.Set(null);
         _timelineCandidates = [];
         _timelineCandidateNames = [];
+    }
+
+    private void DisposeTimelineScript()
+    {
+        var host = _scriptHost;
+        _scriptHost = null;
+        host?.Dispose();
     }
 }

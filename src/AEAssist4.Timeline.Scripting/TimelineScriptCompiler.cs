@@ -1,0 +1,398 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using AEAssist4.CombatRoutine.Contracts;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
+
+namespace AEAssist4.Timeline.Scripting;
+
+/// <summary>
+/// 受控时间轴 C# 脚本编译器与内容哈希磁盘缓存管理器：
+/// 按 <c>SHA256(源码 + Contracts 版本 + Roslyn 版本 + 安全规则版本)</c> 在
+/// <c>Timelines/.cache/{hash}.dll</c> 与 <c>.pdb</c> 原子落盘缓存，命中时以流式读取加载进可回收
+/// <see cref="TimelineScriptLoadContext"/>，永不锁定磁盘 DLL。
+/// </summary>
+public static class TimelineScriptCompiler
+{
+    private static readonly CSharpParseOptions ParseOptions =
+        CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
+
+    private static readonly CSharpCompilationOptions CompilationOptions =
+        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            .WithOptimizationLevel(OptimizationLevel.Release)
+            .WithAllowUnsafe(false)
+            .WithWarningLevel(4);
+
+    /// <summary>计算给定源码集合的内容指纹哈希（64 位小写十六进制 SHA-256）。</summary>
+    public static string ComputeSourceHash(IReadOnlyList<TimelineScriptSource> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        AppendLengthPrefixedUtf8(sha, TimelineScriptSecurityAnalyzer.SecurityRuleVersion);
+        AppendLengthPrefixedUtf8(sha, typeof(ITimelineScript).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");
+        AppendLengthPrefixedUtf8(sha, typeof(CSharpCompilation).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");
+
+        for (var i = 0; i < sources.Count; i++)
+        {
+            AppendLengthPrefixedUtf8(sha, sources[i].RelativePath);
+            AppendLengthPrefixedUtf8(sha, sources[i].SourceText);
+        }
+
+        return Convert.ToHexStringLower(sha.GetHashAndReset());
+    }
+
+    /// <summary>编译或从内容哈希缓存加载一组时间轴 C# 脚本。</summary>
+    public static TimelineScriptCompileResult CompileOrLoadFromCache(
+        IReadOnlyList<TimelineScriptSource> sources,
+        string cacheDirectory,
+        string? coreAssemblyDirectory = null,
+        bool bypassCache = false,
+        Func<Assembly, string>? assemblyLocationSelector = null)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        if (sources.Count == 0)
+            throw new ArgumentException("At least one script source is required.", nameof(sources));
+        if (string.IsNullOrWhiteSpace(cacheDirectory))
+            throw new ArgumentException("Cache directory is required.", nameof(cacheDirectory));
+
+        var sourceHash = ComputeSourceHash(sources);
+        var cacheDllPath = Path.Combine(cacheDirectory, sourceHash + ".dll");
+        var cachePdbPath = Path.Combine(cacheDirectory, sourceHash + ".pdb");
+        var relativePaths = CollectRelativePaths(sources);
+
+        if (!bypassCache && File.Exists(cacheDllPath))
+        {
+            var cacheResult = TryLoadFromCache(cacheDllPath, cachePdbPath, sourceHash, relativePaths);
+            if (cacheResult is not null)
+                return cacheResult;
+        }
+
+        return CompileFresh(
+            sources,
+            cacheDirectory,
+            cacheDllPath,
+            cachePdbPath,
+            sourceHash,
+            relativePaths,
+            coreAssemblyDirectory,
+            assemblyLocationSelector);
+    }
+
+    private static TimelineScriptCompileResult? TryLoadFromCache(
+        string cacheDllPath,
+        string cachePdbPath,
+        string sourceHash,
+        string[] relativePaths)
+    {
+        byte[] dllBytes;
+        byte[]? pdbBytes;
+        try
+        {
+            dllBytes = File.ReadAllBytes(cacheDllPath);
+            pdbBytes = File.Exists(cachePdbPath) ? File.ReadAllBytes(cachePdbPath) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        var alc = new TimelineScriptLoadContext("TimelineScript-" + sourceHash[..12]);
+        try
+        {
+            using var peStream = new MemoryStream(dllBytes, writable: false);
+            using var pdbStream = pdbBytes is not null ? new MemoryStream(pdbBytes, writable: false) : null;
+            var assembly = pdbStream is not null
+                ? alc.LoadFromStream(peStream, pdbStream)
+                : alc.LoadFromStream(peStream);
+
+            var classNames = DiscoverScriptClassNames(assembly);
+            if (classNames.Length == 0)
+            {
+                alc.Unload();
+                return null;
+            }
+
+            var instances = InstantiateScripts(assembly, classNames, cacheDllPath, out var initError);
+            if (initError is not null)
+            {
+                alc.Unload();
+                return new TimelineScriptCompileResult(false, null, [initError], sourceHash, FromCache: true);
+            }
+
+            var metadata = new TimelineScriptMetadata(sourceHash, relativePaths, classNames);
+            var compiled = new CompiledTimelineScript(alc, instances, metadata, [], cacheDllPath, fromCache: true);
+            return new TimelineScriptCompileResult(true, compiled, [], sourceHash, FromCache: true);
+        }
+        catch (Exception ex)
+        {
+            alc.Unload();
+            var diag = new TimelineScriptDiagnostic(
+                TimelineScriptDiagnosticSeverity.Error,
+                "SCRIPT-INIT",
+                $"Cached script assembly initialization failed: {ex.Message}",
+                cacheDllPath,
+                1,
+                1);
+            return new TimelineScriptCompileResult(false, null, [diag], sourceHash, FromCache: true);
+        }
+    }
+
+    private static TimelineScriptCompileResult CompileFresh(
+        IReadOnlyList<TimelineScriptSource> sources,
+        string cacheDirectory,
+        string cacheDllPath,
+        string cachePdbPath,
+        string sourceHash,
+        string[] relativePaths,
+        string? coreAssemblyDirectory,
+        Func<Assembly, string>? assemblyLocationSelector)
+    {
+        IReadOnlyList<MetadataReference> references;
+        try
+        {
+            references = TimelineScriptMetadataReferences.Resolve(coreAssemblyDirectory, assemblyLocationSelector);
+        }
+        catch (Exception ex)
+        {
+            var refDiag = new TimelineScriptDiagnostic(
+                TimelineScriptDiagnosticSeverity.Error,
+                "SCRIPT-REF",
+                $"Failed to resolve script metadata references: {ex.Message}",
+                sources[0].FullPath,
+                1,
+                1);
+            return new TimelineScriptCompileResult(false, null, [refDiag], sourceHash, FromCache: false);
+        }
+
+        var syntaxTrees = new SyntaxTree[sources.Count];
+        for (var i = 0; i < sources.Count; i++)
+        {
+            var src = sources[i];
+            syntaxTrees[i] = CSharpSyntaxTree.ParseText(src.SourceText, ParseOptions, src.FullPath, Encoding.UTF8);
+        }
+
+        var assemblyName = "TimelineScript_" + sourceHash[..16];
+        var compilation = CSharpCompilation.Create(assemblyName, syntaxTrees, references, CompilationOptions);
+
+        var diagnostics = new List<TimelineScriptDiagnostic>();
+        var roslynDiagnostics = compilation.GetDiagnostics();
+        for (var i = 0; i < roslynDiagnostics.Length; i++)
+        {
+            var d = roslynDiagnostics[i];
+            if (d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+                diagnostics.Add(ToScriptDiagnostic(d));
+        }
+
+        var (securityDiagnostics, classNames) = TimelineScriptSecurityAnalyzer.Analyze(compilation);
+        diagnostics.AddRange(securityDiagnostics);
+
+        if (HasErrors(diagnostics))
+            return new TimelineScriptCompileResult(false, null, diagnostics, sourceHash, FromCache: false);
+
+        using var peStream = new MemoryStream();
+        using var pdbStream = new MemoryStream();
+        var emitOptions = new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb);
+        var emitResult = compilation.Emit(peStream, pdbStream, options: emitOptions);
+
+        for (var i = 0; i < emitResult.Diagnostics.Length; i++)
+        {
+            var d = emitResult.Diagnostics[i];
+            if (d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+                diagnostics.Add(ToScriptDiagnostic(d));
+        }
+
+        if (!emitResult.Success || HasErrors(diagnostics))
+            return new TimelineScriptCompileResult(false, null, diagnostics, sourceHash, FromCache: false);
+
+        var dllBytes = peStream.ToArray();
+        var pdbBytes = pdbStream.ToArray();
+        TryWriteCacheAtomic(cacheDirectory, cacheDllPath, cachePdbPath, dllBytes, pdbBytes);
+
+        var alc = new TimelineScriptLoadContext("TimelineScript-" + sourceHash[..12]);
+        try
+        {
+            peStream.Position = 0;
+            pdbStream.Position = 0;
+            var assembly = alc.LoadFromStream(peStream, pdbStream);
+
+            var classNameArray = classNames.ToArray();
+            var instances = InstantiateScripts(assembly, classNameArray, sources[0].FullPath, out var initError);
+            if (initError is not null)
+            {
+                alc.Unload();
+                diagnostics.Add(initError);
+                return new TimelineScriptCompileResult(false, null, diagnostics, sourceHash, FromCache: false);
+            }
+
+            var warnings = CollectWarnings(diagnostics);
+            var metadata = new TimelineScriptMetadata(sourceHash, relativePaths, classNameArray);
+            var compiled = new CompiledTimelineScript(alc, instances, metadata, warnings, cacheDllPath, fromCache: false);
+            return new TimelineScriptCompileResult(true, compiled, diagnostics, sourceHash, FromCache: false);
+        }
+        catch (Exception ex)
+        {
+            alc.Unload();
+            diagnostics.Add(new TimelineScriptDiagnostic(
+                TimelineScriptDiagnosticSeverity.Error,
+                "SCRIPT-INIT",
+                $"Failed to load compiled script assembly: {ex.Message}",
+                sources[0].FullPath,
+                1,
+                1));
+            return new TimelineScriptCompileResult(false, null, diagnostics, sourceHash, FromCache: false);
+        }
+    }
+
+    private static string[] DiscoverScriptClassNames(Assembly assembly)
+    {
+        var exported = assembly.GetExportedTypes();
+        var list = new List<string>();
+        var scriptType = typeof(ITimelineScript);
+        for (var i = 0; i < exported.Length; i++)
+        {
+            var type = exported[i];
+            if (type.IsClass && !type.IsAbstract && type.IsSealed && !type.IsGenericTypeDefinition
+                && scriptType.IsAssignableFrom(type)
+                && type.GetConstructor(Type.EmptyTypes) is not null
+                && type.FullName is { } fullName)
+            {
+                list.Add(fullName);
+            }
+        }
+        list.Sort(StringComparer.Ordinal);
+        return list.ToArray();
+    }
+
+    private static ITimelineScript[] InstantiateScripts(
+        Assembly assembly,
+        string[] classNames,
+        string diagnosticPath,
+        out TimelineScriptDiagnostic? error)
+    {
+        var instances = new ITimelineScript[classNames.Length];
+        for (var i = 0; i < classNames.Length; i++)
+        {
+            var className = classNames[i];
+            try
+            {
+                var type = assembly.GetType(className, throwOnError: true)!;
+                if (Activator.CreateInstance(type) is not ITimelineScript instance)
+                {
+                    error = new TimelineScriptDiagnostic(
+                        TimelineScriptDiagnosticSeverity.Error,
+                        "SCRIPT-INIT",
+                        $"Class '{className}' does not implement ITimelineScript.",
+                        diagnosticPath,
+                        1,
+                        1);
+                    return [];
+                }
+                instances[i] = instance;
+            }
+            catch (Exception ex)
+            {
+                var inner = ex is TargetInvocationException tie && tie.InnerException is not null ? tie.InnerException : ex;
+                error = new TimelineScriptDiagnostic(
+                    TimelineScriptDiagnosticSeverity.Error,
+                    "SCRIPT-INIT",
+                    $"Script '{className}' constructor threw {inner.GetType().Name}: {inner.Message}",
+                    diagnosticPath,
+                    1,
+                    1);
+                return [];
+            }
+        }
+
+        error = null;
+        return instances;
+    }
+
+    private static void TryWriteCacheAtomic(
+        string cacheDirectory,
+        string cacheDllPath,
+        string cachePdbPath,
+        byte[] dllBytes,
+        byte[] pdbBytes)
+    {
+        try
+        {
+            Directory.CreateDirectory(cacheDirectory);
+            var suffix = "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var tmpDll = cacheDllPath + suffix;
+            var tmpPdb = cachePdbPath + suffix;
+
+            File.WriteAllBytes(tmpDll, dllBytes);
+            File.WriteAllBytes(tmpPdb, pdbBytes);
+            File.Move(tmpDll, cacheDllPath, overwrite: true);
+            File.Move(tmpPdb, cachePdbPath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 缓存写盘失败不影响内存中的编译产物执行。
+        }
+    }
+
+    private static TimelineScriptDiagnostic ToScriptDiagnostic(Diagnostic diagnostic)
+    {
+        var span = diagnostic.Location.GetLineSpan();
+        var filePath = string.IsNullOrEmpty(span.Path) ? "<script>" : span.Path;
+        var line = span.StartLinePosition.Line + 1;
+        var column = span.StartLinePosition.Character + 1;
+        var severity = diagnostic.Severity == DiagnosticSeverity.Error
+            ? TimelineScriptDiagnosticSeverity.Error
+            : TimelineScriptDiagnosticSeverity.Warning;
+        return new TimelineScriptDiagnostic(severity, diagnostic.Id, diagnostic.GetMessage(), filePath, line, column);
+    }
+
+    private static bool HasErrors(List<TimelineScriptDiagnostic> diagnostics)
+    {
+        for (var i = 0; i < diagnostics.Count; i++)
+        {
+            if (diagnostics[i].Severity == TimelineScriptDiagnosticSeverity.Error)
+                return true;
+        }
+        return false;
+    }
+
+    private static TimelineScriptDiagnostic[] CollectWarnings(List<TimelineScriptDiagnostic> diagnostics)
+    {
+        var count = 0;
+        for (var i = 0; i < diagnostics.Count; i++)
+        {
+            if (diagnostics[i].Severity == TimelineScriptDiagnosticSeverity.Warning)
+                count++;
+        }
+
+        if (count == 0)
+            return [];
+
+        var warnings = new TimelineScriptDiagnostic[count];
+        var cursor = 0;
+        for (var i = 0; i < diagnostics.Count; i++)
+        {
+            if (diagnostics[i].Severity == TimelineScriptDiagnosticSeverity.Warning)
+                warnings[cursor++] = diagnostics[i];
+        }
+        return warnings;
+    }
+
+    private static string[] CollectRelativePaths(IReadOnlyList<TimelineScriptSource> sources)
+    {
+        var paths = new string[sources.Count];
+        for (var i = 0; i < sources.Count; i++)
+            paths[i] = sources[i].RelativePath;
+        return paths;
+    }
+
+    private static void AppendLengthPrefixedUtf8(IncrementalHash hash, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        Span<byte> lenBytes = stackalloc byte[4];
+        BitConverter.TryWriteBytes(lenBytes, bytes.Length);
+        hash.AppendData(lenBytes);
+        hash.AppendData(bytes);
+    }
+}

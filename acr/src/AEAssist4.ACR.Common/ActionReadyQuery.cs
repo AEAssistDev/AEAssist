@@ -28,6 +28,20 @@ public static class ActionReadyQuery
         TryReadyResolved(FrameQuery.Action(frame, entry.Key), entry, frame.AoeDisabled, out var resolvedId)
         && (entry.RequiresReplacementResolution || resolvedId == entry.CanonicalId);
 
+    /// <summary>
+    /// 检查命名命令触发的动作是否已解锁且冷却/资源就绪（允许在 GCD 动画锁或读条期间提前入队，交由宿主 3 秒优先级请求窗口穿插）。
+    /// </summary>
+    public static bool IsOffCooldownForCommand(ICombatFrame frame, in ActionCatalogEntry entry) =>
+        FrameQuery.Action(frame, entry.Key) is
+        {
+            Availability: Availability.Available,
+            IsUnlocked: true,
+            ResolvedId: > 0 and var resolvedId
+        } state
+        && (entry.RequiresReplacementResolution || resolvedId == entry.CanonicalId)
+        && (!frame.AoeDisabled || !entry.HasOffensiveAoe(resolvedId))
+        && (state.IsUsable == true || (state.IsOffCooldown == true && state.IsResourceSufficient != false));
+
     /// <summary>检查动作是否已解锁且满足可选原生目标准入，命中时输出解析后的实际动作 ID。</summary>
     public static bool TryUnlockedResolved(
         ActionStateSnapshot? state,

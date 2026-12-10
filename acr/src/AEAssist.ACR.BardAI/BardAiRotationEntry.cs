@@ -91,6 +91,11 @@ public sealed class BardAiRotationEntry
             .Command(commands.NaturesMinne)
             .Command(commands.WardensPaean)
             .Command(commands.ArmsLength)
+            // 统一 ACR 控制面标准命令名（共享同一套防御请求逻辑）。
+            .Command("mit.party.troubadour", commands.Troubadour)
+            .Command("mit.party.natures_minne", commands.NaturesMinne)
+            .Command("util.cleanse.wardens_paean", commands.WardensPaean)
+            .Command("util.anti_kb", commands.ArmsLength)
             .Ui(BardAiSettings.Ui)
             // 被选中/重开一场时清掉「首次观测时刻」，否则时间特征会沿用上一场的起点。
             .OnEnter(_ => ResetForNewRotation(policy));

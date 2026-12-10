@@ -96,6 +96,7 @@ public static class MachinistActionSpecs
             },
             Ability(Wildfire, WildfireLevel, BurstRecastMs, 19) with { AppliedStatuses = [new(WildfireStatus, WildfireDurationMs)] },
             Ability(SecondWind, SecondWindLevel, SecondWindRecastMs, 22, self: true),
+            Ability(ArmsLength, ArmsLengthLevel, ArmsLengthRecastMs, 23, self: true),
             Ability(Tactician, TacticianLevel, level >= EnhancedTacticianLevel ? 90_000 : 120_000, 21, self: true) with
             {
                 AppliedStatuses = [Self(TacticianStatus, TacticianDurationMs)]

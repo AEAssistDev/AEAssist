@@ -23,6 +23,12 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage
         return Rotation.Create()
             .ActionCatalog(WhiteMageActions.Catalog)
             .Ui(WhiteMageSettings.Ui)
+            .Command("mit.party.temperance", WhiteMageCommands.MitPartyTemperance)
+            .Command("mit.party.liturgy", WhiteMageCommands.MitPartyLiturgy)
+            .Command("mit.party.plenary", WhiteMageCommands.MitPartyPlenary)
+            .Command("mit.ally.benison", WhiteMageCommands.MitAllyBenison)
+            .Command("mit.ally.aquaveil", WhiteMageCommands.MitAllyAquaveil)
+            .Command("util.anti_kb", WhiteMageCommands.UtilAntiKb)
             .Mitigation(WhiteMageHealing.Mitigation)
             .Resolver(ResolverLane.Gcd, "white-mage-gcd", WhiteMagePolicy.Gcd)
             .Resolver(ResolverLane.Ogcd, "white-mage-ogcd", WhiteMagePolicy.Ogcd);

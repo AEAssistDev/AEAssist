@@ -18,9 +18,10 @@ CombatRoutine 的声明、frame、历史、请求与诊断全部有界，用于�
 | named command | 128 | `RotationManager.CommandCapacity` |
 | rotation fact | 32 | `RotationManager.FactCapacity` |
 | hotkey | 无强制上限 | 目录不按容量拒绝 |
-| timeline 节点 / 动作 / 变量 | 256 / 256 / 32 | `TimelineLimits.NodeCapacity` / `ActionCapacity` / `VariableCapacity` |
+| timeline 节点 / 动作 / 变量 | 1024 / 1024 / 64 | `TimelineLimits.NodeCapacity` / `ActionCapacity` / `VariableCapacity` |
 | timeline 循环次数 / 延迟毫秒 | 1024 / 3600000 | `TimelineLimits.MaxLoopTimes` / `MaxDelayMs` |
-| timeline 每帧推进步数 | 512 | `TimelineLimits.MaxStepsPerFrame` |
+| timeline 每帧推进步数 | 1024 | `TimelineLimits.MaxStepsPerFrame` |
+| timeline 脚本异常 / 超时熔断 | 3 连续异常（1 构造）/ 5 帧 &gt; 1.0ms | `TimelineScriptHost` |
 | frame entity / party / status / event | 256 / 8 / 512 / 256 | `CombatFramePublisher` |
 | frame enemy list / blocked target | 64 / 16 | `CombatFramePublisher` / `TargetRejectionMemory.Capacity` |
 | scheduler active attempt / execution history | 64 / 64 | `CombatScheduler.AttemptCapacity` / `ExecutionHistoryCapacity` |

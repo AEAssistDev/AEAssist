@@ -10,6 +10,7 @@ public class CombatTimeline
     private readonly TimelineTarget[] _targets;
     private readonly uint[] _dotBlacklist;
     private readonly TimelineBurstWindow[] _burstWindows;
+    private readonly TimelineEncounterEvent[] _events;
 
     /// <summary>空时间轴：没有任何窗口、目标或黑名单，所有查询都返回“不知道”。</summary>
     public static CombatTimeline Empty { get; } = new([], null);
@@ -27,6 +28,7 @@ public class CombatTimeline
         _targets = targets is null ? [] : targets.ToArray();
         _dotBlacklist = dotBlacklist is null ? [] : dotBlacklist.ToArray();
         _burstWindows = burstWindows is null ? [] : burstWindows.ToArray();
+        _events = [];
         FightEndMs = fightEndMs;
     }
 
@@ -54,6 +56,8 @@ public class CombatTimeline
         for (var index = 0; index < _dotBlacklist.Length; index++)
             _dotBlacklist[index] = schedule.DotBlacklist[index].DataId;
         _burstWindows = schedule.BurstWindows.ToArray();
+        _events = schedule.Events.ToArray();
+        PhaseGraph = schedule.PhaseGraph;
 
         FightEndMs = schedule.LengthMs > 0 ? schedule.LengthMs : null;
     }
@@ -74,18 +78,26 @@ public class CombatTimeline
     /// <summary>时间轴声明的爆发允许/禁止时段；空表示没有声明。</summary>
     public IReadOnlyList<TimelineBurstWindow> BurstWindows => _burstWindows;
 
+    /// <summary>时间轴声明的机制事件表。</summary>
+    public IReadOnlyList<TimelineEncounterEvent> Events => _events;
+
+    /// <summary>时间轴声明的可选阶段图。</summary>
+    public TimelinePhaseGraph? PhaseGraph { get; }
+
     /// <summary>整场时长（毫秒）；null 表示不知道。它是估计值，不是真值。</summary>
     public long? FightEndMs { get; }
 
     /// <summary>没有任何窗口；仍可能提供总长、目标表或黑名单。</summary>
     public bool IsEmpty => _windows.Length == 0;
 
-    /// <summary>有没有任何可用事实（窗口、总长、目标表、黑名单或爆发时段）。</summary>
+    /// <summary>有没有任何可用事实（窗口、总长、目标表、黑名单、爆发时段、事件或阶段图）。</summary>
     public bool HasFacts => _windows.Length > 0
                             || FightEndMs is not null
                             || _targets.Length > 0
                             || _dotBlacklist.Length > 0
-                            || _burstWindows.Length > 0;
+                            || _burstWindows.Length > 0
+                            || _events.Length > 0
+                            || PhaseGraph is not null;
 
     /// <summary>这个 data id 是否在 DoT 黑名单上；只认声明。</summary>
     public bool IsDotBlacklisted(uint dataId)

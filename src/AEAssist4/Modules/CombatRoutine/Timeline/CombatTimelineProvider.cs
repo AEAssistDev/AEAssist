@@ -12,4 +12,7 @@ public sealed class CombatTimelineProvider(CombatTimelineService source) : IComb
 {
     /// <summary>当前生效的时间轴；null = 没有。</summary>
     public TimelineSchedule? Current => source.Current;
+
+    /// <summary>当前阶段状态快照。</summary>
+    public TimelinePhaseState PhaseState => source.PhaseState;
 }

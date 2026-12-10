@@ -22,6 +22,9 @@ public interface IJobClient
 
     /// <summary>开启盾姿的动作和常驻状态；没有盾姿时返回 null。</summary>
     (uint ActionId, uint StatusId)? TankStance => null;
+
+    /// <summary>时间轴 `jobGauge` 条件可查询的字段名集合。</summary>
+    IReadOnlyList<string> TimelineGaugeFields => [];
 }
 
 // 一个量谱字段的钳位上界：FieldId 为强类型字段标识，Field 为诊断日志展示名。

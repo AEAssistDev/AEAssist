@@ -5,7 +5,7 @@ namespace AEAssist4.CombatRoutine;
 
 /// <summary>
 /// 当前战斗时间轴在 Core 里的唯一可变引用。`CombatRoutineService` 在换轴/加载/拒绝时写入，
-/// ACR 只能经 <see cref="ICombatTimeline"/> 读到同一份不可变快照。
+/// ACR 只能经 <see cref="ICombatTimeline"/> 读到同一份不可变快照与阶段状态。
 ///
 /// 它不做解析、不做缓存：`TimelineSchedule` 构造时已经复制并冻结所有列表，写入后不会再改。
 /// </summary>
@@ -15,6 +15,17 @@ public sealed class CombatTimelineService
     /// <summary>当前快照；null = 这一场没有可用时间轴。</summary>
     public TimelineSchedule? Current { get; private set; }
 
+    /// <summary>当前阶段状态机快照。</summary>
+    public TimelinePhaseState PhaseState { get; private set; }
+
     /// <summary>发布一份新快照（换轴、加载失败、换 rotation 时都可以写 null）。</summary>
-    public void Set(TimelineSchedule? schedule) => Current = schedule;
+    public void Set(TimelineSchedule? schedule)
+    {
+        Current = schedule;
+        if (schedule is null)
+            PhaseState = default;
+    }
+
+    /// <summary>更新当前帧的阶段状态。</summary>
+    public void SetPhaseState(TimelinePhaseState phaseState) => PhaseState = phaseState;
 }

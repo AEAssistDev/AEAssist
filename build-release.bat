@@ -100,11 +100,22 @@ if errorlevel 1 (
 )
 
 echo.
+echo === [3/3] Package TimelineSkills bundle ===
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-timeline-skills.ps1 -Configuration %CONFIG%
+if errorlevel 1 (
+  echo.
+  echo [ERR] TimelineSkills packaging failed.
+  set "EXITCODE=1"
+  goto done
+)
+
+echo.
 echo ============================================================
 echo  build finished
 echo    host    Output\%CONFIG%\AEAssist4\  (Loader in place, Core in AEAssist4\AEAssist4\)
 echo    ACR     Output\%CONFIG%\ACR\BardAI\  MachinistAI\  WhiteMageAI\  WarriorAI\
 echo    sim     Output\%CONFIG%\Simulator\
+echo    skills  Output\%CONFIG%\TimelineSkills\
 echo    tools   Output\Tools\
 echo ============================================================
 

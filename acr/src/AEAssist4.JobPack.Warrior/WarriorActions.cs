@@ -47,12 +47,13 @@ public static class WarriorActions
     public static readonly ActionCatalogEntry Shake = Ogcd("shake-it-off", 7388);
     public static readonly ActionCatalogEntry Reprisal = Ogcd("reprisal", 7535);
     public static readonly ActionCatalogEntry Shirk = Ogcd("shirk", 7537, Friendly);
+    public static readonly ActionCatalogEntry ArmsLength = Ogcd("arms-length", 7548);
     public static readonly ActionCatalogEntry Potion = new(new("potion"), ActionKind.Potion, 0, Self, false);
 
     public static readonly ActionCatalog Catalog = new([
         HeavySwing, Maim, StormsPath, StormsEye, Tomahawk, Overpower, Tempest, SingleSpender, AreaSpender,
         InnerChaos, ChaoticCyclone, Rend, Ruination, Burst, Infuriate, Wrath, Upheaval, Orogeny, Onslaught,
-        Provoke, Intuition, NascentFlash, Equilibrium, Thrill, Rampart, Vengeance, Holmgang, Shake, Reprisal, Shirk, Potion
+        Provoke, Intuition, NascentFlash, Equilibrium, Thrill, Rampart, Vengeance, Holmgang, Shake, Reprisal, Shirk, ArmsLength, Potion
     ]);
 
     // 职业升级允许替换；原初的混沌和原初的怒震各有自己的动作键。
