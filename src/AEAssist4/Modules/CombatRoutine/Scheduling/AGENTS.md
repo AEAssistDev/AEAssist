@@ -7,20 +7,20 @@
 - `CombatRoutineFrameCoordinator` — 唯一战斗调度每帧入口（`IFrameworkUpdate`，优先级 5）：每帧执行 `ProcessFrameRequests()` → `ProcessFrame(...)`，首帧触发 `ReloadAll()`。
 - `CombatRoutineService` — 拆为 4 个 `partial` 文件：`CombatRoutineService.cs`（门面/生命周期/`ProcessFrame` 主流程）、`CombatRoutineService.Execution.cs`（外部请求、命名命令、优先级请求及 `IActionExecutionHost`/`IManualActionExecutionHost` 冻结校验提交）、`CombatRoutineService.Telemetry.cs`（跳帧/量谱诊断、异常折叠、心跳与门控重置）、`CombatRoutineService.Timeline.cs`（时间轴发现、切换、发布与触发派发）。
 - `CombatScheduler` — 帧决策编排主循环（含 `DecisionSource`）。
-- `PlanCoordinator` / `ActivePlan`（`PlanStateMachine.cs`）— plan 目录/激活/关闸；刚 `Aborted` 的同 key plan 在 `500ms`（`PlanCoordinator.cs:18`）内再请求返回 `Busy`。`ActivePlan` 为纯值状态机，不持有 `CombatScheduler`。
+- `PlanCoordinator` / `ActivePlan`（`PlanStateMachine.cs`）— plan 目录/激活/关闸；刚 `Aborted` 的同 key plan 在 `500ms`（`PlanCoordinator.ReRequestAfterAbortCooldownMs`）内再请求返回 `Busy`。`ActivePlan` 为纯值状态机，不持有 `CombatScheduler`。
 - `PriorityRequestFacade` / `PriorityRequestQueue`（含 `PendingPriorityRequest`）/ `ResolverDirectory` / `ResolverLaneRunner` — 请求队列（lane 升序 → priority 降序 → FIFO → id）、lane 稳定排序扫描与异常隔离。
 - `IActionExecutionHost` / `IManualActionExecutionHost` / `ExecutionHostState` / `FrozenSubmission`（`ActionExecutionHost.cs`）— `Freeze` / `ValidateLive` / `Request`；窗口判定归 `ExecutionWindowGates`，不在 `ValidateLive`。
 - `ExecutionWindowGates` — 提交与优先级共用的窗口闸门。
 - `CombatActionToggleGate` — 按目录标记与爆发药类型执行爆发禁用（`BurstDisabled`）与进攻性 AoE 禁用（`AoeDisabled`）门控。
 - `ManualActionQueue` — 热栏手动技能短期插队队列（容量 4），等待期间允许另一条 lane 与常规循环继续。
-- `HotbarPressSequence` — 请求前播原生热栏动画，确认入游戏 GCD 队列后每 `140ms`（`HotbarPressSequence.cs:9`）续播至出手/变更/关门；与采样共用 `IMemApiAction.CanQueueGcd`。
+- `HotbarPressSequence` — 请求前播原生热栏动画，确认入游戏 GCD 队列后每 `140ms`（`HotbarPressSequence.PulseIntervalMs`）续播至出手/变更/关门；与采样共用 `IMemApiAction.CanQueueGcd`。
 - `DamageMarkerTracker` / `IncomingDamageMitigation` — 基于在线名单识别伤害标记与敌方读条，选择团减与自身死刑减伤候选并做去重/退避。
-- `AttemptLedger`（含 `SourceSequenceWindow`）/ `GcdCycleTracker` — attempt 生命周期与 GCD 周期追踪（`WrapThresholdMs = 250`，`GcdCycleTracker.cs:10`；GCD 队列未命中宽限 `GcdQueueMissGraceMs = 200`，`AttemptLedger.cs:173`）。
+- `AttemptLedger`（含 `SourceSequenceWindow`）/ `GcdCycleTracker` — attempt 生命周期与 GCD 周期追踪（`GcdCycleTracker.WrapThresholdMs = 250`；GCD 队列未命中宽限 `AttemptLedger.GcdQueueMissGraceMs = 200`）。
 - `ICombatRoutineService` / `ICombatRoutineHost` / `CombatRoutineSnapshot` / `SchedulerDiagnostics` / `BoundedHistory` / `FrameView` / `DebugVerdicts.cs`（`DebugVerdictRegisters`、`DebugVerdictSnapshot` 及各类 `*Verdict` 值类型）。
 
 ## 每帧顺序与优先级
 
-- `ProcessFrame`（`CombatRoutineService.cs:228`）：重入保护 → 热键采样 → 设置快照发布（跳帧时也发布）→ 战斗帧发布 → `RunFrame`（目标选择、时间轴）→ `ExecuteFrame`。
+- `CombatRoutineService.ProcessFrame`：重入保护 → 热键采样 → 设置快照发布（跳帧时也发布）→ 战斗帧发布 → `RunFrame`（目标选择、时间轴）→ `ExecuteFrame`。
 - `ExecuteFrame`：`ObserveScope` → `ObservePullWindow` → `TryActivateOpener` → `Settle` → 请求过期 → `CalculateWindow` → 构造包侧帧 → `RunLifecycle` → plan 探测 → 执行门 → `SelectIntent` → `Commit`。结算必须先于决策。
 - 决策优先级：`Forced` → 手动热栏技能 → 宿主 utility → 自动减伤 → 框架共通技能 → 副本技能 → 激活 Plan → `High` → Resolver 链（`Always → Gcd → Ogcd`）。
 - `Forced` 可按 `InterruptPlan` 打断激活中的 plan；自动减伤、框架共通技能与副本技能提交时不推进也不打断 plan；框架共通技能可在无 ACR 时运行（统一自动盾姿允许在倒计时内提交且遵循调度启用开关）。
@@ -30,7 +30,7 @@
 
 - Plan 与常规 Resolver 在以下任一条件开放：玩家 `InCombat != false`、当前目标 `InCombat == true`（`FrameQuery.IsCurrentTargetInCombat`）、倒计时中、或开怪窗口内。`Forced` 与 utility 不拦；激活中 plan 满足 `combatRelevant || State == Active` 即运行。
 - 非战斗、无倒计时且无激活 plan 时，`Pull` resolver 可借 GCD/oGCD 窗口执行开怪准备。倒计时内常规队列仅接受显式 `PrePull` 动作或 `PlanRequest`；倒计时归零前 GCD 剩余为 0 时按策略上限开放预备能力技插槽，归零后恢复 GCD 优先。
-- 开怪窗口仅由两种输入打开：倒计时进入 `PullLeadMs`（`250ms`，`CombatScheduler.cs:27`），或从 `PullReacquireMs`（`2000ms`，`:30`）内消失；持续 `PullWindowMs`（`3000ms`，`:33`）后自关，中途取消不开窗，换 scope 作废。
+- 开怪窗口仅由两种输入打开：倒计时进入 `CombatScheduler.PullLeadMs`（`250ms`），或从 `CombatScheduler.PullReacquireMs`（`2000ms`）内消失；持续 `CombatScheduler.PullWindowMs`（`3000ms`）后自关，中途取消不开窗，换 scope 作废。
 
 ## 提交门、Plan 状态与单次结算
 

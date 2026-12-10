@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codemap": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/codemap-mcp/server.mjs", "--root", "${PLUGIN_ROOT}/../../.."]
+    }
+  }
+}

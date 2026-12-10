@@ -8,7 +8,7 @@
 | 回看近几秒完整动作与帧变化 | 世界探针（`WORLD` 日志）+ 主日志 | `Log/Log-*.log` |
 | 离线对照相同字段 | 模拟器 / 训练器离线跑道 | `Output/<Config>/Log/Simulator/Log-*.log` |
 
-字段级排查见 [.dsh/skills/aeassist-diagnose/SKILL.md](../.dsh/skills/aeassist-diagnose/SKILL.md) 与 [world-probe.md](world-probe.md)。
+字段级排查见 [.agents/skills/aeassist-diagnose/SKILL.md](../.agents/skills/aeassist-diagnose/SKILL.md) 与 [world-probe.md](world-probe.md)。
 
 ## 1. 构建与产物核对
 

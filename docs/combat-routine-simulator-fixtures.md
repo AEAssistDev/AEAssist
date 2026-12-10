@@ -35,7 +35,7 @@
 
 ### 铺中间态
 
-`PutOnRecast(actionId, elapsedMs)` 与 `PutItemOnRecast(itemId, elapsedMs)`（`test/AEAssist4.Simulation/SimulatedCombatWorld.Setup.cs:532`、`:559`）用于在 setup 阶段写入复唱已过去时间：
+`PutOnRecast(actionId, elapsedMs)` 与 `PutItemOnRecast(itemId, elapsedMs)`（`test/AEAssist4.Simulation/SimulatedCombatWorld.Setup.cs`）用于在 setup 阶段写入复唱已过去时间：
 
 - 仅修改复唱表，不伪造提交历史（`ActionRequests`、`LastActionId` 与待投递事件不变）。
 - `elapsedMs` 钳位在 `[0, 总时长]`，多充能按充能语义计算；未声明 ID 或动作/物品混用直接抛异常。
@@ -44,7 +44,7 @@
 
 `MockObjectTable`、`MockPartyList` 与 `MockTargetManager` 均直接读取/写入 `SimulatedCombatWorld`。`WorldGameObject` 仅持有 `(world, objectId)`，属性读取实时查询世界状态。
 
-`SimulatorEnvironment.Apply`（`test/AEAssist4.Simulator.Mocks/SimulatorEnvironment.cs:142`）是模拟器唯一的容器覆盖入口，由三张声明表驱动：
+`SimulatorEnvironment.Apply`（`test/AEAssist4.Simulator.Mocks/SimulatorEnvironment.cs`）是模拟器唯一的容器覆盖入口，由三张声明表驱动：
 
 - **环境面（`Face`）**：`ICombatFrameSnapshotSource`（world）、`IMemApiAction`（world）、`IClock`（`world.Clock`）、`IMemApiAura`（真实实现）、`IMemApiClient`（真实实现）。
 - **窄口子绑定（`Ports`）**：`ITargetFacts` → `MockTargetFacts(world)`，回答 `MemApiTarget` 中涉及内存与 `BNpcBase` 表的三处读取（`CanUseActionOn`、`ShieldPercent`、`HasPositional`）。

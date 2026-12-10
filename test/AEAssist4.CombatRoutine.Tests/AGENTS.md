@@ -23,25 +23,27 @@
 
 ## 本地约定与失败模式
 
-1. **分析器错误**：`xUnit1051` / `xUnit1031` / `xUnit2013` / `xUnit2029` 在 `Directory.Build.props:62` 设为编译错误。
+1. **分析器错误**：`xUnit1051` / `xUnit1031` / `xUnit2013` / `xUnit2029` 在 `Directory.Build.props` 测试工程 `WarningsAsErrors` 属性组设为编译错误。
 2. **无头进程禁触真 ImGui**：测试进程无 ImGui context，调用原生 ImGui 会引发进程级访问违例；UI 测试仅断言纯函数、状态机、订阅表与纹理句柄值。
 3. **串行集合 — CoreLogger sink**：读写进程级 `CoreLogger` Dalamud sink 的测试必须标记 `[Collection("CoreLogger Dalamud sink")]`（定义在 `Contracts/CoreLoggerSinkCollection.cs`），当前包含 `DebugRpcEndToEndTests`、`DebugRpcSettingsTests`、`OverlayHotkeyInvocationTests`、`RotationUiTests`。
 4. **串行集合 — JobPackRegistry**：读写进程级 `JobPackRegistry` 的测试必须标记 `[Collection(JobPackRegistryCollection.Name)]`（`Contracts/JobPackRegistryCollection.cs`，`DisableParallelization = true`），当前包含 `JobGaugeMappingTests`、`JobPackCatalogTests`、`JobPackRegistryTests`、`JobPackWorldGaugeTests`、`JobSimulationHooksTests`。
 5. **构建与平台对齐**：本工程属于 `AEAssist4.sln`，不属于 `acr/AEAssist.ACR.sln`。`bin/x64/<Cfg>/` 与 `bin/<Cfg>/` 并存，构建与运行务必显式指定 `-p:Platform=x64`，避免 `--no-build` 命中陈旧产物。
-6. **冷启动 ABI 边界**：`JobFactsBoundaryTests.PackageResolvesTheJobPackAbiFromItsOwnColdCoreContext`（`JobFactsBoundaryTests.cs:20-46`）验证可回收 Core 上下文中的包解析 `IJobPack` 时回到同一 Core ALC。
+6. **冷启动 ABI 边界**：`JobFactsBoundaryTests.PackageResolvesTheJobPackAbiFromItsOwnColdCoreContext`验证可回收 Core 上下文中的包解析 `IJobPack` 时回到同一 Core ALC。
 7. **帧构造与接口约束**：`Scheduling/CombatSchedulerTests.cs` 经 `HeadlessCombatHarness` / `CombatFramePublisher.TryPublish` 发布帧；测试源在分区不可用时须如实返回 `false` 且 `count = 0`；给 `IRotationCallbackHost` 增加成员不使用带默认值的参数，避免绕开无参覆写。
-8. **环境依赖**：引用 `$(DalamudDevPath)` 下 dev DLL（`Private=true`）；宿主 `InternalsVisibleTo` 见 `src/AEAssist4/AssemblyInfo.cs:3-7`（覆盖本工程、`AEAssist4.CombatRoutine.Benchmarks`、`AEAssist4.Simulator`），ACR 测试走 `AEAssist4.HostTestKit` 公开面。
+8. **环境依赖**：引用 `$(DalamudDevPath)` 下 dev DLL（`Private=true`）；宿主 `InternalsVisibleTo` 见 `src/AEAssist4/AssemblyInfo.cs` 的 `[assembly: InternalsVisibleTo]`（覆盖本工程、`AEAssist4.CombatRoutine.Benchmarks`、`AEAssist4.Simulator`），ACR 测试走 `AEAssist4.HostTestKit` 公开面。
 
 ## 验证
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope host
+# 或手动：agent 沙箱内用 `dotnet <dll>`（直接起 apphost `.exe` 会报 0xC0000142）
 dotnet build test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
-test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.exe -noColor
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -noColor
 
 # 父进程 %TEMP% 权限受限时，将临时目录重定向到工作区内：
 $env:TEMP="G:\Work\AEAssist4\.tmp\ae4test"; $env:TMP=$env:TEMP
 New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
-test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.exe -noColor
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -noColor
 ```
 
 可选使用 `-class <全限定类名>` 或 `-method <全限定方法名>` 过滤单个测试；也可使用 `dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --no-build`。

@@ -27,7 +27,7 @@
 | `acr/tools/AEAssist4.CombatRoutine.Training` | 职业无关训练与保真公共库及 `Host/` 训练宿主 |
 | `acr/tools/AEAssist4.CombatRoutine.DataPipeline` | 纯 BCL 数据管道 |
 | `acr/tools/AEAssist4.JobFacts.Codegen` | 职业事实代码生成器（`facts.json` → `Facts.g.cs`） |
-| `acr/tools/AEAssist4.Timeline.Validator` | 时间轴 JSON 离线校验（委托共享 schema v3 `TimelineDocumentValidator`） |
+| `acr/tools/AEAssist4.Timeline.Validator` | 时间轴 JSON 离线校验（委托共享 schema v4 `TimelineDocumentValidator`） |
 | `acr/docs/` | ACR 现行文档，入口 `docs/README.md` |
 | `acr/config/` | 门禁阈值、搜索空间与机制 profile，见 `config/README.md` |
 | `acr/openspec/` | ACR 侧能力规格 |

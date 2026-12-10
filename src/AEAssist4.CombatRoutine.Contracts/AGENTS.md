@@ -35,7 +35,7 @@
 ## 量谱载荷（`CombatFrame/JobGauge/`）
 
 - `JobGaugeKind` 覆盖 22 个战斗职业；青魔无槽位（`HasSlotForKind` 恒为 false）。
-- `JobGaugePayload`（`JobGaugePayload.cs:31-417`）采用 `[StructLayout(LayoutKind.Explicit)]` 联合体 `JobGaugeUnion` 叠加 21 个非托管职业量谱 + `_filledMask` 位掩码（`Unsafe.SizeOf<JobGaugePayload>() <= 64` 字节，实测 56B），单帧至多一个槽位非空且与 `Kind` 一致；`SchemaVersion` 固定为 `1`。
+- `JobGaugePayload` 采用 `[StructLayout(LayoutKind.Explicit)]` 联合体 `JobGaugeUnion` 叠加 21 个非托管职业量谱 + `_filledMask` 位掩码（`Unsafe.SizeOf<JobGaugePayload>() <= 64` 字节，实测 56B），单帧至多一个槽位非空且与 `Kind` 一致；`SchemaVersion` 固定为 `1`。
 - `Bard` 保留在三参数构造器与 `Deconstruct` 中，其余 20 个职业槽位走具名 `init` 属性。
 
 ## 验证

@@ -1,13 +1,13 @@
 # 投影契约（brd-projection v1）
 
-`BardStateProjector.Project`（`acr/src/AEAssist.ACR.BardAI/Runtime/BardStateProjector.cs:146`）将每帧 `ICombatFrame` 与 `BardObservation` 投影为执行面消费的 `PlannerState`。核心原则：**不可观测的事实保持未知，禁止以 0 或满资源占位**。
+`BardStateProjector.Project`（`acr/src/AEAssist.ACR.BardAI/Runtime/BardStateProjector.cs`）将每帧 `ICombatFrame` 与 `BardObservation` 投影为执行面消费的 `PlannerState`。核心原则：**不可观测的事实保持未知，禁止以 0 或满资源占位**。
 
 ## 起点与未知性编码
 
-- **起点为 `InitEmptyUnknown`**：`BardPlanningKernel.EmptyUnknown` / `InitEmptyUnknown`（`acr/src/AEAssist.ACR.BardAI/Bard/BardPlanningKernel.cs:244-252`）将全部复唱组置为 `0` 层 + `PlanFactStamp.Unknown`、量谱槽数为 `0`、`CombatEndMs = PlannerClock.UnknownMs`。`CreateStart()`（`:205`）仅用于离线夹具。
+- **起点为 `InitEmptyUnknown`**：`BardPlanningKernel.EmptyUnknown` / `InitEmptyUnknown`（`acr/src/AEAssist.ACR.BardAI/Bard/BardPlanningKernel.cs`）将全部复唱组置为 `0` 层 + `PlanFactStamp.Unknown`、量谱槽数为 `0`、`CombatEndMs = PlannerClock.UnknownMs`。`BardPlanningKernel.CreateStart()` 仅用于离线夹具。
 - **三种未知性载体**：
   1. 时间哨兵 `PlannerClock.UnknownMs = long.MinValue`。
-  2. 显式未知位：`PlannerState.GcdRemainingUnknown`、`AnimationLockUnknown`（`acr/src/AEAssist.ACR.BardAI/Planning/PlannerState.cs:51,66`），默认 `false`（已知）；`IsGcdReady` 为 `!GcdRemainingUnknown && GcdRemainingMs <= 0`。
+  2. 显式未知位：`PlannerState.GcdRemainingUnknown`、`AnimationLockUnknown`（`acr/src/AEAssist.ACR.BardAI/Planning/PlannerState.cs`），默认 `false`（已知）；`IsGcdReady` 为 `!GcdRemainingUnknown && GcdRemainingMs <= 0`。
   3. 事实戳 `PlanFactStamp`（`acr/src/AEAssist.ACR.BardAI/Planning/PlanFactStamp.cs`）：零值为未知，`IsReliable` 区分实测/精确值与估计值。
 
 ## 字段矩阵（`BardProjectionMatrix`）
@@ -69,7 +69,7 @@
 | `RuntimeSessionId/SamplerGeneration` | `Observed` | `Legality` | `Header.RuntimeSessionId == 0` 时记缺口 |
 | `HistoryCutoffMs` | `Observed` | `Legality` | `CutoffMs > 0` 或 `Events.Loss.Kind != Complete` 时记缺口 |
 
-`ProjectGaps`（`BardStateProjector.cs:486`）仅记录影响决策的缺口：GCD 剩余未知、动画锁未知、历史截断、事件丢失（`HistoryCutoffMs:event-loss`）、会话号缺失、时间轴事件截断。
+`BardStateProjector.ProjectGaps`仅记录影响决策的缺口：GCD 剩余未知、动画锁未知、历史截断、事件丢失（`HistoryCutoffMs:event-loss`）、会话号缺失、时间轴事件截断。
 
 ## `CombatEndMs` 语义
 

@@ -1,6 +1,6 @@
 # AEAssist4.Loader — Dalamud 插件壳
 
-Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式将 Core 装入可回收 `AssemblyLoadContext`。唯一契约是类型名 `"AEAssist4.CoreEntry"`（`CoreBridge.cs:16`）与 `Initialize` 的 Dalamud 服务签名（`CoreBridge.cs:18-39`）。
+Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式将 Core 装入可回收 `AssemblyLoadContext`。唯一契约是类型名 `"AEAssist4.CoreEntry"`（`CoreBridge.CoreEntryTypeName`）与 `Initialize` 的 Dalamud 服务签名（`CoreBridge.EntrySignature`）。
 
 ## 本目录文件与顶层类型
 
@@ -14,20 +14,20 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 
 ## 反射加载与 ALC
 
-- Core 以 `LoadFromStream` 从内存字节加载进独立可回收 `AssemblyLoadContext("AEAssist4Core", true)`（`CoreBridge.cs:89,202-212`），不锁盘、不进 `Default` 上下文。
-- `OnResolving`（`CoreBridge.cs:158-186`）仅对宿主运行时共享程序集前缀复用已加载实例：`Dalamud`、`Lumina`、`FFXIVClientStructs`、`InteropGenerator.Runtime`、`Serilog`、`TerraFX.Interop.Windows`（`CoreBridge.cs:189-197`）。
-- 复用通过扫描 `AppDomain.CurrentDomain.GetAssemblies()` 完成（`CoreBridge.cs:167-169`），不局限于 `AssemblyLoadContext.Default.Assemblies`。
-- Core 自有依赖（`Contracts` / `ImGuiEx` / `ME.DI` 等）从插件目录或 `AEAssist4/` 子目录流式加载进收集上下文（`CoreBridge.cs:173-183`），避免热重载后跨代次绑定旧契约程序集。
+- Core 以 `LoadFromStream` 从内存字节加载进独立可回收 `AssemblyLoadContext("AEAssist4Core", true)`（`CoreBridge.Load`、`CoreBridge.LoadAssemblyFromFile`），不锁盘、不进 `Default` 上下文。
+- `CoreBridge.OnResolving`仅对宿主运行时共享程序集前缀复用已加载实例：`Dalamud`、`Lumina`、`FFXIVClientStructs`、`InteropGenerator.Runtime`、`Serilog`、`TerraFX.Interop.Windows`（`CoreBridge.SharedAssemblyPrefixes`）。
+- 复用通过扫描 `AppDomain.CurrentDomain.GetAssemblies()` 完成（`CoreBridge.OnResolving` 末段），不局限于 `AssemblyLoadContext.Default.Assemblies`。
+- Core 自有依赖（`Contracts` / `ImGuiEx` / `ME.DI` 等）从插件目录或 `AEAssist4/` 子目录流式加载进收集上下文（`CoreBridge.OnResolving` 中的 `coreDir` 分支），避免热重载后跨代次绑定旧契约程序集。
 
 ## 宿主服务顺序
 
-- 服务列表为 `IDalamudHost` 除 `IUiBuilder` 外的 19 项属性，顺序固定为 `IDalamudPluginInterface` 起至 `IDutyState` 止（`CoreBridge.cs:18-39`）；追加新服务须置于末尾并同步更新 `Plugin`、`CoreBridge` 与 Core 的 `IDalamudHost` / `DalamudServiceHost` / `CoreEntry`。
+- 服务列表为 `IDalamudHost` 除 `IUiBuilder` 外的 19 项属性，顺序固定为 `IDalamudPluginInterface` 起至 `IDutyState` 止（`CoreBridge.EntrySignature`）；追加新服务须置于末尾并同步更新 `Plugin`、`CoreBridge` 与 Core 的 `IDalamudHost` / `DalamudServiceHost` / `CoreEntry`。
 - `AEAssist4.sln` 按依赖先建 Core 再建 Loader，保证 Loader 与 `AEAssist4/AEAssist4.dll` 同批落盘。
 
 ## 失败路径与诊断
 
-- 加载失败不向外抛给 Dalamud，五条路径记录 `_log.Error` 后返回并由 `finally` 释放半成品 ALC（`CoreBridge.cs:123-128`）：`AEAssist4.dll` 缺失（`:83-87`）、`CoreEntry` 类型缺失（`:95-99`）、`Initialize` 签名不匹配（`:103-107`）、返回值非 `IDisposable`（`:109-114`）、整体异常捕获（`:119-122`）。
-- 加载成功判据为日志出现 `AEAssist4 loaded successfully`（`CoreBridge.cs:117`）。
+- 加载失败不向外抛给 Dalamud，五条路径记录 `_log.Error` 后返回并由 `finally` 释放半成品 ALC（`CoreBridge.Load` 的 `finally`）：`AEAssist4.dll` 缺失、`CoreEntry` 类型缺失、`Initialize` 签名不匹配、返回值非 `IDisposable`、整体异常捕获（均在 `CoreBridge.Load` 内）。
+- 加载成功判据为日志出现 `AEAssist4 loaded successfully`（`CoreBridge.Load`）。
 - 可回收 ALC + 流式加载下 `Assembly.Location` 为空，Core 内路径与日志目录一律走注入的 `BaseDirectory` / `LogDirectory`；Core 的私有 NuGet 依赖须物理落盘（`<CopyLocalLockFileAssemblies>true`），否则在签名解析阶段触发 `FileNotFoundException`。
 
 ## 约定
@@ -35,7 +35,7 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 1. 零业务逻辑、零 Core 编译引用，仅依赖 Dalamud/BCL 与反射。
 2. `InternalName` 不可更改（由 `AEAssist4.Loader.json` 的 `Name` 决定）。
 3. 禁止 `[PluginService]`，一律构造注入（`AEAS0002`）。
-4. 本工程 csproj 不触发 Core 构建，入口固定加载 `Output/<Config>/AEAssist4/AEAssist4/AEAssist4.dll`（`CoreBridge.cs:81`）。
+4. 本工程 csproj 不触发 Core 构建，入口固定加载 `Output/<Config>/AEAssist4/AEAssist4/AEAssist4.dll`（`CoreBridge.Load` 中的 `corePath`）。
 
 ## 验证
 

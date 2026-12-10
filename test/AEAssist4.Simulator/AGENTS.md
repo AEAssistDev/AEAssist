@@ -1,6 +1,6 @@
 # AEAssist4.Simulator — 职业无关离线 ImGui 模拟器
 
-`WinExe`（`net10.0-windows`，`x64`），输出至 `Output/<Config>/Simulator/`。脱离 FFXIV 进程运行 Core 与 ACR，并绘制宿主配置窗口与通用模拟控制面板。引用 Core、`AEAssist4.Simulation`、`AEAssist4.Simulator.Mocks` 与 OpenTK 4.9.3；不引用任何职业包或 `acr/` 工程，运行期由 `JobPackCatalog.RegisterFromDirectory` 从 ACR 目录装载 `*.jobpack.dll`（`Program.cs:12-15`）。
+`WinExe`（`net10.0-windows`，`x64`），输出至 `Output/<Config>/Simulator/`。脱离 FFXIV 进程运行 Core 与 ACR，并绘制宿主配置窗口与通用模拟控制面板。引用 Core、`AEAssist4.Simulation`、`AEAssist4.Simulator.Mocks` 与 OpenTK 4.9.3；不引用任何职业包或 `acr/` 工程，运行期由 `JobPackCatalog.RegisterFromDirectory`（经 `Program.Main` 调 `App.Resolve<JobPackCatalog>()`）从 ACR 目录装载 `*.jobpack.dll`。
 
 ## 目录与直属类型
 
@@ -25,22 +25,22 @@ dotnet run --project test/AEAssist4.Simulator -- --combat-smoke
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```
 
-- **模式互斥**：`--combat-smoke` 与 `--headless-smoke` 互斥，同时指定在 `Program.ParseMode` 抛 `ArgumentException`（`Program.cs:54-69`）。
-- `--smoke`（或环境变量 `AEASSIST_SIMULATOR_SMOKE=1`）：打开窗口，渲染首帧后退出；首帧前退出抛异常（`Program.cs:33-51`、`SimulatorWindow.cs:277-282`）。
-- `--combat-smoke`（可选 `--folder=<包目录名>`）：切到 `CombatRoutineModule`、选中目标或首个已加载 rotation、断言 `CurrentRotationKey` 跟随切换后退出（`CombatSmokeCheck.cs:14-41`）。
-- `--headless-smoke`：不开窗口、不触碰 OpenGL，以 `dotnet <dll>` 执行即可获取 stdout 输出（`WinExe` 直接运行无控制台输出）；加载 ACR 并推进 10 步 × 100ms 虚拟帧验证管线无异常（`HeadlessSmokeCheck.cs:16-70`）。
-- 通用参数：`--acr=<目录>`、`--folder=<包目录名>`、`--schedule=<free|demo|immune|boss-id>`、`--level=<1..100>`、`--skill-speed=<1..5000>`、`--spell-speed=<1..5000>`、`--crit=<1..10000>`、`--dh=<1..10000>`、`--det=<1..10000>`（`Program.cs:71-199`）。
+- **模式互斥**：`--combat-smoke` 与 `--headless-smoke` 互斥，同时指定在 `Program.ParseMode` 抛 `ArgumentException`。
+- `--smoke`（或环境变量 `AEASSIST_SIMULATOR_SMOKE=1`）：打开窗口，渲染首帧后退出（`SimulatorWindow.OnRenderFrame`）；首帧前退出抛异常（`Program.Main`）。
+- `--combat-smoke`（可选 `--folder=<包目录名>`）：切到 `CombatRoutineModule`、选中目标或首个已加载 rotation、断言 `CurrentRotationKey` 跟随切换后退出（`CombatSmokeCheck.Advance`）。
+- `--headless-smoke`：不开窗口、不触碰 OpenGL，以 `dotnet <dll>` 执行即可获取 stdout 输出（`WinExe` 直接运行无控制台输出）；加载 ACR 并推进 10 步 × 100ms 虚拟帧验证管线无异常（`HeadlessSmokeCheck.Run`）。
+- 通用参数：`--acr=<目录>`、`--folder=<包目录名>`、`--schedule=<free|demo|immune|boss-id>`、`--level=<1..100>`、`--skill-speed=<1..5000>`、`--spell-speed=<1..5000>`、`--crit=<1..10000>`、`--dh=<1..10000>`、`--det=<1..10000>`（`Program` 各 `Parse*` 方法）。
 
 ## 生命周期与渲染约定
 
 1. **状态单一出处**：模拟器本身不持有会随战斗变化的状态；战斗状态归 `SimulatedCombatWorld`，Dalamud/MemApi 替身与环境替换表归 `AEAssist4.Simulator.Mocks`（`SimulatorEnvironment.Apply`）。
-2. **装配与帧循环**（`SimulatorWindow.cs:98-189`）：`OnLoad` 创建 `SimulatedCombatWorld` 与 `MockDalamudHost`，调 `CoreEntry.Initialize` 并在覆盖回调中执行 `SimulatorEnvironment.Apply` 与 `ReplaceSingleton<IWindowHost>(new MockWindowHost())`；`OnUpdateFrame`（60Hz）调用 `MockFramework.TriggerFrame()`。
-3. **单一渲染路径**（`SimulatorWindow.cs:263-275`）：`ImGui.NewFrame()` → `_host.MockUiBuilder.NotifyDraw()` → `DrawSimulatorTools()` → `ImGui.Render()` → OpenGL 渲染。窗口与浮层均经 `IUiBuilder.Draw` 渲染，避免同帧双绘冲突。
-4. **键盘单例**：`MockKeyboardPanel` 直接读写 `MockDalamudHost.MockKeyState`，不缓存第二份按键状态（`MockKeyboardPanel.cs:49-60`）。
-5. **高 DPI 与图集**（`Rendering/ImGuiRenderer.cs:55-158`）：`DisplaySize = windowSize`、`DisplayFramebufferScale = framebufferSize / windowSize`、`GL.Viewport` 使用 `FramebufferSize`；`TexDesiredWidth = 2048` 避免图集超 4096 分页黑块；`io.IniFilename` 固定为 `AppContext.BaseDirectory/simulator_imgui.ini`；中文字体按 XIVLauncherCN/XIVLauncher `NotoSansCJKsc` → `msyh.ttc`/`simhei.ttf` → 默认字体回退。
+2. **装配与帧循环**（`SimulatorWindow.OnLoad` / `OnUpdateFrame`）：`OnLoad` 创建 `SimulatedCombatWorld` 与 `MockDalamudHost`，调 `CoreEntry.Initialize` 并在覆盖回调中执行 `SimulatorEnvironment.Apply` 与 `ReplaceSingleton<IWindowHost>(new MockWindowHost())`；`OnUpdateFrame`（60Hz）调用 `MockFramework.TriggerFrame()`。
+3. **单一渲染路径**（`SimulatorWindow.OnRenderFrame`）：`ImGui.NewFrame()` → `_host.MockUiBuilder.NotifyDraw()` → `DrawSimulatorTools()` → `ImGui.Render()` → OpenGL 渲染。窗口与浮层均经 `IUiBuilder.Draw` 渲染，避免同帧双绘冲突。
+4. **键盘单例**：`MockKeyboardPanel.Draw` 直接读写 `MockDalamudHost.MockKeyState`，不缓存第二份按键状态。
+5. **高 DPI 与图集**（`ImGuiRenderer.Initialize` / `AddFonts`）：`DisplaySize = windowSize`、`DisplayFramebufferScale = framebufferSize / windowSize`、`GL.Viewport` 使用 `FramebufferSize`；`TexDesiredWidth = 2048` 避免图集超 4096 分页黑块；`io.IniFilename` 固定为 `AppContext.BaseDirectory/simulator_imgui.ini`；中文字体按 XIVLauncherCN/XIVLauncher `NotoSansCJKsc` → `msyh.ttc`/`simhei.ttf` → 默认字体回退。
 
 ## 失败模式
 
-- `OnRenderFrame` 仅在 `_smokeMode` 重抛异常，交互模式只记 `CoreLogger.Error`；画面空白优先查 `Output/<Config>/Log/Simulator/` 中的 `OnRenderFrame error`（`SimulatorWindow.cs:287-291`）。
+- `SimulatorWindow.OnRenderFrame` 仅在 `_smokeMode` 重抛异常，交互模式只记 `CoreLogger.Error`；画面空白优先查 `Output/<Config>/Log/Simulator/` 中的 `OnRenderFrame error`。
 - `MockWindowHost` 必须替换生产 `DalamudWindowHost`，否则 `WindowSystem.Draw()` 在 Dalamud 进程外永久阻塞。
 - 依赖本机 `$(DalamudDevPath)` 中的 dev DLL（含 `cimgui.dll`）与 `Output/<Config>/ACR/` 下的编译产物。

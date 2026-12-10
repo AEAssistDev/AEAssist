@@ -30,14 +30,14 @@
 
 ## 规则与不变量
 
-1. **Profile 门禁**：`TrainingWorld.Configure`（`Program.cs:148`）要求通过 `Profile.RequireDeployable`；研究 profile 须显式传 `--allow-research`，`tableHash` 不匹配直接拒绝启动（退出码 2）。
+1. **Profile 门禁**：`TrainingWorld.Configure`（由 `Program.Main` 调用）要求通过 `Profile.RequireDeployable`；研究 profile 须显式传 `--allow-research`，`tableHash` 不匹配直接拒绝启动（退出码 2）。
 2. **严格确定性**：同 seed 两次运行逐位一致；禁用 `System.Random`；事件驱动停点推进，每个停点求值一次。
 3. **场景分区与起手**：`Training`（11 场轮换）、`Selection`（5 场固定）、`HeldOut`（mix5..8）、`Reference`（`lindwurm` / `m1s` / `m2s`）、`Phase`（8 场相位压力）、`Death`（死亡网格）。`--opener=none|2g100|3g100|4g100` 默认 `none`，其余为离线对照臂。
 4. **目标函数**：`ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120_000`，`RatedPotency = Σ 威力 × 增伤倍率 × e`（直伤取结算帧率、DoT 每跳取施加快照率），无塑形项，口径见 [`objective-v4.md`](../../docs/contracts/objective-v4.md)。
 5. **配对与搜索边界**：策略判决看逐副本配对 Δ + 符号检验；搜索产出仅为提案，不落模型权重文件，决策出口为包外 `IPolicyProvider`。
 6. **评估隔离**：评估永不扰动（命令行不提供 `--perturb`，传入退 2）；队伍增益统一为 `SimulatedPartySpec.Default`（120s 周期 `[5s, 25s)` 增伤 ×1.15）。
 7. **保真口径**：直伤 `SourceId` 记动作 ID，DoT 记状态 ID（`1200` / `1201`）；自比自控制臂传 `bossActorId: 0`；直伤匹配锚定施法时刻（`DamageAnchorMs = 2000`）。
-8. **未知参数拒绝**：`eval` 仅接受 `kpi` / `kpi-reference` / `kpi-thresholds` / `scenario`（`Program.cs:13-16`），未知子命令或非法参数统一返回退出码 2。`--verify` 与 `--regret` 在 `eval` 侧返回退出码 2（`Program.cs:112-117`），仅 `search run` 接受 `--verify=<set>` 与 `--regret=<path>`。
+8. **未知参数拒绝**：`eval` 仅接受 `kpi` / `kpi-reference` / `kpi-thresholds` / `scenario`（`Program.KnownEvalSubcommands`），未知子命令或非法参数统一返回退出码 2。`--verify` 与 `--regret` 在 `eval` 侧返回退出码 2（`Program.Main` 内的 `options.VerifyDecisions || options.RegretLimit > 0` 判断），仅 `search run` 接受 `--verify=<set>` 与 `--regret=<path>`。
 
 ## 常用命令与退出码
 

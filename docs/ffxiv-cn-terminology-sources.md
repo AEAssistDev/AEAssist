@@ -42,7 +42,7 @@
 | 社区帖子（NGA 等） | 常用暂译或简称 | 「龙咬箭」「光明神的重奏」「碎心击」 |
 | 台服官网 `ffxiv.com.tw` | 繁体且部分条目版本滞后 | 「束缚」对应国服「伤足」 |
 | 搜索引擎摘要正文 | 转述易串行张冠李戴 | 摘要错名而维基标题正确 |
-| 模拟器 mock 数据 | `test/AEAssist4.Simulator.Mocks/MockMemApiData.cs:24` 仅为占位表 | 将「直线射击」挂在 ID `3617`（实际为 `98`） |
+| 模拟器 mock 数据 | `MockMemApiData.Actions`（`test/AEAssist4.Simulator.Mocks/MockMemApiData.cs`）仅为占位表 | 将「直线射击」挂在 ID `3617`（实际为 `98`） |
 
 ## 修改译名时的同步范围
 

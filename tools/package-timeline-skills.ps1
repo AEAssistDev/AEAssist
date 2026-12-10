@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
@@ -24,7 +24,8 @@ if ([string]::IsNullOrWhiteSpace($AcrDir)) {
     $AcrDir = [System.IO.Path]::GetFullPath($AcrDir)
 }
 
-$SkillsSrc = Join-Path $RepoRoot "skills"
+# 技能源统一在 .agents/skills/（与开发用技能同目录）；只打包面向用户的 aeassist4-* 时间轴技能。
+$SkillsSrc = Join-Path $RepoRoot ".agents\skills"
 $ValidatorOut = Join-Path $RepoRoot "Output\Tools\Timeline.Validator"
 $ProfilesSrc = Join-Path $RepoRoot "acr\config\job-profiles"
 
@@ -41,7 +42,11 @@ if (Test-Path $OutDir) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 # 1. Copy user-facing skills & Python visualization scripts.
-Copy-Item -Path (Join-Path $SkillsSrc "*") -Destination $OutDir -Recurse -Force
+Get-ChildItem -Path $SkillsSrc -Directory -Filter "aeassist4-*" | ForEach-Object {
+    Copy-Item -Path $_.FullName -Destination $OutDir -Recurse -Force
+}
+Copy-Item -Path (Join-Path $SkillsSrc "scripts") -Destination $OutDir -Recurse -Force
+Copy-Item -Path (Join-Path $SkillsSrc "timeline-bundle.README.md") -Destination (Join-Path $OutDir "README.md") -Force
 
 # 2. Copy self-contained Timeline.Validator CLI into cli/.
 $CliDest = Join-Path $OutDir "cli"

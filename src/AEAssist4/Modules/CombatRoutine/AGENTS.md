@@ -32,7 +32,7 @@
 
 ## Rotation：包生命周期与 ABI 握手
 
-- 整目录全有或全无：任一步失败走统一清理路径返回 null。加载期校验程序集级 `CombatRoutinePackageAttribute` 的 package id 与 `ContractVersion` 落在 `[CombatRoutineContractVersion.MinSupported, Current]` 范围内，不兼容记 `IncompatibleContractVersion`（`Rotation/RotationManager.cs:351-367`）。
+- 整目录全有或全无：任一步失败走统一清理路径返回 null。加载期校验程序集级 `CombatRoutinePackageAttribute` 的 package id 与 `ContractVersion` 落在 `[CombatRoutineContractVersion.MinSupported, Current]` 范围内，不兼容记 `IncompatibleContractVersion`（`RotationManager.TryCreateCandidate`）。
 - 重载遵循 break-before-make：先停旧会话（拒新回调 → drain → 投递 `Exit` → 释放 package root → `ALC.Unload`）再装载新 DLL，同时按目录联动刷新职业包 `JobPackCatalog`。
 - session 先入 `PackageInvocationRegistry` 再执行包代码；释放路径确保 `context.Unload()` 执行。`_sessions` / `_records` 仅整体原子替换（`Interlocked.Exchange` + `Volatile`）。
 - 选中失败的补投退出走 `OnExitForFailedSelection()`，不合并成带默认参数的 `OnExit(bool)`。

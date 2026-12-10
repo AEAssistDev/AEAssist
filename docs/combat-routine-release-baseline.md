@@ -97,11 +97,11 @@ openspec validate --all --strict
 - `--combat-smoke` 需要 OpenGL 窗口环境，本地验证；无头健康校验可用 `--headless-smoke`。
 - `openspec validate --all --strict` 依赖外部 CLI，本地执行。
 
-### 本地等价脚本（`artifacts/gate-run.ps1`）
+### 本地等价脚本（`tools/gate/gate-run.ps1`）
 
-本地开发机若遇到 VSTest testhost 权限受限（`Win32Exception (5)`）或 `%TEMP%` 不可写，使用 `artifacts/gate-run.ps1`：
+本地开发机若遇到 VSTest testhost 权限受限（`Win32Exception (5)`）或 `%TEMP%` 不可写，使用 `tools/gate/gate-run.ps1`：
 
 - 将 `$env:TEMP` / `$env:TMP` 重定向至 `.tmp\ae4test`。
-- 测试套件直接运行 xUnit v3 in-process runner（`bin/x64/Release/<工程>.exe -automated -noColor`），绕过 testhost。
+- 测试套件直接运行 xUnit v3 in-process runner（`dotnet bin/x64/Release/<工程>.dll -automated -noColor`），绕过 testhost 与沙箱 apphost 限制。
 - 通过 `-Subset host|acr|all`（默认 `all`）选择宿主、ACR 或全量；`-Tier quick|std|full`（默认 `std`）控制是否执行 `Benchmark gate`（仅 `-Tier full` 运行 Benchmark；碰过决策面、状态大小或投影层时使用 `-Tier full`）。
 - 构建完成后将互不依赖的 `Facts+Codegen`、`KPI read-only`、`Test host`、`Test ACR`、`Fidelity` 并行进程执行，随后执行 `AI run`。

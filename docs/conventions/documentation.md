@@ -10,7 +10,7 @@
 - Core 的框架机制层与主要业务子系统；
 - 测试与工具工程根。
 
-子目录不单独建文档：单文件类型、纯值类型、测试夹具、工具子命令由最近祖先的 `AGENTS.md`、代码地图（`mcp__codemap__codemap`，静态总览 `.dsh/codemap/CODE_MAP.md`）与代码注释覆盖。
+子目录不单独建文档：单文件类型、纯值类型、测试夹具、工具子命令由最近祖先的 `AGENTS.md`、代码地图（codemap MCP，见 `.agents/plugins/aeassist-dev/`）与代码注释覆盖。
 
 每份 `AGENTS.md` 必须列出直属子目录及一行职责，使任意源码目录均可从最近带文档祖先导航到。
 
@@ -21,7 +21,7 @@
 1. 本目录直属 `.cs` 文件声明的顶层类型名（不含更深层子目录）及直属子目录一行职责表。
 2. 本地约定与失败模式：顺序、线程、ABI、静默失败、生成器与分析器约束。
 3. 本目录验证命令。
-4. 与代码行为有关的事实，附 `文件:行号`（目录职责、命名空间、编码约定等不指向具体行号的陈述除外）。
+4. 与代码行为有关的事实，附符号引用（`类型.成员` 或 `文件名` + 符号名）；不写 `文件:行号`——行号随代码漂移，符号可用 codemap `find` / `read` 或 `git grep` 精确定位。
 
 ## 只写现状
 
@@ -46,9 +46,14 @@
 
 目录结构、公开接口或本地约定变化时，同步更新受影响的 `AGENTS.md`；纯实现改动不要求。
 
-单份 `AGENTS.md` 体积上限 **8.5 KB**，单条祖先到叶子的目录链总预算 **35 KB**。
+加载方式决定预算：根 `AGENTS.md` 每次请求常驻上下文；子目录 `AGENTS.md` 由 agent 经 `.agents/scripts/rules.ps1 <路径>` 按链一次性取入（不含根）。
+
+| 对象 | 上限 |
+|---|---|
+| 根 `AGENTS.md` | **14 KB** |
+| 单份子目录 `AGENTS.md` | **8.5 KB** |
+| 单条目录链（根以下祖先 → 叶子，即 `rules.ps1` 一次输出） | **25 KB** |
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File docs/conventions/check-agents-chains.ps1
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
+powershell -NoProfile -ExecutionPolicy Bypass -File docs/conventions/check-agents-chains.ps1   # 超预算或含 `.cs:行号` 时退出 1
 ```

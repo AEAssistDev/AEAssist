@@ -59,7 +59,7 @@
 
 ## 目标函数无塑形原则
 
-训练与优化的唯一标量目标为 `ObjectiveValue`（`EpisodeResult.cs:164`，契约见 [objective-v4.md](../contracts/objective-v4.md)）：
+训练与优化的唯一标量目标为 `ObjectiveValue`（`EpisodeResult.ObjectiveValue`，契约见 [objective-v4.md](../contracts/objective-v4.md)）：
 
 ```text
 ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120_000

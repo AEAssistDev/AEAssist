@@ -1869,7 +1869,7 @@ public sealed class SimulatedCombatWorldTests
     public void LindwurmScheduleMatchesTheCalibratedFflogsWindow()
     {
         // 实战标定轴：cn.fflogs.com encounter 104「林德布鲁姆」，aDPS 前 20 诗人施法序列对齐
-        // （标定来自 cast-only 参考序列的施法对齐；v2 重新标定记在 `unresolved`，方法见 `.dsh/skills/fflogs-cn-data/SKILL.md`）。
+        // （标定来自 cast-only 参考序列的施法对齐；v2 重新标定记在 `unresolved`，方法见 `.agents/skills/fflogs-cn-data/SKILL.md`）。
         // 它是数据文件 `Schedules/lindwurm.json`（boss 轴一个 boss 一份，不是 C# 属性）；
         // 窗口数值依然不是可调参数：改它 = 改这条实战标定的证据面，必须重跑对齐。
         FightSchedules.LoadDirectory(RepositoryRoot.HostSchedulesDirectory);

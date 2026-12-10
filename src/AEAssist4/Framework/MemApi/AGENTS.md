@@ -27,17 +27,17 @@
 
 真机窗口期原生地址可能为 0，模拟对象 `Address` 恒为 0；各接口按安全方向返回：
 
-- `GetRemainingGCDMs` → `600f`（`GcdUnreadableRemainingMs`，`MemApiAction.cs:334`）：0 会误放行 GCD lane，`float.PositiveInfinity` 经 float→int 饱和会误放行 oGCD lane，只有 `500 < v < 780` 同时关闭双 lane。
+- `GetRemainingGCDMs` → `600f`（`MemApiAction.GcdUnreadableRemainingMs`）：0 会误放行 GCD lane，`float.PositiveInfinity` 经 float→int 饱和会误放行 oGCD lane，只有 `500 < v < 780` 同时关闭双 lane。
 - `GetCooldownMs` / `GetNextChargeMs` → `float.PositiveInfinity`（0 表示立即可用）。
 - `GetGCDDurationMs` → `0f`（仅与剩余时间配对判定）。
-- `IsMoving` → `null`（`MemApiCombat.cs:89-93`）；`IsTargetable` → `false`；`GetCurrentTerritoryId` → `IClientState.TerritoryType`。
+- `IsMoving` → `null`（`MemApiCombat.IsMoving`）；`IsTargetable` → `false`；`GetCurrentTerritoryId` → `IClientState.TerritoryType`。
 
 ## Instance() 的两种读不到
 
-`Instance()` 在脱离游戏进程时抛 `InvalidOperationException`，解析不到时返回 null。提交闸门与复唱读数通过 `MemApiAction.ReadableInstance()`（`MemApiAction.cs:390`）统一吸收：
+`Instance()` 在脱离游戏进程时抛 `InvalidOperationException`，解析不到时返回 null。提交闸门与复唱读数通过 `MemApiAction.ReadableInstance()`统一吸收：
 
-- 甲族（`Instance()` 脱离进程直接抛）：紧随其后的 `if (x == null)` 在无头测试中不可达，但属于真机防解引用的保护分支，禁止删除（如 `MemApiCombat.cs:40-43`、`MemApiDuty.cs:111,136`）。
-- 乙族（`Address == 0`）：模拟对象恒命中判空分支，用于防止可捕获 NRE，覆盖 `MemApiCombat.IsTargetable` / `SetRotation` / `FaceTarget` / `FaceAwayFromTarget`（`MemApiCombat.cs:99-157`）。
+- 甲族（`Instance()` 脱离进程直接抛）：紧随其后的 `if (x == null)` 在无头测试中不可达，但属于真机防解引用的保护分支，禁止删除（如 `MemApiCombat.LastGcdRemainingMs`、`MemApiDuty.LevelSyncLevel` / `MemApiDuty.GetCurrentTerritoryId`）。
+- 乙族（`Address == 0`）：模拟对象恒命中判空分支，用于防止可捕获 NRE，覆盖 `MemApiCombat.IsTargetable` / `SetRotation` / `FaceTarget` / `FaceAwayFromTarget`。
 
 ## 敌对列表、标记与描边
 
@@ -51,7 +51,7 @@
 
 - `Elapsed` 表示当前已积攒时间，消耗一层是扣除单次复唱而非清零；等级同步下组的 `Total` 可能仍按满层记账。多充能动作单次复唱取 `GetAdjustedRecastTime`、层数上限按有效等级计算；普通动作与公共 GCD 读组时长。剩余可用时间 = `max(0, 单次复唱 − Elapsed)`，附加复唱组与主冷却取较大者。
 - `CheckActionRange` 仅按 `ActionManager.GetActionInRangeOrLoS` 返回码分流（566 → `OutOfRange`，562 → `LineOfSightBlocked`），不自建 `BGCollisionModule` 射线。
-- `CastRemainingMs` 对非玩家角色加 `0.3s`（`NPCFinishDelay`，`MemApiCombatFrameSnapshotSource.cs:651`），补偿客户端读条短报。
+- `CastRemainingMs` 对非玩家角色加 `0.3s`（`MemApiCombatFrameSnapshotSource.NpcCastFinishDelaySeconds`，对应 BossMod 的 `NPCFinishDelay`），补偿客户端读条短报。
 - `NativeBattleCast` 与 `NativeBattleStatuses` 判空后整体有界复制原生结构，缺失时仅缺该角色对应字段而不阻断帧发布。
 
 ## 事件、爆发药与窄口子 `ITargetFacts`

@@ -22,8 +22,14 @@ test/AEAssist4.CombatRoutine.Tests/ACR/
 # `git add -A` 会把整份快照（含 44 个 .cs 副本）写进历史。这里写进仓库级忽略。
 .superpowers/
 
-# .dsh 目录（含 codemap 索引与本地临时工作文件）：忽略不提交。
+# 旧 DSH harness 的本机目录（技能与 codemap 已迁到 .agents/）：忽略不提交。
 .dsh/
+
+# .agents/ 是 agent 资产的唯一来源（skills / plugins / scripts，需提交）；只忽略其生成缓存。
+.agents/cache/
+
+# Claude Code 只认 .claude/skills：由 .agents/scripts/link-tool-dirs.ps1 建成指向 .agents/skills 的目录联接，不提交。
+.claude/skills
 
 # 本机凭据/密钥（FFLogs client id+secret 等）：只落本地，永不进版本控制。
 # 用法：把 `{ "clientId": "...", "clientSecret": "..." }` 写进 config/local/fflogs.json，

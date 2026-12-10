@@ -25,7 +25,7 @@
 4. **重置清空**：`Reset()` 将 `PendingActions=0`、`PendingUnknown=false`、`FreshnessMs=0`、清空 `_state` / `_views` / HP 样本与锚定时间戳。`ResumeAt(fightElapsedMs, nowMs)` 仅用于离线分叉续跑重锚。
 5. **不扩展 `CombatFrame` ABI**：全部观察事实均由既有 `ICombatFrame` 字段投影。
 6. **支援窗相位常量同源**：`PartyBuffCycleMs`（`120_000`）、`DefaultPartyBuffStartMs`（`5_000`）、`PartyBuffDurationMs`（`20_000`）与 `SimulatedPartySpec.Default` 对齐；`PartyWindowStartMs` 为实例状态，避免多世界并行互相污染。
-7. **控制判据唯一**：爆发关闭状态由 `BardControl.BurstBlocked`（`acr/src/AEAssist.ACR.BardAI/Runtime/BardControl.cs:47`）统一表达；机制 profile 哈希由轨迹层（`trajectory-v1.md`）记录，不在观察层承载。
+7. **控制判据唯一**：爆发关闭状态由 `BardControl.BurstBlocked`（`acr/src/AEAssist.ACR.BardAI/Runtime/BardControl.cs`）统一表达；机制 profile 哈希由轨迹层（`trajectory-v1.md`）记录，不在观察层承载。
 
 ## 目标表与时间轴
 

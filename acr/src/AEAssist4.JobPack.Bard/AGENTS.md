@@ -13,7 +13,7 @@
 | `BardJobClient.cs` | `BardJobClient` | `IJobClient`：真机量谱载荷 `JobGaugePayload`、钳位上界、探针 tracker、时间轴 `jobGauge` 与调试面板字段 |
 | `BardActionIds.cs` | `BardActionIds` | 1–100 级诗人动作与通用职能技规范/替换 ID 唯一事实源 |
 | `BardJobStatusIds.cs` | `BardJobStatusIds` | 诗人及远敏状态 ID 唯一事实源（DoT、增伤/发动率、proc、团减互斥） |
-| `BardActionTable.cs` | `BardActionTable` | `BardDefaults`（`BardActionTable.cs:91`）全部 `SimulatedActionSpec` 与等级过滤，是 `facts.json` 上游源头 |
+| `BardActionTable.cs` | `BardActionTable` | `BardActionTable.BardDefaults` 全部 `SimulatedActionSpec` 与等级过滤，是 `facts.json` 上游源头 |
 | `BardGaugeModel.cs` | `BardGaugeModel` | `JobGaugeModel` 实现：战歌、诗心、灵魂之声、尾声、军神加护/遗志、诗心判定与复唱推进 |
 | `BardGaugeFacts.cs` | `BardGaugeFacts` | 量谱数值事实与 Muse 曲线（判定间隔、概率、上限、时长） |
 | `BardGaugeEffects.cs` | `BardGaugeEffects` | 量谱效果与规则表组装 |

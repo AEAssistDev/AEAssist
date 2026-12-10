@@ -24,7 +24,7 @@
 
 ## 内存分配约束
 
-- **内联定长状态表**：`PlannerState` 各表采用 `[InlineArray]`（`acr/src/AEAssist.ACR.BardAI/Planning/PlanInlineTables.cs`），状态复制为纯值拷贝、零堆分配。`BardActions.SlotCapacity = 28`（`Valuation/BardActions.cs:23`）须等于 `BardAction` 稠密枚举成员数（静态构造器校验）；`[InlineArray]` 默认 `Equals`/`GetHashCode` 会抛 `NotSupportedException`，比较须逐字段实现。
+- **内联定长状态表**：`PlannerState` 各表采用 `[InlineArray]`（`acr/src/AEAssist.ACR.BardAI/Planning/PlanInlineTables.cs`），状态复制为纯值拷贝、零堆分配。`BardActions.SlotCapacity = 28`（`Valuation/BardActions.cs`）须等于 `BardAction` 稠密枚举成员数（静态构造器校验）；`[InlineArray]` 默认 `Equals`/`GetHashCode` 会抛 `NotSupportedException`，比较须逐字段实现。
 - **每帧分配门禁**：`acr/test/AEAssist4.CombatRoutine.Benchmarks/Program.cs` 在关闭 Server GC 的 x64 进程中跑 19 档场景（默认 10,000 预热 + 100,000 测量，可用 `AE4_BENCH_WARMUP_FRAMES` / `AE4_BENCH_FRAMES` 覆盖），`scenario decisions` 上限 `500 B/frame`，其余职业决策档上限 `64 B/frame`。
 - **硬件适配**：负载为串行状态机 + 小结构体拷贝 + 查表，受延迟与分配约束，不适合 GPU；提速顺序为 `Release 构建 → 降每帧分配与冗余重放 → 多进程按种子分片`。
 

@@ -305,7 +305,7 @@ public sealed class DebugRpcThreadAffinityTests
         //
         // 预算 20 秒，不是 5 秒。 这个循环问的是"请求会不会完成"，不是"多快完成"——
         // 真正的挂死在这里永远完成不了，20 秒照样红。而 5 秒会在门禁并行时误伤：
-        // `artifacts/gate-run.ps1` 同时跑六个测试进程，本进程的 RPC 线程被抢占，
+        // `tools/gate/gate-run.ps1` 同时跑六个测试进程，本进程的 RPC 线程被抢占，
         // 5 秒预算在这一条上就能量出假红（单独跑时全过）。
         // 抬高的是耐心，不是判据。
         public void DrainUntil(Func<bool> done)

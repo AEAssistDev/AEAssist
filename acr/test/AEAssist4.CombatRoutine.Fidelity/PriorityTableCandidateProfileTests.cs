@@ -59,21 +59,35 @@ public sealed class PriorityTableCandidateProfileTests
             BardConstraintProfile.TryParse("hard+order", out var candidateProfile),
             "the documented wide profile must parse");
 
-        var observed = new List<BardConstraintProfile>();
-        var evaluator = new PriorityTableEvaluator(
-            RepositoryPath.Resolve(ScenarioConstants.DataRoot),
-            PolicyAssembly.Default,
-            BardConstraintProfile.Default,
-            candidateProfile,
-            inspect: host => observed.Add(host.ConstraintProfile));
+        // 禁止依赖 gitignore 的 artifacts/fflogs：现写临时集（1 条合成 parse），保证无本地缓存时也能稳定复现 EvaluateSet 链路。
+        var dataRoot = Path.Combine(Path.GetTempPath(), $"ae4-candidate-profile-{Guid.NewGuid():N}");
+        try
+        {
+            FflogsSequenceImporter.WriteJsonl(
+                Path.Combine(dataRoot, "reference", FflogsSequenceImporter.SequencesFileName),
+                [Sequence()]);
 
-        // 验收路径（20 副本那条）走 EvaluateSet：两侧档位在这里接错，CI 当场红。
-        var eval = evaluator.EvaluateSet("reference", 1, "free", new PriorityTable(), threads: 1);
+            var observed = new List<BardConstraintProfile>();
+            var evaluator = new PriorityTableEvaluator(
+                dataRoot,
+                PolicyAssembly.Default,
+                BardConstraintProfile.Default,
+                candidateProfile,
+                inspect: host => observed.Add(host.ConstraintProfile));
 
-        Assert.Equal(2, observed.Count);
-        Assert.Equal(BardConstraintProfile.Default, observed[0]);
-        Assert.Equal(candidateProfile, observed[1]);
-        Assert.Equal(1, eval.Eval.Copies);
+            // 验收路径走 EvaluateSet：两侧档位在这里接错，CI 当场红。
+            var eval = evaluator.EvaluateSet("reference", 1, "free", new PriorityTable(), threads: 1);
+
+            Assert.Equal(2, observed.Count);
+            Assert.Equal(BardConstraintProfile.Default, observed[0]);
+            Assert.Equal(candidateProfile, observed[1]);
+            Assert.Equal(1, eval.Eval.Copies);
+        }
+        finally
+        {
+            if (Directory.Exists(dataRoot))
+                Directory.Delete(dataRoot, recursive: true);
+        }
     }
 
     private static FflogsReferenceSequence Sequence() => new()

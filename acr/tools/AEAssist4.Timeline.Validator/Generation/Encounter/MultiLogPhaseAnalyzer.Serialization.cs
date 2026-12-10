@@ -1,0 +1,304 @@
+using System.Text;
+using System.Text.Json;
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.Timeline.Validator.Generation.Encounter;
+
+// MultiLogPhaseAnalyzer 的 schema v4 .encounter.json 序列化。
+public static partial class MultiLogPhaseAnalyzer
+{
+    /// <summary>将分析结果序列化为可通过 <see cref="TimelineDocumentValidator"/> 校验的 schema v4 <c>.encounter.json</c>。</summary>
+    public static string SerializeEncounterJson(EncounterGenerationResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", TimelineDocumentValidator.SupportedSchemaVersion);
+            writer.WriteString("kind", "encounter");
+            writer.WriteString("id", result.EncounterId);
+            writer.WriteString("title", result.Title);
+            if (result.TerritoryId is { } tid)
+                writer.WriteNumber("territoryId", tid);
+            if (result.ContentId is { } cid)
+                writer.WriteNumber("contentId", cid);
+            if (result.FflogsEncounterId is { } eid)
+                writer.WriteNumber("encounter", eid);
+            if (result.ZoneId is { } zid)
+                writer.WriteNumber("zone", zid);
+            if (!string.IsNullOrWhiteSpace(result.Patch))
+                writer.WriteString("patch", result.Patch);
+
+            WriteSchedule(writer, result.Schedule);
+
+            writer.WriteStartArray("evidence");
+            foreach (var ev in result.Evidence)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("kind", ev.Kind);
+                writer.WriteString("claim", ev.Claim);
+                if (ev.Sources is { Count: > 0 })
+                {
+                    writer.WriteStartArray("sources");
+                    foreach (var s in ev.Sources)
+                        writer.WriteStringValue(s);
+                    writer.WriteEndArray();
+                }
+                if (ev.Metrics is { Count: > 0 })
+                {
+                    writer.WriteStartObject("metrics");
+                    foreach (var kv in ev.Metrics.OrderBy(static k => k.Key, StringComparer.Ordinal))
+                        writer.WriteNumber(kv.Key, Math.Round(kv.Value, 3));
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+
+            writer.WriteStartArray("unresolved");
+            foreach (var item in result.Unresolved)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", item.Id);
+                writer.WriteString("kind", item.Kind);
+                writer.WriteString("detail", item.Detail);
+                if (!string.IsNullOrWhiteSpace(item.CurrentDefault))
+                    writer.WriteString("currentDefault", item.CurrentDefault);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+
+            writer.WriteEndObject();
+            writer.Flush();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+
+    private static void WriteSchedule(Utf8JsonWriter writer, TimelineSchedule schedule)
+    {
+        writer.WriteStartObject("schedule");
+        writer.WriteNumber("lengthMs", schedule.LengthMs);
+
+        writer.WriteStartArray("segments");
+        foreach (var seg in schedule.Segments)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("startMs", seg.StartMs);
+            writer.WriteNumber("endMs", seg.EndMs);
+            writer.WriteString("window", FormatWindowFlags(seg.Window));
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+
+        writer.WriteStartArray("dotBlacklist");
+        foreach (var dot in schedule.DotBlacklist)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("dataId", dot.DataId);
+            if (!string.IsNullOrWhiteSpace(dot.Name))
+                writer.WriteString("name", dot.Name);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+
+        writer.WriteStartArray("targets");
+        foreach (var target in schedule.Targets)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", target.Id);
+            writer.WriteNumber("dataId", target.DataId);
+            if (target.BnpcNameId is { } bnid)
+                writer.WriteNumber("bnpcNameId", bnid);
+            if (!string.IsNullOrWhiteSpace(target.Name))
+                writer.WriteString("name", target.Name);
+            writer.WriteString("role", target.Role == TimelineTargetRole.Focus ? "focus" : "aoe");
+            writer.WriteNumber("spawnMs", target.SpawnMs);
+            if (target.DespawnMs is { } dm)
+                writer.WriteNumber("despawnMs", dm);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+
+        if (schedule.Events.Count > 0)
+        {
+            writer.WriteStartArray("events");
+            foreach (var ev in schedule.Events)
+                WriteEvent(writer, ev);
+            writer.WriteEndArray();
+        }
+
+        if (schedule.PhaseGraph is { } graph)
+        {
+            writer.WriteStartObject("phaseGraph");
+            writer.WriteString("initialPhaseId", graph.InitialPhaseId);
+            writer.WriteStartArray("phases");
+            foreach (var phase in graph.Phases)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", phase.Id);
+                if (!string.IsNullOrWhiteSpace(phase.Name))
+                    writer.WriteString("name", phase.Name);
+                if (phase.Reentrant)
+                    writer.WriteBoolean("reentrant", true);
+
+                if (phase.Windows.Count > 0)
+                {
+                    writer.WriteStartArray("windows");
+                    foreach (var w in phase.Windows)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteNumber("offsetMs", w.OffsetMs);
+                        writer.WriteNumber("durationMs", w.DurationMs);
+                        writer.WriteString("window", FormatWindowFlags(w.Window));
+                        if (!string.IsNullOrWhiteSpace(w.TargetId))
+                            writer.WriteString("targetId", w.TargetId);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                }
+
+                if (phase.Events.Count > 0)
+                {
+                    writer.WriteStartArray("events");
+                    foreach (var ev in phase.Events)
+                        WriteEvent(writer, ev);
+                    writer.WriteEndArray();
+                }
+
+                if (phase.Transitions.Count > 0)
+                {
+                    writer.WriteStartArray("transitions");
+                    foreach (var tr in phase.Transitions)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("targetPhaseId", tr.TargetPhaseId);
+                        writer.WriteNumber("priority", tr.Priority);
+                        writer.WritePropertyName("trigger");
+                        WriteTrigger(writer, tr.Trigger);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                }
+
+                if (phase.SyncPoints.Count > 0)
+                {
+                    writer.WriteStartArray("syncPoints");
+                    foreach (var sp in phase.SyncPoints)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteNumber("expectedOffsetMs", sp.ExpectedOffsetMs);
+                        writer.WriteNumber("windowBeforeMs", sp.WindowBeforeMs);
+                        writer.WriteNumber("windowAfterMs", sp.WindowAfterMs);
+                        writer.WritePropertyName("trigger");
+                        WriteTrigger(writer, sp.Trigger);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                }
+
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteEvent(Utf8JsonWriter writer, TimelineEncounterEvent ev)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("id", ev.Id);
+        writer.WriteNumber("offsetMs", ev.OffsetMs);
+        writer.WriteNumber("actionId", ev.ActionId);
+        if (!string.IsNullOrWhiteSpace(ev.Name))
+            writer.WriteString("name", ev.Name);
+        writer.WriteNumber("castMs", ev.CastMs);
+        writer.WriteNumber("impactOffsetMs", ev.ImpactOffsetMs);
+        writer.WriteString("kind", ev.Kind.ToString());
+        writer.WriteString("damageType", ev.DamageType.ToString());
+        writer.WriteString("severity", ev.Severity.ToString());
+        if (ev.Skippable)
+            writer.WriteBoolean("skippable", true);
+        if (ev.Tags.Count > 0)
+        {
+            writer.WriteStartArray("tags");
+            foreach (var tag in ev.Tags)
+                writer.WriteStringValue(tag);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteTrigger(Utf8JsonWriter writer, TimelinePhaseTrigger trigger)
+    {
+        writer.WriteStartObject();
+        switch (trigger.Kind)
+        {
+            case TimelinePhaseTriggerKind.Time:
+                writer.WriteString("kind", "time");
+                writer.WriteNumber("atMs", trigger.AtMs);
+                break;
+            case TimelinePhaseTriggerKind.HpBelow:
+                writer.WriteString("kind", "hp-below");
+                writer.WriteNumber("hpPercent", trigger.HpPercent);
+                if (trigger.EntityDataId is { } edid)
+                    writer.WriteNumber("entityDataId", edid);
+                if (trigger.BnpcNameId is { } bnid)
+                    writer.WriteNumber("bnpcNameId", bnid);
+                break;
+            case TimelinePhaseTriggerKind.AbilityCast:
+                writer.WriteString("kind", "ability-cast");
+                writer.WriteNumber("actionId", trigger.ActionId);
+                if (trigger.EntityDataId is { } cEdid)
+                    writer.WriteNumber("entityDataId", cEdid);
+                if (trigger.BnpcNameId is { } cBnid)
+                    writer.WriteNumber("bnpcNameId", cBnid);
+                break;
+            case TimelinePhaseTriggerKind.ActionEffect:
+                writer.WriteString("kind", "action-effect");
+                writer.WriteNumber("actionId", trigger.ActionId);
+                break;
+            case TimelinePhaseTriggerKind.TargetableChanged:
+                writer.WriteString("kind", "targetable-changed");
+                writer.WriteBoolean("targetable", trigger.Targetable);
+                break;
+            case TimelinePhaseTriggerKind.Variable:
+                writer.WriteString("kind", "variable");
+                writer.WriteString("variableName", trigger.VariableName);
+                writer.WriteString("variableValue", trigger.VariableValue);
+                break;
+            case TimelinePhaseTriggerKind.Any:
+                writer.WriteString("kind", "any");
+                writer.WriteStartArray("children");
+                foreach (var child in trigger.Children)
+                    WriteTrigger(writer, child);
+                writer.WriteEndArray();
+                break;
+            case TimelinePhaseTriggerKind.All:
+                writer.WriteString("kind", "all");
+                writer.WriteStartArray("children");
+                foreach (var child in trigger.Children)
+                    WriteTrigger(writer, child);
+                writer.WriteEndArray();
+                break;
+            default:
+                throw new InvalidOperationException($"Unsupported trigger kind '{trigger.Kind}'.");
+        }
+        writer.WriteEndObject();
+    }
+
+    private static string FormatWindowFlags(TimelineWindowFlags flags)
+    {
+        var tokens = new List<string>(4);
+        if ((flags & TimelineWindowFlags.Untargetable) != 0) tokens.Add("untargetable");
+        if ((flags & TimelineWindowFlags.Invulnerable) != 0) tokens.Add("invulnerable");
+        if ((flags & TimelineWindowFlags.ActionLocked) != 0) tokens.Add("action-locked");
+        if ((flags & TimelineWindowFlags.PlayerDead) != 0) tokens.Add("player-dead");
+        return tokens.Count == 0 ? "untargetable" : string.Join('+', tokens);
+    }
+}

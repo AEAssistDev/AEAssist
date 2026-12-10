@@ -4,7 +4,7 @@
 
 ## 直属类型
 
-- `Program`：CLI 入口，分发 `data <ingest|facts|axes|buffs|audit|score|reference|align>`（`Program.cs:38-65`）。
+- `Program`：CLI 入口，分发 `data <ingest|facts|axes|buffs|audit|score|reference|align>`（`Program.Main`）。
 - `DataCli`：命令行取值原语（兼容 `--name=value` 与 `--name value`）及标准失败返回（退出码 2）。
 - `JobProfile`（含 `JobStatusIds`、`JobActionIds`、`JobTiming`、`JobThresholds`）：从 `profiles/{id}.json` 加载职业 ID、时间口径与阈值，经环境变量 `AE4_JOB` 选择职业（默认 `brd`）。
 

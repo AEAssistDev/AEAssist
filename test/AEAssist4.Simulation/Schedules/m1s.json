@@ -18,7 +18,7 @@
     },
     {
       "kind": "code",
-      "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
+      "reference": ".agents/skills/fflogs-cn-data/SKILL.md",
       "claim": "Window rule: keep only gaps >= 4 s that almost every parse shares; declare a window only when the latest last-GCD-before and the earliest first-GCD-after across parses leave an interval with no GCD inside."
     },
     {
@@ -28,7 +28,7 @@
     },
     {
       "kind": "code",
-      "reference": ".dsh/skills/fflogs-cn-data/SKILL.md",
+      "reference": ".agents/skills/fflogs-cn-data/SKILL.md",
       "claim": "Window derivation: start = floor100(cluster minimum - 200), end = floor100(cluster maximum + 20000). The 20 s tail is the measured duration of the switches themselves (GeneratedFacts: raging strikes, battle voice and radiant finale are all 20 s), so the window covers the full payoff of a wave even when a parse defers its last switch to the cluster maximum. Deriving the end from the cluster MINIMUM instead scored worse, not better: the reference-suite aggregate measured 24591.88 with `[start-200, start+20000)`, 26340.74 with cluster-minimum tails, and 26530.06 with the rule above."
     }
   ],

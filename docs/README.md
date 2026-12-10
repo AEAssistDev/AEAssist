@@ -14,7 +14,7 @@
 
 ## `AGENTS.md` 索引
 
-`AGENTS.md` 覆盖工程根、Core 框架机制层与主要业务子系统、测试与工具工程根；其余目录由父级目录表、代码地图 `.dsh/codemap/CODE_MAP.md` 与源码注释覆盖。规则见 [documentation.md](conventions/documentation.md)。
+`AGENTS.md` 覆盖工程根、Core 框架机制层与主要业务子系统、测试与工具工程根；其余目录由父级目录表、代码地图（codemap MCP，`.agents/plugins/aeassist-dev/`） 与源码注释覆盖。规则见 [documentation.md](conventions/documentation.md)。
 
 | 目录 | 文档 |
 |---|---|

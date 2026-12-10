@@ -35,14 +35,14 @@
 
 ## 中文判定边界（`AEAS0001`）
 
-`IsChinese`（`NoChineseInStringLiteralsAnalyzer.cs:69-74`）匹配五个区间：U+4E00–9FFF、U+3400–4DBF、U+F900–FAFF、U+3000–303F、U+FF00–FFEF（末段包含全角 ASCII 与半角片假名）。XML 注释与字符字面量 `'中'` 不触发。
+`NoChineseInStringLiteralsAnalyzer.IsChinese` 匹配五个区间：U+4E00–9FFF、U+3400–4DBF、U+F900–FAFF、U+3000–303F、U+FF00–FFEF（末段包含全角 ASCII 与半角片假名）。XML 注释与字符字面量 `'中'` 不触发。
 
 ## 单线程约束与豁免（`AEAS0010` / `AEAS0011`）
 
 宿主与生产 ACR 运行于框架线程。后台 IO 与生命周期接缝仅允许通过 `[SuppressMessage("AEAssist4", "AEAS0010|AEAS0011", Justification = "...")]`（`Justification` 仅用 ASCII）或局部 `#pragma warning disable` 豁免，不按命名空间放行：
 
 - 类型级豁免：`AtomicJsonStore`（0010/0011）、`DebugRpcServer`（0010）、`OnlineDataCenter`（0010）、`OnlineJsonResource`（0010）、`EnemyAoeRecorder`（0010）、`MemApiEnemyActionEffects`（0010）、`FrameworkDispatcher`（0011）、`JobPackCatalog`（0011）、`PackageAssemblyLoadContext`（0011）、`JobPackRegistry`（0011）。
-- 方法/语句级豁免：`ContextFreeTask`（`ContextFreeTask.cs:60,78`）、`RotationUiStore.ApplyRecoveredValues`（`RotationUiStore.cs:141`）、`RotationManager` 卸载等待（`RotationManager.cs:324-327`）。
+- 方法/语句级豁免：`ContextFreeTask`（`ContextFreeAwaiter.GetResult` / `ContextFreeAwaiter<T>.GetResult`）、`RotationUiService.Session.ApplyRecoveredValues`（`RotationUiStore.cs`）、`RotationManager` 卸载等待（`RotationManager.TryCreateCandidate` 注册的卸载回调内 UI 会话排空，`#pragma warning disable AEAS0010`）。
 - 验证规则命中须使用 `-t:Rebuild`（增量构建会跳过未变更工程的分析器）。
 
 ## 工程约定与验证

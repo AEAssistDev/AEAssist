@@ -1,6 +1,6 @@
 # 机制 Profile 契约（mechanics v3）
 
-`acr/config/profiles/brd-research-7x-l100.json` 是诗人 7.x 满级研究口径的机读清单，用于声明所对应的技能表哈希、生成事实表哈希、标定依据与未确认项。运行时技能表仍是 `BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs:91`）；profile 只做校验与门禁，不修改任何机制数值。
+`acr/config/profiles/brd-research-7x-l100.json` 是诗人 7.x 满级研究口径的机读清单，用于声明所对应的技能表哈希、生成事实表哈希、标定依据与未确认项。运行时技能表仍是 `BardActionTable.BardDefaults`（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`）；profile 只做校验与门禁，不修改任何机制数值。
 
 相关文档：模拟动力学见 [combat-simulation-dynamics](../../openspec/specs/combat-simulation-dynamics/spec.md)，诗人事实表见 [brd-facts-v1.md](../../acr/docs/contracts/brd-facts-v1.md)，保真度读数与门槛见 [brd-fidelity-v1.md](../../acr/docs/contracts/brd-fidelity-v1.md)。
 
@@ -8,8 +8,8 @@
 
 | 路径 | 类型 | 职责 |
 |---|---|---|
-| `acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileManifest.cs` | `MechanicsProfileManifest` | `Load`/`Parse`、schema v3 与证据校验、`RequireDeployable`（`CurrentSchemaVersion = 3`，`:18`） |
-| `acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileHash.cs` | `MechanicsProfileHash` | 对动作表计算规范 SHA-256（`:18`） |
+| `acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileManifest.cs` | `MechanicsProfileManifest` | `Load`/`Parse`、schema v3 与证据校验、`RequireDeployable`（`CurrentSchemaVersion = 3`） |
+| `acr/tools/AEAssist4.CombatRoutine.Training/Profiles/MechanicsProfileHash.cs` | `MechanicsProfileHash` | 对动作表计算规范 SHA-256（`MechanicsProfileHash.Compute`） |
 | `test/AEAssist4.Simulation/Profiles/ProfileNotCalibratedException.cs` | `ProfileNotCalibratedException` | 解析失败、不可部署或哈希不匹配的唯一异常类型 |
 | `test/AEAssist4.Simulation/Profiles/MechanicsEvidence.cs` | `MechanicsEvidence` | 单条依据（`kind` / `reference` / `claim`） |
 | `test/AEAssist4.Simulation/Profiles/MechanicsUnresolved.cs` | `MechanicsUnresolved` | 单条未确认机制（`id` / `question` / `currentDefault` / `probe`） |

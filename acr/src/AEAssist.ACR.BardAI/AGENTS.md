@@ -26,21 +26,21 @@
 
 ## 运行时行为
 
-- **帧刷新顺序**（`Runtime/BardResolver.cs:628-738`）：每帧一次，两条 lane 共用投影。顺序为 `BardControl.Advance` → 设置同步 → `BardObservation.Refresh` / DoT 快照写回 → `BardSafetyPolicy.TryGetForcedRefresh` → `BardConstraintSource.ObservePrune` → 约束原子重建（`ContributeMerged`）→ `BardConstraintScope` → `BardStateProjector.Project`。
+- **帧刷新顺序**（`BardResolver.Refresh`）：每帧一次，两条 lane 共用投影。顺序为 `BardControl.Advance` → 设置同步 → `BardObservation.Refresh` / DoT 快照写回 → `BardSafetyPolicy.TryGetForcedRefresh` → `BardConstraintSource.ObservePrune` → 约束原子重建（`ContributeMerged`）→ `BardConstraintScope` → `BardStateProjector.Project`。
 - **选择与打分**：`GreedyPolicy` 按依赖偏序 → 软裁少者 → 最大 Gain → 目录序号小者选择；直伤由 `BardRewardModel.DirectRewardOf` 计算，DoT 按「刷新有效跳数 × 新快照 − 覆盖剩余跳数 × 旧快照 − 反事实基线」计分，绝峰箭计入灵魂之声存量。
-- **排班与强制交出**：零威力动作（三件爆发开关、纷乱箭、三首歌）不走收益排序，由 `BardScheduleArbiter.TryForce` 到点强制交出（受死亡恢复爆发锁拦截）。`BardScheduleArbiter.MinWeaveSlotsToYield = 2`（`Policy/BardScheduleArbiter.cs:24`）。
+- **排班与强制交出**：零威力动作（三件爆发开关、纷乱箭、三首歌）不走收益排序，由 `BardScheduleArbiter.TryForce` 到点强制交出（受死亡恢复爆发锁拦截）。`BardScheduleArbiter.MinWeaveSlotsToYield = 2`。
 - **候选门与机制规则**：`GreedyCandidates` 叠加 `kernel.IsLegalIgnoringConstraints` 与 `BardCandidateGate`（硬禁令 + 裁剪 ledger）；`Decision/PitchPerfectHoldRule` 在 oGCD 车道默认剔除未到顶且歌不断时的 `PitchPerfect`（记 `HeuristicPrune`）。
-- **织入与药水护栏**：每 GCD 周期至多 2 发 oGCD（与 `RemainingWeaveCapacity` 取小）；爆发药受 `BardPotionRule` 与 `BardResolver.PotionHoldMs = 2_000`（`Runtime/BardResolver.cs:159`）防重交保护。
+- **织入与药水护栏**：每 GCD 周期至多 2 发 oGCD（与 `RemainingWeaveCapacity` 取小）；爆发药受 `BardPotionRule` 与 `BardResolver.PotionHoldMs = 2_000` 防重交保护。
 - **时间轴、安全与恢复**：爆发窗只读时间轴声明（`BardTimeline.BurstAllowanceAt`），无声明时 `InBurstWindow = true` 且 `BurstWindowKnown = false`；`BardSafetyPolicy.TryGetForcedRefresh` 命中时直接改判续期（冗余经 `ClampSafetyMs` 夹到 0–5 秒）；`BardRecoveryController` 处理死亡边沿与爆发锁；预拉窗内零威力动作不发。
 
 ## 策略数据
 
-- `SchedulePlan.Default`（`Policy/SchedulePlan.cs:31-54`）：
-  - `BurstHead`（`:36-42`）：`101@0 / 118@1 / 25785@1 / 107@3`，织入槽 `WeaveSlot` 全为 `0`。
-  - `BurstHeadStep(uint ActionId, int GcdOffset, int? GcdOffsetWhenHeadUnweavable = null, int WeaveSlot = 0)`（`:175`），到期时刻 = `_burstAnchorMs + EffectiveOffsetOf(item) * GcdSlotMs + Math.Max(0, WeaveSlot) * WeaveLockBudgetMs`（`Policy/BardScheduler.cs:737-740`，`WeaveLockBudgetMs = 600` 在 `:130`，同 GCD 比较 `WeaveSlot` 与表序在 `:705, 718-720`）。
-  - `ApexHold = (16496, 8000, 12000)`（`:44`）；`BurstHeadHold = [3560]`（`:51`）；`WindowTailDot = null`（`:53`）。
-- 歌轴余量：`BardSongCycle.DefaultCycleSlackMs = 0`（`Bard/BardSongCycle.cs:42`）。
-- `BardPolicyParameters`（`Policy/BardPolicyParameters.cs:17, 24, 31`）：`SongCutWeaveLeadMs = 800`、`BurstStepSkipGraceMs = 5_000`、`SongCutRetryMs = 1_000`；无消费者的字段不得存在。
+- `SchedulePlan.Default`：
+  - `SchedulePlan.Default.BurstHead`：`101@0 / 118@1 / 25785@1 / 107@3`，织入槽 `WeaveSlot` 全为 `0`。
+  - `BurstHeadStep(uint ActionId, int GcdOffset, int? GcdOffsetWhenHeadUnweavable = null, int WeaveSlot = 0)`（`SchedulePlan.cs` 内的 record struct），到期时刻 = `_burstAnchorMs + EffectiveOffsetOf(item) * GcdSlotMs + Math.Max(0, WeaveSlot) * WeaveLockBudgetMs`（`BardScheduler.DueAt`，`BardScheduler.WeaveLockBudgetMs = 600`；同 GCD 比较 `WeaveSlot` 与表序在 `BardScheduler.TryDueBurst` 的选取循环与 `BardScheduler.IsEarlierWeaveSlot`）。
+  - `SchedulePlan.Default.ApexHold = (16496, 8000, 12000)`；`SchedulePlan.Default.BurstHeadHold = [3560]`；`SchedulePlan.Default.WindowTailDot = null`。
+- 歌轴余量：`BardSongCycle.DefaultCycleSlackMs = 0`。
+- `BardPolicyParameters`：`BardPolicyParameters.SongCutWeaveLeadMs = 800`、`BardPolicyParameters.BurstStepSkipGraceMs = 5_000`、`BardPolicyParameters.SongCutRetryMs = 1_000`；无消费者的字段不得存在。
 - 逐项依据见 [`docs/ai-acr/policy-values.md`](../../docs/ai-acr/policy-values.md)。
 
 ## 约定

@@ -27,7 +27,7 @@
 - **S2 外部事实**：`fflogs-v2-fetch` 为唯一联网步骤（本地凭据 `config/local/fflogs.json`，gitignored，或 `FFLOGS_CLIENT_ID`/`FFLOGS_CLIENT_SECRET`）；离线只读链为 `data ingest` → `data reference` 与 `data axes`/`buffs`/`facts`/`audit`/`score`。`--generated-on=YYYY-MM-DD` 必传；重建参考集按原榜单快照逐份拉取并在 `ingest` 后回填 `durationMs`/`rank`/`aDPS`/`rDPS`。开发集为 `ScenarioConstants.SolvableSets`（`reference`/`reference-101`/`reference-102-dev`），`reference-102` 与 `heldout-*` 封存；参考重放提交率 `< 90%`（`ReferenceSubmissionFloor`）时 `aiRatio` 不可消费。
 - **S3/S4 尺子与策略数据**：唯一标量目标为 `ObjectiveValue = RatedPotency / max(1, ActiveMs) × 120_000`（无塑形项）；评估永不扰动；24 条代理 KPI 与 `PolicyAttribution` 全为 `judge = none`，KPI 门仅对 `control-violations > 0` 与 `dot-uptime < 0.95` 判红。`BardAction` 枚举只追加不重排，须同步 `BardActions.SlotCapacity` 与事实表。
 - **S5/S6/S7 验收、真机与版更**：
-  - 宿主（`AEAssist4.sln`）与 ACR（`acr/AEAssist.ACR.sln`）同配置 `-c Release -p:Platform=x64` 依次构建；改宿主或模拟世界后单独构建并运行 `test/AEAssist4.CombatRoutine.Tests`。本机门禁串跑 `artifacts/gate-run.ps1 -Subset acr -Tier quick|std|full`（改热路径必跑 `full`）。
+  - 宿主（`AEAssist4.sln`）与 ACR（`acr/AEAssist.ACR.sln`）同配置 `-c Release -p:Platform=x64` 依次构建；改宿主或模拟世界后单独构建并运行 `test/AEAssist4.CombatRoutine.Tests`。本机门禁串跑 `tools/gate/gate-run.ps1 -Subset acr -Tier quick|std|full`（改热路径必跑 `full`）。
   - 真机验证运行 `tools/debug-rpc-preflight.ps1`（无宿主可用 `-SelfTest`），2–3 分钟木桩覆盖正常循环、断歌、切目标、出射程，确认无框架更新异常，并用 `tools/probe-report.ps1` 对照离线轨迹。
   - 版更按「核对规格 → `facts-export` + Codegen + profile 哈希 → 全量测试/`ai-run`/`death-recovery` → 保真阈值棘轮（涨不改、跌取 `floor(实测 − 2.0pp, 0.1%)` 夹 `[0.60, 0.99]`，认证无 `UNTESTED`）→ 重核 xivanalysis 锚点」执行；可用 `tools/version-drill.ps1` 在独立 worktree 预演。
 

@@ -9,7 +9,7 @@
 #     编译产物）、ACR 构建、facts/codegen、KPI、ACR 套件、Fidelity、`ai-run`、Benchmark。
 #     抽仓时这一整个 job 的步骤跟着 `acr/` 走。
 #
-# 本机等价物是 `artifacts/gate-run.ps1 -Subset host|acr|all`（默认 all = 两个 job 的并集）。
+# 本机等价物是 `tools/gate/gate-run.ps1 -Subset host|acr|all`（默认 all = 两个 job 的并集）。
 # 门禁命令的权威清单在 docs/combat-routine-release-baseline.md「发布门禁」；
 # 步骤清单、顺序与取舍只在那份文档的「CI」一节，本文件不抄。
 #

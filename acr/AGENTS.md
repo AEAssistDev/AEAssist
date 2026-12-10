@@ -12,7 +12,7 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 | `src/AEAssist.ACR.MachinistAI` | 1–100 级 PvE 机工士包（`MachinistAI.dll`）：单体与 AoE 循环、倒计时起手、减伤与目标评分 |
 | `src/AEAssist.ACR.WhiteMageAI` | 1–100 级 PvE 白魔法师包（`WhiteMageAI.dll`）：治疗、驱散、团减与输出 |
 | `src/AEAssist.ACR.WarriorAI` | 1–100 级 PvE 战士包（`WarriorAI.dll`）：单体、AoE、兽魂、仇恨、爆发与自保 |
-| `src/AEAssist4.ACR.Common` | 四个生产包共享的纯值查询与通用守卫库（`ActionReadyQuery` / `PartyQuery` / `RaidBuffQuery` / `RangedMitigationQuery` / `RoutineGuard` / `TargetQuery`），随包发布 |
+| `src/AEAssist4.ACR.Common` | 五个生产包共享的纯值查询与通用守卫库（`ActionReadyQuery` / `PartyQuery` / `RaidBuffQuery` / `RangedMitigationQuery` / `RoutineGuard` / `TargetQuery`），随包发布 |
 | `src/AEAssist4.JobPack.Bard` | 诗人职业包（`BardAI.jobpack.dll`）：动作表、量谱模型、规则与生成事实（`Generated/Facts.g.cs`）、应对轴、动画锁档位与 `WORLD` 探针 |
 | `src/AEAssist4.JobPack.Machinist` | 机工士职业包（`MachinistAI.jobpack.dll`）：动作表、量谱模型、手写事实与 AoE 复盘探针 |
 | `src/AEAssist4.JobPack.WhiteMage` | 白魔法师职业包（`WhiteMageAI.jobpack.dll`）：动作表、量谱模型、事实与真机读数 |
@@ -32,8 +32,8 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 
 ## 引用与输出约定
 
-- 四个入口包（`BardAI` / `MachinistAI` / `WhiteMageAI` / `WarriorAI`）对宿主 DLL 一律 `Private=false`；共享库 `AEAssist4.ACR.Common` 随入口包发布。
-- 四个职业内容包（`AEAssist4.JobPack.*`）只 `Private=false` 引用宿主的 `Contracts` 与 `JobPack.Contracts`；入口包以 `Private=false` 引用对应职业包；宿主经可回收 `JobPackAssemblyLoadContext` 按目录装载/卸载 `<文件夹名>.jobpack.dll`。
+- 五个入口包（`BardAI` / `MachinistAI` / `PictomancerAI` / `WhiteMageAI` / `WarriorAI`）对宿主 DLL 一律 `Private=false`；共享库 `AEAssist4.ACR.Common` 随入口包发布。
+- 五个职业内容包（`AEAssist4.JobPack.*`）只 `Private=false` 引用宿主的 `Contracts` 与 `JobPack.Contracts`；入口包以 `Private=false` 引用对应职业包；宿主经可回收 `JobPackAssemblyLoadContext` 按目录装载/卸载 `<文件夹名>.jobpack.dll`。
 - 可执行工程（`Trainer`、`Fidelity`、`Benchmarks`、`AcrTests`、`Timeline.Validator`）复制宿主运行时 DLL 至输出目录（`Private=true`）。
 - 生产包输出落点：`Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`（`BardAI` / `MachinistAI` / `WhiteMageAI` / `WarriorAI`，目录名与入口程序集名一致），同目录并列 `<文件夹名>.jobpack.dll`；工具输出在 `Output/Tools/`。
 - 宿主战斗夹具（`Schedules/`）经构建期复制到 `host-fixtures/` 读取，机制 profile 来自 `acr/config/profiles/`；仓库根以 `AEAssist.ACR.sln` 标识（`Host/RepositoryRoot.cs`）。

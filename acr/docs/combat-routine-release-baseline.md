@@ -33,7 +33,7 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 | Benchmark gate | `dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks` | 19 档每帧分配达标 |
 
 - `-p:Platform=x64` 在 `--no-build` 测试中不可省略，用于指向 `bin/x64/Release` 产物。
-- 本机串跑入口：`artifacts/gate-run.ps1 -Subset acr`（支持 `-Tier quick|std|full`）。
+- 本机串跑入口：`tools/gate/gate-run.ps1 -Subset acr`（支持 `-Tier quick|std|full`）。
 
 ## Facts 导出与生成契约
 

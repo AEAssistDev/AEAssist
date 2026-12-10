@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codemap": {
+      "command": "node",
+      "args": [".agents/plugins/aeassist-dev/codemap-mcp/server.mjs"]
+    }
+  }
+}

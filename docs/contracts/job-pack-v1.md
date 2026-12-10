@@ -22,7 +22,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 
 ## `IJobPack`
 
-定义于 `src/AEAssist4.JobPack.Contracts/JobPackContracts.cs:7`：
+定义于 `src/AEAssist4.JobPack.Contracts/JobPackContracts.cs`：
 
 | 成员 | 语义 | 消费方 |
 |---|---|---|
@@ -35,7 +35,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 
 ## `IJobWorld`
 
-定义于 `src/AEAssist4.JobPack.Contracts/IJobWorld.cs:7`（仅用于模拟世界与保真测试，不参与真机施法）：
+定义于 `src/AEAssist4.JobPack.Contracts/IJobWorld.cs`（仅用于模拟世界与保真测试，不参与真机施法）：
 
 | 成员 | 语义 |
 |---|---|
@@ -53,7 +53,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 
 ## `IJobClient`
 
-定义于 `src/AEAssist4.JobPack.Contracts/IJobClient.cs:6`：
+定义于 `src/AEAssist4.JobPack.Contracts/IJobClient.cs`：
 
 | 成员 | 语义 | 消费方 |
 |---|---|---|
@@ -68,7 +68,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 
 `IJobPack`、`IJobWorld`、`IJobClient` 均为单例，**禁止持有可变实例字段或跨会话可变静态状态**。合法跨帧状态落点仅两处：
 
-1. `JobGaugeModel`（`src/AEAssist4.JobPack.Contracts/JobGaugeModel.cs:22`）：每世界实例独立持有，`Clone()` 用于世界分叉。支持 `TimeScope`（`None`/`Timers`）、`TimersRequireCombat`、`MinimumTimerLevel`、`ActionSpeedMultiplier`、`TryTakeRecastAdvance` 与自定义槽位 `TryReadCustomField`/`TryWriteCustomField`。
+1. `JobGaugeModel`（`src/AEAssist4.JobPack.Contracts/JobGaugeModel.cs`）：每世界实例独立持有，`Clone()` 用于世界分叉。支持 `TimeScope`（`None`/`Timers`）、`TimersRequireCombat`、`MinimumTimerLevel`、`ActionSpeedMultiplier`、`TryTakeRecastAdvance` 与自定义槽位 `TryReadCustomField`/`TryWriteCustomField`。
 2. `IJobProbeTracker`（`src/AEAssist4.JobPack.Contracts/IJobProbeTracker.cs`）：每 `WorldProbe` 实例独立持有；另提供默认 `HasChargePool(uint actionId) => false` 供 `WORLD use` 判断单层充能池。
 
 ## 量谱映射方向
@@ -83,11 +83,11 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
     JobGaugeMapping 非包兜底分支 (PayloadSchemaVersion = 1)
 ```
 
-`JobGaugeMapping`（`src/AEAssist4/Framework/MemApi/JobGaugeMapping.cs:46`）先查 `JobPackRegistry.For(job)`；诗人、机工士、白魔法师无宿主分支，其余 18 个战斗职业（含战士）保留宿主无包兜底分支。
+`JobGaugeMapping.TryBuildCore`（`src/AEAssist4/Framework/MemApi/JobGaugeMapping.cs`）先查 `JobPackRegistry.For(job)`；诗人、机工士、白魔法师无宿主分支，其余 18 个战斗职业（含战士）保留宿主无包兜底分支。
 
 ## `WORLD` 探针行与时间轴条件
 
-- **`WORLD` 骨架**：职业中立格式原语统一在 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs:18`），行首 `WORLD <kind> | t=<ms>`，`AppendGauge` 仅输出 `gauge=<Kind>`。`WorldProbe` 在首帧或量谱种类变化时输出种类行；若同帧职业包 tracker 已输出 `gauge` 通道则不重复补打。
+- **`WORLD` 骨架**：职业中立格式原语统一在 `JobProbeLines`（`src/AEAssist4.JobPack.Contracts/JobProbeLines.cs`），行首 `WORLD <kind> | t=<ms>`，`AppendGauge` 仅输出 `gauge=<Kind>`。`WorldProbe` 在首帧或量谱种类变化时输出种类行；若同帧职业包 tracker 已输出 `gauge` 通道则不重复补打。
 - **时间轴条件**：`{"kind":"jobGauge","fact":"<字段名>","op":"...","value":...}` 解析为 `TimelineJobGaugeCondition`，求值交给 `IJobClient.TryReadTimelineField`；包缺席、载荷缺失或字段未识别一律返回 `Unknown`（`"bardGauge"` 作为兼容别名解析为同一类型）。
 
 ## 装载失败与降级
@@ -106,7 +106,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 以下条目属于宿主侧有意保留的边界，而非漏迁职业逻辑：
 
 - `SimulatedPlayer.Default` 默认职业为 90 级诗人，作为模拟世界的测试便利默认值。
-- `PotionItemResolver`（`src/AEAssist4/Framework/Services/PotionItemResolver.cs:18`）维护职业→主属性映射，为未装包职业提供全局爆发药选择兜底。
+- `PotionItemResolver.StatForJob`（`src/AEAssist4/Framework/Services/PotionItemResolver.cs`）维护职业→主属性映射，为未装包职业提供全局爆发药选择兜底。
 - `SimulatedGaugeField` / `SimulatedGaugeFieldId`（`src/AEAssist4.JobPack.Contracts/SimulatedGaugeField.cs`）定义共享量谱槽位标识与显示名；新职业扩展可直接使用 `CustomGaugeFieldMetadata` + `TryReadCustomField`/`TryWriteCustomField` 避免改枚举。
 - `JobGaugeModel.SongProcCount`（默认 0）为模拟侧探针虚属性，不进入 `CombatFrame`。
 - `MemApiJobGauge` 包含全部 21 个战斗职业的 Dalamud/FFXIVClientStructs 到契约结构体转换（仅结构映射，不含职业规则）。

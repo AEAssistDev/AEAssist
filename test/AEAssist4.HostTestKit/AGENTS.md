@@ -17,8 +17,8 @@
 
 1. **跨半边界**：不引用任何 `acr/` 工程；依赖具体职业包或训练器的夹具留在 ACR 测试工程。
 2. **公开 ABI 契约**：所有公开类型与成员均被 ACR 测试引用，修改签名或名称后需同步重建宿主与 ACR 两侧。
-3. **受控发帧**：`CombatRoutineServiceFixture.Execute` 经 `CombatRoutineService.TryPublishFrame` 转发发帧，不通过私有反射访问发布器（`Harness/CombatRoutineServiceFixture.cs:96-100`）；内部 rotation 必须使用 `PackageRotationProxy` 以触发 `ConfigureActions`（`Harness/CombatRoutineServiceFixture.cs:21-26`）。
-4. **注册表隔离**：`TestJobPack` 若写入进程级 `JobPackRegistry`，调用方测试须归入串行集合并在收尾清理；`GaugeBoundsJobPack` 由测试直接注入 `CombatFramePublisher` 的 resolver，不注册进全局 `JobPackRegistry`（`TestJobPack.cs:8-9`、`GaugeBoundsJobPack.cs:10-11`）。
+3. **受控发帧**：`CombatRoutineServiceFixture.Execute` 经 `CombatRoutineService.TryPublishFrame` 转发发帧，不通过私有反射访问发布器；内部 rotation 必须使用 `PackageRotationProxy` 以触发 `ConfigureActions`（`CombatRoutineServiceFixture` 类头注释）。
+4. **注册表隔离**：`TestJobPack` 若写入进程级 `JobPackRegistry`，调用方测试须归入串行集合并在收尾清理；`GaugeBoundsJobPack` 由测试直接注入 `CombatFramePublisher` 的 resolver，不注册进全局 `JobPackRegistry`（`TestJobPack`、`GaugeBoundsJobPack` 类头注释）。
 
 ## 验证
 
