@@ -19,7 +19,9 @@
 # Dalamud / Lumina / ImGui dev DLL 的 Windows x64 自建 runner（标签 dalamud-dev）。
 # 宿主与 ACR 的可执行工程（Simulator、Trainer、Fidelity、Benchmarks、AcrTests）都读那套
 # DLL；宿主从 Directory.Build.props 的 DalamudDevPath 取（可用 -p:DalamudDevPath=... 覆盖），
-# Loader 另认 DALAMUD_HOME。没有这种 runner 时 job 会一直排队，不会变成一条永远红的流水线。
+# Loader 另认 DALAMUD_HOME。由于当前仓库依赖本地 dev DLL 且无常驻自建 runner，已取消
+# push / pull_request 自动触发，仅保留 workflow_dispatch 手动触发；日常门禁统一在本地跑
+# `tools/gate/gate-run.ps1`（或 `.agents/scripts/verify.ps1 -Full`）。
 #
 # 没进 CI 的两条：
 #   * 第 4 条三条模拟器命令：要起 OpenGL 窗口，判定是"stdout/stderr 为空 + 日志里找两行"，
@@ -31,8 +33,6 @@
 name: gate
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 # 同一个 ref 只留最新一次：门禁关心的是"当前这版代码过不过"。

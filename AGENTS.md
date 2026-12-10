@@ -81,7 +81,7 @@ dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```
 
-CI 门禁定义在 `.github/workflows/gate.yml`，本机等价 `tools/gate/gate-run.ps1 -Tier quick|std|full -Subset host|acr|all`；宿主步骤见 `docs/combat-routine-release-baseline.md`，ACR 步骤见 `acr/docs/combat-routine-release-baseline.md`。
+CI 门禁定义在 `.github/workflows/gate.yml`（仅 `workflow_dispatch` 手动触发；日常本机跑 `tools/gate/gate-run.ps1 -Tier quick|std|full -Subset host|acr|all`），宿主步骤见 `docs/combat-routine-release-baseline.md`，ACR 步骤见 `acr/docs/combat-routine-release-baseline.md`。
 
 ## 环境要求
 

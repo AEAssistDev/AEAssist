@@ -16,7 +16,7 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 
 ## CI 门禁流水线（`acr` job）
 
-`.github/workflows/gate.yml` 的 `acr` job 定义本半边发布门禁，按顺序执行：
+`.github/workflows/gate.yml` 的 `acr` job 定义本半边发布门禁（当前仅 `workflow_dispatch` 手动触发，日常门禁统一在本地跑 `tools/gate/gate-run.ps1 -Subset acr`），按顺序执行：
 
 | 步骤 | 命令 | 判定 |
 |---|---|---|

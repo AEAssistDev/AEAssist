@@ -72,7 +72,7 @@ openspec validate --all --strict
 
 ## CI
 
-自动化流水线为 `.github/workflows/gate.yml`，拆分为 `host` 与 `acr` 两个独立 job，均运行在自建 runner `[self-hosted, windows, x64, dalamud-dev]`，所有 `run` 步骤显式指定 `shell: powershell`（Windows PowerShell 5.1）。
+自动化流水线为 `.github/workflows/gate.yml`（仅保留 `workflow_dispatch` 手动触发，已关闭 `push`/`pull_request` 自动触发；日常门禁统一在本地运行 `tools/gate/gate-run.ps1` 或 `.agents/scripts/verify.ps1 -Full`），拆分为 `host` 与 `acr` 两个独立 job，均运行在自建 runner `[self-hosted, windows, x64, dalamud-dev]`，所有 `run` 步骤显式指定 `shell: powershell`（Windows PowerShell 5.1）。
 
 | job | 步骤名 | 执行命令 / 口径 |
 |---|---|---|
