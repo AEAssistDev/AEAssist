@@ -38,11 +38,19 @@ public class CoreBridge
         typeof(IDutyState),
     ];
 
+    private static readonly Type[] EntrySignatureWithRuntimeRoot =
+    [
+        .. EntrySignature,
+        typeof(string),
+    ];
+
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly object[] _services;
     private readonly IPluginLog _log;
     private AssemblyLoadContext? _loadContext;
     private IDisposable? _coreEntry;
+    private string? _resolvedRuntimeRoot;
+    private string? _resolvedCoreDir;
 
     public CoreBridge(
         IDalamudPluginInterface pluginInterface,
@@ -77,14 +85,14 @@ public class CoreBridge
         var loaded = false;
         try
         {
-            var coreDir = _pluginInterface.AssemblyLocation.Directory?.FullName;
-            var corePath = Path.Combine(coreDir ?? ".", "AEAssist4", "AEAssist4.dll");
-
-            if (!File.Exists(corePath))
+            if (!TryResolveCorePaths(out var runtimeRoot, out var coreDir, out var corePath))
             {
                 _log.Error($"Core assembly not found: {corePath}");
                 return;
             }
+
+            _resolvedRuntimeRoot = runtimeRoot;
+            _resolvedCoreDir = coreDir;
 
             _loadContext = new AssemblyLoadContext("AEAssist4Core", true);
             _loadContext.Resolving += OnResolving;
@@ -98,15 +106,24 @@ public class CoreBridge
                 return;
             }
 
-            // 按 Dalamud 类型签名选取重载（Dalamud 程序集在两个上下文间共享，Type 身份一致）。
-            var initMethod = entryType.GetMethod("Initialize", EntrySignature);
-            if (initMethod == null)
+            // 优先匹配带显式 runtimeRoot 的重载，旧版 Core 回退到无参尾部的 19 项重载。
+            var initWithRoot = entryType.GetMethod("Initialize", EntrySignatureWithRuntimeRoot);
+            if (initWithRoot != null)
             {
-                _log.Error("Initialize(Dalamud services...) method not found on CoreEntry");
-                return;
+                _coreEntry = initWithRoot.Invoke(null, [.. _services, runtimeRoot]) as IDisposable;
+            }
+            else
+            {
+                var initMethod = entryType.GetMethod("Initialize", EntrySignature);
+                if (initMethod == null)
+                {
+                    _log.Error("Initialize(Dalamud services...) method not found on CoreEntry");
+                    return;
+                }
+
+                _coreEntry = initMethod.Invoke(null, _services) as IDisposable;
             }
 
-            _coreEntry = initMethod.Invoke(null, _services) as IDisposable;
             if (_coreEntry == null)
             {
                 _log.Error("CoreEntry.Initialize did not return an IDisposable");
@@ -114,7 +131,7 @@ public class CoreBridge
             }
 
             loaded = true;
-            _log.Information("AEAssist4 loaded successfully");
+            _log.Information($"AEAssist4 loaded successfully from {corePath}");
         }
         catch (Exception ex)
         {
@@ -147,12 +164,63 @@ public class CoreBridge
 
     private void ReleaseLoadContext()
     {
+        _resolvedRuntimeRoot = null;
+        _resolvedCoreDir = null;
+
         if (_loadContext == null)
             return;
 
         _loadContext.Resolving -= OnResolving;
         _loadContext.Unload();
         _loadContext = null;
+    }
+
+    private bool TryResolveCorePaths(out string runtimeRoot, out string coreDir, out string corePath)
+    {
+        var loaderDir = _pluginInterface.AssemblyLocation.Directory?.FullName ?? ".";
+
+        // 1. 开发布局 / 同目录新布局：{loaderDir}/Core/AEAssist4.dll
+        var adjacentCoreDir = Path.Combine(loaderDir, "Core");
+        var adjacentCorePath = Path.Combine(adjacentCoreDir, "AEAssist4.dll");
+        if (File.Exists(adjacentCorePath))
+        {
+            runtimeRoot = loaderDir;
+            coreDir = adjacentCoreDir;
+            corePath = adjacentCorePath;
+            return true;
+        }
+
+        // 2. 旧布局兜底：{loaderDir}/AEAssist4/AEAssist4.dll
+        var legacyCoreDir = Path.Combine(loaderDir, "AEAssist4");
+        var legacyCorePath = Path.Combine(legacyCoreDir, "AEAssist4.dll");
+        if (File.Exists(legacyCorePath))
+        {
+            runtimeRoot = loaderDir;
+            coreDir = legacyCoreDir;
+            corePath = legacyCorePath;
+            return true;
+        }
+
+        // 3. 云端同步运行时根目录：{pluginConfigDir}/Runtime/Core/AEAssist4.dll
+        var configDir = _pluginInterface.GetPluginConfigDirectory();
+        if (!string.IsNullOrWhiteSpace(configDir))
+        {
+            var managedRoot = Path.Combine(configDir, "Runtime");
+            var managedCoreDir = Path.Combine(managedRoot, "Core");
+            var managedCorePath = Path.Combine(managedCoreDir, "AEAssist4.dll");
+            if (File.Exists(managedCorePath))
+            {
+                runtimeRoot = managedRoot;
+                coreDir = managedCoreDir;
+                corePath = managedCorePath;
+                return true;
+            }
+        }
+
+        runtimeRoot = loaderDir;
+        coreDir = adjacentCoreDir;
+        corePath = adjacentCorePath;
+        return false;
     }
 
     private Assembly? OnResolving(AssemblyLoadContext context, AssemblyName name)
@@ -169,15 +237,44 @@ public class CoreBridge
             return shared;
         }
 
-        // 兜底：Core 的自有依赖从磁盘读入内存后加载进收集上下文，避免锁定 DLL 文件。
-        var coreDir = _pluginInterface.AssemblyLocation.Directory?.FullName;
-        if (coreDir != null)
+        if (string.IsNullOrEmpty(name.Name))
+            return null;
+
+        // 优先从已解析的 Core 目录与运行时根目录读取，并支持附属文化程序集子目录。
+        if (!string.IsNullOrEmpty(_resolvedCoreDir))
         {
-            var dllPath = Path.Combine(coreDir, name.Name + ".dll");
+            if (!string.IsNullOrEmpty(name.CultureName))
+            {
+                var satellitePath = Path.Combine(_resolvedCoreDir, name.CultureName, name.Name + ".dll");
+                if (File.Exists(satellitePath))
+                    return LoadAssemblyFromFile(context, satellitePath);
+            }
+
+            var coreDllPath = Path.Combine(_resolvedCoreDir, name.Name + ".dll");
+            if (File.Exists(coreDllPath))
+                return LoadAssemblyFromFile(context, coreDllPath);
+        }
+
+        if (!string.IsNullOrEmpty(_resolvedRuntimeRoot))
+        {
+            var rootDllPath = Path.Combine(_resolvedRuntimeRoot, name.Name + ".dll");
+            if (File.Exists(rootDllPath))
+                return LoadAssemblyFromFile(context, rootDllPath);
+        }
+
+        // 兜底：Loader 同级目录、Core/ 与 AEAssist4/ 子目录。
+        var loaderDir = _pluginInterface.AssemblyLocation.Directory?.FullName;
+        if (loaderDir != null)
+        {
+            var dllPath = Path.Combine(loaderDir, name.Name + ".dll");
             if (File.Exists(dllPath))
                 return LoadAssemblyFromFile(context, dllPath);
 
-            dllPath = Path.Combine(coreDir, "AEAssist4", name.Name + ".dll");
+            dllPath = Path.Combine(loaderDir, "Core", name.Name + ".dll");
+            if (File.Exists(dllPath))
+                return LoadAssemblyFromFile(context, dllPath);
+
+            dllPath = Path.Combine(loaderDir, "AEAssist4", name.Name + ".dll");
             if (File.Exists(dllPath))
                 return LoadAssemblyFromFile(context, dllPath);
         }

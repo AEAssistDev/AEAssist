@@ -16,7 +16,7 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 }
 
-$HostCoreDir = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\AEAssist4"
+$HostCoreDir = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\Core"
 $ContractsDll = Join-Path $HostCoreDir "AEAssist4.CombatRoutine.Contracts.dll"
 $ContractsXml = Join-Path $HostCoreDir "AEAssist4.CombatRoutine.Contracts.xml"
 $JobPackContractsDll = Join-Path $HostCoreDir "AEAssist4.JobPack.Contracts.dll"

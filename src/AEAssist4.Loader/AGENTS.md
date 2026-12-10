@@ -15,9 +15,10 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 ## 反射加载与 ALC
 
 - Core 以 `LoadFromStream` 从内存字节加载进独立可回收 `AssemblyLoadContext("AEAssist4Core", true)`（`CoreBridge.Load`、`CoreBridge.LoadAssemblyFromFile`），不锁盘、不进 `Default` 上下文。
+- Core 路径按 `{loaderDir}/Core/AEAssist4.dll` → `{loaderDir}/AEAssist4/AEAssist4.dll` → `{pluginConfigDir}/Runtime/Core/AEAssist4.dll` 探测，并将解析出的 `runtimeRoot` 优先经 `EntrySignatureWithRuntimeRoot`（19 项服务 + `string? runtimeRoot`）传给 `CoreEntry.Initialize`（旧 Core 回退 19 项重载）。
 - `CoreBridge.OnResolving`仅对宿主运行时共享程序集前缀复用已加载实例：`Dalamud`、`Lumina`、`FFXIVClientStructs`、`InteropGenerator.Runtime`、`Serilog`、`TerraFX.Interop.Windows`（`CoreBridge.SharedAssemblyPrefixes`）。
 - 复用通过扫描 `AppDomain.CurrentDomain.GetAssemblies()` 完成（`CoreBridge.OnResolving` 末段），不局限于 `AssemblyLoadContext.Default.Assemblies`。
-- Core 自有依赖（`Contracts` / `ImGuiEx` / `ME.DI` 等）从插件目录或 `AEAssist4/` 子目录流式加载进收集上下文（`CoreBridge.OnResolving` 中的 `coreDir` 分支），避免热重载后跨代次绑定旧契约程序集。
+- Core 自有依赖（`Contracts` / `ImGuiEx` / `ME.DI` 等）优先从已解析的 `Core` 目录（含文化子目录）与 `runtimeRoot` 流式加载进收集上下文，避免热重载后跨代次绑定旧契约程序集。
 
 ## 宿主服务顺序
 
@@ -35,7 +36,7 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 1. 零业务逻辑、零 Core 编译引用，仅依赖 Dalamud/BCL 与反射。
 2. `InternalName` 不可更改（由 `AEAssist4.Loader.json` 的 `Name` 决定）。
 3. 禁止 `[PluginService]`，一律构造注入（`AEAS0002`）。
-4. 本工程 csproj 不触发 Core 构建，入口固定加载 `Output/<Config>/AEAssist4/AEAssist4/AEAssist4.dll`（`CoreBridge.Load` 中的 `corePath`）。
+4. 本工程 csproj 不触发 Core 构建，运行期经 `CoreBridge.TryResolveCorePaths` 按 `Core/` → 旧 `AEAssist4/` → `{pluginConfigDir}/Runtime/Core/` 探测 `AEAssist4.dll`。
 
 ## 验证
 

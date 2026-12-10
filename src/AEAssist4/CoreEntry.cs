@@ -30,13 +30,15 @@ public class CoreEntry : IDisposable
     private bool _uiSubscribed;
     private bool _disposed;
 
-    private CoreEntry(IServiceProvider provider, bool startOnlineData)
+    private CoreEntry(IServiceProvider provider, bool startOnlineData, string? runtimeRoot = null)
     {
         try
         {
             var pluginInterface = provider.GetRequiredService<IDalamudPluginInterface>();
-            var baseDir = pluginInterface.AssemblyLocation.Directory?.FullName
-                ?? Path.GetDirectoryName(typeof(CoreEntry).Assembly.Location)!;
+            var layout = RuntimePathLayout.Resolve(
+                runtimeRoot,
+                pluginInterface.AssemblyLocation?.Directory?.FullName,
+                pluginInterface.GetPluginConfigDirectory());
 
             // 模块统一从容器收集（各 IModuleStartup / [Module] 已注册自身为 IModule）。
             var moduleManager = provider.GetRequiredService<ModuleManager>();
@@ -44,24 +46,20 @@ public class CoreEntry : IDisposable
                 moduleManager.Register(module);
             moduleManager.Initialize();
 
-            // 日志根：开发布局（`Output/<配置>/<角色>/`）集中到 `Output/<配置>/Log/<角色>/`，宿主与模拟器各一份；
-            // 真机布局（`...\plugin\AEAssist4`）保持插件目录下的 `Log`。角色名就是输出目录名。
-            var parent = Directory.GetParent(baseDir);
-            var logDir = parent is not null && parent.Name is "Debug" or "Release"
-                ? Path.Combine(parent.FullName, "Log", new DirectoryInfo(baseDir).Name)
-                : Path.Combine(baseDir, "Log");
-
             _appInitialized = true;
-            App.Initialize(provider, baseDir, logDir);
+            App.Initialize(provider, layout.RuntimeRoot, layout.LogDirectory, layout.CoreDirectory, layout.ResourcesDirectory);
+
+            // RotationManager 在 moduleManager.Initialize() 期间先于 App.Initialize 由 DI 构造，
+            // 若 Loader 传入了独立的 runtimeRoot，须在此同步为同一份 ACR 根目录。
+            provider.GetService<RotationManager>()?.SetAcrRootDirectory(layout.AcrRootDirectory);
 
             // 职业包：在第一次发布帧之前扫一遍 ACR 目录。宿主不知道有哪些职业，包由目录里的契约决定；
             // 没有包也不报错（ACR 目录还没构建时，靠包提供内容的职业只是缺内容）。
             try
             {
-                var acrRoot = RotationManager.ResolveAcrRootDirectory(pluginInterface);
-                var packs = JobPackCatalog.RegisterFromDirectory(acrRoot, message => CoreLogger.Warning(message));
+                var packs = JobPackCatalog.RegisterFromDirectory(layout.AcrRootDirectory, message => CoreLogger.Warning(message));
                 if (packs > 0)
-                    CoreLogger.Info($"Registered {packs} job pack(s) from {acrRoot}");
+                    CoreLogger.Info($"Registered {packs} job pack(s) from {layout.AcrRootDirectory}");
             }
             catch (Exception exception)
             {
@@ -123,7 +121,7 @@ public class CoreEntry : IDisposable
                 _ = _aoeRecorder.Start();
             }
 
-            CoreLogger.Info($"AEAssist4 initialized: {pluginInterface.Manifest.Name}, baseDir: {baseDir}, logDir: {logDir}, buildUtc: {DescribeBuildUtc(baseDir, pluginInterface.AssemblyLocation?.FullName)}");
+            CoreLogger.Info($"AEAssist4 initialized: {pluginInterface.Manifest.Name}, baseDir: {layout.RuntimeRoot}, coreDir: {layout.CoreDirectory}, logDir: {layout.LogDirectory}, buildUtc: {DescribeBuildUtc(layout.RuntimeRoot, pluginInterface.AssemblyLocation?.FullName)}");
         }
         catch
         {
@@ -132,8 +130,7 @@ public class CoreEntry : IDisposable
         }
     }
 
-    // Loader 反射路径：入口签名仅含 Dalamud/BCL 类型（Loader 不引用 Core）。
-    // Core 内部据此组装 IDalamudHost，再构建完整容器（含 MemApi 真实适配器）。
+    // Loader 反射路径（无显式 runtimeRoot）：转发至带 runtimeRoot 的重载，保持向后兼容。
     public static IDisposable Initialize(
         IDalamudPluginInterface pluginInterface,
         ICommandManager commandManager,
@@ -154,13 +151,40 @@ public class CoreEntry : IDisposable
         IKeyState keyState,
         IGameInteropProvider gameInteropProvider,
         IDutyState dutyState)
+        => Initialize(pluginInterface, commandManager, framework, clientState, playerState,
+            dataManager, textureProvider, log, objectTable, partyList, targetManager, condition,
+            jobGauges, chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState, runtimeRoot: null);
+
+    // Loader 反射路径：入口签名仅含 Dalamud/BCL 类型（Loader 不引用 Core）。
+    // Core 内部据此组装 IDalamudHost，再构建完整容器（含 MemApi 真实适配器），并接收可选的云端/本地运行时根目录。
+    public static IDisposable Initialize(
+        IDalamudPluginInterface pluginInterface,
+        ICommandManager commandManager,
+        IFramework framework,
+        IClientState clientState,
+        IPlayerState playerState,
+        IDataManager dataManager,
+        ITextureProvider textureProvider,
+        IPluginLog log,
+        IObjectTable objectTable,
+        IPartyList partyList,
+        ITargetManager targetManager,
+        ICondition condition,
+        IJobGauges jobGauges,
+        IChatGui chatGui,
+        IToastGui toastGui,
+        IBuddyList buddyList,
+        IKeyState keyState,
+        IGameInteropProvider gameInteropProvider,
+        IDutyState dutyState,
+        string? runtimeRoot)
     {
         var host = new DalamudServiceHost(pluginInterface, commandManager, framework,
             clientState, playerState, dataManager, textureProvider, log,
             objectTable, partyList, targetManager, condition, jobGauges,
             chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState);
         var provider = ServiceRegistrar.Build(host);
-        return new CoreEntry(provider, startOnlineData: true);
+        return new CoreEntry(provider, startOnlineData: true, runtimeRoot);
     }
 
     // Simulator 路径：宿主已预注册 IDalamudHost 到 collection。
@@ -259,24 +283,9 @@ public class CoreEntry : IDisposable
     }
 
     // 解析当前 Core 产物文件路径：Loader 用 `LoadFromStream` 装 Core，`Assembly.Location` 为空，
-    // 因此优先按约定路径 `{baseDir}/AEAssist4/AEAssist4.dll` 定位 Core DLL，再退到 Loader 路径与程序集位置。
+    // 因此委托 RuntimePathLayout 依次探测 `Core/AEAssist4.dll` 与旧式 `AEAssist4/AEAssist4.dll`。
     internal static string? ResolveAssemblyFilePath(string? baseDir, string? loaderLocation)
-    {
-        if (!string.IsNullOrEmpty(baseDir))
-        {
-            var corePath = Path.Combine(baseDir, "AEAssist4", "AEAssist4.dll");
-            if (File.Exists(corePath))
-                return corePath;
-        }
-
-        if (!string.IsNullOrEmpty(loaderLocation) && File.Exists(loaderLocation))
-            return loaderLocation;
-
-        var assemblyLocation = typeof(CoreEntry).Assembly.Location;
-        return !string.IsNullOrEmpty(assemblyLocation) && File.Exists(assemblyLocation)
-            ? assemblyLocation
-            : null;
-    }
+        => RuntimePathLayout.ResolveCoreAssemblyFilePath(baseDir, loaderLocation);
 
     // 构建时间戳：真机上"这次跑的是哪一版"最便宜的判据，复用 ResolveAssemblyFilePath 的路径解析策略。
     private static string DescribeBuildUtc(string baseDir, string? loaderLocation)

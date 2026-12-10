@@ -106,6 +106,10 @@ public static class TimelineScriptMetadataReferences
             if (File.Exists(direct))
                 return direct;
 
+            var inCore = Path.Combine(coreAssemblyDirectory, "Core", fileName);
+            if (File.Exists(inCore))
+                return inCore;
+
             var nested = Path.Combine(coreAssemblyDirectory, "AEAssist4", fileName);
             if (File.Exists(nested))
                 return nested;
@@ -117,6 +121,10 @@ public static class TimelineScriptMetadataReferences
             var inBase = Path.Combine(baseDir, fileName);
             if (File.Exists(inBase))
                 return inBase;
+
+            var inCoreBase = Path.Combine(baseDir, "Core", fileName);
+            if (File.Exists(inCoreBase))
+                return inCoreBase;
 
             var inNestedBase = Path.Combine(baseDir, "AEAssist4", fileName);
             if (File.Exists(inNestedBase))

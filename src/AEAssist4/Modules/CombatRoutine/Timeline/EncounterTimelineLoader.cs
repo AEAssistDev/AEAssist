@@ -453,9 +453,16 @@ public sealed class EncounterTimelineLoader
 
     private string? ResolveCoreAssemblyDirectory()
     {
+        if (!string.IsNullOrWhiteSpace(App.CoreDirectory) && Directory.Exists(App.CoreDirectory))
+            return App.CoreDirectory;
+
         var pluginDir = _pluginInterface?.AssemblyLocation.Directory?.FullName;
         if (!string.IsNullOrWhiteSpace(pluginDir))
         {
+            var coreDir = Path.Combine(pluginDir, "Core");
+            if (Directory.Exists(coreDir))
+                return coreDir;
+
             var nestedCore = Path.Combine(pluginDir, "AEAssist4");
             if (Directory.Exists(nestedCore))
                 return nestedCore;

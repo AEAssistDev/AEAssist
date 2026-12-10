@@ -20,8 +20,7 @@ description: Use when troubleshooting the AEAssist4 Dalamud plugin (skills not f
 
 ## 第 0 步：找发现文件
 
-路径固定是 `{baseDir}/Log/debug-rpc.json`。`baseDir` 是插件程序集目录（`CoreEntry.cs:27-28` 取自 `AssemblyLocation`），
-日志目录 = `{baseDir}/Log`（`src/AEAssist4/App.cs:45-46`），发现文件写在 `App.LogDirectory` 下（`src/AEAssist4/Framework/Diagnostics/DebugRpcPaths.cs:9`）。
+路径固定是 `{logDir}/debug-rpc.json`。`logDir` 由 `RuntimePathLayout` 解析（开发布局为 `Output/<Cfg>/Log/<Role>`，真机布局为 `{pluginConfigDir}/Log`），发现文件写在 `App.LogDirectory` 下（`src/AEAssist4/Framework/Diagnostics/DebugRpcPaths.cs:9`）。
 
 文件内容：`url` / `token` / `pid` / `startedAtMs`（`src/AEAssist4/Framework/Diagnostics/DebugRpcDiscoveryFile.cs:24-31`）。
 绑定成功后写（`DebugRpcServer.cs:76`），`Stop()` 时删（`DebugRpcServer.cs:138`）。

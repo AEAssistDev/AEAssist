@@ -39,16 +39,31 @@ public static class App
     // 与 `LogDirectory` 同源——都是 `Initialize` 收到的那一个入参，别各自去猜 `AppContext.BaseDirectory`。
     public static string BaseDirectory { get; private set; } = string.Empty;
 
+    // Core 程序集所在目录（如 `.../Core`、旧布局 `.../AEAssist4` 或模拟器目录）。
+    public static string CoreDirectory { get; private set; } = string.Empty;
+
+    // 只读静态资源目录（如 `.../Resources` 或 `.../Core/Resources`）。
+    public static string ResourcesDirectory { get; private set; } = string.Empty;
+
     public static T Resolve<T>() where T : notnull =>
         _services == null
             ? throw new InvalidOperationException("App not initialized. Call App.Initialize() first.")
             : _services.GetRequiredService<T>();
 
-    internal static void Initialize(IServiceProvider services, string baseDirectory, string? logDirectory = null)
+    internal static void Initialize(
+        IServiceProvider services,
+        string baseDirectory,
+        string? logDirectory = null,
+        string? coreDirectory = null,
+        string? resourcesDirectory = null)
     {
         _services = services;
 
         BaseDirectory = baseDirectory;
+        CoreDirectory = string.IsNullOrWhiteSpace(coreDirectory) ? baseDirectory : coreDirectory;
+        ResourcesDirectory = string.IsNullOrWhiteSpace(resourcesDirectory)
+            ? Path.Combine(baseDirectory, "Resources")
+            : resourcesDirectory;
 
         // 开发布局把日志集中到 `Output/<配置>/Log/<角色>/`（宿主与模拟器各一份，避免两个进程写同一份文件）；
         // 真机布局仍落在插件目录下的 `Log`。具体路径由启动链算好传进来，`App` 不猜自己跑在哪。

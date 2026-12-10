@@ -9,6 +9,8 @@
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <Deterministic>true</Deterministic>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- 仓库根与共享目录：宿主与 acr/ 子树都从这一份取，避免每处再拼相对路径。 -->
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
     <ArtifactsDir>$(RepoRoot)artifacts\</ArtifactsDir>

@@ -29,7 +29,9 @@ internal sealed class MainWindow : Window
         };
 
         // 生产流式加载下 typeof(CoreEntry).Assembly.Location 为空，复用 CoreEntry 的约定路径解析策略。
-        var baseDir = pluginInterface.AssemblyLocation?.Directory?.FullName;
+        var baseDir = string.IsNullOrEmpty(App.BaseDirectory)
+            ? pluginInterface.AssemblyLocation?.Directory?.FullName
+            : App.BaseDirectory;
         var assemblyLocation = CoreEntry.ResolveAssemblyFilePath(baseDir, pluginInterface.AssemblyLocation?.FullName);
         if (!string.IsNullOrEmpty(assemblyLocation))
         {

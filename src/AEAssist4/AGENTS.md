@@ -4,8 +4,8 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 
 ## 本目录顶层类型
 
-- `App` — 全局静态门面：`Resolve<T>()` / `GetServices<T>()` / `Loc()`，缓存 `IServiceProvider`、`BaseDirectory`、`LogDirectory`，持有 Core 唯一的 `IFramework.Update` 订阅点。
-- `CoreEntry` — 两个 `Initialize` 重载（Loader 反射路径与 Simulator `IServiceCollection` + `overrides` 路径）；装配模块、职业包、Debug RPC、窗口与浮层，挂接 `App.Shutdown`，启动时打开 `MainWindow`。
+- `App` — 全局静态门面：`Resolve<T>()` / `GetServices<T>()` / `Loc()`，缓存 `IServiceProvider`、`BaseDirectory`、`CoreDirectory`、`ResourcesDirectory`、`LogDirectory`，持有 Core 唯一的 `IFramework.Update` 订阅点。
+- `CoreEntry` — 三个 `Initialize` 重载（Loader 反射路径无参/带 `runtimeRoot` 双重载，与 Simulator `IServiceCollection` + `overrides` 路径）；由 `RuntimePathLayout` 统一解析运行目录、静态资源、ACR 根与日志目录（开发布局落 `Output/<Cfg>/Log/<Role>`，生产布局落 `{pluginConfigDir}/Log`），装配模块、职业包、Debug RPC、窗口与浮层，挂接 `App.Shutdown`，启动时打开 `MainWindow`。
 - `IDalamudHost` — 宿主服务袋（含 `IGameInteropProvider`、`IDutyState` 等）。
 - `DalamudServiceHost` — `IDalamudHost` 实现；`UiBuilder` 由 `IDalamudPluginInterface` 派生，构造参数比 `IDalamudHost` 属性少 1 个，数量与顺序与 Loader 的 `EntrySignature` 逐位一致。
 - `AssemblyInfo.cs` — 仅声明 `InternalsVisibleTo`（`AEAssist4.CombatRoutine.Tests`、`AEAssist4.CombatRoutine.Benchmarks`、`AEAssist4.Simulator`），无顶层类型。
@@ -23,7 +23,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
   - `Automation/` — 新月岛辅助职业副本技能自动配置页。
   - `TargetSelector/` — 默认按场景自动选敌（副本固定 / FATE / 狩猎 / 深层迷宫 / 野外与住宅区木桩）、通用排序与多套副本规则（`WindurstAlexander` / `MesoTerminal` / `MandragoraCrew` / `PilgrimsTraverse`），见 `docs/target-selector.md`。
   - `OnlineData/` — 在线数据中心页面（同步状态、来源与 AoE 名单检索）。
-- `Resources/` — 技能图、图标框等构建资源，由 csproj `Content` 复制到输出目录。
+- `Resources/` — 技能图、图标框等构建资源，由 csproj `Content` 复制到输出目录 `Core/Resources/`（仅保留运行期图标资源）。
 
 ## 组合与注册
 

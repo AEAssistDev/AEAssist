@@ -1,4 +1,4 @@
-# 调试 RPC 预检：找一个正在运行的宿主（真机插件或模拟器），把四个端点与主要错误码打一遍。
+﻿# 调试 RPC 预检：找一个正在运行的宿主（真机插件或模拟器），把四个端点与主要错误码打一遍。
 #
 # 只读。唯一的写端点是 POST /loglevel：脚本会把它改到 debug、再改回原来那个级别。
 #
@@ -25,6 +25,7 @@ function Find-Discovery {
     if ($explicit) {
         $candidates += $(if (Test-Path (Join-Path $explicit 'Log')) { Join-Path $explicit 'Log' } else { $explicit })
     }
+    $candidates += (Join-Path $env:APPDATA 'XIVLauncherCN\pluginConfigs\AEAssist4\Log')
     $candidates += (Join-Path $env:APPDATA 'XIVLauncherCN\plugin\AEAssist4\Log')
     $candidates += (Join-Path $PSScriptRoot '..\Output\Debug\Log\Simulator')
     $candidates += (Join-Path $PSScriptRoot '..\Output\Release\Log\Simulator')

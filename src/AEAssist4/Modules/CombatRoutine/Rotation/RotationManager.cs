@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using IMemApiClient = AEAssist4.Framework.MemApi.IMemApiClient;
@@ -696,21 +697,15 @@ public sealed class RotationManager : IDisposable
 
     private const int MaxRecords = 200;
     private string ResolveSettingsDirectory(RotationIdentity identity) => Path.Combine(_pluginInterface.GetPluginConfigDirectory(), "CombatRoutine", "Settings", identity.PackageId.Value, identity.RotationId.Value);
-    // 宿主启动时的职业包目录与 `RotationManager` 的 ACR 根同一口径。两种布局分开算：
-    // 开发布局 `Output/<配置>/AEAssist4` 里 ACR 与插件目录同级（`Output/<配置>/ACR`，按配置分）；
-    // 真机布局 `...\plugin\AEAssist4` 里 ACR 在 Dalamud 根（退两级）。按父目录名判布局，
-    // 因为只有开发布局的父目录恰好叫 Debug/Release。
+    // 宿主启动时的职业包目录与 `RotationManager` 的 ACR 根统一委托给 `RuntimePathLayout`。
     // 公开它是为了让 Core 的启动链（`CoreEntry`）能装载 `*.jobpack.dll`；装载口径本身没有第二个版本。
     public static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface)
     {
-        var directory = pluginInterface.AssemblyLocation.Directory?.FullName ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location) ?? AppContext.BaseDirectory;
-        var parent = Directory.GetParent(directory);
-        var root = parent is not null && IsBuildConfigurationDirectory(parent.Name)
-            ? parent.FullName
-            : parent?.Parent?.FullName ?? directory;
-        return Path.Combine(root, "ACR");
+        var directory = pluginInterface.AssemblyLocation.Directory?.FullName
+            ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location)
+            ?? AppContext.BaseDirectory;
+        return RuntimePathLayout.ResolveAcrRootDirectory(directory);
     }
-    private static bool IsBuildConfigurationDirectory(string name) => name is "Debug" or "Release";
     // 内部结构：候选包校验失败的异常载体。
     private sealed class CandidateException(PackageResultReason reason, string? detail = null) : Exception(detail ?? reason.ToString())
     {

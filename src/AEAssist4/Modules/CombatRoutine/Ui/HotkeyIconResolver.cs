@@ -33,7 +33,10 @@ internal static class HotkeyIconResolver
         if (!string.IsNullOrEmpty(iconFile))
         {
             // 声明阶段已经拒绝绝对路径与 `..`（`RotationUiSchema.InvalidIconFile`），这里只管拼接。
-            var path = Path.Combine(App.BaseDirectory, "Resources", iconFile);
+            var resourcesDir = string.IsNullOrEmpty(App.ResourcesDirectory)
+                ? Path.Combine(App.BaseDirectory, "Resources")
+                : App.ResourcesDirectory;
+            var path = Path.Combine(resourcesDir, iconFile);
             if (icons.TryGetTexture(path, out var fileTexture) && fileTexture is not null)
                 return fileTexture.Handle;
         }

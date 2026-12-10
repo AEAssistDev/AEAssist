@@ -1,0 +1,137 @@
+namespace AEAssist4.Framework;
+
+/// <summary>
+/// 宿主运行时路径布局：统一解析 Core、Resources、ACR 与 Log 目录，
+/// 区分只读程序/云端同步目录与运行期生成目录，避免各模块重复拼接。
+/// </summary>
+public sealed record RuntimePathLayout(
+    string RuntimeRoot,
+    string CoreDirectory,
+    string ResourcesDirectory,
+    string AcrRootDirectory,
+    string LogDirectory)
+{
+    /// <summary>按显式运行时根目录、Loader 所在目录与插件配置目录解析统一路径布局。</summary>
+    public static RuntimePathLayout Resolve(
+        string? explicitRuntimeRoot,
+        string? assemblyDirectory,
+        string? pluginConfigDirectory)
+    {
+        var rawRoot = !string.IsNullOrWhiteSpace(explicitRuntimeRoot)
+            ? explicitRuntimeRoot
+            : !string.IsNullOrWhiteSpace(assemblyDirectory)
+                ? assemblyDirectory
+                : ResolveFallbackAssemblyDirectory();
+
+        var runtimeRoot = NormalizeDirectoryPath(Path.GetFullPath(rawRoot));
+        var coreDirectory = ResolveCoreDirectory(runtimeRoot);
+        var resourcesDirectory = ResolveResourcesDirectory(runtimeRoot, coreDirectory);
+        var acrRootDirectory = ResolveAcrRootDirectory(runtimeRoot);
+        var logDirectory = ResolveLogDirectory(runtimeRoot, pluginConfigDirectory);
+
+        return new RuntimePathLayout(runtimeRoot, coreDirectory, resourcesDirectory, acrRootDirectory, logDirectory);
+    }
+
+    /// <summary>
+    /// 解析 ACR 根目录：优先使用运行时根目录下的 <c>ACR</c>，
+    /// 其次识别 <c>Output/&lt;Cfg&gt;/</c> 开发布局，最后仅在旧式宿主外目录已存在时回退，避免新装污染上级插件目录。
+    /// </summary>
+    public static string ResolveAcrRootDirectory(string baseDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
+
+        var normalized = NormalizeDirectoryPath(Path.GetFullPath(baseDirectory));
+        var direct = Path.Combine(normalized, "ACR");
+        if (Directory.Exists(direct))
+            return direct;
+
+        var parent = Directory.GetParent(normalized);
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+            return Path.Combine(parent.FullName, "ACR");
+
+        if (parent?.Parent is { } grandParent)
+        {
+            var legacy = Path.Combine(grandParent.FullName, "ACR");
+            if (Directory.Exists(legacy))
+                return legacy;
+        }
+
+        return direct;
+    }
+
+    /// <summary>定位 Core 主程序集文件：依次探测 <c>Core/</c>、旧式 <c>AEAssist4/</c> 与根目录，最后回退到 Loader 与反射位置。</summary>
+    public static string? ResolveCoreAssemblyFilePath(string? baseDir, string? loaderLocation)
+    {
+        if (!string.IsNullOrWhiteSpace(baseDir))
+        {
+            var normalized = NormalizeDirectoryPath(baseDir);
+            var corePath = Path.Combine(normalized, "Core", "AEAssist4.dll");
+            if (File.Exists(corePath))
+                return corePath;
+
+            var legacyCorePath = Path.Combine(normalized, "AEAssist4", "AEAssist4.dll");
+            if (File.Exists(legacyCorePath))
+                return legacyCorePath;
+
+            var directCorePath = Path.Combine(normalized, "AEAssist4.dll");
+            if (File.Exists(directCorePath))
+                return directCorePath;
+        }
+
+        if (!string.IsNullOrWhiteSpace(loaderLocation) && File.Exists(loaderLocation))
+            return loaderLocation;
+
+        var assemblyLocation = typeof(CoreEntry).Assembly.Location;
+        return !string.IsNullOrEmpty(assemblyLocation) && File.Exists(assemblyLocation)
+            ? assemblyLocation
+            : null;
+    }
+
+    private static string ResolveFallbackAssemblyDirectory()
+    {
+        var locationDir = Path.GetDirectoryName(typeof(CoreEntry).Assembly.Location);
+        return !string.IsNullOrWhiteSpace(locationDir) ? locationDir : AppContext.BaseDirectory;
+    }
+
+    private static string ResolveCoreDirectory(string runtimeRoot)
+    {
+        var coreDir = Path.Combine(runtimeRoot, "Core");
+        if (Directory.Exists(coreDir) || File.Exists(Path.Combine(coreDir, "AEAssist4.dll")))
+            return coreDir;
+
+        var legacyDir = Path.Combine(runtimeRoot, "AEAssist4");
+        if (Directory.Exists(legacyDir) || File.Exists(Path.Combine(legacyDir, "AEAssist4.dll")))
+            return legacyDir;
+
+        return runtimeRoot;
+    }
+
+    private static string ResolveResourcesDirectory(string runtimeRoot, string coreDirectory)
+    {
+        var direct = Path.Combine(runtimeRoot, "Resources");
+        if (Directory.Exists(direct))
+            return direct;
+
+        var inCore = Path.Combine(coreDirectory, "Resources");
+        if (Directory.Exists(inCore))
+            return inCore;
+
+        return direct;
+    }
+
+    private static string ResolveLogDirectory(string runtimeRoot, string? pluginConfigDirectory)
+    {
+        var parent = Directory.GetParent(runtimeRoot);
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+            return Path.Combine(parent.FullName, "Log", new DirectoryInfo(runtimeRoot).Name);
+
+        if (!string.IsNullOrWhiteSpace(pluginConfigDirectory))
+            return Path.Combine(NormalizeDirectoryPath(Path.GetFullPath(pluginConfigDirectory)), "Log");
+
+        return Path.Combine(runtimeRoot, "Log");
+    }
+
+    private static bool IsBuildConfigurationDirectory(string name) => name is "Debug" or "Release";
+
+    private static string NormalizeDirectoryPath(string path) => Path.TrimEndingDirectorySeparator(path);
+}

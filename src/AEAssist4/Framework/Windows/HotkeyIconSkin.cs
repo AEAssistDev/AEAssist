@@ -158,7 +158,10 @@ internal sealed class HotkeyIconSkin
 
     private ImTextureID? Load(string fileName)
     {
-        var path = Path.Combine(App.BaseDirectory, "Resources", "Spells", "Icon", fileName);
+        var resourcesDir = string.IsNullOrEmpty(App.ResourcesDirectory)
+            ? Path.Combine(App.BaseDirectory, "Resources")
+            : App.ResourcesDirectory;
+        var path = Path.Combine(resourcesDir, "Spells", "Icon", fileName);
         return _icons.TryGetTexture(path, out var texture) && texture is not null ? texture.Handle : null;
     }
 }
