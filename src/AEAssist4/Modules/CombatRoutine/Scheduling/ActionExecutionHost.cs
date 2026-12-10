@@ -39,6 +39,10 @@ public readonly record struct ExecutionHostState(
     internal bool HoldCasts { get; init; }
     // BMR 从当前副本帧预测的团伤命中时刻，使用帧单调毫秒。
     internal long? RaidwideAtMs { get; init; }
+    // BMR 死刑预测只提供时间，目标必须在当前帧另行确认。
+    internal long? TankBusterAtMs { get; init; }
+    // BMR 允许新动作使用的最大读条时长；空表示没有时限。
+    internal long? MaxCastTimeMs { get; init; }
     // 宿主设置已启用，且热栏请求可以交给当前 ACR。
     internal bool ManualActionsEnabled { get; init; }
 }

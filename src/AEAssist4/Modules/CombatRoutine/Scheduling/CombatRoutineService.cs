@@ -327,6 +327,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ActionsSuppressed = actionsSuppressed,
             HoldCasts = bossMod.HoldCasts,
             RaidwideAtMs = bossMod.RaidwideAtMs,
+            TankBusterAtMs = bossMod.TankBusterAtMs,
+            MaxCastTimeMs = bossMod.MaxCastTimeMs,
             ManualActionsEnabled = CanCaptureManualActions
         };
         if (!isDead && !betweenAreas && !occupied && !actionsSuppressed && _targetSelector is { } selector)

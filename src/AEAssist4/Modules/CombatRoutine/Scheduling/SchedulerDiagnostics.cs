@@ -81,6 +81,15 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     public void NoteSubmitOk(in ActionIntent intent, uint actualId, in ExecutionHostState state, long atMs)
         => _verdicts.NoteSubmitOk(intent, actualId, state, atMs);
 
+    public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs)
+    {
+        if (enabled)
+            _verdicts.NoteCastBlock(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs);
+    }
+
+    public void NoteMitigation(ActionCatalogKey key, uint actualId, IncomingMitigation incoming, bool isPreparation, long atMs)
+        => _verdicts.NoteMitigation(key, actualId, incoming, isPreparation, atMs);
+
     // plan 卡住的两种形态（寄存器版；日志那两条各有 3 秒门控，写在门控之内会让读数最长陈旧 3 秒）。
     public void NotePlanWait(string planKey, string stepKey, long atMs) => _verdicts.NotePlanWait(planKey, stepKey, atMs);
 

@@ -10,20 +10,30 @@ internal sealed class BossModRebornIpc(IDalamudPluginInterface plugins)
     private ICallGateSubscriber<bool>? _movement;
     private ICallGateSubscriber<float>? _timelineRaidwide;
     private ICallGateSubscriber<float>? _predictedRaidwide;
+    private ICallGateSubscriber<float>? _timelineTankBuster;
+    private ICallGateSubscriber<float>? _predictedTankBuster;
+    private ICallGateSubscriber<float>? _maxCastTime;
 
-    public (long? RaidwideAtMs, bool HoldCasts) Read(in CombatFrame frame)
+    public (long? RaidwideAtMs, bool HoldCasts, long? TankBusterAtMs, long? MaxCastTimeMs) Read(in CombatFrame frame)
     {
         if (frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
             return default;
 
         var holdCasts = Read(ref _movement, "BossMod.Movement.IsMoving") == true;
+        var castTime = Read(ref _maxCastTime, "BossMod.Hints.MaxCastTime") * 1000f;
+        // float.MaxValue 表示不限制，0 表示只允许瞬发。向下取整，避免放行超过时限的读条。
+        long? maxCastTimeMs = castTime is >= 0 and < long.MaxValue
+            ? (long)MathF.Floor(castTime.Value)
+            : null;
         if (frame.Encounter.InCombat != true)
-            return (null, holdCasts);
+            return (null, holdCasts, null, maxCastTimeMs);
 
-        var timeline = Normalize(Read(ref _timelineRaidwide, "BossMod.Timeline.NextRaidwideIn"));
-        var predicted = Normalize(Read(ref _predictedRaidwide, "BossMod.Hints.NextRaidwideDamageIn"));
-        var nextRaidwide = Math.Min(timeline, predicted);
-        return (nextRaidwide == long.MaxValue ? null : frame.Header.SampledAtMs + nextRaidwide, holdCasts);
+        var now = frame.Header.SampledAtMs;
+        var raidwide = ImpactAt(now, Read(ref _timelineRaidwide, "BossMod.Timeline.NextRaidwideIn"),
+            Read(ref _predictedRaidwide, "BossMod.Hints.NextRaidwideDamageIn"));
+        var tankBuster = ImpactAt(now, Read(ref _timelineTankBuster, "BossMod.Timeline.NextTankbusterIn"),
+            Read(ref _predictedTankBuster, "BossMod.Hints.NextTankbusterDamageIn"));
+        return (raidwide, holdCasts, tankBuster, maxCastTimeMs);
     }
 
     private bool IsLoaded()
@@ -57,4 +67,10 @@ internal sealed class BossModRebornIpc(IDalamudPluginInterface plugins)
         seconds is > 0 and <= IncomingDamageMitigation.LeadMs / 1000f
             ? (long)Math.Round(seconds.Value * 1000d)
             : long.MaxValue;
+
+    private static long? ImpactAt(long now, float? timeline, float? prediction)
+    {
+        var remaining = Math.Min(Normalize(timeline), Normalize(prediction));
+        return remaining == long.MaxValue ? null : now + remaining;
+    }
 }

@@ -3,6 +3,12 @@ using AEAssist4.Framework.Automation;
 
 namespace AEAssist4.CombatRoutine;
 
+// 调试 RPC 报告候选的触发依据；职业回调仍使用原有请求契约。
+internal enum MitigationHintSource : byte { EnemyCast, DamageMarker, BossModRaidwide, BossModTankBuster }
+
+// 候选保留已核验的目标、施法者以及用于去重的命中时间。
+internal readonly record struct IncomingMitigation(MitigationRequest Request, MitigationHintSource Source);
+
 // 从在线名单的读条和特效标记中选择团减及死刑候选，并跟踪提交与重试。
 internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeActions, Func<IReadOnlySet<uint>?>? tankBusterActions,
     DamageMarkerTracker? damageMarkers)
@@ -14,9 +20,9 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
     private const long RetryDelayMs = 250;
     private readonly List<Reaction> _reactions = [];
 
-    public (MitigationRequest? TankBuster, MitigationRequest? Aoe, MitigationRequest? AllyTankBuster) Find(
+    public (IncomingMitigation? TankBuster, IncomingMitigation? Aoe, IncomingMitigation? AllyTankBuster) Find(
         in CombatFrame frame, bool allowAoe, bool allowTankBuster, bool includePartyTargets, long leadMs = LeadMs,
-        long? raidwideAtMs = null)
+        long? raidwideAtMs = null, long? tankBusterAtMs = null)
     {
         if (frame.Encounter.InCombat != true)
         {
@@ -42,10 +48,14 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
         Span<bool> matchedTankMarkers = stackalloc bool[tankMarkers.Length];
         matchedTankMarkers.Clear();
 
-        MitigationRequest? earliestTankBuster = null;
-        MitigationRequest? earliestAllyTankBuster = null;
-        MitigationRequest? earliestAoe = null;
-        if (knownAoeActions is not null || knownTankBusters is not null)
+        IncomingMitigation? earliestTankBuster = null;
+        IncomingMitigation? earliestAllyTankBuster = null;
+        IncomingMitigation? earliestAoe = null;
+        var matchBmrBuster = canMitigateTankBuster && tankBusterAtMs is { } bmrImpact
+            && bmrImpact - now > ApplicationMarginMs && bmrImpact - now <= leadMs;
+        EntitySnapshot? matchingCast = null;
+        var ambiguous = false;
+        if (knownAoeActions is not null || knownTankBusters is not null || matchBmrBuster)
         {
             foreach (ref readonly var enemy in frame.Entities.Span)
             {
@@ -54,6 +64,11 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                         CastRemainingMs: > ApplicationMarginMs and { } remaining } || remaining > leadMs)
                     continue;
                 var request = new MitigationRequest(enemy.ObjectId, actionId, now + remaining);
+                if (matchBmrBuster && SameImpact(request.ImpactAtMs, tankBusterAtMs!.Value))
+                {
+                    ambiguous |= matchingCast.HasValue;
+                    matchingCast = enemy;
+                }
                 if (knownTankBusters?.Contains(actionId) == true && enemy.CastTargetObjectId is > 0 and { } target
                     && (target == frame.Player.ObjectId || includePartyTargets && DamageMarkerTracker.IsPartyRecipient(frame, target)))
                 {
@@ -85,10 +100,23 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
         }
         if (partyMarker is { } party)
             Consider(party, ref earliestAoe, now);
+        // 倒计时没有目标，也不能用仇恨目标代替。只接收同一时间唯一的敌方读条及其实际受击目标。
+        if (!ambiguous && matchingCast is { CastTargetObjectId: > 0 and var bmrTarget,
+                CastActionId: { } bmrAction, CastRemainingMs: { } bmrRemaining } caster
+            && bmrTarget != caster.ObjectId && knownTankBusters?.Contains(bmrAction) != true
+            && aoeActions?.Invoke()?.Contains(bmrAction) != true
+            && (bmrTarget == frame.Player.ObjectId || includePartyTargets && DamageMarkerTracker.IsPartyRecipient(frame, bmrTarget)))
+        {
+            var buster = new MitigationRequest(caster.ObjectId, bmrAction, now + bmrRemaining) { TargetObjectId = bmrTarget };
+            ref var earliest = ref (bmrTarget == frame.Player.ObjectId ? ref earliestTankBuster : ref earliestAllyTankBuster);
+            if (earliest is not { } localBuster || localBuster.Request.TargetObjectId != bmrTarget
+                || !SameImpact(buster.ImpactAtMs, localBuster.Request.ImpactAtMs))
+                Consider(buster, ref earliest, now, MitigationHintSource.BossModTankBuster);
+        }
         // BMR 只给出命中时间。相近的本地读条或标记保留其来源信息，供职业选择定向减伤。
         if (allowAoe && raidwideAtMs is { } impact && impact - now <= leadMs
-            && (earliestAoe is not { } local || !SameImpact(impact, local.ImpactAtMs)))
-            Consider(new MitigationRequest(0, 0, impact), ref earliestAoe, now);
+            && (earliestAoe is not { } local || !SameImpact(impact, local.Request.ImpactAtMs)))
+            Consider(new MitigationRequest(0, 0, impact), ref earliestAoe, now, MitigationHintSource.BossModRaidwide);
         return (earliestTankBuster, earliestAoe, earliestAllyTankBuster);
     }
 
@@ -97,10 +125,11 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
         && (frame.Encounter.DutyState == DutyState.InProgress
             || frame.Encounter.DutyState != DutyState.Complete && OccultCrescentActionRules.InOccultCrescent(frame.Header.TerritoryId));
 
-    private void Consider(MitigationRequest candidate, ref MitigationRequest? earliest, long now)
+    private void Consider(MitigationRequest candidate, ref IncomingMitigation? earliest, long now, MitigationHintSource? source = null)
     {
-        if (Deadline(candidate) > now && IsEarlier(candidate, earliest) && !AlreadyRequested(candidate))
-            earliest = candidate;
+        if (Deadline(candidate) > now && IsEarlier(candidate, earliest?.Request) && !AlreadyRequested(candidate))
+            earliest = new(candidate, source ?? (candidate.MarkerKind != DamageMarkerKind.None
+                ? MitigationHintSource.DamageMarker : MitigationHintSource.EnemyCast));
     }
 
     // 有相同目标和接近的命中时刻时才合并。标记本身没有可信的敌方动作或施法者 ID。

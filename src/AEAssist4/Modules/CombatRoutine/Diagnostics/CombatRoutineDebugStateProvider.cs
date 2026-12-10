@@ -32,7 +32,7 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
     [
         new(IdentitySection, "Which rotation is selected, which job, and whether diagnostics are recording."),
         new(FrameSection, "The last published frame: header, player, target, encounter, and capped party/aura/entity tables."),
-        new(StateSection, "The host state the scheduler last ran with: GCD, animation lock, casting, weave budget."),
+        new(StateSection, "The host state the scheduler last ran with: GCD, animation lock, casting, weave budget and BossMod hints."),
         new(WindowSection, "The execution window the scheduler last computed: what could be submitted right now."),
         new(SchedulerSection, "Plan state, last result, attempt count and the diagnostic ring buffer."),
         new(VerdictsSection, "The last verdict of each kind. Not published when diagnostics are off."),
@@ -161,6 +161,13 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["latencyMs"] = state.LatencyMs;
         target["safetyMarginMs"] = state.SafetyMarginMs;
         target["weaveLockBudgetMs"] = state.WeaveLockBudgetMs;
+        target["bossMod"] = new JsonObject
+        {
+            ["holdCasts"] = state.HoldCasts,
+            ["maxCastTimeMs"] = state.MaxCastTimeMs,
+            ["raidwideAtMs"] = state.RaidwideAtMs,
+            ["tankBusterAtMs"] = state.TankBusterAtMs
+        };
     }
 
     private static void ProjectWindow(CombatRoutineSnapshot snapshot, JsonObject target)
@@ -244,6 +251,32 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
             ["submitFailure"] = verdicts.SubmitFailureCount,
             ["planAbort"] = verdicts.PlanAbortCount
         };
+        target["lastCastBlock"] = verdicts.LastCastBlock is { } block
+            ? new JsonObject
+            {
+                ["reason"] = block.Movement ? "BossModMovement" : "BossModCastTimeLimit",
+                ["actionKey"] = block.ActionKey.Value,
+                ["actualId"] = block.ActualId,
+                ["castTimeMs"] = block.CastTimeMs,
+                ["maxCastTimeMs"] = block.MaxCastTimeMs,
+                ["atMs"] = block.AtMs
+            }
+            : null;
+        target["lastMitigation"] = verdicts.LastMitigation is { } mitigation
+            ? new JsonObject
+            {
+                ["source"] = mitigation.Incoming.Source.ToString(),
+                ["actionKey"] = mitigation.ActionKey.Value,
+                ["actualId"] = mitigation.ActualId,
+                ["casterObjectId"] = mitigation.Incoming.Request.CasterObjectId,
+                ["enemyActionId"] = mitigation.Incoming.Request.EnemyActionId,
+                ["targetObjectId"] = mitigation.Incoming.Request.TargetObjectId,
+                ["markerKind"] = mitigation.Incoming.Request.MarkerKind.ToString(),
+                ["impactAtMs"] = mitigation.Incoming.Request.ImpactAtMs,
+                ["isPreparation"] = mitigation.IsPreparation,
+                ["atMs"] = mitigation.AtMs
+            }
+            : null;
         target["lastSubmitOk"] = verdicts.LastSubmitOk is { } ok
             ? new JsonObject
             {

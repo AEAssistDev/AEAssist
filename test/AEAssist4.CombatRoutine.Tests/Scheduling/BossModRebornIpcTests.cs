@@ -19,10 +19,12 @@ public sealed class BossModRebornIpcTests
             "get_IsLoaded" => loaded,
             _ => DispatchProxyStub.Default(method.ReturnType)
         });
-        var ipc = CreateIpc(plugin, Gate(() => moving), Gate(() => 2.3f), Gate(() => 1.4f));
+        var maxCastTime = 1.25f;
+        var ipc = CreateIpc(plugin, Gate(() => moving), Gate(() => 2.3f), Gate(() => 1.4f),
+            Gate(() => 2.75f), Gate(() => 1.75f), Gate(() => maxCastTime));
         var frame = DutyFrame();
 
-        Assert.Equal(((long?)2_400, true), ipc.Read(frame));
+        Assert.Equal(((long?)2_400, true, (long?)2_750, (long?)1_250), ipc.Read(frame));
         var outside = frame with { Encounter = frame.Encounter with { DutyState = DutyState.None } };
         Assert.Equal(default, ipc.Read(outside));
         var complete = frame with { Encounter = frame.Encounter with { DutyState = DutyState.Complete } };
@@ -32,7 +34,12 @@ public sealed class BossModRebornIpcTests
         Assert.Equal(default, ipc.Read(frame));
         loaded = true;
         moving = false;
-        Assert.Equal(((long?)3_400, false), ipc.Read(frame with { Header = new(2_000, 1, 1) }));
+        maxCastTime = 0;
+        Assert.Equal(((long?)3_400, false, (long?)3_750, (long?)0), ipc.Read(frame with { Header = new(2_000, 1, 1) }));
+        maxCastTime = float.NaN;
+        Assert.Null(ipc.Read(frame).MaxCastTimeMs);
+        maxCastTime = float.MaxValue;
+        Assert.Null(ipc.Read(frame).MaxCastTimeMs);
     }
 
     [Fact]
@@ -49,11 +56,11 @@ public sealed class BossModRebornIpcTests
             Gate<float>(() => throw new InvalidOperationException("Provider unloaded.")), Gate(() => predicted));
         var frame = DutyFrame();
 
-        Assert.Equal(((long?)null, true), ipc.Read(frame));
+        Assert.Equal(((long?)null, true, (long?)null, (long?)null), ipc.Read(frame));
         predicted = -0.2f;
-        Assert.Equal(((long?)null, true), ipc.Read(frame));
+        Assert.Equal(((long?)null, true, (long?)null, (long?)null), ipc.Read(frame));
         predicted = 1.25f;
-        Assert.Equal(((long?)2_250, true), ipc.Read(frame));
+        Assert.Equal(((long?)2_250, true, (long?)null, (long?)null), ipc.Read(frame));
     }
 
     [Fact]
@@ -73,7 +80,9 @@ public sealed class BossModRebornIpcTests
     };
 
     private static BossModRebornIpc CreateIpc(IExposedPlugin plugin, ICallGateSubscriber<bool> movement,
-        ICallGateSubscriber<float> timeline, ICallGateSubscriber<float> prediction) =>
+        ICallGateSubscriber<float> timeline, ICallGateSubscriber<float> prediction,
+        ICallGateSubscriber<float>? tankTimeline = null, ICallGateSubscriber<float>? tankPrediction = null,
+        ICallGateSubscriber<float>? maxCastTime = null) =>
         new(DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) => method.Name switch
         {
             "get_InstalledPlugins" => new[] { plugin },
@@ -82,6 +91,9 @@ public sealed class BossModRebornIpcTests
                 "BossMod.Movement.IsMoving" => movement,
                 "BossMod.Timeline.NextRaidwideIn" => timeline,
                 "BossMod.Hints.NextRaidwideDamageIn" => prediction,
+                "BossMod.Timeline.NextTankbusterIn" => tankTimeline,
+                "BossMod.Hints.NextTankbusterDamageIn" => tankPrediction,
+                "BossMod.Hints.MaxCastTime" => maxCastTime,
                 _ => throw new InvalidOperationException("Unexpected IPC.")
             },
             _ => DispatchProxyStub.Default(method.ReturnType)

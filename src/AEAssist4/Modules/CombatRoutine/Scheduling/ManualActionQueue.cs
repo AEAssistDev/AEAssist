@@ -58,7 +58,7 @@ internal sealed class ManualActionQueue
     }
 
     public (ActionIntent Intent, FrozenSubmission Frozen)? Select(in ExecutionWindow window, in ExecutionHostState state,
-        IManualActionExecutionHost host, AttemptLedger attempts, IMemApiAction? actions)
+        IManualActionExecutionHost host, AttemptLedger attempts, IMemApiAction? actions, CastSubmissionGate castGate = default)
     {
         for (var i = 0; i < _pending.Count;)
         {
@@ -68,8 +68,13 @@ internal sealed class ManualActionQueue
                 _pending.RemoveAt(i);
                 continue;
             }
-            if (!Allows(intent, window, state) || attempts.HasSubmittedAction(press.ActualId)
-                || state.HoldCasts && actions?.GetCastTimeMs(press.ActualId) is > 0)
+            if (!Allows(intent, window, state) || attempts.HasSubmittedAction(press.ActualId))
+            {
+                i++;
+                continue;
+            }
+            var castTime = castGate.IsRestricted ? actions?.GetCastTimeMs(press.ActualId) : null;
+            if (castGate.Blocks(intent.Kind, castTime, intent.ActionKey, press.ActualId))
             {
                 i++;
                 continue;
@@ -84,7 +89,7 @@ internal sealed class ManualActionQueue
             if (error == ErrorCode.None)
                 return (intent, new FrozenSubmission(ErrorCode.None, press.ActualId, press.Target)
                 {
-                    ExpectedCastTimeMs = actions?.GetCastTimeMs(press.ActualId) ?? 0
+                    ExpectedCastTimeMs = castTime ?? actions?.GetCastTimeMs(press.ActualId) ?? 0
                 });
         }
         return null;

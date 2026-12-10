@@ -23,7 +23,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
         in ExecutionWindow window,
         bool pullOnly = false,
         bool prePullOnly = false,
-        bool holdCasts = false)
+        CastSubmissionGate castGate = default)
     {
         if (pullOnly && !window.CanSubmitGcd && !window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
             return (null, false);
@@ -67,7 +67,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                     continue;
                 if (result.Outcome == ResolverOutcome.Execute &&
                     (CombatActionToggleGate.RejectionReason(callbackFrame, result.Intent, rotation.ActionCatalog) != ErrorCode.None
-                     || holdCasts && ExecutionWindowGates.HoldsCast(callbackFrame, result.Intent)))
+                     || castGate.Blocks(callbackFrame, result.Intent)))
                     continue;
                 if (result.Outcome != ResolverOutcome.NoDecision)
                 {

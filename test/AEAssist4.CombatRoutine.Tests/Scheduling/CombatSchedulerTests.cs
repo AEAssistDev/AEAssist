@@ -83,8 +83,10 @@ public sealed partial class CombatSchedulerTests
         Assert.Null(scheduler.Attempts[0].TargetObjectId);
     }
 
-    [Fact]
-    public void MovementHoldSkipsACastAndLetsTheNextInstantResolverRun()
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, 1_499L)]
+    public void BossModCastRestrictionSkipsACastAndLetsTheNextInstantResolverRun(bool moving, long? maxCastTime)
     {
         var hardcast = Intent(10, ActionLane.Gcd);
         var instant = Intent(11, ActionLane.Gcd);
@@ -99,17 +101,23 @@ public sealed partial class CombatSchedulerTests
             ItemState(instant.ActionKey, 0) with { CastTimeMs = 0, ResolvedId = 11 }
         ];
         WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = spells },
-            State(100, gcd: 0) with { HoldCasts = true }, host, rotation, true, false));
+            State(100, gcd: 0) with { HoldCasts = moving, MaxCastTimeMs = maxCastTime }, host, rotation, true, false));
 
         Assert.Equal(11u, Assert.Single(scheduler.Attempts).ActualId);
+        var block = Assert.IsType<CastBlockVerdict>(scheduler.Verdicts.LastCastBlock);
+        Assert.Equal(moving, block.Movement);
+        Assert.Equal(maxCastTime, block.MaxCastTimeMs);
+        Assert.Equal(1_500L, block.CastTimeMs);
 
         WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = spells },
-            State(300, gcd: 0, cycle: 2), host, rotation, true, false), nowMs: 300);
+            State(300, gcd: 0, cycle: 2) with { MaxCastTimeMs = 1_500 }, host, rotation, true, false), nowMs: 300);
         Assert.Equal(new uint[] { 11, 10 }, scheduler.Attempts.Select(attempt => attempt.ActualId));
     }
 
-    [Fact]
-    public void MovementHoldAllowsTheSameSpellWhenItsCurrentCastTimeIsZero()
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, 0L)]
+    public void BossModCastRestrictionAllowsTheSameSpellWhenItsCurrentCastTimeIsZero(bool moving, long? maxCastTime)
     {
         var spell = Intent(10, ActionLane.Gcd);
         var scheduler = new CombatScheduler();
@@ -126,8 +134,30 @@ public sealed partial class CombatSchedulerTests
         {
             ActionStateSnapshot[] actions = [ItemState(spell.ActionKey, 0) with { CastTimeMs = castTime, ResolvedId = 10 }];
             scheduler.ExecuteFrame(frame with { ActionStates = actions },
-                State(frame.Header.SampledAtMs, gcd: 0) with { HoldCasts = true }, host, rotation, true, false);
+                State(frame.Header.SampledAtMs, gcd: 0) with { HoldCasts = moving, MaxCastTimeMs = maxCastTime }, host, rotation, true, false);
         }
+    }
+
+    [Fact]
+    public void ANewBossModCastLimitDoesNotCancelASubmittedSpell()
+    {
+        var spell = Intent(10, ActionLane.Gcd);
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        using var rotation = new ScriptedRotation([new("spell", ResolverLane.Gcd)], [ResolverResult.Execute(spell)]);
+        ActionStateSnapshot[] spells = [ItemState(spell.ActionKey, 0) with { CastTimeMs = 1_500, ResolvedId = 10 }];
+        WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = spells },
+            State(100, gcd: 0), host, rotation, true, false), nowMs: 100);
+        Assert.Equal(ActionAttemptState.Submitted, Assert.Single(scheduler.Attempts).State);
+        WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = spells },
+            State(200) with { IsCasting = true, MaxCastTimeMs = 0 }, host, rotation, true, false), nowMs: 200);
+        Assert.Equal(ActionAttemptState.Submitted, Assert.Single(scheduler.Attempts).State);
+
+        var effect = new CombatEvent(CombatEventKind.ActionEffect, 7, 10, 1_400, 2, 1);
+        WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = spells },
+            State(1_400) with { MaxCastTimeMs = 0 }, host, rotation, true, false), [effect], 1_400);
+        Assert.Equal(ActionAttemptState.Confirmed, Assert.Single(scheduler.Attempts).State);
+        Assert.Equal(1, host.Requests);
     }
 
     [Fact]

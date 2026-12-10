@@ -5,12 +5,6 @@ namespace AEAssist4.CombatRoutine;
 // 提交门：一个 intent 此刻能不能交出去。调度器提交与优先级请求选择共用同一判定。
 internal static class ExecutionWindowGates
 {
-    public static bool HoldsCast(ActionKind kind, long? castTimeMs) =>
-        kind is ActionKind.Gcd or ActionKind.Ogcd && castTimeMs is > 0;
-
-    public static bool HoldsCast(ICombatFrame frame, ActionIntent intent) =>
-        HoldsCast(intent.Kind, FrameQuery.Action(frame, intent.ActionKey)?.CastTimeMs);
-
     // 共通能力技可以在 GCD 空闲时使用；GCD 转动时仍受常规织入容量和动画锁约束。
     public static bool AllowsFrameworkOgcd(in ExecutionWindow window, in ExecutionHostState state, bool allowPrePull = false)
         => window.OgcdQueueOpen && !window.ClosedForCycle && (allowPrePull || window.PrePullOpenMs is not > 0)
@@ -42,5 +36,29 @@ internal static class ExecutionWindowGates
         if (planStep && window.WeavesThatFit <= 0)
             return false;
         return intent.Weave == WeaveTiming.Asap || window.SecondHalfOpen;
+    }
+}
+
+// 在候选选择及最终提交时检查新的读条。瞬发与已提交的动作不受影响。
+internal readonly struct CastSubmissionGate(bool holdCasts, long? maxCastTimeMs, SchedulerDiagnostics? diagnostics = null, long atMs = 0)
+{
+    public bool IsRestricted => holdCasts || maxCastTimeMs.HasValue;
+
+    public bool Blocks(ICombatFrame frame, in ActionIntent intent)
+    {
+        if (!IsRestricted || intent.Kind is not (ActionKind.Gcd or ActionKind.Ogcd))
+            return false;
+        var action = FrameQuery.Action(frame, intent.ActionKey);
+        return Blocks(intent.Kind, action?.CastTimeMs, intent.ActionKey, action?.ResolvedId);
+    }
+
+    public bool Blocks(ActionKind kind, long? castTimeMs, ActionCatalogKey key, uint? actionId)
+    {
+        if (kind is not (ActionKind.Gcd or ActionKind.Ogcd) || castTimeMs is not > 0
+            || !holdCasts && !(castTimeMs > maxCastTimeMs))
+            return false;
+
+        diagnostics?.NoteCastBlock(key, actionId, castTimeMs.Value, maxCastTimeMs, holdCasts, atMs);
+        return true;
     }
 }

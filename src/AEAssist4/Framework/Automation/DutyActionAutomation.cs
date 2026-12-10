@@ -35,7 +35,7 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
     }
 
     public DutyActionChoice? Select(in CombatFrame frame, bool gcdOpen, bool ogcdOpen, float gcdRemainingMs, Func<uint, bool> pending,
-        MitigationRequest? damage = null, bool holdCasts = false)
+        MitigationRequest? damage = null, CastSubmissionGate castGate = default)
     {
         if ((!gcdOpen && !ogcdOpen) || frame.Player.IsDead != false || frame.Encounter.CountdownRemainingMs is >= 0
             || configuration.DutyActions is not { AutoUseOccultCrescentActions: true } settings
@@ -68,7 +68,9 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
             if (selected is not { } proposed)
                 continue;
             var castTime = actions.GetCastTimeMs(id);
-            if (castTime > 0 && (holdCasts || frame.Player.IsMoving != false || policy[OnlyInstant] != 0))
+            var kind = rule.IsGcd ? ActionKind.Gcd : ActionKind.Ogcd;
+            if (castGate.Blocks(kind, castTime, rule.Key, id)
+                || castTime > 0 && (frame.Player.IsMoving != false || policy[OnlyInstant] != 0))
                 continue;
             var applicationDelayMs = castTime + (rule.IsGcd ? gcdWaitMs : 0);
             long? deadline = null;
@@ -88,7 +90,7 @@ internal sealed class DutyActionAutomation(Configuration configuration, IMemApiA
                 continue;
 
             var intentTarget = proposed.ObjectId == frame.Player.ObjectId ? ActionTarget.Self : ActionTarget.ForObjectId(proposed.ObjectId);
-            var intent = new ActionIntent(rule.Key, rule.IsGcd ? ActionKind.Gcd : ActionKind.Ogcd,
+            var intent = new ActionIntent(rule.Key, kind,
                 rule.IsGcd ? ActionLane.Gcd : ActionLane.Ogcd, intentTarget, DeadlineMs: deadline, Source: Source);
             best = new(intent, id, castTime, proposed);
             bestRank = rank;

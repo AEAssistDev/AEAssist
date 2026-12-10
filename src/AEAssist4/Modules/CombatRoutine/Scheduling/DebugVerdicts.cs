@@ -30,6 +30,14 @@ public readonly record struct SubmitVerdict(
     // 发生时刻（帧时间轴）。
     long AtMs);
 
+// 新读条被 BMR 走位信号或最长读条时限暂缓。
+internal readonly record struct CastBlockVerdict(ActionCatalogKey ActionKey, uint? ActualId, long CastTimeMs,
+    long? MaxCastTimeMs, bool Movement, long AtMs);
+
+// 最近一次提交的减伤及其触发依据，保留命中时刻与已确认的受击目标。
+internal readonly record struct MitigationVerdict(ActionCatalogKey ActionKey, uint ActualId,
+    IncomingMitigation Incoming, bool IsPreparation, long AtMs);
+
 // 一次被拒的提交（覆盖 `Submit` 里六个静默失败分支）。
 public readonly record struct SubmitFailureVerdict(
     // 拒因码：同一个 ActionKey 在不同失败分支上会拿到不同的码。
@@ -158,7 +166,11 @@ public sealed record DebugVerdictSnapshot(
     // 提交被拒次数。
     long SubmitFailureCount,
     // plan 中止次数。
-    long PlanAbortCount);
+    long PlanAbortCount)
+{
+    internal CastBlockVerdict? LastCastBlock { get; init; }
+    internal MitigationVerdict? LastMitigation { get; init; }
+}
 
 // 寄存器的持有者：就地改写上面那些字段，`Capture` 时才分配一次快照。
 //
@@ -169,6 +181,8 @@ public sealed record DebugVerdictSnapshot(
 internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
 {
     private long _sequence;
+    private CastBlockVerdict? _castBlock;
+    private MitigationVerdict? _mitigation;
     private long _atMs;
     private long _frameSequence;
     private long _lastFrameAtMs;
@@ -204,6 +218,18 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
         _submitFailure = new(code, intent.ActionKey.Value, intent.Lane, intent.Source,
             window.CanSubmitGcd, window.CanSubmitOgcd, window.ClosedForCycle, window.GcdRemainingMs, atMs);
         _submitFailureCount++;
+        Advance(atMs);
+    }
+
+    public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs)
+    {
+        _castBlock = new(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs);
+        Advance(atMs);
+    }
+
+    public void NoteMitigation(ActionCatalogKey key, uint actualId, IncomingMitigation incoming, bool isPreparation, long atMs)
+    {
+        _mitigation = new(key, actualId, incoming, isPreparation, atMs);
         Advance(atMs);
     }
 
@@ -252,7 +278,11 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
     public DebugVerdictSnapshot Capture() => new(
         _sequence, _atMs, diagnosticsEnabled, _frameSequence, _lastFrameAtMs,
         _submitOk, _submitFailure, _planTransition, _planWait, _planWindowBlock, _noDecision, _requestRejected, _fault,
-        _submitOkCount, _submitFailureCount, _planAbortCount);
+        _submitOkCount, _submitFailureCount, _planAbortCount)
+    {
+        LastCastBlock = _castBlock,
+        LastMitigation = _mitigation
+    };
 
     private void Advance(long atMs)
     {

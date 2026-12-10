@@ -20,6 +20,50 @@ public sealed class MitigationSchedulingTests
     private const string TankPath = "vfx/lockon/eff/tank_lockon.avfx";
 
     [Theory]
+    [InlineData(7ul, false, false, true)]
+    [InlineData(0ul, false, false, false)]
+    [InlineData(8ul, false, false, false)]
+    [InlineData(7ul, true, false, false)]
+    [InlineData(7ul, false, true, false)]
+    public void BossModTankBusterRequiresOneMatchingCastWithAConfirmedTarget(ulong target, bool ambiguous, bool mismatchedTime, bool expected)
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true }, aoeActions: null);
+        using var rotation = new MitigationRotation(tankBuster: true);
+        var enemy = Enemy(30, 26153, 1_800) with { CastTargetObjectId = target == 0 ? null : target };
+        var frame = Frame(1_000, ambiguous ? [enemy, Enemy(31, 44, 1_850)] : [enemy]);
+        frame = frame with { Player = frame.Player with { Role = JobRole.Tank } };
+        var state = State(1_000, gcd: 0) with { TankBusterAtMs = mismatchedTime ? 2_100 : 2_750 };
+
+        Assert.Equal(expected, scheduler.ExecuteFrame(frame, state, new Host(), rotation, true, false).Succeeded);
+        Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
+        if (expected)
+        {
+            Assert.Equal(new MitigationRequest(30, 26153, 2_800) { TargetObjectId = 7 }, rotation.LastRequest);
+            var verdict = Assert.IsType<MitigationVerdict>(scheduler.Verdicts.LastMitigation);
+            Assert.Equal(MitigationHintSource.BossModTankBuster, verdict.Incoming.Source);
+        }
+    }
+
+    [Fact]
+    public void AListedTankBusterKeepsItsNativeSourceAndIsHandledOnlyOnce()
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true }, aoeActions: null,
+            tankBusterActions: static () => new HashSet<uint> { 26153 });
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: true);
+        var enemy = Enemy(30, 26153, 1_800) with { CastTargetObjectId = 7 };
+        var frame = Frame(1_000, [enemy]);
+        frame = frame with { Player = frame.Player with { Role = JobRole.Tank } };
+        Assert.True(scheduler.ExecuteFrame(frame, State(1_000, gcd: 0) with { TankBusterAtMs = 2_750 },
+            host, rotation, true, false).Succeeded);
+        Assert.Equal(MitigationHintSource.EnemyCast, scheduler.Verdicts.LastMitigation?.Incoming.Source);
+
+        frame = frame with { Header = new(1_200, 1, 1), Entities = new[] { enemy with { CastRemainingMs = 1_600 } } };
+        Assert.False(scheduler.ExecuteFrame(frame, State(1_200, gcd: 0, cycle: 2), host, rotation, true, false).Succeeded);
+        Assert.Equal(1, rotation.TankBusterCalls);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void BossModRaidwideUsesTheExistingMitigationSwitchAndActionPath(bool enabled)
