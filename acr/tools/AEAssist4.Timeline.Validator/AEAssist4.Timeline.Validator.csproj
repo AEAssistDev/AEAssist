@@ -63,6 +63,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Studio\StudioAssets\index.html" LogicalName="AEAssist4.Timeline.Validator.Studio.index.html" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="..\..\config\job-profiles\*.json">
       <Link>job-profiles\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

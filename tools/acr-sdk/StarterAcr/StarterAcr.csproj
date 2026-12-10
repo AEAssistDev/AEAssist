@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Platforms>x64</Platforms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- Rename AssemblyName and folder name together so ACR/<Name>/<Name>.dll matches. -->
+    <AssemblyName>StarterAcr</AssemblyName>
+  </PropertyGroup>
+
+  <!-- Host contracts are provided by AEAssist4 at runtime (Private="false"). -->
+  <ItemGroup>
+    <Reference Include="AEAssist4.CombatRoutine.Contracts">
+      <HintPath>..\lib\AEAssist4.CombatRoutine.Contracts.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AEAssist4.JobPack.Contracts">
+      <HintPath>..\lib\AEAssist4.JobPack.Contracts.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AEAssist4.ACR.Common">
+      <HintPath>..\lib\AEAssist4.ACR.Common.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- AEAssist4 compile-time analyzers (AEAS0001-AEAS0011). -->
+  <ItemGroup>
+    <Analyzer Include="..\lib\AEAssist4.Analyzers.dll" />
+  </ItemGroup>
+
+  <!-- Embedded i18n resource tables resolved by folder sourceId and ".loc.{lang}.json". -->
+  <ItemGroup>
+    <EmbeddedResource Include="loc\zh-CN.json" WithCulture="false" LogicalName="$(AssemblyName).loc.zh-CN.json" />
+    <EmbeddedResource Include="loc\en.json" WithCulture="false" LogicalName="$(AssemblyName).loc.en.json" />
+  </ItemGroup>
+
+  <!-- Optional deploy target: pass -p:AEAssistAcrRoot=<path-to-ACR-root> to copy into ACR/<Name>/. -->
+  <Target Name="DeployToAEAssist" AfterTargets="Build" Condition="'$(AEAssistAcrRoot)' != ''">
+    <PropertyGroup>
+      <_DeployDir>$([MSBuild]::EnsureTrailingSlash('$(AEAssistAcrRoot)'))$(AssemblyName)\</_DeployDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(_DeployDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(_DeployDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).pdb" DestinationFolder="$(_DeployDir)" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetDir)AEAssist4.ACR.Common.dll" DestinationFolder="$(_DeployDir)" Condition="Exists('$(TargetDir)AEAssist4.ACR.Common.dll')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

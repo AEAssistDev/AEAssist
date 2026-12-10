@@ -11,6 +11,7 @@
 
 `docs/` 只放现行参考，不设 plans/archive/history/design 子目录。
 仓库分两半：宿主以 `AEAssist4.sln` 为根，ACR 以 `acr/AEAssist.ACR.sln` 为根。单仓形态下 ACR 用 `ProjectReference` 引用宿主工程（`Private=false`，不读宿主源码、不复制宿主 DLL 进包目录）；独立仓形态下替换为宿主编译产物。
+发布构建（`build-release.bat`）除插件本体与 `ACR/` 外，还会打包外部时间轴工具包 `Output/<Config>/TimelineSkills/`（含 CLI 与时间轴技能）与外部自研 ACR 开发套件 `Output/<Config>/AcrSdk/`（含 `StarterAcr` 模板、`lib/`、`verify-acr.bat` 与 `aeassist4-acr-author` 技能）。
 
 ## `AGENTS.md` 索引
 

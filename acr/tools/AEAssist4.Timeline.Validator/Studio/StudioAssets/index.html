@@ -1,0 +1,2002 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AEAssist4 Timeline Studio</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #131c31;
+    --panel2: #19243c;
+    --panel3: #0f172a;
+    --border: #2a3954;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent2: #0ea5e9;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --purple: #a855f7;
+    --pink: #ec4899;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  button, input, select, textarea {
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--panel3);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+  }
+  button {
+    cursor: pointer;
+    background: var(--panel2);
+    font-weight: 500;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  button:hover { border-color: var(--accent); background: #1e2d4a; }
+  button.primary { background: #0369a1; border-color: #0284c7; color: #f8fafc; }
+  button.primary:hover { background: #0284c7; }
+  button.success { background: #15803d; border-color: #16a34a; color: #f8fafc; }
+  button.success:hover { background: #16a34a; }
+  button.danger { background: #7f1d1d; border-color: #dc2626; color: #fee2e2; }
+  button.danger:hover { background: #991b1b; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 700; color: var(--accent); letter-spacing: 0.2px; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    border-radius: 999px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .status-banner {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 6px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    max-width: 520px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .status-ok { border-color: var(--green); color: #bbf7d0; }
+  .status-err { border-color: var(--red); color: #fecaca; }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 14px;
+    background: var(--panel2);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 8px;
+    border-right: 1px solid var(--border);
+  }
+  .toolbar-group:last-child { border-right: none; }
+  .toolbar label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+  .toolbar select.file-sel { max-width: 200px; }
+  .toolbar input.path-inp { width: 170px; }
+
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    grid-template-rows: 1fr 240px;
+    grid-template-areas:
+      "gantt inspector"
+      "drawer inspector";
+  }
+  @media (max-width: 1100px) {
+    .workspace {
+      grid-template-columns: 1fr;
+      grid-template-rows: 340px auto 240px;
+      grid-template-areas: "gantt" "inspector" "drawer";
+      overflow-y: auto;
+    }
+  }
+
+  .gantt-wrap {
+    grid-area: gantt;
+    overflow: auto;
+    background: #080d1a;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    user-select: none;
+  }
+  .gantt-inner { min-width: 100%; position: relative; }
+  .track {
+    display: flex;
+    border-bottom: 1px solid #162136;
+    min-height: 54px;
+    align-items: stretch;
+  }
+  .track.ruler { min-height: 28px; height: 28px; background: #0f172a; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 6; }
+  .track-label {
+    width: 160px;
+    min-width: 160px;
+    padding: 6px 10px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    position: sticky;
+    left: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .track-label small { font-weight: 400; font-size: 10px; color: #64748b; }
+  .track-lane { position: relative; flex: 1; min-height: 54px; }
+  .track.ruler .track-lane { min-height: 28px; }
+  .tick {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid #1e293b;
+    font-size: 10px;
+    color: var(--muted);
+    padding: 4px 0 0 4px;
+    pointer-events: none;
+  }
+
+  .phase-bg {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px dashed rgba(56, 189, 248, 0.35);
+    pointer-events: none;
+  }
+  .phase-tag {
+    position: absolute;
+    top: 2px;
+    left: 4px;
+    font-size: 10px;
+    color: #7dd3fc;
+    background: rgba(15, 23, 42, 0.78);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .marker-trigger {
+    position: absolute;
+    top: 2px;
+    padding: 1px 5px;
+    font-size: 10px;
+    border-radius: 4px;
+    background: rgba(236, 72, 153, 0.22);
+    border: 1px solid var(--pink);
+    color: #fbcfe8;
+    white-space: nowrap;
+    z-index: 2;
+  }
+  .bar {
+    position: absolute;
+    height: 24px;
+    border-radius: 5px;
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 22px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.2);
+    z-index: 3;
+  }
+  .bar:hover { filter: brightness(1.18); z-index: 6; }
+  .bar.selected { outline: 2px solid #facc15; z-index: 7; }
+  .bar.draggable { cursor: grab; }
+  .bar.draggable:active { cursor: grabbing; }
+  .bar-window { background: rgba(245, 158, 11, 0.25); border-color: #f59e0b; color: #fde68a; top: 4px; height: 20px; line-height: 18px; }
+  .bar-ev-Low { background: rgba(100, 116, 139, 0.35); border-color: #64748b; top: 26px; }
+  .bar-ev-Medium { background: rgba(56, 189, 248, 0.32); border-color: #38bdf8; top: 26px; }
+  .bar-ev-High { background: rgba(245, 158, 11, 0.38); border-color: #f59e0b; top: 26px; }
+  .bar-ev-Lethal { background: rgba(239, 68, 68, 0.45); border-color: #ef4444; top: 26px; }
+  .bar-burst-allowed { background: rgba(34, 197, 94, 0.30); border-color: #22c55e; color: #bbf7d0; top: 14px; }
+  .bar-burst-forbidden { background: rgba(239, 68, 68, 0.30); border-color: #ef4444; color: #fecaca; top: 14px; }
+  .bar-mit { background: rgba(168, 85, 247, 0.35); border-color: #a855f7; color: #f3e8ff; }
+  .cd-span {
+    position: absolute;
+    height: 12px;
+    background: rgba(168, 85, 247, 0.11);
+    border: 1px dashed rgba(168, 85, 247, 0.45);
+    border-radius: 3px;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .bar-rule { background: rgba(14, 165, 233, 0.30); border-color: #0ea5e9; color: #e0f2fe; }
+  .bar-script { background: rgba(236, 72, 153, 0.25); border-color: #ec4899; color: #fce7f3; }
+
+  .badge-m {
+    display: inline-block;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 0 4px;
+    margin-left: 4px;
+    border-radius: 3px;
+    background: #eab308;
+    color: #0f172a;
+    line-height: 14px;
+  }
+
+  .inspector {
+    grid-area: inspector;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    padding: 10px 12px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .inspector h2 { margin: 0; font-size: 13px; color: var(--accent); display: flex; align-items: center; justify-content: space-between; }
+  .insp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .form-grid { display: grid; grid-template-columns: 92px 1fr; gap: 6px 8px; align-items: center; font-size: 12px; }
+  .form-grid label { color: var(--muted); }
+  .form-grid input, .form-grid select, .form-grid textarea { width: 100%; }
+  .insp-note { display: flex; flex-direction: column; gap: 4px; }
+  .insp-note label { font-size: 12px; color: var(--muted); }
+  .insp-note textarea { min-height: 70px; resize: vertical; }
+  .insp-empty { color: var(--muted); font-size: 12px; padding: 12px 0; }
+
+  .drawer {
+    grid-area: drawer;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .tab-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 10px 0 10px;
+    background: var(--panel2);
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-bottom: none;
+    padding: 6px 12px;
+    color: var(--muted);
+    background: transparent;
+  }
+  .tab-btn.active { background: var(--panel); color: var(--accent); border-color: var(--border); }
+  .tab-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; }
+  .tab-pane { display: none; height: 100%; }
+  .tab-pane.active { display: flex; flex-direction: column; gap: 8px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+  tr.finding-row:hover td { background: rgba(56, 189, 248, 0.10); cursor: pointer; }
+  .sev-error { color: #fca5a5; font-weight: 600; }
+  .sev-warning { color: #fde68a; font-weight: 600; }
+  .sev-info { color: #93c5fd; }
+
+  .script-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .code-editor {
+    flex: 1;
+    width: 100%;
+    min-height: 140px;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 12px;
+    line-height: 1.45;
+    resize: none;
+  }
+  .prompt-preview {
+    flex: 1;
+    width: 100%;
+    min-height: 140px;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    resize: none;
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.78);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: min(900px, 92vw);
+    height: min(720px, 88vh);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    padding: 12px;
+    gap: 8px;
+  }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; }
+  .modal textarea { flex: 1; font-family: Consolas, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>AEAssist4 Timeline Studio</h1>
+    <span class="pill" id="pillEnc">Encounter: -</span>
+    <span class="pill" id="pillAcr">ACR: -</span>
+    <span class="pill" id="pillDirty" style="display:none;border-color:#f59e0b;color:#fde68a;">未保存修改</span>
+  </div>
+  <div id="statusBanner" class="status-banner">就绪</div>
+</header>
+
+<div class="toolbar">
+  <div class="toolbar-group">
+    <label>副本轴
+      <select id="encSelect" class="file-sel"><option value="">-- 选择副本轴 --</option></select>
+    </label>
+    <input id="encPathInput" class="path-inp" type="text" placeholder="或输入 .encounter.json 路径" />
+  </div>
+  <div class="toolbar-group">
+    <label>职业轴
+      <select id="jobSelect" class="file-sel"><option value="">-- 选择职业轴 --</option></select>
+    </label>
+    <input id="jobPathInput" class="path-inp" type="text" placeholder="或输入 .job.json 路径" />
+    <button id="btnLoad" type="button">加载</button>
+  </div>
+  <div class="toolbar-group">
+    <label>阶段/分支
+      <select id="phaseFilter"><option value="">全部阶段</option></select>
+    </label>
+    <label>缩放
+      <input id="zoomSlider" type="range" min="2" max="28" value="10" />
+      <span id="zoomLabel">10 px/s</span>
+    </label>
+  </div>
+  <div class="toolbar-group">
+    <button id="btnValidate" class="primary" type="button">校验 (L1–L5)</button>
+    <button id="btnSaveInplace" type="button">保存到原文件</button>
+    <button id="btnDeploy" class="success" type="button">部署到 AEAssist4 本体</button>
+    <button id="btnCopyPrompt" type="button">复制 AI 修改指令</button>
+    <button id="btnRawJson" type="button">原始 JSON</button>
+  </div>
+</div>
+
+<div class="workspace">
+  <div class="gantt-wrap" id="ganttWrap">
+    <div class="gantt-inner" id="ganttInner"></div>
+  </div>
+
+  <aside class="inspector">
+    <h2>
+      <span>节点检查器</span>
+      <span class="pill" id="selectedBadge">未选中</span>
+    </h2>
+    <div class="insp-actions">
+      <button id="btnAddNode" type="button">新增节点</button>
+      <button id="btnDeleteNode" class="danger" type="button" disabled>删除节点</button>
+      <button id="btnToggleLock" type="button" disabled>锁定/解锁</button>
+      <button id="btnUndo" type="button" disabled>撤销</button>
+    </div>
+    <div id="inspEmpty" class="insp-empty">点击甘特图上的爆发、减伤、规则或 Boss 机制节点查看与编辑属性；支持横向拖拽调整时机（自动吸附 100ms 并标记为 manual）。</div>
+    <div id="inspForm" style="display:none;flex-direction:column;gap:8px;">
+      <div class="form-grid" id="inspFields"></div>
+      <div class="insp-note">
+        <label for="inspAiNote">给 AI 的批注</label>
+        <textarea id="inspAiNote" placeholder="例如：此团减需提前到读条前 4s；此处爆发延后至转场落地..."></textarea>
+      </div>
+    </div>
+  </aside>
+
+  <section class="drawer">
+    <div class="tab-bar">
+      <button class="tab-btn active" data-tab="report" type="button">校验报告 (L1–L5) <span id="tabReportBadge"></span></button>
+      <button class="tab-btn" data-tab="scripts" type="button">C# 脚本 <span id="tabScriptsBadge"></span></button>
+      <button class="tab-btn" data-tab="prompt" type="button">AI 修改指令预览</button>
+    </div>
+    <div class="tab-body">
+      <div class="tab-pane active" id="pane-report">
+        <div id="reportSummary" style="font-size:12px;color:var(--muted);">尚未执行校验。点击“校验 (L1–L5)”运行五级校验。</div>
+        <div style="flex:1;overflow:auto;">
+          <table>
+            <thead>
+              <tr><th>层级</th><th>级别</th><th>代码</th><th>信息</th><th>位置</th></tr>
+            </thead>
+            <tbody id="findingsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="pane-scripts">
+        <div class="script-toolbar">
+          <label>当前脚本
+            <select id="scriptSelect"></select>
+          </label>
+          <button id="btnAddScript" type="button">+ 新增脚本</button>
+          <button id="btnRemoveScript" class="danger" type="button">移除脚本</button>
+          <span style="font-size:11px;color:var(--muted);">脚本会在“校验 (L1–L5)”与保存/部署时同步提交编译。</span>
+        </div>
+        <textarea id="scriptEditor" class="code-editor" spellcheck="false" placeholder="// 选择或新增 C# 脚本..."></textarea>
+      </div>
+
+      <div class="tab-pane" id="pane-prompt">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:12px;color:var(--muted);">根据手动修改、锁定项、AI 批注与最新校验诊断实时生成：</span>
+          <button id="btnCopyPrompt2" type="button">复制到剪贴板</button>
+        </div>
+        <textarea id="promptPreview" class="prompt-preview" readonly></textarea>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="modal-backdrop" id="rawModal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong style="font-size:14px;color:var(--accent);">原始 JSON 编辑器（.job.json）</strong>
+      <div style="display:flex;gap:8px;">
+        <button id="btnApplyRawJson" class="primary" type="button">应用修改</button>
+        <button id="btnCloseRawJson" type="button">关闭</button>
+      </div>
+    </div>
+    <textarea id="rawJsonText" spellcheck="false"></textarea>
+  </div>
+</div>
+
+<datalist id="dlCommands"></datalist>
+<datalist id="dlMutations"></datalist>
+<datalist id="dlHotkeys"></datalist>
+<datalist id="dlScripts"></datalist>
+
+<script>
+(() => {
+  'use strict';
+
+  const state = {
+    serverState: null,
+    encounterDoc: null,
+    jobDoc: null,
+    scripts: [], // [{ relativePath, content, path }]
+    activeScriptPath: '',
+    selected: null, // { lane: 'event'|'burst'|'mitigation'|'rule'|'script', index: number, key: string }
+    annotations: {}, // key -> string
+    lastReport: null,
+    undoStack: [],
+    dirty: false,
+    phaseLayout: { starts: {}, durations: {}, order: [] },
+    drag: null
+  };
+
+  const $ = id => document.getElementById(id);
+
+  function setStatus(text, kind) {
+    const el = $('statusBanner');
+    el.textContent = text;
+    el.className = 'status-banner' + (kind === 'ok' ? ' status-ok' : kind === 'err' ? ' status-err' : '');
+  }
+
+  function setDirty(v) {
+    state.dirty = !!v;
+    $('pillDirty').style.display = state.dirty ? 'inline-flex' : 'none';
+  }
+
+  function fmtMs(ms) {
+    const neg = ms < 0;
+    const abs = Math.abs(ms);
+    const s = abs / 1000;
+    const m = Math.floor(s / 60);
+    const r = (s - m * 60).toFixed(1).padStart(4, '0');
+    return `${neg ? '-' : ''}${String(m).padStart(2, '0')}:${r}`;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function deepClone(obj) {
+    return obj ? JSON.parse(JSON.stringify(obj)) : null;
+  }
+
+  function pushUndo() {
+    if (!state.jobDoc) return;
+    state.undoStack.push({
+      jobDoc: deepClone(state.jobDoc),
+      scripts: deepClone(state.scripts)
+    });
+    if (state.undoStack.length > 30) state.undoStack.shift();
+    $('btnUndo').disabled = state.undoStack.length === 0;
+  }
+
+  function undo() {
+    if (state.undoStack.length === 0) return;
+    const prev = state.undoStack.pop();
+    state.jobDoc = prev.jobDoc;
+    state.scripts = prev.scripts;
+    $('btnUndo').disabled = state.undoStack.length === 0;
+    setDirty(true);
+    renderAll();
+    setStatus('已撤销上一步修改', 'ok');
+  }
+
+  function estimatePhaseDuration(phase) {
+    let maxEv = 0;
+    for (const ev of (phase.events || [])) {
+      maxEv = Math.max(maxEv, Number(ev.offsetMs || 0) + Math.max(1000, Number(ev.castMs || 0)));
+    }
+    let maxWin = 0;
+    for (const w of (phase.windows || [])) {
+      maxWin = Math.max(maxWin, Number(w.offsetMs || 0) + Number(w.durationMs || 0));
+    }
+    let maxTime = 0;
+    for (const tr of (phase.transitions || [])) {
+      const trig = tr.trigger || {};
+      if (String(trig.kind || '').toLowerCase() === 'time') {
+        maxTime = Math.max(maxTime, Number(trig.atMs || 0));
+      }
+    }
+    return Math.max(1000, maxEv, maxWin, maxTime);
+  }
+
+  function computePhaseLayout() {
+    const sched = (state.encounterDoc && state.encounterDoc.schedule) || (state.jobDoc && state.jobDoc.schedule) || {};
+    const lengthMs = Number(sched.lengthMs || 180000);
+    const pg = sched.phaseGraph;
+    const starts = {};
+    const durations = {};
+    const order = [];
+
+    if (pg && Array.isArray(pg.phases) && pg.phases.length > 0) {
+      const byId = {};
+      for (const p of pg.phases) {
+        if (p && p.id) byId[p.id] = p;
+      }
+      const initial = pg.initialPhaseId;
+      if (initial && byId[initial]) {
+        starts[initial] = 0;
+        const queue = [initial];
+        while (queue.length > 0) {
+          const pid = queue.shift();
+          const ph = byId[pid];
+          const dur = estimatePhaseDuration(ph);
+          durations[pid] = dur;
+          for (const tr of (ph.transitions || [])) {
+            const target = tr.targetPhaseId;
+            if (target && byId[target] && starts[target] === undefined) {
+              starts[target] = Math.min(lengthMs, starts[pid] + dur);
+              queue.push(target);
+            }
+          }
+        }
+      }
+      for (const p of pg.phases) {
+        if (!p || !p.id) continue;
+        if (starts[p.id] === undefined) starts[p.id] = 0;
+        if (durations[p.id] === undefined) durations[p.id] = estimatePhaseDuration(p);
+        order.push(p);
+      }
+    } else {
+      starts['global'] = 0;
+      durations['global'] = lengthMs;
+    }
+
+    state.phaseLayout = { starts, durations, order, lengthMs };
+  }
+
+  function getPhaseStart(phaseId) {
+    if (!phaseId || phaseId === 'global') return 0;
+    return state.phaseLayout.starts[phaseId] ?? 0;
+  }
+
+  function findPhaseForAbsMs(absMs) {
+    let chosen = 'global';
+    let bestStart = -1;
+    for (const p of state.phaseLayout.order) {
+      const st = state.phaseLayout.starts[p.id] ?? 0;
+      if (st <= absMs && st >= bestStart) {
+        bestStart = st;
+        chosen = p.id;
+      }
+    }
+    return chosen;
+  }
+
+  function buildEventLookup() {
+    const sched = (state.encounterDoc && state.encounterDoc.schedule) || (state.jobDoc && state.jobDoc.schedule) || {};
+    const map = {};
+    for (const ev of (sched.events || [])) {
+      const pid = ev.phaseId || 'global';
+      const absMs = getPhaseStart(pid) + Number(ev.offsetMs || 0);
+      map[ev.id] = { ev, phaseId: pid, absMs };
+    }
+    const pg = sched.phaseGraph;
+    if (pg && Array.isArray(pg.phases)) {
+      for (const p of pg.phases) {
+        for (const ev of (p.events || [])) {
+          const pid = ev.phaseId || p.id;
+          const absMs = getPhaseStart(pid) + Number(ev.offsetMs || 0);
+          map[ev.id] = { ev, phaseId: pid, absMs };
+        }
+      }
+    }
+    return map;
+  }
+
+  function getActiveCapabilityManifest() {
+    const caps = (state.serverState && state.serverState.capabilities) || [];
+    const acrId = state.jobDoc && state.jobDoc.acrId;
+    if (!acrId) return caps[0] || null;
+    return caps.find(c => c.acrId === acrId) || null;
+  }
+
+  function getActiveProfile() {
+    const profiles = (state.serverState && state.serverState.jobProfiles) || [];
+    const acrId = state.jobDoc && state.jobDoc.acrId;
+    if (!acrId) return null;
+    return profiles.find(p => p.acrId === acrId) || null;
+  }
+
+  function lookupCooldownMs(commandOrAction) {
+    const profile = getActiveProfile();
+    if (!profile || !Array.isArray(profile.mitigationProfile)) return 0;
+    const hit = profile.mitigationProfile.find(m => m.command === commandOrAction || m.actionKey === commandOrAction);
+    return hit ? Number(hit.cooldownMs || 0) : 0;
+  }
+
+  function refreshDatalists() {
+    const manifest = getActiveCapabilityManifest();
+    const fill = (id, list) => {
+      const dl = $(id);
+      dl.innerHTML = '';
+      for (const item of (list || [])) {
+        const opt = document.createElement('option');
+        opt.value = item;
+        dl.appendChild(opt);
+      }
+    };
+    fill('dlCommands', manifest ? manifest.commandNames : []);
+    fill('dlMutations', manifest ? manifest.mutationKeys : []);
+    fill('dlHotkeys', manifest ? manifest.hotkeyKeys : []);
+
+    const scriptEntries = new Set();
+    for (const s of state.scripts) {
+      const re = /if\s*\(\s*name\s*==\s*"([^"]+)"/g;
+      let m;
+      while ((m = re.exec(s.content || '')) !== null) scriptEntries.add(m[1]);
+    }
+    fill('dlScripts', Array.from(scriptEntries));
+  }
+
+  function applyServerState(srv) {
+    state.serverState = srv;
+    state.encounterDoc = srv.encounter && srv.encounter.json ? JSON.parse(srv.encounter.json) : null;
+    state.jobDoc = srv.job && srv.job.json ? JSON.parse(srv.job.json) : null;
+    state.scripts = (srv.scripts || []).map(s => ({
+      relativePath: s.relativePath,
+      content: s.content || '',
+      path: s.path || ''
+    }));
+    state.activeScriptPath = state.scripts.length > 0 ? state.scripts[0].relativePath : '';
+    state.selected = null;
+    state.undoStack = [];
+    $('btnUndo').disabled = true;
+    setDirty(false);
+
+    const encSel = $('encSelect');
+    const curEnc = (srv.encounter && srv.encounter.path) || '';
+    encSel.innerHTML = '<option value="">-- 选择副本轴 --</option>';
+    for (const item of (srv.discoveredEncounters || [])) {
+      const opt = document.createElement('option');
+      opt.value = item.path;
+      opt.textContent = item.territoryId ? `[${item.territoryId}] ${item.name}` : item.name;
+      encSel.appendChild(opt);
+    }
+    encSel.value = curEnc;
+    $('encPathInput').value = curEnc;
+
+    const jobSel = $('jobSelect');
+    const curJob = (srv.job && srv.job.path) || '';
+    jobSel.innerHTML = '<option value="">-- 选择职业轴 --</option>';
+    for (const item of (srv.discoveredJobs || [])) {
+      const opt = document.createElement('option');
+      opt.value = item.path;
+      opt.textContent = item.acrId ? `[${item.acrId}] ${item.name}` : item.name;
+      jobSel.appendChild(opt);
+    }
+    jobSel.value = curJob;
+    $('jobPathInput').value = curJob;
+
+    $('pillEnc').textContent = `Encounter: ${(srv.encounter && srv.encounter.encounterId) || (state.jobDoc && state.jobDoc.encounterId) || '-'}`;
+    $('pillAcr').textContent = `ACR: ${(srv.job && srv.job.acrId) || '-'}`;
+
+    computePhaseLayout();
+    const phaseFilter = $('phaseFilter');
+    const prevPhase = phaseFilter.value;
+    phaseFilter.innerHTML = '<option value="">全部阶段</option>';
+    for (const p of state.phaseLayout.order) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = `${p.id} (${p.name || p.id})`;
+      phaseFilter.appendChild(opt);
+    }
+    phaseFilter.value = prevPhase;
+
+    refreshDatalists();
+    renderAll();
+  }
+
+  function getRuleAtMs(rule) {
+    const when = rule && (rule.when || rule.condition);
+    if (!when) return { phaseId: 'global', absMs: 0, editableTiming: false };
+    let phaseId = 'global';
+    let localMs = 0;
+    let absMs = 0;
+    let editable = false;
+
+    const scan = node => {
+      if (!node || typeof node !== 'object') return;
+      if (node.kind === 'phase' && node.fact === 'PhaseId' && typeof node.value === 'string') {
+        phaseId = node.value;
+      } else if (node.kind === 'phase' && node.fact === 'PhaseElapsedMs') {
+        localMs = Number(node.value || 0);
+        editable = true;
+      } else if (node.kind === 'encounter' && node.fact === 'CombatElapsedMs') {
+        absMs = Number(node.value || 0);
+        editable = true;
+      }
+      if (Array.isArray(node.operands)) node.operands.forEach(scan);
+      if (node.operand) scan(node.operand);
+    };
+    scan(when);
+
+    const finalAbs = absMs > 0 ? absMs : getPhaseStart(phaseId) + localMs;
+    return { phaseId, absMs: finalAbs, editableTiming: editable };
+  }
+
+  function setRuleAtMs(rule, newAbsMs) {
+    const when = rule && (rule.when || rule.condition);
+    if (!when) return;
+    let phaseId = 'global';
+    const findPhase = n => {
+      if (!n || typeof n !== 'object') return;
+      if (n.kind === 'phase' && n.fact === 'PhaseId' && typeof n.value === 'string') phaseId = n.value;
+      if (Array.isArray(n.operands)) n.operands.forEach(findPhase);
+    };
+    findPhase(when);
+
+    let updated = false;
+    const patch = n => {
+      if (!n || typeof n !== 'object') return;
+      if (n.kind === 'phase' && n.fact === 'PhaseElapsedMs') {
+        n.value = Math.max(0, Math.round(newAbsMs - getPhaseStart(phaseId)));
+        updated = true;
+      } else if (n.kind === 'encounter' && n.fact === 'CombatElapsedMs') {
+        n.value = Math.max(0, Math.round(newAbsMs));
+        updated = true;
+      }
+      if (Array.isArray(n.operands)) n.operands.forEach(patch);
+      if (n.operand) patch(n.operand);
+    };
+    patch(when);
+
+    if (!updated) {
+      // 若规则原为非时间条件，不强行破坏原有结构；保留触发条件。
+    }
+  }
+
+  function getMitigationSpec(m, eventMap) {
+    const evInfo = m.eventId && eventMap[m.eventId];
+    const phaseId = m.phaseId || (evInfo ? evInfo.phaseId : 'global');
+    const phaseStart = getPhaseStart(phaseId);
+    const baseOffset = m.offsetMs !== undefined && m.offsetMs !== null
+      ? Number(m.offsetMs)
+      : (evInfo ? Number(evInfo.ev.offsetMs || 0) : 0);
+    const leadMs = Number(m.leadMs || 0);
+    const triggerOffset = Math.max(0, baseOffset - leadMs);
+    const absMs = phaseStart + triggerOffset;
+
+    let actionKind = 'command';
+    let target = m.command || '';
+    if (m.setting) { actionKind = 'mutation'; target = m.setting; }
+    else if (m.hotkey) { actionKind = 'hotkey'; target = m.hotkey; }
+    else if (m.action && typeof m.action === 'object') {
+      if (m.action.kind === 'setting') { actionKind = 'mutation'; target = m.action.mutationKey || ''; }
+      else if (m.action.kind === 'hotkey') { actionKind = 'hotkey'; target = m.action.hotkeyKey || ''; }
+      else if (m.action.kind === 'script') { actionKind = 'script'; target = m.action.entry || ''; }
+      else if (m.action.kind === 'command') { actionKind = 'command'; target = m.action.name || ''; }
+    }
+
+    return { phaseId, phaseStart, absMs, leadMs, actionKind, target };
+  }
+
+  function applyActionToMitigation(m, actionKind, target) {
+    delete m.command;
+    delete m.setting;
+    delete m.hotkey;
+    delete m.action;
+    delete m.actions;
+    if (actionKind === 'command') m.command = target;
+    else if (actionKind === 'mutation') m.setting = target;
+    else if (actionKind === 'hotkey') m.hotkey = target;
+    else if (actionKind === 'script') m.action = { kind: 'script', entry: target };
+  }
+
+  function getRuleActionSpec(rule) {
+    const arr = rule.then || rule.actions || [];
+    const first = Array.isArray(arr) && arr.length > 0 ? arr[0] : null;
+    if (!first) return { actionKind: 'command', target: '' };
+    if (first.kind === 'setting') return { actionKind: 'mutation', target: first.mutationKey || '' };
+    if (first.kind === 'hotkey') return { actionKind: 'hotkey', target: first.hotkeyKey || '' };
+    if (first.kind === 'script') return { actionKind: 'script', target: first.entry || '' };
+    return { actionKind: 'command', target: first.name || '' };
+  }
+
+  function applyActionToRule(rule, actionKind, target) {
+    let act;
+    if (actionKind === 'mutation') act = { kind: 'setting', mutationKey: target };
+    else if (actionKind === 'hotkey') act = { kind: 'hotkey', hotkeyKey: target };
+    else if (actionKind === 'script') act = { kind: 'script', entry: target };
+    else act = { kind: 'command', name: target };
+
+    if (rule.then) rule.then = [act];
+    else rule.actions = [act];
+  }
+
+  function renderGantt() {
+    computePhaseLayout();
+    const { starts, durations, order, lengthMs } = state.phaseLayout;
+    const pxPerSec = Number($('zoomSlider').value);
+    $('zoomLabel').textContent = `${pxPerSec} px/s`;
+    const phaseFilter = $('phaseFilter').value;
+
+    const laneWidth = Math.max(900, Math.ceil((lengthMs / 1000) * pxPerSec) + 120);
+    const gantt = $('ganttInner');
+    gantt.style.width = `${laneWidth + 160}px`;
+    gantt.innerHTML = '';
+
+    const xOf = ms => Math.round((ms / 1000) * pxPerSec);
+    const wOf = (s, e) => Math.max(12, xOf(e) - xOf(s));
+
+    // Ruler
+    const ruler = document.createElement('div');
+    ruler.className = 'track ruler';
+    ruler.innerHTML = '<div class="track-label">时间轴</div><div class="track-lane"></div>';
+    const rLane = ruler.querySelector('.track-lane');
+    const stepMs = pxPerSec >= 16 ? 5000 : pxPerSec >= 10 ? 10000 : 30000;
+    for (let t = 0; t <= lengthMs; t += stepMs) {
+      const tick = document.createElement('div');
+      tick.className = 'tick';
+      tick.style.left = `${xOf(t)}px`;
+      tick.textContent = fmtMs(t);
+      rLane.appendChild(tick);
+    }
+    gantt.appendChild(ruler);
+
+    function createLane(title, subtitle) {
+      const row = document.createElement('div');
+      row.className = 'track';
+      row.innerHTML = `<div class="track-label">${title}<small>${subtitle}</small></div><div class="track-lane"></div>`;
+      const lane = row.querySelector('.track-lane');
+      for (const p of order) {
+        if (phaseFilter && p.id !== phaseFilter) continue;
+        const bg = document.createElement('div');
+        bg.className = 'phase-bg';
+        bg.style.left = `${xOf(starts[p.id] || 0)}px`;
+        bg.style.width = `${wOf(starts[p.id] || 0, (starts[p.id] || 0) + (durations[p.id] || 1000))}px`;
+        const tag = document.createElement('span');
+        tag.className = 'phase-tag';
+        tag.textContent = p.id;
+        bg.appendChild(tag);
+        lane.appendChild(bg);
+      }
+      gantt.appendChild(row);
+      return lane;
+    }
+
+    const sched = (state.encounterDoc && state.encounterDoc.schedule) || (state.jobDoc && state.jobDoc.schedule) || {};
+    const eventMap = buildEventLookup();
+
+    // Lane 1: Boss Mechanics / Damage Events & Downtime & Phase Triggers
+    const lane1 = createLane('Lane 1 · Boss 机制', '伤害 / 停手 / 转场');
+    lane1.style.minHeight = '64px';
+
+    for (const seg of (sched.segments || [])) {
+      if (phaseFilter) continue;
+      const bar = document.createElement('div');
+      bar.className = 'bar bar-window';
+      bar.style.left = `${xOf(seg.startMs)}px`;
+      bar.style.width = `${wOf(seg.startMs, seg.endMs)}px`;
+      bar.textContent = `${seg.window || 'untargetable'} (${fmtMs(seg.startMs)}-${fmtMs(seg.endMs)})`;
+      bar.title = bar.textContent;
+      lane1.appendChild(bar);
+    }
+
+    for (const p of order) {
+      if (phaseFilter && p.id !== phaseFilter) continue;
+      const pStart = starts[p.id] || 0;
+      for (const w of (p.windows || [])) {
+        const s = pStart + Number(w.offsetMs || 0);
+        const e = s + Number(w.durationMs || 0);
+        const bar = document.createElement('div');
+        bar.className = 'bar bar-window';
+        bar.style.left = `${xOf(s)}px`;
+        bar.style.width = `${wOf(s, e)}px`;
+        bar.textContent = `${w.window || 'untargetable'}${w.targetId ? ` (${w.targetId})` : ''}`;
+        lane1.appendChild(bar);
+      }
+      for (const tr of (p.transitions || [])) {
+        const trig = tr.trigger || {};
+        const kind = String(trig.kind || '').toLowerCase();
+        const at = kind === 'time' ? pStart + Number(trig.atMs || 0) : pStart + (durations[p.id] || 1000) - 2000;
+        const marker = document.createElement('div');
+        marker.className = 'marker-trigger';
+        marker.style.left = `${xOf(Math.max(0, at))}px`;
+        if (kind === 'hpbelow') marker.textContent = `→ ${tr.targetPhaseId} (HP<${trig.hpPercent}%)`;
+        else if (kind === 'time') marker.textContent = `→ ${tr.targetPhaseId} (${Math.round((trig.atMs || 0) / 1000)}s)`;
+        else marker.textContent = `→ ${tr.targetPhaseId} (${trig.kind})`;
+        lane1.appendChild(marker);
+      }
+    }
+
+    const allEvents = Object.values(eventMap)
+      .filter(item => !phaseFilter || item.phaseId === phaseFilter)
+      .sort((a, b) => a.absMs - b.absMs);
+
+    allEvents.forEach((item, idx) => {
+      const ev = item.ev;
+      const bar = document.createElement('div');
+      const key = `event:${ev.id}`;
+      bar.className = `bar bar-ev-${ev.severity || 'Medium'}${state.selected && state.selected.key === key ? ' selected' : ''}`;
+      bar.style.left = `${xOf(item.absMs)}px`;
+      bar.style.width = `${wOf(item.absMs, item.absMs + Math.max(1800, Number(ev.castMs || 0)))}px`;
+      bar.textContent = `${ev.name || ev.id} [${ev.kind || 'Mechanic'}]`;
+      bar.title = `${ev.id} @ ${fmtMs(item.absMs)} (${ev.damageType || 'Unknown'}/${ev.severity || 'Medium'})`;
+      bar.addEventListener('click', evClick => {
+        evClick.stopPropagation();
+        selectItem({ lane: 'event', index: idx, key, eventInfo: item });
+      });
+      lane1.appendChild(bar);
+    });
+
+    // Lane 2: Burst Control
+    const lane2 = createLane('Lane 2 · 爆发控制', 'burstHold / burstResume');
+    const burstWindows = state.jobDoc
+      ? (Array.isArray(state.jobDoc.burstPlan) ? state.jobDoc.burstPlan : (state.jobDoc.burstPlan && state.jobDoc.burstPlan.windows) || [])
+      : [];
+
+    burstWindows.forEach((b, idx) => {
+      if (phaseFilter && b.phaseId && b.phaseId !== phaseFilter) return;
+      const key = `burst:${idx}`;
+      const isHold = String(b.mode || 'allowed').toLowerCase() === 'forbidden';
+      const bar = document.createElement('div');
+      bar.className = `bar draggable ${isHold ? 'bar-burst-forbidden' : 'bar-burst-allowed'}${state.selected && state.selected.key === key ? ' selected' : ''}`;
+      bar.style.left = `${xOf(b.startMs)}px`;
+      bar.style.width = `${wOf(b.startMs, b.endMs)}px`;
+      bar.innerHTML = `${b.locked ? '🔒 ' : ''}${isHold ? 'burstHold' : 'burstResume'} ${fmtMs(b.startMs)}${b.origin === 'manual' ? '<span class="badge-m">M</span>' : ''}`;
+      bar.title = b.reason || bar.textContent;
+      attachDragAndSelect(bar, { lane: 'burst', index: idx, key }, () => Number(b.startMs), newStartMs => {
+        const dur = Math.max(500, Number(b.endMs) - Number(b.startMs));
+        b.startMs = Math.max(0, newStartMs);
+        b.endMs = b.startMs + dur;
+        b.origin = 'manual';
+        const pId = b.phaseId || findPhaseForAbsMs(b.startMs);
+        b.phaseId = pId;
+        b.offsetMs = Math.max(0, b.startMs - getPhaseStart(pId));
+      });
+      lane2.appendChild(bar);
+    });
+
+    // Lane 3: Mitigation & Utility Actions
+    const lane3 = createLane('Lane 3 · 减伤与功能', 'Mitigation / Utility + CD');
+    const mits = (state.jobDoc && state.jobDoc.mitigationPlan) || [];
+    const mitSpecs = [];
+    mits.forEach((m, idx) => {
+      const spec = getMitigationSpec(m, eventMap);
+      if (phaseFilter && spec.phaseId !== phaseFilter) return;
+      mitSpecs.push({ m, idx, spec });
+    });
+    const mitRows = Math.max(1, Math.min(3, Math.ceil(mitSpecs.length > 0 ? 2 : 1)));
+    lane3.style.minHeight = `${mitRows * 32 + 12}px`;
+
+    mitSpecs.forEach(({ m, idx, spec }, visualIdx) => {
+      const rowTop = 6 + (visualIdx % 2) * 28;
+      const key = `mitigation:${idx}`;
+      const cdMs = lookupCooldownMs(spec.target);
+      if (cdMs > 0) {
+        const cdDiv = document.createElement('div');
+        cdDiv.className = 'cd-span';
+        cdDiv.style.top = `${rowTop + 6}px`;
+        cdDiv.style.left = `${xOf(spec.absMs)}px`;
+        cdDiv.style.width = `${wOf(spec.absMs, spec.absMs + cdMs)}px`;
+        cdDiv.title = `CD: ${Math.round(cdMs / 1000)}s`;
+        lane3.appendChild(cdDiv);
+      }
+
+      const bar = document.createElement('div');
+      bar.className = `bar draggable bar-mit${state.selected && state.selected.key === key ? ' selected' : ''}`;
+      bar.style.top = `${rowTop}px`;
+      bar.style.left = `${xOf(spec.absMs)}px`;
+      bar.style.width = `${wOf(spec.absMs, spec.absMs + Math.max(2500, spec.leadMs))}px`;
+      bar.innerHTML = `${m.locked ? '🔒 ' : ''}${spec.target || m.id || 'mit'}${m.origin === 'manual' ? '<span class="badge-m">M</span>' : ''}`;
+      bar.title = `${spec.target} @ ${fmtMs(spec.absMs)} (event=${m.eventId}, lead=${spec.leadMs}ms)`;
+      attachDragAndSelect(bar, { lane: 'mitigation', index: idx, key }, () => spec.absMs, newAbsMs => {
+        const newLocal = Math.max(0, newAbsMs - spec.phaseStart);
+        m.offsetMs = newLocal + spec.leadMs;
+        m.origin = 'manual';
+      });
+      lane3.appendChild(bar);
+    });
+
+    // Lane 4: Reactive Rules & Script Hooks
+    const lane4 = createLane('Lane 4 · 规则与脚本', 'rules[] & scripts[]');
+    const rules = (state.jobDoc && state.jobDoc.rules) || [];
+    let lane4Row = 0;
+    rules.forEach((rule, idx) => {
+      const rInfo = getRuleAtMs(rule);
+      if (phaseFilter && rInfo.phaseId !== phaseFilter) return;
+      const key = `rule:${idx}`;
+      const act = getRuleActionSpec(rule);
+      const top = 6 + (lane4Row % 2) * 28;
+      lane4Row++;
+      const bar = document.createElement('div');
+      bar.className = `bar draggable bar-rule${state.selected && state.selected.key === key ? ' selected' : ''}`;
+      bar.style.top = `${top}px`;
+      bar.style.left = `${xOf(rInfo.absMs)}px`;
+      bar.style.width = '140px';
+      bar.innerHTML = `${rule.locked ? '🔒 ' : ''}${rule.id || act.target || `rule[${idx}]`}${rule.origin === 'manual' ? '<span class="badge-m">M</span>' : ''}`;
+      bar.title = `${rule.id || 'rule'}: ${act.actionKind} -> ${act.target}`;
+      attachDragAndSelect(bar, { lane: 'rule', index: idx, key }, () => rInfo.absMs, newAbsMs => {
+        setRuleAtMs(rule, newAbsMs);
+        rule.origin = 'manual';
+      });
+      lane4.appendChild(bar);
+    });
+
+    state.scripts.forEach((sc, idx) => {
+      const key = `script:${idx}`;
+      const bar = document.createElement('div');
+      bar.className = `bar bar-script${state.selected && state.selected.key === key ? ' selected' : ''}`;
+      bar.style.top = `${6 + ((lane4Row + idx) % 2) * 28}px`;
+      bar.style.left = `${8 + idx * 145}px`;
+      bar.style.width = '136px';
+      bar.textContent = `C# ${sc.relativePath}`;
+      bar.addEventListener('click', evClick => {
+        evClick.stopPropagation();
+        selectItem({ lane: 'script', index: idx, key });
+        state.activeScriptPath = sc.relativePath;
+        renderScriptsTab();
+        activateTab('scripts');
+      });
+      lane4.appendChild(bar);
+    });
+  }
+
+  function attachDragAndSelect(el, selection, getStartMs, applyNewMs) {
+    el.addEventListener('mousedown', ev => {
+      if (ev.button !== 0) return;
+      ev.stopPropagation();
+      const pxPerSec = Number($('zoomSlider').value);
+      const startX = ev.clientX;
+      const origMs = getStartMs();
+      let dragged = false;
+      let pushed = false;
+
+      const onMove = mv => {
+        const dx = mv.clientX - startX;
+        if (!dragged && Math.abs(dx) < 4) return;
+        if (!pushed) {
+          pushUndo();
+          pushed = true;
+        }
+        dragged = true;
+        const deltaMs = (dx / pxPerSec) * 1000;
+        const snapped = Math.max(0, Math.round((origMs + deltaMs) / 100) * 100);
+        applyNewMs(snapped);
+        setDirty(true);
+        state.selected = selection;
+        renderGantt();
+        renderInspector();
+        renderPromptPreview();
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        if (!dragged) {
+          selectItem(selection);
+        }
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  function selectItem(sel) {
+    state.selected = sel;
+    renderGantt();
+    renderInspector();
+  }
+
+  function renderInspector() {
+    const sel = state.selected;
+    const fields = $('inspFields');
+    const empty = $('inspEmpty');
+    const form = $('inspForm');
+    fields.innerHTML = '';
+
+    if (!sel) {
+      $('selectedBadge').textContent = '未选中';
+      $('btnDeleteNode').disabled = true;
+      $('btnToggleLock').disabled = true;
+      empty.style.display = 'block';
+      form.style.display = 'none';
+      return;
+    }
+
+    empty.style.display = 'none';
+    form.style.display = 'flex';
+    $('selectedBadge').textContent = sel.key;
+    $('inspAiNote').value = state.annotations[sel.key] || '';
+    $('inspAiNote').oninput = () => {
+      state.annotations[sel.key] = $('inspAiNote').value;
+      renderPromptPreview();
+    };
+
+    const addField = (label, inputEl) => {
+      const lbl = document.createElement('label');
+      lbl.textContent = label;
+      fields.appendChild(lbl);
+      fields.appendChild(inputEl);
+    };
+
+    const makePhaseSelect = (curPhase, onChange) => {
+      const s = document.createElement('select');
+      const optG = document.createElement('option');
+      optG.value = 'global';
+      optG.textContent = 'global';
+      s.appendChild(optG);
+      for (const p of state.phaseLayout.order) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.id;
+        s.appendChild(opt);
+      }
+      s.value = curPhase || 'global';
+      s.onchange = () => onChange(s.value);
+      return s;
+    };
+
+    if (sel.lane === 'event') {
+      $('btnDeleteNode').disabled = true;
+      $('btnToggleLock').disabled = true;
+      const ev = sel.eventInfo.ev;
+      const ro = v => { const i = document.createElement('input'); i.value = v; i.readOnly = true; return i; };
+      addField('id', ro(ev.id || ''));
+      addField('atMs', ro(String(sel.eventInfo.absMs)));
+      addField('phase', ro(sel.eventInfo.phaseId));
+      addField('类型/伤害', ro(`${ev.kind || ''} / ${ev.damageType || ''} / ${ev.severity || ''}`));
+      addField('读条(ms)', ro(String(ev.castMs || 0)));
+      return;
+    }
+
+    if (sel.lane === 'script') {
+      $('btnDeleteNode').disabled = false;
+      $('btnToggleLock').disabled = true;
+      const sc = state.scripts[sel.index];
+      const inp = document.createElement('input');
+      inp.value = sc ? sc.relativePath : '';
+      inp.readOnly = true;
+      addField('脚本路径', inp);
+      return;
+    }
+
+    $('btnDeleteNode').disabled = false;
+    $('btnToggleLock').disabled = false;
+
+    if (sel.lane === 'burst') {
+      const arr = Array.isArray(state.jobDoc.burstPlan) ? state.jobDoc.burstPlan : state.jobDoc.burstPlan.windows;
+      const b = arr[sel.index];
+      if (!b) return;
+
+      const idInp = document.createElement('input');
+      idInp.value = `burst[${sel.index}]`;
+      idInp.readOnly = true;
+      addField('id', idInp);
+
+      const atInp = document.createElement('input');
+      atInp.type = 'number';
+      atInp.step = '100';
+      atInp.value = String(b.startMs);
+      atInp.onchange = () => {
+        pushUndo();
+        const dur = Math.max(500, Number(b.endMs) - Number(b.startMs));
+        b.startMs = Math.max(0, Number(atInp.value || 0));
+        b.endMs = b.startMs + dur;
+        b.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('atMs (start)', atInp);
+
+      const endInp = document.createElement('input');
+      endInp.type = 'number';
+      endInp.step = '100';
+      endInp.value = String(b.endMs);
+      endInp.onchange = () => {
+        pushUndo();
+        b.endMs = Math.max(b.startMs + 500, Number(endInp.value || 0));
+        b.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('endMs', endInp);
+
+      addField('phase', makePhaseSelect(b.phaseId || 'global', val => {
+        pushUndo();
+        b.phaseId = val === 'global' ? null : val;
+        b.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      }));
+
+      const modeSel = document.createElement('select');
+      ['forbidden', 'allowed'].forEach(m => {
+        const o = document.createElement('option');
+        o.value = m;
+        o.textContent = m === 'forbidden' ? 'forbidden (hold)' : 'allowed (burst)';
+        modeSel.appendChild(o);
+      });
+      modeSel.value = String(b.mode || 'allowed').toLowerCase();
+      modeSel.onchange = () => {
+        pushUndo();
+        b.mode = modeSel.value;
+        b.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('mode', modeSel);
+
+      const lockCb = document.createElement('input');
+      lockCb.type = 'checkbox';
+      lockCb.checked = !!b.locked;
+      lockCb.onchange = () => {
+        pushUndo();
+        b.locked = lockCb.checked;
+        b.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('locked', lockCb);
+
+      const origSel = makeOriginSelect(b.origin, val => {
+        pushUndo();
+        b.origin = val;
+        setDirty(true);
+        renderAll();
+      });
+      addField('origin', origSel);
+      return;
+    }
+
+    if (sel.lane === 'mitigation') {
+      const m = state.jobDoc.mitigationPlan[sel.index];
+      if (!m) return;
+      const eventMap = buildEventLookup();
+      const spec = getMitigationSpec(m, eventMap);
+
+      const idInp = document.createElement('input');
+      idInp.value = m.id || '';
+      idInp.onchange = () => {
+        pushUndo();
+        m.id = idInp.value.trim() || undefined;
+        m.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('id', idInp);
+
+      const atInp = document.createElement('input');
+      atInp.type = 'number';
+      atInp.step = '100';
+      atInp.value = String(spec.absMs);
+      atInp.onchange = () => {
+        pushUndo();
+        const newAbs = Math.max(0, Number(atInp.value || 0));
+        const localTrig = Math.max(0, newAbs - spec.phaseStart);
+        m.offsetMs = localTrig + spec.leadMs;
+        m.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('atMs', atInp);
+
+      addField('phase', makePhaseSelect(spec.phaseId, val => {
+        pushUndo();
+        m.phaseId = val === 'global' ? null : val;
+        m.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      }));
+
+      addActionKindAndTargetFields(spec.actionKind, spec.target, (newKind, newTarget) => {
+        pushUndo();
+        applyActionToMitigation(m, newKind, newTarget);
+        m.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      }, addField);
+
+      const lockCb = document.createElement('input');
+      lockCb.type = 'checkbox';
+      lockCb.checked = !!m.locked;
+      lockCb.onchange = () => {
+        pushUndo();
+        m.locked = lockCb.checked;
+        m.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('locked', lockCb);
+
+      addField('origin', makeOriginSelect(m.origin, val => {
+        pushUndo();
+        m.origin = val;
+        setDirty(true);
+        renderAll();
+      }));
+      return;
+    }
+
+    if (sel.lane === 'rule') {
+      const rule = state.jobDoc.rules[sel.index];
+      if (!rule) return;
+      const rInfo = getRuleAtMs(rule);
+      const act = getRuleActionSpec(rule);
+
+      const idInp = document.createElement('input');
+      idInp.value = rule.id || '';
+      idInp.onchange = () => {
+        pushUndo();
+        rule.id = idInp.value.trim() || undefined;
+        rule.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('id', idInp);
+
+      const atInp = document.createElement('input');
+      atInp.type = 'number';
+      atInp.step = '100';
+      atInp.value = String(rInfo.absMs);
+      atInp.onchange = () => {
+        pushUndo();
+        setRuleAtMs(rule, Math.max(0, Number(atInp.value || 0)));
+        rule.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('atMs', atInp);
+
+      addField('phase', makePhaseSelect(rInfo.phaseId, val => {
+        pushUndo();
+        if (val !== 'global') {
+          rule.when = {
+            kind: 'all',
+            operands: [
+              { kind: 'phase', fact: 'PhaseId', op: 'Equal', value: val },
+              { kind: 'phase', fact: 'PhaseElapsedMs', op: 'GreaterOrEqual', value: Math.max(0, rInfo.absMs - getPhaseStart(val)) }
+            ]
+          };
+        } else {
+          rule.when = { kind: 'encounter', fact: 'CombatElapsedMs', op: 'GreaterOrEqual', value: rInfo.absMs };
+        }
+        rule.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      }));
+
+      addActionKindAndTargetFields(act.actionKind, act.target, (newKind, newTarget) => {
+        pushUndo();
+        applyActionToRule(rule, newKind, newTarget);
+        rule.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      }, addField);
+
+      const repSel = document.createElement('select');
+      ['once', 'everyFrame', 'cooldown'].forEach(r => {
+        const o = document.createElement('option');
+        o.value = r;
+        o.textContent = r;
+        repSel.appendChild(o);
+      });
+      repSel.value = rule.repeat || 'once';
+      repSel.onchange = () => {
+        pushUndo();
+        rule.repeat = repSel.value;
+        rule.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('repeat', repSel);
+
+      const lockCb = document.createElement('input');
+      lockCb.type = 'checkbox';
+      lockCb.checked = !!rule.locked;
+      lockCb.onchange = () => {
+        pushUndo();
+        rule.locked = lockCb.checked;
+        rule.origin = 'manual';
+        setDirty(true);
+        renderAll();
+      };
+      addField('locked', lockCb);
+
+      addField('origin', makeOriginSelect(rule.origin, val => {
+        pushUndo();
+        rule.origin = val;
+        setDirty(true);
+        renderAll();
+      }));
+    }
+  }
+
+  function makeOriginSelect(cur, onChange) {
+    const sel = document.createElement('select');
+    ['auto', 'manual'].forEach(v => {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = v;
+      sel.appendChild(o);
+    });
+    sel.value = cur === 'manual' ? 'manual' : 'auto';
+    sel.onchange = () => onChange(sel.value);
+    return sel;
+  }
+
+  function addActionKindAndTargetFields(curKind, curTarget, onApply, addField) {
+    const kindSel = document.createElement('select');
+    [['command', 'command'], ['mutation', 'mutation'], ['hotkey', 'hotkey'], ['script', 'script']].forEach(([val, lbl]) => {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = lbl;
+      kindSel.appendChild(o);
+    });
+    kindSel.value = curKind;
+
+    const targetInp = document.createElement('input');
+    targetInp.value = curTarget;
+    const syncList = () => {
+      targetInp.setAttribute('list',
+        kindSel.value === 'command' ? 'dlCommands'
+        : kindSel.value === 'mutation' ? 'dlMutations'
+        : kindSel.value === 'hotkey' ? 'dlHotkeys' : 'dlScripts');
+    };
+    syncList();
+
+    kindSel.onchange = () => {
+      syncList();
+      onApply(kindSel.value, targetInp.value.trim());
+    };
+    targetInp.onchange = () => onApply(kindSel.value, targetInp.value.trim());
+
+    addField('动作类型', kindSel);
+    addField('目标键', targetInp);
+  }
+
+  function addNewNode() {
+    if (!state.jobDoc) {
+      setStatus('请先加载或创建 .job.json', 'err');
+      return;
+    }
+    pushUndo();
+    const manifest = getActiveCapabilityManifest();
+    const defaultCmd = (manifest && manifest.commandNames && manifest.commandNames[0]) || 'mit.party.troubadour';
+    const eventMap = buildEventLookup();
+    const firstEv = Object.values(eventMap)[0];
+    const phaseId = state.phaseLayout.order.length > 0 ? state.phaseLayout.order[0].id : 'global';
+
+    if (firstEv) {
+      if (!Array.isArray(state.jobDoc.mitigationPlan)) state.jobDoc.mitigationPlan = [];
+      const newIdx = state.jobDoc.mitigationPlan.length;
+      state.jobDoc.mitigationPlan.push({
+        id: `manual-mit-${newIdx + 1}`,
+        eventId: firstEv.ev.id,
+        phaseId: firstEv.phaseId === 'global' ? undefined : firstEv.phaseId,
+        offsetMs: Number(firstEv.ev.offsetMs || 0),
+        leadMs: 3000,
+        command: defaultCmd,
+        origin: 'manual',
+        locked: false
+      });
+      state.selected = { lane: 'mitigation', index: newIdx, key: `mitigation:${newIdx}` };
+    } else {
+      if (!Array.isArray(state.jobDoc.rules)) state.jobDoc.rules = [];
+      const newIdx = state.jobDoc.rules.length;
+      state.jobDoc.rules.push({
+        id: `manual-rule-${newIdx + 1}`,
+        when: phaseId !== 'global'
+          ? { kind: 'all', operands: [{ kind: 'phase', fact: 'PhaseId', op: 'Equal', value: phaseId }, { kind: 'phase', fact: 'PhaseElapsedMs', op: 'GreaterOrEqual', value: 5000 }] }
+          : { kind: 'encounter', fact: 'CombatElapsedMs', op: 'GreaterOrEqual', value: 5000 },
+        then: [{ kind: 'command', name: defaultCmd }],
+        repeat: 'once',
+        origin: 'manual',
+        locked: false
+      });
+      state.selected = { lane: 'rule', index: newIdx, key: `rule:${newIdx}` };
+    }
+    setDirty(true);
+    renderAll();
+    setStatus('已新增手动节点', 'ok');
+  }
+
+  function deleteSelectedNode() {
+    const sel = state.selected;
+    if (!sel || !state.jobDoc) return;
+    pushUndo();
+    if (sel.lane === 'burst') {
+      const arr = Array.isArray(state.jobDoc.burstPlan) ? state.jobDoc.burstPlan : state.jobDoc.burstPlan.windows;
+      arr.splice(sel.index, 1);
+    } else if (sel.lane === 'mitigation') {
+      state.jobDoc.mitigationPlan.splice(sel.index, 1);
+    } else if (sel.lane === 'rule') {
+      state.jobDoc.rules.splice(sel.index, 1);
+    } else if (sel.lane === 'script') {
+      const sc = state.scripts[sel.index];
+      if (sc) removeScriptByPath(sc.relativePath);
+    }
+    state.selected = null;
+    setDirty(true);
+    renderAll();
+    setStatus('已删除节点', 'ok');
+  }
+
+  function toggleLockSelected() {
+    const sel = state.selected;
+    if (!sel || !state.jobDoc) return;
+    let obj = null;
+    if (sel.lane === 'burst') {
+      const arr = Array.isArray(state.jobDoc.burstPlan) ? state.jobDoc.burstPlan : state.jobDoc.burstPlan.windows;
+      obj = arr[sel.index];
+    } else if (sel.lane === 'mitigation') {
+      obj = state.jobDoc.mitigationPlan[sel.index];
+    } else if (sel.lane === 'rule') {
+      obj = state.jobDoc.rules[sel.index];
+    }
+    if (!obj) return;
+    pushUndo();
+    obj.locked = !obj.locked;
+    obj.origin = 'manual';
+    setDirty(true);
+    renderAll();
+  }
+
+  function renderReportTab() {
+    const rep = state.lastReport;
+    const body = $('findingsBody');
+    body.innerHTML = '';
+    if (!rep) {
+      $('reportSummary').textContent = '尚未执行校验。点击“校验 (L1–L5)”运行五级校验。';
+      $('tabReportBadge').textContent = '';
+      return;
+    }
+
+    const metricsText = rep.metrics
+      ? ' | ' + Object.entries(rep.metrics).map(([k, v]) => `${k}=${typeof v === 'number' ? v.toFixed(3) : v}`).join(', ')
+      : '';
+    $('reportSummary').innerHTML = `<strong style="color:${rep.passed ? '#4ade80' : '#f87171'}">${rep.summary}</strong>${metricsText}`;
+    $('tabReportBadge').textContent = `(${(rep.findings || []).length})`;
+
+    for (const f of (rep.findings || [])) {
+      const tr = document.createElement('tr');
+      tr.className = 'finding-row';
+      const sevClass = f.severity === 'error' ? 'sev-error' : f.severity === 'warning' ? 'sev-warning' : 'sev-info';
+      tr.innerHTML = `<td>${f.level}</td><td class="${sevClass}">${f.severity}</td><td>${f.code}</td><td>${escapeHtml(f.message)}</td><td>${escapeHtml(f.location || '')}</td>`;
+      tr.onclick = () => jumpToFinding(f);
+      body.appendChild(tr);
+    }
+  }
+
+  function jumpToFinding(f) {
+    const loc = f.location || '';
+    const msg = f.message || '';
+    const mitMatch = /mitigationPlan\[(\d+)\]/i.exec(loc);
+    if (mitMatch) {
+      const idx = Number(mitMatch[1]);
+      selectItem({ lane: 'mitigation', index: idx, key: `mitigation:${idx}` });
+      const eventMap = buildEventLookup();
+      const m = state.jobDoc && state.jobDoc.mitigationPlan && state.jobDoc.mitigationPlan[idx];
+      if (m) scrollGanttToMs(getMitigationSpec(m, eventMap).absMs);
+      return;
+    }
+    const csMatch = /([^\s"']+\.cs)/i.exec(loc) || /([^\s"']+\.cs)/i.exec(msg);
+    if (csMatch) {
+      const target = state.scripts.find(s => csMatch[1].toLowerCase().endsWith(s.relativePath.toLowerCase()));
+      if (target) {
+        state.activeScriptPath = target.relativePath;
+        renderScriptsTab();
+        activateTab('scripts');
+        return;
+      }
+    }
+    const msMatch = /(\d+)\s*ms/i.exec(msg);
+    if (msMatch) {
+      scrollGanttToMs(Number(msMatch[1]));
+    }
+  }
+
+  function scrollGanttToMs(ms) {
+    const pxPerSec = Number($('zoomSlider').value);
+    const x = Math.max(0, Math.round((ms / 1000) * pxPerSec) - 180);
+    $('ganttWrap').scrollTo({ left: x, behavior: 'smooth' });
+  }
+
+  function renderScriptsTab() {
+    const sel = $('scriptSelect');
+    sel.innerHTML = '';
+    for (const s of state.scripts) {
+      const opt = document.createElement('option');
+      opt.value = s.relativePath;
+      opt.textContent = s.relativePath;
+      sel.appendChild(opt);
+    }
+    $('tabScriptsBadge').textContent = `(${state.scripts.length})`;
+    const active = state.scripts.find(s => s.relativePath === state.activeScriptPath) || state.scripts[0] || null;
+    state.activeScriptPath = active ? active.relativePath : '';
+    sel.value = state.activeScriptPath;
+    $('scriptEditor').value = active ? active.content : '';
+    $('scriptEditor').disabled = !active;
+    $('btnRemoveScript').disabled = !active;
+  }
+
+  function removeScriptByPath(relPath) {
+    state.scripts = state.scripts.filter(s => s.relativePath !== relPath);
+    if (state.jobDoc && Array.isArray(state.jobDoc.scripts)) {
+      state.jobDoc.scripts = state.jobDoc.scripts.filter(p => p !== relPath);
+      if (state.jobDoc.scripts.length === 0) delete state.jobDoc.scripts;
+    }
+    if (state.activeScriptPath === relPath) {
+      state.activeScriptPath = state.scripts.length > 0 ? state.scripts[0].relativePath : '';
+    }
+  }
+
+  function generateAiPrompt() {
+    const lines = [];
+    const srv = state.serverState || {};
+    lines.push('# AEAssist4 时间轴修改指令');
+    lines.push('');
+    if (srv.encounter && srv.encounter.path) lines.push(`- 副本轴: \`${srv.encounter.path}\` (encounterId=\`${srv.encounter.encounterId || '-'}\`)`);
+    if (srv.job && srv.job.path) lines.push(`- 职业轴: \`${srv.job.path}\` (acrId=\`${(state.jobDoc && state.jobDoc.acrId) || '-'}\`)`);
+    lines.push('');
+
+    const noteEntries = Object.entries(state.annotations).filter(([, v]) => v && v.trim().length > 0);
+    if (noteEntries.length > 0) {
+      lines.push('## 用户批注');
+      for (const [k, v] of noteEntries) {
+        lines.push(`- **${k}**: ${v.trim().replace(/\n/g, ' ')}`);
+      }
+      lines.push('');
+    }
+
+    if (state.jobDoc) {
+      const eventMap = buildEventLookup();
+      const manualBursts = ((state.jobDoc.burstPlan && state.jobDoc.burstPlan.windows) || [])
+        .map((w, i) => ({ w, i }))
+        .filter(({ w }) => w.origin === 'manual' || w.locked);
+      const manualMits = (state.jobDoc.mitigationPlan || [])
+        .map((m, i) => ({ m, i }))
+        .filter(({ m }) => m.origin === 'manual' || m.locked);
+      const manualRules = (state.jobDoc.rules || [])
+        .map((r, i) => ({ r, i }))
+        .filter(({ r }) => r.origin === 'manual' || r.locked);
+
+      if (manualBursts.length + manualMits.length + manualRules.length > 0) {
+        lines.push('## 手动固定 / 锁定项（请勿覆盖）');
+        for (const { w, i } of manualBursts) {
+          lines.push(`- burst[${i}]: mode=${w.mode}, [${w.startMs}, ${w.endMs}), origin=${w.origin}, locked=${!!w.locked}`);
+        }
+        for (const { m, i } of manualMits) {
+          const spec = getMitigationSpec(m, eventMap);
+          lines.push(`- mitigation[${i}] (${m.id || m.eventId}): phase=${spec.phaseId}, atMs=${spec.absMs}, ${spec.actionKind}=${spec.target}, origin=${m.origin}, locked=${!!m.locked}`);
+        }
+        for (const { r, i } of manualRules) {
+          const act = getRuleActionSpec(r);
+          lines.push(`- rule[${i}] (${r.id || 'rule'}): ${act.actionKind}=${act.target}, repeat=${r.repeat || 'once'}, origin=${r.origin}, locked=${!!r.locked}`);
+        }
+        lines.push('');
+      }
+    }
+
+    const rep = state.lastReport;
+    if (rep && Array.isArray(rep.findings)) {
+      const problems = rep.findings.filter(f => f.severity === 'error' || f.severity === 'warning');
+      if (problems.length > 0) {
+        lines.push('## 最新校验诊断（请修复以下问题）');
+        for (const f of problems) {
+          lines.push(`- [${f.level}/${f.severity}/${f.code}] ${f.message}${f.location ? ` (${f.location})` : ''}`);
+        }
+        lines.push('');
+      }
+    }
+
+    if (lines.length <= 4) {
+      lines.push('暂无手动修改、锁定项或校验错误。你可以在右侧检查器填写“给 AI 的批注”或拖拽节点后生成指令。');
+    }
+    return lines.join('\n');
+  }
+
+  function renderPromptPreview() {
+    $('promptPreview').value = generateAiPrompt();
+  }
+
+  function renderAll() {
+    renderGantt();
+    renderInspector();
+    renderReportTab();
+    renderScriptsTab();
+    renderPromptPreview();
+  }
+
+  function activateTab(name) {
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === name);
+    });
+    document.querySelectorAll('.tab-pane').forEach(pane => {
+      pane.classList.toggle('active', pane.id === `pane-${name}`);
+    });
+  }
+
+  async function apiJson(url, options) {
+    const res = await fetch(url, options);
+    const data = await res.json();
+    if (!res.ok && data && data.error) {
+      const err = new Error(data.error);
+      err.payload = data;
+      throw err;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return data;
+  }
+
+  async function loadFiles(encounterPath, jobPath) {
+    setStatus('正在加载时间轴...', '');
+    try {
+      const data = await apiJson('/api/load', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ encounterPath: encounterPath || null, jobPath: jobPath || null })
+      });
+      state.lastReport = null;
+      applyServerState(data);
+      setStatus('时间轴已加载', 'ok');
+    } catch (err) {
+      setStatus(`加载失败: ${err.message}`, 'err');
+    }
+  }
+
+  async function runValidation() {
+    if (!state.encounterDoc && !state.jobDoc) {
+      setStatus('请先加载副本轴或职业轴', 'err');
+      return;
+    }
+    setStatus('正在运行 L1–L5 校验...', '');
+    try {
+      const report = await apiJson('/api/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          encounterJson: state.encounterDoc ? JSON.stringify(state.encounterDoc, null, 2) : null,
+          jobJson: state.jobDoc ? JSON.stringify(state.jobDoc, null, 2) : null,
+          scripts: state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })),
+          levels: 'all'
+        })
+      });
+      state.lastReport = report;
+      renderReportTab();
+      renderPromptPreview();
+      activateTab('report');
+      setStatus(report.summary || (report.passed ? '校验通过' : '校验未通过'), report.passed ? 'ok' : 'err');
+    } catch (err) {
+      setStatus(`校验请求失败: ${err.message}`, 'err');
+    }
+  }
+
+  async function saveChanges(mode) {
+    if (!state.encounterDoc && !state.jobDoc) {
+      setStatus('没有可保存的文档', 'err');
+      return;
+    }
+    setStatus(mode === 'deploy' ? '正在校验并部署到 AEAssist4...' : '正在保存到原文件...', '');
+    try {
+      const srv = state.serverState || {};
+      const res = await apiJson('/api/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode,
+          encounterJson: state.encounterDoc ? JSON.stringify(state.encounterDoc, null, 2) : null,
+          jobJson: state.jobDoc ? JSON.stringify(state.jobDoc, null, 2) : null,
+          encounterPath: srv.encounter ? srv.encounter.path : null,
+          jobPath: srv.job ? srv.job.path : null,
+          scripts: state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })),
+          backup: true
+        })
+      });
+      setDirty(false);
+      if (res.validation) {
+        state.lastReport = res.validation;
+        renderReportTab();
+      }
+      const savedCount = (res.savedPaths || []).length;
+      const bakCount = (res.backupPaths || []).length;
+      setStatus(`${mode === 'deploy' ? '已部署' : '已保存'} ${savedCount} 个文件（备份 ${bakCount} 个）`, 'ok');
+      const freshState = await apiJson('/api/state');
+      state.serverState = freshState;
+    } catch (err) {
+      if (err.payload && err.payload.validation) {
+        state.lastReport = err.payload.validation;
+        renderReportTab();
+        activateTab('report');
+      }
+      setStatus(`保存失败: ${err.message}`, 'err');
+    }
+  }
+
+  async function copyPromptToClipboard() {
+    const text = generateAiPrompt();
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus('已复制 AI 修改指令到剪贴板', 'ok');
+    } catch {
+      const ta = $('promptPreview');
+      activateTab('prompt');
+      ta.select();
+      document.execCommand('copy');
+      setStatus('已复制 AI 修改指令', 'ok');
+    }
+  }
+
+  // Event bindings
+  $('encSelect').addEventListener('change', () => {
+    $('encPathInput').value = $('encSelect').value;
+    if ($('encSelect').value) loadFiles($('encSelect').value, $('jobPathInput').value.trim() || null);
+  });
+  $('jobSelect').addEventListener('change', () => {
+    $('jobPathInput').value = $('jobSelect').value;
+    if ($('jobSelect').value) loadFiles(null, $('jobSelect').value);
+  });
+  $('btnLoad').addEventListener('click', () => {
+    loadFiles($('encPathInput').value.trim() || null, $('jobPathInput').value.trim() || null);
+  });
+  $('phaseFilter').addEventListener('change', renderGantt);
+  $('zoomSlider').addEventListener('input', renderGantt);
+  $('btnValidate').addEventListener('click', runValidation);
+  $('btnSaveInplace').addEventListener('click', () => saveChanges('inplace'));
+  $('btnDeploy').addEventListener('click', () => saveChanges('deploy'));
+  $('btnCopyPrompt').addEventListener('click', copyPromptToClipboard);
+  $('btnCopyPrompt2').addEventListener('click', copyPromptToClipboard);
+  $('btnAddNode').addEventListener('click', addNewNode);
+  $('btnDeleteNode').addEventListener('click', deleteSelectedNode);
+  $('btnToggleLock').addEventListener('click', toggleLockSelected);
+  $('btnUndo').addEventListener('click', undo);
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+  });
+
+  $('scriptSelect').addEventListener('change', () => {
+    state.activeScriptPath = $('scriptSelect').value;
+    renderScriptsTab();
+  });
+  $('scriptEditor').addEventListener('input', () => {
+    const active = state.scripts.find(s => s.relativePath === state.activeScriptPath);
+    if (active) {
+      active.content = $('scriptEditor').value;
+      setDirty(true);
+    }
+  });
+  $('btnAddScript').addEventListener('click', () => {
+    if (!state.jobDoc) {
+      setStatus('请先加载 .job.json 再新增脚本', 'err');
+      return;
+    }
+    const idx = state.scripts.length + 1;
+    const rel = `scripts/CustomHook${idx}.cs`;
+    if (state.scripts.some(s => s.relativePath === rel)) return;
+    pushUndo();
+    const content = `using AEAssist4.CombatRoutine.Contracts;\n\nnamespace TimelineScripts;\n\npublic sealed class CustomHook${idx} : ITimelineScript\n{\n    public void OnFightStart(ITimelineScriptContext context) { }\n    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }\n    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }\n    public void OnFightEnd(ITimelineScriptContext context) { }\n}\n`;
+    state.scripts.push({ relativePath: rel, content, path: '' });
+    if (!Array.isArray(state.jobDoc.scripts)) state.jobDoc.scripts = [];
+    if (!state.jobDoc.scripts.includes(rel)) state.jobDoc.scripts.push(rel);
+    state.activeScriptPath = rel;
+    setDirty(true);
+    renderAll();
+    activateTab('scripts');
+  });
+  $('btnRemoveScript').addEventListener('click', () => {
+    if (!state.activeScriptPath) return;
+    pushUndo();
+    removeScriptByPath(state.activeScriptPath);
+    setDirty(true);
+    renderAll();
+  });
+
+  $('btnRawJson').addEventListener('click', () => {
+    $('rawJsonText').value = state.jobDoc ? JSON.stringify(state.jobDoc, null, 2) : (state.encounterDoc ? JSON.stringify(state.encounterDoc, null, 2) : '');
+    $('rawModal').classList.add('open');
+  });
+  $('btnCloseRawJson').addEventListener('click', () => $('rawModal').classList.remove('open'));
+  $('btnApplyRawJson').addEventListener('click', () => {
+    try {
+      const parsed = JSON.parse($('rawJsonText').value);
+      pushUndo();
+      if (state.jobDoc) state.jobDoc = parsed;
+      else state.encounterDoc = parsed;
+      setDirty(true);
+      $('rawModal').classList.remove('open');
+      renderAll();
+      setStatus('已应用原始 JSON 修改', 'ok');
+    } catch (e) {
+      setStatus(`JSON 语法错误: ${e.message}`, 'err');
+    }
+  });
+
+  (async () => {
+    try {
+      const srv = await apiJson('/api/state');
+      applyServerState(srv);
+      setStatus('Studio 已连接', 'ok');
+    } catch (err) {
+      setStatus(`初始化失败: ${err.message}`, 'err');
+    }
+  })();
+})();
+</script>
+</body>
+</html>

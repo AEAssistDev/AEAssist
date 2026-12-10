@@ -25,6 +25,12 @@ public interface ICombatRoutineService
     string? ActiveTimelineName => null;
     /// <summary>临时指定本会话使用哪一份候选（null 或空串 = 回到自动挑第一份）。不落盘，换 rotation 或重载即失效。</summary>
     void SelectTimeline(string? candidateName) { }
+    /// <summary>请求下一帧强制从磁盘重新加载当前场景时间轴。</summary>
+    void ReloadTimeline() { }
+    /// <summary>当前时间轴运行时状态快照（含加载结果、阶段、脚本状态与复盘事件数）。</summary>
+    TimelineRuntimeStatus TimelineStatus => new(null, null, EncounterTimelineLoadOutcome.None, null, null, 0, TimelineScriptRuntimeState.None, null, string.Empty, 0);
+    /// <summary>构建当前场次时间轴执行复盘的 Markdown 摘要（供复制到 AI 迭代）。</summary>
+    string BuildTimelineRecapMarkdown() => string.Empty;
 }
 
 // 调度服务反向调用的宿主接口（设置当前 rotation）。

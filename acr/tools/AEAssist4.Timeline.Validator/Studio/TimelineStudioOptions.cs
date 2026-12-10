@@ -1,0 +1,35 @@
+namespace AEAssist4.Timeline.Validator.Studio;
+
+/// <summary>
+/// 本地时间轴可视化编辑器（Timeline Studio）启动选项：
+/// 控制初始加载的副本轴/职业轴、部署根目录、ACR 与能力清单目录、监听端口以及是否自动打开浏览器。
+/// </summary>
+public sealed record TimelineStudioOptions
+{
+    /// <summary>初始加载的副本轴文件路径（<c>.encounter.json</c>）。</summary>
+    public string? EncounterPath { get; init; }
+
+    /// <summary>初始加载的职业轴文件路径（<c>.job.json</c>）。</summary>
+    public string? JobPath { get; init; }
+
+    /// <summary>AEAssist4 插件 <c>Timelines/</c> 根目录（用于扫描、配对与一键部署）。</summary>
+    public string? TimelinesDir { get; init; }
+
+    /// <summary>ACR 包根目录（用于能力清单解析与 L5 离线仿真）。</summary>
+    public string? AcrDir { get; init; }
+
+    /// <summary>已导出的 ACR 能力清单目录（<c>capabilities/</c>）。</summary>
+    public string? CapabilitiesDir { get; init; }
+
+    /// <summary>职业档案目录（<c>job-profiles/</c>）。</summary>
+    public string? JobProfilesDir { get; init; }
+
+    /// <summary>本地回环监听端口（默认 <c>0</c>，通过 <c>TcpListener(IPAddress.Loopback, 0)</c> 动态分配空闲端口）。</summary>
+    public int Port { get; init; }
+
+    /// <summary>是否在启动后自动使用默认浏览器打开 Studio 页面（默认 <c>true</c>）。</summary>
+    public bool OpenBrowser { get; init; } = true;
+
+    /// <summary>可选 CLI 配置文件路径（缺省读取默认用户配置，便于测试隔离）。</summary>
+    public string? CliConfigPath { get; init; }
+}

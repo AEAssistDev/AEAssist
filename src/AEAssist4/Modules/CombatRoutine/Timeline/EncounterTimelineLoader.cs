@@ -76,6 +76,9 @@ public sealed class EncounterTimelineLoader
         _pluginInterface = pluginInterface;
     }
 
+    /// <summary>清空候选扫描期间去重过的身份解析警告，供用户点击重载时间轴后重新暴露文件错误。</summary>
+    public void ClearIdentityWarnings() => _identityWarnings.Clear();
+
     /// <summary>
     /// 列出某个场景下属于该 rotation 的候选时间轴（包括双文件职业轴、单文件统一轴以及未被职业轴覆盖的纯副本轴）。
     /// </summary>

@@ -9,10 +9,14 @@ Use this skill to generate, inspect, or customize a job-specific timeline (`*.jo
 
 ## CLI Resolution
 
+Resolve the validator CLI in precedence order (`$env:AEASSIST4_TIMELINE_CLI` -> `aeassist4-skills.config.json` -> `%LocalAppData%\AEAssist4\timeline-cli.json` -> `./cli/AEAssist4.Timeline.Validator.dll` -> `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll`):
+
 ```powershell
-$Cli = if ($env:AEASSIST4_TIMELINE_CLI) { $env:AEASSIST4_TIMELINE_CLI }
-       elseif (Test-Path "./cli/AEAssist4.Timeline.Validator.dll") { "./cli/AEAssist4.Timeline.Validator.dll" }
-       else { "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll" }
+$SkillsCfg = Get-Content (Join-Path $PSScriptRoot "..\aeassist4-skills.config.json") -ErrorAction SilentlyContinue | ConvertFrom-Json
+$UserCfgPath = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "AEAssist4\timeline-cli.json"
+$UserCfg = Get-Content $UserCfgPath -ErrorAction SilentlyContinue | ConvertFrom-Json
+$Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath, "./cli/AEAssist4.Timeline.Validator.dll", "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll") |
+       Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 ```
 
 ## Workflow
@@ -53,7 +57,7 @@ dotnet $Cli inspect `
 
 Review every `Uncovered` high-severity mechanic and CD margin column.
 
-### 4. Validate Before Use
+### 4. Validate & Deploy Before Use
 
 ```powershell
 dotnet $Cli validate `
@@ -61,6 +65,9 @@ dotnet $Cli validate `
   --encounter <fight.encounter.json> `
   --job <fight.job.json> `
   --capabilities ./capabilities
+
+# Deploy validated encounter + job + scripts[] to AEAssist4 Timelines/ (with .bak backup)
+dotnet $Cli deploy --encounter <fight.encounter.json> --job <fight.job.json>
 ```
 
 See [references/job-schema-v4.md](references/job-schema-v4.md) for the complete `.job.json` schema v4 reference.

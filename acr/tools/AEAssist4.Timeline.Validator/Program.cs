@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Generation.Job;
+using AEAssist4.Timeline.Validator.Studio;
 using AEAssist4.Timeline.Validator.Validation;
 
 namespace AEAssist4.Timeline.Validator;
@@ -15,12 +17,20 @@ namespace AEAssist4.Timeline.Validator;
 /// </summary>
 internal static class Program
 {
+    private static readonly HashSet<string> InitBooleanFlags = new(StringComparer.Ordinal) { "show" };
+    private static readonly HashSet<string> DeployBooleanFlags = new(StringComparer.Ordinal) { "no-backup" };
+    private static readonly HashSet<string> StudioBooleanFlags = new(StringComparer.Ordinal) { "no-open" };
+
     private const string Usage = """
         usage:
           AEAssist4.Timeline.Validator --file <timeline.json> [--file ...] [--dir <folder>]
+          AEAssist4.Timeline.Validator init [--client-id <id>] [--client-secret <secret>] [--realm cn|global] [--timelines-dir <dir>] [--show] [--config <path>]
+          AEAssist4.Timeline.Validator deploy [--encounter <path>] [--job <path>] [--timelines-dir <dir>] [--no-backup] [--config <path>]
+          AEAssist4.Timeline.Validator studio [--encounter <path>] [--job <path>] [--timelines-dir <dir>] [--acr-dir <dir>] [--capabilities-dir <dir>] [--job-profiles-dir <dir>] [--port <int>] [--no-open] [--config <path>]
           AEAssist4.Timeline.Validator export-capabilities [--acr-dir <dir>] (--out-dir <dir> | --out <file>) [--acr <id|folder>]
+          AEAssist4.Timeline.Validator verify-acr --acr-dir <dir> [--acr <folder|id>] [--duration-sec <30>] [--export-capabilities <out-dir-or-file>] [--json <report.json>]
           AEAssist4.Timeline.Validator validate [--level=L1|L2|L3|L4|L5|all] [--encounter <path>] [--job <path>] [--file <path>] [--capabilities <path>] [--acr-dir <dir>] [--profile <name|path>] [--json <report.json>]
-          AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <code:fight,...>] [--cache-dir <dir>] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
+          AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator generate-job --encounter-file <in.encounter.json> --profile <name|path> --out <out.job.json> [--existing <old.job.json>] [--job-casts <casts.json>]
           AEAssist4.Timeline.Validator inspect --encounter-file <in.encounter.json> [--job-file <in.job.json>] [--profile <name|path>] [--out <report.md>]
         """;
@@ -31,7 +41,11 @@ internal static class Program
         {
             return args[0] switch
             {
+                "init" => RunInit(args[1..]),
+                "deploy" => RunDeploy(args[1..]),
+                "studio" => await RunStudioAsync(args[1..]),
                 "export-capabilities" => RunExportCapabilities(args[1..]),
+                "verify-acr" => RunVerifyAcr(args[1..]),
                 "validate" => RunValidateSubcommand(args[1..]),
                 "generate-encounter" => await RunGenerateEncounterAsync(args[1..]),
                 "generate-job" => RunGenerateJob(args[1..]),
@@ -106,14 +120,39 @@ internal static class Program
             int? encounterId = opts.TryGetValue("encounter", out var encStr) && int.TryParse(encStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedEnc)
                 ? parsedEnc
                 : null;
-            var reports = opts.TryGetValue("reports", out var repStr) && !string.IsNullOrWhiteSpace(repStr)
-                ? FflogsEncounterSampler.ParseReportRefs(repStr)
-                : [];
+            IReadOnlyList<ReportFightRef> reports = [];
+            FflogsSiteRealm? inferredRealm = null;
+            if (opts.TryGetValue("reports", out var repStr) && !string.IsNullOrWhiteSpace(repStr))
+                (reports, inferredRealm) = FflogsEncounterSampler.ParseReportRefsWithRealm(repStr);
+
             opts.TryGetValue("cache-dir", out var cacheDir);
             opts.TryGetValue("credentials", out var credPath);
-            var realm = opts.TryGetValue("realm", out var rStr) && rStr.Equals("cn", StringComparison.OrdinalIgnoreCase)
-                ? FflogsSiteRealm.Cn
-                : FflogsSiteRealm.Global;
+            opts.TryGetValue("config", out var configPath);
+
+            FflogsSiteRealm realm;
+            if (opts.TryGetValue("realm", out var rStr) && !string.IsNullOrWhiteSpace(rStr))
+            {
+                var parsedRealm = TimelineCliConfig.ParseRealm(rStr);
+                if (parsedRealm is null)
+                {
+                    Console.Error.WriteLine($"error: invalid --realm '{rStr}'; expected 'cn' or 'global'.");
+                    return 2;
+                }
+                realm = parsedRealm.Value;
+            }
+            else if (inferredRealm is { } urlRealm)
+            {
+                realm = urlRealm;
+            }
+            else if (TimelineCliConfig.ParseRealm(TimelineCliConfig.Load(configPath).FflogsRealm) is { } cfgRealm)
+            {
+                realm = cfgRealm;
+            }
+            else
+            {
+                realm = FflogsSiteRealm.Global;
+            }
+
             var samplesPerBucket = opts.TryGetValue("samples-per-bucket", out var spbStr) && int.TryParse(spbStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var spb)
                 ? spb
                 : 3;
@@ -133,6 +172,7 @@ internal static class Program
                 SamplesPerBucket = samplesPerBucket,
                 Realm = realm,
                 CredentialsPath = credPath,
+                CliConfigPath = configPath,
             });
 
             var id = opts.TryGetValue("id", out var explicitId) && !string.IsNullOrWhiteSpace(explicitId)
@@ -368,6 +408,72 @@ internal static class Program
         }
     }
 
+    private static int RunVerifyAcr(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        opts.TryGetValue("acr-dir", out var explicitAcrDir);
+        opts.TryGetValue("acr", out var acrFilter);
+        opts.TryGetValue("export-capabilities", out var exportCaps);
+        opts.TryGetValue("json", out var jsonPath);
+
+        var durationSec = 30;
+        if (opts.TryGetValue("duration-sec", out var durStr) && !string.IsNullOrWhiteSpace(durStr))
+        {
+            if (!int.TryParse(durStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out durationSec) || durationSec <= 0)
+            {
+                Console.Error.WriteLine($"error: invalid --duration-sec '{durStr}'; expected a positive integer.");
+                return 2;
+            }
+        }
+
+        try
+        {
+            var (exitCode, report) = VerifyAcrCommand.Run(
+                explicitAcrDir,
+                acrFilter,
+                durationSec,
+                exportCaps,
+                jsonPath);
+
+            if (report is not null)
+            {
+                foreach (var entry in report.Results)
+                {
+                    var status = entry.Passed ? "OK  " : "FAIL";
+                    var idText = entry.RotationId ?? "<none>";
+                    Console.WriteLine(
+                        $"{status} {entry.FolderName} ({idText}) mode={entry.SmokeMode} " +
+                        $"actions={entry.ActionCatalogCount} commands={entry.CommandCount} " +
+                        $"mutations={entry.MutationCount} hotkeys={entry.HotkeyCount} " +
+                        $"casts={entry.Casts} warnings={entry.Warnings.Count}");
+                    foreach (var w in entry.Warnings)
+                        Console.WriteLine($"  WARN {w}");
+                    foreach (var e in entry.Errors)
+                        Console.WriteLine($"  ERR  {e}");
+                    if (entry.CapabilitiesExportPath is not null)
+                        Console.WriteLine($"  CAP  {entry.CapabilitiesExportPath}");
+                }
+
+                foreach (var topErr in report.Errors)
+                    Console.WriteLine($"ERR  {topErr}");
+
+                Console.WriteLine(report.Summary);
+            }
+
+            return exitCode;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or JsonException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
     private static int RunValidateSubcommand(string[] args)
     {
         if (!TryParseOptions(args, out var opts, out var err))
@@ -456,7 +562,296 @@ internal static class Program
         }
     }
 
-    private static bool TryParseOptions(string[] args, out Dictionary<string, string> options, out string error)
+    private static int RunInit(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err, InitBooleanFlags))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        opts.TryGetValue("config", out var configPath);
+        var resolvedConfigPath = TimelineCliConfig.ResolveConfigPath(configPath);
+
+        try
+        {
+            var config = TimelineCliConfig.Load(configPath);
+            var showOnly = opts.TryGetValue("show", out var showVal)
+                && !string.Equals(showVal, "false", StringComparison.OrdinalIgnoreCase);
+
+            var hasClientId = opts.TryGetValue("client-id", out var newClientId);
+            var hasClientSecret = opts.TryGetValue("client-secret", out var newClientSecret);
+            var hasRealm = opts.TryGetValue("realm", out var newRealm);
+            var hasTimelinesDir = opts.TryGetValue("timelines-dir", out var newTimelinesDir);
+            var hasWriteFlags = hasClientId || hasClientSecret || hasRealm || hasTimelinesDir;
+
+            if (hasWriteFlags)
+            {
+                string? normalizedRealm = config.FflogsRealm;
+                if (hasRealm)
+                {
+                    if (string.IsNullOrWhiteSpace(newRealm))
+                    {
+                        normalizedRealm = null;
+                    }
+                    else
+                    {
+                        var parsed = TimelineCliConfig.ParseRealm(newRealm);
+                        if (parsed is null)
+                        {
+                            Console.Error.WriteLine($"error: invalid --realm '{newRealm}'; expected 'cn' or 'global'.");
+                            return 2;
+                        }
+                        normalizedRealm = TimelineCliConfig.FormatRealm(parsed.Value);
+                    }
+                }
+
+                var updated = config with
+                {
+                    FflogsClientId = hasClientId ? (string.IsNullOrWhiteSpace(newClientId) ? null : newClientId.Trim()) : config.FflogsClientId,
+                    FflogsClientSecret = hasClientSecret ? (string.IsNullOrWhiteSpace(newClientSecret) ? null : newClientSecret.Trim()) : config.FflogsClientSecret,
+                    FflogsRealm = normalizedRealm,
+                    TimelinesDir = hasTimelinesDir ? (string.IsNullOrWhiteSpace(newTimelinesDir) ? null : Path.GetFullPath(newTimelinesDir)) : config.TimelinesDir,
+                };
+
+                TimelineCliConfig.Save(updated, configPath);
+                Console.WriteLine($"OK   saved config -> {resolvedConfigPath}");
+                PrintConfigSummary(updated, resolvedConfigPath);
+                return 0;
+            }
+
+            if (showOnly)
+            {
+                PrintConfigSummary(config, resolvedConfigPath);
+                return 0;
+            }
+
+            if (Console.IsInputRedirected)
+            {
+                PrintConfigSummary(config, resolvedConfigPath);
+                Console.WriteLine("hint: pass --client-id, --client-secret, --realm cn|global, or --timelines-dir to update.");
+                return 0;
+            }
+
+            var currentTimelines = !string.IsNullOrWhiteSpace(config.TimelinesDir)
+                ? config.TimelinesDir
+                : TimelineCliConfig.DetectDefaultTimelinesDir();
+
+            Console.Write($"FFLogs Client ID [{config.FflogsClientId ?? "(unset)"}]: ");
+            var inputId = Console.ReadLine()?.Trim();
+            Console.Write($"FFLogs Client Secret [{TimelineCliConfig.MaskSecret(config.FflogsClientSecret)}]: ");
+            var inputSecret = Console.ReadLine()?.Trim();
+            Console.Write($"FFLogs Realm (cn/global) [{config.FflogsRealm ?? "global"}]: ");
+            var inputRealm = Console.ReadLine()?.Trim();
+            Console.Write($"Timelines Dir [{currentTimelines}]: ");
+            var inputTimelines = Console.ReadLine()?.Trim();
+
+            var finalRealm = config.FflogsRealm;
+            if (!string.IsNullOrEmpty(inputRealm))
+            {
+                var parsed = TimelineCliConfig.ParseRealm(inputRealm);
+                if (parsed is null)
+                {
+                    Console.Error.WriteLine($"error: invalid realm '{inputRealm}'; expected 'cn' or 'global'.");
+                    return 2;
+                }
+                finalRealm = TimelineCliConfig.FormatRealm(parsed.Value);
+            }
+
+            var interactiveUpdated = config with
+            {
+                FflogsClientId = string.IsNullOrEmpty(inputId) ? config.FflogsClientId : inputId,
+                FflogsClientSecret = string.IsNullOrEmpty(inputSecret) ? config.FflogsClientSecret : inputSecret,
+                FflogsRealm = finalRealm,
+                TimelinesDir = string.IsNullOrEmpty(inputTimelines) ? config.TimelinesDir : Path.GetFullPath(inputTimelines),
+            };
+
+            TimelineCliConfig.Save(interactiveUpdated, configPath);
+            Console.WriteLine($"OK   saved config -> {resolvedConfigPath}");
+            PrintConfigSummary(interactiveUpdated, resolvedConfigPath);
+            return 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static void PrintConfigSummary(TimelineCliConfig config, string resolvedConfigPath)
+    {
+        var effectiveTimelines = !string.IsNullOrWhiteSpace(config.TimelinesDir)
+            ? config.TimelinesDir
+            : TimelineCliConfig.DetectDefaultTimelinesDir();
+
+        Console.WriteLine($"configPath:         {resolvedConfigPath}");
+        Console.WriteLine($"fflogsClientId:     {(string.IsNullOrWhiteSpace(config.FflogsClientId) ? "(unset)" : config.FflogsClientId)}");
+        Console.WriteLine($"fflogsClientSecret: {TimelineCliConfig.MaskSecret(config.FflogsClientSecret)}");
+        Console.WriteLine($"fflogsRealm:        {(string.IsNullOrWhiteSpace(config.FflogsRealm) ? "(unset)" : config.FflogsRealm)}");
+        Console.WriteLine($"timelinesDir:       {(string.IsNullOrWhiteSpace(config.TimelinesDir) ? "(auto)" : config.TimelinesDir)}");
+        Console.WriteLine($"effectiveTimelines: {effectiveTimelines}");
+        Console.WriteLine($"cliDllPath:         {(string.IsNullOrWhiteSpace(config.CliDllPath) ? "(unset)" : config.CliDllPath)}");
+        Console.WriteLine($"jobProfilesDir:     {(string.IsNullOrWhiteSpace(config.JobProfilesDir) ? "(unset)" : config.JobProfilesDir)}");
+        Console.WriteLine($"capabilitiesDir:    {(string.IsNullOrWhiteSpace(config.CapabilitiesDir) ? "(unset)" : config.CapabilitiesDir)}");
+    }
+
+    private static int RunDeploy(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err, DeployBooleanFlags))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        opts.TryGetValue("encounter", out var encPath);
+        if (string.IsNullOrWhiteSpace(encPath))
+            opts.TryGetValue("encounter-file", out encPath);
+
+        opts.TryGetValue("job", out var jobPath);
+        if (string.IsNullOrWhiteSpace(jobPath))
+            opts.TryGetValue("job-file", out jobPath);
+
+        if (string.IsNullOrWhiteSpace(encPath) && string.IsNullOrWhiteSpace(jobPath))
+        {
+            Console.Error.WriteLine("error: deploy requires --encounter <path> and/or --job <path>.");
+            return 2;
+        }
+
+        opts.TryGetValue("timelines-dir", out var timelinesDir);
+        opts.TryGetValue("scripts-base-dir", out var scriptsBaseDir);
+        opts.TryGetValue("config", out var configPath);
+        var noBackup = opts.TryGetValue("no-backup", out var noBakVal)
+            && !string.Equals(noBakVal, "false", StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            var result = TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+                ScriptsBaseDir = scriptsBaseDir,
+                Backup = !noBackup,
+                CliConfigPath = configPath,
+            });
+
+            foreach (var backup in result.BackupFiles)
+                Console.WriteLine($"BAK  {backup}");
+            foreach (var deployed in result.DeployedFiles)
+                Console.WriteLine($"OK   deployed {deployed}");
+            return 0;
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 2;
+        }
+        catch (Exception ex) when (ex is FormatException or FileNotFoundException or DirectoryNotFoundException or InvalidDataException or IOException or UnauthorizedAccessException or JsonException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static async Task<int> RunStudioAsync(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err, StudioBooleanFlags))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        opts.TryGetValue("encounter", out var encPath);
+        if (string.IsNullOrWhiteSpace(encPath))
+            opts.TryGetValue("encounter-file", out encPath);
+
+        opts.TryGetValue("job", out var jobPath);
+        if (string.IsNullOrWhiteSpace(jobPath))
+            opts.TryGetValue("job-file", out jobPath);
+
+        opts.TryGetValue("timelines-dir", out var timelinesDir);
+        opts.TryGetValue("acr-dir", out var acrDir);
+        opts.TryGetValue("capabilities-dir", out var capabilitiesDir);
+        opts.TryGetValue("job-profiles-dir", out var jobProfilesDir);
+        opts.TryGetValue("config", out var configPath);
+
+        var port = 0;
+        if (opts.TryGetValue("port", out var portStr) && !string.IsNullOrWhiteSpace(portStr))
+        {
+            if (!int.TryParse(portStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out port) || port is < 0 or > 65535)
+            {
+                Console.Error.WriteLine($"error: invalid --port '{portStr}'; expected 0..65535.");
+                return 2;
+            }
+        }
+
+        var noOpen = opts.TryGetValue("no-open", out var noOpenVal)
+            && !string.Equals(noOpenVal, "false", StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            await using var server = new TimelineStudioServer(new TimelineStudioOptions
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+                AcrDir = acrDir,
+                CapabilitiesDir = capabilitiesDir,
+                JobProfilesDir = jobProfilesDir,
+                Port = port,
+                OpenBrowser = !noOpen,
+                CliConfigPath = configPath,
+            });
+
+            var url = server.BaseUri.ToString();
+            Console.WriteLine($"Studio listening on {url}");
+            Console.WriteLine("Press Ctrl+C to stop.");
+
+            if (!noOpen)
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"WARN failed to open browser automatically: {ex.Message}");
+                }
+            }
+
+            using var cts = new CancellationTokenSource();
+            ConsoleCancelEventHandler handler = (_, e) =>
+            {
+                e.Cancel = true;
+                cts.Cancel();
+            };
+            Console.CancelKeyPress += handler;
+            try
+            {
+                await server.RunAsync(cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                Console.CancelKeyPress -= handler;
+            }
+
+            return 0;
+        }
+        catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or DirectoryNotFoundException or InvalidOperationException or IOException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return ex is ArgumentException or FileNotFoundException or DirectoryNotFoundException ? 2 : 1;
+        }
+    }
+
+    private static bool TryParseOptions(
+        string[] args,
+        out Dictionary<string, string> options,
+        out string error,
+        IReadOnlySet<string>? booleanFlags = null)
     {
         options = new Dictionary<string, string>(StringComparer.Ordinal);
         error = string.Empty;
@@ -480,6 +875,12 @@ internal static class Program
             else
             {
                 var key = arg[2..];
+                if (booleanFlags is not null && booleanFlags.Contains(key))
+                {
+                    options[key] = "true";
+                    continue;
+                }
+
                 if (i + 1 >= args.Length)
                 {
                     error = $"error: missing value for option '--{key}'.";

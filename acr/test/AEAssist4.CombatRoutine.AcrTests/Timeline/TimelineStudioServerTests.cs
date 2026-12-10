@@ -1,0 +1,430 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Training;
+using AEAssist4.Timeline.Validator.Generation.Encounter;
+using AEAssist4.Timeline.Validator.Generation.Job;
+using AEAssist4.Timeline.Validator.Studio;
+using AEAssist4.Timeline.Validator.Validation;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
+
+/// <summary>
+/// Phase 2 本地网页可视化编辑器（<see cref="TimelineStudioServer"/>）端到端 HTTP 回归测试：
+/// 覆盖首页 HTML 投递、<c>/api/state</c> 文件发现、<c>/api/load</c> 伴随配对与脚本读取、
+/// <c>/api/validate</c>（正常通关、畸形 JSON、L3 未知命令、L4 禁用 API）以及
+/// <c>/api/save</c>（原地覆写 + 备份、一键部署 + 备份、路径越界与非法扩展名拦截）。
+/// </summary>
+[Collection("CoreLogger Dalamud sink")]
+public sealed class TimelineStudioServerTests
+{
+    private const string ValidScriptSource = """
+        using AEAssist4.CombatRoutine.Contracts;
+
+        namespace TimelineScripts;
+
+        public sealed class StudioSampleHook : ITimelineScript
+        {
+            public void OnFightStart(ITimelineScriptContext context) { }
+            public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
+            public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }
+            public void OnFightEnd(ITimelineScriptContext context) { }
+        }
+        """;
+
+    private const string ForbiddenApiScriptSource = """
+        using System.IO;
+        using AEAssist4.CombatRoutine.Contracts;
+
+        namespace TimelineScripts;
+
+        public sealed class ForbiddenStudioHook : ITimelineScript
+        {
+            public void OnFightStart(ITimelineScriptContext context) { _ = File.Exists("secret.txt"); }
+            public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
+            public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }
+            public void OnFightEnd(ITimelineScriptContext context) { }
+        }
+        """;
+
+    [Fact]
+    public async Task StudioServesHtmlDiscoversAndLoadsFixtureAndScript()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempDir = CreateTempDir();
+        try
+        {
+            var timelinesDir = Path.Combine(tempDir, "Timelines");
+            var fixtureEncPath = ResolveScheduleFixture("lindwurm.json");
+            var fixtureEncJson = File.ReadAllText(fixtureEncPath);
+
+            var profile = JobProfileLoader.Load("bard");
+            var fixtureJob = JobTimelineGenerator.GenerateFromEncounterJson(
+                fixtureEncJson,
+                profile,
+                new JobGenerationOptions { EncounterId = "lindwurm" },
+                fixtureEncPath);
+
+            var encDestDir = Path.Combine(timelinesDir, "encounters", "1327");
+            var jobDestDir = Path.Combine(timelinesDir, "jobs", "1327", profile.AcrId);
+            Directory.CreateDirectory(encDestDir);
+            Directory.CreateDirectory(Path.Combine(jobDestDir, "scripts"));
+
+            var deployedEncPath = Path.Combine(encDestDir, "lindwurm.encounter.json");
+            var deployedJobPath = Path.Combine(jobDestDir, "lindwurm.job.json");
+            File.WriteAllText(deployedEncPath, fixtureEncJson);
+
+            var withScript = SerializeJobWithScripts(fixtureJob, ["scripts/StudioSampleHook.cs"]);
+            File.WriteAllText(deployedJobPath, withScript);
+            File.WriteAllText(Path.Combine(jobDestDir, "scripts", "StudioSampleHook.cs"), ValidScriptSource);
+
+            await using var server = new TimelineStudioServer(new TimelineStudioOptions
+            {
+                TimelinesDir = timelinesDir,
+                Port = 0,
+                OpenBrowser = false,
+            });
+            server.Start();
+
+            using var http = new HttpClient { BaseAddress = server.BaseUri };
+
+            // 1. GET / 返回包含 Studio 标记的完整单页 HTML。
+            var homeResp = await http.GetAsync("/", ct);
+            Assert.Equal(HttpStatusCode.OK, homeResp.StatusCode);
+            var html = await homeResp.Content.ReadAsStringAsync(ct);
+            Assert.Contains("AEAssist4 Timeline Studio", html);
+
+            // 2. GET /api/state 返回发现的副本轴与职业轴列表。
+            var stateJson = await http.GetStringAsync("/api/state", ct);
+            using (var stateDoc = JsonDocument.Parse(stateJson))
+            {
+                var root = stateDoc.RootElement;
+                Assert.True(root.GetProperty("ok").GetBoolean());
+                Assert.Contains(
+                    root.GetProperty("discoveredEncounters").EnumerateArray(),
+                    e => string.Equals(e.GetProperty("encounterId").GetString(), "lindwurm", StringComparison.Ordinal));
+                Assert.Contains(
+                    root.GetProperty("discoveredJobs").EnumerateArray(),
+                    j => string.Equals(j.GetProperty("acrId").GetString(), "ai.bard", StringComparison.Ordinal)
+                      && string.Equals(j.GetProperty("encounterId").GetString(), "lindwurm", StringComparison.Ordinal));
+                Assert.NotEmpty(root.GetProperty("jobProfiles").EnumerateArray());
+            }
+
+            // 3. POST /api/load（仅传 jobPath 时自动配对同 encounterId 副本轴并加载 .cs 脚本）。
+            var loadResp = await http.PostAsJsonAsync("/api/load", new { jobPath = deployedJobPath }, ct);
+            Assert.Equal(HttpStatusCode.OK, loadResp.StatusCode);
+            using var loadDoc = JsonDocument.Parse(await loadResp.Content.ReadAsStringAsync(ct));
+            var loadRoot = loadDoc.RootElement;
+            Assert.Equal(Path.GetFullPath(deployedEncPath), loadRoot.GetProperty("encounter").GetProperty("path").GetString());
+            Assert.Equal(Path.GetFullPath(deployedJobPath), loadRoot.GetProperty("job").GetProperty("path").GetString());
+            var scripts = loadRoot.GetProperty("scripts").EnumerateArray().ToArray();
+            var loadedScript = Assert.Single(scripts);
+            Assert.Equal("scripts/StudioSampleHook.cs", loadedScript.GetProperty("relativePath").GetString());
+            Assert.Contains("StudioSampleHook", loadedScript.GetProperty("content").GetString());
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+            JobPacks.RegisterAll();
+        }
+    }
+
+    [Fact]
+    public async Task ValidateEndpointHandlesValidMalformedL3AndL4Errors()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempDir = CreateTempDir();
+        try
+        {
+            var (encJson, jobDoc, _) = CreateRichEncounterAndJob("bard");
+            var validJobJson = SerializeJobWithScripts(jobDoc, ["scripts/StudioSampleHook.cs"]);
+
+            await using var server = new TimelineStudioServer(new TimelineStudioOptions
+            {
+                TimelinesDir = Path.Combine(tempDir, "Timelines"),
+                Port = 0,
+                OpenBrowser = false,
+            });
+            server.Start();
+
+            using var http = new HttpClient { BaseAddress = server.BaseUri };
+
+            // 1. 合法草稿（含脚本）通过 L1-L5 全量校验。
+            var okResp = await http.PostAsJsonAsync("/api/validate", new
+            {
+                encounterJson = encJson,
+                jobJson = validJobJson,
+                scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = ValidScriptSource } },
+                levels = "L1,L2,L3,L4,L5",
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await okResp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.True(doc.RootElement.GetProperty("passed").GetBoolean(), doc.RootElement.GetRawText());
+            }
+
+            // 2. 畸形 JSON 返回结构化失败（passed == false）。
+            var badJsonResp = await http.PostAsJsonAsync("/api/validate", new
+            {
+                encounterJson = encJson,
+                jobJson = "{ not valid json",
+                levels = "L1",
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, badJsonResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await badJsonResp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.False(doc.RootElement.GetProperty("passed").GetBoolean());
+                Assert.Contains(
+                    doc.RootElement.GetProperty("findings").EnumerateArray(),
+                    f => string.Equals(f.GetProperty("code").GetString(), "L1-JOB-SCHEMA", StringComparison.Ordinal));
+            }
+
+            // 3. L3 未知命令报错。
+            var unknownCmdJob = jobDoc with
+            {
+                MitigationPlan =
+                [
+                    jobDoc.MitigationPlan[0] with { Command = "mit.party.unknown_cmd_xyz" },
+                ],
+            };
+            var l3Resp = await http.PostAsJsonAsync("/api/validate", new
+            {
+                encounterJson = encJson,
+                jobJson = JobTimelineSerializer.Serialize(unknownCmdJob),
+                levels = "L3",
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, l3Resp.StatusCode);
+            using (var doc = JsonDocument.Parse(await l3Resp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.False(doc.RootElement.GetProperty("passed").GetBoolean());
+                Assert.Contains(
+                    doc.RootElement.GetProperty("findings").EnumerateArray(),
+                    f => string.Equals(f.GetProperty("code").GetString(), "L3-UNKNOWN-COMMAND", StringComparison.Ordinal));
+            }
+
+            // 4. L4 禁用 API（System.IO.File）报错。
+            var l4Resp = await http.PostAsJsonAsync("/api/validate", new
+            {
+                encounterJson = encJson,
+                jobJson = validJobJson,
+                scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = ForbiddenApiScriptSource } },
+                levels = "L4",
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, l4Resp.StatusCode);
+            using (var doc = JsonDocument.Parse(await l4Resp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.False(doc.RootElement.GetProperty("passed").GetBoolean());
+                Assert.Contains(
+                    doc.RootElement.GetProperty("findings").EnumerateArray(),
+                    f => string.Equals(f.GetProperty("code").GetString(), "L4-SCRIPT-SECURITY", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+            JobPacks.RegisterAll();
+        }
+    }
+
+    [Fact]
+    public async Task SaveEndpointSupportsInplaceDeployBackupAndRejectsPathTraversal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempDir = CreateTempDir();
+        try
+        {
+            var workDir = Path.Combine(tempDir, "work");
+            var timelinesDir = Path.Combine(tempDir, "Timelines");
+            Directory.CreateDirectory(Path.Combine(workDir, "scripts"));
+
+            var (encJson, jobDoc, _) = CreateRichEncounterAndJob("bard");
+            var encPath = Path.Combine(workDir, "studio-test.encounter.json");
+            var jobPath = Path.Combine(workDir, "studio-test.job.json");
+            var scriptPath = Path.Combine(workDir, "scripts", "StudioSampleHook.cs");
+
+            File.WriteAllText(encPath, encJson);
+            File.WriteAllText(jobPath, SerializeJobWithScripts(jobDoc, ["scripts/StudioSampleHook.cs"]));
+            File.WriteAllText(scriptPath, ValidScriptSource);
+
+            await using var server = new TimelineStudioServer(new TimelineStudioOptions
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+                Port = 0,
+                OpenBrowser = false,
+            });
+            server.Start();
+
+            using var http = new HttpClient { BaseAddress = server.BaseUri };
+
+            // 1. 拒绝 .. 路径穿越与非法扩展名（HTTP 400）。
+            var traversalResp = await http.PostAsJsonAsync("/api/save", new
+            {
+                mode = "inplace",
+                jobJson = SerializeJobWithScripts(jobDoc, ["scripts/StudioSampleHook.cs"]),
+                jobPath = Path.Combine(workDir, "..", "escaped.job.json"),
+            }, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, traversalResp.StatusCode);
+
+            var badExtResp = await http.PostAsJsonAsync("/api/save", new
+            {
+                mode = "inplace",
+                jobJson = SerializeJobWithScripts(jobDoc, ["scripts/StudioSampleHook.cs"]),
+                jobPath = Path.Combine(workDir, "evil.dll"),
+            }, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, badExtResp.StatusCode);
+
+            // 2. inplace 模式保存修改后的 offsetMs/locked + 脚本，并生成 .bak. 备份。
+            var updatedMit = jobDoc.MitigationPlan[0] with
+            {
+                OffsetMs = jobDoc.MitigationPlan[0].OffsetMs + 500,
+                Origin = "manual",
+                Locked = true,
+            };
+            var updatedJob = jobDoc with
+            {
+                MitigationPlan = new[] { updatedMit }.Concat(jobDoc.MitigationPlan.Skip(1)).ToArray(),
+            };
+            var updatedJobJson = SerializeJobWithScripts(updatedJob, ["scripts/StudioSampleHook.cs"]);
+            var updatedScript = ValidScriptSource.Replace("{ }", "{ _ = context.CombatElapsedMs; }");
+
+            var inplaceResp = await http.PostAsJsonAsync("/api/save", new
+            {
+                mode = "inplace",
+                encounterJson = encJson,
+                jobJson = updatedJobJson,
+                encounterPath = encPath,
+                jobPath,
+                scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = updatedScript } },
+                backup = true,
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, inplaceResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await inplaceResp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.NotEmpty(doc.RootElement.GetProperty("backupPaths").EnumerateArray());
+            }
+
+            var savedJob = JobTimelineSerializer.Deserialize(File.ReadAllText(jobPath));
+            Assert.True(savedJob.MitigationPlan[0].Locked);
+            Assert.Equal("manual", savedJob.MitigationPlan[0].Origin);
+            Assert.Equal(updatedMit.OffsetMs, savedJob.MitigationPlan[0].OffsetMs);
+            Assert.Contains("context.CombatElapsedMs", File.ReadAllText(scriptPath));
+            Assert.NotEmpty(Directory.GetFiles(workDir, "studio-test.job.json.bak.*"));
+
+            // 3. deploy 模式首次部署并二次覆盖生成备份。
+            var deployResp1 = await http.PostAsJsonAsync("/api/save", new
+            {
+                mode = "deploy",
+                encounterJson = encJson,
+                jobJson = updatedJobJson,
+                scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = updatedScript } },
+                backup = true,
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, deployResp1.StatusCode);
+
+            var deployedEnc = Path.Combine(timelinesDir, "encounters", "1228", "studio-test.encounter.json");
+            var deployedJob = Path.Combine(timelinesDir, "jobs", "1228", "ai.bard", "studio-test.job.json");
+            var deployedScript = Path.Combine(timelinesDir, "jobs", "1228", "ai.bard", "scripts", "StudioSampleHook.cs");
+            Assert.True(File.Exists(deployedEnc));
+            Assert.True(File.Exists(deployedJob));
+            Assert.True(File.Exists(deployedScript));
+
+            var deployResp2 = await http.PostAsJsonAsync("/api/save", new
+            {
+                mode = "deploy",
+                encounterJson = encJson,
+                jobJson = updatedJobJson,
+                scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = updatedScript } },
+                backup = true,
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, deployResp2.StatusCode);
+            using (var doc2 = JsonDocument.Parse(await deployResp2.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.True(doc2.RootElement.GetProperty("ok").GetBoolean());
+                Assert.NotEmpty(doc2.RootElement.GetProperty("backupPaths").EnumerateArray());
+            }
+            Assert.NotEmpty(Directory.GetFiles(Path.GetDirectoryName(deployedJob)!, "studio-test.job.json.bak.*"));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+            JobPacks.RegisterAll();
+        }
+    }
+
+    private static (string EncounterJson, JobTimelineDocument JobDoc, EncounterGenerationResult Encounter) CreateRichEncounterAndJob(string profileName)
+    {
+        var p1 = new TimelinePhase(
+            "p1",
+            "Phase 1",
+            null,
+            [],
+            [
+                new TimelineEncounterEvent("p1_rw", 8_000, 1001, "Opening AoE", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
+            ],
+            [new TimelinePhaseTransition("p2", TimelinePhaseTrigger.HpBelow(75f), Priority: 10)],
+            []);
+        var p2 = new TimelinePhase(
+            "p2",
+            "Phase 2",
+            null,
+            [],
+            [
+                new TimelineEncounterEvent("p2_rw", 6_000, 1002, "Second AoE", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p2"),
+            ],
+            [],
+            []);
+
+        var schedule = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [new TimelineTarget("boss", 19287, TimelineTargetRole.Focus, 0, null, [], 54321, "Boss")],
+            [],
+            [],
+            new TimelinePhaseGraph("p1", [p1, p2]));
+
+        var enc = new EncounterGenerationResult("studio-test", "Studio Test", 1228, 992, 101, 73, "7.5", schedule, [], []);
+        var encJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(enc);
+        var profile = JobProfileLoader.Load(profileName);
+        var jobDoc = JobTimelineGenerator.GenerateFromEncounterJson(encJson, profile, new JobGenerationOptions { EncounterId = "studio-test" });
+        return (encJson, jobDoc, enc);
+    }
+
+    private static string SerializeJobWithScripts(JobTimelineDocument jobDoc, string[] scriptPaths)
+    {
+        var baseJson = JobTimelineSerializer.Serialize(jobDoc);
+        using var parsed = JsonDocument.Parse(baseJson);
+        var dict = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(parsed.RootElement.GetRawText())!;
+        dict["scripts"] = JsonDocument.Parse(JsonSerializer.Serialize(scriptPaths)).RootElement.Clone();
+        return JsonSerializer.Serialize(dict, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    private static string ResolveScheduleFixture(string fileName)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "host-fixtures", "Schedules", fileName);
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Fixture schedule not found: {path}", path);
+        return path;
+    }
+
+    private static string CreateTempDir()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ae-studio-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void DeleteTempDir(string path)
+    {
+        if (!Directory.Exists(path))
+            return;
+        try { Directory.Delete(path, recursive: true); }
+        catch { }
+    }
+}

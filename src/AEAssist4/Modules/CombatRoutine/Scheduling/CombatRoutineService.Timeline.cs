@@ -26,21 +26,67 @@ public sealed partial class CombatRoutineService
     private string? _appliedTimelineOverride;
     private string? _activeTimelineName;
     private TimelineScriptHost? _scriptHost;
+    private bool _timelineReloadRequested;
+    private string? _activeTimelineFilePath;
+    private EncounterTimelineLoadOutcome _lastTimelineOutcome;
+    private string? _lastTimelineDiagnostic;
+    private TimelinePhaseState _lastObservedPhaseState;
+    private string? _lastTrackedPhaseId;
+    private long _lastObservedRunGeneration;
+    private bool _scriptTripRecorded;
+    private readonly TimelineFightRecapTracker _recapTracker = new();
 
     public IReadOnlyList<string> TimelineCandidates => _timelineCandidateNames;
     public string? ActiveTimelineName => _activeTimelineName;
     public void SelectTimeline(string? candidateName) => _timelineOverride = string.IsNullOrWhiteSpace(candidateName) ? null : candidateName;
+
+    public void ReloadTimeline()
+    {
+        _timelineReloadRequested = true;
+        _timelineLoader.ClearIdentityWarnings();
+    }
+
+    public TimelineRuntimeStatus TimelineStatus
+    {
+        get
+        {
+            var scriptState = _scriptHost switch
+            {
+                null => TimelineScriptRuntimeState.None,
+                { IsTripped: true } => TimelineScriptRuntimeState.Tripped,
+                _ => TimelineScriptRuntimeState.Active,
+            };
+            var rootDir = string.IsNullOrEmpty(_pluginConfigDirectory)
+                ? string.Empty
+                : Path.Combine(_pluginConfigDirectory, EncounterTimelineLoader.TimelinesFolderName);
+            return new TimelineRuntimeStatus(
+                _activeTimelineName,
+                _activeTimelineFilePath,
+                _lastTimelineOutcome,
+                _lastTimelineDiagnostic,
+                _lastObservedPhaseState.PhaseId,
+                _lastObservedPhaseState.PhaseElapsedMs,
+                scriptState,
+                _scriptHost?.TripReason,
+                rootDir,
+                _recapTracker?.Count ?? 0);
+        }
+    }
+
+    public string BuildTimelineRecapMarkdown() => (_recapTracker ?? new TimelineFightRecapTracker()).BuildMarkdownSummary(TimelineStatus);
 
     private void TickTimeline(in CombatFrame frame, LoadedRotation active, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
         // 换 rotation 时把临时选择丢掉——那是上一个 ACR 的名字，留给下一个没有意义。
         if (_timelineOwner != active.SessionKey)
             _timelineOverride = null;
-        var needReload = _timelineOwner != active.SessionKey
+        var needReload = _timelineReloadRequested
+                         || _timelineOwner != active.SessionKey
                          || _lastTerritoryId != frame.Header.TerritoryId
                          || _appliedTimelineOverride != _timelineOverride;
         if (needReload)
         {
+            _timelineReloadRequested = false;
             DisposeTimelineScript();
             _timelineHoldsBurst = false;
             _lastTerritoryId = frame.Header.TerritoryId;
@@ -58,7 +104,15 @@ public sealed partial class CombatRoutineService
                 DisposeTimelineScript();
                 _activeTimeline = null;
                 _activeTimelineName = null;
+                _lastTimelineOutcome = EncounterTimelineLoadOutcome.InvalidReference;
+                _lastTimelineDiagnostic = $"Runtime rejected timeline: {rejection}";
             }
+
+            _lastObservedPhaseState = _activeTimeline is null ? default : timeline.PhaseState;
+            _lastObservedRunGeneration = timeline.RunGeneration;
+            _lastTrackedPhaseId = null;
+            _scriptTripRecorded = false;
+            _recapTracker.Reset(_activeTimelineName, active.Identity.RotationId.Value, frame.Header.TerritoryId);
         }
 
         // ACR 的 ICombatTimeline 与这里读的是同一份快照；加载/拒绝/换轴后立刻可见。
@@ -72,76 +126,141 @@ public sealed partial class CombatRoutineService
         var run = timeline.RunGeneration;
         var scriptHost = _scriptHost;
         timeline.Tick(frame, active.Rotation.FactSource, scriptHost);
-        _timelineSnapshot?.SetPhaseState(timeline.PhaseState);
+        if (timeline.RunGeneration != run || timeline.RunGeneration != _lastObservedRunGeneration)
+        {
+            _timelineHoldsBurst = false;
+            _lastObservedRunGeneration = timeline.RunGeneration;
+            _lastTrackedPhaseId = null;
+            _scriptTripRecorded = false;
+            _recapTracker.Reset(_activeTimelineName, active.Identity.RotationId.Value, frame.Header.TerritoryId);
+        }
+
+        var phaseState = timeline.PhaseState;
+        _lastObservedPhaseState = phaseState;
+        _timelineSnapshot?.SetPhaseState(phaseState);
+
+        if (frame.Encounter.InCombat != true && frame.Encounter.CountdownRemainingMs is null)
+            return;
+
+        var combatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
+        var phaseId = phaseState.PhaseId;
+        if (frame.Encounter.InCombat == true
+            && !string.Equals(phaseId, _lastTrackedPhaseId, StringComparison.Ordinal))
+        {
+            _recapTracker.RecordPhaseTransition(combatElapsedMs, _lastTrackedPhaseId, phaseId);
+            _lastTrackedPhaseId = phaseId;
+        }
+
         foreach (var action in timeline.DrainDispatched())
         {
             if (action is SettingMutationAction mutation)
             {
                 if (!ApplyTimelineBurstMutation(mutation.MutationKey))
                     active.Ui.ApplyMutation(mutation.MutationKey);
+                _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "mutation", mutation.MutationKey);
                 continue;
             }
 
             if (action is HotkeyInvocationAction invocation)
             {
-                DispatchHotkey(invocation.HotkeyKey, active, dispatcher);
+                DispatchHotkey(invocation.HotkeyKey, active, dispatcher, combatElapsedMs, phaseId);
                 continue;
             }
 
             if (action is NamedCommandInvocationAction command)
             {
                 dispatcher.Dispatch(new Binding(BindingKind.Command, command.Name), active.SessionKey);
+                _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "command", command.Name);
                 continue;
             }
 
-            if (action is ScriptInvocationAction scriptAction)
-                scriptHost?.ExecuteAction(scriptAction.Entry, in frame);
+            if (action is ScriptInvocationAction scriptAction && scriptHost is not null)
+            {
+                scriptHost.ExecuteAction(scriptAction.Entry, in frame);
+                _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "script", scriptAction.Entry);
+            }
         }
 
         if (scriptHost is not null)
         {
             scriptHost.EndFrame();
-            DrainScriptOutputs(scriptHost, timeline, active, dispatcher);
+            DrainScriptOutputs(scriptHost, timeline, active, dispatcher, combatElapsedMs, phaseId);
+            if (scriptHost.IsTripped && !_scriptTripRecorded)
+            {
+                _recapTracker.RecordScriptTripped(combatElapsedMs, phaseId, scriptHost.TripReason ?? "script-tripped");
+                _scriptTripRecorded = true;
+            }
         }
-
-        if (timeline.RunGeneration != run)
-            _timelineHoldsBurst = false;
     }
 
-    private void DispatchHotkey(string hotkeyKey, LoadedRotation active, IBindingDispatcher dispatcher)
+    private void DispatchHotkey(string hotkeyKey, LoadedRotation active, IBindingDispatcher dispatcher, long combatElapsedMs, string? phaseId)
     {
         // timeline 触发的热键按物理热键同样的口径派发。指向 PriorityRequest 的热键，
         // 它的模板得从 Definition.PriorityRequests 里按 SourceKey 取、走模板重载——
         // 只把 Binding 丢给 Dispatch 会被它的 switch 落到 default 分支，静默拒绝（不报错、不生效）。
         // 物理热键那条路在 CombatRoutineHotkeys 里做的是同一件事。
         // timeline 里引用了未声明的热键 key 时 FirstOrDefault 会返回 null，不能直接解 .Binding。
-        if (active.Ui.Definition.Hotkeys.FirstOrDefault(h => h.Key == hotkeyKey) is not { } declared)
+        RotationHotkey? declared = null;
+        var hotkeys = active.Ui.Definition.Hotkeys;
+        for (var i = 0; i < hotkeys.Count; i++)
+        {
+            if (string.Equals(hotkeys[i].Key, hotkeyKey, StringComparison.Ordinal))
+            {
+                declared = hotkeys[i];
+                break;
+            }
+        }
+        if (declared is null)
         {
             // 静默 continue 既不会报错也不会生效，作者只看到"这条时间轴动作没反应"。
             if (_timelineHotkeyMissGate.ShouldLog(hotkeyKey.GetHashCode()))
                 CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={hotkeyKey} reason=undeclared-hotkey");
+            _recapTracker.RecordActionDropped(combatElapsedMs, phaseId, hotkeyKey, "undeclared-hotkey");
             return;
         }
         if (declared.Binding.Kind == BindingKind.PriorityRequest)
         {
             // 指向 PriorityRequest 的模板要按 SourceKey 从 Definition.PriorityRequests 里重载，
             // 解析不到就是作者把名字写错了；键空间来自包内声明表，有界。
-            if (active.Ui.Definition.PriorityRequests.FirstOrDefault(template => template.SourceKey == declared.Binding.Name) is { } request)
-                dispatcher.Dispatch(request, InvocationKind.Hotkey, declared.Key, active.SessionKey);
-            else if (_timelineRequestMissGate.ShouldLog(declared.Binding.Name.GetHashCode()))
-                CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={declared.Key} requestKey={declared.Binding.Name} reason=unresolved-request-template");
+            PriorityRequestTemplate? request = null;
+            var requests = active.Ui.Definition.PriorityRequests;
+            for (var i = 0; i < requests.Count; i++)
+            {
+                if (string.Equals(requests[i].SourceKey, declared.Binding.Name, StringComparison.Ordinal))
+                {
+                    request = requests[i];
+                    break;
+                }
+            }
+            if (request is { } resolvedRequest)
+            {
+                dispatcher.Dispatch(resolvedRequest, InvocationKind.Hotkey, declared.Key, active.SessionKey);
+                _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "hotkey", declared.Key);
+            }
+            else
+            {
+                if (_timelineRequestMissGate.ShouldLog(declared.Binding.Name.GetHashCode()))
+                    CoreLogger.Warning($"ACR timeline: dropped dispatch hotkeyKey={declared.Key} requestKey={declared.Binding.Name} reason=unresolved-request-template");
+                _recapTracker.RecordActionDropped(combatElapsedMs, phaseId, declared.Key, "unresolved-request-template");
+            }
             return;
         }
         if (declared.Binding.Kind == BindingKind.Mutation && ApplyTimelineBurstMutation(declared.Binding.Name))
+        {
+            _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "hotkey", declared.Key);
             return;
+        }
         dispatcher.Dispatch(declared.Binding, active.SessionKey, declared.Key);
+        _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "hotkey", declared.Key);
     }
 
     private void DrainScriptOutputs(
         TimelineScriptHost scriptHost,
         TimelineInterpreter timeline,
         LoadedRotation active,
-        IBindingDispatcher dispatcher)
+        IBindingDispatcher dispatcher,
+        long combatElapsedMs,
+        string? phaseId)
     {
         var pendingVars = scriptHost.PendingVariables;
         for (var i = 0; i < pendingVars.Count; i++)
@@ -157,15 +276,19 @@ public sealed partial class CombatRoutineService
             var key = pendingMutations[i];
             if (!ApplyTimelineBurstMutation(key))
                 active.Ui.ApplyMutation(key);
+            _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "mutation", key);
         }
 
         var pendingCommands = scriptHost.PendingCommands;
         for (var i = 0; i < pendingCommands.Count; i++)
+        {
             dispatcher.Dispatch(new Binding(BindingKind.Command, pendingCommands[i]), active.SessionKey);
+            _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "command", pendingCommands[i]);
+        }
 
         var pendingHotkeys = scriptHost.PendingHotkeys;
         for (var i = 0; i < pendingHotkeys.Count; i++)
-            DispatchHotkey(pendingHotkeys[i], active, dispatcher);
+            DispatchHotkey(pendingHotkeys[i], active, dispatcher, combatElapsedMs, phaseId);
 
         if (scriptHost.PendingBurstHold is { } hold)
             _timelineHoldsBurst = hold;
@@ -203,13 +326,19 @@ public sealed partial class CombatRoutineService
         if (PickTimelineCandidate() is not { } candidate)
         {
             _activeTimelineName = null;
+            _activeTimelineFilePath = null;
+            _lastTimelineOutcome = EncounterTimelineLoadOutcome.None;
+            _lastTimelineDiagnostic = null;
             return null;
         }
 
         var result = _timelineLoader.Load(candidate.FilePath, rotation.SessionKey, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames);
+        _activeTimelineFilePath = result.FilePath ?? candidate.FilePath;
+        _lastTimelineOutcome = result.Outcome;
         if (result.Outcome == EncounterTimelineLoadOutcome.Loaded && result.Publication is { } external)
         {
             _activeTimelineName = candidate.Name;
+            _lastTimelineDiagnostic = null;
             if (result.CompiledScript is not null || result.ScriptInitFailureReason is not null)
             {
                 var declaredVars = new HashSet<string>(StringComparer.Ordinal);
@@ -235,6 +364,7 @@ public sealed partial class CombatRoutineService
         // 数据从包里搬出来之后"忘了放"会变成常态，至少要留下一条能查的日志。
         CoreLogger.Warning($"Timeline '{candidate.Name}' failed to load ({result.Outcome}): {result.Diagnostic} [{result.FilePath}]");
         _activeTimelineName = null;
+        _lastTimelineDiagnostic = result.Diagnostic;
         return null;
     }
 
@@ -260,10 +390,19 @@ public sealed partial class CombatRoutineService
         DisposeTimelineScript();
         _timelineOwner = default;
         _timelineHoldsBurst = false;
+        _timelineReloadRequested = false;
         _appliedTimelineOverride = null;
         _timelineOverride = null;
         _activeTimeline = null;
         _activeTimelineName = null;
+        _activeTimelineFilePath = null;
+        _lastTimelineOutcome = EncounterTimelineLoadOutcome.None;
+        _lastTimelineDiagnostic = null;
+        _lastObservedPhaseState = default;
+        _lastTrackedPhaseId = null;
+        _lastObservedRunGeneration = 0;
+        _scriptTripRecorded = false;
+        _recapTracker?.Reset(null, null, 0);
         _timelineSnapshot?.Set(null);
         _timelineCandidates = [];
         _timelineCandidateNames = [];

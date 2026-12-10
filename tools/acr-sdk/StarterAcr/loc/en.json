@@ -1,0 +1,6 @@
+{
+  "starter.title": "General",
+  "starter.burst.enabled": "Enable Burst",
+  "starter.burst.enabled_hint": "Controls whether the starter rotation uses burst windows.",
+  "starter.troubadour": "Troubadour (Party Mitigation)"
+}

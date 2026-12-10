@@ -9,25 +9,33 @@ Use this skill when refining an existing timeline, resolving uncovered mechanics
 
 ## CLI & Script Resolution
 
-```powershell
-$Cli = if ($env:AEASSIST4_TIMELINE_CLI) { $env:AEASSIST4_TIMELINE_CLI }
-       elseif (Test-Path "./cli/AEAssist4.Timeline.Validator.dll") { "./cli/AEAssist4.Timeline.Validator.dll" }
-       else { "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll" }
+Resolve the validator CLI in precedence order (`$env:AEASSIST4_TIMELINE_CLI` -> `aeassist4-skills.config.json` -> `%LocalAppData%\AEAssist4\timeline-cli.json` -> `./cli/AEAssist4.Timeline.Validator.dll` -> `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll`):
 
-$HtmlScript = if (Test-Path "./scripts/render_timeline_html.py") { "./scripts/render_timeline_html.py" }
-              else { "./.agents/skills/scripts/render_timeline_html.py" }
+```powershell
+$SkillsCfg = Get-Content (Join-Path $PSScriptRoot "..\aeassist4-skills.config.json") -ErrorAction SilentlyContinue | ConvertFrom-Json
+$UserCfgPath = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "AEAssist4\timeline-cli.json"
+$UserCfg = Get-Content $UserCfgPath -ErrorAction SilentlyContinue | ConvertFrom-Json
+$Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath, "./cli/AEAssist4.Timeline.Validator.dll", "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll") |
+       Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+
+$HtmlScript = @($SkillsCfg.scriptsDir, "./scripts", "./.agents/skills/scripts") |
+              Where-Object { $_ } | ForEach-Object { Join-Path $_ "render_timeline_html.py" } |
+              Where-Object { Test-Path $_ } | Select-Object -First 1
 ```
 
 ## Iteration Loop
 
-### 1. Inspect & Render Visual Gantt
+### 1. Inspect, Render Visual Gantt, or Launch Local Timeline Studio
 
 ```powershell
 dotnet $Cli inspect --encounter-file <fight.encounter.json> --job-file <fight.job.json> --profile <profile> --out inspect.md
 python $HtmlScript --encounter <fight.encounter.json> --job <fight.job.json> --out timeline.html
+
+# Or open the interactive Local Timeline Studio (drag timings, edit C# scripts, run L1-L5, save/deploy):
+dotnet $Cli studio --encounter <fight.encounter.json> --job <fight.job.json>
 ```
 
-Open `timeline.html` in a browser to inspect phase transitions, downtime segments, burst holds, mitigation lead windows, and uncovered mechanics.
+Open `timeline.html` or use **Local Timeline Studio** (`http://127.0.0.1:<port>/`, or double-click `open-studio.bat`) in a browser to inspect phase transitions, downtime segments, burst holds, mitigation lead windows, uncovered mechanics, drag nodes (`100ms` snap with automatic `origin: "manual"`), run L1–L5 validation live, edit `scripts[]`, copy AI modification prompts, and save or deploy directly to AEAssist4.
 
 ### 2. Pin Manual Adjustments Safely
 
@@ -54,8 +62,9 @@ dotnet $Cli generate-job `
 
 Use `rules[]` or `scripts[]` (see [references/script-api-cheatsheet.md](references/script-api-cheatsheet.md)) for reactive triggers such as boss cast reactions, status/debuff cleansing, or job-gauge checks.
 
-### 5. Re-Verify
+### 5. Re-Verify & Deploy
 
 ```powershell
 dotnet $Cli validate --level=all --encounter <fight.encounter.json> --job <fight.job.json> --capabilities ./capabilities
+dotnet $Cli deploy --encounter <fight.encounter.json> --job <fight.job.json>
 ```

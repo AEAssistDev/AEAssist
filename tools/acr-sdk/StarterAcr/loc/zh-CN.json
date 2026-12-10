@@ -1,0 +1,6 @@
+{
+  "starter.title": "基础设置",
+  "starter.burst.enabled": "启用爆发",
+  "starter.burst.enabled_hint": "控制示例循环是否允许使用爆发窗口。",
+  "starter.troubadour": "行吟 (团队减伤)"
+}

@@ -1,0 +1,430 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using AEAssist4.Timeline.Validator;
+using AEAssist4.Timeline.Validator.Generation.Encounter;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
+
+/// <summary>
+/// Phase 1 时间轴 CLI 零配置体验回归测试：
+/// 覆盖 FFLogs 报告 URL 解析与区服推断、<see cref="TimelineCliConfig"/> 读写脱敏与凭据优先级、
+/// <see cref="FflogsEncounterSampler"/> 用户配置回退以及 <see cref="TimelineDeployer"/> 目录布局、脚本复制与备份/防越界。
+/// </summary>
+public sealed class TimelineCliDxTests
+{
+    [Fact]
+    public void ParseReportRefsWithRealmSupportsUrlsFragmentsMixedInputsAndRealmInference()
+    {
+        var globalRes = FflogsEncounterSampler.ParseReportRefsWithRealm(
+            "https://www.fflogs.com/reports/abc123?fight=4&type=damage-done");
+        Assert.Equal(FflogsSiteRealm.Global, globalRes.InferredRealm);
+        var gRef = Assert.Single(globalRes.Refs);
+        Assert.Equal("abc123", gRef.ReportCode);
+        Assert.Equal(4, gRef.FightId);
+
+        var cnRes = FflogsEncounterSampler.ParseReportRefsWithRealm(
+            "https://cn.fflogs.com/reports/xyz987/#fight=12&type=damage-done");
+        Assert.Equal(FflogsSiteRealm.Cn, cnRes.InferredRealm);
+        var cRef = Assert.Single(cnRes.Refs);
+        Assert.Equal("xyz987", cRef.ReportCode);
+        Assert.Equal(12, cRef.FightId);
+
+        var queryAndHashRes = FflogsEncounterSampler.ParseReportRefsWithRealm(
+            "https://ja.fflogs.com/reports/jpCode99/?view=events#fight=7&source=1");
+        Assert.Equal(FflogsSiteRealm.Global, queryAndHashRes.InferredRealm);
+        var jRef = Assert.Single(queryAndHashRes.Refs);
+        Assert.Equal("jpCode99", jRef.ReportCode);
+        Assert.Equal(7, jRef.FightId);
+
+        var plainRes = FflogsEncounterSampler.ParseReportRefsWithRealm("abc:5");
+        Assert.Null(plainRes.InferredRealm);
+        var pRef = Assert.Single(plainRes.Refs);
+        Assert.Equal("abc", pRef.ReportCode);
+        Assert.Equal(5, pRef.FightId);
+
+        // CN URL 与 code:fight 混写仍保留 Cn 推断；CN 与 Global 混写则不强行推断。
+        var cnWithPlain = FflogsEncounterSampler.ParseReportRefsWithRealm(
+            "https://cn.fflogs.com/reports/cn1?fight=2,plain2:9");
+        Assert.Equal(FflogsSiteRealm.Cn, cnWithPlain.InferredRealm);
+        Assert.Equal(2, cnWithPlain.Refs.Count);
+
+        var mixedSites = FflogsEncounterSampler.ParseReportRefsWithRealm(
+            "https://cn.fflogs.com/reports/cn1?fight=2,https://www.fflogs.com/reports/gl2?fight=3");
+        Assert.Null(mixedSites.InferredRealm);
+        Assert.Equal(2, mixedSites.Refs.Count);
+    }
+
+    [Theory]
+    [InlineData("https://www.fflogs.com/reports/abc123?fight=last")]
+    [InlineData("https://cn.fflogs.com/reports/abc123")]
+    [InlineData("https://www.fflogs.com/zone/rankings/62")]
+    [InlineData("abc123:0")]
+    public void ParseReportRefsRejectsMissingOrNonNumericFightId(string raw)
+    {
+        Assert.Throws<FormatException>(() => FflogsEncounterSampler.ParseReportRefsWithRealm(raw));
+    }
+
+    [Fact]
+    public void TimelineCliConfigRoundTripsMasksSecretsAndDetectsDefaultTimelinesDir()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var cfgPath = Path.Combine(tempDir, "nested", "timeline-cli.json");
+            var original = new TimelineCliConfig
+            {
+                FflogsClientId = "my-client-id",
+                FflogsClientSecret = "super-secret-9876",
+                FflogsRealm = "cn",
+                TimelinesDir = Path.Combine(tempDir, "Timelines"),
+                CliDllPath = Path.Combine(tempDir, "cli", "AEAssist4.Timeline.Validator.dll"),
+                JobProfilesDir = Path.Combine(tempDir, "job-profiles"),
+                CapabilitiesDir = Path.Combine(tempDir, "capabilities"),
+            };
+
+            TimelineCliConfig.Save(original, cfgPath);
+            Assert.True(File.Exists(cfgPath));
+
+            var rawJson = File.ReadAllText(cfgPath);
+            using (var doc = JsonDocument.Parse(rawJson))
+            {
+                Assert.Equal("my-client-id", doc.RootElement.GetProperty("fflogsClientId").GetString());
+                Assert.Equal("super-secret-9876", doc.RootElement.GetProperty("fflogsClientSecret").GetString());
+                Assert.Equal("cn", doc.RootElement.GetProperty("fflogsRealm").GetString());
+            }
+
+            var loaded = TimelineCliConfig.Load(cfgPath);
+            Assert.Equal(original, loaded);
+
+            Assert.Equal("(unset)", TimelineCliConfig.MaskSecret(null));
+            Assert.Equal("(unset)", TimelineCliConfig.MaskSecret("   "));
+            Assert.Equal("***", TimelineCliConfig.MaskSecret("abcd"));
+            Assert.Equal("***9876", TimelineCliConfig.MaskSecret("super-secret-9876"));
+
+            // XIVLauncherCN 优先于 XIVLauncher；仅存在后者时返回后者；均不存在时回退 CN 默认路径。
+            var appData = Path.Combine(tempDir, "AppData");
+            var cnTimelines = Path.Combine(appData, "XIVLauncherCN", "pluginConfigs", "AEAssist4", "Timelines");
+            var globalTimelines = Path.Combine(appData, "XIVLauncher", "pluginConfigs", "AEAssist4", "Timelines");
+
+            Assert.Equal(cnTimelines, TimelineCliConfig.DetectDefaultTimelinesDir(appData));
+
+            Directory.CreateDirectory(globalTimelines);
+            Assert.Equal(globalTimelines, TimelineCliConfig.DetectDefaultTimelinesDir(appData));
+
+            Directory.CreateDirectory(cnTimelines);
+            Assert.Equal(cnTimelines, TimelineCliConfig.DetectDefaultTimelinesDir(appData));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void ResolveCredentialsEnforcesExplicitEnvFileConfigPrecedence()
+    {
+        var tempDir = CreateTempDir();
+        var prevId = Environment.GetEnvironmentVariable("FFLOGS_CLIENT_ID");
+        var prevSecret = Environment.GetEnvironmentVariable("FFLOGS_CLIENT_SECRET");
+
+        try
+        {
+            var cfgPath = Path.Combine(tempDir, "timeline-cli.json");
+            TimelineCliConfig.Save(new TimelineCliConfig
+            {
+                FflogsClientId = "cfg-id",
+                FflogsClientSecret = "cfg-secret",
+            }, cfgPath);
+
+            var credFilePath = Path.Combine(tempDir, "creds.json");
+            File.WriteAllText(credFilePath, """{ "clientId": "file-id", "clientSecret": "file-secret" }""");
+
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_ID", null);
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_SECRET", null);
+
+            // 4. 仅配置
+            Assert.Equal(("cfg-id", "cfg-secret"), TimelineCliConfig.ResolveCredentials(null, null, null, cfgPath));
+
+            // 3. --credentials 文件覆盖配置
+            Assert.Equal(("file-id", "file-secret"), TimelineCliConfig.ResolveCredentials(null, null, credFilePath, cfgPath));
+
+            // 2. 环境变量覆盖 --credentials 与配置
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_ID", "env-id");
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_SECRET", "env-secret");
+            Assert.Equal(("env-id", "env-secret"), TimelineCliConfig.ResolveCredentials(null, null, credFilePath, cfgPath));
+
+            // 1. 显式参数最高优先级
+            Assert.Equal(("cli-id", "cli-secret"), TimelineCliConfig.ResolveCredentials("cli-id", "cli-secret", credFilePath, cfgPath));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_ID", prevId);
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_SECRET", prevSecret);
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public async Task FflogsEncounterSamplerFallsBackToTimelineCliConfigCredentials()
+    {
+        var tempDir = CreateTempDir();
+        var prevId = Environment.GetEnvironmentVariable("FFLOGS_CLIENT_ID");
+        var prevSecret = Environment.GetEnvironmentVariable("FFLOGS_CLIENT_SECRET");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_ID", null);
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_SECRET", null);
+
+            var cfgPath = Path.Combine(tempDir, "timeline-cli.json");
+            TimelineCliConfig.Save(new TimelineCliConfig
+            {
+                FflogsClientId = "saved-id",
+                FflogsClientSecret = "saved-secret",
+                FflogsRealm = "cn",
+            }, cfgPath);
+
+            string? capturedBasicAuth = null;
+            string? capturedGraphQlEndpoint = null;
+            using var handler = new StubHttpHandler(req =>
+            {
+                if (req.RequestUri!.AbsolutePath.EndsWith("/oauth/token", StringComparison.Ordinal))
+                {
+                    capturedBasicAuth = req.Headers.Authorization?.Parameter;
+                    return JsonResponse("""{ "access_token": "tok-123", "expires_in": 3600 }""");
+                }
+
+                capturedGraphQlEndpoint = req.RequestUri.ToString();
+                var body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                if (body.Contains("ReportMeta", StringComparison.Ordinal))
+                {
+                    return JsonResponse("""
+                        {
+                          "data": {
+                            "reportData": {
+                              "report": {
+                                "zone": { "id": 62 },
+                                "fights": [
+                                  { "id": 4, "encounterID": 93, "name": "Synthetic Boss", "startTime": 1000, "endTime": 11000, "kill": true }
+                                ],
+                                "masterData": {
+                                  "actors": [
+                                    { "id": 99, "gameID": 12345, "name": "Boss", "type": "NPC", "subType": "Boss" }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                        """);
+                }
+
+                return JsonResponse("""
+                    {
+                      "data": {
+                        "reportData": {
+                          "report": {
+                            "events": { "data": [], "nextPageTimestamp": null }
+                          }
+                        }
+                      }
+                    }
+                    """);
+            });
+
+            var sampler = new FflogsEncounterSampler(handler);
+            var bundles = await sampler.SampleAsync(
+                new FflogsEncounterSampleRequest
+                {
+                    ExplicitReports = FflogsEncounterSampler.ParseReportRefs("https://cn.fflogs.com/reports/abc123?fight=4"),
+                    Realm = FflogsSiteRealm.Cn,
+                    CliConfigPath = cfgPath,
+                },
+                TestContext.Current.CancellationToken);
+
+            Assert.Single(bundles);
+            var expectedBasic = Convert.ToBase64String(Encoding.UTF8.GetBytes("saved-id:saved-secret"));
+            Assert.Equal(expectedBasic, capturedBasicAuth);
+            Assert.Equal("https://cn.fflogs.com/api/v2/client", capturedGraphQlEndpoint);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_ID", prevId);
+            Environment.SetEnvironmentVariable("FFLOGS_CLIENT_SECRET", prevSecret);
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void TimelineDeployerPlacesTerritoryAndDefaultLayoutsCopiesScriptsAndCreatesBackups()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var srcDir = Path.Combine(tempDir, "src");
+            Directory.CreateDirectory(Path.Combine(srcDir, "scripts"));
+
+            var encWithTerritoryPath = Path.Combine(srcDir, "m7s.encounter.json");
+            File.WriteAllText(encWithTerritoryPath, BuildEncounterJson("m7s-savage", territoryId: 1261));
+
+            var encNoTerritoryPath = Path.Combine(srcDir, "generic.encounter.json");
+            File.WriteAllText(encNoTerritoryPath, BuildEncounterJson("generic-boss", territoryId: null));
+
+            var scriptRelPath = "scripts/custom_helper.cs";
+            File.WriteAllText(Path.Combine(srcDir, "scripts", "custom_helper.cs"), "public sealed class CustomHelper {}");
+
+            var jobPath = Path.Combine(srcDir, "m7s.job.json");
+            File.WriteAllText(jobPath, BuildJobJson("ai.bard", "m7s-savage", [scriptRelPath]));
+
+            var timelinesDir = Path.Combine(tempDir, "Timelines");
+
+            // 1. 携带 territoryId 的副本轴 + 职业轴 + 脚本部署
+            var res1 = TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                EncounterPath = encWithTerritoryPath,
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+            });
+
+            var expectedEnc1 = Path.Combine(timelinesDir, "encounters", "1261", "m7s-savage.encounter.json");
+            var expectedJob1 = Path.Combine(timelinesDir, "jobs", "1261", "ai.bard", "m7s-savage.job.json");
+            var expectedScript1 = Path.Combine(timelinesDir, "jobs", "1261", "ai.bard", "scripts", "custom_helper.cs");
+
+            Assert.Equal(expectedEnc1, res1.EncounterTargetPath);
+            Assert.Equal(expectedJob1, res1.JobTargetPath);
+            Assert.Equal([expectedScript1], res1.ScriptTargetPaths);
+            Assert.Empty(res1.BackupFiles);
+            Assert.True(File.Exists(expectedEnc1));
+            Assert.True(File.Exists(expectedJob1));
+            Assert.True(File.Exists(expectedScript1));
+
+            // 2. 再次部署同一目标应生成 .bak.<timestamp> 备份；第三次同秒部署生成唯一后缀备份。
+            var res2 = TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                EncounterPath = encWithTerritoryPath,
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+                Backup = true,
+            });
+            Assert.Equal(3, res2.BackupFiles.Count);
+            foreach (var bak in res2.BackupFiles)
+            {
+                Assert.Contains(".bak.", bak, StringComparison.Ordinal);
+                Assert.True(File.Exists(bak));
+            }
+
+            var res3 = TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                EncounterPath = encWithTerritoryPath,
+                TimelinesDir = timelinesDir,
+                Backup = true,
+            });
+            var secondEncBackup = Assert.Single(res3.BackupFiles);
+            Assert.True(File.Exists(secondEncBackup));
+            Assert.DoesNotContain(secondEncBackup, res2.BackupFiles);
+
+            // 3. 缺省 territoryId 时落入 default/ 目录。
+            var resDefault = TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                EncounterPath = encNoTerritoryPath,
+                TimelinesDir = timelinesDir,
+            });
+            var expectedDefaultEnc = Path.Combine(timelinesDir, "encounters", "default", "generic-boss.encounter.json");
+            Assert.Equal(expectedDefaultEnc, resDefault.EncounterTargetPath);
+            Assert.True(File.Exists(expectedDefaultEnc));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void TimelineDeployerRejectsScriptPathTraversal()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var srcDir = Path.Combine(tempDir, "src");
+            Directory.CreateDirectory(srcDir);
+            var jobPath = Path.Combine(srcDir, "bad.job.json");
+            File.WriteAllText(jobPath, BuildJobJson("ai.bard", "bad-enc", ["../escape.cs"]));
+
+            var timelinesDir = Path.Combine(tempDir, "Timelines");
+            Assert.Throws<FormatException>(() => TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+            }));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    private static string BuildEncounterJson(string id, uint? territoryId)
+    {
+        var tidLine = territoryId is { } tid ? $"  \"territoryId\": {tid},\n" : string.Empty;
+        return $$"""
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "id": "{{id}}",
+              "title": "Test Encounter",
+            {{tidLine}}  "schedule": {
+                "lengthMs": 60000,
+                "segments": [],
+                "dotBlacklist": [],
+                "targets": [],
+                "events": []
+              }
+            }
+            """;
+    }
+
+    private static string BuildJobJson(string acrId, string encounterId, IReadOnlyList<string> scripts)
+    {
+        var scriptsJson = JsonSerializer.Serialize(scripts);
+        return $$"""
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "{{acrId}}",
+              "id": "{{encounterId}}-bard",
+              "title": "Test Job",
+              "encounterId": "{{encounterId}}",
+              "scripts": {{scriptsJson}},
+              "burstPlan": { "windows": [] },
+              "mitigationPlan": []
+            }
+            """;
+    }
+
+    private static HttpResponseMessage JsonResponse(string json) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+
+    private static string CreateTempDir()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ae-cli-dx-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void DeleteTempDir(string path)
+    {
+        if (Directory.Exists(path))
+            Directory.Delete(path, recursive: true);
+    }
+
+    private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request));
+    }
+}

@@ -40,6 +40,25 @@ internal sealed partial class RotationPanel
                         UiText.Bullet($"{rotation.FolderName}: {rotation.DisplayName} [{rotation.Kind}] Lv.{rotation.MinLevel}-{rotation.MaxLevel}");
                 }
 
+                var records = snapshot.Records;
+                var failedCount = 0;
+                for (var i = 0; i < records.Count; i++)
+                {
+                    if (records[i].State == RotationLoadState.Failed)
+                        failedCount++;
+                }
+                if (failedCount > 0)
+                {
+                    UiLayout.Spacer();
+                    UiText.Label(App.Loc("combat.dev_acr_failed", failedCount)); // 加载失败的 ACR（{0}）：
+                    for (var i = 0; i < records.Count; i++)
+                    {
+                        var record = records[i];
+                        if (record.State == RotationLoadState.Failed)
+                            UiText.Bullet($"{record.FolderName} [{record.Reason}]: {record.Message}");
+                    }
+                }
+
                 UiLayout.Spacer();
 
                 // 重载按钮
@@ -211,6 +230,25 @@ internal sealed partial class RotationPanel
                 UiText.Label($"Count: {snapshot.Diagnostics.Count}");
                 foreach (var entry in snapshot.Diagnostics)
                     UiText.Bullet(entry);
+            }
+        }
+
+        // ── 时间轴 ──
+        var timelineStatus = _combatRoutine.TimelineStatus;
+        using (var timelineNode = ImRaii.TreeNode(App.Loc("combat.diag_timeline_section"))) // 时间轴
+        {
+            if (timelineNode)
+            {
+                UiText.Label($"Active: {timelineStatus.ActiveName ?? App.Loc("combat.none")}"); // 无
+                UiText.Label($"File: {timelineStatus.ActiveFilePath ?? "-"}");
+                UiText.Label($"Outcome: {timelineStatus.LoadOutcome}");
+                if (!string.IsNullOrWhiteSpace(timelineStatus.LastDiagnostic))
+                    UiText.Label($"Diagnostic: {timelineStatus.LastDiagnostic}");
+                UiText.Label($"Phase: {timelineStatus.CurrentPhaseId ?? "-"} ({timelineStatus.PhaseElapsedMs}ms)");
+                UiText.Label($"Script: {timelineStatus.ScriptState}");
+                if (!string.IsNullOrWhiteSpace(timelineStatus.ScriptTripReason))
+                    UiText.Label($"Trip reason: {timelineStatus.ScriptTripReason}");
+                UiText.Label($"Recap events: {timelineStatus.RecapEventCount}");
             }
         }
     }

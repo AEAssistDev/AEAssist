@@ -9,10 +9,14 @@ Use this skill to verify any `.encounter.json`, `.job.json`, or unified timeline
 
 ## CLI Resolution
 
+Resolve the validator CLI in precedence order (`$env:AEASSIST4_TIMELINE_CLI` -> `aeassist4-skills.config.json` -> `%LocalAppData%\AEAssist4\timeline-cli.json` -> `./cli/AEAssist4.Timeline.Validator.dll` -> `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll`):
+
 ```powershell
-$Cli = if ($env:AEASSIST4_TIMELINE_CLI) { $env:AEASSIST4_TIMELINE_CLI }
-       elseif (Test-Path "./cli/AEAssist4.Timeline.Validator.dll") { "./cli/AEAssist4.Timeline.Validator.dll" }
-       else { "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll" }
+$SkillsCfg = Get-Content (Join-Path $PSScriptRoot "..\aeassist4-skills.config.json") -ErrorAction SilentlyContinue | ConvertFrom-Json
+$UserCfgPath = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "AEAssist4\timeline-cli.json"
+$UserCfg = Get-Content $UserCfgPath -ErrorAction SilentlyContinue | ConvertFrom-Json
+$Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath, "./cli/AEAssist4.Timeline.Validator.dll", "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll") |
+       Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 ```
 
 ## Five-Level Verification Standard
@@ -55,6 +59,12 @@ dotnet $Cli validate --level=L4 --encounter <fight.encounter.json> --job <fight.
 
 # Multi-path simulation against built ACRs
 dotnet $Cli validate --level=L5 --encounter <fight.encounter.json> --job <fight.job.json> --acr-dir ./ACR
+```
+
+### Deploy After Passing Validation
+
+```powershell
+dotnet $Cli deploy --encounter <fight.encounter.json> --job <fight.job.json>
 ```
 
 ### Legacy CI Directory Mode (Preserved)

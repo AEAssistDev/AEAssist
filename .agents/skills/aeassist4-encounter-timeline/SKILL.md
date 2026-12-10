@@ -11,15 +11,45 @@ Use this skill when creating or updating a boss encounter timeline (`*.encounter
 
 Always resolve the validator CLI dynamically (never hardcode machine paths):
 
+1. `$env:AEASSIST4_TIMELINE_CLI`
+2. `aeassist4-skills.config.json` (`cliDllPath` in the installed skills root)
+3. `%LocalAppData%\AEAssist4\timeline-cli.json` (`cliDllPath` in user config)
+4. `./cli/AEAssist4.Timeline.Validator.dll`
+5. `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll`
+
 ```powershell
-$Cli = if ($env:AEASSIST4_TIMELINE_CLI) { $env:AEASSIST4_TIMELINE_CLI }
-       elseif (Test-Path "./cli/AEAssist4.Timeline.Validator.dll") { "./cli/AEAssist4.Timeline.Validator.dll" }
-       else { "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll" }
+$SkillsCfg = Get-Content (Join-Path $PSScriptRoot "..\aeassist4-skills.config.json") -ErrorAction SilentlyContinue | ConvertFrom-Json
+$UserCfgPath = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "AEAssist4\timeline-cli.json"
+$UserCfg = Get-Content $UserCfgPath -ErrorAction SilentlyContinue | ConvertFrom-Json
+$Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath, "./cli/AEAssist4.Timeline.Validator.dll", "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll") |
+       Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+```
+
+## One-Time FFLogs Setup
+
+Save FFLogs OAuth credentials once via `init` (stored in `%LocalAppData%\AEAssist4\timeline-cli.json`, or pass `--credentials` / `FFLOGS_CLIENT_ID` + `FFLOGS_CLIENT_SECRET`):
+
+```powershell
+dotnet $Cli init --client-id <id> --client-secret <secret> --realm cn
+dotnet $Cli init --show
 ```
 
 ## Workflow
 
-### Option A: Generate from FFLogs Reports
+### Option A: Generate from FFLogs URLs or Encounter ID
+
+You can paste full FFLogs report URLs directly (supports `www.fflogs.com`, `cn.fflogs.com`, `ja.fflogs.com`, `?fight=<id>`, `#fight=<id>`, or `code:fightId`; `cn.` URLs auto-infer `--realm cn`):
+
+```powershell
+dotnet $Cli generate-encounter `
+  --reports "https://cn.fflogs.com/reports/abc123#fight=4,https://cn.fflogs.com/reports/xyz987?fight=12" `
+  --id <encounter-id> `
+  --title "<Encounter Title>" `
+  --territory-id <uint> `
+  --out <encounter-id>.encounter.json
+```
+
+Or sample by FFLogs encounter ranking ID:
 
 ```powershell
 dotnet $Cli generate-encounter `
@@ -32,10 +62,10 @@ dotnet $Cli generate-encounter `
 ```
 
 Useful options:
-- `--reports <code:fight,...>`: sample explicit FFLogs report/fight pairs instead of ranking search.
+- `--reports <url|code:fight,...>`: sample explicit FFLogs report URLs or `code:fightId` pairs instead of ranking search.
 - `--cache-dir <dir>`: reuse cached FFLogs JSONL responses offline.
 - `--lumina-json <path>` or `--lumina-dir <dir>`: resolve action names and damage types.
-- `--credentials <path>`: FFLogs v2 OAuth credentials JSON (`clientId`, `clientSecret`).
+- `--credentials <path>`: override saved `timeline-cli.json` credentials with a JSON file (`clientId`, `clientSecret`).
 
 ### Option B: Author or Edit Manually
 

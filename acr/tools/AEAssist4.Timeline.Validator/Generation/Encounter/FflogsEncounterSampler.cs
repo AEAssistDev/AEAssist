@@ -32,6 +32,9 @@ public sealed record FflogsEncounterSampleRequest
     /// <summary>可选凭据 JSON 文件路径（包含 <c>clientId</c> 与 <c>clientSecret</c>）。</summary>
     public string? CredentialsPath { get; init; }
 
+    /// <summary>可选用户配置文件路径（缺省时读取 <see cref="TimelineCliConfig.GetDefaultConfigPath"/>，便于测试隔离）。</summary>
+    public string? CliConfigPath { get; init; }
+
     /// <summary>单场战斗最大翻页请求预算。</summary>
     public int MaxRequestsPerFight { get; init; } = 120;
 }
@@ -91,24 +94,96 @@ public sealed class FflogsEncounterSampler
         _http = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(60) };
     }
 
-    /// <summary>解析 <c>code:fight,code:fight</c> 逗号分隔字符串。</summary>
-    public static IReadOnlyList<ReportFightRef> ParseReportRefs(string raw)
+    /// <summary>解析 <c>code:fight</c> 或完整 FFLogs 报告 URL 逗号分隔字符串（同时支持混写）。</summary>
+    public static IReadOnlyList<ReportFightRef> ParseReportRefs(string raw) =>
+        ParseReportRefsWithRealm(raw).Refs;
+
+    /// <summary>
+    /// 解析 <c>code:fight</c> 或完整 FFLogs 报告 URL 逗号分隔字符串，并根据 URL 主机名推断站点区服（<c>cn.</c> → Cn，其他站点 → Global，混用或无 URL → null）。
+    /// </summary>
+    public static (IReadOnlyList<ReportFightRef> Refs, FflogsSiteRealm? InferredRealm) ParseReportRefsWithRealm(string raw)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(raw);
         var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var refs = new List<ReportFightRef>(parts.Length);
+        var hasCnHost = false;
+        var hasGlobalHost = false;
+
         foreach (var part in parts)
         {
+            if (Uri.TryCreate(part, UriKind.Absolute, out var uri)
+                && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+            {
+                var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var reportsIdx = Array.FindIndex(segments, static s => string.Equals(s, "reports", StringComparison.OrdinalIgnoreCase));
+                if (reportsIdx < 0 || reportsIdx + 1 >= segments.Length || string.IsNullOrWhiteSpace(segments[reportsIdx + 1]))
+                    throw new FormatException($"Invalid FFLogs report URL '{part}': missing '/reports/<code>' segment.");
+
+                var code = Uri.UnescapeDataString(segments[reportsIdx + 1]).Trim();
+                if (!TryExtractFightId(uri.Query, out var fightId) && !TryExtractFightId(uri.Fragment, out fightId))
+                {
+                    throw new FormatException(
+                        $"Invalid FFLogs report URL '{part}': missing numeric 'fight=<id>' in query or hash fragment (specify '?fight=<id>' / '#fight=<id>' or 'code:fightId').");
+                }
+
+                if (uri.Host.StartsWith("cn.", StringComparison.OrdinalIgnoreCase))
+                    hasCnHost = true;
+                else if (!string.IsNullOrWhiteSpace(uri.Host))
+                    hasGlobalHost = true;
+
+                refs.Add(new ReportFightRef(code, fightId));
+                continue;
+            }
+
             var colon = part.IndexOf(':');
             if (colon <= 0 || colon == part.Length - 1)
-                throw new FormatException($"Invalid report reference '{part}'; expected 'code:fightId'.");
-            var code = part[..colon].Trim();
-            if (!int.TryParse(part[(colon + 1)..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var fightId) || fightId <= 0)
+                throw new FormatException($"Invalid report reference '{part}'; expected 'code:fightId' or an FFLogs report URL.");
+            var refCode = part[..colon].Trim();
+            if (!int.TryParse(part[(colon + 1)..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var refFightId) || refFightId <= 0)
                 throw new FormatException($"Invalid fightId in report reference '{part}'.");
-            refs.Add(new ReportFightRef(code, fightId));
+            refs.Add(new ReportFightRef(refCode, refFightId));
         }
 
-        return refs;
+        FflogsSiteRealm? inferredRealm = (hasCnHost, hasGlobalHost) switch
+        {
+            (true, false) => FflogsSiteRealm.Cn,
+            (false, true) => FflogsSiteRealm.Global,
+            _ => null,
+        };
+
+        return (refs, inferredRealm);
+    }
+
+    private static bool TryExtractFightId(string queryOrFragment, out int fightId)
+    {
+        fightId = 0;
+        if (string.IsNullOrWhiteSpace(queryOrFragment))
+            return false;
+
+        var trimmed = queryOrFragment.TrimStart('?', '#');
+        if (string.IsNullOrEmpty(trimmed))
+            return false;
+
+        foreach (var pair in trimmed.Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var eq = pair.IndexOf('=');
+            if (eq <= 0)
+                continue;
+
+            var key = pair[..eq].Trim();
+            if (!string.Equals(key, "fight", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var val = Uri.UnescapeDataString(pair[(eq + 1)..]).Trim();
+            if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+            {
+                fightId = parsed;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -610,34 +685,32 @@ public sealed class FflogsEncounterSampler
 
     private static bool HasCredentials(FflogsEncounterSampleRequest request)
     {
-        if (!string.IsNullOrWhiteSpace(request.ClientId) && !string.IsNullOrWhiteSpace(request.ClientSecret))
-            return true;
-        if (!string.IsNullOrWhiteSpace(request.CredentialsPath) && File.Exists(request.CredentialsPath))
-            return true;
-        return !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("FFLOGS_CLIENT_ID"))
-            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("FFLOGS_CLIENT_SECRET"));
+        try
+        {
+            var (id, secret) = TimelineCliConfig.ResolveCredentials(
+                request.ClientId,
+                request.ClientSecret,
+                request.CredentialsPath,
+                request.CliConfigPath);
+            return !string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(secret);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or FormatException or JsonException or IOException)
+        {
+            return false;
+        }
     }
 
     private static (string ClientId, string ClientSecret) ResolveCredentials(FflogsEncounterSampleRequest request)
     {
-        if (!string.IsNullOrWhiteSpace(request.ClientId) && !string.IsNullOrWhiteSpace(request.ClientSecret))
-            return (request.ClientId.Trim(), request.ClientSecret.Trim());
-
-        if (!string.IsNullOrWhiteSpace(request.CredentialsPath))
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(request.CredentialsPath));
-            var id = doc.RootElement.GetProperty("clientId").GetString();
-            var secret = doc.RootElement.GetProperty("clientSecret").GetString();
-            if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(secret))
-                return (id.Trim(), secret.Trim());
-        }
-
-        var envId = Environment.GetEnvironmentVariable("FFLOGS_CLIENT_ID");
-        var envSecret = Environment.GetEnvironmentVariable("FFLOGS_CLIENT_SECRET");
-        if (!string.IsNullOrWhiteSpace(envId) && !string.IsNullOrWhiteSpace(envSecret))
-            return (envId.Trim(), envSecret.Trim());
+        var (id, secret) = TimelineCliConfig.ResolveCredentials(
+            request.ClientId,
+            request.ClientSecret,
+            request.CredentialsPath,
+            request.CliConfigPath);
+        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(secret))
+            return (id, secret);
 
         throw new InvalidOperationException(
-            "FFLogs credentials are required for online queries. Set FFLOGS_CLIENT_ID/FFLOGS_CLIENT_SECRET, pass --credentials, or use offline --cache-dir.");
+            "FFLogs credentials are required for online queries. Run 'init --client-id <id> --client-secret <secret>', set FFLOGS_CLIENT_ID/FFLOGS_CLIENT_SECRET, pass --credentials, or use offline --cache-dir.");
     }
 }

@@ -41,17 +41,21 @@ if (Test-Path $OutDir) {
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-# 1. Copy user-facing skills & Python visualization scripts.
+# 1. Copy user-facing skills, installer scripts, & Python visualization scripts.
 Get-ChildItem -Path $SkillsSrc -Directory -Filter "aeassist4-*" | ForEach-Object {
     Copy-Item -Path $_.FullName -Destination $OutDir -Recurse -Force
 }
 Copy-Item -Path (Join-Path $SkillsSrc "scripts") -Destination $OutDir -Recurse -Force
 Copy-Item -Path (Join-Path $SkillsSrc "timeline-bundle.README.md") -Destination (Join-Path $OutDir "README.md") -Force
+Copy-Item -Path (Join-Path $SkillsSrc "install-skills.ps1") -Destination (Join-Path $OutDir "install-skills.ps1") -Force
+Copy-Item -Path (Join-Path $SkillsSrc "install-skills.bat") -Destination (Join-Path $OutDir "install-skills.bat") -Force
+Copy-Item -Path (Join-Path $SkillsSrc "open-studio.bat") -Destination (Join-Path $OutDir "open-studio.bat") -Force
 
-# 2. Copy self-contained Timeline.Validator CLI into cli/.
+# 2. Copy self-contained Timeline.Validator CLI into cli/ (excluding *.pdb and *.xml).
 $CliDest = Join-Path $OutDir "cli"
 New-Item -ItemType Directory -Force -Path $CliDest | Out-Null
-Copy-Item -Path (Join-Path $ValidatorOut "*") -Destination $CliDest -Recurse -Force
+Copy-Item -Path (Join-Path $ValidatorOut "*") -Destination $CliDest -Recurse -Force -Exclude "*.pdb", "*.xml"
+Get-ChildItem -Path $CliDest -Recurse -File -Include "*.pdb", "*.xml" | Remove-Item -Force
 
 # 3. Copy job-profiles into job-profiles/.
 $ProfilesDest = Join-Path $OutDir "job-profiles"

@@ -18,6 +18,9 @@ When packaged (`TimelineSkills/`), the folder contains:
 ```text
 TimelineSkills/
   README.md
+  install-skills.bat                   # Windows one-click skill & config installer
+  install-skills.ps1                   # Cross-target skill installer (Claude/Antigravity/Codex/Cursor)
+  open-studio.bat                      # Windows launcher for Local Timeline Studio (http://127.0.0.1:<port>/)
   aeassist4-encounter-timeline/
   aeassist4-job-timeline/
   aeassist4-timeline-iterate/
@@ -25,17 +28,37 @@ TimelineSkills/
   scripts/
     render_timeline_html.py
   cli/
-    AEAssist4.Timeline.Validator.dll   # Offline generator, inspector, capability exporter & L1-L5 validator
+    AEAssist4.Timeline.Validator.dll   # Offline generator, inspector, studio server, capability exporter, deployer & L1-L5 validator
   job-profiles/                        # Default burst & mitigation profiles (bard, machinist, warrior, whitemage)
   capabilities/                        # Exported ACR capability manifests (acr-capabilities.<acrId>.json)
 ```
 
-## Installation (Single Skill or Full Bundle)
+## Quick Setup (One-Click Installer)
 
-Install either the full bundle or individual `aeassist4-*` skill directories into your agent's skills directory:
+Double-click `install-skills.bat` on Windows (or run `install-skills.ps1` directly) to install the `aeassist4-*` skills, verify `.NET 10` runtime availability, write `aeassist4-skills.config.json` into each agent's skills root, and populate `%LocalAppData%\AEAssist4\timeline-cli.json`:
 
-- **Claude Code**: copy `aeassist4-*` (and optionally `scripts/`, `cli/`, `job-profiles/`, `capabilities/`) to `~/.claude/skills/` or `<project>/.claude/skills/`.
-- **Antigravity / Codex / Gemini CLI / Cursor**: copy `aeassist4-*` to `~/.agents/skills/` or `<workspace>/.agents/skills/` (or `~/.gemini/antigravity/skills/`).
+```powershell
+# Auto-detect installed agents (Claude / Codex / Antigravity / Cursor) and XIVLauncher Timelines/
+./install-skills.ps1
+
+# Or target a specific agent or workspace
+./install-skills.ps1 -Target claude -NoPause
+./install-skills.ps1 -Target all -ProjectDir C:\Path\To\Workspace -TimelinesDir D:\FFXIV\Timelines
+```
+
+Then configure FFLogs OAuth credentials once (saved to `%LocalAppData%\AEAssist4\timeline-cli.json`):
+
+```powershell
+dotnet ./cli/AEAssist4.Timeline.Validator.dll init --client-id <id> --client-secret <secret> --realm cn
+dotnet ./cli/AEAssist4.Timeline.Validator.dll init --show
+```
+
+## Manual Installation (Single Skill or Full Bundle)
+
+You can also manually copy individual `aeassist4-*` skill directories into your agent's skills directory:
+
+- **Claude Code**: copy `aeassist4-*` to `~/.claude/skills/` or `<project>/.claude/skills/`.
+- **Antigravity / Codex / Gemini CLI / Cursor**: copy `aeassist4-*` to `~/.agents/skills/`, `~/.gemini/antigravity/skills/`, `~/.cursor/skills/`, or `<workspace>/.agents/skills/`.
 - **OpenAgent / Generic Agent**: point the agent's skill loader at this directory or copy the folders into its configured skills path.
 
 ### CLI Discovery
@@ -43,8 +66,10 @@ Install either the full bundle or individual `aeassist4-*` skill directories int
 All skills resolve the offline validator CLI using the following precedence (no hardcoded paths):
 
 1. `$env:AEASSIST4_TIMELINE_CLI` (PowerShell) / `$AEASSIST4_TIMELINE_CLI` (POSIX) if set to the path of `AEAssist4.Timeline.Validator.dll`
-2. `./cli/AEAssist4.Timeline.Validator.dll` (when running from the packaged `TimelineSkills/` root)
-3. `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll` (when running from an AEAssist4 repository root)
+2. `aeassist4-skills.config.json` (`cliDllPath` written by `install-skills.ps1` next to the installed skills)
+3. `%LocalAppData%\AEAssist4\timeline-cli.json` (`cliDllPath` in the user config)
+4. `./cli/AEAssist4.Timeline.Validator.dll` (when running from the packaged `TimelineSkills/` root)
+5. `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll` (when running from an AEAssist4 repository root)
 
 To set the environment variable explicitly in PowerShell:
 
@@ -54,12 +79,31 @@ $env:AEASSIST4_TIMELINE_CLI = (Resolve-Path ./cli/AEAssist4.Timeline.Validator.d
 
 ## Deploying Timelines to AEAssist4
 
-Place validated files under your AEAssist4 plugin configuration directory (`Timelines/`):
+Use the `deploy` subcommand to validate and install timelines into your AEAssist4 plugin configuration directory (`Timelines/`, auto-detected from `timeline-cli.json` or `XIVLauncherCN`/`XIVLauncher`, creating `.bak.<timestamp>` backups before overwriting):
+
+```powershell
+dotnet $Cli deploy --encounter <fight.encounter.json> --job <fight.job.json>
+```
+
+Target paths created automatically:
 
 - Encounter timeline: `<PluginConfig>/Timelines/encounters/<territoryId|default>/<encounterId>.encounter.json`
-- Job timeline: `<PluginConfig>/Timelines/jobs/<territoryId|default>/<acrId>/<encounterId>.job.json`
+- Job timeline (plus referenced `scripts[]` `.cs` files): `<PluginConfig>/Timelines/jobs/<territoryId|default>/<acrId>/<encounterId>.job.json`
 
-## Interactive Gantt Visualization
+## Local Timeline Studio (Interactive Web Editor)
+
+Launch the built-in loopback HTTP Studio (`http://127.0.0.1:<port>/`, zero external CDN dependencies) by double-clicking `open-studio.bat` or running:
+
+```powershell
+dotnet ./cli/AEAssist4.Timeline.Validator.dll studio
+dotnet ./cli/AEAssist4.Timeline.Validator.dll studio --encounter <fight.encounter.json> --job <fight.job.json>
+```
+
+Options: `--encounter <path>`, `--job <path>`, `--timelines-dir <dir>`, `--acr-dir <dir>`, `--capabilities-dir <dir>`, `--job-profiles-dir <dir>`, `--port <int>`, `--no-open`.
+
+Studio supports 4-lane Gantt visualization, 100ms drag-snap timing adjustments (`origin: "manual"`), node locking/annotations, C# `scripts[]` live editing, L1–L5 validation, AI modification prompt generation, in-place save (with `.bak.<timestamp>` backups), and one-click deploy to AEAssist4 `Timelines/`.
+
+## Interactive Gantt Visualization (Static HTML)
 
 Requires Python 3 (standard library only, no third-party packages):
 

@@ -1,19 +1,29 @@
-# AEAssist4.Timeline.Validator — 时间轴离线校验器
+# AEAssist4.Timeline.Validator — 时间轴与 ACR 离线校验 CLI
 
-时间轴与副本轴 JSON 离线校验 CLI（输出 `Output/Tools/Timeline.Validator/`）：委托宿主 `AEAssist4.CombatRoutine.Contracts` 的共享 schema v4 校验器 `TimelineDocumentValidator.Validate(json, path, requireAcrId: false)` 统一执行顶层字段、触发器树结构与 `schedule` 语义校验（`Program.ValidateFile`）。不校验 action / mutation / command / hotkey 是否归属某个 rotation。
+时间轴、副本轴 JSON 与外部 ACR 包的离线校验/生成 CLI（输出 `Output/Tools/Timeline.Validator/`）。
 
-## 直属类型
+## 直属类型与子目录
 
-- `Program`：CLI 参数解析、文件/目录收集与校验结果汇总。
+- `Program`：CLI 子命令路由与退出码分发。
+- `Validation/`：
+  - `VerifyAcrCommand`（`verify-acr`）：加载并冻结 ACR 包与可选职业包、导出能力清单、运行无头战斗烟雾检查。
+  - `CapabilitiesCommand`（`export-capabilities`）：通过宿主 `PackageAssemblyLoadContext` 与 `JobPackCatalog` 导出标准化 `AcrCapabilityManifest`。
+  - `TimelineValidatorRunner`（`validate`）：L1–L5 五级时间轴校验（L1 结构/指纹、L2 阶段图/下沉、L3 能力绑定/CD 推导、L4 脚本沙箱/帧预算、L5 多路径仿真）。
+- `Generation/`：`generate-encounter`、`generate-job`、`inspect`。
+- `Studio/`：`init`、`deploy`、`studio` 本地交互式可视化服务与配置部署。
 
-## 行为与退出码
+## 子命令与退出码
 
-- `--dir <folder>` 递归枚举 `*.json` 并按序校验，自动跳过名为 `responses` 的子目录（`Program.CollectDirectoryJsonFiles`，`responses/<fight-id>.json` 为 schema v1 应对轴信封，非 schema v4 时间轴文档）。
-- 退出码：`0` 全部通过；`1` 存在校验失败或文件不可读；`2` 参数错误、目录不存在或未匹配到任何 JSON 文件。
+- `init`：配置 FFLogs 凭据与本地时间轴目录（`%LocalAppData%\AEAssist4\timeline-cli.json`）。
+- `deploy`：部署 `.encounter.json` / `.job.json` 及引用脚本至游戏时间轴目录。
+- `studio`：启动本地 Timeline Studio Gantt Web 界面。
+- `verify-acr`：离线自检 ACR 包（加载冻结 + 能力导出 + 战斗烟雾）。
+- `export-capabilities` / `validate` / `generate-encounter` / `generate-job` / `inspect` / `--file` / `--dir`。
+- 退出码：`0` 全部通过；`1` 存在校验/自检失败、未匹配到有效 ACR 或文件不可读；`2` 参数错误、目录不存在或未匹配到任何 JSON 文件。
 
 ## 验证
 
 ```powershell
-dotnet run --project acr/tools/AEAssist4.Timeline.Validator -c Debug -p:Platform=x64 -- --file <timeline.json>
-dotnet run --project acr/tools/AEAssist4.Timeline.Validator -c Debug -p:Platform=x64 -- --dir <folder>
+dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr-dir Output/Release/ACR
+dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=all --encounter <fight.encounter.json> --job <fight.job.json>
 ```

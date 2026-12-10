@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -63,7 +64,8 @@ internal sealed partial class RotationPanel
         var snapshot = _rotationManager.Snapshot;
 
         DrawRotationSelector(snapshot);
-        DrawTimelineSelector();
+        if (snapshot.CurrentRotation != null)
+            DrawTimelineSelector();
 
         // 选择器可能刚换了 rotation，重新取一份。
         var active = _rotationManager.Snapshot;
@@ -175,28 +177,70 @@ internal sealed partial class RotationPanel
 
     private void DrawTimelineSelector()
     {
+        var status = _combatRoutine.TimelineStatus;
         var candidates = _combatRoutine.TimelineCandidates;
-        if (candidates.Count == 0)
-            return;
+        var activeName = status.ActiveName ?? _combatRoutine.ActiveTimelineName;
 
-        UiText.Label(App.Loc("combat.timeline_current", _combatRoutine.ActiveTimelineName ?? App.Loc("combat.none"))); // 当前时间轴：{0}
-        if (candidates.Count <= 1)
-            return;
+        UiText.Label(App.Loc("combat.timeline_current", activeName ?? App.Loc("combat.none"))); // 当前时间轴：{0} / 无
 
-        var preview = _combatRoutine.ActiveTimelineName ?? candidates[0];
-        UiLayout.Width(260f, () =>
+        if (candidates.Count > 1)
         {
-            using var combo = ImRaii.Combo(App.Loc("combat.timeline_select"), preview); // 选择时间轴
-            if (!combo)
-                return;
-
-            foreach (var candidate in candidates)
+            var preview = activeName ?? candidates[0];
+            UiLayout.Width(260f, () =>
             {
-                var selected = string.Equals(candidate, _combatRoutine.ActiveTimelineName, StringComparison.Ordinal);
-                if (UiSelect.Selectable($"{candidate}##timeline-{candidate}", selected))
-                    _combatRoutine.SelectTimeline(candidate);
-            }
+                using var combo = ImRaii.Combo(App.Loc("combat.timeline_select"), preview); // 选择时间轴
+                if (!combo)
+                    return;
+
+                foreach (var candidate in candidates)
+                {
+                    var selected = string.Equals(candidate, activeName, StringComparison.Ordinal);
+                    if (UiSelect.Selectable($"{candidate}##timeline-{candidate}", selected))
+                        _combatRoutine.SelectTimeline(candidate);
+                }
+            });
+        }
+
+        if (ScaledButton.Draw(App.Loc("combat.timeline_reload"))) // 重载时间轴
+            _combatRoutine.ReloadTimeline();
+
+        UiLayout.SameLine(() =>
+        {
+            if (ScaledButton.Draw(App.Loc("combat.timeline_open_dir"))) // 打开时间轴目录
+                OpenTimelinesDirectory(status.TimelinesRootDirectory);
         });
+
+        UiLayout.SameLine(() =>
+        {
+            if (ScaledButton.Draw(App.Loc("combat.timeline_copy_recap"))) // 复制复盘给 AI
+                ImGui.SetClipboardText(_combatRoutine.BuildTimelineRecapMarkdown());
+        });
+
+        if (!string.IsNullOrWhiteSpace(status.LastDiagnostic))
+            UiText.Label(App.Loc("combat.timeline_load_error", status.LastDiagnostic)); // 时间轴加载失败：{0}
+
+        if (status.ScriptState == TimelineScriptRuntimeState.Tripped)
+            UiText.Label(App.Loc("combat.timeline_script_tripped", status.ScriptTripReason ?? string.Empty)); // 时间轴脚本已熔断：{0}
+    }
+
+    private static void OpenTimelinesDirectory(string rootDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(rootDirectory))
+            return;
+
+        try
+        {
+            Directory.CreateDirectory(rootDirectory);
+            using var _ = Process.Start(new ProcessStartInfo
+            {
+                FileName = rootDirectory,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.Warning($"Failed to open timelines directory '{rootDirectory}': {ex.Message}");
+        }
     }
 
     // 两步确认：第一次点只提出问题，第二次才写。恢复默认是不可撤销的批量写，
