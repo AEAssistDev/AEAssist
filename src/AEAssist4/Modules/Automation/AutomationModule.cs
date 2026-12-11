@@ -27,30 +27,30 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
         foreach (var job in OccultCrescentCatalog.Jobs)
         {
             using var jobId = ImRaii.PushId((int)job.RowId);
-            using var section = ImRaii.TreeNode(App.Loc($"automation.phantom_job.{job.RowId}")); // 各辅助职业名称
-            if (!section)
-                continue;
-            foreach (var action in job.Actions)
+            UiLayout.TreeNode(App.Loc($"automation.phantom_job.{job.RowId}"), () => // 各辅助职业名称
             {
-                using var actionId = ImRaii.PushId((int)action.Id);
-                var name = data.GetActionName(action.Id);
-                changed |= ConfigCheckbox.Draw(string.IsNullOrWhiteSpace(name) ? $"#{action.Id}" : name,
-                    settings.IsActionEnabled(action.Id), enabled =>
-                    {
-                        if (enabled)
-                            settings.DisabledOccultCrescentActions.Remove(action.Id);
-                        else
-                            settings.DisabledOccultCrescentActions.Add(action.Id);
-                    });
-                if (action.Id is 41636 or 46598)
-                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.followups")); // 至少启用一种后续技能后才会自动发动。预言有落空风险。
-                else if (action.Id is 41606 or 41631 or 41633 or 41635)
-                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.consumable")); // 自动使用会消耗对应的辅助道具。
-                else if (action.Id == 41640)
-                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.starfall")); // 陨石会消耗自身最大体力的 90%。
-                if (action.Options.Length > 0)
-                    UiLayout.SameLine(() => changed |= DrawConditions(settings, action));
-            }
+                foreach (var action in job.Actions)
+                {
+                    using var actionId = ImRaii.PushId((int)action.Id);
+                    var name = data.GetActionName(action.Id);
+                    changed |= ConfigCheckbox.Draw(string.IsNullOrWhiteSpace(name) ? $"#{action.Id}" : name,
+                        settings.IsActionEnabled(action.Id), enabled =>
+                        {
+                            if (enabled)
+                                settings.DisabledOccultCrescentActions.Remove(action.Id);
+                            else
+                                settings.DisabledOccultCrescentActions.Add(action.Id);
+                        });
+                    if (action.Id is 41636 or 46598)
+                        UiTooltip.ForLast(App.Loc("automation.occult_crescent.followups")); // 至少启用一种后续技能后才会自动发动。预言有落空风险。
+                    else if (action.Id is 41606 or 41631 or 41633 or 41635)
+                        UiTooltip.ForLast(App.Loc("automation.occult_crescent.consumable")); // 自动使用会消耗对应的辅助道具。
+                    else if (action.Id == 41640)
+                        UiTooltip.ForLast(App.Loc("automation.occult_crescent.starfall")); // 陨石会消耗自身最大体力的 90%。
+                    if (action.Options.Length > 0)
+                        UiLayout.SameLine(() => changed |= DrawConditions(settings, action));
+                }
+            });
         }
 
         if (changed)
@@ -62,34 +62,33 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
 
     private static bool DrawConditions(DutyActionSettings settings, PhantomAction action)
     {
-        using var section = ImRaii.TreeNode(App.Loc("automation.phantom_options")); // 使用条件
-        if (!section)
-            return false;
-
-        var policy = action.Policy(settings);
-        var all = settings.OccultCrescentConditions;
         var changed = false;
-        foreach (var option in action.Options)
+        UiLayout.TreeNode(App.Loc("automation.phantom_options"), () => // 使用条件
         {
-            var value = policy[option.Key];
-            if (!DrawOption(option, ref value))
-                continue;
-            if (value == option.Default)
+            var policy = action.Policy(settings);
+            var all = settings.OccultCrescentConditions;
+            foreach (var option in action.Options)
             {
-                if (all.TryGetValue(action.Id, out var overrides) && overrides.Remove(option.Key) && overrides.Count == 0)
-                    all.Remove(action.Id);
+                var value = policy[option.Key];
+                if (!DrawOption(option, ref value))
+                    continue;
+                if (value == option.Default)
+                {
+                    if (all.TryGetValue(action.Id, out var overrides) && overrides.Remove(option.Key) && overrides.Count == 0)
+                        all.Remove(action.Id);
+                }
+                else
+                {
+                    if (!all.TryGetValue(action.Id, out var overrides))
+                        all[action.Id] = overrides = [];
+                    overrides[option.Key] = Math.Clamp(value, option.Min, option.Max);
+                }
+                changed = true;
             }
-            else
-            {
-                if (!all.TryGetValue(action.Id, out var overrides))
-                    all[action.Id] = overrides = [];
-                overrides[option.Key] = Math.Clamp(value, option.Min, option.Max);
-            }
-            changed = true;
-        }
 
-        if (all.ContainsKey(action.Id) && ScaledButton.Small(App.Loc("automation.phantom_options.reset"))) // 恢复默认条件
-            changed |= all.Remove(action.Id);
+            if (all.ContainsKey(action.Id) && ScaledButton.Small(App.Loc("automation.phantom_options.reset"))) // 恢复默认条件
+                changed |= all.Remove(action.Id);
+        });
         return changed;
     }
 

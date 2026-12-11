@@ -40,14 +40,14 @@ public class MockDalamudHost : IDalamudHost
     // ——容器里注册的必须是这一个，模拟器与测试驱动的也必须是这一个（另造一个就是第二份键盘）。
     public MockKeyState MockKeyState { get; }
 
-    public MockDalamudHost(SimulatedCombatWorld world, string? configDirectory = null)
+    public MockDalamudHost(SimulatedCombatWorld world, string? configDirectory = null, string uiLanguage = "en")
     {
         MockUiBuilder = new MockUiBuilder();
         MockFramework = new MockFramework(world.Clock);
         MockKeyState = new MockKeyState();
 
         UiBuilder = MockUiBuilder;
-        PluginInterface = new MockPluginInterface(MockUiBuilder, configDirectory);
+        PluginInterface = new MockPluginInterface(MockUiBuilder, configDirectory, uiLanguage);
         CommandManager = new MockCommandManager();
         Framework = MockFramework;
         ClientState = new MockClientState(world);

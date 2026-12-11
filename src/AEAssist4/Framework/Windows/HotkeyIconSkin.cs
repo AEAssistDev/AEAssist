@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
@@ -114,6 +115,22 @@ internal sealed class HotkeyIconSkin
                 ImDrawFlags.None, 1.5f * scale);
         else if (ImGui.IsItemHovered() && icon is not null)
             drawList.AddRect(min, max, ImGui.GetColorU32(ImGuiCol.ButtonHovered), ImGui.GetStyle().FrameRounding);
+
+        if (UiAutomationProbe.Enabled)
+        {
+            UiAutomationProbe.RecordCustom(
+                UiWidgetRole.HotkeyTile,
+                $"{label ?? string.Empty}##{id}",
+                min,
+                max,
+                ImGuiP.GetItemID(),
+                ImGui.IsItemHovered(),
+                ImGui.IsItemActive(),
+                ImGui.IsItemVisible(),
+                enabled,
+                isChecked: active,
+                valueText: badge);
+        }
 
         return pressed;
     }

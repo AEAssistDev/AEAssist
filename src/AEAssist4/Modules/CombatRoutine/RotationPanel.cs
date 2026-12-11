@@ -335,16 +335,15 @@ internal sealed partial class RotationPanel
         var preview = snapshot.CurrentRotation?.DisplayName ?? App.Loc("combat.none"); // 无
         UiLayout.Width(260f, () =>
         {
-            using var combo = ImRaii.Combo(App.Loc("combat.select_rotation"), preview); // 选择当前 ACR
-            if (!combo)
-                return;
-
-            foreach (var rotation in snapshot.LoadedRotations)
+            UiSelect.Combo(App.Loc("combat.select_rotation"), preview, () => // 选择当前 ACR
             {
-                var selected = string.Equals(rotation.Key, snapshot.CurrentRotationKey, StringComparison.OrdinalIgnoreCase);
-                if (UiSelect.Selectable($"{rotation.DisplayName}##{rotation.Key}", selected))
-                    _rotationManager.SelectRotationByKey(rotation.Key);
-            }
+                foreach (var rotation in snapshot.LoadedRotations)
+                {
+                    var selected = string.Equals(rotation.Key, snapshot.CurrentRotationKey, StringComparison.OrdinalIgnoreCase);
+                    if (UiSelect.Selectable($"{rotation.DisplayName}##{rotation.Key}", selected))
+                        _rotationManager.SelectRotationByKey(rotation.Key);
+                }
+            });
         });
     }
 
@@ -361,16 +360,15 @@ internal sealed partial class RotationPanel
             var preview = activeName ?? candidates[0];
             UiLayout.Width(260f, () =>
             {
-                using var combo = ImRaii.Combo(App.Loc("combat.timeline_select"), preview); // 选择时间轴
-                if (!combo)
-                    return;
-
-                foreach (var candidate in candidates)
+                UiSelect.Combo(App.Loc("combat.timeline_select"), preview, () => // 选择时间轴
                 {
-                    var selected = string.Equals(candidate, activeName, StringComparison.Ordinal);
-                    if (UiSelect.Selectable($"{candidate}##timeline-{candidate}", selected))
-                        _combatRoutine.SelectTimeline(candidate);
-                }
+                    foreach (var candidate in candidates)
+                    {
+                        var selected = string.Equals(candidate, activeName, StringComparison.Ordinal);
+                        if (UiSelect.Selectable($"{candidate}##timeline-{candidate}", selected))
+                            _combatRoutine.SelectTimeline(candidate);
+                    }
+                });
             });
         }
 

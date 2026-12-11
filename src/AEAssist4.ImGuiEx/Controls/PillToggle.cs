@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
@@ -64,6 +65,10 @@ public static class PillToggle
     /// 绘制无圆点胶囊开关；绘制路径零堆分配。返回本帧是否被点击。
     /// </summary>
     public static bool Draw(string id, string label, bool isOn, Vector4 accentColor, Vector2 size, bool enabled = true)
+        => DrawWithRole(id, label, isOn, accentColor, size, UiWidgetRole.PillToggle, enabled);
+
+    /// <summary>以指定语义角色绘制胶囊控件（供胶囊开关与三态控制栏复用）。</summary>
+    internal static bool DrawWithRole(string id, string label, bool isOn, Vector4 accentColor, Vector2 size, UiWidgetRole role, bool enabled = true)
     {
         var clampedSize = new Vector2(MathF.Max(1f, size.X), MathF.Max(1f, size.Y));
         using var disabled = UiLayout.Disabled(!enabled);
@@ -114,6 +119,22 @@ public static class PillToggle
         drawList.PushClipRect(min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true);
         drawList.AddText(textPos, ImGui.GetColorU32(textColor), label);
         drawList.PopClipRect();
+
+        if (UiAutomationProbe.Enabled)
+        {
+            var raw = id.StartsWith("##", StringComparison.Ordinal) ? $"{label}{id}" : $"{label}##{id}";
+            UiAutomationProbe.RecordCustom(
+                role,
+                raw,
+                min,
+                max,
+                ImGuiP.GetItemID(),
+                hovered,
+                active,
+                ImGui.IsItemVisible(),
+                enabled,
+                isChecked: isOn);
+        }
 
         return pressed;
     }

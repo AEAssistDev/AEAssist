@@ -38,6 +38,9 @@ public sealed class MockWindowHost : IWindowHost
             if (!window.IsOpen)
                 continue;
 
+            if (window.SizeConstraints is { } constraints)
+                ImGui.SetNextWindowSizeConstraints(constraints.MinimumSize, constraints.MaximumSize);
+
             // 用户点标题栏上的 X 时 ImGui 把 open 置假——与真机一样，关掉就是关掉。
             var open = true;
             if (ImGui.Begin(window.WindowName, ref open, ImGuiWindowFlags.NoCollapse))

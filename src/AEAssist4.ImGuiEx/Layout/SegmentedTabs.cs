@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 
@@ -125,6 +126,9 @@ public static class SegmentedTabs
             }
 
             cursorX2 += widths[i] + gap;
+
+            if (UiAutomationProbe.Enabled)
+                UiAutomationProbe.RecordCustom(UiWidgetRole.Tab, $"{label}{id}-{i}", segMin, segMax, hovered: i == hovered, isChecked: i == active);
         }
 
         return active;

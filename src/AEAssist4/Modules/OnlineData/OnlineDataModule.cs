@@ -89,14 +89,13 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     {
         UiLayout.Width(160, () =>
         {
-            using var combo = ImRaii.Combo(id, useSecond ? second : first);
-            if (!combo)
-                return;
-
-            if (UiSelect.Selectable(first, !useSecond))
-                useSecond = false;
-            if (UiSelect.Selectable(second, useSecond))
-                useSecond = true;
+            UiSelect.Combo(id, useSecond ? second : first, () =>
+            {
+                if (UiSelect.Selectable(first, !useSecond))
+                    useSecond = false;
+                if (UiSelect.Selectable(second, useSecond))
+                    useSecond = true;
+            });
         });
         return useSecond;
     }

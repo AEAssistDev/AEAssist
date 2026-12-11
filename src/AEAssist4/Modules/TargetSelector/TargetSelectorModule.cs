@@ -39,17 +39,19 @@ internal sealed class TargetSelectorModule(Configuration configuration, IDalamud
     private static bool DrawPriority(TargetSelectorSettings settings)
     {
         var selected = settings.Priority;
-        using var combo = ImRaii.Combo(App.Loc("target_selector.priority"), Label(selected)); // 固定选敌优先级
-        if (!combo)
-            return false;
-
-        foreach (var priority in Priorities)
-            if (UiSelect.Selectable(Label(priority), priority == selected) && priority != selected)
+        var changed = false;
+        UiSelect.Combo(App.Loc("target_selector.priority"), Label(selected), () => // 固定选敌优先级
+        {
+            foreach (var priority in Priorities)
             {
-                settings.Priority = priority;
-                return true;
+                if (UiSelect.Selectable(Label(priority), priority == selected) && priority != selected)
+                {
+                    settings.Priority = priority;
+                    changed = true;
+                }
             }
-        return false;
+        });
+        return changed;
     }
 
     private static string Label(TargetSelectorPriority priority) => priority switch

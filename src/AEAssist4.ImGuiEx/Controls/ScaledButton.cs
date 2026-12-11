@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 
@@ -22,7 +23,10 @@ public static class ScaledButton
         var size = new Vector2(
             widthLogical > 0 ? widthLogical * scale : 0,
             heightLogical > 0 ? heightLogical * scale : 0);
-        return ImGui.Button(label, size);
+        var clicked = ImGui.Button(label, size);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Button, label);
+        return clicked;
     }
 
     /// <summary>
@@ -30,5 +34,11 @@ public static class ScaledButton
     /// </summary>
     /// <param name="label">按钮文本。</param>
     /// <returns>true 如果按钮被点击。</returns>
-    public static bool Small(string label) => ImGui.SmallButton(label);
+    public static bool Small(string label)
+    {
+        var clicked = ImGui.SmallButton(label);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Button, label);
+        return clicked;
+    }
 }

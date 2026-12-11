@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Primitives;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
@@ -86,7 +87,7 @@ public static class NavRailLayout
                 {
                     var item = items[i];
                     var active = i == updatedIndex;
-                    if (UiSelect.Selectable($"{item.Label}##nav-{item.Key}", active))
+                    if (UiSelect.SelectableWithRole($"{item.Label}##nav-{item.Key}", active, UiWidgetRole.NavItem))
                         updatedIndex = i;
                     if (!string.IsNullOrEmpty(item.Badge))
                     {

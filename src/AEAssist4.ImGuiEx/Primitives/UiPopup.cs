@@ -1,3 +1,4 @@
+using AEAssist4.ImGuiEx.Automation;
 using Dalamud.Bindings.ImGui;
 
 namespace AEAssist4.ImGuiEx.Primitives;
@@ -15,6 +16,11 @@ public static class UiPopup
 
         try
         {
+            if (UiAutomationProbe.Enabled)
+            {
+                var pos = ImGui.GetWindowPos();
+                UiAutomationProbe.RecordCustom(UiWidgetRole.ContextMenu, id, pos, pos + ImGui.GetWindowSize(), isChecked: true);
+            }
             content();
         }
         finally
@@ -31,6 +37,11 @@ public static class UiPopup
 
         try
         {
+            if (UiAutomationProbe.Enabled)
+            {
+                var pos = ImGui.GetWindowPos();
+                UiAutomationProbe.RecordCustom(UiWidgetRole.ContextMenu, id, pos, pos + ImGui.GetWindowSize(), isChecked: true);
+            }
             content();
         }
         finally

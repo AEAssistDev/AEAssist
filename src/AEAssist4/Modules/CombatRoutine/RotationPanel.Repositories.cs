@@ -93,41 +93,39 @@ internal sealed partial class RotationPanel
     private void DrawRepositorySource(AcrSourceSnapshot source, AcrRepositorySnapshot snapshot)
     {
         using var scope = ImRaii.PushId(source.Url);
-        using var node = ImRaii.TreeNode($"{source.Label}##source-node", ImGuiTreeNodeFlags.DefaultOpen);
-
-        if (!node)
-            return;
-
-        UiText.Disabled(source.Url);
-        UiLayout.SameLine(() => DrawSourceStatusBadge(source));
-        UiLayout.SameLine(() =>
+        UiLayout.TreeNode($"{source.Label}##source-node", () =>
         {
-            using var disabled = ImRaii.Disabled(source.State == AcrSourceProbeState.Probing);
-            if (ScaledButton.Small(App.Loc("combat.repo_refresh"))) // 刷新
-                _repositoryService!.ProbeSource(source.Url);
-        });
-        UiLayout.SameLine(() =>
-        {
-            if (ScaledButton.Small(App.Loc("combat.repo_remove"))) // 移除
-                _repositoryService!.RemoveSource(source.Url);
-        });
+            UiText.Disabled(source.Url);
+            UiLayout.SameLine(() => DrawSourceStatusBadge(source));
+            UiLayout.SameLine(() =>
+            {
+                using var disabled = ImRaii.Disabled(source.State == AcrSourceProbeState.Probing);
+                if (ScaledButton.Small(App.Loc("combat.repo_refresh"))) // 刷新
+                    _repositoryService!.ProbeSource(source.Url);
+            });
+            UiLayout.SameLine(() =>
+            {
+                if (ScaledButton.Small(App.Loc("combat.repo_remove"))) // 移除
+                    _repositoryService!.RemoveSource(source.Url);
+            });
 
-        if (source.State == AcrSourceProbeState.Failed && !string.IsNullOrWhiteSpace(source.Error))
-            StatusBadge.Error(source.Error);
+            if (source.State == AcrSourceProbeState.Failed && !string.IsNullOrWhiteSpace(source.Error))
+                StatusBadge.Error(source.Error);
 
-        if (source.Manifest is not { } manifest)
-            return;
+            if (source.Manifest is not { } manifest)
+                return;
 
-        if (!string.IsNullOrWhiteSpace(manifest.Name) || !string.IsNullOrWhiteSpace(manifest.Author))
-            UiText.Disabled($"{manifest.Name ?? source.Label} ({manifest.Author ?? "-"})");
+            if (!string.IsNullOrWhiteSpace(manifest.Name) || !string.IsNullOrWhiteSpace(manifest.Author))
+                UiText.Disabled($"{manifest.Name ?? source.Label} ({manifest.Author ?? "-"})");
 
-        if (manifest.Packages.Count == 0)
-        {
-            UiText.Disabled(App.Loc("combat.repo_no_packages")); // 该仓库清单中没有可用的 ACR 包。
-            return;
-        }
+            if (manifest.Packages.Count == 0)
+            {
+                UiText.Disabled(App.Loc("combat.repo_no_packages")); // 该仓库清单中没有可用的 ACR 包。
+                return;
+            }
 
-        DrawRepositoryPackagesTable(source.Url, manifest.Packages, snapshot);
+            DrawRepositoryPackagesTable(source.Url, manifest.Packages, snapshot);
+        }, ImGuiTreeNodeFlags.DefaultOpen);
     }
 
     private void DrawRepositoryPackagesTable(

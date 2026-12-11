@@ -1,6 +1,7 @@
 using System.Numerics;
-using Dalamud.Bindings.ImGui;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Safety;
+using Dalamud.Bindings.ImGui;
 
 namespace AEAssist4.ImGuiEx.Controls;
 
@@ -14,6 +15,8 @@ public static class StatusBadge
     {
         using var c = UiColors.Push(ImGuiCol.Text, color);
         ImGui.TextUnformatted(text);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Badge, text, valueText: text, stripId: false);
     }
 
     /// <summary>成功状态文本。</summary>

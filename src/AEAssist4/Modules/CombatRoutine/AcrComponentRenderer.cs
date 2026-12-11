@@ -5,6 +5,7 @@ using Dalamud.Interface.Utility.Raii;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
@@ -182,7 +183,10 @@ internal static class AcrComponentRenderer
     private static bool DrawToggle(string label, ref SettingRead read)
     {
         var value = read.Value.Bool;
-        if (!ImGui.Checkbox(label, ref value))
+        var pressed = ImGui.Checkbox(label, ref value);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Checkbox, label, isChecked: value);
+        if (!pressed)
             return false;
         read = read with { Value = Contracts.SettingValue.FromBool(value) };
         return true;
@@ -205,15 +209,14 @@ internal static class AcrComponentRenderer
         string? picked = null;
         UiLayout.Width(200f, () =>
         {
-            using var combo = ImRaii.Combo(label, selectedLabel);
-            if (!combo)
-                return;
-
-            foreach (var option in definition.Options)
+            UiSelect.Combo(label, selectedLabel, () =>
             {
-                if (UiSelect.Selectable(LocalizeLabel(option.LabelKey), string.Equals(value, option.Key, StringComparison.Ordinal)))
-                    picked = option.Key;
-            }
+                foreach (var option in definition.Options)
+                {
+                    if (UiSelect.Selectable(LocalizeLabel(option.LabelKey), string.Equals(value, option.Key, StringComparison.Ordinal)))
+                        picked = option.Key;
+                }
+            });
         });
 
         if (picked is null)

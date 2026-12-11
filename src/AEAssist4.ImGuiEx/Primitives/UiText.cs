@@ -1,3 +1,4 @@
+using AEAssist4.ImGuiEx.Automation;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 
@@ -13,7 +14,12 @@ namespace AEAssist4.ImGuiEx.Primitives;
 public static class UiText
 {
     /// <summary>一行文本。</summary>
-    public static void Label(string text) => ImGui.TextUnformatted(text);
+    public static void Label(string text)
+    {
+        ImGui.TextUnformatted(text);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Text, text, valueText: text, stripId: false);
+    }
 
     /// <summary>一行自动换行到可用宽度的文本。</summary>
     public static void Wrapped(string text)
@@ -22,6 +28,8 @@ public static class UiText
         // 这里用 ImRaii 自己压/弹换行位置（0 = 右边界），排版与 TextWrapped 一致。
         using var wrap = ImRaii.TextWrapPos(0f);
         ImGui.TextUnformatted(text);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Text, text, valueText: text, stripId: false);
     }
 
     /// <summary>次要/禁用样式的文本。颜色取主题的 <c>ImGuiCol.TextDisabled</c>，不写死灰度。</summary>
@@ -31,6 +39,8 @@ public static class UiText
         var disabled = ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
         using var color = ImRaii.PushColor(ImGuiCol.Text, disabled);
         ImGui.TextUnformatted(text);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Text, text, valueText: text, enabled: false, stripId: false);
     }
 
     /// <summary>列表条目：一个圆点 + 一行文本。</summary>
@@ -40,5 +50,7 @@ public static class UiText
         ImGui.Bullet();
         ImGui.SameLine(0f, 0f);
         ImGui.TextUnformatted(text);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Text, text, valueText: text, stripId: false);
     }
 }

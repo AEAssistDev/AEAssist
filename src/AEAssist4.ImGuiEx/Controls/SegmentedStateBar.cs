@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
@@ -66,18 +67,18 @@ public static class SegmentedStateBar
         ImGui.PushID(id);
         try
         {
-            if (PillToggle.Draw("##state-run", runLabel, current == CombatControlState.Running,
-                    UiColors.StateRunning, new Vector2(runW, height)))
+            if (PillToggle.DrawWithRole("##state-run", runLabel, current == CombatControlState.Running,
+                    UiColors.StateRunning, new Vector2(runW, height), UiWidgetRole.StateSegment))
                 next = CombatControlState.Running;
 
             ImGui.SameLine(0f, gap);
-            if (PillToggle.Draw("##state-pause", pauseLabel, current == CombatControlState.Paused,
-                    UiColors.StatePaused, new Vector2(pauseW, height)))
+            if (PillToggle.DrawWithRole("##state-pause", pauseLabel, current == CombatControlState.Paused,
+                    UiColors.StatePaused, new Vector2(pauseW, height), UiWidgetRole.StateSegment))
                 next = CombatControlState.Paused;
 
             ImGui.SameLine(0f, gap);
-            if (PillToggle.Draw("##state-stop", stopLabel, current == CombatControlState.Stopped,
-                    UiColors.StateStopped, new Vector2(stopW, height)))
+            if (PillToggle.DrawWithRole("##state-stop", stopLabel, current == CombatControlState.Stopped,
+                    UiColors.StateStopped, new Vector2(stopW, height), UiWidgetRole.StateSegment))
                 next = CombatControlState.Stopped;
         }
         finally

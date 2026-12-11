@@ -4,10 +4,11 @@
 
 ## 直属子目录
 
-- `Primitives/` — 裸 ImGui 替换（DPI 缩放 + `ImRaii` 作用域）：`UiImage`、`UiInput`、`UiLayout`、`UiPopup`（右键上下文菜单成对封装）、`UiSelect`、`UiText`、`UiTooltip`、`UiWindow`、`UiWorldMarker`。
+- `Primitives/` — 裸 ImGui 替换（DPI 缩放 + `ImRaii` 作用域）：`UiImage`、`UiInput`、`UiLayout`（含成对 `TreeNode`）、`UiPopup`（右键上下文菜单成对封装）、`UiSelect`（含成对 `Combo`）、`UiText`、`UiTooltip`、`UiWindow`、`UiWorldMarker`。
 - `Layout/` — `Card`、`CardHeightCache`、`NavRailLayout`（左导航 + 右内容双栏布局容器）、`SegmentedTabs`。
 - `Controls/` — `ConfigCheckbox`、`KeyCap`、`MetricGrid`（键值指标行 / 进度条行 / 决策轨迹行）、`PillToggle`（无圆点胶囊开关）、`ScaledButton`、`SegmentedStateBar`（三态胶囊控制条）、`StatusBadge`。
 - `Safety/` — `UiColors`（集中颜色表，禁止在业务 UI 散落 `Vector4`）。
+- `Automation/` — 零生产开销语义化 UI 探针（`UiAutomationProbe` / `UiWidgetNode` / `UiWidgetRole`）与纯托管布局审计器（`UiLayoutAuditor`），默认关闭；仅在模拟器 `--ui-test` 启用。
 
 ## 硬规则
 

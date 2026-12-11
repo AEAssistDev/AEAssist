@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -54,6 +55,19 @@ public static class UiLayout
         using var child = ImRaii.Child(id, size, true);
         if (child)
             content();
+    }
+
+    /// <summary>
+    /// 折叠树节点成对封装，内部通过 <c>ImRaii.TreeNode</c> 保证 <c>TreePop</c> 必调，
+    /// 并在展开内容前记录折叠头本身的几何矩形。
+    /// </summary>
+    public static void TreeNode(string label, Action drawContent, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.None)
+    {
+        using var node = ImRaii.TreeNode(label, flags);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.TreeNode, label, isChecked: (bool)node);
+        if (node)
+            drawContent();
     }
 
     /// <summary>

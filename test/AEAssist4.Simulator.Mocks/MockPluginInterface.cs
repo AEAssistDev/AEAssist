@@ -19,14 +19,16 @@ public class MockPluginInterface : IDalamudPluginInterface
     private IPluginConfiguration? _config;
     private readonly string _configDir;
     private readonly string _configFile;
+    private readonly string _uiLanguage;
     private readonly MockManifest _manifest = new();
 
-    public MockPluginInterface(IUiBuilder uiBuilder, string? configDirectory = null)
+    public MockPluginInterface(IUiBuilder uiBuilder, string? configDirectory = null, string uiLanguage = "en")
     {
         UiBuilder = uiBuilder;
         _configDir = configDirectory ?? Path.Combine(Path.GetTempPath(), "AEAssist4Sim");
         Directory.CreateDirectory(_configDir);
         _configFile = Path.Combine(_configDir, "config.json");
+        _uiLanguage = string.IsNullOrWhiteSpace(uiLanguage) ? "en" : uiLanguage;
     }
 
     public IUiBuilder UiBuilder { get; }
@@ -46,7 +48,7 @@ public class MockPluginInterface : IDalamudPluginInterface
     public bool IsInProfile => false;
     public bool IsAutoUpdateComplete => true;
     public bool AllowSeasonalEvents => true;
-    public string UiLanguage => "en";
+    public string UiLanguage => _uiLanguage;
     public PluginLoadReason Reason => PluginLoadReason.Installer;
     public DateTime LoadTime => DateTime.Now;
     public DateTime LoadTimeUTC => DateTime.UtcNow;

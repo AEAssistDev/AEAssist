@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
@@ -34,6 +35,9 @@ public static class MetricGrid
         {
             UiText.Label(value);
         }
+
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Metric, label, valueText: value, stripId: false);
     }
 
     /// <summary>绘制一行键值对指标，按 <paramref name="highlight"/> 决定是否高亮。</summary>
@@ -51,13 +55,18 @@ public static class MetricGrid
         var scale = ImGuiHelpers.GlobalScale;
         var clamped = ClampFraction(fraction);
         var text = overlayText ?? FormatPercent(clamped);
-        var width = barLogicalWidth > 0f
-            ? barLogicalWidth * scale
-            : MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X);
-        var height = MathF.Max(14f * scale, ImGui.GetTextLineHeight() + 4f * scale);
+        var textSize = ImGui.CalcTextSize(text);
 
         UiText.Disabled(label);
         ImGui.SameLine();
+
+        var avail = ImGui.GetContentRegionAvail().X;
+        var baseWidth = barLogicalWidth > 0f
+            ? barLogicalWidth * scale
+            : MathF.Max(80f * scale, avail);
+        var desiredWidth = MathF.Max(baseWidth, textSize.X + 16f * scale);
+        var width = avail > 0f ? MathF.Min(desiredWidth, MathF.Max(baseWidth, avail)) : desiredWidth;
+        var height = MathF.Max(14f * scale, ImGui.GetTextLineHeight() + 4f * scale);
 
         var min = ImGui.GetCursorScreenPos();
         var max = min + new Vector2(width, height);
@@ -72,12 +81,15 @@ public static class MetricGrid
         }
         drawList.AddRect(min, max, ImGui.GetColorU32(UiColors.ProgressBorder), rounding);
 
-        var textSize = ImGui.CalcTextSize(text);
         var textPos = new Vector2(
-            min.X + (width - textSize.X) * 0.5f,
+            MathF.Max(min.X + 4f * scale, min.X + (width - textSize.X) * 0.5f),
             min.Y + (height - textSize.Y) * 0.5f);
+        drawList.PushClipRect(min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true);
         drawList.AddText(textPos, ImGui.GetColorU32(UiColors.TextPrimary), text);
+        drawList.PopClipRect();
         ImGui.Dummy(new Vector2(width, height));
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordCustom(UiWidgetRole.Metric, label, min, max, valueText: text, stripId: false);
     }
 
     /// <summary>绘制一条紧凑的决策轨迹行（时间 + 车道 + 规则 + 动作）。</summary>

@@ -62,5 +62,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>Resources\AE2Logo.png</Link>
     </None>
+    <None Include="..\..\src\AEAssist4\Resources\Spells\Icon\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>Resources\Spells\Icon\%(Filename)%(Extension)</Link>
+    </None>
   </ItemGroup>
 </Project>

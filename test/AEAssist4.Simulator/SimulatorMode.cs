@@ -13,5 +13,8 @@ public enum SimulatorMode : byte
     CombatSmoke,
 
     /// <summary><c>--headless-smoke</c>：不开窗口、不碰 OpenGL，仅验证宿主装配与虚拟帧管线健康。</summary>
-    HeadlessSmoke
+    HeadlessSmoke,
+
+    /// <summary><c>--ui-test</c>：启动离屏 OpenGL ImGui 自动化测试与截图验收管线。</summary>
+    UiTest
 }

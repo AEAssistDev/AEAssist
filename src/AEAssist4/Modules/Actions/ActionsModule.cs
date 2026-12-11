@@ -78,17 +78,19 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
     private static bool DrawRaiseScope(CombatRoutineSettings settings)
     {
         var selected = settings.EffectiveRaiseScope;
-        using var combo = ImRaii.Combo(App.Loc("actions.raise_scope"), RaiseScopeLabel(selected)); // 复活范围
-        if (!combo)
-            return false;
-
-        foreach (var scope in RaiseScopes)
-            if (UiSelect.Selectable(RaiseScopeLabel(scope), scope == selected) && scope != selected)
+        var changed = false;
+        UiSelect.Combo(App.Loc("actions.raise_scope"), RaiseScopeLabel(selected), () => // 复活范围
+        {
+            foreach (var scope in RaiseScopes)
             {
-                settings.RaiseScope = scope;
-                return true;
+                if (UiSelect.Selectable(RaiseScopeLabel(scope), scope == selected) && scope != selected)
+                {
+                    settings.RaiseScope = scope;
+                    changed = true;
+                }
             }
-        return false;
+        });
+        return changed;
     }
 
     private static string RaiseScopeLabel(RaiseTargetScope scope) => scope switch

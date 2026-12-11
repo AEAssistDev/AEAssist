@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ImGuiEx.Automation;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -143,5 +144,8 @@ public class Card
                 new Vector2(cardEnd.X - padX, dividerY),
                 ImGui.ColorConvertFloat4ToU32(AccentColor with { W = 0.3f }));
         }
+
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordCustom(UiWidgetRole.Card, $"{Label}{cardId}", start, cardEnd, valueText: Label);
     }
 }

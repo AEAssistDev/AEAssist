@@ -9,6 +9,7 @@ using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 using AEAssist4.Framework.Windows;
+using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
@@ -488,7 +489,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private void DrawAction(IRotationUiSession session, OverlayItem item, Vector2 cell)
     {
         var label = LocalizeLabel(item.ShortLabelKey ?? item.LabelKey);
-        if (ImGui.Button(label, cell) && item.Binding is { } binding)
+        var clicked = ImGui.Button(label, cell);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Button, label);
+        if (clicked && item.Binding is { } binding)
             _dispatcher.Dispatch(binding, session.SessionKey);
         ShowControlTooltip(session, item);
     }
@@ -548,11 +552,11 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var scale = ImGuiHelpers.GlobalScale;
         var drawList = ImGui.GetWindowDrawList();
         var remainingMs = _action.GetNextChargeMs(item.ActionId);
-        if (remainingMs <= 0f)
+        if (!float.IsFinite(remainingMs) || remainingMs <= 0f)
             remainingMs = _action.GetCooldownMs(item.ActionId);
-        if (remainingMs > 0f && MathF.Abs(remainingMs - _action.GetRemainingGCDMs()) < GcdCooldownToleranceMs)
+        if (float.IsFinite(remainingMs) && remainingMs > 0f && MathF.Abs(remainingMs - _action.GetRemainingGCDMs()) < GcdCooldownToleranceMs)
             remainingMs = 0f;
-        if (remainingMs > 0f)
+        if (float.IsFinite(remainingMs) && remainingMs > 0f && remainingMs < 3_600_000f)
         {
             var seconds = ((int)MathF.Ceiling(remainingMs / 1000f)).ToString(CultureInfo.InvariantCulture);
             var position = new Vector2(iconMin.X + 3f * scale, iconMax.Y - ImGui.GetTextLineHeight() - 2f * scale);

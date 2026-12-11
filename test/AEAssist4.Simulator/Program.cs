@@ -1,5 +1,6 @@
 using AEAssist4.Framework;
 using AEAssist4.Simulation;
+using AEAssist4.Simulator.Automation;
 
 namespace AEAssist4.Simulator;
 
@@ -7,7 +8,7 @@ namespace AEAssist4.Simulator;
 static class Program
 {
     [STAThread]
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
         var acrDirectory = ParseStringOption(args, "acr");
         var effectiveAcrDir = string.IsNullOrWhiteSpace(acrDirectory) ? AcrRootDirectory : Path.GetFullPath(acrDirectory);
@@ -26,10 +27,18 @@ static class Program
         if (mode == SimulatorMode.HeadlessSmoke)
         {
             HeadlessSmokeCheck.Run(acrDirectory, level, skillSpeed, spellSpeed, criticalHit, directHit, determination, schedule);
-            return;
+            return 0;
         }
 
         var targetFolder = ParseStringOption(args, "folder");
+        if (mode == SimulatorMode.UiTest)
+        {
+            var uiOptions = UiTestOptions.Parse(args, name => ParseStringOption(args, name), effectiveAcrDir, targetFolder);
+            using var runner = new UiTestRunnerWindow(uiOptions);
+            runner.Run();
+            return runner.Passed ? 0 : 1;
+        }
+
         var smoke = args.Contains("--smoke", StringComparer.OrdinalIgnoreCase)
             || mode is not SimulatorMode.None
             || string.Equals(Environment.GetEnvironmentVariable("AEASSIST_SIMULATOR_SMOKE"), "1", StringComparison.Ordinal);
@@ -49,15 +58,18 @@ static class Program
         window.Run();
         if (smoke && !window.SmokeSucceeded)
             throw new InvalidOperationException("Simulator smoke mode exited before rendering its first frame.");
+        return 0;
     }
 
     internal static SimulatorMode ParseMode(string[] args)
     {
-        var modes = new List<(SimulatorMode Mode, string Switch)>(2);
+        var modes = new List<(SimulatorMode Mode, string Switch)>(3);
         if (args.Contains("--combat-smoke", StringComparer.OrdinalIgnoreCase))
             modes.Add((SimulatorMode.CombatSmoke, "--combat-smoke"));
         if (args.Contains("--headless-smoke", StringComparer.OrdinalIgnoreCase))
             modes.Add((SimulatorMode.HeadlessSmoke, "--headless-smoke"));
+        if (args.Contains("--ui-test", StringComparer.OrdinalIgnoreCase))
+            modes.Add((SimulatorMode.UiTest, "--ui-test"));
 
         if (modes.Count > 1)
         {

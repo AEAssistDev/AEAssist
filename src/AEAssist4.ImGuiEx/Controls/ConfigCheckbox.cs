@@ -1,3 +1,4 @@
+using AEAssist4.ImGuiEx.Automation;
 using Dalamud.Bindings.ImGui;
 
 namespace AEAssist4.ImGuiEx.Controls;
@@ -17,7 +18,10 @@ public static class ConfigCheckbox
     public static bool Draw(string label, bool currentValue, Action<bool> onSave)
     {
         var value = currentValue;
-        if (ImGui.Checkbox(label, ref value))
+        var pressed = ImGui.Checkbox(label, ref value);
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Checkbox, label, isChecked: value);
+        if (pressed)
         {
             onSave(value);
             return true;

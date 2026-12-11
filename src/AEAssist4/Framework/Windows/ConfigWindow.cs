@@ -152,22 +152,19 @@ internal sealed class ConfigWindow : Window
         var changed = false;
         UiLayout.Width(ComboWidth, () =>
         {
-            // ImRaii.Combo 保证 EndCombo 一定被调：若写成 `if (!BeginCombo) return false;` + 末尾
-            // EndCombo，中间任何一个提前返回都会漏掉配对。
-            using var combo = ImRaii.Combo(label, PreviewOf(items, chosen));
-            if (!combo)
-                return;
-
-            foreach (var item in items)
+            UiSelect.Combo(label, PreviewOf(items, chosen), () =>
             {
-                if (item.Stat != stat)
-                    continue;
-                if (DrawPotionRow(item, chosen))
+                foreach (var item in items)
                 {
-                    _configuration.CombatRoutine.PotionChoices[stat] = item.ItemId;
-                    changed = true;
+                    if (item.Stat != stat)
+                        continue;
+                    if (DrawPotionRow(item, chosen))
+                    {
+                        _configuration.CombatRoutine.PotionChoices[stat] = item.ItemId;
+                        changed = true;
+                    }
                 }
-            }
+            });
         });
 
         return changed;

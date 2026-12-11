@@ -58,10 +58,10 @@ public unsafe class ImGuiRenderer : IDisposable
         ApplyDisplaySize(io, windowSize, framebufferSize);
         ApplyIniFilename(io);
 
-        // Force a wide atlas so CJK glyph ranges fit on a single texture page.
+        // Force a wide atlas so full CJK glyph ranges fit on a single texture page.
         // Dalamud's cimgui splits the atlas into 4k pages when the height would
         // exceed 4096; only page 0 gets uploaded below, so keep it single-page.
-        io.Fonts.TexDesiredWidth = 2048;
+        io.Fonts.TexDesiredWidth = 4096;
 
         AddFonts(io);
 
@@ -153,7 +153,7 @@ public unsafe class ImGuiRenderer : IDisposable
             return;
         }
 
-        var ranges = io.Fonts.GetGlyphRangesChineseSimplifiedCommon();
+        var ranges = io.Fonts.GetGlyphRangesChineseFull();
         io.Fonts.AddFontFromFileTTF(fontPath, 22f, null, ranges);
     }
 
