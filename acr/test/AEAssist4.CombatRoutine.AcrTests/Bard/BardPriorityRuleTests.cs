@@ -172,6 +172,187 @@ public sealed class BardPriorityRuleTests
         Assert.Equal(0, totalAllocated);
     }
 
+    [Fact]
+    public void BurstHeadPendingHoldsSidewinderAndHeartbreakUntilBuffsSettle()
+    {
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 30_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 30_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.RagingStrikes, PlayerId, 17_500, 1),
+        ]);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 40_000, 0, 20,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+        world.PutOnRecast(BardActionIds.RagingStrikes, 2_500);
+        world.PutOnRecast(BardActionIds.WanderersMinuet, 5_000);
+        world.PutOnRecast(BardActionIds.EmpyrealArrow, 0);
+        // 战斗之声还有 2s、光明神终章还有 3s 就绪（<=5s 未落齐），爆发头待落齐：应暂缓侧风箭与未满层碎心箭。
+        world.PutOnRecast(BardActionIds.BattleVoice, 118_000);
+        world.PutOnRecast(BardActionIds.RadiantFinale, 107_000);
+        world.PutOnRecast(BardActionIds.HeartbreakShot, 35_000);
+
+        var entry = new BardAiRotationEntry();
+        var control = new BardControl();
+        var (_, ogcdPending) = EvaluateOnce(world, publisher, entry, control);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcdPending.Outcome);
+
+        // 当战斗之声、光明神终章与纷乱箭均已落齐进入爆发窗，立即释放侧风箭。
+        world.PutOnRecast(BardActionIds.BattleVoice, 2_000);
+        world.PutOnRecast(BardActionIds.RadiantFinale, 2_000);
+        world.PutOnRecast(BardActionIds.Barrage, 2_000);
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 28_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 28_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.RagingStrikes, PlayerId, 15_500, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.BattleVoice, PlayerId, 18_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.RadiantFinale, PlayerId, 18_000, 1),
+        ]);
+        var (_, ogcdReady) = EvaluateOnce(world, publisher, entry, control);
+        Assert.Equal(ResolverOutcome.Execute, ogcdReady.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.Sidewinder).Key, ogcdReady.Intent.ActionKey);
+    }
+
+    [Fact]
+    public void HeartbreakPoolsInArmysAndPrioritizesOverEmpyrealAtMaxChargesInMages()
+    {
+        // 军神期且距下一波爆发 20s（<=36s），2 层碎心箭（非将满溢出）应留层待爆发。
+        var (worldAp, pubAp) = CreateReadyWorldWithActiveDots();
+        worldAp.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.ArmysPaeon, 28_000, 0, 20,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.Army)));
+        worldAp.PutOnRecast(BardActionIds.RagingStrikes, 100_000);
+        worldAp.PutOnRecast(BardActionIds.BattleVoice, 100_000);
+        worldAp.PutOnRecast(BardActionIds.RadiantFinale, 100_000);
+        worldAp.PutOnRecast(BardActionIds.EmpyrealArrow, 0);
+        worldAp.PutOnRecast(BardActionIds.Sidewinder, 0);
+        worldAp.PutOnRecast(BardActionIds.HeartbreakShot, 35_000);
+
+        var entryAp = new BardAiRotationEntry();
+        var (_, ogcdAp) = EvaluateOnce(worldAp, pubAp, entryAp, new BardControl());
+        Assert.Equal(ResolverOutcome.NoDecision, ogcdAp.Outcome);
+
+        // 贤者期 2 层自由倾泻；满 3 层时在贤者期甚至优先于九天连箭（防暴击刷新 7.5s 溢出）。
+        var (worldMb, pubMb) = CreateReadyWorldWithActiveDots();
+        worldMb.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.MagesBallad, 30_000, 0, 20,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.None)));
+        worldMb.PutOnRecast(BardActionIds.RagingStrikes, 75_000);
+        worldMb.PutOnRecast(BardActionIds.Sidewinder, 0);
+
+        var entryMb = new BardAiRotationEntry();
+        var (_, ogcdMb) = EvaluateOnce(worldMb, pubMb, entryMb, new BardControl());
+        Assert.Equal(ResolverOutcome.Execute, ogcdMb.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.HeartbreakShot).Key, ogcdMb.Intent.ActionKey);
+    }
+
+    [Fact]
+    public void UrgentProcRescueAndBarrageEmpowerOutrankBurstFinishersAndApex()
+    {
+        // 临期爆裂箭（剩余 3s）必须抢在共鸣箭/满魂绝峰箭前打出，防止过期浪费。
+        var (worldUrgent, pubUrgent) = CreateReadyWorldWithActiveDots();
+        worldUrgent.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 30_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 30_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.BlastArrowReady, PlayerId, 3_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.ResonantArrowReady, PlayerId, 18_000, 1),
+        ]);
+        worldUrgent.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 30_000, 1, 100,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+
+        var entryUrgent = new BardAiRotationEntry();
+        var (gcdUrgent, _) = EvaluateOnce(worldUrgent, pubUrgent, entryUrgent, new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.BlastArrow).Key, gcdUrgent.Intent.ActionKey);
+        Span<DecisionTraceEntry> urgentTrace = new DecisionTraceEntry[4];
+        Assert.True(entryUrgent.Runtime.Trace.CopyTo(urgentTrace) >= 1);
+        Assert.Equal("gcd.urgent-proc-rescue", urgentTrace[0].RuleId);
+
+        // 纷乱箭强化的三段辉煌箭/影噬箭优先级高于终结技与绝峰箭。
+        var (worldBarrage, pubBarrage) = CreateReadyWorldWithActiveDots();
+        worldBarrage.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 30_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 30_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.Barrage, PlayerId, 9_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.RadiantEncoreReady, PlayerId, 18_000, 3),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.ResonantArrowReady, PlayerId, 18_000, 1),
+        ]);
+        worldBarrage.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 30_000, 1, 100,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+
+        var entryBarrage = new BardAiRotationEntry();
+        var (gcdBarrage, _) = EvaluateOnce(worldBarrage, pubBarrage, entryBarrage, new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.RefulgentArrow).Key, gcdBarrage.Intent.ActionKey);
+    }
+
+    [Fact]
+    public void ApexArrowHoldsAtMaxSoulVoiceWithin8sOfBurstAndDumpsInFightEnd()
+    {
+        // 满 100 魂声但距爆发仅剩 7.5s（<=8s），且爆发头未封锁：暂缓绝峰箭进爆发窗。
+        var (worldHold, pubHold) = CreateReadyWorldWithActiveDots();
+        worldHold.PutOnRecast(BardActionIds.RagingStrikes, 112_500);
+        worldHold.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.ArmysPaeon, 15_000, 0, 100,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.Army)));
+
+        var entry = new BardAiRotationEntry();
+        var (gcdHold, _) = EvaluateOnce(worldHold, pubHold, entry, new BardControl());
+        Assert.NotEqual(BardActions.Of(BardAction.ApexArrow).Key, gcdHold.Intent.ActionKey);
+
+        // 距离爆发 > 8s（如 9s），为防溢出应立即泄出满魂绝峰箭（已在 Existing Test 覆盖；再验证终战 < 3s 时 40+ 魂声收尾泄出）。
+        var (worldEnd, pubEnd) = CreateReadyWorldWithActiveDots();
+        worldEnd.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 15_000, 0, 45,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+        var endEntry = new BardAiRotationEntry();
+        endEntry.Timeline.Refresh(new StaticTimeline(new TimelineSchedule(
+            7_500, [], [], [], [new TimelineBurstWindow(0, 7_500, TimelineBurstMode.Allowed)])));
+
+        var (gcdEnd, _) = EvaluateOnce(worldEnd, pubEnd, endEntry, new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.ApexArrow).Key, gcdEnd.Intent.ActionKey);
+    }
+
+    [Fact]
+    public void EmergencyDotSafetyRefreshesSecondaryTargetAndPitchPerfectFlushesAtFightEnd()
+    {
+        const ulong secondaryId = 11;
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        world.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 3), 1f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "BossA"),
+            new(new EntitySnapshot(secondaryId, 2, CombatEntityCategory.Hostile, new Vector3(2, 0, 3), 1f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "BossB"),
+        ]);
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 28_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 28_000, 1),
+            new StatusSnapshot(secondaryId, BardJobStatusIds.CausticBite, PlayerId, 2_500, 1),
+            new StatusSnapshot(secondaryId, BardJobStatusIds.Stormbite, PlayerId, 2_500, 1),
+        ]);
+
+        var entry = new BardAiRotationEntry();
+        var (gcd, _) = EvaluateOnce(world, publisher, entry, new BardControl());
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.IronJaws).Key, gcd.Intent.ActionKey);
+        Assert.Equal(ActionTarget.ForObjectId(secondaryId), gcd.Intent.Target);
+
+        // 战斗倒数 <= 2.5s 时，即使仅有 1 层诗心也应泄出完美音调。
+        var (worldFlush, pubFlush) = CreateReadyWorldWithActiveDots();
+        worldFlush.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 20_000, 1, 20,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+        var flushEntry = new BardAiRotationEntry();
+        flushEntry.Timeline.Refresh(new StaticTimeline(new TimelineSchedule(
+            7_000, [], [], [], [new TimelineBurstWindow(0, 7_000, TimelineBurstMode.Allowed)])));
+
+        var (_, ogcdFlush) = EvaluateOnce(worldFlush, pubFlush, flushEntry, new BardControl());
+        Assert.Equal(ResolverOutcome.Execute, ogcdFlush.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.PitchPerfect).Key, ogcdFlush.Intent.ActionKey);
+    }
+
     private static (SimulatedCombatWorld World, CombatFramePublisher Publisher) CreateReadyWorldWithActiveDots()
     {
         var (world, publisher) = CreateReadyWorld();

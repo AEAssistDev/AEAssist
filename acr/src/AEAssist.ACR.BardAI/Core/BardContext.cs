@@ -42,11 +42,18 @@ public readonly ref struct BardContext
         RagingRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.RagingStrikes) ?? 0);
         BattleVoiceRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.BattleVoice) ?? 0);
         RadiantFinaleRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.RadiantFinale) ?? 0);
+        TeammateRaidBuffRemainingMs = Math.Max(0, RaidBuffQuery.ActiveRemainingMs(
+            frame,
+            targets.HasPrimary ? targets.Primary.ObjectId : null,
+            excludePlayerSource: true));
+        AnyRaidBuffRemainingMs = Math.Max(Math.Max(BattleVoiceRemainingMs, RadiantFinaleRemainingMs), TeammateRaidBuffRemainingMs);
         HasPotionBuff = (FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.Potion) ?? 0) > 0;
         BlastArrowRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.BlastArrowReady) ?? 0);
         ResonantArrowRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.ResonantArrowReady) ?? 0);
         RadiantEncoreRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.RadiantEncoreReady) ?? 0);
-        HasBarrage = (FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.Barrage) ?? 0) > 0;
+        RadiantEncoreStacks = FrameQuery.Status(frame, playerId, BardJobStatusIds.RadiantEncoreReady)?.Stacks ?? (byte)(RadiantEncoreRemainingMs > 0 ? 1 : 0);
+        BarrageRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.Barrage) ?? 0);
+        HasBarrage = BarrageRemainingMs > 0;
         HasHawksEye = (FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.HawksEye) ?? 0) > 0;
 
         BurstBlocked = frame.BurstDisabled || control.BurstBlocked;
@@ -58,6 +65,43 @@ public readonly ref struct BardContext
         IronJawsSafetyMs = ironJawsSafetyMs;
         BurstStartGcd = burstStartGcd;
         TimelineBurstAllowed = timeline.BurstAllowanceAt(TimelineNowMs) is not false;
+
+        FightRemainingMs = timeline.FightEndMs is { } fightEnd
+            ? Math.Max(0L, fightEnd - TimelineNowMs)
+            : long.MaxValue;
+        NextDowntimeInMs = timeline.NextUntargetableStartMs(TimelineNowMs) is { } nextDowntime
+            ? Math.Max(0L, nextDowntime - TimelineNowMs)
+            : long.MaxValue;
+
+        BattleVoiceSettled = BattleVoiceRemainingMs > 0
+            || control.IsBlocked(BardAction.BattleVoice, SampledAtMs, frame.BurstDisabled)
+            || (ReadCooldownMs(frame, BardAction.BattleVoice) > 5_000
+                && !FrameQuery.RecentlyUsedAction(frame, BardActions.Of(BardAction.BattleVoice).Key, 1_500));
+
+        var rfCooldownMs = ReadCooldownMs(frame, BardAction.RadiantFinale);
+        RadiantFinaleSettled = RadiantFinaleRemainingMs > 0
+            || CodaCount == 0
+            || control.IsBlocked(BardAction.RadiantFinale, SampledAtMs, frame.BurstDisabled)
+            || (rfCooldownMs > 5_000
+                && !FrameQuery.RecentlyUsedAction(frame, BardActions.Of(BardAction.RadiantFinale).Key, 1_500));
+
+        InFullBurst = RagingRemainingMs > 0 && BattleVoiceSettled && RadiantFinaleSettled;
+        var ragingOpening = RagingRemainingMs >= 12_000
+            || (!BurstBlocked && FrameQuery.RecentlyUsedAction(frame, BardActions.Of(BardAction.RagingStrikes).Key, 1_500));
+        BurstHeadPending = ragingOpening && !(BattleVoiceSettled && RadiantFinaleSettled);
+
+        TimeToNextBurstMs = ComputeTimeToNextBurstMs(
+            frame,
+            control,
+            timeline,
+            runtime,
+            SampledAtMs,
+            TimelineNowMs,
+            RagingRemainingMs,
+            BurstBlocked,
+            TimelineBurstAllowed,
+            FightRemainingMs,
+            Math.Max(0L, (burstStartGcd - 2) * Math.Max(BardJobFacts.GcdSlotMs, frame.ExecutionWindow.GcdDurationMs ?? BardJobFacts.GcdSlotMs)));
     }
 
     public ICombatFrame Frame { get; }
@@ -79,11 +123,16 @@ public readonly ref struct BardContext
     public long RagingRemainingMs { get; }
     public long BattleVoiceRemainingMs { get; }
     public long RadiantFinaleRemainingMs { get; }
+    public long TeammateRaidBuffRemainingMs { get; }
+    public long AnyRaidBuffRemainingMs { get; }
+    public bool HasRaidBuffActive => AnyRaidBuffRemainingMs > 0;
     public bool HasPotionBuff { get; }
 
     public long BlastArrowRemainingMs { get; }
     public long ResonantArrowRemainingMs { get; }
     public long RadiantEncoreRemainingMs { get; }
+    public byte RadiantEncoreStacks { get; }
+    public long BarrageRemainingMs { get; }
     public bool HasBarrage { get; }
     public bool HasHawksEye { get; }
 
@@ -96,6 +145,13 @@ public readonly ref struct BardContext
     public long IronJawsSafetyMs { get; }
     public byte BurstStartGcd { get; }
     public bool TimelineBurstAllowed { get; }
+    public long FightRemainingMs { get; }
+    public long NextDowntimeInMs { get; }
+    public bool BattleVoiceSettled { get; }
+    public bool RadiantFinaleSettled { get; }
+    public bool InFullBurst { get; }
+    public bool BurstHeadPending { get; }
+    public long TimeToNextBurstMs { get; }
 
     public bool IsPrePull => Frame.ExecutionWindow.PrePullOpenMs is > 0;
     public long? PrePullOpenMs => Frame.ExecutionWindow.PrePullOpenMs;
@@ -123,13 +179,66 @@ public readonly ref struct BardContext
     }
 
     /// <summary>读取指定动作当前冷却剩余毫秒；未声明或未知时返回 <paramref name="fallback"/>。</summary>
-    public long CooldownRemainingMs(BardAction action, long fallback = long.MaxValue)
+    public long CooldownRemainingMs(BardAction action, long fallback = long.MaxValue) =>
+        ReadCooldownMs(Frame, action, fallback);
+
+    private static long ReadCooldownMs(ICombatFrame frame, BardAction action, long fallback = long.MaxValue)
     {
         ref readonly var entry = ref BardActions.EntryOf(action);
-        var state = FrameQuery.Action(Frame, entry.Key);
+        var state = FrameQuery.Action(frame, entry.Key);
         return state is { Availability: Availability.Available, IsUnlocked: true, CooldownRemainingMs: { } cd }
             ? Math.Max(0, cd)
             : fallback;
+    }
+
+    private static long ComputeTimeToNextBurstMs(
+        ICombatFrame frame,
+        BardControl control,
+        BardTimelineState timeline,
+        BardRuntimeState runtime,
+        long sampledAtMs,
+        long timelineNowMs,
+        long ragingRemainingMs,
+        bool burstBlocked,
+        bool timelineBurstAllowed,
+        long fightRemainingMs,
+        long openerRagingDelayMs)
+    {
+        if (burstBlocked
+            || runtime.IsBurstLockedForRecovery(sampledAtMs)
+            || control.IsBlocked(BardAction.RagingStrikes, sampledAtMs, frame.BurstDisabled))
+        {
+            return long.MaxValue;
+        }
+
+        if (ragingRemainingMs > 0)
+            return 0L;
+
+        var rsCooldownMs = ReadCooldownMs(frame, BardAction.RagingStrikes);
+        if (rsCooldownMs == long.MaxValue)
+            return long.MaxValue;
+
+        var waitMs = rsCooldownMs;
+        if (!runtime.HasOpenedBurstOnce && !timeline.HasBurstWindows)
+            waitMs = Math.Max(waitMs, Math.Max(0L, openerRagingDelayMs - timelineNowMs));
+
+        if (timeline.HasBurstWindows)
+        {
+            var currentWindowValid = timelineBurstAllowed
+                && (timeline.CurrentAllowedBurstEndMs(timelineNowMs) is not { } winEnd || winEnd - timelineNowMs >= 8_000);
+            if (!currentWindowValid)
+            {
+                if (timeline.NextAllowedBurstStartMs(timelineNowMs) is { } nextWinStart)
+                    waitMs = Math.Max(waitMs, nextWinStart - timelineNowMs);
+                else
+                    return long.MaxValue;
+            }
+        }
+
+        if (fightRemainingMs != long.MaxValue && fightRemainingMs <= waitMs + 4_000)
+            return long.MaxValue;
+
+        return waitMs;
     }
 
     /// <summary>构造针对指定目标的 GCD 提交意图。</summary>
