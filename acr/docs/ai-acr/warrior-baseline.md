@@ -4,9 +4,13 @@
 
 ## 输出与爆发逻辑
 
-- **单体与 AoE**：单体优先暴风斩积兽魂，按 GCD 时长在战场风暴临期时切暴风碎（若原初的解放就绪且可续期则优先借其延长 10s）。自身周围 5 码内的可攻击敌人都计入命中，达到 3 个（小怪场景达到 2 个）时切超压斧 / 秘银暴风。首领战中同时覆盖首领和至少两个其他目标时优先使用范围兽魂技。其余情况按命中数和威力比较单体与范围兽魂技，群山隆起沿用威力比较。
-- **兽魂与战嚎**：按下一段连击收益防兽魂溢出；解放前若战嚎将满充能则先泄一次兽魂。开场可先交满充能战嚎，原初的混沌留到战场风暴生效。
-- **团辅对齐（`WarriorPartyBurst`）**：通过自身团辅与目标易伤/暴击易伤识别实际爆发窗，猛攻、战嚎与兽魂尽量打进窗内；对 Boss 或木桩且队伍含团辅职业时，可在双数分钟预计窗前最多留 15s 的混沌、蛮荒崩裂与尽毁（防溢出与触发临期优先）。猛攻与蛮荒崩裂仅在近战范围内自动使用，超出近战范围以飞斧过渡。
+- **单体与 AoE**：单体优先暴风斩积兽魂，按 GCD 时长在战场风暴临期（约 5 个 GCD 内）切暴风碎（若原初的解放就绪且剩余时长足以支撑完整爆发循环则延后由解放延长 10s；终战前无需续期时直接打暴风斩）。自身周围 5 码内的可攻击敌人都计入命中，达到 3 个（小怪场景达到 2 个）时切超压斧 / 秘银暴风。首领战中同时覆盖首领和至少两个其他目标时优先使用范围兽魂技。其余情况按命中数和威力比较单体与范围兽魂技，群山隆起沿用威力比较。
+- **兽魂与战嚎**：按下一段连击收益防兽魂溢出；解放前或战嚎已满层且兽魂 > 50 时先泄一次兽魂。开场可先交满充能战嚎，原初的混沌留到战场风暴生效。
+- **团辅与时间轴对齐（`WarriorPartyBurst` + `AcrTimelineView`）**：
+  - 优先读取 `RaidBuffQuery.ActiveRemainingMs` 识别队友团辅与目标易伤；无显式状态时，若 `ICombatTimeline` 声明了爆发窗（`AcrTimelineView.CurrentAllowedBurstEndMs` / `NextAllowedBurstInMs`），优先对齐时间轴爆发窗（标准轴开窗前 5s 处短暂停留）；无时间轴且处于自身双数分钟原初解放窗口（`9s–25s`）时持续倾泻。
+  - 猛攻在团辅外提前 2 个 GCD（`NearChargeCap(..., 2 * gcdMs)`）泄 1 层防满层溢出，团辅期全数倾泻；战嚎在团辅期与防溢出时释放。
+  - 借助 `AcrTimelineView` 感知终战与停手窗口：终战前（`<= 3 * gcdMs`）倾泻猛攻、战嚎、混沌与兽魂并跳过无意义的暴风碎续期；常规停手前（`<= 2 * gcdMs`）仅抢救临期预备（崩裂/尽毁/怒震/混沌）与将溢出的猛攻充能，保留兽魂至停手后爆发。
+  - 猛攻与蛮荒崩裂仅在近战范围内自动使用，超出近战范围以飞斧过渡。
 
 ## 防御、拉怪与设置
 
@@ -18,12 +22,26 @@
   - `potion`（双数分钟爆发力量药，默认关闭）：取宿主力量药配置，在首轮或双数分钟原初解放期间使用。
   - 热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）：退避给另一名坦克。
 
+## 多轴基准表现（`eval-acr --job war --seeds 1,2,3`）
+
+| 指标 | 基线 | 优化后 | 变化 |
+|---|---:|---:|---:|
+| Mean rPPS | `362.47` | `367.01` | `+4.54 (+1.25%)` |
+| Mean Contribution | `159479.2` | `161685.0` | `+2205.8 (+1.38%)` |
+| Support Window Share | `24.18%` | `26.64%` | `+2.46pp` |
+| `IcInSuppPct` | `24.31%` | `45.65%` | `+21.34pp` |
+| `OnslaughtInSuppPct` | `24.09%` | `65.37%` | `+41.28pp` |
+| `RendWrathInSuppPct` | `43.16%` | `46.53%` | `+3.37pp` |
+| `SurgeUptimePct` | `97.34%` | `98.32%` | `+0.98pp` |
+| Failed Actions | `0` | `0` | `0` |
+
 ## 验证
 
 ```powershell
 dotnet build AEAssist4.sln -c Release -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --filter FullyQualifiedName~WarriorCombatRunTests
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.WarriorCombatRunTests -class AEAssist4.CombatRoutine.Tests.WarriorStrategyBenchmarkTests
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-acr --job war --acr-dir Output/Debug/ACR --schedules-dir test/AEAssist4.Simulation/Schedules --seeds 1,2,3 --tag final
 ```
 
 动作、威力与状态核对国服客户端与官方 [战士职业指南](https://na.finalfantasyxiv.com/jobguide/warrior/)；循环优先级参考 The Balance 战士攻略。

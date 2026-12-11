@@ -14,7 +14,7 @@ internal static class WarriorPolicy
     // 解放的三次消耗在 15 秒窗口内额外回转 15 秒战嚎。
     private const long ReleaseChargeHorizonMs = ReleaseDurationMs + ReleaseStacks * InfuriateReductionMs;
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context)
+    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
     {
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
@@ -31,17 +31,30 @@ internal static class WarriorPolicy
 
         var (hits, preferAreaSpenders) = NearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
-        var raid = WarriorPartyBurst.Read(frame, target);
-        var expectedSoon = raid.ExpectedSoon(gcdMs);
-        var tempest = Remaining(frame, TempestStatus);
+        var timelineNowMs = TimelineNowMs(frame);
+        var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
+        var downtimeInMs = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        var dumpBeforeFightEnd = fightRemainingMs <= 3 * gcdMs;
+        var downtimeSoon = downtimeInMs <= 2 * gcdMs;
+
         var release = FrameQuery.Status(frame, frame.Player.ObjectId, ReleaseStatus);
         var releaseStacks = release is { RemainingMs: null or > 0 } ? release.Value.Stacks ?? 1 : 0;
+        var inOwnBurst = releaseStacks > 0
+            || HasStatus(frame, RendReadyStatus)
+            || HasStatus(frame, RuinationReadyStatus)
+            || HasStatus(frame, WrathReadyStatus)
+            || FrameQuery.RecentlyUsedAction(frame, Burst.Key, 20_000);
+        var raid = WarriorPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
+        var tempest = Remaining(frame, TempestStatus);
         var beast = frame.JobGauge?.Warrior?.Beast;
         var infuriateNeedsRoom = NeedsInfuriateRoom(frame, beast, InfuriateCapHorizon(level, gcdMs));
         var roomBeforeRelease = NeedsRoomBeforeRelease(frame, level, beast, gcdMs);
-        var extendWithRelease = !frame.BurstDisabled && tempest > gcdMs + ProcMarginMs && Ready(frame, Burst)
-            && !roomBeforeRelease && releaseStacks == 0;
-        var refreshTempest = tempest <= Math.Clamp(4 * gcdMs, 7000, 15_000) && !extendWithRelease;
+        var extendWithRelease = !frame.BurstDisabled && !roomBeforeRelease && releaseStacks == 0
+            && (Ready(frame, Burst) && tempest > 4 * gcdMs + ProcMarginMs
+                || FrameQuery.ActionReadySoon(frame, Burst.Key, gcdMs) && tempest > 5 * gcdMs + ProcMarginMs);
+        var tempestNeededForFight = tempest <= fightRemainingMs;
+        var refreshTempest = tempest <= Math.Clamp(5 * gcdMs, 10_000, 15_000) && !extendWithRelease && tempestNeededForFight;
         var combo = PickCombo(frame, level, target, withinMeleeRange, hits, refreshTempest);
         var overflow = combo is { } next && beast + WarriorActionTable.ComboBeastGain(next, level) > BeastCap;
 
@@ -71,15 +84,26 @@ internal static class WarriorPolicy
         // 先完成能建立战场风暴的连击，并在有余裕时把混沌留到团辅。
         if (tempest == 0 && !overflow && combo is { } setup && (setup == StormsEye || setup == Tempest))
             return WeaponSkill(setup, hostile);
-        if (chaos is { } chaosAction && (overflow || tempest > 0
-            && !raid.CanCarry(Remaining(frame, NascentChaosStatus), gcdMs + ProcMarginMs)))
+        if (chaos is { } chaosAction && (overflow || dumpBeforeFightEnd
+            || downtimeSoon && Remaining(frame, NascentChaosStatus) <= 18_000
+            || tempest > 0 && !raid.CanCarry(Remaining(frame, NascentChaosStatus), gcdMs + ProcMarginMs)))
             return WeaponSkill(chaosAction, hostile);
+        if ((dumpBeforeFightEnd || downtimeSoon && Remaining(frame, RuinationReadyStatus) <= 18_000) && ruinationReady)
+            return IntentBuild.Gcd(Ruination.Key, hostile);
+        if ((dumpBeforeFightEnd || downtimeSoon && Remaining(frame, RendReadyStatus) <= 18_000) && rendReady)
+            return IntentBuild.Gcd(Rend.Key, hostile);
+        // 解放期间先打完免费消费以提前解锁 700 威力蛮荒怒震并加速战嚎回转。
+        if (releaseStacks > 0 && spender is { } releaseSpend)
+            return WeaponSkill(releaseSpend, hostile);
         if (raid.RemainingMs > ProcMarginMs && ruinationReady)
             return IntentBuild.Gcd(Ruination.Key, hostile);
         if (raid.RemainingMs > ProcMarginMs && rendReady)
             return IntentBuild.Gcd(Rend.Key, hostile);
-        if (spender is { } spend && (releaseStacks > 0 || overflow || roomBeforeRelease
-            || tempest > 0 && (raid.RemainingMs > ProcMarginMs || infuriateNeedsRoom && !expectedSoon)))
+        var infuriateAtMax = beast is > BeastCap - BeastCost && !HasStatus(frame, NascentChaosStatus)
+            && FrameQuery.Action(frame, Infuriate.Key) is { CurrentCharges: { } infCharges, MaximumCharges: > 1 and { } infMax }
+            && infCharges >= infMax;
+        if (spender is { } spend && (releaseStacks > 0 || overflow || roomBeforeRelease || dumpBeforeFightEnd
+            || tempest > 0 && (raid.RemainingMs > ProcMarginMs || infuriateAtMax || infuriateNeedsRoom && !expectedSoon)))
             return WeaponSkill(spend, hostile);
         if (ruinationReady && !raid.CanCarry(Remaining(frame, RuinationReadyStatus), gcdMs + ProcMarginMs))
             return IntentBuild.Gcd(Ruination.Key, hostile);
@@ -92,7 +116,7 @@ internal static class WarriorPolicy
             ? IntentBuild.Gcd(Tomahawk.Key, hostile) : ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
+    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
@@ -114,12 +138,26 @@ internal static class WarriorPolicy
         var canApplyTempest = level >= (frame.AoeDisabled ? TempestSingleLevel : TempestAoeLevel);
         var hasUptime = melee || hits > 0;
         var gcdMs = GcdDuration(frame);
-        var raid = WarriorPartyBurst.Read(frame, target);
-        var expectedSoon = raid.ExpectedSoon(gcdMs);
+        var timelineNowMs = TimelineNowMs(frame);
+        var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
+        var downtimeInMs = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        var dumpBeforeFightEnd = fightRemainingMs <= 3 * gcdMs;
+        var downtimeSoon = downtimeInMs <= 2 * gcdMs;
+
+        var releaseStacks = FrameQuery.Status(frame, frame.Player.ObjectId, ReleaseStatus) is { RemainingMs: null or > 0 } rel
+            ? rel.Stacks ?? 1 : 0;
+        var releasing = releaseStacks > 0;
+        var inOwnBurst = releasing
+            || HasStatus(frame, RendReadyStatus)
+            || HasStatus(frame, RuinationReadyStatus)
+            || HasStatus(frame, WrathReadyStatus)
+            || FrameQuery.RecentlyUsedAction(frame, Burst.Key, 20_000);
+        var raid = WarriorPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
         var beast = frame.JobGauge?.Warrior?.Beast;
-        var releasing = HasStatus(frame, ReleaseStatus);
         if (hits > 0 && HasStatus(frame, WrathReadyStatus) && Ready(frame, Wrath)
-            && (!expectedSoon || Remaining(frame, WrathReadyStatus) <= gcdMs || Ready(frame, Burst)))
+            && (!expectedSoon || Remaining(frame, WrathReadyStatus) <= gcdMs || Ready(frame, Burst)
+                || downtimeSoon && Remaining(frame, WrathReadyStatus) <= 18_000))
             return SelfOgcd(Wrath);
 
         if (!frame.BurstDisabled && hasUptime && (!canApplyTempest || tempest)
@@ -137,10 +175,10 @@ internal static class WarriorPolicy
         var capSoon = NearChargeCap(infuriate, InfuriateCapHorizon(level, gcdMs));
         if ((hasUptime || distance is <= RangedReach) && beast is <= BeastCap - BeastCost
             && !HasStatus(frame, NascentChaosStatus) && Ready(frame, Infuriate)
-            && (capSoon || hasUptime && tempest && raid.RemainingMs > gcdMs))
+            && (capSoon || hasUptime && tempest && (raid.RemainingMs > gcdMs || dumpBeforeFightEnd)))
             return SelfOgcd(Infuriate);
 
-        if (hasUptime && (!canApplyTempest || tempest) && !expectedSoon)
+        if (hasUptime && (!canApplyTempest || tempest) && (dumpBeforeFightEnd || !(raid.ExpectedInMs <= gcdMs)))
         {
             if (hits * WarriorActionTable.OrogenyPotency > WarriorActionTable.UpheavalPotency(level)
                 && Ready(frame, Orogeny))
@@ -151,13 +189,21 @@ internal static class WarriorPolicy
                 return SelfOgcd(Orogeny);
         }
 
-        // 团辅中倾泻猛攻，平时只防充能停转，给下一轮团辅蓄层。
+        // 团辅中或终战前倾泻猛攻，停手前防充能停转，平时给下一轮团辅蓄层。
+        var onslaught = FrameQuery.Action(frame, Onslaught.Key);
         if (melee && tempest && ReadyOnTarget(frame, Onslaught, target, withinMeleeRange)
-            && (raid.RemainingMs > ProcMarginMs || !expectedSoon && NearChargeCap(FrameQuery.Action(frame, Onslaught.Key), gcdMs)))
+            && (raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd
+                || downtimeSoon && NearChargeCap(onslaught, 15_000)
+                || !expectedSoon && NearChargeCap(onslaught, 2 * gcdMs)))
             return IntentBuild.Ogcd(Onslaught.Key, target: hostile);
 
         return ResolverResult.NoDecision;
     }
+
+    private static long TimelineNowMs(ICombatFrame frame) =>
+        frame.Encounter.InCombat == true && frame.Encounter.CombatElapsedMs is { } elapsed
+            ? Math.Max(0L, elapsed)
+            : 0L;
 
     private static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, EntitySnapshot? target,
         bool withinMeleeRange, int hits, bool refreshTempest)

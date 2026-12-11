@@ -148,6 +148,135 @@ public sealed class WarriorCombatRunTests
         Assert.Equal(hasPartyBuffer, spender.SubmittedAtMs >= arrival);
     }
 
+    [Fact]
+    public void ReactiveTwoMinuteInnerReleaseDumpsAllOnslaughtAndInfuriateAfterNineSeconds()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetStatuses([new(player, WarriorJobFacts.TempestStatus, player, 40_000, 1)]);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 127_000 });
+
+        var attempts = RunWithFrames(world, 15_000, (scenario, elapsed) =>
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 127_000 + elapsed }));
+
+        var onslaughts = attempts.Where(a => a.ActualId == 7386).ToArray();
+        Assert.Equal(3, onslaughts.Length);
+        Assert.All(onslaughts, a => Assert.True(a.SubmittedAtMs >= 2_000));
+        Assert.Equal(2, attempts.Count(a => a.ActualId == 52));
+        Assert.Equal(2, attempts.Count(a => a.ActualId == 16465));
+    }
+
+    [Fact]
+    public void TimelineBurstWindowCarriesNascentChaosAndDumpsChargesInsideShiftedWindow()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetStatuses([
+            new(player, WarriorJobFacts.TempestStatus, player, 40_000, 1),
+            new(player, WarriorJobFacts.NascentChaosStatus, player, 25_000, 1)
+        ]);
+        world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) });
+        world.PutOnRecast(52, 0);
+        world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 135_000 });
+
+        var schedule = new TimelineSchedule(
+            lengthMs: 200_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [new(140_000, 160_000, TimelineBurstMode.Allowed)]);
+
+        var attempts = RunWithTimeline(world, schedule, 12_000, (scenario, elapsed) =>
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 135_000 + elapsed }));
+
+        var chaos = Assert.Single(attempts, a => a.ActualId == 16465);
+        Assert.True(chaos.SubmittedAtMs >= 5_000);
+        var onslaughts = attempts.Where(a => a.ActualId == 7386).ToArray();
+        Assert.Equal(3, onslaughts.Length);
+        Assert.All(onslaughts, a => Assert.True(a.SubmittedAtMs >= 5_000));
+    }
+
+    [Fact]
+    public void TimelineFightEndSkipsLateStormsEyeAndDumpsPooledResources()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        Use(world, 31);
+        Use(world, 37);
+        world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(0) });
+        world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetStatuses([new(player, WarriorJobFacts.TempestStatus, player, 8_500, 1)]);
+        world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 200_000 });
+
+        var schedule = new TimelineSchedule(
+            lengthMs: 206_500,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [new(240_000, 260_000, TimelineBurstMode.Allowed)]);
+
+        var attempts = RunWithTimeline(world, schedule, 6_500, (scenario, elapsed) =>
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 200_000 + elapsed }));
+
+        Assert.Contains(attempts, a => a.ActualId == 42);
+        Assert.DoesNotContain(attempts, a => a.ActualId == 45);
+        Assert.Equal(3, attempts.Count(a => a.ActualId == 7386));
+        Assert.Contains(attempts, a => a.ActualId == 52);
+        Assert.Contains(attempts, a => a.ActualId == 16465);
+    }
+
+    [Fact]
+    public void TimelineDowntimeDumpsExpiringProcsWhileHoldingBeastGauge()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetStatuses([
+            new(player, WarriorJobFacts.TempestStatus, player, 30_000, 1),
+            new(player, WarriorJobFacts.RuinationReadyStatus, player, 10_000, 1)
+        ]);
+        world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) });
+        world.PutOnRecast(52, 0);
+        world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 80_000 });
+
+        var schedule = new TimelineSchedule(
+            lengthMs: 200_000,
+            segments: [new(84_000, 96_000, TimelineWindowFlags.Untargetable)],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [new(120_000, 140_000, TimelineBurstMode.Allowed)]);
+
+        var attempts = RunWithTimeline(world, schedule, 4_000, (scenario, elapsed) =>
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 80_000 + elapsed }));
+
+        Assert.Equal(36925u, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+        Assert.DoesNotContain(attempts, a => a.ActualId == 3549);
+    }
+
+    [Fact]
+    public void OnslaughtCapGuardFiresBeforeReachingThreeChargesOutsideBurst()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetStatuses([new(player, WarriorJobFacts.TempestStatus, player, 30_000, 1)]);
+        world.PutOnRecast(52, 0);
+        world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
+        world.PutOnRecast(7387, 0);
+        world.PutOnRecast(7386, 86_000);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 50_000 });
+
+        var attempts = RunWithFrames(world, 3_000, (scenario, elapsed) =>
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 50_000 + elapsed }));
+
+        Assert.Single(attempts, a => a.ActualId == 7386);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -941,6 +1070,10 @@ public sealed class WarriorCombatRunTests
 
     private static ActionAttempt[] RunWithFrames(SimulatedCombatWorld world, int duration,
         Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
+        RunWithTimeline(world, null, duration, beforeFrame, toggles);
+
+    private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
+        Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
         InRotation(world, (host, loaded) =>
         {
             var ui = loaded.Ui;
@@ -961,10 +1094,10 @@ public sealed class WarriorCombatRunTests
             Assert.DoesNotContain(combat.Snapshot.Attempts,
                 attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        });
+        }, timeline: timeline);
 
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
-        ICombatHotkeyInput? hotkeyInput = null)
+        ICombatHotkeyInput? hotkeyInput = null, TimelineSchedule? timeline = null)
     {
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
@@ -974,6 +1107,16 @@ public sealed class WarriorCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(hotkeyInput ?? new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+
+                overrides.AddSingleton<ICombatTimeline>(new StaticTimeline(timeline));
+            }
         });
         try
         {
@@ -992,6 +1135,13 @@ public sealed class WarriorCombatRunTests
             core.Dispose();
             JobPacks.RegisterAll();
         }
+    }
+
+    /// <summary>测试用静态时间轴替身。</summary>
+    private sealed class StaticTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
     }
 
     /// <summary>离线环境仅接收测试给出的按键。</summary>
