@@ -6,26 +6,28 @@
 # Process.EnsureWatchingForExit），各测试工程全撞，与代码无关；in-process runner 不做进程监视，
 # 同一批用例能跑完。CI 的 self-hosted 机器上 `dotnet test` 是可用的，所以 gate.yml 不动。
 #
-# ── 三档，按"这一轮改了什么"选，不要一律跑满 ────────────────────────────────
+# ── 四档，按"这一轮改了什么"选，不要一律跑满 ────────────────────────────────
 #
-# 门禁里**只有 Benchmark 那一步在判数值基线**，其余都是"改了 A 会不会碰坏 B"的免疫检查。
+# 门禁里**Benchmark 与 Perf & GC gate 在判性能/分配/GC 基线**，其余都是"改了 A 会不会碰坏 B"的免疫检查。
 # 把它们串起来跑，等于让最慢的一步决定每次改动的反馈周期。现在按依赖关系并行 + 分档：
 #
 #   -Tier quick  仅宿主构建 + ACR 构建 + 并行测试套件（Test host / Test ACR / Timeline schema verify）：
-#                改一处逻辑时用。
-#   -Tier std    quick + verify-acr 冒烟验收，跳过 Benchmark：日常提交用。
-#   -Tier full   全部（发布前，或改了公共热路径 / 调度器 / 职业优先级决策链时用）。
+#                改一处局部逻辑时用（跳过 Verify ACR、Perf & GC gate 与 Benchmark gate）。
+#   -Tier perf   构建 + Perf & GC gate（宿主零分配/复杂度/ALC 门禁）+ 权威 Benchmark gate（10k/100k 帧），
+#                跳过全量单元测试与 verify-acr：专攻热路径/内存/GC 改动时快速验证。
+#   -Tier std    quick + verify-acr + Perf & GC gate + 权威 Benchmark gate（10k/100k 帧）：日常提交用。
+#   -Tier full   全部（当前与 std 覆盖一致，发布前全量门禁）。
 # ── 两条半边，按"这次改的是谁"选；抽仓后它们就是两个仓各自的 CI ──────────────
 #
-#   -Subset host  本体骨架：宿主构建 + 宿主套件。
+#   -Subset host  本体骨架：宿主构建 + 宿主套件（+ perf/std/full 下的 Perf & GC gate）。
 #   -Subset acr   职业内容：宿主构建（ACR 对它 ProjectReference，必须先构建）+
-#                 ACR 构建 + Timeline schema verify + ACR 套件 + verify-acr（+ full 档 Benchmark）。
+#                 ACR 构建 + Timeline schema verify + ACR 套件 + verify-acr（+ perf/std/full 下的 Benchmark）。
 #   -Subset all   两边都跑（单仓开发时的默认，等同抽仓前的整条门禁）。
 #
 # 分边的意义不只是"少跑几步"：`host` 那一条里没有任何一步读 ACR 的源码或产物，
 # `acr` 那一条里的每个产物都只经宿主编译产物（`Output/` 下的 DLL + 夹具）入场。
 param(
-    [ValidateSet('quick', 'std', 'full')]
+    [ValidateSet('quick', 'perf', 'std', 'full')]
     [string]$Tier = 'std',
     [ValidateSet('host', 'acr', 'all')]
     [string]$Subset = 'all'
@@ -157,19 +159,21 @@ New-Item -ItemType Directory -Force -Path artifacts/gate-parallel | Out-Null
 # 所以合成**一个**进程顺序跑，而不是当两个并行项。
 $group = @()
 
-if ($runAcr) {
-    $group += StartGateProcess 'Timeline schema verify' 'dotnet' @(
-        'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll', '--dir', 'test/AEAssist4.Simulation/Schedules')
+if ($Tier -ne 'perf') {
+    if ($runAcr) {
+        $group += StartGateProcess 'Timeline schema verify' 'dotnet' @(
+            'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll', '--dir', 'test/AEAssist4.Simulation/Schedules')
 
-    # 用 `dotnet <dll>` 而非 apphost `.exe`：agent 沙箱内直接起 exe 会报 0xC0000142。
-    $group += StartGateProcess 'Test ACR' 'dotnet' @(
-        'acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll', '-automated', '-noColor')
-}
+        # 用 `dotnet <dll>` 而非 apphost `.exe`：agent 沙箱内直接起 exe 会报 0xC0000142。
+        $group += StartGateProcess 'Test ACR' 'dotnet' @(
+            'acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll', '-automated', '-noColor')
+    }
 
-if ($runHost) {
-    # 与 gate.yml 的 Test host 步同口径：全量跑完宿主测试套件，不再排除历史用例。
-    $group += StartGateProcess 'Test host' 'dotnet' @(
-        'test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll', '-automated', '-noColor')
+    if ($runHost) {
+        # 与 gate.yml 的 Test host 步同口径：全量跑完宿主测试套件，不再排除历史用例。
+        $group += StartGateProcess 'Test host' 'dotnet' @(
+            'test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll', '-automated', '-noColor')
+    }
 }
 
 WaitGateProcesses $group
@@ -177,15 +181,23 @@ WaitGateProcesses $group
 # ── 第二组：verify-acr 无头加载与战斗烟雾自检 ────────────────────────────
 $second = @()
 
-if ($Tier -ne 'quick' -and $runAcr) {
+if ($Tier -in @('std', 'full') -and $runAcr) {
     $second += StartGateProcess 'Verify ACR' 'dotnet' @(
         'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll', 'verify-acr', '--acr=BardAI', '--duration-sec=10')
 }
 
 WaitGateProcesses $second
 
-# ── Benchmark：只在 full 档跑 ──────────────────────────────────────────────
-if ($Tier -eq 'full' -and $runAcr) {
+# ── Perf & GC gate：宿主零分配 / 复杂度 / ALC 门禁（非 quick 档均跑） ────────
+if ($Tier -in @('perf', 'std', 'full') -and $runHost) {
+    Step 'Perf & GC gate' { dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll -class AEAssist4.CombatRoutine.Tests.RuntimePerfGateTests -automated -noColor }
+} elseif ($runHost) {
+    Write-Host ("{0,-32} skipped (Tier={1})" -f 'Perf & GC gate', $Tier)
+    Add-Content $log "=== END Perf & GC gate exit=0 seconds=0 (skipped, Tier=$Tier) ==="
+}
+
+# ── Benchmark：perf/std/full 均跑权威全量档（10k/100k 帧）；仅 quick 跳过 ────
+if ($Tier -in @('perf', 'std', 'full') -and $runAcr) {
     Step 'Benchmark gate' { dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks }
 } else {
     Write-Host ("{0,-32} skipped (Tier={1})" -f 'Benchmark gate', $Tier)

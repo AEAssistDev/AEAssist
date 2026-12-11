@@ -37,6 +37,17 @@ internal static class HotkeyFormatter
         "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"
     ];
 
+    internal static int FormatCacheCount => FormatCache.Count;
+
+    internal static int DescribeCacheCount => DescribeCache.Count;
+
+    /// <summary>清空格式缓存，仅供测试隔离静态状态。</summary>
+    internal static void ClearCachesForTests()
+    {
+        FormatCache.Clear();
+        DescribeCache.Clear();
+    }
+
     /// <summary>拼一个热键的**缩写**角标文本（`C+B`）；没有主键时返回 "(unbound)"。</summary>
     public static string Format(Contracts.HotkeyChord chord)
     {

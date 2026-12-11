@@ -45,7 +45,7 @@
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 按 git 改动推断：增量构建受影响工程 + 跑覆盖它们的测试
 #   -Scope host|acr|all   -Project <目录>   -Class <全限定类名>   -Method <全限定方法名>   -NoTest
-#   -Full                 收尾门禁 = tools/gate/gate-run.ps1（Release、Rebuild、并行套件；默认 -Tier quick，配 -Configuration Release 跑 -Tier std；-Tier full 含 Benchmark 须直接跑 gate-run.ps1）
+#   -Full                 收尾门禁 = tools/gate/gate-run.ps1（Release、Rebuild、并行套件；默认 -Tier quick，配 -Configuration Release 跑 -Tier std，含 Perf & GC gate 与 Benchmark gate）
 ```
 
 屏幕输出 ≤40 行，完整构建/测试日志在 `artifacts/agent-logs/`。改到 `Directory.Build.props`、`.editorconfig`、Analyzers 时自动升级为 `all`。
@@ -81,7 +81,7 @@ dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```
 
-CI 门禁定义在 `.github/workflows/gate.yml`（仅 `workflow_dispatch` 手动触发；日常本机跑 `tools/gate/gate-run.ps1 -Tier quick|std|full -Subset host|acr|all`），宿主步骤见 `docs/combat-routine-release-baseline.md`，ACR 步骤见 `acr/docs/combat-routine-release-baseline.md`。
+CI 门禁定义在 `.github/workflows/gate.yml`（仅 `workflow_dispatch` 手动触发；日常本机跑 `tools/gate/gate-run.ps1 -Tier quick|perf|std|full -Subset host|acr|all`），宿主步骤见 `docs/combat-routine-release-baseline.md`，ACR 步骤见 `acr/docs/combat-routine-release-baseline.md`。
 
 ## 环境要求
 

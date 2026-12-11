@@ -26,6 +26,7 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 
 # 3) 宿主与 ACR 自动化测试（-p:Platform=x64 必填，使用 in-process runner）
 dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll -automated -noColor
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll -class AEAssist4.CombatRoutine.Tests.RuntimePerfGateTests -automated -noColor
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor
 
 # 4) 时间轴 schema v4 与 ACR 无头校验
@@ -52,7 +53,9 @@ openspec validate --all --strict
 
 ### 性能门禁口径
 
-`AEAssist4.CombatRoutine.Benchmarks` 对比 `acr/test/AEAssist4.CombatRoutine.Benchmarks/Assets/benchmark-baseline.json` 的每档 `B/frame`：任一档同时超过相对 `+20%` 且绝对 `+0.05 B/frame` 时返回退出码 1；基线文件缺失同样返回 1。门禁只比较分配量、不比较耗时。有意的分配变动需显式运行 `--update-baseline` 并随代码提交。
+`AEAssist4.CombatRoutine.Benchmarks` 对比 `acr/test/AEAssist4.CombatRoutine.Benchmarks/Assets/benchmark-baseline.json` 的每档 `B/frame`：任一档同时超过相对 `+20%` 且绝对 `+0.05 B/frame` 时返回退出码 1；基线文件缺失同样返回 1。`cap <= 32` 的零分配档位在测量窗口内不允许触发任何 GC（`Gen0 == 0 && Gen1 == 0 && Gen2 == 0`），其余档位不允许触发 `Gen2` GC。门禁只比较分配量与 GC 代次、不比较耗时。有意的分配变动需显式运行 `--update-baseline` 并随代码提交。
+
+宿主侧另由 `RuntimePerfGateTests`（`Perf & GC gate`）守卫核心热路径零分配、快照/IPC 调用次数复杂度与可回收 ALC 卸载。
 
 ## 动画锁读数
 
@@ -71,6 +74,7 @@ openspec validate --all --strict
 | `host` | `Verify Dalamud dev assemblies` | 检查 `%AppData%\XIVLauncherCN\addon\Hooks\dev`（或 `DALAMUD_HOME`）存在 `Dalamud.dll`、`Lumina.dll`、`Dalamud.Bindings.ImGui.dll` |
 | `host` | `Build host` | `dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild` |
 | `host` | `Test host` | `dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --no-build` |
+| `host` | `Perf & GC gate` | `dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --no-build --filter FullyQualifiedName~RuntimePerfGateTests` |
 | `acr` | `Verify Dalamud dev assemblies` | 同上 |
 | `acr` | `Build host` | `dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild` |
 | `acr` | `Build ACR` | `dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild` |
@@ -90,5 +94,5 @@ openspec validate --all --strict
 
 - 将 `$env:TEMP` / `$env:TMP` 重定向至 `.tmp\ae4test`。
 - 测试套件直接运行 xUnit v3 in-process runner（`dotnet bin/x64/Release/<工程>.dll -automated -noColor`），绕过 testhost 与沙箱 apphost 限制。
-- 通过 `-Subset host|acr|all`（默认 `all`）选择宿主、ACR 或全量；`-Tier quick|std|full`（默认 `std`）分级：`quick` 仅构建与第一组并行验证（跳过 `Verify ACR` 与 `Benchmark gate`），`std` 追加 `Verify ACR`，`full` 再追加 `Benchmark gate`（碰过决策面或帧投影路径时使用 `-Tier full`）。
-- 构建完成后按依赖分组执行：`Timeline schema verify`、`Test ACR`、`Test host` 并行跑完后，再按 `-Tier` 依次执行 `Verify ACR` 与 `Benchmark gate`（不包含 `--headless-smoke`，需单独执行）。
+- 通过 `-Subset host|acr|all`（默认 `all`）选择宿主、ACR 或全量；`-Tier quick|perf|std|full`（默认 `std`）分级：`quick` 仅构建与第一组并行验证（跳过 `Verify ACR`、`Perf & GC gate` 与 `Benchmark gate`）；`perf` 构建后直接运行 `Perf & GC gate` 与权威全量 `Benchmark gate`（`10000`/`100000` 帧），跳过全量单元测试与 `Verify ACR`；`std` 与 `full` 在 `quick` 基础上追加 `Verify ACR`、`Perf & GC gate` 与权威全量 `Benchmark gate`（`10000`/`100000` 帧）。
+- 构建完成后按依赖分组执行：`Timeline schema verify`、`Test ACR`、`Test host` 并行跑完后，再按 `-Tier` 依次执行 `Verify ACR`、`Perf & GC gate` 与 `Benchmark gate`（不包含 `--headless-smoke`，需单独执行）。

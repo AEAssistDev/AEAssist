@@ -25,16 +25,16 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 | Timeline schema verify | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules` | schema v4 校验通过 |
 | Test ACR | `dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --no-build` | 全部通过 |
 | Verify ACR | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10` | 诗人包校验无告警 |
-| Benchmark gate | `dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks` | 19 档每帧分配达标 |
+| Benchmark gate | `dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks` | 20 档每帧分配与 GC 代次达标 |
 
 ## 本机等价门禁（`tools/gate/gate-run.ps1 -Subset acr`）
 
-日常本机验证统一跑 `tools/gate/gate-run.ps1 -Tier quick|std|full -Subset acr`（与 `gate.yml` 等价，但测试改用 xUnit v3 in-process runner `dotnet <测试程序集>.dll -automated -noColor`，`Benchmark gate` 直接执行 `dotnet .../AEAssist4.CombatRoutine.Benchmarks.dll`，并按依赖关系分组并行）：
+日常本机验证统一跑 `tools/gate/gate-run.ps1 -Tier quick|perf|std|full -Subset acr`（与 `gate.yml` 等价，但测试改用 xUnit v3 in-process runner `dotnet <测试程序集>.dll -automated -noColor`，`Benchmark gate` 直接执行 `dotnet .../AEAssist4.CombatRoutine.Benchmarks.dll`，并按依赖关系分组并行）：
 
 1. **串行构建**：`Build host` → `Build ACR`（均为 `-c Release -p:Platform=x64 -t:Rebuild`）。
-2. **第一组并行**（仅依赖构建产物）：`Timeline schema verify`、`Test ACR`（`dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor`）；`-Subset all` 时与 `Test host` 并行。
+2. **第一组并行**（仅依赖构建产物，`-Tier quick|std|full`）：`Timeline schema verify`、`Test ACR`（`dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor`）；`-Subset all` 时与 `Test host` 并行。
 3. **第二组**（`-Tier std|full`）：`Verify ACR`（`verify-acr --acr=BardAI --duration-sec=10`）。
-4. **第三组**（仅 `-Tier full`）：`Benchmark gate`（`dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks`）。
+4. **第三组**（`-Tier perf|std|full`）：`-Subset host|all` 运行宿主 `Perf & GC gate`；`-Subset acr|all` 运行权威全量 `Benchmark gate`（`10000`/`100000` 帧，`dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks`）。
 
 - `-p:Platform=x64` 在构建与运行中不可省略，用于指向 `bin/x64/Release` 产物。
 

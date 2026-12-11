@@ -105,7 +105,7 @@ var caps = new Dictionary<string, double>(StringComparer.Ordinal)
     ["full Bard no-decision"] = 16,
     ["AoE geometry"] = 32,
     ["dynamic Plan wait/retry"] = 32,
-    ["priority replacement"] = 1400,
+    ["priority replacement"] = 800,
     ["event correlation"] = 64,
     ["Submitted weave reservation"] = 64,
     ["diagnostics-disabled"] = 16,
@@ -113,8 +113,8 @@ var caps = new Dictionary<string, double>(StringComparer.Ordinal)
     ["action lookup"] = 16,
     ["status lookup"] = 16,
     ["timeline tree advance"] = 32,
-    ["rotation ui publish"] = 256,
-    ["hotkeys idle"] = 200,
+    ["rotation ui publish"] = 16,
+    ["hotkeys idle"] = 16,
     ["bard decisions"] = 64,
     ["machinist decisions"] = 64,
     ["pictomancer decisions"] = 64,
@@ -203,14 +203,17 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
     var warmup = WarmupFrames();
     var measurement = MeasurementFrames();
     for (var i = 0; i < warmup; i++) scenario.Frame();
-    GC.Collect();
-    GC.WaitForPendingFinalizers();
-    GC.Collect();
     var samples = new long[measurement];
     // 高压帧单列：不能用大量 idle 帧降低 p99，也不能把每 250ms 一次的重规划摊进所有帧。
     // 场景自己声明"这一帧是不是高压帧"，两套分布分开统计；没声明的档高压集合为空。
     var heavy = new List<long>(capacity: 1024);
     var heavyClass = scenario as IScenarioFrameClass;
+    GC.Collect();
+    GC.WaitForPendingFinalizers();
+    GC.Collect();
+    var gen0Before = GC.CollectionCount(0);
+    var gen1Before = GC.CollectionCount(1);
+    var gen2Before = GC.CollectionCount(2);
     var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
     for (var i = 0; i < measurement; i++)
     {
@@ -221,6 +224,9 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
         if (heavyClass is { IsHeavyFrame: true }) heavy.Add(elapsed);
     }
     var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+    var gen0 = Math.Max(0, GC.CollectionCount(0) - gen0Before);
+    var gen1 = Math.Max(0, GC.CollectionCount(1) - gen1Before);
+    var gen2 = Math.Max(0, GC.CollectionCount(2) - gen2Before);
     Array.Sort(samples);
     var heavySamples = heavy.ToArray();
     Array.Sort(heavySamples);
@@ -240,7 +246,10 @@ static BenchmarkProfile Profile(string name, Func<IFrameScenario> create)
         report?.Note,
         heavySamples.Length,
         heavySamples.Length == 0 ? 0 : Percentile(heavySamples, .99) * tickNs,
-        heavySamples.Length == 0 ? 0 : heavySamples[^1] * tickNs);
+        heavySamples.Length == 0 ? 0 : heavySamples[^1] * tickNs,
+        gen0,
+        gen1,
+        gen2);
 }
 
 static long Percentile(long[] sorted, double percentile) => sorted[(int)Math.Ceiling(sorted.Length * percentile) - 1];
@@ -385,6 +394,12 @@ static List<string> Compare(
         var cap = caps[profile.Name];
         if (profile.BytesPerFrame > cap)
             failures.Add($"profile '{profile.Name}': actual {profile.BytesPerFrame:F2} B/frame exceeds the absolute cap {cap:F2} B/frame");
+
+        // 零分配档（cap <= 32）在测量窗口内不允许触发任何 GC（Gen0/1/2 均必须为 0）；其余档不允许触发 Gen2。
+        if (cap <= 32 && (profile.Gen0Collections > 0 || profile.Gen1Collections > 0 || profile.Gen2Collections > 0))
+            failures.Add($"profile '{profile.Name}': zero-alloc-capped profile (cap {cap:F0} <= 32) triggered GC during measurement (Gen0={profile.Gen0Collections}, Gen1={profile.Gen1Collections}, Gen2={profile.Gen2Collections})");
+        else if (profile.Gen2Collections > 0)
+            failures.Add($"profile '{profile.Name}': triggered Gen2 GC during measurement (Gen0={profile.Gen0Collections}, Gen1={profile.Gen1Collections}, Gen2={profile.Gen2Collections})");
     }
 
     return failures;
@@ -430,9 +445,9 @@ static string Markdown(BenchmarkArtifact artifact, IReadOnlyDictionary<string, d
 - Warmup: {artifact.WarmupFrames:N0} frames
 - Measurement: {artifact.MeasurementFrames:N0} frames
 
-| Profile | B/frame | Cap (B/frame) | Mean (ns) | p95 (ns) | p99 (ns) | Max (ns) |
-|---|---:|---:|---:|---:|---:|---:|
-{string.Join(Environment.NewLine, artifact.Profiles.Select(item => $"| {item.Name} | {item.BytesPerFrame:F2} | {CapText(caps, item.Name)} | {item.MeanNanoseconds:F2} | {item.P95Nanoseconds:F2} | {item.P99Nanoseconds:F2} | {item.MaxNanoseconds:F2} |"))}
+| Profile | B/frame | Cap (B/frame) | GC (0/1/2) | Mean (ns) | p95 (ns) | p99 (ns) | Max (ns) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+{string.Join(Environment.NewLine, artifact.Profiles.Select(item => $"| {item.Name} | {item.BytesPerFrame:F2} | {CapText(caps, item.Name)} | {item.Gen0Collections}/{item.Gen1Collections}/{item.Gen2Collections} | {item.MeanNanoseconds:F2} | {item.P95Nanoseconds:F2} | {item.P99Nanoseconds:F2} | {item.MaxNanoseconds:F2} |"))}
 {HeavySection(artifact.Profiles)}
 """;
 
@@ -1105,7 +1120,10 @@ sealed record BenchmarkProfile(
     string? Note = null,
     int HeavyFrames = 0,
     double HeavyP99Nanoseconds = 0,
-    double HeavyMaxNanoseconds = 0);
+    double HeavyMaxNanoseconds = 0,
+    int Gen0Collections = 0,
+    int Gen1Collections = 0,
+    int Gen2Collections = 0);
 
 // 场景可以在 `Frame()` 之外额外报判据读数。用可选接口而不是给 `IFrameScenario` 加成员：
 // 只读分配的 13 档没有这些概念，强迫它们各写空实现只会让接口变成噪声。
