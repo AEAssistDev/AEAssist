@@ -7,12 +7,12 @@ using static AEAssist4.JobPack.Pictomancer.PictomancerJobFacts;
 namespace AEAssist.ACR.PictomancerAI;
 
 /// <summary>为即将提交的范围魔法或能力技挑选有最高总威力的主目标。</summary>
-internal static class PictomancerTargeting
+internal sealed class PictomancerTargeting(PictomancerPolicy policy)
 {
     // 给共享选择器留出至少一次重评的时间，赶在公共复唱队列打开前改为下一发魔法。
     private const int PreferGcdWithinMs = 700;
 
-    public static AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
+    public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (frame.AoeDisabled || frame.Encounter.InCombat != true || targets.Enemies.Length < 2
             || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
@@ -27,7 +27,7 @@ internal static class PictomancerTargeting
         return BestTarget(frame, targets, actions, weave: false);
     }
 
-    private static AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
+    private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
     {
         var best = default(AoeTargetingDecision);
@@ -45,8 +45,8 @@ internal static class PictomancerTargeting
 
             // 与实战复用同一套动作优先级，候选的聚怪程度也影响单体与群体彩色魔法的选择。
             var intent = weave
-                ? PictomancerPolicy.PickOgcd(frame, candidate.Entity, hits)
-                : PictomancerPolicy.PickGcd(frame, candidate.Entity, hits, forecast: true);
+                ? policy.PickOgcd(frame, candidate.Entity, hits)
+                : policy.PickGcd(frame, candidate.Entity, hits, forecast: true);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !TryFindAreaAction(actions, id, out var action))

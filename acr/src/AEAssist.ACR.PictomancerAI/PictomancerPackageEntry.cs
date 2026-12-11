@@ -6,8 +6,10 @@ using AEAssist4.JobPack.Pictomancer;
 namespace AEAssist.ACR.PictomancerAI;
 
 /// <summary>绘灵法师 PvE 轮转与倒计时起手入口。</summary>
-public sealed class PictomancerPackageEntry : IRoutinePackage
+public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
+    private ICombatRoutineHostAbilities? _host;
+
     public PackageId PackageId => new("AEAssist.ACR.PictomancerAI");
 
     public IReadOnlyList<RotationInfo> GetRotations() =>
@@ -21,6 +23,8 @@ public sealed class PictomancerPackageEntry : IRoutinePackage
         if (rotationId.Value != "ai.pct")
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
+        var policy = new PictomancerPolicy(_host?.Services.Get<ICombatTimeline>());
+        var targeting = new PictomancerTargeting(policy);
         return Rotation.Create()
             .ActionCatalog(PictomancerActions.Catalog)
             .Ui(new RotationUi(
@@ -28,10 +32,16 @@ public sealed class PictomancerPackageEntry : IRoutinePackage
                     SettingValue.FromBool(true))], // 倒计时预读彩虹点滴
                 Settings: [], Hotkeys: []))
             .Plans([PictomancerOpener.Build()])
-            .AoeTargeting(PictomancerTargeting.Select)
+            .AoeTargeting(targeting.Select)
             .Mitigation(PictomancerMitigation.Select)
-            .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, _) => PictomancerPolicy.PickGcd(frame))
-            .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, _) => PictomancerPolicy.Gcd(frame))
-            .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, _) => PictomancerPolicy.Ogcd(frame));
+            .OnEnter(_ => policy.Reset())
+            .OnUpdate((frame, _) => policy.Observe(frame))
+            .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, _) => policy.PickGcd(frame))
+            .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, _) => policy.Gcd(frame))
+            .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, _) => policy.Ogcd(frame));
     }
+
+    public void Start(ICombatRoutineHostAbilities host) => _host = host;
+
+    public void Stop() => _host = null;
 }

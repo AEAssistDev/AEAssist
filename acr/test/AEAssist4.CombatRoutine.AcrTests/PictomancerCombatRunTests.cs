@@ -166,7 +166,8 @@ public sealed partial class PictomancerCombatRunTests
     private static ActionAttempt[] Run(byte level, int enemyCount, int duration, int? countdownMs = null,
         bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null,
-        Action<IRotationCallbackHost, long>? inspectRotation = null, bool startsOutOfCombat = false)
+        Action<IRotationCallbackHost, long>? inspectRotation = null, bool startsOutOfCombat = false,
+        TimelineSchedule? timeline = null)
     {
         JobPacks.RegisterAll();
         var world = new SimulatedCombatWorld();
@@ -212,6 +213,15 @@ public sealed partial class PictomancerCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+                overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(timeline));
+            }
         });
         try
         {
@@ -233,6 +243,8 @@ public sealed partial class PictomancerCombatRunTests
             for (var elapsed = 0; elapsed < duration; elapsed += FrameMs)
             {
                 world.Advance(FrameMs);
+                if (timeline is not null && world.Encounter.InCombat == true)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
                 if (countdownMs is { } countdown && elapsed < countdown && elapsed + FrameMs >= countdown)
                     world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
                 if (startsOutOfCombat && world.Encounter.InCombat == false && world.TotalDamageDealt > 0)
@@ -274,5 +286,11 @@ public sealed partial class PictomancerCombatRunTests
         private static readonly HashSet<int> NoKeys = [];
         public HostInputState Capture(bool isPaused, bool inCombat) =>
             new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+
+    private sealed class StaticCombatTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
     }
 }

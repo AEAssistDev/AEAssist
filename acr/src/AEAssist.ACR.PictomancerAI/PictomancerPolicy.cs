@@ -5,8 +5,8 @@ using static AEAssist4.JobPack.Pictomancer.PictomancerJobFacts;
 
 namespace AEAssist.ACR.PictomancerAI;
 
-/// <summary>按画布、即时状态与下次星空复唱选择单体、群体与移动动作。</summary>
-internal static class PictomancerPolicy
+/// <summary>按画布、即时状态、时间轴窗口与下次星空复唱选择单体、群体与移动动作。</summary>
+internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 {
     private const long CreatureReserveMs = 28_000;
     private const long PortraitReserveMs = 48_000;
@@ -14,14 +14,39 @@ internal static class PictomancerPolicy
     private const long WeaponReserveMs = 16_000;
     private const long PaletteReserveMs = 12_000;
     private const long OpeningWindowMs = 12_000;
+    private const long FightEndDumpMs = 12_000;
+    private const long DowntimeDumpMs = 4_500;
+    private const long UrgentProcMs = 4_500;
 
-    public static ResolverResult Gcd(ICombatFrame frame) =>
+    private readonly AcrTimelineView _timeline = new();
+    private bool _inCombat;
+    private long _combatStartSampledAtMs = long.MinValue;
+
+    public void Reset()
+    {
+        _timeline.Reset();
+        _inCombat = false;
+        _combatStartSampledAtMs = long.MinValue;
+    }
+
+    public void Observe(ICombatFrame frame)
+    {
+        _timeline.Refresh(timelineSource);
+        var inCombat = frame.Encounter.InCombat == true;
+        if (inCombat && !_inCombat)
+            _combatStartSampledAtMs = frame.Header.SampledAtMs;
+        else if (!inCombat)
+            _combatStartSampledAtMs = long.MinValue;
+        _inCombat = inCombat;
+    }
+
+    public ResolverResult Gcd(ICombatFrame frame) =>
         TrySuggested(frame, ActionKind.Gcd, out var result) ? result : PickGcd(frame);
 
-    public static ResolverResult Ogcd(ICombatFrame frame) =>
+    public ResolverResult Ogcd(ICombatFrame frame) =>
         TrySuggested(frame, ActionKind.Ogcd, out var result) ? result : PickOgcd(frame);
 
-    private static bool TrySuggested(ICombatFrame frame, ActionKind kind, out ResolverResult result)
+    private bool TrySuggested(ICombatFrame frame, ActionKind kind, out ResolverResult result)
     {
         result = ResolverResult.NoDecision;
         var advice = frame.AoeTargeting;
@@ -40,7 +65,7 @@ internal static class PictomancerPolicy
         return true;
     }
 
-    internal static ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
+    internal ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
         int? circleHits = null, bool forecast = false)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
@@ -48,6 +73,11 @@ internal static class PictomancerPolicy
 
         if (frame.Encounter.InCombat != true)
             return PickPrecombatGcd(frame, level, gauge);
+
+        _timeline.Refresh(timelineSource);
+        var nowMs = TimelineNowMs(frame);
+        var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
+        var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
 
         bool CanUse(ActionCatalogEntry action, ulong? native = null) => Ready(frame, action, native, forecast);
         var creatureMotif = frame.AoeDisabled ? null : CreatureMotif(gauge, level);
@@ -57,25 +87,32 @@ internal static class PictomancerPolicy
         var hammerLeft = Remaining(frame, Hammer);
         var swift = Remaining(frame, Swift) > 0;
         var canPaint = frame.Player.IsMoving != true || swift;
-        var starryCd = StarryCooldown(frame);
+        var rawStarryCd = StarryCooldown(frame);
+        var starryCd = EffectiveStarryCooldown(rawStarryCd, nowMs, fightRemainingMs);
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
         {
             // 停机阶段优先补下一次能兑现的画，不消耗当前画布。
             if (!canPaint)
                 return ResolverResult.NoDecision;
-            if (!frame.BurstDisabled && landscapeMissing && starryLeft == 0 && CanUse(StarrySkyMotif))
+            if (!frame.BurstDisabled && landscapeMissing && starryLeft == 0
+                && fightRemainingMs >= 14_000 && rawStarryCd + MotifRecastMs <= fightRemainingMs
+                && CanUse(StarrySkyMotif))
                 return Paint(StarrySkyMotif);
-            if (creatureMotif is { } downtimeMotif && CanUse(downtimeMotif))
+            if (creatureMotif is { } downtimeMotif && fightRemainingMs >= 5_000 && CanUse(downtimeMotif))
                 return Paint(downtimeMotif);
-            return weaponMissing && hammerLeft == 0 && CanUse(HammerMotif)
+            return weaponMissing && hammerLeft == 0 && fightRemainingMs >= 8_000 && CanUse(HammerMotif)
                 ? Paint(HammerMotif) : ResolverResult.NoDecision;
         }
 
         var waitForAllyStarry = !frame.BurstDisabled && HasOverlappingPartyStarry(frame, starryCd);
+        var fightEnding = fightRemainingMs <= FightEndDumpMs;
         var prepareLandscape = !frame.BurstDisabled && landscapeMissing && starryLeft == 0
+            && !fightEnding && fightRemainingMs >= 14_000 && rawStarryCd + MotifRecastMs <= fightRemainingMs
             && starryCd <= WeaponReserveMs && CanUse(StarrySkyMotif);
-        var aoe = IsPack(frame, target, circleHits);
+        var hits = CircleHits(frame, target, circleHits);
+        var aoe = hits >= 3;
+        var cleave2 = hits >= 2;
         var subtracting = HasStatus(frame, Subtractive);
         var filler = Color(frame, level, aoe, subtracting);
         var rainbow = Remaining(frame, RainbowReady) > 0 && CanUse(Rainbow, native);
@@ -85,6 +122,13 @@ internal static class PictomancerPolicy
         var holy = gauge.Paint > 0 && !inverted && CanUse(Holy, native);
         var hammer = HammerSpell(frame, level, hammerLeft, native, forecast);
         var readyFiller = CanUse(filler, native) && (frame.Player.IsMoving != true || swift);
+        var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
+        var inHighBuff = raidBuffLeft > 0;
+
+        if (Remaining(frame, PrismReady) is > 0 and <= UrgentProcMs && prism)
+            return Hit(Prism);
+        if (Remaining(frame, RainbowReady) is > 0 and <= UrgentProcMs && rainbow)
+            return Hit(Rainbow);
 
         if (starryLeft > 0)
         {
@@ -97,6 +141,8 @@ internal static class PictomancerPolicy
             var finishingSubtractive = filler == Magenta || filler == AreaMagenta;
             if (prism && (Remaining(frame, PrismReady) <= SubtractiveRecastMs || !subtracting))
                 return Hit(Prism);
+            if (aoe && accelerated && holy && (!subtracting || gauge.Paint >= 2))
+                return Hit(Holy);
             if (comet && (!subtracting || finishingSubtractive && gauge.Paint == PaintCap || !readyFiller))
                 return Hit(Comet);
             if (subtracting && readyFiller)
@@ -122,26 +168,37 @@ internal static class PictomancerPolicy
         if (rainbow)
             return Hit(Rainbow);
 
-        var reservePalette = !frame.BurstDisabled && starryCd <= PaletteReserveMs;
-        var reserveWeapon = !frame.BurstDisabled && starryCd <= WeaponReserveMs;
+        var reservePalette = !frame.BurstDisabled && !fightEnding && starryCd <= PaletteReserveMs;
+        var reserveWeapon = !frame.BurstDisabled && !fightEnding && starryCd <= WeaponReserveMs;
         var moving = frame.Player.IsMoving == true;
         var hammerUrgent = hammerLeft <= (level >= HammerComboLevel ? 3 : 1) * NormalRecastMs + 600;
+        var raidBuffEnding = raidBuffLeft is > 0 and <= 2_800;
+        var paletteCapping = !subtracting && inverted && gauge.Palette >= PaletteCap - PaletteGain;
 
-        if (comet && (waitForAllyStarry || (moving || !reservePalette || gauge.Paint == PaintCap)
+        if (comet && (waitForAllyStarry || fightEnding || raidBuffEnding || paletteCapping
+            || (moving || !reservePalette || inHighBuff || gauge.Paint == PaintCap)
             && (!subtracting || moving || gauge.Paint == PaintCap || gauge.Palette >= PaletteCost)))
             return Hit(Comet);
-        if (hammer is { } urgentHammer && (waitForAllyStarry || moving || hammerUrgent || aoe))
+        var fillerHammer = level >= HammerComboLevel && starryCd > 30_000 && WillCap(frame, HammerMuse, starryCd);
+        if (canPaint && !fightEnding && !moving && !hammerUrgent && creatureMotif is { } capCreature
+            && fightRemainingMs >= 5_000 && CanUse(capCreature)
+            && WillCap(frame, NextCreatureMuse(gauge, level), 11_000))
+            return Paint(capCreature);
+
+        if (hammer is { } urgentHammer && (waitForAllyStarry || fightEnding || moving || hammerUrgent || aoe
+            || fillerHammer || inHighBuff && !reserveWeapon))
             return Hit(urgentHammer);
 
-        if (canPaint)
+        if (canPaint && !fightEnding)
         {
             if (!waitForAllyStarry && prepareLandscape && (starryCd <= 2 * MotifRecastMs || !subtracting))
                 return Paint(StarrySkyMotif);
-            if (creatureMotif is { } creature && CanUse(creature)
-                && ShouldPaintCreature(frame, gauge, level, starryCd, aoe, subtracting))
+            if (creatureMotif is { } creature && fightRemainingMs >= 5_000 && CanUse(creature)
+                && ShouldPaintCreature(frame, gauge, level, rawStarryCd, starryCd, aoe, subtracting))
                 return Paint(creature);
-            if (weaponMissing && hammerLeft == 0 && CanUse(HammerMotif)
-                && (reserveWeapon || waitForAllyStarry || aoe || moving && swift || level < HammerComboLevel && !subtracting))
+            if (weaponMissing && hammerLeft == 0 && fightRemainingMs >= 8_000 && CanUse(HammerMotif)
+                && (reserveWeapon || waitForAllyStarry || aoe || fillerHammer
+                    || moving && swift || level < HammerComboLevel && !subtracting))
                 return Paint(HammerMotif);
             if (waitForAllyStarry && prepareLandscape && !subtracting)
                 return Paint(StarrySkyMotif);
@@ -149,9 +206,15 @@ internal static class PictomancerPolicy
 
         if (hammer is { } availableHammer && !subtracting && !reserveWeapon)
             return Hit(availableHammer);
+
+        var fillerCastMs = FrameQuery.Action(frame, filler.Key)?.CastTimeMs ?? 0;
+        var fightEndClip = fightRemainingMs < long.MaxValue && fillerCastMs > 0 && fillerCastMs >= fightRemainingMs - 200;
+
         var paintWouldOvercap = gauge.Paint == PaintCap && (filler == Blue || filler == AreaBlue
             || filler == Magenta || filler == AreaMagenta);
-        if (holy && (paintWouldOvercap || moving && !swift || aoe && gauge.Paint >= 2))
+        if (holy && (paintWouldOvercap || moving && !swift || aoe && (gauge.Paint >= 2 || !subtracting)
+            || cleave2 && !subtracting && (gauge.Paint >= 2 || gauge.Palette < PaletteCost)
+            || fightEndClip || fightRemainingMs <= 3_500))
             return Hit(Holy);
         return readyFiller ? Hit(filler) : ResolverResult.NoDecision;
     }
@@ -197,18 +260,30 @@ internal static class PictomancerPolicy
         return ResolverResult.NoDecision;
     }
 
-    internal static ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null, int? circleHits = null)
+    internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null, int? circleHits = null)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true
             || !TryAttackTarget(frame, aimedAt, out var target, out var native))
             return ResolverResult.NoDecision;
 
+        _timeline.Refresh(timelineSource);
+        var nowMs = TimelineNowMs(frame);
+        var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
+        var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
+        var fightEnding = fightRemainingMs <= FightEndDumpMs;
+        var downtimeImminent = nextDowntimeInMs is > 0 and <= DowntimeDumpMs;
+        var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
+        var downtimeBurstHold = nextDowntimeInMs is > 0 and <= 10_000;
+
         var starryLeft = Remaining(frame, Starry);
-        var starryCd = StarryCooldown(frame);
+        var rawStarryCd = StarryCooldown(frame);
+        var starryCd = EffectiveStarryCooldown(rawStarryCd, nowMs, fightRemainingMs);
         var starryReady = !frame.BurstDisabled && Ready(frame, StarryMuse);
-        var waitForAllyStarry = !frame.BurstDisabled && HasOverlappingPartyStarry(frame, starryReady ? 0 : starryCd);
+        var waitForAllyStarry = !frame.BurstDisabled && HasOverlappingPartyStarry(frame, starryReady ? 0 : rawStarryCd);
+        var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
+        var inHighBuff = raidBuffLeft > 0;
         // 避让期间照常打能独立使用的爆发动作，自身星空状态仍单独判定。
-        var spendBurst = starryLeft > 0 || waitForAllyStarry;
+        var spendBurst = starryLeft > 0 || waitForAllyStarry || fightEnding;
         var opening = IsOpening(frame);
         var moon = CreatureMuse(gauge.CanvasFlags);
         var portrait = (gauge.CreatureFlags & PictomancerCreatureFlags.MadeenPortrait) != 0 ? Madeen : Moogle;
@@ -217,37 +292,50 @@ internal static class PictomancerPolicy
         var canMuse = moon is { } muse && Ready(frame, muse, native);
         var spendMuse = canMuse && moon is { } prepared
             && (spendBurst || opening && prepared == PomMuse || frame.BurstDisabled
-                || starryCd > CreatureReserveMs || WillCap(frame, prepared, starryCd + MotifRecastMs));
+                || starryCd > CreatureReserveMs || WillCap(frame, prepared, starryCd + MotifRecastMs)
+                || (downtimeImminent && WillCap(frame, prepared, 18_000))
+                || (inHighBuff && starryCd > 8_000));
         var overwrites = hasPortrait && (moon == WingMuse || moon == MawMuse);
-        var openingNeedsWing = !frame.AoeDisabled && opening && level >= RainbowLevel && starryCd == 0
+        var openingNeedsWing = !frame.AoeDisabled && opening && level >= RainbowLevel && rawStarryCd == 0
             && (moon == PomMuse || CreatureMotif(gauge, level) == WingMotif);
 
-        if (starryReady && !waitForAllyStarry && !openingNeedsWing
+        if (starryReady && !waitForAllyStarry && !openingNeedsWing && !timelineBurstHold && !downtimeBurstHold
+            && fightRemainingMs > 8_000
             && (frame.ExecutionWindow.SecondHalfOpen || frame.ExecutionWindow.CanSubmitIdleOgcd))
             return Ability(StarryMuse, allowIdle: true);
+
+        // 满层或即将溢出生物构想时优先消耗，避免停机恢复期后持续卡层数。
+        if (canMuse && !overwrites && moon is { } cappingCreature && WillCap(frame, cappingCreature, 4_500))
+            return Strike(cappingCreature);
 
         var freePalette = HasStatus(frame, FreePalette);
         var subtracting = HasStatus(frame, Subtractive);
         var inverted = HasStatus(frame, Monochrome);
         var spendBeforeStarry = starryCd is > 0 and <= 3500
+            && !timelineBurstHold && !downtimeBurstHold
             && (level < CometLevel || gauge.Paint > 0);
         var imminent = !frame.BurstDisabled && starryCd <= PaletteReserveMs;
         if (!subtracting && (!inverted || frame.AoeDisabled) && (freePalette || gauge.Palette >= PaletteCost)
             && (!imminent || freePalette || spendBeforeStarry || gauge.Palette == PaletteCap || spendBurst)
+            && (!fightEnding || fightRemainingMs >= 5_000 || gauge.Paint > 0)
             && Ready(frame, Palette))
             return Ability(Palette);
 
         var portraitReserve = portrait == Madeen ? MadeenReserveMs : PortraitReserveMs;
-        if (canPortrait && (overwrites && spendMuse || spendBurst || frame.BurstDisabled || starryCd > portraitReserve))
+        if (canPortrait && (overwrites && spendMuse || spendBurst || frame.BurstDisabled
+            || starryCd > portraitReserve || (inHighBuff && starryCd > 8_000)))
             return Strike(portrait);
 
         if (spendMuse && !overwrites && moon is { } creature)
             return Strike(creature);
 
-        var aoe = IsPack(frame, target, circleHits);
+        var aoe = CircleHits(frame, target, circleHits) >= 3;
         if (!frame.AoeDisabled && (gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) != 0 && Remaining(frame, Hammer) == 0
-            && (spendBurst || !frame.BurstDisabled && starryCd <= 3500 || aoe || frame.Player.IsMoving == true
-                || frame.BurstDisabled || level < HammerComboLevel) && Ready(frame, HammerMuse))
+            && (!downtimeImminent || frame.Player.IsMoving == true || fightEnding)
+            && (spendBurst || !frame.BurstDisabled && starryCd <= 3500 || aoe
+                || (level >= HammerComboLevel && starryCd > 30_000 && WillCap(frame, HammerMuse, starryCd))
+                || frame.Player.IsMoving == true || frame.BurstDisabled || level < HammerComboLevel)
+            && Ready(frame, HammerMuse))
             return Ability(HammerMuse, allowIdle: frame.Player.IsMoving == true);
 
         if (frame.Player.CurrentMp is < 7000 && Remaining(frame, LucidStatus) == 0 && Ready(frame, Lucid))
@@ -257,6 +345,32 @@ internal static class PictomancerPolicy
             && Remaining(frame, Hammer) == 0 && Remaining(frame, RainbowReady) == 0 && Remaining(frame, PrismReady) == 0);
         return movingWithoutInstant && Remaining(frame, Swift) == 0 && Ready(frame, Swiftcast)
             ? Ability(Swiftcast, allowIdle: true) : ResolverResult.NoDecision;
+    }
+
+    private long TimelineNowMs(ICombatFrame frame)
+    {
+        if (frame.Encounter.InCombat != true)
+            return 0;
+        if (frame.Encounter.CombatElapsedMs is { } elapsed)
+            return Math.Max(0, elapsed);
+        return _combatStartSampledAtMs != long.MinValue
+            ? Math.Max(0, frame.Header.SampledAtMs - _combatStartSampledAtMs)
+            : 0;
+    }
+
+    private bool IsTimelineBurstHeld(long nowMs, long fightRemainingMs)
+    {
+        if (!_timeline.HasBurstWindows || _timeline.IsBurstAllowed(nowMs))
+            return false;
+        var nextIn = _timeline.NextAllowedBurstInMs(nowMs);
+        return nextIn <= 35_000 && (fightRemainingMs == long.MaxValue || fightRemainingMs > nextIn + 10_000);
+    }
+
+    private long EffectiveStarryCooldown(long rawStarryCd, long nowMs, long fightRemainingMs)
+    {
+        if (!IsTimelineBurstHeld(nowMs, fightRemainingMs))
+            return rawStarryCd;
+        return Math.Max(rawStarryCd, _timeline.NextAllowedBurstInMs(nowMs));
     }
 
     internal static bool TryState(ICombatFrame frame, out byte level, out PictomancerGauge gauge)
@@ -287,8 +401,8 @@ internal static class PictomancerPolicy
         return true;
     }
 
-    private static bool IsPack(ICombatFrame frame, in EntitySnapshot target, int? circleHits) =>
-        !frame.AoeDisabled && (circleHits ?? TargetQuery.CountHostileInCircle(frame.Entities.Span, target.PositionYalms, SplashRadius)) >= 3;
+    private static int CircleHits(ICombatFrame frame, in EntitySnapshot target, int? circleHits) =>
+        frame.AoeDisabled ? 1 : circleHits ?? TargetQuery.CountHostileInCircle(frame.Entities.Span, target.PositionYalms, SplashRadius);
 
     internal static ActionCatalogEntry? CreatureMotif(PictomancerGauge gauge, byte level)
     {
@@ -312,29 +426,31 @@ internal static class PictomancerPolicy
         _ => null
     };
 
-    private static bool ShouldPaintCreature(ICombatFrame frame, PictomancerGauge gauge, byte level,
-        long starryCd, bool aoe, bool subtracting)
-    {
-        if (IsOpening(frame) && !frame.BurstDisabled && starryCd == 0
-            && CreatureMotif(gauge, level) == WingMotif)
-            return true;
-        var moon = NextCreature(gauge.CreatureFlags, level) switch
+    private static ActionCatalogEntry NextCreatureMuse(PictomancerGauge gauge, byte level) =>
+        NextCreature(gauge.CreatureFlags, level) switch
         {
             PictomancerCanvasFlags.Wing => WingMuse,
             PictomancerCanvasFlags.Claw => ClawMuse,
             PictomancerCanvasFlags.Maw => MawMuse,
             _ => PomMuse
         };
+
+    private static bool ShouldPaintCreature(ICombatFrame frame, PictomancerGauge gauge, byte level,
+        long rawStarryCd, long starryCd, bool aoe, bool subtracting)
+    {
+        if (IsOpening(frame) && !frame.BurstDisabled && rawStarryCd == 0
+            && CreatureMotif(gauge, level) == WingMotif)
+            return true;
+        var moon = NextCreatureMuse(gauge, level);
         var charges = FrameQuery.Action(frame, moon.Key);
-        return WillCap(frame, moon, MotifRecastMs + SubtractiveRecastMs)
+        return WillCap(frame, moon, MotifRecastMs + SubtractiveRecastMs + NormalRecastMs)
             || !frame.BurstDisabled && starryCd <= CreatureReserveMs && charges?.CurrentCharges > 0
             || !subtracting && charges?.CurrentCharges >= (aoe ? 1 : 2);
     }
 
     private static bool WillCap(ICombatFrame frame, ActionCatalogEntry muse, long withinMs) =>
-        FrameQuery.Action(frame, muse.Key) is { CurrentCharges: { } current, MaximumCharges: { } maximum }
-        && (current >= maximum || current == maximum - 1
-            && FrameQuery.Action(frame, muse.Key)?.NextChargeRemainingMs <= withinMs);
+        FrameQuery.Action(frame, muse.Key) is { CurrentCharges: { } current, MaximumCharges: { } maximum, NextChargeRemainingMs: var nextMs }
+        && (current >= maximum || current == maximum - 1 && nextMs <= withinMs);
 
     private static ActionCatalogEntry Color(ICombatFrame frame, byte level, bool aoe, bool subtracting)
     {
