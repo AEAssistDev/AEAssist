@@ -32,6 +32,7 @@ internal static class Program
           AEAssist4.Timeline.Validator export-api [--acr-dir <dir>] [--acr <id|folder>] [--out-dir <dir>]
           AEAssist4.Timeline.Validator verify-acr --acr-dir <dir> [--acr <folder|id>] [--duration-sec <30>] [--export-capabilities <out-dir-or-file>] [--json <report.json>]
           AEAssist4.Timeline.Validator eval-bard [--acr-dir <dir>] [--schedules-dir <dir>] [--fflogs-dir <dir>] [--seeds 1,2,3,4,5] [--scenarios <csv>] [--tag <label>] [--json <out.json>] [--markdown <out.md>] [--compare <baseline.json>] [--fail-below-baseline]
+          AEAssist4.Timeline.Validator eval-acr --job <mch|pct|war|whm|bard> [--acr-dir <dir>] [--schedules-dir <dir>] [--seeds 1,2,3] [--scenarios <csv>] [--tag <label>] [--json <out.json>] [--markdown <out.md>] [--compare <baseline.json>] [--fail-below-baseline]
           AEAssist4.Timeline.Validator validate [--level=L1|L2|L3|L4|L5|all] [--encounter <path>] [--job <path>] [--file <path>] [--capabilities <path>] [--acr-dir <dir>] [--profile <name|path>] [--json <report.json>]
           AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator generate-job --encounter-file <in.encounter.json> --profile <name|path> --out <out.job.json> [--existing <old.job.json>] [--job-casts <casts.json>]
@@ -51,6 +52,7 @@ internal static class Program
                 "export-api" => RunExportApi(args[1..]),
                 "verify-acr" => RunVerifyAcr(args[1..]),
                 "eval-bard" => RunEvalBard(args[1..]),
+                "eval-acr" => RunEvalAcr(args[1..]),
                 "validate" => RunValidateSubcommand(args[1..]),
                 "generate-encounter" => await RunGenerateEncounterAsync(args[1..]),
                 "generate-job" => RunGenerateJob(args[1..]),
@@ -597,6 +599,77 @@ internal static class Program
                 explicitAcrDir,
                 schedulesDir,
                 fflogsDir,
+                seeds,
+                scenarioFilter,
+                tag,
+                jsonPath,
+                markdownPath,
+                comparePath,
+                failBelowBaseline);
+            return exitCode;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or JsonException or ArgumentException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunEvalAcr(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err, EvalBardBooleanFlags))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        if (!opts.TryGetValue("job", out var jobKey) || string.IsNullOrWhiteSpace(jobKey))
+        {
+            Console.Error.WriteLine("error: missing required --job <mch|pct|war|whm|bard>.");
+            return 2;
+        }
+
+        opts.TryGetValue("acr-dir", out var explicitAcrDir);
+        opts.TryGetValue("schedules-dir", out var schedulesDir);
+        opts.TryGetValue("json", out var jsonPath);
+        opts.TryGetValue("markdown", out var markdownPath);
+        opts.TryGetValue("compare", out var comparePath);
+        var tag = opts.TryGetValue("tag", out var t) && !string.IsNullOrWhiteSpace(t) ? t : "current";
+        var failBelowBaseline = opts.ContainsKey("fail-below-baseline");
+
+        var seeds = new List<ulong>();
+        if (opts.TryGetValue("seeds", out var seedsStr) && !string.IsNullOrWhiteSpace(seedsStr))
+        {
+            foreach (var part in seedsStr.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!ulong.TryParse(part, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed) || seed == 0)
+                {
+                    Console.Error.WriteLine($"error: invalid seed '{part}' in --seeds; expected positive integers.");
+                    return 2;
+                }
+
+                seeds.Add(seed);
+            }
+        }
+        else
+        {
+            seeds.AddRange([1UL, 2UL, 3UL]);
+        }
+
+        HashSet<string>? scenarioFilter = null;
+        if (opts.TryGetValue("scenarios", out var scenariosStr) && !string.IsNullOrWhiteSpace(scenariosStr))
+        {
+            scenarioFilter = new HashSet<string>(
+                scenariosStr.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        try
+        {
+            var (exitCode, _) = EvalAcrCommand.Run(
+                jobKey,
+                explicitAcrDir,
+                schedulesDir,
                 seeds,
                 scenarioFilter,
                 tag,

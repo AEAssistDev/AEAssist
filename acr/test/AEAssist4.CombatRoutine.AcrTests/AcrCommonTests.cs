@@ -611,6 +611,62 @@ public sealed class AcrCommonTests
         });
     }
 
+    [Fact]
+    public void AcrTimelineViewProjectsFightEndDowntimeBurstWindowsAndBlacklist()
+    {
+        var schedule = new TimelineSchedule(
+            lengthMs: 120_000,
+            segments:
+            [
+                new TimelineSegment(20_000, 26_000, TimelineWindowFlags.Untargetable),
+            ],
+            dotBlacklist:
+            [
+                new TimelineDotBlacklistEntry(9001, "exempt-add"),
+            ],
+            targets:
+            [
+                new TimelineTarget("boss", 8001, TimelineTargetRole.Focus, 0, 120_000, []),
+            ],
+            burstWindows:
+            [
+                new TimelineBurstWindow(0, 18_000, TimelineBurstMode.Allowed),
+                new TimelineBurstWindow(18_000, 60_000, TimelineBurstMode.Forbidden),
+                new TimelineBurstWindow(60_000, 80_000, TimelineBurstMode.Allowed),
+            ]);
+
+        var view = new AcrTimelineView();
+        var timeline = new StaticTimeline(schedule);
+        view.Refresh(timeline);
+
+        Assert.True(view.HasFacts);
+        Assert.True(view.HasBurstWindows);
+        Assert.Equal(120_000L, view.FightEndMs);
+        Assert.Equal(110_000L, view.FightRemainingMs(10_000));
+        Assert.True(view.IsBurstAllowed(5_000));
+        Assert.False(view.IsBurstAllowed(30_000));
+        Assert.Equal(18_000L, view.CurrentAllowedBurstEndMs(5_000));
+        Assert.Equal(60_000L, view.NextAllowedBurstStartMs(5_000));
+        Assert.Equal(30_000L, view.NextAllowedBurstInMs(30_000));
+        Assert.Equal(10_000L, view.NextDowntimeInMs(10_000));
+        Assert.Equal(0L, view.NextDowntimeInMs(22_000));
+        Assert.True(view.IsDowntimeAt(22_000));
+        Assert.True(view.IsDotBlacklisted(9001));
+        Assert.False(view.IsDotBlacklisted(8001));
+        Assert.Equal(120_000L, view.TargetDespawnMs(8001));
+
+        // 二次同引用刷新零分配。
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        view.Refresh(timeline);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private sealed class StaticTimeline(TimelineSchedule? schedule) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => schedule;
+        public TimelinePhaseState PhaseState => default;
+    }
+
     private static void WithLoadedPackage(string folder, string rotationId, Action<Assembly, FrozenRotation> verify)
     {
         var entryPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder, $"{folder}.dll");

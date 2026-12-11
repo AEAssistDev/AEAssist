@@ -6,6 +6,7 @@
 
 | 文档 | 职责 |
 |---|---|
+| [strategy-optimization-playbook.md](strategy-optimization-playbook.md) | 跨职业纯优先级策略优化方法论、核心 API 杠杆与多轴 A/B 消融实验手册 |
 | [bard-baseline.md](bard-baseline.md) | 吟游诗人 100 级 PvE 纯优先级循环、战歌 43/43/34 轴、爆发对齐、时间轴联动与死亡恢复 |
 | [machinist-baseline.md](machinist-baseline.md) | 机工士 1–100 级 PvE 单体/AoE 循环、工具优先级与野火超荷对齐 |
 | [warrior-baseline.md](warrior-baseline.md) | 战士 PvE 循环、兽魂倾泻、仇恨与减伤 |
