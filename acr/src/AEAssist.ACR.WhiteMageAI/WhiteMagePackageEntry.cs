@@ -6,9 +6,10 @@ using AEAssist4.JobPack.WhiteMage;
 namespace AEAssist.ACR.WhiteMageAI;
 
 /// <summary>注册同一个适用于等级同步的白魔法师 PvE 循环。</summary>
-public sealed class WhiteMagePackageEntry : IRoutinePackage
+public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
     private static readonly RotationId RotationId = new("ai.whm");
+    private ICombatRoutineHostAbilities? _host;
 
     public PackageId PackageId => new("AEAssist.ACR.WhiteMageAI");
 
@@ -20,6 +21,7 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage
         if (rotationId != RotationId)
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
+        var policy = new WhiteMagePolicy(_host?.Services.Get<ICombatTimeline>());
         return Rotation.Create()
             .ActionCatalog(WhiteMageActions.Catalog)
             .Ui(WhiteMageSettings.Ui)
@@ -30,7 +32,13 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage
             .Command("mit.ally.aquaveil", WhiteMageCommands.MitAllyAquaveil)
             .Command("util.anti_kb", WhiteMageCommands.UtilAntiKb)
             .Mitigation(WhiteMageHealing.Mitigation)
-            .Resolver(ResolverLane.Gcd, "white-mage-gcd", WhiteMagePolicy.Gcd)
-            .Resolver(ResolverLane.Ogcd, "white-mage-ogcd", WhiteMagePolicy.Ogcd);
+            .OnEnter(_ => policy.Reset())
+            .OnUpdate((frame, _) => policy.ObserveFrame(frame))
+            .Resolver(ResolverLane.Gcd, "white-mage-gcd", policy.Gcd)
+            .Resolver(ResolverLane.Ogcd, "white-mage-ogcd", policy.Ogcd);
     }
+
+    public void Start(ICombatRoutineHostAbilities host) => _host = host;
+
+    public void Stop() => _host = null;
 }

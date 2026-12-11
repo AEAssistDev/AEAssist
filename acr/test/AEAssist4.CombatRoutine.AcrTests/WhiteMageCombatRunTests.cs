@@ -384,6 +384,115 @@ public sealed class WhiteMageCombatRunTests
         Assert.Contains(run, a => a.ActualId == 131u);
     }
 
+    [Fact]
+    public void PoolsMiseryForUpcomingRaidBuffWhenPartyBufferIsPresentAndCastsWhenActive()
+    {
+        var bard = new PartyMemberSnapshot(2, FirstAlly, JobId.Bard, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new Vector3(4, 0, 0),
+            Role = JobRole.RangedDps
+        };
+        var world = World(100, bard);
+        world.SetPlayer(world.Player with { CurrentMp = 10_000 });
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 3, 20_000) });
+        world.SetStatuses([new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, world.Player.ObjectId, 25_000, 1)]);
+
+        // 开场 0..5s 处于 5s 爆发前摇期，有诗人在队且蓝量充足，苦难应憋住打闪耀；一旦进入 5s 神速/团辅期立即打出。
+        var run = InRotation(world, false, true, (host, combat, _) =>
+        {
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 8_000; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        });
+
+        var misery = Assert.Single(run, a => a.ActualId == 16535u);
+        Assert.True(misery.SubmittedAtMs >= 4_500, $"Expected Misery to pool for 5s opener burst, fired at {misery.SubmittedAtMs}ms.");
+    }
+
+    [Fact]
+    public void TimelineFightEndSkipsDotAndDumpsMiseryImmediately()
+    {
+        var bard = new PartyMemberSnapshot(2, FirstAlly, JobId.Bard, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new Vector3(4, 0, 0),
+            Role = JobRole.RangedDps
+        };
+        var world = World(100, bard);
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 3, 20_000) });
+        var timeline = new TimelineSchedule(
+            8_000,
+            [],
+            [],
+            [],
+            [new TimelineBurstWindow(12_000, 30_000, TimelineBurstMode.Allowed)]);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 3_500, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.DoesNotContain(run, a => a.ActualId == 16532u);
+        Assert.Contains(run, a => a.ActualId == 16535u && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void TimelineBurstWindowsGatePresenceOfMindAndDotBlacklistSkipsDot()
+    {
+        var world = World();
+        var timeline = new TimelineSchedule(
+            30_000,
+            [],
+            [new TimelineDotBlacklistEntry((uint)Enemy, "blacklisted")],
+            [],
+            [new TimelineBurstWindow(10_000, 25_000, TimelineBurstMode.Allowed)]);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 15_000, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.DoesNotContain(run, a => a.ActualId == 16532u);
+        var pom = Assert.Single(run, a => a.ActualId == 136u);
+        Assert.True(pom.SubmittedAtMs >= 10_000, $"Expected PoM to wait until allowed burst window at 10s, fired at {pom.SubmittedAtMs}ms.");
+    }
+
+    [Fact]
+    public void SacredSightRescuePrioritizesExpiringGlareIVBeforeMisery()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 3, 20_000) });
+        world.SetStatuses([
+            new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, world.Player.ObjectId, 25_000, 1),
+            new StatusSnapshot(world.Player.ObjectId, WhiteMageJobFacts.SacredSightStatus, world.Player.ObjectId, 3_000, 1)
+        ]);
+
+        var run = Run(world, 5_500);
+
+        var glare4 = run.First(a => a.ActualId == 37009u);
+        var misery = run.First(a => a.ActualId == 16535u);
+        Assert.True(glare4.SubmittedAtMs <= misery.SubmittedAtMs, "Expected expiring Sacred Sight Glare IV to fire before Afflatus Misery.");
+    }
+
+    [Fact]
+    public void SmoothLilyBloodFeedSpendsLilyOutsideBurstBeforeCapping()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 15_000) });
+        world.SetStatuses([new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, world.Player.ObjectId, 25_000, 1)]);
+
+        var run = Run(world, 3_000, burstEnabled: false);
+
+        Assert.Contains(run, a => a.ActualId == 16534u && a.TargetObjectId == world.Player.ObjectId);
+    }
+
     private static WhiteMageGauge Gauge(SimulatedCombatWorld world)
     {
         Assert.True(world.TryReadGauge(out var payload));
@@ -404,7 +513,7 @@ public sealed class WhiteMageCombatRunTests
     }
 
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true,
-        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true) =>
+        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
             App.Resolve<Configuration>().CombatRoutine.LucidDreamingMpThresholdPercent = lucidThreshold;
@@ -420,10 +529,10 @@ public sealed class WhiteMageCombatRunTests
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        });
+        }, timeline);
 
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate, bool heal,
-        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run)
+        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null)
     {
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
@@ -433,6 +542,16 @@ public sealed class WhiteMageCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+
+                overrides.AddSingleton(timeline);
+            }
         });
         try
         {
@@ -490,5 +609,12 @@ public sealed class WhiteMageCombatRunTests
         private static readonly HashSet<int> NoKeys = [];
         public HostInputState Capture(bool isPaused, bool inCombat) =>
             new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+
+    /// <summary>为白魔时间轴集成单测提供静态时间轴快照。</summary>
+    private sealed class StaticCombatTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
     }
 }

@@ -9,14 +9,62 @@ using static AEAssist4.JobPack.WhiteMage.WhiteMageJobFacts;
 
 namespace AEAssist.ACR.WhiteMageAI;
 
-/// <summary>以技能表威力和实际覆盖比较伤害 GCD；爆发和 DoT 时机使用固定基线。</summary>
+/// <summary>以纯优先级规则链、时间轴前瞻与团辅对齐裁决白魔法师伤害 GCD 与 oGCD（零堆分配）。</summary>
 internal static class WhiteMageDamage
 {
     private const long DotRefreshMs = 2400;
     private const long DotMovementRefreshMs = 7500;
     private const long OpenerPresenceMs = 5000;
+    private const long SacredSightRescueMs = 4500;
+    private const long LilyNearCapMs = 2500;
+    private const long MiseryPoolWindowMs = 28_000;
+    private const long FightEndDumpMs = 10_000;
+    private const long DowntimeDumpMs = 4_000;
+    private const long MinDotLifeFightEndMs = 12_000;
+    private const long MinDotLifeDowntimeMs = 9_000;
+    private const int DyingTrashHpPercent = 5;
+    private const uint LucidDreamingStatus = 1204;
 
-    public static ResolverResult Gcd(ICombatFrame frame, byte level, WhiteMageGauge? gauge)
+    private static readonly PriorityRule<DamageContext>[] GcdRules =
+    [
+        new("glare4-rescue", static (in ctx) =>
+            ctx.GlareExpiring ? IntentBuild.Gcd(GlareIV.Key, ctx.PrimaryTarget) : ResolverResult.NoDecision),
+        new("misery", static (in ctx) =>
+            ctx.MiseryValue >= Math.Max(ctx.GlareValue, ctx.HolyPotency) && ctx.MiseryValue > 0 && !ctx.HoldMisery
+                ? IntentBuild.Gcd(Misery.Key, ctx.PrimaryTarget)
+                : ResolverResult.NoDecision),
+        new("glare4", static (in ctx) =>
+            ctx.GlareValue >= ctx.HolyPotency && ctx.GlareValue > 0
+                ? IntentBuild.Gcd(GlareIV.Key, ctx.PrimaryTarget)
+                : ResolverResult.NoDecision),
+        new("dot-primary", static (in ctx) =>
+            ctx.ShouldRefreshPrimaryDot
+                ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
+                : ResolverResult.NoDecision),
+        new("dot-secondary", static (in ctx) =>
+            ctx.HasSecondaryDotTarget
+                ? IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(ctx.SecondaryDotTargetId))
+                : ResolverResult.NoDecision),
+        new("lily-blood-feed", static (in ctx) =>
+            ctx.ShouldSpendLilyForBlood
+                ? ctx.SelectLilySpell()
+                : ResolverResult.NoDecision),
+        new("holy", static (in ctx) =>
+            ctx.CanHoly ? IntentBuild.Gcd(Holy.Key, ActionTarget.Self) : ResolverResult.NoDecision),
+        new("filler", static (in ctx) =>
+            ctx.CanCastFiller ? IntentBuild.Gcd(Filler.Key, ctx.PrimaryTarget) : ResolverResult.NoDecision),
+        new("dot-movement", static (in ctx) =>
+            ctx.ShouldRefreshMovementDot
+                ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
+                : ResolverResult.NoDecision),
+    ];
+
+    public static ResolverResult Gcd(
+        ICombatFrame frame,
+        byte level,
+        WhiteMageGauge? gauge,
+        AcrTimelineView timeline,
+        long timelineNowMs)
     {
         var self = frame.Player.ObjectId;
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
@@ -26,36 +74,16 @@ internal static class WhiteMageDamage
         var holyPotency = holy?.Potency * holyHits ?? 0;
         var canHoly = holyHits >= 2 && holyPotency >= (filler?.Potency ?? 0);
 
-        if (hasTarget)
+        if (!hasTarget)
         {
-            var dot = WhiteMageActionTable.Resolve(Dot, level);
-            var dotRemaining = dot?.AppliedStatuses is { Count: > 0 } statuses
-                ? FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, statuses[0].StatusId) ?? 0 : 0;
-            var bloodFull = gauge is { BloodLily: >= LilyCap };
-            var sacred = FrameQuery.Status(frame, self, SacredSightStatus);
-            var glare = sacred is { Stacks: not 0 } && CanCastOnTarget(frame, GlareIV, nativeTarget)
-                ? WhiteMageActionTable.Resolve(GlareIV, level) : null;
-            var misery = bloodFull && CanCastOnTarget(frame, Misery, nativeTarget) ? WhiteMageActionTable.Resolve(Misery, level) : null;
-            var gcdMs = frame.ExecutionWindow.GcdDurationMs is > 0 and { } duration ? duration : 2500;
-            var glareExpiring = glare.HasValue && sacred is { RemainingMs: { } remaining }
-                && remaining <= gcdMs * Math.Max(1, (int)(sacred.Value.Stacks ?? 1));
-            if (glareExpiring)
-                return IntentBuild.Gcd(GlareIV.Key, ActionTarget.ForObjectId(target.ObjectId));
+            if (canHoly)
+                return IntentBuild.Gcd(Holy.Key, ActionTarget.Self);
 
-            var glareValue = ExpectedHitPotency(frame, target, glare);
-            var miseryValue = ExpectedHitPotency(frame, target, misery);
-            if (miseryValue >= Math.Max(glareValue, holyPotency) && miseryValue > 0)
-                return IntentBuild.Gcd(Misery.Key, ActionTarget.ForObjectId(target.ObjectId));
-            if (glareValue >= holyPotency && glareValue > 0)
-                return IntentBuild.Gcd(GlareIV.Key, ActionTarget.ForObjectId(target.ObjectId));
-
-            var maintainDot = (target.IsBoss == true || target.IsDummy == true || !canHoly) && dot.HasValue;
-            if (maintainDot && dotRemaining <= DotRefreshMs && CanCastOnTarget(frame, Dot, nativeTarget))
-                return IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(target.ObjectId));
-            // 百合已满或移动会丢一拍时，消耗一层给血百合蓄能。
-            if (level >= BloodLilyLevel && !bloodFull && gauge is { Lily: > 0 } lilies
-                && ((!frame.AoeDisabled && lilies.Lily == LilyCap && ShouldSpendCappedLily(frame, target, level, holyPotency, canHoly))
-                    || (frame.Player.IsMoving == true && !canHoly && !CanCastOnTarget(frame, Filler, nativeTarget))))
+            // 不可选中停手期（仅限战斗中）：提前消耗百合攒血百合，零损失进入下一波爆发。
+            if (frame.Encounter.InCombat == true
+                && !frame.AoeDisabled
+                && level >= BloodLilyLevel
+                && gauge is { Lily: > 0, BloodLily: < LilyCap })
             {
                 if (CanCast(frame, Rapture))
                     return IntentBuild.Gcd(Rapture.Key, ActionTarget.Self);
@@ -63,21 +91,102 @@ internal static class WhiteMageDamage
                     return IntentBuild.Gcd(Solace.Key, ActionTarget.Self);
             }
 
-            if (canHoly)
-                return IntentBuild.Gcd(Holy.Key, ActionTarget.Self);
-            if (CanCastOnTarget(frame, Filler, nativeTarget))
-                return IntentBuild.Gcd(Filler.Key, ActionTarget.ForObjectId(target.ObjectId));
-            if (frame.Player.IsMoving == true && dotRemaining <= DotMovementRefreshMs && CanCastOnTarget(frame, Dot, nativeTarget))
-                return IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(target.ObjectId));
+            return ResolverResult.NoDecision;
         }
 
-        return canHoly ? IntentBuild.Gcd(Holy.Key, ActionTarget.Self) : ResolverResult.NoDecision;
+        var dot = WhiteMageActionTable.Resolve(Dot, level);
+        var dotStatusId = dot?.AppliedStatuses is { Count: > 0 } statuses ? statuses[0].StatusId : 0u;
+        var dotRemaining = dotStatusId != 0
+            ? FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, dotStatusId) ?? 0
+            : 0;
+        var bloodFull = gauge is { BloodLily: >= LilyCap };
+        var sacred = FrameQuery.Status(frame, self, SacredSightStatus);
+        var glare = sacred is { Stacks: not 0 } && CanCastOnTarget(frame, GlareIV, nativeTarget)
+            ? WhiteMageActionTable.Resolve(GlareIV, level)
+            : null;
+        var misery = bloodFull && CanCastOnTarget(frame, Misery, nativeTarget)
+            ? WhiteMageActionTable.Resolve(Misery, level)
+            : null;
+        var gcdMs = frame.ExecutionWindow.GcdDurationMs is > 0 and { } duration ? duration : 2500;
+        var glareStacks = Math.Max(1, (int)(sacred?.Stacks ?? 1));
+        var glareExpiring = glare.HasValue && sacred is { RemainingMs: { } remaining }
+            && remaining <= Math.Max(SacredSightRescueMs, gcdMs * glareStacks + 1500);
+
+        var glareValue = ExpectedHitPotency(frame, target, glare);
+        var miseryValue = ExpectedHitPotency(frame, target, misery);
+
+        var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
+        var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
+        var maintainPrimaryDot = (target.IsBoss == true || target.IsDummy == true || !canHoly)
+            && dot.HasValue
+            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+        var shouldRefreshPrimaryDot = maintainPrimaryDot
+            && dotRemaining <= DotRefreshMs
+            && CanCastOnTarget(frame, Dot, nativeTarget);
+
+        ulong secondaryDotId = 0;
+        if (!shouldRefreshPrimaryDot && !canHoly && dotStatusId != 0 && CanCast(frame, Dot))
+            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+
+        var hasPartySupport = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId) > 0;
+        var hasPresenceBuff = HasStatus(frame, self, PresenceStatus);
+        var inBurstNow = hasPresenceBuff || hasPartySupport;
+
+        var isMoving = frame.Player.IsMoving == true;
+        var mp = frame.Player.CurrentMp ?? 0u;
+        var conserveMpForDot = maintainPrimaryDot
+            && !shouldRefreshPrimaryDot
+            && dotRemaining <= 8_000
+            && mp is >= 400 and < 800
+            && !HasStatus(frame, self, ThinAirStatus)
+            && !HasStatus(frame, self, LucidDreamingStatus);
+        var canCastFiller = !conserveMpForDot && CanCastOnTarget(frame, Filler, nativeTarget);
+        var shouldSpendLilyForBlood = level >= BloodLilyLevel
+            && !bloodFull
+            && gauge is { Lily: > 0 } lilies
+            && ((!frame.AoeDisabled
+                    && ShouldSpendLilyForBlood(frame, in target, level, holyPotency, canHoly, lilies, inBurstNow, fightRemainingMs))
+                || (isMoving && !canHoly && !canCastFiller));
+
+        var shouldRefreshMovementDot = isMoving
+            && maintainPrimaryDot
+            && dotRemaining <= DotMovementRefreshMs
+            && CanCastOnTarget(frame, Dot, nativeTarget);
+        var hasAlternativeGcd = canCastFiller || canHoly || shouldRefreshPrimaryDot || shouldRefreshMovementDot || glareValue > 0;
+        var holdMisery = miseryValue > 0
+            && hasAlternativeGcd
+            && ShouldHoldMisery(frame, in target, gauge, timeline, timelineNowMs, gcdMs, canHoly);
+
+        var ctx = new DamageContext(
+            frame,
+            ActionTarget.ForObjectId(target.ObjectId),
+            glareExpiring,
+            glareValue,
+            miseryValue,
+            holdMisery,
+            holyPotency,
+            canHoly,
+            shouldRefreshPrimaryDot,
+            secondaryDotId != 0,
+            secondaryDotId,
+            shouldSpendLilyForBlood,
+            canCastFiller,
+            shouldRefreshMovementDot);
+
+        return PriorityChain.Evaluate(GcdRules, in ctx, out _);
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, byte level)
+    public static ResolverResult Ogcd(
+        ICombatFrame frame,
+        byte level,
+        AcrTimelineView timeline,
+        long timelineNowMs)
     {
         if (!frame.BurstDisabled && AttackTarget(frame, out var target, out _) && Ready(frame, Presence)
             && !HasStatus(frame, frame.Player.ObjectId, SacredSightStatus)
+            && timeline.IsBurstAllowed(timelineNowMs)
+            && timeline.FightRemainingMs(timelineNowMs) > 2000
+            && timeline.NextDowntimeInMs(timelineNowMs) > 2500
             && (level < SacredSightLevel || target is not ({ IsBoss: true } or { IsDummy: true })
                 || frame.Encounter.CombatElapsedMs is not (>= 0 and < OpenerPresenceMs)))
             return IntentBuild.Ogcd(Presence.Key, target: ActionTarget.Self);
@@ -87,13 +196,205 @@ internal static class WhiteMageDamage
         return ResolverResult.NoDecision;
     }
 
+    private static bool ShouldHoldMisery(
+        ICombatFrame frame,
+        in EntitySnapshot target,
+        WhiteMageGauge? gauge,
+        AcrTimelineView timeline,
+        long timelineNowMs,
+        long gcdMs,
+        bool canHoly)
+    {
+        if (frame.BurstDisabled)
+            return false;
+
+        // 单人无团辅队友且时间轴未声明爆发窗时立即打出，保证单人木桩合约。
+        if (!RaidBuffQuery.HasPartyBuffer(frame) && !timeline.HasBurstWindows)
+            return false;
+
+        var self = frame.Player.ObjectId;
+        var hasPresenceBuff = HasStatus(frame, self, PresenceStatus);
+        var hasPartySupport = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId) > 0;
+        var presenceState = FrameQuery.Action(frame, Presence.Key);
+        var presenceReady = Ready(frame, Presence);
+        var presenceCd = presenceReady ? 0L : (presenceState?.CooldownRemainingMs ?? long.MaxValue);
+        var inTimelineBurst = timeline.HasBurstWindows && timeline.CurrentAllowedBurstEndMs(timelineNowMs) is not null;
+
+        // 已处于己方神速咏唱或队友团辅窗内时立即打出。
+        if (hasPresenceBuff || hasPartySupport)
+            return false;
+
+        // 刚进入时间轴允许爆发窗，但神速咏唱正准备在 1-2 个 GCD 内转好：等神速咏唱/团辅落齐再打。
+        if (inTimelineBurst && !presenceReady && presenceCd > 6000)
+            return false;
+
+        var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
+        var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
+        var nextBurstInMs = EstimateNextBurstInMs(frame, timeline, timelineNowMs, presenceCd, inTimelineBurst);
+
+        if (fightRemainingMs <= FightEndDumpMs || fightRemainingMs <= nextBurstInMs + 5000)
+            return false;
+        if (nextDowntimeInMs <= DowntimeDumpMs && nextBurstInMs > nextDowntimeInMs)
+            return false;
+
+        // MP 保护：低蓝时不为了攒苦难而透支 MP 导致断天辉或空转。
+        var mp = frame.Player.CurrentMp ?? 0u;
+        var poolCapMs = canHoly ? 12_000L : MiseryPoolWindowMs;
+
+        // 停在爆发窗临近区间且蓝量充裕时，把血百合攒进 2m 团辅与神速咏唱窗内打出。
+        var lilies = gauge?.Lily ?? 0;
+        if (nextBurstInMs > 0 && nextBurstInMs <= poolCapMs)
+        {
+            var requiredMp = nextBurstInMs <= 12_000 ? 800u : 1600u;
+            if (mp >= requiredMp && (lilies < LilyCap || nextBurstInMs <= 10_000))
+                return true;
+        }
+
+        // 神速咏唱马上就绪（<= 1 GCD）且在允许爆发窗内时，等 1 拍先开神速。
+        if (mp >= 800 && (presenceReady || (presenceCd is > 0 and <= 3000 && timeline.IsBurstAllowed(timelineNowMs))))
+            return true;
+
+        return false;
+    }
+
+    private static long EstimateNextBurstInMs(
+        ICombatFrame frame,
+        AcrTimelineView timeline,
+        long timelineNowMs,
+        long presenceCd,
+        bool inTimelineBurst)
+    {
+        if (timeline.HasBurstWindows)
+        {
+            if (inTimelineBurst)
+                return presenceCd < 15_000 ? presenceCd : 0;
+            var nextAllowed = timeline.NextAllowedBurstInMs(timelineNowMs);
+            return presenceCd < long.MaxValue ? Math.Max(presenceCd, nextAllowed) : nextAllowed;
+        }
+
+        if (presenceCd is >= 0 and < long.MaxValue)
+            return presenceCd;
+
+        var elapsed = frame.Encounter.CombatElapsedMs;
+        if (elapsed is >= 0 and < OpenerPresenceMs)
+            return OpenerPresenceMs - elapsed.Value;
+
+        if (elapsed is >= 0)
+        {
+            var phase = elapsed.Value % RaidBuffQuery.CycleMs;
+            var until = OpenerPresenceMs - phase;
+            if (until <= 0)
+                until += RaidBuffQuery.CycleMs;
+            return until;
+        }
+
+        return long.MaxValue;
+    }
+
+    private static bool ShouldApplyDot(
+        in EntitySnapshot target,
+        long dotRemaining,
+        AcrTimelineView timeline,
+        long timelineNowMs,
+        long fightRemainingMs,
+        long nextDowntimeInMs)
+    {
+        if (timeline.IsDotBlacklisted(target.DataId))
+            return false;
+
+        if (target.IsDummy == true && !timeline.HasFacts)
+            return true;
+
+        if (fightRemainingMs < MinDotLifeFightEndMs || nextDowntimeInMs < MinDotLifeDowntimeMs)
+            return false;
+
+        if (dotRemaining > 0 && (fightRemainingMs <= dotRemaining || nextDowntimeInMs <= dotRemaining))
+            return false;
+
+        if (timeline.TargetDespawnMs(target.DataId) is { } despawn && despawn - timelineNowMs < MinDotLifeFightEndMs)
+            return false;
+
+        if (target.IsBoss != true && target.IsDummy != true && FrameQuery.HpPercent(in target) is <= DyingTrashHpPercent)
+            return false;
+
+        return true;
+    }
+
+    private static ulong FindSecondaryDotTarget(
+        ICombatFrame frame,
+        ulong primaryId,
+        uint dotStatusId,
+        AcrTimelineView timeline,
+        long timelineNowMs,
+        long fightRemainingMs,
+        long nextDowntimeInMs)
+    {
+        Span<ulong> candidateIds = stackalloc ulong[8];
+        var candidateCount = TargetSelection.Collect(frame, candidateIds);
+        if (candidateCount <= 1 || candidateCount > 2)
+            return 0;
+
+        for (var i = 0; i < candidateCount; i++)
+        {
+            var id = candidateIds[i];
+            if (id == 0 || id == primaryId)
+                continue;
+            if (!FrameQuery.TryFindEntity(frame, id, out var candidate))
+                continue;
+            if (candidate.IsHostile != true || candidate.IsTargetable != true || candidate.IsDead != false)
+                continue;
+            if (FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is { } dist && dist > AttackRange)
+                continue;
+
+            var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
+            if (remaining > DotRefreshMs)
+                continue;
+            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs))
+                continue;
+
+            return candidate.ObjectId;
+        }
+
+        return 0;
+    }
+
     private static bool AttackTarget(ICombatFrame frame, out EntitySnapshot target, out ulong? nativeTarget) =>
         TargetQuery.TryAttackTarget(frame, out target, out nativeTarget, AttackRange);
 
     private static bool CanCastOnTarget(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget) =>
         CanCast(frame, entry) && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, entry.Key), nativeTarget);
 
-    // AoE可用时，比较三次百合加一次苦难这一整组，避免为防溢出牺牲更高的AoE收益。
+    // AoE可用时，比较三次百合加一次苦难这一整组，避免为防溢出牺牲更高的AoE收益；
+    // 单体/双目标下在非爆发期平滑倾泻百合喂养血百合，并在临近终战时防止无效孤立百合。
+    private static bool ShouldSpendLilyForBlood(
+        ICombatFrame frame,
+        in EntitySnapshot target,
+        byte level,
+        float holyPotency,
+        bool canHoly,
+        WhiteMageGauge lilies,
+        bool inBurstNow,
+        long fightRemainingMs)
+    {
+        if (!ShouldSpendCappedLily(frame, target, level, holyPotency, canHoly))
+            return false;
+
+        if (lilies.Lily >= LilyCap)
+            return true;
+
+        if (canHoly)
+            return lilies.BloodLily > 0 && lilies.Lily == LilyCap - 1 && lilies.LilyRemainingMs <= LilyNearCapMs;
+
+        if (inBurstNow)
+            return lilies.Lily == LilyCap - 1 && lilies.LilyRemainingMs <= 2_500;
+
+        var extraLiliesNeeded = Math.Max(0, LilyCap - lilies.BloodLily - lilies.Lily);
+        var timeToMiseryMs = extraLiliesNeeded > 0
+            ? lilies.LilyRemainingMs + (extraLiliesNeeded - 1) * LilyIntervalMs + 3_000
+            : 3_000;
+        return fightRemainingMs >= timeToMiseryMs;
+    }
+
     private static bool ShouldSpendCappedLily(ICombatFrame frame, in EntitySnapshot target, byte level, float holyPotency, bool canHoly) =>
         !canHoly || ExpectedHitPotency(frame, target, WhiteMageActionTable.Resolve(Misery, level)) >= (LilyCap + 1) * holyPotency;
 
@@ -105,4 +406,63 @@ internal static class WhiteMageDamage
 
     private static int CountHits(ICombatFrame frame, Vector3? origin, float radius) =>
         TargetQuery.CountHostileInCircle(frame.Entities.Span, origin, radius);
+
+    private readonly ref struct DamageContext
+    {
+        public readonly ICombatFrame Frame;
+        public readonly ActionTarget PrimaryTarget;
+        public readonly bool GlareExpiring;
+        public readonly float GlareValue;
+        public readonly float MiseryValue;
+        public readonly bool HoldMisery;
+        public readonly float HolyPotency;
+        public readonly bool CanHoly;
+        public readonly bool ShouldRefreshPrimaryDot;
+        public readonly bool HasSecondaryDotTarget;
+        public readonly ulong SecondaryDotTargetId;
+        public readonly bool ShouldSpendLilyForBlood;
+        public readonly bool CanCastFiller;
+        public readonly bool ShouldRefreshMovementDot;
+
+        public DamageContext(
+            ICombatFrame frame,
+            ActionTarget primaryTarget,
+            bool glareExpiring,
+            float glareValue,
+            float miseryValue,
+            bool holdMisery,
+            float holyPotency,
+            bool canHoly,
+            bool shouldRefreshPrimaryDot,
+            bool hasSecondaryDotTarget,
+            ulong secondaryDotTargetId,
+            bool shouldSpendLilyForBlood,
+            bool canCastFiller,
+            bool shouldRefreshMovementDot)
+        {
+            Frame = frame;
+            PrimaryTarget = primaryTarget;
+            GlareExpiring = glareExpiring;
+            GlareValue = glareValue;
+            MiseryValue = miseryValue;
+            HoldMisery = holdMisery;
+            HolyPotency = holyPotency;
+            CanHoly = canHoly;
+            ShouldRefreshPrimaryDot = shouldRefreshPrimaryDot;
+            HasSecondaryDotTarget = hasSecondaryDotTarget;
+            SecondaryDotTargetId = secondaryDotTargetId;
+            ShouldSpendLilyForBlood = shouldSpendLilyForBlood;
+            CanCastFiller = canCastFiller;
+            ShouldRefreshMovementDot = shouldRefreshMovementDot;
+        }
+
+        public ResolverResult SelectLilySpell()
+        {
+            if (CanCast(Frame, Rapture))
+                return IntentBuild.Gcd(Rapture.Key, ActionTarget.Self);
+            if (CanCast(Frame, Solace))
+                return IntentBuild.Gcd(Solace.Key, ActionTarget.Self);
+            return ResolverResult.NoDecision;
+        }
+    }
 }
