@@ -70,9 +70,8 @@ function Closure([string]$p) {
 }
 
 $tests = [ordered]@{
-    host     = Join-Path $root 'test\AEAssist4.CombatRoutine.Tests\AEAssist4.CombatRoutine.Tests.csproj'
-    acr      = Join-Path $root 'acr\test\AEAssist4.CombatRoutine.AcrTests\AEAssist4.CombatRoutine.AcrTests.csproj'
-    fidelity = Join-Path $root 'acr\test\AEAssist4.CombatRoutine.Fidelity\AEAssist4.CombatRoutine.Fidelity.csproj'
+    host = Join-Path $root 'test\AEAssist4.CombatRoutine.Tests\AEAssist4.CombatRoutine.Tests.csproj'
+    acr  = Join-Path $root 'acr\test\AEAssist4.CombatRoutine.AcrTests\AEAssist4.CombatRoutine.AcrTests.csproj'
 }
 $closure = @{}
 foreach ($k in $tests.Keys) { $closure[$k] = Closure $tests[$k] }
@@ -120,8 +119,6 @@ elseif ($Scope -eq 'acr') { $runTests.Add('acr') }
 else {
     foreach ($k in $tests.Keys) {
         foreach ($p in $changedProj) {
-            # Fidelity 只在它自己或诗人链路改动时跑（其余职业由 AcrTests 覆盖）。
-            if ($k -eq 'fidelity' -and $p -ne $tests.fidelity -and $p -notmatch 'Bard') { continue }
             if ($closure[$k].Contains($p)) { if (-not $runTests.Contains($k)) { $runTests.Add($k) }; break }
         }
     }

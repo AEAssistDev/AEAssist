@@ -12,9 +12,8 @@ public static class MachinistJobFacts
     /// 这份手写事实的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以常量提交。
     ///
     /// <para>
-    /// 诗人有 `facts.json` → `Generated/Facts.g.cs`，hash 由 codegen 盖在生成物里；机工没有生成物，
-    /// 事实就是本文件的字面量，所以 hash 只能对字面量自己算——改任何一个数，这里必须跟着改，
-    /// Fidelity 的 <c>EveryJobPackExposesAFactsHashMatchingItsOwnFacts</c> 会把分叉钉红。
+    /// 职业事实即为本文件的常量字面量，hash 按字面量计算——改任何一个数，这里必须跟着改，
+    /// <c>AcrTests</c> 的哈希对账测试会把分叉钉红。
     /// </para>
     /// </summary>
     public const string FactsHash = "288e674f8d10801f95f731d07aee44ec63f4af17a39255f955b4b7d3d2a5a61d";

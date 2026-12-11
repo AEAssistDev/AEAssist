@@ -12,11 +12,11 @@ public sealed class BardJobPack : IJobPack
 
     public JobGaugeKind GaugeKind => JobGaugeKind.Bard;
 
-    /// <summary>职业事实哈希，取自本包生成产物；宿主据此判断动作表与事实是否同源。</summary>
-    public string FactsHash => GeneratedFacts.FactsHash;
+    /// <summary>职业事实哈希；宿主据此判断动作表与事实是否同源。</summary>
+    public string FactsHash => BardJobFacts.FactsHash;
 
     /// <summary>同 <see cref="FactsHash"/> 的编译期常量形态，供常量上下文比较。</summary>
-    public const string FactsHashValue = GeneratedFacts.FactsHash;
+    public const string FactsHashValue = BardJobFacts.FactsHash;
 
     /// <summary>模拟世界的数据面。</summary>
     public IJobWorld World { get; } = new BardJobWorld();

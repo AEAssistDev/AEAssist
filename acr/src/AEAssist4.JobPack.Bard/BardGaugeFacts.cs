@@ -68,9 +68,7 @@ public static class BardGaugeFacts
     /// <summary>上面那条复唱提前的量：7 500 ms。</summary>
     public const long BalladRecastReductionMs = 7_500;
 
-    // 下面四个是职业时间事实的手写源（同 `BardActionTable.BardDefaults` 的地位：世界声明是上游，
-    // `facts.json` 与 `Facts.g.cs` 是下游产物）。方向只能往下：从下游取值会让导出器拿上一次的产物
-    // 生成这一次的产物，改了数也分不清"源头变了"还是"产物旧了"。对账由测试钉住。
+    // 下面四个是职业时间事实的手写源（与 `BardJobFacts` 保持同步，对账由测试钉住）。
 
     /// <summary>战歌持续时长（45 秒）。出处：官方三首战歌 Duration 45 s。</summary>
     public const long SongDurationMs = 45_000;

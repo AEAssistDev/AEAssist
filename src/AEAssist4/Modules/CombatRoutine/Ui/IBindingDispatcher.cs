@@ -8,5 +8,8 @@ public interface IBindingDispatcher
 {
     /// <summary>派发一个绑定。<paramref name="invokerKey"/> 是触发它的把手名（热键 key 等），只用于诊断来源；不传时按绑定名记。</summary>
     BindingDispatchResult Dispatch(Binding binding, PackageSessionKey? sessionKey = null, string? invokerKey = null);
+    /// <summary>派发一个绑定并附带可选命令参数。</summary>
+    BindingDispatchResult Dispatch(Binding binding, PackageSessionKey? sessionKey, string? invokerKey, IReadOnlyDictionary<string, TimelineValue>? arguments)
+        => Dispatch(binding, sessionKey, invokerKey);
     BindingDispatchResult Dispatch(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, PackageSessionKey? sessionKey = null) => new(BindingDispatchOutcome.Unavailable);
 }

@@ -1,4 +1,4 @@
-using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 using ActionRangeCheck = AEAssist4.Framework.MemApi.ActionRangeCheck;

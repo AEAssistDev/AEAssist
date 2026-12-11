@@ -41,17 +41,11 @@
     <ProjectReference Include="..\..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
     <ProjectReference Include="..\..\..\test\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj" />
-    <!-- `replan high-pressure frames` 这一档量的是**规划器在线重规划**的帧耗时分布（审查 §6.5），
-         夹具就是包自己的 `BardPlannerBridge`（第 84 轮的缺陷、R3.2 的计算时钟都长在那条链上）。
-         没有这个引用就只能测调度器，而"重规划高压帧"恰好不在调度器里。 -->
     <ProjectReference Include="..\..\src\AEAssist.ACR.BardAI\AEAssist.ACR.BardAI.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.MachinistAI\AEAssist.ACR.MachinistAI.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WhiteMageAI\AEAssist.ACR.WhiteMageAI.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WarriorAI\AEAssist.ACR.WarriorAI.csproj" />
-    <ProjectReference Include="..\..\tools\AEAssist4.BardAI.Research\AEAssist4.BardAI.Research.csproj" />
-    <!-- 入口先调 `JobPacks.RegisterAll()`：注册入口在训练库里，职业包由它转发。 -->
-    <ProjectReference Include="..\..\tools\AEAssist4.CombatRoutine.Training\AEAssist4.CombatRoutine.Training.csproj" />
-    <!-- 职业包数据面：入口先调 `JobPacks.RegisterAll()`，世界与动作表从注册表读。 -->
+    <!-- 职业包数据面：入口先调 `RegisterJobPacks()`，世界与动作表从注册表读。 -->
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.WhiteMage\AEAssist4.JobPack.WhiteMage.csproj" />

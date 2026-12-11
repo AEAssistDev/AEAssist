@@ -1,0 +1,148 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
+
+namespace AEAssist.ACR.BardAI.Core;
+
+/// <summary>
+/// 诗人单帧栈上求值上下文（<c>readonly ref struct</c>）：聚合帧快照、控制开关、
+/// 时间轴投影、跨帧运行态与目标分析结果，供 GCD/oGCD 优先级表零分配读取。
+/// </summary>
+public readonly ref struct BardContext
+{
+    /// <summary>构造当前帧求值上下文。</summary>
+    public BardContext(
+        ICombatFrame frame,
+        IResolverContext? resolverContext,
+        BardControl control,
+        BardTimelineState timeline,
+        BardRuntimeState runtime,
+        in BardTargetInfo targets,
+        bool dotSettingEnabled,
+        long ironJawsSafetyMs,
+        byte burstStartGcd)
+    {
+        Frame = frame;
+        ResolverContext = resolverContext;
+        Control = control;
+        Timeline = timeline;
+        Runtime = runtime;
+        Targets = targets;
+        SampledAtMs = frame.Header.SampledAtMs;
+        TimelineNowMs = runtime.GetTimelineNowMs(frame);
+
+        var gauge = frame.JobGauge?.Bard;
+        ActiveSong = gauge?.ActiveSong ?? BardSong.None;
+        SongRemainingMs = gauge?.SongRemainingMs ?? 0;
+        Repertoire = gauge?.Repertoire ?? 0;
+        SoulVoice = gauge?.SoulVoice ?? 0;
+        CodaCount = gauge is { } g ? g.CodaCount() : 0;
+
+        var playerId = frame.Player.ObjectId;
+        RagingRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.RagingStrikes) ?? 0);
+        BattleVoiceRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.BattleVoice) ?? 0);
+        RadiantFinaleRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.RadiantFinale) ?? 0);
+        HasPotionBuff = (FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.Potion) ?? 0) > 0;
+        BlastArrowRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.BlastArrowReady) ?? 0);
+        ResonantArrowRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.ResonantArrowReady) ?? 0);
+        RadiantEncoreRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.RadiantEncoreReady) ?? 0);
+        HasBarrage = (FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.Barrage) ?? 0) > 0;
+        HasHawksEye = (FrameQuery.OwnedStatusRemaining(frame, playerId, BardJobStatusIds.HawksEye) ?? 0) > 0;
+
+        BurstBlocked = frame.BurstDisabled || control.BurstBlocked;
+        DotBlocked = !dotSettingEnabled || control.DotBlocked;
+        SecondaryDotBlocked = !dotSettingEnabled || control.SecondaryDotBlocked;
+        AutoPotionEnabled = control.AutoPotionEnabled;
+        AutoMitigationEnabled = control.AutoMitigationEnabled;
+        HoldApex = control.HoldApex;
+        IronJawsSafetyMs = ironJawsSafetyMs;
+        BurstStartGcd = burstStartGcd;
+        TimelineBurstAllowed = timeline.BurstAllowanceAt(TimelineNowMs) is not false;
+    }
+
+    public ICombatFrame Frame { get; }
+    public IResolverContext? ResolverContext { get; }
+    public BardControl Control { get; }
+    public BardTimelineState Timeline { get; }
+    public BardRuntimeState Runtime { get; }
+    public BardTargetInfo Targets { get; }
+
+    public long SampledAtMs { get; }
+    public long TimelineNowMs { get; }
+
+    public BardSong ActiveSong { get; }
+    public long SongRemainingMs { get; }
+    public byte Repertoire { get; }
+    public byte SoulVoice { get; }
+    public int CodaCount { get; }
+
+    public long RagingRemainingMs { get; }
+    public long BattleVoiceRemainingMs { get; }
+    public long RadiantFinaleRemainingMs { get; }
+    public bool HasPotionBuff { get; }
+
+    public long BlastArrowRemainingMs { get; }
+    public long ResonantArrowRemainingMs { get; }
+    public long RadiantEncoreRemainingMs { get; }
+    public bool HasBarrage { get; }
+    public bool HasHawksEye { get; }
+
+    public bool BurstBlocked { get; }
+    public bool DotBlocked { get; }
+    public bool SecondaryDotBlocked { get; }
+    public bool AutoPotionEnabled { get; }
+    public bool AutoMitigationEnabled { get; }
+    public bool HoldApex { get; }
+    public long IronJawsSafetyMs { get; }
+    public byte BurstStartGcd { get; }
+    public bool TimelineBurstAllowed { get; }
+
+    public bool IsPrePull => Frame.ExecutionWindow.PrePullOpenMs is > 0;
+    public long? PrePullOpenMs => Frame.ExecutionWindow.PrePullOpenMs;
+    public bool CanSubmitGcd => Frame.ExecutionWindow.CanSubmitGcd;
+    public bool CanSubmitOgcd => Frame.ExecutionWindow.CanSubmitOgcd;
+    public long GcdDurationMs => Math.Max(BardJobFacts.GcdSlotMs, Frame.ExecutionWindow.GcdDurationMs ?? BardJobFacts.GcdSlotMs);
+    public long OpenerRagingDelayMs => Math.Max(0L, (BurstStartGcd - 2) * GcdDurationMs);
+
+    /// <summary>动作是否未被控制面屏蔽。</summary>
+    public bool IsBlocked(BardAction action) =>
+        Control.IsBlocked(action, SampledAtMs, Frame.BurstDisabled);
+
+    /// <summary>动作在当前帧是否就绪、未受屏蔽且兼容原生目标回退。</summary>
+    public bool IsReady(BardAction action, ulong? targetOverrideObjectId = null)
+    {
+        if (IsBlocked(action))
+            return false;
+
+        ref readonly var entry = ref BardActions.EntryOf(action);
+        var state = FrameQuery.Action(Frame, entry.Key);
+        var nativeTarget = targetOverrideObjectId is null ? Targets.NativeTargetObjectId : null;
+        return ActionReadyQuery.TryReadyResolved(state, in entry, Frame.AoeDisabled, out var resolvedId)
+            && resolvedId == entry.CanonicalId
+            && ActionReadyQuery.AcceptsNativeTarget(state, nativeTarget);
+    }
+
+    /// <summary>读取指定动作当前冷却剩余毫秒；未声明或未知时返回 <paramref name="fallback"/>。</summary>
+    public long CooldownRemainingMs(BardAction action, long fallback = long.MaxValue)
+    {
+        ref readonly var entry = ref BardActions.EntryOf(action);
+        var state = FrameQuery.Action(Frame, entry.Key);
+        return state is { Availability: Availability.Available, IsUnlocked: true, CooldownRemainingMs: { } cd }
+            ? Math.Max(0, cd)
+            : fallback;
+    }
+
+    /// <summary>构造针对指定目标的 GCD 提交意图。</summary>
+    public ResolverResult Gcd(BardAction action, ulong targetObjectId, bool prePull = false)
+    {
+        ref readonly var entry = ref BardActions.EntryOf(action);
+        return IntentBuild.Gcd(entry.Key, ActionTarget.ForObjectId(targetObjectId), prePull);
+    }
+
+    /// <summary>构造针对自身或主目标的 oGCD 提交意图。</summary>
+    public ResolverResult Ogcd(BardAction action, ActionTarget target)
+    {
+        ref readonly var entry = ref BardActions.EntryOf(action);
+        return IntentBuild.Ogcd(entry.Key, target: target);
+    }
+}

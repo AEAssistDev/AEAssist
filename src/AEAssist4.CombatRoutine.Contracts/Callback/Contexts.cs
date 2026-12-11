@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Numerics;
 
 namespace AEAssist4.CombatRoutine.Contracts;
@@ -46,6 +47,10 @@ public interface IPlanContext : ICallbackContext
 /// <summary>仅在 named command 当前调用内有效的上下文。</summary>
 public interface INamedCommandContext : ICallbackContext
 {
+    /// <summary>调用方传入的命名参数字典（无参数时为空字典）。</summary>
+    IReadOnlyDictionary<string, TimelineValue> Arguments { get; }
+    /// <summary>按参数名读取调用方传入的 <see cref="TimelineValue"/>。</summary>
+    bool TryGetArgument(string name, out TimelineValue value);
 }
 /// <summary>仅在 lifecycle 当前调用内有效的上下文。</summary>
 public interface ILifecycleContext : ICallbackContext
@@ -61,7 +66,34 @@ public sealed class ResolverContext : CallbackContext, IResolverContext { public
 /// <summary>仅在 plan 当前调用内有效的上下文。</summary>
 public sealed class PlanContext : CallbackContext, IPlanContext { public PlanContext(long epoch, InvocationIdentity invocation, ActivationId activationId, string stepKey, PlanPreviousOutcome previousOutcome, int retryCount, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { ActivationId = activationId; StepKey = stepKey; PreviousOutcome = previousOutcome; RetryCount = retryCount; } public ActivationId ActivationId { get; } public string StepKey { get; } public PlanPreviousOutcome PreviousOutcome { get; } public int RetryCount { get; } }
 /// <summary>仅在 named command 当前调用内有效的上下文。</summary>
-public sealed class NamedCommandContext : CallbackContext, INamedCommandContext { public NamedCommandContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
+public sealed class NamedCommandContext : CallbackContext, INamedCommandContext
+{
+    private static readonly IReadOnlyDictionary<string, TimelineValue> EmptyArguments =
+        ReadOnlyDictionary<string, TimelineValue>.Empty;
+
+    public NamedCommandContext(
+        long epoch,
+        InvocationIdentity invocation,
+        IReadOnlyDictionary<string, SettingValue>? values = null,
+        INamedValueSink? named = null,
+        IReadOnlyDictionary<string, TimelineValue>? arguments = null)
+        : base(epoch, invocation, values, named)
+    {
+        Arguments = arguments ?? EmptyArguments;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, TimelineValue> Arguments { get; }
+
+    /// <inheritdoc />
+    public bool TryGetArgument(string name, out TimelineValue value)
+    {
+        if (!string.IsNullOrEmpty(name) && Arguments.TryGetValue(name, out value))
+            return true;
+        value = default;
+        return false;
+    }
+}
 /// <summary>仅在 lifecycle 当前调用内有效的上下文。</summary>
 public sealed class LifecycleContext : CallbackContext, ILifecycleContext { public LifecycleContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
 /// <summary>仅在 execution-event 当前调用内有效的上下文。</summary>
@@ -131,4 +163,26 @@ public interface ICustomUiTab
     /// <summary>在 ImGui 渲染阶段调用，ACR 在此直接调用 ImGuiNET.ImGui.* 绘制内容。只在 session 活跃且窗口可见时调用。
     /// context 只在本次调用内有效，不要跨帧保留。</summary>
     void Draw(ICustomUiTabContext context);
+}
+
+/// <summary>ACR 独立面板绘制上下文；继承 <see cref="ICustomUiTabContext"/> 的只读文案解析能力，并指示当前是否处于弹出窗口形态。</summary>
+public interface IAcrPanelContext : ICustomUiTabContext
+{
+    /// <summary>当前面板是否已弹出为独立窗口。</summary>
+    bool IsPoppedOut { get; }
+}
+
+/// <summary>ACR 声明的独立工具面板，可在内嵌页签与独立弹出窗口之间切换。</summary>
+public interface IAcrStandalonePanel
+{
+    /// <summary>面板稳定键（同一 rotation 内唯一、非空白）。</summary>
+    string PanelKey { get; }
+    /// <summary>面板标题的 i18n key（非空白）。</summary>
+    string TitleKey { get; }
+    /// <summary>默认是否打开。</summary>
+    bool DefaultOpen { get; }
+    /// <summary>默认是否以独立浮窗弹出。</summary>
+    bool DefaultPoppedOut { get; }
+    /// <summary>在 ImGui 渲染阶段绘制面板内容；context 仅在当次调用内有效。</summary>
+    void Draw(IAcrPanelContext context);
 }

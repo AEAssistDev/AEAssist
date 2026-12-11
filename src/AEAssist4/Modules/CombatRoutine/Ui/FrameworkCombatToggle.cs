@@ -6,6 +6,7 @@ namespace AEAssist4.CombatRoutine.Ui;
 internal sealed record FrameworkCombatToggle(
     string Key,
     string LabelKey,
+    string ShortLabelKey,
     string DescriptionKey,
     Func<ICombatRoutineService, bool> Read,
     Action<ICombatRoutineService, bool> Write)
@@ -15,6 +16,7 @@ internal sealed record FrameworkCombatToggle(
     public static readonly FrameworkCombatToggle AutoMitigation = new(
         KeyPrefix + "auto-mitigation",
         "combat.auto_mitigation", // 自动减伤
+        "combat.auto_mitigation_short", // 减伤
         "combat.auto_mitigation_hint", // 统一控制自动自保、护盾、团减与死刑减伤
         static combat => combat.IsAutoMitigationEnabled,
         static (combat, enabled) => combat.IsAutoMitigationEnabled = enabled);
@@ -22,6 +24,7 @@ internal sealed record FrameworkCombatToggle(
     public static readonly FrameworkCombatToggle Burst = new(
         KeyPrefix + "burst",
         "combat.burst_enabled", // 启用爆发
+        "combat.burst_enabled_short", // 爆发
         "combat.burst_enabled_hint", // 控制所有 ACR 的自动爆发和爆发药
         static combat => combat.IsBurstEnabled,
         static (combat, enabled) => combat.IsBurstEnabled = enabled);
@@ -29,6 +32,7 @@ internal sealed record FrameworkCombatToggle(
     public static readonly FrameworkCombatToggle Aoe = new(
         KeyPrefix + "aoe",
         "combat.aoe_enabled", // 启用AoE
+        "combat.aoe_enabled_short", // AoE
         "combat.aoe_enabled_hint", // 控制所有 ACR 的范围伤害技能与AoE目标推荐
         static combat => combat.IsAoeEnabled,
         static (combat, enabled) => combat.IsAoeEnabled = enabled);

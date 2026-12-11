@@ -58,7 +58,7 @@
 | 动作动画锁 | 模拟世界默认 `600 ms`；真机经 `MemApiAction` 读取 `ActionManager.AnimationLock`（实测 19 动作 / 134 发峰值 589–593 ms，无逐动作差异，2026-11-23） | 详见 [combat-routine-release-baseline.md](combat-routine-release-baseline.md) |
 | 状态落地延迟 | `SimulatedCombatWorld.StatusLandDelayMs = 300`（`test/AEAssist4.Simulation/SimulatedCombatWorld.cs`），通过离散 `WorldEventKind.StatusLand` 落地挂状态与拍快照 | 网络抖动不进模拟世界；`WORLD status` 默认 1 s 采样会产生最多 1 s 观测散布 |
 | 客户端输入队列 | 模拟世界不建模输入队列；宿主队列窗 `500 ms`（`CombatScheduler.ActionQueueWindowMs`） | 具体接口队列容量与覆盖行为仍属待验证 |
-| DoT tick 相位 / 暴直快照 | 模拟世界采用全局 3 s 锚定钟且刷新不重相位（见 [mechanics.md](contracts/mechanics.md)） | 暴直参数快照与逐跳 roll 细节保留为外部待核实项 |
+| DoT tick 相位 / 暴直快照 | 模拟世界采用全局 3 s 锚定钟且刷新不重相位（见 [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md)） | 暴直参数快照与逐跳 roll 细节保留为外部待核实项 |
 
 ## 8. 外部来源记录（2026-10-19 快照）
 

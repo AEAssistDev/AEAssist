@@ -6,7 +6,7 @@
 |---|---|---|
 | 查询当前状态与最近裁决 | 调试接口（只读回环 HTTP RPC） | 发现文件 `Log/debug-rpc.json` |
 | 回看近几秒完整动作与帧变化 | 世界探针（`WORLD` 日志）+ 主日志 | `Log/Log-*.log` |
-| 离线对照相同字段 | 模拟器 / 训练器离线跑道 | `Output/<Config>/Log/Simulator/Log-*.log` |
+| 离线对照相同字段 | 模拟器离线跑道 | `Output/<Config>/Log/Simulator/Log-*.log` |
 
 字段级排查见 [.agents/skills/aeassist-diagnose/SKILL.md](../.agents/skills/aeassist-diagnose/SKILL.md) 与 [world-probe.md](world-probe.md)。
 
@@ -17,14 +17,8 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 ```
 
-- Core 产物为 `Output/Release/AEAssist4/AEAssist4/AEAssist4.dll`，Loader 位于 `Output/Release/AEAssist4/`。
 - 启动日志首行 `AEAssist4 initialized ... buildUtc:` 与 `logDir:` 对应实际加载的构建时间与目录；核对部署目录中 `AEAssist4.dll` 修改时间晚于最新源码修改。
-- 若修改了诗人动作表（`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`），须重新导出并生成事实表，并同步 `acr/config/profiles/brd-research-7x-l100.json` 的 `facts.factsHash` 与 `tableHash`：
-
-```powershell
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
-dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --generate --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
-```
+- 若修改了职业动作表（如 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`），须跑 `acr/test/AEAssist4.CombatRoutine.AcrTests` 验证事实哈希与模拟行为一致。
 
 ## 2. 真机开关
 

@@ -40,6 +40,42 @@ public static class AcrCapabilityExporter
         return AcrCapabilityManifest.FromFrozenRotation(info, rotation, fields);
     }
 
+    /// <summary>导出给定循环与可选职业包的编译期时间轴 API 文档。</summary>
+    public static AcrTimelineApiDocument ApiDocumentFromRotation(
+        PackageId packageId,
+        RotationInfo info,
+        Rotation rotation,
+        IJobPack? jobPack = null,
+        int contractVersion = CombatRoutineContractVersion.Current)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(rotation);
+
+        if (jobPack is null)
+            return AcrTimelineApiDocument.FromRotation(packageId, info, rotation, contractVersion: contractVersion);
+
+        var fields = CollectGaugeFields(jobPack);
+        return AcrTimelineApiDocument.FromRotation(packageId, info, rotation, fields, contractVersion);
+    }
+
+    /// <summary>从已冻结的循环与可选职业包导出编译期时间轴 API 文档。</summary>
+    public static AcrTimelineApiDocument ApiDocumentFromFrozenRotation(
+        PackageId packageId,
+        RotationInfo info,
+        FrozenRotation rotation,
+        IJobPack? jobPack = null,
+        int contractVersion = CombatRoutineContractVersion.Current)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(rotation);
+
+        if (jobPack is null)
+            return AcrTimelineApiDocument.FromFrozenRotation(packageId, info, rotation, contractVersion: contractVersion);
+
+        var fields = CollectGaugeFields(jobPack);
+        return AcrTimelineApiDocument.FromFrozenRotation(packageId, info, rotation, fields, contractVersion);
+    }
+
     private static string[] CollectGaugeFields(IJobPack jobPack)
     {
         var set = new HashSet<string>(StringComparer.Ordinal);

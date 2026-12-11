@@ -52,9 +52,7 @@ acr/src/AEAssist4.JobPack.<Job>/
 
 ## 5. 职业事实与 `FactsHash`
 
-两种既定模式：
-- **生成物模式**（参考诗人）：通过 `AEAssist4.BardAI.Trainer.dll facts-export` 导出 `facts.json`，再由 `AEAssist4.JobFacts.Codegen.dll --generate` 生成 `Generated/Facts.g.cs`（`GeneratedFacts.FactsHash` 喂给 `IJobPack.FactsHash`），门禁用 `--verify` 逐字节核对。
-- **手写常量模式**（参考机工/白魔/战士）：在 `<Job>JobFacts.cs` 中定义常量并计算 SHA-256 哈希。
+各职业包在 `<Job>JobFacts.cs` 中直接定义事实常量并计算 SHA-256 `FactsHash`（参考诗人/机工/白魔/战士/绘灵），由 `AcrTests` 的哈希一致性测试核对。
 
 ## 6. 自动发现与热重载
 
@@ -67,7 +65,7 @@ acr/src/AEAssist4.JobPack.<Job>/
 | 世界动作/威力/量谱结算与多世界隔离 | `acr/test/AEAssist4.CombatRoutine.AcrTests/World/` |
 | 探针行与时间轴 `jobGauge` 字段 | `acr/test/AEAssist4.CombatRoutine.AcrTests/` |
 | 真机量谱映射 | `test/AEAssist4.CombatRoutine.Tests/Contracts/JobGaugeMappingTests.cs` |
-| 事实哈希一致性 | `acr/test/AEAssist4.CombatRoutine.Fidelity/FactsReconciliationTests.cs` |
+| 事实哈希一致性 | `acr/test/AEAssist4.CombatRoutine.AcrTests/` |
 
 宿主机制测试的最小合成参考见 `test/AEAssist4.HostTestKit/TestJobPack.cs`。
 
@@ -77,10 +75,9 @@ acr/src/AEAssist4.JobPack.<Job>/
 dotnet build AEAssist4.sln -c Debug -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
 dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll ai-run --config=Debug
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10
 ```
 
 实物参考：`acr/src/AEAssist4.JobPack.Bard/`、`Machinist/`、`WhiteMage/`、`Warrior/`。

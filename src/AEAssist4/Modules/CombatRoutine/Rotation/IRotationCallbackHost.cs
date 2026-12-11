@@ -53,6 +53,10 @@ public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
     IReadOnlyList<string> CustomUiTabKeys => [];
     /// <summary>在租约与异常限流保护下绘制指定的自定义 UI 页签。</summary>
     void DrawCustomUiTab(string tabNameKey, ICustomUiTabContext context) { }
+    /// <summary>本 rotation 声明的独立工具面板元数据（只存纯值与字符串，不持有包对象引用）。</summary>
+    IReadOnlyList<StandalonePanelDescriptor> StandalonePanels => [];
+    /// <summary>在租约与异常限流保护下绘制指定的独立工具面板。</summary>
+    void DrawStandalonePanel(string panelKey, IAcrPanelContext context) { }
     /// <summary>本 rotation 声明的命名事实；时间轴条件按名字读它们。</summary>
     IReadOnlyList<RotationFactDeclaration> FactDeclarations => [];
     /// <summary>本 rotation 当前的命名事实值；时间轴 Tick 时读它。</summary>
@@ -65,6 +69,9 @@ public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
     ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch);
     PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) => PlanStepResult.Wait;
     NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch) => NamedCommandResult.Rejected;
+    /// <summary>调用命名命令并传入可选时间轴参数。</summary>
+    NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch, IReadOnlyDictionary<string, TimelineValue>? arguments)
+        => InvokeNamedCommand(frame, commandName, epoch);
     /// <summary>"进入"通知：rotation 被选中时调用一次。失败时返回 <see cref="LifecycleNoticeResult.Faulted"/>，不抛。</summary>
     LifecycleNoticeResult OnEnter() => LifecycleNoticeResult.Success;
     /// <summary>"退出"通知：停手、切职、被替换或会话关闭前调用一次。失败时返回 <see cref="LifecycleNoticeResult.Faulted"/>，不抛。</summary>

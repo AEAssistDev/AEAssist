@@ -1832,9 +1832,17 @@ public sealed class SimulatedCombatWorldTests
     [Fact]
     public void SteadyStatePublishingDoesNotAllocate()
     {
-        var controller = new BardScenarioController();
-        controller.Select(BardSimulatorScenario.Area);
-        var world = controller.World;
+        var world = new SimulatedCombatWorld();
+        world.DeclareRange(BardActionTable.BardDefaults);
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Bard, Level = 100 });
+        world.SetEntities(
+        [
+            Dummy(1, 100_000) with { Snapshot = Dummy(1, 100_000).Snapshot with { Category = CombatEntityCategory.Friendly, IsHostile = false } },
+            Dummy(7, 1_000_000),
+            Dummy(8, 1_000_000),
+            Dummy(9, 1_000_000),
+        ]);
+        world.SetCurrentTarget(7);
         var publisher = new CombatFramePublisher(world, new TargetMemory());
         publisher.ConfigureActions([new(new("burst-shot"), 16495, (byte)ContractsActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, true)]);
 
@@ -1872,7 +1880,7 @@ public sealed class SimulatedCombatWorldTests
         // （标定来自 cast-only 参考序列的施法对齐；v2 重新标定记在 `unresolved`，方法见 `.agents/skills/fflogs-cn-data/SKILL.md`）。
         // 它是数据文件 `Schedules/lindwurm.json`（boss 轴一个 boss 一份，不是 C# 属性）；
         // 窗口数值依然不是可调参数：改它 = 改这条实战标定的证据面，必须重跑对齐。
-        FightSchedules.LoadDirectory(RepositoryRoot.HostSchedulesDirectory);
+        FightSchedules.LoadDirectory(RepositoryRoots.HostSchedulesDirectory);
         var schedule = FightSchedules.Resolve("lindwurm");
 
         var segment = Assert.Single(schedule.Segments);

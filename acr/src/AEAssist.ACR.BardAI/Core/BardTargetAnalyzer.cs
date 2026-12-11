@@ -1,0 +1,155 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
+
+namespace AEAssist.ACR.BardAI.Core;
+
+/// <summary>单帧目标分析结果纯值：主目标、可选双目标 DoT 副目标及 5y 圆 / 12y 扇形群怪计数。</summary>
+public readonly record struct BardTargetInfo(
+    bool HasPrimary,
+    EntitySnapshot Primary,
+    ulong? NativeTargetObjectId,
+    bool PrimaryDotBlacklisted,
+    bool PrimaryDying,
+    long PrimaryCausticRemainingMs,
+    long PrimaryStormRemainingMs,
+    bool HasSecondaryDotTarget,
+    EntitySnapshot SecondaryDotTarget,
+    long SecondaryCausticRemainingMs,
+    long SecondaryStormRemainingMs,
+    int AoeCircleCount,
+    int AoeConeCount);
+
+/// <summary>零分配目标分析器：准入主目标、筛选第二焦点 DoT 目标并统计诗人 5y 圆 / 12y 扇形命中数。</summary>
+public static class BardTargetAnalyzer
+{
+    /// <summary>诗人远程战技与能力技基础射程（雅尔姆）。</summary>
+    public const float WeaponRangeYalms = 25f;
+
+    /// <summary>影噬箭 / 死亡箭雨圆形范围半径（雅尔姆）。</summary>
+    public const float AoeCircleRadiusYalms = 5f;
+
+    /// <summary>百首龙牙箭扇形射程（雅尔姆）。</summary>
+    public const float AoeConeRangeYalms = 12f;
+
+    /// <summary>百首龙牙箭扇形半角（90° 扇形 = π/4 弧度）。</summary>
+    public const float AoeConeHalfAngleRadians = MathF.PI / 4f;
+
+    private const int DyingHpPercentThreshold = 5;
+    private const long MinDotLifeRemainingMs = 12_000;
+
+    /// <summary>在单帧栈上分析主目标、第二 DoT 焦点目标与 AoE 覆盖（零堆分配）。</summary>
+    public static BardTargetInfo Analyze(ICombatFrame frame, BardTimelineState timeline, long timelineNowMs)
+    {
+        if (!TargetQuery.TryAttackTarget(frame, out var primary, out var nativeTargetId, WeaponRangeYalms))
+            return default;
+
+        var primaryBlacklisted = timeline.IsDotBlacklisted(primary.DataId);
+        var primaryDying = IsDyingTarget(in primary, timeline, timelineNowMs);
+        var primaryCaustic = ReadCausticRemainingMs(frame, primary.ObjectId);
+        var primaryStorm = ReadStormRemainingMs(frame, primary.ObjectId);
+
+        var entities = frame.Entities.Span;
+        var circleCount = primary.PositionYalms is not null
+            ? TargetQuery.CountHostileInCircle(entities, primary.PositionYalms, AoeCircleRadiusYalms)
+            : 1;
+        if (circleCount == 0 && primary.IsHostile == true)
+            circleCount = 1;
+
+        var coneCount = CountConeHits(frame.Player, in primary, entities);
+
+        var hasSecondary = false;
+        EntitySnapshot secondary = default;
+        var secondaryCaustic = 0L;
+        var secondaryStorm = 0L;
+
+        // 仅在 <= 2 目标顺劈窗口内寻找第二 DoT 焦点；3+ 群怪由 AoE 技能主导。
+        if (circleCount <= 2)
+        {
+            Span<ulong> candidateIds = stackalloc ulong[8];
+            var candidateCount = TargetSelection.Collect(frame, candidateIds);
+            for (var i = 0; i < candidateCount; i++)
+            {
+                var id = candidateIds[i];
+                if (id == 0 || id == primary.ObjectId)
+                    continue;
+                if (!FrameQuery.TryFindEntity(frame, id, out var candidate))
+                    continue;
+                if (candidate.IsHostile != true || candidate.IsTargetable != true || candidate.IsDead != false)
+                    continue;
+                if (FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is { } dist && dist > WeaponRangeYalms)
+                    continue;
+                if (timeline.IsDotBlacklisted(candidate.DataId) || IsDyingTarget(in candidate, timeline, timelineNowMs))
+                    continue;
+
+                hasSecondary = true;
+                secondary = candidate;
+                secondaryCaustic = ReadCausticRemainingMs(frame, candidate.ObjectId);
+                secondaryStorm = ReadStormRemainingMs(frame, candidate.ObjectId);
+                break;
+            }
+        }
+
+        return new BardTargetInfo(
+            HasPrimary: true,
+            Primary: primary,
+            NativeTargetObjectId: nativeTargetId,
+            PrimaryDotBlacklisted: primaryBlacklisted,
+            PrimaryDying: primaryDying,
+            PrimaryCausticRemainingMs: primaryCaustic,
+            PrimaryStormRemainingMs: primaryStorm,
+            HasSecondaryDotTarget: hasSecondary,
+            SecondaryDotTarget: secondary,
+            SecondaryCausticRemainingMs: secondaryCaustic,
+            SecondaryStormRemainingMs: secondaryStorm,
+            AoeCircleCount: circleCount,
+            AoeConeCount: coneCount);
+    }
+
+    private static long ReadCausticRemainingMs(ICombatFrame frame, ulong objectId) =>
+        Math.Max(0L, FrameQuery.OwnedStatusRemaining(frame, objectId, BardJobStatusIds.CausticBite, BardJobStatusIds.VenomousBite) ?? 0L);
+
+    private static long ReadStormRemainingMs(ICombatFrame frame, ulong objectId) =>
+        Math.Max(0L, FrameQuery.OwnedStatusRemaining(frame, objectId, BardJobStatusIds.Stormbite, BardJobStatusIds.Windbite) ?? 0L);
+
+    private static bool IsDyingTarget(in EntitySnapshot entity, BardTimelineState timeline, long timelineNowMs)
+    {
+        if (entity.IsDummy == true)
+            return false;
+
+        if (timeline.FightEndMs is { } fightEnd && fightEnd - timelineNowMs < MinDotLifeRemainingMs)
+            return true;
+
+        if (timeline.TargetDespawnMs(entity.DataId) is { } despawn && despawn - timelineNowMs < MinDotLifeRemainingMs)
+            return true;
+
+        if (entity.IsBoss != true && FrameQuery.HpPercent(in entity) is <= DyingHpPercentThreshold)
+            return true;
+
+        return false;
+    }
+
+    private static int CountConeHits(in PlayerSnapshot player, in EntitySnapshot primary, ReadOnlySpan<EntitySnapshot> entities)
+    {
+        if (player.PositionYalms is not { } origin || primary.PositionYalms is not { } targetPos)
+            return primary.IsHostile == true ? 1 : 0;
+
+        var delta = targetPos - origin;
+        var facing = delta.X != 0f || delta.Z != 0f
+            ? MathF.Atan2(delta.X, delta.Z)
+            : player.FacingRadians ?? 0f;
+
+        var cone = new AoeCone(origin, facing, AoeConeRangeYalms, AoeConeHalfAngleRadians);
+        if (!cone.Contains(primary))
+            return 0;
+
+        var count = 0;
+        foreach (ref readonly var entity in entities)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && cone.Contains(entity))
+                count++;
+        }
+
+        return count;
+    }
+}

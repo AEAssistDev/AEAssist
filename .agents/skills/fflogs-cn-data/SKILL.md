@@ -1,13 +1,12 @@
 ---
 name: fflogs-cn-data
-description: 下载/分析国服 FFLogs (cn.fflogs.com) v2 数据时使用——战斗施法序列、damage/cast/deaths、boss 轴草稿，供模拟器 FightSchedule/训练器数据用。
+description: 下载/分析国服 FFLogs (cn.fflogs.com) v2 数据时使用——战斗施法序列、damage/cast/deaths 与 boss 轴草稿，供模拟器 FightSchedule 与时间轴生成用。
 ---
 
 # CN FFLogs v2 数据通道
 
-目标场景：拿某场战斗的诗人序列与敌方事件，归一成训练器/模拟器可吃的参考序列与 boss 轴草稿。
-**只走 v2 OAuth GraphQL**；v1 端点不在活树代码里，盘上的历史脚本见 `artifacts/fflogs/`，不由任何命令调用，
-不再作为数据来源。
+目标场景：拉取 FFLogs v2 战斗事件，归一成时间轴生成与模拟器可消费的参考序列和 boss 轴草稿。
+**只走 v2 OAuth GraphQL**；v1 端点不在活树代码里，盘上的历史脚本见 `artifacts/fflogs/`，不再作为数据来源。
 
 ## API 事实
 
@@ -22,33 +21,7 @@ description: 下载/分析国服 FFLogs (cn.fflogs.com) v2 数据时使用——
 - 2026-10-24 实测整站 503（body `Temporarily offline for maintenance.`）是服务端维护，不是本机网络；
   别换凭据、别按每块重试跑整场。
 
-## 缓存与命令
+## 下游与时间轴生成
 
-训练器把一份 fight 落到 `artifacts/fflogs/v2/<report>/f<fight>/`（`meta.json` / `actors.json` /
-`events.jsonl`，缺一即视为没有缓存；写是原子的）。子命令：
-
-```powershell
-# 下载/探针/导入参考序列
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fflogs-v2-fetch --report=<code> --fight=<id>
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fflogs-v2-probe --report=<code> --fight=<id>
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fflogs-v2-import --report=<code> --fight=<id>
-
-# 单数据集 boss 轴草稿（schema 2）
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll fflogs-v2-schedule `
-  --report=<code> --fight=<id> --id=<kebab-id> [--length-ms=390000]
-```
-
-- `fflogs-v2-schedule` 只用**一份**缓存数据集：诗人 cast gap 找停手，gap 内有诗人 damage 事件就剔除；
-  输出 `artifacts/fflogs/schedules/<id>.json`（schema 2），落盘前过 `FightScheduleFile.Parse`。
-- 它是**单 parse 初稿**：top-20 共识与 target DataId 都写进 `unresolved`，人工复核后才拷进
-  `test/AEAssist4.Simulation/Schedules/`。不要把它当成多份 parse 的共识轴。
-- 凭据缺失退出码 2；503 退出码 1 并直说维护中。
-
-## 下游
-
-- 参考循环：`reference-sequences.jsonl`（一行一个 parse，`target` 是分类不是 actor id），
-  消费者是重放、`intent-match`、`dot-timing`、`window-order`、`proc-script`。
-- boss 轴：`test/AEAssist4.Simulation/Schedules/*.json`（schema 2，契约
-  `docs/contracts/fight-schedule.md`），宿主 `FightSchedules.LoadDirectory` 注册，训练器/模拟器
-  `--schedule=<id>` 直接用。
-- `gaugeupdate` 的量谱 id / `data1..4` 解码在 `FflogsV2Gauge`；诗心证据等级见 `FflogsV2Reading`。
+- boss 轴：`test/AEAssist4.Simulation/Schedules/*.json`（schema 4，契约 `docs/contracts/fight-schedule.md`），宿主 `FightSchedules.LoadDirectory` 注册，模拟器 `--schedule=<id>` 直接使用。
+- 从 FFLogs 原始 JSON / 事件生成 `.encounter.json` 与 `.job.json` 见 `aeassist4-encounter-timeline` 与 `acr/tools/AEAssist4.Timeline.Validator/`（`Timeline.Validator.dll generate-encounter` / `analyze-encounter` / `validate`）。

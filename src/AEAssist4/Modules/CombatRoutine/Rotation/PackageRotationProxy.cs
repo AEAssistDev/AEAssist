@@ -54,6 +54,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public ActionCatalog ActionCatalog => Metadata.ActionCatalog;
     public IReadOnlyList<ICustomUiTab> CustomUiTabs => Metadata.CustomUiTabs;
     public IReadOnlyList<string> CustomUiTabKeys => _callbacks.CustomUiTabKeys;
+    public IReadOnlyList<StandalonePanelDescriptor> StandalonePanels => _callbacks.StandalonePanels;
     public IReadOnlyList<RotationFactDeclaration> FactDeclarations => _facts.Declarations;
     public ITimelineFactSource? FactSource => _facts;
     public IReadOnlyDictionary<string, SettingValue>? SettingsValues { get; set; }
@@ -113,11 +114,14 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     }
 
     public NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch)
+        => InvokeNamedCommand(frame, commandName, epoch, null);
+
+    public NamedCommandResult InvokeNamedCommand(ICombatFrame frame, string commandName, long epoch, IReadOnlyDictionary<string, TimelineValue>? arguments)
     {
         // 未命中表示无此 command；回调失败保守 Rejected。
         if (Faulted || !_callbacks.Commands.TryGetValue(commandName, out var id))
             return NamedCommandResult.Rejected;
-        var state = (Frame: frame, Context: new NamedCommandContext(epoch, Invocation(InvocationKind.NamedCommand, commandName), SettingsValues, _facts));
+        var state = (Frame: frame, Context: new NamedCommandContext(epoch, Invocation(InvocationKind.NamedCommand, commandName), SettingsValues, _facts, arguments));
         var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.NamedCommand, in state,
             static (callback, s) => ((NamedCommandCallback)callback)(s.Frame, s.Context));
         Observe(result);
@@ -178,6 +182,18 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.CustomUiTab, in context, static (callback, ctx) =>
         {
             ((Action<ICustomUiTabContext>)callback)(ctx);
+            return 0;
+        });
+        Observe(result);
+    }
+
+    public void DrawStandalonePanel(string panelKey, IAcrPanelContext context)
+    {
+        if (Faulted || _callbacks.StandalonePanelCallbacks is null || !_callbacks.StandalonePanelCallbacks.TryGetValue(panelKey, out var id))
+            return;
+        var result = _registry.Invoke(id, _sessionKey, PackageCallbackKind.StandalonePanel, in context, static (callback, ctx) =>
+        {
+            ((Action<IAcrPanelContext>)callback)(ctx);
             return 0;
         });
         Observe(result);
@@ -252,4 +268,8 @@ public sealed class PackageCallbackMap
     public IReadOnlyList<string> CustomUiTabKeys { get; init; } = [];
     /// <summary>自定义 UI 页签绘制 cell 映射。</summary>
     public Dictionary<string, CallbackId>? CustomUiTabs { get; init; }
+    /// <summary>独立工具面板元数据（声明顺序；纯值与字符串，不持有包对象引用）。</summary>
+    public IReadOnlyList<StandalonePanelDescriptor> StandalonePanels { get; init; } = [];
+    /// <summary>独立工具面板绘制 cell 映射。</summary>
+    public Dictionary<string, CallbackId>? StandalonePanelCallbacks { get; init; }
 }

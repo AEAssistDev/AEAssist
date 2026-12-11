@@ -62,8 +62,8 @@
       "bytesPerFrame": 96
     },
     {
-      "name": "scenario decisions",
-      "bytesPerFrame": 324.8072
+      "name": "bard decisions",
+      "bytesPerFrame": 0.05
     },
     {
       "name": "machinist decisions",

@@ -1,0 +1,705 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Log;
+using AEAssist4.Framework.Windows;
+using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Layout;
+using AEAssist4.ImGuiEx.Primitives;
+using AEAssist4.ImGuiEx.Safety;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
+
+namespace AEAssist4.CombatRoutine.Ui;
+
+// ACR 总览独立浮窗（Popup 3）：左侧导航栏 + 右侧内容区，统一收纳更新日志、循环设置、
+// 自定义面板（含热键录制与冲突提示）、自定义样式（含实时迷你预览）、独立面板与自定义页签。
+internal sealed class AcrHubWindow
+{
+    private const string HotkeyRecordingBadge = "…";
+
+    private readonly IBindingDispatcher _dispatcher;
+    private readonly HotkeyCapture? _hotkeyCapture;
+    private readonly HotkeyIconSkin _skin;
+    private readonly CustomUiTabContext _customUiTabContext = new();
+    private readonly AcrPanelContext _inlinePanelContext = new(isPoppedOut: false);
+    private int _selectedNavIndex;
+    private bool _resetDefaultsPending;
+    private bool _hotkeyPageSeen;
+    private bool _previewPillOn = true;
+
+    public AcrHubWindow(IBindingDispatcher dispatcher, HotkeyCapture? hotkeyCapture, HotkeyIconSkin skin)
+    {
+        _dispatcher = dispatcher;
+        _hotkeyCapture = hotkeyCapture;
+        _skin = skin;
+    }
+
+    // 导航条目描述符（纯数据，便于无头测试）。
+    internal readonly record struct HubSectionEntry(
+        string Key,
+        string Label,
+        string? Badge,
+        int FixedIndex,
+        string? PanelKey = null,
+        string? CustomTabKey = null);
+
+    // 根据当前 rotation 声明与布局构建左导航列表（纯函数，可在无头测试中断言）。
+    internal static IReadOnlyList<HubSectionEntry> BuildNavigationEntries(
+        IReadOnlyList<StandalonePanelDescriptor> standalonePanels,
+        IReadOnlyList<string> customTabKeys,
+        OverlayLayout layout,
+        Func<string, string> localize)
+    {
+        var entries = new List<HubSectionEntry>(4 + standalonePanels.Count + customTabKeys.Count)
+        {
+            new("changelog", localize("combat.hub_nav_changelog"), null, 0), // 更新日志
+            new("settings", localize("combat.hub_nav_settings"), null, 1),   // 循环设置
+            new("panels", localize("combat.hub_nav_panels"), null, 2),       // 自定义面板
+            new("style", localize("combat.hub_nav_style"), null, 3),         // 自定义样式
+        };
+
+        for (var i = 0; i < standalonePanels.Count; i++)
+        {
+            var panel = standalonePanels[i];
+            var popped = IsPanelPoppedOut(layout, panel.PanelKey, panel.DefaultPoppedOut);
+            var badge = popped ? localize("combat.hub_badge_popped") : null; // 独立
+            entries.Add(new($"panel:{panel.PanelKey}", localize(panel.TitleKey), badge, -1, PanelKey: panel.PanelKey));
+        }
+
+        for (var i = 0; i < customTabKeys.Count; i++)
+        {
+            var tabKey = customTabKeys[i];
+            entries.Add(new($"tab:{tabKey}", localize(tabKey), null, -1, CustomTabKey: tabKey));
+        }
+
+        return entries;
+    }
+
+    private static bool IsPanelPoppedOut(OverlayLayout layout, string panelKey, bool defaultPoppedOut)
+    {
+        for (var i = 0; i < layout.StandalonePanels.Count; i++)
+        {
+            if (string.Equals(layout.StandalonePanels[i].PanelKey, panelKey, StringComparison.Ordinal))
+                return layout.StandalonePanels[i].PoppedOut;
+        }
+        return defaultPoppedOut;
+    }
+
+    // 重置瞬时状态（切换会话 / 卸载 ACR 时调用）。
+    public void Reset()
+    {
+        _selectedNavIndex = 0;
+        _resetDefaultsPending = false;
+        _hotkeyPageSeen = false;
+        _hotkeyCapture?.Cancel();
+    }
+
+    // 在每帧 Update 调用：只要自定义面板（含热键录制）上一帧未渲染（切换页签或关闭窗口），立刻作废录制态。
+    public void TickHotkeyRecording()
+    {
+        if (_hotkeyPageSeen)
+        {
+            _hotkeyPageSeen = false;
+            return;
+        }
+        _hotkeyCapture?.Cancel();
+    }
+
+    public void Draw(IRotationUiSession session, LoadedRotation? rotation, Func<OverlayLayout, bool> applyLayout)
+    {
+        var layout = session.OverlayLayout;
+        if (!layout.HubOpen)
+            return;
+
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.SetNextWindowSize(new Vector2(680f * scale, 480f * scale), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(520f * scale, 360f * scale), new Vector2(float.MaxValue, float.MaxValue));
+
+        var rotationTitle = rotation?.DisplayName ?? session.Owner.Rotation.RotationId.Value;
+        var hubTitle = App.Loc("combat.hub_window_title", rotationTitle); // ACR 总览 - {0}
+        var open = true;
+        using var window = UiWindow.Begin($"{hubTitle}###acr-hub-{session.Owner.Rotation.RotationId.Value}", ref open, ImGuiWindowFlags.NoCollapse);
+        if (!open)
+        {
+            applyLayout(OverlayLayoutEdit.SetHubOpen(layout, false));
+            _hotkeyCapture?.Cancel();
+            return;
+        }
+
+        if (!window.Visible)
+            return;
+
+        var standalonePanels = rotation?.Rotation.StandalonePanels ?? [];
+        var customTabKeys = rotation?.Rotation.CustomUiTabKeys ?? [];
+        var entries = BuildNavigationEntries(standalonePanels, customTabKeys, layout, static key => App.Loc(key));
+
+        var navItems = new NavRailItem[entries.Count];
+        for (var i = 0; i < entries.Count; i++)
+            navItems[i] = new NavRailItem(entries[i].Key, entries[i].Label, entries[i].Badge);
+
+        NavRailLayout.DrawNavigation(
+            $"##acr-hub-nav-{session.Owner.Rotation.RotationId.Value}",
+            navItems,
+            ref _selectedNavIndex,
+            165f,
+            index =>
+            {
+                var entry = entries[index];
+                switch (entry.FixedIndex)
+                {
+                    case 0:
+                        DrawChangelogPage(session);
+                        break;
+                    case 1:
+                        DrawSettingsPage(session);
+                        break;
+                    case 2:
+                        DrawCustomPanelsPage(session, rotation, applyLayout);
+                        break;
+                    case 3:
+                        DrawStylePage(session, applyLayout);
+                        break;
+                    default:
+                        if (entry.PanelKey is not null && rotation is not null)
+                            DrawStandalonePanelInline(session, rotation, standalonePanels, entry.PanelKey, applyLayout);
+                        else if (entry.CustomTabKey is not null && rotation is not null)
+                            DrawLegacyCustomTab(rotation, entry.CustomTabKey);
+                        break;
+                }
+            });
+    }
+
+    private static void DrawChangelogPage(IRotationUiSession session)
+    {
+        var entries = session.Definition.Changelog;
+        if (entries.Count == 0)
+        {
+            UiText.Disabled(App.Loc("combat.hub_changelog_empty")); // 当前 ACR 未声明更新日志。
+            return;
+        }
+
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var item = entries[i];
+            var cardTitle = $"{item.Version}  ({item.Date})  {App.Loc(item.TitleKey)}";
+            var bullets = item.ItemKeys;
+            new Card
+            {
+                Id = $"hub-changelog-{session.Owner.Rotation.RotationId.Value}-{i}",
+                Label = cardTitle,
+                ContentsAction = () =>
+                {
+                    if (bullets.Count == 0)
+                    {
+                        UiText.Disabled("-");
+                        return;
+                    }
+                    for (var b = 0; b < bullets.Count; b++)
+                        UiText.Bullet(App.Loc(bullets[b])); // 更新日志条目（由 ACR 声明）
+                },
+            }.Draw();
+            UiLayout.Spacer();
+        }
+    }
+
+    private void DrawSettingsPage(IRotationUiSession session)
+    {
+        if (AcrComponentRenderer.UnsavedSettingsNotice(session) is { } unsaved)
+        {
+            StatusBadge.Warning(App.Loc("combat.settings_unsaved", unsaved)); // 设置未能保存（{0}），重启后会回退；详见日志
+            UiLayout.Spacer();
+        }
+
+        var hasControls = session.Definition.Controls.Count > 0;
+        var hasSettings = session.Definition.Settings.Count > 0;
+        if (!hasControls && !hasSettings)
+        {
+            UiText.Disabled(App.Loc("combat.hub_settings_empty")); // 当前 ACR 未声明可配置项。
+            return;
+        }
+
+        if (hasControls)
+        {
+            AcrComponentRenderer.DrawComponentsInCards(
+                session,
+                session.Definition.Controls,
+                settings: false,
+                _dispatcher,
+                "hub-controls",
+                App.Loc("combat.hub_controls_group")); // 控制开关
+        }
+
+        if (hasSettings)
+        {
+            AcrComponentRenderer.DrawComponentsInCards(
+                session,
+                session.Definition.Settings,
+                settings: true,
+                _dispatcher,
+                "hub-settings",
+                App.Loc("combat.hub_settings_group")); // 高级设置
+        }
+
+        UiLayout.Spacer();
+        DrawResetDefaults(session);
+    }
+
+    private void DrawResetDefaults(IRotationUiSession session)
+    {
+        if (ScaledButton.Draw(_resetDefaultsPending
+                ? App.Loc("combat.reset_defaults_confirm") // 再点一次确认恢复默认
+                : App.Loc("combat.reset_defaults")))        // 恢复本页默认值
+        {
+            if (!_resetDefaultsPending)
+            {
+                _resetDefaultsPending = true;
+                return;
+            }
+
+            _resetDefaultsPending = false;
+            if (DefaultsReset.Apply(session) == 0)
+                CoreLogger.Warning("ACR defaults reset wrote nothing.");
+        }
+
+        if (_resetDefaultsPending && !ImGui.IsItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            _resetDefaultsPending = false;
+    }
+
+    private void DrawCustomPanelsPage(IRotationUiSession session, LoadedRotation? rotation, Func<OverlayLayout, bool> applyLayout)
+    {
+        _hotkeyPageSeen = true;
+
+        var layout = session.OverlayLayout;
+        if (ScaledButton.Draw(App.Loc("combat.overlay_show_all"))) // 全部显示
+            applyLayout(OverlayLayoutEdit.SetAllVisible(layout, true));
+        UiLayout.SameLine(() =>
+        {
+            if (ScaledButton.Draw(App.Loc("combat.overlay_hide_all"))) // 全部隐藏
+                applyLayout(OverlayLayoutEdit.SetAllVisible(session.OverlayLayout, false));
+        });
+
+        UiLayout.Spacer();
+
+        var conflicts = HotkeyConflicts.Find(session.Definition.Hotkeys, session);
+        var coveredHotkeys = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var i = 0; i < session.OverlayLayout.Panes.Count; i++)
+        {
+            var pane = session.OverlayLayout.Panes[i];
+            var kind = OverlayItemHelper.PaneKind(session, pane.PaneKey);
+            if (kind == OverlayPaneKind.Hotkeys)
+            {
+                foreach (var k in pane.Order)
+                    coveredHotkeys.Add(k);
+            }
+            DrawPaneCard(session, pane, kind, conflicts, applyLayout);
+            UiLayout.Spacer();
+        }
+
+        // 兜底：若存在未放入任何热键窗格的热键，单独列出一卡以便用户改键。
+        var orphanHotkeys = new List<RotationHotkey>();
+        foreach (var hotkey in session.Definition.Hotkeys)
+        {
+            if (!coveredHotkeys.Contains(hotkey.Key))
+                orphanHotkeys.Add(hotkey);
+        }
+
+        if (orphanHotkeys.Count > 0)
+        {
+            new Card
+            {
+                Id = $"hub-orphan-hotkeys-{session.Owner.Rotation.RotationId.Value}",
+                Label = App.Loc("combat.rotation_hotkeys"), // 热键
+                ContentsAction = () =>
+                {
+                    for (var i = 0; i < orphanHotkeys.Count; i++)
+                        DrawHotkeyBindingRow(session, orphanHotkeys[i], conflicts);
+                },
+            }.Draw();
+        }
+    }
+
+    private void DrawPaneCard(
+        IRotationUiSession session,
+        OverlayPaneLayout pane,
+        OverlayPaneKind? kind,
+        IReadOnlySet<string> conflicts,
+        Func<OverlayLayout, bool> applyLayout)
+    {
+        var title = OverlayItemHelper.ResolvePaneDisplayTitle(session, pane.PaneKey);
+        new Card
+        {
+            Id = $"hub-pane-{session.Owner.Rotation.RotationId.Value}-{pane.PaneKey}",
+            Label = title,
+            ContentsAction = () =>
+            {
+                ConfigCheckbox.Draw($"{App.Loc("combat.overlay_visible")}##vis-{pane.PaneKey}", pane.Visible, visible => // 显示
+                    applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, p => p with { Visible = visible })));
+
+                UiLayout.SameLine(() =>
+                    ConfigCheckbox.Draw($"{App.Loc("combat.overlay_locked")}##lock-{pane.PaneKey}", pane.Locked, locked => // 锁定
+                        applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, p => p with { Locked = locked }))));
+
+                var perRow = pane.PerRow;
+                UiLayout.Width(180f, () =>
+                {
+                    if (UiInput.SliderInt($"{App.Loc("combat.overlay_per_row")}##row-{pane.PaneKey}", ref perRow, OverlayLayoutLimits.MinPerRow, OverlayLayoutLimits.MaxPerRow)) // 每行个数
+                        applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, p => p with { PerRow = perRow }));
+                });
+
+                var paneAlpha = (float)pane.Alpha;
+                UiLayout.Width(180f, () =>
+                {
+                    if (UiInput.SliderFloat($"{App.Loc("combat.overlay_alpha")}##alpha-{pane.PaneKey}", ref paneAlpha, (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha)) // 背景不透明度
+                        applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, p => p with { Alpha = paneAlpha }));
+                });
+
+                var x = pane.X;
+                UiLayout.Width(100f, () =>
+                {
+                    if (UiInput.DragFloat($"{App.Loc("combat.overlay_position_x")}##x-{pane.PaneKey}", ref x, 1f)) // 位置 X
+                        applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, p => p with { X = x }));
+                });
+                var y = pane.Y;
+                UiLayout.SameLine(() => UiLayout.Width(100f, () =>
+                {
+                    if (UiInput.DragFloat($"{App.Loc("combat.overlay_position_y")}##y-{pane.PaneKey}", ref y, 1f)) // 位置 Y
+                        applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, p => p with { Y = y }));
+                }));
+                UiLayout.SameLine(() =>
+                {
+                    if (ScaledButton.Draw($"{App.Loc("combat.overlay_recentre")}##recentre-{pane.PaneKey}")) // 重置位置
+                    {
+                        var pos = OverlayGrid.NextPanePosition(OverlayItemHelper.OtherPanes(session.OverlayLayout, pane.PaneKey), ImGui.GetWindowPos(), ImGui.GetWindowSize());
+                        applyLayout(OverlayLayoutEdit.Recentre(session.OverlayLayout, pane.PaneKey, pos));
+                    }
+                });
+
+                UiLayout.Divider();
+                UiText.Disabled(App.Loc("combat.overlay_items")); // 项
+
+                for (var index = 0; index < pane.Order.Count; index++)
+                {
+                    var key = pane.Order[index];
+                    using var itemScope = ImRaii.PushId($"item-{pane.PaneKey}-{key}");
+                    var shown = !OverlayItemHelper.ContainsKey(pane.Hidden, key);
+                    var label = OverlayItemHelper.OverlayItemLabel(session, key);
+
+                    ConfigCheckbox.Draw($"{label}##show", shown, visible =>
+                        applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, target => target with
+                        {
+                            Hidden = visible
+                                ? OverlayItemHelper.WithoutKey(target.Hidden, key)
+                                : OverlayItemHelper.WithKey(target.Hidden, key),
+                        })));
+
+                    UiLayout.SameLine(() =>
+                    {
+                        if (ScaledButton.Small($"{App.Loc("combat.list_move_up")}##up")) // 上移
+                            MovePaneItem(session, pane, index, index - 1, applyLayout);
+                    });
+                    UiLayout.SameLine(() =>
+                    {
+                        if (ScaledButton.Small($"{App.Loc("combat.list_move_down")}##down")) // 下移
+                            MovePaneItem(session, pane, index, index + 1, applyLayout);
+                    });
+
+                    if (kind == OverlayPaneKind.Hotkeys && FindHotkey(session.Definition.Hotkeys, key) is { } hotkey)
+                    {
+                        UiLayout.SameLine(() => DrawInlineHotkeyControls(session, hotkey, conflicts));
+                    }
+                }
+            },
+        }.Draw();
+    }
+
+    private void DrawHotkeyBindingRow(IRotationUiSession session, RotationHotkey hotkey, IReadOnlySet<string> conflicts)
+    {
+        using var scope = ImRaii.PushId($"orphan-hk-{hotkey.Key}");
+        UiText.Label(App.Loc(hotkey.LabelKey)); // 热键标签（由 ACR 声明）
+        UiLayout.SameLine(() => DrawInlineHotkeyControls(session, hotkey, conflicts));
+    }
+
+    private void DrawInlineHotkeyControls(IRotationUiSession session, RotationHotkey hotkey, IReadOnlySet<string> conflicts)
+    {
+        var recording = _hotkeyCapture?.RecordingFor is { } rec && string.Equals(rec, hotkey.Key, StringComparison.Ordinal);
+        var (enabled, chord) = session.ReadHotkey(hotkey.Key);
+        var badge = recording ? HotkeyRecordingBadge : HotkeyFormatter.Format(chord);
+
+        if (_hotkeyCapture is not null)
+        {
+            var buttonLabel = recording
+                ? $"{HotkeyRecordingBadge}##rec"
+                : $"{(string.IsNullOrEmpty(badge) ? App.Loc("combat.hub_hotkey_bind") : badge)}##rec"; // 绑定
+            var pressed = ScaledButton.Small(buttonLabel);
+            var hovered = ImGui.IsItemHovered();
+            var rightClicked = hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Right);
+
+            if (recording)
+            {
+                if (pressed || rightClicked || ImGui.IsKeyPressed(ImGuiKey.Escape))
+                {
+                    _hotkeyCapture.Cancel();
+                }
+                else if (_hotkeyCapture.TakeCapturedChord() is { } captured)
+                {
+                    session.SetHotkey(hotkey.Key, enabled, captured);
+                    _hotkeyCapture.Cancel();
+                }
+            }
+            else if (pressed)
+            {
+                _hotkeyCapture.Begin(hotkey.Key);
+            }
+
+            if (hovered)
+            {
+                var tip = $"{HotkeyFormatter.Describe(chord)}\n" + (recording
+                    ? App.Loc("combat.hotkey_recording")   // 按下要绑定的键…（再点一次、Esc 或右键取消）
+                    : App.Loc("combat.hotkey_tile_hint")); // 左键改键，右键启用或禁用
+                UiTooltip.ForLast(tip);
+            }
+        }
+        else if (!string.IsNullOrEmpty(badge))
+        {
+            KeyCap.Draw(badge);
+        }
+
+        UiLayout.SameLine(() =>
+        {
+            ConfigCheckbox.Draw($"{App.Loc("combat.hub_hotkey_enabled")}##en", enabled, next => // 启用
+                session.SetHotkey(hotkey.Key, next, chord));
+        });
+
+        if (conflicts.Contains(hotkey.Key))
+        {
+            UiLayout.SameLine(() => StatusBadge.Warning(App.Loc("combat.hotkey_conflict"))); // 与其他热键同键位
+        }
+    }
+
+    private static void MovePaneItem(IRotationUiSession session, OverlayPaneLayout pane, int from, int to, Func<OverlayLayout, bool> applyLayout)
+    {
+        if (OrderedListEdit.Move(pane.Order, from, to) is not { } moved)
+            return;
+        applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, target => target with { Order = moved }));
+    }
+
+    private void DrawStylePage(IRotationUiSession session, Func<OverlayLayout, bool> applyLayout)
+    {
+        var layout = session.OverlayLayout;
+
+        new Card
+        {
+            Id = $"hub-style-theme-{session.Owner.Rotation.RotationId.Value}",
+            Label = App.Loc("combat.hub_style_theme_section"), // 主题与配色
+            ContentsAction = () =>
+            {
+                UiText.Disabled(App.Loc("combat.hub_style_presets")); // 主题色预设
+                for (var i = 0; i < OverlayItemHelper.AccentPresets.Length; i++)
+                {
+                    if (i > 0)
+                        ImGui.SameLine();
+                    var preset = OverlayItemHelper.AccentPresets[i];
+                    var presetLabel = App.Loc(preset.LabelKey); // 预设色名称
+                    using var colorPush = UiColors.Push(ImGuiCol.Button, preset.ToVector4());
+                    using var hoverPush = UiColors.Push(ImGuiCol.ButtonHovered, UiColors.ScaleRgb(preset.ToVector4(), 1.15f));
+                    using var activePush = UiColors.Push(ImGuiCol.ButtonActive, UiColors.ScaleRgb(preset.ToVector4(), 0.85f));
+                    if (ScaledButton.Draw($"{presetLabel}##preset-{preset.Key}"))
+                        applyLayout(OverlayLayoutEdit.SetAccentColor(session.OverlayLayout, preset.R, preset.G, preset.B));
+                }
+
+                var accent = session.OverlayLayout.AccentColor;
+                var color = new Vector3((float)accent[0], (float)accent[1], (float)accent[2]);
+                UiLayout.Width(220f, () =>
+                {
+                    if (UiInput.Color(App.Loc("combat.overlay_accent"), ref color)) // 主色
+                        applyLayout(OverlayLayoutEdit.SetAccentColor(session.OverlayLayout, color.X, color.Y, color.Z));
+                });
+            },
+        }.Draw();
+
+        UiLayout.Spacer();
+
+        new Card
+        {
+            Id = $"hub-style-dims-{session.Owner.Rotation.RotationId.Value}",
+            Label = App.Loc("combat.hub_style_dimensions_section"), // 尺寸与交互
+            ContentsAction = () =>
+            {
+                var current = session.OverlayLayout;
+                var iconSize = current.IconSize;
+                UiLayout.Width(220f, () =>
+                {
+                    if (UiInput.SliderFloat(App.Loc("combat.hub_icon_size"), ref iconSize, OverlayLayoutLimits.MinIconSize, OverlayLayoutLimits.MaxIconSize)) // 热键图标尺寸
+                        applyLayout(OverlayLayoutEdit.SetIconSize(session.OverlayLayout, iconSize));
+                });
+
+                var pillHeight = current.PillHeight;
+                UiLayout.Width(220f, () =>
+                {
+                    if (UiInput.SliderFloat(App.Loc("combat.hub_pill_height"), ref pillHeight, OverlayLayoutLimits.MinPillHeight, OverlayLayoutLimits.MaxPillHeight)) // 开关胶囊高度
+                        applyLayout(OverlayLayoutEdit.SetPillHeight(session.OverlayLayout, pillHeight));
+                });
+
+                var spacing = current.ItemSpacing;
+                UiLayout.Width(220f, () =>
+                {
+                    if (UiInput.SliderFloat(App.Loc("combat.hub_item_spacing"), ref spacing, OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing)) // 浮层项间距
+                        applyLayout(OverlayLayoutEdit.SetItemSpacing(session.OverlayLayout, spacing));
+                });
+
+                var panes = current.Panes;
+                var alpha = panes.Count > 0 ? (float)panes[0].Alpha : (float)OverlayLayoutLimits.DefaultPaneAlpha;
+                UiLayout.Width(220f, () =>
+                {
+                    if (UiInput.SliderFloat(App.Loc("combat.overlay_alpha"), ref alpha, (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha)) // 背景不透明度
+                        applyLayout(OverlayLayoutEdit.SetAllAlpha(session.OverlayLayout, alpha));
+                });
+
+                ConfigCheckbox.Draw(App.Loc("combat.hub_hide_title_when_locked"), current.HideTitleWhenLocked, hide => // 锁定时隐藏标题栏
+                    applyLayout(OverlayLayoutEdit.SetHideTitleWhenLocked(session.OverlayLayout, hide)));
+
+                UiLayout.SameLine(() =>
+                {
+                    ConfigCheckbox.Draw(App.Loc("combat.overlay_clickthrough"), current.Clickthrough, clickthrough => // 鼠标穿透
+                        applyLayout(session.OverlayLayout with { Clickthrough = clickthrough }));
+                });
+                UiTooltip.ForLast(App.Loc("combat.overlay_clickthrough_hint")); // 穿透开着的时候浮层上的按钮点不动…
+
+                UiLayout.Spacer();
+                if (ScaledButton.Draw(App.Loc("combat.hub_reset_style"))) // 恢复默认样式
+                    applyLayout(OverlayLayoutEdit.ResetStyle(session.OverlayLayout));
+
+                UiLayout.SameLine(() =>
+                {
+                    if (ScaledButton.Draw(App.Loc("combat.hub_reset_positions"))) // 重置所有窗格位置
+                        ResetAllPanePositions(session, applyLayout);
+                });
+            },
+        }.Draw();
+
+        UiLayout.Spacer();
+
+        // 实时迷你预览
+        new Card
+        {
+            Id = $"hub-style-preview-{session.Owner.Rotation.RotationId.Value}",
+            Label = App.Loc("combat.hub_style_preview"), // 实时样式预览
+            ContentsAction = () =>
+            {
+                var current = session.OverlayLayout;
+                var accent = OverlayItemHelper.ToVector4(current.AccentColor);
+                var pillLabel = App.Loc("combat.hub_preview_pill"); // 爆发
+                var pillSize = PillToggle.MeasureScreen(pillLabel, current.PillHeight, 12f);
+                if (PillToggle.Draw("##hub-preview-pill", pillLabel, _previewPillOn, accent, pillSize))
+                    _previewPillOn = !_previewPillOn;
+
+                var spacingPx = current.ItemSpacing * ImGuiHelpers.GlobalScale;
+                ImGui.SameLine(0f, spacingPx);
+
+                var tileSize = HotkeyIconSkin.CellSize(App.Loc("combat.hub_preview_hotkey"), "C+B", current.IconSize); // 热键
+                _skin.Draw(
+                    "hub-preview-tile",
+                    tileSize,
+                    null,
+                    App.Loc("combat.hub_preview_hotkey"), // 热键
+                    "C+B",
+                    enabled: true,
+                    active: false,
+                    troubled: false,
+                    logicalIconSize: current.IconSize);
+            },
+        }.Draw();
+    }
+
+    private static void ResetAllPanePositions(IRotationUiSession session, Func<OverlayLayout, bool> applyLayout)
+    {
+        var current = session.OverlayLayout;
+        var winPos = ImGui.GetWindowPos();
+        var winSize = ImGui.GetWindowSize();
+        var placed = new List<OverlayPaneLayout>(current.Panes.Count);
+        for (var i = 0; i < current.Panes.Count; i++)
+        {
+            var pane = current.Panes[i];
+            var pos = OverlayGrid.NextPanePosition(placed, winPos, winSize);
+            var updated = pane with { X = pos.X, Y = pos.Y };
+            placed.Add(updated);
+            current = OverlayLayoutEdit.Recentre(current, pane.PaneKey, pos);
+        }
+        applyLayout(current);
+    }
+
+    private void DrawStandalonePanelInline(
+        IRotationUiSession session,
+        LoadedRotation rotation,
+        IReadOnlyList<StandalonePanelDescriptor> panels,
+        string panelKey,
+        Func<OverlayLayout, bool> applyLayout)
+    {
+        StandalonePanelDescriptor? descriptor = null;
+        for (var i = 0; i < panels.Count; i++)
+        {
+            if (string.Equals(panels[i].PanelKey, panelKey, StringComparison.Ordinal))
+            {
+                descriptor = panels[i];
+                break;
+            }
+        }
+
+        if (descriptor is not { } desc)
+            return;
+
+        var poppedOut = IsPanelPoppedOut(session.OverlayLayout, panelKey, desc.DefaultPoppedOut);
+        if (ScaledButton.Draw(poppedOut
+                ? App.Loc("combat.hub_dock_back")  // 收回总览
+                : App.Loc("combat.hub_pop_out")))  // 弹出独立窗口
+        {
+            applyLayout(OverlayLayoutEdit.ToggleStandalonePanelPopout(
+                session.OverlayLayout,
+                panelKey,
+                desc.DefaultOpen,
+                desc.DefaultPoppedOut));
+            return;
+        }
+
+        UiLayout.Divider();
+
+        if (poppedOut)
+        {
+            UiText.Disabled(App.Loc("combat.hub_panel_popped_hint")); // 该面板当前已弹出为独立浮动窗口。
+            return;
+        }
+
+        try
+        {
+            rotation.Rotation.DrawStandalonePanel(panelKey, _inlinePanelContext);
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.Warning($"ACR standalone panel '{panelKey}' draw faulted: {ex.Message}");
+            StatusBadge.Error(App.Loc("combat.hub_panel_draw_error")); // 面板绘制出错，详见日志
+        }
+    }
+
+    private void DrawLegacyCustomTab(LoadedRotation rotation, string tabKey)
+    {
+        try
+        {
+            rotation.Rotation.DrawCustomUiTab(tabKey, _customUiTabContext);
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.Warning($"ACR custom UI tab '{tabKey}' draw faulted: {ex.Message}");
+            StatusBadge.Error(App.Loc("combat.hub_panel_draw_error")); // 面板绘制出错，详见日志
+        }
+    }
+
+    private static RotationHotkey? FindHotkey(IReadOnlyList<RotationHotkey> hotkeys, string key)
+    {
+        for (var i = 0; i < hotkeys.Count; i++)
+            if (string.Equals(hotkeys[i].Key, key, StringComparison.Ordinal))
+                return hotkeys[i];
+        return null;
+    }
+}

@@ -56,9 +56,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 |---|---|
 | `src/AEAssist4` | 宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`；组合根 `Framework/Di/ServiceRegistrar`。 |
 | `src/AEAssist4.Loader` | Dalamud 插件入口，零 Core 编译依赖：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `Initialize`；`OnResolving` 复用宿主共享程序集。 |
-| `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` 封装）、`Layout/`、`Controls/`、`Safety/`，不引用 Core。 |
+| `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` + `UiPopup`）、`Layout/`（`Card`、`SegmentedTabs`、`NavRailLayout`）、`Controls/`（`PillToggle`、`SegmentedStateBar`、`MetricGrid` 等）、`Safety/`，不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 11 条诊断（`AEAS0001`–`AEAS0011`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册）；测试位于 `test/AEAssist4.CombatRoutine.Tests/Analyzers/`。 |
-| `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口、身份、`CombatRoutineContractVersion` 握手、作者 UI、宿主能力门面、帧纯值、时间轴数据/查询面与 schema 校验器（`Timeline/`）。 |
+| `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口、身份、`CombatRoutineContractVersion` 握手、作者 UI（含 `StandalonePanels` / `Changelog` / `ShortLabelKey`）、参数化 `CommandSpec`、宿主能力门面、帧纯值、时间轴数据/查询面、API 文档模型与 schema 校验器（`Timeline/`）。 |
 | `src/AEAssist4.JobPack.Contracts` | 职业包 ABI：`IJobPack` / `IJobWorld`（含可选 `IJobSimulationHooks`、`CustomGaugeFieldMetadata`）/ `IJobClient`（含 `TankStance`）/ `IJobGaugeSource`、世界数据模型、`JobProbeLines`、`JobPackRegistry`。 |
 | `src/AEAssist4.Timeline.Scripting` | 时间轴 `scripts[]` 的加载期 Roslyn 动态编译：白名单元数据引用、`TimelineScriptSecurityAnalyzer` 沙箱、可回收 `TimelineScriptLoadContext`。 |
 | `test/AEAssist4.Simulation` | 零 Dalamud/Lumina 依赖的模拟战斗世界：唯一持有可变战斗状态，由虚拟时钟推进，经 `ICombatFrameSnapshotSource` 回填帧、`IMemApiAction` 应答动作。 |
@@ -69,7 +69,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ## ACR 半边（`acr/`，总说明见 `acr/AGENTS.md`）
 
-`acr/src/` 包含 5 个入口包（`BardAI` / `MachinistAI` / `PictomancerAI` / `WhiteMageAI` / `WarriorAI`）、5 个职业内容包（`AEAssist4.JobPack.Bard` / `Machinist` / `Pictomancer` / `WhiteMage` / `Warrior`，产物 `<目录名>.jobpack.dll`）与共享库 `AEAssist4.ACR.Common`；`acr/test/` 含 `AcrTests`、`Fidelity`、`Benchmarks`；`acr/tools/` 含 `BardAI.Trainer`、`BardAI.Research`、`Training`、`DataPipeline`、`JobFacts.Codegen`、`Timeline.Validator`；数据在 `acr/config/`，文档在 `acr/docs/`，规格在 `acr/openspec/`。
+`acr/src/` 包含 5 个入口包（`BardAI` / `MachinistAI` / `PictomancerAI` / `WhiteMageAI` / `WarriorAI`）、5 个职业内容包（`AEAssist4.JobPack.Bard` / `Machinist` / `Pictomancer` / `WhiteMage` / `Warrior`，产物 `<目录名>.jobpack.dll`）与共享库 `AEAssist4.ACR.Common`；`acr/test/` 含 `AcrTests` 与 `Benchmarks`；`acr/tools/` 含 `Timeline.Validator`；数据在 `acr/config/`，文档在 `acr/docs/`，规格在 `acr/openspec/`。
 
 ## 构建
 

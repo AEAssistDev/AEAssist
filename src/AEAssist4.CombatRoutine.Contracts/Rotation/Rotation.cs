@@ -23,6 +23,7 @@ public sealed class Rotation
     private Action? _dispose;
     private ActionCatalog? _catalog;
     private IReadOnlyList<ICustomUiTab>? _customUiTabs;
+    private IReadOnlyList<IAcrStandalonePanel>? _standalonePanels;
     private IReadOnlyList<RotationFactDeclaration>? _facts;
     private bool _frozen;
 
@@ -58,25 +59,31 @@ public sealed class Rotation
         return this;
     }
     /// <summary>逐声明注册一个 named command 及其 handler。重复 handler 抛异常。诊断名从 handler.Method.Name 自动派生。</summary>
-    public Rotation Command(NamedCommandCallback handler)
+    public Rotation Command(NamedCommandCallback handler) => Command(handler, null);
+
+    /// <summary>逐声明注册一个 named command 及其 handler 与可选规格。重复 handler 抛异常。诊断名从 handler.Method.Name 自动派生。</summary>
+    public Rotation Command(NamedCommandCallback handler, CommandSpec? spec)
     {
         EnsureMutable();
         ArgumentNullException.ThrowIfNull(handler);
         if (!_commandDuplicates.Add(handler)) throw new ArgumentException("Duplicate command handler.", nameof(handler));
         var name = DeriveDiagnosticName(handler.Method?.Name, $"command#{_commands.Count}");
         if (!_commandHandlers.TryAdd(name, handler)) throw new ArgumentException($"Duplicate command diagnostic name: {name}", nameof(handler));
-        _commands.Add(new(name));
+        _commands.Add(new(name) { Spec = spec });
         return this;
     }
 
     /// <summary>逐声明注册一个显式命名的 named command 及其 handler。</summary>
-    public Rotation Command(string name, NamedCommandCallback handler)
+    public Rotation Command(string name, NamedCommandCallback handler) => Command(name, handler, null);
+
+    /// <summary>逐声明注册一个显式命名的 named command 及其 handler 与可选规格。</summary>
+    public Rotation Command(string name, NamedCommandCallback handler, CommandSpec? spec)
     {
         EnsureMutable();
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(handler);
         if (!_commandHandlers.TryAdd(name, handler)) throw new ArgumentException($"Duplicate command diagnostic name: {name}", nameof(handler));
-        _commands.Add(new(name));
+        _commands.Add(new(name) { Spec = spec });
         return this;
     }
     /// <summary>设置循环的 UI 定义。</summary>
@@ -138,6 +145,21 @@ public sealed class Rotation
         return this;
     }
 
+    /// <summary>声明 ACR 独立工具面板集合。每个面板必须有非空唯一的 PanelKey 与非空 TitleKey。</summary>
+    public Rotation StandalonePanels(params IAcrStandalonePanel[] panels)
+    {
+        EnsureMutable();
+        ArgumentNullException.ThrowIfNull(panels);
+        if (panels.Length == 0) throw new ArgumentException("At least one standalone panel is required.", nameof(panels));
+        if (panels.Any(p => p is null || string.IsNullOrWhiteSpace(p.PanelKey) || string.IsNullOrWhiteSpace(p.TitleKey)))
+            throw new ArgumentException("Standalone panel PanelKey and TitleKey are required.", nameof(panels));
+        var keys = panels.Select(p => p.PanelKey).ToArray();
+        if (keys.Distinct(StringComparer.Ordinal).Count() != keys.Length)
+            throw new ArgumentException("Duplicate standalone panel PanelKey.", nameof(panels));
+        _standalonePanels = Array.AsReadOnly(panels.ToArray());
+        return this;
+    }
+
     public FrozenRotation Freeze()
     {
         EnsureMutable();
@@ -150,9 +172,15 @@ public sealed class Rotation
             || InvalidKeys(commands.Select(x => x.Name))
             || plans.Any(x => x.Steps.Count == 0 || InvalidKeys(x.Steps.Select(step => step.Key)) || x.Callback is null))
             throw new InvalidOperationException("Invalid rotation declaration.");
+        ValidateCommandSpecs(commands);
+        ValidateUiExtensions(_ui);
         // 跨引用校验：hotkey/button 引用的目标必须命中已声明集合。
         ValidateCrossReferences(_ui, commands);
         var customTabs = Array.AsReadOnly((_customUiTabs ?? []).ToArray());
+        var standalonePanels = Array.AsReadOnly((_standalonePanels ?? []).ToArray());
+        if (standalonePanels.Any(p => p is null || string.IsNullOrWhiteSpace(p.PanelKey) || string.IsNullOrWhiteSpace(p.TitleKey))
+            || InvalidKeys(standalonePanels.Select(p => p.PanelKey)))
+            throw new InvalidOperationException("Invalid standalone panel declaration.");
         var facts = Array.AsReadOnly((_facts ?? []).ToArray());
         _frozen = true;
         return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, commands, new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts)
@@ -160,8 +188,61 @@ public sealed class Rotation
             AoeTargeting = _aoeTargeting,
             Mitigation = _mitigation,
             TankBusterMitigation = _tankBusterMitigation,
-            IncludePartyTankBusterTargets = _includePartyTankBusterTargets
+            IncludePartyTankBusterTargets = _includePartyTankBusterTargets,
+            StandalonePanels = standalonePanels
         };
+    }
+
+    private static void ValidateCommandSpecs(IReadOnlyList<Command> commands)
+    {
+        for (var i = 0; i < commands.Count; i++)
+        {
+            if (commands[i].Spec is not { } spec)
+                continue;
+            if (string.IsNullOrWhiteSpace(spec.Summary))
+                throw new InvalidOperationException($"Command '{commands[i].Name}' spec Summary is required.");
+            if (spec.Parameters is not { } parameters)
+                continue;
+            if (InvalidKeys(parameters.Select(static p => p.Name)))
+                throw new InvalidOperationException($"Command '{commands[i].Name}' spec has blank or duplicate parameter name.");
+            for (var pIdx = 0; pIdx < parameters.Count; pIdx++)
+            {
+                var p = parameters[pIdx];
+                if (!Enum.IsDefined(p.Kind))
+                    throw new InvalidOperationException($"Command '{commands[i].Name}' parameter '{p.Name}' has invalid TimelineValueKind.");
+                if (p.DefaultValue is { } def && def.Kind != p.Kind)
+                    throw new InvalidOperationException($"Command '{commands[i].Name}' parameter '{p.Name}' default value kind mismatch.");
+                if (p.AllowedValues is { } allowed)
+                {
+                    if (allowed.Any(string.IsNullOrWhiteSpace))
+                        throw new InvalidOperationException($"Command '{commands[i].Name}' parameter '{p.Name}' has blank allowed value.");
+                    if (allowed.Count > 0 && p.DefaultValue is { Kind: TimelineValueKind.Utf8String, Utf8String: { } defStr }
+                        && !allowed.Contains(defStr, StringComparer.Ordinal))
+                        throw new InvalidOperationException($"Command '{commands[i].Name}' parameter '{p.Name}' default value is not in AllowedValues.");
+                }
+            }
+        }
+    }
+
+    private static void ValidateUiExtensions(RotationUi? ui)
+    {
+        if (ui is null)
+            return;
+
+        foreach (var control in ui.Controls.Concat(ui.Settings))
+        {
+            if (control.ShortLabelKey is not null && string.IsNullOrWhiteSpace(control.ShortLabelKey))
+                throw new InvalidOperationException($"Control '{control.Key}' ShortLabelKey cannot be blank.");
+        }
+
+        foreach (var entry in ui.Changelog)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Version)
+                || string.IsNullOrWhiteSpace(entry.Date)
+                || string.IsNullOrWhiteSpace(entry.TitleKey)
+                || entry.ItemKeys.Any(string.IsNullOrWhiteSpace))
+                throw new InvalidOperationException("Invalid RotationUi changelog entry.");
+        }
     }
 
     private static void ValidateCrossReferences(RotationUi? ui, IReadOnlyList<Command> commands)
@@ -208,7 +289,25 @@ public sealed class Rotation
             jobGaugeFields);
     }
 
-    public void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _mitigation = null; _tankBusterMitigation = null; _dispose = null; _customUiTabs = null; }
+    internal AcrTimelineApiDocument ExportTimelineApiDocument(
+        PackageId packageId,
+        RotationInfo info,
+        IReadOnlyList<string>? jobGaugeFields,
+        int contractVersion)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return AcrTimelineApiDocument.Build(
+            packageId,
+            info,
+            (_catalog ?? Contracts.ActionCatalog.Empty).Entries,
+            _ui,
+            _commands,
+            _facts ?? [],
+            jobGaugeFields,
+            contractVersion);
+    }
+
+    public void ClearDelegates() { _resolverHandlers.Clear(); _commandHandlers.Clear(); _resolverDuplicates.Clear(); _commandDuplicates.Clear(); _onEnter = null; _onExit = null; _onUpdate = null; _events = null; _aoeTargeting = null; _mitigation = null; _tankBusterMitigation = null; _dispose = null; _customUiTabs = null; _standalonePanels = null; }
     private static bool InvalidKeys(IEnumerable<string> keys) { var values = keys.ToArray(); return values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length; }
     /// <summary>从 handler 方法名派生诊断名；编译器生成名回退为 fallback（如 "Gcd#3"）。</summary>
     private static string DeriveDiagnosticName(string? methodName, string fallback) =>
@@ -245,6 +344,8 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
     public ActionCatalog ActionCatalog { get; } = catalog;
     /// <summary>自定义 ImGui tab 集合；可能为空。</summary>
     public IReadOnlyList<ICustomUiTab> CustomUiTabs { get; private set; } = customUiTabs;
+    /// <summary>独立工具面板集合；可能为空。</summary>
+    public IReadOnlyList<IAcrStandalonePanel> StandalonePanels { get; internal set; } = [];
     /// <summary>声明的命名事实；可能为空。</summary>
     public IReadOnlyList<RotationFactDeclaration> Facts { get; } = facts;
     public void ClearDelegates()
@@ -254,5 +355,6 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
         foreach (var plan in Plans) plan.ClearCallback();
         Enter = null; Exit = null; Update = null; Events = null; AoeTargeting = null; Mitigation = null; TankBusterMitigation = null; Dispose = null;
         CustomUiTabs = [];
+        StandalonePanels = [];
     }}
 

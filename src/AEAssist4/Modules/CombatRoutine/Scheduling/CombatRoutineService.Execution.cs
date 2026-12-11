@@ -20,13 +20,16 @@ public sealed partial class CombatRoutineService
     public ContractExecutionResult RequestSprint(string source = "ui-sprint") => RequestUtility(new(UtilityKind.Sprint, "sprint", source));
 
     public bool InvokeNamedCommand(string name, string? invokerKey = null)
+        => InvokeNamedCommand(name, invokerKey, null);
+
+    public bool InvokeNamedCommand(string name, string? invokerKey, IReadOnlyDictionary<string, TimelineValue>? arguments)
     {
         if (_rotation is null || string.IsNullOrWhiteSpace(name))
             return false;
 
         try
         {
-            var result = _execution.InvokeNamedCommand(name, _execution.LastFrame, _rotation.Rotation);
+            var result = _execution.InvokeNamedCommand(name, _execution.LastFrame, _rotation.Rotation, arguments);
             if (result.Outcome == NamedCommandOutcome.SuppressBurst)
             {
                 var frame = _execution.LastFrame;

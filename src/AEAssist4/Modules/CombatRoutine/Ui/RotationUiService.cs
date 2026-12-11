@@ -127,7 +127,7 @@ public sealed partial class RotationUiService : IRotationUiService
 
     private IRotationUiSession? _current;
     public IRotationUiSession? Current => _current;
-    public IRotationUiSession CreateSession(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog? catalog = null) => new Session(identity, sessionKey, directory, definition, commands, catalog ?? ActionCatalog.Empty);
+    public IRotationUiSession CreateSession(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog? catalog = null, IReadOnlyList<StandalonePanelDescriptor>? standalonePanels = null) => new Session(identity, sessionKey, directory, definition, commands, catalog ?? ActionCatalog.Empty, standalonePanels ?? []);
     public void SetCurrent(IRotationUiSession? session) => _current = session;
 
     // 内部实现：单个 rotation 的作者 UI 会话。
@@ -171,12 +171,15 @@ public sealed partial class RotationUiService : IRotationUiService
         private IReadOnlyDictionary<HostPreferenceKey, SettingValue>? _preferenceView;
         private IReadOnlyDictionary<string, SettingValue>? _contractSettingsView;
 
+        private readonly IReadOnlyList<StandalonePanelDescriptor> _standalonePanels;
+
         private void MarkDeclarationsChanged() => _declarationVersion++;
 
-        public Session(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog catalog)
+        public Session(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog catalog, IReadOnlyList<StandalonePanelDescriptor>? standalonePanels = null)
         {
             Owner = new(identity); SessionKey = sessionKey;
             Catalog = catalog;
+            _standalonePanels = standalonePanels ?? [];
             ValidateDefinition(definition, commands);
             Definition = Freeze(definition);
             // 会话创建时装配一次浮层窗格，布局、设置页与渲染器共用同一份结果。

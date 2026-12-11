@@ -11,18 +11,15 @@
 # 门禁里**只有 Benchmark 那一步在判数值基线**，其余都是"改了 A 会不会碰坏 B"的免疫检查。
 # 把它们串起来跑，等于让最慢的一步决定每次改动的反馈周期。现在按依赖关系并行 + 分档：
 #
-#   -Tier quick  仅宿主构建 + ACR 构建 + 并行测试套件（Test host / Test ACR / Fidelity）：
+#   -Tier quick  仅宿主构建 + ACR 构建 + 并行测试套件（Test host / Test ACR / Timeline schema verify）：
 #                改一处逻辑时用。
-#   -Tier std    quick + KPI/Codegen/AI run，跳过 Benchmark：日常提交用。
-#                Benchmark 判的是每帧分配基线，只在**碰了决策面/投影/分配路径**时才可能变
-#                ——那种改动静态可判，见文件末尾的说明。
-#   -Tier full   全部（发布前，或改了 `BardResolver` / `GreedyCandidates` / `PlannerState` /
-#                `BardStateProjector` 时用）。
+#   -Tier std    quick + verify-acr 冒烟验收，跳过 Benchmark：日常提交用。
+#   -Tier full   全部（发布前，或改了公共热路径 / 调度器 / 职业优先级决策链时用）。
 # ── 两条半边，按"这次改的是谁"选；抽仓后它们就是两个仓各自的 CI ──────────────
 #
 #   -Subset host  本体骨架：宿主构建 + 宿主套件。
 #   -Subset acr   职业内容：宿主构建（ACR 对它 ProjectReference，必须先构建）+
-#                 ACR 构建 + facts/codegen + KPI + ACR 套件 + Fidelity + ai-run（+ full 档 Benchmark）。
+#                 ACR 构建 + Timeline schema verify + ACR 套件 + verify-acr（+ full 档 Benchmark）。
 #   -Subset all   两边都跑（单仓开发时的默认，等同抽仓前的整条门禁）。
 #
 # 分边的意义不只是"少跑几步"：`host` 那一条里没有任何一步读 ACR 的源码或产物，
@@ -164,31 +161,9 @@ if ($runAcr) {
     $group += StartGateProcess 'Timeline schema verify' 'dotnet' @(
         'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll', '--dir', 'test/AEAssist4.Simulation/Schedules')
 
-    if ($Tier -ne 'quick') {
-        # Codegen verify 依赖上面那一步的产出，所以它是**串联在这一个进程之后**的第二个进程；
-        # 为了保持"一个 name 一个退出码"，把它写成一个小脚本串起来跑。
-        $codegenPath = 'artifacts/gate-parallel/codegen-chain.ps1'
-        Set-Content -Path $codegenPath -Encoding ascii -Value @'
-$ErrorActionPreference = 'Continue'
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
-exit $LASTEXITCODE
-'@
-        $group += StartGateProcess 'Facts+Codegen' 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $codegenPath)
-
-        $group += StartGateProcess 'KPI read-only' 'dotnet' @(
-            'Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll', 'eval', 'kpi', '--allow-research',
-            '--suite=reference', '--thresholds=acr/config/thresholds-7.5.json', '--json=artifacts/reports/kpi/ci.json')
-    }
-
     # 用 `dotnet <dll>` 而非 apphost `.exe`：agent 沙箱内直接起 exe 会报 0xC0000142。
     $group += StartGateProcess 'Test ACR' 'dotnet' @(
         'acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll', '-automated', '-noColor')
-
-    # 保真度是 ACR 的事件级门禁（读 ACR 的夹具与包），归 ACR 那半边。
-    $group += StartGateProcess 'AEAssist4.CombatRoutine.Fidelity' 'dotnet' @(
-        'acr/test/AEAssist4.CombatRoutine.Fidelity/bin/x64/Release/AEAssist4.CombatRoutine.Fidelity.dll', '-automated', '-noColor')
 }
 
 if ($runHost) {
@@ -199,27 +174,17 @@ if ($runHost) {
 
 WaitGateProcesses $group
 
-# ── 第二组：`AI run` 走 ACR 侧训练器 `ai-run`，与测试套件无关 ────────────
+# ── 第二组：verify-acr 无头加载与战斗烟雾自检 ────────────────────────────
 $second = @()
 
-# ai-run 是 ACR 唯一的端到端验收（倒计时预拉 + 六阶段行为），显式指到本轮 Release ACR 输出。
 if ($Tier -ne 'quick' -and $runAcr) {
-    $second += StartGateProcess 'AI run' 'dotnet' @(
-        'Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll', 'ai-run', '--config=Release')
+    $second += StartGateProcess 'Verify ACR' 'dotnet' @(
+        'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll', 'verify-acr', '--acr=BardAI', '--duration-sec=10')
 }
 
 WaitGateProcesses $second
 
 # ── Benchmark：只在 full 档跑 ──────────────────────────────────────────────
-#
-# 它判的是"每帧分配量与耗时的绝对值基线"，是最慢的一步（实测 135 秒，占原来整套的一半以上）。
-# 跳过它是**有条件安全**的：这条基线只有在碰了决策面、状态大小或投影层时才可能变，
-# 而那几处的判据在 `Test ACR` 套件（`--ai-run` 六阶段、影子对照、候选与收益单测）里另有覆盖。所以：
-#
-#   · 只改训练/CLI/文档/夹具  → std 档足够，不跑 Benchmark
-#   · 改了 `PlanDeadlineSearch` / `PlannerState` / `BardPlannerBridge` / `PlanFeatures` → 必须 full
-#
-# 这不是"降低验收强度"：门槛值一个字没动，只是不在这条路径上每次都重测一遍。
 if ($Tier -eq 'full' -and $runAcr) {
     Step 'Benchmark gate' { dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks }
 } else {

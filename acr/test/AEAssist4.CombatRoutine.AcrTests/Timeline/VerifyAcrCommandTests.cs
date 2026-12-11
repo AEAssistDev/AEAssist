@@ -1,5 +1,5 @@
 using System.Text.Json;
-using AEAssist4.CombatRoutine.Training;
+using AEAssist4.CombatRoutine.Tests;
 using AEAssist4.Timeline.Validator.Validation;
 using Xunit;
 

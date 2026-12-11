@@ -63,6 +63,7 @@ public sealed class RotationFactStore : INamedValueSink, ITimelineFactSource
         {
             RotationFactKind.Bool => TimelineValue.FromBool(stored.Bool),
             RotationFactKind.Int64 => TimelineValue.FromInt64(stored.Integer),
+            RotationFactKind.Text => TimelineValue.FromUtf8String(stored.Text ?? string.Empty),
             _ => TimelineValue.FromFiniteDouble(stored.Number)
         };
         return true;
@@ -77,6 +78,7 @@ public sealed class RotationFactStore : INamedValueSink, ITimelineFactSource
         {
             RotationFactKind.Bool => SettingValueKind.Bool,
             RotationFactKind.Int64 => SettingValueKind.Int64,
+            RotationFactKind.Text => SettingValueKind.Text,
             _ => SettingValueKind.FiniteDouble
         };
         if (value.Kind != expected)

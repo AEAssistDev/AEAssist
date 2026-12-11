@@ -1,5 +1,5 @@
 using System.Numerics;
-using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。

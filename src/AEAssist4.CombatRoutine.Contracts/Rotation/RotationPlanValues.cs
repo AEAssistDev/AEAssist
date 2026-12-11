@@ -299,7 +299,11 @@ public enum NamedCommandOutcome : byte
 /// <summary>命名命令声明。</summary>
 public readonly record struct Command(
     // 命令名（如 "burst"）。
-    string Name);
+    string Name)
+{
+    /// <summary>可选命令元数据与参数规格；未声明时为 null。</summary>
+    public CommandSpec? Spec { get; init; }
+}
 
 /// <summary>命名命令回调的返回值。只有 Execute 会提交动作，且由宿主包装成 forced 请求进入调度。</summary>
 public readonly record struct NamedCommandResult(

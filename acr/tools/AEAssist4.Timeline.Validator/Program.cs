@@ -28,6 +28,7 @@ internal static class Program
           AEAssist4.Timeline.Validator deploy [--encounter <path>] [--job <path>] [--timelines-dir <dir>] [--no-backup] [--config <path>]
           AEAssist4.Timeline.Validator studio [--encounter <path>] [--job <path>] [--timelines-dir <dir>] [--acr-dir <dir>] [--capabilities-dir <dir>] [--job-profiles-dir <dir>] [--port <int>] [--no-open] [--config <path>]
           AEAssist4.Timeline.Validator export-capabilities [--acr-dir <dir>] (--out-dir <dir> | --out <file>) [--acr <id|folder>]
+          AEAssist4.Timeline.Validator export-api [--acr-dir <dir>] [--acr <id|folder>] [--out-dir <dir>]
           AEAssist4.Timeline.Validator verify-acr --acr-dir <dir> [--acr <folder|id>] [--duration-sec <30>] [--export-capabilities <out-dir-or-file>] [--json <report.json>]
           AEAssist4.Timeline.Validator validate [--level=L1|L2|L3|L4|L5|all] [--encounter <path>] [--job <path>] [--file <path>] [--capabilities <path>] [--acr-dir <dir>] [--profile <name|path>] [--json <report.json>]
           AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
@@ -45,6 +46,7 @@ internal static class Program
                 "deploy" => RunDeploy(args[1..]),
                 "studio" => await RunStudioAsync(args[1..]),
                 "export-capabilities" => RunExportCapabilities(args[1..]),
+                "export-api" => RunExportApi(args[1..]),
                 "verify-acr" => RunVerifyAcr(args[1..]),
                 "validate" => RunValidateSubcommand(args[1..]),
                 "generate-encounter" => await RunGenerateEncounterAsync(args[1..]),
@@ -406,6 +408,74 @@ internal static class Program
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
         }
+    }
+
+    private static int RunExportApi(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        opts.TryGetValue("acr-dir", out var explicitAcrDir);
+        opts.TryGetValue("acr", out var acrFilter);
+        opts.TryGetValue("out-dir", out var explicitOutDir);
+
+        var acrDir = CapabilitiesCommand.TryResolveAcrDirectory(explicitAcrDir);
+        if (acrDir is null)
+        {
+            Console.Error.WriteLine($"error: ACR directory not found ({explicitAcrDir ?? "Output/Release/ACR or Output/Debug/ACR"}).");
+            return 2;
+        }
+
+        try
+        {
+            var exported = CapabilitiesCommand.ExportFromAcrDirectory(
+                acrDir,
+                acrFilter,
+                static msg => Console.Error.WriteLine($"WARN {msg}"));
+
+            if (exported.Count == 0)
+            {
+                Console.Error.WriteLine($"error: no ACR rotations exported from '{acrDir}'.");
+                return 1;
+            }
+
+            var utf8NoBom = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            var multipleFolders = exported.Select(static e => e.FolderName).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
+            foreach (var item in exported)
+            {
+                var doc = item.ApiDocument ?? throw new InvalidOperationException($"Missing API document for '{item.Identity}'.");
+                var targetDir = string.IsNullOrWhiteSpace(explicitOutDir)
+                    ? item.FolderPath
+                    : (multipleFolders ? Path.Combine(Path.GetFullPath(explicitOutDir), item.FolderName) : Path.GetFullPath(explicitOutDir));
+                Directory.CreateDirectory(targetDir);
+
+                var mdPath = Path.Combine(targetDir, "timeline-api.md");
+                var jsonPath = Path.Combine(targetDir, "timeline-api.json");
+                WriteIfChanged(mdPath, doc.ToMarkdown(), utf8NoBom);
+                WriteIfChanged(jsonPath, doc.ToJson(), utf8NoBom);
+
+                Console.WriteLine(
+                    $"OK   {doc.RotationId} -> {mdPath} & {jsonPath} " +
+                    $"(commands={doc.Commands.Count}, facts={doc.Facts.Count}, mutations={doc.Mutations.Count}, gauge={doc.JobGaugeFields.Count})");
+            }
+
+            return 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static void WriteIfChanged(string path, string content, System.Text.Encoding encoding)
+    {
+        if (File.Exists(path) && string.Equals(File.ReadAllText(path, encoding), content, StringComparison.Ordinal))
+            return;
+        File.WriteAllText(path, content, encoding);
     }
 
     private static int RunVerifyAcr(string[] args)

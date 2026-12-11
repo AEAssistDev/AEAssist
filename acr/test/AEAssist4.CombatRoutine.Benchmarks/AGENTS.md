@@ -1,12 +1,12 @@
 # AEAssist4.CombatRoutine.Benchmarks — 每帧分配基准
 
-独立 x64 可执行基准，测量 `CombatScheduler` 与四职业决策热路径的每帧字节分配（`B/frame`），不以耗时作回归门禁。无头 harness 取自 `AEAssist4.HostTestKit`，启动时经 `JobPacks.RegisterAll()` 注册四职业包。
+独立 x64 可执行基准，测量 `CombatScheduler` 与四职业决策热路径的每帧字节分配（`B/frame`），不以耗时作回归门禁。无头 harness 取自 `AEAssist4.HostTestKit`，启动时经 `RegisterJobPacks()` 注册四职业包。
 
 要求关闭 Server GC 且运行在 x64 进程（`Program.cs` 顶层语句中的 `GCSettings.IsServerGC` / `Environment.Is64BitProcess` 判断）。默认预热 10 000 帧、测量 100 000 帧，可通过 `AE4_BENCH_WARMUP_FRAMES` / `AE4_BENCH_FRAMES` 覆盖（解析失败直接抛异常，不静默回退，局部函数 `BenchFrames` / `WarmupFrames` / `MeasurementFrames`）。
 
 ## 直属类型
 
-`Program.cs` 为顶层入口，声明基准场景与模型：`Scenario`、`IFrameScenario`、`PublisherScenario`、`TimelineScenario`、`GeometryScenario`、`ActionLookupScenario`、`StatusLookupScenario`、`ScenarioDecisionScenario`、`RotationDecisionScenario`、`ReplacementScenario`、`RotationUiPublishScenario`、`HotkeyIdleScenario`、`BenchmarkArtifact`、`BenchmarkProfile`、`BaselineFile`、`BaselineProfile`、`BenchmarkOptions`。
+`Program.cs` 为顶层入口，声明基准场景与模型：`Scenario`、`IFrameScenario`、`PublisherScenario`、`TimelineScenario`、`GeometryScenario`、`ActionLookupScenario`、`StatusLookupScenario`、`RotationDecisionScenario`、`ReplacementScenario`、`RotationUiPublishScenario`、`HotkeyIdleScenario`、`BenchmarkArtifact`、`BenchmarkProfile`、`BaselineFile`、`BaselineProfile`、`BenchmarkOptions`。
 
 ## 目录
 
@@ -17,8 +17,7 @@
 ## 基准覆盖
 
 共 19 档（`Program.cs` 顶层的 `profiles` 数组），包含调度器/发布器/几何/查表/时间轴/作者 UI（`rotation ui publish`、`hotkeys idle`）及四职业决策热路径：
-- `scenario decisions`（诗人 `BardResolver` + `BardObservation` + `BardStateProjector`，cap `500 B/frame`）：通过可复用 class `FrameView` 传参，避免 `CombatFrame` struct 传给 `ICombatFrame` 产生每车道 1360 B 装箱。
-- `machinist decisions`（cap `64 B/frame`）、`white mage decisions`（cap `64 B/frame`）、`warrior decisions`（cap `64 B/frame`）：由 `RotationDecisionScenario` 测量真实决策调用的每帧分配。
+- `bard decisions`（诗人纯优先级 `BardAiRotationEntry` + `BardGcdRules` / `BardOgcdRules`，cap `64 B/frame`）、`machinist decisions`（cap `64 B/frame`）、`white mage decisions`（cap `64 B/frame`）、`warrior decisions`（cap `64 B/frame`）：均由 `RotationDecisionScenario` 通过可复用 `FrameView` 测量真实决策调用的每帧分配。
 
 ## 回归判定
 

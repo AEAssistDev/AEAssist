@@ -54,10 +54,8 @@
 
 - [contracts/job-pack-v1.md](contracts/job-pack-v1.md) — 职业包 ABI：`IJobPack` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` / `IJobSimulationHooks`、无状态要求、量谱方向、`WORLD` 行、时间轴条件与装载降级。
 - [contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md) — 外部 ACR 仓库规范（`acr-repo.json` v1）：GitHub/Gitee 探测顺序、Release/zip/散文件下载回退、安全准入与打包脚本。
-- [contracts/planner-v1.md](contracts/planner-v1.md) — 模型驱动规划内核（`acr/src/AEAssist.ACR.BardAI/Planning/`）契约：时间、状态、约束/许可/义务、结果三态、收益与标签、随机边界与团队模板。
-- [contracts/mechanics.md](contracts/mechanics.md) — 机制 profile JSON schema（v3）、`tableHash` 算法、证据等级与部署门。
-- [contracts/fight-schedule.md](contracts/fight-schedule.md) — 副本轴 JSON 格式（schema 3）、应对轴信封与边界规则。
-- ACR 侧契约（`brd-facts-v1`、`objective-v4`、`trajectory-v1`、`observation-v1` 等）见 [acr/docs/README.md](../acr/docs/README.md)。
+- [contracts/fight-schedule.md](contracts/fight-schedule.md) — 副本轴 JSON 格式（schema 4）、应对轴信封与边界规则。
+- ACR 侧文档与职业基线见 [acr/docs/README.md](../acr/docs/README.md)。
 
 ## 规范与图
 

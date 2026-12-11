@@ -6,7 +6,7 @@
 - `test/AEAssist4.Simulator.Mocks`：独立纯库，封装全部 Dalamud 服务 Mock、`WorldGameObject` 视图与 `SimulatorEnvironment`（环境面与适配器替换清单）。
 - `test/AEAssist4.Simulator`：WinExe 壳与职业无关验证模式（`--headless-smoke` / `--combat-smoke`），组合 Core、`Simulation` 与 `Simulator.Mocks`。
 
-诗人端到端场景与验收运行器（`BardScenarioController` / `BardSmokeCheck` / `CombatRunCheck` / `AiRunCheck`）位于 ACR 半边的 `acr/tools/AEAssist4.BardAI.Trainer/Acceptance/`。
+ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.AcrTests/`（`BardCombatRunTests`、`MachinistCombatRunTests` 等）及 `acr/tools/AEAssist4.Timeline.Validator/`（`verify-acr`）。
 
 ## 模拟战斗世界（`SimulatedCombatWorld`）
 

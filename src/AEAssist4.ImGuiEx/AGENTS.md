@@ -4,9 +4,9 @@
 
 ## 直属子目录
 
-- `Primitives/` — 裸 ImGui 替换（DPI 缩放 + `ImRaii` 作用域）：`UiImage`、`UiInput`、`UiLayout`、`UiSelect`、`UiText`、`UiTooltip`、`UiWindow`、`UiWorldMarker`。
-- `Layout/` — `Card`、`CardHeightCache`、`SegmentedTabs`。
-- `Controls/` — `ConfigCheckbox`、`KeyCap`、`ScaledButton`、`StatusBadge`。
+- `Primitives/` — 裸 ImGui 替换（DPI 缩放 + `ImRaii` 作用域）：`UiImage`、`UiInput`、`UiLayout`、`UiPopup`（右键上下文菜单成对封装）、`UiSelect`、`UiText`、`UiTooltip`、`UiWindow`、`UiWorldMarker`。
+- `Layout/` — `Card`、`CardHeightCache`、`NavRailLayout`（左导航 + 右内容双栏布局容器）、`SegmentedTabs`。
+- `Controls/` — `ConfigCheckbox`、`KeyCap`、`MetricGrid`（键值指标行 / 进度条行 / 决策轨迹行）、`PillToggle`（无圆点胶囊开关）、`ScaledButton`、`SegmentedStateBar`（三态胶囊控制条）、`StatusBadge`。
 - `Safety/` — `UiColors`（集中颜色表，禁止在业务 UI 散落 `Vector4`）。
 
 ## 硬规则
@@ -19,9 +19,11 @@
 6. `label` 参数为已本地化的显示文本并兼作 ImGui widget ID，同窗同名控件须使用 `"文本##固定id"`。
 7. `UiText` 统一使用 `TextUnformatted`，避免 `ImGui.Text` 的 printf 格式化吞掉 `%`。
 8. `Card` 子窗口 ID 由 `Card.MakeId(id, label)` 派生，高度缓存于 `CardHeightCache`（容量 64、LRU）；`id` 与 `label` 均空抛 `InvalidOperationException`，同窗同标题卡片须显式提供不同 `id`。
-9. `SegmentedTabs.Draw` / `ActiveIndex` 按索引记录选中项，分段集合应在装配期固定。
-10. 本库不吞异常，异常隔离由调用方负责（如 `RotationPanel.DrawUser`）。
-11. 命名空间固定 `AEAssist4.ImGuiEx.{Sub}`，公开类型须写 XML 注释；不写无真实调用点的封装。
+9. `SegmentedTabs.Draw` / `ActiveIndex` 按索引记录选中项，分段集合应在装配期固定；`NavRailLayout.DrawNavigation` 以 `ClampSelectedIndex` 钳制索引并以左右双 `ImRaii.Child` 隔离滚动区。
+10. `PillToggle` / `SegmentedStateBar` / `MetricGrid` 均提供纯逻辑尺寸或钳制函数（`Measure` / `ComputePillSize` / `ComputeSegmentWidth` / `ClampFraction`）以便无头测试；真实绘制路径走 `MeasureScreen` 与零堆分配 DrawList 原语。
+11. `UiPopup.ContextWindow` / `ContextItem` 用 `try/finally` 保证 `BeginPopupContext*` 与 `EndPopup` 严格成对。
+12. 本库不吞异常，异常隔离由调用方负责（如 `RotationOverlayRenderer` / `AcrHubWindow`）。
+13. 命名空间固定 `AEAssist4.ImGuiEx.{Sub}`，公开类型须写 XML 注释；不写无真实调用点的封装。
 
 ## 不封装范围
 

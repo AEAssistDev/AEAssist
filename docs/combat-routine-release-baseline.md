@@ -23,31 +23,22 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild
 # 2) ACR 半边重建（包输出到 Output/<配置>/ACR/<目录名>/）
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 
-# 3) 宿主与 ACR 自动化测试（-p:Platform=x64 必填，产物在 bin/x64/Release）
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Release -p:Platform=x64 --no-build
-dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --no-build
+# 3) 宿主与 ACR 自动化测试（-p:Platform=x64 必填，使用 in-process runner）
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll -automated -noColor
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor
 
-# 4) 时间轴 schema v3 离线校验
+# 4) 时间轴 schema v4 与 ACR 无头校验
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10
 
-# 5) 事实导出与生成物逐字节校验
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json
-dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs
+# 5) 性能分配门禁（超基线阈值即 exit 1）
+dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks
 
-# 6) 事件级保真度重放
-dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64 --no-build
-
-# 7) ACR 端到端无头验收（倒计时预拉 + 六阶段行为）
-dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll ai-run --config=Release
-
-# 8) 性能分配门禁（超基线阈值即 exit 1）
-dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks
-
-# 9) 职业无关模拟器校验（无头 / OpenGL 窗口）
+# 6) 职业无关模拟器校验（无头 / OpenGL 窗口）
 dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --headless-smoke
 dotnet Output/Release/Simulator/AEAssist4.Simulator.dll --combat-smoke
 
-# 10) 规格校验（需本地安装 openspec CLI）
+# 7) 规格校验（需本地安装 openspec CLI）
 openspec validate --all --strict
 ```
 
@@ -83,14 +74,9 @@ openspec validate --all --strict
 | `acr` | `Build host` | `dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild` |
 | `acr` | `Build ACR` | `dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild` |
 | `acr` | `Timeline schema verify` | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules` |
-| `acr` | `Facts export` | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll facts-export --out=artifacts/codegen/facts.json` |
-| `acr` | `Codegen verify` | `dotnet Output/Tools/JobFacts.Codegen/AEAssist4.JobFacts.Codegen.dll --verify --in=artifacts/codegen/facts.json --out=acr/src/AEAssist4.JobPack.Bard/Generated/Facts.g.cs` |
-| `acr` | `KPI read-only` | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll eval kpi --allow-research --suite=reference --thresholds=acr/config/thresholds-7.5.json --json=artifacts/reports/kpi/ci.json`（只读，退出码恒 0） |
-| `acr` | `Gate summary (read-only)` | 运行 `tools/gate/Summarize-Gate.ps1`（`GATE_NO_FAIL=1`），合并 KPI JSON 生成 `artifacts/reports/gate/gate-summary.json` |
-| `acr` | `Test ACR` | `dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --no-build` |
-| `acr` | `Fidelity` | `dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Release -p:Platform=x64 --no-build` |
-| `acr` | `AI run` | `dotnet Output/Tools/BardAI.Trainer/AEAssist4.BardAI.Trainer.dll ai-run --config=Release` |
-| `acr` | `Benchmark gate` | `dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks` |
+| `acr` | `Verify ACR` | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10` |
+| `acr` | `Test ACR` | `dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor` |
+| `acr` | `Benchmark gate` | `dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks` |
 | `acr` | `Upload benchmark report` | `if: always()` 上传 `artifacts/CombatRoutineBenchmarks` |
 
 未进 CI 的两项：
@@ -103,5 +89,5 @@ openspec validate --all --strict
 
 - 将 `$env:TEMP` / `$env:TMP` 重定向至 `.tmp\ae4test`。
 - 测试套件直接运行 xUnit v3 in-process runner（`dotnet bin/x64/Release/<工程>.dll -automated -noColor`），绕过 testhost 与沙箱 apphost 限制。
-- 通过 `-Subset host|acr|all`（默认 `all`）选择宿主、ACR 或全量；`-Tier quick|std|full`（默认 `std`）控制是否执行 `Benchmark gate`（仅 `-Tier full` 运行 Benchmark；碰过决策面、状态大小或投影层时使用 `-Tier full`）。
-- 构建完成后将互不依赖的 `Facts+Codegen`、`KPI read-only`、`Test host`、`Test ACR`、`Fidelity` 并行进程执行，随后执行 `AI run`。
+- 通过 `-Subset host|acr|all`（默认 `all`）选择宿主、ACR 或全量；`-Tier quick|std|full`（默认 `std`）控制是否执行 `Benchmark gate`（仅 `-Tier full` 运行 Benchmark；碰过决策面或帧投影路径时使用 `-Tier full`）。
+- 构建完成后将互不依赖的 `Test host`、`Test ACR`、`Timeline verify-acr` 与 `--headless-smoke` 依次/并行校验。

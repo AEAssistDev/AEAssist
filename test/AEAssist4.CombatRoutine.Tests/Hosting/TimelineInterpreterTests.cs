@@ -396,6 +396,35 @@ public sealed class TimelineInterpreterTests
         Assert.Equal(["known-false"], Names(Frame(timeline, facts: facts)));
     }
 
+    [Fact]
+    public void TextRotationFactSupportsStringComparisonInTimelineConditionsAndInvalidatesAcrossRuns()
+    {
+        var (timeline, facts) = LoadedWithFacts(
+            new TimelineSequenceNode(
+            [
+                new TimelineWaitNode(new TimelineFactCondition(
+                    "bard.active_song",
+                    TimelineCompareOperator.Equal,
+                    TimelineValue.FromUtf8String("wm"))),
+                Action(new NamedCommandInvocationAction("wm-matched"))
+            ]),
+            new RotationFactDeclaration("bard.active_song", RotationFactKind.Text));
+
+        Assert.Empty(Frame(timeline, facts: facts));
+
+        facts.SetFact("bard.active_song", SettingValue.FromText("mb"));
+        Assert.Empty(Frame(timeline, facts: facts));
+
+        facts.SetFact("bard.active_song", SettingValue.FromText("wm"));
+        Assert.True(facts.TryGetFact("bard.active_song", out var stored));
+        Assert.Equal(TimelineValueKind.Utf8String, stored.Kind);
+        Assert.Equal("wm", stored.Utf8String);
+        Assert.Equal(["wm-matched"], Names(Frame(timeline, facts: facts)));
+
+        Assert.Empty(Frame(timeline, inCombat: false));
+        Assert.False(facts.TryGetFact("bard.active_song", out _));
+    }
+
     // ───────────── target 三条事实：缺失 ≠ 空，而这条区分落在哪一层 ─────────────
     //
     // `PartyCount` / `HostileCount` / `EntityExists` 读的是帧上的 `Party` / `Entities` 分区。

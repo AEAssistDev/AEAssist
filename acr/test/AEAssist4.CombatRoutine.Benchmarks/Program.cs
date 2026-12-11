@@ -4,23 +4,22 @@ using System.Runtime;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Valuation;
-using AEAssist.ACR.BardAI.Decision;
-using AEAssist.ACR.BardAI.Diagnostics;
 using AEAssist.ACR.MachinistAI;
 using AEAssist.ACR.WarriorAI;
 using AEAssist.ACR.WhiteMageAI;
-using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.CombatRoutine.Tests;
-using AEAssist4.CombatRoutine.Training;
+using AEAssist4.JobPack;
+using AEAssist4.JobPack.Bard;
+using AEAssist4.JobPack.Machinist;
+using AEAssist4.JobPack.Warrior;
+using AEAssist4.JobPack.WhiteMage;
 using Core = AEAssist4.CombatRoutine;
 
 // 职业数据由包提供：基准夹具里的世界与动作表都读注册表。
-JobPacks.RegisterAll();
+RegisterJobPacks();
 
 // 帧数默认用门禁那组（一万预热 + 十万测量，本机约十五分钟）；环境变量覆盖只给探索用，
 // 报告照原样写出实际帧数，所以 2 000 帧的报告不会被误读成门禁读数。解析失败一律抛出：
@@ -52,7 +51,7 @@ if (Environment.Is64BitProcess is false)
 BenchmarkOptions options;
 try
 {
-    var root = RepositoryRoot.Find();
+    var root = FindAcrRoot();
     options = ParseOptions(args, root);
 }
 // 配置类错误（未知开关、参数缺失或非有限、找不到仓库根）落成 exit 2 并带一句话说明。
@@ -87,7 +86,7 @@ var profiles = new[]
     Profile("hotkeys idle", static () => new HotkeyIdleScenario()),
     // 决策高压帧：两层执行面真的决策了一次的那些帧单独统计，以免被 idle 帧稀释。
     // 放最后是因为它建立得最慢，而前面的档必须在同一进程里先量完才保持基线可比。
-    Profile("scenario decisions", static () => new ScenarioDecisionScenario()),
+    Profile("bard decisions", static () => RotationDecisionScenario.Bard()),
     Profile("machinist decisions", static () => RotationDecisionScenario.Machinist()),
     Profile("white mage decisions", static () => RotationDecisionScenario.WhiteMage()),
     Profile("warrior decisions", static () => RotationDecisionScenario.Warrior())
@@ -113,7 +112,7 @@ var caps = new Dictionary<string, double>(StringComparer.Ordinal)
     ["timeline tree advance"] = 32,
     ["rotation ui publish"] = 256,
     ["hotkeys idle"] = 200,
-    ["scenario decisions"] = 500,
+    ["bard decisions"] = 64,
     ["machinist decisions"] = 64,
     ["white mage decisions"] = 64,
     ["warrior decisions"] = 64
@@ -463,6 +462,32 @@ static string HeavySection(IReadOnlyList<BenchmarkProfile> profiles)
     return string.Join(Environment.NewLine, lines);
 }
 
+static void RegisterJobPacks()
+{
+    JobPackRegistry.Register(new BardJobPack());
+    JobPackRegistry.Register(new MachinistJobPack());
+    JobPackRegistry.Register(new WhiteMageJobPack());
+    JobPackRegistry.Register(new WarriorJobPack());
+}
+
+static string FindAcrRoot()
+{
+    var directory = new DirectoryInfo(AppContext.BaseDirectory);
+    while (directory is not null)
+    {
+        if (File.Exists(Path.Combine(directory.FullName, "AEAssist.ACR.sln")))
+            return directory.FullName;
+
+        var nested = Path.Combine(directory.FullName, "acr", "AEAssist.ACR.sln");
+        if (File.Exists(nested))
+            return Path.GetDirectoryName(nested)!;
+
+        directory = directory.Parent;
+    }
+
+    throw new DirectoryNotFoundException($"AEAssist.ACR.sln not found above {AppContext.BaseDirectory}.");
+}
+
 // 缓存基线反序列化配置，避免重复构造 JsonSerializerOptions 元数据缓存。
 static class BenchmarkJsonOptions
 {
@@ -723,154 +748,6 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
     }
 }
 
-// 决策高压帧：量决策面在"每帧真的做了一次决策"那些帧上的成本，而不是被大量 idle 帧摊平的平均。
-// 夹具就是生产那条链：`HeadlessCombatHarness` 出帧 → `BardResolver` 投影成 `PlannerState` →
-// 约束集生成候选 → 为每个合法候选精确算一次 Gain → 取最大；没有搜索，`B/frame` 是确定量，已进门禁。
-//
-// 每帧帧形状是"GCD 刚好转好"（`GcdRemainingMs = 0`）：留成未知会让 `IsLegal` 拒掉一切需要 GCD 的
-// 动作，候选域只剩等待；`GcdCycle` 按 156 帧推进，好让每格的两次织入预算真被用到。
-sealed class ScenarioDecisionScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
-{
-    private readonly HeadlessCombatHarness _harness = new();
-    private readonly PlanConstraintSet _constraints = new();
-    private readonly BardControl _control = new();
-    private readonly BardObservation _observation = new();
-    private readonly BardSessionMemory _memory = new();
-    private readonly BardRecoveryController _recovery = new();
-    private readonly BardDiagnostics _diagnostics = new();
-    private readonly BardResolver _resolver;
-    // 帧按生产形状进两条车道：可复用的 class 视图（`FrameView`），不是结构体→接口的装箱。
-    private readonly FrameView _view = new();
-    private readonly BardResolverConfig _config = new()
-    {
-        Timeline = BardTimeline.Empty,
-        IronJawsSafetyMs = BardSafetyPolicy.DefaultIronJawsSafetyMs,
-    };
-
-    private const int GcdFramesPerCycle = 156;
-
-    private long _frames;
-    private long _readyCalls;
-    private long _heavyCalls;
-    private long _heavyNone;
-    private int _noneBefore;
-    private bool _heavy;
-
-    public ScenarioDecisionScenario()
-    {
-        _harness.NowMs = 3_000;
-        // 必须配动作表：空表时每组都是"未知 + 零充能"，`IsLegal` 会以
-        // "no charge left in the recast group" 拒掉一切，候选域为空。
-        _harness.ConfigureActions([.. BardActions.Catalog.Entries.Select(entry => new ActionSamplerEntry(
-            entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
-        // 敌人必须显式给 `IsHostile = true`：脚手架的默认条目在这一格留的是"未知"，
-        // 而 `FrameQuery.HasAttackableTarget` 要求它恰好为真，否则整场都判"没有可打目标"。
-        _harness.Entities.Clear();
-        _harness.Entities.Add(new(
-            ObjectId: 7,
-            DataId: 1,
-            Category: CombatEntityCategory.Hostile,
-            PositionYalms: default,
-            HitboxRadiusYalms: 0.5f,
-            FacingRadians: null,
-            IsMoving: null,
-            IsCasting: null,
-            CastActionId: null,
-            CastRemainingMs: null,
-            IsTargetable: true,
-            IsHostile: true,
-            IsDead: false,
-            InCombat: true,
-            CurrentHp: 1_000_000,
-            MaxHp: 1_000_000,
-            CurrentMp: 0,
-            MaxMp: 0,
-            CurrentTargetObjectId: null));
-        _harness.CurrentTarget = new CurrentTargetSnapshot(7);
-        // 生产那份约束集必须交给内核：玩家手动关闭与复活 DoT 门都灌进这里，
-        // 不交的话量到的是"没有任何约束"的决策成本，与线上不是同一条链。
-        _control.Constraints = _constraints;
-        _resolver = new BardResolver(
-            _observation, _control, _memory, _recovery, _diagnostics, _constraints);
-    }
-
-    // 高压帧 = GCD 真的转好、这一拍要真的挑一发 GCD 的那些帧（判据在 `Frame` 里由 `_readyCalls` 定）。
-    public bool IsHeavyFrame => _heavy;
-
-    // 无方案率：只统计高压帧（GCD 真的转好、要真的挑 GCD 的那些帧）。拿全体帧当分母会把
-    // "GCD 还在转、本来就不能出手"的快帧也算成失败，读数恒定在 98%，看不出真正的缺口。
-    public double? NoPlanRate => _heavyCalls == 0
-        ? null
-        : _heavyNone / (double)_heavyCalls;
-
-    public string? Note =>
-        $"calls={_heavyCalls}, none={_resolver.NoneChoices}, candidates={_resolver.LastCandidateCount}, "
-        + $"handedOut={_resolver.SubmissionHandedOut}, weaveRejects={_resolver.WeaveBudgetRejections}, "
-        + $"ironJawsOverrides={_resolver.IronJawsOverrides}, "
-        + $"projectionGaps={_resolver.ProjectionGaps}, constraints={_constraints.Count}";
-
-    public void Frame()
-    {
-        _frames++;
-        _noneBefore = _resolver.NoneChoices;
-        // 60 fps。屏幕刷新率的细微差异不影响判据——判据是"高压帧占总帧的比例"与"高压帧的尾部耗时"。
-        _harness.NowMs += 16;
-        if (_harness.Publish(Publish) is false)
-        {
-            // `Publish` 返回 false 只在采样不连贯时出现；静默忽略会让"一帧都没跑"看起来像"很快"。
-            throw new InvalidOperationException($"the benchmark harness refused to publish frame {_frames}.");
-        }
-
-        // 高压帧 = GCD 真的转好、这一拍要真的挑 GCD 的那些帧。其余帧两条车道照样被调，
-        // 但 `IsLegal` 把需要 GCD 的候选全拒掉，量到的是"没事可做"的快路径。
-        _heavy = _readyCalls > 0;
-        if (_heavy)
-        {
-            _heavyCalls++;
-            _heavyNone += _resolver.NoneChoices - _noneBefore;
-        }
-    }
-
-    private void Publish(CombatFrame frame)
-    {
-        // 把执行窗口填实：读不到一律投影成未知，`IsLegal` 于是拒掉一切需要 GCD 的动作。这里按 60 fps
-        // 推进（每 156 帧转好一次）；每帧都填 0 量到的是"每 16 ms 打一发"。`GcdQueueOpenMs` 必须非 null。
-        var phase = _frames % GcdFramesPerCycle;
-        _readyCalls = phase == 0 ? 1 : 0;
-        var ready = frame with
-        {
-            ExecutionWindow = frame.ExecutionWindow with
-            {
-                GcdCycle = _frames / GcdFramesPerCycle,
-                GcdDurationMs = 2_500,
-                GcdRemainingMs = phase == 0 ? 0 : 2_500 - (phase * 16),
-                GcdQueueOpenMs = 0,
-                AnimationLockRemainingMs = 0,
-                EstimatedLatencyMs = 0,
-                SafetyMarginMs = 0,
-                WeaveLockBudgetMs = 600,
-                WeavesThatFit = 2,
-                AllowedWeaves = 2,
-                ConfirmedWeaveCount = 0,
-                SubmittedWeaveReservations = 0,
-                SubmittedReservations = 0,
-                RemainingWeaveCapacity = 2,
-                CanSubmitGcd = true,
-                OgcdQueueOpen = true,
-                CanSubmitOgcd = true,
-                SecondHalfOpen = false,
-                ClosedForCycle = false,
-            },
-        };
-        // 决策本身就在测量区间里：两条车道各问一次位图、各算一遍候选收益。
-        _view.Update(in ready);
-        _resolver.ResolveGcd(_view, null, in _config);
-        _resolver.ResolveOgcd(_view, null, in _config);
-    }
-
-    public void Dispose() => _resolver.Reset();
-}
-
 // 通用全职业决策热路径基准场景：通过生产 IRoutinePackage 冻结循环，按 60 fps GCD 相位驱动
 // OnUpdate + 全车道 Resolver（经可复用 FrameView，零装箱），单独统计高压 GCD 决策帧延迟与每帧 GC 分配。
 sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
@@ -912,7 +789,8 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
         }
 
         var identity = new RotationIdentity(package.PackageId, rotationId);
-        _lifecycleContext = new LifecycleContext(1, new InvocationIdentity(identity, InvocationKind.Update, "benchmark"), settings);
+        var factStore = new RotationFactStore(_rotation.Facts, new TimelineInterpreter());
+        _lifecycleContext = new LifecycleContext(1, new InvocationIdentity(identity, InvocationKind.Update, "benchmark"), settings, factStore);
         _resolvers = _rotation.Resolvers
             .Where(registration => registration.Lane is ResolverLane.Always or ResolverLane.Gcd or ResolverLane.Ogcd)
             .Select(registration => (
@@ -921,7 +799,8 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
                 (IResolverContext)new ResolverContext(
                     1,
                     new InvocationIdentity(identity, InvocationKind.Resolver, registration.Key),
-                    settings)))
+                    settings,
+                    factStore)))
             .ToArray();
 
         _harness.NowMs = 3_000;
@@ -1028,6 +907,14 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
 
         _rotation.Enter?.Invoke(_lifecycleContext);
     }
+
+    public static RotationDecisionScenario Bard() => new(
+        new BardAiPackageEntry(),
+        new RotationId(BardAiRotationEntry.RotationId),
+        JobId.Bard,
+        JobRole.RangedDps,
+        new JobGaugePayload(JobGaugeKind.Bard, 1, new BardGauge(
+            BardSong.WanderersMinuet, 30_000, 2, 80, BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
 
     public static RotationDecisionScenario Machinist() => new(
         new MachinistPackageEntry(),

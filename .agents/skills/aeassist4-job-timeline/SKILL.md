@@ -21,11 +21,17 @@ $Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath
 
 ## Workflow
 
-### 1. Export or Locate ACR Capabilities
+### 1. Scan ACR Timeline API Docs & Capabilities
 
-Never invent command names, mutation keys, hotkey keys, action keys, facts, or gauge fields. Inspect the target ACR's `acr-capabilities.<acrId>.json` (from `./capabilities/` or export directly from the built ACR folder):
+Never invent command names, command argument names/kinds, mutation keys, hotkey keys, action keys, facts, or gauge fields.
+
+First, scan `<ACRDir>/timeline-api.md` (human/AI-readable reference with minimal `ITimelineScript` template, categorized commands with parameter specs and copy-paste `context.InvokeCommand(...)` snippets, facts for `context.TryGetFact(...)`, gauge fields, mutations, hotkeys, and action keys) and `<ACRDir>/timeline-api.json` located next to `<ACR>.dll` in the target ACR folder (e.g., `Output/Release/ACR/<Name>/timeline-api.md`). If not present yet, generate them or export capability manifests directly from the built ACR folder:
 
 ```powershell
+# Generate timeline-api.md & timeline-api.json into each ACR folder (or --out-dir)
+dotnet $Cli export-api --acr-dir <ACRDir>
+
+# Export machine-readable capability manifest JSON for L3/L4 validation
 dotnet $Cli export-capabilities --out-dir ./capabilities
 ```
 

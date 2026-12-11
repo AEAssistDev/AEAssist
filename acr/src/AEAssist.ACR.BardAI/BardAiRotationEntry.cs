@@ -1,220 +1,282 @@
-using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Policy;
-using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Core;
+using AEAssist.ACR.BardAI.Rules;
+using AEAssist.ACR.BardAI.Ui;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.JobPack.Bard;
 
 namespace AEAssist.ACR.BardAI;
 
 /// <summary>
-/// 唯一 rotation 的组合入口：动作目录、两条 lane 各一个 resolver、手动控制的 UI 与命令。
-/// 决策在 <see cref="BardPolicy"/> 与 <see cref="Runtime.BardResolver"/> 里，这里只做契约接线。
+/// 诗人循环组合入口：挂载动作目录、纯优先级 GCD/oGCD 解析器、参数化控制命令、
+/// 五项实时命名事实、独立调试面板与宿主时间轴引用刷新。
 /// </summary>
 public sealed class BardAiRotationEntry
 {
-    /// <summary>rotation 的稳定 id。</summary>
+    /// <summary>稳定循环标识。</summary>
     public const string RotationId = "ai.bard";
 
-    // 运行期的规划器约束集：包内唯一的一份，由 resolver 每帧重写、由候选门读取。
-    private readonly PlanConstraintSet _constraints = new();
-    // 时间轴来源与最后一次已投影的快照。`Create` 之后时间轴才被宿主解析出来是正常路径，
-    // 所以两条 lane 每帧调一次 `RefreshTimeline`；引用没变就不重建。
+    /// <summary>命名事实：当前战歌（<c>none</c> / <c>wm</c> / <c>mb</c> / <c>ap</c>）。</summary>
+    public const string FactActiveSong = "bard.active_song";
+
+    /// <summary>命名事实：当前战歌剩余毫秒。</summary>
+    public const string FactSongRemainingMs = "bard.song_remaining_ms";
+
+    /// <summary>命名事实：当前灵魂之声（0-100）。</summary>
+    public const string FactSoulVoice = "bard.soul_voice";
+
+    /// <summary>命名事实：当前诗心层数。</summary>
+    public const string FactRepertoire = "bard.repertoire";
+
+    /// <summary>命名事实：当前是否处于爆发增伤窗内。</summary>
+    public const string FactInBurst = "bard.in_burst";
+
+    private const string SongNone = "none";
+    private const string SongWm = "wm";
+    private const string SongMb = "mb";
+    private const string SongAp = "ap";
+
+    private readonly BardTimelineState _timeline = new();
+    private readonly BardRuntimeState _runtime = new();
     private ICombatTimeline? _timelineSource;
-    private TimelineSchedule? _timelineSchedule;
-    private IGameLogHost? _timelineLog;
-    // 应对轴只在换了轴时应用一次；日志也按轴记，不按帧刷屏。
-    private string? _responseLogKey;
+    private IGameLogHost? _log;
+    private bool _timelineStateLogged;
 
-    /// <summary>按给定控制状态构造策略（训练器用这个入口，保证与生产同一份实现）。</summary>
-    public static BardPolicy CreatePolicy(BardControl? control = null) => BardPolicy.Create(
-        new BardPolicyOptions { Control = control });
+    private long _lastObservedSampledAtMs = long.MinValue;
+    private BardTargetInfo _cachedTargets;
+    private bool _dotSettingEnabled = true;
+    private bool _autoPotionEnabled = true;
+    private bool _autoMitigationEnabled = true;
+    private bool _holdApex;
+    private long _ironJawsSafetyMs = BardAiSettings.DefaultIronJawsSafetyMs;
+    private byte _burstStartGcd = BardAiSettings.DefaultBurstStartGcd;
 
-    /// <summary>
-    /// 本包声明的起手 plan 集合（与生产 `Create` 里 `.Plans(...)` 的同一份数据）。
-    /// 给离线跑批用：训练器要在同一套调度器里复现固定起手对照臂，不能自己抄一份序列。
-    /// </summary>
-    public static IReadOnlyList<PlanDefinition> CreateOpenerPlans() => BardAiPlans.Build();
-
-    /// <summary>
-    /// 构建起手 plan，并把 <paramref name="control"/> 作为每一步的复检判据：生产装配用它，
-    /// 于是「起手跑到一半关爆发」能挡住后续步骤；无参重载只用在不带控制语义的场合。
-    /// </summary>
-    public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(BardControl control) =>
-        BardAiPlans.Build(control);
-
-    /// <summary>同上，但可以整场剔除药水步（训练器 `--potion=off`）：药水不走候选域，只能在这里拿掉。</summary>
-    public static IReadOnlyList<PlanDefinition> CreateOpenerPlans(bool includePotion) =>
-        BardAiPlans.Build(control: null, includePotion);
-
-    /// <summary>设置里的起手短名（`2g100` / `3g100` / `4g100`）→ plan key；未知值回退设置项缺省值。</summary>
-    public static string OpenerPlanKey(string? openerSetting) => BardAiSettings.KeyForOpener(openerSetting);
-
-    /// <summary>
-    /// 这一套起手在当前手动控制下能不能整段跑完（训练器与包共用这一条判据）：序列里只要有一个动作
-    /// 被关掉就整段不跑——固定序列不带候选集，mask 拦不住它。
-    /// </summary>
-    public static bool OpenerAllowedBy(string openerPlanKey, BardControl control) =>
-        BardAiPlans.AllowedBy(openerPlanKey, control);
-
-    /// <summary>不带宿主能力的构造：测试与工具用，控制面仍可用（只是没有聊天反馈）。</summary>
+    /// <summary>以独立控制状态构造循环（测试与离线能力导出用）。</summary>
     public Rotation Create() => Create(new BardControl(), null);
 
-    /// <summary>
-    /// 生产装配。<paramref name="control"/> 由包入口持有并跨 rotation 重建复用：玩家按下的「临时关爆发」
-    /// 不该因为一次热重载就被悄悄清掉。决策出口只有一个 <see cref="BardPolicy"/>，宿主可用
-    /// <c>IPolicyProvider</c> 注入显式策略。
-    /// </summary>
+    /// <summary>以共享控制状态与宿主门面构造循环。</summary>
     public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host)
     {
-        var policy = CreatePolicy(control, host);
+        _timelineSource = host?.Services.Get<ICombatTimeline>();
+        _log = host?.Log;
+        _timeline.Refresh(_timelineSource);
+        LogInitialTimelineState();
+
         var commands = new BardAiCommands(control, host);
+        var debugPanel = new BardDebugPanel(_runtime, control);
+
         return Rotation.Create()
             .ActionCatalog(BardActions.Catalog)
             .Mitigation(BardAiCommands.SelectMitigation)
-            // 生产装配不声明固定起手 plan；开打前预铺 DoT 等动作由 owner 在预拉窗口内签出。
-            .Resolver(ResolverLane.Gcd, "policy", (frame, context) =>
-            {
-                RefreshTimeline(policy);
-                return policy.ResolveGcd(frame, context);
-            })
-            .Resolver(ResolverLane.Ogcd, "policy", (frame, context) =>
-            {
-                RefreshTimeline(policy);
-                return policy.ResolveOgcd(frame, context);
-            })
-            // 热键绑的两个命名命令（「临时关爆发/DoT」）：mutation 只能写固定值，表达不了时长。
-            .Command(commands.SuppressBurst)
-            .Command(commands.SuppressDot)
-            // 时间轴仍可按指定时刻请求四种防御动作；它们不参与伤害打分，也不进 L2 的位表。
-            .Command(commands.Troubadour)
-            .Command(commands.NaturesMinne)
-            .Command(commands.WardensPaean)
-            .Command(commands.ArmsLength)
-            // 统一 ACR 控制面标准命令名（共享同一套防御请求逻辑）。
-            .Command("mit.party.troubadour", commands.Troubadour)
-            .Command("mit.party.natures_minne", commands.NaturesMinne)
-            .Command("util.cleanse.wardens_paean", commands.WardensPaean)
-            .Command("util.anti_kb", commands.ArmsLength)
+            .OnUpdate((frame, context) => PrepareFrame(frame, context, control))
+            .Resolver(ResolverLane.Gcd, "priority", (frame, context) => ResolveGcd(frame, context, control))
+            .Resolver(ResolverLane.Ogcd, "priority", (frame, context) => ResolveOgcd(frame, context, control))
+            .Command(commands.SuppressBurst, BardAiCommands.SpecSuppressBurst)
+            .Command(BardAiCommands.CommandSuppressBurst, commands.SuppressBurst, BardAiCommands.SpecSuppressBurst)
+            .Command(commands.SuppressDot, BardAiCommands.SpecSuppressDot)
+            .Command(BardAiCommands.CommandSuppressDot, commands.SuppressDot, BardAiCommands.SpecSuppressDot)
+            .Command(commands.Troubadour, BardAiCommands.SpecTroubadour)
+            .Command(commands.NaturesMinne, BardAiCommands.SpecNaturesMinne)
+            .Command(commands.WardensPaean, BardAiCommands.SpecWardensPaean)
+            .Command(commands.ArmsLength, BardAiCommands.SpecArmsLength)
+            .Command(BardAiCommands.CommandTroubadour, commands.Troubadour, BardAiCommands.SpecTroubadour)
+            .Command(BardAiCommands.CommandNaturesMinne, commands.NaturesMinne, BardAiCommands.SpecNaturesMinne)
+            .Command(BardAiCommands.CommandWardensPaean, commands.WardensPaean, BardAiCommands.SpecWardensPaean)
+            .Command(BardAiCommands.CommandArmsLength, commands.ArmsLength, BardAiCommands.SpecArmsLength)
+            .Command(BardAiCommands.CommandCutSong, commands.CutSong, BardAiCommands.SpecCutSong)
+            .Command(BardAiCommands.CommandSetDotMode, commands.SetDotMode, BardAiCommands.SpecSetDotMode)
+            .Command(BardAiCommands.CommandHoldApex, commands.HoldApex, BardAiCommands.SpecHoldApex)
+            .Command(BardAiCommands.CommandEmergencyCeasefire, commands.EmergencyCeasefire, BardAiCommands.SpecEmergencyCeasefire)
+            .Command(BardAiCommands.CommandRestoreDefaults, commands.RestoreDefaults, BardAiCommands.SpecRestoreDefaults)
+            .Command(BardAiCommands.CommandPotion, commands.Potion, BardAiCommands.SpecPotion)
+            .Facts(
+                new RotationFactDeclaration(FactActiveSong, RotationFactKind.Text)
+                {
+                    Summary = "Active song: none, wm, mb, or ap.",
+                },
+                new RotationFactDeclaration(FactSongRemainingMs, RotationFactKind.Int64)
+                {
+                    Summary = "Remaining active song duration in milliseconds.",
+                },
+                new RotationFactDeclaration(FactSoulVoice, RotationFactKind.Int64)
+                {
+                    Summary = "Current Soul Voice gauge (0-100).",
+                },
+                new RotationFactDeclaration(FactRepertoire, RotationFactKind.Int64)
+                {
+                    Summary = "Current Repertoire stacks.",
+                },
+                new RotationFactDeclaration(FactInBurst, RotationFactKind.Bool)
+                {
+                    Summary = "Whether Raging Strikes, Battle Voice, or Radiant Finale is active.",
+                })
             .Ui(BardAiSettings.Ui)
-            // 被选中/重开一场时清掉「首次观测时刻」，否则时间特征会沿用上一场的起点。
-            .OnEnter(_ => ResetForNewRotation(policy));
+            .StandalonePanels(debugPanel)
+            .OnEnter(_ => ResetSession());
     }
 
-    // 独立成方法给测试/工具注入假宿主用：装配结果（时间轴）与 `Create` 是同一份。
-    internal BardPolicy CreatePolicy(BardControl control, ICombatRoutineHostAbilities? host)
+    internal BardTimelineState Timeline => _timeline;
+    internal BardRuntimeState Runtime => _runtime;
+
+    internal void ResetSession()
     {
-        _timelineSource = host?.Services.Get<ICombatTimeline>();
-        _timelineLog = host?.Log;
-        _timelineSchedule = _timelineSource?.Current;
-        BardPolicyOptions options = new()
+        _runtime.Reset();
+        _timeline.Reset();
+        _timeline.Refresh(_timelineSource);
+        _lastObservedSampledAtMs = long.MinValue;
+        _cachedTargets = default;
+    }
+
+    internal ResolverResult ResolveGcd(ICombatFrame frame, IResolverContext? context, BardControl control)
+    {
+        if (frame.Player.JobId == JobId.Bard)
+            PrepareFrame(frame, context, control);
+
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 100, 100, out _))
+            return ResolverResult.NoDecision;
+
+        var ctx = BuildContext(frame, context, control);
+        var result = BardGcdRules.Evaluate(in ctx, out var ruleId);
+        _runtime.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId, in result);
+        return result.Outcome == ResolverOutcome.Execute ? result : ResolverResult.NoDecision;
+    }
+
+    internal ResolverResult ResolveOgcd(ICombatFrame frame, IResolverContext? context, BardControl control)
+    {
+        if (frame.Player.JobId == JobId.Bard)
+            PrepareFrame(frame, context, control);
+
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 100, 100, out _))
+            return ResolverResult.NoDecision;
+
+        var ctx = BuildContext(frame, context, control);
+        var result = BardOgcdRules.Evaluate(in ctx, out var ruleId);
+        _runtime.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId, in result);
+        return result.Outcome == ResolverOutcome.Execute ? result : ResolverResult.NoDecision;
+    }
+
+    private void PrepareFrame(ICombatFrame frame, ICallbackContext? context, BardControl control)
+    {
+        if (frame.Player.JobId != JobId.Bard)
+            return;
+
+        var sampledAtMs = frame.Header.SampledAtMs;
+        if (_lastObservedSampledAtMs == sampledAtMs)
+            return;
+
+        _lastObservedSampledAtMs = sampledAtMs;
+        if (_timelineSource is not null)
+            _timeline.Refresh(_timelineSource);
+        control.Advance(sampledAtMs);
+        SyncSettings(context, control, frame.BurstDisabled);
+        _runtime.ObserveFrame(frame, context?.ExecutionEpoch ?? 1, _timeline);
+        control.ClearSongCutIfSatisfied(_runtime.ActiveSong);
+        if (_runtime.IsPotionOnHold(sampledAtMs)
+            || (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, BardJobStatusIds.Potion) ?? 0) > 0)
         {
-            Control = control,
-            Timeline = BardTimelineAdapter.From(_timelineSchedule),
-            // 约束链的生产端：集合由 `BardResolver.Refresh` 每帧从 `control` 重写（先清过期、再重新贡献），
-            // 于是「热键按下 → 下一帧 `IsLegal` 就看得见」是一条真链。
-            Constraints = _constraints,
+            control.ClearPotionRequest();
+        }
+        _cachedTargets = BardTargetAnalyzer.Analyze(frame, _timeline, _runtime.GetTimelineNowMs(frame));
+        _runtime.ObserveTargets(in _cachedTargets);
+
+        if (context is ILifecycleContext lifecycle)
+            PublishFacts(lifecycle);
+    }
+
+    private void PublishFacts(ILifecycleContext context)
+    {
+        var songText = _runtime.ActiveSong switch
+        {
+            BardSong.WanderersMinuet => SongWm,
+            BardSong.MagesBallad => SongMb,
+            BardSong.ArmysPaeon => SongAp,
+            _ => SongNone,
         };
-        var policy = BardPolicy.Create(options);
-        ApplyResponse(policy, _timelineSchedule);
-        LogTimelineState(_timelineSchedule, initial: true);
-        return policy;
+        context.SetFact(FactActiveSong, SettingValue.FromText(songText));
+        context.SetFact(FactSongRemainingMs, SettingValue.FromInt64(_runtime.SongRemainingMs));
+        context.SetFact(FactSoulVoice, SettingValue.FromInt64(_runtime.SoulVoice));
+        context.SetFact(FactRepertoire, SettingValue.FromInt64(_runtime.Repertoire));
+        context.SetFact(FactInBurst, SettingValue.FromBool(_runtime.InBurst));
     }
 
-    private void ResetForNewRotation(BardPolicy policy)
-    {
-        policy.Reset();
-        // 重新进 rotation 时让下一帧重新投影时间轴：宿主可能已经换了一场或换了一份轴。
-        _timelineSchedule = null;
-        _responseLogKey = null;
-        policy.ReplaceTimeline(BardTimeline.Empty);
-    }
+    private BardContext BuildContext(ICombatFrame frame, IResolverContext? context, BardControl control) =>
+        new(
+            frame,
+            context,
+            control,
+            _timeline,
+            _runtime,
+            in _cachedTargets,
+            _dotSettingEnabled,
+            _ironJawsSafetyMs,
+            _burstStartGcd);
 
-    // 每帧比较引用，变了才重建 `BardTimeline`；日志只在切换时打一条。
-    private void RefreshTimeline(BardPolicy policy)
+    private void SyncSettings(ICallbackContext? context, BardControl control, bool frameBurstDisabled)
     {
-        if (_timelineSource is null)
+        if (context is null)
             return;
+
+        if (context.TryGetSetting(BardAiSettings.DotEnabled, out var dotVal) && dotVal.Kind == SettingValueKind.Bool)
+            _dotSettingEnabled = dotVal.Bool;
+
+        if (context.TryGetSetting(BardAiSettings.AutoPotion, out var autoPotionVal) && autoPotionVal.Kind == SettingValueKind.Bool)
+            _autoPotionEnabled = autoPotionVal.Bool;
+
+        if (context.TryGetSetting(BardAiSettings.AutoMitigation, out var autoMitVal) && autoMitVal.Kind == SettingValueKind.Bool)
+            _autoMitigationEnabled = autoMitVal.Bool;
+
+        if (context.TryGetSetting(BardAiSettings.HoldApex, out var holdApexVal) && holdApexVal.Kind == SettingValueKind.Bool)
+            _holdApex = holdApexVal.Bool;
+
+        if (context.TryGetSetting(BardAiSettings.IronJawsSafety, out var safetyVal) && safetyVal.Kind == SettingValueKind.FiniteDouble)
+            _ironJawsSafetyMs = BardAiSettings.ClampSafetyMs(safetyVal.Number);
+
+        var burstStart = BardAiSettings.DefaultBurstStartGcd;
+        if (context.TryGetSetting(BardAiSettings.BurstStartGcd, out var burstGcdVal) && burstGcdVal.Kind == SettingValueKind.FiniteDouble)
+            burstStart = BardAiSettings.ClampBurstStartGcd((long)Math.Round(burstGcdVal.Number));
+        else if (context.TryGetSetting(BardAiSettings.Opener, out var openerVal) && openerVal.Kind == SettingValueKind.OptionKey)
+            burstStart = OpenerToBurstStartGcd(openerVal.Text);
+        _burstStartGcd = burstStart;
+
+        ulong bannedMask = 0;
+        if (context.TryGetSetting(BardAiSettings.BannedActions, out var bannedVal)
+            && bannedVal.Kind == SettingValueKind.OrderedUniqueList
+            && bannedVal.Items is { } items)
+        {
+            bannedMask = BardControl.ParseBannedActions(items);
+        }
+
+        control.ApplySettings(
+            frameBurstDisabled,
+            !_dotSettingEnabled,
+            bannedMask,
+            _autoPotionEnabled,
+            _autoMitigationEnabled,
+            _holdApex);
+    }
+
+    private static byte OpenerToBurstStartGcd(string? opener) => opener switch
+    {
+        "2g100" => 2,
+        "4g100" => 4,
+        _ => BardAiSettings.DefaultBurstStartGcd,
+    };
+
+    private void LogInitialTimelineState()
+    {
+        if (_timelineStateLogged || _log is not { } log)
+            return;
+
+        _timelineStateLogged = true;
+        if (_timelineSource is null)
+        {
+            log.Info("Bard AI: ICombatTimeline is not registered; running reactive pure-priority mode.");
+            return;
+        }
+
         var schedule = _timelineSource.Current;
-        if (ReferenceEquals(schedule, _timelineSchedule))
-            return;
-
-        _timelineSchedule = schedule;
-        policy.ReplaceTimeline(BardTimelineAdapter.From(schedule));
-        ApplyResponse(policy, schedule);
-        LogTimelineState(schedule, initial: false);
-    }
-
-    // 应对轴随快照一起送达（宿主读文件，包只翻译）：命中则用它的排班与两个容差替换出厂值。
-    // 哈希在这里再验一次——加载方已按「贴窗之前的副本轴」验过，这里用空窗口还原同一份文本；
-    // 对不上（换了副本轴、版本不同、共享目录混放）就保持出厂，绝不按错的窗/歌轴开打。
-    private void ApplyResponse(BardPolicy policy, TimelineSchedule? schedule)
-    {
-        if (schedule is null)
-            return;
-
-        var payload = schedule.ResponsePayload;
-        var expected = BardResponseHash.Of(schedule.WithBurstWindows([]));
-        var key = payload is null ? "none" : $"{payload.ScheduleHash}/{payload.Origin}";
-        if (string.Equals(key, _responseLogKey, StringComparison.Ordinal))
-            return;
-        _responseLogKey = key;
-
-        if (payload is null)
-        {
-            _timelineLog?.Info("Bard AI: timeline has no response axis; policy uses the factory schedule.");
-            return;
-        }
-
-        BardResponse response;
-        try
-        {
-            response = BardResponseReader.Read(payload.RawJson, payload.Origin);
-        }
-        catch (FormatException exception)
-        {
-            _timelineLog?.Warning(
-                $"Bard AI: response axis {payload.Origin} could not be parsed ({exception.Message}); keeping the factory schedule.");
-            return;
-        }
-
-        if (!string.Equals(response.ScheduleHash, expected, StringComparison.Ordinal))
-        {
-            _timelineLog?.Warning(
-                $"Bard AI: response axis {response.FightId} was solved for schedule {response.ScheduleHash}, "
-                + $"but this timeline hashes to {expected}; keeping the factory schedule.");
-            return;
-        }
-
-        if (!BardResponseMapper.TryMap(response, out var plan, out var parameters, out var reason))
-        {
-            _timelineLog?.Warning(
-                $"Bard AI: response axis {response.FightId} could not be translated ({reason}); keeping the factory schedule.");
-            return;
-        }
-
-        policy.ReplaceSchedule(plan, parameters);
-        _timelineLog?.Info($"Bard AI: response axis {response.FightId} applied (schedule {response.ScheduleHash}).");
-    }
-
-    private void LogTimelineState(TimelineSchedule? schedule, bool initial)
-    {
-        if (_timelineLog is not { } log)
-            return;
-        if (_timelineSource is null)
-        {
-            log.Info("Bard AI: ICombatTimeline is not registered; timeline input stays empty (reactive behaviour).");
-            return;
-        }
-
-        if (schedule is null)
-        {
-            log.Info(initial
-                ? "Bard AI: no active timeline at rotation creation; will re-check each frame."
-                : "Bard AI: active timeline cleared; timeline input is empty.");
-            return;
-        }
-
-        log.Info($"Bard AI: timeline active ({schedule.Segments.Count} windows, {schedule.Targets.Count} targets, length={schedule.LengthMs}ms).");
+        log.Info(schedule is null
+            ? "Bard AI: no active timeline at rotation creation; will re-check each frame."
+            : $"Bard AI: timeline active ({schedule.Segments.Count} windows, {schedule.Targets.Count} targets, length={schedule.LengthMs}ms).");
     }
 }

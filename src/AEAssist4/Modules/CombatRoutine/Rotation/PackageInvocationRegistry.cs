@@ -30,7 +30,9 @@ public enum PackageCallbackKind
     /// <summary>自动AoE减伤决策。</summary>
     Mitigation,
     /// <summary>自定义 UI 页签绘制。</summary>
-    CustomUiTab
+    CustomUiTab,
+    /// <summary>ACR 独立工具面板绘制。</summary>
+    StandalonePanel
 }
 
 // 全局唯一的回调单元 id。

@@ -188,24 +188,6 @@ public class SimulatedActionTableTests
         Assert.Equal(ActionBlockReason.NotDeclared, FrameQuery.ActionBlockedBy(unlockedFrame, entries[1].Key));
     }
 
-    // 等级覆盖必须在每次 Reset() 之后重新施加——Reset 会把玩家打回默认的 90 级，漏了不报错，只是切场景
-    // 之后静默走另一条分支。
-    [Fact]
-    public void LevelOverrideSurvivesScenarioSelection()
-    {
-        var controller = new BardScenarioController();
-        controller.SetLevelOverride(50);
-        // 落值就生效，不等第一次 Select：起手（面板还没选场景）与从不 Select 的路径（--combat-smoke）
-        // 都靠这一下。
-        Assert.Equal(50, controller.World.PlayerLevel);
-
-        controller.Select(BardSimulatorScenario.SingleTarget);
-        Assert.Equal(50, controller.World.PlayerLevel);
-
-        controller.Select(BardSimulatorScenario.Area);
-        Assert.Equal(50, controller.World.PlayerLevel);
-    }
-
     // ── 可用性前提 ──────────────────────────────────────────────────
 
     // 两个量谱：一个无歌，一个 Wanderer's Minuet 在身。`SimulatedCombatWorld.DefaultGauge` 是 private，
@@ -339,7 +321,7 @@ public class SimulatedActionTableTests
         world.DeclareRange(BardActionTable.BardDefaults);
         world.SetPlayerLevel(100);
 
-        foreach (var entry in AEAssist.ACR.BardAI.Valuation.BardActions.Entries)
+        foreach (var entry in AEAssist.ACR.BardAI.BardActions.Entries)
         {
             if (entry.CanonicalId == 0) continue;   // 药水条目由 SetPotionItemId 解析，另算
             Assert.True(world.IsUnlocked(entry.CanonicalId), $"100 级下 {entry.CanonicalId} 应当已解锁");

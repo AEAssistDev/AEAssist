@@ -43,4 +43,7 @@ public readonly record struct RotationMetadata(
 
     /// <summary>自定义 UI tab 列表（null 已规范化为空集合）。</summary>
     public IReadOnlyList<ICustomUiTab> CustomUiTabs { get; } = CustomUiTabs ?? [];
+
+    /// <summary>独立工具面板列表（默认为空集合）。</summary>
+    public IReadOnlyList<IAcrStandalonePanel> StandalonePanels { get; init; } = [];
 }

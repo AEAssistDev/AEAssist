@@ -12,7 +12,9 @@ public sealed partial class RotationUiService
     internal static void ValidateDefinition(RotationUi definition, IReadOnlySet<string> commands)
     {
         var all = definition.Controls.Concat(definition.Settings).ToArray();
-        if (all.Any(x => string.IsNullOrWhiteSpace(x.Key) || string.IsNullOrWhiteSpace(x.LabelKey)) || all.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != all.Length || all.Any(x => !ValidateComponent(x))) throw new ArgumentException("Invalid authoring UI schema.", nameof(definition));
+        if (all.Any(x => string.IsNullOrWhiteSpace(x.Key) || string.IsNullOrWhiteSpace(x.LabelKey) || (x.ShortLabelKey is not null && string.IsNullOrWhiteSpace(x.ShortLabelKey))) || all.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != all.Length || all.Any(x => !ValidateComponent(x))) throw new ArgumentException("Invalid authoring UI schema.", nameof(definition));
+        if (definition.Changelog.Any(c => string.IsNullOrWhiteSpace(c.Version) || string.IsNullOrWhiteSpace(c.Date) || string.IsNullOrWhiteSpace(c.TitleKey) || c.ItemKeys.Any(string.IsNullOrWhiteSpace)))
+            throw new ArgumentException("Invalid rotation UI changelog.", nameof(definition));
         var requests = definition.PriorityRequests.Select(x => x.SourceKey).ToHashSet(StringComparer.Ordinal);
         // 绑定能指向的目标名：命令（外部触发 ACR 代码）、mutation（声明式偏好）、请求模板（声明式动作）。
         // 没有 plan——外部名字写不进 plan key，plan 只能由 ACR 自己的代码按 key 请求。
@@ -182,7 +184,9 @@ public sealed partial class RotationUiService
         // "作者的窗格被整份丢掉、退回宿主合成的两窗"——浮层上仍有窗格，只是没有一格是作者声明的内容，
         // 比"什么都没有"更难看出来。网是 OverlayPaneContractTests.ADeclaredPaneSurvivesFreeze（去掉这一行它立刻红）。
         Panes = Array.AsReadOnly(value.Panes.Select(Freeze).ToArray()),
+        Changelog = Array.AsReadOnly(value.Changelog.Select(Freeze).ToArray()),
     };
+    private static RotationChangelogEntry Freeze(RotationChangelogEntry x) => new(x.Version, x.Date, x.TitleKey, Array.AsReadOnly(x.ItemKeys.ToArray()));
     // 窗格本身也要逐字段抄：`ItemKeys` 是集合，不抄就会把作者那份（可变的）列表直接带进会话画的副本里。
     private static OverlayPane Freeze(OverlayPane x) => new(x.Key, x.TitleKey, x.Kind, Array.AsReadOnly(x.ItemKeys.ToArray()), x.DefaultPerRow);
 
@@ -202,6 +206,7 @@ public sealed partial class RotationUiService
         DescriptionKey = x.DescriptionKey,
         SectionKey = x.SectionKey,
         DiscardUnknownListOptionsOnLoad = x.DiscardUnknownListOptionsOnLoad,
+        ShortLabelKey = x.ShortLabelKey,
     };
     private static bool DependenciesMatch(IReadOnlyList<UiDependency> dependencies, IReadOnlyDictionary<string, SettingValue> controls, IReadOnlyDictionary<string, SettingValue> settings)
     {

@@ -293,11 +293,12 @@ public sealed partial class CombatRoutineService
             _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "mutation", key);
         }
 
-        var pendingCommands = scriptHost.PendingCommands;
+        var pendingCommands = scriptHost.PendingCommandCalls;
         for (var i = 0; i < pendingCommands.Count; i++)
         {
-            dispatcher.Dispatch(new Binding(BindingKind.Command, pendingCommands[i]), active.SessionKey);
-            _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "command", pendingCommands[i]);
+            var call = pendingCommands[i];
+            dispatcher.Dispatch(new Binding(BindingKind.Command, call.CommandName), active.SessionKey, invokerKey: null, arguments: call.Arguments);
+            _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "command", call.CommandName);
         }
 
         var pendingHotkeys = scriptHost.PendingHotkeys;
@@ -359,15 +360,26 @@ public sealed partial class CombatRoutineService
                 for (var i = 0; i < external.Variables.Length; i++)
                     declaredVars.Add(external.Variables[i].Name);
 
+                Dictionary<string, CommandSpec>? commandSpecs = null;
+                foreach (var cmd in rotation.Rotation.NamedCommands)
+                {
+                    if (cmd.Spec is { } spec)
+                    {
+                        commandSpecs ??= new Dictionary<string, CommandSpec>(StringComparer.Ordinal);
+                        commandSpecs[cmd.Name] = spec;
+                    }
+                }
+
                 _scriptHost = result.CompiledScript is not null
-                    ? new TimelineScriptHost(result.CompiledScript, external.Schedule, declaredVars, mutationKeys, commandNames, hotkeyKeys)
+                    ? new TimelineScriptHost(result.CompiledScript, external.Schedule, declaredVars, mutationKeys, commandNames, hotkeyKeys, commandSpecs: commandSpecs)
                     : TimelineScriptHost.CreateTripped(
                         result.ScriptInitFailureReason ?? "script initialization failed",
                         external.Schedule,
                         declaredVars,
                         mutationKeys,
                         commandNames,
-                        hotkeyKeys);
+                        hotkeyKeys,
+                        commandSpecs: commandSpecs);
             }
             return external;
         }

@@ -1,0 +1,237 @@
+using System.Numerics;
+using AEAssist.ACR.BardAI;
+using AEAssist.ACR.BardAI.Core;
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Bard;
+using AEAssist4.Simulation;
+using Xunit;
+using ContractsActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>
+/// 诗人纯优先级规则直接求值测试：验证规则链顺序、轨迹环精确匹配 ID、
+/// 紧急安全续 DoT、绝峰箭 8s/12s 暂缓门、切歌前泄 PP 与稳态零堆分配。
+/// </summary>
+public sealed class BardPriorityRuleTests
+{
+    private static readonly ulong PlayerId = SimulatedPlayer.Default.ObjectId;
+    private const ulong TargetId = 10;
+
+    [Fact]
+    public void PriorityChainAndDecisionTraceRingRecordExactMatchedRuleIds()
+    {
+        var (world, publisher) = CreateReadyWorld();
+        var entry = new BardAiRotationEntry();
+        var control = new BardControl();
+
+        // 1. 无歌状态 → 命中 ogcd.song-cycle 开唱放浪神的小步舞曲。
+        var (gcd1, ogcd1) = EvaluateOnce(world, publisher, entry, control);
+        Assert.Equal(BardActions.Of(BardAction.Stormbite).Key, gcd1.Intent.ActionKey);
+        Assert.Equal(BardActions.Of(BardAction.WanderersMinuet).Key, ogcd1.Intent.ActionKey);
+
+        Assert.True(entry.Runtime.Trace.TryGetLatest(out var latest));
+        Assert.Equal(ResolverLane.Ogcd, latest.Lane);
+        Assert.Equal("ogcd.song-cycle", latest.RuleId);
+
+        Span<DecisionTraceEntry> entries = new DecisionTraceEntry[4];
+        var copied = entry.Runtime.Trace.CopyTo(entries);
+        Assert.Equal(2, copied);
+        Assert.Equal("gcd.dot-maintenance", entries[0].RuleId);
+        Assert.Equal("ogcd.song-cycle", entries[1].RuleId);
+    }
+
+    [Fact]
+    public void EmergencyDotSafetyTakesPrecedenceOverBurstFinishersAndApexArrow()
+    {
+        var (world, publisher) = CreateReadyWorld();
+        // 目标双 DoT 均只剩 1500ms（<= DefaultIronJawsSafetyMs 2000ms），同时玩家拥有 100 魂声与爆裂箭预备。
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 1_500, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 1_500, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.BlastArrowReady, PlayerId, 8_000, 1),
+        ]);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 30_000, 1, 100,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+
+        var entry = new BardAiRotationEntry();
+        var control = new BardControl();
+        var (gcd, _) = EvaluateOnce(world, publisher, entry, control);
+
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.IronJaws).Key, gcd.Intent.ActionKey);
+
+        Span<DecisionTraceEntry> trace = new DecisionTraceEntry[4];
+        var count = entry.Runtime.Trace.CopyTo(trace);
+        Assert.True(count >= 1);
+        Assert.Equal("gcd.emergency-dot-safety", trace[0].RuleId);
+    }
+
+    [Fact]
+    public void ApexArrowRespectsEightSecondAndTwelveSecondRagingHoldGates()
+    {
+        // 场景 A：猛者还剩 12s（>= 8s），85 灵魂之声必须暂缓绝峰箭，保留资源进猛者尾段。
+        var (worldA, pubA) = CreateReadyWorldWithActiveDots();
+        worldA.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 30_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 30_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.RagingStrikes, PlayerId, 12_000, 1),
+        ]);
+        worldA.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 28_000, 1, 85,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+
+        var entryA = new BardAiRotationEntry();
+        var (gcdHoldInRaging, _) = EvaluateOnce(worldA, pubA, entryA, new BardControl());
+        Assert.NotEqual(BardActions.Of(BardAction.ApexArrow).Key, gcdHoldInRaging.Intent.ActionKey);
+
+        // 场景 B：猛者只剩 6s（< 8s），85 灵魂之声立即打出绝峰箭（使爆裂箭落入猛者内）。
+        worldA.Advance(6_000);
+        var (gcdFireInTail, _) = EvaluateOnce(worldA, pubA, entryA, new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.ApexArrow).Key, gcdFireInTail.Intent.ActionKey);
+
+        // 场景 C：无猛者且猛者 CD 剩余 9s（已转 111s / 120s），85 灵魂之声暂缓绝峰箭；但满 100 灵魂之声直接打防溢出。
+        var (worldC, pubC) = CreateReadyWorldWithActiveDots();
+        worldC.PutOnRecast(BardActionIds.RagingStrikes, 111_000);
+        worldC.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.MagesBallad, 25_000, 0, 85,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.None)));
+
+        var entryC = new BardAiRotationEntry();
+        var (gcdHoldBeforeRaging, _) = EvaluateOnce(worldC, pubC, entryC, new BardControl());
+        Assert.NotEqual(BardActions.Of(BardAction.ApexArrow).Key, gcdHoldBeforeRaging.Intent.ActionKey);
+
+        worldC.Advance(100);
+        worldC.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.MagesBallad, 24_900, 0, 100,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.None)));
+        var (gcdCapFire, _) = EvaluateOnce(worldC, pubC, entryC, new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.ApexArrow).Key, gcdCapFire.Intent.ActionKey);
+    }
+
+    [Fact]
+    public void PreCutPitchPerfectFlushesBeforeSongCycleCut()
+    {
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        // 放浪神仅剩 2.2s（触发切歌点），且身上有 1 层诗心。
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 2_200, 1, 40,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+        world.PutOnRecast(BardActionIds.WanderersMinuet, 77_200);
+
+        var entry = new BardAiRotationEntry();
+        var (_, ogcd) = EvaluateOnce(world, publisher, entry, new BardControl());
+
+        Assert.Equal(ResolverOutcome.Execute, ogcd.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.PitchPerfect).Key, ogcd.Intent.ActionKey);
+        Assert.True(entry.Runtime.Trace.TryGetLatest(out var latest));
+        Assert.Equal("ogcd.pre-cut-pitch-perfect", latest.RuleId);
+    }
+
+    [Fact]
+    public void SteadyStateBardEvaluationAllocatesZeroManagedMemory()
+    {
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        var timeline = new StaticTimeline(new TimelineSchedule(
+            300_000,
+            [],
+            [],
+            [],
+            [new TimelineBurstWindow(0, 300_000, TimelineBurstMode.Allowed)]));
+
+        var entry = new BardAiRotationEntry();
+        var control = new BardControl();
+        entry.Timeline.Refresh(timeline);
+
+        // 充分预热规则求值与帧投影路径。
+        for (var i = 0; i < 64; i++)
+        {
+            world.Advance(100);
+            EvaluateOnce(world, publisher, entry, control);
+        }
+
+        // 在连续稳态帧中验证热路径零堆分配。
+        long totalAllocated = 0;
+        for (var i = 0; i < 200; i++)
+        {
+            world.Advance(100);
+            Assert.True(publisher.TryPublish(frame =>
+            {
+                ICombatFrame openFrame = frame with { ExecutionWindow = OpenWindow() };
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var gcd = entry.ResolveGcd(openFrame, null, control);
+                var ogcd = entry.ResolveOgcd(openFrame, null, control);
+                totalAllocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.True(gcd.Outcome is ResolverOutcome.Execute or ResolverOutcome.NoDecision or ResolverOutcome.StopLane);
+                Assert.True(ogcd.Outcome is ResolverOutcome.Execute or ResolverOutcome.NoDecision or ResolverOutcome.StopLane);
+            }));
+        }
+
+        Assert.Equal(0, totalAllocated);
+    }
+
+    private static (SimulatedCombatWorld World, CombatFramePublisher Publisher) CreateReadyWorldWithActiveDots()
+    {
+        var (world, publisher) = CreateReadyWorld();
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 30_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 30_000, 1),
+        ]);
+        return (world, publisher);
+    }
+
+    private static (SimulatedCombatWorld World, CombatFramePublisher Publisher) CreateReadyWorld()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Bard, Level = 100, Role = JobRole.RangedDps });
+        world.SetCurrentTarget(TargetId);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, TargetId, CombatEntityCategory.Hostile);
+        world.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 3), 1f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "Boss"),
+        ]);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1, default(BardGauge)));
+        world.DeclareRange(BardActionTable.BardDefaults);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. BardActions.Catalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        return (world, publisher);
+    }
+
+    private static (ResolverResult Gcd, ResolverResult Ogcd) EvaluateOnce(
+        SimulatedCombatWorld world,
+        CombatFramePublisher publisher,
+        BardAiRotationEntry entry,
+        BardControl control)
+    {
+        ResolverResult gcd = ResolverResult.NoDecision;
+        ResolverResult ogcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var openFrame = frame with { ExecutionWindow = OpenWindow() };
+            gcd = entry.ResolveGcd(openFrame, null, control);
+            ogcd = entry.ResolveOgcd(openFrame, null, control);
+        }));
+        return (gcd, ogcd);
+    }
+
+    private static ExecutionWindow OpenWindow() => new(
+        GcdCycle: 1, GcdDurationMs: 2_500, GcdRemainingMs: 0, GcdQueueOpenMs: 500,
+        AnimationLockRemainingMs: 0, EstimatedLatencyMs: 0, SafetyMarginMs: 0,
+        WeaveLockBudgetMs: 600, WeavesThatFit: 2, AllowedWeaves: 2,
+        ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0, SubmittedReservations: 0,
+        RemainingWeaveCapacity: 2, CanSubmitGcd: true, OgcdQueueOpen: true,
+        CanSubmitOgcd: true, SecondHalfOpen: false, ClosedForCycle: false);
+
+    private sealed class StaticTimeline(TimelineSchedule schedule) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => schedule;
+        public TimelinePhaseState PhaseState => default;
+    }
+}

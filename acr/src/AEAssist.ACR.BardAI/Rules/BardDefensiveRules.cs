@@ -1,0 +1,54 @@
+using AEAssist.ACR.BardAI.Core;
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist.ACR.BardAI.Rules;
+
+/// <summary>诗人防御与辅助技能规则：响应宿主自动团减请求与时间轴防御命令。</summary>
+public static class BardDefensiveRules
+{
+    /// <summary>检查当前设置上下文是否启用自动减伤。</summary>
+    public static bool IsAutoMitigationEnabled(ICallbackContext? context) =>
+        context is null
+        || !context.TryGetSetting(BardAiSettings.AutoMitigation, out var autoMit)
+        || autoMit.Kind != SettingValueKind.Bool
+        || autoMit.Bool;
+
+    /// <summary>检查单帧求值上下文是否允许自动减伤。</summary>
+    public static bool IsAutoMitigationAllowed(in BardContext ctx) => ctx.AutoMitigationEnabled;
+
+    /// <summary>响应宿主 AoE 减伤请求：开启自动减伤、行吟就绪且尚未被远敏同类团减覆盖时提交行吟。</summary>
+    public static MitigationAction? SelectMitigation(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MitigationRequest request)
+    {
+        if (!IsAutoMitigationEnabled(context))
+            return null;
+
+        ref readonly var troubadour = ref BardActions.EntryOf(BardAction.Troubadour);
+        if (!FrameQuery.ActionReady(frame, troubadour.Key)
+            || !RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remainingMs)
+            || RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remainingMs))
+        {
+            return null;
+        }
+
+        return new MitigationAction(troubadour.Key, ActionTarget.Self);
+    }
+
+    /// <summary>尝试认领时间轴下发的有效防御请求（排除由框架「技能」页接管的内丹）。</summary>
+    public static bool TryResolveRequestedDefensive(in BardContext ctx, out BardAction action)
+    {
+        if (!ctx.Control.TryTakeRequestedDefensive(ctx.SampledAtMs, out action))
+            return false;
+
+        if (action is not (BardAction.Troubadour or BardAction.NaturesMinne or BardAction.WardensPaean or BardAction.ArmsLength))
+        {
+            action = default;
+            return false;
+        }
+
+        return ctx.IsReady(action);
+    }
+}

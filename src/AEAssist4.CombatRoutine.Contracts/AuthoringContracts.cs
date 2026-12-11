@@ -189,7 +189,11 @@ public sealed record NamedSettingMutation(
     // 要替换的设置键。
     string SettingKey,
     // 替换后的值。
-    SettingValue Value);
+    SettingValue Value)
+{
+    /// <summary>可选设置变更用途说明（用于 API 文档生成）；未声明时为 null。</summary>
+    public string? Summary { get; init; }
+}
 
 /// <summary>具名预设：一次派发写多个设置。引用已声明的 <see cref="NamedSettingMutation"/> 键，不新造赋值。</summary>
 public sealed record NamedSettingPreset(
@@ -237,6 +241,9 @@ public sealed record UiControl(
 
     /// <summary>读取旧的有序列表时丢弃已移除的选项，保留仍有效的项及其顺序。</summary>
     public bool DiscardUnknownListOptionsOnLoad { get; init; }
+
+    /// <summary>浮层紧凑模式使用的短标题 i18n key；null 表示回退使用 <see cref="LabelKey"/>。</summary>
+    public string? ShortLabelKey { get; init; }
 }
 
 /// <summary>宿主偏好设置的键。</summary>
@@ -376,6 +383,21 @@ public sealed record OverlayPane(
     public IReadOnlyList<string> ItemKeys { get; } = ItemKeys ?? [];
 }
 
+/// <summary>循环更新日志的单条版本记录。</summary>
+public sealed record RotationChangelogEntry(
+    // 版本号（非空白）。
+    string Version,
+    // 发布日期（非空白，如 "2026-12-01"）。
+    string Date,
+    // 标题 i18n key（非空白）。
+    string TitleKey,
+    // 更新条目 i18n key 列表（null 归一化为空列表）。
+    IReadOnlyList<string> ItemKeys)
+{
+    /// <summary>更新条目 i18n key 列表（null 归一化为空列表）。</summary>
+    public IReadOnlyList<string> ItemKeys { get; } = ItemKeys ?? [];
+}
+
 /// <summary>Standard 控制面板、私有设置和热键的完整纯值声明。</summary>
 public sealed record RotationUi(
     // 公开控制面板控件。
@@ -403,6 +425,9 @@ public sealed record RotationUi(
 
     /// <summary>具名预设（null 归一化为空列表）。</summary>
     public IReadOnlyList<NamedSettingPreset> Presets { get; init; } = [];
+
+    /// <summary>循环更新日志（默认为空列表）。</summary>
+    public IReadOnlyList<RotationChangelogEntry> Changelog { get; init; } = [];
 
     /// <summary>空 UI（无控件/设置/热键）。</summary>
     public static RotationUi Empty { get; } = new([], [], []);

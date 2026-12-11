@@ -99,6 +99,18 @@ if errorlevel 1 (
   goto done
 )
 
+if exist "Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll" (
+  echo.
+  echo === [2b/4] Export ACR timeline API docs ===
+  dotnet exec Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll export-api --acr-dir Output\%CONFIG%\ACR
+  if errorlevel 1 (
+    echo.
+    echo [ERR] export-api failed.
+    set "EXITCODE=1"
+    goto done
+  )
+)
+
 echo.
 echo === [3/4] Package TimelineSkills bundle ===
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-timeline-skills.ps1 -Configuration %CONFIG%

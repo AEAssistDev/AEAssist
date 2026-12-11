@@ -10,8 +10,6 @@ public sealed class PackageOutputHygieneTests
         "AEAssist4.CombatRoutine.Contracts.dll",
         "AEAssist4.JobPack.Contracts.dll",
         "AEAssist4.ImGuiEx.dll",
-        "AEAssist4.CombatRoutine.Ai.dll",
-        "AEAssist4.BardAI.Research.dll",
     ];
 
     [Theory]

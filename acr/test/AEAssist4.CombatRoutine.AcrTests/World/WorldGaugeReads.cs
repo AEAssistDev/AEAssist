@@ -10,4 +10,10 @@ internal static class WorldGaugeReads
 {
     internal static BardSong ReadActiveSong(this SimulatedCombatWorld world) =>
         world.TryReadGaugeField(SimulatedGaugeFieldId.ActiveSong, out var value) ? (BardSong)value : BardSong.None;
+
+    internal static byte ReadRepertoire(this SimulatedCombatWorld world) =>
+        world.TryReadGaugeField(SimulatedGaugeFieldId.Repertoire, out var value) ? (byte)value : (byte)0;
+
+    internal static byte ReadSoulVoice(this SimulatedCombatWorld world) =>
+        world.TryReadGaugeField(SimulatedGaugeFieldId.SoulVoice, out var value) ? (byte)value : (byte)0;
 }

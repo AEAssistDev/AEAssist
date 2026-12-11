@@ -14,7 +14,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 ## 工程组成
 
-宿主解决方案 `AEAssist4.sln` 含 11 个工程（`src/` 6 个、`test/` 5 个）。ACR 解决方案 `acr/AEAssist.ACR.sln` 含 18 个工程（`src/` 9 个、`tools/` 6 个、`test/` 3 个），单仓形态下以 `ProjectReference`（`Private=false`）引用宿主工程，独立仓形态下替换为宿主编译产物（见 `acr/README.md`）。
+宿主解决方案 `AEAssist4.sln` 与 ACR 解决方案 `acr/AEAssist.ACR.sln` 在单仓形态下以 `ProjectReference`（`Private=false`）联动，独立仓形态下替换为宿主编译产物（见 `acr/README.md`）。
 
 构建配置为 `Debug` / `Release`，平台为 `x64`。产物输出到根目录 `Output/`：`Output/<配置>/` 下分 `AEAssist4/`（Loader，Core 在其 `AEAssist4/` 子目录）、`ACR/`（各入口包与职业包）、`Simulator/`，日志位于 `Output/<配置>/Log/<AEAssist4|Simulator>/`；工具固定输出到 `Output/Tools/`（与配置无关）。宿主与 ACR 构建必须使用相同 `-c`。
 
@@ -38,23 +38,19 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 | 工程 | 产物 | 职责 |
 |---|---|---|
-| `acr/src/AEAssist.ACR.BardAI` | ACR 包 DLL | 诗人入口包（内含 `Planning/` 规划内核、策略与排班数据） |
+| `acr/src/AEAssist.ACR.BardAI` | ACR 包 DLL | 诗人入口包（纯优先级 GCD/oGCD 规则链与时间轴联动） |
 | `acr/src/AEAssist.ACR.MachinistAI` | ACR 包 DLL | 1–100 级 PvE 机工士入口包 |
+| `acr/src/AEAssist.ACR.PictomancerAI` | ACR 包 DLL | 1–100 级 PvE 绘灵法师入口包 |
 | `acr/src/AEAssist.ACR.WhiteMageAI` | ACR 包 DLL | 1–100 级 PvE 白魔法师入口包 |
 | `acr/src/AEAssist.ACR.WarriorAI` | ACR 包 DLL | 1–100 级 PvE 战士入口包 |
-| `acr/src/AEAssist4.ACR.Common` | 共享辅助库 DLL | 四个 ACR 包共用的纯值查询与守卫辅助库（随包发布） |
-| `acr/src/AEAssist4.JobPack.Bard` | 职业包 DLL | 诗人职业内容（程序集 `BardAI.jobpack`，含 `Generated/Facts.g.cs`） |
+| `acr/src/AEAssist4.ACR.Common` | 共享辅助库 DLL | 生产包共享的纯值查询、纯优先级引擎与守卫辅助库（随包发布） |
+| `acr/src/AEAssist4.JobPack.Bard` | 职业包 DLL | 诗人职业内容（程序集 `BardAI.jobpack`，手写事实与量谱模型） |
 | `acr/src/AEAssist4.JobPack.Machinist` | 职业包 DLL | 机工士职业内容（程序集 `MachinistAI.jobpack`） |
+| `acr/src/AEAssist4.JobPack.Pictomancer` | 职业包 DLL | 绘灵法师职业内容（程序集 `PictomancerAI.jobpack`） |
 | `acr/src/AEAssist4.JobPack.WhiteMage` | 职业包 DLL | 白魔法师职业内容（程序集 `WhiteMageAI.jobpack`） |
 | `acr/src/AEAssist4.JobPack.Warrior` | 职业包 DLL | 战士职业内容（程序集 `WarriorAI.jobpack`） |
-| `acr/tools/AEAssist4.BardAI.Trainer` | Exe | 诗人离线训练、评估与端到端验收（`ai-run` / `facts-export` / `eval kpi`） |
-| `acr/tools/AEAssist4.BardAI.Research` | 类库 | 离线研究搜索与截止期规划探索工具库，不随生产包发布 |
-| `acr/tools/AEAssist4.CombatRoutine.DataPipeline` | Exe | FFLogs 数据管道：共识轴、队友 buff 分布与 DoT 时钟复核 |
-| `acr/tools/AEAssist4.CombatRoutine.Training` | 类库 | 通用训练库：保真测量、机制 profile 与职业无关训练宿主 |
-| `acr/tools/AEAssist4.JobFacts.Codegen` | Exe | 由 `facts.json` 生成 `Facts.g.cs` 并提供 `--verify` 逐字节校验 |
-| `acr/tools/AEAssist4.Timeline.Validator` | Exe | 时间轴与副本轴离线校验（委托共享 `TimelineDocumentValidator`） |
-| `acr/test/AEAssist4.CombatRoutine.AcrTests` | 测试 | ACR 侧契约、四个生产职业包与规划内核测试 |
-| `acr/test/AEAssist4.CombatRoutine.Fidelity` | 测试 | 事件级保真度重放测试 |
+| `acr/tools/AEAssist4.Timeline.Validator` | Exe | 时间轴与副本轴离线校验及无头 ACR 验证（委托共享 `TimelineDocumentValidator`） |
+| `acr/test/AEAssist4.CombatRoutine.AcrTests` | 测试 | ACR 侧契约、五个生产职业包、时间轴与全链路仿真测试 |
 | `acr/test/AEAssist4.CombatRoutine.Benchmarks` | Exe | 分配基线性能门禁 |
 
 ## 依赖边界

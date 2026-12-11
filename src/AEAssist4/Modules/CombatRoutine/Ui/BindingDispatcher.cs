@@ -29,6 +29,9 @@ public readonly record struct BindingDispatchResult(
 public sealed class BindingDispatcher(ICombatRoutineService combatRoutine, IRotationUiService ui) : IBindingDispatcher
 {
     public BindingDispatchResult Dispatch(Binding binding, PackageSessionKey? sessionKey = null, string? invokerKey = null)
+        => Dispatch(binding, sessionKey, invokerKey, null);
+
+    public BindingDispatchResult Dispatch(Binding binding, PackageSessionKey? sessionKey, string? invokerKey, IReadOnlyDictionary<string, TimelineValue>? arguments)
     {
         var current = ui.Current;
         // 传了 key 就要求派发对象仍是那次加载，防的是"绑定的按钮指向已被重载替换掉的会话"。
@@ -36,7 +39,7 @@ public sealed class BindingDispatcher(ICombatRoutineService combatRoutine, IRota
             return new(BindingDispatchOutcome.Unavailable);
         var accepted = binding.Kind switch
         {
-            BindingKind.Command => combatRoutine.InvokeNamedCommand(binding.Name, invokerKey),
+            BindingKind.Command => combatRoutine.InvokeNamedCommand(binding.Name, invokerKey, arguments),
             BindingKind.Mutation when FrameworkBurst.IsMutation(binding.Name) =>
                 SetBurstEnabled(binding.Name == FrameworkBurst.Enable),
             // 偏好：写一个已声明的设置值。哪一步做什么由 ACR 读设置后自己决定，派发方不再往下管。

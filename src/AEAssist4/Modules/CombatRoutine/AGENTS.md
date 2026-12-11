@@ -4,8 +4,8 @@
 
 ## 本目录顶层类型
 
-- `CombatRoutineModule` — 顶层开关与 `SegmentedTabs` 页签；`Update()` 仅驱动热键录制超时 `TickHotkeyRecording`（非 `IFrameworkUpdate`）。
-- `RotationPanel` — 拆为 4 个 `partial` 文件：`RotationPanel.cs`（用户面主面板与外部 Timeline Studio 启动）、`RotationPanel.Repositories.cs`（外部 ACR 仓库配置/探查/按需下载/卸载界面）、`RotationPanel.Developer.cs`（开发者面加载清单/热重载/诊断树）、`RotationPanel.Overlay.cs`（浮层全局样式与窗格布局页）。
+- `CombatRoutineModule` — 顶层三态控制条（`SegmentedStateBar`）与浮窗快捷发射器 + 单层 3 页签 `SegmentedTabs`（概览与时间轴 / ACR 仓库 / 开发者）；`Update()` 为空实现（非 `IFrameworkUpdate`），热键录制超时改由 `RotationOverlayRenderer` 驱动。
+- `RotationPanel` — 拆为 3 个 `partial` 文件：`RotationPanel.cs`（顶部状态卡片、三大独立浮窗 + 独立工具面板快捷发射器、概览与时间轴页签及宿主执行策略）、`RotationPanel.Repositories.cs`（外部 ACR 仓库配置/探查/按需下载/卸载界面）、`RotationPanel.Developer.cs`（开发者面加载清单/热重载/诊断树）。原 `RotationPanel.Overlay.cs` 已移除，浮层与面板管理收敛至 `AcrHubWindow`。
 - `AcrComponentRenderer` — `internal static` 声明式控件渲染器（`DrawComponents` / `DrawOne`）。
 - `HotkeyFormatter` — `internal static` 键位格式化（`Format` 缩写 `C`/`S`/`A`、`Describe` 全称 `Ctrl`/`Shift`/`Alt`、`KeyName`）。
 
@@ -16,7 +16,7 @@
 - `Repository/` — 外部 ACR 仓库探查与按需下载（`AcrRepositoryService`、`AcrRepositoryUrlResolver`、`AcrRepositoryManifest`、`AcrPackageInstaller`、`AcrRepositoryModels`），支持 GitHub/Gitee `acr-repo.json` v1、Release 资产优先与 zip/散文件回退、SHA-256 校验与安全暂存替换。
 - `Timeline/` — 外部 JSON 时间轴加载、校验与解释（`CombatTimelineService`、`CombatTimelineProvider`、`EncounterTimelineLoader`、`TimelineInterpreter`）。
 - `Targeting/` — 帧采样发布（`CombatFramePublisher`）、目标记忆/解析与 `Selection/` 敌对准入及拒绝记忆。
-- `Ui/` — 作者声明式 UI 会话/持久化、绑定派发、框架战斗开关与浮层渲染器（`RotationOverlayRenderer`、`RotationUiService`、`BindingDispatcher`、`HotkeyIconResolver`、`FrameworkCombatToggle`）。
+- `Ui/` — 作者声明式 UI 会话/持久化、绑定派发、框架战斗开关与浮窗渲染器（`RotationOverlayRenderer`、`AcrHubWindow`、`AcrPanelContext`、`RotationUiService`、`BindingDispatcher`、`HotkeyIconResolver`、`FrameworkCombatToggle`）。
 - `Diagnostics/` — `CombatRoutineDebugStateProvider`（`verdicts`）、`PlayerStatsDebugStateProvider`（`stats`）、`ActionPotencyDebugStateProvider`（`actions`）、`WorldProbe` / `WorldProbeLines`（`WORLD` 诊断行）。
 - `Hosting/` — `CombatRoutineHostAbilitiesFacade`（五个纯值能力门面，`IClock` 必填，`Log` 限流 20 条/秒，Dispose 后抛 `ObjectDisposedException`）。
 - `Hotkeys/` — `CombatRoutineHotkeys`（`[Service]`，非 `IFrameworkUpdate`）、`HotkeyCapture`、`ICombatHotkeyInput`、`DalamudKeyStateHotkeyInput`。
@@ -56,7 +56,8 @@
 
 - `RotationUiService` 拆为 3 个 `partial` 文件（`RotationUiService.cs` / `RotationUiStore.cs` / `RotationUiSchema.cs`），嵌套 `Session` 经 `IRotationUiSession` 暴露。值修改走 `SetSetting`/`SetControl`，按钮走 `IBindingDispatcher.Dispatch`，均校验后排队落盘。
 - `RotationUiSchema.Freeze` 逐字段冻结作者声明（含 `DescriptionKey`/`SectionKey`/`Presets`/`Panes`/`Icon*`），新增字段须同步冻结。
-- `RotationOverlayRenderer`（`Ui/RotationOverlayRenderer.cs`）注册为 `[Service(typeof(IUiOverlayRenderer))]` 并实现 `IFrameworkUpdate`（优先级 7，`LayoutFlushThrottleMs = 500`）：`Draw()` 在 ImGui 绘制帧内只读渲染，布局落盘只在框架线程 `OnFrameworkUpdate` 执行，绝不在 `Draw()` 做磁盘 IO。
+- `RotationOverlayRenderer`（`Ui/RotationOverlayRenderer.cs`）注册为 `[Service(typeof(IUiOverlayRenderer))]` 并实现 `IFrameworkUpdate`（优先级 7，`LayoutFlushThrottleMs = 500`）：统一绘制三大独立浮窗（Popup 1 快捷键浮层 / Popup 2 无圆点胶囊开关浮层 / Popup 3 `AcrHubWindow` 总览窗）与已弹出的 `IAcrStandalonePanel` 独立工具窗口；`OnFrameworkUpdate` 仅执行 `AcrHubWindow.TickHotkeyRecording()` 与布局节流落盘，绝不在 `Draw()` 做磁盘 IO。
+- `AcrHubWindow`（`Ui/AcrHubWindow.cs`）提供左导航右内容布局（`NavRailLayout`），统一承载更新日志、循环设置、自定义面板（含热键录制与冲突提示）、自定义样式（含实时迷你预览）、内嵌 `IAcrStandalonePanel`（支持一键弹出/收回）与遗留自定义页签。
 - 图标解析收敛在 `Ui/HotkeyIconResolver`（`IconFile` → `IconId` → `IconActionId` → 绑定反查 `CanonicalId`），格子外观复用 `Framework/Windows/HotkeyIconSkin`；`IMemApiIcon` 句柄仅当绘制帧有效，每帧重取。
 
 ## 验证

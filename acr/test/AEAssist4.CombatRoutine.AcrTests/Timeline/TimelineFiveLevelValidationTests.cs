@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.CombatRoutine.Training;
+using AEAssist4.CombatRoutine.Tests;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Generation.Job;
 using AEAssist4.Timeline.Validator.Validation;

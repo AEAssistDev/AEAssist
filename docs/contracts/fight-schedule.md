@@ -19,8 +19,7 @@
 | `test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs` | `FightScheduleFile` | 解析整份文档（含 `layout`、`phases`、`evidence`、`unresolved`）并构建 `FightSchedule` |
 | `test/AEAssist4.Simulation/FightSchedule.cs` | `FightSchedule` | 模拟世界窗口表与 `Timeline` 本体 |
 | `test/AEAssist4.Simulation/FightSchedules.cs` | `FightSchedules` | 注册表：`LoadDirectory` / `Register` / `Resolve` / `TryGetFile` |
-| `acr/tools/AEAssist4.Timeline.Validator/Program.cs` | `Program` | 离线校验 `--file` / `--dir`，退出码 0/1/2 |
-| `acr/tools/AEAssist4.BardAI.Trainer/Fflogs/FflogsV2ScheduleDraft.cs` | `FflogsV2ScheduleDraft` | FFLogs v2 单数据集草稿生成器 |
+| `acr/tools/AEAssist4.Timeline.Validator/Program.cs` | `Program` | 离线校验 `--file` / `--dir`、生成 `.encounter.json`/`.job.json` 与 `verify-acr`，退出码 0/1/2 |
 
 顶层 `evidence` 与 `unresolved` 复用 `test/AEAssist4.Simulation/Profiles/` 下的 `MechanicsEvidence` 与 `MechanicsUnresolved`。
 
@@ -87,8 +86,8 @@ Timelines/jobs/{territoryId}/{acrId}/    双文件职业轴（*.job.json，通�
    - 校验 `scheduleHash == TimelineScheduleHash.Of(schedule)`（仅基于副本轴本体计算），不匹配当场抛 `FormatException`；
    - 将 `burstWindows` 写入 `TimelineSchedule.BurstWindows`，原始 JSON 与哈希封装为 `TimelineResponsePayload` 挂到 `TimelineSchedule.ResponsePayload`。
    - 无对应应对轴文件时正常加载，仅爆发时段为空且 `ResponsePayload == null`。
-2. **职业包消费**：宿主负责读文件，ACR 包只读内存快照 `ICombatTimeline.Current`。以诗人包为例，`BardAiRotationEntry` 读取 `schedule.ResponsePayload`，先对 `schedule.WithBurstWindows([])` 复核副本轴哈希，再由 `BardResponseReader.Read` 与 `BardResponseMapper.TryMap` 解析职业专属排班与参数；不匹配时回退默认排班并告警。
-3. **随库应对轴同步**：`test/AEAssist4.Simulation/Schedules/responses/` 下六份文件为出厂默认排班，与 `SchedulePlan.Default` + `BardPolicyParameters.Default` 保持一致（`ResponsePlanSourceTests` 与 `ScheduleFingerprint.ProductionDefault` 锁定）；修改出厂默认时六份须同步更新，副本轴未变时 `scheduleHash` 保持不变。
+2. **职业包消费**：宿主负责读文件，ACR 包只读内存快照 `ICombatTimeline.Current`。需要通用爆发时段、DoT 黑名单与停手窗口时通过 `CombatTimeline.FromSchedule(schedule)` 查询（如 `BardTimelineState`）；需要职业专属原始载荷的包可自行读取 `schedule.ResponsePayload` 并复核副本轴哈希。
+3. **随库应对轴同步**：`test/AEAssist4.Simulation/Schedules/responses/` 下六份文件与模拟测试锁定的副本轴哈希保持一致；副本轴未变时 `scheduleHash` 保持不变。
 
 ## 运行时消费
 

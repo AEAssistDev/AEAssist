@@ -22,13 +22,12 @@
 1. **依赖边界**：csproj 仅以 `Private=false` 引用 `AEAssist4.CombatRoutine.Contracts` 与 `AEAssist4.JobPack.Contracts`；禁止引用 Core、Simulation 或 Dalamud。
 2. **无可变共享状态**：`MachinistJobPack` / `MachinistJobWorld` / `MachinistJobClient` 均为单例，跨帧状态只放 `MachinistGaugeModel` 或 `MachinistProbeTracker`。
 3. **客户端空实现边界**：`TryReadTimelineField` 恒 `false`、`GaugeBounds` 与 `StatsDebugFields` 为空；扩展时间轴 `jobGauge` 或钳位诊断须在本包内实现，禁止在宿主侧添加机工分支。
-4. **事实哈希同步**：修改 `MachinistJobFacts` 任意公开常量必须同步更新 `FactsHash`，由 Fidelity 的 `FactsReconciliationTests` 校验。
+4. **事实哈希同步**：修改 `MachinistJobFacts` 任意公开常量必须同步更新 `FactsHash`，由 `AcrTests` 的哈希一致性测试校验。
 5. **探针行格式**：`WORLD` 行骨架统一走 ABI 的 `JobProbeLines`。
 
 ## 验证
 
 ```powershell
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor
 ```

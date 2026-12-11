@@ -4,8 +4,7 @@ namespace AEAssist4.Simulation;
 /// 一条还没确认的机制。进这份清单的条件是"当前模拟器按某个默认值在跑，但这个默认值
 /// 没有被真机证实"——所以它必须带上"现在按什么在跑"和"用哪条 probe 去问"。
 /// <para>
-/// 清单非空的 profile 一律 `deployable=false`（见 `AEAssist4.CombatRoutine.Training.Profiles.MechanicsProfileManifest`）：
-/// 未确认项不能静默地变成生产口径。
+/// 清单非空的 profile 一律 <c>deployable=false</c>：未确认项不能静默地变成生产口径。
 /// </para>
 /// </summary>
 /// <param name="Id">稳定的机读 id（kebab-case），测试与报告按它点名。</param>

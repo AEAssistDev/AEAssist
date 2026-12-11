@@ -40,6 +40,12 @@ public static class RepositoryRoots
         return acrRoot;
     }
 
+    /// <summary>宿主夹具目录（构建期复制到输出目录的 <c>host-fixtures/</c>）。</summary>
+    public static string HostFixtures => Path.Combine(AppContext.BaseDirectory, "host-fixtures");
+
+    /// <summary>宿主 Boss 副本轴夹具目录。</summary>
+    public static string HostSchedulesDirectory => Path.Combine(HostFixtures, "Schedules");
+
     /// <summary>
     /// 测试程序集所在配置（Debug / Release）。ACR 包与日志都按配置分目录，
     /// 所以读产物之前要先知道自己这一份是哪一档。

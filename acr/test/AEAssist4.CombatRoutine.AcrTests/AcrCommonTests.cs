@@ -1,11 +1,8 @@
 using System.Numerics;
 using System.Reflection;
 using AEAssist.ACR.BardAI;
-using AEAssist.ACR.BardAI.Diagnostics;
-using AEAssist.ACR.BardAI.Runtime;
-using AEAssist.ACR.BardAI.Valuation;
+using AEAssist.ACR.BardAI.Core;
 using AEAssist4.ACR.Common;
-using AEAssist4.CombatRoutine.Ai.Planning;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Machinist;
 using AEAssist4.JobPack.Warrior;
@@ -205,25 +202,16 @@ public sealed class AcrCommonTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(null, true)]
-    public void BardResolverBlocksPvpAndAllowsNonPvpOrUnknown(bool? isPvp, bool expectsDecision)
+    public void BardRotationBlocksPvpAndAllowsNonPvpOrUnknown(bool? isPvp, bool expectsDecision)
     {
-        var resolver = new BardResolver(
-            new BardObservation(),
-            new BardControl(),
-            new BardSessionMemory(),
-            new BardRecoveryController(),
-            new BardDiagnostics(),
-            new PlanConstraintSet());
-        var config = new BardResolverConfig
-        {
-            Timeline = BardTimeline.Empty,
-            IronJawsSafetyMs = 0,
-        };
+        var entry = new BardAiRotationEntry();
+        var control = new BardControl();
 
         var harness = new HeadlessCombatHarness { NowMs = 3_000 };
+        harness.Player = harness.Player!.Value with { JobId = JobId.Bard, Level = 100 };
         harness.Encounter = harness.Encounter with { IsPvp = isPvp };
-        harness.ConfigureActions([.. BardActions.Catalog.Entries.Select(entry => new ActionSamplerEntry(
-            entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
+        harness.ConfigureActions([.. BardActions.Catalog.Entries.Select(e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
         harness.Entities.Clear();
         harness.Entities.Add(HostileEntity(TargetId, new(0, 0, 5)));
         harness.CurrentTarget = new CurrentTargetSnapshot(TargetId);
@@ -233,18 +221,12 @@ public sealed class AcrCommonTests
         {
             captured = frame with
             {
-                ExecutionWindow = new ExecutionWindow(
-                    GcdCycle: 1, GcdDurationMs: 2_500, GcdRemainingMs: 0, GcdQueueOpenMs: 0,
-                    AnimationLockRemainingMs: 0, EstimatedLatencyMs: 0, SafetyMarginMs: 0,
-                    WeaveLockBudgetMs: 600, WeavesThatFit: 2, AllowedWeaves: 2,
-                    ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0, SubmittedReservations: 0,
-                    RemainingWeaveCapacity: 2, CanSubmitGcd: true, OgcdQueueOpen: true,
-                    CanSubmitOgcd: true, SecondHalfOpen: false, ClosedForCycle: false),
+                ExecutionWindow = OpenWindow(),
             };
         }));
 
-        var gcd = resolver.ResolveGcd(captured, context: null, in config);
-        var ogcd = resolver.ResolveOgcd(captured, context: null, in config);
+        var gcd = entry.ResolveGcd(captured, context: null, control);
+        var ogcd = entry.ResolveOgcd(captured, context: null, control);
 
         if (expectsDecision)
         {
@@ -258,7 +240,7 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
-    public void BardMitigationIgnoresExpiredImpactAndObservationDetectsTeammateRaidBuffOffPhase()
+    public void BardMitigationIgnoresExpiredImpactAndRaidBuffQueryDistinguishesTeammateBuff()
     {
         var troubadourKey = BardActions.Of(BardAction.Troubadour).Key;
         var expiredFrame = BaseFrame() with
@@ -275,7 +257,6 @@ public sealed class AcrCommonTests
         var expiredResult = BardAiCommands.SelectMitigation(expiredFrame, new ResolverContext(1, default), new MitigationRequest(TargetId, 1, 5_000));
         Assert.Null(expiredResult);
 
-        var observation = new BardObservation { PartyWindowStartMs = 5_000 };
         var offPhaseOwnBuff = expiredFrame with
         {
             Header = new(40_000, 1, 1),
@@ -283,17 +264,170 @@ public sealed class AcrCommonTests
             Statuses = new[] { new StatusSnapshot(PlayerId, 141, PlayerId, 15_000, 1) },
             Encounter = BaseEncounter(isPvp: false, isSynced: false, syncedLevel: null) with { InCombat = true },
         };
-        observation.Refresh(offPhaseOwnBuff);
-        Assert.False(observation.State.PartyBuffActive);
+        Assert.Equal(0, RaidBuffQuery.ActiveRemainingMs(offPhaseOwnBuff, TargetId, excludePlayerSource: true));
 
         var offPhaseTeammateBuff = offPhaseOwnBuff with
         {
             Header = new(41_000, 1, 1),
             Statuses = new[] { new StatusSnapshot(PlayerId, 786, 20, 15_000, 1) },
         };
-        observation.Refresh(offPhaseTeammateBuff);
-        Assert.True(observation.State.PartyBuffActive);
-        Assert.Equal(0, observation.State.NextPartyBuffMs);
+        Assert.Equal(15_000, RaidBuffQuery.ActiveRemainingMs(offPhaseTeammateBuff, TargetId, excludePlayerSource: true));
+    }
+
+    [Fact]
+    public void PriorityChainEvaluatesTopToBottomWithRefStructContextAndZeroHeapAllocation()
+    {
+        PriorityRule<RefStructProbeContext>[] rules =
+        [
+            new("first.stop", static (in RefStructProbeContext c) => c.Block ? ResolverResult.StopLane : ResolverResult.NoDecision),
+            new("second.match", static (in RefStructProbeContext c) => c.Threshold >= 10 ? IntentBuild.Gcd(new("high")) : ResolverResult.NoDecision),
+            new("third.fallback", static (in RefStructProbeContext _) => IntentBuild.Gcd(new("fallback"))),
+        ];
+
+        // 1. 首条命中 StopLane 立即截断后续规则。
+        var stopped = new RefStructProbeContext(Block: true, Threshold: 20);
+        var stopResult = PriorityChain.Evaluate<RefStructProbeContext>(rules, in stopped, out var stopRuleId);
+        Assert.Equal(ResolverOutcome.StopLane, stopResult.Outcome);
+        Assert.Equal("first.stop", stopRuleId);
+
+        // 2. 首条 NoDecision，第二条命中胜出，不继续第三条。
+        var high = new RefStructProbeContext(Block: false, Threshold: 15);
+        var highResult = PriorityChain.Evaluate<RefStructProbeContext>(rules, in high, out var highRuleId);
+        Assert.Equal(ResolverOutcome.Execute, highResult.Outcome);
+        Assert.Equal("second.match", highRuleId);
+        Assert.Equal("high", highResult.Intent.ActionKey.Value);
+
+        // 3. 空链返回 NoDecision 且 ruleId 为 null。
+        var emptyResult = PriorityChain.Evaluate<RefStructProbeContext>(ReadOnlySpan<PriorityRule<RefStructProbeContext>>.Empty, in high, out var emptyRuleId);
+        Assert.Equal(ResolverOutcome.NoDecision, emptyResult.Outcome);
+        Assert.Null(emptyRuleId);
+
+        // 4. 稳态零堆分配验证。
+        for (var w = 0; w < 32; w++)
+            PriorityChain.Evaluate<RefStructProbeContext>(rules, in high, out _);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 256; i++)
+            PriorityChain.Evaluate<RefStructProbeContext>(rules, in high, out _);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void DecisionTraceRingPreservesChronologicalOrderWrapAroundAndZeroAllocation()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecisionTraceRing(0));
+
+        var ring = new DecisionTraceRing(capacity: 3);
+        Assert.Equal(3, ring.Capacity);
+        Assert.Equal(0, ring.Count);
+        Assert.False(ring.TryGetLatest(out _));
+
+        ring.Record(100, ResolverLane.Gcd, "r1", new("a1"));
+        ring.Record(200, ResolverLane.Ogcd, "r2", new("a2"));
+        ring.Record(300, ResolverLane.Gcd, "r3", new("a3"));
+        ring.Record(400, ResolverLane.Ogcd, "r4", new("a4"));
+
+        Assert.Equal(3, ring.Count);
+        Assert.True(ring.TryGetLatest(out var latest));
+        Assert.Equal(new DecisionTraceEntry(400, ResolverLane.Ogcd, "r4", new("a4")), latest);
+
+        Span<DecisionTraceEntry> fullCopy = new DecisionTraceEntry[4];
+        var copied = ring.CopyTo(fullCopy);
+        Assert.Equal(3, copied);
+        Assert.Equal("r2", fullCopy[0].RuleId);
+        Assert.Equal("r3", fullCopy[1].RuleId);
+        Assert.Equal("r4", fullCopy[2].RuleId);
+
+        // 较短目标 span 取最新若干条且仍按从旧到新排序。
+        Span<DecisionTraceEntry> tailCopy = new DecisionTraceEntry[2];
+        Assert.Equal(2, ring.CopyTo(tailCopy));
+        Assert.Equal("r3", tailCopy[0].RuleId);
+        Assert.Equal("r4", tailCopy[1].RuleId);
+
+        // 零堆分配验证。
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 256; i++)
+            ring.Record(500 + i, ResolverLane.Gcd, "r-hot", new("burst-shot"));
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        ring.Clear();
+        Assert.Equal(0, ring.Count);
+        Assert.False(ring.TryGetLatest(out _));
+    }
+
+    [Fact]
+    public void AcrStandardUiBuilderBuildsDefaultPanesAndPreservesExplicitPanes()
+    {
+        var ui = new AcrStandardUiBuilder()
+            .AddToggle("dot", "ai.dot", "ai.dot.short", defaultValue: true, sectionKey: "sec.combat", descriptionKey: "ai.dot.hint")
+            .AddToggle("internal-only", "ai.internal", null, defaultValue: false, includeInOverlay: false)
+            .AddSelectSetting("opener", "ai.opener", "3g", [new UiOption("2g", "op.2g"), new UiOption("3g", "op.3g")])
+            .AddSliderSetting("safety", "ai.safety", 2.0, 0.0, 5.0, 0.5)
+            .AddButton("clear", "ai.clear", new Binding(BindingKind.Mutation, "mut.dot.off"))
+            .AddHotkey("hk.dot", "ai.hk.dot", new HotkeyChord(VirtualKeys.VK_G, Control: true), new Binding(BindingKind.Mutation, "mut.dot.off"))
+            .AddMutation("mut.dot.off", "dot", SettingValue.FromBool(false))
+            .AddPreset("preset.safe", "mut.dot.off")
+            .AddChangelog("1.2.0", "2026-12-11", "chg.title", "chg.item1", "chg.item2")
+            .Build();
+
+        Assert.Equal(3, ui.Controls.Count);
+        Assert.Equal("ai.dot.short", ui.Controls[0].ShortLabelKey);
+        Assert.Equal(2, ui.Settings.Count);
+        Assert.Single(ui.Hotkeys);
+        Assert.Single(ui.Mutations);
+        Assert.Single(ui.Presets);
+        var log = Assert.Single(ui.Changelog);
+        Assert.Equal("1.2.0", log.Version);
+        Assert.Equal(2, log.ItemKeys.Count);
+
+        Assert.Equal(2, ui.Panes.Count);
+        Assert.Equal(["dot"], ui.Panes[0].ItemKeys);
+        Assert.Equal(["hk.dot"], ui.Panes[1].ItemKeys);
+
+        // 显式声明窗格时必须原样保留，不自动覆盖。
+        var customPane = new OverlayPane("custom.pane", "custom.title", OverlayPaneKind.Controls, ["dot"], DefaultPerRow: 2);
+        var explicitUi = new AcrStandardUiBuilder()
+            .AddToggle("dot", "ai.dot", "ai.dot.short", defaultValue: true)
+            .AddOverlayPane(customPane)
+            .Build();
+        var preserved = Assert.Single(explicitUi.Panes);
+        Assert.Equal("custom.pane", preserved.Key);
+        Assert.Equal(2, preserved.DefaultPerRow);
+    }
+
+    [Fact]
+    public void PriorityDebugSnapshotCapturesTraceZeroAllocation()
+    {
+        var ring = new DecisionTraceRing(capacity: 8);
+        ring.Record(100, ResolverLane.Gcd, "gcd-1", new("burst-shot"));
+        ring.Record(200, ResolverLane.Ogcd, "ogcd-1", new("bloodletter"));
+
+        var snapshot = new PriorityDebugSnapshot(traceCapacity: 4);
+        snapshot.Metrics.Add(new MetricEntry("Song", "Wanderer", Highlight: true));
+        snapshot.Bars.Add(new ProgressEntry("SoulVoice", 0.8f, "80/100"));
+        snapshot.Switches.Add(new DebugSwitchEntry("dot", "DoT", true, _ => { }));
+        Assert.Equal(2, snapshot.CaptureTrace(ring));
+        Assert.Equal("gcd-1", snapshot.Traces[0].RuleId);
+        Assert.Equal("ogcd-1", snapshot.Traces[1].RuleId);
+
+        // 预热后稳态零堆分配读取验证。
+        for (var i = 0; i < 16; i++)
+            snapshot.CaptureTrace(ring);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 128; i++)
+            snapshot.CaptureTrace(ring);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        snapshot.Clear();
+        Assert.Empty(snapshot.Metrics);
+        Assert.Empty(snapshot.Bars);
+        Assert.Empty(snapshot.Switches);
+        Assert.Equal(0, snapshot.TraceCount);
+    }
+
+    private readonly ref struct RefStructProbeContext(bool Block, int Threshold)
+    {
+        public bool Block { get; } = Block;
+        public int Threshold { get; } = Threshold;
     }
 
     [Fact]

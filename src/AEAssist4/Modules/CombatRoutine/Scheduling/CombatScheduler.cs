@@ -199,11 +199,14 @@ public sealed class CombatScheduler
         => _priority.Cancel(requestId, ownerSession, nowMs);
 
     public NamedCommandResult InvokeNamedCommand(string name, CombatFrame frame, IRotationCallbackHost rotation)
+        => InvokeNamedCommand(name, frame, rotation, null);
+
+    public NamedCommandResult InvokeNamedCommand(string name, CombatFrame frame, IRotationCallbackHost rotation, IReadOnlyDictionary<string, TimelineValue>? arguments)
     {
         if (_stopped || !_priority.HasCommand(name)) return NamedCommandResult.Rejected;
         // 这条路径在帧外被调（ImGui 按钮 / 热键），手里的 frame 是 LastFrame；先刷新共用视图再派发。
         PackageView(frame);
-        var result = rotation.InvokeNamedCommand(_callbackFrame, name, _epoch);
+        var result = rotation.InvokeNamedCommand(_callbackFrame, name, _epoch, arguments);
         // Execute 原样返回，由调用方（CombatRoutineService）包装成 forced 请求——包装要用到会话身份，
         // 那是调用方手里才有的东西。Rejected 以外的结果都算"命令跑过了"。
         if (result.Outcome != NamedCommandOutcome.RequestPlan) return result;

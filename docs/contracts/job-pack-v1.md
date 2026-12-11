@@ -29,8 +29,8 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 | `Id` | 稳定包标识 | `JobPackCatalog` 加载/卸载日志与 `JobPackRegistry.Unregister` |
 | `Job` | 对应 `JobId` | `JobPackRegistry.For(JobId)` 主键；`JobGaugeMapping`、`WorldProbe`、`FrameworkActionDecision`、`SimulatedCombatWorld` |
 | `GaugeKind` | 对应 `JobGaugeKind` | `JobPackRegistry.ForGauge(JobGaugeKind)` 次键；`CombatFramePublisher`、`TimelineConditionEvaluator`、`PlayerStatsDebugStateProvider` |
-| `FactsHash` | 职业事实 SHA-256（64 位十六进制） | 宿主运行期不校验；由 `Fidelity/FactsReconciliationTests` 与 `MechanicsProfileManifest` 校验 |
-| `World` | `IJobWorld` 实例 | `SimulatedCombatWorld`、训练宿主与 ACR 测试 |
+| `FactsHash` | 职业事实 SHA-256（64 位十六进制） | 宿主运行期不校验；由 `AcrTests` 中的职业事实哈希一致性测试校验 |
+| `World` | `IJobWorld` 实例 | `SimulatedCombatWorld` 与 ACR 测试 |
 | `Client` | `IJobClient` 实例 | 框架层（量谱、钳位诊断、探针、时间轴、统计面板、自动盾姿） |
 
 ## `IJobWorld`
@@ -116,7 +116,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 ```powershell
 dotnet build AEAssist4.sln -c Debug -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~JobPack|FullyQualifiedName~JobGaugeMapping"
-dotnet test acr/test/AEAssist4.CombatRoutine.Fidelity -c Debug -p:Platform=x64
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -automated -noColor -filter "JobPack|JobGaugeMapping"
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```

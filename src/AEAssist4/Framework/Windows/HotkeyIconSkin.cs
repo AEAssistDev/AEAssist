@@ -7,28 +7,13 @@ using Dalamud.Interface.Utility;
 
 namespace AEAssist4.Framework.Windows;
 
-// 浮层与面板共用的一颗"格子"：图标（或文字）+ 底部角标 + 边框。
-//
-// 抽出来的理由是**同一格东西要在三处画**（浮层热键窗格、浮层开关窗格、面板热键页），而这三处画的必须
-// 是同一种格子：各写一遍，"浮层上是图标、面板上还是文字"这种不一致没有任何测试能抓（画出来的样子
-// 没有自动断言）。现在图标本体、三张边框图、底部角标只有这一份。
-//
-// **两种格子，同一个入口**：有图标就画图标（图标本身就是标签）；没有图标就把标签文字画在角标之上。
-// 两种的高度都算得出来（`CellSize`），所以网格量出来的格子与画下去的那一颗不会差一像素。
-//
-// 角标（`badge`）是这一格唯一的"字"：热键写缩写键位（`C+B`），开关写状态（`开`/`关`）。
-// 说明性文字一律不进格子——它进 tooltip（`ShowTooltip`），那才是能放一句话的地方。
-//
-// 边框图与充能图取不到不影响功能：没有边框的图标仍然能按，皮肤不该是派发的前提。
+// 浮层与总览热键页共用的一颗"格子"：图标（或文字）+ 底部角标 + 边框，支持动态逻辑边长（OverlayLayout.IconSize）。
 internal sealed class HotkeyIconSkin
 {
-    // 三张边框图沿用面板技能图标那一套贴图（`Resources/Spells/Icon/`）。
     private const string FrameFile = "iconframe.png";
     private const string DisabledFrameFile = "icona_frame_disabled.png";
     private const string ActiveFrameFile = "activeaction.png";
 
-    // "这一格现在不生效"的灰：关着的开关与被禁用的热键共用一份——
-    // 两处的语义是同一句"按下去不会改变任何东西"，画成两种灰只会让用户去猜差别。
     private static readonly Vector4 InactiveFace = new(0.22f, 0.22f, 0.22f, 1f);
     private static readonly Vector4 InactiveHovered = new(0.26f, 0.26f, 0.26f, 1f);
     private static readonly Vector4 InactivePressed = new(0.30f, 0.30f, 0.30f, 1f);
@@ -37,21 +22,23 @@ internal sealed class HotkeyIconSkin
 
     public HotkeyIconSkin(IMemApiIcon icons) => _icons = icons;
 
-    // 图标本体的边长（屏幕像素）。逻辑尺寸仍是 `OverlayLayoutLimits.IconButtonSize`，
-    // 这里只把 DPI 乘进来——格子是正方的一整块。
-    internal static float TileSide => OverlayLayoutLimits.IconButtonSize * ImGuiHelpers.GlobalScale;
+    // 默认图标本体的边长（屏幕像素）。
+    internal static float TileSide => TileSideFor(OverlayLayoutLimits.DefaultIconSize);
 
-    // 一个格子要多大多高。`label` 非空 = 还要画文字（没有图标的那条路），空 = 只有图标与角标。
-    // 宽度取"图标/标签"与"角标"的较大者：长组合键（`C+S+PageDown`）比图标宽，
-    // 按图标宽定格子会让角标压到旁边那一格上。
-    internal static Vector2 CellSize(string? label, string badge)
+    // 按指定逻辑边长计算当前 DPI 下的图标边长（屏幕像素）。
+    internal static float TileSideFor(float logicalIconSize)
+        => Math.Clamp(logicalIconSize, OverlayLayoutLimits.MinIconSize, OverlayLayoutLimits.MaxIconSize) * ImGuiHelpers.GlobalScale;
+
+    // 一个格子要多大多高。`label` 非空 = 还要画文字，空 = 只有图标与角标。
+    internal static Vector2 CellSize(string? label, string badge, float logicalIconSize = OverlayLayoutLimits.DefaultIconSize)
     {
         var scale = ImGuiHelpers.GlobalScale;
+        var tileSide = TileSideFor(logicalIconSize);
         var strip = BadgeStrip(badge);
         var badgeWidth = badge.Length == 0 ? 0f : KeyCap.Size(badge).X + 2f * scale;
 
         if (string.IsNullOrEmpty(label))
-            return new Vector2(MathF.Max(TileSide, badgeWidth), TileSide + strip);
+            return new Vector2(MathF.Max(tileSide, badgeWidth), tileSide + strip);
 
         var padding = ImGui.GetStyle().FramePadding;
         var text = ImGui.CalcTextSize(label);
@@ -61,22 +48,18 @@ internal sealed class HotkeyIconSkin
     }
 
     // 图标本体的屏幕矩形。浮层要靠它在图标内叠冷却秒数与充能层数。
-    internal static (Vector2 Min, Vector2 Max) IconRect(Vector2 cellMin, Vector2 cell)
+    internal static (Vector2 Min, Vector2 Max) IconRect(Vector2 cellMin, Vector2 cell, float logicalIconSize = OverlayLayoutLimits.DefaultIconSize)
     {
-        var min = new Vector2(cellMin.X + (cell.X - TileSide) * 0.5f, cellMin.Y);
-        return (min, new Vector2(min.X + TileSide, min.Y + TileSide));
+        var tileSide = TileSideFor(logicalIconSize);
+        var min = new Vector2(cellMin.X + (cell.X - tileSide) * 0.5f, cellMin.Y);
+        return (min, new Vector2(min.X + tileSide, min.Y + tileSide));
     }
 
     // 画一个格子并返回是否被点。
-    //
-    // `enabled` 为假画灰（按下去不派发任何东西，画得和能用的一样就是假信号）；`active` 是刚按过的
-    // 高亮；`troubled` 描一圈警示色（键位冲突只提示、不拦人）。
-    // `face` 非空时用它当格面颜色（开关"开"时用主色，热键走主题色）。
     internal bool Draw(string id, Vector2 cell, ImTextureID? icon, string? label, string badge, bool enabled,
-        bool active, bool troubled, Vector4? face = null, Action<Vector2, Vector2>? decorate = null)
+        bool active, bool troubled, Vector4? face = null, Action<Vector2, Vector2>? decorate = null,
+        float logicalIconSize = OverlayLayoutLimits.DefaultIconSize)
     {
-        // 三种格面：有主色（开关"开"）、主题默认（热键）、灰（不生效）。`condition` 传给 `PushColor`：
-        // 为假时一条都不压，`Dispose` 自然也不弹——所以"主题默认"这一档不需要另写一条分支。
         var tint = enabled ? face : null;
         var painted = tint is not null || !enabled;
         using var colors = UiColors
@@ -88,40 +71,35 @@ internal sealed class HotkeyIconSkin
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
         var scale = ImGuiHelpers.GlobalScale;
+        var tileSide = TileSideFor(logicalIconSize);
         var drawList = ImGui.GetWindowDrawList();
         var strip = BadgeStrip(badge);
 
         if (icon is { } handle)
         {
-            var (iconMin, iconMax) = IconRect(min, cell);
-            // ① 图标本体：留出内边距，外圈由边框图补满（内缩 10%，占位 80%）。
-            var inset = TileSide * 0.1f;
+            var (iconMin, iconMax) = IconRect(min, cell, logicalIconSize);
+            var inset = tileSide * 0.1f;
             drawList.AddImage(handle, iconMin + new Vector2(inset, inset), iconMax - new Vector2(inset, inset),
                 Vector2.Zero, Vector2.One, 0xFFFFFFFFu);
 
-            // ② 边框：按下高亮优先于"正常/禁用"——按下去那一刻要立刻有反馈。
             var frame = Frame(enabled, active);
             if (frame is { } frameHandle)
                 drawList.AddImage(frameHandle, iconMin, iconMax);
         }
         else if (!string.IsNullOrEmpty(label))
         {
-            // 没有图标就把标签画在角标之上：文字对不齐不要紧，**丢了标签才是信息损失**。
             var text = ImGui.CalcTextSize(label);
             var region = cell.Y - strip;
             drawList.AddText(new Vector2(min.X + (cell.X - text.X) * 0.5f, min.Y + (region - text.Y) * 0.5f),
                 ImGui.GetColorU32(ImGuiCol.Text), label);
         }
 
-        // 图标内的附加信息（浮层的冷却秒数与充能层数）。**不给默认实现**：面板热键页没有世界状态
-        // 可读，硬塞一份"永远 0 秒"的冷却进去就是编出来的信息。
         if (icon is not null && decorate is not null)
         {
-            var (iconMin, iconMax) = IconRect(min, cell);
+            var (iconMin, iconMax) = IconRect(min, cell, logicalIconSize);
             decorate(iconMin, iconMax);
         }
 
-        // ③ 底部角标。压在一条暗底上；长键位由 `KeyCap` 按格宽缩字号，不截断（截断过的键位是错的信息）。
         if (badge.Length > 0)
         {
             var room = cell.X - 2f * scale;
@@ -140,7 +118,6 @@ internal sealed class HotkeyIconSkin
         return pressed;
     }
 
-    // 充能层数的小 pip（多充能技能才有）。取不到返回 null，调用点就不画。
     internal ImTextureID? ChargePip(int charges)
     {
         if (charges < 0 || charges > 3)
@@ -148,11 +125,9 @@ internal sealed class HotkeyIconSkin
         return Load($"Charge{charges}.png");
     }
 
-    // 角标那一条占的高度。角标为空时是 0——录制中的格子只显示提示语，没有角标。
     private static float BadgeStrip(string badge)
         => badge.Length == 0 ? 0f : KeyCap.Size(badge).Y + ImGuiHelpers.GlobalScale;
 
-    // 每次绘制只取当前需要的边框。共享纹理由服务缓存，借出的句柄不能跨帧保留。
     internal ImTextureID? Frame(bool enabled, bool active)
         => Load(active ? ActiveFrameFile : enabled ? FrameFile : DisabledFrameFile);
 

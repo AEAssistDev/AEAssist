@@ -27,7 +27,8 @@ public sealed class PackageAssemblyLoadContext : AssemblyLoadContext
     private static readonly ConcurrentDictionary<string, Assembly> HostSharedAssemblies = new(StringComparer.Ordinal);
     // ACR 可直接引用的宿主共享程序集前缀。命中时复用宿主已加载的同一份程序集，
     // 保证 typeof(IClientState) 等类型跨 ALC 身份一致；未命中才回落到包目录/默认探测。
-    // `AEAssist4` 前缀覆盖其余公共依赖；找不到已加载的程序集时继续探测包目录。
+    // `AEAssist4` 前缀覆盖其余公共依赖（含 `AEAssist4.ImGuiEx`、`AEAssist4.JobPack.Contracts`）；
+    // 找不到已加载的程序集时继续探测包目录。
     private static readonly string[] SharedAssemblyPrefixes =
     [
         "Dalamud",

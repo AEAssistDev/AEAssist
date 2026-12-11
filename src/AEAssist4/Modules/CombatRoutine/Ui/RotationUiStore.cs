@@ -134,9 +134,9 @@ public sealed partial class RotationUiService
             _overlayStore.QueueSave(_overlayLayout, revision);
             return true;
         }
-        // 首次 reconcile 收敛到这一处：`Panes` 是声明面，存档为 null 时窗格拿到自己的默认值。
+        // 首次 reconcile 收敛到这一处：`Panes` 与 `_standalonePanels` 是声明面，存档为 null 时各自拿到默认值。
         private OverlayLayout MigrateOverlay()
-            => OverlayLayoutReconcile.Apply(null, Panes, Owner);
+            => OverlayLayoutReconcile.Apply(null, Panes, Owner, _standalonePanels);
 
         [SuppressMessage("AEAssist4", "AEAS0010",
     Justification = "Result is read only after IsCompletedSuccessfully, so the call never blocks.")]
@@ -187,7 +187,7 @@ private void ApplyRecoveredValues()
                 _overlayRevision = loaded.Revision;
                 _overlayLayout = loaded.Recovery == AtomicJsonRecoveryKind.Defaults || loaded.Payload.Owner.Rotation != Owner.Rotation
                     ? MigrateOverlay()
-                    : OverlayLayoutReconcile.Apply(loaded.Payload, Panes, Owner);
+                    : OverlayLayoutReconcile.Apply(loaded.Payload, Panes, Owner, _standalonePanels);
                 _overlayRecovered = true;
             }
         }

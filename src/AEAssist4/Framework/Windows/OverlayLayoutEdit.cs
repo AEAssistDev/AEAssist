@@ -2,33 +2,27 @@ using System.Numerics;
 
 namespace AEAssist4.Framework.Windows;
 
-// 浮层设置页的三个编辑动作：改一个窗格的一个字段、全部显示/隐藏、重置位置。纯函数。
-//
-// 为什么编辑也要走纯函数、而不是在页面里对 record 做 `with`：页面那半边在无头进程里测不了
-// （没有 ImGui context 就是进程级访问违例），所以"点了按钮到底改了什么"只有纯函数能钉。
-// 同一族的先例是 `DefaultsReset`（恢复默认）与 `OrderedListEdit`（有序列表的上移/下移/移除）。
-//
-// 三条判据：
-// ①只改被点名的那一格（`Update` 的索引找不到就**原样返回同一个实例**，回调一次都不调）；
-// ②没变化就返回同一个实例（页面据它跳过落盘，否则每帧拖滑杆会排队落盘一次）；
-// ③越界数值走 `OverlayLayoutLimits` 的区间——与 reconcile 读取时用的是同一份常量。
+// 浮层与总览设置页的纯函数编辑原语：改窗格字段、全局样式、总览窗开关与独立面板布局。
+// 所有函数均保持三条不变量：找不到目标原样返回同一实例；无变化返回同一实例；越界数值按 OverlayLayoutLimits 钳制。
 internal static class OverlayLayoutEdit
 {
-    // 改一个窗格的一个字段。`change` 只对命中的那一格调用；写回走"换一个新布局实例"，
-    // 于是渲染器那边靠引用比较就能看出"别处改过它"。
     internal static OverlayLayout Update(OverlayLayout layout, string paneKey, Func<OverlayPaneLayout, OverlayPaneLayout> change)
     {
         var index = IndexOf(layout, paneKey);
         if (index < 0)
             return layout;
 
+        var current = layout.Panes[index];
+        var updated = change(current);
+        if (ReferenceEquals(updated, current))
+            return layout;
+
         var rows = new OverlayPaneLayout[layout.Panes.Count];
         for (var position = 0; position < rows.Length; position++)
-            rows[position] = position == index ? change(layout.Panes[position]) : layout.Panes[position];
+            rows[position] = position == index ? updated : layout.Panes[position];
         return layout with { Panes = rows };
     }
 
-    // 全部显示 / 全部隐藏（浮层页那两个按钮）。已经是目标状态就返回同一个实例。
     internal static OverlayLayout SetAllVisible(OverlayLayout layout, bool visible)
     {
         var changed = false;
@@ -44,13 +38,11 @@ internal static class OverlayLayoutEdit
         return layout with { Panes = rows };
     }
 
-    // 全局那一节的"不透明度"滑杆：一次改所有窗格。
-    //
-    // 透明度在存档里是每窗格一份（它确实是能逐格调的外观），而全局滑杆的语义是"一次改全部"，
-    // 不是第二份权威——读它的时候取第一格的值（正常用下来它们一致，逐格调过才会不同）。
     internal static OverlayLayout SetAllAlpha(OverlayLayout layout, double alpha)
     {
-        var clamped = Math.Clamp(alpha, OverlayLayoutLimits.MinAlpha, OverlayLayoutLimits.MaxAlpha);
+        var clamped = double.IsFinite(alpha)
+            ? Math.Clamp(alpha, OverlayLayoutLimits.MinAlpha, OverlayLayoutLimits.MaxAlpha)
+            : OverlayLayoutLimits.MinAlpha;
         var changed = false;
         foreach (var pane in layout.Panes)
             if (!pane.Alpha.Equals(clamped))
@@ -64,15 +56,156 @@ internal static class OverlayLayoutEdit
         return layout with { Panes = rows };
     }
 
-    // 重置位置：只挪被点名的那一格。位置由调用方算（页面拿 `OverlayGrid.NextPanePosition`），
-    // 所以这个函数不知道"主窗口在哪"，也就不需要 ImGui。
     internal static OverlayLayout Recentre(OverlayLayout layout, string paneKey, Vector2 position)
         => Update(layout, paneKey, pane => pane with { X = position.X, Y = position.Y });
+
+    internal static OverlayLayout SetIconSize(OverlayLayout layout, float iconSize)
+    {
+        var clamped = float.IsFinite(iconSize)
+            ? Math.Clamp(iconSize, OverlayLayoutLimits.MinIconSize, OverlayLayoutLimits.MaxIconSize)
+            : OverlayLayoutLimits.DefaultIconSize;
+        return layout.IconSize.Equals(clamped) ? layout : layout with { IconSize = clamped };
+    }
+
+    internal static OverlayLayout SetPillHeight(OverlayLayout layout, float pillHeight)
+    {
+        var clamped = float.IsFinite(pillHeight)
+            ? Math.Clamp(pillHeight, OverlayLayoutLimits.MinPillHeight, OverlayLayoutLimits.MaxPillHeight)
+            : OverlayLayoutLimits.DefaultPillHeight;
+        return layout.PillHeight.Equals(clamped) ? layout : layout with { PillHeight = clamped };
+    }
+
+    internal static OverlayLayout SetItemSpacing(OverlayLayout layout, float itemSpacing)
+    {
+        var clamped = float.IsFinite(itemSpacing)
+            ? Math.Clamp(itemSpacing, OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing)
+            : OverlayLayoutLimits.DefaultItemSpacing;
+        return layout.ItemSpacing.Equals(clamped) ? layout : layout with { ItemSpacing = clamped };
+    }
+
+    internal static OverlayLayout SetHideTitleWhenLocked(OverlayLayout layout, bool hide)
+        => layout.HideTitleWhenLocked == hide ? layout : layout with { HideTitleWhenLocked = hide };
+
+    internal static OverlayLayout SetHubOpen(OverlayLayout layout, bool open)
+        => layout.HubOpen == open ? layout : layout with { HubOpen = open };
+
+    internal static OverlayLayout SetAccentColor(OverlayLayout layout, double r, double g, double b)
+    {
+        var nr = double.IsFinite(r) ? Math.Clamp(r, 0d, 1d) : 0d;
+        var ng = double.IsFinite(g) ? Math.Clamp(g, 0d, 1d) : 0d;
+        var nb = double.IsFinite(b) ? Math.Clamp(b, 0d, 1d) : 0d;
+        if (layout.AccentColor is { Length: 3 } cur
+            && cur[0].Equals(nr) && cur[1].Equals(ng) && cur[2].Equals(nb))
+            return layout;
+
+        return layout with { AccentColor = [nr, ng, nb] };
+    }
+
+    internal static OverlayLayout ResetStyle(OverlayLayout layout)
+    {
+        var reset = SetAllAlpha(layout, OverlayLayoutLimits.DefaultPaneAlpha);
+        return reset with
+        {
+            AccentColor = OverlayLayoutLimits.DefaultAccentColor(),
+            Clickthrough = false,
+            IconSize = OverlayLayoutLimits.DefaultIconSize,
+            PillHeight = OverlayLayoutLimits.DefaultPillHeight,
+            ItemSpacing = OverlayLayoutLimits.DefaultItemSpacing,
+            HideTitleWhenLocked = OverlayLayoutLimits.DefaultHideTitleWhenLocked,
+        };
+    }
+
+    internal static OverlayLayout UpdateStandalonePanel(
+        OverlayLayout layout,
+        string panelKey,
+        Func<StandalonePanelLayout, StandalonePanelLayout> change)
+    {
+        var panels = layout.StandalonePanels;
+        var index = IndexOfPanel(panels, panelKey);
+        if (index < 0)
+            return layout;
+
+        var current = panels[index];
+        var updated = change(current);
+        if (ReferenceEquals(updated, current))
+            return layout;
+
+        var clamped = updated with
+        {
+            Alpha = double.IsFinite(updated.Alpha)
+                ? Math.Clamp(updated.Alpha, OverlayLayoutLimits.MinAlpha, OverlayLayoutLimits.MaxAlpha)
+                : OverlayLayoutLimits.MinAlpha,
+        };
+        if (clamped == current)
+            return layout;
+
+        var rows = new StandalonePanelLayout[panels.Count];
+        for (var i = 0; i < rows.Length; i++)
+            rows[i] = i == index ? clamped : panels[i];
+        return layout with { StandalonePanels = rows };
+    }
+
+    internal static OverlayLayout ToggleStandalonePanelPopout(
+        OverlayLayout layout,
+        string panelKey,
+        bool defaultOpen = true,
+        bool defaultPoppedOut = false)
+    {
+        var panels = layout.StandalonePanels;
+        var index = IndexOfPanel(panels, panelKey);
+        if (index >= 0)
+        {
+            var cur = panels[index];
+            var nextPopped = !cur.PoppedOut;
+            return UpdateStandalonePanel(layout, panelKey, p => p with
+            {
+                PoppedOut = nextPopped,
+                Visible = nextPopped || p.Visible,
+            });
+        }
+
+        var nextPoppedNew = !defaultPoppedOut;
+        var added = new StandalonePanelLayout(
+            panelKey,
+            PoppedOut: nextPoppedNew,
+            Visible: nextPoppedNew || defaultOpen,
+            X: OverlayLayoutLimits.DefaultOriginX + 360f + panels.Count * 24f,
+            Y: OverlayLayoutLimits.DefaultOriginY + panels.Count * 24f,
+            Alpha: OverlayLayoutLimits.DefaultPaneAlpha,
+            Locked: false);
+        return layout with { StandalonePanels = [.. panels, added] };
+    }
+
+    internal static OverlayLayout SetStandalonePanelVisible(OverlayLayout layout, string panelKey, bool visible)
+    {
+        var panels = layout.StandalonePanels;
+        var index = IndexOfPanel(panels, panelKey);
+        if (index >= 0)
+            return UpdateStandalonePanel(layout, panelKey, p => p with { Visible = visible });
+
+        var added = new StandalonePanelLayout(
+            panelKey,
+            PoppedOut: visible,
+            Visible: visible,
+            X: OverlayLayoutLimits.DefaultOriginX + 360f + panels.Count * 24f,
+            Y: OverlayLayoutLimits.DefaultOriginY + panels.Count * 24f,
+            Alpha: OverlayLayoutLimits.DefaultPaneAlpha,
+            Locked: false);
+        return layout with { StandalonePanels = [.. panels, added] };
+    }
 
     private static int IndexOf(OverlayLayout layout, string paneKey)
     {
         for (var index = 0; index < layout.Panes.Count; index++)
             if (string.Equals(layout.Panes[index].PaneKey, paneKey, StringComparison.Ordinal))
+                return index;
+        return -1;
+    }
+
+    private static int IndexOfPanel(IReadOnlyList<StandalonePanelLayout> panels, string panelKey)
+    {
+        for (var index = 0; index < panels.Count; index++)
+            if (string.Equals(panels[index].PanelKey, panelKey, StringComparison.Ordinal))
                 return index;
         return -1;
     }

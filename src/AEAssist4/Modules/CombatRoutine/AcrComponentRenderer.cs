@@ -6,6 +6,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
 using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 
 namespace AEAssist4.CombatRoutine;
@@ -39,6 +40,43 @@ internal static class AcrComponentRenderer
             }
             foreach (var definition in section.Controls)
                 DrawOne(ui, snapshot, definition, settings, dispatcher, chords);
+        }
+    }
+
+    /// <summary>按分段将 ACR 声明式控件分组渲染到独立 <see cref="Card"/> 容器中。</summary>
+    public static void DrawComponentsInCards(
+        IRotationUiSession ui,
+        IReadOnlyList<Contracts.UiControl> definitions,
+        bool settings,
+        IBindingDispatcher dispatcher,
+        string cardIdPrefix,
+        string fallbackTitle)
+    {
+        if (definitions.Count == 0)
+            return;
+
+        var snapshot = settings ? ui.Snapshot.Settings : ui.Snapshot.Controls;
+        IReadOnlyDictionary<string, IReadOnlyList<string>> chords = settings
+            ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+            : HotkeyBindingIndex.ChordsByControl(ui.Definition, key => HotkeyFormatter.Format(ui.ReadHotkey(key).Chord));
+
+        var sectionIndex = 0;
+        foreach (var section in UiSections.Group(definitions))
+        {
+            var title = section.Key is { } key ? LocalizeLabel(key) : fallbackTitle;
+            var controls = section.Controls;
+            new Card
+            {
+                Id = $"{cardIdPrefix}-{ui.Owner.Rotation}-{sectionIndex}",
+                Label = title,
+                ContentsAction = () =>
+                {
+                    for (var i = 0; i < controls.Count; i++)
+                        DrawOne(ui, snapshot, controls[i], settings, dispatcher, chords);
+                },
+            }.Draw();
+            UiLayout.Spacer();
+            sectionIndex++;
         }
     }
 

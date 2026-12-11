@@ -454,7 +454,13 @@ public sealed class RotationManager : IDisposable
                 var identity = new RotationIdentity(packageId, definition.RotationId);
                 var settingsDirectory = ResolveSettingsDirectory(identity);
                 Directory.CreateDirectory(settingsDirectory);
-                var uiSession = _uiService.CreateSession(identity, sessionKey, settingsDirectory, frozen.Ui ?? RotationUi.Empty, namedCommands.Select(x => x.Name).ToHashSet(StringComparer.Ordinal), frozen.ActionCatalog);
+                var standalonePanelDescriptors = new StandalonePanelDescriptor[frozen.StandalonePanels.Count];
+                for (var panelIdx = 0; panelIdx < frozen.StandalonePanels.Count; panelIdx++)
+                {
+                    var panel = frozen.StandalonePanels[panelIdx];
+                    standalonePanelDescriptors[panelIdx] = new StandalonePanelDescriptor(panel.PanelKey, panel.TitleKey, panel.DefaultOpen, panel.DefaultPoppedOut);
+                }
+                var uiSession = _uiService.CreateSession(identity, sessionKey, settingsDirectory, frozen.Ui ?? RotationUi.Empty, namedCommands.Select(x => x.Name).ToHashSet(StringComparer.Ordinal), frozen.ActionCatalog, standalonePanelDescriptors);
                 uiSessions.Add(uiSession);
                 ValidateFacts(frozen.Facts);
                 var callbacks = RegisterCallbacks(sessionKey, frozen);
@@ -542,10 +548,22 @@ public sealed class RotationManager : IDisposable
             Action<ICustomUiTabContext> draw = tab.Draw;
             customUiTabs![tab.TabNameKey] = _registry.Register(sessionKey, PackageCallbackKind.CustomUiTab, draw);
         }
+        var standalonePanels = new StandalonePanelDescriptor[rotation.StandalonePanels.Count];
+        Dictionary<string, CallbackId>? standalonePanelCallbacks = rotation.StandalonePanels.Count > 0
+            ? new Dictionary<string, CallbackId>(rotation.StandalonePanels.Count, StringComparer.Ordinal)
+            : null;
+        for (var index = 0; index < rotation.StandalonePanels.Count; index++)
+        {
+            var panel = rotation.StandalonePanels[index];
+            standalonePanels[index] = new StandalonePanelDescriptor(panel.PanelKey, panel.TitleKey, panel.DefaultOpen, panel.DefaultPoppedOut);
+            Action<IAcrPanelContext> draw = panel.Draw;
+            standalonePanelCallbacks![panel.PanelKey] = _registry.Register(sessionKey, PackageCallbackKind.StandalonePanel, draw);
+        }
         return new PackageCallbackMap { Resolvers = resolvers, Commands = commands, Plans = plans, Enter = enter, Exit = exit, Update = update,
             ExecutionEvent = executionEvent, AoeTargeting = targeting, Mitigation = mitigation, TankBusterMitigation = tankBusterMitigation,
             IncludePartyTankBusterTargets = rotation.IncludePartyTankBusterTargets,
-            CustomUiTabKeys = customUiTabKeys, CustomUiTabs = customUiTabs };
+            CustomUiTabKeys = customUiTabKeys, CustomUiTabs = customUiTabs,
+            StandalonePanels = standalonePanels, StandalonePanelCallbacks = standalonePanelCallbacks };
     }
 
     private static void ValidateDefinitions(IReadOnlyList<RotationInfo> definitions)

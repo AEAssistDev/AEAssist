@@ -31,6 +31,14 @@ public interface ITimelineScriptContext
     /// <summary>缓冲调用当前 Rotation 声明的命名命令（<c>commandName</c>）。</summary>
     void InvokeCommand(string commandName);
 
+    /// <summary>缓冲调用当前 Rotation 声明的命名命令并传入单个参数。</summary>
+    void InvokeCommand(string commandName, string argName, TimelineValue argValue)
+        => InvokeCommand(commandName, (argName, argValue));
+
+    /// <summary>缓冲调用当前 Rotation 声明的命名命令并传入多个命名参数。</summary>
+    void InvokeCommand(string commandName, params (string Name, TimelineValue Value)[] args)
+        => InvokeCommand(commandName);
+
     /// <summary>缓冲触发当前 Rotation 声明的热键（<c>hotkeyKey</c>）。</summary>
     void InvokeHotkey(string hotkeyKey);
 

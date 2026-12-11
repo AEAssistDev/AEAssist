@@ -55,7 +55,7 @@ public static class BardActionTable
     /// <summary>药水的增伤倍率：×1.10 定时增伤（把 HQ +10% 灵巧建模成伤害提高）。</summary>
     public const float BardPotionDamageMultiplier = 1.10f;
 
-    /// <summary>共享药 spec 的唯一一份：`TrainingWorld.Create` 与 `BardScenarioController` 都引用它，不许再拼第二条。
+    /// <summary>共享药 spec 的唯一一份：世界与测试统一引用它，不许再拼第二条。
     /// 刻意不进 <see cref="BardDefaults"/>：技能表只放动作，药水是道具，走 `SetPotionItemId` 那一路解析。</summary>
     public static SimulatedActionSpec BardPotion { get; } = SimulatedActionSpec.Item(
         BardPotionItemId, recastMs: BardPotionRecastMs, animationLockMs: BardPotionAnimationLockMs) with
@@ -63,8 +63,7 @@ public static class BardActionTable
         AppliedStatuses = [new SimulatedAppliedStatus(BardPotionStatusId, BardPotionStatusDurationMs, Side: SimulatedStatusSide.Self)]
     };
 
-    // ── DoT 与本体威力手写源（上游事实，不反向引用下游生成的 BardJobFacts / GeneratedFacts）──
-    // `BardDefaults` 是 `facts.json` 与 `Facts.g.cs` 的上游源头；引用下游生成物会形成自引用环。
+    // ── DoT 与本体威力手写源（单一事实源，与 BardJobFacts 同步）──
 
     /// <summary>烈毒咬箭（Caustic Bite）单跳威力。出处：官方 "DoT 20/跳"。</summary>
     public const float CausticTickPotency = 20f;
@@ -81,7 +80,7 @@ public static class BardActionTable
     /// <summary>狂风蚀箭本体威力。出处：官方 "初始 100"。</summary>
     public const float StormbiteBasePotency = 100f;
 
-    // 1-100 替换链上会出现的全部动作 id（现役 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 加上低级形态），
+    // 1-100 替换链上会出现的全部动作 id（对应 `acr/src/AEAssist.ACR.BardAI/BardActions.cs` 加上低级形态），
     // 改客户端版本时跟着重核。等级、替换链、复唱与充能是查证后人工填的，不是从 catalog 反推的
     //（那份 catalog 只声明 id/种类/目标兼容性，没有等级、复唱、时长）。
     //

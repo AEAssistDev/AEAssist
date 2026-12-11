@@ -1,4 +1,3 @@
-using AEAssist.ACR.BardAI;
 using AEAssist4;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;

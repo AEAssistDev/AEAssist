@@ -47,4 +47,13 @@
     <Copy SourceFiles="$(TargetDir)$(AssemblyName).pdb" DestinationFolder="$(_DeployDir)" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(TargetDir)AEAssist4.ACR.Common.dll" DestinationFolder="$(_DeployDir)" Condition="Exists('$(TargetDir)AEAssist4.ACR.Common.dll')" SkipUnchangedFiles="true" />
   </Target>
+
+  <!-- Emit timeline-api.md & timeline-api.json when Timeline.Validator is built in AEAssistRepoRoot. -->
+  <Target Name="GenerateTimelineApiDocs" AfterTargets="DeployToAEAssist"
+          Condition="'$(AEAssistAcrRoot)' != '' And Exists('$(AEAssistRepoRoot)Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll')">
+    <PropertyGroup>
+      <_ApiDeployDir>$([MSBuild]::EnsureTrailingSlash('$(AEAssistAcrRoot)'))$(AssemblyName)</_ApiDeployDir>
+    </PropertyGroup>
+    <Exec Command="dotnet exec &quot;$(AEAssistRepoRoot)Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll&quot; export-api --acr-dir &quot;$(_ApiDeployDir)&quot; --acr &quot;$(AssemblyName)&quot;" />
+  </Target>
 </Project>

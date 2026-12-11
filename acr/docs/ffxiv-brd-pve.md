@@ -62,4 +62,4 @@
 
 - 官方 [Bard Job Guide](https://na.finalfantasyxiv.com/jobguide/bard/)（Patch 7.5，Lv100 数值）
 - The Balance [Basic Guide](https://www.thebalanceffxiv.com/jobs/ranged/bard/basic-guide/) / [Skills Overview](https://www.thebalanceffxiv.com/jobs/ranged/bard/skills-overview/) / [FAQ](https://www.thebalanceffxiv.com/jobs/ranged/bard/faq/)
-- 仓库实现唯一源：`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`、`BardGaugeModel.cs`、`BardGaugeFacts.cs`、`Generated/Facts.g.cs`
+- 仓库实现唯一源：`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`、`BardGaugeModel.cs`、`BardGaugeFacts.cs`、`BardJobFacts.cs`

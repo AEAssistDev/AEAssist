@@ -14,7 +14,9 @@ public enum RotationFactKind : byte
     /// <summary>64 位整数。</summary>
     Int64,
     /// <summary>有限双精度浮点。</summary>
-    FiniteDouble
+    FiniteDouble,
+    /// <summary>文本字符串。</summary>
+    Text
 }
 
 /// <summary>一条命名事实的声明：名字 + 值种类。</summary>
@@ -22,4 +24,8 @@ public readonly record struct RotationFactDeclaration(
     // 事实名（同一 rotation 内唯一，非空白）。
     string Name,
     // 值种类；写入的值种类必须与它一致。
-    RotationFactKind Kind);
+    RotationFactKind Kind)
+{
+    /// <summary>可选事实用途说明（用于 API 文档生成）；未声明时为 null。</summary>
+    public string? Summary { get; init; }
+}

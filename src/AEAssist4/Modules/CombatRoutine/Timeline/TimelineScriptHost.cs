@@ -34,6 +34,7 @@ public sealed class TimelineScriptHost : IDisposable
     private readonly IReadOnlySet<string> _declaredVariables;
     private readonly IReadOnlySet<string> _mutationKeys;
     private readonly IReadOnlySet<string> _commandNames;
+    private readonly IReadOnlyDictionary<string, CommandSpec>? _commandSpecs;
     private readonly IReadOnlySet<string> _hotkeyKeys;
     private readonly Action<string> _logInfo;
     private readonly Action<string> _logWarning;
@@ -41,6 +42,7 @@ public sealed class TimelineScriptHost : IDisposable
     private readonly List<(string Name, TimelineValue Value)> _pendingVariables = [];
     private readonly List<string> _pendingMutations = [];
     private readonly List<string> _pendingCommands = [];
+    private readonly List<TimelineScriptCommandCall> _pendingCommandCalls = [];
     private readonly List<string> _pendingHotkeys = [];
     private bool? _pendingBurstHold;
 
@@ -73,7 +75,8 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo = null,
-        Action<string>? logWarning = null)
+        Action<string>? logWarning = null,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
         : this(
             compiled ?? throw new ArgumentNullException(nameof(compiled)),
             [],
@@ -83,7 +86,8 @@ public sealed class TimelineScriptHost : IDisposable
             commandNames,
             hotkeyKeys,
             logInfo,
-            logWarning)
+            logWarning,
+            commandSpecs)
     {
     }
 
@@ -96,7 +100,8 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo = null,
-        Action<string>? logWarning = null)
+        Action<string>? logWarning = null,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
         : this(
             null,
             scripts is null ? throw new ArgumentNullException(nameof(scripts)) : scripts.ToArray(),
@@ -106,7 +111,8 @@ public sealed class TimelineScriptHost : IDisposable
             commandNames,
             hotkeyKeys,
             logInfo,
-            logWarning)
+            logWarning,
+            commandSpecs)
     {
     }
 
@@ -119,7 +125,8 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo,
-        Action<string>? logWarning)
+        Action<string>? logWarning,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs)
     {
         _compiled = compiled;
         _directScripts = directScripts;
@@ -127,6 +134,7 @@ public sealed class TimelineScriptHost : IDisposable
         _declaredVariables = declaredVariables ?? throw new ArgumentNullException(nameof(declaredVariables));
         _mutationKeys = mutationKeys ?? throw new ArgumentNullException(nameof(mutationKeys));
         _commandNames = commandNames ?? throw new ArgumentNullException(nameof(commandNames));
+        _commandSpecs = commandSpecs;
         _hotkeyKeys = hotkeyKeys ?? throw new ArgumentNullException(nameof(hotkeyKeys));
         _logInfo = logInfo ?? CoreLogger.Info;
         _logWarning = logWarning ?? CoreLogger.Warning;
@@ -142,18 +150,19 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo = null,
-        Action<string>? logWarning = null)
+        Action<string>? logWarning = null,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         var warn = logWarning ?? CoreLogger.Warning;
         try
         {
             var script = factory();
-            return new TimelineScriptHost([script], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, warn);
+            return new TimelineScriptHost([script], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs);
         }
         catch (Exception ex)
         {
-            var host = new TimelineScriptHost([], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, warn);
+            var host = new TimelineScriptHost([], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs);
             host.Trip($"initialization exception ({ex.GetType().Name}: {ex.Message})");
             return host;
         }
@@ -168,9 +177,10 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
         Action<string>? logInfo = null,
-        Action<string>? logWarning = null)
+        Action<string>? logWarning = null,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
     {
-        var host = new TimelineScriptHost([], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, logWarning);
+        var host = new TimelineScriptHost([], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, logWarning, commandSpecs);
         host.Trip(reason);
         return host;
     }
@@ -192,6 +202,9 @@ public sealed class TimelineScriptHost : IDisposable
 
     /// <summary>当前缓冲待调用的命名命令列表。</summary>
     public IReadOnlyList<string> PendingCommands => _pendingCommands;
+
+    /// <summary>当前缓冲待调用的参数化命名命令列表。</summary>
+    public IReadOnlyList<TimelineScriptCommandCall> PendingCommandCalls => _pendingCommandCalls;
 
     /// <summary>当前缓冲待触发的热键列表。</summary>
     public IReadOnlyList<string> PendingHotkeys => _pendingHotkeys;
@@ -432,6 +445,7 @@ public sealed class TimelineScriptHost : IDisposable
         _pendingVariables.Clear();
         _pendingMutations.Clear();
         _pendingCommands.Clear();
+        _pendingCommandCalls.Clear();
         _pendingHotkeys.Clear();
         _pendingBurstHold = null;
     }
@@ -582,7 +596,199 @@ public sealed class TimelineScriptHost : IDisposable
                 host.LogRateLimited(warning: true, $"Dropped undeclared command '{commandName}'.");
                 return;
             }
+
+            if (host._commandSpecs is not null && host._commandSpecs.TryGetValue(commandName, out var spec)
+                && spec.Parameters is { Count: > 0 } parameters)
+            {
+                for (var i = 0; i < parameters.Count; i++)
+                {
+                    if (parameters[i].Required)
+                    {
+                        host.LogRateLimited(warning: true, $"Dropped command '{commandName}': missing required parameter '{parameters[i].Name}'.");
+                        return;
+                    }
+                }
+            }
+
             host._pendingCommands.Add(commandName);
+            host._pendingCommandCalls.Add(new TimelineScriptCommandCall(commandName));
+        }
+
+        public void InvokeCommand(string commandName, string argName, TimelineValue argValue)
+        {
+            if (string.IsNullOrWhiteSpace(commandName) || !host._commandNames.Contains(commandName))
+            {
+                host.LogRateLimited(warning: true, $"Dropped undeclared command '{commandName}'.");
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(argName))
+            {
+                host.LogRateLimited(warning: true, $"Dropped command '{commandName}': blank argument name.");
+                return;
+            }
+
+            if (host._commandSpecs is not null && host._commandSpecs.TryGetValue(commandName, out var spec))
+            {
+                if (!ValidateSingleArgument(commandName, spec, argName, argValue))
+                    return;
+            }
+
+            var args = new Dictionary<string, TimelineValue>(1, StringComparer.Ordinal) { [argName] = argValue };
+            host._pendingCommands.Add(commandName);
+            host._pendingCommandCalls.Add(new TimelineScriptCommandCall(commandName, args));
+        }
+
+        public void InvokeCommand(string commandName, params (string Name, TimelineValue Value)[] args)
+        {
+            if (args is null || args.Length == 0)
+            {
+                InvokeCommand(commandName);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(commandName) || !host._commandNames.Contains(commandName))
+            {
+                host.LogRateLimited(warning: true, $"Dropped undeclared command '{commandName}'.");
+                return;
+            }
+
+            var argMap = new Dictionary<string, TimelineValue>(args.Length, StringComparer.Ordinal);
+            for (var i = 0; i < args.Length; i++)
+            {
+                var (name, value) = args[i];
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    host.LogRateLimited(warning: true, $"Dropped command '{commandName}': blank argument name.");
+                    return;
+                }
+                if (!argMap.TryAdd(name, value))
+                {
+                    host.LogRateLimited(warning: true, $"Dropped command '{commandName}': duplicate argument '{name}'.");
+                    return;
+                }
+            }
+
+            if (host._commandSpecs is not null && host._commandSpecs.TryGetValue(commandName, out var spec))
+            {
+                if (!ValidateArgumentMap(commandName, spec, argMap))
+                    return;
+            }
+
+            host._pendingCommands.Add(commandName);
+            host._pendingCommandCalls.Add(new TimelineScriptCommandCall(commandName, argMap));
+        }
+
+        private bool ValidateSingleArgument(string commandName, CommandSpec spec, string argName, TimelineValue argValue)
+        {
+            var parameters = spec.Parameters;
+            if (parameters is null || parameters.Count == 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped command '{commandName}': undeclared argument '{argName}'.");
+                return false;
+            }
+
+            CommandParameterSpec? matched = null;
+            for (var i = 0; i < parameters.Count; i++)
+            {
+                var p = parameters[i];
+                if (string.Equals(p.Name, argName, StringComparison.Ordinal))
+                {
+                    matched = p;
+                }
+                else if (p.Required)
+                {
+                    host.LogRateLimited(warning: true, $"Dropped command '{commandName}': missing required parameter '{p.Name}'.");
+                    return false;
+                }
+            }
+
+            if (matched is null)
+            {
+                host.LogRateLimited(warning: true, $"Dropped command '{commandName}': undeclared argument '{argName}'.");
+                return false;
+            }
+
+            return ValidateParameterValue(commandName, matched, argValue);
+        }
+
+        private bool ValidateArgumentMap(string commandName, CommandSpec spec, Dictionary<string, TimelineValue> argMap)
+        {
+            var parameters = spec.Parameters;
+            if (parameters is null || parameters.Count == 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped command '{commandName}': command accepts no arguments.");
+                return false;
+            }
+
+            foreach (var kv in argMap)
+            {
+                var p = FindParameter(parameters, kv.Key);
+                if (p is null)
+                {
+                    host.LogRateLimited(warning: true, $"Dropped command '{commandName}': undeclared argument '{kv.Key}'.");
+                    return false;
+                }
+
+                if (!ValidateParameterValue(commandName, p, kv.Value))
+                    return false;
+            }
+
+            for (var i = 0; i < parameters.Count; i++)
+            {
+                var p = parameters[i];
+                if (p.Required && !argMap.ContainsKey(p.Name))
+                {
+                    host.LogRateLimited(warning: true, $"Dropped command '{commandName}': missing required parameter '{p.Name}'.");
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool ValidateParameterValue(string commandName, CommandParameterSpec parameter, TimelineValue value)
+        {
+            if (value.Kind != parameter.Kind)
+            {
+                host.LogRateLimited(warning: true, $"Dropped command '{commandName}': argument '{parameter.Name}' expected {parameter.Kind} but got {value.Kind}.");
+                return false;
+            }
+
+            if (parameter.AllowedValues is { Count: > 0 } allowed && value.Kind == TimelineValueKind.Utf8String)
+            {
+                var text = value.Utf8String;
+                var found = false;
+                if (text is not null)
+                {
+                    for (var i = 0; i < allowed.Count; i++)
+                    {
+                        if (string.Equals(allowed[i], text, StringComparison.Ordinal))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!found)
+                {
+                    host.LogRateLimited(warning: true, $"Dropped command '{commandName}': argument '{parameter.Name}' value '{text}' is not in AllowedValues.");
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static CommandParameterSpec? FindParameter(IReadOnlyList<CommandParameterSpec> parameters, string name)
+        {
+            for (var i = 0; i < parameters.Count; i++)
+            {
+                if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
+                    return parameters[i];
+            }
+            return null;
         }
 
         public void InvokeHotkey(string hotkeyKey)

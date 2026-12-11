@@ -221,6 +221,126 @@ public sealed class OverlayLayoutSessionTests
         Assert.All(items.Values, item => Assert.Equal(OverlayItemRenderKind.Toggle, item.RenderKind));
     }
 
+    [Fact]
+    public async Task V2JsonFileMigratesToV3WithoutDroppingExistingPanes()
+    {
+        using var directory = new TemporaryDirectory();
+        var overlayPath = Path.Combine(directory.Path, RotationUiService.OverlayLayoutFile);
+        // 写入不含 v3 新字段的纯 v2 JSON 信封，验证严格反序列化与自动迁移。
+        const string v2EnvelopeJson = """
+        {
+          "formatVersion": 1,
+          "revision": 4,
+          "payload": {
+            "schemaVersion": 2,
+            "owner": {
+              "rotation": {
+                "packageId": { "value": "package" },
+                "rotationId": { "value": "rotation" }
+              }
+            },
+            "revision": 4,
+            "panes": [
+              {
+                "paneKey": "pane.a",
+                "visible": false,
+                "x": 420.5,
+                "y": 95.25,
+                "perRow": 2,
+                "alpha": 0.65,
+                "locked": true,
+                "order": ["b", "a"],
+                "hidden": ["a"]
+              }
+            ],
+            "accentColor": [0.2, 0.8, 0.4],
+            "clickthrough": true
+          }
+        }
+        """;
+        await File.WriteAllTextAsync(overlayPath, v2EnvelopeJson, TestContext.Current.CancellationToken);
+
+        var service = new RotationUiService();
+        await using var session = service.CreateSession(
+            Identity,
+            PackageSessionKey.Create("v2-to-v3"),
+            directory.Path,
+            Definition(),
+            new HashSet<string>(),
+            standalonePanels: [new StandalonePanelDescriptor("debug", "title.debug", DefaultOpen: true, DefaultPoppedOut: false)]);
+
+        var layout = await WaitForLayout(session, candidate => candidate.Panes[0].Locked);
+
+        Assert.Equal(3, layout.SchemaVersion);
+        Assert.True(layout.Clickthrough);
+        Assert.Equal([0.2, 0.8, 0.4], layout.AccentColor);
+        Assert.Equal(OverlayLayoutLimits.DefaultIconSize, layout.IconSize);
+        Assert.Equal(OverlayLayoutLimits.DefaultPillHeight, layout.PillHeight);
+        Assert.Equal(OverlayLayoutLimits.DefaultItemSpacing, layout.ItemSpacing);
+        Assert.True(layout.HideTitleWhenLocked);
+        Assert.False(layout.HubOpen);
+
+        var paneA = layout.Panes[0];
+        Assert.False(paneA.Visible);
+        Assert.Equal(420.5f, paneA.X);
+        Assert.Equal(95.25f, paneA.Y);
+        Assert.Equal(2, paneA.PerRow);
+        Assert.Equal(0.65, paneA.Alpha, 3);
+        Assert.True(paneA.Locked);
+        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], paneA.Order);
+        Assert.Equal(["a"], paneA.Hidden);
+
+        var panel = Assert.Single(layout.StandalonePanels);
+        Assert.Equal("debug", panel.PanelKey);
+        Assert.False(panel.PoppedOut);
+        Assert.True(panel.Visible);
+    }
+
+    [Fact]
+    public async Task V3FieldsAndStandalonePanelsSurviveReload()
+    {
+        using var directory = new TemporaryDirectory();
+        var service = new RotationUiService();
+        var panels = new StandalonePanelDescriptor[]
+        {
+            new("debug", "title.debug", DefaultOpen: true, DefaultPoppedOut: false),
+        };
+
+        var session = service.CreateSession(Identity, PackageSessionKey.Create("v3-save"), directory.Path, Definition(), new HashSet<string>(), standalonePanels: panels);
+        try
+        {
+            var edited = OverlayLayoutEdit.SetIconSize(session.OverlayLayout, 52f);
+            edited = OverlayLayoutEdit.SetPillHeight(edited, 34f);
+            edited = OverlayLayoutEdit.SetItemSpacing(edited, 10f);
+            edited = OverlayLayoutEdit.SetHideTitleWhenLocked(edited, false);
+            edited = OverlayLayoutEdit.SetHubOpen(edited, true);
+            edited = OverlayLayoutEdit.ToggleStandalonePanelPopout(edited, "debug");
+            edited = OverlayLayoutEdit.UpdateStandalonePanel(edited, "debug", p => p with { X = 600, Y = 150, Locked = true });
+            Assert.True(session.ApplyOverlayLayout(edited));
+        }
+        finally
+        {
+            await session.DisposeAsync();
+        }
+
+        await using var reloaded = service.CreateSession(Identity, PackageSessionKey.Create("v3-reload"), directory.Path, Definition(), new HashSet<string>(), standalonePanels: panels);
+        var layout = await WaitForLayout(reloaded, candidate => candidate.HubOpen);
+
+        Assert.Equal(52f, layout.IconSize);
+        Assert.Equal(34f, layout.PillHeight);
+        Assert.Equal(10f, layout.ItemSpacing);
+        Assert.False(layout.HideTitleWhenLocked);
+        Assert.True(layout.HubOpen);
+
+        var panel = Assert.Single(layout.StandalonePanels);
+        Assert.Equal("debug", panel.PanelKey);
+        Assert.True(panel.PoppedOut);
+        Assert.True(panel.Visible);
+        Assert.Equal(600f, panel.X);
+        Assert.Equal(150f, panel.Y);
+        Assert.True(panel.Locked);
+    }
+
     private static readonly RotationIdentity Identity = new(new PackageId("package"), new RotationId("rotation"));
 
     // 两份窗格、两个开关。窗格是具名 init，所以这里也只能写在对象初始化器里（与作者侧写法一致）。

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine;
@@ -16,7 +17,11 @@ public sealed record ExportedAcrPackage(
     RotationIdentity Identity,
     RotationInfo Info,
     JobId PrimaryJob,
-    AcrCapabilityManifest Manifest);
+    AcrCapabilityManifest Manifest)
+{
+    /// <summary>编译期时间轴 API 文档模型（含命令参数规格、事实说明与示例）。</summary>
+    public AcrTimelineApiDocument? ApiDocument { get; init; }
+}
 
 /// <summary>
 /// <c>export-capabilities</c> 子命令实现与能力清单解析器：
@@ -82,6 +87,15 @@ public static class CapabilitiesCommand
             throw new DirectoryNotFoundException($"ACR directory not found: {fullAcrDir}");
 
         var folders = DiscoverAcrFolders(fullAcrDir);
+        if (!string.IsNullOrWhiteSpace(acrFilter))
+        {
+            var exactFolders = folders
+                .Where(f => string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(f)), acrFilter, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (exactFolders.Count > 0)
+                return FilterPackages(LoadAllPackagesFromFolders(exactFolders, warn), acrFilter);
+        }
+
         if (warn is null)
         {
             var fingerprint = ComputeAcrDirectoryFingerprint(folders);
@@ -119,6 +133,8 @@ public static class CapabilitiesCommand
                 try
                 {
                     var asm = alc.LoadFromAssemblyPath(entryDll);
+                    var pkgAttr = asm.GetCustomAttribute<CombatRoutinePackageAttribute>();
+                    var contractVersion = pkgAttr?.ContractVersion ?? CombatRoutineContractVersion.Current;
                     var packageTypes = asm.GetTypes()
                         .Where(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface)
                         .ToArray();
@@ -139,6 +155,7 @@ public static class CapabilitiesCommand
                             }
 
                             var manifest = AcrCapabilityExporter.FromRotation(info, rotation, jobPack);
+                            var apiDocument = AcrCapabilityExporter.ApiDocumentFromRotation(package.PackageId, info, rotation, jobPack, contractVersion);
                             var identity = new RotationIdentity(package.PackageId, info.RotationId);
                             exported.Add(new ExportedAcrPackage(
                                 folderName,
@@ -147,7 +164,10 @@ public static class CapabilitiesCommand
                                 identity,
                                 info,
                                 primaryJob,
-                                manifest));
+                                manifest)
+                            {
+                                ApiDocument = apiDocument,
+                            });
                         }
                     }
                 }

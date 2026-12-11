@@ -49,8 +49,10 @@ Copy `templates/ExternalAcr/StarterAcr/` into your own ACR repository and point 
 Declare `RotationUi` with `Controls` (public panel), `Settings` (private), `Hotkeys`, `Mutations`, `PriorityRequests`, `Panes`, and `Presets`:
 - **`PriorityRequest`**: declarative action template with fixed target policy.
 - **`Mutation`**: declarative setting write (`NamedSettingMutation`), applied for the next frame snapshot.
-- **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)` , `Completed`, `Rejected`, or `RequestPlan`.
-- Read settings inside callbacks with typed readers (`context.ReadBool`, `ReadInt`, `ReadFloat`, `ReadString`, `ReadOption`, `ReadStringList`, `ReadSteps`). Reading an undeclared key or mismatched kind throws `SettingAccessException`, causing `SettingFault` and disabling the rotation until reload.
+- **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)` , `Completed`, `Rejected`, or `RequestPlan`. Attach `CommandSpec` (`CommandParameterSpec` list, category, summary, usage example) via `Rotation.Command(name, handler, spec)` so timeline scripts can invoke parameterized commands (`context.InvokeCommand(name, arg, val)`) with runtime validation and compile-time documentation.
+- **`RotationFactDeclaration` / `NamedSettingMutation`**: optionally attach `Summary` (`init`) for compile-time timeline API docs.
+- **`UiControl.ShortLabelKey` / `RotationUi.Changelog` / `Rotation.StandalonePanels`**: declare compact overlay short labels (`ShortLabelKey`), version changelog entries (`RotationChangelogEntry`), and pop-out tool panels (`IAcrStandalonePanel`).
+- Read settings inside callbacks with typed readers (`context.ReadBool`, `ReadInt`, `ReadFloat`, `ReadString`, `ReadOption`, `ReadStringList`, `ReadSteps`), and read parameterized timeline arguments via `context.TryGetArgument(name, out var value)`. Reading an undeclared key or mismatched kind throws `SettingAccessException`, causing `SettingFault` and disabling the rotation until reload.
 
 ### Standardized `mit.*` / `util.*` Commands
 Register standardized named commands so `export-capabilities` and `aeassist4-job-timeline` can drive mitigation and utility actions automatically:
@@ -61,15 +63,16 @@ Register standardized named commands so `export-capabilities` and `aeassist4-job
 
 ## 3. Build, Verify & Publish Loop
 
-1. **Build & stage into `ACR/<Name>/`**:
+1. **Build & stage into `ACR/<Name>/`** (automatically emits `timeline-api.md` & `timeline-api.json` next to `<Name>.dll` when `Timeline.Validator` is built in `AEAssistRepoRoot`, or via `export-api`):
    ```powershell
    dotnet build <Name>.csproj -c Release -p:Platform=x64 -p:AEAssistAcrRoot=.\out\ACR
    ```
-2. **Run offline self-check & capability export**:
+2. **Run offline self-check, API doc export & capability export**:
    ```powershell
+   dotnet <AEAssistRepoRoot>\Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll export-api --acr-dir .\out\ACR --acr <Name>
    dotnet <AEAssistRepoRoot>\Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll verify-acr --acr-dir .\out\ACR --acr <Name> --export-capabilities .\out\caps --json .\out\verify-report.json
    ```
-   Verify exit code `0`, `casts > 0` (when target dummy is in range), `warnings` reviewed (`mit.*`/`util.*` declared), and zero `SettingFault` / unhandled callback exceptions.
+   Verify `timeline-api.md` & `timeline-api.json` exist in `.\out\ACR\<Name>\`, exit code `0`, `casts > 0` (when target dummy is in range), `warnings` reviewed (`mit.*`/`util.*` declared), and zero `SettingFault` / unhandled callback exceptions.
 3. **Publish for runtime download (`acr-repo.json` v1)**:
    - Run `tools/package-acr-repo.ps1 -AcrDir .\out\ACR -OutDir .\out\AcrRepo -Version 1.0.0` (or package `<Name>-v1.0.0.zip` + `acr-repo.json` following `docs/contracts/external-acr-repo-v1.md`).
    - Upload the zip assets to your GitHub/Gitee Release and commit `acr-repo.json` to your repository root.

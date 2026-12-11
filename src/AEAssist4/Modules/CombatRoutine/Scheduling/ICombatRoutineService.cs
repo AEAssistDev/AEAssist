@@ -18,6 +18,9 @@ public interface ICombatRoutineService
     ContractExecutionResult RequestSprint(string source = "ui-sprint");
     /// <summary>调用命名命令。<paramref name="invokerKey"/> 是触发它的把手名（热键 key 等），只用于诊断来源。</summary>
     bool InvokeNamedCommand(string name, string? invokerKey = null);
+    /// <summary>调用命名命令并传入可选时间轴参数。</summary>
+    bool InvokeNamedCommand(string name, string? invokerKey, IReadOnlyDictionary<string, TimelineValue>? arguments)
+        => InvokeNamedCommand(name, invokerKey);
     PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey) => new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
     /// <summary>当前场景下属于当前 ACR 的候选时间轴显示名（按名排序）。UI 用它渲染下拉；空表示这个场景没有可用时间轴。</summary>
     IReadOnlyList<string> TimelineCandidates => [];

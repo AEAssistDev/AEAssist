@@ -97,6 +97,30 @@ public static class UiLayout
         return new IndentScope(width);
     }
 
+    /// <summary>
+    /// 临时覆盖项间距的作用域，一对一替换 <c>ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, ...)</c> / <c>PopStyleVar</c>。
+    /// </summary>
+    public static StyleVarScope WithItemSpacing(Vector2 spacing)
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, spacing);
+        return new StyleVarScope(active: true);
+    }
+
+    /// <summary><see cref="WithItemSpacing"/> 返回的样式作用域。</summary>
+    public readonly struct StyleVarScope : IDisposable
+    {
+        private readonly bool _active;
+
+        internal StyleVarScope(bool active) => _active = active;
+
+        /// <summary>弹出当前样式变量。</summary>
+        public void Dispose()
+        {
+            if (_active)
+                ImGui.PopStyleVar();
+        }
+    }
+
     /// <summary><see cref="WithItemWidth"/> 返回的控件宽度作用域。</summary>
     public readonly struct ItemWidthScope : IDisposable
     {
