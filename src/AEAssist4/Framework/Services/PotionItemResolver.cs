@@ -20,7 +20,8 @@ internal sealed class PotionItemResolver : IPotionItemResolver
         // 近战与坦克一律看力量；基础职业按它的上位职业算。
         JobId.Gladiator or JobId.Pugilist or JobId.Marauder or JobId.Lancer
             or JobId.Paladin or JobId.Monk or JobId.Warrior or JobId.Dragoon
-            or JobId.DarkKnight or JobId.Gunbreaker or JobId.Samurai or JobId.Reaper => PotionStat.Strength,
+            or JobId.DarkKnight or JobId.Gunbreaker or JobId.Samurai or JobId.Reaper
+            or JobId.Beastmaster => PotionStat.Strength,
         // 远程物理看敏捷。
         JobId.Archer or JobId.Rogue or JobId.Bard or JobId.Ninja
             or JobId.Machinist or JobId.Dancer or JobId.Viper => PotionStat.Dexterity,

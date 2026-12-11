@@ -14,7 +14,7 @@
 - `Identity/` — `PackageIdentity`、`CombatRoutineContractVersion`、`CombatRoutinePackageAttribute`（含 `ContractVersion`）、`JobId`、`JobRole`。
 - `Callback/` — 回调上下文 `ICallbackContext` / `IResolverContext` / `INamedCommandContext` / `ICustomUiTabContext` / `IAcrPanelContext`、`ICustomUiTab`、`IAcrStandalonePanel`、`INamedValueSink`、`ResolverCallback`。
 - `CombatFrame/` — 帧纯值：`CombatFrame`、`ICombatFrame`、`FrameQuery`、`FrameIndex`、`Availability`、`ActionState`、`BlockedTargets`、`EnemyList`、`ExecutionHistory`、`PriorityRequest`、`Events`、`Encounter`、`HeaderAndSnapshots`、`TargetMemory`、`TargetSelection`。
-- `CombatFrame/JobGauge/` — `JobGaugeKind`（22 个战斗职业，含青魔）、`JobGaugePayload`、21 个非托管 `XxxGauge` 结构。
+- `CombatFrame/JobGauge/` — `JobGaugeKind`（23 个战斗职业，含青魔与驯兽师）、`JobGaugePayload`、22 个非托管 `XxxGauge` 结构。
 - `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`、`RotationPlanValues`、`IntentBuild`、`CommandSpec` / `CommandParameterSpec`、`AcrCapabilityManifest`、`AcrTimelineApiDocument`、`MitigationRequest` / `DamageMarkerKind` / `MitigationAction` / `MitigationCallback`、`AoeTargeting`（AoE 候选、上下文、威力模型与决策）。
 - `Plan/` — `PlanDefinition` 及步骤/激活策略纯值。
 - `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`、`AoeTargetingQuery`。朝向角 `f` 遵循游戏约定 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
@@ -35,9 +35,9 @@
 
 ## 量谱载荷（`CombatFrame/JobGauge/`）
 
-- `JobGaugeKind` 覆盖 22 个战斗职业；青魔无槽位（`HasSlotForKind` 恒为 false）。
-- `JobGaugePayload` 采用 `[StructLayout(LayoutKind.Explicit)]` 联合体 `JobGaugeUnion` 叠加 21 个非托管职业量谱 + `_filledMask` 位掩码（`Unsafe.SizeOf<JobGaugePayload>() <= 64` 字节，实测 56B），单帧至多一个槽位非空且与 `Kind` 一致；`SchemaVersion` 固定为 `1`。
-- `Bard` 保留在三参数构造器与 `Deconstruct` 中，其余 20 个职业槽位走具名 `init` 属性。
+- `JobGaugeKind` 覆盖 23 个战斗职业；青魔无槽位（`HasSlotForKind` 恒为 false）。
+- `JobGaugePayload` 采用 `[StructLayout(LayoutKind.Explicit)]` 联合体 `JobGaugeUnion` 叠加 22 个非托管职业量谱 + `_filledMask` 位掩码（`Unsafe.SizeOf<JobGaugePayload>() <= 64` 字节），单帧至多一个槽位非空且与 `Kind` 一致；`SchemaVersion` 固定为 `1`。
+- `Bard` 保留在三参数构造器与 `Deconstruct` 中，其余 21 个职业槽位走具名 `init` 属性。
 
 ## 验证
 

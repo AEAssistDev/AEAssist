@@ -1,7 +1,7 @@
 ﻿namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 职业量谱种类（覆盖 22 个战斗职业）；除 <see cref="BlueMage"/> 外均对应 <see cref="JobGaugePayload"/> 的同名可空槽位。
+/// 职业量谱种类（覆盖 23 个战斗职业）；除 <see cref="BlueMage"/> 外均对应 <see cref="JobGaugePayload"/> 的同名可空槽位。
 /// </summary>
 public enum JobGaugeKind : byte
 {
@@ -47,6 +47,8 @@ public enum JobGaugeKind : byte
     RedMage,
     /// <summary>绘灵法师量谱。</summary>
     Pictomancer,
-    /// <summary>青魔法师量谱。**游戏侧没有这个分区**，因此没有对应载荷槽位、永远不可用；留着它是为了"22 个战斗职业"这个名字集合完整。</summary>
-    BlueMage
+    /// <summary>青魔法师量谱。**游戏侧没有这个分区**，因此没有对应载荷槽位、永远不可用；留着它是为了"战斗职业"这个名字集合完整。</summary>
+    BlueMage,
+    /// <summary>驯兽师量谱。</summary>
+    Beastmaster
 }

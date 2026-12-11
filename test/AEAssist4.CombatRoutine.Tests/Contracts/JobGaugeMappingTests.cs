@@ -8,7 +8,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 21 个职业量谱载荷测试：有职业包则由包路由，无包走宿主兜底；归属 `JobPackRegistryCollection` 串行运行避免注册表竞争。
+// 22 个带量谱职业载荷测试：有职业包则由包路由，无包走宿主兜底；归属 `JobPackRegistryCollection` 串行运行避免注册表竞争。
 [Collection(JobPackRegistryCollection.Name)]
 public sealed class JobGaugeMappingTests : IDisposable
 {
@@ -58,8 +58,8 @@ public sealed class JobGaugeMappingTests : IDisposable
             slotNames.Add(name);
         }
 
-        // 21 个职业，一个不少。写死个数是为了让"加了职业但这条没跟着改"当场可见。
-        Assert.Equal(21, slotNames.Count);
+        // 22 个带量谱职业，一个不少。写死个数是为了让"加了职业但这条没跟着改"当场可见。
+        Assert.Equal(22, slotNames.Count);
     }
 
     // 没有量谱分区的职业一律报"没有量谱"：基础职业、能工采集匠、以及游戏侧就没有分区的青魔。
@@ -131,6 +131,7 @@ public sealed class JobGaugeMappingTests : IDisposable
         public AstrologianGauge Astrologian => new(AstrologianCard.Balance, AstrologianCard.Lord, AstrologianCard.None, AstrologianCard.Lady, AstrologianDraw.Umbral);
         public SageGauge Sage => new(69, 70, true, 71);
         public PictomancerGauge Pictomancer => new(72, 73, PictomancerCanvasFlags.Weapon, PictomancerCreatureFlags.MadeenPortrait);
+        public BeastmasterGauge Beastmaster => new(74, 75, 76, 1, 2, BeastmasterAffinity.Rampant, 3, 0x21, 0x09);
         public bool HasPet => true;
     }
 
@@ -158,6 +159,7 @@ public sealed class JobGaugeMappingTests : IDisposable
         public AstrologianGauge Astrologian => Fail<AstrologianGauge>();
         public SageGauge Sage => Fail<SageGauge>();
         public PictomancerGauge Pictomancer => Fail<PictomancerGauge>();
+        public BeastmasterGauge Beastmaster => Fail<BeastmasterGauge>();
         public bool HasPet => Fail<bool>();
     }
 

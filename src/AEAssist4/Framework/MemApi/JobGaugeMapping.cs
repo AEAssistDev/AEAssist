@@ -93,6 +93,9 @@ internal static class JobGaugeMapping
             case JobId.Pictomancer:
                 payload = new(JobGaugeKind.Pictomancer, PayloadSchemaVersion, null) { Pictomancer = source.Pictomancer };
                 return true;
+            case JobId.Beastmaster:
+                payload = new(JobGaugeKind.Beastmaster, PayloadSchemaVersion, null) { Beastmaster = source.Beastmaster };
+                return true;
             default:
                 // 基础职业（剑术师/秘术师…）、能工采集匠、以及青魔法师都没有量谱分区。
                 // 青魔在游戏侧根本没有这个分区，不是"还没做"——见 JobGaugeKind.BlueMage 的说明。

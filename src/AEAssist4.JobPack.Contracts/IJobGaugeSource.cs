@@ -63,4 +63,9 @@ public interface IJobGaugeSource
     AstrologianGauge Astrologian { get; }
     /// <summary>贤者量谱</summary>
     SageGauge Sage { get; }
+
+    // ── 限定职业量谱 ──────────────────────────────────────────────────
+
+    /// <summary>驯兽师量谱</summary>
+    BeastmasterGauge Beastmaster { get; }
 }

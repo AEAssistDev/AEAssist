@@ -37,6 +37,7 @@ public sealed class MockMemApiJobGauge(SimulatedCombatWorld world) : IMemApiJobG
     public AstrologianGauge Astrologian => TryGet(JobGaugeKind.Astrologian, out var g) ? g.Astrologian ?? default : default;
     public SageGauge Sage => TryGet(JobGaugeKind.Sage, out var g) ? g.Sage ?? default : default;
     public PictomancerGauge Pictomancer => TryGet(JobGaugeKind.Pictomancer, out var g) ? g.Pictomancer ?? default : default;
+    public BeastmasterGauge Beastmaster => TryGet(JobGaugeKind.Beastmaster, out var g) ? g.Beastmaster ?? default : default;
 
     // 世界不模拟宠物（`IBuddyList` 是空表），所以这里如实报"没有"。
     public bool HasPet => false;

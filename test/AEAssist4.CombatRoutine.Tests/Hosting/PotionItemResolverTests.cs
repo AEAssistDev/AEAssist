@@ -24,6 +24,7 @@ public sealed class PotionItemResolverTests
     [InlineData(JobId.Bard, PotionStat.Dexterity)]
     [InlineData(JobId.Archer, PotionStat.Dexterity)] // 基础职业按它的上位职业算
     [InlineData(JobId.Warrior, PotionStat.Strength)]
+    [InlineData(JobId.Beastmaster, PotionStat.Strength)]
     [InlineData(JobId.Gladiator, PotionStat.Strength)]
     [InlineData(JobId.BlackMage, PotionStat.Intelligence)]
     [InlineData(JobId.Arcanist, PotionStat.Intelligence)]

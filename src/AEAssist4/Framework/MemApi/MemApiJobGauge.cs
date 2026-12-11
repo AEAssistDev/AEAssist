@@ -3,6 +3,8 @@ using AEAssist4.Framework.Di;
 using Dalamud.Game.ClientState.JobGauge.Enums;
 using Dalamud.Game.ClientState.JobGauge.Types;
 using Dalamud.Plugin.Services;
+using ClientStructsGame = FFXIVClientStructs.FFXIV.Client.Game;
+using ClientStructsGauge = FFXIVClientStructs.FFXIV.Client.Game.Gauge;
 
 namespace AEAssist4.Framework.MemApi;
 
@@ -211,6 +213,27 @@ internal sealed class MemApiJobGauge : IMemApiJobGauge
         }
     }
 
+    public unsafe BeastmasterGauge Beastmaster
+    {
+        get
+        {
+            var mgr = ClientStructsGame.JobGaugeManager.Instance();
+            if (mgr == null || mgr->ClassJobId != (byte)JobId.Beastmaster)
+                return default;
+            var g = mgr->Beastmaster;
+            return new BeastmasterGauge(
+                g.TPGauge,
+                g.PetTPGauge,
+                g.PetTPAtLastUse,
+                g.ActiveBattlehorn,
+                g.InstinctualComboState,
+                MapBeastmasterAffinity(g.CurrentAffinity),
+                g.ChainCount,
+                g.KinshipState,
+                g.InstinctState);
+        }
+    }
+
     public bool HasPet => _buddyList.PetBuddy != null;
 
     // 计时钳到非负：来源的 short 字段在"没有计时"时可能给负值，负的剩余时间对作者没有意义，只会写出错的分支。
@@ -384,4 +407,15 @@ internal sealed class MemApiJobGauge : IMemApiJobGauge
         if ((value & CreatureFlags.MadeenPortrait) != 0) result |= PictomancerCreatureFlags.MadeenPortrait;
         return result;
     }
+
+    private static BeastmasterAffinity MapBeastmasterAffinity(ClientStructsGauge.BeastmasterAffinity value) => value switch
+    {
+        ClientStructsGauge.BeastmasterAffinity.Volant => BeastmasterAffinity.Volant,
+        ClientStructsGauge.BeastmasterAffinity.Rampant => BeastmasterAffinity.Rampant,
+        ClientStructsGauge.BeastmasterAffinity.Durant => BeastmasterAffinity.Durant,
+        ClientStructsGauge.BeastmasterAffinity.Eldritch => BeastmasterAffinity.Eldritch,
+        ClientStructsGauge.BeastmasterAffinity.Sunstrider => BeastmasterAffinity.Sunstrider,
+        ClientStructsGauge.BeastmasterAffinity.Moonstalker => BeastmasterAffinity.Moonstalker,
+        _ => BeastmasterAffinity.None
+    };
 }

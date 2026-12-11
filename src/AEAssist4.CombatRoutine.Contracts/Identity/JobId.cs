@@ -91,5 +91,7 @@ public enum JobId : uint
     /// <summary>蝰蛇剑士（VPR）。</summary>
     Viper = 41,
     /// <summary>绘灵法师（PCT）。</summary>
-    Pictomancer = 42
+    Pictomancer = 42,
+    /// <summary>驯兽师（BST，限定职业）。</summary>
+    Beastmaster = 43
 }

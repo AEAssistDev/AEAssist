@@ -24,7 +24,7 @@
 真机侧与诊断：
 
 - `IJobClient.cs` — `IJobClient`（`TryReadGauge`、`GaugeBounds`、`CreateProbeTracker`、`TryReadTimelineField`、`StatsDebugFields` 及可选 `TankStance => (uint ActionId, uint StatusId)?`）、`JobGaugeBound(SimulatedGaugeFieldId FieldId, string Field, int Max)`、`JobStatsDebugField`。
-- `IJobGaugeSource.cs` — `IJobGaugeSource`：21 个职业量谱的契约读取面（宿主实现为 `IMemApiJobGauge`）。
+- `IJobGaugeSource.cs` — `IJobGaugeSource`：22 个带量谱战斗职业的契约读取面（宿主实现为 `IMemApiJobGauge`）。
 - `IJobProbeTracker.cs` — `IJobProbeTracker`、`IJobProbeSink`、`JobProbeTrigger`、`JobProbeContext`。
 - `JobProbeLines.cs` — `JobProbeLines`：`WORLD` 行的职业中立骨架原语（行首、`Field`/`Tri`/`Window`、`AppendStatuses`/`AppendActionState`/`AppendCharges`、`AppendGauge`）；严禁写入具体职业字段名。
 

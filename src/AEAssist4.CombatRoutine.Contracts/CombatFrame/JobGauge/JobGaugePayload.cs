@@ -273,6 +273,17 @@ public readonly record struct JobGaugePayload
         }
     }
 
+    /// <summary>驯兽师量谱；Kind != Beastmaster 时为 null。</summary>
+    public BeastmasterGauge? Beastmaster
+    {
+        get => HasSlot(JobGaugeKind.Beastmaster) ? _union.Beastmaster : null;
+        init
+        {
+            if (value is { } v) { _filledMask |= Bit(JobGaugeKind.Beastmaster); _activeSlot = JobGaugeKind.Beastmaster; _union = new JobGaugeUnion { Beastmaster = v }; }
+            else { _filledMask &= ~Bit(JobGaugeKind.Beastmaster); if (_filledMask == 0) _union = default; }
+        }
+    }
+
     /// <summary>三元解构（保留既有三参数解构签名）。</summary>
     public void Deconstruct(out JobGaugeKind Kind, out int SchemaVersion, out BardGauge? Bard)
     {
@@ -285,7 +296,7 @@ public readonly record struct JobGaugePayload
     internal int FilledSlotCount => BitOperations.PopCount(_filledMask);
 
     /// <summary>与 <see cref="Kind"/> 对应的槽位是否已填充；青魔永远无槽位返回 false。</summary>
-    internal bool HasSlotForKind => Kind < JobGaugeKind.BlueMage && HasSlot(Kind);
+    internal bool HasSlotForKind => Kind != JobGaugeKind.BlueMage && HasSlot(Kind);
 
     public bool Equals(JobGaugePayload other)
     {
@@ -319,6 +330,7 @@ public readonly record struct JobGaugePayload
             JobGaugeKind.Summoner => _union.Summoner.Equals(other._union.Summoner),
             JobGaugeKind.RedMage => _union.RedMage.Equals(other._union.RedMage),
             JobGaugeKind.Pictomancer => _union.Pictomancer.Equals(other._union.Pictomancer),
+            JobGaugeKind.Beastmaster => _union.Beastmaster.Equals(other._union.Beastmaster),
             _ => true
         };
     }
@@ -351,6 +363,7 @@ public readonly record struct JobGaugePayload
             JobGaugeKind.Summoner => _union.Summoner.GetHashCode(),
             JobGaugeKind.RedMage => _union.RedMage.GetHashCode(),
             JobGaugeKind.Pictomancer => _union.Pictomancer.GetHashCode(),
+            JobGaugeKind.Beastmaster => _union.Beastmaster.GetHashCode(),
             _ => 0
         };
         return HashCode.Combine(Kind, SchemaVersion, _filledMask, _activeSlot, slotHash);
@@ -369,7 +382,7 @@ public readonly record struct JobGaugePayload
 
     private static uint Bit(JobGaugeKind kind) => 1u << (int)kind;
 
-    // 显式布局联合体：21 个非托管职业量谱重叠存放在偏移 0，共享同一段内存。
+    // 显式布局联合体：22 个非托管职业量谱重叠存放在偏移 0，共享同一段内存。
     [StructLayout(LayoutKind.Explicit)]
     private struct JobGaugeUnion
     {
@@ -394,5 +407,6 @@ public readonly record struct JobGaugePayload
         [FieldOffset(0)] public SummonerGauge Summoner;
         [FieldOffset(0)] public RedMageGauge RedMage;
         [FieldOffset(0)] public PictomancerGauge Pictomancer;
+        [FieldOffset(0)] public BeastmasterGauge Beastmaster;
     }
 }

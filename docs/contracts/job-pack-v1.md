@@ -58,7 +58,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 
 | 成员 | 语义 | 消费方 |
 |---|---|---|
-| `TryReadGauge(IJobGaugeSource, out JobGaugePayload)` | 从宿主 21 个 typed 原始量谱属性构建 `JobGaugePayload` | `JobGaugeMapping.TryBuildCore`（优先于宿主兜底） |
+| `TryReadGauge(IJobGaugeSource, out JobGaugePayload)` | 从宿主 22 个 typed 原始量谱属性构建 `JobGaugePayload` | `JobGaugeMapping.TryBuildCore`（优先于宿主兜底） |
 | `GaugeBounds` | `IReadOnlyList<JobGaugeBound>`（`FieldId`、`Field`、`Max`） | `CombatFramePublisher` 钳位诊断（越界记录 `GaugeAnomaly`，不拦帧） |
 | `CreateProbeTracker()` | 为单个 `WorldProbe` 创建独立 `IJobProbeTracker` | `WorldProbe` |
 | `TryReadTimelineField(in JobGaugePayload, string field, out long value)` | 解释时间轴 `jobGauge` 不透明字段名 | `TimelineConditionEvaluator` |
@@ -75,7 +75,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 ## 量谱映射方向
 
 ```text
-游戏内存 ──► IMemApiJobGauge : IJobGaugeSource (21 个 typed 属性)
+游戏内存 ──► IMemApiJobGauge : IJobGaugeSource (22 个 typed 属性)
                     │
                     ▼
     IJobClient.TryReadGauge(source, out JobGaugePayload)   ← 职业包优先
@@ -84,7 +84,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
     JobGaugeMapping 非包兜底分支 (PayloadSchemaVersion = 1)
 ```
 
-`JobGaugeMapping.TryBuildCore`（`src/AEAssist4/Framework/MemApi/JobGaugeMapping.cs`）先查 `JobPackRegistry.For(job)`；诗人、机工士、白魔法师无宿主分支，其余 18 个战斗职业（含战士、绘灵法师）保留宿主无包兜底分支。
+`JobGaugeMapping.TryBuildCore`（`src/AEAssist4/Framework/MemApi/JobGaugeMapping.cs`）先查 `JobPackRegistry.For(job)`；诗人、机工士、白魔法师无宿主分支，其余 19 个带量谱战斗职业（含战士、绘灵法师、驯兽师）保留宿主无包兜底分支。
 
 ## `WORLD` 探针行与时间轴条件
 
@@ -110,7 +110,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 - `PotionItemResolver.StatForJob`（`src/AEAssist4/Framework/Services/PotionItemResolver.cs`）维护职业→主属性映射，为未装包职业提供全局爆发药选择兜底。
 - `SimulatedGaugeField` / `SimulatedGaugeFieldId`（`src/AEAssist4.JobPack.Contracts/SimulatedGaugeField.cs`）定义共享量谱槽位标识与显示名；新职业扩展可直接使用 `CustomGaugeFieldMetadata` + `TryReadCustomField`/`TryWriteCustomField` 避免改枚举。
 - `JobGaugeModel.SongProcCount`（默认 0）为模拟侧探针虚属性，不进入 `CombatFrame`。
-- `MemApiJobGauge` 包含全部 21 个战斗职业的 Dalamud/FFXIVClientStructs 到契约结构体转换（仅结构映射，不含职业规则）。
+- `MemApiJobGauge` 包含全部 22 个带量谱战斗职业的 Dalamud/FFXIVClientStructs 到契约结构体转换（仅结构映射，不含职业规则）。
 
 ## 验证
 
