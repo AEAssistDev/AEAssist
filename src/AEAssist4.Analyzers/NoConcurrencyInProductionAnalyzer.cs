@@ -43,6 +43,9 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         "System.Threading.ReaderWriterLockSlim",
         "System.Threading.CancellationTokenSource",
         "System.Threading.ThreadLocal`1",
+        "System.Threading.Tasks.TaskCompletionSource",
+        "System.Threading.Tasks.TaskCompletionSource`1",
+        "System.Timers.Timer",
     };
 
     private static readonly string[] AwaiterMetadataNames =
@@ -86,6 +89,7 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         "CreateBounded",
         "CreateUnbounded",
         "CreateLinkedTokenSource",
+        "ContinueWith",
         "GetResult");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
@@ -264,7 +268,10 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
                 return true;
 
             if (cmp.Equals(def, _task))
-                return member is "Run" or "Wait" or "WaitAll" or "WaitAny" or "Delay";
+                return member is "Run" or "Wait" or "WaitAll" or "WaitAny" or "Delay" or "ContinueWith";
+
+            if (cmp.Equals(def, _taskOfT))
+                return member == "ContinueWith";
 
             if (cmp.Equals(def, _taskFactory) || cmp.Equals(def, _taskFactoryOfT))
                 return member == "StartNew";

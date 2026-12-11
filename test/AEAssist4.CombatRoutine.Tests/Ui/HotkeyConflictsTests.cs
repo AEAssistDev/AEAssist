@@ -69,6 +69,38 @@ public sealed class HotkeyConflictsTests
         Assert.Empty(conflicts);
     }
 
+    [Fact]
+    public void FindPeersMapsConflictingHotkeysAndExcludesUnbound()
+    {
+        var peers = HotkeyConflicts.FindPeers(new Dictionary<string, HotkeyChord>
+        {
+            ["a"] = new(VirtualKeys.VK_J, Control: true),
+            ["b"] = new(VirtualKeys.VK_J, Control: true),
+            ["c"] = new(VirtualKeys.VK_K),
+            ["d"] = default,
+            ["e"] = default,
+        });
+
+        Assert.Equal(["b"], peers["a"]);
+        Assert.Equal(["a"], peers["b"]);
+        Assert.False(peers.ContainsKey("c"));
+        Assert.False(peers.ContainsKey("d"));
+        Assert.False(peers.ContainsKey("e"));
+    }
+
+    [Fact]
+    public void FormatConflictLabelsResolvesLocalizedPeerNames()
+    {
+        var hotkeys = new RotationHotkey[]
+        {
+            new("first", "demo.first.label", new(VirtualKeys.VK_J, Control: true), new(BindingKind.Command, "first")),
+            new("second", "demo.second.label", new(VirtualKeys.VK_J, Control: true), new(BindingKind.Command, "second")),
+        };
+
+        var formatted = AcrHubWindow.FormatConflictLabels(hotkeys, ["second"], key => $"loc:{key}");
+        Assert.Equal("loc:demo.second.label", formatted);
+    }
+
     // 两条 Command 档热键（查不出控件，所以都出现在热键页上）。
     private static RotationUi Definition() =>
         new([], [], [

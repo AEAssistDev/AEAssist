@@ -25,18 +25,22 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
 
         var policy = new PictomancerPolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new PictomancerTargeting(policy);
+        var debugPanel = new PictomancerDebugPanel(policy);
         return Rotation.Create()
             .ActionCatalog(PictomancerActions.Catalog)
-            .Ui(new RotationUi(
-                Controls: [new(PictomancerOpener.AutoPull, "ai.pct.countdown_pull", UiControlKind.Toggle,
-                    SettingValue.FromBool(true))], // 倒计时预读彩虹点滴
-                Settings: [], Hotkeys: []))
+            .Ui(PictomancerSettings.Ui)
+            .StandalonePanels(debugPanel)
             .Plans([PictomancerOpener.Build()])
             .AoeTargeting(targeting.Select)
             .Mitigation(PictomancerMitigation.Select)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.Observe(frame))
-            .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, _) => policy.PickGcd(frame))
+            .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, _) =>
+            {
+                var result = policy.PickGcd(frame);
+                policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "pct-pull", in result);
+                return result;
+            })
             .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, _) => policy.Gcd(frame))
             .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, _) => policy.Ogcd(frame));
     }

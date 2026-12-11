@@ -9,6 +9,9 @@ namespace AEAssist4.CombatRoutine;
 // 探针又是可关掉的旁路，需要一个能整体替换的落点。实现是 `WorldProbe`（`[Service(typeof(IWorldProbe))]`）。
 public interface IWorldProbe
 {
+    /// <summary>探针当前是否处于启用状态。</summary>
+    bool IsEnabled => false;
+
     /// <summary>一帧结束时调用。实现必须自行隔离异常，绝不能把异常抛回战斗链。</summary>
     void ObserveFrame(in CombatFrame frame, IReadOnlyDictionary<string, SettingValue>? settings = null);
 

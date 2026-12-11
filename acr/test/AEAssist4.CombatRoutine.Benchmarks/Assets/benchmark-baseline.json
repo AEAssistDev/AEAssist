@@ -3,7 +3,7 @@
   "profiles": [
     {
       "name": "idle",
-      "bytesPerFrame": 0.01272
+      "bytesPerFrame": 0.00256
     },
     {
       "name": "frame publisher",
@@ -11,7 +11,7 @@
     },
     {
       "name": "full Bard no-decision",
-      "bytesPerFrame": 0.01272
+      "bytesPerFrame": 0.00256
     },
     {
       "name": "AoE geometry",
@@ -19,27 +19,27 @@
     },
     {
       "name": "dynamic Plan wait/retry",
-      "bytesPerFrame": 0.01272
+      "bytesPerFrame": 0.00256
     },
     {
       "name": "priority replacement",
-      "bytesPerFrame": 1196.6584
+      "bytesPerFrame": 640.0608
     },
     {
       "name": "event correlation",
-      "bytesPerFrame": 0.01272
+      "bytesPerFrame": 0.00256
     },
     {
       "name": "Submitted weave reservation",
-      "bytesPerFrame": 0.51504
+      "bytesPerFrame": 0.38464
     },
     {
       "name": "diagnostics-disabled",
-      "bytesPerFrame": 0.01272
+      "bytesPerFrame": 0.00256
     },
     {
       "name": "tracing enabled",
-      "bytesPerFrame": 0.2688
+      "bytesPerFrame": 0.25864
     },
     {
       "name": "action lookup",
@@ -55,27 +55,31 @@
     },
     {
       "name": "rotation ui publish",
-      "bytesPerFrame": 136
+      "bytesPerFrame": 0
     },
     {
       "name": "hotkeys idle",
-      "bytesPerFrame": 96
+      "bytesPerFrame": 0
     },
     {
       "name": "bard decisions",
-      "bytesPerFrame": 0.05
+      "bytesPerFrame": 0.00256
     },
     {
       "name": "machinist decisions",
-      "bytesPerFrame": 0.05
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "pictomancer decisions",
+      "bytesPerFrame": 0.00256
     },
     {
       "name": "white mage decisions",
-      "bytesPerFrame": 0.05
+      "bytesPerFrame": 0.00256
     },
     {
       "name": "warrior decisions",
-      "bytesPerFrame": 0.05
+      "bytesPerFrame": 0.00256
     }
   ]
 }

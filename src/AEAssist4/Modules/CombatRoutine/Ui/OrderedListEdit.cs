@@ -18,6 +18,38 @@ internal static class OrderedListEdit
         return copy;
     }
 
+    // 任意位置重排（用于拖拽排序）：将 from 处的项移至 to 处；越界或 from == to 返回 null。
+    public static IReadOnlyList<string>? Relocate(IReadOnlyList<string> items, int from, int to)
+    {
+        if (from < 0 || from >= items.Count || to < 0 || to >= items.Count || from == to)
+            return null;
+
+        var copy = new List<string>(items);
+        var moved = copy[from];
+        copy.RemoveAt(from);
+        copy.Insert(to, moved);
+        return copy;
+    }
+
+    // 追加一项（空白、重复或达到容量上限时返回 null）。
+    public static IReadOnlyList<string>? Add(IReadOnlyList<string> items, string item, int capacity = 0)
+    {
+        if (string.IsNullOrWhiteSpace(item))
+            return null;
+        if (capacity > 0 && items.Count >= capacity)
+            return null;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(items[i], item, StringComparison.Ordinal))
+                return null;
+        }
+
+        var copy = new List<string>(items.Count + 1);
+        copy.AddRange(items);
+        copy.Add(item);
+        return copy;
+    }
+
     // 移除一项。空结果合法：`SettingValue.FromOrderedUniqueList` 只拒绝空白项与重复项，
     // 所以"移除最后一项"不会抛。
     public static IReadOnlyList<string>? Remove(IReadOnlyList<string> items, int index)

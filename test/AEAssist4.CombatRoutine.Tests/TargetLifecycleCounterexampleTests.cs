@@ -5,7 +5,7 @@ using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
 // 两个同名枚举数值不同，不能混：Contracts 那个是 catalog 声明，MemApi 那个是提交时告诉宿主的种类。
-using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
+using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 

@@ -22,32 +22,87 @@ internal static class HotkeyFormatter
 {
     // 没有主键时的形态。不返回空串：空串会让用户以为这个热键"没设键"，而它其实是设了但为空。
     private const string Unbound = "(unbound)";
+    private const int MaxChordCacheEntries = 256;
+
+    private static readonly Dictionary<Contracts.HotkeyChord, string> FormatCache = [];
+    private static readonly Dictionary<Contracts.HotkeyChord, string> DescribeCache = [];
+    private static readonly string[] DigitNames = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    private static readonly string[] LetterNames =
+    [
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"
+    ];
+    private static readonly string[] FunctionKeyNames =
+    [
+        "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"
+    ];
 
     /// <summary>拼一个热键的**缩写**角标文本（`C+B`）；没有主键时返回 "(unbound)"。</summary>
-    public static string Format(Contracts.HotkeyChord chord) => Compose(chord, "C", "S", "A");
-
-    /// <summary>拼一个热键的**全称**文本（`Ctrl+B`），给悬停说明用。</summary>
-    public static string Describe(Contracts.HotkeyChord chord) => Compose(chord, "Ctrl", "Shift", "Alt");
-
-    private static string Compose(Contracts.HotkeyChord chord, string control, string shift, string alt)
+    public static string Format(Contracts.HotkeyChord chord)
     {
         if (chord.KeyCode <= 0)
             return Unbound;
+        if (FormatCache.TryGetValue(chord, out var cached))
+            return cached;
 
-        var parts = new List<string>(4);
-        if (chord.Control) parts.Add(control);
-        if (chord.Shift) parts.Add(shift);
-        if (chord.Alt) parts.Add(alt);
-        parts.Add(KeyName(chord.KeyCode));
-        return string.Join("+", parts);
+        var formatted = Compose(chord, "C", "S", "A");
+        if (FormatCache.Count < MaxChordCacheEntries)
+            FormatCache[chord] = formatted;
+        return formatted;
+    }
+
+    /// <summary>拼一个热键的**全称**文本（`Ctrl+B`），给悬停说明用。</summary>
+    public static string Describe(Contracts.HotkeyChord chord)
+    {
+        if (chord.KeyCode <= 0)
+            return Unbound;
+        if (DescribeCache.TryGetValue(chord, out var cached))
+            return cached;
+
+        var described = Compose(chord, "Ctrl", "Shift", "Alt");
+        if (DescribeCache.Count < MaxChordCacheEntries)
+            DescribeCache[chord] = described;
+        return described;
+    }
+
+    private static string Compose(Contracts.HotkeyChord chord, string control, string shift, string alt)
+    {
+        var key = KeyName(chord.KeyCode);
+        if (!chord.Control && !chord.Shift && !chord.Alt)
+            return key;
+
+        // 仅在缓存未命中时拼接，避免引入临时 List。
+        var handler = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(3, 4);
+        var hasPrefix = false;
+        if (chord.Control)
+        {
+            handler.AppendFormatted(control);
+            hasPrefix = true;
+        }
+        if (chord.Shift)
+        {
+            if (hasPrefix) handler.AppendLiteral("+");
+            handler.AppendFormatted(shift);
+            hasPrefix = true;
+        }
+        if (chord.Alt)
+        {
+            if (hasPrefix) handler.AppendLiteral("+");
+            handler.AppendFormatted(alt);
+            hasPrefix = true;
+        }
+        if (hasPrefix)
+            handler.AppendLiteral("+");
+        handler.AppendFormatted(key);
+        return handler.ToStringAndClear();
     }
 
     /// <summary>键码 → 键名；表里没有的键码返回 "0xNN"（不是空串）。</summary>
     public static string KeyName(int keyCode) => keyCode switch
     {
-        >= 0x30 and <= 0x39 => ((char)keyCode).ToString(),        // 0-9
-        >= 0x41 and <= 0x5A => ((char)keyCode).ToString(),        // A-Z
-        >= 0x70 and <= 0x7B => $"F{keyCode - 0x6F}",              // F1-F12
+        >= 0x30 and <= 0x39 => DigitNames[keyCode - 0x30],         // 0-9
+        >= 0x41 and <= 0x5A => LetterNames[keyCode - 0x41],        // A-Z
+        >= 0x70 and <= 0x7B => FunctionKeyNames[keyCode - 0x70],   // F1-F12
         0x08 => "Backspace",
         0x09 => "Tab",
         0x0D => "Enter",

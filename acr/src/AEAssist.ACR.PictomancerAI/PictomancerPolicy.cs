@@ -22,11 +22,27 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
 
+    public DecisionTraceRing Trace { get; } = new(24);
+    public bool TraceCapturePaused { get; set; }
+    public byte PaletteGauge { get; private set; }
+    public byte PaintCharges { get; private set; }
+    public PictomancerCanvasFlags CanvasFlags { get; private set; }
+    public long StarryRemainingMs { get; private set; }
+    public long StarryCooldownMs { get; private set; }
+    public bool SubtractiveActive { get; private set; }
+
     public void Reset()
     {
         _timeline.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
+        PaletteGauge = 0;
+        PaintCharges = 0;
+        CanvasFlags = PictomancerCanvasFlags.None;
+        StarryRemainingMs = 0;
+        StarryCooldownMs = 0;
+        SubtractiveActive = false;
+        Trace.Clear();
     }
 
     public void Observe(ICombatFrame frame)
@@ -38,13 +54,35 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         else if (!inCombat)
             _combatStartSampledAtMs = long.MinValue;
         _inCombat = inCombat;
+
+        var gauge = frame.JobGauge?.Pictomancer;
+        PaletteGauge = gauge?.Palette ?? 0;
+        PaintCharges = gauge?.Paint ?? 0;
+        CanvasFlags = gauge?.CanvasFlags ?? PictomancerCanvasFlags.None;
+        StarryRemainingMs = Math.Max(0, Remaining(frame, Starry));
+        StarryCooldownMs = Math.Max(0, FrameQuery.Action(frame, StarryMuse.Key)?.CooldownRemainingMs ?? 0);
+        SubtractiveActive = HasStatus(frame, Subtractive);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame) =>
-        TrySuggested(frame, ActionKind.Gcd, out var result) ? result : PickGcd(frame);
+    public ResolverResult Gcd(ICombatFrame frame)
+    {
+        var result = TrySuggested(frame, ActionKind.Gcd, out var suggested) ? suggested : PickGcd(frame);
+        RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "pct-gcd", in result);
+        return result;
+    }
 
-    public ResolverResult Ogcd(ICombatFrame frame) =>
-        TrySuggested(frame, ActionKind.Ogcd, out var result) ? result : PickOgcd(frame);
+    public ResolverResult Ogcd(ICombatFrame frame)
+    {
+        var result = TrySuggested(frame, ActionKind.Ogcd, out var suggested) ? suggested : PickOgcd(frame);
+        RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, "pct-ogcd", in result);
+        return result;
+    }
+
+    internal void RecordDecision(long sampledAtMs, ResolverLane lane, string ruleId, in ResolverResult result)
+    {
+        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
+            Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
+    }
 
     private bool TrySuggested(ICombatFrame frame, ActionKind kind, out ResolverResult result)
     {

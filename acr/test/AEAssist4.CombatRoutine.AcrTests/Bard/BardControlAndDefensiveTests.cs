@@ -532,6 +532,55 @@ public sealed class BardControlAndDefensiveTests
         var zh = JsonSerializer.Deserialize<Dictionary<string, string>>(zhStream)!;
         var en = JsonSerializer.Deserialize<Dictionary<string, string>>(enStream)!;
         Assert.Equal(zh.Keys.OrderBy(static k => k, StringComparer.Ordinal), en.Keys.OrderBy(static k => k, StringComparer.Ordinal));
+        Assert.Equal("\u884c\u541f\u51cf\u4f24", zh["ai.bard.short.auto_mitigation"]);
+        Assert.Equal("Troubadour", en["ai.bard.short.auto_mitigation"]);
+        Assert.DoesNotContain(ui.Settings, s => string.Equals(s.Key, BardAiSettings.BurstStartGcd, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OpenerSettingUpdatesOpenerRagingDelayMsEvenWithDefaultSettings()
+    {
+        var (world, publisher) = CreateCombatWorld();
+        var entry = new BardAiRotationEntry();
+        var control = new BardControl();
+
+        // 模拟会话下发包含全部已声明设置默认值的上下文，此时切换 Opener 必须生效。
+        var ctx2g = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [BardAiSettings.Opener] = SettingValue.FromOptionKey("2g100"),
+            [BardAiSettings.IronJawsSafety] = SettingValue.FromFiniteDouble(2.0),
+        });
+
+        // 在 t=1000ms (< 2500ms) 且选择 2g100 时，OpenerRagingDelayMs=0ms 应允许直接开猛者。
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 30_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 30_000, 1),
+        ]);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 1_000 });
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 40_000, 0, 0,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+
+        // 先测 4g100（OpenerRagingDelayMs=5000ms），在 t=1000ms 不应提前开猛者。
+        var ctx4g = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [BardAiSettings.Opener] = SettingValue.FromOptionKey("4g100"),
+        });
+        ResolverResult ogcd4g = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            ogcd4g = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, ctx4g, control);
+        }));
+        Assert.NotEqual(BardActions.Of(BardAction.RagingStrikes).Key, ogcd4g.Intent.ActionKey);
+
+        // 再测 2g100（OpenerRagingDelayMs=0ms），同一时间立刻开猛者。
+        ResolverResult ogcd2g = ResolverResult.NoDecision;
+        world.Advance(100);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            ogcd2g = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, ctx2g, control);
+        }));
+        Assert.Equal(BardActions.Of(BardAction.RagingStrikes).Key, ogcd2g.Intent.ActionKey);
     }
 
     private static NamedCommandContext CommandContext(float lockSeconds, IReadOnlyDictionary<string, TimelineValue>? arguments = null) =>

@@ -20,6 +20,9 @@ public static class JobPackCatalog
     private static readonly object Gate = new();
     private static long _generation;
 
+    // 职业包卸载通知：供持有包实例的长期单例（如 WorldProbe）及时释放引用，避免阻止 ALC 回收。
+    internal static event Action<IReadOnlyList<string>>? PacksUnloaded;
+
     /// <summary>
     /// 扫描 <paramref name="acrRoot"/> 的直接子目录，把每个 <c>&lt;目录名&gt;.jobpack.dll</c> 里的 <c>IJobPack</c> 注册进
     /// <c>JobPackRegistry</c>。<paramref name="warn"/> 收到的是给用户看的告警（目录缺失、单个包加载失败），
@@ -235,10 +238,18 @@ public static class JobPackCatalog
         }
     }
 
-    // 认出一个包之后唯一的门：量谱种类自洽，然后注册。
+    // 认出一个包之后唯一的门：校验契约 ABI 版本与量谱种类自洽，然后注册。
     // `origin` 只用于告警文案（文件名）。返回是否注册成功。internal 供门禁直接喂合成包。
     internal static bool TryRegister(IJobPack pack, string origin, Action<string>? warn = null)
     {
+        var contractVersion = pack.ContractVersion;
+        if (contractVersion < JobPackContractVersion.MinSupported
+            || contractVersion > JobPackContractVersion.Current)
+        {
+            warn?.Invoke($"[JobPack] {origin} declares incompatible ContractVersion {contractVersion}: supported range is [{JobPackContractVersion.MinSupported}, {JobPackContractVersion.Current}]; skipped");
+            return false;
+        }
+
         var modelKind = pack.World.CreateGaugeModel().Kind;
         if (modelKind != pack.GaugeKind)
         {
@@ -292,6 +303,7 @@ public static class JobPackCatalog
             CoreLogger.Info($"[JobPack] unloaded {packId} ({Path.GetFileName(handle.PackFilePath)})");
         }
 
+        PacksUnloaded?.Invoke(handle.PackIds);
         handle.LoadContext.Unload();
     }
 

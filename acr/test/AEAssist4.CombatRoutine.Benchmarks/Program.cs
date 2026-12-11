@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.MachinistAI;
+using AEAssist.ACR.PictomancerAI;
 using AEAssist.ACR.WarriorAI;
 using AEAssist.ACR.WhiteMageAI;
 using AEAssist4.CombatRoutine;
@@ -14,6 +15,7 @@ using AEAssist4.CombatRoutine.Tests;
 using AEAssist4.JobPack;
 using AEAssist4.JobPack.Bard;
 using AEAssist4.JobPack.Machinist;
+using AEAssist4.JobPack.Pictomancer;
 using AEAssist4.JobPack.Warrior;
 using AEAssist4.JobPack.WhiteMage;
 using Core = AEAssist4.CombatRoutine;
@@ -88,6 +90,7 @@ var profiles = new[]
     // 放最后是因为它建立得最慢，而前面的档必须在同一进程里先量完才保持基线可比。
     Profile("bard decisions", static () => RotationDecisionScenario.Bard()),
     Profile("machinist decisions", static () => RotationDecisionScenario.Machinist()),
+    Profile("pictomancer decisions", static () => RotationDecisionScenario.Pictomancer()),
     Profile("white mage decisions", static () => RotationDecisionScenario.WhiteMage()),
     Profile("warrior decisions", static () => RotationDecisionScenario.Warrior())
 };
@@ -114,6 +117,7 @@ var caps = new Dictionary<string, double>(StringComparer.Ordinal)
     ["hotkeys idle"] = 200,
     ["bard decisions"] = 64,
     ["machinist decisions"] = 64,
+    ["pictomancer decisions"] = 64,
     ["white mage decisions"] = 64,
     ["warrior decisions"] = 64
 };
@@ -465,6 +469,7 @@ static void RegisterJobPacks()
 {
     JobPackRegistry.Register(new BardJobPack());
     JobPackRegistry.Register(new MachinistJobPack());
+    JobPackRegistry.Register(new PictomancerJobPack());
     JobPackRegistry.Register(new WhiteMageJobPack());
     JobPackRegistry.Register(new WarriorJobPack());
 }
@@ -922,6 +927,19 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
         JobId.Machinist,
         JobRole.RangedDps,
         new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = new(50, 50, false, false, 0, 0, 0) });
+
+    public static RotationDecisionScenario Pictomancer() => new(
+        new PictomancerPackageEntry(),
+        new RotationId("ai.pct"),
+        JobId.Pictomancer,
+        JobRole.MagicDps,
+        new JobGaugePayload(JobGaugeKind.Pictomancer, 1, null)
+        {
+            Pictomancer = new PictomancerGauge(
+                50, 2,
+                PictomancerCanvasFlags.Pom | PictomancerCanvasFlags.Weapon | PictomancerCanvasFlags.Landscape,
+                PictomancerCreatureFlags.MooglePortrait)
+        });
 
     public static RotationDecisionScenario WhiteMage() => new(
         new WhiteMagePackageEntry(),

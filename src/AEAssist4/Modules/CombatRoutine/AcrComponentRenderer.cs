@@ -19,11 +19,36 @@ namespace AEAssist4.CombatRoutine;
 internal static class AcrComponentRenderer
 {
     private const int MissingLabelDiagnosticCapacity = 32;
+    private const long RejectionDisplayDurationMs = 2_500;
     private static readonly HashSet<string> MissingLabelKeys = new(StringComparer.Ordinal);
     private static readonly Queue<string> MissingLabelOrder = new();
+    private static RejectionNotice? _lastRejection;
+
+    private readonly record struct RejectionNotice(
+        PackageSessionKey SessionKey,
+        string ControlKey,
+        string MessageKey,
+        long ExpiresAtMs);
+
+    /// <summary>记录一次作者控件/按钮被拒绝的提示，保持 2500ms。</summary>
+    internal static void RecordRejection(PackageSessionKey sessionKey, string controlKey, string messageKey, long nowMs)
+        => _lastRejection = new(sessionKey, controlKey, messageKey, nowMs + RejectionDisplayDurationMs);
+
+    /// <summary>查询指定控件当前尚未过期的拒绝提示键；已过期或无记录时返回 null。</summary>
+    internal static string? ActiveRejectionMessageKey(PackageSessionKey sessionKey, string controlKey, long nowMs)
+    {
+        if (_lastRejection is not { } notice)
+            return null;
+        if (notice.SessionKey != sessionKey || !string.Equals(notice.ControlKey, controlKey, StringComparison.Ordinal))
+            return null;
+        return nowMs < notice.ExpiresAtMs ? notice.MessageKey : null;
+    }
+
+    /// <summary>清空拒绝提示状态（供单元测试隔离）。</summary>
+    internal static void ClearRejectionForTests() => _lastRejection = null;
 
     /// <summary>渲染 ACR 声明式控件列表。</summary>
-    public static void DrawComponents(IRotationUiSession ui, IReadOnlyList<Contracts.UiControl> definitions, bool settings, IBindingDispatcher dispatcher)
+    public static void DrawComponents(IRotationUiSession ui, IReadOnlyList<Contracts.UiControl> definitions, bool settings, IBindingDispatcher dispatcher, IClock? clock = null)
     {
         var snapshot = settings ? ui.Snapshot.Settings : ui.Snapshot.Controls;
         // 热键贴行：只有 Mutation 档查得出来（它写的是一个设置）。`settings == true` 的私有设置页不显示——
@@ -40,7 +65,7 @@ internal static class AcrComponentRenderer
                 UiText.Disabled(LocalizeLabel(key));
             }
             foreach (var definition in section.Controls)
-                DrawOne(ui, snapshot, definition, settings, dispatcher, chords);
+                DrawOne(ui, snapshot, definition, settings, dispatcher, chords, clock);
         }
     }
 
@@ -51,7 +76,8 @@ internal static class AcrComponentRenderer
         bool settings,
         IBindingDispatcher dispatcher,
         string cardIdPrefix,
-        string fallbackTitle)
+        string fallbackTitle,
+        IClock? clock = null)
     {
         if (definitions.Count == 0)
             return;
@@ -73,7 +99,7 @@ internal static class AcrComponentRenderer
                 ContentsAction = () =>
                 {
                     for (var i = 0; i < controls.Count; i++)
-                        DrawOne(ui, snapshot, controls[i], settings, dispatcher, chords);
+                        DrawOne(ui, snapshot, controls[i], settings, dispatcher, chords, clock);
                 },
             }.Draw();
             UiLayout.Spacer();
@@ -81,49 +107,71 @@ internal static class AcrComponentRenderer
         }
     }
 
-    private static void DrawOne(IRotationUiSession ui, SettingSnapshot snapshot, Contracts.UiControl definition, bool settings, IBindingDispatcher dispatcher, IReadOnlyDictionary<string, IReadOnlyList<string>> chords)
+    private static void DrawOne(IRotationUiSession ui, SettingSnapshot snapshot, Contracts.UiControl definition, bool settings, IBindingDispatcher dispatcher, IReadOnlyDictionary<string, IReadOnlyList<string>> chords, IClock? clock)
     {
         // 用 ImRaii 而不是手写 PushID/PopID：派发与写回都会走进别的代码，手工配对漏一处就是 ID 栈泄漏，
         // 而这种泄漏在没有 ImGui context 的无头测试里查不出来（进程级访问违例，连 catch 都走不到）。
         using var id = ImRaii.PushId($"rotation-ui-{ui.Owner.Rotation}-{definition.Key}");
         var label = LocalizeLabel(definition.LabelKey);
         var read = snapshot.Read(definition.Key, ExpectedKind(definition.Kind));
-        if (definition.Kind == Contracts.UiControlKind.Button)
+        var resolvedClock = clock ?? App.GetService<IClock>();
+        var applicable = ui.IsApplicable(definition.Key);
+        string? immediateRejectionKey = null;
+
+        using (UiLayout.Disabled(!applicable))
         {
-            if (definition.Binding is { } binding && ScaledButton.Draw(label))
+            if (definition.Kind == Contracts.UiControlKind.Button)
             {
-                if (!dispatcher.Dispatch(binding, ui.SessionKey).Accepted)
-                    UiText.Label(App.Loc("combat.authoring_request_rejected")); // 请求被拒绝
+                if (definition.Binding is { } binding && ScaledButton.Draw(label))
+                {
+                    if (!dispatcher.Dispatch(binding, ui.SessionKey).Accepted)
+                    {
+                        immediateRejectionKey = "combat.authoring_request_rejected";
+                        if (resolvedClock is not null)
+                            RecordRejection(ui.SessionKey, definition.Key, immediateRejectionKey, resolvedClock.ElapsedMs);
+                    }
+                }
             }
-        }
-        else if (read.Kind == SettingReadStatus.Found)
-        {
-            var changed = definition.Kind switch
+            else if (read.Kind == SettingReadStatus.Found)
             {
-                Contracts.UiControlKind.Toggle => DrawToggle(label, ref read),
-                Contracts.UiControlKind.Select => DrawSelect(label, definition, ref read),
-                Contracts.UiControlKind.Slider => DrawSlider(label, definition, ref read),
-                Contracts.UiControlKind.Text => DrawText(label, ref read),
-                Contracts.UiControlKind.Integer => DrawInteger(label, definition, ref read),
-                Contracts.UiControlKind.OrderedUniqueList => DrawOrderedUniqueList(label, definition, ref read),
-                Contracts.UiControlKind.StructuredList => DrawStructuredList(label, ref read),
-                _ => false
-            };
-            if (changed)
-            {
-                var persisted = settings
-                    ? ui.SetSetting(definition.Key, read.Value)
-                    : ui.SetControl(definition.Key, read.Value);
-                if (!persisted)
-                    UiText.Label(App.Loc("combat.authoring_value_rejected")); // 值被拒绝
+                var changed = definition.Kind switch
+                {
+                    Contracts.UiControlKind.Toggle => DrawToggle(label, ref read),
+                    Contracts.UiControlKind.Select => DrawSelect(label, definition, ref read),
+                    Contracts.UiControlKind.Slider => DrawSlider(label, definition, ref read),
+                    Contracts.UiControlKind.Text => DrawText(label, ref read),
+                    Contracts.UiControlKind.Integer => DrawInteger(label, definition, ref read),
+                    Contracts.UiControlKind.OrderedUniqueList => DrawOrderedUniqueList(label, definition, ref read),
+                    Contracts.UiControlKind.StructuredList => DrawStructuredList(label, ref read),
+                    _ => false
+                };
+                if (changed)
+                {
+                    var persisted = settings
+                        ? ui.SetSetting(definition.Key, read.Value)
+                        : ui.SetControl(definition.Key, read.Value);
+                    if (!persisted)
+                    {
+                        immediateRejectionKey = "combat.authoring_value_rejected";
+                        if (resolvedClock is not null)
+                            RecordRejection(ui.SessionKey, definition.Key, immediateRejectionKey, resolvedClock.ElapsedMs);
+                    }
+                }
             }
+            else
+                UiText.Label(App.Loc("combat.authoring_value_unavailable", label)); // 控件值不可用：{0}
         }
-        else
-            UiText.Label(App.Loc("combat.authoring_value_unavailable", label)); // 控件值不可用：{0}
+
         ShowDescription(definition);
         // 在 ShowDescription 之后同行绘制缩写键位角标（ShowDescription 内依赖 IsItemHovered()）。
         if (chords.TryGetValue(definition.Key, out var controlChords))
             UiLayout.SameLine(() => DrawChordCaps(controlChords));
+
+        var activeRejectionKey = resolvedClock is not null
+            ? ActiveRejectionMessageKey(ui.SessionKey, definition.Key, resolvedClock.ElapsedMs)
+            : immediateRejectionKey;
+        if (activeRejectionKey is not null)
+            StatusBadge.Warning(App.Loc(activeRejectionKey)); // 请求或设置值被拒绝
     }
 
     // 一行并排的键位角标。一个设置可以被**多条**热键驱动（爆发开 / 爆发关挂在同一个开关上），
@@ -221,17 +269,44 @@ internal static class AcrComponentRenderer
     private static bool DrawSlider(string label, Contracts.UiControl definition, ref SettingRead read)
     {
         var value = (float)read.Value.Number;
-        var speed = SliderSpeed(definition);
-        // 格式串由作者声明的 Step 决定（DragFormat），所以不能走 UiInput.DragFloat 的默认三位小数。
+        // 格式串由作者声明的 Step 决定（DragFormat）。
         var format = DragFormat(definition.Step);
         var changed = false;
-        // DragFloat 而不是 SliderFloat：SliderFloat 没有步进，作者声明的 Step 会被丢掉。
-        UiLayout.Width(NumericWidgetWidth, () => changed = UiInput.DragFloat(
-            label, ref value, speed, (float)definition.Minimum, (float)definition.Maximum, format));
+        if (HasFiniteSliderBounds(definition))
+        {
+            UiLayout.Width(NumericWidgetWidth, () => changed = UiInput.SliderFloat(
+                label, ref value, (float)definition.Minimum, (float)definition.Maximum, format));
+        }
+        else
+        {
+            var speed = SliderSpeed(definition);
+            UiLayout.Width(NumericWidgetWidth, () => changed = UiInput.DragFloat(
+                label, ref value, speed, (float)definition.Minimum, (float)definition.Maximum, format));
+        }
+
         if (!changed)
             return false;
-        read = read with { Value = Contracts.SettingValue.FromFiniteDouble(value) };
+        read = read with { Value = Contracts.SettingValue.FromFiniteDouble(SnapSliderValue(value, definition)) };
         return true;
+    }
+
+    internal static bool HasFiniteSliderBounds(Contracts.UiControl definition)
+        => double.IsFinite(definition.Minimum) && double.IsFinite(definition.Maximum) && definition.Minimum < definition.Maximum;
+
+    internal static double SnapSliderValue(double raw, Contracts.UiControl definition)
+    {
+        var min = double.IsFinite(definition.Minimum) ? definition.Minimum : raw;
+        var max = double.IsFinite(definition.Maximum) ? definition.Maximum : raw;
+        if (min > max)
+            return raw;
+
+        var clamped = Math.Clamp(raw, min, max);
+        if (definition.Step > 0 && double.IsFinite(definition.Step))
+        {
+            var snapped = min + Math.Round((clamped - min) / definition.Step) * definition.Step;
+            clamped = Math.Clamp(snapped, min, max);
+        }
+        return clamped;
     }
 
     // 拖动速度与格式串消费 UiControl.Step（纯函数以便无头测试断言）。
@@ -315,10 +390,54 @@ internal static class AcrComponentRenderer
                 break;
         }
 
+        var atCapacity = definition.Capacity > 0 && items.Count >= definition.Capacity;
+        var hasRemaining = HasRemainingOptions(definition, items);
+        string? added = null;
+        using (UiLayout.Disabled(atCapacity || !hasRemaining))
+        {
+            UiLayout.Width(200f, () =>
+            {
+                UiSelect.Combo($"##{definition.Key}-add", App.Loc("combat.list_add"), () => // + 添加
+                {
+                    for (var i = 0; i < definition.Options.Count; i++)
+                    {
+                        var option = definition.Options[i];
+                        if (ContainsItem(items, option.Key))
+                            continue;
+                        if (UiSelect.Selectable(LocalizeLabel(option.LabelKey), selected: false))
+                            added = option.Key;
+                    }
+                });
+            });
+        }
+
+        if (next is null && added is not null)
+            next = OrderedListEdit.Add(items, added, definition.Capacity);
+
         if (next is null)
             return false;
         read = read with { Value = Contracts.SettingValue.FromOrderedUniqueList(next) };
         return true;
+    }
+
+    private static bool HasRemainingOptions(Contracts.UiControl definition, IReadOnlyList<string> items)
+    {
+        for (var i = 0; i < definition.Options.Count; i++)
+        {
+            if (!ContainsItem(items, definition.Options[i].Key))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ContainsItem(IReadOnlyList<string> items, string key)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(items[i], key, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     // 存储键 → 控件声明的显示名。查不到就退回原始键——不猜，也不藏：

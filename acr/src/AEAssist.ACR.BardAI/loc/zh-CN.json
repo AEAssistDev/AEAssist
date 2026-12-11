@@ -62,7 +62,7 @@
   "ai.bard.short.auto_potion": "爆发药",
   "ai.bard.auto_mitigation": "自动减伤",
   "ai.bard.auto_mitigation_hint": "响应宿主副本群体伤害识别自动开启行吟（队友已有策动/防守等同类减伤时自动跳过）",
-  "ai.bard.short.auto_mitigation": "自动减伤",
+  "ai.bard.short.auto_mitigation": "行吟减伤",
   "ai.bard.hold_apex": "暂缓绝峰箭",
   "ai.bard.hold_apex_hint": "开启后暂缓施放绝峰箭以囤积灵魂之声（用于转场或留给特定增伤/小怪波次）",
   "ai.bard.short.hold_apex": "留绝峰",

@@ -6,7 +6,7 @@ using AEAssist4.HostTestKit;
 using AEAssist4.JobPack;
 using AEAssist4.Simulation;
 using Xunit;
-using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
+using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 

@@ -217,7 +217,7 @@ internal sealed class UiLocator
     public void SetSlider(string numericText)
     {
         var node = PrepareForPointer();
-        var target = ComputeSafeClickPoint(node);
+        var target = ComputeSliderClickPoint(node);
 
         _session.Input.MoveMouse(target);
         _session.Input.Key(ImGuiKey.LeftCtrl, true);
@@ -309,6 +309,17 @@ internal sealed class UiLocator
         var max = Vector2.Min(node.Max, node.ClipMax);
         if (max.X - min.X >= 4f && max.Y - min.Y >= 4f)
             return new Vector2((min.X + max.X) * 0.5f, (min.Y + max.Y) * 0.5f);
+        return node.Center;
+    }
+
+    // ImGui 滑杆/拖动条的可交互区域在控件左侧、文字标签在右侧；取靠左偏移确保长英文标签下仍点中滑杆本体。
+    private static Vector2 ComputeSliderClickPoint(UiWidgetNode node)
+    {
+        var min = Vector2.Max(node.Min, node.ClipMin);
+        var max = Vector2.Min(node.Max, node.ClipMax);
+        var width = max.X - min.X;
+        if (width >= 4f && max.Y - min.Y >= 4f)
+            return new Vector2(min.X + MathF.Min(width * 0.25f, 36f), (min.Y + max.Y) * 0.5f);
         return node.Center;
     }
 

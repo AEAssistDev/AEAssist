@@ -1,8 +1,3 @@
-using System.Globalization;
-using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
-
 namespace AEAssist4.JobPack.Machinist;
 
 /// <summary>PvE 机工士的解锁、动作、状态及量谱事实；包与模拟跑道共用。</summary>
@@ -188,19 +183,6 @@ public static class MachinistJobFacts
     /// 与源文件里写的字面量一致，跨机器稳定。
     /// </para>
     /// </summary>
-    public static string ComputeFactsHash()
-    {
-        var fields = typeof(MachinistJobFacts)
-            .GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(field => field.IsLiteral && !string.Equals(field.Name, nameof(FactsHash), StringComparison.Ordinal))
-            .OrderBy(field => field.Name, StringComparer.Ordinal);
-        var text = new StringBuilder();
-        foreach (var field in fields)
-        {
-            var value = Convert.ToString(field.GetRawConstantValue(), CultureInfo.InvariantCulture);
-            text.Append(field.Name).Append('=').Append(value).Append('\n');
-        }
-
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
-    }
+    public static string ComputeFactsHash() =>
+        JobFactsHasher.ComputeHash(typeof(MachinistJobFacts), constPrefix: string.Empty);
 }

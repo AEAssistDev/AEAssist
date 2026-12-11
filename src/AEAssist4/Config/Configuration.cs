@@ -29,8 +29,34 @@ public class Configuration : IPluginConfiguration
     // 与 DebugRpc 同级、同在插件级：它记录的是宿主看到的世界，不属于任何一个 ACR。
     public ProbeSettings Probe { get; set; } = new();
 
+    // 规范化反序列化后的嵌套配置，防止 JSON 中显式写入 null 导致运行期空引用。
+    public Configuration Normalize()
+    {
+        AuthKey ??= string.Empty;
+        CombatRoutine ??= new();
+        CombatRoutine.SelectedRotationKey ??= string.Empty;
+        CombatRoutine.LastReloadFolder ??= string.Empty;
+        CombatRoutine.PotionChoices ??= new();
+        CombatRoutine.ExternalAcrSources ??= [];
+        TargetSelector ??= new();
+        DutyActions ??= new();
+        DutyActions.DisabledOccultCrescentActions ??= [];
+        DutyActions.OccultCrescentConditions ??= [];
+        DebugRpc ??= new();
+        Probe ??= new();
+        return this;
+    }
+
     public void Save(IDalamudPluginInterface pluginInterface)
     {
-        pluginInterface.SavePluginConfig(this);
+        ArgumentNullException.ThrowIfNull(pluginInterface);
+        try
+        {
+            pluginInterface.SavePluginConfig(this);
+        }
+        catch (Exception ex)
+        {
+            Framework.Log.CoreLogger.Warning($"Failed to save plugin configuration: {ex.Message}");
+        }
     }
 }

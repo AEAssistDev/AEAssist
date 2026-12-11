@@ -123,6 +123,97 @@ public sealed class MemApiEntityClassificationTests
         Assert.Equal(new StatusSnapshot(7, 1457, 7, 2500, 255) { CanDispel = true }, statuses[0]);
     }
 
+    [Fact]
+    public void IdleSamplingSkipsHeavyEntityPartyStatusAndActionWorkWhileKeepingDeclarationOrder()
+    {
+        var objects = new[] { BattleNpc(11, 1, Vector3.Zero, StatusFlags.Hostile) };
+        var player = DispatchProxyStub.Create<Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter>(
+            (method, _) => method.Name == "get_EntityId" ? 1u : DispatchProxyStub.Default(method.ReturnType));
+        var table = DispatchProxyStub.Create<IObjectTable>((method, _) => method.Name switch
+        {
+            "get_LocalPlayer" => player,
+            "GetEnumerator" => ((IEnumerable<IGameObject>)objects).GetEnumerator(),
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var client = DispatchProxyStub.Create<IClientState>((method, _) => method.Name == "get_IsLoggedIn"
+            ? true : DispatchProxyStub.Default(method.ReturnType));
+        var condition = DispatchProxyStub.Create<ICondition>((_, _) => false);
+        var countdown = DispatchProxyStub.Create<IMemApiCountdown>((method, _) => method.Name == "IsActive"
+            ? false : DispatchProxyStub.Default(method.ReturnType));
+        var party = DispatchProxyStub.Create<IPartyList>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var source = new MemApiCombatFrameSnapshotSource(
+            clientState: client, playerState: null!, objectTable: table, partyList: party, targetManager: null!,
+            condition: condition, jobGauges: null!, countdown: countdown, duty: null!, actions: null!, combat: null!,
+            target: null!, potions: null!, clock: null!, data: null!);
+
+        source.SetIdleSampling(true);
+
+        var entities = new EntitySnapshot[4];
+        Assert.True(source.TryCopyEntities(entities, out var entityCount));
+        Assert.Equal(0, entityCount);
+
+        var partyMembers = new PartyMemberSnapshot[4];
+        Assert.True(source.TryCopyParty(partyMembers, out var partyCount));
+        Assert.Equal(0, partyCount);
+
+        var statuses = new StatusSnapshot[4];
+        Assert.True(source.TryCopyStatuses(statuses, out var statusCount));
+        Assert.Equal(0, statusCount);
+
+        var entry = new ActionSamplerEntry(new("action.test"), 42, (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd,
+            (byte)ActionTargetCompatibility.Hostile, false);
+        var actionStates = new ActionStateSnapshot[1];
+        Assert.True(source.TryCopyActionStates([entry], actionStates, out var actionCount));
+        Assert.Equal(1, actionCount);
+        Assert.Equal(new("action.test"), actionStates[0].ActionKey);
+        Assert.Equal(Availability.Unavailable, actionStates[0].Availability);
+    }
+
+    [Fact]
+    public void MemApiCombatIsBossOverloadAndRoleSafelyHandleUnbackedClassJob()
+    {
+        var table = DispatchProxyStub.Create<IObjectTable>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var data = new NullDataManager();
+        var cmd = DispatchProxyStub.Create<ICommandManager>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var combat = new MemApiCombat(table, data, cmd);
+
+        var regularMob = DispatchProxyStub.Create<IBattleNpc>((method, _) => method.Name switch
+        {
+            "get_NameId" => 100u,
+            "get_BaseId" => 200u,
+            "get_MaxHp" => 1_999_999u,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var hpBoss = DispatchProxyStub.Create<IBattleNpc>((method, _) => method.Name switch
+        {
+            "get_NameId" => 100u,
+            "get_BaseId" => 200u,
+            "get_MaxHp" => 2_000_000u,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+
+        Assert.Equal((byte)0, combat.Role(regularMob));
+        Assert.False(combat.IsBoss(regularMob, 100_000u));
+        Assert.True(combat.IsBoss(hpBoss, 100_000u));
+        Assert.False(combat.IsBoss(hpBoss, 0u));
+    }
+
+    private sealed class NullDataManager : IDataManager
+    {
+        public Lumina.Excel.ExcelModule Excel => null!;
+        public Lumina.GameData GameData => null!;
+        public bool HasModifiedGameDataFiles => false;
+        public Dalamud.Game.ClientLanguage Language => Dalamud.Game.ClientLanguage.English;
+        public bool FileExists(string path) => false;
+        public Lumina.Data.FileResource GetFile(string path) => throw new NotImplementedException();
+        public T GetFile<T>(string path) where T : Lumina.Data.FileResource => throw new NotImplementedException();
+        public Task<T> GetFileAsync<T>(string path, CancellationToken cancellationToken) where T : Lumina.Data.FileResource => throw new NotImplementedException();
+        public Lumina.Excel.ExcelSheet<T> GetExcelSheet<T>(Dalamud.Game.ClientLanguage? language = null, string? name = null)
+            where T : struct, Lumina.Excel.IExcelRow<T> => null!;
+        public Lumina.Excel.SubrowExcelSheet<T> GetSubrowExcelSheet<T>(Dalamud.Game.ClientLanguage? language = null, string? name = null)
+            where T : struct, Lumina.Excel.IExcelSubrow<T> => null!;
+    }
+
     [UnmanagedCallersOnly]
     private static unsafe StatusManager* MissingStatusManager(NativeCharacter* _) => null;
 
@@ -183,6 +274,7 @@ public sealed class MemApiEntityClassificationTests
             "get_CurrentHp" or "get_MaxHp" => 100u,
             "get_StatusFlags" => flags,
             "get_IsCasting" => throw new NullReferenceException(),
+            "get_TargetObjectId" => selected?.GameObjectId ?? 0,
             "get_TargetObject" => selected,
             _ => DispatchProxyStub.Default(method.ReturnType),
         });

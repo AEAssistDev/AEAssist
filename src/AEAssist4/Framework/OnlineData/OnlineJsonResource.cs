@@ -22,10 +22,13 @@ internal sealed class OnlineJsonResource<T>(Uri source, string cachePath, Func<T
     private readonly AtomicJsonStore<OnlineResourceCache<T>> _cache = new(cachePath, 1, new(null, null));
     private OnlineResourceSnapshot<T> _snapshot = new();
     private EntityTagHeaderValue? _etag;
+    private CancellationTokenSource? _delayCts;
     private long _revision;
 
     public OnlineResourceSnapshot<T> Snapshot => Volatile.Read(ref _snapshot);
     public T? Current => Snapshot.Data;
+
+    internal void Wake() => Interlocked.Exchange(ref _delayCts, null)?.Cancel();
 
     internal async ContextFreeTask RestoreAsync(CancellationToken cancellationToken)
     {
@@ -103,7 +106,20 @@ internal sealed class OnlineJsonResource<T>(Uri source, string cachePath, Func<T
                     failed = true;
                 }
 
-                await Task.Delay(failed ? RetryInterval : RefreshInterval, cancellationToken).ConfigureAwait(false);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                Volatile.Write(ref _delayCts, linked);
+                try
+                {
+                    await Task.Delay(failed ? RetryInterval : RefreshInterval, linked.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // 手动触发立即刷新时提前唤醒等待循环。
+                }
+                finally
+                {
+                    Interlocked.CompareExchange(ref _delayCts, null, linked);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

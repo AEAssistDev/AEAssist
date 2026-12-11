@@ -50,19 +50,31 @@ public sealed class HotkeyCapture
     {
         // 只有录制中才留边沿：录制外的键留在字段里没有读者，而 `Begin` 之后第一次取
         // 会把它当成用户刚按下的键——那不是"录制"，是拿一个陈旧的值覆盖用户的键位。
-        if (RecordingFor is not null)
+        if (RecordingFor is not null && pressed.Count > 0)
         {
             // 同一帧里有多个新键时取最后一个：面板下一帧只写一次，犹豫不如确定。
             int? edge = null;
-            foreach (var key in pressed)
+            if (pressed is HashSet<int> pressedSet)
             {
-                // 上一帧就按住了：不是边沿。
-                if (_previous.Contains(key))
-                    continue;
-                // 修饰键只是键位的一部分，不是主键。
-                if (IsModifier(key))
-                    continue;
-                edge = key;
+                foreach (var key in pressedSet)
+                {
+                    if (_previous.Contains(key) || IsModifier(key))
+                        continue;
+                    edge = key;
+                }
+            }
+            else
+            {
+                foreach (var key in pressed)
+                {
+                    // 上一帧就按住了：不是边沿。
+                    if (_previous.Contains(key))
+                        continue;
+                    // 修饰键只是键位的一部分，不是主键。
+                    if (IsModifier(key))
+                        continue;
+                    edge = key;
+                }
             }
 
             if (edge is { } keyCode)
@@ -71,8 +83,20 @@ public sealed class HotkeyCapture
         }
 
         // 上一帧集合无条件更新（连清空一起，不分配）：这是上面第 3 条语义的落点。
-        _previous.Clear();
-        _previous.UnionWith(pressed);
+        if (_previous.Count > 0)
+            _previous.Clear();
+        if (pressed.Count > 0)
+        {
+            if (pressed is HashSet<int> set)
+            {
+                foreach (var key in set)
+                    _previous.Add(key);
+            }
+            else
+            {
+                _previous.UnionWith(pressed);
+            }
+        }
     }
 
     // 修饰键整族：通用码 VK_SHIFT/VK_CONTROL/VK_MENU（0x10-0x12）与左右分体的 0xA0-0xA5。

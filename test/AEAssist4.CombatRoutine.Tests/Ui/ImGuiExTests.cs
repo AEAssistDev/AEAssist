@@ -18,6 +18,9 @@ public sealed class ImGuiExTests
         Assert.Equal(first, second);
         Assert.NotEqual(first, Card.MakeId("timeline", "Rotation"));
         Assert.NotEqual(Card.MakeId("a", "Shared"), Card.MakeId("b", "Shared"));
+
+        const string prefixed = "###AECard/prefixed";
+        Assert.Same(prefixed, Card.MakeId(prefixed, "Ignored"));
     }
 
     [Fact]
@@ -101,5 +104,197 @@ public sealed class ImGuiExTests
         Assert.Equal("0%", MetricGrid.FormatPercent(-1f));
         Assert.Equal("75%", MetricGrid.FormatPercent(0.75f));
         Assert.Equal("100%", MetricGrid.FormatPercent(1.5f));
+    }
+
+    [Fact]
+    public void CardHeightCacheTracksHeightsPromotesRecencyAndEvictsOldestAtCapacity()
+    {
+        CardHeightCache.Clear();
+        try
+        {
+            Assert.False(CardHeightCache.TryGet("missing", out _));
+
+            CardHeightCache.Remember("key-0", 100f);
+            Assert.True(CardHeightCache.TryGet("key-0", out var firstHeight));
+            Assert.Equal(100f, firstHeight);
+
+            CardHeightCache.Remember("key-0", 142f);
+            Assert.True(CardHeightCache.TryGet("key-0", out var updatedHeight));
+            Assert.Equal(142f, updatedHeight);
+
+            for (var i = 1; i < CardHeightCache.Capacity; i++)
+                CardHeightCache.Remember($"key-{i}", 100f + i);
+
+            Assert.Equal(CardHeightCache.Capacity, CardHeightCache.Count);
+
+            // 重新访问最早插入的 key-0，使其晋升为最近使用，随后新增条目应先淘汰 key-1、key-2。
+            CardHeightCache.Remember("key-0", 250f);
+            CardHeightCache.Remember("overflow-a", 300f);
+            CardHeightCache.Remember("overflow-b", 310f);
+
+            Assert.Equal(CardHeightCache.Capacity, CardHeightCache.Count);
+            Assert.False(CardHeightCache.TryGet("key-1", out _));
+            Assert.False(CardHeightCache.TryGet("key-2", out _));
+            Assert.True(CardHeightCache.TryGet("key-0", out var promotedHeight));
+            Assert.Equal(250f, promotedHeight);
+            Assert.True(CardHeightCache.TryGet("key-3", out var retainedHeight));
+            Assert.Equal(103f, retainedHeight);
+            Assert.True(CardHeightCache.TryGet("overflow-a", out var overflowA));
+            Assert.Equal(300f, overflowA);
+            Assert.True(CardHeightCache.TryGet("overflow-b", out var overflowB));
+            Assert.Equal(310f, overflowB);
+        }
+        finally
+        {
+            CardHeightCache.Clear();
+        }
+    }
+
+    [Fact]
+    public void CardHeightCacheSteadyStateUpdatesAndPostWarmupEvictionsAllocateZeroBytes()
+    {
+        CardHeightCache.Clear();
+        try
+        {
+            var keys = new string[CardHeightCache.Capacity + 2];
+            for (var i = 0; i < keys.Length; i++)
+                keys[i] = $"card-{i}";
+
+            // 预热：填满容量并完成一轮淘汰，确保字典桶容量与链表节点池均已就位。
+            for (var i = 0; i < CardHeightCache.Capacity; i++)
+                CardHeightCache.Remember(keys[i], 80f + i);
+            for (var i = 0; i < keys.Length; i++)
+                CardHeightCache.Remember(keys[i], 90f + i);
+
+            var minUpdateAllocated = long.MaxValue;
+            for (var round = 0; round < 8; round++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                // 仅在当前驻留的最近 Capacity 个键内更新：验证零分配且 O(1) 移动节点。
+                for (var i = 2; i < keys.Length; i++)
+                {
+                    CardHeightCache.Remember(keys[i], 120f + i);
+                    _ = CardHeightCache.TryGet(keys[i], out _);
+                }
+                minUpdateAllocated = Math.Min(minUpdateAllocated, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            Assert.Equal(0, minUpdateAllocated);
+
+            var minEvictAllocated = long.MaxValue;
+            for (var round = 0; round < 8; round++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                // 轮转全部 Capacity + 2 个键：每次越出窗口的键都会淘汰最旧条目并复用节点。
+                for (var i = 0; i < keys.Length; i++)
+                    CardHeightCache.Remember(keys[i], 150f + i);
+                minEvictAllocated = Math.Min(minEvictAllocated, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            Assert.Equal(0, minEvictAllocated);
+            Assert.Equal(CardHeightCache.Capacity, CardHeightCache.Count);
+        }
+        finally
+        {
+            CardHeightCache.Clear();
+        }
+    }
+
+    [Fact]
+    public void UiColorsDetectsLightVsDarkThemesSafelyWithoutImGuiContextAndExposesDesignTokens()
+    {
+        Assert.False(UiColors.HasActiveContext());
+        Assert.False(UiColors.IsLightTheme());
+
+        Assert.False(UiColors.IsLightColor(new Vector4(0.06f, 0.06f, 0.08f, 1f)));
+        Assert.True(UiColors.IsLightColor(new Vector4(0.95f, 0.96f, 0.98f, 1f)));
+        Assert.InRange(UiColors.ComputeLuminance(new Vector4(1f, 1f, 1f, 1f)), 0.99f, 1.01f);
+        Assert.Equal(0f, UiColors.ComputeLuminance(new Vector4(0f, 0f, 0f, 1f)));
+
+        Assert.NotEqual(UiColors.SurfaceCard(isLight: false), UiColors.SurfaceCard(isLight: true));
+        Assert.NotEqual(UiColors.TextDefault(isLight: false), UiColors.TextDefault(isLight: true));
+        Assert.NotEqual(UiColors.TextMuted(isLight: false), UiColors.TextMuted(isLight: true));
+        Assert.NotEqual(UiColors.BorderSubtle(isLight: false), UiColors.BorderSubtle(isLight: true));
+        Assert.NotEqual(UiColors.KeyCapFace(isLight: false), UiColors.KeyCapFace(isLight: true));
+
+        Assert.Equal(UiColors.TextOnAccent, UiColors.TextOnColor(new Vector4(0.16f, 0.44f, 0.84f, 1f)));
+        Assert.Equal(UiColors.TextDark, UiColors.TextOnColor(new Vector4(0.95f, 0.90f, 0.40f, 1f)));
+
+        Assert.True(UiColors.SpaceXs < UiColors.SpaceSm);
+        Assert.True(UiColors.SpaceSm < UiColors.SpaceMd);
+        Assert.True(UiColors.SpaceMd < UiColors.SpaceLg);
+        Assert.True(UiColors.RadiusSm < UiColors.RadiusMd);
+        Assert.True(UiColors.RadiusMd < UiColors.RadiusPill);
+    }
+
+    [Fact]
+    public void NewImGuiExPrimitivesPureHelpersComputeExpectedStateAndGeometry()
+    {
+        var chip = StatusBadge.ComputeChipSize(new Vector2(40f, 14f), 6f, 2f);
+        Assert.Equal(new Vector2(52f, 18f), chip);
+
+        Assert.Equal(UiColors.Info, UiBanner.AccentFor(UiBannerKind.Info));
+        Assert.Equal(UiColors.Warning, UiBanner.AccentFor(UiBannerKind.Warning));
+        Assert.Equal(UiColors.Error, UiBanner.AccentFor(UiBannerKind.Error));
+
+        var (noClearInput, noClearBtn) = UiSearchInput.ComputeWidths(240f, hasQuery: false, frameHeight: 22f, spacing: 6f);
+        Assert.Equal(240f, noClearInput);
+        Assert.Equal(0f, noClearBtn);
+
+        var (withClearInput, withClearBtn) = UiSearchInput.ComputeWidths(240f, hasQuery: true, frameHeight: 22f, spacing: 6f);
+        Assert.Equal(22f, withClearBtn);
+        Assert.Equal(240f - 22f - 6f, withClearInput);
+
+        Assert.Equal(30f, UiEmptyState.ComputeCenterOffset(160f, 100f));
+        Assert.Equal(0f, UiEmptyState.ComputeCenterOffset(80f, 120f));
+    }
+
+    [Fact]
+    public void UiDangerButtonStateRequiresSecondClickWithinWindowAndExpiresOnTimeout()
+    {
+        var state = new UiDangerButtonState();
+        Assert.False(state.IsArmed(1_000));
+
+        // 首次点击进入待确认窗口，不触发危险动作
+        Assert.False(state.OnClick(1_000, confirmWindowMs: 3_000));
+        Assert.True(state.IsArmed(1_000));
+        Assert.True(state.IsArmed(3_999));
+
+        // 在确认窗口内二次点击 -> 确认成功并复位
+        Assert.True(state.OnClick(2_500, confirmWindowMs: 3_000));
+        Assert.False(state.IsArmed(2_500));
+
+        // 超时后再次点击 -> 重新进入待确认窗口，不直接触发
+        Assert.False(state.OnClick(5_000, confirmWindowMs: 1_000));
+        Assert.False(state.IsArmed(6_000));
+        Assert.False(state.OnClick(6_000, confirmWindowMs: 1_000));
+        Assert.True(state.IsArmed(6_500));
+
+        state.Reset();
+        Assert.False(state.IsArmed(6_500));
+    }
+
+    [Fact]
+    public void UiToastStateTracksExpirationByMonotonicTimestamp()
+    {
+        var toast = new UiToastState();
+        Assert.False(toast.IsVisible(0));
+        Assert.Equal(string.Empty, toast.Message);
+
+        toast.Show("Copied!", nowMs: 1_000, durationMs: 2_000);
+        Assert.Equal("Copied!", toast.Message);
+        Assert.True(toast.IsVisible(1_000));
+        Assert.True(toast.IsVisible(2_999));
+        Assert.False(toast.IsVisible(3_000));
+
+        toast.Clear();
+        Assert.False(toast.IsVisible(1_500));
+
+        Assert.True(UiToast.IsActive(expiresAtMs: 5_000, nowMs: 4_999));
+        Assert.False(UiToast.IsActive(expiresAtMs: 5_000, nowMs: 5_000));
+
+        // 隐藏态与过期态在无 ImGui 上下文时安全早退，不触发 ImGui.SameLine。
+        var inactive = new UiToastState();
+        Assert.False(UiToast.DrawSameLine(ref inactive, nowMs: 0));
+        toast.Show("Copied!", nowMs: 1_000, durationMs: 500);
+        Assert.False(UiToast.DrawSameLine(ref toast, nowMs: 1_500));
     }
 }

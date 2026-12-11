@@ -175,6 +175,12 @@ public static class App
         finally
         {
             _services = null;
+            BaseDirectory = string.Empty;
+            CoreDirectory = string.Empty;
+            ResourcesDirectory = string.Empty;
+            TimelineSkillsDirectory = string.Empty;
+            TimelinesDirectory = string.Empty;
+            LogDirectory = string.Empty;
             CoreLogger.Shutdown();
         }
     }

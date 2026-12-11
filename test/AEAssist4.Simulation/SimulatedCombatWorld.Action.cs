@@ -4,8 +4,6 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
-// Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
-using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.Simulation;
 
@@ -117,13 +115,13 @@ public sealed partial class SimulatedCombatWorld
     /// 详见 <c>SimulatedCombatWorld.Queue.cs</c>。
     /// </para>
     /// </summary>
-    public ActionUseResult TryUseAction(uint actionId, ActionKind actionKind, ResolvedActionTarget target) =>
+    public ActionUseResult TryUseAction(uint actionId, NativeActionKind actionKind, ResolvedActionTarget target) =>
         TryUseActionCore(actionId, actionKind, target, allowQueue: true);
 
     // 提交的实现。`allowQueue` 只在"从队列放出来"那条路径上为 false——否则放出来的那一发若仍差一点
     // 时间，会把自己重新排进队列，于是同一个动作永远在队列里打转、一次也不落地。
     private ActionUseResult TryUseActionCore(
-        uint actionId, ActionKind actionKind, ResolvedActionTarget target, bool allowQueue)
+        uint actionId, NativeActionKind actionKind, ResolvedActionTarget target, bool allowQueue)
     {
         // 来源整体不可用 = 环境没起来，与"这个动作没声明"分开报，调用方才能分辨是哪一类问题。
         if (_sourceLost)
@@ -140,7 +138,7 @@ public sealed partial class SimulatedCombatWorld
 
         // 提交时说的种类要与声明的一致（宿主给的是 intent 的种类，声明是世界这边的真相）。
         // 对不上说明场景把某一个动作声明错了类别，当场报出来比照着一个错的走强。
-        var itemPath = actionKind is ActionKind.Item or ActionKind.Potion;
+        var itemPath = actionKind is NativeActionKind.Item or NativeActionKind.Potion;
         if (itemPath != (spec.Kind is SimulatedActionKind.Item or SimulatedActionKind.Potion))
             return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 的类别与声明不符");
 

@@ -124,6 +124,40 @@ public sealed class ConcurrencyAndSharedStateAnalyzerTests
     }
 
     [Fact]
+    public async Task Aeas0010_ReportsTaskCompletionSourceTimersTimerAndContinueWith()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+
+            public sealed class Sample
+            {
+                private readonly TaskCompletionSource _tcs = new();
+                private readonly TaskCompletionSource<int> _tcsT = new TaskCompletionSource<int>();
+                private readonly System.Timers.Timer _timer = new System.Timers.Timer(100);
+
+                public Task Run()
+                {
+                    _ = _tcs;
+                    _ = _tcsT;
+                    _ = _timer;
+                    _ = Task.CompletedTask.ContinueWith(_ => { });
+                    return Task.FromResult(1).ContinueWith(t => t.Result);
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestHarness.RunAnalyzerAsync(
+            new NoConcurrencyInProductionAnalyzer(),
+            source,
+            TestContext.Current.CancellationToken);
+
+        // 3 object creations (TaskCompletionSource, TaskCompletionSource<int>, System.Timers.Timer)
+        // + 2 ContinueWith calls + 1 t.Result member access = 6 diagnostics.
+        Assert.Equal(6, diagnostics.Length);
+        Assert.All(diagnostics, d => Assert.Equal(NoConcurrencyInProductionAnalyzer.DiagnosticId, d.Id));
+    }
+
+    [Fact]
     public async Task Aeas0011_ReportsAsyncLocalThreadLocalSystemLockAndConcurrentCollections()
     {
         const string source = """

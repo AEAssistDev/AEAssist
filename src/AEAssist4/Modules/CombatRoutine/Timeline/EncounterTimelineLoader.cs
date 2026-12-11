@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Timeline.Scripting;
@@ -24,6 +25,21 @@ public enum EncounterTimelineLoadOutcome
     InvalidReference
 }
 
+/// <summary>待编译的时间轴脚本输入包（已完成路径校验与源码读取）。</summary>
+public sealed record TimelineScriptCompileRequest(
+    string TimelineFilePath,
+    IReadOnlyList<TimelineScriptSource> Sources,
+    string CacheDirectory,
+    string? CoreAssemblyDirectory);
+
+/// <summary>后台或同步脚本编译的结果摘要（不直接写日志，交由框架线程统一输出）。</summary>
+internal sealed record TimelineScriptCompileOutcome(
+    CompiledTimelineScript? CompiledScript,
+    string? ScriptInitFailureReason,
+    EncounterTimelineLoadOutcome FailureOutcome,
+    string FailureDiagnostic,
+    IReadOnlyList<TimelineScriptDiagnostic> Warnings);
+
 /// <summary>外部 encounter timeline 加载结果。</summary>
 public sealed record EncounterTimelineLoadResult(
     EncounterTimelineLoadOutcome Outcome,
@@ -31,7 +47,8 @@ public sealed record EncounterTimelineLoadResult(
     string? FilePath,
     string Diagnostic,
     CompiledTimelineScript? CompiledScript = null,
-    string? ScriptInitFailureReason = null);
+    string? ScriptInitFailureReason = null,
+    TimelineScriptCompileRequest? PendingScriptCompile = null);
 
 /// <summary>
 /// 某个场景下的一份候选时间轴：文件路径 + 它自己声明的 <c>acrId</c> + 显示名（文件名去扩展名）。
@@ -61,19 +78,21 @@ public sealed class EncounterTimelineLoader
     public const string TimelinesFolderName = "Timelines";
 
     private readonly IDalamudPluginInterface? _pluginInterface;
+    private readonly RuntimePathLayout? _pathLayout;
     private readonly HashSet<string> _identityWarnings = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>无参构造（供离线校验器与单元测试直接使用）。</summary>
     public EncounterTimelineLoader()
-        : this(null)
+        : this(null, null)
     {
     }
 
-    /// <summary>DI 构造（从插件接口定位 Core 程序集目录以支持流式加载回退）。</summary>
+    /// <summary>DI 构造（从插件接口与运行时路径布局定位 Core 程序集目录以支持流式加载回退）。</summary>
     [ActivatorUtilitiesConstructor]
-    public EncounterTimelineLoader(IDalamudPluginInterface? pluginInterface)
+    public EncounterTimelineLoader(IDalamudPluginInterface? pluginInterface, RuntimePathLayout? pathLayout = null)
     {
         _pluginInterface = pluginInterface;
+        _pathLayout = pathLayout;
     }
 
     /// <summary>清空候选扫描期间去重过的身份解析警告，供用户点击重载时间轴后重新暴露文件错误。</summary>
@@ -193,6 +212,7 @@ public sealed class EncounterTimelineLoader
 
     /// <summary>
     /// 加载一份指定的时间轴文件（单文件、职业轴 `.job.json` 或副本轴 `.encounter.json`），校验声明名单引用后返回 <see cref="TimelinePublication"/>。
+    /// 若包含 <c>scripts[]</c>，将在当前线程同步完成编译与初始化。
     /// </summary>
     public EncounterTimelineLoadResult Load(
         string filePath,
@@ -202,6 +222,31 @@ public sealed class EncounterTimelineLoader
         IReadOnlySet<string> hotkeyKeys,
         IReadOnlySet<string> actionKeys,
         IReadOnlySet<string> factNames)
+        => LoadCore(filePath, sessionKey, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, compileScripts: true);
+
+    /// <summary>
+    /// 仅加载并校验时间轴声明部分；若包含 <c>scripts[]</c>，仅完成路径校验与源码读取并返回
+    /// <see cref="EncounterTimelineLoadResult.PendingScriptCompile"/>，供宿主在后台线程异步编译并在完成后挂载脚本。
+    /// </summary>
+    public EncounterTimelineLoadResult LoadWithoutScriptCompilation(
+        string filePath,
+        PackageSessionKey sessionKey,
+        IReadOnlySet<string> mutationKeys,
+        IReadOnlySet<string> commandNames,
+        IReadOnlySet<string> hotkeyKeys,
+        IReadOnlySet<string> actionKeys,
+        IReadOnlySet<string> factNames)
+        => LoadCore(filePath, sessionKey, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, compileScripts: false);
+
+    private EncounterTimelineLoadResult LoadCore(
+        string filePath,
+        PackageSessionKey sessionKey,
+        IReadOnlySet<string> mutationKeys,
+        IReadOnlySet<string> commandNames,
+        IReadOnlySet<string> hotkeyKeys,
+        IReadOnlySet<string> actionKeys,
+        IReadOnlySet<string> factNames,
+        bool compileScripts)
     {
         string json;
         try { json = File.ReadAllText(filePath); }
@@ -332,33 +377,46 @@ public sealed class EncounterTimelineLoader
 
         CompiledTimelineScript? compiledScript = null;
         string? scriptInitFailureReason = null;
+        TimelineScriptCompileRequest? pendingScriptCompile = null;
         if (publication.ScriptPaths is { Length: > 0 } scriptPaths)
         {
-            if (!TryLoadAndCompileScripts(
+            if (!TryPrepareScriptCompileRequest(
                     filePath,
                     scriptPaths,
-                    out compiledScript,
-                    out scriptInitFailureReason,
+                    out var compileRequest,
                     out var scriptOutcome,
                     out var scriptDiagnostic))
             {
                 return new(scriptOutcome, null, filePath, scriptDiagnostic);
             }
+
+            if (compileScripts)
+            {
+                var compiledOutcome = CompilePreparedScripts(compileRequest!);
+                EmitScriptWarnings(compiledOutcome.Warnings);
+                if (compiledOutcome.FailureOutcome != EncounterTimelineLoadOutcome.None)
+                    return new(compiledOutcome.FailureOutcome, null, filePath, compiledOutcome.FailureDiagnostic);
+
+                compiledScript = compiledOutcome.CompiledScript;
+                scriptInitFailureReason = compiledOutcome.ScriptInitFailureReason;
+            }
+            else
+            {
+                pendingScriptCompile = compileRequest;
+            }
         }
 
-        return new(EncounterTimelineLoadOutcome.Loaded, publication, filePath, "Loaded.", compiledScript, scriptInitFailureReason);
+        return new(EncounterTimelineLoadOutcome.Loaded, publication, filePath, "Loaded.", compiledScript, scriptInitFailureReason, pendingScriptCompile);
     }
 
-    private bool TryLoadAndCompileScripts(
+    private bool TryPrepareScriptCompileRequest(
         string timelineFilePath,
         string[] scriptPaths,
-        out CompiledTimelineScript? compiledScript,
-        out string? initFailureReason,
+        out TimelineScriptCompileRequest? compileRequest,
         out EncounterTimelineLoadOutcome failureOutcome,
         out string failureDiagnostic)
     {
-        compiledScript = null;
-        initFailureReason = null;
+        compileRequest = null;
         failureOutcome = EncounterTimelineLoadOutcome.None;
         failureDiagnostic = string.Empty;
 
@@ -419,13 +477,24 @@ public sealed class EncounterTimelineLoader
             : Path.Combine(timelineDir, ".cache");
 
         var coreDir = ResolveCoreAssemblyDirectory();
-        var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(sources, cacheDir, coreDir);
+        compileRequest = new TimelineScriptCompileRequest(timelineFilePath, sources, cacheDir, coreDir);
+        return true;
+    }
 
+    /// <summary>执行已准备好的时间轴脚本编译请求（纯 CPU/缓存 IO，可在后台线程调用）。</summary>
+    internal static TimelineScriptCompileOutcome CompilePreparedScripts(TimelineScriptCompileRequest request)
+    {
+        var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(
+            request.Sources,
+            request.CacheDirectory,
+            request.CoreAssemblyDirectory);
+
+        var warnings = new List<TimelineScriptDiagnostic>();
         for (var i = 0; i < compileResult.Diagnostics.Count; i++)
         {
             var d = compileResult.Diagnostics[i];
             if (d.Severity == TimelineScriptDiagnosticSeverity.Warning)
-                CoreLogger.Warning($"Timeline script warning: {d}");
+                warnings.Add(d);
         }
 
         if (!compileResult.Success || compileResult.Compiled is null)
@@ -443,21 +512,42 @@ public sealed class EncounterTimelineLoader
 
             if (allInitFailures)
             {
-                initFailureReason = compileResult.Diagnostics[0].Message;
-                return true;
+                return new(
+                    null,
+                    compileResult.Diagnostics[0].Message,
+                    EncounterTimelineLoadOutcome.None,
+                    string.Empty,
+                    warnings);
             }
 
-            failureOutcome = EncounterTimelineLoadOutcome.InvalidJson;
-            failureDiagnostic = FormatFirstErrorDiagnostics(compileResult.Diagnostics);
-            return false;
+            return new(
+                null,
+                null,
+                EncounterTimelineLoadOutcome.InvalidJson,
+                FormatFirstErrorDiagnostics(compileResult.Diagnostics),
+                warnings);
         }
 
-        compiledScript = compileResult.Compiled;
-        return true;
+        return new(
+            compileResult.Compiled,
+            null,
+            EncounterTimelineLoadOutcome.None,
+            string.Empty,
+            warnings);
+    }
+
+    /// <summary>在框架线程统一输出脚本编译产生的告警诊断。</summary>
+    internal static void EmitScriptWarnings(IReadOnlyList<TimelineScriptDiagnostic> warnings)
+    {
+        for (var i = 0; i < warnings.Count; i++)
+            CoreLogger.Warning($"Timeline script warning: {warnings[i]}");
     }
 
     private string? ResolveCoreAssemblyDirectory()
     {
+        if (_pathLayout is not null && !string.IsNullOrWhiteSpace(_pathLayout.CoreDirectory) && Directory.Exists(_pathLayout.CoreDirectory))
+            return _pathLayout.CoreDirectory;
+
         if (!string.IsNullOrWhiteSpace(App.CoreDirectory) && Directory.Exists(App.CoreDirectory))
             return App.CoreDirectory;
 

@@ -27,19 +27,25 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
         UiLayout.Spacer();
         UiText.Label(App.Loc("actions.recovery")); // 恢复
         var hpThreshold = settings.EffectiveSecondWindHpThresholdPercent;
-        if (UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent)) // 内丹血量阈值（%）
+        UiLayout.Width(220f, () =>
         {
-            settings.SecondWindHpThresholdPercent = Math.Clamp(hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent);
-            changed = true;
-        }
+            if (UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent)) // 内丹血量阈值（%）
+            {
+                settings.SecondWindHpThresholdPercent = Math.Clamp(hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent);
+                changed = true;
+            }
+        });
         UiTooltip.ForLast(App.Loc("actions.second_wind_hp_hint")); // 启用战斗调度后由框架自动使用内丹，设为 0 关闭
 
         var mpThreshold = settings.EffectiveLucidDreamingMpThresholdPercent;
-        if (UiInput.SliderInt(App.Loc("actions.lucid_dreaming_mp"), ref mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent)) // 醒梦 MP 阈值（%）
+        UiLayout.Width(220f, () =>
         {
-            settings.LucidDreamingMpThresholdPercent = Math.Clamp(mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent);
-            changed = true;
-        }
+            if (UiInput.SliderInt(App.Loc("actions.lucid_dreaming_mp"), ref mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent)) // 醒梦 MP 阈值（%）
+            {
+                settings.LucidDreamingMpThresholdPercent = Math.Clamp(mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent);
+                changed = true;
+            }
+        });
         UiTooltip.ForLast(App.Loc("actions.lucid_dreaming_mp_hint")); // 启用战斗调度后由框架按 MP 阈值自动使用醒梦，设为 0 关闭
 
         UiLayout.Spacer();
@@ -48,9 +54,10 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
         UiText.Label(App.Loc("actions.raising")); // 复活
         changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_raise"), settings.AutoRaise, value => settings.AutoRaise = value); // 自动复活
         UiTooltip.ForLast(App.Loc("actions.auto_raise_hint")); // 战斗内外均可按所选范围自动复活，无需选择 ACR
-        changed |= DrawRaiseScope(settings);
-        if (settings.AutoRaise)
+        using (UiLayout.Indent())
+        using (UiLayout.Disabled(!settings.AutoRaise))
         {
+            changed |= DrawRaiseScope(settings);
             changed |= ConfigCheckbox.Draw(App.Loc("actions.hardcast_raise"), settings.AllowHardcastRaise, value => settings.AllowHardcastRaise = value); // 允许读条复活
             UiTooltip.ForLast(App.Loc("actions.hardcast_raise_hint")); // 瞬发不可用、停止移动且队伍血量稳定时才读条复活
         }
@@ -79,16 +86,19 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
     {
         var selected = settings.EffectiveRaiseScope;
         var changed = false;
-        UiSelect.Combo(App.Loc("actions.raise_scope"), RaiseScopeLabel(selected), () => // 复活范围
+        UiLayout.Width(220f, () =>
         {
-            foreach (var scope in RaiseScopes)
+            UiSelect.Combo(App.Loc("actions.raise_scope"), RaiseScopeLabel(selected), () => // 复活范围
             {
-                if (UiSelect.Selectable(RaiseScopeLabel(scope), scope == selected) && scope != selected)
+                foreach (var scope in RaiseScopes)
                 {
-                    settings.RaiseScope = scope;
-                    changed = true;
+                    if (UiSelect.Selectable(RaiseScopeLabel(scope), scope == selected) && scope != selected)
+                    {
+                        settings.RaiseScope = scope;
+                        changed = true;
+                    }
                 }
-            }
+            });
         });
         return changed;
     }

@@ -4,8 +4,6 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
-// Contracts 里也有一个同名枚举，这里要的是 MemApi 的那个（与 BardScenarioController 的别名口径一致）。
-using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.Simulation;
 
@@ -17,7 +15,7 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     private readonly record struct QueuedAction(
         uint ActionId,
-        ActionKind Kind,
+        NativeActionKind Kind,
         ResolvedActionTarget Target,
         long FireAtMs,
         long RequestedAtMs,
@@ -170,7 +168,7 @@ public sealed partial class SimulatedCombatWorld
         return 0u;
     }
 
-    private void Enqueue(uint actionId, ActionKind kind, in SimulatedActionSpec spec,
+    private void Enqueue(uint actionId, NativeActionKind kind, in SimulatedActionSpec spec,
         ResolvedActionTarget target, long waitMs)
     {
         var queued = new QueuedAction(actionId, kind, target, _clock.ElapsedMs + waitMs, _clock.ElapsedMs,

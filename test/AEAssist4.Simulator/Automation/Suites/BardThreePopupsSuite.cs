@@ -128,12 +128,15 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
             session.CaptureWindow(Popup2Win, "11_bard_popup2_controls.png");
         });
 
-        session.RecordStep("Popup 3 AcrHub: Changelog and Settings pages", () =>
+        session.RecordStep("Popup 3 AcrHub: defaults to Rotation Settings, Changelog has count badge", () =>
         {
             var ui = CurrentBardSession(session);
             ui.ApplyOverlayLayout(ui.OverlayLayout with { HubOpen = true });
             session.StepFrame(2);
             session.ArrangeWindow(Popup3Win, 220f, 80f, 740f, 560f);
+
+            // 默认页签应直接打开循环设置（Nav 1），无需先切出更新日志
+            session.Locate(Popup3Win, UiWidgetRole.Combo, label: App.Loc("ai.bard.opener")).ExpectVisible();
 
             // Nav 0: 更新日志
             session.Locate(Popup3Win, UiWidgetRole.NavItem, idContains: "##nav-changelog").Click();

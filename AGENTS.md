@@ -113,5 +113,5 @@ CI 门禁定义在 `.github/workflows/gate.yml`（仅 `workflow_dispatch` 手动
 
 1. `Modules/` 不参与命名空间：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`，`Modules/Actions` → `AEAssist4.Actions`，`Modules/TargetSelector` → `AEAssist4.TargetSelector`。
 2. `AEAssist4.CombatRoutine.Contracts` 命名空间为 `AEAssist4.CombatRoutine.Contracts`，但程序集独立且不引用 Core。
-3. `ActionKind` 存在两份：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.ActionKind`（Action/Item/Potion），同用须加别名。
+3. `Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.NativeActionKind`（Action/Item/Potion）已通过重命名消歧，同用时无需再别名 `MemApi.ActionKind`。
 4. `Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用命名空间 `AEAssist4.Framework.MemApi`，区分接口层与适配层须看类型名。

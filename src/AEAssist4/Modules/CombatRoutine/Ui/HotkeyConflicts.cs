@@ -38,4 +38,46 @@ internal static class HotkeyConflicts
             chords[hotkey.Key] = session.ReadHotkey(hotkey.Key).Chord;
         return Find(chords);
     }
+
+    // 返回每条冲突热键与它共享同一键位的其他热键键列表，供 UI 在提示中展示冲突对象名称。
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> FindPeers(IReadOnlyDictionary<string, Contracts.HotkeyChord> chords)
+    {
+        var byChord = new Dictionary<Contracts.HotkeyChord, List<string>>();
+        foreach (var pair in chords)
+        {
+            if (pair.Value.KeyCode <= 0)
+                continue;
+            if (!byChord.TryGetValue(pair.Value, out var keys))
+                byChord[pair.Value] = keys = [];
+            keys.Add(pair.Key);
+        }
+
+        var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var keys in byChord.Values)
+        {
+            if (keys.Count <= 1)
+                continue;
+            foreach (var key in keys)
+            {
+                var peers = new List<string>(keys.Count - 1);
+                foreach (var other in keys)
+                {
+                    if (!string.Equals(other, key, StringComparison.Ordinal))
+                        peers.Add(other);
+                }
+                result[key] = peers;
+            }
+        }
+
+        return result;
+    }
+
+    // 会话入口：读取当前生效键位后返回每条冲突热键的对端列表。
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> FindPeers(IReadOnlyList<Contracts.RotationHotkey> hotkeys, IRotationUiSession session)
+    {
+        var chords = new Dictionary<string, Contracts.HotkeyChord>(hotkeys.Count, StringComparer.Ordinal);
+        foreach (var hotkey in hotkeys)
+            chords[hotkey.Key] = session.ReadHotkey(hotkey.Key).Chord;
+        return FindPeers(chords);
+    }
 }

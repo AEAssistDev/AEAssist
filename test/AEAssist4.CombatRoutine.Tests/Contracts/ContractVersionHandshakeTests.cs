@@ -51,6 +51,7 @@ public sealed class ContractVersionHandshakeTests
     [Theory]
     [InlineData("")]
     [InlineData(", ContractVersion = 1")]
+    [InlineData(", ContractVersion = 2")]
     public void PackageWithSupportedOrDefaultContractVersionLoadsSuccessfully(string versionArgument)
     {
         var _ = CompileAndLoadPackage(
@@ -66,11 +67,27 @@ public sealed class ContractVersionHandshakeTests
         Assert.Equal(PackageResultReason.None, record.Reason);
     }
 
+    [Fact]
+    public void PackageWithoutCombatRoutinePackageAttributeStillLoadsForTestCompatibility()
+    {
+        var _ = CompileAndLoadPackage(
+            folderName: "noattr",
+            packageId: "test.noattr",
+            contractVersionAttributeArgument: null,
+            throwInEntryCtor: false,
+            out var record,
+            out var loadedCount);
+
+        Assert.Equal(1, loadedCount);
+        Assert.Equal(RotationLoadState.Loaded, record.State);
+        Assert.Equal(PackageResultReason.None, record.Reason);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference? CompileAndLoadPackage(
         string folderName,
         string packageId,
-        string contractVersionAttributeArgument,
+        string? contractVersionAttributeArgument,
         bool throwInEntryCtor,
         out RotationLoadRecord record,
         out int loadedCount)
@@ -99,18 +116,21 @@ public sealed class ContractVersionHandshakeTests
     private static void EmitPackageAssembly(
         string outputPath,
         string packageId,
-        string contractVersionAttributeArgument,
+        string? contractVersionAttributeArgument,
         bool throwInEntryCtor)
     {
         var ctorBody = throwInEntryCtor
             ? "throw new System.InvalidOperationException(\"Entry constructor must not run when ContractVersion is incompatible.\");"
             : string.Empty;
+        var assemblyAttribute = contractVersionAttributeArgument is null
+            ? string.Empty
+            : $"[assembly: CombatRoutinePackage(\"{packageId}\"{contractVersionAttributeArgument})]";
 
         var source = $$"""
             using System.Collections.Generic;
             using AEAssist4.CombatRoutine.Contracts;
 
-            [assembly: CombatRoutinePackage("{{packageId}}"{{contractVersionAttributeArgument}})]
+            {{assemblyAttribute}}
 
             namespace TestDynamicPackage;
 

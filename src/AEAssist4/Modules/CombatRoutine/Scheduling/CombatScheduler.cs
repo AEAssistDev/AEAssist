@@ -21,12 +21,6 @@ public sealed class CombatScheduler
     // 动作确认等服务器回包 3s；道具/药水无动作事件，等复唱起转（1.5s）。
     private const long ActionAttemptWindowMs = 3_000;
     private const long ItemAttemptWindowMs = 1_500;
-    // 倒计时进入最后 250ms 视为到点，容忍最后一帧抖动。
-    private const long PullLeadMs = 250;
-    // 倒计时消失时，仅当上次读数 <= 2s 才补开开怪窗口（60fps 下最后一秒可能被帧间隔跳过）；中途取消不开窗。
-    private const long PullReacquireMs = 2_000;
-    // 开怪窗口时长：覆盖第一发落地到服务器置 InCombat 的间隔，超时则回到战斗外静默。
-    private const long PullWindowMs = 3_000;
     private const int AttemptCapacity = 64;
     private const int ExecutionHistoryCapacity = 64;
     private readonly AttemptLedger _attempts;
@@ -39,6 +33,7 @@ public sealed class CombatScheduler
     private readonly PlanCoordinator _plan;
     private readonly PriorityRequestFacade _priority = new();
     private readonly ManualActionQueue _manualActions = new();
+    private readonly PullWindowTracker _pullWindow = new();
     private readonly IMemApiAction? _actions;
     private readonly IncomingDamageMitigation? _mitigation;
     private readonly CombatRoutineSettings? _settings;
@@ -52,16 +47,12 @@ public sealed class CombatScheduler
     private bool _submittedThisFrame;
     private bool _stopped;
     /// <summary>开怪窗口还剩多少毫秒（0 = 没开）。诊断心跳与离线用例读这一个读数。</summary>
-    internal long PullWindowRemainingMs => Math.Max(0, _pullWindowUntilMs - _lastFrameMs);
+    internal long PullWindowRemainingMs => _pullWindow.RemainingMs(_lastFrameMs);
     private bool _entered;
     private long? _pausedAt;
     private uint? _observedTerritory;
     private ulong? _observedRuntimeSession;
     private JobId? _observedJob;
-    // 倒计时归零后的开怪窗口结束时刻（帧时间轴）；未声明 opener 的 ACR 靠它完成战斗外起手。
-    private long _pullWindowUntilMs;
-    // 上一帧读到的倒计时剩余毫秒，用于识别倒计时在最后一秒内消失。
-    private long? _lastCountdownMs;
     // 结算上下文：逐帧更新后由 OnAttemptTransition 读取；detach 场景下 _settleFrame 为 null。
     private long _settleAtMs;
     private IRotationCallbackHost? _settleRotation;
@@ -79,7 +70,7 @@ public sealed class CombatScheduler
         _plan = new(_diagnostics);
         _resolvers = new(_plan, _diagnostics);
         _onAttemptTransition = OnAttemptTransition;
-        _attempts = new(AttemptCapacity, ExecutionHistoryCapacity, _diagnostics.Enabled ? _diagnostics.Record : null);
+        _attempts = new(AttemptCapacity, ExecutionHistoryCapacity, _diagnostics.Enabled ? _diagnostics.RecordExternalAction : null);
         _hasSubmittedAction = _attempts.HasSubmittedAction;
     }
 
@@ -156,8 +147,7 @@ public sealed class CombatScheduler
         _observedTerritory = null;
         _observedRuntimeSession = null;
         _observedJob = null;
-        _pullWindowUntilMs = 0;
-        _lastCountdownMs = null;
+        _pullWindow.Reset();
         _diagnostics.ResetGates();
         _epoch++;
     }
@@ -403,7 +393,7 @@ public sealed class CombatScheduler
         _diagnostics.NoteFrameStart();
         ObserveScope(in frame);
         _manualActions.Observe(frame, hostState.ManualActionsEnabled && enabled && !paused && !_stopped && rotation is not null);
-        ObservePullWindow(in frame);
+        _pullWindow.Observe(in frame);
         if (enabled && !paused && !_stopped)
             TryActivateOpener(in frame);
         Settle(in frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
@@ -469,7 +459,7 @@ public sealed class CombatScheduler
     {
         // 战斗相关性 gate：玩家或当前目标进战、倒计时窗口内、或倒计时归零后的开怪窗口里运行；
         // Forced 请求与宿主 utility 是显式发起，不在战斗外拦截。
-        var pullWindowOpen = PullWindowOpen(frame.Header.SampledAtMs);
+        var pullWindowOpen = _pullWindow.IsOpen(frame.Header.SampledAtMs);
         var combatRelevant = CombatRelevant(frame, pullWindowOpen);
         // 让位给 GCD 的 plan 步骤意图：只在"resolver 链没给出别的动作"时才用它（见下面的出口）。
         ActionIntent? deferredPlanIntent = null;
@@ -822,7 +812,7 @@ public sealed class CombatScheduler
         // 完整的动作序列是复盘旋转的唯一依据，因此这一行不限流：它的出现频率等于动作频率（GCD 2.5 秒上下）。
         if (_diagnostics.Enabled)
         {
-            _diagnostics.Record($"Submitted:{id.Epoch}:{id.Sequence}");
+            _diagnostics.RecordSubmitted(id.Epoch, id.Sequence);
             _diagnostics.NoteSubmitOk(intent, frozen.ActualId, state, state.NowMs);
             if (decision.Mitigation is { } mitigation)
                 _diagnostics.NoteMitigation(intent.ActionKey, frozen.ActualId, mitigation, decision.MitigationPreparation, state.NowMs);
@@ -901,7 +891,7 @@ public sealed class CombatScheduler
         }
         _attempts.RecordTerminal(attempt, requestId, _settleAtMs, state);
         if (_diagnostics.Enabled)
-            _diagnostics.Record($"{state}:{attempt.Id.Sequence}");
+            _diagnostics.RecordAttemptState(state, attempt.Id.Sequence);
         if (_settleFrame is { } settleFrame)
             Deliver(_settleRotation, settleFrame, attempt, _settleDeliver);
     }
@@ -940,8 +930,7 @@ public sealed class CombatScheduler
             _frameworkActionDecision?.Reset();
             _dutyActions?.Reset();
             // 换 scope 也把开怪窗口作废：上一张图的倒计时不是这一张图的"马上开打"。
-            _pullWindowUntilMs = 0;
-            _lastCountdownMs = null;
+            _pullWindow.Reset();
             _diagnostics.ResetGates();
             // 换 scope 会取消 plan、清空优先级请求、终止在途 attempt，记一条 Info 留痕。
             if (_diagnostics.Enabled)
@@ -951,31 +940,6 @@ public sealed class CombatScheduler
         _observedTerritory = frame.Header.TerritoryId;
         _observedJob = currentJob;
     }
-
-    // 倒计时 → 开怪窗口。时间只取帧上的 SampledAtMs。
-    //
-    // 窗口只在这两种输入上打开：①倒计时走进最后一刻；②倒计时从最后一秒内直接消失（帧间隔跳过那半秒）。
-    // 中途取消不开窗：这一把不拉了，ACR 应继续在战斗外保持安静。
-    private void ObservePullWindow(in CombatFrame frame)
-    {
-        var countdown = frame.Encounter.CountdownRemainingMs;
-        var now = frame.Header.SampledAtMs;
-        if (countdown is { } remaining)
-        {
-            if (remaining <= PullLeadMs)
-                _pullWindowUntilMs = now + PullWindowMs;
-        }
-        else if (_lastCountdownMs is { } last && last is > PullLeadMs and <= PullReacquireMs)
-        {
-            // 最后一秒被帧间隔跳过时补开一次窗口；已进过最后一秒的不重复续期。
-            _pullWindowUntilMs = now + PullWindowMs;
-        }
-
-        _lastCountdownMs = countdown;
-    }
-
-    // 开怪窗口是否仍然开放：跨"倒计时归零 → 第一发落地 → 服务器把 InCombat 翻成 true"这几帧。
-    private bool PullWindowOpen(long nowMs) => nowMs < _pullWindowUntilMs;
 
     // 战斗相关性：玩家或当前目标进战、倒计时内、或开怪窗口里。未知的玩家战斗状态沿用原有放行语义。
     private static bool CombatRelevant(in CombatFrame frame, bool pullWindowOpen) =>
@@ -1044,7 +1008,7 @@ public sealed class CombatScheduler
         try { rotation.OnUpdate(_callbackFrame, _epoch); }
         catch (Exception exception)
         {
-            _diagnostics.Record($"LifecycleError:Update:{exception.GetType().Name}");
+            _diagnostics.RecordLifecycleError(exception.GetType().Name);
             _diagnostics.EmitLifecycleFault("OnUpdate", exception, hostState.NowMs);
         }
     }
@@ -1057,7 +1021,7 @@ public sealed class CombatScheduler
         try { rotation.OnExecutionEvent(new(ExecutionEventKind.AttemptTransition, attempt.Id, attempt.State, string.Empty, ContractErrorCode.None), _callbackFrame); }
         catch (Exception exception)
         {
-            _diagnostics.Record($"ExecutionEventError:{exception.GetType().Name}");
+            _diagnostics.RecordExecutionEventError(exception.GetType().Name);
             _diagnostics.EmitExecutionEventFault(attempt.ActionKey.Value, exception, frame.Header.SampledAtMs);
         }
     }
@@ -1068,7 +1032,7 @@ public sealed class CombatScheduler
     {
         if (_diagnostics.Enabled)
         {
-            _diagnostics.Record($"Error:{code}:{intent.ActionKey.Value}:{intent.Source}");
+            _diagnostics.RecordSubmitError(code, intent.ActionKey.Value, intent.Source);
             _diagnostics.EmitSubmitFailure(code, intent, LastFrame, LastWindow);
         }
         return ContractExecutionResult.Error(code);

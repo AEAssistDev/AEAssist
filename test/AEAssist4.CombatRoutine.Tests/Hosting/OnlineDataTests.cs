@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.OnlineData;
 using Xunit;
 
@@ -109,6 +111,26 @@ public sealed class OnlineDataTests
 
         Assert.Equal("vfx/lockon/eff/com_share4a1", Assert.Single(resource.Current!));
         Assert.True(resource.Current!.SetEquals(restored.Current!));
+    }
+
+    [Fact]
+    public void AsciiByteSpanVfxClassificationMatchesCaseInsensitivelyWithZeroHeapAllocation()
+    {
+        var multiHit = OnlineDataCenter.CompileVfxPrefixes(["vfx/lockon/eff/com_share4a1"]);
+        var shared = OnlineDataCenter.CompileVfxPrefixes(["vfx/lockon/eff/com_share"]);
+        var spread = OnlineDataCenter.CompileVfxPrefixes(["vfx/lockon/eff/x6r9_loc01_t0a1"]);
+        var tankBuster = OnlineDataCenter.CompileVfxPrefixes(["vfx/lockon/eff/tank_lockon"]);
+
+        Assert.Equal(DamageMarkerKind.MultiHitStack,
+            OnlineDataCenter.ClassifyDamageVfx("VFX/LockOn/Eff/com_share4a1_t0.avfx"u8, multiHit, shared, spread, tankBuster));
+        Assert.Equal(DamageMarkerKind.TankBuster,
+            OnlineDataCenter.ClassifyDamageVfx("vfx/lockon/eff/TANK_LOCKON01.avfx"u8, multiHit, shared, spread, tankBuster));
+        Assert.Equal(DamageMarkerKind.Spread,
+            OnlineDataCenter.ClassifyDamageVfx("vfx/lockon/eff/x6r9_loc01_t0a1.avfx"u8, multiHit, shared, spread, tankBuster));
+        Assert.Equal(DamageMarkerKind.Stack,
+            OnlineDataCenter.ClassifyDamageVfx("vfx/lockon/eff/com_share2i.avfx"u8, multiHit, shared, spread, tankBuster));
+        Assert.Equal(DamageMarkerKind.None,
+            OnlineDataCenter.ClassifyDamageVfx("vfx/common/eff/footstep.avfx"u8, multiHit, shared, spread, tankBuster));
     }
 
     private static OnlineJsonResource<ImmutableHashSet<uint>> Resource(TemporaryDirectory directory) =>

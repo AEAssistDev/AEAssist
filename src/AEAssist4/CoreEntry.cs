@@ -10,6 +10,7 @@ using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.OnlineData;
+using AEAssist4.Framework.Services;
 using AEAssist4.Framework.Windows;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,6 +22,7 @@ public class CoreEntry : IDisposable
 {
     private readonly IWindowHost? _windowHost;
     private readonly MainWindow? _mainWindow;
+    private readonly ConfigWindow? _configWindow;
     private readonly IUiOverlayRenderer[]? _overlayRenderers;
     private readonly IUiBuilder? _uiBuilder;
     private readonly IWorldProbe? _worldProbe;
@@ -30,15 +32,12 @@ public class CoreEntry : IDisposable
     private bool _uiSubscribed;
     private bool _disposed;
 
-    private CoreEntry(IServiceProvider provider, bool startOnlineData, string? runtimeRoot = null)
+    private CoreEntry(IServiceProvider provider, bool startOnlineData)
     {
         try
         {
             var pluginInterface = provider.GetRequiredService<IDalamudPluginInterface>();
-            var layout = RuntimePathLayout.Resolve(
-                runtimeRoot,
-                pluginInterface.AssemblyLocation?.Directory?.FullName,
-                pluginInterface.GetPluginConfigDirectory());
+            var layout = provider.GetRequiredService<RuntimePathLayout>();
 
             // 模块统一从容器收集（各 IModuleStartup / [Module] 已注册自身为 IModule）。
             var moduleManager = provider.GetRequiredService<ModuleManager>();
@@ -55,11 +54,6 @@ public class CoreEntry : IDisposable
                 layout.ResourcesDirectory,
                 layout.TimelineSkillsDirectory,
                 layout.TimelinesDirectory);
-
-            // RotationManager 与 CombatRoutineService 在 moduleManager.Initialize() 期间先于 App.Initialize 由 DI 构造，
-            // 若 Loader 传入了独立的 runtimeRoot，须在此同步为同一份 ACR 与 Timelines 根目录。
-            provider.GetService<RotationManager>()?.SetAcrRootDirectory(layout.AcrRootDirectory);
-            provider.GetService<CombatRoutineService>()?.SetTimelinesDirectory(layout.TimelinesDirectory);
 
             // 职业包：在第一次发布帧之前扫一遍 ACR 目录。宿主不知道有哪些职业，包由目录里的契约决定；
             // 没有包也不报错（ACR 目录还没构建时，靠包提供内容的职业只是缺内容）。
@@ -96,9 +90,10 @@ public class CoreEntry : IDisposable
             // 窗口壳通过 IWindowHost 隔离（WindowSystem.Draw 在 Dalamud 进程外阻塞），此处统一注册主窗口与设置窗口。
             _windowHost = provider.GetRequiredService<IWindowHost>();
             _mainWindow = provider.GetRequiredService<MainWindow>();
+            _configWindow = provider.GetRequiredService<ConfigWindow>();
             _windowHost.Add(_mainWindow);
             // 设置窗口也要注册：只把 IsOpen 置位而不注册， Dalamud 的"打开设置"按钮点了不会有任何反应。
-            _windowHost.Add(provider.GetRequiredService<ConfigWindow>());
+            _windowHost.Add(_configWindow);
 
             // 动态浮层不是静态 Window 子类（窗格数量由运行期数据决定）：各模块经 IUiOverlayRenderer 暴露，
             // CoreEntry 按容器集合统一订阅到 IUiBuilder.Draw，避免核心入口与框架窗口层耦合具体业务模块。
@@ -114,6 +109,9 @@ public class CoreEntry : IDisposable
 
             // 加载后自动打开主窗口，不需要用户手动去找入口。
             _mainWindow.IsOpen = true;
+
+            // 注册宿主斜杠命令（/ae、/ae hub、/ae pause、/ae stop、/ae config）；容器销毁时自动注销。
+            provider.GetRequiredService<HostCommandService>().Register();
 
             // 模拟器使用固定战斗输入；线上刷新只随实际插件实例启动。
             if (startOnlineData)
@@ -186,8 +184,8 @@ public class CoreEntry : IDisposable
             clientState, playerState, dataManager, textureProvider, log,
             objectTable, partyList, targetManager, condition, jobGauges,
             chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState);
-        var provider = ServiceRegistrar.Build(host);
-        return new CoreEntry(provider, startOnlineData: true, runtimeRoot);
+        var provider = ServiceRegistrar.Build(host, runtimeRoot);
+        return new CoreEntry(provider, startOnlineData: true);
     }
 
     // Simulator 路径：宿主已预注册 IDalamudHost 到 collection。
@@ -276,7 +274,8 @@ public class CoreEntry : IDisposable
 
     private void OpenConfigUi()
     {
-        App.Resolve<ConfigWindow>().IsOpen = true;
+        if (_configWindow is not null)
+            _configWindow.IsOpen = true;
     }
 
     private void OpenMainUi()

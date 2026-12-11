@@ -21,17 +21,29 @@ internal sealed class TargetSelectorModule(Configuration configuration, IDalamud
     {
         var settings = configuration.TargetSelector ??= new TargetSelectorSettings();
         var changed = ConfigCheckbox.Draw(App.Loc("target_selector.enabled"), settings.Enabled, value => settings.Enabled = value); // 自动选择敌人
-        changed |= ConfigCheckbox.Draw(App.Loc("target_selector.prioritize_attack_markers"), settings.PrioritizeAttackMarkers, value => settings.PrioritizeAttackMarkers = value); // 优先选中攻击标记目标
-        changed |= ConfigCheckbox.Draw(App.Loc("target_selector.exclude_ignore_markers"), settings.ExcludeIgnoreMarkedTargets, value => settings.ExcludeIgnoreMarkedTargets = value); // 排除带禁止标记的目标
-        changed |= ConfigCheckbox.Draw(App.Loc("target_selector.exclude_training_dummies"), settings.ExcludeTrainingDummies, value => settings.ExcludeTrainingDummies = value); // 排除训练假人
-        changed |= ConfigCheckbox.Draw(App.Loc("target_selector.keep_current_target"), settings.KeepCurrentTarget, value => settings.KeepCurrentTarget = value); // 当前有目标时不切换
+
+        using (UiLayout.Indent())
+        using (UiLayout.Disabled(!settings.Enabled))
+        {
+            changed |= ConfigCheckbox.Draw(App.Loc("target_selector.prioritize_attack_markers"), settings.PrioritizeAttackMarkers, value => settings.PrioritizeAttackMarkers = value); // 优先选中攻击标记目标
+            changed |= ConfigCheckbox.Draw(App.Loc("target_selector.exclude_ignore_markers"), settings.ExcludeIgnoreMarkedTargets, value => settings.ExcludeIgnoreMarkedTargets = value); // 排除带禁止标记的目标
+            changed |= ConfigCheckbox.Draw(App.Loc("target_selector.exclude_training_dummies"), settings.ExcludeTrainingDummies, value => settings.ExcludeTrainingDummies = value); // 排除训练假人
+            changed |= ConfigCheckbox.Draw(App.Loc("target_selector.keep_current_target"), settings.KeepCurrentTarget, value => settings.KeepCurrentTarget = value); // 当前有目标时不切换
+
+            UiLayout.Spacer();
+            changed |= DrawPriority(settings);
+        }
 
         UiLayout.Spacer();
-        changed |= DrawPriority(settings);
-        UiText.Wrapped(App.Loc("target_selector.scenes.help")); // 普通野外按仇恨列表选敌。列表为空时可选未排除的木人。深层迷宫只选已进战的敌人，包括其他玩家拉住的敌人。FATE 只选本场敌人，靠近精英狩猎怪时启用狩猎策略。普通副本使用固定优先级。
+        UiBanner.Info(App.Loc("target_selector.help")); // 自动选敌与 AoE 选敌说明
 
         UiLayout.Spacer();
-        UiText.Wrapped(App.Loc("target_selector.help")); // 「自动选择敌人」只控制插件是否自动切换或清除硬目标。开启「启用 AoE」后，支持此功能的 ACR 可在副本战斗中为范围技能单独选择目标。手动切换后会短暂保留硬目标，开怪倒计时期间暂停自动切换。
+        UiText.Label(App.Loc("target_selector.scenes.title")); // 各场景选敌规则
+        UiText.Bullet(App.Loc("target_selector.scenes.open_world")); // 普通野外规则
+        UiText.Bullet(App.Loc("target_selector.scenes.deep_dungeon")); // 深层迷宫规则
+        UiText.Bullet(App.Loc("target_selector.scenes.fate_hunt")); // FATE 与狩猎规则
+        UiText.Bullet(App.Loc("target_selector.scenes.duty")); // 普通副本规则
+
         if (changed)
             configuration.Save(pluginInterface);
     }
@@ -40,16 +52,19 @@ internal sealed class TargetSelectorModule(Configuration configuration, IDalamud
     {
         var selected = settings.Priority;
         var changed = false;
-        UiSelect.Combo(App.Loc("target_selector.priority"), Label(selected), () => // 固定选敌优先级
+        UiLayout.Width(220f, () =>
         {
-            foreach (var priority in Priorities)
+            UiSelect.Combo(App.Loc("target_selector.priority"), Label(selected), () => // 固定选敌优先级
             {
-                if (UiSelect.Selectable(Label(priority), priority == selected) && priority != selected)
+                foreach (var priority in Priorities)
                 {
-                    settings.Priority = priority;
-                    changed = true;
+                    if (UiSelect.Selectable(Label(priority), priority == selected) && priority != selected)
+                    {
+                        settings.Priority = priority;
+                        changed = true;
+                    }
                 }
-            }
+            });
         });
         return changed;
     }

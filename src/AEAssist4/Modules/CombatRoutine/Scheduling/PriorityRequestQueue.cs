@@ -52,8 +52,16 @@ internal sealed class PriorityRequestQueue
     }
 
     // 替换语义：同 owner + replacementKey 的存活请求被新请求原子顶替。
-    public int FindReplacement(PackageSessionKey ownerSession, string replacementKey) =>
-        _requests.FindIndex(request => request.OwnerSession == ownerSession && request.Template.ReplacementKey == replacementKey);
+    public int FindReplacement(PackageSessionKey ownerSession, string replacementKey)
+    {
+        for (var index = 0; index < _requests.Count; index++)
+        {
+            var request = _requests[index];
+            if (request.OwnerSession == ownerSession && request.Template.ReplacementKey == replacementKey)
+                return index;
+        }
+        return -1;
+    }
 
     // 选择：lane 升序 → 类别内 priority 降序 → 创建序（FIFO）→ id；仅放行当前窗口允许的请求。
     public PendingPriorityRequest? Select(PriorityClass priorityClass, ExecutionWindow window, ICombatFrame? frame = null,
@@ -106,13 +114,15 @@ internal sealed class PriorityRequestQueue
     // attempt 结束写入请求历史（AttemptTerminal 一步）。
     public void RecordAttemptTerminal(RequestId requestId, ActionAttemptState state, long occurredAtMs)
     {
-        PriorityRequestHistoryEntry? found = null;
-        foreach (var entry in _history.Items)
-            if (entry.RequestId == requestId)
-                found = entry;
-        if (found is not { } history)
+        var items = _history.Items;
+        for (var index = items.Count - 1; index >= 0; index--)
+        {
+            var entry = items[index];
+            if (entry.RequestId != requestId)
+                continue;
+            _history.Add(entry with { Sequence = ++_historySequence, State = PriorityRequestHistoryState.AttemptTerminal, OccurredAtMs = occurredAtMs, AttemptState = state });
             return;
-        _history.Add(history with { Sequence = ++_historySequence, State = PriorityRequestHistoryState.AttemptTerminal, OccurredAtMs = occurredAtMs, AttemptState = state });
+        }
     }
 
     public void RecordSelected(PendingPriorityRequest request, long nowMs) => Record(request, PriorityRequestHistoryState.Selected, ContractErrorCode.None, nowMs);

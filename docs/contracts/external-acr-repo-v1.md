@@ -87,8 +87,8 @@
 | `minContractVersion` | 包 | 否 | 可选最低兼容契约声明 |
 | `release` | 包 | 三选一 | 首选 Release 下载引用：`tag`（如 `"v1.2.0"` 或 `"latest"`）与 `asset`（zip 文件名） |
 | `downloadUrl` | 包 | 三选一 | Zip 直链（支持绝对 URL 或相对于 `acr-repo.json` 所在路径的相对路径），当 `release` 缺失或不可达时回退使用 |
-| `files` | 包 | 三选一 | 散文件列表 fallback，每项为 `{ "path": "BardAI.dll", "url": "...", "sha256": "..." }`（`url` 缺省按 `acr-repo.json` 相对路径拼接） |
-| `sha256` | 包 | 强烈建议 | 对应 zip 包的 64 位十六进制 SHA-256 校验和；填写后下载期强制核验 |
+| `files` | 包 | 三选一 | 散文件列表 fallback，每项为 `{ "path": "BardAI.dll", "url": "...", "sha256": "..." }`（`url` 缺省按 `acr-repo.json` 相对路径拼接，每项 `sha256` 均为必填） |
+| `sha256` | 包 | 是（zip 模式） | 对应 zip 包的 64 位十六进制 SHA-256 校验和；下载期强制核验，缺失或格式非法将中止安装 |
 
 > 每条 `package` 必须至少声明 `release`、`downloadUrl` 或非空 `files` 之一。
 

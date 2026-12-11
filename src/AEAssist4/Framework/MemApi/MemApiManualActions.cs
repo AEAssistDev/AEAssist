@@ -32,11 +32,10 @@ internal sealed unsafe class MemApiManualActions(
     {
         if (capture is null)
         {
-            if (_installAttempted)
-                Dispose();
+            Volatile.Write(ref _capture, null);
             return;
         }
-        _capture = capture;
+        Volatile.Write(ref _capture, capture);
         if (_installAttempted)
             return;
         _installAttempted = true;
@@ -53,8 +52,7 @@ internal sealed unsafe class MemApiManualActions(
         }
         catch (Exception exception)
         {
-            Dispose();
-            _installAttempted = true;
+            DisposeHooks();
             CoreLogger.Warning($"Manual action interception unavailable: {exception.Message}");
         }
     }
@@ -88,13 +86,18 @@ internal sealed unsafe class MemApiManualActions(
             ? first : 0;
     }
 
-    public void Dispose()
+    private void DisposeHooks()
     {
-        _capture = null;
         _executeSlot?.Dispose();
         Volatile.Write(ref _executeSlot, null);
         _useAction?.Dispose();
         Volatile.Write(ref _useAction, null);
+    }
+
+    public void Dispose()
+    {
+        Volatile.Write(ref _capture, null);
+        DisposeHooks();
         _installAttempted = false;
     }
 
@@ -104,7 +107,7 @@ internal sealed unsafe class MemApiManualActions(
         if (hook is null)
             return 0;
         var original = hook.Original;
-        if (_capture is null || !framework.IsInFrameworkUpdateThread)
+        if (Volatile.Read(ref _capture) is null || !framework.IsInFrameworkUpdateThread)
             return original(self, slot);
 
         var previous = _slotActionId;
@@ -133,7 +136,7 @@ internal sealed unsafe class MemApiManualActions(
         {
             try
             {
-                if (_capture is { } capture && TryReadPress(self, actionId, targetId, out var press) && capture(press))
+                if (Volatile.Read(ref _capture) is { } capture && TryReadPress(self, actionId, targetId, out var press) && capture(press))
                 {
                     if (outAreaTargeted != null)
                         *outAreaTargeted = false;

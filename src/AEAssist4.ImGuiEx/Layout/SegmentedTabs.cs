@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.ImGuiEx.Automation;
+using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 
@@ -94,8 +95,9 @@ public static class SegmentedTabs
         }
 
         // 各分段
-        var gold = ImGui.GetColorU32(new Vector4(0.9f, 0.75f, 0.2f, 1f));
-        var textOnGold = ImGui.GetColorU32(new Vector4(0.11f, 0.12f, 0.15f, 1f));
+        var activeColor = UiColors.Accent();
+        var activeBg = ImGui.GetColorU32(activeColor);
+        var textOnActive = ImGui.GetColorU32(UiColors.TextOnColor(activeColor));
         var cursorX2 = barMin.X + framePad;
         for (var i = 0; i < labels.Count; i++)
         {
@@ -105,8 +107,8 @@ public static class SegmentedTabs
 
             if (i == active)
             {
-                drawList.AddRectFilled(segMin, segMax, gold, segHeight / 2f, ImDrawFlags.None);
-                drawList.AddText(new Vector2(cursorX2 + segPadX, segMin.Y + segPadY), textOnGold, label);
+                drawList.AddRectFilled(segMin, segMax, activeBg, segHeight / 2f, ImDrawFlags.None);
+                drawList.AddText(new Vector2(cursorX2 + segPadX, segMin.Y + segPadY), textOnActive, label);
             }
             else
             {

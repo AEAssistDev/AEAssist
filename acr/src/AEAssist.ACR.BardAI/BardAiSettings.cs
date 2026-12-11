@@ -105,7 +105,7 @@ public static class BardAiSettings
             .AddToggle(
                 AutoMitigation,
                 "ai.bard.auto_mitigation", // 自动减伤
-                "ai.bard.short.auto_mitigation", // 自动减伤
+                "ai.bard.short.auto_mitigation", // 行吟减伤
                 defaultValue: true,
                 sectionKey: "ai.bard.section.combat", // 战斗控制
                 descriptionKey: "ai.bard.auto_mitigation_hint",
@@ -161,15 +161,6 @@ public static class BardAiSettings
                 step: 0.5,
                 sectionKey: "ai.bard.section.timing", // 时机与冗余
                 descriptionKey: "ai.bard.iron_jaws_safety_hint")
-            .AddSliderSetting(
-                BurstStartGcd,
-                "ai.bard.burst_start_gcd", // 起手第几发 GCD 之后开团辅
-                DefaultBurstStartGcd,
-                minimum: MinBurstStartGcd,
-                maximum: MaxBurstStartGcd,
-                step: 1,
-                sectionKey: "ai.bard.section.opener", // 起手
-                descriptionKey: "ai.bard.burst_start_gcd_hint")
             // ── Popup 1 图标热键栏（5 单技能图标 + 3 复合宏热键） ──────────
             .AddHotkey(
                 HotkeyTroubadour,

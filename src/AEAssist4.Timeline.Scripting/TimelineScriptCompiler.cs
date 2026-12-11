@@ -61,11 +61,12 @@ public static class TimelineScriptCompiler
         var sourceHash = ComputeSourceHash(sources);
         var cacheDllPath = Path.Combine(cacheDirectory, sourceHash + ".dll");
         var cachePdbPath = Path.Combine(cacheDirectory, sourceHash + ".pdb");
+        var cacheShaPath = cacheDllPath + ".sha256";
         var relativePaths = CollectRelativePaths(sources);
 
-        if (!bypassCache && File.Exists(cacheDllPath))
+        if (!bypassCache && File.Exists(cacheDllPath) && File.Exists(cacheShaPath))
         {
-            var cacheResult = TryLoadFromCache(cacheDllPath, cachePdbPath, sourceHash, relativePaths);
+            var cacheResult = TryLoadFromCache(cacheDllPath, cachePdbPath, cacheShaPath, sourceHash, relativePaths);
             if (cacheResult is not null)
                 return cacheResult;
         }
@@ -75,6 +76,7 @@ public static class TimelineScriptCompiler
             cacheDirectory,
             cacheDllPath,
             cachePdbPath,
+            cacheShaPath,
             sourceHash,
             relativePaths,
             coreAssemblyDirectory,
@@ -84,6 +86,7 @@ public static class TimelineScriptCompiler
     private static TimelineScriptCompileResult? TryLoadFromCache(
         string cacheDllPath,
         string cachePdbPath,
+        string cacheShaPath,
         string sourceHash,
         string[] relativePaths)
     {
@@ -91,7 +94,18 @@ public static class TimelineScriptCompiler
         byte[]? pdbBytes;
         try
         {
+            if (!File.Exists(cacheShaPath))
+                return null;
+
+            var expectedSha256 = File.ReadAllText(cacheShaPath, Encoding.UTF8).Trim();
+            if (expectedSha256.Length != 64)
+                return null;
+
             dllBytes = File.ReadAllBytes(cacheDllPath);
+            var actualSha256 = Convert.ToHexStringLower(SHA256.HashData(dllBytes));
+            if (!string.Equals(expectedSha256, actualSha256, StringComparison.OrdinalIgnoreCase))
+                return null;
+
             pdbBytes = File.Exists(cachePdbPath) ? File.ReadAllBytes(cachePdbPath) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -145,6 +159,7 @@ public static class TimelineScriptCompiler
         string cacheDirectory,
         string cacheDllPath,
         string cachePdbPath,
+        string cacheShaPath,
         string sourceHash,
         string[] relativePaths,
         string? coreAssemblyDirectory,
@@ -209,7 +224,7 @@ public static class TimelineScriptCompiler
 
         var dllBytes = peStream.ToArray();
         var pdbBytes = pdbStream.ToArray();
-        TryWriteCacheAtomic(cacheDirectory, cacheDllPath, cachePdbPath, dllBytes, pdbBytes);
+        TryWriteCacheAtomic(cacheDirectory, cacheDllPath, cachePdbPath, cacheShaPath, dllBytes, pdbBytes);
 
         var alc = new TimelineScriptLoadContext("TimelineScript-" + sourceHash[..12]);
         try
@@ -314,6 +329,7 @@ public static class TimelineScriptCompiler
         string cacheDirectory,
         string cacheDllPath,
         string cachePdbPath,
+        string cacheShaPath,
         byte[] dllBytes,
         byte[] pdbBytes)
     {
@@ -323,11 +339,15 @@ public static class TimelineScriptCompiler
             var suffix = "." + Guid.NewGuid().ToString("N") + ".tmp";
             var tmpDll = cacheDllPath + suffix;
             var tmpPdb = cachePdbPath + suffix;
+            var tmpSha = cacheShaPath + suffix;
+            var dllSha256Hex = Convert.ToHexStringLower(SHA256.HashData(dllBytes));
 
             File.WriteAllBytes(tmpDll, dllBytes);
             File.WriteAllBytes(tmpPdb, pdbBytes);
+            File.WriteAllText(tmpSha, dllSha256Hex, Encoding.ASCII);
             File.Move(tmpDll, cacheDllPath, overwrite: true);
             File.Move(tmpPdb, cachePdbPath, overwrite: true);
+            File.Move(tmpSha, cacheShaPath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

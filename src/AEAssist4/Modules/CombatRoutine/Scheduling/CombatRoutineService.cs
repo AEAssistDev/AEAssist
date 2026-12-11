@@ -1,12 +1,14 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
+using AEAssist4.Framework;
 using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.OnlineData;
+using AEAssist4.Framework.Services;
 using Dalamud.Plugin;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,12 +17,11 @@ namespace AEAssist4.CombatRoutine;
 // CombatRoutine 调度服务的门面：`ICombatRoutineService`（UI 与外部请求）、`ICombatRoutineHost`（rotation
 // 生命周期）、`IActionExecutionHost`（提交与实时校验）三个接口都落在这一个对象上，共用同一份会话状态。
 // 按职责拆分为四个 partial 文件：主文件（生命周期与每帧编排）、Telemetry（日志门控与心跳）、
-// Timeline（外部时间轴选择与派发）、Execution（请求冻结、实时校验与提交）。
+// Timeline（外部时间轴选择与派发门面）、Execution（请求冻结、实时校验与提交）。
 [Service]
 public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IDisposable
 {
     private const int SnapshotSchemaVersion = 7;
-    private const int AoeOutlineDurationMs = 2_500;
     private readonly CombatScheduler _execution;
     private readonly EnemyAoeRecorder? _aoeRecorder;
     private readonly DamageMarkerTracker? _damageMarkers;
@@ -32,18 +33,17 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly IMemApiAction _actions;
     private readonly IMemApiManualActions? _manualActions;
     private readonly Func<ManualActionPress, bool> _captureManualAction;
-    private readonly CombatFrameHandler _runFrameHandler;
-    private TimelineInterpreter? _frameTimeline;
-    private IBindingDispatcher? _frameDispatcher;
+    private readonly CombatFrameHandler<(TimelineInterpreter Timeline, IBindingDispatcher Dispatcher)> _runFrameHandler;
+    private readonly TimelineSessionCoordinator? _timelineCoordinator;
+    private readonly TargetOutlineController? _targetOutlineController;
     private readonly IMemApiAura _auras;
     private readonly IMemApiClient _client;
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly CombatFramePublisher _frames;
     private readonly ICombatFrameSnapshotSource _source;
+    private readonly MemApiCombatFrameSnapshotSource? _nativeSource;
     private readonly ICombatFrameTargetSelector? _targetSelector;
-    private readonly IMemApiTargetOutline? _targetOutline;
-    private ((ulong ObjectId, uint DataId) Target, CombatFrameHeader Scope, long ExpiresAtMs)? _aoeOutline;
     // 真机世界探针：只读旁路，所有入口自带异常隔离；关掉时每帧只剩一次布尔判断。
     private readonly IWorldProbe _probe;
     // 视线拒绝记忆：ValidateLive 拿到游戏的 562 就记一笔，发布器把未过期的项上帧，选择时跳过它们。
@@ -77,7 +77,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         EnemyAoeRecorder? aoeRecorder = null,
         IMemApiDamageVfx? damageVfx = null,
         IMemApiManualActions? manualActions = null,
-        IMemApiData? data = null)
+        IMemApiData? data = null,
+        FrameworkDispatcher? frameworkDispatcher = null,
+        IClock? clock = null,
+        RuntimePathLayout? pathLayout = null,
+        TimelineSessionCoordinator? timelineCoordinator = null,
+        TargetOutlineController? targetOutlineController = null)
     {
         _actions = actions;
         _manualActions = manualActions;
@@ -87,6 +92,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _pluginInterface = pluginInterface;
         _bossModReborn = new(pluginInterface);
         _source = source;
+        _nativeSource = source as MemApiCombatFrameSnapshotSource;
         _dutyActions = new(configuration, actions, data);
         if (onlineData is not null && damageVfx is not null)
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
@@ -99,14 +105,15 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _aoeRecorder = aoeRecorder;
         _onlineData = onlineData;
         _targetSelector = targetSelector;
-        _targetOutline = targetOutline;
-        _timelineLoader = timelineLoader;
-        _timelineSnapshot = timelineSnapshot;
+        _timelineCoordinator = timelineCoordinator ?? new TimelineSessionCoordinator(
+            timelineLoader,
+            pluginInterface,
+            timelineSnapshot,
+            frameworkDispatcher,
+            clock,
+            pathLayout);
+        _targetOutlineController = targetOutlineController ?? new TargetOutlineController(targetOutline);
         _probe = probe;
-        _runtimeRoot = pluginInterface.AssemblyLocation?.Directory?.FullName
-            ?? Path.GetDirectoryName(typeof(CombatRoutineService).Assembly.Location)
-            ?? AppContext.BaseDirectory;
-        _pluginConfigDirectory = pluginInterface.GetPluginConfigDirectory();
         _frames = new CombatFramePublisher(source, new TargetMemory(), rejections: _rejections);
         _enabled = configuration.CombatRoutine.IsEnabled;
     }
@@ -148,7 +155,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     }
 
     private bool BurstDisabledAt(long nowMs) =>
-        !IsBurstEnabled || _timelineHoldsBurst || nowMs < _burstSuppressedUntilMs;
+        !IsBurstEnabled || (_timelineCoordinator?.HoldsBurst == true) || nowMs < _burstSuppressedUntilMs;
 
     public bool IsAoeEnabled
     {
@@ -248,15 +255,22 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 rotation.Rotation.SettingsValues = rotation.Ui.ContractSettings;
             }
             _processFrameCount++;
-            _frameTimeline = timeline;
-            _frameDispatcher = dispatcher;
-            if (!_frames.TryPublish(_runFrameHandler))
+            // 调度器显式禁用或停止且不在战斗/倒计时内，且没有任何依赖全量实体/状态/动作的旁路启用时，
+            // 跳过非玩家实体、状态与动作状态采样；进入战斗或倒计时瞬时由来源侧实时解禁。
+            var idleStopped = (!IsEnabled || IsStopped)
+                && !_auras.IsInCombat()
+                && _execution.LastFrame.Encounter.CountdownRemainingMs is null
+                && !_configuration.TargetSelector.Enabled
+                && !_probe.IsEnabled
+                && !_configuration.DebugRpc.Enabled;
+            _nativeSource?.SetIdleSampling(idleStopped);
+            if (!_frames.TryPublish((timeline, dispatcher), _runFrameHandler))
             {
                 _aoeRecorder?.Idle();
                 _damageMarkers?.Reset();
                 _hotbarPresses.Reset();
                 _execution.ResetManualActions();
-                ClearAoeOutline();
+                _targetOutlineController?.Clear();
             }
             EmitPublishDiagnostics(monotonicMs);
             EmitGaugeDiagnostics(monotonicMs);
@@ -266,18 +280,18 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         {
             _hotbarPresses.Reset();
             _execution.ResetManualActions();
-            ClearAoeOutline();
+            _targetOutlineController?.Clear();
             EmitPipelineFault(exception, monotonicMs);
         }
         finally
         {
-            _frameTimeline = null;
-            _frameDispatcher = null;
+            _nativeSource?.SetIdleSampling(false);
             _updating = false;
         }
     }
 
-    private void RunFrameFromPublisher(in CombatFrame frame) => RunFrame(in frame, _frameTimeline!, _frameDispatcher!);
+    private void RunFrameFromPublisher(in CombatFrame frame, (TimelineInterpreter Timeline, IBindingDispatcher Dispatcher) state)
+        => RunFrame(in frame, state.Timeline, state.Dispatcher);
 
     private void RunFrame(in CombatFrame publishedFrame, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
@@ -333,13 +347,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             CoreLogger.Info($"ACR state: executionGate={executionEnabled} enabled={IsEnabled} dead={isDead} betweenAreas={betweenAreas} occupied={occupied} paused={IsPaused} stopped={IsStopped}");
         timeline.SetPaused(effectivePaused || IsStopped || !executionEnabled);
         if (_rotation is { } active)
-            TickTimeline(in frame, active, timeline, dispatcher);
+            _timelineCoordinator?.Tick(in frame, active, timeline, dispatcher);
 
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
         if (finalBurstDisabled != frame.BurstDisabled)
             frame = frame with { BurstDisabled = finalBurstDisabled };
         _execution.ExecuteFrame(in frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
-        RefreshAoeOutline(frame, executionEnabled && !actionsSuppressed);
+        _targetOutlineController?.Refresh(frame, executionEnabled && !actionsSuppressed, IsPaused, IsStopped);
         if (executionEnabled && !effectivePaused && !IsStopped)
             _hotbarPresses.Advance(_actions, frame, state);
         else
@@ -398,34 +412,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
     }
 
-    private void RefreshAoeOutline(in CombatFrame frame, bool executionEnabled)
-    {
-        if (_aoeOutline is not { } outline)
-            return;
-
-        if (!frame.AoeDisabled && executionEnabled && !IsPaused && !IsStopped
-            && frame.Encounter is { InCombat: true, DutyState: DutyState.InProgress }
-            && frame.Header.RuntimeSessionId == outline.Scope.RuntimeSessionId
-            && frame.Header.TerritoryId == outline.Scope.TerritoryId
-            && frame.Header.SampledAtMs < outline.ExpiresAtMs
-            && frame.CurrentTarget.ObjectId != outline.Target.ObjectId
-            && TargetSelection.Admit(frame, outline.Target.ObjectId) == TargetAdmission.Admitted)
-            _targetOutline?.Update(outline.Target);
-        else
-            ClearAoeOutline();
-    }
-
-    private void ClearAoeOutline()
-    {
-        if (_aoeOutline is null)
-            return;
-        _aoeOutline = null;
-        _targetOutline?.Update(null);
-    }
-
     public void Dispose()
     {
-        DisposeTimelineScript();
+        _bossModReborn.Dispose();
+        _timelineCoordinator?.Dispose();
     }
 
     private IReadOnlyDictionary<string, SettingValue>? ProbeRotationSettings => _rotation?.Rotation.SettingsValues;
@@ -437,7 +427,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
         // rotation 切换是 publication 边界：先去掉旧包状态，才能允许其 session 关闭和 ALC 回收。
         _execution.UnloadPublication();
-        ClearAoeOutline();
+        _targetOutlineController?.Clear();
         _hotbarPresses.Reset();
         _execution.MarkEntered(false);
         _rotation = rotation;
@@ -450,7 +440,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var catalog = rotation?.Rotation is PackageRotationProxy package ? package.Metadata.ActionCatalog.Entries : [];
         _frames.ConfigureActions(catalog.Select(entry => new ActionSamplerEntry(entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution)).ToArray());
         // 换 rotation 就是换时间轴数据源：候选、生效项、用户的临时选择全部作废，下一帧重新解析。
-        ResetTimelineState();
+        _timelineCoordinator?.ResetSession();
         if (rotation != null)
         {
             _execution.InstallPublication(rotation.Rotation);

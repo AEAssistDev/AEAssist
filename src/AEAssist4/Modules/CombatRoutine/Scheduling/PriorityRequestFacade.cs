@@ -63,7 +63,16 @@ internal sealed class PriorityRequestFacade
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
         if (string.IsNullOrWhiteSpace(template.SourceKey) || template.TtlMs <= 0 || template.DeadlineMs is < 0 || !Enum.IsDefined(template.Lane) || !Enum.IsDefined(template.Weave) || !Enum.IsDefined(template.PriorityClass) || !Enum.IsDefined(template.InterruptionPolicy))
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.InvalidTemplate);
-        var catalog = rotation.ActionCatalog.Entries.FirstOrDefault(entry => entry.Key == template.ActionKey);
+        ActionCatalogEntry catalog = default;
+        var entries = rotation.ActionCatalog.Entries;
+        for (var index = 0; index < entries.Count; index++)
+        {
+            if (entries[index].Key == template.ActionKey)
+            {
+                catalog = entries[index];
+                break;
+            }
+        }
         if (string.IsNullOrWhiteSpace(catalog.Key.Value))
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.UnknownAction);
         var requiresBurst = CombatActionToggleGate.RequiresBurst(catalog);

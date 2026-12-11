@@ -165,6 +165,34 @@ public sealed class EnemyTargetRankerTests
         Assert.Equal(11UL, advice.ObjectId);
     }
 
+    [Fact]
+    public void OutOfCombatFrameWithoutHostileEntitiesSkipsExclusionScanningAndClearsStaleExclusions()
+    {
+        var invincibleQueries = 0;
+        var configuration = new Configuration
+        {
+            TargetSelector = new() { Enabled = true, KeepCurrentTarget = true }
+        };
+        var selector = new TargetSelectorService(configuration, Targets, [], () =>
+        {
+            invincibleQueries++;
+            return new HashSet<uint> { 325 };
+        });
+
+        var friendly = Enemy(11, 2) with { Category = CombatEntityCategory.Friendly, IsHostile = false, InCombat = false };
+        var outOfCombatIdle = Frame([friendly]) with
+        {
+            Encounter = default(EncounterSnapshot) with { InCombat = false, DutyState = DutyState.None, IsPvp = false },
+            Player = default(PlayerSnapshot) with { ObjectId = 1, InCombat = false },
+            Statuses = new StatusSnapshot[] { new(11, 325, null, 0, null) },
+            EnemyList = new(Availability.Available, default)
+        };
+        var provider = new AoeProvider(11);
+
+        Assert.False(selector.TrySelectTarget(outOfCombatIdle, provider, 1, out _, out _));
+        Assert.Equal(0, invincibleQueries);
+    }
+
     [Theory]
     [InlineData(false, DutyState.InProgress)]
     [InlineData(true, DutyState.None)]

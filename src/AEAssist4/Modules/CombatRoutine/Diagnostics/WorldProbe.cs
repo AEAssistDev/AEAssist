@@ -1,6 +1,7 @@
 using System.Text;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
@@ -11,7 +12,7 @@ namespace AEAssist4.CombatRoutine;
 // 真机世界探针：把 ACR 每帧看到的 CombatFrame 与提交瞬间读数写成 WORLD 结构化日志（格式见 WorldProbeLines / docs/world-probe.md）。
 // 禁用时零分配；所有入口自带异常隔离，不中断战斗链。
 [Service(typeof(IWorldProbe))]
-public sealed class WorldProbe : IWorldProbe
+public sealed class WorldProbe : IWorldProbe, IDisposable
 {
     // 与调度器 attempt 超时窗口（3000ms）一致，超过此时间未等到动作事件记为 miss。
     private const int AcceptWindowMs = 3_000;
@@ -25,6 +26,7 @@ public sealed class WorldProbe : IWorldProbe
     private readonly Configuration _configuration;
     private readonly IMemApiAction _actions;
     private readonly IMemApiAura _auras;
+    private readonly RuntimePathLayout? _pathLayout;
 
     // 环境变量覆盖：`AEASSIST_PROBE=0` 整份关掉、`=1` 强制打开（优先于配置）。
     // 存在的理由是"用户把日志交回来"这条流程里，改配置文件比设一次环境变量麻烦。
@@ -93,6 +95,8 @@ public sealed class WorldProbe : IWorldProbe
     private IJobPack? _trackerPack;
     private IJobProbeTracker? _tracker;
     private readonly ProbeSink _probeSink;
+    private readonly Action<IReadOnlyList<string>> _catalogUnloadedHandler;
+    private bool _disposed;
 
     // 当前帧的动画锁读数。`link` 行需要它，但它不在 `CombatFrame` 里，只能在宿主读接口时顺手带下去。
     private float? _currentAnimationLockMs;
@@ -102,25 +106,75 @@ public sealed class WorldProbe : IWorldProbe
     private string _lastUsedKey = string.Empty;
     private Contracts.ActionKind _lastUsedKind;
 
-    public WorldProbe(Configuration configuration, IMemApiAction actions, IMemApiAura auras)
+    public WorldProbe(Configuration configuration, IMemApiAction actions, IMemApiAura auras, RuntimePathLayout? pathLayout = null)
     {
         _configuration = configuration;
         _actions = actions;
         _auras = auras;
+        _pathLayout = pathLayout;
         _probeSink = new ProbeSink(this);
         _environmentOverride = ParseEnvironmentOverride(Environment.GetEnvironmentVariable("AEASSIST_PROBE"));
+        _catalogUnloadedHandler = CreateWeakUnloadHandler(new WeakReference<WorldProbe>(this));
+        JobPackCatalog.PacksUnloaded += _catalogUnloadedHandler;
+    }
+
+    private static Action<IReadOnlyList<string>> CreateWeakUnloadHandler(WeakReference<WorldProbe> weakProbe)
+    {
+        Action<IReadOnlyList<string>>? handler = null;
+        handler = unloadedPackIds =>
+        {
+            if (weakProbe.TryGetTarget(out var probe))
+                probe.OnPacksUnloaded(unloadedPackIds);
+            else
+                JobPackCatalog.PacksUnloaded -= handler;
+        };
+        return handler;
+    }
+
+    private void OnPacksUnloaded(IReadOnlyList<string> unloadedPackIds)
+    {
+        var currentPack = Volatile.Read(ref _trackerPack);
+        if (currentPack is null)
+            return;
+        for (var i = 0; i < unloadedPackIds.Count; i++)
+        {
+            if (string.Equals(unloadedPackIds[i], currentPack.Id, StringComparison.Ordinal))
+            {
+                ResetTracker();
+                return;
+            }
+        }
+    }
+
+    /// <summary>释放包 tracker 与包引用，避免阻断已卸载职业包 ALC 的回收。</summary>
+    public void ResetTracker()
+    {
+        Volatile.Write(ref _tracker, null);
+        Volatile.Write(ref _trackerPack, null);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        JobPackCatalog.PacksUnloaded -= _catalogUnloadedHandler;
+        ResetTracker();
     }
 
     /// <summary>设置入口。配置里关掉或环境变量 `AEASSIST_PROBE=0` 时，探针只剩每帧一次布尔判断。</summary>
     private ProbeSettings Settings => _configuration.Probe ??= new ProbeSettings();
 
-    private bool IsEnabled => _environmentOverride ?? Settings.Enabled;
+    public bool IsEnabled => _environmentOverride ?? Settings.Enabled;
 
     /// <summary>一帧结束时调用（`CombatRoutineService.RunFrame` 的末尾）。读取的都是本帧已发布的事实。</summary>
     public void ObserveFrame(in CombatFrame frame, IReadOnlyDictionary<string, SettingValue>? settings = null)
     {
         if (!IsEnabled)
+        {
+            ResetTracker();
             return;
+        }
         try
         {
             ObserveFrameCore(frame, settings);
@@ -140,7 +194,10 @@ public sealed class WorldProbe : IWorldProbe
         IReadOnlyDictionary<string, SettingValue>? settings = null)
     {
         if (!IsEnabled)
+        {
+            ResetTracker();
             return;
+        }
         try
         {
             var now = frame.Header.SampledAtMs;
@@ -203,7 +260,10 @@ public sealed class WorldProbe : IWorldProbe
         IReadOnlyDictionary<string, SettingValue>? settings = null)
     {
         if (!IsEnabled)
+        {
+            ResetTracker();
             return;
+        }
         try
         {
             var now = frame.Header.SampledAtMs;
@@ -255,7 +315,10 @@ public sealed class WorldProbe : IWorldProbe
     public void FlushSummary()
     {
         if (!IsEnabled || !_started)
+        {
+            ResetTracker();
             return;
+        }
         try
         {
             var builder = WorldProbeLines.Begin(_builder, "stop", _lastFrameMs);
@@ -291,6 +354,10 @@ public sealed class WorldProbe : IWorldProbe
         catch (Exception exception)
         {
             ReportFault("summary", exception, _lastFrameMs);
+        }
+        finally
+        {
+            ResetTracker();
         }
     }
 
@@ -336,7 +403,10 @@ public sealed class WorldProbe : IWorldProbe
         WorldProbeLines.Field(builder, "logLevel", CoreLogger.MinimumLevel.ToString());
         WorldProbeLines.Field(builder, "mchAoe", _configuration.CombatRoutine.VerboseLog);
         WorldProbeLines.Field(builder, "env", _environmentOverride?.ToString() ?? "config");
-        builder.Append(" | baseDir=").Append(App.BaseDirectory);
+        var baseDir = !string.IsNullOrEmpty(App.BaseDirectory)
+            ? App.BaseDirectory
+            : _pathLayout?.RuntimeRoot ?? string.Empty;
+        builder.Append(" | baseDir=").Append(baseDir);
         Emit(builder);
     }
 
@@ -597,19 +667,18 @@ public sealed class WorldProbe : IWorldProbe
             pack = JobPackRegistry.For(job);
         if (pack is null)
         {
-            _trackerPack = null;
-            _tracker = null;
+            ResetTracker();
             return null;
         }
 
         // 包重注册（热重载/训练切换）后，旧 tracker 里的跨帧状态属于旧包，必须整只换掉而不是复用。
-        if (!ReferenceEquals(pack, _trackerPack))
+        if (!ReferenceEquals(pack, Volatile.Read(ref _trackerPack)))
         {
-            _trackerPack = pack;
-            _tracker = pack.Client.CreateProbeTracker();
+            Volatile.Write(ref _trackerPack, pack);
+            Volatile.Write(ref _tracker, pack.Client.CreateProbeTracker());
         }
 
-        return _tracker;
+        return Volatile.Read(ref _tracker);
     }
 
     // 职业无关的量谱行：首帧、或量谱种类变化时写一行 `gauge=<Kind>`。无包也写：

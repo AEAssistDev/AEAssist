@@ -9,7 +9,7 @@ using Xunit;
 // 两个同名枚举的数值不一样：Contracts 那个是 catalog 声明（Gcd/Ogcd/Item/Potion/Virtual），MemApi 那个是
 // 提交时告诉宿主的种类（Action/Item/Potion）。下面只起别名、不引 `using AEAssist4.Framework.MemApi;`——
 // 那个命名空间一进来，裸的 `ActionKind` 就歧义了。
-using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
+using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 using AEAssist4.JobPack.Bard;

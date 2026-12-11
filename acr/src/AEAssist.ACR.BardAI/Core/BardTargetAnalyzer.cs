@@ -39,7 +39,7 @@ public static class BardTargetAnalyzer
     private const long MinDotLifeRemainingMs = 12_000;
 
     /// <summary>在单帧栈上分析主目标、第二 DoT 焦点目标与 AoE 覆盖（零堆分配）。</summary>
-    public static BardTargetInfo Analyze(ICombatFrame frame, BardTimelineState timeline, long timelineNowMs)
+    public static BardTargetInfo Analyze(ICombatFrame frame, AcrTimelineView timeline, long timelineNowMs)
     {
         if (!TargetQuery.TryAttackTarget(frame, out var primary, out var nativeTargetId, WeaponRangeYalms))
             return default;
@@ -112,7 +112,7 @@ public static class BardTargetAnalyzer
     private static long ReadStormRemainingMs(ICombatFrame frame, ulong objectId) =>
         Math.Max(0L, FrameQuery.OwnedStatusRemaining(frame, objectId, BardJobStatusIds.Stormbite, BardJobStatusIds.Windbite) ?? 0L);
 
-    private static bool IsDyingTarget(in EntitySnapshot entity, BardTimelineState timeline, long timelineNowMs)
+    private static bool IsDyingTarget(in EntitySnapshot entity, AcrTimelineView timeline, long timelineNowMs)
     {
         if (entity.IsDummy == true)
             return false;

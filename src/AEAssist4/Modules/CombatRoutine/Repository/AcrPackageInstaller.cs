@@ -37,11 +37,11 @@ public static class AcrPackageInstaller
         PropertyNameCaseInsensitive = true,
     };
 
-    /// <summary>校验字节数组的 SHA-256（期望值为空时视为跳过校验）。</summary>
+    /// <summary>校验字节数组的 SHA-256（期望值为空或格式非法时均返回 false）。</summary>
     public static bool VerifySha256(ReadOnlySpan<byte> bytes, string? expectedHex)
     {
         if (string.IsNullOrWhiteSpace(expectedHex))
-            return true;
+            return false;
 
         if (!AcrRepositoryManifest.IsValidSha256Hex(expectedHex))
             return false;

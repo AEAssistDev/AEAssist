@@ -5,7 +5,7 @@ using AEAssist4.Simulation;
 using Xunit;
 // 提交时给的是 MemApi 那个 `ActionKind`（Action/Item/Potion），不是 Contracts 的 catalog 声明枚举。
 // 别名约定同 `SimulatedActionTableTests`。
-using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
+using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;

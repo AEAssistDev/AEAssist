@@ -1,7 +1,7 @@
 using AEAssist.ACR.BardAI.Core;
 using AEAssist4.CombatRoutine.Contracts;
 
-[assembly: CombatRoutinePackage("AEAssist.ACR.BardAI")]
+[assembly: CombatRoutinePackage("AEAssist.ACR.BardAI", ContractVersion = CombatRoutineContractVersion.Current)]
 
 namespace AEAssist.ACR.BardAI;
 

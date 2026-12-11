@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using System.Text.Json;
 using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Core;
 using AEAssist4.ACR.Common;
@@ -747,6 +748,87 @@ public sealed class AcrCommonTests
         entry.Key, Availability.Available, entry.CanonicalId, resolvedId, true, true,
         2_500, 0, 1, 1, 0, 0, 600, 0, 25, entry.TargetCompatibility,
         IsOffCooldown: true, IsResourceSufficient: true);
+
+    [Fact]
+    public void PriorityDebugPanelBaseFormatsRelativeTimestampsAndBuildsCopyText()
+    {
+        Assert.Equal("00:00.0", PriorityDebugPanelBase.FormatTraceTimestamp(5_000, 5_000));
+        Assert.Equal("00:02.5", PriorityDebugPanelBase.FormatTraceTimestamp(7_500, 5_000));
+        Assert.Equal("01:05.4", PriorityDebugPanelBase.FormatTraceTimestamp(70_400, 5_000));
+
+        DecisionTraceEntry[] traces =
+        [
+            new(5_000, ResolverLane.Gcd, "rule-a", new("heavy-shot")),
+            new(7_500, ResolverLane.Ogcd, "rule-b", new("bloodletter")),
+        ];
+        var copied = PriorityDebugPanelBase.BuildTraceCopyText(traces, 5_000);
+        Assert.Contains("[00:02.5] Ogcd rule-b bloodletter", copied, StringComparison.Ordinal);
+        Assert.Contains("[00:00.0] Gcd rule-a heavy-shot", copied, StringComparison.Ordinal);
+        Assert.True(copied.IndexOf("rule-b", StringComparison.Ordinal) < copied.IndexOf("rule-a", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void JobPacksKeepFactsHashInSyncWithJobFactsHasher()
+    {
+        Assert.Equal(WarriorJobFacts.FactsHash, WarriorJobFacts.ComputeFactsHash());
+        Assert.Equal(WhiteMageJobFacts.FactsHash, WhiteMageJobFacts.ComputeFactsHash());
+        Assert.Equal(MachinistJobFacts.FactsHash, MachinistJobFacts.ComputeFactsHash());
+    }
+
+    [Theory]
+    [InlineData("BardAI")]
+    [InlineData("MachinistAI")]
+    [InlineData("WarriorAI")]
+    [InlineData("WhiteMageAI")]
+    [InlineData("PictomancerAI")]
+    public void AllProductionAcrsHaveSymmetricLocKeysChangelogAndDebugPanel(string folder)
+    {
+        var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder);
+        var assemblyPath = Path.Combine(packageDir, folder + ".dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+
+        var assembly = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var zhResource = Assert.Single(assembly.GetManifestResourceNames(), n => n.EndsWith(".loc.zh-CN.json", StringComparison.OrdinalIgnoreCase));
+        var enResource = Assert.Single(assembly.GetManifestResourceNames(), n => n.EndsWith(".loc.en.json", StringComparison.OrdinalIgnoreCase));
+
+        using var zhDoc = JsonDocument.Parse(assembly.GetManifestResourceStream(zhResource)!);
+        using var enDoc = JsonDocument.Parse(assembly.GetManifestResourceStream(enResource)!);
+        var zhKeys = zhDoc.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var enKeys = enDoc.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+
+        Assert.Empty(zhKeys.Except(enKeys, StringComparer.Ordinal));
+        Assert.Empty(enKeys.Except(zhKeys, StringComparer.Ordinal));
+
+        var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var rotation = package.CreateRotation(info.RotationId).Freeze();
+
+        Assert.NotEmpty(rotation.Ui.Changelog);
+        Assert.NotEmpty(rotation.StandalonePanels);
+        Assert.Contains(rotation.StandalonePanels, p => p is PriorityDebugPanelBase);
+
+        foreach (var entry in rotation.Ui.Changelog)
+        {
+            Assert.Contains(entry.TitleKey, zhKeys);
+            foreach (var itemKey in entry.ItemKeys)
+                Assert.Contains(itemKey, zhKeys);
+        }
+        foreach (var ctrl in rotation.Ui.Controls.Concat(rotation.Ui.Settings))
+        {
+            Assert.Contains(ctrl.LabelKey, zhKeys);
+            if (!string.IsNullOrEmpty(ctrl.ShortLabelKey))
+                Assert.Contains(ctrl.ShortLabelKey, zhKeys);
+            if (!string.IsNullOrEmpty(ctrl.SectionKey))
+                Assert.Contains(ctrl.SectionKey, zhKeys);
+            if (!string.IsNullOrEmpty(ctrl.DescriptionKey))
+                Assert.Contains(ctrl.DescriptionKey, zhKeys);
+        }
+        foreach (var hk in rotation.Ui.Hotkeys)
+            Assert.Contains(hk.LabelKey, zhKeys);
+        foreach (var panel in rotation.StandalonePanels)
+            Assert.Contains(panel.TitleKey, zhKeys);
+    }
 
     private sealed class SpyCombatFrame(CombatFrame inner, bool? reachabilityResult) : ICombatFrame
     {

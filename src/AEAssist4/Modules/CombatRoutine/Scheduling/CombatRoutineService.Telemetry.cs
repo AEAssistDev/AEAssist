@@ -38,9 +38,6 @@ public sealed partial class CombatRoutineService
     private LogChangeGate _targetResolveGate;
     // 目录声明把作者意图里的目标改掉时的那条 Warning（键取生效的目标种类：枚举不进 key，见上面那条注释）。
     private LogChangeGate _declaredTargetGate;
-    // 时间轴两条静默 continue 各一个集合：键直接取包内的声明键（已存在的字符串），不拼新的。
-    private LogOnceSet _timelineHotkeyMissGate;
-    private LogOnceSet _timelineRequestMissGate;
 
     // 帧发布回调抛异常时的故障日志。首条记录完整堆栈，后续重复异常按类型折叠成计数，避免高频异常引发框架线程上的同步落盘与 I/O 阻塞。
     private void EmitPipelineFault(Exception exception, long monotonicMs)
@@ -127,7 +124,7 @@ public sealed partial class CombatRoutineService
             + $"plan={plan?.State.ToString() ?? "Idle"}/{plan?.PlanKey ?? "-"} step={plan?.StepKey ?? "-"}#{plan?.StepIndex ?? -1} abort={plan?.AbortReason.ToString() ?? "-"} "
             + $"window[{windowText}] last={lastText} lastError={_execution.LastResult.ErrorCode} "
             + $"pull={_execution.PullWindowRemainingMs}ms "
-            + $"timeline={_activeTimelineName ?? "<none>"} candidates={_timelineCandidates.Count}");
+            + $"timeline={_timelineCoordinator?.ActiveTimelineName ?? "<none>"} candidates={_timelineCoordinator?.CandidateCount ?? 0}");
     }
 
     // 本区间跳帧的主导原因（增量最大的那一个）。返回稳定序号供门控判"变没变"，
@@ -190,8 +187,7 @@ public sealed partial class CombatRoutineService
         _resolveMissGate.Reset();
         _targetResolveGate.Reset();
         _declaredTargetGate.Reset();
-        _timelineHotkeyMissGate.Reset();
-        _timelineRequestMissGate.Reset();
+        _timelineCoordinator?.ResetDispatchGates();
         // 目标准入的两份会话状态：日志门控 + 视线拒绝记忆。不一起清的话，上一个 ACR 挡过的目标
         // 会在新 ACR 的前 400ms 里继续被跳过，而日志里看不出这是跨会话的残留。
         _targetAdmissionLog.Reset();

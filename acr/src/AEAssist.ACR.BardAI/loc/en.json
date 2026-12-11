@@ -62,7 +62,7 @@
   "ai.bard.short.auto_potion": "Potion",
   "ai.bard.auto_mitigation": "Auto Mitigation",
   "ai.bard.auto_mitigation_hint": "Respond to host raidwide damage detection with Troubadour (skipped if an ally ranged mitigation is already active)",
-  "ai.bard.short.auto_mitigation": "Auto Mit",
+  "ai.bard.short.auto_mitigation": "Troubadour",
   "ai.bard.hold_apex": "Hold Apex Arrow",
   "ai.bard.hold_apex_hint": "Hold Apex Arrow and pool Soul Voice for upcoming phases, adds, or burst windows",
   "ai.bard.short.hold_apex": "Hold Apex",

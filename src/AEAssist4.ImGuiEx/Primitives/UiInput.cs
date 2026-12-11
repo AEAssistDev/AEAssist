@@ -13,8 +13,12 @@ public static class UiInput
 {
     /// <summary>浮点滑杆。</summary>
     public static bool SliderFloat(string label, ref float value, float min, float max)
+        => SliderFloat(label, ref value, min, max, "%.3f");
+
+    /// <summary>浮点滑杆（带自定义格式串）。</summary>
+    public static bool SliderFloat(string label, ref float value, float min, float max, string format)
     {
-        var changed = ImGui.SliderFloat(label, ref value, min, max);
+        var changed = ImGui.SliderFloat(label, ref value, min, max, format);
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(UiWidgetRole.SliderFloat, label, valueText: value.ToString("G6", CultureInfo.InvariantCulture));
         return changed;

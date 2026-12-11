@@ -92,10 +92,12 @@ public sealed partial class RotationUiService
         }
         public bool SetHotkey(string key, bool enabled, HotkeyChord chord)
         {
-            if (_closed || chord.KeyCode <= 0 || !Definition.Hotkeys.Any(item => item.Key == key))
+            if (_closed || chord.KeyCode < 0 || !Definition.Hotkeys.Any(item => item.Key == key))
                 return false;
 
-            _hotkeys[key] = new(enabled, chord);
+            // KeyCode == 0 表示清除键位，归零修饰键避免残留无主键的 Ctrl/Shift/Alt。
+            var normalized = chord.KeyCode == 0 ? default : chord;
+            _hotkeys[key] = new(enabled, normalized);
             // 生效键位参与候选排序（组合键具体度），所以热键变更也要重排。
             _hotkeyOrderDirty = true;
             _hotkeysDirty = true;
@@ -103,6 +105,7 @@ public sealed partial class RotationUiService
             _hotkeyStore.QueueSave(new(Owner.Rotation, new(_hotkeys, StringComparer.Ordinal)), ++_hotkeyRevision);
             return true;
         }
+        public bool ClearHotkey(string key) => SetHotkey(key, enabled: false, default);
         public (bool Enabled, HotkeyChord Chord) ReadHotkey(string key)
             => _hotkeys.TryGetValue(key, out var value) ? (value.Enabled, value.Chord) : (false, default);
         public HostPreferenceRead ReadPreference(HostPreferenceKey key, SettingValueKind kind) => !_preferences.TryGetValue(key, out var value) ? new(HostPreferenceReadKind.UnknownPreference, default) : value.Kind != kind ? new(HostPreferenceReadKind.WrongKind, default) : new(HostPreferenceReadKind.Found, value);

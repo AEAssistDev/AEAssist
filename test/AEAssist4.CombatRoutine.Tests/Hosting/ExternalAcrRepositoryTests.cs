@@ -178,6 +178,7 @@ public sealed class ExternalAcrRepositoryTests
             Assert.NotNull(source.Manifest);
 
             Assert.True(await service.InstallPackageAsync("https://github.com/owner/repo", "DemoAcr", ct));
+            Assert.Equal(["DemoAcr"], unloaded);
             Assert.Single(reloaded, "DemoAcr");
 
             var installedDll = Path.Combine(acrRoot, "DemoAcr", "DemoAcr.dll");
@@ -192,7 +193,7 @@ public sealed class ExternalAcrRepositoryTests
             Assert.Contains("https://cdn.example.com/DemoAcr-v1.2.3.zip", requestedUrls);
 
             Assert.True(service.UninstallPackage("DemoAcr"));
-            Assert.Single(unloaded, "DemoAcr");
+            Assert.Equal(["DemoAcr", "DemoAcr"], unloaded);
             Assert.False(Directory.Exists(Path.Combine(acrRoot, "DemoAcr")));
             Assert.False(service.Snapshot.InstalledByFolder.ContainsKey("DemoAcr"));
             _ = config;
@@ -335,6 +336,251 @@ public sealed class ExternalAcrRepositoryTests
     }
 
     [Fact]
+    public async Task RejectsMissingSha256DuringZipAndFileInstallation()
+    {
+        Assert.False(AcrPackageInstaller.VerifySha256([1, 2, 3], null));
+        Assert.False(AcrPackageInstaller.VerifySha256([1, 2, 3], string.Empty));
+        Assert.False(AcrPackageInstaller.VerifySha256([1, 2, 3], "   "));
+
+        var ct = TestContext.Current.CancellationToken;
+        using var dir = new TemporaryDirectory();
+        var acrRoot = Path.Combine(dir.Path, "ACR");
+
+        var validZip = BuildZip(("NoHashZipAcr/NoHashZipAcr.dll", [1, 2]));
+        var dllBytes = new byte[] { 3, 4 };
+
+        var manifestJson = """
+            {
+              "schemaVersion": 1,
+              "packages": [
+                {
+                  "folderName": "NoHashZipAcr",
+                  "contractVersion": 2,
+                  "downloadUrl": "https://127.0.0.1/nohash.zip"
+                },
+                {
+                  "folderName": "NoHashFilesAcr",
+                  "contractVersion": 2,
+                  "files": [
+                    { "path": "NoHashFilesAcr.dll", "url": "https://127.0.0.1/NoHashFilesAcr.dll" }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        var handler = new StubHttpMessageHandler(req => req.RequestUri!.AbsoluteUri switch
+        {
+            "https://127.0.0.1/acr-repo.json" => StubHttpMessageHandler.Text(HttpStatusCode.OK, manifestJson),
+            "https://127.0.0.1/nohash.zip" => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, validZip),
+            "https://127.0.0.1/NoHashFilesAcr.dll" => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, dllBytes),
+            _ => StubHttpMessageHandler.Empty(HttpStatusCode.NotFound),
+        });
+
+        var (service, manager) = CreateRepositoryService(dir.Path, acrRoot, handler, _ => { }, _ => true);
+        using (manager)
+        using (service)
+        {
+            Assert.True(service.AddSource("https://127.0.0.1/acr-repo.json", "Local", out _));
+            Assert.True(await service.ProbeSourceAsync("https://127.0.0.1/acr-repo.json", ct));
+
+            Assert.False(await service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "NoHashZipAcr", ct));
+            Assert.Contains("SHA-256", service.Snapshot.OperationsByFolder["NoHashZipAcr"].Error, StringComparison.OrdinalIgnoreCase);
+            Assert.False(Directory.Exists(Path.Combine(acrRoot, "NoHashZipAcr")));
+
+            Assert.False(await service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "NoHashFilesAcr", ct));
+            Assert.Contains("SHA-256", service.Snapshot.OperationsByFolder["NoHashFilesAcr"].Error, StringComparison.OrdinalIgnoreCase);
+            Assert.False(Directory.Exists(Path.Combine(acrRoot, "NoHashFilesAcr")));
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentInstallForSameFolderIsGuardedAndSequentialRetrySucceeds()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var dir = new TemporaryDirectory();
+        var acrRoot = Path.Combine(dir.Path, "ACR");
+        var zipBytes = BuildZip(("GuardAcr/GuardAcr.dll", [1, 2, 3]));
+        var zipHash = Sha256Hex(zipBytes);
+
+        var manifestJson = $$"""
+            {
+              "schemaVersion": 1,
+              "packages": [
+                {
+                  "folderName": "GuardAcr",
+                  "contractVersion": 2,
+                  "downloadUrl": "https://127.0.0.1/guard.zip",
+                  "sha256": "{{zipHash}}"
+                }
+              ]
+            }
+            """;
+
+        var downloadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDownload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var zipRequestCount = 0;
+
+        var handler = new AsyncStubHttpMessageHandler(async (req, token) =>
+        {
+            var url = req.RequestUri!.AbsoluteUri;
+            if (url == "https://127.0.0.1/acr-repo.json")
+                return StubHttpMessageHandler.Text(HttpStatusCode.OK, manifestJson);
+
+            if (url == "https://127.0.0.1/guard.zip")
+            {
+                Interlocked.Increment(ref zipRequestCount);
+                downloadStarted.TrySetResult();
+                await releaseDownload.Task.WaitAsync(token);
+                return StubHttpMessageHandler.Bytes(HttpStatusCode.OK, zipBytes);
+            }
+
+            return StubHttpMessageHandler.Empty(HttpStatusCode.NotFound);
+        });
+
+        var (service, manager) = CreateRepositoryService(dir.Path, acrRoot, handler, _ => { }, _ => true);
+        using (manager)
+        using (service)
+        {
+            Assert.True(service.AddSource("https://127.0.0.1/acr-repo.json", "Local", out _));
+            Assert.True(await service.ProbeSourceAsync("https://127.0.0.1/acr-repo.json", ct));
+
+            var firstTask = service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "GuardAcr", ct);
+            await downloadStarted.Task.WaitAsync(ct);
+
+            // 同名包在途安装期间，并发安装请求应被立即拒绝且不覆盖进行中的状态。
+            Assert.False(await service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "guardacr", ct));
+            Assert.Equal(AcrPackageOperationState.Downloading, service.Snapshot.OperationsByFolder["GuardAcr"].State);
+
+            releaseDownload.TrySetResult();
+            Assert.True(await firstTask);
+            Assert.Equal(1, Volatile.Read(ref zipRequestCount));
+            Assert.Equal(AcrPackageOperationState.Succeeded, service.Snapshot.OperationsByFolder["GuardAcr"].State);
+
+            // 安装完成后保护锁已释放，后续重新安装应可再次执行。
+            Assert.True(await service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "GuardAcr", ct));
+            Assert.Equal(2, Volatile.Read(ref zipRequestCount));
+        }
+    }
+
+    [Fact]
+    public async Task InstallUnloadsViaFrameworkDispatcherBeforeCommitAndAbortsWhenUnloadFails()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var dir = new TemporaryDirectory();
+        var acrRoot = Path.Combine(dir.Path, "ACR");
+        var zipBytes = BuildZip(("DispatchAcr/DispatchAcr.dll", [7, 8, 9]));
+        var zipHash = Sha256Hex(zipBytes);
+
+        var manifestJson = $$"""
+            {
+              "schemaVersion": 1,
+              "packages": [
+                {
+                  "folderName": "DispatchAcr",
+                  "contractVersion": 2,
+                  "downloadUrl": "https://127.0.0.1/dispatch.zip",
+                  "sha256": "{{zipHash}}"
+                }
+              ]
+            }
+            """;
+
+        var handler = new StubHttpMessageHandler(req => req.RequestUri!.AbsoluteUri switch
+        {
+            "https://127.0.0.1/acr-repo.json" => StubHttpMessageHandler.Text(HttpStatusCode.OK, manifestJson),
+            "https://127.0.0.1/dispatch.zip" => StubHttpMessageHandler.Bytes(HttpStatusCode.OK, zipBytes),
+            _ => StubHttpMessageHandler.Empty(HttpStatusCode.NotFound),
+        });
+
+        // 1. 验证 unloadOverride 返回 false 时禁止落盘覆盖。
+        var (blockedService, blockedManager) = CreateRepositoryService(dir.Path, acrRoot, handler, _ => { }, _ => false);
+        using (blockedManager)
+        using (blockedService)
+        {
+            Assert.True(blockedService.AddSource("https://127.0.0.1/acr-repo.json", "Local", out _));
+            Assert.True(await blockedService.ProbeSourceAsync("https://127.0.0.1/acr-repo.json", ct));
+            Assert.False(await blockedService.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "DispatchAcr", ct));
+            Assert.Equal(AcrPackageOperationState.Failed, blockedService.Snapshot.OperationsByFolder["DispatchAcr"].State);
+            Assert.False(Directory.Exists(Path.Combine(acrRoot, "DispatchAcr")));
+        }
+
+        // 2. 验证经 FrameworkDispatcher 投递卸载后才执行 CommitStagedFolder，然后再投递 Reload。
+        var dispatcher = new FrameworkDispatcher();
+        dispatcher.MarkFrameworkThread();
+
+        var (service, manager) = CreateRepositoryServiceWithDispatcher(dir.Path, acrRoot, dispatcher, handler);
+        using (manager)
+        using (service)
+        {
+            Assert.True(service.AddSource("https://127.0.0.1/acr-repo.json", "Local", out _));
+            Assert.True(await service.ProbeSourceAsync("https://127.0.0.1/acr-repo.json", ct));
+
+            var installTask = service.InstallPackageAsync("https://127.0.0.1/acr-repo.json", "DispatchAcr", ct);
+
+            // 轮询等待安装协程推进到卸载投递点（在框架排空之前，目标目录尚不应落盘）。
+            for (var i = 0; i < 40 && !installTask.IsCompleted; i++)
+            {
+                await Task.Delay(10, ct);
+                if (i == 3)
+                {
+                    Assert.False(File.Exists(Path.Combine(acrRoot, "DispatchAcr", "DispatchAcr.dll")));
+                    dispatcher.OnFrameworkUpdate();
+                    break;
+                }
+            }
+
+            Assert.True(await installTask);
+            Assert.True(File.Exists(Path.Combine(acrRoot, "DispatchAcr", "DispatchAcr.dll")));
+
+            // 排空提交后投递的 Reload 回调：未完整编译为 ACR DLL，应留下 PrepareFailed 记录而非未处理异常。
+            dispatcher.OnFrameworkUpdate();
+        }
+    }
+
+    [Fact]
+    public async Task DisposeCancelsAndWaitsForInFlightBackgroundTasksBeforeDisposingTransport()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var dir = new TemporaryDirectory();
+        var acrRoot = Path.Combine(dir.Path, "ACR");
+
+        var requestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workerFinished = 0;
+
+        var handler = new AsyncStubHttpMessageHandler(async (_, token) =>
+        {
+            requestStarted.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            catch (OperationCanceledException)
+            {
+                cancellationObserved.TrySetResult();
+                await Task.Delay(40, CancellationToken.None);
+                Volatile.Write(ref workerFinished, 1);
+                throw;
+            }
+
+            return StubHttpMessageHandler.Empty(HttpStatusCode.OK);
+        });
+
+        var (service, manager) = CreateRepositoryService(dir.Path, acrRoot, handler, _ => { }, _ => true);
+        using (manager)
+        {
+            Assert.True(service.AddSource("https://127.0.0.1/acr-repo.json", "Local", out _));
+            await requestStarted.Task.WaitAsync(ct);
+
+            service.Dispose();
+
+            await cancellationObserved.Task.WaitAsync(ct);
+            Assert.Equal(1, Volatile.Read(ref workerFinished));
+        }
+    }
+
+    [Fact]
     public void LocalizationFilesContainAllExternalAcrAndStudioKeys()
     {
         var repoRoot = LocateRepoRoot();
@@ -401,6 +647,26 @@ public sealed class ExternalAcrRepositoryTests
         Action<string> reloadCallback,
         Func<string, bool> unloadCallback)
     {
+        var (manager, config, pluginInterface) = CreateManagerCore(rootDir, acrRoot);
+        var service = new AcrRepositoryService(config, pluginInterface, manager, handler, reloadCallback, unloadCallback);
+        return (service, manager);
+    }
+
+    private static (AcrRepositoryService Service, RotationManager Manager) CreateRepositoryServiceWithDispatcher(
+        string rootDir,
+        string acrRoot,
+        FrameworkDispatcher dispatcher,
+        HttpMessageHandler handler)
+    {
+        var (manager, config, pluginInterface) = CreateManagerCore(rootDir, acrRoot);
+        var service = new AcrRepositoryService(config, pluginInterface, manager, dispatcher, handler);
+        return (service, manager);
+    }
+
+    private static (RotationManager Manager, Configuration Config, IDalamudPluginInterface PluginInterface) CreateManagerCore(
+        string rootDir,
+        string acrRoot)
+    {
         var pluginDir = Path.Combine(rootDir, "plugin");
         var configDir = Path.Combine(rootDir, "config");
         Directory.CreateDirectory(pluginDir);
@@ -442,8 +708,7 @@ public sealed class ExternalAcrRepositoryTests
             new TimelineInterpreter());
         manager.SetAcrRootDirectory(acrRoot);
 
-        var service = new AcrRepositoryService(config, pluginInterface, manager, handler, reloadCallback, unloadCallback);
-        return (service, manager);
+        return (manager, config, pluginInterface);
     }
 
     private static byte[] BuildZip(params (string Path, byte[] Content)[] entries)
@@ -484,6 +749,12 @@ public sealed class ExternalAcrRepositoryTests
             new(code) { Content = new ByteArrayContent(bytes) };
 
         public static HttpResponseMessage Empty(HttpStatusCode code) => new(code);
+    }
+
+    private sealed class AsyncStubHttpMessageHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => responder(request, cancellationToken);
     }
 
     private sealed class StubLocalization : ILocalization

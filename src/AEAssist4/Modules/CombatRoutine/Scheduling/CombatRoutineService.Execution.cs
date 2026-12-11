@@ -274,20 +274,11 @@ public sealed partial class CombatRoutineService
         if (isAction)
             _hotbarPresses.Pulse(_actions, adjusted, state.NowMs);
 
-        var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.ActionKind.Item : Framework.MemApi.ActionKind.Action, target);
+        var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.NativeActionKind.Item : Framework.MemApi.NativeActionKind.Action, target);
         if (result.Succeeded && before is not null)
             _hotbarPresses.Track(before, _actions.ReadActionQueue(), adjusted, target.ObjectId, _execution.LastFrame, state);
-        var frame = _execution.LastFrame;
-        var aoe = frame.AoeTargeting;
-        if (result.Succeeded && aoe.IsValid && intent.ActionKey == aoe.ActionKey
-            && intent.Target.Kind == ActionTargetKind.ObjectId && target.Kind == ResolvedActionTargetKind.ObjectId
-            && target.ObjectId == aoe.ObjectId && target.FrozenDataId is { } dataId)
-        {
-            if (target.ObjectId != frame.CurrentTarget.ObjectId)
-                _aoeOutline = ((target.ObjectId, dataId), frame.Header, state.NowMs + AoeOutlineDurationMs);
-            else
-                ClearAoeOutline();
-        }
+        if (result.Succeeded)
+            _targetOutlineController?.ObserveSubmitted(_execution.LastFrame, intent, target, state.NowMs);
         // 探针在 `TryUseAction` 之后读：提交瞬间的"可用性/复唱/射程"读数与动作结果必须在同一行里，
         // 否则事后对不上"这一发是为什么出去的"。`LastFrame` 就是本帧 ACR 看过的那份帧。
         _probe.ObserveUse(intent, actualId, target, result, _execution.LastFrame, ProbeRotationSettings);

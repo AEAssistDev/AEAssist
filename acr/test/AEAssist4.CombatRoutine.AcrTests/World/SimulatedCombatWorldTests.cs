@@ -10,7 +10,7 @@ using Xunit;
 // 两个同名枚举的数值不一样：Contracts 那个是 catalog 声明（Gcd/Ogcd/Item/Potion/Virtual），MemApi 那个是
 // 提交时告诉宿主的种类（Action/Item/Potion）。两个都起别名。
 using ContractsActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
-using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
+using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 

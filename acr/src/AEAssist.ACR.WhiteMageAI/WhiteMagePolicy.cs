@@ -14,6 +14,16 @@ internal sealed class WhiteMagePolicy
     private long _lastObservedSampledAtMs = NeverMs;
     private long _combatStartSampledAtMs = NeverMs;
 
+    public DecisionTraceRing Trace { get; } = new(24);
+    public bool TraceCapturePaused { get; set; }
+    public byte Lily { get; private set; }
+    public byte BloodLily { get; private set; }
+    public long LilyTimerMs { get; private set; }
+    public uint PlayerMp { get; private set; }
+    public byte SacredSightStacks { get; private set; }
+    public long PresenceRemainingMs { get; private set; }
+    public long PresenceCooldownMs { get; private set; }
+
     public WhiteMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timelineSource = timelineSource;
@@ -26,6 +36,14 @@ internal sealed class WhiteMagePolicy
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
         _combatStartSampledAtMs = NeverMs;
+        Lily = 0;
+        BloodLily = 0;
+        LilyTimerMs = 0;
+        PlayerMp = 0;
+        SacredSightStacks = 0;
+        PresenceRemainingMs = 0;
+        PresenceCooldownMs = 0;
+        Trace.Clear();
     }
 
     public void ObserveFrame(ICombatFrame frame)
@@ -45,9 +63,27 @@ internal sealed class WhiteMagePolicy
         {
             _combatStartSampledAtMs = NeverMs;
         }
+
+        var gauge = frame.JobGauge?.WhiteMage;
+        Lily = gauge?.Lily ?? 0;
+        BloodLily = gauge?.BloodLily ?? 0;
+        LilyTimerMs = Math.Max(0, gauge?.LilyRemainingMs ?? 0);
+        PlayerMp = frame.Player.CurrentMp ?? 0;
+        var sight = FrameQuery.Status(frame, frame.Player.ObjectId, SacredSightStatus);
+        SacredSightStacks = sight is { RemainingMs: null or > 0 } ? sight.Value.Stacks ?? 1 : (byte)0;
+        PresenceRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, PresenceStatus) ?? 0);
+        PresenceCooldownMs = Math.Max(0, FrameQuery.Action(frame, Presence.Key)?.CooldownRemainingMs ?? 0);
     }
 
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
+    {
+        var result = ResolveGcdCore(frame, context);
+        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
+            Trace.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "whm-gcd", result.Intent.ActionKey);
+        return result;
+    }
+
+    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext context)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
@@ -87,10 +123,11 @@ internal sealed class WhiteMagePolicy
             return ResolverResult.NoDecision;
 
         var allies = new WhiteMageParty(frame);
-        if (WhiteMageHealing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal)) is { } healing)
-            return healing;
-
-        return WhiteMageDamage.Ogcd(frame, level, _timeline, GetTimelineNowMs(frame));
+        var result = WhiteMageHealing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal))
+            ?? WhiteMageDamage.Ogcd(frame, level, _timeline, GetTimelineNowMs(frame));
+        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
+            Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "whm-ogcd", result.Intent.ActionKey);
+        return result;
     }
 
     private long GetTimelineNowMs(ICombatFrame frame)

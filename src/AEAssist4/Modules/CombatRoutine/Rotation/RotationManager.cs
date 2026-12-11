@@ -52,7 +52,7 @@ public sealed class RotationManager : IDisposable
     private JobId? _observedJob;
     private bool _disposed;
 
-    public RotationManager(ICombatRoutineService combatRoutine, IMemApiClient client, IRotationUiService uiService, ILocalization localization, IDalamudPluginInterface pluginInterface, ICommandManager commandManager, IChatGui chatGui, IToastGui toastGui, Configuration configuration, IServiceProvider services, TimelineInterpreter timeline)
+    public RotationManager(ICombatRoutineService combatRoutine, IMemApiClient client, IRotationUiService uiService, ILocalization localization, IDalamudPluginInterface pluginInterface, ICommandManager commandManager, IChatGui chatGui, IToastGui toastGui, Configuration configuration, IServiceProvider services, TimelineInterpreter timeline, RuntimePathLayout? pathLayout = null)
     {
         _combatRoutine = combatRoutine;
         _combatRoutineHost = (ICombatRoutineHost)combatRoutine;
@@ -66,7 +66,7 @@ public sealed class RotationManager : IDisposable
         _configuration = configuration;
         _services = services;
         _timeline = timeline;
-        AcrRootDirectory = ResolveAcrRootDirectory(pluginInterface);
+        AcrRootDirectory = pathLayout?.AcrRootDirectory ?? ResolveAcrRootDirectory(pluginInterface);
     }
 
     public string AcrRootDirectory { get; private set; }
@@ -357,68 +357,36 @@ public sealed class RotationManager : IDisposable
 
             var assembly = context.LoadManagedFile(assemblyPath);
             _localization.RegisterTranslations(folderName, assembly);
-            var packageAttribute = assembly.GetCustomAttributesData().SingleOrDefault(attribute => attribute.AttributeType == typeof(CombatRoutinePackageAttribute));
-            string? declaredPackageId = null;
-            if (packageAttribute is not null)
-            {
-                if (packageAttribute.ConstructorArguments.Count >= 1
-                    && packageAttribute.ConstructorArguments[0].Value is string packageIdValue
-                    && !string.IsNullOrWhiteSpace(packageIdValue))
-                {
-                    declaredPackageId = packageIdValue;
-                }
-
-                // 显式 ABI 版本握手：在构造任何包入口类型前校验契约版本，不兼容立即拒绝并释放 ALC。
-                var contractVersion = CombatRoutineContractVersion.Current;
-                foreach (var named in packageAttribute.NamedArguments)
-                {
-                    if (string.Equals(named.MemberName, nameof(CombatRoutinePackageAttribute.ContractVersion), StringComparison.Ordinal)
-                        && named.TypedValue.Value is int declaredVersion)
-                    {
-                        contractVersion = declaredVersion;
-                        break;
-                    }
-                }
-
-                if (contractVersion < CombatRoutineContractVersion.MinSupported
-                    || contractVersion > CombatRoutineContractVersion.Current)
-                {
-                    throw new CandidateException(
-                        PackageResultReason.IncompatibleContractVersion,
-                        $"Incompatible ContractVersion {contractVersion}: supported range is [{CombatRoutineContractVersion.MinSupported}, {CombatRoutineContractVersion.Current}]");
-                }
-            }
+            var declaredPackageId = RotationCandidateValidator.ValidatePackageAttribute(assembly);
             var entryTypes = assembly.GetTypes().Where(type => !type.IsAbstract && !type.IsInterface && typeof(IRoutinePackage).IsAssignableFrom(type)).ToArray();
             entry = entryTypes.Length == 1 ? Activator.CreateInstance(entryTypes[0]) as IRoutinePackage : null;
             if (entry is null)
-                throw new CandidateException(PackageResultReason.InvalidEntry);
+                throw new RotationCandidateValidator.CandidateException(PackageResultReason.InvalidEntry);
             if (entry is ICombatRoutinePackageHost lifecycle)
             {
                 hostAbilities = new(folderName, _commandManager, _chatGui, _toastGui, _pluginInterface, _services);
                 lifecycle.Start(hostAbilities);
             }
             var definitions = entry.GetRotations();
-            ValidateDefinitions(definitions);
+            RotationCandidateValidator.ValidateDefinitions(definitions);
             var loaded = new List<LoadedRotation>(definitions.Count);
             var packageId = entry.PackageId;
-            if (string.IsNullOrWhiteSpace(packageId.Value)
-                || declaredPackageId is not null && !string.Equals(packageId.Value, declaredPackageId, StringComparison.Ordinal))
-                throw new CandidateException(PackageResultReason.InvalidDefinition);
+            RotationCandidateValidator.ValidatePackageId(packageId, declaredPackageId);
             foreach (var definition in definitions)
             {
                 var rotation = entry.CreateRotation(definition.RotationId);
                 if (rotation == null)
-                    throw new CandidateException(PackageResultReason.InvalidDefinition);
+                    throw new RotationCandidateValidator.CandidateException(PackageResultReason.InvalidDefinition);
                 // Freeze 校验跨引用（hotkey→binding、timeline→mutation/variable）与每个声明的 handler 非空；
                 // 任一失败抛 InvalidOperationException，这里统一映射为 InvalidDefinition 整目录回滚。
                 FrozenRotation frozen;
                 try { frozen = rotation.Freeze(); }
-                catch (InvalidOperationException) { throw new CandidateException(PackageResultReason.InvalidDefinition); }
+                catch (InvalidOperationException) { throw new RotationCandidateValidator.CandidateException(PackageResultReason.InvalidDefinition); }
                 rotations.Add((rotation, frozen));
                 var resolverRegistrations = frozen.Resolvers.ToArray();
                 var plans = frozen.Plans.ToArray();
                 var namedCommands = frozen.Commands.ToArray();
-                ValidateRegistrations(resolverRegistrations, plans, namedCommands);
+                RotationCandidateValidator.ValidateRegistrations(resolverRegistrations, plans, namedCommands);
                 var identity = new RotationIdentity(packageId, definition.RotationId);
                 var settingsDirectory = ResolveSettingsDirectory(identity);
                 Directory.CreateDirectory(settingsDirectory);
@@ -430,7 +398,7 @@ public sealed class RotationManager : IDisposable
                 }
                 var uiSession = _uiService.CreateSession(identity, sessionKey, settingsDirectory, frozen.Ui ?? RotationUi.Empty, namedCommands.Select(x => x.Name).ToHashSet(StringComparer.Ordinal), frozen.ActionCatalog, standalonePanelDescriptors);
                 uiSessions.Add(uiSession);
-                ValidateFacts(frozen.Facts);
+                RotationCandidateValidator.ValidateFacts(frozen.Facts);
                 var callbacks = RegisterCallbacks(sessionKey, frozen);
                 var factStore = new RotationFactStore(frozen.Facts, _timeline);
                 // 不把 frozen.CustomUiTabs 实例传进 RotationMetadata：自定义页签通过 registry 租约回调派发，
@@ -440,7 +408,7 @@ public sealed class RotationManager : IDisposable
                 var proxy = new PackageRotationProxy(_registry, sessionKey, metadata, callbacks, factStore) { SettingsValues = uiSession.ContractSettings };
                 loaded.Add(new LoadedRotation(folderName, assemblyPath, proxy, uiSession, identity, sessionKey));
             }
-            ValidateDeclaredActions(loaded);
+            RotationCandidateValidator.ValidateDeclaredActions(loaded);
             // 成功路径和失败路径都要留痕：ACR 没加载起来是最常见的"什么都没发生"之一。
             CoreLogger.Info($"ACR package loaded: folder={folderName} rotations=[{string.Join(",", loaded.Select(rotation => rotation.Key))}] entries={loaded.Count} session={sessionKey}");
             // 记录同理：成功也是 outcome，规格要求留的就是 candidate 的 outcome；放在这里而不是
@@ -450,8 +418,8 @@ public sealed class RotationManager : IDisposable
         }
         catch (Exception ex)
         {
-            var reason = ex is CandidateException candidate ? candidate.Reason : PackageResultReason.PrepareFailed;
-            var detail = ex is CandidateException detailed ? detailed.Detail : reason.ToString();
+            var reason = ex is RotationCandidateValidator.CandidateException candidate ? candidate.Reason : PackageResultReason.PrepareFailed;
+            var detail = ex is RotationCandidateValidator.CandidateException detailed ? detailed.Detail : reason.ToString();
             if (context != null)
                 LastFailedCandidateContext = new WeakReference(context);
             // 统一清理：session 已注册就走完整的 Close 协议。afterDrain 传 null——失败候选从没进过
@@ -534,67 +502,8 @@ public sealed class RotationManager : IDisposable
             StandalonePanels = standalonePanels, StandalonePanelCallbacks = standalonePanelCallbacks };
     }
 
-    private static void ValidateDefinitions(IReadOnlyList<RotationInfo> definitions)
-    {
-        if (definitions is null) throw new CandidateException(PackageResultReason.InvalidDefinition);
-        var actual = definitions.Select(item => item.RotationId.Value).Order().ToArray();
-        if (definitions.Count == 0 || actual.Any(string.IsNullOrWhiteSpace) || actual.Distinct(StringComparer.Ordinal).Count() != actual.Length || definitions.Any(item => string.IsNullOrWhiteSpace(item.Name) || item.SupportedJobs is null || item.MinLevel < 1 || item.MaxLevel < item.MinLevel))
-            throw new CandidateException(PackageResultReason.InvalidDefinition);
-    }
-
-    private static void ValidateRegistrations(IReadOnlyList<ResolverRegistration> resolvers, IReadOnlyList<PlanDefinition> plans, IReadOnlyList<Command> commands)
-    {
-        if (resolvers.Count == 0 || resolvers.Count > ResolverCapacity || plans.Count > PlanCapacity || plans.Sum(item => item.Steps.Count) > PlanStepCapacity || commands.Count > CommandCapacity
-            || HasInvalidOrDuplicate(resolvers.Select(item => item.Key)) || HasInvalidOrDuplicate(plans.Select(item => item.Key)) || HasInvalidOrDuplicate(commands.Select(item => item.Name))
-            || plans.Any(item => item.Steps.Count == 0 || HasInvalidOrDuplicate(item.Steps.Select(step => step.Key))))
-            throw new CandidateException(PackageResultReason.InvalidDefinition);
-    }
-
-    // 命名事实：名字必须唯一非空，且总条数在容量内。结构（非空/唯一/kind 合法）在 Contracts 的 Freeze 已经查过一遍，
-    // 这里只管容量——按本仓的分层，结构在 Contracts、容量在宿主。
-    private static void ValidateFacts(IReadOnlyList<RotationFactDeclaration> facts)
-    {
-        if (facts.Count > FactCapacity || HasInvalidOrDuplicate(facts.Select(item => item.Name)))
-            throw new CandidateException(PackageResultReason.InvalidDefinition);
-    }
-
-    private static bool HasInvalidOrDuplicate(IEnumerable<string> keys)
-    {
-        var values = keys.ToArray();
-        return values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length;
-    }
-
     public static uint[] CollectDeclaredActionIds(IEnumerable<RotationMetadata> rotations)
-    {
-        // 只收"作者确知的具体动作 id"。Virtual 没有 id；Potion 声明 0 时物品 id 由宿主按用户配置解析，
-        // 作者侧同样没有确定 id，故一并滤掉。两者都仍然占条目配额（见 InvalidCatalog 的 entries.Count 检查），
-        // 这里少算的只是"同一实体去重"的 id 数，不是容量。
-        return rotations.SelectMany(rotation => rotation.ActionCatalog.Entries)
-            .Where(entry => entry.Kind is not ActionKind.Virtual)
-            .Select(entry => entry.CanonicalId)
-            .Where(id => id != 0)
-            .Distinct()
-            .Order()
-            .ToArray();
-    }
-
-    private static void ValidateDeclaredActions(IEnumerable<LoadedRotation> rotations)
-    {
-        var metadata = rotations.Select(rotation => ((PackageRotationProxy)rotation.Rotation).Metadata).ToArray();
-        var ids = CollectDeclaredActionIds(metadata);
-        if (ids.Length > ActionStateCapacity || metadata.Any(item => InvalidCatalog(item.ActionCatalog) || item.Commands.Count > CommandCapacity))
-            throw new CandidateException(PackageResultReason.InvalidDefinition);
-    }
-    private static bool InvalidCatalog(ActionCatalog catalog)
-    {
-        var entries = catalog.Entries;
-        return entries.Count > ActionStateCapacity || HasInvalidOrDuplicate(entries.Select(item => item.Key.Value))
-            // 非 Virtual 条目必须有具体 id——Potion 例外：它声明 0 表示"物品 id 由宿主按用户配置解析"。
-            || entries.Any(item => !Enum.IsDefined(item.Kind) || !Enum.IsDefined(item.TargetCompatibility) || item.Kind is not (ActionKind.Virtual or ActionKind.Potion) && item.CanonicalId == 0 || item.Kind == ActionKind.Virtual && item.CanonicalId != 0 || item.Kind is ActionKind.Item or ActionKind.Potion && item.RequiresReplacementResolution)
-            // 同一个 CanonicalId 必须描述同一个实体。Potion 的 0 不是真实 id，多个待解析条目之间没有
-            // "是不是同一个实体"可言，所以整组跳过，不能被并成一组互相牵连。
-            || entries.Where(item => item.Kind != ActionKind.Virtual && item.CanonicalId != 0).GroupBy(item => item.CanonicalId).Any(group => group.Select(item => (item.Kind, item.TargetCompatibility, item.RequiresReplacementResolution)).Distinct().Count() != 1);
-    }
+        => RotationCandidateValidator.CollectDeclaredActionIds(rotations);
 
     public bool SelectRotation(string folderName, string rotationName) => SelectRotation(rotation => string.Equals(rotation.FolderName, folderName, StringComparison.OrdinalIgnoreCase) && string.Equals(rotation.DisplayName, rotationName, StringComparison.OrdinalIgnoreCase));
     public bool SelectRotationByKey(string key) => SelectRotation(rotation => string.Equals(rotation.Key, key, StringComparison.OrdinalIgnoreCase));
@@ -717,12 +626,6 @@ public sealed class RotationManager : IDisposable
             ?? Path.GetDirectoryName(typeof(RotationManager).Assembly.Location)
             ?? AppContext.BaseDirectory;
         return RuntimePathLayout.ResolveAcrRootDirectory(directory);
-    }
-    // 内部结构：候选包校验失败的异常载体。
-    private sealed class CandidateException(PackageResultReason reason, string? detail = null) : Exception(detail ?? reason.ToString())
-    {
-        public PackageResultReason Reason { get; } = reason;
-        public string Detail { get; } = detail ?? reason.ToString();
     }
     // 内部结构：一个已加载包会话（assembly 路径 + rotations）。
     private sealed class PackageSession(PackageSessionKey sessionKey, string assemblyPath, IReadOnlyList<LoadedRotation> rotations, PackageInvocationRegistry registry) { public PackageSessionKey SessionKey { get; } = sessionKey; public string AssemblyPath { get; } = assemblyPath; public IReadOnlyList<LoadedRotation> Rotations { get; } = rotations; public void Close(Action afterDrain) => registry.Close(SessionKey, afterDrain); }

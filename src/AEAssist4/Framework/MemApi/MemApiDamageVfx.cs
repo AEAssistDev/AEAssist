@@ -1,6 +1,7 @@
 using System.Text;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
+using AEAssist4.Framework.OnlineData;
 using AEAssist4.Framework.Services;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Hooking;
@@ -11,11 +12,17 @@ namespace AEAssist4.Framework.MemApi;
 
 // 在游戏线程观察角色特效创建。只复制路径和对象标识，所有机制判断都在宿主帧上完成。
 [Service(typeof(IMemApiDamageVfx))]
-internal sealed unsafe class MemApiDamageVfx(IGameInteropProvider interop, IFramework framework, IObjectTable objects, IClock clock)
+internal sealed unsafe class MemApiDamageVfx(
+    IGameInteropProvider interop,
+    IFramework framework,
+    IObjectTable objects,
+    IClock clock,
+    OnlineDataCenter? onlineData = null)
     : IMemApiDamageVfx, IDisposable
 {
     private const int Capacity = 128;
     private const int MaxPathBytes = 256;
+    private const int PageSize = 4096;
     // RotationSolverReborn ActorVfxCreate；国服客户端 2026.11.03 的 .text 中唯一命中。
     private const string ActorVfxCreateSignature = "40 53 55 56 57 48 81 EC ?? ?? ?? ?? 0F 29 B4 24 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 ?? ?? ?? ?? 0F B6 AC 24 ?? ?? ?? ?? 0F 28 F3 49 8B F8";
     private readonly Queue<DamageVfxObservation> _pending = new(Capacity);
@@ -77,12 +84,19 @@ internal sealed unsafe class MemApiDamageVfx(IGameInteropProvider interop, IFram
         try
         {
             Span<byte> bytes = stackalloc byte[MaxPathBytes];
-            if (!NativeCaptureMemory.TryCopy(path, bytes) || !(bytes.StartsWith("vfx/"u8) || bytes.StartsWith("VFX/"u8)))
+            if (!TryCopyCString(path, bytes, out var length) || length <= 4)
                 return;
 
-            var length = bytes.IndexOf((byte)0);
+            var pathBytes = bytes[..length];
+            if (!(pathBytes.StartsWith("vfx/"u8) || pathBytes.StartsWith("VFX/"u8)))
+                return;
+
+            // 先按 UTF-8/ASCII 字节前缀过滤，未命中已知伤害标记时不分配托管 string。
+            if (onlineData is not null && !onlineData.MatchesAnyDamageVfx(pathBytes))
+                return;
+
             Span<GameObject> actor = stackalloc GameObject[1];
-            if (length <= 4 || !NativeCaptureMemory.TryCopy((GameObject*)target, actor)
+            if (!NativeCaptureMemory.TryCopy((GameObject*)target, actor)
                 || actor[0].ObjectIndex >= objects.Length
                 || objects[actor[0].ObjectIndex] is not IBattleChara battle || battle.Address != target
                 // 战斗帧的 ObjectId 使用 EntityId。
@@ -91,7 +105,7 @@ internal sealed unsafe class MemApiDamageVfx(IGameInteropProvider interop, IFram
 
             if (_pending.Count == Capacity)
                 _pending.Dequeue();
-            _pending.Enqueue(new(targetId, Encoding.ASCII.GetString(bytes[..length]), clock.ElapsedMs));
+            _pending.Enqueue(new(targetId, Encoding.ASCII.GetString(pathBytes), clock.ElapsedMs));
         }
         catch (Exception exception)
         {
@@ -101,5 +115,39 @@ internal sealed unsafe class MemApiDamageVfx(IGameInteropProvider interop, IFram
                 CoreLogger.Warning($"Damage VFX capture failed: {exception.Message}");
             }
         }
+    }
+
+    // 分段读取至 4KB 页尾，避免短路径紧邻未提交页时固定 256 字节 ReadProcessMemory 跨页失败。
+    private static bool TryCopyCString(byte* source, Span<byte> destination, out int length)
+    {
+        length = 0;
+        if (source == null || destination.IsEmpty)
+            return false;
+
+        var offsetInPage = (int)((nuint)source & (PageSize - 1));
+        var firstChunk = Math.Min(destination.Length, PageSize - offsetInPage);
+        if (!NativeCaptureMemory.TryCopy(source, destination[..firstChunk]))
+            return false;
+
+        var nul = destination[..firstChunk].IndexOf((byte)0);
+        if (nul >= 0)
+        {
+            length = nul;
+            return true;
+        }
+
+        if (firstChunk == destination.Length)
+            return false;
+
+        var remainder = destination[firstChunk..];
+        if (!NativeCaptureMemory.TryCopy(source + firstChunk, remainder))
+            return false;
+
+        nul = remainder.IndexOf((byte)0);
+        if (nul < 0)
+            return false;
+
+        length = firstChunk + nul;
+        return true;
     }
 }

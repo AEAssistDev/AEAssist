@@ -8,14 +8,28 @@ namespace AEAssist4.Timeline.Scripting;
 
 /// <summary>
 /// 受控时间轴 C# 脚本的编译期安全扫描器：
-/// 基于 Roslyn <see cref="CSharpSyntaxWalker"/> 与 <see cref="SemanticModel"/> 阻断不安全代码、
-/// 本机互操作特性、黑名单命名空间/类型及反射调用，并强制要求至少存在一个带公共无参构造函数的
+/// 基于 Roslyn <see cref="CSharpSyntaxWalker"/> 与 <see cref="SemanticModel"/>，结合安全命名空间白名单与显式黑名单，
+/// 阻断不安全代码、本机互操作/初始化特性、危险命名空间/类型及反射调用，并强制要求至少存在一个带公共无参构造函数的
 /// <c>public sealed class</c> 实现 <see cref="ITimelineScript"/>。
 /// </summary>
 public static class TimelineScriptSecurityAnalyzer
 {
     /// <summary>安全规则版本（参与编译缓存哈希键计算）。</summary>
-    public const string SecurityRuleVersion = "sec-v1";
+    public const string SecurityRuleVersion = "sec-v2";
+
+    private static readonly HashSet<string> AllowedNamespaces = new(StringComparer.Ordinal)
+    {
+        "System",
+        "System.Collections",
+        "System.Collections.Generic",
+        "System.Collections.Immutable",
+        "System.Globalization",
+        "System.Linq",
+        "System.Numerics",
+        "System.Text",
+        "AEAssist4.CombatRoutine.Contracts",
+        "AEAssist4.JobPack",
+    };
 
     private static readonly string[] BlacklistedNamespacePrefixes =
     [
@@ -25,6 +39,9 @@ public static class TimelineScriptSecurityAnalyzer
         "System.Threading",
         "System.Runtime.InteropServices",
         "System.Runtime.Loader",
+        "System.Runtime.CompilerServices",
+        "System.Runtime.ExceptionServices",
+        "System.Diagnostics",
     ];
 
     private static readonly HashSet<string> BlacklistedTypeMetadataNames = new(StringComparer.Ordinal)
@@ -33,8 +50,10 @@ public static class TimelineScriptSecurityAnalyzer
         "System.Diagnostics.ProcessStartInfo",
         "System.Environment",
         "System.AppDomain",
+        "System.AppContext",
         "System.GC",
         "System.Activator",
+        "AEAssist4.JobPack.JobPackRegistry",
     };
 
     private static readonly HashSet<string> ForbiddenTypeMemberNames = new(StringComparer.Ordinal)
@@ -64,6 +83,10 @@ public static class TimelineScriptSecurityAnalyzer
         "LibraryImportAttribute",
         "UnmanagedCallersOnly",
         "UnmanagedCallersOnlyAttribute",
+        "ModuleInitializer",
+        "ModuleInitializerAttribute",
+        "UnsafeAccessor",
+        "UnsafeAccessorAttribute",
     };
 
     /// <summary>分析编译单元并产出安全诊断与合法的 <see cref="ITimelineScript"/> 实现类名列表。</summary>
@@ -76,11 +99,12 @@ public static class TimelineScriptSecurityAnalyzer
         var scriptClassNames = new List<string>();
         var seenLocations = new HashSet<(string FilePath, int Start, string Code)>();
         var scriptInterface = compilation.GetTypeByMetadataName(typeof(ITimelineScript).FullName!);
+        var userNamespaces = CollectUserDeclaredNamespaces(compilation);
 
         foreach (var tree in compilation.SyntaxTrees)
         {
             var semanticModel = compilation.GetSemanticModel(tree);
-            var walker = new SecurityWalker(semanticModel, scriptInterface, diagnostics, scriptClassNames, seenLocations);
+            var walker = new SecurityWalker(compilation, semanticModel, scriptInterface, userNamespaces, diagnostics, scriptClassNames, seenLocations);
             walker.Visit(tree.GetRoot());
         }
 
@@ -99,9 +123,70 @@ public static class TimelineScriptSecurityAnalyzer
         return (diagnostics, scriptClassNames);
     }
 
+    private static HashSet<string> CollectUserDeclaredNamespaces(CSharpCompilation compilation)
+    {
+        var userNamespaces = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var semanticModel = compilation.GetSemanticModel(tree);
+            foreach (var nsNode in tree.GetRoot().DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>())
+            {
+                if (semanticModel.GetDeclaredSymbol(nsNode) is not INamespaceSymbol ns)
+                    continue;
+
+                for (var current = ns; current is not null && !current.IsGlobalNamespace; current = current.ContainingNamespace)
+                {
+                    var name = GetNamespaceName(current);
+                    if (!string.IsNullOrEmpty(name)
+                        && !IsBlacklistedNamespace(name)
+                        && !IsReservedNamespace(name))
+                    {
+                        userNamespaces.Add(name);
+                    }
+                }
+            }
+        }
+        return userNamespaces;
+    }
+
+    private static bool IsReservedNamespace(string ns)
+        => string.Equals(ns, "System", StringComparison.Ordinal)
+            || ns.StartsWith("System.", StringComparison.Ordinal)
+            || string.Equals(ns, "Microsoft", StringComparison.Ordinal)
+            || ns.StartsWith("Microsoft.", StringComparison.Ordinal)
+            || string.Equals(ns, "AEAssist4", StringComparison.Ordinal)
+            || ns.StartsWith("AEAssist4.", StringComparison.Ordinal);
+
+    private static bool IsBlacklistedNamespace(string ns)
+    {
+        if (string.IsNullOrEmpty(ns))
+            return false;
+
+        for (var i = 0; i < BlacklistedNamespacePrefixes.Length; i++)
+        {
+            var prefix = BlacklistedNamespacePrefixes[i];
+            if (string.Equals(ns, prefix, StringComparison.Ordinal)
+                || (ns.Length > prefix.Length && ns.StartsWith(prefix, StringComparison.Ordinal) && ns[prefix.Length] == '.'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string GetNamespaceName(INamespaceSymbol? ns)
+    {
+        if (ns is null || ns.IsGlobalNamespace)
+            return string.Empty;
+        return ns.ToDisplayString();
+    }
+
     private sealed class SecurityWalker(
+        CSharpCompilation compilation,
         SemanticModel semanticModel,
         INamedTypeSymbol? scriptInterface,
+        HashSet<string> userNamespaces,
         List<TimelineScriptDiagnostic> diagnostics,
         List<string> scriptClassNames,
         HashSet<(string FilePath, int Start, string Code)> seenLocations) : CSharpSyntaxWalker(SyntaxWalkerDepth.Token)
@@ -164,11 +249,23 @@ public static class TimelineScriptSecurityAnalyzer
             base.VisitImplicitStackAllocArrayCreationExpression(node);
         }
 
+        public override void VisitNamespaceDeclaration(NamespaceDeclarationSyntax node)
+        {
+            ValidateDeclaredNamespace(node);
+            base.VisitNamespaceDeclaration(node);
+        }
+
+        public override void VisitFileScopedNamespaceDeclaration(FileScopedNamespaceDeclarationSyntax node)
+        {
+            ValidateDeclaredNamespace(node);
+            base.VisitFileScopedNamespaceDeclaration(node);
+        }
+
         public override void VisitUsingDirective(UsingDirectiveSyntax node)
         {
-            var rawName = node.Name?.ToString();
-            if (!string.IsNullOrWhiteSpace(rawName))
+            if (node.Name is { } nameNode)
             {
+                var rawName = nameNode.ToString();
                 var normalized = rawName.StartsWith("global::", StringComparison.Ordinal)
                     ? rawName["global::".Length..]
                     : rawName;
@@ -177,9 +274,40 @@ public static class TimelineScriptSecurityAnalyzer
                 {
                     Report(node.GetLocation(), "SEC006", $"Namespace or type '{normalized}' is forbidden in timeline scripts.");
                 }
+                else
+                {
+                    var symbolInfo = semanticModel.GetSymbolInfo(nameNode);
+                    var symbol = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
+                    switch (symbol)
+                    {
+                        case INamespaceSymbol ns:
+                            var nsName = GetNamespaceName(ns);
+                            if (!IsAllowedNamespace(nsName))
+                                Report(node.GetLocation(), "SEC006", $"Namespace '{nsName}' is not allowlisted in timeline scripts.");
+                            break;
+                        case ITypeSymbol type:
+                            if (IsForbiddenType(type))
+                                Report(node.GetLocation(), "SEC006", $"Type '{type.ToDisplayString()}' is forbidden in timeline scripts.");
+                            break;
+                        case null when node.StaticKeyword.IsKind(SyntaxKind.None) && node.Alias is null && !IsAllowedNamespace(normalized):
+                            Report(node.GetLocation(), "SEC006", $"Namespace '{normalized}' is not allowlisted in timeline scripts.");
+                            break;
+                    }
+                }
             }
 
             base.VisitUsingDirective(node);
+        }
+
+        private void ValidateDeclaredNamespace(BaseNamespaceDeclarationSyntax node)
+        {
+            var nsSymbol = semanticModel.GetDeclaredSymbol(node) as INamespaceSymbol;
+            var nsName = nsSymbol is not null
+                ? GetNamespaceName(nsSymbol)
+                : node.Name.ToString();
+
+            if (!string.IsNullOrEmpty(nsName) && (IsBlacklistedNamespace(nsName) || IsReservedNamespace(nsName)))
+                Report(node.Name.GetLocation(), "SEC006", $"Declaring types inside reserved namespace '{nsName}' is forbidden in timeline scripts.");
         }
 
         public override void VisitAttribute(AttributeSyntax node)
@@ -287,7 +415,7 @@ public static class TimelineScriptSecurityAnalyzer
                 case INamespaceSymbol ns:
                 {
                     var nsName = GetNamespaceName(ns);
-                    if (IsBlacklistedNamespace(nsName))
+                    if (!string.IsNullOrEmpty(nsName) && !IsAllowedNamespaceOrAncestor(nsName))
                         Report(node.GetLocation(), "SEC006", $"Namespace '{nsName}' is forbidden in timeline scripts.");
                     break;
                 }
@@ -315,10 +443,35 @@ public static class TimelineScriptSecurityAnalyzer
                         }
                     }
 
-                    if (symbol is IMethodSymbol method && IsForbiddenType(method.ReturnType))
-                        Report(node.GetLocation(), "SEC006", $"Return type '{method.ReturnType.ToDisplayString()}' is forbidden in timeline scripts.");
+                    if (symbol is IMethodSymbol method)
+                    {
+                        if (IsForbiddenType(method.ReturnType))
+                        {
+                            Report(node.GetLocation(), "SEC006", $"Return type '{method.ReturnType.ToDisplayString()}' is forbidden in timeline scripts.");
+                            break;
+                        }
+
+                        for (var i = 0; i < method.TypeArguments.Length; i++)
+                        {
+                            if (IsForbiddenType(method.TypeArguments[i]))
+                            {
+                                Report(node.GetLocation(), "SEC006", $"Type argument '{method.TypeArguments[i].ToDisplayString()}' is forbidden in timeline scripts.");
+                                break;
+                            }
+                        }
+                    }
                     else if (symbol is IPropertySymbol prop && IsForbiddenType(prop.Type))
+                    {
                         Report(node.GetLocation(), "SEC006", $"Property type '{prop.Type.ToDisplayString()}' is forbidden in timeline scripts.");
+                    }
+                    else if (symbol is IFieldSymbol field && IsForbiddenType(field.Type))
+                    {
+                        Report(node.GetLocation(), "SEC006", $"Field type '{field.Type.ToDisplayString()}' is forbidden in timeline scripts.");
+                    }
+                    else if (symbol is IEventSymbol ev && IsForbiddenType(ev.Type))
+                    {
+                        Report(node.GetLocation(), "SEC006", $"Event type '{ev.Type.ToDisplayString()}' is forbidden in timeline scripts.");
+                    }
                     break;
                 }
             }
@@ -363,20 +516,75 @@ public static class TimelineScriptSecurityAnalyzer
             return string.IsNullOrEmpty(ns) ? symbol.MetadataName : ns + "." + symbol.MetadataName;
         }
 
-        private static bool IsForbiddenType(ITypeSymbol type)
+        private bool IsAllowedNamespace(string ns, bool allowGlobal = false)
         {
-            if (type is IPointerTypeSymbol)
+            if (string.IsNullOrEmpty(ns))
+                return allowGlobal;
+
+            if (IsBlacklistedNamespace(ns))
+                return false;
+
+            return AllowedNamespaces.Contains(ns) || userNamespaces.Contains(ns);
+        }
+
+        private bool IsAllowedNamespaceOrAncestor(string ns)
+        {
+            if (IsAllowedNamespace(ns))
+                return true;
+
+            if (IsBlacklistedNamespace(ns))
+                return false;
+
+            foreach (var allowed in AllowedNamespaces)
+            {
+                if (allowed.Length > ns.Length && allowed.StartsWith(ns, StringComparison.Ordinal) && allowed[ns.Length] == '.')
+                    return true;
+            }
+
+            foreach (var userNs in userNamespaces)
+            {
+                if (userNs.Length > ns.Length && userNs.StartsWith(ns, StringComparison.Ordinal) && userNs[ns.Length] == '.')
+                    return true;
+            }
+
+            return false;
+        }
+
+        private bool IsForbiddenType(ITypeSymbol type)
+        {
+            if (type is IPointerTypeSymbol or IFunctionPointerTypeSymbol)
                 return true;
 
             if (type is IArrayTypeSymbol array)
                 return IsForbiddenType(array.ElementType);
+
+            if (type is ITypeParameterSymbol or IErrorTypeSymbol)
+                return false;
+
+            if (type is INamedTypeSymbol named)
+            {
+                if (named.ContainingType is not null && IsForbiddenType(named.ContainingType))
+                    return true;
+
+                for (var i = 0; i < named.TypeArguments.Length; i++)
+                {
+                    if (IsForbiddenType(named.TypeArguments[i]))
+                        return true;
+                }
+            }
 
             var ns = GetNamespaceName(type.ContainingNamespace);
             if (IsBlacklistedNamespace(ns))
                 return true;
 
             var fullName = string.IsNullOrEmpty(ns) ? type.MetadataName : ns + "." + type.MetadataName;
-            return BlacklistedTypeMetadataNames.Contains(fullName);
+            if (BlacklistedTypeMetadataNames.Contains(fullName))
+                return true;
+
+            if (SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly))
+                return !IsAllowedNamespace(ns, allowGlobal: true);
+
+            return !IsAllowedNamespace(ns, allowGlobal: false);
         }
 
         private static bool IsSystemType(ITypeSymbol type)
@@ -388,31 +596,6 @@ public static class TimelineScriptSecurityAnalyzer
             if (IsBlacklistedNamespace(name))
                 return true;
             return BlacklistedTypeMetadataNames.Contains(name);
-        }
-
-        private static bool IsBlacklistedNamespace(string ns)
-        {
-            if (string.IsNullOrEmpty(ns))
-                return false;
-
-            for (var i = 0; i < BlacklistedNamespacePrefixes.Length; i++)
-            {
-                var prefix = BlacklistedNamespacePrefixes[i];
-                if (string.Equals(ns, prefix, StringComparison.Ordinal)
-                    || (ns.Length > prefix.Length && ns.StartsWith(prefix, StringComparison.Ordinal) && ns[prefix.Length] == '.'))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static string GetNamespaceName(INamespaceSymbol? ns)
-        {
-            if (ns is null || ns.IsGlobalNamespace)
-                return string.Empty;
-            return ns.ToDisplayString();
         }
 
         private static string? ExtractLeafName(NameSyntax name) => name switch

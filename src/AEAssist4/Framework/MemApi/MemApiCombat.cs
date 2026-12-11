@@ -133,12 +133,45 @@ public sealed class MemApiCombat : IMemApiCombat
     }
 
     public byte Role(ICharacter? chara) =>
-        chara?.ClassJob.Value.Role ?? 0;
+        chara is null ? (byte)0 : ReadClassJobRole(chara.ClassJob) ?? 0;
+
+    // 静态 ClassJob.RowId -> ClassJob.Role 缓存：避免每帧对每个实体反复查 Excel 表。
+    private static readonly short[] ClassJobRoleCache = CreateClassJobRoleCache();
+
+    private static short[] CreateClassJobRoleCache()
+    {
+        var cache = new short[128];
+        Array.Fill(cache, (short)-1);
+        return cache;
+    }
+
+    internal static byte? ReadClassJobRole(Lumina.Excel.RowRef<ClassJob> classJob)
+    {
+        var rowId = classJob.RowId;
+        if (rowId < (uint)ClassJobRoleCache.Length)
+        {
+            var cached = ClassJobRoleCache[rowId];
+            if (cached >= 0)
+                return (byte)cached;
+        }
+
+        if (classJob.ValueNullable is not { } row)
+            return null;
+
+        var role = row.Role;
+        if (rowId < (uint)ClassJobRoleCache.Length)
+            ClassJobRoleCache[rowId] = role;
+        return role;
+    }
 
     // Boss 与训练假人判定的唯一收口处；训练假人固定 NameId == 541。
     private const uint TrainingDummyNameId = 541;
 
-    public bool IsBoss(IBattleChara? chara)
+    public bool IsBoss(IBattleChara? chara) =>
+        IsBoss(chara, _objectTable.LocalPlayer?.MaxHp ?? 0);
+
+    /// <summary>使用调用方已缓存的本地玩家最大生命值判断是否是 Boss，避免实体扫描中反复读取 LocalPlayer。</summary>
+    public bool IsBoss(IBattleChara? chara, uint localPlayerMaxHp)
     {
         if (chara == null) return false;
 
@@ -146,10 +179,7 @@ public sealed class MemApiCombat : IMemApiCombat
 
         if (IsBossRank(chara.BaseId)) return true;
 
-        var local = _objectTable.LocalPlayer;
-        if (local != null && chara.MaxHp >= local.MaxHp * 20) return true;
-
-        return false;
+        return localPlayerMaxHp > 0 && chara.MaxHp >= (ulong)localPlayerMaxHp * 20;
     }
 
     public bool IsDummy(IBattleChara? chara) => chara is not null && chara.NameId == TrainingDummyNameId;

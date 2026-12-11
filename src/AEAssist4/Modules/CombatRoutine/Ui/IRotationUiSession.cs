@@ -21,6 +21,8 @@ public interface IRotationUiSession : IAsyncDisposable
     bool ApplyPreset(string key);
     bool IsApplicable(string key);
     bool SetHotkey(string key, bool enabled, HotkeyChord chord);
+    /// <summary>清除热键绑定（键码清零并停用）；未知键或会话已关闭返回 false。</summary>
+    bool ClearHotkey(string key);
     /// <summary>读某个热键**当前生效**的启用状态与键位（override 优先于声明里的默认值）；未知键返回 (false, default)。</summary>
     (bool Enabled, HotkeyChord Chord) ReadHotkey(string key);
     HostPreferenceRead ReadPreference(HostPreferenceKey key, SettingValueKind kind);

@@ -121,7 +121,7 @@ public interface IMemApiAction
     // ── 执行 ───────────────────────────────────────────────────────────
 
     /// <summary>执行动作</summary>
-    ActionUseResult TryUseAction(uint actionId, ActionKind actionKind, ResolvedActionTarget target);
+    ActionUseResult TryUseAction(uint actionId, NativeActionKind actionKind, ResolvedActionTarget target);
 }
 
 /// <summary>射程/视线检查结果。</summary>
@@ -137,8 +137,8 @@ public enum ActionRangeCheck : byte
     TargetUnresolved
 }
 
-/// <summary>动作类别：Action / Item / Potion。</summary>
-public enum ActionKind
+/// <summary>原生动作类别：Action / Item / Potion。</summary>
+public enum NativeActionKind
 {
     /// <summary>技能动作。</summary>
     Action,

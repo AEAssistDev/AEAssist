@@ -3,6 +3,7 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
+using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.Log;
@@ -26,8 +27,11 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 {
     public const long LayoutFlushThrottleMs = 500;
     private const long HotkeyActiveMs = 600;
+    private const long GateFeedbackDurationMs = 2_000;
     private const float GcdCooldownToleranceMs = 250f;
     private const float PillHorizontalPadding = 12f;
+    private const int MaxCachedCooldownSeconds = 120;
+    private static readonly string[] CooldownSecondsText = CreateCooldownSecondsText();
 
     private readonly IRotationUiService _ui;
     private readonly IBindingDispatcher _dispatcher;
@@ -37,6 +41,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private readonly IMemApiAction _action;
     private readonly IMemApiTargetOutline? _targetOutline;
     private readonly RotationManager? _rotationManager;
+    private readonly RuntimePathLayout? _pathLayout;
     private readonly HotkeyIconSkin _skin;
     private readonly AcrHubWindow _hubWindow;
     private readonly AcrPanelContext _poppedOutPanelContext = new(isPoppedOut: true);
@@ -48,6 +53,17 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private PackageSessionKey _sessionKey;
     private OverlayLayout? _sessionLayout;
     private long? _dirtySinceMs;
+    private long _seenGateSequence;
+    private long _gateToastExpiresAtMs;
+    private HotkeyGateReason _activeGateReason;
+    private HotkeyChord _activeGateChord;
+    private HotkeyGateReason _cachedGateReason;
+    private HotkeyChord _cachedGateChord;
+    private string? _cachedGateTemplate;
+    private string? _cachedGateText;
+    private uint _cachedNoCastingStatusId;
+    private string? _cachedNoCastingTemplate;
+    private string? _cachedNoCastingText;
 
     public RotationOverlayRenderer(
         IRotationUiService ui,
@@ -58,7 +74,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         ICombatRoutineService combatRoutine,
         IMemApiTargetOutline? targetOutline = null,
         RotationManager? rotationManager = null,
-        HotkeyCapture? hotkeyCapture = null)
+        HotkeyCapture? hotkeyCapture = null,
+        RuntimePathLayout? pathLayout = null)
     {
         _ui = ui;
         _dispatcher = dispatcher;
@@ -68,8 +85,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _action = action;
         _targetOutline = targetOutline;
         _rotationManager = rotationManager;
-        _skin = new HotkeyIconSkin(icons);
-        _hubWindow = new AcrHubWindow(dispatcher, hotkeyCapture, _skin);
+        _pathLayout = pathLayout;
+        _skin = new HotkeyIconSkin(icons, pathLayout);
+        _hubWindow = new AcrHubWindow(dispatcher, hotkeyCapture, _skin, clock);
     }
 
     public int Priority => UpdatePriorities.OverlayLayoutFlush;
@@ -94,13 +112,16 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         if (layout is null)
             return;
 
+        SyncGateFeedback();
+        var hasVisibleHotkeysPane = HasVisibleHotkeysPane();
+
         // Popup 1（热键）与 Popup 2（开关）
         for (var index = 0; index < _panes.Count; index++)
         {
             var pane = _panes[index];
             if (pane.Layout is not { Visible: true } windowLayout)
                 continue;
-            DrawPane(session, layout, pane, windowLayout);
+            DrawPane(session, layout, pane, windowLayout, hasVisibleHotkeysPane);
         }
 
         // Popup 3（ACR 总览）
@@ -155,17 +176,21 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _panelStates.Clear();
         _sessionLayout = null;
         _dirtySinceMs = null;
+        _gateToastExpiresAtMs = 0;
+        _activeGateReason = HotkeyGateReason.None;
         _hubWindow.Reset();
 
         var controls = session.Definition.Controls;
         var hotkeys = session.Definition.Hotkeys;
-        foreach (var pane in session.Panes)
+        var panes = session.Panes;
+        for (var i = 0; i < panes.Count; i++)
         {
+            var pane = panes[i];
             var items = BuildItems(pane, controls, hotkeys);
             if (pane.Kind == OverlayPaneKind.Hotkeys)
                 foreach (var item in items.Values)
                     item.ActionId = HotkeyIconResolver.ActionIdFor(session.Definition, session.Catalog, item.IconActionId, item.Binding);
-            _panes.Add(new PaneState(pane.Key, pane.TitleKey, items));
+            _panes.Add(new PaneState(pane.Key, pane.TitleKey, pane.Kind, items));
         }
 
         AdoptSessionLayout(session.OverlayLayout);
@@ -180,6 +205,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _panelStates.Clear();
         _sessionLayout = null;
         _dirtySinceMs = null;
+        _gateToastExpiresAtMs = 0;
+        _activeGateReason = HotkeyGateReason.None;
         _hotkeyActiveUntilMs.Clear();
         _hubWindow.Reset();
     }
@@ -190,8 +217,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             return;
         _sessionLayout = layout;
 
-        foreach (var pane in _panes)
+        for (var i = 0; i < _panes.Count; i++)
         {
+            var pane = _panes[i];
             if (FindPane(layout, pane.Key) is not { } row)
             {
                 pane.PushGeometry = true;
@@ -213,7 +241,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             var row = layout.StandalonePanels[i];
             if (!_panelStates.TryGetValue(row.PanelKey, out var state))
             {
-                state = new PanelRuntimeState();
+                state = new PanelRuntimeState(row.PanelKey);
                 _panelStates[row.PanelKey] = state;
             }
 
@@ -227,7 +255,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         }
     }
 
-    private void DrawPane(IRotationUiSession session, OverlayLayout layout, PaneState pane, OverlayPaneLayout windowLayout)
+    private void DrawPane(IRotationUiSession session, OverlayLayout layout, PaneState pane, OverlayPaneLayout windowLayout, bool hasVisibleHotkeysPane)
     {
         var flags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoResize;
         if (windowLayout.Locked)
@@ -248,40 +276,153 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         using var spacingStyle = UiLayout.WithItemSpacing(new Vector2(spacingPx, spacingPx));
 
         var title = string.IsNullOrEmpty(pane.TitleKey) ? pane.Key : App.Loc(pane.TitleKey); // 浮层窗格标题（由 ACR 声明）
-        using var window = UiWindow.Begin($"{title}###acr-overlay-{pane.Key}", flags);
+        using var window = UiWindow.Begin(pane.GetWindowTitle(title), flags);
         if (!window.Visible)
             return;
 
         ReadBackGeometry(pane, windowLayout);
         var currentLayout = pane.Layout ?? windowLayout;
+        if (pane.Kind == OverlayPaneKind.Controls)
+            DrawControlsStatusStrip();
+
         DrawItems(session, pane, layout, currentLayout);
 
+        if ((pane.Kind == OverlayPaneKind.Hotkeys || (pane.Kind == OverlayPaneKind.Controls && !hasVisibleHotkeysPane))
+            && TryGetActiveGateFeedback(out var gateText))
+        {
+            StatusBadge.Warning(gateText);
+        }
+
         if (!layout.Clickthrough)
-            DrawPaneContextMenu(session, layout, pane, currentLayout);
+            DrawPaneContextMenu(session, pane, currentLayout);
     }
 
-    private void DrawPaneContextMenu(IRotationUiSession session, OverlayLayout layout, PaneState pane, OverlayPaneLayout current)
+    private bool HasVisibleHotkeysPane()
     {
-        UiPopup.ContextWindow($"##overlay-ctx-{pane.Key}", () =>
+        for (var i = 0; i < _panes.Count; i++)
         {
-            var lockLabel = current.Locked
-                ? App.Loc("combat.overlay_ctx_unlock") // 解锁位置
-                : App.Loc("combat.overlay_ctx_lock");  // 锁定位置
-            if (UiSelect.Selectable(lockLabel, false))
-            {
-                ApplyImmediateLayout(session, OverlayLayoutEdit.Update(session.OverlayLayout, pane.Key, p => p with { Locked = !p.Locked }));
-            }
+            var pane = _panes[i];
+            if (pane.Kind == OverlayPaneKind.Hotkeys && pane.Layout is { Visible: true })
+                return true;
+        }
+        return false;
+    }
 
-            if (UiSelect.Selectable(App.Loc("combat.overlay_ctx_open_hub"), false)) // 打开 ACR 总览
-            {
-                ApplyImmediateLayout(session, OverlayLayoutEdit.SetHubOpen(session.OverlayLayout, true));
-            }
+    private void DrawControlsStatusStrip()
+    {
+        var state = SegmentedStateBar.MapState(_combatRoutine.IsEnabled, _combatRoutine.IsPaused, _combatRoutine.IsStopped);
+        switch (state)
+        {
+            case CombatControlState.Running:
+                StatusBadge.Success(App.Loc("combat.overlay_status_run")); // 运行 / RUN
+                break;
+            case CombatControlState.Paused:
+                StatusBadge.Warning(App.Loc("combat.overlay_status_paused")); // 暂停 / PAUSED
+                break;
+            default:
+                StatusBadge.Error(App.Loc("combat.overlay_status_stopped")); // 停止 / STOPPED
+                break;
+        }
 
-            if (UiSelect.Selectable(App.Loc("combat.overlay_ctx_hide"), false)) // 隐藏此浮层
-            {
-                ApplyImmediateLayout(session, OverlayLayoutEdit.Update(session.OverlayLayout, pane.Key, p => p with { Visible = false }));
-            }
-        });
+        if (_combatRoutine.NoCastingStatusId is { } statusId && statusId != 0)
+        {
+            ImGui.SameLine();
+            StatusBadge.Warning(GetNoCastingStatusLabel(statusId));
+        }
+    }
+
+    private string GetNoCastingStatusLabel(uint statusId)
+    {
+        var template = App.Loc("combat.no_casting_status"); // 临时停手（状态 ID {0}）
+        if (_cachedNoCastingStatusId == statusId && ReferenceEquals(_cachedNoCastingTemplate, template) && _cachedNoCastingText is not null)
+            return _cachedNoCastingText;
+
+        _cachedNoCastingStatusId = statusId;
+        _cachedNoCastingTemplate = template;
+        _cachedNoCastingText = App.Loc("combat.no_casting_status", statusId); // 临时停手（状态 ID {0}）
+        return _cachedNoCastingText;
+    }
+
+    private void SyncGateFeedback()
+    {
+        var diag = _ui.LastGateDiagnosis;
+        if (diag.Sequence == _seenGateSequence)
+            return;
+
+        _seenGateSequence = diag.Sequence;
+        if (diag.Reason == HotkeyGateReason.None)
+        {
+            _gateToastExpiresAtMs = 0;
+            _activeGateReason = HotkeyGateReason.None;
+            return;
+        }
+
+        _activeGateReason = diag.Reason;
+        _activeGateChord = diag.BlockedChord;
+        _gateToastExpiresAtMs = _clock.ElapsedMs + GateFeedbackDurationMs;
+    }
+
+    private bool TryGetActiveGateFeedback(out string text)
+    {
+        if (_activeGateReason == HotkeyGateReason.None || _clock.ElapsedMs >= _gateToastExpiresAtMs)
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        var key = GateReasonLocKey(_activeGateReason);
+        var template = App.Loc(key); // 热键拦截反馈模板
+        if (_cachedGateReason != _activeGateReason
+            || _cachedGateChord != _activeGateChord
+            || !ReferenceEquals(_cachedGateTemplate, template)
+            || _cachedGateText is null)
+        {
+            _cachedGateReason = _activeGateReason;
+            _cachedGateChord = _activeGateChord;
+            _cachedGateTemplate = template;
+            _cachedGateText = App.Loc(key, HotkeyFormatter.Format(_activeGateChord)); // 热键被宿主门拦截原因
+        }
+
+        text = _cachedGateText;
+        return true;
+    }
+
+    private static string GateReasonLocKey(HotkeyGateReason reason) => reason switch
+    {
+        HotkeyGateReason.Unfocused => "combat.overlay_gate_unfocused",
+        HotkeyGateReason.Typing => "combat.overlay_gate_typing",
+        HotkeyGateReason.Stopped => "combat.overlay_gate_stopped",
+        HotkeyGateReason.Disabled => "combat.overlay_gate_disabled",
+        HotkeyGateReason.Paused => "combat.overlay_gate_paused",
+        HotkeyGateReason.CombatOnly => "combat.overlay_gate_combat_only",
+        _ => "combat.overlay_gate_paused",
+    };
+
+    private void DrawPaneContextMenu(IRotationUiSession session, PaneState pane, OverlayPaneLayout current)
+    {
+        pane.PrepareContextMenu(this, session, current);
+        UiPopup.ContextWindow(pane.ContextMenuId, pane.DrawContextMenuAction);
+    }
+
+    private void RenderPaneContextMenu(IRotationUiSession session, PaneState pane, OverlayPaneLayout current)
+    {
+        var lockLabel = current.Locked
+            ? App.Loc("combat.overlay_ctx_unlock") // 解锁位置
+            : App.Loc("combat.overlay_ctx_lock");  // 锁定位置
+        if (UiSelect.Selectable(lockLabel, false))
+        {
+            ApplyImmediateLayout(session, OverlayLayoutEdit.Update(session.OverlayLayout, pane.Key, p => p with { Locked = !p.Locked }));
+        }
+
+        if (UiSelect.Selectable(App.Loc("combat.overlay_ctx_open_hub"), false)) // 打开 ACR 总览
+        {
+            ApplyImmediateLayout(session, OverlayLayoutEdit.SetHubOpen(session.OverlayLayout, true));
+        }
+
+        if (UiSelect.Selectable(App.Loc("combat.overlay_ctx_hide"), false)) // 隐藏此浮层
+        {
+            ApplyImmediateLayout(session, OverlayLayoutEdit.Update(session.OverlayLayout, pane.Key, p => p with { Visible = false }));
+        }
     }
 
     private void DrawPoppedOutStandalonePanels(IRotationUiSession session, LoadedRotation rotation, OverlayLayout layout)
@@ -302,7 +443,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
             if (!_panelStates.TryGetValue(panelLayout.PanelKey, out var state))
             {
-                state = new PanelRuntimeState { Layout = panelLayout, PushGeometry = true };
+                state = new PanelRuntimeState(panelLayout.PanelKey) { Layout = panelLayout, PushGeometry = true };
                 _panelStates[panelLayout.PanelKey] = state;
             }
 
@@ -325,7 +466,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             using var panelColors = PushPaneColors(layout.AccentColor, (float)current.Alpha);
             var title = App.Loc(descriptor.TitleKey); // 独立面板标题（由 ACR 声明）
             var open = true;
-            using var window = UiWindow.Begin($"{title}###acr-panel-{session.Owner.Rotation.RotationId.Value}-{descriptor.PanelKey}", ref open, flags);
+            using var window = UiWindow.Begin(state.GetWindowTitle(session.Owner.Rotation.RotationId.Value, descriptor.PanelKey, title), ref open, flags);
             if (!open)
             {
                 ApplyImmediateLayout(session, OverlayLayoutEdit.SetStandalonePanelVisible(session.OverlayLayout, descriptor.PanelKey, false));
@@ -348,34 +489,37 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             }
 
             if (!layout.Clickthrough)
-                DrawStandalonePanelContextMenu(session, descriptor.PanelKey, state.Layout ?? current);
+                DrawStandalonePanelContextMenu(session, state, descriptor.PanelKey, state.Layout ?? current);
         }
     }
 
-    private void DrawStandalonePanelContextMenu(IRotationUiSession session, string panelKey, StandalonePanelLayout current)
+    private void DrawStandalonePanelContextMenu(IRotationUiSession session, PanelRuntimeState state, string panelKey, StandalonePanelLayout current)
     {
-        UiPopup.ContextWindow($"##panel-ctx-{panelKey}", () =>
+        state.PrepareContextMenu(this, session, panelKey, current);
+        UiPopup.ContextWindow(state.ContextMenuId, state.DrawContextMenuAction);
+    }
+
+    private void RenderStandalonePanelContextMenu(IRotationUiSession session, string panelKey, StandalonePanelLayout current)
+    {
+        var lockLabel = current.Locked
+            ? App.Loc("combat.overlay_ctx_unlock") // 解锁位置
+            : App.Loc("combat.overlay_ctx_lock");  // 锁定位置
+        if (UiSelect.Selectable(lockLabel, false))
         {
-            var lockLabel = current.Locked
-                ? App.Loc("combat.overlay_ctx_unlock") // 解锁位置
-                : App.Loc("combat.overlay_ctx_lock");  // 锁定位置
-            if (UiSelect.Selectable(lockLabel, false))
-            {
-                ApplyImmediateLayout(session, OverlayLayoutEdit.UpdateStandalonePanel(session.OverlayLayout, panelKey, p => p with { Locked = !p.Locked }));
-            }
+            ApplyImmediateLayout(session, OverlayLayoutEdit.UpdateStandalonePanel(session.OverlayLayout, panelKey, p => p with { Locked = !p.Locked }));
+        }
 
-            if (UiSelect.Selectable(App.Loc("combat.hub_dock_back"), false)) // 收回总览
-            {
-                var updated = OverlayLayoutEdit.UpdateStandalonePanel(session.OverlayLayout, panelKey, p => p with { PoppedOut = false });
-                updated = OverlayLayoutEdit.SetHubOpen(updated, true);
-                ApplyImmediateLayout(session, updated);
-            }
+        if (UiSelect.Selectable(App.Loc("combat.hub_dock_back"), false)) // 收回总览
+        {
+            var updated = OverlayLayoutEdit.UpdateStandalonePanel(session.OverlayLayout, panelKey, p => p with { PoppedOut = false });
+            updated = OverlayLayoutEdit.SetHubOpen(updated, true);
+            ApplyImmediateLayout(session, updated);
+        }
 
-            if (UiSelect.Selectable(App.Loc("combat.overlay_ctx_hide"), false)) // 隐藏此浮层
-            {
-                ApplyImmediateLayout(session, OverlayLayoutEdit.SetStandalonePanelVisible(session.OverlayLayout, panelKey, false));
-            }
-        });
+        if (UiSelect.Selectable(App.Loc("combat.overlay_ctx_hide"), false)) // 隐藏此浮层
+        {
+            ApplyImmediateLayout(session, OverlayLayoutEdit.SetStandalonePanelVisible(session.OverlayLayout, panelKey, false));
+        }
     }
 
     private void ReadBackGeometry(PaneState pane, OverlayPaneLayout current)
@@ -405,8 +549,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
         var visibleCount = 0;
         var cell = Vector2.Zero;
-        foreach (var key in windowLayout.Order)
+        var order = windowLayout.Order;
+        for (var index = 0; index < order.Count; index++)
         {
+            var key = order[index];
             if (hidden.Contains(key) || !pane.Items.TryGetValue(key, out var counted) || !counted.Renderable)
                 continue;
             visibleCount++;
@@ -420,8 +566,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
         var (_, columns) = OverlayGrid.Split(visibleCount, perRow);
         var slot = 0;
-        foreach (var key in windowLayout.Order)
+        for (var index = 0; index < order.Count; index++)
         {
+            var key = order[index];
             if (hidden.Contains(key) || !pane.Items.TryGetValue(key, out var item) || !item.Renderable)
                 continue;
 
@@ -531,11 +678,12 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var icon = ResolveIcon(item);
         var label = icon is null ? LocalizeLabel(item.LabelKey) : null;
         var active = IsHotkeyActive(item.Key);
-        var pressed = _skin.Draw(item.Key, cell, icon, label, HotkeyFormatter.Format(chord), enabled, active,
-            troubled: false, face: null, decorate: (min, max) => DrawHotkeyStatus(item, min, max, iconSize),
-            logicalIconSize: iconSize);
+        var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.Format(chord), enabled, active,
+            troubled: false, face: null, logicalIconSize: iconSize);
+        if (icon is not null)
+            DrawHotkeyStatus(item, result.IconMin, result.IconMax, iconSize);
 
-        if (pressed)
+        if (result.Pressed)
         {
             _hotkeyActiveUntilMs[item.Key] = _clock.ElapsedMs + HotkeyActiveMs;
             session.InvokeHotkey(item.Key, candidate => CombatRoutineHotkeys.Dispatch(_dispatcher, session, candidate));
@@ -558,7 +706,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             remainingMs = 0f;
         if (float.IsFinite(remainingMs) && remainingMs > 0f && remainingMs < 3_600_000f)
         {
-            var seconds = ((int)MathF.Ceiling(remainingMs / 1000f)).ToString(CultureInfo.InvariantCulture);
+            var wholeSeconds = (int)MathF.Ceiling(remainingMs / 1000f);
+            var seconds = (uint)wholeSeconds < (uint)CooldownSecondsText.Length
+                ? CooldownSecondsText[wholeSeconds]
+                : wholeSeconds.ToString(CultureInfo.InvariantCulture);
             var position = new Vector2(iconMin.X + 3f * scale, iconMax.Y - ImGui.GetTextLineHeight() - 2f * scale);
             drawList.AddText(position + new Vector2(scale, scale), 0xB0000000u, seconds);
             drawList.AddText(position, 0xFFFFFFFFu, seconds);
@@ -670,8 +821,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     public static Dictionary<string, OverlayItem> BuildItems(OverlayPane pane, IReadOnlyList<UiControl> controls, IReadOnlyList<RotationHotkey> hotkeys)
     {
         var items = new Dictionary<string, OverlayItem>(pane.ItemKeys.Count, StringComparer.Ordinal);
-        foreach (var key in pane.ItemKeys)
+        var itemKeys = pane.ItemKeys;
+        for (var i = 0; i < itemKeys.Count; i++)
         {
+            var key = itemKeys[i];
             if (pane.Kind == OverlayPaneKind.Hotkeys)
             {
                 var hotkey = FindHotkey(hotkeys, key);
@@ -722,7 +875,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         if (!item.IsHotkey || !item.Renderable)
             return null;
 
-        return HotkeyIconResolver.Resolve(_icons, item.IconFile, item.IconId, item.ActionId);
+        return HotkeyIconResolver.Resolve(_icons, item.IconFile, item.IconId, item.ActionId, _pathLayout?.ResourcesDirectory);
     }
 
     private static UiControl? FindControl(IReadOnlyList<UiControl> controls, string key)
@@ -741,15 +894,65 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         return null;
     }
 
-    private sealed class PaneState(string key, string titleKey, Dictionary<string, OverlayItem> items)
+    private static string[] CreateCooldownSecondsText()
     {
-        public string Key { get; } = key;
-        public string TitleKey { get; } = titleKey;
-        public Dictionary<string, OverlayItem> Items { get; } = items;
+        var values = new string[MaxCachedCooldownSeconds + 1];
+        for (var i = 0; i < values.Length; i++)
+            values[i] = i.ToString(CultureInfo.InvariantCulture);
+        return values;
+    }
+
+    private sealed class PaneState
+    {
+        public string Key { get; }
+        public string TitleKey { get; }
+        public OverlayPaneKind Kind { get; }
+        public Dictionary<string, OverlayItem> Items { get; }
+        public string WindowIdSuffix { get; }
+        public string ContextMenuId { get; }
+        public Action DrawContextMenuAction { get; }
         public OverlayPaneLayout? Layout { get; set; }
         public bool PushGeometry { get; set; }
         private IReadOnlyList<string>? _hiddenSource;
         private HashSet<string> _hidden = new(StringComparer.Ordinal);
+        private string? _cachedTitleSource;
+        private string? _cachedWindowTitle;
+        private RotationOverlayRenderer? _menuRenderer;
+        private IRotationUiSession? _menuSession;
+        private OverlayPaneLayout? _menuCurrent;
+
+        public PaneState(string key, string titleKey, OverlayPaneKind kind, Dictionary<string, OverlayItem> items)
+        {
+            Key = key;
+            TitleKey = titleKey;
+            Kind = kind;
+            Items = items;
+            WindowIdSuffix = "###acr-overlay-" + key;
+            ContextMenuId = "##overlay-ctx-" + key;
+            DrawContextMenuAction = DrawContextMenu;
+        }
+
+        public string GetWindowTitle(string title)
+        {
+            if (ReferenceEquals(title, _cachedTitleSource) && _cachedWindowTitle is not null)
+                return _cachedWindowTitle;
+            _cachedTitleSource = title;
+            _cachedWindowTitle = title + WindowIdSuffix;
+            return _cachedWindowTitle;
+        }
+
+        public void PrepareContextMenu(RotationOverlayRenderer renderer, IRotationUiSession session, OverlayPaneLayout current)
+        {
+            _menuRenderer = renderer;
+            _menuSession = session;
+            _menuCurrent = current;
+        }
+
+        private void DrawContextMenu()
+        {
+            if (_menuRenderer is not null && _menuSession is not null && _menuCurrent is not null)
+                _menuRenderer.RenderPaneContextMenu(_menuSession, this, _menuCurrent);
+        }
 
         public HashSet<string> HiddenSetFor(IReadOnlyList<string> hidden)
         {
@@ -763,14 +966,60 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     private sealed class PanelRuntimeState
     {
+        public string ContextMenuId { get; }
+        public Action DrawContextMenuAction { get; }
         public StandalonePanelLayout? Layout { get; set; }
         public bool PushGeometry { get; set; }
+        private string? _cachedRotationId;
+        private string? _cachedWindowIdSuffix;
+        private string? _cachedTitleSource;
+        private string? _cachedWindowTitle;
+        private RotationOverlayRenderer? _menuRenderer;
+        private IRotationUiSession? _menuSession;
+        private string? _menuPanelKey;
+        private StandalonePanelLayout? _menuCurrent;
+
+        public PanelRuntimeState(string panelKey)
+        {
+            ContextMenuId = "##panel-ctx-" + panelKey;
+            DrawContextMenuAction = DrawContextMenu;
+        }
+
+        public string GetWindowTitle(string rotationId, string panelKey, string title)
+        {
+            if (!string.Equals(_cachedRotationId, rotationId, StringComparison.Ordinal) || _cachedWindowIdSuffix is null)
+            {
+                _cachedRotationId = rotationId;
+                _cachedWindowIdSuffix = $"###acr-panel-{rotationId}-{panelKey}";
+                _cachedWindowTitle = null;
+            }
+            if (ReferenceEquals(title, _cachedTitleSource) && _cachedWindowTitle is not null)
+                return _cachedWindowTitle;
+            _cachedTitleSource = title;
+            _cachedWindowTitle = title + _cachedWindowIdSuffix;
+            return _cachedWindowTitle;
+        }
+
+        public void PrepareContextMenu(RotationOverlayRenderer renderer, IRotationUiSession session, string panelKey, StandalonePanelLayout current)
+        {
+            _menuRenderer = renderer;
+            _menuSession = session;
+            _menuPanelKey = panelKey;
+            _menuCurrent = current;
+        }
+
+        private void DrawContextMenu()
+        {
+            if (_menuRenderer is not null && _menuSession is not null && _menuPanelKey is not null && _menuCurrent is not null)
+                _menuRenderer.RenderStandalonePanelContextMenu(_menuSession, _menuPanelKey, _menuCurrent);
+        }
     }
 
     /// <summary>浮层窗格中的单个可绘制项投影。</summary>
     public sealed class OverlayItem(string key, OverlayItemRenderKind renderKind, string labelKey, Binding? binding, bool isHotkey)
     {
         public string Key { get; } = key;
+        public string ButtonId { get; } = "##" + key;
         public OverlayItemRenderKind RenderKind { get; } = renderKind;
         public bool Renderable => RenderKind != OverlayItemRenderKind.Omitted;
         public string LabelKey { get; } = labelKey;

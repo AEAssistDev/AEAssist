@@ -1,5 +1,14 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Services;
+using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Automation;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Dalamud.Plugin.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -101,4 +110,77 @@ public sealed class UiAutomationTests
             Checked: null,
             ValueText: null,
             IsPopup: false);
+
+    [Fact]
+    public async Task HostCommandServiceRegistersSlashAeAndDispatchesSubcommandsAndUnregistersOnDispose()
+    {
+        var world = new SimulatedCombatWorld();
+        var host = new MockDalamudHost(world);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        ServiceRegistrar.Register(services);
+
+        using var provider = services.BuildServiceProvider();
+        var commands = (MockCommandManager)provider.GetRequiredService<ICommandManager>();
+        var mainWindow = provider.GetRequiredService<MainWindow>();
+        var configWindow = provider.GetRequiredService<ConfigWindow>();
+        var combat = provider.GetRequiredService<ICombatRoutineService>();
+        var uiService = provider.GetRequiredService<IRotationUiService>();
+        var hostCommands = provider.GetRequiredService<HostCommandService>();
+
+        hostCommands.Register();
+        Assert.True(commands.Commands.ContainsKey(HostCommandService.MainCommand));
+        Assert.EndsWith("###ConfigWindow", configWindow.WindowName, StringComparison.Ordinal);
+
+        // /ae -> toggle MainWindow
+        mainWindow.IsOpen = true;
+        Assert.True(commands.ProcessCommand("/ae"));
+        Assert.False(mainWindow.IsOpen);
+        Assert.True(commands.ProcessCommand("/ae"));
+        Assert.True(mainWindow.IsOpen);
+
+        // /ae config -> toggle ConfigWindow
+        configWindow.IsOpen = false;
+        Assert.True(commands.ProcessCommand("/ae config"));
+        Assert.True(configWindow.IsOpen);
+        Assert.True(commands.ProcessCommand("/ae config"));
+        Assert.False(configWindow.IsOpen);
+
+        // /ae pause -> toggle pause, /ae stop -> stop
+        combat.IsStopped = false;
+        combat.IsPaused = false;
+        combat.IsEnabled = true;
+        Assert.True(commands.ProcessCommand("/ae pause"));
+        Assert.True(combat.IsEnabled && combat.IsPaused && !combat.IsStopped);
+        Assert.True(commands.ProcessCommand("/ae pause"));
+        Assert.True(combat.IsEnabled && !combat.IsPaused && !combat.IsStopped);
+        Assert.True(commands.ProcessCommand("/ae stop"));
+        Assert.True(!combat.IsEnabled && combat.IsStopped);
+
+        // /ae hub -> toggle AcrHubWindow on active IRotationUiSession
+        var identity = new RotationIdentity(new("demo"), new("rot"));
+        var uiDef = new RotationUi([], [], []);
+        await using var uiSession = uiService.CreateSession(
+            identity,
+            PackageSessionKey.Create("demo"),
+            Path.Combine(Path.GetTempPath(), "ae4-cmd-test-" + Guid.NewGuid().ToString("N")),
+            uiDef,
+            new HashSet<string>());
+        uiService.SetCurrent(uiSession);
+        try
+        {
+            Assert.False(uiSession.OverlayLayout.HubOpen);
+            Assert.True(commands.ProcessCommand("/ae hub"));
+            Assert.True(uiSession.OverlayLayout.HubOpen);
+            Assert.True(commands.ProcessCommand("/ae hub"));
+            Assert.False(uiSession.OverlayLayout.HubOpen);
+        }
+        finally
+        {
+            uiService.SetCurrent(null);
+        }
+
+        hostCommands.Dispose();
+        Assert.False(commands.Commands.ContainsKey(HostCommandService.MainCommand));
+    }
 }

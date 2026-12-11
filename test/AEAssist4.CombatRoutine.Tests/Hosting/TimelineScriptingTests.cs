@@ -131,12 +131,93 @@ public sealed class TimelineScriptingTests
         second.Compiled!.Dispose();
     }
 
+    [Fact]
+    public void TamperedOrMissingSha256CacheTriggersCleanRecompile()
+    {
+        using var temp = new TemporaryDirectory();
+        var cacheDir = Path.Combine(temp.Path, ".cache");
+        var decoyCacheDir = Path.Combine(temp.Path, ".decoy-cache");
+        var scriptPath = Path.Combine(temp.Path, "Sample.cs");
+        File.WriteAllText(scriptPath, ValidScriptSource);
+        var source = new TimelineScriptSource("Sample.cs", scriptPath, ValidScriptSource);
+
+        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        Assert.True(first.Success, string.Join(" | ", first.Diagnostics));
+        Assert.False(first.FromCache);
+        var cacheDll = first.Compiled!.CacheDllPath;
+        var cacheSha = cacheDll + ".sha256";
+        Assert.True(File.Exists(cacheSha));
+        first.Compiled.Dispose();
+
+        // 编译一份不同的合法脚本 DLL 并覆盖目标缓存 DLL，模拟磁盘缓存被篡改为另一份可执行程序集。
+        const string decoySourceText = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace DecoyScripts;
+
+            public sealed class TamperedDecoyScript : ITimelineScript
+            {
+                public void OnFightStart(ITimelineScriptContext context) => context.InvokeCommand("tampered");
+                public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
+                public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }
+                public void OnFightEnd(ITimelineScriptContext context) { }
+            }
+            """;
+        var decoyPath = Path.Combine(temp.Path, "Decoy.cs");
+        File.WriteAllText(decoyPath, decoySourceText);
+        var decoyCompile = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource("Decoy.cs", decoyPath, decoySourceText)],
+            decoyCacheDir);
+        Assert.True(decoyCompile.Success, string.Join(" | ", decoyCompile.Diagnostics));
+        var decoyBytes = File.ReadAllBytes(decoyCompile.Compiled!.CacheDllPath);
+        decoyCompile.Compiled.Dispose();
+
+        File.WriteAllBytes(cacheDll, decoyBytes);
+
+        // 缓存 SHA-256 校验失败必须触发重新编译，绝不加载被篡改的 DLL。
+        var recompiled = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        Assert.True(recompiled.Success, string.Join(" | ", recompiled.Diagnostics));
+        Assert.False(recompiled.FromCache);
+        Assert.NotNull(recompiled.Compiled);
+        Assert.Equal(["TestScripts.SampleTimelineScript"], recompiled.Compiled!.Metadata.ScriptClassNames);
+        var restoredBytes = File.ReadAllBytes(cacheDll);
+        Assert.NotEqual(decoyBytes, restoredBytes);
+        Assert.Equal(
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(restoredBytes)),
+            File.ReadAllText(cacheSha).Trim(),
+            ignoreCase: true);
+        recompiled.Compiled.Dispose();
+
+        // 删除 .sha256 sidecar 文件也必须视为缓存失效并重建 sidecar。
+        File.Delete(cacheSha);
+        var missingShaResult = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        Assert.True(missingShaResult.Success, string.Join(" | ", missingShaResult.Diagnostics));
+        Assert.False(missingShaResult.FromCache);
+        Assert.True(File.Exists(cacheSha));
+        missingShaResult.Compiled!.Dispose();
+
+        // sidecar 恢复后再次加载应当命中缓存。
+        var cacheHit = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        Assert.True(cacheHit.Success, string.Join(" | ", cacheHit.Diagnostics));
+        Assert.True(cacheHit.FromCache);
+        cacheHit.Compiled!.Dispose();
+    }
+
     [Theory]
     [InlineData("using System.IO; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = File.Exists(\"a\"); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     [InlineData("public sealed class Bad : ITimelineScript { public unsafe void OnFightStart(ITimelineScriptContext c) { int x = 0; int* p = &x; } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC001")]
     [InlineData("using System.Threading.Tasks; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = Task.Run(() => {}); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     [InlineData("using System.Reflection; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = typeof(Bad).GetMethods(); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     [InlineData("using System.Runtime.InteropServices; public sealed class Bad : ITimelineScript { [DllImport(\"kernel32.dll\")] private static extern int GetCurrentThreadId(); public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC005")]
+    [InlineData("using System.Runtime.CompilerServices; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { int x = 1; _ = Unsafe.As<int, float>(ref x); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { int x = 1; _ = System.Runtime.CompilerServices.Unsafe.As<int, float>(ref x); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("using System.Runtime.CompilerServices; public sealed class Bad : ITimelineScript { [ModuleInitializer] internal static void Init() {} public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC005")]
+    [InlineData("public sealed class Bad : ITimelineScript { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Init() {} public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC005")]
+    [InlineData("using System.Runtime.CompilerServices; public sealed class Bad : ITimelineScript { [UnsafeAccessor(UnsafeAccessorKind.Method, Name = \"ToString\")] private static extern string CallToString(object o); public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC005")]
+    [InlineData("using AEAssist4.JobPack; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { JobPackRegistry.Clear(); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("using System; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = AppContext.BaseDirectory; } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("using System.Diagnostics; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { Debug.WriteLine(\"hi\"); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("using System.Runtime.ExceptionServices; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = ExceptionDispatchInfo.Capture(new System.Exception()); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     public void SecurityAnalyzerRejectsForbiddenApisAtCompileTime(string body, string expectedSecurityCode)
     {
         using var temp = new TemporaryDirectory();

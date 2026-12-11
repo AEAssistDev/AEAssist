@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 
-[assembly: CombatRoutinePackage("StarterAcr")]
+[assembly: CombatRoutinePackage("StarterAcr", ContractVersion = CombatRoutineContractVersion.Current)]
 
 namespace StarterAcr;
 

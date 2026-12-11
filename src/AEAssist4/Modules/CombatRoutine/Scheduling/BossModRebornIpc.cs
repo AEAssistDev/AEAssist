@@ -4,9 +4,17 @@ using Dalamud.Plugin.Ipc;
 
 namespace AEAssist4.CombatRoutine;
 
-// 在当前副本帧读取 BMR 提示；只保留 IPC 句柄，预测本身不跨帧缓存。
-internal sealed class BossModRebornIpc(IDalamudPluginInterface plugins)
+// 在当前副本帧读取 BMR 提示；只保留 IPC 句柄与加载状态缓存，预测本身不跨帧缓存。
+internal sealed class BossModRebornIpc : IDisposable
 {
+    private const int StateUnknown = 0;
+    private const int StateNotLoaded = 1;
+    private const int StateLoaded = 2;
+
+    private readonly IDalamudPluginInterface _plugins;
+    private int _bmrLoadedState;
+    private bool _subscribed;
+    private bool _disposed;
     private ICallGateSubscriber<bool>? _movement;
     private ICallGateSubscriber<float>? _timelineRaidwide;
     private ICallGateSubscriber<float>? _predictedRaidwide;
@@ -14,9 +22,23 @@ internal sealed class BossModRebornIpc(IDalamudPluginInterface plugins)
     private ICallGateSubscriber<float>? _predictedTankBuster;
     private ICallGateSubscriber<float>? _maxCastTime;
 
+    public BossModRebornIpc(IDalamudPluginInterface plugins)
+    {
+        _plugins = plugins;
+        try
+        {
+            _plugins.ActivePluginsChanged += OnActivePluginsChanged;
+            _subscribed = true;
+        }
+        catch (Exception)
+        {
+            // 插件事件不可用时在首次读取时回退为按列表检测。
+        }
+    }
+
     public (long? RaidwideAtMs, bool HoldCasts, long? TankBusterAtMs, long? MaxCastTimeMs) Read(in CombatFrame frame)
     {
-        if (frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
+        if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
             return default;
 
         var holdCasts = Read(ref _movement, "BossMod.Movement.IsMoving") == true;
@@ -36,24 +58,56 @@ internal sealed class BossModRebornIpc(IDalamudPluginInterface plugins)
         return (raidwide, holdCasts, tankBuster, maxCastTimeMs);
     }
 
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        if (_subscribed)
+        {
+            _subscribed = false;
+            try
+            {
+                _plugins.ActivePluginsChanged -= OnActivePluginsChanged;
+            }
+            catch (Exception)
+            {
+                // 卸载期间忽略插件接口异常。
+            }
+        }
+        Volatile.Write(ref _bmrLoadedState, StateUnknown);
+    }
+
+    private void OnActivePluginsChanged(IActivePluginsChangedEventArgs _) =>
+        Volatile.Write(ref _bmrLoadedState, StateUnknown);
+
     private bool IsLoaded()
     {
+        var cached = Volatile.Read(ref _bmrLoadedState);
+        if (cached != StateUnknown)
+            return cached == StateLoaded;
+
+        bool loaded;
         try
         {
-            return plugins.InstalledPlugins?.Any(static plugin => plugin is { IsLoaded: true, InternalName: "BossModReborn" }) == true;
+            loaded = _plugins.InstalledPlugins?.Any(static plugin => plugin is { IsLoaded: true, InternalName: "BossModReborn" }) == true;
         }
         catch (Exception)
         {
             // 插件列表不可用时按未接入继续处理当前战斗帧。
+            Volatile.Write(ref _bmrLoadedState, StateNotLoaded);
             return false;
         }
+
+        Volatile.Write(ref _bmrLoadedState, loaded ? StateLoaded : StateNotLoaded);
+        return loaded;
     }
 
     private T? Read<T>(ref ICallGateSubscriber<T>? subscriber, string channel) where T : struct
     {
         try
         {
-            subscriber ??= plugins.GetIpcSubscriber<T>(channel);
+            subscriber ??= _plugins.GetIpcSubscriber<T>(channel);
             return subscriber is { HasFunction: true } ? subscriber.InvokeFunc() : null;
         }
         catch (Exception)

@@ -1,4 +1,5 @@
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 
 namespace AEAssist4.ImGuiEx.Primitives;
 
@@ -17,7 +18,9 @@ public static class UiTooltip
         if (string.IsNullOrEmpty(text) || !ImGui.IsItemHovered())
             return;
 
-        // SetTooltip 内部自带 BeginTooltip/EndTooltip，没有需要配对的外部栈。
-        ImGui.SetTooltip(text);
+        // 使用 ImRaii.Tooltip + TextWrapPos 自动换行，并走 TextUnformatted 避免 % 格式化吞字。
+        using var tooltip = ImRaii.Tooltip();
+        using var wrap = ImRaii.TextWrapPos(ImGui.GetFontSize() * 28f);
+        ImGui.TextUnformatted(text);
     }
 }

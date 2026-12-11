@@ -93,14 +93,14 @@ public static class CoreLogger
                 retainedFileCountLimit: 30,
                 outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} | {Level:u3} | {Message:lj}{NewLine}{Exception}"
             ))
-            .WriteTo.File(
+            .WriteTo.Async(a => a.File(
                 Path.Combine(logDir, "Error-.log"),
                 restrictedToMinimumLevel: LogEventLevel.Error,
                 rollingInterval: RollingInterval.Hour,
                 fileSizeLimitBytes: 10 * 1024 * 1024,
                 retainedFileCountLimit: 30,
                 outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} | {Level:u3} | {Message:lj}{NewLine}{Exception}"
-            )
+            ))
             .CreateLogger();
     }
 

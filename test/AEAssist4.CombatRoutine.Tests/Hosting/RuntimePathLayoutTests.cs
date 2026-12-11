@@ -1,4 +1,10 @@
 using AEAssist4.Framework;
+using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Diagnostics;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Dalamud.Plugin;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -120,5 +126,40 @@ public sealed class RuntimePathLayoutTests
         File.WriteAllBytes(newCore, []);
 
         Assert.Equal(newCore, RuntimePathLayout.ResolveCoreAssemblyFilePath(baseDir, loaderLocation: null));
+    }
+
+    [Fact]
+    public void ServiceRegistrarRegistersRuntimePathLayoutForServicesBeforeModules()
+    {
+        using var root = new TemporaryDirectory();
+        var loaderDir = Path.Combine(root.Path, "installedPlugins", "AEAssist4", "0.0.0.1");
+        Directory.CreateDirectory(Path.Combine(loaderDir, "Core"));
+        Directory.CreateDirectory(Path.Combine(loaderDir, "ACR"));
+        Directory.CreateDirectory(Path.Combine(loaderDir, "Timelines"));
+        var configDir = Path.Combine(root.Path, "pluginConfigs", "AEAssist4");
+        Directory.CreateDirectory(configDir);
+
+        var pluginInterface = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch
+        {
+            "get_AssemblyLocation" => new FileInfo(Path.Combine(loaderDir, "AEAssist4.Loader.dll")),
+            "GetPluginConfigDirectory" => configDir,
+            "get_UiLanguage" => "en",
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+
+        var host = new MockDalamudHost(new SimulatedCombatWorld());
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        ServiceRegistrar.Register(services);
+        services.AddSingleton(pluginInterface);
+
+        using var provider = services.BuildServiceProvider();
+        var layout = provider.GetRequiredService<RuntimePathLayout>();
+        var rotations = provider.GetRequiredService<RotationManager>();
+        var paths = provider.GetRequiredService<IDebugRpcPaths>();
+
+        Assert.Equal(Path.Combine(loaderDir, "ACR"), layout.AcrRootDirectory);
+        Assert.Equal(layout.AcrRootDirectory, rotations.AcrRootDirectory);
+        Assert.Equal(layout.LogDirectory, paths.LogDirectory);
     }
 }

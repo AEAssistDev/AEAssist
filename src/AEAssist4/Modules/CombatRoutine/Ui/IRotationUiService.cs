@@ -10,4 +10,6 @@ public interface IRotationUiService
     IRotationUiSession CreateSession(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog? catalog = null, IReadOnlyList<StandalonePanelDescriptor>? standalonePanels = null);
     IRotationUiSession? Current { get; }
     void SetCurrent(IRotationUiSession? session);
+    /// <summary>最近一次热键被宿主门拦截的瞬时诊断快照，供浮层展示非侵入反馈。</summary>
+    HotkeyGateDiagnosisSnapshot LastGateDiagnosis => default;
 }

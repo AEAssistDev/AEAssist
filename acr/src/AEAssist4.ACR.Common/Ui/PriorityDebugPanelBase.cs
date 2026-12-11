@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
@@ -15,6 +16,8 @@ namespace AEAssist4.ACR.Common;
 public abstract class PriorityDebugPanelBase : IAcrStandalonePanel
 {
     private readonly PriorityDebugSnapshot _snapshot;
+    private UiToastState _copyTraceToast;
+    private long _traceOriginMs = long.MinValue;
 
     /// <summary>初始化调试面板基类。</summary>
     protected PriorityDebugPanelBase(int traceCapacity = 24)
@@ -51,6 +54,41 @@ public abstract class PriorityDebugPanelBase : IAcrStandalonePanel
 
     /// <summary>可选扩展绘制区域；在标准调试区之后调用。</summary>
     protected virtual void DrawExtra(IAcrPanelContext context) { }
+
+    /// <summary>将采样毫秒格式化为相对于起点的 <c>mm:ss.f</c> 时间文本。</summary>
+    public static string FormatTraceTimestamp(long sampledAtMs, long originMs)
+    {
+        var deltaMs = Math.Max(0L, sampledAtMs - originMs);
+        var totalTenths = deltaMs / 100L;
+        var tenths = totalTenths % 10L;
+        var totalSeconds = totalTenths / 10L;
+        var seconds = totalSeconds % 60L;
+        var minutes = totalSeconds / 60L;
+        return string.Create(CultureInfo.InvariantCulture, $"{minutes:D2}:{seconds:D2}.{tenths:D1}");
+    }
+
+    /// <summary>将决策轨迹切片格式化为可复制到剪贴板的多行文本（最新在前）。</summary>
+    public static string BuildTraceCopyText(ReadOnlySpan<DecisionTraceEntry> traces, long originMs)
+    {
+        if (traces.Length == 0)
+            return string.Empty;
+
+        var sb = new StringBuilder(traces.Length * 48);
+        for (var i = traces.Length - 1; i >= 0; i--)
+        {
+            ref readonly var entry = ref traces[i];
+            sb.Append('[')
+              .Append(FormatTraceTimestamp(entry.SampledAtMs, originMs))
+              .Append("] ")
+              .Append(entry.Lane)
+              .Append(' ')
+              .Append(entry.RuleId);
+            if (!string.IsNullOrEmpty(entry.ActionKey.Value))
+                sb.Append(' ').Append(entry.ActionKey.Value);
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
 
     /// <inheritdoc />
     public void Draw(IAcrPanelContext context)
@@ -103,14 +141,22 @@ public abstract class PriorityDebugPanelBase : IAcrStandalonePanel
         if (_snapshot.TraceCount > 0)
         {
             UiLayout.Spacer();
-            if (!string.IsNullOrEmpty(TraceHeaderKey))
-                UiText.Disabled(context.Resolve(TraceHeaderKey));
-
             var traces = _snapshot.Traces;
+            if (_traceOriginMs == long.MinValue || traces[0].SampledAtMs < _traceOriginMs)
+                _traceOriginMs = traces[0].SampledAtMs;
+
+            var nowMs = (long)(ImGui.GetTime() * 1_000.0);
+            if (!string.IsNullOrEmpty(TraceHeaderKey))
+            {
+                UiText.Disabled(context.Resolve(TraceHeaderKey));
+                ImGui.SameLine();
+            }
+            DrawCopyTraceControls(context, traces, nowMs);
+
             for (var i = traces.Length - 1; i >= 0; i--)
             {
                 ref readonly var entry = ref traces[i];
-                var ts = entry.SampledAtMs.ToString(CultureInfo.InvariantCulture);
+                var ts = FormatTraceTimestamp(entry.SampledAtMs, _traceOriginMs);
                 var laneColor = entry.Lane switch
                 {
                     ResolverLane.Gcd => UiColors.StateRunning,
@@ -122,5 +168,16 @@ public abstract class PriorityDebugPanelBase : IAcrStandalonePanel
         }
 
         DrawExtra(context);
+    }
+
+    private void DrawCopyTraceControls(IAcrPanelContext context, ReadOnlySpan<DecisionTraceEntry> traces, long nowMs)
+    {
+        if (ScaledButton.Small($"{context.Resolve("combat.debug_copy_trace")}##copy-trace")) // 复制轨迹
+        {
+            ImGui.SetClipboardText(BuildTraceCopyText(traces, _traceOriginMs));
+            _copyTraceToast.Show(context.Resolve("combat.copied_toast"), nowMs); // 已复制
+        }
+
+        UiToast.DrawSameLine(ref _copyTraceToast, nowMs);
     }
 }

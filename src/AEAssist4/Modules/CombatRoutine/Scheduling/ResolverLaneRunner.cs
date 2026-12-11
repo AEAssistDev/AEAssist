@@ -55,7 +55,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                 catch (Exception exception)
                 {
                     // 异常隔离：失败视为 NoDecision，仅记录诊断，不影响后续候选。
-                    diagnostics.Record($"ResolverError:{registration.Key}:{exception.GetType().Name}");
+                    diagnostics.RecordResolverError(registration.Key, exception.GetType().Name);
                     // 只写进 Record 那个没人读的环形缓冲的话，一个每帧抛异常的 ACR，
                     // 日志文件里一个字都没有，排查的人只能看到"什么都没发生"。
                     diagnostics.EmitResolverFault(registration.Key, exception, callbackFrame.Header.SampledAtMs);
@@ -71,7 +71,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                     continue;
                 if (result.Outcome != ResolverOutcome.NoDecision)
                 {
-                    diagnostics.Record($"Resolver:{registration.Key}:{result.Outcome}");
+                    diagnostics.RecordResolver(registration.Key, result.Outcome);
                     // "决定了"的判据是**这条规则真的产出了什么**。PlanRequest 单独在后面算：
                     // 它被 Busy/UnknownPlan 拒掉时会继续往下扫，最终可能谁都没给意图——
                     // 而那正是 rules=decided/evaluated 这个比值要区分的情形。算早了就会显示
@@ -89,7 +89,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                     // 触发规则：条件成立即请求 plan 接管（Accepted → 本帧不再出动作，序列从下一帧接管；
                     // Busy/UnknownPlan → 结构化拒绝按 NoDecision 继续，让低优先规则照常兜底）。
                     var planResult = plan.Request(result.PlanRequest, callbackFrame.Header.SampledAtMs);
-                    diagnostics.Record($"Plan:{result.PlanRequest.PlanKey}:{planResult}");
+                    diagnostics.RecordPlanRequest(result.PlanRequest.PlanKey, planResult);
                     if (planResult == PlanRequestResult.Accepted)
                     {
                         diagnostics.NoteRuleDecided();

@@ -107,8 +107,19 @@ internal sealed class TargetSelectorService(
         if (settings.KeepCurrentTarget && current is > 0 && !canScoreAoe)
             return false;
 
-        // 排除目标变化后立即重评硬目标和上一发 AoE 的覆盖范围。
-        var exclusionsChanged = RefreshExcludedTargets(frame, settings);
+        // 脱战且视野内没有任何敌对实体时，跳过全量 512 状态与 256 实体的排除扫描。
+        var inCombat = (frame.Encounter.InCombat ?? frame.Player.InCombat) == true;
+        var exclusionsChanged = false;
+        if (inCombat || HasHostileEntity(frame.Entities.Span))
+        {
+            // 排除目标变化后立即重评硬目标和上一发 AoE 的覆盖范围。
+            exclusionsChanged = RefreshExcludedTargets(frame, settings);
+        }
+        else if (_excludedTargets.Count > 0)
+        {
+            _excludedTargets.Clear();
+            exclusionsChanged = true;
+        }
         var automaticTargetDisengaged = inDeepDungeon && !settings.KeepCurrentTarget
             && _automaticTarget is { } tracked && tracked.ObjectId == current && !IsEngaged(frame, tracked.ObjectId);
         // 副本状态变化可能在节流期内使上一帧的AoE主目标失效。
@@ -169,6 +180,17 @@ internal sealed class TargetSelectorService(
 
     private static bool IsEngaged(in CombatFrame frame, ulong objectId) =>
         TargetSelection.TryFindEntity(frame, objectId, out var entity) && entity.InCombat == true;
+
+    private static bool HasHostileEntity(ReadOnlySpan<EntitySnapshot> entities)
+    {
+        for (var i = 0; i < entities.Length; i++)
+        {
+            ref readonly var entity = ref entities[i];
+            if (entity.Category == CombatEntityCategory.Hostile || entity.IsHostile == true)
+                return true;
+        }
+        return false;
+    }
 
     private bool RefreshExcludedTargets(in CombatFrame frame, TargetSelectorSettings settings)
     {

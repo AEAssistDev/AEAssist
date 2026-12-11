@@ -1,37 +1,60 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 
 namespace AEAssist4.Framework.Windows;
 
-// 主窗口：左导航 + 右模块内容。
+// 主窗口：左侧 NavRailLayout 导航与状态页脚 + 右侧模块内容区。
 [Service]
 internal sealed class MainWindow : Window
 {
+    private const float RailLogicalWidth = 180f;
+
     private readonly ModuleManager _moduleManager;
     private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly ICombatRoutineService _combatRoutine;
+    private readonly RotationManager _rotationManager;
+    private readonly IMemApiClient _client;
+    private readonly ConfigWindow _configWindow;
     private readonly string? _buildDateText;
 
-    public MainWindow(ModuleManager moduleManager, IDalamudPluginInterface pluginInterface)
+    public MainWindow(
+        ModuleManager moduleManager,
+        IDalamudPluginInterface pluginInterface,
+        ICombatRoutineService combatRoutine,
+        RotationManager rotationManager,
+        IMemApiClient client,
+        ConfigWindow configWindow,
+        RuntimePathLayout? pathLayout = null)
         : base("AEAssist4##MainWindow")
     {
         _moduleManager = moduleManager;
         _pluginInterface = pluginInterface;
+        _combatRoutine = combatRoutine;
+        _rotationManager = rotationManager;
+        _client = client;
+        _configWindow = configWindow;
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(600, 400),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
 
-        // 生产流式加载下 typeof(CoreEntry).Assembly.Location 为空，复用 CoreEntry 的约定路径解析策略。
-        var baseDir = string.IsNullOrEmpty(App.BaseDirectory)
-            ? pluginInterface.AssemblyLocation?.Directory?.FullName
-            : App.BaseDirectory;
+        // 生产流式加载下 typeof(CoreEntry).Assembly.Location 为空，优先读取注入布局并回退到 CoreEntry 解析策略。
+        var baseDir = pathLayout?.RuntimeRoot
+            ?? (string.IsNullOrEmpty(App.BaseDirectory)
+                ? pluginInterface.AssemblyLocation?.Directory?.FullName
+                : App.BaseDirectory);
         var assemblyLocation = CoreEntry.ResolveAssemblyFilePath(baseDir, pluginInterface.AssemblyLocation?.FullName);
         if (!string.IsNullOrEmpty(assemblyLocation))
         {
@@ -48,13 +71,7 @@ internal sealed class MainWindow : Window
 
     public override void Draw()
     {
-        var avail = ImGui.GetContentRegionAvail();
-        var leftWidth = Math.Max(avail.X * 0.3f, 200);
-        var rightWidth = avail.X - leftWidth;
-
-        // 左右两个子窗口固定尺寸且带边框，配对由 UiLayout.Child 内部的 ImRaii 保证。
-        UiLayout.Child("##LeftPanel", new Vector2(leftWidth, avail.Y), DrawLeftPanel);
-        UiLayout.SameLine(() => UiLayout.Child("##RightPanel", new Vector2(rightWidth, avail.Y), DrawRightPanel));
+        NavRailLayout.Draw("##main-nav", RailLogicalWidth, DrawLeftPanel, DrawRightPanel);
     }
 
     private void DrawLeftPanel()
@@ -84,6 +101,45 @@ internal sealed class MainWindow : Window
             if (isSelected)
                 ImGui.SetItemDefaultFocus();
         }
+
+        DrawRailFooter();
+    }
+
+    private void DrawRailFooter()
+    {
+        var state = SegmentedStateBar.MapState(_combatRoutine.IsEnabled, _combatRoutine.IsPaused, _combatRoutine.IsStopped);
+        var stateLabel = state switch
+        {
+            CombatControlState.Running => App.Loc("combat.state_run"),   // 运行
+            CombatControlState.Paused => App.Loc("combat.state_pause"),  // 暂停
+            _ => App.Loc("combat.state_stop"),                           // 停止
+        };
+
+        var jobText = _client.CurrentJob is { } job
+            ? job.ToString()
+            : App.Loc("home.job_none"); // 未登录 / 未知
+        var acrText = _rotationManager.Snapshot.CurrentRotation?.DisplayName
+            ?? App.Loc("combat.none"); // 无
+        var metaText = $"{jobText} · {acrText}";
+
+        var scale = ImGuiHelpers.GlobalScale;
+        var availW = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var metaSize = ImGui.CalcTextSize(metaText, false, availW);
+        var badgeH = ImGui.GetTextLineHeight() + 4f * scale;
+        var btnH = ImGui.GetFrameHeight();
+        var spacingY = ImGui.GetStyle().ItemSpacing.Y;
+        var footerH = spacingY * 4f + 2f + badgeH + metaSize.Y + btnH;
+
+        var pushDown = ImGui.GetContentRegionAvail().Y - footerH;
+        if (pushDown > 0f)
+            UiLayout.Placeholder(new Vector2(0f, pushDown));
+
+        UiLayout.Divider();
+        StatusBadge.Draw(stateLabel, SegmentedStateBar.StateAccentColor(state));
+        UiText.Wrapped(metaText);
+
+        if (ScaledButton.Draw(App.Loc("main.open_settings"), widthLogical: MathF.Max(1f, availW / scale))) // 宿主设置
+            _configWindow.IsOpen = true;
     }
 
     private void DrawRightPanel()

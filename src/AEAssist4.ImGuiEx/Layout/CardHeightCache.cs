@@ -9,26 +9,52 @@ internal static class CardHeightCache
     /// <summary>最多记多少张卡片的高度。</summary>
     internal const int Capacity = 64;
 
-    private static readonly Dictionary<string, float> Heights = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (float Height, LinkedListNode<string> Node)> Heights = new(StringComparer.Ordinal);
 
-    // LRU 访问序（头部最新）；容量仅 64，线性移除无需额外双向映射。
+    // LRU 访问序（头部最新）；节点随条目保存在字典中，更新时 O(1) 移动且零分配。
     private static readonly LinkedList<string> Recency = new();
 
     /// <summary>取回上一次量到的高度；没记过返回 false。</summary>
-    internal static bool TryGet(string id, out float height) => Heights.TryGetValue(id, out height);
+    internal static bool TryGet(string id, out float height)
+    {
+        if (Heights.TryGetValue(id, out var entry))
+        {
+            height = entry.Height;
+            return true;
+        }
+        height = 0f;
+        return false;
+    }
 
     /// <summary>记下这一次量到的高度，并把它标成最近使用。</summary>
     internal static void Remember(string id, float height)
     {
-        Heights[id] = height;
-        Recency.Remove(id);
-        Recency.AddFirst(id);
+        if (Heights.TryGetValue(id, out var entry))
+        {
+            Heights[id] = (height, entry.Node);
+            if (!ReferenceEquals(Recency.First, entry.Node))
+            {
+                Recency.Remove(entry.Node);
+                Recency.AddFirst(entry.Node);
+            }
+            return;
+        }
 
-        while (Heights.Count > Capacity && Recency.Last is { } oldest)
+        LinkedListNode<string> node;
+        if (Heights.Count >= Capacity && Recency.Last is { } oldest)
         {
             Recency.RemoveLast();
             Heights.Remove(oldest.Value);
+            oldest.Value = id;
+            node = oldest;
         }
+        else
+        {
+            node = new LinkedListNode<string>(id);
+        }
+
+        Recency.AddFirst(node);
+        Heights[id] = (height, node);
     }
 
     /// <summary>当前记了多少张卡片。</summary>

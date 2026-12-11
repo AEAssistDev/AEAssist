@@ -9,7 +9,7 @@ namespace AEAssist4.Simulator.Automation.Suites;
 internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 {
     private const string MainWin = "AEAssist4##MainWindow";
-    private const string ConfigWin = "AEAssist4 Settings###ConfigWindow";
+    private const string ConfigWin = "###ConfigWindow";
 
     public string Key => "host";
     public string Title => "MainWindow & Host Modules + ConfigWindow";
@@ -38,7 +38,16 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.TextInput, idContains: "##AuthKeyInput").Fill("123456", pressEnter: true);
             Require(home.State == AuthState.Verified, "HomeModule should unlock to Verified after entering 123456");
             session.Locate(MainWin, UiWidgetRole.Badge, label: App.Loc("home.verified")).ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-quick-actions").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-system-health").ExpectVisible();
             session.CaptureWindow(MainWin, "01_home_verified.png");
+
+            // 验证主窗导航底栏设置快捷按钮可一键打开 ConfigWindow
+            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("main.open_settings")).Click();
+            Require(session.RequireWindow(ConfigWin).Visible, "Footer settings button should open ConfigWindow");
+            session.ConfigWindow.IsOpen = false;
+            session.StepFrame(2);
         });
 
         session.RecordStep("ActionsModule checkboxes, sliders, and raise-scope combo", () =>
@@ -120,6 +129,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             var initialAuto = duty.AutoUseOccultCrescentActions;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("automation.occult_crescent.enabled")).Click();
             Require(duty.AutoUseOccultCrescentActions == !initialAuto, "AutoUseOccultCrescentActions did not flip");
+            // 若总开关被切换为关闭，重新打开以启用下方辅助职业列表进行子项交互测试
+            if (!duty.AutoUseOccultCrescentActions)
+            {
+                session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("automation.occult_crescent.enabled")).Click();
+                Require(duty.AutoUseOccultCrescentActions, "AutoUseOccultCrescentActions did not re-enable");
+            }
 
             // 展开第一个辅助职业树节点并切换首个辅助动作开关
             var firstJob = OccultCrescentCatalog.Jobs[0];

@@ -1,3 +1,4 @@
+using System.Collections;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
@@ -11,7 +12,11 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     // Debug 日志镜像节拍：每诊断键 250ms 最多一条；环形缓冲本身不限流。
     private const int DiagnosticMirrorPeriodMs = 250;
 
-    private readonly List<string> _diagnostics = [];
+    // 结构化诊断槽位：仅在读取 Diagnostics 或触发 Debug 镜像时延迟格式化，消除热路径字符串分配。
+    private DiagnosticSlot[]? _slots;
+    private int _head;
+    private int _count;
+    private DiagnosticListView? _view;
     // 由 NoteFrame 每帧更新，供 Record 的 Debug 镜像门控使用，避免跨调用链传递时间戳形参。
     private long _nowMs;
     // `ACR diag:` Debug 镜像的按 (诊断键) 限流。环形缓冲**不**受限——面板要的是最近 128 条事实，
@@ -50,7 +55,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
 
     public bool Enabled => enabled;
 
-    public IReadOnlyList<string> Diagnostics => _diagnostics;
+    public IReadOnlyList<string> Diagnostics => _view ??= new DiagnosticListView(this);
 
     // 全部「最近一次裁决」寄存器的一次性快照。**按需构造**，不是每帧——调试取数只在有人问的时候读它。
     public DebugVerdictSnapshot Verdicts => _verdicts.Capture();
@@ -124,16 +129,78 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     }
 
     public void Record(string value)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.RawText, 0, 0, 0, value, string.Empty));
+
+    public void RecordResolver(string key, ResolverOutcome outcome)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.Resolver, (int)outcome, 0, 0, key, string.Empty));
+
+    public void RecordResolverError(string key, string exceptionType)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.ResolverError, 0, 0, 0, key, exceptionType));
+
+    public void RecordPlanRequest(string planKey, PlanRequestResult result)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.PlanRequest, (int)result, 0, 0, planKey, string.Empty));
+
+    public void RecordPlanThrottled(string planKey)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.PlanThrottled, 0, 0, 0, planKey, string.Empty));
+
+    public void RecordPlanCountdownCancelled(string planKey)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.PlanCountdownCancelled, 0, 0, 0, planKey, string.Empty));
+
+    public void RecordPlanCallbackError(string exceptionType)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.PlanCallbackError, 0, 0, 0, exceptionType, string.Empty));
+
+    public void RecordSubmitted(long epoch, long sequence)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.Submitted, 0, epoch, sequence, string.Empty, string.Empty));
+
+    public void RecordAttemptState(ActionAttemptState state, long sequence)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.AttemptState, (int)state, sequence, 0, string.Empty, string.Empty));
+
+    public void RecordLifecycleError(string exceptionType)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.LifecycleError, 0, 0, 0, exceptionType, string.Empty));
+
+    public void RecordExecutionEventError(string exceptionType)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.ExecutionEventError, 0, 0, 0, exceptionType, string.Empty));
+
+    public void RecordSubmitError(ContractErrorCode code, string actionKey, string source)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.SubmitError, (int)code, 0, 0, actionKey, source));
+
+    public void RecordExternalAction(uint actionId)
+        => RecordEntry(new DiagnosticEntry(DiagnosticKind.ExternalAction, 0, actionId, 0, string.Empty, string.Empty));
+
+    private void RecordEntry(in DiagnosticEntry entry)
     {
         if (!enabled)
             return;
-        // Debug 镜像先判级别再插值，并以整行哈希作为无分配门控键；环形缓冲保留最近 128 条。
-        if (CoreLogger.IsDebugEnabled && _diagMirrorGate.ShouldLog(value.GetHashCode(), _nowMs, DiagnosticMirrorPeriodMs))
-            CoreLogger.Debug($"ACR diag: {value}");
-        if (_diagnostics.Count == DiagnosticCapacity)
-            _diagnostics.RemoveAt(0);
 
-        _diagnostics.Add(value);
+        _slots ??= new DiagnosticSlot[DiagnosticCapacity];
+        var writeIndex = (_head + _count) % DiagnosticCapacity;
+        if (_count == DiagnosticCapacity)
+            _head = (_head + 1) % DiagnosticCapacity;
+        else
+            _count++;
+
+        _slots[writeIndex] = new DiagnosticSlot
+        {
+            Entry = entry,
+            Text = entry.Kind == DiagnosticKind.RawText ? entry.Key1 : null,
+        };
+
+        // Debug 镜像先判级别再插值，并以结构化字段哈希作为无分配门控键；环形缓冲保留最近 128 条。
+        if (CoreLogger.IsDebugEnabled && _diagMirrorGate.ShouldLog(entry.ComputeHash(), _nowMs, DiagnosticMirrorPeriodMs))
+            CoreLogger.Debug($"ACR diag: {GetSlotText(writeIndex)}");
+    }
+
+    private string GetTextAt(int index)
+    {
+        if ((uint)index >= (uint)_count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        return GetSlotText((_head + index) % DiagnosticCapacity);
+    }
+
+    private string GetSlotText(int physicalIndex)
+    {
+        var slots = _slots!;
+        return slots[physicalIndex].Text ??= slots[physicalIndex].Entry.Format();
     }
 
     // 提交失败统一出口：窗口/截止/会话过期属正常等待（Info），其余为 Warning。
@@ -260,5 +327,79 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         _executionEventFaultGate.Reset();
         _executionEventFaultRepeat.Reset();
         _noDecisionSinceMs = null;
+    }
+
+    private enum DiagnosticKind : byte
+    {
+        RawText,
+        Resolver,
+        ResolverError,
+        PlanRequest,
+        PlanThrottled,
+        PlanCountdownCancelled,
+        PlanCallbackError,
+        Submitted,
+        AttemptState,
+        LifecycleError,
+        ExecutionEventError,
+        SubmitError,
+        ExternalAction,
+    }
+
+    private readonly struct DiagnosticEntry(
+        DiagnosticKind kind,
+        int code,
+        long value1,
+        long value2,
+        string key1,
+        string key2)
+    {
+        public readonly DiagnosticKind Kind = kind;
+        public readonly int Code = code;
+        public readonly long Value1 = value1;
+        public readonly long Value2 = value2;
+        public readonly string Key1 = key1;
+        public readonly string Key2 = key2;
+
+        public int ComputeHash() => HashCode.Combine((int)Kind, Code, Value1, Value2, Key1, Key2);
+
+        public string Format() => Kind switch
+        {
+            DiagnosticKind.RawText => Key1,
+            DiagnosticKind.Resolver => $"Resolver:{Key1}:{(ResolverOutcome)Code}",
+            DiagnosticKind.ResolverError => $"ResolverError:{Key1}:{Key2}",
+            DiagnosticKind.PlanRequest => $"Plan:{Key1}:{(PlanRequestResult)Code}",
+            DiagnosticKind.PlanThrottled => $"PlanThrottled:{Key1}",
+            DiagnosticKind.PlanCountdownCancelled => $"PlanCountdownCancelled:{Key1}",
+            DiagnosticKind.PlanCallbackError => $"PlanCallbackError:{Key1}",
+            DiagnosticKind.Submitted => $"Submitted:{Value1}:{Value2}",
+            DiagnosticKind.AttemptState => $"{(ActionAttemptState)Code}:{Value1}",
+            DiagnosticKind.LifecycleError => $"LifecycleError:Update:{Key1}",
+            DiagnosticKind.ExecutionEventError => $"ExecutionEventError:{Key1}",
+            DiagnosticKind.SubmitError => $"Error:{(ContractErrorCode)Code}:{Key1}:{Key2}",
+            DiagnosticKind.ExternalAction => $"External:{(uint)Value1}",
+            _ => string.Empty,
+        };
+    }
+
+    private struct DiagnosticSlot
+    {
+        public DiagnosticEntry Entry;
+        public string? Text;
+    }
+
+    private sealed class DiagnosticListView(SchedulerDiagnostics owner) : IReadOnlyList<string>
+    {
+        public int Count => owner._count;
+
+        public string this[int index] => owner.GetTextAt(index);
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            for (var index = 0; index < owner._count; index++)
+                yield return owner.GetTextAt(index);
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

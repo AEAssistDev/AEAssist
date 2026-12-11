@@ -5,6 +5,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.OnlineData;
+using AEAssist4.Framework.Services;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
@@ -18,7 +19,7 @@ namespace AEAssist4.OnlineData;
 // 在线数据中心页面。同步状态取自后台快照，排序、筛选和本地名称只在列表变化时更新。
 [Module]
 internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeRecorder recorder, IMemApiData gameData,
-    Configuration configuration, IDalamudPluginInterface pluginInterface) : IModule
+    Configuration configuration, IDalamudPluginInterface pluginInterface, IClock clock) : IModule
 {
     private const string ResourcePageRoot = "https://github.com/aeassist-acr/Resource/blob/main/";
     private const string DamageVfxPageRoot = "https://github.com/AEAssistDev/Resources/blob/main/";
@@ -31,6 +32,12 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     private bool _showNoCastingStatuses;
     private ImmutableHashSet<string>? _shownVfxPaths;
     private string[] _sortedVfxPaths = [];
+    private string _vfxFilter = string.Empty;
+    private string _appliedVfxFilter = string.Empty;
+    private ImmutableHashSet<string>? _filteredVfxSource;
+    private string[] _filteredVfxPaths = [];
+    private UiToastState _vfxCopyToast;
+    private UiToastState _recordingsCopyToast;
 
     public ModuleInfo Info { get; } = new("online_data", "module.online_data", ModuleOrder.OnlineData);
     // 在线数据中心
@@ -100,7 +107,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         return useSecond;
     }
 
-    private static void DrawOnlineList(string fileName, OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot, OnlineDataListView list)
+    private void DrawOnlineList(string fileName, OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot, OnlineDataListView list)
     {
         DrawResourceHeader(ResourcePageRoot, fileName, snapshot);
         if (snapshot.Data is { } ids)
@@ -130,22 +137,82 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             _shownVfxPaths = snapshot.Data;
             _sortedVfxPaths = snapshot.Data?.Order(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
         }
-        foreach (var path in _sortedVfxPaths)
+
+        UiLayout.Divider();
+        var nowMs = clock.ElapsedMs;
+        if (UiSearchInput.Draw("##OnlineVfxSearch", App.Loc("online_data.search_vfx_hint"), ref _vfxFilter, 128, logicalWidth: 240f)
+            || !ReferenceEquals(_filteredVfxSource, snapshot.Data)
+            || !string.Equals(_appliedVfxFilter, _vfxFilter, StringComparison.Ordinal))
+        {
+            _filteredVfxSource = snapshot.Data;
+            _appliedVfxFilter = _vfxFilter;
+            var query = _vfxFilter.Trim();
+            _filteredVfxPaths = query.Length == 0
+                ? _sortedVfxPaths
+                : [.. _sortedVfxPaths.Where(path => path.Contains(query, StringComparison.OrdinalIgnoreCase))];
+        }
+
+        UiLayout.SameLine(() => UiText.Disabled(App.Loc("online_data.entry_count", _filteredVfxPaths.Length, _sortedVfxPaths.Length))); // 显示 {0} / {1} 条
+
+        using (UiLayout.Disabled(_filteredVfxPaths.Length == 0))
+        {
+            if (ScaledButton.Small(App.Loc("online_data.copy_all_vfx"))) // 复制全部路径
+            {
+                ImGui.SetClipboardText(string.Join(Environment.NewLine, _filteredVfxPaths));
+                _vfxCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
+            }
+        }
+        UiToast.DrawSameLine(ref _vfxCopyToast, nowMs);
+
+        if (_filteredVfxPaths.Length == 0)
+        {
+            UiText.Disabled(App.Loc("online_data.no_matches")); // 没有匹配的条目
+            return;
+        }
+
+        using var table = ImRaii.Table("##OnlineVfxRows", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH);
+        if (!table)
+            return;
+
+        ImGui.TableSetupColumn(App.Loc("online_data.vfx_path"), ImGuiTableColumnFlags.WidthStretch); // VFX 路径
+        ImGui.TableSetupColumn(App.Loc("online_data.vfx_actions"), ImGuiTableColumnFlags.WidthFixed); // 操作
+        ImGui.TableHeadersRow();
+
+        var copyLabel = App.Loc("online_data.copy"); // 复制
+        for (var i = 0; i < _filteredVfxPaths.Length; i++)
+        {
+            var path = _filteredVfxPaths[i];
+            using var rowScope = ImRaii.PushId(i);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
             UiText.Label(path);
+            ImGui.TableNextColumn();
+            if (ScaledButton.Small($"{copyLabel}##vfx-copy"))
+            {
+                ImGui.SetClipboardText(path);
+                _vfxCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
+            }
+        }
     }
 
-    private static void DrawResourceHeader<T>(string root, string fileName, OnlineResourceSnapshot<T> snapshot) where T : class
+    private void DrawResourceHeader<T>(string root, string fileName, OnlineResourceSnapshot<T> snapshot) where T : class
     {
         if (ScaledButton.Small(fileName))
             Util.OpenLink(root + fileName);
         UiTooltip.ForLast(App.Loc("online_data.open_source")); // 在 GitHub 查看数据源
+
+        UiLayout.SameLine(() =>
+        {
+            using var disabled = UiLayout.Disabled(snapshot.IsRefreshing);
+            if (ScaledButton.Small(App.Loc("online_data.refresh_now"))) // 立即刷新
+                dataCenter.RefreshNow();
+        });
 
         DrawSyncStatus(snapshot);
         if (snapshot.DownloadedAtUtc is { } downloaded)
             UiText.Disabled(App.Loc("online_data.downloaded_at", FormatTime(downloaded))); // 数据下载于 {0}
         if (snapshot.CheckedAtUtc is { } checkedAt)
             UiText.Disabled(App.Loc("online_data.checked_at", FormatTime(checkedAt))); // 最近检查 {0}
-
     }
 
     private void DrawRecordings()
@@ -169,8 +236,13 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             return;
         }
 
+        var nowMs = clock.ElapsedMs;
         if (ScaledButton.Small(App.Loc("online_data.copy_recorded_ids"))) // 复制记录 ID（JSON）
+        {
             ImGui.SetClipboardText(JsonSerializer.Serialize(ids));
+            _recordingsCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
+        }
+        UiToast.DrawSameLine(ref _recordingsCopyToast, nowMs);
 
         _recordedActions.Draw("RecordedAoeActions", ids);
     }

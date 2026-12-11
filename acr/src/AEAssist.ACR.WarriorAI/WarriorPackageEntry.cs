@@ -2,7 +2,7 @@ using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Warrior;
 
-[assembly: CombatRoutinePackage("AEAssist.ACR.WarriorAI")]
+[assembly: CombatRoutinePackage("AEAssist.ACR.WarriorAI", ContractVersion = CombatRoutineContractVersion.Current)]
 
 namespace AEAssist.ACR.WarriorAI;
 
@@ -40,10 +40,13 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
 
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
+        var debugState = new WarriorDebugState();
+        var debugPanel = new WarriorDebugPanel(debugState);
 
         return Rotation.Create()
             .ActionCatalog(WarriorActions.Catalog)
             .Ui(WarriorSettings.Ui)
+            .StandalonePanels(debugPanel)
             .Command(WarriorCommands.ShirkOtherTank)
             .Command("mit.party.reprisal", WarriorCommands.MitPartyReprisal)
             .Command("mit.party.shake_it_off", WarriorCommands.MitPartyShakeItOff)
@@ -56,12 +59,45 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command("util.anti_kb", WarriorCommands.UtilAntiKb)
             .Mitigation(WarriorDefense.Mitigation)
             .TankBusterMitigation(WarriorDefense.TankBusterMitigation, includePartyTargets: true)
-            .OnEnter(_ => _timeline.Refresh(_timelineSource))
-            .OnUpdate((_, _) => _timeline.Refresh(_timelineSource))
-            .Resolver(ResolverLane.Pull, "warrior-pull", WarriorEnmity.Pull)
-            .Resolver(ResolverLane.Always, "warrior-idle-enmity-ogcd", WarriorEnmity.IdleOgcd)
-            .Resolver(ResolverLane.Gcd, "warrior-enmity-gcd", WarriorEnmity.Gcd)
-            .Resolver(ResolverLane.Gcd, "warrior-gcd", (frame, context) => WarriorPolicy.Gcd(frame, context, _timeline))
-            .Resolver(ResolverLane.Ogcd, "warrior-ogcd", (frame, context) => WarriorPolicy.Ogcd(frame, context, _timeline));
+            .OnEnter(_ =>
+            {
+                _timeline.Refresh(_timelineSource);
+                debugState.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                _timeline.Refresh(_timelineSource);
+                debugState.Observe(frame);
+            })
+            .Resolver(ResolverLane.Pull, "warrior-pull", (frame, context) =>
+            {
+                var result = WarriorEnmity.Pull(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "war-pull", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Always, "warrior-idle-enmity-ogcd", (frame, context) =>
+            {
+                var result = WarriorEnmity.IdleOgcd(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Always, "war-idle-enmity", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "warrior-enmity-gcd", (frame, context) =>
+            {
+                var result = WarriorEnmity.Gcd(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "war-enmity-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "warrior-gcd", (frame, context) =>
+            {
+                var result = WarriorPolicy.Gcd(frame, context, _timeline);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "war-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "warrior-ogcd", (frame, context) =>
+            {
+                var result = WarriorPolicy.Ogcd(frame, context, _timeline);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "war-ogcd", in result);
+                return result;
+            });
     }
 }

@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack.Pictomancer;
@@ -10,8 +8,9 @@ public sealed class PictomancerJobPack : IJobPack
     public string Id => "pictomancer";
     public JobId Job => JobId.Pictomancer;
     public JobGaugeKind GaugeKind => JobGaugeKind.Pictomancer;
-    public string FactsHash { get; } = Convert.ToHexStringLower(
-        SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(PictomancerActionTable.ForLevel(100))));
+    public string FactsHash { get; } = JobFactsHasher.ComputeHash(
+        typeof(PictomancerJobFacts),
+        actionsForLevel: PictomancerActionTable.ForLevel);
     public IJobWorld World { get; } = new PictomancerJobWorld();
     public IJobClient Client { get; } = new PictomancerJobClient();
 }

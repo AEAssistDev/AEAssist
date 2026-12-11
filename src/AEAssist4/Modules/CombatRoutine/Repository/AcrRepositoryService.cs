@@ -16,7 +16,9 @@ namespace AEAssist4.CombatRoutine.Repository;
 /// </summary>
 [Service]
 [SuppressMessage("AEAssist4", "AEAS0010",
-    Justification = "Background repository probing and package downloads run off the framework thread; UI reads immutable snapshots.")]
+    Justification = "Background repository probing and package downloads run off the framework thread with bounded shutdown wait; UI reads immutable snapshots.")]
+[SuppressMessage("AEAssist4", "AEAS0011",
+    Justification = "Synchronizes background task tracking and per-folder in-flight installation guards across worker and framework threads.")]
 [SuppressMessage("AEAssist4", "AEAS0008",
     Justification = "Repository status snapshots record wall-clock UTC timestamps for UI status display.")]
 public sealed class AcrRepositoryService : IDisposable
@@ -30,6 +32,9 @@ public sealed class AcrRepositoryService : IDisposable
     private readonly Func<string, bool>? _unloadOverride;
     private readonly HttpClient _http;
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly object _gate = new();
+    private readonly HashSet<Task> _inFlightTasks = [];
+    private readonly HashSet<string> _inFlightInstalls = new(StringComparer.OrdinalIgnoreCase);
     private AcrRepositorySnapshot _snapshot = AcrRepositorySnapshot.Empty;
     private bool _disposed;
 
@@ -54,14 +59,14 @@ public sealed class AcrRepositoryService : IDisposable
     {
     }
 
-    private AcrRepositoryService(
+    internal AcrRepositoryService(
         Configuration configuration,
         IDalamudPluginInterface pluginInterface,
         RotationManager rotationManager,
         FrameworkDispatcher? dispatcher,
         HttpMessageHandler handler,
-        Action<string>? reloadOverride,
-        Func<string, bool>? unloadOverride)
+        Action<string>? reloadOverride = null,
+        Func<string, bool>? unloadOverride = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
@@ -142,7 +147,7 @@ public sealed class AcrRepositoryService : IDisposable
         if (_disposed || string.IsNullOrWhiteSpace(url))
             return;
 
-        _ = Task.Run(() => ProbeSourceAsync(url, _shutdown.Token));
+        LaunchBackgroundTask(token => ProbeSourceAsync(url, token));
     }
 
     /// <summary>触发全部启用仓库源的后台清单探查与本地已安装包扫描。</summary>
@@ -166,7 +171,20 @@ public sealed class AcrRepositoryService : IDisposable
         if (_disposed || string.IsNullOrWhiteSpace(sourceUrl) || string.IsNullOrWhiteSpace(folderName))
             return;
 
-        _ = Task.Run(() => InstallPackageAsync(sourceUrl, folderName, _shutdown.Token));
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+
+            if (!_inFlightInstalls.Add(folderName))
+            {
+                CoreLogger.Warning($"Ignored duplicate install request for external ACR '{folderName}': an installation is already in progress.");
+                return;
+            }
+
+            if (!LaunchBackgroundTaskLocked(token => InstallPackageCoreWithGuardAsync(sourceUrl, folderName, token)))
+                _inFlightInstalls.Remove(folderName);
+        }
     }
 
     /// <summary>卸载并删除本地 <c>ACR/&lt;folderName&gt;/</c> 目录。</summary>
@@ -257,6 +275,67 @@ public sealed class AcrRepositoryService : IDisposable
 
     internal async Task<bool> InstallPackageAsync(string sourceUrl, string folderName, CancellationToken cancellationToken = default)
     {
+        if (_disposed || string.IsNullOrWhiteSpace(sourceUrl) || string.IsNullOrWhiteSpace(folderName))
+            return false;
+
+        lock (_gate)
+        {
+            if (_disposed)
+                return false;
+
+            if (!_inFlightInstalls.Add(folderName))
+            {
+                CoreLogger.Warning($"Rejected concurrent install request for external ACR '{folderName}': an installation is already in progress.");
+                return false;
+            }
+        }
+
+        return await InstallPackageCoreWithGuardAsync(sourceUrl, folderName, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> InstallPackageCoreWithGuardAsync(string sourceUrl, string folderName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await InstallPackageCoreAsync(sourceUrl, folderName, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+                _inFlightInstalls.Remove(folderName);
+        }
+    }
+
+    private async Task<bool> InstallPackageCoreAsync(string sourceUrl, string folderName, CancellationToken cancellationToken)
+    {
+        CancellationTokenSource? linkedCts = null;
+        CancellationToken effectiveToken;
+        try
+        {
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+            effectiveToken = linkedCts.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await ExecuteInstallPackageAsync(sourceUrl, folderName, cancellationToken, effectiveToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            linkedCts.Dispose();
+        }
+    }
+
+    private async Task<bool> ExecuteInstallPackageAsync(
+        string sourceUrl,
+        string folderName,
+        CancellationToken callerToken,
+        CancellationToken effectiveToken)
+    {
         var source = Snapshot.Sources.FirstOrDefault(s => string.Equals(s.Url, sourceUrl, StringComparison.OrdinalIgnoreCase));
         if (source?.Manifest is null || source.ResolvedManifestUri is null)
         {
@@ -308,7 +387,7 @@ public sealed class AcrRepositoryService : IDisposable
                     var downloadUri = candidate.Uri;
                     if (candidate.IsGiteeLatestReleaseApi)
                     {
-                        var releaseJson = await FetchBytesAsync(downloadUri, cancellationToken).ConfigureAwait(false);
+                        var releaseJson = await FetchBytesAsync(downloadUri, effectiveToken).ConfigureAwait(false);
                         if (!AcrRepositoryUrlResolver.TryExtractGiteeReleaseAssetUrl(releaseJson, candidate.AssetName ?? string.Empty, out var resolvedAsset))
                         {
                             lastError = $"Latest Gitee release does not contain asset '{candidate.AssetName}'.";
@@ -317,7 +396,7 @@ public sealed class AcrRepositoryService : IDisposable
                         downloadUri = resolvedAsset!;
                     }
 
-                    var zipBytes = await FetchBytesAsync(downloadUri, cancellationToken).ConfigureAwait(false);
+                    var zipBytes = await FetchBytesAsync(downloadUri, effectiveToken).ConfigureAwait(false);
                     if (!AcrPackageInstaller.VerifySha256(zipBytes, package.Sha256))
                     {
                         lastError = "SHA-256 verification failed for downloaded package archive.";
@@ -335,7 +414,7 @@ public sealed class AcrRepositoryService : IDisposable
                     staged = true;
                     break;
                 }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsTransientOrFormatError(ex))
+                catch (Exception ex) when (!effectiveToken.IsCancellationRequested && IsTransientOrFormatError(ex))
                 {
                     lastError = ex.Message;
                 }
@@ -351,7 +430,7 @@ public sealed class AcrRepositoryService : IDisposable
                         if (!AcrRepositoryUrlResolver.TryResolvePackageFileUri(source.ResolvedManifestUri, fileEntry, out var fileUri))
                             throw new InvalidDataException($"Invalid file URL for '{fileEntry.Path}'.");
 
-                        var fileBytes = await FetchBytesAsync(fileUri!, cancellationToken).ConfigureAwait(false);
+                        var fileBytes = await FetchBytesAsync(fileUri!, effectiveToken).ConfigureAwait(false);
                         if (!AcrPackageInstaller.VerifySha256(fileBytes, fileEntry.Sha256))
                             throw new InvalidDataException($"SHA-256 verification failed for '{fileEntry.Path}'.");
 
@@ -368,7 +447,7 @@ public sealed class AcrRepositoryService : IDisposable
                         staged = true;
                     }
                 }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsTransientOrFormatError(ex))
+                catch (Exception ex) when (!effectiveToken.IsCancellationRequested && IsTransientOrFormatError(ex))
                 {
                     lastError = ex.Message;
                 }
@@ -377,6 +456,14 @@ public sealed class AcrRepositoryService : IDisposable
             if (!staged)
             {
                 SetPackageOperation(folderName, AcrPackageOperationState.Failed, lastError ?? "Failed to download or stage ACR package.");
+                return false;
+            }
+
+            // 覆盖目标目录前先卸载活跃 ACR/职业包/原生依赖句柄，防止覆盖失败或新旧代次混载。
+            var unloaded = await UnloadBeforeCommitAsync(package.FolderName, effectiveToken).ConfigureAwait(false);
+            if (!unloaded)
+            {
+                SetPackageOperation(folderName, AcrPackageOperationState.Failed, "Active rotation session is still closing; try again.");
                 return false;
             }
 
@@ -393,15 +480,22 @@ public sealed class AcrRepositoryService : IDisposable
             RefreshInstalledSnapshot();
             SetPackageOperation(folderName, AcrPackageOperationState.Succeeded, null);
 
-            if (_reloadOverride is not null)
-                _reloadOverride(package.FolderName);
-            else
-                _dispatcher?.Post(() => _rotationManager.Reload(package.FolderName));
+            if (!effectiveToken.IsCancellationRequested && !_disposed)
+            {
+                if (_reloadOverride is not null)
+                    _reloadOverride(package.FolderName);
+                else
+                    _dispatcher?.Post(() => _rotationManager.Reload(package.FolderName));
+            }
 
             CoreLogger.Info($"Installed external ACR package '{package.FolderName}' (version={package.Version ?? "-"}) from {source.Url}.");
             return true;
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!callerToken.IsCancellationRequested && _shutdown.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex) when (!effectiveToken.IsCancellationRequested)
         {
             SetPackageOperation(folderName, AcrPackageOperationState.Failed, ex.Message);
             CoreLogger.Warning($"Failed to install external ACR '{package.FolderName}': {ex.Message}");
@@ -413,15 +507,128 @@ public sealed class AcrRepositoryService : IDisposable
         }
     }
 
+    private async Task<bool> UnloadBeforeCommitAsync(string folderName, CancellationToken cancellationToken)
+    {
+        if (_unloadOverride is not null)
+            return _unloadOverride(folderName);
+
+        if (_dispatcher is null)
+            return true;
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = cancellationToken.Register(
+            static state => ((TaskCompletionSource<bool>)state!).TrySetCanceled(),
+            tcs);
+
+        _dispatcher.Post(() =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                tcs.TrySetCanceled();
+                return;
+            }
+
+            try
+            {
+                tcs.TrySetResult(_rotationManager.Unload(folderName));
+            }
+            catch (Exception ex)
+            {
+                tcs.TrySetException(ex);
+            }
+        });
+
+        return await tcs.Task.ConfigureAwait(false);
+    }
+
     public void Dispose()
     {
-        if (_disposed)
-            return;
+        Task[] pending;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
 
-        _disposed = true;
+            _disposed = true;
+            pending = [.. _inFlightTasks];
+        }
+
         _shutdown.Cancel();
-        _shutdown.Dispose();
-        _http.Dispose();
+        var allStopped = true;
+        try
+        {
+            // 卸载路径：后台 HTTP 请求与卸载回调最多等 2 秒，避免无限期阻塞框架线程；
+            // 超时时延后到所有后台任务收尾后再释放 HttpClient 与 CancellationTokenSource。
+            if (pending.Length > 0 && !Task.WhenAll(pending).Wait(TimeSpan.FromSeconds(2)))
+            {
+                allStopped = false;
+                CoreLogger.Warning("ACR repository background tasks did not stop within 2 s; deferring transport disposal until completion.");
+                _ = Task.WhenAll(pending).ContinueWith(
+                    static (_, state) => ((AcrRepositoryService)state!).DisposeTransport(),
+                    this,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
+        catch (AggregateException ex) when (ex.Flatten().InnerExceptions.All(static inner => inner is OperationCanceledException))
+        {
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.Warning($"ACR repository background task stopped with an error: {ex.Message}");
+        }
+
+        if (allStopped)
+            DisposeTransport();
+    }
+
+    private void DisposeTransport()
+    {
+        try { _shutdown.Dispose(); }
+        catch (ObjectDisposedException) { }
+        try { _http.Dispose(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void LaunchBackgroundTask(Func<CancellationToken, Task> work)
+    {
+        lock (_gate)
+        {
+            LaunchBackgroundTaskLocked(work);
+        }
+    }
+
+    private bool LaunchBackgroundTaskLocked(Func<CancellationToken, Task> work)
+    {
+        if (_disposed)
+            return false;
+
+        CancellationToken token;
+        try
+        {
+            token = _shutdown.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+
+        var task = Task.Run(() => work(token));
+        _inFlightTasks.Add(task);
+        _ = task.ContinueWith(
+            static (completed, state) => ((AcrRepositoryService)state!).UntrackTask(completed),
+            this,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return true;
+    }
+
+    private void UntrackTask(Task task)
+    {
+        lock (_gate)
+            _inFlightTasks.Remove(task);
     }
 
     private async Task<byte[]> FetchBytesAsync(Uri uri, CancellationToken cancellationToken)

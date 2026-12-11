@@ -9,6 +9,12 @@ namespace AEAssist4.CombatRoutine.Ui;
 // 取不到时返回 null 由调用方退回文本，不影响派发行为。
 internal static class HotkeyIconResolver
 {
+    private const int MaxCachedIconPaths = 128;
+    private static string? _cachedResourcesDir;
+    private static string? _cachedBaseDir;
+    private static string _resolvedResourcesDir = string.Empty;
+    private static readonly Dictionary<string, string> IconFilePaths = new(StringComparer.Ordinal);
+
     // 解析热键对应的动作 id（IconActionId 优先，其次反查 PriorityRequest）；无单一动作时返回 0。
     internal static uint ActionIdFor(RotationUi definition, ActionCatalog catalog, uint iconActionId, Binding? binding)
         => iconActionId > 0
@@ -17,15 +23,11 @@ internal static class HotkeyIconResolver
 
     // 图标纹理。顺序：`IconFile` → `IconId` → 动作 id 对应的游戏技能图标。
     // 返回的共享纹理句柄只在当前绘制帧有效；调用点每次绘制重新解析，不缓存结果。
-    internal static ImTextureID? Resolve(IMemApiIcon icons, string? iconFile, uint iconId, uint actionId)
+    internal static ImTextureID? Resolve(IMemApiIcon icons, string? iconFile, uint iconId, uint actionId, string? resourcesDirectory = null)
     {
         if (!string.IsNullOrEmpty(iconFile))
         {
-            // 声明阶段已经拒绝绝对路径与 `..`（`RotationUiSchema.InvalidIconFile`），这里只管拼接。
-            var resourcesDir = string.IsNullOrEmpty(App.ResourcesDirectory)
-                ? Path.Combine(App.BaseDirectory, "Resources")
-                : App.ResourcesDirectory;
-            var path = Path.Combine(resourcesDir, iconFile);
+            var path = ResolveIconFilePath(iconFile, resourcesDirectory);
             if (icons.TryGetTexture(path, out var fileTexture) && fileTexture is not null)
                 return fileTexture.Handle;
         }
@@ -37,6 +39,31 @@ internal static class HotkeyIconResolver
             return actionTexture.Handle;
 
         return null;
+    }
+
+    // 声明阶段已经拒绝绝对路径与 `..`（`RotationUiSchema.InvalidIconFile`），这里按当前资源目录缓存拼接结果。
+    private static string ResolveIconFilePath(string iconFile, string? resourcesDirectory)
+    {
+        var currentResources = !string.IsNullOrEmpty(resourcesDirectory) ? resourcesDirectory : App.ResourcesDirectory;
+        var currentBase = App.BaseDirectory;
+        if (!string.Equals(_cachedResourcesDir, currentResources, StringComparison.Ordinal)
+            || !string.Equals(_cachedBaseDir, currentBase, StringComparison.Ordinal))
+        {
+            _cachedResourcesDir = currentResources;
+            _cachedBaseDir = currentBase;
+            _resolvedResourcesDir = string.IsNullOrEmpty(currentResources)
+                ? Path.Combine(currentBase, "Resources")
+                : currentResources;
+            IconFilePaths.Clear();
+        }
+
+        if (IconFilePaths.TryGetValue(iconFile, out var cached))
+            return cached;
+
+        var path = Path.Combine(_resolvedResourcesDir, iconFile);
+        if (IconFilePaths.Count < MaxCachedIconPaths)
+            IconFilePaths[iconFile] = path;
+        return path;
     }
 
     // `PriorityRequest` 的 SourceKey → 模板 → 动作键 → 目录里的规范 id。任何一跳落空就返回 0。

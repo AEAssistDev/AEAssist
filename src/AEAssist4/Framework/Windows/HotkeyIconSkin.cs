@@ -14,14 +14,30 @@ internal sealed class HotkeyIconSkin
     private const string FrameFile = "iconframe.png";
     private const string DisabledFrameFile = "icona_frame_disabled.png";
     private const string ActiveFrameFile = "activeaction.png";
+    private static readonly string[] ChargeFiles = ["Charge0.png", "Charge1.png", "Charge2.png", "Charge3.png"];
 
     private static readonly Vector4 InactiveFace = new(0.22f, 0.22f, 0.22f, 1f);
     private static readonly Vector4 InactiveHovered = new(0.26f, 0.26f, 0.26f, 1f);
     private static readonly Vector4 InactivePressed = new(0.30f, 0.30f, 0.30f, 1f);
 
     private readonly IMemApiIcon _icons;
+    private readonly RuntimePathLayout? _pathLayout;
+    private readonly string[] _chargePaths = new string[4];
+    private string? _cachedResourcesDir;
+    private string? _cachedBaseDir;
+    private string _framePath = string.Empty;
+    private string _disabledFramePath = string.Empty;
+    private string _activeFramePath = string.Empty;
 
-    public HotkeyIconSkin(IMemApiIcon icons) => _icons = icons;
+    public HotkeyIconSkin(IMemApiIcon icons, RuntimePathLayout? pathLayout = null)
+    {
+        _icons = icons;
+        _pathLayout = pathLayout;
+        EnsurePaths();
+    }
+
+    // 格子绘制返回结果：供调用方在不分配闭包的情况下直接叠加冷却与充能。
+    internal readonly record struct TileDrawResult(bool Pressed, Vector2 IconMin, Vector2 IconMax);
 
     // 默认图标本体的边长（屏幕像素）。
     internal static float TileSide => TileSideFor(OverlayLayoutLimits.DefaultIconSize);
@@ -56,9 +72,9 @@ internal sealed class HotkeyIconSkin
         return (min, new Vector2(min.X + tileSide, min.Y + tileSide));
     }
 
-    // 画一个格子并返回是否被点。
-    internal bool Draw(string id, Vector2 cell, ImTextureID? icon, string? label, string badge, bool enabled,
-        bool active, bool troubled, Vector4? face = null, Action<Vector2, Vector2>? decorate = null,
+    // 画一个格子并返回是否被点及图标区域（便于调用方零分配叠加状态）。
+    internal TileDrawResult Draw(string id, Vector2 cell, ImTextureID? icon, string? label, string badge, bool enabled,
+        bool active, bool troubled, Vector4? face = null,
         float logicalIconSize = OverlayLayoutLimits.DefaultIconSize)
     {
         var tint = enabled ? face : null;
@@ -68,7 +84,8 @@ internal sealed class HotkeyIconSkin
             .Push(ImGuiCol.ButtonHovered, tint is { } hovered ? hovered * 1.15f : InactiveHovered, painted)
             .Push(ImGuiCol.ButtonActive, tint is { } pressedFace ? pressedFace * 0.9f : InactivePressed, painted);
 
-        var pressed = ImGui.Button($"##{id}", cell);
+        var buttonId = id.StartsWith("##", StringComparison.Ordinal) ? id : "##" + id;
+        var pressed = ImGui.Button(buttonId, cell);
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
         var scale = ImGuiHelpers.GlobalScale;
@@ -76,9 +93,11 @@ internal sealed class HotkeyIconSkin
         var drawList = ImGui.GetWindowDrawList();
         var strip = BadgeStrip(badge);
 
+        var iconMin = min;
+        var iconMax = max;
         if (icon is { } handle)
         {
-            var (iconMin, iconMax) = IconRect(min, cell, logicalIconSize);
+            (iconMin, iconMax) = IconRect(min, cell, logicalIconSize);
             var inset = tileSide * 0.1f;
             drawList.AddImage(handle, iconMin + new Vector2(inset, inset), iconMax - new Vector2(inset, inset),
                 Vector2.Zero, Vector2.One, 0xFFFFFFFFu);
@@ -93,12 +112,6 @@ internal sealed class HotkeyIconSkin
             var region = cell.Y - strip;
             drawList.AddText(new Vector2(min.X + (cell.X - text.X) * 0.5f, min.Y + (region - text.Y) * 0.5f),
                 ImGui.GetColorU32(ImGuiCol.Text), label);
-        }
-
-        if (icon is not null && decorate is not null)
-        {
-            var (iconMin, iconMax) = IconRect(min, cell, logicalIconSize);
-            decorate(iconMin, iconMax);
         }
 
         if (badge.Length > 0)
@@ -118,9 +131,10 @@ internal sealed class HotkeyIconSkin
 
         if (UiAutomationProbe.Enabled)
         {
+            var rawId = id.StartsWith("##", StringComparison.Ordinal) ? id[2..] : id;
             UiAutomationProbe.RecordCustom(
                 UiWidgetRole.HotkeyTile,
-                $"{label ?? string.Empty}##{id}",
+                $"{label ?? string.Empty}##{rawId}",
                 min,
                 max,
                 ImGuiP.GetItemID(),
@@ -132,28 +146,51 @@ internal sealed class HotkeyIconSkin
                 valueText: badge);
         }
 
-        return pressed;
+        return new(pressed, iconMin, iconMax);
     }
 
     internal ImTextureID? ChargePip(int charges)
     {
-        if (charges < 0 || charges > 3)
+        if ((uint)charges >= (uint)_chargePaths.Length)
             return null;
-        return Load($"Charge{charges}.png");
+        EnsurePaths();
+        return LoadPath(_chargePaths[charges]);
     }
 
     private static float BadgeStrip(string badge)
         => badge.Length == 0 ? 0f : KeyCap.Size(badge).Y + ImGuiHelpers.GlobalScale;
 
     internal ImTextureID? Frame(bool enabled, bool active)
-        => Load(active ? ActiveFrameFile : enabled ? FrameFile : DisabledFrameFile);
-
-    private ImTextureID? Load(string fileName)
     {
-        var resourcesDir = string.IsNullOrEmpty(App.ResourcesDirectory)
-            ? Path.Combine(App.BaseDirectory, "Resources")
-            : App.ResourcesDirectory;
-        var path = Path.Combine(resourcesDir, "Spells", "Icon", fileName);
-        return _icons.TryGetTexture(path, out var texture) && texture is not null ? texture.Handle : null;
+        EnsurePaths();
+        return LoadPath(active ? _activeFramePath : enabled ? _framePath : _disabledFramePath);
     }
+
+    private void EnsurePaths()
+    {
+        var currentResources = !string.IsNullOrEmpty(_pathLayout?.ResourcesDirectory)
+            ? _pathLayout.ResourcesDirectory
+            : App.ResourcesDirectory;
+        var currentBase = !string.IsNullOrEmpty(_pathLayout?.RuntimeRoot)
+            ? _pathLayout.RuntimeRoot
+            : App.BaseDirectory;
+        if (string.Equals(_cachedResourcesDir, currentResources, StringComparison.Ordinal)
+            && string.Equals(_cachedBaseDir, currentBase, StringComparison.Ordinal))
+            return;
+
+        _cachedResourcesDir = currentResources;
+        _cachedBaseDir = currentBase;
+        var resourcesDir = string.IsNullOrEmpty(currentResources)
+            ? Path.Combine(currentBase, "Resources")
+            : currentResources;
+        var iconDir = Path.Combine(resourcesDir, "Spells", "Icon");
+        _framePath = Path.Combine(iconDir, FrameFile);
+        _disabledFramePath = Path.Combine(iconDir, DisabledFrameFile);
+        _activeFramePath = Path.Combine(iconDir, ActiveFrameFile);
+        for (var i = 0; i < ChargeFiles.Length; i++)
+            _chargePaths[i] = Path.Combine(iconDir, ChargeFiles[i]);
+    }
+
+    private ImTextureID? LoadPath(string path)
+        => _icons.TryGetTexture(path, out var texture) && texture is not null ? texture.Handle : null;
 }

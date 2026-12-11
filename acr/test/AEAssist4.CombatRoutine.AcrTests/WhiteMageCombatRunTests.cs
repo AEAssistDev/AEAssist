@@ -213,7 +213,7 @@ public sealed class WhiteMageCombatRunTests
 
         for (var i = 1; i <= 3; i++)
         {
-            Assert.True(world.TryUseAction(16531, Framework.MemApi.ActionKind.Action,
+            Assert.True(world.TryUseAction(16531, Framework.MemApi.NativeActionKind.Action,
                 Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded);
             Assert.Equal(i, Gauge(world).BloodLily);
             world.Advance(2500);

@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 
@@ -10,14 +11,8 @@ namespace AEAssist4.ImGuiEx.Controls;
 /// </summary>
 public static class KeyCap
 {
-    /// <summary>牌面（深色半透明，压在任意亮度的图标上也读得清）。</summary>
-    private static readonly Vector4 Face = new(0.09f, 0.10f, 0.13f, 0.92f);
-
-    /// <summary>牌子的描边。</summary>
-    private static readonly Vector4 Edge = new(0.46f, 0.50f, 0.58f, 0.85f);
-
-    /// <summary>牌面文字。</summary>
-    public static readonly Vector4 Ink = new(0.96f, 0.97f, 0.99f, 1f);
+    /// <summary>牌面默认文字色（保留给覆盖在图标上的热键角标调用点）。</summary>
+    public static readonly Vector4 Ink = UiColors.TextPrimary;
 
     /// <summary>字号相对行高的比例（比正文小一号，压在图标上才不抢图标）。</summary>
     private const float FontScale = 0.85f;
@@ -69,12 +64,12 @@ public static class KeyCap
         var drawList = ImGui.GetWindowDrawList();
         var rounding = metrics.Size.Y * 0.28f;
 
-        drawList.AddRectFilled(min, min + metrics.Size, ImGui.GetColorU32(Face), rounding);
-        drawList.AddRect(min, min + metrics.Size, ImGui.GetColorU32(Edge), rounding);
+        drawList.AddRectFilled(min, min + metrics.Size, ImGui.GetColorU32(UiColors.KeyCapFace()), rounding);
+        drawList.AddRect(min, min + metrics.Size, ImGui.GetColorU32(UiColors.KeyCapEdge()), rounding);
         // 字在牌子里居中：`AddText` 收的是字形左上角，所以两边的余量都要减掉。
         drawList.AddText(font, metrics.FontSize,
             new Vector2(min.X + (metrics.Size.X - metrics.TextWidth) * 0.5f, min.Y + metrics.PadY),
-            ImGui.GetColorU32(ink ?? Ink), text);
+            ImGui.GetColorU32(ink ?? UiColors.KeyCapInk()), text);
     }
 
     // 按可用宽度收紧字号（不截断键位，避免误导绑定键）。

@@ -113,14 +113,21 @@ public sealed class AcrHubAndPanelTests
         var layout = OverlayLayoutReconcile.Apply(null, [], new(new(new("pkg"), new("rot"))), descriptors);
         layout = OverlayLayoutEdit.ToggleStandalonePanelPopout(layout, "debug");
 
-        var entries = AcrHubWindow.BuildNavigationEntries(descriptors, ["legacy.tab"], layout, key => key);
+        var entries = AcrHubWindow.BuildNavigationEntries(descriptors, ["legacy.tab"], layout, key => key, changelogCount: 2);
 
         Assert.Equal(6, entries.Count);
         Assert.Equal(["changelog", "settings", "panels", "style", "panel:debug", "tab:legacy.tab"], entries.Select(e => e.Key).ToArray());
+        Assert.Equal("[2]", entries[0].Badge);
+        Assert.Null(entries[1].Badge);
         Assert.Equal("combat.hub_badge_popped", entries[4].Badge);
+
+        var entriesWithoutChangelog = AcrHubWindow.BuildNavigationEntries(descriptors, [], layout, key => key);
+        Assert.Null(entriesWithoutChangelog[0].Badge);
 
         var capture = new HotkeyCapture();
         var hub = new AcrHubWindow(null!, capture, new HotkeyIconSkin(null!));
+        Assert.Equal(AcrHubWindow.DefaultNavIndex, hub.SelectedNavIndex);
+        Assert.Equal(1, hub.SelectedNavIndex);
         capture.Begin("burst.on");
         Assert.True(capture.IsRecording);
 
@@ -131,6 +138,28 @@ public sealed class AcrHubAndPanelTests
         capture.Begin("burst.on");
         hub.Reset();
         Assert.False(capture.IsRecording);
+        Assert.Equal(AcrHubWindow.DefaultNavIndex, hub.SelectedNavIndex);
+    }
+
+    [Fact]
+    public void AcrHubDragPayloadEncodesPaneScopeAndRejectsCrossPaneDrops()
+    {
+        Span<byte> buffer = stackalloc byte[64];
+        var len = AcrHubWindow.EncodePaneItemDragPayload("hotkeys", 3, buffer);
+        Assert.True(len > sizeof(int));
+
+        var payload = buffer[..len];
+        Assert.True(AcrHubWindow.TryDecodePaneItemDragPayload(payload, "hotkeys", out var fromIndex));
+        Assert.Equal(3, fromIndex);
+
+        // 跨窗格放置（hotkeys -> controls）必须被拒绝。
+        Assert.False(AcrHubWindow.TryDecodePaneItemDragPayload(payload, "controls", out var wrongPaneIndex));
+        Assert.Equal(-1, wrongPaneIndex);
+
+        // 非法或截断载荷返回 false。
+        Assert.False(AcrHubWindow.TryDecodePaneItemDragPayload(payload[..3], "hotkeys", out _));
+        Assert.Equal(0, AcrHubWindow.EncodePaneItemDragPayload("controls", -1, buffer));
+        Assert.Equal(0, AcrHubWindow.EncodePaneItemDragPayload(string.Empty, 0, buffer));
     }
 
     [Fact]
@@ -189,6 +218,56 @@ public sealed class AcrHubAndPanelTests
 
         Assert.Empty(zhKeys.Except(enKeys, StringComparer.Ordinal));
         Assert.Empty(enKeys.Except(zhKeys, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void EmptyHotkeysPaneHidesQuickLauncherPillWhileNonEmptyShowsIt()
+    {
+        var emptyHotkeys = new OverlayPane[]
+        {
+            new("controls", string.Empty, OverlayPaneKind.Controls, ["burst"]),
+            new("hotkeys", string.Empty, OverlayPaneKind.Hotkeys, []),
+        };
+        Assert.True(RotationPanel.HasNonEmptyPaneKind(emptyHotkeys, OverlayPaneKind.Controls));
+        Assert.False(RotationPanel.HasNonEmptyPaneKind(emptyHotkeys, OverlayPaneKind.Hotkeys));
+
+        var withHotkey = new OverlayPane[]
+        {
+            new("controls", string.Empty, OverlayPaneKind.Controls, ["burst"]),
+            new("hotkeys", string.Empty, OverlayPaneKind.Hotkeys, ["hk.one"]),
+        };
+        Assert.True(RotationPanel.HasNonEmptyPaneKind(withHotkey, OverlayPaneKind.Hotkeys));
+    }
+
+    [Fact]
+    public void DeveloperAndHotkeyConflictLocalizationStringsFormatExpectedArguments()
+    {
+        var repoRoot = LocateRepoRoot();
+        foreach (var file in new[] { "zh-cn.json", "en.json" })
+        {
+            var path = Path.Combine(repoRoot, "src", "AEAssist4", "Config", "loc", file);
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var root = doc.RootElement;
+
+            var detailFmt = root.GetProperty("combat.current_action_detail").GetString()!;
+            var formattedDetail = string.Format(detailFmt, true, false);
+            Assert.Contains("GCD", formattedDetail, StringComparison.Ordinal);
+            Assert.Contains("True", formattedDetail, StringComparison.Ordinal);
+            Assert.Contains("False", formattedDetail, StringComparison.Ordinal);
+
+            var queueFmt = root.GetProperty("combat.queue_counts").GetString()!;
+            var formattedQueue = string.Format(queueFmt, 3, 2, 1);
+            Assert.Contains("3", formattedQueue, StringComparison.Ordinal);
+            Assert.Contains("2", formattedQueue, StringComparison.Ordinal);
+            Assert.Contains("1", formattedQueue, StringComparison.Ordinal);
+
+            var conflictFmt = root.GetProperty("combat.hotkey_conflict").GetString()!;
+            var formattedConflict = string.Format(conflictFmt, "Troubadour");
+            Assert.Contains("Troubadour", formattedConflict, StringComparison.Ordinal);
+
+            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("combat.list_add").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("combat.hub_hotkey_clear").GetString()));
+        }
     }
 
     private static string LocateRepoRoot()

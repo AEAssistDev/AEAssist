@@ -51,6 +51,9 @@ public interface ICombatFrameSnapshotSource
 // 战斗帧发布回调委托：按只读引用传入帧体，避免大结构体按值拷贝。
 public delegate void CombatFrameHandler(in CombatFrame frame);
 
+// 带状态参数的战斗帧发布回调委托：消除外层通过实例字段偷渡帧上下文的需要。
+public delegate void CombatFrameHandler<in TState>(in CombatFrame frame, TState state);
+
 // 战斗帧发布者：两块固定缓冲轮换，把快照源数据组装为不可变 CombatFrame。
 // 采样不连贯（玩家缺失/拷贝失败/容量溢出/generation 变了/量谱损坏）时整帧跳过——回调不执行，只累计跳过计数；
 // 已发布的帧保证完全可信：集合为空即确实为空，未知事实用可空字段表示。
@@ -110,6 +113,13 @@ public sealed class CombatFramePublisher
     {
         ArgumentNullException.ThrowIfNull(callback);
         return TryPublishCore(new RefFrameCallback(callback));
+    }
+
+    /// <summary>采样连贯时组装帧并携带状态参数按只读引用调用 callback（返回 true）；不连贯整帧跳过（返回 false）。</summary>
+    public bool TryPublish<TState>(TState state, CombatFrameHandler<TState> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        return TryPublishCore(new StatefulRefFrameCallback<TState>(state, callback));
     }
 
     /// <summary>采样连贯时组装帧并调用 callback（返回 true）；不连贯整帧跳过（返回 false），事件窗口边界照常推进保持连续。</summary>
@@ -441,6 +451,11 @@ public sealed class CombatFramePublisher
     private readonly struct RefFrameCallback(CombatFrameHandler handler) : IFrameCallback
     {
         public void Invoke(in CombatFrame frame) => handler(in frame);
+    }
+
+    private readonly struct StatefulRefFrameCallback<TState>(TState state, CombatFrameHandler<TState> handler) : IFrameCallback
+    {
+        public void Invoke(in CombatFrame frame) => handler(in frame, state);
     }
 
     private readonly struct ValueFrameCallback(Action<CombatFrame> handler) : IFrameCallback

@@ -1,8 +1,3 @@
-using System.Globalization;
-using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
-
 namespace AEAssist4.JobPack.WhiteMage;
 
 /// <summary>国服 PvE 状态、等级特性与百合机制。</summary>
@@ -51,83 +46,10 @@ public static class WhiteMageJobFacts
     /// 离线确定性计算白魔法师公开常量、动作目录、时序与 1..100 级动作表的 SHA-256 指纹（小写十六进制）。
     /// 不在运行期启动路径调用，专供 Fidelity 对账与更新 <see cref="FactsHash"/> 常量。
     /// </summary>
-    public static string ComputeFactsHash()
-    {
-        var text = new StringBuilder(16_384);
-        var fields = typeof(WhiteMageJobFacts)
-            .GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(field => field.IsLiteral && !string.Equals(field.Name, nameof(FactsHash), StringComparison.Ordinal))
-            .OrderBy(field => field.Name, StringComparer.Ordinal);
-        foreach (var field in fields)
-        {
-            var value = Convert.ToString(field.GetRawConstantValue(), CultureInfo.InvariantCulture);
-            text.Append("const:").Append(field.Name).Append('=').Append(value).Append('\n');
-        }
-
-        foreach (var entry in WhiteMageActions.Catalog.Entries)
-        {
-            text.Append(CultureInfo.InvariantCulture,
-                $"cat:{entry.Key.Value}|{entry.Kind}|{entry.CanonicalId}|{entry.TargetCompatibility}|{entry.RequiresReplacementResolution}|{entry.StartsBurst}|{entry.IsOffensiveAoe}|{entry.AoeReplacementId}\n");
-        }
-
-        var timing = WhiteMageJobWorld.SpellTiming;
-        text.Append(CultureInfo.InvariantCulture,
-            $"timing:{timing.GcdRecastGroup}|{timing.HasteStatusId}|{timing.HasteMultiplier}\n");
-
-        for (byte level = 1; level <= 100; level++)
-        {
-            text.Append("lvl:").Append(level.ToString(CultureInfo.InvariantCulture)).Append('\n');
-            var specs = WhiteMageActionTable.ForLevel(level);
-            for (var index = 0; index < specs.Count; index++)
-                AppendSpec(text, specs[index]);
-        }
-
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
-    }
-
-    private static void AppendSpec(StringBuilder text, in SimulatedActionSpec spec)
-    {
-        text.Append(CultureInfo.InvariantCulture,
-            $"  act:{spec.ActionId}|{spec.CanonicalId}|{spec.Kind}|{spec.Level}|{spec.Potency}|{spec.RecastMs}|{spec.Charges}|{spec.RangeYalms}|{spec.ResourceCost}|{spec.ReplacementInto}|{spec.ReplacementMinLevel}|{spec.CastMs}|{spec.AnimationLockMs}|{spec.RecastGroup}|{spec.UsesAdditionalGlobalCooldown}|{spec.AoeRadiusYalms}|{spec.AoeSecondaryPotencyMultiplier}|{spec.AoeFromSelf}|{spec.AoeConeHalfAngleRadians}|{spec.AoeAppliesTargetStatuses}|{spec.ComboDurationMs}|{spec.BreaksCombo}|{spec.ComboFromActionId}|{spec.ComboPotency}|{spec.RequiresDeadPartyMember}|{spec.RequiresDeadPlayer}|{spec.DispelsTargetStatus}|{spec.RestoreMpPercent}|{spec.InstantCastStatus}|{spec.FreeResourceStatus}|{spec.ConsumedStatusStack}|{spec.ReducedRecastActionId}|{spec.RecastReductionMs}|{spec.GuaranteedCriticalDirectHit}|{spec.GuaranteedCriticalDirectHitStatus}|{spec.ConsumeOnlyFirstAvailableStatus}\n");
-
-        if (spec.Preconditions is { Count: > 0 } preconditions)
-        {
-            for (var i = 0; i < preconditions.Count; i++)
-            {
-                var c = preconditions[i];
-                text.Append(CultureInfo.InvariantCulture, $"    pre:{c.Kind}|{c.StatusId}|{c.Field.Id}|{c.Value}\n");
-            }
-        }
-
-        if (spec.AppliedStatuses is { Count: > 0 } statuses)
-        {
-            for (var i = 0; i < statuses.Count; i++)
-            {
-                var s = statuses[i];
-                text.Append(CultureInfo.InvariantCulture,
-                    $"    st:{s.StatusId}|{s.DurationMs}|{s.Stacks}|{s.Potency}|{s.TickIntervalMs}|{s.Side}|{s.RefreshOnly}|{s.Proc}|{s.ProcPermille}|{s.MaximumExtendedDurationMs}|{s.MpPerTick}|{s.CanDispel}|{s.StacksFromGauge.Id}|{s.Condition?.Kind}|{s.Condition?.StatusId}|{s.Condition?.Field.Id}|{s.Condition?.Value}\n");
-            }
-        }
-
-        if (spec.GaugeEffects is { Count: > 0 } effects)
-        {
-            for (var i = 0; i < effects.Count; i++)
-            {
-                var g = effects[i];
-                text.Append(CultureInfo.InvariantCulture,
-                    $"    ge:{g.Kind}|{g.Field.Id}|{g.Value}|{g.Delta}|{g.DurationMs}|{g.SuppressRecastAdvance}|{g.Condition?.Kind}|{g.Condition?.StatusId}|{g.Condition?.Field.Id}|{g.Condition?.Value}\n");
-            }
-        }
-
-        if (spec.ConsumedStatuses is { Count: > 0 } consumed)
-        {
-            text.Append("    cs:");
-            for (var i = 0; i < consumed.Count; i++)
-            {
-                if (i > 0) text.Append(',');
-                text.Append(consumed[i].ToString(CultureInfo.InvariantCulture));
-            }
-            text.Append('\n');
-        }
-    }
+    public static string ComputeFactsHash() =>
+        JobFactsHasher.ComputeHash(
+            typeof(WhiteMageJobFacts),
+            catalog: WhiteMageActions.Catalog,
+            spellTiming: WhiteMageJobWorld.SpellTiming,
+            actionsForLevel: WhiteMageActionTable.ForLevel);
 }

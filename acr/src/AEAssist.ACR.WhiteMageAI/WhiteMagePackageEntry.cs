@@ -1,7 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.WhiteMage;
 
-[assembly: CombatRoutinePackage("AEAssist.ACR.WhiteMageAI")]
+[assembly: CombatRoutinePackage("AEAssist.ACR.WhiteMageAI", ContractVersion = CombatRoutineContractVersion.Current)]
 
 namespace AEAssist.ACR.WhiteMageAI;
 
@@ -22,9 +22,11 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         var policy = new WhiteMagePolicy(_host?.Services.Get<ICombatTimeline>());
+        var debugPanel = new WhiteMageDebugPanel(policy);
         return Rotation.Create()
             .ActionCatalog(WhiteMageActions.Catalog)
             .Ui(WhiteMageSettings.Ui)
+            .StandalonePanels(debugPanel)
             .Command("mit.party.temperance", WhiteMageCommands.MitPartyTemperance)
             .Command("mit.party.liturgy", WhiteMageCommands.MitPartyLiturgy)
             .Command("mit.party.plenary", WhiteMageCommands.MitPartyPlenary)

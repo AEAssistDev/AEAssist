@@ -11,6 +11,8 @@ internal sealed class MemApiIcon : IMemApiIcon
 {
     private readonly IDataManager _dataManager;
     private readonly ITextureProvider _textureProvider;
+    // 技能图标 ID 缓存：避免热路径每帧重复查 Lumina Excel 表。
+    private readonly Dictionary<uint, (bool Found, uint IconId)> _actionIconIds = [];
 
     public MemApiIcon(IDataManager dataManager, ITextureProvider textureProvider)
     {
@@ -22,12 +24,19 @@ internal sealed class MemApiIcon : IMemApiIcon
     {
         textureWrap = null;
 
-        if (_dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>() is not { } sheet
-            || !sheet.TryGetRow(spellId, out var action))
+        if (!_actionIconIds.TryGetValue(spellId, out var cached))
+        {
+            if (_dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>() is not { } sheet)
+                return false;
+            cached = sheet.TryGetRow(spellId, out var action) ? (true, action.Icon) : (false, 0u);
+            _actionIconIds[spellId] = cached;
+        }
+
+        if (!cached.Found)
             return false;
 
         if (!_textureProvider.TryGetFromGameIcon(
-                new GameIconLookup(action.Icon, false, true), out var texture))
+                new GameIconLookup(cached.IconId, false, true), out var texture))
             return false;
 
         textureWrap = texture.GetWrapOrDefault();

@@ -7,7 +7,7 @@ namespace AEAssist4.Framework.Diagnostics;
 // 框架自身的调试投影（runtime section）：暴露构建目录、日志目录、程序集版本、日志级别与 RPC 状态。
 // 直接读取 Core 引导状态而非模块服务，避免业务模块反向依赖框架引导细节。
 [Service(typeof(IDebugStateProvider))]
-public sealed class FrameworkDebugStateProvider(DebugRpcState state) : IDebugStateProvider
+public sealed class FrameworkDebugStateProvider(DebugRpcState state, RuntimePathLayout? pathLayout = null) : IDebugStateProvider
 {
     private const string RuntimeSection = "runtime";
 
@@ -25,10 +25,14 @@ public sealed class FrameworkDebugStateProvider(DebugRpcState state) : IDebugSta
         if (section != RuntimeSection)
             return false;
 
-        // 两个目录都取自 `App` 初始化时收到的那一个入参，**不在这里另拼一遍**：`Path.GetDirectoryName`
+        // 两个目录优先取 App/注入布局，**不在这里另拼一遍**：`Path.GetDirectoryName`
         // 之类的推导在 Loader 与模拟器下给出的不是同一个根，而"这是哪一份构建"正是靠它答的。
-        target["baseDir"] = App.BaseDirectory;
-        target["logDir"] = App.LogDirectory;
+        target["baseDir"] = !string.IsNullOrEmpty(App.BaseDirectory)
+            ? App.BaseDirectory
+            : pathLayout?.RuntimeRoot ?? string.Empty;
+        target["logDir"] = !string.IsNullOrEmpty(App.LogDirectory)
+            ? App.LogDirectory
+            : pathLayout?.LogDirectory ?? string.Empty;
         target["coreVersion"] = CoreVersion;
         // 级别写成枚举名不写数字：读的人要的是"Debug 还是 Info"，而投影不跑在热路径上。
         target["logLevel"] = CoreLogger.MinimumLevel.ToString();

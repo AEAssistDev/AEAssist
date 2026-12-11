@@ -1,34 +1,86 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;
 
-/// <summary>机工士面板控制野火适用目标和召唤电能。</summary>
+/// <summary>机工士面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配浮窗开关、热键、设置、更新日志与窗格。</summary>
 internal static class MachinistSettings
 {
     public const string WildfireBossOnly = "wildfire-boss-only";
     public const string RobotBattery = "robot-battery";
     public const string AutomaticRobotBattery = "auto";
 
-    public static readonly RotationUi Ui = new(
-        Controls: [new(RobotBattery, "ai.mch.robot_battery", UiControlKind.Select, // 召唤电能
-            SettingValue.FromOptionKey(AutomaticRobotBattery),
-            Options:
-            [
-                new(AutomaticRobotBattery, "ai.mch.robot_battery_auto"), // 自动（爆发与防溢出）
-                new("50", "ai.mch.robot_battery_50"), // 50
-                new("60", "ai.mch.robot_battery_60"), // 60
-                new("70", "ai.mch.robot_battery_70"), // 70
-                new("80", "ai.mch.robot_battery_80"), // 80
-                new("90", "ai.mch.robot_battery_90"), // 90
-                new("100", "ai.mch.robot_battery_100"), // 100
-            ])
-        {
-            DescriptionKey = "ai.mch.robot_battery_hint", // 固定档位达到设定电能后召唤炮塔或人偶
-        }],
-        Settings: [new(WildfireBossOnly, "ai.mch.wildfire_boss_only", UiControlKind.Toggle, SettingValue.FromBool(false)) // 野火仅用于 Boss
-        {
-            DescriptionKey = "ai.mch.wildfire_boss_only_hint", // 仅在当前目标被识别为 Boss 时自动使用野火。训练假人也视为 Boss
-        }],
-        Hotkeys: [],
-        Mutations: []);
+    public const string HotkeyTactician = "mit.party.tactician";
+    public const string HotkeyDismantle = "mit.party.dismantle";
+    public const string HotkeyArmsLength = "util.anti_kb";
+
+    public const string OverlayPaneControls = "controls";
+    public const string OverlayPaneHotkeys = "hotkeys";
+
+    private static readonly IReadOnlyList<UiOption> RobotBatteryOptions =
+    [
+        new(AutomaticRobotBattery, "ai.mch.robot_battery_auto"),
+        new("50", "ai.mch.robot_battery_50"),
+        new("60", "ai.mch.robot_battery_60"),
+        new("70", "ai.mch.robot_battery_70"),
+        new("80", "ai.mch.robot_battery_80"),
+        new("90", "ai.mch.robot_battery_90"),
+        new("100", "ai.mch.robot_battery_100"),
+    ];
+
+    /// <summary>机工士声明的完整 UI、热键、更新日志与浮层窗格。</summary>
+    public static readonly RotationUi Ui = BuildUi();
+
+    private static RotationUi BuildUi() =>
+        new AcrStandardUiBuilder()
+            .ConfigureControlsPane(OverlayPaneControls, "ai.mch.overlay.controls_title", defaultPerRow: 4)
+            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.mch.overlay.hotkeys_title", defaultPerRow: 4)
+            .AddSelectSetting(
+                RobotBattery,
+                "ai.mch.robot_battery", // 召唤电能
+                AutomaticRobotBattery,
+                RobotBatteryOptions,
+                sectionKey: "ai.mch.section.combat", // 战斗控制
+                descriptionKey: "ai.mch.robot_battery_hint",
+                isControl: true)
+            .AddToggleSetting(
+                WildfireBossOnly,
+                "ai.mch.wildfire_boss_only", // 野火仅用于 Boss
+                defaultValue: false,
+                sectionKey: "ai.mch.section.burst", // 爆发对齐
+                descriptionKey: "ai.mch.wildfire_boss_only_hint")
+            .AddHotkey(
+                HotkeyTactician,
+                "ai.mch.hotkey.tactician", // 策动
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyTactician),
+                iconActionId: MachinistActions.Tactician.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyDismantle,
+                "ai.mch.hotkey.dismantle", // 武装解除
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyDismantle),
+                iconActionId: MachinistActions.Dismantle.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyArmsLength,
+                "ai.mch.hotkey.arms_length", // 亲疏自行
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyArmsLength),
+                iconActionId: MachinistActions.ArmsLength.CanonicalId,
+                includeInOverlay: true)
+            .AddChangelog(
+                "4.1.0",
+                "2026-12-11",
+                "ai.mch.changelog.4_1_0.title",
+                "ai.mch.changelog.4_1_0.ui",
+                "ai.mch.changelog.4_1_0.debug")
+            .AddChangelog(
+                "4.0.0",
+                "2026-11-28",
+                "ai.mch.changelog.4_0_0.title",
+                "ai.mch.changelog.4_0_0.priority",
+                "ai.mch.changelog.4_0_0.timeline")
+            .Build();
 }

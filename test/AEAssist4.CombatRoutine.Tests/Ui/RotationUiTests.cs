@@ -393,6 +393,170 @@ public sealed class RotationUiTests
         Assert.DoesNotContain("Ctrl+A", line, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void OrderedListEditAddAppendsRespectingUniquenessAndCapacity()
+    {
+        var added = OrderedListEdit.Add(["a"], "b", capacity: 3);
+        Assert.Equal(["a", "b"], added);
+
+        // 重复项、空白项或已达上限时均返回 null，不产生无效修改。
+        Assert.Null(OrderedListEdit.Add(["a", "b"], "a", capacity: 3));
+        Assert.Null(OrderedListEdit.Add(["a", "b"], "", capacity: 3));
+        Assert.Null(OrderedListEdit.Add(["a", "b", "c"], "d", capacity: 3));
+    }
+
+    [Fact]
+    public void OrderedListEditRelocateSupportsNonAdjacentMovesAndRejectsInvalidBounds()
+    {
+        IReadOnlyList<string> items = ["a", "b", "c", "d"];
+
+        var forward = OrderedListEdit.Relocate(items, 0, 3);
+        Assert.Equal(["b", "c", "d", "a"], forward);
+
+        var backward = OrderedListEdit.Relocate(items, 3, 1);
+        Assert.Equal(["a", "d", "b", "c"], backward);
+
+        Assert.Null(OrderedListEdit.Relocate(items, 2, 2));
+        Assert.Null(OrderedListEdit.Relocate(items, -1, 2));
+        Assert.Null(OrderedListEdit.Relocate(items, 1, 4));
+        Assert.Null(OrderedListEdit.Relocate([], 0, 0));
+    }
+
+    [Fact]
+    public void AcrComponentRendererSliderSnapsToStepAndChecksBounds()
+    {
+        var bounded = new UiControl("lock", "demo.lock", UiControlKind.Slider, SettingValue.FromFiniteDouble(60), Minimum: 15, Maximum: 180, Step: 5);
+        Assert.True(AcrComponentRenderer.HasFiniteSliderBounds(bounded));
+        Assert.Equal(20d, AcrComponentRenderer.SnapSliderValue(18.2, bounded), 6);
+        Assert.Equal(15d, AcrComponentRenderer.SnapSliderValue(10.0, bounded), 6);
+        Assert.Equal(180d, AcrComponentRenderer.SnapSliderValue(190.0, bounded), 6);
+
+        var halfStep = new UiControl("safety", "demo.safety", UiControlKind.Slider, SettingValue.FromFiniteDouble(2), Minimum: 0, Maximum: 5, Step: 0.5);
+        Assert.Equal(2.5d, AcrComponentRenderer.SnapSliderValue(2.3, halfStep), 6);
+        Assert.Equal("%.1f", AcrComponentRenderer.DragFormat(halfStep.Step));
+        Assert.Equal("%.0f", AcrComponentRenderer.DragFormat(bounded.Step));
+    }
+
+    [Fact]
+    public void AcrComponentRendererRejectionPersistsUntilExpiry()
+    {
+        AcrComponentRenderer.ClearRejectionForTests();
+        var sessionA = PackageSessionKey.Create("session-a");
+        var sessionB = PackageSessionKey.Create("session-b");
+
+        AcrComponentRenderer.RecordRejection(sessionA, "run", "combat.authoring_request_rejected", nowMs: 1_000);
+
+        Assert.Equal("combat.authoring_request_rejected", AcrComponentRenderer.ActiveRejectionMessageKey(sessionA, "run", 1_000));
+        Assert.Equal("combat.authoring_request_rejected", AcrComponentRenderer.ActiveRejectionMessageKey(sessionA, "run", 3_499));
+        Assert.Null(AcrComponentRenderer.ActiveRejectionMessageKey(sessionA, "run", 3_500));
+        Assert.Null(AcrComponentRenderer.ActiveRejectionMessageKey(sessionA, "other", 1_500));
+        Assert.Null(AcrComponentRenderer.ActiveRejectionMessageKey(sessionB, "run", 1_500));
+    }
+
+    [Fact]
+    public async Task IsApplicableReflectsControlDependencies()
+    {
+        using var directory = new TemporaryDirectory();
+        var definition = new RotationUi(
+            [
+                new("gate", "demo.gate", UiControlKind.Toggle, SettingValue.FromBool(false)),
+                new("child", "demo.child", UiControlKind.Toggle, SettingValue.FromBool(true),
+                    Dependencies: [new("gate", UiDependencyOperator.Equals, SettingValue.FromBool(true))]),
+            ],
+            [],
+            []);
+
+        await using var session = new RotationUiService().CreateSession(
+            new(new("package"), new("rotation")),
+            PackageSessionKey.Create("deps"),
+            directory.Path,
+            definition,
+            new HashSet<string>());
+
+        Assert.True(session.IsApplicable("gate"));
+        Assert.False(session.IsApplicable("child"));
+
+        Assert.True(session.SetControl("gate", SettingValue.FromBool(true)));
+        Assert.True(session.IsApplicable("child"));
+    }
+
+    [Fact]
+    public async Task ClearHotkeyAndZeroKeyCodeUnbindAndPersistAcrossReload()
+    {
+        using var directory = new TemporaryDirectory();
+        var identity = new RotationIdentity(new("package"), new("rotation"));
+        var service = new RotationUiService();
+        var session = service.CreateSession(identity, PackageSessionKey.Create("clear-hk"), directory.Path, Definition(), new HashSet<string> { "command" });
+
+        Assert.True(session.ClearHotkey("command"));
+        var (enabled, chord) = session.ReadHotkey("command");
+        Assert.False(enabled);
+        Assert.Equal(0, chord.KeyCode);
+        Assert.Equal(HotkeyDispatchKind.None, session.EvaluateHotkey(Input(65, control: true, now: 2_000)).Kind);
+
+        // 也允许直接通过 SetHotkey(KeyCode=0) 清空键码并归一化修饰键。
+        Assert.True(session.SetHotkey("command", enabled: true, new HotkeyChord(0, Control: true, Shift: true)));
+        var (_, clearedChord) = session.ReadHotkey("command");
+        Assert.Equal(default, clearedChord);
+
+        Assert.True(session.ClearHotkey("command"));
+        await session.DisposeAsync();
+
+        await using var reloaded = service.CreateSession(identity, PackageSessionKey.Create("clear-hk"), directory.Path, Definition(), new HashSet<string> { "command" });
+        for (var attempt = 0; attempt < 100 && reloaded.ReadHotkey("command").Chord.KeyCode != 0; attempt++)
+        {
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+            reloaded.PublishFrame();
+        }
+
+        Assert.Equal(0, reloaded.ReadHotkey("command").Chord.KeyCode);
+        Assert.False(reloaded.ReadHotkey("command").Enabled);
+        Assert.Equal(HotkeyDispatchKind.None, reloaded.EvaluateHotkey(Input(65, control: true, now: 3_000)).Kind);
+    }
+
+    [Fact]
+    public async Task RotationUiServiceRecordsTransientGateDiagnosisWithZeroAllocWhenIdle()
+    {
+        using var directory = new TemporaryDirectory();
+        var service = new RotationUiService();
+        var definition = new RotationUi(
+            [],
+            [],
+            [new("burst", "demo.burst", new(VirtualKeys.VK_K, Control: true), new(BindingKind.Command, "command"), CombatOnly: true)]);
+        await using var session = service.CreateSession(
+            new(new("package"), new("rotation")),
+            PackageSessionKey.Create("gate-diag"),
+            directory.Path,
+            definition,
+            new HashSet<string> { "command" });
+
+        // 空闲（无按键）时热键求值不记录拦截且零堆分配。
+        var idleInput = Input(0, now: 1_000);
+        var beforeIdleSeq = service.LastGateDiagnosis.Sequence;
+        Func<HotkeyDispatch, bool> accept = static _ => true;
+        _ = session.EvaluateHotkeys(idleInput, accept); // warmup
+        var allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        Assert.False(session.EvaluateHotkeys(idleInput, accept));
+        var allocAfter = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(0, allocAfter - allocBefore);
+        Assert.Equal(beforeIdleSeq, service.LastGateDiagnosis.Sequence);
+
+        // 暂停门拦截时记录 Paused 与对应键位。
+        Assert.False(session.EvaluateHotkeys(Input(VirtualKeys.VK_K, control: true, now: 2_000) with { IsPaused = true }, accept));
+        var pausedDiag = service.LastGateDiagnosis;
+        Assert.True(pausedDiag.Sequence > beforeIdleSeq);
+        Assert.Equal(HotkeyGateReason.Paused, pausedDiag.Reason);
+        Assert.Equal(VirtualKeys.VK_K, pausedDiag.BlockedChord.KeyCode);
+        Assert.Equal(2_000, pausedDiag.ObservedAtMs);
+
+        // 战斗外按下 CombatOnly 热键记录 CombatOnly。
+        Assert.False(session.EvaluateHotkeys(Input(VirtualKeys.VK_K, control: true, now: 3_000) with { InCombat = false }, _ => true));
+        var combatOnlyDiag = service.LastGateDiagnosis;
+        Assert.True(combatOnlyDiag.Sequence > pausedDiag.Sequence);
+        Assert.Equal(HotkeyGateReason.CombatOnly, combatOnlyDiag.Reason);
+        Assert.Equal(VirtualKeys.VK_K, combatOnlyDiag.BlockedChord.KeyCode);
+    }
+
     private static RotationUi Definition() => new([new("enabled", "demo.enabled", UiControlKind.Toggle, SettingValue.FromBool(true)), new("run", "demo.run", UiControlKind.Button, Binding: new(BindingKind.Mutation, "mutation"))], [new("mode", "demo.mode", UiControlKind.Select, SettingValue.FromOptionKey("a"), [new("a", "demo.a")])], [new("command", "demo.command", new(65, Control: true), new(BindingKind.Command, "command"), Priority: 5)], Mutations: [new("mutation", "mode", SettingValue.FromOptionKey("a"))]);
     // now 有默认值只是省事；同一个热键 key 只要被派发过两次，第二次就得让它跨过 1 秒保底。
     private static HostInputState Input(int keyCode, bool typing = false, bool control = false, bool shift = false, long now = 1_000) => new(true, typing, false, true, keyCode > 0 ? new HashSet<int> { keyCode } : new HashSet<int>(), control, shift, false, now);

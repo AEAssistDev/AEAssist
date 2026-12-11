@@ -2,9 +2,12 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.HostTestKit;
 using AEAssist4.JobPack;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -106,6 +109,65 @@ public sealed class JobPackCatalogTests : IDisposable
         Assert.False(unloadedContext.IsAlive, "已卸载职业包的 JobPackAssemblyLoadContext 未被 GC 回收");
     }
 
+    [Fact]
+    public void UnloadingFolderUnregistersPackAndCollectsContextEvenWhenWorldProbeObservedIt()
+    {
+        using var root = new TemporaryDirectory();
+        var (unloadedContext, probe) = ObserveWithWorldProbeAndUnload(root.Path, disableProbeInsteadOfUnload: false);
+
+        CollectUntilUnloaded(unloadedContext);
+
+        Assert.Null(JobPackRegistry.For(JobId.Pugilist));
+        Assert.False(unloadedContext.IsAlive, "WorldProbe 仍存活时，已卸载职业包的 JobPackAssemblyLoadContext 未被 GC 回收");
+        GC.KeepAlive(probe);
+    }
+
+    [Fact]
+    public void DisablingWorldProbeReleasesTrackedPackSoContextCollectsOnUnload()
+    {
+        using var root = new TemporaryDirectory();
+        var (unloadedContext, probe) = ObserveWithWorldProbeAndUnload(root.Path, disableProbeInsteadOfUnload: true);
+
+        CollectUntilUnloaded(unloadedContext);
+
+        Assert.Null(JobPackRegistry.For(JobId.Pugilist));
+        Assert.False(unloadedContext.IsAlive, "WorldProbe 禁用后，已卸载职业包的 JobPackAssemblyLoadContext 未被 GC 回收");
+        GC.KeepAlive(probe);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference Context, WorldProbe Probe) ObserveWithWorldProbeAndUnload(
+        string rootPath,
+        bool disableProbeInsteadOfUnload)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(rootPath, "Probe"));
+        var packPath = Path.Combine(directory.FullName, "Probe.jobpack.dll");
+        File.Copy(typeof(TestJobPack).Assembly.Location, packPath, overwrite: true);
+
+        var warnings = new List<string>();
+        Assert.True(JobPackCatalog.RegisterFolder(directory.FullName, warnings.Add) > 0);
+        Assert.Empty(warnings);
+
+        var config = new Configuration { Probe = new ProbeSettings { Enabled = true } };
+        var probe = new WorldProbe(config, CombatRoutineServiceStubs.Action(), CombatRoutineServiceStubs.Aura());
+        var frame = default(CombatFrame) with
+        {
+            Header = new(1_000, 1, 1),
+            Player = default(PlayerSnapshot) with { ObjectId = 1, JobId = JobId.Pugilist }
+        };
+        probe.ObserveFrame(in frame);
+
+        if (disableProbeInsteadOfUnload)
+        {
+            config.Probe.Enabled = false;
+            probe.ObserveFrame(in frame);
+        }
+
+        var weak = Assert.IsType<WeakReference>(JobPackCatalog.CaptureLoadedContextWeakReference(directory.FullName));
+        Assert.True(JobPackCatalog.UnloadFolder(directory.FullName));
+        return (weak, probe);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference LoadAndUnloadFolder(string rootPath)
     {
@@ -175,6 +237,105 @@ public sealed class JobPackCatalogTests : IDisposable
         Assert.Contains("declares no IJobPack implementation", warning, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void DefaultInterfaceContractVersionMatchesV1AndSupportedRange()
+    {
+        Assert.Equal(1, JobPackContractVersion.MinSupported);
+        Assert.True(JobPackContractVersion.Current >= JobPackContractVersion.MinSupported);
+        IJobPack defaultPack = new MismatchedGaugePack();
+        Assert.Equal(1, defaultPack.ContractVersion);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(99)]
+    public void APackWithOutOfRangeContractVersionIsSkipped(int declaredVersion)
+    {
+        var pack = new IncompatibleVersionPack(declaredVersion);
+        var warnings = new List<string>();
+
+        Assert.False(JobPackCatalog.TryRegister(pack, "Probe.jobpack.dll", warnings.Add));
+
+        var warning = Assert.Single(warnings);
+        Assert.Contains("ContractVersion", warning, StringComparison.Ordinal);
+        Assert.Contains(declaredVersion.ToString(), warning, StringComparison.Ordinal);
+        Assert.Contains($"[{JobPackContractVersion.MinSupported}, {JobPackContractVersion.Current}]", warning, StringComparison.Ordinal);
+        Assert.Contains("skipped", warning, StringComparison.Ordinal);
+        Assert.NotSame(pack, JobPackRegistry.For(JobId.Bard));
+    }
+
+    [Fact]
+    public void AJobPackAssemblyWithOutOfRangeContractVersionIsRejectedAndUnloadsAlc()
+    {
+        using var root = new TemporaryDirectory();
+        var weak = EmitAndTryLoadVersionedPack(root.Path, JobPackContractVersion.Current + 1, out var registered, out var warnings);
+
+        Assert.Equal(0, registered);
+        var warning = Assert.Single(warnings);
+        Assert.Contains("ContractVersion", warning, StringComparison.Ordinal);
+        Assert.Contains((JobPackContractVersion.Current + 1).ToString(), warning, StringComparison.Ordinal);
+        Assert.Null(JobPackRegistry.For(JobId.Bard));
+
+        if (weak is not null)
+        {
+            CollectUntilUnloaded(weak);
+            Assert.False(weak.IsAlive, "被版本握手拒绝的职业包 ALC 未被 GC 回收");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference? EmitAndTryLoadVersionedPack(
+        string rootPath,
+        int contractVersion,
+        out int registered,
+        out List<string> warnings)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(rootPath, "IncompatPack"));
+        var packPath = Path.Combine(directory.FullName, "IncompatPack.jobpack.dll");
+        var source = $$"""
+            using System;
+            using System.Collections.Generic;
+            using AEAssist4.CombatRoutine.Contracts;
+            using AEAssist4.JobPack;
+
+            namespace TestIncompatibleJobPack;
+
+            public sealed class Pack : IJobPack
+            {
+                public string Id => "test.incompat.jobpack";
+                public JobId Job => JobId.Bard;
+                public JobGaugeKind GaugeKind => JobGaugeKind.Bard;
+                public string FactsHash => string.Empty;
+                public int ContractVersion => {{contractVersion}};
+                public IJobWorld World => throw new InvalidOperationException("World must not be accessed when ContractVersion is incompatible.");
+                public IJobClient Client => throw new InvalidOperationException("Client must not be accessed when ContractVersion is incompatible.");
+            }
+            """;
+
+        var runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        var references = new MetadataReference[]
+        {
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Runtime.dll")),
+            MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Collections.dll")),
+            MetadataReference.CreateFromFile(typeof(JobId).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(IJobPack).Assembly.Location),
+        };
+
+        var compilation = CSharpCompilation.Create(
+            "IncompatPack.jobpack",
+            [CSharpSyntaxTree.ParseText(source)],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var emit = compilation.Emit(packPath);
+        Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+
+        warnings = [];
+        registered = JobPackCatalog.RegisterFromDirectory(rootPath, warnings.Add);
+        return JobPackCatalog.CaptureLoadedContextWeakReference(directory.FullName);
+    }
+
     private static void CollectUntilUnloaded(WeakReference weak)
     {
         var retries = int.TryParse(Environment.GetEnvironmentVariable("AEASSIST_UNLOAD_GC_RETRIES"), out var configured)
@@ -202,5 +363,23 @@ public sealed class JobPackCatalogTests : IDisposable
         public IJobWorld World { get; } = new TestJobWorld();
 
         public IJobClient Client { get; } = new TestJobClient();
+    }
+
+    // 合成的契约版本不兼容职业包：用于验证在访问 World/注册表前即被版本门拦截。
+    private sealed class IncompatibleVersionPack(int contractVersion) : IJobPack
+    {
+        public string Id => $"incompat-{contractVersion}";
+
+        public JobId Job => JobId.Bard;
+
+        public JobGaugeKind GaugeKind => JobGaugeKind.Bard;
+
+        public string FactsHash => string.Empty;
+
+        public int ContractVersion => contractVersion;
+
+        public IJobWorld World => throw new InvalidOperationException("World must not be accessed for incompatible ContractVersion.");
+
+        public IJobClient Client => throw new InvalidOperationException("Client must not be accessed for incompatible ContractVersion.");
     }
 }

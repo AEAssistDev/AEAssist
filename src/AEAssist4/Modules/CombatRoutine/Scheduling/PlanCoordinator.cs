@@ -81,7 +81,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
             && string.Equals(aborted.PlanKey, request.PlanKey, StringComparison.Ordinal)
             && nowMs - aborted.LastTransitionMs < ReRequestAfterAbortCooldownMs)
         {
-            diagnostics.Record($"PlanThrottled:{request.PlanKey}");
+            diagnostics.RecordPlanThrottled(request.PlanKey);
             return PlanRequestResult.Busy;
         }
         if (!_plans.TryGetValue(request.PlanKey, out var plan)) return PlanRequestResult.UnknownPlan;
@@ -138,7 +138,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
             return;
         plan.Cancel(PlanCancellationReason.CountdownCancelled, nowMs);
         _activatedOpeners.Remove((plan.PlanKey, frame.Header.TerritoryId, frame.Header.RuntimeSessionId));
-        diagnostics.Record($"PlanCountdownCancelled:{plan.PlanKey}");
+        diagnostics.RecordPlanCountdownCancelled(plan.PlanKey);
     }
 
     // 步骤预算的"能动"判定：手空着（动画锁清零、没在读条）、本周期没被关闸。
@@ -168,7 +168,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
         }
         catch (Exception exception)
         {
-            diagnostics.Record($"PlanCallbackError:{exception.GetType().Name}");
+            diagnostics.RecordPlanCallbackError(exception.GetType().Name);
             diagnostics.EmitPlanCallbackFault(_activePlan.PlanKey, exception, frame.Header.SampledAtMs);
             _activePlan.Abort(PlanAbortReason.CallbackFault, frame.Header.SampledAtMs);
             return null;

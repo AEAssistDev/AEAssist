@@ -98,7 +98,7 @@ public sealed class BardTimelineIntegrationTests
                     }
                     world.TryUseAction(
                         ResolveActionId(gcd.Intent.ActionKey),
-                        AEAssist4.Framework.MemApi.ActionKind.Action,
+                        AEAssist4.Framework.MemApi.NativeActionKind.Action,
                         AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(
                             gcd.Intent.Target.Kind == ActionTargetKind.ObjectId ? gcd.Intent.Target.Value : PrimaryId));
                 }
@@ -114,7 +114,7 @@ public sealed class BardTimelineIntegrationTests
                     }
                     world.TryUseAction(
                         ResolveActionId(ogcd.Intent.ActionKey),
-                        AEAssist4.Framework.MemApi.ActionKind.Action,
+                        AEAssist4.Framework.MemApi.NativeActionKind.Action,
                         AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(
                             ogcd.Intent.Target.Kind == ActionTargetKind.ObjectId ? ogcd.Intent.Target.Value : PlayerId));
                 }

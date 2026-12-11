@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Log;
 using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 
 namespace AEAssist4.CombatRoutine;
@@ -12,10 +13,13 @@ internal sealed partial class RotationPanel
     //  开发者面：调试与诊断
     // ════════════════════════════════════════════════════════════
 
-    /// <summary>绘制开发者面：ACR 信息、重载、运行状态、诊断面板。</summary>
+    /// <summary>绘制开发者面：实时诊断卡片、ACR 信息、重载、运行状态、详细诊断面板。</summary>
     public void DrawDeveloper(CombatRoutineSnapshot combatSnapshot)
     {
         var snapshot = _rotationManager.Snapshot;
+
+        DrawWhyNotCastingCard(combatSnapshot, snapshot);
+        UiLayout.Spacer();
 
         // ── ACR 信息与重载 ──
         var reloadRequested = false;
@@ -130,9 +134,9 @@ internal sealed partial class RotationPanel
         {
             UiLayout.TreeNode(App.Loc("combat.diag_identity_section"), () => // 身份
             {
-                UiText.Label($"Rotation: {ui.Owner.Rotation}");
-                UiText.Label($"Session: {ui.SessionKey}");
-                UiText.Label($"Publication rev: {ui.Snapshot.Controls.PublicationVersion}");
+                UiText.Label(App.Loc("combat.diag_identity_rotation", ui.Owner.Rotation)); // 循环：{0}
+                UiText.Label(App.Loc("combat.diag_identity_session", ui.SessionKey)); // 会话：{0}
+                UiText.Label(App.Loc("combat.diag_identity_pub_rev", ui.Snapshot.Controls.PublicationVersion)); // 发布版本：{0}
             });
         }
 
@@ -140,34 +144,34 @@ internal sealed partial class RotationPanel
         var publish = snapshot.PublishDiagnostics;
         UiLayout.TreeNode(App.Loc("combat.diag_frames_section"), () => // 帧发布
         {
-            UiText.Label($"Published: {publish.PublishedFrames}");
-            UiText.Label($"Skipped: {publish.SkippedFrames}");
+            UiText.Label(App.Loc("combat.diag_frames_published", publish.PublishedFrames)); // 已发布：{0}
+            UiText.Label(App.Loc("combat.diag_frames_skipped", publish.SkippedFrames)); // 已跳过：{0}
             if (publish.SkippedFrames > 0)
             {
                 using (UiLayout.Indent())
                 {
-                    UiText.Label($"No player: {publish.SkippedNoPlayer}");
-                    UiText.Label($"Source fault: {publish.SkippedSourceFault}");
-                    UiText.Label($"Capacity overflow: {publish.SkippedCapacityOverflow}");
-                    UiText.Label($"Sampler fault: {publish.SkippedActionSamplerFault}");
-                    UiText.Label($"Generation skew: {publish.SkippedGenerationSkew}");
+                    UiText.Label(App.Loc("combat.diag_frames_no_player", publish.SkippedNoPlayer)); // 无本地玩家：{0}
+                    UiText.Label(App.Loc("combat.diag_frames_source_fault", publish.SkippedSourceFault)); // 数据源异常：{0}
+                    UiText.Label(App.Loc("combat.diag_frames_capacity_overflow", publish.SkippedCapacityOverflow)); // 容量溢出：{0}
+                    UiText.Label(App.Loc("combat.diag_frames_sampler_fault", publish.SkippedActionSamplerFault)); // 动作采样异常：{0}
+                    UiText.Label(App.Loc("combat.diag_frames_generation_skew", publish.SkippedGenerationSkew)); // 代次偏移：{0}
                 }
             }
 
             // 量谱那两路**不是跳帧**（帧照发），所以画在跳过计数外面：丢分区是"这一帧量谱缺失"，
             // 离谱读数是"这个值越界了但照原样带出去了"。
-            UiText.Label($"Gauge dropped: {publish.DroppedInvalidGauge} ({publish.GaugeDrop})");
-            UiText.Label($"Gauge anomalies: {publish.GaugeAnomalies} ({publish.GaugeAnomaly}={publish.GaugeAnomalyValue})");
+            UiText.Label(App.Loc("combat.diag_frames_gauge_dropped", publish.DroppedInvalidGauge, publish.GaugeDrop)); // 量谱丢弃：{0}（{1}）
+            UiText.Label(App.Loc("combat.diag_frames_gauge_anomalies", publish.GaugeAnomalies, publish.GaugeAnomaly, publish.GaugeAnomalyValue)); // 量谱异常：{0}（{1}={2}）
         });
 
         // ── 执行窗口 ──
         var window = snapshot.Window;
         UiLayout.TreeNode(App.Loc("combat.diag_window_section"), () => // 执行窗口
         {
-            UiText.Label($"GCD: {window.CanSubmitGcd}  oGCD: {window.CanSubmitOgcd}  Closed: {window.ClosedForCycle}");
-            UiText.Label($"Weaves: {window.ConfirmedWeaveCount}+{window.SubmittedWeaveReservations}/{window.AllowedWeaves}  Remaining: {window.RemainingWeaveCapacity}");
-            UiText.Label($"Cycle: {window.GcdCycle}  Remain: {window.GcdRemainingMs}ms  Dur: {window.GcdDurationMs}ms  Lock: {window.AnimationLockRemainingMs}ms");
-            UiText.Label($"Second half: {window.SecondHalfOpen}");
+            UiText.Label(App.Loc("combat.diag_window_gates", window.CanSubmitGcd, window.CanSubmitOgcd, window.ClosedForCycle)); // GCD/oGCD/关闸
+            UiText.Label(App.Loc("combat.diag_window_weaves", window.ConfirmedWeaveCount, window.SubmittedWeaveReservations, window.AllowedWeaves, window.RemainingWeaveCapacity)); // 插槽计数
+            UiText.Label(App.Loc("combat.diag_window_timing", window.GcdCycle, window.GcdRemainingMs, window.GcdDurationMs, window.AnimationLockRemainingMs)); // 周期/剩余/总长/动画锁
+            UiText.Label(App.Loc("combat.diag_window_second_half", window.SecondHalfOpen)); // 后半窗开放
         });
 
         // ── 计划 ──
@@ -175,36 +179,36 @@ internal sealed partial class RotationPanel
         {
             if (snapshot.Plan is { } plan)
             {
-                UiText.Label($"Key: {plan.PlanKey}  State: {plan.State}");
-                UiText.Label($"Step: {plan.StepKey}#{plan.StepIndex}  Retry: {plan.RetryCount}");
-                UiText.Label($"Abort: {plan.AbortReason}  Cancel: {plan.CancellationReason}");
+                UiText.Label(App.Loc("combat.diag_plan_key_state", plan.PlanKey, plan.State)); // 标识与状态
+                UiText.Label(App.Loc("combat.diag_plan_step", plan.StepKey, plan.StepIndex, plan.RetryCount)); // 步骤与重试
+                UiText.Label(App.Loc("combat.diag_plan_abort_cancel", plan.AbortReason, plan.CancellationReason)); // 中止与取消
 
                 if (plan.History.Count > 0)
                 {
                     UiLayout.Spacer();
                     UiText.Label(App.Loc("combat.diag_plan_history", plan.History.Count)); // 计划迁移（共 {0} 条）
                     foreach (var transition in plan.History)
-                        UiText.Bullet($"#{transition.Sequence} t={transition.OccurredAtMs} {transition.Kind} step={transition.StepKey} retry={transition.RetryCount} abort={transition.AbortReason} cancel={transition.CancellationReason}");
+                        UiText.Bullet(App.Loc("combat.diag_plan_transition_entry", transition.Sequence, transition.OccurredAtMs, transition.Kind, transition.StepKey, transition.RetryCount, transition.AbortReason, transition.CancellationReason)); // 计划迁移明细
                 }
             }
             else
             {
-                UiText.Label($"State: {snapshot.PlanState}  (no active plan)");
+                UiText.Label(App.Loc("combat.diag_plan_none", snapshot.PlanState)); // 状态：{0}（当前无激活计划）
             }
         });
 
         // ── 执行历史 ──
         UiLayout.TreeNode(App.Loc("combat.diag_attempts_section"), () => // 执行历史
         {
-            UiText.Label($"Count: {snapshot.Attempts.Count}");
+            UiText.Label(App.Loc("combat.diag_count", snapshot.Attempts.Count)); // 数量：{0}
             foreach (var attempt in snapshot.Attempts)
-                UiText.Bullet($"{attempt.Id.Epoch}:{attempt.Id.Sequence} {attempt.ActionKey.Value} id={attempt.ActualId} {attempt.State} cycle={attempt.GcdCycle} src={attempt.Source}");
+                UiText.Bullet(App.Loc("combat.diag_attempt_entry", attempt.Id.Epoch, attempt.Id.Sequence, attempt.ActionKey.Value, attempt.ActualId, attempt.State, attempt.GcdCycle, attempt.Source)); // 尝试记录明细
         });
 
         // ── 调度诊断 ──
         UiLayout.TreeNode(App.Loc("combat.diag_scheduler_section"), () => // 调度诊断
         {
-            UiText.Label($"Count: {snapshot.Diagnostics.Count}");
+            UiText.Label(App.Loc("combat.diag_count", snapshot.Diagnostics.Count)); // 数量：{0}
             foreach (var entry in snapshot.Diagnostics)
                 UiText.Bullet(entry);
         });
@@ -213,17 +217,76 @@ internal sealed partial class RotationPanel
         var timelineStatus = _combatRoutine.TimelineStatus;
         UiLayout.TreeNode(App.Loc("combat.diag_timeline_section"), () => // 时间轴
         {
-            UiText.Label($"Active: {timelineStatus.ActiveName ?? App.Loc("combat.none")}"); // 无
-            UiText.Label($"File: {timelineStatus.ActiveFilePath ?? "-"}");
-            UiText.Label($"Outcome: {timelineStatus.LoadOutcome}");
+            UiText.Label(App.Loc("combat.diag_timeline_active", timelineStatus.ActiveName ?? App.Loc("combat.none"))); // 当前时间轴：{0}
+            UiText.Label(App.Loc("combat.diag_timeline_file", timelineStatus.ActiveFilePath ?? "-")); // 文件路径：{0}
+            UiText.Label(App.Loc("combat.diag_timeline_outcome", timelineStatus.LoadOutcome)); // 加载结果：{0}
             if (!string.IsNullOrWhiteSpace(timelineStatus.LastDiagnostic))
-                UiText.Label($"Diagnostic: {timelineStatus.LastDiagnostic}");
-            UiText.Label($"Phase: {timelineStatus.CurrentPhaseId ?? "-"} ({timelineStatus.PhaseElapsedMs}ms)");
-            UiText.Label($"Script: {timelineStatus.ScriptState}");
+                UiText.Label(App.Loc("combat.diag_timeline_diagnostic", timelineStatus.LastDiagnostic)); // 诊断信息：{0}
+            UiText.Label(App.Loc("combat.diag_timeline_phase", timelineStatus.CurrentPhaseId ?? "-", timelineStatus.PhaseElapsedMs)); // 当前阶段：{0}（{1}ms）
+            UiText.Label(App.Loc("combat.diag_timeline_script", timelineStatus.ScriptState)); // 脚本状态：{0}
             if (!string.IsNullOrWhiteSpace(timelineStatus.ScriptTripReason))
-                UiText.Label($"Trip reason: {timelineStatus.ScriptTripReason}");
-            UiText.Label($"Recap events: {timelineStatus.RecapEventCount}");
+                UiText.Label(App.Loc("combat.diag_timeline_trip_reason", timelineStatus.ScriptTripReason)); // 熔断原因：{0}
+            UiText.Label(App.Loc("combat.diag_timeline_recap_events", timelineStatus.RecapEventCount)); // 复盘事件：{0}
         });
+    }
+
+    private static void DrawWhyNotCastingCard(CombatRoutineSnapshot combat, RotationManagerSnapshot rotations)
+    {
+        new Card
+        {
+            Id = "combat-dev-why-not-casting",
+            Label = App.Loc("combat.why_not_casting_title"), // 为什么没有释放技能？
+            ContentsAction = () =>
+            {
+                if (combat.IsStopped || !combat.IsEnabled)
+                    UiBanner.Warning(App.Loc("combat.why_stopped")); // 战斗调度已停止或未启用
+                else if (combat.IsPaused)
+                    UiBanner.Warning(App.Loc("combat.why_paused")); // 战斗调度已暂停
+                else if (combat.NoCastingStatusId is { } statusId && statusId != 0)
+                    UiBanner.Warning(App.Loc("combat.why_no_casting_status", statusId)); // 检测到停手状态
+                else if (rotations.CurrentRotation is null)
+                    UiBanner.Warning(App.Loc("combat.why_no_rotation")); // 未选择 ACR
+                else
+                    StatusBadge.Success(App.Loc("combat.why_running_ok")); // 调度器运行中
+
+                var w = combat.Window;
+                var gcdText = w.CanSubmitGcd ? App.Loc("combat.why_ready") : App.Loc("combat.why_blocked"); // 可提交 / 不可用
+                var ogcdText = w.CanSubmitOgcd ? App.Loc("combat.why_ready") : App.Loc("combat.why_blocked"); // 可提交 / 不可用
+                MetricGrid.MetricRow(
+                    App.Loc("combat.why_window_label"), // 执行窗口：
+                    App.Loc("combat.why_window_value", gcdText, ogcdText, w.ClosedForCycle, w.AnimationLockRemainingMs, w.RemainingWeaveCapacity, w.AllowedWeaves)); // 窗口汇总
+
+                var ts = combat.TargetSelection;
+                MetricGrid.MetricRow(
+                    App.Loc("combat.why_target_label"), // 选敌准入：
+                    App.Loc("combat.why_target_value", ts.Rejected, ts.RejectedDead, ts.RejectedNotTargetable, ts.RejectedBlocked, ts.RejectedNotCurrentTarget, ts.RejectedNotHostile, ts.RejectedNotListed, ts.RejectedMissing, ts.EnemyListUnavailableFrames)); // 选敌计数汇总
+
+                var verdicts = combat.Verdicts;
+                if (!verdicts.DiagnosticsEnabled)
+                {
+                    UiText.Disabled(App.Loc("combat.why_verdicts_disabled")); // 调度裁决诊断未开启
+                    return;
+                }
+
+                UiText.Label(App.Loc("combat.why_verdicts_counts", verdicts.SubmitOkCount, verdicts.SubmitFailureCount, verdicts.PlanAbortCount)); // 提交/被拒/中止计数
+                if (verdicts.LastFault is { } fault)
+                    UiBanner.Error(App.Loc("combat.why_last_fault", fault.Kind, fault.Detail, fault.ExceptionType)); // 边界异常
+                if (verdicts.LastSubmitFailure is { } fail)
+                    UiText.Bullet(App.Loc("combat.why_last_submit_fail", fail.Code, fail.ActionKey, fail.Lane, fail.CanSubmitGcd, fail.CanSubmitOgcd, fail.Source)); // 最近提交被拒
+                if (verdicts.LastCastBlock is { } castBlock)
+                    UiText.Bullet(App.Loc("combat.why_last_cast_block", castBlock.ActionKey.Value, castBlock.CastTimeMs, castBlock.Movement)); // 最近读条暂缓
+                if (verdicts.LastPlanWindowBlock is { } planWin)
+                    UiText.Bullet(App.Loc("combat.why_last_plan_window", planWin.PlanKey, planWin.StepKey, planWin.ActionKey)); // 计划窗口受阻
+                if (verdicts.LastPlanWait is { } planWait)
+                    UiText.Bullet(App.Loc("combat.why_last_plan_wait", planWait.PlanKey, planWait.StepKey)); // 计划等待中
+                if (verdicts.LastNoDecision is { } noDec)
+                    UiText.Bullet(App.Loc("combat.why_last_no_decision", noDec.ForMs, noDec.Stopped, noDec.RulesDecided, noDec.RulesEvaluated)); // 无决策输出
+                if (verdicts.LastRequestRejected is { } reqRej)
+                    UiText.Bullet(App.Loc("combat.why_last_req_rejected", reqRej.SourceKey, reqRej.ActionKey, reqRej.Outcome, reqRej.Reason)); // 请求被拒
+                if (verdicts.LastSubmitOk is { } ok)
+                    UiText.Bullet(App.Loc("combat.why_last_submit_ok", ok.ActionKey, ok.ActualId, ok.Lane, ok.Source)); // 最近成功提交
+            },
+        }.Draw();
     }
 
     // "重载指定 ACR"那一行末尾的目录输入框：宽度 180 逻辑像素，改完立刻记住（下次启动还是这个目录）。

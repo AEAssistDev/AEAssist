@@ -14,7 +14,7 @@
 
 | 目录 | 职责 |
 |---|---|
-| `Core/` | `BardControl`（开关、`BardDotMode`、留绝峰、限时抑制与切歌/药水/防御请求窗口）、`BardTimelineState`（`ICombatTimeline` 引用对比零分配投影）、`BardRuntimeState`（战歌 43/43/34 周期锚点、2s 爆发药防重交、死亡恢复爆发锁、轻量标量快照、`DecisionTraceRing`）、`BardTargetAnalyzer`（主目标、第二焦点 DoT、5y 圆 / 12y 扇形群怪计数）、`BardContext`（`readonly ref struct` 栈上帧快照） |
+| `Core/` | `BardControl`（开关、`BardDotMode`、留绝峰、限时抑制与切歌/药水/防御请求窗口）、`BardRuntimeState`（战歌 43/43/34 周期锚点、2s 爆发药防重交、死亡恢复爆发锁、轻量标量快照、`DecisionTraceRing`）、`BardTargetAnalyzer`（主目标、第二焦点 DoT、5y 圆 / 12y 扇形群怪计数）、`BardContext`（`readonly ref struct` 栈上帧快照，时间轴视图复用 `AEAssist4.ACR.Common.AcrTimelineView`） |
 | `Rules/` | `BardGcdRules`（8 条自顶向下 GCD 静态规则）、`BardOgcdRules`（10 条自顶向下 oGCD 静态规则）、`BardDefensiveRules`（`SelectMitigation` 与防御请求解析） |
 | `Ui/` | `BardDebugPanel`（继承 `PriorityDebugPanelBase`，可在 ACR 总览内嵌展示或弹出独立浮窗，显示战歌进度、爆发/CD、灵魂之声/诗心/尾音、双目标 DoT 计时与近期决策轨迹） |
 | `loc/` | 内嵌 `zh-CN.json` / `en.json`，两份键集合必须一致 |

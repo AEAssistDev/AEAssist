@@ -36,7 +36,7 @@ public sealed class BardAiRotationEntry
     private const string SongMb = "mb";
     private const string SongAp = "ap";
 
-    private readonly BardTimelineState _timeline = new();
+    private readonly AcrTimelineView _timeline = new();
     private readonly BardRuntimeState _runtime = new();
     private ICombatTimeline? _timelineSource;
     private IGameLogHost? _log;
@@ -115,7 +115,7 @@ public sealed class BardAiRotationEntry
             .OnEnter(_ => ResetSession());
     }
 
-    internal BardTimelineState Timeline => _timeline;
+    internal AcrTimelineView Timeline => _timeline;
     internal BardRuntimeState Runtime => _runtime;
 
     internal void ResetSession()
@@ -232,10 +232,10 @@ public sealed class BardAiRotationEntry
             _ironJawsSafetyMs = BardAiSettings.ClampSafetyMs(safetyVal.Number);
 
         var burstStart = BardAiSettings.DefaultBurstStartGcd;
-        if (context.TryGetSetting(BardAiSettings.BurstStartGcd, out var burstGcdVal) && burstGcdVal.Kind == SettingValueKind.FiniteDouble)
-            burstStart = BardAiSettings.ClampBurstStartGcd((long)Math.Round(burstGcdVal.Number));
-        else if (context.TryGetSetting(BardAiSettings.Opener, out var openerVal) && openerVal.Kind == SettingValueKind.OptionKey)
+        if (context.TryGetSetting(BardAiSettings.Opener, out var openerVal) && openerVal.Kind == SettingValueKind.OptionKey)
             burstStart = OpenerToBurstStartGcd(openerVal.Text);
+        else if (context.TryGetSetting(BardAiSettings.BurstStartGcd, out var burstGcdVal) && burstGcdVal.Kind == SettingValueKind.FiniteDouble)
+            burstStart = BardAiSettings.ClampBurstStartGcd((long)Math.Round(burstGcdVal.Number));
         _burstStartGcd = burstStart;
 
         ulong bannedMask = 0;

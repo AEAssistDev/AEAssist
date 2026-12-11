@@ -8,7 +8,7 @@ using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
-using MemActionKind = AEAssist4.Framework.MemApi.ActionKind;
+using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -1007,6 +1007,25 @@ public sealed class WarriorCombatRunTests
         Assert.Equal(remainingCharge - 7500, world.GetNextChargeMs(52));
         Assert.True(world.LastDamageWasCritical && world.LastDamageWasDirectHit);
         Assert.Equal(0, Beast(World()));
+    }
+
+    [Fact]
+    public void WarriorOverlayPanesExposeControlsAlongsideFrameworkTogglesAndHotkeys()
+    {
+        var result = InRotation(World(), (_, loaded) =>
+        {
+            var controlsPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
+            var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+            return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
+        });
+
+        Assert.Contains("auto-pull", result.Item1);
+        Assert.Contains("countdown-pull", result.Item1);
+        Assert.Contains("potion", result.Item1);
+        Assert.Contains("host.combat.auto-mitigation", result.Item1);
+        Assert.Contains("host.combat.burst", result.Item1);
+        Assert.Contains("host.combat.aoe", result.Item1);
+        Assert.Single(result.Item2);
     }
 
     private static byte Beast(SimulatedCombatWorld world)

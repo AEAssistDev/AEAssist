@@ -31,6 +31,16 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     private long _countdownReassembleHoldUntilMs;
     private long _combatStartSampledAtMs = long.MinValue;
 
+    public DecisionTraceRing Trace { get; } = new(24);
+    public bool TraceCapturePaused { get; set; }
+    public byte Heat { get; private set; }
+    public byte Battery { get; private set; }
+    public long OverheatRemainingMs { get; private set; }
+    public long QueenRemainingMs { get; private set; }
+    public long WildfireRemainingMs { get; private set; }
+    public long WildfireCooldownMs { get; private set; }
+    public long DrillCooldownMs { get; private set; }
+
     public void Reset()
     {
         _seenSequence = 0;
@@ -78,6 +88,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             _wildfireTarget = entry.TargetObjectId;
             _wildfireUntilMs = atMs + MachinistJobFacts.WildfireDurationMs;
         }
+
+        UpdateDebugTelemetry(frame);
     }
 
     public ResolverResult Gcd(ICombatFrame frame)
@@ -90,7 +102,11 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (!frame.AoeDisabled && aoe.IsValid
             && TargetSelection.Admit(frame, aoe.ObjectId) == TargetAdmission.Admitted
             && IsAoeDecisionReady(frame, aoe))
-            return IntentBuild.Gcd(aoe.ActionKey, ActionTarget.ForObjectId(aoe.ObjectId));
+        {
+            var aoeResult = IntentBuild.Gcd(aoe.ActionKey, ActionTarget.ForObjectId(aoe.ObjectId));
+            RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "mch-aoe-target", in aoeResult);
+            return aoeResult;
+        }
 
         if (!TryReadAttackContext(frame, out var attack))
             return ResolverResult.NoDecision;
@@ -98,8 +114,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var enemies = frame.Entities.Span;
         var coverage = MeasureCurrentCone(frame, attack, enemies);
         var strategy = CreateStrategyContext(frame, attack);
-        return SelectGcd(frame, attack, coverage, enemies, in strategy) is { } action
+        var result = SelectGcd(frame, attack, coverage, enemies, in strategy) is { } action
             ? IntentBuild.Gcd(action.Key) : ResolverResult.NoDecision;
+        RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "mch-gcd", in result);
+        return result;
     }
 
     private ActionCatalogEntry? SelectGcd(ICombatFrame frame, in AttackContext attack,
@@ -309,6 +327,34 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         _wildfireUntilMs = 0;
         _countdownReassembleHoldUntilMs = 0;
         _combatStartSampledAtMs = long.MinValue;
+        Heat = 0;
+        Battery = 0;
+        OverheatRemainingMs = 0;
+        QueenRemainingMs = 0;
+        WildfireRemainingMs = 0;
+        WildfireCooldownMs = 0;
+        DrillCooldownMs = 0;
+        Trace.Clear();
+    }
+
+    private void UpdateDebugTelemetry(ICombatFrame frame)
+    {
+        var gauge = frame.JobGauge?.Machinist;
+        Heat = gauge?.Heat ?? 0;
+        Battery = gauge?.Battery ?? 0;
+        OverheatRemainingMs = gauge is { IsOverheated: true } ? Math.Max(0, gauge.Value.OverheatRemainingMs) : 0;
+        QueenRemainingMs = gauge is { IsRobotActive: true } ? Math.Max(0, gauge.Value.RobotRemainingMs) : 0;
+        WildfireRemainingMs = frame.Header.SampledAtMs < _wildfireUntilMs
+            ? _wildfireUntilMs - frame.Header.SampledAtMs
+            : 0;
+        WildfireCooldownMs = Math.Max(0, FrameQuery.Action(frame, MachinistActions.Wildfire.Key)?.CooldownRemainingMs ?? 0);
+        DrillCooldownMs = Math.Max(0, FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CooldownRemainingMs ?? 0);
+    }
+
+    internal void RecordDecision(long sampledAtMs, ResolverLane lane, string ruleId, in ResolverResult result)
+    {
+        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
+            Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
     private MachinistStrategyContext CreateStrategyContext(ICombatFrame frame, in AttackContext attack)

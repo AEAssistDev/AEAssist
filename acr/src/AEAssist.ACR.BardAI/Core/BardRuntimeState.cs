@@ -178,7 +178,7 @@ public sealed class BardRuntimeState
     }
 
     /// <summary>每帧同步执行会话与跨帧状态（必须在双车道决策前调用）。</summary>
-    public void ObserveFrame(ICombatFrame frame, long executionEpoch, BardTimelineState timeline)
+    public void ObserveFrame(ICombatFrame frame, long executionEpoch, AcrTimelineView timeline)
     {
         if (_lastEpoch != executionEpoch)
         {
@@ -379,7 +379,7 @@ public sealed class BardRuntimeState
         _lastLiveBurstRemainingMs = Math.Max(ragingMs, Math.Max(bvMs, rfMs));
     }
 
-    private void UpdateDeathAndRecovery(ICombatFrame frame, BardTimelineState timeline, long nowMs, long timelineNowMs)
+    private void UpdateDeathAndRecovery(ICombatFrame frame, AcrTimelineView timeline, long nowMs, long timelineNowMs)
     {
         var isDead = frame.Player.IsDead == true;
 

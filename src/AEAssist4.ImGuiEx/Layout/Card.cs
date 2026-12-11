@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.ImGuiEx.Automation;
+using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -13,10 +14,10 @@ namespace AEAssist4.ImGuiEx.Layout;
 public class Card
 {
     /// <summary>卡片强调色（标题竖条、边框高亮）。</summary>
-    public Vector4 AccentColor { get; set; } = new(0x9B / 255f, 0xA0 / 255f, 0xA8 / 255f, 1f);
+    public Vector4 AccentColor { get; set; } = UiColors.BorderSubtle();
 
     /// <summary>卡片背景色。</summary>
-    public Vector4 BackgroundColor { get; set; } = new(0x1F / 255f, 0x22 / 255f, 0x28 / 255f, 1f);
+    public Vector4 BackgroundColor { get; set; } = UiColors.SurfaceCard();
 
     /// <summary>卡片标题（空字符串表示无标题）。</summary>
     public string Label { get; set; } = "";
@@ -38,7 +39,7 @@ public class Card
     public float BodyMinHeight { get; set; }
 
     /// <summary>卡片左右内边距。</summary>
-    public static float PadX => 10f * ImGuiHelpers.GlobalScale;
+    public static float PadX => UiColors.SpaceMd * ImGuiHelpers.GlobalScale;
 
     /// <summary>卡片上下内边距。</summary>
     public static float PadY => 7f * ImGuiHelpers.GlobalScale;
@@ -50,6 +51,8 @@ public class Card
     public static float ChromeHeight(bool withLabel = false)
         => PadY * 2 + (withLabel ? ImGui.GetTextLineHeight() + 11f * ImGuiHelpers.GlobalScale : 0f);
 
+    private const string IdPrefix = "###AECard/";
+
     /// <summary>由 id / label 派生内容区子窗口的稳定 ImGui 标识；两者均为空时抛异常。</summary>
     public static string MakeId(string? id, string? label)
     {
@@ -59,7 +62,7 @@ public class Card
         if (string.IsNullOrEmpty(key))
             throw new InvalidOperationException("Card needs a stable id: set Card.Id (or Card.Label) to a non-empty value.");
 
-        return "###AECard/" + key;
+        return key.StartsWith(IdPrefix, StringComparison.Ordinal) ? key : IdPrefix + key;
     }
 
     /// <summary>绘制卡片。</summary>
@@ -71,7 +74,7 @@ public class Card
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         var drawList = ImGui.GetWindowDrawList();
-        var rounding = 10f * ImGuiHelpers.GlobalScale;
+        var rounding = UiColors.RadiusMd * ImGuiHelpers.GlobalScale;
         var padX = PadX;
         var padY = PadY;
 
@@ -124,7 +127,7 @@ public class Card
         if (hasLabel)
         {
             drawList.AddText(new Vector2(start.X + padX, start.Y + padY),
-                ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 1)), Label);
+                ImGui.ColorConvertFloat4ToU32(UiColors.TextDefault()), Label);
 
             drawList.AddLine(
                 new Vector2(start.X + padX, dividerY),

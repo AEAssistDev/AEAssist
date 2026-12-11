@@ -1,7 +1,7 @@
 using AEAssist4.JobPack.Machinist;
 using AEAssist4.CombatRoutine.Contracts;
 
-[assembly: CombatRoutinePackage("AEAssist.ACR.MachinistAI")]
+[assembly: CombatRoutinePackage("AEAssist.ACR.MachinistAI", ContractVersion = CombatRoutineContractVersion.Current)]
 
 namespace AEAssist.ACR.MachinistAI;
 
@@ -26,9 +26,11 @@ public sealed class MachinistPackageEntry : IRoutinePackage, ICombatRoutinePacka
         var policy = new MachinistPolicy(_host?.Services.Get<ICombatTimeline>());
         var opener = new MachinistOpener(policy);
         var targeting = new MachinistTargeting(policy);
+        var debugPanel = new MachinistDebugPanel(policy);
         return Rotation.Create()
             .ActionCatalog(MachinistActions.Catalog)
             .Ui(MachinistSettings.Ui)
+            .StandalonePanels(debugPanel)
             .Command("mit.party.tactician", MachinistCommands.MitPartyTactician)
             .Command("mit.party.dismantle", MachinistCommands.MitPartyDismantle)
             .Command("util.anti_kb", MachinistCommands.UtilAntiKb)
@@ -38,7 +40,12 @@ public sealed class MachinistPackageEntry : IRoutinePackage, ICombatRoutinePacka
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, context) => policy.Observe(frame, context.ExecutionEpoch))
             .Resolver(ResolverLane.Gcd, "machinist-gcd", (frame, _) => policy.Gcd(frame))
-            .Resolver(ResolverLane.Ogcd, "machinist-ogcd", policy.Ogcd);
+            .Resolver(ResolverLane.Ogcd, "machinist-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context);
+                policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, "mch-ogcd", in result);
+                return result;
+            });
     }
 
     /// <summary>会话启动：保存宿主能力门面以读取副本时间轴。</summary>

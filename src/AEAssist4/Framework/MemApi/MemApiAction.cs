@@ -57,7 +57,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     unsafe void IFrameworkUpdate.OnFrameworkUpdate()
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         if (am != null)
         {
             // ActionManager.AnimationLock 单位为秒，契约与下游（IMemApiAction.AnimationLock / CombatScheduler）统一为毫秒。
@@ -96,19 +96,19 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     public unsafe bool IsUnlocked(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         return am != null && am->GetActionStatus(ActionType.Action, spellId) != 559;
     }
 
     public unsafe bool IsReady(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         return am != null && am->GetActionStatus(ActionType.Action, spellId) == 0;
     }
 
     public unsafe bool IsReadyOnTarget(uint spellId, ulong targetObjectId)
     {
-        var manager = ActionManager.Instance();
+        var manager = ReadableInstance();
         return manager != null && manager->GetActionStatus(ActionType.Action, spellId, targetObjectId) == 0;
     }
 
@@ -187,9 +187,12 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             ? am->GetAdjustedActionId(entry.CanonicalId)
             : entry.CanonicalId;
 
-        var adjusted = am != null ? am->GetAdjustedActionId(resolved) : resolved;
+        var adjusted = am != null
+            ? (entry.RequiresReplacementResolution ? resolved : am->GetAdjustedActionId(resolved))
+            : resolved;
         var cap = am != null ? Math.Max((int)ActionManager.GetMaxCharges(adjusted, (uint)effectiveLevel), 1) : 0;
         var current = am != null ? am->GetCurrentCharges(resolved) : 0u;
+        var adjustedCurrent = resolved == adjusted ? current : am != null ? am->GetCurrentCharges(adjusted) : 0u;
         var group = am != null ? am->GetRecastGroup((int)ActionType.Action, adjusted) : -1;
         var resolvedGroup = am != null
             ? (resolved == adjusted ? group : am->GetRecastGroup((int)ActionType.Action, resolved))
@@ -227,7 +230,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         {
             nextChargeMs = CooldownUnknownMs;
         }
-        else if (cap <= 1 || am->GetCurrentCharges(adjusted) >= cap)
+        else if (cap <= 1 || adjustedCurrent >= cap)
         {
             nextChargeMs = 0f;
         }
@@ -237,7 +240,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         }
         else
         {
-            var perCharge = SingleChargeSeconds(adjusted);
+            var perCharge = group != GcdRecastGroup ? perChargeSeconds : SingleChargeSeconds(adjusted);
             if (perCharge <= 0f)
             {
                 nextChargeMs = 0f;
@@ -286,7 +289,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 冷却是否转好交给游戏判定：它会算上滑步窗口，拿 Total/Elapsed 自己比会漏掉那一段。
     public unsafe bool IsActionOffCooldown(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         return am != null && am->IsActionOffCooldown(ActionType.Action, am->GetAdjustedActionId(spellId));
     }
 
@@ -294,7 +297,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 它不看冷却也不看目标条件——这正是 IsReady 之外作者需要的那个细分。
     public unsafe bool IsResourceSufficient(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         return am != null && am->CheckActionResources(ActionType.Action, am->GetAdjustedActionId(spellId)) == 0;
     }
 
@@ -412,7 +415,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     /// <summary>单次复唱总时长（多充能技能返回单层时长，剩余冷却请看 <see cref="GetCooldownMs"/>）。</summary>
     public unsafe TimeSpan GetRecastTime(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         if (am == null) return TimeSpan.Zero;
         var adjusted = am->GetAdjustedActionId(spellId);
         return TimeSpan.FromSeconds(MainPerChargeSeconds(am, adjusted));
@@ -459,13 +462,13 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     public unsafe uint CurrentCharges(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         return am != null ? am->GetCurrentCharges(spellId) : 0u;
     }
 
     public unsafe int MaxCharges(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         // 等级同步会去掉增加充能的特性。无充能动作返回 0，逻辑上仍算一层。
         return am != null ? EffectiveChargeCap(am->GetAdjustedActionId(spellId)) : 0;
     }
@@ -478,7 +481,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     public unsafe uint CheckActionChange(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         return am != null ? am->GetAdjustedActionId(spellId) : spellId;
     }
 
@@ -491,7 +494,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         if (frozenTarget.Kind == ResolvedActionTargetKind.Location)
             return ActionRangeCheck.Ok;
 
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         var player = _objectTable.LocalPlayer;
         if (am == null || player == null)
             return ActionRangeCheck.TargetUnresolved;
@@ -530,7 +533,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 复唱组下标：GetRecastGroup 返回负数表示这个动作没有组。作者用它判"同一个组＝共用复唱计时"。
     public unsafe ushort? RecastGroup(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         if (am == null) return null;
         var group = am->GetRecastGroup((int)ActionType.Action, spellId);
         return group < 0 ? null : (ushort)Math.Min(group, ushort.MaxValue);
@@ -541,7 +544,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 咏唱时长：瞬发动作返回 0，那是真实事实而不是缺失。
     public unsafe long GetCastTimeMs(uint spellId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         if (am == null) return 0;
         var adjusted = am->GetAdjustedActionId(spellId);
         return Math.Max(0, ActionManager.GetAdjustedCastTime(ActionType.Action, adjusted));
@@ -576,7 +579,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 免得把物品的 group 映射搞错(物品的 group 来自 Item 表, 与技能不是一套)。
     public unsafe ItemStateRead ReadItemState(uint itemId)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         if (am == null)
             return default;
 
@@ -602,7 +605,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 读取游戏维护的动作序号，并在推进时由复唱组快照反查实际触发的动作 ID（非本插件提交且无组变化的动作不产出事件）。
     public unsafe ActionSequenceRead ReadActionSequence()
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         if (am == null)
             return ActionSequenceRead.Unavailable;
 
@@ -690,13 +693,13 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         }
     }
 
-    public unsafe ActionUseResult TryUseAction(uint actionId, ActionKind actionKind, ResolvedActionTarget target)
+    public unsafe ActionUseResult TryUseAction(uint actionId, NativeActionKind actionKind, ResolvedActionTarget target)
     {
-        var am = ActionManager.Instance();
+        var am = ReadableInstance();
         if (am == null)
             return ActionUseResult.Fail(ActionUseFailureKind.ActionManagerUnavailable, "ActionManager unavailable");
 
-        var actionType = actionKind is ActionKind.Item or ActionKind.Potion ? ActionType.Item : ActionType.Action;
+        var actionType = actionKind is NativeActionKind.Item or NativeActionKind.Potion ? ActionType.Item : ActionType.Action;
         var adjusted = actionType == ActionType.Action ? am->GetAdjustedActionId(actionId) : actionId;
 
         // 地面指向动作：坐标直接交给游戏的 UseActionLocation，它会自行夹取射程并校验视线。
@@ -728,18 +731,14 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         if (entityId == 0)
             return new(null, "entity id must be greater than zero");
-
-        foreach (var gameObject in _objectTable)
-        {
-            if (gameObject?.EntityId == entityId)
-                return new(gameObject, null);
-        }
+        if (entityId <= uint.MaxValue && _objectTable.SearchByEntityId((uint)entityId) is { } gameObject)
+            return new(gameObject, null);
 
         return new(null, $"entity {entityId} not found");
     }
 
     // 目标解析结果载体：成功附带 GameObject，失败附带原因（`ResolveEntity` 的两条失败路径都填它）。
-    private sealed record TargetResolutionResult(
+    private readonly record struct TargetResolutionResult(
         // 解析到的目标对象；失败为 null。
         IGameObject? GameObject,
         // 失败原因；成功为 null，`TryUseAction` 直接把它塞进 `ActionUseResult`。

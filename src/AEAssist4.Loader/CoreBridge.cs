@@ -15,7 +15,7 @@ public class CoreBridge
 {
     private const string CoreEntryTypeName = "AEAssist4.CoreEntry";
 
-    private static readonly Type[] EntrySignature =
+    internal static readonly Type[] EntrySignature =
     [
         typeof(IDalamudPluginInterface),
         typeof(ICommandManager),
@@ -38,7 +38,7 @@ public class CoreBridge
         typeof(IDutyState),
     ];
 
-    private static readonly Type[] EntrySignatureWithRuntimeRoot =
+    internal static readonly Type[] EntrySignatureWithRuntimeRoot =
     [
         .. EntrySignature,
         typeof(string),
@@ -283,7 +283,8 @@ public class CoreBridge
     }
 
     // 由宿主运行时提供、可跨 ALC 共享的程序集前缀；其余程序集都属于 Core 自身。
-    private static readonly string[] SharedAssemblyPrefixes =
+    // 须与 Core 侧 CollectiblePluginLoadContextBase.HostRuntimeSharedPrefixes 保持逐项一致（由单测锁定）。
+    internal static readonly string[] SharedAssemblyPrefixes =
     [
         "Dalamud",
         "Lumina",

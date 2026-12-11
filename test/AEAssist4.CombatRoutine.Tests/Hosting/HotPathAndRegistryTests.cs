@@ -198,6 +198,71 @@ public sealed class HotPathAndRegistryTests
         Assert.Equal(brokenTemplate, translated);
     }
 
+    [Fact]
+    public void HotkeyFormatterAndCaptureAllocateZeroBytesOnCacheHits()
+    {
+        var chord = new HotkeyChord(0x42, Control: true, Shift: true);
+        var formatted = HotkeyFormatter.Format(chord);
+        var described = HotkeyFormatter.Describe(chord);
+        Assert.Equal("C+S+B", formatted);
+        Assert.Equal("Ctrl+Shift+B", described);
+        Assert.Same(formatted, HotkeyFormatter.Format(chord));
+        Assert.Same(described, HotkeyFormatter.Describe(chord));
+
+        var capture = new HotkeyCapture();
+        var keys = new HashSet<int> { 0x42 };
+        capture.Observe(keys);
+
+        var minAllocated = long.MaxValue;
+        for (var round = 0; round < 8; round++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 200; i++)
+                capture.Observe(keys);
+            minAllocated = Math.Min(minAllocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        Assert.Equal(0, minAllocated);
+    }
+
+    [Fact]
+    public void SchedulerDiagnosticsFormatsLazilyWithZeroHotPathAllocation()
+    {
+        var diagnostics = new SchedulerDiagnostics(enabled: true);
+        diagnostics.RecordResolver("r1", ResolverOutcome.StopForFrame);
+        diagnostics.RecordPlanRequest("burst", PlanRequestResult.Busy);
+        diagnostics.RecordSubmitted(1, 42);
+        diagnostics.RecordAttemptState(ActionAttemptState.Confirmed, 42);
+        diagnostics.RecordSubmitError(ErrorCode.WindowUnavailable, "fire", "hotkey");
+        diagnostics.RecordExternalAction(123);
+
+        var minAllocated = long.MaxValue;
+        for (var round = 0; round < 8; round++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 200; i++)
+            {
+                diagnostics.RecordResolver("r1", ResolverOutcome.StopForFrame);
+                diagnostics.RecordPlanRequest("burst", PlanRequestResult.Busy);
+                diagnostics.RecordSubmitted(1, 42);
+                diagnostics.RecordAttemptState(ActionAttemptState.Confirmed, 42);
+            }
+            minAllocated = Math.Min(minAllocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        Assert.Equal(0, minAllocated);
+        Assert.Equal(128, diagnostics.Diagnostics.Count);
+        Assert.Equal("Resolver:r1:StopForFrame", diagnostics.Diagnostics[^4]);
+        Assert.Equal("Plan:burst:Busy", diagnostics.Diagnostics[^3]);
+        Assert.Equal("Submitted:1:42", diagnostics.Diagnostics[^2]);
+        Assert.Equal("Confirmed:42", diagnostics.Diagnostics[^1]);
+
+        var fresh = new SchedulerDiagnostics(enabled: true);
+        fresh.RecordSubmitError(ErrorCode.WindowUnavailable, "fire", "hotkey");
+        fresh.RecordExternalAction(123);
+        Assert.Equal(["Error:WindowUnavailable:fire:hotkey", "External:123"], fresh.Diagnostics);
+    }
+
     private static EntitySnapshot Entity(ulong objectId, uint dataId) =>
         new(objectId, dataId, CombatEntityCategory.Hostile, System.Numerics.Vector3.Zero, 1f, 0f,
             false, false, null, null, true, true, false, true, 100, 100, 0, 0, null);

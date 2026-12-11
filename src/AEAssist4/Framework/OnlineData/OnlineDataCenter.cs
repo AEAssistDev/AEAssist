@@ -1,11 +1,12 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http;
+using System.Text;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using Dalamud.Plugin;
 
-using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.OnlineData;
 
 // 宿主的后台在线数据中心。集中声明资源，消费者只读取已验证的不可变快照。
@@ -39,6 +40,7 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
     };
     private readonly CancellationTokenSource _shutdown = new();
     private Task? _worker;
+    private int _manualRefreshInFlight;
     private bool _disposed;
 
     /// <summary>来自在线资源或其有效缓存的AoE动作 ID。尚无有效名单时为 null。</summary>
@@ -65,8 +67,49 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
     internal bool HasDamageVfx => _multiHitSharedVfx.Current is not null || _sharedDamageVfx.Current is not null
         || _spreadDamageVfx.Current is not null || _tankBusterVfx.Current is not null;
 
-    internal DamageMarkerKind ClassifyDamageVfx(string path) => ClassifyDamageVfx(path,
-        _multiHitSharedVfx.Current, _sharedDamageVfx.Current, _spreadDamageVfx.Current, _tankBusterVfx.Current);
+    private VfxPrefixCache _multiHitSharedVfxCache;
+    private VfxPrefixCache _sharedDamageVfxCache;
+    private VfxPrefixCache _spreadDamageVfxCache;
+    private VfxPrefixCache _tankBusterVfxCache;
+
+    internal DamageMarkerKind ClassifyDamageVfx(string path)
+    {
+        SyncVfxCaches();
+        return ClassifyDamageVfx(path, _multiHitSharedVfxCache.Strings, _sharedDamageVfxCache.Strings,
+            _spreadDamageVfxCache.Strings, _tankBusterVfxCache.Strings);
+    }
+
+    internal bool MatchesAnyDamageVfx(ReadOnlySpan<byte> path) =>
+        ClassifyDamageVfx(path) != DamageMarkerKind.None;
+
+    internal DamageMarkerKind ClassifyDamageVfx(ReadOnlySpan<byte> path)
+    {
+        SyncVfxCaches();
+        return ClassifyDamageVfx(path, _multiHitSharedVfxCache.AsciiPrefixes, _sharedDamageVfxCache.AsciiPrefixes,
+            _spreadDamageVfxCache.AsciiPrefixes, _tankBusterVfxCache.AsciiPrefixes);
+    }
+
+    internal static DamageMarkerKind ClassifyDamageVfx(ReadOnlySpan<byte> path, byte[][]? multiHitShared,
+        byte[][]? shared, byte[][]? spread, byte[][]? tankBuster)
+    {
+        // 连续分摊路径可能命中普通分摊前缀；分散名单也与普通分摊名单有重叠。
+        if (MatchesPrefix(path, multiHitShared))
+            return DamageMarkerKind.MultiHitStack;
+        if (MatchesPrefix(path, tankBuster))
+            return DamageMarkerKind.TankBuster;
+        if (MatchesPrefix(path, spread))
+            return DamageMarkerKind.Spread;
+        return MatchesPrefix(path, shared) ? DamageMarkerKind.Stack : DamageMarkerKind.None;
+    }
+
+    internal static byte[][] CompileVfxPrefixes(ImmutableHashSet<string> paths)
+    {
+        var ascii = new byte[paths.Count][];
+        var index = 0;
+        foreach (var item in paths)
+            ascii[index++] = Encoding.ASCII.GetBytes(item.ToLowerInvariant());
+        return ascii;
+    }
 
     internal static DamageMarkerKind ClassifyDamageVfx(string path, IReadOnlySet<string>? multiHitShared,
         IReadOnlySet<string>? shared, IReadOnlySet<string>? spread, IReadOnlySet<string>? tankBuster)
@@ -80,6 +123,88 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
             return DamageMarkerKind.Spread;
         return MatchesPrefix(path, shared) ? DamageMarkerKind.Stack : DamageMarkerKind.None;
     }
+
+    private static DamageMarkerKind ClassifyDamageVfx(string path, string[]? multiHitShared,
+        string[]? shared, string[]? spread, string[]? tankBuster)
+    {
+        if (MatchesPrefix(path, multiHitShared))
+            return DamageMarkerKind.MultiHitStack;
+        if (MatchesPrefix(path, tankBuster))
+            return DamageMarkerKind.TankBuster;
+        if (MatchesPrefix(path, spread))
+            return DamageMarkerKind.Spread;
+        return MatchesPrefix(path, shared) ? DamageMarkerKind.Stack : DamageMarkerKind.None;
+    }
+
+    private static bool MatchesPrefix(string path, string[]? prefixes)
+    {
+        if (prefixes is null)
+            return false;
+        for (var i = 0; i < prefixes.Length; i++)
+            if (path.StartsWith(prefixes[i], StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
+    private static bool MatchesPrefix(ReadOnlySpan<byte> path, byte[][]? prefixes)
+    {
+        if (prefixes is null)
+            return false;
+        for (var i = 0; i < prefixes.Length; i++)
+            if (StartsWithAsciiIgnoreCase(path, prefixes[i]))
+                return true;
+        return false;
+    }
+
+    private static bool StartsWithAsciiIgnoreCase(ReadOnlySpan<byte> path, byte[] prefix)
+    {
+        if (path.Length < prefix.Length)
+            return false;
+        for (var i = 0; i < prefix.Length; i++)
+        {
+            var a = path[i];
+            var b = prefix[i];
+            if (a == b)
+                continue;
+            // prefix 已预处理为小写 ASCII；仅将 path 中的 'A'..'Z' 转成小写。
+            if ((uint)(a - 'A') <= ('Z' - 'A') && (a | 0x20) == b)
+                continue;
+            return false;
+        }
+        return true;
+    }
+
+    private void SyncVfxCaches()
+    {
+        SyncVfxCache(_multiHitSharedVfx.Current, ref _multiHitSharedVfxCache);
+        SyncVfxCache(_sharedDamageVfx.Current, ref _sharedDamageVfxCache);
+        SyncVfxCache(_spreadDamageVfx.Current, ref _spreadDamageVfxCache);
+        SyncVfxCache(_tankBusterVfx.Current, ref _tankBusterVfxCache);
+    }
+
+    private static void SyncVfxCache(ImmutableHashSet<string>? current, ref VfxPrefixCache cache)
+    {
+        if (ReferenceEquals(cache.Source, current))
+            return;
+        if (current is null)
+        {
+            cache = default;
+            return;
+        }
+
+        var strings = new string[current.Count];
+        var ascii = new byte[current.Count][];
+        var index = 0;
+        foreach (var item in current)
+        {
+            strings[index] = item;
+            ascii[index] = Encoding.ASCII.GetBytes(item.ToLowerInvariant());
+            index++;
+        }
+        cache = new VfxPrefixCache(current, strings, ascii);
+    }
+
+    private readonly record struct VfxPrefixCache(ImmutableHashSet<string>? Source, string[]? Strings, byte[][]? AsciiPrefixes);
 
     private static bool MatchesPrefix(string path, IReadOnlySet<string>? prefixes)
     {
@@ -106,6 +231,61 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
             _sharedDamageVfx.RunAsync(_client, cancellationToken).AsTask(),
             _spreadDamageVfx.RunAsync(_client, cancellationToken).AsTask(),
             _tankBusterVfx.RunAsync(_client, cancellationToken).AsTask()));
+    }
+
+    internal void RefreshNow()
+    {
+        if (_disposed)
+            return;
+
+        if (_worker is not null)
+        {
+            _aoeActions.Wake();
+            _tankDeathSentence.Wake();
+            _invincibleStatus.Wake();
+            _noCastingStatus.Wake();
+            _multiHitSharedVfx.Wake();
+            _sharedDamageVfx.Wake();
+            _spreadDamageVfx.Wake();
+            _tankBusterVfx.Wake();
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _manualRefreshInFlight, 1, 0) != 0)
+            return;
+
+        var cancellationToken = _shutdown.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.WhenAll(
+                    RefreshSafeAsync(_aoeActions, cancellationToken),
+                    RefreshSafeAsync(_tankDeathSentence, cancellationToken),
+                    RefreshSafeAsync(_invincibleStatus, cancellationToken),
+                    RefreshSafeAsync(_noCastingStatus, cancellationToken),
+                    RefreshSafeAsync(_multiHitSharedVfx, cancellationToken),
+                    RefreshSafeAsync(_sharedDamageVfx, cancellationToken),
+                    RefreshSafeAsync(_spreadDamageVfx, cancellationToken),
+                    RefreshSafeAsync(_tankBusterVfx, cancellationToken)).ConfigureAwait(false);
+            }
+            finally
+            {
+                Volatile.Write(ref _manualRefreshInFlight, 0);
+            }
+        });
+    }
+
+    private async Task RefreshSafeAsync<T>(OnlineJsonResource<T> resource, CancellationToken cancellationToken) where T : class
+    {
+        try
+        {
+            await resource.RefreshAsync(_client, cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            CoreLogger.Warning($"Manual online data refresh failed: {exception.Message}");
+        }
     }
 
     private static OnlineJsonResource<ImmutableHashSet<uint>> CreateIdList(IDalamudPluginInterface pluginInterface, string fileName) =>

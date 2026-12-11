@@ -15,7 +15,7 @@ public readonly ref struct BardContext
         ICombatFrame frame,
         IResolverContext? resolverContext,
         BardControl control,
-        BardTimelineState timeline,
+        AcrTimelineView timeline,
         BardRuntimeState runtime,
         in BardTargetInfo targets,
         bool dotSettingEnabled,
@@ -107,7 +107,7 @@ public readonly ref struct BardContext
     public ICombatFrame Frame { get; }
     public IResolverContext? ResolverContext { get; }
     public BardControl Control { get; }
-    public BardTimelineState Timeline { get; }
+    public AcrTimelineView Timeline { get; }
     public BardRuntimeState Runtime { get; }
     public BardTargetInfo Targets { get; }
 
@@ -194,7 +194,7 @@ public readonly ref struct BardContext
     private static long ComputeTimeToNextBurstMs(
         ICombatFrame frame,
         BardControl control,
-        BardTimelineState timeline,
+        AcrTimelineView timeline,
         BardRuntimeState runtime,
         long sampledAtMs,
         long timelineNowMs,

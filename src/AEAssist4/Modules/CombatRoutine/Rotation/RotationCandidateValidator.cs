@@ -1,0 +1,155 @@
+using System.Reflection;
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.CombatRoutine;
+
+// ACR 候选包校验器：集中校验程序集契约版本握手、包身份、定义表、注册容量、命名事实与动作目录，与生命周期编排解耦。
+internal static class RotationCandidateValidator
+{
+    public static string? ValidatePackageAttribute(Assembly assembly)
+    {
+        var packageAttribute = assembly.GetCustomAttributesData()
+            .SingleOrDefault(attribute => attribute.AttributeType == typeof(CombatRoutinePackageAttribute));
+        if (packageAttribute is null)
+            return null;
+
+        string? declaredPackageId = null;
+        if (packageAttribute.ConstructorArguments.Count >= 1
+            && packageAttribute.ConstructorArguments[0].Value is string packageIdValue
+            && !string.IsNullOrWhiteSpace(packageIdValue))
+        {
+            declaredPackageId = packageIdValue;
+        }
+
+        // 显式 ABI 版本握手：未声明 ContractVersion 命名参数时按 v1 对待（未来 MinSupported 升至 2 时拒绝未标版本的旧包），
+        // 并在构造任何包入口类型前校验契约版本，不兼容立即拒绝并释放 ALC。
+        var contractVersion = 1;
+        foreach (var named in packageAttribute.NamedArguments)
+        {
+            if (string.Equals(named.MemberName, nameof(CombatRoutinePackageAttribute.ContractVersion), StringComparison.Ordinal)
+                && named.TypedValue.Value is int declaredVersion)
+            {
+                contractVersion = declaredVersion;
+                break;
+            }
+        }
+
+        if (contractVersion < CombatRoutineContractVersion.MinSupported
+            || contractVersion > CombatRoutineContractVersion.Current)
+        {
+            throw new CandidateException(
+                PackageResultReason.IncompatibleContractVersion,
+                $"Incompatible ContractVersion {contractVersion}: supported range is [{CombatRoutineContractVersion.MinSupported}, {CombatRoutineContractVersion.Current}]");
+        }
+
+        return declaredPackageId;
+    }
+
+    public static void ValidatePackageId(PackageId packageId, string? declaredPackageId)
+    {
+        if (string.IsNullOrWhiteSpace(packageId.Value)
+            || declaredPackageId is not null && !string.Equals(packageId.Value, declaredPackageId, StringComparison.Ordinal))
+        {
+            throw new CandidateException(PackageResultReason.InvalidDefinition);
+        }
+    }
+
+    public static void ValidateDefinitions(IReadOnlyList<RotationInfo> definitions)
+    {
+        if (definitions is null)
+            throw new CandidateException(PackageResultReason.InvalidDefinition);
+
+        var actual = definitions.Select(item => item.RotationId.Value).Order().ToArray();
+        if (definitions.Count == 0
+            || actual.Any(string.IsNullOrWhiteSpace)
+            || actual.Distinct(StringComparer.Ordinal).Count() != actual.Length
+            || definitions.Any(item => string.IsNullOrWhiteSpace(item.Name) || item.SupportedJobs is null || item.MinLevel < 1 || item.MaxLevel < item.MinLevel))
+        {
+            throw new CandidateException(PackageResultReason.InvalidDefinition);
+        }
+    }
+
+    public static void ValidateRegistrations(
+        IReadOnlyList<ResolverRegistration> resolvers,
+        IReadOnlyList<PlanDefinition> plans,
+        IReadOnlyList<Command> commands)
+    {
+        if (resolvers.Count == 0
+            || resolvers.Count > RotationManager.ResolverCapacity
+            || plans.Count > RotationManager.PlanCapacity
+            || plans.Sum(item => item.Steps.Count) > RotationManager.PlanStepCapacity
+            || commands.Count > RotationManager.CommandCapacity
+            || HasInvalidOrDuplicate(resolvers.Select(item => item.Key))
+            || HasInvalidOrDuplicate(plans.Select(item => item.Key))
+            || HasInvalidOrDuplicate(commands.Select(item => item.Name))
+            || plans.Any(item => item.Steps.Count == 0 || HasInvalidOrDuplicate(item.Steps.Select(step => step.Key))))
+        {
+            throw new CandidateException(PackageResultReason.InvalidDefinition);
+        }
+    }
+
+    // 命名事实：名字必须唯一非空，且总条数在容量内。结构（非空/唯一/kind 合法）在 Contracts 的 Freeze 已经查过一遍，
+    // 这里只管容量——按本仓的分层，结构在 Contracts、容量在宿主。
+    public static void ValidateFacts(IReadOnlyList<RotationFactDeclaration> facts)
+    {
+        if (facts.Count > RotationManager.FactCapacity || HasInvalidOrDuplicate(facts.Select(item => item.Name)))
+            throw new CandidateException(PackageResultReason.InvalidDefinition);
+    }
+
+    public static uint[] CollectDeclaredActionIds(IEnumerable<RotationMetadata> rotations)
+    {
+        // 只收"作者确知的具体动作 id"。Virtual 没有 id；Potion 声明 0 时物品 id 由宿主按用户配置解析，
+        // 作者侧同样没有确定 id，故一并滤掉。两者都仍然占条目配额（见 InvalidCatalog 的 entries.Count 检查），
+        // 这里少算的只是"同一实体去重"的 id 数，不是容量。
+        return rotations.SelectMany(rotation => rotation.ActionCatalog.Entries)
+            .Where(entry => entry.Kind is not ActionKind.Virtual)
+            .Select(entry => entry.CanonicalId)
+            .Where(id => id != 0)
+            .Distinct()
+            .Order()
+            .ToArray();
+    }
+
+    public static void ValidateDeclaredActions(IEnumerable<LoadedRotation> rotations)
+    {
+        var metadata = rotations.Select(rotation => ((PackageRotationProxy)rotation.Rotation).Metadata).ToArray();
+        var ids = CollectDeclaredActionIds(metadata);
+        if (ids.Length > RotationManager.ActionStateCapacity
+            || metadata.Any(item => InvalidCatalog(item.ActionCatalog) || item.Commands.Count > RotationManager.CommandCapacity))
+        {
+            throw new CandidateException(PackageResultReason.InvalidDefinition);
+        }
+    }
+
+    private static bool InvalidCatalog(ActionCatalog catalog)
+    {
+        var entries = catalog.Entries;
+        return entries.Count > RotationManager.ActionStateCapacity
+            || HasInvalidOrDuplicate(entries.Select(item => item.Key.Value))
+            // 非 Virtual 条目必须有具体 id——Potion 例外：它声明 0 表示"物品 id 由宿主按用户配置解析"。
+            || entries.Any(item =>
+                !Enum.IsDefined(item.Kind)
+                || !Enum.IsDefined(item.TargetCompatibility)
+                || item.Kind is not (ActionKind.Virtual or ActionKind.Potion) && item.CanonicalId == 0
+                || item.Kind == ActionKind.Virtual && item.CanonicalId != 0
+                || item.Kind is ActionKind.Item or ActionKind.Potion && item.RequiresReplacementResolution)
+            // 同一个 CanonicalId 必须描述同一个实体。Potion 的 0 不是真实 id，多个待解析条目之间没有
+            // "是不是同一个实体"可言，所以整组跳过，不能被并成一组互相牵连。
+            || entries.Where(item => item.Kind != ActionKind.Virtual && item.CanonicalId != 0)
+                .GroupBy(item => item.CanonicalId)
+                .Any(group => group.Select(item => (item.Kind, item.TargetCompatibility, item.RequiresReplacementResolution)).Distinct().Count() != 1);
+    }
+
+    private static bool HasInvalidOrDuplicate(IEnumerable<string> keys)
+    {
+        var values = keys.ToArray();
+        return values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length;
+    }
+
+    // 候选包校验失败的异常载体。
+    internal sealed class CandidateException(PackageResultReason reason, string? detail = null) : Exception(detail ?? reason.ToString())
+    {
+        public PackageResultReason Reason { get; } = reason;
+        public string Detail { get; } = detail ?? reason.ToString();
+    }
+}

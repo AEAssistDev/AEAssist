@@ -2,6 +2,7 @@ using System.Numerics;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Diagnostics;
+using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 using AEAssist4.ImGuiEx.Controls;
@@ -30,6 +31,7 @@ internal sealed class ConfigWindow : Window
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly DebugRpcServer _debugRpc;
     private readonly DebugRpcState _debugRpcState;
+    private readonly ILocalization _localization;
 
     public ConfigWindow(
         Configuration configuration,
@@ -40,8 +42,9 @@ internal sealed class ConfigWindow : Window
         IPotionItemResolver potions,
         IDalamudPluginInterface pluginInterface,
         DebugRpcServer debugRpc,
-        DebugRpcState debugRpcState)
-        : base("AEAssist4 Settings###ConfigWindow")
+        DebugRpcState debugRpcState,
+        ILocalization localization)
+        : base($"{localization.Translate("config.window_title")}###ConfigWindow") // AEAssist4 设置
     {
         _configuration = configuration;
         _data = data;
@@ -52,11 +55,17 @@ internal sealed class ConfigWindow : Window
         _pluginInterface = pluginInterface;
         _debugRpc = debugRpc;
         _debugRpcState = debugRpcState;
+        _localization = localization;
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(360, 200),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
+    }
+
+    public override void PreDraw()
+    {
+        WindowName = $"{_localization.Translate("config.window_title")}###ConfigWindow"; // AEAssist4 设置
     }
 
     public override void Draw()

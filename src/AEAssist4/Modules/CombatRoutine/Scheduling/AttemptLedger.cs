@@ -16,6 +16,7 @@ internal sealed class AttemptLedger
     private readonly Dictionary<ushort, SourceSequenceWindow> _consumedEvents = [];
     private readonly BoundedHistory<ExecutionHistoryEntry> _history;
     private readonly Action<string>? _log;
+    private readonly Action<uint>? _externalLog;
     private readonly int _historyCapacity;
     private long _attemptSequence;
     private long _submitted;
@@ -30,6 +31,14 @@ internal sealed class AttemptLedger
         _historyCapacity = historyCapacity;
         _history = new(historyCapacity);
         _log = log;
+    }
+
+    internal AttemptLedger(int attemptCapacity, int historyCapacity, Action<uint>? externalLog)
+    {
+        Capacity = attemptCapacity;
+        _historyCapacity = historyCapacity;
+        _history = new(historyCapacity);
+        _externalLog = externalLog;
     }
 
     public int Capacity { get; }
@@ -73,7 +82,9 @@ internal sealed class AttemptLedger
             var index = FindMatchingAttempt(item, batch.Events.Span, epoch);
             if (index < 0)
             {
-                if (_log is not null)
+                if (_externalLog is not null)
+                    _externalLog(item.ActionId);
+                else if (_log is not null)
                     _log($"External:{item.ActionId}");
                 continue;
             }

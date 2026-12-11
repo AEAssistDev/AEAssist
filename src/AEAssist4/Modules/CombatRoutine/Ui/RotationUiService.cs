@@ -122,9 +122,32 @@ public sealed partial class RotationUiService : IRotationUiService
     internal const long MinRefireIntervalMs = 1_000;
 
     private IRotationUiSession? _current;
+    private long _gateSequence;
+    private HotkeyGateReason _lastGateReason;
+    private HotkeyChord _lastGateChord;
+    private long _lastGateObservedMs;
+
     public IRotationUiSession? Current => _current;
-    public IRotationUiSession CreateSession(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog? catalog = null, IReadOnlyList<StandalonePanelDescriptor>? standalonePanels = null) => new Session(identity, sessionKey, directory, definition, commands, catalog ?? ActionCatalog.Empty, standalonePanels ?? []);
-    public void SetCurrent(IRotationUiSession? session) => _current = session;
+    public HotkeyGateDiagnosisSnapshot LastGateDiagnosis => new(_gateSequence, _lastGateReason, _lastGateChord, _lastGateObservedMs);
+    public IRotationUiSession CreateSession(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog? catalog = null, IReadOnlyList<StandalonePanelDescriptor>? standalonePanels = null) => new Session(identity, sessionKey, directory, definition, commands, catalog ?? ActionCatalog.Empty, standalonePanels ?? [], this);
+    public void SetCurrent(IRotationUiSession? session)
+    {
+        if (!ReferenceEquals(_current, session))
+        {
+            _lastGateReason = HotkeyGateReason.None;
+            _lastGateChord = default;
+            _gateSequence++;
+        }
+        _current = session;
+    }
+
+    internal void RecordGateBlock(HotkeyGateReason reason, HotkeyChord blockedChord, long monotonicMs)
+    {
+        _lastGateReason = reason;
+        _lastGateChord = blockedChord;
+        _lastGateObservedMs = monotonicMs;
+        _gateSequence++;
+    }
 
     // 内部实现：单个 rotation 的作者 UI 会话。
     private sealed partial class Session : IRotationUiSession
@@ -163,14 +186,16 @@ public sealed partial class RotationUiService : IRotationUiService
         private IReadOnlyDictionary<string, SettingValue>? _contractSettingsView;
 
         private readonly IReadOnlyList<StandalonePanelDescriptor> _standalonePanels;
+        private readonly RotationUiService? _ownerService;
 
         private void MarkDeclarationsChanged() => _declarationVersion++;
 
-        public Session(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog catalog, IReadOnlyList<StandalonePanelDescriptor>? standalonePanels = null)
+        public Session(RotationIdentity identity, PackageSessionKey sessionKey, string directory, RotationUi definition, IReadOnlySet<string> commands, ActionCatalog catalog, IReadOnlyList<StandalonePanelDescriptor>? standalonePanels = null, RotationUiService? ownerService = null)
         {
             Owner = new(identity); SessionKey = sessionKey;
             Catalog = catalog;
             _standalonePanels = standalonePanels ?? [];
+            _ownerService = ownerService;
             ValidateDefinition(definition, commands);
             Definition = Freeze(definition);
             // 会话创建时装配一次浮层窗格，布局、设置页与渲染器共用同一份结果。
@@ -226,8 +251,9 @@ public sealed partial class RotationUiService : IRotationUiService
                 // 关闭前在拦截点记录被挡日志，避免"按了无反应"无从排查。
                 if (!_closed)
                     LogHotkeyGate(input);
-                _suppressedKeys.UnionWith(input.PressedKeys);
-                _held.Clear();
+                UnionWithPressed(_suppressedKeys, input.PressedKeys);
+                if (_held.Count != 0)
+                    _held.Clear();
                 return false;
             }
             if (_suppressedKeys.Count != 0)
@@ -237,26 +263,33 @@ public sealed partial class RotationUiService : IRotationUiService
                 {
                     if (!input.PressedKeys.Contains(key)) _suppressedScratch.Add(key);
                 }
-                foreach (var key in _suppressedScratch) _suppressedKeys.Remove(key);
+                for (var i = 0; i < _suppressedScratch.Count; i++)
+                    _suppressedKeys.Remove(_suppressedScratch[i]);
             }
             // 战斗外将按住的 CombatOnly 热键记入抑制集合，防止进战瞬间误补边沿并记录门控诊断。
             var outOfCombat = !input.InCombat;
             if (outOfCombat)
             {
-                foreach (var item in Definition.Hotkeys)
+                var hotkeys = Definition.Hotkeys;
+                for (var i = 0; i < hotkeys.Count; i++)
                 {
+                    var item = hotkeys[i];
                     var chord = _hotkeys[item.Key].Chord;
                     if (item.CombatOnly && input.IsKeyHeld(chord.KeyCode)) _suppressedKeys.Add(chord.KeyCode);
                 }
                 LogHotkeyGate(input);
             }
-            _releasedScratch.Clear();
-            foreach (var key in _held.Keys)
+            if (_held.Count != 0)
             {
-                if (!_hotkeys.TryGetValue(key, out var value) || !MatchesHeld(value.Chord, input))
-                    _releasedScratch.Add(key);
+                _releasedScratch.Clear();
+                foreach (var key in _held.Keys)
+                {
+                    if (!_hotkeys.TryGetValue(key, out var value) || !MatchesHeld(value.Chord, input))
+                        _releasedScratch.Add(key);
+                }
+                for (var i = 0; i < _releasedScratch.Count; i++)
+                    _held.Remove(_releasedScratch[i]);
             }
-            foreach (var released in _releasedScratch) _held.Remove(released);
 
             RebuildHotkeyOrderIfNeeded();
             // 派发前锁定本帧已按住集合，防止 TryDispatch 写入 _held 后干扰后续候选判断。
@@ -323,7 +356,16 @@ public sealed partial class RotationUiService : IRotationUiService
             if (!_lastHostAllowsDispatch)
                 return false;
 
-            var item = Definition.Hotkeys.FirstOrDefault(candidate => candidate.Key == key);
+            RotationHotkey? item = null;
+            var hotkeys = Definition.Hotkeys;
+            for (var i = 0; i < hotkeys.Count; i++)
+            {
+                if (hotkeys[i].Key == key)
+                {
+                    item = hotkeys[i];
+                    break;
+                }
+            }
             if (item is null || !_hotkeys.TryGetValue(key, out var value))
                 return false;
             if (!PassesActivationGates(item, value, _lastInCombat))
@@ -364,7 +406,21 @@ public sealed partial class RotationUiService : IRotationUiService
                 BindingKind.PriorityRequest => HotkeyDispatchKind.PriorityRequest,
                 _ => HotkeyDispatchKind.None
             };
-            var template = kind == HotkeyDispatchKind.PriorityRequest ? Definition.PriorityRequests.First(x => x.SourceKey == item.Binding.Name) : (PriorityRequestTemplate?)null;
+            PriorityRequestTemplate? template = null;
+            if (kind == HotkeyDispatchKind.PriorityRequest)
+            {
+                var requests = Definition.PriorityRequests;
+                for (var i = 0; i < requests.Count; i++)
+                {
+                    if (requests[i].SourceKey == item.Binding.Name)
+                    {
+                        template = requests[i];
+                        break;
+                    }
+                }
+                if (template is null)
+                    throw new InvalidOperationException($"Priority request '{item.Binding.Name}' not declared.");
+            }
             return new HotkeyDispatch(kind, item.Binding.Name, item.Key, item.ConsumePolicy == HotkeyConsumePolicy.ConsumeOnDispatch, template);
         }
 
@@ -374,18 +430,33 @@ public sealed partial class RotationUiService : IRotationUiService
             if (input.PressedKeys.Count == 0)
                 return;
             _effectiveHotkeys.Clear();
-            foreach (var item in Definition.Hotkeys)
+            var hotkeys = Definition.Hotkeys;
+            for (var i = 0; i < hotkeys.Count; i++)
             {
+                var item = hotkeys[i];
                 var value = _hotkeys[item.Key];
                 if (value.Enabled)
                     _effectiveHotkeys.Add((item.Key, value.Chord, item.CombatOnly));
             }
 
-            var line = HotkeyGateDiagnosis.Describe(input, input.InCombat, _effectiveHotkeys);
-            if (line is null)
+            if (!HotkeyGateDiagnosis.TryDiagnose(input, input.InCombat, _effectiveHotkeys, out var reason, out var blocked, out var held))
                 return;
+            _ownerService?.RecordGateBlock(reason, blocked, input.MonotonicMs);
             if (_hotkeyGateLogGate.ShouldLog(input.MonotonicMs, 1_000))
-                CoreLogger.Info(line);
+                CoreLogger.Info(HotkeyGateDiagnosis.Format(input, input.InCombat, held, blocked));
+        }
+
+        private static void UnionWithPressed(HashSet<int> target, IReadOnlySet<int> pressed)
+        {
+            if (pressed.Count == 0)
+                return;
+            if (pressed is HashSet<int> set)
+            {
+                foreach (var key in set)
+                    target.Add(key);
+                return;
+            }
+            target.UnionWith(pressed);
         }
         // Close 拒绝后续变更；DisposeAsync 是排空已接受写入的显式边界。
         public void Close() { _closed = true; MarkDeclarationsChanged(); _hotkeyOrderDirty = true; _controls.Clear(); _settings.Clear(); _hotkeys.Clear(); _held.Clear(); _lastDispatchedMs.Clear(); _suppressedKeys.Clear(); }
@@ -424,7 +495,7 @@ public sealed partial class RotationUiService : IRotationUiService
             return new(new(Owner, version, _controlView), new(Owner, version, _settingsView), _preferenceView);
         }
 
-        private static bool MatchesHeld(HotkeyChord chord, HostInputState input) => input.PressedKeys.Contains(chord.KeyCode) && chord.Control == input.Control && chord.Shift == input.Shift && chord.Alt == input.Alt;
+        private static bool MatchesHeld(HotkeyChord chord, HostInputState input) => chord.KeyCode > 0 && input.PressedKeys.Contains(chord.KeyCode) && chord.Control == input.Control && chord.Shift == input.Shift && chord.Alt == input.Alt;
         private static int Specificity(HotkeyChord chord) => (chord.Control ? 1 : 0) + (chord.Shift ? 1 : 0) + (chord.Alt ? 1 : 0);
         // 排序后的一条候选：声明项、声明序、组合键具体度（三者都不随帧变化）。
         private readonly record struct HotkeyCandidate(RotationHotkey Item, int Sequence, int Specificity);

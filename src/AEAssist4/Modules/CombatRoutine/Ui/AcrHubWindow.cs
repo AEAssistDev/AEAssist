@@ -1,6 +1,10 @@
+using System.Buffers.Binary;
+using System.Globalization;
 using System.Numerics;
+using System.Text;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
+using AEAssist4.Framework.Services;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
@@ -16,23 +20,27 @@ namespace AEAssist4.CombatRoutine.Ui;
 // 自定义面板（含热键录制与冲突提示）、自定义样式（含实时迷你预览）、独立面板与自定义页签。
 internal sealed class AcrHubWindow
 {
+    internal const int DefaultNavIndex = 1;
     private const string HotkeyRecordingBadge = "…";
+    private const string PaneItemDragPayloadType = "AE4_HUB_PANE_ITEM";
 
     private readonly IBindingDispatcher _dispatcher;
     private readonly HotkeyCapture? _hotkeyCapture;
     private readonly HotkeyIconSkin _skin;
+    private readonly IClock? _clock;
     private readonly CustomUiTabContext _customUiTabContext = new();
     private readonly AcrPanelContext _inlinePanelContext = new(isPoppedOut: false);
-    private int _selectedNavIndex;
+    private int _selectedNavIndex = DefaultNavIndex;
     private bool _resetDefaultsPending;
     private bool _hotkeyPageSeen;
     private bool _previewPillOn = true;
 
-    public AcrHubWindow(IBindingDispatcher dispatcher, HotkeyCapture? hotkeyCapture, HotkeyIconSkin skin)
+    public AcrHubWindow(IBindingDispatcher dispatcher, HotkeyCapture? hotkeyCapture, HotkeyIconSkin skin, IClock? clock = null)
     {
         _dispatcher = dispatcher;
         _hotkeyCapture = hotkeyCapture;
         _skin = skin;
+        _clock = clock;
     }
 
     // 导航条目描述符（纯数据，便于无头测试）。
@@ -44,19 +52,25 @@ internal sealed class AcrHubWindow
         string? PanelKey = null,
         string? CustomTabKey = null);
 
+    internal int SelectedNavIndex => _selectedNavIndex;
+
     // 根据当前 rotation 声明与布局构建左导航列表（纯函数，可在无头测试中断言）。
     internal static IReadOnlyList<HubSectionEntry> BuildNavigationEntries(
         IReadOnlyList<StandalonePanelDescriptor> standalonePanels,
         IReadOnlyList<string> customTabKeys,
         OverlayLayout layout,
-        Func<string, string> localize)
+        Func<string, string> localize,
+        int changelogCount = 0)
     {
+        var changelogBadge = changelogCount > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"[{changelogCount}]")
+            : null;
         var entries = new List<HubSectionEntry>(4 + standalonePanels.Count + customTabKeys.Count)
         {
-            new("changelog", localize("combat.hub_nav_changelog"), null, 0), // 更新日志
-            new("settings", localize("combat.hub_nav_settings"), null, 1),   // 循环设置
-            new("panels", localize("combat.hub_nav_panels"), null, 2),       // 自定义面板
-            new("style", localize("combat.hub_nav_style"), null, 3),         // 自定义样式
+            new("changelog", localize("combat.hub_nav_changelog"), changelogBadge, 0), // 更新日志
+            new("settings", localize("combat.hub_nav_settings"), null, 1),            // 循环设置
+            new("panels", localize("combat.hub_nav_panels"), null, 2),                // 自定义面板
+            new("style", localize("combat.hub_nav_style"), null, 3),                  // 自定义样式
         };
 
         for (var i = 0; i < standalonePanels.Count; i++)
@@ -89,7 +103,7 @@ internal sealed class AcrHubWindow
     // 重置瞬时状态（切换会话 / 卸载 ACR 时调用）。
     public void Reset()
     {
-        _selectedNavIndex = 0;
+        _selectedNavIndex = DefaultNavIndex;
         _resetDefaultsPending = false;
         _hotkeyPageSeen = false;
         _hotkeyCapture?.Cancel();
@@ -132,7 +146,7 @@ internal sealed class AcrHubWindow
 
         var standalonePanels = rotation?.Rotation.StandalonePanels ?? [];
         var customTabKeys = rotation?.Rotation.CustomUiTabKeys ?? [];
-        var entries = BuildNavigationEntries(standalonePanels, customTabKeys, layout, static key => App.Loc(key));
+        var entries = BuildNavigationEntries(standalonePanels, customTabKeys, layout, static key => App.Loc(key), session.Definition.Changelog.Count);
 
         var navItems = new NavRailItem[entries.Count];
         for (var i = 0; i < entries.Count; i++)
@@ -227,7 +241,8 @@ internal sealed class AcrHubWindow
                 settings: false,
                 _dispatcher,
                 "hub-controls",
-                App.Loc("combat.hub_controls_group")); // 控制开关
+                App.Loc("combat.hub_controls_group"), // 控制开关
+                _clock);
         }
 
         if (hasSettings)
@@ -238,7 +253,8 @@ internal sealed class AcrHubWindow
                 settings: true,
                 _dispatcher,
                 "hub-settings",
-                App.Loc("combat.hub_settings_group")); // 高级设置
+                App.Loc("combat.hub_settings_group"), // 高级设置
+                _clock);
         }
 
         UiLayout.Spacer();
@@ -281,7 +297,7 @@ internal sealed class AcrHubWindow
 
         UiLayout.Spacer();
 
-        var conflicts = HotkeyConflicts.Find(session.Definition.Hotkeys, session);
+        var conflictPeers = HotkeyConflicts.FindPeers(session.Definition.Hotkeys, session);
         var coveredHotkeys = new HashSet<string>(StringComparer.Ordinal);
 
         for (var i = 0; i < session.OverlayLayout.Panes.Count; i++)
@@ -293,7 +309,7 @@ internal sealed class AcrHubWindow
                 foreach (var k in pane.Order)
                     coveredHotkeys.Add(k);
             }
-            DrawPaneCard(session, pane, kind, conflicts, applyLayout);
+            DrawPaneCard(session, pane, kind, conflictPeers, applyLayout);
             UiLayout.Spacer();
         }
 
@@ -314,7 +330,7 @@ internal sealed class AcrHubWindow
                 ContentsAction = () =>
                 {
                     for (var i = 0; i < orphanHotkeys.Count; i++)
-                        DrawHotkeyBindingRow(session, orphanHotkeys[i], conflicts);
+                        DrawHotkeyBindingRow(session, orphanHotkeys[i], conflictPeers);
                 },
             }.Draw();
         }
@@ -324,7 +340,7 @@ internal sealed class AcrHubWindow
         IRotationUiSession session,
         OverlayPaneLayout pane,
         OverlayPaneKind? kind,
-        IReadOnlySet<string> conflicts,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> conflictPeers,
         Func<OverlayLayout, bool> applyLayout)
     {
         var title = OverlayItemHelper.ResolvePaneDisplayTitle(session, pane.PaneKey);
@@ -386,13 +402,32 @@ internal sealed class AcrHubWindow
                     var shown = !OverlayItemHelper.ContainsKey(pane.Hidden, key);
                     var label = OverlayItemHelper.OverlayItemLabel(session, key);
 
-                    ConfigCheckbox.Draw($"{label}##show", shown, visible =>
+                    ScaledButton.Small("::##drag");
+                    UiTooltip.ForLast(App.Loc("combat.overlay_drag_hint")); // 按住拖动以调整顺序
+                    using (var dragSource = ImRaii.DragDropSource())
+                    {
+                        if (dragSource)
+                        {
+                            SetPaneItemDragPayload(pane.PaneKey, index);
+                            UiText.Label(label);
+                        }
+                    }
+                    using (var dragTarget = ImRaii.DragDropTarget())
+                    {
+                        if (dragTarget)
+                        {
+                            if (TryAcceptPaneItemDragPayload(pane.PaneKey, out var fromIndex) && fromIndex != index)
+                                RelocatePaneItem(session, pane, fromIndex, index, applyLayout);
+                        }
+                    }
+
+                    UiLayout.SameLine(() => ConfigCheckbox.Draw($"{label}##show", shown, visible =>
                         applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, target => target with
                         {
                             Hidden = visible
                                 ? OverlayItemHelper.WithoutKey(target.Hidden, key)
                                 : OverlayItemHelper.WithKey(target.Hidden, key),
-                        })));
+                        }))));
 
                     UiLayout.SameLine(() =>
                     {
@@ -407,21 +442,21 @@ internal sealed class AcrHubWindow
 
                     if (kind == OverlayPaneKind.Hotkeys && FindHotkey(session.Definition.Hotkeys, key) is { } hotkey)
                     {
-                        UiLayout.SameLine(() => DrawInlineHotkeyControls(session, hotkey, conflicts));
+                        UiLayout.SameLine(() => DrawInlineHotkeyControls(session, hotkey, conflictPeers));
                     }
                 }
             },
         }.Draw();
     }
 
-    private void DrawHotkeyBindingRow(IRotationUiSession session, RotationHotkey hotkey, IReadOnlySet<string> conflicts)
+    private void DrawHotkeyBindingRow(IRotationUiSession session, RotationHotkey hotkey, IReadOnlyDictionary<string, IReadOnlyList<string>> conflictPeers)
     {
         using var scope = ImRaii.PushId($"orphan-hk-{hotkey.Key}");
         UiText.Label(App.Loc(hotkey.LabelKey)); // 热键标签（由 ACR 声明）
-        UiLayout.SameLine(() => DrawInlineHotkeyControls(session, hotkey, conflicts));
+        UiLayout.SameLine(() => DrawInlineHotkeyControls(session, hotkey, conflictPeers));
     }
 
-    private void DrawInlineHotkeyControls(IRotationUiSession session, RotationHotkey hotkey, IReadOnlySet<string> conflicts)
+    private void DrawInlineHotkeyControls(IRotationUiSession session, RotationHotkey hotkey, IReadOnlyDictionary<string, IReadOnlyList<string>> conflictPeers)
     {
         var recording = _hotkeyCapture?.RecordingFor is { } rec && string.Equals(rec, hotkey.Key, StringComparison.Ordinal);
         var (enabled, chord) = session.ReadHotkey(hotkey.Key);
@@ -431,10 +466,10 @@ internal sealed class AcrHubWindow
         {
             var buttonLabel = recording
                 ? $"{HotkeyRecordingBadge}##rec"
-                : $"{(string.IsNullOrEmpty(badge) ? App.Loc("combat.hub_hotkey_bind") : badge)}##rec"; // 绑定
+                : $"{(chord.KeyCode <= 0 || string.IsNullOrEmpty(badge) ? App.Loc("combat.hub_hotkey_bind") : badge)}##rec"; // 绑定
             var pressed = ScaledButton.Small(buttonLabel);
             var hovered = ImGui.IsItemHovered();
-            var rightClicked = hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Right);
+            var rightClicked = ImGui.IsItemClicked(ImGuiMouseButton.Right);
 
             if (recording)
             {
@@ -444,9 +479,13 @@ internal sealed class AcrHubWindow
                 }
                 else if (_hotkeyCapture.TakeCapturedChord() is { } captured)
                 {
-                    session.SetHotkey(hotkey.Key, enabled, captured);
+                    session.SetHotkey(hotkey.Key, chord.KeyCode <= 0 ? true : enabled, captured);
                     _hotkeyCapture.Cancel();
                 }
+            }
+            else if (rightClicked)
+            {
+                session.SetHotkey(hotkey.Key, !enabled, chord);
             }
             else if (pressed)
             {
@@ -468,14 +507,43 @@ internal sealed class AcrHubWindow
 
         UiLayout.SameLine(() =>
         {
+            using (UiLayout.Disabled(recording || chord.KeyCode <= 0))
+            {
+                if (ScaledButton.Small($"{App.Loc("combat.hub_hotkey_clear")}##clr")) // 清除
+                {
+                    if (recording)
+                        _hotkeyCapture?.Cancel();
+                    session.ClearHotkey(hotkey.Key);
+                }
+            }
+        });
+
+        UiLayout.SameLine(() =>
+        {
             ConfigCheckbox.Draw($"{App.Loc("combat.hub_hotkey_enabled")}##en", enabled, next => // 启用
                 session.SetHotkey(hotkey.Key, next, chord));
         });
 
-        if (conflicts.Contains(hotkey.Key))
+        if (conflictPeers.TryGetValue(hotkey.Key, out var peers) && peers.Count > 0)
         {
-            UiLayout.SameLine(() => StatusBadge.Warning(App.Loc("combat.hotkey_conflict"))); // 与其他热键同键位
+            var conflictLabels = FormatConflictLabels(session.Definition.Hotkeys, peers, static k => App.Loc(k));
+            UiLayout.SameLine(() => StatusBadge.Warning(App.Loc("combat.hotkey_conflict", conflictLabels))); // 与「{0}」同键位
         }
+    }
+
+    internal static string FormatConflictLabels(
+        IReadOnlyList<RotationHotkey> hotkeys,
+        IReadOnlyList<string> peerKeys,
+        Func<string, string> localize)
+    {
+        var labels = new List<string>(peerKeys.Count);
+        for (var i = 0; i < peerKeys.Count; i++)
+        {
+            var peerKey = peerKeys[i];
+            var peer = FindHotkey(hotkeys, peerKey);
+            labels.Add(peer is not null ? localize(peer.LabelKey) : peerKey);
+        }
+        return string.Join(", ", labels);
     }
 
     private static void MovePaneItem(IRotationUiSession session, OverlayPaneLayout pane, int from, int to, Func<OverlayLayout, bool> applyLayout)
@@ -483,6 +551,71 @@ internal sealed class AcrHubWindow
         if (OrderedListEdit.Move(pane.Order, from, to) is not { } moved)
             return;
         applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, target => target with { Order = moved }));
+    }
+
+    private static void RelocatePaneItem(IRotationUiSession session, OverlayPaneLayout pane, int from, int to, Func<OverlayLayout, bool> applyLayout)
+    {
+        if (OrderedListEdit.Relocate(pane.Order, from, to) is not { } relocated)
+            return;
+        applyLayout(OverlayLayoutEdit.Update(session.OverlayLayout, pane.PaneKey, target => target with { Order = relocated }));
+    }
+
+    internal static int EncodePaneItemDragPayload(string paneKey, int index, Span<byte> destination)
+    {
+        if (string.IsNullOrEmpty(paneKey) || index < 0)
+            return 0;
+
+        var keyByteCount = Encoding.UTF8.GetByteCount(paneKey);
+        var total = sizeof(int) + keyByteCount;
+        if (total > destination.Length)
+            return 0;
+
+        BinaryPrimitives.WriteInt32LittleEndian(destination, index);
+        Encoding.UTF8.GetBytes(paneKey, destination[sizeof(int)..]);
+        return total;
+    }
+
+    internal static bool TryDecodePaneItemDragPayload(ReadOnlySpan<byte> payload, string expectedPaneKey, out int fromIndex)
+    {
+        fromIndex = -1;
+        if (string.IsNullOrEmpty(expectedPaneKey) || payload.Length <= sizeof(int))
+            return false;
+
+        var expectedBytes = Encoding.UTF8.GetByteCount(expectedPaneKey);
+        if (payload.Length != sizeof(int) + expectedBytes)
+            return false;
+
+        Span<byte> expectedBuffer = expectedBytes <= 256 ? stackalloc byte[expectedBytes] : new byte[expectedBytes];
+        Encoding.UTF8.GetBytes(expectedPaneKey, expectedBuffer);
+        if (!payload[sizeof(int)..].SequenceEqual(expectedBuffer))
+            return false;
+
+        var candidate = BinaryPrimitives.ReadInt32LittleEndian(payload);
+        if (candidate < 0)
+            return false;
+
+        fromIndex = candidate;
+        return true;
+    }
+
+    private static void SetPaneItemDragPayload(string paneKey, int index)
+    {
+        var needed = sizeof(int) + Encoding.UTF8.GetByteCount(paneKey);
+        Span<byte> stackBuffer = stackalloc byte[260];
+        var buffer = needed <= stackBuffer.Length ? stackBuffer : new byte[needed];
+        var written = EncodePaneItemDragPayload(paneKey, index, buffer);
+        if (written > 0)
+            ImGui.SetDragDropPayload(PaneItemDragPayloadType, buffer[..written]);
+    }
+
+    private static unsafe bool TryAcceptPaneItemDragPayload(string expectedPaneKey, out int fromIndex)
+    {
+        var payload = ImGui.AcceptDragDropPayload(PaneItemDragPayloadType);
+        if (!payload.IsNull && payload.Data is not null && payload.DataSize > sizeof(int))
+            return TryDecodePaneItemDragPayload(new ReadOnlySpan<byte>(payload.Data, payload.DataSize), expectedPaneKey, out fromIndex);
+
+        fromIndex = -1;
+        return false;
     }
 
     private void DrawStylePage(IRotationUiSession session, Func<OverlayLayout, bool> applyLayout)
