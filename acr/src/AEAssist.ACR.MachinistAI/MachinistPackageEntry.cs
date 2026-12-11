@@ -6,8 +6,10 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist.ACR.MachinistAI;
 
 /// <summary>机工士包唯一入口；同一 PvE 循环覆盖同步后的等级。</summary>
-public sealed class MachinistPackageEntry : IRoutinePackage
+public sealed class MachinistPackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
+    private ICombatRoutineHostAbilities? _host;
+
     public PackageId PackageId => new("AEAssist.ACR.MachinistAI");
 
     public IReadOnlyList<RotationInfo> GetRotations() =>
@@ -21,7 +23,7 @@ public sealed class MachinistPackageEntry : IRoutinePackage
         if (rotationId.Value != "ai.mch")
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
-        var policy = new MachinistPolicy();
+        var policy = new MachinistPolicy(_host?.Services.Get<ICombatTimeline>());
         var opener = new MachinistOpener(policy);
         var targeting = new MachinistTargeting(policy);
         return Rotation.Create()
@@ -38,4 +40,10 @@ public sealed class MachinistPackageEntry : IRoutinePackage
             .Resolver(ResolverLane.Gcd, "machinist-gcd", (frame, _) => policy.Gcd(frame))
             .Resolver(ResolverLane.Ogcd, "machinist-ogcd", policy.Ogcd);
     }
+
+    /// <summary>会话启动：保存宿主能力门面以读取副本时间轴。</summary>
+    public void Start(ICombatRoutineHostAbilities host) => _host = host;
+
+    /// <summary>会话结束：释放宿主门面引用。</summary>
+    public void Stop() => _host = null;
 }

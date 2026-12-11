@@ -6,7 +6,8 @@
 
 - `MachinistPackageEntry`：`IRoutinePackage` 入口，装配动作目录、标准控件、热键与生命周期。
 - `MachinistActions`：以稳定键与基础动作 ID 声明技能，依赖宿主解析的等级替换与解锁状态。
-- `MachinistPolicy`：GCD / oGCD 两条 resolver，读取帧快照连击状态；野火确认与倒计时整备按执行会话隔离。
+- `MachinistPolicy`：GCD / oGCD 两条 resolver，读取帧快照连击状态；野火确认、倒计时整备与 `AcrTimelineView` 按执行会话隔离。
+- `MachinistStrategyContext`：零分配只读栈上策略上下文，聚合时间轴爆发窗、停手／终战前瞻与 `RaidBuffQuery` 团辅状态。
 - `MachinistOpener`：倒计时整备与归零首发，取消交由宿主 plan 处理。
 - `MachinistAoe`：当前目标方向 12 码扇形覆盖、自身毒菌 DoT 刷新，以及自动弩与单体过热弹回转能力技比较。
 - `MachinistConeCoverage`：单次扇形扫描的纯值结果（命中数、是否含主目标、第三目标毒菌剩余与缺口），供选招与选敌共用。

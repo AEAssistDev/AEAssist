@@ -1435,6 +1435,144 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(SimulatedCombatWorld.StatusCapacity - 2, count);
     }
 
+    [Fact]
+    public void TimelineBurstWindowsHoldWildfireAndBarrelUntilAllowedWindow()
+    {
+        var schedule = new TimelineSchedule(
+            lengthMs: 60_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [new TimelineBurstWindow(12_000, 35_000, TimelineBurstMode.Allowed)]);
+
+        var trace = Run(28_000, enableBurst: true, timeline: schedule,
+            prepare: world => world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 }),
+            onFrame: (world, _) => world.SetEncounter(world.Encounter with { CombatElapsedMs = world.MonotonicTimeMs }));
+
+        var barrel = Assert.Single(trace, x => x.Id == BarrelStabilizer);
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        Assert.InRange(barrel.Ms, 12_000, 16_000);
+        Assert.InRange(wildfire.Ms, 12_000, 22_000);
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        Assert.Equal(6, gcds.Count(x => x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
+    }
+
+    [Fact]
+    public void TimelineFightEndDumpsQueenAndChargesAndSkipsLateBioblaster()
+    {
+        var schedule = new TimelineSchedule(
+            lengthMs: 12_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: []);
+
+        var trace = Run(12_000, enableBurst: false, timeline: schedule,
+            prepare: world =>
+            {
+                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+                world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+                {
+                    Machinist = new MachinistGauge { Battery = 60, Heat = 50 }
+                });
+                foreach (var action in new[] { AirAnchor, ChainSaw })
+                    world.PutOnRecast(action, 0);
+                // 距终战 12s 内应立即倾泻人偶、充能与超荷，而不是保留资源。
+                world.PutOnRecast(GaussRound, ChargeShotRecastMs);
+                world.PutOnRecast(Ricochet, ChargeShotRecastMs);
+            },
+            onFrame: (world, _) => world.SetEncounter(world.Encounter with { CombatElapsedMs = world.MonotonicTimeMs }));
+
+        Assert.InRange(trace.First(x => x.Id == AutomatonQueen).Ms, 0, 1_500);
+        Assert.InRange(trace.First(x => x.Id == DoubleCheck).Ms, 0, 4_000);
+        Assert.InRange(trace.First(x => x.Id == Checkmate).Ms, 0, 4_000);
+        Assert.Contains(trace, x => x.Id == Hypercharge && x.Ms < 6_000);
+
+        var aoeSchedule = new TimelineSchedule(
+            lengthMs: 8_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: []);
+        var aoeTrace = Run(8_000, enableBurst: false, timeline: aoeSchedule,
+            prepare: world =>
+            {
+                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+                world.SetEntities(Pack());
+                foreach (var action in new[] { AirAnchor, ChainSaw })
+                    world.PutOnRecast(action, 0);
+            },
+            onFrame: (world, _) => world.SetEncounter(world.Encounter with { CombatElapsedMs = world.MonotonicTimeMs }));
+
+        Assert.DoesNotContain(aoeTrace, x => x.Id == Bioblaster);
+    }
+
+    [Fact]
+    public void TimelineDotBlacklistSkipsBioblaster()
+    {
+        var schedule = new TimelineSchedule(
+            lengthMs: 30_000,
+            segments: [],
+            dotBlacklist: [new TimelineDotBlacklistEntry((uint)DummyId)],
+            targets: [],
+            burstWindows: []);
+
+        var trace = Run(12_000, enableBurst: false, timeline: schedule,
+            prepare: world =>
+            {
+                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+                var pack = Pack();
+                for (var i = 1; i < pack.Length; i++)
+                    pack[i] = pack[i] with { Snapshot = pack[i].Snapshot with { DataId = (uint)DummyId } };
+                world.SetEntities(pack);
+            },
+            onFrame: (world, _) => world.SetEncounter(world.Encounter with { CombatElapsedMs = world.MonotonicTimeMs }));
+
+        Assert.DoesNotContain(trace, x => x.Id == Bioblaster);
+    }
+
+    [Fact]
+    public void PartyBufferPoolsDrillAndChargeShotsIntoSupportWindowAndAlignsQueen()
+    {
+        PartyMemberSnapshot[] party =
+        [
+            new(1, SimulatedPlayer.Default.ObjectId, JobId.Machinist, 100, 100_000, 100_000, 10_000, 10_000, false) { Role = JobRole.RangedDps },
+            new(2, 1002, JobId.Bard, 100, 100_000, 100_000, 10_000, 10_000, false) { Role = JobRole.RangedDps },
+        ];
+
+        // 模拟 t=115s..143s（距 125s..145s 2m 团辅窗仅剩 10s）：
+        // 1 层钻头、双将／将死、以及 120s 枪管加热后的人偶应当对齐进 125s 团辅窗而不空转溢出。
+        var trace = Run(28_000, enableBurst: true, party: party,
+            prepare: world =>
+            {
+                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 115_000 });
+                world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+                {
+                    Machinist = new MachinistGauge { Battery = 70, Heat = 50 }
+                });
+                world.PutOnRecast(Drill, DrillRecastMs);
+                world.PutOnRecast(GaussRound, ChargeShotRecastMs);
+                world.PutOnRecast(Ricochet, ChargeShotRecastMs);
+                world.PutOnRecast(BarrelStabilizer, BurstRecastMs - 5_000);
+                world.PutOnRecast(Wildfire, BurstRecastMs - 15_000);
+                foreach (var action in new[] { AirAnchor, ChainSaw, Reassemble })
+                    world.PutOnRecast(action, 0);
+            },
+            onFrame: (world, elapsed) =>
+            {
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = 115_000 + elapsed });
+            });
+
+        var queen = Assert.Single(trace, x => x.Id == AutomatonQueen);
+        Assert.InRange(queen.Ms, 10_000, 15_000);
+
+        var firstDrill = trace.First(x => x.Id == Drill);
+        Assert.InRange(firstDrill.Ms, 10_000, 15_000);
+
+        var firstDoubleCheck = trace.First(x => x.Id == DoubleCheck);
+        Assert.InRange(firstDoubleCheck.Ms, 10_000, 15_000);
+    }
+
     private static (long Ms, uint Id, SimulatedActionKind Kind)[] Run(
         int durationMs, bool enableBurst, byte level = MaxLevel, bool hasGauge = true,
         Action<SimulatedCombatWorld>? prepare = null, bool enableAoe = true,
@@ -1442,10 +1580,13 @@ public sealed class MachinistCombatRunTests
         RecordingPluginLog? probeLog = null, int stepMs = 100, Action<TargetSelectorSettings>? targeting = null,
         Action<SimulatedCombatWorld, uint>? onAction = null, IMemApiTargetOutline? outline = null,
         string robotBattery = "auto", bool wildfireBossOnly = false,
-        int? secondWindHp = null, bool schedulerEnabled = true)
+        int? secondWindHp = null, bool schedulerEnabled = true,
+        TimelineSchedule? timeline = null, PartyMemberSnapshot[]? party = null)
     {
         var world = new SimulatedCombatWorld();
         Seed(world, level, hasGauge);
+        if (party is not null)
+            world.SetParty(party);
         prepare?.Invoke(world);
         var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
@@ -1456,6 +1597,16 @@ public sealed class MachinistCombatRunTests
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
             if (outline is not null)
                 overrides.AddSingleton(outline);
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+
+                overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(timeline));
+            }
         });
         try
         {
@@ -1591,5 +1742,11 @@ public sealed class MachinistCombatRunTests
         public HostInputState Capture(bool isPaused, bool inCombat) =>
             new(IsFocused: true, IsTyping: false, IsPaused: isPaused, InCombat: inCombat,
                 PressedKeys: NoKeys, Control: false, Shift: false, Alt: false);
+    }
+
+    private sealed class StaticCombatTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
     }
 }

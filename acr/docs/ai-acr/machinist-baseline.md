@@ -17,8 +17,8 @@
 | 76–100 | 76 级空气锚、80 级自走人偶、84 级整备 2 层、90 级回转飞锯、92 级双将/将死、94 级钻头 2 层、96 级掘地飞轮、100 级全金属爆发 |
 
 - **连击**：读取宿主采样的 `frame.Player.Combo`（不可用时暂缓单体连击）；临期先续段，非野火超荷前检查 5 发过热弹结束时连击是否仍有效。
-- **工具与整备**：空气锚优先开启 40s 复唱，其次满层钻头、掘地飞轮、回转飞锯与剩余钻头。全金属预备可覆盖下一拍时留最后一层钻头作野火收尾，临期直接打全金属爆发。整备优先给高威力工具技，霰弹枪只在没有整备时使用。已有整备且暂无合适战技时，若工具技能在状态到期前打出，则延后填充等工具技，否则继续循环。
-- **超荷与野火**：非野火超荷需预留完整 7.5s + 延迟/余量避免工具空转；打热冲击/烈焰弹前将两组伤害能力技清至各 ≤ 1 层。野火复唱 ≤ 20s 时按需保留 ≥ 50 热量、各 1 层能力技及双充能整备最后一层；确认野火后优先接超荷。枪管加热可在过热期间使用。
+- **工具与整备**：空气锚优先开启 40s 复唱，其次满层钻头、掘地飞轮、回转飞锯与剩余钻头；存在团辅职业或时间轴爆发窗时，2 层钻头在不触及满层溢出的前提下可将第 1 层顺延进即将到来的 2m 团辅窗（距满层 `<= 4s` 强制防溢出）。全金属预备可覆盖下一拍时留最后一层钻头作野火收尾，有团辅配合且即将进团辅窗（`<= 5s`）且状态足够覆盖时顺延至团辅窗内施放，临期或终战／停手前（`<= 6s`）直接打全金属爆发。整备优先给高威力工具技，霰弹枪只在没有整备时使用。已有整备且暂无合适战技时，若工具技能在状态到期前打出，则延后填充等工具技，否则继续循环。
+- **超荷与野火**：非野火超荷需预留完整 7.5s + 延迟/余量避免工具空转；打热冲击/烈焰弹前将两组伤害能力技清至各 ≤ 1 层。野火复唱 ≤ 20s 时按需保留 ≥ 50 热量、各 1 层能力技及双充能整备最后一层；存在团辅配合或时间轴爆发窗时，双将／将死在非爆发／非过热期按 `<= 30s` 窗攒层进团辅（近满层 `<= 3.5s` 强制防溢出）；确认野火后优先接超荷。枪管加热可在过热期间使用。
 
 ## AoE 循环与目标覆盖
 
@@ -29,17 +29,19 @@
 ## 设置、减伤与边界
 
 - **面板设置（`MachinistSettings`）**：
-  - `robot-battery`（召唤电能）：默认 `auto`（爆发段 ≥ 50 召唤，平稳段防溢出召唤，100 级起手掘地飞轮后 60 召唤），可选 50/60/70/80/90/100 固定档位。
+  - `robot-battery`（召唤电能）：默认 `auto`（存在团辅或时间轴爆发窗时将人偶对齐团辅／野火窗召唤并防满溢，100 级起手掘地飞轮后 60 召唤；停手／终战 `<= 14s` 提前倾泻；无团辅单人场景在爆发或防溢出时召唤），可选 50/60/70/80/90/100 固定档位。
   - `wildfire-boss-only`（野火仅用于 Boss）：默认关闭，开启后仅对 Boss 或木桩自动野火并保留资源。
 - **宿主联动**：「启用爆发」关闭时暂缓野火、枪管加热与整备；内丹由宿主「技能」页统一控制；副本 AoE 团减经 `MachinistMitigation` 接入宿主「自动减伤」（优先策动，其次对射程内施法者武装解除）。
-- **当前边界**：不接入火焰喷射器持续引导、爆发药、时间轴爆发控制与训练模型；模拟世界暂未做野火/机械召唤的事件级伤害结算。
+- **时间轴与团辅联动**：`MachinistPackageEntry` 经 `ICombatRoutinePackageHost` 获取 `ICombatTimeline`，由 `AcrTimelineView` 零分配刷新副本时间轴并结合 `RaidBuffQuery` 读取队友团辅与易伤。服从 `BurstWindows`（`Allowed`/`Forbidden`）控制野火／枪管加热；停手或终战前倾泻人偶（`<= 14s`）、双将／将死／超荷（`<= 10s`）与全金属爆发（`<= 6s`），并跳过黑名单目标及临近停手／终战（`<= 9s`）的毒菌冲击。
+- **当前边界**：不接入火焰喷射器持续引导、爆发药与训练模型；模拟世界暂未做野火/机械召唤的事件级伤害结算。
 
 ## 验证
 
 ```powershell
-dotnet build AEAssist4.sln -c Release -p:Platform=x64
-dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --filter FullyQualifiedName~MachinistCombatRunTests
+dotnet build AEAssist4.sln -c Debug -p:Platform=x64
+dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.MachinistCombatRunTests -class AEAssist4.CombatRoutine.Tests.MachinistStrategyBenchmarkTests
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-acr --job mch --acr-dir Output/Debug/ACR --schedules-dir test/AEAssist4.Simulation/Schedules --seeds 1,2,3 --tag final
 ```
 
 技能数据核对官方 [机工士技能指南](https://na.finalfantasyxiv.com/jobguide/machinist/) 与国服客户端；循环参考 The Balance 7.2/7.3 机工攻略。
