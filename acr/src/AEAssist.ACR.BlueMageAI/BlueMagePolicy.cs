@@ -1,0 +1,791 @@
+using System.Numerics;
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.JobPack.BlueMage.BlueMageActions;
+using static AEAssist4.JobPack.BlueMage.BlueMageJobFacts;
+
+namespace AEAssist.ACR.BlueMageAI;
+
+/// <summary>
+/// 青魔法师 1–80 级 PvE 纯优先级循环：动态识别已装载的 24 格青魔法，
+/// 协调月之笛 15 秒爆发窗口、蛮神能力技、穿甲散弹四连、怒发冲冠快照 DoT、治疗驱散与时间轴前瞻。
+/// </summary>
+internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
+{
+    private const long FightEndDumpMs = 12_000;
+    private const long DowntimeHoldBurstMs = 15_000;
+    private const long DowntimeDumpMs = 4_500;
+    private const long BreathRefreshMs = 6_000;
+    private const long SongOfTormentRefreshMs = 3_000;
+    private const long FinalStingWindowMs = 4_500;
+    private const uint DefaultLucidMpThreshold = 6_500;
+
+    private readonly AcrTimelineView _timeline = new();
+    private bool _inCombat;
+    private long _combatStartSampledAtMs = long.MinValue;
+
+    public DecisionTraceRing Trace { get; } = new(24);
+    public bool TraceCapturePaused { get; set; }
+    public bool WaxingActive { get; private set; }
+    public bool WaningActive { get; private set; }
+    public long WaxingRemainingMs { get; private set; }
+    public long NightbloomCooldownMs { get; private set; }
+    public int SurpanakhaCharges { get; private set; }
+    public int WingedStacks { get; private set; }
+    public int PlayerMp { get; private set; }
+
+    public void Reset()
+    {
+        _timeline.Reset();
+        _inCombat = false;
+        _combatStartSampledAtMs = long.MinValue;
+        WaxingActive = false;
+        WaningActive = false;
+        WaxingRemainingMs = 0;
+        NightbloomCooldownMs = 0;
+        SurpanakhaCharges = 0;
+        WingedStacks = 0;
+        PlayerMp = 0;
+        Trace.Clear();
+    }
+
+    public void Observe(ICombatFrame frame)
+    {
+        _timeline.Refresh(timelineSource);
+        var inCombat = frame.Encounter.InCombat == true;
+        if (inCombat && !_inCombat)
+            _combatStartSampledAtMs = frame.Header.SampledAtMs;
+        else if (!inCombat)
+            _combatStartSampledAtMs = long.MinValue;
+        _inCombat = inCombat;
+
+        WaxingRemainingMs = Math.Max(0, Remaining(frame, WaxingNocturneStatus));
+        WaxingActive = WaxingRemainingMs > 0;
+        WaningActive = HasStatus(frame, WaningNocturneStatus);
+        NightbloomCooldownMs = Math.Max(0, FrameQuery.Action(frame, Nightbloom.Key)?.CooldownRemainingMs ?? 0);
+        SurpanakhaCharges = FrameQuery.Action(frame, Surpanakha.Key)?.CurrentCharges ?? 0;
+        WingedStacks = FrameQuery.Status(frame, frame.Player.ObjectId, WingedReprobationStatus)?.Stacks ?? 0;
+        PlayerMp = (int)(frame.Player.CurrentMp ?? 0);
+    }
+
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
+    {
+        var result = TrySuggested(frame, context, ActionKind.Gcd, out var suggested)
+            ? suggested
+            : PickGcd(frame, context: context);
+        RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "blu-gcd", in result);
+        return result;
+    }
+
+    public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext context)
+    {
+        var result = TrySuggested(frame, context, ActionKind.Ogcd, out var suggested)
+            ? suggested
+            : PickOgcd(frame, context: context);
+        RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, "blu-ogcd", in result);
+        return result;
+    }
+
+    internal void RecordDecision(long sampledAtMs, ResolverLane lane, string ruleId, in ResolverResult result)
+    {
+        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
+            Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
+    }
+
+    private bool TrySuggested(ICombatFrame frame, ICallbackContext context, ActionKind kind, out ResolverResult result)
+    {
+        result = ResolverResult.NoDecision;
+        var advice = frame.AoeTargeting;
+        if (frame.AoeDisabled || !advice.IsValid
+            || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
+            || FrameQuery.Action(frame, advice.ActionKey) is not { TargetCompatibility: ActionTargetCompatibility.Hostile }
+            || !TargetSelection.TryFindEntity(frame, advice.ObjectId, out var candidate)
+            || !BlueMageTargeting.CanAim(frame, candidate, advice.ActionKey))
+        {
+            return false;
+        }
+
+        var decision = kind == ActionKind.Gcd
+            ? PickGcd(frame, candidate, context: context)
+            : PickOgcd(frame, candidate, context: context);
+        if (decision.Outcome != ResolverOutcome.Execute || decision.Intent.ActionKey != advice.ActionKey)
+            return false;
+
+        result = ResolverResult.Execute(decision.Intent with { Target = ActionTarget.ForObjectId(advice.ObjectId) });
+        return true;
+    }
+
+    internal ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
+        int? circleHits = null, bool forecast = false, ICallbackContext? context = null)
+    {
+        if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryLevel(frame, out _))
+            return ResolverResult.NoDecision;
+
+        if (HasStatus(frame, WaningNocturneStatus) || HasStatus(frame, DiamondbackStatus))
+            return ResolverResult.NoDecision;
+
+        if (HasStatus(frame, PhantomFlurryStatus))
+            return ResolverResult.NoDecision;
+
+        // 穿甲散弹连击中且仍有剩余可用层数时，不提前切 GCD 打断连击。
+        if (!forecast && HasStatus(frame, SurpanakhaFuryStatus) && IsReadyToChainSurpanakha(frame))
+            return ResolverResult.NoDecision;
+
+        var healEnabled = context?.ReadBool(BlueMageSettings.Heal) ?? true;
+        var cleanseEnabled = context?.ReadBool(BlueMageSettings.Cleanse) ?? true;
+        var moonFluteEnabled = (context?.ReadBool(BlueMageSettings.MoonFlute) ?? true) && !frame.BurstDisabled;
+        var finalStingEnabled = context?.ReadBool(BlueMageSettings.FinalSting) ?? false;
+
+        if (frame.Encounter.InCombat != true)
+            return PickPrecombatGcd(frame, healEnabled, cleanseEnabled);
+
+        if (cleanseEnabled && BlueMageHealing.SelectCleanse(frame) is { } cleanse)
+            return cleanse;
+
+        var waxingLeft = Remaining(frame, WaxingNocturneStatus);
+        var party = new BlueMageParty(frame);
+        if (healEnabled && BlueMageHealing.SelectHeal(frame, in party, emergencyOnly: waxingLeft > 0) is { } heal)
+            return heal;
+
+        if (healEnabled && waxingLeft == 0 && BlueMageHealing.SelectRaiseGcd(frame) is { } raise)
+            return raise;
+
+        if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
+            return ResolverResult.NoDecision;
+
+        _timeline.Refresh(timelineSource);
+        var nowMs = TimelineNowMs(frame);
+        var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
+        var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
+        var fightEnding = fightRemainingMs <= FightEndDumpMs;
+        var downtimeImminent = nextDowntimeInMs is > 0 and <= DowntimeDumpMs;
+        var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
+        var downtimeBurstHold = nextDowntimeInMs is > 0 and <= DowntimeHoldBurstMs;
+
+        bool CanCast(ActionCatalogEntry action, ulong? nativeTarget = null) =>
+            Ready(frame, action, nativeTarget, forecast) && CanCastWithMovement(frame, action);
+
+        var hits = CircleHits(frame, target, circleHits);
+        var aoe = hits >= 3;
+        var cleave2 = hits >= 2;
+        var dotBlacklisted = _timeline.IsDotBlacklisted(target.DataId);
+        var bristleActive = HasStatus(frame, BristleStatus);
+        var harmonizeActive = HasStatus(frame, HarmonizeStatus);
+        var tingleActive = HasStatus(frame, TingleStatus);
+
+        // 0. 终战终极针斩杀（需用户开启开关）。
+        if (finalStingEnabled
+            && fightRemainingMs <= FinalStingWindowMs
+            && !HasStatus(frame, BrushWithDeathStatus)
+            && CanCast(FinalSting, native)
+            && IsTargetReachable(frame, FinalSting, target, MeleeRange))
+        {
+            return IntentBuild.Gcd(FinalSting.Key);
+        }
+
+        // 1. 群怪冻结 + 超振动连携。
+        if (!frame.AoeDisabled && aoe && IsTargetInSelfAoe(frame, target, UltravibrationRadius)
+            && HasAnyDeepFreeze(frame) && CanCast(Ultravibration))
+        {
+            return IntentBuild.Gcd(Ultravibration.Key, ActionTarget.Self);
+        }
+
+        // 2. 月之笛爆发前置与开启判定。
+        var majorBurstReady = HasMajorBurstReady(frame, target, moonFluteEnabled, fightRemainingMs);
+        var canOpenMoonFlute = moonFluteEnabled
+            && waxingLeft == 0
+            && !timelineBurstHold
+            && !downtimeBurstHold
+            && fightRemainingMs > 18_000
+            && majorBurstReady
+            && CanCast(MoonFlute);
+
+        // 3. 持续伤害与怒发冲冠快照（非斩杀/非即将停手/非黑名单）。
+        var canApplyLongDot = !dotBlacklisted && fightRemainingMs >= 18_000 && nextDowntimeInMs > 12_000;
+        var needsBreath = canApplyLongDot
+            && IsTargetInSelfAoe(frame, target, BreathOfMagicRadius)
+            && IsSpellAvailable(frame, BreathOfMagic)
+            && TargetStatusRemaining(frame, target.ObjectId, BreathOfMagicStatus) <= BreathRefreshMs;
+        var needsMortalFlame = canApplyLongDot
+            && fightRemainingMs >= 24_000
+            && IsSpellAvailable(frame, MortalFlame)
+            && TargetStatusRemaining(frame, target.ObjectId, MortalFlameStatus) <= 0;
+        var nightbloomImminent = IsSpellAvailable(frame, Nightbloom)
+            && CooldownRemaining(frame, Nightbloom) <= 6_000
+            && !timelineBurstHold
+            && !downtimeBurstHold;
+        var needsSongOfTorment = !dotBlacklisted
+            && !aoe
+            && fightRemainingMs >= 15_000
+            && nextDowntimeInMs > 10_000
+            && !nightbloomImminent
+            && IsSpellAvailable(frame, SongOfTorment)
+            && TargetStatusRemaining(frame, target.ObjectId, BleedingStatus) <= SongOfTormentRefreshMs;
+
+        // 怒发冲冠快照魔法吐息 / 必灭之炎（月之笛外优先准备，避免在月之笛内读增益）。
+        if (waxingLeft == 0 && (needsBreath || needsMortalFlame)
+            && !bristleActive && !harmonizeActive && !tingleActive
+            && CanCast(Bristle))
+        {
+            return IntentBuild.Gcd(Bristle.Key, ActionTarget.Self);
+        }
+
+        if (needsBreath && CanCast(BreathOfMagic))
+            return IntentBuild.Gcd(BreathOfMagic.Key, ActionTarget.Self);
+
+        if (needsMortalFlame && CanCast(MortalFlame, native) && IsTargetReachable(frame, MortalFlame, target, AttackRange))
+            return IntentBuild.Gcd(MortalFlame.Key);
+
+        // 月之笛前用口笛为渔叉三段增伤（30 秒持续时间可完整覆盖月之笛）。
+        var tripleReadySoon = IsSpellAvailable(frame, TripleTrident)
+            && CooldownRemaining(frame, TripleTrident) <= 5_000
+            && IsTargetReachable(frame, TripleTrident, target, MeleeRange);
+        if (waxingLeft == 0 && canOpenMoonFlute && tripleReadySoon
+            && !harmonizeActive && !bristleActive && CanCast(Whistle))
+        {
+            return IntentBuild.Gcd(Whistle.Key, ActionTarget.Self);
+        }
+
+        if (canOpenMoonFlute)
+            return IntentBuild.Gcd(MoonFlute.Key, ActionTarget.Self);
+
+        // 4. 月之笛狂战士化 15 秒爆发内优先级。
+        if (waxingLeft > 0)
+        {
+            if (TargetStatusRemaining(frame, target.ObjectId, OffGuardStatus) <= 0)
+            {
+                if (cleave2 && !frame.AoeDisabled && IsTargetInSelfAoe(frame, target, PeculiarLightRadius)
+                    && TargetStatusRemaining(frame, target.ObjectId, PeculiarLightStatus) <= 0
+                    && CanCast(PeculiarLight))
+                {
+                    return IntentBuild.Gcd(PeculiarLight.Key, ActionTarget.Self);
+                }
+
+                if (CanCast(OffGuard, native) && IsTargetReachable(frame, OffGuard, target, AttackRange))
+                    return IntentBuild.Gcd(OffGuard.Key);
+            }
+
+            if (CanCast(TripleTrident, native) && IsTargetReachable(frame, TripleTrident, target, MeleeRange))
+            {
+                if (!tingleActive && waxingLeft >= 5_000 && !bristleActive && CanCast(Tingle, native)
+                    && IsTargetReachable(frame, Tingle, target, TingleRange))
+                {
+                    return IntentBuild.Gcd(Tingle.Key);
+                }
+
+                return IntentBuild.Gcd(TripleTrident.Key);
+            }
+
+            if (CanCast(MatraMagic, native) && IsTargetReachable(frame, MatraMagic, target, AttackRange))
+                return IntentBuild.Gcd(MatraMagic.Key);
+
+            if (HasStatus(frame, WingedRedemptionStatus) && CanCast(ConvictionMarcato, native)
+                && IsTargetReachable(frame, ConvictionMarcato, target, AttackRange))
+            {
+                return IntentBuild.Gcd(ConvictionMarcato.Key);
+            }
+
+            if (CanCast(WingedReprobation, native) && IsTargetReachable(frame, WingedReprobation, target, AttackRange))
+                return IntentBuild.Gcd(WingedReprobation.Key);
+
+            if (CanCast(RoseOfDestruction, native) && IsTargetReachable(frame, RoseOfDestruction, target, AttackRange))
+                return IntentBuild.Gcd(RoseOfDestruction.Key);
+
+            if (HasStatus(frame, TouchOfFrostStatus) && Ready(frame, ColdFog))
+                return IntentBuild.Gcd(ColdFog.Key, ActionTarget.Self);
+
+            if (CanCast(MagicHammer, native) && IsTargetReachable(frame, MagicHammer, target, AttackRange))
+                return IntentBuild.Gcd(MagicHammer.Key);
+
+            if (needsSongOfTorment && !bristleActive && !harmonizeActive && waxingLeft >= 5_000 && CanCast(Bristle))
+                return IntentBuild.Gcd(Bristle.Key, ActionTarget.Self);
+
+            if (needsSongOfTorment && CanCast(SongOfTorment, native) && IsTargetReachable(frame, SongOfTorment, target, AttackRange))
+                return IntentBuild.Gcd(SongOfTorment.Key);
+        }
+
+        // 5. 常态循环：易伤、高威独立冷却 GCD、断罪飞翔与苦闷之歌。
+        var moonFluteSoon = moonFluteEnabled && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 18_000
+            && IsSpellAvailable(frame, MoonFlute) && HasMajorBurstReadySoon(frame, 8_000);
+
+        if (HasStatus(frame, TouchOfFrostStatus) && Ready(frame, ColdFog))
+            return IntentBuild.Gcd(ColdFog.Key, ActionTarget.Self);
+
+        if (HasStatus(frame, WingedRedemptionStatus) && CanCast(ConvictionMarcato, native)
+            && IsTargetReachable(frame, ConvictionMarcato, target, AttackRange))
+        {
+            return IntentBuild.Gcd(ConvictionMarcato.Key);
+        }
+
+        if (!moonFluteSoon)
+        {
+            if (TargetStatusRemaining(frame, target.ObjectId, OffGuardStatus) <= 0
+                && TargetStatusRemaining(frame, target.ObjectId, PeculiarLightStatus) <= 0)
+            {
+                if (cleave2 && !frame.AoeDisabled && IsTargetInSelfAoe(frame, target, PeculiarLightRadius)
+                    && CanCast(PeculiarLight))
+                {
+                    return IntentBuild.Gcd(PeculiarLight.Key, ActionTarget.Self);
+                }
+
+                if (CanCast(OffGuard, native) && IsTargetReachable(frame, OffGuard, target, AttackRange))
+                    return IntentBuild.Gcd(OffGuard.Key);
+            }
+
+            if (CanCast(MatraMagic, native) && IsTargetReachable(frame, MatraMagic, target, AttackRange)
+                && (!moonFluteEnabled || !IsSpellAvailable(frame, MoonFlute) || fightEnding))
+            {
+                return IntentBuild.Gcd(MatraMagic.Key);
+            }
+
+            if (CanCast(TripleTrident, native) && IsTargetReachable(frame, TripleTrident, target, MeleeRange)
+                && (!moonFluteEnabled || !IsSpellAvailable(frame, MoonFlute) || fightEnding || CooldownRemaining(frame, Nightbloom) > 25_000))
+            {
+                if (!harmonizeActive && !bristleActive && !fightEnding && CanCast(Whistle))
+                    return IntentBuild.Gcd(Whistle.Key, ActionTarget.Self);
+                if (!tingleActive && !fightEnding && CanCast(Tingle, native) && IsTargetReachable(frame, Tingle, target, TingleRange))
+                    return IntentBuild.Gcd(Tingle.Key);
+                return IntentBuild.Gcd(TripleTrident.Key);
+            }
+        }
+
+        if (CanCast(RoseOfDestruction, native) && IsTargetReachable(frame, RoseOfDestruction, target, AttackRange)
+            && (!moonFluteSoon || fightEnding || downtimeImminent))
+        {
+            return IntentBuild.Gcd(RoseOfDestruction.Key);
+        }
+
+        if (CanCast(WingedReprobation, native) && IsTargetReachable(frame, WingedReprobation, target, AttackRange))
+            return IntentBuild.Gcd(WingedReprobation.Key);
+
+        if (needsSongOfTorment)
+        {
+            if (!bristleActive && !harmonizeActive && !tingleActive && CanCast(Bristle))
+                return IntentBuild.Gcd(Bristle.Key, ActionTarget.Self);
+            if (CanCast(SongOfTorment, native) && IsTargetReachable(frame, SongOfTorment, target, AttackRange))
+                return IntentBuild.Gcd(SongOfTorment.Key);
+        }
+
+        if (CanCast(MagicHammer, native) && IsTargetReachable(frame, MagicHammer, target, AttackRange)
+            && (frame.Player.CurrentMp < 7_500 || !moonFluteSoon))
+        {
+            return IntentBuild.Gcd(MagicHammer.Key);
+        }
+
+        if (CanCast(CandyCane, native) && IsTargetReachable(frame, CandyCane, target, AttackRange)
+            && frame.Player.CurrentMp < 7_000)
+        {
+            return IntentBuild.Gcd(CandyCane.Key);
+        }
+
+        // 6. 2+ 目标顺劈 / 群体填充（220p + 50% 溅射 = 330p > 单体 220p）。
+        if (!frame.AoeDisabled && cleave2)
+        {
+            if (IsTargetInSelfAoe(frame, target, RamsVoiceRadius) && CanCast(RamsVoice))
+                return IntentBuild.Gcd(RamsVoice.Key, ActionTarget.Self);
+            if (IsTargetInSelfAoe(frame, target, HydroPullRadius) && CanCast(HydroPull))
+                return IntentBuild.Gcd(HydroPull.Key, ActionTarget.Self);
+            if (CanCast(Blaze, native) && IsTargetReachable(frame, Blaze, target, AttackRange))
+                return IntentBuild.Gcd(Blaze.Key);
+            if (aoe && CanCast(Tingle, native) && IsTargetReachable(frame, Tingle, target, TingleRange))
+                return IntentBuild.Gcd(Tingle.Key);
+        }
+
+        // 7. 移动中瞬发兜底（哥布林乱拳）。
+        if (frame.Player.IsMoving == true && !HasStatus(frame, SwiftcastStatus))
+        {
+            if (CanCast(GoblinPunch, native) && IsTargetReachable(frame, GoblinPunch, target, MeleeRange))
+                return IntentBuild.Gcd(GoblinPunch.Key);
+            return ResolverResult.NoDecision;
+        }
+
+        // 8. 单体填充：强力守护时哥布林乱拳，否则近战锋利菜刀 / 远程音爆 / 基础水炮。
+        if (HasStatus(frame, MightyGuardStatus)
+            && CanCast(GoblinPunch, native)
+            && IsTargetReachable(frame, GoblinPunch, target, MeleeRange))
+        {
+            return IntentBuild.Gcd(GoblinPunch.Key);
+        }
+
+        if (CanCast(SharpenedKnife, native) && IsTargetReachable(frame, SharpenedKnife, target, MeleeRange))
+            return IntentBuild.Gcd(SharpenedKnife.Key);
+
+        if (CanCast(SonicBoom, native) && IsTargetReachable(frame, SonicBoom, target, AttackRange))
+            return IntentBuild.Gcd(SonicBoom.Key);
+
+        if (CanCast(GoblinPunch, native) && IsTargetReachable(frame, GoblinPunch, target, MeleeRange))
+            return IntentBuild.Gcd(GoblinPunch.Key);
+
+        if (CanCast(WaterCannon, native) && IsTargetReachable(frame, WaterCannon, target, AttackRange))
+            return IntentBuild.Gcd(WaterCannon.Key);
+
+        return ResolverResult.NoDecision;
+    }
+
+    internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
+        int? circleHits = null, ICallbackContext? context = null)
+    {
+        if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
+            return ResolverResult.NoDecision;
+
+        if (HasStatus(frame, WaningNocturneStatus) || HasStatus(frame, DiamondbackStatus))
+            return ResolverResult.NoDecision;
+
+        // 鬼宿脚引导中不提前打断；仅在最后 0.7 秒尝试收尾技（若已替换为终结技）。
+        if (HasStatus(frame, PhantomFlurryStatus))
+        {
+            var remaining = Remaining(frame, PhantomFlurryStatus);
+            if (remaining is > 0 and <= 700
+                && FrameQuery.Action(frame, PhantomFlurry.Key) is
+                {
+                    Availability: Availability.Available,
+                    IsUnlocked: true,
+                    IsUsable: true,
+                    ResolvedId: { } resolvedId
+                }
+                && resolvedId != PhantomFlurry.CanonicalId
+                && !frame.AoeDisabled)
+            {
+                return IntentBuild.Ogcd(PhantomFlurry.Key, target: ActionTarget.Self);
+            }
+
+            return ResolverResult.NoDecision;
+        }
+
+        var healEnabled = context?.ReadBool(BlueMageSettings.Heal) ?? true;
+        if (healEnabled && BlueMageHealing.NeedsSwiftcastForRaise(frame))
+            return IntentBuild.Ogcd(Swiftcast.Key, target: ActionTarget.Self);
+
+        if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
+            return ResolverResult.NoDecision;
+
+        // 1. 穿甲散弹连击中优先续满 4 段，防止其他能力技/魔法破坏连击层数。
+        if (HasStatus(frame, SurpanakhaFuryStatus)
+            && !frame.AoeDisabled
+            && IsTargetInSelfAoe(frame, target, SurpanakhaRadius)
+            && Ready(frame, Surpanakha))
+        {
+            return IntentBuild.Ogcd(Surpanakha.Key, target: ActionTarget.Self);
+        }
+
+        // 2. 醒梦回蓝（MP < 7000 时开启醒梦）。
+        if (level >= LucidLevel
+            && frame.Player.CurrentMp is < DefaultLucidMpThreshold
+            && Remaining(frame, LucidStatus) <= 0
+            && Ready(frame, LucidDreaming))
+        {
+            return IntentBuild.Ogcd(LucidDreaming.Key, target: ActionTarget.Self);
+        }
+
+        _timeline.Refresh(timelineSource);
+        var nowMs = TimelineNowMs(frame);
+        var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
+        var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
+        var fightEnding = fightRemainingMs <= FightEndDumpMs;
+        var downtimeImminent = nextDowntimeInMs is > 0 and <= DowntimeDumpMs;
+        var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
+        var downtimeBurstHold = nextDowntimeInMs is > 0 and <= DowntimeHoldBurstMs;
+        var moonFluteEnabled = (context?.ReadBool(BlueMageSettings.MoonFlute) ?? true) && !frame.BurstDisabled;
+
+        var waxingLeft = Remaining(frame, WaxingNocturneStatus);
+        var moonFluteAvailable = moonFluteEnabled && IsSpellAvailable(frame, MoonFlute);
+        var holdForMoonFlute = moonFluteAvailable
+            && waxingLeft == 0
+            && !fightEnding
+            && !downtimeImminent
+            && !timelineBurstHold
+            && !downtimeBurstHold
+            && fightRemainingMs > 18_000
+            && HasMajorBurstReadySoon(frame, 6_000);
+
+        var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
+        var spendMajorBurst = waxingLeft > 0
+            || !moonFluteAvailable
+            || fightEnding
+            || raidBuffLeft > 0 && !holdForMoonFlute;
+
+        var aoeEnabled = !frame.AoeDisabled;
+        var dotBlacklisted = _timeline.IsDotBlacklisted(target.DataId);
+
+        // 3. 120s 超级爆发能力技（月下彼岸花 / 如意大旋风 / 咕噜咕噜 / 终有一死）。
+        if (spendMajorBurst && aoeEnabled)
+        {
+            if (IsTargetInSelfAoe(frame, target, NightbloomRadius) && Ready(frame, Nightbloom))
+            {
+                // 终战或黑名单无法跳满 DoT 时切如意大旋风（600p 直伤）。
+                if ((fightEnding || dotBlacklisted || nextDowntimeInMs is > 0 and <= 15_000)
+                    && IsTargetInSelfAoe(frame, target, BothEndsRadius)
+                    && Ready(frame, BothEnds))
+                {
+                    return IntentBuild.Ogcd(BothEnds.Key, target: ActionTarget.Self);
+                }
+
+                return IntentBuild.Ogcd(Nightbloom.Key, target: ActionTarget.Self);
+            }
+
+            if (IsTargetInSelfAoe(frame, target, BothEndsRadius) && Ready(frame, BothEnds)
+                && (!IsSpellAvailable(frame, Nightbloom) || dotBlacklisted || fightEnding))
+            {
+                return IntentBuild.Ogcd(BothEnds.Key, target: ActionTarget.Self);
+            }
+
+            if (IsTargetInSelfAoe(frame, target, SeaShantyRadius) && Ready(frame, SeaShanty))
+                return IntentBuild.Ogcd(SeaShanty.Key, target: ActionTarget.Self);
+
+            if (IsTargetInSelfAoe(frame, target, BeingMortalRadius) && Ready(frame, BeingMortal))
+                return IntentBuild.Ogcd(BeingMortal.Key, target: ActionTarget.Self);
+        }
+
+        // 4. 穿甲散弹（月之笛内高收益四连倾泻或常态防溢出）。
+        if (aoeEnabled && IsTargetInSelfAoe(frame, target, SurpanakhaRadius) && Ready(frame, Surpanakha))
+        {
+            var charges = FrameQuery.Action(frame, Surpanakha.Key)?.CurrentCharges ?? 0;
+            var willCap = WillCap(frame, Surpanakha, 6_000);
+            if ((waxingLeft >= 3_000 && charges >= 2) || !moonFluteAvailable || fightEnding || (!holdForMoonFlute && (charges >= 4 || willCap)))
+                return IntentBuild.Ogcd(Surpanakha.Key, target: ActionTarget.Self);
+        }
+
+        // 5. 60s / 90s 蛮神能力技（轰雷 / 冰雪乱舞 / 正义飞踢 / 类星体）。
+        var holdMidOgcd = holdForMoonFlute || (moonFluteAvailable && waxingLeft == 0 && CooldownRemaining(frame, Nightbloom) <= 8_000);
+        if (!holdMidOgcd && aoeEnabled)
+        {
+            if (Ready(frame, ShockStrike, native) && IsTargetReachable(frame, ShockStrike, target, AttackRange))
+                return IntentBuild.Ogcd(ShockStrike.Key);
+
+            if (IsTargetInSelfAoe(frame, target, GlassDanceRadius) && Ready(frame, GlassDance)
+                && (waxingLeft > 0 || !moonFluteAvailable || fightEnding || CooldownRemaining(frame, Nightbloom) > 25_000))
+            {
+                return IntentBuild.Ogcd(GlassDance.Key, target: ActionTarget.Self);
+            }
+
+            if (Ready(frame, JKick, native) && IsTargetReachable(frame, JKick, target, AttackRange))
+                return IntentBuild.Ogcd(JKick.Key);
+
+            if (IsTargetInSelfAoe(frame, target, QuasarRadius) && Ready(frame, Quasar))
+                return IntentBuild.Ogcd(Quasar.Key, target: ActionTarget.Self);
+        }
+
+        // 6. 30s 蛮神能力技（地火喷发 / 飞翎雨）。
+        var holdShortOgcd = moonFluteAvailable && waxingLeft == 0 && !fightEnding && CooldownRemaining(frame, MoonFlute) <= 3_000 && HasMajorBurstReadySoon(frame, 4_000);
+        if (!holdShortOgcd && aoeEnabled && target.PositionYalms is { } targetPos && Geometry.IsFinite(targetPos))
+        {
+            var preferEruption = waxingLeft > 0 || fightRemainingMs < 6_000 || dotBlacklisted || nextDowntimeInMs is > 0 and <= 6_000;
+            if (preferEruption && Ready(frame, Eruption) && FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= AttackRange)
+                return IntentBuild.Ogcd(Eruption.Key, target: ActionTarget.ForLocation(targetPos));
+
+            if (Ready(frame, FeatherRain) && FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= FeatherRainRange)
+                return IntentBuild.Ogcd(FeatherRain.Key, target: ActionTarget.ForLocation(targetPos));
+
+            if (Ready(frame, Eruption) && FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= AttackRange)
+                return IntentBuild.Ogcd(Eruption.Key, target: ActionTarget.ForLocation(targetPos));
+        }
+
+        // 7. 鬼宿脚收尾：月之笛结束前最后约 6 秒或其余爆发倾泻完毕后引导。
+        if (aoeEnabled
+            && IsTargetInSelfAoe(frame, target, PhantomFlurryRadius)
+            && Ready(frame, PhantomFlurry)
+            && (!moonFluteAvailable || fightEnding || (waxingLeft is > 0 and <= 6_500 && !HasImmediateBurstOgcdReady(frame, target))))
+        {
+            return IntentBuild.Ogcd(PhantomFlurry.Key, target: ActionTarget.Self);
+        }
+
+        // 8. 即刻咏唱：移动施法或加速月之笛内高威力长读条魔法。
+        if (level >= SwiftcastLevel && !HasStatus(frame, SwiftcastStatus) && Ready(frame, Swiftcast))
+        {
+            if (frame.Player.IsMoving == true
+                || (waxingLeft is > 0 and <= 8_000 && (Ready(frame, MatraMagic, native) || Ready(frame, RoseOfDestruction, native))))
+            {
+                return ResolverResult.Execute(IntentBuild.Ogcd(Swiftcast.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
+            }
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult PickPrecombatGcd(ICombatFrame frame, bool healEnabled, bool cleanseEnabled)
+    {
+        if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
+            return ResolverResult.NoDecision;
+
+        if (cleanseEnabled && BlueMageHealing.SelectCleanse(frame) is { } cleanse)
+            return cleanse;
+
+        if (healEnabled && BlueMageHealing.SelectRaiseGcd(frame) is { } raise)
+            return raise;
+
+        // 脱战时若尚未模仿进攻职能且队友中有可模仿目标，自动复制进攻以太。
+        if (!HasStatus(frame, MimicryDpsStatus)
+            && !HasStatus(frame, MimicryHealerStatus)
+            && !HasStatus(frame, MimicryTankStatus)
+            && frame.Player.IsMoving != true
+            && Ready(frame, AethericMimicry))
+        {
+            foreach (ref readonly var member in frame.Party.Span)
+            {
+                if (member.ObjectId != 0
+                    && member.ObjectId != frame.Player.ObjectId
+                    && member.IsDead != true
+                    && member.IsTargetable == true
+                    && member.Role is JobRole.MeleeDps or JobRole.RangedDps or JobRole.MagicDps
+                    && FrameQuery.HitboxDistanceYalms(frame.Player, member) is <= AttackRange)
+                {
+                    return IntentBuild.Gcd(AethericMimicry.Key, ActionTarget.ForObjectId(member.ObjectId));
+                }
+            }
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static bool HasMajorBurstReady(ICombatFrame frame, in EntitySnapshot target, bool moonFluteEnabled, long fightRemainingMs)
+    {
+        if (!moonFluteEnabled || fightRemainingMs <= 18_000)
+            return false;
+
+        var ready120 = Ready(frame, Nightbloom) || Ready(frame, SeaShanty) || Ready(frame, BeingMortal) || Ready(frame, PhantomFlurry);
+        if (ready120)
+            return true;
+
+        var cd120Soon = (IsSpellAvailable(frame, Nightbloom) && CooldownRemaining(frame, Nightbloom) <= 3_500)
+            || (IsSpellAvailable(frame, SeaShanty) && CooldownRemaining(frame, SeaShanty) <= 3_500)
+            || (IsSpellAvailable(frame, BeingMortal) && CooldownRemaining(frame, BeingMortal) <= 3_500);
+        if (cd120Soon)
+            return true;
+
+        // 仅装备了小爆发技能（如地火/轰雷/渔叉/穿甲）时也支持开启月之笛。
+        var hasAnyMajor120Slotted = IsSpellAvailable(frame, Nightbloom)
+            || IsSpellAvailable(frame, SeaShanty)
+            || IsSpellAvailable(frame, BeingMortal)
+            || IsSpellAvailable(frame, PhantomFlurry);
+        if (!hasAnyMajor120Slotted)
+        {
+            return (Ready(frame, Surpanakha) && (FrameQuery.Action(frame, Surpanakha.Key)?.CurrentCharges ?? 0) >= 2)
+                || Ready(frame, TripleTrident)
+                || Ready(frame, ShockStrike)
+                || Ready(frame, MatraMagic);
+        }
+
+        return false;
+    }
+
+    private static bool HasMajorBurstReadySoon(ICombatFrame frame, long withinMs) =>
+        (IsSpellAvailable(frame, Nightbloom) && CooldownRemaining(frame, Nightbloom) <= withinMs)
+        || (IsSpellAvailable(frame, SeaShanty) && CooldownRemaining(frame, SeaShanty) <= withinMs)
+        || (IsSpellAvailable(frame, BeingMortal) && CooldownRemaining(frame, BeingMortal) <= withinMs)
+        || (IsSpellAvailable(frame, PhantomFlurry) && CooldownRemaining(frame, PhantomFlurry) <= withinMs);
+
+    private static bool HasImmediateBurstOgcdReady(ICombatFrame frame, in EntitySnapshot target) =>
+        (!frame.AoeDisabled && (Ready(frame, Nightbloom) || Ready(frame, SeaShanty) || Ready(frame, BeingMortal)
+            || Ready(frame, GlassDance) || Ready(frame, ShockStrike) || Ready(frame, JKick) || Ready(frame, Quasar)
+            || Ready(frame, Surpanakha) || Ready(frame, Eruption) || Ready(frame, FeatherRain)));
+
+    private static bool IsReadyToChainSurpanakha(ICombatFrame frame) =>
+        !frame.AoeDisabled
+        && FrameQuery.Action(frame, Surpanakha.Key) is { IsUnlocked: true, CurrentCharges: > 0, CooldownRemainingMs: <= 600 };
+
+    private static bool HasAnyDeepFreeze(ICombatFrame frame)
+    {
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.IsHostile != true || entity.IsDead == true || entity.IsTargetable != true || entity.IsDummy == true)
+                continue;
+            if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not <= UltravibrationRadius)
+                continue;
+            if (FrameQuery.Status(frame, entity.ObjectId, DeepFreezeStatus) is not null)
+                return true;
+        }
+
+        return false;
+    }
+
+    private long TimelineNowMs(ICombatFrame frame)
+    {
+        if (frame.Encounter.InCombat != true)
+            return 0;
+        if (frame.Encounter.CombatElapsedMs is { } elapsed)
+            return Math.Max(0, elapsed);
+        return _combatStartSampledAtMs != long.MinValue
+            ? Math.Max(0, frame.Header.SampledAtMs - _combatStartSampledAtMs)
+            : 0;
+    }
+
+    private bool IsTimelineBurstHeld(long nowMs, long fightRemainingMs)
+    {
+        if (!_timeline.HasBurstWindows || _timeline.IsBurstAllowed(nowMs))
+            return false;
+        var nextIn = _timeline.NextAllowedBurstInMs(nowMs);
+        return nextIn <= 35_000 && (fightRemainingMs == long.MaxValue || fightRemainingMs > nextIn + 10_000);
+    }
+
+    internal static bool TryLevel(ICombatFrame frame, out byte level) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.BlueMage, MinLevel, MaxLevel, out level);
+
+    internal static bool IsSpellAvailable(ICombatFrame frame, in ActionCatalogEntry action) =>
+        FrameQuery.Action(frame, action.Key) is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: { } actual }
+        && (!frame.AoeDisabled || !action.HasOffensiveAoe(actual));
+
+    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, ulong? native = null, bool forecast = false)
+    {
+        var state = FrameQuery.Action(frame, action.Key);
+        if (ActionReadyQuery.TryReadyResolved(state, action, frame.AoeDisabled, out var current)
+            && (action.RequiresReplacementResolution || current == action.CanonicalId)
+            && ActionReadyQuery.AcceptsNativeTarget(state, native))
+        {
+            return true;
+        }
+
+        return forecast
+            && ActionReadyQuery.TryReadyByResolved(state, action,
+                Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out var future, native)
+            && (action.RequiresReplacementResolution || future == action.CanonicalId);
+    }
+
+    private static bool CanCastWithMovement(ICombatFrame frame, in ActionCatalogEntry action)
+    {
+        if (frame.Player.IsMoving != true || HasStatus(frame, SwiftcastStatus))
+            return true;
+        return (FrameQuery.Action(frame, action.Key)?.CastTimeMs ?? 0) <= 0;
+    }
+
+    private static bool TryAttackTarget(ICombatFrame frame, EntitySnapshot? aimedAt, out EntitySnapshot target, out ulong? native)
+    {
+        if (aimedAt is not { } candidate)
+            return TargetQuery.TryAttackTarget(frame, out target, out native, AttackRange);
+
+        target = candidate;
+        native = candidate.IsHostile == true ? null : candidate.ObjectId;
+        return true;
+    }
+
+    private static int CircleHits(ICombatFrame frame, in EntitySnapshot target, int? circleHits) =>
+        frame.AoeDisabled ? 1 : circleHits ?? TargetQuery.CountHostileInCircle(frame.Entities.Span, target.PositionYalms, BlazeRadius);
+
+    private static bool IsTargetReachable(ICombatFrame frame, in ActionCatalogEntry action, in EntitySnapshot target, float maxRange) =>
+        frame.IsActionTargetReachable(action.Key, target.ObjectId)
+        ?? (FrameQuery.HitboxDistanceYalms(frame.Player, target) is { } d && d <= maxRange);
+
+    private static bool IsTargetInSelfAoe(ICombatFrame frame, in EntitySnapshot target, float radius)
+    {
+        if (frame.Player.PositionYalms is not { } origin || target.PositionYalms is not { } targetPos)
+            return false;
+        return new AoeCircle(origin, radius).Contains(target)
+            || Vector3.Distance(origin, targetPos) <= radius;
+    }
+
+    private static long CooldownRemaining(ICombatFrame frame, in ActionCatalogEntry action) =>
+        Math.Max(0, FrameQuery.Action(frame, action.Key)?.CooldownRemainingMs ?? long.MaxValue);
+
+    private static bool WillCap(ICombatFrame frame, in ActionCatalogEntry action, long withinMs) =>
+        FrameQuery.Action(frame, action.Key) is { CurrentCharges: { } current, MaximumCharges: { } maximum, NextChargeRemainingMs: var nextMs }
+        && (current >= maximum || (current == maximum - 1 && nextMs <= withinMs));
+
+    internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
+        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { SourceObjectId: var source }
+        && source == frame.Player.ObjectId;
+
+    internal static long Remaining(ICombatFrame frame, uint statusId) =>
+        FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;
+
+    private static long TargetStatusRemaining(ICombatFrame frame, ulong targetObjectId, uint statusId) =>
+        FrameQuery.OwnedStatusRemaining(frame, targetObjectId, statusId) ?? 0;
+}

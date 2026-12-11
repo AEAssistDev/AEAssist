@@ -1,0 +1,512 @@
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text.Json;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.JobPack;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>通过动态加载钐镰客职业包与宿主调度验证全链路循环、爆发、时间轴、减伤、命令与包洁净度。</summary>
+[Collection(CoreLoggerSinkCollection.Name)]
+public sealed class ReaperCombatRunTests
+{
+    private const ulong Enemy = 10;
+    private const string PackageFolder = "ReaperAI";
+    private const string RotationKey = "AEAssist.ACR.ReaperAI::ai.rpr";
+
+    private const uint SliceId = 24373;
+    private const uint WaxingSliceId = 24374;
+    private const uint InfernalSliceId = 24375;
+    private const uint SpinningScytheId = 24376;
+    private const uint NightmareScytheId = 24377;
+    private const uint ShadowOfDeathId = 24378;
+    private const uint WhorlOfDeathId = 24379;
+    private const uint SoulSliceId = 24380;
+    private const uint SoulScytheId = 24381;
+    private const uint GibbetId = 24382;
+    private const uint GallowsId = 24383;
+    private const uint GuillotineId = 24384;
+    private const uint PlentifulHarvestId = 24385;
+    private const uint HarpeId = 24386;
+    private const uint SoulsowId = 24387;
+    private const uint HarvestMoonId = 24388;
+    private const uint BloodStalkId = 24389;
+    private const uint UnveiledGibbetId = 24390;
+    private const uint UnveiledGallowsId = 24391;
+    private const uint GrimSwatheId = 24392;
+    private const uint GluttonyId = 24393;
+    private const uint EnshroudId = 24394;
+    private const uint VoidReapingId = 24395;
+    private const uint CrossReapingId = 24396;
+    private const uint GrimReapingId = 24397;
+    private const uint CommunioId = 24398;
+    private const uint LemuresSliceId = 24399;
+    private const uint LemuresScytheId = 24400;
+    private const uint ArcaneCrestId = 24404;
+    private const uint ArcaneCircleId = 24405;
+    private const uint SacrificiumId = 36969;
+    private const uint ExecutionersGibbetId = 36970;
+    private const uint ExecutionersGallowsId = 36971;
+    private const uint ExecutionersGuillotineId = 36972;
+    private const uint PerfectioId = 36973;
+    private const uint TrueNorthId = 7546;
+    private const uint ArmsLengthId = 7548;
+    private const uint FeintId = 7549;
+
+    private const uint DeathsDesignStatus = 2586;
+    private const uint SoulReaverStatus = 2587;
+    private const uint EnhancedGibbetStatus = 2588;
+    private const uint EnhancedGallowsStatus = 2589;
+    private const uint EnshroudedStatus = 2593;
+    private const uint SoulsowStatus = 2594;
+    private const uint CrestOfTimeBorrowedStatus = 2597;
+    private const uint ArcaneCircleStatus = 2599;
+    private const uint FeintStatus = 1195;
+
+    [Fact]
+    public void JobPackExposesMatchingFactsHashGaugeModelClientTimelineFieldsAndProbe()
+    {
+        var pack = LoadJobPack();
+        Assert.Equal("reaper", pack.Id);
+        Assert.Equal(JobId.Reaper, pack.Job);
+        Assert.Equal(JobGaugeKind.Reaper, pack.GaugeKind);
+
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Reaper.ReaperJobFacts", throwOnError: true)!;
+        var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
+        var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
+        Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
+            $"FactsHash mismatch. Expected '{computedHash}', actual '{pack.FactsHash}'.");
+
+        var model = pack.World.CreateGaugeModel();
+        model.SetPayload(new(JobGaugeKind.Reaper, 1, null) { Reaper = new(50, 60, 2, 4, 15_000) });
+        Assert.Equal(5, model.CustomGaugeFields.Count);
+        Assert.True(model.TryReadCustomField(0, out var soul) && soul == 50);
+        Assert.True(model.TryReadCustomField(1, out var shroud) && shroud == 60);
+        Assert.True(model.TryReadCustomField(2, out var voidShroud) && voidShroud == 2);
+        Assert.True(model.TryReadCustomField(3, out var lemure) && lemure == 4);
+        Assert.True(model.TryReadCustomField(4, out var remaining) && remaining == 15_000);
+        Assert.True(model.TryWriteCustomField(0, 80));
+        var cloned = model.Clone();
+        Assert.True(cloned.TryWriteCustomField(0, 10));
+        Assert.True(model.TryReadCustomField(0, out var originalSoulAfterClone) && originalSoulAfterClone == 80);
+
+        JobPackRegistry.Register(pack);
+        try
+        {
+            var world = new SimulatedCombatWorld();
+            world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Reaper, Level = 100, Role = JobRole.MeleeDps });
+            world.DeclareRange(pack.World.ActionsForLevel(100));
+            world.SetGauge(new(JobGaugeKind.Reaper, 1, null) { Reaper = new(70, 50, 1, 3, 12_500) });
+
+            Assert.True(world.TryReadGauge(out var payload));
+            Assert.True(pack.Client.TryReadTimelineField(payload, "soul", out var tlSoul) && tlSoul == 70);
+            Assert.True(pack.Client.TryReadTimelineField(payload, "shroud", out var tlShroud) && tlShroud == 50);
+            Assert.True(pack.Client.TryReadTimelineField(payload, "voidShroud", out var tlVoid) && tlVoid == 1);
+            Assert.True(pack.Client.TryReadTimelineField(payload, "lemureShroud", out var tlLemure) && tlLemure == 3);
+            Assert.True(pack.Client.TryReadTimelineField(payload, "enshroudedRemainingMs", out var tlRem) && tlRem == 12_500);
+            Assert.False(pack.Client.TryReadTimelineField(default, "soul", out _));
+            Assert.Equal(["soul", "shroud", "voidShroud", "lemureShroud", "enshroudedRemainingMs"], pack.Client.TimelineGaugeFields);
+            Assert.Equal(5, pack.Client.StatsDebugFields.Count);
+
+            var sink = new ProbeSink();
+            pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+            Assert.Contains("gauge=Reaper | soul=70 | shroud=50 | voidShroud=1 | lemureShroud=3 | enshroudedRemainingMs=12500",
+                Assert.Single(sink.Rows));
+        }
+        finally
+        {
+            JobPackRegistry.Unregister("reaper");
+            JobPacks.RegisterAll();
+        }
+    }
+
+    [Theory]
+    [InlineData(5, new uint[] { SliceId, WaxingSliceId, SliceId })]
+    [InlineData(30, new uint[] { ShadowOfDeathId, SliceId, WaxingSliceId, InfernalSliceId })]
+    [InlineData(60, new uint[] { ShadowOfDeathId, SoulSliceId, BloodStalkId })]
+    [InlineData(100, new uint[] { ShadowOfDeathId, ArcaneCircleId, SoulSliceId, GluttonyId })]
+    public void LevelSyncChoosesAvailableComboAndCoreActions(byte level, uint[] expectedSequence)
+    {
+        var world = World(level);
+        var attempts = Run(world, 12_000);
+        var ids = attempts.Select(a => a.ActualId).ToArray();
+        var cursor = 0;
+        foreach (var expected in expectedSequence)
+        {
+            var found = Array.IndexOf(ids, expected, cursor);
+            Assert.True(found >= cursor, $"Expected action {expected} at/after index {cursor} for Lv{level}. Sequence: [{string.Join(", ", ids)}]");
+            cursor = found + 1;
+        }
+    }
+
+    [Fact]
+    public void Lv100BurstExecutesArcaneCircleGluttonyPlentifulHarvestEnshroudSacrificiumCommunioAndPerfectio()
+    {
+        var world = World(100);
+        var attempts = Run(world, 30_000);
+        var ids = attempts.Select(a => a.ActualId).ToArray();
+
+        Assert.Contains(ShadowOfDeathId, ids);
+        Assert.Contains(SoulSliceId, ids);
+        Assert.Contains(ArcaneCircleId, ids);
+        Assert.Contains(GluttonyId, ids);
+        Assert.Contains(ExecutionersGibbetId, ids);
+        Assert.Contains(ExecutionersGallowsId, ids);
+        Assert.Contains(PlentifulHarvestId, ids);
+        Assert.Contains(EnshroudId, ids);
+        Assert.Contains(VoidReapingId, ids);
+        Assert.Contains(CrossReapingId, ids);
+        Assert.Contains(SacrificiumId, ids);
+        Assert.Contains(LemuresSliceId, ids);
+        Assert.Contains(CommunioId, ids);
+        Assert.Contains(PerfectioId, ids);
+        Assert.True(world.TryGetStatus(DeathsDesignStatus, (uint)Enemy, out _));
+    }
+
+    [Fact]
+    public void OutOfCombatSoulsowAndCountdownHarpePullWorkAndHonorCancellation()
+    {
+        var enabledWorld = World(100);
+        enabledWorld.SetEncounter(enabledWorld.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 4_000 });
+        var idle = Hostile(Enemy, 12f, dummy: true);
+        enabledWorld.SetEntities([Self(), idle with { Snapshot = idle.Snapshot with { InCombat = false } }]);
+
+        var enabledAttempts = Run(enabledWorld, 4_800, countdownPull: true);
+        Assert.Contains(enabledAttempts, a => a.ActualId == SoulsowId && a.TargetObjectId == enabledWorld.Player.ObjectId);
+        var pull = Assert.Single(enabledAttempts, a => a.ActualId == HarpeId && a.SubmittedAtMs < 4_000);
+        Assert.Equal(Enemy, pull.TargetObjectId);
+
+        var cancelledWorld = World(100);
+        cancelledWorld.SetEncounter(cancelledWorld.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 4_000 });
+        cancelledWorld.SetEntities([Self(), idle with { Snapshot = idle.Snapshot with { InCombat = false } }]);
+        var cancelledAttempts = RunWithFrames(cancelledWorld, 4_800, (scenario, elapsed) =>
+        {
+            if (elapsed == 2_000)
+                scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
+        }, countdownPull: true);
+        Assert.DoesNotContain(cancelledAttempts, a => a.ActualId == HarpeId);
+    }
+
+    [Fact]
+    public void OutOfMeleeRangeUsesHarvestMoonAndHarpe()
+    {
+        var world = World(100, distance: 12f);
+        world.SetStatuses([
+            new(world.Player.ObjectId, SoulsowStatus, world.Player.ObjectId, int.MaxValue, 1),
+            new(Enemy, DeathsDesignStatus, world.Player.ObjectId, 20_000, 1)
+        ]);
+
+        var attempts = Run(world, 6_000);
+        var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId).ToArray();
+        Assert.Contains(HarvestMoonId, gcds);
+        Assert.Contains(HarpeId, gcds);
+        Assert.DoesNotContain(SliceId, gcds);
+    }
+
+    [Fact]
+    public void FourEnemiesUseAoeRotationAndDisablingAoeKeepsSingleTarget()
+    {
+        var aoeWorld = World(100, enemies: 4);
+        var aoeAttempts = Run(aoeWorld, 42_000, aoeEnabled: true);
+        var aoeIds = aoeAttempts.Select(a => a.ActualId).ToArray();
+        Assert.Contains(SpinningScytheId, aoeIds);
+        Assert.Contains(NightmareScytheId, aoeIds);
+        Assert.Contains(WhorlOfDeathId, aoeIds);
+        Assert.Contains(SoulScytheId, aoeIds);
+        Assert.Contains(ExecutionersGuillotineId, aoeIds);
+        Assert.Contains(GrimReapingId, aoeIds);
+        Assert.Contains(LemuresScytheId, aoeIds);
+
+        var stWorld = World(100, enemies: 4);
+        var stAttempts = Run(stWorld, 20_000, aoeEnabled: false);
+        var stIds = stAttempts.Select(a => a.ActualId).ToArray();
+        Assert.Contains(ShadowOfDeathId, stIds);
+        Assert.Contains(SoulSliceId, stIds);
+        Assert.Contains(BloodStalkId, stIds);
+        Assert.DoesNotContain(stIds, id => id is SpinningScytheId or NightmareScytheId or WhorlOfDeathId
+            or SoulScytheId or GuillotineId or ExecutionersGuillotineId or GrimSwatheId or GrimReapingId or LemuresScytheId);
+    }
+
+    [Fact]
+    public void MitigationSelectsFeintFirstAndFallsBackToArcaneCrest()
+    {
+        var world = World(100);
+        InRotation(world, (_, _, loaded) =>
+        {
+            var entries = loaded.Rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is FeintId or ArcaneCrestId);
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = new PlayerSnapshot(
+                    1, JobId.Reaper, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+                    IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+                    IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy),
+                CurrentTarget = new CurrentTargetSnapshot(Enemy),
+                Entities = new[] { Hostile(Enemy, 3f, dummy: true).Snapshot },
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = true,
+                    IsOffCooldown = true
+                }).ToArray()
+            };
+
+            var feintDecision = loaded.Rotation.ResolveMitigation(baseFrame, new MitigationRequest(Enemy, 1_000, 3_000), 1);
+            Assert.NotNull(feintDecision);
+            Assert.Equal("feint", feintDecision.Value.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(Enemy), feintDecision.Value.Target);
+
+            var coveredFrame = baseFrame with
+            {
+                Statuses = new[] { new StatusSnapshot(Enemy, FeintStatus, 22, 5_000, 1) }
+            };
+            var crestDecision = loaded.Rotation.ResolveMitigation(coveredFrame, new MitigationRequest(Enemy, 1_000, 3_000), 1);
+            Assert.NotNull(crestDecision);
+            Assert.Equal("arcane-crest", crestDecision.Value.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, crestDecision.Value.Target);
+
+            var crestAlreadyUpFrame = coveredFrame with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(Enemy, FeintStatus, 22, 5_000, 1),
+                    new StatusSnapshot(1, CrestOfTimeBorrowedStatus, 1, 4_000, 1)
+                }
+            };
+            Assert.Null(loaded.Rotation.ResolveMitigation(crestAlreadyUpFrame, new MitigationRequest(Enemy, 1_000, 3_000), 1));
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StandardizedCommandsManifestAndPackageHygieneAndLocAreSymmetric()
+    {
+        var pack = LoadJobPack();
+        var packageDir = PackageDirectory();
+        var assemblyPath = Path.Combine(packageDir, "ReaperAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes()
+            .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        Assert.Equal("ai.rpr", info.RotationId.Value);
+        Assert.Equal("Reaper", info.Name);
+        Assert.Equal([JobId.Reaper], info.SupportedJobs);
+
+        var rotation = package.CreateRotation(info.RotationId);
+        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
+        var frozen = rotation.Freeze();
+
+        string[] expectedCommands = ["mit.party.feint", "mit.self.arcane_crest", "util.true_north", "util.anti_kb"];
+        foreach (var cmd in expectedCommands)
+        {
+            Assert.Contains(cmd, manifest.CommandNames);
+            Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler '{cmd}'.");
+        }
+
+        Assert.Contains(FrameworkBurst.Enable, manifest.MutationKeys);
+        Assert.Contains(FrameworkBurst.Disable, manifest.MutationKeys);
+        Assert.Equal(["enshroudedRemainingMs", "lemureShroud", "shroud", "soul", "voidShroud"], manifest.JobGaugeFields);
+
+        var frame = BuildCommandFrame(frozen.ActionCatalog);
+        var emptyContext = new NamedCommandContext(0, default);
+        Assert.Equal("feint", frozen.CommandHandlers["mit.party.feint"](frame, emptyContext).Intent.ActionKey.Value);
+        Assert.Equal("arcane-crest", frozen.CommandHandlers["mit.self.arcane_crest"](frame, emptyContext).Intent.ActionKey.Value);
+        Assert.Equal("true-north", frozen.CommandHandlers["util.true_north"](frame, emptyContext).Intent.ActionKey.Value);
+        Assert.Equal("arms-length", frozen.CommandHandlers["util.anti_kb"](frame, emptyContext).Intent.ActionKey.Value);
+
+        Assert.True(File.Exists(Path.Combine(packageDir, "timeline-api.json")));
+        Assert.True(File.Exists(Path.Combine(packageDir, "timeline-api.md")));
+
+        var files = Directory.EnumerateFiles(packageDir, "*", SearchOption.TopDirectoryOnly)
+            .Select(Path.GetFileName)
+            .ToArray();
+        Assert.Contains("ReaperAI.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("ReaperAI.jobpack.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("AEAssist4.ACR.Common.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.JobPack.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.ImGuiEx.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain(files, f => f is not null && f.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase));
+
+        var locDir = Path.Combine(RepositoryRoots.OutputRoot(), "acr", "src", "AEAssist.ACR.ReaperAI", "loc");
+        using var zh = JsonDocument.Parse(File.ReadAllText(Path.Combine(locDir, "zh-CN.json")));
+        using var en = JsonDocument.Parse(File.ReadAllText(Path.Combine(locDir, "en.json")));
+        var zhKeys = zh.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        var enKeys = en.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Assert.Equal(zhKeys, enKeys);
+        Assert.NotEmpty(zhKeys);
+    }
+
+    internal static IJobPack LoadJobPack()
+    {
+        var path = Path.Combine(PackageDirectory(), "ReaperAI.jobpack.dll");
+        Assert.True(File.Exists(path), $"Built jobpack not found: {path}");
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+        var packType = asm.GetTypes()
+            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        return (IJobPack)Activator.CreateInstance(packType)!;
+    }
+
+    internal static string PackageDirectory() =>
+        Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
+
+    internal static void InstallPackageInto(string acrRootDirectory)
+    {
+        var sourceRoot = PackageDirectory();
+        var destination = Path.Combine(acrRootDirectory, PackageFolder);
+        Directory.CreateDirectory(destination);
+        foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceRoot, source);
+            var target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target, overwrite: true);
+        }
+    }
+
+    private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)
+    {
+        var pack = JobPackRegistry.For(JobId.Reaper) ?? LoadJobPack();
+        JobPackRegistry.Register(pack);
+        var world = new SimulatedCombatWorld();
+        world.DeclareProcSeed(1);
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Reaper, Level = 100, Role = JobRole.MeleeDps });
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
+        world.DeclareRange(pack.World.ActionsForLevel(level));
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        world.SetGauge(pack.World.CreateGaugeModel().GetPayload());
+        world.SetCurrentTarget(Enemy);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
+        var hostiles = Enumerable.Range(0, enemies).Select(index =>
+            Hostile(Enemy + (ulong)index, distance, z: index - 1, dummy: index == 0));
+        world.SetEntities([Self(), .. hostiles]);
+        return world;
+    }
+
+    private static ActionAttempt[] Run(
+        SimulatedCombatWorld world,
+        int durationMs,
+        bool aoeEnabled = true,
+        bool countdownPull = true) =>
+        RunWithFrames(world, durationMs, null, aoeEnabled, countdownPull);
+
+    private static ActionAttempt[] RunWithFrames(
+        SimulatedCombatWorld world,
+        int durationMs,
+        Action<SimulatedCombatWorld, int>? beforeFrame,
+        bool aoeEnabled = true,
+        bool countdownPull = true) =>
+        InRotation(world, (host, combat, loaded) =>
+        {
+            loaded.Ui.SetControl("countdown-pull", SettingValue.FromBool(countdownPull));
+            loaded.Ui.PublishFrame();
+            combat.IsAoeEnabled = aoeEnabled;
+            combat.IsBurstEnabled = true;
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < durationMs; elapsed += 100)
+            {
+                world.Advance(100);
+                beforeFrame?.Invoke(world, elapsed + 100);
+                if (world.Encounter.InCombat == true && world.Encounter.CombatElapsedMs is not null)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts,
+                attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return combat.Snapshot.Attempts
+                .Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
+                .ToArray();
+        });
+
+    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, ICombatRoutineService, LoadedRotation, T> run)
+    {
+        var pack = JobPackRegistry.For(JobId.Reaper) ?? LoadJobPack();
+        JobPackRegistry.Register(pack);
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+        });
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            InstallPackageInto(manager.AcrRootDirectory);
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey(RotationKey));
+            App.Resolve<Configuration>().TargetSelector.Enabled = false;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
+        }
+        finally
+        {
+            core.Dispose();
+            JobPackRegistry.Unregister("reaper");
+            JobPacks.RegisterAll();
+        }
+    }
+
+    private static CombatFrame BuildCommandFrame(ActionCatalog catalog)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = 5_000 };
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Reaper, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy);
+        harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+        harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
+        harness.Entities.Clear();
+        harness.Entities.Add(Hostile(Enemy, 3f, dummy: true).Snapshot);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+        return captured;
+    }
+
+    private static SimEntity Self() =>
+        new(new(SimulatedPlayer.Default.ObjectId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0f,
+            null, false, null, null, true, false, false, true, 100_000, 100_000, 10_000, 10_000, null), "SimPlayer");
+
+    private static SimEntity Hostile(ulong id, float x, float z = 0f, bool dummy = false) =>
+        new(new(id, (uint)id, CombatEntityCategory.Hostile, new Vector3(x, 0, z), 0.5f, 0f,
+            null, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null, IsDummy: dummy),
+            $"Actor {id}");
+
+    private sealed class ProbeSink : IJobProbeSink
+    {
+        public List<string> Rows { get; } = [];
+        public void Append(string channel, string line) => Rows.Add(line);
+    }
+
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+}

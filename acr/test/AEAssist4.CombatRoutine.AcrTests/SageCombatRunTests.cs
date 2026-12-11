@@ -1,0 +1,537 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.JobPack;
+using AEAssist4.JobPack.Sage;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>通过真实包加载与宿主调度验证贤者从选招、治疗、驱散、减伤到提交的全链路行为。</summary>
+[Collection(CoreLoggerSinkCollection.Name)]
+public sealed class SageCombatRunTests
+{
+    private const ulong Enemy = 10;
+    private const ulong FirstAlly = 20;
+
+    [Theory]
+    [InlineData(1, 24283u, 0u)]
+    [InlineData(46, 24283u, 24293u)]
+    [InlineData(72, 24306u, 24308u)]
+    [InlineData(100, 24312u, 24314u)]
+    public void LevelSyncUsesNativeRanksAndKeepsDotOnEnemy(byte level, uint filler, uint dot)
+    {
+        var run = Run(World(level), 15_000, autoKardia: false);
+        Assert.Contains(run, a => a.ActualId == filler && a.TargetObjectId == Enemy);
+        if (dot != 0)
+            Assert.Single(run, a => a.ActualId == dot && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void DyskrasiaAndEukrasianDyskrasiaWeighNearbyEnemiesWithSelfCenter()
+    {
+        var world = World();
+        world.SetEntities([Self(), Hostile(Enemy, 3), Hostile(Enemy + 1, 4), Hostile(Enemy + 2, -3), Hostile(Enemy + 3, 23)]);
+        world.SetEnemyList([Enemy, Enemy + 1, Enemy + 2, Enemy + 3]);
+
+        var run = Run(world, 12_000, autoKardia: false);
+
+        Assert.Contains(run, a => a.ActualId == 37032u && a.TargetObjectId == world.Player.ObjectId);
+        Assert.Contains(run, a => a.ActualId == 24315u && a.TargetObjectId == world.Player.ObjectId);
+        Assert.True(world.TotalPotency >= 1500);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void DyskrasiaUsesSameDamageThresholdWithoutCurrentTarget(int enemyCount, bool expected)
+    {
+        var world = World();
+        var enemies = Enumerable.Range(0, enemyCount).Select(index => Hostile(Enemy + (ulong)index, 3 + index)).ToArray();
+        world.SetCurrentTarget(null);
+        world.SetEntities([Self(), .. enemies]);
+        world.SetEnemyList([]);
+
+        var run = Run(world, 1_800, autoKardia: false);
+
+        Assert.Equal(expected, run.Any(attempt => attempt.ActualId == 24315u));
+        Assert.Null(world.CurrentTargetObjectId);
+    }
+
+    [Fact]
+    public void AutoKardiaWeavesOntoTankWithoutRepeatingAndRespectsToggle()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 5);
+        var world = World(100, tank);
+        var run = Run(world, 4_000, autoKardia: true);
+
+        Assert.Single(run, a => a.ActualId == 24285u && a.TargetObjectId == tank.ObjectId);
+        Assert.True(world.TryGetStatus(SageJobFacts.KardiaStatus, (uint)world.Player.ObjectId, out _));
+        Assert.True(world.TryGetStatus(SageJobFacts.KardionStatus, (uint)tank.ObjectId, out _));
+
+        var disabledWorld = World(100, Ally(FirstAlly, 2, 100, 5));
+        var disabledRun = Run(disabledWorld, 4_000, autoKardia: false);
+        Assert.DoesNotContain(disabledRun, a => a.ActualId == 24285u);
+    }
+
+    [Fact]
+    public void EmergencyAddersgallHealTargetsInReachAllyAndPreservesHostileTarget()
+    {
+        var near = Ally(FirstAlly, 2, 25, 10);
+        var far = Ally(FirstAlly + 1, 3, 1, 40);
+        var world = World(100, near, far);
+        world.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(1, 0, false, 10_000) });
+
+        var run = Run(world, 2_200, autoKardia: false);
+
+        Assert.Contains(run, a => a.ActualId is 24303u or 24296u && a.TargetObjectId == near.ObjectId);
+        Assert.DoesNotContain(run, a => a.TargetObjectId == far.ObjectId);
+        Assert.Equal(Enemy, world.CurrentTargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GroupHealUsesIxocholeAndDispelTargetsActualDebuff(bool aoeEnabled)
+    {
+        var first = Ally(FirstAlly, 2, 63, 4);
+        var world = World(100, first, Ally(FirstAlly + 1, 3, 62, 5), Ally(FirstAlly + 2, 4, 62, 6));
+        world.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(1, 0, false, 20_000) });
+        world.SetStatuses([new StatusSnapshot(first.ObjectId, 999, Enemy, 15_000, 1) { CanDispel = true }]);
+
+        var run = Run(world, 6_000, aoeEnabled: aoeEnabled, autoKardia: false);
+
+        Assert.Contains(run, a => a.ActualId == 7568u && a.TargetObjectId == first.ObjectId);
+        Assert.Contains(run, a => a.ActualId == 24299u && a.TargetObjectId == world.Player.ObjectId);
+        Assert.False(world.TryGetStatus(999, (uint)first.ObjectId, out _));
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeHoldsSageAreaDamageEvenWithFullResources()
+    {
+        var world = World();
+        world.SetEntities([Self(), Hostile(Enemy, 3), Hostile(Enemy + 1, 4), Hostile(Enemy + 2, 5)]);
+        world.SetEnemyList([Enemy, Enemy + 1, Enemy + 2]);
+        world.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(3, 3, false, 0) });
+
+        var attempts = Run(world, 12_000, aoeEnabled: false, autoKardia: false);
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is 24297u or 24315u or 37032u or 24289u or 24307u or 24313u or 24304u or 24316u or 24318u or 37033u);
+        Assert.Contains(attempts, a => a.ActualId == 24312u && a.TargetObjectId == Enemy);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void AllyMitigationUsesHostSettingIndependentlyOfHealing(bool mitigate, bool heal)
+    {
+        var tank = Ally(FirstAlly, 2, 50, 5);
+        var world = World(100, tank);
+        world.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(1, 0, false, 15_000) });
+
+        var run = Run(world, 3_500, mitigate: mitigate, heal: heal, autoKardia: false);
+
+        var protection = run.Where(a => a.ActualId is 24305u or 24317u).ToArray();
+        var recovery = run.Where(a => a.ActualId is 24296u or 24284u or 24291u).ToArray();
+        Assert.Equal(mitigate, protection.Length != 0);
+        Assert.Equal(heal, recovery.Length != 0);
+        Assert.All(protection.Concat(recovery), a => Assert.Equal(tank.ObjectId, a.TargetObjectId));
+    }
+
+    [Theory]
+    [InlineData(DamageMarkerKind.MultiHitStack, "panhaima")]
+    [InlineData(DamageMarkerKind.Stack, "kerachole")]
+    public void MitigationCallbackPrioritizesPanhaimaForMultiHitStackAndKeracholeForRaidwide(
+        DamageMarkerKind kind, string expected)
+    {
+        var ally = Ally(FirstAlly, 2, 100, 5);
+        InRotation(World(100, ally), mitigate: true, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var entries = rotation.ActionCatalog.Entries;
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Sage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                },
+                JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = new(2, 0, false, 10_000) },
+                Party = new[] { ally },
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId, IsUnlocked = true, IsUsable = true
+                }).ToArray()
+            };
+            var request = new MitigationRequest(0, 0, 2_500) { MarkerKind = kind, MarkerTargetObjectId = ally.ObjectId };
+            var action = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, combat.Snapshot.Epoch));
+            Assert.Equal(expected, action.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, action.Target);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData("mit.party.kerachole", "kerachole", true)]
+    [InlineData("mit.party.holos", "holos", true)]
+    [InlineData("mit.party.panhaima", "panhaima", true)]
+    [InlineData("mit.party.philosophia", "philosophia", true)]
+    [InlineData("mit.ally.taurochole", "taurochole", false)]
+    [InlineData("mit.ally.haima", "haima", false)]
+    [InlineData("mit.ally.krasis", "krasis", false)]
+    [InlineData("util.anti_kb", "surecast", true)]
+    public void NamedCommandsExecuteExpectedActionsAndTargetTankForAllyCommands(
+        string commandName, string expectedActionKey, bool selfTargeted)
+    {
+        var tank = Ally(FirstAlly, 2, 85, 5);
+        InRotation(World(100, tank), mitigate: true, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var entries = rotation.ActionCatalog.Entries;
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Sage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                },
+                JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = new(2, 0, false, 10_000) },
+                Party = new[] { tank },
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId, IsUnlocked = true, IsUsable = true, IsOffCooldown = true, IsResourceSufficient = true
+                }).ToArray()
+            };
+
+            var result = rotation.InvokeNamedCommand(frame, commandName, combat.Snapshot.Epoch);
+            Assert.Equal(NamedCommandOutcome.Execute, result.Outcome);
+            Assert.Equal(expectedActionKey, result.Intent.ActionKey.Value);
+            Assert.Equal(selfTargeted ? ActionTarget.Self : ActionTarget.ForObjectId(tank.ObjectId), result.Intent.Target);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void RaiseUsesSwiftcastAndEgeiroForDeadPartyMember()
+    {
+        var deadTank = Ally(FirstAlly, 2, 0, 5) with { Role = JobRole.Tank };
+        var world = World(100, deadTank);
+
+        var run = Run(world, 10_000, autoKardia: false);
+
+        var recovery = run.Where(a => a.ActualId is 7561u or 24287u).Select(a => a.ActualId).ToArray();
+        Assert.Equal([7561u, 24287u], recovery);
+        Assert.True(world.TryGetStatus(SageJobFacts.RaisePendingStatus, (uint)deadTank.ObjectId, out _));
+    }
+
+    [Fact]
+    public void AddersgallRegensOnlyInCombatAndRhizomataRestoresStack()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false });
+        world.Advance(21_000);
+        Assert.Equal(new SageGauge(0, 0, false, 20_000), Gauge(world));
+
+        world.SetEncounter(world.Encounter with { InCombat = true });
+        world.Advance(40_000);
+        Assert.Equal(new SageGauge(2, 0, false, 20_000), Gauge(world));
+
+        Assert.True(world.TryUseAction(24309, Framework.MemApi.NativeActionKind.Action,
+            Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded);
+        Assert.Equal(new SageGauge(3, 0, false, 0), Gauge(world));
+
+        world.Advance(700);
+        Assert.True(world.TryUseAction(24298, Framework.MemApi.NativeActionKind.Action,
+            Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded);
+        Assert.Equal(new SageGauge(2, 0, false, 20_000), Gauge(world));
+    }
+
+    [Fact]
+    public void SimulatedGaugeIsIsolatedAndVisibleToTimelineAndProbe()
+    {
+        var first = World();
+        var second = World();
+        first.Advance(21_000);
+        Assert.Equal(0, Gauge(second).Addersgall);
+        Assert.True(first.TryReadGauge(out var payload));
+
+        var client = new SageJobPack().Client;
+        Assert.True(client.TryReadTimelineField(payload, "addersgall", out var gall));
+        Assert.Equal(1, gall);
+        Assert.True(client.TryReadTimelineField(payload, "addersgallTimerMs", out var remaining));
+        Assert.Equal(19_000, remaining);
+        Assert.True(client.TryReadTimelineField(payload, "addersting", out var sting));
+        Assert.Equal(0, sting);
+        Assert.True(client.TryReadTimelineField(payload, "eukrasia", out var eukrasia));
+        Assert.Equal(0, eukrasia);
+        Assert.False(client.TryReadTimelineField(default, "addersgallTimerMs", out _));
+
+        var sink = new ProbeSink();
+        client.CreateProbeTracker().Observe(new() { Trigger = JobPack.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+        Assert.Contains("gauge=Sage | addersgall=1 | addersting=0 | eukrasia=0 | addersgallTimerMs=19000", Assert.Single(sink.Rows));
+    }
+
+    [Fact]
+    public void PoolsPhlegmaAndPsycheForUpcomingRaidBuffWhenPartyBufferIsPresent()
+    {
+        var bard = new PartyMemberSnapshot(2, FirstAlly, JobId.Bard, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new Vector3(4, 0, 0),
+            Role = JobRole.RangedDps
+        };
+        var world = World(100, bard);
+        world.SetStatuses([new StatusSnapshot(Enemy, SageJobFacts.EukrasianDosisIIIStatus, world.Player.ObjectId, 25_000, 1)]);
+
+        var run = InRotation(world, false, true, false, (host, combat, _) =>
+        {
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 9_000; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        });
+
+        var phlegmas = run.Where(a => a.ActualId == 24313u).ToArray();
+        var psyche = Assert.Single(run, a => a.ActualId == 37033u);
+        Assert.Equal(2, phlegmas.Length);
+        Assert.All(phlegmas, p => Assert.True(p.SubmittedAtMs >= 4_500, $"Expected Phlegma III to pool for 5s opener burst, fired at {p.SubmittedAtMs}ms."));
+        Assert.True(psyche.SubmittedAtMs >= 4_500, $"Expected Psyche to pool for 5s opener burst, fired at {psyche.SubmittedAtMs}ms.");
+    }
+
+    [Fact]
+    public void TimelineFightEndSkipsDotAndDumpsPhlegmaAndToxikon()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(1, 2, false, 15_000) });
+        var timeline = new TimelineSchedule(
+            8_000,
+            [],
+            [],
+            [],
+            [new TimelineBurstWindow(12_000, 30_000, TimelineBurstMode.Allowed)]);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 6_000, autoKardia: false, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.DoesNotContain(run, a => a.ActualId is 24290u or 24314u);
+        Assert.Contains(run, a => a.ActualId == 24313u);
+    }
+
+    [Fact]
+    public void TimelineBurstWindowsGatePsycheAndDotBlacklistSkipsDot()
+    {
+        var world = World();
+        var timeline = new TimelineSchedule(
+            30_000,
+            [],
+            [new TimelineDotBlacklistEntry((uint)Enemy, "blacklisted")],
+            [],
+            [new TimelineBurstWindow(10_000, 25_000, TimelineBurstMode.Allowed)]);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 15_000, autoKardia: false, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.DoesNotContain(run, a => a.ActualId is 24290u or 24314u);
+        var psyche = Assert.Single(run, a => a.ActualId == 37033u);
+        Assert.True(psyche.SubmittedAtMs >= 10_000, $"Expected Psyche to wait until allowed burst window at 10s, fired at {psyche.SubmittedAtMs}ms.");
+    }
+
+    [Fact]
+    public void MovingUsesToxikonOrEarlyDotRefreshInsteadOfDosis()
+    {
+        var world = World();
+        world.SetEntities([Self(), Hostile(Enemy, 10, dummy: true)]);
+        world.SetPlayer(world.Player with { IsMoving = true });
+        world.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(1, 1, false, 15_000) });
+        world.SetStatuses([new StatusSnapshot(Enemy, SageJobFacts.EukrasianDosisIIIStatus, world.Player.ObjectId, 20_000, 1)]);
+
+        var run = Run(world, 2_500, autoKardia: false);
+
+        Assert.DoesNotContain(run, a => a.ActualId == 24312u);
+        Assert.Contains(run, a => a.ActualId == 24316u && a.TargetObjectId == Enemy);
+
+        var dotWorld = World();
+        dotWorld.SetEntities([Self(), Hostile(Enemy, 10, dummy: true)]);
+        dotWorld.SetPlayer(dotWorld.Player with { IsMoving = true });
+        dotWorld.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(1, 0, false, 15_000) });
+        dotWorld.SetStatuses([new StatusSnapshot(Enemy, SageJobFacts.EukrasianDosisIIIStatus, dotWorld.Player.ObjectId, 6_000, 1)]);
+
+        var dotRun = Run(dotWorld, 2_000, autoKardia: false);
+
+        Assert.DoesNotContain(dotRun, a => a.ActualId == 24312u);
+        Assert.Contains(dotRun, a => a.ActualId == 24314u && a.TargetObjectId == Enemy);
+    }
+
+    private static SageGauge Gauge(SimulatedCombatWorld world)
+    {
+        Assert.True(world.TryReadGauge(out var payload));
+        return Assert.IsType<SageGauge>(payload.Sage);
+    }
+
+    private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
+    {
+        if (JobPackRegistry.For(JobId.Sage) is null)
+            JobPackRegistry.Register(new SageJobPack());
+
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Sage, Level = 100, Role = JobRole.Healer });
+        world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
+        world.DeclareRange(new SageJobPack().World.ActionsForLevel(level));
+        world.SetGauge(new SageJobPack().World.CreateGaugeModel().GetPayload());
+        world.SetCurrentTarget(Enemy);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
+        world.SetParty(allies);
+        world.SetEntities([Self(), Hostile(Enemy, 3, dummy: true), .. allies.Select(PartyEntity)]);
+        return world;
+    }
+
+    private static ActionAttempt[] Run(
+        SimulatedCombatWorld world,
+        int duration,
+        bool mitigate = false,
+        bool heal = true,
+        bool autoKardia = true,
+        bool burstEnabled = true,
+        bool aoeEnabled = true,
+        ICombatTimeline? timeline = null) =>
+        InRotation(world, mitigate, heal, autoKardia, (host, combat, _) =>
+        {
+            combat.IsBurstEnabled = burstEnabled;
+            combat.IsAoeEnabled = aoeEnabled;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < duration; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        }, timeline);
+
+    private static T InRotation<T>(
+        SimulatedCombatWorld world,
+        bool mitigate,
+        bool heal,
+        bool autoKardia,
+        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run,
+        ICombatTimeline? timeline = null)
+    {
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+
+                overrides.AddSingleton(timeline);
+            }
+        });
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            InstallSagePackage(manager.AcrRootDirectory);
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey("AEAssist.ACR.SageAI::ai.sge"));
+            var configuration = App.Resolve<Configuration>();
+            configuration.TargetSelector.Enabled = false;
+            configuration.CombatRoutine.AutoMitigation = mitigate;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            if (!heal)
+                Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
+            if (!autoKardia)
+                Assert.True(ui.SetControl("auto_kardia", SettingValue.FromBool(false)));
+            ui.PublishFrame();
+            host.MockFramework.TriggerFrame();
+            return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);
+        }
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+        }
+    }
+
+    private static void InstallSagePackage(string acrRootDirectory)
+    {
+        var sourceRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", "SageAI");
+        if (!File.Exists(Path.Combine(sourceRoot, "SageAI.dll")))
+            throw new FileNotFoundException("The built package 'SageAI' was not found.", Path.Combine(sourceRoot, "SageAI.dll"));
+
+        var destination = Path.Combine(acrRootDirectory, "SageAI");
+        Directory.CreateDirectory(destination);
+        foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceRoot, source);
+            var target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target, overwrite: true);
+        }
+    }
+
+    private static PartyMemberSnapshot Ally(ulong id, byte slot, uint hp, float x) =>
+        new(slot, id, JobId.Paladin, 100, hp, 100, 10_000, 10_000, hp == 0)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(x, 0, 0), Role = JobRole.Tank };
+
+    private static SimEntity Self() => Entity(SimulatedPlayer.Default.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100);
+
+    private static SimEntity Hostile(ulong id, float x, bool dummy = false) =>
+        Entity(id, CombatEntityCategory.Hostile, new Vector3(x, 0, 0), 100_000, dummy);
+
+    private static SimEntity PartyEntity(PartyMemberSnapshot member) =>
+        Entity(member.ObjectId, CombatEntityCategory.PartyMember, member.PositionYalms!.Value, member.CurrentHp!.Value);
+
+    private static SimEntity Entity(ulong id, CombatEntityCategory category, Vector3 position, uint hp, bool dummy = false) =>
+        new(new(id, (uint)id, category, position, 0.5f, 0, null, false, null, null, true,
+            category == CombatEntityCategory.Hostile, hp == 0, true, hp, Math.Max(100, hp),
+            10_000, 10_000, null, IsDummy: dummy), $"Actor {id}");
+
+    /// <summary>记录测试中产生的量谱探针行。</summary>
+    private sealed class ProbeSink : JobPack.IJobProbeSink
+    {
+        public List<string> Rows { get; } = [];
+        public void Append(string channel, string line) => Rows.Add(line);
+    }
+
+    /// <summary>离线帧不从键盘读取热键。</summary>
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+
+    /// <summary>向测试注入静态时间轴。</summary>
+    private sealed class StaticCombatTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
+    }
+}

@@ -48,6 +48,24 @@ public sealed class ProductionAcceptanceTests
     [InlineData("MachinistAI", "AEAssist.ACR.MachinistAI", "ai.mch", JobId.Machinist)]
     [InlineData("WhiteMageAI", "AEAssist.ACR.WhiteMageAI", "ai.whm", JobId.WhiteMage)]
     [InlineData("WarriorAI", "AEAssist.ACR.WarriorAI", "ai.war", JobId.Warrior)]
+    [InlineData("PaladinAI", "AEAssist.ACR.PaladinAI", "ai.pld", JobId.Paladin)]
+    [InlineData("DarkKnightAI", "AEAssist.ACR.DarkKnightAI", "ai.drk", JobId.DarkKnight)]
+    [InlineData("GunbreakerAI", "AEAssist.ACR.GunbreakerAI", "ai.gnb", JobId.Gunbreaker)]
+    [InlineData("ScholarAI", "AEAssist.ACR.ScholarAI", "ai.sch", JobId.Scholar)]
+    [InlineData("AstrologianAI", "AEAssist.ACR.AstrologianAI", "ai.ast", JobId.Astrologian)]
+    [InlineData("SageAI", "AEAssist.ACR.SageAI", "ai.sge", JobId.Sage)]
+    [InlineData("DancerAI", "AEAssist.ACR.DancerAI", "ai.dnc", JobId.Dancer)]
+    [InlineData("BlackMageAI", "AEAssist.ACR.BlackMageAI", "ai.blm", JobId.BlackMage)]
+    [InlineData("SummonerAI", "AEAssist.ACR.SummonerAI", "ai.smn", JobId.Summoner)]
+    [InlineData("RedMageAI", "AEAssist.ACR.RedMageAI", "ai.rdm", JobId.RedMage)]
+    [InlineData("BlueMageAI", "AEAssist.ACR.BlueMageAI", "ai.blu", JobId.BlueMage)]
+    [InlineData("BeastmasterAI", "AEAssist.ACR.BeastmasterAI", "ai.bst", JobId.Beastmaster)]
+    [InlineData("MonkAI", "AEAssist.ACR.MonkAI", "ai.mnk", JobId.Monk)]
+    [InlineData("DragoonAI", "AEAssist.ACR.DragoonAI", "ai.drg", JobId.Dragoon)]
+    [InlineData("NinjaAI", "AEAssist.ACR.NinjaAI", "ai.nin", JobId.Ninja)]
+    [InlineData("SamuraiAI", "AEAssist.ACR.SamuraiAI", "ai.sam", JobId.Samurai)]
+    [InlineData("ReaperAI", "AEAssist.ACR.ReaperAI", "ai.rpr", JobId.Reaper)]
+    [InlineData("ViperAI", "AEAssist.ACR.ViperAI", "ai.vpr", JobId.Viper)]
     public void EveryProductionPackageRunsThroughCoordinatorReloadsAndCollectsAfterClose(
         string folder,
         string expectedPackageId,
@@ -800,6 +818,24 @@ public sealed class ProductionAcceptanceTests
         "MachinistAI" => PackageSessionTests.TestPackage.FromMachinist(),
         "WhiteMageAI" => PackageSessionTests.TestPackage.FromWhiteMage(),
         "WarriorAI" => PackageSessionTests.TestPackage.FromWarrior(),
+        "PaladinAI" => PackageSessionTests.TestPackage.FromPaladin(),
+        "DarkKnightAI" => PackageSessionTests.TestPackage.FromDarkKnight(),
+        "GunbreakerAI" => PackageSessionTests.TestPackage.FromGunbreaker(),
+        "ScholarAI" => PackageSessionTests.TestPackage.FromScholar(),
+        "AstrologianAI" => PackageSessionTests.TestPackage.FromAstrologian(),
+        "SageAI" => PackageSessionTests.TestPackage.FromSage(),
+        "DancerAI" => PackageSessionTests.TestPackage.FromDancer(),
+        "BlackMageAI" => PackageSessionTests.TestPackage.FromBlackMage(),
+        "SummonerAI" => PackageSessionTests.TestPackage.FromSummoner(),
+        "RedMageAI" => PackageSessionTests.TestPackage.FromRedMage(),
+        "BlueMageAI" => PackageSessionTests.TestPackage.FromBlueMage(),
+        "BeastmasterAI" => PackageSessionTests.TestPackage.FromBeastmaster(),
+        "MonkAI" => PackageSessionTests.TestPackage.FromMonk(),
+        "DragoonAI" => PackageSessionTests.TestPackage.FromDragoon(),
+        "NinjaAI" => PackageSessionTests.TestPackage.FromNinja(),
+        "SamuraiAI" => PackageSessionTests.TestPackage.FromSamurai(),
+        "ReaperAI" => PackageSessionTests.TestPackage.FromReaper(),
+        "ViperAI" => PackageSessionTests.TestPackage.FromViper(),
         _ => throw new ArgumentOutOfRangeException(nameof(folder), folder, "Unknown production package folder."),
     };
 

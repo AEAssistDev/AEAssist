@@ -1,7 +1,25 @@
 using AEAssist4.JobPack;
+using AEAssist4.JobPack.Astrologian;
 using AEAssist4.JobPack.Bard;
+using AEAssist4.JobPack.Beastmaster;
+using AEAssist4.JobPack.BlackMage;
+using AEAssist4.JobPack.BlueMage;
+using AEAssist4.JobPack.Dancer;
+using AEAssist4.JobPack.DarkKnight;
+using AEAssist4.JobPack.Dragoon;
+using AEAssist4.JobPack.Gunbreaker;
 using AEAssist4.JobPack.Machinist;
+using AEAssist4.JobPack.Monk;
+using AEAssist4.JobPack.Ninja;
+using AEAssist4.JobPack.Paladin;
 using AEAssist4.JobPack.Pictomancer;
+using AEAssist4.JobPack.Reaper;
+using AEAssist4.JobPack.RedMage;
+using AEAssist4.JobPack.Sage;
+using AEAssist4.JobPack.Samurai;
+using AEAssist4.JobPack.Scholar;
+using AEAssist4.JobPack.Summoner;
+using AEAssist4.JobPack.Viper;
 using AEAssist4.JobPack.Warrior;
 using AEAssist4.JobPack.WhiteMage;
 
@@ -25,5 +43,23 @@ internal static class JobPacks
         JobPackRegistry.Register(new PictomancerJobPack());
         JobPackRegistry.Register(new WhiteMageJobPack());
         JobPackRegistry.Register(new WarriorJobPack());
+        JobPackRegistry.Register(new PaladinJobPack());
+        JobPackRegistry.Register(new DarkKnightJobPack());
+        JobPackRegistry.Register(new GunbreakerJobPack());
+        JobPackRegistry.Register(new ScholarJobPack());
+        JobPackRegistry.Register(new AstrologianJobPack());
+        JobPackRegistry.Register(new SageJobPack());
+        JobPackRegistry.Register(new DancerJobPack());
+        JobPackRegistry.Register(new BlackMageJobPack());
+        JobPackRegistry.Register(new SummonerJobPack());
+        JobPackRegistry.Register(new RedMageJobPack());
+        JobPackRegistry.Register(new BlueMageJobPack());
+        JobPackRegistry.Register(new BeastmasterJobPack());
+        JobPackRegistry.Register(new MonkJobPack());
+        JobPackRegistry.Register(new DragoonJobPack());
+        JobPackRegistry.Register(new NinjaJobPack());
+        JobPackRegistry.Register(new SamuraiJobPack());
+        JobPackRegistry.Register(new ReaperJobPack());
+        JobPackRegistry.Register(new ViperJobPack());
     }
 }

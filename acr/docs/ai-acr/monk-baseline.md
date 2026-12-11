@@ -1,0 +1,45 @@
+# 武僧 PvE 循环（7.58 CN）
+
+适用 1–100 级 PvE，按有效等级与实时帧状态选招。循环键 `AEAssist.ACR.MonkAI::ai.mnk`，包与职业包位于 `Output/<配置>/ACR/MonkAI/`（`MonkAI.dll`、`MonkAI.jobpack.dll`）。时间轴 `jobGauge` 对外暴露 9 项自定义字段：`chakra`（0–5）、`beastChakra1`..`beastChakra3`（0–3）、`nadi`（0–2）、`opoOpoFury`（0–1）、`raptorFury`（0–1）、`coeurlFury`（0–2）与 `blitzRemainingMs`（0–20000）。
+
+## 输出与爆发逻辑
+
+- **身形与功力循环（`MonkPolicy`）**：
+  - 单体按 `魔猿身形`（`双龙脚` 攒 1 层魔猿功力 → `连击`/`猿舞连击` 消耗功力并必定暴击）→ `盗龙身形`（`双掌打` 攒 1 层盗龙功力 → `正拳`/`龙颚正拳` 消耗功力）→ `猛豹身形`（`破碎拳` 攒 2 层猛豹功力 → `崩拳`/`豹袭崩拳` 消耗功力）循环；处于 `无相身形` 时优先打魔猿高威战技。
+  - 自身周围 5 码内可攻击目标达到 3 个（或近战单体够不到但 5 码范围内存在敌人）时切 `破坏神冲`/`破坏神脚` → `四面脚` → `地烈劲`；关闭框架 AoE 后保持单体循环与单目标能力技。
+- **震脚与必杀技（`Masterful Blitz`）**：
+  - `震脚`（2 充能，40s 回转）对齐 `红莲极意`（60s）释放，同时防止在 `红莲极意` 距离就绪大于 10s 时 2/2 充能溢出；在 `无相身形` 未消耗完前延后开启以免覆盖免费身形。
+  - 按当前命轮状态构造兽形查克拉：尚未开启任何命轮或仅开太阳命轮时构造 3 枚同形（优先魔猿）触发 `苍气炮`/`真空波`（开太阴）；仅开太阴命轮时补齐魔猿+盗龙+猛豹三异形触发 `爆裂脚`/`凤凰舞`（开太阳）；双命轮同时开启时构造 3 枚魔猿触发 `斗魂旋风脚`/`梦幻斗舞`。
+- **团辅、回应战技与斗气（`MonkPartyBurst` + `AcrTimelineView`）**：
+  - 起手在 3 GCD 铺垫后（`>= 4.8s`）开启 `义结金兰`（120s，全队 +5% 伤害与斗气获取）与 `红莲极意`（60s，自身 +15% 伤害），并在接近预期团辅窗或时间轴 `BurstWindows` 前做短停留（`<= 2.5s`）以使两者完整落入爆发窗。
+  - `疾风极意`（90s）若距离下轮 `红莲极意` `<= 6s` 且战斗与停手余量充足则短等对齐红莲，否则卡 CD 释放；100 级 `乾坤斗气弹`（20 码，附加 `无相身形`）与 96 级 `绝空拳`（10 码直线）在爆发期优先打出或临期抢救，同时不覆盖未消费的 `无相身形`。
+  - 斗气达到 5 档后在 `义结金兰` / `红莲极意` 之后、先于 `疾风极意` / `震脚` 立即倾泻 `铁山靠`/`阴阳斗气斩` 或 `空鸣拳`/`万象斗气圈`（按命中数与射程自动切换）。
+- **战前准备与停手/终战（`AcrTimelineView`）**：
+  - 非战斗或停手阶段（`IsDowntimeAt` 或无可击目标）按开关自动施放 `铁山斗气`/`万象斗气` 补满 5 斗气与 `演武` 获取 `无相身形`。
+  - 停手前或终战前最后一拍（`<= 1 GCD + 250ms`）且目标在近战范围内时自动施放 `六合星导脚`（消耗剩余斗气每档 +80 威力）收尾。
+
+## 减伤、控制面与面板
+
+- **自动减伤（`MonkMitigation`）**：响应宿主识别的团队伤害，优先对 10 码内可达施法者施放 `牵制`（98 级起 15s），其次使用个人减伤 `金刚极意`（20% 减伤与 `金刚周天预备`），最后在临近判定（`<= 3s`）且附近有队友时使用 `真言`。开启宿主的「自动减伤」时，战斗内按血量自动穿插 `金刚周天`、`内丹`（`<= 45%`）与 `浴血`（`<= 60%`）。
+- **标准化控制命令（`MonkCommands`）**：注册 `mit.party.feint`、`mit.party.mantra`、`mit.self.riddle_of_earth`（若 `金刚周天预备` 生效中则转为施放 `金刚周天`）、`util.true_north` 与 `util.anti_kb`，均附带 `CommandSpec` 元数据供时间轴脚本与 `export-api` 导出。
+- **面板与调试视图（`MonkSettings` + `MonkDebugPanel`）**：提供 `auto-meditation`、`auto-form-shift`、`countdown-pull`、`potion` 与 `auto-true-north` 开关、5 组对应标准热键及独立调试面板（斗气/兽形查克拉进度条、命轮、三系功力、当前身形、红莲/金兰/疾风/震脚冷却与决策轨迹）。
+
+## 模拟基准快照（`MonkStrategyBenchmarkTests`, `seed=1`）
+
+以下为当前实现在离线模拟四类代表性场景中的实测读数（`MockDalamudHost` + `SimulatedPartySpec.Default` + 2.00s 被动疾风迅雷 GCD）：
+
+| Scenario | Mode | rPPS | Support Window Share | Blitz Count | Reply Count | Brotherhood In Support | Riddle of Fire In Support | Failed |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `free` (390s) | reactive | `393.46` | `24.22%` | `11` | `12` | `100.0%` | `57.1%` | `0` |
+| `lindwurm` (390s) | timeline | `399.09` | `24.78%` | `11` | `12` | `100.0%` | `57.1%` | `0` |
+| `m1s` (515.9s) | timeline | `389.81` | `22.81%` | `14` | `15` | `100.0%` | `55.6%` | `0` |
+| `m2s` (573.3s) | timeline | `190.37` | `15.93%` | `9` | `14` | `20.0%` | `37.5%` | `0` |
+
+## 验证
+
+```powershell
+dotnet build acr/src/AEAssist4.JobPack.Monk/AEAssist4.JobPack.Monk.csproj -c Debug -p:Platform=x64
+dotnet build acr/src/AEAssist.ACR.MonkAI/AEAssist.ACR.MonkAI.csproj -c Debug -p:Platform=x64
+```
+
+注：动作 ID、等级、复唱、充能、射程、状态 ID 与中文译名均核对国服 7.58 客户端数据（`MNK.json`、`role-actions.json`、`statuses.json`）及官方技能机制。

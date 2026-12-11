@@ -1,0 +1,42 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.JobPack.BlackMage.BlackMageActions;
+using static AEAssist4.JobPack.BlackMage.BlackMageJobFacts;
+
+namespace AEAssist.ACR.BlackMageAI;
+
+/// <summary>倒计时开怪预读：按实际咏唱时间在开怪前预读爆炎（低等级回退火炎/冰结）。</summary>
+internal static class BlackMageOpener
+{
+    internal const string AutoPull = "countdown-pull";
+    private const string PrecastPull = "blm-precast-pull";
+    private const int PullLeadMs = 3600;
+
+    public static PlanDefinition Build() => PlanDefinition.Create(
+            "blackmage-countdown", PlanKind.Opener, PlanActivationPolicy.Countdown)
+        .WithSteps([new(PrecastPull, CountdownOffsetMs: PullLeadMs)])
+        .WithCallback(Advance);
+
+    private static PlanStepResult Advance(ICombatFrame frame, IPlanContext context)
+    {
+        if (!BlackMagePolicy.TryState(frame, out var level, out _)
+            || frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
+            return PlanStepResult.Complete;
+
+        if (!context.ReadBool(AutoPull) || frame.Player.IsMoving == true || frame.Player.IsCasting == true
+            || !TargetQuery.TryAttackTarget(frame, out _, out var target, AttackRange))
+            return PlanStepResult.Skip;
+
+        var pullSpell = level >= FireIIILevel ? FireIII : level >= FireLevel ? Fire : Blizzard;
+        if (!BlackMagePolicy.Ready(frame, pullSpell, target))
+            return PlanStepResult.Skip;
+
+        var remaining = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs;
+        var castMs = FrameQuery.Action(frame, pullSpell.Key)?.CastTimeMs ?? (level >= FireIIILevel ? 3500L : 2000L);
+        var lead = Math.Min(PullLeadMs, castMs + (frame.ExecutionWindow.EstimatedLatencyMs ?? 0));
+        if (remaining > lead)
+            return PlanStepResult.Wait;
+
+        return PlanStepResult.Execute(IntentBuild.Gcd(pullSpell.Key, prePull: true).Intent);
+    }
+}

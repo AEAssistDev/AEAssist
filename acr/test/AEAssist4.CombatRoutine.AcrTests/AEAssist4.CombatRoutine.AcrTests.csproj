@@ -32,12 +32,48 @@
     <ProjectReference Include="..\..\src\AEAssist.ACR.WhiteMageAI\AEAssist.ACR.WhiteMageAI.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WarriorAI\AEAssist.ACR.WarriorAI.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.PictomancerAI\AEAssist.ACR.PictomancerAI.csproj" ReferenceOutputAssembly="false" />
-    <!-- 职业包数据面：测试经 `JobPacks.RegisterAll()`（ModuleInitializer）注册诗人/机工包。 -->
+    <ProjectReference Include="..\..\src\AEAssist.ACR.PaladinAI\AEAssist.ACR.PaladinAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.DarkKnightAI\AEAssist.ACR.DarkKnightAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.GunbreakerAI\AEAssist.ACR.GunbreakerAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.ScholarAI\AEAssist.ACR.ScholarAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.AstrologianAI\AEAssist.ACR.AstrologianAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.SageAI\AEAssist.ACR.SageAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.DancerAI\AEAssist.ACR.DancerAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BlackMageAI\AEAssist.ACR.BlackMageAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.SummonerAI\AEAssist.ACR.SummonerAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.RedMageAI\AEAssist.ACR.RedMageAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BlueMageAI\AEAssist.ACR.BlueMageAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BeastmasterAI\AEAssist.ACR.BeastmasterAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.MonkAI\AEAssist.ACR.MonkAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.DragoonAI\AEAssist.ACR.DragoonAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.NinjaAI\AEAssist.ACR.NinjaAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.SamuraiAI\AEAssist.ACR.SamuraiAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.ReaperAI\AEAssist.ACR.ReaperAI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.ViperAI\AEAssist.ACR.ViperAI.csproj" ReferenceOutputAssembly="false" />
+    <!-- 职业包数据面：测试经 `JobPacks.RegisterAll()`（ModuleInitializer）注册各职业包。 -->
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Pictomancer\AEAssist4.JobPack.Pictomancer.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.WhiteMage\AEAssist4.JobPack.WhiteMage.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.JobPack.Warrior\AEAssist4.JobPack.Warrior.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Paladin\AEAssist4.JobPack.Paladin.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.DarkKnight\AEAssist4.JobPack.DarkKnight.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Gunbreaker\AEAssist4.JobPack.Gunbreaker.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Scholar\AEAssist4.JobPack.Scholar.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Astrologian\AEAssist4.JobPack.Astrologian.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Sage\AEAssist4.JobPack.Sage.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Dancer\AEAssist4.JobPack.Dancer.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.BlackMage\AEAssist4.JobPack.BlackMage.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Summoner\AEAssist4.JobPack.Summoner.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.RedMage\AEAssist4.JobPack.RedMage.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.BlueMage\AEAssist4.JobPack.BlueMage.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Beastmaster\AEAssist4.JobPack.Beastmaster.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Monk\AEAssist4.JobPack.Monk.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Dragoon\AEAssist4.JobPack.Dragoon.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Ninja\AEAssist4.JobPack.Ninja.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Samurai\AEAssist4.JobPack.Samurai.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Reaper\AEAssist4.JobPack.Reaper.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Viper\AEAssist4.JobPack.Viper.csproj" />
     <ProjectReference Include="..\..\tools\AEAssist4.Timeline.Validator\AEAssist4.Timeline.Validator.csproj" />
   </ItemGroup>
 

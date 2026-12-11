@@ -1,0 +1,86 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.JobPack.Dancer.DancerActions;
+using static AEAssist4.JobPack.Dancer.DancerJobFacts;
+
+namespace AEAssist.ACR.DancerAI;
+
+/// <summary>舞者面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配开关、减伤热键、更新日志与浮层窗格。</summary>
+internal static class DancerSettings
+{
+    public const string AutoPull = DancerOpener.AutoPull;
+    public const string AutoPartner = "auto-partner";
+
+    public const string HotkeyShieldSamba = "mit.party.shield_samba";
+    public const string HotkeyImprovisation = "mit.party.improvisation";
+    public const string HotkeyCuringWaltz = "mit.party.curing_waltz";
+    public const string HotkeyArmsLength = "util.anti_kb";
+
+    public const string OverlayPaneControls = "controls";
+    public const string OverlayPaneHotkeys = "hotkeys";
+
+    /// <summary>舞者声明的完整 UI、热键、更新日志与浮层窗格。</summary>
+    public static readonly RotationUi Ui = BuildUi();
+
+    private static RotationUi BuildUi() =>
+        new AcrStandardUiBuilder()
+            .ConfigureControlsPane(OverlayPaneControls, "ai.dnc.overlay.controls_title", defaultPerRow: 4)
+            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.dnc.overlay.hotkeys_title", defaultPerRow: 4)
+            .AddToggle(
+                AutoPull,
+                "ai.dnc.countdown_pull", // 倒计时结束双色标准舞步开怪
+                "ai.dnc.short.countdown_pull", // 倒计时开怪
+                defaultValue: true,
+                sectionKey: "ai.dnc.section.opener", // 开怪与起手
+                descriptionKey: "ai.dnc.countdown_pull_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                AutoPartner,
+                "ai.dnc.auto_partner", // 自动指定闭式舞姿舞伴
+                "ai.dnc.short.auto_partner", // 自动舞伴
+                defaultValue: true,
+                sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
+                descriptionKey: "ai.dnc.auto_partner_hint",
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyShieldSamba,
+                "ai.dnc.hotkey.shield_samba", // 防守之桑巴
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyShieldSamba),
+                iconActionId: ShieldSamba.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyImprovisation,
+                "ai.dnc.hotkey.improvisation", // 即兴表演
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyImprovisation),
+                iconActionId: Improvisation.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyCuringWaltz,
+                "ai.dnc.hotkey.curing_waltz", // 治疗之华尔兹
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyCuringWaltz),
+                iconActionId: CuringWaltz.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyArmsLength,
+                "ai.dnc.hotkey.arms_length", // 亲疏自行
+                new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyArmsLength),
+                iconActionId: ArmsLength.CanonicalId,
+                includeInOverlay: true)
+            .AddChangelog(
+                "4.1.0",
+                "2026-12-11",
+                "ai.dnc.changelog.4_1_0.title",
+                "ai.dnc.changelog.4_1_0.ui",
+                "ai.dnc.changelog.4_1_0.debug")
+            .AddChangelog(
+                "4.0.0",
+                "2026-11-28",
+                "ai.dnc.changelog.4_0_0.title",
+                "ai.dnc.changelog.4_0_0.priority",
+                "ai.dnc.changelog.4_0_0.timeline")
+            .Build();
+}

@@ -1,0 +1,275 @@
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist.ACR.SageAI.SagePolicy;
+using static AEAssist4.JobPack.Sage.SageActions;
+using static AEAssist4.JobPack.Sage.SageJobFacts;
+
+namespace AEAssist.ACR.SageAI;
+
+/// <summary>贤者分级治疗、蛇胆防溢出与根素回复、自动心关与宿主机制减伤回调。</summary>
+internal static class SageHealing
+{
+    private const int CriticalHp = 30;
+    private const int EmergencyGcdHp = 35;
+    private const int SingleGcdHp = 55;
+    private const int TankSingleHp = 65;
+    private const int GroupGcdHp = 65;
+    private const int GroupAbilityHp = 80;
+    private const int GroupMitigateHp = 60;
+    private const int SoteriaHp = 80;
+    private const int GroupSize = 3;
+    private const long AddersgallNearCapMs = 5500;
+
+    public static ResolverResult? Gcd(
+        ICombatFrame frame,
+        byte level,
+        in SageParty party,
+        SageGauge? gauge,
+        bool emergencyOnly)
+    {
+        var lowest = party.Lowest;
+        var eukrasia = IsEukrasiaActive(frame, gauge);
+
+        if (eukrasia)
+        {
+            if (party.HurtNearPlayer(PrognosisRadius, GroupGcdHp) >= GroupSize
+                && CastEukrasianPrognosis(frame) is { } eProg)
+            {
+                return eProg;
+            }
+            if (lowest is { Hp: <= SingleGcdHp } singleTarget
+                && CastEukrasianDiagnosis(frame, singleTarget.Target(frame)) is { } eDiag)
+            {
+                return eDiag;
+            }
+        }
+
+        if (lowest is { Hp: <= EmergencyGcdHp } emergency)
+            return SingleGcd(frame, level, emergency, eukrasia);
+        if (emergencyOnly)
+            return null;
+
+        if (party.HurtNearPlayer(PrognosisRadius, GroupGcdHp) >= GroupSize)
+        {
+            if (level >= EukrasiaLevel
+                && !eukrasia
+                && !HasStatus(frame, frame.Player.ObjectId, EukrasianPrognosisStatus, 3000)
+                && CanCast(frame, Eukrasia))
+            {
+                return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
+            }
+            if (!eukrasia && CanCast(frame, Prognosis))
+                return IntentBuild.Gcd(Prognosis.Key, ActionTarget.Self);
+        }
+
+        if (lowest is { Hp: <= SingleGcdHp } single)
+            return SingleGcd(frame, level, single, eukrasia);
+
+        return null;
+    }
+
+    public static ResolverResult? Ogcd(
+        ICombatFrame frame,
+        byte level,
+        in SageParty party,
+        SageGauge? gauge,
+        bool heal,
+        bool autoKardia,
+        bool urgentOnly)
+    {
+        var mitigate = frame.AutoMitigationEnabled;
+        var self = frame.Player.ObjectId;
+        var addersgall = gauge?.Addersgall ?? 0;
+        var addersgallTimerMs = gauge?.AddersgallRemainingMs ?? AddersgallIntervalMs;
+        var hasGall = addersgall > 0;
+        var inWeaveWindow = !frame.ExecutionWindow.CanSubmitGcd || frame.Encounter.InCombat != true;
+
+        if (heal)
+        {
+            if (party.Lowest is { Hp: <= CriticalHp } critical)
+            {
+                if (hasGall && Ready(frame, Taurochole))
+                    return IntentBuild.Ogcd(Taurochole.Key, target: critical.Target(frame));
+                if (hasGall && Ready(frame, Druochole))
+                    return IntentBuild.Ogcd(Druochole.Key, target: critical.Target(frame));
+                if (mitigate && Ready(frame, Haima) && !HasStatus(frame, critical.Id, HaimaStatus))
+                    return IntentBuild.Ogcd(Haima.Key, target: critical.Target(frame));
+                if (Ready(frame, Krasis) && !HasStatus(frame, critical.Id, KrasisStatus))
+                    return IntentBuild.Ogcd(Krasis.Key, target: critical.Target(frame));
+            }
+
+            if (party.HurtNearPlayer(IxocholeRadius, GroupAbilityHp) >= GroupSize)
+            {
+                if (hasGall && Ready(frame, Ixochole))
+                    return IntentBuild.Ogcd(Ixochole.Key, target: ActionTarget.Self);
+                if (hasGall && Ready(frame, Kerachole)
+                    && !HasStatus(frame, self, KeracholeStatus) && !HasStatus(frame, self, KerakeiaStatus))
+                    return IntentBuild.Ogcd(Kerachole.Key, target: ActionTarget.Self);
+
+                var physisRadius = level >= 60 ? PhysisIIRadius : PhysisRadius;
+                if (party.HurtNearPlayer(physisRadius, GroupAbilityHp) >= GroupSize
+                    && Ready(frame, Physis)
+                    && !HasStatus(frame, self, PhysisStatus)
+                    && !HasStatus(frame, self, PhysisIIStatus))
+                {
+                    return IntentBuild.Ogcd(Physis.Key, target: ActionTarget.Self);
+                }
+
+                if (mitigate
+                    && party.HurtNearPlayer(HolosRadius, GroupMitigateHp) >= GroupSize
+                    && Ready(frame, Holos)
+                    && !HasStatus(frame, self, HolosStatus))
+                {
+                    return IntentBuild.Ogcd(Holos.Key, target: ActionTarget.Self);
+                }
+
+                if (party.HurtNearPlayer(PhilosophiaRadius, GroupMitigateHp) >= GroupSize
+                    && Ready(frame, Philosophia)
+                    && !HasStatus(frame, self, PhilosophiaStatus))
+                {
+                    return IntentBuild.Ogcd(Philosophia.Key, target: ActionTarget.Self);
+                }
+            }
+
+            if (party.Lowest is { Hp: <= SingleGcdHp } injured)
+            {
+                if (hasGall && Ready(frame, Taurochole) && !HasStatus(frame, self, KeracholeStatus))
+                    return IntentBuild.Ogcd(Taurochole.Key, target: injured.Target(frame));
+                if (hasGall && Ready(frame, Druochole))
+                    return IntentBuild.Ogcd(Druochole.Key, target: injured.Target(frame));
+            }
+        }
+
+        if (mitigate && party.LowestTank is { Hp: <= TankSingleHp } tank)
+        {
+            if (hasGall && Ready(frame, Taurochole)
+                && !HasStatus(frame, tank.Id, TaurocholeStatus)
+                && !HasStatus(frame, self, KeracholeStatus))
+            {
+                return IntentBuild.Ogcd(Taurochole.Key, target: tank.Target(frame));
+            }
+            if (Ready(frame, Haima) && !HasStatus(frame, tank.Id, HaimaStatus))
+                return IntentBuild.Ogcd(Haima.Key, target: tank.Target(frame));
+            if (Ready(frame, Krasis) && !HasStatus(frame, tank.Id, KrasisStatus))
+                return IntentBuild.Ogcd(Krasis.Key, target: tank.Target(frame));
+        }
+
+        if (urgentOnly)
+            return null;
+
+        // 非紧急织入窗：自动心关（避免起手抢先 GCD 造成 600ms 卡轴）。
+        if (autoKardia && inWeaveWindow && party.KardiaTarget is { } kardiaAlly && Ready(frame, Kardia))
+            return IntentBuild.Ogcd(Kardia.Key, target: kardiaAlly.Target(frame));
+
+        if (heal && inWeaveWindow && party.LowestTank is { Hp: <= SoteriaHp } soteriaTank
+            && HasStatus(frame, soteriaTank.Id, KardionStatus)
+            && Ready(frame, Soteria)
+            && !HasStatus(frame, self, SoteriaStatus))
+        {
+            return IntentBuild.Ogcd(Soteria.Key, target: ActionTarget.Self);
+        }
+
+        // 蛇胆防溢出泄层与回蓝 + 根素充能（低蓝无法读 GCD 或满层停表时立即泄胆回蓝）。
+        if (frame.Encounter.InCombat == true && level >= AddersgallLevel)
+        {
+            var lowMpRescue = (frame.Player.CurrentMp ?? 10_000) < 800;
+            var nearCap = addersgall >= AddersgallCap
+                || (addersgall == AddersgallCap - 1 && addersgallTimerMs <= AddersgallNearCapMs);
+            if (hasGall && ((nearCap && inWeaveWindow) || addersgall >= AddersgallCap || lowMpRescue))
+            {
+                if (Ready(frame, Kerachole) && !HasStatus(frame, self, KeracholeStatus))
+                    return IntentBuild.Ogcd(Kerachole.Key, target: ActionTarget.Self);
+
+                var dumpTarget = party.LowestTank ?? party.Lowest;
+                if (dumpTarget is { } targetAlly)
+                {
+                    if (Ready(frame, Taurochole) && !HasStatus(frame, self, KeracholeStatus))
+                        return IntentBuild.Ogcd(Taurochole.Key, target: targetAlly.Target(frame));
+                    if (Ready(frame, Ixochole))
+                        return IntentBuild.Ogcd(Ixochole.Key, target: ActionTarget.Self);
+                    if (Ready(frame, Druochole))
+                        return IntentBuild.Ogcd(Druochole.Key, target: targetAlly.Target(frame));
+                }
+                else
+                {
+                    if (Ready(frame, Ixochole))
+                        return IntentBuild.Ogcd(Ixochole.Key, target: ActionTarget.Self);
+                    if (Ready(frame, Druochole))
+                        return IntentBuild.Ogcd(Druochole.Key, target: ActionTarget.Self);
+                }
+            }
+
+            var safeForRhizomata = addersgall == 0
+                || (addersgall == 1 && addersgallTimerMs > 4500)
+                || (addersgall == AddersgallCap - 1 && addersgallTimerMs > AddersgallNearCapMs + 3000);
+            if ((inWeaveWindow || lowMpRescue) && safeForRhizomata && Ready(frame, Rhizomata))
+                return IntentBuild.Ogcd(Rhizomata.Key, target: ActionTarget.Self);
+        }
+
+        return null;
+    }
+
+    public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    {
+        if (!TryLevel(frame, out _))
+            return null;
+
+        var impact = request.ImpactAtMs - frame.Header.SampledAtMs;
+        if (impact <= 0)
+            return null;
+
+        var self = frame.Player.ObjectId;
+        var gauge = frame.JobGauge?.Sage;
+        var hasGall = (gauge?.Addersgall ?? 0) > 0;
+
+        // 连续分摊优先使用泛输血或智慧之爱提供持续盾/回血，已有减伤覆盖时避免叠层浪费。
+        if (request.MarkerKind == DamageMarkerKind.MultiHitStack)
+        {
+            if (impact < 15_000 && Ready(frame, Panhaima) && !HasStatus(frame, self, PanhaimaStatus, impact))
+                return new(Panhaima.Key, ActionTarget.Self);
+            if (impact < 20_000 && Ready(frame, Philosophia) && !HasStatus(frame, self, PhilosophiaStatus, impact))
+                return new(Philosophia.Key, ActionTarget.Self);
+        }
+
+        if (HasStatus(frame, self, KeracholeStatus, impact)
+            || HasStatus(frame, self, HolosStatus, impact)
+            || HasStatus(frame, self, PanhaimaStatus, impact))
+        {
+            return null;
+        }
+
+        if (impact < 15_000 && hasGall && Ready(frame, Kerachole) && !HasStatus(frame, self, TaurocholeStatus, impact))
+            return new(Kerachole.Key, ActionTarget.Self);
+        if (impact < 20_000 && Ready(frame, Holos))
+            return new(Holos.Key, ActionTarget.Self);
+        if (impact < 15_000 && Ready(frame, Panhaima))
+            return new(Panhaima.Key, ActionTarget.Self);
+        if (impact < 20_000 && Ready(frame, Philosophia))
+            return new(Philosophia.Key, ActionTarget.Self);
+
+        if (context.ReadBool(SageSettings.Heal)
+            && IsEukrasiaActive(frame, gauge)
+            && !HasStatus(frame, self, EukrasianPrognosisStatus, impact)
+            && CastEukrasianPrognosis(frame) is { Outcome: ResolverOutcome.Execute } eProg)
+        {
+            return new(eProg.Intent.ActionKey, ActionTarget.Self);
+        }
+
+        return null;
+    }
+
+    private static ResolverResult? SingleGcd(ICombatFrame frame, byte level, in SageParty.Ally ally, bool eukrasia)
+    {
+        var target = ally.Target(frame);
+        if (eukrasia)
+            return CastEukrasianDiagnosis(frame, target);
+
+        if (frame.Player.IsMoving == true && level >= EukrasiaLevel && CanCast(frame, Eukrasia))
+            return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
+        if (CanCast(frame, Diagnosis))
+            return IntentBuild.Gcd(Diagnosis.Key, target);
+        if (level >= EukrasiaLevel && !HasStatus(frame, ally.Id, EukrasianDiagnosisStatus, 2500) && CanCast(frame, Eukrasia))
+            return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
+
+        return null;
+    }
+}

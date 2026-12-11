@@ -1,0 +1,417 @@
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text.Json;
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.JobPack;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>经宿主加载赤魔法师 ACR 与职业包，检验起手、魔元平衡、近战/收尾连击、等级同步、控制面与减伤。</summary>
+[Collection(CoreLoggerSinkCollection.Name)]
+public sealed class RedMageCombatRunTests
+{
+    private const ulong Dummy = 10;
+    private const int FrameMs = 10;
+    private const string PackageFolder = "RedMageAI";
+    private const string RotationKey = "AEAssist.ACR.RedMageAI::ai.rdm";
+
+    private const uint JoltId = 7503;
+    private const uint VerthunderId = 7505;
+    private const uint VeraeroId = 7507;
+    private const uint ScatterId = 7509;
+    private const uint VerthunderIIId = 16524;
+    private const uint ImpactId = 16526;
+    private const uint VerthunderIIIId = 25855;
+    private const uint VeraeroIIIId = 25856;
+    private const uint JoltIIIId = 37004;
+    private const uint EnchantedRiposteId = 7527;
+    private const uint EnchantedZwerchhauId = 7528;
+    private const uint EnchantedRedoublementId = 7529;
+    private const uint EnchantedMoulinetId = 7530;
+    private const uint VerflareId = 7525;
+    private const uint VerholyId = 7526;
+    private const uint ScorchId = 16530;
+    private const uint ResolutionId = 25858;
+    private const uint GrandImpactId = 37006;
+    private const uint FlecheId = 7517;
+    private const uint ContreSixteId = 7519;
+    private const uint EmboldenId = 7520;
+    private const uint ManaficationId = 7521;
+    private const uint ViceOfThornsId = 37005;
+    private const uint PrefulgenceId = 37007;
+    private const uint MagickBarrierId = 25857;
+    private const uint AddleId = 7560;
+    private const uint EmboldenPartyStatusId = 1297;
+
+    [Fact]
+    public void CountdownPrecastsVeraeroIIIAndExecutesBurstWithFinisherCombo()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 48_000, countdownMs: 15_000);
+        var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).ToArray();
+
+        Assert.Equal(VeraeroIIIId, gcds[0].ActualId);
+        Assert.Equal(VerthunderIIIId, gcds[1].ActualId);
+
+        Assert.Contains(attempts, x => x.ActualId == EmboldenId);
+        Assert.Contains(attempts, x => x.ActualId == ManaficationId);
+        Assert.Contains(attempts, x => x.ActualId == ViceOfThornsId);
+        Assert.Contains(attempts, x => x.ActualId == PrefulgenceId);
+        Assert.Contains(attempts, x => x.ActualId == FlecheId);
+        Assert.Contains(attempts, x => x.ActualId == ContreSixteId);
+        Assert.Contains(gcds, x => x.ActualId == EnchantedRiposteId);
+        Assert.Contains(gcds, x => x.ActualId == EnchantedZwerchhauId);
+        Assert.Contains(gcds, x => x.ActualId == EnchantedRedoublementId);
+        Assert.Contains(gcds, x => x.ActualId is VerflareId or VerholyId);
+        Assert.Contains(gcds, x => x.ActualId == ScorchId);
+        Assert.Contains(gcds, x => x.ActualId == ResolutionId);
+        Assert.Contains(gcds, x => x.ActualId == GrandImpactId);
+    }
+
+    [Theory]
+    [InlineData(15, 1, false, new uint[] { JoltId, VeraeroId, JoltId })]
+    [InlineData(50, 1, false, new uint[] { JoltId, VeraeroId, VerthunderId })]
+    [InlineData(100, 1, false, new uint[] { JoltIIIId, VeraeroIIIId, EnchantedRiposteId })]
+    [InlineData(100, 3, false, new uint[] { VerthunderIIId, ImpactId })]
+    [InlineData(100, 3, true, new uint[] { JoltIIIId, VeraeroIIIId, EnchantedRiposteId })]
+    public void FillerFollowsEffectiveLevelAndAoeSwitch(byte level, int enemyCount, bool disableAoe, uint[] expected)
+    {
+        var attempts = Run(level, enemyCount, duration: 10_000, disableAoe: disableAoe,
+            prepare: world => world.SetEnemyList([Dummy]));
+        var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).Select(x => x.ActualId).ToArray();
+        Assert.Equal(expected, gcds.Take(expected.Length));
+    }
+
+    [Fact]
+    public void SustainedCombatMaintainsBalancedManaAndRepeatsEmbolden()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 155_000, countdownMs: 15_000,
+            inspect: world =>
+            {
+                Assert.True(world.TryReadGauge(out var payload));
+                var gauge = payload.RedMage;
+                Assert.NotNull(gauge);
+                Assert.True(Math.Abs(gauge.Value.WhiteMana - gauge.Value.BlackMana) < 30,
+                    $"Mana imbalance too large: W={gauge.Value.WhiteMana}, B={gauge.Value.BlackMana}");
+            });
+        var emboldens = attempts.Where(x => x.ActualId == EmboldenId).ToArray();
+        Assert.Equal(2, emboldens.Length);
+        Assert.InRange(emboldens[1].SubmittedAtMs - emboldens[0].SubmittedAtMs, 119_500, 126_000);
+    }
+
+    [Fact]
+    public void WaitsForPartyEmboldenToExpireBeforeUsingOwnEmbolden()
+    {
+        const ulong partyRedMage = 23;
+        const int allyEmboldenExpiresAt = 16_000;
+        var attempts = Run(100, enemyCount: 1, duration: 35_000, prepare: world =>
+        {
+            world.SetParty([new(2, partyRedMage, JobId.RedMage, 100, 100, 100, 10_000, 10_000, false)]);
+            world.SetStatuses([new(world.Player.ObjectId, EmboldenPartyStatusId, partyRedMage, allyEmboldenExpiresAt, 1)]);
+        });
+
+        var embolden = Assert.Single(attempts, action => action.ActualId == EmboldenId);
+        Assert.InRange(embolden.SubmittedAtMs, allyEmboldenExpiresAt, allyEmboldenExpiresAt + 7_000);
+    }
+
+    [Fact]
+    public void AreaFillerFindsClusterWhenCurrentTargetIsAlone()
+    {
+        var attempts = Run(100, enemyCount: 7, duration: 2_000, dutyTargeting: true);
+        var spell = Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd);
+        Assert.Equal(VerthunderIIId, spell.ActualId);
+        Assert.Equal(11ul, spell.TargetObjectId);
+    }
+
+    [Fact]
+    public void MarkedEnemyExcludesCloserClusterFromAoeTargeting()
+    {
+        var attempts = Run(100, enemyCount: 10, duration: 2_000, dutyTargeting: true);
+        var spell = Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd);
+        Assert.Equal(VerthunderIIId, spell.ActualId);
+        Assert.Equal(17ul, spell.TargetObjectId);
+    }
+
+    [Fact]
+    public void JobPackAndAcrSatisfyFactsHashControlSurfaceLocAndDebugPanelContracts()
+    {
+        var pack = EnsureRedMageJobPackRegistered();
+        Assert.Equal("redmage", pack.Id);
+        Assert.Equal(JobId.RedMage, pack.Job);
+        Assert.Equal(JobGaugeKind.RedMage, pack.GaugeKind);
+
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.RedMage.RedMageJobFacts")!;
+        var computedHash = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
+        Assert.Equal(pack.FactsHash, computedHash);
+
+        var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
+        var assemblyPath = Path.Combine(packageDir, PackageFolder + ".dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var zhResource = Assert.Single(assembly.GetManifestResourceNames(), n => n.EndsWith(".loc.zh-CN.json", StringComparison.OrdinalIgnoreCase));
+        var enResource = Assert.Single(assembly.GetManifestResourceNames(), n => n.EndsWith(".loc.en.json", StringComparison.OrdinalIgnoreCase));
+
+        using var zhDoc = JsonDocument.Parse(assembly.GetManifestResourceStream(zhResource)!);
+        using var enDoc = JsonDocument.Parse(assembly.GetManifestResourceStream(enResource)!);
+        var zhKeys = zhDoc.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var enKeys = enDoc.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        Assert.Empty(zhKeys.Except(enKeys, StringComparer.Ordinal));
+        Assert.Empty(enKeys.Except(zhKeys, StringComparer.Ordinal));
+
+        var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        Assert.Equal("ai.rdm", info.RotationId.Value);
+        var rotation = package.CreateRotation(info.RotationId);
+        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
+        var frozen = rotation.Freeze();
+
+        Assert.Contains("mit.party.addle", manifest.CommandNames);
+        Assert.Contains("mit.party.magick_barrier", manifest.CommandNames);
+        Assert.Contains("util.anti_kb", manifest.CommandNames);
+        var gaugeFields = manifest.JobGaugeFields;
+        Assert.NotNull(gaugeFields);
+        Assert.Contains("whiteMana", gaugeFields);
+        Assert.Contains("blackMana", gaugeFields);
+        Assert.Contains("manaStacks", gaugeFields);
+        Assert.NotNull(frozen.Ui);
+        Assert.NotEmpty(frozen.Ui.Changelog);
+        Assert.Contains(frozen.StandalonePanels, p => p is PriorityDebugPanelBase);
+
+        var frame = BuildCommandFrame(frozen.ActionCatalog);
+        var emptyCtx = new NamedCommandContext(0, default);
+
+        var addle = frozen.CommandHandlers["mit.party.addle"](frame, emptyCtx);
+        Assert.Equal(NamedCommandOutcome.Execute, addle.Outcome);
+        Assert.Equal("addle", addle.Intent.ActionKey.Value);
+
+        var barrier = frozen.CommandHandlers["mit.party.magick_barrier"](frame, emptyCtx);
+        Assert.Equal(NamedCommandOutcome.Execute, barrier.Outcome);
+        Assert.Equal("magick-barrier", barrier.Intent.ActionKey.Value);
+
+        var antiKb = frozen.CommandHandlers["util.anti_kb"](frame, emptyCtx);
+        Assert.Equal(NamedCommandOutcome.Execute, antiKb.Outcome);
+        Assert.Equal("surecast", antiKb.Intent.ActionKey.Value);
+
+        Assert.NotNull(frozen.Mitigation);
+        var mitRequest = new MitigationRequest(7, 1, 10_000) { MarkerKind = DamageMarkerKind.Stack };
+        var mitAction = frozen.Mitigation(frame, emptyCtx, mitRequest);
+        Assert.NotNull(mitAction);
+        Assert.Equal("addle", mitAction.Value.ActionKey.Value);
+
+        var addleActiveFrame = BuildCommandFrame(frozen.ActionCatalog, addleAlreadyCovering: true);
+        Assert.Null(frozen.Mitigation(addleActiveFrame, emptyCtx, mitRequest));
+
+        var outOfAddleRangeFrame = BuildCommandFrame(frozen.ActionCatalog, casterDistanceYalms: 28f);
+        var barrierFallback = frozen.Mitigation(outOfAddleRangeFrame, emptyCtx, mitRequest);
+        Assert.NotNull(barrierFallback);
+        Assert.Equal("magick-barrier", barrierFallback.Value.ActionKey.Value);
+    }
+
+    private static ActionAttempt[] Run(
+        byte level,
+        int enemyCount,
+        int duration,
+        int? countdownMs = null,
+        bool disableAoe = false,
+        bool dutyTargeting = false,
+        Action<SimulatedCombatWorld>? prepare = null,
+        Action<SimulatedCombatWorld>? inspect = null)
+    {
+        var redMagePack = EnsureRedMageJobPackRegistered();
+        var world = new SimulatedCombatWorld();
+        world.DeclareProcSeed(1);
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.RedMage, Level = 100, Role = JobRole.MagicDps });
+        world.SetSpellSpeed(850);
+        var inCombat = countdownMs is null;
+        world.SetEncounter(world.Encounter with
+        {
+            InCombat = inCombat,
+            CombatElapsedMs = inCombat ? 0 : null,
+            CountdownRemainingMs = countdownMs,
+            IsLevelSynced = level < 100,
+            SyncedLevel = level < 100 ? level : null
+        });
+        world.DeclareRange(redMagePack.World.ActionsForLevel(level));
+        world.DeclareDamageModifiers([.. redMagePack.World.DamageModifiers]);
+        world.SetGauge(redMagePack.World.CreateGaugeModel().GetPayload());
+        if (enemyCount > 0)
+        {
+            world.SetCurrentTarget(Dummy);
+            world.SetUserTargetObservation(TargetObservationOrigin.User, Dummy, CombatEntityCategory.Hostile);
+        }
+
+        var hostiles = Enumerable.Range(0, enemyCount).Select(index => new SimEntity(
+            new((ulong)index + Dummy, (uint)index + 1, CombatEntityCategory.Hostile,
+                dutyTargeting ? PackPosition(index) : new Vector3(0, 0, 2.5f + index * 0.2f), 0.5f,
+                0, false, false, null, null, true, true, false, inCombat, 10_000_000, 10_000_000,
+                0, 0, null, IsDummy: !dutyTargeting && index == 0)
+            { HasIgnoreMarker = dutyTargeting && enemyCount == 10 && index == 3 }, $"Enemy {index}"));
+        var self = new SimEntity(new(world.Player.ObjectId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f,
+            0, false, false, null, null, true, false, false, inCombat, 100_000, 100_000, 10_000, 10_000, null), "Player");
+        world.SetEntities([self, .. hostiles]);
+
+        if (dutyTargeting)
+        {
+            world.SetHeader(70, 1);
+            world.SetEncounter(world.Encounter with { DutyState = DutyState.InProgress });
+            world.SetEnemyList(Enumerable.Range(0, enemyCount).Select(index => Dummy + (ulong)index).ToArray());
+        }
+
+        prepare?.Invoke(world);
+
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+        });
+
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            InstallBuiltPackage(manager.AcrRootDirectory, PackageFolder);
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey(RotationKey));
+            var settings = App.Resolve<AEAssist4.Config.Configuration>().TargetSelector;
+            settings.Enabled = dutyTargeting;
+            settings.KeepCurrentTarget = true;
+            settings.ExcludeIgnoreMarkedTargets = true;
+
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            combat.IsEnabled = true;
+            combat.IsAoeEnabled = !disableAoe;
+            combat.IsBurstEnabled = !dutyTargeting;
+
+            var confirmed = new Dictionary<AttemptId, ActionAttempt>();
+            for (var elapsed = 0; elapsed < duration; elapsed += FrameMs)
+            {
+                world.Advance(FrameMs);
+                if (countdownMs is { } countdown && elapsed < countdown && elapsed + FrameMs >= countdown)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
+
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+                foreach (var attempt in combat.Snapshot.Attempts)
+                {
+                    if (attempt.State == ActionAttemptState.Confirmed)
+                        confirmed.TryAdd(attempt.Id, attempt);
+                }
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts,
+                action => action.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            inspect?.Invoke(world);
+            return confirmed.Values.OrderBy(x => x.SubmittedAtMs).ToArray();
+        }
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+            if (!JobPackRegistry.Has(JobId.RedMage))
+                JobPackRegistry.Register(redMagePack);
+        }
+    }
+
+    internal static IJobPack EnsureRedMageJobPackRegistered()
+    {
+        if (JobPackRegistry.For(JobId.RedMage) is { } existing)
+            return existing;
+
+        var jobPackPath = Path.Combine(
+            RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, "RedMageAI.jobpack.dll");
+        if (!File.Exists(jobPackPath))
+            throw new FileNotFoundException("Built RedMage jobpack assembly not found.", jobPackPath);
+
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(jobPackPath);
+        var packType = assembly.GetTypes()
+            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var pack = (IJobPack)Activator.CreateInstance(packType)!;
+        JobPackRegistry.Register(pack);
+        return pack;
+    }
+
+    internal static void InstallBuiltPackage(string acrRootDirectory, string folder)
+    {
+        var sourceRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder);
+        var assemblyName = folder + ".dll";
+        if (!File.Exists(Path.Combine(sourceRoot, assemblyName)))
+            throw new FileNotFoundException($"Built package '{folder}' not found.", Path.Combine(sourceRoot, assemblyName));
+
+        var destination = Path.Combine(acrRootDirectory, folder);
+        Directory.CreateDirectory(destination);
+        foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceRoot, source);
+            var destFile = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destFile)!);
+            File.Copy(source, destFile, overwrite: true);
+        }
+    }
+
+    private static CombatFrame BuildCommandFrame(ActionCatalog catalog, bool addleAlreadyCovering = false, float casterDistanceYalms = 5f)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = 5_000 };
+        harness.Player = new PlayerSnapshot(
+            1, JobId.RedMage, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+        harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+        harness.Gauge = new JobGaugePayload(JobGaugeKind.RedMage, 1, null)
+        {
+            RedMage = new RedMageGauge(50, 50, 0)
+        };
+        harness.Entities.Clear();
+        harness.Entities.Add(new EntitySnapshot(
+            7, 100, CombatEntityCategory.Hostile, new Vector3(0, 0, casterDistanceYalms), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 1_000_000, 1_000_000, 0, 0, null));
+        harness.Party.Clear();
+        harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.RedMage, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            PositionYalms = Vector3.Zero,
+            IsTargetable = true
+        });
+        if (addleAlreadyCovering)
+            harness.Statuses.Add(new StatusSnapshot(7, 1203, 99, 10_000, 1));
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+        return captured;
+    }
+
+    private static Vector3 PackPosition(int index) => index switch
+    {
+        0 => new(-7, 0, 0),
+        1 => new(8, 0, 0),
+        2 => new(10, 0, 3.5f),
+        3 => new(10, 0, -3.5f),
+        4 => new(0, 0, 8),
+        5 => new(0.5f, 0, 15),
+        6 => new(-0.5f, 0, 22),
+        7 => new(0, 0, -12),
+        8 => new(3.5f, 0, -14),
+        _ => new(-3.5f, 0, -14)
+    };
+
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+}

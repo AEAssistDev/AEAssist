@@ -1,0 +1,503 @@
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.Loader;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.JobPack;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>通过宿主动态加载蝰蛇剑士职业包与 ACR，验证连击、双刃、祖灵降临、飞蛇之尾、命令与减伤。</summary>
+[Collection("CoreLogger Dalamud sink")]
+public sealed class ViperCombatRunTests
+{
+    private const ulong Enemy = 10;
+    private const string PackageFolder = "ViperAI";
+    private const string RotationKey = "AEAssist.ACR.ViperAI::ai.vpr";
+
+    private const uint SteelFangsId = 34606;
+    private const uint ReavingFangsId = 34607;
+    private const uint HuntersStingId = 34608;
+    private const uint SwiftskinsStingId = 34609;
+    private const uint FlankstingStrikeId = 34610;
+    private const uint FlanksbaneFangId = 34611;
+    private const uint HindstingStrikeId = 34612;
+    private const uint HindsbaneFangId = 34613;
+    private const uint SteelMawId = 34614;
+    private const uint ReavingMawId = 34615;
+    private const uint HuntersBiteId = 34616;
+    private const uint SwiftskinsBiteId = 34617;
+    private const uint JaggedMawId = 34618;
+    private const uint BloodiedMawId = 34619;
+    private const uint VicewinderId = 34620;
+    private const uint HuntersCoilId = 34621;
+    private const uint SwiftskinsCoilId = 34622;
+    private const uint VicepitId = 34623;
+    private const uint HuntersDenId = 34624;
+    private const uint SwiftskinsDenId = 34625;
+    private const uint ReawakenId = 34626;
+    private const uint FirstGenerationId = 34627;
+    private const uint SecondGenerationId = 34628;
+    private const uint ThirdGenerationId = 34629;
+    private const uint FourthGenerationId = 34630;
+    private const uint OuroborosId = 34631;
+    private const uint WrithingSnapId = 34632;
+    private const uint UncoiledFuryId = 34633;
+    private const uint DeathRattleId = 34634;
+    private const uint LastLashId = 34635;
+    private const uint TwinfangBiteId = 34636;
+    private const uint TwinbloodBiteId = 34637;
+    private const uint TwinfangThreshId = 34638;
+    private const uint TwinbloodThreshId = 34639;
+    private const uint FirstLegacyId = 34640;
+    private const uint SecondLegacyId = 34641;
+    private const uint ThirdLegacyId = 34642;
+    private const uint FourthLegacyId = 34643;
+    private const uint UncoiledTwinfangId = 34644;
+    private const uint UncoiledTwinbloodId = 34645;
+    private const uint SerpentsIreId = 34647;
+    private const uint TrueNorthId = 7546;
+    private const uint ArmsLengthId = 7548;
+    private const uint FeintId = 7549;
+
+    internal const uint HuntersInstinctStatus = 3668;
+    internal const uint SwiftscaledStatus = 3669;
+    private const uint ReawakenedStatus = 3670;
+    private const uint ReadyToReawakenStatus = 3671;
+    private const uint FeintStatus = 1195;
+
+    internal static IJobPack EnsureViperJobPackRegistered()
+    {
+        if (JobPackRegistry.For(JobId.Viper) is { } existing)
+            return existing;
+
+        var jobPackPath = Path.Combine(
+            RepositoryRoots.OutputRoot(),
+            "Output",
+            RepositoryRoots.Configuration,
+            "ACR",
+            PackageFolder,
+            "ViperAI.jobpack.dll");
+        if (!File.Exists(jobPackPath))
+            throw new FileNotFoundException("Built Viper jobpack was not found.", jobPackPath);
+
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(jobPackPath);
+        var packType = assembly.GetTypes().Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract);
+        var pack = (IJobPack)Activator.CreateInstance(packType)!;
+        JobPackRegistry.Register(pack);
+        return pack;
+    }
+
+    internal static void InstallViperPackage(string acrRootDirectory)
+    {
+        var sourceRoot = Path.Combine(
+            RepositoryRoots.OutputRoot(),
+            "Output",
+            RepositoryRoots.Configuration,
+            "ACR",
+            PackageFolder);
+        if (!File.Exists(Path.Combine(sourceRoot, "ViperAI.dll")))
+            throw new FileNotFoundException("The built package 'ViperAI' was not found.", Path.Combine(sourceRoot, "ViperAI.dll"));
+
+        var destination = Path.Combine(acrRootDirectory, PackageFolder);
+        Directory.CreateDirectory(destination);
+        foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceRoot, source);
+            var target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target, overwrite: true);
+        }
+    }
+
+    [Fact]
+    public void JobPackMetadataTimelineFieldsAndFactsHashMatch()
+    {
+        var pack = EnsureViperJobPackRegistered();
+        Assert.Equal("viper", pack.Id);
+        Assert.Equal(JobId.Viper, pack.Job);
+        Assert.Equal(JobGaugeKind.Viper, pack.GaugeKind);
+
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Viper.ViperJobFacts", throwOnError: true)!;
+        var computed = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
+        Assert.True(string.Equals(computed, pack.FactsHash, StringComparison.Ordinal),
+            $"FactsHash mismatch. Computed={computed}, Actual={pack.FactsHash}");
+
+        var payload = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
+        {
+            Viper = new ViperGauge(2, 60, 4, ViperDreadCombo.HuntersCoil, ViperSerpentCombo.SecondLegacy)
+        };
+        Assert.True(pack.Client.TryReadTimelineField(in payload, "rattlingCoil", out var coil));
+        Assert.True(pack.Client.TryReadTimelineField(in payload, "serpentOffering", out var offering));
+        Assert.True(pack.Client.TryReadTimelineField(in payload, "anguineTribute", out var tribute));
+        Assert.True(pack.Client.TryReadTimelineField(in payload, "dreadCombo", out var dread));
+        Assert.True(pack.Client.TryReadTimelineField(in payload, "serpentCombo", out var serpent));
+        Assert.Equal((2L, 60L, 4L, 2L, 4L), (coil, offering, tribute, dread, serpent));
+    }
+
+    [Theory]
+    [InlineData(5, new uint[] { SteelFangsId, HuntersStingId, SteelFangsId })]
+    [InlineData(20, new uint[] { SteelFangsId, SwiftskinsStingId, ReavingFangsId, HuntersStingId })]
+    [InlineData(30, new uint[] { SteelFangsId, SwiftskinsStingId, HindstingStrikeId })]
+    public void LevelSyncChoosesAvailableComboActions(byte level, uint[] expectedPrefix)
+    {
+        var attempts = Run(World(level), 10_000);
+        var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId).ToArray();
+        Assert.True(gcds.Length >= expectedPrefix.Length);
+        Assert.Equal(expectedPrefix, gcds.Take(expectedPrefix.Length));
+        if (level < 90)
+            Assert.DoesNotContain(attempts, a => a.ActualId == ReawakenId);
+    }
+
+    [Fact]
+    public void BaseComboMaintainsBuffsVenomsAndDeathRattle()
+    {
+        var world = World();
+        world.PutOnRecast(VicewinderId, 0);
+        world.PutOnRecast(SerpentsIreId, 0);
+
+        var attempts = Run(world, 24_000);
+
+        Assert.Contains(attempts, a => a.ActualId == HuntersStingId);
+        Assert.Contains(attempts, a => a.ActualId == SwiftskinsStingId);
+        Assert.Contains(attempts, a => a.ActualId is FlankstingStrikeId or FlanksbaneFangId or HindstingStrikeId or HindsbaneFangId);
+        Assert.Contains(attempts, a => a.ActualId == DeathRattleId && a.TargetObjectId == Enemy);
+        Assert.True(world.TryGetStatus(HuntersInstinctStatus, (uint)world.Player.ObjectId, out _));
+        Assert.True(world.TryGetStatus(SwiftscaledStatus, (uint)world.Player.ObjectId, out _));
+    }
+
+    [Fact]
+    public void VicewinderUnlocksCoilsAndDoubleWeavesTwinfangAndTwinblood()
+    {
+        var world = World();
+        world.PutOnRecast(SerpentsIreId, 0);
+
+        var attempts = Run(world, 11_000);
+
+        Assert.Contains(attempts, a => a.ActualId == VicewinderId);
+        Assert.Contains(attempts, a => a.ActualId == HuntersCoilId);
+        Assert.Contains(attempts, a => a.ActualId == SwiftskinsCoilId);
+        Assert.Contains(attempts, a => a.ActualId == TwinfangBiteId);
+        Assert.Contains(attempts, a => a.ActualId == TwinbloodBiteId);
+    }
+
+    [Fact]
+    public void ReawakenExecutesFourGenerationsFourLegaciesAndOuroboros()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetStatuses([
+            new(player, HuntersInstinctStatus, player, 40_000, 1),
+            new(player, SwiftscaledStatus, player, 40_000, 1)
+        ]);
+        world.SetGauge(new(JobGaugeKind.Viper, 1, null) { Viper = new(0, 50, 0, ViperDreadCombo.None, ViperSerpentCombo.None) });
+        world.PutOnRecast(VicewinderId, 0);
+        world.PutOnRecast(SerpentsIreId, 0);
+
+        var attempts = Run(world, 14_000);
+
+        var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId).ToArray();
+        Assert.Equal(
+            new[] { ReawakenId, FirstGenerationId, SecondGenerationId, ThirdGenerationId, FourthGenerationId, OuroborosId },
+            gcds.Take(6));
+        Assert.Single(attempts, a => a.ActualId == FirstLegacyId);
+        Assert.Single(attempts, a => a.ActualId == SecondLegacyId);
+        Assert.Single(attempts, a => a.ActualId == ThirdLegacyId);
+        Assert.Single(attempts, a => a.ActualId == FourthLegacyId);
+    }
+
+    [Fact]
+    public void OutOfMeleeUsesUncoiledFuryWithFollowupsThenWrithingSnap()
+    {
+        var world = World(distance: 12f);
+        world.SetGauge(new(JobGaugeKind.Viper, 1, null) { Viper = new(1, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None) });
+
+        var attempts = Run(world, 7_000);
+
+        Assert.Equal(UncoiledFuryId, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+        Assert.Contains(attempts, a => a.ActualId == UncoiledTwinfangId);
+        Assert.Contains(attempts, a => a.ActualId == UncoiledTwinbloodId);
+        Assert.Contains(attempts, a => a.ActualId == WrithingSnapId);
+    }
+
+    [Fact]
+    public void AreaPackUsesMawComboVicepitLastLashAndThreshFollowups()
+    {
+        var world = World(enemies: 4);
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(SerpentsIreId, 0);
+
+        var attempts = Run(world, 24_000);
+
+        Assert.Contains(attempts, a => a.ActualId == VicepitId && a.TargetObjectId == player);
+        Assert.Contains(attempts, a => a.ActualId == HuntersDenId && a.TargetObjectId == player);
+        Assert.Contains(attempts, a => a.ActualId == SwiftskinsDenId && a.TargetObjectId == player);
+        Assert.Contains(attempts, a => a.ActualId == TwinfangThreshId && a.TargetObjectId == player);
+        Assert.Contains(attempts, a => a.ActualId == TwinbloodThreshId && a.TargetObjectId == player);
+        Assert.Contains(attempts, a => a.ActualId == SteelMawId && a.TargetObjectId == player);
+        Assert.Contains(attempts, a => a.ActualId is JaggedMawId or BloodiedMawId && a.TargetObjectId == player);
+        Assert.Contains(attempts, a => a.ActualId == LastLashId && a.TargetObjectId == player);
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeAvoidsAllAreaAndSplashActions()
+    {
+        var attempts = RunWithFrames(World(enemies: 4), 16_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is SteelMawId or ReavingMawId or HuntersBiteId or SwiftskinsBiteId
+            or JaggedMawId or BloodiedMawId or VicepitId or HuntersDenId or SwiftskinsDenId
+            or LastLashId or TwinfangThreshId or TwinbloodThreshId
+            or ReawakenId or FirstGenerationId or SecondGenerationId or ThirdGenerationId or FourthGenerationId or OuroborosId
+            or FirstLegacyId or SecondLegacyId or ThirdLegacyId or FourthLegacyId
+            or UncoiledFuryId or UncoiledTwinfangId or UncoiledTwinbloodId);
+        Assert.Contains(attempts, a => a.ActualId == VicewinderId && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == TwinfangBiteId && a.TargetObjectId == Enemy);
+    }
+
+    [Theory]
+    [InlineData(5f, false, true)]
+    [InlineData(12f, false, false)]
+    [InlineData(5f, true, false)]
+    public void MitigationSelectsFeintWithinRangeWhenNotCovered(float distance, bool covered, bool expected)
+    {
+        InRotation(World(distance: distance), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var feintEntry = rotation.ActionCatalog.Entries.Single(e => e.CanonicalId == FeintId);
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Viper, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
+                },
+                CurrentTarget = new CurrentTargetSnapshot(Enemy),
+                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
+                Statuses = covered ? new[] { new StatusSnapshot(Enemy, FeintStatus, 11, 5000, 1) } : Array.Empty<StatusSnapshot>(),
+                ActionStates = new[]
+                {
+                    default(ActionStateSnapshot) with
+                    {
+                        ActionKey = feintEntry.Key, Availability = Availability.Available, CanonicalId = FeintId,
+                        ResolvedId = FeintId, IsUnlocked = true, IsUsable = true, IsOffCooldown = true
+                    }
+                }
+            };
+
+            var action = rotation.ResolveMitigation(frame, new MitigationRequest(Enemy, 1000, 2500), 1);
+            if (expected)
+            {
+                Assert.NotNull(action);
+                Assert.Equal(feintEntry.Key, action!.Value.ActionKey);
+                Assert.Equal(ActionTarget.ForObjectId(Enemy), action.Value.Target);
+            }
+            else
+            {
+                Assert.Null(action);
+            }
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StandardizedCommandsAndDebugPanelExposeExpectedContract()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var commands = loaded.Rotation.NamedCommands;
+            Assert.All(["mit.party.feint", "util.true_north", "util.anti_kb"], name =>
+            {
+                var cmd = Assert.Single(commands, c => c.Name == name);
+                Assert.NotNull(cmd.Spec);
+            });
+
+            var controlsPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
+            Assert.Contains("countdown-pull", controlsPane.ItemKeys);
+            Assert.Contains("potion", controlsPane.ItemKeys);
+
+            var panel = Assert.Single(loaded.Rotation.StandalonePanels);
+            Assert.Equal("vpr.debug", panel.PanelKey);
+
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Viper, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
+                },
+                CurrentTarget = new CurrentTargetSnapshot(Enemy),
+                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot },
+                ActionStates = loaded.Rotation.ActionCatalog.Entries
+                    .Where(e => e.CanonicalId is FeintId or TrueNorthId or ArmsLengthId)
+                    .Select(e => default(ActionStateSnapshot) with
+                    {
+                        ActionKey = e.Key, Availability = Availability.Available, CanonicalId = e.CanonicalId,
+                        ResolvedId = e.CanonicalId, IsUnlocked = true, IsUsable = true, IsOffCooldown = true
+                    }).ToArray()
+            };
+
+            Assert.Equal(FeintId, ResolveCommandActionId(loaded, frame, "mit.party.feint"));
+            Assert.Equal(TrueNorthId, ResolveCommandActionId(loaded, frame, "util.true_north"));
+            Assert.Equal(ArmsLengthId, ResolveCommandActionId(loaded, frame, "util.anti_kb"));
+            return true;
+        });
+    }
+
+    [Fact]
+    public void TimelineBurstHoldAndFightEndDumpWorkAsExpected()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetParty([new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)]);
+        world.SetStatuses([
+            new(player, HuntersInstinctStatus, player, 40_000, 1),
+            new(player, SwiftscaledStatus, player, 40_000, 1)
+        ]);
+        world.SetGauge(new(JobGaugeKind.Viper, 1, null) { Viper = new(1, 50, 0, ViperDreadCombo.None, ViperSerpentCombo.None) });
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 135_000 });
+
+        var schedule = new TimelineSchedule(
+            lengthMs: 200_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [new(140_000, 160_000, TimelineBurstMode.Allowed)]);
+
+        var attempts = RunWithTimeline(world, schedule, 10_000, (scenario, elapsed) =>
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 135_000 + elapsed }));
+
+        var reawaken = attempts.FirstOrDefaultReawaken();
+        Assert.NotNull(reawaken);
+        Assert.True(reawaken!.Value.SubmittedAtMs >= 3_000);
+    }
+
+    private static uint ResolveCommandActionId(LoadedRotation loaded, CombatFrame frame, string commandName)
+    {
+        var result = loaded.Rotation.InvokeNamedCommand(frame, commandName, 1);
+        Assert.Equal(NamedCommandOutcome.Execute, result.Outcome);
+        return loaded.Rotation.ActionCatalog.Entries.Single(e => e.Key == result.Intent.ActionKey).CanonicalId;
+    }
+
+    private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)
+    {
+        var pack = EnsureViperJobPackRegistered();
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Viper, Level = 100, Role = JobRole.MeleeDps });
+        world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
+        world.DeclareRange(pack.World.ActionsForLevel(level));
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        world.SetGauge(pack.World.CreateGaugeModel().GetPayload());
+        world.SetCurrentTarget(Enemy);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
+        var hostiles = Enumerable.Range(0, enemies).Select(index =>
+            Entity(Enemy + (ulong)index, CombatEntityCategory.Hostile, new Vector3(distance, 0, index - 1), 100_000));
+        world.SetEntities([Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100), .. hostiles]);
+        return world;
+    }
+
+    private static SimEntity Entity(ulong id, CombatEntityCategory category, Vector3 position, uint hp) =>
+        new(new(id, (uint)id, category, position, 0.5f, 0, null, false, null, null, true,
+            category == CombatEntityCategory.Hostile, false, true, hp, Math.Max(100, hp),
+            10_000, 10_000, null, IsDummy: id == Enemy), $"Actor {id}");
+
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration) =>
+        RunWithFrames(world, duration, null);
+
+    private static ActionAttempt[] RunWithFrames(SimulatedCombatWorld world, int duration,
+        Action<SimulatedCombatWorld, int>? beforeFrame) =>
+        RunWithTimeline(world, null, duration, beforeFrame);
+
+    private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
+        Action<SimulatedCombatWorld, int>? beforeFrame) =>
+        InRotation(world, (host, loaded) =>
+        {
+            loaded.Ui.PublishFrame();
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < duration; elapsed += 100)
+            {
+                world.Advance(100);
+                beforeFrame?.Invoke(world, elapsed + 100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts,
+                attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        }, timeline: timeline);
+
+    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
+        TimelineSchedule? timeline = null)
+    {
+        EnsureViperJobPackRegistered();
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+
+                overrides.AddSingleton<ICombatTimeline>(new StaticTimeline(timeline));
+            }
+        });
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            InstallViperPackage(manager.AcrRootDirectory);
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey(RotationKey));
+            App.Resolve<Configuration>().TargetSelector.Enabled = false;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            return run(host, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
+        }
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+            EnsureViperJobPackRegistered();
+        }
+    }
+
+    private sealed class StaticTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
+    }
+
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+}
+
+file static class ViperTestAssertExtensions
+{
+    public static ActionAttempt? FirstOrDefaultReawaken(this ActionAttempt[] attempts) =>
+        attempts.Cast<ActionAttempt?>().FirstOrDefault(a => a!.Value.ActualId == 34626u);
+}

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>x64</Platforms>
+    <IsPackable>false</IsPackable>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <!-- 程序集名 = 包目录名：产物是 Output/<配置>/ACR/RedMageAI/RedMageAI.dll。 -->
+    <AssemblyName>RedMageAI</AssemblyName>
+    <OutputPath>$(AcrOutputDir)RedMageAI\</OutputPath>
+    <GenerateTimelineApiDocs>true</GenerateTimelineApiDocs>
+  </PropertyGroup>
+
+  <!-- 宿主对象与职业事实都不复制进包目录，运行期由宿主 ALC 提供同一份类型身份。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- 职业事实归职业包：RedMageAI.jobpack.dll 与本包并列发布在同目录，不重复复制。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\AEAssist4.JobPack.RedMage\AEAssist4.JobPack.RedMage.csproj" Private="false" />
+    <ProjectReference Include="..\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="loc\zh-CN.json" WithCulture="false" LogicalName="RedMageAI.loc.zh-CN.json" />
+    <EmbeddedResource Include="loc\en.json" WithCulture="false" LogicalName="RedMageAI.loc.en.json" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,382 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.DarkKnight;
+using static AEAssist4.JobPack.DarkKnight.DarkKnightActions;
+using static AEAssist4.JobPack.DarkKnight.DarkKnightJobFacts;
+
+namespace AEAssist.ACR.DarkKnightAI;
+
+/// <summary>按游戏连击、实际范围命中数、暗血、魔力与暗黑时长选择暗黑骑士动作。</summary>
+internal static class DarkKnightPolicy
+{
+    private const long ProcMarginMs = 250;
+    private const long UnmendLeadMs = 500;
+    private const long DarksideRefreshThresholdMs = 5_000;
+    private const uint MpCapReserveThreshold = 8_800;
+    private const uint MpPoolReserve = 3_000;
+
+    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    {
+        if (!TryLevel(frame, out var level))
+            return ResolverResult.NoDecision;
+
+        var target = AttackTarget(frame) ?? DarkKnightEnmity.OwnedTarget(frame, context);
+        var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
+        var withinMeleeRange = distance is <= MeleeRange;
+        var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
+        if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
+        {
+            return countdown <= UnmendLeadMs && target is ({ IsBoss: true } or { IsDummy: true })
+                && context.ReadBool(DarkKnightSettings.CountdownPull)
+                && ReadyOnTarget(frame, Unmend, target, distance is <= RangedReach)
+                ? IntentBuild.Gcd(Unmend.Key, hostile, prePull: true)
+                : ResolverResult.NoDecision;
+        }
+
+        var (hits, preferAreaSpenders) = NearbyTargets(frame);
+        var gcdMs = GcdDuration(frame);
+        var timelineNowMs = TimelineNowMs(frame);
+        var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
+        var downtimeInMs = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        var dumpBeforeFightEnd = fightRemainingMs <= 3 * gcdMs;
+        var downtimeSoon = downtimeInMs <= 2 * gcdMs;
+
+        var gauge = frame.JobGauge?.DarkKnight;
+        var blood = gauge?.Blood ?? 0;
+        var shadowRemaining = gauge?.ShadowRemainingMs ?? 0;
+
+        var deliriumNew = FrameQuery.Status(frame, frame.Player.ObjectId, Delirium3836Status);
+        var deliriumNewStacks = deliriumNew is { RemainingMs: null or > 0 } ? deliriumNew.Value.Stacks ?? 1 : 0;
+        var deliriumOld = FrameQuery.Status(frame, frame.Player.ObjectId, Delirium1972Status);
+        var deliriumOldStacks = deliriumOld is { RemainingMs: null or > 0 } ? deliriumOld.Value.Stacks ?? 1 : 0;
+        var inOwnBurst = deliriumNewStacks > 0
+            || deliriumOldStacks > 0
+            || HasStatus(frame, BloodWeaponStatus)
+            || HasStatus(frame, ScornStatus)
+            || shadowRemaining > 0
+            || FrameQuery.RecentlyUsedAction(frame, LivingShadow.Key, 22_000)
+            || FrameQuery.RecentlyUsedAction(frame, BloodWeapon.Key, 16_000);
+        var raid = DarkKnightPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
+
+        var combo = PickCombo(frame, level, target, withinMeleeRange, hits);
+        var comboBloodOverflow = combo is { } nextCombo
+            && blood + DarkKnightActionTable.ComboBloodGain(nextCombo, level) > BloodCap;
+        var bloodWeaponStacks = FrameQuery.Status(frame, frame.Player.ObjectId, BloodWeaponStatus) is { RemainingMs: null or > 0 } bw
+            ? bw.Stacks ?? 1 : 0;
+        var bloodWeaponOverflow = level >= BloodspillerLevel && bloodWeaponStacks > 0
+            && blood + BloodWeaponBloodGain > BloodCap;
+
+        var disesteemReady = HasStatus(frame, ScornStatus)
+            && ReadyOnTarget(frame, Disesteem, target, distance is <= LineLength);
+        var scornRemaining = Remaining(frame, ScornStatus);
+
+        if (disesteemReady && scornRemaining <= gcdMs + ProcMarginMs)
+            return IntentBuild.Gcd(Disesteem.Key, hostile);
+
+        if (deliriumNewStacks > 0
+            && PickDelirium3Step(frame, gauge?.DeliriumStep ?? DarkKnightDeliriumStep.ScarletDelirium,
+                target, withinMeleeRange, hits, preferAreaSpenders) is { } deliriumGcd
+            && deliriumNew?.RemainingMs <= deliriumNewStacks * gcdMs + ProcMarginMs)
+        {
+            return WeaponSkill(deliriumGcd, hostile);
+        }
+
+        if (disesteemReady && (dumpBeforeFightEnd
+            || downtimeSoon && scornRemaining <= 18_000
+            || raid.RemainingMs > ProcMarginMs && raid.RemainingMs <= 2 * gcdMs + ProcMarginMs))
+        {
+            return IntentBuild.Gcd(Disesteem.Key, hostile);
+        }
+
+        if (deliriumNewStacks > 0
+            && PickDelirium3Step(frame, gauge?.DeliriumStep ?? DarkKnightDeliriumStep.ScarletDelirium,
+                target, withinMeleeRange, hits, preferAreaSpenders) is { } activeDeliriumGcd)
+        {
+            return WeaponSkill(activeDeliriumGcd, hostile);
+        }
+
+        if (disesteemReady && (raid.RemainingMs > ProcMarginMs
+            || raid.ExpectedInMs is null
+            || !raid.CanCarry(scornRemaining, gcdMs + ProcMarginMs)))
+        {
+            return IntentBuild.Gcd(Disesteem.Key, hostile);
+        }
+
+        if (deliriumOldStacks > 0
+            && PickBloodSpender(frame, level, target, withinMeleeRange, hits, preferAreaSpenders) is { } oldDeliriumSpend)
+        {
+            return WeaponSkill(oldDeliriumSpend, hostile);
+        }
+
+        var roomBeforeBurst = NeedsBloodRoomBeforeDelirium(frame, level, blood, gcdMs);
+        if (blood >= BloodCost && deliriumNewStacks == 0
+            && PickBloodSpender(frame, level, target, withinMeleeRange, hits, preferAreaSpenders) is { } spender
+            && (comboBloodOverflow || bloodWeaponOverflow || roomBeforeBurst || dumpBeforeFightEnd
+                || (raid.RemainingMs > ProcMarginMs && (!expectedSoon || raid.RemainingMs > 0))))
+        {
+            return WeaponSkill(spender, hostile);
+        }
+
+        if (combo is { } comboAction)
+            return WeaponSkill(comboAction, hostile);
+
+        return ReadyOnTarget(frame, Unmend, target, distance is <= RangedReach)
+            ? IntentBuild.Gcd(Unmend.Key, hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    {
+        if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
+            return ResolverResult.NoDecision;
+
+        if (DarkKnightDefense.Personal(frame) is { } defense)
+            return defense;
+        if (DarkKnightDefense.AllyEmergency(frame, level) is { } allyDefense)
+            return allyDefense;
+        if (DarkKnightEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
+            return enmity;
+
+        var target = AttackTarget(frame) ?? DarkKnightEnmity.OwnedTarget(frame, context);
+        var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
+        var withinMeleeRange = distance is <= MeleeRange;
+        var melee = CanReach(frame, HardSlash, target, withinMeleeRange);
+        var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
+        var (hits, preferArea) = NearbyTargets(frame);
+        var hasUptime = melee || hits > 0 || distance is <= LineLength;
+        var gcdMs = GcdDuration(frame);
+        var timelineNowMs = TimelineNowMs(frame);
+        var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
+        var downtimeInMs = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        var dumpBeforeFightEnd = fightRemainingMs <= 3 * gcdMs;
+        var downtimeSoon = downtimeInMs <= 2 * gcdMs;
+
+        var gauge = frame.JobGauge?.DarkKnight;
+        var darksideMs = gauge?.DarksideRemainingMs ?? 0;
+        var hasDarkArts = gauge?.HasDarkArts == true;
+        var blood = gauge?.Blood ?? 0;
+        var shadowRemaining = gauge?.ShadowRemainingMs ?? 0;
+        var mp = frame.Player.CurrentMp ?? 0;
+
+        var inOwnBurst = HasStatus(frame, Delirium3836Status)
+            || HasStatus(frame, Delirium1972Status)
+            || HasStatus(frame, BloodWeaponStatus)
+            || HasStatus(frame, ScornStatus)
+            || shadowRemaining > 0
+            || FrameQuery.RecentlyUsedAction(frame, LivingShadow.Key, 22_000)
+            || FrameQuery.RecentlyUsedAction(frame, BloodWeapon.Key, 16_000);
+        var raid = DarkKnightPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
+
+        var darksideAction = PickDarksideSpender(frame, level, target, withinMeleeRange, distance, hits, preferArea);
+        var needInitialDarkside = darksideMs == 0 && darksideAction is not null;
+        var urgentDarkside = (darksideMs <= DarksideRefreshThresholdMs || downtimeSoon && darksideMs <= 35_000)
+            && darksideAction is not null;
+        if (urgentDarkside)
+            return DarksideIntent(darksideAction!.Value, hostile);
+
+        if (!frame.BurstDisabled && hasUptime && !needInitialDarkside)
+        {
+            if (Ready(frame, LivingShadow) && (!expectedSoon || raid.RemainingMs > 0 || dumpBeforeFightEnd))
+                return SelfOgcd(LivingShadow);
+
+            if (melee && (inOwnBurst || raid.RemainingMs > 0) && target is ({ IsBoss: true } or { IsDummy: true })
+                && DarkKnightPartyBurst.Phase(frame) is <= 22_000
+                && context.ReadBool(DarkKnightSettings.Potion)
+                && FrameQuery.ActionReady(frame, Potion.Key))
+                return IntentBuild.Potion(Potion.Key);
+
+            if (Ready(frame, BloodWeapon) && !NeedsBloodRoomBeforeDelirium(frame, level, blood, gcdMs)
+                && (dumpBeforeFightEnd || raid.RemainingMs > 0 || !expectedSoon))
+                return SelfOgcd(BloodWeapon);
+        }
+
+        if (darksideAction is { } dsAction)
+        {
+            var nearMpCap = mp >= MpCapReserveThreshold
+                || (mp >= 7_800 && (HasStatus(frame, BloodWeaponStatus) || HasStatus(frame, Delirium3836Status)));
+            if (hasDarkArts || nearMpCap)
+                return DarksideIntent(dsAction, hostile);
+        }
+
+        if (!frame.BurstDisabled && hasUptime && !needInitialDarkside)
+        {
+            if (darksideMs > 0 && ReadyOnTarget(frame, Shadowbringer, target, distance is <= LineLength))
+            {
+                var shadowbringer = FrameQuery.Action(frame, Shadowbringer.Key);
+                if (raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd
+                    || downtimeSoon && NearChargeCap(shadowbringer, 15_000)
+                    || !expectedSoon && NearChargeCap(shadowbringer, 2 * gcdMs))
+                    return IntentBuild.Ogcd(Shadowbringer.Key, target: hostile);
+            }
+
+            if (HasStatus(frame, SaltedEarthStatus) && Ready(frame, SaltAndDarkness)
+                && (raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd
+                    || Remaining(frame, SaltedEarthStatus) <= 4_000 || !expectedSoon))
+                return SelfOgcd(SaltAndDarkness);
+
+            if (Ready(frame, SaltedEarth) && (hits > 0 || melee)
+                && (dumpBeforeFightEnd || raid.RemainingMs > 0 || !expectedSoon))
+                return SelfOgcd(SaltedEarth);
+        }
+
+        if (hasUptime && !needInitialDarkside && (dumpBeforeFightEnd || raid.RemainingMs > 0 || !expectedSoon))
+        {
+            if (hits * DarkKnightActionTable.AbyssalDrainPotency > DarkKnightActionTable.CarvePotency
+                && ReadyOnTarget(frame, AbyssalDrain, target, distance is <= RangedReach))
+                return IntentBuild.Ogcd(AbyssalDrain.Key, target: hostile);
+            if (ReadyOnTarget(frame, CarveAndSpit, target, withinMeleeRange))
+                return IntentBuild.Ogcd(CarveAndSpit.Key, target: hostile);
+            if (!melee && hits > 0 && ReadyOnTarget(frame, AbyssalDrain, target, distance is <= RangedReach))
+                return IntentBuild.Ogcd(AbyssalDrain.Key, target: hostile);
+        }
+
+        if (darksideAction is { } burstDsAction && (raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd)
+            && (mp >= DarkArtsMpCost || hasDarkArts))
+            return DarksideIntent(burstDsAction, hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static long TimelineNowMs(ICombatFrame frame) =>
+        frame.Encounter.InCombat == true && frame.Encounter.CombatElapsedMs is { } elapsed
+            ? Math.Max(0L, elapsed)
+            : 0L;
+
+    private static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, EntitySnapshot? target,
+        bool withinMeleeRange, int hits)
+    {
+        var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+        if (hits > 0 && combo == Unleash.CanonicalId && Ready(frame, StalwartSoul))
+            return StalwartSoul;
+
+        var preferAreaCombo = hits >= 3 || hits == 2
+            && (level < SouleaterLevel || target is { IsHostile: true, IsBoss: not true, IsDummy: not true });
+        if (preferAreaCombo && Ready(frame, Unleash))
+            return Unleash;
+
+        if (combo == SyphonStrike.CanonicalId && ReadyOnTarget(frame, Souleater, target, withinMeleeRange))
+            return Souleater;
+        if (combo == HardSlash.CanonicalId && ReadyOnTarget(frame, SyphonStrike, target, withinMeleeRange))
+            return SyphonStrike;
+        return ReadyOnTarget(frame, HardSlash, target, withinMeleeRange) ? HardSlash : null;
+    }
+
+    private static ActionCatalogEntry? PickDelirium3Step(ICombatFrame frame, DarkKnightDeliriumStep step,
+        EntitySnapshot? target, bool withinMeleeRange, int hits, bool preferAreaSpenders)
+    {
+        if (hits >= 3 || (hits > 0 && (preferAreaSpenders || !withinMeleeRange)))
+        {
+            if (Ready(frame, Impalement))
+                return Impalement;
+        }
+
+        var candidate = step switch
+        {
+            DarkKnightDeliriumStep.Comeuppance => Comeuppance,
+            DarkKnightDeliriumStep.Torcleaver => Torcleaver,
+            _ => ScarletDelirium
+        };
+        if (ReadyOnTarget(frame, candidate, target, withinMeleeRange))
+            return candidate;
+
+        return hits > 0 && Ready(frame, Impalement) ? Impalement : null;
+    }
+
+    private static ActionCatalogEntry? PickBloodSpender(ICombatFrame frame, byte level, EntitySnapshot? target,
+        bool withinMeleeRange, int hits, bool preferAreaSpenders)
+    {
+        var singleReady = ReadyOnTarget(frame, Bloodspiller, target, withinMeleeRange);
+        var singleInRange = withinMeleeRange || singleReady;
+        if (hits > 0 && (preferAreaSpenders || !singleInRange
+            || hits * DarkKnightActionTable.QuietusPotency > DarkKnightActionTable.BloodspillerPotency(level))
+            && Ready(frame, Quietus))
+            return Quietus;
+
+        return singleReady ? Bloodspiller : null;
+    }
+
+    private static ActionCatalogEntry? PickDarksideSpender(ICombatFrame frame, byte level, EntitySnapshot? target,
+        bool withinMeleeRange, float? distance, int hits, bool preferArea)
+    {
+        var edgeReady = ReadyOnTarget(frame, EdgeOfDarkness, target, withinMeleeRange);
+        var floodReady = ReadyOnTarget(frame, FloodOfDarkness, target, distance is <= LineLength);
+        var edgeInRange = withinMeleeRange || edgeReady;
+        if (floodReady && hits > 0 && (preferArea || !edgeInRange
+            || hits * DarkKnightActionTable.FloodPotency(level) > DarkKnightActionTable.EdgePotency(level)))
+            return FloodOfDarkness;
+
+        return edgeReady ? EdgeOfDarkness : null;
+    }
+
+    private static ResolverResult DarksideIntent(in ActionCatalogEntry action, ActionTarget hostile) =>
+        IntentBuild.Ogcd(action.Key, target: hostile);
+
+    private static bool NeedsBloodRoomBeforeDelirium(ICombatFrame frame, byte level, byte blood, long gcdMs) =>
+        !frame.BurstDisabled
+        && level >= BloodspillerLevel
+        && blood > BloodCap - 3 * BloodWeaponBloodGain
+        && !HasStatus(frame, Delirium3836Status)
+        && !HasStatus(frame, Delirium1972Status)
+        && !HasStatus(frame, BloodWeaponStatus)
+        && FrameQuery.ActionReadySoon(frame, BloodWeapon.Key, gcdMs);
+
+    private static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
+        action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }
+        && (charges >= max || charges == max - 1 && action.Value.NextChargeRemainingMs is > 0 and { } next && next <= horizon);
+
+    private static long GcdDuration(ICombatFrame frame) =>
+        frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2500;
+
+    private static ResolverResult WeaponSkill(in ActionCatalogEntry action, ActionTarget hostile) =>
+        IntentBuild.Gcd(action.Key, action.TargetCompatibility == ActionTargetCompatibility.Self ? ActionTarget.Self : hostile);
+
+    internal static bool TryLevel(ICombatFrame frame, out byte level) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.DarkKnight, MinLevel, MaxLevel, out level);
+
+    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
+        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
+        && Accepts(action, id);
+
+    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
+        Ready(frame, action) && CanReach(frame, action, target, withinRange);
+
+    private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
+        target is { } enemy
+        && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
+        && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
+
+    internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
+        IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
+
+    internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
+        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { RemainingMs: null or > 0 };
+
+    private static long Remaining(ICombatFrame frame, uint statusId) =>
+        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+
+    private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
+        TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
+
+    private static (int Hits, bool PreferAreaSpenders) NearbyTargets(ICombatFrame frame)
+    {
+        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
+            return default;
+
+        var bossBattle = frame.Encounter is { InCombat: true, InBossBattle: true, DutyState: DutyState.InProgress };
+        var circle = new AoeCircle(position, CircleRadius);
+        var hits = 0;
+        var includesBoss = false;
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (!TargetQuery.CanBeHitByAoe(entity) || !circle.Contains(entity))
+                continue;
+
+            hits++;
+            includesBoss |= bossBattle && entity is { IsBoss: true, CurrentHp: > 1, IsDummy: not true, HasIgnoreMarker: false };
+        }
+
+        return (hits, includesBoss && hits >= 3);
+    }
+}

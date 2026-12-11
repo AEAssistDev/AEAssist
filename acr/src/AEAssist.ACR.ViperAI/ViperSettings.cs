@@ -1,0 +1,60 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Viper;
+
+namespace AEAssist.ACR.ViperAI;
+
+/// <summary>蝰蛇剑士面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配浮窗开关、热键与更新日志。</summary>
+internal static class ViperSettings
+{
+    public const string CountdownPull = "countdown-pull";
+    public const string Potion = "potion";
+    private const string HotkeyTrueNorth = "hotkey-true-north";
+
+    public const string OverlayPaneControls = "controls";
+    public const string OverlayPaneHotkeys = "hotkeys";
+
+    /// <summary>蝰蛇剑士声明的完整 UI、热键、更新日志与浮层窗格。</summary>
+    public static readonly RotationUi Ui = BuildUi();
+
+    private static RotationUi BuildUi() =>
+        new AcrStandardUiBuilder()
+            .ConfigureControlsPane(OverlayPaneControls, "ai.vpr.overlay.controls_title", defaultPerRow: 4)
+            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.vpr.overlay.hotkeys_title", defaultPerRow: 4)
+            .AddToggle(
+                CountdownPull,
+                "ai.vpr.countdown_pull", // 倒计时飞蛇之牙开怪
+                "ai.vpr.short.countdown_pull", // 倒计时飞蛇
+                defaultValue: false,
+                sectionKey: "ai.vpr.section.pull", // 开怪控制
+                descriptionKey: "ai.vpr.countdown_pull_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                Potion,
+                "ai.vpr.potion", // 双数分钟爆发使用灵巧爆发药
+                "ai.vpr.short.potion", // 爆发药
+                defaultValue: false,
+                sectionKey: "ai.vpr.section.combat", // 战斗控制
+                descriptionKey: "ai.vpr.potion_hint",
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyTrueNorth,
+                "ai.vpr.hotkey.true_north", // 手动真北
+                new HotkeyChord(VirtualKeys.VK_N, Control: true, Alt: true),
+                new Binding(BindingKind.Command, ViperCommands.CommandUtilTrueNorth),
+                iconActionId: ViperActions.TrueNorth.CanonicalId,
+                includeInOverlay: true)
+            .AddChangelog(
+                "4.1.0",
+                "2026-12-11",
+                "ai.vpr.changelog.4_1_0.title",
+                "ai.vpr.changelog.4_1_0.ui",
+                "ai.vpr.changelog.4_1_0.debug")
+            .AddChangelog(
+                "4.0.0",
+                "2026-11-28",
+                "ai.vpr.changelog.4_0_0.title",
+                "ai.vpr.changelog.4_0_0.priority",
+                "ai.vpr.changelog.4_0_0.timeline")
+            .Build();
+}

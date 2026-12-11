@@ -1,0 +1,105 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.DarkKnight;
+
+[assembly: CombatRoutinePackage("AEAssist.ACR.DarkKnightAI", ContractVersion = CombatRoutineContractVersion.Current)]
+
+namespace AEAssist.ACR.DarkKnightAI;
+
+/// <summary>注册覆盖 PvE 等级同步的暗黑骑士循环。</summary>
+public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePackageHost
+{
+    private static readonly RotationId RotationId = new("ai.drk");
+    private readonly AcrTimelineView _timeline = new();
+    private ICombatRoutineHostAbilities? _host;
+    private ICombatTimeline? _timelineSource;
+
+    public PackageId PackageId => new("AEAssist.ACR.DarkKnightAI");
+
+    public IReadOnlyList<RotationInfo> GetRotations() =>
+        [new(RotationId, "Dark Knight", "AEAssist4", [JobId.DarkKnight], MinLevel: 1, MaxLevel: 100)];
+
+    public void Start(ICombatRoutineHostAbilities host)
+    {
+        _host = host;
+        _timelineSource = host.Services.Get<ICombatTimeline>();
+        _timeline.Refresh(_timelineSource);
+    }
+
+    public void Stop()
+    {
+        _host = null;
+        _timelineSource = null;
+        _timeline.Reset();
+    }
+
+    public Rotation CreateRotation(RotationId rotationId)
+    {
+        if (rotationId != RotationId)
+            throw new ArgumentOutOfRangeException(nameof(rotationId));
+
+        _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
+        _timeline.Refresh(_timelineSource);
+        var debugState = new DarkKnightDebugState();
+        var debugPanel = new DarkKnightDebugPanel(debugState);
+
+        return Rotation.Create()
+            .ActionCatalog(DarkKnightActions.Catalog)
+            .Ui(DarkKnightSettings.Ui)
+            .StandalonePanels(debugPanel)
+            .Command(DarkKnightCommands.ShirkOtherTank, DarkKnightCommands.SpecShirkOtherTank)
+            .Command("mit.party.reprisal", DarkKnightCommands.MitPartyReprisal, DarkKnightCommands.SpecMitPartyReprisal)
+            .Command("mit.party.dark_missionary", DarkKnightCommands.MitPartyDarkMissionary, DarkKnightCommands.SpecMitPartyDarkMissionary)
+            .Command("mit.self.rampart", DarkKnightCommands.MitSelfRampart, DarkKnightCommands.SpecMitSelfRampart)
+            .Command("mit.self.shadow_wall", DarkKnightCommands.MitSelfShadowWall, DarkKnightCommands.SpecMitSelfShadowWall)
+            .Command("mit.self.dark_mind", DarkKnightCommands.MitSelfDarkMind, DarkKnightCommands.SpecMitSelfDarkMind)
+            .Command("mit.self.oblation", DarkKnightCommands.MitSelfOblation, DarkKnightCommands.SpecMitSelfOblation)
+            .Command("mit.self.blackest_night", DarkKnightCommands.MitSelfBlackestNight, DarkKnightCommands.SpecMitSelfBlackestNight)
+            .Command("mit.self.living_dead", DarkKnightCommands.MitSelfLivingDead, DarkKnightCommands.SpecMitSelfLivingDead)
+            .Command("mit.ally.blackest_night", DarkKnightCommands.MitAllyBlackestNight, DarkKnightCommands.SpecMitAllyBlackestNight)
+            .Command("mit.ally.oblation", DarkKnightCommands.MitAllyOblation, DarkKnightCommands.SpecMitAllyOblation)
+            .Command("util.anti_kb", DarkKnightCommands.UtilAntiKb, DarkKnightCommands.SpecUtilAntiKb)
+            .Mitigation(DarkKnightDefense.Mitigation)
+            .TankBusterMitigation(DarkKnightDefense.TankBusterMitigation, includePartyTargets: true)
+            .OnEnter(_ =>
+            {
+                _timeline.Refresh(_timelineSource);
+                debugState.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                _timeline.Refresh(_timelineSource);
+                debugState.Observe(frame);
+            })
+            .Resolver(ResolverLane.Pull, "darkknight-pull", (frame, context) =>
+            {
+                var result = DarkKnightEnmity.Pull(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "drk-pull", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Always, "darkknight-idle-enmity-ogcd", (frame, context) =>
+            {
+                var result = DarkKnightEnmity.IdleOgcd(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Always, "drk-idle-enmity", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "darkknight-enmity-gcd", (frame, context) =>
+            {
+                var result = DarkKnightEnmity.Gcd(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "drk-enmity-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "darkknight-gcd", (frame, context) =>
+            {
+                var result = DarkKnightPolicy.Gcd(frame, context, _timeline);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "drk-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "darkknight-ogcd", (frame, context) =>
+            {
+                var result = DarkKnightPolicy.Ogcd(frame, context, _timeline);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "drk-ogcd", in result);
+                return result;
+            });
+    }
+}

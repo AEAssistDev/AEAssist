@@ -1,0 +1,34 @@
+# 学者 PvE 基线
+
+适用 1–100 级 PvE，按国服 7.58 客户端等级与技能表计算伤害、治疗与团辅收益。循环键 `AEAssist.ACR.ScholarAI::ai.sch`，入口包与职业包位于 `Output/<配置>/ACR/ScholarAI/`（`ScholarAI.dll`、`ScholarAI.jobpack.dll`）。
+
+## 模块分工
+
+| 职责 | 实现 |
+|---|---|
+| 包入口与时间轴 | `ScholarPackageEntry` 实现 `ICombatRoutinePackageHost`，将宿主 `ICombatTimeline` 注入 `ScholarPolicy` 并在 `OnEnter` / `OnUpdate` 零分配刷新 `AcrTimelineView`，注册 8 条带 `CommandSpec` 的标准减伤/职能命令 |
+| 职业事实与模拟 | `ScholarActionTable`、`ScholarGaugeModel`、`ScholarSimulationHooks`、`ScholarJobWorld`：提供 1–100 级动作规格、自定义量谱槽位（`aetherflow` 0..3 / `fairyGauge` 0..100 / `seraphTimerMs` 0..22000）、连环计全队 +10% 暴击（`RateModifiers`）、以太超流 +3 层 & +20% MP、能量吸收 -1 层 & +10 异想以太、蛊毒法与埋伏之毒 DoT |
+| 输出与时机 | `ScholarDamage` 以 `PriorityChain` + `readonly ref struct` 零分配求值：连环计 120s 团辅对齐 + 埋伏之毒、以太超流零溢出倾泻与转化进爆发、蛊毒法双目标维护及时间轴黑名单/停手跳过、2+ 目标裂阵法、极炎法填充与移动毁坏 |
+| 治疗与减伤 | `ScholarHealing` 按血线、妖精与以太超流窗口分层选招；`Mitigation` 响应团伤与连续分摊（野战治疗阵 / 异想的幻光 / 疾风怒涛之计 / 炽天召唤 + 慰藉 / 炽天附体 / 意气轩昂之策） |
+| 驱散与召唤 | `ScholarCleanse` 以康复驱散可净化减益；`ScholarPolicy` 在非转化且非炽天使期间检测到妖精缺席时自动施放朝日召唤 |
+| 玩家控制与调试 | `ScholarSettings` 通过 `AcrStandardUiBuilder` 声明 `heal` / `esuna` / `auto_fairy` 开关与减伤热键；`ScholarDebugPanel` 展示量谱条、连环计/埋伏之毒/炽天附体/MP 与决策轨迹 |
+
+- **决策优先级（`ScholarPolicy`）**：紧急治疗 GCD → 康复驱散 → 自动朝日召唤 → 常规治疗 GCD → 输出 GCD（`dot-primary` → `dot-secondary` → `art-of-war` → `filler` → `ruin2-movement` → `dot-movement`）→ 空闲 oGCD；oGCD 车道优先治疗能力技，空余插槽交以太超流 / 连环计 / 埋伏之毒 / 能量吸收 / 转化。
+- **时间轴字段**：`jobGauge` 公开 `aetherflow`（0..3）、`fairyGauge`（0..100）、`seraphTimerMs`（0..22000）。
+
+## 无头基准快照（Debug 模拟器，seed=1）
+
+| 场景 | rPPS | Support Share | Biolysis Uptime | Chain In Support | PartyBuffDamage | Failed Actions |
+|---|---:|---:|---:|---:|---:|---:|
+| `free` (390s) | `207.43` | `26.99%` | `100.00%` | `4/4 (100.0%)` | `5967` | `0` |
+| `lindwurm` (390s) | `209.11` | `26.82%` | `99.92%` | `4/4 (100.0%)` | `5967` | `0` |
+| `m1s` (515.9s) | `206.75` | `25.59%` | `98.91%` | `5/5 (100.0%)` | `7459` | `0` |
+| `m2s` (573.3s) | `209.71` | `20.28%` | `99.90%` | `0/5` | `5911` | `0` |
+
+## 验证
+
+```powershell
+dotnet build acr/src/AEAssist4.JobPack.Scholar/AEAssist4.JobPack.Scholar.csproj -c Debug -p:Platform=x64
+dotnet build acr/src/AEAssist.ACR.ScholarAI/AEAssist.ACR.ScholarAI.csproj -c Debug -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.ScholarCombatRunTests -class AEAssist4.CombatRoutine.Tests.ScholarStrategyBenchmarkTests
+```

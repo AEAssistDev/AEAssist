@@ -365,6 +365,24 @@ public sealed class PackageSessionTests
         public static TestPackage FromWhiteMage() => FromBuiltPackage("WhiteMageAI", "WhiteMageAI.dll");
         public static TestPackage FromWarrior() => FromBuiltPackage("WarriorAI", "WarriorAI.dll");
         public static TestPackage FromPictomancer() => FromBuiltPackage("PictomancerAI", "PictomancerAI.dll");
+        public static TestPackage FromPaladin() => FromBuiltPackage("PaladinAI", "PaladinAI.dll");
+        public static TestPackage FromDarkKnight() => FromBuiltPackage("DarkKnightAI", "DarkKnightAI.dll");
+        public static TestPackage FromGunbreaker() => FromBuiltPackage("GunbreakerAI", "GunbreakerAI.dll");
+        public static TestPackage FromScholar() => FromBuiltPackage("ScholarAI", "ScholarAI.dll");
+        public static TestPackage FromAstrologian() => FromBuiltPackage("AstrologianAI", "AstrologianAI.dll");
+        public static TestPackage FromSage() => FromBuiltPackage("SageAI", "SageAI.dll");
+        public static TestPackage FromDancer() => FromBuiltPackage("DancerAI", "DancerAI.dll");
+        public static TestPackage FromBlackMage() => FromBuiltPackage("BlackMageAI", "BlackMageAI.dll");
+        public static TestPackage FromSummoner() => FromBuiltPackage("SummonerAI", "SummonerAI.dll");
+        public static TestPackage FromRedMage() => FromBuiltPackage("RedMageAI", "RedMageAI.dll");
+        public static TestPackage FromBlueMage() => FromBuiltPackage("BlueMageAI", "BlueMageAI.dll");
+        public static TestPackage FromBeastmaster() => FromBuiltPackage("BeastmasterAI", "BeastmasterAI.dll");
+        public static TestPackage FromMonk() => FromBuiltPackage("MonkAI", "MonkAI.dll");
+        public static TestPackage FromDragoon() => FromBuiltPackage("DragoonAI", "DragoonAI.dll");
+        public static TestPackage FromNinja() => FromBuiltPackage("NinjaAI", "NinjaAI.dll");
+        public static TestPackage FromSamurai() => FromBuiltPackage("SamuraiAI", "SamuraiAI.dll");
+        public static TestPackage FromReaper() => FromBuiltPackage("ReaperAI", "ReaperAI.dll");
+        public static TestPackage FromViper() => FromBuiltPackage("ViperAI", "ViperAI.dll");
 
         private static TestPackage FromBuiltPackage(string folder, string assemblyName)
         {

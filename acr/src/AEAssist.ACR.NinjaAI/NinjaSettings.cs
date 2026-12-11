@@ -1,0 +1,92 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Ninja;
+
+namespace AEAssist.ACR.NinjaAI;
+
+/// <summary>忍者面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配浮窗开关、热键、设置、更新日志与窗格。</summary>
+internal static class NinjaSettings
+{
+    public const string CountdownPull = "countdown-pull";
+    public const string Potion = "potion";
+    public const string AutoTrueNorth = "auto-true-north";
+
+    public const string HotkeyFeint = "mit.party.feint";
+    public const string HotkeyShadeShift = "mit.self.shade_shift";
+    public const string HotkeyTrueNorth = "util.true_north";
+    public const string HotkeyArmsLength = "util.anti_kb";
+
+    public const string OverlayPaneControls = "controls";
+    public const string OverlayPaneHotkeys = "hotkeys";
+
+    /// <summary>忍者声明的完整 UI、热键、更新日志与浮层窗格。</summary>
+    public static readonly RotationUi Ui = BuildUi();
+
+    private static RotationUi BuildUi() =>
+        new AcrStandardUiBuilder()
+            .ConfigureControlsPane(OverlayPaneControls, "ai.nin.overlay.controls_title", defaultPerRow: 4)
+            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.nin.overlay.hotkeys_title", defaultPerRow: 4)
+            .AddToggle(
+                CountdownPull,
+                "ai.nin.countdown_pull", // 倒计时预备水遁开怪
+                "ai.nin.short.countdown_pull", // 倒计时开怪
+                defaultValue: false,
+                sectionKey: "ai.nin.section.pull", // 开怪设置
+                descriptionKey: "ai.nin.countdown_pull_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                Potion,
+                "ai.nin.potion", // 双数分钟爆发使用巧力药
+                "ai.nin.short.potion", // 爆发药
+                defaultValue: false,
+                sectionKey: "ai.nin.section.combat", // 战斗控制
+                descriptionKey: "ai.nin.potion_hint",
+                includeInOverlay: true)
+            .AddToggleSetting(
+                AutoTrueNorth,
+                "ai.nin.auto_true_north", // 自动真北身位补偿
+                defaultValue: true,
+                sectionKey: "ai.nin.section.combat", // 战斗控制
+                descriptionKey: "ai.nin.auto_true_north_hint")
+            .AddHotkey(
+                HotkeyFeint,
+                "ai.nin.hotkey.feint", // 牵制
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyFeint),
+                iconActionId: NinjaActions.Feint.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyShadeShift,
+                "ai.nin.hotkey.shade_shift", // 残影
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyShadeShift),
+                iconActionId: NinjaActions.ShadeShift.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyTrueNorth,
+                "ai.nin.hotkey.true_north", // 真北
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyTrueNorth),
+                iconActionId: NinjaActions.TrueNorth.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyArmsLength,
+                "ai.nin.hotkey.arms_length", // 亲疏自行
+                new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyArmsLength),
+                iconActionId: NinjaActions.ArmsLength.CanonicalId,
+                includeInOverlay: true)
+            .AddChangelog(
+                "4.1.0",
+                "2026-12-11",
+                "ai.nin.changelog.4_1_0.title",
+                "ai.nin.changelog.4_1_0.ui",
+                "ai.nin.changelog.4_1_0.debug")
+            .AddChangelog(
+                "4.0.0",
+                "2026-11-28",
+                "ai.nin.changelog.4_0_0.title",
+                "ai.nin.changelog.4_0_0.priority",
+                "ai.nin.changelog.4_0_0.timeline")
+            .Build();
+}

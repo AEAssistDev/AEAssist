@@ -1,0 +1,67 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.JobPack.Dancer.DancerActions;
+using static AEAssist4.JobPack.Dancer.DancerJobFacts;
+
+namespace AEAssist.ACR.DancerAI;
+
+/// <summary>响应宿主识别的团伤：优先防守之桑巴，其次在适当时机补即兴表演或治疗之华尔兹。</summary>
+internal static class DancerMitigation
+{
+    private const long MitigationApplicationMs = 650;
+    private const long CuringWaltzLeadMs = 1_800;
+
+    public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    {
+        if (!RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
+            || remaining <= MitigationApplicationMs
+            || !DancerPolicy.TryState(frame, out var level, out var gauge))
+        {
+            return null;
+        }
+
+        var self = frame.Player.ObjectId;
+        if (!RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining)
+            && level >= ShieldSambaLevel
+            && FrameQuery.ActionReady(frame, ShieldSamba.Key))
+        {
+            return new(ShieldSamba.Key, ActionTarget.Self);
+        }
+
+        if (!gauge.IsDancing
+            && FrameQuery.OwnedStatusRemaining(frame, self, ImprovisationStatus) > 0
+            && FrameQuery.ActionReady(frame, ImprovisedFinish.Key))
+        {
+            return new(ImprovisedFinish.Key, ActionTarget.Self);
+        }
+
+        if (level >= CuringWaltzLevel
+            && remaining <= CuringWaltzLeadMs
+            && FrameQuery.ActionReady(frame, CuringWaltz.Key)
+            && NeedsCuringWaltz(frame))
+        {
+            return new(CuringWaltz.Key, ActionTarget.Self);
+        }
+
+        return null;
+    }
+
+    private static bool NeedsCuringWaltz(ICombatFrame frame)
+    {
+        if (FrameQuery.HpPercent(frame.Player) is < 90)
+            return true;
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId == 0 || member.IsDead == true)
+                continue;
+            if (FrameQuery.HpPercent(member) is < 90
+                && FrameQuery.HitboxDistanceYalms(frame.Player, member) is <= CuringWaltzRadius)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

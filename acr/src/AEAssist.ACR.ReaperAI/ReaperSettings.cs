@@ -1,0 +1,94 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.JobPack.Reaper.ReaperActions;
+
+namespace AEAssist.ACR.ReaperAI;
+
+/// <summary>钐镰客面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配开关、热键、更新日志与浮层窗格。</summary>
+internal static class ReaperSettings
+{
+    public const string CountdownPull = "countdown-pull";
+    public const string AutoSoulsow = "auto-soulsow";
+    public const string Potion = "potion";
+
+    public const string HotkeyFeint = ReaperCommands.CommandMitPartyFeint;
+    public const string HotkeyArcaneCrest = ReaperCommands.CommandMitSelfArcaneCrest;
+    public const string HotkeyTrueNorth = ReaperCommands.CommandUtilTrueNorth;
+    public const string HotkeyArmsLength = ReaperCommands.CommandUtilAntiKb;
+
+    public const string OverlayPaneControls = "controls";
+    public const string OverlayPaneHotkeys = "hotkeys";
+
+    /// <summary>钐镰客声明的完整 UI、热键、更新日志与浮层窗格。</summary>
+    public static readonly RotationUi Ui = BuildUi();
+
+    private static RotationUi BuildUi() =>
+        new AcrStandardUiBuilder()
+            .ConfigureControlsPane(OverlayPaneControls, "ai.rpr.overlay.controls_title", defaultPerRow: 4)
+            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.rpr.overlay.hotkeys_title", defaultPerRow: 4)
+            .AddToggle(
+                CountdownPull,
+                "ai.rpr.countdown_pull", // 倒计时勾刃开怪
+                "ai.rpr.short.countdown_pull", // 倒计时勾刃
+                defaultValue: true,
+                sectionKey: "ai.rpr.section.opener", // 开怪与准备
+                descriptionKey: "ai.rpr.countdown_pull_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                AutoSoulsow,
+                "ai.rpr.auto_soulsow", // 脱战自动播魂种
+                "ai.rpr.short.auto_soulsow", // 自动播魂种
+                defaultValue: true,
+                sectionKey: "ai.rpr.section.opener", // 开怪与准备
+                descriptionKey: "ai.rpr.auto_soulsow_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                Potion,
+                "ai.rpr.potion", // 爆发窗口使用力量药
+                "ai.rpr.short.potion", // 爆发药
+                defaultValue: false,
+                sectionKey: "ai.rpr.section.combat", // 战斗控制
+                descriptionKey: "ai.rpr.potion_hint",
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyFeint,
+                "ai.rpr.hotkey.feint", // 牵制
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyFeint),
+                iconActionId: Feint.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyArcaneCrest,
+                "ai.rpr.hotkey.arcane_crest", // 神秘纹
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyArcaneCrest),
+                iconActionId: ArcaneCrest.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyTrueNorth,
+                "ai.rpr.hotkey.true_north", // 真北
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyTrueNorth),
+                iconActionId: TrueNorth.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyArmsLength,
+                "ai.rpr.hotkey.arms_length", // 亲疏自行
+                new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyArmsLength),
+                iconActionId: ArmsLength.CanonicalId,
+                includeInOverlay: true)
+            .AddChangelog(
+                "4.1.0",
+                "2026-12-11",
+                "ai.rpr.changelog.4_1_0.title",
+                "ai.rpr.changelog.4_1_0.ui",
+                "ai.rpr.changelog.4_1_0.debug")
+            .AddChangelog(
+                "4.0.0",
+                "2026-11-28",
+                "ai.rpr.changelog.4_0_0.title",
+                "ai.rpr.changelog.4_0_0.priority",
+                "ai.rpr.changelog.4_0_0.timeline")
+            .Build();
+}

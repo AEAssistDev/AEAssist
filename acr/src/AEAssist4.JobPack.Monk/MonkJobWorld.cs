@@ -1,0 +1,51 @@
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.JobPack.Monk.MonkJobFacts;
+
+namespace AEAssist4.JobPack.Monk;
+
+/// <summary>离线模拟中的国服武僧动作表、自定义量谱、红莲/金兰增伤与疾风迅雷复唱。</summary>
+public sealed class MonkJobWorld : IJobWorld
+{
+    internal static readonly IReadOnlyList<SimulatedDamageModifier> Damage =
+    [
+        new(RiddleOfFireStatus, SimulatedDamageSide.Player, RiddleOfFireDamageMultiplier),
+        new(BrotherhoodStatus, SimulatedDamageSide.Player, BrotherhoodDamageMultiplier, PartyWide: true)
+    ];
+
+    public IReadOnlyList<SimulatedActionSpec> Actions { get; } = MonkActionTable.ForLevel(MaxLevel);
+    public SimulatedActionSpec? Potion => null;
+    public JobWorldTiming Timing { get; } = new() { GcdRecastMs = 2_000f };
+    public IReadOnlyList<SimulatedGaugeRule> GaugeRules => [];
+    public IReadOnlyList<SimulatedDamageModifier> DamageModifiers => Damage;
+    public IReadOnlyList<SimulatedRateModifier> RateModifiers => [];
+    public IReadOnlyList<SimulatedPotencyScaling> PotencyScalings => [];
+    public IReadOnlyList<SimulatedLinearPotencyScaling> LinearPotencyScalings => [];
+    public IReadOnlyList<SimulatedHitScaling> HitScalings => [];
+    public IJobSimulationHooks SimulationHooks { get; } = new MonkSimulationHooks();
+    public IReadOnlyList<CustomGaugeFieldMetadata> CustomGaugeFields => MonkGaugeModel.Fields;
+
+    public JobGaugeModel CreateGaugeModel() => new MonkGaugeModel();
+
+    public IReadOnlyList<SimulatedActionSpec> ActionsForLevel(byte level) =>
+        level == MaxLevel ? Actions : MonkActionTable.ForLevel(level);
+
+    public bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
+    {
+        value = 0;
+        return false;
+    }
+
+    public bool TryGetActionId(string catalogKey, out uint? actionId)
+    {
+        foreach (var entry in MonkActions.Catalog.Entries)
+        {
+            if (!string.Equals(entry.Key.Value, catalogKey, StringComparison.Ordinal))
+                continue;
+            actionId = entry.Kind == ActionKind.Potion ? null : entry.CanonicalId;
+            return true;
+        }
+
+        actionId = null;
+        return false;
+    }
+}

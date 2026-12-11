@@ -1,0 +1,48 @@
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.CombatRoutine.Contracts.ActionTargetCompatibility;
+
+namespace AEAssist4.JobPack.Beastmaster;
+
+/// <summary>驯兽师（7.56/7.58）稳定动作键与国服 PvE 动作 ID 目录。</summary>
+public static class BeastmasterActions
+{
+    public static readonly ActionCatalogEntry Smash = Gcd("smash", 44879);
+    public static readonly ActionCatalogEntry Capture = Gcd("capture", 44880);
+    public static readonly ActionCatalogEntry Battlehorn1 = Ogcd("battlehorn-1", 44881);
+    public static readonly ActionCatalogEntry Inspect = Ogcd("inspect", 44882, Hostile);
+    public static readonly ActionCatalogEntry Bite = Gcd("bite", 44883);
+    public static readonly ActionCatalogEntry MountainBuster = Gcd("mountain-buster", 44884);
+    public static readonly ActionCatalogEntry ShieldSplitter = Gcd("shield-splitter", 44885);
+    public static readonly ActionCatalogEntry BeastTech = Gcd("beast-tech", 44886, Self);
+    public static readonly ActionCatalogEntry ColdWind = Gcd("cold-wind", 44887);
+    public static readonly ActionCatalogEntry SpinningAxe = Gcd("spinning-axe", 44888);
+    public static readonly ActionCatalogEntry GaleAxe = Gcd("gale-axe", 44889);
+    public static readonly ActionCatalogEntry Release = Ogcd("release", 44890);
+    public static readonly ActionCatalogEntry FinalSting = Ogcd("final-sting", 44891, Hostile) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Battlehorn2 = Ogcd("battlehorn-2", 44892);
+    public static readonly ActionCatalogEntry ShieldBash = Ogcd("shield-bash", 44893, Hostile) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry Battlehorn3 = Ogcd("battlehorn-3", 44894);
+    public static readonly ActionCatalogEntry Borrow = Ogcd("borrow", 44895);
+    public static readonly ActionCatalogEntry Cheering = Ogcd("cheering", 44904);
+    public static readonly ActionCatalogEntry Encouragement = Ogcd("encouragement", 44905);
+    public static readonly ActionCatalogEntry SignatureMove = Ogcd("signature-move", 47093, Hostile);
+    public static readonly ActionCatalogEntry Potion = new(new("potion"), ActionKind.Potion, 0, Self, false);
+
+    public static readonly ActionCatalog Catalog = new([
+        Smash, Bite, ShieldSplitter,
+        MountainBuster, ColdWind, SpinningAxe, GaleAxe,
+        Battlehorn1, Battlehorn2, Battlehorn3,
+        SignatureMove, Release, Borrow, BeastTech,
+        ShieldBash, Encouragement, Cheering, FinalSting,
+        Capture, Inspect, Potion
+    ]);
+
+    /// <summary>校验解析后的原生动作 ID 是否命中目录条目。</summary>
+    public static bool Accepts(in ActionCatalogEntry entry, uint id) => id == entry.CanonicalId;
+
+    private static ActionCatalogEntry Gcd(string key, uint id, ActionTargetCompatibility target = Hostile) =>
+        new(new(key), ActionKind.Gcd, id, target, false);
+
+    private static ActionCatalogEntry Ogcd(string key, uint id, ActionTargetCompatibility target = Self) =>
+        new(new(key), ActionKind.Ogcd, id, target, false);
+}

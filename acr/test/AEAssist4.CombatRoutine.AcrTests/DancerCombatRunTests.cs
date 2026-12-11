@@ -1,0 +1,492 @@
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text.Json;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.JobPack;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>通过真实包加载和宿主调度验证舞者从选伴、双色/四色起舞到爆发倾泻、减伤命令与包产物的全链路行为。</summary>
+[Collection(CoreLoggerSinkCollection.Name)]
+public sealed class DancerCombatRunTests
+{
+    private const ulong Enemy = 10;
+    private const ulong FirstAlly = 20;
+    private const string PackageFolder = "DancerAI";
+    private const string RotationKey = "AEAssist.ACR.DancerAI::ai.dnc";
+
+    private const uint CascadeId = 15989;
+    private const uint FountainId = 15990;
+    private const uint ReverseCascadeId = 15991;
+    private const uint FountainfallId = 15992;
+    private const uint WindmillId = 15993;
+    private const uint BladeshowerId = 15994;
+    private const uint StandardStepId = 15997;
+    private const uint TechnicalStepId = 15998;
+    private const uint DoubleStandardFinishId = 16192;
+    private const uint QuadrupleTechnicalFinishId = 16196;
+    private const uint SaberDanceId = 16005;
+    private const uint ClosedPositionId = 16006;
+    private const uint FanDanceId = 16007;
+    private const uint FanDanceIIId = 16008;
+    private const uint FanDanceIIIId = 16009;
+    private const uint DevilmentId = 16011;
+    private const uint ShieldSambaId = 16012;
+    private const uint FlourishId = 16013;
+    private const uint ImprovisationId = 16014;
+    private const uint CuringWaltzId = 16015;
+    private const uint TillanaId = 25790;
+    private const uint FanDanceIVId = 25791;
+    private const uint StarfallDanceId = 25792;
+    private const uint LastDanceId = 36983;
+    private const uint FinishingMoveId = 36984;
+    private const uint DanceOfTheDawnId = 36985;
+    private const uint ArmsLengthId = 7548;
+
+    private const uint SilkenSymmetryStatus = 2693;
+    private const uint SilkenFlowStatus = 2694;
+    private const uint StandardFinishStatus = 1821;
+    private const uint TechnicalFinishStatus = 1822;
+    private const uint ClosedPositionStatus = 1823;
+    private const uint TacticianStatus = 1951;
+
+    [Fact]
+    public void JobPackExposesMatchingFactsHashGaugeClientTimelineFieldsAndProbe()
+    {
+        var pack = LoadJobPack();
+        Assert.Equal("dancer", pack.Id);
+        Assert.Equal(JobId.Dancer, pack.Job);
+        Assert.Equal(JobGaugeKind.Dancer, pack.GaugeKind);
+
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Dancer.DancerJobFacts", throwOnError: true)!;
+        var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
+        var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
+        Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
+            $"FactsHash mismatch. Expected '{computedHash}', actual '{pack.FactsHash}'.");
+
+        JobPackRegistry.Register(pack);
+        try
+        {
+            var world = new SimulatedCombatWorld();
+            world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dancer, Level = 100, Role = JobRole.RangedDps });
+            world.DeclareRange(pack.World.ActionsForLevel(100));
+            world.SetGauge(new(JobGaugeKind.Dancer, 1, null)
+            {
+                Dancer = new(65, 3, 2, true, 15999)
+            });
+
+            Assert.True(world.TryReadGauge(out var payload));
+            Assert.True(pack.Client.TryReadTimelineField(payload, "esprit", out var esprit));
+            Assert.Equal(65, esprit);
+            Assert.True(pack.Client.TryReadTimelineField(payload, "feathers", out var feathers));
+            Assert.Equal(3, feathers);
+            Assert.True(pack.Client.TryReadTimelineField(payload, "completedSteps", out var steps));
+            Assert.Equal(2, steps);
+            Assert.True(pack.Client.TryReadTimelineField(payload, "isDancing", out var dancing));
+            Assert.Equal(1, dancing);
+            Assert.True(pack.Client.TryReadTimelineField(payload, "nextStepActionId", out var nextStep));
+            Assert.Equal(15999, nextStep);
+            Assert.False(pack.Client.TryReadTimelineField(default, "esprit", out _));
+
+            var sink = new ProbeSink();
+            pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobPack.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+            Assert.Contains("gauge=Dancer | esprit=65 | feathers=3 | completedSteps=2 | isDancing=1 | nextStepActionId=15999",
+                Assert.Single(sink.Rows));
+        }
+        finally
+        {
+            JobPackRegistry.Unregister("dancer");
+            JobPacks.RegisterAll();
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    [InlineData(76)]
+    [InlineData(100)]
+    public void LevelSyncUsesNativeKitAndCompletesDancesCleanly(byte level)
+    {
+        var world = World(level, Ally(FirstAlly, 2, JobId.Dragoon, JobRole.MeleeDps));
+        world.DeclareParty(SimulatedPartySpec.Default);
+
+        var run = Run(world, 25_000);
+
+        if (level < 15)
+        {
+            Assert.Contains(run, a => a.ActualId == CascadeId);
+            Assert.DoesNotContain(run, a => a.ActualId == StandardStepId);
+            return;
+        }
+
+        if (level < 70)
+        {
+            Assert.Contains(run, a => a.ActualId == StandardStepId);
+            Assert.Contains(run, a => a.ActualId == DoubleStandardFinishId);
+            Assert.DoesNotContain(run, a => a.ActualId == TechnicalStepId);
+            return;
+        }
+
+        Assert.Contains(run, a => a.ActualId == ClosedPositionId && a.TargetObjectId == FirstAlly);
+        Assert.Contains(run, a => a.ActualId == TechnicalStepId);
+        Assert.Contains(run, a => a.ActualId == QuadrupleTechnicalFinishId);
+        Assert.Contains(run, a => a.ActualId == DevilmentId);
+        Assert.Contains(run, a => a.ActualId == FlourishId);
+        Assert.Contains(run, a => a.ActualId == SaberDanceId || a.ActualId == DanceOfTheDawnId);
+        Assert.True(world.PartyBuffDamage > 0, "Expected Technical Finish +5% party buff to contribute party buff damage.");
+
+        if (level == 100)
+        {
+            Assert.Contains(run, a => a.ActualId == TillanaId);
+            Assert.Contains(run, a => a.ActualId == StarfallDanceId);
+            Assert.Contains(run, a => a.ActualId == FinishingMoveId);
+            Assert.Contains(run, a => a.ActualId == LastDanceId);
+            Assert.Contains(run, a => a.ActualId == DanceOfTheDawnId);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AutoClosedPositionFollowsMeleeOverRangedOverCasterOverTank(bool includeMelee)
+    {
+        PartyMemberSnapshot[] party = includeMelee
+            ?
+            [
+                Ally(FirstAlly, 2, JobId.Paladin, JobRole.Tank),
+                Ally(FirstAlly + 1, 3, JobId.WhiteMage, JobRole.Healer),
+                Ally(FirstAlly + 2, 4, JobId.Pictomancer, JobRole.MagicDps),
+                Ally(FirstAlly + 3, 5, JobId.Bard, JobRole.RangedDps),
+                Ally(FirstAlly + 4, 6, JobId.Dragoon, JobRole.MeleeDps)
+            ]
+            :
+            [
+                Ally(FirstAlly, 2, JobId.Paladin, JobRole.Tank),
+                Ally(FirstAlly + 1, 3, JobId.WhiteMage, JobRole.Healer),
+                Ally(FirstAlly + 2, 4, JobId.Pictomancer, JobRole.MagicDps),
+                Ally(FirstAlly + 3, 5, JobId.Bard, JobRole.RangedDps)
+            ];
+
+        var world = World(100, party);
+        var run = Run(world, 10_000);
+
+        var expectedTarget = includeMelee ? FirstAlly + 4 : FirstAlly + 3;
+        var partnerCast = Assert.Single(run, a => a.ActualId == ClosedPositionId);
+        Assert.Equal(expectedTarget, partnerCast.TargetObjectId);
+        Assert.True(world.TryGetStatus(ClosedPositionStatus, (uint)world.Player.ObjectId, out _));
+    }
+
+    [Fact]
+    public void AutoClosedPositionPrefersCasterOverTankWhenNoMeleeOrRangedPresent()
+    {
+        var world = World(100,
+            Ally(FirstAlly, 2, JobId.Paladin, JobRole.Tank),
+            Ally(FirstAlly + 1, 3, JobId.WhiteMage, JobRole.Healer),
+            Ally(FirstAlly + 2, 4, JobId.Pictomancer, JobRole.MagicDps));
+
+        var run = Run(world, 10_000);
+
+        var partnerCast = Assert.Single(run, a => a.ActualId == ClosedPositionId);
+        Assert.Equal(FirstAlly + 2, partnerCast.TargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(1, true, false)]
+    [InlineData(2, true, true)]
+    [InlineData(3, true, true)]
+    [InlineData(3, false, false)]
+    public void AoeFillerRequiresTwoPlusNearbyTargetsAndRespectsAoeToggle(int enemyCount, bool aoeEnabled, bool expectAoeFiller)
+    {
+        var world = World(50);
+        var enemies = Enumerable.Range(0, enemyCount).Select(i => Hostile(Enemy + (ulong)i, 3f + i * 0.5f)).ToArray();
+        world.SetEntities([Self(), .. enemies]);
+        world.SetEnemyList(enemies.Select(e => e.Snapshot.ObjectId).ToArray());
+        // 冷却标准舞步以确保观测到基础连击分支（风车 vs 瀑泻）。
+        world.PutOnRecast(StandardStepId, 20_000);
+
+        var run = Run(world, 4_000, burstEnabled: false, aoeEnabled: aoeEnabled);
+
+        Assert.Equal(expectAoeFiller, run.Any(a => a.ActualId is WindmillId or BladeshowerId));
+        if (!expectAoeFiller)
+            Assert.Contains(run, a => a.ActualId is CascadeId or FountainId);
+    }
+
+    [Fact]
+    public void StandardizedCommandsAndMitigationBehaveProperly()
+    {
+        var pack = LoadJobPack();
+        JobPackRegistry.Register(pack);
+        try
+        {
+            var packageDir = PackageDirectory();
+            var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(packageDir, "DancerAI.dll"));
+            var packageType = asm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+            var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+            var info = Assert.Single(package.GetRotations());
+            var rotation = package.CreateRotation(info.RotationId);
+            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
+            var frozen = rotation.Freeze();
+
+            string[] expectedCommands = ["mit.party.shield_samba", "mit.party.improvisation", "mit.party.curing_waltz", "util.anti_kb"];
+            foreach (var cmd in expectedCommands)
+            {
+                Assert.Contains(cmd, manifest.CommandNames);
+                Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler for '{cmd}'.");
+                Assert.NotNull(frozen.Commands.Single(c => c.Name == cmd).Spec);
+            }
+
+            // 未被远敏团减覆盖时自动减伤选择防守之桑巴；已被策动覆盖时跳过。
+            var world = World(100, Ally(FirstAlly, 2, JobId.Warrior, JobRole.Tank));
+            InRotation(world, mitigate: true, (host, combat, _) =>
+            {
+                combat.IsEnabled = true;
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                var frame = combat.Snapshot.LastFrame;
+                var ctx = new TestCallbackContext();
+
+                var action = frozen.Mitigation!(frame, ctx, new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
+                Assert.NotNull(action);
+                Assert.Equal("shield-samba", action!.Value.ActionKey.Value);
+
+                world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, TacticianStatus, FirstAlly, 10_000, 1)]);
+                host.MockFramework.TriggerFrame();
+                var covered = frozen.Mitigation!(combat.Snapshot.LastFrame, ctx, new MitigationRequest(Enemy, 1, combat.Snapshot.LastFrame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
+                Assert.Null(covered);
+                return 0;
+            });
+        }
+        finally
+        {
+            JobPackRegistry.Unregister("dancer");
+            JobPacks.RegisterAll();
+        }
+    }
+
+    [Fact]
+    public void CountdownOpenerPreDancesStandardStepAndPullsWithDoubleStandardFinish()
+    {
+        var ally = Ally(FirstAlly, 2, JobId.Dragoon, JobRole.MeleeDps);
+        var world = World(100, ally);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 16_000 });
+        world.SetEntities([
+            Entity(SimulatedPlayer.Default.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100_000, inCombat: false),
+            Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000, dummy: true, inCombat: false),
+            PartyEntity(ally)
+        ]);
+
+        InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            combat.IsEnabled = true;
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+
+            for (long elapsed = 0; elapsed <= 16_400; elapsed += 200)
+            {
+                world.Advance(200);
+                if (elapsed >= 16_000 && world.Encounter.InCombat != true)
+                {
+                    world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
+                }
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            var ids = world.UseLog.Select(x => x.ActionId).ToArray();
+            Assert.Contains(ClosedPositionId, ids);
+            Assert.Contains(StandardStepId, ids);
+            Assert.Contains(DoubleStandardFinishId, ids);
+            Assert.True(world.TryGetStatus(StandardFinishStatus, (uint)world.Player.ObjectId, out long _));
+            Assert.Equal(0u, world.LastFailureActionId);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void PackageOutputHygieneAndSymmetricLocalizationMatchProductionContract()
+    {
+        var dir = PackageDirectory();
+        Assert.True(File.Exists(Path.Combine(dir, "DancerAI.dll")));
+        Assert.True(File.Exists(Path.Combine(dir, "DancerAI.jobpack.dll")));
+        Assert.True(File.Exists(Path.Combine(dir, "AEAssist4.ACR.Common.dll")));
+        Assert.True(File.Exists(Path.Combine(dir, "timeline-api.json")));
+        Assert.True(File.Exists(Path.Combine(dir, "timeline-api.md")));
+
+        var files = Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly)
+            .Select(Path.GetFileName)
+            .ToArray();
+        Assert.DoesNotContain("AEAssist4.CombatRoutine.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.JobPack.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.ImGuiEx.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain(files, f => f is not null && f.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase));
+
+        var srcDir = Path.Combine(RepositoryRoots.OutputRoot(), "acr", "src", "AEAssist.ACR.DancerAI", "loc");
+        using var zh = JsonDocument.Parse(File.ReadAllText(Path.Combine(srcDir, "zh-CN.json")));
+        using var en = JsonDocument.Parse(File.ReadAllText(Path.Combine(srcDir, "en.json")));
+        var zhKeys = zh.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        var enKeys = en.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Assert.Equal(zhKeys, enKeys);
+        Assert.NotEmpty(zhKeys);
+    }
+
+    internal static IJobPack LoadJobPack()
+    {
+        var path = Path.Combine(PackageDirectory(), "DancerAI.jobpack.dll");
+        Assert.True(File.Exists(path), $"Built jobpack not found: {path}");
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+        var packType = asm.GetTypes()
+            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        return (IJobPack)Activator.CreateInstance(packType)!;
+    }
+
+    internal static string PackageDirectory() =>
+        Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
+
+    internal static void InstallPackageInto(string acrRootDirectory)
+    {
+        var sourceRoot = PackageDirectory();
+        var destination = Path.Combine(acrRootDirectory, PackageFolder);
+        Directory.CreateDirectory(destination);
+        foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceRoot, source);
+            var target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target, overwrite: true);
+        }
+    }
+
+    private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
+    {
+        var pack = LoadJobPack();
+        JobPackRegistry.Register(pack);
+        var world = new SimulatedCombatWorld();
+        world.DeclareProcSeed(1);
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dancer, Level = 100, Role = JobRole.RangedDps });
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
+        world.DeclareRange(pack.World.ActionsForLevel(level));
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        world.DeclareRateModifiers([.. pack.World.RateModifiers]);
+        world.SetGauge(pack.World.CreateGaugeModel().GetPayload());
+        world.SetCurrentTarget(Enemy);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
+        world.SetParty(allies);
+        world.SetEntities([Self(), Hostile(Enemy, 3, dummy: true), .. allies.Select(PartyEntity)]);
+        return world;
+    }
+
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false,
+        bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null) =>
+        InRotation(world, mitigate, (host, combat, _) =>
+        {
+            combat.IsBurstEnabled = burstEnabled;
+            combat.IsAoeEnabled = aoeEnabled;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < duration; elapsed += 100)
+            {
+                world.Advance(100);
+                if (world.Encounter.InCombat == true && (timeline is not null || world.Encounter.CombatElapsedMs is not null))
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        }, timeline);
+
+    private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate,
+        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null)
+    {
+        var pack = LoadJobPack();
+        JobPackRegistry.Register(pack);
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+                overrides.AddSingleton(timeline);
+            }
+        });
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            InstallPackageInto(manager.AcrRootDirectory);
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey(RotationKey));
+            var configuration = App.Resolve<Configuration>();
+            configuration.TargetSelector.Enabled = false;
+            configuration.CombatRoutine.AutoMitigation = mitigate;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            host.MockFramework.TriggerFrame();
+            return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);
+        }
+        finally
+        {
+            core.Dispose();
+            JobPackRegistry.Unregister("dancer");
+            JobPacks.RegisterAll();
+        }
+    }
+
+    private static PartyMemberSnapshot Ally(ulong id, byte slot, JobId job, JobRole role) =>
+        new(slot, id, job, 100, 100_000, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(2 + slot, 0, 0), Role = role };
+
+    private static SimEntity Self() => Entity(SimulatedPlayer.Default.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100_000);
+
+    private static SimEntity Hostile(ulong id, float x, bool dummy = false) =>
+        Entity(id, CombatEntityCategory.Hostile, new Vector3(x, 0, 0), 100_000, dummy);
+
+    private static SimEntity PartyEntity(PartyMemberSnapshot member) =>
+        Entity(member.ObjectId, CombatEntityCategory.PartyMember, member.PositionYalms!.Value, member.CurrentHp!.Value);
+
+    private static SimEntity Entity(ulong id, CombatEntityCategory category, Vector3 position, uint hp, bool dummy = false, bool inCombat = true) =>
+        new(new(id, (uint)id, category, position, 0.5f, 0, null, false, null, null, true,
+            category == CombatEntityCategory.Hostile, hp == 0, inCombat, hp, Math.Max(100_000, hp),
+            10_000, 10_000, null, IsDummy: dummy), $"Actor {id}");
+
+    private sealed class ProbeSink : JobPack.IJobProbeSink
+    {
+        public List<string> Rows { get; } = [];
+        public void Append(string channel, string line) => Rows.Add(line);
+    }
+
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+
+    private sealed class TestCallbackContext : ICallbackContext
+    {
+        public long ExecutionEpoch => 0;
+        public InvocationIdentity Invocation => default;
+        public bool TryGetSetting(string key, out SettingValue value)
+        {
+            value = SettingValue.FromBool(true);
+            return true;
+        }
+    }
+}

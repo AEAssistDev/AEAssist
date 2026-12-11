@@ -1,0 +1,105 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.JobPack.Gunbreaker;
+
+[assembly: CombatRoutinePackage("AEAssist.ACR.GunbreakerAI", ContractVersion = CombatRoutineContractVersion.Current)]
+
+namespace AEAssist.ACR.GunbreakerAI;
+
+/// <summary>注册覆盖 1–100 级 PvE 等级同步的绝枪战士循环。</summary>
+public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePackageHost
+{
+    private static readonly RotationId RotationId = new("ai.gnb");
+    private readonly AcrTimelineView _timeline = new();
+    private ICombatRoutineHostAbilities? _host;
+    private ICombatTimeline? _timelineSource;
+
+    public PackageId PackageId => new("AEAssist.ACR.GunbreakerAI");
+
+    public IReadOnlyList<RotationInfo> GetRotations() =>
+        [new(RotationId, "Gunbreaker", "AEAssist4", [JobId.Gunbreaker], MinLevel: 1, MaxLevel: 100)];
+
+    public void Start(ICombatRoutineHostAbilities host)
+    {
+        _host = host;
+        _timelineSource = host.Services.Get<ICombatTimeline>();
+        _timeline.Refresh(_timelineSource);
+    }
+
+    public void Stop()
+    {
+        _host = null;
+        _timelineSource = null;
+        _timeline.Reset();
+    }
+
+    public Rotation CreateRotation(RotationId rotationId)
+    {
+        if (rotationId != RotationId)
+            throw new ArgumentOutOfRangeException(nameof(rotationId));
+
+        _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
+        _timeline.Refresh(_timelineSource);
+        var debugState = new GunbreakerDebugState();
+        var debugPanel = new GunbreakerDebugPanel(debugState);
+
+        return Rotation.Create()
+            .ActionCatalog(GunbreakerActions.Catalog)
+            .Ui(GunbreakerSettings.Ui)
+            .StandalonePanels(debugPanel)
+            .Command(GunbreakerCommands.ShirkOtherTank, GunbreakerCommands.SpecShirkOtherTank)
+            .Command("mit.party.reprisal", GunbreakerCommands.MitPartyReprisal, GunbreakerCommands.SpecMitPartyReprisal)
+            .Command("mit.party.heart_of_light", GunbreakerCommands.MitPartyHeartOfLight, GunbreakerCommands.SpecMitPartyHeartOfLight)
+            .Command("mit.self.rampart", GunbreakerCommands.MitSelfRampart, GunbreakerCommands.SpecMitSelfRampart)
+            .Command("mit.self.nebula", GunbreakerCommands.MitSelfNebula, GunbreakerCommands.SpecMitSelfNebula)
+            .Command("mit.self.camouflage", GunbreakerCommands.MitSelfCamouflage, GunbreakerCommands.SpecMitSelfCamouflage)
+            .Command("mit.self.heart_of_corundum", GunbreakerCommands.MitSelfHeartOfCorundum, GunbreakerCommands.SpecMitSelfHeartOfCorundum)
+            .Command("mit.self.aurora", GunbreakerCommands.MitSelfAurora, GunbreakerCommands.SpecMitSelfAurora)
+            .Command("mit.self.superbolide", GunbreakerCommands.MitSelfSuperbolide, GunbreakerCommands.SpecMitSelfSuperbolide)
+            .Command("mit.ally.heart_of_corundum", GunbreakerCommands.MitAllyHeartOfCorundum, GunbreakerCommands.SpecMitAllyHeartOfCorundum)
+            .Command("mit.ally.aurora", GunbreakerCommands.MitAllyAurora, GunbreakerCommands.SpecMitAllyAurora)
+            .Command("util.anti_kb", GunbreakerCommands.UtilAntiKb, GunbreakerCommands.SpecUtilAntiKb)
+            .Mitigation(GunbreakerDefense.Mitigation)
+            .TankBusterMitigation(GunbreakerDefense.TankBusterMitigation, includePartyTargets: true)
+            .OnEnter(_ =>
+            {
+                _timeline.Refresh(_timelineSource);
+                debugState.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                _timeline.Refresh(_timelineSource);
+                debugState.Observe(frame);
+            })
+            .Resolver(ResolverLane.Pull, "gunbreaker-pull", (frame, context) =>
+            {
+                var result = GunbreakerEnmity.Pull(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "gnb-pull", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Always, "gunbreaker-idle-enmity-ogcd", (frame, context) =>
+            {
+                var result = GunbreakerEnmity.IdleOgcd(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Always, "gnb-idle-enmity", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "gunbreaker-enmity-gcd", (frame, context) =>
+            {
+                var result = GunbreakerEnmity.Gcd(frame, context);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "gnb-enmity-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "gunbreaker-gcd", (frame, context) =>
+            {
+                var result = GunbreakerPolicy.Gcd(frame, context, _timeline);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "gnb-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "gunbreaker-ogcd", (frame, context) =>
+            {
+                var result = GunbreakerPolicy.Ogcd(frame, context, _timeline);
+                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "gnb-ogcd", in result);
+                return result;
+            });
+    }
+}

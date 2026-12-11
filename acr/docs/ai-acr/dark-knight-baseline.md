@@ -1,0 +1,42 @@
+# 暗黑骑士 PvE 循环
+
+适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.DarkKnightAI::ai.drk`，包与职业包位于 `Output/<配置>/ACR/DarkKnightAI/`（`DarkKnightAI.dll`、`DarkKnightAI.jobpack.dll`）。量谱在时间轴 `jobGauge` 中暴露 `blood`、`hasDarkArts`、`darksideRemainingMs`、`shadowRemainingMs`、`deliriumStep` 五个字段。
+
+## 输出与爆发逻辑
+
+- **单体与 AoE**：单体 1–2–3 连击（重斩 → 吸收斩 → 噬魂斩）维持魔力与暗血；自身周围 5 码内的可攻击敌人达到 3 个（迷宫小怪场景达到 2 个）时切换释放 → 刚魂。首领战中同时覆盖首领与至少两个其他目标时优先范围消费。
+- **暗血与血乱三连**：62–95 级用血溅 / 寂灭消费暗血；68–95 级血乱提供 3 层免费血溅 / 寂灭；96 级及以上血乱开启后依次打出 **血红乱 → 报应 → 戮山**（群体切 **刺穿**）。常规期仅在下一连击或嗜血将溢出 100 暗血时泄出，并在团辅与终战窗口倾泻。
+- **暗黑与魔力管理**：通过暗黑锋 / 暗黑波动（74 级升级为暗影锋 / 暗影波动）维持暗黑 +10% 增伤；暗黑剩余 `<= 5s`（或停手前 `<= 35s`）、持有暗技（`hasDarkArts`）或魔力接近上限（`>= 8800`）时立即释放；其余时间保留 `3000` MP 用于至黑之夜或团辅窗口集中倾泻。
+- **掠影示现与爆发能力技**：暗黑激活后按团辅与时间轴节奏释放掠影示现（120s，100 级赋予掠影的蔑视预备）、嗜血 / 血乱（60s）、暗影使者（60s×2 充能，团辅倾泻与防满层溢出）、腐秽大地（90s）与腐秽黑暗（86 级）、精雕怒斩 / 吸血深渊（60s 共享复唱）。
+- **团辅与时间轴对齐（`DarkKnightPartyBurst` + `AcrTimelineView`）**：
+  - 优先读取 `RaidBuffQuery.ActiveRemainingMs` 与 `AcrTimelineView` 爆发窗口（开场前 5s 处起手对齐）；停手前（`<= 2 * gcdMs`）抢救临期掠影的蔑视并续期暗黑，终战前（`<= 3 * gcdMs`）倾泻所有暗血、暗影使者与剩余魔力。
+
+## 防御、拉怪与设置
+
+- **自动减伤与深恶痛绝**：宿主的「自动减伤」统一控制自身减伤（行尸走肉、至黑之夜、献奉、暗影卫/暗影墙、弃明投暗、铁壁）、死刑减伤与 AoE 团减（优先覆盖施法者的雪仇，其次暗黑布道）；**自动开启盾姿（深恶痛绝）由宿主统一管理**。
+- **队友死刑与紧急保护**：开启「自动减伤」且达到解锁等级时，对 30 码内受死刑点名或低血量（`<= 50%`）存活队友依次提供至黑之夜与献奉。
+- **命名命令（`CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.dark_missionary`、`mit.self.rampart`、`mit.self.shadow_wall`、`mit.self.dark_mind`、`mit.self.oblation`、`mit.self.blackest_night`、`mit.self.living_dead`、`mit.ally.blackest_night`、`mit.ally.oblation`、`util.anti_kb`。
+- **面板控件与热键（`DarkKnightSettings`）**：
+  - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭）
+  - `countdown-pull`（倒计时伤残开怪，默认关闭）
+  - `potion`（双数分钟爆发力量药，默认关闭）
+  - 热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）：退避给另一名坦克。
+
+## 无头基准回归门禁（`DarkKnightStrategyBenchmarkTests`）
+
+| 场景 | 暗黑覆盖率下限 | rPPS 下限 | 团辅窗口占比下限 | 失败动作 |
+|---|---:|---:|---:|---:|
+| `free`（390s reactive） | `98.5%` | `340.0` | `25.0%` | `0` |
+| `lindwurm`（390s timeline） | `98.5%` | `340.0` | `25.0%` | `0` |
+| `m1s`（515.9s timeline） | `98.5%` | `335.0` | `25.0%` | `0` |
+| `m2s`（573.3s 双目标） | `80.0%` | `180.0` | `12.0%` | `0` |
+
+## 验证
+
+```powershell
+dotnet build acr/src/AEAssist4.JobPack.DarkKnight/AEAssist4.JobPack.DarkKnight.csproj -c Debug -p:Platform=x64
+dotnet build acr/src/AEAssist.ACR.DarkKnightAI/AEAssist.ACR.DarkKnightAI.csproj -c Debug -p:Platform=x64
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr-dir Output/Debug/ACR --acr DarkKnightAI --duration-sec 30
+```
+
+动作、威力与状态核对国服 7.58 客户端数据与官方 [暗黑骑士职业指南](https://na.finalfantasyxiv.com/jobguide/darkknight/)。

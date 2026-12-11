@@ -1,0 +1,47 @@
+# 舞者（7.58 国服）PvE 基线
+
+适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.DancerAI::ai.dnc`，包与职业包位于 `Output/<配置>/ACR/DancerAI/`（`DancerAI.dll`、`DancerAI.jobpack.dll`），职业事实集中在 `DancerJobFacts`。
+
+## 倒计时起手
+
+- 由 `DancerOpener` 声明宿主 plan 运行：倒计时约 16s 自动以闭式舞姿指定舞伴（近战 > 远敏 > 法系 > 防护），约 15s 预跳标准舞步并完成两步舞步，归零前（`<= 0.5s`）打出双色标准舞步结束开怪。
+- 若关闭「倒计时双色标准舞步开怪」（`countdown-pull`）或短倒计时不足以跳完标准舞步，跳过预舞并由战斗循环起手。已进战直接进入常规循环。
+
+## 核心循环（1–100 级）
+
+| 等级 | 阶段变化 |
+|---|---|
+| 1–14 | 瀑泻 → 喷泉 (2) |
+| 15–59 | 15 级标准舞步 + 风车；20 级逆瀑泻；25 级落刃雨；30 级扇舞·序；35/40/45 级升风车/坠喷泉/落血雨；50 级扇舞·破/前冲步；52 级治疗之华尔兹；56 级防守之桑巴 |
+| 60–79 | 60 级闭式舞姿（舞伴）；62 级进攻之探戈；66 级扇舞·急；70 级技巧舞步；72 级百花争艳；76 级剑舞（50 伶俐） |
+| 80–100 | 80 级即兴表演；82 级提拉纳（+50 伶俐）；86 级扇舞·终；88 级防守之桑巴 90s；90 级流星舞；92 级落幕舞；94 级动感舞者威力强化；96 级结束动作；100 级拂晓舞 |
+
+- **起舞状态机**：`gauge.IsDancing` 为真时严格锁定舞步与结束动作——按 `DancerGauge.NextStepActionId`（`15999` 蔷薇曲脚步 / `16000` 小鸟交叠跳 / `16001` 绿叶小踢腿 / `16002` 金冠趾尖转）推进舞步，完成后施放双色标准舞步结束 / 四色技巧舞步结束，绝不在起舞中误插普通战技或进攻型能力技。
+- **爆发窗口与资源调度**：
+  - 70 级起进攻之探戈绑定技巧舞步结束的 20s 团辅窗；百花争艳卡 CD 对齐 2 分钟窗口。
+  - 爆发期内优先消耗 **拂晓舞**（Lv100，1000p）→ **提拉纳**（防 50 伶俐溢出）→ **流星舞**（600p 必暴直）→ **结束动作**（Lv96，850p）→ **剑舞**（540p）→ **落幕舞**（Lv92，540p）。
+  - 非爆发期将伶俐留至 `>= 80` 防溢出，幻扇蓄层至 4 层（或带触发时 3 层）防溢出后在技巧舞步/队友团辅窗集中泄扇舞·终 / 扇舞·急 / 扇舞·序/破。
+- **AoE 与目标覆盖**：
+  - 以自身为圆心 5 米内存在 `>= 2` 名可攻击敌人且开启「启用 AoE」时，填充切换为风车/落刃雨/升风车/落血雨与扇舞·破。
+  - 宿主开启目标选择器时，`DancerTargeting` 按圆形（剑舞/拂晓舞/落幕舞/扇舞·急）、15 米扇形（扇舞·终）与 25×4 米直线（流星舞）评估期望总威力最高的敌对目标。
+
+## 设置、命令、减伤与时间轴联动
+
+- **面板设置（`DancerSettings`）**：
+  - `countdown-pull`（倒计时双色标准舞步开怪，默认开启）
+  - `auto-partner`（自动闭式舞姿，默认开启，按近战 > 远敏 > 法系 > 防护自动指定舞伴）
+- **标准化控制面命令（`DancerCommands`）**：
+  - `mit.party.shield_samba`（防守之桑巴）
+  - `mit.party.improvisation`（即兴表演 / 即兴表演结束）
+  - `mit.party.curing_waltz`（治疗之华尔兹）
+  - `util.anti_kb`（亲疏自行）
+- **自动减伤（`DancerMitigation`）**：识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴，其次在即兴表演期间转即兴表演结束或在临近命中且小队掉血时补治疗之华尔兹。
+- **时间轴与团辅感知**：通过 `AcrTimelineView` 消费 `BurstWindows`、停手窗口（`NextDowntimeInMs`）与终战倾泻（`FightRemainingMs <= 12s`），并结合 `RaidBuffQuery` 感知队友高增伤团辅。`DancerAI.jobpack.dll` 对外提供 `esprit`、`feathers`、`completedSteps`、`isDancing`、`nextStepActionId` 五项时间轴与调试字段。
+
+## 验证
+
+```powershell
+dotnet build acr/src/AEAssist4.JobPack.Dancer/AEAssist4.JobPack.Dancer.csproj -c Debug -p:Platform=x64
+dotnet build acr/src/AEAssist.ACR.DancerAI/AEAssist.ACR.DancerAI.csproj -c Debug -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.DancerCombatRunTests -class AEAssist4.CombatRoutine.Tests.DancerStrategyBenchmarkTests
+```

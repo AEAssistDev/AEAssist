@@ -1,0 +1,35 @@
+# 召唤师 PvE ACR（国服 7.58）
+
+`SummonerAI` 的旋转标识为 `AEAssist.ACR.SummonerAI::ai.smn`，按有效等级覆盖 1–100 级。将 `Output/<配置>/ACR/SummonerAI/` 整个目录交给 AEAssist4，宿主扫描后按职业选择。设置中的「倒计时预读毁荡」默认启用。
+
+- 脱战或长倒计时期间若尚未召唤宝石兽，优先自动补召「宝石兽召唤」。倒计时结束前按实际咏唱时间预读「毁灭 / 毁坏 / 毁荡」对齐零秒开怪。
+- 满级核心循环遵循国服 7.58 四段 60 秒亚灵神周期：**烈日龙神召唤 → 龙神召唤 → 烈日龙神召唤 → 不死鸟召唤**，并在显现期内固定打出 6 个脉冲/核爆 GCD，同步穿插「灼热之光」（120 秒全队 +5% 增伤）、「灼热之闪」（Lv96+）、「烈日龙神迸发 / 龙神迸发 / 不死鸟迸发」、「烈日核爆 / 死星核爆 / 苏生之炎」与「日光普照」（Lv100）。
+- 三蛮神常规按 **泰坦 → 迦楼罗 → 伊弗利特** 顺序调度：泰坦阶段全瞬发穿插「山崩」；迦楼罗阶段自动配合「即刻咏唱」使「螺旋气流」瞬发后接 4 发 1.5 秒「绿宝石之仪」；伊弗利特阶段衔接「深红旋风」与「深红强袭」（显式校验 3 米近战射程），再完成「红宝石之仪」。「毁绝」用于移动垫步、团辅填充及能量吸收前防溢出。
+- 启用宿主目标选择器后，AoE 阶段按预期总威力挑选最优目标集群（常规溅射按 5 米圆、亚灵神暗影核爆/炼狱之炎/灵极核爆按 8 米圆计算），并保留当前硬目标。关闭群攻（`AoeDisabled`）时停用带范围溅射的技能，保留单体亚灵神脉冲、坏死爆发/溃烂爆发与毁荡循环。
+- 开启宿主「自动减伤」后，对 25 米内可达的团伤读条来源优先施放「昏乱」（Lv98+ 为 15 秒），已有昏乱覆盖时主动避让；超出昏乱射程或点名时回落到宝石兽「守护之光」。同时注册标准化命令 `mit.party.addle`、`mit.self.radiant_aegis` 与 `util.anti_kb`（均附 `CommandSpec`）。
+- `SummonerAI.jobpack.dll` 提供 `attunement`、`attunementType`、`aetherflow`、`summonRemainingMs` 与 `readyMask` 五项量谱与时间轴字段。
+
+机制、等级、咏唱/复唱与威力均以国服 7.58 Lumina EXD 为准。
+
+## 策略机制与时间轴感知
+
+- **时间轴前瞻与团辅感知**：通过 `ICombatRoutinePackageHost` 接入 `ICombatTimeline` 与 `AcrTimelineView` 零分配刷新。遵守副本 `BurstWindows`（临近允许爆发窗时顺延「灼热之光」与亚灵神）；临近停手（`NextDowntimeInMs <= 10s`）不开启「灼热之光」，`NextDowntimeInMs <= 8.5s` 不浪费亚灵神，并将即将在停机期间过期的「毁绝预备」提前倾泻以保证 `ExpiredProcs == 0`。同步接入 `RaidBuffQuery.ActiveRemainingMs(..., excludePlayerSource: true)`，在「灼热之光」临近（`<= 16s` 且不影响下次「能量吸收」）时保留以太超流（坏死爆发/溃烂爆发）至团辅内集中打出。
+- **双召唤灼热之光错峰**：检查小队其他召唤师施加在自身或队友身上的「灼热之光（2703）」剩余时间，避免互相覆盖 20 秒 +5% 团辅。
+- **精确 AoE 阈值**：3+ 目标启用「灵极核爆 / 星极核爆 / 炼狱之炎」、「能量抽取」、「痛苦核爆（Lv92+，Lv40–91 为 2+）」及蛮神灾祸/灾变；基础填充「三重灾祸（120p）」在 4+ 目标下优于「毁荡（400p）」。
+
+## 无头基准快照（`SummonerStrategyBenchmarkTests`, `seed=1`）
+
+| Scenario | Mode | rPPS | Support Window Share | DemiAvgGcds | ExpiredProcs | Failed |
+|---|---|---:|---:|---:|---:|---:|
+| free-390 | reactive | `366.39` | `24.24%` | `6.00` | `0` | `0` |
+| lindwurm | timeline | `375.95` | `29.09%` | `6.00` | `0` | `0` |
+| m1s | timeline | `365.23` | `28.82%` | `6.00` | `0` | `0` |
+| m2s | timeline | `335.22` | `20.77%` | `6.00` | `0` | `0` |
+
+## 验证
+
+```powershell
+dotnet build acr/src/AEAssist4.JobPack.Summoner/AEAssist4.JobPack.Summoner.csproj -c Debug -p:Platform=x64
+dotnet build acr/src/AEAssist.ACR.SummonerAI/AEAssist.ACR.SummonerAI.csproj -c Debug -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.SummonerCombatRunTests -class AEAssist4.CombatRoutine.Tests.SummonerStrategyBenchmarkTests
+```

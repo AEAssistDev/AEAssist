@@ -6,6 +6,24 @@ using AEAssist.ACR.BardAI.Core;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.JobPack.Machinist;
+using AEAssist4.JobPack.Astrologian;
+using AEAssist4.JobPack.Beastmaster;
+using AEAssist4.JobPack.BlackMage;
+using AEAssist4.JobPack.BlueMage;
+using AEAssist4.JobPack.Dancer;
+using AEAssist4.JobPack.DarkKnight;
+using AEAssist4.JobPack.Dragoon;
+using AEAssist4.JobPack.Gunbreaker;
+using AEAssist4.JobPack.Monk;
+using AEAssist4.JobPack.Ninja;
+using AEAssist4.JobPack.Paladin;
+using AEAssist4.JobPack.Reaper;
+using AEAssist4.JobPack.RedMage;
+using AEAssist4.JobPack.Sage;
+using AEAssist4.JobPack.Samurai;
+using AEAssist4.JobPack.Scholar;
+using AEAssist4.JobPack.Summoner;
+using AEAssist4.JobPack.Viper;
 using AEAssist4.JobPack.Warrior;
 using AEAssist4.JobPack.WhiteMage;
 using Xunit;
@@ -773,6 +791,24 @@ public sealed class AcrCommonTests
         Assert.Equal(WarriorJobFacts.FactsHash, WarriorJobFacts.ComputeFactsHash());
         Assert.Equal(WhiteMageJobFacts.FactsHash, WhiteMageJobFacts.ComputeFactsHash());
         Assert.Equal(MachinistJobFacts.FactsHash, MachinistJobFacts.ComputeFactsHash());
+        Assert.Equal(PaladinJobFacts.FactsHash, PaladinJobFacts.ComputeFactsHash());
+        Assert.Equal(DarkKnightJobFacts.FactsHash, DarkKnightJobFacts.ComputeFactsHash());
+        Assert.Equal(GunbreakerJobFacts.FactsHash, GunbreakerJobFacts.ComputeFactsHash());
+        Assert.Equal(ScholarJobFacts.FactsHash, ScholarJobFacts.ComputeFactsHash());
+        Assert.Equal(AstrologianJobFacts.FactsHash, AstrologianJobFacts.ComputeFactsHash());
+        Assert.Equal(SageJobFacts.FactsHash, SageJobFacts.ComputeFactsHash());
+        Assert.Equal(DancerJobFacts.FactsHash, DancerJobFacts.ComputeFactsHash());
+        Assert.Equal(BlackMageJobFacts.FactsHash, BlackMageJobFacts.ComputeFactsHash());
+        Assert.Equal(SummonerJobFacts.FactsHash, SummonerJobFacts.ComputeFactsHash());
+        Assert.Equal(RedMageJobFacts.FactsHash, RedMageJobFacts.ComputeFactsHash());
+        Assert.Equal(new BlueMageJobPack().FactsHash, BlueMageJobFacts.ComputeFactsHash());
+        Assert.Equal(BeastmasterJobFacts.FactsHash, BeastmasterJobFacts.ComputeFactsHash());
+        Assert.Equal(MonkJobFacts.FactsHash, MonkJobFacts.ComputeFactsHash());
+        Assert.Equal(DragoonJobFacts.FactsHash, DragoonJobFacts.ComputeFactsHash());
+        Assert.Equal(NinjaJobFacts.FactsHash, NinjaJobFacts.ComputeFactsHash());
+        Assert.Equal(SamuraiJobFacts.FactsHash, SamuraiJobFacts.ComputeFactsHash());
+        Assert.Equal(ReaperJobFacts.FactsHash, ReaperJobFacts.ComputeFactsHash());
+        Assert.Equal(ViperJobFacts.FactsHash, ViperJobFacts.ComputeFactsHash());
     }
 
     [Theory]
@@ -781,6 +817,24 @@ public sealed class AcrCommonTests
     [InlineData("WarriorAI")]
     [InlineData("WhiteMageAI")]
     [InlineData("PictomancerAI")]
+    [InlineData("PaladinAI")]
+    [InlineData("DarkKnightAI")]
+    [InlineData("GunbreakerAI")]
+    [InlineData("ScholarAI")]
+    [InlineData("AstrologianAI")]
+    [InlineData("SageAI")]
+    [InlineData("DancerAI")]
+    [InlineData("BlackMageAI")]
+    [InlineData("SummonerAI")]
+    [InlineData("RedMageAI")]
+    [InlineData("BlueMageAI")]
+    [InlineData("BeastmasterAI")]
+    [InlineData("MonkAI")]
+    [InlineData("DragoonAI")]
+    [InlineData("NinjaAI")]
+    [InlineData("SamuraiAI")]
+    [InlineData("ReaperAI")]
+    [InlineData("ViperAI")]
     public void AllProductionAcrsHaveSymmetricLocKeysChangelogAndDebugPanel(string folder)
     {
         var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder);

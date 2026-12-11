@@ -1,0 +1,495 @@
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.Loader;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.JobPack;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.DalamudMock;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>通过宿主加载忍者包并验证循环、结印忍术、天地人、忍气/风缠与减伤命令。</summary>
+[Collection(CoreLoggerSinkCollection.Name)]
+public sealed class NinjaCombatRunTests
+{
+    private const ulong Enemy = 10;
+    private const string PackageFolder = "NinjaAI";
+    private const string RotationKey = "AEAssist.ACR.NinjaAI::ai.nin";
+
+    private const uint SpinningEdgeId = 2240;
+    private const uint ShadeShiftId = 2241;
+    private const uint GustSlashId = 2242;
+    private const uint ThrowingDaggerId = 2247;
+    private const uint MugId = 2248;
+    private const uint DeathBlossomId = 2254;
+    private const uint AeolianEdgeId = 2255;
+    private const uint TrickAttackId = 2258;
+    private const uint TenId = 2259;
+    private const uint NinjutsuId = 2260;
+    private const uint ChiId = 2261;
+    private const uint JinId = 2263;
+    private const uint KassatsuId = 2264;
+    private const uint ArmorCrushId = 3563;
+    private const uint DreamWithinADreamId = 3566;
+    private const uint HellfrogMediumId = 7401;
+    private const uint BhavacakraId = 7402;
+    private const uint TenChiJinId = 7403;
+    private const uint FeintId = 7549;
+    private const uint TrueNorthId = 7546;
+    private const uint ArmsLengthId = 7548;
+    private const uint HakkeMujinsatsuId = 16488;
+    private const uint MeisuiId = 16489;
+    private const uint BunshinId = 16493;
+    private const uint TcjFumaId = 18873;
+    private const uint TcjRaitonId = 18877;
+    private const uint TcjSuitonId = 18881;
+    private const uint PhantomKamaitachiId = 25774;
+    private const uint ForkedRaijuId = 25777;
+    private const uint FleetingRaijuId = 25778;
+    private const uint DokumoriId = 36957;
+    private const uint KunaisBaneId = 36958;
+    private const uint DeathfrogMediumId = 36959;
+    private const uint ZeshoMeppoId = 36960;
+    private const uint TenriJindoId = 36961;
+
+    private const uint MudraStatusId = 496;
+    private const uint FeintStatusId = 1195;
+    private const uint BunshinStatusId = 1954;
+    private const uint ShadowWalkerStatusId = 3848;
+    private const uint DokumoriStatusId = 3849;
+    private const uint HigiStatusId = 3850;
+    private const uint KunaisBaneStatusId = 3906;
+
+    [Fact]
+    public void JobPackExposesStableFactsHashMatchingOwnFacts()
+    {
+        var pack = EnsureNinjaJobPack();
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Ninja.NinjaJobFacts", throwOnError: true)!;
+        var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
+        var computed = Assert.IsType<string>(compute.Invoke(null, null));
+
+        Assert.Equal("ninja", pack.Id);
+        Assert.Equal(JobId.Ninja, pack.Job);
+        Assert.Equal(JobGaugeKind.Ninja, pack.GaugeKind);
+        Assert.True(string.Equals(computed, pack.FactsHash, StringComparison.Ordinal),
+            $"FactsHash mismatch: expected '{computed}', actual '{pack.FactsHash}'.");
+    }
+
+    [Theory]
+    [InlineData(5, new uint[] { SpinningEdgeId, GustSlashId, SpinningEdgeId }, null)]
+    [InlineData(30, new uint[] { SpinningEdgeId, GustSlashId }, NinjutsuId)]
+    [InlineData(54, new uint[] { SpinningEdgeId, GustSlashId, ArmorCrushId }, TrickAttackId)]
+    [InlineData(100, new uint[] { SpinningEdgeId, GustSlashId, ArmorCrushId }, KunaisBaneId)]
+    public void LevelSyncChoosesAvailableComboNinjutsuAndBurstActions(byte level, uint[] expectedCombo, uint? expectedKeyAction)
+    {
+        var attempts = Run(World(level), 26_000);
+        var comboActions = attempts.Where(a => a.ActualId is SpinningEdgeId or GustSlashId or AeolianEdgeId or ArmorCrushId);
+        Assert.Equal(expectedCombo, comboActions.Take(expectedCombo.Length).Select(a => a.ActualId));
+        if (expectedKeyAction is { } expectedId)
+            Assert.Contains(attempts, a => a.ActualId == expectedId);
+    }
+
+    [Fact]
+    public void FullLevel100BurstExecutesKunaiDokumoriKassatsuTcjTenriMeisuiZeshoBunshinAndRaiju()
+    {
+        var world = World();
+        var attempts = Run(world, 30_000);
+
+        Assert.Contains(attempts, a => a.ActualId == DokumoriId);
+        Assert.Contains(attempts, a => a.ActualId == KunaisBaneId);
+        Assert.Contains(attempts, a => a.ActualId == KassatsuId);
+        Assert.Contains(attempts, a => a.ActualId == TenChiJinId);
+        Assert.Contains(attempts, a => a.ActualId == TcjFumaId);
+        Assert.Contains(attempts, a => a.ActualId == TcjRaitonId);
+        Assert.Contains(attempts, a => a.ActualId == TcjSuitonId);
+        Assert.Contains(attempts, a => a.ActualId == TenriJindoId);
+        Assert.Contains(attempts, a => a.ActualId == MeisuiId);
+        Assert.Contains(attempts, a => a.ActualId == ZeshoMeppoId);
+        Assert.Contains(attempts, a => a.ActualId == DreamWithinADreamId);
+        Assert.Contains(attempts, a => a.ActualId == BunshinId);
+        Assert.Contains(attempts, a => a.ActualId == FleetingRaijuId);
+        Assert.Contains(attempts, a => a.ActualId == PhantomKamaitachiId);
+    }
+
+    [Fact]
+    public void KazematoiAndNinkiSimulationGenerateSpendAndEmpowerCorrectly()
+    {
+        var world = World();
+
+        // 双刃旋 -> 绝风 -> 强甲破点突：获得 5 + 5 + 15 = 25 忍气，2 档风缠。
+        Use(world, SpinningEdgeId);
+        Use(world, GustSlashId);
+        Use(world, ArmorCrushId);
+        var afterArmor = ReadGauge(world);
+        Assert.Equal(25, afterArmor.Ninki);
+        Assert.Equal(2, afterArmor.Kazematoi);
+
+        // 双刃旋 -> 绝风 -> 旋风刃：消耗 1 档风缠，总忍气 25 + 5 + 5 + 15 = 50。
+        Use(world, SpinningEdgeId);
+        Use(world, GustSlashId);
+        Use(world, AeolianEdgeId);
+        var aeolianDmg = world.LastDamageAmount;
+        var afterAeolian = ReadGauge(world);
+        Assert.Equal(50, afterAeolian.Ninki);
+        Assert.Equal(1, afterAeolian.Kazematoi);
+        Assert.True(aeolianDmg > 0);
+
+        // 分身之术消耗 50 忍气并赋予 5 层分身，战技追击每发 +5 忍气。
+        Use(world, BunshinId, self: true);
+        Assert.Equal(0, ReadGauge(world).Ninki);
+        Assert.True(world.TryGetStatus(BunshinStatusId, (uint)world.Player.ObjectId, out _));
+        Use(world, SpinningEdgeId);
+        Assert.Equal(10, ReadGauge(world).Ninki);
+    }
+
+    [Fact]
+    public void AreaPackUsesDeathBlossomHakkeAndHellfrogWhileAoeDisableKeepsSingleTarget()
+    {
+        var aoeAttempts = Run(World(enemies: 4), 22_000);
+        var self = SimulatedPlayer.Default.ObjectId;
+        Assert.Contains(aoeAttempts, a => a.ActualId == DeathBlossomId && a.TargetObjectId == self);
+        Assert.Contains(aoeAttempts, a => a.ActualId == HakkeMujinsatsuId && a.TargetObjectId == self);
+        Assert.Contains(aoeAttempts, a => a.ActualId is HellfrogMediumId or DeathfrogMediumId);
+        Assert.DoesNotContain(aoeAttempts, a => a.ActualId is SpinningEdgeId or GustSlashId or AeolianEdgeId);
+
+        var stAttempts = RunWithFrames(World(enemies: 4), 22_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+        Assert.DoesNotContain(stAttempts, a => a.ActualId is DeathBlossomId or HakkeMujinsatsuId or HellfrogMediumId or DeathfrogMediumId);
+        Assert.Contains(stAttempts, a => a.ActualId == SpinningEdgeId && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void OutsideMeleeRangeUsesRangedNinjutsuForkedRaijuAndThrowingDagger()
+    {
+        var world = World(distance: 12f);
+        var attempts = Run(world, 12_000);
+
+        Assert.Contains(attempts, a => a.ActualId == NinjutsuId && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == ThrowingDaggerId && a.TargetObjectId == Enemy);
+        Assert.DoesNotContain(attempts, a => a.ActualId is SpinningEdgeId or KunaisBaneId);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CountdownSuitonIsOptInAndHonorsCancellation(bool enabled, bool cancelled)
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { CountdownRemainingMs = 6000, InCombat = false, CombatElapsedMs = null });
+        var idleEnemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            idleEnemy with { Snapshot = idleEnemy.Snapshot with { InCombat = false } }
+        ]);
+
+        var attempts = RunWithFrames(world, 6500, (scenario, elapsed) =>
+        {
+            if (cancelled && elapsed == 2000)
+                scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
+        }, ("countdown-pull", enabled));
+
+        if (enabled && !cancelled)
+        {
+            var suiton = Assert.Single(attempts, a => a.ActualId == NinjutsuId && a.SubmittedAtMs < 6000);
+            Assert.InRange(suiton.SubmittedAtMs, 4000, 5999);
+            Assert.True(world.TryGetStatus(ShadowWalkerStatusId, (uint)world.Player.ObjectId, out _));
+        }
+        else
+        {
+            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 6000);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true, 120_000, true)]
+    [InlineData(true, true, 60_000, false)]
+    [InlineData(false, true, 0, false)]
+    [InlineData(true, false, 0, false)]
+    public void PotionRequiresOptInConfiguredItemAndEvenMinuteBurst(bool enabled, bool configured, long elapsed, bool expected)
+    {
+        const uint itemId = 42_022;
+        var world = World();
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = elapsed });
+        world.SetStatuses([new(world.Player.ObjectId, ShadowWalkerStatusId, world.Player.ObjectId, 20_000, 1)]);
+        if (configured)
+        {
+            world.SetPotionItemId(itemId);
+            world.Declare(SimulatedActionSpec.Item(itemId, recastMs: 270_000, animationLockMs: 1100));
+        }
+
+        var attempts = Run(world, 12_000, ("potion", enabled));
+        if (expected)
+        {
+            var potion = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+            Assert.Equal(itemId, potion.ActualId);
+        }
+        else
+        {
+            Assert.DoesNotContain(attempts, a => a.ActionKind == ActionKind.Potion);
+        }
+    }
+
+    [Theory]
+    [InlineData(5, false, "feint")]
+    [InlineData(15, false, "shade-shift")]
+    [InlineData(5, true, null)]
+    public void MitigationPrefersFeintInRangeAndFallsBackToShadeShift(float distance, bool feintCovered, string? expected)
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is FeintId or ShadeShiftId);
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Ninja, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                },
+                Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
+                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
+                EnemyList = new EnemyListSnapshot(Availability.Available, new[] { new EnemyListEntry(Enemy, 100) }),
+                Statuses = feintCovered ? new[] { new StatusSnapshot(Enemy, FeintStatusId, 11, 5000, 1) } : Array.Empty<StatusSnapshot>(),
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = true
+                }).ToArray()
+            };
+
+            var action = rotation.ResolveMitigation(frame, new MitigationRequest(Enemy, 1000, 2500), 1);
+            Assert.Equal(expected, action?.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StandardizedCommandsRegisterSpecsAndExecuteReadyActions()
+    {
+        using var directory = new TemporaryDirectory();
+        InstallBuiltNinjaPackage(directory.Path);
+        AEAssist4.Framework.JobPackCatalog.RegisterFolder(
+            Path.Combine(directory.Path, PackageFolder),
+            message => throw new InvalidOperationException(message));
+        var assemblyPath = Path.Combine(directory.Path, PackageFolder, "NinjaAI.dll");
+        var context = new PackageAssemblyLoadContext(assemblyPath, PackageSessionKey.Create("ninja-cmd-test"));
+        try
+        {
+            var assembly = context.LoadFromAssemblyName(new AssemblyName("NinjaAI"));
+            var packageType = assembly.GetTypes()
+                .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+            var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+            var info = Assert.Single(package.GetRotations());
+            var rotation = package.CreateRotation(info.RotationId);
+            var frozen = rotation.Freeze();
+            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, JobPackRegistry.For(JobId.Ninja));
+            var apiDoc = AcrCapabilityExporter.ApiDocumentFromRotation(package.PackageId, info, rotation, JobPackRegistry.For(JobId.Ninja));
+
+            string[] expectedCommands = ["mit.party.feint", "mit.self.shade_shift", "util.true_north", "util.anti_kb"];
+            foreach (var cmd in expectedCommands)
+            {
+                Assert.Contains(cmd, manifest.CommandNames);
+                Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler '{cmd}'.");
+                Assert.NotNull(apiDoc.Commands.Single(c => c.Name == cmd).Spec);
+            }
+
+            var harness = new HeadlessCombatHarness { NowMs = 5_000 };
+            harness.Player = new PlayerSnapshot(
+                1, JobId.Ninja, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+                IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+                IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+            harness.CurrentTarget = new CurrentTargetSnapshot(7);
+            harness.Entities.Clear();
+            harness.Entities.Add(Entity(7, CombatEntityCategory.Hostile, new Vector3(3f, 0f, 0f), 100_000).Snapshot);
+            harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+            harness.ConfigureActions(frozen.ActionCatalog.Entries.Select(static e =>
+                new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+            CombatFrame frame = default;
+            Assert.True(harness.Publish(captured => frame = captured));
+
+            var ctx = new NamedCommandContext(0, default);
+            Assert.Equal("feint", frozen.CommandHandlers["mit.party.feint"](frame, ctx).Intent.ActionKey.Value);
+            Assert.Equal("shade-shift", frozen.CommandHandlers["mit.self.shade_shift"](frame, ctx).Intent.ActionKey.Value);
+            Assert.Equal("true-north", frozen.CommandHandlers["util.true_north"](frame, ctx).Intent.ActionKey.Value);
+            Assert.Equal("arms-length", frozen.CommandHandlers["util.anti_kb"](frame, ctx).Intent.ActionKey.Value);
+        }
+        finally
+        {
+            context.Unload();
+            AEAssist4.Framework.JobPackCatalog.UnloadFolder(Path.Combine(directory.Path, PackageFolder));
+            EnsureNinjaJobPack();
+        }
+    }
+
+    [Fact]
+    public void NinjaOverlayPanesExposeControlsHotkeysAndDebugPanel()
+    {
+        var result = InRotation(World(), (_, loaded) =>
+        {
+            var controlsPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
+            var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+            var panel = Assert.Single(loaded.Rotation.StandalonePanels);
+            return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray(), panel.PanelKey);
+        });
+
+        Assert.Contains("countdown-pull", result.Item1);
+        Assert.Contains("potion", result.Item1);
+        Assert.Contains("host.combat.auto-mitigation", result.Item1);
+        Assert.Contains("host.combat.burst", result.Item1);
+        Assert.Contains("host.combat.aoe", result.Item1);
+        Assert.Equal(4, result.Item2.Length);
+        Assert.Equal("nin.debug", result.Item3);
+    }
+
+    private static NinjaGauge ReadGauge(SimulatedCombatWorld world)
+    {
+        Assert.True(world.TryReadGauge(out var gauge));
+        return Assert.IsType<NinjaGauge>(gauge.Ninja);
+    }
+
+    private static void Use(SimulatedCombatWorld world, uint actionId, bool self = false)
+    {
+        var target = ResolvedActionTarget.ForObjectId(self ? world.Player.ObjectId : Enemy);
+        Assert.True(world.TryUseAction(actionId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
+        world.Advance(2500);
+    }
+
+    private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f, uint hp = 100)
+    {
+        var pack = EnsureNinjaJobPack();
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Ninja, Level = 100, Role = JobRole.MeleeDps, CurrentHp = hp });
+        world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
+        world.DeclareRange(pack.World.ActionsForLevel(level));
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        world.DeclareHitScalings([.. pack.World.HitScalings]);
+        world.SetGauge(pack.World.CreateGaugeModel().GetPayload());
+        world.SetCurrentTarget(Enemy);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
+        var hostiles = Enumerable.Range(0, enemies).Select(index =>
+            Entity(Enemy + (ulong)index, CombatEntityCategory.Hostile, new Vector3(distance, 0, index - 1), 100_000));
+        world.SetEntities([Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, hp), .. hostiles]);
+        return world;
+    }
+
+    private static SimEntity Entity(ulong id, CombatEntityCategory category, Vector3 position, uint hp) =>
+        new(new(id, (uint)id, category, position, 0.5f, 0, null, false, null, null, true,
+            category == CombatEntityCategory.Hostile, false, true, hp, Math.Max(100, hp),
+            10_000, 10_000, null, IsDummy: id == Enemy), $"Actor {id}");
+
+    private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, params (string Key, bool Enabled)[] toggles) =>
+        RunWithFrames(world, duration, null, toggles);
+
+    private static ActionAttempt[] RunWithFrames(SimulatedCombatWorld world, int duration,
+        Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
+        InRotation(world, (host, loaded) =>
+        {
+            var ui = loaded.Ui;
+            foreach (var (key, enabled) in toggles)
+                Assert.True(ui.SetControl(key, SettingValue.FromBool(enabled)));
+            ui.PublishFrame();
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < duration; elapsed += 100)
+            {
+                world.Advance(100);
+                beforeFrame?.Invoke(world, elapsed + 100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts,
+                attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return combat.Snapshot.Attempts
+                .Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
+                .ToArray();
+        });
+
+    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run)
+    {
+        EnsureNinjaJobPack();
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(host);
+        using var core = CoreEntry.Initialize(services, overrides =>
+        {
+            SimulatorEnvironment.Apply(overrides, world);
+            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+        });
+
+        try
+        {
+            var manager = App.Resolve<RotationManager>();
+            InstallBuiltNinjaPackage(manager.AcrRootDirectory);
+            manager.ReloadAll();
+            Assert.True(manager.SelectRotationByKey(RotationKey));
+            App.Resolve<Configuration>().TargetSelector.Enabled = false;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsEnabled = false;
+            host.MockFramework.TriggerFrame();
+            return run(host, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
+        }
+        finally
+        {
+            core.Dispose();
+            JobPacks.RegisterAll();
+            EnsureNinjaJobPack();
+        }
+    }
+
+    private static IJobPack EnsureNinjaJobPack()
+    {
+        if (JobPackRegistry.For(JobId.Ninja) is { } existing)
+            return existing;
+
+        var packDir = BuiltPackageDirectory();
+        AEAssist4.Framework.JobPackCatalog.RegisterFolder(
+            packDir,
+            message => throw new InvalidOperationException(message));
+        return JobPackRegistry.For(JobId.Ninja)
+            ?? throw new InvalidOperationException($"Ninja JobPack could not be loaded from '{packDir}'.");
+    }
+
+    private static void InstallBuiltNinjaPackage(string acrRootDirectory)
+    {
+        var sourceRoot = BuiltPackageDirectory();
+        var destination = Path.Combine(acrRootDirectory, PackageFolder);
+        Directory.CreateDirectory(destination);
+        foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceRoot, source);
+            var target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target, overwrite: true);
+        }
+    }
+
+    private static string BuiltPackageDirectory() =>
+        Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
+
+    /// <summary>离线空热键输入替身。</summary>
+    private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
+    {
+        private static readonly HashSet<int> NoKeys = [];
+        public HostInputState Capture(bool isPaused, bool inCombat) =>
+            new(true, false, isPaused, inCombat, NoKeys, Control: false, Shift: false, Alt: false);
+    }
+}

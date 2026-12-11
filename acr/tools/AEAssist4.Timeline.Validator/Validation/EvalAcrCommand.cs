@@ -39,7 +39,8 @@ public static class EvalAcrCommand
         JobId JobId,
         JobRole Role,
         string FolderName,
-        string RotationKey);
+        string RotationKey,
+        byte MaxLevel = 100);
 
     private sealed record ScenarioSpec(
         string Id,
@@ -74,7 +75,7 @@ public static class EvalAcrCommand
         var profile = ResolveProfile(jobKey);
         if (profile is null)
         {
-            Console.Error.WriteLine($"error: unsupported --job '{jobKey}'. Expected one of: mch, pct, war, whm, bard.");
+            Console.Error.WriteLine($"error: unsupported --job '{jobKey}'. Expected one of: mch, pct, war, pld, drk, gnb, whm, sch, ast, sge, bard, dnc, blm, smn, rdm, blu, bst, mnk, drg, nin, sam, rpr, vpr.");
             return (2, null);
         }
 
@@ -241,10 +242,10 @@ public static class EvalAcrCommand
 
             var world = new SimulatedCombatWorld();
             world.DeclareProcSeed(seed);
-            world.SetPlayer(SimulatedPlayer.Default with { Job = profile.JobId, Level = 100, Role = profile.Role });
+            world.SetPlayer(SimulatedPlayer.Default with { Job = profile.JobId, Level = profile.MaxLevel, Role = profile.Role });
             world.SetCombatStats(RealisticLevel100Stats);
             world.DeclareParty(SimulatedPartySpec.Default);
-            world.DeclareRange(jobPack.World.ActionsForLevel(100));
+            world.DeclareRange(jobPack.World.ActionsForLevel(profile.MaxLevel));
             world.DeclareGaugeRules([.. jobPack.World.GaugeRules]);
             world.DeclareDamageModifiers([.. jobPack.World.DamageModifiers]);
             world.DeclareRateModifiers([.. jobPack.World.RateModifiers]);
@@ -271,7 +272,7 @@ public static class EvalAcrCommand
                         PictomancerCreatureFlags.None),
                 });
             }
-            else
+            else if (profile.JobId != JobId.BlueMage)
             {
                 world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
             }
@@ -949,8 +950,26 @@ public static class EvalAcrCommand
         "mch" or "machinist" => new("mch", JobId.Machinist, JobRole.RangedDps, "MachinistAI", "AEAssist.ACR.MachinistAI::ai.mch"),
         "pct" or "pictomancer" => new("pct", JobId.Pictomancer, JobRole.MagicDps, "PictomancerAI", "AEAssist.ACR.PictomancerAI::ai.pct"),
         "war" or "warrior" => new("war", JobId.Warrior, JobRole.Tank, "WarriorAI", "AEAssist.ACR.WarriorAI::ai.war"),
+        "pld" or "paladin" => new("pld", JobId.Paladin, JobRole.Tank, "PaladinAI", "AEAssist.ACR.PaladinAI::ai.pld"),
+        "drk" or "darkknight" or "dark-knight" => new("drk", JobId.DarkKnight, JobRole.Tank, "DarkKnightAI", "AEAssist.ACR.DarkKnightAI::ai.drk"),
+        "gnb" or "gunbreaker" => new("gnb", JobId.Gunbreaker, JobRole.Tank, "GunbreakerAI", "AEAssist.ACR.GunbreakerAI::ai.gnb"),
         "whm" or "whitemage" or "white-mage" => new("whm", JobId.WhiteMage, JobRole.Healer, "WhiteMageAI", "AEAssist.ACR.WhiteMageAI::ai.whm"),
+        "sch" or "scholar" => new("sch", JobId.Scholar, JobRole.Healer, "ScholarAI", "AEAssist.ACR.ScholarAI::ai.sch"),
+        "ast" or "astrologian" => new("ast", JobId.Astrologian, JobRole.Healer, "AstrologianAI", "AEAssist.ACR.AstrologianAI::ai.ast"),
+        "sge" or "sage" => new("sge", JobId.Sage, JobRole.Healer, "SageAI", "AEAssist.ACR.SageAI::ai.sge"),
         "bard" or "brd" => new("bard", JobId.Bard, JobRole.RangedDps, "BardAI", "AEAssist.ACR.BardAI::ai.bard"),
+        "dnc" or "dancer" => new("dnc", JobId.Dancer, JobRole.RangedDps, "DancerAI", "AEAssist.ACR.DancerAI::ai.dnc"),
+        "blm" or "blackmage" or "black-mage" => new("blm", JobId.BlackMage, JobRole.MagicDps, "BlackMageAI", "AEAssist.ACR.BlackMageAI::ai.blm"),
+        "smn" or "summoner" => new("smn", JobId.Summoner, JobRole.MagicDps, "SummonerAI", "AEAssist.ACR.SummonerAI::ai.smn"),
+        "rdm" or "redmage" or "red-mage" => new("rdm", JobId.RedMage, JobRole.MagicDps, "RedMageAI", "AEAssist.ACR.RedMageAI::ai.rdm"),
+        "blu" or "bluemage" or "blue-mage" => new("blu", JobId.BlueMage, JobRole.MagicDps, "BlueMageAI", "AEAssist.ACR.BlueMageAI::ai.blu", 80),
+        "bst" or "beastmaster" => new("bst", JobId.Beastmaster, JobRole.MeleeDps, "BeastmasterAI", "AEAssist.ACR.BeastmasterAI::ai.bst", 50),
+        "mnk" or "monk" => new("mnk", JobId.Monk, JobRole.MeleeDps, "MonkAI", "AEAssist.ACR.MonkAI::ai.mnk"),
+        "drg" or "dragoon" => new("drg", JobId.Dragoon, JobRole.MeleeDps, "DragoonAI", "AEAssist.ACR.DragoonAI::ai.drg"),
+        "nin" or "ninja" => new("nin", JobId.Ninja, JobRole.MeleeDps, "NinjaAI", "AEAssist.ACR.NinjaAI::ai.nin"),
+        "sam" or "samurai" => new("sam", JobId.Samurai, JobRole.MeleeDps, "SamuraiAI", "AEAssist.ACR.SamuraiAI::ai.sam"),
+        "rpr" or "reaper" => new("rpr", JobId.Reaper, JobRole.MeleeDps, "ReaperAI", "AEAssist.ACR.ReaperAI::ai.rpr"),
+        "vpr" or "viper" => new("vpr", JobId.Viper, JobRole.MeleeDps, "ViperAI", "AEAssist.ACR.ViperAI::ai.vpr"),
         _ => null,
     };
 
