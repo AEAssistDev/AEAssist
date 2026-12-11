@@ -2,21 +2,21 @@
 
 覆盖诗人、机工士、白魔法师、战士、绘灵法师端到端场景、纯优先级规则链、公共库、时间轴五级校验与脚本联动、包生命周期、宿主接线与 UI 行为。对宿主内部面一律经 `AEAssist4.HostTestKit` 访问。
 
-工程依赖：宿主侧引用 `AEAssist4`、`Simulation`、`Simulator.Mocks`、`Contracts`、`ImGuiEx`、`HostTestKit`、`Timeline.Scripting`；ACR 侧引用 `AEAssist4.ACR.Common`、`BardAI`、五个 `JobPack.*`、`Timeline.Validator`，以及 `MachinistAI` / `WhiteMageAI` / `WarriorAI` / `PictomancerAI`（`ReferenceOutputAssembly=false`，仅作构建依赖以确保产物落盘）。
+工程依赖：宿主侧直接引用 `AEAssist4`、`Simulation`、`Simulator.Mocks`、`Contracts`、`ImGuiEx`、`HostTestKit`（`Timeline.Scripting` 经 `Timeline.Validator` 传递引入）；ACR 侧引用 `AEAssist4.ACR.Common`、`BardAI`、五个 `JobPack.*`、`Timeline.Validator`，以及 `MachinistAI` / `WhiteMageAI` / `WarriorAI` / `PictomancerAI`（`ReferenceOutputAssembly=false`，仅作构建依赖以确保产物落盘）。
 
 ## 直属类型
 
-`AcrCommonTests`、`JobPackRegistration`（`ModuleInitializer` 注册五个职业包）、`MachinistCombatRunTests`、`PackageOutputHygieneTests`、`PictomancerCombatRunTests`、`RepositoryRoots`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`UnifiedAcrControlSurfaceTests`、`WarriorCombatRunTests`、`WhiteMageCombatRunTests`。
+`AcrCommonTests`、`JobPackRegistration`（`ModuleInitializer` 注册五个职业包）、`MachinistCombatRunTests`、`MachinistStrategyBenchmarkTests`、`PackageOutputHygieneTests`、`PictomancerCombatRunTests`、`PictomancerStrategyBenchmarkTests`、`RepositoryRoots`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`UnifiedAcrControlSurfaceTests`、`WarriorCombatRunTests`、`WarriorStrategyBenchmarkTests`、`WhiteMageCombatRunTests`、`WhiteMageStrategyBenchmarkTests`。
 
 ## 目录
 
 | 目录 | 职责 |
 |---|---|
 | `Assets/` | 测试静态资产：`benchmark-profile.json` 与内嵌坏翻译 `broken.loc.zh-cn.json` |
-| `Bard/` | 诗人纯优先级规则（`BardPriorityRuleTests`）、控制/防御/复活锁（`BardControlAndDefensiveTests`）、全链路战斗（`BardCombatRunTests`）、时间轴与 C# 脚本联动（`BardTimelineIntegrationTests`）、指纹与世界探针测试 |
+| `Bard/` | 诗人纯优先级规则（`BardPriorityRuleTests`）、策略基准（`BardStrategyBenchmarkTests`）、控制/防御/复活锁（`BardControlAndDefensiveTests`）、全链路战斗（`BardCombatRunTests`）、时间轴与 C# 脚本联动（`BardTimelineIntegrationTests`）、指纹与世界探针测试 |
 | `Hosting/` | 宿主服务目标准入与真实目录射程门禁测试（`CombatRoutineServiceTargetTests`、`RealCatalogRangeGateTests`） |
 | `Lifecycle/` | 包会话、ALC 可回收性、生产验收、作者 UI 门面与独占串行集合 `CoreLoggerSinkCollection` |
-| `Timeline/` | 副本/职业时间轴生成、L1–L5 校验器、Studio 服务与 CLI 诊断测试 |
+| `Timeline/` | 副本/职业时间轴生成、L1–L5 校验器、`export-api` 与参数化脚本 L4 校验（`ExportApiCommandTests`）、Studio 服务与 CLI 诊断测试 |
 | `Ui/` | 覆层与模拟器接线测试（`OverlaySimulatorWiringTests`） |
 | `World/` | 模拟世界内容、量谱规则与事件账本反例测试 |
 

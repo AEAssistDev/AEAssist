@@ -6,16 +6,8 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 按键边沿的唯一采集点：热键页录制时"用户刚按下的那个键"从哪来。
-//
-// 这里钉五件事：①边沿只在键按下那一帧出现一次（按住不放不是新边沿，否则录一次会连着改好几次）；
-// ②修饰键不产出边沿（Shift/Ctrl/Alt 是键位的组成部分，不是主键；连左右分体的码一起排除，
-// 因为真机按下 Ctrl 时两个码通常同时置位，只排通用码的话录下来的是 `0xA2` 这种按不出来的键位），
-// 但它们会随边沿一起被记下来——`TakeCapturedChord` 交回的是"按下那一刻"的完整键位；
-// ③`TakeCapturedChord` 取走并清空（不取走就会在下一帧重复写同一个键）；
-// ④录制期间 `CombatRoutineHotkeys.Process` 一次都不派发——改键时按下的那一下真的打出动作，
-// 在副本里是事故，不是不便；
-// ⑤录制期间"上一帧集合"照样推进，退出录制那一帧不会把录制时按着的键当成新边沿。
+// 按键边沿采集测试：仅主键按下帧产生单次边沿、修饰键不产出边沿但随键位记录、
+// `TakeCapturedChord` 取走清空、录制期 `CombatRoutineHotkeys.Process` 不派发且退出后不误触发按住键。
 public sealed class HotkeyCaptureTests
 {
     [Fact]
@@ -126,8 +118,7 @@ public sealed class HotkeyCaptureTests
     [Fact]
     public async Task TheHeldSetKeepsBeingObservedWhileRecording()
     {
-        // `Observe` 必须跑在 `IsRecording` 判断之前。否则录制结束那一帧会把"录制时按着不放的那个键"
-        // 当成一次新的按下：一边是采集层合成边沿，一边是会话层合成派发（改键那一下真的打出动作）。
+        // `Observe` 必须先于 `IsRecording` 判断执行，否则退出录制时仍按住的键会被误判为新按下。
         var (ui, session, directory) = Session();
         using var _ = directory;
         await using var __ = session;

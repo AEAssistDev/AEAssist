@@ -3,11 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 世界里的倒计时是时间，不是场景常量。
-//
-// 这条是"模拟器里也能看倒计时 15 秒开"的地基：场景只铺一个初值，之后 `Advance` 推它。
-// 之前世界不动 `CountdownRemainingMs`，于是模拟器里的倒计时永远停在铺进去的那个数——
-// 起手的倒计时锚点（`countdown: 1_500`）一次都到不了，`--ai-run` 的倒计时阶段只看得到"归零那一帧"。
+// 模拟世界中的倒计时随 `Advance` 推进时间，使起手倒计时锚点在离线模拟中按真实时间触发。
 public class SimulatedCountdownTests
 {
     [Fact]

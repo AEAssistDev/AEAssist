@@ -42,7 +42,7 @@ public sealed class TimelineInterpreterTests
     [Fact]
     public void WaitIsLevelTriggeredSoALoopFiresOncePerFrameWhileTrue()
     {
-        // 无限循环 + 恒真等待 = 旧表模型的 WhileTrue：条件成立期间每帧恰好派发一次。
+        // 无限循环 + 恒真等待 = WhileTrue 语义：条件成立期间每帧恰好派发一次。
         var timeline = Loaded(
             new TimelineLoopNode(0,
             [
@@ -145,8 +145,7 @@ public sealed class TimelineInterpreterTests
                 Action(new NamedCommandInvocationAction("round"))
             ]));
 
-        // 同一帧内派发三次，而且是同一次 Tick 里跑完的。若第 2 轮起被上一轮记下的"本帧已触发"
-        // 挡下，三轮就要跨三帧。
+        // 同一帧内派发三次且在同一次 Tick 完成，不被同帧前一次触发的标记挡下。
         Assert.Equal(["round", "round", "round"], Names(Frame(timeline)));
 
         // 三轮已经走完：下一帧什么都不再派发。这条是"一帧跑完"的另一半——只看第一帧的
@@ -157,12 +156,7 @@ public sealed class TimelineInterpreterTests
     [Fact]
     public void EveryRoundOfAFiniteLoopWaitsItsOwnDelay()
     {
-        // delay 的每一轮都按自己的毫秒数阻塞，而不是"第 2 轮起 deadline 根本不参与判断"。
-        // 若截止时刻只记在第一轮、且第 2 轮起被 `_firedFrame` 挡下，那份 deadline 就再没被读过，
-        // 与文档写的"阻塞到进入该节点之后经过指定毫秒"对不上。
-        //
-        // 注意"进入第 2 轮"这个时刻：第 1 轮的 delay 到点时那一帧翻轮就发生在同一帧，
-        // 所以第 2 轮的 50ms 是从 150 起算、到 200 到点，而不是从 200 起算。断言按这个口径写。
+        // delay 每轮独立按指定毫秒阻塞；前一轮到点当帧翻进下一轮，下一轮从该帧时刻起算。
         var timeline = Loaded(
             new TimelineLoopNode(3,
             [
@@ -182,12 +176,7 @@ public sealed class TimelineInterpreterTests
     [Fact]
     public void AnInfiniteDelayLoopNeverReentersItsDelayWithinOneFrame()
     {
-        // 重入守卫的钉子：`delay(0)` 的每一轮都不阻塞，所以"翻轮放行本帧已触发标记"这件事
-        // 只对有限循环做。放给无限循环，`loop(0)[delay 0]` 会在一次 Tick 里一路重入下去。
-        //
-        // 判据是"每帧恰好一次"：每条断言都在同一帧内就该成立，所以守卫一旦被误删，
-        // 这里会当场报"派发了 N 个 tick"而不是挂死（步数上限 512 兜住了自旋——
-        // 这正是 `TimelineLimits.MaxStepsPerFrame` 那条兜底存在的意义）。
+        // 重入守卫：翻轮放行仅限有限循环；无限循环 `loop(0)[delay 0]` 每帧只跑一轮（并受 `TimelineLimits.MaxStepsPerFrame` 兜底防自旋）。
         var timeline = Loaded(
             new TimelineLoopNode(0,
             [
@@ -203,9 +192,7 @@ public sealed class TimelineInterpreterTests
     [Fact]
     public void ALoopWithoutWaitsDefersDispatchInsteadOfOverflowingTheBuffer()
     {
-        // 没有让步点的有限循环会在一帧里跑完所有轮次，每轮都入队一次动作——"动作总数 ≤
-        // ActionCapacity"这条发布期校验管不住队列长度，所以队列必须自己兜底：
-        // 本帧装不下就整批留到下一帧，既不越界（否则会 IndexOutOfRange），也不悄悄丢掉。
+        // 无让步点的有限循环同帧入队所有轮次，超出队列容量时顺延至下一帧而不越界或丢弃。
         var timeline = Loaded(new TimelineLoopNode(300, [Action(new NamedCommandInvocationAction("tick"))]));
 
         var dispatched = 0;
@@ -283,13 +270,10 @@ public sealed class TimelineInterpreterTests
         Assert.Equal(["armed"], Names(Frame(timeline, facts: facts)));
     }
 
-    // ───────────── 命名事实的寿命是一次 run，不是一次包加载 ─────────────
+    // ───────────── 命名事实的作用域为单次 run，而非单次包加载 ─────────────
     //
-    // 生产里 `RotationFactStore` 每个包加载只建一次（RotationManager.cs:320），跨过每一场战斗、
-    // 每一次 wipe；而 spec 的 run 生命周期由战斗上下文界定（脱战 / 换运行时会话 / 重新发布复位，
-    // openspec/specs/combat-routine-trigger-timeline/spec.md:123-124）。只报真值的 ACR 会把上一场的
-    // true 留到下一场，于是 `fact == true` 这种条件在新战斗第一帧就成立——spec 要的是 Unknown
-    // （同文件 :67-69 那条 scenario："ACR 还没写过那条事实"）。下面四条各钉一个方向。
+    // `RotationFactStore` 单次包加载只建一次（见 `RotationManager`），但命名事实必须在脱战/换会话/重新发布时复位，
+    // 新战斗首帧对未上报事实必须返回 Unknown（而非保留上一场的 true）。
 
     [Fact]
     public void FactsDoNotSurviveIntoTheNextRun()
@@ -317,9 +301,7 @@ public sealed class TimelineInterpreterTests
     [Fact]
     public void AWipeEndsTheRunEvenWhileTheTimelineIsPausedSoFactsDoNotSurvive()
     {
-        // wipe 的生产形态：玩家死了 → `executionEnabled=false` → `CombatRoutineService` 把时间轴设成暂停
-        // （CombatRoutineService.cs:340），但帧照样逐帧 Tick。复位的判据排在暂停判据之前
-        // （TimelineInterpreter.Tick），所以这一场确实结束了——事实必须跟着一起作废。
+        // wipe 时玩家死亡会暂停时间轴（见 `CombatRoutineService`），但帧仍逐帧 Tick，复位判据优先于暂停使事实作废。
         var (timeline, facts) = LoadedWithFacts(
             new TimelineSequenceNode(
             [
@@ -369,12 +351,10 @@ public sealed class TimelineInterpreterTests
             ]),
             new RotationFactDeclaration("gate.open", RotationFactKind.Bool));
 
-        // 第一帧：这一场刚开始，ACR 还没报过 → Unknown。注意两个方向都不成立——
-        // "等于 false"也拿不到确凿的真，这正是"没有值"与"已知假"必须分得开的地方。
+        // 尚未上报时为 Unknown（对 false 与 true 比较均不成立）。
         Assert.Empty(Frame(timeline, facts: facts));
 
-        // 报过一次显式 false 之后它是已知假：`Equal false` 当场成立，而拿 true 去比必须给出
-        // 确凿的 `False`。两条一起才说明这个 false 是"值"，不是"缺失"。
+        // 显式上报 false 后为已知假，`Equal false` 成立、`Equal true` 为假。
         facts.SetFact("gate.open", SettingValue.FromBool(false));
         Assert.True(facts.TryGetFact("gate.open", out var stored));
         Assert.False(stored.Bool);
@@ -383,8 +363,7 @@ public sealed class TimelineInterpreterTests
 
         Assert.Empty(Frame(timeline, inCombat: false));   // 这一场结束（脱战）
 
-        // run 之后它回到"没有值"。关键：不是变成了 false——`Equal false` 也必须不成立，
-        // 否则就是把"作废"实现成了"清值不清标记"，同一个 bug 只是换了个更隐蔽的形状。
+        // run 复位后回到 Unknown（"没有值"而非 false），`Equal false` 也不再成立。
         Assert.False(facts.TryGetFact("gate.open", out _));
         Assert.False(facts.TryGet("gate.open", out _));   // ACR 读回自己报过的事实走同一条判定
         Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(FactEquals("gate.open", false), facts: facts));
@@ -425,21 +404,15 @@ public sealed class TimelineInterpreterTests
         Assert.False(facts.TryGetFact("bard.active_song", out _));
     }
 
-    // ───────────── target 三条事实：缺失 ≠ 空，而这条区分落在哪一层 ─────────────
+    // ───────────── target 事实边界：空集合为 0，分区缺失由发布器整帧跳过 ─────────────
     //
-    // `PartyCount` / `HostileCount` / `EntityExists` 读的是帧上的 `Party` / `Entities` 分区。
-    // `CombatFrame` 的契约写明"帧上没有分区可用性：集合为空即确实为空"
-    // （src/AEAssist4.CombatRoutine.Contracts/CombatFrame/CombatFrame.cs:5），发布器也只在
-    // 全部分区都拷成功时才发布帧（Targeting/CombatFramePublisher.cs:114-125）；来源"没报告这个
-    // 分区"的表达方式是 `TryCopy*` 返回 false，而它的后果是整帧不发布（测试侧的口径见
-    // test/AEAssist4.Simulation/AGENTS.md 约定 6："空集合会被读成'确实没有'，那是另一个事实"）。
-    // 两条一起看：这一层没有"缺失"可读，空集合只可能是"确实为空"。下面两条各钉一个方向。
+    // `CombatFrame` 无分区可用性标记，`CombatFramePublisher` 仅在全部分区拷贝成功时发布帧；
+    // 因此帧上空集合表示确实为空，来源未报告分区则整帧不发布且不 Tick 时间轴。
 
     [Fact]
     public void AReportedEmptyPartitionSatisfiesAWaitOnZero()
     {
-        // 方向一：报告了、确实为空 ⇒ 0。这是"现在没有敌人"的正常路径，wait 必须通过。
-        // 把空集合读成 Unknown 会让这类 wait 永远不通过——比求值成 0 更糟。
+        // 方向一：报告为空集合 ⇒ 求值为 0（正常无敌对路径，wait 通过）。
         _harness.Entities.Clear();
         _harness.Party.Clear();
 
@@ -458,8 +431,7 @@ public sealed class TimelineInterpreterTests
     [Fact]
     public void AnUnreportedPartitionPublishesNoFrameSoAWaitOnZeroNeverPasses()
     {
-        // 方向二：来源没报告分区 ⇒ 整帧不发布 ⇒ 时间轴这一帧根本不被 Tick，条件一次都不求值，
-        // wait 也就无从通过。这比"求值成 Unknown"更强，而且是这一层唯一能表达"缺失"的地方。
+        // 方向二：来源未报告分区 ⇒ 整帧不发布，时间轴不 Tick。
         var timeline = Loaded(
             new TimelineSequenceNode(
             [
@@ -636,9 +608,7 @@ public sealed class TimelineInterpreterTests
     private static TimelineCondition FactEquals(string name, bool value) =>
         new TimelineFactCondition(name, TimelineCompareOperator.Equal, TimelineValue.FromBool(value));
 
-    // 解释器 + 真 `RotationFactStore` 成对创建：store 的可见性判据挂在解释器当前 run 的 generation 上，
-    // 生产里 `RotationManager` 收到的正是容器里那个 `TimelineInterpreter` 单例（RotationManager.cs:33 的注释
-    // 写明它握着解释器就是为了这条链），所以这两者必须是同一份。
+    // 解释器与 `RotationFactStore` 成对创建：可见性挂在解释器当前 run 的 generation 上（同 `RotationManager` 接线）。
     private static (TimelineInterpreter Interpreter, RotationFactStore Facts) LoadedWithFacts(
         TimelineNode root,
         params RotationFactDeclaration[] declarations)

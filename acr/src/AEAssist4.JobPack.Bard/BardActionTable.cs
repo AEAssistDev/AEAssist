@@ -12,8 +12,8 @@ public static class BardActionTable
     public static IReadOnlyList<SimulatedActionSpec> Actions => BardDefaults;
 
     // GCD 复唱组下标。真机 `MemApiAction.GcdCooldownGroup = 58` 是 Action 表的 1 基组号，
-    // 而 `GetRecastGroup` 收 0 基下标，所以这里是 58 - 1（`Framework/MemApi/MemApiAction.cs:18`、`:86`）。
-    // 同组共用复唱计时——"打完一个 GCD 别的 GCD 也进 CD"的唯一落点，别给每个 GCD 各发一个组。
+    // `GetRecastGroup` 收 0 基下标，因此取 58 - 1（见 `MemApiAction.GcdCooldownGroup` 与 `MemApiAction.GetRecastGroup`）；
+    // 同组共用复唱计时以保证打完任一 GCD 后整组进入 CD。
     public const ushort GcdRecastGroup = SimulatedActionTiming.GcdRecastGroup;
 
     // 诗人 AoE 统一按半径 5 的圆结算，与 AI 估值覆盖数（`BardStateProjector.AoeCoverageRadiusYalms`）取同一个数：
@@ -36,12 +36,9 @@ public static class BardActionTable
     // 它是环境数据；`Gcd`/`Ogcd` 的默认值就是它，需要"锁恒 0"的用例显式传 0。
     public const float DefaultAnimationLockMs = SimulatedActionTiming.DefaultAnimationLockMs;
 
-    // ── 药水（4级巧力之宝药，item 49235）：训练器与模拟器两条跑道共用的单一来源 ─────────────
-    //
-    // 数据依据（本地国服客户端 sqpack 手工读表 + wiki 交叉核对）：ilvl 770；HQ 灵巧 +10%（上限 541）、
-    // NQ +8%；持续 30 秒；状态 49「强化药」；复唱 NQ 300 秒、HQ 270 秒（HQ 缩短 10%）。
-    // 世界按 HQ 全套建模：+10% 灵巧不走"主属性 → 伤害"推导，折成 ×1.10 定时增伤（见 `BardDamageModifiers`）。
-    // ×1.10 是建模值不是实测值（真机折算约 +6~8%）。喝药占手 1.5 秒。
+    // ── 药水（4级巧力之宝药，item 49235）──────────────────────────────────────────────
+    // 客户端 sqpack + wiki 核对：ilvl 770；HQ 灵巧 +10%（上限 541）、NQ +8%；持续 30 秒；
+    // 状态 49「强化药」；复唱 NQ 300 秒、HQ 270 秒。按 HQ 建模为 ×1.10 定时增伤（见 `BardDamageModifiers`），动画锁 1.5 秒。
     /// <summary>药水物品 id：4级巧力之宝药（与 `MockMemApiData.DexterityPotionItemId` 同一瓶）。</summary>
     public const uint BardPotionItemId = 49235;
     /// <summary>药水动画锁毫秒：喝药占手 1.5 秒。裸 `Item()` 的默认锁是 0，这一条必须显式声明。</summary>
@@ -80,13 +77,8 @@ public static class BardActionTable
     /// <summary>狂风蚀箭本体威力。出处：官方 "初始 100"。</summary>
     public const float StormbiteBasePotency = 100f;
 
-    // 1-100 替换链上会出现的全部动作 id（对应 `acr/src/AEAssist.ACR.BardAI/BardActions.cs` 加上低级形态），
-    // 改客户端版本时跟着重核。等级、替换链、复唱与充能是查证后人工填的，不是从 catalog 反推的
-    //（那份 catalog 只声明 id/种类/目标兼容性，没有等级、复唱、时长）。
-    //
-    // 一条替换边只有一个源头：升级形态用 `CanonicalId` 指回低级形态，学会门与替换门都写在升级形态上。
-    // 低级形态必须与升级形态同时进表：停在原形态时若它不在表里，帧会答 `NotDeclared`——
-    // 那不是"还没学会"，是"根本没这东西"。
+    // 1-100 级全部动作规格（对应 `BardActions` 及低级形态）。
+    // 升级形态用 `CanonicalId` 指回低级形态并声明学会/替换门；低级形态必须同时进表，否则未替换时帧会答 `NotDeclared`。
     public static IReadOnlyList<SimulatedActionSpec> BardDefaults { get; } =
     [
         // ── GCD（2.5 秒，共享 GCD 组）──────────────────────────────────
@@ -231,15 +223,11 @@ public static class BardActionTable
             ConsumedStatuses = [3863]
         }, // radiant-encore
 
-        // 上面那几条 `OwnsStatus` / `OwnsAnyStatus` 前提由下面技能的 `AppliedStatuses` 供给：
-        // straight-shot 与 burst-shot/ladonsbite 给 3861、apex-arrow 给 2692、barrage 给 128+3862、
-        // radiant-finale 给 3863。供给断了这些前提就重新变成恒 false，而那时没有别的东西会红，
-        // 所以两头各有一组断言钉着（`SimulatedBardEffectDataTests`）。不为让它变真而编一个状态出来。
+        // 下列前提状态由对应技能的 `AppliedStatuses` 供给，两侧各由 `SimulatedBardEffectDataTests` 断言钉住。
 
         // ── oGCD（各自独占复唱组）──────────────────────────────────────
-        // 标了时长的条目是真机值；其余按官方 Job Guide 7.5 补全。歌的复唱 120s 与 pitch-perfect 的 1000ms
-        // 是真机实测（`use.dur`）。GCD 的 2500ms 是 0 技能速度基准（真机 1162 速度实测 2415ms 是单样本，不进基准）。
-        // 状态时长口径：查到的按查到值，没查到的一律 30 秒；不覆盖歌时长（45 秒）与已查实的复唱。
+        // 歌复唱 120s 与 pitch-perfect 1000ms 为真机实测（`use.dur`），其余按官方 Job Guide 7.5 补全；
+        // GCD 2500ms 为 0 技能速度基准（真机 1162 速度实测 2415ms）。未查实状态时长统一按 30s。
         // 自身 buff：125 Raging Strikes——爆发档位由"它在身"推出来（`BardBurst.Tier`），窗口靠它才开。
         SimulatedActionSpec.Ogcd(101, recastMs: 120_000) with { Level = 4, AppliedStatuses = [new SimulatedAppliedStatus(125, 20_000, Side: SimulatedStatusSide.Self)] },  // raging-strikes
         // 自身 proc：3862 Resonant Arrow Ready + 128 纷乱箭本身。128 是 `BardBurst.Tier` 读的那一条，
@@ -311,10 +299,8 @@ public static class BardActionTable
         SimulatedActionSpec.Ogcd(7553, recastMs: 30_000) with { Level = 10 },   // foot-graze（官方 30s）
         SimulatedActionSpec.Ogcd(7554, recastMs: 30_000) with { Level = 6 },    // leg-graze（官方 30s）
         SimulatedActionSpec.Ogcd(7557, recastMs: 5_000) with { Level = 20 },   // peloton（官方 5s）
-        // 光明神的最终乐章：按尾声种类数给团辅（2%/4%/6%）并清空全部尾声。
-        // 前提"至少 1 种尾声"是真机发动条件。`ClearCodas` 必须在状态施加之前：2964/3863 的层数要读
-        // 清除之前那份快照（`castGauge`）。2964 是真正的"伤害提高"状态，层数 = 尾声种类数，倍率在
-        // `BardDamageModifiers` 里按 1 + 2%×层数 算；3863 的层数同样，返场余音按它取 700/800/1100。
+        // 光明神的最终乐章：需至少 1 种尾声，清空尾声并按尾声种类数赋予 2964（+2%/层团辅）与 3863（返场余音 700/800/1100）。
+        // `ClearCodas` 必须在状态施加前执行，层数读取清除前的 `castGauge` 快照。
         SimulatedActionSpec.Ogcd(25785, recastMs: 110_000) with
         {
             Level = 90,
@@ -337,10 +323,8 @@ public static class BardActionTable
     // 它会叠在模型上，把灵魂之声双记一份。
     public static IReadOnlyList<SimulatedGaugeRule> BardGaugeRules { get; } = [];
 
-    // 诗人增伤：Raging Strikes 125 = +15%；Radiant Finale 2964 = +2%/层尾声；贤者的叙事谣 2217 = +1%；
-    // 药水 49 = ×1.10（建模值）。Battle Voice 141 给的是直击发动率，在 `BardRateModifiers` 里。
-    // `PartyWide` 口径：只有猛者强击与药水是自身增益；战斗之声、光明神的最终乐章、三首战歌在真机上给队伍，
-    // 所以对队友那份伤害同样生效。标错的症状是"团辅不值钱"，不会有断言变红。
+    // 增伤：Raging Strikes 125 = +15%；Radiant Finale 2964 = +2%/层尾声；贤者的叙事谣 2217 = +1%；药水 49 = ×1.10。
+    // 只有猛者强击与药水为自身增益，其余团辅标 `PartyWide` 以计入队友伤害收益。
     public static IReadOnlyList<SimulatedDamageModifier> BardDamageModifiers { get; } =
     [
         new(125, SimulatedDamageSide.Player, 1.15f),
@@ -397,14 +381,8 @@ public static class BardActionTable
         new(7409, [new(SimulatedActionCondition.OwnsStatus(128), 3)])
     ];
 
-    // catalog key → 动作 id。两边是两份独立声明：key 由 ACR 包的 catalog 声明（`BardActions.Entries`），
-    // id 在这张环境持有的表里——真机上是同一行数据表的两列，模拟环境没有那张表可查。
-    // 这条查找让"对不上"变成一次断言而不是静默：`--combat-run` 的起手逐条问"这个 key 找得到吗"。
-    //
-    // 药水的值是 null 而不是 0：它的 catalog 条目 `CanonicalId` 声明成 0（"物品 id 由宿主按用户配置解析"），
-    // 这条 key 没有固定 id。null 与 0 是两件事——"没有固定 id" vs "根本没这条 key"——分开报。
-    // 键抄自 `src/AEAssist.ACR.BardAI/Valuation/BardActions.cs` 的 `ActionCatalogKey`，改版本时跟着重核。
-    // 药水存 0u（无固定动作 id），对外经 `TryGetActionId` 还原为 null。
+    // catalog key → 动作 id（对应 `BardActions.Entries` 的 `ActionCatalogKey`）。
+    // 药水存哨兵值 0u（无固定动作 id），对外经 `TryGetActionId` 还原为 null，以区分"无固定 id"与"未声明 key"。
     private static readonly FrozenDictionary<string, uint> BardActionIdsByKey = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase)
     {
         ["heavy-shot"] = 97, ["straight-shot"] = 98, ["venomous-bite"] = 100, ["raging-strikes"] = 101,

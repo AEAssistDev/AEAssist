@@ -10,7 +10,7 @@
    - Release 全量：`.\build-release.bat`
 2. 游戏中打开 `/xlsettings` → Experimental → Dev Plugin Locations → 添加 `Output\<Config>\AEAssist4\AEAssist4.Loader.dll`。
 3. 离线运行模拟器：
-   - 窗口模式：`dotnet run --project test/AEAssist4.Simulator`
+   - 窗口模式：`dotnet run --project test/AEAssist4.Simulator -p:Platform=x64`
    - 无头健康校验：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke`
 
 全仓约定见 [AGENTS.md](AGENTS.md)，宿主文档索引见 [docs/README.md](docs/README.md)，ACR 文档索引见 [acr/docs/README.md](acr/docs/README.md)。

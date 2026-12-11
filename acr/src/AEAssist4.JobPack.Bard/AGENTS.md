@@ -34,5 +34,5 @@
 
 ```powershell
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.BardCombatRunTests -class AEAssist4.CombatRoutine.Tests.BardPriorityRuleTests -class AEAssist4.CombatRoutine.Tests.WorldProbeBardLinesTests -class AEAssist4.CombatRoutine.Tests.BardLockProfileTests -class AEAssist4.CombatRoutine.Tests.SimulatedActionTableTests
 ```

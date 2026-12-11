@@ -3,19 +3,9 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.Framework.MemApi;
 
-// 把当前职业的量谱装成帧上的闭合载荷。
-//
-// **为什么要单独一个纯函数**：真实采样器 `MemApiCombatFrameSnapshotSource` 依赖 `IObjectTable` / `IJobGauges`
-// 等 Dalamud 接口，在测试工程里构造不出来（本仓的 mock 层在 `ICombatFrameSnapshotSource` 那一层）。
-// 而"按职业分发"恰好是这块里唯一带分支的逻辑，做成只依赖两个接口的静态纯函数之后，
-// 22 条路径就能用假 `IMemApiJobGauge` 全部走一遍。
-//
-// **职业包先回答**：已注册职业包的职业（当前 ACR 侧含诗人/机工/白魔/战士）由包把 typed 量谱读成载荷；
-// 诗人/机工/白魔不在宿主留分支，其余 18 个分支留在宿主作为无包时的兜底（含战士，确保仅跑宿主单测或
-// 未装载 WarriorJobPack 时仍可读出基础兽魂量谱；装载 WarriorJobPack 后由职业包优先接管）。
-//
-// **一帧只装一个职业**：有量谱分区的职业各走一个分支，其余（基础职业、能工采集匠、青魔法师）返回 false。
-// 返回 false 时帧上的量谱缺失，但**帧照发**——量谱只是帧的一项事实，读不到不等于整帧不可信。
+// 当前职业量谱载荷构造器（纯函数，便于用假 IMemApiJobGauge 覆盖全部职业分支）。
+// 已注册职业包的职业优先由 JobPackRegistry 映射，其余职业保留宿主兜底；
+// 基础职业、能工采集匠与青魔法师无量谱分区，返回 false（不影响帧发布）。
 internal static class JobGaugeMapping
 {
     // 载荷结构版本。加职业槽位不改已有槽位的结构语义，所以它固定为 1（理由见 JobGaugePayload 的说明）。

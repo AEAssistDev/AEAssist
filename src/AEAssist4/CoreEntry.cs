@@ -74,17 +74,14 @@ public class CoreEntry : IDisposable
                 CoreLogger.Warning($"Job pack catalog failed: {exception.Message}");
             }
 
-            // 世界探针：摘要要在日志 sink 关掉之前写出去，所以这里先解析出来、`Dispose` 里显式 Flush。
-            // 容器自身的 Dispose 发生在 `App.Shutdown()` 里，必须在关闭日志前刷完。
+            // 探针未注册时显式告警，避免与"未输出 WORLD 行"混淆；摘要须在 App.Shutdown 关闭日志前 Flush。
             _worldProbe = provider.GetService<IWorldProbe>();
             // 生成器扫不到 `[Service]` 时不会报错，钩子为空、探针静静不注册——那会让"日志里没有 WORLD 行"
             // 和"这版根本没编进探针"长得一模一样。显式留一条 WRN，把这两种情况分开。
             if (_worldProbe is null)
                 CoreLogger.Warning("World probe is not registered; no WORLD diagnostics will be written.");
 
-            // 调试 RPC：默认关着，配置里开着才起。**连 resolve 带 Start 一起包在 try/catch 里**——
-            // 这条是引导路径，任何异常穿出去在 Loader 路径上都是**插件加载失败**。
-            // `DebugRpcServer.Start()` 自己也不抛（绑不上只写状态并打一条 Error），这里是最后一道兜底。
+            // 调试 RPC 默认关闭，引导期异常须兜底吞掉，避免端口绑定失败导致插件加载失败。
             try
             {
                 var debugRpc = provider.GetRequiredService<DebugRpcServer>();
@@ -96,9 +93,7 @@ public class CoreEntry : IDisposable
                 CoreLogger.Warning($"Debug RPC could not be initialized: {exception.Message}");
             }
 
-            // 窗口壳的宿主是一层可替换的服务（`IWindowHost`）：生产实现包住 Dalamud 的 `WindowSystem`，
-            // 模拟环境换成能跑的那一份（`WindowSystem.Draw()` 在 Dalamud 进程之外永久阻塞，理由见那个接口）。
-            // 注册窗口这一动作仍然只在这里做一次——换宿主不该换掉"有哪些窗口"。
+            // 窗口壳通过 IWindowHost 隔离（WindowSystem.Draw 在 Dalamud 进程外阻塞），此处统一注册主窗口与设置窗口。
             _windowHost = provider.GetRequiredService<IWindowHost>();
             _mainWindow = provider.GetRequiredService<MainWindow>();
             _windowHost.Add(_mainWindow);

@@ -53,8 +53,7 @@ public sealed partial class CombatRoutineService
         }
     }
 
-    // internal 而不是 private：包装出来的策略是契约的一部分（forced / 宿主默认 TTL / 打断 plan），
-    // 单测直接盯这一处，不用为了验证"包装得对不对"去搭一整套服务。
+    // 包装为 Forced 请求（含宿主默认 TTL 与打断 plan 策略）；internal 供单测直接验证策略。
     internal static PriorityRequestTemplate CodePathRequest(string sourceKey, ActionIntent intent) => new(
         SourceKey: sourceKey,
         ActionKey: intent.ActionKey,
@@ -77,8 +76,7 @@ public sealed partial class CombatRoutineService
         return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), frame, this, _rotation.Rotation);
     }
 
-    // 宿主发起的通用动作请求。药水已经不在这条路上——作者在自己的 catalog 里声明一个
-    // CanonicalId 为 0 的 Potion 条目、宿主按用户配置解析成具体物品，不需要宿主代为决定吃什么。
+    // 宿主通用动作请求；药水由 ACR catalog 声明 CanonicalId=0 并按用户配置解析。
     private ContractExecutionResult RequestUtility(UtilityRequest request)
     {
         var id = request.Kind switch
@@ -107,16 +105,12 @@ public sealed partial class CombatRoutineService
         var actual = query is { ResolvedId: { } resolved } ? resolved : 0u;
         if (actual == 0)
         {
-            // 这里和 ValidateLive 的 ActionUnavailable 用同一个错误码，但病因完全不同：
-            // 这边是"这个 catalog 键压根解析不出动作 id"，那边是"解析出来了、但此刻不能用"。
-            // 不分开的话，两者在诊断里长得一模一样，只能靠猜。
+            // 区分"解析不出 id"与 ValidateLive 的"此刻不可用"。
             if (_resolveMissGate.ShouldLog(intent.ActionKey.Value, frame.Header.SampledAtMs, 2_000, out var missedSuppressed))
                 CoreLogger.Warning($"ACR action resolve miss: key={intent.ActionKey.Value} source={intent.Source} declared={query is not null} resolvedId={query?.ResolvedId} suppressed={missedSuppressed}");
             return new(ContractErrorCode.ActionUnavailable, 0, null);
         }
-        // 已发布帧保证采样连贯，目标解析只会因目标缺失/不可用而失败，没有"分区不可用"这条分支。
-        // **目录声明优先于作者意图**：声明 Self 的动作一律锁给自己（见 `DeclaredTarget`）——
-        // 射程 0 的自身技拿别人做射程判定会被游戏回 566，这里兜住并把它报出来。
+        // 目录声明优先于作者意图（如声明 Self 的动作强制锁给自己）。
         var declared = ActionTargetResolver.DeclaredTarget(query, intent.Target);
         if (declared.Kind != intent.Target.Kind
             && _declaredTargetGate.ShouldLog((int)declared.Kind, frame.Header.SampledAtMs, 2_000, out var declaredSuppressed))
@@ -125,16 +119,13 @@ public sealed partial class CombatRoutineService
             query?.TargetCompatibility == ActionTargetCompatibility.DeadPartyMember);
         if (!target.Succeeded)
         {
-            // key 用 int 不用 Kind.ToString()：枚举的 ToString 会装箱，而实参是**先求值**的，
-            // 哪怕这次门控不放行也已付过那 24 字节。Freeze 在热路径上，这一处就是每帧一次。
+            // 用 (int)Kind 避免每帧枚举 ToString 装箱。
             if (_targetResolveGate.ShouldLog((int)intent.Target.Kind, frame.Header.SampledAtMs, 2_000, out var targetSuppressed))
                 CoreLogger.Warning($"ACR target resolve failed: code={target.ErrorCode} spec={intent.Target.Kind} action={intent.ActionKey.Value} source={intent.Source} suppressed={targetSuppressed}");
             return new(target.ErrorCode, actual, null);
         }
 
-        // 目标准入：倒计时只许当前目标，常规战斗追加敌人列表，迷宫仇恨动作可补列表外的小怪。
-        // 这是**否决**——拒绝同一个 ObjectId，绝不重解析成另一个目标（见 combat-routine-targeting spec）；
-        // 只对敌对意图生效，治伤/上盾/地面 AoE 不归这里管。判定与训练器共用 HostileTargetAdmission。
+        // 目标准入否决：仅拒绝当前目标，不重解析为其他目标。与模拟器共用 HostileTargetAdmission。
         var admission = HostileTargetAdmission.Check(query, frame, target.Target, intent.DungeonTrash);
         if (admission != TargetAdmission.Admitted)
         {
@@ -180,11 +171,8 @@ public sealed partial class CombatRoutineService
             return ContractErrorCode.StaleSession;
         if (FrameworkActionDecision.IsTankStance(intent.ActionKey) && _actions.CheckActionChange(actual) != actual)
             return ContractErrorCode.ActionUnavailable;
-        // 窗口不在此处校验：已由 ExecutionWindowGates.Allows 在 CombatScheduler.Submit 中判决完毕。
-        // 此处刻意不重复判定，避免策略上限（如常规 2 插）冲突覆盖 plan 允许的第三插物理上限。
-        // 回归网：CombatRoutineServiceWindowTests。
-        // 道具/药水只有两个事实：背包里有没有、道具自己的复唱转没转。
-        // 缺一个就当场失败——不建 attempt、不重试，调用方（plan 步骤）按"直接跳过"处理。
+        // 窗口已由 CombatScheduler.Submit 判定，此处不重复检查以避免覆盖 plan 第三插物理上限。
+        // 道具/药水直接检查背包持有与复唱；缺任一立即失败并由 plan 按跳过处理。
         if (intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion)
         {
             var item = _actions.ReadItemState(actual);
@@ -213,9 +201,7 @@ public sealed partial class CombatRoutineService
             _probe.ObserveBlocked(ContractErrorCode.InvalidTarget, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
             return ContractErrorCode.InvalidTarget;
         }
-        // 拆成两条而不是合成一个大 `||`：合起来写在编译器眼里 `live` 是"可能未赋值"（CS0165），
-        // 因为 `&&`/`||` 的短路保证不进定值分析；拆开之后第一条的早返回本身就是那条保证。
-        // 可空事实的判据一字未改：`!= true` / `!= false` 读不到（null）一样算"不可用"。
+        // 拆成两条早返回以满足 live 变量的定值分析（CS0165）。
         if (target.Kind == ResolvedActionTargetKind.ObjectId)
         {
             if (!_source.TryReadLiveEntity(target.ObjectId, out var live) || live.IsTargetable != true
@@ -228,11 +214,7 @@ public sealed partial class CombatRoutineService
                 _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
                 return ContractErrorCode.TargetUnavailable;
             }
-            // 光凭 ObjectId 只建立得起"存在一个 id 相同、可选中、没死的对象"，从来不是"它就是当初那个对象"：
-            // 槽位回收之后同一个整数会指向另一个敌人，而这一发 GCD 就落到它身上。锁定时抄下来的 DataId
-            // 是同一性佐证，对不上就拒绝——**绝不重新解析**、绝不改成"退而求其次打另一个"。
-            // `FrozenDataId` 为 null 表示这个目标形态没有可比项（地面坐标，或本字段加入之前锁定的目标），
-            // 那时退回上面那条弱判据：宁可维持既有行为，也不拿一个猜出来的期望值去误拒。
+            // 核对锁定时的 DataId，防止槽位回收后复用同 ObjectId 误击其他目标（不重解析）。
             if (target.FrozenDataId is { } expectedDataId && live.DataId != expectedDataId)
             {
                 _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);

@@ -134,16 +134,7 @@ internal sealed class AttemptLedger
             }
     }
 
-    // 窗口输入统计：确认的 weave 与 Submitted 预留都按 epoch + GCD 周期过滤
-    // （Confirmed 的列表只按容量淘汰，不按周期过滤会跨周期累积）。
-    //
-    // 预留必须按周期过滤：否则一发"游戏认不出、永远等不到事件"的 attempt 会把两条 lane
-    // 一直关到 3000ms 超时（`ActionAttemptWindowMs`），表现为 GCD 间隔 3.00s / 3.68s、
-    // 充能满的 oGCD 出不去。周期翻页本身是"上一发确实打出去了"的证据：上一发没执行就不会翻页。
-    //
-    // GCD 预留还有第二个释放判据：复唱转好（剩余归零）并停住超过 `GcdQueueMissGraceMs`。
-    // 上面的周期翻页要求复唱重新起转，对"游戏接单但没执行"不成立，唯一出口就只剩 3000ms 超时。
-    // 排队中的 GCD 在复唱归零那一刻执行，一帧就能看到复唱重新起转，停住 200ms 就说明这一发不会再来。
+    // 按 epoch + GCD 周期统计已确认 weave 与预留槽位；GCD 预留同时支持超时与排队窗口错过（200ms 宽限）释放。
     public (int ConfirmedWeaves, bool GcdReserved, int OgcdReserved) Summarize(long epoch, long gcdCycle, long nowMs, bool gcdReady)
     {
         ObserveGcdReady(nowMs, gcdReady);
@@ -175,9 +166,7 @@ internal sealed class AttemptLedger
     // 复唱"转好"这一段的起点（帧时间轴毫秒）；不在转好段里时为 null。
     private long? _gcdReadySinceMs;
 
-    // 上一次观测过转好事实的帧时刻。同一帧可能算两次窗口（`ExecuteFrame` 里一次、`Submit` 提交前重算一次），
-    // 按帧时刻去重，否则"停住多久"会按调用次数而不是按帧推进。取 `long.MinValue` 而不是 0：
-    // 第一帧的时刻就是 0 是合法取值（帧时间轴以插件启动为原点），拿 0 当"没观测过"会漏掉那一帧。
+    // 初值用 long.MinValue 区分"未观测"与第 0ms 帧。
     private long _gcdReadyObservedAtMs = long.MinValue;
 
     // 复唱转好区间的起点随观测推进；不转好时清空，好让下一次转好重新起算。
@@ -196,9 +185,7 @@ internal sealed class AttemptLedger
         _gcdReadySinceMs ??= nowMs;
     }
 
-    // 这一发 GCD 的排队窗口是不是已经确定错过了：复唱转好，并且"转好"或"提交"里**较晚**的那一个已经过去宽限。
-    // 取较晚的那个是必需的：提交时复唱就已经转好的那种，转好段的起点早于提交，
-    // 只按段起点算会在提交的下一帧就放手——同一拍可能落下两发 GCD。
+    // 取转好起点与提交时刻中较晚者计算宽限，避免提交时已转好导致下一帧误释放。
     private bool GcdQueueProvablyMissed(in ActionAttempt attempt, long nowMs)
         => _gcdReadySinceMs is { } readySince
             && nowMs - Math.Max(readySince, attempt.SubmittedAtMs) >= GcdQueueMissGraceMs;
@@ -255,11 +242,7 @@ internal sealed class AttemptLedger
     public void RecordSubmitted(ActionAttempt attempt, long occurredAtMs) =>
         Record(new(++_historySequence, attempt.Id, null, attempt.ActionKey, attempt.ActualId, attempt.ActorId, attempt.TargetObjectId, attempt.TargetLocationYalms, occurredAtMs, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted));
 
-    // 结束状态入执行历史；requestId 是该 attempt 绑定的优先级请求（没绑定为 null）。
-    //
-    // `Transition` 已写下一条带 `EffectiveAtMs` 的终态记录，这里补写的第二条只多出请求绑定、
-    // 本身不带生效时刻。`RecentActionUse.Find` 取 `Sequence` 更大的一条，会选中这条，
-    // 因此生效时刻要从同一 attempt 的既有终态记录继承。
+    // 补充记录绑定请求 ID 的终态历史，并沿用既有终态记录的 EffectiveAtMs。
     public void RecordTerminal(ActionAttempt attempt, RequestId? requestId, long occurredAtMs, ActionAttemptState state)
     {
         var effectiveAtMs = EffectiveAtMsOf(attempt.Id, HistoryStateOf(state));
@@ -294,12 +277,7 @@ internal sealed class AttemptLedger
         return ExecutionHistoryEntry.UnknownEffectiveAtMs;
     }
 
-    /// <summary>
-    /// 状态转移记一条历史，并带上生效时刻。
-    /// </summary>
-    /// <remarks>
-    /// 生效时刻是执行历史三时刻的中段。只由这里写历史，规划侧才能拿到"效果何时发生"。
-    /// </remarks>
+    /// <summary>写入状态转移历史记录，并携带生效时刻 EffectiveAtMs。</summary>
     private void RecordTransition(in ActionAttempt attempt, ActionAttemptState state, ContractErrorCode evidence, long effectiveAtMs)
     {
         Record(new(
@@ -342,13 +320,7 @@ internal sealed class AttemptLedger
         onTransitioned(index, state, evidence);
     }
 
-    // 事件 → attempt 的关联。
-    //
-    // 目标缺失可能是合法缺信息（地面目标、宿主解析不出 ObjectId），不能一律拒绝。
-    // 策略是先精确、后退一步且必须唯一：
-    //   ① 目标完全相等（两侧都非 null 且相等）的候选有就直接用；
-    //   ② 没有精确候选时，才接受"至少一侧缺目标"的候选，且必须恰好一个；
-    //      两个以上返回 -1 不猜（`Correlate` 记为 `External`）。
+    // 事件与 attempt 关联：精确目标优先；无精确匹配时仅采纳唯一缺目标候选，否则记为 External。
     private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch)
     {
         var exact = -1;

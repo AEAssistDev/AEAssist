@@ -6,17 +6,8 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// "点浮层上的那个按钮" = "按一下那个键"：点击路径与按键路径必须是同一条判定链。
-//
-// 这一族钉的是 `IRotationUiSession.InvokeHotkey` 与 `EvaluateHotkeys` 的等价性。分开实现的代价是
-// 用户没法解释"为什么浮层上的按钮比键盘上的同一个键多响一次"——而那种不一致在界面上没有任何提示。
-//
-// 这一族钉的是浮层那条入口：按钮点下去与键按下去必须走同一条判定链，
-// 只有入口不同。
-//
-// 进 `[Collection("CoreLogger Dalamud sink")]`：这一族会故意走过"门在拦"的那些分支，
-// 于是每帧都会往 `CoreLogger` 写 `hotkey gate:` 行；而那个 Dalamud 双写目标是进程级静态字段，
-// `RotationUiTests` 用它 `Assert.Single` 地断言"恰好一条"。并行跑就是那种只会假红的串味。
+// 浮层热键点击路径与按键路径的等价性测试：`IRotationUiSession.InvokeHotkey` 与 `EvaluateHotkeys` 共用同一判定链与 1 秒保底状态。
+// 同属 `[Collection("CoreLogger Dalamud sink")]` 以避免修改静态日志目标时与其他类并行冲突。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class OverlayHotkeyInvocationTests
 {
@@ -163,11 +154,7 @@ public sealed class OverlayHotkeyInvocationTests
         Assert.Single(fired);
     }
 
-    // 点一次与按一次产生同一份 dispatch 序列。
-    //
-    // 两个会话用同一份声明面（各自的临时目录，避免共享落盘文件），一个按、一个点，
-    // 逐字段比较派发候选：类别 / 目标名 / 热键键 / 是否消费。这份序列不同就说明两条入口
-    // 在某处走了岔路（门的顺序、`BuildCandidate` 的映射、或 `Consume` 的取值）。
+    // 点击与按键共用同一份派发序列：逐字段比较类别 / 目标名 / 热键键 / 是否消费。
     [Fact]
     public async Task InvokingAndPressingProduceTheSameDispatchSequence()
     {

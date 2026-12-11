@@ -129,8 +129,7 @@ public class WorldProbeBardLinesTests
         Assert.Contains("soulSource=ea", log.InfosMatching("WORLD link").Last());
     }
 
-    // 贤者段九天不存层数，只给 +5 灵魂之声：`songProc` 一行都不该有，但 `link` 要把这 +5 归因到九天，
-    // 不能落到 `trait`。真机日志里这一发曾经只剩 `soulSource=trait`。
+    // 贤者段九天不存层数，只给 +5 灵魂之声：`songProc` 不出日志，`link` 须把这 +5 归因到九天而非 `trait`。
     [Fact]
     public void EmpyrealArrowInMagesBalladAttributesSoulWithoutARepertoireProc()
     {
@@ -327,8 +326,8 @@ public class WorldProbeBardLinesTests
         Assert.Equal("WORLD gauge | t=3000 | gauge=Paladin", lines[1]);
     }
 
-    // 账本要的是"这一发打出前"手里的层数（`analyze inventory` 的 `c`）。帧在每帧开头采样、提交发生在帧被消费的过程中，
-    // 所以快照里的 `CurrentCharges` 就是消费前的值；不能用提交之后实时读的 `chg`——那会写出"0 层打碎心箭"这种行。
+    // 对账需要的是"这一发打出前"手里的层数（`analyze inventory` 的 `c`）。帧在每帧开头采样、提交发生在帧被消费的过程中，
+    // 所以快照里的 `CurrentCharges` 就是消费前的值，不能用提交之后实时读的 `chg`。
     [Fact]
     public void UseLineReportsTheChargesBeforeConsumption()
     {
@@ -342,8 +341,7 @@ public class WorldProbeBardLinesTests
         Assert.Equal("3", Field(Assert.Single(log.InfosMatching("WORLD use")), "chgBefore"));
     }
 
-    // 同一帧里同一动作提交两次：两份帧快照都是 3 层，第二行必须扣掉本帧已经花掉的那一层。
-    // 只抄快照会让两行都写 3，账本就把第二发也当成 3 层打出去的。
+    // 同一帧里同一动作提交两次：两份帧快照都是 3 层，第二行必须扣掉本帧已经花掉的那一层，避免对账误判为两发都在 3 层打出。
     [Fact]
     public void TwoUsesOfTheSameActionInOneFrameReportThreeThenTwo()
     {
@@ -391,7 +389,7 @@ public class WorldProbeBardLinesTests
         return "<missing>";
     }
 
-    // 碎心箭：3 层、15 秒/层（`BardActionTable.cs:377`），账本盯着的一类充能动作。
+    // 碎心箭：3 层、15 秒/层（见 `BardActionTable.BardDefaults`），对账关注的一类充能动作。
     private const uint HeartbreakShot = 36975;
 
     private static CombatFrame ChargeFrame(long atMs, uint actionId, byte current, byte maximum) =>

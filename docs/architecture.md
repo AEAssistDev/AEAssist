@@ -16,7 +16,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 宿主解决方案 `AEAssist4.sln` 与 ACR 解决方案 `acr/AEAssist.ACR.sln` 在单仓形态下以 `ProjectReference`（`Private=false`）联动，独立仓形态下替换为宿主编译产物（见 `acr/README.md`）。
 
-构建配置为 `Debug` / `Release`，平台为 `x64`。产物输出到根目录 `Output/`：`Output/<配置>/` 下分 `AEAssist4/`（Loader，Core 在其 `AEAssist4/` 子目录）、`ACR/`（各入口包与职业包）、`Simulator/`，日志位于 `Output/<配置>/Log/<AEAssist4|Simulator>/`；工具固定输出到 `Output/Tools/`（与配置无关）。宿主与 ACR 构建必须使用相同 `-c`。
+构建配置为 `Debug` / `Release`，平台为 `x64`。产物输出到根目录 `Output/`：`Output/<配置>/` 下分 `AEAssist4/`（Loader，Core 在其 `Core/` 子目录）、`ACR/`（各入口包与职业包）、`Simulator/`，日志位于 `Output/<配置>/Log/<AEAssist4|Simulator>/`；工具固定输出到 `Output/Tools/`（与配置无关）。宿主与 ACR 构建必须使用相同 `-c`。
 
 ### 宿主工程（`AEAssist4.sln`）
 
@@ -26,11 +26,12 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 | `src/AEAssist4.Loader` | 插件入口 DLL | `IDalamudPlugin` 壳，零 Core 编译期依赖，纯反射 + 可回收 ALC 加载 Core |
 | `src/AEAssist4.CombatRoutine.Contracts` | 共享契约 DLL | ACR 与宿主之间的 ABI（含 `CombatRoutineContractVersion` 显式版本握手、作者 UI、帧纯值类型、`Timeline/` 下的 `TimelineSchedule`/`TimelineScheduleReader`/`TimelineDocumentValidator`/`CombatTimeline`/`TimelineResponsePayload`） |
 | `src/AEAssist4.JobPack.Contracts` | 职业包契约 DLL | 职业包 ABI：`IJobPack` / `IJobWorld`（含可选 `IJobSimulationHooks`、`CustomGaugeFieldMetadata`）/ `IJobClient` / `IJobGaugeSource`、`JobGaugeModel`、`JobProbeLines`、`JobPackRegistry`；不引用 Core 与 Simulation |
+| `src/AEAssist4.Timeline.Scripting` | 脚本编译与沙箱 DLL | 时间轴 `scripts[]` 加载期 Roslyn 动态编译、安全扫描、SHA-256 缓存与可回收 `TimelineScriptLoadContext`；仅引用 `Contracts` 与 Roslyn |
 | `src/AEAssist4.Analyzers` | 分析器 DLL | 11 条诊断（`AEAS0001`–`AEAS0011`）+ 3 个源生成器（DI 注册与模块启动） |
-| `src/AEAssist4.ImGuiEx` | 类库 | ImGui 封装：`Primitives/`（DPI 换算与 `ImRaii` 作用域）、`Layout/`、`Controls/`、`Safety/`；不引用 Core |
+| `src/AEAssist4.ImGuiEx` | 类库 | ImGui 封装：`Primitives/`（DPI 换算与 `ImRaii` 作用域）、`Layout/`、`Controls/`、`Safety/`、`Automation/`；不引用 Core |
 | `test/AEAssist4.Simulation` | 类库 | 模拟战斗世界（零 Dalamud/Lumina 依赖）：模拟环境下唯一可变战斗状态所有者，实现 `ICombatFrameSnapshotSource` 与 `IMemApiAction` |
 | `test/AEAssist4.Simulator.Mocks` | 类库 | 独立纯库：Dalamud 服务 Mock、MemApi 替身、`WorldGameObject` 与 `SimulatorEnvironment` |
-| `test/AEAssist4.Simulator` | WinExe | 职业无关的离线模拟器：窗口壳与 `--combat-smoke` / `--headless-smoke` 验证，组合 Core、`Simulation` 与 `Simulator.Mocks` |
+| `test/AEAssist4.Simulator` | WinExe | 职业无关的离线模拟器：窗口壳与 `--smoke` / `--combat-smoke` / `--headless-smoke` / `--ui-test` 验证，组合 Core、`Simulation` 与 `Simulator.Mocks` |
 | `test/AEAssist4.HostTestKit` | 类库 | 跨程序集公开测试面：无头 harness 与夹具（含合成包 `TestJobPack`） |
 | `test/AEAssist4.CombatRoutine.Tests` | 测试 | 宿主侧契约、调度、线程、生命周期、UI 与分析器测试 |
 
@@ -55,8 +56,8 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 ## 依赖边界
 
-- **Loader 不引用 Core**：运行时以流式读入 `<插件目录>/AEAssist4/AEAssist4.dll` 进可回收 ALC；`CoreBridge.OnResolving` 优先复用 Default 上下文已加载的 Dalamud/Lumina/ImGui，入口签名仅使用 Dalamud/BCL 类型。
-- **Core 引用**：`CombatRoutine.Contracts`、`JobPack.Contracts`、`ImGuiEx`、`Analyzers`（编译期）。
+- **Loader 不引用 Core**：运行时以流式读入 `<插件目录>/Core/AEAssist4.dll`（兼容旧式 `AEAssist4/AEAssist4.dll`）进可回收 ALC；`CoreBridge.OnResolving` 优先复用 Default 上下文已加载的 Dalamud/Lumina/ImGui，入口签名仅使用 Dalamud/BCL 类型。
+- **Core 引用**：`CombatRoutine.Contracts`、`JobPack.Contracts`、`ImGuiEx`、`Timeline.Scripting`、`Analyzers`（编译期）。
 - **宿主与职业包解耦**：宿主不引用任何 `acr/` 工程。`JobPackCatalog` 扫描 `<ACR 根>/<目录名>/<目录名>.jobpack.dll`，为每个目录创建独立可回收 `JobPackAssemblyLoadContext` 流式加载并注册进 `JobPackRegistry`；热重载或删除目录时先 `Unregister` 再卸载旧 ALC。框架层仅按 `JobId` / `JobGaugeKind` 查表；入口 ALC 通过 `JobPackCatalog.TryResolvePackAssembly` 按包目录复用同代次职业包程序集。详见 [contracts/job-pack-v1.md](contracts/job-pack-v1.md)。
 - **ACR 包依赖**：`Contracts` 与自身 `JobPack` 均以 `Private=false` 引用（不复制宿主 DLL 进包目录）；`AEAssist4.ACR.Common` 随包发布。包产出于 `Output/<配置>/ACR/{目录名}/{目录名}.dll`。
 - **Simulation 零 Dalamud 依赖**：`AEAssist4.Simulation` 只引用 Core、`CombatRoutine.Contracts` 与 `JobPack.Contracts`。Dalamud 对象接口适配集中在 `test/AEAssist4.Simulator.Mocks`。
@@ -64,9 +65,9 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 ### Core 内部目录分工
 
-- **顶层**：`App`（静态门面与唯一 `IFramework.Update` 订阅点）、`CoreEntry`（两个 `Initialize` 重载汇聚点）、`IDalamudHost` / `DalamudServiceHost`、`Resources/`。
+- **顶层**：`App`（静态门面与唯一 `IFramework.Update` 订阅点）、`CoreEntry`（三个 `Initialize` 重载汇聚点）、`IDalamudHost` / `DalamudServiceHost`、`Resources/`。
 - **`Config/`**：`Configuration`、`CombatRoutineSettings`、`UpdatePriorities`、`loc/`（i18n JSON）。
-- **`Framework/`**：15 个子目录——`Async/`、`Automation/`、`Di/`、`Diagnostics/`、`Extension/`、`JobPack/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`OnlineData/`、`Services/`、`Windows/`。`Windows/` 通过通用动态浮层接口 `IUiOverlayRenderer` 与业务模块解耦，不引用模块命名空间。
+- **`Framework/`**：顶层 `RuntimePathLayout.cs` 统一解析运行期路径，以及 15 个子目录——`Async/`、`Automation/`、`Di/`、`Diagnostics/`、`Extension/`、`JobPack/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`OnlineData/`、`Services/`、`Windows/`。`Windows/` 通过通用动态浮层接口 `IUiOverlayRenderer` 与业务模块解耦，不引用模块命名空间。
 - **`Modules/`**：6 个业务模块目录——`Actions/`、`Automation/`、`CombatRoutine/`、`Home/`、`OnlineData/`、`TargetSelector/`（目录名不参与命名空间）。`RotationOverlayRenderer` 位于 `Modules/CombatRoutine/Ui/`，实现 `IUiOverlayRenderer` 并经容器 `IEnumerable<IUiOverlayRenderer>` 接入 `CoreEntry`。
 
 ## 三条接入路径
@@ -87,7 +88,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 | `AddGeneratedServices` | `ServiceRegistrationGenerator` | `[Service]` 类；实现 `IFrameworkUpdate` 的另补 `TryAddEnumerable(IFrameworkUpdate, 实现类)` |
 | `AddGeneratedModules` | `ModuleStartupGenerator` | `[Module]` 标记的 `IModule` / `IModuleStartup` |
 
-手工注册仅三条：`services.AddSingleton(host)`、`ICombatRoutineService` 单例转发、反序列化后的 `Configuration`。静态门面 `App` 持有 `IServiceProvider`（`Resolve<T>()` / `GetServices<T>()` / `Loc(key)`）供 ImGui 热路径访问。
+手工注册：`Build` 传入 `services.AddSingleton(host)`；`AddCore` 手工注册 `Clock` 双接口转发（`IClock` 与 `IComputeClock`）、`ICombatRoutineService` 单例转发、反序列化后的 `Configuration`。静态门面 `App` 持有 `IServiceProvider`（`Resolve<T>()` / `GetServices<T>()` / `Loc(key)`）供 ImGui 热路径访问。
 
 ## 每帧管线
 

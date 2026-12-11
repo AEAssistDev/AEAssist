@@ -12,23 +12,8 @@ namespace AEAssist4.Simulation;
 // 动作可用性读数与提交：`SimulatedCombatWorld` 的这一部分。
 public sealed partial class SimulatedCombatWorld
 {
-    // 就绪 = 复唱转好 + 资源够 + 不在动画锁里 + 没在读条 + 等级够 + 前提满足
-    // （前四项是最初的形状，后两项是追加的，追加只发生在末尾）。
-    //
-    // 真实适配器的 `IsReady` 是 `GetActionStatus(...) == 0`——一个把冷却、资源、目标合法性、动画锁、
-    // 移动、沉默全都算进去的 catch-all（`MemApiAction.cs:50-54`）。那个 catch-all 本身就蕴含"已经学会了"，
-    // 所以等级这一项要折进来，不然模拟器会报一个低等级下永远打不出去的"就绪"。
-    // 前提同理：那是"这个技能现在能不能放"的一类事实，属于同一个 catch-all 的语义范围。
-    // 世界没有属性/状态数据，算不出 catch-all 的其余项，但它能算的这几项都要算上：少了动画锁与读条，
-    // `IsReady` 会在自己刚放完一发之后立刻说"还能放"，那正是"同一个问题两个环境两个答案"。
-    // 反过来要留意：`IsUnlocked`/`IsLevelEnough` 在这个环境里都由"表里有没有 + 等级够不够"决定，
-    // 而不像真机上那样是两个彼此独立的读数——这个落差记在 `AGENTS.md` 里。
-    //
-    // 前提走 `PreconditionsMet` 这一个函数，与 `TryUseAction` 的是同一份实现——两处各判一遍就是
-    // 两个可能不同的答案。
-    //
-    // 最前面那一位是时间轴窗口（锁行动）：真机上它对应"玩家整个被按住"，`GetActionStatus` 对所有动作
-    // 都不是 0。排在所有读数之前是有意的——被锁的时候连"就绪"这个概念都不成立。
+    // 就绪判据：未锁行动 + 已声明 + 复唱就绪 + 无动画锁/咏唱 + 资源够 + 等级够 + 前提满足。
+    // 对齐 `MemApiAction.IsReady`（`GetActionStatus == 0`），其中 `PreconditionsMet` 与 `TryUseAction` 共用实现。
     public bool IsReady(uint spellId) =>
         !IsPlayerActionLocked
         && TryFindSpec(spellId, out var spec)
@@ -190,17 +175,13 @@ public sealed partial class SimulatedCombatWorld
             return Fail(actionId, ActionUseFailureKind.TargetResolutionFailed,
                 $"目标 {statusTarget} 在 DoT 黑名单里，不能施加 {blockedStatusId}");
 
-        // 时间上还差多少才放得出来。冷却没好不再一律拒绝：游戏的动作队列在
-        // ≤ `QueueWindowMs` 的窗口里会接受这一发、等冷却归零那一刻再放出来，
-        // 真机的 `UseAction` 在这个窗口里返回 true。窗口外仍是硬拒。
+        // 冷却剩余在队列窗口（`QueueWindowMs`）内时按动作队列接收并延迟放出，窗口外拒绝。
         var waitMs = UsableInMs(spec);
         if (waitMs > 0)
         {
             if (!allowQueue || waitMs > QueueWindowMs)
                 return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 当前不就绪");
-            // 每条车道各一格：再投一个同车道、需要等待的动作拒绝而不是顶掉。顶掉会让
-            // "日志里明明打出去了"变成无声的丢失，重放读数偏小且没有任何断言会红。
-            // 另一条车道不受影响——GCD 排着队时 oGCD 照样能穿进去打，那就是编织。
+            // GCD / oGCD 两条 lane 各自独立占一格：同 lane 已有排队时拒绝（不顶掉），另一条 lane 可正常 weave。
             if (HasQueuedOn(spec.Kind))
             {
                 return Fail(actionId, ActionUseFailureKind.UseActionFailed,
@@ -276,24 +257,10 @@ public sealed partial class SimulatedCombatWorld
             DispelTargetStatus(statusTarget);
 
         // ── ③ 施加后果：量谱效果 → 状态 → 累积规则 ──
-        //
-        // 三条读法各有各的规定，都不能随手调：
-        //   1. 量谱效果与状态的条件读的是本动作落下之前那份量谱（`castGauge` 这个快照）。
-        //      它们问的是"这一发打出去那一刻，条件成立吗"——Apex Arrow 的 Blast Arrow Ready 条件是
-        //      "灵魂之声 ≥ 80"，而它自己会把灵魂之声打掉（`AddSoulVoice(-100)`）。若改成"读过效果之后那份"，
-        //      那条条件读到的永远是打完之后的个位数，永远不成立，而这是模拟器里读不出来的那种错
-        //      （状态照常挂不上，没有别的东西会红）。
-        //   2. 量谱效果先施加、状态后施加，是声明的顺序（技能表里"它改了量谱"列在"它挂了什么"之前）。
-        //   3. 累积规则最后跑，条件读的是当前量谱——所以"刚刚改了量谱的那一发"自己也吃得到累积
-        //      （唱起歌来的那一发就攒诗心）。累积描述的是当下的世界，不是"这一发的条件"。
-        //
-        // 容量预检和施加共用动作开始时的量谱与 proc 裁决；中间的复唱和量谱变更不会改变状态挂载表。
-        // 资格裁决（`ShouldApplyStatus`）留在 use 时刻做出，连同 WithGaugeStacks 后的状态与目标一起
-        // 捕获进待落地项；落地时刻只重放 `ApplyStatus`，不重判资格——否则预检与落地分处两个时刻，
-        // "预检放行、落地静默跳过"又会回来。
-        //
-        // 三段都按下标走而不是 foreach：`IReadOnlyList<T>` 的 foreach 会装箱枚举器
-        //（与 `PreconditionsMet` 同一条全局约束）。
+        //   1. 量谱效果与状态条件均读取动作落下前的 `castGauge` 快照（避免效果先清量谱导致条件失效）；
+        //   2. 状态延迟落地仅在 use 时刻做一次 `ShouldApplyStatus` 裁决并捕获 `WithGaugeStacks`；
+        //   3. 累积规则最后执行，读取最新量谱使当发效果可立即触发累积；
+        //   4. 均用下标循环避免 `IReadOnlyList<T>` 枚举器装箱。
         if (spec.GaugeEffects is { } gaugeEffects)
         {
             for (var index = 0; index < gaugeEffects.Count; index++)

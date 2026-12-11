@@ -8,13 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AEAssist4.Simulator.DalamudMock;
 
-// 模拟环境往容器里注册什么，以及"每个适配器在这个环境下跑真代码还是被整体替换"的账目。
-//
-// 这张表是唯一出处：`SimulatorWindow` 不再自己写 `ReplaceSingleton` 调用，它调 `Apply`。
-// 加一项、删一项、或者绕过这张表手工注册一项，容器里就会缺项或多出一份替身，模拟器与 `--ai-run` 当场露馅。
-//
-// 详述在 `src/AEAssist4/Framework/MemApi/AGENTS.md` 的"环境面"一节（清单本身）与
-// `DalamudMock/AGENTS.md` 的归属表（逐个适配器的判据与理由），这里只放它们的机械对应物。
+// 模拟环境服务注册与适配器归属表的唯一出处（由 `SimulatorWindow` 等入口调用 `Apply`）。
+// 归属判定准则与详细理由见 `src/AEAssist4/Framework/MemApi/AGENTS.md` 与 `DalamudMock/AGENTS.md`。
 public static class SimulatorEnvironment
 {
     // ── 环境面：换一个环境必须提供什么 ──────────────────────────────
@@ -52,14 +47,8 @@ public static class SimulatorEnvironment
     ];
 
     // ── 逐适配器归属 ──────────────────────────────────────────────
-    //
-    // 判据一句话：一个适配器能不能在模拟下跑真代码，取决于它的每一处读是不是都落在"服务接口 + 标量/纯值"上。
-    // 看它怎么读世界，不看签名里有没有游戏对象——`IMemApiTarget` 的签名全是 IBattleChara 却有一半只是几何，
-    // `IMemApiClient` 的签名全是纯值却要读对象表，两者没有对应关系。
-    //
-    // 为什么不考虑"假一份 FFXIVClientStructs 内存"：给游戏结构体分配一份镜像让真实适配器照读，
-    // 等于自己重写一遍游戏，而且 struct 布局跟着客户端版本走——收益不如把同样的力气投进世界模型。
-    // 三面墙（内存 / Lumina 表 / 不可构造的固有类型）本身翻不过去，这一点不变。
+    // 判定准则：适配器全部读取都落在"服务接口 + 标量/纯值"上时跑真实实现，否则经窄口子或整体替身替换；
+    // 不构造 FFXIVClientStructs 内存镜像，因其布局随客户端版本变化。
 
     public static readonly AdapterLedgerEntry[] Ledger =
     [
@@ -122,15 +111,8 @@ public static class SimulatorEnvironment
     ];
 
     // ── 窄口子的模拟侧绑定 ────────────────────────────────────────
-    //
-    // 与归属表的 `RunsRealAfterNarrowPort` 成对出现：那条说"这个适配器开了窄口子之后整体跑真代码"，
-    // 这张表说"口子由谁回答"。少了这张表，适配器确实跑真代码，但口子读的是生产实现——
-    // `ITargetFacts` 漏在这里时，`HasPositional` 撞的是 `MockDataManager` 的 `NotImplementedException`、
-    // `CanUseActionOn` 拿 `Address == 0` 去调游戏内存，而不是 `MockTargetFacts` 那句能指点下一步的
-    // `NotSupportedException`。归属表里"三处读取由 `ITargetFacts` 回答"这句话，落点就是这里。
-    //
-    // 这条最容易漏，机械核对也看不见它：核对按 `IMemApi` 前缀过滤，而 `ITargetFacts` 一条都不占。
-    // 现在核对比对容器里的全部注册项，"表里有、注册项里没有"与"注册项里有、表里没有"都会当场变红。
+    // 对应归属表 `RunsRealAfterNarrowPort` 项，声明各窄口子接口（如 `ITargetFacts`）的模拟实现。
+    // `DeclaredServices` 汇总全部表项，供启动/测试校验与容器注册项完全一致。
 
     public static readonly NarrowPortBinding[] Ports =
     [
@@ -226,8 +208,7 @@ public enum AdapterVerdict : byte
     RunsRealAfterNarrowPort,
     /// <summary>撞墙：模拟环境用替身整体替换该接口。</summary>
     SubstitutedForSimulator,
-    /// <summary>撞墙，且今天没有任何替身——真实实现仍活在模拟进程里。本变更只把它记进表里，不修：
-    /// 它今天没炸只因为没人读它，而"没人读"不是"安全"。</summary>
+    /// <summary>依赖游戏内存且暂无替身，保持真实实现（调用会触碰游戏内存或未实现接口）。</summary>
     RealImplementationStillLive
 }
 
@@ -245,7 +226,6 @@ public sealed record AdapterLedgerEntry(
 public sealed record NarrowPortBinding(Type Service, Func<SimulatedCombatWorld, object> Binding, string Why);
 
 /// <summary>
-/// 一条每帧服务的排除声明。放在归属表的那一行里，是因为"这个适配器的每帧槽要不要关"
-/// 与"这个适配器怎么归"是同一件事的两面——分开写就会出现"账目里说了、表里没说"的分裂。
+/// 每帧服务的排除声明，与归属表同行存放，保证适配器的归属判定与每帧槽抑制一致。
 /// </summary>
 public sealed record FrameworkUpdateSuppression(Type ServiceType, string Why) : IFrameworkUpdateSuppression;

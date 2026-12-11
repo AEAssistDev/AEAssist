@@ -3,16 +3,7 @@ using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Simulator.DalamudMock;
 
-// 键盘按键状态的模拟实现：它代表输入设备，进程之外没有真键盘可读，所以整个服务替换掉。
-//
-// 它是 `MockFramework` / `MockUiBuilder` 同一类东西——一个可以被模拟器驱动的替身，由 `MockDalamudHost`
-// 随宿主袋交出去（Dalamud 接口 Mock 走宿主袋，MemApi 适配器才走 `SimulatorEnvironment.Apply`）。
-// 按键状态是实例状态，不是 static：xUnit 并行跑测试类，一份进程级的键盘会让"A 用例按下的键"
-// 出现在 B 用例的采样里，而这种串味只会表现为偶发假红。
-//
-// 状态的唯一来源是 `_rawValues`（虚键码 → 原始值），`this[...]` 是它的派生读数。
-// 反过来（集合 + 原始值各自存一份）不行：`IKeyState` 有 `this[VirtualKey]` 与 `GetRawValue`
-// 两条读法，两份存储迟早给出两个答案。
+// 键盘按键状态模拟实现：以实例级 `_rawValues` 为单一真值源供测试与面板驱动，避免并行测试串状态。
 public class MockKeyState : IKeyState
 {
     // 真实现回报的是"这台机器上认得的键"；模拟环境里没有键盘，枚举全量是最接近的形状。

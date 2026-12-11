@@ -5,12 +5,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// "玩家被占用"这道闸门的判据表。
-//
-// 执行门若只看"死了没有 / 在不在读图"（`CombatRoutineService.RunFrame`），骑乘、飞行、过场、
-// 任务事件、镶嵌这些东西里就会照样每帧提交动作。这张表管着 14 项，与
-// `SpellHelper.IsPlayerOccupied` 一一对应；`IsTargetable` 不在这张表里——
-// 它不是 condition flag，而且 `MemApiCombat.IsTargetable` 已经单独回答。
+// 玩家占用闸门判据表：覆盖与 `SpellHelper.IsPlayerOccupied` 对应的 14 项状态（不含由 `MemApiCombat.IsTargetable` 独立处理的 `IsTargetable`）。
 public sealed class PlayerOccupancyGateTests
 {
     [Theory]

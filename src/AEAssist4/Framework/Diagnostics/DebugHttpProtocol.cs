@@ -46,10 +46,7 @@ public enum DebugHttpReadOutcome : byte
     Ok
 }
 
-// 最小 HTTP/1.1 服务端解析与序列化。**纯函数、无状态、绝不抛**。
-//
-// "绝不抛"是一条契约而不是实现细节：接受循环靠它只写一次 try/catch——一个畸形请求打不死循环，
-// 也不必为每种畸形各写一条 catch。任何输入（空、截断、乱码、超长）都必须落进三种 outcome 之一。
+// 最小 HTTP/1.1 服务端解析与序列化：纯函数、无状态且绝不外抛（异常状态统一落入结果枚举）。
 public static class DebugHttpProtocol
 {
     // 单行上限（请求行与每个头各算一行）。

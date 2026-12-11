@@ -50,10 +50,7 @@ public class MockTextureProvider : ITextureProvider
 
     private class MockSharedTexture : ISharedImmediateTexture
     {
-        // 抛 `NotImplementedException` 会让真实 `MemApiTextures.GetIcon`（`MemApiTextures.cs:21`）
-        // 在模拟环境下必然炸；所以给一张 0×0 的空白纹理：它形状正确、语义诚实——
-        // `Width`/`Height` 都是 0、句柄是空纹理，调用方看不出"有图"（与假的图标 id 返回 0 同一套做法），
-        // 却让真实适配器跑得通。要真的画出来得有一份贴图数据，那是模拟环境没有的东西。
+        // 返回 0×0 空句柄纹理使 `MemApiTextures.GetIcon` 跑通且不伪造贴图。
         public IDalamudTextureWrap GetWrapOrEmpty() => MockTextureWrap.Instance;
         public IDalamudTextureWrap? GetWrapOrDefault(IDalamudTextureWrap? existingWrap) => existingWrap;
         public bool TryGetWrap(out IDalamudTextureWrap wrap, out Exception? exception)

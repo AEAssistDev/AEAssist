@@ -8,12 +8,7 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine;
 
-// 从 Dalamud 的按键状态捕获热键输入：这是全仓唯一读键盘的地方。
-//
-// 为什么不是 ImGui：作者声明热键用的是 Win32 虚键码（`VirtualKeys`，`VK_J = 0x4A`），
-// 而 ImGui 的具名键号是另一个域（`ImGuiKey.J = 555`）。若采 ImGui 的键号、再靠一张私有的映射表
-// 把 ImGui 键号翻回虚键码，那张表就是域错误的补丁。`IKeyState` 采到的数原生就是虚键码，
-// 于是"输入源"与"作者声明"之间不再有转换这一步，也就没有可对不齐的地方。
+// 从 Dalamud IKeyState 捕获热键输入（全仓唯一键盘读取入口）：直接采样 Win32 虚键码，与作者声明对齐。
 [Service(typeof(ICombatHotkeyInput))]
 public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyInput
 {
@@ -23,10 +18,7 @@ public sealed class DalamudKeyStateHotkeyInput(IKeyState keys) : ICombatHotkeyIn
 
     public HostInputState Capture(bool isPaused, bool inCombat)
     {
-        // 唯一保留的 ImGui 依赖，语义在这里是准确的：`WantTextInput` 表示 ImGui 现在有一个
-        // 活动输入框（聊天、设置里的文本框），在那种框里打字不该触发热键。
-        // 注意它**不能**拿来当焦点判据：`WantCaptureKeyboard` 的意思是"ImGui 要吃键盘"，
-        // 主窗口一弹出它就是这个状态，旧实现用它填 `IsFocused`，于是真机上所有热键都被第一道门吃掉。
+        // WantTextInput 仅表示 ImGui 文本输入框激活（不可用 WantCaptureKeyboard，否则主窗弹出时会拦截全部热键）。
         var isTyping = ImGui.GetIO().WantTextInput;
         var validKeys = _validKeys ??= [.. keys.GetValidVirtualKeys()];
         return CaptureCore(keys, validKeys, _pressedKeys, isTyping, isPaused, inCombat);

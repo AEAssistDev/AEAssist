@@ -7,6 +7,7 @@ using AEAssist4.Framework.Services;
 namespace AEAssist4.CombatRoutine.Tests;
 
 
+/// <summary>验证类型化设置变更的事务发布、条件依赖与结构化列表深拷贝语义。</summary>
 public sealed class ProductionAuthoringPhaseEightTests
 {
     [Fact]

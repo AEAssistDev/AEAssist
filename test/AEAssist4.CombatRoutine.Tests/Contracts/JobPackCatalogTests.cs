@@ -9,12 +9,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 职业包目录装载器与可回收 ALC 生命周期测试：
-// 验证扫描注册、重写文件热重载新字节、旧代次 JobPackAssemblyLoadContext 卸载回收，
-// 以及异常包/空包/量谱不自洽包的降级与告警行为。
-//
-// 归 `JobPackRegistryCollection`：这里铺的是 HostTestKit 整个程序集，扫到的 `IJobPack` 会全部
-// 进进程级注册表（含占着 Bard 的 `GaugeBoundsJobPack`），与 `JobGaugeMappingTests` 并行时会赛跑。
+// 职业包目录装载器与可回收 ALC 生命周期测试：验证扫描注册、热重载、旧 ALC 回收与异常包降级告警。
+// 归属 `JobPackRegistryCollection` 串行执行，避免与 `JobGaugeMappingTests` 竞争全局注册表。
 [Collection(JobPackRegistryCollection.Name)]
 public sealed class JobPackCatalogTests : IDisposable
 {

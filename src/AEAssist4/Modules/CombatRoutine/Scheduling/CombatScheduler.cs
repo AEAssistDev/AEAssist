@@ -18,29 +18,22 @@ namespace AEAssist4.CombatRoutine;
 public sealed class CombatScheduler
 {
     public const float ActionQueueWindowMs = 500;
-    // attempt 的确认窗口：动作等服务器回包 3 秒；道具/药水没有动作事件可等，
-    // 等的是"道具自己的复唱起转"，1.5 秒还没动静就是这一口没喝成。
+    // 动作确认等服务器回包 3s；道具/药水无动作事件，等复唱起转（1.5s）。
     private const long ActionAttemptWindowMs = 3_000;
     private const long ItemAttemptWindowMs = 1_500;
-    // 倒计时走进最后一刻就算"到点"：真机的 `CountdownRemainingMs` 是毫秒读数，最后一帧读到的
-    // 常是几百毫秒；判据宽到 250ms 是为了不因一帧抖动错过开怪那一发。
+    // 倒计时进入最后 250ms 视为到点，容忍最后一帧抖动。
     private const long PullLeadMs = 250;
-    // 倒计时事实消失时，"上一次读到的值还够不够近"的容忍：60fps 下最后一秒会被帧间隔整个跳过
-    // （读到 349ms → 下一帧直接 null）。**只认"刚才已经快到点"**，中途取消（8 秒时消失）不开窗。
+    // 倒计时消失时，仅当上次读数 <= 2s 才补开开怪窗口（60fps 下最后一秒可能被帧间隔跳过）；中途取消不开窗。
     private const long PullReacquireMs = 2_000;
-    // 开怪窗口的长度：第一发要落到服务器、服务器再把 `InCombat` 翻成 true。够长但不无限——
-    // 倒计时取消或拉怪失败时，ACR 必须回到"战斗外不出手"。
+    // 开怪窗口时长：覆盖第一发落地到服务器置 InCombat 的间隔，超时则回到战斗外静默。
     private const long PullWindowMs = 3_000;
     private const int AttemptCapacity = 64;
     private const int ExecutionHistoryCapacity = 64;
     private readonly AttemptLedger _attempts;
     private readonly ResolverLaneRunner _resolvers;
-    // 包侧回调共用的帧视图。调度器手里是具体 CombatFrame 结构体，而回调形参是 ICombatFrame——
-    // 每传一次就装箱一个八百多字节的帧，而 resolver 每帧要问几十次。每帧就地改写这一个实例，
-    // 见 Scheduling/FrameView.cs。
+    // 包侧回调共用的可变帧视图，避免每帧对 CombatFrame 进行装箱。见 FrameView。
     private readonly FrameView _callbackFrame;
-    // 状态变化回调每帧要交给 ledger 三次（关联/道具确认/超时）。方法组每转一次都会分配一个委托，
-    // 缓存成字段，稳态帧才真的是零分配。
+    // 缓存状态变化委托字段，保证稳态帧零分配。
     private readonly AttemptTransitioned _onAttemptTransition;
     private readonly SchedulerDiagnostics _diagnostics;
     private readonly PlanCoordinator _plan;
@@ -54,8 +47,7 @@ public sealed class CombatScheduler
     private readonly Func<uint, bool> _hasSubmittedAction;
     private long _epoch = 1;
     private long _executingFrame = long.MinValue;
-    // 最后一次已知的帧时间；`LastFrame` 是完整包侧视图，这里只留时间戳，供帧外的
-    // 暂停/停止/卸载/换 scope 使用。首帧之前为 0，表示还没有过任何一帧。
+    // 最后一次已知的帧时间戳（供帧外暂停/停止/卸载/换 scope 使用）；首帧前为 0。
     private long _lastFrameMs;
     private bool _submittedThisFrame;
     private bool _stopped;
@@ -66,13 +58,11 @@ public sealed class CombatScheduler
     private uint? _observedTerritory;
     private ulong? _observedRuntimeSession;
     private JobId? _observedJob;
-    // 倒计时归零后的开怪窗口结束时刻（帧时间轴）。倒计时归零到第一发落地之间 InCombat 仍为 false，
-    // 未声明 opener 的 ACR 靠这个窗口在战斗外出手。
+    // 倒计时归零后的开怪窗口结束时刻（帧时间轴）；未声明 opener 的 ACR 靠它完成战斗外起手。
     private long _pullWindowUntilMs;
-    // 上一帧看到的倒计时剩余（null = 这一刻没有倒计时）。只用来识别"倒计时从最后一秒内消失"。
+    // 上一帧读到的倒计时剩余毫秒，用于识别倒计时在最后一秒内消失。
     private long? _lastCountdownMs;
-    // 结算上下文：状态变化回调需要时间戳/rotation/投递帧，逐帧传入。时间戳总有（detach 取 `_lastFrameMs`），
-    // 帧体只在有活包可投递时存在，`OnAttemptTransition` 判空后再投递。
+    // 结算上下文：逐帧更新后由 OnAttemptTransition 读取；detach 场景下 _settleFrame 为 null。
     private long _settleAtMs;
     private IRotationCallbackHost? _settleRotation;
     private CombatFrame? _settleFrame;
@@ -107,7 +97,7 @@ public sealed class CombatScheduler
 
     public long Epoch => _epoch;
     public IReadOnlyList<ActionAttempt> Attempts => _attempts.Attempts;
-    // 累计提交数（单调）。`Attempts.Count` 有容量上限会停在 64，别拿它当"提交了多少发"。
+    // 单调累计提交数（Attempts 容量上限为 64）。
     public long SubmittedCount => _attempts.SubmittedCount;
     public IReadOnlyList<string> Diagnostics => _diagnostics.Diagnostics;
 
@@ -132,7 +122,7 @@ public sealed class CombatScheduler
     // 调试 RPC 读到的是上一帧结束时的状态：排空优先级 0、帧协调器 5，`PackageView` 只在协调器内改写。
     public ExecutionHostState LastHostState { get; private set; }
 
-    // 只给测试与 Benchmark 用：生产路径的 plan 来自 InstallPublication（跟着 rotation 一起装载）。
+    // 仅测试与 Benchmark 使用；生产路径由 InstallPublication 装载。
     public void RegisterPlans(IEnumerable<PlanDefinition> plans) => _plan.RegisterPlans(plans);
 
     public void InstallPublication(IRotationCallbackHost rotation)
@@ -155,8 +145,7 @@ public sealed class CombatScheduler
         // 先使所有未确认 attempt 终止，再删除全部旧包 callback 可达的调度状态。
         BeginDetachedSettlement();
         _attempts.CancelSubmitted(_onAttemptTransition);
-        // 时间一律取自帧，不引入第二个时钟：同一队列里 request 的 CreatedAtMs/ExpiresAtMs 都是
-        // frame.Header.SampledAtMs（见 SubmitPriorityRequest），最终时刻时间戳必须落在同一时间轴上。
+        // 与 request 的 CreatedAtMs/ExpiresAtMs 同取帧时间戳，保证时基一致。
         _priority.UnloadPublication(PriorityRequestHistoryState.Cancelled, ContractErrorCode.StaleSession, LastFrame.Header.SampledAtMs);
         _resolvers.Reset();
         _attempts.Reset();
@@ -176,15 +165,13 @@ public sealed class CombatScheduler
     public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation)
     {
         var result = SubmitPriorityRequestCore(template, ownerSession, epoch, source, frame, host, rotation);
-        // 只在没被接受时报。包在这里的入口很多（热键、时间轴、命名命令、resolver），返回点有七八处，
-        // 所以包一层比逐处插桩可靠（细节见 SchedulerDiagnostics.LogRequestRejected）。
+        // 统一在此处记录被拒日志，覆盖全部请求入口（见 SchedulerDiagnostics.LogRequestRejected）。
         _diagnostics.LogRequestRejected(template.SourceKey, template.ActionKey.Value, result.Outcome, result.Reason, frame.Header.SampledAtMs);
 
         return result;
     }
 
-    // 这里只管两件帧管线级别的事：是否已停止、epoch（会话纪元）是否还对上。
-    // 会话身份、模板、动作目录、容量这些校验都在门面里。
+    // 仅校验帧管线停机与 epoch 一致性；身份/模板/目录/容量校验在门面完成。
     private PriorityRequestResult SubmitPriorityRequestCore(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation)
     {
         if (_stopped) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
@@ -204,17 +191,14 @@ public sealed class CombatScheduler
     public NamedCommandResult InvokeNamedCommand(string name, CombatFrame frame, IRotationCallbackHost rotation, IReadOnlyDictionary<string, TimelineValue>? arguments)
     {
         if (_stopped || !_priority.HasCommand(name)) return NamedCommandResult.Rejected;
-        // 这条路径在帧外被调（ImGui 按钮 / 热键），手里的 frame 是 LastFrame；先刷新共用视图再派发。
+        // 帧外调用复用 LastFrame；Execute 结果由调用方包装为 Forced 请求。
         PackageView(frame);
         var result = rotation.InvokeNamedCommand(_callbackFrame, name, _epoch, arguments);
-        // Execute 原样返回，由调用方（CombatRoutineService）包装成 forced 请求——包装要用到会话身份，
-        // 那是调用方手里才有的东西。Rejected 以外的结果都算"命令跑过了"。
         if (result.Outcome != NamedCommandOutcome.RequestPlan) return result;
         return RequestPlan(result.PlanRequest) == PlanRequestResult.Accepted ? result : NamedCommandResult.Rejected;
     }
 
-    // 帧外入口（命名命令）：用"最后一次已知的帧时间"。热键请求一次 plan 只在按键那一帧发生，
-    // 不是每帧路径，所以这个时间不需要更精确；节流判据本身是 500ms 量级的。
+    // 帧外入口使用最后一次已知帧时间（节流窗口为 500ms 量级）。
     public PlanRequestResult RequestPlan(PlanRequest request)
         => _stopped ? PlanRequestResult.Closing : _plan.Request(request, _lastFrameMs);
 
@@ -247,8 +231,7 @@ public sealed class CombatScheduler
         _manualActions.Reset();
         BeginDetachedSettlement();
         _attempts.CancelSubmitted(_onAttemptTransition);
-        // 同上：全部取自帧。`ActivePlan` 的输入在别处也都是 frame.Header.SampledAtMs，
-        // 这里灌另一个时钟会让它的步骤预算算出跨时基的差值。
+        // 与 ActivePlan 保持同一帧时基，避免跨时基步长计算。
         var nowMs = LastFrame.Header.SampledAtMs;
         _priority.ClearQueue(PriorityRequestHistoryState.Cancelled, ContractErrorCode.CapabilityDenied, nowMs);
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
@@ -319,39 +302,24 @@ public sealed class CombatScheduler
     {
         // 复唱剩余归零 = 这一圈的排队窗口已经走到头。ledger 用它判断"排队那一发还会不会来"（见 `Summarize`）。
         var (confirmedWeaves, submittedGcd, submittedOgcd) = _attempts.Summarize(_epoch, state.GcdCycle, state.NowMs, state.GcdRemainingMs <= 0);
-        // 策略上限只封顶，不参与实际容量计算。提前算因为"没有 GCD 周期"时要用它当兜底。
+        // 无 GCD 周期或预拉窗口内按策略上限放开；读不到 GCD 时 remaining 为 600 哨兵值，不放行。
         var policyMaximum = state.AllowTripleWeave ? Math.Max(state.MaxWeaves, 3) : Math.Min(state.MaxWeaves, 2);
-        // 没有 GCD 周期，或倒计时归零前 GCD 已就绪时，预备能力技按策略上限放开。
-        // 读不到 GCD 时 remaining 报 600 哨兵，始终不放行；归零后恢复 GCD 优先。
         var noGcdCycle = state.GcdRemainingMs <= 0 && (state.GcdDurationMs <= 0 || prePullOpenMs is > 0);
-        // GCD 已就绪但周期仍在跑（remaining == 0）时，`weavesThatFit` 按剩余算得 0，oGCD lane 关。
-        // 这是刻意的：此刻按 oGCD 会把下一个 GCD 推后一格，起手的猛者落点与"11.5 秒开场"都依赖这一条
-        // （`BardRagingStrikesCoverageTests`、`BardAiOpenerCadenceTests`、`ProcScriptDerivationTests`）。
-        // 回归网：`CombatSchedulerTests.AReadyGcdInsideARunningCycleClosesTheOgcdLane`。
-        // 实际可容纳插数：从动画锁清零那一刻起算，每插消耗一份锁预算，
-        // 最后一插要留出"自身锁 + 延迟 + 余量"，保证 GCD 结束前放得下；预算非法视为不可插。
-        // 没有可选中目标（Boss 上天/离场）时**不**特殊性放行：那时连 GCD 都排不出去，
-        // 自施动作也一律不交；只有"另一个目标可选中"才算正常战斗，那种情况本来就走通用判据。
+        // GCD 已就绪但周期仍在跑（remaining == 0）时 weavesThatFit 为 0，关闭 oGCD lane 防止推迟下个 GCD；
+        // 最后一插需预留自身锁 + 延迟 + 安全余量。
         var weavesThatFit = state.ActionsSuppressed ? 0 : noGcdCycle ? policyMaximum
             : state.WeaveLockBudgetMs <= 0 ? 0
             : Math.Max(0, (int)((state.GcdRemainingMs - state.AnimationLockMs - state.LatencyMs - state.SafetyMarginMs) / state.WeaveLockBudgetMs));
         var usedWeaves = confirmedWeaves + submittedOgcd;
-        // `weavesThatFit` 是从此刻起还能插几发，已用插槽不能再从它里面扣。两者分开：
-        // `RemainingWeaveCapacity` 供提交门用；`AllowedWeaves` 是本周期总容量（已用 + 还能插），供展示。
-        // GCD 已预约但还没起转时，下一拍的动画锁会吃掉窗口，先按 0 算。
+        // RemainingWeaveCapacity 供提交门使用，AllowedWeaves 为本周期总容量；已预约 GCD 时先按 0 计算。
         var remainingWeaves = submittedGcd
             ? 0
             : Math.Min(Math.Max(0, policyMaximum - usedWeaves), weavesThatFit);
         var allowedWeaves = usedWeaves + remainingWeaves;
-        // 关闸：plan 要求本 GCD 周期不再出任何动作。释放条件就是"等到下个 GCD 开始"的两个时刻之一——
-        // GCD 转好进入排队窗口（可以放下一个 GCD 了），或者周期号翻页。
-        // 发起关闸的那次 plan 激活必须还在进行，否则 plan 结束/被打断后会白白空一个周期。
+        // 关闸需绑定仍在进行的 plan 激活，在 GCD 进入排队窗口或周期翻页时自然释放。
         var closed = state.GcdRemainingMs > ActionQueueWindowMs && _plan.IsCycleClosed(state.GcdCycle);
         var canGcd = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && !submittedGcd && state.GcdRemainingMs <= ActionQueueWindowMs;
-        // oGCD 队列事实只看"能不能发"；容量够不够由提交门按具体意图判定（plan 的第三插会放宽到物理上限）。
-        // 在途 oGCD 已通过 usedWeaves（confirmedWeaves + submittedOgcd）扣减插槽容量，
-        // 不再额外要求 submittedOgcd == 0，避免单发未确认动作阻塞整个 oGCD 通道。
-        // 动画锁（AnimationLockMs <= 0）与提交侧校验保证不会在后摇期间出招。
+        // 在途 oGCD 通过 usedWeaves 扣减容量，不因单发未确认动作阻塞整个 oGCD 通道。
         var ogcdQueueOpen = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && state.AnimationLockMs <= 0;
         var canOgcd = ogcdQueueOpen && remainingWeaves > 0;
         // 后半段相位：GCD 后半段开始（如 2.5s GCD 在剩 (2.5-0.5)/2 = 1.0s 时开启）。
@@ -381,14 +349,7 @@ public sealed class CombatScheduler
             prePullOpenMs);
     }
 
-    /// <summary>
-    /// 倒计时活着时返回"距离开怪还有多少毫秒"，否则 null。
-    /// </summary>
-    /// <remarks>
-    /// 与 `playable` 不同：`playable` 决定是否跑普通决策 lane，这个读数决定预拉动作能否落地。
-    /// 窗口覆盖整个倒计时，宿主只回答"还剩多久"；提前多久出手由包侧规划器根据动作前摇与落地延迟判定
-    /// （`BardPlanningKernel.IsLegal` 的预拉门）。
-    /// </remarks>
+    /// <summary>倒计时期间返回距离开怪的剩余毫秒，否则返回 null；具体提前量由包侧规划器判定。</summary>
     private static long? PrePullOpenMsOf(in CombatFrame frame)
     {
         if (frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
@@ -398,22 +359,11 @@ public sealed class CombatScheduler
         return remaining;
     }
 
-    /// <summary>
-    /// 已退出调度：预拉窗口覆盖整个倒计时，出手时机由包侧规划器按动作前摇与落地延迟判（见 <see cref="PrePullOpenMsOf"/>）。
-    /// </summary>
-    /// <remarks>
-    /// 留着这个常量只是为了让仍写 <c>PrePullLeadMs</c> 的包源码继续编译，<c>[Obsolete]</c> 负责给出告警。
-    /// </remarks>
+    /// <summary>兼容保留的常量；预拉提前量已由包侧规划器按前摇与落地延迟判定（见 <see cref="PrePullOpenMsOf"/>）。</summary>
     [Obsolete("PrePullLeadMs is no longer used by scheduler; lead gating moved to package side.")]
     public const long PrePullLeadMs = 1_500;
 
-    /// <summary>
-    /// 这一发意图是不是"作者显式声明的预拉动作"，且此刻真的在预拉窗口里。
-    /// </summary>
-    /// <remarks>
-    /// 两条同时成立才算数：<c>intent.PrePull</c>（作者声明）与 <c>window.PrePullOpenMs is not null</c>
-    /// （宿主封顶）。缺一条都按普通意图处理——**默认不许在开怪前出手**，因为那会把 Boss 拉起来。
-    /// </remarks>
+    /// <summary>仅当作者显式声明 PrePull 且当前处于倒计时窗口内时允许开怪前出手。</summary>
     private static bool IsPrePullAllowed(ActionIntent intent, in ExecutionWindow window)
         => intent.PrePull && window.PrePullOpenMs is not null;
 
@@ -426,7 +376,7 @@ public sealed class CombatScheduler
     //   2. 窗口（CalculateWindow）：GCD/插槽可用性从真实 GCD 时间轴推导。
     //   3. 生命周期（RunLifecycle）：plan 初始化/边界 + OnUpdate。
     //   4. 意图选择（SelectIntent），优先级从高到低：
-    //        Forced 请求（可打断 Plan，外部强制"下一个技能是 XXX"）
+    //        Forced 请求（可打断 Plan，外部强制下一个指定技能）
     //        → 手动热栏技能
     //        → 宿主 Utility（冲刺）
     //        → 自动死刑和AoE减伤（GCD 转动时使用常规能力技插槽）
@@ -579,7 +529,7 @@ public sealed class CombatScheduler
             if (_plan.ActivePlan is { } holdPlan && holdPlan.ConsumeCycleHoldRequest())
             {
                 _plan.SetCycleHold(LastWindow.GcdCycle, holdPlan.ActivationId);
-                // 重算一次窗口：关闸是刚发生的事实，本帧快照要如实反映，别让诊断和作者看到上一帧的窗口。
+                // 关闸后立即重算窗口，确保本帧快照与诊断反映关闸结果。
                 LastWindow = CalculateWindow(hostState);
                 return default;
             }
@@ -587,7 +537,7 @@ public sealed class CombatScheduler
             {
                 if (!ExecutionWindowGates.Allows(plannedIntent, LastWindow, planStep: true))
                 {
-                    // 寄存器先于门控：那道门是 3 秒定时器，"现在还在被挡"与"3 秒前被挡过"是两件事。
+                    // 寄存器更新必须先于日志门控，避免被 3 秒门控折叠丢失当下阻塞事实。
                     _diagnostics.NotePlanWindowBlock(_plan.ActivePlan?.PlanKey ?? string.Empty, _plan.ActivePlan?.StepKey ?? string.Empty,
                         plannedIntent.ActionKey.Value, packageFrame.Header.SampledAtMs);
                     // 步骤给出了意图但提交门未放行：报出四个输入，区分"窗口没开"与"步骤在等时机"。
@@ -595,9 +545,7 @@ public sealed class CombatScheduler
                         CoreLogger.Warning($"ACR plan window-blocked: action={plannedIntent.ActionKey.Value} lane={plannedIntent.Lane} weave={plannedIntent.Weave} "
                             + $"closed={LastWindow.ClosedForCycle} ogcdOpen={LastWindow.OgcdQueueOpen} canGcd={LastWindow.CanSubmitGcd} "
                             + $"weaves={LastWindow.ConfirmedWeaveCount}+{LastWindow.SubmittedWeaveReservations}/{LastWindow.AllowedWeaves} secondHalf={LastWindow.SecondHalfOpen}");
-                    // 被挡回来的是 plan 的 oGCD、而 GCD 现在就能交出去：这一帧不许连 GCD lane 一起停。
-                    // 只放行 GCD：这一步是 oGCD 且 GCD 进了排队窗口时，本周期物理插槽本来就是 0
-                    // （`weavesThatFit==0`，见 `CalculateWindow`），resolver 的 Gcd lane 不会挤掉它想要的插槽。
+                    // oGCD 步骤被挡时，若 GCD 已进排队窗口（此时物理插槽必为 0），放行后续 GCD lane。
                     if (plannedIntent.Lane == ActionLane.Gcd || !LastWindow.CanSubmitGcd)
                         return default;
                 }
@@ -795,8 +743,7 @@ public sealed class CombatScheduler
             else
                 _plan.ActivePlan?.Bind(LastResult.AttemptId!.Value, hostState.NowMs);
         }
-        // 失败反馈覆盖全部来源：上面只覆盖 Plan，resolver 来源被 `ValidateLive` 挡回时作者拿不到回调，
-        // 与"打了但没命中"同形。这里对任何来源都发一次只读通知。
+        // 避免 ValidateLive 失败无执行事件导致作者无法感知提交被拒。
         if (!LastResult.Succeeded && rotation is not null)
             rotation.OnSubmissionFailed(intent.ActionKey, LastResult.ErrorCode, packageFrame);
         // fire-and-forget：提交成功当帧确认（不等待服务器回包）。plan 已先行绑定 → 同帧 Observe 步进；
@@ -924,8 +871,7 @@ public sealed class CombatScheduler
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
     }
 
-    // detach 场景（stop/reload/scope 变更）的结算上下文：无 rotation、不投递、时间取最后一次已知的帧时间。
-    // 不能用 `default(CombatFrame)`：那会把结算时间戳写成 0，执行历史的 `CutoffMs` 随之失去意义。
+    // detach 场景取 _lastFrameMs 而非 default(CombatFrame)，保证执行历史 CutoffMs 时基有效。
     private void BeginDetachedSettlement()
     {
         _settleAtMs = _lastFrameMs;
@@ -1021,9 +967,7 @@ public sealed class CombatScheduler
         }
         else if (_lastCountdownMs is { } last && last is > PullLeadMs and <= PullReacquireMs)
         {
-            // 最后一秒被帧间隔整个跳过（读到 1.4 秒 → 下一帧直接没有倒计时）：上一次读到的值仍说明
-            // 这是"打完倒计时"，补开一次窗口。已经进过最后一秒的不补——第一分支已开过窗口，
-            // 重复开会让"窗口到期"变成"每次没倒计时都续期"。
+            // 最后一秒被帧间隔跳过时补开一次窗口；已进过最后一秒的不重复续期。
             _pullWindowUntilMs = now + PullWindowMs;
         }
 

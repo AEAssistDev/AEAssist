@@ -27,13 +27,7 @@ public sealed class MemApiCombat : IMemApiCombat
 
     // ── GCD ──────────────────────────────────────────────────────────
 
-    // 读的是复唱组 0，**不是 GCD 那个组（57/58）**：这里只补判空，不改既有语义。
-    // 这个成员没有消费方，组号对不对也没验证过；
-    // 判空与读数正确性是两件事，顺手改组号会把一份没验证过的语义一起改掉。
-    //
-    // 返回的 `0f` **没有**跟着 `MemApiAction.GcdUnreadableRemainingMs` 取 600：这个值不进
-    // `CalculateWindow` 的任何一条 lane 判定（两条 lane 看的是 `MemApiAction` 那两个读数），
-    // 0 没人会被它骗到。看到这两个 0 长得不一样别当成漏改。
+    // 读复唱组 0；不进 CalculateWindow 的 lane 判定，读不到返回 0f 保留既有语义。
     public unsafe float LastGcdRemainingMs()
     {
         // 这个 `am == null` 与下面的 `detail == null` 都**不可达**（见 MemApi/AGENTS.md 的"Instance() 的两种读不到"一节）。
@@ -79,23 +73,14 @@ public sealed class MemApiCombat : IMemApiCombat
 
     // ── 移动 ─────────────────────────────────────────────────────
 
-    // 读不到时报 `null`（未知），**不报 false**：`false` 在别处意味着"可以放技能"，拿它顶替"没读到"
-    // 是个乐观值（见 `MemApi/AGENTS.md` 的"读不到时取哪一侧"一节）。`PlayerSnapshot.IsMoving` 是 `bool?`，
-    // 所以未知能一路传到作者侧，不需要在某一层被迫塌成 false。
-    //
-    // 这个 `null` 分支**不可达**：`AgentMap.Instance()` 取不到时直接抛 `InvalidOperationException`，
-    // 不会返回 `null`。详见 `MemApi/AGENTS.md` 的"Instance() 的两种读不到"一节。
-    // **别因为"测不到"就把这个三元式改回 `&&`**——那是把"未知"重新压成乐观值。
+    // 读不到时返回 null（未知）而非 false（false 在下游表示可放技能）；AgentMap.Instance() 抛异常路径的 null 守卫供真机窗口期兜底。
     public unsafe bool? IsMoving()
     {
         var map = AgentMap.Instance();
         return map != null ? map->IsPlayerMoving : null;
     }
 
-    // 写操作，`Address == 0` 时直接不写。解引用它是可捕获的托管 NRE（不是 AV），
-    // 但**写**仍然必须先判：真机上"地址陈旧但非 0"时这一句会把数据写进已被回收的内存。
-    // **这一支是活的**（世界实体的 `Address` 恒为 0，条件真的成立），不是"取不到 `Instance()`"那一族。
-    // 同 `IsTargetable` 上方那段说明。
+    // 写操作前校验 Address != 0，防止在模拟世界零地址或真机切图期写入无效内存。
     public unsafe void SetRotation(float rotation)
     {
         var local = _objectTable.LocalPlayer;
@@ -139,16 +124,7 @@ public sealed class MemApiCombat : IMemApiCombat
 
     // ── 目标 / 职能 / 分类 ───────────────────────────────
 
-    // `Address == 0` 是"这个对象没有可用地址"（登录 / 切图 / 换区窗口期，以及模拟世界的每一帧）。
-    // 解引用它是**可捕获的托管 `NullReferenceException`**——不是 AV，所以 `App.RunUpdates`
-    // 的 per-service 隔离兜得住；真正兜不住的是**陈旧/过期指针**（换区时内存被回收，`Address` 不是 0），
-    // 那一种判空拦不住，会读到垃圾内存或撞内存。可选中性读不到时报 false——不声称"能选中"。
-    //
-    // **这一支是活的、且是承重的**：世界实体的 `Address` 恒为 0，所以条件真的成立、真的走 `return false`；
-    // 正是它挡住了下面那次对 0 地址的解引用。对抗性证据：拿掉它之后
-    // `SimulatedObjectLayerTests.RealCombatAdaptersNeverDereferenceAZeroAddress` 当场以 NRE 变红。
-    // **别把它和"取不到 `Instance()`"那一族混为一谈**（那一族才是死代码），见 `MemApi/AGENTS.md`
-    // 的"Instance() 的两种读不到"一节里的两族对照。
+    // Address == 0 守卫：切图窗口期及模拟世界实体均为零地址，不可解引用；读不到时返回 false。
     public unsafe bool IsTargetable(ICharacter? chara)
     {
         if (chara == null || chara.Address == 0) return false;
@@ -159,11 +135,7 @@ public sealed class MemApiCombat : IMemApiCombat
     public byte Role(ICharacter? chara) =>
         chara?.ClassJob.Value.Role ?? 0;
 
-    // Boss 与训练假人两条判定**只有这一处实现**。要问"这怪是不是 Boss / 是不是训练假人"
-    // 就走这两个方法，别在调用点重写判据——那种复制不会报错，只会在三条判据里有两条被改动后
-    // 给出两个答案。
-    //
-    // 训练假人的 NameId 是游戏事实（`541`）。它同时是"算 Boss"的第一条判据，所以这个数只写在这里。
+    // Boss 与训练假人判定的唯一收口处；训练假人固定 NameId == 541。
     private const uint TrainingDummyNameId = 541;
 
     public bool IsBoss(IBattleChara? chara)

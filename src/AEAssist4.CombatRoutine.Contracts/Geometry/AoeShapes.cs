@@ -3,20 +3,12 @@ using System.Numerics;
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 世界空间里的一个封闭范围（"这一发 AoE 打在哪儿"）。形状自带原点与朝向，是冻结后的值，
-/// 可以做成 <c>static readonly</c> 常量、可以丢进 <c>switch</c>、可以直接传给别人。
-/// <para>
-/// 唯一成员是到边界的有符号距离，其余语义（点是否命中、带 hitbox 的命中）由
-/// <see cref="AoeShapeExtensions"/> 对全族声明一次。
-/// </para>
-/// <b>不要</b>把形状当接口字段或集合元素存（<c>IAoeShape shape = cone;</c> 会装箱）。泛型方法
-/// <c>CountHostileHits&lt;TShape&gt;</c> / <c>Contains&lt;TShape&gt;</c> 走的是约束调用，不装箱，可以放心用在每帧的热路径上。
+/// 世界空间封闭范围接口，通过到边界的有符号距离定义形状（结合 <see cref="AoeShapeExtensions"/> 使用）；
+/// 热路径请使用泛型约束传值以避免装箱。
 /// </summary>
 public interface IAoeShape
 {
-    /// <summary>点到形状边界的有符号距离（负 = 在形状内）；不含实体 hitbox。
-    /// 尺寸参数非法或点非有限时返回 <see cref="float.NaN"/>（此时判定一律为"没命中"，不瞎猜）。
-    /// <b>正值在拐角区域是保守下界</b>（会偏小），详见各形状的 remarks。</summary>
+    /// <summary>点到形状边界的有符号距离（负为形状内，不含实体 hitbox）；参数非法或非有限时返回 <see cref="float.NaN"/>，正值在拐角区域为保守下界。</summary>
     float Distance(Vector3 point);
 }
 
@@ -58,7 +50,7 @@ public readonly record struct AoeDonut(
     }
 }
 
-/// <summary>以朝向定向的扇形（圆 ∩ 两侧边界）。这是最常用的一种：游戏里绝大多数 "正前方一片" 的技能都是它。</summary>
+/// <summary>以朝向定向的扇形（圆 ∩ 两侧边界）。</summary>
 public readonly record struct AoeCone(
     // 顶点（只用 X/Z）。
     Vector3 Origin,
@@ -145,7 +137,7 @@ public readonly record struct AoeRect(
     }
 }
 
-/// <summary>十字：两条互相垂直、共原点的矩形臂。游戏里 "以自身为心的十字" 类机制用得上。</summary>
+/// <summary>十字（两条互相垂直、共原点的矩形臂）。</summary>
 public readonly record struct AoeCross(
     // 原点（只用 X/Z）。
     Vector3 Origin,
@@ -156,8 +148,7 @@ public readonly record struct AoeCross(
     // 臂的半宽（yalms，非负）。
     float HalfWidthYalms) : IAoeShape
 {
-    /// <summary>点到十字边界的有符号距离：负 = 在任一条臂内。
-    /// 拐角区域同样偏小（见 <see cref="AoeRect.Distance"/> 的说明）。</summary>
+    /// <summary>点到十字边界的有符号距离（负为臂内）；拐角区域同样为保守下界（见 <see cref="AoeRect.Distance"/>）。</summary>
     public float Distance(Vector3 point)
     {
         if (!AoeShapeMath.ValidSize(LengthYalms) || !AoeShapeMath.ValidSize(HalfWidthYalms)

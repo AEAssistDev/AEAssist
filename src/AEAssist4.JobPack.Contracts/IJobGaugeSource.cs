@@ -2,13 +2,9 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack;
 
-// 量谱来源面：宿主把"当前帧的 21 份职业量谱"原样交给职业包，由包决定自己那一份怎么读。
-//
-// 这是 ABI 的第一层：宿主不知道任何职业的量谱结构，只负责按当前职业把对应的那一份读出来
-// （Dalamud/CS 的采样在 Core 的 `MemApi` 里）；职业包把其中的 typed 量谱转成 `JobGaugePayload`。
-// 所以这里刻意只放契约类型，不带 `HasPet` 之类的宿主私有读数——那些留在宿主自己的接口上。
-//
-// 每个属性都假定"玩家当前就是这个职业"，与宿主 `IMemApiJobGauge` 的契约一致。
+/// <summary>
+/// 宿主向职业包提供的强类型量谱只读来源，仅包含契约类型并假定玩家当前处于对应职业。
+/// </summary>
 public interface IJobGaugeSource
 {
     // ── T 职量谱 ──────────────────────────────────────────────────────

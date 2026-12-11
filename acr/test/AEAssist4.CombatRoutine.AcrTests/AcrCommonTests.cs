@@ -11,7 +11,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>验证公共查询原语 <c>AEAssist4.ACR.Common</c> 与跨包一致化修复及机工稳定性修复的行为。</summary>
+/// <summary>验证公共查询原语 <c>AEAssist4.ACR.Common</c> 与规则评估行为。</summary>
 public sealed class AcrCommonTests
 {
     private const ulong PlayerId = 1;

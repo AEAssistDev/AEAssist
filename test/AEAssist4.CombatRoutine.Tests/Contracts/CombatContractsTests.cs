@@ -239,12 +239,7 @@ public sealed class CombatContractsTests
         static void Read(CombatFrame frame) { _ = frame.Header.SampledAtMs; _ = frame.Entities.Span[0].ObjectId; }
         for(var i=0;i<20;i++) publisher.TryPublish(Read);
 
-        // `GC.GetAllocatedBytesForCurrentThread()` 量的是这条线程的账，而 xUnit 并行跑别的测试、
-        // tiered JIT 编译别的方法，都可能在这个窗口里记账——量到几百字节的都不是发布路径分配的。
-        // 所以量若干轮取最小值：发布路径本身是 0，任何正数都是外来的；而真实的回归是每帧都分配，
-        // 那样每一轮都被记上、最小值照样不是 0。这条仍然要求精确的 0，不是"允许一点点"。
-        // （另一条路是把这条测试挪进 `DisableParallelization` 的 collection 独占着跑——那会把两个大测试类
-        // 一起串行化，为一个测量不值得。）
+        // `GC.GetAllocatedBytesForCurrentThread()` 受并行测试与分层 JIT 噪声影响，取多轮最小值验证热路径零分配。
         var minAllocated = long.MaxValue;
         for (var round = 0; round < 8; round++)
         {
@@ -341,14 +336,9 @@ public sealed class CombatContractsTests
         Assert.False(invoked);
     }
 
-    // ── 量谱分区：判定失败只丢这一项事实，不丢整帧 ──
-    //
-    // 真机事故：判 `Repertoire <= 3` 时，Army's Paeon 的诗心上限是 4
-    // （官方职业技能表原文 "Can be stacked up to 4 times"）。判定失败的方向是整帧不发布，于是那首歌
-    // 升起之后诗心一到 4，每一帧都被判成"量谱损坏"：战斗循环静默 37 秒（真机日志 2183 帧零决策零提交），
-    // 唯一的线索是一行 `ACR frame skip: reason=InvalidGauge`。
-    //
-    // 判据因此分成两条：字段取值一律照原样发布（只报，不拦）；结构不合法只丢量谱分区。
+    // ── 量谱分区：取值异常只报不拦，结构非法只丢量谱分区 ──
+    // 官方 Job Guide 记 Army's Paeon 诗心上限为 4（曾因误判 <=3 导致诗心到 4 时整帧跳过）。
+    // 因此数值超界只做异常计数并照原样发布，结构不合法仅丢弃量谱分区而不丢整帧。
     [Theory]
     [InlineData(4, 0)]        // Army's Paeon 的合法满层——事故现场那个值
     [InlineData(255, 0)]      // 来源结构变了时的垃圾读数
@@ -368,11 +358,7 @@ public sealed class CombatContractsTests
         Assert.Equal(0L, publisher.Diagnostics.DroppedInvalidGauge);
     }
 
-    // 离谱读数只报不拦，且报出是哪个字段、值是多少：下次同类问题不必再从"整帧静默"倒推。
-    // 这条同时是"不许把内容知识改回门"的网——谁把那个上界改成判定，上面那条 Fact 立刻变红。
-    //
-    // 字段名与上界都由职业包给（`IJobClient.GaugeBounds`），宿主不再有自己的 `GaugeAnomalyField`
-    // 枚举，所以这里注入一个合成包，上界沿用 4 / 100 这种宿主本来就知道的量级。包实现本身在 ACR 侧测。
+    // 离谱读数只计数不拦截并记录字段名；字段名与上界由 `IJobClient.GaugeBounds` 提供（此处注入合成职业包）。
     private static readonly GaugeBoundsJobPack BoundsPack = new();
 
     [Fact]
@@ -427,9 +413,7 @@ public sealed class CombatContractsTests
         new(Contracts.JobGaugeKind.Dancer, 1, BardGaugeAllZero),
         GaugeDropReason.SlotMismatch);
 
-    // 一份载荷里只能有一个职业的量谱：多填一个槽位同样是拼错了，不是"多给了一份数据"。
-    // 注意 `= default` 填的是 null（槽位是可空的 record struct），所以两个槽位都要给真值才算"填了两个"；
-    // 只写 `{ Dancer = default, Monk = default }` 的话两个位置都是空的，测的就成了别的东西。
+    // 每份载荷只能有一个槽位且与种类一致；两个槽位须均赋非空真值（`= default` 为 null）。
     [Fact]
     public void AGaugeWithMoreThanOneFilledSlotDropsOnlyThePartition() => AssertGaugePartitionDropped(
         new(Contracts.JobGaugeKind.Dancer, 1, BardGaugeAllZero) { Dancer = new Contracts.DancerGauge(50, 4, 1, true, 15_999) },

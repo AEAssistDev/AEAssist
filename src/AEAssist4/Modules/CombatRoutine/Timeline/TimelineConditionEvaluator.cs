@@ -179,7 +179,7 @@ public static class TimelineConditionEvaluator
             return value is { } number ? Compare(number, condition.Operator, condition.Value) : TimelineTruth.Unknown;
         }
 
-        // 未找到匹配实体时，属性读取属于缺失数据 -> Unknown。
+        // 未找到匹配实体时，属性读取属于缺失数据，返回 Unknown。
         return TimelineTruth.Unknown;
     }
 
@@ -460,13 +460,8 @@ public static class TimelineConditionEvaluator
         return value is { } number ? Compare(number, condition.Operator, condition.Value) : TimelineTruth.Unknown;
     }
 
-    // `PartyCount` / `HostileCount` / `EntityExists` 读的分区在**已发布的帧**里一定是"报告过"的：
-    // `CombatFrame` 上没有分区可用性，集合为空即确实为空（Contracts/CombatFrame/CombatFrame.cs:5），
-    // 而"来源没报告这个分区"的表达是 `TryCopy*` 返回 false——发布器把它的后果定成整帧不发布
-    // （Targeting/CombatFramePublisher.cs:114-125），时间轴那一帧根本不被 Tick。
-    // 所以这里的空集合按 0 求值是对的：读成 Unknown 会让"现在没有敌人"这类 `wait` 永远不通过，
-    // 比求值成 0 更糟。两个方向各有回归网（TimelineInterpreterTests 的
-    // AReportedEmptyPartitionSatisfiesAWaitOnZero 与 AnUnreportedPartitionPublishesNoFrameSoAWaitOnZeroNeverPasses）。
+    // 已发布帧中集合为空即确实为空（见 CombatFrame）；来源未报告分区时 CombatFramePublisher.TryPublishCore 会整帧跳过，
+    // 因此空集合在此按 0 求值，避免"无敌人"等 wait 条件永远卡在 Unknown。
     private static TimelineTruth TargetFact(TimelineTargetCondition condition, in CombatFrame frame)
     {
         long? value = null;

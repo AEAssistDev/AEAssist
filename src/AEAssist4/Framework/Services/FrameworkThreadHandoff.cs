@@ -2,18 +2,8 @@ using System.Runtime.CompilerServices;
 
 namespace AEAssist4.Framework.Services;
 
-// 一次“切回框架线程”的握手：await 它时，续体被**直接交给**框架线程，而不是扔给 Task 的续体调度。
-//
-// 为什么不用 TaskCompletionSource：TCS 默认在完成线程上内联跑续体，但那只是默认、不是保证——
-// 续体可能被丢回线程池（调度器的决定、栈深保护都算）。于是 `await SwitchToFrameworkThread()`
-// 之后的代码偶尔跑在**线程池线程**上：不报错、不崩，只是静默违背这个 API 唯一的承诺。
-// 这种失败现场只有线程 id 变了，其余一切照旧；测试偶尔能抓到一次
-// （`FrameworkThreadingTests.SwitchToFrameworkThreadMarshalsFromAnotherThread` 的 Expected: 7, Actual: 8）。
-//
-// 自定义 awaiter 把承诺变成机制：`OnCompleted` 收到的续体就是状态机的 MoveNext，我们直接
-// 塞进投递队列；框架线程排空时**同步调用**它（`FrameworkDispatcher.OnFrameworkUpdate` 里
-// 就是裸的 `action()`），续体于是在框架线程上、在到期那一帧内继续。这里不经过 Task，
-// 也就没有“续体跑在哪”这件事需要祈祷。
+// 切回框架线程的 awaitable：直接将状态机续体投递到 FrameworkDispatcher 队列，
+// 由排空帧同步调用，确保续体一定在框架线程继续执行（不依赖 TaskCompletionSource 内联）。
 public readonly struct FrameworkThreadHandoff
 {
     private readonly FrameworkDispatcher _dispatcher;

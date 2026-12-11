@@ -5,10 +5,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 端点路由与鉴权：token、Host 头、`/where` 的 section 清单、未知路径的 404 与 availableKeys。
-//
-// 路由器不知道线程这回事：封送在服务器里做，这一层只管语义。所以它可以在这里裸跑——
-// 而"两条并发请求不串味"这种事的根因恰好在这一层（路由器不能持有请求间共享的可变状态）。
+// 调试 RPC 端点路由与鉴权测试：token、Host 头、`/where` 与 404 availableKeys（路由器无请求间共享可变状态）。
 public sealed class DebugRpcAuthTests
 {
     private const string Token = "secret";

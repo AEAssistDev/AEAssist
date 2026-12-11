@@ -6,11 +6,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// Phase 2 契约扩展回归测试：
-/// 1. <see cref="AcrTimelineApiDocument"/> 的 Markdown / JSON 确定性输出与完整分段内容；
-/// 2. <see cref="Rotation.Freeze"/> 与 <see cref="RotationUiService.CreateSession"/> 对
-///    <see cref="CommandSpec"/>、<see cref="IAcrStandalonePanel"/>、<see cref="RotationChangelogEntry"/> 与
-///    <see cref="UiControl.ShortLabelKey"/> 的校验与冻结保留。
+/// 契约扩展回归测试：验证 <see cref="AcrTimelineApiDocument"/> 确定性输出与
+/// <see cref="Rotation.Freeze"/> / <see cref="RotationUiService.CreateSession"/> 对新增作者契约的校验保留。
 /// </summary>
 public sealed class PhaseTwoEvolutionContractsTests
 {

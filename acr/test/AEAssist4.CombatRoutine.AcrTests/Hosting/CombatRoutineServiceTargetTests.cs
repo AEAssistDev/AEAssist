@@ -8,6 +8,7 @@ using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTarget
 namespace AEAssist4.CombatRoutine.Tests;
 
 
+/// <summary>验证目录声明的目标兼容性如何决定宿主实际锁定的动作目标。</summary>
 public sealed class CombatRoutineServiceTargetTests
 {
     // 目录声明的目标形态优先于作者意图：射程 0 自身技声明为 Self 时宿主把目标锁给玩家（射程判定自对自），

@@ -4,19 +4,19 @@ using AEAssist4.JobPack.Bard;
 using AEAssist4.Simulation;
 using Xunit;
 // 提交时给的是 MemApi 那个 `ActionKind`（Action/Item/Potion），不是 Contracts 的 catalog 声明枚举。
-// 别名照 `SimulatedActionTableTests.cs:11` 的既定做法。
+// 别名约定同 `SimulatedActionTableTests`。
 using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 量谱效果与量谱演化相关测试（量谱与 120 秒推演变更 Task 2 / Task 3）。
+// 量谱效果与量谱演化相关测试。
 //
 // 两侧分开写是为了让"世界照着声明改量谱"与"时间推量谱"各自有一组用例：前者只认提交，
 // 后者只认 `Advance`——把两条混在一起，一条红时分不出是效果没施加还是时间没走。
 public class SimulatedGaugeEffectTests
 {
-    // ── Task 2：动作按声明改量谱 ─────────────────────────────────────
+    // ── 动作按声明改量谱 ─────────────────────────────────────────────
 
     // 三首歌的动作形状：提交之后量谱报出那首歌，且歌计时从声明的时长起转、诗心归零。
     // 断言剩余时间而不是"报出了那首歌"——后者在"SetSong 忘了起转计时"时照样绿。
@@ -105,7 +105,7 @@ public class SimulatedGaugeEffectTests
         Assert.Equal(3, ReadBard(world).Repertoire);
     }
 
-    // ── Task 3：量谱随虚拟时间演化 ───────────────────────────────────
+    // ── 量谱随虚拟时间演化 ───────────────────────────────────────────
 
     [Fact]
     public void SongTimerDecrementsAndKeepsTheSong()

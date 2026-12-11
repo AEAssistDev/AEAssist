@@ -4,17 +4,10 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack;
 
-// `WORLD` 行的**职业中立**格式原语：行首、字段分隔、三态布尔、状态/动作/量谱种类的写法。
-// 宿主 `WorldProbeLines` 与职业包 tracker 都用这一份，保证同一种读数在宿主与包里拼出逐字相同的行。
-//
-// 职业专属的字段名不在这里：包在自己的 tracker 里追加（诗人是 `BardProbeTracker` + `BardProbeLines`）。
-// 职业专属的字段名不在这里：包在自己的 tracker 里追加（诗人是 `BardProbeTracker` + `BardProbeLines`）。
-// 契约只回答"怎么分隔"，不回答"哪个职业有哪些字段"。
-//
-// 为什么不各写一份：这些行是分析脚本的输入，两处各写一份时只要有一处 token 拼错（多一个空格、
-// 少一个 `:`），脚本就会把真机与模拟器的同一事实读成两列。**改 token 名等于改分析脚本**。
-//
-// 约定同宿主：行首 `WORLD <kind>`、字段 ` | key=value`、未知写 `-`（不是 `0`）、浮点固定小数点。
+/// <summary>
+/// <c>WORLD</c> 诊断行的职业中立格式原语（<c>WORLD &lt;kind&gt; | key=value</c>），未知值写 <c>-</c>，浮点固定小数点；
+/// 职业专属字段由各自探针在包内追加。
+/// </summary>
 public static class JobProbeLines
 {
     /// <summary>浮点一律用固定小数点、invariant 文化：日志是给脚本读的，逗号小数点会让整列错位。</summary>
@@ -24,51 +17,67 @@ public static class JobProbeLines
     public static StringBuilder Begin(StringBuilder builder, string kind, long nowMs) =>
         builder.Clear().Append("WORLD ").Append(kind).Append(" | t=").Append(nowMs);
 
+    /// <summary>追加整型字段。</summary>
     public static void Field(StringBuilder builder, string key, long value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value);
 
+    /// <summary>追加可空整型字段（null 输出 <c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, long? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
 
+    /// <summary>追加 32 位整型字段。</summary>
     public static void Field(StringBuilder builder, string key, int value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value);
 
+    /// <summary>追加可空 32 位整型字段（null 输出 <c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, int? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
 
+    /// <summary>追加无符号整型字段。</summary>
     public static void Field(StringBuilder builder, string key, uint value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value);
 
+    /// <summary>追加可空无符号整型字段（null 输出 <c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, uint? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
 
+    /// <summary>追加字节字段。</summary>
     public static void Field(StringBuilder builder, string key, byte value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value);
 
+    /// <summary>追加可空字节字段（null 输出 <c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, byte? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
 
+    /// <summary>追加双位小数浮点字段。</summary>
     public static void Field(StringBuilder builder, string key, float value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value.ToString("F2", Invariant));
 
+    /// <summary>追加可空浮点字段（null 输出 <c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, float? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value is { } actual ? Fixed(actual) : "-");
 
+    /// <summary>追加可空 16 位无符号整型字段（null 输出 <c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, ushort? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
 
+    /// <summary>追加 64 位无符号整型字段。</summary>
     public static void Field(StringBuilder builder, string key, ulong value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value);
 
+    /// <summary>追加可空 64 位无符号整型字段（null 输出 <c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, ulong? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value?.ToString(Invariant) ?? "-");
 
+    /// <summary>追加布尔字段（<c>1</c>/<c>0</c>）。</summary>
     public static void Field(StringBuilder builder, string key, bool value) =>
         builder.Append(" | ").Append(key).Append('=').Append(value ? '1' : '0');
 
+    /// <summary>追加三态布尔字段（<c>1</c>/<c>0</c>/<c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, bool? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(Tri(value));
 
+    /// <summary>追加字符串字段（空串或 null 输出 <c>-</c>）。</summary>
     public static void Field(StringBuilder builder, string key, string? value) =>
         builder.Append(" | ").Append(key).Append('=').Append(string.IsNullOrEmpty(value) ? "-" : value);
 
@@ -90,10 +99,7 @@ public static class JobProbeLines
             .Append(" | closed=").Append(window.ClosedForCycle ? '1' : '0');
     }
 
-    /// <summary>
-    /// 量谱：只写种类（`JobGaugePayload` 一帧至多一个槽位）。职业专属字段由包 tracker 自己在
-    /// `gauge=<Kind>` 后追加（诗人见 `BardProbeTracker.EmitGauge`），ABI 里只留通用原语。
-    /// </summary>
+    /// <summary>输出量谱种类（<c>gauge=&lt;Kind&gt;</c>）；职业专属字段由包内探针追加。</summary>
     public static void AppendGauge(StringBuilder builder, in JobGaugePayload? payload)
     {
         if (payload is not { } gauge)

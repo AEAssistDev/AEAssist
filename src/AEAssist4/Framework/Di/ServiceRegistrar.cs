@@ -9,11 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AEAssist4.Framework.Di;
 
-// DI 组合根：集中编排容器构建。
-// IDalamudHost 服务袋属性由源生成器补全 AddGeneratedDalamudServices partial hook；
-// [Service] 标记的服务由源生成器补全 AddGeneratedServices partial hook；
-// [Module] 标记的 IModuleStartup / IModule 由源生成器补全 AddGeneratedModules partial hook。
-// 这里只做"无法用标记表达"的少量注册（如 Configuration 从宿主加载）。
+// DI 组合根：串联源生成的 Dalamud 服务、业务服务与模块注册，并补充少量无法用特性声明的注册。
 public static partial class ServiceRegistrar
 {
     public static IServiceProvider Build(IDalamudHost host)
@@ -39,24 +35,13 @@ public static partial class ServiceRegistrar
         // [Service] 标记的框架服务与 MemApi 适配器 → 源生成注册。
         AddGeneratedServices(services);
 
-        // **`Clock` 的两个身份。** `Clock` 只标无参 `[Service]`（生成器给它 `AddSingleton<Clock>()`），
-        // 而 `[Service(typeof(X))]` 只能表达**一个**服务类型，所以两个接口映射写在这里。
-        //
-        // 为什么不分成两个实现各拿一个：`IClock` 与 `IComputeClock` 的回答必须**同源**
-        // （见 `Clock` 的类注释），两块 Stopwatch 会让一次搜索的预算在两边换算。
-        //
-        // **`IClock` 这一条必须存在且指向同一个实例**：模拟器按 `IClock` 这个服务类型替换成虚拟时钟
-        // （`SimulatorEnvironment.Register` 先摘掉同 ServiceType 的全部描述符），于是
-        // "环境时基可换、计算预算不可换"由容器结构保证，而不是靠约定。
+        // IClock（模拟器可替换为虚拟时钟）与 IComputeClock（计算预算，始终走真实时钟）必须指向同一 Clock 实例。
         services.AddSingleton<IClock>(static sp => sp.GetRequiredService<Clock>());
         services.AddSingleton<IComputeClock>(static sp => sp.GetRequiredService<Clock>());
 
         services.TryAddSingleton<ICombatRoutineService>(sp => sp.GetRequiredService<CombatRoutineService>());
 
-        // 每帧服务（IFrameworkUpdate）的注册不在这里：由 ServiceRegistrationGenerator 对每个实现了
-        // IFrameworkUpdate 的 [Service] 类自动补上。手工补过一轮漏了 5 个——漏掉的类不报错，
-        // 只是 OnFrameworkUpdate 一次都不跑（FrameworkDispatcher 的投递队列因此永不排空），
-        // 所以这一层交给生成器，别再手工维护。
+        // IFrameworkUpdate 的多接口注册由 ServiceRegistrationGenerator 自动补齐，避免手工漏注册导致每帧回调静默缺失。
 
         // Configuration 需从宿主加载已持久化配置（Dalamud 反序列化要求无参构造，故无法用 [Service]）
         services.AddSingleton(sp =>

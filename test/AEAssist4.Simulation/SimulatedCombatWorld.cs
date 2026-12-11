@@ -10,64 +10,34 @@ using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.Simulation;
 
-// 模拟战斗世界：模拟环境下唯一持有可变状态的地方。
+// 模拟战斗世界：模拟环境下唯一持有可变状态的中心。
+// 兼具时基（仅随 `Advance` 推进）、帧数据源（`ICombatFrameSnapshotSource`）与动作机制实现（`IMemApiAction`）。
 //
-// 它同时是三件事：一个时基（时间只能靠 Advance 推进）、一个 `ICombatFrameSnapshotSource`（按帧回填纯值快照），
-// 以及动作机制的持有者（实现 `IMemApiAction`）。模拟器与测试提供的替身都从这里读同一个答案——"战斗现在是
-// 什么样"只有一个出处，替身只做翻译与驱动，不许在替身里硬编码任何会随战斗变化的值。
-//
-// 三条硬口径：
-//   1. 不读墙钟：世界里没有任何取时间的 API，时间只从 `Advance` 进来；
-//   2. 不按帧推进：`Advance` 是显式动作，与渲染了多少帧无关；
-//   3. 回填零分配：各分区都是预分配定长数组，回填只用 `Span`，不新建集合、不装箱、不拼字符串。
-//
-// 还有一条不是"硬口径"但同样要紧：复唱读数与真实适配器同口径。`Framework/MemApi/AGENTS.md`
-// 的"充能与复唱组"一节用自然语言定义了那套"资源条"语义，这里逐条实现同一套算法——同一个 ACR 在两个
-// 环境下问"这个技能还要多久"，答案必须是同一个算法算出来的，否则模拟器的结论在真机上不成立，
-// 而这类偏差不会被任何测试自动抓到（所以配了一条对照测试，见 `SimulatedCombatWorldTests`）。
-//
-// 不随战斗变化的静态数据（技能/物品名字典、爆发药清单、图标）不进世界。
-// 动作规格（`SimulatedActionSpec`）是另一回事：它是一张由环境持有的技能表（等价于真机上的 Lumina
-// `Action` 表，数据来自职业包的 `IJobWorld.Actions`），进世界的是数据不是状态，判据见那个类型的注释。
+// 核心约束：
+//   1. 不读墙钟，时间仅由 `Advance` 推进；
+//   2. 回填零分配，各分区使用预分配定长数组与 `Span`；
+//   3. 复唱与充能算法与真实 `MemApiAction` 同口径；
+//   4. 静态配置与动作规格（`SimulatedActionSpec`，源自 `IJobWorld.Actions`）仅作只读数据入表，不随战斗变更。
 public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, IMemApiAction
 {
-    // 容量与 `CombatFramePublisher` 的默认值逐项一致（Targeting/CombatFramePublisher.cs:59）：
-    // 世界的定长存储就是发布器轮换缓冲能容纳的上限，回填时不必再做容量协商。
+    // 容量与 `CombatFramePublisher` 默认缓冲上限对齐，回填无需再做容量协商。
     public const int EntityCapacity = 256;
     public const int PartyCapacity = 8;
     public const int StatusCapacity = 512;
-    // 技能表的容量。诗人包的动作表 40 条出头（`BardActionTable.BardDefaults`），
-    // 留一倍余量。
+    // 技能表容量（留足余量）。
     private const int SpecCapacity = 128;
-    // 替换边与复唱组都是"声明驱动"的表，规模比技能表更小。
     private const int ReplacementCapacity = 128;
     private const int RecastCapacity = 64;
     private const int ItemRecastCapacity = 16;
-    // 窄口子那两组原始事实的容量：它们比动作规格更少用（只有关心身位/可用性的场景才声明）。
     private const int FactCapacity = 32;
-    // 量谱累积规则的容量。它比技能表小得多（今天诗人只有两条），但仍是定长表，不新建会溢出的集合。
     private const int GaugeRuleCapacity = 32;
-    // 伤害修正表的容量（增伤/易伤都是内容声明；今天诗人只有两三条）。
     private const int DamageModifierCapacity = 16;
 
-    // 一次提交最多声明几条状态。`Action.cs` 里那张"这次给不给"的位图按它开在栈上——
-    // 声明条数是编译期已知的小整数（今天最多 3 条），给个 8 是留余量；超了就退回堆分配，
-    // 不会错，只是多一次分配。
+    // 栈上 proc 位图内联容量，超限时回退堆分配。
     private const int ProcBitmapInline = 8;
     /// <summary>
-    /// 状态从「use」到「真正落地」的固定延迟。真机上服务器结算比客户端的技能提交晚一段
-    /// （固定约 0.3 s，外加网络抖动），期间 buff/DoT 都还没进状态表。世界把这段做成因果：
-    /// `Action.cs` 在 use 时刻捕获资格，`Enqueue(StatusLand, now + delay)`；落地时刻才挂状态、
-    /// 拍 DoT 快照、起算持续时间、排跳伤与到期事件。观察层（`Frame.cs`）直读状态表，
-    /// 于是这段窗口里策略自然看不到这些状态，无需另做一层"观察延迟"。
-    ///
-    /// <para>
-    /// 这是世界的**实现常量**，不是技能规格：不进 `SimulatedAppliedStatus`、不进动作表、
-    /// 不进 `MechanicsProfileHash`（那一层只序列化动作表，世界的实现不在哈希内）。
-    /// 取固定值而非把网络抖动也建进来，是为了让"同一 setup + 同一推进序列"逐帧可复现。
-    /// 公开为单一事实来源：训练器的离线优先级镜像（`PriorityModel`）与场景测试都要对齐这个
-    /// 延迟，不能各自写一个 300 的魔数。
-    /// </para>
+    /// 状态从 use 到生效落地的固定延迟（模拟服务器结算延迟，固定取值以保证逐帧可复现）。
+    /// 不纳入技能规格与 <c>MechanicsProfileHash</c>，公开供离线模型与测试对齐。
     /// </summary>
     public const long StatusLandDelayMs = 300;
     // 事件来源的序号在帧里的固定位次；模拟器只有一个事件来源。
@@ -87,9 +57,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private readonly SimulatedActionSpec[] _specs = new SimulatedActionSpec[SpecCapacity];
     private readonly uint[] _specIds = new uint[SpecCapacity];     // 与 _specSlots 同序，按 id 升序
     private readonly int[] _specSlots = new int[SpecCapacity];     // _specIds[i] 落在 _specs 的哪个下标
-    // 动作使用账：与技能表同容量、同下标（`_specs` 的存储下标，`Declare` 的覆盖路径不换存储槽，
-    // 所以下标是稳定的）。定长数组，不新增会溢出的集合。为什么它在世界而不在模拟器：这份账随战斗
-    // 变化，而模拟器不得持有会随战斗变化的状态（`test/AEAssist4.Simulator/AGENTS.md` 的约定 6）。
+    // 动作使用计数，与 `_specs` 存储下标对齐（随战斗状态由世界持有）。
     private readonly int[] _usedActionCounts = new int[SpecCapacity];
     private readonly Replacement[] _replacements = new Replacement[ReplacementCapacity];
     private readonly RecastState[] _recasts = new RecastState[RecastCapacity];
@@ -99,11 +67,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private readonly SimulatedGaugeRule[] _gaugeRules = new SimulatedGaugeRule[GaugeRuleCapacity];
     // 初始待落地状态容量：轻量起步避开 LOH，写满按需翻倍扩容至 EventCapacity。
     private const int InitialLandingCapacity = 256;
-    // 待落地的状态：一发动作在 use 时刻把「资格已裁决、层数已取好」的 (目标, 状态) 捕获成一条，
-    // 排到 `now + StatusLandDelayMs` 的 `StatusLand` 事件里，落地时刻才真正挂状态/拍快照/起算 45 秒。
-    // `WorldEvent.SourceOrdinal` 就是本数组的下标；下标只增不复用（与 `Queue.cs` 的 `_queuedFires`
-    // 同款按战斗累积、`ClearEvents` 清空），因此上一场残留的陈旧事件靠 `Pending = false` 判掉，
-    // 不会把旧槽读成新状态。
+    // 待落地状态缓冲：`WorldEvent.SourceOrdinal` 指向本数组下标且单调递增，陈旧事件通过 `Pending = false` 忽略。
     private StatusLanding[] _landings = new StatusLanding[InitialLandingCapacity];
     private int _landingCount;
 
@@ -141,9 +105,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     // 目标身上的 DoT 全局节拍：每 3 秒一次，从这一场开始算，不跟着每条 DoT 的施加时刻走。
     // `_dotTickPhaseMs` 是距上一次全局跳的毫秒数；`Advance` 跨过边界时统一结算所有还在身上的 DoT。
     private long _dotTickPhaseMs;
-    // 职业中立的 DoT 节拍：包没声明（或没装包）时的那一份，也是 `SimulatedCombatWorld.Timing.cs` 的
-    // 回落值。运行期读的是 `_dotTickIntervalMs`；这个常量必须留着且仍是 const——`LearnedFactAlignmentTests`
-    // 用反射读它核诗人日志的 3 秒节拍，它同时是"中立口径"的可执行声明。
+    // 职业中立的 DoT 节拍回落常量（须保留 const，供反射校验测试读取）。
     private const long DotTickIntervalMs = SimulatedActionTiming.DefaultDotTickMs;
 
     private uint _territoryId = 1;
@@ -195,10 +157,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     // 场景要改就 `SetGcdDurationMs`。它只在 GCD 复唱组还没有过条目时生效。
     private const long DefaultGcdDurationMs = (long)SimulatedActionTiming.GcdRecastMs;
 
-    /// <summary>默认遭遇：在副本中、Boss 战、执行任务中、高难、没有倒计时。场景基于它改自己那几项
-    /// （比如 Countdown 场景只把倒计时填上），不必重抄一遍。</summary>
-    // `SyncedLevel` 给 null 而不是一个数：契约里写着它与 `IsLevelSynced` 不同时有意义、未同步时为 null
-    // （`Contracts/CombatFrame/Encounter.cs:41-43`），而这里 `IsLevelSynced = false`。给 100 是自相矛盾的。
+    /// <summary>默认遭遇：副本 Boss 战、无倒计时。`SyncedLevel` 与 `IsLevelSynced = false` 一致取 null。</summary>
     public static EncounterSnapshot DefaultEncounter { get; } = new(true, 10_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, null)
     {
         InBossBattle = true,
@@ -217,10 +176,7 @@ public readonly record struct SimEntity(EntitySnapshot Snapshot, string Name)
     public SimObjectKind? ObjectKind { get; init; }
 }
 
-// 世界里的本地玩家：身份 + 采样读数。帧的 `PlayerSnapshot` 与 `IMemApiClient` 的 `PlayerInfo` 都从这一份派生。
-// 只有一个 id：帧侧拿它匹配动作事件（ObjectId），客户端侧把它当实体 id 报出去（`PlayerInfo.EntityId`）——
-// 真实环境里这两处读的也确实是同一个游戏实体 id（`MemApiCombatFrameSnapshotSource.cs:53` 读 `IBattleChara.EntityId`，
-// `MemApiClient.cs:26` 读 `IPlayerState.EntityId`），所以模拟器里没有理由存两个。
+// 世界中的本地玩家：帧 `PlayerSnapshot` 与 `IMemApiClient.PlayerInfo` 的统一源（与 `MemApiCombatFrameSnapshotSource` / `MemApiClient` 共用 `EntityId` 口径）。
 public readonly record struct SimulatedPlayer(
     // 帧里的 ObjectId，也是动作事件的 actor id 与客户端报的实体 id。
     ulong ObjectId,

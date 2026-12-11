@@ -74,7 +74,7 @@ public enum PriorityRequestReason : byte
     Capacity,
     /// <summary>会话正在关闭。</summary>
     Closing,
-    /// <summary>会话已过期（重载后旧请求）。</summary>
+    /// <summary>会话已过期（重载后的过期请求）。</summary>
     StaleSession,
     /// <summary>来源不可用。</summary>
     SourceUnavailable,

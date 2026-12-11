@@ -3,7 +3,7 @@ namespace AEAssist4.CombatRoutine;
 /// <summary>
 /// 时间轴的固定上限。放在单独的静态类里而不是 <see cref="TimelineInterpreter"/> 上，
 /// 是因为主构造函数参数的默认值引用不到正在声明的那个类自己的成员。
-/// 这些数字是当前 host profile，不是 ABI 永久常量；改动要同步实现、校验、测试与
+/// 这些数字是当前宿主配置，不是 ABI 永久常量；改动需同步实现、校验、测试与
 /// <c>docs/combat-routine-capacity-and-overflow.md</c>。
 /// </summary>
 public static class TimelineLimits

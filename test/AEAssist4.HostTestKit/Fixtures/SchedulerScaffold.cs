@@ -5,16 +5,8 @@ using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTarget
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调度器测试的共用脚手架：造意图、造宿主状态、造一帧、注册 plan。
-//
-// 这些方法原先在 `CombatSchedulerTests` 与 `PlanProgressSequenceTests` 里各有一份，`Intent`/`State`/`WithFrame`
-// 三者的形状完全相同，只有 `State` 的参数表宽窄不同——取宽的（scheduler 那份），窄的那边少传的参数
-// 走同样的默认值，所以两个文件的调用点一行都不用改。
-//
-// 单个测试自己的替身（`AlwaysSelectingRotation` 之类）不在这里：它们各服务一个用例的语义，
-// 合并会削弱覆盖（见 review 第 2 条）。
-//
-// 调用方通过 `using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;` 拿到裸名字。
+// 调度器测试共用脚手架：构造意图、宿主状态、单帧快照与 plan 注册。
+// 调用方通过 `using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;` 直接引用。
 public static class SchedulerScaffold
 {
 public static (CombatScheduler Scheduler, Host Host, PlanRotation Rotation) PlanWithAttempt()

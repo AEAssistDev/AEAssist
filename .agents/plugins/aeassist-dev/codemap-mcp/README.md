@@ -2,39 +2,35 @@
 
 给 agent 用的「先看地图、再按 `file:line` 读」工具：标准 **MCP stdio 服务**，只依赖 Node 标准库（Node ≥ 20）。
 
-- **加载方式**：作为工作区插件 `.agents/plugins/aeassist-dev/` 的一部分，由 `mcp_config.json` 声明，
-  Antigravity 打开本仓库时自动拉起（`node ${PLUGIN_ROOT}/codemap-mcp/server.mjs --root <仓库根>`）。
-  其他 MCP 客户端按同样的 `command/args` 配置即可。
+- **加载方式**：作为工作区插件 `.agents/plugins/aeassist-dev/` 的一部分，由 `.agents/plugins/aeassist-dev/mcp_config.json` 声明，Antigravity 打开本仓库时自动拉起（`node ${PLUGIN_ROOT}/codemap-mcp/server.mjs --root ${PLUGIN_ROOT}/../../..`）；仓库根 `.mcp.json` 同时为其他 MCP 客户端提供兼容声明（`node .agents/plugins/aeassist-dev/codemap-mcp/server.mjs`）。
 - **改代码后自动增量更新**：进程内 `fs.watch` 盯住仓库，防抖后按 `mtime + size` 只重解析变了的文件。
 - **缓存位置**：`.agents/cache/codemap/`（`index.json`、`CODE_MAP.md`、`config.json`，已 gitignore）。
-- **工具名**：MCP 原始名 `codemap`（8 个 op），客户端可能会加服务前缀。
+- **工具名**：MCP 原始工具名为 `codemap`（8 个 op）；不同客户端暴露名不同：
+  - Antigravity：`aeassist-dev_codemap` / `codemap`
+  - Claude Code：`mcp__codemap__codemap`
+  - 无 MCP 挂载时的 CLI 兜底：`node .agents/scripts/codemap.mjs <op> [arg]`
 
 ## 自动加载与自动刷新
 
 启动链路：
 
-1. 客户端启动 → 按 `mcp_config.json` 的 `command/args` 拉起 `server.mjs`；
-2. MCP 客户端先做版本协商探测（只发 `server/discover`）。本服务对它回 `METHOD_NOT_FOUND`，
-   SDK 自动回退到 2025-era 的 `initialize`；探测进程**不会**建索引（`initialize` 才启动服务）；
+1. 客户端启动 → 按 `mcp_config.json` 或 `.mcp.json` 的 `command/args` 拉起 `server.mjs`；
+2. MCP 客户端先做版本协商探测（只发 `server/discover`）。本服务对它回 `METHOD_NOT_FOUND`（`dispatch` 未知方法分支），SDK 自动回退到 2025-era 的 `initialize`；探测进程**不会**建索引（`initialize` 才调用 `startService`）；
 3. 正式进程收到 `initialize` 后挂 `fs.watch`，并在后台对齐全量一次（补上停机期间的改动）；
 4. 之后文件事件 → 防抖 → 增量重建 → 重写 `.agents/cache/codemap/CODE_MAP.md`。
 
 刷新细节：
 
-- **增量**：`mtime + size` 没变的文件直接复用上次解析结果（`lib/indexer.js:447`）；
-- **防抖 + 合并**：默认 3000 ms，连续保存合成一次；重建期间再来事件会在本轮结束后补一轮；
-- **不自激**：`.git` / `bin` / `obj` / `node_modules` / `Output` / `artifacts` / `.dsh` / `.agents` / `packages`
-  和临时文件后缀都在忽略名单里，`dotnet build` 与写索引不会触发重建（`lib/watch.js:13`）；
-- **工具调用兜底**：`maxAgeMs` 默认 0，每次工具调用都做一次增量校验（扫目录 + `stat`，
-  没变的文件不重解析），所以即使 `fs.watch` 漏事件也不会读到旧索引（`lib/watch.js:183`）。
-  本仓库约 965 个文件时，这次校验实测 ~70–110 ms；想省这点开销可把 `maxAgeMs` 调到 `120000`；
-- **地图不白写**：只有解析过新文件、文件数变化、首次启动或配置重载时才重写 `CODE_MAP.md`
-  （`lib/watch.js:46`），普通的无变化查询不会重写文件；
+- **增量**：`mtime + size` 没变的文件直接复用上次解析结果（`buildIndex`）；
+- **防抖 + 合并**：默认 3000 ms，连续保存合成一次；重建期间再来事件会在本轮结束后补一轮（`createIndexer` 内 `schedule` / `build`）；
+- **不自激**：`IGNORED` 名单包含 `.git` / `.vs` / `.idea` / `bin` / `obj` / `node_modules` / `Output` / `artifacts` / `.superpowers` / `.dsh` / `.agents` / `.claude` / `.tmp` / `packages`，配合 `TEMP_SUFFIX` 临时文件后缀过滤，`dotnet build` 与写索引不会触发重建（`lib/watch.js`）；
+- **工具调用兜底**：`maxAgeMs` 默认 0，每次工具调用都经 `ensureFresh` 做一次增量校验（扫目录 + `stat`，没变的文件不重解析），所以即使 `fs.watch` 漏事件也不会读到旧索引。本仓库约 965 个文件时，这次校验实测 ~70–110 ms；想省这点开销可把 `maxAgeMs` 调到 `120000`；
+- **地图不白写**：只有解析过新文件、文件数变化、首次启动或配置重载时才重写 `CODE_MAP.md`（`createIndexer` 内 `build` 的 `changed` 判定），普通的无变化查询不会重写文件；
 - **单进程**：watch 挂在 MCP 服务进程上，进程退出（客户端关闭、插件重载、崩溃重连）即释放。
 
 ## 工具的 8 个 op
 
-调用方式是 MCP 的 `tools/call`，模型侧名称为 `mcp__codemap__codemap`：
+调用方式是 MCP 的 `tools/call`（工具定义见 `server.mjs` 的 `TOOL`）：
 
 | op | 用途 | 典型参数 |
 |---|---|---|
@@ -49,9 +45,13 @@
 
 `root` 参数可以临时换一个仓库；不传就用服务配置的 `root`。
 
-需要**完整重建**（索引格式升级、怀疑缓存坏了、或者就是想从头来一遍）时调用
-`{op:"index", force:true}`：全部文件重新解析（`reused=0`）并重写 `CODE_MAP.md`；不带 `force`
-的 `op=index` 只是做一次增量校验。
+需要**完整重建**（索引格式升级、怀疑缓存坏了、或者就是想从头来一遍）时调用 `{op:"index", force:true}`：全部文件重新解析（`reused=0`）并重写 `CODE_MAP.md`；不带 `force` 的 `op=index` 只是做一次增量校验。无 MCP 时可用 CLI 兜底：
+
+```powershell
+node .agents/scripts/codemap.mjs outline src/AEAssist4/App.cs
+node .agents/scripts/codemap.mjs find CombatScheduler
+node .agents/scripts/codemap.mjs index --force
+```
 
 ## 静态地图
 
@@ -62,12 +62,11 @@
 - `op=outline path=<文件>`：单文件符号与起止行；
 - `op=read name=<符号>`：直接取源码。
 
-旧的按目录拆页（`.agents/cache/codemap/map/**/_index.md`）会被自动清掉，连同变空的目录。
+旧的按目录拆页（`.agents/cache/codemap/map/**/_index.md`）会被 `removeOldPages` 自动清掉，连同变空的目录。
 
 ## 参数
 
-配置文件是 `<root>/.agents/cache/codemap/config.json`（生成物，已 gitignore）。优先级：
-`DEFAULTS` < CLI/env（安装时的默认值）< 配置文件里显式写下的键（`lib/config.js:15`、`lib/config.js:144`）。
+配置文件是 `<root>/.agents/cache/codemap/config.json`（生成物，已 gitignore）。优先级：`DEFAULTS` < CLI/env（安装时的默认值）< 配置文件里显式写下的键（`lib/config.js` 的 `DEFAULTS`、`loadConfig`）。
 
 | 键 | 默认 | 说明 |
 |---|---|---|
@@ -83,17 +82,14 @@
 
 1. 跟 agent 说，让它调 `{op:"config", action:"set", key:"debounceMs", value:"5000"}`；
 2. 直接改 `.agents/cache/codemap/config.json`，服务监听该文件，保存后自动重读并重挂监听；
-3. 改 `../mcp_config.json` 里的 `args`（`--debounce-ms`、`--no-watch`、`--export-dir`、
-   `--max-age-ms`、`--dirs a,b` 等），重启客户端（新会话）。
+3. 改 `../mcp_config.json` 或仓库根 `.mcp.json` 里的 `args`（`--debounce-ms`、`--no-watch`、`--export-dir`、`--max-age-ms`、`--dirs a,b` 等），重启客户端（新会话）。
 
-`config set` 会把值写回 `.agents/cache/codemap/config.json` 并立即应用（`server.mjs:196`）。
+`handleConfig` 会把值写回 `.agents/cache/codemap/config.json` 并立即应用。
 
 ## 协议与排查
 
-- 走 MCP 2025-era 的 `initialize` 握手；客户端给 2024-11-05 / 2025-03-26 / 2025-06-18 /
-  2025-11-25 就原样回，否则回 `2025-11-25`（`server.mjs:25`、`server.mjs:138`）。
-- 客户端先探测 2026-07-28 的 `server/discover` 时，本服务回 `-32601 Method not found`，
-  SDK 会按“旧版服务”回退（`server.mjs:248` 附近的分派）。
+- 走 MCP 2025-era 的 `initialize` 握手；客户端给 `2024-11-05` / `2025-03-26` / `2025-06-18` / `2025-11-25` 就原样回，否则回 `DEFAULT_PROTOCOL_VERSION`（`2025-11-25`）（`server.mjs` 的 `LEGACY_VERSIONS`、`initialize`）。
+- 客户端先探测 2026-07-28 的 `server/discover` 时，本服务在 `dispatch` 回 `-32601 Method not found`，SDK 会按“旧版服务”回退。
 - 工具执行失败走 `isError: true` 的文本结果，模型看得到原因；协议/参数错误才走 JSON-RPC error。
 - **stdout 只写 JSON-RPC**；日志一律走 stderr（`[codemap] ...`），排查时看客户端的 MCP 日志。
 
@@ -103,11 +99,9 @@
 node .agents/plugins/aeassist-dev/codemap-mcp/selftest.mjs
 ```
 
-它会在临时目录里真起两个服务，覆盖 `server/discover` 回退、`initialize`、`tools/list`、
-`find`/`stats`/`config`、以及“改文件后不调工具、只靠 watcher 重建索引（含删除）”。
+它会在临时目录里真起两个服务，覆盖 `server/discover` 回退、`initialize`、`tools/list`、`find`/`stats`/`config`、以及“改文件后不调工具、只靠 watcher 重建索引（含删除）”。
 
-> 改 `.agents/plugins/aeassist-dev/codemap-mcp/` 自己的代码不会热更新：MCP 进程已经加载了旧模块。改完先跑自检，
-> 再在客户端里停用/启用 `aeassist-dev` 插件（或开新会话）让进程重连。
+> 改 `.agents/plugins/aeassist-dev/codemap-mcp/` 自己的代码不会热更新：MCP 进程已经加载了旧模块。改完先跑自检，再在客户端里停用/启用 `aeassist-dev` 插件（或开新会话）让进程重连。
 
 ## 目录与源码
 
@@ -122,17 +116,10 @@ node .agents/plugins/aeassist-dev/codemap-mcp/selftest.mjs
 └── package.json
 ```
 
-| 位置 | 职责 |
-|---|---|
-| `server.mjs:29` | 工具 schema（8 个 op） |
-| `server.mjs:102` | `initialize` 后创建索引服务 |
-| `server.mjs:138` | 旧版协议协商与 `capabilities.tools` |
-| `server.mjs:157` | 工具调用：`config`/`index` 分派 + 确保索引新鲜 + `runOp` |
-| `server.mjs:248` | JSON-RPC 分派（`server/discover` 落到 `-32601`） |
-| `lib/watch.js:46` | 单轮重建：增量索引 + 按需重写 `CODE_MAP.md` |
-| `lib/watch.js:100` | 重建串行链 |
-| `lib/watch.js:131` | `fs.watch` 挂载与忽略过滤 |
-| `lib/watch.js:183` | 工具调用前的 `ensureFresh` |
-| `lib/indexer.js:447` | `mtime + size` 增量构建 |
-| `lib/indexer.js:522` | 内存索引复用与刷新 |
-| `lib/export.js:73` | 单文件 `CODE_MAP.md` 总览导出 |
+| 位置 | 核心符号 | 职责 |
+|---|---|---|
+| `server.mjs` | `TOOL` / `initialize` / `runTool` / `handleConfig` / `dispatch` | 工具 schema（8 个 op）、协议协商、请求分派与配置热重载 |
+| `lib/config.js` | `DEFAULTS` / `parseArgs` / `normalizeValues` / `loadConfig` | 参数默认值、CLI 解析与配置文件读写 |
+| `lib/watch.js` | `IGNORED` / `createIndexer` (`build` / `refresh` / `startWatcher` / `ensureFresh`) | `fs.watch` 过滤与挂载、防抖串行重建与按需导出 |
+| `lib/indexer.js` | `buildIndex` / `ensureIndex` / `runOp` | `mtime + size` 增量索引、内存缓存与 8 个 op 查询实现 |
+| `lib/export.js` | `exportCodeMap` / `removeOldPages` | 单文件 `CODE_MAP.md` 总览导出与旧目录分页清理 |

@@ -6,12 +6,9 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调度器测试的帧来源与执行宿主替身（从 `CombatSchedulerTests` 提出）。
-//
-// 四个类型各管一件事：`Host` 是可编程的执行宿主（接受/拒绝、校验错误码、目标、请求计数）；
-// `Source` 是"空分区 + 一张诗人量谱"的默认帧来源；`ItemSource` 让每个采样条目都报
-// "持有 + 指定复唱剩余"（道具确认通道要这一个事实）；`CountdownSource` 只多一个
-// `Encounter.CountdownRemainingMs`，其余分区保持与 `Source` 同形——免得测试结论被别的分区差异带偏。
+// 调度器测试用的帧来源与执行宿主替身。
+// `Host` 为可编程执行宿主；`Source` 为默认空分区 + 诗人量谱帧来源；
+// `ItemSource` 为道具确认提供"持有 + 指定复唱剩余"快照；`CountdownSource` 额外上报倒计时剩余。
 
 public sealed class Host : IActionExecutionHost
 {
@@ -26,6 +23,7 @@ public sealed class Host : IActionExecutionHost
     public bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target) { Requests++; RequestTarget = target; OnRequest?.Invoke(); return Accept; }
 }
 
+// 默认帧来源：空分区 + 空手诗人量谱。
 public sealed class Source(IReadOnlyList<CombatEvent> events, long nowMs) : ICombatFrameSnapshotSource
 {
     public long MonotonicTimeMs => nowMs;
@@ -59,8 +57,7 @@ public sealed class ItemSource(long nowMs, long itemCooldownMs) : ICombatFrameSn
     }
 }
 
-// 倒计时场景用：只有 `Encounter` 分区与 `Source` 不同——报出调用方指定的倒计时剩余。
-// 其余分区保持与 `Source` 同形，免得测试结论被别的分区差异带偏。
+// 倒计时场景帧来源：仅 Encounter 分区上报指定倒计时剩余，其余分区与 Source 一致。
 public sealed class CountdownSource(long nowMs, long? countdownMs) : ICombatFrameSnapshotSource
 {
     public long MonotonicTimeMs => nowMs;
@@ -73,8 +70,7 @@ public sealed class CountdownSource(long nowMs, long? countdownMs) : ICombatFram
     public bool TryReadGauge(out JobGaugePayload gauge) { gauge = new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.None, 0, 0, 0, BardCoda.None, BardCoda.None, BardCoda.None)); return true; }
     public bool TryReadEncounter(out EncounterSnapshot encounter)
     {
-        // 不在战斗中、只有倒计时——正是"倒计时开怪前"那个窗口。区域与副本状态给固定值，
-        // 因为 `TryActivateOpener` 要求 territory/runtime 非零才会激活。
+        // 非战斗中且仅含倒计时：模拟开怪前倒计时窗口；区域与副本给非零固定值以满足 TryActivateOpener 前置条件。
         encounter = new EncounterSnapshot(false, null, countdownMs, 1, null, DutyState.None, 0, false, false, null, null)
         {
             IsBetweenAreas = false

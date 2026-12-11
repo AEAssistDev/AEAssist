@@ -1,6 +1,10 @@
 # Core / Framework — 机制层
 
-命名空间 `AEAssist4.Framework.*`，只放框架机制，本目录无直属 `.cs` 文件。
+命名空间 `AEAssist4.Framework.*`，只放框架机制。
+
+## 本目录顶层类型
+
+- `RuntimePathLayout`（`RuntimePathLayout.cs`）— `public sealed record RuntimePathLayout(RuntimeRoot, CoreDirectory, ResourcesDirectory, AcrRootDirectory, TimelineSkillsDirectory, TimelinesDirectory, LogDirectory)`；提供 `Resolve`、`ResolveTimelineSkillsDirectory`、`ResolveTimelinesDirectory`、`ResolveAcrRootDirectory`、`ResolveCoreAssemblyFilePath`，以 Loader 运行目录为锚点解析 `Core/`、`Resources/`、`ACR/`、`TimelineSkills/`、`Timelines/` 与 `Log/`（兼容 `Output/<Cfg>/` 开发布局与旧式 `{pluginConfigDir}/Timelines` / 上两级 `ACR`）。
 
 ## 直属子目录
 

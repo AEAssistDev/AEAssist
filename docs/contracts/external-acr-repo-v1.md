@@ -1,6 +1,6 @@
 # 外部 ACR 仓库规范（`acr-repo.json` v1）
 
-AEAssist4 不再随核心宿主一起将 ACR 打包进 OSS 分发载荷，而是由用户在运行时「战斗循环 → 外部 ACR」页签填写外部 ACR 仓库地址（GitHub / Gitee / 直链清单），按需探查、校验并下载安装到 `ACR/<folderName>/` 目录。
+外部 ACR 独立于核心宿主 OSS 分发载荷之外，由用户在运行时「战斗循环 → 外部 ACR」页签填写外部 ACR 仓库地址（GitHub / Gitee / 直链清单），按需探查、校验并下载安装到 `ACR/<folderName>/` 目录。
 
 本文档定义外部 ACR 仓库必须遵守的清单格式、Release 发布规范、下载回退机制与安全/契约约束。
 

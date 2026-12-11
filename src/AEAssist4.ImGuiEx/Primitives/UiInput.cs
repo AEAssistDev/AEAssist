@@ -6,15 +6,9 @@ using Dalamud.Bindings.ImGui;
 namespace AEAssist4.ImGuiEx.Primitives;
 
 /// <summary>
-/// 可编辑控件：滑杆、拖动、文本框、取色。一对一替换
-/// <c>SliderFloat</c> / <c>SliderInt</c> / <c>DragFloat</c> / <c>DragInt</c> /
-/// <c>InputText</c> / <c>ColorEdit3</c>，<b>返回值都是"用户改变了值"</b>。
+/// 可编辑控件封装（滑杆、拖动框、文本框、RGB 取色），返回本帧数值是否被用户修改。
+/// label 同时作为显示文本与 ImGui ID，同名控件须附加 <c>##id</c> 后缀区分。
 /// </summary>
-/// <remarks>
-/// label 既是显示文本（不是 i18n key），也是这个控件的 ImGui ID：同一个窗口里两个同名控件会撞 ID
-/// 并互相串值。要么给不同标签，要么用 `"显示文本##固定id"`（`##` 之后只算 ID、不显示）。
-/// 参数顺序与 ImGui 原样一致（label → ref 值 → 速度/范围 → 格式串），范围与格式串默认值同 ImGui。
-/// </remarks>
 public static class UiInput
 {
     /// <summary>浮点滑杆。</summary>

@@ -42,7 +42,7 @@ public sealed class FrameQueryTests
     }
 
     [Theory]
-    [InlineData(true, true, true, false)]   // dead
+    [InlineData(true, true, true, false)]   // 已死亡
     [InlineData(false, true, true, false)]
     [InlineData(true, false, true, false)]
     [InlineData(true, true, false, false)]

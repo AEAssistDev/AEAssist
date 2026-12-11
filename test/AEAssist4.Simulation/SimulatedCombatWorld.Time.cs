@@ -31,21 +31,9 @@ public sealed partial class SimulatedCombatWorld
     public long CombatElapsedMs { get; private set; }
 
     /// <summary>
-    /// 推进模拟时间，并让世界里一切按时间演化的东西跟着走。这是唯一能改变模拟时间的入口，
-    /// 推进量与渲染帧数无关。负的 deltaMs 直接抛（与 `VirtualClock` 同一条边界），不做"忽略并记录"——
-    /// 静默吞掉会让调用方以为时间真的走了。
-    ///
-    /// 推进不再按固定步长：内部切成"结算到下一个事件时刻（或排队动作的放出时刻）→ 成批处理该时刻的
-    /// 事件 → 再结算"。事件见 `WorldEventKind`，循环见 `AdvanceUntil`。所以同一个目标时刻，
-    /// 不管调用方分几刀推进，结果一致；事件时刻上世界一定停过一次。
-    ///
-    /// 每段结算的演化顺序（它决定同一段里多个读数的一致性）：
-    ///   虚拟时钟 → 时间轴窗口 → 复唱组 → 动画锁 → 咏唱 → 状态剩余 → 量谱 → 道具复唱。
-    /// 队友伤害按这一段开始那一刻的团辅倍率累计（`AdvanceParty` 在时钟推进之后、其余演化之前取值），
-    /// 所以"这一发挂上的团辅"从下一次推进开始计时。
-    /// GCD 剩余与充能层数都是复唱组的派生量（见 `RecastState`），所以不单列一步——那正是
-    /// "同一批事实两个答案"最容易被写出来的地方。血量不在这里变：它只按场景声明的伤害/治疗
-    /// 增减（`ApplyDamage`/`ApplyHeal`），世界不做伤害公式（那需要属性/威力/暴击数据，出界了）。
+    /// 推进模拟时间（唯一入口，负数抛异常）。内部按事件与排队放出时刻切段（见 <see cref="AdvanceUntil"/>），使任意分段推进至同一时刻结果一致。
+    /// 段内演化顺序：虚拟时钟 → 队伍收益 → 时间轴窗口 → 复唱组 → 动画锁 → 咏唱 → 状态剩余 → 量谱 → 道具复唱。
+    /// 血量仅按场景声明的 <c>ApplyDamage</c>/<c>ApplyHeal</c> 变化，世界不做伤害折算扣血。
     /// </summary>
     public long Advance(long deltaMs)
     {
@@ -53,8 +41,7 @@ public sealed partial class SimulatedCombatWorld
         return AdvanceUntil(_clock.ElapsedMs + deltaMs);
     }
 
-    // 放出现在就到点的那几发。两条车道各自判定——它们在真机上本来就不是同一扇门。
-    // 返回放出的发数：事件批的收敛判定要把它算进去（"这一毫秒有没有真的发生什么"）。
+    // 放出到点的排队动作（两条 lane 各自独立判定），返回放出数量供批处理收敛判断。
     private int FireDueQueued()
     {
         var fired = 0;
@@ -173,14 +160,8 @@ public sealed partial class SimulatedCombatWorld
     private bool IsScheduleUntargetableAt(long atMs) =>
         (_schedule.WindowAt(atMs) & FightWindow.Untargetable) != 0;
 
-    // 状态在这一层只做"剩余量等量递减"与"推进全局 DoT 相位"两件事。
-    //
-    // 跳伤与到期都不在这里：它们是离散事件（`DotTick`/`BuffExpire`/`DebuffExpire`），由
-    // `ProcessDueBatch` 在事件时刻逐条处理。旧实现把"段内每一跳"与"段末一次性移除"混在这段推进里，
-    // 于是同一跳会不会被重复计入取决于这一段切了几刀；现在跳伤只认事件，一段切多细都只跳一次。
-    //
-    // 剩余量夹在 0：到期事件一定会在 `ExpiresAtMs` 那一毫秒之前把状态移除（`AdvanceUntil` 在那里
-    // 停过），所以这里不会出现负数；夹 0 只是防御"事件缺席"的旧数据。
+    // 状态在此仅等量递减剩余时长并推进全局 DoT 相位；跳伤与到期由 `ProcessDueBatch` 作为离散事件处理，
+    // 保证无论分段粒度如何，每一跳只触发一次。剩余时长钳位至 0 防止下溢。
     private void AdvanceStatuses(long deltaMs)
     {
         for (var index = 0; index < _statusCount; index++)

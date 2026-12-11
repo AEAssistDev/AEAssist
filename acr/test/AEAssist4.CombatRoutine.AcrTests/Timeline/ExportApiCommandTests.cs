@@ -7,7 +7,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 
 /// <summary>
-/// Phase 2 <c>export-api</c> 与参数化时间轴脚本 L4 校验回归测试：
+/// <c>export-api</c> 与参数化时间轴脚本 L4 校验回归测试：
 /// 1. 验证 CLI <c>export-api</c> 对 <c>BardAI</c> 生成确定性的 <c>timeline-api.md</c> 与 <c>timeline-api.json</c>；
 /// 2. 验证参数化 <c>context.InvokeCommand(...)</c> C# 脚本通过 L4 沙箱编译与运行门禁。
 /// </summary>
@@ -56,7 +56,7 @@ public sealed class ExportApiCommandTests
                 Assert.True(doc.RootElement.GetProperty("jobGaugeFields").GetArrayLength() > 0);
             }
 
-            // 二次导出完全一致（确定性，无时间戳漂移）。
+            // 二次导出完全一致（确定性，无时间戳变动）。
             var exit2 = RunCli(validatorDll, $"export-api --acr-dir \"{acrDir}\" --acr BardAI --out-dir \"{outDir}\"");
             Assert.Equal(0, exit2);
             Assert.Equal(mdFirst, File.ReadAllText(mdPath));

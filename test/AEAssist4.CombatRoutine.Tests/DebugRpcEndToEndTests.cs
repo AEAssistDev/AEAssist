@@ -16,25 +16,14 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 端到端验收：真容器 + 真 section + 真 socket。
-//
-// 这条是本功能唯一一处把四段接起来的地方。前面的测试各自覆盖一段——真 provider 的八个 section、
-// 服务器与线程封送、路由与鉴权、协议层、真容器的每帧装配——但"DI 解析出来的那个服务器，用 DI
-// 解析出来的那个 provider，通过一个真的 socket 回答一个真的 HTTP 请求"只有这里能证。
-// 少这一段，前面每一段都可能是绿的而合起来不工作。
-//
-// 它同时是"无人值守查问题"这条链的可执行版本：发现（`/where`）→ 问一个具体问题（`/query`）→
-// 路径写错时靠接口自己给出的键继续往下问（404 的 availableKeys）→ 需要历史就打开详细日志
-// （`POST /loglevel`）。四步都不需要人坐在游戏里。
+// 调试 RPC 端到端验收：真实 DI 容器、真实 section 与真实 socket，覆盖 `/where` → `/query` → 404 availableKeys → `POST /loglevel`。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class DebugRpcEndToEndTests
 {
     [Fact]
     public void TheRealContainerAnswersOverARealSocket()
     {
-        // `CoreLogger` 的级别开关只在 `Initialize` 之后才存在（生产里由 `App.Initialize` 装上）。
-        // 这个端到端测试不跑 `App`，所以要自己装一次：否则 `/loglevel` 在 Release 构建里是空操作，
-        // 而这条测试会依赖"同进程里别的用例先装过日志"这种顺序——独占集合把顺序改掉就会红。
+        // 自行安装 `CoreLogger` 级别开关（不依赖 App 初始化顺序），避免独占集合顺序变化导致 `/loglevel` 失效。
         var logDirectory = Path.Combine(Path.GetTempPath(), "ae4-rpc-e2e-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(logDirectory);
         CoreLogger.Initialize(logDirectory);

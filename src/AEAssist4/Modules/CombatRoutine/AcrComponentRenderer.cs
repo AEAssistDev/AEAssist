@@ -121,10 +121,7 @@ internal static class AcrComponentRenderer
         else
             UiText.Label(App.Loc("combat.authoring_value_unavailable", label)); // 控件值不可用：{0}
         ShowDescription(definition);
-        // 热键贴在它控制的开关同一行上（旧 QT 面板就是这么画的）：用户不用翻源码才知道有 Ctrl+D。
-        // 画成**缩写的键位角标**（`C+D`）而不是一段灰字：键位是按键的代号，不是句子的一部分，
-        // 画成牌子才和它描述的那个控件是一个整体（`KeyCap` 与浮层、热键页共用一份文字规则）。
-        // 放在 ShowDescription 之后：那里面读的是 `IsItemHovered()`，先把 SameLine 插进去就会指向这段文本。
+        // 在 ShowDescription 之后同行绘制缩写键位角标（ShowDescription 内依赖 IsItemHovered()）。
         if (chords.TryGetValue(definition.Key, out var controlChords))
             UiLayout.SameLine(() => DrawChordCaps(controlChords));
     }
@@ -149,11 +146,7 @@ internal static class AcrComponentRenderer
         UiTooltip.ForLast(LocalizeLabel(definition.DescriptionKey));
     }
 
-    /// <summary>
-    /// ACR 作者面板的"设置未能保存"提示；四个持久化文件都正常时返回 null。
-    /// 抽成纯函数是为了让它能被测试直接调用——面板里那一行只是把这个字符串画出来，而 ImGui
-    /// 在没有 context 的无头测试进程里是进程级访问违例（连 catch 都走不到），测不了。
-    /// </summary>
+    /// <summary>返回 ACR 设置保存失败提示；全部持久化文件正常时返回 null（纯函数，便于无头测试）。</summary>
     internal static string? UnsavedSettingsNotice(IRotationUiSession ui)
     {
         var persistence = ui.Persistence;
@@ -241,11 +234,7 @@ internal static class AcrComponentRenderer
         return true;
     }
 
-    // 拖动速度与格式串是 `UiControl.Step` 的两个消费者，抽成纯函数才能被无头测试直接断言。
-    //
-    // 这段抽取的理由是"别再让它变回死字段"：`Step` 若没有读者（`DrawInteger` 硬编码 1f、
-    // `DrawSlider` 用没有步进的 SliderFloat），作者写了 `step: 1_000` 也只会一格一格拖。
-    // 浮点滑块的兜底速度取"范围的一百分之一"（作者没声明步长时的手感），整数控件至少 1。
+    // 拖动速度与格式串消费 UiControl.Step（纯函数以便无头测试断言）。
     internal static float SliderSpeed(Contracts.UiControl definition)
         => definition.Step > 0
             ? (float)definition.Step
@@ -291,13 +280,7 @@ internal static class AcrComponentRenderer
         return true;
     }
 
-    // 有序列表画成"每行一项 + 上移/下移/移除三个按钮"。
-    //
-    // 写回只改 `read`，由 `DrawOne` 里既有的 `changed` 那条路去 `SetControl`——渲染器不直接写会话，
-    // 否则 `ValidateValue` 与落盘排队都会被绕过（界面上看着改了，磁盘上还是旧值）。
-    // 行身份用 `ImRaii.PushId` 而不是手写 `PushID`/`PopID`：手工配对漏一处就是 ID 栈泄漏，
-    // 而这类泄漏在无头测试里查不出来（没有 ImGui context）。
-    // 三个按钮的点击结果先落到局部 `next` 再统一写 `read`：`read` 是 ref 参数，lambda 里碰不到（CS1628）。
+    // 有序列表写回仅更新 read 由 DrawOne 统一持久化；使用 ImRaii.PushId 防止 ID 栈泄漏。
     private static bool DrawOrderedUniqueList(string label, Contracts.UiControl definition, ref SettingRead read)
     {
         var items = read.Value.Items ?? [];

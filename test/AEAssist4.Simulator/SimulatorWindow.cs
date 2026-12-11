@@ -15,7 +15,7 @@ using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.GraphicsLibraryFramework;
-// Disambiguate from System.Windows.Forms.Keys brought in by UseWindowsForms.
+// 消除与 UseWindowsForms 引入的 System.Windows.Forms.Keys 的命名歧义。
 using Keys = OpenTK.Windowing.GraphicsLibraryFramework.Keys;
 
 namespace AEAssist4.Simulator;
@@ -49,7 +49,7 @@ public class SimulatorWindow : GameWindow
     private RotationManager? _rotationManager;
     public bool SmokeSucceeded { get; private set; }
 
-    // Logo texture loaded from Resources/AE2Logo.png, shown at the top of the simulator tools panel.
+    // 从 Resources/AE2Logo.png 加载的 Logo 纹理，显示在模拟器工具面板顶部。
     private int _logoTexture;
     private int _logoWidth;
     private int _logoHeight;

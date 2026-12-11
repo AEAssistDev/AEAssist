@@ -5,23 +5,9 @@ using Dalamud.Interface.Utility;
 namespace AEAssist4.ImGuiEx.Controls;
 
 /// <summary>
-/// 键位角标：一枚圆角小牌子，装"这个东西按什么键"的缩写（<c>C+B</c>）。
+/// 键位角标控件：将热键缩写绘制为圆角小牌。
+/// <see cref="Draw"/> 参与布局占位，<see cref="Paint"/> 仅绘制角标；超宽时缩小字号而不截断键位文本。
 /// </summary>
-/// <remarks>
-/// <para>
-/// 它替掉的是"把键位写成一行灰色文本"：键位是**按键的代号**，不是句子的一部分，画成牌子才和
-/// 它描述的那个控件是一个整体。文本由调用点给（缩写由 <c>HotkeyFormatter</c> 生成），本类不拼键位。
-/// </para>
-/// <para>
-/// 两个入口分工明确：<see cref="Draw"/> 走布局（占位、把光标推到牌子右边），
-/// <see cref="Paint"/> 只画不占位（叠在图标右下角、叠在按钮右端这类"角标"用法）。
-/// 叠放时高度与宽度都算得出来（<see cref="Size"/>），调用点据此自己定位。
-/// </para>
-/// <para>
-/// 牌子里的字**不跟着 DPI 走两遍**：字号由当前行高派生，内边距才乘 <c>GlobalScale</c>。
-/// 长键位（<c>C+S+PageDown</c>）会按 <c>maxWidth</c> 缩字号而不是截断——截断过的键位是错的信息。
-/// </para>
-/// </remarks>
 public static class KeyCap
 {
     /// <summary>牌面（深色半透明，压在任意亮度的图标上也读得清）。</summary>
@@ -39,9 +25,7 @@ public static class KeyCap
     /// <summary>字号最多缩到正文的多少（再小就认不出了，宁可溢出）。</summary>
     private const float MinimumFontScale = 0.55f;
 
-    /// <summary>画一枚键位牌并把光标推到它右边。</summary>
-    /// <param name="text">显示文本（调用点已本地化/已缩写）。</param>
-    /// <param name="ink">牌面文字颜色；不传用默认白。</param>
+    /// <summary>画一枚键位牌并推进光标。</summary>
     public static void Draw(string text, Vector4? ink = null)
     {
         if (string.IsNullOrEmpty(text))
@@ -53,16 +37,10 @@ public static class KeyCap
         ImGui.Dummy(metrics.Size);
     }
 
-    /// <summary>一枚键位牌占多大（屏幕像素）。</summary>
-    /// <param name="text">显示文本。</param>
-    /// <param name="maxWidth">可用的最大宽度；0 表示不限制。超出时缩字号，不截断。</param>
+    /// <summary>计算一枚键位牌的屏幕像素尺寸（超出 <paramref name="maxWidth"/> 时缩小字号，不截断）。</summary>
     public static Vector2 Size(string text, float maxWidth = 0) => Measure(text, maxWidth).Size;
 
-    /// <summary>把一枚键位牌画在给定左上角（不占布局位）。</summary>
-    /// <param name="min">左上角（屏幕坐标）。</param>
-    /// <param name="text">显示文本。</param>
-    /// <param name="ink">牌面文字颜色；不传用默认白。</param>
-    /// <param name="maxWidth">可用的最大宽度；0 表示不限制。</param>
+    /// <summary>在指定屏幕左上角绘制键位牌（不占布局位）。</summary>
     public static void Paint(Vector2 min, string text, Vector4? ink = null, float maxWidth = 0)
     {
         if (string.IsNullOrEmpty(text))
@@ -99,8 +77,7 @@ public static class KeyCap
             ImGui.GetColorU32(ink ?? Ink), text);
     }
 
-    // 字号按可用宽度收：先按默认比例，放不下就按比例缩，缩到底线为止。
-    // 不截断文本——"C+S+Page"这种读数比缩小字号更糟，用户会以为自己绑的是另一个键。
+    // 按可用宽度收紧字号（不截断键位，避免误导绑定键）。
     private static float FittingFontScale(float rawTextWidth, float maxWidth, float padX)
     {
         if (maxWidth <= 0f)

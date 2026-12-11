@@ -8,7 +8,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 
 /// <summary>
-/// Phase 1 时间轴 CLI 零配置体验回归测试：
+/// 时间轴 CLI 零配置体验回归测试：
 /// 覆盖 FFLogs 报告 URL 解析与区服推断、<see cref="TimelineCliConfig"/> 读写脱敏与凭据优先级、
 /// <see cref="FflogsEncounterSampler"/> 用户配置回退以及 <see cref="TimelineDeployer"/> 目录布局、脚本复制与备份/防越界。
 /// </summary>

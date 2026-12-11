@@ -19,7 +19,7 @@ public sealed class SimulatedCombatWorldEventTests
     private const uint DotStatusId = 1200;
     private const uint GcdActionId = 16495;
 
-    // 一个可打的木桩：敌对、可选中、没死、有血量。
+    // 可攻击的训练假人：敌对、可选中、存活、有血量。
     private static SimEntity Dummy() =>
         new(new EntitySnapshot(TargetObjectId, 1, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null,
             null, null, true, true, false, true, 10_000, 10_000, null, null, null), "Training Dummy");
@@ -185,9 +185,7 @@ public sealed class SimulatedCombatWorldEventTests
     [Fact]
     public void EventsAtTheSameInstantAreConsumedAsOneBatchAndDamageCountsOnlyOnce()
     {
-        // 时长取 5 700 ms 而不是 6 000：状态在 `use + StatusLandDelayMs`（300 ms）落地，
-        // 到期 = 300 + 5 700 = 6 000，正好与第二跳同刻——这条用例要的就是"同刻两件事成批处理"。
-        // 写成 6 000 的话到期落到 6 300，第二跳那一刻批量里只有跳伤，测不到排序。
+        // 时长取 5_700ms 以便与 300ms 落地延迟叠加后在 6_000ms 与第二跳 DoT 同刻触发，验证同刻批处理排序。
         var world = World(DotAction(durationMs: 5_700));
         Assert.True(world.TryUseAction(DotActionId, MemApiActionKind.Action,
             ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
@@ -218,7 +216,7 @@ public sealed class SimulatedCombatWorldEventTests
     }
 
     // 计数不变量：每个事件恰好被消费一次。`EmittedEvents == ConsumedEvents + PendingEvents` 在
-    // 任意推进点成立，且一次 `AdvanceToNextEvent` 消费的事件数就是那一批的大小。
+    // 任意推进点成立，且一次 `AdvanceToNextEvent` 消费的事件数就是该批次的大小。
     [Fact]
     public void EveryEmittedEventIsConsumedExactlyOnce()
     {

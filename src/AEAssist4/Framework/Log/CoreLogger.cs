@@ -14,11 +14,7 @@ public enum LogLevel
     Error
 }
 
-// Core 独立日志门面：Serilog 文件日志 + 可选 Dalamud IPluginLog 双写。
-//
-// 三个 sink 字段是 volatile 的：它们在 `App.Initialize` 里由框架线程写一次，而**读发生在任意
-// 线程上**——`DebugRpcServer` 的线程池接受循环、`FrameworkDispatcher` 的投递续体都在记日志。
-// volatile 保证那些线程看得见已经装好的 sink，而不是一个陈旧的 null（那会让日志静默消失，且只在多线程负载下偶发）。
+// Core 日志门面（Serilog 文件日志 + Dalamud IPluginLog 双写）；sink 字段为 volatile 以保证跨线程可见性。
 public static class CoreLogger
 {
     // 编译期默认级别：Debug 构建收 Debug 及以上，Release 收 Information 及以上。
@@ -33,10 +29,7 @@ public static class CoreLogger
     private static volatile LoggingLevelSwitch? _levelSwitch;
     private static volatile IPluginLog? _dalamudLog;
 
-    /// <summary>
-    /// 当前是否收 Debug。热路径上必须先用它挡在字符串插值之前——Serilog 自己也会按级别过滤，
-    /// 但那是**在消息已经拼好之后**，Release 构建里等于白分配一个字符串。
-    /// </summary>
+    /// <summary>当前是否启用 Debug 日志；热路径应先用它拦截，避免在 Release 构建中白分配插值字符串。</summary>
     public static bool IsDebugEnabled => _levelSwitch is { } levelSwitch && levelSwitch.MinimumLevel <= LogEventLevel.Debug;
 
     /// <summary>

@@ -13,7 +13,7 @@ namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 /// <summary>
 /// 职业时间轴生成器、增量合并器与审阅器回归测试：
 /// 覆盖 4 个职业档案（诗人/机工/战士/白魔）、爆发停手延后判定、减伤互斥组与阶段图最短路径 CD 可达性、
-/// 乱序池布尔变量自动声明、Phase 1 <see cref="TimelineDocumentValidator"/> 与 <see cref="TimelineJobLowering"/> 全量通关，
+/// 乱序池布尔变量自动声明、<see cref="TimelineDocumentValidator"/> 与 <see cref="TimelineJobLowering"/> 全量通关，
 /// 以及 <see cref="TimelinePatchMerger"/> 与 <see cref="TimelineInspector"/>。
 /// </summary>
 public sealed class JobTimelineGeneratorTests
@@ -49,7 +49,7 @@ public sealed class JobTimelineGeneratorTests
         // 1. 必须通过共享 schema v4 校验器（requireAcrId: true）。
         TimelineDocumentValidator.Validate(jobJson, $"{profileName}.job.json", requireAcrId: true);
 
-        // 2. 必须通过 Phase 1 TimelineJobLowering 下沉编译。
+        // 2. 必须通过 TimelineJobLowering 下沉编译。
         using var jobJsonDoc = JsonDocument.Parse(jobJson);
         var publication = TimelineJobLowering.Lower(
             jobJsonDoc.RootElement,
@@ -222,7 +222,7 @@ public sealed class JobTimelineGeneratorTests
     {
         var profile = JobProfileLoader.Load("bard");
 
-        // 旧版职业轴包含：1 条 locked+manual 减伤（ev_keep_shifted @15000ms）、
+        // 基线职业轴包含：1 条 locked+manual 减伤（ev_keep_shifted @15000ms）、
         // 1 条 locked 减伤（ev_deleted @30000ms）、1 条 auto 减伤（ev_auto_old），以及 1 个 manual 爆发窗。
         const string oldJobJson = """
             {
@@ -247,7 +247,7 @@ public sealed class JobTimelineGeneratorTests
             }
             """;
 
-        // 新版副本轴：ev_shifted 从 15000ms 移到 19000ms（偏移 +4000ms > 2000ms），ev_deleted 被移除，新增 ev_new。
+        // 更新后的副本轴：ev_shifted 从 15000ms 移到 19000ms（偏移 +4000ms > 2000ms），ev_deleted 被移除，新增 ev_new。
         var newP1 = new TimelinePhase(
             "p1",
             "Phase 1",

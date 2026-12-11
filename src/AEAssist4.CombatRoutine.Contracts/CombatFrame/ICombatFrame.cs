@@ -1,8 +1,7 @@
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 回调期只读帧面。宿主以接口形式传入，避免大 struct 按值拷贝；所有数据都只读，调用方不得修改。
-/// 已发布的帧保证采样连贯：集合为空即确实为空，单值事实的未知用字段级可空表示。
+/// 回调期只读帧面，避免大结构体按值拷贝；已发布的帧保证采样连贯，集合仅在当次回调内有效。
 /// </summary>
 public interface ICombatFrame
 {

@@ -2,24 +2,13 @@ using System.Text.Json;
 
 namespace AEAssist4.CombatRoutine.Contracts;
 
-/// <summary>
-/// 把应对轴的通用信封（爆发时段 + 原始载荷）贴回副本轴快照（职业无关）。
-///
-/// <para>
-/// 副本轴（schema 3）只描述 Boss 与怪物的事实；爆发时段与职业专属排班住在应对轴文件里。
-/// 宿主加载方调用 <see cref="Bind(TimelineSchedule, string, string)"/> 核对副本轴哈希、提取通用爆发时段
-/// 并附带原始 <see cref="TimelineResponsePayload"/>；职业专属字段由对应职业包自行解析。
-/// </para>
-/// </summary>
+/// <summary>将应对轴通用信封（校验哈希后的爆发时段与原始载荷）绑定到副本轴快照（职业无关）。</summary>
 public static class TimelineResponseWindows
 {
     /// <summary>唯一接受的应对轴信封版本。</summary>
     public const int SchemaVersion = 1;
 
-    /// <summary>
-    /// 读一段应对轴 JSON 信封并贴回副本轴：核对副本轴内容哈希，提取 <c>burstWindows</c>，
-    /// 并将原始 JSON 与哈希挂到 <see cref="TimelineSchedule.ResponsePayload"/>。
-    /// </summary>
+    /// <summary>解析应对轴 JSON 信封并绑定到副本轴：核对副本轴哈希，写入 <c>burstWindows</c> 与 <see cref="TimelineSchedule.ResponsePayload"/>。</summary>
     /// <param name="schedule">从副本轴文件读出的快照；爆发时段由本次调用写入。</param>
     /// <param name="json">应对轴文件的全文。</param>
     /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>

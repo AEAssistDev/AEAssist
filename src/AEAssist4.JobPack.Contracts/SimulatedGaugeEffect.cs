@@ -1,32 +1,21 @@
 namespace AEAssist4.JobPack;
 
-// 职业中立，数据由职业包声明。
-
-// 一次量谱变更的声明。
-//
-// 它是声明不是规则：世界照着改量谱，不解释"为什么"。世界这一侧的代码只认识"给某个字段设一个值"
-// "按增量改某个字段"这几种操作，不认识"诗人"——"哪个技能该改成什么"是内容，由技能表与累积规则表给出
-// （判据与 `AppliedStatuses` 完全一致：世界照着 id、时长、层数挂状态，它不知道那个状态叫什么）。
-//
-// 字段是数据不是形状：`Field` 是 `SimulatedGaugeField`（世界只当它是身份与显示名），
-// "这个字段落在载荷的哪个槽位、怎么读怎么写"是 `JobGaugeModel` 的实现里的事。所以加一个新职业
-// 要动的是那个实现与这份声明，不是世界里的判定代码。
+/// <summary>
+/// 动作或累积规则触发的量谱变更声明；字段读写由职业的 <see cref="JobGaugeModel"/> 实现。
+/// </summary>
 public readonly record struct SimulatedGaugeEffect(
-    // 这次效果做什么。
+    // 变更操作类型。
     SimulatedGaugeEffectKind Kind,
-    // 改哪个字段；`SimulatedGaugeField.None` = 这次效果不引用字段（保留给"整体重置"那类操作）。
+    // 目标字段（ClearCodas 等整体操作为 SimulatedGaugeField.None）。
     SimulatedGaugeField Field,
-    // Set 用：设成这个值。
+    // Set 使用的目标值。
     int Value,
-    // Add 用：按这个增量改（负数是消耗）。
+    // Add 使用的增量（负数为消耗）。
     int Delta,
-    // Set 用：这个值持续多久（毫秒）；0 = 不过期。诗人用它当"歌的时长"。
+    // Set 使用的持续毫秒（0 表示不过期）。
     long DurationMs)
 {
-    /// <summary>
-    /// 把某个字段设成一个值，并让它持续 <paramref name="durationMs"/> 毫秒（0 = 不过期）。
-    /// 诗人用它唱歌：`Set(ActiveSong, (int)song, durationMs)`。
-    /// </summary>
+    /// <summary>将字段设为指定值，并持续 <paramref name="durationMs"/> 毫秒（0 表示不过期）。</summary>
     public static SimulatedGaugeEffect Set(SimulatedGaugeField field, int value, long durationMs = 0) =>
         new(SimulatedGaugeEffectKind.Set, field, value, 0, durationMs);
 
@@ -45,7 +34,7 @@ public readonly record struct SimulatedGaugeEffect(
     public bool SuppressRecastAdvance { get; init; }
 }
 
-/// <summary>量谱效果的两种操作。封闭枚举：别的职业要什么操作，等它的场景来的时候再加一行。</summary>
+/// <summary>量谱变更操作枚举。</summary>
 public enum SimulatedGaugeEffectKind : byte
 {
     /// <summary>把某个字段设成一个值（可带持续时间）。</summary>

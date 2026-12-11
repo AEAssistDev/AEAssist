@@ -3,27 +3,13 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 训练器与模拟器共用的时间轴预设。时间轴是战斗数据，不是权重：换一场战斗只换这一份，
-/// 策略/ACR 看到的永远只是帧里的事实（目标还能不能选中、这个动作放不放得出去）。
-///
-/// 预设回答不同的问题：
-/// * <see cref="Free"/> —— 木桩：动作层有没有余量（实测没有余量）。
-/// * <see cref="Demo"/> —— 十分钟、六段上天与锁行动：能被感知的"打不了"窗口。
-///   循环看得见（目标不可选中 / 动作不就绪），所以这一份测的是"反应得对不对、恢复得快不快"。
-/// * <see cref="Immune"/> —— 在 Demo 之上再插两段免疫：不能被感知的窗口。帧里一切正常、
-///   提交也成功，只是伤害不结算。反应式策略没有能力避开它，所以这一份测的是"知道未来值多少"
-///   ——它正是规划器与时间轴输入的收益来源。
-/// * <see cref="Mix"/>（`mix1..mix8`）—— 确定性生成的场次族：总长 8~12.5 分钟，
-///   在爆发周期边界附近按概率插免疫。训练 mix1..4 / 留出 mix5..8
-///   （"泛化"只有几份样本时，任何一个改进都可能是对这些剧本的拟合）。
-/// * 死亡轴（`death-burst` / `death-song` / `death-empty`）—— 三种显式死亡时点：
-///   第一套爆发刚开完、第一次换歌前后、第二个 120 秒爆发窗口之前。`mix*` 里的死亡位置是生成器
-///   摇出来的，这一族把它钉死，好让"复活后多快回到正轨"在同一批尺上比较。
-/// * boss 轴（`Schedules/*.json`）—— 实战标定的时间轴是数据文件，不是代码：一个 boss
-///   一份 JSON（格式与校验在 `Schedules/FightScheduleFile.cs`，契约见 `docs/contracts/fight-schedule.md`），
-///   宿主启动时 <see cref="LoadDirectory"/> 注册进 <see cref="Resolve"/>（训练器在 `CliOptions.Parse`、
-///   模拟器在 `ParseSchedule`）。第一份是 `lindwurm`：国服 FFLogs encounter 104，前 20 诗人
-///   施法序列对齐出的统一停手窗口（真实机制，不是生成器产物）。
+/// 训练器与模拟器共用的时间轴预设（纯数据输入）：
+/// * <see cref="Free"/>：训练假人基线；
+/// * <see cref="Demo"/>：10 分钟 6 段可感知窗口（不可选中 / 锁行动），检验响应与恢复；
+/// * <see cref="Immune"/>：Demo 叠加 2 段不可感知免疫窗口，检验前瞻规划收益；
+/// * <see cref="Mix"/>（<c>mix1..mix8</c>）：确定性生成场次（1..4 训练，5..8 留出），在爆发边界插免疫；
+/// * 死亡轴（<c>death-burst</c> / <c>death-song</c> / <c>death-empty</c>）：固定死亡时点检验复活后重起手；
+/// * Boss 轴（<c>Schedules/*.json</c>）：实战标定数据文件，经 <see cref="LoadDirectory"/> 注册进 <see cref="Resolve"/>（如 <c>lindwurm</c> 对应国服 FFLogs encounter 104）。
 /// </summary>
 public static class FightSchedules
 {
@@ -31,7 +17,7 @@ public static class FightSchedules
     private static readonly FightSegment Opening = new(80_000, 90_000, FightWindow.Untargetable);
     private static readonly FightSegment OpeningLock = new(100_000, 104_000, FightWindow.ActionLocked);
 
-    /// <summary>全程可打（木桩）。</summary>
+    /// <summary>全程可打（训练假人）。</summary>
     public static FightSchedule Free => FightSchedule.Free;
 
     /// <summary>十分钟、六段窗口，全部是循环能感知的两种（不可选中 / 锁行动）。</summary>
@@ -336,8 +322,7 @@ public static class FightSchedules
     }
 
     /// <summary>
-    /// 按名字取预设：先认内置名，再认 <see cref="LoadDirectory"/> 注册进来的 boss 轴 id；
-    /// 都不认识当场抛（静默退回木桩会让"我明明给了时间轴"查不出来）。
+    /// 按名字取预设（先认内置名，再查 <see cref="LoadDirectory"/> 注册的 Boss 轴）；未知名字抛异常避免静默退回训练假人。
     /// </summary>
     public static FightSchedule Resolve(string? name)
     {

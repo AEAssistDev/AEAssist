@@ -3,7 +3,7 @@
 本表核对模拟战斗世界与诗人职业包的数值事实，记录多源交叉核对结果、故意差异项与单一来源建模假设。变更客户端版本时按表逐条复核。
 
 - **G7.5**：官方 [Bard Job Guide](https://na.finalfantasyxiv.com/jobguide/bard/)（Patch 7.5，Lv100）。
-- **XIV**：[xivanalysis](https://github.com/xivanalysis/xivanalysis)（提交 `f532855`，`dawntrail` 分支；判定规则与门槛见 `ai-acr/evaluation.md`）。
+- **XIV**：[xivanalysis](https://github.com/xivanalysis/xivanalysis)（提交 `f532855`，`dawntrail` 分支；策略基线与评估口径见 `ai-acr/bard-baseline.md` 与 `ai-acr/strategy-optimization-playbook.md`）。
 - **本仓**：`acr/src/AEAssist4.JobPack.Bard/` 与 `src/AEAssist4.JobPack.Contracts/` 现行代码。
 
 ## 1. 状态与时长

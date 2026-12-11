@@ -1,6 +1,6 @@
 ---
 name: bard-eval
-description: 评估 BardAI 的一次改动或一个版本打得好不好时使用——按五条原则逐项核对，结合无头战斗运行、时间轴联动与零分配基准给出可复现的读数。
+description: 对 BardAI 做专项深度验收或评估一次改动/版本表现时使用——按五条原则逐项核对，结合 6 个诗人测试类、15 场景 `eval-bard`（含 FFLogs Top-20 横向对照）与零分配基准给出可复现读数；mch/pct/war/whm 或跨职业 6 场景优化使用 acr-strategy-eval。
 ---
 
 # BardAI 效果评估
@@ -9,7 +9,7 @@ description: 评估 BardAI 的一次改动或一个版本打得好不好时使�
 
 基线说明见 [`acr/docs/ai-acr/bard-baseline.md`](../../../acr/docs/ai-acr/bard-baseline.md) 与 [`acr/docs/ai-acr/negative-results.md`](../../../acr/docs/ai-acr/negative-results.md)。
 
-## 两步验证与自动化对比
+## 三步验证与自动化对比
 
 **① 构建与运行诗人行为 / 规则 / 基准测试集与 L1–L5 合同校验**
 
@@ -20,7 +20,22 @@ dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.Comba
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=30
 ```
 
-**② 运行多轴多种子自动化评估与 FFLogs Top-20 对比（含 `--compare` / `--fail-below-baseline` 防退化）**
+**② 运行 15 场景多种子自动化评估与 FFLogs Top-20 对比**
+
+首次在干净工作树采集基线时，**不要传 `--compare` 与 `--fail-below-baseline`**（基线文件不存在会直接退出 2）：
+
+```powershell
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-bard `
+  --acr-dir Output/Release/ACR `
+  --schedules-dir test/AEAssist4.Simulation/Schedules `
+  --fflogs-dir artifacts/fflogs `
+  --seeds 1,2,3,4,5 `
+  --tag baseline `
+  --json artifacts/bard-eval/baseline.json `
+  --markdown artifacts/bard-eval/baseline.md
+```
+
+基线文件已存在后，运行候选版本对比并启用防退化门禁：
 
 ```powershell
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-bard `

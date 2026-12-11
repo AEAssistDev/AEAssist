@@ -5,14 +5,7 @@ using AEAssist4.Framework.Di;
 
 namespace AEAssist4.Framework.Diagnostics;
 
-// 端点语义 + 鉴权。
-//
-// **它不知道线程这回事。** 取值（`projector.Project()`）在这里是同步调用，封送在服务器里做
-// （`DebugRpcServer` 把这个 `Handle` 排进框架线程的排空队列再调）。这个分工有两个好处：
-// 一是"取值必须在框架线程上"这条由机制保证、不靠路由器自觉；二是路由器因此可以在单元测试里
-// 裸跑——不需要 socket、不需要框架线程。
-//
-// 端点是刻意少的：**能问什么由 provider 的 section 名单决定**，加一个新的取数面不需要碰这里。
+// 调试端点路由与鉴权：同步调用 projector，线程封送由 DebugRpcServer 负责。
 [Service]
 public sealed class DebugRpcRouter(DebugProjector projector, DebugRpcState state, IDebugLogLevelController logLevel)
 {
@@ -22,8 +15,7 @@ public sealed class DebugRpcRouter(DebugProjector projector, DebugRpcState state
         if (!HasValidToken(request))
             return DebugHttpResponse.Json(401, "{\"error\":\"unauthorized\"}");
 
-        // 回环校验挡的是 DNS rebinding：浏览器里一个恶意页面可以把请求发到 127.0.0.1:27183，
-        // 但它的 Host 头会是攻击者的域名。只在回环上监听挡不住这个——请求确实来自本机。
+        // 回环地址校验：防御浏览器 DNS rebinding（攻击页面携带非回环 Host 访问 127.0.0.1）。
         if (!HasLoopbackHost(request))
             return DebugHttpResponse.Json(403, "{\"error\":\"forbidden-host\"}");
 

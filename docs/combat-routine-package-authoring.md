@@ -1,12 +1,12 @@
 # ACR Package 作者指南
 
-参考实现：`acr/src/AEAssist.ACR.BardAI`（规划与策略决策参考）、`acr/src/AEAssist.ACR.MachinistAI`（含 AoE 选敌联动）、`acr/src/AEAssist.ACR.WhiteMageAI`（治疗与减伤）、`acr/src/AEAssist.ACR.WarriorAI`（坦克、死刑减伤与拉怪）。技能与状态译名规范见 [ffxiv-cn-terminology-sources.md](ffxiv-cn-terminology-sources.md)。
+参考实现：`acr/src/AEAssist.ACR.BardAI`（规划与策略决策参考）、`acr/src/AEAssist.ACR.MachinistAI`（含 AoE 选敌联动）、`acr/src/AEAssist.ACR.PictomancerAI`（咏唱与画布状态联动）、`acr/src/AEAssist.ACR.WhiteMageAI`（治疗与减伤）、`acr/src/AEAssist.ACR.WarriorAI`（坦克、死刑减伤与拉怪）。技能与状态译名规范见 [ffxiv-cn-terminology-sources.md](ffxiv-cn-terminology-sources.md)。
 
 ## 边界与 ABI
 
 - **版本握手**：包程序集必须标注 `[assembly: CombatRoutinePackage("PackageId")]`（可选 `ContractVersion`，默认等于 `CombatRoutineContractVersion.Current`）。宿主加载时核对 `ContractVersion` 落在 `[CombatRoutineContractVersion.MinSupported, CombatRoutineContractVersion.Current]`（当前为 `[1, 2]`），不兼容直接拒载。
 - **引用边界（开源源码开发）**：外部 ACR 通过 `<ProjectReference>` 直接引用开源仓库中的 `AEAssist4.CombatRoutine.Contracts`、`AEAssist4.JobPack.Contracts`（均设 `Private=false`），可按需引用 `AEAssist4.ACR.Common`（`Private=true` 随包发布）与 `AEAssist4.ImGuiEx`（`Private=false`），并接入 `AEAssist4.Analyzers`；禁止引用 `AEAssist4` Core 或向包目录复制宿主契约 DLL。模板见 `templates/ExternalAcr/`。
-- **外部仓库分发**：外部 ACR 不再随宿主进入 OSS，而是通过 GitHub / Gitee 仓库根目录的 `acr-repo.json`（v1，见 [contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md)）配合 Release 资产或 zip/散文件发布，由用户在「战斗循环 → 外部 ACR」按需探查与下载热重载。
+- **外部仓库分发**：外部 ACR 不包含在宿主 OSS 发布包内，而是通过 GitHub / Gitee 仓库根目录的 `acr-repo.json`（v1，见 [contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md)）配合 Release 资产或 zip/散文件发布，由用户在「战斗循环 → 外部 ACR」按需探查与下载热重载。
 - **信任与加载**：ACR 是同进程受信任内部 DLL，必须包含唯一 `IRoutinePackage`。宿主仅从 `ACR/{目录名}/{目录名}.dll` 加载，复用默认加载上下文中的 Contracts 与 Dalamud/Lumina 程序集，其余依赖从包目录私有解析；目录内不得复制宿主契约 DLL。
 - **生命周期借用约束**：`CombatFrame`、借用集合与回调上下文仅在当前回调返回前有效。跨帧只保存标量，禁止缓存 frame、memory、context、delegate 或宿主对象。
 
@@ -162,7 +162,7 @@ return rotation
 ```powershell
 dotnet build AEAssist4.sln -c Release -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor
 ```
 
 发布目录约束与完整门禁见 [combat-routine-release-baseline.md](combat-routine-release-baseline.md)。

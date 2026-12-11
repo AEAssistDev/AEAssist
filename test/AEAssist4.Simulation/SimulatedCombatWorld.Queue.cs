@@ -9,18 +9,7 @@ using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.Simulation;
 
-// 动作队列：`SimulatedCombatWorld` 的这一部分。
-//
-// 真机有队列：游戏的 `ActionManager.UseAction` 在冷却还差一点（≤ 500 ms）时会接受
-// 并按下去，等冷却归零那一刻真正放出来；`CombatScheduler.ActionQueueWindowMs` 就是宿主据此刻画的
-// 那个窗口，真实的 `CanSubmitGcd` 因此允许"提前 500 ms 提交"。
-//
-// 没有队列时，世界的口径是"冷却没好就硬拒"（`IsReady` 要求 `ReadyInMs <= 0`）；
-// 离线重放只能靠"把世界时钟往前推、再投一次"来模仿队列
-// （`DirectWorldReplay` 的 500 ms 重投），而那种模仿有确定的副作用——重投成功的那一发必然落在
-// 保真度对账 100 ms 配对窗之外，同时贡献一条 `unmatchedLog` 与一条 `unmatchedWorld`。
-//
-// 这里补上队列本身，让重放可以按日志原样投递，把"什么时候真正放出来"交回世界。
+// 动作队列：`SimulatedCombatWorld` 的这一部分，模拟真机 `ActionManager.UseAction` 在 `QueueWindowMs` 内的提前排队与到点释放语义。
 public sealed partial class SimulatedCombatWorld
 {
     /// <summary>
@@ -34,57 +23,43 @@ public sealed partial class SimulatedCombatWorld
         long RequestedAtMs,
         QueueBlocker Blocker);
 
-    // 两条车道各一格，不是一个队列一格。 真机上这两个是彼此独立的门：GCD 可以提前排队，
-    // 而 oGCD 照样能在 GCD 转好的过程中穿进去打——这正是"编织"这件事本身。
-    // 早先把它做成一个队列时，一发排着的 GCD 会把随后记录的每一个 oGCD 都拒掉
-    // （实测 m2s 的未匹配从 530 涨到 803、cast 召回从 93.02 % 掉到 89.42 %），
-    // 那是把一个不存在的限制加进了世界。
+    // GCD 与 oGCD 两条 lane 各自独立占一格，互不阻塞（实现 GCD 排队期间 weave oGCD）。
     private QueuedAction _queuedGcd;
     private QueuedAction _queuedOgcd;
     private bool _hasQueuedGcd;
     private bool _hasQueuedOgcd;
 
     /// <summary>
-    /// 排队窗口：与宿主同一个常量（<see cref="CombatScheduler.ActionQueueWindowMs"/>）。
-    /// 不许在这里写 500 —— 两处各写一遍就是"同一个窗口两个答案"，窗口一改世界不会跟着改。
-    /// </summary>
-    /// <summary>
-    /// 排队窗口：与宿主同一个常量（<see cref="CombatScheduler.ActionQueueWindowMs"/>）。
-    ///
-    /// <para>
-    /// 不在这里再写一个 500：同一个窗口两处各写一遍，就是"同一个窗口两个答案"的来源。
-    /// 公开也是同样的理由——对账要断言"世界排了多久队"，那个上界必须与这里同源。
-    /// </para>
+    /// 排队窗口：与宿主 <see cref="CombatScheduler.ActionQueueWindowMs"/> 同源，供对账断言对齐上界。
     /// </summary>
     public const long QueueWindowMs = (long)CombatScheduler.ActionQueueWindowMs;
 
 
-    /// <summary>GCD 车道上有没有一发在等放出来。</summary>
+    /// <summary>GCD lane 上是否有动作等待释放。</summary>
     public bool HasQueuedGcd => _hasQueuedGcd;
 
-    /// <summary>oGCD 车道上有没有一发在等放出来。</summary>
+    /// <summary>oGCD lane 上是否有动作等待释放。</summary>
     public bool HasQueuedOgcd => _hasQueuedOgcd;
 
-    /// <summary>任一条车道上有排队。等价于"下一次推进会把某一发放出来"。</summary>
+    /// <summary>任一 lane 上有排队动作（下一次推演将尝试释放）。</summary>
     public bool HasQueuedAction => _hasQueuedGcd || _hasQueuedOgcd;
 
-    /// <summary>GCD 车道上排着的动作 id；没有时为 0。</summary>
+    /// <summary>GCD lane 上排队的动作 id；没有时为 0。</summary>
     public uint QueuedGcdActionId => _hasQueuedGcd ? _queuedGcd.ActionId : 0u;
 
-    /// <summary>oGCD 车道上排着的动作 id；没有时为 0。</summary>
+    /// <summary>oGCD lane 上排队的动作 id；没有时为 0。</summary>
     public uint QueuedOgcdActionId => _hasQueuedOgcd ? _queuedOgcd.ActionId : 0u;
 
     /// <summary>
-    /// 某条车道上有没有在等的一发。参数用"是不是 GCD 车道"而不是内部枚举，是为了让重放侧
-    /// 只凭它自己已有的 `row.Kind` 就能问，不必依赖世界的内部类型。
+    /// 指定 lane 上是否有排队动作（参数以 bool 区分 GCD lane，避免重放侧依赖内部枚举）。
     /// </summary>
     public bool HasQueuedOnLane(bool gcdLane) => gcdLane ? _hasQueuedGcd : _hasQueuedOgcd;
 
-    /// <summary>某条车道上排着的动作 id；没有时为 0。</summary>
+    /// <summary>指定 lane 上排队的动作 id；没有时为 0。</summary>
     public uint PeekQueuedActionIdOnLane(bool gcdLane) =>
         gcdLane ? QueuedGcdActionId : QueuedOgcdActionId;
 
-    /// <summary>两条车道上最早那一发的预计放出时刻；都没有时为 0。</summary>
+    /// <summary>两条 lane 中最早一发的预计释放时刻；均无排队时为 0。</summary>
     public long QueuedActionFireAtMs
     {
         get
@@ -212,15 +187,15 @@ public sealed partial class SimulatedCombatWorld
         }
     }
 
-    // 某条车道上有没有在等的一发。
+    // 指定 lane 上是否有排队动作。
     private bool HasQueuedOn(SimulatedActionKind kind) =>
         kind == SimulatedActionKind.Gcd ? _hasQueuedGcd : _hasQueuedOgcd;
 
-    // 某条车道上排着的那一发（调用前必须先 `HasQueuedOn`）。
+    // 读取指定 lane 上排队的动作（调用前须确认 HasQueuedOn）。
     private QueuedAction PeekQueuedOn(SimulatedActionKind kind) =>
         kind == SimulatedActionKind.Gcd ? _queuedGcd : _queuedOgcd;
 
-    // 两条车道上最早那一发的放出时刻；都没有时返回 -1。
+    // 两条 lane 中最早一发的预计释放时刻；均无排队时返回 -1。
     private long EarliestFireAtMs()
     {
         if (_hasQueuedGcd && _hasQueuedOgcd)
@@ -230,8 +205,7 @@ public sealed partial class SimulatedCombatWorld
         return _hasQueuedOgcd ? _queuedOgcd.FireAtMs : -1L;
     }
 
-    // 放出来。先清车道再跑——`TryUseActionCore` 内部若因为别的原因仍不就绪
-    // （例如排队期间目标死了被另一条路径挡住），那一发就此作废，不许留在队列里等下一次推进反复重试。
+    // 释放排队动作前先清 lane 槽位，避免执行失败时残留在队列中导致重复触发。
     private void FireQueued(SimulatedActionKind kind)
     {
         var queued = PeekQueuedOn(kind);

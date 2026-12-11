@@ -126,14 +126,8 @@ public sealed partial class SimulatedCombatWorld
     private void UseRecastCharge(ushort group, long perCharge, byte charges)
     {
         var index = EnsureRecastSlot(group, perCharge, charges);
-        // 动作速度是会变的（军神的诗心 4%/层、78 级「军神的加护」3%/层）：这一发的复唱按此刻的速度算。
-        // 旧实现只在建组时写一次 `PerChargeMs`，于是组一旦在加速里建出来就永远回不去——加护 10 秒到期之后
-        // GCD 仍然是 2200，而且 `GetGCDDurationMs()` 也一直报旧值。诗人是第一个会改速度的职业，
-        // 这条在加入「军神的加护」之前不会露出来。
+        // 动作速度随状态动态变化：每次消耗充能时按当前速度重算 `PerChargeMs` / `TotalMs`，并将 `ElapsedMs` 钳位到新上限再扣减，避免满条切加速后遗留多余已过去时间。
         var state = _recasts[index];
-        // 先把已过去量按新的总时长夹住，再扣这一发：条已经攒满时 `ElapsedMs` 停在旧 `TotalMs` 上，
-        // 直接减新的 `perCharge` 会留下 `旧Total − 新perCharge` 的"已过去"，下一发 GCD 因此提前
-        // （实测 2500 → 2100 的加速切换处出现过 1900ms 的间隔）。夹过之后，单充能 GCD 打完就是满复唱。
         var elapsed = Math.Min(state.ElapsedMs, perCharge * state.MaxCharges);
         state = state with
         {

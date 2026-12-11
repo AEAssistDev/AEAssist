@@ -16,12 +16,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// Phase 3 时间轴热重载、诊断直显、实测复盘环形缓冲及 ACR 拒载诊断回归测试：
-/// 1. <see cref="CombatRoutineService.ReloadTimeline"/> 强制重载磁盘上修改后的时间轴并可从错误状态恢复；
-/// 2. 无效 JSON 与无效引用在 <see cref="CombatRoutineService.TimelineStatus"/> 中暴露明确 Outcome 与 LastDiagnostic；
-/// 3. <see cref="TimelineFightRecapTracker"/> 与 <see cref="CombatRoutineService.BuildTimelineRecapMarkdown"/> 覆盖阶段切换、动作派发、丢弃与脚本熔断，并在新战斗/RunGeneration 切换时复位；
-/// 4. <see cref="RotationManager.Snapshot"/>.Records 为损坏 ACR 目录产出 <see cref="RotationLoadState.Failed"/> 记录；
-/// 5. <c>zh-cn.json</c> 与 <c>en.json</c> 具备完整对称的新增本地化键。
+/// 时间轴热重载、诊断展示、实测复盘缓冲、<see cref="RotationLoadState.Failed"/> 拒载诊断及本地化键对称性回归测试。
 /// </summary>
 public sealed class TimelineHotReloadAndRecapTests
 {

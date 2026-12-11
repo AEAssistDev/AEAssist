@@ -2,7 +2,7 @@
 
 宿主侧业务行为回归测试（xUnit v3 3.2.2）：验证契约 ABI、Roslyn 分析器与增量源生成器、模拟世界、调度与线程、宿主生命周期、目标选择、Debug RPC 与 UI 纯逻辑。测试口径见 `docs/conventions/testing.md`。
 
-`ProjectReference`：`AEAssist4.Analyzers`、`AEAssist4.CombatRoutine.Contracts`、`AEAssist4`、`AEAssist4.ImGuiEx`、`AEAssist4.Simulator.Mocks`、`AEAssist4.Simulation`、`AEAssist4.HostTestKit`。不引用 `WinExe` `AEAssist4.Simulator`，不引用任何 `acr/` 工程。
+`ProjectReference`：`AEAssist4.Analyzers`、`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Timeline.Scripting`、`AEAssist4`、`AEAssist4.ImGuiEx`、`AEAssist4.Simulator.Mocks`、`AEAssist4.Simulation`、`AEAssist4.HostTestKit`。不引用 `WinExe` `AEAssist4.Simulator`，不引用任何 `acr/` 工程。
 
 ## 目录与直属类型
 
@@ -11,7 +11,7 @@
 | `Analyzers/` | Roslyn 诊断规则（`AEAS0001`–`AEAS0011`）与 3 个增量源生成器测试（`AnalyzerTestHarness`、`HostRulesAnalyzerTests`、`ConcurrencyAndSharedStateAnalyzerTests`、`IncrementalGeneratorsTests`） |
 | `Assets/` | 嵌入式测试夹具：`windurst-alexander-adds.json`（供 `WindurstAlexanderTargetRuleTests` 回放） |
 | `Authoring/` | 帧查询、索引差分、AoE 几何与选靶回调、生命周期回调、热键输入、resolver 命名派生 |
-| `Contracts/` | 契约 ABI 冻结、版本握手、v5 构建器校验、时间轴文档 schema v3 校验、职业包注册表与 21 职业量谱映射、目标选择 |
+| `Contracts/` | 契约 ABI 冻结、版本握手、v5 构建器校验、时间轴文档 schema v4 校验、职业包注册表与 21 职业量谱映射、目标选择 |
 | `Hosting/` | 框架线程与每帧管线、时间轴加载与解释、目标准入与排序、玩家占用门控、药水解析、在线数据与敌人 AoE 记录 |
 | `Scheduling/` | 决策管线、尝试账本、窗口与暂停线性化、时钟精度与剥离结算、优先请求、减伤与职能技调度、手动动作与热键序列 |
 | `Ui/` | `RotationUi`、`ActionSettings`、`CustomUiTab`、热键捕获/冲突/纹理生命周期、浮层契约与 `ImGuiEx` 纯逻辑 |
@@ -46,4 +46,4 @@ New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
 dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -noColor
 ```
 
-可选使用 `-class <全限定类名>` 或 `-method <全限定方法名>` 过滤单个测试；也可使用 `dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --no-build`。
+可选使用 `-class <全限定类名>` 或 `-method <全限定方法名>` 过滤单个测试。

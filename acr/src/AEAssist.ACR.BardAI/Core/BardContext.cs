@@ -6,7 +6,7 @@ namespace AEAssist.ACR.BardAI.Core;
 
 /// <summary>
 /// 诗人单帧栈上求值上下文（<c>readonly ref struct</c>）：聚合帧快照、控制开关、
-/// 时间轴投影、跨帧运行态与目标分析结果，供 GCD/oGCD 优先级表零分配读取。
+/// 时间轴视图、跨帧运行态与目标分析结果，供 GCD/oGCD 优先级表零分配读取。
 /// </summary>
 public readonly ref struct BardContext
 {

@@ -1,15 +1,8 @@
 namespace AEAssist4.JobPack;
 
-// 职业中立，数据由职业包声明。
-
-// 条件词汇：以世界自身可判定的事实表达的一条条件。
-//
-// 它是一份独立、可复用的声明，不是内联在判定里的 if。今天有四个用处：技能表的可用性前提、状态施加的
-// 条件、量谱效果的条件、累积规则的条件——四处共用这一份声明与同一个判定（世界里的 `ConditionMet`）。
-//
-// 词汇是职业无关的：量谱那两条按字段说（`GaugeAtLeast` / `GaugeEquals` / `GaugeNotEquals`），
-// 字段的身份与显示名在 `SimulatedGaugeField` 里，字段怎么读在 `JobGaugeModel` 的实现里。
-// 所以"歌在唱"这类判断是数据（对活动歌字段判"不等于 0"），不是世界里的一段诗人专属代码。
+/// <summary>
+/// 模拟世界的职业中立条件种类，供动作前提、状态施加、量谱效果与累积规则共用。
+/// </summary>
 public enum SimulatedConditionKind : byte
 {
     /// <summary>自己身上有某个状态（施加者是自己）。</summary>
@@ -86,19 +79,9 @@ public readonly record struct SimulatedActionCondition(
     public static SimulatedActionCondition GaugeNotEquals(SimulatedGaugeField field, int value) =>
         new(SimulatedConditionKind.GaugeNotEquals, 0, field, value);
 
-    // ── 诗人那两条的具名入口 ────────────────────────────────────────
-    //
-    // 它们就是上面那两条通用条件的具名写法，留着是因为技能表与测试读起来更直白
-    //（"有歌在唱"比"活动歌不等于 0"更像一句话）。加新职业时照这个形状给那个职业加具名工厂即可，
-    // 世界那一侧不需要新词汇。
+    // ── 诗人具名条件入口（通用量谱条件的语义封装） ────────────────
 
-    /// <summary>
-    /// 自己身上有这两条状态中的任意一条。
-    ///
-    /// 只要两条：真机上这种"二选一"的门今天只有一处（`refulgent-arrow` / `shadowbite` 的
-    /// "鹰眼或纷乱箭"），为它造一棵表达式树不划算。真要三条以上时再换形状——那时这条的判据
-    /// （两条状态 id）已经不够用了，改起来也不会比现在更晚。
-    /// </summary>
+    /// <summary>自己身上存在给定两条状态中的任意一条。</summary>
     public static SimulatedActionCondition OwnsAnyStatus(uint first, uint second) =>
         new(SimulatedConditionKind.OwnsAnyStatus, first, SimulatedGaugeField.None, (int)second);
 

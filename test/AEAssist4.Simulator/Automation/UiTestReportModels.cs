@@ -22,6 +22,7 @@ internal sealed class UiTestRunReport
     public bool AllPassed => FailedSteps == 0 && ErrorFindings == 0 && Screenshots.All(s => s.SanityPassed && s.BaselinePassed);
 }
 
+// 单个 UI 测试套件的报告节点（包含步骤列表与整套通过状态）。
 internal sealed class UiTestSuiteReport
 {
     public required string Key { get; init; }
@@ -30,6 +31,7 @@ internal sealed class UiTestSuiteReport
     public bool Passed => Steps.All(s => s.Passed);
 }
 
+// 单个 UI 测试步骤的执行记录（耗时、通过状态与错误信息）。
 internal sealed class UiTestStepReport
 {
     public required string Name { get; init; }
@@ -38,6 +40,7 @@ internal sealed class UiTestStepReport
     public string? ErrorMessage { get; set; }
 }
 
+// 单张截图的像素校验、布局审计与视觉基准对比记录。
 internal sealed class UiScreenshotRecord
 {
     public required string Name { get; init; }

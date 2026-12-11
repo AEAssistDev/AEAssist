@@ -6,16 +6,8 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 回合提交窗口的裁决只能有一个家：`ExecutionWindowGates.Allows`。
-//
-// 这一族的出发点是一次"两道门"的偏离：`CombatScheduler.Submit` 先用
-// `Allows(intent, window, planStep)` 判一次，`CombatRoutineService.ValidateLive` 又用一道更窄的判据
-// （`window.CanSubmitOgcd`，按宿主策略上限 2 算）再判一次。于是计划的第三插在同一次提交里
-// 先被放行、再被拒——而拒绝走 `Fail(WindowUnavailable)` → `PlanCoordinator.MapAbort` → `LiveValidation`，
-// 被记成步骤失败（oGCD 步默认 Retry，三次之后整段 plan Abort）。
-//
-// 也就是说"一个 GCD 步后跟三个 O 步就是这一拍占三插"这条作者侧声明会间歇地不成立，
-// 放不放行取决于当时的动画锁（动画锁清零后 `WeavesThatFit` 才是 3）。
+// 提交窗口裁决统一收口于 `ExecutionWindowGates.Allows`：
+// `CombatRoutineService.ValidateLive` 不再按策略上限二次拦截允许物理三插的计划步骤。
 public sealed class CombatRoutineServiceWindowTests
 {
     [Fact]

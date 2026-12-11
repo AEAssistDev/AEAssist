@@ -8,40 +8,12 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.CombatRoutine;
 
-// 真机世界探针：把 ACR 每一帧**实际看到的世界**写成 `WORLD` 前缀的结构化日志，供事后对照离线模拟环境。
-//
-// ## 它回答的是什么问题
-//
-// 模拟环境（`test/AEAssist4.Simulation`）里的复唱、动画锁、射程、量谱、状态、目标几何全部来自一份
-// 手写模型。模型与真机不一致时，模拟器给出的结论在真机上不成立，而这类偏差**不会被任何测试自动抓到**
-// （测试全跑在模拟环境里）。探针把真机上同一批读数按同一套字段写出来，于是"模拟器哪里不真实"从
-// 一句感觉变成一个可以逐字段比对的差异。
-//
-// ## 为什么读帧而不是直接读游戏
-//
-// ACR 看到的就是 `CombatFrame`。探针读帧，等于记录"决策的输入"，而不是另采一份可能不同源的事实——
-// 本仓反复记档的那条"同一批事实两个答案"在这里同样成立。只有帧里没有的几样东西例外：
-// `IMemApiAction.AnimationLock`（动画锁的实时值）、`IMemApiAura.IsPlayerOccupied`（帧外门控），
-// 以及提交那一瞬间的原始读数（提交发生在帧被消费的过程中）。
-//
-// ## 输出约定
-//
-// * 每次 `ObserveFrame` 至多产出一条 `tick`（另有 `cd`），按 `ProbeSettings.SampleIntervalMs` 限流；
-//   其余是事件驱动（一次提交一行、一个动作事件一行、一次动画锁结束一行）。
-// * 全部字段名与格式在 `WorldProbeLines` 一处定义。**改 token 名等于改分析脚本。**
-// * 禁用时每帧只做一次布尔判断，不分配、不读接口。
-// * 任何一处读取失败都只让那一行少一个字段（写成 `-`），**绝不让探针把战斗链打断**——
-//   所有入口都自带 try/catch 与限流的故障日志。
-//
-// ## 怎么用它
-//
-// 真机跑一轮 → 取 `Log/Log-*.log` 里 `WORLD ` 开头的行 → 与模拟器 `--combat-run` 的同名行逐字段比。
-// 操作说明与字段表见 `docs/world-probe.md`。
+// 真机世界探针：把 ACR 每帧看到的 CombatFrame 与提交瞬间读数写成 WORLD 结构化日志（格式见 WorldProbeLines / docs/world-probe.md）。
+// 禁用时零分配；所有入口自带异常隔离，不中断战斗链。
 [Service(typeof(IWorldProbe))]
 public sealed class WorldProbe : IWorldProbe
 {
-    // 等不到动作事件就报 `miss` 的时长。与调度器的 attempt 超时窗口（3000ms）同一个数：
-    // 两处对不上的话，要么探针先报"没认出来"而调度器还在等，要么反过来。
+    // 与调度器 attempt 超时窗口（3000ms）一致，超过此时间未等到动作事件记为 miss。
     private const int AcceptWindowMs = 3_000;
 
     // 待确认提交表与汇总表的容量。提交表只需要覆盖最近几秒，32 条远大于 3 秒内可能提交的动作数；
@@ -828,12 +800,7 @@ public sealed class WorldProbe : IWorldProbe
         }
     }
 
-    // 这一发打出前的充能层数。帧在每帧开头采样，提交发生在帧被消费的过程中，
-    // 所以帧里的 `CurrentCharges` 就是消费前的值（`chg` 那一列是提交之后实时读的，会少 1）。
-    // 只给有充能池的动作写：上限 ≥2 的帧上就认得出；单层池（九天连箭/侧风）与普通动作的
-    // `MaximumCharges` 都是 1，只能由包声明（`IJobProbeTracker.HasChargePool`），否则普通动作
-    // 会被写成 1，读的人会把它当成充能读数。返回 null 表示"不适用/帧里没有这条动作"，写 `-`；
-    // `0` 是"真的 0 层"，不能被当成"读不到"。
+    // 仅给有充能池的动作输出消费前层数；单层充能池（如九天连箭/侧风诱导箭）需由包声明 HasChargePool。
     private int? ChargeBeforeUse(in CombatFrame frame, ActionCatalogKey key, uint actualId, IJobProbeTracker? tracker)
     {
         var state = FrameQuery.Action(frame, key);

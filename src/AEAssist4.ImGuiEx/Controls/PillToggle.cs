@@ -19,10 +19,7 @@ public static class PillToggle
     /// <summary>计算胶囊圆角半径（高度的一半）。</summary>
     public static float ComputeRounding(float height) => MathF.Max(1f, height) * 0.5f;
 
-    /// <summary>
-    /// 纯函数计算胶囊尺寸：保证宽度不小于高度且左右留足内边距。
-    /// 可在无 ImGui 上下文的单元测试中直接调用。
-    /// </summary>
+    /// <summary>纯函数计算胶囊尺寸（保证宽度不小于高度且左右留足内边距）。</summary>
     public static Vector2 ComputePillSize(float textWidth, float height, float horizontalPadding)
     {
         var clampedHeight = MathF.Max(1f, height);
@@ -32,16 +29,11 @@ public static class PillToggle
         return new Vector2(width, clampedHeight);
     }
 
-    /// <summary>
-    /// 纯函数计算胶囊尺寸（重载，接收文本二维尺寸）。
-    /// </summary>
+    /// <summary>纯函数计算胶囊尺寸（重载，接收文本二维尺寸）。</summary>
     public static Vector2 ComputePillSize(Vector2 textSize, float height, float horizontalPadding)
         => ComputePillSize(textSize.X, height, horizontalPadding);
 
-    /// <summary>
-    /// 无 ImGui 上下文的纯逻辑尺寸估算，用于无头单元测试验证测量与留边规则。
-    /// 真实绘制路径请使用 <see cref="MeasureScreen"/> 以获取当前字体的精确像素宽度。
-    /// </summary>
+    /// <summary>无 ImGui 上下文时的估算测量（真实绘制请用 <see cref="MeasureScreen"/>）。</summary>
     public static Vector2 Measure(string label, float height, float horizontalPadding)
     {
         var visible = VisibleSpan(label);
@@ -51,9 +43,7 @@ public static class PillToggle
         return ComputePillSize(estimatedWidth, height, horizontalPadding);
     }
 
-    /// <summary>
-    /// 在有效 ImGui 上下文中按当前字体与 DPI 缩放测量胶囊的屏幕像素尺寸。
-    /// </summary>
+    /// <summary>在 ImGui 上下文中按当前字体与 DPI 缩放测量胶囊像素尺寸。</summary>
     public static Vector2 MeasureScreen(string label, float logicalHeight, float logicalHorizontalPadding)
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -61,9 +51,7 @@ public static class PillToggle
         return ComputePillSize(textWidth, logicalHeight * scale, logicalHorizontalPadding * scale);
     }
 
-    /// <summary>
-    /// 绘制无圆点胶囊开关；绘制路径零堆分配。返回本帧是否被点击。
-    /// </summary>
+    /// <summary>绘制无圆点胶囊开关（零堆分配），返回本帧是否被点击。</summary>
     public static bool Draw(string id, string label, bool isOn, Vector4 accentColor, Vector2 size, bool enabled = true)
         => DrawWithRole(id, label, isOn, accentColor, size, UiWidgetRole.PillToggle, enabled);
 

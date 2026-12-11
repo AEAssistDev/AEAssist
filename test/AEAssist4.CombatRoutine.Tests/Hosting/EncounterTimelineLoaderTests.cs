@@ -3,10 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 时间轴文件的挑选：按场景目录与顶层 acrId 过滤，文件名不参与识别。
-//
-// 时间轴数据归主工程（插件配置目录下的 Timelines/），不再放在 ACR 包里。挑选顺序是
-// 场景 → 按顶层 acrId 过滤 → 仍有多份时由用户临时选。这几条测试盯的就是"按场景与 acrId 找到候选"。
+// 时间轴文件挑选测试：按场景目录与顶层 acrId 过滤候选，文件名不参与识别。
 public sealed class EncounterTimelineLoaderTests
 {
     [Fact]
@@ -210,8 +207,7 @@ public sealed class EncounterTimelineLoaderTests
         Assert.Equal(EncounterTimelineLoadOutcome.Loaded, result.Outcome);
     }
 
-    // 量谱条件从 `bardGauge` 扩展成 `jobGauge` + 不透明字段名：宿主不再认识具体职业的字段，
-    // 字段名由职业包解释（`IJobClient.TryReadTimelineField`）。旧的 `bardGauge` 作为冻结的兼容面保留。
+    // 量谱条件扩展为 `jobGauge` + 不透明字段名（由职业包 `IJobClient.TryReadTimelineField` 解释）；`bardGauge` 作为兼容字段保留。
     [Theory]
     [InlineData("jobGauge")]
     [InlineData("bardGauge")]
@@ -225,8 +221,7 @@ public sealed class EncounterTimelineLoaderTests
         var sequence = Assert.IsType<TimelineSequenceNode>(result.Publication!.Root);
         var wait = Assert.IsType<TimelineWaitNode>(sequence.Children[0]);
 
-        // `jobGauge` 与历史 `bardGauge` 都在解析期统一映射为通用 `TimelineJobGaugeCondition`，
-        // 宿主侧不再保留诗人专属条件类型，求值统一交由职业包处理。
+        // `jobGauge` 与兼容字段 `bardGauge` 均统一映射为 `TimelineJobGaugeCondition`，求值交由职业包处理。
         Assert.Equal("SoulVoice", Assert.IsType<TimelineJobGaugeCondition>(wait.Condition).Field);
     }
 
@@ -269,9 +264,7 @@ public sealed class EncounterTimelineLoaderTests
         Assert.Contains("Unknown node kind", result.Diagnostic);
     }
 
-    // JSON 语法合法但字段写错（枚举拼错、字段缺失、类型不对）时，解析器抛的不是 FormatException，
-    // 而是 ArgumentException / KeyNotFoundException / InvalidOperationException。这些必须在加载层
-    // 被收成 InvalidJson，否则会从 RunFrame 一路炸到框架线程——"文件写坏"不该拖垮职业循环。
+    // JSON 语法合法但字段校验失败时（如 ArgumentException / KeyNotFoundException），加载层需统一收口为 InvalidJson。
     [Theory]
     [InlineData("{\"schemaVersion\":4,\"acrId\":\"bard\",\"root\":{\"kind\":\"parallel\",\"mode\":\"Bogus\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]
     [InlineData("{\"schemaVersion\":4,\"acrId\":\"bard\",\"root\":{\"kind\":\"loop\",\"children\":[{\"kind\":\"action\",\"actions\":[{\"kind\":\"hotkey\",\"hotkeyKey\":\"hotkey.opener\"}]}]}}")]

@@ -10,7 +10,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 
 /// <summary>
-/// Phase 3 五级时间轴校验与能力清单导出回归测试：
+/// 五级时间轴校验与能力清单导出回归测试：
 /// 覆盖 <c>export-capabilities</c> 与 <c>validate --level=L1|L2|L3|L5|all</c> 的正反用例
 /// （不可达阶段、不可逃逸环、命令拼写错误、CD 冲突、伤害属性错配、快杀卡死等待/分支回退、哈希错配）。
 /// </summary>

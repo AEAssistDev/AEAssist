@@ -22,6 +22,7 @@
 
 ### oGCD 优先级链（`BardOgcdRules`）
 
+0. **倒计时预拉守卫（`ogcd.pre-pull-guard`）**：倒计时期间（`PrePullOpenMs > 0`）返回 `StopLane`，禁止提交任何战歌、爆发或伤害能力技。
 1. **防御与职能请求**：响应时间轴或命令下发的 `行吟`、`大地神的抒情恋歌`、`光阴神的礼赞凯歌`、`亲疏自行`（3s 窗口）。
 2. **爆发药**：双团辅落地且剩余 ≥ 10s，或起手猛者已开（剩余 ≥ 16s）且 `战斗之声` CD ≤ 3s（起手 3800ms 顺插，兼具前移 `纷乱箭` 与全覆盖爆发窗效果）时自动饮用，内置 2000ms 防重交。
 3. **切歌前完美音调泄栈**：放浪神临近切歌/到期（≤ 3s 或切点前 800ms）、Boss 即将不可选中（≤ 2.5s）、战斗倒数（≤ 2.5s）或收到强切命令时，≥ 1 层诗心先打 `完美音调` 再切歌。
@@ -48,5 +49,8 @@
 dotnet build AEAssist4.sln -c Release -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.BardCombatRunTests -class AEAssist4.CombatRoutine.Tests.BardPriorityRuleTests -class AEAssist4.CombatRoutine.Tests.BardStrategyBenchmarkTests
+# 首次采集基线（干净检出无 baseline.json 时运行）
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-bard --acr-dir Output/Release/ACR --schedules-dir test/AEAssist4.Simulation/Schedules --fflogs-dir artifacts/fflogs --seeds 1,2,3,4,5 --json artifacts/bard-eval/baseline.json
+# 回归门禁对比（存在 baseline.json 时运行）
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-bard --acr-dir Output/Release/ACR --schedules-dir test/AEAssist4.Simulation/Schedules --fflogs-dir artifacts/fflogs --seeds 1,2,3,4,5 --compare artifacts/bard-eval/baseline.json --fail-below-baseline
 ```

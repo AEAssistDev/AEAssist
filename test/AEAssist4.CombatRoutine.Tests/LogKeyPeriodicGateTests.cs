@@ -3,11 +3,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `LogKeyPeriodicGate`：同一个 key 距上次放行 < periodMs 时压掉，不同 key 之间互不影响。
-//
-// 它存在的原因是 `LogChangeGate` / `LogKeyChangeGate` 都只有一格状态：两个不同的 key 逐帧交替时
-// "变了"每一帧都成立，于是每帧都放行——等于没限流（`LogGates.cs` 文件头最后一条警告）。
-// `ACR diag:` 的 Debug 镜像面对的正是这种流量：真机上没目标时同一个诊断能刷到约 104 行/秒。
+// `LogKeyPeriodicGate`：同 key 周期内抑制，不同 key 互不干扰。
+// 解决 `LogChangeGate` / `LogKeyChangeGate` 单槽在两键交替时每帧都放行的问题（参见 `LogGates`）。
 public sealed class LogKeyPeriodicGateTests
 {
     [Fact]
@@ -44,9 +41,7 @@ public sealed class LogKeyPeriodicGateTests
         Assert.True(gate.ShouldLog(2, 1_250, 250));
     }
 
-    // 键空间没有上界（调用方拿整行哈希当 key），所以表格必须是固定容量、满了挤掉最久没放行的那一格。
-    // 代价写在这条断言里：被挤掉的 key 会多放行一条——那是对的取舍（不设上限的字典会无界增长），
-    // 而"新 key 一律放行"保证挤掉的时候不会连真正的新事件一起吞掉。
+    // 固定容量表格满时淘汰最久未放行项（新 key 一律放行以防止漏掉新事件）。
     [Fact]
     public void TheTableIsBoundedAndEvictsTheLeastRecentlyEmittedKey()
     {

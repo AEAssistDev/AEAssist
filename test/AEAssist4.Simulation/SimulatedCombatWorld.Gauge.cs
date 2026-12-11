@@ -9,18 +9,8 @@ using ActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.Simulation;
 
-// 量谱：`SimulatedCombatWorld` 的这一部分——它自己不认任何职业。
-//
-// 这里只做三件事：把载荷交给当前职业的模型、把效果/计时转给模型、把模型包好的载荷交出去。
-// 这份文件不按职业分支：活动歌、灵魂之声、诗心、那两个钳位、歌到期就结束歌——全部在职业包的
-// 量谱模型里。加一个新职业不改这个文件，只加一个包。
-//
-// 两个刻意的空档，都有既有理由：
-//   * 没有注册模型的职业 = 空量谱。效果静默跳过、字段读不到、条件判不满足——与"量谱结构不在"
-//     同义，不是错误。
-//   * 非活跃职业的槽位一律清空。`GetPayload` 交出去的是"恰好一个槽位非空"的载荷，这是契约的
-//     要求，发布器有断言（`CombatFramePublisher.SlotFilledForKind` / `SingleSlot`；不合法时只丢量谱
-//     分区、帧照发，但世界本来就不该产出会被自己丢掉的载荷）。
+// 量谱：`SimulatedCombatWorld` 的职业无关转发层，将载荷、效果与计时转发给当前职业包的 `JobGaugeModel`。
+// 未注册职业包使用空量谱（静默跳过效果、条件判不满足）；`GetPayload()` 保证仅单槽位非空以满足发布器契约。
 public sealed partial class SimulatedCombatWorld
 {
     // 当前职业的模型。它同时是"当前量谱是谁的"这个问题的答案——`null` 表示没有模型管得着这份载荷

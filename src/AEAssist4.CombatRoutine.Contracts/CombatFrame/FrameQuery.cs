@@ -3,14 +3,8 @@ using System.Numerics;
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 帧内 keyed 查询扩展，消除每个 ACR 作者手写的 O(n) 扫描。已发布的帧保证采样连贯，
-/// 因此这里只需要处理"集合为空/字段可空/动作条目不可用"三种未知，不需要分区可用性检查。
-/// 所有方法只读当前帧，不保留 span/frame 引用。
-///
-/// 帧参数一律是 <c>in TFrame</c> 泛型（<c>where TFrame : ICombatFrame</c>）而不是直接收
-/// <see cref="ICombatFrame"/>：宿主内部手里握着的是具体的 <see cref="CombatFrame"/> 结构体，
-/// 直接转接口会按值装箱一整个帧（连同借用集合与快照），而这条路径每帧要问几十次。
-/// 泛型走约束调用不装箱，作者侧传接口变量也照常工作，调用点一个字都不用改。
+/// 帧内 O(1)/零分配查询扩展（不保留 span 或帧引用）。
+/// 帧参数采用 <c>in TFrame</c> 泛型约束以避免 <see cref="CombatFrame"/> 经接口传参时发生装箱。
 /// </summary>
 public static class FrameQuery
 {
@@ -130,8 +124,7 @@ public static class FrameQuery
     public static bool RecentlyUsedAction<TFrame>(in TFrame frame, ActionCatalogKey key, long windowMs) where TFrame : ICombatFrame
     {
         var use = RecentActionUse.Find(frame.ExecutionHistory, key, frame.Header.SampledAtMs - windowMs);
-        // 两种情况算"用过"：提交了还没被确认覆盖，或窗口内已经有了确认。
-        // 括号是写给人看的——&& 本来就比 || 紧，加在这是为了让这个优先级别靠读者心算。
+        // 提交未确认或窗口内已有确认均视为近期已使用。
         return (use.Submitted is not null && (use.Confirmed is null || use.Confirmed.Value.Sequence < use.Submitted.Value.Sequence))
             || use.Confirmed is not null;
     }
@@ -174,10 +167,7 @@ public static class FrameQuery
         => TryCurrentEntity(frame, out var entity)
             && entity.IsTargetable == true && entity.IsHostile == true && entity.IsDead == false;
 
-    /// <summary>按真实形状统计这一发会打到几个敌对实体：可攻击 + 敌对 + 存活，且实体 hitbox 与形状相交即算命中。
-    /// 位置或 hitbox 读不到的实体不计入——判不了就不算命中，与帧里其余缺失语义一致。
-    /// 形状的半径从形状自身原点算起，不含被判定方以外的 hitbox；作者常见的圆形近似（"目标周围多大范围"）
-    /// 会把扇形/线形技能侧后方根本打不到的单位也算进来，判定收益时应当用形状。</summary>
+    /// <summary>按实际形状统计命中的可攻击敌对实体数量（位置或 hitbox 缺失不计入）。</summary>
     public static int CountHostileHits<TFrame, TShape>(in TFrame frame, TShape shape)
         where TFrame : ICombatFrame
         where TShape : struct, IAoeShape
@@ -233,8 +223,7 @@ public static class FrameQuery
     public static bool? ActionResourceSufficient<TFrame>(in TFrame frame, ActionCatalogKey key) where TFrame : ICombatFrame
         => Action(frame, key) is { Availability: Availability.Available } state ? state.IsResourceSufficient : null;
 
-    /// <summary>动作当前为什么不能用：冷却没好、资源不够、没解锁、或就是能用。
-    /// 作者据此决定是等一拍还是换动作，而不是只知道"不能用"。</summary>
+    /// <summary>诊断动作当前不可用的首要原因，供决定等待或切换动作。</summary>
     public static ActionBlockReason ActionBlockedBy<TFrame>(in TFrame frame, ActionCatalogKey key) where TFrame : ICombatFrame
     {
         if (Action(frame, key) is not { Availability: Availability.Available } state)
@@ -245,9 +234,7 @@ public static class FrameQuery
         return state.IsUsable == false ? ActionBlockReason.Other : ActionBlockReason.None;
     }
 
-    // ───────────── 派生量：从帧里已有的字段算得出来，所以不占 ABI 字段，也不该让每个 ACR 各写一遍 ─────────────
-    // 它们都是纯函数、不分配、不保留帧引用。放在契约里的理由是"同一个量不许有两种算法"——
-    // 过去 Demo 里两处 HP 百分比一个是 int 截断乘法、一个是 float 除法，就是没有统一来源的后果。
+    // ───────────── 帧内纯函数派生量（零分配、单一口径，不保留帧引用） ─────────────
 
     /// <summary>玩家血量百分比（0-100，向下取整）。最大值缺失或 &lt;= 0 时返回 null——不是 0，0 会被读成"濒死"。</summary>
     public static int? HpPercent(in PlayerSnapshot player) => Percent(player.CurrentHp, player.MaxHp);
@@ -279,11 +266,7 @@ public static class FrameQuery
     public static float? HitboxDistanceYalms(in EntitySnapshot first, in EntitySnapshot second)
         => HitboxDistance(first.PositionYalms, first.HitboxRadiusYalms, second.PositionYalms, second.HitboxRadiusYalms);
 
-    /// <summary>
-    /// 该对象身上有没有"可被驱散"的减益（游戏 Status 表的 CanDispel）。
-    /// 这是护送/驱散类判定的内容无关写法：不需要作者维护一张"每个副本要挡哪些状态 id"的表，
-    /// 也不需要在可驱散标记读不到时猜——那种条目按"不知道"跳过，不会造成误判。
-    /// </summary>
+    /// <summary>检查对象身上是否存在可驱散减益（仅判定明确标记 <c>CanDispel == true</c> 的条目）。</summary>
     public static bool HasDispellableDebuff<TFrame>(in TFrame frame, ulong targetObjectId) where TFrame : ICombatFrame
     {
         if (targetObjectId == 0) return false;
@@ -292,8 +275,7 @@ public static class FrameQuery
         return false;
     }
 
-    /// <summary>把队友快照反查到实体快照（队友自己那份只有本人视角的字段，表里那份有位置/hitbox 之外的完整事实）。
-    /// 未命中返回 false。参数用 <c>in</c> 传，避免按值拷一份队友快照。</summary>
+    /// <summary>按小队成员反查对应实体快照（含位置与 hitbox 等完整字段）；未命中返回 false。</summary>
     public static bool TryPartyEntity<TFrame>(in TFrame frame, in PartyMemberSnapshot member, out EntitySnapshot entity)
         where TFrame : ICombatFrame
         => TryFindEntity(frame, member.ObjectId, out entity);

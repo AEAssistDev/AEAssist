@@ -33,7 +33,7 @@
 | 诗人 AI 决策、调参、评估 | `acr/docs/ai-acr/README.md`；skill `bard-eval` |
 | 时间轴（副本轴 / 职业轴 schema v4、C# 脚本、L1–L5 校验） | skills `aeassist4-encounter-timeline` / `aeassist4-job-timeline` / `aeassist4-timeline-iterate` / `aeassist4-timeline-verify`；`acr/tools/AEAssist4.Timeline.Validator/`、`src/AEAssist4.Timeline.Scripting/` |
 | FFLogs 数据下载与分析 | skill `fflogs-cn-data` |
-| 模拟世界、离线模拟器 | `test/AEAssist4.Simulation/`、`test/AEAssist4.Simulator/`、`docs/combat-routine-simulator-fixtures.md` |
+| 模拟世界、离线模拟器、UI 自动化 | `test/AEAssist4.Simulation/`、`test/AEAssist4.Simulator/`、`docs/combat-routine-simulator-fixtures.md`、`docs/imgui-ui-automation.md` |
 | 真机排障（Debug RPC、日志） | skill `aeassist-diagnose`、`docs/field-testing.md` |
 | 分析器、源生成器 | `src/AEAssist4.Analyzers/`（改动会触发全量验证） |
 | 删减、重构 | skill `aeassist-refactor` |
@@ -45,7 +45,7 @@
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 按 git 改动推断：增量构建受影响工程 + 跑覆盖它们的测试
 #   -Scope host|acr|all   -Project <目录>   -Class <全限定类名>   -Method <全限定方法名>   -NoTest
-#   -Full                 收尾门禁 = tools/gate/gate-run.ps1（Release、Rebuild、并行套件）
+#   -Full                 收尾门禁 = tools/gate/gate-run.ps1（Release、Rebuild、并行套件；默认 -Tier quick，配 -Configuration Release 跑 -Tier std；-Tier full 含 Benchmark 须直接跑 gate-run.ps1）
 ```
 
 屏幕输出 ≤40 行，完整构建/测试日志在 `artifacts/agent-logs/`。改到 `Directory.Build.props`、`.editorconfig`、Analyzers 时自动升级为 `all`。
@@ -56,14 +56,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 |---|---|
 | `src/AEAssist4` | 宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`；组合根 `Framework/Di/ServiceRegistrar`。 |
 | `src/AEAssist4.Loader` | Dalamud 插件入口，零 Core 编译依赖：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `Initialize`；`OnResolving` 复用宿主共享程序集。 |
-| `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` + `UiPopup`）、`Layout/`（`Card`、`SegmentedTabs`、`NavRailLayout`）、`Controls/`（`PillToggle`、`SegmentedStateBar`、`MetricGrid` 等）、`Safety/`，不引用 Core。 |
+| `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` + `UiPopup`）、`Layout/`（`Card`、`SegmentedTabs`、`NavRailLayout`）、`Controls/`（`PillToggle`、`SegmentedStateBar`、`MetricGrid` 等）、`Safety/`、`Automation/`，不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 11 条诊断（`AEAS0001`–`AEAS0011`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册）；测试位于 `test/AEAssist4.CombatRoutine.Tests/Analyzers/`。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口、身份、`CombatRoutineContractVersion` 握手、作者 UI（含 `StandalonePanels` / `Changelog` / `ShortLabelKey`）、参数化 `CommandSpec`、宿主能力门面、帧纯值、时间轴数据/查询面、API 文档模型与 schema 校验器（`Timeline/`）。 |
 | `src/AEAssist4.JobPack.Contracts` | 职业包 ABI：`IJobPack` / `IJobWorld`（含可选 `IJobSimulationHooks`、`CustomGaugeFieldMetadata`）/ `IJobClient`（含 `TankStance`）/ `IJobGaugeSource`、世界数据模型、`JobProbeLines`、`JobPackRegistry`。 |
 | `src/AEAssist4.Timeline.Scripting` | 时间轴 `scripts[]` 的加载期 Roslyn 动态编译：白名单元数据引用、`TimelineScriptSecurityAnalyzer` 沙箱、可回收 `TimelineScriptLoadContext`。 |
 | `test/AEAssist4.Simulation` | 零 Dalamud/Lumina 依赖的模拟战斗世界：唯一持有可变战斗状态，由虚拟时钟推进，经 `ICombatFrameSnapshotSource` 回填帧、`IMemApiAction` 应答动作。 |
 | `test/AEAssist4.Simulator.Mocks` | 独立纯库：Dalamud/MemApi 替身、`WorldGameObject` 与 `SimulatorEnvironment`。 |
-| `test/AEAssist4.Simulator` | 职业无关的离线模拟器 WinExe 壳，引用 Core、`Simulation` 与 `Simulator.Mocks`，支持 `--smoke` / `--combat-smoke` / `--headless-smoke`。 |
+| `test/AEAssist4.Simulator` | 职业无关的离线模拟器 WinExe 壳，引用 Core、`Simulation` 与 `Simulator.Mocks`，支持 `--smoke` / `--combat-smoke` / `--headless-smoke` / `--ui-test`。 |
 | `test/AEAssist4.HostTestKit` | 跨程序集公开测试面：无头 harness、夹具与测试用职业包，供宿主与 ACR 测试共用。 |
 | `test/AEAssist4.CombatRoutine.Tests` | 宿主侧业务回归测试：契约、分析器、调度、线程、生命周期、选敌与 UI。 |
 

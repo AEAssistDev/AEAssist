@@ -9,23 +9,9 @@ namespace AEAssist4.Analyzers;
 
 /// <summary>
 /// AEAS0010：生产侧禁用线程、并行与阻塞等待。
-///
-/// 宿主与生产级 ACR 只跑在 Dalamud 框架线程上：`App` 是唯一的 `IFramework.Update` 订阅点
-/// （AEAS0003），每帧逻辑由它同步驱动，游戏内存、ACR 决策、ImGui 都只在这条线程上碰。
-/// 引入后台线程的代价不是"多一段并发代码"，而是状态被两条线程看到、帧内可见性与顺序不再由
-/// 代码顺序保证、热重载时线程可能活过 `AssemblyLoadContext`。
-///
-/// 本规则禁两类写法：
-/// 1. 引入新执行流：`Task.Run` / `TaskFactory.StartNew` / `Parallel.*` / `ThreadPool` /
-///    `new Thread` / `Timer` / `Channel` / `CancellationTokenSource` / `ThreadLocal&lt;T&gt;` /
-///    返回裸 `Task` 或 `void` 的 `async` 方法、局部函数、Lambda 与匿名方法。
-/// 2. 在框架线程上阻塞：`Task.Wait` / `Task&lt;T&gt;.Result` / 各类 `*Awaiter.GetResult()` /
-///    `Thread.Sleep` / `Task.Delay(...).Wait()`。热重载已经会在框架线程上同步等一次 UI 会话排空，
-///    再叠一次无界等待就是死锁。
-///
-/// 返回 `ContextFreeTask` / `ContextFreeTask&lt;T&gt;` / `ValueTask` / `ValueTask&lt;T&gt;` 的 `async` 方法不受限制：
-/// 它们不捕获同步上下文，是 Core 异步出口的既定形态。确有必要的接缝用
-/// `[SuppressMessage("AEAssist4", "AEAS0010", Justification = "…")]` 标注。
+/// 宿主与生产级 ACR 仅在 Dalamud 框架线程由 <c>App</c> 同步驱动（见 AEAS0003），
+/// 禁止引入额外执行流（线程、线程池、定时器、Channel、返回裸 <c>Task</c>/<c>void</c> 的异步方法）或在框架线程同步阻塞等待（避免与热重载死锁）。
+/// 返回 <c>ContextFreeTask</c> / <c>ValueTask</c> 的异步方法不受限；确需后台线程的 IO 接缝须以 <c>[SuppressMessage("AEAssist4", "AEAS0010")]</c> 显式豁免。
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer

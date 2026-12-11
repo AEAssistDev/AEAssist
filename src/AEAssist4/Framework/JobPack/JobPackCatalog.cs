@@ -6,18 +6,8 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.Framework;
 
-// 宿主的职业包目录装载器。
-//
-// **宿主不知道有哪些职业**：职业包由 ACR 目录里的契约决定——每个 `<包目录>/<包目录>.jobpack.dll`
-// 自己声明 `IJobPack`，宿主只按形状认出它、注册进 `JobPackRegistry`。
-// 所以这里不认职业 id、不读包内配置，只做"目录 → 可回收 ALC → 程序集 → IJobPack → 注册"。
-//
-// **可回收生命周期**：每个职业包目录拥有独立可回收的 `JobPackAssemblyLoadContext`，通过字节流加载
-// `*.jobpack.dll`，不污染全局静态共享表，也不锁盘。热重载或关闭会话时按目录卸载旧职业包
-//（`JobPackRegistry.Unregister` + `alc.Unload()`）并重新流式加载新版，消除入口包与职业包分裂脑。
-//
-// **加载失败只降级**：某个包坏了不该挡住插件启动，也不该带走同目录其余包。任何异常都转成一条
-// 告警后继续；没有包时对应职业的量谱与世界内容为空，宿主照常发布帧。
+// 宿主职业包目录装载器：按目录为每个 <目录名>.jobpack.dll 创建可回收 ALC 并流式加载注册进 JobPackRegistry。
+// 热重载或卸载时按目录注销并卸载旧 ALC；单个包加载失败仅降级告警，不阻塞启动或影响其余包。
 [SuppressMessage("AEAssist4", "AEAS0011",
     Justification = "Pack replacement is serialized against a concurrent rotation switch; readers stay on the framework thread.")]
 public static class JobPackCatalog
@@ -31,8 +21,8 @@ public static class JobPackCatalog
     private static long _generation;
 
     /// <summary>
-    /// 扫描 <paramref name="acrRoot"/> 的直接子目录，把每个 `<目录名>.jobpack.dll` 里的 `IJobPack` 注册进
-    /// `JobPackRegistry`。<paramref name="warn"/> 收到的是给用户看的告警（目录缺失、单个包加载失败），
+    /// 扫描 <paramref name="acrRoot"/> 的直接子目录，把每个 <c>&lt;目录名&gt;.jobpack.dll</c> 里的 <c>IJobPack</c> 注册进
+    /// <c>JobPackRegistry</c>。<paramref name="warn"/> 收到的是给用户看的告警（目录缺失、单个包加载失败），
     /// 不影响其余包。返回成功注册的包数；目录不存在时返回 0。
     /// </summary>
     public static int RegisterFromDirectory(string acrRoot, Action<string>? warn = null)
@@ -57,8 +47,8 @@ public static class JobPackCatalog
     }
 
     /// <summary>
-    /// 为单个包目录加载并注册 `<目录名>.jobpack.dll`；若该目录已有旧代次职业包，先卸载旧 ALC 再流式加载新版。
-    /// 目录不存在或没有 `<目录名>.jobpack.dll` 时卸载旧句柄并返回 0（不产生告警）。
+    /// 为单个包目录加载并注册 <c>&lt;目录名&gt;.jobpack.dll</c>；若该目录已有旧代次职业包，先卸载旧 ALC 再流式加载新版。
+    /// 目录不存在或没有 <c>&lt;目录名&gt;.jobpack.dll</c> 时卸载旧句柄并返回 0（不产生告警）。
     /// </summary>
     public static int RegisterFolder(string folderPath, Action<string>? warn = null)
     {

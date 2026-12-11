@@ -6,11 +6,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `SetPlayer` 换的是"世界现在是谁在打"，量谱模型必须同一批换掉：只换时间口径会留下
-// "机工玩家 + 诗人量谱"的世界——`TryReadGauge` 仍报 `Kind=Bard`，而没注册包的新职业还会被
-// 上一个职业的模型继续回答字段。这两条都是"世界不认识职业"这条不变量的反面。
-//
-// 归 `JobPackRegistryCollection`：装的是进程级注册表里的合成包，扫完/测完都要复位。
+// `SetPlayer` 切换职业时必须同步更新量谱模型，未注册包的职业回到无模型状态。
+// 归属 `JobPackRegistryCollection` 串行执行。
 [Collection(JobPackRegistryCollection.Name)]
 public sealed class JobPackWorldGaugeTests : IDisposable
 {

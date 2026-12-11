@@ -12,11 +12,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调试服务器的线程封送、超时、并发上限与生命周期。
-//
-// 这里全部用同步测试方法，理由不是风格：`MarkFrameworkThread()` 记的是当前托管线程的 id，
-// 而 `async` 测试方法的续体可能被丢回池里——那样"测试线程就是框架线程"这条前提会在某个 await
-// 之后静默失效，排空就排不到被标记的线程上。同步方法把这个前提钉死。
+// 调试服务器线程封送、超时、并发上限与生命周期测试。
+// 全同步写法避免 `async` 续体切回线程池导致 `MarkFrameworkThread()` 标记失效。
 public sealed class DebugRpcThreadAffinityTests
 {
     [Fact]
@@ -77,9 +74,7 @@ public sealed class DebugRpcThreadAffinityTests
 
         var clients = new List<HttpClient>();
         var pending = new List<Task<HttpResponseMessage>>();
-        // 四发各用自己的 client：服务端每个响应之后都关连接（`Connection: close`），
-        // 而共享一个 client 会让池把一条正在关闭的连接交给下一个请求，偶尔拿到
-        // "software aborted an established connection"。这条在单独跑时不出现、全量并行时才冒。
+        // 各自使用独立 HttpClient：服务端响应附带 `Connection: close`，共享连接池在并发下偶发读到正在关闭的连接。
         for (var index = 0; index < 4; index++)
         {
             var client = fixture.NewClient();
@@ -301,13 +296,7 @@ public sealed class DebugRpcThreadAffinityTests
             return response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         }
 
-        // 在调用线程上驱动排空：只有它被 `MarkFrameworkThread` 标记过。
-        //
-        // 预算 20 秒，不是 5 秒。 这个循环问的是"请求会不会完成"，不是"多快完成"——
-        // 真正的挂死在这里永远完成不了，20 秒照样红。而 5 秒会在门禁并行时误伤：
-        // `tools/gate/gate-run.ps1` 同时跑六个测试进程，本进程的 RPC 线程被抢占，
-        // 5 秒预算在这一条上就能量出假红（单独跑时全过）。
-        // 抬高的是耐心，不是判据。
+        // 在调用线程驱动排空（仅它已标记为框架线程）；20 秒超时容忍门禁多进程并行抢占，死锁仍必然失败。
         public void DrainUntil(Func<bool> done)
         {
             var stopwatch = Stopwatch.StartNew();

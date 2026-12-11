@@ -120,6 +120,7 @@ def build_timeline_model(enc_doc: dict[str, Any] | None, job_doc: dict[str, Any]
             "actionId": int(ev.get("actionId", 0)),
         })
 
+    starts: dict[str, int] = {}
     phase_graph = schedule.get("phaseGraph")
     if isinstance(phase_graph, dict):
         starts = compute_reference_phase_starts(phase_graph, length_ms)
@@ -203,18 +204,54 @@ def build_timeline_model(enc_doc: dict[str, Any] | None, job_doc: dict[str, Any]
             "locked": bool(b.get("locked", False)),
         })
 
+    def format_action_entry(entry: Any) -> str:
+        if isinstance(entry, str):
+            return entry
+        if isinstance(entry, dict):
+            return str(
+                entry.get("name")
+                or entry.get("mutationKey")
+                or entry.get("hotkeyKey")
+                or entry.get("entry")
+                or entry.get("kind")
+                or ""
+            )
+        return ""
+
+    def format_mitigation_label(entry: dict[str, Any]) -> str:
+        direct = entry.get("command") or entry.get("setting") or entry.get("hotkey")
+        if direct:
+            return str(direct)
+        act = entry.get("action")
+        if act is not None:
+            formatted = format_action_entry(act)
+            if formatted:
+                return formatted
+        acts = entry.get("actions")
+        if isinstance(acts, list) and acts:
+            parts = [p for p in (format_action_entry(a) for a in acts) if p]
+            if parts:
+                return ", ".join(parts)
+        return str(entry.get("actionKey") or entry.get("id") or "mitigation")
+
     mitigations_out: list[dict[str, Any]] = []
     for m in (job_doc or {}).get("mitigationPlan") or []:
         ev_id = str(m.get("eventId", ""))
-        phase_id, phase_start, ev_offset = event_ref_map.get(ev_id, (str(m.get("phaseId") or "global"), 0, int(m.get("offsetMs", 0))))
-        if m.get("phaseId"):
-            phase_id = str(m["phaseId"])
+        if ev_id in event_ref_map:
+            phase_id, phase_start, ev_offset = event_ref_map[ev_id]
+            if m.get("phaseId"):
+                phase_id = str(m["phaseId"])
+                phase_start = starts.get(phase_id, phase_start)
+        else:
+            phase_id = str(m.get("phaseId") or "global")
+            phase_start = starts.get(phase_id, 0)
+            ev_offset = int(m.get("offsetMs") or 0)
         offset_ms = int(m.get("offsetMs") if m.get("offsetMs") is not None else ev_offset)
         lead_ms = int(m.get("leadMs") or 0)
         trig_local = max(0, offset_ms - lead_ms)
         abs_trig = phase_start + trig_local
         abs_impact = phase_start + offset_ms
-        cmd = m.get("command") or m.get("setting") or m.get("hotkey") or m.get("actionKey") or "action"
+        cmd = format_mitigation_label(m)
         mitigations_out.append({
             "id": m.get("id") or ev_id,
             "eventId": ev_id,
@@ -347,11 +384,15 @@ function fmt(ms) {
   return `${String(m).padStart(2,'0')}:${r}`;
 }
 
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 document.getElementById('title').textContent = MODEL.title;
 document.getElementById('meta').innerHTML = [
-  `<span class="pill">Encounter: ${MODEL.encounterId}</span>`,
-  `<span class="pill">ACR: ${MODEL.acrId}</span>`,
-  `<span class="pill">Length: ${fmt(MODEL.lengthMs)} (${MODEL.lengthMs}ms)</span>`,
+  `<span class="pill">Encounter: ${esc(MODEL.encounterId)}</span>`,
+  `<span class="pill">ACR: ${esc(MODEL.acrId)}</span>`,
+  `<span class="pill">Length: ${fmt(MODEL.lengthMs)} (${Number(MODEL.lengthMs)}ms)</span>`,
   `<span class="pill">Phases: ${MODEL.phases.length}</span>`,
   `<span class="pill">Events: ${MODEL.events.length}</span>`,
   `<span class="pill">Bursts: ${MODEL.bursts.length}</span>`,
@@ -409,7 +450,7 @@ function render() {
   function addTrack(label, items, renderItem) {
     const row = document.createElement('div');
     row.className = 'track';
-    row.innerHTML = `<div class="track-label">${label}</div><div class="track-lane"></div>`;
+    row.innerHTML = `<div class="track-label">${esc(label)}</div><div class="track-lane"></div>`;
     const lane = row.querySelector('.track-lane');
     for (const item of items) {
       const el = renderItem(item, xOf, wOf);
@@ -484,7 +525,7 @@ function render() {
   for (const ev of filteredEvents) {
     const mits = (mitByEv.get(ev.id) || []).map(m => `${m.command}${m.locked ? ' [locked]' : ''}`).join(', ') || '-';
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${fmt(ev.absMs)}</td><td>${ev.phaseId}</td><td>${fmt(ev.localOffsetMs)}</td><td>${ev.name}</td><td>${ev.kind} / ${ev.damageType} / ${ev.severity}</td><td>${mits}</td>`;
+    tr.innerHTML = `<td>${fmt(ev.absMs)}</td><td>${esc(ev.phaseId)}</td><td>${fmt(ev.localOffsetMs)}</td><td>${esc(ev.name)}</td><td>${esc(ev.kind)} / ${esc(ev.damageType)} / ${esc(ev.severity)}</td><td>${esc(mits)}</td>`;
     tr.addEventListener('click', () => inspectObj({ event: ev, mitigations: mitByEv.get(ev.id) || [] }));
     tbody.appendChild(tr);
   }

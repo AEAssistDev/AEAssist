@@ -84,7 +84,7 @@ internal static class OverlayItemHelper
         return kept;
     }
 
-    // 收集控制指定开关的所有热键当前生效快捷键（仅在悬停等按需路径调用）。
+    // 收集控制指定开关的所有热键当前生效键位（仅在悬停等按需路径调用）。
     internal static string? FormatBoundHotkeys(IRotationUiSession session, string controlKey)
     {
         var hotkeys = session.Definition.Hotkeys;

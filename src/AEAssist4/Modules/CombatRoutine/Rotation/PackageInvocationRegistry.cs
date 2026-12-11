@@ -52,9 +52,7 @@ public readonly record struct InvocationResult<T>(
     PackageResultReason Reason,
     // 成功时的产出值。
     T? Value,
-    // 失败时的原始异常：`SettingFault` 与 `CallbackFailed` 两种失败都带着它，被拒（没有跑过作者代码）
-    // 与成功时为 null。异常在这里随结果一起交给调用方，不是"留一份副本给人去环形缓冲里捞"——
-    // 隔离异常是对的，把它丢掉是另一回事（调用方要拿异常类型与原文去决定 selection 成败、打日志）。
+    // 失败时的原始异常（供调用方判断 selection 成败与记录详情）；成功或被拒时为 null。
     Exception? Fault = null);
 
 // 进行中回调的借用租约，Dispose 归还并可能触发关闭收尾。
@@ -74,20 +72,11 @@ public sealed class InvocationLease : IDisposable
 // 包回调注册表：注册/租借/关闭回调，隔离异常并防护 ALC 卸载竞态。
 public sealed class PackageInvocationRegistry
 {
-    // 本类不构成安全沙箱——ACR 是受信任内部代码。这里的门控纯粹是为了宿主正确性，
-    // 承担四个非安全职责（每个都对应一个真实的崩溃场景）：
-    // 1) 异常隔离：回调抛出的任何异常都在 Invoke 边界转为失败结果，不让单个 ACR 的
-    //    bug 沿 PackageRotationProxy → CombatScheduler → IFramework.Update 一路冒泡
-    //    打断整帧主循环（见 Invoke 的 catch）。
-    // 2) ALC 卸载竞态防护：collectible ALC 卸载前必须 drain 完所有进行中的回调，否则回调
-    //    代码会在已 Unload 的 ALC 里执行（use-after-unload，必崩）。由 Close→TryAcquire
-    //    拒新 lease→Release 等最后一个 lease 归还→CompleteClose 才 Unload 实现。
-    // 3) Close-from-callback 重入：若回调触发自身 session 的重载关闭，清理必须延迟到该
-    //    调用链最外层 lease 归还后再执行（Completing 标志 + Release 末尾触发），否则会
-    //    卸载正在执行的代码。
-    // 4) Exit-only 例外：关闭阶段普通回调一律拒绝，仅放行一次 Exit 生命周期回调（AllowExit）。
-    // 协议已最小化：Active 计数、Closing/Completing/AllowExit 标志都对应上述至少一个真实
-    // 崩溃场景，无冗余可删。
+    // 负责宿主侧四项正确性协议（非安全沙箱）：
+    // 1) 异常隔离：Invoke 边界捕获回调异常转为失败结果，防止打断框架主循环；
+    // 2) ALC 卸载竞态防护：Closing 拒新请求，待 Active 归零后 CompleteClose 才卸载 ALC；
+    // 3) Close-from-callback 重入延迟：Completing 标志确保最外层调用返回后再清理；
+    // 4) Exit-only 例外：关闭阶段仅放行一次 Exit 生命周期回调（AllowExit）。
     private readonly Dictionary<CallbackId, CallbackCell> _callbacks = [];
     private readonly Dictionary<PackageSessionKey, SessionState> _sessions = [];
     private readonly List<string> _diagnostics = [];
@@ -168,15 +157,7 @@ public sealed class PackageInvocationRegistry
         }
         catch (Exception exception)
         {
-            // 职责 1（异常隔离）：包 callback 的任何异常都在此边界吞掉并转为失败结果。
-            // 不吞的话异常会沿 PackageRotationProxy → CombatScheduler → IFramework.Update
-            // 一路冒泡，单个 ACR 的 bug 就能打断整帧主循环。这里是"隔离"，不止是"检测"。
-            //
-            // 隔离 ≠ 静默：结果里的 `Fault` 带走异常（生命周期通知据此让 selection 失败、填 `FaultDetail`），
-            // 日志里再按门控留一条 Warning。这条 Warning 是**唯一**覆盖全部回调种类（resolver / plan step /
-            // command / Enter / Exit / Update / execution event）的落盘痕迹——`_diagnostics` 那个环形缓冲
-            // 撑不起这个职责：它今天没有任何生产读取方，只在内存里、没人读的字符串等于没记。
-            // 门控不是整洁要求：`OnUpdate` 每帧都可能抛，不限流的话 async sink 满了会把别的日志一起悄悄丢掉。
+            // 隔离回调异常并按 session+(kind, 异常类型) 限流记录 Warning，防止每帧 OnUpdate 异常刷满日志。
             if (ShouldLogFault(session, kind, exception))
                 CoreLogger.Warning($"ACR callback {kind} faulted; the fault is isolated at the invocation boundary and the host continues. {exception}");
             Record($"CallbackFailed:{kind}");
@@ -271,10 +252,7 @@ public sealed class PackageInvocationRegistry
         _diagnostics.Add(value);
     }
 
-    // 故障日志的门控：同一个 session 里每种 (kind, 异常类型) 只放行一条 Warning。
-    // 键空间有界——kind 是闭合枚举，异常类型来自包自己（数量级是"作者声明了几种异常"），
-    // 没有一个是"每帧一个新值"。门控状态挂在 `SessionState` 上，随会话关闭一起消失：
-    // 挂在注册表上就退化成"每个进程只报一次"，重载之后同一个 bug 会变得无声。
+    // 按会话维度门控（同一 session 内每种 (kind, 异常类型) 只打一条 Warning），随会话关闭重置。
     private static bool ShouldLogFault(SessionState session, PackageCallbackKind kind, Exception exception)
     {
         session.FaultLogKeys ??= [];

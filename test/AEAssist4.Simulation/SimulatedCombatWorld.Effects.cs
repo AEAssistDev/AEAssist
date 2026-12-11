@@ -191,18 +191,8 @@ public sealed partial class SimulatedCombatWorld
         return _statusCount < _statuses.Length;
     }
 
-    // 这一条状态此刻到底该不该施加。判据只有这一处，容量预检与施加循环都调它——
-    // 两处各写一份的话，"预检放行、施加静默跳过"就会重新出现。
-    //   ① proc 裁决（已在进入两个循环之前算好一次，见 `ProcAllows` 与 `Action.cs` 的位图）；
-    //   ② 声明条件（灵魂之声 ≥ 80 之类）；
-    //   ③ `RefreshOnly`：该状态此刻挂着才施加/刷新（Iron Jaws 只续已有的 DoT）。
-    //
-    // 这个裁决在 use 时刻做出并随状态一起捕获进待落地项；落地时刻只重放 `ApplyStatus`，
-    // 不再重判资格（否则与容量预检分处两个时刻，"预检放行、落地静默跳过"又会回来）。
-    // 服务器结算延迟不再靠"到期宽限"补丁补：状态本身延迟 `StatusLandDelayMs` 落地、
-    // 45 秒从落地起算，于是续期判据与 DoT 相位都在同一条时间线上自洽。
-    // "从来没挂过"的状态在 use 时刻就判 false，`negative-results.md` 记的"打 Iron Jaws
-    // 白送两条 45 秒 DoT"不会回来。
+    // use 时刻即完成状态施加资格裁决（proc / 声明条件 / RefreshOnly）并随待落地项捕获，落地时刻只重放 ApplyStatus。
+    // 状态延迟 `StatusLandDelayMs` 落地且持续时间从落地起算，使续期判据与 DoT 相位在同一时间轴上自洽。
     private bool ShouldApplyStatus(in SimulatedAppliedStatus status, ulong statusHost, bool procAllowed,
         in JobGaugePayload castGauge)
     {
@@ -240,15 +230,7 @@ public sealed partial class SimulatedCombatWorld
             return;
         }
 
-        // 走到这里说明 `CanApplyStatus` 的容量预检放行了。但预检不是聚合判据：它逐条问"现在放得下
-        // 吗"，不会把本次提交里已经被它放行的条目从空位里扣掉。所以"一次挂两条新状态、而表里只剩一格"
-        // 时，第二条会走到这里。这里是静默丢：容量没放下的那条不挂，提交本身仍然成功。
-        //
-        // 不改成抛：那会让异常穿出 `TryUseAction`，而调用方（宿主 / ACR）没有任何地方预期 `TryUseAction`
-        // 抛异常——它只预期"成功 / 带原因的失败"。也不在这一层兜"整次失败"：那算另一条 lane
-        //（`CanApplyStatus`）的语义。要让预检成为聚合判据，改动点在 `Action.cs` 的预检循环里
-        //（先把本次会新增的不同键条数数出来，超了就走已有的 `Fail(..., "状态表满了，挂不上 {id}")`），
-        // 不在这一层。这条是已知缺口，本文不改它。
+        // 若单次提交新增多条状态且中途表满，超容条目静默跳过以避免向调用方抛异常。
         if (_statusCount >= _statuses.Length)
             return;
         _statusRuntimes[_statusCount] = RuntimeFor(status, targetObjectId, expiresAtMs, instanceId);
@@ -347,8 +329,7 @@ public sealed partial class SimulatedCombatWorld
         return index >= 0 && _statuses[index].SourceObjectId == _player.ObjectId ? index : -1;
     }
 
-    // 两张表同下标、同生命周期，所以删一条必须一起搬。只搬 `_statuses` 会让后面每一条的 DoT 快照
-    // 都错位到上一条身上（症状是"刷新了毒，跳出来的却是风"），而且没有任何东西会当场红。
+    // `_statuses` 与 `_statusRuntimes` 同下标同生命周期，删除时必须同步压缩。
     private void RemoveOwnedStatus(uint statusId, bool singleStack = false)
     {
         var index = IndexOfStatus(_statuses, _statusCount, _player.ObjectId, statusId);
@@ -377,12 +358,7 @@ public sealed partial class SimulatedCombatWorld
         }
     }
 
-    // 死亡清空玩家身上的全部状态（爆发 buff / 歌 / proc 都在这里），目标身上的 DoT 留着：
-    // 真实游戏里死的是玩家，挂在 Boss 身上的毒不会因为玩家躺下而消失。复唱表也不动——
-    // 这条是需求里明写的"死亡清 buff 不清 CD"。
-    //
-    // 删除必须两张表一起搬（与 `RemoveOwnedStatus` 同一条理由）：只搬 `_statuses` 会让后面
-    // 每一条的 DoT 快照错位到上一条身上，而没有任何东西会当场红。
+    // 死亡清空玩家自身状态（保留目标身上的 DoT 与复唱表），同步压缩 `_statuses` 与 `_statusRuntimes`。
     private void ClearPlayerStatuses()
     {
         var playerId = _player.ObjectId;

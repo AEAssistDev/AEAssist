@@ -191,12 +191,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _paused = value;
             if (changed && value)
                 _hotbarPresses.Reset();
-            // 用帧时钟，不用 IClock：恢复时这个 nowMs 会被写进 plan 的步骤预算基准
-            // （PlanStateMachine.Resume），而那里的其余输入全是 frame.Header.SampledAtMs。
-            // 混第二个时钟会让下一次 CheckBoundaries 的 delta 变成跨时基的负数。
+            // 使用帧时间而非 IClock，确保与 PlanStateMachine.Resume 处于同一时基；且每次调用均刷新以便暂停恢复对齐。
             _execution.SetPaused(value || _noCastingStatusId.HasValue, _execution.LastFrame.Header.SampledAtMs);
-            // 注意这里没有提前 return：SetPaused 必须每帧都能被调到（暂停要记起算时刻、
-            // 恢复要补回暂停时长），日志只是顺带。
             if (changed)
                 CoreLogger.Info($"ACR state: paused={value}");
         }
@@ -236,10 +232,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             return;
 
         _updating = true;
-        // 时刻必须在 try 里面取：`_source` 是可替换的快照源（Simulator 与测试都有自己的实现），
-        // 它抛异常时如果这个赋值在 try 外面，`finally` 就不会跑，`_updating` 永远停在 true，
-        // 之后每一帧都在重入保护处直接返回——整条战斗链当场死掉，而且日志里只剩下一片安静。
-        // catch 里用的仍然是同一个时刻：它由 `catch` 从局部变量读，不会另取一次。
+        // 时刻在 try 内读取，避免 _source 抛异常跳过 finally 导致 _updating 永久锁定。
         long monotonicMs = 0;
         try
         {
@@ -300,9 +293,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _targetSelectionDiagnostics = _targetSelectionDiagnostics.WithEnemyListUnavailableFrame();
         var isDead = _client.IsDead;
         var betweenAreas = _auras.IsBetweenAreas();
-        // 被游戏状态占住（骑乘/过场/任务事件/潜水/游泳/镶嵌…）时也不许提交：这些状态里游戏要么不执行，
-        // 要么执行之后把我们带到一个不想要的地方去——**骑乘时用动作会下坐骑**。
-        // 判据只有一处：`MemApiAura.IsPlayerOccupied`；回归网 `PlayerOccupancyGateTests`。
+        // 骑乘/过场等占用状态禁止提交动作（如骑乘用动作会下坐骑）。判据为 MemApiAura.IsPlayerOccupied。
         var occupied = _auras.IsPlayerOccupied();
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
         _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
@@ -336,9 +327,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         };
         if (!isDead && !betweenAreas && !occupied && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state);
-        // 这个总闸默认完全静默：没启用、玩家死了、过场中、被占住，四种情况在日志里长得一模一样（都是什么都没发生）。
-        // 把判决和它的四个输入一起记下来，"为什么整个循环不动"就不用猜了。
-        // 门控只吃这四个输入——暂停/停止本身已经有各自的翻转日志，放进位里会重复报。
+        // 记录总闸四输入变化，区分无动作与被总闸拦截。
         var gateBits = (IsEnabled ? 1 : 0) | (isDead ? 2 : 0) | (betweenAreas ? 4 : 0) | (occupied ? 8 : 0);
         if (_executionGate.ShouldLog(gateBits, frame.Header.SampledAtMs, 5_000, out _))
             CoreLogger.Info($"ACR state: executionGate={executionEnabled} enabled={IsEnabled} dead={isDead} betweenAreas={betweenAreas} occupied={occupied} paused={IsPaused} stopped={IsStopped}");
@@ -356,10 +345,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         else
             _hotbarPresses.Reset();
 
-        // 世界探针放在最后：这一帧的决策、提交与结算都已经发生，读到的是"ACR 完整看过一遍的世界"。
-        // 传的是调度器补过窗口的 `LastFrame`（`PackageView` 的产物），**不是**发布器交进来的原始帧：
-        // 后者的 `ExecutionWindow` 还是默认值，GCD/插槽字段会全是 `-`。它自带异常隔离，
-        // 不会把异常带出 RunFrame（那会让这一帧被记成跳帧）。
+        // 探针放在最后，传入经调度器补齐窗口与历史的 _execution.LastFrame。
         _probe.ObserveFrame(_execution.LastFrame, ProbeRotationSettings);
     }
 

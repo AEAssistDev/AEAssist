@@ -12,9 +12,7 @@ internal sealed class ActivePlan
     // 步骤预算：宿主按动作种类给，作者不声明。药水多出来的半秒是它自己的复唱起转需要的余量。
     private const long ActionStepBudgetMs = 1_000;
     private const long PotionStepBudgetMs = 1_500;
-    // 倒计时事实消失时，"消失前最后读到多少"高于这个值就判成**取消**而不是归零。
-    // 60fps 下自然归零前一定会读到远小于 1 秒的读数；一千毫秒既留了帧间隔的余量，
-    // 又不会把"取消在 1.5 秒"当成发车（那 1.5 秒本身仍在正常倒计时的抖动量级里）。
+    // 倒计时消失时，最后读数高于 1000ms 判为取消而非归零。
     private const long CountdownCancelledAboveMs = 1_000;
     private readonly PlanDefinition _definition;
     private readonly List<PlanTransition> _history = [];
@@ -72,29 +70,11 @@ internal sealed class ActivePlan
     public PlanCancellationReason CancellationReason => _cancellationReason;
     /// <summary>历史条目序号：每加一条历史就 +1，全程单调。`Wait` 也 +1，所以它不能当"有没有进展"用。</summary>
     public long TransitionSequence => _transitionSequence;
-    /// <summary>
-    /// 进展序号：只在**真有进展**的状态变化上 +1，单调。诊断探测器比的是它。
-    /// </summary>
-    /// <remarks>
-    /// 排除 <see cref="PlanTransitionKind.Waited"/> 与 <see cref="PlanTransitionKind.ExecuteSelected"/>：
-    /// 前者是"这一帧没机会"，后者是"这一帧选中了这一步"，两者都是一帧一次的常态。
-    /// 若计入，诊断环形缓冲一秒内就被常态条目刷满，出问题时面板上看不到真正的进展。
-    /// </remarks>
+    /// <summary>进展序号：仅在真实进展状态变化上递增（排除常态的 Waited 与 ExecuteSelected），供诊断观测。</summary>
     public long ProgressSequence => _progressSequence;
-    /// <summary>
-    /// 把 <see cref="ProgressSequence"/> 推到当前值的那一次状态变化的种类（**`Waited` 与 `ExecuteSelected` 都不算**）。
-    /// </summary>
-    /// <remarks>
-    /// 只给日志用，供诊断区分是重试、跳过、确认还是被 forced 请求打断。
-    /// **种类不参与"变没变"的比较**（比较维度是 `ProgressSequence`）：拿种类去比就等于每帧一行。
-    /// </remarks>
+    /// <summary>推动 <see cref="ProgressSequence"/> 递增的状态变化种类，仅用于日志。</summary>
     public PlanTransitionKind LastProgressKind { get; private set; }
-    /// <summary>
-    /// 最近一次状态变化的时刻（帧时间轴毫秒）。plan 结束时它就是这个 plan 的结束时刻。
-    /// 给宿主的重触发节流用（`PlanCoordinator.Request`）：一个刚中止的 plan 不让立刻原样重来，
-    /// 见那里的注释。**直接读字段而不是翻 `_history`**：`Snapshot` 的那次 `AsReadOnly()` 会分配，
-    /// 而这条路径在每帧的触发规则上。
-    /// </summary>
+    /// <summary>最近一次状态变化的帧时间戳（直接读取字段，避免经 Snapshot.History 分配），供重触发节流使用。</summary>
     public long LastTransitionMs { get; private set; }
     // 预算还没起算就不报（null）；起算后按"剩余预算 + 上一帧时刻"推算，让诊断看到的是当前节奏下的用尽时刻。
     private long? ProjectedStepDeadlineMs => State != PlanState.Active || !_stepBudgetArmed ? null : _stepTickMs + (_stepBudgetMs - _stepElapsedMs);
@@ -108,13 +88,7 @@ internal sealed class ActivePlan
             _countdownBindingMs = frame.Encounter.CountdownRemainingMs;
         Add(PlanTransitionKind.Activated, nowMs);
     }
-    // canAct 由编排层给：这一步此刻能不能真的动（动画锁清零、没读条、本周期没被关闸，GCD 步骤还要 GCD 进排队窗口）。
-    // 预算只在这些帧里走——不然一个刚进最前面的 GCD 步骤会把 1 秒全烧在等 GCD 转好上，永远等不到自己那一拍。
-    //
-    // **还要叠加本状态机自己的"轮到我了没有"（`IsEligible`）**：声明了倒计时偏移的步骤（opener 的第一步）
-    // 在倒计时到点之前本来就不该出手，那段时间不是"等不到机会"，而是"时机没到"。
-    // 只看物理条件的话，倒计时一开始就激活的 opener 会拿 13 秒的等待去烧 1 秒的步骤预算，
-    // 到点时 plan 早就 StepTimedOut 中止了——**技能一次都放不出去**。
+    // 仅在物理可执行且 IsEligible 为真时消耗步骤预算，避免把倒计时或 GCD 等待计入步骤超时。
     public void CheckBoundaries(CombatFrame frame, long nowMs, bool canAct)
     {
         if (State != PlanState.Active) return;
@@ -145,10 +119,7 @@ internal sealed class ActivePlan
         return true;
     }
 
-    // 倒计时事实的逐帧观测。**取消与归零必须分开**：`CountdownRemainingMs` 消失本身不说明是哪一种，
-    // 唯一可用的证据是"消失前最后读到多少"——归零前一定会读数掉到接近 0，取消则停在任意值。
-    //
-    // 没有这一档的话，`IsEligible` 把 null 一律当 0，若倒计时中途被取消会导致 opener 误开怪。
+    // 倒计时观测：区分自然归零与中途取消，防止取消后将 null 当作 0 而误触发 opener。
     public void ObserveCountdown(in CombatFrame frame)
     {
         if (State != PlanState.Active || Step.CountdownOffsetMs is null)
@@ -213,8 +184,7 @@ internal sealed class ActivePlan
     public void Fail(PlanAbortReason reason, long nowMs, ActionKind? kind)
     {
         if (State != PlanState.Active) return;
-        // 道具/药水：失败原因作者分不出来（背包里没有、正在复唱、服务器没认），处理方式却都一样——
-        // 跳过本步、plan 继续。所以这类失败由宿主兜底，作者声明的 FailurePolicy/MaxRetries 对它们不生效。
+        // 道具/药水失败统一跳过，不受 FailurePolicy/MaxRetries 控制。
         if (kind is ActionKind.Item or ActionKind.Potion) { Skip(nowMs); return; }
         if (Step.FailurePolicy == PlanFailurePolicy.Retry && _retryCount < Step.MaxRetries) { _retryCount++; _previousOutcome = PlanPreviousOutcome.Retrying; ResetStepBudget(nowMs); Add(PlanTransitionKind.Retry, nowMs); return; }
         if (Step.FailurePolicy == PlanFailurePolicy.Skip) { Skip(nowMs); return; }
@@ -227,17 +197,7 @@ internal sealed class ActivePlan
     private void ResetStepBudget(long nowMs) { _stepBudgetMs = ActionStepBudgetMs; _stepElapsedMs = 0; _stepBudgetArmed = false; _stepTickMs = nowMs; _lastIntentKind = null; _lastIntentLane = null; }
     public void Abort(PlanAbortReason reason, long nowMs) { if (State != PlanState.Active) return; AbortReason = reason; State = PlanState.Aborted; Add(PlanTransitionKind.Aborted, nowMs); }
     public void Cancel(PlanCancellationReason reason, long nowMs) { if (State != PlanState.Active) return; _cancellationReason = reason; _bound = null; State = PlanState.Cancelled; Add(PlanTransitionKind.Cancelled, nowMs); }
-    // 打断：本步不再等那次 attempt 的结算，把当前步骤交回求值。
-    //
-    // 清 `_bound` 是唯一必需的副作用——`IsEligible` 的守卫就是它，不清的话这一步此后恒不 eligible，
-    // plan 会卡在同一步直到 attempt 三秒后超时（"按了应急热键之后起手就不动了"就是这个形态）。
-    // 刻意不置"下帧重评"标志：那会绕过 `IsEligible`，让在途的旧 attempt 继续推进同一个步骤，
-    // 同一步骤可能被推两步。
-    //
-    // 预算必须一起重开，否则按已烧掉的时间算账，下一帧就跑进 `Fail(StepTimedOut)`；
-    // `_lastIntentKind` / `_lastIntentLane` 要在重置后装回去——它们决定 `CanStepAct` 里
-    // "GCD 步骤要等 GCD 进排队窗口"那条豁免，清掉会让等窗口的时间照烧预算（与 spec plans:55
-    // "窗口关闭属于等待、不 Abort"相悖）。`_heldCycleThisStep` 与 `AdvanceStep` 一样清掉。
+    // 打断本步：清除 _bound 释放步骤，重置预算并保留 _lastIntentKind/_lastIntentLane 以维持 GCD 窗口豁免。
     public void Interrupt(long nowMs)
     {
         if (State != PlanState.Active) return;

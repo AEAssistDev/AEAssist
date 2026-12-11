@@ -8,8 +8,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace AEAssist4.Analyzers;
 
 /// <summary>
-/// 扫描 [Service] 标记的类，生成 ServiceRegistrar.AddGeneratedServices(IServiceCollection) partial 实现，
-/// 取代手写 services.AddXxx。
+/// 扫描 <c>[Service]</c> 标记的类型，生成 <c>ServiceRegistrar.AddGeneratedServices</c> 的 partial 实现。
 /// </summary>
 [Generator]
 public sealed class ServiceRegistrationGenerator : IIncrementalGenerator

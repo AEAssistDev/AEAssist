@@ -7,15 +7,9 @@ using Dalamud.Interface.Utility.Raii;
 namespace AEAssist4.ImGuiEx.Layout;
 
 /// <summary>
-/// 卡片式容器：圆角填充背景 + 细边框 + 可选标题（强调色竖条 + 标题 + 分隔线）。
-/// 内容绘制在独立子窗口中，可用宽度被约束为卡片宽度减去左右内边距。
-/// 背景/边框/标题画在父窗口 DrawList 上，始终垫在子窗口内容之下。
+/// 卡片式容器（圆角背景 + 边框 + 可选标题），内容绘制在受约束的独立子窗口中。
+/// 子窗口 ID 与高度缓存均按 <see cref="Id"/>（缺省取 <see cref="Label"/>）索引，调用方可每帧新建实例。
 /// </summary>
-/// <remarks>
-/// 内容区子窗口的 ImGui ID 由 <see cref="MakeId"/> 从 <see cref="Id"/>（缺省取 <see cref="Label"/>）派生，
-/// 高度按同一个 id 缓存在 <see cref="CardHeightCache"/>，两者都不是实例字段：
-/// 调用方可以每帧 `new Card`，状态全在参数与缓存里。
-/// </remarks>
 public class Card
 {
     /// <summary>卡片强调色（标题竖条、边框高亮）。</summary>
@@ -56,19 +50,12 @@ public class Card
     public static float ChromeHeight(bool withLabel = false)
         => PadY * 2 + (withLabel ? ImGui.GetTextLineHeight() + 11f * ImGuiHelpers.GlobalScale : 0f);
 
-    /// <summary>
-    /// 由 id / label 派生内容区子窗口的 ImGui 标识。
-    /// 纯函数：不读 ImGui 状态、不带静态计数器，同一个 (id, label) 恒定映射到同一个 ImGui ID。
-    /// </summary>
-    /// <param name="id">显式标识；非空时优先。</param>
-    /// <param name="label">标题；id 为空时用它。</param>
-    /// <exception cref="InvalidOperationException">id 与 label 都为空——没有标识就没有稳定的 ID。</exception>
+    /// <summary>由 id / label 派生内容区子窗口的稳定 ImGui 标识；两者均为空时抛异常。</summary>
     public static string MakeId(string? id, string? label)
     {
         var key = !string.IsNullOrEmpty(id) ? id : label;
 
-        // 没有标识时 ID 每帧都变（滚动位置丢失），或与同窗口的另一张无名卡片撞 ID。
-        // 在任何压栈之前抛出，ImGui 栈不会被留在半空，代价只是这一帧没有卡片。
+        // 在压栈前校验标识，避免无名卡片每帧撞 ID 或丢滚动位置。
         if (string.IsNullOrEmpty(key))
             throw new InvalidOperationException("Card needs a stable id: set Card.Id (or Card.Label) to a non-empty value.");
 

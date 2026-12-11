@@ -239,7 +239,7 @@ public sealed record UiControl(
     /// <summary>控件所属分段的标题 i18n key；null 或空串表示不属于任何段。</summary>
     public string? SectionKey { get; init; }
 
-    /// <summary>读取旧的有序列表时丢弃已移除的选项，保留仍有效的项及其顺序。</summary>
+    /// <summary>读取已保存的有序列表时丢弃已移除的选项，保留仍有效的项及其顺序。</summary>
     public bool DiscardUnknownListOptionsOnLoad { get; init; }
 
     /// <summary>浮层紧凑模式使用的短标题 i18n key；null 表示回退使用 <see cref="LabelKey"/>。</summary>
@@ -326,32 +326,18 @@ public sealed record RotationHotkey(
     public IReadOnlyList<UiDependency> Conditions { get; } = Conditions ?? [];
 
     /// <summary>
-    /// 自定义图标：宿主 <c>Resources/</c> 目录下的相对路径（如 <c>Spells/Potion.png</c>），
-    /// 供"没有单一技能 id 的热键"使用（起手序列、预设、调试命令等）。null 或空串表示没有自定义图标，
-    /// 宿主按 <see cref="IconId"/> 或绑定指向的动作推导。
-    /// <para>只是展示层标识：不允许绝对路径、URI 或 <c>..</c>；解析失败只影响显示，不影响校验、冻结与派发。</para>
-    /// <para>用 <c>init</c> 属性而不是构造器参数：加参数会改变主构造器 arity，已编译的包加载不上。</para>
+    /// 自定义图标相对路径（相对宿主 <c>Resources/</c>，如 <c>Spells/Potion.png</c>）；
+    /// 仅作展示标识（禁止绝对路径、URI 或 <c>..</c>），解析失败不影响派发；使用 <c>init</c> 保持主构造签名兼容。
     /// </summary>
     public string? IconFile { get; init; }
 
     /// <summary>
-    /// 图标来源的动作 id：宿主取这个游戏动作的技能图标（如猛者强击 <c>101</c>）。
+    /// 图标来源动作 ID（0 表示未指定；优先级低于 <see cref="IconId"/>、高于绑定反查），仅作展示标识；使用 <c>init</c> 保持主构造签名兼容。
     /// </summary>
-    /// <para>
-    /// 用于绑 <see cref="BindingKind.Mutation"/> / <see cref="BindingKind.Command"/> 的热键：它们没有
-    /// <see cref="BindingKind.PriorityRequest"/> 的动作可反查，而作者清楚这条热键说的是哪个技能。
-    /// 与 <see cref="IconId"/> 的分工是写哪个数字：<see cref="IconId"/> 要图标 id（随版本变的一串数字），
-    /// 这里写动作 id（作者本来就在动作目录里写着它），宿主自己查 Action 表换成图标。
-    /// </para>
-    /// <para>优先级在 <see cref="IconId"/> 之后、绑定反查之前；0 表示作者未指定。只是展示层标识，取不到不影响派发。</para>
-    /// <para>用 <c>init</c> 属性而不是构造器参数，理由同 <see cref="IconFile"/>。</para>
     public uint IconActionId { get; init; }
 }
 
 // ─────────────────────────── 浮层窗格 ───────────────────────────
-// `OverlayPaneKind` 与 `OverlayPane` 同文件是"紧密相关的纯值/枚举"例外：这个枚举只回答
-// "这一格的键从哪个列表取"，没有第二个读者。`UiControlKind` + `UiControl`、
-// `HotkeyChord` + `RotationHotkey` 也按同一条判据放。
 
 /// <summary>浮层窗格装的是哪一类项：它表达"键从哪个列表取"，不表达"怎么画"。</summary>
 public enum OverlayPaneKind
@@ -362,11 +348,7 @@ public enum OverlayPaneKind
     Hotkeys = 1
 }
 
-/// <summary>浮层上的一个窗格：装哪一类项、装哪几个、默认每行几个。宿主按它建一个 ImGui 窗口并配一份布局存档。</summary>
-/// <remarks>
-/// 窗格尺寸与按钮尺寸**不是**声明面：窗格用 ImGui 的 `AlwaysAutoResize` 跟随内容，按钮按自己的文本或
-/// 图标定尺寸。作者能决定的只有"一行摆几个"（<see cref="DefaultPerRow"/>），因为那决定的是排布而不是大小。
-/// </remarks>
+/// <summary>浮层窗格配置：指定窗格装入控件或热键及其每行数量，尺寸由渲染器自适应内容。</summary>
 public sealed record OverlayPane(
     // 窗格键（同一份 <see cref="RotationUi"/> 内唯一；浮层的布局存档与窗口 ID 都用它）。
     string Key,
@@ -419,8 +401,7 @@ public sealed record RotationUi(
     /// <summary>优先级请求模板（null 归一化为空列表）。</summary>
     public IReadOnlyList<PriorityRequestTemplate> PriorityRequests { get; } = PriorityRequests ?? [];
 
-    /// <summary>浮层窗格声明；空列表表示"不声明"，由宿主合成两个窗格（那是宿主的合成策略，不是契约的默认值）。
-    /// 用 <c>init</c> 属性：放进位置参数会让已编译包里的 <c>new RotationUi(...)</c> / <c>Deconstruct</c> 指向不存在的 arity。</summary>
+    /// <summary>浮层窗格声明；为空时由宿主按默认策略合成窗格（使用 <c>init</c> 保持主构造签名兼容）。</summary>
     public IReadOnlyList<OverlayPane> Panes { get; init; } = [];
 
     /// <summary>具名预设（null 归一化为空列表）。</summary>

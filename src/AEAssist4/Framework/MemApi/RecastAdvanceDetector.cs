@@ -1,21 +1,14 @@
 namespace AEAssist4.Framework.MemApi;
 
 /// <summary>
-/// 一个复唱组在某一帧的读数快照：这个组里最后一次触发它的动作 id，以及资源条已攒量（秒）。
-/// 只放判"这个组刚被重新触发过吗"所需的两个字段——其余读数与这件事无关。
+/// 复唱组在单帧的读数快照（最后触发动作 ID 与资源条已攒量），用于反查动作序号推进对应的动作。
 /// </summary>
 public readonly record struct RecastGroupSnapshot(uint ActionId, float Elapsed);
 
 /// <summary>
-/// 从"复唱组读数快照的前后差异"里判断这一帧是哪个动作被重新触发了。
+/// 纯函数复唱推进检测器：从前后帧复唱组快照差异反查触发动作的组号。
+/// 游戏动作序号不带动作 ID，且同动作连发时 ActionId 不变，故需同时检测 ActionId 变化与资源条回退。
 /// </summary>
-/// <remarks>
-/// 存在的理由：游戏只给一个"玩家动作序号"（单调计数器），它只说"用了一个动作"、不说是哪个，
-/// 所以必须拿复唱组反查一次真实 id。只认 `ActionId` 变化不够：**同一个动作在同一个组里连续两发**
-/// 时值一字不变，认不出来——后果是那一发 attempt 挂满 3000ms 才超时，期间它把 GCD lane /
-/// oGCD lane 关死、把 plan 卡在同一步、把整帧停掉，所以还要看资源条回退。
-/// 纯函数：只吃两份快照，不碰 FFXIVClientStructs，判据因此可以被直接驱动。
-/// </remarks>
 public static class RecastAdvanceDetector
 {
     /// <summary>复唱组的组数上限（`ActionManager` 那张定长表的长度）。</summary>
@@ -45,10 +38,8 @@ public static class RecastAdvanceDetector
         if (Signal(previous, current, gcdGroup) != SignalNone)
             return gcdGroup;
 
-        // 其余组分两轮：先把"换了动作"的组找出来，找不到再退到"同一动作又打了一发"。
-        // 分级而不是一起比，是因为资源条回退还有第二个成因——游戏自己重置某个冷却
-        // （诗人这边就是贤者的叙事谣用诗心重置伶牙俐齿/血腥射击那一族）。那种重置没有动作被用掉，
-        // 拿它当证据会认出一个没发生的动作；而"换了动作"不会被这种重置触发，所以它优先。
+        // 分两轮判定（ActionId 变化优先于资源条回退）：某些职业机制会重置冷却（资源条回退但未施放动作），
+        // 优先匹配 ActionId 变化可避免误认出未发生的重置动作。
         var elapsedDrop = NotFound;
         for (var group = 0; group < current.Length; group++)
         {
@@ -79,22 +70,14 @@ public static class RecastAdvanceDetector
             return SignalNone;
         if (now.ActionId != previous[group].ActionId)
             return SignalActionChanged;
-        // 同一个动作又打了一发：ActionId 一字不变，只有资源条被拉回去
-        // （GCD 清零、充能技扣掉一整层，见 MemApi/AGENTS.md 的"充能与复唱组"）。
-        // 组闲置时资源条只增不减，所以这一格不会把"什么都没发生"读成一次触发。
+        // 同动作连发时 ActionId 不变，依赖资源条回退检测（组闲置时资源条只增不减）。
         return now.Elapsed < previous[group].Elapsed - RetriggerEpsilonSeconds ? SignalElapsedDrop : SignalNone;
     }
 }
 
 /// <summary>
-/// 复唱组读数基线：持有"**上一帧**观测到的各组读数"，并在游戏的动作序号推进的那一帧回答
-/// "是哪个组刚被重新触发"（判据本体是 <see cref="RecastAdvanceDetector"/>，这里只管基线换 generation）。
+/// 复唱组读数基线：每帧无条件更新上一帧观测，保证同动作连发时能对比到动作落地前的高位读数。
 /// </summary>
-/// <remarks>
-/// 换基线的规则是每一帧都换。
-/// 若只在序号推进的那一帧换基线，当"同一动作连续两发且中间没有别的动作"时，基线会停留在上一发刚把资源条归零的一侧，
-/// 导致无法通过资源条回退识别再次触发；每帧更新基线才能保证对比到动作落地前的高位读数。
-/// </remarks>
 public sealed class RecastGroupBaseline
 {
     private readonly RecastGroupSnapshot[] _previous = new RecastGroupSnapshot[RecastAdvanceDetector.GroupCapacity];

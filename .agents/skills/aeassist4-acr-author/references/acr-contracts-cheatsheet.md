@@ -1,21 +1,29 @@
 # AEAssist4 ACR Contracts Cheatsheet
 
-Concise ABI reference for external ACR authors (`AEAssist4.CombatRoutine.Contracts`).
+Concise ABI reference for external ACR authors (`AEAssist4.CombatRoutine.Contracts`) and shared helpers (`AEAssist4.ACR.Common`).
 
-## 1. `ICombatFrame` Surface
+## 1. Package Entry, ABI Version & Fluent `Rotation`
+
+- **Contract ABI handshake**: `CombatRoutineContractVersion.Current` (`2`), `MinSupported` (`1`). Declare `[assembly: CombatRoutinePackage("<PackageId>")]` (optional `ContractVersion`, defaults to `Current`) and implement `IRoutinePackage` (`PackageId`, `GetRotations()`, `CreateRotation(RotationId)`).
+- **Fluent `Rotation` builder** (`Rotation.Create()`):
+  - Decision & actions: `.ActionCatalog(...)`, `.Resolver(ResolverLane, [name,] handler)`, `.Plans([...])`, `.Command([name,] handler[, CommandSpec])` (`CommandSpec` + `CommandParameterSpec` for typed timeline arguments via `context.TryGetArgument`).
+  - Host integration: `.Facts(params RotationFactDeclaration[])` (write via `context.SetFact`, read via `context.TryGetValue`), `.Mitigation(cb)`, `.TankBusterMitigation(cb[, includePartyTargets])`, `.AoeTargeting(cb)`.
+  - Lifecycle & UI: `.OnEnter(...)`, `.OnExit(...)`, `.OnUpdate(...)`, `.Events(...)`, `.OnDispose(...)`, `.Ui(RotationUi)`, `.CustomUi(params ICustomUiTab[])`, `.StandalonePanels(params IAcrStandalonePanel[])`.
+
+## 2. `ICombatFrame` Surface
 
 ### Available Per-Frame Partitions
-- `Header`: `SampledAtMs`, `FrameSequence`, `RuntimeSessionId`
-- `Player`: `ObjectId`, `Job`, `Level`, `Role`, position/rotation/hitbox, `CurrentHp`/`MaxHp`, `CurrentMp`/`MaxMp`, `IsCasting`/`CastActionId`/`CastRemainingMs`, `IsMoving`, `IsDead`, `InCombat`, `CurrentTargetObjectId`
+- `Header`: `SampledAtMs`, `TerritoryId`, `RuntimeSessionId`, `SamplerGeneration`
+- `Player`: `ObjectId`, `JobId`, `Level`, `Role`, `PositionYalms`, `FacingRadians`, `HitboxRadiusYalms`, `CurrentHp`/`MaxHp`, `CurrentMp`/`MaxMp`, `Combo` (`LastActionId`, `RemainingMs`), `IsMoving`, `IsCasting`/`CastActionId`/`CastRemainingMs`, `IsDead`, `InCombat`, `CurrentTargetObjectId`
 - `CurrentTarget`: `ObjectId`
-- `Party`: `ReadOnlyMemory<PartyMemberSnapshot>` (slot `1..8`, `ObjectId`, `JobId`, `Role`, `Level`, HP/MP, position/hitbox, casting, targetable, dead)
-- `Entities`: `ReadOnlyMemory<EntitySnapshot>` (position/hitbox, casting, targetable, hostile, dead, `InCombat`, HP/MP, `CurrentTargetObjectId`, `IsDummy`, `IsBoss`, shield%)
-- `Statuses`: `ReadOnlyMemory<StatusSnapshot>` (`TargetObjectId`, `StatusId`, `SourceObjectId`, `RemainingMs`, `Stacks`, dispellable)
-- `ActionStates`: `ReadOnlyMemory<ActionStateSnapshot>` (resolved ID, `Availability`, `IsUnlocked`, `IsUsable`, cooldown, charges, recast group, cast/range, `NativeAcceptedTargetObjectId`)
+- `Party`: `ReadOnlyMemory<PartyMemberSnapshot>` (slot `1..8`, `ObjectId`, `JobId`, `Role`, `Level`, HP/MP, position/facing/hitbox, casting, `IsTargetable`, `IsDead`)
+- `Entities`: `ReadOnlyMemory<EntitySnapshot>` (position/facing/hitbox, casting, `IsCastInterruptible`, `CastTargetObjectId`, `IsTargetable`, `IsHostile`, `IsDead`, `InCombat`, HP/MP, `CurrentTargetObjectId`, `IsDummy`, `IsBoss`, `ShieldPercent`, `IsPlayerCharacter`, `BattleNpcNameId`, `IsAllianceMember`, `Role`, `FateId`, `IsHuntMark`, `IsTreasureHuntEnemy`, `AttackMarkerNumber`, `HasIgnoreMarker`)
+- `Statuses`: `ReadOnlyMemory<StatusSnapshot>` (`TargetObjectId`, `StatusId`, `SourceObjectId`, `RemainingMs`, `Stacks`, `CanDispel`)
+- `ActionStates`: `ReadOnlyMemory<ActionStateSnapshot>` (`ActionKey`, `Availability`, `CanonicalId`, `ResolvedId`, `IsUnlocked`, `IsUsable`, `IsOffCooldown`, `IsResourceSufficient`, cooldown, charges, recast group, cast/range, `NativeAcceptedTargetObjectId`)
 - `frame.IsActionTargetReachable(actionKey, targetObjectId)`: frame-cached native range + LoS check (`null` if unavailable)
-- `Encounter`: `InCombat`, `CombatElapsedMs`, `CountdownRemainingMs`, territory/duty ID, `DutyState`, weather, `IsPvp`, `IsHighEndDuty`, `IsLevelSynced`, `SyncedLevel`, boss fight / duty / deep dungeon, `IsBetweenAreas`
-- `JobGauge`: `frame.JobGauge?.Bard` / `.Machinist` / `.Warrior` / `.WhiteMage` / etc. (`null` if missing or mismatched)
-- `ExecutionWindow`: `CanSubmitGcd`, `CanSubmitOgcd`, `GcdRemainingMs`, `GcdDurationMs`, `AnimationLockMs`, `WeavesThatFit`, `RemainingWeaveCapacity`, `GcdCycle`
+- `Encounter`: `InCombat`, `CombatElapsedMs`, `CountdownRemainingMs`, `TerritoryId`/`ContentId`, `DutyState`, `WeatherId`, `IsPvp`, `IsHighEndDuty`, `IsLevelSynced`, `SyncedLevel`, `InBossBattle`, `InMission`, `InDeepDungeon`, `IsBetweenAreas`, `IsDutyStarted`, `IsDungeon`, `ActiveFateId`
+- `JobGauge`: `frame.JobGauge?.Bard` / `.Machinist` / `.Warrior` / `.WhiteMage` / `.Pictomancer` / etc. (`null` if missing or mismatched)
+- `ExecutionWindow`: `GcdCycle`, `GcdDurationMs`, `GcdRemainingMs`, `GcdQueueOpenMs`, `AnimationLockRemainingMs`, `EstimatedLatencyMs`, `SafetyMarginMs`, `WeaveLockBudgetMs`, `WeavesThatFit`, `AllowedWeaves`, `ConfirmedWeaveCount`, `SubmittedWeaveReservations`, `SubmittedReservations`, `RemainingWeaveCapacity`, `CanSubmitGcd`, `OgcdQueueOpen`, `CanSubmitOgcd`, `CanSubmitIdleOgcd`, `SecondHalfOpen`, `ClosedForCycle`, `PrePullOpenMs`
 - `Events`, `ExecutionHistory`, `PriorityRequestHistory`, `TargetMemory`, `EnemyList`, `BlockedTargets`, `AoeTargeting`, `AutoMitigationEnabled`, `BurstDisabled`, `AoeDisabled`
 
 ### Missing Fields (Do Not Branch On)
@@ -27,39 +35,41 @@ Concise ABI reference for external ACR authors (`AEAssist4.CombatRoutine.Contrac
 | Condition bitflags (mounted/cutscene/bound) | Only `Encounter.IsBetweenAreas`; control effects appear in `Statuses` |
 | Interactive sub-kinds, enmity table, ground AoE telegraphs | No source |
 
-## 2. `FrameQuery` & `AEAssist4.ACR.Common` Helpers
+## 3. `FrameQuery` & `AEAssist4.ACR.Common` Helpers
 
-- `FrameQuery.IsCurrentTargetInCombat(frame)`
-- `FrameQuery.Action(frame, key)` / `ActionReady(frame, key)` / `ActionReadySoon(frame, key, withinMs)` / `ActionReadyForExplicitTarget(frame, key)`
-- `FrameQuery.Status(frame, targetId, statusId)` / `OwnedStatusRemaining(frame, targetId, statusId[, secondStatusId])` / `HasOwnedStatus(frame, statusId)`
-- `FrameQuery.TryFindEntity(frame, objectId, out entity)` / `TryCurrentEntity(frame, out entity)` / `TryPartyEntity(frame, slot, out member)`
-- `FrameQuery.HpPercent(...)` / `MpPercent(...)` / `HitboxDistanceYalms(...)` / `RecentlyUsedAction(frame, key, windowMs)`
-- From `AEAssist4.ACR.Common`:
-  - `ActionReadyQuery.IsReady(frame, entry)` / `IsOffCooldownForCommand(frame, entry)` / `TryReadyResolved(...)` / `TryReadyByResolved(...)`
-  - `TargetQuery.TryAttackTarget(frame, out target, out nativeTargetId, maxRangeYalms)` / `CountHostileInCircle(...)`
-  - `PartyQuery`, `RaidBuffQuery`, `RangedMitigationQuery`, `RoutineGuard`
+- `FrameQuery` (`in TFrame frame` zero-boxing helpers):
+  - Combat & target: `IsCurrentTargetInCombat(in frame)`, `TryFindEntity(in frame, objectId, out entity)`, `TryCurrentEntity(in frame, out entity)`, `TryPartyEntity(in frame, in PartyMemberSnapshot member, out EntitySnapshot entity)`, `HasAttackableTarget(in frame)`, `CurrentTargetIsDummy(in frame)`
+  - Actions & cooldowns: `Action(in frame, key)`, `ActionReady(in frame, key)`, `ActionReadySoon(in frame, key, withinMs)`, `ActionReadyForExplicitTarget(in frame, key)`, `ActionOffCooldown(in frame, key)`, `ActionResourceSufficient(in frame, key)`, `ActionBlockedBy(in frame, key)`, `RecentlyUsedAction(in frame, key, windowMs)`
+  - Statuses & casts: `Status(in frame, targetId, statusId)`, `OwnedStatusRemaining(in frame, targetId, statusId[, secondStatusId])`, `HasOwnedStatus(in frame, statusId)`, `HasDispellableDebuff(in frame, targetId)`, `PlayerCastRemainingMs(in frame)`, `CastRemainingMs(in frame, objectId)`
+  - Geometry & vitals: `CountHostileHits(in frame, shape)`, `CountNearTarget(in frame, radiusYalms)`, `HpPercent(...)`, `MpPercent(...)`, `HitboxDistanceYalms(...)`
+- `AEAssist4.ACR.Common` (`Private="true"`):
+  - Priority & trace: `PriorityRule<TContext>`, `PriorityChain.Evaluate(...)` (`ref struct` zero-alloc chain), `DecisionTraceRing`
+  - Timeline projection: `AcrTimelineView` (`Refresh`, `FightRemainingMs`, `IsDotBlacklisted`, `BurstAllowanceAt`/`IsBurstAllowed`, `IsDowntimeAt`, `NextAllowedBurstInMs`, `NextDowntimeInMs`, `TargetDespawnMs`)
+  - Queries & guards: `ActionReadyQuery.IsReady(frame, entry)` / `IsOffCooldownForCommand(frame, entry)` / `TryReadyResolved(...)` / `TryReadyByResolved(...)`, `TargetQuery.TryAttackTarget(...)` / `CountHostileInCircle(...)`, `PartyQuery`, `RaidBuffQuery`, `RangedMitigationQuery`, `RoutineGuard`
+  - Author UI & debug panel: `AcrStandardUiBuilder`, `PriorityDebugPanelBase`, `PriorityDebugSnapshot`
 
-## 3. `ExecutionWindow` & Submission Rules
+## 4. `ExecutionWindow` & Submission Rules
 
 - **At most 1 action submission per frame**.
-- `WeavesThatFit = floor((GcdRemaining - AnimationLock - Latency - SafetyMargin) / 600ms)`.
-- During the GCD queue window (`500ms` before GCD end), `CanSubmitOgcd == false`.
-- `WeaveTiming.Asap` vs `WeaveTiming.SecondHalf` (wait until `GcdRemaining <= (GcdDuration - animLockEst) / 2`).
-- Only `PrePull: true` actions are accepted during countdown before the pull window.
+- `WeavesThatFit = floor((GcdRemaining - AnimationLockRemaining - Latency - SafetyMargin) / WeaveLockBudgetMs)` (`600ms` default budget).
+- During the GCD queue window (`GcdQueueOpenMs`), `CanSubmitOgcd == false`.
+- `WeaveTiming.Asap` vs `WeaveTiming.SecondHalf` (wait until `SecondHalfOpen`).
+- Only `PrePull: true` intents are accepted during countdown within `PrePullOpenMs`; `AllowIdleOgcd: true` permits oGCDs when `CanSubmitIdleOgcd` holds.
 
-## 4. `RotationUi` 3 Binding Tiers & `ActionCatalogKey`
+## 5. `RotationUi`, Bindings & `ActionCatalogKey`
 
 | BindingKind | Decision Owner | Runtime Behavior |
 |---|---|---|
 | `PriorityRequest` | Declaration | Fixed pure-value action template + target |
 | `Mutation` | Declaration | Writes fixed `SettingValue` to declared setting key (visible next frame) |
-| `Command` | Code | Callback reads `ICombatFrame` and returns `Execute` / `Completed` / `Rejected` / `RequestPlan` |
+| `Command` | Code | Callback reads `ICombatFrame` + `INamedCommandContext` and returns `Execute(intent)` / `Completed` / `Rejected` / `Request(PlanRequest)` / `SuppressBurstFor(durationMs)` |
 | (`Preset`) | Declaration | Applies an ordered list of declared `NamedSettingMutation` keys |
 
+- **UI extensions**: `UiControl.ShortLabelKey` for compact overlay buttons, `RotationUi.Changelog` (`RotationChangelogEntry`), `Rotation.StandalonePanels` (`IAcrStandalonePanel`).
 - **`ActionCatalogKey` vs raw `uint`**: Use `ActionCatalogKey` everywhere in catalog declarations, `IntentBuild`, `ActionReadyQuery`, timelines, and `ExecutionHistory`. Reserve raw `uint` IDs for `CanonicalId` declaration, status IDs, and `CastActionId`.
 - **Setting access errors**: `ReadBool`/`ReadInt`/`ReadFloat`/`ReadString`/`ReadOption`/`ReadStringList`/`ReadSteps` throw `SettingAccessException` on undeclared keys or mismatched kinds -> `PackageResultReason.SettingFault` disables the rotation until reload.
 
-## 5. `AEAS0001`–`AEAS0011` Analyzer Rules
+## 6. `AEAS0001`–`AEAS0011` Analyzer Rules
 
 | ID | Rule |
 |---|---|

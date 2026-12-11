@@ -10,7 +10,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 框架级技能页面及旧有序列表的恢复。
+// 框架级技能页面与兼容有序列表的恢复。
 public sealed class ActionSettingsTests
 {
     [Fact]

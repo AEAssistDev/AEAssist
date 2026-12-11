@@ -12,8 +12,7 @@ public sealed class CombatRoutineSettings
     public string SelectedRotationKey { get; set; } = string.Empty;
     public string LastReloadFolder { get; set; } = string.Empty;
     public bool AuthoringDiagnosticsExpanded { get; set; } = true;
-    // 详细日志：打开就把 CoreLogger 的最低级别降到 Debug。存在的理由是 Release 构建默认不收 Debug，
-    // 而"把日志交回来排查"这件事不该要求用户专门去编一个 Debug 包。
+    // 详细日志：开启后将 CoreLogger 最低级别降到 Debug，便于 Release 包直接采集排查日志。
     public bool VerboseLog { get; set; }
     // 宿主插槽策略：允许常规决策占第三插（plan 里明确声明要第三插的步骤不受这个开关限制）。
     public bool AllowTripleWeave { get; set; }

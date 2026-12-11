@@ -428,11 +428,11 @@ public static class EvalAcrCommand
         private readonly JobId _job;
         private int _lastUseIndex;
 
-        // MCH overcap/waste
+        // 机工溢出/浪费
         private long _dcCmOvercapMs;
         private long _drillOvercapMs;
 
-        // PCT overcap/waste
+        // 画家溢出/浪费
         private long _livingMuseOvercapMs;
         private int _expiredProcs;
         private bool _prevStarryReady;
@@ -440,13 +440,13 @@ public static class EvalAcrCommand
         private bool _prevSubtractive;
         private bool _prevMonochrome;
 
-        // WAR overcap & uptime
+        // 战士溢出与覆盖率
         private long _infuriateOvercapMs;
         private long _onslaughtOvercapMs;
         private int _surgeSamples;
         private int _surgeActive;
 
-        // WHM DoT / Lily / SacredSight waste
+        // 白魔 DoT/百合/圣视浪费
         private long _lilyOvercapMs;
         private int _expiredSacredSight;
         private bool _prevSacredSight;
@@ -454,7 +454,7 @@ public static class EvalAcrCommand
         private int _diaSamples;
         private int _diaActive;
 
-        // BRD uptime / waste
+        // 诗人覆盖率与浪费
         private bool _firstSong;
         private int _songSamples;
         private int _songActive;

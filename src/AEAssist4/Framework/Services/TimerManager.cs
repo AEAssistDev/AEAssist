@@ -5,20 +5,9 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.Framework.Services;
 
-// 延时任务管理器：基于最小堆的定时器，按框架更新驱动。
-//
-// **整条路径单线程，只跑在框架线程上**：`Wait` 在框架线程调，到期在框架线程的
-// `OnFrameworkUpdate` 里判，续体就在到期那一帧内、于框架线程上同步跑完。所以这里没有锁，
-// 也不该有——"求值 IsCompleted"与"登记续体"在同一线程上插不进别的代码，竞争没有发生的地方。
-//
-// 跨线程调用是**误用**，不是可以宽容的场景：`Wait` 与续体登记各有一道框架线程检查，违反了
-// 当场抛（见 `TimerDelayAwaiter.Register` 的注释）。不检查的后果不是崩，是静默丢定时器——
-// 这个 `PriorityQueue` 不是线程安全的，并发 Enqueue/Dequeue 会丢条目或损坏堆。
-//
-// 代价是续体在本帧内联执行：写长了会拖住本帧后续阶段（CombatRoutine 优先级 5、ModuleUpdate 6）。
-// 所以等待方在续体里只做该做的那点事，别顺手塞耗时逻辑。
-//
-// 内部采用最小堆实现，到期判定开销为 O(log n)。
+// 延时任务管理器：基于无锁单线程最小堆（O(log n)），由框架更新同步驱动。
+// 跨线程调用 Wait 或登记续体会触发 EnsureFrameworkThread 异常，避免破坏非线程安全的 PriorityQueue。
+// 续体在到期帧内联同步执行，等待方应保持轻量以避免拖慢同帧后续阶段。
 [Service]
 public sealed class TimerManager : IDisposable, IFrameworkUpdate
 {
@@ -35,9 +24,7 @@ public sealed class TimerManager : IDisposable, IFrameworkUpdate
         _dispatcher = dispatcher;
     }
 
-    // 释放时不再检查框架线程：`App.Shutdown` 先摘掉 `IFramework.Update` 订阅（`App.cs:128`）
-    // 再释放容器（`App.cs:137-138`），走到这里时到期路径已经不会被驱动了——这里是单线程模型里
-    // 唯一一个"不在框架线程上也无所谓"的入口，而那个无所谓由调用顺序保证。
+    // 释放时不再检查框架线程：App.Shutdown 先取消 IFramework.Update 订阅再释放容器，此时到期路径已停止。
     public void Dispose()
     {
         if (_disposed) return;

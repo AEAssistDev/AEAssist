@@ -18,11 +18,8 @@ public class SimulatedBardEffectDataTests
 
     // ── 跑一遍世界：声明真的接通了链路 ───────────────────────────────
 
-    // 自身 buff 一律提交给玩家自己（`ForObjectId(PlayerObjectId)`）：世界把状态挂到解析出来的那个目标身上，
-    // 提交给 7 的话 HawksEye 会挂在训练假人上，而 ACR 的 `HasOwnedStatus` 读的是「挂在自己身上、施加者也是
-    // 自己」。目标 DoT 那几条反之（见下一条用例）。鹰眼的低等级来源是重射（20% 概率），不是直线射击——直线
-    // 射击只消费它。这里按真概率采样（`ProcPermille = 200`）而非「每第 5 次」，只钉住「20% 是 200‰ 且真的
-    // 参与采样」，命中图案的统计门在 `SimulatedCombatWorldTests.HawksEyeProcIsSampledNotScheduledOnEveryThirdUse`。
+    // 自身 buff 须提交给玩家自己（`ForObjectId(PlayerObjectId)`），否则状态会挂在训练假人上导致 `HasOwnedStatus` 读不到。
+    // 鹰眼低等级来源是重射（20% = 200‰ 独立采样）；命中分布门在 `SimulatedCombatWorldTests.HawksEyeProcIsSampledNotScheduledOnEveryThirdUse`。
     [Fact]
     public void HeavyShotSamplesHawksEyeAtTwentyPercent()
     {
@@ -41,7 +38,7 @@ public class SimulatedBardEffectDataTests
         for (var use = 0; use < 20; use++)
         {
             Assert.True(world.TryUseAction(97, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
-            // 自身 buff 不许挂到木桩身上（提交的目标就是玩家自己）。
+            // 自身 buff 不得挂到训练假人身上（提交目标为玩家自己）。
             Assert.False(OwnsStatus(world, 7, 3861));
             world.Advance(2_500);
         }
@@ -89,11 +86,8 @@ public class SimulatedBardEffectDataTests
         Assert.True(OwnsStatus(world, PlayerObjectId, 125));
     }
 
-    // 同一条动作、两种量谱：灵魂之声够就授予 Blast Arrow Ready，不够就不授予——而动作本身照打（它自己的
-    // 可用性前提是 ≥ 20，那是另一回事）。同时钉住施加顺序：Apex Arrow 自己会把灵魂之声打掉
-    // （`AddSoulVoice(-100)`），而那条状态的条件是「灵魂之声 ≥ 80」；量谱效果必须先于状态施加，否则条件读到的
-    // 永远是打完之后的 0。提交给玩家自己（`PlayerObjectId`）：这是自身 buff，世界对「解析出来是自己」那一支
-    // 不判射程，所以不必铺训练假人。
+    // Apex Arrow 在灵魂之声 ≥ 20 时可打出并消耗全部灵魂之声，且仅当消耗前 ≥ 80 时才授予 Blast Arrow Ready；
+    // 量谱扣减必须先于状态施加判定。提交目标为 `PlayerObjectId`（自身 buff 不判射程）。
     [Fact]
     public void ApexArrowGrantsBlastArrowReadyOnlyAtHighSoulVoice()
     {

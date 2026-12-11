@@ -15,7 +15,7 @@ namespace AEAssist4.Simulation;
 // 免得"同一条规则有二十个可能各自变得不一致的版本"。
 //
 // 三条约束决定了这里的形状，改之前先读：
-//   1. 零分配、零间接调用：辅助方法只收 `ReadOnlySpan<T>`，键投影用值类型泛型约束
+//   1. 零分配、零间接调用：辅助方法只收 `ReadOnlySpan<T>`，键提取用值类型泛型约束
 //      `where TKeySelector : struct, IKeySelector<T, TKey>`，JIT 对每个 `T`/选择器特化并彻底内联，
 //      消除每帧热路径上的委托间接调用。
 //   2. 按下标走：表元素是值类型，经接口枚举（`foreach` over `IReadOnlyList<T>`）会装箱。

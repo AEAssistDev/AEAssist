@@ -8,12 +8,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 队伍抽象（`SimulatedPartySpec`）的账：队友按曲线累计、玩家的团辅乘上去、玩家自己的增伤乘不上去。
-// 外加队友给玩家的支援窗口（每 120 秒的 5~25 秒 +15%）：锚战斗开始、只乘玩家自己的伤害
-// （直伤 + DoT 快照）、不进威力账、不碰队友账。
-//
-// 这一组钉的是口径而不是数字：曲线口径错（比如爆发窗口按"每 100ms 推一次"算）不会抛，只会让
-// 训练分数的梯度偏一点点，而检测器就是这几条断言。
+// 队伍模型（`SimulatedPartySpec`）测试：队友曲线、团辅与自身增伤归属，以及支援窗口对直伤与 DoT 快照的口径。
 public class SimulatedPartyModelTests
 {
     // 默认口径：队友 3 × 210 = 630 DPS；每 120 秒的第 5~30 秒翻倍。
@@ -40,8 +35,7 @@ public class SimulatedPartyModelTests
         Assert.InRange(world.PartyDamage, TenSecondExpected - 0.01, TenSecondExpected + 0.01);
     }
 
-    // 窗口边界（5 秒 / 30 秒）与"推进被切碎"都不该改变累计值：它是绝对时间的函数，
-    // 不是"推了多少次"的函数。旧写法若按每次 Advance 的整段乘一个标志，切碎与不切碎会差出一大截。
+    // 窗口边界（5s / 30s）与推进步长切分均不改变累计值，结果仅随绝对时间变化。
     [Fact]
     public void TheAccrualIsIndependentOfHowTheAdvanceIsSplit()
     {
@@ -68,9 +62,7 @@ public class SimulatedPartyModelTests
         Assert.True(world.PartyBurstActive);
     }
 
-    // 战斗之声（141，+20% 直击率）是团辅 → 队友 ×1.05（直击倍率 1.25）。
-    // 猛者强击（125，+15%）是自身技 → 队友一点不涨。这一条把两类修正分得开：
-    // 只按"有没有声明过伤害修正"来算的话，两个世界会得到同一个数。
+    // 战斗之声（141，+20% 直击率）属团辅使队友 ×1.05；猛者强击（125，+15%）属自身增伤不影响队友。
     [Fact]
     public void PartyWideBuffsMultiplyTheAlliesWhileSelfBuffsDoNot()
     {
@@ -88,9 +80,8 @@ public class SimulatedPartyModelTests
         var expected = TenSecondExpected;
         Assert.InRange(plain.PartyDamage, expected - 0.01, expected + 0.01);
 
-        // 团辅在 `use + StatusLandDelayMs` 才落地（状态落地换代），所以头 300 ms 的队友伤害不吃 ×1.05。
-        // 前 0.3 秒 630 DPS、之后 4.7 秒 630 DPS、再 5 秒 1260 DPS（第 5 秒起是队友爆发窗）：
-        // 630×0.3 + (630×4.7 + 1260×5)×1.05 = 9913.05。改成"整段 ×1.05"就退回落地延迟之前的口径了。
+        // 团辅在 `use + StatusLandDelayMs` 后落地生效，头 300 ms 队友伤害不吃 ×1.05；
+        // 630×0.3 + (630×4.7 + 1260×5)×1.05 = 9913.05。
         var buffed = 630d * 0.3 + (630d * 4.7 + 1260d * 5) * 1.05;
         Assert.InRange(partyBuff.PartyDamage, buffed - 0.01, buffed + 0.01);
         Assert.InRange(selfBuff.PartyDamage, expected - 0.01, expected + 0.01);
@@ -141,8 +132,7 @@ public class SimulatedPartyModelTests
         Assert.Equal(125_000L, world.CombatElapsedMs);
     }
 
-    // 直伤走 `DamageMultiplierFor`：窗口内 ×1.15，窗口外原样。原始威力账两边逐位相同
-    //（`TotalPotency` 是 ACT/FFLogs 对照口径），加权威力账才把 +15% 记进去——判据读的是后者。
+    // 直伤走 `DamageMultiplierFor`：窗口内 ×1.15、窗口外原样；`TotalPotency` 保持未加权原始威力，加权威力单独统计。
     [Fact]
     public void TheSupportWindowMultipliesDirectDamageButNotThePotencyLedger()
     {
@@ -187,7 +177,7 @@ public class SimulatedPartyModelTests
         Assert.Equal(60L, outside.TotalDamageDealt);     // 3 × 20
         Assert.Equal(1.15, (double)inside.TotalDamageDealt / outside.TotalDamageDealt, 6);
 
-        // 窗口内的原始威力只进诊断账，不进原始威力账；加权威力账才是 1.15 倍。
+        // 窗口内原始威力仅计入诊断计数，不改变原始威力总计。
         Assert.Equal(60d, inside.PotencyInSupportWindow);
         Assert.Equal(0d, outside.PotencyInSupportWindow);
         Assert.Equal(69d, inside.WeightedDotPotency, 4);
@@ -195,8 +185,7 @@ public class SimulatedPartyModelTests
         Assert.Equal(1.15, inside.WeightedDotPotency / outside.WeightedDotPotency, 6);
     }
 
-    // 锚点是战斗开始，不是世界时间：15 秒倒计时里 `InCombat` 为 false，那段时间一点都不该算。
-    // 锚错了的症状是"开场 5 秒后只剩 10 秒增伤"，而且不会有任何断言红——除非钉住这一条。
+    // 支援窗口锚定战斗开始（`InCombat = true`），倒计时期间不计入。
     [Fact]
     public void TheSupportWindowIsAnchoredToTheCombatStartNotToTheCountdown()
     {
@@ -246,8 +235,7 @@ public class SimulatedPartyModelTests
         Assert.False(world.PartySupportActive);
     }
 
-    // 支援窗口是给玩家的：同一段推演里队友的三份账必须与 `SupportFactor = 1` 逐位相同。
-    // 两边都乘的话，同一份 15% 会被算两遍（玩家伤害一次、`PartyBuffDamage` 一次）。
+    // 支援窗口仅加成玩家伤害，队友三项伤害统计与 `SupportFactor = 1` 逐位一致。
     [Fact]
     public void TheSupportWindowDoesNotTouchThePartyLedger()
     {
@@ -299,8 +287,7 @@ public class SimulatedPartyModelTests
             AppliedStatuses = [new SimulatedAppliedStatus(DotStatusId, 45_000, Potency: 20f)]
         };
 
-    // 非周期支援窗（`party-follow`）：窗位由一张绝对时刻表给，周期字段整个不参与。
-    // 这张表就是"队友跟着我们解出来的爆发时段一起开爆发"那条世界事实。
+    // 非周期支援窗（`party-follow`）：直接按绝对时刻表开启与关闭，周期字段不参与计算。
     [Fact]
     public void AnAbsoluteSupportWindowTableReplacesTheCycle()
     {

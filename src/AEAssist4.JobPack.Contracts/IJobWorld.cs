@@ -2,8 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack;
 
-// 一个职业在模拟世界里的全部纯数据：动作表、药水、时间口径、量谱规则、增伤/概率/威力缩放表，
-// 以及"catalog key → action id"的查表口。世界只读这些数据，不认职业。
+/// <summary>职业在模拟世界中的纯数据契约，向世界提供动作表、时间口径、量谱模型与各类数值规则。</summary>
 public interface IJobWorld
 {
     /// <summary>动作表。世界按 <see cref="SimulatedActionSpec.ActionId"/> 查行。</summary>

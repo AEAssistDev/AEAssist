@@ -17,7 +17,7 @@ public sealed class HotPathAndRegistryTests
     public void JobGaugePayloadUnionLayoutIsCompactAndPreservesSemantics()
     {
         var size = Unsafe.SizeOf<JobGaugePayload>();
-        // 改造前 21 个可空槽位平铺在结构体上超过 400 字节；显式联合体改造后应控制在 64 字节以内。
+        // 显式联合体布局下结构体尺寸应控制在 64 字节以内（避免 21 个可空槽位平铺膨胀）。
         Assert.InRange(size, 16, 64);
 
         var bard = new BardGauge(BardSong.WanderersMinuet, 30_000, 3, 80, BardCoda.Wanderer, BardCoda.Mage, BardCoda.None);

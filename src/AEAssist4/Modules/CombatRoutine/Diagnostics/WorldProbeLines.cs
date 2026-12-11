@@ -235,7 +235,7 @@ public static class WorldProbeLines
         }
     }
 
-    /// <summary>量谱：目前只有诗人那一份有内容，其余职业只报种类（`JobGaugePayload` 一帧至多一个槽位）。</summary>
+    /// <summary>量谱：由职业包 tracker 输出专属字段；未提供 tracker 时只报种类（<c>JobGaugePayload</c> 一帧至多一个槽位）。</summary>
     public static void AppendGauge(StringBuilder builder, in JobGaugePayload? payload) =>
         JobProbeLines.AppendGauge(builder, payload);
 

@@ -2,11 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
-// 声明面（schema）。本文件是 `RotationUiService` 的 `partial`，装的全是
-// `static` 成员：校验、冻结、窗格合成、依赖求值与首次 reconcile 的取值规则。它们没有实例状态、
-// 不碰 ImGui、不碰磁盘，所以是"读声明 → 建会话"这条链上唯一能在无头进程里直接断言的部分。
-// 另两份是 `RotationUiService.cs`（值类型、服务门面、会话构造/生命周期/热键求值）与
-// `RotationUiStore.cs`（五个持久化文件的读写与恢复）。三份都是 `partial`——拆的是文件不是类型。
+// 声明面（schema）：RotationUiService 的无状态 static partial（校验、冻结、窗格合成、依赖求值与首次 reconcile）。
 public sealed partial class RotationUiService
 {
     internal static void ValidateDefinition(RotationUi definition, IReadOnlySet<string> commands)
@@ -27,9 +23,7 @@ public sealed partial class RotationUiService
         ValidatePanes(definition);
     }
 
-    // 浮层窗格的四条校验，全部在 CreateSession 同步抛（和其余的声明校验同一个时机）。
-    // 为什么必须是硬拒绝：声明写错的后果是浮层上少一格、多一个一模一样的按钮、或者一格永远是空的——
-    // 这三种都没有异常、没有日志、也没有任何查声明面的测试会红。
+    // 浮层窗格同步校验：在 CreateSession 同步拒绝非法键、未知种类或错位引用。
     private static void ValidatePanes(RotationUi definition)
     {
         if (definition.Panes.Count == 0)
@@ -177,12 +171,8 @@ public sealed partial class RotationUiService
     private static SettingValueKind ExpectedKind(UiControlKind kind) => kind switch { UiControlKind.Toggle => SettingValueKind.Bool, UiControlKind.Select => SettingValueKind.OptionKey, UiControlKind.Slider => SettingValueKind.FiniteDouble, UiControlKind.Text => SettingValueKind.Text, UiControlKind.Integer => SettingValueKind.Int64, UiControlKind.OrderedUniqueList => SettingValueKind.OrderedUniqueList, UiControlKind.StructuredList => SettingValueKind.CustomOpenerSteps, _ => default };
     private static RotationUi Freeze(RotationUi value) => new(Array.AsReadOnly(value.Controls.Select(Freeze).ToArray()), Array.AsReadOnly(value.Settings.Select(Freeze).ToArray()), Array.AsReadOnly(value.Hotkeys.Select(Freeze).ToArray()), Array.AsReadOnly(value.Mutations.ToArray()), Array.AsReadOnly(value.PriorityRequests.ToArray()), value.SchemaVersion)
     {
-        // 具名 init 字段只能在对象初始化器里抄：它不经过主构造器，逐位置/命名实参重建的那一行根本抄不到它。
-        // 漏了的症状是"界面上永远没有预设按钮" / "浮层上没有作者声明的窗格"，而查声明面的测试仍然全绿。
+        // 具名 init 属性须在对象初始化器中显式复制，避免冻结后丢失。
         Presets = Array.AsReadOnly(value.Presets.ToArray()),
-        // `Panes` 是同一个坑的第四例（前三例：DescriptionKey / SectionKey / Presets）：具名 init，漏抄的形态是
-        // "作者的窗格被整份丢掉、退回宿主合成的两窗"——浮层上仍有窗格，只是没有一格是作者声明的内容，
-        // 比"什么都没有"更难看出来。网是 OverlayPaneContractTests.ADeclaredPaneSurvivesFreeze（去掉这一行它立刻红）。
         Panes = Array.AsReadOnly(value.Panes.Select(Freeze).ToArray()),
         Changelog = Array.AsReadOnly(value.Changelog.Select(Freeze).ToArray()),
     };

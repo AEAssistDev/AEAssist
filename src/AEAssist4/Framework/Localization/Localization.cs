@@ -82,10 +82,7 @@ public sealed class LocalizationService : ILocalization, IDisposable
             RebuildOverlay();
     }
 
-    // Dalamud 在它自己的线程上回调本方法。重建必须挪到框架线程：`RebuildOverlay` 枚举
-    // `_externalSources`，而它由 `RegisterTranslations`/`UnregisterTranslations` 在框架线程上
-    // 就地增删（ACR 包加载/卸载）。两个线程同时碰一个 Dictionary，坏起来是索引错乱而不是抛异常，
-    // 单元测试也测不到。投递过去之后，三个写点（构造、插件翻译注册、语言切换）就都在同一线程上了。
+    // Dalamud 语言切换回调在非框架线程触发，须投递到框架线程与外部翻译表增删保持同线程。
     private void OnLanguageChanged(string lang)
     {
         _dispatcher.Post(() =>
@@ -147,20 +144,14 @@ public sealed class LocalizationService : ILocalization, IDisposable
         using var stream = asm.GetManifestResourceStream(resourceName);
         if (stream is null) return null;
 
-        // 坏掉的那一份只是"这份文件的文案没生效"，不是"包加载失败"——但必须留一条 Warning 点名
-        // 是哪份资源、哪个包。静默跳过会让作者只看到界面上的裸 key，永远不知道是自己的 JSON 写坏了；
-        // 而抛出去会一路掀翻包的加载与卸载（`UnregisterTranslations` 会重扫所有外部源）。
+        // 外部翻译表损坏仅跳过该资源并记 Warning，避免影响包加载或卸载流程。
         var table = TryReadTable(stream, out var failure);
         if (failure is not null)
             CoreLogger.Warning($"ACR package {sourceId}: localization resource {resourceName} was skipped, its entries do not take effect. {failure}");
         return table;
     }
 
-    // 解析一份 loc 表：拿不到表就返回 null 并带出失败原因，由调用点按自己的上下文（内置表 / 哪个包）
-    // 写 Warning。两类失败是同一个意思——"这份文件里的文案一条都用不上"：
-    //   - `JsonException`：文件不是合法 JSON（作者手写时漏了逗号或花括号）；
-    //   - `InvalidOperationException`：是合法 JSON，但不是扁平字符串表（根不是对象，或某个值是对象/数组）。
-    // 第二种不接住的话同样会掀翻卸载路径，所以它跟坏 JSON 同等对待。
+    // 解析扁平字符串 loc JSON；格式非法或非扁平对象时返回 null 并带出异常。
     private static Dictionary<string, string>? TryReadTable(Stream stream, out Exception? failure)
     {
         failure = null;

@@ -45,7 +45,7 @@ public sealed class UnifiedAcrControlSurfaceTests
     [Fact]
     public void MachinistWarriorAndWhiteMageStandardCommandsExecuteReadyActions()
     {
-        // Machinist: mit.party.tactician & util.anti_kb
+        // 机工：mit.party.tactician 与 util.anti_kb
         {
             var (_, _, frozen, _) = LoadPackageAndExport("MachinistAI", "MachinistAI.dll", JobId.Machinist);
             var frame = BuildFrame(JobId.Machinist, frozen.ActionCatalog);
@@ -59,7 +59,7 @@ public sealed class UnifiedAcrControlSurfaceTests
             Assert.Equal("arms-length", antiKb.Intent.ActionKey.Value);
         }
 
-        // Warrior: mit.party.reprisal, mit.self.bloodwhetting, util.anti_kb, mit.ally.nascent_flash
+        // 战士：mit.party.reprisal、mit.self.bloodwhetting、util.anti_kb、mit.ally.nascent_flash
         {
             var (_, _, frozen, _) = LoadPackageAndExport("WarriorAI", "WarriorAI.dll", JobId.Warrior);
             var frame = BuildFrame(JobId.Warrior, frozen.ActionCatalog);
@@ -81,7 +81,7 @@ public sealed class UnifiedAcrControlSurfaceTests
             Assert.Equal("nascent-flash", flash.Intent.ActionKey.Value);
         }
 
-        // WhiteMage: mit.party.temperance, mit.party.liturgy, mit.ally.benison, util.anti_kb
+        // 白魔：mit.party.temperance、mit.party.liturgy、mit.ally.benison、util.anti_kb
         {
             var (_, _, frozen, _) = LoadPackageAndExport("WhiteMageAI", "WhiteMageAI.dll", JobId.WhiteMage);
             var frame = BuildFrame(JobId.WhiteMage, frozen.ActionCatalog);

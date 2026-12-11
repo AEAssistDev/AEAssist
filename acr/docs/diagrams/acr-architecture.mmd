@@ -3,7 +3,7 @@ flowchart TB
     subgraph AUTH["作者可见面 · 稳定契约 AEAssist4.CombatRoutine.Contracts"]
         direction TB
         IRP["IRoutinePackage<br/>PackageId · GetRotations · CreateRotation"]
-        ROT["Rotation<br/>delegate-first 流式构建<br/>Resolver / Command / Plans / Ui<br/>OnEnter / OnExit / OnUpdate"]
+        ROT["Rotation<br/>delegate-first 流式构建<br/>Resolver / Command / Plans / Ui / Facts / Mitigation<br/>OnEnter / OnExit / OnUpdate / StandalonePanels"]
         RES["Resolver(lane, handler)<br/>lane Always · Gcd · Ogcd<br/>返回值 NoDecision / Execute / StopLane / StopForFrame / PlanRequest"]
         PLAN["PlanDefinition<br/>序列步骤、边界；只能由 ACR 自己的代码按 key 请求，<br/>外部没有绑定名"]
         UICONT["RotationUi 声明<br/>hotkey · binding · mutation · 自定义页"]
@@ -16,7 +16,7 @@ flowchart TB
     subgraph BOUND["ABI 边界 · PackageAssemblyLoadContext"]
         direction TB
         PALC["每个包目录一个可回收 ALC<br/>名字里带 session generation"]
-        SHARED["共享宿主已加载的同一份程序集<br/>Contracts · Dalamud · Lumina · FFXIVClientStructs<br/>InteropGenerator.Runtime · TerraFX.Interop.Windows"]
+        SHARED["共享宿主已加载的同一份程序集<br/>AEAssist4（含 Contracts / JobPack.Contracts / ImGuiEx）· Dalamud<br/>Lumina · FFXIVClientStructs · InteropGenerator.Runtime · TerraFX.Interop.Windows<br/>并按包目录复用 JobPackCatalog 装载的 *.jobpack.dll"]
         PREFER["包内依赖优先：先 AssemblyDependencyResolver，<br/>再包目录同级 dll"]
         SYS["System.* / Microsoft.* 一律交回默认上下文"]
         ORDER["解析顺序：Contracts → 宿主共享缓存 → 共享前缀 →<br/>运行时程序集 → 包内依赖"]
@@ -26,7 +26,7 @@ flowchart TB
         ORDER --> SYS
     end
 
-    PKG["ACR 包 DLL<br/>AEAssist.ACR.Demo 就是这样的包"]
+    PKG["ACR 包目录<br/><文件夹名>.dll（如 BardAI.dll）与同级 <文件夹名>.jobpack.dll"]
 
     subgraph SESSION["包会话与回调租约"]
         direction TB
@@ -54,7 +54,7 @@ flowchart TB
 
     subgraph TLFALL["外部 timeline：归主工程，按场景 + acrId 选"]
         direction LR
-        T1["{插件配置目录}/Timelines/territoryId/*.json<br/>缺则回退 default/"] --> T2["扫目录，按顶层 acrId<br/>过滤出候选"] --> T3["多份时用用户的临时选择<br/>否则取排序最前的一份"] --> T4["未找到<br/>该帧不评估 timeline"]
+        T1["{运行时/插件配置目录}/Timelines/<br/>encounters/{territoryId}/*.encounter.json + jobs/{territoryId}/{acrId}/*.job.json<br/>（及单文件 {territoryId}/*.json，缺则回退 default/）"] --> T2["扫目录，按 territoryId、acrId 与<br/>encounterId / encounterHash 匹配候选"] --> T3["多份时用用户的临时选择<br/>否则取排序最前的一份"] --> T4["未找到<br/>该帧不评估 timeline"]
         TLNOTE["重解析只在 territory / rotation / 用户选择变化时触发，<br/>不在热路径上；ACR 包里没有时间轴数据"]
         T4 -.-> TLNOTE
     end
@@ -63,9 +63,9 @@ flowchart TB
         direction TB
         SCHED["Scheduling<br/>CombatRoutineFrameCoordinator<br/>CombatRoutineService · CombatScheduler<br/>GcdCycleTracker"]
         TARG["Targeting<br/>CombatFramePublisher · TargetMemory<br/>CombatFrame 的采样与校验"]
-        TIMER["Timeline<br/>TimelineInterpreter · TimelineJsonReader<br/>EncounterTimelineLoader · 条件 AST 求值"]
-        AUTHORING["Authoring<br/>RotationUiService · BindingDispatcher<br/>CombatDiagnostics · AtomicJsonStore"]
-        HOTKEY["Hotkeys<br/>CombatRoutineHotkeys · IKeyState"]
+        TIMER["Timeline<br/>TimelineInterpreter · TimelineJsonReader<br/>EncounterTimelineLoader · TimelineJobLowering · 条件 AST 求值"]
+        UI["Ui<br/>RotationUiService · BindingDispatcher<br/>RotationOverlayRenderer · AcrHubWindow"]
+        HOTKEY["Hotkeys<br/>CombatRoutineHotkeys · DalamudKeyStateHotkeyInput"]
         HOSTING["Hosting<br/>CombatRoutineHostAbilitiesFacade"]
         ROTMGR["Rotation<br/>RotationManager · RotationLoadModels"]
     end
@@ -93,5 +93,5 @@ flowchart TB
     classDef proto fill:#dcfce7,stroke:#15803d,color:#14532d
     class IRP,ROT,RES,PLAN,UICONT,CAT,FRAMEV,ABIL,CONSTRAINTS author
     class PALC,SHARED,PREFER,SYS,ORDER bound
-    class SCHED,TARG,TIMER,AUTHORING,HOTKEY,HOSTING,ROTMGR internal
+    class SCHED,TARG,TIMER,UI,HOTKEY,HOSTING,ROTMGR internal
     class PKG,SESS,REG,PROXY proto

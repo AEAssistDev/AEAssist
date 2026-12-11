@@ -2,15 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Framework.Windows;
 
-// 浮层上一个窗格的布局存档（`overlay-layout.json` 里的一条）。
-//
-// 它只装"用户摆出来的样子"：位置、显隐、每行个数、透明度、锁定，以及项的顺序与灰名单。
-// **尺寸不在这里**：窗格用 ImGui `AlwaysAutoResize` 跟随内容，按钮按自己的文本或图标定尺寸——
-// 一份手调出来的宽高只会让"内容变多之后装不下"变成用户的活。窗格的**声明**（装哪一类项、
-// 默认每行几个）在契约的 `OverlayPane` 里，两者按 `PaneKey` 对齐。
-//
-// 位置是 `float`（ImGui 的坐标），数值区间由 `OverlayLayoutLimits` 一处定义：读取时 clamp、
-// 不抛也不退回默认——一个被手改坏的文件不该让用户丢掉整份布局。
+// 单个窗格的布局存档（不存宽高，窗格由 ImGui AlwaysAutoResize 自适应内容）；读取时做范围 clamp。
 public sealed record OverlayPaneLayout(
     // 窗格键（与契约 `OverlayPane.Key` 对齐；布局存档按它索引）。
     string PaneKey,
@@ -87,7 +79,7 @@ public sealed record OverlayLayout(
 // 渲染器与设置页只读这里的常量——同一个区间写第二遍就必然写歪一次。
 internal static class OverlayLayoutLimits
 {
-    // 载荷格式版本（v3）。读取 v2 存档时在 reconcile 阶段自动迁移升级至 v3。
+    // 载荷格式版本（v3）；读取 v2 存档时在 reconcile 阶段自动升级至 v3。
     internal const int SchemaVersion = 3;
 
     // 每行个数的区间。

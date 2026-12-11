@@ -4,18 +4,10 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 亚帧读数的判据：它必须真的比毫秒细、换算不能溢出且不能倒退、契约层必须原样转发。
-//
-// 为什么值得单独一个文件：`ElapsedMicroseconds` 是"帧内搜索预算"这一整条链的地基。
-// 如果它退化成 `ElapsedMilliseconds * 1_000`（一个看起来等价、写起来更短的实现），
-// 一帧几毫秒的预算就只剩三个可区分的档，规划器的 deadline 搜索会在帧边界上跳档——
-// 而那件事没有任何别的测试会红。
+// 亚帧读数判据：`ElapsedMicroseconds` 须细于毫秒、换算不溢出且单调，契约层原样转发微秒（保障帧内搜索预算粒度）。
 public sealed class ClockPrecisionTests
 {
-    // 连续读 1000 次必须出现至少两个不同的值。
-    //
-    // 这条恰好否证"用毫秒乘一千"的实现：那样每次读都是 1ms 的整数倍，而 1000 次紧邻的读
-    // 几乎不可能跨过一次毫秒边界——它会稳定地给出同一个数。
+    // 连续读取 1000 次必须出现至少两个不同值，排除毫秒乘千的粗粒度实现。
     [Fact]
     public void ConsecutiveReadsAdvanceFinerThanAMillisecond()
     {
@@ -34,12 +26,7 @@ public sealed class ClockPrecisionTests
             + "budget cannot be expressed at that resolution.");
     }
 
-    // 微秒读数与毫秒读数必须同源：微秒除以一千不早于毫秒。
-    //
-    // 两个读数各是独立的一次取样，先后次序由这里决定：**先读毫秒，再读微秒**。
-    // 反过来的次序会在负载下变红——读数之间停顿 2ms 时，微秒仍停在 44µs 而毫秒已经进位到 2，
-    // 那不是两个时基分歧，只是取样窗口里被调度走了。按单调计时器的方向读，停顿只会让微秒更大，
-    // 断言因而只可能因为"两个读数确实来自不同的表"而失败。
+    // 微秒与毫秒必须同源：先读毫秒再读微秒（防止采样间隔调度导致微秒落后毫秒的假红）。
     [Fact]
     public void MicrosecondsAndMillisecondsShareOneTimebase()
     {
@@ -54,16 +41,7 @@ public sealed class ClockPrecisionTests
             + "rounding step, so they are not readings of the same stopwatch.");
     }
 
-    // 换算必须对大 ticks 也给正数。
-    //
-    // 朴素式 `ticks * 1_000_000 / frequency` 的读数是每一段都跳一下的锯齿：周期
-    // 2^64 / 1_000_000 个 tick，本机 10MHz QPC 下约 21.35 天，第一次越界在 tick 9 223 372 036 854。
-    // 过了第一个周期也不会自己好，所以"正数"是这一段唯一能低成本判的性质。
-    //
-    // 三个刻度要区别对待（下面那条注释按实际算过的写，不再估）：
-    //   · 1e6 与 8.64e10：朴素式不溢出，它们只验"正常刻度上别算错"；
-    //   · 2e11：朴素式的乘积 2e17 仍远小于 long.MaxValue，也拦不住，同样只验正常刻度；
-    //   · 9e15：乘积 9e21 越界，这一条才是真正打中溢出的那条。
+    // 大 ticks 下换算结果仍须为正：朴素乘法 `ticks * 1_000_000` 在 9e15（乘积 9e21）处越界溢出。
     [Theory]
     [InlineData(1_000_000L)]              // 1 秒 @ 1MHz
     [InlineData(86_400_000_000L)]         // 1 天 @ 1MHz
@@ -80,13 +58,7 @@ public sealed class ClockPrecisionTests
             + "large tick count is the overflow the naive ticks*1000000/frequency form produces.");
     }
 
-    // 单调性必须在朴素式翻转的那个 tick 上仍然成立。
-    //
-    // 上面那条只判"正负"，所以它看不见更糟的一种退化：读数在翻转处倒退。1MHz 下
-    // ticks = 9 223 372 036 854 读到 +9 223 372 036 854，下一个 tick 读到 -9 223 372 036 854，
-    // 一次倒退 18 446 744 073 708 微秒；10MHz 下同样是 922 337 203 685 → -922 337 203 685。
-    // 一旦如此，跨过翻转的那一次 `截止 - 现在` 会被夸大成二十几天，`IsExpired` 恒为假。
-    // 所以这条要判的是不倒退，而不只是"还是正数"。
+    // 跨过朴素乘法翻转临界 tick（1MHz 下 9_223_372_036_854）时读数仍须单调不倒退。
     [Fact]
     public void TheConversionNeverGoesBackwardsAcrossTheTickCountWhereTheNaiveFormFlips()
     {
@@ -115,12 +87,7 @@ public sealed class ClockPrecisionTests
         }
     }
 
-    // 契约层那个 provider 必须是转发微秒，不是把毫秒乘一千。
-    //
-    // 这一条不能靠容器里的断言：模拟环境的 `IClock` 是虚拟时钟，它的微秒读数本来就等于
-    // "毫秒 × 1000"，于是"转发"与"把毫秒乘一千"在那个容器里给出同一个数（把 provider 改成
-    // `clock.ElapsedMs * 1_000L`，容器里那条断言仍然全绿）。
-    // 所以这里用一个微秒读数不是毫秒整数倍的替身，让两种实现分道扬镳。
+    // 契约层 provider 须原样转发微秒而非毫秒乘千（注入非整数毫秒替身区分两种实现）。
     [Fact]
     public void TheProviderForwardsMicrosecondsInsteadOfRescalingMilliseconds()
     {

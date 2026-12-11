@@ -15,16 +15,14 @@ public readonly record struct TargetKeyframe(long AtMs, float X, float Z);
 /// * 每个目标一条轨迹，关键帧按 `AtMs` 升序；取"不晚于此刻的最后一个关键帧"（阶梯保持，不插值）；
 ///   此刻早于第一个关键帧时取第一个——轨迹没声明的时间段不会让目标凭空回到原点。
 /// * 没有轨迹的目标保持原位（原点或其绑定实体自带的位置）。
-/// * <see cref="DummyHost"/>：训练跑道里常驻一个木桩；声明它之后，该目标出现时不再另建实体，
-///   而是认领这个木桩（"木桩并入这个目标"），否则同一战斗里多出一个原点上永远可选中的敌对，
-///   AoE 会把它当成多一个目标。
+/// * <see cref="DummyHost"/>：声明后目标出现时直接认领场景中已有的训练假人实体，避免原点多出一个常驻敌对目标影响 AoE 统计。
 /// </summary>
 public sealed class FightScheduleLayout
 {
     private readonly Dictionary<string, TargetKeyframe[]> _tracks;
 
     /// <param name="tracks">目标 id → 关键帧（升序、非负时刻；会复制）。</param>
-    /// <param name="dummyHost">认领训练木桩的目标 id；null = 不认领。</param>
+    /// <param name="dummyHost">认领训练假人的目标 id；null = 不认领。</param>
     public FightScheduleLayout(IReadOnlyDictionary<string, IReadOnlyList<TargetKeyframe>> tracks, string? dummyHost = null)
     {
         ArgumentNullException.ThrowIfNull(tracks);
@@ -52,10 +50,10 @@ public sealed class FightScheduleLayout
         DummyHost = dummyHost;
     }
 
-    /// <summary>训练木桩的 DataId（与训练跑道里那颗 hostile 单位一致）；<see cref="DummyHost"/> 认领的就是它。</summary>
+    /// <summary>训练假人的 DataId；<see cref="DummyHost"/> 认领该实体。</summary>
     public const uint DummyDataId = 1;
 
-    /// <summary>认领训练木桩的目标 id；null = 不认领。</summary>
+    /// <summary>认领训练假人的目标 id；null = 不认领。</summary>
     public string? DummyHost { get; }
 
     /// <summary>有轨迹的目标 id（无序）。</summary>

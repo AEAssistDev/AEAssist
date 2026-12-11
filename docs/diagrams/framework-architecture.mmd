@@ -9,7 +9,7 @@ flowchart TB
     subgraph P1["接入路径 1 · Loader 反射加载"]
         direction TB
         LOADER["AEAssist4.Loader · CoreBridge"]
-        SIG["硬约定入口签名<br/>16 个 Dalamud 服务类型"]
+        SIG["硬约定入口签名<br/>19 个 Dalamud 服务类型"]
         NOCOMPILE["Loader 对 Core 零编译期依赖<br/>只按类型名 AEAssist4.CoreEntry<br/>加签名反射调用"]
         ALC["可卸载 AssemblyLoadContext<br/>OnResolving 在全部已加载程序集里<br/>找共享运行时，兜底读 Core 目录 dll"]
         LOADER --> SIG --> ALC
@@ -33,30 +33,30 @@ flowchart TB
         PALC --> PKGDLL
     end
 
-    ENTRY["AEAssist4.CoreEntry<br/>两个 Initialize 重载的汇聚点"]
+    ENTRY["AEAssist4.CoreEntry<br/>三个 Initialize 重载的汇聚点"]
 
     subgraph DI["DI 组合根 · ServiceRegistrar"]
         direction TB
         BUILD["Build(IDalamudHost)<br/>Loader 路径：建容器并返回 provider"]
         REGISTER["Register(IServiceCollection)<br/>Simulator 路径：只注册，不 Build"]
-        MANUAL["少量手工注册<br/>Configuration 从宿主加载<br/>ICombatRoutineService 接口转发"]
+        MANUAL["少量手工注册<br/>Clock 双接口转发 (IClock / IComputeClock)<br/>ICombatRoutineService 接口转发<br/>Configuration 从宿主加载"]
         G1["AddGeneratedDalamudServices<br/>按 IDalamudHost 属性生成"]
         G2["AddGeneratedServices<br/>按 [Service] 生成，含每帧服务的投递注册"]
         G3["AddGeneratedModules<br/>按 [Module] 生成"]
     end
 
-    GEN["AEAssist4.Analyzers<br/>三个源生成器 + 九条编码诊断分析器"]
+    GEN["AEAssist4.Analyzers<br/>三个源生成器 + 11 条编码诊断分析器<br/>(AEAS0001–AEAS0011)"]
 
     subgraph FRAME["每帧入口"]
         direction TB
         APP["App.OnFrameworkUpdate<br/>唯一的 IFramework.Update 订阅"]
-        PIPE["启动时收集全部 IFrameworkUpdate，按 Priority 升序固化<br/>0 FrameworkDispatcher · 1 TimerManager · 2 MemApiParty<br/>3 MemApiAction · 5 CombatRoutineFrameCoordinator<br/>6 ModuleManager · 7 OverlayLayoutFlush<br/>槽位 4 空着：常量已删，编号不复用"]
+        PIPE["启动时收集全部 IFrameworkUpdate，按 Priority 升序固化<br/>0 FrameworkDispatcher · 1 TimerManager<br/>3 MemApiAction · 5 CombatRoutineFrameCoordinator<br/>6 ModuleManager · 7 OverlayLayoutFlush<br/>槽位 2 与 4 空着：编号不复用"]
         APP --> PIPE
     end
 
     subgraph MEM["游戏数据访问层"]
         direction TB
-        MIF["MemApiInterface<br/>IMemApiClient / Action / Aura / Party<br/>Target / Data / Duty / JobGauge / Textures ..."]
+        MIF["MemApiInterface<br/>IMemApiClient / Action / Aura<br/>Target / Data / Duty / JobGauge / Textures ..."]
         MIMPL["MemApi<br/>真实适配器 + MemApiCombatFrameSnapshotSource"]
         FACE["环境面清单<br/>读世界 / 动作机制 / 帧外标量 / 时钟<br/>其余 IMemApiXxx 不在里面"]
         LEDGER["逐适配器归属表<br/>14 个适配器逐个记判据与降级形态<br/>跑真代码 5 · 整体替换 5 · 仍存活 4"]
@@ -75,8 +75,10 @@ flowchart TB
     subgraph PROJ["项目与依赖"]
         direction TB
         CONTRACTS["AEAssist4.CombatRoutine.Contracts<br/>纯值 / 接口 / 枚举，不引用 Core、Dalamud、ImGui"]
-        IMGUIEX["AEAssist4.ImGuiEx<br/>ImGui 安全封装与声明式页面框架（不引用 Core）"]
-        DEMO["AEAssist.ACR.Demo<br/>只引用 Contracts 的 ACR 包样例"]
+        JOBPACK["AEAssist4.JobPack.Contracts<br/>职业包 ABI：IJobPack / IJobWorld / IJobClient / IJobGaugeSource"]
+        SCRIPTING["AEAssist4.Timeline.Scripting<br/>受控时间轴 C# 脚本 Roslyn 编译与沙箱（不引用 Core）"]
+        IMGUIEX["AEAssist4.ImGuiEx<br/>ImGui 安全封装（不引用 Core）"]
+        ACRS["AEAssist.ACR.* (BardAI / MachinistAI /<br/>PictomancerAI / WhiteMageAI / WarriorAI)<br/>+ 对应 JobPack.*"]
     end
 
     DALAMUD --> LOADER
@@ -93,9 +95,14 @@ flowchart TB
     DI --> APP
     PIPE --> MIMPL
     ENTRY --> CONTRACTS
+    ENTRY --> JOBPACK
+    ENTRY --> SCRIPTING
     ENTRY --> IMGUIEX
-    DEMO -.装入.-> PALC
-    PKGDLL -.只编译期依赖.-> CONTRACTS
+    SCRIPTING --> CONTRACTS
+    SCRIPTING --> JOBPACK
+    ACRS -.装入.-> PALC
+    PKGDLL -.只编译期依赖 (Private=false).-> CONTRACTS
+    PKGDLL -.只编译期依赖 (Private=false).-> JOBPACK
 
     classDef host fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
     classDef path fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
@@ -106,4 +113,4 @@ flowchart TB
     class LOADER,SIG,NOCOMPILE,ALC,MOCK,OVR,PALC,PKGDLL,SIM path
     class ENTRY,BUILD,REGISTER,MANUAL,G1,G2,G3,GEN,APP,PIPE core
     class MIF,MIMPL,FFXIV,FACE,LEDGER,PORT,OBJ mem
-    class CONTRACTS,IMGUIEX,DEMO proj
+    class CONTRACTS,JOBPACK,SCRIPTING,IMGUIEX,ACRS proj

@@ -5,13 +5,8 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.Framework.Diagnostics;
 
-// 把全部 IDebugStateProvider 的 section 合成一棵有界的投影树。
-//
-// 两条不变量：
-// 1. **逐 section 隔离**：任一 provider 抛异常只让自己那段降级成 ProviderFault，其余照常出来。
-//    查我的人正是在查一个已经出问题的系统——最不该发生的就是把唯一的取数通道一起搭进去。
-// 2. **封顶与 provider 怎么写无关**：provider 被要求用传进来的 limits 自己先截（那是省），
-//    投影器最后仍跑一遍兜底裁剪（那是保证）。只有后者是机制。
+// 调试状态投影器：聚合全部 IDebugStateProvider 的 section 并执行有界裁剪。
+// 逐 section 异常隔离（单个异常只让自身降级为 ProviderFault），并在末尾兜底强制裁剪字节与深度上限。
 [Service]
 public sealed class DebugProjector
 {

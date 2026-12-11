@@ -8,22 +8,9 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace AEAssist4.Analyzers;
 
 /// <summary>
-/// AEAS0009：Core 内禁止手写 ImGui 的"成对"调用（Begin/End、Push/Pop、TreeNode、Indent/Unindent…）。
-///
-/// 判据只看两件事：调用的是 <c>Dalamud.Bindings.ImGui.ImGui</c> 上的静态方法（无论经 <c>ImGui.Xxx</c>
-/// 还是 <c>using static Dalamud.Bindings.ImGui.ImGui;</c> 直接调用），并且那个方法名在
-/// <see cref="PairedCalls"/> 里。名字表按"有没有一个 ImRaii / ImGuiEx 的等价物"挑的，不是按
-/// "所有 ImGui API"——`SameLine` / `Separator` / `Button` 这类本来就不需要配对，禁它们只会逼人
-/// 为了过检查去包一层没有内容的东西。
-///
-/// <para><b>豁免面是命名空间 <c>AEAssist4.ImGuiEx.*</c></b>：那是唯一允许手写 ImGui 的地方
-/// （封装层自己就得调裸 API）。按命名空间而不是按程序集名判，是为了让"这条规则在哪个编译里跑"与
-/// "哪里允许手写"各管一件事：ImGuiEx 的封装只要写在自己的命名空间里就天然豁免。
-/// 模拟器不挂这个分析器（它没有 Analyzers 引用），所以它 OpenGL 后端那几处也天然豁免。</para>
-///
-/// <para><b>为什么必须有这条规则</b>：栈不平衡的症状是"界面错位/整屏不画"，而它没有异常、没有日志，
-/// 只靠 review 看不住（`BeginChild` 与 `EndChild` 可以隔几百行）。S17 之前那一版尝试用 DEBUG 计数器
-/// 检测（`StackAudit`），结果是恒真的空转——真正的解法是让手写这件事**编不过**。</para>
+/// AEAS0009：Core 内禁止手写成对 ImGui 调用（Begin/End、Push/Pop、TreeNode、Indent/Unindent 等），须改用 <c>ImRaii</c> 或 <c>AEAssist4.ImGuiEx</c>。
+/// 仅拦截 <c>Dalamud.Bindings.ImGui.ImGui</c> 上列入 <see cref="PairedCalls"/> 的静态方法；<c>AEAssist4.ImGuiEx.*</c> 命名空间豁免。
+/// 栈不平衡会导致界面错位或整屏不画且无异常日志，须在编译期拦截。
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NoManualImGuiPairingAnalyzer : DiagnosticAnalyzer

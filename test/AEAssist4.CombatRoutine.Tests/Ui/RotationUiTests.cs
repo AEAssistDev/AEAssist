@@ -14,13 +14,8 @@ using AEAssist4.Simulation;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 作者面板与服务面：配置读写、写入失败可见性、热键与浮层的接线。
-//
-// 与 `OverlayHotkeyInvocationTests` / `DebugRpcEndToEndTests` / `DebugRpcSettingsTests` 同一个
-// collection：本类有几条测试把进程级的 `CoreLogger` Dalamud 双写目标（`SetDalamudLog`，静态字段）
-// 换成录制替身来断言写入失败的日志原文，而那几个类也碰同一个字段（各自装录制替身，或者经
-// `CoreEntry.Initialize` 换掉它）。不同 collection 的测试类默认并行（本工程没有
-// `xunit.runner.json`），撞上就是假红——录制器被换掉、Error 断言落空。同一个 collection 保证不并行。
+// 作者面板与服务面测试：配置读写、写入失败可见性、热键与浮层接线。
+// 与共享 `CoreLogger.SetDalamudLog`（静态字段）的其他测试同属独占 collection，避免并行串味。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class RotationUiTests
 {
@@ -215,8 +210,7 @@ public sealed class RotationUiTests
         Assert.Equal(HotkeyDispatchKind.None, reloaded.EvaluateHotkey(Input(65, control: true)).Kind);
     }
 
-    // 配置写入失败必须可见。`QueueSave` 若在写入之前就返回 Accepted，真实 I/O 错误就只落到一个
-    // 没有读取方的 `HasFailure` 上——用户改了设置、界面没反应、重启后设置回退，而日志一行都没有。
+    // 配置写入失败必须落入 store 状态并打 Error 日志，避免用户改设置后无提示回退。
     [Fact]
     public async Task AFailedConfigWriteBecomesObservable()
     {
@@ -253,8 +247,7 @@ public sealed class RotationUiTests
         Assert.Contains(nameof(IOException), line, StringComparison.Ordinal);
     }
 
-    // 失败只报一次：同一种失败反复重试不刷屏；但换了一种失败必须再报——用"已经失败过"的
-    // 布尔位挡日志，会把第二次不同的失败一起吞掉。
+    // 同类失败只报一次 Error 防刷屏；换了异常类型或换了 store 文件必须重新上报。
     [Fact]
     public async Task RepeatedFailuresDoNotFloodTheLogButADifferentFailureIsReported()
     {
@@ -286,9 +279,7 @@ public sealed class RotationUiTests
         Assert.Equal(nameof(JsonException), store.State.LastFailure);
     }
 
-    // 两个文件各自第一次失败：去重不是"这个进程报过 IOException 了"，而是每个 store 一份状态，
-    // 所以两条 Error、一条一个路径。这条钉的是"换了一个文件"也算一次新的失败——把门控做成进程级的
-    // 一次性集合（或者哪天把 `_state` 变成共享的）会当场变红。
+    // 去重按 store 实例隔离，不同文件各自的首次失败均应记录一条 Error。
     [Fact]
     public async Task TwoFilesFailingWithTheSameExceptionEachGetTheirOwnErrorLine()
     {
@@ -317,8 +308,7 @@ public sealed class RotationUiTests
         Assert.Equal(nameof(IOException), settings.State.LastFailure);
     }
 
-    // 失败状态必须被后续的成功写入复位，否则一条历史失败会永远挂在面板上；复位之后再失败
-    // 要重新打 Error（跟着失败状态复位的门控才不是一次性的）。
+    // 后续成功写入必须复位失败状态，否则既往失败常驻面板且复位后新失败无法再报。
     [Fact]
     public async Task AFailedConfigWriteClearsAfterASuccessfulWrite()
     {
@@ -374,7 +364,7 @@ public sealed class RotationUiTests
         Assert.Contains(nameof(IOException), notice, StringComparison.Ordinal);
         await session.DisposeAsync();
 
-        // 落盘正常时这一行不画：否则一条历史失败会永远挂在界面上。
+        // 落盘正常时面板提示函数返回 null，避免既往失败常驻界面。
         using var healthy = new TemporaryDirectory();
         var ok = service.CreateSession(identity, PackageSessionKey.Create("rotation"), healthy.Path, Definition(), new HashSet<string> { "command" });
         Assert.Null(AcrComponentRenderer.UnsavedSettingsNotice(ok));
@@ -384,13 +374,7 @@ public sealed class RotationUiTests
         Assert.Null(AcrComponentRenderer.UnsavedSettingsNotice(ok));
     }
 
-    // 热键被门挡下时必须留一条能回答"为什么"的日志（`hotkey gate:` 那行），而且报的是当前生效
-    // 的键位：用户把声明里的 Ctrl+A 改成 Shift+K 之后，日志里出现 Ctrl+A 就等于什么都没回答。
-    // 这条钉的是接线（判据函数本身是纯的，单独核对）：会调用它的只有
-    // `EvaluateHotkeys`，两处门各一次——这里是第一道（停手）。
-    //
-    // 键位是**缩写**形态（`HotkeyFormatter.Format` → `S+K`）：日志与角标走同一条规则，
-    // 于是"界面上写的"与"日志里写的"永远是同一个字符串，排障时不用做一次心算翻译。
+    // 热键被门拦截时须输出带当前生效缩写键位（如 `S+K`）的 `hotkey gate:` 日志，与角标规则一致。
     [Fact]
     public async Task ABlockedHotkeyLogsTheEffectiveChordAndTheBlockingGate()
     {
@@ -420,10 +404,5 @@ public sealed class RotationUiTests
         public FlakyPayload? Self { get; set; }
     }
 
-    // 日志观测点：`CoreLogger` 的 Dalamud 双写目标是唯一能在进程内看到日志原文的缝。
-    //
-    // 它是静态字段（全进程一份），装上之后别的测试类打进来的行也会落在这里，所以断言只认
-    // 本条消息独有的字面量——这里用临时目录的 GUID 路径。装上不还原（`SetDalamudLog` 的形参
-    // 不可空，下一个装上它的人会替换掉它），也别指望它带来的那点内存会被回收。
-    // `IPluginLog` 成员太多，用 DispatchProxy 只接住几个级别方法（见 `Fixtures/RecordingPluginLog.cs`）。
+    // `CoreLogger.SetDalamudLog` 是进程级静态字段：断言只认本用例 GUID 路径，DispatchProxy 见 `RecordingPluginLog`。
 }

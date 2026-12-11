@@ -115,8 +115,7 @@ public sealed class AoeShapeTests
         Assert.True(withBack.Contains(new Vector3(0, 0, -3)));
         Assert.False(withBack.Contains(new Vector3(0, 0, -3.1f)));
 
-        // 拐角外的距离是保守下界：真值到原点是 2√2 ≈ 2.828，这里按两条无限直线算，报到 2。
-        // 这条断言是故意的——把这个已知偏差钉住，而不是假装它是精确 SDF。
+        // 拐角外距离为保守下界（按两条无限直线算报 2，真实 SDF 到原点为 2√2 ≈ 2.828）。
         var degenerate = new AoeRect(Vector3.Zero, 0f, 0f, 0f);
         Assert.Equal(2f, degenerate.Distance(new Vector3(2, 0, 2)), 4);
     }
@@ -162,8 +161,7 @@ public sealed class AoeShapeTests
     [Fact]
     public void InvalidShapeParametersFakeNoHits()
     {
-        // NaN 半径 / 负半径 / 非有限朝向 / 越界半角：一律判 NaN，而且 Contains 必须是 false——
-        // 宁可漏报也不能拿非法参数编一个"命中"出来。
+        // NaN 半径 / 负半径 / 非有限朝向 / 越界半角：Distance 返回 NaN 且 Contains 返回 false，避免非法参数误报命中。
         Rejects(new AoeCircle(Vector3.Zero, float.NaN));
         Rejects(new AoeCircle(Vector3.Zero, -1f));
         Rejects(new AoeDonut(Vector3.Zero, -1f, 5f));

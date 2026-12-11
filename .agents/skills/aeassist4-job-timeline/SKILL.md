@@ -12,11 +12,32 @@ Use this skill to generate, inspect, or customize a job-specific timeline (`*.jo
 Resolve the validator CLI in precedence order (`$env:AEASSIST4_TIMELINE_CLI` -> `aeassist4-skills.config.json` -> `%LocalAppData%\AEAssist4\timeline-cli.json` -> `./cli/AEAssist4.Timeline.Validator.dll` -> `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll`):
 
 ```powershell
-$SkillsCfg = Get-Content (Join-Path $PSScriptRoot "..\aeassist4-skills.config.json") -ErrorAction SilentlyContinue | ConvertFrom-Json
-$UserCfgPath = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "AEAssist4\timeline-cli.json"
-$UserCfg = Get-Content $UserCfgPath -ErrorAction SilentlyContinue | ConvertFrom-Json
-$Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath, "./cli/AEAssist4.Timeline.Validator.dll", "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll") |
-       Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$CfgRoots = @()
+if (-not [string]::IsNullOrEmpty($PSScriptRoot)) {
+    $CfgRoots += (Join-Path (Split-Path -Parent $PSScriptRoot) "aeassist4-skills.config.json")
+}
+$CfgRoots += @(
+    "./aeassist4-skills.config.json",
+    (Join-Path $HOME ".claude\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".agents\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".gemini\antigravity\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".cursor\skills\aeassist4-skills.config.json")
+)
+$LocalAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath("LocalApplicationData") }
+if ($LocalAppData) { $CfgRoots += (Join-Path $LocalAppData "AEAssist4\timeline-cli.json") }
+
+$Cfgs = @($CfgRoots | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique | ForEach-Object {
+    try { Get-Content $_ -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+} | Where-Object { $_ })
+$GetCfg = { param($Key) $Cfgs | ForEach-Object { $p = $_.PSObject.Properties[$Key]; if ($p -and $p.Value) { $p.Value } } }
+
+$CliDll = @($env:AEASSIST4_TIMELINE_CLI) + @(& $GetCfg "cliDllPath") + @("./cli/AEAssist4.Timeline.Validator.dll", "Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll") |
+          Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$CliDir = if ($CliDll) { Split-Path -Parent $CliDll } else { $null }
+$ScriptsDir = @(& $GetCfg "scriptsDir") + @("./scripts", ".agents\skills\scripts") |
+              Where-Object { $_ -and (Test-Path (Join-Path $_ "render_timeline_html.py")) } | Select-Object -First 1
+$CapabilitiesDir = @(& $GetCfg "capabilitiesDir") + @(if ($CliDir) { Join-Path $CliDir "..\capabilities" }) + @("./capabilities", "Output\Release\TimelineSkills\capabilities", "Output\Debug\TimelineSkills\capabilities") |
+                   Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 ```
 
 ## Workflow
@@ -29,18 +50,20 @@ First, scan `<ACRDir>/timeline-api.md` (human/AI-readable reference with minimal
 
 ```powershell
 # Generate timeline-api.md & timeline-api.json into each ACR folder (or --out-dir)
-dotnet $Cli export-api --acr-dir <ACRDir>
+dotnet $CliDll export-api --acr-dir <ACRDir>
 
 # Export machine-readable capability manifest JSON for L3/L4 validation
-dotnet $Cli export-capabilities --out-dir ./capabilities
+dotnet $CliDll export-capabilities --acr-dir <ACRDir> --out-dir ./capabilities
 ```
+
+> Note: Pass `--acr-dir <path>` whenever invoking `export-api`, `export-capabilities`, `verify-acr`, or `validate --level=L5` from outside a repository root or a directory that has a sibling `ACR/` folder (for example, when running directly inside `TimelineSkills/cli/`).
 
 ### 2. Generate Initial `.job.json`
 
 Use a built-in profile (`bard`, `machinist`, `warrior`, `whitemage`) or a custom profile JSON path:
 
 ```powershell
-dotnet $Cli generate-job `
+dotnet $CliDll generate-job `
   --encounter-file <fight.encounter.json> `
   --profile bard `
   --out <fight.job.json>
@@ -55,7 +78,7 @@ The generator automatically:
 ### 3. Inspect the Plan
 
 ```powershell
-dotnet $Cli inspect `
+dotnet $CliDll inspect `
   --encounter-file <fight.encounter.json> `
   --job-file <fight.job.json> `
   --profile bard
@@ -66,14 +89,17 @@ Review every `Uncovered` high-severity mechanic and CD margin column.
 ### 4. Validate & Deploy Before Use
 
 ```powershell
-dotnet $Cli validate `
+dotnet $CliDll validate `
   --level=all `
   --encounter <fight.encounter.json> `
   --job <fight.job.json> `
-  --capabilities ./capabilities
+  --capabilities $CapabilitiesDir
 
 # Deploy validated encounter + job + scripts[] to AEAssist4 Timelines/ (with .bak backup)
-dotnet $Cli deploy --encounter <fight.encounter.json> --job <fight.job.json>
+dotnet $CliDll deploy --encounter <fight.encounter.json> --job <fight.job.json>
 ```
+
+- When `--capabilities` is omitted, `validate` automatically searches `./capabilities`, `<cliDir>/capabilities`, and `<cliDir>/../capabilities` (or exports from `--acr-dir`).
+- Running `deploy --job <fight.job.json>` without `--encounter` (when the `.job.json` has no `territoryId`) deploys to `<TimelinesDir>/jobs/default/<acrId>/<encounterId>.job.json`.
 
 See [references/job-schema-v4.md](references/job-schema-v4.md) for the complete `.job.json` schema v4 reference.

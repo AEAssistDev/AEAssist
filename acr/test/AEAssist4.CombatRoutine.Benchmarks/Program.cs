@@ -172,8 +172,7 @@ static int Run(BenchmarkOptions options, IReadOnlyList<BenchmarkProfile> profile
         return 0;
     }
 
-    // 判定只在基线存在时进行：缺失是失败而不是静默通过（静默跳过正是这个门禁原本的毛病），
-    // 提示要给出下一步动作，否则新克隆第一次跑只看到一个没有出路的错。
+    // 基线缺失直接失败并给出下一步提示，禁止静默通过。
     if (File.Exists(options.BaselinePath) is false)
     {
         Console.Error.WriteLine($"error: baseline file not found: {options.BaselinePath}");
@@ -519,6 +518,7 @@ sealed class PublisherScenario : IFrameScenario
     public void Frame() => _publisher.TryPublish(static frame => _ = frame.Header.SampledAtMs);
     public void Dispose() { }
 
+    // 仅返回最小有效快照的帧发布基准源，用于隔离测量发布器自身开销。
     internal sealed class PublisherSource : ICombatFrameSnapshotSource
     {
         private long _now;

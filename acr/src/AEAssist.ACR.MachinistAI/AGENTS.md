@@ -13,6 +13,7 @@
 - `MachinistConeCoverage`：单次扇形扫描的纯值结果（命中数、是否含主目标、第三目标毒菌剩余与缺口），供选招与选敌共用。
 - `MachinistTargeting`（含 `PreviewFrame`）：在框架预过滤候选上复用下一发 GCD 预测与扇形/毒菌评分。
 - `MachinistMitigation`：响应宿主 AoE 减伤请求，按减伤覆盖与动作状态选择策动或武装解除。
+- `MachinistCommands`（`MachinistCommands.cs`）：统一控制面减伤与防击退命名命令（`MitPartyTactician` / `MitPartyDismantle` / `UtilAntiKb`）。
 - `MachinistSettings`：野火仅用于 Boss 与召唤电能的 schema；爆发与 AoE 开关从宿主战斗帧读取。
 
 ## 目录
@@ -24,6 +25,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist.ACR.MachinistAI -c Debug -p:Platform=x64
-dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~Machinist"
+dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.MachinistCombatRunTests -class AEAssist4.CombatRoutine.Tests.MachinistStrategyBenchmarkTests
 ```

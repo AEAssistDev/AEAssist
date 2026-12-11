@@ -31,10 +31,11 @@ Allowed properties: `lengthMs`, `segments`, `dotBlacklist`, `targets`, `events`,
   - `window`: `+`-separated flags from `untargetable | invulnerable | action-locked | player-dead`.
 - `dotBlacklist[]`: `{ dataId, name? }` enemies immune to DoTs (unique `dataId`).
 - `targets[]`: `{ id, dataId, role, spawnMs, despawnMs?, targetable?, bnpcNameId?, name? }`:
+  - `dataId`: required positive integer (`> 0`).
   - `role`: `"focus"` or `"aoe"` (at most 2 `focus` targets may be targetable concurrently).
   - `targetable`: optional `[[startMs, endMs], ...]` intervals within `[spawnMs, despawnMs ?? lengthMs]`.
 - `events[]`: global encounter mechanics (see Event Schema below).
-- `phaseGraph`: `{ initialPhaseId, phases[] }`.
+- `phaseGraph`: `{ initialPhaseId, phases[] }` (`phases` must be a non-empty array).
 
 ## `phaseGraph.phases[]`
 
@@ -51,31 +52,31 @@ Allowed properties per phase:
 | `syncPoints` | `SyncPoint[]` | `{ expectedOffsetMs, windowBeforeMs?, windowAfterMs?, trigger }` |
 | `reentrant` | `bool` | `true` allows re-entering the phase (e.g., unordered phase pools) |
 
-## Trigger Kinds (`trigger.kind`)
+## Trigger Kinds (`trigger.kind`, max nesting depth `16`)
 
 - `time`: `{ "kind": "time", "atMs": <long>=0 }`
 - `hp-below`: `{ "kind": "hp-below", "hpPercent": <0..100], "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
 - `ability-cast`: `{ "kind": "ability-cast", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
 - `action-effect`: `{ "kind": "action-effect", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
-- `actor-spawn`: `{ "kind": "actor-spawn", "nameId"?: <uint>, "entityDataId"?: <uint> }`
+- `actor-spawn`: `{ "kind": "actor-spawn", "nameId"?: <uint>, "entityDataId"?: <uint> }` (at least one of `nameId > 0` or `entityDataId > 0` is required)
 - `targetable-changed`: `{ "kind": "targetable-changed", "targetable": <bool>, "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
 - `voice-line`: `{ "kind": "voice-line", "text": "<string>" }`
-- `variable`: `{ "kind": "variable", "variableName": "<string>", "variableValue": <scalar> }`
-- `any` / `all`: `{ "kind": "any"|"all", "children": [ <Trigger>, ... ] }`
+- `variable`: `{ "kind": "variable", "variableName": "<string>", "variableValue"?: <scalar|null> }`
+- `any` / `all`: `{ "kind": "any"|"all", "children"|"triggers": [ <Trigger>, ... ] }` (non-empty array)
 
 ## Event Schema (`events[]`)
 
 Allowed properties:
 
 - `id` (`string`, globally unique across all phases & root)
-- `offsetMs` (`long >= 0`, relative to phase start or fight start)
+- `offsetMs` (`long >= 0`, relative to phase start or fight start; ordered by non-decreasing `offsetMs` within its container)
 - `actionId` (`uint >= 0`, `0` if untyped)
 - `name` (`string?`)
 - `castMs` (`long >= 0`, default `0`)
 - `impactOffsetMs` (`long >= 0`, default `castMs`)
-- `kind`: `Raidwide | TankBuster | Bleed | MultiHit | Knockback | Stack | Spread | Enrage | Mechanic`
-- `damageType`: `Unknown | Physical | Magical | Darkness`
-- `severity`: `Low | Medium | High | Lethal`
-- `phaseId` (`string?`)
+- `kind` (**required**): `Raidwide | TankBuster | Bleed | MultiHit | Knockback | Stack | Spread | Enrage | Mechanic`
+- `damageType` (**optional**, default `Unknown`): `Unknown | Physical | Magical | Darkness`
+- `severity` (**optional**, default `Medium`): `Low | Medium | High | Lethal`
+- `phaseId` (`string?`; in root `schedule.events[]` must reference a valid `phaseGraph.phases[].id`, and inside a phase's `events[]` must match that phase's `id`)
 - `skippable` (`bool`, default `false`)
 - `tags` (`string[]?`)

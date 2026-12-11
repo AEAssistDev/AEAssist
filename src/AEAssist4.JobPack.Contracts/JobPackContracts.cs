@@ -2,8 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack;
 
-// 一个职业包对外暴露的最小面：身份、量谱种类、事实哈希，以及世界与客户端的两个读取口。
-// 宿主只经这个接口认包，不认识具体职业类型（诗人/机工的内容都在包内）。
+/// <summary>职业包对外入口契约，向宿主提供职业身份、量谱类型、事实指纹及模拟/真机读取接口。</summary>
 public interface IJobPack
 {
     /// <summary>包 id（稳定、可持久化，与程序集名不必相同）。</summary>

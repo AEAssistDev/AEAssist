@@ -25,7 +25,7 @@ Copy `templates/ExternalAcr/StarterAcr/` into your own ACR repository and point 
    - **Never** copy `AEAssist4.CombatRoutine.Contracts.dll`, `AEAssist4.JobPack.Contracts.dll`, `AEAssist4*.dll`, or `Dalamud.*.dll` into `ACR/<Name>/`. Duplicate or host assemblies cause type-identity mismatches and are blocked by the repository installer.
    - Optional references: `AEAssist4.ImGuiEx` (`Private="false"`) for `ICustomUiTab`, or `test\AEAssist4.HostTestKit` + `test\AEAssist4.Simulation` in your test project.
 3. **Compile-time rules (`AEAS0001`–`AEAS0011`)**:
-   - All 11 rules are compile errors (`AEAS0001` forbids Chinese characters in C# string literals—put UI text in `loc/zh-CN.json` and `loc/en.json` as `<EmbeddedResource LogicalName="$(AssemblyName).loc.zh-CN.json" />` and `<EmbeddedResource LogicalName="$(AssemblyName).loc.en.json" />`).
+   - All 11 rules are compile errors (`AEAS0001` forbids Chinese characters in C# string literals—put UI text in `loc/zh-CN.json` and `loc/en.json` as `<EmbeddedResource Include="loc\zh-CN.json" WithCulture="false" LogicalName="$(AssemblyName).loc.zh-CN.json" />` and `<EmbeddedResource Include="loc\en.json" WithCulture="false" LogicalName="$(AssemblyName).loc.en.json" />`).
    - Production code is single-threaded (`AEAS0010`/`AEAS0011`): no `Task.Run`, `Thread`, `lock`, or `ConcurrentDictionary`.
    - Never read wall clocks (`AEAS0008`): use `frame.Header.SampledAtMs` inside callbacks.
 4. **Frame borrow lifetime rule**:
@@ -43,13 +43,13 @@ Copy `templates/ExternalAcr/StarterAcr/` into your own ACR repository and point 
 - Register lanes in order via `.Resolver(ResolverLane.Gcd, "name", handler)` / `.Resolver(ResolverLane.Ogcd, "name", handler)`.
 - Return `IntentBuild.Gcd(...)`, `IntentBuild.Ogcd(...)`, `IntentBuild.Potion(...)`, `ResolverResult.NoDecision`, or `ResolverResult.RequestPlan(...)`.
 - Read actions via `ActionReadyQuery.IsReady(frame, entry)` / `FrameQuery.Action(frame, key)` and targets via `TargetQuery.TryAttackTarget(frame, out var target, out _, maxRange)`.
-- Declare multi-step sequences (e.g. countdown openers) with `.Plans([...])`; plans are triggered internally by `ResolverResult.RequestPlan` or `NamedCommandResult.RequestPlan`—never bound directly by external name.
+- Declare multi-step sequences (e.g. countdown openers) with `.Plans([...])`; plans are triggered internally by `ResolverResult.RequestPlan` or `NamedCommandResult.Request(PlanRequest)`—never bound directly by external name.
 
 ### Standard Author UI (3 Binding Tiers)
 Declare `RotationUi` with `Controls` (public panel), `Settings` (private), `Hotkeys`, `Mutations`, `PriorityRequests`, `Panes`, and `Presets`:
 - **`PriorityRequest`**: declarative action template with fixed target policy.
 - **`Mutation`**: declarative setting write (`NamedSettingMutation`), applied for the next frame snapshot.
-- **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)` , `Completed`, `Rejected`, or `RequestPlan`. Attach `CommandSpec` (`CommandParameterSpec` list, category, summary, usage example) via `Rotation.Command(name, handler, spec)` so timeline scripts can invoke parameterized commands (`context.InvokeCommand(name, arg, val)`) with runtime validation and compile-time documentation.
+- **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)`, `Completed`, `Rejected`, `Request(PlanRequest)`, or `SuppressBurstFor(long durationMs)`. Attach `CommandSpec` (`CommandParameterSpec` list, category, summary, usage example) via `Rotation.Command(name, handler, spec)` so timeline scripts can invoke parameterized commands (`context.InvokeCommand(name, arg, val)`) with runtime validation and compile-time documentation.
 - **`RotationFactDeclaration` / `NamedSettingMutation`**: optionally attach `Summary` (`init`) for compile-time timeline API docs.
 - **`UiControl.ShortLabelKey` / `RotationUi.Changelog` / `Rotation.StandalonePanels`**: declare compact overlay short labels (`ShortLabelKey`), version changelog entries (`RotationChangelogEntry`), and pop-out tool panels (`IAcrStandalonePanel`).
 - Read settings inside callbacks with typed readers (`context.ReadBool`, `ReadInt`, `ReadFloat`, `ReadString`, `ReadOption`, `ReadStringList`, `ReadSteps`), and read parameterized timeline arguments via `context.TryGetArgument(name, out var value)`. Reading an undeclared key or mismatched kind throws `SettingAccessException`, causing `SettingFault` and disabling the rotation until reload.
@@ -74,7 +74,7 @@ Register standardized named commands so `export-capabilities` and `aeassist4-job
    ```
    Verify `timeline-api.md` & `timeline-api.json` exist in `.\out\ACR\<Name>\`, exit code `0`, `casts > 0` (when target dummy is in range), `warnings` reviewed (`mit.*`/`util.*` declared), and zero `SettingFault` / unhandled callback exceptions.
 3. **Publish for runtime download (`acr-repo.json` v1)**:
-   - Run `tools/package-acr-repo.ps1 -AcrDir .\out\ACR -OutDir .\out\AcrRepo -Version 1.0.0` (or package `<Name>-v1.0.0.zip` + `acr-repo.json` following `docs/contracts/external-acr-repo-v1.md`).
+   - Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-acr-repo.ps1 -AcrDir .\out\ACR -OutDir .\out\AcrRepo -Version 1.0.0` (or package `<Name>-v1.0.0.zip` + `acr-repo.json` following `docs/contracts/external-acr-repo-v1.md`).
    - Upload the zip assets to your GitHub/Gitee Release and commit `acr-repo.json` to your repository root.
    - Users paste your repository URL into AEAssist4 **Combat Routine → External ACRs** to download, update, and hot-reload in-game.
 4. **Local in-game reload & diagnostics**:

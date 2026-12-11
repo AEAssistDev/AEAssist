@@ -9,12 +9,8 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 手算反例：每条都把「期望值怎么算出来的」写在注释里，断言直接比那个手算数，不比「和上次跑出来的一样」。
-// 守的是事件账守恒：一发动作可落成多个伤害事件（多段、多目标），一条 DoT 可在同一毫秒跳多跳（两个独立
-// 状态），末尾挂上但没到期就不该有跳。这些形状在累加器里最容易悄悄少算或多算，而它坏了没有任何门会红
-// ——对账表 matched + unmatched == total 仍成立，只是那几行归错了类。
-// 伤害账有两个空间：`PotencyByStatus` 记原始威力（20 / 25），`TotalDamageDealt` 记折算后的伤害（乘了
-// 增伤与暴击/直击），所以「锁面板」这类断言必须读后者，读前者永远相等。
+// 手算反例：每条在注释里给出期望值推导并直接比对，校验多段/多目标伤害事件归类与末尾未到期 DoT 不结算跳伤。
+// `PotencyByStatus` 记原始威力，`TotalDamageDealt` 记乘过增伤与暴击/直击后的折算伤害（「锁面板」断言读后者）。
 public sealed class EventLedgerCounterexampleTests
 {
     private const ulong PlayerObjectId = 1;

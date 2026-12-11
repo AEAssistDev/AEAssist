@@ -8,10 +8,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 21 个职业各自的量谱载荷：有包就由包回答，没包走宿主兜底，`TryBuild` 不许把两者混起来。
-//
-// 归 `JobPackRegistryCollection`：本类按职业遍历全部量谱种类，读数取决于进程级注册表里有谁；
-// 与 `JobPackCatalogTests`（会把 HostTestKit 里的 `GaugeBoundsJobPack` 注册到 Bard）并行就会赛跑。
+// 21 个职业量谱载荷测试：有职业包则由包路由，无包走宿主兜底；归属 `JobPackRegistryCollection` 串行运行避免注册表竞争。
 [Collection(JobPackRegistryCollection.Name)]
 public sealed class JobGaugeMappingTests : IDisposable
 {
@@ -76,8 +73,7 @@ public sealed class JobGaugeMappingTests : IDisposable
     public void JobsWithoutAGaugePartitionReportNoGauge(JobId job)
         => Assert.False(JobGaugeMapping.TryBuild(job, new FakeJobGauge(), out _));
 
-    // 来源抛错（量谱类型在当前客户端不存在、职业刚切换导致缓存里那个对象还没建起来）时，
-    // 这一帧只是"没有量谱"，异常不许往上抛——发布器遇到异常是整帧跳过，那会把别的分区一起丢掉。
+    // 来源抛异常时当帧视为无量谱而不向上抛出（防止发布器整帧跳过丢失其他分区）。
     [Fact]
     public void AThrowingSourceReportsNoGaugeAndStillPublishesTheFrame()
     {

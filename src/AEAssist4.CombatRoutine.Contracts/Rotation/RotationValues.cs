@@ -80,12 +80,10 @@ public readonly record struct ActionCatalogKey(
     // 键值（如 "caustic-bite"）。
     string Value);
 
-/// <summary>动作目录条目：声明键 → 规范 id 与目标兼容性的映射。
-/// <para><see cref="ActionKind.Potion"/> 允许 <see cref="CanonicalId"/> 为 0，含义是物品 id 由宿主按用户配置决定，
-/// 作者只声明"我要吃爆发药"。宿主每帧按玩家当前职业的主属性查出物品 id 填进
-/// <see cref="ActionStateSnapshot.ResolvedId"/>；用户没配置该属性的药时解析不出 id，
-/// 条目报不可用，作者的可用性判定为 false（失败方向是不吃药，不会吃错药）。
-/// 其余种类必须非零——那些 id 不随用户偏好变化。</para></summary>
+/// <summary>
+/// 动作目录条目：声明键到规范 ID 与目标兼容性的映射。
+/// <see cref="ActionKind.Potion"/> 的 <see cref="CanonicalId"/> 可为 0（由宿主按玩家职业与配置解析），其余种类须非零。
+/// </summary>
 public readonly record struct ActionCatalogEntry(
     // 声明键。
     ActionCatalogKey Key,
@@ -183,9 +181,7 @@ public enum WeaveTiming : byte
 {
     /// <summary>有位置就放（默认）。</summary>
     Asap,
-    /// <summary>等本 GCD 后半段再放（爆发类 buff 用）。
-    /// 后半段是本 GCD 插槽序列的分界点：一旦进入后半段，本 GCD 剩下的插槽都按 Asap 处理。
-    /// 所以只有排在段首的那个动作需要标 SecondHalf，紧跟其后的动作保持默认，就是"等它放完立刻放"。</summary>
+    /// <summary>等本 GCD 后半段再放（爆发类 buff 用）；进入后半段后同周期后续插槽均按 Asap 处理。</summary>
     SecondHalf
 }
 
@@ -218,12 +214,7 @@ public readonly record struct ActionIntent(
     string Source = "",
     // 确认策略（默认等待服务器回包）。
     ConfirmPolicy ConfirmPolicy = ConfirmPolicy.AwaitServer,
-    // 声明"这一发可以在开怪之前落地"（默认 false）。
-    //
-    // 只有显式声明的意图才会在倒计时里被宿主接受，且仅限
-    // `CountdownRemainingMs in [0, CombatScheduler.PrePullLeadMs)`。
-    // 默认 false：提前出手会把 Boss 拉起来，那是事故。倒计时里预铺 DoT 这类需求
-    // 由作者显式声明、由宿主封顶。
+    // 允许在开怪倒计时最后 [0, CombatScheduler.PrePullLeadMs) 窗口内提交（默认 false，防止提前开怪）。
     bool PrePull = false)
 {
     /// <summary>按迷宫小怪规则准入显式敌对目标，允许补到尚未进入本地敌人列表的怪。</summary>
@@ -253,7 +244,7 @@ public readonly record struct ResolverResult(
     public static ResolverResult RequestPlan(PlanRequest request) => new(ResolverOutcome.PlanRequest, default, request);
 }
 
-/// <summary>Resolver 声明。同一 lane 内按声明顺序调用，不再有显式 numeric priority。</summary>
+/// <summary>Resolver 声明；同一 lane 内按声明顺序调用。</summary>
 public readonly record struct ResolverRegistration(
     // 诊断键（格式 "Lane:Name"）。
     string Key,
@@ -302,10 +293,7 @@ public readonly record struct ExecutionWindow(
     bool SecondHalfOpen,
     // 本 GCD 周期是否已关闸：本周期不再提交任何动作，等下个周期。
     bool ClosedForCycle,
-    // 预拉窗口：倒计时进到最后 `PrePullLeadMs` 之内时是"距离开怪还有多少毫秒"，否则 null。
-    //
-    // 这是倒计时里唯一能让普通决策 lane 出手的凭据：帧事实说还没进战斗，
-    // 但外部承诺再过这么多毫秒就开怪。作者据此交出显式声明 `ActionIntent.PrePull` 的意图。
+    // 预拉窗口剩余毫秒（倒计时进入 PrePullLeadMs 之内时非空），供显式声明 PrePull 的意图使用。
     long? PrePullOpenMs = null)
 {
     /// <summary>GCD 空闲、无在途动作且没有倒计时限制时，可提交显式声明的能力技。</summary>
@@ -364,13 +352,10 @@ public readonly record struct ActionAttempt(
     // 提交来源标识（诊断/日志定位用，来自 intent.Source）。
     string Source = "")
 {
-    // 提交时锁定的目标位置（地面/指定位置的动作用；ObjectId 目标为 null）。
+    /// <summary>提交时锁定的目标位置（地面/指定位置的动作用；ObjectId 目标为 null）。</summary>
     public Vector3? TargetLocationYalms { get; init; }
 
-    // 提交时刻毫秒（帧时间轴）。
-    //
-    // 宿主用它回答"这一发已经在途多久"：GCD 预留的第二个释放判据要的是提交之后过了多久，
-    // 而截止时刻减去窗口长度算不出来（窗口长度按种类不同）。
+    /// <summary>提交时刻毫秒（帧时间轴），用于判定 GCD 预留在途时长。</summary>
     public long SubmittedAtMs { get; init; }
 }
 

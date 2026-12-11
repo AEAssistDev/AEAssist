@@ -7,13 +7,8 @@ using Dalamud.Interface.Utility.Raii;
 namespace AEAssist4.ImGuiEx.Primitives;
 
 /// <summary>
-/// 排版积木：一行并排、竖直留白、分隔线、子窗口、只影响下一个控件的宽度。
-/// 一对一替换 <c>SameLine</c> / <c>Spacing</c> / <c>Separator</c> / <c>BeginChild</c> / <c>SetNextItemWidth</c>。
+/// 排版积木封装（并排、留白、分隔线、子窗口、宽度与禁用/缩进作用域）。
 /// </summary>
-/// <remarks>
-/// <see cref="Child"/> 内部走 <c>ImRaii.Child</c>：裸 <c>BeginChild</c> 漏一个 <c>EndChild</c>
-/// 会让后面的 ImGui 调用全部错位，调用点拿不到裸的 Begin/End。
-/// </remarks>
 public static class UiLayout
 {
     /// <summary>一行两个控件并排。</summary>
@@ -24,10 +19,7 @@ public static class UiLayout
         second();
     }
 
-    /// <summary>
-    /// 把内容画在刚画完的那一项的同一行，用于"第二项按条件出现"的排版
-    /// （如按钮后跟一句状态文字）；这种形状无法用 <see cref="Row(Action, Action)"/> 表达。
-    /// </summary>
+    /// <summary>接在上一项同一行绘制后续内容（用于第二项按条件出现、无法用 <see cref="Row"/> 表达的排版）。</summary>
     public static void SameLine(Action content)
     {
         ImGui.SameLine();
@@ -40,16 +32,10 @@ public static class UiLayout
     /// <summary>横向分隔线。</summary>
     public static void Divider() => ImGui.Separator();
 
-    /// <summary>
-    /// 占一块给定尺寸的空间，什么都不画。用于补齐行宽：不补时内容宽度变化会让容器
-    /// （尤其浮层窗格）跟着缩，最后一行少一格时整块抖动。
-    /// </summary>
+    /// <summary>占位留白，避免动态行宽导致容器（如浮层窗格）抖动。</summary>
     public static void Placeholder(Vector2 size) => ImGui.Dummy(size);
 
-    /// <summary>
-    /// 固定尺寸的子窗口（带边框）。尺寸是 ImGui 单位，<c>0</c> 表示"该方向用剩余空间"。
-    /// 内容回调只在子窗口真的被展开时执行——与 <c>ImRaii.Child</c> 的返回值同义。
-    /// </summary>
+    /// <summary>带边框子窗口（<c>0</c> 表示沿用该方向剩余空间），仅在展开时执行 <paramref name="content"/>。</summary>
     public static void Child(string id, Vector2 size, Action content)
     {
         using var child = ImRaii.Child(id, size, true);
@@ -57,10 +43,7 @@ public static class UiLayout
             content();
     }
 
-    /// <summary>
-    /// 折叠树节点成对封装，内部通过 <c>ImRaii.TreeNode</c> 保证 <c>TreePop</c> 必调，
-    /// 并在展开内容前记录折叠头本身的几何矩形。
-    /// </summary>
+    /// <summary>折叠树节点封装（由 <c>ImRaii.TreeNode</c> 保证配对 <c>TreePop</c>）。</summary>
     public static void TreeNode(string label, Action drawContent, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.None)
     {
         using var node = ImRaii.TreeNode(label, flags);
@@ -70,30 +53,21 @@ public static class UiLayout
             drawContent();
     }
 
-    /// <summary>
-    /// 只影响紧接着下一个控件的宽度。<paramref name="logicalWidth"/> 是逻辑像素，内部乘 <c>GlobalScale</c>；
-    /// 这一层替调用点做 DPI 换算。
-    /// </summary>
+    /// <summary>约束下一个控件的逻辑宽度（内部按 <c>GlobalScale</c> 缩放）。</summary>
     public static void Width(float logicalWidth, Action control)
     {
         ImGui.SetNextItemWidth(logicalWidth * ImGuiHelpers.GlobalScale);
         control();
     }
 
-    /// <summary>
-    /// 控件宽度作用域，一对一替换 <c>ImGui.PushItemWidth</c> / <c>ImGui.PopItemWidth</c>。
-    /// <paramref name="logicalWidth"/> 为逻辑像素，内部乘 <c>GlobalScale</c>；用 <c>readonly struct</c> + <c>using</c> 避免每帧闭包分配。
-    /// </summary>
+    /// <summary>控件宽度作用域（基于值类型 <c>using</c>，避免每帧闭包分配）。</summary>
     public static ItemWidthScope WithItemWidth(float logicalWidth)
     {
         ImGui.PushItemWidth(logicalWidth * ImGuiHelpers.GlobalScale);
         return new ItemWidthScope(active: true);
     }
 
-    /// <summary>
-    /// 禁用态作用域，一对一替换 <c>ImGui.BeginDisabled</c> / <c>ImGui.EndDisabled</c>。
-    /// <paramref name="disabled"/> 为 <c>false</c> 时不压栈，退出也不弹栈；用 <c>readonly struct</c> + <c>using</c> 避免每帧闭包分配。
-    /// </summary>
+    /// <summary>禁用态作用域（<paramref name="disabled"/> 为 <c>false</c> 时不压栈）。</summary>
     public static DisabledScope Disabled(bool disabled = true)
     {
         if (disabled)
@@ -101,19 +75,14 @@ public static class UiLayout
         return new DisabledScope(disabled);
     }
 
-    /// <summary>
-    /// 缩进作用域，一对一替换 <c>ImGui.Indent</c> / <c>ImGui.Unindent</c>。
-    /// 用 <c>readonly struct</c> + <c>using</c> 避免每帧闭包分配，且保证早退/异常时缩进栈一定恢复。
-    /// </summary>
+    /// <summary>缩进作用域（基于值类型 <c>using</c> 保证早退或异常时恢复缩进）。</summary>
     public static IndentScope Indent(float width = 0f)
     {
         ImGui.Indent(width);
         return new IndentScope(width);
     }
 
-    /// <summary>
-    /// 临时覆盖项间距的作用域，一对一替换 <c>ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, ...)</c> / <c>PopStyleVar</c>。
-    /// </summary>
+    /// <summary>临时覆盖项间距的作用域。</summary>
     public static StyleVarScope WithItemSpacing(Vector2 spacing)
     {
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, spacing);

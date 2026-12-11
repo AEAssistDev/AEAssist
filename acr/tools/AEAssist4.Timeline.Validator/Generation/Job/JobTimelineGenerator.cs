@@ -27,7 +27,7 @@ public sealed record JobGenerationOptions
 /// <summary>
 /// 职业时间轴生成器（爆发调度 + 减伤调度 + 阶段图变量下沉）：
 /// 依据 <see cref="JobProfileDocument"/> 与 schema v4 <see cref="TimelineSchedule"/> 生成
-/// 完全符合 <c>TimelineDocumentValidator</c> 与 Phase 1 <c>TimelineJobLowering</c> 的 <c>.job.json</c>。
+/// 完全符合 <c>TimelineDocumentValidator</c> 与 <c>TimelineJobLowering</c> 的 <c>.job.json</c>。
 /// </summary>
 public static class JobTimelineGenerator
 {
@@ -101,7 +101,7 @@ public static class JobTimelineGenerator
         // 1. 提取阶段图里的变量触发器（如乱序池 done_pool_a），自动声明变量与赋值规则。
         var (variables, poolRules) = ExtractPoolVariablesAndRules(schedule.PhaseGraph);
 
-        // 2. 爆发窗调度（沿典型路径投影停手窗，决定按时/延迟 hold+resume）。
+        // 2. 爆发窗调度（沿典型路径推算停手窗，决定按时/延迟 hold+resume）。
         var burstWindows = ScheduleBursts(schedule, profile, options, evidence);
 
         // 3. 减伤调度（遍历全部阶段及随机分支，含互斥组与最短路径 CD 可达性校验）。

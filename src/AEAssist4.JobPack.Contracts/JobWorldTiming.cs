@@ -1,7 +1,6 @@
 namespace AEAssist4.JobPack;
 
-// 一个职业的时间口径。默认值取职业中立常量，职业包只覆盖自己真正不同项
-//（例如诗人的 GCD 复唱与 DoT 间隔都还是默认值，就不必声明）。
+/// <summary>职业在模拟世界中的时间与复唱口径，默认采用职业中立常量，职业包按需覆写。</summary>
 public sealed class JobWorldTiming
 {
     /// <summary>GCD 单次复唱毫秒。</summary>
@@ -16,7 +15,9 @@ public sealed class JobWorldTiming
     /// <summary>动作的默认动画锁毫秒。</summary>
     public float DefaultAnimationLockMs { get; init; } = SimulatedActionTiming.DefaultAnimationLockMs;
 
-    /// <summary>施加于自身的加速状态，以及生效时的咏唱和 GCD 复唱倍率。</summary>
+    /// <summary>施加于自身的加速状态 ID（0 表示无加速状态）。</summary>
     public uint HasteStatusId { get; init; }
+
+    /// <summary>加速状态生效时的咏唱与 GCD 复唱倍率（1 表示无缩放）。</summary>
     public float HasteMultiplier { get; init; } = 1f;
 }

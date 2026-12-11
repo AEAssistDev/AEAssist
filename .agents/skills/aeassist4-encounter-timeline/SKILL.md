@@ -18,11 +18,32 @@ Always resolve the validator CLI dynamically (never hardcode machine paths):
 5. `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll`
 
 ```powershell
-$SkillsCfg = Get-Content (Join-Path $PSScriptRoot "..\aeassist4-skills.config.json") -ErrorAction SilentlyContinue | ConvertFrom-Json
-$UserCfgPath = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "AEAssist4\timeline-cli.json"
-$UserCfg = Get-Content $UserCfgPath -ErrorAction SilentlyContinue | ConvertFrom-Json
-$Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath, "./cli/AEAssist4.Timeline.Validator.dll", "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll") |
-       Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$CfgRoots = @()
+if (-not [string]::IsNullOrEmpty($PSScriptRoot)) {
+    $CfgRoots += (Join-Path (Split-Path -Parent $PSScriptRoot) "aeassist4-skills.config.json")
+}
+$CfgRoots += @(
+    "./aeassist4-skills.config.json",
+    (Join-Path $HOME ".claude\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".agents\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".gemini\antigravity\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".cursor\skills\aeassist4-skills.config.json")
+)
+$LocalAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath("LocalApplicationData") }
+if ($LocalAppData) { $CfgRoots += (Join-Path $LocalAppData "AEAssist4\timeline-cli.json") }
+
+$Cfgs = @($CfgRoots | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique | ForEach-Object {
+    try { Get-Content $_ -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+} | Where-Object { $_ })
+$GetCfg = { param($Key) $Cfgs | ForEach-Object { $p = $_.PSObject.Properties[$Key]; if ($p -and $p.Value) { $p.Value } } }
+
+$CliDll = @($env:AEASSIST4_TIMELINE_CLI) + @(& $GetCfg "cliDllPath") + @("./cli/AEAssist4.Timeline.Validator.dll", "Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll") |
+          Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$CliDir = if ($CliDll) { Split-Path -Parent $CliDll } else { $null }
+$ScriptsDir = @(& $GetCfg "scriptsDir") + @("./scripts", ".agents\skills\scripts") |
+              Where-Object { $_ -and (Test-Path (Join-Path $_ "render_timeline_html.py")) } | Select-Object -First 1
+$CapabilitiesDir = @(& $GetCfg "capabilitiesDir") + @(if ($CliDir) { Join-Path $CliDir "..\capabilities" }) + @("./capabilities", "Output\Release\TimelineSkills\capabilities", "Output\Debug\TimelineSkills\capabilities") |
+                   Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 ```
 
 ## One-Time FFLogs Setup
@@ -30,8 +51,8 @@ $Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath
 Save FFLogs OAuth credentials once via `init` (stored in `%LocalAppData%\AEAssist4\timeline-cli.json`, or pass `--credentials` / `FFLOGS_CLIENT_ID` + `FFLOGS_CLIENT_SECRET`):
 
 ```powershell
-dotnet $Cli init --client-id <id> --client-secret <secret> --realm cn
-dotnet $Cli init --show
+dotnet $CliDll init --client-id <id> --client-secret <secret> --realm cn
+dotnet $CliDll init --show
 ```
 
 ## Workflow
@@ -41,7 +62,7 @@ dotnet $Cli init --show
 You can paste full FFLogs report URLs directly (supports `www.fflogs.com`, `cn.fflogs.com`, `ja.fflogs.com`, `?fight=<id>`, `#fight=<id>`, or `code:fightId`; `cn.` URLs auto-infer `--realm cn`):
 
 ```powershell
-dotnet $Cli generate-encounter `
+dotnet $CliDll generate-encounter `
   --reports "https://cn.fflogs.com/reports/abc123#fight=4,https://cn.fflogs.com/reports/xyz987?fight=12" `
   --id <encounter-id> `
   --title "<Encounter Title>" `
@@ -52,7 +73,7 @@ dotnet $Cli generate-encounter `
 Or sample by FFLogs encounter ranking ID:
 
 ```powershell
-dotnet $Cli generate-encounter `
+dotnet $CliDll generate-encounter `
   --encounter <fflogs-encounter-id> `
   --realm cn `
   --id <encounter-id> `
@@ -79,8 +100,8 @@ Useful options:
 After creating or editing the encounter file:
 
 ```powershell
-dotnet $Cli inspect --encounter-file <encounter-id>.encounter.json
-dotnet $Cli validate --level=L2 --encounter <encounter-id>.encounter.json
+dotnet $CliDll inspect --encounter-file <encounter-id>.encounter.json
+dotnet $CliDll validate --level=L2 --encounter <encounter-id>.encounter.json
 ```
 
 Ensure there are:

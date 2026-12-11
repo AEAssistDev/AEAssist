@@ -8,9 +8,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// Phase 1 宿主运行时回归测试：覆盖 <see cref="EncounterPhaseTracker"/>（HP 转移、Any/All 分支、
-/// 读条/生成/可选中边沿、SyncPoints 时钟校准、脱战与会话复位、稳态零分配）、新增条件求值、
-/// <see cref="TimelineJobLowering"/> 确定性下沉以及 <see cref="AcrCapabilityExporter"/>。
+/// 宿主运行时回归测试：覆盖 <see cref="EncounterPhaseTracker"/>（转移、边沿、SyncPoints 校准、复位与零分配）、
+/// 条件求值、<see cref="TimelineJobLowering"/> 确定性下沉与 <see cref="AcrCapabilityExporter"/>。
 /// </summary>
 public sealed class EncounterPhaseTrackerAndConditionsTests
 {

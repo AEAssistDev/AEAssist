@@ -184,7 +184,7 @@ public sealed class PriorityRequestTests
         Execute(setup, 100);
         Assert.Equal(1, setup.Host.Requests);
         Assert.Equal(PlanState.Active, setup.Scheduler.PlanState);
-        // 外来 attempt 的确认事件到达：plan 保持 Active，等待自己的步骤（修复前会被 Bind→Confirmed→AdvanceStep 错误推进）。
+        // 外来 attempt 确认事件到达：plan 保持 Active 并继续等待自身步骤，不误触发 Bind→Confirmed→AdvanceStep。
         Execute(setup, 110, [new(CombatEventKind.ActionEffect, 7, 1, 110, 1, 1)]);
         Assert.Equal(PlanState.Active, setup.Scheduler.PlanState);
     }

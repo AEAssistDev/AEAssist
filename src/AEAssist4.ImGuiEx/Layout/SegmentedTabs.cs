@@ -6,14 +6,8 @@ using Dalamud.Interface.Utility;
 namespace AEAssist4.ImGuiEx.Layout;
 
 /// <summary>
-/// 分段 pill 控件，替代原生 ImGui TabBar 的外观。
-/// 选中状态按索引记在静态字典里（键是 bar id），跨帧保持，与原生 TabBar 一样。
+/// 分段 pill 页签控件，按 bar id 在静态字典中以索引保持选中态（避免同名标签冲突），无需调用方配对。
 /// </summary>
-/// <remarks>
-/// 选中状态必须按索引记：按标签文字判选中时，同一排里两个同名标签会同时被判为选中，
-/// 两个页面各自被调一次 `OnSelected`，两份正文画在同一个位置。
-/// <see cref="Draw"/> 一次画完整条并返回选中项索引，调用方不需要配对。
-/// </remarks>
 public static class SegmentedTabs
 {
     private const int MaxTrackedTabs = 64;
@@ -22,11 +16,7 @@ public static class SegmentedTabs
     private static readonly Dictionary<string, int> Selected = new(StringComparer.Ordinal);
     private static readonly Queue<string> InsertionOrder = new();
 
-    /// <summary>
-    /// 当前选中的索引，钳进 <c>[0, count)</c>：没记过、或标签比上次少了，都回到第 0 项。
-    /// </summary>
-    /// <param name="id">bar 标识（状态存在这个键下）。</param>
-    /// <param name="count">这一排有几个分段。</param>
+    /// <summary>当前选中的索引，钳制到 <c>[0, count)</c>。</summary>
     public static int ActiveIndex(string id, int count)
     {
         if (count <= 0)

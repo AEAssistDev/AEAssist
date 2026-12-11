@@ -14,19 +14,10 @@ public enum OverlayItemRenderKind : byte
     Omitted
 }
 
-// `UiControlKind` → 浮层渲染类别。
-//
-// 它必须是**纯函数**：三种画错的形态（值类控件被画成按钮 / 动作被静默吞掉 / 开关的正负画反）
-// 在界面上都不报错、不打日志，声明面检查也全绿，所以判据只能落在
-// 离开 ImGui 的纯函数上。
+// UiControlKind → 浮层渲染类别纯函数。
 internal static class OverlayItemKind
 {
-    // 八个 kind 逐个写出来，**没有兜底分支**——兜底那一行的症状是"新增一个控件类型，
-    // 浮层上永远没有它，而没有任何东西说为什么"。
-    //
-    // 用 `switch` 语句而不是不带 `_` 的 `switch` 表达式：表达式少一支会吃一条 CS8509 警告
-    // （本仓的警告基线是"不新增"），语句则允许末尾那句显式的抛。抛比"安静地算成 Omitted"好：
-    // 它只会在声明期/换会话时发生（`BuildItems`），日志里能看到，而不是浮层上少一格。
+    // 显式穷举全部 UiControlKind（不使用 _ 兜底），新增未分类控件时在构建期及时抛异常暴露，而非静默遗漏。
     internal static OverlayItemRenderKind Classify(UiControlKind kind)
     {
         switch (kind)

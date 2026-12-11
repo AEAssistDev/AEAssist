@@ -331,7 +331,7 @@ public static class TimelineScriptCompiler
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 缓存写盘失败不影响内存中的编译产物执行。
+            // 缓存落盘失败不影响内存中的编译产物执行。
         }
     }
 

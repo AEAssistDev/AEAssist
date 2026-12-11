@@ -2,11 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine;
 
-// 时间轴的节点树与发布值。树是外部分层 JSON 的直接映射：作者怎么写，宿主就怎么读。
-// 只有六种节点，每一种的语义都能用一句话说清——这是这块功能刻意守住的理解成本上限。
-//
-// 树自带生命周期：一次 run 从根走到根完成（或脱战复位）。所以这一层没有 mode / repeat / scope
-// 这类"给无状态的表补生命周期"的概念，也没有随它们一起消失的 Encounter/Phase 身份簿记。
+// 时间轴的节点树与发布值（直接映射外部 JSON，树自带 run 生命周期）。
 
 /// <summary>时间轴节点的封闭基类。</summary>
 public abstract record TimelineNode

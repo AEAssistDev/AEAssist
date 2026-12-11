@@ -244,7 +244,7 @@ internal sealed class UiTestSession : IDisposable
             }
             catch
             {
-                // Keep original step failure intact even if fallback capture faults.
+                // 兜底截图失败时保留原始步骤失败原因。
             }
         }
         finally

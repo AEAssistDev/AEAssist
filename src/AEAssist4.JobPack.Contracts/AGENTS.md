@@ -10,6 +10,7 @@
 
 - `JobPackContracts.cs` — `IJobPack`（`Id`、`Job`、`GaugeKind`、`FactsHash`、`World`、`Client`）。
 - `JobPackRegistry.cs` — `JobPackRegistry`：进程级静态注册表；读侧走无锁不可变快照 O(1) 直查数组（`For(JobId)` / `Has(JobId)` / `ForGauge(JobGaugeKind)` / `All`），写侧在锁内 Copy-On-Write 发布快照（`Register` 替换同职业或同量谱旧包并清理双向残余索引，`Unregister(string|JobId)` 同步注销，`Clear` 供测试重置）。`JobPackCatalog.TryRegister` 在装载期校验 `pack.GaugeKind == pack.World.CreateGaugeModel().Kind`。
+- `AcrCapabilityExporter.cs` — `AcrCapabilityExporter`：`FromRotation`、`FromFrozenRotation`、`ApiDocumentFromRotation`、`ApiDocumentFromFrozenRotation`，汇总 `Rotation` 与可选 `IJobPack` 的 `TimelineGaugeFields` / `GaugeBounds` / `CustomGaugeFields` 导出 `AcrCapabilityManifest` 与 `AcrTimelineApiDocument`。
 
 模拟世界侧：
 
@@ -39,12 +40,13 @@
 1. 公开签名禁止出现 Dalamud、FFXIVClientStructs 或 Core 类型；`IJobGaugeSource` 仅承载契约量谱结构。
 2. `JobPackRegistry` 是本程序集唯一持有可变静态状态的类型（标注 `AEAS0011` 豁免），仅由 `JobPackCatalog` 与测试写入；测试注册包后须在清理阶段 `Clear()` 并归入 `[Collection(JobPackRegistryCollection.Name)]`。
 3. `JobProbeLines` 只含职业中立骨架 token，具体职业段与扩展诊断行完全归各自职业包实现；改动骨架 token 须同步 `docs/world-probe.md` 与训练解析器。
-4. `Simulated*` 类型由宿主 `test/AEAssist4.Simulation` 与全部 4 个 ACR 职业包共享同一类型身份；修改公开签名须同步更新 4 个职业包及 `test/AEAssist4.HostTestKit/` 中的测试包。
+4. `Simulated*` 类型由宿主 `test/AEAssist4.Simulation` 与全部 5 个 ACR 职业包共享同一类型身份；修改公开签名须同步更新 5 个职业包及 `test/AEAssist4.HostTestKit/` 中的测试包。
 
 ## 验证
 
 ```powershell
 dotnet build src/AEAssist4.JobPack.Contracts -c Debug -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~JobPack|FullyQualifiedName~JobSimulationHooks"
+dotnet build test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -automated -noColor -class "*JobPack*" -class "*JobSimulationHooks*"
 ```

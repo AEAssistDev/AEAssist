@@ -34,7 +34,7 @@ public static class UiAutomationProbe
     /// <summary>在每帧结束绘制 UI 后固化当前节点列表。</summary>
     public static void EndFrame()
     {
-        // Reserved hook for post-frame post-processing if needed.
+        // 帧末后处理预留钩子。
     }
 
     /// <summary>剥离 ImGui 标签中的 `##` / `###` 稳定 ID 后缀，返回用户可见文本。</summary>

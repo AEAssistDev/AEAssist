@@ -6,18 +6,8 @@ using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Simulator.DalamudMock;
 
-// IObjectTable 的模拟实现：世界里有几个实体，这里就能查到几个。
-//
-// 一张恒空的表——本地玩家恒 null、`CreateObjectReference` 恒 null、所有枚举恒空——会让
-// "世界有实体"与"对象表里一个都没有"成为同一批事实的两个答案，而真实适配器要读的时候读到的是后者。
-// 所以两边同源：对象就是世界的视图（`WorldObjects`），
-// 世界推进之后同一个 objectId 的读数跟着变，不需要任何同步步骤。
-//
-// 哪几类枚举有内容、哪几类还是空（不留给下一个人猜）：
-//   `PlayerObjects` = Pc 实体；`CharacterManagerObjects`/`ClientObjects` = 全部实体
-//   （模拟环境里的对象都是本地客户端的）；`EventObjects`/`StandObjects`/`ReactionEventObjects`
-//   = 空——世界不产生事件物体/家具/反应事件。要区分它们得让 `SimEntity` 声明自己的 `ObjectKind`，
-//   今天没有这个需求（见 `WorldObjectReader` 的说明）。
+// `IObjectTable` 模拟实现：直接返回世界的 `WorldObjects` 视图，保证对象表与模拟世界同源。
+// `PlayerObjects` 返回 `Pc` 实体，`CharacterManagerObjects`/`ClientObjects` 返回全部实体，`EventObjects`/`StandObjects`/`ReactionEventObjects` 为空。
 public class MockObjectTable(SimulatedCombatWorld world) : IObjectTable
 {
     public nint Address => nint.Zero;

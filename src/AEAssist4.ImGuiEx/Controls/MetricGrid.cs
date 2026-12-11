@@ -92,7 +92,7 @@ public static class MetricGrid
             UiAutomationProbe.RecordCustom(UiWidgetRole.Metric, label, min, max, valueText: text, stripId: false);
     }
 
-    /// <summary>绘制一条紧凑的决策轨迹行（时间 + 车道 + 规则 + 动作）。</summary>
+    /// <summary>绘制一条紧凑的决策轨迹行（时间 + lane + 规则 + 动作）。</summary>
     public static void TraceRow(string timestamp, string lane, string ruleId, string actionText, Vector4? laneColor = null)
     {
         UiText.Disabled(timestamp);

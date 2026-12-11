@@ -10,9 +10,8 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 宿主世界核心机制的合成数据门禁：用 `HostTestKit.TestJobPack`（Pugilist / Monk 的合成职业包），
-// 不注册任何真实职业包，确认世界的提交、复唱、跳帧与停点四条机制不依赖职业内容。
-// 真实职业（诗人/机工）的数值与内容断言已经搬到 ACR 侧（`AcrTests/World/`）。
+// 宿主世界核心机制的合成数据门禁：用 `HostTestKit.TestJobPack` 验证提交、复唱、跳帧与停点不依赖真实职业内容
+// （真实职业数值与内容断言在 ACR 测试集覆盖）。
 public sealed class SimulatedCombatWorldCoreTests
 {
     private const ulong TargetObjectId = 7;
@@ -21,7 +20,7 @@ public sealed class SimulatedCombatWorldCoreTests
     private static readonly TestJobPack Pack = new();
     private static readonly SimulatedActionSpec[] Specs = [.. Pack.World.Actions];
 
-    // 一个可打的木桩：敌对、可选中、没死、有血量。
+    // 可攻击的训练假人：敌对、可选中、存活、有血量。
     private static SimEntity Dummy() =>
         new(new EntitySnapshot(TargetObjectId, 1, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null,
             null, null, true, true, false, true, 10_000, 10_000, null, null, null), "Training Dummy");

@@ -10,13 +10,7 @@ namespace AEAssist4.ImGuiEx.Controls;
 /// </summary>
 public static class ScaledButton
 {
-    /// <summary>
-    /// 绘制按钮，尺寸自动缩放。
-    /// </summary>
-    /// <param name="label">按钮文本。</param>
-    /// <param name="widthLogical">逻辑宽度（像素）。0 表示自适应。</param>
-    /// <param name="heightLogical">逻辑高度（像素）。0 表示自适应。</param>
-    /// <returns>true 如果按钮被点击。</returns>
+    /// <summary>绘制按 <c>GlobalScale</c> 缩放逻辑宽高的按钮（0 表示自适应）。</summary>
     public static bool Draw(string label, float widthLogical = 0, float heightLogical = 0)
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -29,11 +23,7 @@ public static class ScaledButton
         return clicked;
     }
 
-    /// <summary>
-    /// 小号按钮（列表行里的"上移/下移/移除"那种）。尺寸由 ImGui 的样式决定，没有可缩放的尺寸参数。
-    /// </summary>
-    /// <param name="label">按钮文本。</param>
-    /// <returns>true 如果按钮被点击。</returns>
+    /// <summary>绘制小号按钮（尺寸跟随 ImGui 样式）。</summary>
     public static bool Small(string label)
     {
         var clicked = ImGui.SmallButton(label);

@@ -6,10 +6,11 @@ Portable user-facing skill bundle for creating, customizing, iterating on, visua
 
 | Skill | Purpose |
 |---|---|
+| `aeassist4-acr-author` | Create, build, verify, and publish external AEAssist4 combat routine packages (ACRs) via `ProjectReference` and `acr-repo.json` v1 repositories. |
 | `aeassist4-encounter-timeline` | Create or update boss encounter timelines (`.encounter.json`) from FFLogs, Lumina data, or manual phase-graph authoring. |
 | `aeassist4-job-timeline` | Export ACR capability manifests and generate job timelines (`.job.json`) with burst hold/resume and shortest-path mitigation plans. |
 | `aeassist4-timeline-iterate` | Inspect, visualize (HTML Gantt), merge/patch across encounter updates, lock manual overrides, and write reactive rules/scripts. |
-| `aeassist4-timeline-verify` | Run the 5-level verification gate (`L1`–`L3` + `L5` multi-path offline simulation) before deploying to AEAssist4. |
+| `aeassist4-timeline-verify` | Run the 5-level verification gate (`L1`–`L5`: schema, phase graph, capability/CD deduction, C# script sandbox/perf, multi-path offline simulation) before deploying to AEAssist4. |
 
 ## Bundle Layout
 
@@ -21,6 +22,7 @@ TimelineSkills/
   install-skills.bat                   # Windows one-click skill & config installer
   install-skills.ps1                   # Cross-target skill installer (Claude/Antigravity/Codex/Cursor)
   open-studio.bat                      # Windows launcher for Local Timeline Studio (http://127.0.0.1:<port>/)
+  aeassist4-acr-author/
   aeassist4-encounter-timeline/
   aeassist4-job-timeline/
   aeassist4-timeline-iterate/
@@ -39,11 +41,11 @@ Double-click `install-skills.bat` on Windows (or run `install-skills.ps1` direct
 
 ```powershell
 # Auto-detect installed agents (Claude / Codex / Antigravity / Cursor) and XIVLauncher Timelines/
-./install-skills.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-skills.ps1
 
-# Or target a specific agent or workspace
-./install-skills.ps1 -Target claude -NoPause
-./install-skills.ps1 -Target all -ProjectDir C:\Path\To\Workspace -TimelinesDir D:\FFXIV\Timelines
+# Or target a specific agent, workspace, or skill subset (-IncludeAcrAuthor defaults to $true)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-skills.ps1 -Target claude -NoPause
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-skills.ps1 -Target all -ProjectDir C:\Path\To\Workspace -TimelinesDir D:\FFXIV\Timelines -IncludeAcrAuthor:$false
 ```
 
 Then configure FFLogs OAuth credentials once (saved to `%LocalAppData%\AEAssist4\timeline-cli.json`):
@@ -84,13 +86,15 @@ In OSS-packaged runtimes, `TimelineSkills/` sits directly beside `Core/` and `Ti
 Use the `deploy` subcommand to validate and install timelines into your AEAssist4 `Timelines/` directory (creating `.bak.<timestamp>` backups before overwriting):
 
 ```powershell
-dotnet $Cli deploy --encounter <fight.encounter.json> --job <fight.job.json>
+dotnet ./cli/AEAssist4.Timeline.Validator.dll deploy --encounter <fight.encounter.json> --job <fight.job.json>
 ```
+
+> Note: When running `export-capabilities`, `export-api`, `verify-acr`, or `validate --level=L5` from a standalone `TimelineSkills/cli/` folder without an adjacent `ACR/` directory, pass `--acr-dir <path>` explicitly.
 
 Target paths created automatically:
 
-- Encounter timeline: `<PluginConfig>/Timelines/encounters/<territoryId|default>/<encounterId>.encounter.json`
-- Job timeline (plus referenced `scripts[]` `.cs` files): `<PluginConfig>/Timelines/jobs/<territoryId|default>/<acrId>/<encounterId>.job.json`
+- Encounter timeline: `<TimelinesDir>/encounters/<territoryId|default>/<encounterId>.encounter.json`
+- Job timeline (plus referenced `scripts[]` `.cs` files): `<TimelinesDir>/jobs/<territoryId|default>/<acrId>/<encounterId>.job.json` (running `deploy --job <fight.job.json>` without `--encounter` and without `territoryId` targets `<TimelinesDir>/jobs/default/<acrId>/`)
 
 ## Local Timeline Studio (Interactive Web Editor)
 
@@ -103,7 +107,7 @@ dotnet ./cli/AEAssist4.Timeline.Validator.dll studio --encounter <fight.encounte
 
 Options: `--encounter <path>`, `--job <path>`, `--timelines-dir <dir>`, `--acr-dir <dir>`, `--capabilities-dir <dir>`, `--job-profiles-dir <dir>`, `--port <int>`, `--no-open`.
 
-Studio supports 4-lane Gantt visualization, 100ms drag-snap timing adjustments (`origin: "manual"`), node locking/annotations, C# `scripts[]` live editing, L1–L5 validation, AI modification prompt generation, in-place save (with `.bak.<timestamp>` backups), and one-click deploy to AEAssist4 `Timelines/`.
+Studio supports 5-lane Gantt visualization (plus a Transitions lane in encounter mode and a C# Scripts strip), 100ms drag-snap timing adjustments (`origin: "manual"`), node locking/annotations, C# `scripts[]` live editing, L1–L5 validation, AI modification prompt generation, in-place save (with `.bak.<timestamp>` backups), and one-click deploy to AEAssist4 `Timelines/`.
 
 ## Interactive Gantt Visualization (Static HTML)
 

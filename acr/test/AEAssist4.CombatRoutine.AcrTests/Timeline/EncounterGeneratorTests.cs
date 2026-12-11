@@ -323,7 +323,7 @@ public sealed class EncounterGeneratorTests
         const long start = 1_000_000;
         var events = new List<FflogsEncounterEvent>
         {
-            // 1. Raidwide (10001) -> hits 4 players, 60% MaxHP -> High
+            // 1. 全屏 AoE (10001)：命中 4 名玩家，60% 最大生命值 -> 高危
             new() { Timestamp = start + 10_000 + jitterMs, Type = "begincast", SourceId = 99, AbilityGameId = 10001, AbilityName = "Opening Raidwide" },
             new() { Timestamp = start + 14_000 + jitterMs, Type = "cast", SourceId = 99, AbilityGameId = 10001, AbilityName = "Opening Raidwide" },
             new() { Timestamp = start + 14_050 + jitterMs, Type = "damage", SourceId = 99, TargetId = 1, AbilityGameId = 10001, UnmitigatedAmount = 60_000, TargetMaxHitPoints = 100_000 },
@@ -331,12 +331,12 @@ public sealed class EncounterGeneratorTests
             new() { Timestamp = start + 14_050 + jitterMs, Type = "damage", SourceId = 99, TargetId = 3, AbilityGameId = 10001, UnmitigatedAmount = 48_000, TargetMaxHitPoints = 80_000 },
             new() { Timestamp = start + 14_050 + jitterMs, Type = "damage", SourceId = 99, TargetId = 4, AbilityGameId = 10001, UnmitigatedAmount = 48_000, TargetMaxHitPoints = 80_000 },
 
-            // 2. TankBuster (10002) -> hits tank 1, 75% MaxHP -> High
+            // 2. 死刑 (10002)：命中坦克 1，75% 最大生命值 -> 高危
             new() { Timestamp = start + 30_000 + jitterMs, Type = "begincast", SourceId = 99, AbilityGameId = 10002, AbilityName = "Heavy Buster" },
             new() { Timestamp = start + 33_000 + jitterMs, Type = "cast", SourceId = 99, AbilityGameId = 10002, AbilityName = "Heavy Buster" },
             new() { Timestamp = start + 33_050 + jitterMs, Type = "damage", SourceId = 99, TargetId = 1, AbilityGameId = 10002, UnmitigatedAmount = 75_000, TargetMaxHitPoints = 100_000 },
 
-            // 3. MultiHit (10003) -> 3 waves separated by 600ms across party
+            // 3. 多段分摊 (10003)：全队 3 波，间隔 600ms
             new() { Timestamp = start + 50_000 + jitterMs, Type = "begincast", SourceId = 99, AbilityGameId = 10003, AbilityName = "Multi Stack" },
             new() { Timestamp = start + 54_000 + jitterMs, Type = "cast", SourceId = 99, AbilityGameId = 10003, AbilityName = "Multi Stack" },
             new() { Timestamp = start + 54_050 + jitterMs, Type = "damage", SourceId = 99, TargetId = 1, AbilityGameId = 10003, PacketId = 1, UnmitigatedAmount = 30_000, TargetMaxHitPoints = 100_000 },
@@ -346,12 +346,12 @@ public sealed class EncounterGeneratorTests
             new() { Timestamp = start + 55_400 + jitterMs, Type = "damage", SourceId = 99, TargetId = 1, AbilityGameId = 10003, PacketId = 3, UnmitigatedAmount = 30_000, TargetMaxHitPoints = 100_000 },
             new() { Timestamp = start + 55_400 + jitterMs, Type = "damage", SourceId = 99, TargetId = 2, AbilityGameId = 10003, PacketId = 3, UnmitigatedAmount = 25_000, TargetMaxHitPoints = 80_000 },
 
-            // 4. Bleed (10004)
+            // 4. 流血 (10004)
             new() { Timestamp = start + 75_000 + jitterMs, Type = "begincast", SourceId = 99, AbilityGameId = 10004, AbilityName = "Toxic Bleed" },
             new() { Timestamp = start + 78_000 + jitterMs, Type = "cast", SourceId = 99, AbilityGameId = 10004, AbilityName = "Toxic Bleed" },
             new() { Timestamp = start + 78_100 + jitterMs, Type = "damage", SourceId = 99, TargetId = 1, AbilityGameId = 10004, Tick = true, UnmitigatedAmount = 20_000, TargetMaxHitPoints = 100_000 },
 
-            // 5. Knockback (10005)
+            // 5. 击退 (10005)
             new() { Timestamp = start + 100_000 + jitterMs, Type = "begincast", SourceId = 99, AbilityGameId = 10005, AbilityName = "Gale Push", Knockback = true },
             new() { Timestamp = start + 104_000 + jitterMs, Type = "cast", SourceId = 99, AbilityGameId = 10005, AbilityName = "Gale Push", Knockback = true },
         };

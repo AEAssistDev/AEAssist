@@ -4,7 +4,7 @@
 
 ## 本目录顶层类型
 
-- `AuthoringContracts.cs` — `RotationUi`、`UiControl` / `UiControlKind`、`UiOption`、`UiDependency` / `UiDependencyOperator`、`Binding` / `BindingKind`、`NamedSettingMutation`、`NamedSettingPreset`、`RotationHotkey`、`HotkeyChord` / `HotkeyConsumePolicy`、`OverlayPane` / `OverlayPaneKind`、`SettingValue` / `SettingValueKind`、`SettingsOwner`、`HostPreferenceKey` / `HostPreferenceRead` / `HostPreferenceReadKind`、`CustomOpenerStep`（声明面无委托）。
+- `AuthoringContracts.cs` — `RotationUi`、`UiControl` / `UiControlKind`、`UiOption`、`UiDependency` / `UiDependencyOperator`、`Binding` / `BindingKind`、`NamedSettingMutation`、`NamedSettingPreset`、`RotationChangelogEntry`、`RotationHotkey`、`HotkeyChord` / `HotkeyConsumePolicy`、`OverlayPane` / `OverlayPaneKind`、`SettingValue` / `SettingValueKind`、`SettingsOwner`、`HostPreferenceKey` / `HostPreferenceRead` / `HostPreferenceReadKind`、`CustomOpenerStep`（声明面无委托）。
 - `FrameworkBurst.cs` — `FrameworkBurst`（`burst.on` / `burst.off` 框架级爆发控制键）。
 - `SettingsExt.cs` — `CallbackContextSettingsExtensions`（强类型设置读取）、`SettingAccessException`。
 - `VirtualKeys.cs` — `VirtualKeys`。
@@ -12,14 +12,15 @@
 ## 直属子目录
 
 - `Identity/` — `PackageIdentity`、`CombatRoutineContractVersion`、`CombatRoutinePackageAttribute`（含 `ContractVersion`）、`JobId`、`JobRole`。
-- `Callback/` — 回调上下文 `ICallbackContext` / `IResolverContext` / `INamedCommandContext` / `ICustomUiTabContext`、`ICustomUiTab`、`INamedValueSink`、`ResolverCallback`。
+- `Callback/` — 回调上下文 `ICallbackContext` / `IResolverContext` / `INamedCommandContext` / `ICustomUiTabContext` / `IAcrPanelContext`、`ICustomUiTab`、`IAcrStandalonePanel`、`INamedValueSink`、`ResolverCallback`。
 - `CombatFrame/` — 帧纯值：`CombatFrame`、`ICombatFrame`、`FrameQuery`、`FrameIndex`、`Availability`、`ActionState`、`BlockedTargets`、`EnemyList`、`ExecutionHistory`、`PriorityRequest`、`Events`、`Encounter`、`HeaderAndSnapshots`、`TargetMemory`、`TargetSelection`。
 - `CombatFrame/JobGauge/` — `JobGaugeKind`（22 个战斗职业，含青魔）、`JobGaugePayload`、21 个非托管 `XxxGauge` 结构。
-- `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`、`RotationPlanValues`、`IntentBuild`、`AoeTargeting`（AoE 候选、上下文、威力模型与决策）。
+- `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`、`RotationPlanValues`、`IntentBuild`、`CommandSpec` / `CommandParameterSpec`、`AcrCapabilityManifest`、`AcrTimelineApiDocument`、`MitigationRequest` / `DamageMarkerKind` / `MitigationAction` / `MitigationCallback`、`AoeTargeting`（AoE 候选、上下文、威力模型与决策）。
 - `Plan/` — `PlanDefinition` 及步骤/激活策略纯值。
 - `Geometry/` — `Geometry`、`AoeShapes`（`AoeCircle`/`AoeCone`/`AoeRect`）、`AoeShapeExtensions`、`AoeTargetingQuery`。朝向角 `f` 遵循游戏约定 `(sin f, 0, cos f)`，即 `Atan2(d.X, d.Z)`。
 - `Hosting/` — `ICombatRoutineHostAbilities`（`Services` / `Commands` / `Ipc` / `Chat` / `Log`）及 `ChatCommandHandler` / `IpcMessageHandler`；`Services.Get<T>()` 在未注册或类型身份不一致时返回 null。
-- `Timeline/` — 时间轴数据、校验与查询面：`TimelineSchedule`、`TimelineSegment`、`TimelineTarget`、`TimelineTargetRole`、`TimelineBurstWindow`、`TimelineBurstMode`、`TimelineDotBlacklistEntry`、`TimelineInterval`、`TimelineWindowFlags`、`TimelineScheduleHash`、`TimelineResponseWindows`、`TimelineResponsePayload`（职业无关原始应对轴 JSON + 副本轴哈希）、`ICombatTimeline`、`TimelineScheduleReader`（格式错误抛 `FormatException`）、`TimelineDocumentValidator`（宿主与 `AEAssist4.Timeline.Validator` 共用的 schema v3 校验器）、`CombatTimeline`（通用查询基类，`PlayerDead` 在构造时折算为 `ActionLocked`）。
+- `Timeline/` — 时间轴数据、校验与查询面：`TimelineSchedule`、`TimelineSegment`、`TimelineTarget`、`TimelineTargetRole`、`TimelineBurstWindow`、`TimelineBurstMode`、`TimelineDotBlacklistEntry`、`TimelineEncounterEvent`（含 `TimelineEncounterEventKind` / `TimelineDamageType` / `TimelineEventSeverity`）、`TimelinePhaseGraph`（含 `TimelinePhase` / `TimelinePhaseTrigger` 等）、`TimelinePhaseState`、`TimelineValue`（含 `TimelineValueKind`）、`TimelineInterval`、`TimelineWindowFlags`、`TimelineScheduleHash`、`TimelineResponseWindows`、`TimelineResponsePayload`（职业无关原始应对轴 JSON + 副本轴哈希）、`ICombatTimeline`、`TimelineScheduleReader`（格式错误抛 `FormatException`）、`TimelineDocumentValidator`（宿主与 `AEAssist4.Timeline.Validator` 共用的 schema v4 校验器）、`CombatTimeline`（通用查询基类，`PlayerDead` 在构造时折算为 `ActionLocked`）。
+- `Timeline/Scripting/` — 受控 C# 脚本扩展契约：`ITimelineScript`、`ITimelineScriptContext`、`TimelineScriptMetadata`。
 - `Timing/` — `ICombatRoutineClock`（亚帧微秒单调时钟，仅用于规划器帧内预算，不替代 `Header.SampledAtMs`）。
 
 ## 作者面契约
@@ -42,5 +43,6 @@
 
 ```powershell
 dotnet build src/AEAssist4.CombatRoutine.Contracts -c Debug -p:Platform=x64
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~Contracts|FullyQualifiedName~HotPathAndRegistryTests"
+dotnet build test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -automated -noColor -class "*Contracts*" -class "*HotPathAndRegistryTests"
 ```

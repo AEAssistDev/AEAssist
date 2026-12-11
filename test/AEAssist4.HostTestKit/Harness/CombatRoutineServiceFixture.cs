@@ -10,27 +10,17 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 真 `CombatRoutineService` 的无头夹具：一个来源同时扮演"帧发布器的来源"与"实时读取的来源"，
-// 正是生产里的形状（`CombatFramePublisher` 与 `CombatRoutineService` 拿的是同一个 `ICombatFrameSnapshotSource`）。
-//
-// 用它的两族测试都在钉同一个缝合面——服务自己那三个 `IActionExecutionHost` 成员：
-//   `Freeze`（锁定目标）/ `ValidateLive`（提交前复核）/ `Request`（真正下发）。
-// 它们跑的是真实现，只有 `IMemApiAction` 等外部适配器换成可编程替身，因为
-// `ActionManager.Instance()` 在无头进程里直接抛（见 `Framework/MemApi/AGENTS.md` 的甲族说明）。
-//
-// 两条装配约束不是啰嗦，都有实测代价：
-//   1. 发帧必须走服务自己那台发布器（经 `Service.TryPublishFrame` 受控转发）。另建一台的话，
-//      `SetCurrentRotation` → `ConfigureActions` 落在另一边，测试发出的帧里动作表是空的，
-//      `Freeze` 会先报 `ActionUnavailable`，目标那一段根本走不到。
-//   2. rotation 必须是真 `PackageRotationProxy`：它只从 `Metadata` 里取动作 catalog 去
-//      `ConfigureActions`（`CombatRoutineService.SetCurrentRotation`），自己写的 rotation 替身接不上动作表。
+// 真实 `CombatRoutineService` 的无头夹具：同一实例兼作帧发布来源与实时读取来源（与生产一致）。
+// 用于测试 `IActionExecutionHost.Freeze` / `ValidateLive` / `Request` 真实实现；`IMemApiAction` 等底层适配器
+// 由替身接管（无头进程内 `ActionManager.Instance()` 不可用）。
+// 约束：发帧须经 `Service.TryPublishFrame`；rotation 须使用 `PackageRotationProxy` 才能通过 `ConfigureActions` 建立动作表。
 public sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
 {
     // 帧里与对象表里那个敌人的 ObjectId。
     public const ulong Slot = 9;
     // 玩家/执行者 ObjectId。
     public const ulong ActorId = 1;
-    // 冻结那一刻实体的 DataId。
+    // 锁定目标那一刻实体的 DataId。
     public const uint DataIdOfA = 100;
     // 槽位回收之后顶替上来的那个实体的 DataId。
     public const uint DataIdOfB = 200;
@@ -136,15 +126,12 @@ public sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
             1,
             100,
             "Combat",
-            // resolver 声明必须从冻结里抄出来：`ResolverDirectory.Ensure` 读的是这份列表，
-            // 漏了它连 lane 都不会被扫到（`PackageRotationProxy.cs:39`）。
+            // 必须透传 `ResolverRegistrations`：`ResolverDirectory.Ensure` 仅从此列表扫描 lane（见 `PackageRotationProxy.ResolverRegistrations`）。
             ResolverRegistrations: frozen.Resolvers,
             ActionCatalog: catalog);
         var callbacks = new PackageCallbackMap
         {
-            // resolver 的 cell key 是 `"{lane}:{name}"`（`Rotation.cs:51`），不是光秃秃的名字：
-            // `PackageRotationProxy.Resolve` 拿 `ResolverRegistration.Key` 直接查这张表（`:64`），
-            // 键对不上就静默退化成 `NoDecision`——没有异常、没有日志。
+            // resolver 的 cell key 格式为 `"{lane}:{name}"`（`Rotation.Resolver`），`PackageRotationProxy.Resolve` 按 `ResolverRegistration.Key` 查表，未命中会静默返回 `NoDecision`。
             Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Ogcd:rule"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
             Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
             Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
@@ -220,9 +207,8 @@ public static class CombatRoutineServiceStubs
         _ => DispatchProxyStub.Default(method.ReturnType)
     });
 
-    // A range-0 self action is only in range when the frozen target is the player itself.
-    // This proxy reads the real CheckActionRange args so a test can model the game's 566
-    // answer without calling ActionManager (which throws outside the game process).
+    // 射程 0 的自身动作仅在锁定目标是玩家本人时才算在射程内；此代理读取真实 CheckActionRange 参数，
+    // 用于模拟游戏 566 返回值而不调用无头进程中会抛异常的 ActionManager。
     public static IMemApiAction ActionByTarget(Func<uint, ResolvedActionTarget, ActionRangeCheck> check) => Proxy<IMemApiAction>((method, args) => method.Name switch
     {
         "IsUnlocked" or "IsLevelEnough" or "IsReady" => true,
@@ -240,8 +226,7 @@ public static class CombatRoutineServiceStubs
         DispatchProxyStub.Create<T>(handler);
 }
 
-// 报告型执行宿主：冻结与 live 校验仍由真服务回答（那才是被测的缝），
-// 只把"游戏动作请求"换成一个计数——`Request` 被调到就等于动作发出去了。
+// 报告型执行宿主：`Freeze` 与 `ValidateLive` 仍走真实服务，`Request` 仅累加计数并记录目标。
 public sealed class ReportingExecutionHost(CombatRoutineService service) : IActionExecutionHost
 {
     private readonly IActionExecutionHost _service = service;

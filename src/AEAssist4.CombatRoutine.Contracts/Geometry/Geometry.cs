@@ -2,14 +2,9 @@ using System.Numerics;
 
 namespace AEAssist4.CombatRoutine.Contracts;
 
-/// <summary>仅使用纯值在 X/Z 平面计算范围；所有边界均包含实体 hitbox。
-/// <para>
-/// 角度一律用<b>游戏约定</b>：朝向 <c>f</c> 对应方向 <c>(sin f, 0, cos f)</c>，也就是
-/// <c>Atan2(d.X, d.Z)</c>。这与 <see cref="EntitySnapshot.FacingRadians"/>、
-/// <see cref="PlayerSnapshot.FacingRadians"/> 拿到的游戏对象 Rotation 是同一个量，
-/// 可以直接互相传递，不需要换算。
-/// </para>
-/// 注意这和"数学约定"（0 = +X 轴、逆时针为正）差 90°。别把数学课上算出来的角度直接喂进来。
+/// <summary>
+/// X/Z 平面纯值几何计算（含实体 hitbox）；角度沿用游戏朝向约定（<c>f</c> 对应 <c>(sin f, 0, cos f)</c>，
+/// 与 <see cref="EntitySnapshot.FacingRadians"/> 一致，与数学 +X 轴逆时针约定相差 90°）。
 /// </summary>
 public static class Geometry
 {

@@ -3,15 +3,8 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine;
 
-// 「最近一次裁决」的值类型族 + 就地改写的寄存器本体。
-//
-// 排障时要的不是某一刻的值（GCD 剩余、射程、目标锁单独问出来都合理），而是"最近一次裁决是什么"——
-// 那不是一条轨迹，而是一个当前值，所以每个结构只记最近一次。
-//
-// **零分配是硬要求**：裁决每帧发生，在这里分配等于在框架线程上按帧率分配。所以每个结构只持有值类型
-// 与既有 key 字符串，任何需要格式化才能表达的读数都在投影时拼。
-//
-// **时间戳一律由调用方传入**，寄存器自己不取时钟（AEAS0008，且调度链上只有一个时间来源：帧）。
+// 「最近一次裁决」的值类型族与寄存器本体。
+// 零分配：每帧仅就地更新值类型与既有 key，按需投影为快照；时间戳统一由调用方传入帧时间。
 
 // 一次成功的提交。
 public readonly record struct SubmitVerdict(
@@ -130,10 +123,7 @@ public readonly record struct FaultVerdict(
     // 发生时刻（帧时间轴）。
     long AtMs);
 
-// 全部寄存器的一次性快照。每个寄存器为 null 表示"这件事还没发生过"——**与"发生过但值是默认"可区分**。
-//
-// 它这几个类型是 `public` 而 `DebugVerdictRegisters` 是 `internal`：快照要跟着 `CombatRoutineSnapshot`
-// 与 `CombatScheduler` 一起出现在公开面上（那两处是宿主公开 API），而可写的寄存器本体不该出去。
+// 全部裁决寄存器的一次性快照（null 表示未发生过）；公开快照类型，内部寄存器不对外暴露。
 public sealed record DebugVerdictSnapshot(
     // 全局写入序号：任何寄存器被写就 +1。调用方靠它回答"我上次看过之后它变过没有"。
     long Sequence,
@@ -172,12 +162,7 @@ public sealed record DebugVerdictSnapshot(
     internal MitigationVerdict? LastMitigation { get; init; }
 }
 
-// 寄存器的持有者：就地改写上面那些字段，`Capture` 时才分配一次快照。
-//
-// `DiagnosticsEnabled` 由构造传入，与 `SchedulerDiagnostics` 的 `enabled` 是同一个值——它同时也是
-// `CombatScheduler` 调用侧那道 `if (_diagnostics.Enabled)` 的同一件事。**那道调用侧门控刻意不动**：
-// 它门着四条最要紧的日志行（含 `ACR submit ok:`），挪掉它是在调度热路径上动条件、还会改变 benchmark
-// 基线的成立条件。代价就是门控关着时这里全空，所以这个布尔必须如实露出来。
+// 裁决寄存器持有者：帧路径就地覆写字段，Capture 时分配快照；DiagnosticsEnabled 关闭时仅记帧心跳。
 internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
 {
     private long _sequence;

@@ -12,7 +12,7 @@
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineResponseWindows.cs` | `TimelineResponseWindows` | 核对副本轴哈希、提取通用 `burstWindows` 并挂载 `ResponsePayload`（`SchemaVersion = 1`） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineScheduleHash.cs` | `TimelineScheduleHash` | 计算副本轴内容指纹（16 位小写十六进制 SHA-256 前缀） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询面；职业包可继承扩展（如 `BardTimeline`） |
-| `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` 与 `TimelinePhaseState PhaseState` |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/EncounterTimelineLoader.cs` | `EncounterTimelineLoader` | 宿主侧加载副本轴并经 `TimelineResponseWindows.Bind` 绑定同目录应对轴 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineService.cs` | `CombatTimelineService` | Core 内当前快照的唯一写入面 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineProvider.cs` | `CombatTimelineProvider` | 向 ACR 暴露 `ICombatTimeline` |
@@ -107,8 +107,6 @@ Timelines/jobs/{territoryId}/{acrId}/    双文件职业轴（*.job.json，通�
 
 ## 相关测试
 
-- `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/FightScheduleFileTests.cs` — 解析矩阵、注册表语义与随库文件校验。
-- `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/FightPhaseTests.cs` — 阶段图解析、触发器与动态窗口展开。
-- `acr/test/AEAssist4.CombatRoutine.AcrTests/Bard/ScheduleCliTests.cs` — `--schedule=` 参数链路。
+- `test/AEAssist4.CombatRoutine.Tests/Contracts/TimelineDocumentValidatorTests.cs` — schema v4 校验、双格式、条件与阶段图解析规则。
 - `test/AEAssist4.CombatRoutine.Tests/SimulatedCombatWorldTimelineTests.cs` — 目标生命周期、逐目标可选中、双 `focus` DoT、DoT 黑名单与 `dataId` 绑定。
 - `test/AEAssist4.CombatRoutine.Tests/SimulatedAoeSplashAndLayoutTests.cs` — 站位轨迹 `layout` 与 AoE 命中几何。

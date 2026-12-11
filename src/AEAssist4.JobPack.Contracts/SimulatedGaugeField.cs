@@ -1,16 +1,11 @@
 namespace AEAssist4.JobPack;
 
-// 职业中立，数据由职业包声明。
-
-// 量谱字段的身份。条件是对着字段说的，不是对着"诗人"说的——这是"加职业不改世界"的那一半。
-//
-// `Id` 是封闭枚举、`Name` 是失败原因里显示的词（例如"活动歌"）；`None` 表示"这条条件不引用量谱"。
-// 字段怎么从载荷里读出来不在这里，在 `JobGaugeModel.ReadField` —— 那一层才是各职业自己的事。
+/// <summary>
+/// 量谱字段的身份与诊断显示名；字段的槽位读写由各职业的 <see cref="JobGaugeModel"/> 实现。
+/// </summary>
 public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, string Name)
 {
-    // 这些 Name 是模拟器诊断消息里的显示名，直接出现在失败原因里（例如"活动歌"）。
-    // 它们是中文字符串字面量，所以下面豁免 AEAS0001：这一层不做 i18n。
-    // 改这些词等于改诊断消息的文本。
+    // Name 用于模拟器诊断输出（豁免 AEAS0001）。
     #pragma warning disable AEAS0001
     /// <summary>不引用任何量谱字段（`OwnsStatus` 那类条件用）。默认值就是它。</summary>
     public static SimulatedGaugeField None => new(SimulatedGaugeFieldId.None, string.Empty);
@@ -30,13 +25,7 @@ public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, stri
     /// <summary>诗人：已持有的尾声种类数（0..3）。派生字段——从三个 Coda 槽位数出来，不是载荷里的独立字段。</summary>
     public static SimulatedGaugeField CodaCount => new(SimulatedGaugeFieldId.CodaCount, "尾声种类数");
 
-    // 下面四个是 Army's Muse / Army's Ethos 的剩余量。它们是世界侧本来就有的状态
-    //（`BardGaugeModel` 的四个私有字段），只是从前没有任何读取口——于是推演侧算出来的 Muse/Ethos
-    // 无法与世界对账，两边"看起来一致"只是因为没人比。
-    //
-    // 为什么单独给层数与剩余毫秒各一个 id，而不是合成一条"有没有 Muse"：推演侧存的是
-    //（层数, 剩余毫秒）两个量，速度乘子只读层数、换歌继承只读剩余是否为正；
-    // 合成一条就再也分不清"0 层但有剩余"与"有层且快到期"这两种不同的状态。
+    // Muse/Ethos 的层数与剩余毫秒拆分为独立字段，以便分别用于速度乘子与换歌继承判定。
 
     /// <summary>诗人：Army's Muse 的层数（0..4）。</summary>
     public static SimulatedGaugeField MuseStacks => new(SimulatedGaugeFieldId.MuseStacks, "军神的加护层数");
@@ -65,8 +54,7 @@ public readonly record struct SimulatedGaugeField(SimulatedGaugeFieldId Id, stri
 }
 
 /// <summary>
-/// 量谱字段的封闭名单。加职业 = 在这里加字段 + 在 `JobGaugeModel` 的实现里加读取支，
-/// 世界那一侧的判定与描述一个字都不改。
+/// 量谱字段封闭枚举；新字段统一追加在末尾以保持既有数值与调试日志兼容。
 /// </summary>
 public enum SimulatedGaugeFieldId : byte
 {
@@ -82,8 +70,6 @@ public enum SimulatedGaugeFieldId : byte
     SongRemainingMs,
     /// <summary>尾声种类数（由三个 Coda 槽位派生）。</summary>
     CodaCount,
-    // 新字段一律追加在末尾：`Id` 的数值进了事实导出与保真比对（按名字发布，但调试日志里
-    // 出现的是数值），插在中间会让既有读数整体错位。
     /// <summary>Army's Muse 层数（世界侧私有状态，不在 `BardGauge` 载荷里）。</summary>
     MuseStacks,
     /// <summary>Army's Muse 剩余毫秒。</summary>

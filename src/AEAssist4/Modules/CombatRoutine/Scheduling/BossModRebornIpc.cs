@@ -58,7 +58,7 @@ internal sealed class BossModRebornIpc(IDalamudPluginInterface plugins)
         }
         catch (Exception)
         {
-            // 插件重载、旧版缺接口或外部回调失败时，只丢弃这个提示。
+            // 插件重载、缺接口或外部回调失败时丢弃该提示。
             return null;
         }
     }

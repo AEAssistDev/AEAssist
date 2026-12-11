@@ -39,7 +39,7 @@ public enum UiWidgetRole : byte
     TextInput = 15,
     /// <summary>颜色选择器。</summary>
     ColorEdit = 16,
-    /// <summary>快捷键技能图标格。</summary>
+    /// <summary>热键技能图标格。</summary>
     HotkeyTile = 17,
     /// <summary>右键上下文弹出菜单。</summary>
     ContextMenu = 18,

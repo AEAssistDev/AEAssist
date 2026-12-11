@@ -6,12 +6,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// Phase 2 参数化时间轴命令执行与校验回归测试：
-/// 1. 编译期受控 C# <see cref="ITimelineScript"/> 调用 0 参 / 1 参 / 多参 <c>InvokeCommand</c> 正常进入缓冲；
-/// 2. <see cref="TimelineScriptHost"/> 按 <see cref="CommandSpec"/> 拒绝未知参数、缺失必填参数、类型错配与越界枚举值，
-///    记录限流告警且不触发熔断器；
-/// 3. 命名命令参数经 <see cref="CombatScheduler"/> → <see cref="PackageRotationProxy"/> → <see cref="INamedCommandContext"/>
-///    完整传递到命令回调。
+/// 参数化时间轴命令执行与校验回归测试：覆盖受控 <see cref="ITimelineScript"/> 多参调用、
+/// <see cref="TimelineScriptHost"/> 参数校验与限流、以及命名参数经调度链传递至回调。
 /// </summary>
 public sealed class ParameterizedTimelineCommandTests
 {

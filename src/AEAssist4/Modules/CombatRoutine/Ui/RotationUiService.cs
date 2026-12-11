@@ -6,14 +6,10 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
-// 会话、生命周期与热键求值的表现层门面。
-//
-// 按职责分在三个文件里，**三份都是 `partial`**：
-//   `RotationUiService.cs`（本文件）—— 值类型、服务门面、`Session` 的构造、快照发布（`PublishFrame`）、
-//     关闭与释放、热键求值（`EvaluateHotkeys` / `InvokeHotkey` 与它们共用的门和派发候选）；
-//   `RotationUiStore.cs` —— 五个持久化文件（控件/设定/宿主偏好/热键/浮层布局）的读写与恢复；
-//   `RotationUiSchema.cs` —— 声明面的校验、冻结、窗格合成、依赖求值与首次 reconcile。
-// `partial` 让三份仍是同一个类型声明，`private` 成员跨文件照旧互见；别为了让文件能编过把它们改成 `internal`。
+// 会话、生命周期与热键求值的表现层门面（按职责拆分为三个 partial 文件）：
+//   RotationUiService.cs —— 值类型、服务门面、Session 构造/快照/关闭与热键求值；
+//   RotationUiStore.cs   —— 五个持久化文件的读写与恢复；
+//   RotationUiSchema.cs  —— 声明校验、冻结、窗格合成、依赖求值与首次 reconcile。
 // 设定值读取的结果类别。
 public enum SettingReadStatus : byte
 {
@@ -141,17 +137,12 @@ public sealed partial class RotationUiService : IRotationUiService
         // 每个热键上一次"成功派发"的时刻；两次成功派发之间的最小间隔见 MinRefireIntervalMs。
         private readonly Dictionary<string, long> _lastDispatchedMs = new(StringComparer.Ordinal);
         private readonly HashSet<int> _suppressedKeys = [];
-        // 点击路径（`InvokeHotkey`）要的"最后已知事实"：帧时间、战斗态、以及三条"循环允不允许动作"。
-        // 会话刻意**没有**自己的时钟（那会在调度链上注入第二个时间来源），所以就用每帧
-        // `EvaluateHotkeys` 收到的这一个：它在暂停/停手时也照样被调用，永远是最新的一帧。
+        // 点击路径（InvokeHotkey）复用的最近一帧状态与宿主允许标志（初值 true）。
+        // 会话不单独持有时钟，避免在调度链引入第二时基。
         private long _lastInputMs;
         private bool _lastInCombat;
-        // 六条门里的三条（启用 / 暂停 / 停手）在点击路径上也要成立，而点击路径没有输入帧，
-        // 所以每帧记一份。初值 true：还没有过任何输入帧时，没有任何事实说"不许动作"，
-        // 而浮层要等会话建好才画得出来（这个窗口短到不值得为它加第三个状态）。
         private bool _lastHostAllowsDispatch = true;
-        // 热键被门挡下时的日志门控（1 秒一条）。状态放实例字段、不放静态：xUnit 并行会让静态字段
-        // 在用例之间串味，表现成"这条日志有时候没有"，而那正是它唯一要保证的事。
+        // 实例字段门控（避免并行测试串味）。
         private LogPeriodicGate _hotkeyGateLogGate;
         // 组给 `HotkeyGateDiagnosis.Describe` 的"当前生效热键"列表。热键求值在每帧路径上，
         // 所以缓冲区是复用字段（`Clear` + `Add`），不在每帧新建集合。
@@ -226,17 +217,13 @@ public sealed partial class RotationUiService : IRotationUiService
         }
         public bool EvaluateHotkeys(HostInputState input, Func<HotkeyDispatch, bool> dispatch)
         {
-            // 先记下"最后已知的帧时间、战斗态与三条宿主门"：点击路径（`InvokeHotkey`）没有自己的输入帧，
-            // 它必须用与按键路径**同一个**时间基准与同一份宿主状态，否则两个入口会各算各的。
+            // 记录最近帧时间、战斗态与三条宿主门，供点击路径 InvokeHotkey 共用。
             _lastInputMs = input.MonotonicMs;
             _lastInCombat = input.InCombat;
-            // 这三条不是输入设备的属性（那是 `!IsFocused` / `IsTyping`），而是"循环允不允许动作"：
-            // 点一下和按一下在这一点上必须一样，否则浮层上的按钮会在暂停时看起来还能用。
             _lastHostAllowsDispatch = input.IsEnabled && !input.IsPaused && !input.IsStopped;
             if (_closed || !input.IsFocused || input.IsTyping || input.IsPaused || !input.IsEnabled || input.IsStopped)
             {
-                // 先解释再挡：这几条门挡下时日志里原本什么都没有，用户看到的就是"按了没反应"。
-                // 会话已关闭时不报——`Close` 已经把热键表清空，这里也没有"用户还在按某个生效键位"这回事。
+                // 关闭前在拦截点记录被挡日志，避免"按了无反应"无从排查。
                 if (!_closed)
                     LogHotkeyGate(input);
                 _suppressedKeys.UnionWith(input.PressedKeys);
@@ -252,8 +239,7 @@ public sealed partial class RotationUiService : IRotationUiService
                 }
                 foreach (var key in _suppressedScratch) _suppressedKeys.Remove(key);
             }
-            // 战斗不在这一层直接返回：CombatOnly=false 的热键（打日志之类的测试热键）要在战斗外也能按。
-            // 但被战斗挡下的那些按键得记进抑制集合，否则战斗一开始，早就按住不放的键会凭空补一次边沿。
+            // 战斗外将按住的 CombatOnly 热键记入抑制集合，防止进战瞬间误补边沿并记录门控诊断。
             var outOfCombat = !input.InCombat;
             if (outOfCombat)
             {
@@ -262,8 +248,6 @@ public sealed partial class RotationUiService : IRotationUiService
                     var chord = _hotkeys[item.Key].Chord;
                     if (item.CombatOnly && input.IsKeyHeld(chord.KeyCode)) _suppressedKeys.Add(chord.KeyCode);
                 }
-                // 战斗外挡下 `CombatOnly` 热键是第二道门（它靠 `_suppressedKeys` 生效，不在六条布尔量里），
-                // 同样得有一条日志能解释为什么没派发；只有按住的是仅战斗热键时它才会产出文本。
                 LogHotkeyGate(input);
             }
             _releasedScratch.Clear();
@@ -275,8 +259,7 @@ public sealed partial class RotationUiService : IRotationUiService
             foreach (var released in _releasedScratch) _held.Remove(released);
 
             RebuildHotkeyOrderIfNeeded();
-            // "这一帧只能给已按住的那些热键"在开始派发前定一次：`TryDispatch` 会给它试过的热键写 `_held`，
-            // 边试边判会把排在后面的候选当成"这一帧已经有人按住了"而跳过（这就是原来的惰性排序天然避开的）。
+            // 派发前锁定本帧已按住集合，防止 TryDispatch 写入 _held 后干扰后续候选判断。
             var arbitrating = _held.Count != 0;
             if (arbitrating)
             {
@@ -291,10 +274,7 @@ public sealed partial class RotationUiService : IRotationUiService
                 if (!PassesActivationGates(item, value, input.InCombat)) continue;
                 if (_suppressedKeys.Contains(value.Chord.KeyCode) || !MatchesHeld(value.Chord, input)) continue;
                 if (arbitrating && !_heldScratch.Contains(item.Key)) continue;
-                // "这一次算不算一次新的按下"只有一份实现（`TryDispatch`）：1 秒保底、按住重复、
-                // `_held` 的写入、`Consume` 的处理全在里面，点击路径调的是同一个函数。
-                // `Skipped` = 这一条候选没被采纳（继续试下一条）；`Accepted` / `Rejected` = 已经消费了这次输入，
-                // 停在这里并把它翻译成"派发了没有"。
+                // 按键与点击路径共用 TryDispatch（1 秒保底、按住重复、_held、Consume）。
                 var attempt = TryDispatch(item, input.MonotonicMs, dispatch);
                 if (attempt != DispatchAttempt.Skipped)
                     return attempt == DispatchAttempt.Accepted;
@@ -302,22 +282,13 @@ public sealed partial class RotationUiService : IRotationUiService
             return false;
         }
 
-        // 一条热键在"一次新的按下"上必须过的门：启用 / 仅战斗 / 依赖条件。
-        // 按键路径与点击路径**都**经过这里——分成两份的那天，同一个热键会按"你是按的还是点的"
-        // 给出两种行为，而那种不一致是最难解释的一类缺陷。
-        // 键位是否正被按住（`MatchesHeld`）与 `_suppressedKeys` 不在这里：那两条回答的是
-        // "键盘这一刻按的是什么"，点击路径没有键盘这回事。
+        // 按键与点击路径共用的激活门：启用 / 仅战斗 / 依赖条件。
         private bool PassesActivationGates(RotationHotkey item, HotkeyOverride value, bool inCombat)
             => value.Enabled
                 && (!item.CombatOnly || inCombat)
                 && DependenciesMatch(item.Conditions, _controls, _settings);
 
-        // "这一次算不算一次新的按下，算的话派发什么，派发之后状态怎么记"——**唯一一份实现**。
-        //
-        // 按键路径的候选循环与点击路径（`InvokeHotkey`）都只调它。三件事写在这里而不是各写一遍：
-        // ①1 秒保底（`MinRefireIntervalMs`，只有真派发成功才刷新）；
-        // ②`_held` 的写入（被保底吃掉的边沿也要记 "按住不算新边沿"）；
-        // ③`Consume`——按键路径靠它决定"停在哪个候选上"，点击路径没有第二个候选，但它读的是同一份语义。
+        // 热键触发与重复仲裁的唯一实现：处理按住不重复、1 秒保底（成功才刷新）与 Consume 语义。
         private DispatchAttempt TryDispatch(RotationHotkey item, long nowMs, Func<HotkeyDispatch, bool> dispatch)
         {
             var repeating = _held.TryGetValue(item.Key, out var held);
@@ -344,21 +315,7 @@ public sealed partial class RotationUiService : IRotationUiService
             return accepted ? DispatchAttempt.Accepted : DispatchAttempt.Rejected;
         }
 
-        // 点击路径：把"点浮层上的那个按钮"当成"按一下那个热键"。
-        //
-        // 它**没有**第二条判定链：门走 `PassesActivationGates`，1 秒保底与 `Consume` 走 `TryDispatch`，
-        // 时间与战斗态走 `EvaluateHotkeys` 每帧记下的那一份。这里只补两类点击特有的事：
-        //
-        // ①**不适用**的两条门：`!IsFocused` 与 `IsTyping`。它们描述的是键盘——后台窗口收不到键盘消息，
-        //   所以"键按下了"证明前台；而"正在输入框里打字"与"用鼠标点了一个按钮"是两件互相排斥的事。
-        //   在这里照抄它们只会让按钮在明明看得见的时候随机不响应（`IsFocused` 由键盘源报告，
-        //   鼠标点击跟它没有因果关系）。
-        // ②**不适用**的两条状态：`_suppressedKeys` 与"按住仲裁"。抑制集合的语义是"这个物理键正按着、
-        //   这一帧不算新边沿"；一次点击不是那个键的边沿，所以既不读它也不写它——否则"按住热键时点一下"
-        //   会变成点了没反应。按住仲裁（`_held.Count == 0 || ...`）回答的是"同一帧有多个按住候选时先给谁"，
-        //   点击路径没有候选集。
-        //
-        // 保留的三条宿主门（启用 / 暂停 / 停手）见 `_lastHostAllowsDispatch`：它们不是输入设备的属性。
+        // 点击路径：复用 PassesActivationGates 与 TryDispatch（不检查键盘焦点/打字与抑制键）。
         public bool InvokeHotkey(string key, Func<HotkeyDispatch, bool> dispatch)
         {
             if (_closed || dispatch is null)
@@ -411,18 +368,11 @@ public sealed partial class RotationUiService : IRotationUiService
             return new HotkeyDispatch(kind, item.Binding.Name, item.Key, item.ConsumePolicy == HotkeyConsumePolicy.ConsumeOnDispatch, template);
         }
 
-        // 热键被挡住时唯一的解释出口：用户"按了热键没反应"必须有一条日志能回答为什么。
-        // 只有真的按着某个热键键位时才会产出文本（判据在 `HotkeyGateDiagnosis.Describe`），
-        // 所以门关着但没人按键的那些帧只白跑一次遍历，不刷日志——门关着是常态，暂停一下就是十几秒。
+        // 热键被门拦截的诊断入口：仅在有按键按住时组装生效列表，且门控置于 Describe 之后避免空帧耗尽额度。
         private void LogHotkeyGate(HostInputState input)
         {
-            // 一个键都没按住就什么都不用做：战斗外这段每帧都跑，而"没人按键"是它的绝大多数帧。
-            // 这不是判据的第二份实现（"没按住任何热键键位"仍由 `Describe` 判），它只是更强的前置条件。
             if (input.PressedKeys.Count == 0)
                 return;
-            // 生效的键位由会话提供：`Describe` 是纯函数，看不到 `_hotkeys` 里那份覆盖，
-            // 拿声明里的 `DefaultChord` 会报出用户早就改掉的旧键位。
-            // 禁用的热键不进这份列表：它本来就不派发，算成"被门挡住"是谎报，解释在面板上那个勾选框里。
             _effectiveHotkeys.Clear();
             foreach (var item in Definition.Hotkeys)
             {
@@ -434,8 +384,6 @@ public sealed partial class RotationUiService : IRotationUiService
             var line = HotkeyGateDiagnosis.Describe(input, input.InCombat, _effectiveHotkeys);
             if (line is null)
                 return;
-            // 门控放在 `Describe` 之后，顺序不能反：没人按键的那一帧如果先把额度用掉，
-            // 用户随后那次 0.2 秒的短按就永远不会有日志，而那正是最该有日志的一下。
             if (_hotkeyGateLogGate.ShouldLog(input.MonotonicMs, 1_000))
                 CoreLogger.Info(line);
         }
@@ -444,15 +392,8 @@ public sealed partial class RotationUiService : IRotationUiService
         public async ValueTask DisposeAsync()
         {
             Close();
-            // 这条链会被 RotationManager 在 ACR 重载时以 GetAwaiter().GetResult() 在框架线程上同步等待
-            // （重载时不巧有在途写入，这里就会真让出一次）。它不再死锁靠的是两件结构性的事，而不是
-            // “记得逐行写 ConfigureAwait(false)”：
-            //   1. 框架线程上没有 ambient SynchronizationContext 可被捕获——FrameworkDispatcher 不安装自己；
-            //   2. 被等的链返回 ContextFreeTask，且 Core 全仓由 CA2007 把裸 await 挡成编译错误。
-            // 下面照旧写着 ConfigureAwait(false)：它是 CA2007 的硬性要求，不是可有可无的保险。
+            // 并发等待加载与五个独立 store 落盘排空（框架线程同步等待依赖无 SynchronizationContext + ConfigureAwait(false)）。
             await Task.WhenAll(_controlLoad, _settingsLoad, _preferenceLoad, _hotkeyLoad, _overlayLoad).ConfigureAwait(false);
-            // 五个 store 各写各的文件，串行 dispose 会把五次落盘排成队（单次 4.8–5.5 ms）；
-            // 并发排空再一起等，重载帧的停顿从"五次之和"降到"最慢的一次"。
             await Task.WhenAll(
                 _controlStore.DisposeAsync().AsTask(),
                 _settingsStore.DisposeAsync().AsTask(),

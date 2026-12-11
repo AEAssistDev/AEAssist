@@ -3,31 +3,10 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.Simulation;
 
-// 伤害账与 DoT 快照（锁面板）。
-//
-// 世界实现的是会改变观察结果、以及"这段推演打了多少"的那几条性质：
-//   1. 直伤按 `威力 × 段数 × 增伤倍率 × 信念倍率 × 暴击/直击倍率` 记账，按段数逐段记；
-//   2. DoT 在施加那一刻把增伤倍率与暴击/直击的发动率、倍率一起拍成快照，之后每跳都用快照；
-//      刷新时重拍（旧快照作废）。战斗之声的 +20% 直击、战歌的率增益同样锁在这一份里——
-//      真机上"在爆发里挂 DoT"值钱，靠的就是它。
-//   3. 威力与段数按动作落下前的量谱取档（`ResolvePotency` / `ResolveHits`）。
-//
-// 暴击/直击不再是"每第 N 次"的固定节拍，而是由面板属性算出的发动率：
-//   `SimulatedCombatStats`（暴击/直击/信念）→ `SimulatedHitRates`（率与倍率），战歌与战斗之声这类
-//   发动率增益（`SimulatedRateModifier`）在判定那一刻叠上去（直伤如此；DoT 用施加时的快照）。
-//   项目禁止随机数，所以"掷骰子"换成累加器节拍：每次伤害事件把发动率加进累加器，满 1 就触发、
-//   减 1。长期频率精确等于发动率，序列确定可复现（发动率 25% 就是每 4 次一发，50% 就是隔一发）。
-//
-// 三份账分开记，因为它们是不同的问题：
-//   * 加权威力（`TotalWeightedPotency` 与直伤/DoT 两张分表）是 v3 的判据：每次结算的威力乘上本次
-//     增伤倍率，不含信念/暴击/直击/DoT 速度（`docs/contracts/objective-v3.md`，历史存档）；
-//     计权威力（`TotalRatedPotency`）是 v4 起的判据：加权威力再乘本次结算的期望发动率系数 `e`
-//     （`docs/contracts/objective-v4.md`）；
-//   * 原始威力（`TotalPotency` 与 `PotencyByAction`/`PotencyByStatus`）是"这段推演的输出量"，
-//     与真机 ACT 的 potency 口径对齐，只做对照与诊断，不进评分；
-//   * 伤害（`TotalDamageDealt`）是乘完增伤/信念/暴击/直击之后的数。
-//
-// 伤害不扣 HP——扣 HP 会让木桩在推演中途死掉，把 `--combat-run` 的计数基线变成"这次伤害够不够高"。
+// 伤害统计与 DoT 快照：
+//   1. 直伤按 `威力 × 段数 × 增伤 × 信念 × 暴击/直击` 逐段结算；DoT 在施加时锁定增伤与双率快照，刷新时重拍。
+//   2. 暴击/直击采用确定性累加器节拍，保证长期频率等于发动率且结果可复现。
+//   3. `TotalRatedPotency`（乘期望双率系数）用于训练判据，`TotalWeightedPotency` 保留不含期望双率的加权威力，`TotalPotency` 为原始威力（不扣训练假人 HP）。
 public sealed partial class SimulatedCombatWorld
 {
     // 威力分表按 id 记：直伤按动作 id，DoT 按状态 id（跳伤害的那条状态才是源头，动作只管施加）。
@@ -53,75 +32,41 @@ public sealed partial class SimulatedCombatWorld
     public double DotPotency { get; private set; }
 
     /// <summary>
-    /// 整场累计**加权威力**：每次伤害结算按 `本次威力 × 本次增伤倍率` 累加——直伤取结算当帧的
-    /// `DamageMultiplierFor`，DoT 每跳取施加那一刻锁定的 `SnapshotMultiplier`。它是 v3 判据的分子
-    /// （历史口径）：含增伤，不含信念/暴击/直击/DoT 速度。v4 起判据改读
-    /// <see cref="TotalRatedPotency"/>，这本保留原值供历史对照与诊断。
+    /// 累计加权威力：每次结算按 `本次威力 × 本次增伤倍率` 累加（直伤取当帧倍率，DoT 取施加快照；不含信念/暴击/直击/DoT 速度）。
     /// </summary>
     public double TotalWeightedPotency { get; private set; }
 
     /// <summary>
-    /// 整场累计**计权威力**（v4 起训练判据的分子）：每次伤害结算按
-    /// `本次威力 × 本次增伤倍率 × 本次期望发动率系数` 累加，其中
-    /// `e = (1 + 暴击率 × (暴击倍率 − 1)) × (1 + 直击率 × (直击倍率 − 1))`。
-    ///
-    /// 率取自本次结算：直伤是结算当帧的 <see cref="CurrentHitRates"/>（含当帧成立的发动率增益），
-    /// DoT 每跳是 `StatusRuntime` 里施加那一刻锁下的快照。信念与 DoT 速度**不在**这里——
-    /// 它们仍在 <see cref="TotalExpectedDamage"/> 的诊断账里。
-    ///
-    /// 与 <see cref="TotalWeightedPotency"/> 的关系：旧账 = 只含增伤（v3），新账 = 旧账再乘 `e`（v4）。
-    /// 旧账与 <see cref="WeightedDirectPotency"/> / <see cref="WeightedDotPotency"/> 保留原值，
-    /// 供历史对照与诊断；判据只读这一本（`docs/contracts/objective-v4.md`）。
+    /// 累计计权威力（训练判据分子）：`威力 × 增伤倍率 × 期望发动率系数 e`（直伤用当帧率，DoT 用施加快照；不含信念与 DoT 速度，见 `docs/contracts/objective-v4.md`）。
     /// </summary>
     public double TotalRatedPotency { get; private set; }
 
     /// <summary>累计直伤加权威力（动作每一段各记一次；含增伤，不含信念/暴击/直击）。</summary>
     public double WeightedDirectPotency { get; private set; }
 
-    /// <summary>
-    /// 累计 DoT 加权威力（每跳各记一次，含刷新前后；倍率是施加那一刻的快照，含增伤，
-    /// 不含信念/暴击/直击/DoT 速度）。
-    /// </summary>
+    /// <summary>累计 DoT 加权威力（每跳各记一次；取施加快照倍率，含增伤，不含信念/暴击/直击/DoT 速度）。</summary>
     public double WeightedDotPotency { get; private set; }
 
     /// <summary>
-    /// 落进队友支援窗口的原始威力（诊断账，只进报告）：`TotalPotency` 里有多少点是在
-    /// `PartySupportActive` 成立时打出去的。它回答"这套计划有没有把高威力技能留到窗口里"，
-    /// 而不改 `TotalPotency`/`DirectPotency`/`DotPotency` 任何一个——那三本是"不含增伤"的
-    /// 原始口径，只服务 ACT/FFLogs 对照与诊断；判据读的是 `TotalRatedPotency`
-    /// （`docs/contracts/objective-v4.md`）。
+    /// 落进队友支援窗口的原始威力（仅用于报告诊断，不改 `TotalPotency` 等原始威力口径）。
     /// </summary>
     public double PotencyInSupportWindow { get; private set; }
 
     /// <summary>
-    /// 累计暴击/直击调整后的威力：每段/每跳按实际判出的暴击/直击乘上对应倍率，但不含增伤与信念。
-    /// 它回答的是"暴击/直击属性与发动率增益把这段推演的输出抬了多少"——与 `TotalPotency`（原始威力）相比，
-    /// 差值就是暴击/直击带来的那一份。与 `TotalDamageDealt` 的区别是后者还乘了增伤/信念。
+    /// 累计暴击/直击调整后的威力（仅乘实际判出的暴击/直击倍率，不含增伤与信念）。
     /// </summary>
     public double TotalAdjustedPotency { get; private set; }
 
-    /// <summary>伤害事件个数：直伤按段数、DoT 按跳数。用它把"总威力"与"打了几下"分开看。</summary>
+    /// <summary>伤害事件个数：直伤按段数、DoT 按跳数。</summary>
     public int DamageEvents { get; private set; }
 
     /// <summary>
-    /// 期望伤害：把每次伤害事件里的"这一下暴不暴击/直不直击"换成它的期望值
-    /// （按当时的发动率），其余（威力 / 增伤 / 信念 / DoT 速度）与 <see cref="TotalDamageDealt"/> 同口径。
-    ///
-    /// 为什么需要它：暴击/直击在本环境里是确定性累加器节拍，计划里换一个动作就会让后面所有判定
-    /// 整体错位——于是"重新对齐相位"能凭空刷出 6~8% 的伤害，而那不是策略变强了（实测）。
-    /// 期望值对相位不敏感：它回答的是"这份计划在平均意义上值多少"。
-    /// 训练评分用它，报告里仍然报实际伤害。
+    /// 期望伤害：暴击/直击按发动率取期望，避免确定性节拍相位波动干扰策略评估；报告仍输出实际伤害 <see cref="TotalDamageDealt"/>。
     /// </summary>
     public double TotalExpectedDamage { get; private set; }
 
     /// <summary>
-    /// 已挂 DoT 的剩余期望伤害：目标身上每条 DoT 还没跳的那些跳，按它自己的快照折算成期望伤害。
-    /// 这是一笔存量——回答"现在身上这两条 DoT 放着，未来还值多少"，与已经打出去多少无关。
-    ///
-    /// 为什么需要它：短视界推演里"刷新已有 DoT"与"重新铺两条 DoT"打出的直伤几乎一样（iron-jaws 只有
-    /// 100 威力），差价全在这笔存量上，而 45 秒的 DoT 周期装不进 6 秒 rollout。把它当期末存量加进
-    /// 搜索/rollout 的值，就不必逼着 6 秒窗口去比 45 秒的账。
-    /// 口径与 <see cref="TotalExpectedDamage"/> 逐项相同（威力 × 快照倍率 × 信念 × 暴击/直击期望 × DoT 速度）。
+    /// 已挂 DoT 剩余跳数的期望伤害存量（按各自快照折算），用于短视界 rollout 评估续期价值。
     /// </summary>
     public double RemainingDotExpectedDamage
     {
@@ -393,20 +338,13 @@ public sealed partial class SimulatedCombatWorld
 
         DamageEvents++;
         TotalPotency += potency;
-        // 加权威力：本次威力 × 本次增伤倍率（直伤是当帧的 `DamageMultiplierFor`，DoT 是施加时的快照）。
-        // 旧账只到这一层；v4 的判据读下一行那本「再乘期望发动率」的账（`docs/contracts/objective-v4.md`）。
+        // 加权威力与计权威力（后者再乘期望发动率系数；信念与 DoT 速度仅计入 TotalExpectedDamage）。
         TotalWeightedPotency += potency * multiplier;
-        // 计权威力：旧账 × 本次结算的期望发动率系数。直伤用当帧率、DoT 用快照率——两者都是传进来的
-        // 这组 rate（`HandleDotTick` 传的是 `StatusRuntime` 的快照），不另取一次当前值。
-        // 信念与 DoT 速度刻意不在这里（它们在下面的 `TotalExpectedDamage` 诊断账里）。
         TotalRatedPotency += potency * multiplier
                              * (1 + criticalRate * (criticalMultiplier - 1))
                              * (1 + directHitRate * (directHitMultiplier - 1));
-        // 复活后 30 秒恢复窗里的原始威力（与 `TotalPotency` 同口径；DoT 每跳也走这个入口）。
         if (InRecoveryWindow(_clock.ElapsedMs))
             PostResurrectionPotency += potency;
-        // 诊断账与威力账分开记：这一行只统计"窗口里打了多少威力"，不改上面那几本（原始威力是
-        // FFLogs 对照的口径，加了 +15% 就没法跟 ACT 的 potency 比了）。
         if (PartySupportActive)
             PotencyInSupportWindow += potency;
         TotalAdjustedPotency += adjustedPotency;
@@ -423,9 +361,7 @@ public sealed partial class SimulatedCombatWorld
             _potencyByAction[sourceId] = _potencyByAction.GetValueOrDefault(sourceId) + potency;
         }
 
-        // 诊断账：DoT 跳与直伤都记。只记 DoT 时，"世界打了这一发直伤吗"在报告里无从回答，
-        // 而 `critical-mapping` 要的正是这件事。直伤与 DoT 用同一个 SourceId 空间：
-        // DoT 的 sourceId 是 `1000000 + statusId`（与日志 `ability.guid` 同构），直伤是动作 id。
+        // 记录直伤（动作 ID）与 DoT（状态 ID）诊断事件，供对账与覆盖率检查使用。
         if (RecordDiagnostics)
         {
             if (_damageLog.Count >= MaxDamageLogEntries)
@@ -440,10 +376,7 @@ public sealed partial class SimulatedCombatWorld
         }
     }
 
-    // AoE 的溅射段：圆心 = 主目标位置，半径 = 动作声明；圈内（含被判定方 hitbox）可选中、敌对、活着的
-    // 其余实体各按同一份威力与段数结算一次。主目标那一份已经在调用方结算过，这里跳过它。
-    // 每个溅射目标走完整的 `DealDamage`（含暴击/直击节拍与 ledger），所以多目标时序列会比单体更长——
-    // 这是真机行为（每个命中目标各自判定），不是实现细节。
+    // AoE 溅射段：按圈内各存活敌对目标依次走完整 `DealDamage`，与主目标共用独立暴击/直击节拍。
     private void DealAoeSplash(uint actionId, float potency, int hits, ulong mainTargetObjectId, in SimulatedActionSpec spec,
         bool guaranteedHit)
     {
@@ -521,17 +454,7 @@ public sealed partial class SimulatedCombatWorld
 }
 
 /// <summary>
-/// 只读诊断：一次伤害事件的绝对时刻、来源 id、目标与原始威力；不参与结算。
-///
-/// `SourceId` 的取值按类别不同，这不是笔误：
-/// 直伤记动作 id（它就是日志 `ability.guid` 那一列的值）；
-/// DoT 记状态 id 本身（`1_200`/`1_201`），因为世界的状态机以状态 id 为键，
-/// 而日志侧 `ability.guid` 是 `1_000_000 + statusId`——两者差的那一百万在
-/// `FidelityMeasurement.DotStatusOf` 里补，不在这里伪造：伪造之后
-/// `FidelityFightRunner.WorldDotTicks` 那条 `IsDot(SourceId)` 会一条都收不到。
-///
-/// `IsDot` 标出这一条是持续伤害还是直伤：`critical-mapping` 与 DoT 覆盖率读同一本账，靠这个位分开。
-/// 只记 DoT 时，直伤根本没记，于是"世界打了这一发直伤吗"在报告里无从回答。
+/// 只读伤害诊断记录：直伤 `SourceId` 为动作 ID，DoT 为状态 ID（与日志侧 `1_000_000 + statusId` 的映射在 `FidelityMeasurement.DotStatusOf` 处理）。
 /// </summary>
 public readonly record struct DiagnosticDamageEvent(
     long AtMs,

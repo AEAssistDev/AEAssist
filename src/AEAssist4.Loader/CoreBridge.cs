@@ -106,7 +106,7 @@ public class CoreBridge
                 return;
             }
 
-            // 优先匹配带显式 runtimeRoot 的重载，旧版 Core 回退到无参尾部的 19 项重载。
+            // 优先匹配带显式 runtimeRoot 的重载，缺失时回退到无参尾部的 19 项重载。
             var initWithRoot = entryType.GetMethod("Initialize", EntrySignatureWithRuntimeRoot);
             if (initWithRoot != null)
             {

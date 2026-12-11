@@ -8,19 +8,9 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace AEAssist4.Analyzers;
 
 /// <summary>
-/// AEAS0008：禁在 Core 里直接取时间。
-///
-/// 全仓只有一个"现在"：`IClock.ElapsedMs`（插件启动起的单调毫秒，Framework/Services/Clock.cs）。
-/// 帧时间轴内则一律用 `frame.Header.SampledAtMs`——它是这个时钟的每帧采样，不该重复取。
-///
-/// 禁的是四类历史上容易被混用的取法：`Environment.TickCount`/`TickCount64`（自开机、15.6ms 粒度，
-/// 与帧时钟不同起点）、`DateTime`/`DateTimeOffset.Now/UtcNow`（墙上时钟，会被 NTP/用户/时区回拨）、
-/// `Stopwatch.GetTimestamp()/StartNew()` 与 `new Stopwatch()`（绕过插件级单调基准）、
-/// `TimeProvider.System`（绕过可注入时钟）。
-///
-/// 白名单是唯一实现 `Clock` 本身——它每一行都是这条规则要禁的 API，而"恰好一个类型例外"
-/// 正是这条规则想表达的意思（同 AEAS0003 放行 App）。后台缓存需要墙上 UTC 时间戳等明确接缝，
-/// 按仓内规范使用 `[SuppressMessage("AEAssist4", "AEAS0008", Justification = "…")]` 标注。
+/// AEAS0008：禁止在 Core 中直接获取系统或高精度时间，帧内用 <c>frame.Header.SampledAtMs</c>，帧外用 <c>IClock</c>。
+/// 禁用 <c>Environment.TickCount*</c>、<c>DateTime*</c>、<c>Stopwatch</c> 与 <c>TimeProvider.System</c>；
+/// 仅放行 <c>Clock</c> 实现本身，墙上 UTC 等明确接缝须以 <c>[SuppressMessage("AEAssist4", "AEAS0008")]</c> 豁免。
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NoDirectClockAnalyzer : DiagnosticAnalyzer

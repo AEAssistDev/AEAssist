@@ -7,20 +7,9 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace AEAssist4.Analyzers;
 
 /// <summary>
-/// AEAS0011：生产侧禁用互斥原语。
-///
-/// 单线程下 `lock` / `Monitor` / `System.Threading.Lock` / `Concurrent*` 没有正确性收益，
-/// 却把一次帧内调用变成可能阻塞的调用，还留下"这里也许被另一条线程碰"的错觉——宿主卡帧往往从这把锁开始。
-///
-/// 不含 `Volatile` / `Interlocked`：宿主用它们发布**不可变快照**（`RotationManager._sessions`、
-/// `CombatFramePublisher._plan`），是热重载时整体换表的手段，不是互斥；一并禁掉只会逼出一串无差别豁免。
-///
-/// `[ThreadStatic]` / `AsyncLocal&lt;T&gt;` / `ThreadLocal&lt;T&gt;` 一并禁：它们让"当前线程"成为隐式参数，
-/// 一旦调用方换线程，读到的就是另一个值。
-///
-/// 唯一合法接缝是与后台 IO 交接的少数类型（原子写盘、职业包目录），在类型上标
-/// `[SuppressMessage("AEAssist4", "AEAS0011", Justification = "…")]`；编译器按标准抑制机制处理，
-/// 分析器自己不做豁免判断——否则豁免会藏进分析器代码里。
+/// AEAS0011：生产侧禁用互斥原语与线程局部隐式状态。
+/// 单线程下互斥原语无正确性收益却引入阻塞风险；不禁止 <c>Volatile</c> / <c>Interlocked</c>（用于发布不可变快照）。
+/// 后台 IO 接缝需在类型上标 <c>[SuppressMessage("AEAssist4", "AEAS0011", Justification = "...")]</c> 显式豁免。
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NoSharedMutableStateAnalyzer : DiagnosticAnalyzer

@@ -33,7 +33,7 @@ CombatRoutine 的声明、frame、历史、请求与诊断全部有界，用于�
 
 ## 帧体积
 
-`CombatFrame` 为固定体量纯值 struct，每帧发布与回调视图刷新时值拷贝，托管分配为 0。其中的 `JobGaugePayload` 为闭合联合（每职业一个可空具名槽位，一帧至多填充一个槽位），以类型安全替代手写 `unsafe` 显式重叠布局。
+`CombatFrame` 为固定体量纯值 struct，每帧发布与回调视图刷新时值拷贝，托管分配为 0。其中的 `JobGaugePayload` 内部使用 `[StructLayout(LayoutKind.Explicit)]` 联合体 `JobGaugeUnion` 叠加 21 个非托管职业量谱结构，配合 `_filledMask` 位掩码与 `_activeSlot` 紧凑存储（一帧至多填充一个槽位，`Unsafe.SizeOf<JobGaugePayload>() <= 64` 字节，由 `HotPathAndRegistryTests` 锁定）。
 
 ## 消费规则
 

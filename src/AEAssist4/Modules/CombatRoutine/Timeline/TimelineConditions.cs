@@ -2,8 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine;
 
-// 时间轴条件的封闭 AST。全部是纯值：没有脚本、没有回调、没有服务定位符、没有实时查询，
-// 条件只读当前 CombatFrame（及阶段状态）。求值见 TimelineConditionEvaluator。
+// 时间轴条件的封闭 AST（纯值，仅读当前 CombatFrame 与阶段状态；求值见 TimelineConditionEvaluator）。
 
 /// <summary>时间轴可采样的基础事实种类。值取自帧头与玩家快照。</summary>
 public enum TimelineFactKind : byte
@@ -123,149 +122,67 @@ public abstract record TimelineCondition
 }
 
 /// <summary>常量真值条件。</summary>
-public sealed record TimelineConstantCondition(
-    // 常量真值。
-    TimelineTruth Value) : TimelineCondition;
+public sealed record TimelineConstantCondition(TimelineTruth Value) : TimelineCondition;
 
-/// <summary>逻辑非条件。未知取反仍是未知。</summary>
-public sealed record TimelineNotCondition(
-    // 被取反的条件。
-    TimelineCondition Operand) : TimelineCondition;
+/// <summary>逻辑非条件；未知取反仍为未知。</summary>
+public sealed record TimelineNotCondition(TimelineCondition Operand) : TimelineCondition;
 
-/// <summary>逻辑与条件（全部为真才为真）。用数组而不是 IReadOnlyList，避免接口枚举器装箱。</summary>
-public sealed record TimelineAllCondition(
-    // 子条件数组（不能为空）。
-    TimelineCondition[] Operands) : TimelineCondition;
+/// <summary>逻辑与条件（数组存储，避免接口枚举器装箱）。</summary>
+public sealed record TimelineAllCondition(TimelineCondition[] Operands) : TimelineCondition;
 
-/// <summary>逻辑或条件（任一为真即为真）。用数组而不是 IReadOnlyList，避免接口枚举器装箱。</summary>
-public sealed record TimelineAnyCondition(
-    // 子条件数组（不能为空）。
-    TimelineCondition[] Operands) : TimelineCondition;
+/// <summary>逻辑或条件（数组存储，避免接口枚举器装箱）。</summary>
+public sealed record TimelineAnyCondition(TimelineCondition[] Operands) : TimelineCondition;
 
 /// <summary>基础事实比较条件。</summary>
-public sealed record TimelineCompareCondition(
-    // 采样的事实种类。
-    TimelineFactKind Fact,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 比较目标值。
-    long Value) : TimelineCondition;
+public sealed record TimelineCompareCondition(TimelineFactKind Fact, TimelineCompareOperator Operator, long Value) : TimelineCondition;
 
-/// <summary>战斗事件条件：当前帧的事件批里有没有匹配的单条事件。</summary>
+/// <summary>战斗事件条件：匹配当前帧事件批（EventKind 对应 CombatEventKind 原始值）。</summary>
 public sealed record TimelineEventCondition(
-    // 事件种类（对 CombatEventKind 的原始值，见 Events.cs）。
     byte EventKind,
-    // 过滤：动作 id。
     uint? DataId = null,
-    // 过滤：主体对象 id。
     ulong? ObjectId = null,
-    // 过滤：目标对象 id。
     ulong? TargetObjectId = null,
-    // 过滤：是否被拒绝。
     bool? Rejected = null,
-    // 过滤：施放者实体的 DataId（通过帧内 Entities 反查）。
     uint? ActorDataId = null) : TimelineCondition;
 
 /// <summary>动作状态事实条件。</summary>
-public sealed record TimelineActionCondition(
-    // 动作目录键。
-    ActionCatalogKey ActionKey,
-    // 采样的事实。
-    TimelineActionFact Fact,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 比较目标值。
-    long Value) : TimelineCondition;
+public sealed record TimelineActionCondition(ActionCatalogKey ActionKey, TimelineActionFact Fact, TimelineCompareOperator Operator, long Value) : TimelineCondition;
 
-/// <summary>职业量谱事实条件。`Field` 是不透明字段名，由当前量谱种类对应的职业包解释；载荷缺失或无对应包时是 Unknown。</summary>
-public sealed record TimelineJobGaugeCondition(
-    // 包装与量谱世界约定的字段名（与 `IJobWorld.TryReadGaugeField` 口径一致）。
-    string Field,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 比较目标值。
-    long Value) : TimelineCondition;
+/// <summary>职业量谱事实条件；Field 由当前量谱种类对应的职业包按 IJobWorld.TryReadGaugeField 口径解释，缺失时返回 Unknown。</summary>
+public sealed record TimelineJobGaugeCondition(string Field, TimelineCompareOperator Operator, long Value) : TimelineCondition;
 
 /// <summary>状态存在与剩余时间条件（支持按 ObjectId、TargetScope 或 TargetDataId 解析目标）。</summary>
 public sealed record TimelineSourceStatusCondition(
-    // 状态 id。
     uint StatusId,
-    // 状态所属对象 id（TargetScope 为 ExplicitObjectId 且无 TargetDataId 时必填）。
     ulong TargetObjectId,
-    // 施加者对象 id；null 表示任意来源。
     ulong? SourceObjectId = null,
-    // 最低剩余毫秒；null 表示不筛。
     long? MinimumRemainingMs = null,
-    // 目标解析范围。
     TimelineStatusTargetScope TargetScope = TimelineStatusTargetScope.ExplicitObjectId,
-    // 目标 DataId（跨局稳定标识）。
     uint? TargetDataId = null) : TimelineCondition;
 
 /// <summary>遭遇事实条件。</summary>
-public sealed record TimelineEncounterCondition(
-    // 采样的事实。
-    TimelineEncounterFact Fact,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 比较目标值。
-    long Value) : TimelineCondition;
+public sealed record TimelineEncounterCondition(TimelineEncounterFact Fact, TimelineCompareOperator Operator, long Value) : TimelineCondition;
 
-/// <summary>时间轴变量条件：拿本场 run 的变量值与给定值比较。变量没声明过时是 Unknown。</summary>
-public sealed record TimelineVariableCondition(
-    // 变量名（必须在同一份发布里声明过）。
-    string Name,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 比较目标值；种类要与变量声明的 kind 一致，否则判为 Unknown。
-    TimelineValue Value) : TimelineCondition;
+/// <summary>时间轴变量条件；未声明或种类不匹配时返回 Unknown。</summary>
+public sealed record TimelineVariableCondition(string Name, TimelineCompareOperator Operator, TimelineValue Value) : TimelineCondition;
 
-/// <summary>ACR 命名事实条件：拿 rotation 用 <c>Rotation.Facts</c> 声明、每帧写入的事实值与给定值比较。没写过时是 Unknown。</summary>
-public sealed record TimelineFactCondition(
-    // 事实名（必须是当前 rotation 声明过的）。
-    string Name,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 比较目标值；种类要与声明的 kind 一致，否则判为 Unknown。
-    TimelineValue Value) : TimelineCondition;
+/// <summary>ACR 命名事实条件；未写入或种类不匹配时返回 Unknown。</summary>
+public sealed record TimelineFactCondition(string Name, TimelineCompareOperator Operator, TimelineValue Value) : TimelineCondition;
 
 /// <summary>目标事实条件。</summary>
-public sealed record TimelineTargetCondition(
-    // 采样的事实。
-    TimelineTargetFact Fact,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 比较目标值。
-    long Value,
-    // 指定实体对象 id（EntityExists 用）。
-    ulong ObjectId = 0) : TimelineCondition;
+public sealed record TimelineTargetCondition(TimelineTargetFact Fact, TimelineCompareOperator Operator, long Value, ulong ObjectId = 0) : TimelineCondition;
 
 /// <summary>阶段状态机条件：比较当前阶段 ID 或阶段内流逝毫秒。</summary>
-public sealed record TimelinePhaseCondition(
-    // 阶段事实种类。
-    TimelinePhaseFact Fact,
-    // 比较运算符。
-    TimelineCompareOperator Operator,
-    // 数值目标值（PhaseElapsedMs 用）。
-    long Value = 0,
-    // 阶段 ID 目标值（PhaseId 用）。
-    string? PhaseId = null) : TimelineCondition;
+public sealed record TimelinePhaseCondition(TimelinePhaseFact Fact, TimelineCompareOperator Operator, long Value = 0, string? PhaseId = null) : TimelineCondition;
 
 /// <summary>实体条件：按 DataId / BNpcNameId / Boss 标志筛选帧内实体并比较其状态。</summary>
 public sealed record TimelineEntityCondition(
-    // 实体事实种类。
     TimelineEntityFact Fact,
-    // 比较运算符。
     TimelineCompareOperator Operator,
-    // 比较目标值。
     long Value,
-    // 实体 DataId 过滤。
     uint? DataId = null,
-    // 实体 BNpcNameId 过滤。
     uint? BnpcNameId = null,
-    // 是否仅匹配 Boss 实体。
     bool BossOnly = false) : TimelineCondition;
 
 /// <summary>受控 C# 脚本命名条件：委派给当前已加载脚本的 <see cref="ITimelineScript.EvaluateCondition"/>。</summary>
-public sealed record TimelineScriptCondition(
-    // 脚本条件入口名（非空）。
-    string Entry) : TimelineCondition;
+public sealed record TimelineScriptCondition(string Entry) : TimelineCondition;

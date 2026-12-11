@@ -5,12 +5,7 @@ using System.Text;
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 副本轴的内容指纹（职业无关）：同样的副本轴得到同样的哈希，改一个窗口、事件或阶段图就变。
-///
-/// <para>
-/// 用途是把任意职业的应对轴载荷绑到它所对应的副本轴上：副本轴修改后哈希即变，
-/// 加载方与消费方据此拒绝错配的应对轴/职业轴。规范化采用固定顺序文本，不依赖 JSON 序列化器实现。
-/// </para>
+/// 副本轴内容指纹（职业无关，基于固定顺序规范文本计算），用于校验应对轴/职业轴与副本轴版本是否匹配。
 /// </summary>
 public static class TimelineScheduleHash
 {

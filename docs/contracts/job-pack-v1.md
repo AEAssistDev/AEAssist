@@ -1,6 +1,6 @@
 # 职业包 ABI 契约（job-pack v1）
 
-本文定义宿主与职业内容包之间的 ABI：`IJobPack`、`IJobWorld`、`IJobClient`、`IJobGaugeSource`、`IJobSimulationHooks`、`JobGaugeModel` 与装载/降级协议。四个生产职业（诗人、机工士、白魔法师、战士）的动作表、量谱模型、事实与探针字段均在各自职业包内，宿主不认识具体职业。修改本 ABI 成员时须同步全部职业包、`test/AEAssist4.HostTestKit/TestJobPack.cs` 与本文。
+本文定义宿主与职业内容包之间的 ABI：`IJobPack`、`IJobWorld`、`IJobClient`、`IJobGaugeSource`、`IJobSimulationHooks`、`JobGaugeModel` 与装载/降级协议。五个生产职业（诗人、机工士、绘灵法师、白魔法师、战士）的动作表、量谱模型、事实与探针字段均在各自职业包内，宿主不认识具体职业。修改本 ABI 成员时须同步全部职业包、`test/AEAssist4.HostTestKit/TestJobPack.cs` 与本文。
 
 ## 落点与装载
 
@@ -8,6 +8,7 @@
 src/AEAssist4.JobPack.Contracts/               ABI 工程（命名空间 AEAssist4.JobPack；零 Core/Simulation/Dalamud 依赖）
 acr/src/AEAssist4.JobPack.Bard/                程序集 BardAI.jobpack
 acr/src/AEAssist4.JobPack.Machinist/           程序集 MachinistAI.jobpack
+acr/src/AEAssist4.JobPack.Pictomancer/         程序集 PictomancerAI.jobpack
 acr/src/AEAssist4.JobPack.WhiteMage/           程序集 WhiteMageAI.jobpack
 acr/src/AEAssist4.JobPack.Warrior/             程序集 WarriorAI.jobpack
 
@@ -83,7 +84,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
     JobGaugeMapping 非包兜底分支 (PayloadSchemaVersion = 1)
 ```
 
-`JobGaugeMapping.TryBuildCore`（`src/AEAssist4/Framework/MemApi/JobGaugeMapping.cs`）先查 `JobPackRegistry.For(job)`；诗人、机工士、白魔法师无宿主分支，其余 18 个战斗职业（含战士）保留宿主无包兜底分支。
+`JobGaugeMapping.TryBuildCore`（`src/AEAssist4/Framework/MemApi/JobGaugeMapping.cs`）先查 `JobPackRegistry.For(job)`；诗人、机工士、白魔法师无宿主分支，其余 18 个战斗职业（含战士、绘灵法师）保留宿主无包兜底分支。
 
 ## `WORLD` 探针行与时间轴条件
 
@@ -116,7 +117,7 @@ Output/<配置>/ACR/<包目录名>/<包目录名>.jobpack.dll  职业包程序�
 ```powershell
 dotnet build AEAssist4.sln -c Debug -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
-dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -automated -noColor -filter "JobPack|JobGaugeMapping"
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -automated -noColor -class "*JobPack*" -class "*JobGaugeMapping*"
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```

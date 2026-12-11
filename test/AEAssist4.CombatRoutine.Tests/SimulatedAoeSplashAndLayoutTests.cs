@@ -8,8 +8,8 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 方案2：AoE 溅射按圆内敌对结算、站位表驱动目标位置、木桩认领、以及 boss 轴的目标槽位。
-// 每条断言都只描述世界的可观测行为（伤害日志、实体位置、目标 ObjectId），不依赖 AI 决策。
+// AoE 溅射按圆内敌对结算、站位表驱动目标位置、训练假人认领以及 boss 轴目标槽位回归测试。
+// 每条断言均仅描述世界的可观测行为（伤害日志、实体位置、目标 ObjectId），不依赖 AI 决策。
 public sealed class SimulatedAoeSplashAndLayoutTests
 {
     private const uint QuickNockId = 106;

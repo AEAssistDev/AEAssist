@@ -1,15 +1,8 @@
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 动作状态索引：catalog key → <see cref="CombatFrame.ActionStates"/> 的槽位。
-///
-/// 宿主在装载 catalog 时建一次，之后每一帧直接复用（表的内容只跟声明有关，不跟采样有关），
-/// 所以查询是 O(1) 且每帧零成本。哈希与探测规则只写在这一个类型里——宿主只负责调 <see cref="Build"/>。
-///
-/// 索引不保存 key 本身：查询时拿调用方传进来的 states 逐个核对，所以索引和集合必须来自同一帧，
-/// 拿错了只会查不中，不会返回另一条动作的数据。
-/// <see cref="Buckets"/> 为空表示这一帧没有索引（手工构造的帧、或还没装载 catalog），
-/// 调用方应当回退到线扫，而不是当成"查不到"。
+/// 动作状态索引（catalog key → <see cref="CombatFrame.ActionStates"/> 槽位）；
+/// 装载 catalog 时构建并跨帧复用，查询时核对传入数组；<see cref="Buckets"/> 为空时回退线性扫描。
 /// </summary>
 public readonly record struct ActionStateIndex(
     // 开放寻址桶表：值 = 槽位 + 1，0 表示空桶。长度恒为 2 的幂。
@@ -78,15 +71,8 @@ public readonly record struct ActionStateIndex(
 }
 
 /// <summary>
-/// 状态索引：<c>(挂载者 ObjectId, StatusId)</c> → <see cref="CombatFrame.Statuses"/> 的槽位。
-///
-/// 与动作索引不同，这张表每帧都要重建（状态内容每帧都在变），由宿主在发布帧之前填。
-///
-/// 同一对 <c>(目标, 状态)</c> 允许出现多条（施加者不同），契约里这是合法的，所以索引维护一条
-/// "同键链"：<see cref="First"/> 给的是**槽位最小**的那一条（与逐条线扫取首个匹配完全一致），
-/// 想找"玩家自己施加的那条"就沿 <see cref="Next"/> 往下走。
-///
-/// <see cref="Buckets"/> 为空表示这一帧没有索引，调用方应当回退线扫。
+/// 状态索引（<c>(目标 ObjectId, StatusId)</c> → <see cref="CombatFrame.Statuses"/> 槽位），每帧重建；
+/// 同键多条记录以链表串联，<see cref="First"/> 返回槽位最小项，<see cref="Buckets"/> 为空时回退线扫。
 /// </summary>
 public readonly record struct StatusIndex(
     // 开放寻址桶表：值 = 同键链的首个槽位 + 1，0 表示空桶。长度恒为 2 的幂。
@@ -109,11 +95,7 @@ public readonly record struct StatusIndex(
         return size;
     }
 
-    /// <summary>
-    /// 宿主每帧建表。倒着遍历、往链头插，这样链从头部读出来就是槽位递增的——
-    /// <see cref="First"/> 因此天然给出"线扫会先撞到的那一条"，不需要每次插入都走到链尾。
-    /// 整表 O(状态条数)，没有嵌套扫描。
-    /// </summary>
+    /// <summary>宿主每帧 O(N) 建表：倒序插头使链序与槽位递增顺序一致，保证 <see cref="First"/> 命中首条。</summary>
     internal static StatusIndex Build(Memory<int> buckets, Memory<int> nextOfSameKey, ReadOnlySpan<StatusSnapshot> statuses)
     {
         var table = buckets.Span;
@@ -187,11 +169,7 @@ public readonly record struct StatusIndex(
 }
 
 /// <summary>
-/// 实体索引：<c>ObjectId</c> → <see cref="CombatFrame.Entities"/> 的槽位。
-///
-/// 由宿主每帧在双缓冲上原址重建（零堆分配），用于加速 <see cref="FrameQuery.TryFindEntity"/>、
-/// <see cref="FrameQuery.TryCurrentEntity"/> 等高频实体反查。
-/// <see cref="Buckets"/> 为空表示这一帧没有索引（手工构造的帧），查询方回退线扫。
+/// 实体索引（<c>ObjectId</c> → <see cref="CombatFrame.Entities"/> 槽位），每帧原址零分配重建；<see cref="Buckets"/> 为空时回退线扫。
 /// </summary>
 public readonly record struct EntityIndex(
     // 开放寻址桶表：值 = 槽位 + 1，0 表示空桶。长度恒为 2 的幂。

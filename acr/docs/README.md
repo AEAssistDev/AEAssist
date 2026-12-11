@@ -11,6 +11,7 @@ ACR 半边（`acr/`）的现行文档索引。宿主文档索引在 `../../docs/
 | 绘灵法师 PvE 循环 | `ai-acr/pictomancer-baseline.md` |
 | 战士 PvE 循环 | `ai-acr/warrior-baseline.md` |
 | 白魔法师 PvE 基线 | `ai-acr/white-mage-baseline.md` |
+| ACR 纯优先级策略优化方法论与基线评测（`eval-acr` / `eval-bard`） | `ai-acr/strategy-optimization-playbook.md` |
 | ACR 发布门禁与性能基准 | `combat-routine-release-baseline.md`、`combat-routine-performance.md` |
 | 诗人技能表与世界机制外部核对 | `ffxiv-brd-pve.md`、`ffxiv-mechanics-crosscheck.md` |
 | 职业包 ABI 与新增职业指南（宿主文档） | `../../docs/contracts/job-pack-v1.md`、`../../docs/simulation-add-a-job.md` |

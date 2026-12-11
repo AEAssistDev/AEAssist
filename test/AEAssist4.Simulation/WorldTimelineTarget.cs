@@ -3,10 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 世界里的一个时间轴目标在某一时刻的视图：稳定身份、运行期 object id、存活/可选中与血量。
-///
-/// 它不是第二份状态：目标的生命周期、可选中与血量都由 <see cref="SimulatedCombatWorld"/> 的实体表
-/// 与 <see cref="TimelineTarget"/> 推出，这个记录只是给训练器、测试与诊断读的一份投影。
+/// 世界中时间轴目标的实时只读视图：由 <see cref="SimulatedCombatWorld"/> 实体表与 <see cref="TimelineTarget"/> 共同派生。
 /// </summary>
 /// <param name="Id">时间轴上的稳定 id（人读/日志用）。</param>
 /// <param name="DataId">游戏 DataId；与实体表绑定用的键。</param>

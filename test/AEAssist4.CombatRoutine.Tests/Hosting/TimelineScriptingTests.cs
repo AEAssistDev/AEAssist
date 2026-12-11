@@ -6,12 +6,8 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// Phase 4 受控 C# 时间轴脚本编译、沙箱、缓存、卸载与熔断回归测试：
-/// 1. <c>Assembly.Location == ""</c> 时经 <c>coreAssemblyDirectory</c> 字节镜像回退编译成功；
-/// 2. 二次装载命中内容哈希缓存（<c>FromCache == true</c>），且不锁定磁盘缓存 DLL（可覆盖/删除）；
-/// 3. 编译期安全扫描拒绝 <c>System.IO.File</c>、<c>unsafe</c>、<c>Task.Run</c>、<c>System.Reflection</c>、<c>DllImport</c>；
-/// 4. 运行期连续 3 次异常、1 次初始化异常、连续 5 帧 &gt; 1.0ms 触发熔断停用脚本，声明式时间轴与 ACR 照常运行；
-/// 5. <c>WeakReference</c> + <c>GC.Collect()</c> 确认 <see cref="TimelineScriptLoadContext"/> 在 <c>Dispose()</c> 后可完整回收。
+/// 受控 C# 时间轴脚本回归测试：覆盖字节镜像回退编译、内容哈希缓存与非锁定读取、
+/// 编译期安全拦截、运行期异常/超时熔断及 <see cref="TimelineScriptLoadContext"/> 卸载回收。
 /// </summary>
 public sealed class TimelineScriptingTests
 {

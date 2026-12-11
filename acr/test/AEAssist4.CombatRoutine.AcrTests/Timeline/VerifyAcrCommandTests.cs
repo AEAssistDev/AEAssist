@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 
 /// <summary>
-/// Phase 4 <c>verify-acr</c> 离线 ACR 自检子命令回归测试：
+/// <c>verify-acr</c> 离线 ACR 自检子命令回归测试：
 /// 验证真实 <c>BardAI</c> 通过加载/冻结/能力导出/无头战斗仿真烟雾检查，
 /// 并验证空目录、缺失 ACR 或损坏包目录返回退出码 1 与结构化失败记录。
 /// </summary>

@@ -13,7 +13,7 @@ sequenceDiagram
 
     FW->>APP: Update 事件
     APP->>PIPE: 按 Priority 升序逐个调用
-    Note over PIPE: 0 FrameworkDispatcher<br/>1 TimerManager<br/>2 MemApiParty<br/>3 MemApiAction<br/>4 空槽（编号不复用）<br/>5 CombatRoutineFrameCoordinator<br/>6 ModuleManager<br/>7 OverlayLayoutFlush<br/><br/>槽位 4 的常量已删：它曾叫 CombatRoutineHotkeys，<br/>但那个类不是 IFrameworkUpdate，<br/>所以这里本来就没有东西可调。
+    Note over PIPE: 0 FrameworkDispatcher<br/>1 TimerManager<br/>3 MemApiAction<br/>2、4 空槽（编号不复用）<br/>5 CombatRoutineFrameCoordinator<br/>6 ModuleManager<br/>7 OverlayLayoutFlush<br/><br/>槽位 2 与 4 为历史保留空槽，编号不复用。
     PIPE->>COORD: Priority 5 OnFrameworkUpdate
     COORD->>RM: ProcessFrameRequests
     RM-->>COORD: 职业不再匹配就退出当前 ACR；<br/>设置读取出错也退出（不覆盖持久化的选择 key）

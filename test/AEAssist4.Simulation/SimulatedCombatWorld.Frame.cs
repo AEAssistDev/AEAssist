@@ -51,12 +51,7 @@ public sealed partial class SimulatedCombatWorld
         for (var index = 0; index < _entityCount; index++)
         {
             var snapshot = _entities[index].Snapshot;
-            // 本地玩家那条记录的权威来源是玩家记录，不是实体表：`WorldObjectReader.TryRead` 的玩家支
-            // 就是这么答的（`DataId = (uint)player.Job`、分类按在不在队伍里），对象层报的也是它。
-            // 场景把玩家铺进实体表时（`BardScenarioController` 就是这么铺的），那条记录自带的 `DataId`
-            // 是场景随手写的值——不覆盖的话同一时刻同一个玩家会有两个 `DataId`：
-            // 帧的实体分区一个、提交前实时读取一个。弱判据（只比 ObjectId）看不见，而锁定了同一性佐证
-            // 之后它会把正常的给自己上 buff 判成 `TargetUnavailable`（实测）。
+            // 本地玩家在实体表中同步使用 `DataId = (uint)_player.Job` 与队伍分类，保证与 `WorldObjectReader` 及实时校验同源。
             destination[index] = snapshot.ObjectId == _player.ObjectId
                 ? snapshot with { DataId = (uint)_player.Job, Category = IsPartyMember(snapshot.ObjectId) ? CombatEntityCategory.PartyMember : CombatEntityCategory.Friendly }
                 : snapshot;
@@ -243,10 +238,7 @@ public sealed partial class SimulatedCombatWorld
             MaximumCharges: null,
             NextChargeRemainingMs: null,
             CastTimeMs: null,
-            // 动画锁报当前运行锁（与上面动作条目同一来源 `_animationLockMs`）：药水的 1500ms 锁
-            // 是世界的可信事实，报 null 会把"喝药占手"从帧上抹掉。与生产适配器有一处已知分歧：
-            // 真实来源的道具条目恒报 null（`MemApiCombatFrameSnapshotSource.cs:327`，真机的道具锁
-            // 没有独立读数）；模拟世界知道自己锁了多少，就照实报。
+            // 动画锁直接使用 `_animationLockMs`（与生产 `MemApiCombatFrameSnapshotSource` 对道具恒报 null 不同，模拟世界据实上报）。
             AnimationLockMs: (long)Math.Max(0f, _animationLockMs),
             RecastGroup: null,
             RangeYalms: null,

@@ -6,10 +6,7 @@ using C = AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 帧查询索引的差分测试：索引路径与线扫路径必须给出完全一样的答案。
-//
-// 索引是纯粹的性能手段，它唯一的存在理由是"比线扫快"，所以正确性的判据就是"和线扫等价"。
-// 手工构造的帧（default(CombatFrame) with { ... }）没有索引，天然走线扫，正好当参照物。
+// 帧查询索引的差分测试：索引路径必须与手工构造帧的线扫路径结果完全一致。
 public sealed class FrameIndexDifferentialTests
 {
     [Fact]
@@ -154,8 +151,7 @@ public sealed class FrameIndexDifferentialTests
     [Fact]
     public void SamplerReturningEntriesOutOfDeclarationOrderSkipsTheFrame()
     {
-        // 索引建立在"来源照声明顺序回填"这条不变量上。顺序错了索引会静默查不中，
-        // 那会被作者读成"动作不可用"——比跳帧糟得多，所以这里要跳帧并留诊断。
+        // 索引建立在来源按声明顺序回填的不变量上；顺序错位时跳帧并留诊断，避免静默误判。
         var source = new Source { ReverseActionOrder = true };
         var publisher = new CombatFramePublisher(source, new TargetMemory());
         publisher.ConfigureActions([new(new("alpha"), 10, 0, 0, false), new(new("beta"), 20, 0, 0, false)]);

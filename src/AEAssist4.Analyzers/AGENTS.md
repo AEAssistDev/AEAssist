@@ -1,6 +1,6 @@
 # AEAssist4.Analyzers — 诊断与增量源生成（Roslyn）
 
-`netstandard2.0`、`IsRoslynComponent=true`，不产出运行时程序集。以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入宿主全部生产工程（Core、ImGuiEx、Contracts、JobPack.Contracts、Loader）以及 `acr/src/` 下全部生产 ACR 包、职业包与 `AEAssist4.ACR.Common`。不接入 `test/` 与离线工具工程。11 条诊断默认均为 `Error`。
+`netstandard2.0`、`IsRoslynComponent=true`，不产出运行时程序集。以 `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` 接入宿主全部生产工程（Core、ImGuiEx、Contracts、JobPack.Contracts、Timeline.Scripting、Loader）以及 `acr/src/` 下全部生产 ACR 包、职业包与 `AEAssist4.ACR.Common`。不接入 `test/` 与离线工具工程。11 条诊断默认均为 `Error`。
 
 ## 本目录顶层类型
 
@@ -41,7 +41,7 @@
 
 宿主与生产 ACR 运行于框架线程。后台 IO 与生命周期接缝仅允许通过 `[SuppressMessage("AEAssist4", "AEAS0010|AEAS0011", Justification = "...")]`（`Justification` 仅用 ASCII）或局部 `#pragma warning disable` 豁免，不按命名空间放行：
 
-- 类型级豁免：`AtomicJsonStore`（0010/0011）、`DebugRpcServer`（0010）、`OnlineDataCenter`（0010）、`OnlineJsonResource`（0010）、`EnemyAoeRecorder`（0010）、`MemApiEnemyActionEffects`（0010）、`FrameworkDispatcher`（0011）、`JobPackCatalog`（0011）、`PackageAssemblyLoadContext`（0011）、`JobPackRegistry`（0011）。
+- 类型级豁免：`AtomicJsonStore`（0010/0011）、`DebugRpcServer`（0010）、`OnlineDataCenter`（0010）、`OnlineJsonResource`（0010/0008）、`EnemyAoeRecorder`（0010）、`MemApiEnemyActionEffects`（0010）、`AcrRepositoryService`（0010/0008）、`FrameworkDispatcher`（0011）、`JobPackCatalog`（0011）、`PackageAssemblyLoadContext`（0011）、`JobPackRegistry`（0011）、`TimelineScriptHost`（0008）。
 - 方法/语句级豁免：`ContextFreeTask`（`ContextFreeAwaiter.GetResult` / `ContextFreeAwaiter<T>.GetResult`）、`RotationUiService.Session.ApplyRecoveredValues`（`RotationUiStore.cs`）、`RotationManager` 卸载等待（`RotationManager.TryCreateCandidate` 注册的卸载回调内 UI 会话排空，`#pragma warning disable AEAS0010`）。
 - 验证规则命中须使用 `-t:Rebuild`（增量构建会跳过未变更工程的分析器）。
 
@@ -53,5 +53,6 @@
 
 ```powershell
 dotnet build src/AEAssist4.Analyzers -c Debug -p:Platform=x64
-dotnet test test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64 --filter "FullyQualifiedName~Analyzers"
+dotnet build test/AEAssist4.CombatRoutine.Tests -c Debug -p:Platform=x64
+dotnet test/AEAssist4.CombatRoutine.Tests/bin/x64/Debug/AEAssist4.CombatRoutine.Tests.dll -automated -noColor -class "*Analyzer*" -class "*IncrementalGeneratorsTests"
 ```

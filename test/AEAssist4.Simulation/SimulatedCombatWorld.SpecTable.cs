@@ -94,11 +94,7 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     public IReadOnlyList<(long AtMs, uint ActionId)> UseLog => _useLog;
 
-    // 记一次动作提交。游戏那边用掉一个动作就会推进序号，模拟器照做，
-    // 这样离线的动作事件来源也是真的在走，而不是靠造一个事件把 attempt 蒙过去。
-    //
-    // 顺带记进使用账（`_usedActionCounts`）。账与技能表同容量、同下标，下标是 `_specs` 的存储槽，
-    // 由提交时那次 `TryFindSpec` 得到的规格反查。
+    // 记一次动作提交并推进动作序号；同步写入只读诊断表 `_useLog` 与使用计数 `_usedActionCounts`。
     private void RecordActionUsed(uint actionId, in SimulatedActionSpec spec)
     {
         _lastAdvanceActionId = actionId;

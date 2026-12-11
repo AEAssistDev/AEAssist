@@ -11,7 +11,7 @@ public sealed partial class CombatRoutineService
     private readonly EncounterTimelineLoader _timelineLoader;
     // ACR 可读的当前时间轴快照。写入只在这里；ACR 经 ICombatTimeline 读到同一份对象。
     private readonly CombatTimelineService? _timelineSnapshot;
-    // 时间轴数据归主工程所有，默认相对运行时根目录下的 Timelines/（并兼容旧插件配置目录）；ACR 包不携带这一层。
+    // 时间轴数据归主工程所有，默认位于运行时根目录 Timelines/（支持插件配置目录回退）。
     private readonly string _runtimeRoot;
     private readonly string _pluginConfigDirectory;
     private string? _explicitTimelinesDirectory;
@@ -107,9 +107,7 @@ public sealed partial class CombatRoutineService
             _timelineOwner = active.SessionKey;
             _appliedTimelineOverride = _timelineOverride;
             _activeTimeline = ResolveActiveTimeline(active, frame.Header.TerritoryId);
-            // Publish 的返回值不再丢：它拒绝时解释器保留的是**上一份**的节点树与变量
-            // （TimelineInterpreter.Publish 只在全部校验通过后才覆盖），所以宿主侧也必须一起退回
-            // "没有时间轴"。只打日志不清引用，下面就会拿着旧时间轴继续跑、却以为新的生效了。
+            // Publish 拒绝时解释器保留上一份节点树，宿主侧须同步清空引用避免错跑旧轴。
             if (_activeTimeline is { } resolved
                 && timeline.Publish(resolved, active.SessionKey) is var rejection
                 && rejection != TimelineRejectionReason.None)
@@ -209,11 +207,7 @@ public sealed partial class CombatRoutineService
 
     private void DispatchHotkey(string hotkeyKey, LoadedRotation active, IBindingDispatcher dispatcher, long combatElapsedMs, string? phaseId)
     {
-        // timeline 触发的热键按物理热键同样的口径派发。指向 PriorityRequest 的热键，
-        // 它的模板得从 Definition.PriorityRequests 里按 SourceKey 取、走模板重载——
-        // 只把 Binding 丢给 Dispatch 会被它的 switch 落到 default 分支，静默拒绝（不报错、不生效）。
-        // 物理热键那条路在 CombatRoutineHotkeys 里做的是同一件事。
-        // timeline 里引用了未声明的热键 key 时 FirstOrDefault 会返回 null，不能直接解 .Binding。
+        // 与物理热键同口径派发：PriorityRequest 须按 SourceKey 取模板重载。
         RotationHotkey? declared = null;
         var hotkeys = active.Ui.Definition.Hotkeys;
         for (var i = 0; i < hotkeys.Count; i++)

@@ -7,11 +7,7 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 布局存档接进会话的那一半：第五个 `AtomicJsonStore` 真的能写出去、也真的能读回来。
-//
-// 这几条不是"再测一遍 reconcile"——它们盯的是 `IReadOnlyList<string>` 这类集合经过
-// `System.Text.Json` 往返之后还是不是同一个东西。读不回来的失败形态特别隐蔽：加载走"文件坏了"
-// 那条路退到默认值，用户看到的是布局被重置，没有任何异常、日志或测试会红。
+// 布局存档与会话持久化测试：验证 `AtomicJsonStore` 与 `IReadOnlyList<string>` 等集合字段的 JSON 往返一致性。
 public sealed class OverlayLayoutSessionTests
 {
     // 用户在设置页改过的东西（位置、每行个数、藏起来的项、主色、穿透、透明度）必须跨一次重载还在。
@@ -53,8 +49,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Empty(layout.Panes[1].Hidden);
     }
 
-    // 没有布局文件、也没有旧值可迁：每格按声明默认值出现（全可见、不锁、不透明），
-    // 且第二格的位置不与第一格重叠。
+    // 无存档时按声明默认值初始化，第二格位置与第一格不重叠。
     [Fact]
     public async Task AnExistingLayoutAppendsFrameworkTogglesAfterItsSavedOrder()
     {
@@ -226,7 +221,7 @@ public sealed class OverlayLayoutSessionTests
     {
         using var directory = new TemporaryDirectory();
         var overlayPath = Path.Combine(directory.Path, RotationUiService.OverlayLayoutFile);
-        // 写入不含 v3 新字段的纯 v2 JSON 信封，验证严格反序列化与自动迁移。
+        // 写入不含 v3 新字段的 v2 JSON 信封，验证严格反序列化与默认值补全。
         const string v2EnvelopeJson = """
         {
           "formatVersion": 1,
@@ -360,9 +355,7 @@ public sealed class OverlayLayoutSessionTests
             ],
         };
 
-    // 一份不声明窗格的 `RotationUi`：两个 Toggle、一个 Slider、一个 Button、两个热键。
-    // Slider 与 Button 是故意放的——合成窗只收 `Toggle`，它们出现在 `ItemKeys` 里就说明判据松了。
-    // 位置参数顺序是 (Controls, Settings, Hotkeys)，别按"控件/热键"的直觉写。
+    // 未声明窗格的 `RotationUi`（位置参数顺序：Controls, Settings, Hotkeys）：合成窗只收 Toggle。
     private static RotationUi DefinitionWithoutPanes()
         => new(
             [
@@ -377,8 +370,7 @@ public sealed class OverlayLayoutSessionTests
                 new("burst", "burst", new HotkeyChord(70), new Binding(BindingKind.Command, "command")),
             ]);
 
-    // 加载是异步的（`AtomicJsonStore.LoadAsync`），第一帧 `PublishFrame` 通常还没落地。
-    // 等到判据成立或者超时——超时就拿最后一份快照去断言，失败消息里看得出是"没读回来"。
+    // 异步加载尚未落地前先轮询等待判据成立或超时，再以最后快照断言。
     private static async Task<OverlayLayout> WaitForLayout(IRotationUiSession session, Func<OverlayLayout, bool> reached)
     {
         var layout = session.OverlayLayout;

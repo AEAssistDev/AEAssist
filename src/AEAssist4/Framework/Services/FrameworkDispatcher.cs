@@ -7,13 +7,9 @@ using AEAssist4.Framework.Log;
 using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.Services;
 
-// 框架线程调度器：把工作投递到框架线程，并在每帧排空。
-//
-// 这里刻意**不是** SynchronizationContext，也刻意**不安装**成当前线程的上下文：
-// 那样所有裸 await 的续体都会被捕获回这个队列，而队列只在每帧由 App.OnFrameworkUpdate 排空——
-// 一旦框架线程上有同步等待（ACR 热重载的 GetAwaiter().GetResult() 就是），排空线程正卡在等待里，
-// 死锁。所以只有最朴素的形态：想回框架线程就显式调 Post 或 SwitchToFrameworkThread，
-// await 一律不捕获（CA2007 强制）。
+// 框架线程调度器：将工作投递到框架线程并在每帧排空。
+// 刻意不安装 SynchronizationContext，避免裸 await 续体被捕获进每帧排空队列而在同步等待时死锁；
+// 需切回框架线程时显式调用 Post 或 SwitchToFrameworkThread。
 [Service]
 [SuppressMessage("AEAssist4", "AEAS0011",
     Justification = "Post enqueues from any thread into one queue; the framework thread drains it each frame.")]
@@ -23,18 +19,15 @@ public sealed class FrameworkDispatcher : IFrameworkUpdate
 
     private readonly ConcurrentQueue<Action> _pending = new();
 
-    // 用 -1 而不是 0：0 是个不存在的托管线程 id，若误用会导致“所有线程都不是框架线程”
-    // 这种安静的错误。未标记就直接拒绝调度，把配置遗漏暴露成明确的异常。
+    // 用 -1 表示未标记（避免 0 与某些托管 id 判断混淆），未标记时直接抛异常暴露配置遗漏。
     private int _frameworkThreadId = -1;
 
     public bool IsFrameworkThread => Environment.CurrentManagedThreadId == Volatile.Read(ref _frameworkThreadId);
 
-    // 由 App.Initialize 在框架线程上显式标记。不在构造函数里隐式捕获——实例第一次
-    // 被解析的线程未必就是框架线程，那样记下的 id 会是错的。
+    // 由 App.Initialize 在框架线程显式标记（构造时所在线程未必是框架线程）。
     public void MarkFrameworkThread() => Volatile.Write(ref _frameworkThreadId, Environment.CurrentManagedThreadId);
 
-    // 永远入队，永不内联：调用方已在线程上与否由调用方判断（IsFrameworkThread），
-    // 否则“投递到框架线程”会在最需要它的场景下悄悄跑在当前线程。
+    // 始终入队而不内联，保证调用语义一致。
     public void Post(Action action)
     {
         EnsureMarked();
@@ -54,9 +47,7 @@ public sealed class FrameworkDispatcher : IFrameworkUpdate
             throw new InvalidOperationException($"Must be called on the framework thread (current thread {Environment.CurrentManagedThreadId}).");
     }
 
-    // await 形式的“切回框架线程”。交接走 FrameworkThreadHandoff 的自定义 awaiter：
-    // 续体直接进队列，由排空线程同步调用，所以**保证**在框架线程上继续，不依赖
-    // “Task 续体会被内联”这个只是默认、不是保证的行为。
+    // await 切回框架线程：走 FrameworkThreadHandoff 将续体直接入队并在排空帧同步执行。
     public FrameworkThreadHandoff SwitchToFrameworkThread()
     {
         EnsureMarked();

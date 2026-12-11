@@ -40,7 +40,7 @@ dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:P
 | `timeline tree advance` | 0.00 | 32 | 并行两轴循环时间轴解释器稳态推进 |
 | `rotation ui publish` | 136.00 | 256 | 宿主作者 UI 声明面每帧发布 |
 | `hotkeys idle` | 96.00 | 200 | 无按键时热键每帧采样 |
-| `scenario decisions` | 324.8072 | 500 | `BardResolver` 真投影 + 候选展开 + 策略选择（60 fps GCD 相位） |
+| `bard decisions` | 0.05 | 64 | `BardAiRotationEntry` 冻结循环全车道热路径（60 fps GCD 相位） |
 | `machinist decisions` | 0.05 | 64 | `MachinistAI` 冻结循环全车道热路径（60 fps GCD 相位） |
 | `white mage decisions` | 0.05 | 64 | `WhiteMageAI` 冻结循环全车道热路径（60 fps GCD 相位，含 4 人小队） |
 | `warrior decisions` | 0.05 | 64 | `WarriorAI` 冻结循环全车道热路径（60 fps GCD 相位） |
@@ -49,7 +49,7 @@ dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:P
 
 ## 高压帧与活性统计（Heavy frames and liveness）
 
-四个决策档（`scenario decisions`、`machinist decisions`、`white mage decisions`、`warrior decisions`）实现 `IScenarioFrameClass` 与 `IScenarioReport`，在报告中单独列出：
+四个决策档（`bard decisions`、`machinist decisions`、`white mage decisions`、`warrior decisions`）实现 `IScenarioFrameClass` 与 `IScenarioReport`，在报告中单独列出：
 
 - **高压帧定义**：60 fps（`GcdFramesPerCycle = 156`）下 `GcdRemainingMs == 0` 的帧（占比约 0.64%），避免用大量 idle 帧稀释 p99/max。
 - **单列指标**：高压帧数与占比、高压帧 p99/max 延迟、高压帧无方案率（`NoPlanRate`，应为 `0.00%`）以及 `Note` 判据计数。

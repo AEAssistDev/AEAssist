@@ -1,7 +1,7 @@
 namespace AEAssist4.JobPack.Bard;
 
 /// <summary>
-/// 诗人动画锁档位：`Default` 与引入档位之前逐位一致（全部 600ms、药水 1500ms）；
+/// 诗人动画锁档位：`Default` 沿用世界默认锁（全部 600ms、药水 1500ms）；
 /// `Stress` 是人为拉开的压力档，按动作族给 500/600/700ms，不是实测值。
 /// </summary>
 public enum BardLockProfileKind : byte

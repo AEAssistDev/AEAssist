@@ -12,12 +12,7 @@ using AEAssist4.Framework.Windows;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 框架线程模型的门禁。
-//
-// 这些测试存在的理由：靠 ambient SynchronizationContext 把续体带回框架线程的写法，
-// 一旦链上有人漏写 ConfigureAwait(false) 就会死锁——而普通单元测试永远测不出来，因为测试
-// 不装同步上下文，续体天然落在线程池。这里补的就是那块空白：
-// 用记账上下文把"到底有没有捕获"变成可断言的事实。
+// 框架线程模型门禁：通过计数上下文验证 `ContextFreeTask` 不捕获同步上下文，以及调度器/定时器的单线程与阻塞释放行为。
 public sealed class FrameworkThreadingTests
 {
     [Fact]
@@ -67,15 +62,10 @@ public sealed class FrameworkThreadingTests
         var ranOn = 0;
         await Task.Run(() => dispatcher.Post(() => ranOn = Environment.CurrentManagedThreadId), TestContext.Current.CancellationToken);
 
-        // 跨线程 Post 就地执行是错的：那正是旧 ThreadHelper.Post 的坑，它让"投递到主线程"在
-        // 最需要它的场景下跑在调用线程上。
+        // 跨线程 Post 必须入队，不得在调用线程就地执行。
         Assert.Equal(0, ranOn);
 
-        // "框架线程"必须在 `await` 之后重新指认，不能拿方法开头那个 id 当参照物。
-        // 这条测试改成 `async` 之前是一句同步的 `Task.Wait`，那时"当前线程"从头到尾是同一条；
-        // 成了 async 之后，续体由 xUnit 的同步上下文排队再跑，落在哪条线程上不由测试决定
-        // （可能落在另一条池线程上，于是"投递真的跑在框架线程上"这条断言莫名其妙地红）。
-        // 这也是一条值得记住的反面教材：async 方法里"当前线程"不是一个能跨 `await` 持有的值。
+        // async 方法的续体可能落到另一条池线程，必须在 await 后重新标定当前线程为框架线程。
         var frameworkThread = Environment.CurrentManagedThreadId;
         dispatcher.MarkFrameworkThread();
 
@@ -138,8 +128,7 @@ public sealed class FrameworkThreadingTests
         dispatcher.MarkFrameworkThread();
         var frameworkThread = Environment.CurrentManagedThreadId;
 
-        // 跑多轮而不是一轮：只靠 TCS 又把"续体一定被内联"当成前提的话，约 8% 的交接会把续体丢回
-        // 线程池，单轮测试要靠运气才抓得到。20 轮的检出率约八成，耗时只有几十毫秒。
+        // 多轮循环提高异步线程交接覆盖率，确保每次均切回框架线程。
         for (var round = 0; round < 20; round++)
         {
             var awaited = Task.Run(() => SwitchThenReportThread(dispatcher));
@@ -147,16 +136,13 @@ public sealed class FrameworkThreadingTests
 
             Assert.True(awaited.IsCompleted, $"round {round}: SwitchToFrameworkThread never completed while the framework thread was pumping");
 
-            // `PumpUntil` 已经保证 `IsCompleted`，所以这一次 `await` 是同步完成的；
-            // 用它而不是 `.Result`，是因为同步阻塞读会让这个"测线程交接"的用例本身也依赖线程池。
+            // `PumpUntil` 已保证完成，此处 `await` 同步取结果而不阻塞线程池。
             var landedOn = await awaited;
             Assert.True(landedOn == frameworkThread, $"round {round}: continuation resumed on thread {landedOn}, not the framework thread {frameworkThread}");
         }
     }
 
-    // 单线程契约：注册只能在框架线程上做。下面两条钉的是"违反了会当场抛"，
-    // 而不是"能不能跑"——因为这个 `PriorityQueue` 不是线程安全的，不抛的后果是静默丢
-    // 定时器或损坏堆，既没有日志也没有异常。
+    // 单线程契约：`PriorityQueue` 非线程安全，非框架线程注册必须当场抛出。
     [Fact]
     public void TimerManagerWaitFromAnotherThreadThrows()
     {
@@ -188,12 +174,10 @@ public sealed class FrameworkThreadingTests
         var frameworkThread = Environment.CurrentManagedThreadId;
         var resumedOn = 0;
 
-        // async 方法在第一个真 await 之前是同步跑的，所以登记就落在这个测试线程上——也就是被
-        // 标记成框架线程的那条线程。返回的 Task 刻意丢着不看：这条钉的是"续体在到期那次调用里
-        // 跑完、且没有换线程"，不是"等待方最终完成"。
+        // async 在首个真 await 前同步执行，因此登记落在已标记的框架线程上，且到期时同线程内联完成。
         _ = ResumeAfterDelay(timers, 150, () => resumedOn = Environment.CurrentManagedThreadId);
 
-        // deadline 是登记那一刻的读数加 150（`TimerManager.cs:41`），差一毫秒都不能提前到期。
+        // deadline 为登记时刻加 150（见 `TimerManager.Wait`），少 1ms 不得触发。
         clock.Advance(149);
         timers.OnFrameworkUpdate();
         Assert.Equal(0, resumedOn);
@@ -242,10 +226,7 @@ public sealed class FrameworkThreadingTests
         public void Advance(long milliseconds) => Interlocked.Add(ref _elapsedMs, milliseconds);
     }
 
-    // 端到端那一条：ACR 重载会在框架线程上同步等待整条会话释放链
-    // （RotationManager 的 GetAwaiter().GetResult()），而重载时"恰好有未落盘的设置写入"
-    // 正是原死锁的触发条件。这里把那个场景原样搬进测试：一边制造在途写入，一边在一个
-    // 只入队、永不排空的上下文上阻塞等待——旧写法会在这里永久卡死。
+    // 模拟 ACR 重载时在框架线程同步释放存在在途写入的会话：在永不排空上下文中阻塞等待不得死锁。
     [Fact]
     public async Task SessionDisposeWithAnInFlightWriteCompletesUnderANeverDrainingContext()
     {
@@ -305,12 +286,7 @@ public sealed class FrameworkThreadingTests
         return new TimerManager(clock ?? new FakeClock(), dispatcher);
     }
 
-    // 在一条明确不是框架线程的线程上跑一段代码，把可能抛出的异常带回来。
-    //
-    // 刻意不用 `Task.Run`：它的工作项由线程池调度，而线程池有权把工作项派回调用方所在的池
-    // 线程（`Task.Run` 以 preferLocal 入队，xUnit 的测试线程本身就是池线程）。那样工作项可能
-    // 跑在被标记成框架线程的那条线程上，断言因此变成假阴性——测"另一条线程"
-    // 的用例不能把"另一条线程"这件事交给调度器决定。
+    // 在独立新建线程执行以保证非框架线程（避免 `Task.Run` 优先回落当前池线程导致假阴性）。
     private static Exception? RunOnAnotherThread(Action action)
     {
         Exception? captured = null;

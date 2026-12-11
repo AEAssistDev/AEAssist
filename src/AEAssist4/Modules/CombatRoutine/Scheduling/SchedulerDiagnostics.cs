@@ -4,33 +4,21 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine;
 
-// 调度器的诊断口：诊断环形缓冲、全部日志门控、以及各发射点。
-//
-// 从 CombatScheduler 拆出来是因为这一组只写自己的字段；它读的主类状态（帧、窗口、
-// plan、会话）一律经显式参数传进来，所以搬走不必拆任何共享状态。
-//
-// 全部成员只在 `enabled` 为真时才真正干活。门控类型与用法见 Framework/Log/LogGates.cs。
+// 调度器诊断模块：管理诊断环形缓冲、日志限流门控与各观测发射点；主类状态均由显式参数传入。
 internal sealed class SchedulerDiagnostics(bool enabled)
 {
     private const int DiagnosticCapacity = 128;
-    // `ACR diag:` 那个 Debug 镜像的节拍：同一个诊断键 250ms 最多一行（= 每秒最多 4 行/键）。
-    // 取 250ms 而不是"每帧一次"或"每秒一次"：这是**镜像**，不是记录——环形缓冲里那条一条不少，
-    // 而落盘的那一份只需要证明"这段状态还在"，不需要复刻帧率。
+    // Debug 日志镜像节拍：每诊断键 250ms 最多一条；环形缓冲本身不限流。
     private const int DiagnosticMirrorPeriodMs = 250;
 
     private readonly List<string> _diagnostics = [];
-    // 帧时间：`NoteFrame` 每帧写一次（调度链上只有一个时间来源——帧戳）。
-    // 它只给 `Record` 的 Debug 镜像门控用；那个入口的调用方（resolver 扫描、attempt 状态变化、
-    // plan 状态变化探测）手里没有帧时间，为它加一个形参要改一串调用点和一个 `Action<string>` 委托，
-    // 换来的只是把同一个数搬两遍。
+    // 由 NoteFrame 每帧更新，供 Record 的 Debug 镜像门控使用，避免跨调用链传递时间戳形参。
     private long _nowMs;
     // `ACR diag:` Debug 镜像的按 (诊断键) 限流。环形缓冲**不**受限——面板要的是最近 128 条事实，
     // 而那 128 条正是会被 `ACR plan:` 的刷屏冲掉的那一份。
     private LogKeyPeriodicGate _diagMirrorGate;
 
-    // 「最近一次裁决」寄存器。**它先于本类内的每一道门控写**——门控正是把重复事件压掉的东西，
-    // 写在门控之后等于继承了要绕开的盲区。理由与各写入点见 DebugVerdicts.cs 的文件头，
-    // 以及 Modules/CombatRoutine/Scheduling/AGENTS.md 的「裁决寄存器」一节。
+    // 「最近一次裁决」寄存器：所有写入必须先于日志限流门控，避免被折叠隐藏。见 DebugVerdicts。
     private readonly DebugVerdictRegisters _verdicts = new(enabled);
     // 门控不进 readonly：EmitFault 要把它们按 ref 传给共用的发射器。
     private LogChangeGate _failGate;
@@ -53,9 +41,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     // 和"规则根本没跑"——这两者在只有窗口读数时长得一模一样。
     private int _rulesEvaluated;
     private int _rulesDecided;
-    // plan 状态变化探测器的观测值：状态机自己的历史是热路径上不该读的（AsReadOnly 会分配），
-    // 所以由编排层每帧比一次标量。ProgressSequence 必须在比较集里，以检测中断这类不改变状态标量的变化。
-    // 比的是 ProgressSequence，不是 TransitionSequence（后者包含每帧常态的 Waited 与 ExecuteSelected，会导致刷屏）。
+    // plan 变更探测缓存：仅跟踪标量与 ProgressSequence（不含 TransitionSequence 中的常态 Waited/ExecuteSelected），避免读取 Snapshot 分配。
     private PlanState _observedPlanState = PlanState.Idle;
     private PlanAbortReason _observedPlanAbort = PlanAbortReason.None;
     private PlanCancellationReason _observedPlanCancel = PlanCancellationReason.None;
@@ -141,15 +127,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     {
         if (!enabled)
             return;
-        // Debug 镜像先判级别再插值：Release 里 Serilog 也会滤掉，但那时字符串已经白拼了一遍。
-        //
-        // **镜像按 (诊断键) 250ms 限流，环形缓冲不限**：没目标时每帧产生一条诊断，镜像限流只保留状态是否存在，不按帧率无谓输出。
-        //
-        // 键取**整行的哈希**：诊断行的形状是 `Kind:subject:outcome`（`Resolver:{key}:{outcome}`、
-        // `Error:{code}:{action}:{source}`、`ACR plan: ...`），同一段状态每帧产生的行逐字相同，
-        // 所以行哈希就是那一类诊断的稳定键，而且不分配、不需要第二个形参。取整行而不是前缀是刻意的：
-        // `StopForFrame` 与 `NoIntent` 是**两条**诊断，各该有各的 250ms，不该互相压掉。
-        // 哈希碰撞只会让两条不同的行共用一次放行额度——对日志无害（与 `LogOnceSet` 同一条取舍）。
+        // Debug 镜像先判级别再插值，并以整行哈希作为无分配门控键；环形缓冲保留最近 128 条。
         if (CoreLogger.IsDebugEnabled && _diagMirrorGate.ShouldLog(value.GetHashCode(), _nowMs, DiagnosticMirrorPeriodMs))
             CoreLogger.Debug($"ACR diag: {value}");
         if (_diagnostics.Count == DiagnosticCapacity)
@@ -158,15 +136,10 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         _diagnostics.Add(value);
     }
 
-    // 提交失败的统一出口。Submit 里有六个静默的 Fail 返回点（帧重入、截止过期、窗口未开、锁定失败、
-    // live 校验不过、游戏没接受），全部汇到这里——所以一处插桩就能回答"想动但没动成"里的那个为什么。
-    //
-    // 分级别：窗口/截止/会话过期是"时机没到"，属于正常等待，Info；其余都是"想动但动不了"，Warning。
+    // 提交失败统一出口：窗口/截止/会话过期属正常等待（Info），其余为 Warning。
     public void EmitSubmitFailure(ContractErrorCode code, ActionIntent intent, in CombatFrame lastFrame, in ExecutionWindow window)
     {
-        // **寄存器先于门控写**：下面那道 `_failGate` 正是把重复事件压掉的东西——同一个动作反复栽在
-        // 同一个码上时它只在 2 秒里放行一条，而那恰好是最需要看见"它还在栽"的时候。这一行是整个
-        // 「最近一次裁决」寄存器存在的理由。
+        // 寄存器先于门控写入，确保重复失败仍可被诊断查询观测。
         _verdicts.NoteSubmitFailure(code, intent, window, lastFrame.Header.SampledAtMs);
         // 门控吃 (动作, 错误码) 的合成哈希：同一个动作反复栽在同一个码上才是"没有新信息"，
         // 换了动作或换了错误码就该立刻再报一条。合成哈希不分配。
@@ -183,17 +156,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
             CoreLogger.Warning(message);
     }
 
-    // plan 状态变化探测器：每帧比一次标量，变了才报。一个探测器覆盖全部入口
-    // （RequestPlan / Complete / Skip / Abort / Interrupt / Cancel / opener 激活 / 步骤超时），
-    // 不必在七八处各插一条，也就不会漏掉任何一条路径。
-    //
-    // 特意不读 `ActivePlan.Snapshot`：那一次的 `_history.AsReadOnly()` 每帧都分配。
-    //
-    // 比的是**进展序号**（见上方字段注释）：等待型步骤每帧都产生一条 `Waited`，
-    // 若拿 `TransitionSequence` 去比，这个探测器就退化成每帧一条。
-    //
-    // 报出去的地方有两处、判据是同一个：日志那份 `ACR plan:`，以及诊断环形缓冲（面板读的就是它）。
-    // 两处都写是刻意的——用户会把日志交回来，而面板是现场唯一能看的东西。
+    // plan 状态变化探测器：按标量与 ProgressSequence 差分（不读 Snapshot.History，避免每帧分配）。
     public void EmitPlanTransition(ActivePlan? plan, long nowMs)
     {
         var state = plan?.State ?? PlanState.Idle;
@@ -217,16 +180,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         if (plan is null)
             return;
 
-        // `last=` 是"让 progress 走到这个值的那一次状态变化"。它**不参与上面那道变化比较**（比较维度仍是
-        // ProgressSequence）：把种类算进"变没变"就是每帧一行。种类集合跟着 `ProgressSequence` 收紧，
-        // 所以它答不出"每帧都被选中"，那个形态由 3 秒一条的 `ACR plan window-blocked:` 负责报。
-        //
-        // 这里用 `ToString()` 是安全的——它在变化检查**之后**才求值，而真正的状态变化是稀有事件；
-        // 被门控挡在门外的那些帧连这行字符串都不会拼。
-        // **别写成 `plan?.…`**：上面那道 `plan is null` 早返回已经把流分析收窄成非空，
-        // 这里再补一个 `?.` 会把它**退回"可能为空"**，下一行拼消息就 CS8602。
-        // `LastProgressKind` 是**非可空**的 `PlanTransitionKind`，所以直接 `ToString()`；
-        // 写成 `last?.ToString() ?? "-"` 的话那个 `"-"` 分支永远不会被走到。
+        // 保留非空 LastProgressKind 直接调用 ToString()（LastProgressKind 非可空，且变化检查后已收窄 plan 非空）。
         var last = plan.LastProgressKind;
         var message = $"ACR plan: key={plan.PlanKey} activation={activation} state={state} abort={abort} cancel={cancel} step={plan.StepKey}#{plan.StepIndex} retry={plan.RetryCount} progress={progress} last={last}";
         CoreLogger.Info(message);
@@ -291,14 +245,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
             CoreLogger.Warning($"ACR {kind} fault in '{detail}': still throwing {type}.");
     }
 
-    // 会话边界清门控。不清的话"每个 key 只报一次"会退化成"每个进程只报一次"——
-    // 重载之后同一个 resolver 再抛异常就再也看不见了。
-    //
-    // **清的是"带 key / 带状态"的那些**（`LogOnceSet` 与 `LogChangeGate`）。纯时间型的
-    // `LogPeriodicGate` 不清：它自己按时间恢复，清了只会让重载后立刻多出一条。
-    //
-    // plan 状态变化的观测值也**不清**：`ActivePlan` 的激活序号是全程单调、永不重用的，
-    // 清了反而会把一个已经报过的终态（如 Aborted）在边界之后重报一遍。
+    // 会话边界重置带键/带状态的门控；不重置纯时间型的 LogPeriodicGate，也不清 plan 观测值（ActivationId 单调不重用）。
     public void ResetGates()
     {
         _failGate.Reset();

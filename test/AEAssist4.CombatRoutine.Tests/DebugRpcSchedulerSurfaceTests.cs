@@ -2,11 +2,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调度器把 `LastFrame` 与 `ExecutionHostState` 暴露给调试投影：读到的是这一帧的值。
-//
-// 调试投影要回答"宿主此刻看到了什么"，而这两样只活在调度器内部：`ExecutionHostState` 是
-// `RunFrame` 的局部变量、`CombatFrame` 只躺在 `CombatScheduler.LastFrame`（私有给包侧视图用）。
-// 这条把"它们能被读到、且就是这一帧的值"钉住。
+// 调度器调试投影面测试：验证向投影暴露的 `LastFrame` 与 `ExecutionHostState` 为当前帧真实值。
 public sealed class DebugRpcSchedulerSurfaceTests
 {
     [Fact]

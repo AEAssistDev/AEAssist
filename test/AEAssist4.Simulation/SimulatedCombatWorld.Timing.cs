@@ -2,11 +2,7 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.Simulation;
 
-// 世界的时间口径：`IJobWorld.Timing` 在模拟世界里的唯一消费面。
-//
-// 之前这几个数直接写在世界的字段初始化器与 `Declare` 里（`SimulatedActionTiming` 的静态常量），
-// 于是 `IJobWorld.Timing` 声明了却没人读——职业包改自己的复唱组/DoT 节拍对世界没有任何影响。
-// 现在世界在 setup 阶段按当前玩家的职业取一次包的口径，之后热路径只读字段。
+// 世界时间口径：`IJobWorld.Timing` 在模拟世界中的消费入口。setup 阶段按玩家职业从 `JobPackRegistry` 解析并缓存，热路径零查找开销。
 public sealed partial class SimulatedCombatWorld
 {
     // 没装包、包没声明或包加载失败时的回落：与 `JobWorldTiming` 的默认值同源（GCD 2500ms、

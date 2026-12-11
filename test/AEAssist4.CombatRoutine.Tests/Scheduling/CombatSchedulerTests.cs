@@ -8,8 +8,8 @@ using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTarget
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// CombatScheduler 的前半：窗口与 weave 容量、lane 之间的提交排序、plan 步骤与生命周期、
-// 命名命令与 publication 装载。结算与终态在 `CombatSchedulerTests.Settlement.cs`。
+// CombatScheduler 前半部分：窗口与 weave 容量、lane 间提交排序、plan 步骤与生命周期、
+// 命名命令与 publication 装载；结算与终态见 partial 类 `CombatSchedulerTests`。
 public sealed partial class CombatSchedulerTests
 {
 
@@ -40,14 +40,7 @@ public sealed partial class CombatSchedulerTests
     }
 
     /// <summary>
-    /// 一次成功提交只关联一个 <see cref="AttemptId"/>，重复终态不再签发新 attempt。
-    ///
-    /// <para>
-    /// `AttemptLedgerTests.ASuccessfulSubmissionIsLinkedToOneAttemptExactlyOnce` 钉的是历史条数；
-    /// 这一条钉的是签发处：`LastResult.AttemptId` 必须就是那条 attempt 自己的 id，
-    /// 且重复确认不会让 `SubmittedCount` 涨、不会多出第二条 attempt——一个"每次结算都新建一条"的实现
-    /// 在 ledger 上是干净的（历史里每条都对应一条 attempt），只有从这个入口看才露馅。
-    /// </para>
+    /// 一次成功提交只关联一个 <see cref="AttemptId"/>，重复终态不新建 attempt 且不抬高提交计数。
     /// </summary>
     [Fact]
     public void ASubmissionLinksItsResultToTheOneAttemptItCreated()
@@ -196,12 +189,7 @@ public sealed partial class CombatSchedulerTests
         Assert.False(reserved.CanSubmitOgcd);
     }
 
-    // 未结算的 GCD 预留只关它自己那一圈：周期翻页后 GCD lane 必须重新打开。
-    //
-    // 钉的失败模式：`Summarize` 的 Submitted 那一半不按 GCD 周期过滤，
-    // 于是"游戏那边认不出这一发、attempt 挂到 3000ms 超时"的期间 GCD lane 一直关着，
-    // 日志里表现为 GCD 间隔 3.00s / 3.68s。周期翻页本身就是"上一发确实打出去了"的证据
-    // （复唱真的重新起转才会翻页），所以那一圈的预留对新一圈不该有约束力。
+    // 未结算的 GCD 预留仅约束当前周期；GCD 周期翻页即代表上一发已打出，新周期必须打开 GCD lane。
     [Fact]
     public void AnUnconfirmedGcdReservationOnlyClosesItsOwnCycle()
     {
@@ -217,14 +205,8 @@ public sealed partial class CombatSchedulerTests
         Assert.True(scheduler.CalculateWindow(State(2_500, gcd: 400, cycle: 2)).CanSubmitGcd);
     }
 
-    // GCD 预留必须有第二条释放路径：一次"游戏接下请求、但没执行"的 GCD 不许把 GCD lane 关满超时窗口。
-    //
-    // 预留只在 attempt 状态变化或 GCD 周期翻页时释放，而周期翻页要求复唱真的重新起转
-    // ——也就是要求这一发真的执行了。于是失败态下释放条件绕回了失败本身，唯一的出口是
-    // `ActionAttemptWindowMs`（3000ms），真机形态就是 3.00s / 3.68s 的 GCD 间隔。
-    //
-    // 释放判据：复唱已经转好（剩余归零）并停住超过宽限，就说明排队的那一发不会再来。
-    // 宽限必须从"这一发提交之后、复唱第一次转好"起算——从提交时刻起算会在执行前那一帧就放手。
+    // 排队窗口内未执行的 GCD 预留：复唱归零并停住超过宽限后释放 GCD lane，避免拖到 3000ms 超时。
+    // 宽限必须从提交后复唱首次归零起算，避免执行前提前放行。
     [Fact]
     public void AnUnconfirmedGcdReservationReleasesTheLaneOnceTheGcdHasBeenReadyForAWhile()
     {
@@ -241,9 +223,7 @@ public sealed partial class CombatSchedulerTests
         Assert.True(scheduler.CalculateWindow(State(300, gcd: 0, cycle: 1)).CanSubmitGcd);
     }
 
-    // 反方向：复唱还在走的时候一律不放。
-    // 排队中的 GCD 正是在复唱归零那一刻执行，提前放手会让同一拍落下两发 GCD
-    // （后一发要么被送进已经排队的队列里白掉，要么盖掉真正要打的那一发）。
+    // 复唱仍在走时不得提前放行，避免排队中的 GCD 在归零时刻与新发冲突。
     [Fact]
     public void TheGcdReservationIsNotReleasedWhileTheRecastIsStillRunning()
     {
@@ -260,9 +240,7 @@ public sealed partial class CombatSchedulerTests
         Assert.True(scheduler.CalculateWindow(State(900, gcd: 0, cycle: 1)).CanSubmitGcd);
     }
 
-    // 未结算的 oGCD 预留只占插槽容量，不许把整条 oGCD lane 关掉。
-    // 容量本来就把它算进 `usedWeaves`，再加一道"在途就整条关"只会让一次认不出变成 3 秒静默
-    // （真机上就是"充能满了的 Empyreal Arrow 出不去"）。
+    // 未结算的 oGCD 预留仅占用一个插槽容量（计入 `usedWeaves`），不关闭整条 oGCD lane。
     [Fact]
     public void AnUnconfirmedOgcdReservationDoesNotCloseTheOgcdLane()
     {
@@ -277,11 +255,8 @@ public sealed partial class CombatSchedulerTests
         Assert.True(window.CanSubmitOgcd);
     }
 
-    // ── 提交排序：GCD 优先于"有位置就插"的 oGCD ─────────────────────
-    //
-    // 为什么要这样排：Asap oGCD 与紧接的 GCD 撞在同一个 GCD 边界时，游戏先执行 oGCD，
-    // 它的动画锁会让那一圈 GCD 晚起转几百毫秒。
-    // 判据是"GCD 现在就能交出去"：本帧先让 GCD lane 出招，plan 那一步顺延到下一帧。
+    // ── 提交排序：GCD 优先于可随时插入的 oGCD ─────────────────────
+    // 避免同一 GCD 边界先打 oGCD 的动画锁推迟 GCD；当 GCD 可立即提交时优先出 GCD，plan 步骤顺延一帧。
     [Fact]
     public void AnAsapPlanOgcdYieldsToAGcdThatIsReadyRightNow()
     {
@@ -324,10 +299,7 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(10u, scheduler.Attempts[0].ActualId);
     }
 
-    // 提交门把 plan 的 oGCD 挡回来时，本帧不许连 GCD lane 一起停：GCD 已经能交出去就交给 resolver。
-    // 挡回后直接返回的话，这一格 GCD 会一直空到步骤预算耗尽（StepTimedOut → Skip 之后才补）。
-    // 本周期物理插槽为 0 时 resolver 只会跑 Always + Gcd（`ResolverLaneRunner` 按 `CanSubmitOgcd` 决定），
-    // 所以放行它不会挤掉 plan 想要的插槽。
+    // 提交门挡回 plan 的 oGCD 时不得连带阻塞 GCD lane，仍允许 resolver 发出本拍 GCD。
     [Theory]
     [InlineData(WeaveTiming.Asap)]
     [InlineData(WeaveTiming.SecondHalf)]
@@ -367,10 +339,7 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(0, scheduler.CalculateWindow(State(100, gcd: 3_000, animationLock: 0, duration: 3_000, budget: 0)).WeavesThatFit);
     }
 
-    // weave 容量算式在药水的 1500ms 动画锁下依然成立
-    //（药水的锁是普通 oGCD 的 2.5 倍，算式不需要为它开第二套）：
-    // 锁在手时 oGCD lane 整条关（`ogcdQueueOpen` 要求 `AnimationLockMs <= 0`），容量按算式归零；
-    // 锁走满那一拍起，容量按"GCD 剩余 − 延迟 − 余量"恢复。
+    // 药水 1500ms 动画锁共用同一 weave 容量算式：锁在手时关闭 oGCD lane，锁清零后按剩余时间恢复容量。
     [Fact]
     public void WeaveCapacitySurvivesThePotionAnimationLock()
     {
@@ -410,16 +379,7 @@ public sealed partial class CombatSchedulerTests
         Assert.True(weave.CanSubmitOgcd);
     }
 
-    // "GCD 复唱组从未起转过"与"GCD 读不到"是两个不同的状态，两个都会让 `GcdDurationMs` 报 0，
-    // 所以只判总时长一个 0 会把它们混为一谈。区分点是剩余：从未起转时剩余也是 0，
-    // 读不到时剩余是 600 哨兵（`MemApiAction.GcdUnreadableRemainingMs`）。
-    //
-    // 方向刚好相反，所以这条区分是安全边界而不是细节：
-    //   从未起转 → 没有 GCD 周期可插 → oGCD 不该被插槽容量挡住（非战斗/开场前的正常状态）；
-    //   读不到   → 谁也不知道现在能不能按 → 两条 lane 都关（保守）。
-    // 搞混的后果是"读不到 GCD"时 oGCD lane 敞开——比返回 0（只放行 GCD lane）更糟。
-    // 读不到那一半的更完整回归网在 `SimulatedObjectLayerTests.AnUnreadableGcdDoesNotReportTheGcdAsReady`
-    // （它拿真实适配器的返回值算窗口）；这条用显式标量把两侧的判据本身钉住。
+    // 区分"GCD 从未起转"（duration=0, remaining=0 → 开放 oGCD）与"GCD 读不到"（duration=0, remaining=600 哨兵 → 双 lane 关闭）。
     [Fact]
     public void AnIdleGcdCycleOpensTheOgcdLaneButAnUnreadableGcdDoesNot()
     {
@@ -684,12 +644,7 @@ public sealed partial class CombatSchedulerTests
         // 倒计时窗口视为战斗相关：Plan（opener）照常推进并提交。
         Assert.Single(scheduler.Attempts);
 
-        // 同窗口内 Resolver 照常被调用，但它交出的意图只有显式声明 `PrePull` 的才落地。
-        //
-        // 谁该预拉、预拉哪一发，由 owner 从当帧事实决定；宿主只回答两件事：
-        // 还在倒计时吗（`PrePullOpenMs` 非 null）、这一发声明了预拉吗。
-        // 所以这里钉两件事：①lane 被问到了（`Calls == 1`，与"被静默跳过"截然不同）；
-        // ②它交出的非预拉意图一发都没提交（`Attempts` 不增长）。
+        // 倒计时窗口内仍调用 Resolver（Calls == 1），但仅声明 `PrePull` 的意图允许提交。
         var resolverRotation = new CountingRotation(Intent(11));
         harness.Execute(scheduler, new HarnessExecutionHost(), resolverRotation);
         Assert.Equal(1, resolverRotation.Calls);
@@ -699,11 +654,7 @@ public sealed partial class CombatSchedulerTests
     [Fact]
     public void CountdownWindowAcceptsPrePullIntentButNotAPlainOne()
     {
-        // 两个窗口一起钉，因为宿主对两者的待遇相同——这正是这条用例要守的语义。
-        //
-        // `PrePullOpenMs` 覆盖整个倒计时，不封顶在某个固定提前量：爆发药能提前几秒喝、
-        // 武器技能只能压到最后一刻，两者的差别宿主看不见，判据在包的规划内核里。
-        // 宿主只区分"声明了预拉"与"没声明"。
+        // `PrePullOpenMs` 覆盖整个倒计时而不设固定提前量上限；宿主仅区分是否声明预拉。
         var near = new HeadlessCombatHarness();
         near.Encounter = new EncounterSnapshot(false, null, 1_200, 1, null, DutyState.InProgress, null, false, true, false, null);
         var farOut = new HeadlessCombatHarness();

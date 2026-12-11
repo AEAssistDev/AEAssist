@@ -3,12 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调度链上的时间只有一个来源：帧。
-//
-// 这条测试守的是"帧时钟与别的时间轴被混用"这一类回归。帧时间轴用的是插件级单调毫秒
-// （插件启动后几千到几十万），而历史上同一段代码里还混过 `Environment.TickCount64`
-// （自开机，五亿量级）。两者量级差三个数量级，混一次算出来的差值就是天文数字——
-// 步骤超时要么永远不触发、要么立刻触发，而且单元测试测不出来，只有在游戏里跑久了才暴露。
+// 调度链时间统一使用插件级单调帧时钟，禁止混用系统开机时钟（如 `Environment.TickCount64` / `Stopwatch.GetTimestamp()`）。
 public sealed class SchedulingClockTests
 {
     [Fact]
@@ -45,9 +40,7 @@ public sealed class SchedulingClockTests
     [Fact]
     public void FrameTimestampsStartNearZeroInsteadOfSystemUptime()
     {
-        // 帧时钟的基准是插件启动，不是系统启动：日志和诊断里的 SampledAtMs 得是人能读的
-        // 量级（启动后几秒 / 几分钟），不是九位数。这条把基准钉住，避免有人把它换回
-        // Stopwatch.GetTimestamp() 或 Environment.TickCount64。
+        // 帧时钟基准为插件启动而非系统启动（读取值在秒/分钟量级，不回退为九位数开机毫秒）。
         var harness = new HeadlessCombatHarness();
         harness.NowMs = 1_234;
         harness.Publish(frame => Assert.Equal(1_234, frame.Header.SampledAtMs));

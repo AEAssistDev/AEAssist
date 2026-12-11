@@ -8,11 +8,7 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 预设：一次派发写多个设置。
-//
-// 判据落在会话上而不是声明上：声明通过校验不代表派发路径接上了——
-// `Resolve` 那条三元链漏了新枚举值会让 CreateSession 直接抛，`BindingDispatcher`
-// 的 `_ => false` 漏了会让按钮点了只显示"请求被拒绝"（两个都是静默的）。
+// 设置预设测试：验证会话层校验与 `BindingDispatcher` / 热键的多项设置原子应用。
 public sealed class SettingPresetTests
 {
     [Fact]

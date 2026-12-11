@@ -21,8 +21,7 @@ public unsafe class ImGuiRenderer : IDisposable
     private int _iboCapacity;
     private bool _disposed;
 
-    // Pinned UTF-8 buffer backing io.IniFilename so ImGui can read/write the
-    // layout file next to the simulator executable instead of the CWD.
+    // 固定的 UTF-8 缓冲区，为 io.IniFilename 提供后端存储，使 ImGui 将布局文件读写在模拟器可执行文件旁而非工作目录。
     private byte[]? _iniFilenameBytes;
     private GCHandle _iniFilenameHandle;
 
@@ -58,9 +57,8 @@ public unsafe class ImGuiRenderer : IDisposable
         ApplyDisplaySize(io, windowSize, framebufferSize);
         ApplyIniFilename(io);
 
-        // Force a wide atlas so full CJK glyph ranges fit on a single texture page.
-        // Dalamud's cimgui splits the atlas into 4k pages when the height would
-        // exceed 4096; only page 0 gets uploaded below, so keep it single-page.
+        // 强制使用较宽图集，使完整 CJK 字形范围落在单张纹理页内。
+        // Dalamud 的 cimgui 在高度超过 4096 时会拆分为多页 4k 图集，而下文仅上传第 0 页，因此保持单页。
         io.Fonts.TexDesiredWidth = 4096;
 
         AddFonts(io);
@@ -72,7 +70,7 @@ public unsafe class ImGuiRenderer : IDisposable
         _vertexBuffer = GL.GenBuffer();
         _indexBuffer = GL.GenBuffer();
 
-        // Set up VAO with attrib pointers (must bind VAO before setting attribs)
+        // 配置 VAO 顶点属性指针（设置属性前必须先绑定 VAO）。
         GL.BindVertexArray(_vertexArray);
         GL.BindBuffer(BufferTarget.ArrayBuffer, _vertexBuffer);
         GL.BindBuffer(BufferTarget.ElementArrayBuffer, _indexBuffer);
@@ -121,8 +119,7 @@ public unsafe class ImGuiRenderer : IDisposable
 
     private void ApplyIniFilename(ImGuiIOPtr io)
     {
-        // Place imgui.ini next to the simulator exe so it doesn't pollute the
-        // repo root regardless of the working directory the app was launched from.
+        // 将 imgui.ini 放在模拟器 exe 旁，避免污染仓库根目录（无论从哪个工作目录启动）。
         var path = Path.Combine(AppContext.BaseDirectory, "simulator_imgui.ini") + "\0";
         _iniFilenameBytes = Encoding.UTF8.GetBytes(path);
         _iniFilenameHandle = GCHandle.Alloc(_iniFilenameBytes, GCHandleType.Pinned);
@@ -131,10 +128,10 @@ public unsafe class ImGuiRenderer : IDisposable
 
     private static void AddFonts(ImGuiIOPtr io)
     {
-        // Search for a Chinese-capable font. Priority:
-        //   1. Dalamud assets (XIVLauncherCN then XIVLauncher) — Noto Sans CJK SC
-        //   2. Windows system fonts — Microsoft YaHei / SimHei
-        //   3. ImGui default (no CJK support, last resort)
+        // 按优先级查找支持中文的字体：
+        //   1. Dalamud 资源目录（先 XIVLauncherCN 后 XIVLauncher）— Noto Sans CJK SC
+        //   2. Windows 系统字体 — 微软雅黑 / 黑体
+        //   3. ImGui 默认字体（无 CJK 字形，兜底）
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var candidates = new[]
         {
@@ -318,8 +315,7 @@ public unsafe class ImGuiRenderer : IDisposable
     }
 
     /// <summary>
-    /// Wraps an OpenGL texture handle into an <see cref="ImTextureID"/> for use
-    /// with <see cref="ImGui.Image(ImTextureID, System.Numerics.Vector2)"/>.
+    /// 将 OpenGL 纹理句柄包装为 <see cref="ImTextureID"/>，供 <see cref="ImGui.Image(ImTextureID, System.Numerics.Vector2)"/> 使用。
     /// </summary>
     public static ImTextureID WrapTexture(int handle) => CreateTextureId(handle);
 

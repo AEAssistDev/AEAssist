@@ -10,7 +10,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 只拦敌对意图，治伤/上盾/地面动作照旧。判定本体在 `TargetSelectionTests`，这里钉接线。
 public sealed class TargetAdmissionGateTests
 {
-    // 倒计时期间，不是玩家当前选中的敌对目标一律冻结失败（用户报的那个问题的本体）。
+    // 倒计时期间，非玩家当前选中的敌对目标一律锁定失败。
     [Fact]
     public void CountdownRejectsHostileIntentsThatAreNotTheCurrentTarget()
     {
@@ -43,7 +43,7 @@ public sealed class TargetAdmissionGateTests
         Assert.Equal(ContractErrorCode.TargetUnavailable, Freeze(fixture, CombatRoutineServiceFixture.OgcdAt(CombatRoutineServiceFixture.Slot)));
     }
 
-    // 默认阶段：敌对列表可用时，列表外、非当前目标的敌对意图被拒。
+    // 常规接战时：敌对列表可用时，列表外且非当前目标的敌对意图被拒。
     [Fact]
     public void DefaultRejectsHostileTargetsOutsideTheEnemyList()
     {
@@ -55,7 +55,7 @@ public sealed class TargetAdmissionGateTests
         Assert.Equal(ContractErrorCode.TargetUnavailable, Freeze(fixture, CombatRoutineServiceFixture.OgcdAt(CombatRoutineServiceFixture.Slot)));
     }
 
-    // 默认阶段：列表成员放行；当前目标即使不在列表里也放行。
+    // 常规接战时：列表成员放行；当前目标即使不在列表里也放行。
     [Fact]
     public void DefaultAdmitsEnemyListMembersAndTheCurrentTarget()
     {
@@ -72,7 +72,7 @@ public sealed class TargetAdmissionGateTests
         Assert.Equal(ContractErrorCode.None, Freeze(current, CombatRoutineServiceFixture.OgcdAt(CombatRoutineServiceFixture.Slot)));
     }
 
-    // 非敌对意图不过闸门：目录声明 Friendly 的动作打一个不在列表里的目标照常冻结。
+    // 非敌对意图不过闸门：目录声明 Friendly 的动作打列表外目标仍照常锁定。
     [Fact]
     public void NonHostileIntentsBypassTheGate()
     {

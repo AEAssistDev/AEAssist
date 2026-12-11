@@ -275,13 +275,8 @@ public sealed class ProductionAcceptanceTests
         Assert.Equal(["enter", "exit", "enter", "exit"], ReadMarker(marker));
     }
 
-    // `LifecycleFaultPackage` 跑在自己的包 ALC 里，与测试运行器加载的那一份不是同一个程序集实例。
-    // 机制是流加载：入口程序集走 `LoadFromStream`，流加载出的程序集属于发起它的 ALC，运行时不会因为
-    // Default 里已有一份同名程序集就复用它。`PackageAssemblyLoadContext.Load` 在这条路径上不参与——
-    // 它对 `AEAssist4.CombatRoutine.Tests` 既不命中共享名单、`AssemblyDependencyResolver` 也解不出路径，
-    // 只会返回 null 让运行时回落到 Default。所以包代码的静态字段与测试那一份互相看不见：模式必须经
-    // 环境变量进、观测必须出文件。这是运行时事实——机制解释错了、宿主换成 `LoadFromAssemblyPath`、
-    // 或 ALC 不再可回收，这条都会红。
+    // `LifecycleFaultPackage` 经流加载运行在独立的可回收包 ALC 中，与测试运行器 Default ALC 不是同一程序集实例，
+    // 静态字段互不可见，因此测试模式须经环境变量传入、观测结果须经标记文件传出。
     [Fact]
     public void TheLifecycleFaultPackageRunsInACollectiblePackageAlcCopy()
     {
@@ -302,14 +297,8 @@ public sealed class ProductionAcceptanceTests
         Assert.StartsWith("AEAssist4.ACR.", context.Name);
     }
 
-    // 作者 fault 的唯一真实形状：`OnEnter` 里读设置写错（`SettingAccessException`）。与上面那条的区别不是
-    // 换了异常类型，而是走了另一条分支：`Observe` 只对这种异常置 `Faulted`（普通异常只记诊断、rotation 照用），
-    // 于是紧接着那次补偿 Exit 会撞上 `InvokeNotice` 的 faulted 短路——短路按「成功」返回，调用方分不出
-    // 「没投递」与「投递成功」，清理被跳过一个字都不会留下。
-    // 判据只能是标记文件：`OnExit` 是否被投递，宿主侧没有任何返回值或日志能区分。规格要的是
-    // 「attempt one Exit」，所以钉「投了恰好一次」；两种短路都不与之冲突——作者没声明该时机时本来没有代码要跑，
-    // 而「该 rotation 已因设置读取出错停用」正是这条测试要破的例外：补偿 Exit 是一次性清理义务，
-    // 不是「继续给一个停用的 rotation 派发回调」。
+    // `OnEnter` 抛出 `SettingAccessException` 时，`Observe` 将 rotation 置为 `Faulted`；
+    // 补偿 `OnExit` 是一次性清理义务，仍须投递恰好一次（不受后续 faulted 短路跳过影响），通过标记文件观测。
     [Fact]
     public void ASettingFaultedOnEnterStillAttemptsTheCompensatingExit()
     {
@@ -328,8 +317,7 @@ public sealed class ProductionAcceptanceTests
         // 读设置写错之后这个 rotation 被停用（后续回调一律短路），停用要等重载才恢复。
         Assert.True(loaded.Rotation.Faulted);
         Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
-        // 停用的 rotation 连选中都不许：第二次尝试（这里显式来一次）在碰作者代码之前就被拒，所以标记文件里
-        // `enter` 只会有一条、`exit` 也只有一条——两次尝试的差别正是「哪条短路」。
+        // 停用的 rotation 禁止再选中：第二次显式选中在触碰作者代码前即被拒绝，标记文件里 `enter`/`exit` 各仅一条。
         Assert.False(fixture.Manager.SelectRotationByKey(loaded.Key));
         Assert.Equal(string.Empty, fixture.Configuration.CombatRoutine.SelectedRotationKey);
 
@@ -416,14 +404,7 @@ public sealed class ProductionAcceptanceTests
             value.SequenceEqual(["deleted", "retained"]) || value.Length == 0 || value.SequenceEqual(["added"])));
     }
 
-    // 快照的每个分区都必须在并发读下不撕裂，不只是会话字典那一个。
-    // 根因只有一个：`Snapshot` 读的诊断记录是就地改的 `List<>`，写侧 `AddRecord` 在同一份上 `Add`/`RemoveAt`。
-    // 两种表现：① 中间态——`Add` 与随后的 `RemoveAt` 之间有窗口，读者会读到 201 条（超过 200 的上限）；
-    // ② 直接抛——`List<T>.ToArray()` 在 `new T[_size]` 之后又读一次 `_size`，中间挤进一次 `Add` 时
-    // 拷贝长度超过刚分配的数组，抛 `ArgumentException: Destination array was not long enough`
-    // （全量套件里偶发红的 `ReloadAllCommitsOneCompleteSnapshotAndDropsMissingOrFailedFolders` 就是它）。
-    // 断言的是「每一次读都自洽且不抛」，不是「等于某一代」：重载期间三分语义都允许，能断言的只有
-    // 「读出来的这一份自身不矛盾」。
+    // 并发读 Snapshot 时所有分区（含诊断记录列表）都必须保持自洽且不抛异常，不允许出现写侧变更导致的中间态或越界拷贝。
     [Fact]
     public async Task ConcurrentSnapshotReadsNeverThrowDuringReloads()
     {
@@ -621,18 +602,8 @@ public sealed class ProductionAcceptanceTests
         return (replacedContext, deletedContext);
     }
 
-    // 释放闭包里任何一步抛异常，都不许挡住 `context.Unload()`。最现实的触发者是包内嵌的坏 loc JSON：
-    // `RebuildOverlay` 解析失败会抛，而卸载时 `UnregisterTranslations` 要把所有外部源重扫一遍，于是同一个
-    // 异常在释放闭包里再抛一次。这条把那条链整个走一遍：真 `LocalizationService`、真语言切换、真
-    // `RotationManager` 加载/关闭真诗人包、真 collectible ALC。唯一的替身是坏资源的载体：
-    // `LoadExternalResource` 只认程序集的清单资源，而 ACR 包的 DLL 是构建产物、测试写不进去，所以那份故意
-    // 无效的 zh-cn 文案挂在测试程序集上（csproj 的 `EmbeddedResource`），sourceId 用另一个包的名字。
-    // 「另一个包」这一层不能省：注销是按目录名反注册的，坏源正好是被关掉的那一个时，`RebuildOverlay`
-    // 重扫剩下的源不会再撞上它，整条链会自己痊愈。真正出事的是「关 A 的时候 B 的坏文案还在表里」——
-    // 一个包带坏文案、玩家把界面切成中文之后，之后每一次卸载都漏水。
-    // 判据取 `Unloading` 事件而非弱引用回收：把 ALC 弱引用拿在调用方、跑同一套 GC 循环，「调用 Unload」
-    // 与「从不调用」两种都是 `IsAlive == false`——没有 Unload 的 ALC 只要没人引用就会被回收，用它写出的
-    // 断言必然绿得毫无意义。`Unloading` 在 `Unload()` 里同步抬起，语义就是「卸载被请求了」，也不靠 GC 撞运气。
+    // 释放闭包中任意步骤抛异常（如另一个包注册的坏 loc JSON 触发 `RebuildOverlay` 解析失败）均不得阻断 `context.Unload()`。
+    // 以测试程序集的 `EmbeddedResource` 冒充另一包源的坏文案，并通过 `Unloading` 事件断言卸载确实被请求。
     [Fact]
     public void ABrokenLocalizationResourceDoesNotPinThePackageAlc()
     {

@@ -4,29 +4,10 @@ using System.Text;
 
 namespace AEAssist4.CombatRoutine.Contracts;
 
-/// <summary>量谱分区的通用载荷：按 Kind 区分具体量谱结构。</summary>
+/// <summary>量谱分区的通用载荷：按 <see cref="Kind"/> 区分具体量谱结构。</summary>
 /// <remarks>
-/// <para>
-/// **一帧至多一个职业槽位非空**，且它必定与 <see cref="Kind"/> 一致——宿主读的是当前职业那唯一一份量谱，
-/// 不会把别的职业的数据填进来充数（见 <see cref="JobGaugeKind"/> 的说明）。
-/// </para>
-/// <para>
-/// **紧凑联合体存储**：全部 21 个职业量谱均为非托管纯值类型，内部共享同一块显式布局联合体内存，
-/// 以位掩码跟踪已填充槽位，将载荷体积从 21 个可空槽位平铺压缩到单个最大量谱的量级。
-/// </para>
-/// <para>
-/// **加职业只能走具名 `init` 属性**（下面这批），不许往主构造器追位置参数：追加位置参数会同时改掉构造函数
-/// 与生成的 `Deconstruct` 签名，只要某个已编译的旧 ACR 包 `new` 过或解构过这个类型，它就会在加载期炸成
-/// 整目录失败。`Bard` 是历史位置参数，保持原样不动。
-/// </para>
-/// <para>
-/// **<see cref="SchemaVersion"/> 固定为 1**：加职业槽位不改已有槽位的结构语义，旧宿主遇到新槽位给 `null`，
-/// 旧 ACR 忽略多余槽位。只有当某个职业的槽位结构发生破坏性变化时才需要动它，而那种改动本仓一律禁止。
-/// </para>
-/// <para>
-/// 青魔法师没有槽位：游戏侧没有这个量谱分区（宿主读的 Dalamud 与 FFXIVClientStructs 都没有对应结构），
-/// 青魔的技能槽是另一套 API。不要为它编一个量谱类型来"凑齐 22"。
-/// </para>
+/// 单帧至多填充一个与 <see cref="Kind"/> 对应的非托管联合体槽位（青魔无量谱分区）；
+/// 新增职业须使用具名 <c>init</c> 属性而不修改主构造签名，<see cref="SchemaVersion"/> 固定为 1。
 /// </remarks>
 public readonly record struct JobGaugePayload
 {
@@ -34,7 +15,7 @@ public readonly record struct JobGaugePayload
     private readonly JobGaugeKind _activeSlot;
     private readonly JobGaugeUnion _union;
 
-    /// <summary>构造量谱载荷（保持历史三参数主构造签名兼容）。</summary>
+    /// <summary>构造量谱载荷（保留三参数主构造签名以兼容既有调用方）。</summary>
     public JobGaugePayload(JobGaugeKind Kind, int SchemaVersion, BardGauge? Bard)
     {
         this.Kind = Kind;
@@ -292,7 +273,7 @@ public readonly record struct JobGaugePayload
         }
     }
 
-    /// <summary>保持历史三元解构签名兼容。</summary>
+    /// <summary>三元解构（保留既有三参数解构签名）。</summary>
     public void Deconstruct(out JobGaugeKind Kind, out int SchemaVersion, out BardGauge? Bard)
     {
         Kind = this.Kind;

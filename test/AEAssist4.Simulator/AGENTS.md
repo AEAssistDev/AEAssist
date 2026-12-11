@@ -21,8 +21,8 @@
 
 ```powershell
 dotnet build test/AEAssist4.Simulator -c Debug -p:Platform=x64
-dotnet run --project test/AEAssist4.Simulator -- --smoke
-dotnet run --project test/AEAssist4.Simulator -- --combat-smoke
+dotnet run --project test/AEAssist4.Simulator -p:Platform=x64 -- --smoke
+dotnet run --project test/AEAssist4.Simulator -p:Platform=x64 -- --combat-smoke
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/ui-test/run-ui-tests.ps1 -NoBuild -Configuration Debug
 ```

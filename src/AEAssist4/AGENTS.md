@@ -1,6 +1,6 @@
 # AEAssist4 — 插件核心业务库（Core）
 
-Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHost` 与 `CoreEntry.Initialize` 两个重载；Loader 不引用 Core，反射入口签名仅含 Dalamud/BCL 类型。
+Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHost` 与 `CoreEntry.Initialize`（Loader 反射路径无参 / 带 `runtimeRoot` 双重载，另有一个 Simulator `IServiceCollection` + `overrides` 重载）；Loader 不引用 Core，反射入口签名仅含 Dalamud/BCL 类型。
 
 ## 本目录顶层类型
 
@@ -21,7 +21,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
   - `CombatRoutine/` — ACR 宿主编排、调度、热键、时间轴与浮层，见 `Modules/CombatRoutine/AGENTS.md`。
   - `Actions/` — 框架共通技能（`ActionsModule`、`FrameworkActionDecision` / `FrameworkInterruptDecision` / `FrameworkRaiseDecision`）：统一自动盾姿（优先取 `IJobClient.TankStance`，无包回退基础职业盾姿表）、内丹、醒梦、速行、打断、复活。
   - `Automation/` — 新月岛辅助职业副本技能自动配置页。
-  - `TargetSelector/` — 默认按场景自动选敌（副本固定 / FATE / 狩猎 / 深层迷宫 / 野外与住宅区木桩）、通用排序与多套副本规则（`WindurstAlexander` / `MesoTerminal` / `MandragoraCrew` / `PilgrimsTraverse`），见 `docs/target-selector.md`。
+  - `TargetSelector/` — 默认按场景自动选敌（副本固定 / FATE / 狩猎 / 深层迷宫 / 野外与住宅区木桩）、通用排序与多套副本规则（`WindurstAlexander` / `MesoTerminal` / `MandragoraCrew` / `PilgrimsTraverse` / `TitanHardTargetRule`），见 `docs/target-selector.md`。
   - `OnlineData/` — 在线数据中心页面（同步状态、来源与 AoE 名单检索）。
 - `Resources/` — 技能图、图标框等构建资源，由 csproj `Content` 复制到输出目录 `Core/Resources/`（仅保留运行期图标资源）。
 

@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.ACR.Common;
 
 /// <summary>
-/// 全职业共享的只读时间轴投影：封装宿主 <see cref="ICombatTimeline"/>，按引用对比按需刷新，
+/// 全职业共享的只读时间轴视图：封装宿主 <see cref="ICombatTimeline"/>，按引用对比按需刷新，
 /// 稳态热路径每帧零堆分配；统一提供终战倒计时、停手窗口、允许爆发窗口与 DoT 黑名单查询。
 /// </summary>
 public sealed class AcrTimelineView
@@ -20,7 +20,7 @@ public sealed class AcrTimelineView
     /// <summary>时间轴预计战斗结束时刻（毫秒，未声明时为 null）。</summary>
     public long? FightEndMs => _timeline.FightEndMs;
 
-    /// <summary>按引用比较刷新时间轴投影；底层快照未变更时零分配直接返回。</summary>
+    /// <summary>按引用比较刷新时间轴视图；底层快照未变更时零分配直接返回。</summary>
     public void Refresh(ICombatTimeline? source)
     {
         var schedule = source?.Current;
@@ -40,7 +40,7 @@ public sealed class AcrTimelineView
         _timeline = CombatTimeline.FromSchedule(schedule);
     }
 
-    /// <summary>重置时间轴投影状态。</summary>
+    /// <summary>重置时间轴视图状态。</summary>
     public void Reset()
     {
         _source = null;

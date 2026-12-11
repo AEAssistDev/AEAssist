@@ -2,11 +2,9 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `LifecycleFaultPackage` 铺进 ACR 目录时只能带一个 `IRoutinePackage` 实现（`TestPackage` 按
-// `<目录名>.dll` 把整个测试程序集铺成入口，宿主判据是 `entryTypes.Length == 1`，
-// `RotationManager.cs:282-285`）。不满足时宿主只报 `InvalidEntry` 且在碰包代码之前就抛，
-// 所以这条检查由夹具在铺包前调一次，当场点名多了哪几个类型。
-// 扫描口径照抄宿主：非抽象、非接口、可赋值给 `IRoutinePackage` 的具体类型。
+// `TestPackage` 按 `<目录名>.dll` 把整个测试程序集铺成入口，宿主判据是 `entryTypes.Length == 1`
+// （见 `RotationManager`）。不满足时宿主在触碰包代码前直接报 `InvalidEntry`，
+// 因此由夹具在铺包前校验并点名多余类型。扫描口径与宿主一致：非抽象、非接口且实现 `IRoutinePackage`。
 public static class LifecycleFaultPackageConstraint
 {
     /// <summary>断言测试程序集里恰好一个 `IRoutinePackage` 实现；不满足时抛出点名类型的异常。</summary>

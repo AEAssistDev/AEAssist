@@ -11,9 +11,7 @@ namespace AEAssist4.Simulation;
 ///   这是"打了没用"，与"看不见"是两件事：前者是选择的错，后者不是。
 /// * <see cref="ActionLocked"/>：玩家自己动不了（被锁/演出）。所有动作报不就绪，提交失败。
 ///
-/// 为什么分成三个而不是一个"Boss 不可打"：它们对策略的含义不同——上天时按 GCD 停手是零损失，
-/// 免疫时停手才有价值（打出去的动作会被吞掉），锁行动时根本轮不到选择。训练信号要能分开这三件事，
-/// 否则"在免疫里打了一发"和"在天上按了一发"会被记成同一种丢分。
+/// 分为三个独立标志以区分策略信号：上天时无法选中（停手无损失）、免疫时停手才省下无效出手、锁行动时无法做任何选择。
 /// </summary>
 [Flags]
 public enum FightWindow : byte
@@ -49,21 +47,11 @@ public readonly record struct FightSegment(long StartMs, long EndMs, FightWindow
 }
 
 /// <summary>
-/// 一场战斗的外部时间轴：什么时候不能打写成数据，与权重、与职业都无关。
-///
-/// 它取代的是"把机制写成代码"的路子——那样每换一场战斗就要改一次推演。这里是纯数据：
-/// 世界在 `Advance` 时按它翻转目标的可选中位、免疫与锁行动，并顺手记下"被迫空转"与
-/// "免疫"的累计时长（`SimulatedCombatWorld.ForcedIdleMs` / `InvulnerableMs`）。
-///
-/// 它首先是环境的机制：世界按它翻转目标的可选中位、免疫与锁行动，并记下"被迫空转"与
-/// "免疫"的累计时长。策略不会自己读到这张表——它能拿到的只有帧里的事实（目标还能不能选中、
-/// 这个动作放不放得出去），以及玩家/插件额外喂给它的一份等价时间轴
-/// （`AEAssist.ACR.BardAI` 的 `BardTimeline`）。两者的区别是本质的：前者是"看得见"，
-/// 后者是"知道未来"，而"知道未来值多少"正是免疫窗口要量的事。
+/// 战斗外部时间轴：以纯数据声明不可攻击窗口。世界在 `Advance` 时据此翻转状态并统计空转/免疫时长；策略仅能看到帧内事实或外部提供的时间轴副本。
 /// </summary>
 public sealed class FightSchedule
 {
-    /// <summary>全程可打：没有窗口的推演用它（木桩基线）。</summary>
+    /// <summary>全程可打：无不可攻击窗口的推演预设（训练假人基线）。</summary>
     public static FightSchedule Free { get; } = new([]);
 
     private readonly FightSegment[] _segments;
@@ -71,9 +59,7 @@ public sealed class FightSchedule
     /// <summary>按开始时间升序、互不重叠地声明若干窗口。</summary>
     /// <param name="segments">窗口列表（会复制一份，调用方之后改自己的列表不影响这里）。</param>
     /// <param name="lengthMs">
-    /// 这场战斗的总时长（0 = 未声明，由调用方按最后一个窗口推）。它是战斗数据的一部分：
-    /// "打到什么时候"与"什么时候打不了"是两条独立的事实，混成一个会让"最后一段窗口之后还有
-    /// 三分钟"的场次被截断（生成的场次就踩过这个坑，见 `FightSchedules.Generated`）。
+    /// 战斗总时长（0 = 未声明，由调用方按末段窗口推算）；与窗口分段分离声明，避免末段之后仍有战斗时长时被提前截断。
     /// </param>
     public FightSchedule(IReadOnlyList<FightSegment> segments, long lengthMs = 0)
         : this(segments, lengthMs, null)
@@ -113,9 +99,7 @@ public sealed class FightSchedule
     }
 
     /// <summary>
-    /// 目标站位表（可选）。null = 没有声明站位：时间轴目标都落在原点，与引入站位表之前的世界逐位相同。
-    /// 它不是 `Timeline` 的一部分（Contracts 不认识坐标）；换轴/改写目标表的调用点用
-    /// <see cref="WithTimeline"/> 重建，站位才会跟着走。
+    /// 目标站位表（可选；null 时所有目标位于原点）。独立于 <see cref="Timeline"/> 存储，替换时间轴时通过 <see cref="WithTimeline"/> 保留。
     /// </summary>
     public FightScheduleLayout? Layout { get; private init; }
 

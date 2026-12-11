@@ -1,11 +1,8 @@
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
-/// 宿主每帧发布的不可变数据面。宿主只在采样连贯时发布（玩家缺失/拷贝失败/容量溢出/generation 变了时整帧跳过、本帧不回调），
-/// 因此帧上没有"分区可用性"：集合为空即确实为空，单值事实的未知用字段级可空表示。
-/// 唯一的例外是敌对列表（<see cref="EnemyList"/>）：来源**不支持**报这张表时它报 <see cref="Availability.Unavailable"/>，
-/// 因为"读不到列表"与"列表里没有敌人"是两件不同的事，混成空集合会让整条战斗链静默停手。
-/// 所有集合仅在直接接收该值的 callback 返回前有效，不要跨 callback 保存其中的 ReadOnlyMemory/值。
+/// 宿主每帧发布的不可变数据面（采样不连贯时整帧跳过）；除 <see cref="EnemyList"/> 外无分区可用性，
+/// 集合仅在当次 callback 返回前有效。
 /// </summary>
 public readonly record struct CombatFrame(
     // 帧头（采样时刻/会话/generation）。
@@ -41,18 +38,16 @@ public readonly record struct CombatFrame(
     // 状态索引（宿主每帧重建）。默认值表示这一帧没有索引，查询方回退线扫。
     StatusIndex StatusIndex = default) : ICombatFrame
 {
-    // 敌对列表（游戏"敌人列表"）。默认值 = 来源没报这张表，列表相关的规则不生效。
-    // 新增事实只能加在这里（具名 init），不许往主构造器追加位置参数——那会改掉构造函数与 Deconstruct 签名，
-    // 让按旧契约编译的 ACR 在加载期炸掉。
+    /// <summary>敌对列表（默认不可用；新增字段须用具名 <c>init</c>，不修改主构造签名）。</summary>
     public EnemyListSnapshot EnemyList { get; init; } = default;
 
-    // 刚被游戏以视线阻挡（562）拒绝过的目标；由宿主写，过期后自然失效。
+    /// <summary>刚被游戏以视线阻挡（562）拒绝过的目标；过期后自动失效。</summary>
     public ReadOnlyMemory<BlockedTarget> BlockedTargets { get; init; }
 
-    // 当前 ACR 的AoE建议，绑定技能键和实际主目标。
+    /// <summary>当前 ACR 的 AoE 目标推荐，绑定动作键与主目标。</summary>
     public AoeTargetingDecision AoeTargeting { get; init; }
 
-    // 由宿主发布的全局自动减伤设置。
+    /// <summary>宿主发布的全局自动减伤开关。</summary>
     public bool AutoMitigationEnabled { get; init; }
     /// <summary>框架当前禁止 ACR 开启爆发或使用爆发药。</summary>
     public bool BurstDisabled { get; init; }

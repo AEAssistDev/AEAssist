@@ -13,10 +13,7 @@ public static class TimelineScheduleReader
     /// <summary>解析一个 `schedule` 对象；任何格式问题都抛 <see cref="FormatException"/>。</summary>
     /// <param name="schedule">`schedule` 段的 JSON 元素。</param>
     /// <param name="origin">错误信息里的来源（文件路径或 `&lt;inline&gt;`）。</param>
-    /// <param name="allowBurstWindows">
-    /// 是否接受 `burstWindows`。默认不接受：副本轴只管 Boss 与怪物的事实，爆发时段是角色行为，
-    /// 住在应对轴或职业轴里，由加载方 <see cref="TimelineSchedule.WithBurstWindows"/> 贴回快照。
-    /// </param>
+    /// <param name="allowBurstWindows">是否允许读取 <c>burstWindows</c>（纯副本轴默认 false，爆发时段由应对轴/职业轴贴回）。</param>
     public static TimelineSchedule Read(JsonElement schedule, string origin, bool allowBurstWindows = false)
     {
         if (schedule.ValueKind != JsonValueKind.Object)

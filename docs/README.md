@@ -11,7 +11,7 @@
 
 `docs/` 只放现行参考，不设 plans/archive/history/design 子目录。
 仓库分两半：宿主以 `AEAssist4.sln` 为根，ACR 以 `acr/AEAssist.ACR.sln` 为根。开源模式下，外部 ACR 直接拉取仓库源码以 `ProjectReference` 引用宿主工程（`Private=false`，不向包目录复制宿主 DLL；起步模板见 `templates/ExternalAcr/`），并通过外部仓库规范（[contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md)）在运行时按需下载安装。
-发布构建（`build-release.bat`）将插件本体 `Core/`、`Resources/` 与外部时间轴工具包 `Output/<Config>/TimelineSkills/`（含 CLI、Studio Web 编辑器与时间轴技能）一起打包进 `Output/<Config>/OssRelease/`（不再包含 `ACR/` 与二进制 `AcrSdk`）。
+发布构建（`build-release.bat`）将插件本体 `Core/`、`Resources/` 与外部时间轴工具包 `Output/<Config>/TimelineSkills/`（含 CLI、Studio Web 编辑器与时间轴技能）打包进 `Output/<Config>/OssRelease/`（不含 `ACR/`）。
 
 ## `AGENTS.md` 索引
 
@@ -27,6 +27,7 @@
 | ↳↳ `Scheduling/` | [AGENTS.md](../src/AEAssist4/Modules/CombatRoutine/Scheduling/AGENTS.md) |
 | `src/AEAssist4.CombatRoutine.Contracts/` | [AGENTS.md](../src/AEAssist4.CombatRoutine.Contracts/AGENTS.md) |
 | `src/AEAssist4.JobPack.Contracts/` | [AGENTS.md](../src/AEAssist4.JobPack.Contracts/AGENTS.md) |
+| `src/AEAssist4.Timeline.Scripting/` | [AGENTS.md](../src/AEAssist4.Timeline.Scripting/AGENTS.md) |
 | `src/AEAssist4.ImGuiEx/` | [AGENTS.md](../src/AEAssist4.ImGuiEx/AGENTS.md) |
 | `src/AEAssist4.Analyzers/` | [AGENTS.md](../src/AEAssist4.Analyzers/AGENTS.md) |
 | `src/AEAssist4.Loader/` | [AGENTS.md](../src/AEAssist4.Loader/AGENTS.md) |
@@ -42,10 +43,11 @@
 - [architecture.md](architecture.md) — 工程组成、依赖方向、三条接入路径、DI 组合根、每帧管线与游戏数据访问层。
 - [target-selector.md](target-selector.md) — 自动选敌设置、场景策略、候选来源与副本规则接入。
 - [combat-routine-release-baseline.md](combat-routine-release-baseline.md) — 发布门禁命令、CI 流水线、目录约束与客户端基线。
-- [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 3）。
+- [combat-routine-timeline-format.md](combat-routine-timeline-format.md) — 外部时间轴 JSON 格式（schemaVersion 4）。
 - [combat-routine-capacity-and-overflow.md](combat-routine-capacity-and-overflow.md) — 固定容量 profile 表与溢出规则。
 - [combat-routine-package-authoring.md](combat-routine-package-authoring.md) — ACR 作者指南：宿主 ABI、加载协议、执行窗口、帧数据与作者 UI。
 - [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md) — 宿主侧模拟世界、Simulator.Mocks 替身降级形态与模拟器运行模式。
+- [imgui-ui-automation.md](imgui-ui-automation.md) — ImGui UI 自动化测试（`--ui-test`）、离屏渲染与布局审计流水线。
 - [simulation-add-a-job.md](simulation-add-a-job.md) — 新增职业包操作清单：包工程、契约实现、事实来源、装载与测试。
 - [world-probe.md](world-probe.md) — 真机世界探针：`WORLD` 日志字段、采集流程与逐字段对照。
 - [field-testing.md](field-testing.md) — 真机训练假人测试：构建核对、调试接口预检脚本与读数顺序。

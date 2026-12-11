@@ -9,8 +9,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 验证 Phase 3 核心接缝：PackageAssemblyLoadContext 共享 ImGuiEx、StandalonePanel 回调隔离与清理、
-// AcrHub 导航与热键录制自动取消、主面板发射器与状态栏同步、以及中英文 loc 100% 键对齐。
+// 验证核心 UI 接缝：PackageAssemblyLoadContext 共享 ImGuiEx、StandalonePanel 回调隔离与清理、
+// AcrHub 导航与热键录制自动取消、主面板状态同步以及中英文 loc 键对齐。
 public sealed class AcrHubAndPanelTests
 {
     [Fact]

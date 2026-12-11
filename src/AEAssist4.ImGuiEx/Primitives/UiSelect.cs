@@ -5,13 +5,8 @@ using Dalamud.Interface.Utility.Raii;
 namespace AEAssist4.ImGuiEx.Primitives;
 
 /// <summary>
-/// 可点选的一行与下拉框：下拉里的选项、导航列表条目与 Combo 容器。
-/// 一对一替换 <c>ImGui.Selectable</c> 与 <c>ImRaii.Combo</c>。
+/// 可点选行与下拉框封装（必传 <c>selected</c>，防止漏传导致选中不高亮）。
 /// </summary>
-/// <remarks>
-/// selected 是必填参数：裸 <c>Selectable</c> 的第二个参数可选，漏传就永远不高亮，
-/// 界面上只表现为"点了看不出选中了哪个"，不会报错。
-/// </remarks>
 public static class UiSelect
 {
     /// <summary>画一行可点选项；<paramref name="selected"/> 为真时高亮。<paramref name="label"/> 是显示文本。</summary>
@@ -28,10 +23,7 @@ public static class UiSelect
         return clicked;
     }
 
-    /// <summary>
-    /// 成对封装下拉选择框，内部通过 <c>ImRaii.Combo</c> 确保 <c>EndCombo</c> 必调，
-    /// 并在下拉体之前记录 Combo 按钮本身的几何矩形。
-    /// </summary>
+    /// <summary>下拉选择框封装（由 <c>ImRaii.Combo</c> 保证配对 <c>EndCombo</c>）。</summary>
     public static void Combo(string label, string preview, Action drawOptions, ImGuiComboFlags flags = ImGuiComboFlags.None)
     {
         using var combo = ImRaii.Combo(label, preview, flags);

@@ -7,6 +7,7 @@ namespace AEAssist4.Simulator.Automation;
 // 截图质量与视觉回归校验器：检查图像非空、非全纯色渲染失败，并支持可选基准图逐像素比对与差异图生成。
 public static class ScreenshotVerifier
 {
+    // 截图基础质量校验结果（尺寸、非背景像素占比、色彩桶数与失败原因）。
     public readonly record struct SanityResult(
         bool Passed,
         int Width,
@@ -15,6 +16,7 @@ public static class ScreenshotVerifier
         int DistinctColorBuckets,
         string? FailureReason);
 
+    // 视觉基准对比结果（是否匹配、是否已刷新基准、差异像素比例与差异图路径）。
     public readonly record struct BaselineCompareResult(
         bool Matched,
         bool BaselineUpdated,

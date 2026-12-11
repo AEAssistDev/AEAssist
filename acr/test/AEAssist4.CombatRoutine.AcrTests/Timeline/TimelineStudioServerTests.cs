@@ -13,7 +13,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 
 /// <summary>
-/// Phase 2 本地网页可视化编辑器（<see cref="TimelineStudioServer"/>）端到端 HTTP 回归测试：
+/// 本地网页可视化编辑器（<see cref="TimelineStudioServer"/>）端到端 HTTP 回归测试：
 /// 覆盖首页 HTML 投递、<c>/api/state</c> 文件发现、<c>/api/load</c> 伴随配对与脚本读取、
 /// <c>/api/validate</c>（正常通关、畸形 JSON、L3 未知命令、L4 禁用 API）以及
 /// <c>/api/save</c>（原地覆写 + 备份、一键部署 + 备份、路径越界与非法扩展名拦截）。

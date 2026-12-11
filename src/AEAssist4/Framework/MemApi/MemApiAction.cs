@@ -34,9 +34,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     private float _animationLock;
 
-    // `PlayerState.Attributes` 的下标：FFXIVClientStructs 的 `PlayerAttribute` 枚举镜像 BaseParam 行号，
-    // CriticalHit = 27、DirectHitRate = 22、Determination = 44、SkillSpeed = 45、SpellSpeed = 46。
-    // 前三个是伤害判定的输入（暴击/直击/信念），后两个喂 GCD 公式。
+    // 对应 BaseParam 行号：暴击 27、直击 22、信念 44、技速 45、咏速 46（前三项用于伤害判定，后两项用于 GCD 计算）。
     private const int CriticalHitAttributeIndex = 27;
     private const int DirectHitAttributeIndex = 22;
     private const int DeterminationAttributeIndex = 44;
@@ -62,9 +60,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var am = ActionManager.Instance();
         if (am != null)
         {
-            // `ActionManager.AnimationLock` 是**秒**（游戏里的动画锁计时器，float）；而接口契约与下游全是毫秒
-            // （`IMemApiAction.cs:9`、`ExecutionHostState.AnimationLockMs`、`CombatScheduler.cs:298`）。
-            // 不乘 1000 的后果：窗口里的 lock 恒为 0（`(long)0.54`），weave 容量把 540ms 的锁算成 0.54ms。
+            // ActionManager.AnimationLock 单位为秒，契约与下游（IMemApiAction.AnimationLock / CombatScheduler）统一为毫秒。
             _animationLock = am->AnimationLock * 1000f;
         }
 
@@ -312,25 +308,14 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         var am = ReadableInstance();
         if (am == null) return 0f;
-        // 走 GetRecastTimeForGroup 而不是直读 RecastDetail.Total：前者会修正
-        // "多充能技能在低等级还被锁在一层"的那种情况，直读会给出未修正的值。
-        // 读不到时报 0（= 时长未知）。这个值只喂 `SecondHalfOpen` 那个相位提示，
-        // **不参与任何 lane 的开关**（两条 lane 分别看 GcdRemainingMs 与容量闸门），
-        // 所以这里没有"取错值就多插一个技能"的风险，不必套用下面 GCD 剩余的那个保守常量。
+        // 走 GetRecastTimeForGroup 以获取等级同步后的实际层数复唱（直读 RecastDetail.Total 会得到未同步值）；
+        // 读不到时报 0 仅用于 SecondHalfOpen 相位提示，不直接开关任何 lane。
         return am->GetRecastTimeForGroup(GcdRecastGroup) * 1000f;
     }
 
-    // 读不到 GCD 剩余时的返回值。**0 和 +∞ 都是错的，两个都会把一条 lane 敞开**：
-    //   0  → GCD 排队窗口放行（`CombatScheduler.CalculateWindow` 的 `GcdRemainingMs <= ActionQueueWindowMs`，
-    //        也就是 `CombatScheduler.cs:249`），多插一个 GCD；
-    //   +∞ → 自 .NET 9 起 float→int 转换是**饱和**的，`(int)((∞ - 180) / 600)` 得到 int.MaxValue，
-    //        `AllowedWeaves` 于是变成策略上限 2，**oGCD lane 反而敞开**。
-    // 保守值是"两条 lane 都关"的那一段：`v > 500` 关掉 GCD 窗口（排队窗口 `ActionQueueWindowMs = 500`），
-    // 而 `(v - AnimationLockMs - LatencyMs - SafetyMarginMs) / WeaveLockBudgetMs` 必须截断为 0 才能让容量闸门
-    // 挡住所有 oGCD。按默认值（`AnimationLockMs = 0`、`LatencyMs = 80`、`SafetyMarginMs = 100`、
-    // `WeaveLockBudgetMs = 600`，见 `ActionExecutionHost.cs:8-34`）就是 `(v - 180) / 600 < 1`，即 `v < 780`。
-    // 所以守恒区间是 **500 < v < 780**，取中段的 600。这个点已经被既有测试钉住：
-    // `CombatSchedulerTests.cs:115-117` 断言 gcd = 600 ⇒ `CanSubmitGcd == false` 且 `CanSubmitOgcd == false`。
+    // 读不到 GCD 剩余时的保守默认值：0 会敞开 GCD 排队窗口（CombatScheduler.CalculateWindow），
+    // +∞ 会因 float→int 饱和使 AllowedWeaves 变为上限 2 而敞开 oGCD lane。
+    // 取 500 < v < 780 中段的 600ms（对应默认 ActionExecutionHost 预算参数），使两条 lane 均保持关闭（见 CombatSchedulerTests）。
     private const float GcdUnreadableRemainingMs = 600f;
 
     public unsafe float GetRemainingGCDMs()
@@ -358,18 +343,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     }
 
     // ── 复唱组的判空入口 ─────────────────────────────────────────────
-    //
-    // `GetRecastGroupDetail` 会返回 null（登录 / 切图 / 换区的窗口期），同文件另外几处本来就为它判了空，
-    // 说明它不是"理论上不会发生"。这里把判空收敛成两个入口，全部读复唱组的调用点都从它们过，
-    // 免得下一个人再写一处裸解引用。
-    //
-    // 返回值取 `RecastDetail*` 而不是 `RecastDetail?`：这是判空的**入口**，不是对外读数，
-    // 保持指针形态就不必在每个调用点多写一次 `.Value`。
-    //
-    // `am == null` 那一半**不可达**（调用方要么先过 `ReadableInstance()`，要么由
-    // `ActionManager.Instance()` 直接抛），属于"取不到 `Instance()`"那一族死守卫；
-    // 判据与死分支说明见 `MemApi/AGENTS.md` 的"Instance() 的两种读不到"一节。
-    // `group` 的越界判与 `GetRecastGroupDetail` 自身返回 null 这一支**本机无法验证**。
+
     /// <summary>某个复唱组的读数；读不到（<paramref name="am"/> 为空、组号越界、游戏返回 null）报 null。</summary>
     private static unsafe RecastDetail* Detail(ActionManager* am, int group)
     {
@@ -380,13 +354,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     /// <summary>GCD 复唱组的读数；读不到报 null。</summary>
     private static unsafe RecastDetail* GcdDetail(ActionManager* am) => Detail(am, GcdRecastGroup);
 
-    // `ActionManager.Instance()` 有**两种**读不到：地址解析不上时报 null（真机上的登录 / 切图窗口期），
-    // 而脱离游戏进程时它**直接抛** `InvalidOperationException`（FFXIVClientStructs 的解析器没有初始化，
-    // 模拟器与无头测试就是这个情形——抛在 `ActionManager.Instance()` 里面，走不到下面的 `== null`）。
-    // 对调用方来说这两者是同一件事："读不到"。只有把它们收敛成同一个 null，
-    // 上面那几处 `am == null` 的保守返回才是**可及、可测**的，而不是一段写了但永远不走的分支。
-    //
-    // 复唱、提交闸门与连击快照都走这里，由各读数的调用点决定读不到时的取舍。
+    // 统一将 ActionManager.Instance() 脱离游戏进程时抛出的 InvalidOperationException 收敛为 null，使下游判空分支在测试中可达。
     private static unsafe ActionManager* ReadableInstance()
     {
         try
@@ -401,13 +369,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     // ── 冷却 ─────────────────────────────────────────────────────
 
-    // 复唱组的读数按 RecastDetail 的"资源条"语义来，别当成普通的 CD 倒计时：
-    //   Total   = 把整条资源条从空攒满要多久（多充能技能 = 单次复唱 × 满充能层数）
-    //   Elapsed = 当前攒了多少；用掉一层会扣除"单次复唱"那么多，不是清零
-    // 所以"还要多久能用"= max(0, 单次复唱 − Elapsed)：Elapsed 一旦超过单次复唱，
-    // 就说明手里至少还握着一层，这时候动作本来就可用。
-    // 拿 Total − Elapsed 当"冷却剩余"是错的——那是"攒满所有层"的时间，
-    // 两层充能的技能剩一层时会报"还要 30 秒"，其实现在就能按。
+    // RecastDetail 为充能资源条语义：Total = 单层复唱 × 满层数，Elapsed = 当前已攒量，
+    // 剩余可用时间 = max(0, 单层复唱 - Elapsed)（用 Total - Elapsed 会误把满层时间当剩余）。
     public unsafe float GetCooldownMs(uint spellId)
     {
         var am = ReadableInstance();
@@ -421,12 +384,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return ready * 1000f;
     }
 
-    // "还要多久能用"读不到时的返回值。**0 是个乐观值，不能用**：0 在这个域里是"现在就能按"，
-    // 帧快照会照它把 `CooldownRemainingMs` 填成 0，而 `FrameQuery.ActionReadySoon` 只判
-    // `remaining <= withinMs`——于是"没采到"被读成"就绪在即"，作者侧的等待/保留判定会因此提前开闸。
-    // +∞ 是"没读到"的唯一诚实取值，也和模拟世界那条既有约定同口径（`SimulatedCombatWorld.Submission.cs:102`
-    // 的 `UnavailableDurationMs`，模拟侧的两个"还要多久"读不到时报的就是它）。
-    // 注意它落到帧上会被 `(long)` 饱和成 `long.MaxValue`，那仍然是保守的那一侧（远端 > 任何窗口）。
+    // 冷却不可读时取 +∞（与 SimulatedCombatWorld 的 UnavailableDurationMs 同口径）：
+    // 返回 0 会让 FrameQuery.ActionReadySoon 误判为"即将就绪"而提前开闸；落帧后 (long)+∞ 饱和为 long.MaxValue。
     private const float CooldownUnknownMs = float.PositiveInfinity;
 
     /// <summary>下一层充能还要多久（ms）；已经满充能时为 0，读不到时为 <see cref="float.PositiveInfinity"/>。
@@ -450,9 +409,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return (progress <= 0f ? perCharge : perCharge - progress) * 1000f;
     }
 
-    /// <summary>单次复唱时长（不是剩余）。名字与 <see cref="ActionManager.GetRecastTime"/> 撞车，
-    /// 读的时候注意：这里返回"按一次要等多久"，多充能技能报的是**单层**时长而不是攒满一条的时间；
-    /// 剩余要看 <see cref="GetCooldownMs"/>。</summary>
+    /// <summary>单次复唱总时长（多充能技能返回单层时长，剩余冷却请看 <see cref="GetCooldownMs"/>）。</summary>
     public unsafe TimeSpan GetRecastTime(uint spellId)
     {
         var am = ActionManager.Instance();
@@ -527,10 +484,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     // ── 射程 / 视线 ─────────────────────────────────────────────────
 
-    // 射程与视线都问游戏自己——GetActionInRangeOrLoS 的返回值同时覆盖两者：
-    // 566 超出技能距离，562 视线被挡。别自己再打一条射线判遮挡：那是第二套判定，
-    // 会和游戏结论打架（游戏还知道这个技能到底要不要视线），而且白费一次 raycast。
-    // 两个码分开报是因为宿主的错误码也分开，合成一个 bool 会让"隔着墙"永远显示成"太远了"。
+    // 射程与视线均由游戏 GetActionInRangeOrLoS 统一判定（566=超出距离，562=视线受阻），避免自建射线与客户端结论分歧。
     public unsafe ActionRangeCheck CheckActionRange(uint spellId, ResolvedActionTarget frozenTarget)
     {
         // 地面指向技能：坐标是玩家自己瞄的，射程由游戏在真正施加时夹取，这里不做判定。
@@ -593,9 +547,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return Math.Max(0, ActionManager.GetAdjustedCastTime(ActionType.Action, adjusted));
     }
 
-    // 每帧调用（CombatRoutineService）。
-    // 当前签名返回 uint，读不到时返回 0（表示未读条）。
-    // 此处对 Address == 0 及 GetCastInfo() 为空做守卫防御，避免无效地址解引用。
+    // 当前咏唱动作 ID（0 表示未读条）；由 NativeBattleCast 守卫无效地址。
     public uint CurrentCastingActionId() => NativeBattleCast.Read(_objectTable.LocalPlayer?.Address ?? 0)?.ActionId ?? 0u;
 
     public unsafe void SuppressCombatActions(ulong expectedPlayerId)
@@ -640,20 +592,14 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 复唱组数量：对应 ActionManager 的定长 _cooldowns 数组，用来整表比对"哪个组刚被触发"。
     private const int RecastGroupCapacity = RecastAdvanceDetector.GroupCapacity;
 
-    // 复唱组读数的基线：**每帧**都拿本帧读数换一次，序号推进的那一帧顺手问一句"是哪个组刚被重新触发"。
-    // 为什么"每帧都要换"是必需的一条、而不是顺手写的——见 `RecastGroupBaseline` 的说明：
-    // 只在推进时换会让"同一动作连发"这条证据退化。
+    // 复唱组基线需每帧更新，否则同一动作连发时无法通过资源条回退识别再次触发（见 RecastGroupBaseline）。
     private readonly RecastGroupBaseline _groupBaseline = new();
     // 本帧的整表读数落点：先攒进它，用完再由 `RecastGroupBaseline` 换成基线。
     private readonly RecastGroupSnapshot[] _groupSnapshotScratch = new RecastGroupSnapshot[RecastGroupCapacity];
     private bool _sequenceInitialized;
     private ushort _lastSequence;
 
-    // 玩家动作序号：游戏自己为玩家动作维护的单调计数器，序号推进 = 确实用掉了一个动作。
-    // 序号只说"用了一个"，不说是哪个，所以要拿复唱组反查一次真实 id。
-    //
-    // 序号也会为**不是我们提交的动作**推进（游戏自己的动作、热栏上的手动施放）。
-    // 那一类本来就没有可归属的组，所以它继续走"少报"这条路（不产事件），见 `CopyEvents` 里的留痕。
+    // 读取游戏维护的动作序号，并在推进时由复唱组快照反查实际触发的动作 ID（非本插件提交且无组变化的动作不产出事件）。
     public unsafe ActionSequenceRead ReadActionSequence()
     {
         var am = ActionManager.Instance();

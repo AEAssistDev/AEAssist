@@ -1,11 +1,6 @@
 namespace AEAssist4.Simulation;
 
-// 队伍抽象：队友伤害的累计账（`SimulatedPartySpec` 说明了为什么需要这一层）。
-//
-// 与"伤害账"（`SimulatedCombatWorld.Damage.cs`）分开记：
-//   * 伤害账是玩家自己打出来的，逐段/逐跳，带暴击直击判定；
-//   * 这里是队友的曲线，没有判定、没有分表——它只有两个输入：玩家身上的团辅（`PartyWide` 那几条）
-//     与当前的爆发窗口。两边混进一本账里，"这段推演打了多少"就再也拆不开了。
+// 队友伤害与玩家伤害分开统计：前者仅受 `PartyWide` 团辅与爆发窗口影响（期望口径，无暴击/直击判定）。
 public sealed partial class SimulatedCombatWorld
 {
     // 没声明队伍时是"没有队友"：`PartyDamage` 恒 0，团辅对队友的加成也就没有落点。

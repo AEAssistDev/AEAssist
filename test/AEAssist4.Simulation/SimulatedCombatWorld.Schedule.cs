@@ -10,15 +10,12 @@ namespace AEAssist4.Simulation;
 // 判断，那正是"同一件事两个答案"。放在世界里，`Advance` 一次落地，两条路径读的是同一份。
 public sealed partial class SimulatedCombatWorld
 {
-    // 目标表与黑名单都是这一场的声明，规模很小；用定长数组而不是集合，与世界的其余存储同一条口径。
+    // 固定常量与阶段状态：时间轴目标默认值与运行期 ID 段避开场景默认目标 7 与玩家 1。
     private const int TimelineTargetCapacity = 16;
     private const int DotBlacklistCapacity = 32;
     private const int MaxPhaseCount = 32;
     private const int MaxActivePhaseWindows = 64;
-    // 时间轴目标没有声明血量时的兜底。它只影响 `ApplyDamage` 能不能把目标打死；
-    // 目标寿命的预计由 `despawnMs` 与实体血量共同回答，不靠这个数。
     private const uint DefaultTimelineTargetMaxHp = 1_000_000;
-    // 时间轴目标的运行期 object id 段。与场景常用的 7/1 分开，避免 setup 时撞上木桩或玩家。
     private const ulong TimelineTargetObjectIdBase = 0x4000_0000UL;
 
     private FightSchedule _schedule = FightSchedule.Free;
@@ -71,19 +68,11 @@ public sealed partial class SimulatedCombatWorld
     public long InvulnerableMs => _invulnerableMs;
 
     /// <summary>
-    /// 从 <see cref="SetSchedule"/> 起累计的**目标不可选中**时长（只算 `Untargetable` 窗，
-    /// 不含锁行动与死亡）。
-    ///
-    /// <para>
-    /// 单独记这一本账是因为 DoT 覆盖率的分母要用它：`AdvanceStatuses` 在目标不可选中时不结算
-    /// 那一跳，所以这段时长里 DoT 根本不可能有输出，把它算进"理论上限"等于给满分设了个够不到
-    /// 的靶子（lindwurm 11.6 秒 ≈ 3 %，正好是 `dot-uptime` 0.9658 vs 参考 0.988 的量级）。
-    /// 锁行动与死亡不扣：那段时间 DoT 照跳，`dotCapacityMs` 的注释已经写明。
-    /// </para>
+    /// 从 <see cref="SetSchedule"/> 起累计的目标不可选中时长（仅计 <c>Untargetable</c>，不含锁行动与死亡，因后两者期间 DoT 仍照跳），用作 DoT 覆盖率分母扣减项。
     /// </summary>
     public long UntargetableMs => _untargetableMs;
 
-    /// <summary>时间轴目标表在此刻的投影（按声明顺序）。</summary>
+    /// <summary>时间轴目标表在此刻的视图（按声明顺序）。</summary>
     public ReadOnlySpan<WorldTimelineTarget> TimelineTargets =>
         _timelineTargetViews.AsSpan(0, _timelineTargetCount);
 
@@ -124,8 +113,7 @@ public sealed partial class SimulatedCombatWorld
     public long ActiveMs => _clock.ElapsedMs - _forcedIdleMs;
 
     /// <summary>
-    /// 装上时间轴（setup 阶段调用；世界时间不必是 0，装上的那一刻就按当前时刻落一次窗口与目标）。
-    /// 累计读数跟着归零——它们是"这一场"的账，不是世界的账。
+    /// 装入时间轴（setup 调用，按当前世界时刻立即落地窗口与目标，并重置本场累计统计）。
     /// </summary>
     public void SetSchedule(FightSchedule schedule)
     {
@@ -137,7 +125,6 @@ public sealed partial class SimulatedCombatWorld
         _forcedIdleMs = 0;
         _invulnerableMs = 0;
         _untargetableMs = 0;
-        // 复活边与恢复窗的两本账同样是"这一场"的：换轴不能带着上一场的复活起算。
         LastResurrectionAtMs = 0;
         ResurrectionCount = 0;
         PostResurrectionPotency = 0;
@@ -160,8 +147,7 @@ public sealed partial class SimulatedCombatWorld
         ApplyWindow(_schedule.WindowAt(_clock.ElapsedMs) | ActivePhaseGlobalWindowAt(_clock.ElapsedMs));
         AdvanceTimelineTargets(_clock.ElapsedMs);
         FinalizeTimelineTargets();
-        // 时间轴的边（段、目标出现/离场/可选中、死亡/复活、战斗结束）各排一条事件：
-        // 阶段二的求值点就落在这些时刻，不再靠 100ms 网格碰。
+        // 为时间轴边界（窗口、目标生命周期、死亡/复活、战斗结束）排入离散事件作为事件驱动求值点。
         ScheduleTimelineEvents();
         ScheduleCurrentPhaseEvents();
     }
@@ -192,7 +178,7 @@ public sealed partial class SimulatedCombatWorld
         return false;
     }
 
-    /// <summary>按时间轴 id 查目标投影；未声明或不在场都返回 false。</summary>
+    /// <summary>按时间轴 id 查目标视图；未声明或不在场返回 false。</summary>
     public bool TryGetTimelineTarget(string id, out WorldTimelineTarget target)
     {
         for (var index = 0; index < _timelineTargetCount; index++)
@@ -236,9 +222,7 @@ public sealed partial class SimulatedCombatWorld
         AdvanceTimelineTargets(toMs);
     }
 
-    // 这个时刻是否落在最近一次复活之后的恢复窗里：半开区间
-    // `[LastResurrectionAtMs, LastResurrectionAtMs + RecoveryWindowMs)`。两本恢复账共用这一个判据，
-    // 否则"威力算进去了、GCD 没算"这种错只会让读数偏小，没有任何断言会红。
+    // 复活恢复窗判据：半开区间 `[LastResurrectionAtMs, LastResurrectionAtMs + RecoveryWindowMs)`，威力和 GCD 计数共用。
     private bool InRecoveryWindow(long atMs) =>
         ResurrectionCount > 0
         && atMs >= LastResurrectionAtMs
@@ -409,8 +393,7 @@ public sealed partial class SimulatedCombatWorld
             return;
         }
 
-        // 木桩认领：站位表声明了"这个目标就是训练木桩"，就绑 DataId 为 `DummyDataId` 的那颗，
-        // 不再另建实体（否则原点上多一个永远可选中的敌对，AoE 会把它数成多一个目标）。
+        // 训练假人认领：若站位表指定 DummyHost，则复用 DataId 为 `DummyDataId` 的实体以免多出一个常驻敌对单位影响 AoE 计数。
         if (_schedule.Layout?.DummyHost == runtime.Target.Id
             && TryFindBindableEntity(FightScheduleLayout.DummyDataId, out var dummy))
         {

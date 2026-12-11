@@ -8,18 +8,19 @@ A `.job.json` document binds a specific `acrId` to an encounter (`encounterId` +
 |---|---|---|
 | `schemaVersion` | Yes | Must be `4` |
 | `kind` | Recommended | `"job"` |
-| `acrId` | Yes | Target rotation ID (e.g. `"ai.bard"`, `"ai.mch"`, `"ai.war"`, `"ai.whm"`) |
+| `acrId` | Yes | Target rotation ID (e.g. `"ai.bard"`, `"ai.mch"`, `"ai.pct"`, `"ai.war"`, `"ai.whm"`) |
 | `id` | Recommended | Document identifier (e.g. `"bard-m2s"`) |
 | `title` | Optional | Display title |
 | `encounterId` | Recommended | Paired `.encounter.json` ID |
 | `encounterHash` | Recommended | 16-hex-char `TimelineScheduleHash` of the paired encounter schedule |
 | `variables` | Optional | Array of `{ name, kind, default }` (`kind` in `Bool | Int64 | FiniteDouble | Utf8String | DurationMs`) |
-| `burstPlan` | Optional | `{ windows: [ { startMs, endMs, mode, phaseId?, offsetMs?, action?, reason?, origin?, locked? } ] }` |
-| `mitigationPlan` | Optional | Array of `{ id?, eventId, phaseId?, offsetMs?, leadMs?, command|setting|hotkey|action|actions, origin?, locked? }` |
+| `burstPlan` | Optional | `{ windows: [ { startMs, endMs, mode, phaseId?, offsetMs?, action?, reason?, origin?, locked? } ] }` or bare array `[ ... ]` (`mode` in `allowed \| forbidden \| Allowed \| Forbidden`) |
+| `mitigationPlan` | Optional | Array of `{ id?, eventId, phaseId?, offsetMs?, leadMs?, command\|setting\|hotkey\|action\|actions, actionKey?, scope?, exclusivityGroup?, origin?, locked? }` |
 | `jobResponse` | Optional | Job-specific response payload bound to `scheduleHash` |
-| `rules` | Optional | Array of `{ id?, when|condition, then|actions, repeat?, cooldownMs?, origin?, locked? }` |
-| `scripts` | Optional | Array of additional `TimelineNode` trees run in parallel |
+| `rules` | Optional | Array of `{ id?, when\|condition, then\|actions, repeat?, cooldownMs?, origin?, locked? }` |
+| `scripts` | Optional | Array of unique relative `.cs` script file paths inside the timeline directory (no `..` traversal) |
 | `root` | Optional | Explicit `TimelineNode` tree |
+| `schedule` | Optional | Optional embedded `TimelineSchedule` (for unified job+schedule documents) |
 | `evidence` | Optional | Provenance entries |
 | `unresolved` | Optional | Open items / uncovered mechanics |
 
@@ -31,15 +32,16 @@ A `.job.json` document binds a specific `acrId` to an encounter (`encounterId` +
 
 ## `rules[]` Format
 
-- `when` (or `condition`): any valid condition tree (`phase`, `encounter`, `entity`, `action`, `jobGauge`, `sourceStatus`, `target`, `event`, `variable`, `fact`, `compare`, `constant`, `not`, `all`, `any`).
+- `when` (or `condition`): any valid condition tree (`phase`, `encounter`, `entity`, `action`, `jobGauge`, `bardGauge`, `statusByDataId`, `sourceStatus`, `target`, `event`, `variable`, `fact`, `compare`, `constant`, `not`, `all`, `any`, `script`).
 - `then` (or `actions`): non-empty array of action entries:
   - `{ "kind": "command", "name": "<commandName>" }`
   - `{ "kind": "setting", "mutationKey": "<mutationKey>" }` (`burst.off` / `burst.on` built-in for all ACRs)
   - `{ "kind": "hotkey", "hotkeyKey": "<hotkeyKey>" }`
   - `{ "kind": "variable", "name": "<varName>", "valueKind"?: "Bool", "value": true }`
+  - `{ "kind": "script", "entry": "<hookName>" }`
 - `repeat`: `"once"` (default), `"everyFrame"`, or `"cooldown"` (with `cooldownMs`).
 
-## Node Kinds (`root` / `scripts[]`)
+## Node Kinds (`root`)
 
 | `kind` | Fields | Notes |
 |---|---|---|

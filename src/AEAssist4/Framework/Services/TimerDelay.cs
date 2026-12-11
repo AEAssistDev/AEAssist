@@ -2,19 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace AEAssist4.Framework.Services;
 
-// 一次定时等待的握手对象：await 它时，续体被交给**定时器堆**，由框架线程的到期路径同步调用。
-//
-// 和 FrameworkThreadHandoff 是同一个道理：不用 TaskCompletionSource，因为"TCS 会在完成线程上
-// 内联跑续体"只是默认、不是保证。定时器唯一的存在理由就是"过一会儿回到框架线程"，把这条
-// 承诺建在一个默认行为上，等于把唯一的用途交给运气。
-//
-// 和不走 TCS 的那个版本一样，这里也不经过 Task：`GetAwaiter()` 返回的 awaiter 把状态机的
-// MoveNext 直接登记到条目上，`TimerManager.OnFrameworkUpdate` 在到期那一帧同步调用它。
-//
-// **没有锁，因为整条路径是单线程的**：`Wait` 在框架线程调，登记发生在 await 的那个线程上
-// （受 `Register` 里的检查约束，也是框架线程），完成同样在框架线程。同一线程上，状态机
-// "求值 IsCompleted" 与"调 UnsafeOnCompleted"之间插不进任何别的代码，所以这类竞争在构造上
-// 就不存在——不是"少一把锁"，是它压根没有发生的地方。
+// 定时等待的 awaitable：将续体直接登记到单线程定时器条目，由 TimerManager.OnFrameworkUpdate 在框架线程同步调用。
 public readonly struct TimerDelay
 {
     private readonly TimerEntry? _entry;
@@ -58,10 +46,7 @@ public readonly struct TimerDelayAwaiter : ICriticalNotifyCompletion
         if (_entry is null)
             throw new InvalidOperationException("TimerDelay must come from TimerManager.Wait.");
 
-        // 登记发生在 await 的那个线程上。定时器整条路径单线程：跨线程登记会让 `_continuation`
-        // 与框架线程的到期路径互相看不见——要么续体被随后的 Complete 读到 null（等待方永远
-        // 挂起，没有日志也没有异常），要么两边同时写同一个字段。两种都不报错、不崩，所以
-        // 在这里当场抛，把"忘了 SwitchToFrameworkThread"变成一条带线程 id 的明确异常。
+        // 强校验框架线程，防止跨线程登记导致 _continuation 竞争或静默挂起。
         _dispatcher!.EnsureFrameworkThread();
         _entry.SetContinuation(continuation);
     }

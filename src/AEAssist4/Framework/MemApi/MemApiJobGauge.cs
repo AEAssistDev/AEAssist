@@ -6,13 +6,8 @@ using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Framework.MemApi;
 
-// 职业量表 MemApi 适配器。
-//
-// 这里是**唯一**做枚举镜像与数组摊平的地方：往里是 Dalamud 的枚举与数组，往外是契约的镜像枚举与定长槽。
-// 两条统一规则：
-//   1. 计时一律钳到非负（来源的 short 字段在"没有计时"时可能给负数，钳到 0 是安全方向）；
-//   2. 来源枚举不认识的值一律退化成 `None`，**不让整帧发不出去**——游戏加了新值而契约还没跟上时，
-//      退化成"没有"只会让某条规则保守一点，而"整帧不发布"是那个职业的循环完全停摆（见 JobGaugeMapping）。
+// 职业量表 MemApi 适配器：负责 Dalamud 枚举镜像与数组字段映射，
+// 计时一律钳制为非负，未识别枚举值统一降级为 None，避免单职业差异导致整帧无法发布。
 [Service(typeof(IMemApiJobGauge))]
 internal sealed class MemApiJobGauge : IMemApiJobGauge
 {

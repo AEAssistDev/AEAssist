@@ -195,8 +195,7 @@ public sealed class SimulatedCombatWorldTests
     }
 
     // ── 提交动作产生后果，时间让后果演化 ──────────────────────────────
-    // 同一个问题在提交前后必须得到不同的答案。在此之前世界里恒就绪，ACR 里所有「等 CD」「等充能」
-    // 「这个先打那个」的规则在模拟器里走的都是同一个分支。
+    // 动作提交后同一查询必须反映冷却/资源消耗变化，避免 ACR 内的 CD/充能判断全部退化为恒就绪。
 
     // 提交一个已声明、当前就绪的 GCD：紧接着问同一个问题，答案必须变了；推进之后回到就绪。
     [Fact]
@@ -608,10 +607,8 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(40d, world.PotencyByStatus.GetValueOrDefault(1200u));
     }
 
-    // 时间轴声明「整段战斗的敌人一律选不中」的那一跳不结算，但目标还在（`IsPresent`）、DoT 也还挂着。
-    // 判据 = 窗口内外的跳数：0 起按 3 秒节拍、500 ms 施加、推进到 13 500 ms，跳点是 3 000 / 6 000 /
-    // 9 000 / 12 000；声明 [4 000, 10 000) 不可选中之后只剩两头两跳。对照臂（不声明那段）必须四跳全落，
-    // 否则「两跳」可能来自别的机制。
+    // 时间轴声明不可选中期间 DoT 跳不结算，但目标仍在且 DoT 不被移除；
+    // 对照臂（无不可选中窗）须四跳全落，以确认少跳确实来自窗口屏蔽。
     [Fact]
     public void DotTicksDoNotLandInsideADeclaredUntargetableWindow()
     {
@@ -888,10 +885,8 @@ public sealed class SimulatedCombatWorldTests
         Assert.False(OwnsStatus(world, PlayerObjectId, 128));
     }
 
-    // 鹰眼按真概率采样（35%），不是「每第 3 次」的确定性节拍：`SimulatedProcSampler` 给独立伯努利，
-    // 键是 `(seed, HawksEye, 绝对时刻, 这个动作自己的第几次提交)`——计这个动作自己的提交次数而非全局
-    // 命中数（爆发里插进来的 oGCD 不该把它推迟）。三条断言各防一种退化：命中数落在 35% 附近、
-    // 图案不是每第 3 次、同 seed 逐次复现而换 seed 不同（否则 seed 根本没参与）。
+    // 鹰眼按 35% 真概率采样（`SimulatedProcSampler` 独立伯努利，键含动作自身提交次数），
+    // 分别验证命中率、非固定第 3 次节拍以及同 seed 可复现 / 换 seed 不同。
     [Fact]
     public void HawksEyeProcIsSampledNotScheduledOnEveryThirdUse()
     {
@@ -1114,8 +1109,7 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(188, world.LastDamageAmount);      // 150 × 1.25 = 187.5 → 188
     }
 
-    // v4 的分子：直伤取结算当帧的率、DoT 每跳取施加那一刻的快照率。这条钉的正是「什么时候抬率」
-    // 会不会改变判据——DoT 先铺后抬率，跳伤一分不多；直伤在抬率后打，立刻按 100% 直击折算。
+    // `TotalRatedPotency`：直伤取结算当帧的率、DoT 每跳取施加那一刻的快照率。
     [Fact]
     public void RatedPotencyUsesSettlementRatesForDirectHitsAndSnapshotRatesForDots()
     {
@@ -1161,7 +1155,7 @@ public sealed class SimulatedCombatWorldTests
         // e = (1 + 0.25 × 0.6) × (1 + 0.312 × 0.25) = 1.15 × 1.078 = 1.2397
         Assert.Equal(123.97, world.TotalRatedPotency, 6);
         Assert.Equal(123.97 * 1.14, world.TotalExpectedDamage, 6);
-        Assert.Equal(100d, world.TotalWeightedPotency, 6);   // v3 旧账不受发动率影响
+        Assert.Equal(100d, world.TotalWeightedPotency, 6);   // TotalWeightedPotency 不受发动率影响
     }
 
     // 唱歌累积尾声：三种歌各给一种；重复唱不重复给。`CodaCount` 是从三个槽位派生的字段。
@@ -1169,9 +1163,9 @@ public sealed class SimulatedCombatWorldTests
     public void SongsAccumulateOneCodaEach()
     {
         var world = ReadyWorld(
-            BardActionTable.BardDefaults.Single(s => s.ActionId == 114),    // mages-ballad → Mage
-            BardActionTable.BardDefaults.Single(s => s.ActionId == 116),    // armys-paeon → Army
-            BardActionTable.BardDefaults.Single(s => s.ActionId == 3559));  // wanderers-minuet → Wanderer
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 114),    // 贤者的叙事谣 (mages-ballad) → Mage
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 116),    // 军神的赞美歌 (armys-paeon) → Army
+            BardActionTable.BardDefaults.Single(s => s.ActionId == 3559));  // 放浪神的小步舞曲 (wanderers-minuet) → Wanderer
         world.SetPlayerLevel(100);
 
         Assert.True(world.TryUseAction(114, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
@@ -1633,10 +1627,8 @@ public sealed class SimulatedCombatWorldTests
 
     private sealed record Timeline(List<long> Timestamps, List<float> RemainingGcd, List<bool> Submissions);
 
-    // `--combat-run` 那条 120 秒推演的世界侧口径：同一份声明 + 同一个 1200 步脚本（每步 `Advance(100)`
-    // 并穿插固定的提交序列）跑两遍，逐帧读数与动作结果全等。与上面那条是放大不是替代：40 步 / 400ms 一格
-    // → 1200 步 / 100ms 一格，量谱状态也多一个量级（歌会到期、累积撞上限、状态到期又重挂）。生产管线
-    // 不进这条用例——它只验世界的确定性，管线那一头由 `--combat-run` 的计数基线盯。
+    // 120 秒长推演确定性（1200 步 / 100ms 步长，覆盖歌到期、累积上限与状态过期重挂），
+    // 同一声明与交互序列执行两遍须逐帧读数与动作结果全等。
     [Fact]
     public void TheSameLongScriptProducesTheSameFramesAndReadings()
     {
@@ -1675,7 +1667,7 @@ public sealed class SimulatedCombatWorldTests
                 // 序列本身不重要，重要的是它固定。
                 var actionId = (uint)(step % 50) switch
                 {
-                    0 => 97u,      // heavy-shot → burst-shot
+                    0 => 97u,      // 强力射击 (heavy-shot) → 爆裂射击 (burst-shot)
                     25 => 3558u,   // empyreal-arrow（oGCD）
                     10 => 3559u,   // wanderers-minuet（量谱：设歌）
                     40 => 101u,    // raging-strikes（状态 + 爆发窗口）
@@ -1754,11 +1746,8 @@ public sealed class SimulatedCombatWorldTests
         return false;
     }
 
-    // 咏唱：提交带读条的动作之后，「正在读条」在三条路上必须是同一个答案——
-    // `IMemApiAction.CurrentCastingActionId`、帧里的玩家分区、对象层（对象层曾把
-    // IsCasting/CastActionId/CastRemainingMs 写死成 false/0/null，而注释还写着「这里报世界那份」）。
-    // 顺带钉读条期间的就绪门：真实适配器的 `IsReady` 是 `GetActionStatus(...) == 0` 的 catch-all，
-    // 读条中它必然不是 0。
+    // 咏唱状态在 `IMemApiAction.CurrentCastingActionId`、帧玩家分区与对象层必须完全一致，
+    // 且读条期间 `IsReady`（对应 `GetActionStatus(...) == 0`）必须返回 false。
     [Fact]
     public void CastingAdvancesAndIsVisibleFromEveryReadout()
     {
@@ -1853,10 +1842,7 @@ public sealed class SimulatedCombatWorldTests
             Assert.True(publisher.TryPublish(Noop));
         }
 
-        // 量若干轮取最小值：`GC.GetAllocatedBytesForCurrentThread()` 是这条线程的账，xUnit 并行跑别的
-        // 测试、tiered JIT 编译别的方法都会在窗口里记上几百字节外来账。发布路径本身是 0，所以最小值才是
-        // 答案；真实回归是每帧都分配，每轮都会被记上，最小值照样不是 0。这里仍然要求精确的 0。
-        // 同 `CombatContractsTests.StablePublisherAndReaderAllocateZeroBytes`。
+        // 多轮测量取最小值以排除并行测试与 tiered JIT 在线程分配计数上的干扰；发布路径本身须严格为 0。
         var minAllocated = long.MaxValue;
         for (var round = 0; round < 8; round++)
         {
@@ -1877,9 +1863,7 @@ public sealed class SimulatedCombatWorldTests
     public void LindwurmScheduleMatchesTheCalibratedFflogsWindow()
     {
         // 实战标定轴：cn.fflogs.com encounter 104「林德布鲁姆」，aDPS 前 20 诗人施法序列对齐
-        // （标定来自 cast-only 参考序列的施法对齐；v2 重新标定记在 `unresolved`，方法见 `.agents/skills/fflogs-cn-data/SKILL.md`）。
-        // 它是数据文件 `Schedules/lindwurm.json`（boss 轴一个 boss 一份，不是 C# 属性）；
-        // 窗口数值依然不是可调参数：改它 = 改这条实战标定的证据面，必须重跑对齐。
+        // （数据文件 `Schedules/lindwurm.json`，重标定方法见 `.agents/skills/fflogs-cn-data/SKILL.md`）。
         FightSchedules.LoadDirectory(RepositoryRoots.HostSchedulesDirectory);
         var schedule = FightSchedules.Resolve("lindwurm");
 
@@ -1956,11 +1940,8 @@ public sealed class SimulatedCombatWorldTests
         Assert.Equal(ActionRangeCheck.Ok, world.CheckActionRange(BurstShotId, target));
     }
 
-    // 真机整场开不出歌的形状：歌是射程 0 的自身技，被当成「对敌技」指向远处敌人时游戏对
-    // GetActionInRangeOrLoS 回 566（OutOfRange）；锁到玩家（距离 0）则必须是 Ok。这里用内联声明的
-    // range-0 spec 钉世界侧这条判据（不进 `BardDefaults`、不动技能表哈希），与目录侧的
-    // `RealSongCatalogEntryLocksDeclaredTargetToSelf` / `SongTargetDeclarationAgreesWithFactsTable`
-    // 合起来是「真机无歌、模拟器照开」这条根因的两端。
+    // 射程 0 自身技对远处敌人校验返回 OutOfRange (566)，锁到玩家自身（距离 0）返回 Ok；
+    // 与目录侧 `RealSongCatalogEntryLocksDeclaredTargetToSelf` / `SongTargetDeclarationAgreesWithFactsTable` 共同覆盖此不变量。
     [Theory]
     [InlineData(3559u)]
     [InlineData(114u)]

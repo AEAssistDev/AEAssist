@@ -5,17 +5,9 @@ using System.Text;
 namespace AEAssist4.Simulation;
 
 /// <summary>
-/// 队伍剖面指纹：把 <see cref="SimulatedPartySpec"/> 的九个字段（外加可选的支援窗表）按固定顺序拼成
-/// 规范文本，再取 SHA-256（小写十六进制）。读数要回答"这一跑用的是哪把尺子"：
-/// 排班指纹（<c>ScheduleFingerprint</c>）管策略那一侧，剖面指纹管队友/支援这一侧。
-/// 任何字段一改就是换了一杆尺子，历史读数不可直接比较。
-///
-/// 协议版本 <c>profile-v2</c>：末段是 <c>support-window-count</c> 与逐窗的
-/// <c>support-window-start-ms</c> / <c>support-window-end-ms</c>；即使是出厂剖面（周期支援窗、
-/// 表为空），这一段也在文本里。
-///
-/// 浮点用 <c>"R"</c> + 不变文化：同一个 <see cref="float"/> 的位模式在任何机器上都得到同一串文本；
-/// 字段名与顺序是文本协议的一部分，动它们同样算换一把尺子。
+/// 队伍剖面指纹：将 <see cref="SimulatedPartySpec"/> 的 9 个字段及可选支援窗按固定顺序拼接为规范文本后取 SHA-256（小写十六进制），
+/// 与策略侧排班指纹配合标识评估基准；任一字段或顺序变更即不可与既有读数直接对比。
+/// 协议版本 <c>profile-v2</c>：浮点使用 <c>"R"</c> + 不变文化格式化，确保跨平台位模式一致。
 /// </summary>
 public static class ProfileFingerprint
 {

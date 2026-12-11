@@ -47,10 +47,8 @@ public static class TargetSelection
         => frame.Encounter.CountdownRemainingMs is >= 0 ? TargetSelectionPhase.Countdown : TargetSelectionPhase.Default;
 
     /// <summary>
-    /// 判定一个 ObjectId 现在能不能作为敌对意图目标。顺序固定（测试按条钉）：
-    /// 实体缺失 → 已死 → 不可选中 → 刚被视线拒绝 → 阶段规则。
-    /// 倒计时阶段只认玩家当前选中目标，且**不要求**敌对分类（训练假人可能还没被标成敌对）；队友除外。
-    /// 默认阶段认敌对列表成员或当前选中目标；列表来源不支持时退化为"可选中 + 存活 + 敌对"。
+    /// 判定 ObjectId 能否作为敌对意图目标（顺序：实体缺失 → 已死 → 不可选中 → 视线冷却 → 阶段规则）。
+    /// 倒计时阶段仅允许玩家当前选中目标（不要求敌对分类）；默认阶段要求在敌对列表内或为当前选中目标（列表不可用时降级为可选中+存活+敌对）。
     /// </summary>
     public static TargetAdmission Admit<TFrame>(in TFrame frame, ulong objectId) where TFrame : ICombatFrame
     {
@@ -77,7 +75,7 @@ public static class TargetSelection
         encounter is { IsDungeon: true, IsDutyStarted: true, IsPvp: false, DutyState: not DutyState.Complete,
             CountdownRemainingMs: null or < 0 };
 
-    /// <summary>确认是可主动拉的小怪，排除首领、木桩、禁止标记和特殊血量目标。</summary>
+    /// <summary>确认是可主动拉的小怪，排除首领、训练假人、禁止标记和特殊血量目标。</summary>
     public static bool IsDungeonTrash(in EntitySnapshot entity) =>
         entity is { Category: CombatEntityCategory.Hostile, IsHostile: true, IsBoss: false, IsDummy: false,
             CurrentHp: > 1, HasIgnoreMarker: false };
@@ -96,8 +94,7 @@ public static class TargetSelection
         if (PhaseOf(frame) == TargetSelectionPhase.Countdown)
             return !isCurrent ? TargetAdmission.NotCurrentTarget : CurrentTargetAdmission(entity);
 
-        // 默认阶段：当前目标即使还没进列表也放行；其余必须是敌对，且列表可用时必须在表里。
-        // 列表来源不支持时不构成限制，退化为"可选中 + 存活 + 敌对"（既有行为）。
+        // 默认阶段：当前目标即使未入表也放行；其余须为敌对且在列表可用时位于表内（列表不可用时降级为可选中+存活+敌对）。
         if (isCurrent)
             return CurrentTargetAdmission(entity);
         if (entity.IsHostile != true)
@@ -158,7 +155,7 @@ public static class TargetSelection
         return count;
     }
 
-    // 列表来源不支持时的退化：帧里的敌对实体按 ObjectId 升序补上（与存储顺序无关）。
+    // 列表来源不支持时的降级路径：帧内敌对实体按 ObjectId 升序补入（与存储顺序无关）。
     private static int AppendByObjectId<TFrame>(in TFrame frame, Span<ulong> destination, int count)
         where TFrame : ICombatFrame
     {

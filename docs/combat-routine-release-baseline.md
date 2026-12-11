@@ -7,6 +7,7 @@
 - **生产 ACR identity**：
   - 诗人：`AEAssist.ACR.BardAI::ai.bard`
   - 机工士：`AEAssist.ACR.MachinistAI::ai.mch`
+  - 绘灵法师：`AEAssist.ACR.PictomancerAI::ai.pct`
   - 白魔法师：`AEAssist.ACR.WhiteMageAI::ai.whm`
   - 战士：`AEAssist.ACR.WarriorAI::ai.war`
 - **游戏客户端**：Dawntrail 7.x，等级同步 1–100，动作与状态数据以当前客户端为准。
@@ -63,7 +64,7 @@ openspec validate --all --strict
 
 ## CI
 
-自动化流水线为 `.github/workflows/gate.yml`（仅保留 `workflow_dispatch` 手动触发，已关闭 `push`/`pull_request` 自动触发；日常门禁统一在本地运行 `tools/gate/gate-run.ps1` 或 `.agents/scripts/verify.ps1 -Full`），拆分为 `host` 与 `acr` 两个独立 job，均运行在自建 runner `[self-hosted, windows, x64, dalamud-dev]`，所有 `run` 步骤显式指定 `shell: powershell`（Windows PowerShell 5.1）。
+自动化流水线为 `.github/workflows/gate.yml`（仅支持 `workflow_dispatch` 手动触发，未配置 `push`/`pull_request` 自动触发；日常门禁在本地运行 `tools/gate/gate-run.ps1` 或 `.agents/scripts/verify.ps1 -Full`），拆分为 `host` 与 `acr` 两个独立 job，均运行在自建 runner `[self-hosted, windows, x64, dalamud-dev]`，所有 `run` 步骤显式指定 `shell: powershell`（Windows PowerShell 5.1）。
 
 | job | 步骤名 | 执行命令 / 口径 |
 |---|---|---|
@@ -74,9 +75,9 @@ openspec validate --all --strict
 | `acr` | `Build host` | `dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild` |
 | `acr` | `Build ACR` | `dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild` |
 | `acr` | `Timeline schema verify` | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules` |
+| `acr` | `Test ACR` | `dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --no-build` |
 | `acr` | `Verify ACR` | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10` |
-| `acr` | `Test ACR` | `dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor` |
-| `acr` | `Benchmark gate` | `dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks` |
+| `acr` | `Benchmark gate` | `dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks` |
 | `acr` | `Upload benchmark report` | `if: always()` 上传 `artifacts/CombatRoutineBenchmarks` |
 
 未进 CI 的两项：
@@ -89,5 +90,5 @@ openspec validate --all --strict
 
 - 将 `$env:TEMP` / `$env:TMP` 重定向至 `.tmp\ae4test`。
 - 测试套件直接运行 xUnit v3 in-process runner（`dotnet bin/x64/Release/<工程>.dll -automated -noColor`），绕过 testhost 与沙箱 apphost 限制。
-- 通过 `-Subset host|acr|all`（默认 `all`）选择宿主、ACR 或全量；`-Tier quick|std|full`（默认 `std`）控制是否执行 `Benchmark gate`（仅 `-Tier full` 运行 Benchmark；碰过决策面或帧投影路径时使用 `-Tier full`）。
-- 构建完成后将互不依赖的 `Test host`、`Test ACR`、`Timeline verify-acr` 与 `--headless-smoke` 依次/并行校验。
+- 通过 `-Subset host|acr|all`（默认 `all`）选择宿主、ACR 或全量；`-Tier quick|std|full`（默认 `std`）分级：`quick` 仅构建与第一组并行验证（跳过 `Verify ACR` 与 `Benchmark gate`），`std` 追加 `Verify ACR`，`full` 再追加 `Benchmark gate`（碰过决策面或帧投影路径时使用 `-Tier full`）。
+- 构建完成后按依赖分组执行：`Timeline schema verify`、`Test ACR`、`Test host` 并行跑完后，再按 `-Tier` 依次执行 `Verify ACR` 与 `Benchmark gate`（不包含 `--headless-smoke`，需单独执行）。

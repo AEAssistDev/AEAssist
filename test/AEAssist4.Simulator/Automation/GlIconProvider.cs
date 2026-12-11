@@ -225,7 +225,7 @@ internal sealed class GlIconProvider : IMemApiIcon, IDisposable
 
         public void Dispose()
         {
-            // Cached wraps are released centrally by GlIconProvider.Dispose.
+            // 缓存的纹理包装由 GlIconProvider.Dispose 统一释放。
         }
     }
 }

@@ -1,6 +1,6 @@
 # 外部时间轴 JSON 格式（schemaVersion 4）
 
-外部时间轴归宿主管理，存放于插件配置目录 `Timelines/`。结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，宿主解析器为 `TimelineJsonReader`，职业轴下沉器为 `TimelineJobLowering`，推进解释器为 `TimelineInterpreter`，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
+外部时间轴归宿主管理，由 `RuntimePathLayout.ResolveTimelinesDirectory` 定位：主目录为 `{RuntimeRoot}/Timelines/`（开发布局为 `Output/<Config>/Timelines/`），若主目录与开发同级目录均不存在且旧式 `{pluginConfigDir}/Timelines/` 已存在，则兼容读取该旧目录；新建时间轴默认落入 `{RuntimeRoot}/Timelines/`。结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，宿主解析器为 `TimelineJsonReader`，职业轴下沉器为 `TimelineJobLowering`，推进解释器为 `TimelineInterpreter`，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
 
 文档为统一 schema 4（直切版本，拒绝 v3 及更早版本），支持纯副本轴（`.encounter.json`）、双文件职业轴（`.job.json`）与单文件统一轴（`.json`）。
 
@@ -25,9 +25,9 @@
 
 ## 目录与选中
 
-- 双文件职业轴：`<插件配置目录>/Timelines/jobs/{territoryId}/{acrId}/*.job.json`（回退 `jobs/default/{acrId}/`），按 `encounterId` 匹配 `Timelines/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）并校验 `encounterHash`。
-- 单文件统一轴：`<插件配置目录>/Timelines/{territoryId}/*.json`（回退 `Timelines/default/`）。
-- 独立副本轴：`<插件配置目录>/Timelines/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）。
+- 双文件职业轴：`{TimelinesRoot}/jobs/{territoryId}/{acrId}/*.job.json`（回退 `jobs/default/{acrId}/`），按 `encounterId` 匹配 `{TimelinesRoot}/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）并校验 `encounterHash`。
+- 单文件统一轴：`{TimelinesRoot}/{territoryId}/*.json`（回退 `{TimelinesRoot}/default/`）。
+- 独立副本轴：`{TimelinesRoot}/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）。
 - 归属由顶层 `acrId` 决定，不依赖文件名。同场景多份候选在 rotation 面板下拉临时选择（不落盘）。
 - 加载仅发生在换 rotation、换场景或用户切换候选时。文档的 `schedule` 发布为 `ICombatTimeline.Current`，阶段状态机快照发布为 `ICombatTimeline.PhaseState`，ACR 下一帧读取生效。
 

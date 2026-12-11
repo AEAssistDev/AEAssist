@@ -3,22 +3,9 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.CombatRoutine;
 
-// 生产 delegate-first 回调的宿主侧 rotation 适配器：直接把 Contracts 帧按回调映射分派给 resolver/plan/command/lifecycle/event。
-// 帧本身就是 Contracts 类型，无需任何拷贝转换；回调失败由 PackageInvocationRegistry.Invoke 边界隔离成失败结果，
-// 本类直接返回各自托底值，不向调用方抛异常。
-//
-// **生命周期通知（Enter/Exit）是那条"托底值"规则的例外**：它们把调用结果交回调用方——"作者的 OnEnter
-// 炸了"是宿主必须据以让 selection 失败的事实（spec: combat-routine-rotation-loading:152），
-// 而那条 Warning 还要写出异常类型与原文，一个 bool 表达不了这些。
-//
-// 另一个例外是设置读取出错（SettingAccessException）：那是作者写错了 key 或 reader，静默吞掉会表现为
-// "开关点了没反应"，很难查。这类错误会把本 rotation 标成 Faulted，之后所有回调直接短路，
-// 由 RotationManager 停掉它并提示作者重载。
-//
-// 这条短路有**唯一一个例外**：selection 失败之后那次**补偿 Exit**（`OnExitForFailedSelection`）。
-// 它是唯一一次穿透——理由是那个 Failed selection 的成因往往就是这个 fault 本身，而 spec 要求
-// "Enter fault 使 selection 失败并尝试一次 Exit"（`openspec/specs/combat-routine-rotation-loading/spec.md:152`）。
-// 不穿透的后果是短路按"成功"返回，调用方分不出"没投递"和"投递成功"，清理被跳过且不留日志。
+// delegate-first 回调的宿主侧适配器：在边界将异常隔离为托底值，不向调度器抛异常。
+// 生命周期通知返回 LifecycleNoticeResult 以传递 Enter/Exit 异常；SettingAccessException 会置位 Faulted 短路后续回调
+// （仅 selection 失败后的补偿 Exit 经 OnExitForFailedSelection 穿透一次）。
 public sealed class PackageRotationProxy : IRotationCallbackHost
 {
     private readonly PackageInvocationRegistry _registry;
@@ -140,10 +127,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         return result.Succeeded ? result.Value : PlanStepResult.Abort(PlanAbortReason.CallbackFault);
     }
 
-    // Invocation 的 key 是诊断身份的一部分，必须与拆分前逐字一致（"Enter"/"Exit"/"update"），
-    // 别改成 nameof(OnEnter) 之类——那会让历史诊断对不上。
-    // 返回结果而不是 `void`：Enter 的 fault 是宿主的一条独立行为（selection 失败 + 补一次 Exit），
-    // 调用方必须拿得到它，否则 `RotationManager` 里那条 catch 又变成死代码。
+    // Invocation key 须保持固定字面量（"Enter"/"Exit"/"update"），与诊断身份对齐。
     public LifecycleNoticeResult OnEnter() => InvokeNotice(_callbacks.Enter, PackageCallbackKind.Enter, "Enter");
     public LifecycleNoticeResult OnExit() => InvokeNotice(_callbacks.Exit, PackageCallbackKind.Exit, "Exit");
     // 补偿 Exit（selection 失败之后那次）穿透 faulted 短路，理由写在 `InvokeNotice` 与
@@ -206,24 +190,15 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     {
         if (result.Reason != PackageResultReason.SettingFault || Interlocked.Exchange(ref _faulted, true))
             return;
-        // 异常原文与结果一起回来（`InvocationResult.Fault`），不再回头去 `Diagnostics` 里按
-        // `SettingFault:` 前缀捞最近一条——那条路依赖一个字符串前缀，缓冲里挤进别的条目就捞错。
+    // 异常原文直接从 InvocationResult.Fault 读取，不依赖诊断缓冲。
         _faultDetail = result.Fault is { } fault ? fault.Message : "SettingFault";
         CoreLogger.Error($"ACR {Metadata.Identity} failed to read a setting; the rotation is disabled until reload. {_faultDetail}");
     }
 
-    // 通知期没有帧内 epoch，context 的 ExecutionEpoch 固定为 0（与拆分前逐字一致）。
+    // 通知期无帧内 epoch，ExecutionEpoch 固定为 0。
     private LifecycleNoticeResult InvokeNotice(CallbackId? id, PackageCallbackKind kind, string key, bool attemptEvenWhenFaulted = false)
     {
-        // 两种短路按"成功"返回，因为这两种情况都没有作者的代码执行、也就不存在"这次通知失败了"：
-        //   - rotation 已被设置读取出错停用（`Faulted`）：后续回调一律短路是**预期行为**，
-        //     把它报成失败会让关闭路径对每个已停用的 rotation 都告警一次；
-        //   - 作者没声明这个时机（cell 为 null）。
-        //
-        // 唯一的例外是**补偿 Exit**（`attemptEvenWhenFaulted`，只由 `OnExitForFailedSelection` 传 true）：
-        // 那种 failure 恰恰是 Enter 自己抛 `SettingAccessException` 置的 `Faulted`，
-        // 于是"短路"会把 spec 要求的那次 Exit 投递整个吃掉，作者看不到任何清理被跳过的痕迹。
-        // 这里只放行**这一次**投递——`_faulted` 不清，rotation 照旧停用到重载为止。
+        // 未声明回调或已 Faulted 短路时按成功返回（补偿 Exit 经 attemptEvenWhenFaulted 穿透一次，不清 _faulted）。
         if (id is not { } callbackId || (Faulted && !attemptEvenWhenFaulted))
             return LifecycleNoticeResult.Success;
         var context = new LifecycleContext(0, Invocation(InvocationKind.Lifecycle, key), SettingsValues, _facts);

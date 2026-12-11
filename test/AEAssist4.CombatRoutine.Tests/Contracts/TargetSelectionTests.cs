@@ -40,7 +40,7 @@ public sealed class TargetSelectionTests
         Assert.Equal(TargetAdmission.NotHostile, TargetSelection.Admit(frame, Current));
     }
 
-    // 默认阶段：列表成员放行，当前目标即使不在列表里也放行，列表外的非当前敌对拒绝。
+    // 常规接战：列表成员放行，当前目标即使不在列表里也放行，列表外的非当前敌对拒绝。
     [Fact]
     public void DefaultAdmitsListMembersAndTheCurrentTarget()
     {
@@ -71,7 +71,7 @@ public sealed class TargetSelectionTests
         Assert.Equal(TargetAdmission.Admitted, TargetSelection.Admit(frame, Unlisted));
     }
 
-    // 基础事实先于阶段规则，且顺序固定：缺失 → 死亡 → 不可选中 → 刚被挡。
+    // 基础事实先于倒计时/常规规则，且顺序固定：缺失 → 死亡 → 不可选中 → 刚被挡。
     [Fact]
     public void BrokenTargetFactsAreRejectedBeforePhaseRules()
     {

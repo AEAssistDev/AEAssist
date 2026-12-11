@@ -4,13 +4,7 @@ using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Simulator.DalamudMock;
 
-// ICondition 的模拟实现：只有战斗中与读图这两个 flag 有真值，它们由模拟战斗世界回答。
-//
-// 这两个 flag 是帧外的执行门控输入——`MemApiAura.IsInCombat()` 直接读它，而那是热键门控与执行门
-// （`CombatRoutineService.cs:118`、`:149`）的输入。恒 false 会让"帧里说在战斗中、帧外说不在"变成
-// 同一批事实的两个答案；读世界之后帧内帧外同源。
-//
-// 其余 flag 模拟器不模拟（移动、施法、副本加载之类），恒 false。真值只从世界来，不在替身里另编一份。
+// `ICondition` 模拟实现：仅 `InCombat` 与 `BetweenAreas` 由模拟战斗世界供电，使帧外门控（`MemApiAura.IsInCombat` / `CombatRoutineService`）与帧内状态同源；其余未模拟 flag 恒返回 false。
 public class MockCondition(SimulatedCombatWorld world) : ICondition
 {
     public int MaxEntries => 0;
@@ -29,8 +23,7 @@ public class MockCondition(SimulatedCombatWorld world) : ICondition
 
     public bool Any() => world.IsInCombat || world.IsBetweenAreas;
     public bool Any(params ConditionFlag[] flags) => flags.Any(IsSet);
-    // 下面三个按"真值集合"的字面读法实现（AnyExcept = 除 given 之外还有别的为真；
-    // OnlyAny = 为真的都在 given 里；EqualTo = 与 given 集合相等）。
+    // 按真值集合语义实现：AnyExcept 含给定外真值；OnlyAny 全在给定内；EqualTo 集合相等。
     public bool AnyExcept(params ConditionFlag[] except) => AsReadOnlySet().Any(flag => !except.Contains(flag));
     public bool OnlyAny(params ConditionFlag[] other) => AsReadOnlySet().All(other.Contains);
     public bool EqualTo(params ConditionFlag[] other) => AsReadOnlySet().SetEquals(other);

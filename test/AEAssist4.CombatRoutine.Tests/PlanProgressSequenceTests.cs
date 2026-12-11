@@ -7,26 +7,11 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `ActivePlan.ProgressSequence` 的语义是"真有进展"，不是"这一帧被处理过"。
-//
-// 判据：`ExecuteSelected` 是"这一帧选中了这一步"，它不算进展。成因不在"在哪里探测"，
-// 而在"什么算进展"：一个 GCD 步骤的意图在 GCD 没进排队窗口时会被提交门挡回来
-// （`CombatScheduler.SelectIntent` 的 window-blocked 分支只 `return default`，不 `Fail`），
-// 于是它每帧都重新被选中、每帧记一条 `ExecuteSelected`，而步骤本身一步没动。
-//
-// 代价不只是日志长：诊断环形缓冲只有 128 条，按帧率写入一秒多就被冲干净，出问题时打开面板
-// 看到的永远只有最近一秒。
-//
-// 三条网各钉一件事：①选中不算进展、但历史序号照旧 +1；②确认这种真状态变化不许被一起吞掉；
-// ③状态变化探测器的报出频率跟着降到"一件事一行"。
+// `ActivePlan.ProgressSequence` 仅在真实进展时递增（排除每帧重复的 `ExecuteSelected` 与 `Waited`），
+// 防止等窗口或等待帧以帧率刷满 128 条诊断环形缓冲。
 public sealed class PlanProgressSequenceTests
 {
-    // ① 一个"每帧都被选中、但一帧都没推进"的步骤连跑 30 帧：
-    //    `ProgressSequence` 一步都不许走，而 `TransitionSequence` 照旧 +30。
-    //
-    //    两个序号是两件事：`TransitionSequence` 是历史条目的序号（连 `Waited` 也 +1，
-    //    是"最近 64 条状态变化"那份环形历史的编号），`ProgressSequence` 才是"有没有进展"。
-    //    把 `ExecuteSelected` 算成进展的话，两条断言都会红。
+    // ① 每帧被选中但未推进时：`ProgressSequence` 不变，环形历史序号 `TransitionSequence` 照常 +30。
     [Fact]
     public void AnExecuteSelectedStepDoesNotCountAsProgress()
     {
@@ -63,10 +48,7 @@ public sealed class PlanProgressSequenceTests
         Assert.Equal(transitionBefore + frames, scheduler.ActivePlanTransitionSequence);
     }
 
-    // ② 别为了降噪把真实状态变化一起吞掉：服务器确认必须照旧推进进展序号。
-    //
-    // 这条是①的反向钉子。只把 `ExecuteSelected` 移出比较集就够了，但"顺手把 `Confirmed` 也降级"
-    // 这类改动会让 plan 的所有推进在日志里消失——那时①照样绿，而排查的人什么都看不见。
+    // ② 真实状态变化（服务器 `Confirmed`）必须推进 `ProgressSequence` 并落入 `last=`。
     [Fact]
     public void AConfirmedStepStillCounts()
     {
@@ -93,11 +75,7 @@ public sealed class PlanProgressSequenceTests
         Assert.Equal("02.second", scheduler.ActivePlanSnapshot!.Value.StepKey);
     }
 
-    // ③ 真机形状的报出频率：一个等待中的步骤连跑 30 帧，状态变化探测最多产出 1 条 `ACR plan:`，
-    //    且 `ProgressSequence` 未变。
-    //
-    //    这一条钉的是面板（诊断环形缓冲读的就是这些记录）：128 条的缓冲一旦按帧率写入，
-    //    任何一次"卡住不动"都会把出事前那几秒冲掉。
+    // ③ 等待中的步骤连跑 30 帧仅产出 1 条 `ACR plan:`，`ProgressSequence` 保持不变。
     [Fact]
     public void ConsecutiveExecuteSelectedEmitsASinglePlanLine()
     {

@@ -122,12 +122,8 @@ public class SimulatedActionTableTests
         Assert.NotEqual(below, above);
     }
 
-    // 诗人链（`BardActionTable.BardDefaults` 的 16495 那条）走的是 `Declare` 里的规范边
-    // （`CanonicalId → ActionId`），不是显式边那条分支，所以门必须也落在规范边上。合成用例里的 `Gcd(97)`
-    // 不写门是刻意的（只钉「规范边这条分支会不会走门」本身）；真表里「每条边都自带门」由
-    // `EveryBardEdgeCarriesItsOwnGate` 钉死——16495 那条一旦拿掉 `ReplacementMinLevel` 就会当场红。
-    // 这个合成用例不需要 `Gcd(97)` 进表：门关着时解析停在 97，只看 `CheckActionChange` 的返回值。
-    // 真表里低级形态必须进表——原形态不在表里的话帧会把「还没学会」答成 `NotDeclared`。
+    // 诗人规范边（`CanonicalId → ActionId`）须受 `ReplacementMinLevel` 门控（由 `EveryBardEdgeCarriesItsOwnGate` 校验）。
+    // 本用例门关着时解析停在 97，只检 `CheckActionChange`；真表里低级形态也必须入表，否则停在原形态时会报 `NotDeclared`。
     [Fact]
     public void CanonicalEdgeIsGatedByItsLevel()
     {
@@ -226,10 +222,7 @@ public class SimulatedActionTableTests
         Assert.True(world.IsReady(7404));
     }
 
-    // 空量谱必须判成「不满足」，而且不能抛。判定读量谱一律先判非空：`Bard` 是 `BardGauge?`，
-    // `_gauge.Bard.ActiveSong` 编译不过（`Nullable<T>` 不提升成员访问），`_gauge.Bard!.Value.ActiveSong`
-    // 在槽位为空时抛。更要紧的是同口径：ACR 自己读的是 `frame.JobGauge?.Bard is { } gauge`，
-    // 模拟器换个形状给另一个答案就是「同一个问题两个环境两个答案」。三种读量谱的前提一起过一遍。
+    // 空量谱须判为不满足且不抛异常，与 ACR 侧 `frame.JobGauge?.Bard is { } gauge` 口径一致。
     [Fact]
     public void PreconditionsAreUnmetWhenTheGaugeHasNoBardSlot()
     {
@@ -245,10 +238,7 @@ public class SimulatedActionTableTests
         Assert.False(world.IsReady(16496));
     }
 
-    // `OwnsStatus` 的源头那一半：只有「玩家自己挂上去的」才算自己有。ACR 侧的对偶（`FrameQuery` 里
-    // `candidate.SourceObjectId == player`）带源头检查，模拟器少判这一半就比 ACR 更宽松：本来不该可用的
-    // 技能变成可用，而且没有任何东西会红。三档都要走一遍（空状态表只行使到 `false`，看不出这一半有没有实现），
-    // 中间与末尾两档还钉住「读不到施加者」（null）不算「自己有」。
+    // `OwnsStatus` 须校验施加者为玩家自己（与 `FrameQuery` 对齐），施加者为他人或 null 时均不满足。
     [Fact]
     public void OwnsStatusRequiresThePlayerAsTheSource()
     {
@@ -342,11 +332,7 @@ public class SimulatedActionTableTests
             world.Declare(SimulatedActionSpec.Gcd(97, canonicalId: 100, replacementInto: 98)));
     }
 
-    // 门以下，低级形态不仅要「行在表里」，而且要真的查得到：75 级下 97 必须解析成 97 且 97 在表里，
-    // 帧上答 `Available`、作者侧报 `None`（不是 `NotDeclared`）。行存在与 `Level` 各自都被别的测试钉着，
-    // 但「两者合起来在真实表上给出什么答案」没有测试直接盯着——少了 `Gcd(97)` 那一行，没有一个答案是对的，
-    // 而且没有任何东西会红。`MaxLevelUnlocksEveryCatalogEntry` 盖不到这里：100 级下 97 解析成 16495，
-    // 于是 97 这个 id 永远不会被查到。
+    // 75 级（替换门以下）97 不触发升级且仍在表内，帧上应报 `Available`、作者侧报 `None` 而非 `NotDeclared`。
     [Fact]
     public void BelowTheGateTheLowLevelFormIsStillDeclared()
     {
@@ -414,9 +400,7 @@ public class SimulatedActionTableTests
     }
 
     // ── 世界状态初始化面：把场景铺到战斗中途 ────────────────────────
-    // 没有这一面，场景只能从「开场那一秒」推演，所有以「爆发刚打完 / 打了一会儿之后」为前提的规则都摆不出来。
-    // 已过去量必须能指定：它是「爆发刚打完」与「打完 20 秒之后」之间唯一的区别，而这两件事在
-    // 「哪些技能就绪」上是相反的答案。
+    // 支持指定冷却/复唱的已过去时间，用于直接构造「爆发刚打完」或「打完一段时间后」等中途场景。
 
     [Fact]
     public void SetupCanParkAnActionMidRecast()
@@ -536,9 +520,7 @@ public class SimulatedActionTableTests
     }
 
     // ── 状态施加：带条件的列表 ──────────────────────────────────────
-    // 状态是「一份可带条件的列表」。两个需要：Iron Jaws 要同时刷新毒与风两条 DoT（ACR 的
-    // `GcdDotRules.IronJawsRefreshDue` 要求两条都在），Apex Arrow 的 Blast Arrow Ready 只在灵魂之声 ≥ 80
-    // 时授予。条件判定复用世界既有的 `ConditionMet`，与可用性前提是同一份。
+    // 支持一条动作附带多条带条件状态（如 Iron Jaws 刷新双 DoT、Apex Arrow 灵魂之声 ≥ 80 授予 Blast Arrow Ready），条件判定复用 `ConditionMet`。
 
     // 有歌那一份刻意与世界的 DefaultGauge 逐字段不同——DefaultGauge 是 Wanderer's Minuet / 30_000 /
     // 诗心 2 / 灵魂之声 80，夹具若与它相同，断言就分不出「场景铺了」与「世界本来就是」。

@@ -46,7 +46,7 @@ internal readonly record struct SmartTargetContext(SmartTargetScene Scene, ushor
         _ => 0
     };
 
-    // 木人通常在被攻击后才进入仇恨列表。列表为空时允许预先选中木人。
+    // 训练假人通常在被攻击后才进入仇恨列表，列表为空时允许预先选中。
     public static bool CanSelectUnlistedFieldTarget(in CombatFrame frame, in EntitySnapshot entity) =>
         entity.IsDummy == true && frame.EnemyList.Entries.IsEmpty;
 

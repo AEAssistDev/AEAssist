@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist.ACR.BardAI.Core;
 
 /// <summary>
-/// 诗人时间轴只读投影：封装宿主 <see cref="ICombatTimeline"/>，通过引用比较按需刷新，
+/// 诗人时间轴只读状态：封装宿主 <see cref="ICombatTimeline"/>，通过引用比较按需刷新，
 /// 稳态每帧零堆分配；提供爆发允许时段、DoT 黑名单与停手窗口查询。
 /// </summary>
 public sealed class BardTimelineState
@@ -20,7 +20,7 @@ public sealed class BardTimelineState
     /// <summary>预计战斗结束毫秒数（未知时为 null）。</summary>
     public long? FightEndMs => _timeline.FightEndMs;
 
-    /// <summary>按引用比较刷新时间轴投影；快照未变时零堆分配直接返回。</summary>
+    /// <summary>按引用比较刷新时间轴状态；快照未变时零堆分配直接返回。</summary>
     public void Refresh(ICombatTimeline? source)
     {
         var schedule = source?.Current;
@@ -40,7 +40,7 @@ public sealed class BardTimelineState
         _timeline = CombatTimeline.FromSchedule(schedule);
     }
 
-    /// <summary>清空当前时间轴投影。</summary>
+    /// <summary>清空当前时间轴状态。</summary>
     public void Reset()
     {
         _source = null;

@@ -5,7 +5,7 @@ using static AEAssist4.JobPack.WhiteMage.WhiteMageJobFacts;
 
 namespace AEAssist.ACR.WhiteMageAI;
 
-/// <summary>先裁决治疗与驱散，再把空余 GCD 和插槽交给输出策略，并零分配维护时间轴投影。</summary>
+/// <summary>先裁决治疗与驱散，再把空余 GCD 和插槽交给输出策略，并零分配维护时间轴视图。</summary>
 internal sealed class WhiteMagePolicy
 {
     private const long NeverMs = long.MinValue;

@@ -7,8 +7,7 @@ namespace AEAssist4.CombatRoutine;
 public sealed partial class CombatRoutineService
 {
     // ── 调试日志的限流门控 ──────────────────────────────────────────────
-    // 全部是实例字段（不是静态的），理由见 Framework/Log/LogGates.cs 的文件头：本服务在
-    // 测试与 Simulator 里会被反复构造，静态状态会串味。这些门控只被框架线程碰。
+    // 全部为实例字段，避免测试与 Simulator 多实例并发时静态状态串扰（仅框架线程访问）。
     // 跳帧检测每帧都要差分，心跳则按自己的节奏差分，所以两份基线各留一份。
     private FramePublishDiagnostics _lastPublishDiagnostics;
     private FramePublishDiagnostics _heartbeatDiagnostics;
@@ -35,8 +34,7 @@ public sealed partial class CombatRoutineService
     private LogChangeGate _actionNotUsableGate;
     private LogChangeGate _itemNotUsableGate;
     private LogKeyChangeGate _resolveMissGate;
-    // 目标种类是枚举，用 int 型的 LogChangeGate：包成字符串 key 会诱使调用方写 ToString()，
-    // 而那是一次每帧都会发生的装箱（实参先求值）。见 Framework/Log/LogGates.cs 的 LogOnceSet 注释。
+    // 使用 int 枚举值作键，避免每帧调用 ToString() 产生装箱。
     private LogChangeGate _targetResolveGate;
     // 目录声明把作者意图里的目标改掉时的那条 Warning（键取生效的目标种类：枚举不进 key，见上面那条注释）。
     private LogChangeGate _declaredTargetGate;
@@ -61,14 +59,10 @@ public sealed partial class CombatRoutineService
             CoreLogger.Error($"CombatRoutine execution failed with {type} {suppressed} more time(s) in the last 3s; the first occurrence's stack is above.");
     }
 
-    // 跳帧日志：由这里按区间差分报，不在 CombatFramePublisher 里报——那里每帧计数是它的本职，
-    // 在那里打日志就是 60 条/秒。这里只在"开始跳 / 跳的原因变了 / 卡住时的固定节奏重报"时出一条。
+    // 跳帧差分：先过最低间隔再过变化门控，防止被间隔拦截时提前消费变化计数。
     private void EmitPublishDiagnostics(long monotonicMs)
     {
         var current = _frames.Diagnostics;
-        // 这份基线每帧推进：跳帧原因要按"这一帧发生了什么"判，比整段区间更准。
-        // 代价是下面不能再拿它算区间总量——所以消息里报两个数：`consecutive` 是"已经连着跳了几帧"，
-        // `suppressed` 是"这段区间里被折叠掉了多少条"。
         var previous = _lastPublishDiagnostics;
         _lastPublishDiagnostics = current;
 
@@ -80,8 +74,6 @@ public sealed partial class CombatRoutineService
 
         _consecutiveSkips++;
         var (ordinal, reason) = DominantSkipReason(previous, current);
-        // 先过最低间隔再过变化门控：反过来的话，被间隔挡下的那一次已经把"变化"消费掉了，
-        // 折叠计数会被丢掉，而且那条变化要等满 3 秒才会再出现。这个顺序下变化最多晚 500ms 报。
         if (!_skipRateGate.ShouldLog(monotonicMs, 500))
             return;
         if (!_skipGate.ShouldLog(ordinal, monotonicMs, 3_000, out var suppressed))
@@ -90,11 +82,7 @@ public sealed partial class CombatRoutineService
         CoreLogger.Info($"ACR frame skip: reason={reason} consecutive={_consecutiveSkips} suppressed={suppressed}");
     }
 
-    // 心跳：回答"整个循环还在不在跑、现在看到的是什么"。放在 ProcessFrame 而不是 RunFrame，
-    // 因为 RunFrame 只在帧发布成功时才被调到——而跳帧恰恰是"什么都没发生"的头号原因，必须照样可见。
-    //
-    // 这个位置不在热路径上（战斗中 3 秒一次），所以是全仓唯一允许读会分配的快照
-    // （ActivePlanSnapshot 的 History 是 AsReadOnly 出来的）的地方。
+    // 周期心跳（放在 ProcessFrame 以覆盖跳帧期，允许按低频读取 Snapshot）。
     private void EmitHeartbeat(long monotonicMs)
     {
         var combatActive = _auras.IsInCombat() || (IsEnabled && !IsPaused && !IsStopped);
@@ -164,9 +152,7 @@ public sealed partial class CombatRoutineService
         return (ordinal, name);
     }
 
-    // 量谱那两路诊断**不是跳帧**，所以不走 `DominantSkipReason`：载荷结构非法只丢量谱分区（帧照发），
-    // 离谱读数只记一笔报告。两者都在这里按"这一帧发生了什么"差分报出，门控顺序与跳帧那条一致
-    // （先最低间隔、再变化门控），理由见 `EmitPublishDiagnostics`。
+        // 量谱诊断（非跳帧）：载荷结构非法仅丢量谱分区，读数越界仅告警不拦截。
     private void EmitGaugeDiagnostics(long monotonicMs)
     {
         var current = _frames.Diagnostics;
@@ -192,13 +178,10 @@ public sealed partial class CombatRoutineService
         }
     }
 
-    // 会话边界清门控。不清的话"每个 key 只报一次"会退化成"每个进程只报一次"——
-    // 重载之后同一个 resolver 再抛异常就再也看不见了。
+    // 会话边界重置带键/带状态门控，保留纯时间型 LogPeriodicGate。
     private void ResetGates()
     {
         _skipGate.Reset();
-        // 纯时间型的 `LogPeriodicGate`（`_skipRateGate` / 两个 `_gauge*RateGate`）不在这里清：
-        // 它们自己按时间恢复，清了只会让卸载重载之后立刻多出一条。见 src/AEAssist4/Framework/AGENTS.md。
         _gaugeDropGate.Reset();
         _gaugeAnomalyGate.Reset();
         _executionGate.Reset();

@@ -46,7 +46,7 @@ public sealed class TimelineFightRecapTracker
     /// <summary>当前缓冲中保留的事件条数。</summary>
     public int Count => _count;
 
-    /// <summary>在重载或新战斗/RunGeneration 切换时清空事件并更新上下文元数据。</summary>
+    /// <summary>在重载、新战斗或 <see cref="TimelineInterpreter.RunGeneration"/> 切换时清空事件并更新上下文元数据。</summary>
     public void Reset(string? timelineName, string? acrId, uint territoryId)
     {
         _timelineName = timelineName;

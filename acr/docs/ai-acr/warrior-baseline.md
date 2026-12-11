@@ -22,26 +22,26 @@
   - `potion`（双数分钟爆发力量药，默认关闭）：取宿主力量药配置，在首轮或双数分钟原初解放期间使用。
   - 热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）：退避给另一名坦克。
 
-## 多轴基准表现（`eval-acr --job war --seeds 1,2,3`）
+## 多轴基准快照（`eval-acr --job war --seeds 1,2,3`）
 
-| 指标 | 基线 | 优化后 | 变化 |
-|---|---:|---:|---:|
-| Mean rPPS | `362.47` | `367.01` | `+4.54 (+1.25%)` |
-| Mean Contribution | `159479.2` | `161685.0` | `+2205.8 (+1.38%)` |
-| Support Window Share | `24.18%` | `26.64%` | `+2.46pp` |
-| `IcInSuppPct` | `24.31%` | `45.65%` | `+21.34pp` |
-| `OnslaughtInSuppPct` | `24.09%` | `65.37%` | `+41.28pp` |
-| `RendWrathInSuppPct` | `43.16%` | `46.53%` | `+3.37pp` |
-| `SurgeUptimePct` | `97.34%` | `98.32%` | `+0.98pp` |
-| Failed Actions | `0` | `0` | `0` |
+| 指标 | 当前基线 |
+|---|---:|
+| Mean rPPS | `367.01` |
+| Mean Contribution | `161685.0` |
+| Support Window Share | `26.64%` |
+| `IcInSuppPct` | `45.65%` |
+| `OnslaughtInSuppPct` | `65.37%` |
+| `RendWrathInSuppPct` | `46.53%` |
+| `SurgeUptimePct` | `98.32%` |
+| Failed Actions | `0` |
 
 ## 验证
 
 ```powershell
 dotnet build AEAssist4.sln -c Release -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
-dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.WarriorCombatRunTests -class AEAssist4.CombatRoutine.Tests.WarriorStrategyBenchmarkTests
-dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-acr --job war --acr-dir Output/Debug/ACR --schedules-dir test/AEAssist4.Simulation/Schedules --seeds 1,2,3 --tag final
+dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.WarriorCombatRunTests -class AEAssist4.CombatRoutine.Tests.WarriorStrategyBenchmarkTests
+dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-acr --job war --acr-dir Output/Release/ACR --schedules-dir test/AEAssist4.Simulation/Schedules --seeds 1,2,3
 ```
 
 动作、威力与状态核对国服客户端与官方 [战士职业指南](https://na.finalfantasyxiv.com/jobguide/warrior/)；循环优先级参考 The Balance 战士攻略。

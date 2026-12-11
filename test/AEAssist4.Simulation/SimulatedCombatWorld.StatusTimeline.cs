@@ -1,17 +1,6 @@
 namespace AEAssist4.Simulation;
 
-// 状态时间轴（只读诊断）：`SimulatedCombatWorld` 的这一部分。
-//
-// 目的：报告需要"世界这一侧 buff 是开着还是关着、从哪一刻到哪一刻"。世界的状态表是当前值，
-// 不保留历史；没有这条时间轴时，报告只能拿逐帧快照去猜区间（而粗步长下会漏掉整个短 buff）。
-//
-// 三条口径：
-//   1. 默认关：`_statusTimeline` 为 null 时不分配、不保留任何东西，每次记录只判一次空。
-//      关着时读数与引入它之前逐位相同（`SteadyStatePublishingDoesNotAllocate` 仍是 0 B/帧）。
-//   2. 只记不判：它不改变任何表、不改时序、不改伤害；只有报告读它。
-//   3. 时刻是精确边界：到期移除记在"推进段起点 + 剩余时长"，其余记在当前时钟（消失/死亡收尾
-//      能拿到边界时也记边界）。因此事件不按记录顺序递增，必须按 `AtMs` 插入；同一毫秒保持
-//      记录顺序。`StatusTimeline` 读出时已经是按时刻有序的，消费者不需要再排。
+// 状态时间轴（只读诊断）：按精确事件边界升序记录状态施加/刷新/移除。默认关闭（零分配）；开启时 `Reset` 仅清空记录并保留开关。
 public sealed partial class SimulatedCombatWorld
 {
     // 容量只是初始值；诊断模式不承诺零分配，只承诺"关着时零分配"。
@@ -59,6 +48,6 @@ public sealed partial class SimulatedCombatWorld
             timeline.Insert(position, entry);
     }
 
-    // 换场景时清历史：时间轴是"这一场"的账（与其余诊断账同一条口径），但保留"打开"这个开关。
+    // 切换场景仅清空事件记录，保留开启状态。
     private void ClearStatusTimeline() => _statusTimeline?.Clear();
 }

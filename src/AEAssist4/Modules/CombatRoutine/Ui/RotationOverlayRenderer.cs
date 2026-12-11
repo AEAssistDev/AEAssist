@@ -19,7 +19,7 @@ using Dalamud.Interface.Utility.Raii;
 
 namespace AEAssist4.CombatRoutine;
 
-// 战斗浮层的渲染器：统一绘制三大独立浮窗（Popup 1 快捷键浮层 / Popup 2 胶囊开关浮层 / Popup 3 ACR 总览窗）
+// 战斗浮层的渲染器：统一绘制三大独立浮窗（Popup 1 热键浮层 / Popup 2 胶囊开关浮层 / Popup 3 ACR 总览窗）
 // 与已弹出的 IAcrStandalonePanel 独立工具窗口。
 [Service(typeof(IUiOverlayRenderer))]
 public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRenderer
@@ -94,7 +94,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         if (layout is null)
             return;
 
-        // Popup 1 (Hotkeys) & Popup 2 (Controls)
+        // Popup 1（热键）与 Popup 2（开关）
         for (var index = 0; index < _panes.Count; index++)
         {
             var pane = _panes[index];
@@ -103,7 +103,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             DrawPane(session, layout, pane, windowLayout);
         }
 
-        // Popup 3 (ACR Hub)
+        // Popup 3（ACR 总览）
         var currentRotation = ResolveLoadedRotation(session);
         _hubWindow.Draw(session, currentRotation, mutated => ApplyImmediateLayout(session, mutated));
 
@@ -524,7 +524,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             session.SetControl(item.Key, SettingValue.FromBool(enabled));
     }
 
-    // Popup 1 热键窗格：动态图标尺寸 + CD/充能角标 + 快捷键角标。
+    // Popup 1 热键窗格：动态图标尺寸 + CD/充能角标 + 热键角标。
     private void DrawHotkey(IRotationUiSession session, OverlayItem item, Vector2 cell, float iconSize)
     {
         var (enabled, chord) = session.ReadHotkey(item.Key);
@@ -593,7 +593,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         if (description.Length > 0)
             text = text.Length > 0 ? $"{text}\n{description}" : description;
         if (!string.IsNullOrEmpty(boundHotkeys))
-            text = $"{text}\n{App.Loc("combat.overlay_bound_hotkey", boundHotkeys)}"; // 快捷键：{0}
+            text = $"{text}\n{App.Loc("combat.overlay_bound_hotkey", boundHotkeys)}"; // 热键：{0}
         UiTooltip.ForLast(text);
     }
 
@@ -767,6 +767,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         public bool PushGeometry { get; set; }
     }
 
+    /// <summary>浮层窗格中的单个可绘制项投影。</summary>
     public sealed class OverlayItem(string key, OverlayItemRenderKind renderKind, string labelKey, Binding? binding, bool isHotkey)
     {
         public string Key { get; } = key;

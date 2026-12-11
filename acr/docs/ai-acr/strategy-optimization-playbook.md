@@ -23,7 +23,7 @@
 | API / 原语 | 所在位置 | 核心能力与策略用法 |
 |---|---|---|
 | `RaidBuffQuery` | `AEAssist4.ACR.Common` | `ActiveRemainingMs(frame, targetId, excludePlayerSource)` 精确感知**队友团辅与敌方易伤剩余毫秒**（战声/终章/连祷/占卜/桃园/奥秘/神秘环/灼热/星空/夺取/连环计）；`HasPartyBuffer(frame)` 判断队内是否存在团辅队友（避免单人木桩盲目死等）。 |
-| `FrameQuery.Action` | `Contracts` | 读取 `CurrentCharges`、`MaximumCharges`、`NextChargeRemainingMs`（距离下次满层剩余时间）、`CooldownRemainingMs`、`CastTimeMs`、`ResolvedActionId` 与 `NativeAcceptedTargetObjectId`。是做「精确临近满层防溢出（如 ≤ 2.5s–3.5s）」与「充能技能顺延进团辅」的唯一可靠数据源。 |
+| `FrameQuery.Action` | `Contracts` | 读取 `CurrentCharges`、`MaximumCharges`、`NextChargeRemainingMs`（距离下次满层剩余时间）、`CooldownRemainingMs`、`CastTimeMs`、`ResolvedId` 与 `NativeAcceptedTargetObjectId`。是做「精确临近满层防溢出（如 ≤ 2.5s–3.5s）」与「充能技能顺延进团辅」的唯一可靠数据源。 |
 | `AcrTimelineView` | `AEAssist4.ACR.Common` | 按 `ReferenceEquals` 零分配投影 `ICombatTimeline`：`FightRemainingMs`、`NextDowntimeInMs`、`IsBurstAllowed`、`NextAllowedBurstStartMs`、`CurrentAllowedBurstEndMs`、`IsDotBlacklisted`。让规则具备「终战前倾泻」「停手前止损/读画/转资源」「副本爆发窗服从」前瞻能力。 |
 | `TargetQuery` | `AEAssist4.ACR.Common` | 统一目标准入、射程判定、圆/扇形/直线敌人数统计；注意 **2 目标顺劈**与 **3+ 目标群攻**阈值需结合实际威力点（如绘灵白神圣/狂想、战士变身群攻、黑魔/机工双目标溅射）分别判定。 |
 | `ActionReadyQuery` / `PartyQuery` | `AEAssist4.ACR.Common` | 统一 `AoeDisabled`、升级替换 ID 解析、队员可到达/黑名单隔离。 |
@@ -89,10 +89,10 @@
    - 在 `*PriorityRuleTests` / `*CombatRunTests` 中补充新机制（爆发头等待、充能攒层、临期抢救、停手/终战倾泻）的精确单测。
    - 新增 `<Job>StrategyBenchmarkTests.cs`，以主机夹具目录中的真实轴（`free`、`lindwurm`、`m1s`、`m2s`）设定合理的回归下限。
    - 同步更新 `acr/docs/ai-acr/<job>-baseline.md`。
-4. **Release x64 五重发布门禁（合并后必跑）**：
+4. **Release x64 六步发布门禁（合并后必跑）**：
    - `dotnet build AEAssist4.sln -c Release -p:Platform=x64`（0 警告 0 错误）
    - `dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64`（0 警告 0 错误）
    - `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-acr --job <job> --acr-dir Output/Release/ACR --seeds 1,2,3 --compare artifacts/acr-eval/<job>-baseline.json --fail-below-baseline`
    - `dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor`（全通过 `TestsFailed: 0`）
    - `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --duration-sec=30`（`5/5 passed, 0 failed`）
-   - `dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks`（使用默认 10,000 帧预热 / 100,000 帧采样，禁止缩样本导致冷启动常量摊薄触发误报；所有 19 档达标且五职业决策均 `<= 64 B/frame`）
+   - `dotnet acr/test/AEAssist4.CombatRoutine.Benchmarks/bin/x64/Release/AEAssist4.CombatRoutine.Benchmarks.dll --output artifacts/CombatRoutineBenchmarks`（使用默认 10,000 帧预热 / 100,000 帧采样，禁止缩样本导致冷启动常量摊薄触发误报；所有 19 档达标且四职业决策（不含绘灵法师）均 `<= 64 B/frame`）

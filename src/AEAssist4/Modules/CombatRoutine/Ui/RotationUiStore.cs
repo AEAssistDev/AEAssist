@@ -5,11 +5,7 @@ using AEAssist4.Framework.Services;
 using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.CombatRoutine.Ui;
 
-// 持久化。本文件是 `RotationUiService` 的 `partial`，装着两类东西：
-//   ① `Session` 的那一半：五个 `AtomicJsonStore` 的持有、落盘排队、异步加载落地后的恢复回填；
-//   ② 文件本身：五个文件名常量、五个载荷 record、`StoredValue` 的值编解码、宿主偏好的默认值与校验。
-// 另两份是 `RotationUiService.cs`（值类型、服务门面、会话构造/生命周期/热键求值）与
-// `RotationUiSchema.cs`（声明面校验/冻结/合成/依赖求值）。三份都是 `partial`——拆的是文件不是类型。
+// 持久化部分：RotationUiService 的 partial，承载五个 AtomicJsonStore 的读写与恢复。
 public sealed partial class RotationUiService
 {
     // 五个持久化文件名。它们不只在建 store 时用：写入失败时面板要说出**哪个**文件没写进去，
@@ -119,12 +115,7 @@ public sealed partial class RotationUiService
             _preferenceStore.QueueSave(new(Owner.Rotation, _preferences.ToDictionary(x => x.Key.ToString(), x => StoredValue.From(x.Value), StringComparer.Ordinal)), ++_preferenceRevision);
             return true;
         }
-        // 布局的写入与其余四个文件同一条路：内存即时换新实例、落盘只入队。
-        // 载荷里的 `Revision` 与信封同步——渲染器读回来时要能说出"这是第几版布局"。
-        //
-        // **调用方必须是框架线程**：`QueueSave` 的同步前段会建目录、开 FileStream
-        // （`AtomicJsonStore.cs` 的 `QueueSave` → `WriteLoopAsync` → `CommitAsync`），
-        // 所以渲染器不在 `Draw()` 里调它，而是在自己的 `IFrameworkUpdate` 里节流后调。
+        // 布局更新（调用方须为框架线程，由渲染器在 IFrameworkUpdate 节流后调用，避免 Draw 内触发文件流）。
         public bool ApplyOverlayLayout(OverlayLayout mutated)
         {
             if (_closed || mutated is null) return false;
@@ -177,10 +168,7 @@ private void ApplyRecoveredValues()
                 MarkDeclarationsChanged();
                 _hotkeysRecovered = true;
             }
-            // 布局这一支的判据多一格：**只有真从磁盘读到**才用那份，否则当默认布局处理。
-            // `Recovery == Defaults` 表示文件不存在或读坏了，此时"默认载荷"只是 `AtomicJsonStore`
-            // 的占位，它没有窗格；拿它去 reconcile 会把所有窗格按新窗格重建——用户升级第一次进游戏
-            // 恰好遇上读盘失败时，他看到的是"布局全丢了"而不是"退回默认布局"。
+            // 仅当真正从磁盘读取成功且所有者匹配时才覆盖默认布局（Defaults 回退仅表示缺失或损坏）。
             if (!_overlayRecovered && _overlayLoad.IsCompletedSuccessfully && !_overlayDirty)
             {
                 var loaded = _overlayLoad.Result;

@@ -33,10 +33,7 @@ public static class App
     // 别各自拼一遍路径——两处算同一条路径迟早会有一处先变。
     public static string LogDirectory { get; private set; } = string.Empty;
 
-    // 构建根目录：宿主交给 Core 的那一份输出目录（`Output/Debug` 与 `Output/Release` 各一个）。
-    // `Output/Debug/Log` 与 `Output/Release/Log` 是两条同时存在的路径，"日志在哪"单独一个值答不了
-    // "现在跑的是哪一份构建"，`runtime` section 要靠这两个值把这个歧义一次答掉。
-    // 与 `LogDirectory` 同源——都是 `Initialize` 收到的那一个入参，别各自去猜 `AppContext.BaseDirectory`。
+    // 构建根目录与 LogDirectory 同源，供调试接口区分 Output/Debug 与 Output/Release 实例。
     public static string BaseDirectory { get; private set; } = string.Empty;
 
     // Core 程序集所在目录（如 `.../Core`、旧布局 `.../AEAssist4` 或模拟器目录）。
@@ -109,17 +106,9 @@ public static class App
     // Priority：越小越先执行。
     private static int GetUpdatePriority(IFrameworkUpdate update) => update.Priority;
 
-    // 每帧服务的收集：剔除环境声明排除的那些，再按 Priority 排序。
-    //
-    // 剔除发生在**收集**这一步而不是注册那一步，因为"按描述符认出是哪个实现"这条路走不通：
-    // 生成器为了让接口与具体类型解析到同一个实例，一律发"工厂解析已注册单例"的形式，而带工厂的
-    // 描述符**不记录实现类型**（`UpdatePipelineTests` 里记着这条）。要认出哪一条描述符是某个类型，
-    // 只能先把实例解析出来看它是什么类型，而试解析会触发构造函数副作用（`ModuleManager` 订阅
-    // `IChatGui.ChatMessage`、`FrameworkDispatcher` 记框架线程 id），凭空多出一次订阅。
-    // 而 `GetServices<IFrameworkUpdate>()` 本来就要构造全部实例，在这之后过滤不引入第二次构造。
-    //
-    // 抽成独立方法是为了能直接断言"排除生效且只排除它、顺序不变"——`App` 是静态门面，
-    // 为测试把它 Initialize 起来会污染全局状态（订阅 `IFramework.Update`、装 `CoreLogger`）。
+    // 收集并按 Priority 排序每帧服务（剔除环境声明抑制的服务）。
+    // 在实例化后过滤而非扫描 ServiceDescriptor：工厂描述符不记录实现类型，预解析试探又会触发构造函数副作用。
+    // 独立成纯方法便于无头测试验证过滤与排序，避免污染 App 全局静态状态。
     public static IFrameworkUpdate[] CollectUpdates(
         IEnumerable<IFrameworkUpdate> updates,
         IEnumerable<IFrameworkUpdateSuppression> suppressions)
@@ -132,13 +121,8 @@ public static class App
             .ToArray();
     }
 
-    // 逐项派发，并把每一项的异常隔离在它自己身上：一个服务抛异常不许带走本帧其余工作。
-    // 与 `FrameworkDispatcher.OnFrameworkUpdate` 排空投递队列时同一口径——那边的注释记的就是
-    // 同一个后果（"它会冒泡出 App.OnFrameworkUpdate，导致同帧所有后续 IFrameworkUpdate 被跳过"），
-    // 这个循环同样必须隔离。
-    //
-    // 失败交给 onFailure 而不是在这里直接写日志：这个方法负责"跑一遍并隔离失败"，"怎么记录"是调用方的事。
-    // 分开之后"失败带得出是哪个服务"这条可以直接断言，不必造一个捕获 IPluginLog 的假实现。
+    // 逐项派发并隔离单个服务异常，避免冒泡出 OnFrameworkUpdate 导致同帧后续每帧服务被跳过。
+    // 异常处理交给 onFailure 回调，便于单测直接断言故障服务。
     internal static void RunUpdates(IFrameworkUpdate[] updates, Action<IFrameworkUpdate, Exception> onFailure)
     {
         foreach (var update in updates)

@@ -3,13 +3,7 @@ using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine;
 
-// plan 的宿主侧编排：持有 plan 目录、激活态与本 GCD 周期的关闸状态，负责 plan 的全生命周期。
-//
-// 与 PlanStateMachine.cs 里的 ActivePlan 分工：那个是纯值状态机（刻意不持宿主引用），
-// 这里是驱动它的那一层。两者不要合并。
-//
-// 关闸状态（`_closedGcdCycle` / `_holdActivation`）搬进来的理由：它由 plan 意图写、被窗口计算读，
-// 归属分明是 plan 的，留在调度器里反而要两边各存一半。
+// plan 的宿主侧编排：持有目录、激活态与本 GCD 周期的关闸状态，驱动纯值状态机 ActivePlan。
 internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
 {
     // 同一个 plan 中止后多久才允许重新请求。取值是一秒级的"人看得见的节拍"而不是帧级：
@@ -82,16 +76,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
     public PlanRequestResult Request(PlanRequest request, long nowMs)
     {
         if (_activePlan is { State: PlanState.Active }) return PlanRequestResult.Busy;
-        // 刚中止的同一个 plan 不让立刻原样重来。
-        //
-        // 为什么必须有这道闸：plan 的触发条件写在 ACR 的 resolver 里，而对一次"提交被拒"（射程/视线/
-        // 目标失效）**作者拿不到任何回调**——`ValidateLive` 失败时不创建 attempt，于是没有执行事件。
-        // 作者因此无法为这种失败实现退避：它的条件依旧成立（比如"没有歌在唱"），只能每帧重触发。
-        // 若不节流，一个首步必然失败的 plan 会以高频节奏反复激活、重试并中止，冲掉滚动日志。
-        //
-        // 节流窗口内返回 `Busy`（"这个 plan 现在拿不到宿主"，与"已有 plan 在运行"同一个语义档），
-        // 于是 `ResolverLaneRunner` 按既有约定**继续往下扫**：低优先规则照常兜底，
-        // 循环从"空转刷日志"变成"正常打循环 + 恢复序列一秒重试一次"。
+        // 对刚中止的同一 plan 在冷却期内返回 Busy 限流，防止 ValidateLive 无回调失败导致高频重触发空转。
         if (_activePlan is { State: PlanState.Aborted } aborted
             && string.Equals(aborted.PlanKey, request.PlanKey, StringComparison.Ordinal)
             && nowMs - aborted.LastTransitionMs < ReRequestAfterAbortCooldownMs)
@@ -123,7 +108,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
     {
         if (_activePlan is { State: PlanState.Active } || frame.Header.RuntimeSessionId == 0 || frame.Header.TerritoryId == 0)
             return (null, null, false);
-        // 倒计时/战斗开始事实缺失（null）时不激活，与旧"分区不可用不激活"行为一致。
+        // 倒计时或战斗开始事实缺失时不激活。
         var encounter = frame.Encounter;
         var policy = encounter.CountdownRemainingMs is >= 0 ? PlanActivationPolicy.Countdown
             : encounter.InCombat == true && encounter.CombatElapsedMs is >= 0 ? PlanActivationPolicy.CombatStart
@@ -143,11 +128,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
         return (null, policy, false);
     }
 
-    // 倒计时的逐帧观测 + 取消处置。**必须排在 `CheckBoundaries` 之前**：步骤预算的"能不能动"
-    // 要读这一帧的取消判定，晚一帧就多烧一帧预算，也可能多出去一发动作。
-    //
-    // 取消 = 这一把没拉，整条 plan 结束；并且**撤掉这个 opener 的去重记录**——去重是按
-    // （plan, 分区, 会话）记的，不撤的话玩家重新 `/countdown` 时它再也激活不了。
+    // 倒计时观测与取消处理：必须在 CheckBoundaries 之前运行，取消时撤销该 opener 的去重记录。
     public void ObserveCountdown(in CombatFrame frame, long nowMs)
     {
         if (_activePlan is not { State: PlanState.Active } plan)

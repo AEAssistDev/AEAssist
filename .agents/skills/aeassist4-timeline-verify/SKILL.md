@@ -12,11 +12,32 @@ Use this skill to verify any `.encounter.json`, `.job.json`, or unified timeline
 Resolve the validator CLI in precedence order (`$env:AEASSIST4_TIMELINE_CLI` -> `aeassist4-skills.config.json` -> `%LocalAppData%\AEAssist4\timeline-cli.json` -> `./cli/AEAssist4.Timeline.Validator.dll` -> `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll`):
 
 ```powershell
-$SkillsCfg = Get-Content (Join-Path $PSScriptRoot "..\aeassist4-skills.config.json") -ErrorAction SilentlyContinue | ConvertFrom-Json
-$UserCfgPath = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "AEAssist4\timeline-cli.json"
-$UserCfg = Get-Content $UserCfgPath -ErrorAction SilentlyContinue | ConvertFrom-Json
-$Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath, "./cli/AEAssist4.Timeline.Validator.dll", "./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll") |
-       Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$CfgRoots = @()
+if (-not [string]::IsNullOrEmpty($PSScriptRoot)) {
+    $CfgRoots += (Join-Path (Split-Path -Parent $PSScriptRoot) "aeassist4-skills.config.json")
+}
+$CfgRoots += @(
+    "./aeassist4-skills.config.json",
+    (Join-Path $HOME ".claude\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".agents\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".gemini\antigravity\skills\aeassist4-skills.config.json"),
+    (Join-Path $HOME ".cursor\skills\aeassist4-skills.config.json")
+)
+$LocalAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath("LocalApplicationData") }
+if ($LocalAppData) { $CfgRoots += (Join-Path $LocalAppData "AEAssist4\timeline-cli.json") }
+
+$Cfgs = @($CfgRoots | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique | ForEach-Object {
+    try { Get-Content $_ -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+} | Where-Object { $_ })
+$GetCfg = { param($Key) $Cfgs | ForEach-Object { $p = $_.PSObject.Properties[$Key]; if ($p -and $p.Value) { $p.Value } } }
+
+$CliDll = @($env:AEASSIST4_TIMELINE_CLI) + @(& $GetCfg "cliDllPath") + @("./cli/AEAssist4.Timeline.Validator.dll", "Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll") |
+          Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$CliDir = if ($CliDll) { Split-Path -Parent $CliDll } else { $null }
+$ScriptsDir = @(& $GetCfg "scriptsDir") + @("./scripts", ".agents\skills\scripts") |
+              Where-Object { $_ -and (Test-Path (Join-Path $_ "render_timeline_html.py")) } | Select-Object -First 1
+$CapabilitiesDir = @(& $GetCfg "capabilitiesDir") + @(if ($CliDir) { Join-Path $CliDir "..\capabilities" }) + @("./capabilities", "Output\Release\TimelineSkills\capabilities", "Output\Debug\TimelineSkills\capabilities") |
+                   Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 ```
 
 ## Five-Level Verification Standard
@@ -34,45 +55,93 @@ $Cli = @($env:AEASSIST4_TIMELINE_CLI, $SkillsCfg.cliDllPath, $UserCfg.cliDllPath
 ### Full Verification (`L1` + `L2` + `L3` + `L4` + `L5`)
 
 ```powershell
-dotnet $Cli validate `
+dotnet $CliDll validate `
   --level=all `
   --encounter <fight.encounter.json> `
   --job <fight.job.json> `
-  --capabilities ./capabilities `
+  --capabilities $CapabilitiesDir `
   --json validation-report.json
 ```
 
-### Targeted Level Checks
+When `--capabilities` is omitted, `validate` automatically searches `./capabilities`, `<cliDir>/capabilities`, and `<cliDir>/../capabilities` (or exports from `--acr-dir`).
+
+### Targeted Level Checks & Flags
+
+`--level` accepts `L1`, `L2`, `L3`, `L4`, `L5`, `all`, or comma-separated lists (e.g., `--level=L1,L2,L3`). Running `L2`–`L5` always runs `L1` first to parse the schedule and lowered root.
 
 ```powershell
-# Structure & fingerprint only
-dotnet $Cli validate --level=L1 --encounter <fight.encounter.json> --job <fight.job.json>
+# Structure & fingerprint only (also accepts --file <path> for single-file validate)
+dotnet $CliDll validate --level=L1 --encounter <fight.encounter.json> --job <fight.job.json>
+dotnet $CliDll validate --level=L1 --file <fight.encounter.json>
 
 # Phase graph & lowering (encounter-only or paired)
-dotnet $Cli validate --level=L2 --encounter <fight.encounter.json>
+dotnet $CliDll validate --level=L2 --encounter <fight.encounter.json>
 
-# Capability binding & static CD deduction (with explicit capability manifest)
-dotnet $Cli validate --level=L3 --encounter <fight.encounter.json> --job <fight.job.json> --capabilities ./capabilities/acr-capabilities.ai.bard.json
+# Comma-separated levels with explicit job profile for L3 burst/mitigation checks
+dotnet $CliDll validate --level=L1,L2,L3 --encounter <fight.encounter.json> --job <fight.job.json> --profile <name|path> --capabilities (Join-Path $CapabilitiesDir "acr-capabilities.ai.bard.json")
 
 # Sandboxed C# script security, frame budget (<0.2ms), and ALC unload verification
-dotnet $Cli validate --level=L4 --encounter <fight.encounter.json> --job <fight.job.json> --capabilities ./capabilities/acr-capabilities.ai.bard.json
+dotnet $CliDll validate --level=L4 --encounter <fight.encounter.json> --job <fight.job.json> --capabilities (Join-Path $CapabilitiesDir "acr-capabilities.ai.bard.json")
 
 # Multi-path simulation against built ACRs
-dotnet $Cli validate --level=L5 --encounter <fight.encounter.json> --job <fight.job.json> --acr-dir ./ACR
+dotnet $CliDll validate --level=L5 --encounter <fight.encounter.json> --job <fight.job.json> --acr-dir ./ACR
 ```
+
+Additional `validate` flags:
+- `--file <path>`: single-file shorthand (`.encounter.json` routes to `--encounter`; other JSON files route to `--job`).
+- `--profile <name|path>`: optional built-in profile name or JSON path used by `L3` validation.
+- `--acr-dir <dir>`: explicit ACR root directory (required for `L5` or capability fallback when running outside a repo/root `ACR` folder).
+- `--json <report.json>`: writes the structured `ValidationReport` JSON.
 
 ### Deploy After Passing Validation
 
 ```powershell
-dotnet $Cli deploy --encounter <fight.encounter.json> --job <fight.job.json>
+dotnet $CliDll deploy --encounter <fight.encounter.json> --job <fight.job.json>
 ```
 
 ### Legacy CI Directory Mode (Preserved)
 
 ```powershell
-dotnet $Cli --dir <schedules-dir>
-dotnet $Cli --file <timeline.json>
+dotnet $CliDll --dir <schedules-dir>
+dotnet $CliDll --file <timeline.json>
 ```
+
+## `--json` Report Schema (`ValidationReport`)
+
+```json
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "encounterPath": "<path>",
+  "jobPath": "<path>",
+  "acrId": "ai.bard",
+  "levels": [
+    {
+      "level": "L1",
+      "passed": true,
+      "errorCount": 0,
+      "warningCount": 0,
+      "findings": []
+    }
+  ],
+  "findings": [
+    {
+      "level": "l3",
+      "severity": "warning",
+      "code": "...",
+      "message": "...",
+      "location": "..."
+    }
+  ],
+  "metrics": {
+    "l4AvgFrameMs": 0.012
+  },
+  "summary": "PASS levels=[L1,L2,L3,L4,L5] errors=0 warnings=0"
+}
+```
+
+- `encounterPath`, `jobPath`, `acrId`, `metrics`, and `findings[].location` are omitted when `null` (and `metrics` is populated when `L4`/`L5` emit numeric metrics).
+- `findings[].level` (`"l1"`..`"l5"`) and `findings[].severity` (`"info"|"warning"|"error"`) are camelCase enum strings; `levels[].level` is `"L1"`..`"L5"`.
 
 ## Exit Codes
 

@@ -6,11 +6,7 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调度器测试的 rotation 替身（13 个，从 `CombatSchedulerTests` 提出）。
-//
-// 基类是 `Rotation`：默认"每帧给同一个意图 + plan 永远 Wait"，其余 12 个各改一处行为
-// （计数、按脚本吐 plan 步骤、抛异常、只 Wait、命名命令重复…）。它们不是同一个替身的不同参数——
-// 每一条用的是一个具体的行为差异，合并成"一个可配置的 Rotation"会让"这条用例到底在测哪个差异"消失。
+// 调度器测试用的 rotation 替身集合：基类 `TestRotation` 每帧给固定意图且 plan 始终 Wait，其余子类各自覆盖单项行为。
 
 public class TestRotation(ActionIntent intent) : IRotationCallbackHost
 {
@@ -27,12 +23,14 @@ public class TestRotation(ActionIntent intent) : IRotationCallbackHost
     public void Dispose() { }
 }
 
+// 统计 OnUpdate 调用次数的 rotation 替身。
 public sealed class CountingRotation(ActionIntent intent) : TestRotation(intent)
 {
     public int Updates { get; private set; }
     public override void OnUpdate(ICombatFrame frame, long epoch) => Updates++;
 }
 
+// 按脚本逐步吐出 PlanStepResult（可选抛异常），resolver 侧不决策。
 public sealed class PlanRotation(IReadOnlyList<PlanStepResult> results, bool throws = false) : TestRotation(Intent(99))
 {
     private int _index;
@@ -44,8 +42,7 @@ public sealed class PlanRotation(IReadOnlyList<PlanStepResult> results, bool thr
     }
 }
 
-// 提交排序测试用：plan 那一步与 resolver 链同时给得出意图，才测得了"谁先出"。
-// 副作用是两条脚本各自独立推进：plan 侧耗尽后一直等待，resolver 侧耗尽后不再决策。
+// 提交排序测试用：plan 与 resolver 各自按独立脚本推进，耗尽后分别 Wait / NoDecision。
 public sealed class PlanAndResolverRotation(
     IReadOnlyList<PlanStepResult> planResults,
     IReadOnlyList<ResolverResult> resolverResults) : TestRotation(Intent(99))
@@ -59,8 +56,7 @@ public sealed class PlanAndResolverRotation(
         => _planIndex < planResults.Count ? planResults[_planIndex++] : PlanStepResult.Wait;
 }
 
-// 关闸测试用：plan 侧按脚本逐步给出结果，脚本耗尽后一直等待（让出本帧落到 resolver 上）；
-// resolver 侧沿用基类行为（照常返回 Intent(99)），用来验证关闸是否也挡住了非 plan 路径。
+// 关闸测试用：plan 按脚本推进并在耗尽后让出本帧，resolver 侧保持返回默认意图以验证关闸拦截。
 public sealed class ScriptedPlanRotation(IReadOnlyList<PlanStepResult> results, ResolverLane lane = ResolverLane.Ogcd) : TestRotation(Intent(99))
 {
     private int _index;
@@ -69,6 +65,7 @@ public sealed class ScriptedPlanRotation(IReadOnlyList<PlanStepResult> results, 
         => _index < results.Count ? results[_index++] : PlanStepResult.Wait;
 }
 
+// 按脚本推进 plan 并记录每次 PlanInvocation 入参的替身。
 public sealed class CapturingPlanRotation(IReadOnlyList<PlanStepResult> results) : TestRotation(Intent(99))
 {
     private int _index;
@@ -77,8 +74,7 @@ public sealed class CapturingPlanRotation(IReadOnlyList<PlanStepResult> results)
     public override PlanStepResult AdvancePlan(ICombatFrame frame, long epoch, PlanInvocation invocation) { Invocations.Add(invocation); return _index < results.Count ? results[_index++] : PlanStepResult.Wait; }
 }
 
-// 报出频率测试用：每帧都返回 Wait（等待型步骤的常态），只数 plan 回调次数。
-// 注意别叫 `Calls`：基类 `Rotation.Calls` 数的是 resolver 调用，重名会把它藏起来。
+// 仅统计 AdvancePlan 调用次数且始终 Wait 的替身（PlanCalls 避免遮蔽基类 Calls）。
 public sealed class WaitOnlyRotation() : TestRotation(Intent(99))
 {
     public int PlanCalls { get; private set; }
@@ -102,6 +98,7 @@ public sealed class TriggerPlanRotation(ResolverResult resolveResult) : TestRota
         => _step++ == 0 ? PlanStepResult.Execute(Intent(10)) : PlanStepResult.Complete;
 }
 
+// 按注册列表与预设结果序列驱动的 resolver 替身（序列项为 null 时抛异常）。
 public sealed class ScriptedRotation(IReadOnlyList<ResolverRegistration> registrations, IReadOnlyList<ResolverResult?> results) : IRotationCallbackHost
 {
     private int _index;
@@ -113,6 +110,7 @@ public sealed class ScriptedRotation(IReadOnlyList<ResolverRegistration> registr
     public void Dispose() { }
 }
 
+// 带内置序列 plan 与四条命名命令（complete/reject/request/execute）的替身。
 public class NamedRotation : IRotationCallbackHost
 {
     public string Name => "named"; public string Author => "test";
@@ -124,11 +122,13 @@ public class NamedRotation : IRotationCallbackHost
     public void Dispose() { }
 }
 
+// 声明重复命名命令的替身，用于校验注册去重/冲突拒绝。
 public sealed class DuplicateCommandRotation : NamedRotation
 {
     public override IReadOnlyList<Command> NamedCommands => [new("same"), new("same")];
 }
 
+// 录制 Enter/Exit 与执行事件序列的替身。
 public sealed class EventRotation(ActionIntent intent) : TestRotation(intent)
 {
     public List<string> Events { get; } = [];
@@ -137,6 +137,7 @@ public sealed class EventRotation(ActionIntent intent) : TestRotation(intent)
     public override void OnExecutionEvent(ExecutionEvent value, ICombatFrame frame) => Events.Add(value.AttemptState?.ToString() ?? value.Kind.ToString());
 }
 
+// 每次 OnUpdate 计数并抛出异常的替身，用于验证单帧异常隔离。
 public sealed class ThrowingUpdateRotation : TestRotation
 {
     public ThrowingUpdateRotation() : base(Intent(10)) { }

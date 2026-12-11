@@ -170,7 +170,7 @@ public static class BardAiSettings
                 step: 1,
                 sectionKey: "ai.bard.section.opener", // 起手
                 descriptionKey: "ai.bard.burst_start_gcd_hint")
-            // ── Popup 1 图标热键栏（5 单技能图标 + 3 复合宏快捷键） ──────────
+            // ── Popup 1 图标热键栏（5 单技能图标 + 3 复合宏热键） ──────────
             .AddHotkey(
                 HotkeyTroubadour,
                 "ai.bard.hotkey.troubadour", // 行吟

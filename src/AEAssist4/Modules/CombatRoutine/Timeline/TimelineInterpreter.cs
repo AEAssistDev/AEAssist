@@ -4,16 +4,9 @@ using AEAssist4.Framework.Di;
 namespace AEAssist4.CombatRoutine;
 
 /// <summary>
-/// 时间轴解释器：发布一棵节点树，逐帧推进它。
-///
-/// 推进是**同步、每帧重入**的显式状态机，不是 async 协程——宿主里裸 `await` 会让 ACR 热重载在框架线程死锁
-/// （见根 AGENTS.md 约定 4）。节点树在 <see cref="Publish(TimelinePublication, PackageSessionKey)"/> 时被
-/// 编译成扁平的深度优先数组（一个节点的整棵子树占 `[index, SubtreeEnd[index])`，但**子节点之间隔着
-/// 各自的子树**，所以子节点下标要查 `_childIndices`，不能按偏移算），运行状态是几张同长的
-/// 预分配数组，稳态推进不分配。
-///
-/// 生命周期：装载即复位；"战斗相关"（在战斗中或倒计时进行中）时启动一次，脱战复位。树自带生命周期，
-/// 所以这一层没有 mode / repeat / scope / 身份簿记。
+/// 时间轴解释器：以同步、每帧重入的显式状态机推进节点树（避免框架线程裸 await 导致死锁）。
+/// 发布时将树编译为 DFS 前序扁平数组（子树区间为 <c>[index, SubtreeEnd[index])</c>，子节点索引查 <c>_childIndices</c>），
+/// 稳态推进零分配；战斗相关时启动，脱战自动复位。
 /// </summary>
 [Service]
 public sealed class TimelineInterpreter(
@@ -41,12 +34,8 @@ public sealed class TimelineInterpreter(
     private bool[] _done = [];
     private int[] _cursor = [];
     private long[] _deadlineMs = [];
-    // 阻塞型叶子（wait / delay）在哪一帧里已经完成过：存完成时的帧号，-1 表示还没完成过。
-    // 它是一条**重入守卫**——同一个节点在一次推进里不许完成两次——"一次推进"的边界是帧。
-    // 两个构造对它的要求不同，别搞混：
-    //   - `wait` 是**电平触发的闸门**：条件成立期间每帧最多完成一次；
-    //   - `delay` 是**带时长的阻塞节点**："进入该节点之后经过指定毫秒"在每一遍都要重新成立，
-    //     所以 loop 翻轮时只对 Delay 槽位清本字段（见 Loop 那一支）。
+    // 阻塞型叶子（wait / delay）完成时的帧号（-1 = 未完成），用于同帧重入守卫：
+    // wait 为电平触发（每帧最多一次），delay 仅在有限 loop 翻轮时清零重新计时。
     private long[] _firedFrame = [];
     private long _frameIndex;
     private long _stepsThisFrame;
@@ -75,13 +64,7 @@ public sealed class TimelineInterpreter(
     /// <summary>当前变量表（只读视图）。生产代码里没有读取方，供诊断与测试用。</summary>
     public IReadOnlyDictionary<string, TimelineValue> Variables => _variableValues;
 
-    /// <summary>
-    /// 当前 run 的 generation：每次 <see cref="ResetRun"/> 递增一次。
-    ///
-    /// 它是"这条事实是不是本次 run 报的"的唯一判据——命名事实表（<see cref="RotationFactStore"/>）
-    /// 在写入时记下这个值、读取时与它比对。事实与时间轴变量一样属于**一次 run**，不是属于一次包加载：
-    /// 存储跨过每一场战斗活着，而 run 在脱战 / 换运行时会话 / 重新发布时结束。
-    /// </summary>
+    /// <summary>当前 run 的 generation：随 <see cref="ResetRun"/> 递增，供 <see cref="RotationFactStore"/> 隔离跨战斗命名事实。</summary>
     public long RunGeneration => _runGeneration;
 
     /// <summary>装载一份发布：编译节点树、校验结构与规模、复位全部运行状态与变量。</summary>
@@ -266,17 +249,8 @@ public sealed class TimelineInterpreter(
                         if (!Advance(Child(index, offset), frame, nowMs, scriptHost))
                             return false;
                     }
-                    // 一轮走完，整棵子树进入下一轮。复位分两半，**只有 `delay` 槽位**多走一步：
-                    //   1. 所有节点：清完成位、游标、截止时刻（ResetNode 的常规三件事）；
-                    //   2. `delay` 槽位额外清"本帧已触发"标记：它的契约是"进入之后经过指定毫秒"，
-                    //      每一遍都得重新起算。不清则第二遍起被上一遍的标记挡下——`delay 0` 的三轮
-                    //      循环要烧 3 帧，`delay(50)` 的 deadline 从第二遍起根本不参与判断。
-                    // **`wait` 槽位不许动这个标记**：`wait` 是电平触发的闸门，不是时长，
-                    // "条件成立期间每帧最多一次"就是它该有的样子（`WaitIsLevelTriggered...` 那条
-                    // 测试钉的就是它）；清了它，`loop(0)[wait true, action]` 会在一次 Tick 里把动作
-                    // 派发到步数上限。
-                    // **`times == 0` 的循环对 `delay` 也一样不清**：无限循环的翻轮不是"进入新一轮"，
-                    // 而是"同一轮里再进一次"，清了两条无限循环的守卫就都没了。
+                    // 翻轮复位：仅有限循环（times != 0）额外重置 Delay 的 _firedFrame 重新计时；
+                    // Wait 须保留电平重入守卫，无限循环（times == 0）不清以防单帧自旋至步数上限。
                     var finiteRepeat = times != 0;
                     for (var slot = index + 1; slot < _subtreeEnds[index]; slot++)
                     {
@@ -299,10 +273,7 @@ public sealed class TimelineInterpreter(
                 return _done[index] = true;
 
             case NodeKind.Delay:
-                // 顺序不能反：先记截止时刻、再判"本帧已完成过"。反过来就是"进入即判定不通过"，
-                // 进入的那一帧白丢（截止时刻没记上，下一帧才从头起算）。这里的 `Unset` 判定是
-                // "这一遍还没进过这个节点"，而复位点（loop 翻轮或 ResetRun）会把它清掉，所以下一遍
-                // 起会重新起算自己的毫秒数，而不是继承上一遍的截止时刻。
+                // 先记截止时刻再判重入，避免进入首帧白丢。
                 if (_deadlineMs[index] == Unset)
                     _deadlineMs[index] = nowMs + _delayMs[index];
                 // 到点 + 本帧没触发过才完成。前半是延迟语义，后半是重入守卫：`delay(0)` 的
@@ -313,11 +284,7 @@ public sealed class TimelineInterpreter(
                 return _done[index] = true;
 
             case NodeKind.Action:
-                // 一个动作节点的动作要么整批入队、要么整批留到下一帧。发布期只保证"整棵树的动作
-                // 总数 ≤ ActionCapacity"，管不住队列长度——没有让步点的有限循环会在一帧里跑完所有
-                // 轮次，每轮都入队一次，于是队列长度可以远超动作总数。所以这里必须自己兜底：
-                // 中途截断会把节点标成完成、剩下的动作永久丢掉，所以宁可整批推迟一帧。
-                // 空队列一定装得下（单节点动作数 ≤ ActionCount ≤ ActionCapacity），不会活锁。
+                // 整批入队或整体顺延下一帧（循环无让步点时队列可能大于 ActionCount），避免截断丢动作。
                 if (_dispatchedCount + _payloadCounts[index] > _dispatched.Length)
                     return false;
                 for (var offset = 0; offset < _payloadCounts[index]; offset++)
@@ -357,9 +324,7 @@ public sealed class TimelineInterpreter(
 
     private void ResetRun()
     {
-        // 换 generation 必须在这里、且只有这里：脱战、换运行时会话、重新发布三条复位路径全部收口在本方法，
-        // 于是"事实属于一次 run"与"树/变量属于一次 run"是同一个边界，不多一个也不少一个。
-        // 上一次 run 报过的事实整体作废——只报真值的 ACR 因此不会把上一场的 true 留到新一场的第一帧。
+        // 全部复位路径收口于此并递增 _runGeneration，使事实与树/变量保持同一 run 边界。
         _runGeneration++;
         _running = false;
         // 事实来源也属于这一次 run：run 结束后不再保留上一次的引用，下一次 run 只能读它自己被告知的那份。
@@ -382,14 +347,7 @@ public sealed class TimelineInterpreter(
     {
         _done[index] = false;
         _cursor[index] = 0;
-        // 这里**故意不动 `_firedFrame`**：它存的是"完成时的帧号"，本方法在两条路径上都被调用，
-        // 而两条路径对它的要求不同——
-        //   - `ResetRun`（脱战 / 换会话 / 重新发布）不需要清它：`_frameIndex` 只增不减，
-        //     新 run 的第一帧必然是新帧号，旧值天然不再相等（见 `Tick` 的 `_frameIndex++`）；
-        //   - loop 翻轮只对 **Delay 槽位**清它（见 Loop 那一支），因为"每一轮都按自己的毫秒数
-        //     阻塞"是 `delay` 的契约，而"每帧最多一次"是 `wait` 的契约。
-        // 在这里无条件清掉就等于把两条守卫一起放掉：`loop(0)[wait true]` 与
-        // `loop(0)[delay 0]` 在第一帧各派出上百个动作（Step 上限 512 是唯一的拦阻）。
+        // 刻意保留 _firedFrame：_frameIndex 只增不减使 ResetRun 自动失效旧值，而 loop 翻轮对 Delay 的清零由 Loop 分支按节点类型处理。
         _deadlineMs[index] = Unset;
     }
 
@@ -589,10 +547,7 @@ public sealed class TimelineInterpreter(
                         var item = action.Actions[offset];
                         if (!IsValidAction(item))
                             return false;
-                        // 写变量必须写这份发布自己声明过的名字。不校验的话，未声明的名字会被
-                        // ApplyPendingVariables 塞进 _variableValues，而那张表经 RotationFactStore.TryGet
-                        // 是对 ACR 可读的——等于凭一个动作节点就能给 ACR 凭空造一个"时间轴变量"。
-                        // 读变量那边不需要校验：读不到就是 Unknown，本来就安全。
+                        // 仅允许写入已声明变量，防止凭空注入新键供 ACR 经 RotationFactStore 读取。
                         if (item is TimelineVariableMutationAction mutation && !declaredVariables.Contains(mutation.Name))
                             return false;
                     }

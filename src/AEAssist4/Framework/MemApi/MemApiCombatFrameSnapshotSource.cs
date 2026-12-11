@@ -47,8 +47,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private readonly List<IBattleChara> _frameBattleCharas = new(64);
     private bool _battleCharasCaptured;
 
-    // 帧时间轴的唯一来源。用插件级单调时钟而不是自开机的 Stopwatch：日志与诊断里的 SampledAtMs
-    // 因此是"插件启动后多少毫秒"，不是让人没法读的九位数。
+    // 战斗帧时间轴唯一来源：插件级单调时钟（毫秒），避免自开机计时的九位数难以阅读。
     public long MonotonicTimeMs => clock.ElapsedMs;
 
     public CombatFrameHeader ReadHeader(long sampledAtMs)
@@ -71,9 +70,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return new CombatFrameHeader(sampledAtMs, territoryId, _runtimeSessionId);
     }
 
-    // `combat.IsMoving()` 报的是 `bool?`：读不到时是 `null`（未知），不会被压成 `false`。
-    // `false` 在别处意味着"可以放技能"，而 `PlayerSnapshot.IsMoving` 那个可空位本来就是为"未知"留的，
-    // 所以这里直接把未知传下去，不再在中间塌成乐观值（见 `MemApi/AGENTS.md` 的"读不到时取哪一侧"一节）。
+    // combat.IsMoving() 不可读时返回 null，保留未知态而非压成 false（false 意味着可放技能）。
     public PlayerSnapshot? ReadPlayer()
     {
         var player = objectTable.LocalPlayer;
@@ -276,20 +273,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             return 0;
         }
 
-        // 序号推进了但认不出是哪个动作：确认通道按动作 id 匹配，报一个 id 为 0 的事件没有意义，
-        // 所以不产出。这是少报不是错报——但**少报不是免费的**：对方那一发会挂满 3000ms 超时，
-        // 期间 GCD lane / oGCD lane 都被在途预留关着（真机上就是 3.00s / 3.68s 的 GCD 间隔）。
-        // 它若静默，日志里只会出现 10 条超时警告、0 条外部事件，
-        // 只能靠人肉对复唱组才分清"游戏没执行"与"执行了但认不出"。所以这里必须留痕。
-        //
-        // `reason=NoGroupChanged` 是这条判据的定义（整表比对下来没有任何一个组动过），**不是**"丢了一次确认"
-        // 的同义词。它有两种成因，读的时候要分开：
-        //   ① 这次推进是我们自己提交的那一发，但我们没能认出它 —— 那一发会在 3 秒后变成一条
-        //      `Combat action attempt TimedOut`（burst-shot 连发就是这一档：能不能认出它取决于基线
-        //      换 generation 的时机，见 `RecastGroupBaseline`）；
-        //   ② 这次推进根本不对应我们提交的任何动作：ACR 整段停摆（零提交）期间仍观测到过
-        //      序号推进。这一类没有 attempt 在等它，所以是无害的如实少报。
-        // 判据：紧跟着一条 `submit ok`（几十毫秒内）的 miss 属于①，离提交很远或发生在停摆期间的属于②。
+        // 序号推进但反查不出动作 ID 时不产事件，但需限流留痕以区分"游戏未执行"与"执行了但未识别"。
+        // 注意 reason=NoGroupChanged 亦可能源于 ACR 停摆期间玩家手动或原生触发动作。
         if (read.Advanced && read.ActionId == 0)
         {
             _identityMissCount++;
@@ -494,9 +479,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         _userTargetInitialized = true;
     }
 
-    // 只在玩家**换了**目标时上报一次。每帧都上报"当前目标"就成了当前目标轮询——
-    // 宿主为某个动作临时切的目标会被记成"玩家选过的"，之后 LastSelected* 会解析到一个
-    // 玩家从没点过的单位。目标记忆要的是"人点过谁"，不是"现在指着谁"。
+    // 仅在玩家主动切换目标时上报一次，避免把宿主临时切目标误记为玩家目标。
     public bool TryReadUserTargetObservation(out UserTargetObservation observation)
     {
         observation = default;
@@ -644,12 +627,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             ? entityId : null;
     }
 
-    // 读条剩余。没在读条就是"没有这件事"，报 null 而不是 0——0 会被下游读成"读条刚好走到头"。
-    // 不是角色的对象同样报 null：它们没有读条这回事。
-    //
-    // 非本地角色额外加 0.3 秒：NPC 的读条剩余上报值一贯比实际短 0.3 秒（BossMod 把这条
-    // 硬编码成 NPCFinishDelay）。按上报值算打断窗口会早 0.3 秒，也就是打断技能落在读条结束之后。
-    // 玩家自己的读条不加——玩家读条剩余是滑步窗口的依据，多 0.3 秒会把滑步起点算错。
+    // 非本地角色额外加 0.3s（游戏上报的 NPC 读条剩余固定短约 0.3s），玩家自身不加以免偏移滑步窗口。
     private static uint? CastingActionId(in CastInfo? cast) => cast is { IsCasting: true } value ? value.ActionId : null;
 
     private static long? CastRemainingMs(in CastInfo? cast, bool local)

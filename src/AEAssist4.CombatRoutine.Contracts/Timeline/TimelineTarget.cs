@@ -15,15 +15,7 @@ public sealed class TimelineTarget
     /// <param name="targetable">可选中区间；空 = 整个存活期都可选中。</param>
     /// <param name="bnpcNameId">可选的 BNpcNameId，辅助绑定。</param>
     /// <param name="name">可选的人读名字，不参与绑定。</param>
-    /// <param name="objectId">
-    /// 可选的**显式绑定**：非 0 时直接绑到这个 live ObjectId，不再按 <paramref name="dataId"/> 找。
-    ///
-    /// <para>
-    /// 实战路径永远走 DataId——ObjectId 每次进本都会变。显式绑定是给**已经知道目标是谁**的合成世界用的：
-    /// 重放把日志观察到的按 actor 可选中区间落回训练跑道的实体上，而训练跑道的主目标/第二 boss 是同一份
-    /// 木桩模板铺出来的（DataId 相同），靠 DataId 分不出谁是谁。
-    /// </para>
-    /// </param>
+    /// <param name="objectId">可选显式绑定的 live ObjectId；非 0 时跳过 <paramref name="dataId"/> 匹配（供同模板多目标合成世界使用，实战路径恒为 0）。</param>
     public TimelineTarget(
         string id,
         uint dataId,
@@ -37,8 +29,7 @@ public sealed class TimelineTarget
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(targetable);
-        // 显式绑定时 DataId 可以欠奉：那个 id 只用来"按种类找 live actor"，而这条目标已经指名道姓了。
-        // 反过来，两者都没有就没法绑定，那种目标进了世界也只能是一具空壳。
+        // 显式按 ObjectId 绑定时允许 DataId 为 0；两者皆为 0 则无法绑定任何实体。
         if (dataId == 0 && objectId == 0)
             throw new ArgumentOutOfRangeException(nameof(dataId), dataId, "DataId must be non-zero unless the target is bound by ObjectId.");
         if (spawnMs < 0)

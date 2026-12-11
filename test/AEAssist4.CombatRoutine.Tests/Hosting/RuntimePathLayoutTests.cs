@@ -3,7 +3,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 运行时路径布局解析：验证开发布局、云端托管运行时布局、全新真机布局与旧布局兜底的路径分离。
+// 运行时路径布局解析：验证开发布局、云端托管运行时布局、全新真机布局与传统布局兜底的路径分离。
 public sealed class RuntimePathLayoutTests
 {
     [Fact]

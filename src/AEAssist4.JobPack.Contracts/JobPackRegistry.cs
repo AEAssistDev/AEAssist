@@ -3,10 +3,8 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack;
 
-// 职业包注册表：宿主启动时注册全部包，读侧走无锁不可变快照 O(1) 查表，写侧在锁内 Copy-On-Write 发布新快照。
-// 同一职业/同一种量谱只保留最后一次注册（测试里 Clear 后重新注册是常态），替换与注销均同步清理双向索引。
-// 豁免 AEAS0011：注册/注销发生在启动与测试重置，测试宿主会并行跑多个 collection 并发写，
-// 写锁仅序列化快照重建，读侧全程无锁（Justification 只用 ASCII，AEAS0001 禁中文字面量）。
+/// <summary>职业包注册表：写侧锁内 Copy-On-Write 发布不可变快照，读侧无锁 O(1) 查表，同职业/量谱后注册覆盖前者。</summary>
+// 豁免 AEAS0011：启动与测试并行重置时在锁内发布快照，读侧全程无锁。
 [SuppressMessage("AEAssist4", "AEAS0011",
     Justification = "Register/Unregister/Clear run at startup and in parallel test collections; writers serialize copy-on-write snapshot publication while readers are lock-free.")]
 public static class JobPackRegistry

@@ -14,18 +14,18 @@ public interface INamedValueSink
     bool TryGet(string name, out SettingValue value);
 }
 
-/// <summary>回调期只读上下文基面；仅在当前 callback 内有效，由受信任约定保证。</summary>
+/// <summary>回调期只读上下文基面；仅在当前 callback 内有效。</summary>
 public interface ICallbackContext
 {
+    /// <summary>当前执行 epoch。</summary>
     long ExecutionEpoch { get; }
+    /// <summary>当前回调调用身份。</summary>
     InvocationIdentity Invocation { get; }
-    /// <summary>按 key 取本帧的设置值；该 key 没声明过时返回 false。作者别直接用这个，用 ReadBool/ReadInt 等扩展方法。</summary>
+    /// <summary>按 key 取本帧的设置值；该 key 未声明时返回 false（作者请使用 ReadBool/ReadInt 等扩展方法）。</summary>
     bool TryGetSetting(string key, out SettingValue value);
 
     /// <summary>
-    /// 写入一条本 rotation 用 <c>Rotation.Facts</c> 声明过的命名事实。名字没声明过、值种类与声明不符时
-    /// 抛设置读取异常——和读设置一样，作者写错要立刻炸出来，不能静默丢弃。
-    /// 写入的值在**下一帧**才对时间轴可见（OnUpdate 在时间轴之后跑）。
+    /// 写入一条在 <c>Rotation.Facts</c> 声明过的命名事实（未声明或类型不符时抛异常）；写入值在下一帧对时间轴可见。
     /// </summary>
     void SetFact(string name, SettingValue value) { }
     /// <summary>读当前的命名值：本 rotation 声明的事实，或时间轴变量。没有时返回 false。</summary>
@@ -39,9 +39,13 @@ public interface IResolverContext : ICallbackContext
 /// <summary>仅在 plan 当前调用内有效的上下文。</summary>
 public interface IPlanContext : ICallbackContext
 {
+    /// <summary>本次 plan 激活的唯一 ID。</summary>
     ActivationId ActivationId { get; }
+    /// <summary>当前步骤键。</summary>
     string StepKey { get; }
+    /// <summary>上一调用结果。</summary>
     PlanPreviousOutcome PreviousOutcome { get; }
+    /// <summary>当前重试次数。</summary>
     int RetryCount { get; }
 }
 /// <summary>仅在 named command 当前调用内有效的上下文。</summary>
@@ -115,7 +119,7 @@ public abstract class CallbackContext : ICallbackContext
     }
     public void SetFact(string name, SettingValue value)
     {
-        // 没有命名值面只可能是测试/基准造的最小上下文；真作者写错了在 sink 里抛设置读取异常，不在这里。
+        // 未绑定命名值面（测试/最小上下文）时显式抛异常。
         if (_named is null)
             throw new InvalidOperationException("This callback context has no named-value sink.");
         _named.SetFact(name, value);
@@ -143,10 +147,9 @@ public delegate void LifecycleUpdateCallback(ICombatFrame frame, ILifecycleConte
 /// <summary>执行事件的固定回调签名。</summary>
 public delegate void ExecutionEventCallback(ExecutionEvent executionEvent, ICombatFrame frame, IExecutionEventContext context);
 
-/// <summary>ACR 自定义 tab 能拿到的唯一宿主能力：只读文案解析。
-/// 作者引用不到宿主侧承载翻译的那个门面（它属于 Core），所以本地化文案只能由宿主代查。
-/// 这个面是故意封闭的——只有按文本 id 取显示字符串两条重载，不暴露 renderer、宿主服务、
-/// 帧、动作提交，也不携带任何会话标识。想扩它之前先想清楚是不是在把它变成"通用宿主 context"。</summary>
+/// <summary>
+/// ACR 自定义 tab 的只读文案解析上下文；仅提供按文本 ID 解析本地化文案的重载，不暴露宿主服务、帧或提交入口。
+/// </summary>
 public interface ICustomUiTabContext
 {
     /// <summary>按文本 id 取当前语言的显示文案。词条不存在时原样返回 id（与宿主 i18n 的回退一致），不抛异常。</summary>

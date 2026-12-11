@@ -4,23 +4,12 @@ using Dalamud.Bindings.ImGui;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
-// 热键图标的解析顺序，只此一份：面板热键页与战斗浮层都从这里取图。
-//
-// 抽出来的理由是"两处各写一遍必然写歪一次"：这条顺序（作者声明的文件 → 图标 id → 动作 id →
-// 绑定反查的动作）是契约的一部分（`openspec/specs/combat-routine-hotkeys/spec.md` 与
-// `docs/combat-routine-package-authoring.md` 的图标一节），而它在界面上出错时**不报错**——
-// 只是某个热键没有图标、退回文本，没有任何日志。
-//
-// 图标只是展示层：取不到就返回 null，调用点画文本，派发行为一点不变。
+// 热键图标的唯一解析路径（面板热键页与战斗浮层共用）：
+// 解析顺序为 IconFile → IconId → IconActionId / PriorityRequest 绑定反查的动作图标。
+// 取不到时返回 null 由调用方退回文本，不影响派发行为。
 internal static class HotkeyIconResolver
 {
-    // 一个热键指向的动作 id：用于查技能图标，也用于图标皮肤上的冷却与充能。
-    //
-    // 作者显式声明的 `IconActionId` 优先——绑 `Mutation` / `Command` 的热键没有 `PriorityRequest`
-    // 可反查，而作者清楚这条热键说的是哪个技能。0 是"没有单一动作"的诚实答案，不是错误。
-    //
-    // 参数是拆开的两样而不是 `RotationHotkey`：浮层手上只有从声明里抄下来的那份投影
-    // （`OverlayItem`），拼一个只为传参的假热键会让"哪几个字段真的参与了判定"变得看不出来。
+    // 解析热键对应的动作 id（IconActionId 优先，其次反查 PriorityRequest）；无单一动作时返回 0。
     internal static uint ActionIdFor(RotationUi definition, ActionCatalog catalog, uint iconActionId, Binding? binding)
         => iconActionId > 0
             ? iconActionId

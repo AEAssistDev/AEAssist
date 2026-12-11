@@ -5,13 +5,10 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.Framework.Windows;
 
-// 布局 reconcile：把"磁盘上那一份"与"作者这一版声明的窗格及独立面板"对起来。纯函数，无 I/O、无 ImGui。
-//
-// 语义是四句话：
-// ①**v2 自动迁移至 v3**（保留已有窗格/主色/穿透，补齐 v3 样式与独立面板默认值）；
-// ②**用户的改动一律保留**（顺序、显隐、位置、锁定、透明度、样式参数与独立面板弹出状态）；
-// ③不再被声明的项与独立面板静默退出；
-// ④新项按声明序追加到末尾，新窗格与新独立面板使用声明默认值且位置互不重叠。
+// 布局 reconcile 纯函数（无 I/O、无 ImGui）：对齐磁盘存档与当前声明的窗格/独立面板：
+// ① v2 存档自动升级至 v3（保留已有窗格/主色/穿透，补齐 v3 样式与独立面板默认值）；
+// ② 保留用户已调整的顺序、显隐、位置、锁定、透明度、样式参数与独立面板弹出状态；
+// ③ 移除不再声明的项与面板；④ 新增项追加至末尾，新窗格/面板使用互不重叠的默认坐标。
 internal static class OverlayLayoutReconcile
 {
     internal static OverlayLayout Apply(OverlayLayout? stored, IReadOnlyList<OverlayPane> declared, SettingsOwner owner)
@@ -81,7 +78,7 @@ internal static class OverlayLayoutReconcile
         };
     }
 
-    // 将旧版 Schema v2（或更早版本）载荷显式升级为 v3，保留所有 v2 用户状态并赋予 v3 默认参数。
+    // 将 Schema v2（或更早版本）载荷升级为 v3，保留所有用户状态并赋予 v3 默认参数。
     internal static OverlayLayout? UpgradeFromV2IfNeeded(OverlayLayout? stored)
     {
         if (stored is null || stored.SchemaVersion >= OverlayLayoutLimits.SchemaVersion)

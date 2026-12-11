@@ -3,8 +3,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// v12 生命周期拆分的网：三个时机互相独立、ClearDelegates 清干净、诊断身份不漂。
-// 拆分本身（通知不收帧、更新收非空帧）由 ContractsAbiPhaseOneTests 的 delegate 签名断言钉住。
+// 生命周期回调回归：三个时机互相独立、`ClearDelegates` 清空委托根、诊断身份稳定。
+// 签名差异（通知不收帧、更新收非空帧）由 `ContractsAbiPhaseOneTests` 覆盖。
 public sealed class LifecycleCallbackTests
 {
     [Fact]
@@ -57,8 +57,7 @@ public sealed class LifecycleCallbackTests
     [Fact]
     public void LifecycleCallbacksKeepStableInvocationIdentity()
     {
-        // Invocation 的 key 是诊断身份，历史上是 "Enter"/"Exit"/"update"。这里把它钉住：
-        // 拆分后有人把字面量换成 nameof(OnEnter) 之类，历史诊断就对不上了，且不会有别的测试报警。
+        // Invocation 的 key 为稳定诊断身份（"Enter"/"Exit"/"update"），不得改为 nameof(...) 导致诊断键变更。
         var registry = new PackageInvocationRegistry();
         var sessionKey = PackageSessionKey.Create("test");
         registry.RegisterSession(sessionKey, () => { });

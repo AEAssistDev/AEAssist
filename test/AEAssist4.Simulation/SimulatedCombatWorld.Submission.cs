@@ -104,13 +104,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     // ── IMemApiAction ───────────────────────────────────────────────
-    //
-    // 它与帧里的动作状态分区是同一个子系统的两个视图：提交改的是这一份状态，帧读的也是这一份。
-    // 分成两个持有者就会出现"提交之后帧里看到什么"与"提交之后 IsReady 返回什么"各算各的——
-    // 那正是这个变更要修的根源。
-    //
-    // 未声明动作的口径：五个就绪读数一律 false，`TryUseAction` 返回带动作 id 的失败。两个"还要多久"的
-    // 读数为"读不到"时返回正无穷而不是 0——0 会被读成"现在就能按"，那正是要修掉的毛病。
+    // 与帧动作状态分区共享同一份内部状态；未声明动作就绪读数返回 false，冷却时长返回正无穷（避免 0 被误判为就绪）。
 
     /// <summary>"读不到"的时长读数。正无穷是"等不到"，语义上明确；0 是"现在就行"，是最危险的错答案。</summary>
     private const float UnavailableDurationMs = float.PositiveInfinity;
@@ -137,15 +131,10 @@ public sealed partial class SimulatedCombatWorld
     // 内部要再走一遍替换解析与二分查找）。链在走完、遇到等级门或即将重复访问动作时停止。
     private bool IsLevelEnoughFor(in SimulatedActionSpec spec) => EffectivePlayerLevel >= spec.Level;
 
-    // 学会了没有 = 表里有这条规格（含替换解析）且玩家等级到了规格的门槛。真机上这一位是
-    // `GetActionStatus(...) != 559`（`MemApiAction.cs:46-49`）。
+    // 已学会判定：规格存在（含替换解析）且满足等级门槛（对应 `MemApiAction.IsUnlocked` 的 `GetActionStatus != 559` 语义）。
     public bool IsUnlocked(uint spellId) => TryFindSpec(spellId, out var spec) && IsLevelEnoughFor(spec);
 
-    // 等级是世界本来就持有的字段（`SimulatedPlayer.Level`，`--level=N` 与 `SetPlayerLevel` 都能改），
-    // 所以按它门控不是在编数据——"等级不够"这条分支用的是真输入，不是为凑一条 false 编出来的等级。
-    //
-    // 落差：真机上 `IsUnlocked` 与 `IsLevelEnough` 是两个彼此独立的读数，这里两者同源（都由
-    // "表里有没有 + 等级够不够"决定）。这个落差记在 `AGENTS.md` 里。
+    // 模拟环境下 `IsLevelEnough` 与 `IsUnlocked` 同源（均由规格存在性 + 等级门槛决定）。
     public bool IsLevelEnough(uint spellId) => IsUnlocked(spellId);
 
     public bool IsActionOffCooldown(uint spellId) => TryFindSpec(spellId, out var spec) && RecastReadyInMs(spec) <= 0;

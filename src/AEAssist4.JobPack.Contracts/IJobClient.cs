@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.JobPack;
 
-// 一个职业在真机侧的读数面：把宿主的量谱来源转换成契约载荷，并给出调试/时间轴读取所需的字段表。
+/// <summary>职业在真机侧的读数面：将宿主量谱来源转为契约载荷，并提供调试与时间轴查询字段。</summary>
 public interface IJobClient
 {
     /// <summary>读本职业量谱；当前分区不可读或形状不认识时返回 false。</summary>
@@ -27,8 +27,8 @@ public interface IJobClient
     IReadOnlyList<string> TimelineGaugeFields => [];
 }
 
-// 一个量谱字段的钳位上界：FieldId 为强类型字段标识，Field 为诊断日志展示名。
+/// <summary>量谱字段钳位上界声明（<c>FieldId</c> 为强类型字段标识，<c>Field</c> 为诊断展示名）。</summary>
 public sealed record JobGaugeBound(SimulatedGaugeFieldId FieldId, string Field, int Max);
 
-// 调试面板的一行：key 是展示名，Read 从载荷里取值（取不到给 null）。
+/// <summary>调试面板字段读取条目（<c>Key</c> 为展示名，<c>Read</c> 从载荷取值）。</summary>
 public sealed record JobStatsDebugField(string Key, Func<JobGaugePayload, object?> Read);

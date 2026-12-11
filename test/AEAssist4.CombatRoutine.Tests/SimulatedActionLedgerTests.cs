@@ -8,10 +8,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 世界侧的"哪些动作被成功提交过"账：`--combat-run` 的验收要读它。
-//
-// 这份账在世界侧的理由是它随战斗变化：`--combat-run` 要读"本场推演里哪些动作被成功提交过"，
-// 而模拟器不得持有会随战斗变化的状态（`test/AEAssist4.Simulator/AGENTS.md` 的约定 6）。
+// 世界侧成功提交动作记录：`--combat-run` 验收读取用（由世界侧持有，模拟器不保留可变战斗状态）。
 public class SimulatedActionLedgerTests
 {
     [Fact]
@@ -43,7 +40,7 @@ public class SimulatedActionLedgerTests
         Assert.Equal(0, world.UsedActionCount(98));
     }
 
-    // 换场景（`Reset`）要把账清回零，与其余战斗态一致——否则上一场的提交会算进这一场的"用过哪些"。
+    // 换场景（`Reset`）必须清空记录，与其余战斗状态一致。
     [Fact]
     public void ResetClearsTheLedger()
     {

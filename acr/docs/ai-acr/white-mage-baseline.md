@@ -17,20 +17,20 @@
 - **时间轴字段**：百合在 `jobGauge` 中使用 `lily`、`bloodLily`、`lilyRemainingMs`（满百合时剩余时间为 0）。
 - **当前边界**：离线模拟以显式血线输入验证选招，未建治疗量/护盾吸收对账与训练模型。
 
-## 策略评估基准（`eval-acr --job whm --seeds 1,2,3`）
+## 策略评估基准快照（`eval-acr --job whm --seeds 1,2,3`）
 
-| 指标 | 基线（baseline） | 当前（final） | 变化 |
-|---|---:|---:|---:|
-| Mean rPPS | 218.24 | 227.30 | +9.06 (+4.15%) |
-| Mean Contribution | 92780.8 | 97724.7 | +4943.9 (+5.33%) |
-| Support Window Share | 24.42% | 27.81% | +3.39pp |
-| Dia Uptime | 94.50% | 96.93% | +2.43pp |
-| Misery In Support | 2.38% | 37.04% | +34.66pp |
-| Glare IV In Support | 90.00% | 93.33% | +3.33pp |
-| Assize CPM | 1.52 | 1.54 | +0.02 |
-| Lily Overcap | 16466.67ms | 183.33ms | -16283.34ms |
-| Expired Sacred Sight | 0.00 | 0.00 | 0.00 |
-| Failed Actions | 0 | 0 | 0 |
+| 指标 | 当前基线 |
+|---|---:|
+| Mean rPPS | `227.30` |
+| Mean Contribution | `97724.7` |
+| Support Window Share | `27.81%` |
+| Dia Uptime | `96.93%` |
+| Misery In Support | `37.04%` |
+| Glare IV In Support | `93.33%` |
+| Assize CPM | `1.54` |
+| Lily Overcap | `183.33ms` |
+| Expired Sacred Sight | `0.00` |
+| Failed Actions | `0` |
 
 ## 验证
 

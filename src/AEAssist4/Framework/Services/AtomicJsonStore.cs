@@ -83,9 +83,7 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
         _json.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
     }
 
-    // 下面这几个出口返回 ContextFreeTask：ACR 重载路径会在框架线程上同步等待这条链
-    // （RotationManager 的 GetAwaiter().GetResult()），续体一旦被捕获回框架线程就是死锁。
-    // 用返回类型把“不捕获”钉在签名上，调用方不必逐个记得写 ConfigureAwait(false)。
+    // 返回 ContextFreeTask：ACR 重载路径会在框架线程同步等待此链，防止续体被捕获回框架线程导致死锁。
     public async ContextFreeTask<AtomicJsonLoadResult<T>> LoadAsync(CancellationToken cancellationToken = default)
     {
         var main = await TryLoadAsync(_main, AtomicJsonRecoveryKind.Main, cancellationToken).ConfigureAwait(false);
@@ -108,9 +106,8 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
             if (revision < _highestQueuedRevision) return new(AtomicJsonSaveKind.RejectedStale, revision);
             _pending = new(payload, revision, cancellationToken);
             _highestQueuedRevision = revision;
-            // 写循环放到池线程：`CommitAsync` 的同步前段（建目录 + `new FileStream(WriteThrough)`）
-            // 在框架线程上实测 ~0.9 ms，而 `QueueSave` 的调用点全是帧内热路径（改设置、拖浮层、
-            // 记到新 AoE）。写循环本身单写者、顺序由锁与 `_pending` 保证，换线程不换语义。
+            // 写循环放到池线程：CommitAsync 的建目录与 WriteThrough 打开在框架线程约耗时 0.9ms，
+            // QueueSave 全在帧内热路径调用；由锁与 _pending 保持单写者与修订顺序。
             if (!_running)
             {
                 _running = true;
@@ -196,19 +193,8 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
                         };
                     }
 
-                    // 失败状态变化时打一条 Error（带文件路径与异常类型）。这是用户唯一的线索：
-                    // `QueueSave` 在落盘之前就返回 Accepted，内存快照里还是刚改的新值，界面看起来
-                    // 一切正常，重启才发现设置回退了——没有这条日志，失败与成功无从区分。
-                    //
-                    // 判"要不要打"的键是"哪个文件 + 哪种失败"这一对（`FailureKey`），取的是上一次
-                    // 记录下来的状态，而不是另设一个"已经报过了"的布尔位：布尔位会把"先 IOException、
-                    // 后 JsonException"这第二次**不同的**失败一起吞掉。同类型的重复失败只降到 Debug——
-                    // 每次编辑都会重新拉起写循环，不挡就是刷屏，而主日志的 async sink 满了是静默丢行，
-                    // 会把别的线索一起丢掉。成功一次后 LastFailure 被清成 null，下一次失败自然又算一次
-                    // 变化，不需要额外复位门控。
-                    //
-                    // 日志在锁外打：Error 那一路 sink 是**同步落盘**的，握着 _gate 打会让框架线程上的
-                    // `QueueSave` 跟着一起等。
+                    // 仅在（文件 + 异常类型）变化时记录 Error（避免重复落盘失败刷屏导致 async sink 丢行）；
+                    // 日志必须在锁外打印，因为 Error 级走同步落盘，握锁打印会阻塞框架线程上的 QueueSave。
                     if (!string.Equals(FailureKey(previousFailure), FailureKey(failure), StringComparison.Ordinal))
                         CoreLogger.Error($"JSON store write failed: {_main} ({failure})");
                     else if (CoreLogger.IsDebugEnabled)
@@ -223,11 +209,7 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
         }
     }
 
-    // 失败去重的键："哪个文件 + 哪种失败"。`_main` 在实例生命周期里不变，所以这一对实际只会因
-    // 失败类型变化而变化——带上路径是为了让"状态变成共享的"这类改动退化成静默丢日志时能被测试抓住。
-    //
-    // 两个文件是**两个 store 实例、两份 `_state`**，因此各自的第一条失败都会各打一条 Error（同一个
-    // 异常类型也一样）：回归网 `RotationUiTests.TwoFilesFailingWithTheSameExceptionEachGetTheirOwnErrorLine`。
+    // 失败去重键（文件路径 + 异常类型），确保不同文件各自独立首报 Error。
     private string FailureKey(string? failure) => failure is null ? string.Empty : $"{_main}|{failure}";
 
     private async Task CommitAsync(Candidate candidate, CancellationToken cancellationToken)

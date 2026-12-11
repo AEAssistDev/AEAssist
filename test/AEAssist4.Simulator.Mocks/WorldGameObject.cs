@@ -15,20 +15,8 @@ using WorldRow = Lumina.Excel.Sheets.World;
 
 namespace AEAssist4.Simulation;
 
-// 世界实体在 Dalamud 对象形状下的门面（`IGameObject` → `ICharacter` → `IBattleChara` → `IPlayerCharacter`）。
-//
-// 它们不是"读的世界快照"，而是"世界的视图"：每个对象只持有 `(世界, objectId)` 一对，成员被读到时才去
-// 世界里现查那一条记录——不缓存任何字段副本。缓存会立刻造出第二个状态源，而"同一批事实只有一个出处"
-// 正是这套模拟的立身之本。代价是每个成员多一次线性查找（实体表、队伍表都是定长小表），换来的是
-// "世界推进之后同一个 objectId 的读数跟着变，不需要任何同步步骤"。
-//
-// 世界没有的事实报默认值，不编一个（判据同 `MemApiInterface/AGENTS.md` 约定 7）：位置读不到报
-// `Vector3.Zero`、装饰数据报全零、`Address` 报 0——最后这个尤其要紧：
-// 0 不是可用的地址，谁拿它去解引用谁就错，撞内存的成员一律走窄口子或被整体替换（见归属表）。
-//
-// 唯一的例外是 `StatusList`：Dalamud 的 `StatusList` 没有公开构造函数（只有 `(nint)` 与 `(void*)` 两个
-// 非公开的），构造不出来，所以它明确抛而不是返回 null——状态都在帧的 `StatusSnapshot` 里，模拟环境下
-// 读它是走错了路，早炸比晚炸好。
+// 世界实体在 Dalamud 对象形状下的无缓存视图（`IGameObject` → `ICharacter` → `IBattleChara` → `IPlayerCharacter`）。
+// 仅持有 `(world, objectId)`，每次读取实时查世界以保持单源事实；`Address` 恒为 0，`StatusList` 显式抛 `NotSupportedException`（状态应从帧 `StatusSnapshot` 读取）。
 public class WorldGameObject(SimulatedCombatWorld world, ulong objectId) : IGameObject
 {
     private readonly SimulatedCombatWorld _world = world;
@@ -243,22 +231,14 @@ public readonly record struct WorldObjectFacts(
     string Name,
     ulong? CurrentTargetObjectId)
 {
-    // 从帧中的敌对、战斗标记投影；未建模的其他位为空。
+    // 从帧中的敌对与战斗标记映射；未建模的其余位保持为 None。
     public StatusFlags StatusFlags { get; init; }
 }
 
-// 世界 → 对象层字段的唯一一处翻译。
-//
-// 身份（ObjectId / EntityId）：这个仓里两者是同一个游戏实体 id（`EntitySnapshot.ObjectId` 在真机上
-// 填的就是 `gameObject.EntityId`，见 `MemApiCombatFrameSnapshotSource.cs:370`），所以这里报的是同一个值。
-//
-// 分类 → `ObjectKind`：真实采样器的方向是"`ObjectKind == BattleNpc` → 敌对"，其余（且在队伍里）→ 队友、
-// 否则友好（`MemApiCombatFrameSnapshotSource.cs:418-425`）。逆映射只能把"非敌对"归到 Pc——模拟环境里的
-// 友好实体就是本地玩家/队友这一类。要区分"友好的非玩家单位"得给 `SimEntity` 加一个显式的 `ObjectKind`，
-// 今天没有这个需求。
-//
-// 读取来源的优先级：本地玩家读玩家记录（不是实体记录）——帧的玩家分区与 `IMemApiClient` 读的都是
-// 那一份，对象层必须同源，否则同一批事实又要有两个答案。其余 id 先查实体表，再查队伍表。
+// 世界数据到对象层字段的唯一翻译入口。
+// `ObjectId` 与 `EntityId` 共用同一游戏实体 ID（与 `MemApiCombatFrameSnapshotSource` 一致）；
+// `ObjectKind` 由实体声明或分类推算（敌对 → `BattleNpc`，其余 → `Pc`）。
+// 本地玩家优先读取玩家记录，保持与 `IMemApiClient` 及帧玩家分区同源；其余 ID 依次查实体表与队伍表。
 public static class WorldObjectReader
 {
     public static bool Exists(SimulatedCombatWorld world, ulong objectId) => TryRead(world, objectId, out _);

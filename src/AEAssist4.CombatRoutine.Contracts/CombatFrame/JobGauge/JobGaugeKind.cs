@@ -1,11 +1,8 @@
 ﻿namespace AEAssist4.CombatRoutine.Contracts;
 
-// 职业量谱种类：覆盖当前全部 22 个战斗职业（含青魔）。
-// 宿主按当前 JobId 选择对应载荷，一帧只填一个职业的槽位，不得用其他职业数据伪装。
-// 除青魔法师外，每个成员都对应 JobGaugePayload 上一个同名的可空槽位；
-// 青魔没有槽位，因为游戏侧没有这个量谱分区（见 JobGaugePayload 的说明）。
-// 这里说的是"分区名字"，不是"每个成员都必然可读"：当前职业没有分区（基础职业、能工采集匠、青魔）
-// 或读取失败时，帧上的量谱载荷是缺失的，不是空载荷。
+/// <summary>
+/// 职业量谱种类（覆盖 22 个战斗职业）；除 <see cref="BlueMage"/> 外均对应 <see cref="JobGaugePayload"/> 的同名可空槽位。
+/// </summary>
 public enum JobGaugeKind : byte
 {
     /// <summary>骑士量谱。</summary>

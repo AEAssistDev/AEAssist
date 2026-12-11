@@ -9,7 +9,7 @@ namespace AEAssist4.Simulation;
 /// </summary>
 public sealed class FightScheduleFile
 {
-    /// <summary>本构建读写的 schema 版本（直切 v4）。</summary>
+    /// <summary>当前支持的 schema 版本（v4）。</summary>
     public const int CurrentSchemaVersion = 4;
 
     /// <summary>合法的证据类别（`fflogs` = 日志标定，其余与机制 profile 同一套词汇）。</summary>

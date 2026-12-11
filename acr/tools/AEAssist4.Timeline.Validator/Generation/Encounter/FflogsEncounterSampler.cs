@@ -14,7 +14,7 @@ public sealed record FflogsEncounterSampleRequest
     /// <summary>显式指定的报告列表（格式：<c>code:fightId</c>）。</summary>
     public IReadOnlyList<ReportFightRef> ExplicitReports { get; init; } = [];
 
-    /// <summary>离线缓存目录；命中缓存时零网络确定性读取，在线抓取时同时写入该目录。</summary>
+    /// <summary>离线缓存目录；命中缓存时零网络确定性读取，在线捕获时同时写入该目录。</summary>
     public string? CacheDir { get; init; }
 
     /// <summary>每个击杀时长桶（Fast/Median/Slow）采样的战斗数量。</summary>
@@ -40,13 +40,8 @@ public sealed record FflogsEncounterSampleRequest
 }
 
 /// <summary>
-/// FFLogs 多日志采样器：
-/// <list type="bullet">
-/// <item>支持确定性离线 <c>--cache-dir</c> 直接读取本地缓存战斗包；</item>
-/// <item>支持 <c>--reports=code:fight,...</c> 显式抓取；</item>
-/// <item>支持 <c>worldData.encounter(id: $encounterId).fightRankings</c> 按 P5–P15 / P40–P60 / P85–P95 分桶采样；</item>
-/// <item>抓取敌方事件（<c>hostilityType: Enemies</c>）与玩家承伤（<c>includeResources: true</c> 读取 Boss 血量）。</item>
-/// </list>
+/// FFLogs 多日志采样器：支持离线 <c>--cache-dir</c> 读取、显式 <c>--reports=code:fight,...</c> 捕获、
+/// 按 P5–P15 / P40–P60 / P85–P95 分桶采样，以及捕获敌方事件（<c>hostilityType: Enemies</c>）与玩家承伤（读取 Boss 血量）。
 /// </summary>
 public sealed class FflogsEncounterSampler
 {
@@ -225,7 +220,7 @@ public sealed class FflogsEncounterSampler
 
         var cacheDir = string.IsNullOrWhiteSpace(request.CacheDir) ? null : Path.GetFullPath(request.CacheDir);
 
-        // 若未指定显式报告且未请求在线 encounter 抓取，或者缓存目录已存在确定性样本且无显式在线凭据需求：
+        // 未指定显式报告且未请求在线 encounter 捕获时，直接读取离线缓存：
         if (request.ExplicitReports.Count == 0 && request.EncounterId is null)
         {
             if (cacheDir is null)

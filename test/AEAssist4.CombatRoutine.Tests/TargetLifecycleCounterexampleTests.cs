@@ -9,12 +9,8 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 手算反例，专打目标实例生命周期：两个 boss 交替、add 消失后以新实例回来、
-// 一个目标不可选中而另一个照常可选。每一条都把期望值算在注释里，断言直接比那个数。
-//
-// 与 `SimulatedCombatWorldTimelineTests` 的分工：那一批守"边沿是否按声明发生"（布尔与存在性），
-// 这一批守"发生了以后账上算出多少"（威力与事件归属）。两者都要，少任何一个都可能让对账表
-// 把两类缺口混成一类——比如把"新实例的 DoT 被算到旧实例头上"读成"世界多打了一发"。
+// 目标实例生命周期的手算反例测试：boss 交替、add 重入与逐目标可选中。
+// 与 `SimulatedCombatWorldTimelineTests` 分工：前者验证边沿是否按声明发生，本类验证事件与威力归属。
 public sealed class TargetLifecycleCounterexampleTests
 {
     private const uint CausticBiteId = 7_406;
@@ -28,10 +24,7 @@ public sealed class TargetLifecycleCounterexampleTests
     private static readonly TimelineInterval[] WholeFight = [];
 
     /// <summary>
-    /// 两个 boss 交替：A 在 `[0,8000)` 在场、B 在 `[8000,20000)` 在场，两个不相邻的实例。
-    /// 手算：t=0 给 A 挂 DoT，全局 3 秒节拍在 t=3000 与 t=6000 各跳一次 20 → A 累计 40；
-    /// t=8000 A 离场、B 上场，给 B 挂 DoT，t=9000 跳一次 20 → B 累计 20。全场 60。
-    /// 若把两个 boss 合并成"主目标一个实例"，A 的 40 会被算到 B 头上，B 只剩 20 而 A 消失。
+    /// 两个 boss 交替（A `[0,8000)`、B `[8000,20000)`）：各自保留独立 DoT 跳伤（A=40、B=20、总计=60）。
     /// </summary>
     [Fact]
     public void TwoBossesAlternateAndEachKeepsItsOwnDots()
@@ -74,10 +67,7 @@ public sealed class TargetLifecycleCounterexampleTests
     }
 
     /// <summary>
-    /// add 消失后以新实例回来：同一个 DataId 先后出现两次，中间有 2 秒空窗。
-    /// 手算：第一只 t=0 挂 DoT、t=3000 跳 20，t=4000 消失；第二只 t=6000 出现、t=9000 跳 20，
-    /// 合计 40，且两跳必须记在两个不同的目标 object id 上。
-    /// 若第二只被绑到第一只留下的实体上，两跳会落在同一个 id 上，"add 重入"在账上就读不出来了。
+    /// add 消失后以同 DataId 再次出现视为新实例：两跳分别归属不同 ObjectId（各 20，总计 40）。
     /// </summary>
     [Fact]
     public void AnAddThatDespawnsAndComesBackIsANewInstanceWithItsOwnDots()
@@ -121,11 +111,7 @@ public sealed class TargetLifecycleCounterexampleTests
     }
 
     /// <summary>
-    /// 一个目标不可选中、另一个照常可选：可选中是逐目标的事实，不是全局开关。
-    /// 手算：A 只在 `[0,3000)` 与 `[6000,20000)` 可选中，B 全程可选中。
-    /// t=0 两个都可选；t=3000 A 不可选而 B 仍可选；t=6000 A 恢复可选。
-    /// 单看全局 `FightWindow.Untargetable` 会把这一段读成"整场都没得打"，
-    /// 而实际只是 A 这一个实例掉了可选中——账上的 unmatchedWorld 会因此整段错位。
+    /// 可选中为逐目标属性：A 在 `[3000,6000)` 不可选中期间，B 仍保持可选中。
     /// </summary>
     [Fact]
     public void OneTargetCanBeUntargetableWhileTheOtherStaysSelectable()

@@ -2,14 +2,8 @@ using System.Reflection;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// `DispatchProxy` 的最小通用基类。
-//
-// 测试里要伪造的接口越来越宽（`IPluginLog` 的成员几十个、`IDalamudHost` 十八个、`IMemApiAction` 二十几个），
-// 所以统一用 `DispatchProxy` 接住全部成员、只回答被测的那几个。
-//
-// 两条形状约束（`DispatchProxy` 自己的要求，别改）：
-// - 基类不能是 `sealed`：它要派生子类，sealed 会在 `Create` 时抛 `ArgumentException`；
-// - 必须有无参构造（隐式即可）。
+// `DispatchProxy` 通用替身基类：拦截接口全部成员调用并交由 `Handler` 分发。
+// 约束：基类不可为 `sealed` 且必须保留无参构造（`DispatchProxy.Create` 派生要求）。
 public class DispatchProxyStub : DispatchProxy
 {
     // 返回值处理器。默认给"这个类型的默认值"，与"什么都不回答"同义。
@@ -23,9 +17,7 @@ public class DispatchProxyStub : DispatchProxy
         return proxy;
     }
 
-    // `void` 返回 null、值类型返回它的默认值、引用类型返回 null。
-    // 别把它当成"实现"：没列出的成员就是静默返回默认值，语义是假的——新增查询成员时
-    // 要像 `ActionProxy` 那样显式列出来，让它在场。
+    // `void` 返回 null，值类型与引用类型分别返回默认值；未在 Handler 中显式处理的成员均走此静默默认值。
     public static object? Default(Type type) =>
         type == typeof(void) ? null : type.IsValueType ? Activator.CreateInstance(type) : null;
 

@@ -4,7 +4,7 @@
 
 - `test/AEAssist4.Simulation`：`SimulatedCombatWorld`，模拟环境下唯一持有可变战斗状态的对象，零 Dalamud/Lumina 依赖；实现 `ICombatFrameSnapshotSource` 与 `IMemApiAction`，由虚拟时钟显式推进时间。
 - `test/AEAssist4.Simulator.Mocks`：独立纯库，封装全部 Dalamud 服务 Mock、`WorldGameObject` 视图与 `SimulatorEnvironment`（环境面与适配器替换清单）。
-- `test/AEAssist4.Simulator`：WinExe 壳与职业无关验证模式（`--headless-smoke` / `--combat-smoke`），组合 Core、`Simulation` 与 `Simulator.Mocks`。
+- `test/AEAssist4.Simulator`：WinExe 壳与职业无关验证模式（`--headless-smoke` / `--combat-smoke` / `--ui-test`），组合 Core、`Simulation` 与 `Simulator.Mocks`。
 
 ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.AcrTests/`（`BardCombatRunTests`、`MachinistCombatRunTests` 等）及 `acr/tools/AEAssist4.Timeline.Validator/`（`verify-acr`）。
 
@@ -73,7 +73,7 @@ ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.Ac
 
 ```powershell
 # 交互窗口模式
-dotnet run --project test/AEAssist4.Simulator
+dotnet run --project test/AEAssist4.Simulator -p:Platform=x64
 
 # 无头健康验证（不开窗口、不碰 OpenGL，推进 10 步 × 100ms 并校验管线）
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
@@ -81,6 +81,9 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 # 窗口战斗面板烟雾校验（切到战斗模块并校验 ACR 切换链）
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke --folder=BardAI
+
+# UI 自动化测试（离屏 RGBA8 FBO + 布局审计 + HTML 报告，详见 imgui-ui-automation.md）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/ui-test/run-ui-tests.ps1 -NoBuild -Configuration Debug
 ```
 
 支持的 CLI 参数（`test/AEAssist4.Simulator/Program.cs`）：
@@ -89,6 +92,7 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke --folder=Ba
 |---|---|
 | `--headless-smoke` | 无头模式：装配 Core + `SimulatorEnvironment` + `SimulatedCombatWorld`，重载 ACR 并推进 10 帧（100ms/步），输出帧数与加载数量 |
 | `--combat-smoke` | 窗口模式：切到 `CombatRoutineModule`，切换并校验指定（或首个）已加载 ACR |
+| `--ui-test` | 离屏 FBO 自动化 UI 测试模式（支持 `--suite` / `--lang` / `--out` / `--viewport` / `--headed` / `--annotate` / `--baseline` / `--update-baselines`） |
 | `--smoke` | 窗口首帧渲染完成后即退出（也可设环境变量 `AEASSIST_SIMULATOR_SMOKE=1`） |
 | `--acr=<目录>` | 指定 ACR 根目录 |
 | `--folder=<目录名>` | 配合 `--combat-smoke` 指定目标 ACR 包目录 |
@@ -97,4 +101,4 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke --folder=Ba
 | `--crit=<1..10000>` / `--dh=<1..10000>` / `--det=<1..10000>` | 设置暴击/直击/信念 |
 | `--schedule=<free\|demo\|immune\|boss-id>` | 加载内置或 `test/AEAssist4.Simulation/Schedules/` 下的副本轴 |
 
-`--combat-smoke` 与 `--headless-smoke` 互斥，同时传入会抛出 `ArgumentException`。窗口模式运行后应检查 `Output/<配置>/Log/Simulator/Log-*.log` 中 `Framework update ... threw` 与 `OnUpdateFrame error` 均为 0。
+`--combat-smoke`、`--headless-smoke` 与 `--ui-test` 互斥，同时传入会抛出 `ArgumentException`。窗口模式运行后应检查 `Output/<配置>/Log/Simulator/Log-*.log` 中 `Framework update ... threw` 与 `OnUpdateFrame error` 均为 0。

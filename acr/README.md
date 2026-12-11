@@ -2,7 +2,7 @@
 
 本目录承载生产 ACR、对应职业内容包及配套时间轴校验、基准与自动化测试，独立组织为 `AEAssist.ACR.sln` 与 `Directory.Build.props`。
 
-单仓形态默认启用 `UseHostProjectReferences=true`，经 `ProjectReference` 引用宿主工程；独立构建形态传 `-p:UseHostProjectReferences=false` 并指定 `HostSdkDir` 与 `HostFixturesDir` 指向宿主编译产物与夹具。生产包对宿主 DLL 一律 `Private=false`。
+`acr/` 下全部 `.csproj` 无条件通过 `<ProjectReference>` 引用宿主工程；生产入口包与职业包对宿主 DLL 一律 `Private=false`（不复制进包目录）。`AcrTests.csproj` 支持经 `HostFixturesDir` 覆盖宿主战斗夹具目录；5 个生产 ACR 工程均启用 `GenerateTimelineApiDocs=true`，编译期在包输出目录自动生成 `timeline-api.md` 与 `timeline-api.json`（与 `<文件夹名>.dll`、`<文件夹名>.jobpack.dll` 同级）。
 
 ## 目录
 

@@ -56,8 +56,7 @@ public sealed partial class SimulatedCombatWorld
     public bool TryPeekNextEvent(out WorldEvent next) => _events.TryPeek(out next);
 
     /// <summary>
-    /// 推进到下一条事件的时刻，并把该时刻的事件成批处理完。没有事件时返回 false（时间不动）。
-    /// 阶段二的宿主用它作为"求值一次"的节拍。
+    /// 推进到下一条事件时刻并成批处理完该时刻事件；无事件时返回 false（供事件驱动宿主作为单次求值节拍）。
     /// </summary>
     public bool AdvanceToNextEvent()
     {
@@ -68,8 +67,7 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>
-    /// 推进到下一个"停点"：下一个事件、下一次提前入队的出手、倒计时归零，或 <paramref name="limitMs"/> 先到。
-    /// 返回 true 表示时间确实前进了，宿主应在此求值一次。阶段二的训练/评估宿主用它做求值节拍。
+    /// 推进到下一个"停点"（事件、排队出手、倒计时归零或 <paramref name="limitMs"/> 先到），返回 true 表示时间前进且宿主应求值一次（供事件驱动训练/评估宿主使用）。
     /// </summary>
     public bool AdvanceToNextStop(long limitMs)
     {
@@ -125,7 +123,7 @@ public sealed partial class SimulatedCombatWorld
         return _clock.ElapsedMs;
     }
 
-    /// <summary>把当前时刻的全部事件按全序成批处理，然后（只在这一批之后）放出到点的排队动作。</summary>
+    /// <summary>将当前时刻的全部事件按全序成批处理，并在全部事件处理完毕后放出到点的排队动作。</summary>
     /// <returns>这一毫秒是否真的消费了事件或放出了排队动作；false 表示无事可做。</returns>
     private bool ProcessDueBatch()
     {
@@ -371,7 +369,7 @@ public sealed partial class SimulatedCombatWorld
                 statusRemainingMs: status.RemainingMs);
         }
 
-        // 跳过的这一拍不补：下一次仍落在全局网格上，与旧实现"跳过但网格不动"同口径。
+        // 跳过的这一拍不补，下一次仍落在全局网格上。
         var next = NextDotTickAt(now);
         if (runtime.ExpiresAtMs < 0 || next <= runtime.ExpiresAtMs)
             Enqueue(WorldEventKind.DotTick, next, (int)runtime.InstanceId);

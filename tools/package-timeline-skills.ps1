@@ -24,7 +24,7 @@ if ([string]::IsNullOrWhiteSpace($AcrDir)) {
     $AcrDir = [System.IO.Path]::GetFullPath($AcrDir)
 }
 
-# 技能源统一在 .agents/skills/（与开发用技能同目录）；只打包面向用户的 aeassist4-* 时间轴技能。
+# 技能源统一在 .agents/skills/（与开发用技能同目录）；打包全部 5 个面向用户的 aeassist4-* 技能（4 个时间轴技能 + aeassist4-acr-author）。
 $SkillsSrc = Join-Path $RepoRoot ".agents\skills"
 $ValidatorOut = Join-Path $RepoRoot "Output\Tools\Timeline.Validator"
 $ProfilesSrc = Join-Path $RepoRoot "acr\config\job-profiles"

@@ -7,17 +7,8 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 布局存档的 reconcile：把"磁盘上那一份"与"作者今天声明的窗格"对起来。
-//
-// 这组网管的是两件互相拉扯的事：
-// ①用户的改动必须原样保留（顺序、显隐、位置、锁定、透明度、每行个数）；
-// ②声明变了的那些键必须静默地进出（新键追加到末尾、删掉的键消失）。
-// 两边任何一头越界都没有第二道网：写错的形态不是崩溃，是"用户某天发现自己的浮层顺序乱了"
-// 或者"新加的那个开关永远不出现"，而界面、日志、声明面测试一律不响。
-//
-// 判据的形状：存档里有、声明里没有的窗格 → 丢弃；声明里有、存档里没有的窗格 →
-// 用 `OverlayPane` 的默认值新建，位置排在已有窗格下方（避免全部叠在原点）。
-// 窗格尺寸不在存档里：它由内容决定（`AlwaysAutoResize`），所以这里没有宽高可 reconcile。
+// 布局存档 reconcile 测试：保留用户顺序、显隐、位置、锁定、透明度与每行个数，
+// 静默移除已删除键、追加新键到末尾，并为新声明窗格按默认位置纵向排布（宽高由内容自适应）。
 public sealed class OverlayLayoutReconcileTests
 {
     // 新加的键不能插在中间：用户的顺序是他自己排的，宿主只往后追加。
@@ -60,9 +51,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(["b"], pane.Hidden);
     }
 
-    // 新窗格拿声明里的默认值，并且位置不能与已有的重叠——全部落在原点的话，
-    // 用户看到的是"只有一个窗格"（另一个被盖住了），而没有任何东西提示这件事。
-    // 尺寸自适应之后"不重叠"的判据只能是"排到上一个下方 + 同一列"。
+    // 新窗格按声明默认值初始化，并纵向排在已有窗格下方避免在原点重叠。
     [Fact]
     public void ANewPaneGetsDefaultsAndAPositionThatDoesNotOverlap()
     {
@@ -104,8 +93,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(["p1"], OverlayLayoutReconcile.Apply(stored, declared, Owner).Panes.Select(pane => pane.PaneKey));
     }
 
-    // 越界数值在读取时 clamp，不抛、也不退回默认：一个被手改坏的文件不该让你丢掉整份布局，
-    // 而"退回默认"会把用户调好的其它字段一起抹掉。区间由 `OverlayLayoutLimits` 定。
+    // 越界数值在读取时 clamp 至 `OverlayLayoutLimits` 区间，避免单个损坏字段重置整份布局。
     [Fact]
     public void OutOfRangeNumbersAreClampedNotRejected()
     {
@@ -149,8 +137,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(OverlayLayoutLimits.DefaultOriginY, pane.Y);
     }
 
-    // 空窗格不能消失：用户把每一项都藏起来是他自己的选择，而窗格一旦消失他就再也找不到
-    // 把它打开的那个开关（浮层页按窗格一节一节画，没有窗格就没有那一节）。
+    // 空窗格不能被移除：用户把所有项隐藏后仍需通过该窗格所在节重新打开。
     [Fact]
     public void APaneWithNoVisibleItemsIsStillKept()
     {

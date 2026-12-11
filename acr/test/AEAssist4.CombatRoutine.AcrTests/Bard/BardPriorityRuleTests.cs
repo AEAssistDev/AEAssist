@@ -145,7 +145,7 @@ public sealed class BardPriorityRuleTests
         var control = new BardControl();
         entry.Timeline.Refresh(timeline);
 
-        // 充分预热规则求值与帧投影路径。
+        // 充分预热规则求值与帧视图路径。
         for (var i = 0; i < 64; i++)
         {
             world.Advance(100);
@@ -187,7 +187,7 @@ public sealed class BardPriorityRuleTests
         world.PutOnRecast(BardActionIds.RagingStrikes, 2_500);
         world.PutOnRecast(BardActionIds.WanderersMinuet, 5_000);
         world.PutOnRecast(BardActionIds.EmpyrealArrow, 0);
-        // 战斗之声还有 2s、光明神终章还有 3s 就绪（<=5s 未落齐），爆发头待落齐：应暂缓侧风箭与未满层碎心箭。
+        // 战斗之声还有 2s、光明神终章还有 3s 就绪（<=5s 未落齐），爆发头待落齐：应暂缓侧风诱导箭与未满层碎心箭。
         world.PutOnRecast(BardActionIds.BattleVoice, 118_000);
         world.PutOnRecast(BardActionIds.RadiantFinale, 107_000);
         world.PutOnRecast(BardActionIds.HeartbreakShot, 35_000);
@@ -197,7 +197,7 @@ public sealed class BardPriorityRuleTests
         var (_, ogcdPending) = EvaluateOnce(world, publisher, entry, control);
         Assert.Equal(ResolverOutcome.NoDecision, ogcdPending.Outcome);
 
-        // 当战斗之声、光明神终章与纷乱箭均已落齐进入爆发窗，立即释放侧风箭。
+        // 当战斗之声、光明神终章与纷乱箭均已落齐进入爆发窗，立即释放侧风诱导箭。
         world.PutOnRecast(BardActionIds.BattleVoice, 2_000);
         world.PutOnRecast(BardActionIds.RadiantFinale, 2_000);
         world.PutOnRecast(BardActionIds.Barrage, 2_000);

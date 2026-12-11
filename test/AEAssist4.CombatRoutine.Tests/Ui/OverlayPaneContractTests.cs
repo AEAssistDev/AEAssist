@@ -7,14 +7,7 @@ using AEAssist4.Framework.Services;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 浮层窗格契约：让 ACR 声明"浮层上有哪几个窗格、每格装什么"。
-//
-// 这组测试守两件在别处看不见的事：
-// ①`RotationUi.Panes` 经 `RotationUiService.Freeze` 之后仍要逐字段还在。面板与浮层画的是
-//   `Freeze` 出来的那份副本（`session.Definition`），声明面自己永远是对的——`DescriptionKey` /
-//   `SectionKey` / `Presets` 只要漏进 `Freeze` 就会被静默丢掉，而查声明面的测试照样全绿。
-// ②"没声明窗格的 ACR 也立刻有浮层可用"是宿主侧的合成策略（不是契约里的默认值）：Controls 窗只收
-//   `Toggle`，Button 与值类控件不进浮层（滑块放浮层里要么只读像坏的、要么做成循环点像猜谜）。
+// 浮层窗格契约测试：验证 `RotationUi.Panes` 经 `Freeze` 后逐字段保留，以及未声明窗格时合成默认 Controls(Toggle) / Hotkeys 窗格的策略。
 public sealed class OverlayPaneContractTests
 {
     // 不声明窗格时合成两个：开关窗只收 Toggle，热键窗收全部。
@@ -90,9 +83,7 @@ public sealed class OverlayPaneContractTests
         }
     }
 
-    // 空串 TitleKey 的语义是"这一格不显示标题文字"，宿主不做替换——
-    // 用 paneKey 当拖动把手是渲染决策，不是数据规范化；在这里替换掉就再也分不出
-    // "作者写了空串"与"作者写了 paneKey"。
+    // 空串 TitleKey 表示不显示标题文字，不以 paneKey 替代（与作者显式写 paneKey 区分）。
     [Fact]
     public async Task AnEmptyTitleKeyIsKeptAsIs()
     {
@@ -168,8 +159,7 @@ public sealed class OverlayPaneContractTests
         Assert.Contains("one", mirror.Message, StringComparison.Ordinal);
     }
 
-    // 图标路径只允许 `Resources/` 下的相对路径：绝对路径与 `..` 都是"作者以为能指向任意文件"。
-    // 声明阶段硬拒绝，比在绘制路径上静默跳过好查得多（那种形态是"图标就是不出来"）。
+    // 图标路径仅允许 `Resources/` 下相对路径，声明校验期直接拒绝越界或外部路径。
     [Theory]
     [InlineData("../secret.png")]
     [InlineData("C:\\secret.png")]

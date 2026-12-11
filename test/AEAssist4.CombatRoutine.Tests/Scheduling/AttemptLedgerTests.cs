@@ -5,18 +5,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests.Scheduling;
 
 /// <summary>
-/// 三时刻链的中段在宿主侧真的落地了。
-///
-/// <para>
-/// 链路是「提交 → 生效 → 确认」，而在此之前中段是缺的：
-/// <see cref="ExecutionHistoryEntry.OccurredAtMs"/> 是"这条记录生成的时刻"，
-/// 它随记录种类变（提交那条是提交时刻、确认那条是确认时刻），所以不能当生效时刻用。
-/// 于是规划侧只能把它猜成提交时刻或者留未知，而两者都不是事实。
-/// </para>
-/// <para>
-/// 这一组直接驱动 <see cref="AttemptLedger"/>（它没有环境依赖），
-/// 钉住"动作事件到达那条边上生效时刻真的被填了"。
-/// </para>
+/// <see cref="AttemptLedger"/> 三时刻链（提交 → 生效 → 确认）回归测试：验证动作事件填充生效时刻、拒绝不填充、终态保留与目标归因。
 /// </summary>
 public sealed class AttemptLedgerTests
 {
@@ -24,16 +13,7 @@ public sealed class AttemptLedgerTests
     private const ulong ActorObjectId = 7;
 
     /// <summary>
-    /// 动作事件到达 ⇒ 该条目生效时刻非未知；提交那条边仍是未知。
-    ///
-    /// <para>
-    /// 两侧都要：只测"事件后非未知"，一个"永远填同一个数"的实现也能过；
-    /// 只测"提交时未知"，一个"永远未知"的实现也能过。
-    /// </para>
-    /// <para>
-    /// 判据用事件批的窗口终点：那是"效果已经发生"的最早可观测时刻，
-    /// 也是 `Correlate` 能拿到的最准的生效时刻。
-    /// </para>
+    /// 动作事件到达后该条目生效时刻为事件批窗口终点；提交边仍为未知。
     /// </summary>
     [Fact]
     public void ActionEffectAndCastStartedAreDifferentEdges()
@@ -63,12 +43,7 @@ public sealed class AttemptLedgerTests
     }
 
     /// <summary>
-    /// 拒绝证据不填生效时刻。
-    ///
-    /// <para>
-    /// 反例护栏：被宿主拒绝的动作没有发生，如果它也填一个生效时刻，
-    /// 规划侧会把"没打出去的那一发"当成已经生效——那是最坏的一类假事实。
-    /// </para>
+    /// 拒绝证据不填充生效时刻（被拒绝动作未生效）。
     /// </summary>
     [Fact]
     public void RejectionDoesNotClaimAnEffectiveInstant()
@@ -85,19 +60,7 @@ public sealed class AttemptLedgerTests
     }
 
     /// <summary>
-    /// 终态事实不丢信息：`RecentActionUse.Find` 选中哪一条，生效时刻都在。
-    ///
-    /// <para>
-    /// 缺陷形态：`Transition` 在改状态那一刻已经写下一条带 `EffectiveAtMs` 的终态记录，
-    /// 而编排层随后又用 `RecordTerminal` 补写第二条（带请求绑定、但不带生效时刻）。
-    /// 两条同 attempt、同终态、`Sequence` 不同 ⇒ `RecentActionUse.Find` 只取 `Sequence` 更大的那条，
-    /// 于是恰好吃到丢掉生效时刻的那一条——"效果何时发生"在最需要它的地方消失。
-    /// </para>
-    /// <para>
-    /// 两条记录不合并：它们各自携带的事实不同源（前者是效果发生时刻，后者的 `OccurredAtMs`
-    /// 是结算时刻，分离结算那条路径上正是 `_settleAtMs`）。判据是"生效时刻在两条上一致且非未知"，
-    /// 以及"请求绑定只在补写那条上"——合并会把其中一栏变成猜的。
-    /// </para>
+    /// 终态不丢信息：`Transition` 与编排层补写的 `RecordTerminal` 两条记录各自保留生效时刻与自身源数据（<see cref="RecentActionUse.Find"/> 取更大 Sequence）。
     /// </summary>
     [Fact]
     public void EveryTerminalFactOfOneAttemptKeepsItsEffectiveInstant()
@@ -130,16 +93,7 @@ public sealed class AttemptLedgerTests
     }
 
     /// <summary>
-    /// 双目标同技能混合成败不串单。
-    ///
-    /// <para>
-    /// 缺陷形态：匹配条件里 `attempt.TargetObjectId is null || item.TargetObjectId is null || 相等`
-    /// 是一个通配——同 batch 里针对 A 目标的失败事件可以去结算那条打给 B 目标的 attempt。
-    /// </para>
-    /// <para>
-    /// 反过来也不能一律拒绝：`null` 有时是合法缺信息（地面目标、宿主解析不出 ObjectId），
-    /// 所以"至少一侧缺目标"的候选在唯一时仍要采纳。两条断言一起才钉住了这个策略。
-    /// </para>
+    /// 双目标同技能混合成败不串单：有明确目标时不匹配他目标，缺目标仅在候选唯一时采纳。
     /// </summary>
     [Fact]
     public void ARejectionForOneTargetDoesNotSettleTheAttemptOnAnotherTarget()
@@ -186,19 +140,7 @@ public sealed class AttemptLedgerTests
     }
 
     /// <summary>
-    /// 一发成功提交只关联一个 <see cref="AttemptId"/>，终态重复到达不会再记一条。
-    ///
-    /// <para>
-    /// 判据分两半，缺一半就能被一个错实现蒙过去：
-    /// ① 提交边恰好一条——一个"每次结算都顺手补写一条 Submitted"的实现会在这里露馅；
-    /// ② 终态重复到达不新增——一个"每次事件都追加一条终态"的实现只在第二半露馅。
-    /// </para>
-    /// <para>
-    /// ② 用的是新 sequence 的确认事件，而不是重发同一个 batch：`Correlate` 自己有一层
-    /// `_consumedEvents` 去重，重发同一 sequence 会被那层挡掉，于是"状态机只结算一次"这个
-    /// 真正要钉的守卫根本没被走到——那条测试会在它坏掉时仍然绿。
-    /// 沿超时与取消两条边各补一次，是因为它们各有独立的循环，不会被确认那条覆盖。
-    /// </para>
+    /// 一次成功提交仅关联一个 <see cref="AttemptId"/>，新 sequence 终态事件、超时与取消边重复到达均不再追加记录。
     /// </summary>
     [Fact]
     public void ASuccessfulSubmissionIsLinkedToOneAttemptExactlyOnce()

@@ -6,11 +6,8 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 调试 RPC 的日志级别开关与详细日志互相带动。
-//
-// 本类碰进程级的 `CoreLogger`（`Initialize` 会把静态 logger 换掉），所以与另外三个类同属
-// `CoreLogger Dalamud sink` collection——本工程没有 `xunit.runner.json`，xunit 默认按类并行，
-// 撞上就是假红。
+// 调试 RPC 日志级别开关与详细日志联动测试。
+// 同属 `CoreLogger Dalamud sink` 独占集合，避免初始化静态 logger 时与其他类并行冲突。
 [Collection("CoreLogger Dalamud sink")]
 public sealed class DebugRpcSettingsTests
 {

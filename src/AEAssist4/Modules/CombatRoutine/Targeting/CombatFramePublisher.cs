@@ -283,23 +283,8 @@ public sealed class CombatFramePublisher
         && (!value.PositionYalms.HasValue || IsFinite(value.PositionYalms.Value))
         && (!value.FacingRadians.HasValue || float.IsFinite(value.FacingRadians.Value));
 
-    // 量谱载荷的**结构**合法性。返回 None 表示载荷可用，其余值说明该丢哪一项、为什么丢。
-    //
-    // **判定失败的方向是"丢掉量谱分区"而不是"丢掉整帧"**（`TryPublish` 把载荷留空继续发布）：
-    // 量谱只是帧的一项事实，"这一项读不到/不可信"与"整帧采样不连贯"是两件事——后者才是 generation
-    // 复查要管的东西。整帧跳过的代价很大：一条编错的字段上界（`Repertoire <= 3`，而 Army's Paeon
-    // 的合法上限是 4）会让整场战斗静默 37 秒。
-    //
-    // 因此这里**只放结构**，一条内容知识都不放：
-    //
-    //   * **不给任何职业发明数值上界**。"层数不超过几 / 资源不超过几"是内容知识，编错一个上界的代价
-    //     就是那个职业一帧都收不到（今天已经有过一次），而收益只是一个今天并不存在的撕裂读检测
-    //     （真正的连贯性检测走 SnapshotGeneration）。要盯离谱读数就写进诊断计数，**不许**变成判定：
-    //     `NoteGaugeAnomalies` 只报不拦，`CombatContractsTests.GaugeReadingsBeyondKnownContentBoundsAreReportedWithoutGating`
-    //     钉着这条，谁把上界改回判定就当场变红。
-    //   * **不给各职业加"看起来像校验"的死检查**。枚举值归一化（`JobGaugeMapping` 的 `MapSong`/`MapCoda`
-    //     把认不出的来源取值映射成 `None`）与计时钳非负（`Ms`）都在来源那一侧做完了，所以
-    //     "`Enum.IsDefined` 一下 / 判负数"永远不会失败——写在这里只会让人以为这里有校验。
+    // 仅校验量谱结构合法性（版本/种类/槽位唯一性）：失败只丢弃量谱分区而不丢整帧，
+    // 且不包含任何职业内容数值上界（数值上界仅用于 NoteGaugeAnomalies 诊断告警，不拦截发布）。
     private static GaugeDropReason RejectGauge(in JobGaugePayload value)
     {
         if (value.SchemaVersion != JobGaugeMapping.PayloadSchemaVersion)
@@ -316,14 +301,8 @@ public sealed class CombatFramePublisher
     // 槽位一致性：种类对应的那个槽位必须非空；青魔永远无槽位，HasSlotForKind 返回 false。
     private static bool SlotFilledForKind(in JobGaugePayload value) => value.HasSlotForKind;
 
-    // 诗人诗心的已知内容上界是 4（官方职业技能表 Army's Paeon 词条："Can be stacked up to 4 times"）；
-    // 灵魂之声是 0..100。这两条是**职业内容知识**，所以上界由职业包给出，宿主直接按强类型 FieldId 读取比较。
-    //
-    // 超出已知上界的读数**只记一笔报告，不影响发布**：字段与取值进诊断，由 `CombatRoutineService` 按门控
-    // 打一条 Warning。存在理由：若只留下"量谱损坏"这一个词，就没有任何线索指向是哪个字段、值是多少，
-    // 只能靠人肉读官方词条加代码才定位。
-    //
-    // 一帧里几个字段离谱就算几次；字段身份记"最后查到的那个"（按包给的顺序遍历）。
+    // 对照职业包声明的已知内容上界（如官方 Job Guide 诗人诗心上限 4、灵魂之声 0..100）检查量谱读数；
+    // 越界仅累计诊断计数与最近字段供日志告警，不影响帧发布。
     private void NoteGaugeAnomalies(in JobGaugePayload value)
     {
         var pack = _gaugePackResolver(value.Kind);
@@ -334,8 +313,7 @@ public sealed class CombatFramePublisher
         string? field = null;
         var lastReading = 0;
 
-        // 按索引走而不是 `foreach`：这是每帧都跑的热路径，`foreach` 走 `IReadOnlyList<T>` 接口时
-        // 数组会给出一个装箱的枚举器（每帧约 32 字节），正好把"发布零分配"那条门禁打红。
+        // 索引遍历避免 IReadOnlyList 接口枚举器装箱（热路径零分配）。
         var bounds = pack.Client.GaugeBounds;
         for (var index = 0; index < bounds.Count; index++)
         {

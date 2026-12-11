@@ -6,7 +6,7 @@
 
 ## 直属类型
 
-`Program.cs` 为顶层入口，声明基准场景与模型：`Scenario`、`IFrameScenario`、`PublisherScenario`、`TimelineScenario`、`GeometryScenario`、`ActionLookupScenario`、`StatusLookupScenario`、`RotationDecisionScenario`、`ReplacementScenario`、`RotationUiPublishScenario`、`HotkeyIdleScenario`、`BenchmarkArtifact`、`BenchmarkProfile`、`BaselineFile`、`BaselineProfile`、`BenchmarkOptions`。
+`Program.cs` 为顶层入口，声明基准场景、判定接口与模型：`Scenario`、`IFrameScenario`、`IScenarioReport`、`IScenarioFrameClass`、`PublisherScenario`、`TimelineScenario`、`GeometryScenario`、`ActionLookupScenario`、`StatusLookupScenario`、`RotationDecisionScenario`、`ReplacementScenario`、`RotationUiPublishScenario`、`HotkeyIdleScenario`、`StatusLayout`、`LookupSource`、`NoopBindingDispatcher`、`NoInput`、`BenchmarkJsonOptions`、`BenchmarkArtifact`、`BenchmarkProfile`、`BaselineFile`、`BaselineProfile`、`BenchmarkOptions`。
 
 ## 目录
 

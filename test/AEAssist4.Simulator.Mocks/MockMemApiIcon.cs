@@ -3,19 +3,8 @@ using Dalamud.Interface.Textures.TextureWraps;
 
 namespace AEAssist4.Simulator.DalamudMock;
 
-// IMemApiIcon 的模拟实现：所有取图/取 id 的路径一律报"取不到"。
-//
-// 为什么这里不能给它编一个值。 真实的 `MemApiIcon` 背后是 `IDataManager`（Lumina 的 Excel 表，
-// `MemApiIcon.cs:25`、`:65`），模拟环境下没有数据源，`MockDataManager` 一被读就抛（`MockDataManager.cs:13-23`）。
-// 编一个 id 出来比返回 0 更坏：调用方会拿着一个不存在的图标去查表，然后在更远的地方炸，
-// 而"取不到"是调用方本来就要处理的分支（与 `MockTextureProvider` 给 0×0 空白纹理同一套做法：
-// 形状对、语义诚实，调用方看不出"有东西"）。
-//
-// 它修掉的具体断面：展开宿主设置窗口的爆发药下拉时 `ConfigWindow.cs:100` → `:129` 的
-// `_icons.GetPotionIconId` 会走到真实实现并抛 `NotImplementedException`，异常被 `SimulatorWindow` 的
-// 帧级 catch 吞掉，那一块界面直接断在半截——看起来像"界面空白"，实际是一条被吞掉的错误。
-//
-// 职业图标 id 是唯一能真实回答的一项：它就是 `jobId + 62000`（`MemApiIcon.cs:61`），不查表。
+// `IMemApiIcon` 模拟实现：图标纹理与道具图标 ID 一律返回取不到（纹理 null / ID 0），避免查表路径触发 `MockDataManager` 未实现异常并让 UI 走既定省略分支。
+// 职业图标 ID 为纯算术 `jobId + 62000`（与 `MemApiIcon.GetJobIconIdByJob` 一致），无需查表可直接返回。
 public sealed class MockMemApiIcon : IMemApiIcon
 {
     public bool GetActionTexture(uint spellId, out IDalamudTextureWrap? textureWrap)

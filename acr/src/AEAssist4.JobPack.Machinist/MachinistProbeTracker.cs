@@ -5,12 +5,8 @@ using AEAssist4.JobPack;
 
 namespace AEAssist4.JobPack.Machinist;
 
-// 机工 WORLD 探针：AoE复盘行（`mchAoe`）在这里生成。
-//
-// 为什么是"行"而不是"帧"：这一行只在提交/事件触发时出现，不需要跨帧比较；tracker 实例只是宿主
-// 每探针创建一次并长期持有的句柄，包类型本身仍无状态。
-//
-// 行的格式走 `JobProbeLines`，与宿主 `WorldProbeLines` 共用同一份实现——这些 token 是分析脚本的输入。
+// 机工 WORLD 探针：生成 AoE 诊断行（`mchAoe`），只在提交/事件触发时记录。
+// 行格式走 `JobProbeLines`（与宿主 `WorldProbeLines` 共用实现），供分析脚本消费。
 public sealed class MachinistProbeTracker : IJobProbeTracker
 {
     private readonly StringBuilder _builder = new(2048);
@@ -61,7 +57,7 @@ public sealed class MachinistProbeTracker : IJobProbeTracker
         sink.Append("mchAoe", _builder.ToString());
     }
 
-    /// <summary>AoE复盘用同一帧的全实体表。连被过滤或判不了几何的实体也记下来，才能区分没有目标和计数漏掉。</summary>
+    /// <summary>AoE 诊断记录同一帧的全实体表（含被过滤或无法判定几何的实体），以便区分无目标与漏计数。</summary>
     private static void AppendFrame(StringBuilder builder, in CombatFrame frame)
     {
         JobProbeLines.Field(builder, "session", frame.Header.RuntimeSessionId);

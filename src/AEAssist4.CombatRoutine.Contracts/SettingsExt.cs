@@ -1,14 +1,6 @@
 namespace AEAssist4.CombatRoutine.Contracts;
 
-/// <summary>
-/// 作者读设置用的 typed reader 家族。一个方法对应一种 SettingValueKind，类型由方法名决定，
-/// 作者不需要（也不能）自己传 kind。
-/// </summary>
-/// <remarks>
-/// 读错一律抛 <see cref="SettingAccessException"/>，不静默回退成 fallback：宿主对每个声明过的 key
-/// 都保证有值（控件声明自带 DefaultValue，配置文件缺失或损坏时回落到它），所以"这个 key 没声明过"
-/// 和"类型对不上"只可能是作者自己写错了，应该立刻看见而不是拿到一个看着正常的默认值。
-/// </remarks>
+/// <summary>设置强类型读取扩展方法家族；未声明键或类型不匹配时直接抛出 <see cref="SettingAccessException"/>。</summary>
 public static class CallbackContextSettingsExtensions
 {
     /// <summary>读 Bool 设置（Toggle 控件）。</summary>

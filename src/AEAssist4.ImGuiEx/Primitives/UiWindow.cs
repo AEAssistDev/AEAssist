@@ -3,13 +3,8 @@ using Dalamud.Bindings.ImGui;
 namespace AEAssist4.ImGuiEx.Primitives;
 
 /// <summary>
-/// 裸 ImGui 窗口的作用域，一对一替换 <c>ImGui.Begin</c> / <c>ImGui.End</c>。
+/// ImGui 窗口作用域（值类型 <c>using</c>，避免每帧闭包分配，并保证 <c>Begin</c> 返回 false 时仍配对 <c>End</c>）。
 /// </summary>
-/// <remarks>
-/// <c>Begin</c> 返回 false（裁剪/折叠）时 <c>End</c> 仍必须调用，否则窗口栈错位，后续窗口都不显示。
-/// 用 <c>readonly struct</c> + <c>using</c> 而非 lambda：它在浮层渲染器里每帧每窗格调用一次，闭包是每帧分配。
-/// 只负责窗口本身；位置、尺寸与字体缩放属于窗格布局，不在此处。
-/// </remarks>
 public static class UiWindow
 {
     /// <summary>开始一个窗口。<c>Visible</c> 为假时调用方跳过正文，但仍必须让作用域结束。</summary>

@@ -31,7 +31,7 @@
 
 ## 核对方法
 
-1. **先取 Action ID，再查译名**：同一中文名可能对应不同技能或 PvP 变体（例如「强力射击」含诗人 PvE `97` 与非诗人 `17123`；「绝峰箭」PvE 为 `16496`、PvP 为 `29393`；「伤腿」PvE 为 `7554`、PvP 为 `2877`）。动作 `CanonicalId` 见各职业动作定义（如 `acr/src/AEAssist.ACR.BardAI/Valuation/BardActions.cs`）。
+1. **先取 Action ID，再查译名**：同一中文名可能对应不同技能或 PvP 变体（例如「强力射击」含诗人 PvE `97` 与非诗人 `17123`；「绝峰箭」PvE 为 `16496`、PvP 为 `29393`；「伤腿」PvE 为 `7554`、PvP 为 `2877`）。动作 `CanonicalId` 见各职业动作定义（如 `acr/src/AEAssist.ACR.BardAI/BardActions.cs`）。
 2. **以灰机维基页面标题为准**：`ff14.huijiwiki.com/wiki/Action:{actionId}` 的页面标题直接来自游戏客户端数据。检索时按单个 ID 查询（`Action:{id}` + 英文名 + `huijiwiki`），只取页面标题，不采用搜索摘要转述。
 3. **成套核对**：官方译名通常成体系（如「伤头 / 伤足 / 伤腿」、「光明神的最终乐章 / 光明神的返场余音」），可作为歧义辅助判据。
 
@@ -53,7 +53,5 @@
 - 架构文档、`AGENTS.md` 与 `openspec/specs/`。
 
 ```powershell
-Get-ChildItem -Recurse -File -Include *.json,*.cs,*.md |
-  Where-Object { $_.FullName -notmatch '\\(Output|bin|obj|\.git)\\' } |
-  Select-String -Pattern '重型射击|铁颚|追星箭|旅神|风咬|侧风箭|广域群射|灵声|灵泉|神速歌'
+git grep -n -I -E "重型射击|铁颚|追星箭|旅神|风咬|侧风箭|广域群射|灵声|灵泉|神速歌" -- "*.json" "*.cs" "*.md"
 ```

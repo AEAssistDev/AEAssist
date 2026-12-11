@@ -10,19 +10,9 @@ using AEAssist4.Framework.Services;
 using System.Diagnostics.CodeAnalysis;
 namespace AEAssist4.Framework.Diagnostics;
 
-// 回环 HTTP 服务器：接受循环 + 每连接一个处理任务 + 把取值排到框架线程。
-//
-// **为什么这里用 `TaskCompletionSource` 不违反 `FrameworkThreadHandoff` 的那条禁令**
-// （`Framework/Services/FrameworkThreadHandoff.cs:5-16`）：那条禁令针对的是 `SwitchToFrameworkThread()`，
-// 它的承诺是"续体**保证**在框架线程上继续"——用 TCS 就只能赌"完成时续体会被内联"，而那只保证约 92%。
-// 这里的承诺完全不同：等待方是**请求线程**，它只要求"拿到一个结果或明确超时"，对在哪个线程上继续
-// 没有任何亲和要求。所以 TCS 在这里是正确工具，不是被禁的那个用法。
-//
-// **生命周期**：
-// - `Start()` **绝不外抛**。它会被 `CoreEntry.Initialize` 调到，异常穿出去在 Loader 路径上就是
-//   **插件加载失败**——一个绑不上的调试端口不该有能力让插件装不上。
-// - `Stop()` 幂等，且必须让在途请求拿到答复或明确失败，不能把它们挂着。
-// - `Start()` 可以重复调用（设置界面勾选就调），`Stop()` 之后端口与发现文件都不再存在。
+// 回环 HTTP 服务器：接收连接并将路由取值封送到框架线程执行。
+// 与 FrameworkThreadHandoff 不同，请求方只等待结果或超时，无需亲和回原线程，因此可用 TaskCompletionSource。
+// Start() 绝不外抛（避免绑定失败阻塞插件加载）；Stop() 幂等并让在途请求尽快结束或超时。
 [Service]
 [SuppressMessage("AEAssist4", "AEAS0010",
     Justification = "Loopback HTTP server accepts on the thread pool by design; values are marshalled back to the framework thread.")]
@@ -194,11 +184,8 @@ public sealed class DebugRpcServer(
             var acquired = false;
             try
             {
-                // **先把请求读干净，再判并发。** 两个理由：
-                // 1. 不读就关连接，Windows 会因为接收缓冲里还有未读数据而发 **RST** 而不是 FIN，调用方看到的是
-                //    "连接被中止"——那个 429 就丢了。"太忙"必须是一个能送到对方手里的答案，否则它和
-                //    "框架线程卡住"在调用方看来长得一模一样。读干净之后关就是正常的 FIN。
-                // 2. 槽位因此只包住"路由 + 封送"这一段，而不是整条连接的寿命。
+                // 先读完请求再判并发：避免接收缓冲留有未读数据时直接关连接触发 TCP RST 导致 429 丢失，
+                // 同时让槽位仅包裹路由与封送阶段。
                 var request = await ReadRequestAsync(client, cancellationToken).ConfigureAwait(false);
                 if (request is null)
                 {

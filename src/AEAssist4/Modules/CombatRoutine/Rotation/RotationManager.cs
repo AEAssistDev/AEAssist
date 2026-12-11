@@ -43,15 +43,7 @@ public sealed class RotationManager : IDisposable
     // 与 `_sessions` 同时发布——先写数组再写表，读者最多早一帧看到少几个 rotation。
     private LoadedRotation[] _rotations = [];
 
-    // 诊断记录表：**整体替换，不就地改**。与 `_sessions` 同一套发布方式。
-    //
-    // 为什么不能用 `List<T>`：`Snapshot` 会在读者线程上读它，而 `AddRecord` 在重载线程上写它。
-    // `List<T>.ToArray()` 的实现在分配之后会**再读一次 `_size`**（`new T[_size]` → `Array.Copy(_items, array, _size)`），
-    // 两次读之间只要挤进一次写，拷贝长度就超过刚分配的数组长度，抛
-    // `ArgumentException: Destination array was not long enough`；即便没抛到，读者也可能读到
-    // `Add` 之后、`RemoveAt` 之前的 201 条——两者都是"观察到一半的更新"，
-    // 而 `Reload cleans active rotation state` 要求 reader 不得观察中间状态。
-    // 契约：这一份数组发布之后不再被本类修改（`AddRecord` 只构造新的）。
+    // 诊断记录表采用不可变整体替换：Snapshot 与 AddRecord 跨线程读写，避免 List<T>.ToArray 竞态。
     private RotationLoadRecord[] _records = [];
     private readonly PackageInvocationRegistry _registry = new();
     private readonly ILocalization _localization;
@@ -155,10 +147,7 @@ public sealed class RotationManager : IDisposable
         ReloadAll(Directory.EnumerateDirectories(AcrRootDirectory));
     }
 
-    // 全量重载：全局先断后建（入口包与职业包成对原子卸载与重载）。
-    //
-    // 快照语义是三种：完整旧 / 空 / 完整新。中间那个空窗口是严格 break-before-make 的必然代价
-    // （旧的全关掉、新的还没建起来），也就是"这期间没有 ACR"。这是预期行为，不是缺陷。
+    // 严格 break-before-make 全量重载：先原子清空旧会话并卸载目录职业包 ALC，再按新代次加载新包。
     public void ReloadAll(IEnumerable<string> scannedFolders)
     {
         var preferred = _currentRotation?.Identity;
@@ -257,15 +246,7 @@ public sealed class RotationManager : IDisposable
         return true;
     }
 
-    // 单个目录的严格 break-before-make：先把旧会话彻底关掉（拒新回调 → drain → Exit →
-    // 注销翻译表和聊天指令 → 释放 package root → 入口 ALC Unload → 职业包注销与 ALC Unload），
-    // 再从磁盘流式读新版职业包与新版入口 DLL。
-    //
-    // 两段的顺序不能反：旧会话是按**名字**反注册翻译 overlay 和聊天指令的，一旦它晚于新会话
-    // 注册才关，就会把新会话刚装上的同名资源一起抹掉——make-before-break 正是这样把新包
-    // 的翻译整片抹掉的。先关完再建，这个冲突才从根上不存在。
-    //
-    // 返回 true 表示这一次确实加载成功了。
+    // 单目录严格 break-before-make 重载：先彻底关闭旧会话与卸载 ALC，再加载新版，防止旧会话延迟反注册误删同名翻译与指令。
     private bool ReloadFolder(string folderPath)
     {
         var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folderPath));
@@ -337,21 +318,8 @@ public sealed class RotationManager : IDisposable
         try
         {
             context = new(assemblyPath, sessionKey);
-            // 先把 session 注册进 registry，再碰任何 package 代码。RegisterSession 只往 _sessions 加
-            // 一条并记住 release 闭包，不执行 ACR 代码，提前注册是安全的；好处是从这一刻起，后面
-            // 无论哪一步抛都走同一条 Close → CompleteClose → release 清理路径，不会留半成品。
-            //
-            // 释放闭包的硬要求：**`context.Unload()` 一定执行**。这一步不是"闭包里的最后一步"，
-            // 它是收尾本身——没执行的话这个包的程序集不会被卸载（`Unloading` 从不抬起），
-            // 而每次重载都会再走一遍这条闭包。
-            //
-            // 每一步的失败语义分开处理，不是一个 blanket catch：
-            //   - ACR 自己的代码（`Stop` / rotation 的 `Dispose` / UI session 的释放）失败 = 这个包
-            //     自己的 bug。可恢复：记 Error 后继续放下一步——这些资源本来就得在这里清干净，
-            //     一步失败不该连累其余几步；
-            //   - 翻译表注销是宿主自己的表（坏文案会让整表重建失败），同样可恢复、同样记 Error；
-            //   - `Unload` 不在这条链里排队：放 `finally`。它自己再抛就让它抛出去——那时已经无事可做，
-            //     注册表那层会记一条并打 Error（见 `PackageInvocationRegistry.CompleteClose`）。
+        // 提前在 try 外声明并注册 release 闭包，确保加载中途失败仍按同路径完成 Stop/Dispose/ALC.Unload。
+        // 清理步骤各自隔离异常，context.Unload() 置于 finally 保证必定执行。
             _registry.RegisterSession(sessionKey, () =>
             {
                 // 每一步各自接住异常：失败的**是什么**要能从日志里认出来（步骤名 + 目录名），
@@ -656,23 +624,11 @@ public sealed class RotationManager : IDisposable
             return false;
         }
         var previous = _currentRotation;
-        // spec: combat-routine-rotation-loading:152 —— Enter fault 使 selection 失败：不选中、不写持久化，并补一次 Exit。
-        //
-        // 这里**故意没有 try/catch**：作者的异常在 registry 的调用边界就被隔离成结果
-        // （`PackageInvocationRegistry.Invoke` 的职责 1，`InvocationResult.Fault`），
-        // `PackageRotationProxy.OnEnter` 把它透出来。catch 看起来是道网，实际永远不执行
-        // ——除了掩盖"fault 传不出来"这件事之外没有任何作用，所以这里只消费结果分支。
+        // OnEnter 异常已在 PackageInvocationRegistry 边界转为结果；失败时须走 OnExitForFailedSelection 穿透 faulted 短路尝试一次补偿 Exit。
         var entered = rotation.Rotation.OnEnter();
         if (!entered.Succeeded)
         {
             CoreLogger.Warning($"ACR rotation selection failed: key={rotation.Key} folder={rotation.FolderName}; the OnEnter lifecycle callback did not succeed and the rotation was not selected. {entered.FaultDetail}");
-            // 清理义务：进不去也要给作者一次退出机会（他可能在 OnEnter 里已经分配了东西）。
-            // 这一次 Exit 自己的失败由 `InvokeLifecycle` 记 Warning——不许它顶掉或掩盖上面那条。
-            //
-            // 这里必须走 `OnExitForFailedSelection`（不是普通 `OnExit`）：作者 fault 的真实形状就是
-            // Enter 里抛 `SettingAccessException`（读设置写错），而那个异常恰好是唯一会置 `Faulted`
-            // 的一种——走普通那次，faulted 短路会把这次 Exit 整个吃掉，spec 的 "attempt one Exit"
-            // 当场落空，而且清理被跳过这件事一个字的痕迹都不留。rotation 照旧停用到重载为止（不动 `_faulted`）。
             InvokeLifecycle(rotation, PackageCallbackKind.Exit, rotation.Rotation.OnExitForFailedSelection);
             return false;
         }
@@ -709,12 +665,7 @@ public sealed class RotationManager : IDisposable
     private void SetCurrentRotation(LoadedRotation? rotation) { _currentRotation = rotation; _combatRoutineHost.SetCurrentRotation(rotation); _uiService.SetCurrent(rotation?.Ui); }
     private void SaveSelectedRotation(string key) { if (_configuration.CombatRoutine.SelectedRotationKey == key) return; _configuration.CombatRoutine.SelectedRotationKey = key; _configuration.Save(_pluginInterface); }
 
-    // 生命周期通知的统一投递点（退出与释放路径）。
-    //
-    // 作者回调的异常在 registry 边界已经被隔离成结果，这里只消费结果：失败记一条 Warning，**绝不抛**
-    // ——spec 要求 Exit fault 继续 stop/close，抛出会打断调用方的清理顺序（那套顺序是 break-before-make
-    // 的一部分，见 `ReloadAll` 与 `CloseSession`）。这里不包 try/catch：`PackageRotationProxy`
-    // 根本不抛，包起来也永远不执行。
+    // 生命周期通知统一投递点：异常已在 registry 边界转为结果，失败记 Warning 不抛，保持关闭清理顺序。
     private static void InvokeLifecycle(LoadedRotation rotation, PackageCallbackKind kind, Func<LifecycleNoticeResult> callback)
     {
         var result = callback();

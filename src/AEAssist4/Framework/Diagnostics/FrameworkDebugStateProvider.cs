@@ -4,14 +4,8 @@ using AEAssist4.Framework.Log;
 
 namespace AEAssist4.Framework.Diagnostics;
 
-// 框架自身的那一段投影：回答"现在跑的到底是哪一份构建、日志在哪、级别是什么、调试接口自己开着没有"。
-//
-// **这是本目录唯一一个具体 section**，也是"新增 section 去 Modules 实现"那条约定的唯一例外：
-// 这几个事实的真相来源全在 Core 自己身上（`App.Initialize` 收到的目录、Core 程序集、`CoreLogger`、
-// `DebugRpcState`），放进任何一个业务模块都会让那个模块反向依赖框架的引导状态。
-//
-// 为什么值得单独占一段：`Output/Debug/` 与 `Output/Release/` 各有一份 `Log/`，目录名本身分不出
-// "用户手上这份包是哪一个"，而"把日志发我看看"整条流程都建立在这个答案上。
+// 框架自身的调试投影（runtime section）：暴露构建目录、日志目录、程序集版本、日志级别与 RPC 状态。
+// 直接读取 Core 引导状态而非模块服务，避免业务模块反向依赖框架引导细节。
 [Service(typeof(IDebugStateProvider))]
 public sealed class FrameworkDebugStateProvider(DebugRpcState state) : IDebugStateProvider
 {

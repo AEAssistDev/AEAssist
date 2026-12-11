@@ -48,7 +48,20 @@ function Get-UserConfigPath {
     return (Join-Path $homeDir ".config\aeassist4\timeline-cli.json")
 }
 
-function Get-DetectedTimelinesDir {
+function Get-DetectedTimelinesDir([string]$ScriptRoot) {
+    if (-not [string]::IsNullOrWhiteSpace($ScriptRoot)) {
+        $parentDir = Split-Path -Parent $ScriptRoot
+        if (-not [string]::IsNullOrWhiteSpace($parentDir)) {
+            $hasLoaderRoot = (Test-Path (Join-Path $parentDir "Core\AEAssist4.dll")) -or
+                             (Test-Path (Join-Path $parentDir "AEAssist4.Loader.dll")) -or
+                             (Test-Path (Join-Path $parentDir "AEAssist4\Core\AEAssist4.dll")) -or
+                             (Test-Path (Join-Path $parentDir "Timelines"))
+            if ($hasLoaderRoot) {
+                return (Join-Path $parentDir "Timelines")
+            }
+        }
+    }
+
     $appData = [Environment]::GetFolderPath([Environment+SpecialFolder]::ApplicationData)
     if ([string]::IsNullOrWhiteSpace($appData)) {
         $appData = $env:APPDATA
@@ -175,7 +188,7 @@ if (-not [string]::IsNullOrWhiteSpace($TimelinesDir)) {
 } elseif ($ExistingConfig.Contains("timelinesDir") -and -not [string]::IsNullOrWhiteSpace([string]$ExistingConfig["timelinesDir"])) {
     $EffectiveTimelinesDir = [string]$ExistingConfig["timelinesDir"]
 } else {
-    $EffectiveTimelinesDir = Get-DetectedTimelinesDir
+    $EffectiveTimelinesDir = Get-DetectedTimelinesDir -ScriptRoot $ScriptRoot
 }
 
 # 4. Determine target skill roots.
@@ -237,6 +250,7 @@ foreach ($destRoot in $UniqueRoots) {
         Copy-Item -Path $srcPath -Destination $fullDestRoot -Recurse -Force
     }
 
+    $installedScriptsDir = ""
     if (-not [string]::IsNullOrWhiteSpace($ScriptsDir)) {
         $fullScriptsSrc = [System.IO.Path]::GetFullPath($ScriptsDir)
         $fullScriptsDest = [System.IO.Path]::GetFullPath((Join-Path $fullDestRoot "scripts"))
@@ -246,6 +260,7 @@ foreach ($destRoot in $UniqueRoots) {
             }
             Copy-Item -Path $fullScriptsSrc -Destination $fullDestRoot -Recurse -Force
         }
+        $installedScriptsDir = $fullScriptsDest
     }
 
     $skillsConfigObj = [ordered]@{
@@ -253,7 +268,7 @@ foreach ($destRoot in $UniqueRoots) {
         jobProfilesDir  = $JobProfilesDir
         capabilitiesDir = $CapabilitiesDir
         timelinesDir    = $EffectiveTimelinesDir
-        scriptsDir      = $ScriptsDir
+        scriptsDir      = $installedScriptsDir
         installedAtUtc  = [DateTime]::UtcNow.ToString("o")
     }
     $skillsConfigPath = Join-Path $fullDestRoot "aeassist4-skills.config.json"

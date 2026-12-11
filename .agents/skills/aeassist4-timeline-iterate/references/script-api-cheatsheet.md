@@ -8,23 +8,28 @@
   - `constant`: `{ "kind": "constant", "value": "True" | "False" | "Unknown" }`
   - `not`: `{ "kind": "not", "operand": <Condition> }`
   - `all` / `any`: `{ "kind": "all"|"any", "operands": [ <Condition>, ... ] }`
-- **Phase & Encounter**:
+- **Phase, Encounter & Base Facts**:
   - `phase`: `{ "kind": "phase", "fact": "PhaseId", "op": "Equal"|"NotEqual", "value": "<phaseId>" }`
   - `phase`: `{ "kind": "phase", "fact": "PhaseElapsedMs", "op": "GreaterOrEqual", "value": 15000 }`
   - `encounter`: `{ "kind": "encounter", "fact": "CombatElapsedMs"|"InCombat"|"CountdownRemainingMs"|"TerritoryId"|"ContentId"|"IsPvp"|"IsHighEndDuty"|"IsLevelSynced", "op": "<op>", "value": <int64> }`
-- **Entity & Status**:
+  - `compare`: `{ "kind": "compare", "fact": "SampledAtMs"|"TerritoryId"|"RuntimeSessionId"|"PlayerCurrentHp"|"PlayerMaxHp", "op": "<op>", "value": <int64> }`
+- **Entity, Target & Status**:
   - `entity`: `{ "kind": "entity", "bossOnly": true, "fact": "Exists"|"HpPercent"|"HpPermille"|"IsTargetable"|"IsCasting"|"CastActionId"|"CastRemainingMs"|"Count", "op": "<op>", "value": <int64>, "dataId"?: <uint>, "bnpcNameId"?: <uint> }`
-  - `statusByDataId` / `sourceStatus`: `{ "kind": "statusByDataId", "statusId": <uint>, "targetScope": "player"|"currentTarget"|"boss"|"anyParty", "targetDataId"?: <uint>, "minimumRemainingMs"?: <long> }`
-  - `event`: `{ "kind": "event", "eventKind": <byte>, "dataId"?: <uint>, "actorDataId"?: <uint>, "rejected"?: <bool> }`
+  - `target`: `{ "kind": "target", "fact": "CurrentTargetExists"|"EntityExists"|"HostileCount"|"PartyCount", "op": "<op>", "value": <int64>, "objectId"?: <uint64> }`
+  - `statusByDataId` / `sourceStatus`: `{ "kind": "statusByDataId"|"sourceStatus", "statusId": <uint>, "targetScope"?: "player"|"currentTarget"|"boss"|"anyParty", "targetDataId"?: <uint>, "targetObjectId"?: <uint64>, "sourceObjectId"?: <uint64>, "minimumRemainingMs"?: <long> }` (requires at least one of `targetScope`, `targetDataId`, or `targetObjectId`)
+  - `event`: `{ "kind": "event", "eventKind": <byte>, "dataId"?: <uint>, "actorDataId"?: <uint>, "objectId"?: <uint64>, "targetObjectId"?: <uint64>, "rejected"?: <bool> }`
 - **ACR & Job**:
   - `action`: `{ "kind": "action", "actionKey": "<key>", "fact": "Available"|"Unlocked"|"Usable"|"CooldownRemainingMs"|"Charges"|"ResolvedId", "op": "<op>", "value": <int64> }`
-  - `jobGauge`: `{ "kind": "jobGauge", "fact": "<gaugeField>", "op": "<op>", "value": <int64> }`
+  - `jobGauge` / `bardGauge`: `{ "kind": "jobGauge"|"bardGauge", "fact": "<gaugeField>", "op": "<op>", "value": <int64> }` (`bardGauge` is a historical alias of `jobGauge`)
     - `ai.bard`: `ActiveSong`, `SongRemainingMs`, `Repertoire`, `SoulVoice`, `CodaCount`
+    - `ai.pct`: `palette`, `paint`, `canvasFlags`, `creatureFlags`
     - `ai.war`: `beast`
     - `ai.whm`: `lily`, `bloodLily`, `lilyRemainingMs`
     - `ai.mch`: *(none currently exposed)*
   - `fact`: `{ "kind": "fact", "name": "<factName>", "op": "<op>", "valueKind": "Bool", "value": true }`
   - `variable`: `{ "kind": "variable", "name": "<varName>", "op": "<op>", "valueKind": "Bool", "value": true }`
+- **Script**:
+  - `script`: `{ "kind": "script", "entry": "<hookName>" }`
 
 Operators (`op`): `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`, `GreaterOrEqual`.
 
@@ -34,6 +39,7 @@ Operators (`op`): `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`, `Greate
 - `setting`: `{ "kind": "setting", "mutationKey": "burst.off" | "burst.on" | "<acrMutation>" }`
 - `hotkey`: `{ "kind": "hotkey", "hotkeyKey": "<acrHotkey>" }`
 - `variable`: `{ "kind": "variable", "name": "<declaredVar>", "valueKind": "Bool", "value": true }`
+- `script`: `{ "kind": "script", "entry": "<hookName>" }`
 
 ### Common Patterns
 
@@ -58,8 +64,6 @@ Operators (`op`): `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`, `Greate
 }
 ```
 
-- `script`: `{ "kind": "script", "entry": "<hookName>" }` (condition) / `{ "kind": "script", "entry": "<hookName>" }` (action)
-
 ---
 
 ## Part 2: Controlled C# Timeline Scripts (Phase 4 Active)
@@ -68,9 +72,9 @@ Operators (`op`): `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`, `Greate
 
 ### Contract & Sandbox Rules
 
-- Entry class: at least one `public sealed class` implementing `AEAssist4.CombatRoutine.Contracts.ITimelineScript` with a `public` parameterless constructor.
-- Allowed references: minimal BCL whitelist (`System.Private.CoreLib`, `System.Runtime`, `System.Collections`, `System.Linq`, `System.Numerics`, `System.Memory`, `netstandard`) + `AEAssist4.CombatRoutine.Contracts` + `AEAssist4.JobPack.Contracts`.
-- Forbidden at compile time (`TimelineScriptSecurityAnalyzer`): `unsafe`, pointers, `fixed`, pointer `stackalloc`, `DllImport`/`LibraryImport`/`UnmanagedCallersOnly`, `System.IO.*`, `System.Net.*`, `System.Reflection.*`, `System.Threading.*`, `System.Diagnostics.Process`, `System.Runtime.InteropServices.*`, `System.Environment`, `System.AppDomain`, `System.GC`.
+- Entry class (`SEC007`): at least one `public`, non-abstract, non-generic `sealed class` implementing `AEAssist4.CombatRoutine.Contracts.ITimelineScript` with a `public` parameterless constructor.
+- Allowed references: minimal BCL whitelist (`System.Private.CoreLib`, `System.Runtime`, `System.Collections`, `System.Linq`, `System.Numerics`, `System.Numerics.Vectors`, `System.Memory`, `netstandard`) + `AEAssist4.CombatRoutine.Contracts` + `AEAssist4.JobPack.Contracts`.
+- Forbidden at compile time (`TimelineScriptSecurityAnalyzer`): `unsafe`, pointers, `fixed`, pointer `stackalloc`, `DllImport`/`LibraryImport`/`UnmanagedCallersOnly`, `System.IO.*`, `System.Net.*`, `System.Reflection.*`, `System.Threading.*`, `System.Runtime.InteropServices.*`, `System.Runtime.Loader.*`, `System.Diagnostics.Process`, `System.Diagnostics.ProcessStartInfo`, `System.Environment`, `System.AppDomain`, `System.GC`, `System.Activator`, and `System.Type` reflection members (`GetMethod`, `GetMethods`, `GetField`, `GetFields`, `GetProperty`, `GetProperties`, `GetConstructor`, `GetConstructors`, `GetMember`, `GetMembers`, `GetEvent`, `GetEvents`, `InvokeMember`, `Assembly`, `GetType`).
 - Runtime circuit breaker: 3 consecutive callback exceptions (or 1 constructor exception) OR 5 consecutive frames `> 1.0ms` trips the script extension while the declarative timeline and ACR keep running.
 - L4 validation gate: zero exceptions, `< 0.2ms` average frame time across 200 synthetic frames, and clean collectible `AssemblyLoadContext` unload.
 
@@ -97,6 +101,8 @@ public interface ITimelineScriptContext
     void SetVariable(string name, TimelineValue value);
     void ApplyMutation(string mutationKey);
     void InvokeCommand(string commandName);
+    void InvokeCommand(string commandName, string argName, TimelineValue argValue);
+    void InvokeCommand(string commandName, params (string Name, TimelineValue Value)[] args);
     void InvokeHotkey(string hotkeyKey);
     void SetBurstHold(bool hold);
     void LogInfo(string message);
@@ -200,7 +206,7 @@ public sealed class DebuffUtilityHook : ITimelineScript
         for (int i = 0; i < statuses.Length; i++)
         {
             ref readonly var st = ref statuses[i];
-            if (st.StatusId == TargetDebuffStatusId && st.RemainingMs >= 1_500)
+            if (st.TargetObjectId == frame.Player.ObjectId && st.StatusId == TargetDebuffStatusId && st.RemainingMs >= 1_500)
                 return true;
         }
         return false;

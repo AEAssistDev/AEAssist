@@ -4,39 +4,16 @@ using AEAssist4.Framework.Di;
 namespace AEAssist4.CombatRoutine;
 
 /// <summary>
-/// 按键边沿的唯一采集点 + 热键录制状态。
+/// 按键边沿的唯一采集点与热键录制状态：每帧接收 <see cref="DalamudKeyStateHotkeyInput"/> 的虚键码集合，
+/// 计算"上一帧未按、本帧新按下"的边沿；主键与修饰键同帧同源采样，同一时刻仅录制一个热键。
 /// </summary>
-///
-/// <remarks>
-/// 键盘只有一个读入口（<see cref="DalamudKeyStateHotkeyInput"/>）：每帧的 `Process` 把这一帧按住的
-/// 虚键码集合交给这里的 <see cref="Observe"/>，由它算出"上一帧没按住、这一帧按住"的键（边沿）。
-/// 面板不自己读键：它有"读取时刻"与"玩家按下时刻"两个时基，而且 `IKeyState` 读两次就是两个真相。
-///
-/// 四条语义各自对应一类事故：
-/// 1. **边沿只出一次**（按住不放不是新边沿）：否则按住一个键会把"改键"变成连续改好几次。
-/// 2. **修饰键不是主键**（通用码 0x10/0x11/0x12 与左右分体的 0xA0-0xA5）：录制"只按修饰键"不算
-///    一次成功的录制，要等主键；真机按下 Ctrl 时通用码与分体码通常同时置位，只排通用码的话
-///    录下来的是 `0xA2` 这种按不出来的键位。
-/// 3. **`Observe` 每帧都跑**，即使当前没在录制：`Process` 里那次调用在 `IsRecording` 判断之前，
-///    所以录制期间"上一帧集合"照样推进，退出录制的那一帧算出来的边沿是**真的新按下**，
-///    而不是把录制时按着的那个键再算一遍。
-/// 4. **主键与修饰键在同一帧一起记下来**：它们都来自这一帧的 `PressedKeys`，所以不存在"录制时识别 Ctrl+J、
-///    派发时认为是 J"这种错位；面板取的是这一帧快照，不会拿到取值那一刻的键盘状态。
-///
-/// 同一时刻只录一个热键：待录制的目标只存在 <see cref="RecordingFor"/> 这一个字段里，
-/// 面板不另存一份（两份状态迟早对不齐，而对不齐的表现是"改了另一个热键"）。
-/// </remarks>
 [Service]
 public sealed class HotkeyCapture
 {
     // 上一帧按住的键。复用同一个集合：这条路径每帧都跑，不能每帧新建 HashSet。
     private readonly HashSet<int> _previous = [];
 
-    // 本帧算出来的边沿：主键 + **边沿那一帧**的修饰键。取走即清空。
-    //
-    // 修饰键必须和主键一起在这一帧记下来，不能等到面板取值时再问一次键盘：绘制与采集不在同一帧的同一个函数里，
-    // 而玩家松手是毫秒级的——取值那一刻 Ctrl 可能已经松开，录到的就是"J"而不是他按的"Ctrl+J"。这也正是
-    // "同源"：主键与修饰键都来自同一份 `HostInputState.PressedKeys`。
+    // 本帧边沿（主键 + 同帧修饰键），取走即清，保证与 PressedKeys 同源不脱节。
     private HotkeyChord? _captured;
 
     /// <summary>正在录制的热键 key；没有在录制时为 null。</summary>
@@ -101,9 +78,7 @@ public sealed class HotkeyCapture
     // 修饰键整族：通用码 VK_SHIFT/VK_CONTROL/VK_MENU（0x10-0x12）与左右分体的 0xA0-0xA5。
     private static bool IsModifier(int keyCode) => keyCode is (>= 0x10 and <= 0x12) or (>= 0xA0 and <= 0xA5);
 
-    // 三个修饰键的判据与 `DalamudKeyStateHotkeyInput.CtrlHeld`/`ShiftHeld`/`AltHeld` 是同一套码
-    // （通用码 + 左右两侧分体码，任一置位即为按住）。那三个是输入服务的私有方法，这里按同一份规则自己判一次：
-    // 暴露输入服务的内部实现比重复三行判断更糟，而"修饰键有哪些码"是 Win32 的事实，不是那个服务的私有约定。
+    // 与 DalamudKeyStateHotkeyInput 使用相同的 Win32 通用+左右分体修饰键码。
     private static bool ControlHeld(IReadOnlySet<int> pressed) => pressed.Contains(0x11) || pressed.Contains(0xA2) || pressed.Contains(0xA3);
 
     // 0x10 = VK_SHIFT，0xA0/0xA1 = 左/右 Shift。

@@ -6,10 +6,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 战斗循环的投影 section：键要分类、没有 rotation 时形状仍完整、诊断关掉时不发 verdicts。
-//
-// 这一层唯一要守住的是不缺口：查我的人是在查一个已经出问题的系统，"这个 section 不存在"
-// 与"这个 section 现在没内容"必须分得开——前者让人去读源码，后者让人去读状态。
+// 战斗循环调试投影 section 测试：空状态保留完整结构，诊断关闭时返回 NotPublished（与"无事件"区分）。
 public sealed class DebugRpcCombatSectionsTests
 {
     private static readonly string[] Expected = ["config", "frame", "identity", "scheduler", "state", "targetSelection", "verdicts", "window"];
