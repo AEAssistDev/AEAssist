@@ -31,6 +31,9 @@ public static class StatusBadge
         var max = min + size;
         var rounding = size.Y * 0.5f;
         var isLight = UiColors.IsLightTheme();
+        // 刚出现时淡入（徽标多半是"刚保存""刚出错"这类提示，突然蹦出来很生硬）。
+        var shown = AEAssist4.ImGuiEx.Effects.UiAnim.Enter(ImGui.GetID(text) ^ 0xBAD6E000u);
+        using var fade = Dalamud.Interface.Utility.Raii.ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * MathF.Max(0.02f, shown));
 
         var fill = color with { W = isLight ? 0.16f : 0.18f };
         var border = color with { W = isLight ? 0.55f : 0.50f };
@@ -39,7 +42,7 @@ public static class StatusBadge
         var drawList = ImGui.GetWindowDrawList();
         drawList.AddRectFilled(min, max, ImGui.GetColorU32(fill), rounding);
         drawList.AddRect(min, max, ImGui.GetColorU32(border), rounding);
-        drawList.AddText(new Vector2(min.X + padX, min.Y + padY), ImGui.GetColorU32(textColor), text);
+        AEAssist4.ImGuiEx.Primitives.UiFont.Text(drawList, new Vector2(min.X + padX, min.Y + padY), ImGui.GetColorU32(textColor), text);
 
         ImGui.Dummy(size);
         if (UiAutomationProbe.Enabled)

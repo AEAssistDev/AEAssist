@@ -12,6 +12,8 @@ using AEAssist4.Framework.Services;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Effects;
+using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
@@ -29,7 +31,6 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private const long HotkeyActiveMs = 600;
     private const long GateFeedbackDurationMs = 2_000;
     private const float GcdCooldownToleranceMs = 250f;
-    private const float PillHorizontalPadding = 12f;
     private const int MaxCachedCooldownSeconds = 120;
     private static readonly string[] CooldownSecondsText = CreateCooldownSecondsText();
 
@@ -44,11 +45,14 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private readonly RuntimePathLayout? _pathLayout;
     private readonly HotkeyIconSkin _skin;
     private readonly AcrHubWindow _hubWindow;
+    private readonly StatusCapsule _capsule;
+    private readonly SettingsDrawer _drawer;
     private readonly AcrPanelContext _poppedOutPanelContext = new(isPoppedOut: true);
 
     private readonly Dictionary<string, long> _hotkeyActiveUntilMs = new(StringComparer.Ordinal);
     private readonly List<PaneState> _panes = [];
     private readonly Dictionary<string, PanelRuntimeState> _panelStates = new(StringComparer.Ordinal);
+    private readonly float[] _columnWidths = new float[OverlayLayoutLimits.MaxPerRow];
     private bool _hasSession;
     private PackageSessionKey _sessionKey;
     private OverlayLayout? _sessionLayout;
@@ -75,7 +79,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         IMemApiTargetOutline? targetOutline = null,
         RotationManager? rotationManager = null,
         HotkeyCapture? hotkeyCapture = null,
-        RuntimePathLayout? pathLayout = null)
+        RuntimePathLayout? pathLayout = null,
+        HostWindowSwitchboard? hostWindows = null)
     {
         _ui = ui;
         _dispatcher = dispatcher;
@@ -88,6 +93,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _pathLayout = pathLayout;
         _skin = new HotkeyIconSkin(icons, pathLayout);
         _hubWindow = new AcrHubWindow(dispatcher, hotkeyCapture, _skin, clock);
+        Func<OverlayLayout, bool> applyLayout = mutated => _ui.Current is { } session && ApplyImmediateLayout(session, mutated);
+        _drawer = new SettingsDrawer(dispatcher, clock, BuildLayout, applyLayout, _hubWindow, hostWindows);
+        _capsule = new StatusCapsule(combatRoutine, _drawer, BuildLayout, applyLayout);
     }
 
     public int Priority => UpdatePriorities.OverlayLayoutFlush;
@@ -114,18 +122,27 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
         SyncGateFeedback();
         var hasVisibleHotkeysPane = HasVisibleHotkeysPane();
+        // 全局强调色跟着当前 ACR 布局里选的主色走：主窗口、设置窗口等其余界面读的是同一个。
+        UiColors.SetAccent(OverlayItemHelper.ToVector4(layout.AccentColor));
 
-        // Popup 1（热键）与 Popup 2（开关）
+        // Popup 1（热键）与 Popup 2（开关）。显隐匀速淡入淡出：隐藏之后还要再画几帧，把淡出放完。
         for (var index = 0; index < _panes.Count; index++)
         {
             var pane = _panes[index];
-            if (pane.Layout is not { Visible: true } windowLayout)
+            if (pane.Layout is not { } windowLayout)
                 continue;
-            DrawPane(session, layout, pane, windowLayout, hasVisibleHotkeysPane);
+            var shown = UiAnim.Towards(PaneFadeIdBase + (uint)index, windowLayout.Visible ? 1f : 0f, UiAnim.StateSeconds, 0f);
+            if (shown <= 0f)
+                continue;
+            DrawPane(session, layout, pane, windowLayout, hasVisibleHotkeysPane, shown);
         }
 
-        // Popup 3（ACR 总览）
+        // 状态胶囊：常驻的状态与暂停/停止入口
         var currentRotation = ResolveLoadedRotation(session);
+        _capsule.Draw(session, layout, currentRotation?.DisplayName ?? App.Loc("combat.none")); // 无
+        _drawer.Draw(session, layout, currentRotation);
+
+        // Popup 3（ACR 总览）
         _hubWindow.Draw(session, currentRotation, mutated => ApplyImmediateLayout(session, mutated));
 
         // 已弹出的 ACR 独立工具面板
@@ -255,14 +272,17 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         }
     }
 
-    private void DrawPane(IRotationUiSession session, OverlayLayout layout, PaneState pane, OverlayPaneLayout windowLayout, bool hasVisibleHotkeysPane)
+    private const uint PaneFadeIdBase = 0xAE550000u;
+
+    private void DrawPane(IRotationUiSession session, OverlayLayout layout, PaneState pane, OverlayPaneLayout windowLayout, bool hasVisibleHotkeysPane, float shown)
     {
-        var flags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoResize;
+        // 浮岛面板：窗口本身不画标题、背景和描边，内容后面的半透明垫底由 IslandPanel 画。
+        // 浮层出现时不抢焦点：它只是屏幕上的一块显示，不该打断正在操作的窗口。
+        var flags = IslandPanel.WindowFlags | ImGuiWindowFlags.NoFocusOnAppearing;
         if (windowLayout.Locked)
             flags |= ImGuiWindowFlags.NoMove;
-        if (windowLayout.Locked && layout.HideTitleWhenLocked)
-            flags |= ImGuiWindowFlags.NoTitleBar;
-        if (layout.Clickthrough)
+        // 淡出期间（已经隐藏、还在放动画）不再接收点击。
+        if (layout.Clickthrough || !windowLayout.Visible)
             flags |= ImGuiWindowFlags.NoInputs;
 
         if (pane.PushGeometry)
@@ -271,9 +291,19 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             pane.PushGeometry = false;
         }
 
-        var spacingPx = Math.Clamp(layout.ItemSpacing, OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing) * ImGuiHelpers.GlobalScale;
-        using var paneColors = PushPaneColors(layout.AccentColor, (float)windowLayout.Alpha);
+        // 热键格子之间比开关之间多留一点：键位角标会伸出格子，间距太小就压到隔壁。
+        var isHotkeys = pane.Kind == OverlayPaneKind.Hotkeys;
+        var spacing = Math.Clamp(layout.ItemSpacing, OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing)
+            + (isHotkeys ? OverlayLayoutLimits.HotkeyExtraSpacing : 0f);
+        var spacingPx = spacing * ImGuiHelpers.GlobalScale;
+        var accent = OverlayItemHelper.ToVector4(layout.AccentColor);
+        var panel = isHotkeys
+            ? new IslandPanelStyle((float)windowLayout.Alpha, Radius: 14f, PaddingX: 10f, PaddingY: 8f, ExtraBottom: 4f)
+            : new IslandPanelStyle((float)windowLayout.Alpha);
+        using var fade = UiLayout.WithAlpha(shown);
+        using var theme = IslandTheme.Push(accent);
         using var spacingStyle = UiLayout.WithItemSpacing(new Vector2(spacingPx, spacingPx));
+        using var panelStyle = IslandPanel.PushWindowStyle(panel);
 
         var title = string.IsNullOrEmpty(pane.TitleKey) ? pane.Key : App.Loc(pane.TitleKey); // 浮层窗格标题（由 ACR 声明）
         using var window = UiWindow.Begin(pane.GetWindowTitle(title), flags);
@@ -282,18 +312,41 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
         ReadBackGeometry(pane, windowLayout);
         var currentLayout = pane.Layout ?? windowLayout;
-        if (pane.Kind == OverlayPaneKind.Controls)
-            DrawControlsStatusStrip();
 
-        DrawItems(session, pane, layout, currentLayout);
-
-        if ((pane.Kind == OverlayPaneKind.Hotkeys || (pane.Kind == OverlayPaneKind.Controls && !hasVisibleHotkeysPane))
-            && TryGetActiveGateFeedback(out var gateText))
+        // 锁定时只有垫底和内容；调整位置时垫底外多一圈缓慢流动的虚线框（淡入淡出）。
+        // 调整位置期间里面的开关和热键照常能点：拖动区排在内容之后，只有按住标题、间隙、内边距这些空白处才会拖。
+        var editing = !currentLayout.Locked && !layout.Clickthrough;
+        var outline = UiAnim.Toggle(ImGui.GetID("##pane-outline"), !currentLayout.Locked, UiAnim.StateSeconds);
+        using (IslandPanel.Begin(panel with { Outline = outline > 0f ? accent with { W = outline } : null }))
         {
-            StatusBadge.Warning(gateText);
+            // 面板左上角的小标题（"AI 热键"、"AI 控制"）：一眼分得清哪块是哪块；可在外观页关掉。
+            if (layout.PaneTitles)
+            {
+                var titleSize = UiFont.Measure(title, UiFont.SmallSize);
+                UiLayout.Placeholder(new Vector2(titleSize.X, titleSize.Y));
+                UiFont.Draw(ImGui.GetWindowDrawList(), UiFont.Snap(ImGui.GetItemRectMin()), ImGui.GetColorU32(UiColors.IslandGrip), title, UiFont.SmallSize);
+            }
+
+            if (pane.Kind == OverlayPaneKind.Controls)
+                DrawControlsAlerts(layout.CapsuleVisible);
+
+            DrawItems(session, pane, layout, currentLayout);
+
+            if ((pane.Kind == OverlayPaneKind.Hotkeys || (pane.Kind == OverlayPaneKind.Controls && !hasVisibleHotkeysPane))
+                && TryGetActiveGateFeedback(out var gateText))
+            {
+                StatusBadge.Warning(gateText);
+            }
         }
 
-        if (!layout.Clickthrough)
+        if (editing && windowLayout.Visible)
+            IslandPanel.DragSurfaceAt("##pane-drag", IslandPanel.LastBackingMin, IslandPanel.LastBackingMax - IslandPanel.LastBackingMin, out _);
+
+        pane.ContentOffset = IslandPanel.LastContentMin - ImGui.GetWindowPos();
+        pane.ContentSize = IslandPanel.LastContentMax - IslandPanel.LastContentMin;
+        pane.HasContentRect = true;
+
+        if (!layout.Clickthrough && windowLayout.Visible)
             DrawPaneContextMenu(session, pane, currentLayout);
     }
 
@@ -308,25 +361,29 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         return false;
     }
 
-    private void DrawControlsStatusStrip()
+    // 开关面板平时只有开关本身。只有"没在运行"或"临时停手"这类需要用户知道的情况才多出一行提示。
+    // 运行状态平时由状态胶囊显示；只有胶囊被藏起来时，暂停/停止才在这里补一行，免得浮层上完全看不出来。
+    private void DrawControlsAlerts(bool capsuleVisible)
     {
-        var state = SegmentedStateBar.MapState(_combatRoutine.IsEnabled, _combatRoutine.IsPaused, _combatRoutine.IsStopped);
-        switch (state)
+        var state = capsuleVisible
+            ? CombatControlState.Running
+            : SegmentedStateBar.MapState(_combatRoutine.IsEnabled, _combatRoutine.IsPaused, _combatRoutine.IsStopped);
+        var shown = false;
+        if (state == CombatControlState.Paused)
         {
-            case CombatControlState.Running:
-                StatusBadge.Success(App.Loc("combat.overlay_status_run")); // 运行 / RUN
-                break;
-            case CombatControlState.Paused:
-                StatusBadge.Warning(App.Loc("combat.overlay_status_paused")); // 暂停 / PAUSED
-                break;
-            default:
-                StatusBadge.Error(App.Loc("combat.overlay_status_stopped")); // 停止 / STOPPED
-                break;
+            StatusBadge.Warning(App.Loc("combat.overlay_status_paused")); // 暂停 / PAUSED
+            shown = true;
+        }
+        else if (state != CombatControlState.Running)
+        {
+            StatusBadge.Error(App.Loc("combat.overlay_status_stopped")); // 停止 / STOPPED
+            shown = true;
         }
 
         if (_combatRoutine.NoCastingStatusId is { } statusId && statusId != 0)
         {
-            ImGui.SameLine();
+            if (shown)
+                ImGui.SameLine();
             StatusBadge.Warning(GetNoCastingStatusLabel(statusId));
         }
     }
@@ -414,9 +471,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             ApplyImmediateLayout(session, OverlayLayoutEdit.Update(session.OverlayLayout, pane.Key, p => p with { Locked = !p.Locked }));
         }
 
-        if (UiSelect.Selectable(App.Loc("combat.overlay_ctx_open_hub"), false)) // 打开 ACR 总览
+        var hubOpen = session.OverlayLayout.HubOpen;
+        if (UiSelect.Selectable(hubOpen ? App.Loc("home.action_close_hub") : App.Loc("combat.overlay_ctx_open_hub"), false)) // 关闭 / 打开 ACR 总览
         {
-            ApplyImmediateLayout(session, OverlayLayoutEdit.SetHubOpen(session.OverlayLayout, true));
+            ApplyImmediateLayout(session, OverlayLayoutEdit.SetHubOpen(session.OverlayLayout, !hubOpen));
         }
 
         if (UiSelect.Selectable(App.Loc("combat.overlay_ctx_hide"), false)) // 隐藏此浮层
@@ -463,7 +521,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
                 state.PushGeometry = false;
             }
 
-            using var panelColors = PushPaneColors(layout.AccentColor, (float)current.Alpha);
+            using var theme = IslandTheme.Push(OverlayItemHelper.ToVector4(layout.AccentColor));
+            using var panelColors = PushPanelBackground((float)current.Alpha);
             var title = App.Loc(descriptor.TitleKey); // 独立面板标题（由 ACR 声明）
             var open = true;
             using var window = UiWindow.Begin(state.GetWindowTitle(session.Owner.Rotation.RotationId.Value, descriptor.PanelKey, title), ref open, flags);
@@ -565,6 +624,30 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             return;
 
         var (_, columns) = OverlayGrid.Split(visibleCount, perRow);
+
+        // 开关窗格按列取宽：同一列仍然对齐，但短标签的列不必跟着最长的标签一起变宽，整块面板更紧凑。
+        var perColumn = pane.Kind == OverlayPaneKind.Controls && columns <= _columnWidths.Length;
+        if (perColumn)
+        {
+            Array.Clear(_columnWidths, 0, columns);
+            var measuredSlot = 0;
+            for (var index = 0; index < order.Count; index++)
+            {
+                var key = order[index];
+                if (hidden.Contains(key) || !pane.Items.TryGetValue(key, out var measuredItem) || !measuredItem.Renderable)
+                    continue;
+
+                var width = MeasureItem(session, measuredItem, layout).X;
+                var column = measuredSlot % columns;
+                if (width > _columnWidths[column])
+                    _columnWidths[column] = width;
+                measuredSlot++;
+            }
+        }
+
+        var singleRowHotkeys = pane.Kind == OverlayPaneKind.Hotkeys && visibleCount <= columns;
+        var dividerDrawn = false;
+        var previousHadIcon = false;
         var slot = 0;
         for (var index = 0; index < order.Count; index++)
         {
@@ -574,8 +657,19 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
             if (slot % columns != 0)
                 ImGui.SameLine();
+
+            // 单排热键：图标格和纯文字格之间画一条细分隔线，把技能和宏分成两组。
+            if (singleRowHotkeys && slot > 0 && !dividerDrawn && previousHadIcon && ResolveIcon(item) is null)
+            {
+                DrawGroupDivider(cell.Y);
+                ImGui.SameLine();
+                dividerDrawn = true;
+            }
+
+            previousHadIcon = item.IsHotkey && ResolveIcon(item) is not null;
+            var size = perColumn ? new Vector2(_columnWidths[slot % columns], cell.Y) : cell;
             using (ImRaii.PushId(item.Key))
-                DrawItem(session, item, cell, layout);
+                DrawItem(session, item, size, layout);
             slot++;
         }
 
@@ -585,24 +679,30 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             for (var index = remainder; index < columns; index++)
             {
                 ImGui.SameLine();
-                UiLayout.Placeholder(cell);
+                UiLayout.Placeholder(perColumn ? new Vector2(_columnWidths[index], cell.Y) : cell);
             }
         }
+    }
+
+    private static void DrawGroupDivider(float height)
+    {
+        var width = MathF.Max(1f, ImGuiHelpers.GlobalScale);
+        UiLayout.Placeholder(new Vector2(width, height));
+        ImGui.GetWindowDrawList().AddRectFilled(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), ImGui.GetColorU32(UiColors.IslandBorder));
     }
 
     private Vector2 MeasureItem(IRotationUiSession session, OverlayItem item, OverlayLayout layout)
     {
         if (item.IsHotkey)
         {
-            var label = ResolveIcon(item) is null ? LocalizeLabel(item.LabelKey) : null;
-            return HotkeyIconSkin.CellSize(label, HotkeyFormatter.Format(session.ReadHotkey(item.Key).Chord), layout.IconSize);
+            return HotkeyIconSkin.CellSize(layout.IconSize);
         }
 
         var displayLabel = LocalizeLabel(item.ShortLabelKey ?? item.LabelKey);
         return item.RenderKind switch
         {
-            // 无圆点胶囊开关：用短标签与 PillHeight 测量，两态文字一致，避免切换抖动。
-            OverlayItemRenderKind.Toggle => PillToggle.MeasureScreen(displayLabel, layout.PillHeight, PillHorizontalPadding),
+            // 胶囊开关：用短标签与 PillHeight 测量，开关两态的尺寸一致，避免切换抖动。
+            OverlayItemRenderKind.Toggle => ChipToggle.MeasureScreen(displayLabel, layout.PillHeight),
             _ => MeasureText(displayLabel, layout.PillHeight),
         };
     }
@@ -636,7 +736,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private void DrawAction(IRotationUiSession session, OverlayItem item, Vector2 cell)
     {
         var label = LocalizeLabel(item.ShortLabelKey ?? item.LabelKey);
-        var clicked = ImGui.Button(label, cell);
+        var clicked = ScaledButton.DrawSized(label, cell);
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(UiWidgetRole.Button, label);
         if (clicked && item.Binding is { } binding)
@@ -644,13 +744,13 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         ShowControlTooltip(session, item);
     }
 
-    // Popup 2 开关窗格：渲染无圆点胶囊开关 PillToggle，悬停展示完整标签、说明及关联热键。
+    // Popup 2 开关窗格：渲染浮岛风格胶囊开关 ChipToggle，悬停展示完整标签、说明及关联热键。
     private void DrawToggle(IRotationUiSession session, OverlayItem item, Vector2 cell, double[] accent)
     {
         var on = ReadToggle(session, item);
         var shortLabel = LocalizeLabel(item.ShortLabelKey ?? item.LabelKey);
         var accentColor = OverlayItemHelper.ToVector4(accent);
-        if (PillToggle.Draw("##pill", shortLabel, on, accentColor, cell))
+        if (ChipToggle.Draw("##pill", shortLabel, on, accentColor, cell))
             SetToggle(session, item, !on);
         ShowControlTooltip(session, item);
     }
@@ -678,8 +778,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var icon = ResolveIcon(item);
         var label = icon is null ? LocalizeLabel(item.LabelKey) : null;
         var active = IsHotkeyActive(item.Key);
-        var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.Format(chord), enabled, active,
-            troubled: false, face: null, logicalIconSize: iconSize);
+        var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.FormatCompact(chord), enabled, active,
+            troubled: false);
         if (icon is not null)
             DrawHotkeyStatus(item, result.IconMin, result.IconMax, iconSize);
 
@@ -710,9 +810,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             var seconds = (uint)wholeSeconds < (uint)CooldownSecondsText.Length
                 ? CooldownSecondsText[wholeSeconds]
                 : wholeSeconds.ToString(CultureInfo.InvariantCulture);
-            var position = new Vector2(iconMin.X + 3f * scale, iconMax.Y - ImGui.GetTextLineHeight() - 2f * scale);
-            drawList.AddText(position + new Vector2(scale, scale), 0xB0000000u, seconds);
-            drawList.AddText(position, 0xFFFFFFFFu, seconds);
+            var position = UiFont.Snap(new Vector2(iconMin.X + 3f * scale, iconMax.Y - ImGui.GetTextLineHeight() - 2f * scale));
+            drawList.AddText(position + new Vector2(MathF.Max(1f, MathF.Round(scale)), MathF.Max(1f, MathF.Round(scale))), 0xB0000000u, seconds);
+            drawList.AddText(position, ImGui.GetColorU32(0xFFFFFFFFu), seconds);
         }
 
         if (_action.MaxCharges(item.ActionId) <= 1)
@@ -721,9 +821,13 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         if (_skin.ChargePip(charges) is not { } chargeHandle)
             return;
         var pip = HotkeyIconSkin.TileSideFor(iconSize) * 0.3f;
+        // 右下角现在是键位角标，充能层数挪到右上角。
         drawList.AddImage(chargeHandle,
-            new Vector2(iconMax.X - pip - 2f * scale, iconMax.Y - pip - 2f * scale),
-            new Vector2(iconMax.X - 2f * scale, iconMax.Y - 2f * scale));
+            new Vector2(iconMax.X - pip - 2f * scale, iconMin.Y + 2f * scale),
+            new Vector2(iconMax.X - 2f * scale, iconMin.Y + pip + 2f * scale),
+            Vector2.Zero,
+            Vector2.One,
+            ImGui.GetColorU32(0xFFFFFFFFu));
     }
 
     private bool IsHotkeyActive(string key)
@@ -763,28 +867,18 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     private static string LocalizeLabel(string labelKey) => string.IsNullOrEmpty(labelKey) ? string.Empty : App.Loc(labelKey); // 控件/项标签（由 ACR 声明）
 
-    private static ImRaii.ColorDisposable PushPaneColors(double[] accent, float alpha)
+    // 独立面板的窗口底按存档里的透明度画；其余配色来自浮岛主题。
+    private static ImRaii.ColorDisposable PushPanelBackground(float alpha)
     {
-        var red = (float)accent[0];
-        var green = (float)accent[1];
-        var blue = (float)accent[2];
         var backgroundAlpha = Math.Clamp(alpha, (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha);
+        var surface = UiColors.IslandSurface with { W = backgroundAlpha };
         return UiColors
-            .Push(ImGuiCol.WindowBg, new Vector4(0f, 0f, 0f, backgroundAlpha))
+            .Push(ImGuiCol.WindowBg, surface)
             // 标题栏与窗口背景同透明度：否则透明背景上会留下一条深色标题条。
-            .Push(ImGuiCol.TitleBg, new Vector4(0f, 0f, 0f, backgroundAlpha))
-            .Push(ImGuiCol.TitleBgActive, new Vector4(0f, 0f, 0f, backgroundAlpha))
-            .Push(ImGuiCol.TitleBgCollapsed, new Vector4(0f, 0f, 0f, backgroundAlpha))
-            .Push(ImGuiCol.Header, Shade(red, green, blue, 0.8f))
-            .Push(ImGuiCol.Button, Shade(red, green, blue, 0.55f))
-            .Push(ImGuiCol.ButtonHovered, Shade(red, green, blue, 0.75f))
-            .Push(ImGuiCol.ButtonActive, Shade(red, green, blue, 1.0f))
-            .Push(ImGuiCol.Border, Shade(red, green, blue, 0.4f))
-            .Push(ImGuiCol.Text, new Vector4(0.85f + 0.15f * red, 0.85f + 0.15f * green, 0.85f + 0.15f * blue, 1f));
+            .Push(ImGuiCol.TitleBg, surface)
+            .Push(ImGuiCol.TitleBgActive, surface)
+            .Push(ImGuiCol.TitleBgCollapsed, surface);
     }
-
-    private static Vector4 Shade(float red, float green, float blue, float scale)
-        => new(red * scale, green * scale, blue * scale, 1f);
 
     private OverlayLayout BuildLayout()
     {
@@ -918,6 +1012,11 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         public Action DrawContextMenuAction { get; }
         public OverlayPaneLayout? Layout { get; set; }
         public bool PushGeometry { get; set; }
+
+        // 上一帧面板内容相对窗口左上角的位置与大小：解锁调整位置时，拖动区要在内容之前按这块矩形铺下去。
+        public Vector2 ContentOffset { get; set; }
+        public Vector2 ContentSize { get; set; }
+        public bool HasContentRect { get; set; }
         private IReadOnlyList<string>? _hiddenSource;
         private HashSet<string> _hidden = new(StringComparer.Ordinal);
         private string? _cachedTitleSource;

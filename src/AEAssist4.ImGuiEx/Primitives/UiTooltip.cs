@@ -18,6 +18,14 @@ public static class UiTooltip
         if (string.IsNullOrEmpty(text) || !ImGui.IsItemHovered())
             return;
 
+        // 提示自己带浮岛主题（不依赖调用它的窗口推没推主题），小圆角、紧凑内边距；刚出现时淡入。
+        var scale = Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+        var shown = AEAssist4.ImGuiEx.Effects.UiAnim.Enter(ImGui.GetID(text) ^ 0x7001F1A5u, AEAssist4.ImGuiEx.Effects.UiAnim.StateSeconds);
+        using var theme = AEAssist4.ImGuiEx.Layout.IslandTheme.Push();
+        using var style = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding, 8f * scale);
+        style.Push(ImGuiStyleVar.WindowPadding, new System.Numerics.Vector2(10f * scale, 6f * scale));
+        style.Push(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * MathF.Max(0.02f, shown));
+
         // 使用 ImRaii.Tooltip + TextWrapPos 自动换行，并走 TextUnformatted 避免 % 格式化吞字。
         using var tooltip = ImRaii.Tooltip();
         using var wrap = ImRaii.TextWrapPos(ImGui.GetFontSize() * 28f);

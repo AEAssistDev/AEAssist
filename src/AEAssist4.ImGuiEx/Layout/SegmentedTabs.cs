@@ -1,5 +1,7 @@
 using System.Numerics;
 using AEAssist4.ImGuiEx.Automation;
+using AEAssist4.ImGuiEx.Effects;
+using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
@@ -7,7 +9,8 @@ using Dalamud.Interface.Utility;
 namespace AEAssist4.ImGuiEx.Layout;
 
 /// <summary>
-/// 分段 pill 页签控件，按 bar id 在静态字典中以索引保持选中态（避免同名标签冲突），无需调用方配对。
+/// 分段 pill 页签控件，按 bar id 在静态字典中以索引保持选中态（避免同名标签冲突），无需调用方配对；也可以由调用方自己保管选中项。
+/// 选中的高亮块用弹簧在页签之间滑动（有加速、减速和一点回弹），移动中会被拉长。
 /// </summary>
 public static class SegmentedTabs
 {
@@ -27,105 +30,160 @@ public static class SegmentedTabs
     }
 
 
-    /// <summary>画出分段条并返回选中项的索引。</summary>
+    /// <summary>画出分段条并返回选中项的索引。选中项按 <paramref name="id"/> 记在控件内部。</summary>
     public static int Draw(string id, IReadOnlyList<string> labels)
     {
         if (labels.Count == 0)
             return 0;
 
         var active = ActiveIndex(id, labels.Count);
-
-        var scale = ImGuiHelpers.GlobalScale;
-        var fontSize = ImGui.GetTextLineHeight();
-        var segPadY = 4f * scale;
-        var segPadX = 12f * scale;
-        var gap = 2f * scale;
-        var framePad = 3f * scale;
-        var segHeight = fontSize + segPadY * 2;
-        var barHeight = segHeight + framePad * 2;
-
-        // 小列表（<= 16 个页签）在栈上测量宽度，消除每帧堆数组分配；超出时平滑退回堆分配。
-        Span<float> stackWidths = stackalloc float[StackWidthLimit];
-        var widths = labels.Count <= StackWidthLimit
-            ? stackWidths[..labels.Count]
-            : new float[labels.Count];
-        var total = framePad * 2;
-        for (var i = 0; i < labels.Count; i++)
+        var clicked = DrawCore(id, labels, active);
+        if (clicked >= 0 && clicked != active)
         {
-            widths[i] = ImGui.CalcTextSize(Strip(labels[i])).X + segPadX * 2;
-            total += widths[i];
-            if (i > 0)
-                total += gap;
-        }
-
-        var barMin = ImGui.GetCursorScreenPos();
-        var barMax = barMin + new Vector2(total, barHeight);
-        var drawList = ImGui.GetWindowDrawList();
-
-        // 容器：圆角药丸底 + 边框
-        drawList.AddRectFilled(barMin, barMax, ImGui.GetColorU32(ImGuiCol.FrameBg, 0.5f), barHeight / 2f, ImDrawFlags.None);
-        drawList.AddRect(barMin, barMax, ImGui.GetColorU32(ImGuiCol.Border, 0.65f), barHeight / 2f, ImDrawFlags.None);
-
-        // 占住布局空间
-        ImGui.Dummy(new Vector2(total, barHeight));
-
-        // 只在窗口本身被悬停时做命中测试（弹层不能切页签）
-        var hovered = -1;
-        if (ImGui.IsWindowHovered())
-        {
-            var cursorX = barMin.X + framePad;
-            for (var i = 0; i < labels.Count; i++)
-            {
-                var segMin = new Vector2(cursorX, barMin.Y + framePad);
-                var segMax = new Vector2(cursorX + widths[i], segMin.Y + segHeight);
-                if (ImGui.IsMouseHoveringRect(segMin, segMax))
-                {
-                    hovered = i;
-                    break;
-                }
-
-                cursorX += widths[i] + gap;
-            }
-
-            if (hovered >= 0 && hovered != active && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-            {
-                active = hovered;
-                RecordSelection(id, hovered);
-            }
-        }
-
-        // 各分段
-        var activeColor = UiColors.Accent();
-        var activeBg = ImGui.GetColorU32(activeColor);
-        var textOnActive = ImGui.GetColorU32(UiColors.TextOnColor(activeColor));
-        var cursorX2 = barMin.X + framePad;
-        for (var i = 0; i < labels.Count; i++)
-        {
-            var segMin = new Vector2(cursorX2, barMin.Y + framePad);
-            var segMax = new Vector2(cursorX2 + widths[i], segMin.Y + segHeight);
-            var label = Strip(labels[i]);
-
-            if (i == active)
-            {
-                drawList.AddRectFilled(segMin, segMax, activeBg, segHeight / 2f, ImDrawFlags.None);
-                drawList.AddText(new Vector2(cursorX2 + segPadX, segMin.Y + segPadY), textOnActive, label);
-            }
-            else
-            {
-                if (i == hovered)
-                    drawList.AddRectFilled(segMin, segMax, ImGui.GetColorU32(ImGuiCol.Button, 0.5f), segHeight / 2f, ImDrawFlags.None);
-                drawList.AddText(new Vector2(cursorX2 + segPadX, segMin.Y + segPadY), ImGui.GetColorU32(ImGuiCol.Text), label);
-            }
-
-            cursorX2 += widths[i] + gap;
-
-            if (UiAutomationProbe.Enabled)
-                UiAutomationProbe.RecordCustom(UiWidgetRole.Tab, $"{label}{id}-{i}", segMin, segMax, hovered: i == hovered, isChecked: i == active);
+            active = clicked;
+            RecordSelection(id, clicked);
         }
 
         return active;
     }
 
+    /// <summary>画出分段条，选中项由调用方保管；点了别的页签时改写 <paramref name="active"/> 并返回 true。</summary>
+    public static bool Draw(string id, IReadOnlyList<string> labels, ref int active)
+    {
+        if (labels.Count == 0)
+            return false;
+
+        active = Math.Clamp(active, 0, labels.Count - 1);
+        var clicked = DrawCore(id, labels, active);
+        if (clicked < 0 || clicked == active)
+            return false;
+        active = clicked;
+        return true;
+    }
+
+    /// <summary>
+    /// 纯函数：高亮块停在"第 position 个页签"（可以是小数，也可以略微越界）时的左右端，相对分段条左端。
+    /// 在两个页签之间时左右端各自插值；越过首尾时按 <paramref name="overshootUnit"/> 往外多走一点（弹簧回弹用）。
+    /// </summary>
+    public static void HighlightSpan(ReadOnlySpan<float> lefts, ReadOnlySpan<float> widths, float position, float overshootUnit, out float left, out float right)
+    {
+        var last = widths.Length - 1;
+        if (last < 0)
+        {
+            left = 0f;
+            right = 0f;
+            return;
+        }
+
+        var clamped = Math.Clamp(position, 0f, last);
+        var lower = Math.Min((int)MathF.Floor(clamped), last);
+        var upper = Math.Min(lower + 1, last);
+        var fraction = clamped - lower;
+        var overshoot = (position - clamped) * overshootUnit;
+        left = lefts[lower] + (lefts[upper] - lefts[lower]) * fraction + overshoot;
+        right = lefts[lower] + widths[lower] + (lefts[upper] + widths[upper] - lefts[lower] - widths[lower]) * fraction + overshoot;
+    }
+
+    // 画分段条；返回这一帧被点中的页签序号，没有点击返回 -1。
+    private static int DrawCore(string id, IReadOnlyList<string> labels, int active)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var fontSize = ImGui.GetTextLineHeight();
+        // 浮岛页签：每个页签是一块圆角 8 的按钮，间距 6；选中的是强调色实心底 + 深色字，其余是暗底。
+        var segPadY = 5f * scale;
+        var segPadX = 12f * scale;
+        var gap = 6f * scale;
+        var segRounding = 8f * scale;
+        var segHeight = fontSize + segPadY * 2;
+
+        // 小列表（<= 16 个页签）在栈上测量宽度，消除每帧堆数组分配；超出时平滑退回堆分配。
+        Span<float> stackWidths = stackalloc float[StackWidthLimit];
+        Span<float> stackLefts = stackalloc float[StackWidthLimit];
+        var widths = labels.Count <= StackWidthLimit ? stackWidths[..labels.Count] : new float[labels.Count];
+        var lefts = labels.Count <= StackWidthLimit ? stackLefts[..labels.Count] : new float[labels.Count];
+        var total = 0f;
+        for (var i = 0; i < labels.Count; i++)
+        {
+            if (i > 0)
+                total += gap;
+            lefts[i] = total;
+            widths[i] = ImGui.CalcTextSize(Strip(labels[i])).X + segPadX * 2;
+            total += widths[i];
+        }
+
+        var barMin = ImGui.GetCursorScreenPos();
+        var drawList = ImGui.GetWindowDrawList();
+
+        // 占住布局空间
+        ImGui.Dummy(new Vector2(total, segHeight));
+
+        // 只在窗口本身被悬停时做命中测试（弹层不能切页签）
+        var hovered = -1;
+        var clicked = -1;
+        if (ImGui.IsWindowHovered())
+        {
+            for (var i = 0; i < labels.Count; i++)
+            {
+                var segMin = new Vector2(barMin.X + lefts[i], barMin.Y);
+                if (ImGui.IsMouseHoveringRect(segMin, segMin + new Vector2(widths[i], segHeight)))
+                {
+                    hovered = i;
+                    break;
+                }
+            }
+
+            if (hovered >= 0)
+            {
+                UiMouse.Hand();
+                if (hovered != active && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                {
+                    clicked = hovered;
+                    active = hovered;
+                }
+            }
+        }
+
+        // 高亮块用弹簧追向选中的页签：起步加速、到位前减速并略微回弹，隔几个页签跳也是同样的时长。
+        // 再让一个更"懒"的影子跟在后面，高亮块横跨两者——移动时被拉长，停下时收回原宽，像一滴被拖着走的水。
+        var barId = ImGui.GetID(id);
+        var lead = UiAnim.Spring(barId, active);
+        var trail = UiAnim.Spring(barId ^ 0x5BD1E995u, lead, 900f, 1.2f);
+        var overshootUnit = 28f * scale;
+        HighlightSpan(lefts, widths, lead, overshootUnit, out var leadLeft, out var leadRight);
+        HighlightSpan(lefts, widths, trail, overshootUnit, out var trailLeft, out var trailRight);
+        var activeFill = UiColors.ReadableFill(UiColors.Accent(), out var activeInk);
+
+        // 先画各页签的暗底（悬停渐亮）。
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var segMin = new Vector2(barMin.X + lefts[i], barMin.Y);
+            var hover = UiAnim.Toggle(barId + (uint)i + 1u, i == hovered);
+            drawList.AddRectFilled(segMin, segMin + new Vector2(widths[i], segHeight), ImGui.GetColorU32(UiColors.Mix(UiColors.IslandTile, UiColors.IslandTileHovered, hover)), segRounding, ImDrawFlags.None);
+        }
+
+        drawList.AddRectFilled(
+            new Vector2(MathF.Floor(barMin.X + MathF.Min(leadLeft, trailLeft)), barMin.Y),
+            new Vector2(MathF.Ceiling(barMin.X + MathF.Max(leadRight, trailRight)), barMin.Y + segHeight),
+            ImGui.GetColorU32(activeFill),
+            segRounding,
+            ImDrawFlags.None);
+
+        // 再画文字：离高亮块越近，字色越接近"实心底上的字"。
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var segMin = new Vector2(barMin.X + lefts[i], barMin.Y);
+            var segMax = segMin + new Vector2(widths[i], segHeight);
+            var label = Strip(labels[i]);
+            var weight = Math.Clamp(1f - MathF.Abs(lead - i), 0f, 1f);
+            var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.IslandText, activeInk, weight));
+            drawList.AddText(new Vector2(MathF.Floor(segMin.X + segPadX), MathF.Floor(segMin.Y + segPadY)), ink, label);
+
+            if (UiAutomationProbe.Enabled)
+                UiAutomationProbe.RecordCustom(UiWidgetRole.Tab, $"{label}{id}-{i}", segMin, segMax, hovered: i == hovered, isChecked: i == active);
+        }
+
+        return clicked;
+    }
     private static void RecordSelection(string id, int index)
     {
         if (!Selected.ContainsKey(id))

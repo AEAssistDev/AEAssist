@@ -6,7 +6,8 @@ using AEAssist4.Framework.Log;
 namespace AEAssist4.Framework.Windows;
 
 // 布局 reconcile 纯函数（无 I/O、无 ImGui）：对齐磁盘存档与当前声明的窗格/独立面板：
-// ① v3/v2 存档自动升级至 v4（保留已有窗格/主色/穿透/样式，补齐独立面板默认值，并把旧的默认不透明窗格迁到透明）；
+// ① 旧存档自动升级至当前版本（保留已有窗格/主色/穿透/样式，补齐独立面板默认值）；
+//    v5 是浮岛改版：还停在旧默认值上的外观参数（窗格底透明度、图标边长、胶囊高度、间距、主色、热键每行个数）迁到新默认值，用户调过的不动；
 // ② 保留用户已调整的顺序、显隐、位置、锁定、透明度、样式参数与独立面板弹出状态；
 // ③ 移除不再声明的项与面板；④ 新增项追加至末尾，新窗格/面板使用互不重叠的默认坐标。
 internal static class OverlayLayoutReconcile
@@ -21,6 +22,7 @@ internal static class OverlayLayoutReconcile
         IReadOnlyList<StandalonePanelDescriptor> declaredPanels)
     {
         var source = UpgradeIfNeeded(stored);
+        var legacyLook = stored is not null && stored.SchemaVersion < OverlayLayoutLimits.IslandRestyleVersion;
 
         var storedPanes = new Dictionary<string, OverlayPaneLayout>(StringComparer.Ordinal);
         if (source is not null)
@@ -32,7 +34,7 @@ internal static class OverlayLayoutReconcile
         foreach (var declaration in declared)
         {
             panes.Add(storedPanes.TryGetValue(declaration.Key, out var existing)
-                ? ReconcilePane(existing, declaration)
+                ? ReconcilePane(existing, declaration, legacyLook)
                 : NewPane(declaration, panes));
         }
 
@@ -61,6 +63,10 @@ internal static class OverlayLayoutReconcile
             ? OverlayLayoutLimits.DefaultItemSpacing
             : Clamp("global", "itemSpacing", source.ItemSpacing, OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing);
 
+        // 胶囊位置两个分量要么都有、要么都没有；坏值（非有限数）当作没摆过。
+        var capsulePlaced = source is { CapsuleX: { } capsuleX, CapsuleY: { } capsuleY }
+            && float.IsFinite(capsuleX) && float.IsFinite(capsuleY);
+
         return new OverlayLayout(
             OverlayLayoutLimits.SchemaVersion,
             owner,
@@ -74,27 +80,40 @@ internal static class OverlayLayoutReconcile
             ItemSpacing = itemSpacing,
             HideTitleWhenLocked = source?.HideTitleWhenLocked ?? OverlayLayoutLimits.DefaultHideTitleWhenLocked,
             HubOpen = source?.HubOpen ?? OverlayLayoutLimits.DefaultHubOpen,
+            CapsuleVisible = source?.CapsuleVisible ?? OverlayLayoutLimits.DefaultCapsuleVisible,
+            CapsuleCompact = source?.CapsuleCompact ?? false,
+            PaneTitles = source?.PaneTitles ?? OverlayLayoutLimits.DefaultPaneTitles,
+            CapsuleX = capsulePlaced ? source!.CapsuleX : null,
+            CapsuleY = capsulePlaced ? source!.CapsuleY : null,
             StandalonePanels = panels,
         };
     }
 
-    // 将 Schema v3/v2（或更早版本）载荷升级为 v4：保留用户状态；v3 的样式与独立面板原样保留，
-    // v2 补 v3 样式默认值；v4 之前“默认不透明”的窗格迁到透明背景（仅 alpha 恰为 1.0 的窗格，用户调过的值不动）。
+    // 将更早版本的载荷升级为当前版本：保留用户状态；v3 的样式与独立面板原样保留，v2 补 v3 样式默认值。
+    // 外观默认值换过两次，每次都只迁"恰好等于旧默认值"的参数，用户调过的值不动：
+    // v4 之前窗格底默认不透明（1.0）；v5（浮岛改版）之前窗格底默认全透明（0.0）、图标 40、胶囊高 28、间距 6、主色天蓝。
     internal static OverlayLayout? UpgradeIfNeeded(OverlayLayout? stored)
     {
         if (stored is null || stored.SchemaVersion >= OverlayLayoutLimits.SchemaVersion)
             return stored;
 
-        var panes = stored.SchemaVersion < 4
-            ? MigrateOpaquePanesToTransparent(stored.Panes ?? [])
-            : stored.Panes ?? [];
+        var legacyLook = stored.SchemaVersion < OverlayLayoutLimits.IslandRestyleVersion;
+        var panes = stored.Panes ?? [];
+        if (stored.SchemaVersion < 4)
+            panes = MigratePaneAlpha(panes, 1.0);
+        if (legacyLook)
+            panes = MigratePaneAlpha(panes, OverlayLayoutLimits.LegacyPaneAlpha);
+        // v6 之前"没锁"只是能拖，开关照样点得动；v6 起没锁 = 调整位置模式、内容不响应点击。
+        // 旧存档里没锁的窗格一律锁上，位置原样保留——要再调位置，在"快捷"里点"解锁位置"。
+        if (stored.SchemaVersion < OverlayLayoutLimits.EditModeVersion)
+            panes = LockPanes(panes);
 
         var upgraded = new OverlayLayout(
             OverlayLayoutLimits.SchemaVersion,
             stored.Owner,
             stored.Revision,
             panes,
-            stored.AccentColor,
+            legacyLook && OverlayLayoutLimits.IsLegacyAccent(stored.AccentColor) ? OverlayLayoutLimits.DefaultAccentColor() : stored.AccentColor,
             stored.Clickthrough);
 
         if (stored.SchemaVersion < 3)
@@ -112,16 +131,36 @@ internal static class OverlayLayoutReconcile
 
         return upgraded with
         {
-            IconSize = stored.IconSize,
-            PillHeight = stored.PillHeight,
-            ItemSpacing = stored.ItemSpacing,
+            IconSize = legacyLook && stored.IconSize.Equals(OverlayLayoutLimits.LegacyIconSize) ? OverlayLayoutLimits.DefaultIconSize : stored.IconSize,
+            PillHeight = legacyLook && stored.PillHeight.Equals(OverlayLayoutLimits.LegacyPillHeight) ? OverlayLayoutLimits.DefaultPillHeight : stored.PillHeight,
+            ItemSpacing = legacyLook && stored.ItemSpacing.Equals(OverlayLayoutLimits.LegacyItemSpacing) ? OverlayLayoutLimits.DefaultItemSpacing : stored.ItemSpacing,
             HideTitleWhenLocked = stored.HideTitleWhenLocked,
             HubOpen = stored.HubOpen,
+            CapsuleVisible = stored.CapsuleVisible,
+            CapsuleCompact = stored.CapsuleCompact,
+            PaneTitles = stored.PaneTitles,
+            CapsuleX = stored.CapsuleX,
+            CapsuleY = stored.CapsuleY,
             StandalonePanels = stored.StandalonePanels ?? [],
         };
     }
 
-    private static IReadOnlyList<OverlayPaneLayout> MigrateOpaquePanesToTransparent(IReadOnlyList<OverlayPaneLayout> panes)
+    // 把所有窗格锁上（位置不动）；本来就全锁着时原样返回。
+    private static IReadOnlyList<OverlayPaneLayout> LockPanes(IReadOnlyList<OverlayPaneLayout> panes)
+    {
+        var changed = false;
+        var rows = new OverlayPaneLayout[panes.Count];
+        for (var index = 0; index < panes.Count; index++)
+        {
+            changed |= !panes[index].Locked;
+            rows[index] = panes[index] with { Locked = true };
+        }
+
+        return changed ? rows : panes;
+    }
+
+    // 把底透明度恰为 legacyAlpha（某一版的旧默认值）的窗格迁到当前默认值；没有窗格需要迁时原样返回。
+    private static IReadOnlyList<OverlayPaneLayout> MigratePaneAlpha(IReadOnlyList<OverlayPaneLayout> panes, double legacyAlpha)
     {
         var changed = false;
         var rows = new OverlayPaneLayout[panes.Count];
@@ -129,7 +168,7 @@ internal static class OverlayLayoutReconcile
         {
             var pane = panes[index];
             var alpha = pane.Alpha;
-            if (alpha.Equals(1.0))
+            if (alpha.Equals(legacyAlpha))
             {
                 alpha = OverlayLayoutLimits.DefaultPaneAlpha;
                 changed = true;
@@ -142,8 +181,12 @@ internal static class OverlayLayoutReconcile
     }
 
     // 已有窗格：只动"键集合"与"越界数值"，其余字段原样带过来。
-    private static OverlayPaneLayout ReconcilePane(OverlayPaneLayout stored, OverlayPane declaration)
+    private static OverlayPaneLayout ReconcilePane(OverlayPaneLayout stored, OverlayPane declaration, bool legacyLook)
     {
+        // 浮岛改版前热键窗格按声明的每行个数排（通常 4 个、两排）；还停在声明值上的旧存档改成一条"坞"。
+        var storedPerRow = legacyLook && declaration.Kind == OverlayPaneKind.Hotkeys && stored.PerRow == declaration.DefaultPerRow
+            ? Math.Max(stored.PerRow, OverlayLayoutLimits.DefaultHotkeysPerRow)
+            : stored.PerRow;
         var declaredKeys = declaration.ItemKeys;
         var declared = new HashSet<string>(declaredKeys, StringComparer.Ordinal);
 
@@ -168,7 +211,7 @@ internal static class OverlayLayoutReconcile
             stored.Visible,
             stored.X,
             stored.Y,
-            Clamp(stored.PaneKey, "perRow", stored.PerRow, OverlayLayoutLimits.MinPerRow, OverlayLayoutLimits.MaxPerRow),
+            Clamp(stored.PaneKey, "perRow", storedPerRow, OverlayLayoutLimits.MinPerRow, OverlayLayoutLimits.MaxPerRow),
             Clamp(stored.PaneKey, "alpha", stored.Alpha, OverlayLayoutLimits.MinAlpha, OverlayLayoutLimits.MaxAlpha),
             stored.Locked,
             order,
@@ -177,7 +220,11 @@ internal static class OverlayLayoutReconcile
 
     private static OverlayPaneLayout NewPane(OverlayPane declaration, IReadOnlyList<OverlayPaneLayout> placed)
     {
-        var perRow = Clamp(declaration.Key, "perRow", declaration.DefaultPerRow, OverlayLayoutLimits.MinPerRow, OverlayLayoutLimits.MaxPerRow);
+        // 热键窗格是一条“坞”：声明的每行个数只作下限，8 个以内默认排成一排。已存过布局的窗格不受影响。
+        var declaredPerRow = declaration.Kind == OverlayPaneKind.Hotkeys
+            ? Math.Max(declaration.DefaultPerRow, OverlayLayoutLimits.DefaultHotkeysPerRow)
+            : declaration.DefaultPerRow;
+        var perRow = Clamp(declaration.Key, "perRow", declaredPerRow, OverlayLayoutLimits.MinPerRow, OverlayLayoutLimits.MaxPerRow);
         var position = placed.Count > 0
             ? OverlayGrid.BelowPane(placed[placed.Count - 1])
             : new Vector2(OverlayLayoutLimits.DefaultOriginX, OverlayLayoutLimits.DefaultOriginY);
@@ -189,7 +236,8 @@ internal static class OverlayLayoutReconcile
             position.Y,
             perRow,
             OverlayLayoutLimits.DefaultPaneAlpha,
-            Locked: false,
+            // 默认锁定：平时点开关、点热键不会误拖；要调位置在"快捷"里点"解锁位置"。
+            Locked: true,
             declaration.ItemKeys,
             Array.Empty<string>());
     }

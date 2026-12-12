@@ -61,7 +61,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 |---|---|
 | `src/AEAssist4` | 宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`；组合根 `Framework/Di/ServiceRegistrar`。 |
 | `src/AEAssist4.Loader` | Dalamud 插件入口，零 Core 编译依赖：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `Initialize`；`OnResolving` 复用宿主共享程序集；`Updater/` 在加载 Core 前提供 COS 版本选择（默认最新，可回退），按所选版本就地更新 OssRelease 与 ACR，失败保留窗口不自动继续。 |
-| `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` + `UiPopup`）、`Layout/`（`Card`、`SegmentedTabs`、`NavRailLayout`）、`Controls/`（`PillToggle`、`SegmentedStateBar`、`MetricGrid` 等）、`Safety/`、`Automation/`，不引用 Core。 |
+| `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` + `UiPopup`）、`Layout/`（`Card`、`SegmentedTabs`、`NavRailLayout`、`IslandPanel`、`IslandFlyout`、全局主题 `IslandTheme`）、`Controls/`（`PillToggle`、`ChipToggle`、`IslandButton`、`IslandSwitch`、`IslandSearchBox`、`SegmentedStateBar`、`MetricGrid` 等）、`Effects/`（`UiFx` 翻转、呼吸与环绕光动效，`UiAnim` 线性过渡）、`Safety/`、`Automation/`，不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 11 条诊断（`AEAS0001`–`AEAS0011`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册）；测试位于 `test/AEAssist4.CombatRoutine.Tests/Analyzers/`。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口、身份、`CombatRoutineContractVersion` 握手、作者 UI（含 `StandalonePanels` / `Changelog` / `ShortLabelKey`）、参数化 `CommandSpec`、宿主能力门面、帧纯值、时间轴数据/查询面、API 文档模型与 schema 校验器（`Timeline/`）。 |
 | `src/AEAssist4.Jobs` | 内置职业事实纯库（静态、与 ACR 无关）：`IJobDefinition` / `JobCatalog` 与每职业目录 `<Job>/{<Job>JobDefinition,<Job>JobWorld,<Job>JobClient,<Job>ActionTable,<Job>GaugeModel,…}`；`IJobWorld`（含可选 `IJobSimulationHooks`、`CustomGaugeFieldMetadata`）/ `IJobClient`（含 `TankStance`、`GaugeBounds`）/ `IJobProbeTracker` / `IJobGaugeSource`、世界数据模型、`JobProbeLines`。 |

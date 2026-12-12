@@ -17,6 +17,21 @@ public class Configuration : IPluginConfiguration
     // 非空为显式选择（`zh-CN` / `en`）。只影响插件自己的文案，与游戏语言无关。
     public string UiLanguage { get; set; } = string.Empty;
 
+    // 毛玻璃背景与鼠标背景光（默认开）；关掉后窗口恢复不透明底色。
+    public bool GlassEffect { get; set; } = true;
+
+    /// <summary>毛玻璃开启时窗口底色的不透明度（0.3–1）。</summary>
+    public float GlassOpacity { get; set; } = AEAssist4.ImGuiEx.Effects.UiGlass.WindowSurfaceAlpha;
+
+    /// <summary>毛玻璃开启时浮层小面板（胶囊、快捷面板、设置面板）底色的不透明度（0.3–1）。</summary>
+    public float GlassPanelOpacity { get; set; } = AEAssist4.ImGuiEx.Effects.UiGlass.PanelSurfaceAlpha;
+
+    /// <summary>毛玻璃开启时卡片底色的不透明度（0.3–1）。</summary>
+    public float GlassCardOpacity { get; set; } = AEAssist4.ImGuiEx.Effects.UiGlass.CardSurfaceAlpha;
+
+    /// <summary>毛玻璃的模糊强度（0 = 不模糊）。</summary>
+    public float GlassBlur { get; set; } = AEAssist4.ImGuiEx.Effects.UiGlass.DefaultBlur;
+
     public CombatRoutineSettings CombatRoutine { get; set; } = new();
 
     public TargetSelectorSettings TargetSelector { get; set; } = new();

@@ -12,8 +12,7 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
 
     public void Run(UiTestSession session)
     {
-        session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
-        session.ConfigWindow.IsOpen = false;
+        session.ArrangeWindow(MainWin, 40f, 20f, 920f, 860f);
         session.StepFrame(1);
 
         session.RecordStep("Select CombatRoutine module and switch to BardAI", () =>

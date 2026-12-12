@@ -40,7 +40,7 @@ public sealed record StandalonePanelLayout(
     // 是否锁定不可拖动。
     bool Locked);
 
-// 浮层布局文件的载荷（Schema v4）：per-ACR 的全局外观（主色、鼠标穿透、尺寸与标题栏策略、总览窗开关）
+// 浮层布局文件的载荷（Schema v5）：per-ACR 的全局外观（主色、鼠标穿透、尺寸与标题栏策略、总览窗开关）
 // + 每窗格布局 + 独立面板布局。
 public sealed record OverlayLayout(
     // 载荷格式版本（由 `AtomicJsonStore` 的信封另有一份格式版本，这里是载荷自己的）。
@@ -56,13 +56,13 @@ public sealed record OverlayLayout(
     // 是否鼠标穿透（穿透开着时浮层上的按钮点不动）。
     bool Clickthrough)
 {
-    /// <summary>热键图标边长（逻辑像素，28..64，默认 40）。</summary>
+    /// <summary>热键图标边长（逻辑像素，28..64，默认 44）。</summary>
     public float IconSize { get; init; } = OverlayLayoutLimits.DefaultIconSize;
 
-    /// <summary>胶囊开关高度（逻辑像素，22..44，默认 28）。</summary>
+    /// <summary>胶囊开关高度（逻辑像素，22..44，默认 26）。</summary>
     public float PillHeight { get; init; } = OverlayLayoutLimits.DefaultPillHeight;
 
-    /// <summary>浮层项间距（逻辑像素，2..16，默认 6）。</summary>
+    /// <summary>浮层项间距（逻辑像素，2..16，默认 4）。</summary>
     public float ItemSpacing { get; init; } = OverlayLayoutLimits.DefaultItemSpacing;
 
     /// <summary>锁定时是否隐藏浮层标题栏（默认 true）。</summary>
@@ -70,6 +70,21 @@ public sealed record OverlayLayout(
 
     /// <summary>ACR 总览浮窗是否打开（默认 false）。</summary>
     public bool HubOpen { get; init; } = OverlayLayoutLimits.DefaultHubOpen;
+
+    /// <summary>状态胶囊是否显示（默认 true）。</summary>
+    public bool CapsuleVisible { get; init; } = OverlayLayoutLimits.DefaultCapsuleVisible;
+
+    /// <summary>状态胶囊是否收成精简模式：只留状态、暂停 / 继续、停止（默认 false）。</summary>
+    public bool CapsuleCompact { get; init; }
+
+    /// <summary>热键 / 开关两块浮层是否在左上角显示自己的标题（默认 true）。</summary>
+    public bool PaneTitles { get; init; } = OverlayLayoutLimits.DefaultPaneTitles;
+
+    /// <summary>状态胶囊左上角 X（ImGui 屏幕坐标）；null = 还没摆过，贴在屏幕顶部居中。</summary>
+    public float? CapsuleX { get; init; }
+
+    /// <summary>状态胶囊左上角 Y；null 的含义同 <see cref="CapsuleX"/>。</summary>
+    public float? CapsuleY { get; init; }
 
     /// <summary>ACR 声明的独立工具面板布局列表。</summary>
     public IReadOnlyList<StandalonePanelLayout> StandalonePanels { get; init; } = [];
@@ -79,8 +94,25 @@ public sealed record OverlayLayout(
 // 渲染器与设置页只读这里的常量——同一个区间写第二遍就必然写歪一次。
 internal static class OverlayLayoutLimits
 {
-    // 载荷格式版本（v4）；读取 v3/v2 存档时在 reconcile 阶段自动升级至 v4。
-    internal const int SchemaVersion = 4;
+    // 载荷格式版本（v6）；读取更早的存档时在 reconcile 阶段自动升级。
+    // v5 = 浮岛改版换外观默认值；v6 = 解锁变成"调整位置"模式（解锁期间面板里的开关和热键不响应点击），窗格默认锁定。
+    // 规矩：只要改了下面任何一个"默认值"，就必须把版本号加一，并在 OverlayLayoutReconcile 里把"还停在旧默认值上"的存档迁过来，
+    // 同时在 OverlayLayoutReconcileTests 里加一条用旧存档做输入的用例。只改默认值不迁存档，老用户看到的仍是旧样子。
+    internal const int SchemaVersion = 6;
+
+    // 外观默认值是在这一版换的：更早的存档才需要迁外观。
+    internal const int IslandRestyleVersion = 5;
+
+    // 从这一版起"解锁"会让面板内容不响应点击：更早的存档里没锁的窗格一律先锁上，否则升级后开关突然点不动。
+    internal const int EditModeVersion = 6;
+
+    // v5（浮岛改版）之前的默认值：存档里还等于这些值的参数视为"用户没调过"，升级时迁到新默认值。
+    internal const float LegacyIconSize = 40f;
+    internal const float LegacyPillHeight = 28f;
+    internal const float LegacyItemSpacing = 6f;
+    internal const double LegacyPaneAlpha = 0.0;
+    internal static bool IsLegacyAccent(double[]? accent)
+        => accent is { Length: 3 } && accent[0].Equals(0.35) && accent[1].Equals(0.65) && accent[2].Equals(0.95);
 
     // 每行个数的区间。
     internal const int MinPerRow = 1;
@@ -93,18 +125,30 @@ internal static class OverlayLayoutLimits
     // 热键图标边长区间与默认值（逻辑像素）。
     internal const float MinIconSize = 28f;
     internal const float MaxIconSize = 64f;
-    internal const float DefaultIconSize = 40f;
+    internal const float DefaultIconSize = 44f;
     internal const float IconButtonSize = DefaultIconSize;
 
     // 胶囊开关高度区间与默认值（逻辑像素）。
     internal const float MinPillHeight = 22f;
     internal const float MaxPillHeight = 44f;
-    internal const float DefaultPillHeight = 28f;
+    internal const float DefaultPillHeight = 26f;
 
     // 浮层项间距区间与默认值（逻辑像素）。
     internal const float MinItemSpacing = 2f;
     internal const float MaxItemSpacing = 16f;
-    internal const float DefaultItemSpacing = 6f;
+    internal const float DefaultItemSpacing = 4f;
+
+    // 热键格子在项间距之外再多留的距离（逻辑像素）：键位角标伸出格子，需要更宽的缝。
+    internal const float HotkeyExtraSpacing = 4f;
+
+    // 状态胶囊默认显示。
+    internal const bool DefaultCapsuleVisible = true;
+
+    // 浮层标题默认显示（新字段：旧存档里没有它，读出来就是这个默认值，不需要迁移）。
+    internal const bool DefaultPaneTitles = true;
+
+    // 热键窗格默认每行个数：8 个以内排成一排。
+    internal const int DefaultHotkeysPerRow = 8;
 
     internal const bool DefaultHideTitleWhenLocked = true;
     internal const bool DefaultHubOpen = false;
@@ -119,12 +163,12 @@ internal static class OverlayLayoutLimits
     internal const float EstimatedRowHeight = 56;
     internal const float EstimatedPanePadding = 16;
 
-    // 新窗格（热键 / 开关两个弹出快捷栏）的默认透明度：透明背景，只留图标与文字。
-    internal const double DefaultPaneAlpha = 0.0;
+    // 新窗格（热键 / 开关两个弹出快捷栏）的默认不透明度：一层半透明暗底托住内容，压在任何游戏画面上都读得清。
+    internal const double DefaultPaneAlpha = 0.72;
 
     // ACR 独立工具面板的默认透明度：面板承载完整内容，仍默认不透明。
     internal const double DefaultPanelAlpha = 1.0;
 
     // 没存过主色时的默认值。返回新数组而不是共享一个静态数组。
-    internal static double[] DefaultAccentColor() => [0.35, 0.65, 0.95];
+    internal static double[] DefaultAccentColor() => [0.545, 0.608, 1.0];
 }

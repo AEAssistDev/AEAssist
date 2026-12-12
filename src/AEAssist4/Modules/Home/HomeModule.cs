@@ -173,8 +173,12 @@ public class HomeModule : IModule
                 }
 
                 ImGui.SameLine();
-                if (ScaledButton.Draw($"{App.Loc("home.action_open_settings")}##home-open-settings")) // 打开宿主设置
-                    App.Resolve<ConfigWindow>().IsOpen = true;
+                var mainWindow = App.Resolve<MainWindow>();
+                var settingsLabel = mainWindow.SettingsShowing
+                    ? App.Loc("home.action_close_settings") // 关闭宿主设置
+                    : App.Loc("home.action_open_settings"); // 打开宿主设置
+                if (ScaledButton.Draw($"{settingsLabel}##home-open-settings"))
+                    mainWindow.ToggleSettings();
             },
         }.Draw();
     }

@@ -46,6 +46,8 @@ public sealed class CombatRoutineModule : IModule
             _tabLabels[i] = App.Loc(tabKeys[i]); // 主页签：概览与时间轴 / 时间轴仓库 / ACR 仓库 / 开发者
 
         var activeTab = SegmentedTabs.Draw("##combat-module-tabs", _tabLabels);
+        // 切页签时下面的内容淡入并滑到位。
+        using var page = UiLayout.PageEnter("##combat-module-page", activeTab);
         UiLayout.Spacer();
 
         if (activeTab == 0)

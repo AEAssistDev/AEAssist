@@ -1,7 +1,9 @@
 using System.Numerics;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.ImGuiEx.Primitives;
+using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
@@ -65,6 +67,14 @@ internal sealed class MainWindowDock : Window
 
         ImGui.SetCursorScreenPos(topLeft);
         var clicked = ImGui.InvisibleButton("##ae2-logo", size);
+        // 悬停时外圈渐亮一道强调色的环，提示它点得动。
+        var dockHover = UiAnim.Toggle(ImGui.GetID("##ae2-logo-hover"), ImGui.IsItemHovered());
+        if (dockHover > 0f)
+        {
+            ImGui.GetWindowDrawList().AddRect(topLeft, topLeft + size, ImGui.GetColorU32(UiColors.Accent() with { W = 0.85f * dockHover }),
+                ImGui.GetStyle().WindowRounding, ImDrawFlags.None, MathF.Max(1f, 2f * ImGuiHelpers.GlobalScale));
+        }
+
         if (ImGui.IsItemHovered())
             UiTooltip.ForLast(App.Loc("main.dock_tooltip")); // 点击恢复主界面
 
@@ -106,7 +116,7 @@ internal sealed class MainWindowDock : Window
         var text = "AE2";
         var textSize = ImGui.CalcTextSize(text);
         drawList.AddText(
-            topLeft + (size - textSize) * 0.5f,
+            UiFont.Snap(topLeft + (size - textSize) * 0.5f),
             ImGui.GetColorU32(new Vector4(0.95f, 0.35f, 0.55f, 1f)),
             text);
     }

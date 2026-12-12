@@ -26,6 +26,7 @@ internal static class HotkeyFormatter
 
     private static readonly Dictionary<Contracts.HotkeyChord, string> FormatCache = [];
     private static readonly Dictionary<Contracts.HotkeyChord, string> DescribeCache = [];
+    private static readonly Dictionary<Contracts.HotkeyChord, string> CompactCache = [];
     private static readonly string[] DigitNames = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
     private static readonly string[] LetterNames =
     [
@@ -45,6 +46,7 @@ internal static class HotkeyFormatter
     internal static void ClearCachesForTests()
     {
         FormatCache.Clear();
+        CompactCache.Clear();
         DescribeCache.Clear();
     }
 
@@ -60,6 +62,23 @@ internal static class HotkeyFormatter
         if (FormatCache.Count < MaxChordCacheEntries)
             FormatCache[chord] = formatted;
         return formatted;
+    }
+
+    /// <summary>
+    /// 拼一个热键的**紧凑**角标文本（`CA1`）：缩写去掉加号，给浮层图标右下角那枚小角标用。
+    /// 角标比图标还窄，带加号的 `C+A+1` 放不下；完整写法在悬停说明里。
+    /// </summary>
+    public static string FormatCompact(Contracts.HotkeyChord chord)
+    {
+        if (chord.KeyCode <= 0)
+            return Unbound;
+        if (CompactCache.TryGetValue(chord, out var cached))
+            return cached;
+
+        var compact = Format(chord).Replace("+", string.Empty, StringComparison.Ordinal);
+        if (CompactCache.Count < MaxChordCacheEntries)
+            CompactCache[chord] = compact;
+        return compact;
     }
 
     /// <summary>拼一个热键的**全称**文本（`Ctrl+B`），给悬停说明用。</summary>

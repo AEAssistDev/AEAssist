@@ -181,6 +181,7 @@ internal sealed partial class RotationPanel
         if (PillToggle.Draw("##launch-hub", hubLabel, hubOn, accent, hubSize))
             ui.ApplyOverlayLayout(OverlayLayoutEdit.SetHubOpen(ui.OverlayLayout, !hubOn));
 
+
         var standalonePanels = current.Rotation.StandalonePanels;
         for (var i = 0; i < standalonePanels.Count; i++)
         {
@@ -192,6 +193,16 @@ internal sealed partial class RotationPanel
             if (PillToggle.Draw($"##launch-panel-{panel.PanelKey}", panelLabel, panelShown, accent, panelSize))
                 ui.ApplyOverlayLayout(ToggleStandalonePanelLauncher(ui.OverlayLayout, panel));
         }
+
+        // 状态胶囊的开关排在最后；这一行放不下就换到下一行，不把前面的按钮挤出窗口。
+        var capsuleOn = ui.OverlayLayout.CapsuleVisible;
+        var capsuleLabel = App.Loc("combat.launcher_capsule"); // 状态胶囊
+        var capsuleSize = PillToggle.MeasureScreen(capsuleLabel, LauncherPillHeight, LauncherPillPadding);
+        var rowEnd = ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + capsuleSize.X;
+        if (rowEnd <= ImGui.GetWindowPos().X + ImGui.GetContentRegionMax().X)
+            ImGui.SameLine();
+        if (PillToggle.Draw("##launch-capsule", capsuleLabel, capsuleOn, accent, capsuleSize))
+            ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleVisible(ui.OverlayLayout, !capsuleOn));
     }
 
     internal static bool HasPaneKind(IReadOnlyList<OverlayPane> panes, OverlayPaneKind kind)
@@ -292,16 +303,12 @@ internal sealed partial class RotationPanel
         DrawOverviewCastBlockerBanner();
 
         DrawAcrSummaryCard(current, ui);
-        UiLayout.Spacer();
-
         new Card
         {
             Id = "combat-overview-timeline",
             Label = App.Loc("combat.overview_timeline_card"), // 时间轴与复盘
             ContentsAction = DrawTimelineSelector,
         }.Draw();
-
-        UiLayout.Spacer();
 
         new Card
         {

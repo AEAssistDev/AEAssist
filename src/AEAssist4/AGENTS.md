@@ -41,7 +41,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 ## 窗口与浮层
 
 - `Window` 子类须落在 `Framework/Windows/`、`internal sealed`、标 `[Service]`（`AEAS0005`），标题使用 `###` 固定 ImGui ID。
-- 窗口注册集中在 `CoreEntry` 私有构造函数：`IWindowHost.Add(MainWindow)`、`Add(MainWindowDock)`、`Add(ConfigWindow)`，并将 `IWindowHost.Draw` 与全部 `IEnumerable<IUiOverlayRenderer>`（由 `Modules/CombatRoutine/Ui/RotationOverlayRenderer` 等模块提供）统一订阅到 `IUiBuilder.Draw`。
+- 窗口注册集中在 `CoreEntry` 私有构造函数：`IWindowHost.Add(MainWindow)`、`Add(MainWindowDock)`（宿主设置 `ConfigWindow` 已是主窗口里的一页，经 `MainWindow.ToggleSettings` 切换，不再单独注册），并将 `IWindowHost.Draw` 与全部 `IEnumerable<IUiOverlayRenderer>`（由 `Modules/CombatRoutine/Ui/RotationOverlayRenderer` 等模块提供）统一订阅到 `IUiBuilder.Draw`。
 - 战斗浮层为运行期动态窗格，通过 `IUiOverlayRenderer` 解耦，不是 `Window` 子类。
 
 ## 配置

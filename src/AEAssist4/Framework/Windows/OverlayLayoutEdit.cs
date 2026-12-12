@@ -89,6 +89,46 @@ internal static class OverlayLayoutEdit
     internal static OverlayLayout SetHubOpen(OverlayLayout layout, bool open)
         => layout.HubOpen == open ? layout : layout with { HubOpen = open };
 
+    internal static OverlayLayout SetCapsuleCompact(OverlayLayout layout, bool compact)
+        => layout.CapsuleCompact == compact ? layout : layout with { CapsuleCompact = compact };
+
+    internal static OverlayLayout SetPaneTitles(OverlayLayout layout, bool show)
+        => layout.PaneTitles == show ? layout : layout with { PaneTitles = show };
+
+    internal static OverlayLayout SetCapsuleVisible(OverlayLayout layout, bool visible)
+        => layout.CapsuleVisible == visible ? layout : layout with { CapsuleVisible = visible };
+
+    // 记下状态胶囊被拖到的位置；传入非有限数时回到"没摆过"（贴屏幕顶部居中）。
+    internal static OverlayLayout SetCapsulePosition(OverlayLayout layout, float x, float y)
+    {
+        if (!float.IsFinite(x) || !float.IsFinite(y))
+            return layout.CapsuleX is null && layout.CapsuleY is null ? layout : layout with { CapsuleX = null, CapsuleY = null };
+        return layout.CapsuleX.Equals(x) && layout.CapsuleY.Equals(y) ? layout : layout with { CapsuleX = x, CapsuleY = y };
+    }
+
+    // 一次锁定或解锁全部窗格（快捷面板上的"解锁调整位置"）。
+    internal static OverlayLayout SetAllLocked(OverlayLayout layout, bool locked)
+    {
+        var changed = false;
+        var panes = new OverlayPaneLayout[layout.Panes.Count];
+        for (var i = 0; i < panes.Length; i++)
+        {
+            var pane = layout.Panes[i];
+            changed |= pane.Locked != locked;
+            panes[i] = pane.Locked == locked ? pane : pane with { Locked = locked };
+        }
+
+        return changed ? layout with { Panes = panes } : layout;
+    }
+
+    internal static bool AnyPaneUnlocked(OverlayLayout layout)
+    {
+        for (var i = 0; i < layout.Panes.Count; i++)
+            if (layout.Panes[i] is { Visible: true, Locked: false })
+                return true;
+        return false;
+    }
+
     internal static OverlayLayout SetAccentColor(OverlayLayout layout, double r, double g, double b)
     {
         var nr = double.IsFinite(r) ? Math.Clamp(r, 0d, 1d) : 0d;

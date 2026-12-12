@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.ImGuiEx.Automation;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
@@ -42,10 +43,20 @@ public static class UiText
     /// <summary>列表条目：一个圆点 + 一行文本。</summary>
     public static void Bullet(string text)
     {
-        // 与 BulletText 等价，避免 % 格式符解析。
-        ImGui.Bullet();
-        ImGui.SameLine(0f, 0f);
+        // 圆点自己画在固定宽度的缩进里，文字从缩进之后开始并按可用宽度折行。
+        // 不用 ImGui.Bullet：它把圆点画在"控件内边距 + 半个字宽"处，内边距一大圆点就压到第一个字上。
+        var lineHeight = ImGui.GetTextLineHeight();
+        var start = ImGui.GetCursorScreenPos();
+        var indent = MathF.Floor(lineHeight * 0.95f);
+        ImGui.GetWindowDrawList().AddCircleFilled(
+            new Vector2(MathF.Floor(start.X + indent * 0.42f) + 0.5f, MathF.Floor(start.Y + lineHeight * 0.5f) + 0.5f),
+            MathF.Max(1.5f, lineHeight * 0.11f),
+            ImGui.GetColorU32(ImGuiCol.TextDisabled),
+            12);
+        ImGui.SetCursorScreenPos(new Vector2(start.X + indent, start.Y));
+        ImGui.PushTextWrapPos(0f);
         ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(UiWidgetRole.Text, text, valueText: text, stripId: false);
     }

@@ -13,12 +13,65 @@ public static class UiInput
 {
     /// <summary>浮点滑杆。</summary>
     public static bool SliderFloat(string label, ref float value, float min, float max)
-        => SliderFloat(label, ref value, min, max, "%.3f");
+        => SliderFloat(label, ref value, min, max, DefaultFloatFormat(min, max));
+
+    /// <summary>纯函数：没指定格式时按取值范围选小数位——范围够大（≥ 20）显示整数，否则两位小数。不再一律三位小数。</summary>
+    public static string DefaultFloatFormat(float min, float max) => MathF.Abs(max - min) >= 20f ? "%.0f" : "%.2f";
+
+    /// <summary>纯函数：数值在 [min, max] 中的位置（0..1）；区间为空或数值非法时为 0。</summary>
+    public static float Fraction(float value, float min, float max)
+        => max > min && float.IsFinite(value) ? Math.Clamp((value - min) / (max - min), 0f, 1f) : 0f;
+
+    // 滑杆的底自己画成"填充式"：从左端到当前值铺一段强调色，边上一道亮线当把手，数值文字浮在上面不被挡住；
+    // 填充长度平滑跟随数值，悬停时渐亮。之后让 ImGui 用透明的底和把手画滑杆本体（交互与文字不变）。
+    private static uint SliderBackdrop(string label, float fraction)
+    {
+        var style = ImGui.GetStyle();
+        var scale = Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+        var min = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.CalcItemWidth(), ImGui.GetFrameHeight());
+        var max = min + size;
+        var id = ImGui.GetID(label);
+        var hover = AEAssist4.ImGuiEx.Effects.UiAnim.Peek(id);
+        var shown = AEAssist4.ImGuiEx.Effects.UiAnim.Follow(id ^ 0x511DE000u, fraction, 0.04f);
+        var drawList = ImGui.GetWindowDrawList();
+        var rounding = style.FrameRounding;
+        var bg = AEAssist4.ImGuiEx.Safety.UiColors.Mix(
+            ImGui.ColorConvertU32ToFloat4(ImGui.GetColorU32(ImGuiCol.FrameBg)),
+            ImGui.ColorConvertU32ToFloat4(ImGui.GetColorU32(ImGuiCol.FrameBgHovered)),
+            hover);
+        drawList.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(bg), rounding);
+
+        // 把手中心的位置与 ImGui 的换算一致：两端各留 2 像素和半个把手宽。
+        var grab = style.GrabMinSize;
+        var edge = min.X + 2f + grab * 0.5f + shown * MathF.Max(0f, size.X - 4f - grab);
+        var accent = AEAssist4.ImGuiEx.Safety.UiColors.Accent();
+        drawList.PushClipRect(min, new Vector2(edge, max.Y), true);
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(accent with { W = 0.26f + 0.12f * hover }), rounding);
+        drawList.PopClipRect();
+        var line = MathF.Max(2f, MathF.Round(2f * scale));
+        var inset = MathF.Round(4f * scale);
+        drawList.AddRectFilled(new Vector2(edge - line * 0.5f, min.Y + inset), new Vector2(edge + line * 0.5f, max.Y - inset),
+            ImGui.GetColorU32(accent with { W = 0.75f + 0.25f * hover }), line * 0.5f);
+        return id;
+    }
+
 
     /// <summary>浮点滑杆（带自定义格式串）。</summary>
     public static bool SliderFloat(string label, ref float value, float min, float max, string format)
     {
-        var changed = ImGui.SliderFloat(label, ref value, min, max, format);
+        var id = SliderBackdrop(label, Fraction(value, min, max));
+        bool changed;
+        using (var colors = Dalamud.Interface.Utility.Raii.ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero))
+        {
+            colors.Push(ImGuiCol.FrameBgHovered, Vector4.Zero);
+            colors.Push(ImGuiCol.FrameBgActive, Vector4.Zero);
+            colors.Push(ImGuiCol.SliderGrab, Vector4.Zero);
+            colors.Push(ImGuiCol.SliderGrabActive, Vector4.Zero);
+            changed = ImGui.SliderFloat(label, ref value, min, max, format);
+        }
+
+        AEAssist4.ImGuiEx.Effects.UiAnim.Toggle(id, ImGui.IsItemHovered() || ImGui.IsItemActive());
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(UiWidgetRole.SliderFloat, label, valueText: value.ToString("G6", CultureInfo.InvariantCulture));
         return changed;
@@ -27,7 +80,18 @@ public static class UiInput
     /// <summary>整数滑杆。</summary>
     public static bool SliderInt(string label, ref int value, int min, int max)
     {
-        var changed = ImGui.SliderInt(label, ref value, min, max);
+        var id = SliderBackdrop(label, Fraction(value, min, max));
+        bool changed;
+        using (var colors = Dalamud.Interface.Utility.Raii.ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero))
+        {
+            colors.Push(ImGuiCol.FrameBgHovered, Vector4.Zero);
+            colors.Push(ImGuiCol.FrameBgActive, Vector4.Zero);
+            colors.Push(ImGuiCol.SliderGrab, Vector4.Zero);
+            colors.Push(ImGuiCol.SliderGrabActive, Vector4.Zero);
+            changed = ImGui.SliderInt(label, ref value, min, max);
+        }
+
+        AEAssist4.ImGuiEx.Effects.UiAnim.Toggle(id, ImGui.IsItemHovered() || ImGui.IsItemActive());
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(UiWidgetRole.SliderInt, label, valueText: value.ToString(CultureInfo.InvariantCulture));
         return changed;

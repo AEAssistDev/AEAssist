@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Drawing;
 using AEAssist4;
 using AEAssist4.CombatRoutine;
@@ -28,7 +28,6 @@ public class SimulatorWindow : GameWindow
     private ImGuiRenderer _imGuiRenderer = null!;
     private IDisposable? _coreEntry;
     private ModuleManager? _moduleManager;
-    private ConfigWindow? _configWindow;
     private MockDalamudHost _host = null!;
     private SimulatedCombatWorld _world = null!;
     private MockKeyboardPanel _keyboardPanel = null!;
@@ -127,8 +126,6 @@ public class SimulatorWindow : GameWindow
             });
 
             _moduleManager = App.Resolve<ModuleManager>();
-            _configWindow = App.Resolve<ConfigWindow>();
-            _configWindow.IsOpen = true;
             _keyboardPanel = new MockKeyboardPanel(_host.MockKeyState);
             _rotationManager = App.Resolve<RotationManager>();
             ReloadRotations();
@@ -332,12 +329,6 @@ public class SimulatorWindow : GameWindow
     private void DrawWorldControls()
     {
         ImGui.TextUnformatted("Simulator host controls");
-        if (_configWindow is not null)
-        {
-            var showConfig = _configWindow.IsOpen;
-            if (ImGui.Checkbox("Host settings window", ref showConfig))
-                _configWindow.IsOpen = showConfig;
-        }
 
         var loadedCount = _rotationManager?.Snapshot.LoadedRotationCount ?? 0;
         var currentKey = _rotationManager?.Snapshot.CurrentRotationKey ?? "<none>";
