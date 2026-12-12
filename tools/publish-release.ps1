@@ -1,0 +1,220 @@
+﻿<#
+.SYNOPSIS
+  AEAssist4 一键发布：Release 构建 → 上传 COS → 提交并推送 version.json → 弹窗汇报成功/失败。
+
+.DESCRIPTION
+  打包逻辑仍由既有脚本负责，本脚本只按顺序调用并把每一步的完整输出写进 artifacts\agent-logs\：
+    1. build-release.bat                          宿主 + ACR + TimelineSkills + OssRelease + 本地分发 zip
+    2. dotnet build tools\AEAssist4.ReleaseTool   发布工具（CLI）
+    3. AEAssist4.ReleaseTool --publish            版本号取自 version.json；成功后自增 patch
+    4. git add / commit / push version.json
+  任一步失败立即停止，并把该阶段日志尾部（默认 25 行）放进结束弹窗；完整日志见日志目录。
+
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -NoPrompt   # CI / 脚本调用：不弹窗
+#>
+[CmdletBinding()]
+param(
+    # 发布配置；默认 config\local\release.json（也可用 AEASSIST4_RELEASE_CONFIG）。
+    [string]$ConfigFile = '',
+    # 版本文件；默认仓库根的 version.json。
+    [string]$VersionFile = 'version.json',
+    # 不弹结束提示框（CI / agent 调用）；也可用环境变量 AEASSIST4_RELEASE_NOPROMPT=1。
+    [switch]$NoPrompt,
+    # 兼容旧的 `publish-release.bat pause` 之类的多余参数：忽略。
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$Ignored = @()
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location $repo
+
+$logDir = Join-Path $repo 'artifacts\agent-logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$buildLog = Join-Path $logDir 'publish-release.build.log'
+$toolLog = Join-Path $logDir 'publish-release.tool.log'
+$publishLog = Join-Path $logDir 'publish-release.publish.log'
+$gitLog = Join-Path $logDir 'publish-release.git.log'
+foreach ($log in @($buildLog, $toolLog, $publishLog, $gitLog)) {
+    Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+}
+
+$versionPath = if ([System.IO.Path]::IsPathRooted($VersionFile)) { $VersionFile } else { Join-Path $repo $VersionFile }
+
+$configPath = $ConfigFile
+if ([string]::IsNullOrWhiteSpace($configPath)) { $configPath = $env:AEASSIST4_RELEASE_CONFIG }
+if ([string]::IsNullOrWhiteSpace($configPath)) { $configPath = 'config\local\release.json' }
+if (-not [System.IO.Path]::IsPathRooted($configPath)) { $configPath = Join-Path $repo $configPath }
+
+function Read-ReleaseVersion {
+    param([Parameter(Mandatory)][string]$Path)
+    $json = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ([string]::IsNullOrWhiteSpace($json.version)) {
+        throw "版本文件缺少 version 字段：$Path"
+    }
+    return [string]$json.version
+}
+
+# 跑一步并把 stdout/stderr 同时送到控制台与独立日志；返回该步退出码。
+function Invoke-Logged {
+    param(
+        [Parameter(Mandatory)][string]$Title,
+        [Parameter(Mandatory)][string]$LogPath,
+        [Parameter(Mandatory)][scriptblock]$Action
+    )
+    Write-Host ''
+    Write-Host "=== $Title ===" -ForegroundColor Cyan
+    $global:LASTEXITCODE = 0
+    & $Action 2>&1 | Tee-Object -FilePath $LogPath | Out-Host
+    return $LASTEXITCODE
+}
+
+$script:gitLines = New-Object System.Collections.Generic.List[string]
+
+# 跑一条 git 命令，记录「命令行 + 输出」，返回退出码。
+function Invoke-GitLogged {
+    param([Parameter(Mandatory)][string[]]$GitArgs)
+    $out = & git @GitArgs 2>&1 | Out-String
+    $script:gitLines.Add('$ git ' + ($GitArgs -join ' '))
+    $script:gitLines.Add($out.TrimEnd())
+    return $LASTEXITCODE
+}
+
+function Get-LogTail {
+    param([string]$Path, [int]$Lines = 25)
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path)) {
+        return '（该阶段没有捕获到输出，详见控制台）'
+    }
+    $lines = @(Get-Content -LiteralPath $Path -ErrorAction SilentlyContinue | Where-Object { $_.Trim().Length -gt 0 })
+    if ($lines.Count -eq 0) {
+        return '（该阶段没有捕获到输出，详见控制台）'
+    }
+    return (($lines | Select-Object -Last $Lines | ForEach-Object {
+                if ($_.Length -gt 180) { $_.Substring(0, 180) + '…' } else { $_ }
+            }) -join [Environment]::NewLine)
+}
+
+function Show-ResultDialog {
+    param(
+        [Parameter(Mandatory)][ValidateSet('success', 'warning', 'failure')][string]$Outcome,
+        [Parameter(Mandatory)][string]$Message
+    )
+    $title = switch ($Outcome) {
+        'success' { 'AEAssist4 发布成功' }
+        'warning' { 'AEAssist4 发布完成（有警告）' }
+        default { 'AEAssist4 发布失败' }
+    }
+
+    Write-Host ''
+    Write-Host ('=' * 64)
+    Write-Host $title -ForegroundColor $(if ($Outcome -eq 'failure') { 'Red' } elseif ($Outcome -eq 'warning') { 'Yellow' } else { 'Green' })
+    Write-Host $Message
+    Write-Host ('=' * 64)
+
+    if ($NoPrompt -or $env:AEASSIST4_RELEASE_NOPROMPT -eq '1') { return }
+
+    Add-Type -AssemblyName System.Windows.Forms
+    $icon = switch ($Outcome) {
+        'success' { [System.Windows.Forms.MessageBoxIcon]::Information }
+        'warning' { [System.Windows.Forms.MessageBoxIcon]::Warning }
+        default { [System.Windows.Forms.MessageBoxIcon]::Error }
+    }
+    if ($Message.Length -gt 3500) { $Message = '…' + $Message.Substring($Message.Length - 3400) }
+    [void][System.Windows.Forms.MessageBox]::Show($Message, $title, [System.Windows.Forms.MessageBoxButtons]::OK, $icon)
+}
+
+$stage = '预检'
+$activeLog = $null
+$outcome = 'failure'
+$version = ''
+$nextVersion = ''
+$gitNote = ''
+$failureText = ''
+
+try {
+    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+        throw '找不到 dotnet，请安装 .NET 10 SDK 并加入 PATH。'
+    }
+    if (-not (Test-Path -LiteralPath $configPath)) {
+        throw "发布配置不存在：$configPath`n请从 tools\AEAssist4.ReleaseTool\release.config.example.json 复制到 config\local\release.json 并填写 bucket / region / secretId / secretKey。"
+    }
+    if (-not (Test-Path -LiteralPath $versionPath)) {
+        throw "版本文件不存在：$versionPath（需要形如 { `"schemaVersion`": 1, `"version`": `"1.0.0`" } 的内容）。"
+    }
+    $version = Read-ReleaseVersion $versionPath
+
+    Write-Host ''
+    Write-Host '============================================================' -ForegroundColor Cyan
+    Write-Host ' AEAssist4 publish'
+    Write-Host "   repo    : $repo"
+    Write-Host "   config  : $configPath"
+    Write-Host "   version : $version  (from $versionPath; auto bumps patch on success)"
+    Write-Host '============================================================' -ForegroundColor Cyan
+
+    $stage = '构建 Release 产物'
+    $activeLog = $buildLog
+    $code = Invoke-Logged -Title '构建 Release 产物 (build-release.bat)' -LogPath $buildLog -Action { cmd.exe /c build-release.bat }
+    if ($code -ne 0) { throw "构建失败（退出码 $code）。" }
+
+    $stage = '构建发布工具'
+    $activeLog = $toolLog
+    $code = Invoke-Logged -Title '构建发布工具 (tools\AEAssist4.ReleaseTool)' -LogPath $toolLog -Action {
+        dotnet build tools\AEAssist4.ReleaseTool -c Release -p:Platform=x64 -nologo -v:m
+    }
+    if ($code -ne 0) { throw "发布工具构建失败（退出码 $code）。" }
+    if (-not (Test-Path -LiteralPath 'Output\Tools\ReleaseTool\AEAssist4.ReleaseTool.dll')) {
+        throw '发布工具产物不存在：Output\Tools\ReleaseTool\AEAssist4.ReleaseTool.dll'
+    }
+
+    $stage = '发布到 COS'
+    $activeLog = $publishLog
+    $code = Invoke-Logged -Title '发布到 COS (--publish)' -LogPath $publishLog -Action {
+        dotnet 'Output\Tools\ReleaseTool\AEAssist4.ReleaseTool.dll' --publish --config $configPath --version-file $VersionFile
+    }
+    if ($code -ne 0) { throw "发布失败（退出码 $code）。version.json 未改动，可直接重试。" }
+
+    $nextVersion = Read-ReleaseVersion $versionPath
+    $outcome = 'success'
+    $activeLog = $gitLog
+
+    $stage = '提交 version.json'
+    if (-not (Test-Path -LiteralPath (Join-Path $repo '.git'))) {
+        $gitNote = "未检测到 git 仓库，version.json（$nextVersion）未提交。"
+    } else {
+        if ((Invoke-GitLogged -GitArgs @('add', '--', $VersionFile)) -ne 0) { throw 'git add version.json 失败。' }
+
+        & git diff --cached --quiet -- $VersionFile
+        if ($LASTEXITCODE -ne 0) {
+            if ((Invoke-GitLogged -GitArgs @('commit', '-m', 'chore(release): bump version.json', '--', $VersionFile)) -ne 0) {
+                throw 'git commit 失败。'
+            }
+        } else {
+            $script:gitLines.Add('(version.json 没有变化，跳过 commit)')
+        }
+
+        if ((Invoke-GitLogged -GitArgs @('push')) -ne 0) {
+            $gitNote = "发布已成功，但 git push 失败：version.json（$nextVersion）只提交到了本地。"
+            $outcome = 'warning'
+        }
+        Set-Content -LiteralPath $gitLog -Value ($script:gitLines -join [Environment]::NewLine) -Encoding UTF8
+    }
+} catch {
+    $failureText = $_.Exception.Message
+    if ($activeLog -and -not (Test-Path -LiteralPath $activeLog)) { $activeLog = $null }
+    $message = "阶段：$stage`n原因：$failureText`n`n—— 该阶段日志最后几行 ——`n$(Get-LogTail -Path $activeLog)`n`n完整日志：$(if ($activeLog) { $activeLog } else { $logDir })"
+    Show-ResultDialog -Outcome 'failure' -Message $message
+    exit 1
+}
+
+$message = "版本 $version 已发布到 COS，版本索引已更新。`n`nversion.json → $nextVersion（已提交并推送 origin）。"
+if ($outcome -eq 'warning' -or $gitNote) {
+    $message = "版本 $version 已发布到 COS，版本索引已更新。`n`n$gitNote"
+    if ($outcome -ne 'warning') { $outcome = 'warning' }
+}
+
+Show-ResultDialog -Outcome $outcome -Message $message
+
+if ($outcome -eq 'warning') { exit 1 }
+exit 0

@@ -23,6 +23,7 @@ Load config + runtime state
 
 - **先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
 - **就地更新**：目标是当前解析出的运行时根（Loader 目录或 `{ConfigDir}/Runtime`），不创建 `Runtime/Staging`。
+- **目录布局与发布包一致**：清单里的 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 一律落到运行时根下的同名子目录；`CoreDirectory` 在全新安装时就是 `{root}/Core`，`Core/*` 不会再平铺到 Loader 旁边。读取侧仍兼容平铺与旧 `AEAssist4/` 布局，更新成功后安装器把这些平铺受管文件迁入 `Core/`。
 - **只删受管文件**：state 记录上次成功发布的 `managedFiles`；版本切换时只删除「上次受管、本次清单没有」的文件，且限定 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/_baseline/` 与本次清单中 ACR 包目录。用户配置 `Config/`、日志 `Log/` 与第三方时间轴仓库 `Timelines/<其它仓库>/` 不受影响。
 - **ACR**：清单里 `ACR/<包名>/...` 按整包受管。含 `.acr-source.json` 的目录由外部 ACR 仓库管理，Loader 跳过该包（不下载、不删除）。
 - **官方时间轴随包更新**：`Timelines/_baseline/**` 由清单 `module: timelines` 受管（官方仓库），随版本增删；清单只接受该前缀，其它 `Timelines/*` 路径被拒绝，第三方仓库永远不进入受管集合。
@@ -88,10 +89,11 @@ Load config + runtime state
 New-Item -ItemType Directory -Force config/local | Out-Null
 Copy-Item tools/AEAssist4.ReleaseTool/release.config.example.json config/local/release.json
 .\publish-release.bat                # 版本来自 version.json；成功后自增 patch 并提交/推送 version.json
-.\publish-release.bat pause          # 结束后保留窗口
 ```
 
-`publish-release.bat` 先调用 `build-release.bat`（Release/x64 宿主 + ACR + TimelineSkills + OssRelease），再构建并运行 `Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --version-file version.json`。发布成功后 CLI 把 `version.json` 写成下一个 patch 版本，批处理只提交并推送这个文件；发布失败时 `version.json` 不变，可直接重试。
+`publish-release.bat` 只是启动器（`powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-release.ps1 %*`），实际流程在 `tools/publish-release.ps1`：`build-release.bat`（Release/x64 宿主 + ACR + TimelineSkills + OssRelease + 本地分发 zip）→ 构建发布工具 → `Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --version-file version.json` → 提交并推送 `version.json`。每个阶段的完整输出写进 `artifacts/agent-logs/publish-release.{build,tool,publish,git}.log`；发布成功后 CLI 把 `version.json` 写成下一个 patch 版本。
+
+脚本结束时会用 Windows 消息框汇报结果：成功（信息）、完成但有警告（警告，例如 COS 已发布但 `git push` 失败）、失败（错误，弹窗里直接给出阶段名、原因、该阶段日志末 25 行与完整日志路径）。CI 或自动化调用加 `-NoPrompt`（或设 `AEASSIST4_RELEASE_NOPROMPT=1`）跳过弹窗，只把相同结论打印到控制台；退出码非 0 表示「发布未完成」。发布失败时 `version.json` 不变，可直接重试。
 
 配置默认 `config/local/release.json`（已被 `.gitignore` 的 `config/local/` 忽略），也可用 `AEASSIST4_RELEASE_CONFIG` 或 CLI `--config <file>` 指定。首次发布或删除/重命名过资源文件后，先跑一次 `.\build-release.bat clean`，避免增量输出里残留旧文件。
 
