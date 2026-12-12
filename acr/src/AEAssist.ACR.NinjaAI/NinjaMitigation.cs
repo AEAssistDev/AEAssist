@@ -45,9 +45,6 @@ internal static class NinjaMitigation
         if (hp <= 65 && !NinjaPolicy.HasStatus(frame, ShadeShiftStatus) && NinjaPolicy.Ready(frame, ShadeShift))
             return NinjaPolicy.SelfOgcd(ShadeShift);
 
-        if (hp <= 50 && NinjaPolicy.Ready(frame, SecondWind))
-            return NinjaPolicy.SelfOgcd(SecondWind);
-
         if (hp <= 55 && withinMeleeRange && !NinjaPolicy.HasStatus(frame, BloodbathStatus) && NinjaPolicy.Ready(frame, Bloodbath))
             return NinjaPolicy.SelfOgcd(Bloodbath);
 

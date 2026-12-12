@@ -25,7 +25,6 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     private const long RiddleOfWindAlignHorizonMs = 6_000;
     private const long FightEndDumpGcds = 4;
     private const long DowntimeDumpGcds = 2;
-    private const int SecondWindHpPercent = 45;
     private const int BloodbathHpPercent = 60;
     private const int EarthsReplyHpPercent = 80;
 
@@ -535,9 +534,6 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             if (hp <= EarthsReplyHpPercent || allyLow || (ruminationLeft <= 3_000 && HasAllyBelowHp(frame, 95)))
                 return SelfOgcd(EarthsReply);
         }
-
-        if (level >= SecondWindLevel && hp <= SecondWindHpPercent && Ready(frame, SecondWind))
-            return SelfOgcd(SecondWind);
 
         if (level >= BloodbathLevel
             && hp <= BloodbathHpPercent

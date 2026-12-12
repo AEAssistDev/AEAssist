@@ -566,11 +566,6 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 return SelfOgcd(Transpose);
         }
 
-        // 7. 低等级醒梦回蓝兜底。
-        if (level < BlizzardIIILevel && level >= LucidDreamingLevel && !gauge.InAstralFire
-            && mp < 7_000 && Remaining(frame, LucidDreamingStatus) == 0 && Ready(frame, LucidDreaming))
-            return SelfOgcd(LucidDreaming);
-
         return ResolverResult.NoDecision;
     }
 

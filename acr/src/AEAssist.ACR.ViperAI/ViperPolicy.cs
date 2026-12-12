@@ -338,13 +338,9 @@ internal static class ViperPolicy
         }
 
         // 3. 生命危机自保（受宿主自动减伤开关控制）
-        if (frame.AutoMitigationEnabled && FrameQuery.HpPercent(frame.Player) is { } hp)
-        {
-            if (hp <= 45 && level >= SecondWindLevel && Ready(frame, SecondWind))
-                return SelfOgcd(SecondWind);
-            if (hp <= 55 && level >= BloodbathLevel && meleeReach && Ready(frame, Bloodbath))
-                return SelfOgcd(Bloodbath);
-        }
+        if (frame.AutoMitigationEnabled && FrameQuery.HpPercent(frame.Player) is <= 55
+            && level >= BloodbathLevel && meleeReach && Ready(frame, Bloodbath))
+            return SelfOgcd(Bloodbath);
 
         return ResolverResult.NoDecision;
     }

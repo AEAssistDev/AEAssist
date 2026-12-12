@@ -18,7 +18,6 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     private const long BreathRefreshMs = 6_000;
     private const long SongOfTormentRefreshMs = 3_000;
     private const long FinalStingWindowMs = 4_500;
-    private const uint DefaultLucidMpThreshold = 6_500;
 
     private readonly AcrTimelineView _timeline = new();
     public BlueMageMitigation Mitigation { get; } = new();
@@ -475,15 +474,6 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             return IntentBuild.Ogcd(Surpanakha.Key, target: ActionTarget.Self);
         }
 
-        // 2. 醒梦回蓝（MP < 7000 时开启醒梦）。
-        if (level >= LucidLevel
-            && frame.Player.CurrentMp is < DefaultLucidMpThreshold
-            && Remaining(frame, LucidStatus) <= 0
-            && Ready(frame, LucidDreaming))
-        {
-            return IntentBuild.Ogcd(LucidDreaming.Key, target: ActionTarget.Self);
-        }
-
         _timeline.Refresh(timelineSource);
         var nowMs = TimelineNowMs(frame);
         var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
@@ -514,7 +504,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
         var aoeEnabled = !frame.AoeDisabled;
 
-        // 3. 120s 超级爆发能力技（月下彼岸花 / 如意大旋风 / 咕噜咕噜 / 终有一死）。
+        // 2. 120s 超级爆发能力技（月下彼岸花 / 如意大旋风 / 咕噜咕噜 / 终有一死）。
         if (spendMajorBurst && aoeEnabled)
         {
             if (IsTargetInSelfAoe(frame, target, NightbloomRadius) && Ready(frame, Nightbloom))
@@ -544,7 +534,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(BeingMortal.Key, target: ActionTarget.Self);
         }
 
-        // 4. 穿甲散弹（月之笛内高收益四连倾泻或常态防溢出）。
+        // 3. 穿甲散弹（月之笛内高收益四连倾泻或常态防溢出）。
         if (aoeEnabled && IsTargetInSelfAoe(frame, target, SurpanakhaRadius) && Ready(frame, Surpanakha))
         {
             var charges = FrameQuery.Action(frame, Surpanakha.Key)?.CurrentCharges ?? 0;
@@ -553,7 +543,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(Surpanakha.Key, target: ActionTarget.Self);
         }
 
-        // 5. 60s / 90s 蛮神能力技（轰雷 / 冰雪乱舞 / 正义飞踢 / 类星体）。
+        // 4. 60s / 90s 蛮神能力技（轰雷 / 冰雪乱舞 / 正义飞踢 / 类星体）。
         var holdMidOgcd = holdForMoonFlute || (moonFluteAvailable && waxingLeft == 0 && !fightEnding
             && !dotBlacklisted && IsTargetInSelfAoe(frame, target, NightbloomRadius)
             && IsSpellAvailable(frame, Nightbloom) && CooldownRemaining(frame, Nightbloom) <= 8_000);
@@ -575,7 +565,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(Quasar.Key, target: ActionTarget.Self);
         }
 
-        // 6. 30s 蛮神能力技（地火喷发 / 飞翎雨）。
+        // 5. 30s 蛮神能力技（地火喷发 / 飞翎雨）。
         var holdShortOgcd = holdForMoonFlute && CooldownRemaining(frame, MoonFlute) <= 3_000
             && HasMajorBurstReadySoon(frame, target, dotBlacklisted, 4_000);
         if (!holdShortOgcd && aoeEnabled && target.PositionYalms is { } targetPos && Geometry.IsFinite(targetPos))
@@ -591,7 +581,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(Eruption.Key, target: ActionTarget.ForLocation(targetPos));
         }
 
-        // 7. 鬼宿脚收尾：月之笛结束前最后约 6 秒或其余爆发倾泻完毕后引导。
+        // 6. 鬼宿脚收尾：月之笛结束前最后约 6 秒或其余爆发倾泻完毕后引导。
         if (aoeEnabled
             && IsTargetInSelfAoe(frame, target, PhantomFlurryRadius)
             && Ready(frame, PhantomFlurry)
@@ -600,7 +590,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             return IntentBuild.Ogcd(PhantomFlurry.Key, target: ActionTarget.Self);
         }
 
-        // 8. 即刻咏唱：移动施法或加速月之笛内高威力长读条魔法。
+        // 7. 即刻咏唱：移动施法或加速月之笛内高威力长读条魔法。
         if (level >= SwiftcastLevel && !HasStatus(frame, SwiftcastStatus) && Ready(frame, Swiftcast))
         {
             if (frame.Player.IsMoving == true

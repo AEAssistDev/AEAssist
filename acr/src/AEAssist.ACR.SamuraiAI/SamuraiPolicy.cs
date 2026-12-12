@@ -306,8 +306,6 @@ internal static class SamuraiPolicy
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
 
-        if (hp <= 45 && level >= SecondWindLevel && Ready(frame, SecondWind))
-            return SelfOgcd(SecondWind);
         if (hp <= 55 && level >= BloodbathLevel && !HasStatus(frame, BloodbathStatus) && Ready(frame, Bloodbath))
             return SelfOgcd(Bloodbath);
         if (hp <= 35 && level >= ThirdEyeLevel

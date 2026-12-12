@@ -772,7 +772,49 @@ public sealed class AcrCommonTests
         public TimelinePhaseState PhaseState => default;
     }
 
-    private static void WithLoadedPackage(string folder, string rotationId, Action<Assembly, FrozenRotation> verify)
+    public static TheoryData<JobId, byte> RecoveryCases()
+    {
+        var cases = new TheoryData<JobId, byte>();
+        foreach (var job in JobCatalog.All)
+            cases.Add(job.Job, job.Job switch { JobId.BlueMage => 80, JobId.Beastmaster => 50, _ => 100 });
+        // 黑魔在学会冰封前也不能用自己的回蓝阈值。
+        cases.Add(JobId.BlackMage, 30);
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(RecoveryCases))]
+    public void OnlyTheHostChoosesSecondWindAndLucidDreaming(JobId job, byte level)
+    {
+        WithLoadedPackage($"{job}AI", null, (_, rotation) =>
+        {
+            // 只让内丹和醒梦就绪，避免更高优先级的输出或自保技能遮住重复出招。
+            var recovery = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 7541 or 7562).ToArray();
+            var frame = BaseFrame() with
+            {
+                Player = BasePlayer(job, level, false) with { CurrentHp = 40_000, CurrentMp = 6_000, CurrentTargetObjectId = TargetId },
+                CurrentTarget = new(TargetId),
+                Entities = new[] { HostileEntity(TargetId, new(2, 0, 0)) },
+                EnemyList = new(Availability.Available, new[] { new EnemyListEntry(TargetId, 0) }),
+                JobGauge = JobCatalog.For(job)!.World.CreateGaugeModel().GetPayload(),
+                ActionStates = recovery.Select(e => ReadyState(e, e.CanonicalId)).ToArray(),
+                AutoMitigationEnabled = true,
+                ExecutionWindow = OpenWindow() with { CanSubmitGcd = false, GcdRemainingMs = 1_800 }
+            };
+            var ui = Assert.IsType<RotationUi>(rotation.Ui);
+            var context = new ResolverContext(1, default, ui.Controls.Concat(ui.Settings).ToDictionary(c => c.Key, c => c.DefaultValue));
+            var resolvers = rotation.Resolvers.Where(r => r.Lane is ResolverLane.Always or ResolverLane.Ogcd).ToArray();
+            Assert.NotEmpty(resolvers);
+            foreach (var resolver in resolvers)
+            {
+                var result = rotation.ResolverHandlers[resolver.Key](frame, context);
+                if (result.Outcome == ResolverOutcome.Execute)
+                    Assert.DoesNotContain(recovery, e => e.Key == result.Intent.ActionKey);
+            }
+        });
+    }
+
+    private static void WithLoadedPackage(string folder, string? rotationId, Action<Assembly, FrozenRotation> verify)
     {
         var entryPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder, $"{folder}.dll");
         var alc = new PackageAssemblyLoadContext(entryPath, PackageSessionKey.Create($"common-test-{folder}"));
@@ -781,7 +823,8 @@ public sealed class AcrCommonTests
             var assembly = alc.ResolveManagedAssembly(new AssemblyName(folder))!;
             var packageType = assembly.GetTypes().Single(t => !t.IsAbstract && typeof(IRoutinePackage).IsAssignableFrom(t));
             var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var frozen = package.CreateRotation(new RotationId(rotationId)).Freeze();
+            var id = rotationId is null ? Assert.Single(package.GetRotations()).RotationId : new RotationId(rotationId);
+            var frozen = package.CreateRotation(id).Freeze();
             try
             {
                 verify(assembly, frozen);

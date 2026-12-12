@@ -382,9 +382,6 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             && Ready(frame, HammerMuse))
             return Ability(HammerMuse, allowIdle: frame.Player.IsMoving == true);
 
-        if (frame.Player.CurrentMp is < 7000 && Remaining(frame, LucidStatus) == 0 && Ready(frame, Lucid))
-            return Ability(Lucid);
-
         var movingWithoutInstant = frame.Player.IsMoving == true && (frame.AoeDisabled || gauge.Paint == 0
             && Remaining(frame, Hammer) == 0 && Remaining(frame, RainbowReady) == 0 && Remaining(frame, PrismReady) == 0);
         return movingWithoutInstant && Remaining(frame, Swift) == 0 && Ready(frame, Swiftcast)

@@ -344,12 +344,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         if (canCorps && (inBurst || downtimeImminent || WillCap(frame, CorpsACorps, ChargeOvercapBufferMs)))
             return Strike(CorpsACorps);
 
-        // 7. 醒梦回蓝。
-        if (level >= LucidDreamingLevel && frame.Player.CurrentMp is < 7000
-            && Remaining(frame, LucidDreamingStatus) == 0 && Ready(frame, LucidDreaming))
-            return SelfAbility(LucidDreaming);
-
-        // 8. 即刻咏唱：移动救场或将 360p 激荡转化为 440p 赤暴雷/赤暴风。
+        // 7. 即刻咏唱：移动救场或将 360p 激荡转化为 440p 赤暴雷/赤暴风。
         if (level >= SwiftcastLevel && !dualcast && !accelActive && !grandImpactActive
             && gauge.ManaStacks < ManaStacksCap && combo == 0
             && Remaining(frame, SwiftcastStatus) == 0 && Ready(frame, Swiftcast))

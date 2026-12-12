@@ -364,11 +364,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             return SelfOgcd(LuxSolaris);
         }
 
-        // 8. 醒梦回蓝。
-        if (frame.Player.CurrentMp is < 7000 && Remaining(frame, LucidStatus) == 0 && Ready(frame, LucidDreaming))
-            return SelfOgcd(LucidDreaming);
-
-        // 9. 即刻咏唱：优先配合螺旋气流，或在移动缺失瞬发时保底。
+        // 8. 即刻咏唱：优先配合螺旋气流，或在移动缺失瞬发时保底。
         var movingWithoutInstant = frame.Player.IsMoving == true
             && gauge.SummonRemainingMs <= 0
             && Remaining(frame, FurtherRuinStatus) == 0

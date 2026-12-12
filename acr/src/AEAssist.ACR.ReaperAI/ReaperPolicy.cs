@@ -431,14 +431,10 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (frame.Encounter.InCombat != true || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        // 1. 宿主自动减伤开启时的个人保命（内丹 / 浴血）
-        if (frame.AutoMitigationEnabled && FrameQuery.HpPercent(frame.Player) is { } hp)
-        {
-            if (hp <= 45 && level >= SecondWindLevel && Ready(frame, SecondWind))
-                return SelfOgcd(SecondWind);
-            if (hp <= 65 && level >= BloodbathLevel && Ready(frame, Bloodbath) && HasNearbyHostile(frame))
-                return SelfOgcd(Bloodbath);
-        }
+        // 1. 浴血需要附近有可攻击的敌人。
+        if (frame.AutoMitigationEnabled && FrameQuery.HpPercent(frame.Player) is <= 65
+            && level >= BloodbathLevel && Ready(frame, Bloodbath) && HasNearbyHostile(frame))
+            return SelfOgcd(Bloodbath);
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
             return ResolverResult.NoDecision;
