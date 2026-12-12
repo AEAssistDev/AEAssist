@@ -114,6 +114,36 @@ public sealed class SummonerCombatRunTests
         }
     }
 
+    [Theory]
+    [InlineData(60, 2, SummonerAttunement.Titan, 25818u)]
+    [InlineData(60, 3, SummonerAttunement.Titan, 25815u)]
+    [InlineData(72, 3, SummonerAttunement.Garuda, 25825u)]
+    [InlineData(74, 3, SummonerAttunement.Garuda, 25829u)]
+    [InlineData(74, 3, SummonerAttunement.None, 25826u)]
+    [InlineData(93, 3, SummonerAttunement.None, 25826u)]
+    [InlineData(94, 3, SummonerAttunement.None, 3579u)]
+    public void SyncedFillerUsesTheStrongerRankForThePack(byte level, int enemies, SummonerAttunement type, uint expected)
+    {
+        // 短尾轴排除下一轮亚灵神，直接观察对应等级的填充选择。
+        var attempts = Run(level, enemies, duration: 2_400, timeline: new TimelineSchedule(2_900, [], [], [], []),
+            prepare: world =>
+            {
+                var payload = ReadyCarbuncleGauge();
+                var gauge = payload.Summoner.GetValueOrDefault();
+                world.SetGauge(payload with
+                {
+                    Summoner = type == SummonerAttunement.None ? gauge : gauge with
+                    {
+                        Attunement = 1, AttunementType = type, AttunementRemainingMs = 3_000,
+                        IsTitanAttuned = type == SummonerAttunement.Titan,
+                        IsGarudaAttuned = type == SummonerAttunement.Garuda
+                    }
+                });
+            });
+
+        Assert.Equal(expected, attempts.First(x => x.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
     [Fact]
     public void DualSummonerWaitsForPartySearingLightBeforeActivatingOwn()
     {

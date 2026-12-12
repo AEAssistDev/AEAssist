@@ -10,6 +10,7 @@ internal static class DancerMitigation
 {
     private const long MitigationApplicationMs = 650;
     private const long CuringWaltzLeadMs = 1_800;
+    private const long ImprovisationLeadMs = 5_000;
 
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
@@ -21,7 +22,8 @@ internal static class DancerMitigation
         }
 
         var self = frame.Player.ObjectId;
-        if (!RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining)
+        var coveredByRanged = RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining);
+        if (!coveredByRanged
             && level >= ShieldSambaLevel
             && FrameQuery.ActionReady(frame, ShieldSamba.Key))
         {
@@ -30,9 +32,22 @@ internal static class DancerMitigation
 
         if (!gauge.IsDancing
             && FrameQuery.OwnedStatusRemaining(frame, self, ImprovisationStatus) > 0
-            && FrameQuery.ActionReady(frame, ImprovisedFinish.Key))
+            && DancerPolicy.PickImprovisedFinish(frame) is { } improvisedFinish)
         {
-            return new(ImprovisedFinish.Key, ActionTarget.Self);
+            return new(improvisedFinish.Key, ActionTarget.Self);
+        }
+
+        if (!coveredByRanged
+            && !gauge.IsDancing
+            && level >= ImprovisationLevel
+            && remaining <= ImprovisationLeadMs
+            && FrameQuery.OwnedStatusRemaining(frame, self, ImprovisedFinishStatus) is not > 0
+            && DancerPolicy.CanStartImprovisation(frame))
+        {
+            return new(Improvisation.Key, ActionTarget.Self)
+            {
+                IsPreparation = MitigationTiming.CanFollowUp(frame.ExecutionWindow, remaining)
+            };
         }
 
         if (level >= CuringWaltzLevel

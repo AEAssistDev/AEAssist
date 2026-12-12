@@ -10,6 +10,7 @@ public sealed class AcrTimelineView
 {
     private TimelineSchedule? _source;
     private CombatTimeline _timeline = CombatTimeline.Empty;
+    private TimelinePhaseState _phaseState;
 
     /// <summary>当前时间轴是否包含有效的副本阶段或事件事实。</summary>
     public bool HasFacts => _timeline.HasFacts;
@@ -23,6 +24,7 @@ public sealed class AcrTimelineView
     /// <summary>按引用比较刷新时间轴视图；底层快照未变更时零分配直接返回。</summary>
     public void Refresh(ICombatTimeline? source)
     {
+        _phaseState = source?.PhaseState ?? default;
         var schedule = source?.Current;
         if (ReferenceEquals(schedule, _source))
             return;
@@ -45,6 +47,7 @@ public sealed class AcrTimelineView
     {
         _source = null;
         _timeline = CombatTimeline.Empty;
+        _phaseState = default;
     }
 
     /// <summary>计算距离预计战斗结束的剩余毫秒数（未声明时返回 <see cref="long.MaxValue"/>）。</summary>
@@ -142,4 +145,137 @@ public sealed class AcrTimelineView
 
         return null;
     }
+
+    /// <summary>
+    /// 查询距离下一个命中未到期的指定类别机制事件的剩余毫秒数（同时覆盖全局事件与当前激活阶段事件）；
+    /// 未命中任何事件时返回 <see cref="long.MaxValue"/> 并将 <paramref name="nextEvent"/> 置为 null。
+    /// </summary>
+    public long NextEncounterEventInMs(
+        long timelineNowMs,
+        TimelineEventKindMask kinds,
+        out TimelineEncounterEvent? nextEvent,
+        TimelineEventSeverity minSeverity = TimelineEventSeverity.Low)
+    {
+        nextEvent = null;
+        var bestRemaining = long.MaxValue;
+
+        ScanEvents(_timeline.Events, timelineNowMs, kinds, minSeverity, ref bestRemaining, ref nextEvent);
+
+        if (_timeline.PhaseGraph is { } graph && _phaseState.PhaseId is { } phaseId)
+        {
+            var phases = graph.Phases;
+            for (var i = 0; i < phases.Count; i++)
+            {
+                var phase = phases[i];
+                if (string.Equals(phase.Id, phaseId, StringComparison.Ordinal))
+                {
+                    ScanEvents(phase.Events, _phaseState.PhaseElapsedMs, kinds, minSeverity, ref bestRemaining, ref nextEvent);
+                    break;
+                }
+            }
+        }
+
+        return bestRemaining;
+    }
+
+    /// <summary>按敌方动作 ID 在全局事件与当前阶段事件中查找匹配的机制定义。</summary>
+    public bool TryMatchCastEvent(uint actionId, out TimelineEncounterEvent? matched)
+    {
+        matched = null;
+        if (actionId == 0)
+            return false;
+
+        var globalEvents = _timeline.Events;
+        for (var i = 0; i < globalEvents.Count; i++)
+        {
+            var ev = globalEvents[i];
+            if (ev.ActionId == actionId)
+            {
+                matched = ev;
+                return true;
+            }
+        }
+
+        if (_timeline.PhaseGraph is { } graph && _phaseState.PhaseId is { } phaseId)
+        {
+            var phases = graph.Phases;
+            for (var i = 0; i < phases.Count; i++)
+            {
+                var phase = phases[i];
+                if (!string.Equals(phase.Id, phaseId, StringComparison.Ordinal))
+                    continue;
+
+                var phaseEvents = phase.Events;
+                for (var j = 0; j < phaseEvents.Count; j++)
+                {
+                    var ev = phaseEvents[j];
+                    if (ev.ActionId == actionId)
+                    {
+                        matched = ev;
+                        return true;
+                    }
+                }
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ScanEvents(
+        IReadOnlyList<TimelineEncounterEvent> events,
+        long elapsedMs,
+        TimelineEventKindMask kinds,
+        TimelineEventSeverity minSeverity,
+        ref long bestRemaining,
+        ref TimelineEncounterEvent? bestEvent)
+    {
+        for (var i = 0; i < events.Count; i++)
+        {
+            var ev = events[i];
+            if (ev.Severity < minSeverity || !MatchesKind(ev.Kind, kinds))
+                continue;
+
+            var impactMs = ev.ImpactOffsetMs > 0 ? ev.ImpactOffsetMs : ev.OffsetMs + ev.CastMs;
+            var remaining = impactMs - elapsedMs;
+            if (remaining < 0 || remaining >= bestRemaining)
+                continue;
+
+            bestRemaining = remaining;
+            bestEvent = ev;
+        }
+    }
+
+    private static bool MatchesKind(TimelineEncounterEventKind kind, TimelineEventKindMask mask) =>
+        kind switch
+        {
+            TimelineEncounterEventKind.Raidwide => (mask & TimelineEventKindMask.Raidwide) != 0,
+            TimelineEncounterEventKind.TankBuster => (mask & TimelineEventKindMask.TankBuster) != 0,
+            TimelineEncounterEventKind.Bleed => (mask & TimelineEventKindMask.Bleed) != 0,
+            TimelineEncounterEventKind.MultiHit => (mask & TimelineEventKindMask.MultiHit) != 0,
+            TimelineEncounterEventKind.Knockback => (mask & TimelineEventKindMask.Knockback) != 0,
+            TimelineEncounterEventKind.Stack => (mask & TimelineEventKindMask.Stack) != 0,
+            TimelineEncounterEventKind.Spread => (mask & TimelineEventKindMask.Spread) != 0,
+            TimelineEncounterEventKind.Enrage => (mask & TimelineEventKindMask.Enrage) != 0,
+            TimelineEncounterEventKind.Mechanic => (mask & TimelineEventKindMask.Mechanic) != 0,
+            _ => false
+        };
+}
+
+/// <summary>用于零分配查询时间轴机制事件类别的位掩码。</summary>
+[Flags]
+public enum TimelineEventKindMask : ushort
+{
+    None = 0,
+    Raidwide = 1 << 0,
+    TankBuster = 1 << 1,
+    Bleed = 1 << 2,
+    MultiHit = 1 << 3,
+    Knockback = 1 << 4,
+    Stack = 1 << 5,
+    Spread = 1 << 6,
+    Enrage = 1 << 7,
+    Mechanic = 1 << 8,
+    MultiHitOrBleed = MultiHit | Bleed,
+    PartyDamage = Raidwide | Bleed | MultiHit | Stack | Spread
 }

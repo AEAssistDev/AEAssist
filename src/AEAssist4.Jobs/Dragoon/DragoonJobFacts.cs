@@ -6,7 +6,7 @@ public static class DragoonJobFacts
     /// <summary>
     /// 这份龙骑士事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "e871b884a3f6f4b71965cde5eb489c8765f73ec2354d9aed6c94b71b0c7a43bc";
+    public const string FactsHash = "d845bc19275d1b9047219cd1384de5cb74d8ab3187dcc84c7f8e10c4d1f0c01d";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;

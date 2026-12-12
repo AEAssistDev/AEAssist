@@ -68,6 +68,7 @@ public sealed class ReaperCombatRunTests
     private const uint SoulsowStatus = 2594;
     private const uint CrestOfTimeBorrowedStatus = 2597;
     private const uint ArcaneCircleStatus = 2599;
+    private const uint ExecutionerStatus = 3858;
     private const uint FeintStatus = 1195;
 
     [Fact]
@@ -199,6 +200,26 @@ public sealed class ReaperCombatRunTests
         Assert.Contains(HarvestMoonId, gcds);
         Assert.Contains(HarpeId, gcds);
         Assert.DoesNotContain(SliceId, gcds);
+    }
+
+    [Theory]
+    [InlineData(94, SoulReaverStatus, 3, 2.5f, false, GuillotineId)]
+    [InlineData(94, SoulReaverStatus, 3, 2.5f, true, GibbetId)]
+    [InlineData(100, ExecutionerStatus, 3, 2.5f, false, ExecutionersGuillotineId)]
+    [InlineData(100, ExecutionerStatus, 3, 2.5f, true, ExecutionersGibbetId)]
+    [InlineData(70, SoulReaverStatus, 1, 6f, false, GuillotineId)]
+    [InlineData(100, ExecutionerStatus, 1, 6f, true, ExecutionersGuillotineId)]
+    public void ReaverAndExecutionerSpendProcsByConeHitsEnhancementAndReach(
+        byte level, uint proc, int enemies, float distance, bool enhanced, uint expected)
+    {
+        var world = World(level, enemies, distance);
+        var player = world.Player.ObjectId;
+        world.SetStatuses(enhanced
+            ? [new(player, proc, player, 20_000, 1), new(player, EnhancedGibbetStatus, player, 30_000, 1)]
+            : [new(player, proc, player, 20_000, 1)]);
+
+        var attempts = Run(world, 1_500);
+        Assert.Equal(expected, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
     }
 
     [Fact]

@@ -33,6 +33,28 @@ public sealed class WarriorCombatRunTests
         Assert.Equal(expectedBurst is { } burst ? new[] { burst } : Array.Empty<uint>(), burstActions);
     }
 
+    [Theory]
+    [InlineData(35, 49u)]
+    [InlineData(50, 49u)]
+    [InlineData(54, 3549u)]
+    [InlineData(69, 3549u)]
+    public void BerserkSpendsExistingGaugeAndRefillsForTheNextStack(byte level, uint spender)
+    {
+        var world = World(level);
+        var player = world.Player.ObjectId;
+        world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) });
+        StatusSnapshot berserk = new(player, WarriorJobFacts.BerserkStatus, player, 12_000, 3);
+        world.SetStatuses(level < 50 ? [berserk] : [berserk, new(player, WarriorJobFacts.TempestStatus, player, 30_000, 1)]);
+        if (level >= 50)
+            world.PutOnRecast(52, 60_000); // 两层共 120 秒，保留一层可用。
+
+        var attempts = Run(world, 4_000);
+        var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd);
+        Assert.Equal(new[] { spender, level >= 50 ? spender : 31u }, gcds.Select(a => a.ActualId));
+        if (level >= 50)
+            Assert.Single(attempts, a => a.ActualId == 52);
+    }
+
     [Fact]
     public void BurstUsesThreeFreeSpendersAndBothFollowUps()
     {
@@ -983,6 +1005,219 @@ public sealed class WarriorCombatRunTests
             Assert.Equal(expected, action?.ActionKey.Value);
             if (action is { } selected)
                 Assert.Equal(ActionTarget.Self, selected.Target);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void EarlyBossTankBusterOpensLongMitigationWithPreparationThenStacksBloodwhetting()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 3551 or 7531 or 44);
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false,
+                InCombat = true,
+                IsCasting = true,
+                IsCastInterruptible = false,
+                CastActionId = 1000,
+                CastTargetObjectId = 1,
+                CastRemainingMs = 4_000
+            };
+
+            ActionStateSnapshot[] States(bool rampartReady) => entries.Select(entry => default(ActionStateSnapshot) with
+            {
+                ActionKey = entry.Key,
+                Availability = Availability.Available,
+                CanonicalId = entry.CanonicalId,
+                ResolvedId = entry.CanonicalId switch { 3551 => 25751u, 44 => 36923u, _ => entry.CanonicalId },
+                IsUnlocked = true,
+                IsUsable = entry.CanonicalId != 7531 || rampartReady,
+                IsOffCooldown = entry.CanonicalId != 7531 || rampartReady
+            }).ToArray();
+
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with { JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100 },
+                Entities = new[] { boss },
+                ActionStates = States(rampartReady: true)
+            };
+
+            var openRampart = Assert.IsType<MitigationAction>(
+                rotation.ResolveTankBusterMitigation(baseFrame, new MitigationRequest(Enemy, 1000, 4_500), 1));
+            Assert.Equal(WarriorActions.Rampart.Key, openRampart.ActionKey);
+            Assert.Equal(ActionTarget.Self, openRampart.Target);
+            Assert.True(openRampart.IsPreparation);
+
+            var openVengeance = Assert.IsType<MitigationAction>(
+                rotation.ResolveTankBusterMitigation(baseFrame with { ActionStates = States(rampartReady: false) }, new MitigationRequest(Enemy, 1000, 4_500), 1));
+            Assert.Equal(WarriorActions.Vengeance.Key, openVengeance.ActionKey);
+            Assert.Equal(ActionTarget.Self, openVengeance.Target);
+            Assert.True(openVengeance.IsPreparation);
+
+            var coveredFrame = baseFrame with
+            {
+                Statuses = new[] { new StatusSnapshot(1, WarriorJobFacts.RampartStatus, 1, 15_000, 1) }
+            };
+            Assert.Null(rotation.ResolveTankBusterMitigation(coveredFrame, new MitigationRequest(Enemy, 1000, 3_500), 1));
+
+            var stackShort = Assert.IsType<MitigationAction>(
+                rotation.ResolveTankBusterMitigation(coveredFrame, new MitigationRequest(Enemy, 1000, 2_500), 1));
+            Assert.Equal(WarriorActions.Intuition.Key, stackShort.ActionKey);
+            Assert.Equal(ActionTarget.Self, stackShort.Target);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PersonalDefenseHoldsBloodwhettingForEarlyBossBusterAndTriggersEmergencyMitigationAtCriticalHp()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 43 or 3552 or 3551 or 40 or 7531 or 44);
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false,
+                InCombat = true,
+                IsCasting = true,
+                IsCastInterruptible = false,
+                CastActionId = 1000,
+                CastTargetObjectId = 1,
+                CastRemainingMs = 4_000
+            };
+
+            ActionStateSnapshot[] States(bool holmgangReady, bool equilibriumReady, bool bloodwhettingReady) =>
+                entries.Select(entry =>
+                {
+                    var ready = entry.CanonicalId switch
+                    {
+                        43 => holmgangReady,
+                        3552 => equilibriumReady,
+                        3551 => bloodwhettingReady,
+                        _ => true
+                    };
+                    return default(ActionStateSnapshot) with
+                    {
+                        ActionKey = entry.Key,
+                        Availability = Availability.Available,
+                        CanonicalId = entry.CanonicalId,
+                        ResolvedId = entry.CanonicalId switch { 3551 => 25751u, 44 => 36923u, _ => entry.CanonicalId },
+                        IsUnlocked = true,
+                        IsUsable = ready,
+                        IsOffCooldown = ready
+                    };
+                }).ToArray();
+
+            CombatFrame FrameWith(uint hp, bool holmgangReady, bool equilibriumReady, bool bloodwhettingReady, params StatusSnapshot[] statuses) =>
+                default(CombatFrame) with
+                {
+                    Header = new(500, 1, 1),
+                    AutoMitigationEnabled = true,
+                    Encounter = new EncounterSnapshot(true, 1_000, null, 1, 1, DutyState.InProgress, 0, false, true, false, null),
+                    Player = default(PlayerSnapshot) with
+                    {
+                        JobId = JobId.Warrior,
+                        IsDead = false,
+                        ObjectId = 1,
+                        Level = 100,
+                        PositionYalms = Vector3.Zero,
+                        CurrentHp = hp,
+                        MaxHp = 100
+                    },
+                    Entities = new[] { boss },
+                    Statuses = statuses,
+                    ActionStates = States(holmgangReady, equilibriumReady, bloodwhettingReady)
+                };
+
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var held = rotation.Resolve(FrameWith(60, true, true, true), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, held.Outcome);
+
+            var holmgang = rotation.Resolve(FrameWith(10, true, true, true), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, holmgang.Outcome);
+            Assert.Equal(WarriorActions.Holmgang.Key, holmgang.Intent.ActionKey);
+
+            var holmgangActive = new StatusSnapshot(1, WarriorJobFacts.HolmgangStatus, 1, 8_000, 1);
+            var equilibrium = rotation.Resolve(FrameWith(10, false, true, true, holmgangActive), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, equilibrium.Outcome);
+            Assert.Equal(WarriorActions.Equilibrium.Key, equilibrium.Intent.ActionKey);
+
+            var bloodwhetting = rotation.Resolve(FrameWith(10, false, false, true, holmgangActive), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, bloodwhetting.Outcome);
+            Assert.Equal(WarriorActions.Intuition.Key, bloodwhetting.Intent.ActionKey);
+            Assert.False(rotation.Faulted);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void HighSeverityRaidwideStacksReprisalAndShakeAndSkipsShakeDuringBossTankBuster()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 7535 or 7388);
+            var bossIdle = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false,
+                InCombat = true
+            };
+            var bossBuster = bossIdle with
+            {
+                IsCasting = true,
+                IsCastInterruptible = false,
+                CastActionId = 2000,
+                CastTargetObjectId = 1,
+                CastRemainingMs = 3_500
+            };
+
+            var request = new MitigationRequest(Enemy, 1000, 3_500) { Severity = TimelineEventSeverity.High };
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Warrior,
+                    IsDead = false,
+                    ObjectId = 1,
+                    Level = 100,
+                    PositionYalms = Vector3.Zero
+                },
+                Entities = new[] { bossIdle },
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = true,
+                    IsOffCooldown = true
+                }).ToArray()
+            };
+
+            var openReprisal = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(baseFrame, request, 1));
+            Assert.Equal(WarriorActions.Reprisal.Key, openReprisal.ActionKey);
+            Assert.Equal(ActionTarget.Self, openReprisal.Target);
+            Assert.True(openReprisal.IsPreparation);
+
+            var reprisalActiveFrame = baseFrame with
+            {
+                Statuses = new[] { new StatusSnapshot(Enemy, WarriorJobFacts.ReprisalStatus, 1, 8_000, 1) }
+            };
+            var stackShake = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(reprisalActiveFrame, request, 1));
+            Assert.Equal(WarriorActions.Shake.Key, stackShake.ActionKey);
+            Assert.Equal(ActionTarget.Self, stackShake.Target);
+
+            var duringBusterFrame = reprisalActiveFrame with { Entities = new[] { bossBuster } };
+            Assert.Null(rotation.ResolveMitigation(duringBusterFrame, request, 1));
             return true;
         });
     }

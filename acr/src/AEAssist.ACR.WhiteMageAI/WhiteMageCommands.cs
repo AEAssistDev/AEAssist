@@ -13,9 +13,19 @@ internal static class WhiteMageCommands
 
     public static NamedCommandResult MitPartyLiturgy(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!WhiteMagePolicy.TryLevel(frame, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Bell)
-            || FrameQuery.Action(frame, Bell.Key)?.ResolvedId != Bell.CanonicalId
+        if (!WhiteMagePolicy.TryLevel(frame, out _))
+            return NamedCommandResult.Rejected;
+
+        var state = FrameQuery.Action(frame, Bell.Key);
+        if (WhiteMagePolicy.HasStatus(frame, frame.Player.ObjectId, BellStatus)
+            && ActionReadyQuery.TryReadyResolved(state, Bell, frame.AoeDisabled, out var resolved)
+            && resolved != Bell.CanonicalId)
+        {
+            return NamedCommandResult.Execute(IntentBuild.Ogcd(Bell.Key, target: ActionTarget.Self).Intent);
+        }
+
+        if (!ActionReadyQuery.IsOffCooldownForCommand(frame, Bell)
+            || state?.ResolvedId != Bell.CanonicalId
             || frame.Player.PositionYalms is not { } pos
             || !Geometry.IsFinite(pos))
         {

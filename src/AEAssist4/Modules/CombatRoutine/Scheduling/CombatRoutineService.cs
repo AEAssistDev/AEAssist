@@ -99,7 +99,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, actions, data),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
-            actions: actions, dutyActions: _dutyActions);
+            actions: actions, dutyActions: _dutyActions,
+            timelineEvents: timelineSnapshot is null ? null : () => timelineSnapshot.Current?.Events);
         _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
         _runFrameHandler = RunFrameFromPublisher;
         _aoeRecorder = aoeRecorder;

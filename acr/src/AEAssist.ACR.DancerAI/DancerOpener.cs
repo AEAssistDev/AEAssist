@@ -9,11 +9,11 @@ namespace AEAssist.ACR.DancerAI;
 internal static class DancerOpener
 {
     internal const string AutoPull = "countdown-pull";
-    private const string PartnerStep = "closed-position";
-    private const string StandardStepStart = "prepull-standard";
-    private const string DanceStepOne = "prepull-step-1";
-    private const string DanceStepTwo = "prepull-step-2";
-    private const string PullFinish = "countdown-pull";
+    private const string PartnerStep = "01.closed-position";
+    private const string StandardStepStart = "02.standard-step";
+    private const string DanceStepOne = "03.step-1";
+    private const string DanceStepTwo = "04.step-2";
+    private const string PullFinish = "05.double-standard-finish";
     private const long PullLeadMs = 500;
 
     public static PlanDefinition Build() => PlanDefinition.Create(
@@ -75,7 +75,7 @@ internal static class DancerOpener
         }
 
         // 归零前完成标准舞步结束或直接起手
-        if (!context.ReadBool(AutoPull) || !TargetQuery.TryAttackTarget(frame, out _, out var native, FinishRadius))
+        if (!context.ReadBool(AutoPull))
             return PlanStepResult.Skip;
 
         if (remaining > PullLeadMs)
@@ -83,16 +83,23 @@ internal static class DancerOpener
 
         if (gauge.IsDancing && gauge.CompletedSteps >= StandardStepsRequired)
         {
+            if (!TargetQuery.TryAttackTarget(frame, out _, out _, FinishRadius))
+                return PlanStepResult.Skip;
+
             return DancerPolicy.PickStandardFinish(frame) is { } finish
                 ? PlanStepResult.Execute(IntentBuild.Gcd(finish.Key, ActionTarget.Self, prePull: true).Intent)
                 : PlanStepResult.Wait;
         }
 
         if (!gauge.IsDancing && !frame.BurstDisabled && !frame.AoeDisabled
+            && TargetQuery.TryAttackTarget(frame, out _, out _, FinishRadius)
             && DancerPolicy.CanStartTechnicalStep(frame))
         {
             return PlanStepResult.Execute(IntentBuild.Gcd(TechnicalStep.Key, ActionTarget.Self, prePull: true).Intent);
         }
+
+        if (!TargetQuery.TryAttackTarget(frame, out _, out var native, AttackRange))
+            return PlanStepResult.Skip;
 
         return DancerPolicy.Ready(frame, Cascade, native)
             ? PlanStepResult.Execute(IntentBuild.Gcd(Cascade.Key, prePull: true).Intent)

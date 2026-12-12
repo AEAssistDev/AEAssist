@@ -82,6 +82,29 @@ public sealed class PaladinCombatRunTests
         Assert.True(supplication.SubmittedAtMs < sepulchre.SubmittedAtMs);
     }
 
+    [Theory]
+    [InlineData(94, 4_500, 20_000, 36918u, 36919u)]
+    [InlineData(93, 4_500, 20_000, 7384u, 36918u)]
+    [InlineData(100, 2_000, 20_000, 7384u, 36918u)]
+    [InlineData(100, 4_500, 4_000, 7384u, 36918u)]
+    public void BurstFitsSepulchreBeforeHolySpiritOnlyWhenStrongerAndSafe(
+        byte level, int burstMs, int divineMightMs, uint first, uint second)
+    {
+        var world = World(level);
+        var player = world.Player.ObjectId;
+        world.SetStatuses([
+            new(player, PaladinJobFacts.FightOrFlightStatus, player, burstMs, 1),
+            new(player, PaladinJobFacts.DivineMightStatus, player, divineMightMs, 1),
+            new(player, PaladinJobFacts.SupplicationReadyStatus, player, 20_000, 1)
+        ]);
+        var attempts = RunWithFrames(world, 4_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsBurstEnabled = false;
+        });
+        Assert.Equal(new[] { first, second }, attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId));
+    }
+
     [Fact]
     public void DivineMightTakesPriorityOverRequiescatStacksInSimulation()
     {
@@ -402,6 +425,193 @@ public sealed class PaladinCombatRunTests
             Assert.Equal(expected, action?.ActionKey.Value);
             if (action is { } selected)
                 Assert.Equal(ActionTarget.Self, selected.Target);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void EarlyBossTankBusterOpensLongCooldownWithPreparationThenStacksSheltron()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 3542 or 7531 or 17 or 22 or 30);
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false,
+                InCombat = true
+            };
+
+            ActionStateSnapshot[] States(bool rampartReady) => entries.Select(entry => default(ActionStateSnapshot) with
+            {
+                ActionKey = entry.Key,
+                Availability = Availability.Available,
+                CanonicalId = entry.CanonicalId,
+                ResolvedId = entry.CanonicalId switch { 3542 => 25746u, 17 => 36920u, _ => entry.CanonicalId },
+                IsUnlocked = true,
+                IsUsable = entry.CanonicalId != 7531 || rampartReady
+            }).ToArray();
+
+            var baseFrame = default(CombatFrame) with
+            {
+                Player = default(PlayerSnapshot) with { JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100 },
+                Entities = new[] { boss },
+                ActionStates = States(rampartReady: true)
+            };
+
+            var request = new MitigationRequest(Enemy, 1000, 4_500);
+
+            var earlyRampart = rotation.ResolveTankBusterMitigation(baseFrame with { Header = new(500, 1, 1) }, request, 1);
+            Assert.Equal("rampart", earlyRampart?.ActionKey.Value);
+            Assert.True(earlyRampart?.IsPreparation);
+
+            var earlySentinel = rotation.ResolveTankBusterMitigation(
+                baseFrame with { Header = new(500, 1, 1), ActionStates = States(rampartReady: false) }, request, 1);
+            Assert.Equal("sentinel", earlySentinel?.ActionKey.Value);
+            Assert.True(earlySentinel?.IsPreparation);
+
+            var waitWhileOutsideShortWindow = rotation.ResolveTankBusterMitigation(
+                baseFrame with
+                {
+                    Header = new(1_500, 1, 1),
+                    Statuses = new[] { new StatusSnapshot(1, PaladinJobFacts.RampartStatus, 1, 19_000, 1) }
+                },
+                request,
+                1);
+            Assert.Null(waitWhileOutsideShortWindow);
+
+            var lateSheltron = rotation.ResolveTankBusterMitigation(
+                baseFrame with
+                {
+                    Header = new(2_500, 1, 1),
+                    Statuses = new[] { new StatusSnapshot(1, PaladinJobFacts.RampartStatus, 1, 18_000, 1) }
+                },
+                request,
+                1);
+            Assert.Equal("sheltron", lateSheltron?.ActionKey.Value);
+            Assert.False(lateSheltron?.IsPreparation);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(100, 100, 4_000, false)]
+    [InlineData(50, 60, 4_000, false)]
+    [InlineData(100, 100, 2_000, true)]
+    [InlineData(50, 35, 4_000, true)]
+    public void PersonalDefenseHoldsSheltronForEarlyIncomingBossTankBuster(
+        byte oath, uint hp, long castRemainingMs, bool expectSheltron)
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var sheltron = Assert.Single(rotation.ActionCatalog.Entries, a => a.CanonicalId == 3542);
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false,
+                InCombat = true,
+                IsCasting = true,
+                IsCastInterruptible = false,
+                CastActionId = 1000,
+                CastRemainingMs = castRemainingMs,
+                CastTargetObjectId = 1
+            };
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                AutoMitigationEnabled = true,
+                Encounter = default(EncounterSnapshot) with { InCombat = true },
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Paladin,
+                    IsDead = false,
+                    ObjectId = 1,
+                    Level = 100,
+                    CurrentHp = hp,
+                    MaxHp = 100,
+                    PositionYalms = Vector3.Zero
+                },
+                JobGauge = new JobGaugePayload(JobGaugeKind.Paladin, 1, null) { Paladin = new(oath) },
+                Entities = new[] { boss },
+                ActionStates = new[]
+                {
+                    default(ActionStateSnapshot) with
+                    {
+                        ActionKey = sheltron.Key,
+                        Availability = Availability.Available,
+                        CanonicalId = sheltron.CanonicalId,
+                        ResolvedId = 25746u,
+                        IsUnlocked = true,
+                        IsUsable = true
+                    }
+                }
+            };
+
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (expectSheltron)
+            {
+                Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+                Assert.Equal("sheltron", result.Intent.ActionKey.Value);
+            }
+            else
+            {
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            }
+            return true;
+        });
+    }
+
+    [Fact]
+    public void HighSeverityRaidwideStacksReprisalWithPreparationAndDivineVeil()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 7535 or 3540);
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                },
+                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3f, 0, 0), 100_000).Snapshot },
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId, IsUnlocked = true, IsUsable = true
+                }).ToArray()
+            };
+            var request = new MitigationRequest(Enemy, 1000, 2_500) { Severity = TimelineEventSeverity.High };
+
+            var first = rotation.ResolveMitigation(baseFrame, request, 1);
+            Assert.Equal("reprisal", first?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, first?.Target);
+            Assert.True(first?.IsPreparation);
+
+            var second = rotation.ResolveMitigation(
+                baseFrame with { Statuses = new[] { new StatusSnapshot(Enemy, PaladinJobFacts.ReprisalStatus, 1, 5_000, 1) } },
+                request,
+                1);
+            Assert.Equal("divine-veil", second?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, second?.Target);
+            Assert.False(second?.IsPreparation);
+
+            var covered = rotation.ResolveMitigation(
+                baseFrame with
+                {
+                    Statuses = new[]
+                    {
+                        new StatusSnapshot(Enemy, PaladinJobFacts.ReprisalStatus, 1, 5_000, 1),
+                        new StatusSnapshot(1, PaladinJobFacts.DivineVeilStatus, 1, 5_000, 1)
+                    }
+                },
+                request,
+                1);
+            Assert.Null(covered);
             return true;
         });
     }

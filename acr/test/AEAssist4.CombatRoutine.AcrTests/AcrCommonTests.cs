@@ -681,13 +681,140 @@ public sealed class AcrCommonTests
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
+    [Fact]
+    public void AcrTimelineViewAndHealerThreatQueryInspectGlobalPhaseAndLiveCastsZeroAlloc()
+    {
+        var globalEvent = new TimelineEncounterEvent(
+            "rw-global", 10_000, 5001, "Raidwide", 4_000, 14_000,
+            TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High);
+        var phaseEvent = new TimelineEncounterEvent(
+            "mh-p2", 2_000, 5002, "MultiHit", 3_000, 5_000,
+            TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.Lethal, "p2");
+        var tbEvent = new TimelineEncounterEvent(
+            "tb-p2", 8_000, 5003, "Buster", 4_000, 12_000,
+            TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p2");
+
+        var graph = new TimelinePhaseGraph(
+            "p2",
+            [new TimelinePhase("p2", "Phase 2", null, [], [phaseEvent, tbEvent], [], [])]);
+
+        var schedule = new TimelineSchedule(
+            lengthMs: 120_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [],
+            events: [globalEvent],
+            phaseGraph: graph);
+
+        var timeline = new PhaseTimeline(schedule, new TimelinePhaseState("p2", 1_500, 1));
+        var view = new AcrTimelineView();
+        view.Refresh(timeline);
+
+        var nextParty = view.NextEncounterEventInMs(2_000, TimelineEventKindMask.PartyDamage, out var nextEv);
+        Assert.Equal(3_500L, nextParty);
+        Assert.Equal("mh-p2", nextEv?.Id);
+        Assert.True(view.TryMatchCastEvent(5001, out var matchedGlobal));
+        Assert.Equal("rw-global", matchedGlobal?.Id);
+        Assert.True(view.TryMatchCastEvent(5003, out var matchedTb));
+        Assert.Equal("tb-p2", matchedTb?.Id);
+
+        var tank = new PartyMemberSnapshot(2, 20, JobId.Paladin, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new(3, 0, 0),
+            Role = JobRole.Tank
+        };
+        var boss = HostileEntity(TargetId, new(0, 0, 8)) with
+        {
+            IsBoss = true,
+            IsCasting = true,
+            CastActionId = 5003,
+            CastRemainingMs = 2_800,
+            CastTargetObjectId = 20
+        };
+        var frame = BaseFrame() with
+        {
+            Header = new(1_000, 1, 1),
+            Player = BasePlayer(JobId.Astrologian, 100, isDead: false),
+            Party = new[] { tank },
+            Entities = new[] { boss, HostileEntity(20, new(3, 0, 0)) with { Category = CombatEntityCategory.PartyMember, IsHostile = false } }
+        };
+
+        ICombatFrame ifaceFrame = frame;
+        Assert.True(HealerThreatQuery.HasIncomingPartyDamage(ifaceFrame, view, 2_000, 4_000, out var impactMs, out var kind, out var severity));
+        Assert.Equal(3_500L, impactMs);
+        Assert.Equal(TimelineEncounterEventKind.MultiHit, kind);
+        Assert.Equal(TimelineEventSeverity.Lethal, severity);
+
+        Assert.True(HealerThreatQuery.TryFindIncomingTankBuster(ifaceFrame, view, 2_000, 4_500, 30f, out var tbTarget, out var tbImpact, out var tbType));
+        Assert.Equal(20ul, tbTarget);
+        Assert.Equal(2_800L, tbImpact);
+        Assert.Equal(TimelineDamageType.Physical, tbType);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        view.Refresh(timeline);
+        HealerThreatQuery.HasIncomingPartyDamage(ifaceFrame, view, 2_000, 4_000, out _, out _, out _);
+        HealerThreatQuery.TryFindIncomingTankBuster(ifaceFrame, view, 2_000, 4_500, 30f, out _, out _, out _);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private sealed class PhaseTimeline(TimelineSchedule? schedule, TimelinePhaseState phaseState) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => schedule;
+        public TimelinePhaseState PhaseState => phaseState;
+    }
+
     private sealed class StaticTimeline(TimelineSchedule? schedule) : ICombatTimeline
     {
         public TimelineSchedule? Current => schedule;
         public TimelinePhaseState PhaseState => default;
     }
 
-    private static void WithLoadedPackage(string folder, string rotationId, Action<Assembly, FrozenRotation> verify)
+    public static TheoryData<JobId, byte> RecoveryCases()
+    {
+        var cases = new TheoryData<JobId, byte>();
+        foreach (var job in JobCatalog.All)
+            cases.Add(job.Job, job.Job switch { JobId.BlueMage => 80, JobId.Beastmaster => 50, _ => 100 });
+        // 黑魔在学会冰封前也不能用自己的回蓝阈值。
+        cases.Add(JobId.BlackMage, 30);
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(RecoveryCases))]
+    public void OnlyTheHostChoosesSecondWindAndLucidDreaming(JobId job, byte level)
+    {
+        WithLoadedPackage($"{job}AI", null, (_, rotation) =>
+        {
+            // 只让内丹和醒梦就绪，避免更高优先级的输出或自保技能遮住重复出招。
+            var recovery = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 7541 or 7562).ToArray();
+            var frame = BaseFrame() with
+            {
+                Player = BasePlayer(job, level, false) with { CurrentHp = 40_000, CurrentMp = 6_000, CurrentTargetObjectId = TargetId },
+                CurrentTarget = new(TargetId),
+                Entities = new[] { HostileEntity(TargetId, new(2, 0, 0)) },
+                EnemyList = new(Availability.Available, new[] { new EnemyListEntry(TargetId, 0) }),
+                JobGauge = JobCatalog.For(job)!.World.CreateGaugeModel().GetPayload(),
+                ActionStates = recovery.Select(e => ReadyState(e, e.CanonicalId)).ToArray(),
+                AutoMitigationEnabled = true,
+                ExecutionWindow = OpenWindow() with { CanSubmitGcd = false, GcdRemainingMs = 1_800 }
+            };
+            var ui = Assert.IsType<RotationUi>(rotation.Ui);
+            var context = new ResolverContext(1, default, ui.Controls.Concat(ui.Settings).ToDictionary(c => c.Key, c => c.DefaultValue));
+            var resolvers = rotation.Resolvers.Where(r => r.Lane is ResolverLane.Always or ResolverLane.Ogcd).ToArray();
+            Assert.NotEmpty(resolvers);
+            foreach (var resolver in resolvers)
+            {
+                var result = rotation.ResolverHandlers[resolver.Key](frame, context);
+                if (result.Outcome == ResolverOutcome.Execute)
+                    Assert.DoesNotContain(recovery, e => e.Key == result.Intent.ActionKey);
+            }
+        });
+    }
+
+    private static void WithLoadedPackage(string folder, string? rotationId, Action<Assembly, FrozenRotation> verify)
     {
         var entryPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", folder, $"{folder}.dll");
         var alc = new PackageAssemblyLoadContext(entryPath, PackageSessionKey.Create($"common-test-{folder}"));
@@ -696,7 +823,8 @@ public sealed class AcrCommonTests
             var assembly = alc.ResolveManagedAssembly(new AssemblyName(folder))!;
             var packageType = assembly.GetTypes().Single(t => !t.IsAbstract && typeof(IRoutinePackage).IsAssignableFrom(t));
             var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var frozen = package.CreateRotation(new RotationId(rotationId)).Freeze();
+            var id = rotationId is null ? Assert.Single(package.GetRotations()).RotationId : new RotationId(rotationId);
+            var frozen = package.CreateRotation(id).Freeze();
             try
             {
                 verify(assembly, frozen);

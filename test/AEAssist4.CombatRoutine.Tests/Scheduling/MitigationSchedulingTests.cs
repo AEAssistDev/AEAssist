@@ -472,6 +472,96 @@ public sealed class MitigationSchedulingTests
         Assert.Equal(1, calls);
     }
 
+    [Theory]
+    [InlineData(true, false, false, false, 7ul, true)]
+    [InlineData(true, true, false, false, 7ul, false)]
+    [InlineData(true, false, true, false, 7ul, false)]
+    [InlineData(false, false, false, false, 7ul, false)]
+    [InlineData(true, false, false, true, 7ul, false)]
+    [InlineData(true, false, false, false, 8ul, true)]
+    [InlineData(true, false, false, false, 9ul, false)]
+    public void UnlistedBossCastTriggersTankBusterOnlyForNonInterruptibleBossHitsOnTanks(
+        bool isBoss, bool interruptible, bool dummy, bool listedAsAoe, ulong target, bool expected)
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            listedAsAoe ? static () => new HashSet<uint> { 999 } : null,
+            diagnosticsEnabled: true);
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: true, includePartyTargets: true);
+        var boss = Enemy(30, 999, 4_000) with
+        {
+            IsBoss = isBoss,
+            IsCastInterruptible = interruptible,
+            IsDummy = dummy,
+            InCombat = true,
+            CastTargetObjectId = target
+        };
+        var frame = Frame(100, [boss]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false },
+            Party = new[]
+            {
+                default(PartyMemberSnapshot) with { ObjectId = 8, Role = JobRole.Tank, IsDead = false },
+                default(PartyMemberSnapshot) with { ObjectId = 9, Role = JobRole.MeleeDps, IsDead = false }
+            }
+        };
+
+        var result = scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false);
+
+        Assert.Equal(expected, result.Succeeded);
+        Assert.Equal(expected ? 1 : 0, rotation.TankBusterCalls);
+        if (expected)
+        {
+            Assert.Equal(new MitigationRequest(30, 999, 4_100) { TargetObjectId = target }, rotation.LastRequest);
+            var verdict = Assert.IsType<MitigationVerdict>(scheduler.Verdicts.LastMitigation);
+            Assert.Equal(MitigationHintSource.BossCast, verdict.Incoming.Source);
+        }
+    }
+
+    [Fact]
+    public void TimelineEventsTriggerAndEnrichTankBusterAndRaidwideRequestsWithoutOnlineLists()
+    {
+        TimelineEncounterEvent[] events =
+        [
+            new("tb-1", 10_000, 5001, "Heavy Buster", 4_000, 14_000,
+                TimelineEncounterEventKind.TankBuster, TimelineDamageType.Magical, TimelineEventSeverity.Lethal),
+            new("rw-1", 20_000, 5002, "Multi Raidwide", 3_000, 23_000,
+                TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.High)
+        ];
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true },
+            aoeActions: null, diagnosticsEnabled: true, timelineEvents: () => events);
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: true);
+
+        var busterEnemy = Enemy(30, 5001, 4_200) with { IsBoss = true, CastTargetObjectId = 7 };
+        var busterFrame = Frame(100, [busterEnemy]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false }
+        };
+        Assert.True(scheduler.ExecuteFrame(busterFrame, State(100, gcd: 0), host, rotation, true, false).Succeeded);
+        Assert.Equal(new MitigationRequest(30, 5001, 4_300)
+        {
+            TargetObjectId = 7,
+            DamageType = TimelineDamageType.Magical,
+            Severity = TimelineEventSeverity.Lethal
+        }, rotation.LastRequest);
+        Assert.Equal(MitigationHintSource.TimelineEvent, scheduler.Verdicts.LastMitigation?.Incoming.Source);
+
+        var aoeEnemy = Enemy(30, 5002, 2_500);
+        var aoeFrame = Frame(5_000, [aoeEnemy]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false }
+        };
+        Assert.True(scheduler.ExecuteFrame(aoeFrame, State(5_000, cycle: 2), host, rotation, true, false).Succeeded);
+        Assert.Equal(new MitigationRequest(30, 5002, 7_500)
+        {
+            DamageType = TimelineDamageType.Magical,
+            Severity = TimelineEventSeverity.High,
+            IsMultiHit = true
+        }, rotation.LastRequest);
+        Assert.Equal(MitigationHintSource.TimelineEvent, scheduler.Verdicts.LastMitigation?.Incoming.Source);
+    }
+
     private static CombatScheduler Scheduler(bool enabled = true) =>
         new(new CombatRoutineSettings { AutoMitigation = enabled }, static () => new HashSet<uint> { 41, 42 }, diagnosticsEnabled: false);
 

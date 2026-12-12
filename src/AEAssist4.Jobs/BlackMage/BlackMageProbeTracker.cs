@@ -14,15 +14,25 @@ internal sealed class BlackMageProbeTracker : IJobProbeTracker
     {
         if (context.Trigger != JobProbeTrigger.Frame)
             return;
-        if (!context.HasGauge || context.Gauge.BlackMage is not { } gauge)
+        if (!context.HasGauge || context.Gauge.Kind != JobGaugeKind.BlackMage || context.Gauge.BlackMage is not { } gauge)
         {
             _last = null;
             return;
         }
-        if (_last == gauge)
-            return;
-
+        var previous = _last;
         _last = gauge;
+        if (previous is { } last
+            && last.PolyglotStacks == gauge.PolyglotStacks
+            && last.UmbralIceStacks == gauge.UmbralIceStacks
+            && last.AstralFireStacks == gauge.AstralFireStacks
+            && last.UmbralHearts == gauge.UmbralHearts
+            && last.AstralSoulStacks == gauge.AstralSoulStacks
+            && last.IsParadoxActive == gauge.IsParadoxActive
+            && last.InUmbralIce == gauge.InUmbralIce
+            && last.InAstralFire == gauge.InAstralFire
+            && last.IsEnochianActive == gauge.IsEnochianActive
+            && last.EnochianRemainingMs >= gauge.EnochianRemainingMs)
+            return;
         JobProbeLines.Begin(_buffer, "gauge", context.NowMs);
         JobProbeLines.AppendGauge(_buffer, context.Gauge);
         foreach (var field in Fields)

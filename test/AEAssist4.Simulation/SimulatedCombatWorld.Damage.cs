@@ -273,10 +273,10 @@ public sealed partial class SimulatedCombatWorld
     // `TargetObjectId` 都是 0：双目标场次里"这一发打的是主 boss 还是第二 boss"在账上读不出来，
     // 逐目标对账只能把它当成无主伤害。所以 `DealDamage` 的这个参数没有默认值可省。
     private void DealDamage(uint sourceId, float potency, float multiplier, bool isDot, ulong? targetObjectId = null,
-        bool guaranteedHit = false)
+        bool guaranteedHit = false, bool guaranteedCrit = false)
     {
         var (criticalRate, criticalMultiplier, directHitRate, directHitMultiplier) = CurrentHitRates();
-        DealDamage(sourceId, potency, multiplier, isDot, guaranteedHit ? 1 : criticalRate, criticalMultiplier,
+        DealDamage(sourceId, potency, multiplier, isDot, guaranteedHit || guaranteedCrit ? 1 : criticalRate, criticalMultiplier,
             guaranteedHit ? 1 : directHitRate, directHitMultiplier,
             targetObjectId);
     }
@@ -378,7 +378,7 @@ public sealed partial class SimulatedCombatWorld
 
     // AoE 溅射段：按圈内各存活敌对目标依次走完整 `DealDamage`，与主目标共用独立暴击/直击节拍。
     private void DealAoeSplash(uint actionId, float potency, int hits, ulong mainTargetObjectId, in SimulatedActionSpec spec,
-        bool guaranteedHit)
+        bool guaranteedHit, bool guaranteedCrit)
     {
         var hasPrimary = !spec.AoeFromSelf;
         ulong? preferredPrimary = null;
@@ -398,7 +398,7 @@ public sealed partial class SimulatedCombatWorld
             var multiplier = DamageMultiplierFor(entity.ObjectId);
             for (var hit = 0; hit < hits; hit++)
                 DealDamage(actionId, splashPotency, multiplier, isDot: false,
-                    targetObjectId: entity.ObjectId, guaranteedHit: guaranteedHit);
+                    targetObjectId: entity.ObjectId, guaranteedHit: guaranteedHit, guaranteedCrit: guaranteedCrit);
         }
     }
 

@@ -6,14 +6,14 @@ public static class BeastmasterJobFacts
     /// <summary>
     /// 驯兽师职业事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出。
     /// </summary>
-    public const string FactsHash = "44c477445100bff84945a662eeded83e758cd857d26eaa598c35024eae2564f6";
+    public const string FactsHash = "ac7fea1f5f6d0baf74e464d267b45697ed4b6a55fa506ffbe958cea7abfcf28b";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 50;
 
     // ── 量谱上界与阈值 ─────────────────────────────────────────────────
-    public const byte TpCap = 100;
-    public const byte PetTpCap = 100;
+    public const byte TpCap = 250;
+    public const byte PetTpCap = 250;
     public const byte TpCost = 100;
     public const byte PetTpCost = 100;
     public const byte BattlehornCap = 3;

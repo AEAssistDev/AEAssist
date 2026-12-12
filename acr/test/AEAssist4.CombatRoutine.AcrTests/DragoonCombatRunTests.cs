@@ -139,6 +139,23 @@ public sealed class DragoonCombatRunTests
     }
 
     [Fact]
+    public void OpeningLifeSurgesBuffOnlyHeavyFinishers()
+    {
+        var attempts = Run(World(), 23_000);
+        var boosted = attempts.Where(a => a.ActualId == LifeSurgeId)
+            .Select(surge => attempts.First(a => a.ActionKind == ActionKind.Gcd && a.SubmittedAtMs > surge.SubmittedAtMs).ActualId);
+        Assert.Equal(new[] { DrakesbaneId, HeavensThrustId }, boosted);
+    }
+
+    [Fact]
+    public void LifeSurgeCoversCoerthanTormentBeyondMeleeRange()
+    {
+        var attempts = Run(World(enemies: 3, distance: 6f), 8_000, burstEnabled: false);
+        var surge = Assert.Single(attempts, a => a.ActualId == LifeSurgeId);
+        Assert.Equal(CoerthanTormentId, attempts.First(a => a.ActionKind == ActionKind.Gcd && a.SubmittedAtMs > surge.SubmittedAtMs).ActualId);
+    }
+
+    [Fact]
     public void GeirskogulActivatesLifeOfTheDragonAndEnablesNastrondStardiverStarcross()
     {
         var world = World();
@@ -164,10 +181,10 @@ public sealed class DragoonCombatRunTests
     }
 
     [Fact]
-    public void WorldAppliesLifeOfTheDragonDamageAndLifeSurgeGuaranteedCritDirectHit()
+    public void WorldAppliesLifeOfTheDragonDamageAndLifeSurgeGuaranteesOnlyCrit()
     {
-        var pack = JobCatalog.For(JobId.Dragoon)!;
         var world = World();
+        world.SetHitRates(new SimulatedHitRates(0, 1.5, 0, 1.25));
         var target = ResolvedActionTarget.ForObjectId(Enemy);
 
         Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
@@ -179,7 +196,7 @@ public sealed class DragoonCombatRunTests
         world.Advance(700);
         Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
         Assert.True(world.LastDamageWasCritical);
-        Assert.True(world.LastDamageWasDirectHit);
+        Assert.False(world.LastDamageWasDirectHit);
         Assert.True(world.LastDamageAmount > baseDamage);
         world.Advance(2_500);
 

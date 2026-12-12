@@ -27,6 +27,7 @@ public static class SamuraiActionTable
         var starterId = level >= GyofuLevel ? GyofuId : Hakaze.CanonicalId;
         var aoeStarterId = level >= FukoLevel ? Fuko.CanonicalId : Fuga.CanonicalId;
         var iaijutsuCastMs = level >= EnhancedIaijutsuLevel ? 1300L : 1800L;
+        var hissatsuRecastMs = level >= EnhancedHissatsuLevel ? 60_000 : 120_000;
 
         var hakazePotency = level >= WayOfTheSamuraiLevel ? 200 : 180;
         var jinpuBase = JinpuShifuBasePotency(level);
@@ -178,12 +179,12 @@ public static class SamuraiActionTable
                 AppliedStatuses = [SelfStatus(EnhancedEnpiStatus, EnhancedEnpiDurationMs)]
             },
             Ogcd(Hagakure.CanonicalId, HagakureLevel, 5000, 0, 0),
-            Ogcd(Guren.CanonicalId, GurenLevel, 120_000, 400, LineLength, recastGroup: SharedSeneiGurenRecast) with
+            Ogcd(Guren.CanonicalId, GurenLevel, hissatsuRecastMs, 400, LineLength, recastGroup: SharedSeneiGurenRecast) with
             {
                 AoeRadiusYalms = LineLength,
                 AoeLineHalfWidthYalms = LineHalfWidth
             },
-            Ogcd(Senei.CanonicalId, SeneiLevel, 120_000, 800, MeleeRange, recastGroup: SharedSeneiGurenRecast),
+            Ogcd(Senei.CanonicalId, SeneiLevel, hissatsuRecastMs, 800, MeleeRange, recastGroup: SharedSeneiGurenRecast),
             Ogcd(Meditate.CanonicalId, MeditateLevel, 60_000, 0, 0) with
             {
                 AppliedStatuses = [SelfStatus(MeditateStatus, 15_000)]

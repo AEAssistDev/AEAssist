@@ -92,24 +92,25 @@ internal sealed class WhiteMagePolicy
         var allies = new WhiteMageParty(frame);
         var heal = context.ReadBool(WhiteMageSettings.Heal);
         var lilies = frame.JobGauge?.WhiteMage;
-        if (frame.ExecutionWindow.CanSubmitOgcd && WhiteMageHealing.Ogcd(frame, allies, heal) is not null)
+        var timelineNowMs = GetTimelineNowMs(frame);
+        if (frame.ExecutionWindow.CanSubmitOgcd && WhiteMageHealing.Ogcd(frame, allies, heal, _timeline, timelineNowMs) is not null)
             return ResolverResult.NoDecision;
-        if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: true) is { } emergency)
+        if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
         if (context.ReadBool(WhiteMageSettings.Esuna) && WhiteMageCleanse.Select(frame, allies) is { } cleanse)
             return cleanse;
-        if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: false) is { } healing)
+        if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
             return healing;
 
-        if (WhiteMageDamage.Gcd(frame, level, lilies, _timeline, GetTimelineNowMs(frame)) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
+        if (WhiteMageDamage.Gcd(frame, level, lilies, _timeline, timelineNowMs) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (WhiteMageHealing.Ogcd(frame, allies, heal) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (WhiteMageHealing.Ogcd(frame, allies, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
-            if (WhiteMageDamage.Ogcd(frame, level, _timeline, GetTimelineNowMs(frame)) is { Outcome: ResolverOutcome.Execute } idleDamage)
+            if (WhiteMageDamage.Ogcd(frame, level, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
                 return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
         }
 
@@ -123,8 +124,9 @@ internal sealed class WhiteMagePolicy
             return ResolverResult.NoDecision;
 
         var allies = new WhiteMageParty(frame);
-        var result = WhiteMageHealing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal))
-            ?? WhiteMageDamage.Ogcd(frame, level, _timeline, GetTimelineNowMs(frame));
+        var timelineNowMs = GetTimelineNowMs(frame);
+        var result = WhiteMageHealing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal), _timeline, timelineNowMs)
+            ?? WhiteMageDamage.Ogcd(frame, level, _timeline, timelineNowMs);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "whm-ogcd", result.Intent.ActionKey);
         return result;

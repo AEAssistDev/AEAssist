@@ -37,7 +37,7 @@ public static class MonkActionTable
         var demolishPotency = mastery2 ? 420 : mastery1 ? 400 : 380;
         var sixSidedStarPotency = mastery2 ? 780 : 740;
         var armPotency = level >= ShadowOfTheDestroyerLevel ? 120 : 110;
-        var steelPeakPotency = level >= ForbiddenChakraLevel ? (mastery1 ? 400 : 340) : 180;
+        var steelPeakPotency = level >= ForbiddenChakraLevel ? (mastery1 ? 400 : 310) : 180;
         var howlingFistPotency = level >= EnlightenmentLevel ? 160 : 100;
         var elixirPotency = beastMastery ? 900 : 800;
         var flintPotency = level >= RisingPhoenixLevel ? 900 : 800;

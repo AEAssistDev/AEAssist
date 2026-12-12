@@ -153,6 +153,75 @@ public sealed class WhiteMageCombatRunTests
         });
     }
 
+    [Fact]
+    public void TimelinePreMitigatesTankBusterAndBellPrePlacesAndDetonatesNearExpiry()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 4);
+        var timeline = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [],
+            [
+                new TimelineEncounterEvent("tb-1", 1_000, 9001, "Buster", 2_500, 3_500,
+                    TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High),
+                new TimelineEncounterEvent("mh-1", 1_200, 9002, "MultiHit", 3_000, 4_200,
+                    TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.High)
+            ]);
+        var world = World(100, tank);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 0 });
+        var run = Run(world, 3_800, mitigate: true, heal: true, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 25861u && a.TargetObjectId == tank.ObjectId);
+        Assert.Contains(run, a => a.ActualId == 25862u);
+
+        InRotation(World(100, Ally(FirstAlly, 2, 70, 4), Ally(FirstAlly + 1, 3, 70, 5), Ally(FirstAlly + 2, 4, 72, 6)),
+            mitigate: true, heal: true, (_, combat, rotation) =>
+            {
+                var bellEntry = rotation.ActionCatalog.Entries.Single(e => e.CanonicalId == 25862u);
+                var allies = new[]
+                {
+                    Ally(FirstAlly, 2, 70, 4),
+                    Ally(FirstAlly + 1, 3, 70, 5),
+                    Ally(FirstAlly + 2, 4, 72, 6)
+                };
+                var frame = default(CombatFrame) with
+                {
+                    Header = new(500, 1, 1),
+                    Player = new PlayerSnapshot(1, JobId.WhiteMage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy),
+                    Party = allies,
+                    Entities = new[] { Self().Snapshot, PartyEntity(allies[0]).Snapshot, PartyEntity(allies[1]).Snapshot, PartyEntity(allies[2]).Snapshot },
+                    Statuses = new[] { new StatusSnapshot(1, WhiteMageJobFacts.BellStatus, 1, 2_000, 2) },
+                    ActionStates = new[]
+                    {
+                        default(ActionStateSnapshot) with
+                        {
+                            ActionKey = bellEntry.Key,
+                            Availability = Availability.Available,
+                            CanonicalId = bellEntry.CanonicalId,
+                            ResolvedId = 28509u,
+                            IsUnlocked = true,
+                            IsUsable = true,
+                            IsOffCooldown = true
+                        }
+                    },
+                    ExecutionWindow = new ExecutionWindow(0, 2500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+                };
+
+                var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+                var ogcdDecision = rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch);
+                Assert.Equal(ResolverOutcome.Execute, ogcdDecision.Outcome);
+                Assert.Equal("liturgy-of-the-bell", ogcdDecision.Intent.ActionKey.Value);
+                Assert.Equal(ActionTarget.Self, ogcdDecision.Intent.Target);
+
+                var cmdResult = rotation.InvokeNamedCommand(frame, "mit.party.liturgy", combat.Snapshot.Epoch);
+                Assert.Equal(NamedCommandOutcome.Execute, cmdResult.Outcome);
+                Assert.Equal("liturgy-of-the-bell", cmdResult.Intent.ActionKey.Value);
+                return true;
+            });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -421,6 +490,35 @@ public sealed class WhiteMageCombatRunTests
     }
 
     [Fact]
+    public void ReadyPresenceOutsideDistantTimelineWindowDoesNotLockMisery()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 3, 20_000) });
+        var timeline = new TimelineSchedule(120_000, [], [], [],
+            [new TimelineBurstWindow(50_000, 70_000, TimelineBurstMode.Allowed)]);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 2_000, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 16535u && a.TargetObjectId == Enemy);
+        Assert.DoesNotContain(run, a => a.ActualId == 136u);
+    }
+
+    [Fact]
+    public void CappedLiliesDoNotReplaceGlareWhenMiseryCannotFitBeforeFightEnd()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(3, 0, 0) });
+        var timeline = new TimelineSchedule(4_000, [], [], [], []);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 2_000, burstEnabled: false, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 25859u);
+        Assert.DoesNotContain(run, a => a.ActualId is 16534u or 16531u);
+    }
+
+    [Fact]
     public void TimelineFightEndSkipsDotAndDumpsMiseryImmediately()
     {
         var bard = new PartyMemberSnapshot(2, FirstAlly, JobId.Bard, 100, 100_000, 100_000, 10_000, 10_000, false)
@@ -521,9 +619,12 @@ public sealed class WhiteMageCombatRunTests
             combat.IsBurstEnabled = burstEnabled;
             combat.IsAoeEnabled = aoeEnabled;
             combat.IsEnabled = true;
+            var trackElapsed = world.Encounter.CombatElapsedMs == 0;
             for (var elapsed = 0; elapsed < duration; elapsed += 100)
             {
                 world.Advance(100);
+                if (trackElapsed)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
                 host.MockFramework.TriggerFrame();
                 host.MockFramework.TriggerFrame();
             }

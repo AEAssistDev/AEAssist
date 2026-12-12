@@ -29,7 +29,8 @@ internal sealed class GunbreakerSimulationHooks : IJobSimulationHooks
     public void ApplyAfterAction(uint actionId, ISimulatedWorldView world, ISimulatedWorldMutator mutator)
     {
         var level = world.PlayerLevel;
-        var cap = MaxAmmo(level);
+        var baseCap = MaxAmmo(level);
+        var cap = world.HasPlayerStatus(BloodfestCapStatus) ? (byte)(2 * baseCap) : baseCap;
         var step = Read(world, AmmoComboStepSlot);
 
         switch (actionId)
@@ -89,8 +90,8 @@ internal sealed class GunbreakerSimulationHooks : IJobSimulationHooks
                 break;
 
             case 16164: // 血壤
-                if (cap > 0)
-                    AddAmmo(world, mutator, 3, cap);
+                mutator.ApplyPlayerStatus(BloodfestCapStatus, 30_000);
+                AddAmmo(world, mutator, baseCap, (byte)(2 * baseCap));
                 if (level >= ReignOfBeastsLevel)
                     mutator.ApplyPlayerStatus(ReadyToReignStatus, ReadyToReignDurationMs);
                 break;

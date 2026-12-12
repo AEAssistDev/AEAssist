@@ -286,19 +286,17 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var inBurst = emboldenLeft > 0 || raidBuffLeft > 0 || fightEnding;
         var swordplay = Stacks(frame, MagickedSwordplayStatus);
         var combo = frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? comboId : 0u;
-        var inMeleeCombo = combo == EnchantedRiposte.CanonicalId || combo == EnchantedZwerchhau.CanonicalId
-            || combo == EnchantedMoulinet.CanonicalId || combo == EnchantedMoulinetDeux.CanonicalId;
+        var inCombo = combo != 0 || gauge.ManaStacks > 0;
 
-        // 1. 鼓励：避开队友同源鼓励与时间轴禁爆发/停手窗口。
+        // 1. 鼓励：避开队友同源鼓励与时间轴禁爆发/停手窗口，开窗即织入以覆盖整轮近战与能力技爆发。
         if (emboldenReady && !waitForAllyEmbolden && !timelineBurstHold && !downtimeBurstHold
-            && fightRemainingMs > 8_000
-            && (frame.ExecutionWindow.SecondHalfOpen || frame.ExecutionWindow.CanSubmitIdleOgcd))
+            && fightRemainingMs > 8_000)
             return SelfAbility(Embolden, allowIdle: true);
 
         // 2. 魔元化：优先对齐鼓励爆发，不覆盖活跃魔法剑术或近战连击，防止魔元溢出。
         var manaHigh = Math.Min(gauge.WhiteMana, gauge.BlackMana) >= 50 && Math.Max(gauge.WhiteMana, gauge.BlackMana) >= 82;
         var alignEmbolden = emboldenLeft > 0 || emboldenCd <= ManaficationEmboldenAlignMs || frame.BurstDisabled || fightEnding;
-        if (!frame.BurstDisabled && level >= ManaficationLevel && swordplay == 0 && !inMeleeCombo && !manaHigh
+        if (!frame.BurstDisabled && level >= ManaficationLevel && swordplay == 0 && !inCombo && !manaHigh
             && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 8_000
             && alignEmbolden && !waitForAllyEmbolden && Ready(frame, Manafication))
             return SelfAbility(Manafication);
@@ -346,12 +344,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         if (canCorps && (inBurst || downtimeImminent || WillCap(frame, CorpsACorps, ChargeOvercapBufferMs)))
             return Strike(CorpsACorps);
 
-        // 7. 醒梦回蓝。
-        if (level >= LucidDreamingLevel && frame.Player.CurrentMp is < 7000
-            && Remaining(frame, LucidDreamingStatus) == 0 && Ready(frame, LucidDreaming))
-            return SelfAbility(LucidDreaming);
-
-        // 8. 即刻咏唱：移动救场或将 360p 激荡转化为 440p 赤暴雷/赤暴风。
+        // 7. 即刻咏唱：移动救场或将 360p 激荡转化为 440p 赤暴雷/赤暴风。
         if (level >= SwiftcastLevel && !dualcast && !accelActive && !grandImpactActive
             && gauge.ManaStacks < ManaStacksCap && combo == 0
             && Remaining(frame, SwiftcastStatus) == 0 && Ready(frame, Swiftcast))
@@ -463,15 +456,13 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         if (canFlare && !canHoly)
             return Verflare;
 
-        if (white < black)
+        // 只有一种触发时优先补另一种，终结技增加 11 点魔元后仍须避免失衡。
+        const int finisherManaGain = 11;
+        if (verstoneLeft == 0 && verfireLeft > 0 && white + finisherManaGain - black < ManaImbalanceThreshold)
             return Verholy;
-        if (black < white)
+        if (verfireLeft == 0 && verstoneLeft > 0 && black + finisherManaGain - white < ManaImbalanceThreshold)
             return Verflare;
-        if (verstoneLeft == 0 && verfireLeft > 0)
-            return Verholy;
-        if (verfireLeft == 0 && verstoneLeft > 0)
-            return Verflare;
-        return Verholy;
+        return white <= black ? Verholy : Verflare;
     }
 
     private static ActionCatalogEntry? PickDualcastSpell(

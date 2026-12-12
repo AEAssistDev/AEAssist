@@ -1,24 +1,24 @@
 # 绝枪战士 PvE 循环（7.58 口径）
 
-适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.GunbreakerAI::ai.gnb`，策略包位于 `Output/<配置>/ACR/GunbreakerAI/`（`GunbreakerAI.dll`）。量谱在时间轴 `jobGauge` 中暴露 `ammo`（0–3）与 `ammoComboStep`（0–5）字段。
+适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.GunbreakerAI::ai.gnb`，策略包位于 `Output/<配置>/ACR/GunbreakerAI/`（`GunbreakerAI.dll`）。量谱在时间轴 `jobGauge` 中暴露 `ammo`（常态 0–3，血壤期间最多 6）与 `ammoComboStep`（0–5）字段。
 
 ## 输出与爆发逻辑
 
 - **续剑最高优先级（防吞）**：oGCD 队列始终最先处理 `Jugular Rip`（撕喉）、`Abdomen Tear`（裂膛）、`Eye Gouge`（穿目）、`Hypervelocity`（超高速）与 `Fated Brand`（命运之印），确保每次 `Gnashing Fang` 3 连、`Burst Strike` 与 `Fated Circle` 的续剑窗口绝不被后续战技顶掉。
 - **60 秒无情 + 血壤循环（7.58 口径）**：
   - `No Mercy`（无情，60s 冷却、+20% 伤害）默认在 GCD 后半段穿插（`WeaveTiming.SecondHalf`），尽量覆盖最多高威战技并附加 `Ready to Break`（音速破预备）。
-  - `Bloodfest`（血壤，60s 冷却）与无情窗口同步，在空/低晶壤时补满晶壤并在 100 级附加 `Ready to Reign`（心有灵狮）。
+  - `Bloodfest`（血壤，60s 冷却）与无情窗口同步，临时提高 30 秒上限并补充 2 档晶壤（88 级起 3 档），已有晶壤可保留。100 级附加 `Ready to Reign`（心有灵狮）。
   - 无情窗内按期望单 GCD 威力降序：`Double Down`（倍攻，1000p）→ `Sonic Break`（音速破，340p + 5×120p DoT）→ `Reign of Beasts` 3 连（崛起之心 800p → 支配之心 900p → 终结之心 1000p）→ `Gnashing Fang` 3 连（烈牙 2 层充能，30s 充能）→ `Burst Strike` / `Fated Circle` 倾泻。
   - `Bow Shock`（弓形冲波，60s）与 `Danger Zone / Blasting Zone`（危险领域 / 爆破领域，30s）在无情窗外接近无情时短暂延后最多 5s 以吃满 +20% 增伤。
 - **晶壤防溢出与团辅对齐（`GunbreakerPartyBurst` + `AcrTimelineView`）**：
-  - 平时保留晶壤至无情/团辅窗口；仅当下一段基础连击（`Solid Barrel` / `Demon Slaughter`）将导致晶壤溢出、或血壤即将就绪需要空余槽位、或处于外部团辅窗口时通过 `Burst Strike`（单体）/ `Fated Circle`（2+ 目标）倾泻。
+  - 平时保留晶壤至无情/团辅窗口；仅当下一段基础连击（`Solid Barrel` / `Demon Slaughter`）将导致晶壤溢出、或血壤即将结束且持有额外晶壤、或处于外部团辅窗口时通过 `Burst Strike`（单体）/ `Fated Circle`（2+ 目标）倾泻。
   - 2 层 `Gnashing Fang` 充能临近满层（2 GCD 内）且不紧邻无情或团辅时提前泄 1 层以维持充能回转。
   - 接入 `AcrTimelineView` 识别副本爆发窗、停手前（`<= 2 * gcdMs`）与终战前（`<= 3 * gcdMs`）资源倾泻，并抢救临期 `Ready to Break` / `Ready to Reign`。
-- **单体与 AoE**：基础单体为 `Keen Edge → Brutal Shell → Solid Barrel`；自身周围 5 码达 3 目标（或达 2 目标且非待接续 `Solid Barrel`）切 `Demon Slice → Demon Slaughter`。关闭框架 AoE 开关时停用全部范围伤害技能，回退纯单体循环。
+- **单体与 AoE**：基础单体为 `Keen Edge → Brutal Shell → Solid Barrel`；自身周围 5 码达 3 目标（或双目标且在 26 级前、40–93 级无需续第三段、或单体超出近战范围时）切 `Demon Slice → Demon Slaughter`。关闭框架 AoE 开关时停用全部范围伤害技能，回退纯单体循环。
 
 ## 防御、拉怪与命令
 
-- **自动减伤与王室亲卫**：开启宿主「自动减伤」时按血量依次触发 `Superbolide`（超火流星）、`Aurora`（极光）、`Heart of Stone / Heart of Corundum`（石之心 / 刚玉之心）、`Nebula / Great Nebula`（星云 / 大星云）、`Rampart`（铁壁）与 `Camouflage`（伪装），并在队友 ≤ 50% HP 时提供急救；团队 AoE 减伤优先近身 `Reprisal`（雪仇）其次 `Heart of Light`（光之心）；死刑减伤同时支持自身与队友（`includePartyTargets: true`）。**`Royal Guard`（王室亲卫）由宿主自动盾姿统一开关管理。**
+- **自动减伤与王室亲卫**：接入 `TankMitigationQuery` + `TankMitigationPlanner` 统一 Boss 读条感知分层减伤体系。开启宿主「自动减伤」后，自身死刑支持提前先开 `Rampart` / `Nebula / Great Nebula` / `Camouflage`（`IsPreparation`）并在临近命中（`<= 2.4s`）叠加 `Heart of Stone / Heart of Corundum`，危机血量兜底 `Superbolide`；常规血量兜底感知到 Boss 定向死刑读条时暂留短减与长减，极危阈值（`Superbolide ≤ 15%`、`Aurora ≤ 70%`、`Heart of Corundum ≤ 40%`）仍立即触发，并在队友 `≤ 50% HP` 或队友死刑时提供 `Heart of Stone / Heart of Corundum`（避开全部坦克无敌状态）；团队减伤优先近身 `Reprisal`（雪仇）其次 `Heart of Light`（光之心），高威胁或多段分摊允许先雪仇（`IsPreparation`）再叠光之心。**`Royal Guard`（王室亲卫）由宿主自动盾姿统一开关管理。**
 - **标准化控制面命令（均含 `CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.heart_of_light`、`mit.self.rampart`、`mit.self.nebula`、`mit.self.camouflage`、`mit.self.heart_of_corundum`、`mit.self.aurora`、`mit.self.superbolide`、`mit.ally.heart_of_corundum`、`mit.ally.aurora`、`util.anti_kb`。
 - **面板控件与热键（`GunbreakerSettings`）**：`auto-pull`（迷宫自动拉怪与挑衅补仇恨）、`countdown-pull`（倒计时闪雷弹开怪）、`potion`（偶数分钟无情窗口饮用力量药）、热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）及独立调试面板 `GunbreakerDebugPanel`（`gnb.debug`）。
 

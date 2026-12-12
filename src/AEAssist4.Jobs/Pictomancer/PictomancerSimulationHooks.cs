@@ -88,12 +88,16 @@ internal sealed class PictomancerSimulationHooks : IJobSimulationHooks
     private static void FinishColor(uint id, ISimulatedWorldView world, ISimulatedWorldMutator mutator)
     {
         var step = HueStep(id);
+        // 同步到下一色未解锁的等级时回到红色，避免色调锁死唯一可用魔法。
         if (step == 0)
-            mutator.ApplyPlayerStatus(Hue, StatusDurationMs);
+        {
+            if (world.PlayerLevel >= 5)
+                mutator.ApplyPlayerStatus(Hue, StatusDurationMs);
+        }
         else
         {
             mutator.RemovePlayerStatus(step == 1 ? Hue : HueTwo);
-            if (step == 1)
+            if (step == 1 && world.PlayerLevel >= 15)
                 mutator.ApplyPlayerStatus(HueTwo, StatusDurationMs);
         }
         var dark = id is >= 34653 and <= 34655 or >= 34659;

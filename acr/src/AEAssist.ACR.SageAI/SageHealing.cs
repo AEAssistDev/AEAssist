@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.SageAI.SagePolicy;
 using static AEAssist4.Jobs.Sage.SageActions;
@@ -5,11 +6,12 @@ using static AEAssist4.Jobs.Sage.SageJobFacts;
 
 namespace AEAssist.ACR.SageAI;
 
-/// <summary>贤者分级治疗、蛇胆防溢出与根素回复、自动心关与宿主机制减伤回调。</summary>
+/// <summary>贤者分级治疗、在途 HoT 阻尼、死刑前瞻、蛇胆防溢出与宿主机制减伤回调。</summary>
 internal static class SageHealing
 {
     private const int CriticalHp = 30;
     private const int EmergencyGcdHp = 35;
+    private const int CriticalGroupHp = 45;
     private const int SingleGcdHp = 55;
     private const int TankSingleHp = 65;
     private const int GroupGcdHp = 65;
@@ -24,7 +26,9 @@ internal static class SageHealing
         byte level,
         in SageParty party,
         SageGauge? gauge,
-        bool emergencyOnly)
+        bool emergencyOnly,
+        AcrTimelineView? timeline = null,
+        long timelineNowMs = 0)
     {
         var lowest = party.Lowest;
         var eukrasia = IsEukrasiaActive(frame, gauge);
@@ -48,11 +52,39 @@ internal static class SageHealing
         if (emergencyOnly)
             return null;
 
-        if (party.HurtNearPlayer(PrognosisRadius, GroupGcdHp) >= GroupSize)
+        var self = frame.Player.ObjectId;
+        var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 4_500, out var partyImpactMs, out var partyKind, out var partySeverity);
+        if (incomingParty
+            && (partyKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || partySeverity >= TimelineEventSeverity.High)
+            && level >= EukrasiaLevel
+            && !HasStatus(frame, self, EukrasianPrognosisStatus, partyImpactMs))
+        {
+            if (eukrasia && CastEukrasianPrognosis(frame) is { } ePrep)
+                return ePrep;
+            if (!eukrasia && CanCast(frame, Eukrasia))
+                return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
+        }
+
+        var hurtGroup = party.HurtNearPlayer(PrognosisRadius, GroupGcdHp);
+        var heavyGroupHurt = party.HurtNearPlayer(PrognosisRadius, CriticalGroupHp) >= GroupSize || lowest is { Hp: <= SingleGcdHp };
+        var hasActiveHot = HasStatus(frame, self, PhysisStatus)
+            || HasStatus(frame, self, PhysisIIStatus)
+            || HasStatus(frame, self, KeracholeStatus)
+            || HasStatus(frame, self, PhilosophiaStatus);
+
+        if (hurtGroup >= GroupSize && !eukrasia && level >= PneumaLevel && !frame.AoeDisabled
+            && TargetQuery.TryAttackTarget(frame, out var pneumaTarget, out var pneumaNative, PneumaRange)
+            && CanCast(frame, Pneuma)
+            && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Pneuma.Key), pneumaNative))
+        {
+            return IntentBuild.Gcd(Pneuma.Key, ActionTarget.ForObjectId(pneumaTarget.ObjectId));
+        }
+
+        if (hurtGroup >= GroupSize && (heavyGroupHurt || !hasActiveHot))
         {
             if (level >= EukrasiaLevel
                 && !eukrasia
-                && !HasStatus(frame, frame.Player.ObjectId, EukrasianPrognosisStatus, 3000)
+                && !HasStatus(frame, self, EukrasianPrognosisStatus, 3000)
                 && CanCast(frame, Eukrasia))
             {
                 return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
@@ -74,7 +106,9 @@ internal static class SageHealing
         SageGauge? gauge,
         bool heal,
         bool autoKardia,
-        bool urgentOnly)
+        bool urgentOnly,
+        AcrTimelineView? timeline = null,
+        long timelineNowMs = 0)
     {
         var mitigate = frame.AutoMitigationEnabled;
         var self = frame.Player.ObjectId;
@@ -82,6 +116,7 @@ internal static class SageHealing
         var addersgallTimerMs = gauge?.AddersgallRemainingMs ?? AddersgallIntervalMs;
         var hasGall = addersgall > 0;
         var inWeaveWindow = !frame.ExecutionWindow.CanSubmitGcd || frame.Encounter.InCombat != true;
+        var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs, out _, out var partySeverity);
 
         if (heal)
         {
@@ -105,13 +140,34 @@ internal static class SageHealing
                     && !HasStatus(frame, self, KeracholeStatus) && !HasStatus(frame, self, KerakeiaStatus))
                     return IntentBuild.Ogcd(Kerachole.Key, target: ActionTarget.Self);
 
-                var physisRadius = level >= 60 ? PhysisIIRadius : PhysisRadius;
-                if (party.HurtNearPlayer(physisRadius, GroupAbilityHp) >= GroupSize
-                    && Ready(frame, Physis)
-                    && !HasStatus(frame, self, PhysisStatus)
-                    && !HasStatus(frame, self, PhysisIIStatus))
+                var heavyHurt = party.HurtNearPlayer(GroupHealRadiusOrDefault(), GroupGcdHp);
+                var hasActiveHot = HasStatus(frame, self, PhysisStatus)
+                    || HasStatus(frame, self, PhysisIIStatus)
+                    || HasStatus(frame, self, KeracholeStatus)
+                    || HasStatus(frame, self, PhilosophiaStatus);
+
+                if (heavyHurt >= GroupSize || !hasActiveHot)
                 {
-                    return IntentBuild.Ogcd(Physis.Key, target: ActionTarget.Self);
+                    var physisRadius = level >= 60 ? PhysisIIRadius : PhysisRadius;
+                    if (party.HurtNearPlayer(physisRadius, GroupAbilityHp) >= GroupSize
+                        && Ready(frame, Physis)
+                        && !HasStatus(frame, self, PhysisStatus)
+                        && !HasStatus(frame, self, PhysisIIStatus))
+                    {
+                        return IntentBuild.Ogcd(Physis.Key, target: ActionTarget.Self);
+                    }
+                }
+
+                if (heavyHurt >= GroupSize
+                    && !frame.AoeDisabled
+                    && level >= PneumaLevel
+                    && Ready(frame, Zoe)
+                    && !HasStatus(frame, self, ZoeStatus)
+                    && TargetQuery.TryAttackTarget(frame, out _, out var pneumaNative, PneumaRange)
+                    && Ready(frame, Pneuma)
+                    && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Pneuma.Key), pneumaNative))
+                {
+                    return IntentBuild.Ogcd(Zoe.Key, target: ActionTarget.Self);
                 }
 
                 if (mitigate
@@ -137,6 +193,31 @@ internal static class SageHealing
                 if (hasGall && Ready(frame, Druochole))
                     return IntentBuild.Ogcd(Druochole.Key, target: injured.Target(frame));
             }
+        }
+
+        // 高压团伤前瞻：即将命中前预开坚角清汁（-10% 减伤 + HoT）。
+        if (mitigate && incomingParty && partyImpactMs <= 5_000 && partySeverity >= TimelineEventSeverity.Medium
+            && hasGall && Ready(frame, Kerachole)
+            && !HasStatus(frame, self, KeracholeStatus) && !HasStatus(frame, self, KerakeiaStatus))
+        {
+            return IntentBuild.Ogcd(Kerachole.Key, target: ActionTarget.Self);
+        }
+
+        // 死刑前瞻单保：读条或时间轴死刑在 4.5s 内落地时预挂白牛清汁/输血/智慧之爱。
+        if ((heal || mitigate)
+            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 4_500, HealRange, out var tbTankId, out _, out _))
+        {
+            var tbTarget = tbTankId == self ? ActionTarget.Self : ActionTarget.ForObjectId(tbTankId);
+            if (mitigate && hasGall && Ready(frame, Taurochole)
+                && !HasStatus(frame, tbTankId, TaurocholeStatus)
+                && !HasStatus(frame, self, KeracholeStatus))
+            {
+                return IntentBuild.Ogcd(Taurochole.Key, target: tbTarget);
+            }
+            if (mitigate && Ready(frame, Haima) && !HasStatus(frame, tbTankId, HaimaStatus))
+                return IntentBuild.Ogcd(Haima.Key, target: tbTarget);
+            if (Ready(frame, Krasis) && !HasStatus(frame, tbTankId, KrasisStatus))
+                return IntentBuild.Ogcd(Krasis.Key, target: tbTarget);
         }
 
         if (mitigate && party.LowestTank is { Hp: <= TankSingleHp } tank)
@@ -208,6 +289,8 @@ internal static class SageHealing
         return null;
     }
 
+    private static float GroupHealRadiusOrDefault() => IxocholeRadius;
+
     public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
         if (!TryLevel(frame, out _))
@@ -220,9 +303,10 @@ internal static class SageHealing
         var self = frame.Player.ObjectId;
         var gauge = frame.JobGauge?.Sage;
         var hasGall = (gauge?.Addersgall ?? 0) > 0;
+        var isMultiHit = request.IsMultiHit || request.MarkerKind == DamageMarkerKind.MultiHitStack;
 
-        // 连续分摊优先使用泛输血或智慧之爱提供持续盾/回血，已有减伤覆盖时避免叠层浪费。
-        if (request.MarkerKind == DamageMarkerKind.MultiHitStack)
+        // 连续分摊优先使用泛输血或自然哲学提供持续盾/回血，已有减伤覆盖时避免叠层浪费。
+        if (isMultiHit)
         {
             if (impact < 15_000 && Ready(frame, Panhaima) && !HasStatus(frame, self, PanhaimaStatus, impact))
                 return new(Panhaima.Key, ActionTarget.Self);
@@ -239,20 +323,12 @@ internal static class SageHealing
 
         if (impact < 15_000 && hasGall && Ready(frame, Kerachole) && !HasStatus(frame, self, TaurocholeStatus, impact))
             return new(Kerachole.Key, ActionTarget.Self);
-        if (impact < 20_000 && Ready(frame, Holos))
+        if (request.Severity != TimelineEventSeverity.Low && impact < 20_000 && Ready(frame, Holos))
             return new(Holos.Key, ActionTarget.Self);
-        if (impact < 15_000 && Ready(frame, Panhaima))
+        if (request.Severity != TimelineEventSeverity.Low && impact < 15_000 && Ready(frame, Panhaima))
             return new(Panhaima.Key, ActionTarget.Self);
-        if (impact < 20_000 && Ready(frame, Philosophia))
+        if (request.Severity != TimelineEventSeverity.Low && impact < 20_000 && Ready(frame, Philosophia))
             return new(Philosophia.Key, ActionTarget.Self);
-
-        if (context.ReadBool(SageSettings.Heal)
-            && IsEukrasiaActive(frame, gauge)
-            && !HasStatus(frame, self, EukrasianPrognosisStatus, impact)
-            && CastEukrasianPrognosis(frame) is { Outcome: ResolverOutcome.Execute } eProg)
-        {
-            return new(eProg.Intent.ActionKey, ActionTarget.Self);
-        }
 
         return null;
     }

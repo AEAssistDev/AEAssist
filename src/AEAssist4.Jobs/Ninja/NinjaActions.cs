@@ -27,12 +27,13 @@ public static class NinjaActions
     public static readonly ActionCatalogEntry DeathBlossom = Gcd("death-blossom", 2254, Self) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry HakkeMujinsatsu = Gcd("hakke-mujinsatsu", 16488, Self) with { IsOffensiveAoe = true };
 
-    public static readonly ActionCatalogEntry Ten = Gcd("ten", 2259, Self);
-    public static readonly ActionCatalogEntry Chi = Gcd("chi", 2261, Self);
-    public static readonly ActionCatalogEntry Jin = Gcd("jin", 2263, Self);
-    public static readonly ActionCatalogEntry Ninjutsu = Gcd("ninjutsu", 2260, Hostile, replace: true);
+    public static readonly ActionCatalogEntry Ten = Gcd("ten", 2259, Self, replace: true);
+    public static readonly ActionCatalogEntry Chi = Gcd("chi", 2261, Self, replace: true);
+    public static readonly ActionCatalogEntry Jin = Gcd("jin", 2263, Self, replace: true);
+    public static readonly ActionCatalogEntry Ninjutsu = Gcd("ninjutsu", 2260, Any, replace: true);
 
     public static readonly ActionCatalogEntry TcjFuma = Gcd("tcj-fuma-shuriken", 18873, Hostile);
+    public static readonly ActionCatalogEntry TcjFumaJin = Gcd("tcj-fuma-jin", 18875, Hostile);
     public static readonly ActionCatalogEntry TcjKaton = Gcd("tcj-katon", 18876, Hostile) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry TcjRaiton = Gcd("tcj-raiton", 18877, Hostile);
     public static readonly ActionCatalogEntry TcjDoton = Gcd("tcj-doton", 18880, Self) with { IsOffensiveAoe = true };
@@ -67,7 +68,7 @@ public static class NinjaActions
     public static readonly ActionCatalog Catalog = new([
         SpinningEdge, GustSlash, AeolianEdge, ArmorCrush, ThrowingDagger, DeathBlossom, HakkeMujinsatsu,
         Ten, Chi, Jin, Ninjutsu,
-        TcjFuma, TcjKaton, TcjRaiton, TcjDoton, TcjSuiton,
+        TcjFuma, TcjFumaJin, TcjKaton, TcjRaiton, TcjDoton, TcjSuiton,
         ForkedRaiju, FleetingRaiju, PhantomKamaitachi,
         TrickAttack, Mug, Assassinate, Kassatsu,
         HellfrogMedium, DeathfrogMedium, Bhavacakra, ZeshoMeppo,
@@ -81,6 +82,7 @@ public static class NinjaActions
         || (entry.CanonicalId, id) is (2248, DokumoriId)
             or (2258, KunaisBaneId)
             or (2246, DreamWithinADreamId)
+            or (2259, 18805) or (2261, 18806) or (2263, 18807)
         || (entry.CanonicalId == 2260 && id is FumaShurikenId or KatonId or RaitonId
             or HyotonId or HutonId or DotonId or SuitonId or GokaMekkyakuId or HyoshoRanryuId);
 

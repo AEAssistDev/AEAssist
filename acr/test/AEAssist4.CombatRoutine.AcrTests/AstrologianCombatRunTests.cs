@@ -145,6 +145,27 @@ public sealed class AstrologianCombatRunTests
     }
 
     [Fact]
+    public void PreloadedAstralCardsWaitForDivinationAndNextAstralDrawIsHeld()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        world.SetGauge(new(JobGaugeKind.Astrologian, 1, null)
+        {
+            Astrologian = new(AstrologianCard.Balance, AstrologianCard.Arrow, AstrologianCard.Spire,
+                AstrologianCard.Lord, AstrologianDraw.Umbral)
+        });
+
+        var run = Run(world, 80_000);
+
+        var divination = Assert.Single(run, a => a.ActualId == DivinationId);
+        var lord = Assert.Single(run, a => a.ActualId == MinorArcanaId);
+        Assert.True(lord.SubmittedAtMs >= divination.SubmittedAtMs);
+        Assert.True(run.First(a => a.ActualId == PlayIId).SubmittedAtMs >= divination.SubmittedAtMs);
+        Assert.True(world.TryReadGauge(out var payload));
+        Assert.True(payload.Astrologian is { Card1: AstrologianCard.Balance, CrownCard: AstrologianCard.Lord });
+    }
+
+    [Fact]
     public void AstralAndUmbralDrawCycleCardsAndPlayToPreferredRoles()
     {
         var dragoon = Ally(FirstAlly, 2, 100, 5, JobId.Dragoon, JobRole.MeleeDps);
@@ -253,7 +274,7 @@ public sealed class AstrologianCombatRunTests
     }
 
     [Theory]
-    [InlineData(DamageMarkerKind.MultiHitStack, false, "macrocosmos")]
+    [InlineData(DamageMarkerKind.MultiHitStack, false, "collective-unconscious")]
     [InlineData(DamageMarkerKind.Stack, false, "collective-unconscious")]
     [InlineData(DamageMarkerKind.Stack, true, "sun-sign")]
     public void MitigationSelectsMacrocosmosCollectiveUnconsciousOrSunSign(
@@ -290,6 +311,14 @@ public sealed class AstrologianCombatRunTests
             var request = new MitigationRequest(0, 0, 5_000) { MarkerKind = markerKind, MarkerTargetObjectId = 1 };
             var action = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, combat.Snapshot.Epoch));
             Assert.Equal(expectedKey, action.ActionKey.Value);
+            Assert.False(action.IsPreparation);
+            var withoutCollective = frame with
+            {
+                ActionStates = frame.ActionStates.ToArray().Where(e => e.CanonicalId != CollectiveUnconsciousId).ToArray()
+            };
+            var fallback = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(withoutCollective, request, combat.Snapshot.Epoch));
+            Assert.Equal(hasSuntouched ? "sun-sign" : "neutral-sect", fallback.ActionKey.Value);
+            Assert.Equal(!hasSuntouched, fallback.IsPreparation);
             return true;
         });
     }
@@ -382,6 +411,113 @@ public sealed class AstrologianCombatRunTests
         Assert.DoesNotContain(run, a => a.ActualId == CombustIIIId);
         var div = Assert.Single(run, a => a.ActualId == DivinationId);
         Assert.True(div.SubmittedAtMs >= 10_000, $"Expected Divination to wait until allowed burst window at 10s, fired at {div.SubmittedAtMs}ms.");
+    }
+
+    [Fact]
+    public void EarthlyStarDoesNotDetonatePrematurelyInEarthlyDominanceAndDetonatesWhenMatureOrCritical()
+    {
+        var first = Ally(FirstAlly, 2, 70, 4, JobId.Paladin, JobRole.Tank);
+        var second = Ally(FirstAlly + 1, 3, 70, 5, JobId.Dragoon, JobRole.MeleeDps);
+        var third = Ally(FirstAlly + 2, 4, 72, 6, JobId.Bard, JobRole.RangedDps);
+
+        var immatureWorld = World(100, first, second, third);
+        // 放置地星刚 2 秒（剩余 18s，处于前 10s 未成熟阶段），将贵妇与天星冲日设为冷却。
+        immatureWorld.SetStatuses([
+            new StatusSnapshot(Enemy, CombustIIIStatus, immatureWorld.Player.ObjectId, 25_000, 1),
+            new StatusSnapshot(immatureWorld.Player.ObjectId, EarthlyDominanceStatus, immatureWorld.Player.ObjectId, 18_000, 1)
+        ]);
+        var immatureRun = Run(immatureWorld, 2_500);
+        // 天星冲日可能会放一次，但未成熟地星在常规 70% 血线下绝不能秒炸！
+        Assert.DoesNotContain(immatureRun, a => a.ActualId is StellarDetonationId or EarthlyStarId);
+
+        var matureWorld = World(100, first, second, third);
+        // 进入后 10s 巨星阶段（剩余 8s），常规群抬应引爆巨星。
+        matureWorld.SetStatuses([
+            new StatusSnapshot(Enemy, CombustIIIStatus, matureWorld.Player.ObjectId, 25_000, 1),
+            new StatusSnapshot(matureWorld.Player.ObjectId, EarthlyDominanceStatus, matureWorld.Player.ObjectId, 8_000, 1)
+        ]);
+        var matureRun = Run(matureWorld, 5_000);
+        Assert.Contains(matureRun, a => a.ActualId == StellarDetonationId);
+
+        var criticalWorld = World(
+            100,
+            Ally(FirstAlly, 2, 38, 4, JobId.Paladin, JobRole.Tank),
+            Ally(FirstAlly + 1, 3, 40, 5, JobId.Dragoon, JobRole.MeleeDps),
+            Ally(FirstAlly + 2, 4, 42, 6, JobId.Bard, JobRole.RangedDps));
+        criticalWorld.SetStatuses([
+            new StatusSnapshot(Enemy, CombustIIIStatus, criticalWorld.Player.ObjectId, 25_000, 1),
+            new StatusSnapshot(criticalWorld.Player.ObjectId, EarthlyDominanceStatus, criticalWorld.Player.ObjectId, 18_000, 1)
+        ]);
+        var criticalRun = Run(criticalWorld, 5_000);
+        Assert.Contains(criticalRun, a => a.ActualId == StellarDetonationId);
+    }
+
+    [Fact]
+    public void HoroscopeDoesNotDoubleTapImmediatelyAndPreMitigatesIncomingMultiHitAndTankBuster()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 4, JobId.Paladin, JobRole.Tank);
+        var timeline = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [],
+            [
+                new TimelineEncounterEvent("tb-1", 1_000, 9001, "Buster", 2_500, 3_500,
+                    TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High),
+                new TimelineEncounterEvent("mh-1", 1_500, 9002, "MultiHit", 3_000, 4_500,
+                    TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.High)
+            ]);
+        var world = World(100, tank);
+        world.SetStatuses([new StatusSnapshot(Enemy, CombustIIIStatus, world.Player.ObjectId, 25_000, 1)]);
+        var run = Run(world, 4_000, mitigate: true, heal: true, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == ExaltationId && a.TargetObjectId == tank.ObjectId);
+        Assert.Contains(run, a => a.ActualId == MacrocosmosId);
+
+        InRotation(World(), mitigate: true, heal: true, (_, _, rotation) =>
+        {
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var allies = new[]
+            {
+                Ally(FirstAlly, 2, 70, 4, JobId.Paladin, JobRole.Tank),
+                Ally(FirstAlly + 1, 3, 70, 5, JobId.Dragoon, JobRole.MeleeDps),
+                Ally(FirstAlly + 2, 4, 72, 6, JobId.Bard, JobRole.RangedDps)
+            };
+            var states = rotation.ActionCatalog.Entries.Select(e => default(ActionStateSnapshot) with
+            {
+                ActionKey = e.Key,
+                Availability = Availability.Available,
+                CanonicalId = e.CanonicalId,
+                ResolvedId = e.CanonicalId == 16557u ? 16558u : e.CanonicalId,
+                IsUnlocked = true,
+                IsUsable = e.CanonicalId is 16557u,
+                IsOffCooldown = e.CanonicalId is 16557u
+            }).ToArray();
+
+            var unupgradedFrame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = new PlayerSnapshot(1, JobId.Astrologian, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy),
+                Party = allies,
+                Entities = new[] { Self().Snapshot, PartyEntity(allies[0]).Snapshot, PartyEntity(allies[1]).Snapshot, PartyEntity(allies[2]).Snapshot },
+                Statuses = new[] { new StatusSnapshot(1, 1890u, 1, 8_000, 1) },
+                ActionStates = states,
+                ExecutionWindow = new ExecutionWindow(0, 2500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            };
+
+            // 持有未升级 Horoscope(1890) 且剩余 8s（非危急血线）时不应立即引爆。
+            Assert.NotEqual("horoscope", rotation.Resolve(unupgradedFrame, ogcdKey, 1).Intent.ActionKey.Value);
+
+            var upgradedFrame = unupgradedFrame with
+            {
+                Statuses = new[] { new StatusSnapshot(1, 1891u, 1, 20_000, 1) }
+            };
+            var upgradedDecision = rotation.Resolve(upgradedFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, upgradedDecision.Outcome);
+            Assert.Equal("horoscope", upgradedDecision.Intent.ActionKey.Value);
+            return true;
+        });
     }
 
     [Fact]

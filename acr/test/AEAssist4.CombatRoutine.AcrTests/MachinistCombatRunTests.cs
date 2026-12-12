@@ -489,6 +489,7 @@ public sealed class MachinistCombatRunTests
 
     [Theory]
     [InlineData(50, 17_000, true, true)]
+    [InlineData(100, 2_300, true, true)]
     [InlineData(100, 17_000, true, false)]
     [InlineData(50, 27_000, true, false)]
     [InlineData(50, 17_000, false, false)]
@@ -1505,6 +1506,7 @@ public sealed class MachinistCombatRunTests
             onFrame: (world, _) => world.SetEncounter(world.Encounter with { CombatElapsedMs = world.MonotonicTimeMs }));
 
         Assert.DoesNotContain(aoeTrace, x => x.Id == Bioblaster);
+        Assert.Equal(Drill, aoeTrace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
     }
 
     [Fact]
@@ -1529,6 +1531,7 @@ public sealed class MachinistCombatRunTests
             onFrame: (world, _) => world.SetEncounter(world.Encounter with { CombatElapsedMs = world.MonotonicTimeMs }));
 
         Assert.DoesNotContain(trace, x => x.Id == Bioblaster);
+        Assert.Contains(trace, x => x.Id == Drill);
     }
 
     [Fact]

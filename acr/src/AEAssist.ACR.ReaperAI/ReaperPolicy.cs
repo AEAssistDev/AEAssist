@@ -281,7 +281,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         // 2. 处刑人连段（暴食 96+）：不可被其他战技打断，先于一切普通战技泄完
         if (HasStatus(frame, ExecutionerStatus))
         {
-            if (coneHits >= 4
+            if (PreferGuillotine(frame, level, withinMelee, coneHits)
                 && PickReplacement(frame, ExecutionersGuillotine, Guillotine, native, forecast) is { } execGuillotine
                 && CanReach(frame, execGuillotine, target, distance is <= ConeRange))
             {
@@ -318,8 +318,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         // 3. 妖异之镰（隐匿/束缚挥割/76-95 暴食）：同样先泄完以免被普通战技顶掉
         if (HasStatus(frame, SoulReaverStatus))
         {
-            var reaverAoeThreshold = level >= PotencyMastery3Level ? 4 : 3;
-            if (coneHits >= reaverAoeThreshold
+            if (PreferGuillotine(frame, level, withinMelee, coneHits)
                 && PickReplacement(frame, Guillotine, Guillotine, native, forecast) is { } guillotine
                 && CanReach(frame, guillotine, target, distance is <= ConeRange))
             {
@@ -432,14 +431,10 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (frame.Encounter.InCombat != true || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        // 1. 宿主自动减伤开启时的个人保命（内丹 / 浴血）
-        if (frame.AutoMitigationEnabled && FrameQuery.HpPercent(frame.Player) is { } hp)
-        {
-            if (hp <= 45 && level >= SecondWindLevel && Ready(frame, SecondWind))
-                return SelfOgcd(SecondWind);
-            if (hp <= 65 && level >= BloodbathLevel && Ready(frame, Bloodbath) && HasNearbyHostile(frame))
-                return SelfOgcd(Bloodbath);
-        }
+        // 1. 浴血需要附近有可攻击的敌人。
+        if (frame.AutoMitigationEnabled && FrameQuery.HpPercent(frame.Player) is <= 65
+            && level >= BloodbathLevel && Ready(frame, Bloodbath) && HasNearbyHostile(frame))
+            return SelfOgcd(Bloodbath);
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
             return ResolverResult.NoDecision;
@@ -558,7 +553,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         // 6. 暴食（60s CD）：授予 2 层处刑人/妖异之镰，仅在近战或有效扇形目标范围内施放，避免远程触发后被勾刃顶掉
         if (level >= GluttonyLevel && !frame.AoeDisabled
             && !hasReaverOrExecutioner && !hasPerfectio && !HasStatus(frame, OblatioStatus)
-            && (withinMelee || coneHits >= (level >= ExecutionerLevel ? 4 : 3))
+            && (withinMelee || coneHits >= 3)
             && gauge.Soul >= SoulCost
             && (gauge.Shroud <= ShroudCap - 20 || fightEnding)
             && (ddRemaining > 0 || fightEnding)
@@ -612,6 +607,18 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         }
 
         return ResolverResult.NoDecision;
+    }
+
+    private static bool PreferGuillotine(ICombatFrame frame, byte level, bool withinMelee, int coneHits)
+    {
+        // 被迫离开近战时仍可用 8y 扇形消耗已有层数，避免被勾刃等普通战技取消。
+        if (!withinMelee)
+            return coneHits > 0;
+
+        // 94 级起三目标断首为 600（处刑人 780），强化身位单体为 620（处刑人 820）。
+        var enhanced = level >= PotencyMastery3Level
+            && (HasStatus(frame, EnhancedGibbetStatus) || HasStatus(frame, EnhancedGallowsStatus));
+        return coneHits >= (enhanced ? 4 : 3);
     }
 
     private static ActionCatalogEntry? PickDeathsDesign(

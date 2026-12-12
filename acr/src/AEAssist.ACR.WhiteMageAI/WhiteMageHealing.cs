@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.WhiteMageAI.WhiteMagePolicy;
 using static AEAssist4.Jobs.WhiteMage.WhiteMageActions;
@@ -6,17 +7,25 @@ using static AEAssist4.Jobs.WhiteMage.WhiteMageJobFacts;
 
 namespace AEAssist.ACR.WhiteMageAI;
 
-/// <summary>由血线和覆盖决定治疗优先级，团伤减伤走宿主的伤害机制回调。</summary>
+/// <summary>由血线、在途持续治疗、时间轴前瞻与覆盖决定治疗优先级，团伤减伤走宿主的伤害机制回调。</summary>
 internal static class WhiteMageHealing
 {
     private const int CriticalHp = 25;
     private const int EmergencyGcdHp = 35;
+    private const int CriticalGroupHp = 45;
     private const int SingleGcdHp = 55;
     private const int GroupGcdHp = 65;
     private const int GroupAbilityHp = 80;
     private const int GroupSize = 3;
+    private const long BellExpiringMs = 2_500;
 
-    public static ResolverResult? Gcd(ICombatFrame frame, in WhiteMageParty party, WhiteMageGauge? gauge, bool emergencyOnly)
+    public static ResolverResult? Gcd(
+        ICombatFrame frame,
+        in WhiteMageParty party,
+        WhiteMageGauge? gauge,
+        bool emergencyOnly,
+        AcrTimelineView? timeline = null,
+        long timelineNowMs = 0)
     {
         var lowest = party.Lowest;
         var hasLily = gauge is { Lily: > 0 };
@@ -27,23 +36,33 @@ internal static class WhiteMageHealing
         if (emergencyOnly)
             return null;
 
+        var self = frame.Player.ObjectId;
+        var hasActiveHot = HasStatus(frame, self, AsylumStatus)
+            || HasStatus(frame, self, MedicaIIStatus)
+            || HasStatus(frame, self, MedicaIIIStatus)
+            || HasStatus(frame, self, BellStatus);
+        var heavyGroupHurt = party.HurtNearPlayer(GroupHealRadius, CriticalGroupHp) >= GroupSize || lowest is { Hp: <= SingleGcdHp };
+
         if (party.HurtNearPlayer(GroupHealRadius, GroupGcdHp) >= GroupSize)
         {
             if (hasLily && !bloodFull && CanCast(frame, Rapture))
                 return IntentBuild.Gcd(Rapture.Key, ActionTarget.Self);
-            if (CanCast(frame, MedicaII) && !HasStatus(frame, frame.Player.ObjectId, MedicaIIStatus, 2500)
-                && !HasStatus(frame, frame.Player.ObjectId, MedicaIIIStatus, 2500))
+            if (CanCast(frame, MedicaII) && !HasStatus(frame, self, MedicaIIStatus, 2500)
+                && !HasStatus(frame, self, MedicaIIIStatus, 2500))
                 return IntentBuild.Gcd(MedicaII.Key, ActionTarget.Self);
         }
 
-        if (CanCast(frame, CureIII) && party.BestCenter(CureIIIRadius, GroupGcdHp, GroupSize) is { } cluster)
-            return IntentBuild.Gcd(CureIII.Key, cluster.Target(frame));
-        if (party.HurtNearPlayer(GroupHealRadius, GroupGcdHp) >= GroupSize)
+        if (heavyGroupHurt || !hasActiveHot)
         {
-            if (hasLily && CanCast(frame, Rapture))
-                return IntentBuild.Gcd(Rapture.Key, ActionTarget.Self);
-            if (CanCast(frame, Medica))
-                return IntentBuild.Gcd(Medica.Key, ActionTarget.Self);
+            if (CanCast(frame, CureIII) && party.BestCenter(CureIIIRadius, GroupGcdHp, GroupSize) is { } cluster)
+                return IntentBuild.Gcd(CureIII.Key, cluster.Target(frame));
+            if (party.HurtNearPlayer(GroupHealRadius, GroupGcdHp) >= GroupSize)
+            {
+                if (hasLily && CanCast(frame, Rapture))
+                    return IntentBuild.Gcd(Rapture.Key, ActionTarget.Self);
+                if (CanCast(frame, Medica))
+                    return IntentBuild.Gcd(Medica.Key, ActionTarget.Self);
+            }
         }
 
         if (lowest is { Hp: <= SingleGcdHp } single)
@@ -52,11 +71,19 @@ internal static class WhiteMageHealing
         return null;
     }
 
-    public static ResolverResult? Ogcd(ICombatFrame frame, in WhiteMageParty party, bool heal)
+    public static ResolverResult? Ogcd(
+        ICombatFrame frame,
+        in WhiteMageParty party,
+        bool heal,
+        AcrTimelineView? timeline = null,
+        long timelineNowMs = 0)
     {
         var mitigate = frame.AutoMitigationEnabled;
         if (!heal && !mitigate)
             return null;
+
+        var self = frame.Player.ObjectId;
+        var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs, out var partyKind, out var partySeverity);
 
         if (heal)
         {
@@ -69,16 +96,54 @@ internal static class WhiteMageHealing
         var hurt = party.HurtNearPlayer(AssizeRadius, GroupAbilityHp);
         if (heal && hurt >= GroupSize && Ready(frame, Assize))
             return IntentBuild.Ogcd(Assize.Key, target: ActionTarget.Self);
-        if (mitigate && hurt >= GroupSize && HasStatus(frame, frame.Player.ObjectId, DivineGraceStatus) && Ready(frame, Caress))
+        if (mitigate && hurt >= GroupSize && HasStatus(frame, self, DivineGraceStatus) && Ready(frame, Caress))
             return IntentBuild.Ogcd(Caress.Key, target: ActionTarget.Self);
+
         if (heal)
         {
-            if (Ready(frame, Asylum) && party.BestCenter(AsylumRadius, GroupAbilityHp, GroupSize) is { Position: { } asylum }
-                && Geometry.IsFinite(asylum) && !HasStatus(frame, frame.Player.ObjectId, AsylumStatus))
+            // 多段/流血伤害即将命中前预放礼仪之铃；临近到期且仍需抬血时手动引爆剩余层数。
+            if (incomingParty
+                && (partyKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || partySeverity >= TimelineEventSeverity.High)
+                && partyImpactMs <= 5_000
+                && CanPlaceBell(frame))
+            {
+                var bellTarget = party.BestCenter(BellRadius, 100, 1)?.Position ?? frame.Player.PositionYalms;
+                if (bellTarget is { } bellPos && Geometry.IsFinite(bellPos))
+                    return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(bellPos));
+            }
+
+            if (TryDetonateBell(frame, party, incomingParty, partyImpactMs) is { } detonateBell)
+                return detonateBell;
+
+            var heavyHurt = party.HurtNearPlayer(GroupHealRadius, GroupGcdHp);
+            var hasActiveHot = HasStatus(frame, self, AsylumStatus)
+                || HasStatus(frame, self, MedicaIIStatus)
+                || HasStatus(frame, self, MedicaIIIStatus)
+                || HasStatus(frame, self, BellStatus);
+
+            if (hurt >= GroupSize && (heavyHurt >= GroupSize || !hasActiveHot)
+                && Ready(frame, Asylum) && party.BestCenter(AsylumRadius, GroupAbilityHp, GroupSize) is { Position: { } asylum }
+                && Geometry.IsFinite(asylum) && !HasStatus(frame, self, AsylumStatus))
+            {
                 return IntentBuild.Ogcd(Asylum.Key, target: ActionTarget.ForLocation(asylum));
+            }
+
             if (CanPlaceBell(frame)
                 && party.BestCenter(BellRadius, EmergencyGcdHp, GroupSize) is { Position: { } bell } && Geometry.IsFinite(bell))
+            {
                 return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(bell));
+            }
+        }
+
+        // 死刑前瞻单保：读条或时间轴死刑在 4.5s 内落地时预挂神祝祷/神赐之息。
+        if (mitigate
+            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 4_500, HealRange, out var tbTankId, out _, out _))
+        {
+            var tbTarget = tbTankId == self ? ActionTarget.Self : ActionTarget.ForObjectId(tbTankId);
+            if (Ready(frame, Aquaveil) && !HasStatus(frame, tbTankId, AquaveilStatus))
+                return IntentBuild.Ogcd(Aquaveil.Key, target: tbTarget);
+            if (Ready(frame, Benison) && !HasStatus(frame, tbTankId, BenisonStatus))
+                return IntentBuild.Ogcd(Benison.Key, target: tbTarget);
         }
 
         if (mitigate && party.Lowest is { Role: JobRole.Tank, Hp: <= SingleGcdHp } tank)
@@ -100,8 +165,9 @@ internal static class WhiteMageHealing
         if (impact <= 0)
             return null;
 
-        // 连续分摊前预放礼仪之铃。已有团减时，铃仍可在白魔连续受伤时提供恢复。
-        if (request.MarkerKind == DamageMarkerKind.MultiHitStack && context.ReadBool(WhiteMageSettings.Heal)
+        // 连续分摊/多段机制前预放礼仪之铃。已有团减时，铃仍可在白魔连续受伤时提供恢复。
+        if ((request.MarkerKind == DamageMarkerKind.MultiHitStack || request.IsMultiHit)
+            && context.ReadBool(WhiteMageSettings.Heal)
             && CanPlaceBell(frame) && BellCenter(frame, request.MarkerTargetObjectId) is { } center)
             return new(Bell.Key, ActionTarget.ForLocation(center));
 
@@ -109,11 +175,33 @@ internal static class WhiteMageHealing
             || HasStatus(frame, self, TemperanceStatus, impact) || HasStatus(frame, self, TemperancePartyStatus, impact))
             return null;
 
-        // 全大赦在当前 PvE 数据有团减；远一点的读条优先由节制覆盖。
+        // 全大赦 60s（-10%/10s），节制 120s（-10%/20s）；低威胁或近落点优先用短 CD 全大赦，留节制给重伤害或长窗。
         if (impact < 10_000 && Ready(frame, Plenary))
             return new(Plenary.Key, ActionTarget.Self);
-        if (impact < 20_000 && Ready(frame, Temperance))
+        if (request.Severity != TimelineEventSeverity.Low && impact < 20_000 && Ready(frame, Temperance))
             return new(Temperance.Key, ActionTarget.Self);
+        return null;
+    }
+
+    private static ResolverResult? TryDetonateBell(ICombatFrame frame, in WhiteMageParty party, bool incomingParty, long partyImpactMs)
+    {
+        var self = frame.Player.ObjectId;
+        var bellRemaining = FrameQuery.OwnedStatusRemaining(frame, self, BellStatus);
+        if (bellRemaining is null or > BellExpiringMs)
+            return null;
+
+        if (incomingParty && partyImpactMs <= bellRemaining.Value)
+            return null;
+
+        if (party.HurtNearPlayer(BellRadius, GroupAbilityHp) < GroupSize && party.Lowest is not { Hp: <= SingleGcdHp })
+            return null;
+
+        if (ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, Bell.Key), Bell, frame.AoeDisabled, out var resolved)
+            && resolved != Bell.CanonicalId)
+        {
+            return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.Self);
+        }
+
         return null;
     }
 

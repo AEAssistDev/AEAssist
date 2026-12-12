@@ -18,9 +18,9 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     private const long BreathRefreshMs = 6_000;
     private const long SongOfTormentRefreshMs = 3_000;
     private const long FinalStingWindowMs = 4_500;
-    private const uint DefaultLucidMpThreshold = 6_500;
 
     private readonly AcrTimelineView _timeline = new();
+    public BlueMageMitigation Mitigation { get; } = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
 
@@ -37,6 +37,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     public void Reset()
     {
         _timeline.Reset();
+        Mitigation.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
         WaxingActive = false;
@@ -53,6 +54,8 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timeline.Refresh(timelineSource);
         var inCombat = frame.Encounter.InCombat == true;
+        if (!inCombat || !frame.AutoMitigationEnabled || frame.Player.IsDead == true || frame.Encounter.DutyState != DutyState.InProgress)
+            Mitigation.Reset();
         if (inCombat && !_inCombat)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;
         else if (!inCombat)
@@ -150,6 +153,9 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         if (healEnabled && waxingLeft == 0 && BlueMageHealing.SelectRaiseGcd(frame) is { } raise)
             return raise;
 
+        if (!forecast && Mitigation.ShouldUseGobskin(frame))
+            return IntentBuild.Gcd(Gobskin.Key, ActionTarget.Self);
+
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
             return ResolverResult.NoDecision;
 
@@ -191,13 +197,12 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 2. 月之笛爆发前置与开启判定。
-        var majorBurstReady = HasMajorBurstReady(frame, target, moonFluteEnabled, fightRemainingMs);
         var canOpenMoonFlute = moonFluteEnabled
             && waxingLeft == 0
             && !timelineBurstHold
             && !downtimeBurstHold
             && fightRemainingMs > 18_000
-            && majorBurstReady
+            && HasMajorBurstReady(frame, target, dotBlacklisted)
             && CanCast(MoonFlute);
 
         // 3. 持续伤害与怒发冲冠快照（非斩杀/非即将停手/非黑名单）。
@@ -211,6 +216,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             && IsSpellAvailable(frame, MortalFlame)
             && TargetStatusRemaining(frame, target.ObjectId, MortalFlameStatus) <= 0;
         var nightbloomImminent = IsSpellAvailable(frame, Nightbloom)
+            && IsTargetInSelfAoe(frame, target, NightbloomRadius)
             && CooldownRemaining(frame, Nightbloom) <= 6_000
             && !timelineBurstHold
             && !downtimeBurstHold;
@@ -306,7 +312,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
         // 5. 常态循环：易伤、高威独立冷却 GCD、断罪飞翔与苦闷之歌。
         var moonFluteSoon = moonFluteEnabled && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 18_000
-            && IsSpellAvailable(frame, MoonFlute) && HasMajorBurstReadySoon(frame, 8_000);
+            && IsSpellAvailable(frame, MoonFlute) && HasMajorBurstReadySoon(frame, target, dotBlacklisted, 8_000);
 
         if (HasStatus(frame, TouchOfFrostStatus) && Ready(frame, ColdFog))
             return IntentBuild.Gcd(ColdFog.Key, ActionTarget.Self);
@@ -468,15 +474,6 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             return IntentBuild.Ogcd(Surpanakha.Key, target: ActionTarget.Self);
         }
 
-        // 2. 醒梦回蓝（MP < 7000 时开启醒梦）。
-        if (level >= LucidLevel
-            && frame.Player.CurrentMp is < DefaultLucidMpThreshold
-            && Remaining(frame, LucidStatus) <= 0
-            && Ready(frame, LucidDreaming))
-        {
-            return IntentBuild.Ogcd(LucidDreaming.Key, target: ActionTarget.Self);
-        }
-
         _timeline.Refresh(timelineSource);
         var nowMs = TimelineNowMs(frame);
         var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
@@ -488,6 +485,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         var moonFluteEnabled = (context?.ReadBool(BlueMageSettings.MoonFlute) ?? true) && !frame.BurstDisabled;
 
         var waxingLeft = Remaining(frame, WaxingNocturneStatus);
+        var dotBlacklisted = _timeline.IsDotBlacklisted(target.DataId);
         var moonFluteAvailable = moonFluteEnabled && IsSpellAvailable(frame, MoonFlute);
         var holdForMoonFlute = moonFluteAvailable
             && waxingLeft == 0
@@ -496,7 +494,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             && !timelineBurstHold
             && !downtimeBurstHold
             && fightRemainingMs > 18_000
-            && HasMajorBurstReadySoon(frame, 6_000);
+            && HasMajorBurstReadySoon(frame, target, dotBlacklisted, 6_000);
 
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var spendMajorBurst = waxingLeft > 0
@@ -505,9 +503,8 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             || raidBuffLeft > 0 && !holdForMoonFlute;
 
         var aoeEnabled = !frame.AoeDisabled;
-        var dotBlacklisted = _timeline.IsDotBlacklisted(target.DataId);
 
-        // 3. 120s 超级爆发能力技（月下彼岸花 / 如意大旋风 / 咕噜咕噜 / 终有一死）。
+        // 2. 120s 超级爆发能力技（月下彼岸花 / 如意大旋风 / 咕噜咕噜 / 终有一死）。
         if (spendMajorBurst && aoeEnabled)
         {
             if (IsTargetInSelfAoe(frame, target, NightbloomRadius) && Ready(frame, Nightbloom))
@@ -520,11 +517,12 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                     return IntentBuild.Ogcd(BothEnds.Key, target: ActionTarget.Self);
                 }
 
-                return IntentBuild.Ogcd(Nightbloom.Key, target: ActionTarget.Self);
+                if (!dotBlacklisted)
+                    return IntentBuild.Ogcd(Nightbloom.Key, target: ActionTarget.Self);
             }
 
             if (IsTargetInSelfAoe(frame, target, BothEndsRadius) && Ready(frame, BothEnds)
-                && (!IsSpellAvailable(frame, Nightbloom) || dotBlacklisted || fightEnding))
+                && (!IsSpellAvailable(frame, Nightbloom) || !IsTargetInSelfAoe(frame, target, NightbloomRadius) || dotBlacklisted || fightEnding))
             {
                 return IntentBuild.Ogcd(BothEnds.Key, target: ActionTarget.Self);
             }
@@ -536,7 +534,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(BeingMortal.Key, target: ActionTarget.Self);
         }
 
-        // 4. 穿甲散弹（月之笛内高收益四连倾泻或常态防溢出）。
+        // 3. 穿甲散弹（月之笛内高收益四连倾泻或常态防溢出）。
         if (aoeEnabled && IsTargetInSelfAoe(frame, target, SurpanakhaRadius) && Ready(frame, Surpanakha))
         {
             var charges = FrameQuery.Action(frame, Surpanakha.Key)?.CurrentCharges ?? 0;
@@ -545,8 +543,10 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(Surpanakha.Key, target: ActionTarget.Self);
         }
 
-        // 5. 60s / 90s 蛮神能力技（轰雷 / 冰雪乱舞 / 正义飞踢 / 类星体）。
-        var holdMidOgcd = holdForMoonFlute || (moonFluteAvailable && waxingLeft == 0 && CooldownRemaining(frame, Nightbloom) <= 8_000);
+        // 4. 60s / 90s 蛮神能力技（轰雷 / 冰雪乱舞 / 正义飞踢 / 类星体）。
+        var holdMidOgcd = holdForMoonFlute || (moonFluteAvailable && waxingLeft == 0 && !fightEnding
+            && !dotBlacklisted && IsTargetInSelfAoe(frame, target, NightbloomRadius)
+            && IsSpellAvailable(frame, Nightbloom) && CooldownRemaining(frame, Nightbloom) <= 8_000);
         if (!holdMidOgcd && aoeEnabled)
         {
             if (Ready(frame, ShockStrike, native) && IsTargetReachable(frame, ShockStrike, target, AttackRange))
@@ -565,8 +565,9 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(Quasar.Key, target: ActionTarget.Self);
         }
 
-        // 6. 30s 蛮神能力技（地火喷发 / 飞翎雨）。
-        var holdShortOgcd = moonFluteAvailable && waxingLeft == 0 && !fightEnding && CooldownRemaining(frame, MoonFlute) <= 3_000 && HasMajorBurstReadySoon(frame, 4_000);
+        // 5. 30s 蛮神能力技（地火喷发 / 飞翎雨）。
+        var holdShortOgcd = holdForMoonFlute && CooldownRemaining(frame, MoonFlute) <= 3_000
+            && HasMajorBurstReadySoon(frame, target, dotBlacklisted, 4_000);
         if (!holdShortOgcd && aoeEnabled && target.PositionYalms is { } targetPos && Geometry.IsFinite(targetPos))
         {
             var preferEruption = waxingLeft > 0 || fightRemainingMs < 6_000 || dotBlacklisted || nextDowntimeInMs is > 0 and <= 6_000;
@@ -580,16 +581,16 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(Eruption.Key, target: ActionTarget.ForLocation(targetPos));
         }
 
-        // 7. 鬼宿脚收尾：月之笛结束前最后约 6 秒或其余爆发倾泻完毕后引导。
+        // 6. 鬼宿脚收尾：月之笛结束前最后约 6 秒或其余爆发倾泻完毕后引导。
         if (aoeEnabled
             && IsTargetInSelfAoe(frame, target, PhantomFlurryRadius)
             && Ready(frame, PhantomFlurry)
-            && (!moonFluteAvailable || fightEnding || (waxingLeft is > 0 and <= 6_500 && !HasImmediateBurstOgcdReady(frame, target))))
+            && (!moonFluteAvailable || fightEnding || (waxingLeft is > 0 and <= 6_500)))
         {
             return IntentBuild.Ogcd(PhantomFlurry.Key, target: ActionTarget.Self);
         }
 
-        // 8. 即刻咏唱：移动施法或加速月之笛内高威力长读条魔法。
+        // 7. 即刻咏唱：移动施法或加速月之笛内高威力长读条魔法。
         if (level >= SwiftcastLevel && !HasStatus(frame, SwiftcastStatus) && Ready(frame, Swiftcast))
         {
             if (frame.Player.IsMoving == true
@@ -637,30 +638,22 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private static bool HasMajorBurstReady(ICombatFrame frame, in EntitySnapshot target, bool moonFluteEnabled, long fightRemainingMs)
+    private static bool HasMajorBurstReady(ICombatFrame frame, in EntitySnapshot target, bool dotBlacklisted)
     {
-        if (!moonFluteEnabled || fightRemainingMs <= 18_000)
-            return false;
-
-        var ready120 = Ready(frame, Nightbloom) || Ready(frame, SeaShanty) || Ready(frame, BeingMortal) || Ready(frame, PhantomFlurry);
-        if (ready120)
-            return true;
-
-        var cd120Soon = (IsSpellAvailable(frame, Nightbloom) && CooldownRemaining(frame, Nightbloom) <= 3_500)
-            || (IsSpellAvailable(frame, SeaShanty) && CooldownRemaining(frame, SeaShanty) <= 3_500)
-            || (IsSpellAvailable(frame, BeingMortal) && CooldownRemaining(frame, BeingMortal) <= 3_500);
-        if (cd120Soon)
+        if (HasMajorBurstReadySoon(frame, target, dotBlacklisted, 3_500))
             return true;
 
         // 仅装备了小爆发技能（如地火/轰雷/渔叉/穿甲）时也支持开启月之笛。
-        var hasAnyMajor120Slotted = IsSpellAvailable(frame, Nightbloom)
+        var hasAnyMajor120Slotted = (!dotBlacklisted && IsSpellAvailable(frame, Nightbloom))
+            || IsSpellAvailable(frame, BothEnds)
             || IsSpellAvailable(frame, SeaShanty)
             || IsSpellAvailable(frame, BeingMortal)
             || IsSpellAvailable(frame, PhantomFlurry);
         if (!hasAnyMajor120Slotted)
         {
-            return (Ready(frame, Surpanakha) && (FrameQuery.Action(frame, Surpanakha.Key)?.CurrentCharges ?? 0) >= 2)
-                || Ready(frame, TripleTrident)
+            return (Ready(frame, Surpanakha) && IsTargetInSelfAoe(frame, target, SurpanakhaRadius)
+                    && (FrameQuery.Action(frame, Surpanakha.Key)?.CurrentCharges ?? 0) >= 2)
+                || (Ready(frame, TripleTrident) && IsTargetReachable(frame, TripleTrident, target, MeleeRange))
                 || Ready(frame, ShockStrike)
                 || Ready(frame, MatraMagic);
         }
@@ -668,16 +661,17 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         return false;
     }
 
-    private static bool HasMajorBurstReadySoon(ICombatFrame frame, long withinMs) =>
-        (IsSpellAvailable(frame, Nightbloom) && CooldownRemaining(frame, Nightbloom) <= withinMs)
-        || (IsSpellAvailable(frame, SeaShanty) && CooldownRemaining(frame, SeaShanty) <= withinMs)
-        || (IsSpellAvailable(frame, BeingMortal) && CooldownRemaining(frame, BeingMortal) <= withinMs)
-        || (IsSpellAvailable(frame, PhantomFlurry) && CooldownRemaining(frame, PhantomFlurry) <= withinMs);
+    private static bool HasMajorBurstReadySoon(ICombatFrame frame, in EntitySnapshot target, bool dotBlacklisted, long withinMs) =>
+        (!dotBlacklisted && InRangeAndReadySoon(frame, target, Nightbloom, NightbloomRadius, withinMs))
+        || InRangeAndReadySoon(frame, target, BothEnds, BothEndsRadius, withinMs)
+        || InRangeAndReadySoon(frame, target, SeaShanty, SeaShantyRadius, withinMs)
+        || InRangeAndReadySoon(frame, target, BeingMortal, BeingMortalRadius, withinMs)
+        || InRangeAndReadySoon(frame, target, PhantomFlurry, PhantomFlurryRadius, withinMs);
 
-    private static bool HasImmediateBurstOgcdReady(ICombatFrame frame, in EntitySnapshot target) =>
-        (!frame.AoeDisabled && (Ready(frame, Nightbloom) || Ready(frame, SeaShanty) || Ready(frame, BeingMortal)
-            || Ready(frame, GlassDance) || Ready(frame, ShockStrike) || Ready(frame, JKick) || Ready(frame, Quasar)
-            || Ready(frame, Surpanakha) || Ready(frame, Eruption) || Ready(frame, FeatherRain)));
+    private static bool InRangeAndReadySoon(ICombatFrame frame, in EntitySnapshot target, in ActionCatalogEntry action,
+        float radius, long withinMs) =>
+        IsTargetInSelfAoe(frame, target, radius) && IsSpellAvailable(frame, action)
+        && (Ready(frame, action) || CooldownRemaining(frame, action) is > 0 and var cd && cd <= withinMs);
 
     private static bool IsReadyToChainSurpanakha(ICombatFrame frame) =>
         !frame.AoeDisabled

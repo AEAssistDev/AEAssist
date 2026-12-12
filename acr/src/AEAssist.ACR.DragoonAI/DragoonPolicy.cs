@@ -14,7 +14,6 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     private const long UrgentProcMs = 4_500;
     private const long OpenerWindowMs = 15_000;
     private const long OpenerLitanyMinElapsedMs = 4_500;
-    private const long LifeSurgeCapGuardMs = 4_500;
     private const long PowerSurgeRefreshThresholdMs = 16_000;
     private const long DotRefreshThresholdMs = 11_000;
 
@@ -378,10 +377,11 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             && ReadyOnTarget(frame, Geirskogul, target, distance, DragonLineLength, native))
             return HostileOgcd(Geirskogul, target);
 
-        // 4. 龙剑：绑定苍穹刺 / 云蒸龙变 / 山境酷刑（爆发窗内或防溢出可放宽至其余终结技）
+        // 4. 龙剑按下一发战技的射程判断，直线群攻不要求贴身。
         if (level >= LifeSurgeLevel && lifeSurgeLeft == 0 && !openerWaitingPowerSurge
-            && CanReach(frame, TrueThrust, target, distance, MeleeRange)
-            && ShouldUseLifeSurge(frame, level, aoe, comboAction, inHighBuff, fightEnding)
+            && (aoe ? CanReach(frame, DoomSpike, target, distance, DoomSpikeLineLength)
+                    : CanReach(frame, TrueThrust, target, distance, MeleeRange))
+            && ShouldUseLifeSurge(level, aoe, comboAction, inHighBuff, fightEnding)
             && Ready(frame, LifeSurge))
             return SelfOgcd(LifeSurge);
 
@@ -478,7 +478,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         return dotRemaining <= DotRefreshThresholdMs;
     }
 
-    private static bool ShouldUseLifeSurge(ICombatFrame frame, byte level, bool aoe, uint comboAction,
+    private static bool ShouldUseLifeSurge(byte level, bool aoe, uint comboAction,
         bool inHighBuff, bool fightEnding)
     {
         if (aoe)
@@ -497,17 +497,8 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         if (level < FullThrustLevel && comboAction is TrueThrustId or RaidenThrustId)
             return true;
 
-        // 2 层充能即将溢出时，允许在龙牙龙爪/龙尾大回旋/樱花缭乱前及时倾泻。
-        var nearCap = level >= EnhancedLifeSurgeLevel
-            && FrameQuery.Action(frame, LifeSurge.Key) is
-            {
-                CurrentCharges: { } cur,
-                MaximumCharges: { } max,
-                NextChargeRemainingMs: var nextMs
-            }
-            && (cur >= max || (cur == max - 1 && nextMs <= LifeSurgeCapGuardMs));
-
-        if (!nearCap && !fightEnding)
+        // 满充能起手也等云蒸龙变，龙剑不作用于樱花的持续伤害。仅保留终战倾泻。
+        if (!fightEnding)
             return false;
 
         return (comboAction is FullThrustId or HeavensThrustId && level >= FangAndClawLevel)

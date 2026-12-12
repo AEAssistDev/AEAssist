@@ -14,6 +14,15 @@ public readonly record struct MitigationRequest(ulong CasterObjectId, uint Enemy
 
     /// <summary>死刑明确指向的小队成员或玩家；未识别到独立伤害目标时为 0。</summary>
     public ulong TargetObjectId { get; init; }
+
+    /// <summary>机制伤害属性；未从副本时间轴识别时为 <see cref="TimelineDamageType.Unknown"/>。</summary>
+    public TimelineDamageType DamageType { get; init; }
+
+    /// <summary>机制威胁等级；未从副本时间轴识别时为 null。</summary>
+    public TimelineEventSeverity? Severity { get; init; }
+
+    /// <summary>是否为连续多段伤害（如多段分摊）。</summary>
+    public bool IsMultiHit { get; init; }
 }
 
 /// <summary>在线特效名单识别出的伤害标记。</summary>

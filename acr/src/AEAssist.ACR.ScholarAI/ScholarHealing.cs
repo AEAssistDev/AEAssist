@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.ScholarAI.ScholarPolicy;
 using static AEAssist4.Jobs.Scholar.ScholarActions;
@@ -6,10 +7,11 @@ using static AEAssist4.Jobs.Scholar.ScholarJobFacts;
 
 namespace AEAssist.ACR.ScholarAI;
 
-/// <summary>学者分层治疗（oGCD 妖精/以太超流 + GCD 盾奶/急救）与团伤减伤回调。</summary>
+/// <summary>学者分层治疗（oGCD 妖精/以太超流 + 在途 HoT 阻尼 + 死刑前瞻 + GCD 盾奶）与团伤减伤回调。</summary>
 internal static class ScholarHealing
 {
     private const int EmergencyGcdHp = 35;
+    private const int CriticalGroupHp = 45;
     private const int LustrateEmergencyHp = 45;
     private const int SingleGcdHp = 55;
     private const int TankSustainHp = 65;
@@ -17,7 +19,13 @@ internal static class ScholarHealing
     private const int GroupAbilityHp = 82;
     private const int GroupSize = 3;
 
-    public static ResolverResult? Gcd(ICombatFrame frame, in ScholarParty party, ScholarGauge? gauge, bool emergencyOnly)
+    public static ResolverResult? Gcd(
+        ICombatFrame frame,
+        in ScholarParty party,
+        ScholarGauge? gauge,
+        bool emergencyOnly,
+        AcrTimelineView? timeline = null,
+        long timelineNowMs = 0)
     {
         var lowest = party.Lowest;
         if (lowest is { Hp: <= EmergencyGcdHp } emergency)
@@ -25,10 +33,25 @@ internal static class ScholarHealing
         if (emergencyOnly)
             return null;
 
+        var self = frame.Player.ObjectId;
+        var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 4_500, out var partyImpactMs, out var partyKind, out var partySeverity);
+        if (incomingParty
+            && (partyKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || partySeverity >= TimelineEventSeverity.High)
+            && CanCast(frame, Succor)
+            && !HasStatus(frame, self, GalvanizeStatus, partyImpactMs))
+        {
+            return IntentBuild.Gcd(Succor.Key, ActionTarget.Self);
+        }
+
         var hurt = party.HurtNearPlayer(GroupHealRadius, GroupGcdHp);
-        if (hurt >= GroupSize && CanCast(frame, Succor)
-            && (!HasStatus(frame, frame.Player.ObjectId, GalvanizeStatus, 2500)
-                || HasStatus(frame, frame.Player.ObjectId, EmergencyTacticsStatus)))
+        var heavyGroupHurt = party.HurtNearPlayer(GroupHealRadius, CriticalGroupHp) >= GroupSize || lowest is { Hp: <= SingleGcdHp };
+        var hasActiveHot = HasStatus(frame, self, WhisperingDawnStatus)
+            || HasStatus(frame, self, SacredSoilAuraStatus)
+            || HasStatus(frame, self, SeraphismStatus);
+
+        if (hurt >= GroupSize && (heavyGroupHurt || !hasActiveHot) && CanCast(frame, Succor)
+            && (!HasStatus(frame, self, GalvanizeStatus, 2500)
+                || HasStatus(frame, self, EmergencyTacticsStatus)))
         {
             return IntentBuild.Gcd(Succor.Key, ActionTarget.Self);
         }
@@ -39,7 +62,13 @@ internal static class ScholarHealing
         return null;
     }
 
-    public static ResolverResult? Ogcd(ICombatFrame frame, in ScholarParty party, ScholarGauge? gauge, bool heal)
+    public static ResolverResult? Ogcd(
+        ICombatFrame frame,
+        in ScholarParty party,
+        ScholarGauge? gauge,
+        bool heal,
+        AcrTimelineView? timeline = null,
+        long timelineNowMs = 0)
     {
         var mitigate = frame.AutoMitigationEnabled;
         if (!heal && !mitigate)
@@ -47,6 +76,7 @@ internal static class ScholarHealing
 
         var self = frame.Player.ObjectId;
         var seraphActive = gauge is { SeraphRemainingMs: > 0 };
+        var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs, out _, out var partySeverity);
 
         if (heal && party.Lowest is { Hp: <= EmergencyGcdHp } emergency)
         {
@@ -56,17 +86,34 @@ internal static class ScholarHealing
                 return IntentBuild.Ogcd(Lustrate.Key, target: emergency.Target(frame));
         }
 
+        // 高压团伤前瞻：即将命中前预下野战治疗阵（-10% 减伤 + HoT）。
+        if (mitigate && incomingParty && partyImpactMs <= 5_000 && partySeverity >= TimelineEventSeverity.Medium
+            && Ready(frame, SacredSoil)
+            && !HasStatus(frame, self, SacredSoilAuraStatus))
+        {
+            var soilTarget = party.BestCenter(SacredSoilRadius, 100, 1)?.Position ?? frame.Player.PositionYalms;
+            if (soilTarget is { } soilPos && Geometry.IsFinite(soilPos))
+                return IntentBuild.Ogcd(SacredSoil.Key, target: ActionTarget.ForLocation(soilPos));
+        }
+
         var hurt = party.HurtNearPlayer(FairyHealRadius, GroupAbilityHp);
+        var heavyGroupHurt = party.HurtNearPlayer(GroupHealRadius, GroupGcdHp);
+        var hasActiveHot = HasStatus(frame, self, WhisperingDawnStatus)
+            || HasStatus(frame, self, SacredSoilAuraStatus)
+            || HasStatus(frame, self, SeraphismStatus);
+
         if (heal && hurt >= GroupSize)
         {
             if (Ready(frame, WhisperingDawn) && !HasStatus(frame, self, WhisperingDawnStatus))
                 return IntentBuild.Ogcd(WhisperingDawn.Key, target: ActionTarget.Self);
-            if (seraphActive && Ready(frame, Consolation) && !HasStatus(frame, self, SeraphicVeilStatus))
-                return IntentBuild.Ogcd(Consolation.Key, target: ActionTarget.Self);
-            if (Ready(frame, FeyBlessing))
-                return IntentBuild.Ogcd(FeyBlessing.Key, target: ActionTarget.Self);
+            if (heavyGroupHurt >= GroupSize || !hasActiveHot)
+            {
+                if (seraphActive && Ready(frame, Consolation) && !HasStatus(frame, self, SeraphicVeilStatus))
+                    return IntentBuild.Ogcd(Consolation.Key, target: ActionTarget.Self);
+                if (Ready(frame, FeyBlessing))
+                    return IntentBuild.Ogcd(FeyBlessing.Key, target: ActionTarget.Self);
+            }
 
-            var heavyGroupHurt = party.HurtNearPlayer(GroupHealRadius, GroupGcdHp);
             if (heavyGroupHurt >= GroupSize)
             {
                 if (Ready(frame, Recitation) && Ready(frame, Indomitability) && !HasStatus(frame, self, RecitationStatus))
@@ -76,12 +123,24 @@ internal static class ScholarHealing
             }
         }
 
-        if (mitigate && hurt >= GroupSize && Ready(frame, SacredSoil)
+        if (mitigate && (heavyGroupHurt >= GroupSize || (hurt >= GroupSize && !hasActiveHot))
+            && Ready(frame, SacredSoil)
             && !HasStatus(frame, self, SacredSoilAuraStatus)
-            && party.BestCenter(SacredSoilRadius, GroupAbilityHp, GroupSize) is { Position: { } soilPos }
-            && Geometry.IsFinite(soilPos))
+            && party.BestCenter(SacredSoilRadius, GroupAbilityHp, GroupSize) is { Position: { } groupSoilPos }
+            && Geometry.IsFinite(groupSoilPos))
         {
-            return IntentBuild.Ogcd(SacredSoil.Key, target: ActionTarget.ForLocation(soilPos));
+            return IntentBuild.Ogcd(SacredSoil.Key, target: ActionTarget.ForLocation(groupSoilPos));
+        }
+
+        // 死刑前瞻单保：读条或时间轴死刑在 5s 内落地时预挂深谋远虑/生命回生法。
+        if ((heal || mitigate)
+            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 5_000, HealRange, out var tbTankId, out _, out _))
+        {
+            var tbTarget = tbTankId == self ? ActionTarget.Self : ActionTarget.ForObjectId(tbTankId);
+            if (heal && Ready(frame, Excogitation) && !HasStatus(frame, tbTankId, ExcogitationStatus))
+                return IntentBuild.Ogcd(Excogitation.Key, target: tbTarget);
+            if (mitigate && Ready(frame, Protraction) && !HasStatus(frame, tbTankId, ProtractionStatus))
+                return IntentBuild.Ogcd(Protraction.Key, target: tbTarget);
         }
 
         if (party.LowestTank is { Hp: <= TankSustainHp } tank)
@@ -113,11 +172,13 @@ internal static class ScholarHealing
         var self = frame.Player.ObjectId;
         var gauge = frame.JobGauge?.Scholar;
         var seraphActive = gauge is { SeraphRemainingMs: > 0 };
+        var isMultiHit = request.IsMultiHit || request.MarkerKind == DamageMarkerKind.MultiHitStack;
+        var allowFeyIllum = request.DamageType != TimelineDamageType.Physical;
 
-        if (request.MarkerKind == DamageMarkerKind.MultiHitStack)
+        if (isMultiHit)
         {
             if (impact < 18_000 && !seraphActive && Ready(frame, SummonSeraph))
-                return new(SummonSeraph.Key, ActionTarget.Self);
+                return PrepareSeraph(frame, impact);
             if (impact < 15_000 && seraphActive && Ready(frame, Consolation) && !HasStatus(frame, self, SeraphicVeilStatus, impact))
                 return new(Consolation.Key, ActionTarget.Self);
             if (impact < 14_000 && Ready(frame, SacredSoil) && !HasStatus(frame, self, SacredSoilAuraStatus, impact)
@@ -125,7 +186,7 @@ internal static class ScholarHealing
                 return new(SacredSoil.Key, ActionTarget.ForLocation(multiSoilPos));
             if (impact < 18_000 && Ready(frame, Expedient) && !HasStatus(frame, self, DesperateMeasuresStatus, impact))
                 return new(Expedient.Key, ActionTarget.Self);
-            if (impact < 18_000 && Ready(frame, FeyIllumination) && !HasStatus(frame, self, FeyIlluminationStatus, impact))
+            if (allowFeyIllum && impact < 18_000 && Ready(frame, FeyIllumination) && !HasStatus(frame, self, FeyIlluminationStatus, impact))
                 return new(FeyIllumination.Key, ActionTarget.Self);
             if (impact < 18_000 && Ready(frame, Seraphism) && !HasStatus(frame, self, SeraphismStatus, impact))
                 return new(Seraphism.Key, ActionTarget.Self);
@@ -142,24 +203,23 @@ internal static class ScholarHealing
 
         if (impact < 14_000 && Ready(frame, SacredSoil) && MitigationCenter(frame, request.MarkerTargetObjectId) is { } soilPos)
             return new(SacredSoil.Key, ActionTarget.ForLocation(soilPos));
-        if (impact < 18_000 && Ready(frame, FeyIllumination))
+        if (request.Severity != TimelineEventSeverity.Low && allowFeyIllum && impact < 18_000 && Ready(frame, FeyIllumination))
             return new(FeyIllumination.Key, ActionTarget.Self);
-        if (impact < 18_000 && Ready(frame, Expedient))
+        if (request.Severity != TimelineEventSeverity.Low && impact < 18_000 && Ready(frame, Expedient))
             return new(Expedient.Key, ActionTarget.Self);
         if (impact < 18_000 && !seraphActive && Ready(frame, SummonSeraph))
-            return new(SummonSeraph.Key, ActionTarget.Self);
+            return PrepareSeraph(frame, impact);
         if (impact < 15_000 && seraphActive && Ready(frame, Consolation) && !HasStatus(frame, self, SeraphicVeilStatus, impact))
             return new(Consolation.Key, ActionTarget.Self);
 
-        if (impact < 10_000 && context.ReadBool(ScholarSettings.Heal)
-            && CanCast(frame, Succor)
-            && !HasStatus(frame, self, GalvanizeStatus, impact))
-        {
-            return new(Succor.Key, ActionTarget.Self);
-        }
-
         return null;
     }
+
+    private static MitigationAction PrepareSeraph(ICombatFrame frame, long impact) =>
+        new(SummonSeraph.Key, ActionTarget.Self)
+        {
+            IsPreparation = MitigationTiming.CanFollowUp(frame.ExecutionWindow, impact)
+        };
 
     private static Vector3? MitigationCenter(ICombatFrame frame, ulong markedTarget)
     {

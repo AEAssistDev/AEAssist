@@ -28,7 +28,7 @@
   - `mit.party.feint`：对 10 码内当前目标施放 `牵制`（7549）。
   - `util.true_north`：施放 `真北`（7546）。
   - `util.anti_kb`：施放 `亲疏自行`（7548）。
-- **自动减伤**：`ViperMitigation` 响应宿主团伤请求，在未覆盖且目标位于 10 码内时自动施放 `牵制`；低血量且开启自动减伤时自动使用 `内丹` / `浴血`。
+- **自动减伤**：`ViperMitigation` 响应宿主团伤请求，在未覆盖且目标位于 10 码内时自动施放 `牵制`；低血量且开启自动减伤时自动使用 `浴血`。
 - **设置与调试面板（`ViperSettings` / `ViperDebugPanel`）**：提供 `countdown-pull`（倒计时飞蛇之牙）、`potion`（双数分钟灵巧爆发药）、`Ctrl+Alt+N` 真北热键，以及独立调试面板 `vpr.debug`（灵力值/飞蛇之魂进度条、猛袭/疾速、祖灵降临/蛇灵气与决策轨迹）。
 
 ## 离线基准快照（`ViperStrategyBenchmarkTests`, seed=1）

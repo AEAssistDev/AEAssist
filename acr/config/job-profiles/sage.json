@@ -1,0 +1,95 @@
+{
+  "acrId": "ai.sge",
+  "jobName": "Sage",
+  "role": "Healer",
+  "burstProfile": {
+    "cycleMs": 120000,
+    "windowDurationMs": 20000,
+    "openerOffsetMs": 5000,
+    "minUptimeBeforeDowntimeMs": 8000,
+    "potionCooldownMs": 270000,
+    "potionPreferredMinutes": [0, 6]
+  },
+  "mitigationProfile": [
+    {
+      "command": "mit.party.kerachole",
+      "actionKey": "kerachole",
+      "cooldownMs": 30000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "priority": 10
+    },
+    {
+      "command": "mit.party.panhaima",
+      "actionKey": "panhaima",
+      "cooldownMs": 120000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["MultiHit", "Bleed", "Raidwide", "Spread"],
+      "priority": 9
+    },
+    {
+      "command": "mit.party.holos",
+      "actionKey": "holos",
+      "cooldownMs": 120000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "priority": 8
+    },
+    {
+      "command": "mit.party.philosophia",
+      "actionKey": "philosophia",
+      "cooldownMs": 180000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "priority": 6
+    },
+    {
+      "command": "mit.ally.taurochole",
+      "actionKey": "taurochole",
+      "cooldownMs": 45000,
+      "durationMs": 15000,
+      "leadMs": 2500,
+      "scope": "ally",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 9
+    },
+    {
+      "command": "mit.ally.haima",
+      "actionKey": "haima",
+      "cooldownMs": 120000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "ally",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 8
+    },
+    {
+      "command": "mit.ally.krasis",
+      "actionKey": "krasis",
+      "cooldownMs": 60000,
+      "durationMs": 10000,
+      "leadMs": 3000,
+      "scope": "ally",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 7
+    },
+    {
+      "command": "util.anti_kb",
+      "actionKey": "surecast",
+      "cooldownMs": 120000,
+      "durationMs": 6000,
+      "leadMs": 2500,
+      "scope": "self",
+      "effectiveAgainst": ["Knockback"],
+      "priority": 10
+    }
+  ]
+}

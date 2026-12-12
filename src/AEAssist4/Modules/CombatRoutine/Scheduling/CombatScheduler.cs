@@ -77,11 +77,12 @@ public sealed class CombatScheduler
     internal CombatScheduler(CombatRoutineSettings settings, Func<IReadOnlySet<uint>?>? aoeActions,
         bool diagnosticsEnabled = true, FrameworkActionDecision? frameworkActionDecision = null,
         Func<IReadOnlySet<uint>?>? tankBusterActions = null, DamageMarkerTracker? damageMarkers = null,
-        IMemApiAction? actions = null, DutyActionAutomation? dutyActions = null)
+        IMemApiAction? actions = null, DutyActionAutomation? dutyActions = null,
+        Func<IReadOnlyList<TimelineEncounterEvent>?>? timelineEvents = null)
         : this(diagnosticsEnabled, actions)
     {
         _settings = settings;
-        _mitigation = new(aoeActions, tankBusterActions, damageMarkers);
+        _mitigation = new(aoeActions, tankBusterActions, damageMarkers, timelineEvents);
         _frameworkActionDecision = frameworkActionDecision;
         _dutyActions = dutyActions;
     }
@@ -290,8 +291,9 @@ public sealed class CombatScheduler
 
     public ExecutionWindow CalculateWindow(ExecutionHostState state, long? prePullOpenMs = null)
     {
-        // 复唱剩余归零 = 这一圈的排队窗口已经走到头。ledger 用它判断"排队那一发还会不会来"（见 `Summarize`）。
-        var (confirmedWeaves, submittedGcd, submittedOgcd) = _attempts.Summarize(_epoch, state.GcdCycle, state.NowMs, state.GcdRemainingMs <= 0);
+        // 复唱、动画锁与咏唱全部归零后，排队 GCD 才真正具备立刻触发条件；仍在动画锁或咏唱中不能提前判定排队丢失。
+        var gcdExecutable = state.GcdRemainingMs <= 0 && state.AnimationLockMs <= 0 && !state.IsCasting;
+        var (confirmedWeaves, submittedGcd, submittedOgcd) = _attempts.Summarize(_epoch, state.GcdCycle, state.NowMs, gcdExecutable);
         // 无 GCD 周期或预拉窗口内按策略上限放开；读不到 GCD 时 remaining 为 600 哨兵值，不放行。
         var policyMaximum = state.AllowTripleWeave ? Math.Max(state.MaxWeaves, 3) : Math.Min(state.MaxWeaves, 2);
         var noGcdCycle = state.GcdRemainingMs <= 0 && (state.GcdDurationMs <= 0 || prePullOpenMs is > 0);
@@ -616,7 +618,8 @@ public sealed class CombatScheduler
         var (tankBuster, aoe, allyTankBuster) = _mitigation.Find(frame, allowAoe || allowDuty, allowTankBuster || allowDuty,
             allowDuty || rotation?.IncludePartyTankBusterTargets == true,
             allowDuty ? IncomingDamageMitigation.PhantomLeadMs : IncomingDamageMitigation.LeadMs,
-            hostState.RaidwideAtMs, hostState.TankBusterAtMs);
+            hostState.RaidwideAtMs, hostState.TankBusterAtMs,
+            allowTankBuster ? IncomingDamageMitigation.TankBusterLeadMs : (allowDuty ? IncomingDamageMitigation.PhantomLeadMs : IncomingDamageMitigation.LeadMs));
         var aoeFirst = aoe is { } party && (tankBuster is not { } personal || party.Request.ImpactAtMs < personal.Request.ImpactAtMs);
         return ResolveIncomingDamage(frame, hostState, rotation, aoeFirst ? aoe : tankBuster, allowAoe, allowTankBuster, allowDuty, castGate)
             ?? ResolveIncomingDamage(frame, hostState, rotation, aoeFirst ? tankBuster : aoe, allowAoe, allowTankBuster, allowDuty, castGate)
@@ -633,7 +636,8 @@ public sealed class CombatScheduler
         var allowRotation = tankBuster
             ? allowTankBuster && (request.TargetObjectId == frame.Player.ObjectId || rotation?.IncludePartyTankBusterTargets == true)
             : allowAoe;
-        if (allowRotation && rotation is not null && request.ImpactAtMs - frame.Header.SampledAtMs <= IncomingDamageMitigation.LeadMs
+        var rotationLeadMs = tankBuster ? IncomingDamageMitigation.TankBusterLeadMs : IncomingDamageMitigation.LeadMs;
+        if (allowRotation && rotation is not null && request.ImpactAtMs - frame.Header.SampledAtMs <= rotationLeadMs
             && ResolveMitigation(frame, rotation, incoming, tankBuster ? DecisionSource.TankBusterMitigation : DecisionSource.Mitigation,
                 castGate) is { } decision)
             return decision;

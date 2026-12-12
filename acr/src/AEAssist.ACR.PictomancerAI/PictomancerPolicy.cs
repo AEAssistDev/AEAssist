@@ -174,8 +174,14 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             if (rainbow)
                 return Hit(Rainbow);
             var accelerated = HasStatus(frame, Inspiration) && HasStatus(frame, Hyperphantasia);
-            if (!accelerated && hammer is { } burstHammer)
-                return Hit(burstHammer);
+            if (hammer is { } burstHammer)
+            {
+                // 星空内通常先消耗加速层。若再打一发加速魔法就会掉锤，先保住剩余锤击。
+                var followUps = level < HammerComboLevel || burstHammer == Polish ? 0 : burstHammer == Brush ? 1 : 2;
+                var delayMs = NormalRecastMs * HyperphantasiaSpeed + followUps * NormalRecastMs;
+                if (!accelerated || hammerLeft <= delayMs)
+                    return Hit(burstHammer);
+            }
             var finishingSubtractive = filler == Magenta || filler == AreaMagenta;
             if (prism && (Remaining(frame, PrismReady) <= SubtractiveRecastMs || !subtracting))
                 return Hit(Prism);
@@ -376,9 +382,6 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             && Ready(frame, HammerMuse))
             return Ability(HammerMuse, allowIdle: frame.Player.IsMoving == true);
 
-        if (frame.Player.CurrentMp is < 7000 && Remaining(frame, LucidStatus) == 0 && Ready(frame, Lucid))
-            return Ability(Lucid);
-
         var movingWithoutInstant = frame.Player.IsMoving == true && (frame.AoeDisabled || gauge.Paint == 0
             && Remaining(frame, Hammer) == 0 && Remaining(frame, RainbowReady) == 0 && Remaining(frame, PrismReady) == 0);
         return movingWithoutInstant && Remaining(frame, Swift) == 0 && Ready(frame, Swiftcast)
@@ -493,6 +496,8 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     private static ActionCatalogEntry Color(ICombatFrame frame, byte level, bool aoe, bool subtracting)
     {
         var next = Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0);
+        if (level < 15)
+            return level >= 5 && Remaining(frame, Hue) > next ? Green : Red;
         return (subtracting, aoe, Remaining(frame, HueTwo) > next, Remaining(frame, Hue) > next) switch
         {
             (false, false, true, _) => Blue,

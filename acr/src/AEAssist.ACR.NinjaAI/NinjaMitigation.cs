@@ -10,7 +10,8 @@ internal static class NinjaMitigation
 {
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!NinjaPolicy.TryLevel(frame, out var level))
+        if (!NinjaPolicy.TryLevel(frame, out var level)
+            || NinjaPolicy.HasStatus(frame, MudraStatus) || NinjaPolicy.HasStatus(frame, TenChiJinStatus))
             return null;
 
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
@@ -43,9 +44,6 @@ internal static class NinjaMitigation
 
         if (hp <= 65 && !NinjaPolicy.HasStatus(frame, ShadeShiftStatus) && NinjaPolicy.Ready(frame, ShadeShift))
             return NinjaPolicy.SelfOgcd(ShadeShift);
-
-        if (hp <= 50 && NinjaPolicy.Ready(frame, SecondWind))
-            return NinjaPolicy.SelfOgcd(SecondWind);
 
         if (hp <= 55 && withinMeleeRange && !NinjaPolicy.HasStatus(frame, BloodbathStatus) && NinjaPolicy.Ready(frame, Bloodbath))
             return NinjaPolicy.SelfOgcd(Bloodbath);

@@ -8,7 +8,7 @@ public static class SamuraiJobFacts
     /// <summary>
     /// 稳定事实指纹：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "a61b68981f11827c4e3c66deb91f376bc244ea768e83dea0138219add6a51253";
+    public const string FactsHash = "ea401aaa07a61397b9ab30fbb51c6338b195ccb044c88b59f3d399695834e6d5";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;
@@ -56,6 +56,7 @@ public static class SamuraiJobFacts
     public const byte IkishotenLevel = 68;
     public const byte GurenLevel = 70;
     public const byte SeneiLevel = 72;
+    public const byte EnhancedHissatsuLevel = 94;
     public const byte EnhancedIaijutsuLevel = 74;
     public const byte TsubameGaeshiLevel = 74;
     public const byte EnhancedMeikyoShisuiLevel = 76;

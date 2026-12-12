@@ -23,6 +23,9 @@ public sealed class JobTimelineGeneratorTests
     [InlineData("machinist")]
     [InlineData("warrior")]
     [InlineData("whitemage")]
+    [InlineData("scholar")]
+    [InlineData("astrologian")]
+    [InlineData("sage")]
     public void AllFourProfilesGenerateValidJobTimelinesAndMatchRealAcrCommands(string profileName)
     {
         var profile = JobProfileLoader.Load(profileName);
@@ -426,6 +429,9 @@ public sealed class JobTimelineGeneratorTests
             "ai.mch" => "MachinistAI",
             "ai.war" => "WarriorAI",
             "ai.whm" => "WhiteMageAI",
+            "ai.sch" => "ScholarAI",
+            "ai.ast" => "AstrologianAI",
+            "ai.sge" => "SageAI",
             _ => throw new ArgumentOutOfRangeException(nameof(acrId), acrId, null),
         };
 

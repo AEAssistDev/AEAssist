@@ -64,6 +64,37 @@ public sealed class SageCombatRunTests
     }
 
     [Fact]
+    public void HealthySingleTargetUsesDosisAndSavesPneumaForHealing()
+    {
+        var world = World();
+        world.SetEntities([Self(), Hostile(Enemy, 10, dummy: true)]);
+        world.SetStatuses([new StatusSnapshot(Enemy, SageJobFacts.EukrasianDosisIIIStatus, world.Player.ObjectId, 25_000, 1)]);
+
+        var run = Run(world, 8_000, autoKardia: false);
+
+        Assert.DoesNotContain(run, a => a.ActualId == 24318u);
+        Assert.Contains(run, a => a.ActualId == 24312u);
+    }
+
+    [Theory]
+    [InlineData(82, true, true)]
+    [InlineData(81, true, false)]
+    [InlineData(100, false, false)]
+    public void ActiveEukrasiaCanFinishAreaDotAfterTargetLoss(byte level, bool aoe, bool expected)
+    {
+        var world = World(level);
+        world.SetCurrentTarget(null);
+        world.SetEntities([Self(), Hostile(Enemy, 2), Hostile(Enemy + 1, 3), Hostile(Enemy + 2, 4)]);
+        world.SetEnemyList([]);
+        world.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(1, 0, true, 15_000) });
+
+        var run = Run(world, 1_500, autoKardia: false, aoeEnabled: aoe);
+
+        Assert.Equal(expected, run.Any(a => a.ActualId == 37032u && a.TargetObjectId == world.Player.ObjectId));
+        Assert.Null(world.CurrentTargetObjectId);
+    }
+
+    [Fact]
     public void AutoKardiaWeavesOntoTankWithoutRepeatingAndRespectsToggle()
     {
         var tank = Ally(FirstAlly, 2, 100, 5);
@@ -397,6 +428,80 @@ public sealed class SageCombatRunTests
         return world;
     }
 
+    [Fact]
+    public void TimelinePreMitigatesTankBusterAndHeavyGroupHurtUsesZoeAndPneuma()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 4);
+        var timeline = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [],
+            [
+                new TimelineEncounterEvent("tb-1", 1_000, 9001, "Buster", 2_500, 3_500,
+                    TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High)
+            ]);
+        var tbWorld = World(100, tank);
+        tbWorld.SetEncounter(tbWorld.Encounter with { CombatElapsedMs = 0 });
+        tbWorld.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(2, 0, false, 15_000) });
+        var tbRun = Run(tbWorld, 2_500, mitigate: true, heal: true, autoKardia: false, timeline: new StaticCombatTimeline(timeline));
+        Assert.Contains(tbRun, a => a.ActualId == 24303u && a.TargetObjectId == tank.ObjectId);
+
+        var hurtWorld = World(100, Ally(FirstAlly, 2, 60, 4), Ally(FirstAlly + 1, 3, 60, 5), Ally(FirstAlly + 2, 4, 62, 6));
+        hurtWorld.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(0, 0, false, 15_000) });
+        var hurtRun = Run(hurtWorld, 3_500, mitigate: false, heal: true, autoKardia: false);
+        Assert.Contains(hurtRun, a => a.ActualId == 24318u);
+
+        InRotation(World(100, Ally(FirstAlly, 2, 60, 4), Ally(FirstAlly + 1, 3, 60, 5), Ally(FirstAlly + 2, 4, 62, 6)),
+            mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
+            {
+                var allies = new[]
+                {
+                    Ally(FirstAlly, 2, 60, 4),
+                    Ally(FirstAlly + 1, 3, 60, 5),
+                    Ally(FirstAlly + 2, 4, 62, 6)
+                };
+                var states = rotation.ActionCatalog.Entries.Select(e => default(ActionStateSnapshot) with
+                {
+                    ActionKey = e.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = e.CanonicalId,
+                    ResolvedId = e.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = true,
+                    IsOffCooldown = true,
+                    NativeAcceptedTargetObjectId = e.TargetCompatibility == ActionTargetCompatibility.Hostile ? Enemy : null
+                }).ToArray();
+
+                var frame = default(CombatFrame) with
+                {
+                    Header = new(500, 1, 1),
+                    Player = new PlayerSnapshot(1, JobId.Sage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy),
+                    CurrentTarget = new(Enemy),
+                    Party = allies,
+                    Entities = new[]
+                    {
+                        Self().Snapshot,
+                        Hostile(Enemy, 3, dummy: true).Snapshot,
+                        PartyEntity(allies[0]).Snapshot,
+                        PartyEntity(allies[1]).Snapshot,
+                        PartyEntity(allies[2]).Snapshot
+                    },
+                    JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = new(0, 0, false, 15_000) },
+                    Statuses = new[] { new StatusSnapshot(1, SageJobFacts.PhysisIIStatus, 1, 12_000, 1) },
+                    ActionStates = states,
+                    ExecutionWindow = new ExecutionWindow(0, 2500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+                };
+
+                var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+                var decision = rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch);
+                Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+                Assert.Equal("zoe", decision.Intent.ActionKey.Value);
+                return true;
+            });
+    }
+
     private static ActionAttempt[] Run(
         SimulatedCombatWorld world,
         int duration,
@@ -411,9 +516,12 @@ public sealed class SageCombatRunTests
             combat.IsBurstEnabled = burstEnabled;
             combat.IsAoeEnabled = aoeEnabled;
             combat.IsEnabled = true;
+            var trackElapsed = world.Encounter.CombatElapsedMs == 0;
             for (var elapsed = 0; elapsed < duration; elapsed += 100)
             {
                 world.Advance(100);
+                if (trackElapsed)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
                 host.MockFramework.TriggerFrame();
                 host.MockFramework.TriggerFrame();
             }

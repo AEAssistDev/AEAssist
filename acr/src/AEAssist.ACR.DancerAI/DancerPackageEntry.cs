@@ -46,7 +46,7 @@ public sealed class DancerPackageEntry : IRoutinePackage, ICombatRoutinePackageH
                 policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "dnc-pull", in result);
                 return result;
             })
-            .Resolver(ResolverLane.Gcd, "dancer-gcd", (frame, _) => policy.Gcd(frame))
+            .Resolver(ResolverLane.Gcd, "dancer-gcd", (frame, context) => policy.Gcd(frame, context))
             .Resolver(ResolverLane.Ogcd, "dancer-ogcd", (frame, context) => policy.Ogcd(frame, context));
     }
 

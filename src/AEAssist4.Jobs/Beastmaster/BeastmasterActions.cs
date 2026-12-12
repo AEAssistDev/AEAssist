@@ -11,12 +11,12 @@ public static class BeastmasterActions
     public static readonly ActionCatalogEntry Battlehorn1 = Ogcd("battlehorn-1", 44881);
     public static readonly ActionCatalogEntry Inspect = Ogcd("inspect", 44882, Hostile);
     public static readonly ActionCatalogEntry Bite = Gcd("bite", 44883);
-    public static readonly ActionCatalogEntry MountainBuster = Gcd("mountain-buster", 44884);
+    public static readonly ActionCatalogEntry MountainBuster = Axe("mountain-buster", 44884, 44930);
     public static readonly ActionCatalogEntry ShieldSplitter = Gcd("shield-splitter", 44885);
     public static readonly ActionCatalogEntry BeastTech = Gcd("beast-tech", 44886, Self);
-    public static readonly ActionCatalogEntry ColdWind = Gcd("cold-wind", 44887);
-    public static readonly ActionCatalogEntry SpinningAxe = Gcd("spinning-axe", 44888);
-    public static readonly ActionCatalogEntry GaleAxe = Gcd("gale-axe", 44889);
+    public static readonly ActionCatalogEntry ColdWind = Axe("cold-wind", 44887, 44931);
+    public static readonly ActionCatalogEntry SpinningAxe = Axe("spinning-axe", 44888, 44932);
+    public static readonly ActionCatalogEntry GaleAxe = Axe("gale-axe", 44889, 44933);
     public static readonly ActionCatalogEntry Release = Ogcd("release", 44890);
     public static readonly ActionCatalogEntry FinalSting = Ogcd("final-sting", 44891, Hostile) with { IsOffensiveAoe = true };
     public static readonly ActionCatalogEntry Battlehorn2 = Ogcd("battlehorn-2", 44892);
@@ -38,7 +38,12 @@ public static class BeastmasterActions
     ]);
 
     /// <summary>校验解析后的原生动作 ID 是否命中目录条目。</summary>
-    public static bool Accepts(in ActionCatalogEntry entry, uint id) => id == entry.CanonicalId;
+    public static bool Accepts(in ActionCatalogEntry entry, uint id) =>
+        id == entry.CanonicalId || (entry.AoeReplacementId != 0 && id == entry.AoeReplacementId);
+
+    // 50 级技力满时四把斧分别变为狂猛怒火、利鹰坚爪、升魔暴落、灾祸天翔。
+    private static ActionCatalogEntry Axe(string key, uint id, uint upgraded) =>
+        Gcd(key, id) with { RequiresReplacementResolution = true, AoeReplacementId = upgraded };
 
     private static ActionCatalogEntry Gcd(string key, uint id, ActionTargetCompatibility target = Hostile) =>
         new(new(key), ActionKind.Gcd, id, target, false);

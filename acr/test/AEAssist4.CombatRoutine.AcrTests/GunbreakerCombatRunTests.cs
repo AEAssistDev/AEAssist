@@ -93,12 +93,12 @@ public sealed class GunbreakerCombatRunTests
 
         var model = pack.World.CreateGaugeModel();
         Assert.Equal(2, model.CustomGaugeFields.Count);
-        Assert.Equal(("ammo", (byte)0, 0, 3), (model.CustomGaugeFields[0].Name, model.CustomGaugeFields[0].Slot, model.CustomGaugeFields[0].MinValue, model.CustomGaugeFields[0].MaxValue));
+        Assert.Equal(("ammo", (byte)0, 0, 6), (model.CustomGaugeFields[0].Name, model.CustomGaugeFields[0].Slot, model.CustomGaugeFields[0].MinValue, model.CustomGaugeFields[0].MaxValue));
         Assert.Equal(("ammoComboStep", (byte)1, 0, 5), (model.CustomGaugeFields[1].Name, model.CustomGaugeFields[1].Slot, model.CustomGaugeFields[1].MinValue, model.CustomGaugeFields[1].MaxValue));
 
         Assert.True(model.TryWriteCustomField(0, 3));
         Assert.True(model.TryWriteCustomField(1, 4));
-        Assert.False(model.TryWriteCustomField(0, 4));
+        Assert.False(model.TryWriteCustomField(0, 7));
         Assert.False(model.TryWriteCustomField(1, 6));
 
         var clone = model.Clone();
@@ -109,7 +109,7 @@ public sealed class GunbreakerCombatRunTests
         model.SetPayload(new JobGaugePayload(JobGaugeKind.Gunbreaker, 1, null) { Gunbreaker = new GunbreakerGauge(9, 9) });
         Assert.True(model.TryReadCustomField(0, out var clampedAmmo));
         Assert.True(model.TryReadCustomField(1, out var clampedStep));
-        Assert.Equal(3, clampedAmmo);
+        Assert.Equal(6, clampedAmmo);
         Assert.Equal(5, clampedStep);
     }
 
@@ -128,6 +128,29 @@ public sealed class GunbreakerCombatRunTests
             Assert.Contains(attempts, a => a.ActualId == BlastingZoneId);
         else if (level >= 18)
             Assert.Contains(attempts, a => a.ActualId == DangerZoneId);
+    }
+
+    [Fact]
+    public void BloodfestAddsTemporaryCapacityAtFullAmmo()
+    {
+        foreach (var level in new byte[] { 87, 88 })
+        {
+            var world = World(level);
+            byte cap = level < 88 ? (byte)2 : (byte)3;
+            world.SetGauge(new(JobGaugeKind.Gunbreaker, 1, null) { Gunbreaker = new(cap, 0) });
+            var player = world.Player.ObjectId;
+            world.SetStatuses([new(player, NoMercyStatus, player, 20_000, 1), new(player, 3886, player, 20_000, 1)]);
+            world.PutOnRecast(GnashingFangId, 0);
+            world.PutOnRecast(GnashingFangId, 0);
+            world.PutOnRecast(NoMercyId, 0);
+            var attempts = Run(world, 2200);
+            Assert.Contains(attempts, a => a.ActualId == BloodfestId);
+            Assert.True(world.TryReadCustomGaugeField(0, out var ammo));
+            Assert.Equal(2 * cap, ammo);
+            world.Advance(31_000);
+            Assert.True(world.TryReadCustomGaugeField(0, out var expired));
+            Assert.Equal(cap, expired);
+        }
     }
 
     [Fact]
@@ -169,6 +192,47 @@ public sealed class GunbreakerCombatRunTests
 
         var gcds = Run(world, 6500).Where(a => a.ActionKind == ActionKind.Gcd).ToArray();
         Assert.Equal(new[] { KeenEdgeId, BrutalShellId, BurstStrikeId }, gcds.Take(3).Select(a => a.ActualId));
+    }
+
+    [Theory]
+    [InlineData(25, DemonSliceId)]
+    [InlineData(26, KeenEdgeId)]
+    [InlineData(40, DemonSliceId)]
+    [InlineData(93, DemonSliceId)]
+    [InlineData(94, KeenEdgeId)]
+    public void TwoTargetComboUsesSyncedLevelThresholds(byte level, uint firstGcd)
+    {
+        var attempts = Run(World(level, enemies: 2), 2_000);
+        Assert.Equal(firstGcd, Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Theory]
+    [InlineData(69, 4, DemonSliceId)]
+    [InlineData(70, 4, GnashingFangId)]
+    [InlineData(72, 4, FatedCircleId)]
+    [InlineData(93, 3, GnashingFangId)]
+    [InlineData(94, 3, FatedCircleId)]
+    [InlineData(100, 2, GnashingFangId)]
+    [InlineData(100, 3, FatedCircleId)]
+    public void NoMercyChoosesCartridgeActionByLevelAndPackSize(byte level, int enemies, uint expected)
+    {
+        var world = World(level, enemies);
+        var player = world.Player.ObjectId;
+        world.SetGauge(new(JobGaugeKind.Gunbreaker, 1, null) { Gunbreaker = new(1, 0) });
+        world.SetStatuses([new(player, NoMercyStatus, player, 15_000, 1)]);
+        if (level >= 76)
+            world.PutOnRecast(BloodfestId, 0);
+        var attempts = Run(world, 2_000);
+        Assert.Equal(expected, Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Fact]
+    public void LargePackSkipsSonicBreakAndStillUsesAreaBurst()
+    {
+        var attempts = Run(World(enemies: 6), 23_000);
+        Assert.Contains(attempts, a => a.ActualId == DoubleDownId);
+        Assert.Contains(attempts, a => a.ActualId == LionHeartId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is SonicBreakId or GnashingFangId or BurstStrikeId);
     }
 
     [Fact]
@@ -391,6 +455,216 @@ public sealed class GunbreakerCombatRunTests
                 Assert.Equal(new MitigationAction(new("heart-of-stone"), ActionTarget.ForObjectId(ally.ObjectId)), action);
             else
                 Assert.Null(action);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void EarlyBossTankBusterPreparesLongCooldownThenStacksHeartOfCorundum()
+    {
+        const uint rampartStatus = 1191;
+        const uint greatNebulaId = 36935;
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 16161 or 7531 or 16148).ToArray();
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false
+            };
+
+            ActionStateSnapshot[] BuildStates(bool rampartReady, bool corundumReady) =>
+                entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId switch { 16161 => HeartOfCorundumId, 16148 => greatNebulaId, _ => entry.CanonicalId },
+                    IsUnlocked = true,
+                    IsUsable = entry.CanonicalId switch { 7531 => rampartReady, 16161 => corundumReady, _ => true }
+                }).ToArray();
+
+            CombatFrame BuildFrame(long sampledAtMs, bool rampartReady, bool corundumReady, StatusSnapshot[] statuses) =>
+                default(CombatFrame) with
+                {
+                    Header = new(sampledAtMs, 1, 1),
+                    Player = default(PlayerSnapshot) with
+                    {
+                        JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, CurrentHp = 100_000, MaxHp = 100_000
+                    },
+                    Entities = new[] { boss },
+                    Statuses = statuses,
+                    ActionStates = BuildStates(rampartReady, corundumReady)
+                };
+
+            var request = new MitigationRequest(Enemy, 1000, 4_500);
+
+            // remaining = 4_000ms > 2_400ms：先开启铁壁并标记 IsPreparation；若铁壁不可用则顺延大星云。
+            var openRampart = rotation.ResolveTankBusterMitigation(BuildFrame(500, rampartReady: true, corundumReady: true, []), request, 1);
+            Assert.Equal("rampart", openRampart?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, openRampart?.Target);
+            Assert.True(openRampart?.IsPreparation);
+
+            var openNebula = rotation.ResolveTankBusterMitigation(BuildFrame(500, rampartReady: false, corundumReady: true, []), request, 1);
+            Assert.Equal("nebula", openNebula?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, openNebula?.Target);
+            Assert.True(openNebula?.IsPreparation);
+
+            // remaining = 3_000ms > 2_400ms 且已有铁壁覆盖：暂不提前交短减。
+            var wait = rotation.ResolveTankBusterMitigation(
+                BuildFrame(1_500, rampartReady: false, corundumReady: true, [new StatusSnapshot(1, rampartStatus, 1, 15_000, 1)]),
+                request, 1);
+            Assert.Null(wait);
+
+            // remaining = 2_000ms <= 2_400ms：在长减覆盖下叠加刚玉之心。
+            var stackShort = rotation.ResolveTankBusterMitigation(
+                BuildFrame(2_500, rampartReady: false, corundumReady: true, [new StatusSnapshot(1, rampartStatus, 1, 14_000, 1)]),
+                request, 1);
+            Assert.Equal("heart-of-stone", stackShort?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, stackShort?.Target);
+            Assert.False(stackShort?.IsPreparation);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PersonalMitigationHoldsCorundumForIncomingBossCastYetPreservesEmergencyThresholds()
+    {
+        const uint camouflageId = 16140;
+        const uint rampartId = 7531;
+        const uint nebulaId = 16148;
+        const uint greatNebulaId = 36935;
+        const uint auroraStatus = 1835;
+        const uint superbolideStatus = 1836;
+
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a =>
+                a.CanonicalId is SuperbolideId or AuroraId or HeartOfStoneId or camouflageId or rampartId or nebulaId).ToArray();
+
+            CombatFrame BuildFrame(uint hpPercent, long castRemainingMs, bool auroraReady, StatusSnapshot[] statuses) =>
+                default(CombatFrame) with
+                {
+                    Header = new(500, 1, 1),
+                    AutoMitigationEnabled = true,
+                    Encounter = default(EncounterSnapshot) with { InCombat = true },
+                    Player = default(PlayerSnapshot) with
+                    {
+                        JobId = JobId.Gunbreaker,
+                        IsDead = false,
+                        ObjectId = 1,
+                        Level = 100,
+                        CurrentHp = hpPercent * 1_000,
+                        MaxHp = 100_000
+                    },
+                    Entities = new[]
+                    {
+                        Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+                        {
+                            IsBoss = true,
+                            IsDummy = false,
+                            InCombat = true,
+                            IsCasting = true,
+                            IsCastInterruptible = false,
+                            CastActionId = 9999,
+                            CastRemainingMs = castRemainingMs,
+                            CastTargetObjectId = 1
+                        }
+                    },
+                    Statuses = statuses,
+                    ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                    {
+                        ActionKey = entry.Key,
+                        Availability = Availability.Available,
+                        CanonicalId = entry.CanonicalId,
+                        ResolvedId = entry.CanonicalId switch
+                        {
+                            HeartOfStoneId => HeartOfCorundumId,
+                            nebulaId => greatNebulaId,
+                            _ => entry.CanonicalId
+                        },
+                        IsUnlocked = true,
+                        IsUsable = entry.CanonicalId != AuroraId || auroraReady
+                    }).ToArray()
+                };
+
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            // hp = 60% 且 Boss 4_000ms 定向死刑读条中：暂留刚玉之心与长减。
+            var held = rotation.Resolve(BuildFrame(60, 4_000, auroraReady: false, []), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, held.Outcome);
+
+            // hp = 10% 极危血量：即使存在 4_000ms Boss 死刑读条，仍依次触发超火流星、极光、刚玉之心。
+            var superbolide = rotation.Resolve(BuildFrame(10, 4_000, auroraReady: true, []), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, superbolide.Outcome);
+            Assert.Equal("superbolide", superbolide.Intent.ActionKey.Value);
+
+            var aurora = rotation.Resolve(
+                BuildFrame(10, 4_000, auroraReady: true, [new StatusSnapshot(1, superbolideStatus, 1, 8_000, 1)]),
+                ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, aurora.Outcome);
+            Assert.Equal("aurora", aurora.Intent.ActionKey.Value);
+
+            var corundum = rotation.Resolve(
+                BuildFrame(10, 4_000, auroraReady: true,
+                    [new StatusSnapshot(1, superbolideStatus, 1, 8_000, 1), new StatusSnapshot(1, auroraStatus, 1, 15_000, 1)]),
+                ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, corundum.Outcome);
+            Assert.Equal("heart-of-stone", corundum.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void HighSeverityRaidwideStacksReprisalAndHeartOfLight()
+    {
+        const uint heartOfLightStatus = 1839;
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is ReprisalId or HeartOfLightId).ToArray();
+
+            CombatFrame BuildFrame(bool reprisalReady, StatusSnapshot[] statuses) =>
+                default(CombatFrame) with
+                {
+                    Header = new(500, 1, 1),
+                    Player = default(PlayerSnapshot) with
+                    {
+                        JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    },
+                    Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000).Snapshot },
+                    Statuses = statuses,
+                    ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                    {
+                        ActionKey = entry.Key,
+                        Availability = Availability.Available,
+                        CanonicalId = entry.CanonicalId,
+                        ResolvedId = entry.CanonicalId,
+                        IsUnlocked = true,
+                        IsUsable = entry.CanonicalId != ReprisalId || reprisalReady
+                    }).ToArray()
+                };
+
+            var request = new MitigationRequest(Enemy, 1000, 2_500) { Severity = TimelineEventSeverity.High };
+
+            var reprisal = rotation.ResolveMitigation(BuildFrame(reprisalReady: true, []), request, 1);
+            Assert.Equal("reprisal", reprisal?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, reprisal?.Target);
+            Assert.True(reprisal?.IsPreparation);
+
+            var heartOfLight = rotation.ResolveMitigation(
+                BuildFrame(reprisalReady: false, [new StatusSnapshot(Enemy, ReprisalStatus, 1, 10_000, 1)]),
+                request, 1);
+            Assert.Equal("heart-of-light", heartOfLight?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, heartOfLight?.Target);
+            Assert.False(heartOfLight?.IsPreparation);
+
+            var bothCovered = rotation.ResolveMitigation(
+                BuildFrame(reprisalReady: false,
+                    [new StatusSnapshot(Enemy, ReprisalStatus, 1, 10_000, 1), new StatusSnapshot(1, heartOfLightStatus, 1, 10_000, 1)]),
+                request, 1);
+            Assert.Null(bothCovered);
             return true;
         });
     }

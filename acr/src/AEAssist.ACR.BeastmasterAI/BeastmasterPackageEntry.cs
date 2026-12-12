@@ -49,6 +49,7 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
         var debugState = new BeastmasterDebugState();
+        var defense = new BeastmasterDefense();
         var debugPanel = new BeastmasterDebugPanel(debugState);
 
         return Rotation.Create()
@@ -59,16 +60,18 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
             .Command(BeastmasterCommands.CommandBattlehorn2, BeastmasterCommands.Battlehorn2, BeastmasterCommands.SpecBattlehorn2)
             .Command(BeastmasterCommands.CommandBattlehorn3, BeastmasterCommands.Battlehorn3, BeastmasterCommands.SpecBattlehorn3)
             .Command(BeastmasterCommands.CommandMitSelfBorrow, BeastmasterCommands.MitSelfBorrow, BeastmasterCommands.SpecMitSelfBorrow)
-            .Mitigation(BeastmasterDefense.Mitigation)
+            .Mitigation(defense.Mitigation)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                defense.Reset();
             })
             .OnUpdate((frame, _) =>
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Observe(frame);
+                defense.Observe(frame);
             })
             .Resolver(ResolverLane.Pull, "beastmaster-pull", (frame, context) =>
             {
@@ -84,7 +87,7 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
             })
             .Resolver(ResolverLane.Gcd, "beastmaster-gcd", (frame, context) =>
             {
-                var result = BeastmasterPolicy.Gcd(frame, context, _timeline);
+                var result = BeastmasterPolicy.Gcd(frame, context, defense, _timeline);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "bst-gcd", in result);
                 return result;
             })

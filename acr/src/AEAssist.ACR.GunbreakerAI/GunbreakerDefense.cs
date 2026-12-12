@@ -11,6 +11,11 @@ internal static class GunbreakerDefense
 {
     private const int AllyEmergencyHp = 50;
 
+    private static readonly uint[] ShortStatuses = [HeartOfStoneStatus, HeartOfCorundumStatus, ClarityOfCorundumStatus];
+    private static readonly uint[] MajorStatuses = [NebulaStatus, GreatNebulaStatus];
+    private static readonly uint[] InvulnStatuses = [SuperbolideStatus];
+    private static readonly uint[] PartyShieldStatuses = [HeartOfLightStatus];
+
     public static ResolverResult? Personal(ICombatFrame frame)
     {
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
@@ -22,21 +27,37 @@ internal static class GunbreakerDefense
         if (hp <= 70 && !HasStatus(frame, AuroraStatus) && Ready(frame, Aurora))
             return SelfOgcd(Aurora);
 
-        if (hp <= 75 && !HasStatus(frame, HeartOfStoneStatus) && !HasStatus(frame, HeartOfCorundumStatus)
+        if (hp <= 75
+            && (hp <= 40 || !TankMitigationQuery.ShouldHoldShortCooldownForBuster(frame))
+            && !HasStatus(frame, HeartOfStoneStatus)
+            && !HasStatus(frame, HeartOfCorundumStatus)
             && Ready(frame, HeartOfStone))
+        {
             return SelfOgcd(HeartOfStone);
+        }
 
-        if (HasStatus(frame, SuperbolideStatus) || HasStatus(frame, RampartStatus)
-            || HasStatus(frame, NebulaStatus) || HasStatus(frame, GreatNebulaStatus)
-            || HasStatus(frame, CamouflageStatus))
+        if (HasStatus(frame, SuperbolideStatus)
+            || HasStatus(frame, RampartStatus)
+            || HasStatus(frame, NebulaStatus)
+            || HasStatus(frame, GreatNebulaStatus)
+            || HasStatus(frame, CamouflageStatus)
+            || HasStatus(frame, HeartOfStoneStatus)
+            || HasStatus(frame, HeartOfCorundumStatus)
+            || TankMitigationQuery.RecentlyUsedAnyDefensive(frame, HeartOfStone, Rampart, Nebula, 1_500)
+            || FrameQuery.RecentlyUsedAction(frame, Camouflage.Key, 1_500))
+        {
+            return null;
+        }
+
+        if (TankMitigationQuery.HasBossCastThreat(frame))
             return null;
 
-        if (hp <= 35 && Ready(frame, Nebula))
-            return SelfOgcd(Nebula);
+        if (hp <= 55 && Ready(frame, Camouflage))
+            return SelfOgcd(Camouflage);
         if (hp <= 50 && Ready(frame, Rampart))
             return SelfOgcd(Rampart);
-        if (hp <= 60 && Ready(frame, Camouflage))
-            return SelfOgcd(Camouflage);
+        if (hp <= 25 && Ready(frame, Nebula))
+            return SelfOgcd(Nebula);
         return null;
     }
 
@@ -87,17 +108,15 @@ internal static class GunbreakerDefense
         if (!TryLevel(frame, out _))
             return null;
 
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        if (remaining <= 0
-            || CoversImpact(FrameQuery.Status(frame, frame.Player.ObjectId, HeartOfLightStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, request.CasterObjectId, ReprisalStatus), remaining))
-            return null;
-
-        if (Ready(frame, Reprisal) && TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster)
-            && frame.Player.PositionYalms is { } position && new AoeCircle(position, CircleRadius).Contains(caster))
-            return new(Reprisal.Key, ActionTarget.Self);
-
-        return Ready(frame, HeartOfLight) ? new(HeartOfLight.Key, ActionTarget.Self) : null;
+        return TankMitigationPlanner.SelectPartyMitigation(
+            frame,
+            request,
+            Reprisal,
+            ReprisalStatus,
+            HeartOfLight,
+            PartyShieldStatuses,
+            allowPartyShield: true,
+            CircleRadius);
     }
 
     public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
@@ -128,34 +147,28 @@ internal static class GunbreakerDefense
             return null;
         }
 
-        if (CoversImpact(FrameQuery.Status(frame, player, HeartOfStoneStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, HeartOfCorundumStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, ClarityOfCorundumStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, RampartStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, NebulaStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, GreatNebulaStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, CamouflageStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, SuperbolideStatus), remaining))
-            return null;
-
-        if (Ready(frame, HeartOfStone))
-            return new(HeartOfStone.Key, ActionTarget.Self);
-        if (Ready(frame, Rampart))
-            return new(Rampart.Key, ActionTarget.Self);
-        if (Ready(frame, Nebula))
-            return new(Nebula.Key, ActionTarget.Self);
-        return Ready(frame, Camouflage) ? new(Camouflage.Key, ActionTarget.Self) : null;
+        return TankMitigationPlanner.SelectSelfTankBuster(
+            frame,
+            in request,
+            new TankSelfMitigationSet
+            {
+                ShortAction = HeartOfStone,
+                ShortStatuses = ShortStatuses,
+                RampartAction = Rampart,
+                RampartStatus = RampartStatus,
+                MajorAction = Nebula,
+                MajorStatuses = MajorStatuses,
+                SecondaryAction = Camouflage,
+                SecondaryStatus = CamouflageStatus,
+                InvulnAction = Superbolide,
+                InvulnStatuses = InvulnStatuses
+            });
     }
-
-    private static bool CoversImpact(StatusSnapshot? status, long untilImpact) =>
-        status is { } active && (active.RemainingMs is null || active.RemainingMs > untilImpact);
 
     private static bool CanUseHeartOfStone(ICombatFrame frame, byte level) =>
         level >= HeartOfStoneLevel && FrameQuery.ActionReadyForExplicitTarget(frame, HeartOfStone.Key);
 
     private static bool CanProtectAllyWithCorundum(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact) =>
-        !CoversImpact(FrameQuery.Status(frame, member.ObjectId, HeartOfStoneStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, HeartOfCorundumStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, ClarityOfCorundumStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, SuperbolideStatus), untilImpact);
+        !TankMitigationQuery.HasAnyStatusCoveringImpact(frame, member.ObjectId, ShortStatuses, untilImpact)
+        && !TankMitigationQuery.HasAnyTankInvulnCovering(frame, member.ObjectId, untilImpact);
 }

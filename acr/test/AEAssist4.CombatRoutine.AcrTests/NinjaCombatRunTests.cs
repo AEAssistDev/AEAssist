@@ -88,7 +88,8 @@ public sealed class NinjaCombatRunTests
     [InlineData(100, new uint[] { SpinningEdgeId, GustSlashId, ArmorCrushId }, KunaisBaneId)]
     public void LevelSyncChoosesAvailableComboNinjutsuAndBurstActions(byte level, uint[] expectedCombo, uint? expectedKeyAction)
     {
-        var attempts = Run(World(level), 26_000);
+        // 满级完整爆发含生杀、天地人和雷兽，模拟器中第三段连击在 28.2 秒落位。
+        var attempts = Run(World(level), level == 100 ? 30_000 : 26_000);
         var comboActions = attempts.Where(a => a.ActualId is SpinningEdgeId or GustSlashId or AeolianEdgeId or ArmorCrushId);
         Assert.Equal(expectedCombo, comboActions.Take(expectedCombo.Length).Select(a => a.ActualId));
         if (expectedKeyAction is { } expectedId)
@@ -115,6 +116,57 @@ public sealed class NinjaCombatRunTests
         Assert.Contains(attempts, a => a.ActualId == BunshinId);
         Assert.Contains(attempts, a => a.ActualId == FleetingRaijuId);
         Assert.Contains(attempts, a => a.ActualId == PhantomKamaitachiId);
+    }
+
+    [Theory]
+    [InlineData(1, TcjFumaId, TcjRaitonId, TcjSuitonId)]
+    [InlineData(4, 18875u, 18876u, 18880u)]
+    public void TenChiJinFollowsSealsEvenWhenAllStepsAppearReady(int enemies, uint first, uint second, uint third)
+    {
+        var world = World(enemies: enemies);
+        world.SetStatuses([new(world.Player.ObjectId, 1186, world.Player.ObjectId, 6000, 0)]);
+        var attempts = Run(world, 3500);
+        Assert.Equal(new[] { first, second, third }, attempts.Where(a => a.ActualId is >= 18873 and <= 18881).Select(a => a.ActualId));
+    }
+
+    [Theory]
+    [InlineData(45, 501u)]
+    [InlineData(57, 3848u)]
+    public void CompletedMudraUsesClientSealOrder(byte seals, uint status)
+    {
+        var world = World();
+        world.SetStatuses([new(world.Player.ObjectId, MudraStatusId, world.Player.ObjectId, 5000, seals)]);
+        var attempts = Run(world, 900);
+        Assert.Equal(NinjutsuId, attempts[0].ActualId);
+        Assert.True(world.TryGetStatus(status, (uint)world.Player.ObjectId, out _));
+    }
+
+    [Fact]
+    public void SecondBurstPreparesSuitonAgainAfterFirstShadowWalkerIsConsumed()
+    {
+        var world = World();
+        Run(world, 90_000);
+        // 调度快照仅保留最近的尝试，90 秒可能已覆盖第一轮。按完整落地记录核对。
+        var ids = world.UseLog.Select(a => a.ActionId).ToArray();
+        var first = Array.IndexOf(ids, KunaisBaneId);
+        Assert.True(first >= 0);
+        var second = Array.IndexOf(ids, KunaisBaneId, first + 1);
+        Assert.True(second > first, string.Join(",", ids));
+        var seals = ids[(first + 1)..second].Where(id => id is TenId or ChiId or JinId or NinjutsuId);
+        Assert.Equal(new[] { TenId, ChiId, JinId, NinjutsuId }, seals.TakeLast(4));
+    }
+
+    [Fact]
+    public void KassatsuUsesEnhancedMudraWithBothChargesSpent()
+    {
+        var world = World();
+        SpendMudraCharges(world);
+        world.SetStatuses([new(Enemy, KunaisBaneStatusId, world.Player.ObjectId, 12_000, 1)]);
+        var attempts = Run(world, 8500);
+        var index = Array.FindIndex(attempts, a => a.ActualId == KassatsuId);
+        Assert.True(index >= 0);
+        Assert.Equal(new[] { TenId, JinId, NinjutsuId }, attempts.Skip(index + 1)
+            .Where(a => a.ActualId is TenId or ChiId or JinId or NinjutsuId).Take(3).Select(a => a.ActualId));
     }
 
     [Fact]
@@ -149,6 +201,74 @@ public sealed class NinjaCombatRunTests
     }
 
     [Fact]
+    public void MeleeWeaponskillCancelsRaijuAndAreaComboGrantsTenNinki()
+    {
+        var world = World();
+        world.SetStatuses([new(world.Player.ObjectId, 2690, world.Player.ObjectId, 25_000, 2)]);
+        Use(world, DeathBlossomId, self: true);
+        Assert.False(world.TryGetStatus(2690, (uint)world.Player.ObjectId, out _));
+        Use(world, HakkeMujinsatsuId, self: true);
+        Assert.Equal(10, ReadGauge(world).Ninki);
+    }
+
+    [Theory]
+    [InlineData(77, 15)]
+    [InlineData(78, 20)]
+    [InlineData(84, 25)]
+    public void FinisherNinkiTracksSyncedTraits(byte level, int ninki)
+    {
+        var world = World(level);
+        Use(world, SpinningEdgeId);
+        Use(world, GustSlashId);
+        Use(world, ArmorCrushId);
+        Assert.Equal(ninki, ReadGauge(world).Ninki);
+    }
+
+    [Fact]
+    public void RaijuIsSpentBeforeResumingGustSlashCombo()
+    {
+        var world = World();
+        SpendMudraCharges(world);
+        Use(world, SpinningEdgeId);
+        Use(world, GustSlashId);
+        world.SetStatuses([new(world.Player.ObjectId, 2690, world.Player.ObjectId, 25_000, 1)]);
+        var attempts = RunWithFrames(world, 1_000, (_, _) => App.Resolve<ICombatRoutineService>().IsBurstEnabled = false);
+        Assert.Equal(FleetingRaijuId, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Fact]
+    public void FinalComboWithoutKazematoiStillUsesArmorCrush()
+    {
+        var world = World();
+        SpendMudraCharges(world);
+        Use(world, SpinningEdgeId);
+        Use(world, GustSlashId);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 100_000 });
+        var schedule = new TimelineSchedule(lengthMs: 105_000, segments: [], dotBlacklist: [], targets: [], burstWindows: []);
+        var attempts = RunWithTimeline(world, schedule, 1_000, (scenario, elapsed) =>
+        {
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 100_000 + elapsed });
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsBurstEnabled = false;
+        });
+        Assert.Equal(ArmorCrushId, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Theory]
+    [InlineData(90, false, DeathBlossomId)]
+    [InlineData(100, false, SpinningEdgeId)]
+    [InlineData(100, true, DeathBlossomId)]
+    public void ThreeTargetFillerAccountsForLevelAndDoton(byte level, bool doton, uint expected)
+    {
+        var world = World(level, enemies: 3);
+        SpendMudraCharges(world);
+        if (doton)
+            world.SetStatuses([new(world.Player.ObjectId, 501, world.Player.ObjectId, 15_000, 1)]);
+        var attempts = Run(world, 1_000);
+        Assert.Equal(expected, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Fact]
     public void AreaPackUsesDeathBlossomHakkeAndHellfrogWhileAoeDisableKeepsSingleTarget()
     {
         var aoeAttempts = Run(World(enemies: 4), 22_000);
@@ -179,10 +299,11 @@ public sealed class NinjaCombatRunTests
     }
 
     [Theory]
+    [InlineData(null, false)]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void CountdownSuitonIsOptInAndHonorsCancellation(bool enabled, bool cancelled)
+    public void CountdownSuitonDefaultsOnAndHonorsCancellation(bool? enabled, bool cancelled)
     {
         var world = World();
         world.SetEncounter(world.Encounter with { CountdownRemainingMs = 6000, InCombat = false, CombatElapsedMs = null });
@@ -196,9 +317,9 @@ public sealed class NinjaCombatRunTests
         {
             if (cancelled && elapsed == 2000)
                 scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
-        }, ("countdown-pull", enabled));
+        }, enabled is { } value ? [("countdown-pull", value)] : []);
 
-        if (enabled && !cancelled)
+        if (enabled != false && !cancelled)
         {
             var suiton = Assert.Single(attempts, a => a.ActualId == NinjutsuId && a.SubmittedAtMs < 6000);
             Assert.InRange(suiton.SubmittedAtMs, 4000, 5999);
@@ -351,6 +472,15 @@ public sealed class NinjaCombatRunTests
         Assert.Equal("nin.debug", result.Item3);
     }
 
+    private static void SpendMudraCharges(SimulatedCombatWorld world)
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            Use(world, TenId, self: true);
+            Use(world, NinjutsuId);
+        }
+    }
+
     private static NinjaGauge ReadGauge(SimulatedCombatWorld world)
     {
         Assert.True(world.TryReadGauge(out var gauge));
@@ -392,6 +522,10 @@ public sealed class NinjaCombatRunTests
 
     private static ActionAttempt[] RunWithFrames(SimulatedCombatWorld world, int duration,
         Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
+        RunWithTimeline(world, null, duration, beforeFrame, toggles);
+
+    private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
+        Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
         InRotation(world, (host, loaded) =>
         {
             var ui = loaded.Ui;
@@ -415,9 +549,10 @@ public sealed class NinjaCombatRunTests
             return combat.Snapshot.Attempts
                 .Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
                 .ToArray();
-        });
+        }, timeline);
 
-    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run)
+    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
+        TimelineSchedule? timeline = null)
     {
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
@@ -427,6 +562,13 @@ public sealed class NinjaCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                overrides.AddSingleton<ICombatTimeline>(new StaticTimeline(timeline));
+            }
         });
 
         try
@@ -465,6 +607,12 @@ public sealed class NinjaCombatRunTests
         Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
 
     /// <summary>离线空热键输入替身。</summary>
+    private sealed class StaticTimeline(TimelineSchedule schedule) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => schedule;
+        public TimelinePhaseState PhaseState => default;
+    }
+
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
     {
         private static readonly HashSet<int> NoKeys = [];

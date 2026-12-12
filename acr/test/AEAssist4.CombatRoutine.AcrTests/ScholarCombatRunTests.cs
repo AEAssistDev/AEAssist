@@ -56,6 +56,41 @@ public sealed class ScholarCombatRunTests
     }
 
     [Fact]
+    public void FourTargetsReceiveBiolysisBeforeArtOfWar()
+    {
+        var world = World();
+        var enemies = Enumerable.Range(0, 4).Select(i => Hostile(Enemy + (ulong)i, 1 + i)).ToArray();
+        world.SetEntities([Self(), .. enemies]);
+        world.SetEnemyList(enemies.Select(e => e.Snapshot.ObjectId).ToArray());
+
+        var run = Run(world, 14_000);
+
+        var firstArt = run.First(a => a.ActualId == 25866u);
+        foreach (var enemy in enemies)
+            Assert.Contains(run, a => a.ActualId == 16540u && a.TargetObjectId == enemy.Snapshot.ObjectId
+                && a.SubmittedAtMs < firstArt.SubmittedAtMs);
+    }
+
+    [Theory]
+    [InlineData(100, 5, 60_000)]
+    [InlineData(100, 4, 18_000)]
+    [InlineData(90, 4, 60_000)]
+    public void ArtOfWarWinsWhenBiolysisCannotRepayItsGcd(byte level, int count, int duration)
+    {
+        var world = World(level);
+        var enemies = Enumerable.Range(0, count).Select(i => Hostile(Enemy + (ulong)i, 1 + i)).ToArray();
+        world.SetEntities([Self(), .. enemies]);
+        world.SetEnemyList(enemies.Select(e => e.Snapshot.ObjectId).ToArray());
+        var timeline = new TimelineSchedule(duration, [], [], [], []);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 2_000, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 25866u);
+        Assert.DoesNotContain(run, a => a.ActualId == 16540u);
+    }
+
+    [Fact]
     public void AetherflowRestoresMpAndEnergyDrainGrantsFairyGauge()
     {
         var world = World();
@@ -295,6 +330,15 @@ public sealed class ScholarCombatRunTests
             var multiHit = new MitigationRequest(0, 0, 4_000) { MarkerKind = DamageMarkerKind.MultiHitStack, MarkerTargetObjectId = ally.ObjectId };
             var multiAction = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, multiHit, combat.Snapshot.Epoch));
             Assert.Equal("summon-seraph", multiAction.ActionKey.Value);
+            Assert.True(multiAction.IsPreparation);
+            var summoned = frame with
+            {
+                Header = new(1_500, 1, 1),
+                JobGauge = new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 50, 20_000, ScholarDismissedFairy.None) { HasPet = true } }
+            };
+            var shield = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(summoned, multiHit, epoch));
+            Assert.Equal("consolation", shield.ActionKey.Value);
+            Assert.False(shield.IsPreparation);
 
             var stack = new MitigationRequest(0, 0, 4_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = ally.ObjectId };
             var stackAction = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, stack, combat.Snapshot.Epoch));
@@ -378,6 +422,34 @@ public sealed class ScholarCombatRunTests
         return Assert.IsType<ScholarGauge>(payload.Scholar);
     }
 
+    [Fact]
+    public void ReservesAetherflowAndSkipsDissipationBeforeIncomingHighRaidwideAndPreMitigatesTankBuster()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 4);
+        var timeline = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [new TimelineBurstWindow(0, 25_000, TimelineBurstMode.Allowed)],
+            [
+                new TimelineEncounterEvent("tb-1", 1_000, 9001, "Buster", 2_500, 3_500,
+                    TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High),
+                new TimelineEncounterEvent("rw-1", 3_000, 9002, "Heavy Raidwide", 3_000, 6_000,
+                    TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High)
+            ]);
+        var world = World(100, tank);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 0 });
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 0, 0, ScholarDismissedFairy.None) { HasPet = true } });
+
+        var run = Run(world, 4_500, mitigate: true, heal: true, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 7434u && a.TargetObjectId == tank.ObjectId);
+        Assert.Contains(run, a => a.ActualId == 188u);
+        Assert.DoesNotContain(run, a => a.ActualId == 3587u);
+        Assert.True(run.Count(a => a.ActualId == 167u) <= 2, "Expected at least 1 Aetherflow stack reserved for incoming High raidwide.");
+    }
+
     private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
     {
         var pack = JobCatalog.For(JobId.Scholar)!;
@@ -403,9 +475,12 @@ public sealed class ScholarCombatRunTests
             combat.IsBurstEnabled = burstEnabled;
             combat.IsAoeEnabled = aoeEnabled;
             combat.IsEnabled = true;
+            var trackElapsed = world.Encounter.CombatElapsedMs == 0;
             for (var elapsed = 0; elapsed < duration; elapsed += 100)
             {
                 world.Advance(100);
+                if (trackElapsed)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
                 host.MockFramework.TriggerFrame();
                 host.MockFramework.TriggerFrame();
             }

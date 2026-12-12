@@ -18,7 +18,7 @@
 
 ## 减伤、控制面命令与设置
 
-- **自动减伤（`ReaperMitigation` + 个人自保）**：响应宿主团伤请求时优先对 10 码内施法者施放 `牵制`（Lv98+ 持续 15s），目标已覆盖或不可达时在命中前 `5s` 内补 `神秘纹`（守护纹 10% 护盾，Lv84+ 破盾转全队 `活性纹`）。开启宿主自动减伤时，血量 `<= 45%` 用 `内丹`、`<= 65%` 用 `浴血`。
+- **自动减伤（`ReaperMitigation` + 个人自保）**：响应宿主团伤请求时优先对 10 码内施法者施放 `牵制`（Lv98+ 持续 15s），目标已覆盖或不可达时在命中前 `5s` 内补 `神秘纹`（守护纹 10% 护盾，Lv84+ 破盾转全队 `活性纹`）。开启宿主自动减伤时，血量 `<= 65%` 且附近有敌人时使用 `浴血`。
 - **标准化命名命令（含 `CommandSpec`）**：`mit.party.feint`、`mit.self.arcane_crest`、`util.true_north`、`util.anti_kb`。
 - **UI 与设置（`ReaperSettings` + `ReaperDebugPanel`）**：`AcrStandardUiBuilder` 注册 `countdown-pull`（倒计时结束前 1.4s 预读 `勾刃`）、`auto-soulsow`（脱战自动 `播魂种`）、`potion`（爆发窗口力量药）及 4 个控制面热键；独立 `ReaperDebugPanel` 实时展示灵魂/魂衣进度条、夜游魂/虚空魂、死亡烙印、神秘环、暴食与最近 24 条决策轨迹。
 

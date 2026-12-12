@@ -304,13 +304,15 @@ public sealed partial class SimulatedCombatWorld
         var damageMultiplier = DamageMultiplierFor(statusTarget);
         var guaranteedHit = spec.GuaranteedCriticalDirectHit
             && (spec.GuaranteedCriticalDirectHitStatus == 0 || OwnsStatus(spec.GuaranteedCriticalDirectHitStatus));
+        var guaranteedCrit = spec.GuaranteedCriticalHitStatus != 0 && OwnsStatus(spec.GuaranteedCriticalHitStatus);
         if (!spec.AoeFromSelf)
             for (var hit = 0; hit < hits; hit++)
-                DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget, guaranteedHit: guaranteedHit);
+                DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget,
+                    guaranteedHit: guaranteedHit, guaranteedCrit: guaranteedCrit);
         // AoE：范围内其余敌对实体各吃一份同样的直伤；圆形与扇形共用范围状态的命中判定。
         // 单体动作（半径 0）与圈内没有别的目标时，这一行什么都不做，读数与没有这段代码逐位相同。
         if (spec.AoeRadiusYalms > 0f)
-            DealAoeSplash(actionId, potency, hits, statusTarget, spec, guaranteedHit);
+            DealAoeSplash(actionId, potency, hits, statusTarget, spec, guaranteedHit, guaranteedCrit);
 
         // 消耗放在伤害结算之后：段数与威力取档要看到这一发落下时身上还挂着的那条状态。
         // 先消耗会把"纷乱箭的 3 段"算成 1 段，而那时没有任何东西会红——伤害只是变小了。
