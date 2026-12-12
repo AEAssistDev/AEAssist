@@ -41,6 +41,7 @@ public sealed class DancerCombatRunTests
     private const uint ShieldSambaId = 16012;
     private const uint FlourishId = 16013;
     private const uint ImprovisationId = 16014;
+    private const uint ImprovisedFinishId = 25789;
     private const uint CuringWaltzId = 16015;
     private const uint TillanaId = 25790;
     private const uint FanDanceIVId = 25791;
@@ -55,6 +56,8 @@ public sealed class DancerCombatRunTests
     private const uint StandardFinishStatus = 1821;
     private const uint TechnicalFinishStatus = 1822;
     private const uint ClosedPositionStatus = 1823;
+    private const uint ImprovisationStatus = 1827;
+    private const uint ImprovisedFinishStatus = 2697;
     private const uint TacticianStatus = 1951;
 
     [Fact]
@@ -248,6 +251,193 @@ public sealed class DancerCombatRunTests
             host.MockFramework.TriggerFrame();
             var covered = frozen.Mitigation!(combat.Snapshot.LastFrame, ctx, new MitigationRequest(Enemy, 1, combat.Snapshot.LastFrame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
             Assert.Null(covered);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void MitigationFallsBackToImprovisationWhenShieldSambaOnCooldown()
+    {
+        var pack = JobCatalog.For(JobId.Dancer)!;
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(PackageDirectory(), "DancerAI.dll"));
+        var packageType = asm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var frozen = package.CreateRotation(info.RotationId).Freeze();
+
+        var world = World(100, Ally(FirstAlly, 2, JobId.Warrior, JobRole.Tank));
+        world.PutOnRecast(ShieldSambaId, 0);
+        world.PutOnRecast(TechnicalStepId, 0);
+        world.PutOnRecast(StandardStepId, 0);
+        InRotation(world, mitigate: true, (host, combat, _) =>
+        {
+            combat.IsEnabled = true;
+            world.Advance(100);
+            host.MockFramework.TriggerFrame();
+            var frame = combat.Snapshot.LastFrame;
+            var ctx = new TestCallbackContext();
+
+            var improvAction = frozen.Mitigation!(frame, ctx, new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
+            Assert.NotNull(improvAction);
+            Assert.Equal("improvisation", improvAction!.Value.ActionKey.Value);
+
+            // 停手引导即兴表演期间遇到团伤时，自动减伤打断引导并补即兴表演结束套盾。
+            world.SetEntities([Self(), PartyEntity(Ally(FirstAlly, 2, JobId.Warrior, JobRole.Tank))]);
+            world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, ImprovisationStatus, world.Player.ObjectId, 12_000, 1)]);
+            world.Advance(1_000);
+            host.MockFramework.TriggerFrame();
+            var finishAction = frozen.Mitigation!(combat.Snapshot.LastFrame, ctx, new MitigationRequest(Enemy, 1, combat.Snapshot.LastFrame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
+            Assert.NotNull(finishAction);
+            Assert.Equal("improvised-finish", finishAction!.Value.ActionKey.Value);
+            return 0;
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AutoImprovisationWeavesInFillerAndRespectsToggle(bool autoImprovisation)
+    {
+        var world = World(100);
+        // 跳过开场技巧舞步爆发期，直接进入纯填充窗口验证 120s 即兴表演双插与开关控制。
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+
+        InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            var loadedRotation = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
+            loadedRotation.Ui.SetControl("auto-improvisation", SettingValue.FromBool(autoImprovisation));
+            loadedRotation.Ui.PublishFrame();
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < 12_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            var ids = world.UseLog.Select(x => x.ActionId).ToArray();
+            if (autoImprovisation)
+            {
+                var improvIndex = Array.IndexOf(ids, ImprovisationId);
+                var finishIndex = Array.IndexOf(ids, ImprovisedFinishId);
+                Assert.True(improvIndex >= 0, "Expected Improvisation to be used during filler.");
+                Assert.True(finishIndex > improvIndex, "Expected Improvised Finish immediately after Improvisation.");
+                Assert.True(world.TryGetStatus(ImprovisedFinishStatus, (uint)world.Player.ObjectId, out long _));
+            }
+            else
+            {
+                Assert.DoesNotContain(ImprovisationId, ids);
+                Assert.DoesNotContain(ImprovisedFinishId, ids);
+            }
+
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void DowntimeChannelsImprovisationAndFinishesWhenTargetBecomesAttackable()
+    {
+        var world = World(100);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 20_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        // Boss 暂时不可选中（停手空窗）。
+        world.SetEntities([
+            Self(),
+            Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000, dummy: true, inCombat: true) with
+            {
+                Snapshot = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000, dummy: true, inCombat: true).Snapshot with
+                {
+                    IsTargetable = false
+                }
+            }
+        ]);
+
+        InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            var loadedRotation = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
+            loadedRotation.Ui.SetControl("auto-improvisation", SettingValue.FromBool(true));
+            loadedRotation.Ui.PublishFrame();
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < 4_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Contains(world.UseLog, x => x.ActionId == ImprovisationId);
+            Assert.True(world.TryGetStatus(ImprovisationStatus, (uint)world.Player.ObjectId, out long _));
+            Assert.DoesNotContain(world.UseLog, x => x.ActionId == ImprovisedFinishId);
+
+            // Boss 恢复可选中后立即接即兴表演结束套盾，再恢复常规战技。
+            world.SetEntities([Self(), Hostile(Enemy, 3, dummy: true)]);
+            for (var elapsed = 0; elapsed < 3_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.Contains(world.UseLog, x => x.ActionId == ImprovisedFinishId);
+            Assert.True(world.TryGetStatus(ImprovisedFinishStatus, (uint)world.Player.ObjectId, out long _));
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void CountdownOpenerWaitsWhenOutOfFinishRangeEarlyAndCompletesOnApproach()
+    {
+        var ally = Ally(FirstAlly, 2, JobId.Dragoon, JobRole.MeleeDps);
+        var world = World(100, ally);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 16_000 });
+        world.SetEntities([
+            Entity(SimulatedPlayer.Default.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100_000, inCombat: false),
+            Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(20, 0, 0), 100_000, dummy: true, inCombat: false),
+            PartyEntity(ally)
+        ]);
+
+        InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            combat.IsEnabled = true;
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+
+            for (long elapsed = 0; elapsed <= 16_400; elapsed += 200)
+            {
+                if (elapsed == 13_000)
+                {
+                    world.SetEntities([
+                        Entity(SimulatedPlayer.Default.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100_000, inCombat: false),
+                        Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000, dummy: true, inCombat: false),
+                        PartyEntity(ally)
+                    ]);
+                }
+
+                world.Advance(200);
+                if (elapsed >= 16_000 && world.Encounter.InCombat != true)
+                {
+                    world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
+                }
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            var ids = world.UseLog.Select(x => x.ActionId).ToArray();
+            Assert.Contains(StandardStepId, ids);
+            Assert.Contains(DoubleStandardFinishId, ids);
+            Assert.True(world.TryGetStatus(StandardFinishStatus, (uint)world.Player.ObjectId, out long _));
+            Assert.Equal(0u, world.LastFailureActionId);
             return 0;
         });
     }

@@ -52,9 +52,9 @@ internal sealed class BossModRebornIpc : IDisposable
 
         var now = frame.Header.SampledAtMs;
         var raidwide = ImpactAt(now, Read(ref _timelineRaidwide, "BossMod.Timeline.NextRaidwideIn"),
-            Read(ref _predictedRaidwide, "BossMod.Hints.NextRaidwideDamageIn"));
+            Read(ref _predictedRaidwide, "BossMod.Hints.NextRaidwideDamageIn"), IncomingDamageMitigation.LeadMs);
         var tankBuster = ImpactAt(now, Read(ref _timelineTankBuster, "BossMod.Timeline.NextTankbusterIn"),
-            Read(ref _predictedTankBuster, "BossMod.Hints.NextTankbusterDamageIn"));
+            Read(ref _predictedTankBuster, "BossMod.Hints.NextTankbusterDamageIn"), IncomingDamageMitigation.TankBusterLeadMs);
         return (raidwide, holdCasts, tankBuster, maxCastTimeMs);
     }
 
@@ -117,14 +117,14 @@ internal sealed class BossModRebornIpc : IDisposable
         }
     }
 
-    private static long Normalize(float? seconds) =>
-        seconds is > 0 and <= IncomingDamageMitigation.LeadMs / 1000f
+    private static long Normalize(float? seconds, long leadMs) =>
+        seconds is > 0 && seconds.Value <= leadMs / 1000f
             ? (long)Math.Round(seconds.Value * 1000d)
             : long.MaxValue;
 
-    private static long? ImpactAt(long now, float? timeline, float? prediction)
+    private static long? ImpactAt(long now, float? timeline, float? prediction, long leadMs)
     {
-        var remaining = Math.Min(Normalize(timeline), Normalize(prediction));
+        var remaining = Math.Min(Normalize(timeline, leadMs), Normalize(prediction, leadMs));
         return remaining == long.MaxValue ? null : now + remaining;
     }
 }

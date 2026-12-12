@@ -286,19 +286,17 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var inBurst = emboldenLeft > 0 || raidBuffLeft > 0 || fightEnding;
         var swordplay = Stacks(frame, MagickedSwordplayStatus);
         var combo = frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? comboId : 0u;
-        var inMeleeCombo = combo == EnchantedRiposte.CanonicalId || combo == EnchantedZwerchhau.CanonicalId
-            || combo == EnchantedMoulinet.CanonicalId || combo == EnchantedMoulinetDeux.CanonicalId;
+        var inCombo = combo != 0 || gauge.ManaStacks > 0;
 
-        // 1. 鼓励：避开队友同源鼓励与时间轴禁爆发/停手窗口。
+        // 1. 鼓励：避开队友同源鼓励与时间轴禁爆发/停手窗口，开窗即织入以覆盖整轮近战与能力技爆发。
         if (emboldenReady && !waitForAllyEmbolden && !timelineBurstHold && !downtimeBurstHold
-            && fightRemainingMs > 8_000
-            && (frame.ExecutionWindow.SecondHalfOpen || frame.ExecutionWindow.CanSubmitIdleOgcd))
+            && fightRemainingMs > 8_000)
             return SelfAbility(Embolden, allowIdle: true);
 
         // 2. 魔元化：优先对齐鼓励爆发，不覆盖活跃魔法剑术或近战连击，防止魔元溢出。
         var manaHigh = Math.Min(gauge.WhiteMana, gauge.BlackMana) >= 50 && Math.Max(gauge.WhiteMana, gauge.BlackMana) >= 82;
         var alignEmbolden = emboldenLeft > 0 || emboldenCd <= ManaficationEmboldenAlignMs || frame.BurstDisabled || fightEnding;
-        if (!frame.BurstDisabled && level >= ManaficationLevel && swordplay == 0 && !inMeleeCombo && !manaHigh
+        if (!frame.BurstDisabled && level >= ManaficationLevel && swordplay == 0 && !inCombo && !manaHigh
             && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 8_000
             && alignEmbolden && !waitForAllyEmbolden && Ready(frame, Manafication))
             return SelfAbility(Manafication);

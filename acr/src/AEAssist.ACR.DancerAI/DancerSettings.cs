@@ -10,6 +10,7 @@ internal static class DancerSettings
 {
     public const string AutoPull = DancerOpener.AutoPull;
     public const string AutoPartner = "auto-partner";
+    public const string AutoImprovisation = "auto-improvisation";
 
     public const string HotkeyShieldSamba = "mit.party.shield_samba";
     public const string HotkeyImprovisation = "mit.party.improvisation";
@@ -41,6 +42,14 @@ internal static class DancerSettings
                 defaultValue: true,
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
                 descriptionKey: "ai.dnc.auto_partner_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                AutoImprovisation,
+                "ai.dnc.auto_improvisation", // 自动即兴表演（120s）
+                "ai.dnc.short.auto_improvisation", // 自动即兴
+                defaultValue: true,
+                sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
+                descriptionKey: "ai.dnc.auto_improvisation_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyShieldSamba,

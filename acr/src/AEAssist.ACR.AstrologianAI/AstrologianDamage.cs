@@ -209,14 +209,25 @@ internal static class AstrologianDamage
         var shouldDraw = drawReady && !hasUnspentOffensiveCard;
 
         ResolverResult? detonateResult = null;
-        if (!frame.AoeDisabled && ShouldDetonateEarthlyStar(frame, divinationActive, hasPartySupport, nextBurstInMs, fightRemainingMs, nextDowntimeInMs))
-            detonateResult = AstrologianHealing.TryDetonateEarthlyStar(frame);
+        if (!frame.AoeDisabled && ShouldDetonateEarthlyStar(
+                frame,
+                timeline,
+                timelineNowMs,
+                divinationActive,
+                hasPartySupport,
+                nextBurstInMs,
+                fightRemainingMs,
+                nextDowntimeInMs))
+        {
+            detonateResult = AstrologianHealing.TryDetonateEarthlyStar(frame, allowImmatureEmergency: true);
+        }
 
         Vector3? starLocation = null;
         if (!frame.AoeDisabled
             && AstrologianHealing.CanPlaceEarthlyStar(frame)
             && fightRemainingMs >= 4_000
-            && nextDowntimeInMs >= 4_000)
+            && nextDowntimeInMs >= 4_000
+            && ShouldPlaceEarthlyStarForDamage(frame, timeline, timelineNowMs, fightRemainingMs))
         {
             starLocation = ResolveStarLocation(frame, in target);
         }
@@ -278,8 +289,27 @@ internal static class AstrologianDamage
         return resolvedId != LadyOfCrownsId && gauge?.CrownCard == AstrologianCard.Lord;
     }
 
+    private static bool ShouldPlaceEarthlyStarForDamage(
+        ICombatFrame frame,
+        AcrTimelineView timeline,
+        long timelineNowMs,
+        long fightRemainingMs)
+    {
+        // 若时间轴已预告未来 19.5~26s 有团伤而现在放地星刚好 20s 到期白白错失，则稍等几秒再放以兼顾巨星群抬。
+        if (fightRemainingMs > 30_000
+            && HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 26_000, out var soonestImpactInMs, out _, out _, TimelineEventSeverity.Medium)
+            && soonestImpactInMs is > 19_500 and <= 26_000)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     private static bool ShouldDetonateEarthlyStar(
         ICombatFrame frame,
+        AcrTimelineView timeline,
+        long timelineNowMs,
         bool divinationActive,
         bool hasPartySupport,
         long nextBurstInMs,
@@ -302,6 +332,15 @@ internal static class AstrologianDamage
             return true;
         if (!inGiantPhase)
             return false;
+
+        // 若未来 8s 内有时间轴/读条团伤且巨星在伤害落地后仍不会过期，则留到吃伤后再炸掉这口 720 威力群抬。
+        if (!divinationActive
+            && !hasPartySupport
+            && HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 8_000, out var soonestImpactInMs, out _, out _)
+            && starRemaining > soonestImpactInMs + 1_200)
+        {
+            return false;
+        }
 
         return divinationActive || hasPartySupport || starRemaining <= 3_500 || nextBurstInMs > 12_000;
     }

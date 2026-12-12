@@ -97,6 +97,11 @@ public static class NinjaActionTable
                 Level = TenChiJinLevel,
                 Potency = 500
             },
+            SimulatedActionSpec.Gcd(TcjFumaJin.CanonicalId, recastMs: TcjGcdRecastMs, rangeYalms: NinjutsuLongReach) with
+            {
+                Level = TenChiJinLevel,
+                Potency = 500
+            },
             SimulatedActionSpec.Gcd(TcjKaton.CanonicalId, recastMs: TcjGcdRecastMs, rangeYalms: RangedReach) with
             {
                 Level = TenChiJinLevel,
@@ -248,7 +253,9 @@ public static class NinjaActionTable
                 Level = TenChiJinLevel,
                 RecastGroup = TenChiJinRecastGroup,
                 Preconditions = [LacksStatus(KassatsuStatus), LacksStatus(MudraStatus), LacksStatus(TenChiJinStatus)],
-                AppliedStatuses = level >= TenriJindoLevel ? [SelfStatus(TenriJindoReadyStatus, 30_000)] : null
+                AppliedStatuses = level >= TenriJindoLevel
+                    ? [SelfStatus(TenChiJinStatus, 6_000, 0), SelfStatus(TenriJindoReadyStatus, 30_000)]
+                    : [SelfStatus(TenChiJinStatus, 6_000, 0)]
             },
             SimulatedActionSpec.Ogcd(TenriJindo.CanonicalId, recastMs: 1000, rangeYalms: RangedReach) with
             {

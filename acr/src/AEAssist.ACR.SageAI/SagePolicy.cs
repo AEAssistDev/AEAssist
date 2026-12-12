@@ -101,27 +101,27 @@ internal sealed class SagePolicy
         var heal = context.ReadBool(SageSettings.Heal);
         var autoKardia = context.ReadBool(SageSettings.AutoKardia);
         var gauge = frame.JobGauge?.Sage;
+        var timelineNowMs = GetTimelineNowMs(frame);
 
         if (frame.ExecutionWindow.CanSubmitOgcd
-            && SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: true) is not null)
+            && SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: true, _timeline, timelineNowMs) is not null)
         {
             return ResolverResult.NoDecision;
         }
 
-        if (heal && SageHealing.Gcd(frame, level, allies, gauge, emergencyOnly: true) is { } emergency)
+        if (heal && SageHealing.Gcd(frame, level, allies, gauge, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
         if (context.ReadBool(SageSettings.Esuna) && SageCleanse.Select(frame, allies) is { } cleanse)
             return cleanse;
-        if (heal && SageHealing.Gcd(frame, level, allies, gauge, emergencyOnly: false) is { } healing)
+        if (heal && SageHealing.Gcd(frame, level, allies, gauge, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
             return healing;
 
-        var timelineNowMs = GetTimelineNowMs(frame);
         if (SageDamage.Gcd(frame, level, gauge, _timeline, timelineNowMs) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
             if (SageDamage.Ogcd(frame, level, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
@@ -141,8 +141,9 @@ internal sealed class SagePolicy
         var heal = context.ReadBool(SageSettings.Heal);
         var autoKardia = context.ReadBool(SageSettings.AutoKardia);
         var gauge = frame.JobGauge?.Sage;
-        var result = SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false)
-            ?? SageDamage.Ogcd(frame, level, _timeline, GetTimelineNowMs(frame));
+        var timelineNowMs = GetTimelineNowMs(frame);
+        var result = SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false, _timeline, timelineNowMs)
+            ?? SageDamage.Ogcd(frame, level, _timeline, timelineNowMs);
 
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sge-ogcd", result.Intent.ActionKey);

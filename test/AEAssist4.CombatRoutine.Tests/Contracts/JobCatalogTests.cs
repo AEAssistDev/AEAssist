@@ -64,4 +64,35 @@ public sealed class JobCatalogTests
         world.Reset();
         Assert.True(world.TryReadGaugeField(SimulatedGaugeFieldId.Repertoire, out _));
     }
+
+    [Fact]
+    public void BlackMageProbeTrackerSuppressesEnochianCountdownSpam()
+    {
+        var tracker = JobCatalog.For(JobId.BlackMage)!.Client.CreateProbeTracker();
+        var sink = new RecordingProbeSink();
+
+        JobProbeContext ContextAt(long nowMs, BlackMageGauge gauge) => new()
+        {
+            Trigger = JobProbeTrigger.Frame,
+            NowMs = nowMs,
+            HasGauge = true,
+            Gauge = new(JobGaugeKind.BlackMage, 1, null) { BlackMage = gauge }
+        };
+
+        tracker.Observe(ContextAt(100, new(0, 0, 3, 0, 0, 29_000, false, false, true, true)), sink);
+        tracker.Observe(ContextAt(200, new(0, 0, 3, 0, 0, 28_900, false, false, true, true)), sink);
+        tracker.Observe(ContextAt(300, new(0, 0, 3, 0, 0, 28_800, false, false, true, true)), sink);
+        Assert.Single(sink.Lines);
+
+        // 星极魂变化应重新记录一次，天语刷新（剩余时间回升）也应记录一次。
+        tracker.Observe(ContextAt(400, new(0, 0, 3, 0, 1, 28_800, false, false, true, true)), sink);
+        tracker.Observe(ContextAt(500, new(0, 0, 3, 0, 1, 30_000, false, false, true, true)), sink);
+        Assert.Equal(3, sink.Lines.Count);
+    }
+
+    private sealed class RecordingProbeSink : IJobProbeSink
+    {
+        public List<(string Channel, string Line)> Lines { get; } = [];
+        public void Append(string channel, string line) => Lines.Add((channel, line));
+    }
 }

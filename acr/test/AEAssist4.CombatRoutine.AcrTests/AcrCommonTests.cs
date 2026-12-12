@@ -681,6 +681,91 @@ public sealed class AcrCommonTests
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
+    [Fact]
+    public void AcrTimelineViewAndHealerThreatQueryInspectGlobalPhaseAndLiveCastsZeroAlloc()
+    {
+        var globalEvent = new TimelineEncounterEvent(
+            "rw-global", 10_000, 5001, "Raidwide", 4_000, 14_000,
+            TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High);
+        var phaseEvent = new TimelineEncounterEvent(
+            "mh-p2", 2_000, 5002, "MultiHit", 3_000, 5_000,
+            TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.Lethal, "p2");
+        var tbEvent = new TimelineEncounterEvent(
+            "tb-p2", 8_000, 5003, "Buster", 4_000, 12_000,
+            TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p2");
+
+        var graph = new TimelinePhaseGraph(
+            "p2",
+            [new TimelinePhase("p2", "Phase 2", null, [], [phaseEvent, tbEvent], [], [])]);
+
+        var schedule = new TimelineSchedule(
+            lengthMs: 120_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [],
+            events: [globalEvent],
+            phaseGraph: graph);
+
+        var timeline = new PhaseTimeline(schedule, new TimelinePhaseState("p2", 1_500, 1));
+        var view = new AcrTimelineView();
+        view.Refresh(timeline);
+
+        var nextParty = view.NextEncounterEventInMs(2_000, TimelineEventKindMask.PartyDamage, out var nextEv);
+        Assert.Equal(3_500L, nextParty);
+        Assert.Equal("mh-p2", nextEv?.Id);
+        Assert.True(view.TryMatchCastEvent(5001, out var matchedGlobal));
+        Assert.Equal("rw-global", matchedGlobal?.Id);
+        Assert.True(view.TryMatchCastEvent(5003, out var matchedTb));
+        Assert.Equal("tb-p2", matchedTb?.Id);
+
+        var tank = new PartyMemberSnapshot(2, 20, JobId.Paladin, 100, 100_000, 100_000, 10_000, 10_000, false)
+        {
+            IsTargetable = true,
+            HitboxRadiusYalms = 0.5f,
+            PositionYalms = new(3, 0, 0),
+            Role = JobRole.Tank
+        };
+        var boss = HostileEntity(TargetId, new(0, 0, 8)) with
+        {
+            IsBoss = true,
+            IsCasting = true,
+            CastActionId = 5003,
+            CastRemainingMs = 2_800,
+            CastTargetObjectId = 20
+        };
+        var frame = BaseFrame() with
+        {
+            Header = new(1_000, 1, 1),
+            Player = BasePlayer(JobId.Astrologian, 100, isDead: false),
+            Party = new[] { tank },
+            Entities = new[] { boss, HostileEntity(20, new(3, 0, 0)) with { Category = CombatEntityCategory.PartyMember, IsHostile = false } }
+        };
+
+        ICombatFrame ifaceFrame = frame;
+        Assert.True(HealerThreatQuery.HasIncomingPartyDamage(ifaceFrame, view, 2_000, 4_000, out var impactMs, out var kind, out var severity));
+        Assert.Equal(3_500L, impactMs);
+        Assert.Equal(TimelineEncounterEventKind.MultiHit, kind);
+        Assert.Equal(TimelineEventSeverity.Lethal, severity);
+
+        Assert.True(HealerThreatQuery.TryFindIncomingTankBuster(ifaceFrame, view, 2_000, 4_500, 30f, out var tbTarget, out var tbImpact, out var tbType));
+        Assert.Equal(20ul, tbTarget);
+        Assert.Equal(2_800L, tbImpact);
+        Assert.Equal(TimelineDamageType.Physical, tbType);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        view.Refresh(timeline);
+        HealerThreatQuery.HasIncomingPartyDamage(ifaceFrame, view, 2_000, 4_000, out _, out _, out _);
+        HealerThreatQuery.TryFindIncomingTankBuster(ifaceFrame, view, 2_000, 4_500, 30f, out _, out _, out _);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private sealed class PhaseTimeline(TimelineSchedule? schedule, TimelinePhaseState phaseState) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => schedule;
+        public TimelinePhaseState PhaseState => phaseState;
+    }
+
     private sealed class StaticTimeline(TimelineSchedule? schedule) : ICombatTimeline
     {
         public TimelineSchedule? Current => schedule;

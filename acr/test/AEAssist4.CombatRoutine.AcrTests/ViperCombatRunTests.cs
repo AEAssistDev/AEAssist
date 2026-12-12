@@ -212,7 +212,7 @@ public sealed class ViperCombatRunTests
         var player = world.Player.ObjectId;
         world.PutOnRecast(SerpentsIreId, 0);
 
-        var attempts = Run(world, 24_000);
+        var attempts = Run(world, 30_000);
 
         Assert.Contains(attempts, a => a.ActualId == VicepitId && a.TargetObjectId == player);
         Assert.Contains(attempts, a => a.ActualId == HuntersDenId && a.TargetObjectId == player);
@@ -358,6 +358,128 @@ public sealed class ViperCombatRunTests
         var reawaken = attempts.FirstOrDefaultReawaken();
         Assert.NotNull(reawaken);
         Assert.True(reawaken!.Value.SubmittedAtMs >= 3_000);
+    }
+
+    [Fact]
+    public void SoloDummyOpenerWeavesSerpentsIreAfterVicewinderAndSpendsResources()
+    {
+        var world = World();
+        var attempts = Run(world, 30_000);
+
+        var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId).ToArray();
+        Assert.True(gcds.Length >= 4);
+        Assert.Equal(new[] { VicewinderId, SwiftskinsCoilId, HuntersCoilId, ReawakenId }, gcds.Take(4));
+
+        var ire = Assert.Single(attempts, a => a.ActualId == SerpentsIreId);
+        var swiftskin = attempts.First(a => a.ActualId == SwiftskinsCoilId);
+        Assert.True(ire.SubmittedAtMs < swiftskin.SubmittedAtMs,
+            $"Expected Serpent's Ire ({ire.SubmittedAtMs}ms) to weave before Swiftskin's Coil ({swiftskin.SubmittedAtMs}ms).");
+
+        // 无团辅木桩场景应积极打出强碎灵蛇与飞蛇之尾，不长期囤积资源。
+        Assert.Equal(2, attempts.Count(a => a.ActualId == VicewinderId));
+        Assert.Contains(attempts, a => a.ActualId == UncoiledFuryId);
+    }
+
+    [Fact]
+    public void SerpentsIreWaitsForUncoiledFuryWhenRattlingCoilAtCap()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetStatuses([
+            new(player, HuntersInstinctStatus, player, 40_000, 1),
+            new(player, SwiftscaledStatus, player, 40_000, 1)
+        ]);
+        world.SetGauge(new(JobGaugeKind.Viper, 1, null) { Viper = new(3, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None) });
+        world.PutOnRecast(VicewinderId, 0);
+
+        var attempts = Run(world, 8_000);
+        var uncoiled = attempts.FirstOrDefault(a => a.ActualId == UncoiledFuryId);
+        var ire = attempts.FirstOrDefault(a => a.ActualId == SerpentsIreId);
+        Assert.NotEqual(default, uncoiled);
+        Assert.NotEqual(default, ire);
+        Assert.True(uncoiled.SubmittedAtMs < ire.SubmittedAtMs,
+            $"Expected Uncoiled Fury ({uncoiled.SubmittedAtMs}ms) to spend a coil before Serpent's Ire ({ire.SubmittedAtMs}ms).");
+    }
+
+    [Fact]
+    public void SwiftskinsCoilAndDenPrioritizeTwinbloodWhenVenomStatusIsDelayed()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var catalog = rotation.ActionCatalog.Entries;
+            var swiftskinsCoilKey = catalog.Single(e => e.CanonicalId == SwiftskinsCoilId).Key;
+            var swiftskinsDenKey = catalog.Single(e => e.CanonicalId == SwiftskinsDenId).Key;
+            var twinbloodBiteKey = catalog.Single(e => e.CanonicalId == TwinbloodBiteId).Key;
+            var twinbloodThreshKey = catalog.Single(e => e.CanonicalId == TwinbloodThreshId).Key;
+
+            static ActionStateSnapshot ReadyState(ActionCatalogEntry entry) =>
+                default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId, IsUnlocked = true, IsUsable = true, IsOffCooldown = true
+                };
+
+            var singleActionStates = catalog
+                .Where(e => e.CanonicalId is TwinfangBiteId or TwinbloodBiteId)
+                .Select(ReadyState)
+                .ToArray();
+            var aoeActionStates = catalog
+                .Where(e => e.CanonicalId is TwinfangThreshId or TwinbloodThreshId)
+                .Select(ReadyState)
+                .ToArray();
+
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(1_500, 10, 1),
+                Encounter = default(EncounterSnapshot) with { InCombat = true },
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.Viper, IsDead = false, ObjectId = 1, Level = 100,
+                    PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
+                },
+                CurrentTarget = new CurrentTargetSnapshot(Enemy),
+                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot }
+            };
+
+            // 单体：第 2 段疾速盘蛇后 DreadCombo 已归零，且延迟状态下尚无威能 buff，仍应先打双牙乱击。
+            var singleFrame = baseFrame with
+            {
+                ActionStates = singleActionStates,
+                JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
+                {
+                    Viper = new ViperGauge(1, 10, 0, ViperDreadCombo.None, ViperSerpentCombo.None)
+                },
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, swiftskinsCoilKey, SwiftskinsCoilId,
+                        1, Enemy, null, 1_000, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            var singleResult = rotation.Resolve(singleFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, singleResult.Outcome);
+            Assert.Equal(twinbloodBiteKey, singleResult.Intent.ActionKey);
+
+            // 群体：疾速盘蝰后状态延迟时同样应先打双牙乱闪。
+            var aoeFrame = baseFrame with
+            {
+                ActionStates = aoeActionStates,
+                JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
+                {
+                    Viper = new ViperGauge(1, 10, 0, ViperDreadCombo.SwiftskinsDen, ViperSerpentCombo.None)
+                },
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(2, new AttemptId(1, 2), null, swiftskinsDenKey, SwiftskinsDenId,
+                        1, null, null, 1_000, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            var aoeResult = rotation.Resolve(aoeFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, aoeResult.Outcome);
+            Assert.Equal(twinbloodThreshKey, aoeResult.Intent.ActionKey);
+            return true;
+        });
     }
 
     private static uint ResolveCommandActionId(LoadedRotation loaded, CombatFrame frame, string commandName)

@@ -396,6 +396,216 @@ public sealed class GunbreakerCombatRunTests
     }
 
     [Fact]
+    public void EarlyBossTankBusterPreparesLongCooldownThenStacksHeartOfCorundum()
+    {
+        const uint rampartStatus = 1191;
+        const uint greatNebulaId = 36935;
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 16161 or 7531 or 16148).ToArray();
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false
+            };
+
+            ActionStateSnapshot[] BuildStates(bool rampartReady, bool corundumReady) =>
+                entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId switch { 16161 => HeartOfCorundumId, 16148 => greatNebulaId, _ => entry.CanonicalId },
+                    IsUnlocked = true,
+                    IsUsable = entry.CanonicalId switch { 7531 => rampartReady, 16161 => corundumReady, _ => true }
+                }).ToArray();
+
+            CombatFrame BuildFrame(long sampledAtMs, bool rampartReady, bool corundumReady, StatusSnapshot[] statuses) =>
+                default(CombatFrame) with
+                {
+                    Header = new(sampledAtMs, 1, 1),
+                    Player = default(PlayerSnapshot) with
+                    {
+                        JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, CurrentHp = 100_000, MaxHp = 100_000
+                    },
+                    Entities = new[] { boss },
+                    Statuses = statuses,
+                    ActionStates = BuildStates(rampartReady, corundumReady)
+                };
+
+            var request = new MitigationRequest(Enemy, 1000, 4_500);
+
+            // remaining = 4_000ms > 2_400ms：先开启铁壁并标记 IsPreparation；若铁壁不可用则顺延大星云。
+            var openRampart = rotation.ResolveTankBusterMitigation(BuildFrame(500, rampartReady: true, corundumReady: true, []), request, 1);
+            Assert.Equal("rampart", openRampart?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, openRampart?.Target);
+            Assert.True(openRampart?.IsPreparation);
+
+            var openNebula = rotation.ResolveTankBusterMitigation(BuildFrame(500, rampartReady: false, corundumReady: true, []), request, 1);
+            Assert.Equal("nebula", openNebula?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, openNebula?.Target);
+            Assert.True(openNebula?.IsPreparation);
+
+            // remaining = 3_000ms > 2_400ms 且已有铁壁覆盖：暂不提前交短减。
+            var wait = rotation.ResolveTankBusterMitigation(
+                BuildFrame(1_500, rampartReady: false, corundumReady: true, [new StatusSnapshot(1, rampartStatus, 1, 15_000, 1)]),
+                request, 1);
+            Assert.Null(wait);
+
+            // remaining = 2_000ms <= 2_400ms：在长减覆盖下叠加刚玉之心。
+            var stackShort = rotation.ResolveTankBusterMitigation(
+                BuildFrame(2_500, rampartReady: false, corundumReady: true, [new StatusSnapshot(1, rampartStatus, 1, 14_000, 1)]),
+                request, 1);
+            Assert.Equal("heart-of-stone", stackShort?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, stackShort?.Target);
+            Assert.False(stackShort?.IsPreparation);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PersonalMitigationHoldsCorundumForIncomingBossCastYetPreservesEmergencyThresholds()
+    {
+        const uint camouflageId = 16140;
+        const uint rampartId = 7531;
+        const uint nebulaId = 16148;
+        const uint greatNebulaId = 36935;
+        const uint auroraStatus = 1835;
+        const uint superbolideStatus = 1836;
+
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a =>
+                a.CanonicalId is SuperbolideId or AuroraId or HeartOfStoneId or camouflageId or rampartId or nebulaId).ToArray();
+
+            CombatFrame BuildFrame(uint hpPercent, long castRemainingMs, bool auroraReady, StatusSnapshot[] statuses) =>
+                default(CombatFrame) with
+                {
+                    Header = new(500, 1, 1),
+                    AutoMitigationEnabled = true,
+                    Encounter = default(EncounterSnapshot) with { InCombat = true },
+                    Player = default(PlayerSnapshot) with
+                    {
+                        JobId = JobId.Gunbreaker,
+                        IsDead = false,
+                        ObjectId = 1,
+                        Level = 100,
+                        CurrentHp = hpPercent * 1_000,
+                        MaxHp = 100_000
+                    },
+                    Entities = new[]
+                    {
+                        Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+                        {
+                            IsBoss = true,
+                            IsDummy = false,
+                            InCombat = true,
+                            IsCasting = true,
+                            IsCastInterruptible = false,
+                            CastActionId = 9999,
+                            CastRemainingMs = castRemainingMs,
+                            CastTargetObjectId = 1
+                        }
+                    },
+                    Statuses = statuses,
+                    ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                    {
+                        ActionKey = entry.Key,
+                        Availability = Availability.Available,
+                        CanonicalId = entry.CanonicalId,
+                        ResolvedId = entry.CanonicalId switch
+                        {
+                            HeartOfStoneId => HeartOfCorundumId,
+                            nebulaId => greatNebulaId,
+                            _ => entry.CanonicalId
+                        },
+                        IsUnlocked = true,
+                        IsUsable = entry.CanonicalId != AuroraId || auroraReady
+                    }).ToArray()
+                };
+
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            // hp = 60% 且 Boss 4_000ms 定向死刑读条中：暂留刚玉之心与长减。
+            var held = rotation.Resolve(BuildFrame(60, 4_000, auroraReady: false, []), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, held.Outcome);
+
+            // hp = 10% 极危血量：即使存在 4_000ms Boss 死刑读条，仍依次触发超火流星、极光、刚玉之心。
+            var superbolide = rotation.Resolve(BuildFrame(10, 4_000, auroraReady: true, []), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, superbolide.Outcome);
+            Assert.Equal("superbolide", superbolide.Intent.ActionKey.Value);
+
+            var aurora = rotation.Resolve(
+                BuildFrame(10, 4_000, auroraReady: true, [new StatusSnapshot(1, superbolideStatus, 1, 8_000, 1)]),
+                ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, aurora.Outcome);
+            Assert.Equal("aurora", aurora.Intent.ActionKey.Value);
+
+            var corundum = rotation.Resolve(
+                BuildFrame(10, 4_000, auroraReady: true,
+                    [new StatusSnapshot(1, superbolideStatus, 1, 8_000, 1), new StatusSnapshot(1, auroraStatus, 1, 15_000, 1)]),
+                ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, corundum.Outcome);
+            Assert.Equal("heart-of-stone", corundum.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void HighSeverityRaidwideStacksReprisalAndHeartOfLight()
+    {
+        const uint heartOfLightStatus = 1839;
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is ReprisalId or HeartOfLightId).ToArray();
+
+            CombatFrame BuildFrame(bool reprisalReady, StatusSnapshot[] statuses) =>
+                default(CombatFrame) with
+                {
+                    Header = new(500, 1, 1),
+                    Player = default(PlayerSnapshot) with
+                    {
+                        JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    },
+                    Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000).Snapshot },
+                    Statuses = statuses,
+                    ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                    {
+                        ActionKey = entry.Key,
+                        Availability = Availability.Available,
+                        CanonicalId = entry.CanonicalId,
+                        ResolvedId = entry.CanonicalId,
+                        IsUnlocked = true,
+                        IsUsable = entry.CanonicalId != ReprisalId || reprisalReady
+                    }).ToArray()
+                };
+
+            var request = new MitigationRequest(Enemy, 1000, 2_500) { Severity = TimelineEventSeverity.High };
+
+            var reprisal = rotation.ResolveMitigation(BuildFrame(reprisalReady: true, []), request, 1);
+            Assert.Equal("reprisal", reprisal?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, reprisal?.Target);
+            Assert.True(reprisal?.IsPreparation);
+
+            var heartOfLight = rotation.ResolveMitigation(
+                BuildFrame(reprisalReady: false, [new StatusSnapshot(Enemy, ReprisalStatus, 1, 10_000, 1)]),
+                request, 1);
+            Assert.Equal("heart-of-light", heartOfLight?.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, heartOfLight?.Target);
+            Assert.False(heartOfLight?.IsPreparation);
+
+            var bothCovered = rotation.ResolveMitigation(
+                BuildFrame(reprisalReady: false,
+                    [new StatusSnapshot(Enemy, ReprisalStatus, 1, 10_000, 1), new StatusSnapshot(1, heartOfLightStatus, 1, 10_000, 1)]),
+                request, 1);
+            Assert.Null(bothCovered);
+            return true;
+        });
+    }
+
+    [Fact]
     public void HostMitigationControlsSelfDefenseAndRoyalGuardRemainsIndependent()
     {
         var world = World(hp: 10);

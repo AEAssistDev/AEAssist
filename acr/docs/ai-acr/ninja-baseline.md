@@ -25,7 +25,7 @@
   - `util.true_north`（真北）
   - `util.anti_kb`（亲疏自行）
 - **面板控件与热键（`NinjaSettings`）**：
-  - `countdown-pull`（倒计时预备水遁开怪，默认关闭）
+  - `countdown-pull`（倒计时预备水遁开怪，默认开启，仅首领或木桩）
   - `potion`（双数分钟爆发使用巧力药，默认关闭）
   - `auto-true-north`（自动真北身位补偿，默认开启）
 

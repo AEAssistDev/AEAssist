@@ -30,12 +30,13 @@
 - **面板设置（`DancerSettings`）**：
   - `countdown-pull`（倒计时双色标准舞步开怪，默认开启）
   - `auto-partner`（自动闭式舞姿，默认开启，按近战 > 远敏 > 法系 > 防护自动指定舞伴）
+  - `auto-improvisation`（自动即兴表演，默认开启：非爆发双插填充窗自动开启即兴表演并立刻转为即兴表演结束套盾；停手空窗自动引导并在临期或恢复可攻击时结束）
 - **标准化控制面命令（`DancerCommands`）**：
   - `mit.party.shield_samba`（防守之桑巴）
   - `mit.party.improvisation`（即兴表演 / 即兴表演结束）
   - `mit.party.curing_waltz`（治疗之华尔兹）
   - `util.anti_kb`（亲疏自行）
-- **自动减伤（`DancerMitigation`）**：识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴，其次在即兴表演期间转即兴表演结束或在临近命中且小队掉血时补治疗之华尔兹。
+- **自动减伤（`DancerMitigation`）**：识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴；若桑巴冷却且无远敏团减覆盖则补即兴表演并在下一窗口转即兴表演结束，或在临近命中且小队掉血时补治疗之华尔兹。
 - **时间轴与团辅感知**：通过 `AcrTimelineView` 消费 `BurstWindows`、停手窗口（`NextDowntimeInMs`）与终战倾泻（`FightRemainingMs <= 12s`），并结合 `RaidBuffQuery` 感知队友高增伤团辅。内置 `DancerJobDefinition` 对外提供 `esprit`、`feathers`、`completedSteps`、`isDancing`、`nextStepActionId` 五项时间轴与调试字段。
 
 ## 验证

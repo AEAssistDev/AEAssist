@@ -50,8 +50,10 @@ internal static class ViperPolicy
 
         var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
         var withinMelee = distance is <= MeleeRange;
+        var withinFollowup = distance is <= FollowupRange;
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
         var meleeReach = withinMelee || frame.IsActionTargetReachable(SteelFangs.Key, target.ObjectId) == true;
+        var followupReach = withinFollowup || meleeReach || frame.IsActionTargetReachable(DeathRattle.Key, target.ObjectId) == true;
 
         var aoeHits = CountAoeHits(frame);
         var aoe = aoeHits >= AoeThreshold || (!meleeReach && aoeHits > 0);
@@ -80,7 +82,7 @@ internal static class ViperPolicy
         // 1. 祖灵降临期间：只推进灵牙一式~四式与祖灵大蛇牙，并让每发传承能力技先落地。
         if (reawakenedMs > 0 && gauge.AnguineTribute > 0)
         {
-            if (HasPendingLegacyReady(frame, level, gauge, native) && reawakenedMs > gcdMs + ProcMarginMs)
+            if (HasPendingLegacyReady(frame, level, gauge, followupReach, native) && reawakenedMs > gcdMs + ProcMarginMs)
                 return ResolverResult.NoDecision;
 
             var reawakenGcd = PickReawakenedGcd(frame, level, gauge, target, meleeReach, native);
@@ -89,7 +91,7 @@ internal static class ViperPolicy
         }
 
         // 2. 防止双牙/蛇尾追击尚未打完就被下一段连击覆写（除临近停手/终战极急情况）。
-        if (HasPendingOgcdFollowup(frame, level, gauge, meleeReach, native))
+        if (HasPendingOgcdFollowup(frame, level, gauge, followupReach, native))
             return ResolverResult.NoDecision;
 
         // 3. 双刃盘蛇/盘蝰连段中途：必须先打完剩余盘蛇/盘蝰，避免被普通连击或飞蛇打断逻辑。
@@ -111,10 +113,12 @@ internal static class ViperPolicy
         }
 
         // 5. 祖灵降临入窗：
-        //    - 确保猛袭与疾速均已覆盖祖灵窗口（低等级未解锁对应 buff 时自动放行）
+        //    - 确保猛袭与疾速均已覆盖祖灵窗口（低等级未解锁对应 buff 时自动放行；预备状态临近过期时抢先开出避免浪费）
         //    - 祖灵降临预备临期 / 灵力即将溢出(>=90) / 团辅窗口内(或提前 2s 对齐灵牙进团辅) / 终战倾泻
         var buffsReadyForReawaken = (!needHuntersInstinct && huntersInstinctMs >= ReawakenBuffMinMs || level < HuntersStingLevel)
             && (!needSwiftscaled && swiftscaledMs >= ReawakenBuffMinMs || level < SwiftskinsStingLevel);
+        var readyToReawakenExpiring = readyToReawakenMs is > 0 and <= 2 * NormalRecastMs
+            && !needHuntersInstinct && !needSwiftscaled;
         var ireCd = FrameQuery.Action(frame, SerpentsIre.Key)?.CooldownRemainingMs ?? long.MaxValue;
         var reawakenUrgent = readyToReawakenMs is > 0 and <= 10_000
             || gauge.SerpentOffering >= SerpentOfferingCap - 10;
@@ -132,6 +136,7 @@ internal static class ViperPolicy
             && level >= ReawakenLevel
             && Ready(frame, Reawaken)
             && (dumpBeforeFightEnd
+                || readyToReawakenExpiring
                 || (buffsReadyForReawaken
                     && (reawakenUrgent || reawakenBurstWindow || reawakenFiller)))
             && !downtimeSoon)
@@ -139,30 +144,38 @@ internal static class ViperPolicy
             return IntentBuild.Gcd(Reawaken.Key, ActionTarget.Self);
         }
 
-        // 6. 灵力未进祖灵时，优先建立/补足即将断档的猛袭与疾速，或倾泻将溢出的飞蛇之魂。
+        // 6. 灵力未进祖灵时，优先建立/补足即将断档的猛袭与疾速，或倾泻将溢出的飞蛇之魂（无团辅场景积极打出高威力飞蛇之尾）。
         var viceState = FrameQuery.Action(frame, aoe ? Vicepit.Key : Vicewinder.Key);
         var viceNearCap = NearChargeCap(viceState, 3 * gcdMs);
         var coilAtCap = gauge.RattlingCoilStacks >= coilCap;
         var viceAvailable = (aoe && level >= VicepitLevel && Ready(frame, Vicepit))
             || (!aoe && level >= VicewinderLevel && Ready(frame, Vicewinder, native));
+        var comboLast = frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
+            || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
+        var buffsHealthyForCoil = (!needHuntersInstinct && huntersInstinctMs >= 10_000 || level < HuntersStingLevel)
+            && (!needSwiftscaled && swiftscaledMs >= 10_000 || level < SwiftskinsStingLevel);
 
-        // 飞蛇之魂满层时先打一次飞蛇之尾，避免强碎灵蛇/蛇灵气浪费层数。
+        var ireReadyWithoutOvercap = level >= SerpentsIreLevel
+            && Ready(frame, SerpentsIre)
+            && !HasStatus(frame, ReadyToReawakenStatus)
+            && !coilAtCap;
+
+        // 飞蛇之魂满层时先打一次飞蛇之尾，避免强碎灵蛇/蛇灵气浪费层数；无团辅/时间轴场景（蛇灵气未阻塞时）积极倾泻飞蛇之尾。
         if (gauge.RattlingCoilStacks > 0
             && Ready(frame, UncoiledFury, native)
             && (coilAtCap && (viceAvailable || FrameQuery.ActionReadySoon(frame, SerpentsIre.Key, 4 * gcdMs))
                 || dumpBeforeFightEnd
                 || downtimeSoon
-                || (!needHuntersInstinct && !needSwiftscaled && raid.RemainingMs > gcdMs)))
+                || (!needHuntersInstinct && !needSwiftscaled && raid.RemainingMs > gcdMs)
+                || (!hasPartyOrTimelineBurst && buffsHealthyForCoil && !comboNearFinish && !ireReadyWithoutOvercap)))
         {
             return IntentBuild.Gcd(UncoiledFury.Key, hostile);
         }
 
         // 7. 强碎灵蛇 / 强碎灵蝰（在无现成未完 1-2-3 第三段、不会溢出灵力/飞蛇之魂时插入）：
         //    - 起手无双 buff 时直接用来快速建立猛袭+疾速
-        //    - 充能即将溢出、或团辅窗口内、或终战倾泻
-        var comboLast = frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
-        var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
-            || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
+        //    - 充能即将溢出、团辅窗口内、无团辅场景随时倾泻或终战倾泻
         var offeringRoom = gauge.SerpentOffering <= SerpentOfferingCap - 10;
         if (viceAvailable
             && !coilAtCap
@@ -171,6 +184,7 @@ internal static class ViperPolicy
             && (needHuntersInstinct || needSwiftscaled
                 || viceNearCap
                 || dumpBeforeFightEnd
+                || !hasPartyOrTimelineBurst
                 || raid.RemainingMs > 2 * gcdMs))
         {
             return WeaponSkill(aoe ? Vicepit : Vicewinder, hostile);
@@ -217,20 +231,32 @@ internal static class ViperPolicy
         if (Ready(frame, UncoiledTwinblood, native) && HasStatus(frame, PoisedForTwinbloodStatus))
             return IntentBuild.Ogcd(UncoiledTwinblood.Key, target: hostile);
 
-        if (aoeHits > 0 && Ready(frame, TwinfangThresh) && HasStatus(frame, FellhuntersVenomStatus))
-            return SelfOgcd(TwinfangThresh);
-        if (aoeHits > 0 && Ready(frame, TwinbloodThresh) && HasStatus(frame, FellskinsVenomStatus))
-            return SelfOgcd(TwinbloodThresh);
-        if (aoeHits > 0 && Ready(frame, TwinfangThresh))
-            return SelfOgcd(TwinfangThresh);
-        if (aoeHits > 0 && Ready(frame, TwinbloodThresh))
-            return SelfOgcd(TwinbloodThresh);
+        if (aoeHits > 0)
+        {
+            if (Ready(frame, TwinfangThresh) && HasStatus(frame, FellhuntersVenomStatus))
+                return SelfOgcd(TwinfangThresh);
+            if (Ready(frame, TwinbloodThresh) && HasStatus(frame, FellskinsVenomStatus))
+                return SelfOgcd(TwinbloodThresh);
+            // 游戏客户端会在盘蝰刚打出时同时点亮双牙乱闪/连闪，而威能状态受动作命中延迟略晚才上身，需按前置盘蝰决定首插顺序。
+            if (PreferSwiftskinFollowup(frame, gauge, SwiftskinsDen.Key, HuntersDen.Key,
+                    ViperDreadCombo.SwiftskinsDen, TwinbloodThresh.Key, TwinfangThresh.Key)
+                && Ready(frame, TwinbloodThresh))
+                return SelfOgcd(TwinbloodThresh);
+            if (Ready(frame, TwinfangThresh))
+                return SelfOgcd(TwinfangThresh);
+            if (Ready(frame, TwinbloodThresh))
+                return SelfOgcd(TwinbloodThresh);
+        }
 
         if (followupReach)
         {
             if (Ready(frame, TwinfangBite, native) && HasStatus(frame, HuntersVenomStatus))
                 return IntentBuild.Ogcd(TwinfangBite.Key, target: hostile);
             if (Ready(frame, TwinbloodBite, native) && HasStatus(frame, SwiftskinsVenomStatus))
+                return IntentBuild.Ogcd(TwinbloodBite.Key, target: hostile);
+            if (PreferSwiftskinFollowup(frame, gauge, SwiftskinsCoil.Key, HuntersCoil.Key,
+                    ViperDreadCombo.SwiftskinsCoil, TwinbloodBite.Key, TwinfangBite.Key)
+                && Ready(frame, TwinbloodBite, native))
                 return IntentBuild.Ogcd(TwinbloodBite.Key, target: hostile);
             if (Ready(frame, TwinfangBite, native))
                 return IntentBuild.Ogcd(TwinfangBite.Key, target: hostile);
@@ -274,11 +300,15 @@ internal static class ViperPolicy
             || FrameQuery.RecentlyUsedAction(frame, SerpentsIre.Key, 20_000);
         var raid = ViperPartyBurst.Read(frame, target, timeline, nowMs, inOwnBurst);
 
-        var hasHuntersInstinct = level < HuntersStingLevel || HasStatus(frame, HuntersInstinctStatus);
-        var hasSwiftscaled = level < SwiftskinsStingLevel || HasStatus(frame, SwiftscaledStatus);
+        var hasPartyBuffer = RaidBuffQuery.HasPartyBuffer(frame);
         var ireWindowReady = raid.RemainingMs > 0
             || raid.ExpectedSoon(4_000)
-            || (!RaidBuffQuery.HasPartyBuffer(frame) && hasHuntersInstinct && hasSwiftscaled);
+            || !hasPartyBuffer;
+        var coilCap = level >= EnhancedRattleLevel ? RattlingCoilCap : BaseRattlingCoilCap;
+        var canGainCoilSafely = gauge.RattlingCoilStacks < coilCap
+            || raid.RemainingMs > 0
+            || frame.AoeDisabled
+            || fightRemainingMs <= 15_000;
 
         if (!frame.BurstDisabled
             && level >= SerpentsIreLevel
@@ -287,6 +317,7 @@ internal static class ViperPolicy
             && fightRemainingMs > FightEndDumpMs
             && Ready(frame, SerpentsIre)
             && !HasStatus(frame, ReadyToReawakenStatus)
+            && canGainCoilSafely
             && (meleeReach || distance <= RangedReach)
             && ireWindowReady)
         {
@@ -485,9 +516,9 @@ internal static class ViperPolicy
         return Ready(frame, SteelFangs, native) ? SteelFangs : null;
     }
 
-    private static bool HasPendingLegacyReady(ICombatFrame frame, byte level, in ViperGauge gauge, ulong? native)
+    private static bool HasPendingLegacyReady(ICombatFrame frame, byte level, in ViperGauge gauge, bool followupReach, ulong? native)
     {
-        if (level < LegacyLevel)
+        if (level < LegacyLevel || !followupReach)
             return false;
 
         return gauge.SerpentCombo switch
@@ -500,14 +531,14 @@ internal static class ViperPolicy
         };
     }
 
-    private static bool HasPendingOgcdFollowup(ICombatFrame frame, byte level, in ViperGauge gauge, bool meleeReach, ulong? native)
+    private static bool HasPendingOgcdFollowup(ICombatFrame frame, byte level, in ViperGauge gauge, bool followupReach, ulong? native)
     {
         if (HasStatus(frame, PoisedForTwinfangStatus) && Ready(frame, UncoiledTwinfang, native))
             return true;
         if (HasStatus(frame, PoisedForTwinbloodStatus) && Ready(frame, UncoiledTwinblood, native))
             return true;
 
-        if (meleeReach)
+        if (followupReach)
         {
             if (Ready(frame, TwinfangBite, native) || Ready(frame, TwinbloodBite, native))
                 return true;
@@ -524,6 +555,40 @@ internal static class ViperPolicy
         }
 
         return false;
+    }
+
+    private static bool PreferSwiftskinFollowup(
+        ICombatFrame frame,
+        in ViperGauge gauge,
+        ActionCatalogKey swiftskinTrigger,
+        ActionCatalogKey hunterTrigger,
+        ViperDreadCombo swiftskinDreadCombo,
+        ActionCatalogKey twinbloodFollowup,
+        ActionCatalogKey twinfangFollowup)
+    {
+        var sinceMs = frame.Header.SampledAtMs - 6_000;
+        long swiftskinSeq = 0, hunterSeq = 0, bloodSeq = 0, fangSeq = 0;
+
+        foreach (ref readonly var entry in frame.ExecutionHistory.Entries.Span)
+        {
+            if (entry.OccurredAtMs < sinceMs
+                || entry.State is not (ExecutionHistoryState.Submitted or ExecutionHistoryState.Confirmed))
+                continue;
+
+            if (entry.ActionKey == swiftskinTrigger && entry.Sequence > swiftskinSeq)
+                swiftskinSeq = entry.Sequence;
+            else if (entry.ActionKey == hunterTrigger && entry.Sequence > hunterSeq)
+                hunterSeq = entry.Sequence;
+            else if (entry.ActionKey == twinbloodFollowup && entry.Sequence > bloodSeq)
+                bloodSeq = entry.Sequence;
+            else if (entry.ActionKey == twinfangFollowup && entry.Sequence > fangSeq)
+                fangSeq = entry.Sequence;
+        }
+
+        if (swiftskinSeq > 0 || hunterSeq > 0)
+            return swiftskinSeq > hunterSeq && swiftskinSeq > bloodSeq && swiftskinSeq > fangSeq;
+
+        return gauge.DreadCombo == swiftskinDreadCombo;
     }
 
     private static bool IsTimelineBurstHeld(AcrTimelineView? timeline, long nowMs, long fightRemainingMs)

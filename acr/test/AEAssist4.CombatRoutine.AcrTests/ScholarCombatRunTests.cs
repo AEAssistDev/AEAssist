@@ -378,6 +378,34 @@ public sealed class ScholarCombatRunTests
         return Assert.IsType<ScholarGauge>(payload.Scholar);
     }
 
+    [Fact]
+    public void ReservesAetherflowAndSkipsDissipationBeforeIncomingHighRaidwideAndPreMitigatesTankBuster()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 4);
+        var timeline = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [new TimelineBurstWindow(0, 25_000, TimelineBurstMode.Allowed)],
+            [
+                new TimelineEncounterEvent("tb-1", 1_000, 9001, "Buster", 2_500, 3_500,
+                    TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High),
+                new TimelineEncounterEvent("rw-1", 3_000, 9002, "Heavy Raidwide", 3_000, 6_000,
+                    TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High)
+            ]);
+        var world = World(100, tank);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 0 });
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 0, 0, ScholarDismissedFairy.None) { HasPet = true } });
+
+        var run = Run(world, 4_500, mitigate: true, heal: true, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 7434u && a.TargetObjectId == tank.ObjectId);
+        Assert.Contains(run, a => a.ActualId == 188u);
+        Assert.DoesNotContain(run, a => a.ActualId == 3587u);
+        Assert.True(run.Count(a => a.ActualId == 167u) <= 2, "Expected at least 1 Aetherflow stack reserved for incoming High raidwide.");
+    }
+
     private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
     {
         var pack = JobCatalog.For(JobId.Scholar)!;
@@ -403,9 +431,12 @@ public sealed class ScholarCombatRunTests
             combat.IsBurstEnabled = burstEnabled;
             combat.IsAoeEnabled = aoeEnabled;
             combat.IsEnabled = true;
+            var trackElapsed = world.Encounter.CombatElapsedMs == 0;
             for (var elapsed = 0; elapsed < duration; elapsed += 100)
             {
                 world.Advance(100);
+                if (trackElapsed)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
                 host.MockFramework.TriggerFrame();
                 host.MockFramework.TriggerFrame();
             }

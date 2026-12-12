@@ -175,21 +175,27 @@ internal static class ScholarDamage
             ? 0L
             : aetherflowState?.CooldownRemainingMs ?? long.MaxValue;
 
-        // 4. 能量吸收倾泻：即将刷新以太超流前、终战/停手前、或处于连环计/团辅爆发内倾泻剩余以太超流。
+        var incomingHighParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 10_000, out var partyImpactMs, out _, out _, TimelineEventSeverity.High);
+        var reserveStackForHeal = heal && incomingHighParty && aetherflowCd > Math.Min(partyImpactMs + 1_500, 12_000) ? 1 : 0;
+
+        // 4. 能量吸收倾泻：即将刷新以太超流前、终战/停手前、或处于连环计/团辅爆发内倾泻剩余以太超流；高压团伤前保留 1 颗豆子给罩子/不屈。
         if (aetherflow > 0
             && Ready(frame, EnergyDrain)
             && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, EnergyDrain.Key), nativeTarget))
         {
             var dumpBeforeRefresh = aetherflowCd <= Math.Max(5_000L, aetherflow * 3_000L);
             var dumpBeforeEnd = fightRemainingMs <= 8_000 || nextDowntimeInMs <= 4_000;
-            var dumpInBurst = !frame.BurstDisabled && inBurstNow;
+            var dumpInBurst = !frame.BurstDisabled && inBurstNow && aetherflow > reserveStackForHeal;
             var dumpExcess = !heal && aetherflowCd <= 20_000;
 
             if (dumpBeforeRefresh || dumpBeforeEnd || dumpInBurst || dumpExcess)
                 return IntentBuild.Ogcd(EnergyDrain.Key, target: ActionTarget.ForObjectId(target.ObjectId));
         }
 
-        // 5. 转化：爆发内以太超流已耗尽、炽天未在场且小队健康时补充 3 层以太超流进爆发。
+        // 5. 转化：爆发内以太超流已耗尽、炽天未在场、小队健康且未来 20s 无高压团伤时补充 3 层以太超流进爆发。
+        var avoidDissipationForThreat = heal
+            && HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 20_000, out _, out var dKind, out var dSeverity, TimelineEventSeverity.Medium)
+            && (dSeverity >= TimelineEventSeverity.High || dKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed);
         if (!frame.BurstDisabled
             && frame.Encounter.InCombat == true
             && level >= 60
@@ -200,6 +206,7 @@ internal static class ScholarDamage
             && fightRemainingMs > 10_000
             && nextDowntimeInMs > 6_000
             && inBurstNow
+            && !avoidDissipationForThreat
             && (!heal || allies.Lowest is not { Hp: < DissipationHealthyHp })
             && Ready(frame, Dissipation))
         {

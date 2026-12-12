@@ -48,6 +48,7 @@ public sealed class DarkKnightCombatRunTests
     private const uint ShadowedVigilId = 36927;
     private const uint TheBlackestNightId = 7393;
     private const uint OblationId = 25754;
+    private const uint RampartId = 7531;
     private const uint LivingDeadId = 3638;
     private const uint GritId = 3629;
     private const uint ProvokeId = 7533;
@@ -57,7 +58,10 @@ public sealed class DarkKnightCombatRunTests
     private const uint Delirium1972Status = 1972;
     private const uint Delirium3836Status = 3836;
     private const uint ScornStatus = 3837;
+    private const uint DarkMindStatus = 746;
     private const uint TheBlackestNightStatus = 1178;
+    private const uint RampartStatus = 1191;
+    private const uint ReprisalStatus = 1193;
     private const uint OblationStatus = 2682;
 
     private static string BuiltDarkKnightDir =>
@@ -522,6 +526,225 @@ public sealed class DarkKnightCombatRunTests
 
             var action = rotation.ResolveTankBusterMitigation(frame, new MitigationRequest(Enemy, 1000, 2_500), 1);
             Assert.Equal(expected, action?.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(TimelineDamageType.Unknown, "rampart", RampartStatus)]
+    [InlineData(TimelineDamageType.Magical, "dark-mind", DarkMindStatus)]
+    public void EarlyBossTankBusterOpensPreparationLongCooldownAndStacksTbn(
+        TimelineDamageType damageType, string expectedEarlyKey, uint earlyStatusId)
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 7393 or 7531 or 3636 or 3634 or 25754);
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true, IsDummy = false, InCombat = true
+            };
+            var actionStates = entries.Select(entry => default(ActionStateSnapshot) with
+            {
+                ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                ResolvedId = entry.CanonicalId == 3636 ? ShadowedVigilId : entry.CanonicalId,
+                IsUnlocked = true, IsUsable = true, IsOffCooldown = true
+            }).ToArray();
+
+            var player = default(PlayerSnapshot) with
+            {
+                JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100,
+                CurrentHp = 100, MaxHp = 100, PositionYalms = Vector3.Zero
+            };
+            var request = new MitigationRequest(Enemy, 1000, 4_500) { DamageType = damageType };
+
+            var earlyFrame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = player,
+                Entities = new[] { boss },
+                ActionStates = actionStates
+            };
+            var earlyAction = rotation.ResolveTankBusterMitigation(earlyFrame, request, 1);
+            Assert.NotNull(earlyAction);
+            Assert.Equal(expectedEarlyKey, earlyAction!.Value.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, earlyAction.Value.Target);
+            Assert.True(earlyAction.Value.IsPreparation);
+
+            var followUpFrame = earlyFrame with
+            {
+                Header = new(2_500, 1, 1),
+                Statuses = new[] { new StatusSnapshot(1, earlyStatusId, 1, 10_000, 1) }
+            };
+            var followUpAction = rotation.ResolveTankBusterMitigation(followUpFrame, request, 2);
+            Assert.NotNull(followUpAction);
+            Assert.Equal("the-blackest-night", followUpAction!.Value.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, followUpAction.Value.Target);
+            Assert.False(followUpAction.Value.IsPreparation);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(true, true, true, 0u, "rampart")]
+    [InlineData(false, true, true, 0u, "shadow-wall")]
+    [InlineData(false, false, true, 0u, "oblation")]
+    [InlineData(false, false, false, 0u, null)]
+    [InlineData(true, true, true, DarkMindStatus, "rampart")]
+    public void PhysicalTankBusterPrefersPhysicalMitigationOverDarkMind(
+        bool rampartReady, bool shadowWallReady, bool oblationReady, uint statusId, string? expected)
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 7393 or 7531 or 3636 or 3634 or 25754);
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true, IsDummy = false, InCombat = true
+            };
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, CurrentHp = 100, MaxHp = 100
+                },
+                Entities = new[] { boss },
+                Statuses = statusId == 0 ? Array.Empty<StatusSnapshot>() : new[] { new StatusSnapshot(1, statusId, 1, 10_000, 1) },
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId == 3636 ? ShadowedVigilId : entry.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = entry.CanonicalId switch
+                    {
+                        7393 => false,
+                        7531 => rampartReady,
+                        3636 => shadowWallReady,
+                        25754 => oblationReady,
+                        3634 => true,
+                        _ => false
+                    }
+                }).ToArray()
+            };
+
+            var request = new MitigationRequest(Enemy, 1000, 2_500) { DamageType = TimelineDamageType.Physical };
+            var action = rotation.ResolveTankBusterMitigation(frame, request, 1);
+            Assert.Equal(expected, action?.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void HighSeverityRaidwideStacksReprisalPreparationAndDarkMissionary()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 7535 or 16471);
+            var actionStates = entries.Select(entry => default(ActionStateSnapshot) with
+            {
+                ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                ResolvedId = entry.CanonicalId, IsUnlocked = true, IsUsable = true
+            }).ToArray();
+
+            var frame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                },
+                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3f, 0, 0), 100_000).Snapshot },
+                ActionStates = actionStates
+            };
+            var request = new MitigationRequest(Enemy, 1000, 3_000) { Severity = TimelineEventSeverity.High };
+
+            var first = rotation.ResolveMitigation(frame, request, 1);
+            Assert.NotNull(first);
+            Assert.Equal("reprisal", first!.Value.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, first.Value.Target);
+            Assert.True(first.Value.IsPreparation);
+
+            var secondFrame = frame with { Statuses = new[] { new StatusSnapshot(Enemy, ReprisalStatus, 1, 10_000, 1) } };
+            var second = rotation.ResolveMitigation(secondFrame, request, 2);
+            Assert.NotNull(second);
+            Assert.Equal("dark-missionary", second!.Value.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, second.Value.Target);
+            Assert.False(second.Value.IsPreparation);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PersonalDoesNotBurnTbnAtSeventyPercentHpAndStillStacksCriticalMitigation()
+    {
+        var moderateHp = RunWithFrames(World(hp: 70), 5_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        });
+        Assert.DoesNotContain(moderateHp,
+            a => a.ActualId is TheBlackestNightId or OblationId or LivingDeadId or RampartId or ShadowedVigilId);
+
+        var criticalHp = RunWithFrames(World(hp: 10), 5_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        });
+        Assert.Single(criticalHp, a => a.ActualId == LivingDeadId);
+        Assert.Contains(criticalHp, a => a.ActualId == TheBlackestNightId);
+        Assert.Contains(criticalHp, a => a.ActualId == OblationId);
+    }
+
+    [Fact]
+    public void PersonalHoldsMitigationForEarlyBossCastAtModerateHpButFiresTbnAtCriticalHp()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 7393 or 7531 or 3636);
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true, IsDummy = false, InCombat = true,
+                IsCasting = true, IsCastInterruptible = false, CastActionId = 1000,
+                CastRemainingMs = 4_000, CastTargetObjectId = 1, CurrentTargetObjectId = 1
+            };
+            var actionStates = entries.Select(entry => default(ActionStateSnapshot) with
+            {
+                ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+                ResolvedId = entry.CanonicalId == 3636 ? ShadowedVigilId : entry.CanonicalId,
+                IsUnlocked = true, IsUsable = true, IsOffCooldown = true
+            }).ToArray();
+
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                AutoMitigationEnabled = true,
+                Encounter = default(EncounterSnapshot) with { InCombat = true },
+                Entities = new[] { boss },
+                ActionStates = actionStates
+            };
+
+            var moderateFrame = baseFrame with
+            {
+                Player = default(PlayerSnapshot) with
+                {
+                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100,
+                    CurrentHp = 45, MaxHp = 100, CurrentMp = 10_000, MaxMp = 10_000, PositionYalms = Vector3.Zero
+                }
+            };
+            var held = rotation.Resolve(moderateFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, held.Outcome);
+
+            var criticalFrame = baseFrame with
+            {
+                Player = moderateFrame.Player with { CurrentHp = 35 }
+            };
+            var emergency = rotation.Resolve(criticalFrame, ogcdKey, 2);
+            Assert.Equal(ResolverOutcome.Execute, emergency.Outcome);
+            Assert.Equal("the-blackest-night", emergency.Intent.ActionKey.Value);
             return true;
         });
     }

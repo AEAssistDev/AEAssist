@@ -240,6 +240,23 @@ public sealed partial class CombatSchedulerTests
         Assert.True(scheduler.CalculateWindow(State(900, gcd: 0, cycle: 1)).CanSubmitGcd);
     }
 
+    // GCD=0 但玩家仍在动画锁中时不得释放排队占位（防止 200ms 宽限期满后重复提交并刷爆 UseActionFailed）。
+    [Fact]
+    public void GcdQueuedDuringAnimationLockKeepsReservationUntilLockClears()
+    {
+        var scheduler = new CombatScheduler();
+        var rotation = new ScriptedRotation([new("resolver", ResolverLane.Gcd)], [ResolverResult.Execute(Intent(10, ActionLane.Gcd))]);
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0, animationLock: 450, cycle: 1), new Host(), rotation, true, false));
+        Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[0].State);
+
+        // 已超过 200ms 宽限但动画锁尚未清零：排队占位必须继续保留。
+        Assert.False(scheduler.CalculateWindow(State(350, gcd: 0, animationLock: 200, cycle: 1)).CanSubmitGcd);
+        // 动画锁清零瞬间（550 是 gcdExecutable 第一帧）：仍保留占位直到宽限期满。
+        Assert.False(scheduler.CalculateWindow(State(550, gcd: 0, animationLock: 0, cycle: 1)).CanSubmitGcd);
+        // 动画锁清零后满 200ms 仍停在 gcd=0 才释放占位。
+        Assert.True(scheduler.CalculateWindow(State(750, gcd: 0, animationLock: 0, cycle: 1)).CanSubmitGcd);
+    }
+
     // 未结算的 oGCD 预留仅占用一个插槽容量（计入 `usedWeaves`），不关闭整条 oGCD lane。
     [Fact]
     public void AnUnconfirmedOgcdReservationDoesNotCloseTheOgcdLane()

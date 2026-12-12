@@ -58,6 +58,8 @@ internal sealed class NinjaPolicy
                 return ContinuePrePullSuiton(frame, level, target, distance, hostile, countdown);
 
             if (countdown <= PrePullMudraLeadMs
+                && distance is <= RangedReach
+                && frame.ExecutionWindow.AnimationLockRemainingMs is not > 0
                 && level >= JinLevel
                 && !HasStatus(frame, ShadowWalkerStatus)
                 && !HasStatus(frame, TenChiJinStatus)
@@ -72,6 +74,9 @@ internal sealed class NinjaPolicy
 
         if (frame.Encounter.InCombat != true)
         {
+            if (_mudraGoal == MudraGoal.Suiton && HasStatus(frame, MudraStatus)
+                && context.ReadBool(NinjaSettings.CountdownPull) && target is ({ IsBoss: true } or { IsDummy: true }))
+                return ContinuePrePullSuiton(frame, level, target, distance, hostile, 0);
             if (!HasStatus(frame, MudraStatus))
                 _mudraGoal = MudraGoal.None;
             return ResolverResult.NoDecision;
@@ -160,13 +165,17 @@ internal sealed class NinjaPolicy
             if (needSuiton && CanStartGoal(frame, MudraGoal.Suiton, target, distance, hits))
                 return StartMudra(frame, MudraGoal.Suiton);
 
+            // 只剩一层且下一层赶不上百雷铳时，留给水遁，不提前打空。
+            var reserveSuiton = !frame.BurstDisabled && level >= JinLevel && shadowWalker == 0
+                && kunaiCd > SuitonPrepLeadMs && kunaiCd < MudraRecastMs
+                && mudraState is { CurrentCharges: 1, NextChargeRemainingMs: { } next } && next > kunaiCd;
             var shouldSpendMudra = inBurst
                 || nearCap
                 || dumpBeforeFightEnd
                 || downtimeSoon
                 || (!expectedSoon && kunaiCd > SuitonPrepLeadMs + 3_000 && raijuStacks < 3);
 
-            if (shouldSpendMudra)
+            if (shouldSpendMudra && (!reserveSuiton || dumpBeforeFightEnd))
             {
                 var goal = ChooseStandardMudraGoal(frame, level, hits, fightRemainingMs, downtimeInMs);
                 if (goal != MudraGoal.None && CanStartGoal(frame, goal, target, distance, hits))
@@ -296,13 +305,23 @@ internal sealed class NinjaPolicy
             && target is not null
             && distance is <= NinjutsuLongReach
             && (inBurst || kunaiCd > 15_000 || dumpBeforeFightEnd)
-            && FrameQuery.Action(frame, Ten.Key)?.CurrentCharges is > 0
             && Ready(frame, Kassatsu))
         {
             return SelfOgcd(Kassatsu);
         }
 
-        // 7. 分身之术（90s 冷却，消耗 50 忍气）。
+        // 7. 天地人（120s 冷却）：在生杀予夺未激活时对齐爆发窗释放三连忍术。
+        if (burstAllowed && !holdBurstForRaid
+            && level >= TenChiJinLevel
+            && !HasStatus(frame, KassatsuStatus)
+            && (inBurst || kunaiCd > 15_000 || dumpBeforeFightEnd)
+            && distance is <= RangedReach
+            && Ready(frame, TenChiJin))
+        {
+            return SelfOgcd(TenChiJin);
+        }
+
+        // 8. 分身之术（90s 冷却，消耗 50 忍气）。
         if (burstAllowed && !holdBurstForRaid
             && level >= BunshinLevel
             && ninki >= NinkiCost
@@ -313,23 +332,12 @@ internal sealed class NinjaPolicy
             return SelfOgcd(Bunshin);
         }
 
-        // 8. 梦幻三段 / 断绝（60s 冷却）：优先落进百雷铳或团辅窗口。
+        // 9. 梦幻三段 / 断绝（60s 冷却）：优先落进百雷铳或团辅窗口。
         if (level >= AssassinateLevel
             && (inBurst || kunaiCd > 15_000 || dumpBeforeFightEnd || downtimeSoon)
             && ReadyOnTarget(frame, Assassinate, target, withinMeleeRange))
         {
             return IntentBuild.Ogcd(Assassinate.Key, target: hostile);
-        }
-
-        // 9. 天地人（120s 冷却）：在生杀予夺未激活时对齐爆发窗释放三连忍术。
-        if (burstAllowed && !holdBurstForRaid
-            && level >= TenChiJinLevel
-            && !HasStatus(frame, KassatsuStatus)
-            && (inBurst || kunaiCd > 15_000 || dumpBeforeFightEnd)
-            && distance is <= RangedReach
-            && Ready(frame, TenChiJin))
-        {
-            return SelfOgcd(TenChiJin);
         }
 
         // 10. 命水（120s 冷却）：将富余忍隐转化为 +50 忍气与命水增益（不抢百雷铳所需的忍隐，且防忍气溢出）。
@@ -370,41 +378,17 @@ internal sealed class NinjaPolicy
         ActionTarget hostile,
         long countdown)
     {
-        var stacks = MudraStacks(frame);
-        var resolvedId = FrameQuery.Action(frame, Ninjutsu.Key)?.ResolvedId ?? 0;
-
-        if (resolvedId == SuitonId || stacks >= 21)
-        {
-            return countdown <= PrePullSuitonReleaseMs && ReadyOnTarget(frame, Ninjutsu, target, distance is <= RangedReach)
-                ? IntentBuild.Gcd(Ninjutsu.Key, hostile, prePull: true)
-                : ResolverResult.NoDecision;
-        }
-
-        if ((resolvedId == RaitonId || (resolvedId == Ninjutsu.CanonicalId && stacks is >= 5 and <= 15 && stacks % 4 == 2))
-            && level >= JinLevel
-            && Ready(frame, Jin))
-        {
-            return IntentBuild.Gcd(Jin.Key, ActionTarget.Self, prePull: true);
-        }
-
-        if ((resolvedId == FumaShurikenId || (resolvedId == Ninjutsu.CanonicalId && stacks is >= 1 and <= 3))
-            && level >= ChiLevel
-            && Ready(frame, Chi))
-        {
-            return IntentBuild.Gcd(Chi.Key, ActionTarget.Self, prePull: true);
-        }
-
-        return ReadyOnTarget(frame, Ninjutsu, target, distance is <= RangedReach)
-            ? IntentBuild.Gcd(Ninjutsu.Key, hostile, prePull: true)
-            : ResolverResult.NoDecision;
+        if (level < JinLevel || _mudraGoal != MudraGoal.Suiton)
+            return ResolverResult.NoDecision;
+        return ResolveMudra(frame, MudraGoal.Suiton, target, distance, hostile, countdown);
     }
 
     private ResolverResult StartMudra(ICombatFrame frame, MudraGoal goal)
     {
-        _mudraGoal = goal;
         var firstMudra = goal is MudraGoal.Katon or MudraGoal.Goka ? Chi : Ten;
-        if (!Ready(frame, firstMudra))
-            firstMudra = Ten;
+        if (!Ready(frame, firstMudra) || frame.ExecutionWindow.AnimationLockRemainingMs is > 0)
+            return ResolverResult.NoDecision;
+        _mudraGoal = goal;
         return IntentBuild.Gcd(firstMudra.Key, ActionTarget.Self);
     }
 
@@ -423,125 +407,72 @@ internal sealed class NinjaPolicy
                 ? ChooseKassatsuGoal(frame, level, hits)
                 : ChooseStandardMudraGoal(frame, level, hits, fightRemainingMs, long.MaxValue);
 
-        var resolvedId = FrameQuery.Action(frame, Ninjutsu.Key)?.ResolvedId ?? 0;
-        var stacks = MudraStacks(frame);
-
-        // 真机客户端会直接解析 Ninjutsu 的 ResolvedId；模拟器里 ResolvedId 为 2260，通过结印状态层数识别手势进度。
-        if (resolvedId != Ninjutsu.CanonicalId)
-        {
-            switch (resolvedId)
-            {
-                case FumaShurikenId:
-                    if (level < ChiLevel)
-                        return CastNinjutsu(frame, target, distance, hostile, isDoton: false);
-                    if (goal is MudraGoal.Katon or MudraGoal.Goka && Ready(frame, Ten))
-                        return IntentBuild.Gcd(Ten.Key, ActionTarget.Self);
-                    if (goal is MudraGoal.Hyosho or MudraGoal.Doton && level >= JinLevel && Ready(frame, Jin))
-                        return IntentBuild.Gcd(Jin.Key, ActionTarget.Self);
-                    if (Ready(frame, Chi))
-                        return IntentBuild.Gcd(Chi.Key, ActionTarget.Self);
-                    break;
-
-                case RaitonId:
-                    if (goal == MudraGoal.Suiton && level >= JinLevel && !HasStatus(frame, KassatsuStatus) && Ready(frame, Jin))
-                        return IntentBuild.Gcd(Jin.Key, ActionTarget.Self);
-                    return CastNinjutsu(frame, target, distance, hostile, isDoton: false);
-
-                case HyotonId or HyoshoRanryuId:
-                    if (goal == MudraGoal.Doton && !HasStatus(frame, KassatsuStatus) && Ready(frame, Chi))
-                        return IntentBuild.Gcd(Chi.Key, ActionTarget.Self);
-                    return CastNinjutsu(frame, target, distance, hostile, isDoton: false);
-
-                case DotonId:
-                    return CastNinjutsu(frame, target, distance, hostile, isDoton: true);
-
-                case KatonId or GokaMekkyakuId or SuitonId or HutonId:
-                    return CastNinjutsu(frame, target, distance, hostile, isDoton: false);
-            }
-        }
-        else
-        {
-            if (stacks is >= 1 and <= 3)
-            {
-                if (level < ChiLevel)
-                    return CastNinjutsu(frame, target, distance, hostile, isDoton: false);
-                if (stacks == 1)
-                {
-                    if (goal is MudraGoal.Hyosho or MudraGoal.Doton && level >= JinLevel && Ready(frame, Jin))
-                        return IntentBuild.Gcd(Jin.Key, ActionTarget.Self);
-                    if (Ready(frame, Chi))
-                        return IntentBuild.Gcd(Chi.Key, ActionTarget.Self);
-                }
-                else if (stacks == 2)
-                {
-                    if (Ready(frame, Ten))
-                        return IntentBuild.Gcd(Ten.Key, ActionTarget.Self);
-                }
-                else if (Ready(frame, Chi))
-                {
-                    return IntentBuild.Gcd(Chi.Key, ActionTarget.Self);
-                }
-            }
-            else if (stacks is >= 5 and <= 15)
-            {
-                var m2 = stacks % 4;
-                if (m2 == 2 && goal == MudraGoal.Suiton && level >= JinLevel && !HasStatus(frame, KassatsuStatus) && Ready(frame, Jin))
-                    return IntentBuild.Gcd(Jin.Key, ActionTarget.Self);
-                if (m2 == 3 && goal == MudraGoal.Doton && level >= JinLevel && !HasStatus(frame, KassatsuStatus) && Ready(frame, Chi))
-                    return IntentBuild.Gcd(Chi.Key, ActionTarget.Self);
-                return CastNinjutsu(frame, target, distance, hostile, isDoton: false);
-            }
-            else if (stacks >= 21)
-            {
-                return CastNinjutsu(frame, target, distance, hostile, isDoton: false);
-            }
-        }
-
-        return CastNinjutsu(frame, target, distance, hostile, isDoton: resolvedId == DotonId);
+        return ResolveMudra(frame, goal, target, distance, hostile);
     }
 
-    private static ResolverResult CastNinjutsu(
-        ICombatFrame frame,
-        EntitySnapshot? target,
-        float? distance,
-        ActionTarget hostile,
-        bool isDoton)
+    private static ResolverResult ResolveMudra(ICombatFrame frame, MudraGoal goal, EntitySnapshot? target,
+        float? distance, ActionTarget hostile, long? countdown = null)
     {
-        if (isDoton)
-            return Ready(frame, Ninjutsu) ? IntentBuild.Gcd(Ninjutsu.Key, ActionTarget.Self) : ResolverResult.NoDecision;
+        // 真机 496 从低位开始每两位一印。只续合法前缀；变招与状态不同步时等待下一帧。
+        var seals = MudraStacks(frame);
+        var resolved = FrameQuery.Action(frame, Ninjutsu.Key)?.ResolvedId;
+        var current = seals switch
+        {
+            1 or 2 or 3 => FumaShurikenId,
+            6 or 7 => HasStatus(frame, KassatsuStatus) && goal == MudraGoal.Goka ? GokaMekkyakuId : KatonId,
+            9 or 11 => RaitonId,
+            13 or 14 => HasStatus(frame, KassatsuStatus) && goal == MudraGoal.Hyosho ? HyoshoRanryuId : HyotonId,
+            30 or 27 => HutonId,
+            45 or 39 => DotonId,
+            57 or 54 => SuitonId,
+            _ => 0u
+        };
+        if (current == 0 || (resolved != Ninjutsu.CanonicalId && resolved != current))
+            return ResolverResult.NoDecision;
 
-        return ReadyOnTarget(frame, Ninjutsu, target, distance is <= NinjutsuLongReach)
-            ? IntentBuild.Gcd(Ninjutsu.Key, hostile)
+        ActionCatalogEntry? next = (seals, goal) switch
+        {
+            (1, MudraGoal.Suiton or MudraGoal.Raiton) => Chi,
+            (1, MudraGoal.Doton or MudraGoal.Hyosho) => Jin,
+            (2, MudraGoal.Katon or MudraGoal.Goka) => Ten,
+            (9, MudraGoal.Suiton) => Jin,
+            (13, MudraGoal.Doton) => Chi,
+            _ => null
+        };
+        if (next is { } seal)
+            return Ready(frame, seal) ? IntentBuild.Gcd(seal.Key, ActionTarget.Self, prePull: countdown > 0) : ResolverResult.NoDecision;
+
+        if (countdown is { } remaining && (remaining > PrePullSuitonReleaseMs || current != SuitonId))
+            return ResolverResult.NoDecision;
+        if (current == DotonId)
+            return Ready(frame, Ninjutsu) ? IntentBuild.Gcd(Ninjutsu.Key, ActionTarget.Self) : ResolverResult.NoDecision;
+        var range = current is FumaShurikenId or HyoshoRanryuId ? NinjutsuLongReach : RangedReach;
+        return ReadyOnTarget(frame, Ninjutsu, target, distance <= range)
+            ? IntentBuild.Gcd(Ninjutsu.Key, hostile, prePull: countdown > 0)
             : ResolverResult.NoDecision;
     }
 
     private static ResolverResult PickTenChiJinStep(
-        ICombatFrame frame,
-        EntitySnapshot? target,
-        float? distance,
-        int hits,
-        ActionTarget hostile)
+        ICombatFrame frame, EntitySnapshot? target, float? distance, int hits, ActionTarget hostile)
     {
-        var useArea = hits >= 3 && !frame.AoeDisabled;
-        if (ReadyOnTarget(frame, TcjFuma, target, distance is <= NinjutsuLongReach))
-            return IntentBuild.Gcd(TcjFuma.Key, hostile);
-
-        if (useArea && ReadyOnTarget(frame, TcjKaton, target, distance is <= RangedReach))
-            return IntentBuild.Gcd(TcjKaton.Key, hostile);
-
-        if (ReadyOnTarget(frame, TcjRaiton, target, distance is <= RangedReach))
-            return IntentBuild.Gcd(TcjRaiton.Key, hostile);
-
-        if (useArea && !HasStatus(frame, DotonStatus) && Ready(frame, TcjDoton))
-            return IntentBuild.Gcd(TcjDoton.Key, ActionTarget.Self);
-
-        if (ReadyOnTarget(frame, TcjSuiton, target, distance is <= RangedReach))
-            return IntentBuild.Gcd(TcjSuiton.Key, hostile);
-
-        if (Ready(frame, TcjDoton))
-            return IntentBuild.Gcd(TcjDoton.Key, ActionTarget.Self);
-
-        return ResolverResult.NoDecision;
+        // 真机各忍术可同时显示可用，不能靠 Ready 顺序推断进度。按已结印锁定后续路线。
+        var area = hits >= 3 && !frame.AoeDisabled && !HasStatus(frame, DotonStatus);
+        var seals = FrameQuery.Status(frame, frame.Player.ObjectId, TenChiJinStatus)?.Stacks ?? 0;
+        ActionCatalogEntry? step = seals switch
+        {
+            0 => area ? TcjFumaJin : TcjFuma,
+            1 => TcjRaiton,
+            3 => TcjKaton,
+            9 or 6 => TcjSuiton,
+            7 or 13 => TcjDoton,
+            _ => null
+        };
+        if (step is not { } action || !Ready(frame, action))
+            return ResolverResult.NoDecision;
+        if (action == TcjDoton)
+            return IntentBuild.Gcd(action.Key, ActionTarget.Self);
+        return CanReach(frame, action, target, distance <= (action == TcjFuma || action == TcjFumaJin ? NinjutsuLongReach : RangedReach))
+            ? IntentBuild.Gcd(action.Key, hostile) : ResolverResult.NoDecision;
     }
 
     private static MudraGoal ChooseKassatsuGoal(ICombatFrame frame, byte level, int hits)

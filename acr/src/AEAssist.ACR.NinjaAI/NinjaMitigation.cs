@@ -10,7 +10,8 @@ internal static class NinjaMitigation
 {
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!NinjaPolicy.TryLevel(frame, out var level))
+        if (!NinjaPolicy.TryLevel(frame, out var level)
+            || NinjaPolicy.HasStatus(frame, MudraStatus) || NinjaPolicy.HasStatus(frame, TenChiJinStatus))
             return null;
 
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;

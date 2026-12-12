@@ -17,6 +17,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     private const long ResourcePoolBeforeTechMs = 12_000;
     private const byte EspritSpendOutsideBurst = 80;
     private const byte FeatherPoolCap = 4;
+    private const long ImprovisedFinishBeforeExpireMs = 1_800;
+    private const long ImprovisationDoubleWeaveGcdMs = 1_300;
 
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
@@ -82,9 +84,21 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         FlourishCooldownMs = Math.Max(0, FrameQuery.Action(frame, Flourish.Key)?.CooldownRemainingMs ?? 0);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame)
+    public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null)
     {
-        var result = TrySuggested(frame, ActionKind.Gcd, out var suggested) ? suggested : PickGcd(frame);
+        var autoPartner = context?.ReadBool(DancerSettings.AutoPartner) ?? true;
+        var autoImprovisation = context?.ReadBool(DancerSettings.AutoImprovisation) ?? true;
+        var result = TrySuggested(frame, ActionKind.Gcd, autoPartner, autoImprovisation, out var suggested)
+            ? suggested
+            : PickGcd(frame);
+        if (result.Outcome == ResolverOutcome.NoDecision
+            && frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
+        {
+            var idle = PickOgcd(frame, autoPartner: autoPartner, autoImprovisation: autoImprovisation, allowIdle: true);
+            if (idle.Outcome == ResolverOutcome.Execute)
+                result = ResolverResult.Execute(idle.Intent with { AllowIdleOgcd = true });
+        }
+
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "dnc-gcd", in result);
         return result;
     }
@@ -92,7 +106,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context = null)
     {
         var autoPartner = context?.ReadBool(DancerSettings.AutoPartner) ?? true;
-        var result = TrySuggested(frame, ActionKind.Ogcd, out var suggested) ? suggested : PickOgcd(frame, autoPartner: autoPartner);
+        var autoImprovisation = context?.ReadBool(DancerSettings.AutoImprovisation) ?? true;
+        var result = TrySuggested(frame, ActionKind.Ogcd, autoPartner, autoImprovisation, out var suggested)
+            ? suggested
+            : PickOgcd(frame, autoPartner: autoPartner, autoImprovisation: autoImprovisation);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, "dnc-ogcd", in result);
         return result;
     }
@@ -103,7 +120,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private bool TrySuggested(ICombatFrame frame, ActionKind kind, out ResolverResult result)
+    private bool TrySuggested(ICombatFrame frame, ActionKind kind, bool autoPartner, bool autoImprovisation, out ResolverResult result)
     {
         result = ResolverResult.NoDecision;
         var advice = frame.AoeTargeting;
@@ -116,7 +133,9 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return false;
         }
 
-        var decision = kind == ActionKind.Gcd ? PickGcd(frame, candidate) : PickOgcd(frame, candidate);
+        var decision = kind == ActionKind.Gcd
+            ? PickGcd(frame, candidate)
+            : PickOgcd(frame, candidate, autoPartner, autoImprovisation);
         if (decision.Outcome != ResolverOutcome.Execute || decision.Intent.ActionKey != advice.ActionKey)
             return false;
 
@@ -135,6 +154,16 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         // 1. 起舞状态机优先于一切普通战技：跳舞中绝对禁止插出普通战技。
         if (gauge.IsDancing)
             return PickDanceGcd(frame, gauge, forecast);
+
+        // 即兴表演通道开启期间留出即兴表演结束窗口，避免普通战技直接顶掉护盾。
+        if (!forecast && Remaining(frame, ImprovisationStatus) > 0 && PickImprovisedFinish(frame) is not null
+            && (frame.ExecutionWindow.CanSubmitOgcd
+                || frame.ExecutionWindow.CanSubmitIdleOgcd
+                || frame.ExecutionWindow.AnimationLockRemainingMs > 0
+                || frame.ExecutionWindow.GcdRemainingMs > 0))
+        {
+            return ResolverResult.NoDecision;
+        }
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
             return ResolverResult.NoDecision;
@@ -284,7 +313,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return Ready(frame, Cascade, native, forecast) ? Hit(Cascade) : ResolverResult.NoDecision;
     }
 
-    internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null, bool autoPartner = true)
+    internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
+        bool autoPartner = true, bool autoImprovisation = true, bool allowIdle = false)
     {
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
@@ -304,12 +334,41 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
                 IntentBuild.Ogcd(ClosedPosition.Key, target: ActionTarget.ForObjectId(partnerId)).Intent with { AllowIdleOgcd = true });
         }
 
-        if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
-            return ResolverResult.NoDecision;
+        var improvisationLeft = Remaining(frame, ImprovisationStatus);
+        var hasTarget = TryAttackTarget(frame, aimedAt, out var target, out var native);
+
+        // 即兴表演生效期间：有可攻击目标时立即转即兴表演结束套盾；停手空窗期则持续引导至临期再结束。
+        if (improvisationLeft > 0
+            && (hasTarget || improvisationLeft <= ImprovisedFinishBeforeExpireMs)
+            && PickImprovisedFinish(frame) is { } improvisedFinish)
+        {
+            return ResolverResult.Execute(
+                IntentBuild.Ogcd(improvisedFinish.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
+        }
 
         _timeline.Refresh(timelineSource);
         var nowMs = TimelineNowMs(frame);
         var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
+
+        if (!hasTarget)
+        {
+            if (autoImprovisation && !frame.BurstDisabled && level >= ImprovisationLevel
+                && frame.Player.IsMoving != true
+                && improvisationLeft <= 0
+                && Remaining(frame, ImprovisedFinishStatus) <= 0
+                && fightRemainingMs > 3_000
+                && CanStartImprovisation(frame))
+            {
+                return ResolverResult.Execute(
+                    IntentBuild.Ogcd(Improvisation.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
+            }
+
+            return ResolverResult.NoDecision;
+        }
+
+        if (allowIdle && !frame.ExecutionWindow.CanSubmitOgcd)
+            return ResolverResult.NoDecision;
+
         var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
         var fightEnding = fightRemainingMs <= FightEndDumpMs;
         var downtimeImminent = nextDowntimeInMs is > 0 and <= DowntimeDumpMs;
@@ -368,6 +427,23 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
                 if (Ready(frame, FanDance, native))
                     return StrikeOgcd(FanDance);
             }
+        }
+
+        // 7. 即兴表演（120s）：在非爆发的干净双插填充窗自动开启，随后由第 2 插槽立刻转为即兴表演结束套团盾
+        if (autoImprovisation && !frame.BurstDisabled && level >= ImprovisationLevel
+            && !inBurst && !techReadySoon && techCd > 8_000 && !fightEnding && !downtimeImminent
+            && improvisationLeft <= 0 && Remaining(frame, ImprovisedFinishStatus) <= 0
+            && frame.ExecutionWindow is
+            {
+                CanSubmitOgcd: true,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                RemainingWeaveCapacity: >= 2,
+                GcdRemainingMs: >= ImprovisationDoubleWeaveGcdMs
+            }
+            && CanStartImprovisation(frame))
+        {
+            return SelfOgcd(Improvisation);
         }
 
         return ResolverResult.NoDecision;
@@ -446,6 +522,20 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     internal static bool CanStartTechnicalStep(ICombatFrame frame, bool forecast = false) =>
         Ready(frame, TechnicalStep, forecast: forecast)
         && FrameQuery.Action(frame, TechnicalStep.Key)?.ResolvedId == TechnicalStepId;
+
+    internal static bool CanStartImprovisation(ICombatFrame frame) =>
+        Ready(frame, Improvisation)
+        && FrameQuery.Action(frame, Improvisation.Key)?.ResolvedId == ImprovisationId;
+
+    internal static ActionCatalogEntry? PickImprovisedFinish(ICombatFrame frame)
+    {
+        if (Ready(frame, ImprovisedFinish))
+            return ImprovisedFinish;
+        var state = FrameQuery.Action(frame, Improvisation.Key);
+        return state is { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: ImprovisedFinishId }
+            ? Improvisation
+            : null;
+    }
 
     private static ActionCatalogEntry? PickTillana(ICombatFrame frame, bool forecast)
     {

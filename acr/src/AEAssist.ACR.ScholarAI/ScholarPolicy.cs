@@ -106,27 +106,28 @@ internal sealed class ScholarPolicy
         var allies = new ScholarParty(frame);
         var heal = context.ReadBool(ScholarSettings.Heal);
         var gauge = frame.JobGauge?.Scholar;
+        var timelineNowMs = GetTimelineNowMs(frame);
 
-        if (frame.ExecutionWindow.CanSubmitOgcd && ScholarHealing.Ogcd(frame, allies, gauge, heal) is not null)
+        if (frame.ExecutionWindow.CanSubmitOgcd && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs) is not null)
             return ResolverResult.NoDecision;
-        if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: true) is { } emergency)
+        if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
         if (context.ReadBool(ScholarSettings.Esuna) && ScholarCleanse.Select(frame, allies) is { } cleanse)
             return cleanse;
         if (context.ReadBool(ScholarSettings.AutoFairy) && IsFairyMissing(frame, level, gauge) && CanCast(frame, SummonEos))
             return IntentBuild.Gcd(SummonEos.Key, ActionTarget.Self);
-        if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: false) is { } healing)
+        if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
             return healing;
 
-        if (ScholarDamage.Gcd(frame, level, gauge, _timeline, GetTimelineNowMs(frame)) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
+        if (ScholarDamage.Gcd(frame, level, gauge, _timeline, timelineNowMs) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (ScholarHealing.Ogcd(frame, allies, gauge, heal) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
-            if (ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, GetTimelineNowMs(frame)) is { Outcome: ResolverOutcome.Execute } idleDamage)
+            if (ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
                 return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
         }
 
@@ -142,9 +143,10 @@ internal sealed class ScholarPolicy
         var allies = new ScholarParty(frame);
         var heal = context.ReadBool(ScholarSettings.Heal);
         var gauge = frame.JobGauge?.Scholar;
+        var timelineNowMs = GetTimelineNowMs(frame);
 
-        var result = ScholarHealing.Ogcd(frame, allies, gauge, heal)
-            ?? ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, GetTimelineNowMs(frame));
+        var result = ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs)
+            ?? ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, timelineNowMs);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sch-ogcd", result.Intent.ActionKey);
         return result;

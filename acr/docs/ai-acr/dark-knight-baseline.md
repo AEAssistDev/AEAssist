@@ -13,7 +13,7 @@
 
 ## 防御、拉怪与设置
 
-- **自动减伤与深恶痛绝**：宿主的「自动减伤」统一控制自身减伤（行尸走肉、至黑之夜、献奉、暗影卫/暗影墙、弃明投暗、铁壁）、死刑减伤与 AoE 团减（优先覆盖施法者的雪仇，其次暗黑布道）；**自动开启盾姿（深恶痛绝）由宿主统一管理**。
+- **自动减伤与深恶痛绝**：宿主的「自动减伤」通过统一坦克减伤规划器控制分层减伤与魔力纪律——死刑提前开启铁壁/暗影卫/暗影墙（魔法死刑优先弃明投暗）并附带 `IsPreparation`、临近命中叠加至黑之夜，纯物理死刑跳过仅魔减的弃明投暗；常规兜底仅在低血量（至黑之夜 `<= 50%` 且无即将落地的早期 Boss 死刑或 `<= 35%`）开启，避免高血量空耗 `3000` MP，Boss 读条窗口内暂留大减给死刑规划器；高威胁 AoE 支持雪仇与暗黑布道先后叠加；**自动开启盾姿（深恶痛绝）由宿主统一管理**。
 - **队友死刑与紧急保护**：开启「自动减伤」且达到解锁等级时，对 30 码内受死刑点名或低血量（`<= 50%`）存活队友依次提供至黑之夜与献奉。
 - **命名命令（`CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.dark_missionary`、`mit.self.rampart`、`mit.self.shadow_wall`、`mit.self.dark_mind`、`mit.self.oblation`、`mit.self.blackest_night`、`mit.self.living_dead`、`mit.ally.blackest_night`、`mit.ally.oblation`、`util.anti_kb`。
 - **面板控件与热键（`DarkKnightSettings`）**：

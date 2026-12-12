@@ -30,7 +30,7 @@ internal static class NinjaSettings
                 CountdownPull,
                 "ai.nin.countdown_pull", // 倒计时预备水遁开怪
                 "ai.nin.short.countdown_pull", // 倒计时开怪
-                defaultValue: false,
+                defaultValue: true,
                 sectionKey: "ai.nin.section.pull", // 开怪设置
                 descriptionKey: "ai.nin.countdown_pull_hint",
                 includeInOverlay: true)

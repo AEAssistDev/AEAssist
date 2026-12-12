@@ -15,8 +15,8 @@
 
 ## 防御、拉怪与设置
 
-- **自动减伤与钢铁信念**：宿主的「自动减伤」统一控制自身减伤（神圣领域、圣盾阵/盾阵、壁垒、极致防御/预警、铁壁；忠义 ≥ 95 时自动泄一层圣盾阵防溢出）、死刑减伤与 AoE 团减（优先覆盖施法者的雪仇，其次圣光幕帘）；**自动开启盾姿（钢铁信念）由宿主统一管理**。
-- **干预与保护**：开启「自动减伤」且 ≥ 62 级时，对 30 码内存活队友在死刑点名时提前施放「干预」，或常规战斗中优先自保后保护血量最低且 ≤ 50% 的队友；同时暴露 `mit.ally.intervention` 与 `mit.ally.cover` 标准命令。
+- **自动减伤与钢铁信念**：接入统一 `TankMitigationQuery` / `TankMitigationPlanner` Boss 读条感知分层减伤。宿主的「自动减伤」统一控制自身常规自保（神圣领域、圣盾阵/盾阵、壁垒、极致防御/预警、铁壁；常规兜底在 Boss 死刑读条较早时暂留圣盾阵与长减，无 Boss 威胁且忠义 ≥ 95 时自动泄圣盾阵防溢出）、死刑分层减伤（Boss/高伤死刑提前开铁壁/极致防御/壁垒并设 `IsPreparation`，临近命中再叠加圣盾阵）与 AoE 团减（近身优先雪仇，高威胁或多段分摊再叠圣光幕帘）；**自动开启盾姿（钢铁信念）由宿主统一管理**。
+- **干预与保护**：开启「自动减伤」且 ≥ 62 级时，对 30 码内存活队友在死刑点名时（经统一坦克无敌覆盖与干预/保护状态检查确认未受保护后）提前施放「干预」，或常规战斗中优先自保后保护血量最低且 ≤ 50% 的队友；同时暴露 `mit.ally.intervention` 与 `mit.ally.cover` 标准命令。
 - **标准控制面命令（均附 `CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.divine_veil`、`mit.party.passage_of_arms`、`mit.self.rampart`、`mit.self.sentinel`、`mit.self.sheltron`、`mit.self.bulwark`、`mit.self.hallowed_ground`、`mit.ally.intervention`、`mit.ally.cover`、`util.anti_kb`。
 - **面板控件与热键（`PaladinSettings`）**：
   - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭）：迷宫非 Boss/木桩/禁打目标阶段，全蚀斩/日珥斩拉近处怪、投盾拉远处怪、挑衅补漏怪。

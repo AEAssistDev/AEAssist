@@ -18,7 +18,7 @@
 
 ## 防御、拉怪与命令
 
-- **自动减伤与王室亲卫**：开启宿主「自动减伤」时按血量依次触发 `Superbolide`（超火流星）、`Aurora`（极光）、`Heart of Stone / Heart of Corundum`（石之心 / 刚玉之心）、`Nebula / Great Nebula`（星云 / 大星云）、`Rampart`（铁壁）与 `Camouflage`（伪装），并在队友 ≤ 50% HP 时提供急救；团队 AoE 减伤优先近身 `Reprisal`（雪仇）其次 `Heart of Light`（光之心）；死刑减伤同时支持自身与队友（`includePartyTargets: true`）。**`Royal Guard`（王室亲卫）由宿主自动盾姿统一开关管理。**
+- **自动减伤与王室亲卫**：接入 `TankMitigationQuery` + `TankMitigationPlanner` 统一 Boss 读条感知分层减伤体系。开启宿主「自动减伤」后，自身死刑支持提前先开 `Rampart` / `Nebula / Great Nebula` / `Camouflage`（`IsPreparation`）并在临近命中（`<= 2.4s`）叠加 `Heart of Stone / Heart of Corundum`，危机血量兜底 `Superbolide`；常规血量兜底感知到 Boss 定向死刑读条时暂留短减与长减，极危阈值（`Superbolide ≤ 15%`、`Aurora ≤ 70%`、`Heart of Corundum ≤ 40%`）仍立即触发，并在队友 `≤ 50% HP` 或队友死刑时提供 `Heart of Stone / Heart of Corundum`（避开全部坦克无敌状态）；团队减伤优先近身 `Reprisal`（雪仇）其次 `Heart of Light`（光之心），高威胁或多段分摊允许先雪仇（`IsPreparation`）再叠光之心。**`Royal Guard`（王室亲卫）由宿主自动盾姿统一开关管理。**
 - **标准化控制面命令（均含 `CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.heart_of_light`、`mit.self.rampart`、`mit.self.nebula`、`mit.self.camouflage`、`mit.self.heart_of_corundum`、`mit.self.aurora`、`mit.self.superbolide`、`mit.ally.heart_of_corundum`、`mit.ally.aurora`、`util.anti_kb`。
 - **面板控件与热键（`GunbreakerSettings`）**：`auto-pull`（迷宫自动拉怪与挑衅补仇恨）、`countdown-pull`（倒计时闪雷弹开怪）、`potion`（偶数分钟无情窗口饮用力量药）、热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）及独立调试面板 `GunbreakerDebugPanel`（`gnb.debug`）。
 

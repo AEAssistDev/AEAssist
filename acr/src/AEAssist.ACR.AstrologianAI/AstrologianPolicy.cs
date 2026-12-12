@@ -104,25 +104,26 @@ internal sealed class AstrologianPolicy
 
         var allies = new AstrologianParty(frame);
         var heal = context.ReadBool(AstrologianSettings.Heal);
+        var timelineNowMs = GetTimelineNowMs(frame);
 
-        if (frame.ExecutionWindow.CanSubmitOgcd && AstrologianHealing.Ogcd(frame, allies, heal) is not null)
+        if (frame.ExecutionWindow.CanSubmitOgcd && AstrologianHealing.Ogcd(frame, allies, heal, _timeline, timelineNowMs) is not null)
             return ResolverResult.NoDecision;
-        if (heal && AstrologianHealing.Gcd(frame, allies, emergencyOnly: true) is { } emergency)
+        if (heal && AstrologianHealing.Gcd(frame, allies, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
         if (context.ReadBool(AstrologianSettings.Esuna) && AstrologianCleanse.Select(frame, allies) is { } cleanse)
             return cleanse;
-        if (heal && AstrologianHealing.Gcd(frame, allies, emergencyOnly: false) is { } healing)
+        if (heal && AstrologianHealing.Gcd(frame, allies, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
             return healing;
 
-        if (AstrologianDamage.Gcd(frame, level, _timeline, GetTimelineNowMs(frame)) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
+        if (AstrologianDamage.Gcd(frame, level, _timeline, timelineNowMs) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (AstrologianHealing.Ogcd(frame, allies, heal) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (AstrologianHealing.Ogcd(frame, allies, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
-            if (AstrologianDamage.Ogcd(frame, level, _timeline, GetTimelineNowMs(frame)) is { Outcome: ResolverOutcome.Execute } idleDamage)
+            if (AstrologianDamage.Ogcd(frame, level, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
                 return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
         }
 
@@ -136,8 +137,9 @@ internal sealed class AstrologianPolicy
             return ResolverResult.NoDecision;
 
         var allies = new AstrologianParty(frame);
-        var result = AstrologianHealing.Ogcd(frame, allies, context.ReadBool(AstrologianSettings.Heal))
-            ?? AstrologianDamage.Ogcd(frame, level, _timeline, GetTimelineNowMs(frame));
+        var timelineNowMs = GetTimelineNowMs(frame);
+        var result = AstrologianHealing.Ogcd(frame, allies, context.ReadBool(AstrologianSettings.Heal), _timeline, timelineNowMs)
+            ?? AstrologianDamage.Ogcd(frame, level, _timeline, timelineNowMs);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "ast-ogcd", result.Intent.ActionKey);
         return result;

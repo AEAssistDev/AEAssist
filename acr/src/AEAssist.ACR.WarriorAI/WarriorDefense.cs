@@ -11,28 +11,56 @@ internal static class WarriorDefense
 {
     private const int AllyEmergencyHp = 50;
 
+    private static readonly uint[] ShortStatuses = [RawIntuitionStatus, BloodwhettingStatus];
+    private static readonly uint[] MajorStatuses = [VengeanceStatus, DamnationStatus];
+    private static readonly uint[] InvulnStatuses = [HolmgangStatus];
+    private static readonly uint[] PartyShieldStatuses = [ShakeStatus];
+
     public static ResolverResult? Personal(ICombatFrame frame)
     {
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
+
         if (hp <= 12 && !HasStatus(frame, HolmgangStatus) && Ready(frame, Holmgang))
             return SelfOgcd(Holmgang);
 
         if (hp <= 45 && Ready(frame, Equilibrium))
             return SelfOgcd(Equilibrium);
-        if (hp <= 70 && !HasStatus(frame, RawIntuitionStatus) && !HasStatus(frame, BloodwhettingStatus)
-            && Ready(frame, Intuition) && HasEnemyInReach(frame))
+
+        if (hp <= 70
+            && (hp <= 40 || !TankMitigationQuery.ShouldHoldShortCooldownForBuster(frame))
+            && !HasStatus(frame, RawIntuitionStatus)
+            && !HasStatus(frame, BloodwhettingStatus)
+            && Ready(frame, Intuition)
+            && TankMitigationQuery.HasEnemyInReach(frame, CircleRadius))
+        {
             return SelfOgcd(Intuition);
-        if (hp <= 40 && !HasStatus(frame, ThrillStatus) && Ready(frame, Thrill))
+        }
+
+        if (HasStatus(frame, HolmgangStatus)
+            || HasStatus(frame, RampartStatus)
+            || HasStatus(frame, VengeanceStatus)
+            || HasStatus(frame, DamnationStatus)
+            || HasStatus(frame, RawIntuitionStatus)
+            || HasStatus(frame, BloodwhettingStatus)
+            || HasStatus(frame, ThrillStatus)
+            || TankMitigationQuery.RecentlyUsedAnyDefensive(frame, Intuition, Rampart, Vengeance, 1_500)
+            || FrameQuery.RecentlyUsedAction(frame, Thrill.Key, 1_500))
+        {
+            return null;
+        }
+
+        if (hp <= 40 && Ready(frame, Thrill))
             return SelfOgcd(Thrill);
 
-        if (HasStatus(frame, HolmgangStatus) || HasStatus(frame, RampartStatus)
-            || HasStatus(frame, VengeanceStatus) || HasStatus(frame, DamnationStatus))
-            return null;
-        if (hp <= 30 && Ready(frame, Vengeance))
-            return SelfOgcd(Vengeance);
-        if (hp <= 50 && Ready(frame, Rampart))
-            return SelfOgcd(Rampart);
+        if (!TankMitigationQuery.HasBossCastThreat(frame))
+        {
+            if (hp <= 50 && Ready(frame, Rampart))
+                return SelfOgcd(Rampart);
+            if (hp <= 25 && Ready(frame, Vengeance))
+                return SelfOgcd(Vengeance);
+        }
+
         return null;
     }
 
@@ -60,21 +88,23 @@ internal static class WarriorDefense
         if (!TryLevel(frame, out _))
             return null;
 
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        if (remaining <= 0
-            || CoversImpact(FrameQuery.Status(frame, frame.Player.ObjectId, ShakeStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, request.CasterObjectId, ReprisalStatus), remaining))
-            return null;
+        // 摆脱会解除这些个人减伤；有正在生效的个人减伤或 Boss 定向死刑即将来袭时跳过摆脱。
+        var allowShake = !HasStatus(frame, RawIntuitionStatus)
+            && !HasStatus(frame, BloodwhettingStatus)
+            && !HasStatus(frame, VengeanceStatus)
+            && !HasStatus(frame, DamnationStatus)
+            && !HasStatus(frame, ThrillStatus)
+            && !TankMitigationQuery.HasIncomingBossTankBuster(frame);
 
-        if (Ready(frame, Reprisal) && TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster)
-            && frame.Player.PositionYalms is { } position && new AoeCircle(position, CircleRadius).Contains(caster))
-            return new(Reprisal.Key, ActionTarget.Self);
-
-        // 摆脱会解除这些个人减伤，先保留正在承伤的短窗或长减伤。
-        if (Ready(frame, Shake) && !HasStatus(frame, RawIntuitionStatus) && !HasStatus(frame, BloodwhettingStatus)
-            && !HasStatus(frame, VengeanceStatus) && !HasStatus(frame, DamnationStatus) && !HasStatus(frame, ThrillStatus))
-            return new(Shake.Key, ActionTarget.Self);
-        return null;
+        return TankMitigationPlanner.SelectPartyMitigation(
+            frame,
+            request,
+            Reprisal,
+            ReprisalStatus,
+            Shake,
+            PartyShieldStatuses,
+            allowPartyShield: allowShake,
+            CircleRadius);
     }
 
     public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
@@ -85,6 +115,7 @@ internal static class WarriorDefense
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
         if (remaining <= 0)
             return null;
+
         var player = frame.Player.ObjectId;
         if (request.TargetObjectId is > 0 and var target && target != player)
         {
@@ -95,39 +126,30 @@ internal static class WarriorDefense
                     return new(NascentFlash.Key, ActionTarget.ForObjectId(target));
             return null;
         }
-        if (CoversImpact(FrameQuery.Status(frame, player, RawIntuitionStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, BloodwhettingStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, RampartStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, VengeanceStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, DamnationStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, HolmgangStatus), remaining))
-            return null;
 
-        if (Ready(frame, Intuition))
-            return new(Intuition.Key, ActionTarget.Self);
-        if (Ready(frame, Rampart))
-            return new(Rampart.Key, ActionTarget.Self);
-        return Ready(frame, Vengeance) ? new(Vengeance.Key, ActionTarget.Self) : null;
+        var selfSet = new TankSelfMitigationSet
+        {
+            ShortAction = Intuition,
+            ShortStatuses = ShortStatuses,
+            RampartAction = Rampart,
+            RampartStatus = RampartStatus,
+            MajorAction = Vengeance,
+            MajorStatuses = MajorStatuses,
+            SecondaryAction = Thrill,
+            SecondaryStatus = ThrillStatus,
+            InvulnAction = Holmgang,
+            InvulnStatuses = InvulnStatuses
+        };
+
+        return TankMitigationPlanner.SelectSelfTankBuster(frame, request, in selfSet);
     }
-
-    private static bool CoversImpact(StatusSnapshot? status, long untilImpact) =>
-        status is { } active && (active.RemainingMs is null || active.RemainingMs > untilImpact);
 
     private static bool CanUseNascentFlash(ICombatFrame frame, byte level) => level >= NascentFlashLevel
         && FrameQuery.ActionReadyForExplicitTarget(frame, NascentFlash.Key);
 
     private static bool CanProtectAlly(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact) =>
         PartyQuery.IsAllyReachable(frame, member, NascentFlashRange)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, NascentGlintStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, BloodwhettingStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, RawIntuitionStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, HolmgangStatus), untilImpact);
-
-    private static bool HasEnemyInReach(ICombatFrame frame)
-    {
-        if (frame.Player.PositionYalms is not { } position)
-            return false;
-        var circle = new AoeCircle(position, CircleRadius);
-        return FrameQuery.CountHostileHits(frame, circle) > 0;
-    }
+        && !TankMitigationQuery.HasStatusCoveringImpact(frame, member.ObjectId, NascentGlintStatus, untilImpact)
+        && !TankMitigationQuery.HasAnyStatusCoveringImpact(frame, member.ObjectId, ShortStatuses, untilImpact)
+        && !TankMitigationQuery.HasAnyTankInvulnCovering(frame, member.ObjectId, untilImpact);
 }

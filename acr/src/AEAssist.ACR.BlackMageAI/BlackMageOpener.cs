@@ -9,7 +9,7 @@ namespace AEAssist.ACR.BlackMageAI;
 internal static class BlackMageOpener
 {
     internal const string AutoPull = "countdown-pull";
-    private const string PrecastPull = "blm-precast-pull";
+    private const string PrecastPull = "01.fire-iii";
     private const int PullLeadMs = 3600;
 
     public static PlanDefinition Build() => PlanDefinition.Create(

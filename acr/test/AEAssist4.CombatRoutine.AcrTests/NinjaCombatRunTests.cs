@@ -88,7 +88,8 @@ public sealed class NinjaCombatRunTests
     [InlineData(100, new uint[] { SpinningEdgeId, GustSlashId, ArmorCrushId }, KunaisBaneId)]
     public void LevelSyncChoosesAvailableComboNinjutsuAndBurstActions(byte level, uint[] expectedCombo, uint? expectedKeyAction)
     {
-        var attempts = Run(World(level), 26_000);
+        // 满级完整爆发含生杀、天地人和雷兽，模拟器中第三段连击在 28.2 秒落位。
+        var attempts = Run(World(level), level == 100 ? 30_000 : 26_000);
         var comboActions = attempts.Where(a => a.ActualId is SpinningEdgeId or GustSlashId or AeolianEdgeId or ArmorCrushId);
         Assert.Equal(expectedCombo, comboActions.Take(expectedCombo.Length).Select(a => a.ActualId));
         if (expectedKeyAction is { } expectedId)
@@ -115,6 +116,58 @@ public sealed class NinjaCombatRunTests
         Assert.Contains(attempts, a => a.ActualId == BunshinId);
         Assert.Contains(attempts, a => a.ActualId == FleetingRaijuId);
         Assert.Contains(attempts, a => a.ActualId == PhantomKamaitachiId);
+    }
+
+    [Theory]
+    [InlineData(1, TcjFumaId, TcjRaitonId, TcjSuitonId)]
+    [InlineData(4, 18875u, 18876u, 18880u)]
+    public void TenChiJinFollowsSealsEvenWhenAllStepsAppearReady(int enemies, uint first, uint second, uint third)
+    {
+        var world = World(enemies: enemies);
+        world.SetStatuses([new(world.Player.ObjectId, 1186, world.Player.ObjectId, 6000, 0)]);
+        var attempts = Run(world, 3500);
+        Assert.Equal(new[] { first, second, third }, attempts.Where(a => a.ActualId is >= 18873 and <= 18881).Select(a => a.ActualId));
+    }
+
+    [Theory]
+    [InlineData(45, 501u)]
+    [InlineData(57, 3848u)]
+    public void CompletedMudraUsesClientSealOrder(byte seals, uint status)
+    {
+        var world = World();
+        world.SetStatuses([new(world.Player.ObjectId, MudraStatusId, world.Player.ObjectId, 5000, seals)]);
+        var attempts = Run(world, 900);
+        Assert.Equal(NinjutsuId, attempts[0].ActualId);
+        Assert.True(world.TryGetStatus(status, (uint)world.Player.ObjectId, out _));
+    }
+
+    [Fact]
+    public void SecondBurstPreparesSuitonAgainAfterFirstShadowWalkerIsConsumed()
+    {
+        var attempts = Run(World(), 90_000);
+        var first = Array.FindIndex(attempts, a => a.ActualId == KunaisBaneId);
+        Assert.True(first >= 0);
+        var second = Array.FindIndex(attempts, first + 1, a => a.ActualId == KunaisBaneId);
+        Assert.True(second > first, string.Join(",", attempts.Select(a => $"{a.ActualId}@{a.SubmittedAtMs}")));
+        var seals = attempts[(first + 1)..second].Where(a => a.ActualId is TenId or ChiId or JinId or NinjutsuId);
+        Assert.Equal(new[] { TenId, ChiId, JinId, NinjutsuId }, seals.TakeLast(4).Select(a => a.ActualId));
+    }
+
+    [Fact]
+    public void KassatsuUsesEnhancedMudraWithBothChargesSpent()
+    {
+        var world = World();
+        for (var i = 0; i < 2; i++)
+        {
+            Use(world, TenId, self: true);
+            Use(world, NinjutsuId);
+        }
+        world.SetStatuses([new(Enemy, KunaisBaneStatusId, world.Player.ObjectId, 12_000, 1)]);
+        var attempts = Run(world, 8500);
+        var index = Array.FindIndex(attempts, a => a.ActualId == KassatsuId);
+        Assert.True(index >= 0);
+        Assert.Equal(new[] { TenId, JinId, NinjutsuId }, attempts.Skip(index + 1)
+            .Where(a => a.ActualId is TenId or ChiId or JinId or NinjutsuId).Take(3).Select(a => a.ActualId));
     }
 
     [Fact]
@@ -179,10 +232,11 @@ public sealed class NinjaCombatRunTests
     }
 
     [Theory]
+    [InlineData(null, false)]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void CountdownSuitonIsOptInAndHonorsCancellation(bool enabled, bool cancelled)
+    public void CountdownSuitonDefaultsOnAndHonorsCancellation(bool? enabled, bool cancelled)
     {
         var world = World();
         world.SetEncounter(world.Encounter with { CountdownRemainingMs = 6000, InCombat = false, CombatElapsedMs = null });
@@ -196,9 +250,9 @@ public sealed class NinjaCombatRunTests
         {
             if (cancelled && elapsed == 2000)
                 scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
-        }, ("countdown-pull", enabled));
+        }, enabled is { } value ? [("countdown-pull", value)] : []);
 
-        if (enabled && !cancelled)
+        if (enabled != false && !cancelled)
         {
             var suiton = Assert.Single(attempts, a => a.ActualId == NinjutsuId && a.SubmittedAtMs < 6000);
             Assert.InRange(suiton.SubmittedAtMs, 4000, 5999);

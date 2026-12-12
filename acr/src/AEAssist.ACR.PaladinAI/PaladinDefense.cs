@@ -6,10 +6,17 @@ using static AEAssist4.Jobs.Paladin.PaladinJobFacts;
 
 namespace AEAssist.ACR.PaladinAI;
 
-/// <summary>按血量使用自保，并为宿主识别的团队伤害与坦克死刑选择减伤。</summary>
+/// <summary>按血量与 Boss 读条分层使用自保，并为宿主识别的团队伤害与坦克死刑编排减伤。</summary>
 internal static class PaladinDefense
 {
     private const int AllyEmergencyHp = 50;
+
+    private static readonly uint[] ShortStatuses = [SheltronStatus, HolySheltronStatus];
+    private static readonly uint[] MajorStatuses = [SentinelStatus, GuardianStatus];
+    private static readonly uint[] InvulnStatuses = [HallowedGroundStatus];
+    private static readonly uint[] PartyShieldStatuses = [DivineVeilStatus, PassageOfArmsStatus];
+    private static readonly uint[] AllyProtectedStatuses =
+        [InterventionStatus, KnightsResolveStatus, CoveredStatus, SentinelStatus, GuardianStatus];
 
     public static ResolverResult? Personal(ICombatFrame frame)
     {
@@ -20,22 +27,41 @@ internal static class PaladinDefense
             return SelfOgcd(HallowedGround);
 
         var oath = frame.JobGauge?.Paladin?.Oath ?? 0;
+        var holdForBuster = TankMitigationQuery.ShouldHoldShortCooldownForBuster(frame);
         var sheltronActive = HasStatus(frame, SheltronStatus) || HasStatus(frame, HolySheltronStatus);
-        if ((hp <= 70 || oath >= 95) && !sheltronActive && !HasStatus(frame, HallowedGroundStatus)
-            && Ready(frame, Sheltron) && HasEnemyInReach(frame))
+        if ((hp <= 70 || (oath >= 95 && !holdForBuster))
+            && (hp <= 40 || !holdForBuster)
+            && !sheltronActive
+            && !HasStatus(frame, HallowedGroundStatus)
+            && Ready(frame, Sheltron)
+            && TankMitigationQuery.HasEnemyInReach(frame, CircleRadius))
+        {
             return SelfOgcd(Sheltron);
+        }
 
-        if (hp <= 55 && !HasStatus(frame, HallowedGroundStatus) && !HasStatus(frame, BulwarkStatus) && Ready(frame, Bulwark))
+        if (sheltronActive
+            || HasStatus(frame, HallowedGroundStatus)
+            || HasStatus(frame, RampartStatus)
+            || HasStatus(frame, SentinelStatus)
+            || HasStatus(frame, GuardianStatus)
+            || HasStatus(frame, BulwarkStatus)
+            || TankMitigationQuery.RecentlyUsedAnyDefensive(frame, Sheltron, Rampart, Sentinel, 1_500)
+            || FrameQuery.RecentlyUsedAction(frame, Bulwark.Key, 1_500))
+        {
+            return null;
+        }
+
+        if (hp <= 55 && Ready(frame, Bulwark))
             return SelfOgcd(Bulwark);
 
-        if (HasStatus(frame, HallowedGroundStatus) || HasStatus(frame, RampartStatus)
-            || HasStatus(frame, SentinelStatus) || HasStatus(frame, GuardianStatus))
-            return null;
+        if (!TankMitigationQuery.HasBossCastThreat(frame))
+        {
+            if (hp <= 50 && Ready(frame, Rampart))
+                return SelfOgcd(Rampart);
+            if (hp <= 25 && Ready(frame, Sentinel))
+                return SelfOgcd(Sentinel);
+        }
 
-        if (hp <= 30 && Ready(frame, Sentinel))
-            return SelfOgcd(Sentinel);
-        if (hp <= 50 && Ready(frame, Rampart))
-            return SelfOgcd(Rampart);
         return null;
     }
 
@@ -59,24 +85,18 @@ internal static class PaladinDefense
         return target is { } ally ? IntentBuild.Ogcd(Intervention.Key, target: ActionTarget.ForObjectId(ally.ObjectId)) : null;
     }
 
-    public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
-    {
-        if (!TryLevel(frame, out _))
-            return null;
-
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        if (remaining <= 0
-            || CoversImpact(FrameQuery.Status(frame, frame.Player.ObjectId, DivineVeilStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, frame.Player.ObjectId, PassageOfArmsStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, request.CasterObjectId, ReprisalStatus), remaining))
-            return null;
-
-        if (Ready(frame, Reprisal) && TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster)
-            && frame.Player.PositionYalms is { } position && new AoeCircle(position, CircleRadius).Contains(caster))
-            return new(Reprisal.Key, ActionTarget.Self);
-
-        return Ready(frame, DivineVeil) ? new(DivineVeil.Key, ActionTarget.Self) : null;
-    }
+    public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request) =>
+        TryLevel(frame, out _)
+            ? TankMitigationPlanner.SelectPartyMitigation(
+                frame,
+                request,
+                Reprisal,
+                ReprisalStatus,
+                DivineVeil,
+                PartyShieldStatuses,
+                allowPartyShield: true,
+                reprisalRadiusYalms: CircleRadius)
+            : null;
 
     public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
@@ -98,44 +118,27 @@ internal static class PaladinDefense
             return null;
         }
 
-        if (CoversImpact(FrameQuery.Status(frame, player, SheltronStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, HolySheltronStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, RampartStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, SentinelStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, GuardianStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, BulwarkStatus), remaining)
-            || CoversImpact(FrameQuery.Status(frame, player, HallowedGroundStatus), remaining))
-            return null;
-
-        if (Ready(frame, Sheltron))
-            return new(Sheltron.Key, ActionTarget.Self);
-        if (Ready(frame, Rampart))
-            return new(Rampart.Key, ActionTarget.Self);
-        if (Ready(frame, Sentinel))
-            return new(Sentinel.Key, ActionTarget.Self);
-        return Ready(frame, Bulwark) ? new(Bulwark.Key, ActionTarget.Self) : null;
+        var set = new TankSelfMitigationSet
+        {
+            ShortAction = Sheltron,
+            ShortStatuses = ShortStatuses,
+            RampartAction = Rampart,
+            RampartStatus = RampartStatus,
+            MajorAction = Sentinel,
+            MajorStatuses = MajorStatuses,
+            SecondaryAction = Bulwark,
+            SecondaryStatus = BulwarkStatus,
+            InvulnAction = HallowedGround,
+            InvulnStatuses = InvulnStatuses
+        };
+        return TankMitigationPlanner.SelectSelfTankBuster(frame, request, in set);
     }
-
-    private static bool CoversImpact(StatusSnapshot? status, long untilImpact) =>
-        status is { } active && (active.RemainingMs is null || active.RemainingMs > untilImpact);
 
     private static bool CanUseIntervention(ICombatFrame frame, byte level) => level >= InterventionLevel
         && FrameQuery.ActionReadyForExplicitTarget(frame, Intervention.Key);
 
     private static bool CanProtectAlly(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact) =>
         PartyQuery.IsAllyReachable(frame, member, InterventionRange)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, InterventionStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, KnightsResolveStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, CoveredStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, HallowedGroundStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, SentinelStatus), untilImpact)
-        && !CoversImpact(FrameQuery.Status(frame, member.ObjectId, GuardianStatus), untilImpact);
-
-    private static bool HasEnemyInReach(ICombatFrame frame)
-    {
-        if (frame.Player.PositionYalms is not { } position)
-            return false;
-        var circle = new AoeCircle(position, CircleRadius);
-        return FrameQuery.CountHostileHits(frame, circle) > 0;
-    }
+        && !TankMitigationQuery.HasAnyTankInvulnCovering(frame, member.ObjectId, untilImpact)
+        && !TankMitigationQuery.HasAnyStatusCoveringImpact(frame, member.ObjectId, AllyProtectedStatuses, untilImpact);
 }

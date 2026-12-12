@@ -20,10 +20,8 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
         // 忍气消费技能需要 50 忍气（是生灭法/虾蟆仙还需秘技预备）。
         7401 or 7402 or 16493 => Read(world, NinkiSlot) >= NinkiCost,
         36959 or 36960 => Read(world, NinkiSlot) >= NinkiCost && world.HasPlayerStatus(HigiStatus),
-        // 天地人三步序列按状态层数 3 -> 2 -> 1 逐发解锁。
-        18873 => world.HasPlayerStatus(TenChiJinStatus) && world.PlayerStatusStacks(TenChiJinStatus) == 3,
-        18876 or 18877 => world.HasPlayerStatus(TenChiJinStatus) && world.PlayerStatusStacks(TenChiJinStatus) == 2,
-        18880 or 18881 => world.HasPlayerStatus(TenChiJinStatus) && world.PlayerStatusStacks(TenChiJinStatus) == 1,
+        // 客户端同一时间可报告多种天地人忍术可用，实际手势记录在状态参数中。
+        18873 or 18875 or 18876 or 18877 or 18880 or 18881 => world.HasPlayerStatus(TenChiJinStatus),
         _ => null
     };
 
@@ -128,13 +126,10 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
                 ApplyNinjutsuOutcome(world, mutator);
                 break;
 
-            // 天地人启用与三连发推进。
-            case 7403:
-                mutator.ApplyPlayerStatus(TenChiJinStatus, 6_000, 3);
-                break;
-
-            case 18873 or 18876 or 18877:
-                mutator.RemovePlayerStatus(TenChiJinStatus, singleStack: true);
+            // 与真机相同，参数从低到高编码已结的印；推进不续期。
+            case 18873 or 18875 or 18876 or 18877:
+                var seals = actionId switch { 18873 => 1, 18875 => 3, 18876 => 7, _ => 9 };
+                mutator.ApplyPlayerStatus(TenChiJinStatus, world.PlayerStatusRemainingMs(TenChiJinStatus), (byte)seals);
                 break;
 
             case 18880:
@@ -161,6 +156,11 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
                 AddGauge(world, mutator, NinkiSlot, -NinkiCost);
                 break;
 
+            // 生杀提供一次独立结印机会，即使普通印已耗尽也能起手。
+            case 2264:
+                mutator.AdvanceActionRecastMs(Ten.CanonicalId, MudraRecastMs);
+                break;
+
             case 2245 when !world.InCombat:
                 mutator.AdvanceActionRecastMs(Ten.CanonicalId, MudraRecastMs * 2L);
                 break;
@@ -173,9 +173,6 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
         if (gcdAdvanceMs > 0)
             mutator.AdvanceActionRecastMs(SpinningEdge.CanonicalId, gcdAdvanceMs);
 
-        if (actionId == Ten.CanonicalId && world.HasPlayerStatus(KassatsuStatus))
-            mutator.AdvanceActionRecastMs(Ten.CanonicalId, MudraRecastMs);
-
         var code = MudraCode(actionId);
         var prev = world.HasPlayerStatus(MudraStatus) ? world.PlayerStatusStacks(MudraStatus) : 0;
         int next;
@@ -185,13 +182,13 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
         }
         else if (prev is >= 1 and <= 3)
         {
-            next = prev == code ? 255 : prev * 4 + code;
+            next = prev == code ? 255 : prev | (code << 2);
         }
         else if (prev is >= 5 and <= 15)
         {
             var m1 = prev / 4;
             var m2 = prev % 4;
-            next = code == m1 || code == m2 ? 255 : prev * 4 + code;
+            next = code == m1 || code == m2 ? 255 : prev | (code << 4);
         }
         else
         {
@@ -266,8 +263,8 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
 
         if (stacks is >= 5 and <= 15)
         {
-            var m1 = stacks / 4;
-            var m2 = stacks % 4;
+            var m1 = stacks & 3;
+            var m2 = stacks >> 2;
             if (m1 == m2 || m1 is < 1 or > 3 || m2 is < 1 or > 3)
                 return 0;
 
@@ -281,7 +278,7 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
 
         if (stacks is >= 21 and <= 63)
         {
-            var m3 = stacks % 4;
+            var m3 = stacks >> 4;
             return m3 switch
             {
                 1 => HutonId,
