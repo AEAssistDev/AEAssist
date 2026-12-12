@@ -47,25 +47,31 @@ public static class RuntimeLayout
     // 都没有时按“就地更新”把 Loader 目录当作新安装根。
     private static string ResolveRuntimeRoot(string loaderDirectory, string? pluginConfigDirectory)
     {
-        if (HasCore(loaderDirectory))
+        if (HasInstalledCore(loaderDirectory))
             return loaderDirectory;
 
         if (pluginConfigDirectory is not null)
         {
             var managedRoot = Path.Combine(pluginConfigDirectory, "Runtime");
-            if (HasCore(managedRoot))
+            if (HasInstalledCore(managedRoot))
                 return managedRoot;
         }
 
         return loaderDirectory;
     }
 
-    private static bool HasCore(string runtimeRoot)
+    // 已安装 Core 的三个历史位置：规范 `Core/`、旧式 `AEAssist4/`、以及早期版本平铺到运行时根目录的形态。
+    // 只要任一处存在就认为该根目录已装过 Core；返回规范位置之前先看是否存在，读取侧（CoreBridge）另有回退。
+    public static bool HasInstalledCore(string runtimeRoot)
     {
         return File.Exists(Path.Combine(runtimeRoot, "Core", "AEAssist4.dll"))
-            || File.Exists(Path.Combine(runtimeRoot, "AEAssist4", "AEAssist4.dll"));
+            || File.Exists(Path.Combine(runtimeRoot, "AEAssist4", "AEAssist4.dll"))
+            || File.Exists(Path.Combine(runtimeRoot, "AEAssist4.dll"));
     }
 
+    // Core 目录的规范位置是 `{root}/Core`（与本地构建、发布包布局一致）。只有旧式 `{root}/AEAssist4`
+    // 真实存在时才继续沿用；两者都不存在时返回规范位置而不是根目录，避免全新安装把 Core 文件平铺到 Loader 旁边。
+    // 平铺形态由 `HasInstalledCore` 与读取侧回退识别，更新时由安装器迁移进 `Core/`。
     private static string ResolveCoreDirectory(string runtimeRoot)
     {
         var coreDir = Path.Combine(runtimeRoot, "Core");
@@ -76,7 +82,7 @@ public static class RuntimeLayout
         if (Directory.Exists(legacyDir) || File.Exists(Path.Combine(legacyDir, "AEAssist4.dll")))
             return legacyDir;
 
-        return runtimeRoot;
+        return coreDir;
     }
 
     private static string ResolveResourcesDirectory(string runtimeRoot, string coreDirectory)

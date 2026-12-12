@@ -131,6 +131,44 @@ public sealed class UpdateInstallerTests
     }
 
     [Fact]
+    public async Task MigratesLegacyFlatCoreFilesIntoCoreDirectory()
+    {
+        using var temp = new TemporaryDirectory();
+        var root = Path.Combine(temp.Path, "AEAssist4");
+        var layout = RuntimeLayout.ResolveForRoot(root);
+        Directory.CreateDirectory(root);
+        var legacyCore = Path.Combine(root, "AEAssist4.dll");
+        var legacyDependency = Path.Combine(root, "AEAssist4.Jobs.dll");
+        File.WriteAllText(legacyCore, "old-core");
+        File.WriteAllText(legacyDependency, "old-jobs");
+
+        var content = Encoding.UTF8.GetBytes("new-core");
+        var installer = CreateInstaller(
+            temp.Path,
+            new MapHandler(new Dictionary<string, byte[]> { ["Core/AEAssist4.dll"] = content }));
+        var state = new UpdateState
+        {
+            ManagedFiles = ["Core/AEAssist4.dll", "Core/AEAssist4.Jobs.dll"],
+        };
+        var plan = UpdatePlanner.Create(Manifest(Entry("Core/AEAssist4.dll", "core", content)), layout, state);
+
+        var result = await installer.ApplyAsync(
+            plan,
+            state,
+            new LoaderConfig(),
+            new Uri("https://updates.test/"),
+            null,
+            TestContext.Current.CancellationToken);
+
+        var migrated = Path.Combine(root, "Core", "AEAssist4.dll");
+        Assert.True(File.Exists(migrated));
+        Assert.Equal(content, File.ReadAllBytes(migrated));
+        Assert.False(File.Exists(legacyCore));
+        Assert.False(File.Exists(legacyDependency));
+        Assert.Equal(2, result.DeletedFiles);
+    }
+
+    [Fact]
     public async Task VersionSwitchRollbackRestoresDeletedStaleFileAndPreviousRelease()
     {
         using var temp = new TemporaryDirectory();

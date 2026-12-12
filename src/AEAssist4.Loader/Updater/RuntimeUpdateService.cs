@@ -699,7 +699,7 @@ internal sealed class RuntimeUpdateService : IDisposable
     }
 
     private static bool CoreExists(RuntimeLayoutSnapshot layout) =>
-        File.Exists(Path.Combine(layout.CoreDirectory, "AEAssist4.dll"));
+        RuntimeLayout.HasInstalledCore(layout.RuntimeRoot);
 
     private void OnProgress(UpdateProgress progress)
     {

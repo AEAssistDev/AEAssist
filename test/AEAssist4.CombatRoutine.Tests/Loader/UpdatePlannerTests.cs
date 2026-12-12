@@ -24,6 +24,28 @@ public sealed class UpdatePlannerTests
     }
 
     [Fact]
+    public void FreshRootMapsCoreFilesUnderCoreDirectory()
+    {
+        using var temp = new TemporaryDirectory();
+        var root = Path.Combine(temp.Path, "AEAssist4");
+        Directory.CreateDirectory(root);
+        var layout = RuntimeLayout.ResolveForRoot(root);
+
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(root, "Core", "AEAssist4.dll")),
+            Path.GetFullPath(UpdatePlanner.MapTarget(layout, "Core/AEAssist4.dll")));
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(root, "Core", "zh-Hans", "AEAssist4.resources.dll")),
+            Path.GetFullPath(UpdatePlanner.MapTarget(layout, "Core/zh-Hans/AEAssist4.resources.dll")));
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(root, "Resources", "icon.png")),
+            Path.GetFullPath(UpdatePlanner.MapTarget(layout, "Resources/icon.png")));
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(root, "TimelineSkills", "cli", "validator.dll")),
+            Path.GetFullPath(UpdatePlanner.MapTarget(layout, "TimelineSkills/cli/validator.dll")));
+    }
+
+    [Fact]
     public void TimelineEntryMapsUnderTheTimelinesDirectory()
     {
         using var temp = new TemporaryDirectory();

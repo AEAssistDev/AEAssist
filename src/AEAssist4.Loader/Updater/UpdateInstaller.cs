@@ -168,6 +168,7 @@ internal sealed class UpdateInstaller
         }
 
         var deleted = DeleteStaleFiles(plan);
+        deleted += MigrateLegacyFlatCoreFiles(plan, state);
 
         state.ReleaseVersion = plan.Manifest.ReleaseVersion;
         state.ReleaseId = plan.Manifest.ReleaseId;
@@ -201,7 +202,7 @@ internal sealed class UpdateInstaller
         {
             try
             {
-                var target = UpdatePlanner.MapTarget(layout, entry.Path);
+                var target = ResolvePendingTarget(layout, entry);
                 if (entry.Existed)
                 {
                     if (string.IsNullOrWhiteSpace(entry.BackupPath) || !File.Exists(entry.BackupPath))
@@ -360,7 +361,68 @@ internal sealed class UpdateInstaller
             Path = path,
             Existed = existed,
             BackupPath = backupPath,
+            TargetPath = target,
         });
+    }
+
+    // 旧版把 `Core/*` 平铺在运行时根目录（Loader 旁边）；规范布局要求它们位于 `{root}/Core`。
+    // 成功应用后清掉这些平铺副本，使更新后的目录布局与本地构建、发布包一致；只删除「上次受管且
+    // 规范位置已存在新副本」的文件，失败仅告警（下次更新重试），删除边界仍是运行时根目录内的文件。
+    private int MigrateLegacyFlatCoreFiles(UpdatePlan plan, UpdateState state)
+    {
+        var migrated = 0;
+        foreach (var path in state.ManagedFiles)
+        {
+            if (!path.StartsWith("Core/", StringComparison.Ordinal))
+                continue;
+
+            try
+            {
+                var target = UpdatePlanner.MapTarget(plan.Layout, path);
+                var legacy = Path.Combine(
+                    plan.Layout.RuntimeRoot,
+                    path["Core/".Length..].Replace('/', Path.DirectorySeparatorChar));
+                if (string.Equals(
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(target)),
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(legacy)),
+                        StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (!File.Exists(legacy))
+                    continue;
+
+                // 规范位置已有新副本才迁移；本次不再发布的文件（旧平铺副本）也一并清掉。
+                var published = plan.EffectivePaths.Contains(path, StringComparer.OrdinalIgnoreCase);
+                if (published && !File.Exists(target))
+                    continue;
+
+                File.Delete(legacy);
+                migrated++;
+                RemoveEmptyDirectories(plan.Layout, Path.GetDirectoryName(legacy));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or UpdateException or ArgumentException)
+            {
+                _log.Warn($"Could not move legacy flat core file {path} into Core/: {ex.Message}");
+            }
+        }
+
+        return migrated;
+    }
+
+    private static string ResolvePendingTarget(RuntimeLayoutSnapshot layout, PendingApplyEntry entry)
+    {
+        if (!string.IsNullOrWhiteSpace(entry.TargetPath))
+            return entry.TargetPath;
+
+        // 旧状态文件没有 TargetPath：可能是平铺布局写入的，优先回滚到仍然存在的平铺副本。
+        var target = UpdatePlanner.MapTarget(layout, entry.Path);
+        if (File.Exists(target) || !entry.Path.StartsWith("Core/", StringComparison.Ordinal))
+            return target;
+
+        var legacy = Path.Combine(
+            layout.RuntimeRoot,
+            entry.Path["Core/".Length..].Replace('/', Path.DirectorySeparatorChar));
+        return File.Exists(legacy) ? legacy : target;
     }
 
     private int DeleteStaleFiles(UpdatePlan plan)

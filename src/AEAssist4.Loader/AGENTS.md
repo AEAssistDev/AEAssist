@@ -12,7 +12,7 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 - `Updater/UpdateInstaller.cs` — 下载临时文件、SIZE/SHA-256 校验、`File.Move` 替换、备份（含被删旧版本文件）、`pendingApply` 落盘、回滚与清理。
 - `Updater/UpdatePlanner.cs` — 按大小/SHA-256 与 `state.ManagedFiles` 计算 `ToDownload` / `ToKeep`；只删除受管且不再发布的文件；未勾选的可选包整包跳过下载并清理其旧受管文件。
 - `Updater/UpdateManifest.cs` / `UpdatePathRules.cs` — 清单模型（含可选包 `optionalModules`）、JSON 解析（`module` 缺省按路径推断）与路径安全规则。
-- `Updater/RuntimeLayout.cs` — `RuntimeLayout.Resolve`：Loader 目录可写则就地更新，否则回退 `{PluginConfigDir}/Runtime`。
+- `Updater/RuntimeLayout.cs` — `RuntimeLayout.Resolve`：Loader 目录可写则就地更新，否则回退 `{PluginConfigDir}/Runtime`；`Core/`、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 固定为运行时根下的同名子目录。
 - `Updater/UpdateState.cs` / `LoaderConfig.cs` / `UpdateLog.cs` / `HttpContentClient.cs` / `UpdateClock.cs` — 持久状态、配置、文件日志、带重定向/上限的 HTTPS 客户端与（AEAS0008 豁免的）时钟。
 - `Updater/UpdateWindow.cs` / `LoaderLocalization.cs` / `loader-loc.json` — 更新窗口（纯 `ImGui` + `ImRaii`，不依赖 Core）与 JSON 文案；中文文案不得写成 C# 字面量（`AEAS0001`）。
 - `AEAssist4.Loader.json` — 插件清单源，`Name` 决定 `InternalName`。
@@ -36,7 +36,7 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 
 - 版本索引来自 COS（默认 `https://aeassist-4-1257185819.cos.ap-hongkong.myqcloud.com/AEAssist4/Release/versions.json`），版本目录全量存放；契约见 [auto-update-manifest-v1.md](../../docs/contracts/auto-update-manifest-v1.md)，流程见 [runtime-auto-update.md](../../docs/runtime-auto-update.md)。
 - 启动时先读索引并停在版本选择窗口（默认选中 `latest`，即使已是最新也不自动加载；`selectedVersion` 只记录上次选择）；用户确认后才下载/应用并加载 Core。
-- 运行时根：Loader 目录可写则就地更新（`Core/` 等与 Loader 同目录），否则回退到 `{PluginConfigDir}/Runtime`；`RuntimeLayout.Resolve` 是唯一判定点。不得更新 `Timelines/`。
+- 运行时根：Loader 目录可写则就地更新（`Core/` 等与 Loader 同目录），否则回退到 `{PluginConfigDir}/Runtime`；`RuntimeLayout.Resolve` 是唯一判定点。Core 的落点固定为 `{运行时根}/Core`：全新安装不再把 `Core/*` 平铺到 Loader 旁边，旧平铺受管文件在更新成功后由安装器迁入 `Core/`，读取侧（`CoreBridge` / `RuntimePathLayout`）仍回退根目录与旧 `AEAssist4/`。不得更新 `Timelines/`。
 - 只替换/删除「所选版本清单内文件」与「`runtime-state.json` 记录的 `managedFiles`」；含 `.acr-source.json` 的 ACR 包整包跳过（不下载、不删除）。
 - 每次替换/删除前把 `pendingApply` 写入 `runtime-state.json`（备份目录 `{ConfigDir}/RuntimeBackup/<releaseId>`，含被删除旧版本文件的副本与切换前版本信息），成功加载 Core 后确认清理；失败或崩溃残留由 `Rollback` 恢复。
 - 配置 `{ConfigDir}/loader.config.json`（`autoUpdate`、`indexUrl`、`selectedVersion`、`backupBeforeUpdate`、`keepBackupsDays`），Debug 默认关闭、Release 默认开启；`AEASSIST4_INDEX_URL` 覆盖索引地址，`AEASSIST4_SKIP_UPDATE=1` 本次强制跳过，旧 `AEASSIST4_MANIFEST_URL`/`manifestUrl` 自动迁移。

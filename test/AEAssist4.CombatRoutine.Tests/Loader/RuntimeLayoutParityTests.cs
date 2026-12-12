@@ -53,13 +53,48 @@ public sealed class RuntimeLayoutParityTests
     }
 
     [Fact]
-    public void EmptyRootFallsBackToRuntimeRootLikeCore()
+    public void EmptyRootUsesCanonicalCoreDirectoryLikeCore()
     {
         using var temp = new TemporaryDirectory();
         var root = Path.Combine(temp.Path, "AEAssist4");
         Directory.CreateDirectory(root);
 
         AssertMatchesCore(root);
+
+        var layout = RuntimeLayout.ResolveForRoot(root);
+        Assert.Equal(
+            Normalize(Path.Combine(root, "Core")),
+            Normalize(layout.CoreDirectory));
+        Assert.False(RuntimeLayout.HasInstalledCore(root));
+    }
+
+    [Fact]
+    public void FlatLegacyLayoutMatchesCore()
+    {
+        using var temp = new TemporaryDirectory();
+        var root = Path.Combine(temp.Path, "AEAssist4");
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "AEAssist4.dll"), "core");
+
+        AssertMatchesCore(root);
+
+        var layout = RuntimeLayout.ResolveForRoot(root);
+        Assert.Equal(Normalize(Path.Combine(root, "Core")), Normalize(layout.CoreDirectory));
+        Assert.True(RuntimeLayout.HasInstalledCore(root));
+    }
+
+    [Fact]
+    public void InstalledCoreLayoutIsRecognized()
+    {
+        using var temp = new TemporaryDirectory();
+        var root = Path.Combine(temp.Path, "AEAssist4");
+        Directory.CreateDirectory(Path.Combine(root, "Core"));
+        File.WriteAllText(Path.Combine(root, "Core", "AEAssist4.dll"), "core");
+
+        Assert.True(RuntimeLayout.HasInstalledCore(root));
+        Assert.Equal(
+            Normalize(Path.Combine(root, "Core")),
+            Normalize(RuntimeLayout.ResolveForRoot(root).CoreDirectory));
     }
 
     [Fact]

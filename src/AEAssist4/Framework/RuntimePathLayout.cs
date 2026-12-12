@@ -158,6 +158,9 @@ public sealed record RuntimePathLayout(
         return !string.IsNullOrWhiteSpace(locationDir) ? locationDir : AppContext.BaseDirectory;
     }
 
+    // Core 目录的规范位置是 `{root}/Core`（与本地构建、发布包布局一致）；只有旧式 `{root}/AEAssist4`
+    // 真实存在时才沿用。两者都不存在时返回规范位置，而不是根目录——否则全新安装会把 Core 平铺到 Loader 旁边。
+    // 读取侧另有根目录回退（`ResolveCoreAssemblyFilePath`），与 Loader 的 `RuntimeLayout` 逐条一致。
     private static string ResolveCoreDirectory(string runtimeRoot)
     {
         var coreDir = Path.Combine(runtimeRoot, "Core");
@@ -168,7 +171,7 @@ public sealed record RuntimePathLayout(
         if (Directory.Exists(legacyDir) || File.Exists(Path.Combine(legacyDir, "AEAssist4.dll")))
             return legacyDir;
 
-        return runtimeRoot;
+        return coreDir;
     }
 
     private static string ResolveResourcesDirectory(string runtimeRoot, string coreDirectory)

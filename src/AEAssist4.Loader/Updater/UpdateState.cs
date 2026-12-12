@@ -64,6 +64,9 @@ internal sealed class PendingApplyEntry
     public bool Existed { get; set; }
 
     public string? BackupPath { get; set; }
+
+    // 应用时的绝对落点；旧状态文件没有该字段（null）时回退到按当前布局重新映射。
+    public string? TargetPath { get; set; }
 }
 
 internal sealed class UpdateStateStore
