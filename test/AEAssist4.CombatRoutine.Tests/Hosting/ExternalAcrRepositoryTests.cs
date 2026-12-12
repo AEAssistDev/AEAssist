@@ -768,5 +768,6 @@ public sealed class ExternalAcrRepositoryTests
         public string Translate(string key, params object?[] args) => args.Length == 0 ? key : $"{key}:{string.Join(",", args)}";
         public void RegisterTranslations(string sourceId, Assembly assembly) { }
         public void UnregisterTranslations(string sourceId) { }
+        public void Reload() { }
     }
 }

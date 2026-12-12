@@ -16,4 +16,6 @@ public sealed class StubLocalization : ILocalization
     public void RegisterTranslations(string sourceId, Assembly assembly) { }
 
     public void UnregisterTranslations(string sourceId) { }
+
+    public void Reload() { }
 }

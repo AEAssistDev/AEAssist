@@ -14,6 +14,9 @@ public sealed class LocalizationService : ILocalization, IDisposable
     private readonly IDalamudHost _host;
     private readonly FrameworkDispatcher _dispatcher;
     private readonly IClock? _clock;
+    // 用户显式选择的界面语言（空串 = 跟随系统）。配置对象由组合根单例提供，这里只读不写；
+    // 设置界面负责落盘后再调 `Reload()`。
+    private readonly Configuration? _configuration;
     // 两个字典整体换新、从不就地改（`Load`/`RebuildOverlay` 都是先建好再整体赋值），volatile 保证跨线程
     // 发布/读取可见性。`_externalSources` 不一样：它是就地增删的 Dictionary，必须和重建在同一线程上——
     // 那由 `OnLanguageChanged` 投递到框架线程保证。
@@ -28,14 +31,19 @@ public sealed class LocalizationService : ILocalization, IDisposable
 
     public event Action? LanguageChanged;
 
-    public LocalizationService(IDalamudHost host, FrameworkDispatcher dispatcher, IClock? clock = null)
+    public LocalizationService(
+        IDalamudHost host,
+        FrameworkDispatcher dispatcher,
+        IClock? clock = null,
+        Configuration? configuration = null)
     {
         _host = host;
         _dispatcher = dispatcher;
         _clock = clock;
+        _configuration = configuration;
         _host.PluginInterface.LanguageChanged += OnLanguageChanged;
         // 构造发生在框架线程上（DI 解析），所以直接同步加载。
-        Load(_host.PluginInterface.UiLanguage);
+        Load(ResolveEffectiveLanguage());
     }
 
     public string Translate(string key, params object?[] args)
@@ -82,9 +90,33 @@ public sealed class LocalizationService : ILocalization, IDisposable
             RebuildOverlay();
     }
 
+    // 设置界面改完语言后调用：按当前生效语言整体重载，不必重启。
+    // 日志里带外部表的份数：玩家反馈「换了语言 ACR 文案没变」时，先看这一行有没有重扫。
+    public void Reload()
+    {
+        var language = ResolveEffectiveLanguage();
+        Load(language);
+        CoreLogger.Info($"Localization reloaded with '{language}'; {_externalSources.Count} external table(s) rescanned");
+    }
+
+    // 用户显式选择优先；未选择（空串）时跟随游戏客户端（Dalamud `UiLanguage`）。
+    private string ResolveEffectiveLanguage()
+    {
+        var configured = _configuration?.UiLanguage;
+        return string.IsNullOrWhiteSpace(configured) ? _host.PluginInterface.UiLanguage : configured;
+    }
+
     // Dalamud 语言切换回调在非框架线程触发，须投递到框架线程与外部翻译表增删保持同线程。
+    // 用户显式选过界面语言时不跟随：游戏语言变化不该把设置覆盖掉。
     private void OnLanguageChanged(string lang)
     {
+        var configured = _configuration?.UiLanguage;
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            CoreLogger.Info($"Localization keeps explicit override '{configured}'; ignoring UI language change to {lang}");
+            return;
+        }
+
         _dispatcher.Post(() =>
         {
             Load(lang);

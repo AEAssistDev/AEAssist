@@ -1407,6 +1407,7 @@ public sealed class ProductionAcceptanceTests
         public event Action? LanguageChanged { add { } remove { } }
         public string Translate(string key, params object?[] args) => key;
         public void RegisterTranslations(string sourceId, System.Reflection.Assembly assembly) { }
+        public void Reload() { }
         public void UnregisterTranslations(string sourceId)
         {
             UnregisterCalls++;

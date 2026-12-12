@@ -46,7 +46,8 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 
 ## 配置
 
-- `Configuration`（命名空间 `AEAssist4.Config`，避免 CS0118）包含 `Version`、`AuthKey`、`CombatRoutine`、`TargetSelector`、`DutyActions`、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
+- `Configuration`（命名空间 `AEAssist4.Config`，避免 CS0118）包含 `Version`、`AuthKey`、`UiLanguage`、`CombatRoutine`、`TargetSelector`、`DutyActions`、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
+- `UiLanguage` 为界面语言的显式覆盖（空串 = 跟随游戏客户端语言，`zh-CN` / `en` 为具体选择），只影响插件文案、不改游戏语言；设置窗口改完立即 `ILocalization.Reload()` 并落盘。
 - ACR 宿主设置归 `CombatRoutineSettings`；`PotionStat` 枚举值对应 `ItemFood.Params[0].BaseParam.RowId`，`PotionChoices` 为 0 或缺失代表未选择。
 - `DebugRpcSettings.Enabled` 默认 false、`Port` 默认 27183；`ProbeSettings` 默认开启，`SampleIntervalMs = 1000`、`IncludeStatuses = true`。
 - `Config/UpdatePriorities.cs` 与 `Config/ModuleOrder.cs` 集中维护编号与模块展示顺序。

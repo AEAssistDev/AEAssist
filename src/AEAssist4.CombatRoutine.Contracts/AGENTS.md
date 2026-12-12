@@ -29,6 +29,7 @@
 - `RotationUi` 扩展字段走具名 `init`（如 `Panes`），保持主构造器签名稳定。
 - `BindingKind` 含 `Command` / `Mutation` / `PriorityRequest` / `Preset`；mutation 只写固定值，带时长的动作走命令。
 - 面向用户的标签一律使用 i18n key；作者自绘页签走 `ICustomUiTab`，仅依赖 `ICustomUiTabContext` 的两个 `Resolve`。
+- 包内嵌 `loc/en.json` 与 `loc/zh-CN.json` 两张文案表（`LogicalName = <程序集>.loc.<lang>.json`）：宿主按界面语言选表，显式设置（`Configuration.UiLanguage`）优先、空串跟随游戏客户端，设置里切换时 `Reload()` 当场重扫全部外部源，作者不需要监听语言变化，也不要跨帧缓存 `Resolve` 结果。只有 `en.json` 的包在任何语言下都回退英文；单条 key 缺失时原样显示 key（宿主打 `Missing ACR localization key` 告警）。
 - 强类型设置读取（`ReadBool`/`ReadInt`/`ReadFloat`/`ReadString`/`ReadOption`/`ReadStringList`/`ReadSteps`）严格校验声明与类型，缺失或类型不匹配直接抛 `SettingAccessException`，无静默回退；列表类型（`OrderedUniqueList`/`CustomOpenerSteps`）整表原子替换。
 - 单调时间均用带 `Ms` 的 `long`；未知事实用 nullable 与 `Availability`；`CanonicalId == 0` 仅用于由宿主解析的药水。
 - `CombatFrame`、借用集合与 callback context 仅在当次回调内有效，严禁跨帧缓存；宿主服务仅在 `Start(host)` 获取并在 `Stop()` 退订，禁止 `static` 持有。

@@ -12,6 +12,10 @@ public class Configuration : IPluginConfiguration
 
     public string AuthKey { get; set; } = string.Empty;
 
+    // 界面语言覆盖：空串 = 跟随游戏客户端语言（Dalamud `PluginInterface.UiLanguage`）；
+    // 非空为显式选择（`zh-CN` / `en`）。只影响插件自己的文案，与游戏语言无关。
+    public string UiLanguage { get; set; } = string.Empty;
+
     public CombatRoutineSettings CombatRoutine { get; set; } = new();
 
     public TargetSelectorSettings TargetSelector { get; set; } = new();
@@ -33,6 +37,7 @@ public class Configuration : IPluginConfiguration
     public Configuration Normalize()
     {
         AuthKey ??= string.Empty;
+        UiLanguage ??= string.Empty;
         CombatRoutine ??= new();
         CombatRoutine.SelectedRotationKey ??= string.Empty;
         CombatRoutine.LastReloadFolder ??= string.Empty;

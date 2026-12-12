@@ -70,9 +70,45 @@ internal sealed class ConfigWindow : Window
 
     public override void Draw()
     {
+        DrawLanguageSection();
         DrawPotionSection();
         DrawDebugRpcSection();
         DrawProbeSection();
+    }
+
+    // 界面语言：只改插件自己的文案，不动游戏语言。默认跟随游戏客户端（Dalamud `UiLanguage`）；
+    // 显式选过之后写进配置，此后游戏语言变化不再覆盖它。
+    private void DrawLanguageSection()
+    {
+        UiText.Label(App.Loc("config.language_section")); // 界面语言
+        UiText.Wrapped(App.Loc("config.language_hint")); // 只影响插件界面文案，不改变游戏语言；默认跟随游戏客户端语言。
+
+        var chosen = _configuration.UiLanguage;
+        var changed = false;
+        UiLayout.Width(ComboWidth, () =>
+        {
+            UiSelect.Combo(App.Loc("config.language_section"), LanguageLabel(chosen), () => // 界面语言
+            {
+                changed |= DrawLanguageOption(string.Empty, chosen); // 跟随系统
+                changed |= DrawLanguageOption("zh-CN", chosen); // 中文（简体）
+                changed |= DrawLanguageOption("en", chosen); // English
+            });
+        });
+
+        if (!changed)
+            return;
+
+        // 语言是"看得见"的设置：改完立刻重载，等重启才生效会让人以为没生效。
+        _configuration.Save(_pluginInterface);
+        _localization.Reload();
+    }
+
+    private bool DrawLanguageOption(string code, string chosen)
+    {
+        if (!UiSelect.Selectable(LanguageLabel(code), string.Equals(chosen, code, StringComparison.Ordinal)))
+            return false;
+        _configuration.UiLanguage = code;
+        return true;
     }
 
     // 世界探针：把 ACR 每帧看到的世界写进日志，用来对照/修正离线模拟环境。
@@ -229,5 +265,15 @@ internal sealed class ConfigWindow : Window
         PotionStat.Dexterity => "config.potion_dex",
         PotionStat.Intelligence => "config.potion_int",
         _ => "config.potion_mind"
+    };
+
+    // 语言名用各自语言显示：中文界面看到「中文（简体）」，英文界面看到「Chinese (Simplified)」。
+    // 手工改配置写进来的未知语言码原样显示，不假装它等于「跟随系统」。
+    private static string LanguageLabel(string code) => code switch
+    {
+        "" => App.Loc("config.language_follow_system"), // 跟随系统
+        "zh-CN" => App.Loc("config.language_zh"), // 中文（简体）
+        "en" => App.Loc("config.language_en"), // English
+        _ => code
     };
 }

@@ -51,7 +51,7 @@
 
 ## Localization、Modules、Windows 与 Extension
 
-- `LocalizationService`（避开 `Localization` 同名引发 CS0118）：`zh*` → `zh-cn.json`，其余 `{lang}.json`，缺省回退 `en.json`，再缺返回 key；语言切换投递到框架线程重建，坏 JSON 记 Warning 跳过。
+- `LocalizationService`（避开 `Localization` 同名引发 CS0118）：生效语言取 `Configuration.UiLanguage`，为空时跟随 Dalamud `UiLanguage`；`zh*` → `zh-cn.json`，其余 `{lang}.json`，缺省回退 `en.json`，再缺返回 key；语言切换投递到框架线程重建，坏 JSON 记 Warning 跳过。显式覆盖存在时忽略游戏语言变化回调，设置界面调 `Reload()` 立即重载。
 - `[Module]` 标 `IModule` 注册为单例、标 `IModuleStartup` 由生成器调用 `ConfigureServices`。`ModuleManager`（优先级 6）须经 `Initialize` 按 `Info.Order` 排序并选中首项，逐模块 `Update()` 与聊天回调均 try/catch。
 - `Window` 子类（`MainWindow` / `ConfigWindow`）受 `AEAS0005` 约束（位于 `Framework/Windows/`、`internal sealed`、`[Service]`），标题固定 `###` ID（`"AEAssist4##MainWindow"`、`"AEAssist4 Settings###ConfigWindow"`）。`IWindowHost` 封装 `WindowSystem`（进程外 `WindowSystem.Draw()` 会阻塞，模拟环境替换之）。
 - 动态浮层经 `IUiOverlayRenderer` 解耦（具体实现 `RotationOverlayRenderer` 在 `Modules/CombatRoutine/Ui/`）；`HotkeyIconSkin` 归本层供面板热键页与浮层共用，不反向依赖 `Modules`。

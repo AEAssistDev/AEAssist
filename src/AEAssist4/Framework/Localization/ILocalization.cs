@@ -2,14 +2,18 @@ using System.Reflection;
 
 namespace AEAssist4.Framework.Localization;
 
-// 国际化服务。按 Dalamud UiLanguage 加载对应 JSON 文案，缺失时回退到英文再回退到 key 本身。
-// 语言切换时重新加载并触发 LanguageChanged 事件。
+// 国际化服务。按 `Configuration.UiLanguage` 的显式选择或 Dalamud UiLanguage 加载对应 JSON 文案，
+// 表缺失时整表回退到英文，key 再缺则返回 key 本身。语言切换时重新加载并触发 LanguageChanged 事件。
 public interface ILocalization
 {
     string CurrentLanguage { get; }
 
     // 翻译 key。带格式参数时对文案做 string.Format；缺失 key 返回 key 本身。
     string Translate(string key, params object?[] args);
+
+    // 按当前生效语言重新装载文案，设置界面改完语言后立即生效。
+    // 生效语言 = `Configuration.UiLanguage`（显式选择），为空时跟随游戏客户端语言。
+    void Reload();
 
     event Action? LanguageChanged;
 
