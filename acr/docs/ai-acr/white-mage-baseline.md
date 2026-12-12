@@ -11,9 +11,10 @@
 | 输出与时机 | `WhiteMageDamage` 以 `PriorityChain` + `readonly ref struct` 零分配求值：结合 `AcrTimelineView`（终战/停手/爆发窗/DoT 黑名单）、`RaidBuffQuery`（队友团辅检测）、平滑百合倾泻（0 溢出喂养血百合）、蓝量安全的苦难之心入爆发攒层、神圣视线临期抢救与双目标天辉维护 |
 | 治疗与减伤 | `WhiteMageHealing` 按血量、治疗能力技窗口、队员位置与覆盖选招；AoE 团减（全大赦 / 节制）由宿主「自动减伤」触发 |
 | 驱散 | `WhiteMageCleanse` 以康复驱散射程内队员可驱散减益 |
-| 玩家控制 | `WhiteMageSettings` 提供 `heal`（自动治疗，默认开）与 `esuna`（自动康复，默认开）；复活与读条许可在宿主「技能」页配置 |
+| 玩家控制 | `WhiteMageSettings` 提供 `heal`（自动治疗）、`esuna`（自动康复）与 `moving_lily`（移动蓝花），均默认开启。`delay_caress`（神爱延迟）默认关闭。关闭移动蓝花后，移动中仅在蓝花满 3 朵且血百合未满时主动消耗 1 朵，自动治疗与站定时的策略不变；复活与读条许可在宿主「技能」页配置 |
 
 - **决策优先级（`WhiteMagePolicy`）**：紧急治疗 GCD → 康复驱散 → 常规治疗 GCD → 输出 GCD（`glare4-rescue` → `misery` → `glare4` → `dot-primary` → `dot-secondary` → `lily-blood-feed` → `holy` → `filler` → `dot-movement`）→ 空闲 oGCD（`AllowIdleOgcd` 防止低蓝空闲期卡住法令/神速咏唱）；oGCD 车道优先治疗能力技，空余插槽交输出能力技。
+- **分摊预放**：开启「自动减伤」和「自动治疗」时，普通分摊标记优先放庇护所，连续分摊标记优先放礼仪之铃，无需先掉血。优先放在可达的被点名队友脚下，否则放在自己脚下。明确的分摊标记优先于时间轴多段提示。连续分摊时若礼仪之铃处于冷却且未在场，优先使用节制，100 级获得前置状态后默认在下一个穿插窗口使用神爱抚。开启「神爱延迟」后，改为等自身周围 20 米内至少 3 人血量不高于 80% 时再使用神爱抚。节制也不可用时沿用原团减判断。
 - **时间轴字段**：百合在 `jobGauge` 中使用 `lily`、`bloodLily`、`lilyRemainingMs`（满百合时剩余时间为 0）。
 - **当前边界**：离线模拟以显式血线输入验证选招，未建治疗量/护盾吸收对账与训练模型。
 

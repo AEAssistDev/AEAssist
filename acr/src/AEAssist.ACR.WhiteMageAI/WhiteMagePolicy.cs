@@ -14,6 +14,7 @@ internal sealed class WhiteMagePolicy
     private long _lastObservedSampledAtMs = NeverMs;
     private long _combatStartSampledAtMs = NeverMs;
 
+    public WhiteMageHealing Healing { get; } = new();
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
     public byte Lily { get; private set; }
@@ -32,6 +33,7 @@ internal sealed class WhiteMagePolicy
 
     public void Reset()
     {
+        Healing.Reset();
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
@@ -61,6 +63,7 @@ internal sealed class WhiteMagePolicy
         }
         else
         {
+            Healing.Reset();
             _combatStartSampledAtMs = NeverMs;
         }
 
@@ -91,9 +94,10 @@ internal sealed class WhiteMagePolicy
 
         var allies = new WhiteMageParty(frame);
         var heal = context.ReadBool(WhiteMageSettings.Heal);
+        var delayCaress = context.ReadBool(WhiteMageSettings.DelayCaress);
         var lilies = frame.JobGauge?.WhiteMage;
         var timelineNowMs = GetTimelineNowMs(frame);
-        if (frame.ExecutionWindow.CanSubmitOgcd && WhiteMageHealing.Ogcd(frame, allies, heal, _timeline, timelineNowMs) is not null)
+        if (frame.ExecutionWindow.CanSubmitOgcd && Healing.Ogcd(frame, allies, heal, delayCaress, _timeline, timelineNowMs) is not null)
             return ResolverResult.NoDecision;
         if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
@@ -102,12 +106,16 @@ internal sealed class WhiteMagePolicy
         if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
             return healing;
 
-        if (WhiteMageDamage.Gcd(frame, level, lilies, _timeline, timelineNowMs) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
+        // 关闭移动蓝花后，移动时仅满蓝花可用于攒血百合。输出侧仍检查血百合是否已满。
+        var allowLilyForDamage = frame.Player.IsMoving != true
+            || lilies is { Lily: >= LilyCap }
+            || context.ReadBool(WhiteMageSettings.MovingLily);
+        if (WhiteMageDamage.Gcd(frame, level, lilies, _timeline, timelineNowMs, allowLilyForDamage) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (WhiteMageHealing.Ogcd(frame, allies, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (Healing.Ogcd(frame, allies, heal, delayCaress, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
             if (WhiteMageDamage.Ogcd(frame, level, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
@@ -125,7 +133,8 @@ internal sealed class WhiteMagePolicy
 
         var allies = new WhiteMageParty(frame);
         var timelineNowMs = GetTimelineNowMs(frame);
-        var result = WhiteMageHealing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal), _timeline, timelineNowMs)
+        var result = Healing.Ogcd(frame, allies, context.ReadBool(WhiteMageSettings.Heal),
+            context.ReadBool(WhiteMageSettings.DelayCaress), _timeline, timelineNowMs)
             ?? WhiteMageDamage.Ogcd(frame, level, _timeline, timelineNowMs);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "whm-ogcd", result.Intent.ActionKey);
