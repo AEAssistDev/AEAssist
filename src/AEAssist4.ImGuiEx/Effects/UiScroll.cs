@@ -1,0 +1,267 @@
+using System.Numerics;
+using AEAssist4.ImGuiEx.Safety;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+
+namespace AEAssist4.ImGuiEx.Effects;
+
+/// <summary>
+/// 滚动区的两件事：滚轮平滑滚动，以及上下边缘渐隐（内容滚到边上时淡出去，而不是被一刀切断）。
+/// 渐隐不是盖一条色带（底色半透明时色带会露出来），而是把这块滚动区已经画好的顶点按离边缘的距离调低透明度，
+/// 连同里面嵌套的子窗口一起处理；滚动条不受影响。
+/// <para>
+/// 用法：滚动容器打开时带上 <see cref="Flags"/>（关掉 ImGui 自带的"滚一格跳一段"），进到容器里第一句写
+/// <c>using var scroll = UiScroll.Begin();</c>。滚轮只改"目标位置"，实际位置每帧朝目标减速逼近。
+/// 嵌套的滚动区由最里面那个能滚的接住滚轮；拖滚动条、代码里设滚动位置都照常生效。
+/// </para>
+/// </summary>
+public static class UiScroll
+{
+    /// <summary>滚动容器要带的窗口标志：滚轮交给 <see cref="Begin"/> 处理。</summary>
+    public const ImGuiWindowFlags Flags = ImGuiWindowFlags.NoScrollWithMouse;
+
+    /// <summary>滚一格后滑到位大约用的秒数。</summary>
+    public const float GlideSeconds = 0.20f;
+
+    /// <summary>边缘渐隐带的高度（逻辑像素）。</summary>
+    public const float FadeHeight = 28f;
+
+    private static readonly Dictionary<uint, State> States = new();
+    private static int _wheelFrame = -1;
+
+    /// <summary>纯函数：滚轮一格滚多少像素——五行字，但不超过可视高度的三分之二（与 ImGui 自带的一致）。</summary>
+    public static float WheelStep(float fontSize, float viewHeight)
+        => MathF.Floor(MathF.Min(5f * fontSize, viewHeight * 0.67f));
+
+    /// <summary>纯函数：离边缘还有 <paramref name="distance"/> 像素可滚时，这条边的渐隐强度（0 = 已经到头，不渐隐）。</summary>
+    public static float EdgeAmount(float distance, float fadeHeight)
+        => fadeHeight <= 0f ? 0f : Math.Clamp(distance / fadeHeight, 0f, 1f);
+
+    /// <summary>纯函数：滚轮滚了 <paramref name="wheel"/> 格之后的目标位置，夹在可滚范围里。</summary>
+    public static float NextTarget(float target, float wheel, float step, float max)
+        => Math.Clamp(target - wheel * step, 0f, MathF.Max(0f, max));
+
+    /// <summary>
+    /// 纯函数：纵坐标 <paramref name="y"/> 处的内容该保留多少透明度（1 = 不变，0 = 完全淡出）。
+    /// 上下各有一条高 <paramref name="band"/> 的渐隐带，强度分别是 <paramref name="topAmount"/>、<paramref name="bottomAmount"/>。
+    /// </summary>
+    public static float EdgeFactor(float y, float top, float bottom, float band, float topAmount, float bottomAmount)
+    {
+        if (band <= 0f)
+            return 1f;
+        var factor = 1f;
+        if (topAmount > 0f && y < top + band)
+            factor = MathF.Min(factor, 1f - topAmount * (1f - Math.Clamp((y - top) / band, 0f, 1f)));
+        if (bottomAmount > 0f && y > bottom - band)
+            factor = MathF.Min(factor, 1f - bottomAmount * (1f - Math.Clamp((bottom - y) / band, 0f, 1f)));
+        return factor;
+    }
+
+    /// <summary>进入当前滚动容器：推进平滑滚动；作用域结束时处理滚轮并让上下边缘的内容渐隐。</summary>
+    public static Region Begin()
+    {
+        var id = ImGui.GetID("##ui-scroll");
+        States.TryGetValue(id, out var state);
+        var scrollY = ImGui.GetScrollY();
+        var max = ImGui.GetScrollMaxY();
+        if (state.Active)
+        {
+            // 用户按下鼠标（去拖滚动条、点控件）就把控制权交回去。
+            if (ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            {
+                state.Active = false;
+            }
+            else
+            {
+                state.Target = MathF.Min(state.Target, max);
+                state.Position = UiAnim.GlideStep(state.Position, state.Target, ImGui.GetIO().DeltaTime, GlideSeconds);
+                if (MathF.Abs(state.Position - state.Target) < 0.5f)
+                {
+                    state.Position = state.Target;
+                    state.Active = false;
+                }
+
+                ImGui.SetScrollY(state.Position);
+            }
+        }
+
+        if (!state.Active)
+        {
+            state.Position = scrollY;
+            state.Target = scrollY;
+        }
+
+        States[id] = state;
+        // 记下此刻绘制列表里已有多少顶点：窗口自己的滚动条在这之前画好，渐隐时跳过它。
+        return new Region(id, ImGuiP.GetCurrentWindow().DrawList.VtxBuffer.Size);
+    }
+    private static void End(uint id, int firstVertex)
+    {
+        var max = ImGui.GetScrollMaxY();
+        var io = ImGui.GetIO();
+        var window = ImGuiP.GetCurrentWindow();
+        var hovered = OwnsWheel(window);
+        var top = window.InnerRect.Min.Y;
+        var bottom = window.InnerRect.Max.Y;
+
+        // 滚轮：里层的滚动区先结束、先接住；这一帧已经有人接了就不再处理。按住 Ctrl 的滚轮留给别的用途。
+        if (hovered && io.MouseWheel != 0f && !io.KeyCtrl && _wheelFrame != ImGui.GetFrameCount())
+        {
+            var step = WheelStep(ImGui.GetFontSize(), bottom - top);
+            if (io.KeyShift && ImGui.GetScrollMaxX() > 0f)
+            {
+                ImGui.SetScrollX(ImGui.GetScrollX() - io.MouseWheel * step);
+                _wheelFrame = ImGui.GetFrameCount();
+            }
+            else if (!io.KeyShift && max > 0f && States.TryGetValue(id, out var state))
+            {
+                state.Target = NextTarget(state.Target, io.MouseWheel, step, max);
+                state.Active = true;
+                States[id] = state;
+                _wheelFrame = ImGui.GetFrameCount();
+            }
+        }
+
+        if (max <= 0f)
+            return;
+
+        var scrollY = ImGui.GetScrollY();
+        var fade = FadeHeight * ImGuiHelpers.GlobalScale;
+        var topAmount = EdgeAmount(scrollY, fade);
+        var bottomAmount = EdgeAmount(max - scrollY, fade);
+        if (topAmount <= 0f && bottomAmount <= 0f)
+            return;
+
+        FadeVertices(window.DrawList, firstVertex, top, bottom, fade, topAmount, bottomAmount);
+        FadeChildren(window, top, bottom, fade, topAmount, bottomAmount, depth: 0);
+    }
+
+    // 这一下滚轮归不归本滚动区：鼠标得停在本窗口或它的子窗口上，而且中间没有别人会自己滚——
+    // 弹出层（下拉列表、右键菜单）不算本窗口的一部分；能自己滚的子窗口（带滚动的表格、多行输入）由 ImGui 原生处理，
+    // 这里再滚一次就成了两处一起动。
+    private static unsafe bool OwnsWheel(ImGuiWindowPtr window)
+    {
+        var current = ImGui.GetCurrentContext().HoveredWindow;
+        for (var depth = 0; depth < 16 && !current.IsNull; depth++)
+        {
+            if (current.Handle == window.Handle)
+                return true;
+            if ((current.Flags & ImGuiWindowFlags.ChildWindow) == 0)
+                return false;
+            if ((current.Flags & ImGuiWindowFlags.NoScrollWithMouse) == 0 && current.ScrollMax.Y > 0f)
+                return false;
+            current = current.ParentWindow;
+        }
+
+        return false;
+    }
+
+    // 嵌套的子窗口（卡片等）各有自己的绘制列表，一并处理；它们这一帧已经画完。
+    private static void FadeChildren(ImGuiWindowPtr window, float top, float bottom, float band, float topAmount, float bottomAmount, int depth)
+    {
+        if (depth > 6)
+            return;
+        ref var children = ref window.DC.ChildWindows;
+        for (var index = 0; index < children.Size; index++)
+        {
+            var child = children[index];
+            if (child.IsNull || !child.Active)
+                continue;
+            FadeVertices(child.DrawList, 0, top, bottom, band, topAmount, bottomAmount);
+            FadeChildren(child, top, bottom, band, topAmount, bottomAmount, depth + 1);
+        }
+    }
+
+    // 逐顶点调透明度只对小图元（文字、图标、开关、一行设置）成立：大块的底（整张卡片、子窗口底色）只有四个角上有顶点，
+    // 调了角上的透明度会让整块底从头渐变到尾，上下两头都进了渐隐带时甚至整块消失。所以先过一遍三角形，
+    // 高度超过渐隐带三倍的图元整个不动，其余的才按位置淡出。
+    private static byte[] _keep = new byte[4096];
+
+    private static unsafe void FadeVertices(ImDrawListPtr drawList, int first, float top, float bottom, float band, float topAmount, float bottomAmount)
+    {
+        if (drawList.IsNull)
+            return;
+        var vertices = drawList.VtxBuffer.Data;
+        var count = drawList.VtxBuffer.Size;
+        if (count <= 0 || vertices == null)
+            return;
+        if (_keep.Length < count)
+            _keep = new byte[Math.Max(count, _keep.Length * 2)];
+        Array.Clear(_keep, 0, count);
+
+        var indices = drawList.IdxBuffer.Data;
+        var indexCount = drawList.IdxBuffer.Size;
+        var limit = band * 3f;
+        ref var commands = ref drawList.CmdBuffer;
+        for (var c = 0; c < commands.Size; c++)
+        {
+            var command = commands[c];
+            if (command.UserCallback != null)
+                continue;
+            var baseVertex = (int)command.VtxOffset;
+            var start = (int)command.IdxOffset;
+            var end = Math.Min(indexCount, start + (int)command.ElemCount);
+            for (var i = start; i + 2 < end; i += 3)
+            {
+                var a = baseVertex + indices[i];
+                var b = baseVertex + indices[i + 1];
+                var d = baseVertex + indices[i + 2];
+                if (a >= count || b >= count || d >= count)
+                    continue;
+                var ya = vertices[a].Pos.Y;
+                var yb = vertices[b].Pos.Y;
+                var yd = vertices[d].Pos.Y;
+                if (MathF.Max(ya, MathF.Max(yb, yd)) - MathF.Min(ya, MathF.Min(yb, yd)) <= limit)
+                    continue;
+                _keep[a] = 1;
+                _keep[b] = 1;
+                _keep[d] = 1;
+            }
+        }
+
+        var upper = top + band;
+        var lower = bottom - band;
+        for (var index = Math.Max(0, first); index < count; index++)
+        {
+            if (_keep[index] != 0)
+                continue;
+            var vertex = vertices + index;
+            var y = vertex->Pos.Y;
+            if (y >= upper && y <= lower)
+                continue;
+            var factor = EdgeFactor(y, top, bottom, band, topAmount, bottomAmount);
+            if (factor >= 1f)
+                continue;
+            var color = vertex->Col;
+            var alpha = (uint)((color >> 24) * factor);
+            vertex->Col = (color & 0x00FFFFFFu) | (alpha << 24);
+        }
+    }
+    private struct State
+    {
+        public float Position;
+        public float Target;
+        public bool Active;
+    }
+
+    /// <summary>滚动区作用域；结束时处理滚轮并让上下边缘的内容渐隐。</summary>
+    public readonly struct Region : IDisposable
+    {
+        private readonly uint _id;
+        private readonly int _firstVertex;
+        private readonly bool _active;
+
+        internal Region(uint id, int firstVertex)
+        {
+            _id = id;
+            _firstVertex = firstVertex;
+            _active = true;
+        }
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            if (_active)
+                End(_id, _firstVertex);
+        }
+    }
+}

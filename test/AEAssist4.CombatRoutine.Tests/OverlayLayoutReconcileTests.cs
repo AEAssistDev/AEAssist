@@ -73,9 +73,9 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(120f, first.Y);
         // 新窗格的每行个数来自它自己的声明，不是第一个窗格的。
         Assert.Equal(2, second.PerRow);
-        // 首次出现全可见、不锁、透明背景（快捷栏默认只显示图标）。
+        // 首次出现全可见、默认锁定（平时点开关不会误拖，要调位置先解锁）。
         Assert.True(second.Visible);
-        Assert.False(second.Locked);
+        Assert.True(second.Locked);
         Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, second.Alpha, 3);
         Assert.Equal(["x", "y"], second.Order);
         Assert.Empty(second.Hidden);
@@ -128,7 +128,7 @@ public sealed class OverlayLayoutReconcileTests
         var pane = Assert.Single(layout.Panes);
         Assert.Equal("p1", pane.PaneKey);
         Assert.True(pane.Visible);
-        Assert.False(pane.Locked);
+        Assert.True(pane.Locked);
         Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, pane.Alpha, 3);
         Assert.Equal(["a", "b"], pane.Order);
         Assert.Empty(pane.Hidden);
@@ -152,7 +152,7 @@ public sealed class OverlayLayoutReconcileTests
     }
 
     [Fact]
-    public void V2LayoutAutomaticallyUpgradesToV4WithDefaults()
+    public void V2LayoutAutomaticallyUpgradesToTheCurrentVersionWithDefaults()
     {
         var v2 = new OverlayLayout(
             SchemaVersion: 2,
@@ -165,7 +165,7 @@ public sealed class OverlayLayoutReconcileTests
         var declared = new[] { Pane("p1", items: ["a", "b"]) };
         var upgraded = OverlayLayoutReconcile.Apply(v2, declared, Owner);
 
-        Assert.Equal(4, upgraded.SchemaVersion);
+        Assert.Equal(OverlayLayoutLimits.SchemaVersion, upgraded.SchemaVersion);
         Assert.Equal(12, upgraded.Revision);
         Assert.True(upgraded.Clickthrough);
         Assert.Equal([0.9, 0.2, 0.3], upgraded.AccentColor);
@@ -187,7 +187,7 @@ public sealed class OverlayLayoutReconcileTests
 
     // v3 的“默认不透明”窗格升级到 v4 后改为透明背景；用户显式调过的 alpha 原样保留。
     [Fact]
-    public void V3OpaquePanesMigrateToTransparentAndUserAlphaIsKept()
+    public void V3OpaquePanesMigrateToTheDefaultBackingAndUserAlphaIsKept()
     {
         var v3 = new OverlayLayout(
             SchemaVersion: 3,
@@ -202,8 +202,153 @@ public sealed class OverlayLayoutReconcileTests
             [Pane("p1", items: ["a"]), Pane("p2", items: ["b"])],
             Owner);
 
-        Assert.Equal(0.0, reconciled.Panes[0].Alpha, 3);
+        Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, reconciled.Panes[0].Alpha, 3);
         Assert.Equal(0.6, reconciled.Panes[1].Alpha, 3);
+    }
+
+    // 浮岛改版换了一批默认值。改版前存下的布局里，没调过的外观参数（还等于旧默认值）要跟着换成新默认值，
+    // 否则老用户升级后看到的还是旧样子：没有半透明暗底、图标偏小、热键排成两排。输入照着真实的旧存档写。
+    [Fact]
+    public void ALayoutSavedBeforeTheIslandRestyleMovesItsUntouchedLookToTheNewDefaults()
+    {
+        var keys = new[] { "h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8" };
+        var saved = new OverlayLayout(
+            SchemaVersion: 4,
+            Owner,
+            Revision: 122,
+            [
+                Pane("controls", order: ["a", "b"], x: 881, y: 437, perRow: 4, alpha: 0, locked: true),
+                Pane("hotkeys", order: keys, x: 880, y: 288, perRow: 4, alpha: 0, locked: true),
+            ],
+            [0.9, 0.62, 0.16],
+            Clickthrough: false)
+        {
+            IconSize = 40f,
+            PillHeight = 28f,
+            ItemSpacing = 6f,
+            CapsuleX = 888f,
+            CapsuleY = 223f,
+        };
+        var declared = new[]
+        {
+            Pane("controls", items: ["a", "b"]),
+            new OverlayPane("hotkeys", "hotkeys.title", OverlayPaneKind.Hotkeys, keys, 4),
+        };
+
+        var migrated = OverlayLayoutReconcile.Apply(saved, declared, Owner);
+
+        Assert.Equal(OverlayLayoutLimits.SchemaVersion, migrated.SchemaVersion);
+        Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, migrated.Panes[0].Alpha, 3);
+        Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, migrated.Panes[1].Alpha, 3);
+        Assert.Equal(4, migrated.Panes[0].PerRow);
+        Assert.Equal(OverlayLayoutLimits.DefaultHotkeysPerRow, migrated.Panes[1].PerRow);
+        Assert.Equal(OverlayLayoutLimits.DefaultIconSize, migrated.IconSize);
+        Assert.Equal(OverlayLayoutLimits.DefaultPillHeight, migrated.PillHeight);
+        Assert.Equal(OverlayLayoutLimits.DefaultItemSpacing, migrated.ItemSpacing);
+
+        // 用户自己的东西不动：选过的主色、摆好的位置、锁定状态、胶囊位置、修订号。
+        Assert.Equal([0.9, 0.62, 0.16], migrated.AccentColor);
+        Assert.Equal(881f, migrated.Panes[0].X);
+        Assert.Equal(288f, migrated.Panes[1].Y);
+        Assert.True(migrated.Panes[0].Locked);
+        Assert.Equal(888f, migrated.CapsuleX);
+        Assert.Equal(122, migrated.Revision);
+    }
+
+    // 改版前用户自己调过的值（不等于旧默认值）原样保留；只有没换过的旧默认主色跟着换成新默认主色。
+    [Fact]
+    public void LookSettingsTheUserChangedBeforeTheIslandRestyleAreKept()
+    {
+        var saved = new OverlayLayout(
+            SchemaVersion: 4,
+            Owner,
+            Revision: 3,
+            [Pane("hotkeys", order: ["a", "b"], perRow: 2, alpha: 0.4)],
+            [0.35, 0.65, 0.95],
+            Clickthrough: false)
+        {
+            IconSize = 52f,
+            PillHeight = 30f,
+            ItemSpacing = 8f,
+        };
+        var declared = new[] { new OverlayPane("hotkeys", "hotkeys.title", OverlayPaneKind.Hotkeys, ["a", "b"], 4) };
+
+        var migrated = OverlayLayoutReconcile.Apply(saved, declared, Owner);
+
+        var pane = Assert.Single(migrated.Panes);
+        Assert.Equal(0.4, pane.Alpha, 3);
+        Assert.Equal(2, pane.PerRow);
+        Assert.Equal(52f, migrated.IconSize);
+        Assert.Equal(30f, migrated.PillHeight);
+        Assert.Equal(8f, migrated.ItemSpacing);
+        Assert.Equal(OverlayLayoutLimits.DefaultAccentColor(), migrated.AccentColor);
+    }
+
+    // "解锁"从 v6 起变成调整位置模式（解锁期间开关和热键不响应点击）。更早的存档里没锁的面板当时照样点得动，
+    // 升级后必须先锁上，否则老用户一更新开关就点不动了；位置原样保留。外观迁移只对 v5 之前的存档做，v5 的存档不再重迁。
+    [Fact]
+    public void ALayoutSavedBeforeEditModeHasItsPanesLockedSoTheirButtonsKeepWorking()
+    {
+        var saved = new OverlayLayout(
+            SchemaVersion: 5,
+            Owner,
+            Revision: 9,
+            [
+                Pane("controls", order: ["a", "b"], x: 300, y: 200, perRow: 4, alpha: 0, locked: false),
+                Pane("hotkeys", order: ["h1", "h2"], x: 300, y: 320, perRow: 4, alpha: 0.5, locked: true),
+            ],
+            [0.35, 0.65, 0.95],
+            Clickthrough: false)
+        {
+            IconSize = 40f,
+            PillHeight = 28f,
+            ItemSpacing = 6f,
+        };
+        var declared = new[]
+        {
+            Pane("controls", items: ["a", "b"]),
+            new OverlayPane("hotkeys", "hotkeys.title", OverlayPaneKind.Hotkeys, ["h1", "h2"], 4),
+        };
+
+        var migrated = OverlayLayoutReconcile.Apply(saved, declared, Owner);
+
+        Assert.Equal(OverlayLayoutLimits.SchemaVersion, migrated.SchemaVersion);
+        Assert.All(migrated.Panes, pane => Assert.True(pane.Locked));
+        Assert.Equal(300f, migrated.Panes[0].X);
+        Assert.Equal(200f, migrated.Panes[0].Y);
+        // v5 存档里的外观是用户在改版之后自己定的：全透明底、小图标、旧主色、每行 4 个都不再被迁走。
+        Assert.Equal(0d, migrated.Panes[0].Alpha, 3);
+        Assert.Equal(4, migrated.Panes[1].PerRow);
+        Assert.Equal(40f, migrated.IconSize);
+        Assert.Equal(28f, migrated.PillHeight);
+        Assert.Equal(6f, migrated.ItemSpacing);
+        Assert.Equal([0.35, 0.65, 0.95], migrated.AccentColor);
+
+        // 之后用户自己解锁去调位置：再读回来仍然是解锁的，不会每次都被锁回去。
+        var unlocked = OverlayLayoutEdit.SetAllLocked(migrated, false);
+        Assert.All(OverlayLayoutReconcile.Apply(unlocked, declared, Owner).Panes, pane => Assert.False(pane.Locked));
+    }
+
+    // 迁移只做一次：改版之后存下的布局里，用户特意调回去的值（全透明底、小图标）不会再被改掉。
+    [Fact]
+    public void ALayoutSavedAfterTheIslandRestyleIsNeverMigratedAgain()
+    {
+        var saved = Layout(Pane("hotkeys", order: ["a", "b"], perRow: 4, alpha: 0)) with
+        {
+            IconSize = 40f,
+            PillHeight = 28f,
+            ItemSpacing = 6f,
+        };
+        var declared = new[] { new OverlayPane("hotkeys", "hotkeys.title", OverlayPaneKind.Hotkeys, ["a", "b"], 4) };
+
+        var reconciled = OverlayLayoutReconcile.Apply(saved, declared, Owner);
+
+        var pane = Assert.Single(reconciled.Panes);
+        Assert.Equal(0d, pane.Alpha, 3);
+        Assert.Equal(4, pane.PerRow);
+        Assert.Equal(40f, reconciled.IconSize);
+        Assert.Equal(28f, reconciled.PillHeight);
+        Assert.Equal(6f, reconciled.ItemSpacing);
     }
 
     [Fact]
@@ -303,6 +448,91 @@ public sealed class OverlayLayoutReconcileTests
         // ResetStyle 不应改变 HubOpen 或 StandalonePanels 弹出态。
         Assert.True(reset.HubOpen);
         Assert.True(reset.StandalonePanels[0].PoppedOut);
+    }
+
+    // 热键面板是一条"坞"：新窗格 8 个以内默认排成一排，声明得更宽的照声明；开关面板照声明不变。
+    [Fact]
+    public void ANewHotkeyPaneDefaultsToOneRowWhileControlsKeepTheDeclaredWidth()
+    {
+        var declared = new[]
+        {
+            new OverlayPane("hotkeys", "hotkeys.title", OverlayPaneKind.Hotkeys, ["a", "b"], 4),
+            new OverlayPane("wide", "wide.title", OverlayPaneKind.Hotkeys, ["a", "b"], 10),
+            Pane("controls", items: ["x", "y"], perRow: 4),
+        };
+
+        var panes = OverlayLayoutReconcile.Apply(null, declared, Owner).Panes;
+
+        Assert.Equal(OverlayLayoutLimits.DefaultHotkeysPerRow, panes[0].PerRow);
+        Assert.Equal(10, panes[1].PerRow);
+        Assert.Equal(4, panes[2].PerRow);
+    }
+
+    // 用户存过的每行个数不被新的默认值改掉。
+    [Fact]
+    public void AStoredHotkeyPaneKeepsItsRowWidth()
+    {
+        var stored = Layout(Pane("hotkeys", order: ["a", "b"], perRow: 4));
+        var declared = new[] { new OverlayPane("hotkeys", "hotkeys.title", OverlayPaneKind.Hotkeys, ["a", "b"], 4) };
+
+        Assert.Equal(4, Assert.Single(OverlayLayoutReconcile.Apply(stored, declared, Owner).Panes).PerRow);
+    }
+
+    // 状态胶囊的显隐与位置跟着存档走；只有一个分量或坏值时当作没摆过。
+    [Fact]
+    public void TheCapsulePlacementSurvivesReconcileAndBrokenValuesFallBackToUnplaced()
+    {
+        var declared = new[] { Pane("p1", items: ["a"]) };
+        var placed = Layout(Pane("p1", order: ["a"])) with { CapsuleVisible = false, CapsuleX = 300f, CapsuleY = 60f };
+        var broken = Layout(Pane("p1", order: ["a"])) with { CapsuleX = float.NaN, CapsuleY = 60f };
+        var half = Layout(Pane("p1", order: ["a"])) with { CapsuleX = 300f };
+
+        var kept = OverlayLayoutReconcile.Apply(placed, declared, Owner);
+        Assert.False(kept.CapsuleVisible);
+        Assert.Equal(300f, kept.CapsuleX);
+        Assert.Equal(60f, kept.CapsuleY);
+
+        Assert.Null(OverlayLayoutReconcile.Apply(broken, declared, Owner).CapsuleX);
+        Assert.Null(OverlayLayoutReconcile.Apply(half, declared, Owner).CapsuleX);
+
+        var fresh = OverlayLayoutReconcile.Apply(null, declared, Owner);
+        Assert.True(fresh.CapsuleVisible);
+        Assert.Null(fresh.CapsuleX);
+    }
+
+    // 快捷面板的"解锁调整位置 / 锁定位置"一次作用于全部窗格。
+    [Fact]
+    public void LockingAllPanesTouchesEveryPaneAndReportsWhetherAnyIsStillUnlocked()
+    {
+        var layout = Layout(Pane("p1", order: ["a"], locked: true), Pane("p2", order: ["b"], locked: false));
+        Assert.True(OverlayLayoutEdit.AnyPaneUnlocked(layout));
+
+        var locked = OverlayLayoutEdit.SetAllLocked(layout, true);
+        Assert.All(locked.Panes, pane => Assert.True(pane.Locked));
+        Assert.False(OverlayLayoutEdit.AnyPaneUnlocked(locked));
+        Assert.Same(locked, OverlayLayoutEdit.SetAllLocked(locked, true));
+
+        Assert.All(OverlayLayoutEdit.SetAllLocked(locked, false).Panes, pane => Assert.False(pane.Locked));
+    }
+
+    // 精简模式与"显示浮层标题"是后加的字段：旧存档里没有时取默认值（不精简、显示标题），存过之后经过 reconcile 与升级都原样保留。
+    [Fact]
+    public void TheCompactCapsuleAndPaneTitleChoicesSurviveReconcileAndUpgrade()
+    {
+        OverlayPane[] declared = [Pane("p1", items: ["a"])];
+        var fresh = OverlayLayoutReconcile.Apply(null, declared, Owner);
+        Assert.False(fresh.CapsuleCompact);
+        Assert.True(fresh.PaneTitles);
+
+        var chosen = OverlayLayoutEdit.SetPaneTitles(OverlayLayoutEdit.SetCapsuleCompact(Layout(Pane("p1", order: ["a"])), true), false);
+        var kept = OverlayLayoutReconcile.Apply(chosen, declared, Owner);
+        Assert.True(kept.CapsuleCompact);
+        Assert.False(kept.PaneTitles);
+
+        var upgraded = OverlayLayoutReconcile.UpgradeIfNeeded(chosen with { SchemaVersion = OverlayLayoutLimits.SchemaVersion - 1 });
+        Assert.NotNull(upgraded);
+        Assert.True(upgraded.CapsuleCompact);
+        Assert.False(upgraded.PaneTitles);
     }
 
     private static readonly SettingsOwner Owner = new(new RotationIdentity(new PackageId("package"), new RotationId("rotation")));

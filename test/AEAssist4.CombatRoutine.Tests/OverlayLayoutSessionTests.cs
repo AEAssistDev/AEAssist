@@ -68,7 +68,7 @@ public sealed class OverlayLayoutSessionTests
         var service = new RotationUiService();
         await using var session = service.CreateSession(Identity, PackageSessionKey.Create("overlay-upgrade"),
             directory.Path, Definition(), new HashSet<string>());
-        var layout = await WaitForLayout(session, candidate => candidate.Panes[0].Locked);
+        var layout = await WaitForLayout(session, candidate => candidate.Panes[0].X == 320f);
         var pane = layout.Panes[0];
 
         Assert.True(pane.Locked);
@@ -124,9 +124,11 @@ public sealed class OverlayLayoutSessionTests
         Assert.All(layout.Panes, pane =>
         {
             Assert.True(pane.Visible);
-            Assert.False(pane.Locked);
-            // 两个弹出式快捷栏默认透明背景。
-            Assert.Equal(0.0, pane.Alpha, 3);
+            // 默认锁定：平时点开关、点热键不会误拖，要调位置先在"快捷"里解锁。
+            Assert.True(pane.Locked);
+            // 两个弹出式快捷栏默认带一层半透明暗底，压在游戏画面上也读得清。
+            Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, pane.Alpha, 3);
+            Assert.InRange(pane.Alpha, 0.5, 0.9);
         });
         Assert.False(layout.Clickthrough);
         // 第二格往下排（尺寸自适应之后判据是纵向错开，不再是比较 X）。
@@ -219,7 +221,7 @@ public sealed class OverlayLayoutSessionTests
     }
 
     [Fact]
-    public async Task V2JsonFileMigratesToV4WithoutDroppingExistingPanes()
+    public async Task V2JsonFileMigratesToTheCurrentVersionWithoutDroppingExistingPanes()
     {
         using var directory = new TemporaryDirectory();
         var overlayPath = Path.Combine(directory.Path, RotationUiService.OverlayLayoutFile);
@@ -266,9 +268,9 @@ public sealed class OverlayLayoutSessionTests
             new HashSet<string>(),
             standalonePanels: [new StandalonePanelDescriptor("debug", "title.debug", DefaultOpen: true, DefaultPoppedOut: false)]);
 
-        var layout = await WaitForLayout(session, candidate => candidate.Panes[0].Locked);
+        var layout = await WaitForLayout(session, candidate => candidate.Panes[0].X == 420.5f);
 
-        Assert.Equal(4, layout.SchemaVersion);
+        Assert.Equal(OverlayLayoutLimits.SchemaVersion, layout.SchemaVersion);
         Assert.True(layout.Clickthrough);
         Assert.Equal([0.2, 0.8, 0.4], layout.AccentColor);
         Assert.Equal(OverlayLayoutLimits.DefaultIconSize, layout.IconSize);

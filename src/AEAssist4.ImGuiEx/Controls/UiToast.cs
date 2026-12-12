@@ -19,6 +19,9 @@ public struct UiToastState
     /// <summary>当前提示在 <paramref name="nowMs"/> 时刻是否仍有效。</summary>
     public readonly bool IsVisible(long nowMs) => !string.IsNullOrEmpty(_message) && nowMs < _expiresAtMs;
 
+    /// <summary>距离消失还剩多少毫秒（已消失为 0）。</summary>
+    public readonly long RemainingMs(long nowMs) => IsVisible(nowMs) ? _expiresAtMs - nowMs : 0;
+
     /// <summary>触发显示一条瞬时提示。</summary>
     public void Show(string message, long nowMs, long durationMs = DefaultDurationMs)
     {
@@ -48,9 +51,14 @@ public static class UiToast
         if (!state.IsVisible(nowMs))
             return false;
 
+        // 快消失时淡出，不是到点直接没掉。
+        using var fade = Dalamud.Interface.Utility.Raii.ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * FadeOut(state.RemainingMs(nowMs)));
         StatusBadge.Success(state.Message);
         return true;
     }
+
+    /// <summary>纯函数：还剩 remainingMs 毫秒时提示的不透明度——最后 250 毫秒从 1 匀速降到 0。</summary>
+    public static float FadeOut(long remainingMs) => Math.Clamp(remainingMs / 250f, 0.02f, 1f);
 
     /// <summary>仅在提示有效时调用 <c>ImGui.SameLine()</c> 并绘制内联提示（避免隐藏态空占位与闭包分配）。</summary>
     public static bool DrawSameLine(ref UiToastState state, long nowMs)
@@ -68,6 +76,7 @@ public static class UiToast
         if (string.IsNullOrEmpty(message) || !IsActive(expiresAtMs, nowMs))
             return false;
 
+        using var fade = Dalamud.Interface.Utility.Raii.ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * FadeOut(expiresAtMs - nowMs));
         StatusBadge.Success(message);
         return true;
     }

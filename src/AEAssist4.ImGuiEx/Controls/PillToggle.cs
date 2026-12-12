@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.ImGuiEx.Automation;
+using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
@@ -9,7 +10,7 @@ namespace AEAssist4.ImGuiEx.Controls;
 
 /// <summary>
 /// 无圆点胶囊开关控件：纯色圆角胶囊底 + 居中简洁标签，无内部滑块圆点。
-/// 开启态使用主题强调色底 + 高对比度纯白文字；关闭态使用深板岩灰底 + 细描边 + 弱化文字。
+/// 开启态使用主题强调色底 + 按底色亮度自动选的高对比度文字；关闭态使用深板岩灰底 + 细描边 + 弱化文字。
 /// </summary>
 public static class PillToggle
 {
@@ -70,34 +71,36 @@ public static class PillToggle
         var rounding = ComputeRounding(clampedSize.Y);
         var drawList = ImGui.GetWindowDrawList();
 
-        Vector4 bg;
-        Vector4 border;
-        Vector4 textColor;
-        if (isOn)
+        var itemId = ImGuiP.GetItemID();
+        var scale = ImGuiHelpers.GlobalScale;
+        var hoverT = UiAnim.Toggle(itemId ^ 0x51ED270Bu, hovered);
+        var pressT = UiAnim.Toggle(itemId ^ 0x2545F491u, active, 0.06f);
+        var onT = UiAnim.Toggle(itemId ^ 0x9E3779B9u, isOn, UiAnim.StateSeconds);
+        if (pressed)
+            UiAnim.Kick(itemId);
+        var bounce = UiAnim.Bounce(itemId);
+
+        // 开：强调色实底 + 按底色亮度选的字色；关：暗底细描边 + 弱化字。
+        // 两态之间、悬停与按下都是渐变，不是一帧跳变。
+        var fill = UiColors.ReadableFill(accentColor with { W = 1f }, out var onText);
+        var onBg = UiColors.Mix(UiColors.Mix(fill, UiColors.IslandText, 0.12f * hoverT), UiColors.IslandSurface, 0.15f * pressT);
+        var offBg = UiColors.Mix(UiColors.Mix(UiColors.MutedPillBg, UiColors.MutedPillHovered, hoverT), UiColors.MutedPillActive, pressT);
+        var bg = UiColors.Mix(offBg, onBg, onT);
+        var border = UiColors.Mix(UiColors.MutedPillBorder, onBg, onT);
+        var textColor = UiColors.Mix(UiColors.MutedPillText, onText, onT);
+        if (!enabled)
         {
-            var baseAlpha = Math.Clamp(accentColor.W <= 0f ? 1f : accentColor.W, 0.85f, 1f);
-            var factor = !enabled ? 0.52f : active ? 0.86f : hovered ? 1.15f : 1.0f;
-            bg = UiColors.ScaleRgb(accentColor, factor, enabled ? baseAlpha : 0.60f);
-            border = UiColors.ScaleRgb(accentColor, hovered ? 1.28f : 1.15f, enabled ? 0.72f : 0.35f);
-            textColor = enabled ? UiColors.TextOnAccent : UiColors.TextOnAccent with { W = 0.58f };
-        }
-        else
-        {
-            bg = !enabled
-                ? UiColors.MutedPillBg with { W = 0.55f }
-                : active
-                    ? UiColors.MutedPillActive
-                    : hovered
-                        ? UiColors.MutedPillHovered
-                        : UiColors.MutedPillBg;
-            border = enabled
-                ? (hovered ? UiColors.MutedPillBorder with { W = 0.95f } : UiColors.MutedPillBorder)
-                : UiColors.MutedPillBorder with { W = 0.40f };
-            textColor = enabled ? UiColors.MutedPillText : UiColors.MutedPillText with { W = 0.52f };
+            bg.W *= 0.55f;
+            border.W *= 0.4f;
+            textColor.W *= 0.55f;
         }
 
-        drawList.AddRectFilled(min, max, ImGui.GetColorU32(bg), rounding);
-        drawList.AddRect(min, max, ImGui.GetColorU32(border), rounding, ImDrawFlags.None, 1f);
+        // 点一下：整颗胶囊先缩一点再弹回来；按住时略微缩进。
+        var grow = MathF.Round((bounce * 2.5f - pressT) * scale);
+        var drawMin = min - new Vector2(grow, grow);
+        var drawMax = max + new Vector2(grow, grow);
+        drawList.AddRectFilled(drawMin, drawMax, ImGui.GetColorU32(bg), MathF.Max(0f, rounding + grow));
+        drawList.AddRect(drawMin, drawMax, ImGui.GetColorU32(border), MathF.Max(0f, rounding + grow), ImDrawFlags.None, 1f);
 
         var textSize = ImGui.CalcTextSize(label);
         var textPos = new Vector2(
@@ -105,9 +108,8 @@ public static class PillToggle
             min.Y + (clampedSize.Y - textSize.Y) * 0.5f);
 
         drawList.PushClipRect(min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true);
-        drawList.AddText(textPos, ImGui.GetColorU32(textColor), label);
+        UiFont.Text(drawList, textPos, ImGui.GetColorU32(textColor), label);
         drawList.PopClipRect();
-
         if (UiAutomationProbe.Enabled)
         {
             var raw = id.StartsWith("##", StringComparison.Ordinal) ? $"{label}{id}" : $"{label}##{id}";

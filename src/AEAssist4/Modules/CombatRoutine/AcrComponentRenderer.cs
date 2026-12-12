@@ -107,12 +107,24 @@ internal static class AcrComponentRenderer
         }
     }
 
-    private static void DrawOne(IRotationUiSession ui, SettingSnapshot snapshot, Contracts.UiControl definition, bool settings, IBindingDispatcher dispatcher, IReadOnlyDictionary<string, IReadOnlyList<string>> chords, IClock? clock)
+    private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> NoChords =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 只画控件本身（不带悬停说明与键位角标），标题由调用方自己排版——设置抽屉的行用它来放下拉、滑块这类控件。
+    /// 写回、校验与"被拒绝"提示仍走同一条路径。<paramref name="widgetLabel"/> 以 `##` 开头时不显示文字。
+    /// </summary>
+    internal static void DrawWidgetOnly(IRotationUiSession ui, Contracts.UiControl definition, bool settings, IBindingDispatcher dispatcher, string widgetLabel, IClock? clock = null,
+        float selectWidthLogical = SelectWidgetWidth)
+        => DrawOne(ui, settings ? ui.Snapshot.Settings : ui.Snapshot.Controls, definition, settings, dispatcher, NoChords, clock, widgetLabel, decorations: false, selectWidthLogical);
+
+    private static void DrawOne(IRotationUiSession ui, SettingSnapshot snapshot, Contracts.UiControl definition, bool settings, IBindingDispatcher dispatcher, IReadOnlyDictionary<string, IReadOnlyList<string>> chords, IClock? clock,
+        string? labelOverride = null, bool decorations = true, float selectWidthLogical = SelectWidgetWidth)
     {
         // 用 ImRaii 而不是手写 PushID/PopID：派发与写回都会走进别的代码，手工配对漏一处就是 ID 栈泄漏，
         // 而这种泄漏在没有 ImGui context 的无头测试里查不出来（进程级访问违例，连 catch 都走不到）。
         using var id = ImRaii.PushId($"rotation-ui-{ui.Owner.Rotation}-{definition.Key}");
-        var label = LocalizeLabel(definition.LabelKey);
+        var label = labelOverride ?? LocalizeLabel(definition.LabelKey);
         var read = snapshot.Read(definition.Key, ExpectedKind(definition.Kind));
         var resolvedClock = clock ?? App.GetService<IClock>();
         var applicable = ui.IsApplicable(definition.Key);
@@ -137,7 +149,7 @@ internal static class AcrComponentRenderer
                 var changed = definition.Kind switch
                 {
                     Contracts.UiControlKind.Toggle => DrawToggle(label, ref read),
-                    Contracts.UiControlKind.Select => DrawSelect(label, definition, ref read),
+                    Contracts.UiControlKind.Select => DrawSelect(label, definition, ref read, selectWidthLogical),
                     Contracts.UiControlKind.Slider => DrawSlider(label, definition, ref read),
                     Contracts.UiControlKind.Text => DrawText(label, ref read),
                     Contracts.UiControlKind.Integer => DrawInteger(label, definition, ref read),
@@ -162,10 +174,13 @@ internal static class AcrComponentRenderer
                 UiText.Label(App.Loc("combat.authoring_value_unavailable", label)); // 控件值不可用：{0}
         }
 
-        ShowDescription(definition);
-        // 在 ShowDescription 之后同行绘制缩写键位角标（ShowDescription 内依赖 IsItemHovered()）。
-        if (chords.TryGetValue(definition.Key, out var controlChords))
-            UiLayout.SameLine(() => DrawChordCaps(controlChords));
+        if (decorations)
+        {
+            ShowDescription(definition);
+            // 在 ShowDescription 之后同行绘制缩写键位角标（ShowDescription 内依赖 IsItemHovered()）。
+            if (chords.TryGetValue(definition.Key, out var controlChords))
+                UiLayout.SameLine(() => DrawChordCaps(controlChords));
+        }
 
         var activeRejectionKey = resolvedClock is not null
             ? ActiveRejectionMessageKey(ui.SessionKey, definition.Key, resolvedClock.ElapsedMs)
@@ -206,7 +221,7 @@ internal static class AcrComponentRenderer
 
     private static string? DescribeFailure(AtomicJsonStoreState state, string file) => state.HasFailure ? $"{file} ({state.LastFailure})" : null;
 
-    private static Contracts.SettingValueKind ExpectedKind(Contracts.UiControlKind kind) => kind switch
+    internal static Contracts.SettingValueKind ExpectedKind(Contracts.UiControlKind kind) => kind switch
     {
         Contracts.UiControlKind.Toggle => Contracts.SettingValueKind.Bool,
         Contracts.UiControlKind.Select => Contracts.SettingValueKind.OptionKey,
@@ -219,12 +234,13 @@ internal static class AcrComponentRenderer
     };
 
     // 数值类控件的固定宽度（逻辑像素），避免 DragInt/SliderFloat 占满整行显得空旷。
-    private const float NumericWidgetWidth = 120f;
+    internal const float NumericWidgetWidth = 120f;
+    internal const float SelectWidgetWidth = 200f;
 
     private static bool DrawToggle(string label, ref SettingRead read)
     {
         var value = read.Value.Bool;
-        var pressed = ImGui.Checkbox(label, ref value);
+        var pressed = ConfigCheckbox.Draw(label, ref value);
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(UiWidgetRole.Checkbox, label, isChecked: value);
         if (!pressed)
@@ -233,7 +249,7 @@ internal static class AcrComponentRenderer
         return true;
     }
 
-    private static bool DrawSelect(string label, Contracts.UiControl definition, ref SettingRead read)
+    private static bool DrawSelect(string label, Contracts.UiControl definition, ref SettingRead read, float widthLogical = SelectWidgetWidth)
     {
         var value = read.Value.Text!;
         var selectedLabel = value;
@@ -248,7 +264,14 @@ internal static class AcrComponentRenderer
         }
         // 选中项在 lambda 里算，写回留到 lambda 外：`read` 是 ref 参数，C# 不允许在 lambda 里碰它（CS1628）。
         string? picked = null;
-        UiLayout.Width(200f, () =>
+        // 下拉框至少要放得下当前选中的那一项（选项名往往很长，固定 200 宽会把它截断），但不超过这一行剩下的宽度。
+        var scale = Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+        var style = ImGui.GetStyle();
+        var fitLogical = (ImGui.CalcTextSize(selectedLabel).X + ImGui.GetFrameHeight() + style.FramePadding.X * 2f) / scale;
+        var labelWidth = ImGui.CalcTextSize(label, true).X;
+        var availLogical = (ImGui.GetContentRegionAvail().X - (labelWidth > 0f ? labelWidth + style.ItemInnerSpacing.X : 0f)) / scale;
+        widthLogical = MathF.Min(MathF.Max(widthLogical, fitLogical), MathF.Max(widthLogical, availLogical));
+        UiLayout.Width(widthLogical, () =>
         {
             UiSelect.Combo(label, selectedLabel, () =>
             {

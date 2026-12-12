@@ -23,9 +23,10 @@ public class CoreEntry : IDisposable
     private readonly IWindowHost? _windowHost;
     private readonly MainWindow? _mainWindow;
     private readonly MainWindowDock? _mainWindowDock;
-    private readonly ConfigWindow? _configWindow;
     private readonly IUiOverlayRenderer[]? _overlayRenderers;
     private readonly IUiBuilder? _uiBuilder;
+    private readonly UiFontHandles? _uiFonts;
+    private readonly HostWindowSwitchboard? _hostWindows;
     private readonly IWorldProbe? _worldProbe;
     private readonly OnlineDataCenter? _onlineData;
     private readonly EnemyAoeRecorder? _aoeRecorder;
@@ -79,18 +80,29 @@ public class CoreEntry : IDisposable
             _windowHost = provider.GetRequiredService<IWindowHost>();
             _mainWindow = provider.GetRequiredService<MainWindow>();
             _mainWindowDock = provider.GetRequiredService<MainWindowDock>();
-            _configWindow = provider.GetRequiredService<ConfigWindow>();
             _windowHost.Add(_mainWindow);
             // 主界面关闭后留下的 AE2Logo 小图标；点击它把主界面恢复回来。
             _windowHost.Add(_mainWindowDock);
-            // 设置窗口也要注册：只把 IsOpen 置位而不注册， Dalamud 的"打开设置"按钮点了不会有任何反应。
-            _windowHost.Add(_configWindow);
 
             // 动态浮层不是静态 Window 子类（窗格数量由运行期数据决定）：各模块经 IUiOverlayRenderer 暴露，
             // CoreEntry 按容器集合统一订阅到 IUiBuilder.Draw，避免核心入口与框架窗口层耦合具体业务模块。
             _overlayRenderers = provider.GetServices<IUiOverlayRenderer>().ToArray();
 
             _uiBuilder = provider.GetRequiredService<IUiBuilder>();
+            // 小字号字体：单独烘焙后原尺寸绘制，小字才不发虚。
+            _uiFonts = UiFontHandles.TryCreate(_uiBuilder);
+            // 只有真机才有字体图集；也只有真机才需要直接读系统鼠标键（点在游戏画面上的那一下 ImGui 收不到）。
+            AEAssist4.ImGuiEx.Primitives.UiMouse.NativeClicksEnabled = _uiFonts is not null;
+            // 毛玻璃同理：只有真机的渲染器认"模糊背后画面"这条绘制回调。
+            AEAssist4.ImGuiEx.Effects.UiGlass.Supported = _uiFonts is not null;
+            var glassConfig = provider.GetService<Configuration>();
+            AEAssist4.ImGuiEx.Effects.UiGlass.Enabled = glassConfig?.GlassEffect ?? true;
+            AEAssist4.ImGuiEx.Effects.UiGlass.Opacity = glassConfig?.GlassOpacity ?? AEAssist4.ImGuiEx.Effects.UiGlass.WindowSurfaceAlpha;
+            AEAssist4.ImGuiEx.Effects.UiGlass.PanelOpacity = glassConfig?.GlassPanelOpacity ?? AEAssist4.ImGuiEx.Effects.UiGlass.PanelSurfaceAlpha;
+            AEAssist4.ImGuiEx.Effects.UiGlass.CardOpacity = glassConfig?.GlassCardOpacity ?? AEAssist4.ImGuiEx.Effects.UiGlass.CardSurfaceAlpha;
+            AEAssist4.ImGuiEx.Effects.UiGlass.Blur = glassConfig?.GlassBlur ?? AEAssist4.ImGuiEx.Effects.UiGlass.DefaultBlur;
+            _hostWindows = provider.GetService<HostWindowSwitchboard>();
+            _hostWindows?.Attach(OpenMainUi, OpenConfigUi, () => _mainWindow?.IsOpen ?? false, () => _mainWindow?.SettingsShowing ?? false);
             _uiBuilder.Draw += _windowHost.Draw;
             foreach (var overlayRenderer in _overlayRenderers)
                 _uiBuilder.Draw += overlayRenderer.Draw;
@@ -98,8 +110,7 @@ public class CoreEntry : IDisposable
             _uiBuilder.OpenMainUi += OpenMainUi;
             _uiSubscribed = true;
 
-            // 加载后自动打开主窗口，不需要用户手动去找入口。
-            _mainWindow.IsOpen = true;
+            // 加载后不自动弹出主窗口：屏幕上已有状态胶囊与恢复图标两个入口，窗口由用户自己决定开不开。
 
             // 注册宿主斜杠命令（/ae、/ae hub、/ae pause、/ae stop、/ae config）；容器销毁时自动注销。
             provider.GetRequiredService<HostCommandService>().Register();
@@ -223,6 +234,7 @@ public class CoreEntry : IDisposable
 
     private void ReleaseCoreResources(bool flushWorldProbe)
     {
+        SafeCleanup("UiFonts.Dispose", () => _uiFonts?.Dispose());
         if (_uiSubscribed && _uiBuilder is not null)
         {
             _uiSubscribed = false;
@@ -235,6 +247,9 @@ public class CoreEntry : IDisposable
                     foreach (var overlayRenderer in _overlayRenderers)
                         _uiBuilder.Draw -= overlayRenderer.Draw;
                 }
+                _hostWindows?.Detach();
+                AEAssist4.ImGuiEx.Primitives.UiMouse.NativeClicksEnabled = false;
+                AEAssist4.ImGuiEx.Effects.UiGlass.Supported = false;
                 _uiBuilder.OpenConfigUi -= OpenConfigUi;
                 _uiBuilder.OpenMainUi -= OpenMainUi;
             });
@@ -267,14 +282,15 @@ public class CoreEntry : IDisposable
 
     private void OpenConfigUi()
     {
-        if (_configWindow is not null)
-            _configWindow.IsOpen = true;
+        // 再点一次就关上：卫月插件安装器里的"设置"按钮、设置面板里的入口都走这里，都是开关而不是只开不关。
+        // 宿主设置现在是主窗口里的一页。
+        _mainWindow?.ToggleSettings();
     }
 
     private void OpenMainUi()
     {
         if (_mainWindow is not null)
-            _mainWindow.IsOpen = true;
+            _mainWindow.IsOpen = !_mainWindow.IsOpen;
     }
 
     // 解析当前 Core 产物文件路径：Loader 用 `LoadFromStream` 装 Core，`Assembly.Location` 为空，

@@ -51,7 +51,10 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             App.Loc("online_data.damage_vfx"), // 伤害标记
             App.Loc("online_data.recordings") // 本地记录
         ];
-        switch (SegmentedTabs.Draw("##online-data-tabs", labels))
+        var activeTab = SegmentedTabs.Draw("##online-data-tabs", labels);
+        // 切页签时下面的内容淡入并滑到位。
+        using var page = UiLayout.PageEnter("##online-data-page", activeTab);
+        switch (activeTab)
         {
             case 0:
                 DrawActions();

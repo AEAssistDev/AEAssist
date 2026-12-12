@@ -1,5 +1,7 @@
 using System.Numerics;
 using AEAssist4.ImGuiEx.Automation;
+using AEAssist4.ImGuiEx.Effects;
+using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
@@ -14,7 +16,7 @@ namespace AEAssist4.ImGuiEx.Layout;
 public class Card
 {
     /// <summary>卡片强调色（标题竖条、边框高亮）。</summary>
-    public Vector4 AccentColor { get; set; } = UiColors.BorderSubtle();
+    public Vector4 AccentColor { get; set; } = UiColors.IslandBorder;
 
     /// <summary>卡片背景色。</summary>
     public Vector4 BackgroundColor { get; set; } = UiColors.SurfaceCard();
@@ -39,17 +41,22 @@ public class Card
     public float BodyMinHeight { get; set; }
 
     /// <summary>卡片左右内边距。</summary>
-    public static float PadX => UiColors.SpaceMd * ImGuiHelpers.GlobalScale;
+    public static float PadX => 14f * ImGuiHelpers.GlobalScale;
 
     /// <summary>卡片上下内边距。</summary>
-    public static float PadY => 7f * ImGuiHelpers.GlobalScale;
+    public static float PadY => 12f * ImGuiHelpers.GlobalScale;
+
+    /// <summary>相邻两张卡片之间的间距（卡片画完后自动留出）。</summary>
+    public static float Gap => 12f * ImGuiHelpers.GlobalScale;
+
+    private const float EnterSlide = 8f;
 
     /// <summary>
     /// 卡片自身框架高度 = 上下内边距 + 可选标题行。
     /// 外层若要用 BodyMinHeight/BodyMaxHeight 让卡片铺满可用高度，需先扣除此值。
     /// </summary>
     public static float ChromeHeight(bool withLabel = false)
-        => PadY * 2 + (withLabel ? ImGui.GetTextLineHeight() + 11f * ImGuiHelpers.GlobalScale : 0f);
+        => PadY * 2 + Gap + (withLabel ? ImGui.GetTextLineHeight() + 15f * ImGuiHelpers.GlobalScale : 0f);
 
     private const string IdPrefix = "###AECard/";
 
@@ -71,7 +78,12 @@ public class Card
     {
         var cardId = MakeId(Id, Label);
 
-        var start = ImGui.GetCursorScreenPos();
+        // 入场：卡片刚出现（换页、开窗）时淡入并从下方 8 像素滑到位；位移只影响这张卡片自己，不挤后面的内容。
+        var enter = UiAnim.EaseOutCubic(UiAnim.Enter(ImGui.GetID(cardId)));
+        var slide = MathF.Floor((1f - enter) * EnterSlide * ImGuiHelpers.GlobalScale);
+        using var fade = ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * MathF.Max(0.02f, enter));
+
+        var start = ImGui.GetCursorScreenPos() + new Vector2(0f, slide);
         var width = ImGui.GetContentRegionAvail().X;
         var drawList = ImGui.GetWindowDrawList();
         var rounding = UiColors.RadiusMd * ImGuiHelpers.GlobalScale;
@@ -85,8 +97,8 @@ public class Card
         float dividerY = 0;
         if (hasLabel)
         {
-            dividerY = bodyTop + titleSize.Y + 5f * ImGuiHelpers.GlobalScale;
-            bodyTop = dividerY + 6f * ImGuiHelpers.GlobalScale;
+            dividerY = bodyTop + titleSize.Y + 7f * ImGuiHelpers.GlobalScale;
+            bodyTop = dividerY + 8f * ImGuiHelpers.GlobalScale;
         }
 
         // 计算内容区高度：上一帧量到的高度（按 id 缓存）优先于"一行"
@@ -101,39 +113,45 @@ public class Card
             ? ImGuiWindowFlags.NoBackground
             : ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground;
 
-        // 使用 ImRaii 保证栈安全
+        // 使用 ImRaii 保证栈安全；子窗口在这个块结束时关闭，之后才能在父窗口里摆光标。
         ImGui.SetCursorScreenPos(new Vector2(start.X + padX, bodyTop));
-        using var color = ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero);
-        using var style = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero);
-        using var child = ImRaii.Child(cardId, new Vector2(width - padX * 2, bodyHeight), false, childFlags);
-        if (child)
+        using (ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero))
+        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero))
+        using (var child = ImRaii.Child(cardId, new Vector2(width - padX * 2, bodyHeight), false, childFlags))
         {
-            using var group = ImRaii.Group();
-            ContentsAction();
-            CardHeightCache.Remember(cardId, MathF.Max(
-                ImGui.GetItemRectMax().Y - bodyTop + ImGui.GetScrollY(),
-                ImGui.GetTextLineHeight()));
+            if (child)
+            {
+                // 内容高度取整组内容的外框：一行里前面的控件比最后一个高时（勾选框后面跟键帽），
+                // 只量最后一个控件会少算，卡片就把内容裁掉一截。
+                using (ImRaii.Group())
+                    ContentsAction();
+                CardHeightCache.Remember(cardId, MathF.Max(ImGui.GetItemRectSize().Y, ImGui.GetTextLineHeight()));
+            }
         }
 
         // 在父窗口 DrawList 上绘制卡片框架
         var cardEnd = new Vector2(start.X + width, bodyTop + bodyHeight + padY);
 
-        drawList.AddRectFilled(start, cardEnd,
-            ImGui.ColorConvertFloat4ToU32(BackgroundColor), rounding);
+        // 毛玻璃生效时卡片底色也半透明，窗口底下的模糊画面和鼠标光能透上来。
+        drawList.AddRectFilled(start, cardEnd, ImGui.GetColorU32(BackgroundColor with { W = AEAssist4.ImGuiEx.Effects.UiGlass.SurfaceAlpha(BackgroundColor.W, AEAssist4.ImGuiEx.Effects.UiGlass.CardSurfaceAlpha) }), rounding);
 
-        drawList.AddRect(start, cardEnd,
-            ImGui.ColorConvertFloat4ToU32(AccentColor with { W = 0.3f }), rounding);
+        // 浮岛卡片靠底色和圆角分块，描边只是一条和窗口描边同色的细线。
+        drawList.AddRect(start, cardEnd, ImGui.GetColorU32(AccentColor), rounding);
 
         if (hasLabel)
         {
-            drawList.AddText(new Vector2(start.X + padX, start.Y + padY),
-                ImGui.ColorConvertFloat4ToU32(UiColors.TextDefault()), Label);
-
+            // 卡片标题：弱化色，和正文拉开层级。
+            UiFont.Text(drawList, new Vector2(start.X + padX, start.Y + padY), ImGui.GetColorU32(UiColors.TextMuted()), Label);
             drawList.AddLine(
                 new Vector2(start.X + padX, dividerY),
                 new Vector2(cardEnd.X - padX, dividerY),
-                ImGui.ColorConvertFloat4ToU32(AccentColor with { W = 0.3f }));
+                ImGui.GetColorU32(UiColors.IslandBorder));
         }
+
+        // 卡片画完后把光标放到卡片底边之下，并留出卡片间距：下一张卡片、窗口的内容高度都以此为准，
+        // 最后一张卡片的下边框才不会被窗口底边裁掉。
+        ImGui.SetCursorScreenPos(new Vector2(start.X, cardEnd.Y - slide));
+        ImGui.Dummy(new Vector2(width, MathF.Max(0f, Gap - ImGui.GetStyle().ItemSpacing.Y)));
 
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordCustom(UiWidgetRole.Card, $"{Label}{cardId}", start, cardEnd, valueText: Label);

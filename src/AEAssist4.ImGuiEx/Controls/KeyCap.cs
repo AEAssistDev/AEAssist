@@ -52,24 +52,27 @@ public static class KeyCap
         var padY = 2f * scale;
         var rawTextWidth = ImGui.CalcTextSize(text).X;
         var fontScale = FittingFontScale(rawTextWidth, maxWidth, padX);
-        var textWidth = rawTextWidth * fontScale;
+        // 字号交给 UiFont 选：有单独烘焙的小字号字体就按原尺寸画（清晰），而不是把正文字体缩小。
         var fontSize = ImGui.GetTextLineHeight() * fontScale;
-        var size = new Vector2(textWidth + padX * 2f, fontSize + padY * 2f);
-        return new Metrics(size, padY, fontSize, textWidth);
+        var measured = AEAssist4.ImGuiEx.Primitives.UiFont.Measure(text, fontSize);
+        var size = new Vector2(MathF.Ceiling(measured.X + padX * 2f), MathF.Ceiling(measured.Y + padY * 2f));
+        return new Metrics(size, padY, fontSize, measured.X);
     }
 
     private static void PaintCore(Vector2 min, string text, in Metrics metrics, Vector4? ink)
     {
-        var font = ImGui.GetFont();
         var drawList = ImGui.GetWindowDrawList();
         var rounding = metrics.Size.Y * 0.28f;
 
         drawList.AddRectFilled(min, min + metrics.Size, ImGui.GetColorU32(UiColors.KeyCapFace()), rounding);
         drawList.AddRect(min, min + metrics.Size, ImGui.GetColorU32(UiColors.KeyCapEdge()), rounding);
         // 字在牌子里居中：`AddText` 收的是字形左上角，所以两边的余量都要减掉。
-        drawList.AddText(font, metrics.FontSize,
+        AEAssist4.ImGuiEx.Primitives.UiFont.Draw(
+            drawList,
             new Vector2(min.X + (metrics.Size.X - metrics.TextWidth) * 0.5f, min.Y + metrics.PadY),
-            ImGui.GetColorU32(ink ?? UiColors.KeyCapInk()), text);
+            ImGui.GetColorU32(ink ?? UiColors.KeyCapInk()),
+            text,
+            metrics.FontSize);
     }
 
     // 按可用宽度收紧字号（不截断键位，避免误导绑定键）。

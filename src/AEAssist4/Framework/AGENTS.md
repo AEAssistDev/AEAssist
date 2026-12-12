@@ -20,7 +20,7 @@
 - `Modules/` — `IModule` / `IModuleStartup` / `ModuleManager` / `ModuleInfo`、`ICombatFrameTargetSelector`、`IAoeTargetingProvider`。
 - `OnlineData/` — `OnlineDataCenter`（AoE、死刑、无敌、停手 ID 名单）、`OnlineJsonResource<T>`（后台刷新并缓存最后有效快照）、`EnemyAoeRecorder`（本地全队 AoE 采集）；仅随真实插件入口启动、随 Core 卸载停止。
 - `Services/` — `Clock`（同时实现 `IClock` 与 `IComputeClock`）、`FrameworkDispatcher`、`TimerManager`、`AtomicJsonStore`、`PotionItemResolver`。
-- `Windows/` — `MainWindow`、`MainWindowDock`（主界面关闭后的 AE2Logo 恢复图标）、`ConfigWindow`、`IWindowHost`、`DalamudWindowHost`、`IUiOverlayRenderer`、`HotkeyIconSkin`、`OverlayGrid`、`OverlayLayout*`、`OverlayItemKind`。
+- `Windows/` — `MainWindow`、`MainWindowDock`（主界面关闭后的 AE2Logo 恢复图标）、`ConfigWindow`（宿主设置页，画在主窗口右侧，不是独立窗口）、`IWindowHost`、`DalamudWindowHost`、`IUiOverlayRenderer`、`HotkeyIconSkin`、`OverlayGrid`、`OverlayLayout*`、`OverlayItemKind`。
 
 ## Di
 
@@ -51,7 +51,7 @@
 
 - `LocalizationService`（避开 `Localization` 同名引发 CS0118）：生效语言取 `Configuration.UiLanguage`，为空时跟随 Dalamud `UiLanguage`；`zh*` → `zh-cn.json`，其余 `{lang}.json`，缺省回退 `en.json`，再缺返回 key；语言切换投递到框架线程重建，坏 JSON 记 Warning 跳过。显式覆盖存在时忽略游戏语言变化回调，设置界面调 `Reload()` 立即重载。
 - `[Module]` 标 `IModule` 注册为单例、标 `IModuleStartup` 由生成器调用 `ConfigureServices`。`ModuleManager`（优先级 6）须经 `Initialize` 按 `Info.Order` 排序并选中首项，逐模块 `Update()` 与聊天回调均 try/catch。
-- `Window` 子类（`MainWindow` / `MainWindowDock` / `ConfigWindow`）受 `AEAS0005` 约束（位于 `Framework/Windows/`、`internal sealed`、`[Service]`），标题固定 `###` ID（`"AEAssist4##MainWindow"`、`"AEAssist4###MainWindowDock"`、`"AEAssist4 Settings###ConfigWindow"`）。`IWindowHost` 封装 `WindowSystem`（进程外 `WindowSystem.Draw()` 会阻塞，模拟环境替换之）。
+- `Window` 子类（`MainWindow` / `MainWindowDock`）受 `AEAS0005` 约束（位于 `Framework/Windows/`、`internal sealed`、`[Service]`），标题固定 `###` ID（`"AEAssist4##MainWindow"`、`"AEAssist4###MainWindowDock"`、`"AEAssist4 Settings###ConfigWindow"`）。`IWindowHost` 封装 `WindowSystem`（进程外 `WindowSystem.Draw()` 会阻塞，模拟环境替换之）。
 - 动态浮层经 `IUiOverlayRenderer` 解耦（具体实现 `RotationOverlayRenderer` 在 `Modules/CombatRoutine/Ui/`）；`HotkeyIconSkin` 归本层供面板热键页与浮层共用，不反向依赖 `Modules`。
 - `IBattleCharaExtensions` 允许首参为 null 并返回安全值：`IsBoss` / `IsDummy`（`NameId == 541`）统一转发至 `IMemApiCombat`，角色职能直接读快照的 `Role`。
 

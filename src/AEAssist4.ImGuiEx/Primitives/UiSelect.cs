@@ -17,7 +17,34 @@ public static class UiSelect
     /// <summary>以下拉列表等语义角色画一行可点选项。</summary>
     internal static bool SelectableWithRole(string label, bool selected, UiWidgetRole role)
     {
-        var clicked = ImGui.Selectable(label, selected);
+        // 高亮底自己画（圆角 + 渐变）：悬停淡入淡出，选中时带一点强调色。排版和文字仍交给 ImGui。
+        var style = ImGui.GetStyle();
+        var scale = Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+        var id = ImGui.GetID(label);
+        var hover = AEAssist4.ImGuiEx.Effects.UiAnim.Peek(id);
+        var chosen = AEAssist4.ImGuiEx.Effects.UiAnim.Peek(id ^ 0x9E3779B9u, selected ? 1f : 0f);
+        if (hover > 0f || chosen > 0f)
+        {
+            var min = ImGui.GetCursorScreenPos();
+            var half = new System.Numerics.Vector2(MathF.Floor(style.ItemSpacing.X * 0.5f), MathF.Floor(style.ItemSpacing.Y * 0.5f));
+            var max = new System.Numerics.Vector2(min.X + ImGui.GetContentRegionAvail().X, min.Y + ImGui.GetTextLineHeight());
+            var fill = AEAssist4.ImGuiEx.Safety.UiColors.Mix(
+                AEAssist4.ImGuiEx.Safety.UiColors.IslandTileHovered with { W = hover },
+                AEAssist4.ImGuiEx.Safety.UiColors.Mix(AEAssist4.ImGuiEx.Safety.UiColors.IslandTile, AEAssist4.ImGuiEx.Safety.UiColors.Accent(), 0.28f + 0.1f * hover),
+                chosen);
+            ImGui.GetWindowDrawList().AddRectFilled(min - half, max + half, ImGui.GetColorU32(fill), 6f * scale);
+        }
+
+        bool clicked;
+        using (var colors = ImRaii.PushColor(ImGuiCol.Header, System.Numerics.Vector4.Zero))
+        {
+            colors.Push(ImGuiCol.HeaderHovered, System.Numerics.Vector4.Zero);
+            colors.Push(ImGuiCol.HeaderActive, System.Numerics.Vector4.Zero);
+            clicked = ImGui.Selectable(label, selected);
+        }
+
+        AEAssist4.ImGuiEx.Effects.UiAnim.Toggle(id, ImGui.IsItemHovered());
+        AEAssist4.ImGuiEx.Effects.UiAnim.Toggle(id ^ 0x9E3779B9u, selected, AEAssist4.ImGuiEx.Effects.UiAnim.StateSeconds);
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(role, label, isChecked: selected);
         return clicked;

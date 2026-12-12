@@ -7,6 +7,7 @@
     <RootNamespace>AEAssist4.ImGuiEx</RootNamespace>
     <!-- 与仓库其余工程一致：只支持 x64（Dalamud dev DLL 只有 x64 一份）。 -->
     <Platforms>x64</Platforms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

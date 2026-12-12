@@ -74,9 +74,11 @@ public static class MetricGrid
         var drawList = ImGui.GetWindowDrawList();
 
         drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.ProgressTrack), rounding);
-        if (clamped > 0f)
+        // 进度条的长度平滑跟随数值，不一格一格跳；文字仍显示真实数值。
+        var shown = AEAssist4.ImGuiEx.Effects.UiAnim.Follow(ImGui.GetID(label) ^ 0x50A0C0DEu, clamped);
+        if (shown > 0f)
         {
-            var fillMax = new Vector2(min.X + width * clamped, max.Y);
+            var fillMax = new Vector2(min.X + width * shown, max.Y);
             drawList.AddRectFilled(min, fillMax, ImGui.GetColorU32(fillColor ?? UiColors.Info), rounding);
         }
         drawList.AddRect(min, max, ImGui.GetColorU32(UiColors.ProgressBorder), rounding);
@@ -85,7 +87,7 @@ public static class MetricGrid
             MathF.Max(min.X + 4f * scale, min.X + (width - textSize.X) * 0.5f),
             min.Y + (height - textSize.Y) * 0.5f);
         drawList.PushClipRect(min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true);
-        drawList.AddText(textPos, ImGui.GetColorU32(UiColors.TextPrimary), text);
+        AEAssist4.ImGuiEx.Primitives.UiFont.Text(drawList, textPos, ImGui.GetColorU32(UiColors.TextPrimary), text);
         drawList.PopClipRect();
         ImGui.Dummy(new Vector2(width, height));
         if (UiAutomationProbe.Enabled)

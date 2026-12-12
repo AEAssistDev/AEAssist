@@ -20,7 +20,6 @@ internal sealed class HostCommandService : IDisposable
     private readonly IChatGui _chatGui;
     private readonly ILocalization _localization;
     private readonly MainWindow _mainWindow;
-    private readonly ConfigWindow _configWindow;
     private readonly ICombatRoutineService _combatRoutine;
     private readonly IRotationUiService _rotationUiService;
     private bool _registered;
@@ -31,7 +30,6 @@ internal sealed class HostCommandService : IDisposable
         IChatGui chatGui,
         ILocalization localization,
         MainWindow mainWindow,
-        ConfigWindow configWindow,
         ICombatRoutineService combatRoutine,
         IRotationUiService rotationUiService)
     {
@@ -39,7 +37,6 @@ internal sealed class HostCommandService : IDisposable
         _chatGui = chatGui;
         _localization = localization;
         _mainWindow = mainWindow;
-        _configWindow = configWindow;
         _combatRoutine = combatRoutine;
         _rotationUiService = rotationUiService;
     }
@@ -113,7 +110,7 @@ internal sealed class HostCommandService : IDisposable
 
         if (string.Equals(subcommand, "config", StringComparison.OrdinalIgnoreCase))
         {
-            _configWindow.IsOpen = !_configWindow.IsOpen;
+            _mainWindow.ToggleSettings();
             return;
         }
 

@@ -77,19 +77,19 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
             session.Locate(Popup1Win, UiWidgetRole.HotkeyTile, idContains: "mit.party.troubadour").Click();
             session.Locate(Popup1Win, UiWidgetRole.HotkeyTile, idContains: "bard.restore_defaults").Click();
 
-            // 解锁状态抓拍 Popup 1 清晰特写
+            // 默认就是锁定的（上面的热键能点就是证明）。抓拍 Popup 1 清晰特写
+            Require(FindPane(ui.OverlayLayout, "hotkeys").Locked, "A new hotkeys pane should start locked");
             session.CaptureWindow(Popup1Win, "10_bard_popup1_hotkeys.png");
 
-            // 右键弹窗上下文菜单 -> 锁定位置 -> 再次解锁
-            session.Locate(Popup1Win, UiWidgetRole.HotkeyTile).At(0).RightClick();
-            var lockItem = session.Locate(role: UiWidgetRole.Selectable, label: App.Loc("combat.overlay_ctx_lock"), idContains: "").InPopup();
-            lockItem.Click();
-            Require(FindPane(ui.OverlayLayout, "hotkeys").Locked, "Hotkeys pane should be Locked after context menu Lock");
-
-            // 解锁需先把 HideTitleWhenLocked 状态下也可右键菜单再次打开
+            // 右键上下文菜单 -> 解锁位置（进入调整位置模式）-> 解锁期间右键仍能打开菜单 -> 锁定位置
             session.Locate(Popup1Win, UiWidgetRole.HotkeyTile).At(0).RightClick();
             session.Locate(role: UiWidgetRole.Selectable, label: App.Loc("combat.overlay_ctx_unlock")).InPopup().Click();
             Require(!FindPane(ui.OverlayLayout, "hotkeys").Locked, "Hotkeys pane should be Unlocked after context menu Unlock");
+            session.StepFrame(3);
+
+            session.Locate(Popup1Win, UiWidgetRole.HotkeyTile).At(0).RightClick();
+            session.Locate(role: UiWidgetRole.Selectable, label: App.Loc("combat.overlay_ctx_lock")).InPopup().Click();
+            Require(FindPane(ui.OverlayLayout, "hotkeys").Locked, "Hotkeys pane should be Locked after context menu Lock");
         });
 
         session.RecordStep("Popup 2 ToggleBar: no-dot PillToggles flip controls state cleanly", () =>
@@ -123,17 +123,325 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
             ui.SetControl("auto_potion", SettingValue.FromBool(true));
             ui.SetControl("auto_mitigation", SettingValue.FromBool(true));
             ui.SetControl("hold_apex", SettingValue.FromBool(false));
-            session.StepFrame(2);
+            // 鼠标挪开、等翻转动效（约 0.55 秒）放完再截静态图。
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(45);
 
             session.CaptureWindow(Popup2Win, "11_bard_popup2_controls.png");
+
+            // 再翻一次并在动效中途截全屏：核对扩散描边与粒子是否贴着胶囊边缘、跟着窗口走。
+            session.ArrangeWindow(Popup2Win, 820f, 600f);
+            session.StepFrame(2);
+            ui.SetControl("hold_apex", SettingValue.FromBool(true));
+            session.StepFrame(8);
+            session.CaptureFullViewport("11b_bard_popup2_toggle_fx.png", auditLayout: false);
+            ui.SetControl("hold_apex", SettingValue.FromBool(false));
+            session.StepFrame(45);
+            session.CaptureFullViewport("11c_bard_popup2_clean.png", auditLayout: false);
+
+            // 调整位置时没有单独的抓手：按住面板上的空白处（这里是标题那一行）拖，窗口和里面的开关一起挪同样的距离；
+            // 开关本身照常能点（下面单独验证），不会被拖动区挡住。
+            ui.ApplyOverlayLayout(OverlayLayoutEdit.Update(ui.OverlayLayout, "controls", p => p with { Locked = false }));
+            session.StepFrame(12);
+            session.CaptureFullViewport("11c2_bard_popup2_unlocked.png", auditLayout: false);
+            var dotPill = session.Locate(Popup2Win, UiWidgetRole.PillToggle, label: App.Loc("ai.bard.short.dot"));
+            var dotRect = dotPill.ExpectVisible();
+            var handleCenter = new System.Numerics.Vector2(dotRect.Center.X, dotPill.ResolveOne().Min.Y - 9f);
+            var dotBefore = dotPill.ResolveOne().Checked;
+            var windowBefore = session.RequireWindow(Popup2Win).Pos;
+            var pillBefore = dotPill.ResolveOne().Min;
+            session.Input.MoveMouse(handleCenter);
+            session.StepFrame(2);
+            session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, true);
+            session.StepFrame(2);
+            session.Input.MoveMouse(handleCenter + new System.Numerics.Vector2(60f, 30f));
+            session.StepFrame(3);
+            session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, false);
+            session.StepFrame(3);
+            var windowDelta = session.RequireWindow(Popup2Win).Pos - windowBefore;
+            var pillDelta = session.Locate(Popup2Win, UiWidgetRole.PillToggle, label: App.Loc("ai.bard.short.dot")).ResolveOne().Min - pillBefore;
+            Require(windowDelta == new System.Numerics.Vector2(60f, 30f), $"Dragging the unlocked pane moved the window by {windowDelta}, expected <60, 30>");
+            Require(pillDelta == windowDelta, $"Toggles moved by {pillDelta} but the window moved by {windowDelta}");
+            Require(dotPill.ResolveOne().Checked == dotBefore, "Dragging an unlocked pane flipped a toggle");
+            // 调整位置开着时开关仍然点得动：点一下翻转，再点一下翻回来。
+            dotPill.Click();
+            session.StepFrame(3);
+            Require(dotPill.ResolveOne().Checked != dotBefore, "Toggles must stay clickable while positions are being adjusted");
+            dotPill.Click();
+            session.StepFrame(3);
+            Require(dotPill.ResolveOne().Checked == dotBefore, "Toggle did not flip back on the second click while adjusting");
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.ArrangeWindow(Popup2Win, 820f, 600f);
+            session.StepFrame(2);
+            // 锁定后的日常样子：没有标题栏和描边，只剩内容。
+            ui.ApplyOverlayLayout(OverlayLayoutEdit.Update(ui.OverlayLayout, "controls", p => p with { Locked = true, X = 820f, Y = 600f }));
+            session.StepFrame(3);
+            session.CaptureFullViewport("11d_bard_popup2_locked.png", auditLayout: false);
+            session.ArrangeWindow(Popup2Win, 80f, 260f);
+            session.StepFrame(2);
         });
 
+        session.RecordStep("Status capsule: state, pause/resume, drag, quick panel", () =>
+        {
+            var ui = CurrentBardSession(session);
+            const string CapsuleWin = "###aeassist-status-capsule";
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            // 把胶囊、热键面板、开关面板摆到一块空地上，方便整体核对间距与对齐。
+            var before = ui.OverlayLayout;
+            static OverlayLayout Arrange(OverlayLayout layout, bool locked)
+            {
+                layout = OverlayLayoutEdit.Update(layout, "hotkeys", p => p with { X = 760f, Y = 590f, Locked = locked });
+                layout = OverlayLayoutEdit.Update(layout, "controls", p => p with { X = 760f, Y = 700f, Locked = locked });
+                return OverlayLayoutEdit.SetCapsulePosition(layout, 760f, 490f);
+            }
+
+            ui.ApplyOverlayLayout(Arrange(ui.OverlayLayout, locked: false));
+            session.StepFrame(4);
+            session.CaptureFullViewport("19a_capsule_running.png", auditLayout: false);
+            ui.ApplyOverlayLayout(Arrange(ui.OverlayLayout, locked: true));
+            session.StepFrame(4);
+            session.CaptureFullViewport("19d_islands_locked.png", auditLayout: false);
+            ui.ApplyOverlayLayout(Arrange(ui.OverlayLayout, locked: false));
+            session.StepFrame(2);
+
+            // 暂停：按钮换成"继续运行"，再点一次回到运行。
+            session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-toggle").Click();
+            session.StepFrame(3);
+            session.Locate(CapsuleWin, UiWidgetRole.Button, label: App.Loc("combat.capsule_resume")).ExpectVisible();
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(3);
+            session.CaptureFullViewport("19b_capsule_paused.png", auditLayout: false);
+            session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-toggle").Click();
+            session.StepFrame(3);
+            session.Locate(CapsuleWin, UiWidgetRole.Button, label: App.Loc("combat.state_pause")).ExpectVisible();
+
+            // 按住胶囊上没有按钮的地方拖：窗口跟着走，松手后位置写进布局。
+            var capsuleBefore = session.RequireWindow(CapsuleWin).Pos;
+            var grab = capsuleBefore + new System.Numerics.Vector2(70f, 24f);
+            session.Input.MoveMouse(grab);
+            session.StepFrame(2);
+            session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, true);
+            session.StepFrame(2);
+            session.Input.MoveMouse(grab + new System.Numerics.Vector2(40f, 20f));
+            session.StepFrame(3);
+            session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, false);
+            session.StepFrame(3);
+            var capsuleDelta = session.RequireWindow(CapsuleWin).Pos - capsuleBefore;
+            Require(capsuleDelta == new System.Numerics.Vector2(40f, 20f), $"Dragging the capsule moved it by {capsuleDelta}, expected <40, 20>");
+            var stored = CurrentBardSession(session).OverlayLayout;
+            Require(stored.CapsuleX == capsuleBefore.X + 40f && stored.CapsuleY == capsuleBefore.Y + 20f,
+                $"Capsule position was not saved: {stored.CapsuleX}, {stored.CapsuleY}");
+
+            // 快捷面板：出现在胶囊下方。
+            session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-quick").Click();
+            session.StepFrame(14);
+            session.CaptureFullViewport("19c_capsule_quick.png", auditLayout: false);
+
+            // 回归：在快捷面板里把一块浮层关掉、再打开，再解锁、再锁定——每一步之后快捷面板都必须还在。
+            // 它曾经是 ImGui 弹出层：重新显示浮层时新窗口抢走焦点，弹出层就被关掉了（只测了"关"，没测"开"）。
+            const string QuickWin = "###aeassist-capsule-quick";
+            foreach (var expectVisible in new[] { false, true })
+            {
+                session.Locate(null, UiWidgetRole.Button, label: App.Loc("combat.capsule_pane_hotkeys"), idContains: "##quick-pane").Click();
+                session.StepFrame(14);
+                Require(FindPane(CurrentBardSession(session).OverlayLayout, "hotkeys").Visible == expectVisible,
+                    $"Hotkey pane visibility should be {expectVisible} after clicking its quick-panel button");
+                Require(session.TryFindWindow(QuickWin) is { Visible: true },
+                    $"Quick panel closed itself after setting the hotkey pane visible={expectVisible}");
+            }
+
+            foreach (var _ in new[] { 0, 1 })
+            {
+                session.Locate(null, UiWidgetRole.Button, idContains: "##quick-lock").Click();
+                session.StepFrame(14);
+                Require(session.TryFindWindow(QuickWin) is { Visible: true }, "Quick panel closed itself after toggling the position lock");
+            }
+
+            // 再点一次"快捷"收起（带淡出，等动画放完）。
+            session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-quick").Click();
+            session.StepFrame(20);
+            Require(session.TryFindWindow(QuickWin) is not { Visible: true }, "Quick panel should close when its button is clicked again");
+
+            // 点到别处就收起：先点游戏画面空白处，再点另一扇窗口（开关面板的垫底），两种都要收。
+            var hotkeysForClick = session.RequireWindow(Popup1Win);
+            foreach (var elsewhere in new[]
+                     {
+                         new System.Numerics.Vector2(1400f, 880f),
+                         hotkeysForClick.Pos + new System.Numerics.Vector2(3f, 3f),
+                     })
+            {
+                session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-quick").Click();
+                session.StepFrame(20);
+                Require(session.TryFindWindow(QuickWin) is { Visible: true }, "Quick panel should open from its button");
+                session.Input.MoveMouse(elsewhere);
+                session.StepFrame(2);
+                session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, true);
+                session.StepFrame(1);
+                session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, false);
+                session.StepFrame(20);
+                Require(session.TryFindWindow(QuickWin) is not { Visible: true }, $"Quick panel should close after a click elsewhere at {elsewhere}");
+            }
+
+            // 把两块面板放回原处，后面的步骤照旧。
+            var restored = CurrentBardSession(session).OverlayLayout;
+            foreach (var pane in before.Panes)
+                restored = OverlayLayoutEdit.Update(restored, pane.PaneKey, p => p with { X = pane.X, Y = pane.Y, Locked = pane.Locked });
+            CurrentBardSession(session).ApplyOverlayLayout(restored);
+            session.StepFrame(2);
+        });
+        session.RecordStep("Quick panel opener row & settings drawer: modified marks, per-item reset, search", () =>
+        {
+            var ui = CurrentBardSession(session);
+            const string CapsuleWin = "###aeassist-status-capsule";
+            const string DrawerWin = "###aeassist-settings-drawer";
+            var parked = new System.Numerics.Vector2(700f, 860f);
+            var holdApex = App.Loc("ai.bard.hold_apex");
+            var before = ui.OverlayLayout;
+            ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsulePosition(ui.OverlayLayout, 420f, 120f));
+            session.StepFrame(3);
+
+            // 快捷面板的"起手"一行：显示当前起手，点开换一个，设置立刻写进去。
+            session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-quick").Click();
+            session.StepFrame(4);
+            session.Locate(null, UiWidgetRole.Button, label: App.Loc("ai.bard.opener.3g100"), idContains: "##quick-opener").ExpectVisible();
+            session.Locate(null, UiWidgetRole.Button, idContains: "##quick-timeline").ExpectVisible();
+            session.Input.MoveMouse(parked);
+            session.StepFrame(2);
+            session.CaptureFullViewport("20a_quick_panel.png", auditLayout: false);
+            session.Locate(null, UiWidgetRole.Button, idContains: "##quick-opener").Click();
+            session.StepFrame(4);
+            session.CaptureFullViewport("20b_quick_opener_options.png", auditLayout: false);
+            session.Locate(null, UiWidgetRole.Selectable, label: App.Loc("ai.bard.opener.2g100")).Click();
+            session.StepFrame(3);
+            var picked = CurrentBardSession(session).Snapshot.Controls.Read("opener", SettingValueKind.OptionKey);
+            Require(picked.Kind == SettingReadStatus.Found && picked.Value.Text == "2g100",
+                $"Quick panel opener pick did not apply, got '{picked.Value.Text}'");
+            session.Locate(null, UiWidgetRole.Button, label: App.Loc("ai.bard.opener.2g100"), idContains: "##quick-opener").ExpectVisible();
+
+            // "全部设置"：快捷面板收起，设置面板贴着胶囊展开——胶囊在屏幕上半部，下方放得下，于是往下展开、左边缘与胶囊对齐。
+            session.Locate(null, UiWidgetRole.Button, idContains: "##quick-settings").Click();
+            session.StepFrame(30);
+            var drawer = session.RequireWindow(DrawerWin);
+            var capsuleNow = session.RequireWindow(CapsuleWin);
+            var viewportSize = Dalamud.Bindings.ImGui.ImGui.GetMainViewport().Size;
+            Require(drawer.Size.X == 460f && drawer.Size.Y <= 620f && drawer.Size.Y >= 320f, $"Settings panel size is {drawer.Size}, expected 460 wide and 320..620 tall");
+            Require(drawer.Pos.Y >= capsuleNow.Pos.Y + capsuleNow.Size.Y - 1f && drawer.Pos.Y <= capsuleNow.Pos.Y + capsuleNow.Size.Y + 24f,
+                $"Settings panel top is {drawer.Pos.Y}, expected just below the capsule bottom {capsuleNow.Pos.Y + capsuleNow.Size.Y}");
+            Require(MathF.Abs(drawer.Pos.X - capsuleNow.Pos.X) <= 24f, $"Settings panel left is {drawer.Pos.X}, expected aligned with the capsule left {capsuleNow.Pos.X}");
+            Require(drawer.Pos.X >= 0f && drawer.Pos.Y >= 0f && drawer.Pos.X + drawer.Size.X <= viewportSize.X && drawer.Pos.Y + drawer.Size.Y <= viewportSize.Y,
+                $"Settings panel {drawer.Pos} {drawer.Size} leaves the viewport {viewportSize}");
+            session.CaptureFullViewport("20c0_settings_below_capsule.png", auditLayout: false);
+
+            // 胶囊拖到屏幕右下角：下面放不下，面板改成往上展开，并且右对齐，仍然整个留在游戏窗口里。
+            CurrentBardSession(session).ApplyOverlayLayout(OverlayLayoutEdit.SetCapsulePosition(CurrentBardSession(session).OverlayLayout, 980f, 830f));
+            session.StepFrame(6);
+            drawer = session.RequireWindow(DrawerWin);
+            capsuleNow = session.RequireWindow(CapsuleWin);
+            Require(drawer.Pos.Y + drawer.Size.Y <= capsuleNow.Pos.Y + 1f, $"Settings panel bottom {drawer.Pos.Y + drawer.Size.Y} should sit above the capsule top {capsuleNow.Pos.Y}");
+            Require(drawer.Pos.X >= 0f && drawer.Pos.Y >= 0f && drawer.Pos.X + drawer.Size.X <= viewportSize.X,
+                $"Settings panel {drawer.Pos} {drawer.Size} leaves the viewport {viewportSize}");
+            session.CaptureFullViewport("20c1_settings_above_capsule.png", auditLayout: false);
+            CurrentBardSession(session).ApplyOverlayLayout(OverlayLayoutEdit.SetCapsulePosition(CurrentBardSession(session).OverlayLayout, 420f, 120f));
+            session.StepFrame(6);
+
+            // 刚才换过的起手算"改过"：计数为 1，行上有恢复按钮。
+            session.Locate(DrawerWin, UiWidgetRole.Button, label: App.Loc("combat.drawer_only_modified", 1)).ExpectVisible();
+            session.Locate(DrawerWin, UiWidgetRole.Button, label: App.Loc("ai.bard.opener"), idContains: "##reset").ExpectVisible();
+
+            // 拨一个开关：计数变 2；只看改过的时只剩这一个开关。
+            session.Locate(DrawerWin, UiWidgetRole.Checkbox, label: holdApex).ExpectChecked(false);
+            session.Locate(DrawerWin, UiWidgetRole.Checkbox, label: holdApex).Click();
+            session.StepFrame(14);
+            session.Locate(DrawerWin, UiWidgetRole.Checkbox, label: holdApex).ExpectChecked(true);
+            session.Input.MoveMouse(parked);
+            session.StepFrame(2);
+            session.CaptureWindow(DrawerWin, "20c_drawer_modified.png");
+            session.Locate(DrawerWin, UiWidgetRole.Button, label: App.Loc("combat.drawer_only_modified", 2)).Click();
+            session.StepFrame(3);
+            session.Locate(DrawerWin, UiWidgetRole.Checkbox).ExpectCount(1);
+            session.Input.MoveMouse(parked);
+            session.StepFrame(2);
+            session.CaptureWindow(DrawerWin, "20d_drawer_only_modified.png");
+            session.Locate(DrawerWin, UiWidgetRole.Button, label: App.Loc("combat.drawer_only_modified", 2)).Click();
+            session.StepFrame(3);
+
+            // 单项恢复：两项各点一次恢复按钮，值回到默认，计数归零。
+            session.Locate(DrawerWin, UiWidgetRole.Button, label: holdApex, idContains: "##reset").Click();
+            session.StepFrame(3);
+            session.Locate(DrawerWin, UiWidgetRole.Checkbox, label: holdApex).ExpectChecked(false);
+            session.Locate(DrawerWin, UiWidgetRole.Button, label: App.Loc("ai.bard.opener"), idContains: "##reset").Click();
+            session.StepFrame(3);
+            var restoredOpener = CurrentBardSession(session).Snapshot.Controls.Read("opener", SettingValueKind.OptionKey);
+            Require(restoredOpener.Kind == SettingReadStatus.Found && restoredOpener.Value.Text == "3g100",
+                $"Per-item reset did not restore opener=3g100, got '{restoredOpener.Value.Text}'");
+            session.Locate(DrawerWin, UiWidgetRole.Button, label: App.Loc("combat.drawer_only_modified", 0)).ExpectVisible();
+            session.Locate(DrawerWin, UiWidgetRole.Button, idContains: "##reset").ExpectCount(0);
+
+            // 搜索：只留下标题、说明或分段里含关键字的设置。
+            session.Locate(DrawerWin, UiWidgetRole.TextInput, idContains: "##drawer-search").Click();
+            session.StepFrame(2);
+            session.Input.TypeText(holdApex);
+            session.StepFrame(3);
+            session.Locate(DrawerWin, UiWidgetRole.Checkbox).ExpectCount(1);
+            session.Locate(DrawerWin, UiWidgetRole.Checkbox, label: holdApex).ExpectVisible();
+            session.Input.MoveMouse(parked);
+            session.StepFrame(2);
+            session.CaptureWindow(DrawerWin, "20e_drawer_search.png");
+
+            // 热键、外观、日志都收在面板里：切页签时面板变宽，不另开 ACR 总览窗口，也不伸出游戏窗口。
+            session.Locate(DrawerWin, UiWidgetRole.Tab, idContains: "##drawer-tabs-1").Click();
+            session.StepFrame(60);
+            drawer = session.RequireWindow(DrawerWin);
+            Require(drawer.Size.X > 600f, $"Hotkeys tab should widen the settings panel, width is {drawer.Size.X}");
+            Require(drawer.Pos.X >= 0f && drawer.Pos.X + drawer.Size.X <= viewportSize.X, $"Widened settings panel {drawer.Pos} {drawer.Size} leaves the viewport {viewportSize}");
+            Require(!CurrentBardSession(session).OverlayLayout.HubOpen, "Switching to the hotkeys tab must not open the ACR hub window");
+            session.Locate(DrawerWin, UiWidgetRole.Card, idContains: "hub-pane-").ExpectVisible();
+            session.Input.MoveMouse(parked);
+            session.StepFrame(2);
+            session.CaptureFullViewport("20f_settings_hotkeys_tab.png", auditLayout: false);
+
+            session.Locate(DrawerWin, UiWidgetRole.Tab, idContains: "##drawer-tabs-2").Click();
+            session.StepFrame(60);
+            session.Locate(DrawerWin, UiWidgetRole.Card, idContains: "hub-style-preview-").ExpectVisible();
+            session.Input.MoveMouse(parked);
+            session.StepFrame(2);
+            session.CaptureFullViewport("20g_settings_style_tab.png", auditLayout: false);
+
+            session.Locate(DrawerWin, UiWidgetRole.Tab, idContains: "##drawer-tabs-3").Click();
+            session.StepFrame(60);
+            session.Locate(DrawerWin, UiWidgetRole.Card, idContains: "hub-changelog-").ExpectVisible();
+            session.Input.MoveMouse(parked);
+            session.StepFrame(2);
+            session.CaptureFullViewport("20h_settings_changelog_tab.png", auditLayout: false);
+
+            // 左下角的入口打开宿主的两扇窗口。
+            session.Locate(DrawerWin, UiWidgetRole.Button, idContains: "##drawer-open-main").ExpectVisible();
+            session.Locate(DrawerWin, UiWidgetRole.Button, idContains: "##drawer-open-config").Click();
+            session.StepFrame(10);
+            Require(session.MainWindow.SettingsShowing, "Host settings page should open in the main window from the settings panel footer");
+            session.MainWindow.ToggleSettings();
+            session.StepFrame(2);
+
+            session.Locate(DrawerWin, UiWidgetRole.Tab, idContains: "##drawer-tabs-0").Click();
+            session.StepFrame(60);
+            drawer = session.RequireWindow(DrawerWin);
+            Require(drawer.Size.X == 460f, $"Back on the rotation tab the settings panel should return to 460 wide, width is {drawer.Size.X}");
+
+            // 关闭：滑出后窗口不再绘制。
+            session.Locate(DrawerWin, UiWidgetRole.Button, idContains: "##drawer-close").Click();
+            session.StepFrame(30);
+            Require(session.TryFindWindow(DrawerWin) is not { Visible: true }, "Settings drawer is still visible after closing");
+
+            CurrentBardSession(session).ApplyOverlayLayout(
+                OverlayLayoutEdit.SetCapsulePosition(CurrentBardSession(session).OverlayLayout, before.CapsuleX ?? float.NaN, before.CapsuleY ?? float.NaN));
+            session.StepFrame(2);
+        });
         session.RecordStep("Popup 3 AcrHub: defaults to Rotation Settings, Changelog has count badge", () =>
         {
             var ui = CurrentBardSession(session);
             ui.ApplyOverlayLayout(ui.OverlayLayout with { HubOpen = true });
             session.StepFrame(2);
-            session.ArrangeWindow(Popup3Win, 220f, 80f, 740f, 560f);
+            session.ArrangeWindow(Popup3Win, 220f, 40f, 760f, 760f);
 
             // 默认页签应直接打开循环设置（Nav 1），无需先切出更新日志
             session.Locate(Popup3Win, UiWidgetRole.Combo, label: App.Loc("ai.bard.opener")).ExpectVisible();
@@ -242,7 +550,6 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
 
         session.RecordStep("Full workspace composite screenshot (MainWindow + Bard 3 Popups + Popped Debug)", () =>
         {
-            session.ConfigWindow.IsOpen = false;
             var ui = CurrentBardSession(session);
             SetPaneVisible(ui, "hotkeys", true);
             SetPaneVisible(ui, "controls", true);

@@ -8,7 +8,6 @@ namespace AEAssist4.Simulator.Automation.Suites;
 internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 {
     private const string MainWin = "AEAssist4##MainWindow";
-    private const string ConfigWin = "###ConfigWindow";
 
     public string Key => "host";
     public string Title => "MainWindow & Host Modules + ConfigWindow";
@@ -16,7 +15,6 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
     public void Run(UiTestSession session)
     {
         session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
-        session.ConfigWindow.IsOpen = false;
         session.StepFrame(2);
 
         session.RecordStep("Home dashboard is visible on startup", () =>
@@ -26,10 +24,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-system-health").ExpectVisible();
             session.CaptureWindow(MainWin, "01_home_dashboard.png");
 
-            // 验证主窗导航底栏设置快捷按钮可一键打开 ConfigWindow
-            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("main.open_settings")).Click();
-            Require(session.RequireWindow(ConfigWin).Visible, "Footer settings button should open ConfigWindow");
-            session.ConfigWindow.IsOpen = false;
+            // 主窗导航底栏的按钮把右侧切到宿主设置页，再点一次回到模块页
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").Click();
+            session.StepFrame(2);
+            Require(session.MainWindow.SettingsShowing, "Footer settings button should show the host settings page");
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").Click();
+            Require(!session.MainWindow.SettingsShowing, "Footer settings button should return to the module page");
             session.StepFrame(2);
         });
 
@@ -147,24 +147,37 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 
         session.RecordStep("ConfigWindow probe and debug RPC toggles", () =>
         {
-            session.ConfigWindow.IsOpen = true;
+            if (!session.MainWindow.SettingsShowing)
+                session.MainWindow.ToggleSettings();
+            // 设置页分成了五张卡片，比默认窗口高：把主窗口拉高到一屏放得下，最后一张卡片里的开关才在可见范围内。
+            session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
+            session.StepFrame(12);
+
+            // 最后两张卡片在一屏之外：把鼠标放到内容区上滚轮滚到底（走的就是 UiScroll 的平滑滚动）。
+            var mainWin = session.RequireWindow(MainWin);
+            session.Input.MoveMouse(mainWin.Pos + new System.Numerics.Vector2(mainWin.Size.X * 0.6f, mainWin.Size.Y * 0.5f));
             session.StepFrame(2);
-            session.ArrangeWindow(ConfigWin, 120f, 80f, 520f, 460f);
+            for (var notch = 0; notch < 8; notch++)
+            {
+                session.Input.MouseWheel(-3f);
+                session.StepFrame(18);
+            }
 
             var probeBefore = session.Configuration.Probe.Enabled;
-            session.Locate(ConfigWin, UiWidgetRole.Checkbox, label: App.Loc("config.probe_enabled")).Click();
+            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("config.probe_enabled")).Click();
             Require(session.Configuration.Probe.Enabled == !probeBefore, "Probe.Enabled did not flip");
 
             // 打开再关闭 DebugRpc 以验证端口绑定/停止状态文案变化而不残留端口
-            session.Locate(ConfigWin, UiWidgetRole.Checkbox, label: App.Loc("config.debug_rpc_enabled")).Click();
+            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("config.debug_rpc_enabled")).Click();
             Require(session.Configuration.DebugRpc.Enabled, "DebugRpc should be enabled after click");
 
-            session.CaptureWindow(ConfigWin, "06_config_window.png");
+            session.CaptureWindow(MainWin, "06_config_window.png");
 
-            session.Locate(ConfigWin, UiWidgetRole.Checkbox, label: App.Loc("config.debug_rpc_enabled")).Click();
+            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("config.debug_rpc_enabled")).Click();
             Require(!session.Configuration.DebugRpc.Enabled, "DebugRpc should be disabled after second click");
 
-            session.ConfigWindow.IsOpen = false;
+            session.MainWindow.ToggleSettings();
+            session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
             session.StepFrame(2);
         });
     }

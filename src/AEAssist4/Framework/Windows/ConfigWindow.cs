@@ -6,17 +6,19 @@ using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Effects;
+using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
-using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 
 namespace AEAssist4.Framework.Windows;
 
-// 配置窗口（ImGui）：宿主级用户偏好。本目录只做渲染，职业→属性的解析在 IPotionItemResolver 里。
+// 宿主设置页：宿主级用户偏好。不再是一扇独立窗口，而是主窗口里的一页（`MainWindow.ToggleSettings` 切过来）；
+// 类名沿用旧称。本目录只做渲染，职业→属性的解析在 IPotionItemResolver 里。
 [Service]
-internal sealed class ConfigWindow : Window
+internal sealed class ConfigWindow
 {
     // 下拉里单个物品图标与名称的排版尺寸（乘 GlobalScale 适应缩放）。
     private const float IconSize = 24f;
@@ -44,7 +46,6 @@ internal sealed class ConfigWindow : Window
         DebugRpcServer debugRpc,
         DebugRpcState debugRpcState,
         ILocalization localization)
-        : base($"{localization.Translate("config.window_title")}###ConfigWindow") // AEAssist4 设置
     {
         _configuration = configuration;
         _data = data;
@@ -56,26 +57,29 @@ internal sealed class ConfigWindow : Window
         _debugRpc = debugRpc;
         _debugRpcState = debugRpcState;
         _localization = localization;
-        SizeConstraints = new WindowSizeConstraints
-        {
-            MinimumSize = new Vector2(360, 200),
-            MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
-        };
     }
 
-    public override void PreDraw()
+    /// <summary>画在主窗口右侧内容区里；滚动、毛玻璃由外层容器负责。</summary>
+    public void DrawContent()
     {
-        WindowName = $"{_localization.Translate("config.window_title")}###ConfigWindow"; // AEAssist4 设置
+        UiText.Label(_localization.Translate("config.window_title")); // AEAssist4 设置
+        UiLayout.Placeholder(new Vector2(1f, 4f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale));
+        // 一节一张卡片，和其余页面同一套排版。
+        Section("##cfg-language", _drawLanguage ??= DrawLanguageSection);
+        Section("##cfg-appearance", _drawAppearance ??= DrawAppearanceSection);
+        Section("##cfg-potion", _drawPotion ??= DrawPotionSection);
+        Section("##cfg-debug-rpc", _drawDebugRpc ??= DrawDebugRpcSection);
+        Section("##cfg-probe", _drawProbe ??= DrawProbeSection);
     }
 
-    public override void Draw()
-    {
-        DrawLanguageSection();
-        DrawPotionSection();
-        DrawDebugRpcSection();
-        DrawProbeSection();
-    }
+    private Action? _drawLanguage;
+    private Action? _drawAppearance;
+    private Action? _drawPotion;
+    private Action? _drawDebugRpc;
+    private Action? _drawProbe;
 
+    private static void Section(string id, Action content)
+        => new Card { Id = id, ContentsAction = content }.Draw();
     // 界面语言：只改插件自己的文案，不动游戏语言。默认跟随游戏客户端（Dalamud `UiLanguage`）；
     // 显式选过之后写进配置，此后游戏语言变化不再覆盖它。
     private void DrawLanguageSection()
@@ -103,6 +107,80 @@ internal sealed class ConfigWindow : Window
         _localization.Reload();
     }
 
+    // 界面效果：毛玻璃（窗口后面的游戏画面被模糊后透上来）与鼠标背景光。显卡吃紧或不喜欢时可以关掉，改完当帧生效。
+    private void DrawAppearanceSection()
+    {
+        UiText.Label(App.Loc("config.appearance_section")); // 界面效果
+        ConfigCheckbox.Draw(App.Loc("config.glass_effect"), _configuration.GlassEffect, enabled => // 毛玻璃背景与鼠标光
+        {
+            _configuration.GlassEffect = enabled;
+            UiGlass.Enabled = enabled;
+            _configuration.Save(_pluginInterface);
+        });
+        UiTooltip.ForLast(App.Loc("config.glass_effect_hint")); // 窗口和浮层后面的游戏画面会被模糊，鼠标停在窗口上时有一团淡光。关掉后恢复不透明底色。
+
+        if (!_configuration.GlassEffect)
+            return;
+
+        // 两条滑杆拖动时当帧生效，松手才落盘（免得拖一下写几十次配置文件）。
+        var window = _configuration.GlassOpacity;
+        if (OpacitySlider(App.Loc("config.glass_opacity"), ref window)) // 窗口不透明度
+        {
+            _configuration.GlassOpacity = window;
+            UiGlass.Opacity = window;
+        }
+
+        var panel = _configuration.GlassPanelOpacity;
+        if (OpacitySlider(App.Loc("config.glass_panel_opacity"), ref panel)) // 浮层不透明度
+        {
+            _configuration.GlassPanelOpacity = panel;
+            UiGlass.PanelOpacity = panel;
+        }
+
+        var card = _configuration.GlassCardOpacity;
+        if (OpacitySlider(App.Loc("config.glass_card_opacity"), ref card)) // 卡片不透明度
+        {
+            _configuration.GlassCardOpacity = card;
+            UiGlass.CardOpacity = card;
+        }
+        var blur = Math.Clamp(_configuration.GlassBlur, 0f, UiGlass.MaxBlur);
+        if (UiInput.SliderFloat(App.Loc("config.glass_blur"), ref blur, 0f, UiGlass.MaxBlur, "%.1f")) // 模糊程度
+        {
+            _configuration.GlassBlur = blur;
+            UiGlass.Blur = blur;
+        }
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            _configuration.Save(_pluginInterface);
+        UiTooltip.ForLast(App.Loc("config.glass_blur_hint")); // 0 是不模糊（只是半透明），越大后面的画面越糊。
+
+        if (ScaledButton.Draw($"{App.Loc("config.glass_reset")}##cfg-glass-reset")) // 恢复默认
+        {
+            _configuration.GlassOpacity = UiGlass.WindowSurfaceAlpha;
+            _configuration.GlassPanelOpacity = UiGlass.PanelSurfaceAlpha;
+            _configuration.GlassCardOpacity = UiGlass.CardSurfaceAlpha;
+            _configuration.GlassBlur = UiGlass.DefaultBlur;
+            UiGlass.Opacity = _configuration.GlassOpacity;
+            UiGlass.PanelOpacity = _configuration.GlassPanelOpacity;
+            UiGlass.CardOpacity = _configuration.GlassCardOpacity;
+            UiGlass.Blur = _configuration.GlassBlur;
+            _configuration.Save(_pluginInterface);
+        }
+    }
+
+    // 一条不透明度滑杆（按百分比显示）：拖动时当帧生效，松手才落盘。返回这一帧值是否变了。
+    private bool OpacitySlider(string label, ref float value)
+    {
+        var percent = Math.Clamp(value, UiGlass.MinOpacity, 1f) * 100f;
+        var changed = UiInput.SliderFloat(label, ref percent, UiGlass.MinOpacity * 100f, 100f, "%.0f%%");
+        if (changed)
+            value = percent / 100f;
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            _configuration.Save(_pluginInterface);
+        UiTooltip.ForLast(App.Loc("config.glass_opacity_hint")); // 越低越透，后面的画面越明显；字看不清时往高调。
+        return changed;
+    }
+
     private bool DrawLanguageOption(string code, string chosen)
     {
         if (!UiSelect.Selectable(LanguageLabel(code), string.Equals(chosen, code, StringComparison.Ordinal)))
@@ -119,7 +197,6 @@ internal sealed class ConfigWindow : Window
     {
         // 配置文件可能没有这一段（或被人手动改成 null）：渲染路径不许因此崩，补一份默认值。
         _configuration.Probe ??= new ProbeSettings();
-        UiLayout.Divider();
         UiText.Label(App.Loc("config.probe_section")); // 世界探针
         UiText.Wrapped(App.Loc("config.probe_hint")); // 把战斗循环每帧实际看到的复唱、动画锁、射程、量谱与状态写进日志（每行以 WORLD 开头），用于对照离线模拟环境。默认开启。
 
@@ -136,7 +213,6 @@ internal sealed class ConfigWindow : Window
     // 会让最常见的用法（出问题了才打开）变成最麻烦的那一种。
     private void DrawDebugRpcSection()
     {
-        UiLayout.Divider();
         UiText.Label(App.Loc("config.debug_rpc_section")); // 调试接口
         UiText.Wrapped(App.Loc("config.debug_rpc_hint")); // 在回环地址上开一个只读的取数端点，供排障使用。默认关闭；端口与令牌写在日志目录的 debug-rpc.json 里。
 
@@ -166,7 +242,6 @@ internal sealed class ConfigWindow : Window
     {
         UiText.Label(App.Loc("config.potion_section")); // 爆发药
         UiText.Wrapped(App.Loc("config.potion_hint")); // 为每种主属性各选一瓶。你的职业用哪一瓶由职业的主属性决定，ACR 只说「要吃」，不指定具体物品。
-        UiLayout.Divider();
 
         var items = _data.GetPotionItems();
         if (items.Count == 0)

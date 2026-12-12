@@ -47,7 +47,6 @@ internal sealed class UiTestSession : IDisposable
     public ICombatRoutineService CombatRoutine { get; }
     public Configuration Configuration { get; }
     internal MainWindow MainWindow { get; }
-    internal ConfigWindow ConfigWindow { get; }
     public SimulatedCombatWorld World => _world;
     public MockKeyState KeyState => _host.MockKeyState;
 
@@ -112,10 +111,8 @@ internal sealed class UiTestSession : IDisposable
         CombatRoutine = App.Resolve<ICombatRoutineService>();
         Configuration = App.Resolve<Configuration>();
         MainWindow = App.Resolve<MainWindow>();
-        ConfigWindow = App.Resolve<ConfigWindow>();
 
         MainWindow.IsOpen = true;
-        ConfigWindow.IsOpen = false;
 
         if (!string.IsNullOrWhiteSpace(options.AcrDirectory) && Directory.Exists(options.AcrDirectory))
             Rotations.SetAcrRootDirectory(options.AcrDirectory);

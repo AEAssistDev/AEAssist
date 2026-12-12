@@ -1,14 +1,16 @@
 using System.Numerics;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.ImGuiEx.Automation;
-using AEAssist4.ImGuiEx.Controls;
+using AEAssist4.ImGuiEx.Effects;
+using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 
 namespace AEAssist4.Framework.Windows;
 
-// 浮层与总览热键页共用的一颗"格子"：图标（或文字）+ 底部角标 + 边框，支持动态逻辑边长（OverlayLayout.IconSize）。
+// 浮层与总览热键页共用的一颗"格子"：一个圆角方块，图标铺满（没有图标时是暗底上的两行小字），
+// 键位角标贴在右下角并略微伸出格子。边长跟随 OverlayLayout.IconSize。
 internal sealed class HotkeyIconSkin
 {
     private const string FrameFile = "iconframe.png";
@@ -16,13 +18,24 @@ internal sealed class HotkeyIconSkin
     private const string ActiveFrameFile = "activeaction.png";
     private static readonly string[] ChargeFiles = ["Charge0.png", "Charge1.png", "Charge2.png", "Charge3.png"];
 
-    private static readonly Vector4 InactiveFace = new(0.22f, 0.22f, 0.22f, 1f);
-    private static readonly Vector4 InactiveHovered = new(0.26f, 0.26f, 0.26f, 1f);
-    private static readonly Vector4 InactivePressed = new(0.30f, 0.30f, 0.30f, 1f);
+    // 格子圆角、角标伸出格子的距离与角标内边距（逻辑像素，取自设计稿）。
+    internal const float TileRadius = 9f;
+    internal const float BadgeOverhangX = 4f;
+    internal const float BadgeOverhangY = 6f;
+    private const float BadgePadX = 5f;
+    private const float BadgePadY = 1f;
+    private const float BadgeRadius = 4f;
+    private const float LabelInset = 3f;
+    private const float LabelLineHeight = 1.2f;
+    private const float LabelMinRatio = 0.8f;
+    // 标签字号：13 号，用单独烘焙的小字号字体原尺寸绘制（UiFont），不靠缩小正文字体。
+    private const float LabelLogicalSize = UiFont.SmallLogicalSize;
+    private const int MaxSplitCacheEntries = 256;
 
     private readonly IMemApiIcon _icons;
     private readonly RuntimePathLayout? _pathLayout;
     private readonly string[] _chargePaths = new string[4];
+    private readonly Dictionary<string, (string First, string Second)> _splitCache = new(StringComparer.Ordinal);
     private string? _cachedResourcesDir;
     private string? _cachedBaseDir;
     private string _framePath = string.Empty;
@@ -46,88 +59,63 @@ internal sealed class HotkeyIconSkin
     internal static float TileSideFor(float logicalIconSize)
         => Math.Clamp(logicalIconSize, OverlayLayoutLimits.MinIconSize, OverlayLayoutLimits.MaxIconSize) * ImGuiHelpers.GlobalScale;
 
-    // 一个格子要多大多高。`label` 非空 = 还要画文字，空 = 只有图标与角标。
-    internal static Vector2 CellSize(string? label, string badge, float logicalIconSize = OverlayLayoutLimits.DefaultIconSize)
+    // 一个格子的大小：有没有图标、键位多长都是同一个方块，整排才对得齐。
+    internal static Vector2 CellSize(float logicalIconSize = OverlayLayoutLimits.DefaultIconSize)
     {
-        var scale = ImGuiHelpers.GlobalScale;
-        var tileSide = TileSideFor(logicalIconSize);
-        var strip = BadgeStrip(badge);
-        var badgeWidth = badge.Length == 0 ? 0f : KeyCap.Size(badge).X + 2f * scale;
-
-        if (string.IsNullOrEmpty(label))
-            return new Vector2(MathF.Max(tileSide, badgeWidth), tileSide + strip);
-
-        var padding = ImGui.GetStyle().FramePadding;
-        var text = ImGui.CalcTextSize(label);
-        return new Vector2(
-            MathF.Max(text.X + padding.X * 2f, badgeWidth),
-            text.Y + padding.Y * 2f + strip);
-    }
-
-    // 图标本体的屏幕矩形。浮层要靠它在图标内叠冷却秒数与充能层数。
-    internal static (Vector2 Min, Vector2 Max) IconRect(Vector2 cellMin, Vector2 cell, float logicalIconSize = OverlayLayoutLimits.DefaultIconSize)
-    {
-        var tileSide = TileSideFor(logicalIconSize);
-        var min = new Vector2(cellMin.X + (cell.X - tileSide) * 0.5f, cellMin.Y);
-        return (min, new Vector2(min.X + tileSide, min.Y + tileSide));
+        var side = TileSideFor(logicalIconSize);
+        return new Vector2(side, side);
     }
 
     // 画一个格子并返回是否被点及图标区域（便于调用方零分配叠加状态）。
     internal TileDrawResult Draw(string id, Vector2 cell, ImTextureID? icon, string? label, string badge, bool enabled,
-        bool active, bool troubled, Vector4? face = null,
-        float logicalIconSize = OverlayLayoutLimits.DefaultIconSize)
+        bool active, bool troubled, Vector4? face = null)
     {
-        var tint = enabled ? face : null;
-        var painted = tint is not null || !enabled;
-        using var colors = UiColors
-            .Push(ImGuiCol.Button, tint ?? InactiveFace, painted)
-            .Push(ImGuiCol.ButtonHovered, tint is { } hovered ? hovered * 1.15f : InactiveHovered, painted)
-            .Push(ImGuiCol.ButtonActive, tint is { } pressedFace ? pressedFace * 0.9f : InactivePressed, painted);
-
         var buttonId = id.StartsWith("##", StringComparison.Ordinal) ? id : "##" + id;
-        var pressed = ImGui.Button(buttonId, cell);
+        var pressed = ImGui.InvisibleButton(buttonId, cell);
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
+        var hovered = ImGui.IsItemHovered();
+        var held = ImGui.IsItemActive();
         var scale = ImGuiHelpers.GlobalScale;
-        var tileSide = TileSideFor(logicalIconSize);
+        var rounding = TileRadius * scale;
         var drawList = ImGui.GetWindowDrawList();
-        var strip = BadgeStrip(badge);
 
-        var iconMin = min;
-        var iconMax = max;
+        // 悬停、按下都是渐变；点一下整个格子先缩一点再弹回来。
+        var itemId = ImGuiP.GetItemID();
+        var hoverT = UiAnim.Toggle(itemId, hovered && enabled);
+        var pressT = UiAnim.Toggle(itemId ^ 0x2545F491u, held && enabled, 0.06f);
+        if (pressed && enabled)
+            UiAnim.Kick(itemId);
+        var grow = MathF.Round((UiAnim.Bounce(itemId) * 3f - pressT * 1.5f) * scale);
+        var drawMin = min - new Vector2(grow, grow);
+        var drawMax = max + new Vector2(grow, grow);
+
         if (icon is { } handle)
         {
-            (iconMin, iconMax) = IconRect(min, cell, logicalIconSize);
-            var inset = tileSide * 0.1f;
-            drawList.AddImage(handle, iconMin + new Vector2(inset, inset), iconMax - new Vector2(inset, inset),
-                Vector2.Zero, Vector2.One, 0xFFFFFFFFu);
-
-            var frame = Frame(enabled, active);
-            if (frame is { } frameHandle)
-                drawList.AddImage(frameHandle, iconMin, iconMax);
+            // 禁用的图标压暗并半透明；按住时逐渐压暗作为按下反馈。
+            var shade = (uint)Math.Clamp(255f - 55f * pressT, 0f, 255f);
+            var tint = !enabled ? 0x99808080u : 0xFF000000u | (shade << 16) | (shade << 8) | shade;
+            drawList.AddImageRounded(handle, drawMin, drawMax, Vector2.Zero, Vector2.One, ImGui.GetColorU32(tint), rounding); // 经 GetColorU32 才会跟着面板淡入淡出
         }
-        else if (!string.IsNullOrEmpty(label))
+        else
         {
-            var text = ImGui.CalcTextSize(label);
-            var region = cell.Y - strip;
-            drawList.AddText(new Vector2(min.X + (cell.X - text.X) * 0.5f, min.Y + (region - text.Y) * 0.5f),
-                ImGui.GetColorU32(ImGuiCol.Text), label);
-        }
-
-        if (badge.Length > 0)
-        {
-            var room = cell.X - 2f * scale;
-            var cap = KeyCap.Size(badge, room);
-            var capMin = new Vector2(min.X + (cell.X - cap.X) * 0.5f, max.Y - cap.Y - scale);
-            drawList.AddRectFilled(new Vector2(min.X, capMin.Y - scale), max, 0xC0000000u);
-            KeyCap.Paint(capMin, badge, KeyCap.Ink, room);
+            var fill = face ?? UiColors.Mix(UiColors.IslandTile, UiColors.IslandTileHovered, hoverT);
+            if (!enabled)
+                fill.W *= 0.6f;
+            drawList.AddRectFilled(drawMin, drawMax, ImGui.GetColorU32(fill), rounding);
+            if (!string.IsNullOrEmpty(label))
+                DrawLabel(drawList, min, max, label, enabled, scale);
         }
 
         if (troubled)
-            drawList.AddRect(min, max, ImGui.GetColorU32(UiColors.Warning), ImGui.GetStyle().FrameRounding,
-                ImDrawFlags.None, 1.5f * scale);
-        else if (ImGui.IsItemHovered() && icon is not null)
-            drawList.AddRect(min, max, ImGui.GetColorU32(ImGuiCol.ButtonHovered), ImGui.GetStyle().FrameRounding);
+            drawList.AddRect(min, max, ImGui.GetColorU32(UiColors.Warning), rounding, ImDrawFlags.None, 1.5f * scale);
+        else if (active)
+            drawList.AddRect(min, max, ImGui.GetColorU32(ImGuiCol.ButtonActive), rounding, ImDrawFlags.None, 2f * scale);
+        else if (hoverT > 0f)
+            drawList.AddRect(drawMin, drawMax, ImGui.GetColorU32(UiColors.IslandGrip with { W = hoverT }), rounding, ImDrawFlags.None, MathF.Max(1f, scale));
+
+        if (badge.Length > 0)
+            DrawBadge(drawList, max, badge, enabled, scale);
 
         if (UiAutomationProbe.Enabled)
         {
@@ -138,15 +126,64 @@ internal sealed class HotkeyIconSkin
                 min,
                 max,
                 ImGuiP.GetItemID(),
-                ImGui.IsItemHovered(),
-                ImGui.IsItemActive(),
+                hovered,
+                held,
                 ImGui.IsItemVisible(),
                 enabled,
                 isChecked: active,
                 valueText: badge);
         }
 
-        return new(pressed, iconMin, iconMax);
+        return new(pressed, min, max);
+    }
+
+    // 没有图标的格子：把标签拆成上下两行小字居中；一行放不下就等比缩小，仍放不下则按格子裁掉。
+    private void DrawLabel(ImDrawListPtr drawList, Vector2 min, Vector2 max, string label, bool enabled, float scale)
+    {
+        if (!_splitCache.TryGetValue(label, out var lines))
+        {
+            UiFont.SplitTwoLines(label, out var first, out var second);
+            lines = (first, second);
+            if (_splitCache.Count < MaxSplitCacheEntries)
+                _splitCache[label] = lines;
+        }
+
+        var size = MathF.Min(ImGui.GetFontSize(), LabelLogicalSize * scale);
+        var room = max.X - min.X - LabelInset * 2f * scale;
+        var widest = MathF.Max(UiFont.Measure(lines.First, size).X, lines.Second.Length == 0 ? 0f : UiFont.Measure(lines.Second, size).X);
+        size = UiFont.FitSize(size, widest, room, size * LabelMinRatio);
+
+        var lineHeight = size * LabelLineHeight;
+        var lineCount = lines.Second.Length == 0 ? 1 : 2;
+        var top = min.Y + (max.Y - min.Y - lineHeight * lineCount) * 0.5f + (lineHeight - size) * 0.5f;
+        var color = ImGui.GetColorU32(enabled ? UiColors.IslandText : UiColors.IslandText with { W = 0.5f });
+
+        drawList.PushClipRect(min, max, true);
+        DrawCentered(drawList, min.X, max.X, top, lines.First, size, color);
+        if (lineCount == 2)
+            DrawCentered(drawList, min.X, max.X, top + lineHeight, lines.Second, size, color);
+        drawList.PopClipRect();
+    }
+
+    private static void DrawCentered(ImDrawListPtr drawList, float left, float right, float y, string text, float size, uint color)
+    {
+        var width = UiFont.Measure(text, size).X;
+        UiFont.Draw(drawList, new Vector2(MathF.Floor(left + (right - left - width) * 0.5f), MathF.Floor(y)), color, text, size);
+    }
+
+    // 键位角标：右下角对齐格子的右下角，再向右、向下各伸出一点，压在格子边缘上。
+    private static void DrawBadge(ImDrawListPtr drawList, Vector2 tileMax, string badge, bool enabled, float scale)
+    {
+        var size = UiFont.TinySize;
+        var text = UiFont.Measure(badge, size);
+        var badgeMax = new Vector2(MathF.Floor(tileMax.X + BadgeOverhangX * scale), MathF.Floor(tileMax.Y + BadgeOverhangY * scale));
+        var badgeMin = new Vector2(
+            MathF.Floor(badgeMax.X - text.X - BadgePadX * 2f * scale),
+            MathF.Floor(badgeMax.Y - text.Y - BadgePadY * 2f * scale));
+        drawList.AddRectFilled(badgeMin, badgeMax, ImGui.GetColorU32(UiColors.IslandSurface), BadgeRadius * scale);
+        drawList.AddRect(badgeMin, badgeMax, ImGui.GetColorU32(UiColors.IslandLine), BadgeRadius * scale, ImDrawFlags.None, 1f);
+        var ink = enabled ? UiColors.IslandGrip : UiColors.IslandGrip with { W = 0.5f };
+        UiFont.Draw(drawList, new Vector2(badgeMin.X + BadgePadX * scale, badgeMin.Y + BadgePadY * scale), ImGui.GetColorU32(ink), badge, size);
     }
 
     internal ImTextureID? ChargePip(int charges)
@@ -156,9 +193,6 @@ internal sealed class HotkeyIconSkin
         EnsurePaths();
         return LoadPath(_chargePaths[charges]);
     }
-
-    private static float BadgeStrip(string badge)
-        => badge.Length == 0 ? 0f : KeyCap.Size(badge).Y + ImGuiHelpers.GlobalScale;
 
     internal ImTextureID? Frame(bool enabled, bool active)
     {

@@ -123,14 +123,12 @@ public sealed class UiAutomationTests
         using var provider = services.BuildServiceProvider();
         var commands = (MockCommandManager)provider.GetRequiredService<ICommandManager>();
         var mainWindow = provider.GetRequiredService<MainWindow>();
-        var configWindow = provider.GetRequiredService<ConfigWindow>();
         var combat = provider.GetRequiredService<ICombatRoutineService>();
         var uiService = provider.GetRequiredService<IRotationUiService>();
         var hostCommands = provider.GetRequiredService<HostCommandService>();
 
         hostCommands.Register();
         Assert.True(commands.Commands.ContainsKey(HostCommandService.MainCommand));
-        Assert.EndsWith("###ConfigWindow", configWindow.WindowName, StringComparison.Ordinal);
 
         // /ae -> toggle MainWindow
         mainWindow.IsOpen = true;
@@ -139,12 +137,20 @@ public sealed class UiAutomationTests
         Assert.True(commands.ProcessCommand("/ae"));
         Assert.True(mainWindow.IsOpen);
 
-        // /ae config -> toggle ConfigWindow
-        configWindow.IsOpen = false;
+        // /ae config -> 主窗口切到宿主设置页，再来一次退回模块页（主窗口本来就开着，所以不关）
         Assert.True(commands.ProcessCommand("/ae config"));
-        Assert.True(configWindow.IsOpen);
+        Assert.True(mainWindow.SettingsShowing);
         Assert.True(commands.ProcessCommand("/ae config"));
-        Assert.False(configWindow.IsOpen);
+        Assert.False(mainWindow.SettingsShowing);
+        Assert.True(mainWindow.IsOpen);
+
+        // 主窗口关着时 /ae config 顺带打开它；再来一次连窗口一起关上
+        mainWindow.IsOpen = false;
+        Assert.True(commands.ProcessCommand("/ae config"));
+        Assert.True(mainWindow.SettingsShowing);
+        Assert.True(commands.ProcessCommand("/ae config"));
+        Assert.False(mainWindow.IsOpen);
+        mainWindow.IsOpen = true;
 
         // /ae pause -> toggle pause, /ae stop -> stop
         combat.IsStopped = false;

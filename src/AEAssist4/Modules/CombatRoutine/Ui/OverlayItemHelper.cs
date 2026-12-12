@@ -20,6 +20,7 @@ internal static class OverlayItemHelper
 {
     internal static readonly AccentColorPreset[] AccentPresets =
     [
+        new("periwinkle", "combat.hub_color_periwinkle", 0.545, 0.608, 1.0), // 雾蓝（默认）
         new("ice-blue", "combat.hub_color_ice_blue", 0.35, 0.65, 0.95),   // 冰蓝
         new("emerald", "combat.hub_color_emerald", 0.18, 0.72, 0.45),     // 翠绿
         new("amber", "combat.hub_color_amber", 0.90, 0.62, 0.16),         // 琥珀

@@ -38,9 +38,12 @@ public static class UiLayout
     /// <summary>带边框子窗口（<c>0</c> 表示沿用该方向剩余空间），仅在展开时执行 <paramref name="content"/>。</summary>
     public static void Child(string id, Vector2 size, Action content)
     {
-        using var child = ImRaii.Child(id, size, true);
+        using var child = ImRaii.Child(id, size, true, AEAssist4.ImGuiEx.Effects.UiScroll.Flags);
         if (child)
+        {
+            using var scroll = AEAssist4.ImGuiEx.Effects.UiScroll.Begin();
             content();
+        }
     }
 
     /// <summary>折叠树节点封装（由 <c>ImRaii.TreeNode</c> 保证配对 <c>TreePop</c>）。</summary>
@@ -89,7 +92,26 @@ public static class UiLayout
         return new StyleVarScope(active: true);
     }
 
-    /// <summary><see cref="WithItemSpacing"/> 返回的样式作用域。</summary>
+    /// <summary>
+    /// 换页过渡：同一个 <paramref name="id"/> 下 <paramref name="key"/> 变了（切了导航项或页签），
+    /// 之后画的内容就淡入并从下方 6 像素滑到位。在页面内容开始之前调用，作用域结束时恢复不透明度。
+    /// </summary>
+    public static StyleVarScope PageEnter(string id, int key)
+    {
+        var enter = AEAssist4.ImGuiEx.Effects.UiAnim.EaseOutCubic(AEAssist4.ImGuiEx.Effects.UiAnim.Switch(ImGui.GetID(id), key, 0.24f));
+        if (enter < 1f)
+            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + MathF.Floor((1f - enter) * 12f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale));
+        return WithAlpha(ImGui.GetStyle().Alpha * MathF.Max(0.02f, enter));
+    }
+
+    /// <summary>临时覆盖整体不透明度的作用域（面板淡入淡出用；须在打开窗口之前调用才会连窗口底一起淡）。</summary>
+    public static StyleVarScope WithAlpha(float alpha)
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, Math.Clamp(alpha, 0.01f, 1f));
+        return new StyleVarScope(active: true);
+    }
+
+    /// <summary><see cref="WithItemSpacing"/> / <see cref="WithAlpha"/> 返回的样式作用域。</summary>
     public readonly struct StyleVarScope : IDisposable
     {
         private readonly bool _active;
