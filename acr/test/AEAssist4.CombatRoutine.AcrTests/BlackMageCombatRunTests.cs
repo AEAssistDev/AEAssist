@@ -232,6 +232,24 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal("paradox", decision.Intent.ActionKey.Value);
     }
 
+    [Theory]
+    [InlineData(6400u, "xenoglossy")]
+    [InlineData(800u, "despair")]
+    public void MovementPreservesFireIvManaUntilTheFireTail(uint mp, string expected)
+    {
+        var frozen = LoadFrozenRotation();
+        var gauge = new BlackMageGauge(1, 0, 3, 0, 2, 15_000, false, false, true, true);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp, inCombat: true, moving: true,
+            actionOverride: state => state with
+            {
+                CastTimeMs = state.ActionKey.Value is "despair" or "xenoglossy" ? 0 : 2_000
+            });
+        frozen.Update?.Invoke(frame, new LifecycleContext(1, default));
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal(expected, decision.Intent.ActionKey.Value);
+    }
+
     [Fact]
     public void TriplecastAndSwiftcastAreNotSpentOnEndOfFireTail()
     {
@@ -304,12 +322,13 @@ public sealed class BlackMageCombatRunTests
         bool canSubmitGcd = true,
         bool canSubmitOgcd = false,
         bool targetInCombat = true,
-        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null)
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null,
+        bool moving = false)
     {
         var harness = new HeadlessCombatHarness { NowMs = nowMs };
         harness.Player = new PlayerSnapshot(
             1, JobId.BlackMage, 100, Vector3.Zero, 0f, 100_000, 100_000, mp, 10_000,
-            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
             IsDead: false, InCombat: inCombat, CurrentTargetObjectId: 7);
         harness.Gauge = new(JobGaugeKind.BlackMage, 1, null) { BlackMage = gauge };
         harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? nowMs : null, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);

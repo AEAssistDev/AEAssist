@@ -14,9 +14,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     private const long UrgentProcMs = 4_500;
     private const long ComboUrgentMs = 4_500;
     private const long StandardHoldBeforeTechMs = 6_500;
-    private const long ResourcePoolBeforeTechMs = 12_000;
     private const byte EspritSpendOutsideBurst = 80;
-    private const byte FeatherPoolCap = 4;
     private const long ImprovisedFinishBeforeExpireMs = 1_800;
     private const long ImprovisationDoubleWeaveGcdMs = 1_300;
 
@@ -241,12 +239,18 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if (finishingMoveLeft > nextGcdMs && targetInFinishRange
             && (inBurst || fightEnding || downtimeImminent || techCd > StandardHoldBeforeTechMs || frame.BurstDisabled)
             && PickFinishingMove(frame, forecast) is { } finishingMove)
+        {
+            // 结束动作会重新授予落幕舞。先消耗上一次标准舞步留下的预备，临期抢救仍走上方分支。
+            if (lastDanceLeft > nextGcdMs && Math.Min(fightRemainingMs, nextDowntimeInMs) > nextGcdMs + BaseGcdMs
+                && Ready(frame, LastDance, native, forecast))
+                return Hit(LastDance);
             return SelfGcd(finishingMove);
+        }
 
         // 5. 剑舞：防溢出（>= 80）、爆发期内（>= 50）或终战/停手倾泻
-        var poolEspritForTech = !frame.BurstDisabled && !fightEnding && !downtimeImminent && techCd <= ResourcePoolBeforeTechMs;
         if (level >= SaberDanceLevel && gauge.Esprit >= EspritCost
-            && (gauge.Esprit >= EspritSpendOutsideBurst || inBurst || fightEnding || downtimeImminent || !poolEspritForTech && gauge.Esprit >= 70)
+            && (gauge.Esprit >= EspritSpendOutsideBurst || inBurst || fightEnding || downtimeImminent
+                || frame.BurstDisabled && gauge.Esprit >= 70)
             && PickSaberDance(frame, native, forecast) is { } saber)
             return Hit(saber);
 
@@ -394,10 +398,11 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
                 return SelfOgcd(Devilment);
         }
 
-        // 3. 百花争艳：卡 CD 使用（若技巧舞步极近则等技巧舞步结束后再开，吃满 2 分钟团辅）
+        // 3. 百花争艳会覆盖已有的扇舞·急预备，先消耗可用的触发。
+        var fanDanceReady = Remaining(frame, ThreefoldFanDanceStatus) > 0 && Ready(frame, FanDanceIII, native);
         if (!frame.BurstDisabled && !downtimeImminent && !timelineBurstHold && fightRemainingMs > 8_000
             && !techReadySoon && Ready(frame, Flourish))
-            return SelfOgcd(Flourish);
+            return fanDanceReady ? StrikeOgcd(FanDanceIII) : SelfOgcd(Flourish);
 
         // 4. 扇舞·终：高威扇形，在爆发期、临期或下轮技巧舞步还远时直接打出
         var fourfoldLeft = Remaining(frame, FourfoldFanDanceStatus);
@@ -408,25 +413,20 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return StrikeOgcd(FanDanceIV);
 
         // 5. 扇舞·急：先于扇舞·序/破消耗，防止后续幻扇覆盖预备状态
-        if (Remaining(frame, ThreefoldFanDanceStatus) > 0 && Ready(frame, FanDanceIII, native))
+        if (fanDanceReady)
             return StrikeOgcd(FanDanceIII);
 
         // 6. 扇舞·序 / 扇舞·破：爆发期或满层防溢出
-        if (gauge.Feathers > 0)
+        // 技巧舞步解锁后，平稳期留三扇，第四扇才防溢出；低等级仍可直接消耗。
+        if (gauge.Feathers > 0 && (gauge.Feathers >= FeatherCap || inBurst || fightEnding || downtimeImminent
+            || frame.BurstDisabled || frame.AoeDisabled || level < TechnicalStepLevel))
         {
-            var selfHits = frame.AoeDisabled ? 1 : TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, AoeSelfRadius);
-            var hasFeatherProc = MaxStatusRemaining(frame, SilkenFlowStatus, FlourishingFlowStatus) > 0
-                || MaxStatusRemaining(frame, SilkenSymmetryStatus, FlourishingSymmetryStatus) > 0;
-            var nearCap = gauge.Feathers >= FeatherPoolCap || (gauge.Feathers >= FeatherPoolCap - 1 && hasFeatherProc);
-            var poolForTech = !frame.BurstDisabled && !fightEnding && !downtimeImminent && techCd <= 30_000;
-
-            if (nearCap || inBurst || fightEnding || downtimeImminent || frame.BurstDisabled || !poolForTech)
-            {
-                if (!frame.AoeDisabled && level >= FanDanceIILevel && selfHits >= 2 && Ready(frame, FanDanceII))
-                    return SelfOgcd(FanDanceII);
-                if (Ready(frame, FanDance, native))
-                    return StrikeOgcd(FanDance);
-            }
+            if (!frame.AoeDisabled && level >= FanDanceIILevel
+                && TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, AoeSelfRadius) >= 2
+                && Ready(frame, FanDanceII))
+                return SelfOgcd(FanDanceII);
+            if (Ready(frame, FanDance, native))
+                return StrikeOgcd(FanDance);
         }
 
         // 7. 即兴表演（120s）：在非爆发的干净双插填充窗自动开启，随后由第 2 插槽立刻转为即兴表演结束套团盾

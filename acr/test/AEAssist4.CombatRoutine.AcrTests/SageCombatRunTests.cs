@@ -64,6 +64,37 @@ public sealed class SageCombatRunTests
     }
 
     [Fact]
+    public void HealthySingleTargetUsesDosisAndSavesPneumaForHealing()
+    {
+        var world = World();
+        world.SetEntities([Self(), Hostile(Enemy, 10, dummy: true)]);
+        world.SetStatuses([new StatusSnapshot(Enemy, SageJobFacts.EukrasianDosisIIIStatus, world.Player.ObjectId, 25_000, 1)]);
+
+        var run = Run(world, 8_000, autoKardia: false);
+
+        Assert.DoesNotContain(run, a => a.ActualId == 24318u);
+        Assert.Contains(run, a => a.ActualId == 24312u);
+    }
+
+    [Theory]
+    [InlineData(82, true, true)]
+    [InlineData(81, true, false)]
+    [InlineData(100, false, false)]
+    public void ActiveEukrasiaCanFinishAreaDotAfterTargetLoss(byte level, bool aoe, bool expected)
+    {
+        var world = World(level);
+        world.SetCurrentTarget(null);
+        world.SetEntities([Self(), Hostile(Enemy, 2), Hostile(Enemy + 1, 3), Hostile(Enemy + 2, 4)]);
+        world.SetEnemyList([]);
+        world.SetGauge(new(JobGaugeKind.Sage, 1, null) { Sage = new(1, 0, true, 15_000) });
+
+        var run = Run(world, 1_500, autoKardia: false, aoeEnabled: aoe);
+
+        Assert.Equal(expected, run.Any(a => a.ActualId == 37032u && a.TargetObjectId == world.Player.ObjectId));
+        Assert.Null(world.CurrentTargetObjectId);
+    }
+
+    [Fact]
     public void AutoKardiaWeavesOntoTankWithoutRepeatingAndRespectsToggle()
     {
         var tank = Ally(FirstAlly, 2, 100, 5);

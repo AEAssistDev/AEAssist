@@ -272,12 +272,15 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         }
 
         var pbStacks = PerfectBalanceStacksNow;
-        var useAoeCombo = hits >= 3 || (hits > 0 && !CanReach(frame, Bootshine, target, withinMeleeRange));
+        var areaOnly = hits > 0 && !CanReach(frame, Bootshine, target, withinMeleeRange);
+        var useAoeCombo = hits >= 3 || areaOnly;
+        // 满级三目标仅魔猿用群攻，盗龙与猛豹仍按功力循环。近战够不到时保留群攻兜底。
+        var useAoeFinishers = areaOnly || hits >= (level >= MeleeMasteryIILevel ? 4 : 3);
 
         // 4. 震脚中：按目标命轮构建三枚兽形查克拉
         if (pbStacks > 0)
         {
-            if (PickPerfectBalanceGcd(frame, level, in gauge, target, withinMeleeRange, useAoeCombo) is { } pbSkill)
+            if (PickPerfectBalanceGcd(frame, level, in gauge, target, withinMeleeRange, useAoeCombo, useAoeFinishers) is { } pbSkill)
                 return WeaponSkill(pbSkill, hostile);
         }
 
@@ -308,7 +311,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         // 6. AoE 群体循环（>=3 目标，或近战单体够不到但自身 5 码范围内有敌人）
         if (useAoeCombo)
         {
-            if (PickAoeFormGcd(frame, level, hasFormless) is { } aoeSkill)
+            if (PickAoeFormGcd(frame, level, hasFormless, useAoeFinishers, areaOnly) is { } aoeSkill)
                 return IntentBuild.Gcd(aoeSkill.Key, ActionTarget.Self);
         }
 
@@ -337,8 +340,17 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         var hasUptime = meleeReachable || hits > 0;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
 
-        if (!hasUptime && !(distance is <= EnlightenmentLineLength && hits > 0))
+        var singlePotency = level >= ForbiddenChakraLevel ? (level >= MeleeMasteryLevel ? 400 : 310) : 180;
+        var aoePotency = level >= EnlightenmentLevel ? 160 : 100;
+        if (!hasUptime)
+        {
+            // 离开近战时不为单个远处目标耗空五档斗气，保留给回到近战后的阴阳斗气斩。
+            if (!frame.AoeDisabled && level >= HowlingFistLevel && gauge.Chakra >= ChakraCost
+                && ChakraLineHits(frame, target) * aoePotency > singlePotency
+                && ReadyOnTarget(frame, HowlingFist, target, distance is <= EnlightenmentLineLength))
+                return IntentBuild.Ogcd(HowlingFist.Key, target: hostile);
             return ResolverResult.NoDecision;
+        }
 
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
@@ -415,11 +427,9 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         // 4. 满 5 斗气优先倾泻（防暴击/金兰溢气）
         if (gauge.Chakra >= ChakraCost)
         {
-            var singlePotency = level >= ForbiddenChakraLevel ? (level >= MeleeMasteryLevel ? 400 : 340) : 180;
-            var aoePotency = level >= EnlightenmentLevel ? 160 : 100;
             if (level >= HowlingFistLevel
-                && hits > 0
-                && (hits * aoePotency > singlePotency || !meleeReachable)
+                && !frame.AoeDisabled
+                && (!meleeReachable || ChakraLineHits(frame, target) * aoePotency > singlePotency)
                 && ReadyOnTarget(frame, HowlingFist, target, distance is <= EnlightenmentLineLength))
             {
                 return IntentBuild.Ogcd(HowlingFist.Key, target: hostile);
@@ -650,7 +660,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         in MonkGauge gauge,
         EntitySnapshot? target,
         bool withinMeleeRange,
-        bool useAoe)
+        bool useAoe,
+        bool useAoeFinishers)
     {
         // 若已有混合双命轮（梦幻斗舞）或仅有太阳命轮（需太阴），或双命轮皆无（先开太阴）：构建 3 枚同形（优先魔猿）
         var wantDistinct = _lunarOpen && !_solarOpen;
@@ -667,14 +678,14 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             }
             else if (desired == MonkBeastChakra.Raptor)
             {
-                if (useAoe && Ready(frame, FourPointFury))
+                if (useAoeFinishers && Ready(frame, FourPointFury))
                     return FourPointFury;
                 if (PickRaptorSingle(frame, level, in gauge, target, withinMeleeRange) is { } rap)
                     return rap;
             }
             else if (desired == MonkBeastChakra.Coeurl)
             {
-                if (useAoe && Ready(frame, Rockbreaker))
+                if (useAoeFinishers && Ready(frame, Rockbreaker))
                     return Rockbreaker;
                 if (PickCoeurlSingle(frame, level, in gauge, target, withinMeleeRange) is { } coe)
                     return coe;
@@ -696,7 +707,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
         if (!hasRaptor)
         {
-            if (useAoe && Ready(frame, FourPointFury))
+            if (useAoeFinishers && Ready(frame, FourPointFury))
                 return FourPointFury;
             if (PickRaptorSingle(frame, level, in gauge, target, withinMeleeRange) is { } rap)
                 return rap;
@@ -704,7 +715,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
         if (!hasCoeurl)
         {
-            if (useAoe && Ready(frame, Rockbreaker))
+            if (useAoeFinishers && Ready(frame, Rockbreaker))
                 return Rockbreaker;
             if (PickCoeurlSingle(frame, level, in gauge, target, withinMeleeRange) is { } coe)
                 return coe;
@@ -739,8 +750,16 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return MonkBeastChakra.Coeurl;
     }
 
-    private ActionCatalogEntry? PickAoeFormGcd(ICombatFrame frame, byte level, bool hasFormless)
+    private ActionCatalogEntry? PickAoeFormGcd(ICombatFrame frame, byte level, bool hasFormless, bool useAoeFinishers, bool areaOnly)
     {
+        if (!hasFormless && !areaOnly)
+        {
+            // 同步到 30–44 级时用单体盗龙推进到地烈劲，避免一直重复破坏神冲。
+            if (HasStatus(frame, RaptorFormStatus) && (!useAoeFinishers || level is >= RockbreakerLevel and < FourPointFuryLevel))
+                return null;
+            if (HasStatus(frame, CoeurlFormStatus) && !useAoeFinishers)
+                return null;
+        }
         if (!hasFormless && HasStatus(frame, CoeurlFormStatus) && level >= RockbreakerLevel && Ready(frame, Rockbreaker))
             return Rockbreaker;
         if (!hasFormless && HasStatus(frame, RaptorFormStatus) && level >= FourPointFuryLevel && Ready(frame, FourPointFury))
@@ -963,6 +982,18 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         }
 
         return false;
+    }
+
+    private static int ChakraLineHits(ICombatFrame frame, EntitySnapshot? target)
+    {
+        if (frame.Player.PositionYalms is not { } origin || target?.PositionYalms is not { } position)
+            return 0;
+
+        var direction = position - origin;
+        var facing = direction.X != 0 || direction.Z != 0
+            ? MathF.Atan2(direction.X, direction.Z)
+            : frame.Player.FacingRadians ?? float.NaN;
+        return FrameQuery.CountHostileHits(frame, new AoeRect(origin, facing, EnlightenmentLineLength, EnlightenmentLineHalfWidth));
     }
 
     private static int NearbyTargets(ICombatFrame frame)

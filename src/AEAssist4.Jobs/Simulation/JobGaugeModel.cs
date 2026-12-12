@@ -37,6 +37,9 @@ public abstract class JobGaugeModel
     /// <summary>照着一条效果改量谱。无槽位时静默跳过——效果是内容，量谱结构不在就没有那一项可改。</summary>
     public abstract void Apply(in SimulatedGaugeEffect effect);
 
+    /// <summary>玩家状态消失时同步受该状态约束的量谱。</summary>
+    public virtual void OnPlayerStatusRemoved(uint statusId, byte level) { }
+
     /// <summary>当前战歌生效以来已判定的「每 3 秒一次」资源机会次数（模拟侧探针量，不进 <see cref="CombatFrame"/>）。</summary>
     public virtual int SongProcCount => 0;
 

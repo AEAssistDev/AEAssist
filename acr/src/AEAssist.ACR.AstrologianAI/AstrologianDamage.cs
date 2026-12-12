@@ -18,7 +18,10 @@ internal static class AstrologianDamage
     private const long MinDotLifeFightEndMs = 12_000;
     private const long MinDotLifeDowntimeMs = 9_000;
     private const long HoldCardMaxWindowMs = 38_000;
+    // 星极抽卡每两抽一轮，55s 抽卡 CD 会比 120s 占卜提前约 10s 转好。
+    private const long AstralHoldWindowMs = 65_000;
     private const long DrawOvercapGuardMs = 3_500;
+    private const long AstralDrawGraceMs = 10_000 + DrawOvercapGuardMs;
     private const long FightEndDumpMs = 18_000;
     private const long DowntimeDumpMs = 15_000;
     private const int DyingTrashHpPercent = 5;
@@ -188,6 +191,7 @@ internal static class AstrologianDamage
         var divinationPending = !frame.BurstDisabled && divinationReady && timeline.IsBurstAllowed(timelineNowMs) && fightRemainingMs > 5_000 && nextDowntimeInMs > 5_000;
         var holdBurstCard = ShouldHoldBurstCard(
             frame,
+            divinationCd < long.MaxValue && (gauge is { Card1: AstrologianCard.Balance } or { CrownCard: AstrologianCard.Lord }),
             divinationActive,
             divinationPending,
             hasPartySupport,
@@ -249,6 +253,7 @@ internal static class AstrologianDamage
 
     private static bool ShouldHoldBurstCard(
         ICombatFrame frame,
+        bool hasAstralDamage,
         bool divinationActive,
         bool divinationPending,
         bool hasPartySupport,
@@ -261,6 +266,17 @@ internal static class AstrologianDamage
             return false;
         if (fightRemainingMs <= FightEndDumpMs || nextDowntimeInMs <= DowntimeDumpMs)
             return false;
+        // 保留太阳神之衡和王冠之领主到下次占卜，起手已持牌也要等占卜。
+        // 仅为可预期的占卜延后抽卡，终战和停手前仍及时用掉。
+        if (hasAstralDamage)
+        {
+            if (divinationPending)
+                return true;
+            if (nextBurstInMs >= Math.Min(fightRemainingMs, nextDowntimeInMs) - 5_000)
+                return false;
+            return nextBurstInMs is > 0 and <= AstralHoldWindowMs
+                && (drawCd > DrawOvercapGuardMs || nextBurstInMs <= AstralDrawGraceMs);
+        }
         if (drawCd <= DrawOvercapGuardMs)
             return false;
         if (divinationPending)

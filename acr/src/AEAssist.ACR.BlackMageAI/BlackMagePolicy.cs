@@ -308,6 +308,10 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 5. 单体星极火阶段。
+        var nextF4Cost = gauge.UmbralHearts > 0 ? FireIVMpCost : FireIVMpCost * 2;
+        // 短途移动时保留炽炎所需的 MP，改用下方的瞬发兜底。终战与停机前仍可抢绝望。
+        var preserveFireMp = moving && !instantReady && gauge.InAstralFire && level >= FlareStarLevel
+            && mp >= nextF4Cost && !downtimeImminent && fightRemainingMs > 2_600;
         if (gauge.InAstralFire)
         {
             if (level >= FlareStarLevel && gauge.AstralSoulStacks >= AstralSoulCap && CanCast(FlareStar, native))
@@ -318,8 +322,6 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
             if (level >= FireIVLevel)
             {
-                var nextF4Cost = gauge.UmbralHearts > 0 ? FireIVMpCost : FireIVMpCost * 2;
-
                 // 终战临近且瞬发绝望收尾更稳时直接打绝望，避免读条绝杀前死亡空转。
                 if (fightRemainingMs <= 2_600 && level >= DespairLevel && level >= FlareStarLevel && mp >= DespairMinMp
                     && CanCast(Despair, native))
@@ -339,7 +341,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 if (level >= ParadoxLevel && gauge.IsParadoxActive && mp >= ParadoxAfMpCost && CanUse(Paradox, native))
                     return Hit(Paradox);
 
-                if (level >= DespairLevel && mp >= DespairMinMp && CanCast(Despair, native))
+                if (!preserveFireMp && level >= DespairLevel && mp >= DespairMinMp && CanCast(Despair, native))
                     return Hit(Despair);
 
                 if (level < DespairLevel && mp >= FireMpCost * 2 && CanCast(Fire, native))
@@ -405,7 +407,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 return Hit(Blizzard);
         }
 
-        // 8. 移动兜底：顺延未触发瞬发时依次消耗通晓、悖论、火苗、Lv100 绝望、云砧与崩溃。
+        // 8. 移动兜底：顺延未触发瞬发时依次消耗通晓、悖论、火苗、云砧与崩溃。
         if (moving)
         {
             if (gauge.PolyglotStacks > 0 && polySpell is { } movePoly && CanCast(movePoly, native))
@@ -415,11 +417,9 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 return Hit(Paradox);
             if (firestarter && level >= FireIIILevel && CanUse(FireIII, native))
                 return Hit(FireIII);
-            if (level >= FlareStarLevel && gauge.InAstralFire && mp >= DespairMinMp && CanCast(Despair, native))
-                return Hit(Despair);
             if (thunderhead && !dotBlacklisted && thunder is { } moveThunder && CanUse(moveThunder, native))
                 return Hit(moveThunder);
-            if (level >= ScatheLevel && mp >= ScatheMpCost && CanUse(Scathe, native))
+            if (!preserveFireMp && level >= ScatheLevel && mp >= ScatheMpCost && CanUse(Scathe, native))
                 return Hit(Scathe);
         }
 

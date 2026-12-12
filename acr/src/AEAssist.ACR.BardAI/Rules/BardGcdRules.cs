@@ -20,6 +20,7 @@ public static class BardGcdRules
     private const long ApexRagingRemainingHoldMs = 8_000;
     private const long ApexRagingCooldownHoldMs = 12_000;
     private const long ApexCapHoldBeforeBurstMs = 8_000;
+    private const long ApexRebuildLeadMs = 50_000;
     private const long ProcExpiryUrgentMs = 4_500;
 
     /// <summary>自顶向下求值的静态 GCD 优先级规则表。</summary>
@@ -205,7 +206,12 @@ public static class BardGcdRules
                 return ResolverResult.NoDecision;
         }
 
-        if (ctx.SoulVoice >= 100
+        // 贤者剩 21～19 秒时兑现本轮绝峰与爆裂，避免等满魂太晚，挤掉下轮爆发。
+        // 43/43/34 周期此时距猛者约 52 秒，时间轴提前开窗时保留魂声。
+        var balladSpend = ctx.ActiveSong == BardSong.MagesBallad
+            && ctx.SongRemainingMs is > 18_000 and <= 21_000
+            && ctx.TimeToNextBurstMs >= ApexRebuildLeadMs;
+        if (balladSpend || ctx.SoulVoice >= 100
             || (ctx.SoulVoice >= 80 && (ctx.RagingRemainingMs is > 0 and < ApexRagingRemainingHoldMs
                 || (ctx.AnyRaidBuffRemainingMs is > 0 and < 6_000 && !ctx.BurstHeadPending))))
         {

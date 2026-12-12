@@ -231,7 +231,8 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
 
         // 8. 基础填充：毁灭系 vs 迸裂/三重灾祸。
-        var aoeFiller = hits5 >= (level >= RuinIIILevel ? 4 : 3);
+        // 74–93 级三重灾祸三目标合计 360，超过毁荡的 300/310；94 级毁荡升至 400。
+        var aoeFiller = hits5 >= (level is >= RuinIIILevel and < TriDisasterLevel or >= EnhancedPotencyLevel ? 4 : 3);
         if (aoeFiller && canCast && TryReadyResolvedAny(frame, Outburst, native, forecast, out _))
             return Hit(Outburst);
 
@@ -435,7 +436,9 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
     private static ResolverResult? PickAttunedGemGcd(ICombatFrame frame, byte level, SummonerAttunement type,
         int hits5, bool moving, bool swift, ulong? native, bool forecast)
     {
-        var aoe = hits5 >= (level >= RiteLevel ? 3 : 2);
+        // 两目标迸裂弱于对应单体。72–73 级绿宝石仪式 220 仍高于三目标迸裂 210。
+        var emeraldRiteOnly = type == SummonerAttunement.Garuda && level is >= RiteLevel and < TriDisasterLevel;
+        var aoe = hits5 >= (emeraldRiteOnly ? 4 : 3);
         switch (type)
         {
             case SummonerAttunement.Titan:

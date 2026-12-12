@@ -82,6 +82,29 @@ public sealed class PaladinCombatRunTests
         Assert.True(supplication.SubmittedAtMs < sepulchre.SubmittedAtMs);
     }
 
+    [Theory]
+    [InlineData(94, 4_500, 20_000, 36918u, 36919u)]
+    [InlineData(93, 4_500, 20_000, 7384u, 36918u)]
+    [InlineData(100, 2_000, 20_000, 7384u, 36918u)]
+    [InlineData(100, 4_500, 4_000, 7384u, 36918u)]
+    public void BurstFitsSepulchreBeforeHolySpiritOnlyWhenStrongerAndSafe(
+        byte level, int burstMs, int divineMightMs, uint first, uint second)
+    {
+        var world = World(level);
+        var player = world.Player.ObjectId;
+        world.SetStatuses([
+            new(player, PaladinJobFacts.FightOrFlightStatus, player, burstMs, 1),
+            new(player, PaladinJobFacts.DivineMightStatus, player, divineMightMs, 1),
+            new(player, PaladinJobFacts.SupplicationReadyStatus, player, 20_000, 1)
+        ]);
+        var attempts = RunWithFrames(world, 4_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsBurstEnabled = false;
+        });
+        Assert.Equal(new[] { first, second }, attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId));
+    }
+
     [Fact]
     public void DivineMightTakesPriorityOverRequiescatStacksInSimulation()
     {

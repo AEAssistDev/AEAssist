@@ -490,6 +490,35 @@ public sealed class WhiteMageCombatRunTests
     }
 
     [Fact]
+    public void ReadyPresenceOutsideDistantTimelineWindowDoesNotLockMisery()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 3, 20_000) });
+        var timeline = new TimelineSchedule(120_000, [], [], [],
+            [new TimelineBurstWindow(50_000, 70_000, TimelineBurstMode.Allowed)]);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 2_000, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 16535u && a.TargetObjectId == Enemy);
+        Assert.DoesNotContain(run, a => a.ActualId == 136u);
+    }
+
+    [Fact]
+    public void CappedLiliesDoNotReplaceGlareWhenMiseryCannotFitBeforeFightEnd()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(3, 0, 0) });
+        var timeline = new TimelineSchedule(4_000, [], [], [], []);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 2_000, burstEnabled: false, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 25859u);
+        Assert.DoesNotContain(run, a => a.ActualId is 16534u or 16531u);
+    }
+
+    [Fact]
     public void TimelineFightEndSkipsDotAndDumpsMiseryImmediately()
     {
         var bard = new PartyMemberSnapshot(2, FirstAlly, JobId.Bard, 100, 100_000, 100_000, 10_000, 10_000, false)

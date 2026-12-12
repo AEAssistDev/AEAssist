@@ -461,15 +461,13 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         if (canFlare && !canHoly)
             return Verflare;
 
-        if (white < black)
+        // 只有一种触发时优先补另一种，终结技增加 11 点魔元后仍须避免失衡。
+        const int finisherManaGain = 11;
+        if (verstoneLeft == 0 && verfireLeft > 0 && white + finisherManaGain - black < ManaImbalanceThreshold)
             return Verholy;
-        if (black < white)
+        if (verfireLeft == 0 && verstoneLeft > 0 && black + finisherManaGain - white < ManaImbalanceThreshold)
             return Verflare;
-        if (verstoneLeft == 0 && verfireLeft > 0)
-            return Verholy;
-        if (verfireLeft == 0 && verstoneLeft > 0)
-            return Verflare;
-        return Verholy;
+        return white <= black ? Verholy : Verflare;
     }
 
     private static ActionCatalogEntry? PickDualcastSpell(

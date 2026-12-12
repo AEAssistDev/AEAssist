@@ -144,6 +144,51 @@ public sealed class MonkCombatRunTests
     }
 
     [Fact]
+    public void ChakraLineIgnoresEnemiesBesideTheMonk()
+    {
+        var world = World();
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2, 0, 0), 100_000),
+            Entity(Enemy + 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 4), 100_000),
+            Entity(Enemy + 2, CombatEntityCategory.Hostile, new Vector3(0, 0, -4), 100_000)
+        ]);
+        world.SetGauge(new(JobGaugeKind.Monk, 1, null)
+        {
+            Monk = new(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
+        });
+        var attempts = Run(world, 3_000);
+        Assert.Contains(attempts, a => a.ActualId == ForbiddenChakraId);
+        Assert.DoesNotContain(attempts, a => a.ActualId == EnlightenmentId);
+    }
+
+    [Theory]
+    [InlineData(74, EnlightenmentId)]
+    [InlineData(83, EnlightenmentId)]
+    [InlineData(84, ForbiddenChakraId)]
+    public void TwoAlignedTargetsRespectChakraPotencyAtSync(byte level, uint expected)
+    {
+        var world = World(level, enemies: 2);
+        world.SetGauge(new(JobGaugeKind.Monk, 1, null)
+        {
+            Monk = new(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
+        });
+        var attempts = Run(world, 3_000);
+        Assert.Equal(expected, attempts.First(a => a.ActualId is ForbiddenChakraId or EnlightenmentId).ActualId);
+    }
+
+    [Theory]
+    [InlineData(35, 3, ArmOfTheDestroyerId, TwinSnakesId, RockbreakerId)]
+    [InlineData(100, 3, ShadowOfTheDestroyerId, TwinSnakesId, DemolishId)]
+    [InlineData(100, 4, ShadowOfTheDestroyerId, FourPointFuryId, RockbreakerId)]
+    public void AreaComboChoosesEachFormByLevelAndPackSize(byte level, int enemies, uint first, uint second, uint third)
+    {
+        var attempts = Run(World(level, enemies), 7_000);
+        Assert.Equal(new[] { first, second, third }, attempts.Where(a => a.ActionKind == ActionKind.Gcd)
+            .Take(3).Select(a => a.ActualId));
+    }
+
+    [Fact]
     public void DisablingFrameworkAoeKeepsMonkOnSingleTargetInAPack()
     {
         var attempts = RunWithFrames(World(100, enemies: 4), 12_000, (_, elapsed) =>

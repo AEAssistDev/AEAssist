@@ -6,6 +6,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.Dancer;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -210,6 +211,63 @@ public sealed class DancerCombatRunTests
         Assert.Equal(expectAoeFiller, run.Any(a => a.ActualId is WindmillId or BladeshowerId));
         if (!expectAoeFiller)
             Assert.Contains(run, a => a.ActualId is CascadeId or FountainId);
+    }
+
+    [Fact]
+    public void UsesLastDanceBeforeFinishingMoveGrantsAnother()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.PutOnRecast(FlourishId, 0);
+        world.SetStatuses([
+            new StatusSnapshot(player, DancerJobFacts.LastDanceReadyStatus, player, 12_000, 1),
+            new StatusSnapshot(player, DancerJobFacts.FinishingMoveReadyStatus, player, 25_000, 1),
+        ]);
+
+        Run(world, 7_000);
+
+        Assert.Equal(new[] { LastDanceId, FinishingMoveId, LastDanceId },
+            world.UseLog.Select(x => x.ActionId).Where(id => id is LastDanceId or FinishingMoveId));
+    }
+
+    [Fact]
+    public void FlourishPreservesAnExistingFanDanceThreeAtLevel72()
+    {
+        var world = World(72);
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.SetStatuses([new StatusSnapshot(player, DancerJobFacts.ThreefoldFanDanceStatus, player, 10_000, 1)]);
+
+        Run(world, 6_000);
+
+        Assert.Equal(new[] { FanDanceIIIId, FlourishId, FanDanceIIIId },
+            world.UseLog.Select(x => x.ActionId).Where(id => id is FanDanceIIIId or FlourishId).Take(3));
+    }
+
+    [Theory]
+    [InlineData(70, 3, false, false, false)]
+    [InlineData(80, 4, true, true, false)]
+    [InlineData(50, 1, true, true, true)]
+    public void PoolsEspritAndFeathersUntilBurstOrCapRisk(
+        byte esprit, byte feathers, bool saber, bool fan, bool inBurst)
+    {
+        var world = World();
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(esprit, feathers, 0, false, 0) });
+        if (inBurst)
+            world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, TechnicalFinishStatus, world.Player.ObjectId, 10_000, 1)]);
+
+        var run = Run(world, 2_200);
+
+        Assert.Equal(saber, run.Any(a => a.ActualId == SaberDanceId));
+        Assert.Equal(fan, run.Any(a => a.ActualId == FanDanceId));
     }
 
     [Fact]

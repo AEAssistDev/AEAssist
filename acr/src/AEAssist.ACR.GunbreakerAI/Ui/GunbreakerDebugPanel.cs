@@ -39,8 +39,8 @@ internal sealed class GunbreakerDebugPanel : PriorityDebugPanelBase
     {
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.gnb.debug.bar_ammo"),
-            Math.Clamp(_state.Ammo / (float)GunbreakerJobFacts.AmmoCap, 0f, 1f),
-            $"{_state.Ammo}/{GunbreakerJobFacts.AmmoCap}"));
+            Math.Clamp(_state.Ammo / (float)Math.Max(1, _state.AmmoLimit), 0f, 1f),
+            $"{_state.Ammo}/{_state.AmmoLimit}"));
 
         var noMercyText = _state.NoMercyRemainingMs > 0
             ? context.Resolve("ai.gnb.debug.sec", _state.NoMercyRemainingMs / 1000.0)

@@ -183,16 +183,14 @@ internal sealed class NinjaPolicy
             }
         }
 
-        // 7. 常规雷兽消耗（无爆发延迟需求且非连击最后一段临期时）。
+        // 7. 近身战技会清空全部雷兽预备。忍术与镰鼬之后、普通连击之前必须先用雷兽。
         if (raijuStacks > 0
-            && !expectedSoon
-            && combo != GustSlash.CanonicalId
             && TryPickRaiju(frame, target, withinMeleeRange, distance, hostile, out var regularRaiju))
         {
             return regularRaiju;
         }
 
-        // 8. 基础连击（范围 3+ 目标或 2 目标小怪切血雨飞花 -> 八卦无刃杀；单体双刃旋 -> 绝风 -> 旋风刃/强甲破点突）。
+        // 8. 基础连击：按等级和土遁追加攻击选择单体或范围。
         var comboAction = PickCombo(frame, level, target, withinMeleeRange, hits, kazematoi, inBurst, fightRemainingMs, combo);
         if (comboAction is { } selectedCombo)
             return WeaponSkill(selectedCombo, hostile);
@@ -557,16 +555,17 @@ internal sealed class NinjaPolicy
         if (hits > 0 && level >= HakkeMujinsatsuLevel && combo == DeathBlossom.CanonicalId && Ready(frame, HakkeMujinsatsu))
             return HakkeMujinsatsu;
 
+        // 94 级单体连击强化后，三目标无土遁时仍以单体为优。够不到单体时保留范围输出。
+        var areaThreshold = level >= 94 && !HasStatus(frame, DotonStatus) ? 4 : 3;
         var preferAreaCombo = !frame.AoeDisabled && level >= DeathBlossomLevel
-            && (hits >= 3 || (hits == 2 && target is { IsHostile: true, IsBoss: not true, IsDummy: not true }));
+            && (hits >= areaThreshold || (hits >= 2 && !CanReach(frame, SpinningEdge, target, withinMeleeRange)));
         if (preferAreaCombo && Ready(frame, DeathBlossom))
             return DeathBlossom;
 
         if (combo == GustSlash.CanonicalId)
         {
             var needKazematoi = level >= ArmorCrushLevel
-                && fightRemainingMs > 18_000
-                && (kazematoi == 0 || (kazematoi <= 2 && !inBurst));
+                && (kazematoi == 0 || (kazematoi <= 2 && !inBurst && fightRemainingMs > 18_000));
             if (needKazematoi && ReadyOnTarget(frame, ArmorCrush, target, withinMeleeRange))
                 return ArmorCrush;
 

@@ -102,7 +102,8 @@ internal static class WarriorPolicy
         var infuriateAtMax = beast is > BeastCap - BeastCost && !HasStatus(frame, NascentChaosStatus)
             && FrameQuery.Action(frame, Infuriate.Key) is { CurrentCharges: { } infCharges, MaximumCharges: > 1 and { } infMax }
             && infCharges >= infMax;
-        if (spender is { } spend && (releaseStacks > 0 || overflow || roomBeforeRelease || dumpBeforeFightEnd
+        // 狂暴的每一层都会被普通战技消耗；解放解锁前优先把已有兽魂打进狂暴。
+        if (spender is { } spend && (HasStatus(frame, BerserkStatus) || overflow || roomBeforeRelease || dumpBeforeFightEnd
             || tempest > 0 && (raid.RemainingMs > ProcMarginMs || infuriateAtMax || infuriateNeedsRoom && !expectedSoon)))
             return WeaponSkill(spend, hostile);
         if (ruinationReady && !raid.CanCarry(Remaining(frame, RuinationReadyStatus), gcdMs + ProcMarginMs))
@@ -175,7 +176,8 @@ internal static class WarriorPolicy
         var capSoon = NearChargeCap(infuriate, InfuriateCapHorizon(level, gcdMs));
         if ((hasUptime || distance is <= RangedReach) && beast is <= BeastCap - BeastCost
             && !HasStatus(frame, NascentChaosStatus) && Ready(frame, Infuriate)
-            && (capSoon || hasUptime && tempest && (raid.RemainingMs > gcdMs || dumpBeforeFightEnd)))
+            && (capSoon || hasUptime && tempest && (HasStatus(frame, BerserkStatus)
+                || raid.RemainingMs > gcdMs || dumpBeforeFightEnd)))
             return SelfOgcd(Infuriate);
 
         if (hasUptime && (!canApplyTempest || tempest) && (dumpBeforeFightEnd || !(raid.ExpectedInMs <= gcdMs)))

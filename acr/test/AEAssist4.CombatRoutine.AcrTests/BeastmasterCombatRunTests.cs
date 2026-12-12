@@ -63,8 +63,8 @@ public sealed class BeastmasterCombatRunTests
 
         var expectedFields = new (string Name, int Min, int Max)[]
         {
-            ("tpGauge", 0, 100),
-            ("petTpGauge", 0, 100),
+            ("tpGauge", 0, 250),
+            ("petTpGauge", 0, 250),
             ("activeBattlehorn", 0, 3),
             ("currentAffinity", 0, 6),
             ("chainCount", 0, 10),
@@ -82,12 +82,12 @@ public sealed class BeastmasterCombatRunTests
         }
 
         var model = pack.World.CreateGaugeModel();
-        var gauge = new BeastmasterGauge(80, 90, 50, 2, 1, BeastmasterAffinity.Rampant, 4, 0x12, 0x0B);
+        var gauge = new BeastmasterGauge(250, 240, 150, 2, 1, BeastmasterAffinity.Rampant, 4, 0x12, 0x0B);
         Assert.True(pack.Client.TryReadGauge(new StubGaugeSource(gauge), out var payload));
         model.SetPayload(in payload);
 
-        Assert.True(model.TryReadCustomField(0, out var tp) && tp == 80);
-        Assert.True(model.TryReadCustomField(1, out var petTp) && petTp == 90);
+        Assert.True(model.TryReadCustomField(0, out var tp) && tp == 250);
+        Assert.True(model.TryReadCustomField(1, out var petTp) && petTp == 240);
         Assert.True(model.TryReadCustomField(2, out var horn) && horn == 2);
         Assert.True(model.TryReadCustomField(3, out var affinity) && affinity == (int)BeastmasterAffinity.Rampant);
         Assert.True(model.TryReadCustomField(4, out var chain) && chain == 4);
@@ -104,6 +104,40 @@ public sealed class BeastmasterCombatRunTests
         Assert.True(pack.Client.TryReadTimelineField(in readPayload, "naturalInstinct", out var tlNat) && tlNat == 1);
         Assert.True(pack.Client.TryReadTimelineField(in readPayload, "masteredInstinct", out var tlMast) && tlMast == 3);
         Assert.Equal(7, pack.Client.StatsDebugFields.Count);
+    }
+
+    [Fact]
+    public void RallyWaitsForThreeStacksAtLevelCap()
+    {
+        foreach (var stacks in new byte[] { 1, 3 })
+        {
+            var world = World();
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Beastmaster, 1, null)
+            {
+                Beastmaster = new BeastmasterGauge(0, 0, 0, 1, 0, BeastmasterAffinity.None, 0, 0, (byte)(stacks << 2))
+            });
+            var attempts = Run(world, 3_000);
+            Assert.Equal(stacks == 3, attempts.Any(a => a.ActualId == EncouragementId));
+        }
+    }
+
+    [Theory]
+    [InlineData(4599u, 44933u, true)]
+    [InlineData(4600u, 44932u, true)]
+    [InlineData(4600u, SmashId, false)]
+    public void FullTpUsesOppositeAffinityAndRespectsAoe(uint status, uint expected, bool aoe)
+    {
+        var world = World();
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Beastmaster, 1, null)
+        {
+            Beastmaster = new BeastmasterGauge(250, 0, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0)
+        });
+        world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, status, world.Player.ObjectId, 7_000, 1)]);
+        uint[] axes = [MountainBusterId, ColdWindId, SpinningAxeId, GaleAxeId];
+        for (var i = 0; i < axes.Length; i++)
+            world.Declare(SimulatedActionSpec.Gcd(44930u + (uint)i, rangeYalms: 10) with { CanonicalId = axes[i] });
+        var attempts = RunWithTimeline(world, null, 2_000, (_, _) => App.Resolve<ICombatRoutineService>().IsAoeEnabled = aoe);
+        Assert.Equal(expected, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
     }
 
     [Fact]

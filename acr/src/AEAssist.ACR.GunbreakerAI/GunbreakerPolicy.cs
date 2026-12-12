@@ -36,7 +36,9 @@ internal static class GunbreakerPolicy
         var gauge = frame.JobGauge?.Gunbreaker;
         var ammo = gauge?.Ammo ?? 0;
         var ammoStep = gauge?.AmmoComboStep ?? 0;
-        var maxAmmo = MaxAmmo(level);
+        var baseCap = MaxAmmo(level);
+        var bloodfestLeft = Remaining(frame, BloodfestCapStatus);
+        var maxAmmo = bloodfestLeft > 0 ? 2 * baseCap : baseCap;
         var hits = NearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
@@ -59,7 +61,6 @@ internal static class GunbreakerPolicy
             || FrameQuery.RecentlyUsedAction(frame, NoMercy.Key, 20_000);
         var raid = GunbreakerPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
-        var meleeTarget = CanReach(frame, KeenEdge, target, withinMeleeRange);
 
         // 1. 优先接续已进入的烈牙连击与狮心三连，避免被其他战技打断。
         if (ammoStep == 2 && ReadyOnTarget(frame, WickedTalon, target, withinMeleeRange))
@@ -72,8 +73,9 @@ internal static class GunbreakerPolicy
             return IntentBuild.Gcd(NobleBlood.Key, hostile);
 
         // 2. 抢救临期预备状态（音速破预备 / 心有灵狮），避免过期浪费。
-        if (readyToBreakMs is > 0 && readyToBreakMs <= gcdMs + ProcMarginMs
-            && ReadyOnTarget(frame, SonicBreak, target, withinMeleeRange))
+        var sonicBreakReady = readyToBreakMs > 0 && hits < (level >= FatedCircleLevel ? 6 : 7)
+            && ReadyOnTarget(frame, SonicBreak, target, withinMeleeRange);
+        if (sonicBreakReady && readyToBreakMs <= gcdMs + ProcMarginMs)
             return IntentBuild.Gcd(SonicBreak.Key, hostile);
 
         if (readyToReignMs is > 0 && readyToReignMs <= 4 * gcdMs + ProcMarginMs
@@ -86,13 +88,18 @@ internal static class GunbreakerPolicy
         var comboWouldOvercap = maxAmmo > 0 && ammo >= maxAmmo
             && (combo == SolidBarrel || combo == DemonSlaughter);
 
-        var bloodfestCooldown = CooldownRemaining(frame, Bloodfest);
-        var bloodfestImminent = !frame.BurstDisabled && level >= BloodfestLevel && bloodfestCooldown <= gcdMs;
 
         var doubleDownReady = level >= DoubleDownLevel && hits > 0 && ammo >= 2 && Ready(frame, DoubleDown);
-        var gnashingReady = level >= GnashingFangLevel && ammo >= 1 && ammoStep == 0
+        // 续剑、命运之环和近战精通分别改变烈牙三连的收益；只限制起手，已开连击照常接完。
+        var gnashingTargetLimit = level switch
+        {
+            >= MeleeMasteryIILevel => 2,
+            >= FatedCircleLevel => 3,
+            >= ContinuationLevel => 5,
+            _ => 3
+        };
+        var gnashingReady = level >= GnashingFangLevel && hits <= gnashingTargetLimit && ammo >= 1 && ammoStep == 0
             && ReadyOnTarget(frame, GnashingFang, target, withinMeleeRange);
-        var sonicBreakReady = readyToBreakMs > 0 && ReadyOnTarget(frame, SonicBreak, target, withinMeleeRange);
         var reignReady = readyToReignMs > 0 && ammoStep == 0
             && ReadyOnTarget(frame, ReignOfBeasts, target, withinMeleeRange);
 
@@ -126,8 +133,8 @@ internal static class GunbreakerPolicy
             if (gnashingReady)
                 return IntentBuild.Gcd(GnashingFang.Key, hostile);
 
-            // 为即将到来的血壤腾出晶壤空间，或把剩余晶壤打进无情。
-            if (ammo >= 1 && (!bloodfestImminent || ammo >= 2)
+            // 血壤会临时翻倍晶壤上限，剩余晶壤可以全部打进无情。
+            if (ammo >= 1
                 && PickCartridgeSpender(frame, level, target, withinMeleeRange, hits) is { } burstSpender)
                 return WeaponSkill(burstSpender, hostile);
         }
@@ -145,17 +152,16 @@ internal static class GunbreakerPolicy
         if (sonicBreakReady && !noMercySoon && !expectedSoon && readyToBreakMs <= 12_000)
             return IntentBuild.Gcd(SonicBreak.Key, hostile);
 
-        // 7. 晶壤防溢出：下一段 1-2-3 / 恶魔杀会溢出，或血壤就绪但当前晶壤过满，或在无情外团辅窗口内倾泻。
+        // 7. 晶壤防溢出：连击产弹或血壤到期前留出足够的消耗时间。
         if (ammo >= 1 && PickCartridgeSpender(frame, level, target, withinMeleeRange, hits) is { } spender)
         {
             var holdForDoubleDown = level >= DoubleDownLevel && !frame.AoeDisabled
                 && !frame.BurstDisabled && noMercyCd <= 3 * gcdMs && ammo <= 2;
-            var makeRoomForBloodfest = bloodfestImminent && ammo >= Math.Min(2, (int)maxAmmo) && !holdForDoubleDown;
+            var expiringAmmo = ammo > baseCap && bloodfestLeft <= (ammo - baseCap) * gcdMs + ProcMarginMs;
             var inExternalBuff = raid.RemainingMs > ProcMarginMs && !noMercySoon;
-            var keepForUpcomingBurst = noMercySoon || expectedSoon;
 
             if (comboWouldOvercap
-                || makeRoomForBloodfest
+                || expiringAmmo
                 || (inExternalBuff && !holdForDoubleDown))
                 return WeaponSkill(spender, hostile);
         }
@@ -211,7 +217,6 @@ internal static class GunbreakerPolicy
         var gauge = frame.JobGauge?.Gunbreaker;
         var ammo = gauge?.Ammo ?? 0;
         var ammoStep = gauge?.AmmoComboStep ?? 0;
-        var maxAmmo = MaxAmmo(level);
         var inNoMercy = HasStatus(frame, NoMercyStatus);
         var noMercyCd = CooldownRemaining(frame, NoMercy);
         var readyToReign = HasStatus(frame, ReadyToReignStatus);
@@ -259,11 +264,10 @@ internal static class GunbreakerPolicy
             return IntentBuild.Potion(Potion.Key);
         }
 
-        // 4. 血壤：对齐无情或终战，且不覆盖已有心有灵狮、不溢出晶壤（优先在空/低晶壤时使用）。
+        // 4. 血壤：临时增加 2/3 档容量并补充相同数量，无需提前清空。
         if (!frame.BurstDisabled && !readyToReign && !timelineBurstHold
             && ReadyOnTarget(frame, Bloodfest, target, distance is <= BloodfestRange)
-            && (inNoMercy || dumpBeforeFightEnd || (noMercyCd <= gcdMs && ammo <= 1 && !openerWaitingForRaidBuff))
-            && (ammo <= 1 || maxAmmo == 0 || dumpBeforeFightEnd))
+            && (inNoMercy || dumpBeforeFightEnd || (noMercyCd <= gcdMs && !openerWaitingForRaidBuff)))
         {
             return IntentBuild.Ogcd(Bloodfest.Key, target: hostile);
         }
@@ -290,7 +294,9 @@ internal static class GunbreakerPolicy
         if (hits > 0 && combo == DemonSlice.CanonicalId && Ready(frame, DemonSlaughter))
             return DemonSlaughter;
 
-        var preferAreaCombo = (hits >= 3 || (hits == 2 && level >= DemonSlaughterLevel && combo != BrutalShell.CanonicalId))
+        var preferAreaCombo = (hits >= 3 || hits == 2 && (level < SolidBarrelLevel
+            || level is >= DemonSlaughterLevel and < MeleeMasteryIILevel && combo != BrutalShell.CanonicalId
+            || !CanReach(frame, KeenEdge, target, withinMeleeRange)))
             && level >= DemonSliceLevel && Ready(frame, DemonSlice);
         if (preferAreaCombo)
             return DemonSlice;
@@ -313,7 +319,7 @@ internal static class GunbreakerPolicy
                 return FatedCircle;
         }
 
-        return singleReady ? BurstStrike : null;
+        return singleReady && hits < 3 ? BurstStrike : null;
     }
 
     private static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>

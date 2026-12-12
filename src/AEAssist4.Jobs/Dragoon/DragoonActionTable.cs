@@ -247,8 +247,7 @@ public static class DragoonActionTable
             .Select(a => a.Kind == SimulatedActionKind.Gcd
                 ? a with
                 {
-                    GuaranteedCriticalDirectHit = true,
-                    GuaranteedCriticalDirectHitStatus = LifeSurgeStatus,
+                    GuaranteedCriticalHitStatus = LifeSurgeStatus,
                     ConsumedStatusStack = LifeSurgeStatus
                 }
                 : a)

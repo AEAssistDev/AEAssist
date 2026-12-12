@@ -33,6 +33,28 @@ public sealed class WarriorCombatRunTests
         Assert.Equal(expectedBurst is { } burst ? new[] { burst } : Array.Empty<uint>(), burstActions);
     }
 
+    [Theory]
+    [InlineData(35, 49u)]
+    [InlineData(50, 49u)]
+    [InlineData(54, 3549u)]
+    [InlineData(69, 3549u)]
+    public void BerserkSpendsExistingGaugeAndRefillsForTheNextStack(byte level, uint spender)
+    {
+        var world = World(level);
+        var player = world.Player.ObjectId;
+        world.SetGauge(new(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) });
+        StatusSnapshot berserk = new(player, WarriorJobFacts.BerserkStatus, player, 12_000, 3);
+        world.SetStatuses(level < 50 ? [berserk] : [berserk, new(player, WarriorJobFacts.TempestStatus, player, 30_000, 1)]);
+        if (level >= 50)
+            world.PutOnRecast(52, 60_000); // 两层共 120 秒，保留一层可用。
+
+        var attempts = Run(world, 4_000);
+        var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd);
+        Assert.Equal(new[] { spender, level >= 50 ? spender : 31u }, gcds.Select(a => a.ActualId));
+        if (level >= 50)
+            Assert.Single(attempts, a => a.ActualId == 52);
+    }
+
     [Fact]
     public void BurstUsesThreeFreeSpendersAndBothFollowUps()
     {

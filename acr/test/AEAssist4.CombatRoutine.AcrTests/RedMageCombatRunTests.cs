@@ -88,6 +88,23 @@ public sealed class RedMageCombatRunTests
         Assert.Equal(expected, gcds.Take(expected.Length));
     }
 
+    [Theory]
+    [InlineData(28, 10, 1234u, VerholyId)]
+    [InlineData(29, 10, 1234u, VerflareId)]
+    [InlineData(10, 28, 1235u, VerflareId)]
+    [InlineData(10, 29, 1235u, VerholyId)]
+    public void FinisherAvoidsOverwritingSingleProcUnlessItWouldImbalanceMana(
+        byte white, byte black, uint proc, uint expected)
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 2_000, prepare: world =>
+        {
+            world.SetGauge(new(JobGaugeKind.RedMage, 1, null) { RedMage = new(white, black, 3) });
+            world.SetStatuses([new(world.Player.ObjectId, proc, world.Player.ObjectId, 25_000, 1)]);
+        });
+
+        Assert.Equal(expected, attempts.First(x => x.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
     [Fact]
     public void SustainedCombatMaintainsBalancedManaAndRepeatsEmbolden()
     {

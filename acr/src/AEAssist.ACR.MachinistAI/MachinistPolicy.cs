@@ -224,13 +224,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var reserveHeat = wildfireSoon && (freeHeat
             ? freeHeatRemainingMs > wildfireCooldownMs + NormalGcdMs(frame)
                 && (wildfireCooldownMs < MachinistJobFacts.HyperchargeRecastMs || gauge is { Heat: < MachinistJobFacts.HeatCost })
-            : gauge is { Heat: < 2 * MachinistJobFacts.HeatCost });
+            : wildfireCooldownMs < MachinistJobFacts.HyperchargeRecastMs
+                || gauge is { Heat: < 2 * MachinistJobFacts.HeatCost });
         var poolForWildfire = wildfireSoon && !overheated && !wildfireUp && !freeHeat && !fullMetal
             && strategy.EffectiveRemainingMs > DowntimeAbilityDumpMs;
-        // 野火一经确认，下一格必须接超荷；不能让刚退场的人偶或其他能力技拆开这对插入。
-        if (canHeat && wildfireUp)
-            return Self(MachinistActions.Hypercharge);
-
         // 野火一经确认，下一格必须接超荷；不能让刚退场的人偶或其他能力技拆开这对插入。
         if (canHeat && wildfireUp)
             return Self(MachinistActions.Hypercharge);
@@ -516,9 +513,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 
         var fillerPotency = coverage.Hits * (attack.Level >= MachinistJobFacts.ScattergunLevel
             ? MachinistJobFacts.ScattergunPotency : MachinistJobFacts.SpreadPotency);
-        // 整备期间禁用霰弹枪，必要时用钻头消耗。其余情况按毒菌充能和范围威力判断。
+        // 时间轴禁止毒菌或即将停手时，不再为毒菌保留共享充能。
         return (reassembled && !IsBaseSpread(frame)
-            || !Unlocked(frame, MachinistActions.Bioblaster) && MachinistJobFacts.ToolPotency >= fillerPotency)
+            || (skipBioblaster || !Unlocked(frame, MachinistActions.Bioblaster)) && MachinistJobFacts.ToolPotency >= fillerPotency)
             && Available(MachinistActions.Drill)
                 ? MachinistActions.Drill : null;
     }

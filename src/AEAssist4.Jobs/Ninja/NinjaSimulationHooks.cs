@@ -65,6 +65,10 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
 
     public void ApplyAfterAction(uint actionId, ISimulatedWorldView world, ISimulatedWorldMutator mutator)
     {
+        // 普通近身战技清空雷兽预备，飞刀、残影镰鼬、忍术不影响。
+        if (actionId is 2240 or 2242 or 2255 or 3563 or 2254 or 16488)
+            mutator.RemovePlayerStatus(RaijuReadyStatus);
+        var finisherNinki = world.PlayerLevel >= 84 ? 15 : world.PlayerLevel >= 78 ? 10 : 5;
         // 分身追击：任意战技命中消耗 1 层分身并增加 5 点忍气。
         if (IsWeaponskill(actionId) && world.HasPlayerStatus(BunshinStatus))
         {
@@ -87,14 +91,14 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
 
             case 2255 when world.LastComboActionId == AeolianEdge.CanonicalId:
                 if (world.PlayerLevel >= NinkiMasteryLevel)
-                    AddGauge(world, mutator, NinkiSlot, 15);
+                    AddGauge(world, mutator, NinkiSlot, finisherNinki);
                 if (Read(world, KazematoiSlot) > 0)
                     AddGauge(world, mutator, KazematoiSlot, -1);
                 break;
 
             case 3563 when world.LastComboActionId == ArmorCrush.CanonicalId:
                 if (world.PlayerLevel >= NinkiMasteryLevel)
-                    AddGauge(world, mutator, NinkiSlot, 15);
+                    AddGauge(world, mutator, NinkiSlot, finisherNinki);
                 AddGauge(world, mutator, KazematoiSlot, 2);
                 break;
 
@@ -105,7 +109,7 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
 
             case 16488 when world.LastComboActionId == HakkeMujinsatsu.CanonicalId:
                 if (world.PlayerLevel >= NinkiMasteryLevel)
-                    AddGauge(world, mutator, NinkiSlot, 10);
+                    AddGauge(world, mutator, NinkiSlot, 5);
                 break;
 
             case 25777 or 25778:

@@ -151,6 +151,30 @@ public sealed class BardPriorityRuleTests
         Assert.Equal(BardActions.Of(BardAction.ApexArrow).Key, gcdCapFire.Intent.ActionKey);
     }
 
+    [Theory]
+    [InlineData(20_000, 80, 52_000, false, true)]
+    [InlineData(20_000, 75, 52_000, false, false)]
+    [InlineData(20_000, 85, 52_000, true, false)]
+    [InlineData(20_000, 85, 30_000, false, false)]
+    [InlineData(23_000, 85, 55_000, false, false)]
+    [InlineData(17_000, 85, 52_000, false, false)]
+    public void BalladSpendsApexOnlyWithBlastAndTimeToRebuild(
+        long songMs, byte soul, long ragingCooldownMs, bool hold, bool spend)
+    {
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        world.PutOnRecast(BardActionIds.RagingStrikes, 120_000 - ragingCooldownMs);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.MagesBallad, songMs, 0, soul,
+                BardCoda.Wanderer, BardCoda.Mage, BardCoda.None)));
+        var control = new BardControl();
+        control.SetHoldApexOverride(hold);
+
+        var (gcd, _) = EvaluateOnce(world, publisher, new BardAiRotationEntry(), control);
+
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal(spend, gcd.Intent.ActionKey == BardActions.Of(BardAction.ApexArrow).Key);
+    }
+
     [Fact]
     public void PreCutPitchPerfectFlushesBeforeSongCycleCut()
     {

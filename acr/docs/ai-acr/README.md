@@ -4,6 +4,8 @@
 
 ## 各职业基线与复盘
 
+[国服 7.58 循环核对](rotation-review-7.58.md) 汇总 23 个职业的攻略版本、循环修正和离线验证范围。
+
 | 文档 | 职责 |
 |---|---|
 | [strategy-optimization-playbook.md](strategy-optimization-playbook.md) | 跨职业纯优先级策略优化方法论、核心 API 杠杆与多轴 A/B 消融实验手册 |

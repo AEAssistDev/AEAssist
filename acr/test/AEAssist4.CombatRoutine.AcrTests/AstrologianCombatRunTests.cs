@@ -145,6 +145,27 @@ public sealed class AstrologianCombatRunTests
     }
 
     [Fact]
+    public void PreloadedAstralCardsWaitForDivinationAndNextAstralDrawIsHeld()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        world.SetGauge(new(JobGaugeKind.Astrologian, 1, null)
+        {
+            Astrologian = new(AstrologianCard.Balance, AstrologianCard.Arrow, AstrologianCard.Spire,
+                AstrologianCard.Lord, AstrologianDraw.Umbral)
+        });
+
+        var run = Run(world, 80_000);
+
+        var divination = Assert.Single(run, a => a.ActualId == DivinationId);
+        var lord = Assert.Single(run, a => a.ActualId == MinorArcanaId);
+        Assert.True(lord.SubmittedAtMs >= divination.SubmittedAtMs);
+        Assert.True(run.First(a => a.ActualId == PlayIId).SubmittedAtMs >= divination.SubmittedAtMs);
+        Assert.True(world.TryReadGauge(out var payload));
+        Assert.True(payload.Astrologian is { Card1: AstrologianCard.Balance, CrownCard: AstrologianCard.Lord });
+    }
+
+    [Fact]
     public void AstralAndUmbralDrawCycleCardsAndPlayToPreferredRoles()
     {
         var dragoon = Ally(FirstAlly, 2, 100, 5, JobId.Dragoon, JobRole.MeleeDps);

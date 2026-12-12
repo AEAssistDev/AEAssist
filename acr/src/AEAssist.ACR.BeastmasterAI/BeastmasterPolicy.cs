@@ -135,9 +135,10 @@ internal static class BeastmasterPolicy
         {
             var natural = gauge?.NaturalInstinct ?? 0;
             var petTp = gauge?.PetTpGauge ?? 0;
-            var shouldCheer = natural >= 1
-                ? petTp <= PetTpCap - CheeringPerStackPetTp
-                : dumpBeforeFightEnd && petTp <= PetTpCap - CheeringBasePetTp;
+            var gain = CheeringBasePetTp + natural * CheeringPerStackPetTp;
+            var shouldCheer = petTp < PetTpCost && (dumpBeforeFightEnd
+                ? petTp + gain >= PetTpCost
+                : natural > 0 && petTp + gain <= PetTpCap);
             if (shouldCheer)
                 return SelfOgcd(Cheering);
         }
@@ -146,9 +147,11 @@ internal static class BeastmasterPolicy
         {
             var mastered = gauge?.MasteredInstinct ?? 0;
             var tp = gauge?.TpGauge ?? 0;
-            var shouldEncourage = mastered >= 1
-                ? tp <= TpCap - EncouragementPerStackTp
-                : dumpBeforeFightEnd && tp <= TpCap - EncouragementBaseTp;
+            // 50 级攒三层回满，或用已有层数正好补到强化斧。终战前优先凑够一次出手。
+            var gain = EncouragementBaseTp + mastered * EncouragementPerStackTp;
+            var shouldEncourage = tp < TpCost && (dumpBeforeFightEnd
+                ? tp + gain >= TpCost
+                : mastered > 0 && (level < MaxLevel || tp + gain >= TpCap));
             if (shouldEncourage)
                 return SelfOgcd(Encouragement);
         }
@@ -189,6 +192,17 @@ internal static class BeastmasterPolicy
         bool withinMeleeRange)
     {
         var activeAffinity = ResolveAffinity(frame, gaugeAffinity);
+        // 满技力时用与协作技二式相反的属性接三式，优先不附带突进的两招。
+        if (level >= MaxLevel && frame.JobGauge?.Beastmaster is { TpGauge: >= TpCap })
+        {
+            var finishLife = HasStatus(frame, CollaborationRuinStatus) || activeAffinity == BeastmasterAffinity.Moonstalker;
+            var finisher = finishLife ? SpinningAxe : GaleAxe;
+            if (ReadyOnTarget(frame, finisher, target, withinMeleeRange))
+                return finisher;
+            var alternate = finishLife ? MountainBuster : ColdWind;
+            if (ReadyOnTarget(frame, alternate, target, withinMeleeRange))
+                return alternate;
+        }
         var preferred = activeAffinity switch
         {
             BeastmasterAffinity.Volant => MountainBuster,

@@ -73,16 +73,25 @@ internal static class ScholarDamage
 
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
-        var maintainPrimaryDot = (target.IsBoss == true || target.IsDummy == true || artHits < AoeDotCutoverCount)
+        // 同步后按本级每跳威力计算回本时间。满级 3/4 目标分别需 7/9 跳，5 目标直接裂阵。
+        var minDotLife = MinDotLifeFightEndMs;
+        var dotWorthwhile = artHits < AoeDotCutoverCount;
+        if (artHits >= 3 && dot?.AppliedStatuses is { Count: > 0 } effects && effects[0].Potency > 0)
+        {
+            minDotLife = Math.Max(minDotLife, ((long)(artPotency / effects[0].Potency) + 1) * 3_000);
+            dotWorthwhile &= minDotLife <= effects[0].DurationMs;
+        }
+        var maintainPrimaryDot = dotWorthwhile
             && dot.HasValue
-            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLife);
         var shouldRefreshPrimaryDot = maintainPrimaryDot
             && dotRemaining <= DotRefreshMs
             && CanCastOnTarget(frame, Dot, nativeTarget);
 
         ulong secondaryDotId = 0;
-        if (!shouldRefreshPrimaryDot && artHits < AoeDotCutoverCount && dotStatusId != 0 && CanCast(frame, Dot))
-            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+        if (!shouldRefreshPrimaryDot && dotWorthwhile && dotStatusId != 0 && CanCast(frame, Dot))
+            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs,
+                fightRemainingMs, nextDowntimeInMs, minDotLife, canArtOfWar ? AoeDotCutoverCount - 1 : 2);
 
         var isMoving = frame.Player.IsMoving == true;
         var mp = frame.Player.CurrentMp ?? 0u;
@@ -222,7 +231,8 @@ internal static class ScholarDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         long fightRemainingMs,
-        long nextDowntimeInMs)
+        long nextDowntimeInMs,
+        long minDotLife)
     {
         if (timeline.IsDotBlacklisted(target.DataId))
             return false;
@@ -230,13 +240,14 @@ internal static class ScholarDamage
         if (target.IsDummy == true && !timeline.HasFacts)
             return true;
 
-        if (fightRemainingMs < MinDotLifeFightEndMs || nextDowntimeInMs < MinDotLifeDowntimeMs)
+        var minUptime = minDotLife > MinDotLifeFightEndMs ? minDotLife : MinDotLifeDowntimeMs;
+        if (fightRemainingMs < minDotLife || nextDowntimeInMs < minUptime)
             return false;
 
         if (dotRemaining > 0 && (fightRemainingMs <= dotRemaining || nextDowntimeInMs <= dotRemaining))
             return false;
 
-        if (timeline.TargetDespawnMs(target.DataId) is { } despawn && despawn - timelineNowMs < MinDotLifeFightEndMs)
+        if (timeline.TargetDespawnMs(target.DataId) is { } despawn && despawn - timelineNowMs < minDotLife)
             return false;
 
         if (target.IsBoss != true && target.IsDummy != true && FrameQuery.HpPercent(in target) is <= DyingTrashHpPercent)
@@ -252,11 +263,13 @@ internal static class ScholarDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         long fightRemainingMs,
-        long nextDowntimeInMs)
+        long nextDowntimeInMs,
+        long minDotLife,
+        int maxTargets)
     {
         Span<ulong> candidateIds = stackalloc ulong[8];
         var candidateCount = TargetSelection.Collect(frame, candidateIds);
-        if (candidateCount <= 1 || candidateCount > 2)
+        if (candidateCount <= 1 || candidateCount > maxTargets)
             return 0;
 
         for (var i = 0; i < candidateCount; i++)
@@ -274,7 +287,7 @@ internal static class ScholarDamage
             var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
             if (remaining > DotRefreshMs)
                 continue;
-            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs))
+            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLife))
                 continue;
 
             return candidate.ObjectId;

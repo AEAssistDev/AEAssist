@@ -10,6 +10,7 @@ internal sealed class GunbreakerDebugState
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
     public byte Ammo { get; private set; }
+    public int AmmoLimit { get; private set; } = GunbreakerJobFacts.AmmoCap;
     public byte AmmoComboStep { get; private set; }
     public long NoMercyRemainingMs { get; private set; }
     public long NoMercyCooldownMs { get; private set; }
@@ -22,6 +23,7 @@ internal sealed class GunbreakerDebugState
     public void Reset()
     {
         Ammo = 0;
+        AmmoLimit = GunbreakerJobFacts.AmmoCap;
         AmmoComboStep = 0;
         NoMercyRemainingMs = 0;
         NoMercyCooldownMs = 0;
@@ -37,6 +39,9 @@ internal sealed class GunbreakerDebugState
     {
         var gauge = frame.JobGauge?.Gunbreaker;
         Ammo = gauge?.Ammo ?? 0;
+        AmmoLimit = GunbreakerPolicy.TryLevel(frame, out var level) ? GunbreakerJobFacts.MaxAmmo(level) : 0;
+        if (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, GunbreakerJobFacts.BloodfestCapStatus) > 0)
+            AmmoLimit *= 2;
         AmmoComboStep = gauge?.AmmoComboStep ?? 0;
         NoMercyRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, GunbreakerJobFacts.NoMercyStatus) ?? 0);
         NoMercyCooldownMs = Math.Max(0, FrameQuery.Action(frame, GunbreakerActions.NoMercy.Key)?.CooldownRemainingMs ?? 0);

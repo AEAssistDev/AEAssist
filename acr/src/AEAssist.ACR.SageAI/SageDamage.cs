@@ -104,33 +104,31 @@ internal static class SageDamage
         var dyskrasiaValue = dyskrasiaSpec?.Potency * dyskrasiaHits ?? 0;
         var dosisPotency = dosisSpec?.Potency ?? 0;
 
+        var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
+        var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
+        // 均衡时基础失衡不可用，变招按自身范围判断，即使此时已丢失主目标。
+        var canUseAoeDot = (hasTarget || eukrasia) && !frame.AoeDisabled && level >= EukrasianDyskrasiaLevel
+            && fightRemainingMs >= MinDotLifeLowMs
+            && nextDowntimeInMs >= MinDotLifeDowntimeMs
+            && SageActionTable.Resolve(EukrasianDyskrasia, level) is { } eDyskArea
+            && CountEnemiesNeedingStatus(frame, frame.Player.PositionYalms, eDyskArea.AoeRadiusYalms,
+                EukrasianDyskrasiaStatus, DotRefreshMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs) >= 3;
+
         if (!hasTarget)
         {
-            if (eukrasia && dyskrasiaHits > 0 && CastEukrasianDyskrasia(frame) is { } eDyskNoTarget)
+            if (eukrasia && canUseAoeDot && CastEukrasianDyskrasia(frame) is { } eDyskNoTarget)
                 return eDyskNoTarget;
             if (!eukrasia && dyskrasiaHits >= 2 && dyskrasiaValue >= dosisPotency && CanCastBase(frame, Dyskrasia, eukrasia))
                 return IntentBuild.Gcd(Dyskrasia.Key, ActionTarget.Self);
             return ResolverResult.NoDecision;
         }
 
-        var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
-        var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
         var minDotLifeMs = level >= 94 ? MinDotLife94Ms : MinDotLifeLowMs;
 
         var dotStatusId = DotStatusIdForLevel(level);
         var dotRemaining = dotStatusId != 0
             ? FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, dotStatusId) ?? 0
             : 0;
-
-        var eDyskrasiaSpec = !frame.AoeDisabled && level >= EukrasianDyskrasiaLevel
-            ? SageActionTable.Resolve(EukrasianDyskrasia, level)
-            : null;
-        var eDyskrasiaHits = eDyskrasiaSpec is { } eDyskArea
-            ? CountEnemiesNeedingStatus(frame, frame.Player.PositionYalms, eDyskArea.AoeRadiusYalms, EukrasianDyskrasiaStatus, DotRefreshMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs)
-            : 0;
-        var canUseAoeDot = eDyskrasiaHits >= 3
-            && fightRemainingMs >= MinDotLifeLowMs
-            && nextDowntimeInMs >= MinDotLifeDowntimeMs;
 
         var maintainPrimaryDot = (target.IsBoss == true || target.IsDummy == true || dyskrasiaHits < 3)
             && dotStatusId != 0
@@ -189,8 +187,9 @@ internal static class SageDamage
         var pneumaUsable = !eukrasia && level >= PneumaLevel && CanCastOnTarget(frame, Pneuma, nativeTarget);
         var pneumaSpec = pneumaUsable ? SageActionTable.Resolve(Pneuma, level) : null;
         var pneumaHits = pneumaSpec is { } pSpec ? CountPneumaHits(frame, target, pSpec) : 0;
-        var shouldCastPneumaBurst = pneumaUsable && (inBurstNow || fightRemainingMs <= FightEndDumpMs || nextDowntimeInMs <= DowntimeDumpMs || (!hasPartyBuffer && !timeline.HasBurstWindows));
-        var shouldCastPneumaAny = pneumaUsable && !shouldCastPneumaBurst && (pneumaHits >= 2 ? nextBurstInMs > 20_000 : nextBurstInMs > 15_000);
+        // 单体与注药 III 同威力，保留给治疗车道处理群伤。
+        var shouldCastPneumaBurst = pneumaHits >= 2 && (inBurstNow || fightRemainingMs <= FightEndDumpMs || nextDowntimeInMs <= DowntimeDumpMs || (!hasPartyBuffer && !timeline.HasBurstWindows));
+        var shouldCastPneumaAny = pneumaHits >= 2 && !shouldCastPneumaBurst && nextBurstInMs > 20_000;
 
         // 箭毒：蛇刺充能瞬发，2+ 目标直接碾压注药与失衡，单目标作移动瞬发与溢层/终战倾泻。
         var addersting = gauge?.Addersting ?? 0;

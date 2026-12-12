@@ -56,6 +56,41 @@ public sealed class ScholarCombatRunTests
     }
 
     [Fact]
+    public void FourTargetsReceiveBiolysisBeforeArtOfWar()
+    {
+        var world = World();
+        var enemies = Enumerable.Range(0, 4).Select(i => Hostile(Enemy + (ulong)i, 1 + i)).ToArray();
+        world.SetEntities([Self(), .. enemies]);
+        world.SetEnemyList(enemies.Select(e => e.Snapshot.ObjectId).ToArray());
+
+        var run = Run(world, 14_000);
+
+        var firstArt = run.First(a => a.ActualId == 25866u);
+        foreach (var enemy in enemies)
+            Assert.Contains(run, a => a.ActualId == 16540u && a.TargetObjectId == enemy.Snapshot.ObjectId
+                && a.SubmittedAtMs < firstArt.SubmittedAtMs);
+    }
+
+    [Theory]
+    [InlineData(100, 5, 60_000)]
+    [InlineData(100, 4, 18_000)]
+    [InlineData(90, 4, 60_000)]
+    public void ArtOfWarWinsWhenBiolysisCannotRepayItsGcd(byte level, int count, int duration)
+    {
+        var world = World(level);
+        var enemies = Enumerable.Range(0, count).Select(i => Hostile(Enemy + (ulong)i, 1 + i)).ToArray();
+        world.SetEntities([Self(), .. enemies]);
+        world.SetEnemyList(enemies.Select(e => e.Snapshot.ObjectId).ToArray());
+        var timeline = new TimelineSchedule(duration, [], [], [], []);
+        world.SetSchedule(new FightSchedule(timeline));
+
+        var run = Run(world, 2_000, timeline: new StaticCombatTimeline(timeline));
+
+        Assert.Contains(run, a => a.ActualId == 25866u);
+        Assert.DoesNotContain(run, a => a.ActualId == 16540u);
+    }
+
+    [Fact]
     public void AetherflowRestoresMpAndEnergyDrainGrantsFairyGauge()
     {
         var world = World();

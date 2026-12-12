@@ -145,7 +145,7 @@ internal static class WhiteMageDamage
             && !bloodFull
             && gauge is { Lily: > 0 } lilies
             && ((!frame.AoeDisabled
-                    && ShouldSpendLilyForBlood(frame, in target, level, holyPotency, canHoly, lilies, inBurstNow, fightRemainingMs))
+                    && ShouldSpendLilyForBlood(frame, in target, level, holyPotency, canHoly, lilies, inBurstNow, fightRemainingMs, gcdMs))
                 || (isMoving && !canHoly && !canCastFiller));
 
         var shouldRefreshMovementDot = isMoving
@@ -232,7 +232,7 @@ internal static class WhiteMageDamage
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
         var nextBurstInMs = EstimateNextBurstInMs(frame, timeline, timelineNowMs, presenceCd, inTimelineBurst);
 
-        if (fightRemainingMs <= FightEndDumpMs || fightRemainingMs <= nextBurstInMs + 5000)
+        if (fightRemainingMs <= FightEndDumpMs || nextBurstInMs >= fightRemainingMs - 5000)
             return false;
         if (nextDowntimeInMs <= DowntimeDumpMs && nextBurstInMs > nextDowntimeInMs)
             return false;
@@ -251,7 +251,7 @@ internal static class WhiteMageDamage
         }
 
         // 神速咏唱马上就绪（<= 1 GCD）且在允许爆发窗内时，等 1 拍先开神速。
-        if (mp >= 800 && (presenceReady || (presenceCd is > 0 and <= 3000 && timeline.IsBurstAllowed(timelineNowMs))))
+        if (mp >= 800 && presenceCd is >= 0 and <= 3000 && timeline.IsBurstAllowed(timelineNowMs))
             return true;
 
         return false;
@@ -374,8 +374,13 @@ internal static class WhiteMageDamage
         bool canHoly,
         WhiteMageGauge lilies,
         bool inBurstNow,
-        long fightRemainingMs)
+        long fightRemainingMs,
+        long gcdMs)
     {
+        // 即使百合已满，也必须留够每次消耗后再打苦难的 GCD。
+        if (fightRemainingMs <= (LilyCap - lilies.BloodLily) * gcdMs)
+            return false;
+
         if (!ShouldSpendCappedLily(frame, target, level, holyPotency, canHoly))
             return false;
 

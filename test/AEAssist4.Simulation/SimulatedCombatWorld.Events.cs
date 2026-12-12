@@ -337,6 +337,8 @@ public sealed partial class SimulatedCombatWorld
 
     private void RemoveStatusAt(int index)
     {
+        if (_statuses[index].TargetObjectId == _player.ObjectId)
+            _gaugeModel?.OnPlayerStatusRemoved(_statuses[index].StatusId, EffectivePlayerLevel);
         var count = _statusCount;
         _statusCount = RemoveAtAndCompact(_statuses, count, index);
         RemoveAtAndCompact(_statusRuntimes, count, index);

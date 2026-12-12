@@ -37,6 +37,9 @@ public sealed partial class PictomancerCombatRunTests
     }
 
     [Theory]
+    [InlineData(1, 1, false, new uint[] { 34650, 34650, 34650 })]
+    [InlineData(5, 1, false, new uint[] { 34650, 34651, 34650 })]
+    [InlineData(14, 1, false, new uint[] { 34650, 34651, 34650 })]
     [InlineData(15, 1, false, new uint[] { 34650, 34651, 34652 })]
     [InlineData(30, 1, false, new uint[] { 34650, 34651, 34652 })]
     [InlineData(30, 3, false, new uint[] { 34656, 34651, 34652 })]

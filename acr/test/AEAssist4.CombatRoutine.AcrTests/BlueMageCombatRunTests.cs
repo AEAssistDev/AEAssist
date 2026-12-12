@@ -95,6 +95,33 @@ public sealed class BlueMageCombatRunTests
     }
 
     [Fact]
+    public void MoonFluteWaitsForReachableBurstAndSupportsBothEndsWithoutNightbloom()
+    {
+        const uint bothEnds = 23287;
+        var distant = CreateBlueMageWorld(allowedActionIds: [SonicBoomId, MoonFluteId, NightbloomId, BristleId, SongOfTormentId]);
+        distant.SetEntities([Self(), Hostile(Enemy, 18, dummy: true)]);
+        var run = Run(distant, 12_000);
+        Assert.DoesNotContain(run, a => a.ActualId is MoonFluteId or NightbloomId);
+        Assert.Contains(run, a => a.ActualId == SongOfTormentId);
+
+        var close = CreateBlueMageWorld(allowedActionIds: [SonicBoomId, MoonFluteId, bothEnds]);
+        var burst = Run(close, 12_000);
+        var flute = Assert.Single(burst, a => a.ActualId == MoonFluteId);
+        Assert.Contains(burst, a => a.ActualId == bothEnds && a.SubmittedAtMs > flute.SubmittedAtMs);
+    }
+
+    [Fact]
+    public void BlacklistedTargetNeverGetsNightbloomEvenWhenBothEndsIsMissing()
+    {
+        var world = CreateBlueMageWorld(allowedActionIds: [SonicBoomId, NightbloomId, SeaShantyId]);
+        var timeline = new TimelineSchedule(60_000, [], [new TimelineDotBlacklistEntry((uint)Enemy, "skip")], [], []);
+        world.SetSchedule(new FightSchedule(timeline));
+        var run = Run(world, 10_000, timeline: new StaticCombatTimeline(timeline));
+        Assert.Contains(run, a => a.ActualId == SeaShantyId);
+        Assert.DoesNotContain(run, a => a.ActualId == NightbloomId);
+    }
+
+    [Fact]
     public void DynamicSpellbookSubsetSkipsUnslottedSpellsWithoutFailures()
     {
         var world = CreateBlueMageWorld(80, allowedActionIds: [SonicBoomId, BristleId, SongOfTormentId, EruptionId, LucidId]);

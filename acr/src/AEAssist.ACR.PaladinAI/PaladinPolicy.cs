@@ -266,22 +266,21 @@ internal static class PaladinPolicy
         if (ctx.RequiescatStacks > 0 && TryPickRequiescatSpell(in ctx, out var reqSpell))
             return reqSpell;
 
-        if (HasStatus(ctx.Frame, SepulchreReadyStatus)
-            && ReadyOnTarget(ctx.Frame, Sepulchre, ctx.Target, ctx.WithinMeleeRange))
-            return IntentBuild.Gcd(Sepulchre.Key, ctx.Hostile);
-
-        if (HasStatus(ctx.Frame, DivineMightStatus) && TryPickDivineMightSpell(in ctx, out var dm))
+        // 94 级起葬送剑高于强化圣灵。能在战逃内接完且神圣魔法效果提高不会过期时，先推进赎罪连。
+        var stepsToSepulchre = HasStatus(ctx.Frame, SepulchreReadyStatus) ? 0
+            : HasStatus(ctx.Frame, SupplicationReadyStatus) ? 1 : 2;
+        var next = stepsToSepulchre switch { 0 => Sepulchre, 1 => Supplication, _ => Atonement };
+        var chainReady = (stepsToSepulchre < 2 || HasStatus(ctx.Frame, AtonementReadyStatus))
+            && ReadyOnTarget(ctx.Frame, next, ctx.Target, ctx.WithinMeleeRange);
+        var burstRemainingMs = ctx.FightOrFlightRemainingMs > 0 ? ctx.FightOrFlightRemainingMs : ctx.Raid.RemainingMs;
+        var prioritizeChain = chainReady && ctx.Hits < 3
+            && PaladinActionTable.SepulchrePotency(ctx.Level) > PaladinActionTable.HolySpiritDivineMightPotency(ctx.Level)
+            && burstRemainingMs > stepsToSepulchre * ctx.GcdMs + ProcMarginMs
+            && Remaining(ctx.Frame, DivineMightStatus) > (stepsToSepulchre + 1) * ctx.GcdMs + ProcMarginMs;
+        if (!prioritizeChain && HasStatus(ctx.Frame, DivineMightStatus) && TryPickDivineMightSpell(in ctx, out var dm))
             return dm;
 
-        if (HasStatus(ctx.Frame, SupplicationReadyStatus)
-            && ReadyOnTarget(ctx.Frame, Supplication, ctx.Target, ctx.WithinMeleeRange))
-            return IntentBuild.Gcd(Supplication.Key, ctx.Hostile);
-
-        if (HasStatus(ctx.Frame, AtonementReadyStatus)
-            && ReadyOnTarget(ctx.Frame, Atonement, ctx.Target, ctx.WithinMeleeRange))
-            return IntentBuild.Gcd(Atonement.Key, ctx.Hostile);
-
-        return ResolverResult.NoDecision;
+        return chainReady ? IntentBuild.Gcd(next.Key, ctx.Hostile) : ResolverResult.NoDecision;
     }
 
     private static ResolverResult GcdFillerSpenders(in PaladinGcdContext ctx)

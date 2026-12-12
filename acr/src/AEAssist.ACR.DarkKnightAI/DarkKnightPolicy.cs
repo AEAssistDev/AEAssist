@@ -223,7 +223,7 @@ internal static class DarkKnightPolicy
 
         if (hasUptime && !needInitialDarkside && (dumpBeforeFightEnd || raid.RemainingMs > 0 || !expectedSoon))
         {
-            if (hits * DarkKnightActionTable.AbyssalDrainPotency > DarkKnightActionTable.CarvePotency
+            if ((level < CarveAndSpitLevel || hits * DarkKnightActionTable.AbyssalDrainPotency > DarkKnightActionTable.CarvePotency)
                 && ReadyOnTarget(frame, AbyssalDrain, target, distance is <= RangedReach))
                 return IntentBuild.Ogcd(AbyssalDrain.Key, target: hostile);
             if (ReadyOnTarget(frame, CarveAndSpit, target, withinMeleeRange))
@@ -251,8 +251,10 @@ internal static class DarkKnightPolicy
         if (hits > 0 && combo == Unleash.CanonicalId && Ready(frame, StalwartSoul))
             return StalwartSoul;
 
+        // 刚魂解锁后双目标能更快回蓝和积累暗血，94 级近战精通后单体连击反超。
         var preferAreaCombo = hits >= 3 || hits == 2
-            && (level < SouleaterLevel || target is { IsHostile: true, IsBoss: not true, IsDummy: not true });
+            && (level < SouleaterLevel || level is >= StalwartSoulLevel and < MeleeMastery2Level
+                || !CanReach(frame, HardSlash, target, withinMeleeRange));
         if (preferAreaCombo && Ready(frame, Unleash))
             return Unleash;
 
@@ -303,7 +305,8 @@ internal static class DarkKnightPolicy
         var edgeReady = ReadyOnTarget(frame, EdgeOfDarkness, target, withinMeleeRange);
         var floodReady = ReadyOnTarget(frame, FloodOfDarkness, target, distance is <= LineLength);
         var edgeInRange = withinMeleeRange || edgeReady;
-        if (floodReady && hits > 0 && (preferArea || !edgeInRange
+        // 30–39 级只有暗黑波动能维持暗黑。直线技能只需主目标可达，不要求身边另有敌人。
+        if (floodReady && (level < EdgeOfDarknessLevel || !edgeInRange || preferArea
             || hits * DarkKnightActionTable.FloodPotency(level) > DarkKnightActionTable.EdgePotency(level)))
             return FloodOfDarkness;
 

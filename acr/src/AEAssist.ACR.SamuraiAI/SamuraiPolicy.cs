@@ -102,7 +102,9 @@ internal static class SamuraiPolicy
         }
 
         var useAoeRotation = !frame.AoeDisabled && (circleHits >= 3 || !withinMelee && circleHits > 0 && level >= FukoLevel);
+        // 40–49 级还没有雪风，月花两闪已是上限。保留两闪会卡住下次彼岸花。
         var useAoeIaijutsu = !frame.AoeDisabled && (gokenHits >= 3
+            || level is >= TenkaGokenLevel and < YukikazeLevel && gokenHits > 0
             || !withinMelee && gokenHits > 0 && (sen & SamuraiSen.Setsu) == 0 && !hasMeikyo);
         if (senCount == 2 && useAoeIaijutsu)
         {
@@ -229,15 +231,14 @@ internal static class SamuraiPolicy
             return SelfOgcd(MeikyoShisui);
         }
 
-        // 4. 必杀剑·闪影 / 必杀剑·红莲（120s 共享复唱，等待风月增伤）。
+        // 4. 必杀剑·闪影 / 必杀剑·红莲（共享复唱，等待风月增伤）。
         var useAoeKenki = !frame.AoeDisabled && circleHits >= 3;
-        var useAoeGuren = !frame.AoeDisabled && gokenHits >= 3;
         var seneiReady = ReadyOnTarget(frame, Senei, target, withinMelee);
         var gurenReady = ReadyOnTarget(frame, Guren, target, distance is <= LineLength);
         if (!frame.BurstDisabled && hasUptime && (hasFugetsu || dumpBeforeFightEnd) && kenki >= SeneiGurenCost
             && (raid.RemainingMs > ProcMarginMs || !expectedSoon || dumpBeforeFightEnd))
         {
-            if (useAoeGuren && gurenReady)
+            if (!frame.AoeDisabled && gurenReady && target is { } aim && GurenHitsAnotherEnemy(frame, aim))
                 return IntentBuild.Ogcd(Guren.Key, target: hostile);
             if (seneiReady)
                 return IntentBuild.Ogcd(Senei.Key, target: hostile);
@@ -557,6 +558,26 @@ internal static class SamuraiPolicy
 
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
+
+    // 红莲与五剑的覆盖范围不同，按当前目标方向检查是否能顺劈第二个敌人。
+    private static bool GurenHitsAnotherEnemy(ICombatFrame frame, EntitySnapshot target)
+    {
+        if (frame.Player.PositionYalms is not { } origin || target.PositionYalms is not { } position)
+            return false;
+
+        var direction = position - origin;
+        var facing = direction.X != 0 || direction.Z != 0
+            ? MathF.Atan2(direction.X, direction.Z)
+            : frame.Player.FacingRadians ?? float.NaN;
+        var line = new AoeRect(origin, facing, LineLength, LineHalfWidth);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.ObjectId != target.ObjectId && TargetQuery.CanBeHitByAoe(entity) && line.Contains(entity))
+                return true;
+        }
+
+        return false;
+    }
 
     private static (int CircleHits, int GokenHits) NearbyTargets(ICombatFrame frame)
     {

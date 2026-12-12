@@ -93,12 +93,12 @@ public sealed class GunbreakerCombatRunTests
 
         var model = pack.World.CreateGaugeModel();
         Assert.Equal(2, model.CustomGaugeFields.Count);
-        Assert.Equal(("ammo", (byte)0, 0, 3), (model.CustomGaugeFields[0].Name, model.CustomGaugeFields[0].Slot, model.CustomGaugeFields[0].MinValue, model.CustomGaugeFields[0].MaxValue));
+        Assert.Equal(("ammo", (byte)0, 0, 6), (model.CustomGaugeFields[0].Name, model.CustomGaugeFields[0].Slot, model.CustomGaugeFields[0].MinValue, model.CustomGaugeFields[0].MaxValue));
         Assert.Equal(("ammoComboStep", (byte)1, 0, 5), (model.CustomGaugeFields[1].Name, model.CustomGaugeFields[1].Slot, model.CustomGaugeFields[1].MinValue, model.CustomGaugeFields[1].MaxValue));
 
         Assert.True(model.TryWriteCustomField(0, 3));
         Assert.True(model.TryWriteCustomField(1, 4));
-        Assert.False(model.TryWriteCustomField(0, 4));
+        Assert.False(model.TryWriteCustomField(0, 7));
         Assert.False(model.TryWriteCustomField(1, 6));
 
         var clone = model.Clone();
@@ -109,7 +109,7 @@ public sealed class GunbreakerCombatRunTests
         model.SetPayload(new JobGaugePayload(JobGaugeKind.Gunbreaker, 1, null) { Gunbreaker = new GunbreakerGauge(9, 9) });
         Assert.True(model.TryReadCustomField(0, out var clampedAmmo));
         Assert.True(model.TryReadCustomField(1, out var clampedStep));
-        Assert.Equal(3, clampedAmmo);
+        Assert.Equal(6, clampedAmmo);
         Assert.Equal(5, clampedStep);
     }
 
@@ -128,6 +128,29 @@ public sealed class GunbreakerCombatRunTests
             Assert.Contains(attempts, a => a.ActualId == BlastingZoneId);
         else if (level >= 18)
             Assert.Contains(attempts, a => a.ActualId == DangerZoneId);
+    }
+
+    [Fact]
+    public void BloodfestAddsTemporaryCapacityAtFullAmmo()
+    {
+        foreach (var level in new byte[] { 87, 88 })
+        {
+            var world = World(level);
+            byte cap = level < 88 ? (byte)2 : (byte)3;
+            world.SetGauge(new(JobGaugeKind.Gunbreaker, 1, null) { Gunbreaker = new(cap, 0) });
+            var player = world.Player.ObjectId;
+            world.SetStatuses([new(player, NoMercyStatus, player, 20_000, 1), new(player, 3886, player, 20_000, 1)]);
+            world.PutOnRecast(GnashingFangId, 0);
+            world.PutOnRecast(GnashingFangId, 0);
+            world.PutOnRecast(NoMercyId, 0);
+            var attempts = Run(world, 2200);
+            Assert.Contains(attempts, a => a.ActualId == BloodfestId);
+            Assert.True(world.TryReadCustomGaugeField(0, out var ammo));
+            Assert.Equal(2 * cap, ammo);
+            world.Advance(31_000);
+            Assert.True(world.TryReadCustomGaugeField(0, out var expired));
+            Assert.Equal(cap, expired);
+        }
     }
 
     [Fact]
@@ -169,6 +192,47 @@ public sealed class GunbreakerCombatRunTests
 
         var gcds = Run(world, 6500).Where(a => a.ActionKind == ActionKind.Gcd).ToArray();
         Assert.Equal(new[] { KeenEdgeId, BrutalShellId, BurstStrikeId }, gcds.Take(3).Select(a => a.ActualId));
+    }
+
+    [Theory]
+    [InlineData(25, DemonSliceId)]
+    [InlineData(26, KeenEdgeId)]
+    [InlineData(40, DemonSliceId)]
+    [InlineData(93, DemonSliceId)]
+    [InlineData(94, KeenEdgeId)]
+    public void TwoTargetComboUsesSyncedLevelThresholds(byte level, uint firstGcd)
+    {
+        var attempts = Run(World(level, enemies: 2), 2_000);
+        Assert.Equal(firstGcd, Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Theory]
+    [InlineData(69, 4, DemonSliceId)]
+    [InlineData(70, 4, GnashingFangId)]
+    [InlineData(72, 4, FatedCircleId)]
+    [InlineData(93, 3, GnashingFangId)]
+    [InlineData(94, 3, FatedCircleId)]
+    [InlineData(100, 2, GnashingFangId)]
+    [InlineData(100, 3, FatedCircleId)]
+    public void NoMercyChoosesCartridgeActionByLevelAndPackSize(byte level, int enemies, uint expected)
+    {
+        var world = World(level, enemies);
+        var player = world.Player.ObjectId;
+        world.SetGauge(new(JobGaugeKind.Gunbreaker, 1, null) { Gunbreaker = new(1, 0) });
+        world.SetStatuses([new(player, NoMercyStatus, player, 15_000, 1)]);
+        if (level >= 76)
+            world.PutOnRecast(BloodfestId, 0);
+        var attempts = Run(world, 2_000);
+        Assert.Equal(expected, Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Fact]
+    public void LargePackSkipsSonicBreakAndStillUsesAreaBurst()
+    {
+        var attempts = Run(World(enemies: 6), 23_000);
+        Assert.Contains(attempts, a => a.ActualId == DoubleDownId);
+        Assert.Contains(attempts, a => a.ActualId == LionHeartId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is SonicBreakId or GnashingFangId or BurstStrikeId);
     }
 
     [Fact]

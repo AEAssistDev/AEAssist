@@ -205,6 +205,34 @@ public sealed class ViperCombatRunTests
         Assert.Contains(attempts, a => a.ActualId == WrithingSnapId);
     }
 
+    [Theory]
+    [InlineData(80, 0, WrithingSnapId)]
+    [InlineData(100, 1, UncoiledFuryId)]
+    public void MovingJustOutsideMeleePreservesVicewinderCombo(byte level, byte coils, uint expected)
+    {
+        var world = World(level, distance: 5f);
+        world.SetGauge(new(JobGaugeKind.Viper, 1, null)
+        {
+            Viper = new(coils, 0, 0, ViperDreadCombo.Dreadwinder, ViperSerpentCombo.None)
+        });
+
+        var attempts = Run(world, 1_500);
+        Assert.Equal(expected, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Fact]
+    public void LastLashOutsideItsRadiusDoesNotBlockRangedGcd()
+    {
+        var world = World(level: 60, distance: 12f);
+        world.SetGauge(new(JobGaugeKind.Viper, 1, null)
+        {
+            Viper = new(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.LastLash)
+        });
+
+        var attempts = Run(world, 1_500);
+        Assert.Equal(WrithingSnapId, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
     [Fact]
     public void AreaPackUsesMawComboVicepitLastLashAndThreshFollowups()
     {
@@ -222,6 +250,23 @@ public sealed class ViperCombatRunTests
         Assert.Contains(attempts, a => a.ActualId == SteelMawId && a.TargetObjectId == player);
         Assert.Contains(attempts, a => a.ActualId is JaggedMawId or BloodiedMawId && a.TargetObjectId == player);
         Assert.Contains(attempts, a => a.ActualId == LastLashId && a.TargetObjectId == player);
+    }
+
+    [Fact]
+    public void FullGaugesWithAoeDisabledDoNotLockOutSingleTargetVicewinder()
+    {
+        var world = World();
+        world.SetGauge(new(JobGaugeKind.Viper, 1, null)
+        {
+            Viper = new(3, 100, 0, ViperDreadCombo.None, ViperSerpentCombo.None)
+        });
+        var attempts = RunWithFrames(world, 1_500, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.Equal(VicewinderId, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
     }
 
     [Fact]

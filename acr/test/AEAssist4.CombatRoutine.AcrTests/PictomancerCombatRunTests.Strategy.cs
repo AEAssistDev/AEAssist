@@ -96,6 +96,25 @@ public sealed partial class PictomancerCombatRunTests
     }
 
     [Theory]
+    [InlineData(1_200, 34680u)]
+    [InlineData(15_000, 34650u)]
+    public void StarryKeepsAcceleratedSpellsFirstUnlessTheFinalHammerWouldExpire(int hammerMs, uint expected)
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 2_400, prepare: world =>
+        {
+            var self = world.Player.ObjectId;
+            world.SetStatuses([
+                new(self, Starry, self, 18_000, 1),
+                new(self, Inspiration, self, 18_000, 1),
+                new(self, Hyperphantasia, self, 18_000, 5),
+                new(self, Hammer, self, hammerMs, 1)
+            ]);
+        });
+
+        Assert.Equal(expected, attempts.First(x => x.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Theory]
     [InlineData(false, 34662u)]
     [InlineData(true, 34650u)]
     public void TwoTargetCleaveUsesHolyWhenPaintIsAbundantAndRespectsAoeSwitch(bool disableAoe, uint expectedFirstGcd)

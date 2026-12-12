@@ -57,7 +57,6 @@ internal static class ViperPolicy
 
         var aoeHits = CountAoeHits(frame);
         var aoe = aoeHits >= AoeThreshold || (!meleeReach && aoeHits > 0);
-        var hasCloseUptime = meleeReach || aoeHits > 0;
         var gcdMs = GcdDuration(frame);
         var nowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(nowMs) ?? long.MaxValue;
@@ -91,7 +90,7 @@ internal static class ViperPolicy
         }
 
         // 2. 防止双牙/蛇尾追击尚未打完就被下一段连击覆写（除临近停手/终战极急情况）。
-        if (HasPendingOgcdFollowup(frame, level, gauge, followupReach, native))
+        if (HasPendingOgcdFollowup(frame, level, gauge, followupReach, aoeHits, native))
             return ResolverResult.NoDecision;
 
         // 3. 双刃盘蛇/盘蝰连段中途：必须先打完剩余盘蛇/盘蝰，避免被普通连击或飞蛇打断逻辑。
@@ -102,8 +101,10 @@ internal static class ViperPolicy
                 return WeaponSkill(coil, hostile);
         }
 
-        // 4. 远距离（超出 3y 且 5y 范围也打不到任何敌人）衔接：优先飞蛇之尾，次选飞蛇之牙。
-        if (!hasCloseUptime)
+        // 4. 单体盘蛇中脱离近战时，即使 5y 内还有敌人也只能用保留双刃连段的远程战技。
+        var inCoilCombo = gauge.DreadCombo is ViperDreadCombo.Dreadwinder
+            or ViperDreadCombo.HuntersCoil or ViperDreadCombo.SwiftskinsCoil;
+        if (!meleeReach && (aoeHits == 0 || inCoilCombo))
         {
             if (gauge.RattlingCoilStacks > 0 && Ready(frame, UncoiledFury, native))
                 return IntentBuild.Gcd(UncoiledFury.Key, hostile);
@@ -176,9 +177,10 @@ internal static class ViperPolicy
         // 7. 强碎灵蛇 / 强碎灵蝰（在无现成未完 1-2-3 第三段、不会溢出灵力/飞蛇之魂时插入）：
         //    - 起手无双 buff 时直接用来快速建立猛袭+疾速
         //    - 充能即将溢出、团辅窗口内、无团辅场景随时倾泻或终战倾泻
-        var offeringRoom = gauge.SerpentOffering <= SerpentOfferingCap - 10;
+        // 禁用群攻时飞蛇之尾与祖灵降临都不可用，满资源也要继续单体双刃连段。
+        var offeringRoom = frame.AoeDisabled || gauge.SerpentOffering <= SerpentOfferingCap - 10;
         if (viceAvailable
-            && !coilAtCap
+            && (!coilAtCap || frame.AoeDisabled)
             && offeringRoom
             && (!comboNearFinish || needHuntersInstinct || needSwiftscaled)
             && (needHuntersInstinct || needSwiftscaled
@@ -531,7 +533,7 @@ internal static class ViperPolicy
         };
     }
 
-    private static bool HasPendingOgcdFollowup(ICombatFrame frame, byte level, in ViperGauge gauge, bool followupReach, ulong? native)
+    private static bool HasPendingOgcdFollowup(ICombatFrame frame, byte level, in ViperGauge gauge, bool followupReach, int aoeHits, ulong? native)
     {
         if (HasStatus(frame, PoisedForTwinfangStatus) && Ready(frame, UncoiledTwinfang, native))
             return true;
@@ -546,7 +548,8 @@ internal static class ViperPolicy
                 return true;
         }
 
-        if (!frame.AoeDisabled)
+        // 与 Ogcd 的可命中条件一致，避免离开近战后一直等待打不到的群体追击。
+        if (aoeHits > 0)
         {
             if (Ready(frame, TwinfangThresh) || Ready(frame, TwinbloodThresh))
                 return true;

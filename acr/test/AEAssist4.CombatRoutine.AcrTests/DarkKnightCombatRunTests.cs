@@ -105,6 +105,39 @@ public sealed class DarkKnightCombatRunTests
         Assert.Equal(expectedBurst is { } burst ? new[] { burst } : Array.Empty<uint>(), burstActions);
     }
 
+    [Theory]
+    [InlineData(30, 2.5f, 16466u)]
+    [InlineData(39, 8f, 16466u)]
+    [InlineData(40, 2.5f, 16467u)]
+    [InlineData(100, 8f, FloodOfShadowId)]
+    public void DarksideUsesFloodWhenEdgeIsLockedOrOutOfReach(byte level, float distance, uint expected)
+    {
+        var world = World(level, distance: distance);
+        var attempts = Run(world, 4_000);
+        Assert.Contains(attempts, a => a.ActualId == expected && a.TargetObjectId == Enemy);
+        Assert.True(DarksideMs(world) > 0);
+    }
+
+    [Theory]
+    [InlineData(39, HardSlashId)]
+    [InlineData(40, UnleashId)]
+    [InlineData(93, UnleashId)]
+    [InlineData(94, HardSlashId)]
+    public void TwoTargetComboTracksStalwartSoulAndMeleeMastery(byte level, uint firstGcd)
+    {
+        var attempts = Run(World(level, enemies: 2), 2_000);
+        Assert.Equal(firstGcd, Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Theory]
+    [InlineData(56, AbyssalDrainId)]
+    [InlineData(60, CarveAndSpitId)]
+    public void SingleTargetUsesDrainUntilCarveIsLearned(byte level, uint expected)
+    {
+        var attempts = Run(World(level), 10_000);
+        Assert.Equal(expected, Assert.Single(attempts, a => a.ActualId is AbyssalDrainId or CarveAndSpitId).ActualId);
+    }
+
     [Fact]
     public void BurstUsesDeliriumThreeStepDisesteemShadowbringerAndSaltedEarth()
     {

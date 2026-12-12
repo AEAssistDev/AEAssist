@@ -11,7 +11,7 @@ internal sealed class GunbreakerGaugeModel : JobGaugeModel
 
     internal static readonly IReadOnlyList<CustomGaugeFieldMetadata> Fields =
     [
-        new(AmmoSlot, "ammo", 0, AmmoCap),
+        new(AmmoSlot, "ammo", 0, AmmoCap * 2),
         new(AmmoComboStepSlot, "ammoComboStep", 0, AmmoComboStepCap)
     ];
 
@@ -23,7 +23,7 @@ internal sealed class GunbreakerGaugeModel : JobGaugeModel
     public override void SetPayload(in JobGaugePayload payload) =>
         _gauge = payload.Kind == Kind && payload.Gunbreaker is { } gauge
             ? new GunbreakerGauge(
-                Math.Min(gauge.Ammo, AmmoCap),
+                Math.Min(gauge.Ammo, (byte)(AmmoCap * 2)),
                 Math.Min(gauge.AmmoComboStep, AmmoComboStepCap))
             : null;
 
@@ -36,6 +36,12 @@ internal sealed class GunbreakerGaugeModel : JobGaugeModel
     }
 
     public override void Apply(in SimulatedGaugeEffect effect) { }
+
+    public override void OnPlayerStatusRemoved(uint statusId, byte level)
+    {
+        if (statusId == BloodfestCapStatus && _gauge is { } gauge)
+            _gauge = gauge with { Ammo = Math.Min(gauge.Ammo, MaxAmmo(level)) };
+    }
 
     public override bool TryReadField(SimulatedGaugeFieldId field, out int value)
     {

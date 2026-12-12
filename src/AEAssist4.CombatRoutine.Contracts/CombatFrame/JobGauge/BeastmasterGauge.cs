@@ -23,9 +23,9 @@ public enum BeastmasterAffinity : byte
 
 /// <summary>驯兽师量谱内容。</summary>
 public readonly record struct BeastmasterGauge(
-    // 主人技力（TPGauge，0-100）。
+    // 主人技力（TPGauge，0-250）。
     byte TpGauge,
-    // 魔兽技力（PetTPGauge，0-100）。
+    // 魔兽技力（PetTPGauge，0-250）。
     byte PetTpGauge,
     // 上次魔兽技能消耗时的魔兽技力快照（PetTPAtLastUse）。
     byte PetTpAtLastUse,

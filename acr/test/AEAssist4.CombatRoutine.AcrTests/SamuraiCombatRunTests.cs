@@ -65,6 +65,20 @@ public sealed class SamuraiCombatRunTests
     private const uint FukaStatus = 1299;
     private const uint FeintStatus = 1195;
 
+    [Theory]
+    [InlineData(93, 120_000)]
+    [InlineData(94, 60_000)]
+    public void EnhancedHissatsuShortensTheSharedCooldown(byte level, int cooldownMs)
+    {
+        var actions = JobCatalog.For(JobId.Samurai)!.World.ActionsForLevel(level);
+        var guren = actions.Single(a => a.ActionId == GurenId);
+        var senei = actions.Single(a => a.ActionId == SeneiId);
+        Assert.NotNull(guren.RecastGroup);
+        Assert.Equal(guren.RecastGroup, senei.RecastGroup);
+        Assert.Equal((float)cooldownMs, guren.RecastMs);
+        Assert.Equal((float)cooldownMs, senei.RecastMs);
+    }
+
     [Fact]
     public void JobDefinitionExposesMatchingFactsHashAndCustomGaugeFields()
     {
@@ -118,6 +132,21 @@ public sealed class SamuraiCombatRunTests
             .ToArray();
 
         Assert.Equal(expectedPrefix, gcds);
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(49)]
+    public void TwoSenBeforeYukikazeAreSpentEvenOnOneTarget(byte level)
+    {
+        var world = World(level);
+        world.SetGauge(new(JobGaugeKind.Samurai, 1, null)
+        {
+            Samurai = new(0, 0, SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None)
+        });
+
+        var attempts = Run(world, 5_000);
+        Assert.Equal(TenkaGokenId, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
     }
 
     [Fact]
@@ -204,6 +233,23 @@ public sealed class SamuraiCombatRunTests
             Assert.DoesNotContain(attempts, a => a.ActualId == HiganbanaId);
         else
             Assert.Contains(attempts, a => a.ActualId == HiganbanaId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GurenRequiresASecondTargetInItsLineWhenSeneiIsAvailable(bool aligned)
+    {
+        var world = World();
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000),
+            Entity(Enemy + 1, CombatEntityCategory.Hostile, new Vector3(aligned ? 9 : -5, 0, 0), 100_000),
+            Entity(Enemy + 2, CombatEntityCategory.Hostile, new Vector3(0, 0, 6), 100_000)
+        ]);
+
+        var attempts = Run(world, 24_000);
+        Assert.Equal(aligned ? GurenId : SeneiId, attempts.First(a => a.ActualId is GurenId or SeneiId).ActualId);
     }
 
     [Fact]
