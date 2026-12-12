@@ -27,6 +27,17 @@ public static class RedMageActions
     public static readonly ActionCatalogEntry EnchantedZwerchhau = Spell("enchanted-zwerchhau", 7528);
     public static readonly ActionCatalogEntry Redoublement = Spell("redoublement", 7516);
     public static readonly ActionCatalogEntry EnchantedRedoublement = Spell("enchanted-redoublement", 7529);
+    public static readonly ActionCatalogEntry RangedRiposte = Spell("ranged-riposte", 45960);
+    public static readonly ActionCatalogEntry RangedZwerchhau = Spell("ranged-zwerchhau", 45961);
+    public static readonly ActionCatalogEntry RangedRedoublement = Spell("ranged-redoublement", 45962);
+
+    public static uint NormalizeBlade(uint id) => id switch
+    {
+        45960 => EnchantedRiposte.CanonicalId,
+        45961 => EnchantedZwerchhau.CanonicalId,
+        45962 => EnchantedRedoublement.CanonicalId,
+        _ => id
+    };
     public static readonly ActionCatalogEntry Moulinet = Spell("moulinet", 7513, area: true);
     public static readonly ActionCatalogEntry EnchantedMoulinet = Spell("enchanted-moulinet", 7530, area: true);
     public static readonly ActionCatalogEntry EnchantedMoulinetDeux = Spell("enchanted-moulinet-deux", 37002, area: true);
@@ -63,6 +74,7 @@ public static class RedMageActions
         Jolt, JoltII, JoltIII, Verthunder, VerthunderIII, Veraero, VeraeroIII, Verfire, Verstone,
         Scatter, Impact, VerthunderII, VeraeroII, GrandImpact,
         Riposte, EnchantedRiposte, Zwerchhau, EnchantedZwerchhau, Redoublement, EnchantedRedoublement,
+        RangedRiposte, RangedZwerchhau, RangedRedoublement,
         Moulinet, EnchantedMoulinet, EnchantedMoulinetDeux, EnchantedMoulinetTrois, Reprise, EnchantedReprise,
         Verflare, Verholy, Scorch, Resolution,
         Vercure, Verraise,

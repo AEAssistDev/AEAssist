@@ -13,11 +13,19 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private const long DowntimeDumpMs = 5_000;
     private const long UrgentProcMs = 4_500;
     private const long EmboldenHoldWindowMs = 15_000;
-    private const long ManaficationEmboldenAlignMs = 12_000;
     private const long ChargeOvercapBufferMs = 5_000;
 
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
+    private bool _autoCorps = true;
+    private bool _autoEngage = true;
+    private bool _autoDisplace;
+
+    public void SetActions(bool corps, bool engage, bool displace) =>
+        (_autoCorps, _autoEngage, _autoDisplace) = (corps, engage, displace);
+    private bool _countdownPull;
+    internal bool CustomOpener { get; set; } = true;
+    private bool _firstBlade;
     private long _combatStartSampledAtMs = long.MinValue;
 
     public DecisionTraceRing Trace { get; } = new(24);
@@ -34,6 +42,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timeline.Reset();
         _inCombat = false;
+        _countdownPull = _firstBlade = false;
         _combatStartSampledAtMs = long.MinValue;
         WhiteMana = 0;
         BlackMana = 0;
@@ -49,6 +58,15 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timeline.Refresh(timelineSource);
         var inCombat = frame.Encounter.InCombat == true;
+        if (!inCombat)
+        {
+            if (_inCombat) _countdownPull = false;
+            if (frame.Encounter.CountdownRemainingMs > 0) _countdownPull = CustomOpener;
+            _firstBlade = false;
+        }
+        else if (frame.Player.Combo is { RemainingMs: > 0, LastActionId: var last }
+            && (NormalizeBlade(last) == EnchantedRiposte.CanonicalId || last == Riposte.CanonicalId))
+            _firstBlade = true;
         if (inCombat && !_inCombat)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;
         else if (!inCombat)
@@ -139,7 +157,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inBurst = emboldenLeft > 0 || raidBuffLeft > 0;
 
-        var combo = frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? comboId : 0u;
+        var combo = frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? NormalizeBlade(comboId) : 0u;
         var cHits = CircleHits(frame, target, circleHits);
         var mHits = ConeHits(frame, target, coneHits);
         var aoeSpell = cHits >= 3;
@@ -162,19 +180,25 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 2. 已开启的魔法剑技连击优先打完。
-        var meleeRange = manaficationRange ? SpellRange : MeleeRange;
-        var canReachMelee = CanReach(frame, EnchantedRiposte, target, meleeRange);
+        var first = manaficationRange ? RangedRiposte : EnchantedRiposte;
+        var second = manaficationRange ? RangedZwerchhau : EnchantedZwerchhau;
+        var third = manaficationRange ? RangedRedoublement : EnchantedRedoublement;
+        bool CanReachBlade(ActionCatalogEntry blade) => CanReach(frame, blade, target, manaficationRange ? SpellRange : MeleeRange);
         var canReachMoulinet = CanReach(frame, EnchantedMoulinet, target, MoulinetRange);
         if (combo == EnchantedMoulinetDeux.CanonicalId && canReachMoulinet && CanUse(EnchantedMoulinetTrois))
             return Hit(EnchantedMoulinetTrois);
         if (combo == EnchantedMoulinet.CanonicalId && canReachMoulinet && CanUse(EnchantedMoulinetDeux))
             return Hit(EnchantedMoulinetDeux);
         if ((combo == EnchantedZwerchhau.CanonicalId || combo == Zwerchhau.CanonicalId)
-            && canReachMelee && level >= RedoublementLevel && CanUse(EnchantedRedoublement))
-            return Hit(EnchantedRedoublement);
+            && level >= RedoublementLevel && CanReachBlade(third) && CanUse(third))
+            return Hit(third);
         if ((combo == EnchantedRiposte.CanonicalId || combo == Riposte.CanonicalId)
-            && canReachMelee && level >= ZwerchhauLevel && CanUse(EnchantedZwerchhau))
-            return Hit(EnchantedZwerchhau);
+            && level >= ZwerchhauLevel && CanReachBlade(second) && CanUse(second))
+            return Hit(second);
+
+        if (_countdownPull && nowMs < 10_000 && !dualcast && grandImpactLeft > 0
+            && level >= GrandImpactLevel && CanUse(GrandImpact))
+            return Hit(GrandImpact);
 
         // 3. 临期显贵冲击优先抢救，防止过期浪费。
         if (grandImpactLeft is > 0 and <= UrgentProcMs && level >= GrandImpactLevel && CanUse(GrandImpact))
@@ -197,8 +221,13 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
         // 5. 进近战魔法剑连击（魔法剑术充能 / 爆发期 / 终战停手 / 防止魔元溢出）。
         var entryManaReq = MeleeEntryManaCost(level);
-        var canAffordMelee = swordplay > 0 || (white >= entryManaReq && black >= entryManaReq);
-        var holdForEmbolden = !frame.BurstDisabled && !fightEnding && !downtimeImminent
+        var canAffordMelee = swordplay > 0 || swordplayLeft > 0 || (white >= entryManaReq && black >= entryManaReq);
+        var doubleWindow = IsRepeatBurst(frame, level, nowMs) && !frame.BurstDisabled
+            && !fightEnding && !downtimeImminent && emboldenLeft == 0;
+        // 两段短复唱后进入第三剑，在其窗口依次织入鼓励和魔元化。
+        var holdForEmbolden = doubleWindow ? swordplay == 0 && emboldenCd is > 3_000 and <= 40_000
+            && Math.Min(white, black) < 100
+            : !manaficationRange && !frame.BurstDisabled && !fightEnding && !downtimeImminent
             && swordplay == 0 && emboldenLeft == 0 && raidBuffLeft == 0
             && emboldenCd <= EmboldenHoldWindowMs
             && Math.Min(white, black) < 82
@@ -206,14 +235,14 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var urgentSwordplay = swordplay > 0 && swordplayLeft <= 8_000;
         var shouldEnterMelee = canAffordMelee
             && (!dualcast || urgentSwordplay || fightEnding)
-            && (!holdForEmbolden || inBurst || swordplay > 0 || fightEnding || downtimeImminent);
+            && (!holdForEmbolden || (!doubleWindow && inBurst) || swordplay > 0 || fightEnding || downtimeImminent);
 
         if (shouldEnterMelee)
         {
             if (aoeMelee && canReachMoulinet && CanUse(EnchantedMoulinet))
                 return Hit(EnchantedMoulinet);
-            if (canReachMelee && CanUse(EnchantedRiposte))
-                return Hit(EnchantedRiposte);
+            if (CanReachBlade(first) && CanUse(first))
+                return Hit(first);
         }
 
         // 6. 显贵冲击（600p 瞬发，不消耗连续咏唱且提供双插能力技窗口）。
@@ -241,7 +270,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         if (PickJolt(frame, level, native, forecast) is { } joltSpell)
             return Hit(joltSpell);
 
-        return canReachMelee && CanUse(Riposte) ? Hit(Riposte) : ResolverResult.NoDecision;
+        return CanReach(frame, Riposte, target, MeleeRange) && CanUse(Riposte) ? Hit(Riposte) : ResolverResult.NoDecision;
     }
 
     private static ResolverResult PickPrecombatGcd(ICombatFrame frame, byte level, in EntitySnapshot target, ulong? native)
@@ -285,21 +314,39 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inBurst = emboldenLeft > 0 || raidBuffLeft > 0 || fightEnding;
         var swordplay = Stacks(frame, MagickedSwordplayStatus);
-        var combo = frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? comboId : 0u;
-        var inCombo = combo != 0 || gauge.ManaStacks > 0;
+        var combo = frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? NormalizeBlade(comboId) : 0u;
+        var inCombo = gauge.ManaStacks > 0 || combo == Riposte.CanonicalId || combo == EnchantedRiposte.CanonicalId
+            || combo == Zwerchhau.CanonicalId || combo == EnchantedZwerchhau.CanonicalId
+            || combo == EnchantedMoulinet.CanonicalId || combo == EnchantedMoulinetDeux.CanonicalId
+            || combo == Verflare.CanonicalId || combo == Verholy.CanonicalId || combo == Scorch.CanonicalId;
 
         // 1. 鼓励：避开队友同源鼓励与时间轴禁爆发/停手窗口，开窗即织入以覆盖整轮近战与能力技爆发。
-        if (emboldenReady && !waitForAllyEmbolden && !timelineBurstHold && !downtimeBurstHold
+        var waitForBlade = _countdownPull && level >= ManaficationLevel && !_firstBlade && nowMs < 12_000;
+        var doubleWindow = IsRepeatBurst(frame, level, nowMs) && !fightEnding && !downtimeImminent;
+        var thirdBlade = gauge.ManaStacks >= ManaStacksCap;
+        if ((!doubleWindow || thirdBlade)
+            && !waitForBlade && emboldenReady && !waitForAllyEmbolden && !timelineBurstHold && !downtimeBurstHold
             && fightRemainingMs > 8_000)
             return SelfAbility(Embolden, allowIdle: true);
 
         // 2. 魔元化：优先对齐鼓励爆发，不覆盖活跃魔法剑术或近战连击，防止魔元溢出。
         var manaHigh = Math.Min(gauge.WhiteMana, gauge.BlackMana) >= 50 && Math.Max(gauge.WhiteMana, gauge.BlackMana) >= 82;
-        var alignEmbolden = emboldenLeft > 0 || emboldenCd <= ManaficationEmboldenAlignMs || frame.BurstDisabled || fightEnding;
-        if (!frame.BurstDisabled && level >= ManaficationLevel && swordplay == 0 && !inCombo && !manaHigh
+        if (!frame.BurstDisabled && level >= ManaficationLevel && swordplay == 0 && !HasStatus(frame, MagickedSwordplayStatus)
+            && ((!doubleWindow && !inCombo && !manaHigh) || (doubleWindow && emboldenLeft > 0 && thirdBlade))
             && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 8_000
-            && alignEmbolden && !waitForAllyEmbolden && Ready(frame, Manafication))
-            return SelfAbility(Manafication);
+            && !waitForAllyEmbolden && Ready(frame, Manafication))
+            return SelfAbility(Manafication, allowIdle: true);
+
+        // 起手后优先消化短 CD，但不抢第三剑双插或即将过期的触发。
+        var sustained = nowMs >= 30_000 || (_combatStartSampledAtMs != long.MinValue
+            && frame.Header.SampledAtMs - _combatStartSampledAtMs >= 30_000);
+        if (sustained && !(doubleWindow && thirdBlade && emboldenLeft > 0 && swordplay == 0)
+            && Remaining(frame, ThornedFlourishStatus) is not (> 0 and <= 2_000)
+            && Remaining(frame, PrefulgenceReadyStatus) is not (> 0 and <= 2_000))
+        {
+            if (level >= FlecheLevel && Ready(frame, Fleche, native)) return Strike(Fleche);
+            if (level >= ContreSixteLevel && Ready(frame, ContreSixte, native)) return Strike(ContreSixte);
+        }
 
         // 3. 荆棘环绕（鼓励附带）与光芒四射（魔元化附带）。
         var thornedLeft = Remaining(frame, ThornedFlourishStatus);
@@ -321,7 +368,19 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var dualcast = HasStatus(frame, DualcastStatus);
         var accelActive = HasStatus(frame, AccelerationStatus);
         var grandImpactActive = HasStatus(frame, GrandImpactReadyStatus);
-        if (level >= AccelerationLevel && !accelActive && !grandImpactActive && !dualcast
+        var holdingMana = doubleWindow && !frame.BurstDisabled && emboldenCd is > 8_000 and <= 40_000
+            && Math.Min(gauge.WhiteMana, gauge.BlackMana) < 100;
+        var canShift = sustained && !inCombo && swordplay == 0 && !dualcast && !accelActive
+            && !grandImpactActive && !HasStatus(frame, SwiftcastStatus) && !downtimeImminent
+            && emboldenLeft == 0 && (frame.BurstDisabled || emboldenCd > 8_000)
+            && (holdingMana || Math.Min(gauge.WhiteMana, gauge.BlackMana) < MeleeEntryManaCost(level));
+        if (canShift && NeedsInstantWindow(frame, level))
+        {
+            if (level >= SwiftcastLevel && Ready(frame, Swiftcast)) return SelfAbility(Swiftcast);
+            if (level >= AccelerationLevel && Ready(frame, Acceleration)) return SelfAbility(Acceleration);
+        }
+        if (!(doubleWindow && (emboldenLeft > 0 || emboldenCd <= 8_000))
+            && level >= AccelerationLevel && !accelActive && !grandImpactActive && !dualcast
             && Ready(frame, Acceleration))
         {
             var needProc = !HasStatus(frame, VerfireReadyStatus) && !HasStatus(frame, VerstoneReadyStatus);
@@ -329,33 +388,64 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             var aoe2 = CircleHits(frame, target, circleHits) >= 2;
             var capSoon = WillCap(frame, Acceleration, ChargeOvercapBufferMs);
             var spareCharge = FrameQuery.Action(frame, Acceleration.Key) is { CurrentCharges: >= 2 };
-            if (capSoon || moving || inBurst || downtimeImminent || aoe2 || (spareCharge && needProc))
+            if (moving || inBurst || downtimeImminent || aoe2 || (!sustained && (capSoon || (spareCharge && needProc)))
+                || (capSoon && !ShortCooldownSoon(frame, 8_000)))
                 return SelfAbility(Acceleration, allowIdle: moving);
         }
 
         // 6. 交剑与短兵相接：爆发期/终战倾泻，平时保留一层防溢出。
-        var canEngage = level >= EngagementLevel && Ready(frame, Engagement, native)
+        var canEngage = _autoEngage && level >= EngagementLevel && Ready(frame, Engagement, native)
             && CanReach(frame, Engagement, target, MeleeRange);
         if (canEngage && (inBurst || downtimeImminent || WillCap(frame, Engagement, ChargeOvercapBufferMs)))
             return Strike(Engagement);
 
-        var canCorps = level >= CorpsACorpsLevel && Ready(frame, CorpsACorps, native)
+        if (_autoDisplace && Ready(frame, Displacement, native)
+            && CanReach(frame, Displacement, target, DisplacementRange)
+            && (inBurst || downtimeImminent || WillCap(frame, Displacement, ChargeOvercapBufferMs)))
+            return Strike(Displacement);
+
+        var canCorps = _autoCorps && level >= CorpsACorpsLevel && Ready(frame, CorpsACorps, native)
             && CanReach(frame, CorpsACorps, target, SpellRange);
         if (canCorps && (inBurst || downtimeImminent || WillCap(frame, CorpsACorps, ChargeOvercapBufferMs)))
             return Strike(CorpsACorps);
 
         // 7. 即刻咏唱：移动救场或将 360p 激荡转化为 440p 赤暴雷/赤暴风。
-        if (level >= SwiftcastLevel && !dualcast && !accelActive && !grandImpactActive
+        if (!(doubleWindow && (emboldenLeft > 0 || emboldenCd <= 8_000))
+            && level >= SwiftcastLevel && !dualcast && !accelActive && !grandImpactActive
             && gauge.ManaStacks < ManaStacksCap && combo == 0
             && Remaining(frame, SwiftcastStatus) == 0 && Ready(frame, Swiftcast))
         {
             var moving = frame.Player.IsMoving == true;
-            if (moving || inBurst || emboldenCd > 40_000)
+            if (moving || inBurst || (!sustained && emboldenCd > 40_000))
                 return SelfAbility(Swiftcast, allowIdle: moving);
         }
 
         return ResolverResult.NoDecision;
     }
+
+    private static bool ShortCooldownSoon(ICombatFrame frame, long horizon) =>
+        (FrameQuery.Action(frame, Fleche.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var f } && f <= horizon)
+        || (!frame.AoeDisabled && FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var c } && c <= horizon);
+
+    private static bool NeedsInstantWindow(ICombatFrame frame, byte level)
+    {
+        var window = frame.ExecutionWindow;
+        var left = window.GcdRemainingMs ?? 0;
+        var weave = Math.Max(600L, window.WeaveLockBudgetMs ?? 600) + (window.EstimatedLatencyMs ?? 0);
+        if (left < weave || frame.Player.IsCasting == true) return false;
+        var gcd = Math.Clamp(window.GcdDurationMs ?? 2500, 1500L, 2500L);
+        // 普通短读条接连续咏唱，下个稳定插入点在后一发瞬发后。
+        var nextWeave = left + gcd + weave;
+        bool WouldDrift(ActionCatalogEntry action) =>
+            FrameQuery.Action(frame, action.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var cd }
+            && cd > left - weave - 200 && nextWeave - cd > 1_000;
+        return (level >= FlecheLevel && WouldDrift(Fleche))
+            || (!frame.AoeDisabled && level >= ContreSixteLevel && WouldDrift(ContreSixte));
+    }
+
+    private bool IsRepeatBurst(ICombatFrame frame, byte level, long elapsed) => level >= ResolutionLevel
+        && (elapsed >= 60_000 || (_combatStartSampledAtMs != long.MinValue
+            && frame.Header.SampledAtMs - _combatStartSampledAtMs >= 60_000));
 
     private long TimelineNowMs(ICombatFrame frame)
     {

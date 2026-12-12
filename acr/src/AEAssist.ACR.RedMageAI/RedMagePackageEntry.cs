@@ -38,7 +38,13 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
             .AoeTargeting(targeting.Select)
             .Mitigation(RedMageMitigation.Select)
             .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
+            .OnUpdate((frame, context) =>
+            {
+                policy.CustomOpener = context.ReadBool(RedMageSettings.AutoPull) && context.ReadBool(RedMageSettings.CustomOpener);
+                policy.SetActions(context.ReadBool(RedMageSettings.Corps), context.ReadBool(RedMageSettings.Engage),
+                    context.ReadBool(RedMageSettings.Displace));
+                policy.Observe(frame);
+            })
             .Resolver(ResolverLane.Pull, "redmage-pull", (frame, _) =>
             {
                 var result = policy.PickGcd(frame);
