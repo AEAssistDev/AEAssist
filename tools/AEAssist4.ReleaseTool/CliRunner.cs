@@ -36,7 +36,15 @@ internal static class CliRunner
         var publish = options.ContainsKey("publish");
         var dryRun = options.ContainsKey("dry-run");
         var validateOnly = options.ContainsKey("validate-only");
-        if (!publish && !dryRun && !validateOnly)
+        var deleteVersionArg = options.GetValueOrDefault("delete-version");
+        var deleteVersion = !string.IsNullOrWhiteSpace(deleteVersionArg);
+        if (deleteVersion && (publish || dryRun || validateOnly))
+        {
+            Console.Error.WriteLine("Use --delete-version by itself; it cannot be combined with --publish/--dry-run/--validate-only.");
+            return 1;
+        }
+
+        if (!publish && !dryRun && !validateOnly && !deleteVersion)
         {
             PrintUsage();
             return 1;
@@ -52,6 +60,9 @@ internal static class CliRunner
             }
 
             var config = ReleaseToolConfig.Load(configPath);
+            if (deleteVersion)
+                return DeletePublishedVersion(options, config, configPath, deleteVersionArg!);
+
             var sourceText = options.GetValueOrDefault("source") ?? config.Source;
             if (string.IsNullOrWhiteSpace(sourceText))
                 sourceText = ToolPaths.DefaultOssDirectory();
@@ -201,6 +212,35 @@ internal static class CliRunner
         }
     }
 
+    private static int DeletePublishedVersion(
+        Dictionary<string, string?> options,
+        ReleaseToolConfig config,
+        string configPath,
+        string version)
+    {
+        var bucket = options.GetValueOrDefault("bucket") ?? config.Bucket;
+        var region = options.GetValueOrDefault("region") ?? config.Region;
+        var prefix = options.GetValueOrDefault("prefix") ?? config.Prefix;
+        var secretId = config.SecretId;
+        var secretKey = config.SecretKey;
+        if (string.IsNullOrWhiteSpace(secretId))
+            secretId = Environment.GetEnvironmentVariable("TENCENTCLOUD_SECRET_ID") ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(secretKey))
+            secretKey = Environment.GetEnvironmentVariable("TENCENTCLOUD_SECRET_KEY") ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(secretId) || string.IsNullOrWhiteSpace(secretKey))
+        {
+            Console.Error.WriteLine("Missing COS credentials: set secretId/secretKey in the config file or TENCENTCLOUD_SECRET_ID / TENCENTCLOUD_SECRET_KEY.");
+            return 1;
+        }
+
+        var publisher = new CosReleasePublisher(bucket, region, prefix, secretId, secretKey);
+        Console.WriteLine($"Config : {configPath}");
+        Console.WriteLine($"Delete : {version} from {publisher.IndexUrl}");
+        publisher.DeletePublishedVersion(version, CancellationToken.None);
+        Console.WriteLine($"Deleted: {version} (also removed from versions.json)");
+        return 0;
+    }
+
     private static Dictionary<string, string?> Parse(string[] args)
     {
         var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -233,9 +273,10 @@ internal static class CliRunner
     private static void PrintUsage()
     {
         Console.WriteLine("""
-            AEAssist4.ReleaseTool --validate-only | --dry-run | --publish [options]
+            AEAssist4.ReleaseTool --validate-only | --dry-run | --publish | --delete-version <ver> [options]
 
               --config <file>       Config file (default: config/local/release.json)
+              --delete-version <v>  Delete <prefix>/<v>/ and remove <v> from versions.json
               --source <dir>        OssRelease directory (default: config source, then Output/Release/OssRelease)
               --acr <dir>           ACR directory (default: config acr, then Output/Release/ACR)
               --version-file <file> Version file (default: version.json at repo root)

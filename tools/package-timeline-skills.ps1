@@ -51,11 +51,18 @@ Copy-Item -Path (Join-Path $SkillsSrc "install-skills.ps1") -Destination (Join-P
 Copy-Item -Path (Join-Path $SkillsSrc "install-skills.bat") -Destination (Join-Path $OutDir "install-skills.bat") -Force
 Copy-Item -Path (Join-Path $SkillsSrc "open-studio.bat") -Destination (Join-Path $OutDir "open-studio.bat") -Force
 
-# 2. Copy self-contained Timeline.Validator CLI into cli/ (excluding *.pdb and *.xml).
+# 2. Copy self-contained Timeline.Validator CLI into cli/ (runtime files + whitelisted data dirs only).
 $CliDest = Join-Path $OutDir "cli"
 New-Item -ItemType Directory -Force -Path $CliDest | Out-Null
-Copy-Item -Path (Join-Path $ValidatorOut "*") -Destination $CliDest -Recurse -Force -Exclude "*.pdb", "*.xml"
-Get-ChildItem -Path $CliDest -Recurse -File -Include "*.pdb", "*.xml" | Remove-Item -Force
+Get-ChildItem -Path $ValidatorOut -File |
+    Where-Object { $_.Extension -notin @(".pdb", ".xml") } |
+    Copy-Item -Destination $CliDest -Force
+foreach ($cliDataDir in @("job-profiles", "Resources", "zh-Hans")) {
+    $src = Join-Path $ValidatorOut $cliDataDir
+    if (Test-Path $src) {
+        Copy-Item -Path $src -Destination $CliDest -Recurse -Force
+    }
+}
 
 # 3. Copy job-profiles into job-profiles/.
 $ProfilesDest = Join-Path $OutDir "job-profiles"
@@ -74,6 +81,13 @@ if (-not $SkipCapabilityExport -and (Test-Path $AcrDir)) {
         throw "export-capabilities failed with exit code $LASTEXITCODE"
     }
 }
+
+# 5. Drop runtime logs re-created by the capability export.
+$CliLog = Join-Path $CliDest "Log"
+if (Test-Path $CliLog) {
+    Remove-Item -Recurse -Force $CliLog
+}
+Get-ChildItem -Path $CliDest -Recurse -File -Filter "*.log" | Remove-Item -Force
 
 Write-Host "OK   packaged TimelineSkills -> $OutDir"
 

@@ -119,7 +119,7 @@ $OutDirFull = (Resolve-Path $OutDir).Path
 Get-ChildItem -Path $OutDirFull -Recurse -Directory | ForEach-Object {
     $relDir = $_.FullName.Substring($OutDirFull.Length).TrimStart('\', '/')
     $segments = $relDir -split '[\\/]'
-    if ($RuntimeGeneratedDirs -contains $segments[0]) {
+    if (@($segments | Where-Object { $RuntimeGeneratedDirs -contains $_ }).Count -gt 0) {
         throw "Runtime-generated or external directory must not be staged for OSS upload: $relDir"
     }
 }
@@ -135,6 +135,9 @@ foreach ($file in $StagedFiles) {
     }
     if ($file.Extension -eq ".xml") {
         throw "Unexpected XML metadata file in OSS payload: $rel"
+    }
+    if ($file.Extension -eq ".log") {
+        throw "Runtime log file must not be staged for OSS upload: $rel"
     }
     if ($file.Extension -eq ".json" -and ($rel.StartsWith("Core\", [System.StringComparison]::OrdinalIgnoreCase) -or $rel.StartsWith("Resources\", [System.StringComparison]::OrdinalIgnoreCase))) {
         throw "Unexpected metadata JSON file under Core/Resources in OSS payload: $rel"

@@ -152,6 +152,29 @@ public sealed class CosReleasePublisher
         progress.Report(new ReleaseProgress("done", $"Published {version} ({manifest.Files.Count} files)", 1));
     }
 
+    // 删除某个已发布版本目录，并从 versions.json 移除该版本；用于清理误发布或损坏的版本。
+    public void DeletePublishedVersion(string version, CancellationToken cancellationToken)
+    {
+        if (!ReleaseSemanticVersion.TryParse(version, out var parsed))
+            throw new InvalidDataException($"Invalid release version '{version}'.");
+
+        var normalized = parsed.ToString();
+        var index = TryGetIndex(out var error);
+        if (index is null)
+            throw new InvalidOperationException($"Failed to read versions.json: {error}");
+
+        // 先更新索引再删对象：中途失败最多留下一个不再被索引引用的目录，不会让 Loader 看到缺文件版本。
+        index.Versions.RemoveAll(entry => string.Equals(entry.Version, normalized, StringComparison.Ordinal));
+        index.Normalize();
+        var indexBytes = Encoding.UTF8.GetBytes(index.Serialize());
+        UploadBytesWithRetry(IndexKey, indexBytes, "application/json", cancellationToken);
+        var head = _cos.HeadObject(new HeadObjectRequest(_bucket, IndexKey));
+        if (head.size != indexBytes.Length)
+            throw new InvalidOperationException($"Index verification failed: remote size {head.size}, local {indexBytes.Length}.");
+
+        DeleteVersion(normalized, cancellationToken);
+    }
+
     private void DeleteVersion(string version, CancellationToken cancellationToken)
     {
         var prefix = ReleaseObjectKeys.VersionPrefix(_prefix, version);

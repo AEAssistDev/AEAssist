@@ -63,6 +63,7 @@ echo    config  : %CONFIG%
 echo    version : from %VERSION_FILE%  (auto bumps patch on success)
 echo ============================================================
 
+rem Incremental build; packaging scripts rebuild staging and reject runtime logs.
 call build-release.bat
 if errorlevel 1 (
   echo.

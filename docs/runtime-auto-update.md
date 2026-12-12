@@ -114,6 +114,7 @@ dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --validate-only      #
 dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --dry-run            # 只对比云端
 dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish            # 发布并自增 version.json
 dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --config config/local/release.json
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --delete-version 1.0.0 --config config/local/release.json  # 删除远端版本目录并从 versions.json 移除
 ```
 
 优先级：命令行参数 > 配置文件 > 环境变量（`TENCENTCLOUD_SECRET_ID` / `TENCENTCLOUD_SECRET_KEY`）> 默认值。
