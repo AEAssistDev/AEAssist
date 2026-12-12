@@ -67,8 +67,19 @@ function Invoke-Logged {
     Write-Host ''
     Write-Host "=== $Title ===" -ForegroundColor Cyan
     $global:LASTEXITCODE = 0
-    & $Action 2>&1 | Tee-Object -FilePath $LogPath | Out-Host
-    return $LASTEXITCODE
+    # 子进程（cmd/dotnet/git）的 stderr 在 $ErrorActionPreference = 'Stop' 下会被抬成 NativeCommandError，
+    # 这里临时降级为 Continue，让 stderr 只作为日志文本、成败一律看退出码。
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        # 原生命令的 stderr 经 2>&1 会变成 ErrorRecord，先摊平成纯文本，日志与失败摘要才可读。
+        & $Action 2>&1 | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() } else { $_ }
+        } | Tee-Object -FilePath $LogPath | Out-Host
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
 }
 
 $script:gitLines = New-Object System.Collections.Generic.List[string]
@@ -76,10 +87,18 @@ $script:gitLines = New-Object System.Collections.Generic.List[string]
 # 跑一条 git 命令，记录「命令行 + 输出」，返回退出码。
 function Invoke-GitLogged {
     param([Parameter(Mandatory)][string[]]$GitArgs)
-    $out = & git @GitArgs 2>&1 | Out-String
+    # git 的进度/远端提示都走 stderr；Stop 下它会变成 NativeCommandError，必须只看退出码。
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & git @GitArgs 2>&1 | Out-String
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
     $script:gitLines.Add('$ git ' + ($GitArgs -join ' '))
     $script:gitLines.Add($out.TrimEnd())
-    return $LASTEXITCODE
+    return $exitCode
 }
 
 function Get-LogTail {
@@ -87,11 +106,13 @@ function Get-LogTail {
     if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path)) {
         return '（该阶段没有捕获到输出，详见控制台）'
     }
-    $lines = @(Get-Content -LiteralPath $Path -ErrorAction SilentlyContinue | Where-Object { $_.Trim().Length -gt 0 })
-    if ($lines.Count -eq 0) {
+    # 注意：局部变量名不能叫 $lines —— PowerShell 变量名大小写不敏感，
+    # 它会被当成 [int]$Lines 参数，赋一个字符串数组就会抛「Cannot convert System.Object[] to System.Int32」。
+    $logLines = @(Get-Content -LiteralPath $Path -ErrorAction SilentlyContinue | Where-Object { $_.Trim().Length -gt 0 })
+    if ($logLines.Count -eq 0) {
         return '（该阶段没有捕获到输出，详见控制台）'
     }
-    return (($lines | Select-Object -Last $Lines | ForEach-Object {
+    return (($logLines | Select-Object -Last $Lines | ForEach-Object {
                 if ($_.Length -gt 180) { $_.Substring(0, 180) + '…' } else { $_ }
             }) -join [Environment]::NewLine)
 }

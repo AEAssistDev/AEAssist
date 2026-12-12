@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
@@ -104,18 +104,29 @@ Get-ChildItem -Path $TimelineSkillsSrcFull -Recurse -File | ForEach-Object {
 }
 
 # 3b. Stage the official baseline timeline repository (`Timelines/_baseline`, schema v1 manifest + schema v4 axes).
+# 副本轴为发布必需项；职业轴（jobs/）允许整目录缺失——官方职业轴正在重排，空仓库只带副本轴。
 $TimelinesSrcFull = (Resolve-Path $TimelinesSrc).Path
-foreach ($child in @("timeline-repo.json", "encounters", "jobs")) {
+foreach ($child in @("timeline-repo.json", "encounters")) {
     $source = Join-Path $TimelinesSrcFull $child
     if (-not (Test-Path $source)) {
         throw "Official baseline timeline content missing: $source"
     }
     Copy-Item -Path $source -Destination $TimelinesDest -Recurse -Force
 }
+$JobsSource = Join-Path $TimelinesSrcFull "jobs"
+if (Test-Path $JobsSource) {
+    Copy-Item -Path $JobsSource -Destination $TimelinesDest -Recurse -Force
+}
 $EncounterCount = @(Get-ChildItem -Path (Join-Path $TimelinesDest "encounters") -Recurse -File -Filter "*.encounter.json").Count
-$JobCount = @(Get-ChildItem -Path (Join-Path $TimelinesDest "jobs") -Recurse -File -Filter "*.job.json").Count
-if ($EncounterCount -lt 1 -or $JobCount -lt 1) {
-    throw "Official baseline timeline repository is empty (encounters=$EncounterCount jobs=$JobCount)."
+$JobCount = 0
+if (Test-Path (Join-Path $TimelinesDest "jobs")) {
+    $JobCount = @(Get-ChildItem -Path (Join-Path $TimelinesDest "jobs") -Recurse -File -Filter "*.job.json").Count
+}
+if ($EncounterCount -lt 1) {
+    throw "Official baseline timeline repository is empty (encounters=$EncounterCount)."
+}
+if ($JobCount -lt 1) {
+    Write-Warning "Official baseline timeline repository ships encounters only (no *.job.json under jobs/)."
 }
 
 # 4. Pre-upload hygiene and contract assertions.
