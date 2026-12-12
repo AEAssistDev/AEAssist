@@ -21,11 +21,11 @@ public sealed class UiAutomationTests
     {
         Assert.Equal(string.Empty, UiAutomationProbe.StripLabel(null));
         Assert.Equal(string.Empty, UiAutomationProbe.StripLabel(string.Empty));
-        Assert.Equal("Verify", UiAutomationProbe.StripLabel("Verify"));
-        Assert.Equal("Verify", UiAutomationProbe.StripLabel("Verify##btn-verify"));
+        Assert.Equal("Settings", UiAutomationProbe.StripLabel("Settings"));
+        Assert.Equal("Settings", UiAutomationProbe.StripLabel("Settings##home-open-settings"));
         Assert.Equal("AEAssist4", UiAutomationProbe.StripLabel("AEAssist4##MainWindow"));
         Assert.Equal("ACR 总览 - Bard", UiAutomationProbe.StripLabel("ACR 总览 - Bard###acr-hub-ai.bard"));
-        Assert.Equal(string.Empty, UiAutomationProbe.StripLabel("##AuthKeyInput"));
+        Assert.Equal(string.Empty, UiAutomationProbe.StripLabel("##SearchInput"));
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class UiAutomationTests
         Assert.True(UiLayoutAuditor.LooksLikeUnresolvedLocKey("[ai.bard.opener]"));
         Assert.True(UiLayoutAuditor.LooksLikeUnresolvedLocKey("actions.queue_manual"));
 
-        Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("Verify"));
+        Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("Settings"));
         Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("校验是否正常"));
         Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("BardAI.dll"));
         Assert.False(UiLayoutAuditor.LooksLikeUnresolvedLocKey("timeline-api.json"));

@@ -10,8 +10,6 @@ public class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 0;
 
-    public string AuthKey { get; set; } = string.Empty;
-
     // 界面语言覆盖：空串 = 跟随游戏客户端语言（Dalamud `PluginInterface.UiLanguage`）；
     // 非空为显式选择（`zh-CN` / `en`）。只影响插件自己的文案，与游戏语言无关。
     public string UiLanguage { get; set; } = string.Empty;
@@ -36,7 +34,6 @@ public class Configuration : IPluginConfiguration
     // 规范化反序列化后的嵌套配置，防止 JSON 中显式写入 null 导致运行期空引用。
     public Configuration Normalize()
     {
-        AuthKey ??= string.Empty;
         UiLanguage ??= string.Empty;
         CombatRoutine ??= new();
         CombatRoutine.SelectedRotationKey ??= string.Empty;

@@ -1,6 +1,5 @@
 using AEAssist4.Config;
 using AEAssist4.Framework.Automation;
-using AEAssist4.Home;
 using AEAssist4.ImGuiEx.Automation;
 
 namespace AEAssist4.Simulator.Automation.Suites;
@@ -20,28 +19,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
         session.ConfigWindow.IsOpen = false;
         session.StepFrame(2);
 
-        session.RecordStep("HomeModule auth validation and unlock", () =>
+        session.RecordStep("Home dashboard is visible on startup", () =>
         {
-            var home = session.Modules.Modules.OfType<HomeModule>().Single();
-            Require(home.State == AuthState.Unverified, "HomeModule should start Unverified");
-
-            // 空密钥提交 -> 提示错误徽章
-            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("home.verify")).Click();
-            session.Locate(MainWin, UiWidgetRole.Badge, label: App.Loc("home.err_empty_key")).ExpectVisible();
-
-            // 错误密钥提交 -> 提示密钥错误
-            session.Locate(MainWin, UiWidgetRole.TextInput, idContains: "##AuthKeyInput").Fill("wrong", pressEnter: false);
-            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("home.verify")).Click();
-            session.Locate(MainWin, UiWidgetRole.Badge, label: App.Loc("home.err_wrong_key")).ExpectVisible();
-
-            // 正确密钥回车解锁 -> 验证通过状态 + 配置落盘
-            session.Locate(MainWin, UiWidgetRole.TextInput, idContains: "##AuthKeyInput").Fill("123456", pressEnter: true);
-            Require(home.State == AuthState.Verified, "HomeModule should unlock to Verified after entering 123456");
-            session.Locate(MainWin, UiWidgetRole.Badge, label: App.Loc("home.verified")).ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-quick-actions").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-system-health").ExpectVisible();
-            session.CaptureWindow(MainWin, "01_home_verified.png");
+            session.CaptureWindow(MainWin, "01_home_dashboard.png");
 
             // 验证主窗导航底栏设置快捷按钮可一键打开 ConfigWindow
             session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("main.open_settings")).Click();

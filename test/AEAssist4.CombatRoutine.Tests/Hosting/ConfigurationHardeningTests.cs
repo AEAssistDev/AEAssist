@@ -59,7 +59,6 @@ public sealed class ConfigurationHardeningTests
     {
         var raw = new Configuration
         {
-            AuthKey = null!,
             CombatRoutine = null!,
             TargetSelector = null!,
             DutyActions = null!,
@@ -86,7 +85,6 @@ public sealed class ConfigurationHardeningTests
         var loaded = provider.GetRequiredService<Configuration>();
 
         Assert.Same(raw, loaded);
-        Assert.NotNull(loaded.AuthKey);
         Assert.NotNull(loaded.CombatRoutine);
         Assert.NotNull(loaded.CombatRoutine.SelectedRotationKey);
         Assert.NotNull(loaded.CombatRoutine.LastReloadFolder);

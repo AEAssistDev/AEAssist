@@ -17,7 +17,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 - `Config/` — 配置模型、集中常量（`UpdatePriorities` / `ModuleOrder` / `ResourcePaths`）与 i18n 资源 `loc/{lang}.json`。
 - `Framework/` — 机制层 `AEAssist4.Framework.*`：DI、MemApi、职业包加载、生命周期、窗口、日志、i18n、在线数据、诊断。见 `Framework/AGENTS.md` 与 `Framework/MemApi/AGENTS.md`。
 - `Modules/` — 业务模块（目录名不入命名空间）：
-  - `Home/` — `HomeModule` + `AuthState`（字面量 `"123456"` 校验并持久化 `Configuration.AuthKey`）。
+  - `Home/` — `HomeModule` 显示战斗状态、快捷操作和系统健康。
   - `CombatRoutine/` — ACR 宿主编排、调度、热键、时间轴与浮层，见 `Modules/CombatRoutine/AGENTS.md`。
   - `Actions/` — 框架共通技能（`ActionsModule`、`FrameworkActionDecision` / `FrameworkInterruptDecision` / `FrameworkRaiseDecision`）：统一自动盾姿（优先取 `IJobClient.TankStance`，无包回退基础职业盾姿表）、内丹、醒梦、速行、打断、复活。
   - `Automation/` — 新月岛辅助职业副本技能自动配置页。
@@ -46,7 +46,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 
 ## 配置
 
-- `Configuration`（命名空间 `AEAssist4.Config`，避免 CS0118）包含 `Version`、`AuthKey`、`UiLanguage`、`CombatRoutine`、`TargetSelector`、`DutyActions`、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
+- `Configuration`（命名空间 `AEAssist4.Config`，避免 CS0118）包含 `Version`、`UiLanguage`、`CombatRoutine`、`TargetSelector`、`DutyActions`、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
 - `UiLanguage` 为界面语言的显式覆盖（空串 = 跟随游戏客户端语言，`zh-CN` / `en` 为具体选择），只影响插件文案、不改游戏语言；设置窗口改完立即 `ILocalization.Reload()` 并落盘。
 - ACR 宿主设置归 `CombatRoutineSettings`；`PotionStat` 枚举值对应 `ItemFood.Params[0].BaseParam.RowId`，`PotionChoices` 为 0 或缺失代表未选择。
 - `DebugRpcSettings.Enabled` 默认 false、`Port` 默认 27183；`ProbeSettings` 默认开启，`SampleIntervalMs = 1000`、`IncludeStatuses = true`。
