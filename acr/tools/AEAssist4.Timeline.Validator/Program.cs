@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
@@ -18,7 +18,7 @@ namespace AEAssist4.Timeline.Validator;
 internal static class Program
 {
     private static readonly HashSet<string> InitBooleanFlags = new(StringComparer.Ordinal) { "show" };
-    private static readonly HashSet<string> DeployBooleanFlags = new(StringComparer.Ordinal) { "no-backup" };
+    private static readonly HashSet<string> DeployBooleanFlags = new(StringComparer.Ordinal) { "no-backup", "allow-baseline" };
     private static readonly HashSet<string> StudioBooleanFlags = new(StringComparer.Ordinal) { "no-open" };
     private static readonly HashSet<string> EvalBardBooleanFlags = new(StringComparer.Ordinal) { "fail-below-baseline" };
 
@@ -26,7 +26,7 @@ internal static class Program
         usage:
           AEAssist4.Timeline.Validator --file <timeline.json> [--file ...] [--dir <folder>]
           AEAssist4.Timeline.Validator init [--client-id <id>] [--client-secret <secret>] [--realm cn|global] [--timelines-dir <dir>] [--show] [--config <path>]
-          AEAssist4.Timeline.Validator deploy [--encounter <path>] [--job <path>] [--timelines-dir <dir>] [--no-backup] [--config <path>]
+          AEAssist4.Timeline.Validator deploy [--encounter <path>] [--job <path>] [--repo <id>] [--allow-baseline] [--timelines-dir <dir>] [--no-backup] [--config <path>]
           AEAssist4.Timeline.Validator studio [--encounter <path>] [--job <path>] [--timelines-dir <dir>] [--acr-dir <dir>] [--capabilities-dir <dir>] [--job-profiles-dir <dir>] [--port <int>] [--no-open] [--config <path>]
           AEAssist4.Timeline.Validator export-capabilities [--acr-dir <dir>] (--out-dir <dir> | --out <file>) [--acr <id|folder>]
           AEAssist4.Timeline.Validator export-api [--acr-dir <dir>] [--acr <id|folder>] [--out-dir <dir>]
@@ -932,8 +932,11 @@ internal static class Program
         opts.TryGetValue("timelines-dir", out var timelinesDir);
         opts.TryGetValue("scripts-base-dir", out var scriptsBaseDir);
         opts.TryGetValue("config", out var configPath);
+        opts.TryGetValue("repo", out var repositoryId);
         var noBackup = opts.TryGetValue("no-backup", out var noBakVal)
             && !string.Equals(noBakVal, "false", StringComparison.OrdinalIgnoreCase);
+        var allowBaseline = opts.TryGetValue("allow-baseline", out var allowBaselineVal)
+            && !string.Equals(allowBaselineVal, "false", StringComparison.OrdinalIgnoreCase);
 
         try
         {
@@ -945,6 +948,8 @@ internal static class Program
                 ScriptsBaseDir = scriptsBaseDir,
                 Backup = !noBackup,
                 CliConfigPath = configPath,
+                Repository = repositoryId,
+                AllowBaselineDeploy = allowBaseline,
             });
 
             foreach (var backup in result.BackupFiles)

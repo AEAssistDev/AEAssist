@@ -299,9 +299,9 @@ public sealed class TimelineCliDxTests
                 TimelinesDir = timelinesDir,
             });
 
-            var expectedEnc1 = Path.Combine(timelinesDir, "encounters", "1261", "m7s-savage.encounter.json");
-            var expectedJob1 = Path.Combine(timelinesDir, "jobs", "1261", "ai.bard", "m7s-savage.job.json");
-            var expectedScript1 = Path.Combine(timelinesDir, "jobs", "1261", "ai.bard", "scripts", "custom_helper.cs");
+            var expectedEnc1 = Path.Combine(timelinesDir, "_baseline", "encounters", "1261", "m7s-savage.encounter.json");
+            var expectedJob1 = Path.Combine(timelinesDir, "_baseline", "jobs", "1261", "ai.bard", "m7s-savage.job.json");
+            var expectedScript1 = Path.Combine(timelinesDir, "_baseline", "jobs", "1261", "ai.bard", "scripts", "custom_helper.cs");
 
             Assert.Equal(expectedEnc1, res1.EncounterTargetPath);
             Assert.Equal(expectedJob1, res1.JobTargetPath);
@@ -310,6 +310,10 @@ public sealed class TimelineCliDxTests
             Assert.True(File.Exists(expectedEnc1));
             Assert.True(File.Exists(expectedJob1));
             Assert.True(File.Exists(expectedScript1));
+
+            var baselineManifest = Path.Combine(timelinesDir, "_baseline", "timeline-repo.json");
+            Assert.True(File.Exists(baselineManifest));
+            Assert.Contains("\"official\": true", File.ReadAllText(baselineManifest), StringComparison.Ordinal);
 
             // 2. 再次部署同一目标应生成 .bak.<timestamp> 备份；第三次同秒部署生成唯一后缀备份。
             var res2 = TimelineDeployer.Deploy(new TimelineDeployOptions
@@ -342,9 +346,40 @@ public sealed class TimelineCliDxTests
                 EncounterPath = encNoTerritoryPath,
                 TimelinesDir = timelinesDir,
             });
-            var expectedDefaultEnc = Path.Combine(timelinesDir, "encounters", "default", "generic-boss.encounter.json");
+            var expectedDefaultEnc = Path.Combine(timelinesDir, "_baseline", "encounters", "default", "generic-boss.encounter.json");
             Assert.Equal(expectedDefaultEnc, resDefault.EncounterTargetPath);
             Assert.True(File.Exists(expectedDefaultEnc));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void TimelineDeployerScaffoldsThirdPartyRepositoryManifest()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var encPath = Path.Combine(tempDir, "fight.encounter.json");
+            File.WriteAllText(encPath, BuildEncounterJson("fight-a", territoryId: 1261));
+            var timelinesDir = Path.Combine(tempDir, "Timelines");
+
+            var result = TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                EncounterPath = encPath,
+                TimelinesDir = timelinesDir,
+                Repository = "my-repo",
+            });
+
+            var repoDir = Path.Combine(timelinesDir, "my-repo");
+            var manifest = Path.Combine(repoDir, "timeline-repo.json");
+            Assert.True(File.Exists(manifest));
+            var manifestText = File.ReadAllText(manifest);
+            Assert.Contains("\"id\": \"my-repo\"", manifestText, StringComparison.Ordinal);
+            Assert.Contains("\"official\": false", manifestText, StringComparison.Ordinal);
+            Assert.Equal(Path.Combine(repoDir, "encounters", "1261", "fight-a.encounter.json"), result.EncounterTargetPath);
         }
         finally
         {

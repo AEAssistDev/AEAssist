@@ -16,6 +16,7 @@ ACR 半边（`acr/`）的现行文档索引。宿主文档索引在 `../../docs/
 | 诗人技能表与世界机制外部核对 | `ffxiv-brd-pve.md`、`ffxiv-mechanics-crosscheck.md` |
 | 内置职业契约与策略迁移（宿主文档） | [内置职业](../../docs/contracts/jobs.md)、[策略迁移与新增职业](../../docs/simulation-add-a-job.md) |
 | 行为契约（WHEN/THEN） | `../openspec/specs/combat-routine-ai-bard/`、`../openspec/specs/combat-routine-bard-parity/`、`../openspec/specs/job-strategy/` |
+| 副本轴 / 职业应对轴数据与再生成 | `../config/timelines/README.md`（目录说明）、`../config/timelines/tools/README.md`（脚本与前置） |
 
 ## 契约与架构图
 

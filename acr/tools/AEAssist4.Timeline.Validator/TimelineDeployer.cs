@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -18,6 +18,12 @@ public sealed record TimelineDeployOptions
 
     /// <summary>可选的脚本源根目录（缺省为 <see cref="JobPath"/> 所在目录）。</summary>
     public string? ScriptsBaseDir { get; init; }
+
+    /// <summary>目标时间轴仓库 id（<c>Timelines/&lt;repo&gt;/...</c>）；缺省写入官方 <c>_baseline</c>。</summary>
+    public string? Repository { get; init; }
+
+    /// <summary>允许把文件写进官方 <c>_baseline</c> 仓库；第三方作者应改用自己仓库的 id。</summary>
+    public bool AllowBaselineDeploy { get; init; }
 
     /// <summary>覆盖既有文件前是否创建 <c>.bak.&lt;timestamp&gt;</c> 备份（默认 true）。</summary>
     public bool Backup { get; init; } = true;
@@ -47,8 +53,8 @@ public sealed record TimelineDeployResult
 
 /// <summary>
 /// 时间轴部署器：先用 <see cref="TimelineDocumentValidator"/> 校验源文档，再按宿主
-/// <see cref="AEAssist4.CombatRoutine.Timeline"/> 目录规范写入 <c>Timelines/encounters/</c>、
-/// <c>Timelines/jobs/</c> 与关联 <c>scripts[]</c>，并在覆盖前自动备份。
+/// <see cref="AEAssist4.CombatRoutine.Timeline"/> 目录规范写入 <c>Timelines/&lt;repo&gt;/encounters/</c>、
+/// <c>Timelines/&lt;repo&gt;/jobs/</c> 与关联 <c>scripts[]</c>，并在覆盖前自动备份。
 /// </summary>
 public static class TimelineDeployer
 {
@@ -63,6 +69,10 @@ public static class TimelineDeployer
             throw new ArgumentException("At least one of EncounterPath or JobPath must be provided.", nameof(options));
 
         var timelinesDir = ResolveTimelinesDir(options.TimelinesDir, options.CliConfigPath);
+        var repositoryId = ResolveRepositoryId(options, out var repositoryError);
+        if (repositoryId is null)
+            throw new ArgumentException(repositoryError, nameof(options));
+        EnsureRepositoryManifest(timelinesDir, repositoryId);
         var deployedFiles = new List<string>();
         var backupFiles = new List<string>();
         var scriptTargets = new List<string>();
@@ -88,7 +98,7 @@ public static class TimelineDeployer
                 territoryFolder = tid.ToString(CultureInfo.InvariantCulture);
 
             encounterIdFromEncounter = ReadEncounterId(root, encSourcePath, ".encounter");
-            var encDestDir = Path.Combine(timelinesDir, "encounters", territoryFolder);
+            var encDestDir = Path.Combine(timelinesDir, repositoryId, "encounters", territoryFolder);
             encounterTargetPath = Path.GetFullPath(Path.Combine(encDestDir, $"{encounterIdFromEncounter}.encounter.json"));
 
             Directory.CreateDirectory(encDestDir);
@@ -125,7 +135,7 @@ public static class TimelineDeployer
                 ?? StripCompoundExtension(jobSourcePath, ".job"),
                 "encounterId");
 
-            var jobDestDir = Path.GetFullPath(Path.Combine(timelinesDir, "jobs", territoryFolder, acrId));
+            var jobDestDir = Path.GetFullPath(Path.Combine(timelinesDir, repositoryId, "jobs", territoryFolder, acrId));
             var jobDestDirWithSep = EnsureTrailingSeparator(jobDestDir);
             jobTargetPath = Path.GetFullPath(Path.Combine(jobDestDir, $"{encounterId}.job.json"));
 
@@ -166,6 +176,48 @@ public static class TimelineDeployer
             JobTargetPath = jobTargetPath,
             ScriptTargetPaths = scriptTargets,
         };
+    }
+
+    // 仓库 id 缺省为官方 `_baseline`；显式指定 `_baseline` 需要 AllowBaselineDeploy（第三方作者必须用自己的仓库 id）。
+    // 首次写某个仓库时补一份最小清单，宿主才会把它当仓库扫描；已存在的清单保持不动。
+    private static void EnsureRepositoryManifest(string timelinesDir, string repositoryId)
+    {
+        var repoDir = Path.Combine(timelinesDir, repositoryId);
+        var manifestPath = Path.Combine(repoDir, "timeline-repo.json");
+        if (File.Exists(manifestPath))
+            return;
+
+        Directory.CreateDirectory(repoDir);
+        var official = TimelineRepositoryLayout.IsBaselineRepositoryId(repositoryId);
+        using var stream = File.Create(manifestPath);
+        using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+        writer.WriteStartObject();
+        writer.WriteString("schema", "aeassist4-timeline-repo-v1");
+        writer.WriteString("id", repositoryId);
+        writer.WriteString("displayName", official ? "AEAssist4 官方时间轴" : repositoryId);
+        writer.WriteBoolean("official", official);
+        writer.WriteString("version", "1.0.0");
+        writer.WriteString("updatedAt", DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        writer.WriteEndObject();
+    }
+
+    private static string? ResolveRepositoryId(TimelineDeployOptions options, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(options.Repository))
+            return TimelineRepositoryLayout.BaselineRepositoryId;
+
+        var repository = options.Repository.Trim();
+        if (!TimelineRepositoryLayout.TryValidateRepositoryId(repository, out error))
+            return null;
+
+        if (TimelineRepositoryLayout.IsBaselineRepositoryId(repository) && !options.AllowBaselineDeploy)
+        {
+            error = $"'{TimelineRepositoryLayout.BaselineRepositoryId}' is reserved for the official timeline repository; pass --allow-baseline for official deploys or use your own --repo <id>.";
+            return null;
+        }
+
+        return repository;
     }
 
     private static string ResolveTimelinesDir(string? explicitDir, string? cliConfigPath)

@@ -396,9 +396,9 @@ public sealed class TimelineStudioServerTests
             }, ct);
             Assert.Equal(HttpStatusCode.OK, deployResp1.StatusCode);
 
-            var deployedEnc = Path.Combine(timelinesDir, "encounters", "1228", "studio-test.encounter.json");
-            var deployedJob = Path.Combine(timelinesDir, "jobs", "1228", "ai.bard", "studio-test.job.json");
-            var deployedScript = Path.Combine(timelinesDir, "jobs", "1228", "ai.bard", "scripts", "StudioSampleHook.cs");
+            var deployedEnc = Path.Combine(timelinesDir, "_baseline", "encounters", "1228", "studio-test.encounter.json");
+            var deployedJob = Path.Combine(timelinesDir, "_baseline", "jobs", "1228", "ai.bard", "studio-test.job.json");
+            var deployedScript = Path.Combine(timelinesDir, "_baseline", "jobs", "1228", "ai.bard", "scripts", "StudioSampleHook.cs");
             Assert.True(File.Exists(deployedEnc));
             Assert.True(File.Exists(deployedJob));
             Assert.True(File.Exists(deployedScript));
@@ -500,7 +500,7 @@ public sealed class TimelineStudioServerTests
             }, ct);
             Assert.Equal(HttpStatusCode.OK, deployEncResp.StatusCode);
 
-            var deployedEnc = Path.Combine(timelinesDir, "encounters", "1228", "studio-test.encounter.json");
+            var deployedEnc = Path.Combine(timelinesDir, "_baseline", "encounters", "1228", "studio-test.encounter.json");
             Assert.True(File.Exists(deployedEnc));
             Assert.Contains("Opening AoE Edited", File.ReadAllText(deployedEnc));
         }

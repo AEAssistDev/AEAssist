@@ -23,9 +23,9 @@ Load config + runtime state
 
 - **先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
 - **就地更新**：目标是当前解析出的运行时根（Loader 目录或 `{ConfigDir}/Runtime`），不创建 `Runtime/Staging`。
-- **只删受管文件**：state 记录上次成功发布的 `managedFiles`；版本切换时只删除「上次受管、本次清单没有」的文件，且限定 `Core/`、`Resources/`、`TimelineSkills/` 与本次清单中 ACR 包目录。用户自己的 `Timelines/`、`Config/`、`Log/` 等不受影响。
+- **只删受管文件**：state 记录上次成功发布的 `managedFiles`；版本切换时只删除「上次受管、本次清单没有」的文件，且限定 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/_baseline/` 与本次清单中 ACR 包目录。用户配置 `Config/`、日志 `Log/` 与第三方时间轴仓库 `Timelines/<其它仓库>/` 不受影响。
 - **ACR**：清单里 `ACR/<包名>/...` 按整包受管。含 `.acr-source.json` 的目录由外部 ACR 仓库管理，Loader 跳过该包（不下载、不删除）。
-- **时间轴不更新**：`Timelines/` 是用户数据，清单不含该前缀。
+- **官方时间轴随包更新**：`Timelines/_baseline/**` 由清单 `module: timelines` 受管（官方仓库），随版本增删；清单只接受该前缀，其它 `Timelines/*` 路径被拒绝，第三方仓库永远不进入受管集合。
 
 ## 版本索引与版本目录
 

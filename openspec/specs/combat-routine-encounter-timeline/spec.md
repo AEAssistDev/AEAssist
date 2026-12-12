@@ -7,10 +7,12 @@
 ## Requirements
 
 ### Requirement: 外部时间轴数据加载
-宿主 SHALL 从**插件配置目录**下的 `Timelines/` 加载 schema v4 外部时间轴数据，支持三种布局：
-1. 双文件职业轴：`Timelines/jobs/{territoryId}/{acrId}/*.job.json`（回退 `Timelines/jobs/default/{acrId}/`），按 `encounterId` 关联 `Timelines/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）并校验 `encounterHash`；
-2. 单文件统一轴：`Timelines/{territoryId}/*.json`（回退 `Timelines/default/`）；
-3. 独立副本轴：`Timelines/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）。
+宿主 SHALL 从 `Timelines/` 加载 schema v4 外部时间轴数据。`Timelines/` SHALL 按仓库分目录（`Timelines/<repo>/`，官方仓库固定 `_baseline`，规范见 `docs/contracts/timeline-repository-v1.md`），每个仓库内支持三种布局：
+1. 双文件职业轴：`<repo>/jobs/{territoryId}/{acrId}/*.job.json`（回退 `<repo>/jobs/default/{acrId}/`），按 `encounterId` 关联**同仓库**的 `<repo>/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`），找不到再回退官方 `_baseline/` 与旧式扁平布局，并校验 `encounterHash`；
+2. 单文件统一轴：`<repo>/{territoryId}/*.json`（回退 `<repo>/default/`；扁平布局含 `Timelines/{territoryId}/*.json`）；
+3. 独立副本轴：`<repo>/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）。
+
+宿主 SHALL 只加载带合法 `timeline-repo.json` 的仓库；`_baseline` 目录名 SHALL 仅限 `official: true` 且清单 `id == "_baseline"` 的官方仓库，第三方声明该 id 或占用该目录名 SHALL 整仓拒绝。候选显示名 SHALL 在跨仓库时唯一（第三方为 `<文件名>@<仓库id>`），官方候选 SHALL 排在最前。
 
 时间轴数据 SHALL 归主工程所有，SHALL NOT 位于 ACR 包目录内，也 SHALL NOT 随包分发。
 
@@ -35,8 +37,16 @@
 - **THEN** 它照常被列为候选并被加载——识别依据是 `acrId`，不是文件名
 
 #### Scenario: 同一个场景有多份候选
-- **WHEN** `Timelines/1122/` 下有两份 `acrId` 都等于当前 rotation 的 JSON
+- **WHEN** `Timelines/<repo>/1122/` 下有两份 `acrId` 都等于当前 rotation 的 JSON
 - **THEN** 两份都是候选，宿主默认取排序最前的那份，用户可以临时换成另一份
+
+#### Scenario: 第三方仓库引用官方副本轴
+- **WHEN** `Timelines/my-repo/jobs/1122/ai.bard/m9s.job.json` 声明的 `encounterId` 只存在于 `Timelines/_baseline/encounters/1122/`
+- **THEN** 同仓库找不到时回退官方 `_baseline`，职业轴正常加载
+
+#### Scenario: 第三方仓库冒用官方目录
+- **WHEN** `Timelines/_baseline/timeline-repo.json` 声明 `official: false`
+- **THEN** 该仓库不被加载，宿主记一条告警，官方位置保持不可被第三方覆盖
 
 #### Scenario: 用户的临时选择不落盘
 - **WHEN** 用户选了一份候选，之后重载 rotation 或换到别的 rotation
@@ -73,7 +83,7 @@
 
 #### Scenario: ACR 包里不再有时间轴数据
 - **WHEN** 检查任一个 ACR 包目录
-- **THEN** 其中没有 `Timelines/` 目录，时间轴数据只存在于插件配置目录下
+- **THEN** 其中没有 `Timelines/` 目录；时间轴数据只存在于运行根的 `Timelines/<repo>/` 下（旧安装兼容读取插件配置目录的 `Timelines/`）
 
 #### Scenario: 时间轴想直接触发 plan
 - **WHEN** 一份外部 JSON 试图声明"请求某个命名 plan"

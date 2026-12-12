@@ -58,6 +58,7 @@
 - [contracts/jobs.md](contracts/jobs.md) — 内置职业契约：`IJobDefinition` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` / `IJobSimulationHooks`、无状态要求、量谱方向、`WORLD` 行、时间轴条件与只读目录。
 - [contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md) — 外部 ACR 仓库规范（`acr-repo.json` v1）：GitHub/Gitee 探测顺序、Release/zip/散文件下载回退、安全准入与打包脚本。
 - [contracts/fight-schedule.md](contracts/fight-schedule.md) — 副本轴 JSON 格式（schema 4）、应对轴信封与边界规则。
+- [contracts/timeline-repository-v1.md](contracts/timeline-repository-v1.md) — 时间轴仓库规范（`Timelines/<repo>/`、`timeline-repo.json` v1、`_baseline` 独占、界面填 GitHub/Gitee 地址检测/更新/下载安装与编辑器打开）。
 - [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md) — 运行时版本索引 `versions.json` 与每版本清单 `manifest.json` v1：字段、路径与模块、版本保留、发布顺序与兼容规则。
 - ACR 侧文档与职业基线见 [acr/docs/README.md](../acr/docs/README.md)。
 

@@ -70,6 +70,46 @@ public sealed class BardPriorityRuleTests
     }
 
     [Fact]
+    public void BurstTailRefreshesDotAppliedBeforeRagingStrikesWindow()
+    {
+        var (world, publisher) = CreateReadyWorld();
+        // 猛者剩 3.5s（尾段），双 DoT 剩 27.5s：45 - (20 - 3.5) = 28.5s > 27.5s，说明 DoT 施加于开窗之前，
+        // 快照里没有猛者，必须在本窗尾段续一次。旧口径固定上界 25s，此帧会被漏判。
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 27_500, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 27_500, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.RagingStrikes, PlayerId, 3_500, 1),
+        ]);
+
+        var entry = new BardAiRotationEntry();
+        var (gcd, _) = EvaluateOnce(world, publisher, entry, new BardControl());
+
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.IronJaws).Key, gcd.Intent.ActionKey);
+        Span<DecisionTraceEntry> trace = new DecisionTraceEntry[4];
+        Assert.True(entry.Runtime.Trace.CopyTo(trace) >= 1);
+        Assert.Equal("gcd.emergency-dot-safety", trace[0].RuleId);
+    }
+
+    [Fact]
+    public void BurstTailSkipsDotAlreadyAppliedInsideRagingStrikesWindow()
+    {
+        var (world, publisher) = CreateReadyWorld();
+        // 猛者剩 1.5s，双 DoT 剩 33s：45 - (20 - 1.5) = 26.5s < 33s，说明 DoT 施加于开窗之内，快照已含猛者，不必续。
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 33_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 33_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.RagingStrikes, PlayerId, 1_500, 1),
+        ]);
+
+        var entry = new BardAiRotationEntry();
+        var (gcd, _) = EvaluateOnce(world, publisher, entry, new BardControl());
+
+        Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+        Assert.NotEqual(BardActions.Of(BardAction.IronJaws).Key, gcd.Intent.ActionKey);
+    }
+
+    [Fact]
     public void ApexArrowRespectsEightSecondAndTwelveSecondRagingHoldGates()
     {
         // 场景 A：猛者还剩 12s（>= 8s），85 灵魂之声必须暂缓绝峰箭，保留资源进猛者尾段。

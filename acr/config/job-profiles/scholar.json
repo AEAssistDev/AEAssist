@@ -1,0 +1,134 @@
+{
+  "acrId": "ai.sch",
+  "jobName": "Scholar",
+  "role": "Healer",
+  "burstProfile": {
+    "cycleMs": 120000,
+    "windowDurationMs": 15000,
+    "openerOffsetMs": 5000,
+    "minUptimeBeforeDowntimeMs": 8000,
+    "potionCooldownMs": 270000,
+    "potionPreferredMinutes": [
+      0,
+      6
+    ]
+  },
+  "mitigationProfile": [
+    {
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "cooldownMs": 30000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": [
+        "Raidwide",
+        "MultiHit",
+        "Bleed",
+        "Stack",
+        "Spread"
+      ],
+      "priority": 9
+    },
+    {
+      "command": "mit.party.fey_illumination",
+      "actionKey": "fey-illumination",
+      "cooldownMs": 120000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": [
+        "Raidwide",
+        "MultiHit",
+        "Bleed",
+        "Stack",
+        "Spread"
+      ],
+      "priority": 8
+    },
+    {
+      "command": "mit.party.seraph",
+      "actionKey": "summon-seraph",
+      "cooldownMs": 120000,
+      "durationMs": 30000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": [
+        "Raidwide",
+        "MultiHit",
+        "Bleed",
+        "Stack",
+        "Spread"
+      ],
+      "priority": 7
+    },
+    {
+      "command": "mit.party.seraphism",
+      "actionKey": "seraphism",
+      "cooldownMs": 180000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": [
+        "Raidwide",
+        "MultiHit",
+        "Bleed",
+        "Stack",
+        "Spread"
+      ],
+      "priority": 6
+    },
+    {
+      "command": "mit.party.expedient",
+      "actionKey": "expedient",
+      "cooldownMs": 120000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": [
+        "Raidwide",
+        "MultiHit",
+        "Bleed",
+        "Stack",
+        "Spread"
+      ],
+      "priority": 5
+    },
+    {
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "cooldownMs": 45000,
+      "durationMs": 45000,
+      "leadMs": 3000,
+      "scope": "ally",
+      "effectiveAgainst": [
+        "TankBuster"
+      ],
+      "priority": 8
+    },
+    {
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "cooldownMs": 60000,
+      "durationMs": 10000,
+      "leadMs": 3000,
+      "scope": "ally",
+      "effectiveAgainst": [
+        "TankBuster"
+      ],
+      "priority": 7
+    },
+    {
+      "command": "util.anti_kb",
+      "actionKey": "surecast",
+      "cooldownMs": 120000,
+      "durationMs": 6000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": [
+        "Knockback"
+      ],
+      "priority": 9
+    }
+  ]
+}

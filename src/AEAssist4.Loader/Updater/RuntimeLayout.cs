@@ -11,7 +11,8 @@ public sealed record RuntimeLayoutSnapshot(
     string CoreDirectory,
     string ResourcesDirectory,
     string AcrRootDirectory,
-    string TimelineSkillsDirectory);
+    string TimelineSkillsDirectory,
+    string TimelinesDirectory);
 
 public static class RuntimeLayout
 {
@@ -27,18 +28,19 @@ public static class RuntimeLayout
             ? explicitRuntimeRoot
             : ResolveRuntimeRoot(loaderDir, configDir));
 
-        return ResolveForRoot(runtimeRoot);
+        return ResolveForRoot(runtimeRoot, configDir);
     }
 
-    public static RuntimeLayoutSnapshot ResolveForRoot(string runtimeRoot)
+    public static RuntimeLayoutSnapshot ResolveForRoot(string runtimeRoot, string? pluginConfigDirectory = null)
     {
         var root = Normalize(runtimeRoot);
         var coreDirectory = ResolveCoreDirectory(root);
         var resourcesDirectory = ResolveResourcesDirectory(root, coreDirectory);
         var acrRootDirectory = ResolveAcrRootDirectory(root);
         var timelineSkillsDirectory = ResolveTimelineSkillsDirectory(root);
+        var timelinesDirectory = ResolveTimelinesDirectory(root, pluginConfigDirectory);
 
-        return new RuntimeLayoutSnapshot(root, coreDirectory, resourcesDirectory, acrRootDirectory, timelineSkillsDirectory);
+        return new RuntimeLayoutSnapshot(root, coreDirectory, resourcesDirectory, acrRootDirectory, timelineSkillsDirectory, timelinesDirectory);
     }
 
     // 运行时根优先取 Loader 同级已有 Core 的目录；其次取 {pluginConfigDir}/Runtime；
@@ -106,6 +108,35 @@ public static class RuntimeLayout
             if (Directory.Exists(legacy))
                 return legacy;
         }
+
+        return direct;
+    }
+
+    // 与 Core 的 `RuntimePathLayout.ResolveTimelinesDirectory` 逐条一致：直接子目录 → 开发布局兄弟目录 →
+    // 旧式插件配置目录（仅已存在时）→ 开发布局兄弟目录兜底 → 运行时根下。
+    private static string ResolveTimelinesDirectory(string runtimeRoot, string? pluginConfigDirectory)
+    {
+        var direct = Path.Combine(runtimeRoot, "Timelines");
+        if (Directory.Exists(direct))
+            return direct;
+
+        var parent = Directory.GetParent(runtimeRoot);
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+        {
+            var devSibling = Path.Combine(parent.FullName, "Timelines");
+            if (Directory.Exists(devSibling))
+                return devSibling;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pluginConfigDirectory))
+        {
+            var legacyConfig = Path.Combine(Normalize(pluginConfigDirectory), "Timelines");
+            if (Directory.Exists(legacyConfig))
+                return legacyConfig;
+        }
+
+        if (parent is not null && IsBuildConfigurationDirectory(parent.Name))
+            return Path.Combine(parent.FullName, "Timelines");
 
         return direct;
     }

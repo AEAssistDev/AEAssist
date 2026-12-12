@@ -11,8 +11,10 @@ public static class BardGcdRules
 {
     private const long PrePullLeadWindowMs = 800;
     private const long NormalDotRefreshMs = 4_500;
-    private const long RagingDotSnapshotLeadMs = 3_000;
-    private const long RagingDotSnapshotMaxRemainingMs = 25_000;
+    // 猛者尾段续期提前量：一个 GCD（2.5s）+ 1.5s 落手余量。
+    // 只留 3s 时最后一发战技常压在猛者剩 0.3~0.5 秒的同一个 GCD 上，真机延迟一抖快照就落到窗外。
+    private const long RagingDotSnapshotLeadMs = 4_000;
+    private const long RagingStrikesDurationMs = 20_000;
     private const long MinDotApplyLifeMs = 12_000;
     private const long MinDotApplyBeforeDowntimeMs = 9_000;
     private const long ApexRagingRemainingHoldMs = 8_000;
@@ -85,8 +87,12 @@ public static class BardGcdRules
             {
                 var low = Math.Min(caustic, storm);
                 var safetyHit = ctx.IronJawsSafetyMs > 0 && low <= Math.Max(ctx.IronJawsSafetyMs, 3_000L);
+                // 本窗开始前施加的 DoT，快照里不含猛者：`剩余 < DoT 时长 - 猛者时长 + 猛者剩余` 即"施加于开窗之前"。
+                // 旧口径把上界钉成固定的 25 秒（= 45 - 20），尾段实际判据少了 `猛者剩余`，
+                // 起手预拉的狂风蚀箭就差这段时间被判成"不吃快照"，只好拖到 40 秒后在窗外补——本次按窗口长度补齐。
+                var snapshotPredatesWindow = low < BardJobFacts.DotDurationMs - RagingStrikesDurationMs + ctx.RagingRemainingMs;
                 var ragingSnapshot = ctx.RagingRemainingMs is > 0 and <= RagingDotSnapshotLeadMs
-                    && low <= RagingDotSnapshotMaxRemainingMs
+                    && snapshotPredatesWindow
                     && ctx.FightRemainingMs >= 15_000;
                 var armysSafety = ctx.ActiveSong == BardSong.ArmysPaeon
                     && low <= Math.Max(3_000L, ctx.IronJawsSafetyMs);

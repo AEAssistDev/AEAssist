@@ -37,6 +37,31 @@ public sealed class UpdateManifestTests
     }
 
     [Fact]
+    public void AcceptsOfficialBaselineTimelineEntries()
+    {
+        var ok = UpdateManifestParser.TryParse(
+            BuildManifest("Timelines/_baseline/jobs/savage/war/m9s.job.json", "timelines"),
+            out var manifest,
+            out var error);
+
+        Assert.True(ok, error);
+        Assert.Equal("timelines", manifest!.Files[0].Module);
+    }
+
+    [Theory]
+    [InlineData("Timelines/thirdparty/jobs/savage/war/m9s.job.json")]
+    [InlineData("Timelines/_baseline")]
+    [InlineData("Timelines/_baseline/")]
+    public void RejectsTimelinePathsOutsideTheOfficialBaselineRepository(string path)
+    {
+        // 第三方仓库目录不归 Loader 管理：清单只能写 Timelines/_baseline/ 下的文件。
+        var ok = UpdateManifestParser.TryParse(BuildManifest(path, "timelines"), out _, out var error);
+
+        Assert.False(ok);
+        Assert.NotNull(error);
+    }
+
+    [Fact]
     public void AcceptsLegacyOssManifestWithoutModuleField()
     {
         // 旧版 OSS 打包清单只有 path/size/sha256；Loader 必须按路径推断 module。

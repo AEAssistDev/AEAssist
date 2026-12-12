@@ -1,0 +1,61 @@
+{
+  "acrId": "ai.blm",
+  "jobName": "BlackMage",
+  "role": "Caster",
+  "burstProfile": {
+    "cycleMs": 120000,
+    "windowDurationMs": 20000,
+    "openerOffsetMs": 5000,
+    "minUptimeBeforeDowntimeMs": 10000,
+    "potionCooldownMs": 270000,
+    "potionPreferredMinutes": [
+      0,
+      6
+    ]
+  },
+  "mitigationProfile": [
+    {
+      "command": "mit.party.addle",
+      "actionKey": "addle",
+      "cooldownMs": 90000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": [
+        "Raidwide",
+        "MultiHit",
+        "Bleed",
+        "Stack",
+        "Spread"
+      ],
+      "effectiveDamageTypes": [
+        "Magical"
+      ],
+      "priority": 8
+    },
+    {
+      "command": "mit.self.manaward",
+      "actionKey": "manaward",
+      "cooldownMs": 120000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": [
+        "TankBuster"
+      ],
+      "priority": 7
+    },
+    {
+      "command": "util.anti_kb",
+      "actionKey": "surecast",
+      "cooldownMs": 120000,
+      "durationMs": 6000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": [
+        "Knockback"
+      ],
+      "priority": 9
+    }
+  ]
+}

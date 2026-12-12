@@ -47,6 +47,9 @@ public sealed class CombatRoutineSettings
     // 用户配置的外部 ACR 仓库地址列表（GitHub / Gitee / acr-repo.json 直链）。
     public List<ExternalAcrSourceEntry> ExternalAcrSources { get; set; } = [];
 
+    // 用户配置的外部时间轴仓库地址列表（GitHub / Gitee / timeline-repo.json 直链）。
+    public List<TimelineRepositorySourceEntry> TimelineRepositorySources { get; set; } = [];
+
     internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
     internal int EffectiveLucidDreamingMpThresholdPercent => Math.Clamp(

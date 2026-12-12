@@ -1,0 +1,128 @@
+{
+  "acrId": "ai.pld",
+  "jobName": "Paladin",
+  "role": "Tank",
+  "burstProfile": {
+    "cycleMs": 60000,
+    "windowDurationMs": 15000,
+    "openerOffsetMs": 5000,
+    "minUptimeBeforeDowntimeMs": 8000,
+    "potionCooldownMs": 270000,
+    "potionPreferredMinutes": [0, 6]
+  },
+  "mitigationProfile": [
+    {
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "cooldownMs": 60000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "priority": 8
+    },
+    {
+      "command": "mit.party.divine_veil",
+      "actionKey": "divine-veil",
+      "cooldownMs": 90000,
+      "durationMs": 30000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "priority": 7
+    },
+    {
+      "command": "mit.party.passage_of_arms",
+      "actionKey": "passage-of-arms",
+      "cooldownMs": 120000,
+      "durationMs": 18000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack"],
+      "priority": 6
+    },
+    {
+      "command": "mit.self.sheltron",
+      "actionKey": "sheltron",
+      "cooldownMs": 30000,
+      "durationMs": 8000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 9
+    },
+    {
+      "command": "mit.self.sentinel",
+      "actionKey": "sentinel",
+      "cooldownMs": 120000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 7,
+      "exclusivityGroup": "pld-major-self"
+    },
+    {
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "cooldownMs": 90000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 6
+    },
+    {
+      "command": "mit.self.bulwark",
+      "actionKey": "bulwark",
+      "cooldownMs": 90000,
+      "durationMs": 10000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "effectiveDamageTypes": ["Physical"],
+      "priority": 5
+    },
+    {
+      "command": "mit.self.hallowed_ground",
+      "actionKey": "hallowed-ground",
+      "cooldownMs": 420000,
+      "durationMs": 10000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 4,
+      "exclusivityGroup": "pld-major-self"
+    },
+    {
+      "command": "mit.ally.intervention",
+      "actionKey": "intervention",
+      "cooldownMs": 30000,
+      "durationMs": 8000,
+      "leadMs": 3000,
+      "scope": "ally",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 3
+    },
+    {
+      "command": "mit.ally.cover",
+      "actionKey": "cover",
+      "cooldownMs": 120000,
+      "durationMs": 12000,
+      "leadMs": 3000,
+      "scope": "ally",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 2
+    },
+    {
+      "command": "util.anti_kb",
+      "actionKey": "arms-length",
+      "cooldownMs": 120000,
+      "durationMs": 6000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["Knockback"],
+      "priority": 9
+    }
+  ]
+}

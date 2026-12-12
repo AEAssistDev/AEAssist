@@ -18,17 +18,18 @@ public sealed class CombatRoutineModule : IModule
 {
     private readonly ICombatRoutineService _combatRoutine;
     private readonly RotationPanel _rotationPanel;
-    private readonly string[] _tabLabels = new string[3];
+    private readonly string[] _tabLabels = new string[RotationPanel.MainTabKeys.Length];
 
     public CombatRoutineModule(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IRotationUiService uiService, IBindingDispatcher bindingDispatcher,
         Configuration configuration, IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture,
         IMemApiIcon icons, AcrRepositoryService repositoryService, IClock? clock = null,
-        RuntimePathLayout? pathLayout = null)
+        RuntimePathLayout? pathLayout = null, TimelineRepositoryService? timelineRepositoryService = null)
     {
         _combatRoutine = combatRoutine;
         _rotationPanel = new RotationPanel(combatRoutine, rotationManager, bindingDispatcher,
-            configuration, pluginInterface, hotkeyCapture, icons, repositoryService, uiService, clock, pathLayout);
+            configuration, pluginInterface, hotkeyCapture, icons, repositoryService, uiService, clock, pathLayout,
+            timelineRepositoryService);
     }
 
     public ModuleInfo Info { get; } = new("combat", "module.combat", ModuleOrder.CombatRoutine, "");
@@ -42,7 +43,7 @@ public sealed class CombatRoutineModule : IModule
 
         var tabKeys = RotationPanel.MainTabKeys;
         for (var i = 0; i < _tabLabels.Length; i++)
-            _tabLabels[i] = App.Loc(tabKeys[i]); // 主页签：概览与时间轴 / ACR 仓库 / 开发者
+            _tabLabels[i] = App.Loc(tabKeys[i]); // 主页签：概览与时间轴 / 时间轴仓库 / ACR 仓库 / 开发者
 
         var activeTab = SegmentedTabs.Draw("##combat-module-tabs", _tabLabels);
         UiLayout.Spacer();
@@ -50,6 +51,8 @@ public sealed class CombatRoutineModule : IModule
         if (activeTab == 0)
             _rotationPanel.DrawOverview();
         else if (activeTab == 1)
+            _rotationPanel.DrawTimelineRepositories();
+        else if (activeTab == 2)
             _rotationPanel.DrawRepositories();
         else
             _rotationPanel.DrawDeveloper(_combatRoutine.Snapshot);

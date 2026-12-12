@@ -1,0 +1,2614 @@
+{
+  "schemaVersion": 4,
+  "kind": "encounter",
+  "id": "ex74",
+  "title": "格莱杨拉波尔歼殛战",
+  "territoryId": 1308,
+  "encounter": 1083,
+  "zone": 72,
+  "schedule": {
+    "lengthMs": 515000,
+    "segments": [
+      {
+        "startMs": 153140,
+        "endMs": 159252,
+        "window": "untargetable"
+      },
+      {
+        "startMs": 225295,
+        "endMs": 233096,
+        "window": "untargetable"
+      }
+    ],
+    "dotBlacklist": [],
+    "targets": [],
+    "phaseGraph": {
+      "initialPhaseId": "p1",
+      "phases": [
+        {
+          "id": "p1",
+          "name": "Phase 1",
+          "windows": [
+            {
+              "offsetMs": 153140,
+              "durationMs": 6112,
+              "window": "untargetable"
+            },
+            {
+              "offsetMs": 225295,
+              "durationMs": 7801,
+              "window": "untargetable"
+            }
+          ],
+          "events": [
+            {
+              "id": "p2_ev_1_45628",
+              "offsetMs": 0,
+              "actionId": 45628,
+              "name": "炮塔出击",
+              "castMs": 2983,
+              "impactOffsetMs": 2983,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_2_45716",
+              "offsetMs": 22,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2983,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_1_45716",
+              "offsetMs": 1910,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_3_45716",
+              "offsetMs": 3029,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3473,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_2_45716",
+              "offsetMs": 4938,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2984,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_4_45683",
+              "offsetMs": 5213,
+              "actionId": 45683,
+              "name": "雷转质射线",
+              "castMs": 7000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_6_45716",
+              "offsetMs": 6016,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_3_45716",
+              "offsetMs": 7926,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3478,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_7_45716",
+              "offsetMs": 9006,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_8_45690",
+              "offsetMs": 9048,
+              "actionId": 45690,
+              "name": "前照光",
+              "castMs": 5963,
+              "impactOffsetMs": 5963,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_4_45663",
+              "offsetMs": 9272,
+              "actionId": 45663,
+              "name": "超增压",
+              "castMs": 3972,
+              "impactOffsetMs": 3972,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_5_45716",
+              "offsetMs": 10909,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3028,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_9_802",
+              "offsetMs": 11225,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_10_45716",
+              "offsetMs": 12028,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2986,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_11_45682",
+              "offsetMs": 12212,
+              "actionId": 45682,
+              "name": "雷转质射线",
+              "castMs": 7000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_6_45716",
+              "offsetMs": 13943,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_18_802",
+              "offsetMs": 14253,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_7_45670",
+              "offsetMs": 14968,
+              "actionId": 45670,
+              "name": "超增压急行",
+              "castMs": 5977,
+              "impactOffsetMs": 5977,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_19_45716",
+              "offsetMs": 15012,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3475,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_20_45689",
+              "offsetMs": 16182,
+              "actionId": 45689,
+              "name": "雷电吐息",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_21_36993",
+              "offsetMs": 16751,
+              "actionId": 36993,
+              "name": "光芒",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_22_45692",
+              "offsetMs": 17418,
+              "actionId": 45692,
+              "name": "前照光",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_23_45688",
+              "offsetMs": 17504,
+              "actionId": 45688,
+              "name": "雷电吐息",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_25_45716",
+              "offsetMs": 18038,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3030,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_26_802",
+              "offsetMs": 18350,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_27_36993",
+              "offsetMs": 19913,
+              "actionId": 36993,
+              "name": "光芒",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_28_45716",
+              "offsetMs": 21025,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2980,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_29_45681",
+              "offsetMs": 21292,
+              "actionId": 45681,
+              "name": "雷转质射线",
+              "castMs": 6989,
+              "impactOffsetMs": 6989,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_31_802",
+              "offsetMs": 21515,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_8_45671",
+              "offsetMs": 22006,
+              "actionId": 45671,
+              "name": "等离子射线",
+              "castMs": 1000,
+              "impactOffsetMs": 988,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_32_36999",
+              "offsetMs": 22540,
+              "actionId": 36999,
+              "name": "众生离绝",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_33_45716",
+              "offsetMs": 24011,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3474,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_34_45668",
+              "offsetMs": 24055,
+              "actionId": 45668,
+              "name": "念动反应",
+              "castMs": 7000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_35_802",
+              "offsetMs": 24454,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_36_36993",
+              "offsetMs": 24590,
+              "actionId": 36993,
+              "name": "光芒",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_37_36993",
+              "offsetMs": 26145,
+              "actionId": 36993,
+              "name": "光芒",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_12_45675",
+              "offsetMs": 26426,
+              "actionId": 45675,
+              "name": "爆雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p2_ev_38_45716",
+              "offsetMs": 27036,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_39_45669",
+              "offsetMs": 27085,
+              "actionId": 45669,
+              "name": "掉落",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_20_45664",
+              "offsetMs": 27790,
+              "actionId": 45664,
+              "name": "超增压",
+              "castMs": 3974,
+              "impactOffsetMs": 3974,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_40_802",
+              "offsetMs": 27973,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_42_45681",
+              "offsetMs": 28292,
+              "actionId": 45681,
+              "name": "雷转质射线",
+              "castMs": 7000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_45_805",
+              "offsetMs": 29042,
+              "actionId": 805,
+              "name": "异想的幻光",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_46_45716",
+              "offsetMs": 30022,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3477,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_47_802",
+              "offsetMs": 30867,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_22_45716",
+              "offsetMs": 31011,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_48_45669",
+              "offsetMs": 32077,
+              "actionId": 45669,
+              "name": "掉落",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_51_45716",
+              "offsetMs": 33004,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_52_45665",
+              "offsetMs": 33094,
+              "actionId": 45665,
+              "name": "雷光一闪",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_53_17206",
+              "offsetMs": 33403,
+              "actionId": 17206,
+              "name": "滚轮冲",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_54_802",
+              "offsetMs": 33938,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_23_45677",
+              "offsetMs": 33999,
+              "actionId": 45677,
+              "name": "超增压抽雾",
+              "castMs": 7005,
+              "impactOffsetMs": 5976,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_55_45666",
+              "offsetMs": 34073,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 2989,
+              "impactOffsetMs": 2989,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_56_45716",
+              "offsetMs": 36038,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2980,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_57_16503",
+              "offsetMs": 36388,
+              "actionId": 16503,
+              "name": "打桩枪",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_58_45666",
+              "offsetMs": 37060,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 3000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_65_802",
+              "offsetMs": 37546,
+              "actionId": 802,
+              "name": "仙光的拥抱",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Unknown",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_66_45681",
+              "offsetMs": 38351,
+              "actionId": 45681,
+              "name": "雷转质射线",
+              "castMs": 7000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_67_25787",
+              "offsetMs": 38438,
+              "actionId": 25787,
+              "name": "王室对撞机",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_68_45716",
+              "offsetMs": 39018,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p1_ev_25_45679",
+              "offsetMs": 40058,
+              "actionId": 45679,
+              "name": "超增压排雾",
+              "castMs": 2989,
+              "impactOffsetMs": 2989,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_26_45678",
+              "offsetMs": 41973,
+              "actionId": 45678,
+              "name": "超增压排雾",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_27_45676",
+              "offsetMs": 44941,
+              "actionId": 45676,
+              "name": "重爆雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_31_45623",
+              "offsetMs": 47049,
+              "actionId": 45680,
+              "name": "无控急行",
+              "castMs": 5879,
+              "impactOffsetMs": 4994,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_33_45641",
+              "offsetMs": 57073,
+              "actionId": 45641,
+              "name": "unknown_b249",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_34_45716",
+              "offsetMs": 59080,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_35_45663",
+              "offsetMs": 61484,
+              "actionId": 45663,
+              "name": "超增压",
+              "castMs": 3968,
+              "impactOffsetMs": 3968,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_36_45716",
+              "offsetMs": 62113,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2983,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_37_45716",
+              "offsetMs": 65099,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3479,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_38_45628",
+              "offsetMs": 67148,
+              "actionId": 45628,
+              "name": "炮塔出击",
+              "castMs": 2990,
+              "impactOffsetMs": 2990,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_39_45716",
+              "offsetMs": 68082,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3034,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_40_45716",
+              "offsetMs": 71113,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2984,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_43_45681",
+              "offsetMs": 72362,
+              "actionId": 45681,
+              "name": "雷转质射线",
+              "castMs": 6970,
+              "impactOffsetMs": 6970,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_44_45716",
+              "offsetMs": 74097,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_45_45670",
+              "offsetMs": 74478,
+              "actionId": 45670,
+              "name": "超增压急行",
+              "castMs": 5985,
+              "impactOffsetMs": 5985,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_46_45681",
+              "offsetMs": 79356,
+              "actionId": 45681,
+              "name": "雷转质射线",
+              "castMs": 7000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_49_45671",
+              "offsetMs": 81528,
+              "actionId": 45671,
+              "name": "等离子射线",
+              "castMs": 981,
+              "impactOffsetMs": 981,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_51_45672",
+              "offsetMs": 82509,
+              "actionId": 45672,
+              "name": "等离子射线",
+              "castMs": 1000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_52_45675",
+              "offsetMs": 85681,
+              "actionId": 45675,
+              "name": "爆雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_60_45664",
+              "offsetMs": 86945,
+              "actionId": 45664,
+              "name": "超增压",
+              "castMs": 3975,
+              "impactOffsetMs": 3975,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_61_45716",
+              "offsetMs": 87196,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_62_45681",
+              "offsetMs": 88934,
+              "actionId": 45683,
+              "name": "雷转质射线",
+              "castMs": 6999,
+              "impactOffsetMs": 6999,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_65_45716",
+              "offsetMs": 90229,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_66_45660",
+              "offsetMs": 93207,
+              "actionId": 45660,
+              "name": "雷电爆发",
+              "castMs": 4997,
+              "impactOffsetMs": 4997,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_67_45681",
+              "offsetMs": 95927,
+              "actionId": 45681,
+              "name": "雷转质射线",
+              "castMs": 7000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_70_45715",
+              "offsetMs": 98290,
+              "actionId": 45715,
+              "name": "雷电爆发",
+              "castMs": 500,
+              "impactOffsetMs": 497,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_72_45716",
+              "offsetMs": 100341,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_73_45681",
+              "offsetMs": 100519,
+              "actionId": 45681,
+              "name": "雷转质射线",
+              "castMs": 6998,
+              "impactOffsetMs": 6998,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_77_45677",
+              "offsetMs": 102095,
+              "actionId": 45677,
+              "name": "超增压抽雾",
+              "castMs": 7001,
+              "impactOffsetMs": 5973,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_78_45681",
+              "offsetMs": 107529,
+              "actionId": 45681,
+              "name": "雷转质射线",
+              "castMs": 7000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_81_45679",
+              "offsetMs": 108153,
+              "actionId": 45679,
+              "name": "超增压排雾",
+              "castMs": 2997,
+              "impactOffsetMs": 2997,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_82_45678",
+              "offsetMs": 110069,
+              "actionId": 45678,
+              "name": "超增压排雾",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_83_45676",
+              "offsetMs": 113231,
+              "actionId": 45676,
+              "name": "重爆雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_87_45716",
+              "offsetMs": 114868,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_88_45623",
+              "offsetMs": 115446,
+              "actionId": 45680,
+              "name": "无控急行",
+              "castMs": 5888,
+              "impactOffsetMs": 5000,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_90_45641",
+              "offsetMs": 125464,
+              "actionId": 45641,
+              "name": "unknown_b249",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_91_45716",
+              "offsetMs": 127466,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_92_45716",
+              "offsetMs": 130501,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_93_45660",
+              "offsetMs": 131483,
+              "actionId": 45660,
+              "name": "雷电爆发",
+              "castMs": 5004,
+              "impactOffsetMs": 5004,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_94_45715",
+              "offsetMs": 136558,
+              "actionId": 45715,
+              "name": "雷电爆发",
+              "castMs": 495,
+              "impactOffsetMs": 495,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_95_45715",
+              "offsetMs": 137051,
+              "actionId": 45715,
+              "name": "雷电爆发",
+              "castMs": 500,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_96_45716",
+              "offsetMs": 138610,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_97_45716",
+              "offsetMs": 141640,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2987,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_98_45716",
+              "offsetMs": 144624,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_99_45638",
+              "offsetMs": 144713,
+              "actionId": 45638,
+              "name": "无尽狂奔",
+              "castMs": 5000,
+              "impactOffsetMs": 5000,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_100_45639",
+              "offsetMs": 152917,
+              "actionId": 45639,
+              "name": "溢流",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_101_45693",
+              "offsetMs": 175188,
+              "actionId": 45693,
+              "name": "以太射线",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_103_45697",
+              "offsetMs": 175350,
+              "actionId": 45697,
+              "name": "以太炮",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_106_45698",
+              "offsetMs": 176660,
+              "actionId": 45698,
+              "name": "以太冲击波",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_108_45693",
+              "offsetMs": 191034,
+              "actionId": 45693,
+              "name": "以太射线",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_110_45644",
+              "offsetMs": 211040,
+              "actionId": 45644,
+              "name": "无尽狂奔",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_111_45645",
+              "offsetMs": 226230,
+              "actionId": 45645,
+              "name": "无尽狂奔",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_112_45716",
+              "offsetMs": 238762,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_113_45646",
+              "offsetMs": 239789,
+              "actionId": 45646,
+              "name": "冲击波",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_114_45716",
+              "offsetMs": 241792,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2985,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_115_45716",
+              "offsetMs": 244775,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3029,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_116_45699",
+              "offsetMs": 245489,
+              "actionId": 45699,
+              "name": "冲击波",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_117_45716",
+              "offsetMs": 247767,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_118_45660",
+              "offsetMs": 249907,
+              "actionId": 45660,
+              "name": "雷电爆发",
+              "castMs": 4992,
+              "impactOffsetMs": 4992,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_119_45715",
+              "offsetMs": 254986,
+              "actionId": 45715,
+              "name": "雷电爆发",
+              "castMs": 494,
+              "impactOffsetMs": 494,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_120_45715",
+              "offsetMs": 255486,
+              "actionId": 45715,
+              "name": "雷电爆发",
+              "castMs": 500,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_121_45648",
+              "offsetMs": 257036,
+              "actionId": 45648,
+              "name": "脱轨捶打",
+              "castMs": 9977,
+              "impactOffsetMs": 5974,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_123_45706",
+              "offsetMs": 264120,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_124_45706",
+              "offsetMs": 265101,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_125_45707",
+              "offsetMs": 266080,
+              "actionId": 45707,
+              "name": "脱轨捶打",
+              "castMs": 493,
+              "impactOffsetMs": 493,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_126_45709",
+              "offsetMs": 267149,
+              "actionId": 45709,
+              "name": "脱轨",
+              "castMs": 5079,
+              "impactOffsetMs": 5079,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_128_45655",
+              "offsetMs": 277347,
+              "actionId": 45655,
+              "name": "unknown_b257",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_129_45716",
+              "offsetMs": 279442,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_130_45716",
+              "offsetMs": 282474,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2985,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_131_45665",
+              "offsetMs": 283409,
+              "actionId": 45665,
+              "name": "雷光一闪",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_132_45666",
+              "offsetMs": 284389,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 2991,
+              "impactOffsetMs": 2991,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_133_45716",
+              "offsetMs": 285457,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3022,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_134_45666",
+              "offsetMs": 286285,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 3000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_135_45666",
+              "offsetMs": 287375,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 3000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_141_45716",
+              "offsetMs": 288444,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2984,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_142_45690",
+              "offsetMs": 290126,
+              "actionId": 45690,
+              "name": "前照光",
+              "castMs": 5981,
+              "impactOffsetMs": 5981,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_143_45716",
+              "offsetMs": 291471,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3475,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_144_45716",
+              "offsetMs": 294455,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3032,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_145_45716",
+              "offsetMs": 297481,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2985,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_146_45692",
+              "offsetMs": 298025,
+              "actionId": 45692,
+              "name": "前照光",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_147_45688",
+              "offsetMs": 298590,
+              "actionId": 45689,
+              "name": "雷电吐息",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_149_45716",
+              "offsetMs": 300467,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_150_47527",
+              "offsetMs": 303458,
+              "actionId": 47527,
+              "name": "魔法阵展开",
+              "castMs": 1969,
+              "impactOffsetMs": 1969,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_151_45657",
+              "offsetMs": 314312,
+              "actionId": 45657,
+              "name": "雷光雨",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_152_45713",
+              "offsetMs": 315755,
+              "actionId": 45713,
+              "name": "雷光雨",
+              "castMs": 2675,
+              "impactOffsetMs": 2675,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_153_45714",
+              "offsetMs": 318516,
+              "actionId": 45714,
+              "name": "重雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_155_45656",
+              "offsetMs": 322513,
+              "actionId": 45656,
+              "name": "雷光雨",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_156_45713",
+              "offsetMs": 328539,
+              "actionId": 45713,
+              "name": "雷光雨",
+              "castMs": 2684,
+              "impactOffsetMs": 2684,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_157_45714",
+              "offsetMs": 331302,
+              "actionId": 45714,
+              "name": "重雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p1_ev_159_45657",
+              "offsetMs": 331662,
+              "actionId": 45657,
+              "name": "雷光雨",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_160_45713",
+              "offsetMs": 342530,
+              "actionId": 45713,
+              "name": "雷光雨",
+              "castMs": 2676,
+              "impactOffsetMs": 2676,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_161_45714",
+              "offsetMs": 345294,
+              "actionId": 45714,
+              "name": "重雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_163_45716",
+              "offsetMs": 348297,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_164_45687",
+              "offsetMs": 349015,
+              "actionId": 45687,
+              "name": "雷电吐息",
+              "castMs": 5974,
+              "impactOffsetMs": 5974,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_165_45700",
+              "offsetMs": 351315,
+              "actionId": 45700,
+              "name": "脱轨捶打",
+              "castMs": 10971,
+              "impactOffsetMs": 5973,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_167_45691",
+              "offsetMs": 355167,
+              "actionId": 45691,
+              "name": "前照光",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_168_45706",
+              "offsetMs": 358400,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_169_45706",
+              "offsetMs": 359382,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_170_45706",
+              "offsetMs": 360362,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_171_45707",
+              "offsetMs": 361343,
+              "actionId": 45707,
+              "name": "脱轨捶打",
+              "castMs": 495,
+              "impactOffsetMs": 495,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_172_45711",
+              "offsetMs": 363571,
+              "actionId": 45711,
+              "name": "脱轨",
+              "castMs": 5090,
+              "impactOffsetMs": 4997,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_174_45716",
+              "offsetMs": 370699,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2990,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_175_45716",
+              "offsetMs": 373733,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3478,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_176_45655",
+              "offsetMs": 373783,
+              "actionId": 45655,
+              "name": "unknown_b257",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_177_45716",
+              "offsetMs": 376719,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3031,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_178_45668",
+              "offsetMs": 378863,
+              "actionId": 45668,
+              "name": "念动反应",
+              "castMs": 6958,
+              "impactOffsetMs": 6958,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_179_45716",
+              "offsetMs": 379710,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2987,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_180_45669",
+              "offsetMs": 381889,
+              "actionId": 45669,
+              "name": "掉落",
+              "castMs": 5002,
+              "impactOffsetMs": 5002,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_181_45666",
+              "offsetMs": 384328,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 2988,
+              "impactOffsetMs": 2988,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_182_45665",
+              "offsetMs": 386162,
+              "actionId": 45665,
+              "name": "雷光一闪",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_183_45716",
+              "offsetMs": 386379,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3484,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_184_45669",
+              "offsetMs": 386879,
+              "actionId": 45669,
+              "name": "掉落",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_185_45716",
+              "offsetMs": 389369,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3477,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_186_45666",
+              "offsetMs": 390129,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 3000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_193_45716",
+              "offsetMs": 392355,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3035,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_194_45668",
+              "offsetMs": 393917,
+              "actionId": 45668,
+              "name": "念动反应",
+              "castMs": 6961,
+              "impactOffsetMs": 6961,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_195_45716",
+              "offsetMs": 396869,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_196_45669",
+              "offsetMs": 396948,
+              "actionId": 45669,
+              "name": "掉落",
+              "castMs": 5000,
+              "impactOffsetMs": 5000,
+              "kind": "MultiHit",
+              "damageType": "Physical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_197_45716",
+              "offsetMs": 400438,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_198_45660",
+              "offsetMs": 401265,
+              "actionId": 45660,
+              "name": "雷电爆发",
+              "castMs": 4998,
+              "impactOffsetMs": 4998,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_199_45669",
+              "offsetMs": 401934,
+              "actionId": 45669,
+              "name": "掉落",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_201_45716",
+              "offsetMs": 404899,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2990,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_202_45715",
+              "offsetMs": 406348,
+              "actionId": 45715,
+              "name": "雷电爆发",
+              "castMs": 500,
+              "impactOffsetMs": 496,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_204_45716",
+              "offsetMs": 409427,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3474,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_205_45668",
+              "offsetMs": 410086,
+              "actionId": 45668,
+              "name": "念动反应",
+              "castMs": 6959,
+              "impactOffsetMs": 6959,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_206_45716",
+              "offsetMs": 412457,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3028,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_207_45669",
+              "offsetMs": 413115,
+              "actionId": 45669,
+              "name": "掉落",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_208_45716",
+              "offsetMs": 415439,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2987,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_209_45666",
+              "offsetMs": 415538,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 2990,
+              "impactOffsetMs": 2990,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_210_45665",
+              "offsetMs": 417399,
+              "actionId": 45665,
+              "name": "雷光一闪",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_211_45669",
+              "offsetMs": 418111,
+              "actionId": 45669,
+              "name": "掉落",
+              "castMs": 4997,
+              "impactOffsetMs": 4997,
+              "kind": "MultiHit",
+              "damageType": "Physical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_215_45716",
+              "offsetMs": 418468,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3476,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_216_45666",
+              "offsetMs": 421372,
+              "actionId": 45666,
+              "name": "雷光一闪",
+              "castMs": 3000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_223_45716",
+              "offsetMs": 422127,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_224_45716",
+              "offsetMs": 425155,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_225_45701",
+              "offsetMs": 428221,
+              "actionId": 45701,
+              "name": "脱轨捶打",
+              "castMs": 11991,
+              "impactOffsetMs": 5969,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_227_45716",
+              "offsetMs": 428581,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_228_45706",
+              "offsetMs": 435300,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "High"
+            },
+            {
+              "id": "p1_ev_229_45706",
+              "offsetMs": 436285,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_230_45706",
+              "offsetMs": 437260,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_231_45706",
+              "offsetMs": 438238,
+              "actionId": 45706,
+              "name": "脱轨捶打",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_232_45707",
+              "offsetMs": 439220,
+              "actionId": 45707,
+              "name": "脱轨捶打",
+              "castMs": 496,
+              "impactOffsetMs": 496,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Lethal"
+            },
+            {
+              "id": "p1_ev_233_45711",
+              "offsetMs": 440867,
+              "actionId": 45711,
+              "name": "脱轨",
+              "castMs": 5088,
+              "impactOffsetMs": 4998,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_235_45716",
+              "offsetMs": 443388,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3031,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_236_45716",
+              "offsetMs": 446394,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 2983,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_237_45716",
+              "offsetMs": 449405,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 3473,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_238_45655",
+              "offsetMs": 451073,
+              "actionId": 45655,
+              "name": "unknown_b257",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_239_45716",
+              "offsetMs": 459815,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p1_ev_240_45716",
+              "offsetMs": 462968,
+              "actionId": 45716,
+              "name": "unknown_b294",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            }
+          ],
+          "transitions": [
+            {
+              "targetPhaseId": "p2",
+              "priority": 10,
+              "trigger": {
+                "kind": "hp-below",
+                "hpPercent": 99.9
+              }
+            },
+            {
+              "targetPhaseId": "p2",
+              "priority": 5,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45628
+              }
+            }
+          ],
+          "syncPoints": [
+            {
+              "expectedOffsetMs": 1910,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45716
+              }
+            },
+            {
+              "expectedOffsetMs": 13943,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45716
+              }
+            },
+            {
+              "expectedOffsetMs": 27980,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45716
+              }
+            },
+            {
+              "expectedOffsetMs": 40058,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45679
+              }
+            },
+            {
+              "expectedOffsetMs": 57073,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45641
+              }
+            },
+            {
+              "expectedOffsetMs": 67148,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45628
+              }
+            },
+            {
+              "expectedOffsetMs": 79356,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45681
+              }
+            },
+            {
+              "expectedOffsetMs": 90229,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45716
+              }
+            },
+            {
+              "expectedOffsetMs": 100341,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45716
+              }
+            },
+            {
+              "expectedOffsetMs": 114868,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45716
+              }
+            },
+            {
+              "expectedOffsetMs": 125464,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45641
+              }
+            },
+            {
+              "expectedOffsetMs": 136558,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45715
+              }
+            },
+            {
+              "expectedOffsetMs": 152917,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45639
+              }
+            },
+            {
+              "expectedOffsetMs": 175188,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45693
+              }
+            },
+            {
+              "expectedOffsetMs": 191034,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45693
+              }
+            }
+          ]
+        },
+        {
+          "id": "p2",
+          "name": "Phase 2",
+          "events": [],
+          "syncPoints": [
+            {
+              "expectedOffsetMs": 0,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 45628
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "evidence": [
+    {
+      "kind": "fflogs-kill-buckets",
+      "claim": "Analyzed 9 fight logs across kill-time buckets (fast=3, median=3, slow=3).",
+      "sources": [
+        "pWY3MLhn2yDcG6jt:13",
+        "zdWFHCwDA3BKn4kQ:14",
+        "pFf7Db3qYc1HKgah:5",
+        "BJ6yWtwFMAvqnP2k:20",
+        "mbF2hVv4yRK9WTj7:7",
+        "JvDAa1frnHT76xcG:2",
+        "wrqmKZpHPV8Ndvbc:5",
+        "h6DPdgYmQZM8J4ka:10",
+        "RtJg7CQdDHnGKWqB:4"
+      ],
+      "metrics": {
+        "fastCount": 3,
+        "maxDurationMs": 514818,
+        "medianCount": 3,
+        "medianDurationMs": 495129,
+        "minDurationMs": 453827,
+        "slowCount": 3,
+        "totalFights": 9
+      }
+    },
+    {
+      "kind": "phase-split",
+      "claim": "Split at E*=Turret Crossing: sigma_t=10736ms, sigma_hp=0.00%, hpThreshold=99.9%.",
+      "metrics": {
+        "corrKillTime": 0.69,
+        "hpThresholdPercent": 99.9,
+        "sigmaHpPercent": 0,
+        "sigmaTimeMs": 10736.344
+      }
+    },
+    {
+      "kind": "post-processing",
+      "claim": "Dropped universal auto-attacks (actionId 48039), de-duplicated co-timed casts within 250ms, renamed abilities and filled cast times from CN game data.",
+      "metrics": {
+        "keptEvents": 209
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "inferred-downtime",
+      "kind": "downtime-source",
+      "detail": "Some logs lack targetabilityupdate events; downtime was inferred from >=4000ms merged all-party attack/damage gaps.",
+      "currentDefault": "Modelled merged party gaps as untargetable segments."
+    }
+  ],
+  "contentId": 1077,
+  "patch": "7.4"
+}

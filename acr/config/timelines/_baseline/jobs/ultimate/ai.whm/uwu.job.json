@@ -1,0 +1,899 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.whm",
+  "id": "whitemage-uwu",
+  "title": "WhiteMage 究极神兵绝境战",
+  "encounterId": "uwu",
+  "encounterHash": "94d555b792c238d8",
+  "burstPlan": {
+    "windows": [
+      {
+        "startMs": 5000,
+        "endMs": 20000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 5000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 125000,
+        "endMs": 140000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 125000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 245000,
+        "endMs": 260000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 245000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 365000,
+        "endMs": 380000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 365000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 485000,
+        "endMs": 500000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 485000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 605000,
+        "endMs": 620000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 605000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 725000,
+        "endMs": 740000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 725000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      }
+    ]
+  },
+  "mitigationPlan": [
+    {
+      "id": "mit-1-p1_ev_1_870",
+      "eventId": "p1_ev_1_870",
+      "phaseId": "p1",
+      "offsetMs": 3802,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-2-p1_ev_6_11074",
+      "eventId": "p1_ev_6_11074",
+      "phaseId": "p1",
+      "offsetMs": 11000,
+      "leadMs": 3000,
+      "command": "mit.party.temperance",
+      "actionKey": "temperance",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-3-p1_ev_17_11077",
+      "eventId": "p1_ev_17_11077",
+      "phaseId": "p1",
+      "offsetMs": 27413,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-4-p1_ev_22_11077",
+      "eventId": "p1_ev_22_11077",
+      "phaseId": "p1",
+      "offsetMs": 36510,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-5-p1_ev_28_11092",
+      "eventId": "p1_ev_28_11092",
+      "phaseId": "p1",
+      "offsetMs": 39004,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-6-p1_ev_56_11093",
+      "eventId": "p1_ev_56_11093",
+      "phaseId": "p1",
+      "offsetMs": 73928,
+      "leadMs": 3000,
+      "command": "mit.party.liturgy",
+      "actionKey": "liturgy-of-the-bell",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-7-p1_ev_60_870",
+      "eventId": "p1_ev_60_870",
+      "phaseId": "p1",
+      "offsetMs": 88232,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-8-p1_ev_70_11083",
+      "eventId": "p1_ev_70_11083",
+      "phaseId": "p1",
+      "offsetMs": 99953,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-9-p1_ev_88_11088",
+      "eventId": "p1_ev_88_11088",
+      "phaseId": "p1",
+      "offsetMs": 125462,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-10-p1_ev_97_11105",
+      "eventId": "p1_ev_97_11105",
+      "phaseId": "p1",
+      "offsetMs": 138705,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-11-p1_ev_119_11089",
+      "eventId": "p1_ev_119_11089",
+      "phaseId": "p1",
+      "offsetMs": 170139,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-12-p1_ev_148_11089",
+      "eventId": "p1_ev_148_11089",
+      "phaseId": "p1",
+      "offsetMs": 198865,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-13-p1_ev_155_11102",
+      "eventId": "p1_ev_155_11102",
+      "phaseId": "p1",
+      "offsetMs": 208912,
+      "leadMs": 3000,
+      "command": "mit.party.temperance",
+      "actionKey": "temperance",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-14-p1_ev_159_11089",
+      "eventId": "p1_ev_159_11089",
+      "phaseId": "p1",
+      "offsetMs": 219638,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-15-p1_ev_184_11152",
+      "eventId": "p1_ev_184_11152",
+      "phaseId": "p1",
+      "offsetMs": 250627,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-16-p1_ev_188_11106",
+      "eventId": "p1_ev_188_11106",
+      "phaseId": "p1",
+      "offsetMs": 261801,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-17-p1_ev_189_11107",
+      "eventId": "p1_ev_189_11107",
+      "phaseId": "p1",
+      "offsetMs": 264930,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-18-p1_ev_199_11110",
+      "eventId": "p1_ev_199_11110",
+      "phaseId": "p1",
+      "offsetMs": 275308,
+      "leadMs": 3000,
+      "command": "mit.party.liturgy",
+      "actionKey": "liturgy-of-the-bell",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-19-p1_ev_216_11119",
+      "eventId": "p1_ev_216_11119",
+      "phaseId": "p1",
+      "offsetMs": 291185,
+      "leadMs": 2500,
+      "command": "util.anti_kb",
+      "actionKey": "surecast",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-20-p1_ev_241_872",
+      "eventId": "p1_ev_241_872",
+      "phaseId": "p1",
+      "offsetMs": 303158,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-21-p1_ev_268_11110",
+      "eventId": "p1_ev_268_11110",
+      "phaseId": "p1",
+      "offsetMs": 329579,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-22-p1_ev_298_11106",
+      "eventId": "p1_ev_298_11106",
+      "phaseId": "p1",
+      "offsetMs": 362523,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-23-p1_ev_300_11107",
+      "eventId": "p1_ev_300_11107",
+      "phaseId": "p1",
+      "offsetMs": 367163,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-24-p1_ev_305_11509",
+      "eventId": "p1_ev_305_11509",
+      "phaseId": "p1",
+      "offsetMs": 391781,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-25-p1_ev_343_11147",
+      "eventId": "p1_ev_343_11147",
+      "phaseId": "p1",
+      "offsetMs": 432675,
+      "leadMs": 3000,
+      "command": "mit.party.temperance",
+      "actionKey": "temperance",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-26-p1_ev_354_11143",
+      "eventId": "p1_ev_354_11143",
+      "phaseId": "p1",
+      "offsetMs": 477444,
+      "leadMs": 3000,
+      "command": "mit.party.liturgy",
+      "actionKey": "liturgy-of-the-bell",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-27-p1_ev_357_11131",
+      "eventId": "p1_ev_357_11131",
+      "phaseId": "p1",
+      "offsetMs": 486936,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-28-p1_ev_359_11130",
+      "eventId": "p1_ev_359_11130",
+      "phaseId": "p1",
+      "offsetMs": 494908,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-29-p1_ev_365_11087",
+      "eventId": "p1_ev_365_11087",
+      "phaseId": "p1",
+      "offsetMs": 509721,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-30-p1_ev_372_11120",
+      "eventId": "p1_ev_372_11120",
+      "phaseId": "p1",
+      "offsetMs": 518208,
+      "leadMs": 2500,
+      "command": "util.anti_kb",
+      "actionKey": "surecast",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-31-p1_ev_442_11092",
+      "eventId": "p1_ev_442_11092",
+      "phaseId": "p1",
+      "offsetMs": 564243,
+      "leadMs": 3000,
+      "command": "mit.party.temperance",
+      "actionKey": "temperance",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-32-p1_ev_450_11131",
+      "eventId": "p1_ev_450_11131",
+      "phaseId": "p1",
+      "offsetMs": 569413,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-33-p1_ev_456_11130",
+      "eventId": "p1_ev_456_11130",
+      "phaseId": "p1",
+      "offsetMs": 571325,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-34-p1_ev_492_11137",
+      "eventId": "p1_ev_492_11137",
+      "phaseId": "p1",
+      "offsetMs": 596350,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-35-p1_ev_525_11085",
+      "eventId": "p1_ev_525_11085",
+      "phaseId": "p1",
+      "offsetMs": 623414,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-36-p1_ev_544_11298",
+      "eventId": "p1_ev_544_11298",
+      "phaseId": "p1",
+      "offsetMs": 638934,
+      "leadMs": 2500,
+      "command": "util.anti_kb",
+      "actionKey": "surecast",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-37-p1_ev_550_11127",
+      "eventId": "p1_ev_550_11127",
+      "phaseId": "p1",
+      "offsetMs": 647217,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-38-p1_ev_591_11081",
+      "eventId": "p1_ev_591_11081",
+      "phaseId": "p1",
+      "offsetMs": 672054,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-39-p1_ev_592_11075",
+      "eventId": "p1_ev_592_11075",
+      "phaseId": "p1",
+      "offsetMs": 672733,
+      "leadMs": 3000,
+      "command": "mit.party.liturgy",
+      "actionKey": "liturgy-of-the-bell",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-40-p1_ev_601_11147",
+      "eventId": "p1_ev_601_11147",
+      "phaseId": "p1",
+      "offsetMs": 682126,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-41-p1_ev_609_11145",
+      "eventId": "p1_ev_609_11145",
+      "phaseId": "p1",
+      "offsetMs": 700525,
+      "leadMs": 3000,
+      "command": "mit.party.temperance",
+      "actionKey": "temperance",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-42-p1_ev_613_11127",
+      "eventId": "p1_ev_613_11127",
+      "phaseId": "p1",
+      "offsetMs": 704178,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-43-p1_ev_632_11127",
+      "eventId": "p1_ev_632_11127",
+      "phaseId": "p1",
+      "offsetMs": 736587,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-44-p1_ev_636_11103",
+      "eventId": "p1_ev_636_11103",
+      "phaseId": "p1",
+      "offsetMs": 739940,
+      "leadMs": 2500,
+      "command": "mit.ally.aquaveil",
+      "actionKey": "aquaveil",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-45-p1_ev_645_11102",
+      "eventId": "p1_ev_645_11102",
+      "phaseId": "p1",
+      "offsetMs": 747967,
+      "leadMs": 2500,
+      "command": "mit.party.plenary",
+      "actionKey": "plenary-indulgence",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-46-p1_ev_669_11127",
+      "eventId": "p1_ev_669_11127",
+      "phaseId": "p1",
+      "offsetMs": 767956,
+      "leadMs": 2500,
+      "command": "mit.ally.benison",
+      "actionKey": "divine-benison",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 7 burst windows and 0 downtime holds (cycle=120000ms, potionPreferredMin=[0,6]).",
+      "sources": null,
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 46 mitigation entries across 1 phase(s) with shortest-path CD & exclusivity verification.",
+      "sources": null,
+      "metrics": null
+    },
+    {
+      "kind": "job-guide",
+      "claim": "Mitigation/burst advice cross-checked against public job guides; see acr/config/timelines/guides/ai.whm.md.",
+      "sources": [
+        "https://na.finalfantasyxiv.com/jobguide/whitemage/",
+        "https://www.icy-veins.com/ffxiv/white-mage-guide",
+        "https://www.522gg.com/photo_raiders/1026096.html",
+        "https://eu.finalfantasyxiv.com/lodestone/character/1663791/blog/5643122/",
+        "https://topgamecarry.com/guides/ffxiv-scholar-job-guide/"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_ev_220_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@293375ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_227_11119",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@295703ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_230_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@297894ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_255_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@318765ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_257_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@320955ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_262_11298",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@322966ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_276_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@347413ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_279_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@349605ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_285_11298",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@351619ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_304_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@389376ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_321_11121",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@400483ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_324_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@402665ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_333_11298",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@404671ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_373_11298",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@524887ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_376_11121",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@526752ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_383_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@528939ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_387_11298",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@530948ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_412_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@546307ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_421_11134",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@550656ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_426_11135",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@552930ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_444_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@565176ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_465_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@576960ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_469_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@579147ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_470_11298",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@581152ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_479_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@588661ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_513_11298",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@611119ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_520_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@619505ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_539_11121",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@634737ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_540_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@636925ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_549_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@646265ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_587_11120",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '地裂' (p1@671725ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_631_11093",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '大气爆发' (p1@736225ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_33_11080",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '烈风刃' (p1@49374ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_40_11080",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '烈风刃' (p1@55503ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_46_11189",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '超级气旋' (p1@60906ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_110_11102",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '地狱之火炎' (p1@145951ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_511_11137",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '以太炸弹' (p1@609757ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_514_11143",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '魔导核爆' (p1@612785ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_561_11083",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '寒风之歌' (p1@652287ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    }
+  ]
+}

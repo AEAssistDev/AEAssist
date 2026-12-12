@@ -158,6 +158,11 @@ internal static class UpdatePlanner
             baseDirectory = layout.AcrRootDirectory;
             relative = normalized["ACR/".Length..];
         }
+        else if (normalized.StartsWith("Timelines/", StringComparison.Ordinal))
+        {
+            baseDirectory = layout.TimelinesDirectory;
+            relative = normalized["Timelines/".Length..];
+        }
         else
         {
             throw new ArgumentException($"Path '{path}' is outside the managed roots.", nameof(path));

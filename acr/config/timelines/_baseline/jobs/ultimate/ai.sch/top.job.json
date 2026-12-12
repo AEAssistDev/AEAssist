@@ -1,0 +1,946 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.sch",
+  "id": "scholar-top",
+  "title": "Scholar 欧米茄绝境验证战",
+  "encounterId": "top",
+  "encounterHash": "9f7f49257fe319ef",
+  "burstPlan": {
+    "windows": [
+      {
+        "startMs": 5000,
+        "endMs": 20000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 5000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 125000,
+        "endMs": 140000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 125000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 245000,
+        "endMs": 260000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 245000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 365000,
+        "endMs": 380000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 365000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 485000,
+        "endMs": 500000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 485000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 605000,
+        "endMs": 620000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 605000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 725000,
+        "endMs": 740000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 725000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 799234,
+        "endMs": 855427,
+        "mode": "forbidden",
+        "phaseId": "p1",
+        "offsetMs": 799234,
+        "action": "hold-resume",
+        "reason": "downtime-overlap",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 855427,
+        "endMs": 870427,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 855427,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 975427,
+        "endMs": 990427,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 975427,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 1095427,
+        "endMs": 1110427,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 1095427,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      }
+    ]
+  },
+  "mitigationPlan": [
+    {
+      "id": "mit-1-p2_ev_1_31648",
+      "eventId": "p2_ev_1_31648",
+      "phaseId": "p1",
+      "offsetMs": 0,
+      "leadMs": 0,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-2-p1_ev_15_31496",
+      "eventId": "p1_ev_15_31496",
+      "phaseId": "p1",
+      "offsetMs": 29210,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-3-p1_ev_29_31497",
+      "eventId": "p1_ev_29_31497",
+      "phaseId": "p1",
+      "offsetMs": 56097,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-4-p1_ev_43_31503",
+      "eventId": "p1_ev_43_31503",
+      "phaseId": "p1",
+      "offsetMs": 81373,
+      "leadMs": 3000,
+      "command": "mit.party.seraph",
+      "actionKey": "summon-seraph",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-5-p1_ev_162_31504",
+      "eventId": "p1_ev_162_31504",
+      "phaseId": "p1",
+      "offsetMs": 108074,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-6-p1_ev_164_31504",
+      "eventId": "p1_ev_164_31504",
+      "phaseId": "p1",
+      "offsetMs": 110149,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-7-p1_ev_180_32362",
+      "eventId": "p1_ev_180_32362",
+      "phaseId": "p1",
+      "offsetMs": 134465,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-8-p1_ev_201_31535",
+      "eventId": "p1_ev_201_31535",
+      "phaseId": "p1",
+      "offsetMs": 172693,
+      "leadMs": 3000,
+      "command": "mit.party.expedient",
+      "actionKey": "expedient",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-9-p1_ev_217_31536",
+      "eventId": "p1_ev_217_31536",
+      "phaseId": "p1",
+      "offsetMs": 184205,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-10-p1_ev_227_31743",
+      "eventId": "p1_ev_227_31743",
+      "phaseId": "p1",
+      "offsetMs": 199532,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-11-p1_ev_240_31542",
+      "eventId": "p1_ev_240_31542",
+      "phaseId": "p1",
+      "offsetMs": 221392,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-12-p1_ev_248_31538",
+      "eventId": "p1_ev_248_31538",
+      "phaseId": "p1",
+      "offsetMs": 235419,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-13-p1_ev_254_31524",
+      "eventId": "p1_ev_254_31524",
+      "phaseId": "p1",
+      "offsetMs": 244383,
+      "leadMs": 3000,
+      "command": "mit.party.fey_illumination",
+      "actionKey": "fey-illumination",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-14-p1_ev_275_31571",
+      "eventId": "p1_ev_275_31571",
+      "phaseId": "p1",
+      "offsetMs": 296631,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-15-p1_ev_278_31572",
+      "eventId": "p1_ev_278_31572",
+      "phaseId": "p1",
+      "offsetMs": 296631,
+      "leadMs": 3000,
+      "command": "mit.party.seraph",
+      "actionKey": "summon-seraph",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-16-p1_ev_284_31573",
+      "eventId": "p1_ev_284_31573",
+      "phaseId": "p1",
+      "offsetMs": 304840,
+      "leadMs": 3000,
+      "command": "mit.party.seraphism",
+      "actionKey": "seraphism",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-17-p1_ev_289_31744",
+      "eventId": "p1_ev_289_31744",
+      "phaseId": "p1",
+      "offsetMs": 312883,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-18-p1_ev_291_31744",
+      "eventId": "p1_ev_291_31744",
+      "phaseId": "p1",
+      "offsetMs": 315902,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-19-p1_ev_297_31574",
+      "eventId": "p1_ev_297_31574",
+      "phaseId": "p1",
+      "offsetMs": 333951,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-20-p1_ev_319_31574",
+      "eventId": "p1_ev_319_31574",
+      "phaseId": "p1",
+      "offsetMs": 355005,
+      "leadMs": 3000,
+      "command": "mit.party.expedient",
+      "actionKey": "expedient",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-21-p1_ev_325_31744",
+      "eventId": "p1_ev_325_31744",
+      "phaseId": "p1",
+      "offsetMs": 358763,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-22-p1_ev_337_31574",
+      "eventId": "p1_ev_337_31574",
+      "phaseId": "p1",
+      "offsetMs": 376052,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-23-p1_ev_344_31744",
+      "eventId": "p1_ev_344_31744",
+      "phaseId": "p1",
+      "offsetMs": 378108,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-24-p1_ev_371_31744",
+      "eventId": "p1_ev_371_31744",
+      "phaseId": "p1",
+      "offsetMs": 409007,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-25-p1_ev_372_31588",
+      "eventId": "p1_ev_372_31588",
+      "phaseId": "p1",
+      "offsetMs": 410326,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-26-p1_ev_378_31597",
+      "eventId": "p1_ev_378_31597",
+      "phaseId": "p1",
+      "offsetMs": 439875,
+      "leadMs": 3000,
+      "command": "mit.party.seraph",
+      "actionKey": "summon-seraph",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-27-p1_ev_407_31616",
+      "eventId": "p1_ev_407_31616",
+      "phaseId": "p1",
+      "offsetMs": 470217,
+      "leadMs": 3000,
+      "command": "mit.party.fey_illumination",
+      "actionKey": "fey-illumination",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-28-p1_ev_454_31620",
+      "eventId": "p1_ev_454_31620",
+      "phaseId": "p1",
+      "offsetMs": 490481,
+      "leadMs": 3000,
+      "command": "mit.party.seraphism",
+      "actionKey": "seraphism",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-29-p1_ev_467_31612",
+      "eventId": "p1_ev_467_31612",
+      "phaseId": "p1",
+      "offsetMs": 505651,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-30-p1_ev_470_33196",
+      "eventId": "p1_ev_470_33196",
+      "phaseId": "p1",
+      "offsetMs": 525190,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-31-p1_ev_471_31489",
+      "eventId": "p1_ev_471_31489",
+      "phaseId": "p1",
+      "offsetMs": 533325,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-32-p1_ev_474_31624",
+      "eventId": "p1_ev_474_31624",
+      "phaseId": "p1",
+      "offsetMs": 541910,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-33-p1_ev_477_31587",
+      "eventId": "p1_ev_477_31587",
+      "phaseId": "p1",
+      "offsetMs": 568173,
+      "leadMs": 3000,
+      "command": "mit.party.expedient",
+      "actionKey": "expedient",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-34-p1_ev_524_31597",
+      "eventId": "p1_ev_524_31597",
+      "phaseId": "p1",
+      "offsetMs": 580420,
+      "leadMs": 3000,
+      "command": "mit.party.seraph",
+      "actionKey": "summon-seraph",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-35-p1_ev_547_33196",
+      "eventId": "p1_ev_547_33196",
+      "phaseId": "p1",
+      "offsetMs": 607360,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-36-p1_ev_552_31489",
+      "eventId": "p1_ev_552_31489",
+      "phaseId": "p1",
+      "offsetMs": 615509,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-37-p1_ev_556_32788",
+      "eventId": "p1_ev_556_32788",
+      "phaseId": "p1",
+      "offsetMs": 624110,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-38-p1_ev_564_31604",
+      "eventId": "p1_ev_564_31604",
+      "phaseId": "p1",
+      "offsetMs": 651469,
+      "leadMs": 3000,
+      "command": "mit.party.fey_illumination",
+      "actionKey": "fey-illumination",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-39-p1_ev_605_31626",
+      "eventId": "p1_ev_605_31626",
+      "phaseId": "p1",
+      "offsetMs": 689252,
+      "leadMs": 3000,
+      "command": "mit.party.seraphism",
+      "actionKey": "seraphism",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-40-p1_ev_608_33197",
+      "eventId": "p1_ev_608_33197",
+      "phaseId": "p1",
+      "offsetMs": 696832,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-41-p1_ev_609_31490",
+      "eventId": "p1_ev_609_31490",
+      "phaseId": "p1",
+      "offsetMs": 704985,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-42-p1_ev_612_32789",
+      "eventId": "p1_ev_612_32789",
+      "phaseId": "p1",
+      "offsetMs": 713495,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-43-p1_ev_635_31626",
+      "eventId": "p1_ev_635_31626",
+      "phaseId": "p1",
+      "offsetMs": 754659,
+      "leadMs": 3000,
+      "command": "mit.party.seraph",
+      "actionKey": "summon-seraph",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-44-p1_ev_642_31641",
+      "eventId": "p1_ev_642_31641",
+      "phaseId": "p1",
+      "offsetMs": 769902,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-45-p1_ev_650_33197",
+      "eventId": "p1_ev_650_33197",
+      "phaseId": "p1",
+      "offsetMs": 780059,
+      "leadMs": 3000,
+      "command": "mit.ally.protraction",
+      "actionKey": "protraction",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-46-p1_ev_654_32626",
+      "eventId": "p1_ev_654_32626",
+      "phaseId": "p1",
+      "offsetMs": 806878,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-47-p1_ev_656_31649",
+      "eventId": "p1_ev_656_31649",
+      "phaseId": "p1",
+      "offsetMs": 869921,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-48-p1_ev_720_31655",
+      "eventId": "p1_ev_720_31655",
+      "phaseId": "p1",
+      "offsetMs": 907430,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-49-p1_ev_724_32223",
+      "eventId": "p1_ev_724_32223",
+      "phaseId": "p1",
+      "offsetMs": 914955,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-50-p1_ev_811_31659",
+      "eventId": "p1_ev_811_31659",
+      "phaseId": "p1",
+      "offsetMs": 944585,
+      "leadMs": 3000,
+      "command": "mit.party.fey_illumination",
+      "actionKey": "fey-illumination",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-51-p1_ev_821_31658",
+      "eventId": "p1_ev_821_31658",
+      "phaseId": "p1",
+      "offsetMs": 952913,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-52-p1_ev_871_31659",
+      "eventId": "p1_ev_871_31659",
+      "phaseId": "p1",
+      "offsetMs": 978401,
+      "leadMs": 3000,
+      "command": "mit.party.seraph",
+      "actionKey": "summon-seraph",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-53-p1_ev_887_31658",
+      "eventId": "p1_ev_887_31658",
+      "phaseId": "p1",
+      "offsetMs": 986728,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-54-p1_ev_982_31655",
+      "eventId": "p1_ev_982_31655",
+      "phaseId": "p1",
+      "offsetMs": 1021255,
+      "leadMs": 3000,
+      "command": "mit.ally.excogitation",
+      "actionKey": "excogitation",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-55-p1_ev_999_32699",
+      "eventId": "p1_ev_999_32699",
+      "phaseId": "p1",
+      "offsetMs": 1045709,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-56-p1_ev_1003_32699",
+      "eventId": "p1_ev_1003_32699",
+      "phaseId": "p1",
+      "offsetMs": 1046734,
+      "leadMs": 3000,
+      "command": "mit.party.seraphism",
+      "actionKey": "seraphism",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-57-p1_ev_1007_32699",
+      "eventId": "p1_ev_1007_32699",
+      "phaseId": "p1",
+      "offsetMs": 1051719,
+      "leadMs": 3000,
+      "command": "mit.party.expedient",
+      "actionKey": "expedient",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-58-p1_ev_1020_31670",
+      "eventId": "p1_ev_1020_31670",
+      "phaseId": "p1",
+      "offsetMs": 1070917,
+      "leadMs": 3000,
+      "command": "mit.party.fey_illumination",
+      "actionKey": "fey-illumination",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-59-p1_ev_1021_31670",
+      "eventId": "p1_ev_1021_31670",
+      "phaseId": "p1",
+      "offsetMs": 1087095,
+      "leadMs": 3000,
+      "command": "mit.party.sacred_soil",
+      "actionKey": "sacred-soil",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 10 burst windows and 1 downtime holds (cycle=120000ms, potionPreferredMin=[0,6]).",
+      "sources": null,
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 59 mitigation entries across 2 phase(s) with shortest-path CD & exclusivity verification.",
+      "sources": null,
+      "metrics": null
+    },
+    {
+      "kind": "job-guide",
+      "claim": "Mitigation/burst advice cross-checked against public job guides; see acr/config/timelines/guides/ai.sch.md.",
+      "sources": [
+        "https://na.finalfantasyxiv.com/jobguide/scholar/",
+        "https://eu.finalfantasyxiv.com/lodestone/character/35366267/blog/5713982/",
+        "https://topgamecarry.com/guides/ffxiv-scholar-job-guide/",
+        "https://eu.finalfantasyxiv.com/lodestone/character/1663791/blog/5643122/",
+        "https://na.finalfantasyxiv.com/jobguide/whitemage/"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_ev_19_31496",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster '冲击波' (p1@38163ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_25_31496",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster '冲击波' (p1@47137ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_651_31490",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster '太阳射线' (p1@788257ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_45_31502",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '跟踪导弹P' (p1@81373ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_146_31502",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '跟踪导弹P' (p1@99368ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_222_31742",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster 'attack' (p1@190085ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_538_31625",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '你好，近处世界' (p1@594045ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_539_33040",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '你好，远处世界' (p1@594045ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_562_31602",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '超能脉冲' (p1@651291ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_601_31625",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '你好，近处世界' (p1@688231ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_602_31602",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '超能脉冲' (p1@688275ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_631_33040",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '你好，远处世界' (p1@753634ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_633_31597",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '探测式波动炮' (p1@754079ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_645_33040",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '你好，远处世界' (p1@771641ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    }
+  ]
+}

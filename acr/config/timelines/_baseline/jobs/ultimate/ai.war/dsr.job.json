@@ -1,0 +1,911 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.war",
+  "id": "warrior-dsr",
+  "title": "Warrior 幻想龙诗绝境战",
+  "encounterId": "dsr",
+  "encounterHash": "b8c5b8f589abe5a7",
+  "burstPlan": {
+    "windows": [
+      {
+        "startMs": 5000,
+        "endMs": 20000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 5000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 65000,
+        "endMs": 80000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 65000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 125000,
+        "endMs": 140000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 125000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 185000,
+        "endMs": 200000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 185000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 245000,
+        "endMs": 260000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 245000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 305000,
+        "endMs": 320000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 305000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 365000,
+        "endMs": 380000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 365000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 425000,
+        "endMs": 440000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 425000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 485000,
+        "endMs": 500000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 485000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 545000,
+        "endMs": 560000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 545000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 605000,
+        "endMs": 620000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 605000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 665000,
+        "endMs": 680000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 665000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 725000,
+        "endMs": 740000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 725000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 785000,
+        "endMs": 800000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 785000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 845000,
+        "endMs": 860000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 845000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 905000,
+        "endMs": 920000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 905000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 965000,
+        "endMs": 980000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 965000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 1025000,
+        "endMs": 1040000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 1025000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 1085000,
+        "endMs": 1100000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 1085000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      }
+    ]
+  },
+  "mitigationPlan": [
+    {
+      "id": "mit-1-p1_ev_1_25531",
+      "eventId": "p1_ev_1_25531",
+      "phaseId": "p1",
+      "offsetMs": 4104,
+      "leadMs": 2000,
+      "command": "mit.ally.nascent_flash",
+      "actionKey": "nascent-flash",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-3-p1_ev_59_25565",
+      "eventId": "p1_ev_59_25565",
+      "phaseId": "p1",
+      "offsetMs": 59486,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-4-p1_ev_62_25297",
+      "eventId": "p1_ev_62_25297",
+      "phaseId": "p1",
+      "offsetMs": 59840,
+      "leadMs": 3000,
+      "command": "mit.self.vengeance",
+      "actionKey": "vengeance",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-5-p1_ev_83_25531",
+      "eventId": "p1_ev_83_25531",
+      "phaseId": "p1",
+      "offsetMs": 75134,
+      "leadMs": 2000,
+      "command": "mit.self.holmgang",
+      "actionKey": "holmgang",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-6-p1_ev_84_25543",
+      "eventId": "p1_ev_84_25543",
+      "phaseId": "p1",
+      "offsetMs": 77181,
+      "leadMs": 3000,
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-7-p1_ev_84_25543",
+      "eventId": "p1_ev_84_25543",
+      "phaseId": "p1",
+      "offsetMs": 77181,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-9-p1_ev_92_25571",
+      "eventId": "p1_ev_92_25571",
+      "phaseId": "p1",
+      "offsetMs": 112403,
+      "leadMs": 3000,
+      "command": "mit.party.shake_it_off",
+      "actionKey": "shake-it-off",
+      "scope": "party",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-10-p1_ev_174_25534",
+      "eventId": "p1_ev_174_25534",
+      "phaseId": "p1",
+      "offsetMs": 166121,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-11-p1_ev_178_26416",
+      "eventId": "p1_ev_178_26416",
+      "phaseId": "p1",
+      "offsetMs": 190306,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-13-p1_ev_183_26384",
+      "eventId": "p1_ev_183_26384",
+      "phaseId": "p1",
+      "offsetMs": 213478,
+      "leadMs": 2500,
+      "command": "mit.self.thrill",
+      "actionKey": "thrill-of-battle",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-14-p1_ev_202_26388",
+      "eventId": "p1_ev_202_26388",
+      "phaseId": "p1",
+      "offsetMs": 235177,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-15-p1_ev_210_26416",
+      "eventId": "p1_ev_210_26416",
+      "phaseId": "p1",
+      "offsetMs": 245872,
+      "leadMs": 3000,
+      "command": "mit.self.vengeance",
+      "actionKey": "vengeance",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-16-p1_ev_217_26396",
+      "eventId": "p1_ev_217_26396",
+      "phaseId": "p1",
+      "offsetMs": 267306,
+      "leadMs": 3000,
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-17-p1_ev_217_26396",
+      "eventId": "p1_ev_217_26396",
+      "phaseId": "p1",
+      "offsetMs": 267306,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-19-p1_ev_236_26811",
+      "eventId": "p1_ev_236_26811",
+      "phaseId": "p1",
+      "offsetMs": 322036,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-21-p1_ev_250_26811",
+      "eventId": "p1_ev_250_26811",
+      "phaseId": "p1",
+      "offsetMs": 340812,
+      "leadMs": 2500,
+      "command": "mit.self.thrill",
+      "actionKey": "thrill-of-battle",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-22-p1_ev_252_26815",
+      "eventId": "p1_ev_252_26815",
+      "phaseId": "p1",
+      "offsetMs": 344420,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-25-p1_ev_272_26820",
+      "eventId": "p1_ev_272_26820",
+      "phaseId": "p1",
+      "offsetMs": 367405,
+      "leadMs": 3000,
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-26-p1_ev_350_25369",
+      "eventId": "p1_ev_350_25369",
+      "phaseId": "p1",
+      "offsetMs": 426464,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-27-p1_ev_410_25316",
+      "eventId": "p1_ev_410_25316",
+      "phaseId": "p1",
+      "offsetMs": 441564,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-28-p1_ev_421_25531",
+      "eventId": "p1_ev_421_25531",
+      "phaseId": "p1",
+      "offsetMs": 485089,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-29-p1_ev_427_27530",
+      "eventId": "p1_ev_427_27530",
+      "phaseId": "p1",
+      "offsetMs": 511405,
+      "leadMs": 3000,
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-32-p1_ev_455_25542",
+      "eventId": "p1_ev_455_25542",
+      "phaseId": "p1",
+      "offsetMs": 525843,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-35-p1_ev_459_25541",
+      "eventId": "p1_ev_459_25541",
+      "phaseId": "p1",
+      "offsetMs": 545394,
+      "leadMs": 2000,
+      "command": "mit.self.holmgang",
+      "actionKey": "holmgang",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-36-p1_ev_493_25553",
+      "eventId": "p1_ev_493_25553",
+      "phaseId": "p1",
+      "offsetMs": 591336,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-37-p1_ev_495_25311",
+      "eventId": "p1_ev_495_25311",
+      "phaseId": "p1",
+      "offsetMs": 593780,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-38-p1_ev_504_25531",
+      "eventId": "p1_ev_504_25531",
+      "phaseId": "p1",
+      "offsetMs": 621639,
+      "leadMs": 2000,
+      "command": "mit.ally.nascent_flash",
+      "actionKey": "nascent-flash",
+      "scope": "ally",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-40-p1_ev_511_27946",
+      "eventId": "p1_ev_511_27946",
+      "phaseId": "p1",
+      "offsetMs": 658279,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-41-p1_ev_530_27946",
+      "eventId": "p1_ev_530_27946",
+      "phaseId": "p1",
+      "offsetMs": 674665,
+      "leadMs": 3000,
+      "command": "mit.self.vengeance",
+      "actionKey": "vengeance",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-42-p1_ev_542_27970",
+      "eventId": "p1_ev_542_27970",
+      "phaseId": "p1",
+      "offsetMs": 690257,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-43-p1_ev_550_27945",
+      "eventId": "p1_ev_550_27945",
+      "phaseId": "p1",
+      "offsetMs": 704517,
+      "leadMs": 3000,
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-44-p1_ev_550_27945",
+      "eventId": "p1_ev_550_27945",
+      "phaseId": "p1",
+      "offsetMs": 704517,
+      "leadMs": 2000,
+      "command": "mit.self.bloodwhetting",
+      "actionKey": "raw-intuition",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-47-p1_ev_591_27938",
+      "eventId": "p1_ev_591_27938",
+      "phaseId": "p1",
+      "offsetMs": 738916,
+      "leadMs": 2500,
+      "command": "mit.self.thrill",
+      "actionKey": "thrill-of-battle",
+      "scope": "self",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-48-p1_ev_615_27970",
+      "eventId": "p1_ev_615_27970",
+      "phaseId": "p1",
+      "offsetMs": 759559,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-51-p1_ev_645_27946",
+      "eventId": "p1_ev_645_27946",
+      "phaseId": "p1",
+      "offsetMs": 795161,
+      "leadMs": 3000,
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "scope": "self",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-52-p1_ev_649_27967",
+      "eventId": "p1_ev_649_27967",
+      "phaseId": "p1",
+      "offsetMs": 799720,
+      "leadMs": 3000,
+      "command": "mit.party.shake_it_off",
+      "actionKey": "shake-it-off",
+      "scope": "party",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-53-p1_ev_690_29752",
+      "eventId": "p1_ev_690_29752",
+      "phaseId": "p1",
+      "offsetMs": 858528,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-54-p1_ev_770_28057",
+      "eventId": "p1_ev_770_28057",
+      "phaseId": "p1",
+      "offsetMs": 917553,
+      "leadMs": 3000,
+      "command": "mit.party.shake_it_off",
+      "actionKey": "shake-it-off",
+      "scope": "party",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-55-p1_ev_777_28115",
+      "eventId": "p1_ev_777_28115",
+      "phaseId": "p1",
+      "offsetMs": 934529,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-56-p1_ev_869_28057",
+      "eventId": "p1_ev_869_28057",
+      "phaseId": "p1",
+      "offsetMs": 997581,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-57-p1_ev_873_28115",
+      "eventId": "p1_ev_873_28115",
+      "phaseId": "p1",
+      "offsetMs": 1014566,
+      "leadMs": 3000,
+      "command": "mit.party.shake_it_off",
+      "actionKey": "shake-it-off",
+      "scope": "party",
+      "exclusivityGroup": "war-shake-personal",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-58-p1_ev_936_28052",
+      "eventId": "p1_ev_936_28052",
+      "phaseId": "p1",
+      "offsetMs": 1060100,
+      "leadMs": 3000,
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 19 burst windows and 0 downtime holds (cycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": null,
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 58 mitigation entries across 1 phase(s) with shortest-path CD & exclusivity verification.",
+      "sources": null,
+      "metrics": null
+    },
+    {
+      "kind": "job-guide",
+      "claim": "Mitigation/burst advice cross-checked against public job guides; see acr/config/timelines/guides/ai.war.md.",
+      "sources": [
+        "https://na.finalfantasyxiv.com/jobguide/warrior",
+        "https://www.icy-veins.com/ffxiv/warrior-pve-tank-rotation-openers-abilities",
+        "https://www.bilibili.com/opus/1202225220940726281",
+        "https://bbs.nga.cn/read.php?tid=45909992"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_ev_64_25551",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '邪龙魔炎' (p1@59929ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_82_25542",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '古代爆震' (p1@65035ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_177_26377",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '灭绝之诗' (p1@185498ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_184_26388",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '暴君之瞳' (p1@213655ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_503_25542",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '古代爆震' (p1@609675ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_25_25549",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '百雷' (p1@43537ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_235_26810",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '苦闷怒嚎' (p1@321948ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_247_26817",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '核爆灾祸' (p1@338319ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_263_26820",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '幻象冲' (p1@357168ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_313_25368",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '冲击波' (p1@417367ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_329_25369",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '光翼闪' (p1@421423ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_476_25549",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '百雷' (p1@578186ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_523_27959",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '寒冰吐息' (p1@671641ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_565_27974",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '死亡轮回' (p1@721327ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_574_27975",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '死亡轮回' (p1@730978ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_598_29740",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '同归于尽之炎' (p1@743070ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_678_29156",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '冲击波' (p1@842791ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_733_28063",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '三剑一体' (p1@887073ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_739_28051",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '死亡轮回剑' (p1@893065ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_744_28052",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '死亡轮回剑' (p1@901153ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_763_28063",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '三剑一体' (p1@911562ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_823_28063",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '三剑一体' (p1@966032ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_836_28052",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '死亡轮回剑' (p1@980106ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_859_28063",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '三剑一体' (p1@991593ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_920_28063",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '三剑一体' (p1@1046026ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_929_28051",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '死亡轮回剑' (p1@1052013ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    }
+  ]
+}

@@ -140,9 +140,7 @@ internal sealed class StudioWorkspaceDiscovery
             return null;
 
         var searchDirs = new List<string>();
-        var encRoot = Path.Combine(TimelinesDir, "encounters");
-        if (Directory.Exists(encRoot))
-            searchDirs.Add(encRoot);
+        searchDirs.AddRange(RepoRoots("encounters"));
 
         var jobDir = Path.GetDirectoryName(Path.GetFullPath(jobPath));
         if (!string.IsNullOrEmpty(jobDir))
@@ -223,8 +221,7 @@ internal sealed class StudioWorkspaceDiscovery
         var items = new List<DiscoveredEncounterItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var encRoot = Path.Combine(TimelinesDir, "encounters");
-        if (Directory.Exists(encRoot))
+        foreach (var encRoot in RepoRoots("encounters"))
         {
             foreach (var file in EnumerateTimelineJsonFiles(encRoot))
             {
@@ -245,8 +242,7 @@ internal sealed class StudioWorkspaceDiscovery
         var items = new List<DiscoveredJobItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var jobsRoot = Path.Combine(TimelinesDir, "jobs");
-        if (Directory.Exists(jobsRoot))
+        foreach (var jobsRoot in RepoRoots("jobs"))
         {
             foreach (var file in EnumerateTimelineJsonFiles(jobsRoot))
             {
@@ -260,6 +256,27 @@ internal sealed class StudioWorkspaceDiscovery
 
         items.Sort(static (a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         return items;
+    }
+
+    // 时间轴按仓库分目录：根目录与每个仓库子目录（`_baseline`、第三方）都可能是 encounters/jobs 的父目录。
+    private IEnumerable<string> RepoRoots(string folderName)
+    {
+        var direct = Path.Combine(TimelinesDir, folderName);
+        if (Directory.Exists(direct))
+            yield return direct;
+
+        if (!Directory.Exists(TimelinesDir))
+            yield break;
+
+        foreach (var sub in Directory.EnumerateDirectories(TimelinesDir))
+        {
+            var name = Path.GetFileName(sub);
+            if (string.IsNullOrEmpty(name) || name.StartsWith('.'))
+                continue;
+            var repoFolder = Path.Combine(sub, folderName);
+            if (Directory.Exists(repoFolder))
+                yield return repoFolder;
+        }
     }
 
     private DiscoveredEncounterItem ReadDiscoveredEncounterItem(string filePath)

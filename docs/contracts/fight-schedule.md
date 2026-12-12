@@ -77,8 +77,9 @@
 ```text
 Schedules/m1s.json                       副本轴（schema 4，不含 burstWindows）
 Schedules/responses/m1s.json             应对轴（通用信封 burstWindows/scheduleHash + 职业专属字段）
-Timelines/encounters/{territoryId}/      独立副本轴（*.encounter.json）
-Timelines/jobs/{territoryId}/{acrId}/    双文件职业轴（*.job.json，通过 encounterId + encounterHash 绑定）+ 可选 scripts/*.cs
+Timelines/<repo>/encounters/{territoryId}/      独立副本轴（*.encounter.json；<repo> 见 timeline-repository-v1.md）
+Timelines/<repo>/jobs/{territoryId}/{acrId}/    双文件职业轴（*.job.json，通过 encounterId + encounterHash 绑定）+ 可选 scripts/*.cs
+Timelines/_baseline/                            官方仓库，其余子目录为第三方仓库
 ```
 
 1. **宿主与加载方（职业无关）**：`FightScheduleFile.Load`、`EncounterTimelineLoader.Load` 等调用 `TimelineResponseWindows.Bind(schedule, json, origin)`：

@@ -20,6 +20,7 @@ foreach ($required in @(
     (Join-Path $OssDir "Core\AEAssist4.dll"),
     (Join-Path $OssDir "Resources"),
     (Join-Path $OssDir "TimelineSkills"),
+    (Join-Path $OssDir "Timelines"),
     $AcrDir
 )) {
     if (-not (Test-Path $required)) {
@@ -59,7 +60,7 @@ Get-ChildItem -Path $LoaderDir -File |
     Copy-Item -Destination $PluginRoot -Force
 
 # 2. Core / Resources / TimelineSkills 取 OSS staging，保证与发布包一致。
-foreach ($name in @("Core", "Resources", "TimelineSkills")) {
+foreach ($name in @("Core", "Resources", "TimelineSkills", "Timelines")) {
     Copy-Item -Path (Join-Path $OssDir $name) -Destination $PluginRoot -Recurse -Force
 }
 

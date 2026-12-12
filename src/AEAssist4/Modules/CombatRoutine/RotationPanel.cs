@@ -30,9 +30,10 @@ internal sealed partial class RotationPanel
 
     internal static readonly string[] MainTabKeys =
     [
-        "combat.tab_overview",     // 概览与时间轴
-        "combat.tab_repositories", // ACR 仓库
-        "combat.tab_dev",          // 开发者
+        "combat.tab_overview",              // 概览与时间轴
+        "combat.tab_timeline_repositories", // 时间轴仓库
+        "combat.tab_repositories",          // ACR 仓库
+        "combat.tab_dev",                   // 开发者
     ];
 
     private readonly ICombatRoutineService _combatRoutine;
@@ -43,6 +44,7 @@ internal sealed partial class RotationPanel
     private readonly HotkeyCapture _hotkeyCapture;
     private readonly IMemApiIcon _icons;
     private readonly AcrRepositoryService? _repositoryService;
+    private readonly TimelineRepositoryService? _timelineRepositoryService;
     private readonly IRotationUiService? _uiService;
     private readonly IClock? _clock;
     private readonly RuntimePathLayout? _pathLayout;
@@ -54,7 +56,8 @@ internal sealed partial class RotationPanel
         IBindingDispatcher bindingDispatcher, Configuration configuration,
         IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture, IMemApiIcon icons,
         AcrRepositoryService? repositoryService = null, IRotationUiService? uiService = null,
-        IClock? clock = null, RuntimePathLayout? pathLayout = null)
+        IClock? clock = null, RuntimePathLayout? pathLayout = null,
+        TimelineRepositoryService? timelineRepositoryService = null)
     {
         _combatRoutine = combatRoutine;
         _rotationManager = rotationManager;
@@ -64,6 +67,7 @@ internal sealed partial class RotationPanel
         _hotkeyCapture = hotkeyCapture;
         _icons = icons;
         _repositoryService = repositoryService;
+        _timelineRepositoryService = timelineRepositoryService;
         _uiService = uiService;
         _clock = clock;
         _pathLayout = pathLayout;
@@ -497,10 +501,27 @@ internal sealed partial class RotationPanel
 
     private void OpenTimelineStudio(TimelineRuntimeStatus status)
     {
-        _studioLaunchError = null;
         var timelinesDir = !string.IsNullOrWhiteSpace(status.TimelinesRootDirectory)
             ? status.TimelinesRootDirectory
             : _pathLayout?.TimelinesDirectory ?? App.TimelinesDirectory;
+
+        string? encounter = null;
+        string? job = null;
+        if (!string.IsNullOrWhiteSpace(status.ActiveFilePath) && File.Exists(status.ActiveFilePath))
+        {
+            if (status.ActiveFilePath.EndsWith(".encounter.json", StringComparison.OrdinalIgnoreCase))
+                encounter = status.ActiveFilePath;
+            else if (status.ActiveFilePath.EndsWith(".job.json", StringComparison.OrdinalIgnoreCase))
+                job = status.ActiveFilePath;
+        }
+
+        OpenTimelineStudioDirectory(timelinesDir, encounter, job);
+    }
+
+    // 以指定时间轴目录启动编辑器；第三方仓库把仓库目录作为根，副本轴/职业轴都在其子目录里被发现。
+    private void OpenTimelineStudioDirectory(string? timelinesDir, string? encounterPath, string? jobPath)
+    {
+        _studioLaunchError = null;
         var skillsDir = !string.IsNullOrEmpty(_pathLayout?.TimelineSkillsDirectory)
             ? _pathLayout.TimelineSkillsDirectory
             : App.TimelineSkillsDirectory;
@@ -557,18 +578,15 @@ internal sealed partial class RotationPanel
                 startInfo.ArgumentList.Add(acrDir);
             }
 
-            if (!string.IsNullOrWhiteSpace(status.ActiveFilePath) && File.Exists(status.ActiveFilePath))
+            if (!string.IsNullOrWhiteSpace(encounterPath) && File.Exists(encounterPath))
             {
-                if (status.ActiveFilePath.EndsWith(".encounter.json", StringComparison.OrdinalIgnoreCase))
-                {
-                    startInfo.ArgumentList.Add("--encounter");
-                    startInfo.ArgumentList.Add(status.ActiveFilePath);
-                }
-                else if (status.ActiveFilePath.EndsWith(".job.json", StringComparison.OrdinalIgnoreCase))
-                {
-                    startInfo.ArgumentList.Add("--job");
-                    startInfo.ArgumentList.Add(status.ActiveFilePath);
-                }
+                startInfo.ArgumentList.Add("--encounter");
+                startInfo.ArgumentList.Add(encounterPath);
+            }
+            else if (!string.IsNullOrWhiteSpace(jobPath) && File.Exists(jobPath))
+            {
+                startInfo.ArgumentList.Add("--job");
+                startInfo.ArgumentList.Add(jobPath);
             }
 
             using var _ = Process.Start(startInfo);

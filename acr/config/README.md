@@ -1,9 +1,21 @@
 # acr/config 数据文件约定
 
-本目录存放时间轴生成器与离线校验器使用的职业能力档案。
+本目录存放时间轴生成器与离线校验器使用的职业能力档案与已生成的时间轴数据。
 
 ## 文件清单
 
 | 目录 | 用途 |
 |---|---|
-| `job-profiles/*.json` | 四职业（`bard` / `machinist` / `warrior` / `whitemage`）能力档案，供 `AEAssist4.Timeline.Validator` 生成和校验 `.job.json` 时间轴 |
+| `job-profiles/*.json` | 八职业（`bard` / `machinist` / `warrior` / `whitemage` / `paladin` / `scholar` / `samurai` / `blackmage`）能力档案，供 `AEAssist4.Timeline.Validator` 生成和校验 `.job.json` 时间轴 |
+| `timelines/` | 已生成的副本轴（`encounters/`）、职业应对轴（`jobs/`）、职业攻略（`guides/`）、可读报告（`reports/`）与再生成脚本（`tools/`），说明见 `timelines/README.md` |
+
+## 职业档案字段
+
+| 字段 | 说明 |
+|---|---|
+| `acrId` | ACR 包 id，必须与包内 `AcrId` 一致（如 `ai.war`） |
+| `jobName` / `role` | 职业名与角色；`role` 参与排轴（`Tank` 对致死死刑叠第二层、`Ranged` 不强制高威胁减伤） |
+| `burstProfile` | 爆发周期、窗口长度、开场偏移、药水冷却与偏好分钟 |
+| `mitigationProfile[]` | 每条减伤：`command`（ACR 可绑定命令）、`actionKey`（ACR 声明的动作键，须与 `timeline-api.json` 中 `actionKeys` 一致）、`cooldownMs`、`durationMs`、`leadMs`、`scope`（`party`/`self`/`ally`）与 `effectiveAgainst`（`Raidwide`/`MultiHit`/`Bleed`/`TankBuster`/`Stack`/`Spread`/`Knockback`）、可选的 `effectiveDamageTypes`、`exclusivityGroup` |
+
+`actionKey` 与 `command` 必须能在对应 ACR 的能力清单中找到，否则 L3 报 `L3-UNKNOWN-ACTION` / `L3-CAPABILITY-COMMAND-UNKNOWN`（如学者、黑魔的击退键是 `surecast` 而非 `arms-length`）。

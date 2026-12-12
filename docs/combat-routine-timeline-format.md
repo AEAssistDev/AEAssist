@@ -1,6 +1,6 @@
 # 外部时间轴 JSON 格式（schemaVersion 4）
 
-外部时间轴归宿主管理，由 `RuntimePathLayout.ResolveTimelinesDirectory` 定位：主目录为 `{RuntimeRoot}/Timelines/`（开发布局为 `Output/<Config>/Timelines/`），若主目录与开发同级目录均不存在且旧式 `{pluginConfigDir}/Timelines/` 已存在，则兼容读取该旧目录；新建时间轴默认落入 `{RuntimeRoot}/Timelines/`。结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，宿主解析器为 `TimelineJsonReader`，职业轴下沉器为 `TimelineJobLowering`，推进解释器为 `TimelineInterpreter`，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
+外部时间轴归宿主管理，由 `RuntimePathLayout.ResolveTimelinesDirectory` 定位：主目录为 `{RuntimeRoot}/Timelines/`（开发布局为 `Output/<Config>/Timelines/`），若主目录与开发同级目录均不存在且旧式 `{pluginConfigDir}/Timelines/` 已存在，则兼容读取该旧目录；新建时间轴默认落入 `{RuntimeRoot}/Timelines/`。`Timelines/` 下按仓库分子目录，官方仓库固定为 `_baseline`，第三方仓库用自己的 id，规范见 [contracts/timeline-repository-v1.md](contracts/timeline-repository-v1.md)。结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，宿主解析器为 `TimelineJsonReader`，职业轴下沉器为 `TimelineJobLowering`，推进解释器为 `TimelineInterpreter`，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
 
 文档为统一 schema 4（直切版本，拒绝 v3 及更早版本），支持纯副本轴（`.encounter.json`）、双文件职业轴（`.job.json`）与单文件统一轴（`.json`）。
 
@@ -25,10 +25,11 @@
 
 ## 目录与选中
 
-- 双文件职业轴：`{TimelinesRoot}/jobs/{territoryId}/{acrId}/*.job.json`（回退 `jobs/default/{acrId}/`），按 `encounterId` 匹配 `{TimelinesRoot}/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）并校验 `encounterHash`。
-- 单文件统一轴：`{TimelinesRoot}/{territoryId}/*.json`（回退 `{TimelinesRoot}/default/`）。
-- 独立副本轴：`{TimelinesRoot}/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）。
-- 归属由顶层 `acrId` 决定，不依赖文件名。同场景多份候选在 rotation 面板下拉临时选择（不落盘）。
+- 仓库层：`{TimelinesRoot}/<repo>/`，`_baseline` 为官方仓库，第三方仓库用各自 id；目录与清单规则见 [timeline-repository-v1.md](contracts/timeline-repository-v1.md)。
+- 双文件职业轴：`{TimelinesRoot}/<repo>/jobs/{territoryId}/{acrId}/*.job.json`（回退 `jobs/default/{acrId}/`），按 `encounterId` 匹配**同仓库**的 `encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`），找不到再回退官方 `_baseline/` 与旧式扁平布局，并校验 `encounterHash`。
+- 单文件统一轴：`{TimelinesRoot}/<repo>/{territoryId}/*.json`（回退 `<repo>/default/`；扁平布局含根级 `{TimelinesRoot}/{territoryId}/*.json`）。
+- 独立副本轴：`{TimelinesRoot}/<repo>/encounters/{territoryId}/*.encounter.json`（回退 `encounters/default/`）。
+- 归属由顶层 `acrId` 决定，不依赖文件名；候选展示名官方用文件名、第三方用 `<文件名>@<仓库id>`。同场景多份候选在 rotation 面板下拉临时选择（不落盘），官方候选排最前。
 - 加载仅发生在换 rotation、换场景或用户切换候选时。文档的 `schedule` 发布为 `ICombatTimeline.Current`，阶段状态机快照发布为 `ICombatTimeline.PhaseState`，ACR 下一帧读取生效。
 
 ## 顶层字段
@@ -88,7 +89,7 @@
 
 - `scripts[]` 引用的 `.cs` 文件由 `AEAssist4.Timeline.Scripting` 在加载期动态编译，仅暴露白名单 BCL 与 `Contracts` 元数据引用，并通过 `TimelineScriptSecurityAnalyzer` 禁用 `unsafe`、指针、`DllImport`/`LibraryImport`/`UnmanagedCallersOnly`、`System.IO.*`、`System.Net.*`、`System.Reflection.*`、`System.Threading.*`、`System.Diagnostics.Process`、`System.Runtime.InteropServices.*`、`System.Environment`、`System.AppDomain`、`System.GC`。
 - 每个脚本文件集合须声明至少一个带公共无参构造函数的 `public sealed class` 实现 `ITimelineScript`。
-- 编译产物按内容 SHA-256 原子缓存至 `Timelines/.cache/{hash}.dll` 与 `.pdb`，以内存流方式装入可回收 `TimelineScriptLoadContext`。
+- 编译产物按内容 SHA-256 原子缓存至 `{TimelinesRoot}/.cache/{hash}.dll` 与 `.pdb`，以内存流方式装入可回收 `TimelineScriptLoadContext`。
 - 运行时熔断器（`TimelineScriptHost`）：连续 3 次回调异常（或 1 次初始化/构造异常）或连续 5 帧单帧总耗时 `> 1.0ms` 自动跳闸停用脚本扩展，声明式时间轴与 ACR 照常执行。
 
 ## variables 与加载期校验

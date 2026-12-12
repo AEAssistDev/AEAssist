@@ -24,6 +24,19 @@ public sealed class UpdatePlannerTests
     }
 
     [Fact]
+    public void TimelineEntryMapsUnderTheTimelinesDirectory()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(temp.Path);
+
+        var target = UpdatePlanner.MapTarget(layout, "Timelines/_baseline/jobs/savage/war/m9s.job.json");
+
+        Assert.Equal(
+            Path.Combine(layout.TimelinesDirectory, "_baseline", "jobs", "savage", "war", "m9s.job.json"),
+            Path.GetFullPath(target));
+    }
+
+    [Fact]
     public void MatchingHashMarksFileUnchangedAndKeepsCachedStamp()
     {
         using var temp = new TemporaryDirectory();

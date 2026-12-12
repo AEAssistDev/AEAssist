@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
@@ -19,6 +19,7 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 $CoreSrc = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\Core"
 $ResourcesSrc = Join-Path $CoreSrc "Resources"
 $TimelineSkillsSrc = Join-Path $RepoRoot "Output\$Configuration\TimelineSkills"
+$TimelinesSrc = Join-Path $RepoRoot "acr\config\timelines\_baseline"
 $LoaderManifestPath = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\AEAssist4.Loader.json"
 $ContractVersionSource = Join-Path $RepoRoot "src\AEAssist4.CombatRoutine.Contracts\Identity\PackageIdentity.cs"
 
@@ -33,6 +34,10 @@ if (-not (Test-Path (Join-Path $TimelineSkillsSrc "cli\AEAssist4.Timeline.Valida
     throw "TimelineSkills output not found or incomplete: $TimelineSkillsSrc. Run tools/package-timeline-skills.ps1 ($Configuration) first."
 }
 
+if (-not (Test-Path (Join-Path $TimelinesSrc "timeline-repo.json"))) {
+    throw "Official baseline timeline repository not found: $TimelinesSrc. Expected timeline-repo.json under acr/config/timelines/_baseline."
+}
+
 if (Test-Path $OutDir) {
     Remove-Item -Recurse -Force $OutDir
 }
@@ -41,7 +46,8 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $CoreDest = Join-Path $OutDir "Core"
 $ResourcesDest = Join-Path $OutDir "Resources"
 $TimelineSkillsDest = Join-Path $OutDir "TimelineSkills"
-New-Item -ItemType Directory -Force -Path $CoreDest, $ResourcesDest, $TimelineSkillsDest | Out-Null
+$TimelinesDest = Join-Path $OutDir "Timelines\_baseline"
+New-Item -ItemType Directory -Force -Path $CoreDest, $ResourcesDest, $TimelineSkillsDest, $TimelinesDest | Out-Null
 
 # 1. Stage Core runtime assemblies (excluding Resources, Loader, docs XML, deps.json, and optional PDBs).
 $AllowedExtensions = if ($IncludePdb) { @(".dll", ".pdb") } else { @(".dll") }
@@ -97,6 +103,21 @@ Get-ChildItem -Path $TimelineSkillsSrcFull -Recurse -File | ForEach-Object {
     Copy-Item -Path $_.FullName -Destination $destPath -Force
 }
 
+# 3b. Stage the official baseline timeline repository (`Timelines/_baseline`, schema v1 manifest + schema v4 axes).
+$TimelinesSrcFull = (Resolve-Path $TimelinesSrc).Path
+foreach ($child in @("timeline-repo.json", "encounters", "jobs")) {
+    $source = Join-Path $TimelinesSrcFull $child
+    if (-not (Test-Path $source)) {
+        throw "Official baseline timeline content missing: $source"
+    }
+    Copy-Item -Path $source -Destination $TimelinesDest -Recurse -Force
+}
+$EncounterCount = @(Get-ChildItem -Path (Join-Path $TimelinesDest "encounters") -Recurse -File -Filter "*.encounter.json").Count
+$JobCount = @(Get-ChildItem -Path (Join-Path $TimelinesDest "jobs") -Recurse -File -Filter "*.job.json").Count
+if ($EncounterCount -lt 1 -or $JobCount -lt 1) {
+    throw "Official baseline timeline repository is empty (encounters=$EncounterCount jobs=$JobCount)."
+}
+
 # 4. Pre-upload hygiene and contract assertions.
 $RequiredFiles = @(
     "Core\AEAssist4.dll",
@@ -104,7 +125,8 @@ $RequiredFiles = @(
     "Core\AEAssist4.Jobs.dll",
     "Resources\Spells\Icon\iconframe.png",
     "TimelineSkills\open-studio.bat",
-    "TimelineSkills\cli\AEAssist4.Timeline.Validator.dll"
+    "TimelineSkills\cli\AEAssist4.Timeline.Validator.dll",
+    "Timelines\_baseline\timeline-repo.json"
 )
 foreach ($req in $RequiredFiles) {
     $reqPath = Join-Path $OutDir $req
@@ -113,7 +135,7 @@ foreach ($req in $RequiredFiles) {
     }
 }
 
-$RuntimeGeneratedDirs = @("Log", "Timelines", "OnlineData", "CombatRoutine", "ACR")
+$RuntimeGeneratedDirs = @("Log", "OnlineData", "CombatRoutine", "ACR")
 $OutDirFull = (Resolve-Path $OutDir).Path
 
 Get-ChildItem -Path $OutDirFull -Recurse -Directory | ForEach-Object {
@@ -176,6 +198,8 @@ try {
                 "resources"
             } elseif ($relPosix.StartsWith("TimelineSkills/", [System.StringComparison]::Ordinal)) {
                 "timeline-skills"
+            } elseif ($relPosix.StartsWith("Timelines/", [System.StringComparison]::Ordinal)) {
+                "timelines"
             } else {
                 "other"
             }
@@ -205,7 +229,7 @@ $Manifest = [ordered]@{
     schemaVersion       = 1
     contractVersion     = $ContractVersion
     minLoaderVersion    = $MinLoaderVersion
-    runtimeIgnoredPaths = @("Log/", "Timelines/", "OnlineData/", "CombatRoutine/", "ACR/")
+    runtimeIgnoredPaths = @("Log/", "OnlineData/", "CombatRoutine/", "ACR/")
     files               = $FileEntries
 }
 
@@ -215,4 +239,4 @@ $ManifestPath = Join-Path $OutDirFull "manifest.json"
 
 $TotalBytes = ($StagedFiles | Measure-Object -Property Length -Sum).Sum
 $TotalMB = [math]::Round($TotalBytes / 1MB, 2)
-Write-Host ("OK   packaged OssRelease -> {0} ({1} files, {2} MB, includes Core + Resources + TimelineSkills)" -f $OutDirFull, $FileEntries.Count, $TotalMB)
+Write-Host ("OK   packaged OssRelease -> {0} ({1} files, {2} MB, includes Core + Resources + TimelineSkills + Timelines)" -f $OutDirFull, $FileEntries.Count, $TotalMB)

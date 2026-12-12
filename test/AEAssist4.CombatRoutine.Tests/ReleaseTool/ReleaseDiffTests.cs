@@ -6,6 +6,17 @@ namespace AEAssist4.CombatRoutine.Tests.ReleaseTool;
 // 云端差异：只上传变化文件，只清理受管目录与本次发布的 ACR 包。
 public sealed class ReleaseDiffTests
 {
+    [Theory]
+    [InlineData("Timelines/_baseline/jobs/savage/war/m9s.job.json", "timelines")]
+    [InlineData("Timelines/thirdparty/jobs/savage/war/m9s.job.json", null)]
+    [InlineData("Timelines/encounters/default/m9s.encounter.json", null)]
+    [InlineData("TimelineSkills/cli/a.dll", "timeline-skills")]
+    public void InfersTimelineModulesOnlyForTheOfficialBaselineRepository(string path, string? expected)
+    {
+        // 只有 Timelines/_baseline/ 下的文件归 Loader 管；第三方仓库目录留给各自的仓库工具。
+        Assert.Equal(expected, ReleasePathRules.InferModule(path));
+    }
+
     [Fact]
     public void FirstPublishUploadsEverything()
     {

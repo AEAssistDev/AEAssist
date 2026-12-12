@@ -1,0 +1,634 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.mch",
+  "id": "machinist-dmad",
+  "title": "Machinist 妖星乱舞绝境战",
+  "encounterId": "dmad",
+  "encounterHash": "c26c7aa564778ed8",
+  "burstPlan": {
+    "windows": [
+      {
+        "startMs": 5000,
+        "endMs": 20000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 5000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 125000,
+        "endMs": 140000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 125000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 245000,
+        "endMs": 260000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 245000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 365000,
+        "endMs": 380000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 365000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 485000,
+        "endMs": 500000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 485000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 605000,
+        "endMs": 620000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 605000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 725000,
+        "endMs": 740000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 725000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 845000,
+        "endMs": 860000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 845000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 965000,
+        "endMs": 980000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 965000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      },
+      {
+        "startMs": 1085000,
+        "endMs": 1100000,
+        "mode": "allowed",
+        "phaseId": "p1",
+        "offsetMs": 1085000,
+        "action": "burst",
+        "origin": "auto",
+        "locked": false
+      }
+    ]
+  },
+  "mitigationPlan": [
+    {
+      "id": "mit-1-p1_ev_3_50179",
+      "eventId": "p1_ev_3_50179",
+      "phaseId": "p1",
+      "offsetMs": 10959,
+      "leadMs": 3000,
+      "command": "mit.party.dismantle",
+      "actionKey": "dismantle",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-2-p1_ev_19_47784",
+      "eventId": "p1_ev_19_47784",
+      "phaseId": "p1",
+      "offsetMs": 43158,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-3-p1_ev_93_49739",
+      "eventId": "p1_ev_93_49739",
+      "phaseId": "p1",
+      "offsetMs": 136485,
+      "leadMs": 3000,
+      "command": "mit.party.dismantle",
+      "actionKey": "dismantle",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-4-p1_ev_121_47797",
+      "eventId": "p1_ev_121_47797",
+      "phaseId": "p1",
+      "offsetMs": 174464,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-5-p1_ev_227_47805",
+      "eventId": "p1_ev_227_47805",
+      "phaseId": "p1",
+      "offsetMs": 337696,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-6-p1_ev_256_47823",
+      "eventId": "p1_ev_256_47823",
+      "phaseId": "p1",
+      "offsetMs": 371295,
+      "leadMs": 3000,
+      "command": "mit.party.dismantle",
+      "actionKey": "dismantle",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-7-p1_ev_285_47859",
+      "eventId": "p1_ev_285_47859",
+      "phaseId": "p1",
+      "offsetMs": 470594,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-8-p1_ev_312_47861",
+      "eventId": "p1_ev_312_47861",
+      "phaseId": "p1",
+      "offsetMs": 498305,
+      "leadMs": 3000,
+      "command": "mit.party.dismantle",
+      "actionKey": "dismantle",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-9-p1_ev_388_47850",
+      "eventId": "p1_ev_388_47850",
+      "phaseId": "p1",
+      "offsetMs": 579536,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-10-p1_ev_440_47884",
+      "eventId": "p1_ev_440_47884",
+      "phaseId": "p1",
+      "offsetMs": 638224,
+      "leadMs": 3000,
+      "command": "mit.party.dismantle",
+      "actionKey": "dismantle",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-11-p1_ev_498_47875",
+      "eventId": "p1_ev_498_47875",
+      "phaseId": "p1",
+      "offsetMs": 706644,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-12-p1_ev_542_49746",
+      "eventId": "p1_ev_542_49746",
+      "phaseId": "p1",
+      "offsetMs": 759988,
+      "leadMs": 3000,
+      "command": "mit.party.dismantle",
+      "actionKey": "dismantle",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-13-p1_ev_566_47897",
+      "eventId": "p1_ev_566_47897",
+      "phaseId": "p1",
+      "offsetMs": 800298,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-14-p1_ev_599_50771",
+      "eventId": "p1_ev_599_50771",
+      "phaseId": "p1",
+      "offsetMs": 901242,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-15-p1_ev_605_50771",
+      "eventId": "p1_ev_605_50771",
+      "phaseId": "p1",
+      "offsetMs": 904405,
+      "leadMs": 3000,
+      "command": "mit.party.dismantle",
+      "actionKey": "dismantle",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-16-p1_ev_787_47957",
+      "eventId": "p1_ev_787_47957",
+      "phaseId": "p1",
+      "offsetMs": 1025613,
+      "leadMs": 3000,
+      "command": "mit.party.dismantle",
+      "actionKey": "dismantle",
+      "scope": "party",
+      "origin": "auto",
+      "locked": false
+    },
+    {
+      "id": "mit-17-p1_ev_801_47925",
+      "eventId": "p1_ev_801_47925",
+      "phaseId": "p1",
+      "offsetMs": 1037813,
+      "leadMs": 3000,
+      "command": "mit.party.tactician",
+      "actionKey": "tactician",
+      "scope": "party",
+      "exclusivityGroup": "ranged-party-mit",
+      "origin": "auto",
+      "locked": false
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 10 burst windows and 0 downtime holds (cycle=120000ms, potionPreferredMin=[0,6]).",
+      "sources": null,
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 17 mitigation entries across 1 phase(s) with shortest-path CD & exclusivity verification.",
+      "sources": null,
+      "metrics": null
+    },
+    {
+      "kind": "job-guide",
+      "claim": "Mitigation/burst advice cross-checked against public job guides; see acr/config/timelines/guides/ai.mch.md.",
+      "sources": [
+        "https://na.finalfantasyxiv.com/jobguide/machinist/",
+        "https://www.icy-veins.com/ffxiv/machinist-pve-dps-rotation-openers-abilities",
+        "https://www.icy-veins.com/ffxiv/machinist-advanced",
+        "https://ff14.huijiwiki.com/wiki/Action:16889",
+        "https://ff14.huijiwiki.com/wiki/Action:2887",
+        "https://ngabbs.com/read.php?tid=34981123&rand=621",
+        "https://ngabbs.com/read.php?tid=42949439&rand=747"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_ev_23_47786",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '爆炸' (p1@43783ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_40_50722",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '制裁之光' (p1@58508ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_91_50722",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '制裁之光' (p1@128338ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_123_47798",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '睡魔的神气' (p1@174464ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_140_47804",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '遗弃末世' (p1@229387ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_329_47864",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '_rsv_47864_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@519541ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_404_47851",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '_rsv_47851_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@594582ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_420_47868",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@617147ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_424_47868",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@622226ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_446_47868",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@651412ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_452_47868",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@656491ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_508_47856",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47856_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@709067ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_524_47892",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47892_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@740237ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_530_47904",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47904_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@751768ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_536_47892",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47892_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@755215ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_540_47905",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47905_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@759944ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_552_47892",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47892_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@770190ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_574_49738",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '扑腾腾究极' (p1@813405ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_592_49738",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '扑腾腾究极' (p1@852233ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_674_50771",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit '魔击' (p1@983189ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_805_47929",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47929_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1052915ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_806_47926",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47926_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1055994ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_810_47929",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47929_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1061075ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_811_47926",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47926_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1064151ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_815_47929",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47929_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1069224ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_816_47926",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47926_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1072300ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_820_47929",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '_rsv_47929_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1077380ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_79_47783",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '连环环陷阱' (p1@119078ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_119_47783",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '连环环陷阱' (p1@168747ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_147_47808",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '咏唱危机·驱动' (p1@250233ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_152_47833",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '过去终结' (p1@259360ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_170_47808",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '咏唱危机·驱动' (p1@271270ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_175_47832",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '未来终结' (p1@280089ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_194_47808",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '咏唱危机·驱动' (p1@292311ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_199_47832",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '未来终结' (p1@301330ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_218_47808",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '咏唱危机·驱动' (p1@313352ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_272_47858",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '_rsv_47858_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@446180ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_348_47844",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@530587ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_594_47937",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '_rsv_47937_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@896383ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_633_47956",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '_rsv_47956_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@926910ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_655_47941",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '_rsv_47941_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@956851ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_659_47939",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '_rsv_47939_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@962605ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_667_47940",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '_rsv_47940_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@968883ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_669_47937",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '_rsv_47937_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@978334ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_768_47935",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '_rsv_47935_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1009797ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    },
+    {
+      "id": "uncovered-p1_ev_777_47956",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '_rsv_47956_-1_4_0_0_SE2DC5B04_EE2DC5B04' (p1@1018975ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual lock."
+    }
+  ]
+}

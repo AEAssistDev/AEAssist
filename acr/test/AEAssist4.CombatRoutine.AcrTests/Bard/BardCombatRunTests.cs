@@ -214,6 +214,41 @@ public sealed class BardCombatRunTests
         Assert.True(mbIndex > ppIndex, "Expected Mage's Ballad after pre-cut Pitch Perfect flush.");
     }
 
+    [Fact]
+    public void OpenerBurstRefreshesDotsBeforeRagingStrikesExpires()
+    {
+        // 起手预拉的狂风蚀箭施加于开窗之前，带不进猛者；旧版把续期拖到 42.6s（猛者 21.3s 已过期），
+        // 新快照因此吃不到猛者。这里锁定两点：第一发铁颚箭落在首个猛者窗口尾段，且刷新后的 DoT 快照确实含猛者增伤。
+        var openerSnapshotMultiplier = 0d;
+        var trace = Run(
+            durationMs: 90_000,
+            enableBurst: true,
+            prepare: world => world.DeclareDamageModifiers([.. BardActionTable.BardDamageModifiers]),
+            onFrame: (world, elapsedMs) =>
+            {
+                if (elapsedMs is < 19_000 or > 20_000)
+                    return;
+                if (world.TryGetStatusSnapshotMultiplier(BardJobStatusIds.CausticBite, (uint)DummyId, out var multiplier))
+                    openerSnapshotMultiplier = Math.Max(openerSnapshotMultiplier, multiplier);
+            });
+
+        var firstRagingMs = trace.First(x => x.Id == BardActionIds.RagingStrikes).Ms;
+        var firstRefreshMs = trace.First(x => x.Id == BardActionIds.IronJaws).Ms;
+
+        Assert.True(
+            firstRefreshMs > firstRagingMs,
+            $"Expected the opening DoT refresh after Raging Strikes ({firstRagingMs}ms), but got {firstRefreshMs}ms.");
+        Assert.True(
+            firstRefreshMs <= firstRagingMs + 20_000,
+            $"Expected the opening DoT refresh inside the Raging Strikes window, but it landed at {firstRefreshMs}ms (Raging Strikes at {firstRagingMs}ms).");
+        Assert.True(
+            firstRefreshMs >= firstRagingMs + 15_000,
+            $"Expected the opening DoT refresh in the burst tail, but it landed at {firstRefreshMs}ms.");
+        Assert.True(
+            openerSnapshotMultiplier > 1d,
+            $"Expected the refreshed DoT snapshot to carry Raging Strikes, but the multiplier was {openerSnapshotMultiplier:0.###}.");
+    }
+
     private static (long Ms, uint Id, SimulatedActionKind Kind)[] Run(
         int durationMs,
         bool enableBurst,

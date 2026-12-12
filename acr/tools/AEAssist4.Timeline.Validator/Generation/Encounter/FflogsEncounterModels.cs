@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace AEAssist4.Timeline.Validator.Generation.Encounter;
@@ -115,7 +116,7 @@ public sealed record FflogsEncounterEvent
 
     /// <summary>解析统一技能伤害属性文本/编号。</summary>
     [JsonIgnore]
-    public string? ResolvedAbilityType => AbilityType ?? Ability?.Type;
+    public string? ResolvedAbilityType => AbilityType ?? Ability?.TypeText;
 
     /// <summary>解析来源当前血量。</summary>
     [JsonIgnore]
@@ -138,7 +139,20 @@ public sealed record FflogsEncounterEvent
 public sealed record FflogsAbilityRef(
     [property: JsonPropertyName("guid")] uint Guid,
     [property: JsonPropertyName("name")] string? Name,
-    [property: JsonPropertyName("type")] string? Type);
+    [property: JsonPropertyName("type")] JsonElement? Type)
+{
+    /// <summary>
+    /// 技能类型文本：FFLogs v2 将类型编码为数字（1/128=物理、64/1024=魔法、32=暗），
+    /// 部分导出也可能是字符串；统一转成文本以复用伤害属性解析。
+    /// </summary>
+    [JsonIgnore]
+    public string? TypeText => Type switch
+    {
+        { ValueKind: JsonValueKind.Number } element => element.GetRawText(),
+        { ValueKind: JsonValueKind.String } element => element.GetString(),
+        _ => null,
+    };
+}
 
 /// <summary>FFLogs 嵌套资源快照（血量与位置）。</summary>
 public sealed record FflogsResourceSnapshot(

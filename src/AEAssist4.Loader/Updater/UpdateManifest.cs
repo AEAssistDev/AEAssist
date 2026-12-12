@@ -182,6 +182,12 @@ internal static class UpdateManifestParser
                 return false;
             }
 
+            if (!UpdatePathRules.TryValidateTimelinesPath(normalized, out var timelinesError))
+            {
+                error = timelinesError;
+                return false;
+            }
+
             if (UpdatePathRules.IsForbiddenFile(normalized))
             {
                 error = $"Manifest path '{normalized}' targets a host or loader assembly that must not be updated.";

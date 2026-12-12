@@ -80,6 +80,9 @@ public static class ReleasePathRules
             return "timeline-skills";
         if (path.StartsWith("ACR/", StringComparison.Ordinal))
             return "acr";
+        // 只有官方 _baseline 仓库随发布包分发；第三方仓库目录各自管理，不进清单。
+        if (path.StartsWith("Timelines/_baseline/", StringComparison.Ordinal))
+            return "timelines";
         return null;
     }
 
@@ -89,6 +92,7 @@ public static class ReleasePathRules
         "resources" => "Resources/",
         "timeline-skills" => "TimelineSkills/",
         "acr" => "ACR/",
+        "timelines" => "Timelines/",
         _ => null,
     };
 

@@ -11,7 +11,7 @@ internal static class UpdatePathRules
 
     public const int MaxAcrPackageNameLength = 64;
 
-    private static readonly string[] ManagedRoots = ["Core", "Resources", "TimelineSkills", "ACR"];
+    private static readonly string[] ManagedRoots = ["Core", "Resources", "TimelineSkills", "ACR", "Timelines"];
 
     private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -108,7 +108,35 @@ internal static class UpdatePathRules
         if (normalizedPath.StartsWith("ACR/", StringComparison.Ordinal))
             return "acr";
 
+        if (normalizedPath.StartsWith("Timelines/", StringComparison.Ordinal))
+            return "timelines";
+
         return null;
+    }
+
+    // 官方发布包只允许写 `Timelines/_baseline/`（第三方仓库目录不归 Loader 管理）。
+    public static bool TryValidateTimelinesPath(string normalizedPath, out string? error)
+    {
+        error = null;
+
+        if (!normalizedPath.StartsWith("Timelines/", StringComparison.Ordinal))
+            return true;
+
+        const string baselinePrefix = "Timelines/_baseline/";
+        if (!normalizedPath.StartsWith(baselinePrefix, StringComparison.Ordinal))
+        {
+            error = $"Timelines path '{normalizedPath}' must be under '{baselinePrefix.TrimEnd('/')}/'.";
+            return false;
+        }
+
+        var remainder = normalizedPath[baselinePrefix.Length..];
+        if (remainder.Length == 0 || remainder.EndsWith('/'))
+        {
+            error = $"Timelines path '{normalizedPath}' must name a file under Timelines/_baseline/.";
+            return false;
+        }
+
+        return true;
     }
 
     public static bool TryValidateAcrPath(string normalizedPath, out string? error)
