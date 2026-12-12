@@ -1,10 +1,9 @@
-using AEAssist4.Framework;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Automation;
 
 namespace AEAssist4.Simulator;
 
-// 模拟器程序入口：负责职业无关的 CLI 解析、职业包目录发现、无头健康验证与窗口壳启动。
+// 模拟器程序入口：CLI 解析、无头健康验证与窗口壳启动。
 static class Program
 {
     [STAThread]
@@ -12,9 +11,6 @@ static class Program
     {
         var acrDirectory = ParseStringOption(args, "acr");
         var effectiveAcrDir = string.IsNullOrWhiteSpace(acrDirectory) ? AcrRootDirectory : Path.GetFullPath(acrDirectory);
-        // 职业数据由包提供：模拟器从 ACR 目录按 `<目录名>.jobpack.dll` 装载，与宿主启动同一口径。
-        JobPackCatalog.RegisterFromDirectory(effectiveAcrDir, message => Console.Error.WriteLine(message));
-
         var mode = ParseMode(args);
         var level = ParseLevel(args);
         var skillSpeed = ParseSkillSpeed(args);
@@ -114,7 +110,7 @@ static class Program
     }
 
     /// <summary>
-    /// 职业包所在的 ACR 根目录。开发布局（<c>Output/&lt;Cfg&gt;/Simulator/</c>）里 ACR 与模拟器目录同级
+    /// ACR 根目录。开发布局（<c>Output/&lt;Cfg&gt;/Simulator/</c>）里 ACR 与模拟器目录同级
     /// （<c>Output/&lt;Cfg&gt;/ACR</c>，按配置分）；真机布局里退两级到 Dalamud 根。
     /// 与宿主 <c>RotationManager.ResolveAcrRootDirectory</c> 同一口径。
     /// </summary>

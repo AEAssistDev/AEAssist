@@ -18,7 +18,7 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 ```
 
 - 启动日志首行 `AEAssist4 initialized ... buildUtc:` 与 `logDir:` 对应实际加载的构建时间与目录；核对部署目录中 `AEAssist4.dll` 修改时间晚于最新源码修改。
-- 若修改了职业动作表（如 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`），须跑 `acr/test/AEAssist4.CombatRoutine.AcrTests` 验证事实哈希与模拟行为一致。
+- 若修改了职业动作表（如 `src/AEAssist4.Jobs/Bard/BardActionTable.cs`），须跑 `acr/test/AEAssist4.CombatRoutine.AcrTests` 验证事实哈希与模拟行为一致。
 
 ## 2. 真机开关
 

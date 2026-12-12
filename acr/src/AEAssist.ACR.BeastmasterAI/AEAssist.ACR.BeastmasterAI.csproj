@@ -12,11 +12,10 @@
     <GenerateTimelineApiDocs>true</GenerateTimelineApiDocs>
   </PropertyGroup>
 
-  <!-- 宿主契约与职业包不复制进包目录；AEAssist4.ACR.Common 随包发布。 -->
+  <!-- 宿主契约与职业定义不复制进包目录；AEAssist4.ACR.Common 随包发布。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" Private="false" />
-    <ProjectReference Include="..\AEAssist4.JobPack.Beastmaster\AEAssist4.JobPack.Beastmaster.csproj" Private="false" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" Private="false" />
     <ProjectReference Include="..\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" />
   </ItemGroup>
 

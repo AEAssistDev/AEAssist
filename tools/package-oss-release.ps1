@@ -101,7 +101,7 @@ Get-ChildItem -Path $TimelineSkillsSrcFull -Recurse -File | ForEach-Object {
 $RequiredFiles = @(
     "Core\AEAssist4.dll",
     "Core\AEAssist4.CombatRoutine.Contracts.dll",
-    "Core\AEAssist4.JobPack.Contracts.dll",
+    "Core\AEAssist4.Jobs.dll",
     "Resources\Spells\Icon\iconframe.png",
     "TimelineSkills\open-studio.bat",
     "TimelineSkills\cli\AEAssist4.Timeline.Validator.dll"

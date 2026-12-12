@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Astrologian;
+using AEAssist4.Jobs.Astrologian;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.AstrologianAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

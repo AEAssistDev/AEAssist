@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Summoner;
+using AEAssist4.Jobs.Summoner;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.SummonerAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

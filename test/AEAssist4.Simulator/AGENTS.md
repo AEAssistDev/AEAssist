@@ -1,6 +1,6 @@
 # AEAssist4.Simulator — 职业无关离线 ImGui 模拟器
 
-`WinExe`（`net10.0-windows`，`x64`），输出至 `Output/<Config>/Simulator/`。脱离 FFXIV 进程运行 Core 与 ACR，并绘制宿主配置窗口与通用模拟控制面板。引用 Core、`AEAssist4.Simulation`、`AEAssist4.Simulator.Mocks` 与 OpenTK 4.9.3；不引用任何职业包或 `acr/` 工程，运行期由 `JobPackCatalog.RegisterFromDirectory`（经 `Program.Main` 调 `App.Resolve<JobPackCatalog>()`）从 ACR 目录装载 `*.jobpack.dll`。
+`WinExe`（`net10.0-windows`，`x64`），输出至 `Output/<Config>/Simulator/`。脱离 FFXIV 进程运行 Core 与 ACR，并绘制宿主配置窗口与通用模拟控制面板。引用 Core、`AEAssist4.Simulation`、`AEAssist4.Simulator.Mocks` 与 OpenTK 4.9.3；职业数据来自宿主内置的 `AEAssist4.Jobs`，不引用任何 `acr/` 工程。
 
 ## 目录与直属类型
 
@@ -10,7 +10,7 @@
 | `Rendering/` | `ImGuiRenderer`：`Dalamud.Bindings.ImGui` 的 OpenGL 3.3 Core 渲染后端（Shader、VBO/IBO、高 DPI 与中文字体图集） |
 
 直属 `.cs` 顶层类型：
-- `Program` — CLI 解析、职业包目录发现、无头健康检查分派与窗口壳启动
+- `Program` — CLI 解析、无头健康检查分派与窗口壳启动
 - `SimulatorMode` — 互斥无人值守模式枚举：`None`（交互窗口）、`CombatSmoke`、`HeadlessSmoke`、`UiTest`
 - `SimulatorWindow` — OpenTK `GameWindow` 宿主壳，驱动 `MockFramework`、宿主 UI 与模拟器工具面板
 - `CombatSmokeCheck` — `--combat-smoke` 职业无关三步校验（选中战斗模块 → 选中指定或首个 ACR → 验证面板跟随）

@@ -1,8 +1,8 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Samurai.SamuraiActions;
-using static AEAssist4.JobPack.Samurai.SamuraiJobFacts;
+using static AEAssist4.Jobs.Samurai.SamuraiActions;
+using static AEAssist4.Jobs.Samurai.SamuraiJobFacts;
 
 namespace AEAssist.ACR.SamuraiAI;
 

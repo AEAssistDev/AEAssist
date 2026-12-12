@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,14 +56,14 @@ public sealed class AstrologianCombatRunTests
     private const uint SuntouchedStatus = 3895;
 
     [Fact]
-    public void JobPackExposesMatchingFactsHashGaugeClientTimelineFieldsAndProbe()
+    public void JobDefinitionExposesMatchingFactsHashGaugeClientTimelineFieldsAndProbe()
     {
-        var pack = LoadJobPack();
+        var pack = JobCatalog.For(JobId.Astrologian)!;
         Assert.Equal("astrologian", pack.Id);
         Assert.Equal(JobId.Astrologian, pack.Job);
         Assert.Equal(JobGaugeKind.Astrologian, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Astrologian.AstrologianJobFacts", throwOnError: true)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Astrologian.AstrologianJobFacts", throwOnError: true)!;
         var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
         var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
         Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
@@ -87,7 +87,7 @@ public sealed class AstrologianCombatRunTests
         Assert.False(pack.Client.TryReadTimelineField(default, "card1", out _));
 
         var sink = new ProbeSink();
-        pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobPack.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+        pack.Client.CreateProbeTracker().Observe(new() { Trigger = Jobs.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
         Assert.Contains("gauge=Astrologian | card1=1 | card2=3 | card3=6 | crownCard=7 | activeDraw=1", Assert.Single(sink.Rows));
     }
 
@@ -307,7 +307,7 @@ public sealed class AstrologianCombatRunTests
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
         var info = Assert.Single(package.GetRotations());
         var rotation = package.CreateRotation(info.RotationId);
-        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, LoadJobPack());
+        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, JobCatalog.For(JobId.Astrologian)!);
         var frozen = rotation.Freeze();
 
         string[] expectedCommands =
@@ -414,23 +414,12 @@ public sealed class AstrologianCombatRunTests
             .ToArray();
 
         Assert.Contains("AstrologianAI.dll", files, StringComparer.OrdinalIgnoreCase);
-        Assert.Contains("AstrologianAI.jobpack.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.Contains("AEAssist4.ACR.Common.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.Contains("timeline-api.json", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("AEAssist4.CombatRoutine.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
-        Assert.DoesNotContain("AEAssist4.JobPack.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.Jobs.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("AEAssist4.ImGuiEx.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(files, f => f.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase));
-    }
-
-    internal static IJobPack LoadJobPack()
-    {
-        var path = Path.Combine(PackageDirectory(), "AstrologianAI.jobpack.dll");
-        Assert.True(File.Exists(path), $"Built jobpack not found: {path}");
-        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
-        var packType = asm.GetTypes()
-            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        return (IJobPack)Activator.CreateInstance(packType)!;
     }
 
     internal static string PackageDirectory() =>
@@ -452,8 +441,7 @@ public sealed class AstrologianCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Astrologian)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Astrologian, Level = 100, Role = JobRole.Healer });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
@@ -492,8 +480,7 @@ public sealed class AstrologianCombatRunTests
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate, bool heal,
         Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null)
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Astrologian)!;
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -534,8 +521,6 @@ public sealed class AstrologianCombatRunTests
         finally
         {
             core.Dispose();
-            JobPackRegistry.Unregister("astrologian");
-            JobPacks.RegisterAll();
         }
     }
 
@@ -557,7 +542,7 @@ public sealed class AstrologianCombatRunTests
             category == CombatEntityCategory.Hostile, hp == 0, true, hp, Math.Max(100, hp),
             10_000, 10_000, null, IsDummy: dummy), $"Actor {id}");
 
-    private sealed class ProbeSink : JobPack.IJobProbeSink
+    private sealed class ProbeSink : Jobs.IJobProbeSink
     {
         public List<string> Rows { get; } = [];
         public void Append(string channel, string line) => Rows.Add(line);

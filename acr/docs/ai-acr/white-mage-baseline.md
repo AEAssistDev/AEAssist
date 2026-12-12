@@ -1,6 +1,6 @@
 # 白魔法师 PvE 基线
 
-适用 1–100 级 PvE，按客户端解锁与同步等级计算伤害收益。循环键 `AEAssist.ACR.WhiteMageAI::ai.whm`，包与职业包位于 `Output/<配置>/ACR/WhiteMageAI/`（`WhiteMageAI.dll`、`WhiteMageAI.jobpack.dll`）。
+适用 1–100 级 PvE，按客户端解锁与同步等级计算伤害收益。循环键 `AEAssist.ACR.WhiteMageAI::ai.whm`，策略包位于 `Output/<配置>/ACR/WhiteMageAI/`（`WhiteMageAI.dll`）。
 
 ## 模块分工
 

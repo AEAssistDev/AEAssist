@@ -1,8 +1,8 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.BlueMageAI.BlueMagePolicy;
-using static AEAssist4.JobPack.BlueMage.BlueMageActions;
-using static AEAssist4.JobPack.BlueMage.BlueMageJobFacts;
+using static AEAssist4.Jobs.BlueMage.BlueMageActions;
+using static AEAssist4.Jobs.BlueMage.BlueMageJobFacts;
 
 namespace AEAssist.ACR.BlueMageAI;
 

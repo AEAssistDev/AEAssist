@@ -1,6 +1,6 @@
 # 骑士 PvE 循环
 
-适用 1–100 级 PvE，按有效等级、7.58 国服动作表与游戏就绪状态选招。循环键 `AEAssist.ACR.PaladinAI::ai.pld`，包与职业包位于 `Output/<配置>/ACR/PaladinAI/`（`PaladinAI.dll`、`PaladinAI.jobpack.dll`）。忠义值在时间轴 `jobGauge` 中使用 `oath` 字段（槽位 0，值域 `0..100`）。
+适用 1–100 级 PvE，按有效等级、7.58 国服动作表与游戏就绪状态选招。循环键 `AEAssist.ACR.PaladinAI::ai.pld`，策略包位于 `Output/<配置>/ACR/PaladinAI/`（`PaladinAI.dll`）。忠义值在时间轴 `jobGauge` 中使用 `oath` 字段（槽位 0，值域 `0..100`）。
 
 ## 输出与爆发逻辑
 
@@ -37,7 +37,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Paladin/AEAssist4.JobPack.Paladin.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.PaladinAI/AEAssist.ACR.PaladinAI.csproj -c Debug -p:Platform=x64
 ```
 

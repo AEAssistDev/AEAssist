@@ -622,7 +622,7 @@ public static class TimelineDocumentValidator
                 break;
             }
 
-            // 职业无关的量谱条件：`fact` 为职业包解释的不透明字段名；历史 `bardGauge` 与 `jobGauge` 同口径。
+            // 职业无关的量谱条件：`fact` 为职业定义解释的不透明字段名；历史 `bardGauge` 与 `jobGauge` 同口径。
             case "bardGauge":
             case "jobGauge":
                 RequireString(condition, "fact", origin);

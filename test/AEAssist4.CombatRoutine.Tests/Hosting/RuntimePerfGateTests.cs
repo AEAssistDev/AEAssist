@@ -10,9 +10,7 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.OnlineData;
 using AEAssist4.Framework.Windows;
-using AEAssist4.HostTestKit;
 using AEAssist4.ImGuiEx.Layout;
-using AEAssist4.JobPack;
 using AEAssist4.Simulator.DalamudMock;
 using AEAssist4.TargetSelector;
 using AEAssist4.Timeline.Scripting;
@@ -30,9 +28,8 @@ using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 运行时性能、零分配热路径、GC 代次、调用复杂度与可回收 ALC 卸载门禁测试。
-// 归属 `JobPackRegistryCollection` 串行执行，避免与 `CardHeightCache` / `JobPackRegistry` 相关测试并发竞争。
-[Collection(JobPackRegistryCollection.Name)]
-public sealed class RuntimePerfGateTests : IDisposable
+[Collection(RuntimePerfCollection.Name)]
+public sealed class RuntimePerfGateTests
 {
     private const int WarmupIterations = 256;
     private const int MeasureIterations = 2_000;
@@ -56,8 +53,6 @@ public sealed class RuntimePerfGateTests : IDisposable
             public void OnFightEnd(ITimelineScriptContext context) { }
         }
         """;
-
-    public void Dispose() => JobPackRegistry.Clear();
 
     [Fact]
     public void HotkeyFormatterAndCaptureIdleHotPathAllocatesZeroBytes()
@@ -679,19 +674,6 @@ public sealed class RuntimePerfGateTests : IDisposable
     }
 
     [Fact]
-    public void JobPackAssemblyLoadContextUnloadsCleanlyAfterWorldProbeObservation()
-    {
-        using var root = new TemporaryDirectory();
-        var (weakContext, probe) = RegisterObserveWithWorldProbeAndUnload(root.Path);
-
-        CollectUntilUnloaded(weakContext);
-
-        Assert.Null(JobPackRegistry.For(JobId.Pugilist));
-        Assert.False(weakContext.IsAlive);
-        GC.KeepAlive(probe);
-    }
-
-    [Fact]
     public void TimelineScriptLoadContextUnloadsCleanlyAfterCompileAndDispose()
     {
         using var temp = new TemporaryDirectory();
@@ -700,31 +682,6 @@ public sealed class RuntimePerfGateTests : IDisposable
         CollectUntilUnloaded(weakContext);
 
         Assert.False(weakContext.IsAlive);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (WeakReference Context, WorldProbe Probe) RegisterObserveWithWorldProbeAndUnload(string rootPath)
-    {
-        var directory = Directory.CreateDirectory(Path.Combine(rootPath, "Probe"));
-        var packPath = Path.Combine(directory.FullName, "Probe.jobpack.dll");
-        File.Copy(typeof(TestJobPack).Assembly.Location, packPath, overwrite: true);
-
-        var warnings = new List<string>();
-        Assert.True(JobPackCatalog.RegisterFolder(directory.FullName, warnings.Add) > 0);
-        Assert.Empty(warnings);
-
-        var config = new Configuration { Probe = new ProbeSettings { Enabled = true } };
-        var probe = new WorldProbe(config, CombatRoutineServiceStubs.Action(), CombatRoutineServiceStubs.Aura());
-        var frame = default(CombatFrame) with
-        {
-            Header = new(1_000, 1, 1),
-            Player = default(PlayerSnapshot) with { ObjectId = 1, JobId = JobId.Pugilist }
-        };
-        probe.ObserveFrame(in frame);
-
-        var weak = Assert.IsType<WeakReference>(JobPackCatalog.CaptureLoadedContextWeakReference(directory.FullName));
-        Assert.True(JobPackCatalog.UnloadFolder(directory.FullName));
-        return (weak, probe);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

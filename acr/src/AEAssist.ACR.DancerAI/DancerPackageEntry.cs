@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Dancer;
+using AEAssist4.Jobs.Dancer;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.DancerAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

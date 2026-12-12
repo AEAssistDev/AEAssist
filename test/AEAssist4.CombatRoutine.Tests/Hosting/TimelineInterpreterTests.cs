@@ -451,14 +451,22 @@ public sealed class TimelineInterpreterTests
         Assert.True(timeline.DrainDispatched().IsEmpty);
     }
 
-    // 量谱条件按"不透明字段名"求值：空白字段名、未注册字段、或帧上没有量谱时都必须是 Unknown，
-    // 绝不能算成 0 —— `Equal 0` 会当场成立，等于让整份时间轴在没量谱的职业上乱触发。
+    // 默认夹具有诗人量谱。无分区与字段值为零必须区分。
     [Theory]
-    [InlineData("")]
     [InlineData("SoulVoice")]
     [InlineData("Repertoire")]
+    public void BuiltInGaugeZeroDiffersFromMissingGauge(string field)
+    {
+        var condition = new TimelineJobGaugeCondition(field, TimelineCompareOperator.Equal, 0);
+        Assert.Equal(TimelineTruth.True, EvaluateOnAFrame(condition));
+        _harness.Gauge = null;
+        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(condition));
+    }
+
+    [Theory]
+    [InlineData("")]
     [InlineData("NoSuchField")]
-    public void AJobGaugeConditionWithoutAGaugeIsUnknownNotFalse(string field) =>
+    public void AnUnknownGaugeFieldIsNotZero(string field) =>
         Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
             new TimelineJobGaugeCondition(field, TimelineCompareOperator.Equal, 0)));
 

@@ -1,8 +1,8 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Scholar;
-using static AEAssist4.JobPack.Scholar.ScholarActions;
-using static AEAssist4.JobPack.Scholar.ScholarJobFacts;
+using AEAssist4.Jobs.Scholar;
+using static AEAssist4.Jobs.Scholar.ScholarActions;
+using static AEAssist4.Jobs.Scholar.ScholarJobFacts;
 
 namespace AEAssist.ACR.ScholarAI;
 

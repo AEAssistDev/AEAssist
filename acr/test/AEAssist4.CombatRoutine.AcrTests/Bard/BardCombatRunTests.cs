@@ -4,8 +4,8 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Bard;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Bard;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -294,7 +294,6 @@ public sealed class BardCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 

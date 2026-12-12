@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Reaper;
+using AEAssist4.Jobs.Reaper;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.ReaperAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

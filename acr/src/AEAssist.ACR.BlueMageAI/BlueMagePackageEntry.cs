@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.BlueMage;
+using AEAssist4.Jobs.BlueMage;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.BlueMageAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

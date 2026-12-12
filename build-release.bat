@@ -90,7 +90,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [2/4] acr\AEAssist.ACR.sln (ACR: BardAI / MachinistAI / PictomancerAI / WhiteMageAI / WarriorAI / JobPack / Common / tools) ===
+echo === [2/4] acr\AEAssist.ACR.sln (ACR: all ACR entry packages / Common / tools) ===
 dotnet build acr\AEAssist.ACR.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.

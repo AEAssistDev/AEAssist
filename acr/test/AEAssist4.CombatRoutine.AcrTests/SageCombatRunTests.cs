@@ -2,8 +2,8 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Sage;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Sage;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -261,7 +261,7 @@ public sealed class SageCombatRunTests
         Assert.Equal(0, Gauge(second).Addersgall);
         Assert.True(first.TryReadGauge(out var payload));
 
-        var client = new SageJobPack().Client;
+        var client = JobCatalog.For(JobId.Sage)!.Client;
         Assert.True(client.TryReadTimelineField(payload, "addersgall", out var gall));
         Assert.Equal(1, gall);
         Assert.True(client.TryReadTimelineField(payload, "addersgallTimerMs", out var remaining));
@@ -273,7 +273,7 @@ public sealed class SageCombatRunTests
         Assert.False(client.TryReadTimelineField(default, "addersgallTimerMs", out _));
 
         var sink = new ProbeSink();
-        client.CreateProbeTracker().Observe(new() { Trigger = JobPack.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+        client.CreateProbeTracker().Observe(new() { Trigger = Jobs.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
         Assert.Contains("gauge=Sage | addersgall=1 | addersting=0 | eukrasia=0 | addersgallTimerMs=19000", Assert.Single(sink.Rows));
     }
 
@@ -384,14 +384,12 @@ public sealed class SageCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
     {
-        if (JobPackRegistry.For(JobId.Sage) is null)
-            JobPackRegistry.Register(new SageJobPack());
 
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Sage, Level = 100, Role = JobRole.Healer });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
-        world.DeclareRange(new SageJobPack().World.ActionsForLevel(level));
-        world.SetGauge(new SageJobPack().World.CreateGaugeModel().GetPayload());
+        world.DeclareRange(JobCatalog.For(JobId.Sage)!.World.ActionsForLevel(level));
+        world.SetGauge(JobCatalog.For(JobId.Sage)!.World.CreateGaugeModel().GetPayload());
         world.SetCurrentTarget(Enemy);
         world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
         world.SetParty(allies);
@@ -475,7 +473,6 @@ public sealed class SageCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 
@@ -514,7 +511,7 @@ public sealed class SageCombatRunTests
             10_000, 10_000, null, IsDummy: dummy), $"Actor {id}");
 
     /// <summary>记录测试中产生的量谱探针行。</summary>
-    private sealed class ProbeSink : JobPack.IJobProbeSink
+    private sealed class ProbeSink : Jobs.IJobProbeSink
     {
         public List<string> Rows { get; } = [];
         public void Append(string channel, string line) => Rows.Add(line);

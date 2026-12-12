@@ -80,7 +80,7 @@
 - **THEN** 边界返回一份纯宿主值的失败，既不留住该异常，也不留包的值
 
 ### Requirement: ALC 解析私有依赖并只共享稳定边界
-每个候选 SHALL 使用独立 collectible ALC。`Load` 对精确的 Contracts 简单名称 SHALL 返回 Default 实例；对 `System.*`、`Microsoft.*`、`netstandard` 和 `mscorlib` SHALL 返回 `null`；不得从包目录加载这些 BCL/runtime 名称。包内程序集若声明 `AEAssist4`、`AEAssist4.*`、`Dalamud`、`Dalamud.*` 或伪装成 Contracts SHALL 被显式拒绝且不得 resolver fallback。其余 managed/native 私有依赖才 SHALL 由 `AssemblyDependencyResolver` 从该目录解析。
+每个候选 SHALL 使用独立 collectible ALC。`Load` 对 `AEAssist4.CombatRoutine.Contracts` 与 `AEAssist4.Jobs` 的精确简单名称 SHALL 复用宿主程序集；对 `System.*`、`Microsoft.*`、`netstandard` 和 `mscorlib` SHALL 返回 `null`；不得从包目录加载这些 BCL/runtime 名称。包内程序集若声明 `AEAssist4`、`AEAssist4.*`、`Dalamud`、`Dalamud.*` 或伪装成 Contracts SHALL 被显式拒绝且不得 resolver fallback。其余 managed/native 私有依赖才 SHALL 由 `AssemblyDependencyResolver` 从该目录解析。
 
 #### Scenario: ACR 使用私有依赖
 - **WHEN** 本地 ACR DLL 引用了包目录中的私有 dependency

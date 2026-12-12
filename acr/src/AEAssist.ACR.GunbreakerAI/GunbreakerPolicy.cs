@@ -1,8 +1,8 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Gunbreaker;
-using static AEAssist4.JobPack.Gunbreaker.GunbreakerActions;
-using static AEAssist4.JobPack.Gunbreaker.GunbreakerJobFacts;
+using AEAssist4.Jobs.Gunbreaker;
+using static AEAssist4.Jobs.Gunbreaker.GunbreakerActions;
+using static AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts;
 
 namespace AEAssist.ACR.GunbreakerAI;
 

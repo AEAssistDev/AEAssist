@@ -1,8 +1,9 @@
+using AEAssist4.Jobs;
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack.WhiteMage;
+using AEAssist4.Jobs.WhiteMage;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -232,13 +233,13 @@ public sealed class WhiteMageCombatRunTests
         first.Advance(21_000);
         Assert.Equal(0, Gauge(second).Lily);
         Assert.True(first.TryReadGauge(out var payload));
-        var client = new WhiteMageJobPack().Client;
+        var client = JobCatalog.For(JobId.WhiteMage)!.Client;
         Assert.True(client.TryReadTimelineField(payload, "lilyRemainingMs", out var remaining));
         Assert.Equal(19_000, remaining);
         Assert.False(client.TryReadTimelineField(default, "lilyRemainingMs", out _));
 
         var sink = new ProbeSink();
-        client.CreateProbeTracker().Observe(new() { Trigger = JobPack.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+        client.CreateProbeTracker().Observe(new() { Trigger = Jobs.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
         Assert.Contains("gauge=WhiteMage:lily=1,bloodLily=0,lilyRemainingMs=19000", Assert.Single(sink.Rows));
     }
 
@@ -504,7 +505,7 @@ public sealed class WhiteMageCombatRunTests
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.WhiteMage, Level = 100, Role = JobRole.Healer });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
-        world.DeclareRange(new WhiteMageJobPack().World.ActionsForLevel(level));
+        world.DeclareRange(JobCatalog.For(JobId.WhiteMage)!.World.ActionsForLevel(level));
         world.SetCurrentTarget(Enemy);
         world.SetUserTargetObservation(TargetObservationOrigin.User, Enemy, CombatEntityCategory.Hostile);
         world.SetParty(allies);
@@ -575,7 +576,6 @@ public sealed class WhiteMageCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 
@@ -597,7 +597,7 @@ public sealed class WhiteMageCombatRunTests
             10_000, 10_000, null, IsDummy: dummy), $"Actor {id}");
 
     /// <summary>记录测试中产生的量谱探针行。</summary>
-    private sealed class ProbeSink : JobPack.IJobProbeSink
+    private sealed class ProbeSink : Jobs.IJobProbeSink
     {
         public List<string> Rows { get; } = [];
         public void Append(string channel, string line) => Rows.Add(line);

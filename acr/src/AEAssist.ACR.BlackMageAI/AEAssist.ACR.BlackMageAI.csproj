@@ -14,11 +14,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" Private="false" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AEAssist4.JobPack.BlackMage\AEAssist4.JobPack.BlackMage.csproj" Private="false" />
     <ProjectReference Include="..\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" />
   </ItemGroup>
 

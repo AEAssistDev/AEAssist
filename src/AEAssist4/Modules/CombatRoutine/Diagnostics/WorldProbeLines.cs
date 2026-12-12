@@ -3,7 +3,7 @@ using System.Numerics;
 using System.Text;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -16,7 +16,7 @@ namespace AEAssist4.CombatRoutine;
 //   * **值里不出现空格与 `|`**，否则脚本要处理引号；路径这类可能带空格的值放行尾；
 //   * 未知事实写 `-`（不是 `0`）——两者的区别是"没读到"与"真的是 0"，这正是本仓反复强调的那条口径。
 //
-// 职业包也要拼同一批行（`JobProbeLines`），所以两边共用的字段格式全部转发到契约层的同一份实现；
+// 职业定义也要拼同一批行（`JobProbeLines`），所以两边共用的字段格式全部转发到 `AEAssist4.Jobs` 的同一份实现；
 // 本文件只留宿主独有的帧读取（玩家/目标/几何/遭遇/计数）。
 public static class WorldProbeLines
 {
@@ -235,7 +235,7 @@ public static class WorldProbeLines
         }
     }
 
-    /// <summary>量谱：由职业包 tracker 输出专属字段；未提供 tracker 时只报种类（<c>JobGaugePayload</c> 一帧至多一个槽位）。</summary>
+    /// <summary>量谱：由职业定义 tracker 输出专属字段；未提供 tracker 时只报种类（<c>JobGaugePayload</c> 一帧至多一个槽位）。</summary>
     public static void AppendGauge(StringBuilder builder, in JobGaugePayload? payload) =>
         JobProbeLines.AppendGauge(builder, payload);
 

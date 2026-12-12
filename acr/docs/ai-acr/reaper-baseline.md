@@ -1,8 +1,8 @@
 # 钐镰客 PvE ACR（7.58 国服）
 
-`ReaperAI` 的旋转标识为 `AEAssist.ACR.ReaperAI::ai.rpr`，覆盖 1–100 级 PvE。包与职业包产物位于 `Output/<配置>/ACR/ReaperAI/`（`ReaperAI.dll`、`ReaperAI.jobpack.dll`、`AEAssist4.ACR.Common.dll` 与 `timeline-api.json` / `timeline-api.md`）。
+`ReaperAI` 的旋转标识为 `AEAssist.ACR.ReaperAI::ai.rpr`，覆盖 1–100 级 PvE。策略包产物位于 `Output/<配置>/ACR/ReaperAI/`（`ReaperAI.dll`、`AEAssist4.ACR.Common.dll` 与 `timeline-api.json` / `timeline-api.md`）。
 
-职业包 `AEAssist4.JobPack.Reaper` 在时间轴 `jobGauge` 中暴露 5 个只读字段：`soul`（0..100）、`shroud`（0..100）、`voidShroud`（0..5）、`lemureShroud`（0..5）与 `enshroudedRemainingMs`（0..30000）。
+内置职业定义 `ReaperJobDefinition` 在时间轴 `jobGauge` 中暴露 5 个只读字段：`soul`（0..100）、`shroud`（0..100）、`voidShroud`（0..5）、`lemureShroud`（0..5）与 `enshroudedRemainingMs`（0..30000）。
 
 ## 输出与爆发逻辑
 
@@ -34,7 +34,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Reaper/AEAssist4.JobPack.Reaper.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.ReaperAI/AEAssist.ACR.ReaperAI.csproj -c Debug -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.ReaperCombatRunTests -class AEAssist4.CombatRoutine.Tests.ReaperStrategyBenchmarkTests
 ```

@@ -2,7 +2,7 @@ using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -24,11 +24,11 @@ public sealed class SimulatedCombatWorldEventTests
         new(new EntitySnapshot(TargetObjectId, 1, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null,
             null, null, true, true, false, true, 10_000, 10_000, null, null, null), "Training Dummy");
 
-    // 一个"能打"的起点：宿主跑纯机制测试，没有注册职业包，默认量谱就是空的
-    // （没有歌也没有诗心，4% 每层的 GCD 加速不会出现），声明给定的动作规格，摆一个可打的目标。
+    // 用基础职业隔离职业量谱计时和加速，只验证动作事件。
     private static SimulatedCombatWorld World(params SimulatedActionSpec[] specs)
     {
         var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Pugilist });
         world.DeclareRange(specs);
         world.SetEntities([Dummy()]);
         world.SetCurrentTarget(TargetObjectId);

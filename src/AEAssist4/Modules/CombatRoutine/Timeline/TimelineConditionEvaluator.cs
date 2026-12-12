@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using Contracts = AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine;
@@ -322,14 +322,14 @@ public static class TimelineConditionEvaluator
         return value is { } number ? Compare(number, condition.Operator, condition.Value) : TimelineTruth.Unknown;
     }
 
-    // 量谱字段的解释权在职业包：字段名是包与量谱世界之间的契约，宿主只负责把载荷和字段名递过去。
-    // 无包 / 无字段 / 载荷缺失一律 Unknown——"读不到"与"确实是假"必须分得开。
+    // 量谱字段的解释权在职业定义：字段名是定义与量谱世界之间的契约，宿主只负责把载荷和字段名递过去。
+    // 无定义 / 无字段 / 载荷缺失一律 Unknown——"读不到"与"确实是假"必须分得开。
     private static TimelineTruth JobGaugeFact(string? field, TimelineCompareOperator op, long target, in CombatFrame frame)
     {
         if (string.IsNullOrWhiteSpace(field) || frame.JobGauge is not { } payload)
             return TimelineTruth.Unknown;
-        var pack = JobPackRegistry.ForGauge(payload.Kind);
-        if (pack is null || !pack.Client.TryReadTimelineField(payload, field, out var value))
+        var definition = JobCatalog.ForGauge(payload.Kind);
+        if (definition is null || !definition.Client.TryReadTimelineField(payload, field, out var value))
             return TimelineTruth.Unknown;
         return Compare(value, op, target);
     }

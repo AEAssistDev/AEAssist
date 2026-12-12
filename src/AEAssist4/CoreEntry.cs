@@ -55,19 +55,6 @@ public class CoreEntry : IDisposable
                 layout.TimelineSkillsDirectory,
                 layout.TimelinesDirectory);
 
-            // 职业包：在第一次发布帧之前扫一遍 ACR 目录。宿主不知道有哪些职业，包由目录里的契约决定；
-            // 没有包也不报错（ACR 目录还没构建时，靠包提供内容的职业只是缺内容）。
-            try
-            {
-                var packs = JobPackCatalog.RegisterFromDirectory(layout.AcrRootDirectory, message => CoreLogger.Warning(message));
-                if (packs > 0)
-                    CoreLogger.Info($"Registered {packs} job pack(s) from {layout.AcrRootDirectory}");
-            }
-            catch (Exception exception)
-            {
-                CoreLogger.Warning($"Job pack catalog failed: {exception.Message}");
-            }
-
             // 探针未注册时显式告警，避免与"未输出 WORLD 行"混淆；摘要须在 App.Shutdown 关闭日志前 Flush。
             _worldProbe = provider.GetService<IWorldProbe>();
             // 生成器扫不到 `[Service]` 时不会报错，钩子为空、探针静静不注册——那会让"日志里没有 WORLD 行"

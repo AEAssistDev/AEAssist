@@ -1,6 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Warrior.WarriorActions;
-using static AEAssist4.JobPack.Warrior.WarriorJobFacts;
+using static AEAssist4.Jobs.Warrior.WarriorActions;
+using static AEAssist4.Jobs.Warrior.WarriorJobFacts;
 
 namespace AEAssist.ACR.WarriorAI;
 

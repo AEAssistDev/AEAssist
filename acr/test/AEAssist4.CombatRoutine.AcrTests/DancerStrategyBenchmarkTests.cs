@@ -2,7 +2,7 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,18 +94,17 @@ public sealed class DancerStrategyBenchmarkTests
     {
         var schedule = FightSchedules.Resolve(scheduleName);
         var timelineForAcr = useTimeline ? schedule.Timeline : null;
-        var jobPack = DancerCombatRunTests.LoadJobPack();
-        JobPackRegistry.Register(jobPack);
+        var jobDefinition = JobCatalog.For(JobId.Dancer)!;
 
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(seed);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dancer, Level = 100, Role = JobRole.RangedDps });
         world.SetCombatStats(RealisticLevel100Stats);
         world.DeclareParty(SimulatedPartySpec.Default);
-        world.DeclareRange(jobPack.World.ActionsForLevel(100));
-        world.DeclareDamageModifiers([.. jobPack.World.DamageModifiers]);
-        world.DeclareRateModifiers([.. jobPack.World.RateModifiers]);
-        world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+        world.DeclareRange(jobDefinition.World.ActionsForLevel(100));
+        world.DeclareDamageModifiers([.. jobDefinition.World.DamageModifiers]);
+        world.DeclareRateModifiers([.. jobDefinition.World.RateModifiers]);
+        world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
         world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, DutyState = DutyState.InProgress, IsHighEndDuty = true });
 
         var party = BuildParty();
@@ -267,8 +266,6 @@ public sealed class DancerStrategyBenchmarkTests
         finally
         {
             core.Dispose();
-            JobPackRegistry.Unregister("dancer");
-            JobPacks.RegisterAll();
         }
     }
 

@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.WhiteMage;
+using AEAssist4.Jobs.WhiteMage;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.WhiteMageAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

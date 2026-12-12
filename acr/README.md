@@ -1,8 +1,8 @@
 # ACR 半边
 
-本目录承载生产 ACR、对应职业内容包及配套时间轴校验、基准与自动化测试，独立组织为 `AEAssist.ACR.sln` 与 `Directory.Build.props`。
+本目录承载生产 ACR 包及配套时间轴校验、基准与自动化测试，独立组织为 `AEAssist.ACR.sln` 与 `Directory.Build.props`。职业事实（动作表、量谱模型）不在这里，见宿主 `src/AEAssist4.Jobs/`。
 
-`acr/` 下全部 `.csproj` 无条件通过 `<ProjectReference>` 引用宿主工程；生产入口包与职业包对宿主 DLL 一律 `Private=false`（不复制进包目录）。`AcrTests.csproj` 支持经 `HostFixturesDir` 覆盖宿主战斗夹具目录；5 个生产 ACR 工程均启用 `GenerateTimelineApiDocs=true`，编译期在包输出目录自动生成 `timeline-api.md` 与 `timeline-api.json`（与 `<文件夹名>.dll`、`<文件夹名>.jobpack.dll` 同级）。
+`acr/` 下全部 `.csproj` 无条件通过 `<ProjectReference>` 引用宿主工程；生产入口包对宿主 DLL（`AEAssist4.CombatRoutine.Contracts` / `AEAssist4.Jobs`）一律 `Private=false`（不复制进包目录）。`AcrTests.csproj` 支持经 `HostFixturesDir` 覆盖宿主战斗夹具目录；生产 ACR 工程均启用 `GenerateTimelineApiDocs=true`，编译期在包输出目录自动生成 `timeline-api.md` 与 `timeline-api.json`（与 `<文件夹名>.dll` 同级）。
 
 ## 目录
 
@@ -14,11 +14,6 @@
 | `acr/src/AEAssist.ACR.WhiteMageAI` | [1–100 级 PvE 白魔法师包](docs/ai-acr/white-mage-baseline.md) |
 | `acr/src/AEAssist.ACR.WarriorAI` | [1–100 级 PvE 战士包](docs/ai-acr/warrior-baseline.md) |
 | `acr/src/AEAssist4.ACR.Common` | 生产包共享的纯值查询与通用守卫库（随包发布） |
-| `acr/src/AEAssist4.JobPack.Bard` | 诗人职业内容包（`BardAI.jobpack`） |
-| `acr/src/AEAssist4.JobPack.Machinist` | 机工士职业内容包（`MachinistAI.jobpack`） |
-| `acr/src/AEAssist4.JobPack.Pictomancer` | 绘灵法师职业内容包（`PictomancerAI.jobpack`） |
-| `acr/src/AEAssist4.JobPack.WhiteMage` | 白魔法师职业内容包（`WhiteMageAI.jobpack`） |
-| `acr/src/AEAssist4.JobPack.Warrior` | 战士职业内容包（`WarriorAI.jobpack`） |
 | `acr/test/AEAssist4.CombatRoutine.AcrTests` | 职业场景、纯优先级规则、生命周期、时间轴与 UI 接线测试 |
 | `acr/test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准（19 档，含四职业决策热路径） |
 | `acr/tools/AEAssist4.Timeline.Validator` | 时间轴 JSON 离线校验与无头 ACR 验证（委托共享 schema v4 `TimelineDocumentValidator`） |
@@ -35,7 +30,7 @@ dotnet build AEAssist4.sln -c Debug -p:Platform=x64
 dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
 ```
 
-生产包输出落点为 `Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`，同目录附带 `<文件夹名>.jobpack.dll`。宿主按「文件夹名 + 同名 dll」发现入口。工具输出在 `Output/Tools/`。
+生产包输出落点为 `Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`。宿主按「文件夹名 + 同名 dll」发现入口。工具输出在 `Output/Tools/`。
 
 ## 测试与门禁
 

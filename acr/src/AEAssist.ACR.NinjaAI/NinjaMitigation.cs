@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Ninja.NinjaActions;
-using static AEAssist4.JobPack.Ninja.NinjaJobFacts;
+using static AEAssist4.Jobs.Ninja.NinjaActions;
+using static AEAssist4.Jobs.Ninja.NinjaJobFacts;
 
 namespace AEAssist.ACR.NinjaAI;
 

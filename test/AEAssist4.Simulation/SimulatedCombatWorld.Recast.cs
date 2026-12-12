@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 
@@ -76,7 +76,7 @@ public sealed partial class SimulatedCombatWorld
 
     // 动作落在哪个复唱组。没声明组的（oGCD/道具）在 `Declare` 里已经被分配了独占组，所以这一跳
     // 实际只为"还没被 `Declare` 装进表里的规格"兜底。三处（读、用掉一层、铺中间态）共用它。
-    // 公共 GCD 组号来自职业包的时间口径（`IJobWorld.Timing.GcdRecastGroup`），所以是实例方法。
+    // 公共 GCD 组号来自职业定义的时间口径（`IJobWorld.Timing.GcdRecastGroup`），所以是实例方法。
     private ushort RecastGroupOf(in SimulatedActionSpec spec) =>
         spec.RecastGroup ?? _timing.GcdRecastGroup;
 

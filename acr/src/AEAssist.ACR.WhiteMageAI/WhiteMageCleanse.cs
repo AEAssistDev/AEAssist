@@ -1,6 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.WhiteMageAI.WhiteMagePolicy;
-using static AEAssist4.JobPack.WhiteMage.WhiteMageActions;
+using static AEAssist4.Jobs.WhiteMage.WhiteMageActions;
 
 namespace AEAssist.ACR.WhiteMageAI;
 

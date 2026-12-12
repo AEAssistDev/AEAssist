@@ -8,7 +8,7 @@
 - `云砧` 触发的 `高闪雷` / `高震雷` 遵守时间轴 `DotBlacklist` 与目标存活/停手剩余时间门禁，临近续期或即将被转冰/魔泉覆盖时无损刷新。
 - 群体循环在 2 目标顺劈启用 `核爆` + `耀星` + `秽浊` + `高震雷`；3+ 目标使用 `高冰冻` → `玄冰` → `高烈炎` → 双 `核爆` → `耀星`。启用宿主目标选择器时，按 5 雅尔姆圆形预期总威力自动挑选最密集群落，并遵守排除标记。
 - 开启宿主「自动减伤」后，优先对可达施法源施放 `昏乱`（98 级后 15 秒），冷却或不可达时回退自身 `魔罩`。同时注册标准化命令 `mit.party.addle`、`mit.self.manaward` 与 `util.anti_kb`（`沉稳咏唱`）及对应 `CommandSpec` 和热键。
-- `BlackMageAI.jobpack.dll` 提供 `polyglot`、`umbralIce`、`astralFire`、`umbralHearts`、`astralSoul` 与 `paradox` 时间轴字段及探针输出。
+- 内置 `BlackMageJobDefinition` 提供 `polyglot`、`umbralIce`、`astralFire`、`umbralHearts`、`astralSoul` 与 `paradox` 时间轴字段及探针输出。
 
 ## 策略机制与时间轴感知
 
@@ -28,7 +28,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.BlackMage/AEAssist4.JobPack.BlackMage.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.BlackMageAI/AEAssist.ACR.BlackMageAI.csproj -c Debug -p:Platform=x64
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr-dir Output/Debug/ACR --acr BlackMageAI --schedules-dir test/AEAssist4.Simulation/Schedules
 ```

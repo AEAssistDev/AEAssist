@@ -22,11 +22,11 @@ public sealed class AcrHubAndPanelTests
         {
             var resolvedImGuiEx = alc.ResolveManagedAssembly(new AssemblyName("AEAssist4.ImGuiEx"));
             var resolvedContracts = alc.ResolveManagedAssembly(new AssemblyName("AEAssist4.CombatRoutine.Contracts"));
-            var resolvedJobPack = alc.ResolveManagedAssembly(new AssemblyName("AEAssist4.JobPack.Contracts"));
+            var resolvedJobs = alc.ResolveManagedAssembly(new AssemblyName("AEAssist4.Jobs"));
 
             Assert.Same(typeof(UiColors).Assembly, resolvedImGuiEx);
             Assert.Same(typeof(IRoutinePackage).Assembly, resolvedContracts);
-            Assert.Same(typeof(AEAssist4.JobPack.IJobPack).Assembly, resolvedJobPack);
+            Assert.Same(typeof(AEAssist4.Jobs.IJobDefinition).Assembly, resolvedJobs);
         }
         finally
         {

@@ -1,11 +1,11 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.WhiteMage;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.WhiteMage;
 using static AEAssist.ACR.WhiteMageAI.WhiteMagePolicy;
-using static AEAssist4.JobPack.WhiteMage.WhiteMageActions;
-using static AEAssist4.JobPack.WhiteMage.WhiteMageJobFacts;
+using static AEAssist4.Jobs.WhiteMage.WhiteMageActions;
+using static AEAssist4.Jobs.WhiteMage.WhiteMageJobFacts;
 
 namespace AEAssist.ACR.WhiteMageAI;
 

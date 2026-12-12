@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 
 namespace AEAssist4.Actions;
@@ -76,7 +76,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             || frame.Player is not { JobId: { } job, Role: JobRole.Tank, IsDead: false })
             return null;
 
-        var stance = JobPackRegistry.For(job)?.Client.TankStance ?? BaseTankStance(data?.GetBaseJob(job) ?? job);
+        var stance = JobCatalog.For(job)?.Client.TankStance ?? BaseTankStance(data?.GetBaseJob(job) ?? job);
         // 盾姿是常驻状态，剩余时间为 0 时仍然有效。状态未同步时也拒绝按钮的解除形态。
         if (stance is not { } entry || FrameQuery.Status(frame, frame.Player.ObjectId, entry.StatusId) is not null
             || actions.CheckActionChange(entry.ActionId) != entry.ActionId || !CanUse(entry.ActionId))
@@ -86,13 +86,11 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             Source: "host.action", PrePull: true), entry.ActionId);
     }
 
-    // 未安装职业包时，从游戏表里的基础职业取共用盾姿。
+    // 未转职的基础职业不在内置职业目录里，用它们共用的盾姿兜底。
     private static (uint ActionId, uint StatusId)? BaseTankStance(JobId job) => job switch
     {
         JobId.Gladiator => (28, 79), // 钢铁信念
         JobId.Marauder => (48, 91), // 守护
-        JobId.DarkKnight => (3629, 743), // 深恶痛绝
-        JobId.Gunbreaker => (16142, 1833), // 王室亲卫
         _ => null
     };
 

@@ -1,8 +1,8 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.ScholarAI.ScholarPolicy;
-using static AEAssist4.JobPack.Scholar.ScholarActions;
-using static AEAssist4.JobPack.Scholar.ScholarJobFacts;
+using static AEAssist4.Jobs.Scholar.ScholarActions;
+using static AEAssist4.Jobs.Scholar.ScholarJobFacts;
 
 namespace AEAssist.ACR.ScholarAI;
 

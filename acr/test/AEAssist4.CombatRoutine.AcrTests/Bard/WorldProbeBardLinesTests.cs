@@ -4,7 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.JobPack.Bard;
+using AEAssist4.Jobs.Bard;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;

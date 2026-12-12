@@ -5,7 +5,7 @@ using System.Text.Json;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,7 +13,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>经宿主加载赤魔法师 ACR 与职业包，检验起手、魔元平衡、近战/收尾连击、等级同步、控制面与减伤。</summary>
+/// <summary>经宿主加载赤魔法师 ACR 与职业定义，检验起手、魔元平衡、近战/收尾连击、等级同步、控制面与减伤。</summary>
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class RedMageCombatRunTests
 {
@@ -139,14 +139,14 @@ public sealed class RedMageCombatRunTests
     }
 
     [Fact]
-    public void JobPackAndAcrSatisfyFactsHashControlSurfaceLocAndDebugPanelContracts()
+    public void JobDefinitionAndAcrSatisfyFactsHashControlSurfaceLocAndDebugPanelContracts()
     {
-        var pack = EnsureRedMageJobPackRegistered();
+        var pack = JobCatalog.For(JobId.RedMage)!;
         Assert.Equal("redmage", pack.Id);
         Assert.Equal(JobId.RedMage, pack.Job);
         Assert.Equal(JobGaugeKind.RedMage, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.RedMage.RedMageJobFacts")!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.RedMage.RedMageJobFacts")!;
         var computedHash = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
         Assert.Equal(pack.FactsHash, computedHash);
 
@@ -225,7 +225,7 @@ public sealed class RedMageCombatRunTests
         Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null)
     {
-        var redMagePack = EnsureRedMageJobPackRegistered();
+        var redMagePack = JobCatalog.For(JobId.RedMage)!;
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(1);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.RedMage, Level = 100, Role = JobRole.MagicDps });
@@ -320,28 +320,7 @@ public sealed class RedMageCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            if (!JobPackRegistry.Has(JobId.RedMage))
-                JobPackRegistry.Register(redMagePack);
         }
-    }
-
-    internal static IJobPack EnsureRedMageJobPackRegistered()
-    {
-        if (JobPackRegistry.For(JobId.RedMage) is { } existing)
-            return existing;
-
-        var jobPackPath = Path.Combine(
-            RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, "RedMageAI.jobpack.dll");
-        if (!File.Exists(jobPackPath))
-            throw new FileNotFoundException("Built RedMage jobpack assembly not found.", jobPackPath);
-
-        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(jobPackPath);
-        var packType = assembly.GetTypes()
-            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        var pack = (IJobPack)Activator.CreateInstance(packType)!;
-        JobPackRegistry.Register(pack);
-        return pack;
     }
 
     internal static void InstallBuiltPackage(string acrRootDirectory, string folder)

@@ -1,21 +1,25 @@
-# 新增职业包操作清单
+# 新增内置职业与迁移策略
 
-`test/AEAssist4.Simulation` 与宿主核心均不认识具体职业，职业内容（动作表、量谱模型、时间口径、探针行与时间轴量谱字段）通过职业包工程接入。逐成员 ABI 语义与降级规则见 [contracts/job-pack-v1.md](contracts/job-pack-v1.md)。
+## 已有职业：只迁移策略
 
-## 0. 适用范围
+1. 在策略项目中删除对独立职业工程和旧职业契约的引用，改为引用宿主纯库。以下相对路径适用于 `acr/src/AEAssist.ACR.<Job>AI/`，外部仓库按宿主源码位置调整。
 
-- 仅需传递既有 21 职业之一的量谱载荷（不解析字段）：无需新建职业包，`SetGauge` 对未注册职业原样保存载荷。
-- 需完整支持动作结算、量谱演化、时间轴 `jobGauge` 与真机探针：按第 1–7 步新建职业包（无需改动宿主契约）。
-- 游戏推出新职业且 `JobGaugeKind`/`JobGaugePayload`/`IJobGaugeSource` 尚未覆盖：先扩展宿主契约与 `MemApiJobGauge`，再执行第 1–7 步。
+   ```xml
+   <ProjectReference Include="../../../src/AEAssist4.Jobs/AEAssist4.Jobs.csproj" Private="false" />
+   ```
 
-## 1. 创建职业包工程
+2. 将职业接口和类型的引用改用 `AEAssist4.Jobs` 及相应职业命名空间。用 `JobCatalog.For(job)` 或 `ForGauge(kind)` 查询，不再扫描目录或注册定义；判断支持情况用 `Has(job)`，枚举用 `All`。
+3. 针对目标宿主版本重新编译策略，清空旧发布目录中的独立职业 DLL，只分发入口 DLL 与私有依赖。不要打包 `AEAssist4.Jobs.dll`。详见[外部 ACR 分发](contracts/external-acr-repo-v1.md)。
 
-在 `acr/src/AEAssist4.JobPack.<Job>/` 下新建工程：
+## 新职业：扩展宿主
+
+参见[内置职业契约](contracts/jobs.md)。游戏新增职业时，先检查 `JobId`、`JobGaugeKind`、`JobGaugePayload` 和 `IJobGaugeSource` 是否覆盖所需读数，按需扩展契约与 `MemApiJobGauge`。游戏内存访问只留在 MemApi。
+
+### 1. 在现有纯库中增加职业目录
 
 ```text
-acr/src/AEAssist4.JobPack.<Job>/
-    AEAssist4.JobPack.<Job>.csproj
-    <Job>JobPack.cs            IJobPack 实现
+src/AEAssist4.Jobs/<Job>/
+    <Job>JobDefinition.cs      IJobDefinition 实现
     <Job>JobWorld.cs           IJobWorld 实现
     <Job>JobClient.cs          IJobClient 实现
     <Job>ActionTable.cs        动作表
@@ -23,22 +27,18 @@ acr/src/AEAssist4.JobPack.<Job>/
     <Job>ProbeTracker.cs       IJobProbeTracker 实现
 ```
 
-`.csproj` 关键属性（参照 `acr/src/AEAssist4.JobPack.Bard/AEAssist4.JobPack.Bard.csproj`）：
-- `<AssemblyName>` 必须为 `<包目录名>.jobpack`；
-- `<OutputPath>` 必须落到 `$(AcrOutputDir)<包目录名>\`；
-- 仅 `Private="false"` 引用 `AEAssist4.CombatRoutine.Contracts` 与 `AEAssist4.JobPack.Contracts`，并挂载 `AEAssist4.Analyzers`（`OutputItemType="Analyzer"`）；不得引用 Core 或 `AEAssist4.Simulation`。
-- 将工程加入 `acr/AEAssist.ACR.sln`。
+不新建职业工程，不引用 Core、Simulation 或 Dalamud。可参考 `src/AEAssist4.Jobs/Bard/`。
 
-## 2. 实现 `IJobWorld`
+### 2. 实现 `IJobWorld`
 
-实现 `src/AEAssist4.JobPack.Contracts/IJobWorld.cs`：
+实现 `src/AEAssist4.Jobs/IJobWorld.cs`：
 - 提供 `Actions`、`ActionsForLevel`、`Potion`、`Timing`（`JobWorldTiming` 含 `GcdRecastMs`、`GcdRecastGroup`、`DotTickMs`、`DefaultAnimationLockMs`、`HasteStatusId`、`HasteMultiplier`）、`GaugeRules`、`DamageModifiers`、`RateModifiers`、`PotencyScalings`、`LinearPotencyScalings`、`HitScalings`、`TryReadGaugeField`、`TryGetActionId`。
 - 若通用动作表无法表达特殊职业机制，覆写 `SimulationHooks`（`IJobSimulationHooks`）；若需自定义量谱槽位，声明 `CustomGaugeFields`（`CustomGaugeFieldMetadata`）并在 `JobGaugeModel` 中实现 `TryReadCustomField` / `TryWriteCustomField`。
 - `CreateGaugeModel()` 每次调用必须返回独立新实例，禁止返回共享实例。
 
-## 3. 实现 `IJobClient`
+### 3. 实现 `IJobClient`
 
-实现 `src/AEAssist4.JobPack.Contracts/IJobClient.cs`：
+实现 `src/AEAssist4.Jobs/IJobClient.cs`：
 - `TryReadGauge(IJobGaugeSource, out JobGaugePayload)`：从宿主原始量谱构造本职业 `JobGaugePayload`。
 - `GaugeBounds`：按官方技能表声明 `JobGaugeBound(FieldId, Field, Max)` 供钳位诊断使用。
 - `CreateProbeTracker()`：返回本职业 `IJobProbeTracker`（每个探针独立实例）；使用 `JobProbeLines` 拼装行首与通用字段，不自造分隔符；`gauge` 行若已由 tracker 输出则宿主不重复补打。
@@ -46,19 +46,19 @@ acr/src/AEAssist4.JobPack.<Job>/
 - `StatsDebugFields`：暴露调试面板 `stats` section 附加字段。
 - `TankStance`：坦克职业返回 `(ActionId, StatusId)` 供框架统一自动盾姿使用，非坦克保持默认 `null`。
 
-## 4. 实现 `IJobPack`
+### 4. 实现 `IJobDefinition`
 
-实现 `Id`、`Job`、`GaugeKind`、`FactsHash`、`World`、`Client`。`IJobPack` / `IJobWorld` / `IJobClient` 实例均不得持有可变状态；`GaugeKind` 必须与 `World.CreateGaugeModel().Kind` 一致，否则装载期被 `JobPackCatalog.TryRegister` 拒绝。
+实现 `Id`、`Job`、`GaugeKind`、`FactsHash`、`World`、`Client`。定义、世界接口与客户端接口实例不持有可变状态；确认 `GaugeKind` 与 `World.CreateGaugeModel().Kind` 一致。
 
-## 5. 职业事实与 `FactsHash`
+### 5. 职业事实与 `FactsHash`
 
-各职业包在 `<Job>JobFacts.cs` 中直接定义事实常量并计算 SHA-256 `FactsHash`（参考诗人/机工/白魔/战士/绘灵），由 `AcrTests` 的哈希一致性测试核对。
+各职业定义在 `<Job>JobFacts.cs` 中直接定义事实常量并计算 SHA-256 `FactsHash`（参考诗人/机工/白魔/战士/绘灵），由 `AcrTests` 的哈希一致性测试核对。
 
-## 6. 自动发现与热重载
+### 6. 加入只读目录
 
-无需修改宿主注册代码。`JobPackCatalog` 在启动、全量重载与单包重载时扫描 `<ACR 根>/<目录名>/<目录名>.jobpack.dll`，以独立可回收 `JobPackAssemblyLoadContext` 流式加载并注册；目录删除或原地重编时自动注销并卸载旧代次。
+将 `<Job>JobDefinition` 纳入 `JobCatalog` 的内置定义集合。检查职业键及可查询的量谱键不冲突，按两种键可取到同一份定义。即使没有策略目录，宿主与模拟器也应能使用这份定义。职业变更随宿主发布，不能靠重载策略生效。
 
-## 7. 补齐测试
+### 7. 补齐测试
 
 | 覆盖面 | 建议位置 |
 |---|---|
@@ -67,9 +67,7 @@ acr/src/AEAssist4.JobPack.<Job>/
 | 真机量谱映射 | `test/AEAssist4.CombatRoutine.Tests/Contracts/JobGaugeMappingTests.cs` |
 | 事实哈希一致性 | `acr/test/AEAssist4.CombatRoutine.AcrTests/` |
 
-宿主机制测试的最小合成参考见 `test/AEAssist4.HostTestKit/TestJobPack.cs`。
-
-## 8. 验证命令
+### 8. 验证命令
 
 ```powershell
 dotnet build AEAssist4.sln -c Debug -p:Platform=x64
@@ -80,5 +78,3 @@ dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatR
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10
 ```
-
-实物参考：`acr/src/AEAssist4.JobPack.Bard/`、`Machinist/`、`Pictomancer/`、`WhiteMage/`、`Warrior/`。

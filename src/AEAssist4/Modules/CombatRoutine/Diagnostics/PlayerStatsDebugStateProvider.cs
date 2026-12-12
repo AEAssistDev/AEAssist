@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -45,12 +45,12 @@ internal sealed class PlayerStatsDebugStateProvider(IMemApiAction actions, IComb
         // 战歌与诗心：4%/层的 GCD 加速只属于**军神的赞美歌**；
         // 诗心是 Pitch Perfect 的档数。
         //
-        // 字段名与"怎么从量谱写出来"是职业内容知识，归包：宿主只遍历包给的字段并调用 `Read`。
-        // 无包（例如尚未打开 ACR）时不加这些键——面板自然缺项，而不是显示一个假 0。
+        // 字段名与"怎么从量谱写出来"是职业内容知识，归内置职业定义：宿主只遍历它给的字段并调用 `Read`。
+        // 当前职业没有内置定义（基础职业、能工采集匠）时不加这些键——面板自然缺项，而不是显示一个假 0。
         if (service?.Snapshot.LastFrame.JobGauge is { } gauge
-            && JobPackRegistry.ForGauge(gauge.Kind) is { } pack)
+            && JobCatalog.ForGauge(gauge.Kind) is { } definition)
         {
-            foreach (var field in pack.Client.StatsDebugFields)
+            foreach (var field in definition.Client.StatsDebugFields)
                 target[field.Key] = ToNode(field.Read(gauge));
         }
 

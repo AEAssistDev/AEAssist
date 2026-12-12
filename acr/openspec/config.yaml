@@ -1,21 +1,20 @@
 schema: spec-driven
 
 context: |
-  AEAssist.ACR 是 AEAssist4 的 ACR 半边：五个纯优先级 PvE AI 包（诗人、机工士、绘灵法师、白魔法师、战士）、职业内容包、共享通用库与时间轴校验工具。
-  它最终会独立成仓，因此这里只描述 ACR 自己的架构；宿主事实在单仓里经 `ProjectReference` 进入，抽仓后改为对宿主编译产物的引用。
+  AEAssist.ACR 是 AEAssist4 的 ACR 半边：23 个纯优先级 PvE 策略包、共享通用库与时间轴校验工具。
+  ACR 通过 ProjectReference 引用开源宿主工程，不引用 Core 实现。
 
   ## 架构
   - 本半边的可执行单元是 `AEAssist.ACR.sln`，位于仓库根 `acr/`；宿主 `AEAssist4.sln` 在上一级。
-  - 五个入口包（`src/AEAssist.ACR.<Job>AI/`）只认宿主公共面：`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.JobPack.Contracts` 与 `AEAssist4.ImGuiEx`，以 `ProjectReference` + `Private=false` 引用（抽仓后换成同名 DLL），不引用宿主其它源码；通用优先级引擎与纯值查询库 `src/AEAssist4.ACR.Common/` 随包发布。
-  - 职业内容在 `src/AEAssist4.JobPack.<Job>/`：动作表、量谱模型、手写职业事实、`WORLD` 行职业段。它们是 `IJobPack` 的实现，由宿主 `JobPackCatalog` 按 `<目录名>.jobpack.dll` 在运行期装载，产物落 `Output/<配置>/ACR/<文件夹名>/<文件夹名>.jobpack.dll`。
+  - 23 个入口包（`src/AEAssist.ACR.<Job>AI/`）只认宿主公共面：`AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Jobs` 与 `AEAssist4.ImGuiEx`，以 `ProjectReference` + `Private=false` 引用，不引用宿主其它源码；通用优先级引擎与纯值查询库 `src/AEAssist4.ACR.Common/` 随包发布。
+  - 宿主纯库 `../src/AEAssist4.Jobs/<Job>/` 提供动作表、量谱模型、职业事实与 `WORLD` 行职业段；策略共享宿主的只读 `JobCatalog`。
   - 工具在 `tools/AEAssist4.Timeline.Validator/`：时间轴生成、L1–L5 离线校验与 ACR 无头验证（`verify-acr`）。
-  - 模拟世界 `SimulatedCombatWorld` 来自宿主 `AEAssist4.Simulation`（单仓里是 `ProjectReference`，抽仓后是 DLL），本半边不引用宿主 `test/` 源码。
-  - 测试：`test/AEAssist4.CombatRoutine.AcrTests`（五职业场景、纯优先级规则、生命周期、时间轴与 UI 接线）、`test/AEAssist4.CombatRoutine.Benchmarks`（每帧分配基准）。
+  - 模拟世界 `SimulatedCombatWorld` 来自宿主 `AEAssist4.Simulation`（`ProjectReference`），本半边不引用宿主 `test/` 源码。
+  - 测试：`test/AEAssist4.CombatRoutine.AcrTests`（多职业场景、纯优先级规则、生命周期、时间轴与 UI 接线）、`test/AEAssist4.CombatRoutine.Benchmarks`（每帧分配基准）。
 
   ## 宿主边界（不可协商）
-  - 抽仓形态：ACR 以 `<Reference HintPath>` 指向宿主编译产物；单仓形态统一用 `ProjectReference`，不得混用。
-  - ACR 的 csproj 不得出现宿主 DLL 的 `<HintPath>`（单仓形态统一 `ProjectReference`），也不得引用 `src/AEAssist4/` 的其它源码——这条靠工程引用与评审保证，不写扫描 csproj 的测试。
-  - 职业内容与行为规则都在本半边：`<Job>JobFacts` 在 `src/AEAssist4.JobPack.<Job>/`，纯优先级决策规则与设置面在 `src/AEAssist.ACR.<Job>AI/`。宿主 `src/` 与 `test/AEAssist4.Simulation` 不含任何职业内容。
+  - ACR 的 csproj 不得出现宿主 DLL 的 `<HintPath>`，也不得引用 `src/AEAssist4/` 的其它源码——这条靠工程引用与评审保证，不写扫描 csproj 的测试。
+  - `<Job>JobFacts` 由宿主提供；纯优先级决策规则与设置面在 `src/AEAssist.ACR.<Job>AI/`。ACR 目录只发布策略与私有依赖，不携带宿主职业库。
 
   ## 文档分层
   - `openspec/specs/` 只描述**系统该怎样表现**，一律能写成 WHEN/THEN。

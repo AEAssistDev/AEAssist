@@ -29,7 +29,7 @@ param(
     [switch]$Full,
     # 跳 `suite=slow`（23 个策略基准类 + Timeline L4/Studio 重例）：内循环再快 ~25%。
     [switch]$Fast,
-    # 关掉「只改某个职业包就只跑该职业测试」的收窄，跑 ACR 全量。
+    # 关掉「只改某个职业定义/职业策略包就只跑该职业测试」的收窄，跑 ACR 全量。
     [switch]$AllTests,
     [int]$MaxLines = 25
 )
@@ -93,6 +93,7 @@ function OwningProject([string]$file) {
 }
 
 $changedProj = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+$changedFiles = New-Object 'System.Collections.Generic.List[string]'
 $global = $false
 if ($Project.Count -gt 0) {
     foreach ($p in $Project) {
@@ -107,6 +108,7 @@ if ($Project.Count -gt 0) {
     $files = @(git diff --name-only HEAD 2>$null) + @(git ls-files --others --exclude-standard 2>$null)
     $ErrorActionPreference = 'Stop'
     $files = $files | Where-Object { $_ } | Sort-Object -Unique
+    foreach ($f in $files) { [void]$changedFiles.Add($f) }
     foreach ($f in $files) {
         if ($f -match '(^|/)(Directory\.Build\.(props|targets)|Directory\.Packages\.props|\.editorconfig|global\.json|NuGet\.config)$' -or
             $f -like 'src/AEAssist4.Analyzers/*') { $global = $true; continue }
@@ -128,21 +130,29 @@ else {
     }
 }
 
-# 只改一个职业包（`AEAssist4.JobPack.X` / `AEAssist.ACR.XAI`）时把 ACR 套件收窄到 `*X*Tests`：
-# 内循环从 1277 例降到该职业的几十例。共享库/宿主/工具改动不触发收窄。
+# 只改一个职业定义或一个职业策略包时把 ACR 套件收窄到 `*X*Tests`：内循环从 1277 例降到该职业的几十例。
+# 收窄条件：改动工程只有职业事实工程 `src/AEAssist4.Jobs` 与/或同一个职业的 ACR 入口包，且职业事实侧改动文件全部落在同一个
+# `src/AEAssist4.Jobs/<Job>/` 目录（职业事实是单体工程，按文件而非工程判断职业）。
 $jobHint = $null
 if (-not $AllTests -and -not $Class -and -not $global -and $changedProj.Count -gt 0) {
     $jobs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    $jobScoped = $true
+    $scoped = $true
+    $jobsProj = $false
     foreach ($p in $changedProj) {
         $rel = Rel $p
-        $job = $null
-        if ($rel -match '^acr/src/AEAssist4\.JobPack\.([A-Za-z]+)[./]') { $job = $Matches[1] }
-        elseif ($rel -match '^acr/src/AEAssist\.ACR\.([A-Za-z]+)AI[/.]') { $job = $Matches[1] }
-        if (-not $job -or $job -in @('Contracts', 'Common')) { $jobScoped = $false; break }
-        [void]$jobs.Add($job)
+        if ($rel -match '^acr/src/AEAssist\.ACR\.([A-Za-z]+)AI[/.]') { [void]$jobs.Add($Matches[1]) }
+        elseif ($rel -match '^src/AEAssist4\.Jobs/AEAssist4\.Jobs\.csproj$') { $jobsProj = $true }
+        else { $scoped = $false; break }
     }
-    if ($jobScoped -and $jobs.Count -eq 1) { $jobHint = @($jobs)[0] }
+    if ($scoped -and $jobsProj) {
+        if ($changedFiles.Count -eq 0) { $scoped = $false }
+        foreach ($f in $changedFiles) {
+            if ($f -match '^src/AEAssist4\.Jobs/([A-Za-z]+)/') { [void]$jobs.Add($Matches[1]) }
+            else { $scoped = $false; break }
+        }
+        if ($jobs.Count -eq 0) { $scoped = $false }
+    }
+    if ($scoped -and $jobs.Count -eq 1) { $jobHint = @($jobs)[0] }
 }
 
 $buildList = New-Object System.Collections.Generic.List[string]

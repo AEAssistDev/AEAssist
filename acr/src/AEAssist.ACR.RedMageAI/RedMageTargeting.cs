@@ -1,8 +1,8 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.RedMage;
-using static AEAssist4.JobPack.RedMage.RedMageJobFacts;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.RedMage;
+using static AEAssist4.Jobs.RedMage.RedMageJobFacts;
 
 namespace AEAssist.ACR.RedMageAI;
 

@@ -5,7 +5,7 @@ using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -82,20 +82,19 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
     private bool _statusSeeded;
 
     // 量谱种类行的变化检测：首帧或 `JobGaugeKind` 变化时写一行。这里只管种类，
-    // 职业专属字段由包 tracker 在同一行后追加（诗人见 `BardProbeTracker.EmitGauge`）。
+    // 职业专属字段由职业定义 tracker 在同一行后追加（诗人见 `BardProbeTracker.EmitGauge`）。
     private bool _gaugeSeeded;
     private JobGaugeKind _lastGaugeKind;
-    // 本帧包 tracker 是否已经写过 `gauge` 行：写过就不再补种类行，保证诗人输出每帧仍只有一行。
+    // 本帧职业 tracker 是否已经写过 `gauge` 行：写过就不再补种类行，保证诗人输出每帧仍只有一行。
     private bool _trackerEmittedGauge;
 
-    // 职业专属探针由包提供。宿主只在"帧/提交/被挡/事件"这四个时刻把当前读数交出去；
+    // 职业专属探针由内置职业定义提供。宿主只在"帧/提交/被挡/事件"这四个时刻把当前读数交出去；
     // 跨帧比较（上一首歌、上一次诗心）的状态在 tracker 实例里，换职业时换实例。
     //
-    // 这里缓存包引用而不是只缓存 tracker：包重注册（热重载/训练切换）后要能发现实例已过期。
-    private IJobPack? _trackerPack;
+    // 这里缓存定义引用而不是只缓存 tracker：换职业后要能发现实例已过期。
+    private IJobDefinition? _trackerDefinition;
     private IJobProbeTracker? _tracker;
     private readonly ProbeSink _probeSink;
-    private readonly Action<IReadOnlyList<string>> _catalogUnloadedHandler;
     private bool _disposed;
 
     // 当前帧的动画锁读数。`link` 行需要它，但它不在 `CombatFrame` 里，只能在宿主读接口时顺手带下去。
@@ -114,43 +113,13 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
         _pathLayout = pathLayout;
         _probeSink = new ProbeSink(this);
         _environmentOverride = ParseEnvironmentOverride(Environment.GetEnvironmentVariable("AEASSIST_PROBE"));
-        _catalogUnloadedHandler = CreateWeakUnloadHandler(new WeakReference<WorldProbe>(this));
-        JobPackCatalog.PacksUnloaded += _catalogUnloadedHandler;
     }
 
-    private static Action<IReadOnlyList<string>> CreateWeakUnloadHandler(WeakReference<WorldProbe> weakProbe)
-    {
-        Action<IReadOnlyList<string>>? handler = null;
-        handler = unloadedPackIds =>
-        {
-            if (weakProbe.TryGetTarget(out var probe))
-                probe.OnPacksUnloaded(unloadedPackIds);
-            else
-                JobPackCatalog.PacksUnloaded -= handler;
-        };
-        return handler;
-    }
-
-    private void OnPacksUnloaded(IReadOnlyList<string> unloadedPackIds)
-    {
-        var currentPack = Volatile.Read(ref _trackerPack);
-        if (currentPack is null)
-            return;
-        for (var i = 0; i < unloadedPackIds.Count; i++)
-        {
-            if (string.Equals(unloadedPackIds[i], currentPack.Id, StringComparison.Ordinal))
-            {
-                ResetTracker();
-                return;
-            }
-        }
-    }
-
-    /// <summary>释放包 tracker 与包引用，避免阻断已卸载职业包 ALC 的回收。</summary>
+    /// <summary>释放 tracker 与定义引用，换职业或换会话时把跨帧状态整只丢掉。</summary>
     public void ResetTracker()
     {
         Volatile.Write(ref _tracker, null);
-        Volatile.Write(ref _trackerPack, null);
+        Volatile.Write(ref _trackerDefinition, null);
     }
 
     public void Dispose()
@@ -158,7 +127,6 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        JobPackCatalog.PacksUnloaded -= _catalogUnloadedHandler;
         ResetTracker();
     }
 
@@ -225,7 +193,7 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
                 RememberChargeUse(intent.ActionKey);
             }
 
-            // 包只看"这次提交成功与否"；`use` 行本身仍由宿主写，包不重复格式化。
+            // 职业定义只看"这次提交成功与否"；`use` 行本身仍由宿主写，定义不重复格式化。
             if (tracker is not null)
             {
                 tracker.Observe(
@@ -512,8 +480,8 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
             WorldProbeLines.AppendGauge(builder, frame.JobGauge);
             Emit(builder);
 
-            // 动作事件也交给包：机工的AoE复盘行靠"手动施放没有决策帧"时的事件来补。
-            // 过滤条件在包内，宿主不认识任何具体动作 id。
+            // 动作事件也交给职业定义：机工的AoE复盘行靠"手动施放没有决策帧"时的事件来补。
+            // 过滤条件在定义内，宿主不认识任何具体动作 id。
             if (tracker is not null)
             {
                 tracker.Observe(
@@ -635,8 +603,8 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
         Emit(builder);
     }
 
-    // 职业专属量谱行由包 tracker 产出。宿主只负责两件职业无关的事：
-    // 选对包（量谱种类优先、职业兜底）和把当前帧的公共读数交出去。
+    // 职业专属量谱行由职业定义 tracker 产出。宿主只负责两件职业无关的事：
+    // 选对定义（量谱种类优先、职业兜底）和把当前帧的公共读数交出去。
     private void ObserveTrackerFrame(in CombatFrame frame, long now)
     {
         _trackerEmittedGauge = false;
@@ -660,30 +628,30 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
     private IJobProbeTracker? EnsureTracker(in CombatFrame frame)
     {
         // 量谱种类是更准的信号：`JobId` 在职业切换瞬间会先变一帧，而量谱已经是新职业的形状。
-        var pack = frame.JobGauge is { } gauge ? JobPackRegistry.ForGauge(gauge.Kind) : null;
-        // 量谱缺失（切职业的那一帧、或该职业不报量谱）时才退回按职业查包；`JobId` 是可空的，
-        // 读不到职业就当作没有包，不猜一个默认职业。
-        if (pack is null && frame.Player.JobId is { } job)
-            pack = JobPackRegistry.For(job);
-        if (pack is null)
+        var definition = frame.JobGauge is { } gauge ? JobCatalog.ForGauge(gauge.Kind) : null;
+        // 量谱缺失（切职业的那一帧、或该职业不报量谱）时才退回按职业查定义；`JobId` 是可空的，
+        // 读不到职业就当作没有定义，不猜一个默认职业。
+        if (definition is null && frame.Player.JobId is { } job)
+            definition = JobCatalog.For(job);
+        if (definition is null)
         {
             ResetTracker();
             return null;
         }
 
-        // 包重注册（热重载/训练切换）后，旧 tracker 里的跨帧状态属于旧包，必须整只换掉而不是复用。
-        if (!ReferenceEquals(pack, Volatile.Read(ref _trackerPack)))
+        // 换职业后，旧 tracker 里的跨帧状态属于旧职业，必须整只换掉而不是复用。
+        if (!ReferenceEquals(definition, Volatile.Read(ref _trackerDefinition)))
         {
-            Volatile.Write(ref _trackerPack, pack);
-            Volatile.Write(ref _tracker, pack.Client.CreateProbeTracker());
+            Volatile.Write(ref _trackerDefinition, definition);
+            Volatile.Write(ref _tracker, definition.Client.CreateProbeTracker());
         }
 
         return Volatile.Read(ref _tracker);
     }
 
-    // 职业无关的量谱行：首帧、或量谱种类变化时写一行 `gauge=<Kind>`。无包也写：
-    // "其余职业只报种类"那一行不能因为包体系缺席就整体消失。职业专属字段（诗人的 song/last/…）
-    // 由包 tracker 写；本帧 tracker 已经发过 `gauge` 行时不再补，否则同一帧会出现两行。
+    // 职业无关的量谱行：首帧、或量谱种类变化时写一行 `gauge=<Kind>`。没有定义也写：
+    // "其余职业只报种类"那一行不能因为定义缺席就整体消失。职业专属字段（诗人的 song/last/…）
+    // 由职业定义 tracker 写；本帧 tracker 已经发过 `gauge` 行时不再补，否则同一帧会出现两行。
     private void EmitGaugeKindLine(in CombatFrame frame, long now)
     {
         if (frame.JobGauge is not { } gauge)
@@ -701,7 +669,7 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
         Emit(builder);
     }
 
-    // tracker 由包实现，但输出仍要落在探针同一个日志 sink 上。channel 留着，供以后按 kind 分流；
+    // tracker 由职业定义实现，但输出仍要落在探针同一个日志 sink 上。channel 留着，供以后按 kind 分流；
     // 正文本身已经以 `WORLD <kind>` 开头，所以现在只写正文就能保持逐字不变。
     private sealed class ProbeSink : IJobProbeSink
     {
@@ -869,7 +837,7 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
         }
     }
 
-    // 仅给有充能池的动作输出消费前层数；单层充能池（如九天连箭/侧风诱导箭）需由包声明 HasChargePool。
+    // 仅给有充能池的动作输出消费前层数；单层充能池（如九天连箭/侧风诱导箭）需由职业定义声明 HasChargePool。
     private int? ChargeBeforeUse(in CombatFrame frame, ActionCatalogKey key, uint actualId, IJobProbeTracker? tracker)
     {
         var state = FrameQuery.Action(frame, key);

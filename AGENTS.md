@@ -28,7 +28,7 @@
 | ACR 契约、帧数据、作者 UI | `src/AEAssist4.CombatRoutine.Contracts/`、`docs/combat-routine-package-authoring.md` |
 | 游戏内存、动作读写 | `src/AEAssist4/Framework/MemApi/`（唯一接触 ClientStructs 处） |
 | 自动选敌 | `src/AEAssist4/Modules/TargetSelector/`、`docs/target-selector.md` |
-| 新增职业 / 职业包 | `docs/simulation-add-a-job.md`、`docs/contracts/job-pack-v1.md`、`acr/src/AEAssist4.JobPack.<Job>/` |
+| 新增职业 / 职业事实 | `docs/simulation-add-a-job.md`、`docs/contracts/jobs.md`、`src/AEAssist4.Jobs/<Job>/` |
 | 某职业循环 | `acr/src/AEAssist.ACR.<Job>AI/`、`acr/docs/ai-acr/<job>-baseline.md` |
 | 诗人 AI 决策、调参、评估 | `acr/docs/ai-acr/README.md`；skill `bard-eval` |
 | 时间轴（副本轴 / 职业轴 schema v4、C# 脚本、L1–L5 校验） | skills `aeassist4-encounter-timeline` / `aeassist4-job-timeline` / `aeassist4-timeline-iterate` / `aeassist4-timeline-verify`；`acr/tools/AEAssist4.Timeline.Validator/`、`src/AEAssist4.Timeline.Scripting/` |
@@ -46,7 +46,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 按 git 改动推断：增量构建受影响工程 + 跑覆盖它们的测试
 #   -Scope host|acr|all   -Project <目录>   -Class <全限定类名>   -Method <全限定方法名>   -NoTest
 #   -Fast                 跳 `[Trait("suite","slow")]`（23 个策略基准类 + Timeline L4/Studio 重例，约省 25% 时长）
-#   -AllTests             关掉「只改一个职业包就只跑 *<Job>*Tests」的收窄
+#   -AllTests             关掉「只改一个职业定义就只跑 *<Job>*Tests」的收窄
 #   -Full                 收尾门禁 = tools/gate/gate-run.ps1（Release、Rebuild、并行套件；默认 -Tier quick，配 -Configuration Release 跑 -Tier std，含 Perf & GC gate 与 Benchmark gate）
 ```
 
@@ -63,17 +63,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` + `UiPopup`）、`Layout/`（`Card`、`SegmentedTabs`、`NavRailLayout`）、`Controls/`（`PillToggle`、`SegmentedStateBar`、`MetricGrid` 等）、`Safety/`、`Automation/`，不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 11 条诊断（`AEAS0001`–`AEAS0011`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册）；测试位于 `test/AEAssist4.CombatRoutine.Tests/Analyzers/`。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口、身份、`CombatRoutineContractVersion` 握手、作者 UI（含 `StandalonePanels` / `Changelog` / `ShortLabelKey`）、参数化 `CommandSpec`、宿主能力门面、帧纯值、时间轴数据/查询面、API 文档模型与 schema 校验器（`Timeline/`）。 |
-| `src/AEAssist4.JobPack.Contracts` | 职业包 ABI：`IJobPack` / `IJobWorld`（含可选 `IJobSimulationHooks`、`CustomGaugeFieldMetadata`）/ `IJobClient`（含 `TankStance`）/ `IJobGaugeSource`、世界数据模型、`JobProbeLines`、`JobPackRegistry`。 |
+| `src/AEAssist4.Jobs` | 内置职业事实纯库（静态、与 ACR 无关）：`IJobDefinition` / `JobCatalog` 与每职业目录 `<Job>/{<Job>JobDefinition,<Job>JobWorld,<Job>JobClient,<Job>ActionTable,<Job>GaugeModel,…}`；`IJobWorld`（含可选 `IJobSimulationHooks`、`CustomGaugeFieldMetadata`）/ `IJobClient`（含 `TankStance`、`GaugeBounds`）/ `IJobProbeTracker` / `IJobGaugeSource`、世界数据模型、`JobProbeLines`。 |
 | `src/AEAssist4.Timeline.Scripting` | 时间轴 `scripts[]` 的加载期 Roslyn 动态编译：白名单元数据引用、`TimelineScriptSecurityAnalyzer` 沙箱、可回收 `TimelineScriptLoadContext`。 |
 | `test/AEAssist4.Simulation` | 零 Dalamud/Lumina 依赖的模拟战斗世界：唯一持有可变战斗状态，由虚拟时钟推进，经 `ICombatFrameSnapshotSource` 回填帧、`IMemApiAction` 应答动作。 |
 | `test/AEAssist4.Simulator.Mocks` | 独立纯库：Dalamud/MemApi 替身、`WorldGameObject` 与 `SimulatorEnvironment`。 |
 | `test/AEAssist4.Simulator` | 职业无关的离线模拟器 WinExe 壳，引用 Core、`Simulation` 与 `Simulator.Mocks`，支持 `--smoke` / `--combat-smoke` / `--headless-smoke` / `--ui-test`。 |
-| `test/AEAssist4.HostTestKit` | 跨程序集公开测试面：无头 harness、夹具与测试用职业包，供宿主与 ACR 测试共用。 |
+| `test/AEAssist4.HostTestKit` | 跨程序集公开测试面：无头 harness，供宿主与 ACR 测试共用。 |
 | `test/AEAssist4.CombatRoutine.Tests` | 宿主侧业务回归测试：契约、分析器、调度、线程、生命周期、选敌与 UI。 |
 
 ## ACR 半边（`acr/`，总说明见 `acr/AGENTS.md`）
 
-`acr/src/` 包含 5 个入口包（`BardAI` / `MachinistAI` / `PictomancerAI` / `WhiteMageAI` / `WarriorAI`）、5 个职业内容包（`AEAssist4.JobPack.Bard` / `Machinist` / `Pictomancer` / `WhiteMage` / `Warrior`，产物 `<目录名>.jobpack.dll`）与共享库 `AEAssist4.ACR.Common`；`acr/test/` 含 `AcrTests` 与 `Benchmarks`；`acr/tools/` 含 `Timeline.Validator`；数据在 `acr/config/`，文档在 `acr/docs/`，规格在 `acr/openspec/`。
+`acr/src/` 包含 23 个入口包（`AEAssist.ACR.<Job>AI`，产物 `<目录名>.dll`）与共享库 `AEAssist4.ACR.Common`；职业事实与动作表不再独立成包，统一由宿主 `src/AEAssist4.Jobs/` 提供。`acr/test/` 含 `AcrTests` 与 `Benchmarks`；`acr/tools/` 含 `Timeline.Validator`；数据在 `acr/config/`，文档在 `acr/docs/`，规格在 `acr/openspec/`。
 
 ## 构建
 
@@ -103,7 +103,7 @@ CI 门禁定义在 `.github/workflows/gate.yml`（仅 `workflow_dispatch` 手动
 8. **Loader 标识**：`AEAssist4.Loader` 的 `InternalName` 不可更改。
 9. **配置与日志**：配置经 `IPluginConfiguration` 持久化（集中于 `src/AEAssist4/Config/`）；日志走 `IPluginLog` 与 Serilog `CoreLogger`。
 10. **跨半边界与开源引用**：`src/`、`test/`、`tools/` 不引用 `acr/` 工程；ACR（含外部源码开发模板 `templates/ExternalAcr/`）经 `ProjectReference`（`Private=false`）按需引用宿主工程，不读宿主 Core 内部源码。外部 ACR 分发遵循 `docs/contracts/external-acr-repo-v1.md`，不进入宿主 OSS 包。
-11. **职业内容归包**：动作表、量谱模型/钳位上界、职业事实、`WORLD` 职业段与时间轴 `jobGauge` 字段读法均由职业包提供；宿主与 `Simulation` 仅经 `JobPackRegistry` 查表（宿主以可回收 `JobPackAssemblyLoadContext` 按目录装载/卸载职业包）。详见 `docs/contracts/job-pack-v1.md` 与 `docs/simulation-add-a-job.md`。
+11. **职业事实归宿主**：动作表、量谱模型/钳位上界、职业事实、`WORLD` 职业段与时间轴 `jobGauge` 字段读法均由宿主纯库 `AEAssist4.Jobs` 的静态 `JobCatalog` 提供（一职业一 `IJobDefinition`），宿主与 `Simulation` 直接查表，无目录扫描、无程序集装载。详见 `docs/contracts/jobs.md` 与 `docs/simulation-add-a-job.md`。
 12. **测试口径**：只写业务行为测试（输入 → 决策/动作/状态/数值/错误），见 `docs/conventions/testing.md`。
 13. **生产单线程**：宿主与生产 ACR 受 `AEAS0010`/`AEAS0011`（Error）约束，后台 IO 接缝须用 `[SuppressMessage]` 显式豁免；离线工具与测试（`acr/tools`、`acr/test`）不受此限。
 

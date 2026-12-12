@@ -1,11 +1,11 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Astrologian;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Astrologian;
 using static AEAssist.ACR.AstrologianAI.AstrologianPolicy;
-using static AEAssist4.JobPack.Astrologian.AstrologianActions;
-using static AEAssist4.JobPack.Astrologian.AstrologianJobFacts;
+using static AEAssist4.Jobs.Astrologian.AstrologianActions;
+using static AEAssist4.Jobs.Astrologian.AstrologianJobFacts;
 
 namespace AEAssist.ACR.AstrologianAI;
 

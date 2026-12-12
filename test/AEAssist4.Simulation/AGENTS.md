@@ -1,6 +1,6 @@
 # AEAssist4.Simulation — 模拟战斗世界
 
-纯库，无 `OutputPath`，零 Dalamud/Lumina 引用。唯一持有模拟环境可变战斗状态：虚拟时钟推进状态，经 `ICombatFrameSnapshotSource` 回填帧，经 `IMemApiAction` 应答动作机制。引用 Core、Contracts 与 `AEAssist4.JobPack.Contracts`；所有职业数据与钩子经 `JobPackRegistry` 解析，未注册职业量谱为空。详见 [fixture 指南](../../docs/combat-routine-simulator-fixtures.md)。
+纯库，无 `OutputPath`，零 Dalamud/Lumina 引用。唯一持有模拟环境可变战斗状态：虚拟时钟推进状态，经 `ICombatFrameSnapshotSource` 回填帧，经 `IMemApiAction` 应答动作机制。引用 Core、Contracts 与 `AEAssist4.Jobs`；默认从只读 `JobCatalog` 解析职业数据与钩子。`SimulatedCombatWorld(JobId, IJobWorld)` 只在当前实例覆盖指定职业；每个世界独立创建量谱模型。详见 [fixture 指南](../../docs/combat-routine-simulator-fixtures.md)。
 
 ## 目录与直属类型
 
@@ -15,7 +15,7 @@
 - 属性与队伍：`SimulatedCombatStats`、`SimulatedHitRates`、`SimulatedPartySpec`、`SimulatedSupportWindow`
 - 阶段与时间轴：`FightPhase`、`FightPhaseTrigger`、`FightPhaseTriggerKind`、`FightPhaseScript`、`FightPhaseGraph`、`FightPhaseExpansion`、`FightPhaseResolution`、`FightSchedule`、`FightSegment`、`FightWindow`、`FightSchedules`、`FightScheduleLayout`、`TargetKeyframe`、`WorldTimelineTarget`
 
-动作规格（`SimulatedActionSpec`）、量谱（`JobGaugeModel`）、状态/proc（`SimulatedAppliedStatus`、`SimulatedProcScript`、`SimulatedStatusProcChannel`）与钩子（`IJobSimulationHooks`）定义在 `AEAssist4.JobPack.Contracts`。
+动作规格（`SimulatedActionSpec`）、量谱（`JobGaugeModel`）、状态/proc（`SimulatedAppliedStatus`、`SimulatedProcScript`、`SimulatedStatusProcChannel`）与钩子（`IJobSimulationHooks`）定义在 `AEAssist4.Jobs`。
 
 ## 推进、事件队列与动态扩容
 

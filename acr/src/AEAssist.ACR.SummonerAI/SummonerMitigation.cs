@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Summoner.SummonerActions;
-using static AEAssist4.JobPack.Summoner.SummonerJobFacts;
+using static AEAssist4.Jobs.Summoner.SummonerActions;
+using static AEAssist4.Jobs.Summoner.SummonerJobFacts;
 
 namespace AEAssist.ACR.SummonerAI;
 

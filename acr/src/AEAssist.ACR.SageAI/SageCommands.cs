@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Sage.SageActions;
+using static AEAssist4.Jobs.Sage.SageActions;
 
 namespace AEAssist.ACR.SageAI;
 

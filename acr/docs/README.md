@@ -14,13 +14,13 @@ ACR 半边（`acr/`）的现行文档索引。宿主文档索引在 `../../docs/
 | ACR 纯优先级策略优化方法论与基线评测（`eval-acr` / `eval-bard`） | `ai-acr/strategy-optimization-playbook.md` |
 | ACR 发布门禁与性能基准 | `combat-routine-release-baseline.md`、`combat-routine-performance.md` |
 | 诗人技能表与世界机制外部核对 | `ffxiv-brd-pve.md`、`ffxiv-mechanics-crosscheck.md` |
-| 职业包 ABI 与新增职业指南（宿主文档） | `../../docs/contracts/job-pack-v1.md`、`../../docs/simulation-add-a-job.md` |
-| 行为契约（WHEN/THEN） | `../openspec/specs/combat-routine-ai-bard/`、`../openspec/specs/combat-routine-bard-parity/`、`../openspec/specs/job-pack-content/` |
+| 内置职业契约与策略迁移（宿主文档） | [内置职业](../../docs/contracts/jobs.md)、[策略迁移与新增职业](../../docs/simulation-add-a-job.md) |
+| 行为契约（WHEN/THEN） | `../openspec/specs/combat-routine-ai-bard/`、`../openspec/specs/combat-routine-bard-parity/`、`../openspec/specs/job-strategy/` |
 
 ## 契约与架构图
 
-- 与宿主共用的契约（`fight-schedule`、`job-pack-v1`、`external-acr-repo-v1`）位于 `../../docs/contracts/`。
-- `acr/src/` 中的 `AEAssist4.JobPack.<Job>` 提供职业事实与量谱（手写常量与 `FactsHash`），对应的入口包在 `AEAssist.ACR.<Job>AI`。
+- 与宿主共用的契约（`fight-schedule`、`jobs`、`external-acr-repo-v1`）位于 `../../docs/contracts/`。
+- 宿主 `src/AEAssist4.Jobs/<Job>/` 提供 23 个职业的事实与量谱。策略入口在 `acr/src/AEAssist.ACR.<Job>AI/`，以 `Private=false` 引用 `AEAssist4.Jobs`。
 - `diagrams/acr-architecture.mmd` / `diagrams/acr-architecture.svg` 为 ACR 架构图，遵循 `../../docs/conventions/diagrams-and-guides.md`。
 
 ## 通用规范

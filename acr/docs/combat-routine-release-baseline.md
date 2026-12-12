@@ -4,7 +4,7 @@ ACR 半边（`acr/AEAssist.ACR.sln`）的构建、测试与数据门禁。宿主
 
 ## 构建顺序
 
-ACR 工程通过 `ProjectReference` 依赖宿主公共工程（宿主程序集 `Private=false`），配置仅包含 `Debug` / `Release`（平台 `x64`）。ACR 包输出到 `Output/<配置>/ACR/<包目录名>/<包目录名>.dll` 与 `<包目录名>.jobpack.dll`，工具输出到 `Output/Tools/`（与配置无关）。
+ACR 工程通过 `ProjectReference` 依赖宿主公共工程（宿主程序集 `Private=false`），配置仅包含 `Debug` / `Release`（平台 `x64`）。ACR 包输出到 `Output/<配置>/ACR/<包目录名>/<包目录名>.dll`，不随包复制宿主的 `AEAssist4.Jobs.dll`，工具输出到 `Output/Tools/`（与配置无关）。
 
 ```powershell
 # 1) 构建宿主
@@ -41,5 +41,5 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 ## 门禁数据与内容范围
 
 - 时间轴校验配置位于 `acr/config/`，见 `acr/config/README.md`。
-- 职业包与 ACR 入口包、共享库 `AEAssist4.ACR.Common`、测试、时间轴校验器，以及 `acr/openspec/` 规格均随 `acr/` 管理。项目列表见 [ACR 半边](../README.md)。
+- ACR 入口包、共享库 `AEAssist4.ACR.Common`、测试、时间轴校验器，以及 `acr/openspec/` 规格均随 `acr/` 管理。项目列表见 [ACR 半边](../README.md)。
 - ACR 包仅通过 `InternalsVisibleTo("AEAssist4.CombatRoutine.AcrTests")` 向 ACR 测试暴露内部成员，对宿主对象一律经 `AEAssist4.HostTestKit` 公开面访问。

@@ -5,7 +5,7 @@ using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,53 +58,44 @@ public sealed class DancerCombatRunTests
     private const uint TacticianStatus = 1951;
 
     [Fact]
-    public void JobPackExposesMatchingFactsHashGaugeClientTimelineFieldsAndProbe()
+    public void JobDefinitionExposesMatchingFactsHashGaugeClientTimelineFieldsAndProbe()
     {
-        var pack = LoadJobPack();
+        var pack = JobCatalog.For(JobId.Dancer)!;
         Assert.Equal("dancer", pack.Id);
         Assert.Equal(JobId.Dancer, pack.Job);
         Assert.Equal(JobGaugeKind.Dancer, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Dancer.DancerJobFacts", throwOnError: true)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Dancer.DancerJobFacts", throwOnError: true)!;
         var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
         var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
         Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
             $"FactsHash mismatch. Expected '{computedHash}', actual '{pack.FactsHash}'.");
 
-        JobPackRegistry.Register(pack);
-        try
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dancer, Level = 100, Role = JobRole.RangedDps });
+        world.DeclareRange(pack.World.ActionsForLevel(100));
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null)
         {
-            var world = new SimulatedCombatWorld();
-            world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dancer, Level = 100, Role = JobRole.RangedDps });
-            world.DeclareRange(pack.World.ActionsForLevel(100));
-            world.SetGauge(new(JobGaugeKind.Dancer, 1, null)
-            {
-                Dancer = new(65, 3, 2, true, 15999)
-            });
+            Dancer = new(65, 3, 2, true, 15999)
+        });
 
-            Assert.True(world.TryReadGauge(out var payload));
-            Assert.True(pack.Client.TryReadTimelineField(payload, "esprit", out var esprit));
-            Assert.Equal(65, esprit);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "feathers", out var feathers));
-            Assert.Equal(3, feathers);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "completedSteps", out var steps));
-            Assert.Equal(2, steps);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "isDancing", out var dancing));
-            Assert.Equal(1, dancing);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "nextStepActionId", out var nextStep));
-            Assert.Equal(15999, nextStep);
-            Assert.False(pack.Client.TryReadTimelineField(default, "esprit", out _));
+        Assert.True(world.TryReadGauge(out var payload));
+        Assert.True(pack.Client.TryReadTimelineField(payload, "esprit", out var esprit));
+        Assert.Equal(65, esprit);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "feathers", out var feathers));
+        Assert.Equal(3, feathers);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "completedSteps", out var steps));
+        Assert.Equal(2, steps);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "isDancing", out var dancing));
+        Assert.Equal(1, dancing);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "nextStepActionId", out var nextStep));
+        Assert.Equal(15999, nextStep);
+        Assert.False(pack.Client.TryReadTimelineField(default, "esprit", out _));
 
-            var sink = new ProbeSink();
-            pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobPack.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
-            Assert.Contains("gauge=Dancer | esprit=65 | feathers=3 | completedSteps=2 | isDancing=1 | nextStepActionId=15999",
-                Assert.Single(sink.Rows));
-        }
-        finally
-        {
-            JobPackRegistry.Unregister("dancer");
-            JobPacks.RegisterAll();
-        }
+        var sink = new ProbeSink();
+        pack.Client.CreateProbeTracker().Observe(new() { Trigger = Jobs.JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+        Assert.Contains("gauge=Dancer | esprit=65 | feathers=3 | completedSteps=2 | isDancing=1 | nextStepActionId=15999",
+            Assert.Single(sink.Rows));
     }
 
     [Theory]
@@ -221,53 +212,44 @@ public sealed class DancerCombatRunTests
     [Fact]
     public void StandardizedCommandsAndMitigationBehaveProperly()
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
-        try
+        var pack = JobCatalog.For(JobId.Dancer)!;
+        var packageDir = PackageDirectory();
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(packageDir, "DancerAI.dll"));
+        var packageType = asm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var rotation = package.CreateRotation(info.RotationId);
+        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
+        var frozen = rotation.Freeze();
+
+        string[] expectedCommands = ["mit.party.shield_samba", "mit.party.improvisation", "mit.party.curing_waltz", "util.anti_kb"];
+        foreach (var cmd in expectedCommands)
         {
-            var packageDir = PackageDirectory();
-            var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(packageDir, "DancerAI.dll"));
-            var packageType = asm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-            var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var info = Assert.Single(package.GetRotations());
-            var rotation = package.CreateRotation(info.RotationId);
-            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
-            var frozen = rotation.Freeze();
-
-            string[] expectedCommands = ["mit.party.shield_samba", "mit.party.improvisation", "mit.party.curing_waltz", "util.anti_kb"];
-            foreach (var cmd in expectedCommands)
-            {
-                Assert.Contains(cmd, manifest.CommandNames);
-                Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler for '{cmd}'.");
-                Assert.NotNull(frozen.Commands.Single(c => c.Name == cmd).Spec);
-            }
-
-            // 未被远敏团减覆盖时自动减伤选择防守之桑巴；已被策动覆盖时跳过。
-            var world = World(100, Ally(FirstAlly, 2, JobId.Warrior, JobRole.Tank));
-            InRotation(world, mitigate: true, (host, combat, _) =>
-            {
-                combat.IsEnabled = true;
-                world.Advance(100);
-                host.MockFramework.TriggerFrame();
-                var frame = combat.Snapshot.LastFrame;
-                var ctx = new TestCallbackContext();
-
-                var action = frozen.Mitigation!(frame, ctx, new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
-                Assert.NotNull(action);
-                Assert.Equal("shield-samba", action!.Value.ActionKey.Value);
-
-                world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, TacticianStatus, FirstAlly, 10_000, 1)]);
-                host.MockFramework.TriggerFrame();
-                var covered = frozen.Mitigation!(combat.Snapshot.LastFrame, ctx, new MitigationRequest(Enemy, 1, combat.Snapshot.LastFrame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
-                Assert.Null(covered);
-                return 0;
-            });
+            Assert.Contains(cmd, manifest.CommandNames);
+            Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler for '{cmd}'.");
+            Assert.NotNull(frozen.Commands.Single(c => c.Name == cmd).Spec);
         }
-        finally
+
+        // 未被远敏团减覆盖时自动减伤选择防守之桑巴；已被策动覆盖时跳过。
+        var world = World(100, Ally(FirstAlly, 2, JobId.Warrior, JobRole.Tank));
+        InRotation(world, mitigate: true, (host, combat, _) =>
         {
-            JobPackRegistry.Unregister("dancer");
-            JobPacks.RegisterAll();
-        }
+            combat.IsEnabled = true;
+            world.Advance(100);
+            host.MockFramework.TriggerFrame();
+            var frame = combat.Snapshot.LastFrame;
+            var ctx = new TestCallbackContext();
+
+            var action = frozen.Mitigation!(frame, ctx, new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
+            Assert.NotNull(action);
+            Assert.Equal("shield-samba", action!.Value.ActionKey.Value);
+
+            world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, TacticianStatus, FirstAlly, 10_000, 1)]);
+            host.MockFramework.TriggerFrame();
+            var covered = frozen.Mitigation!(combat.Snapshot.LastFrame, ctx, new MitigationRequest(Enemy, 1, combat.Snapshot.LastFrame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
+            Assert.Null(covered);
+            return 0;
+        });
     }
 
     [Fact]
@@ -314,7 +296,6 @@ public sealed class DancerCombatRunTests
     {
         var dir = PackageDirectory();
         Assert.True(File.Exists(Path.Combine(dir, "DancerAI.dll")));
-        Assert.True(File.Exists(Path.Combine(dir, "DancerAI.jobpack.dll")));
         Assert.True(File.Exists(Path.Combine(dir, "AEAssist4.ACR.Common.dll")));
         Assert.True(File.Exists(Path.Combine(dir, "timeline-api.json")));
         Assert.True(File.Exists(Path.Combine(dir, "timeline-api.md")));
@@ -323,7 +304,7 @@ public sealed class DancerCombatRunTests
             .Select(Path.GetFileName)
             .ToArray();
         Assert.DoesNotContain("AEAssist4.CombatRoutine.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
-        Assert.DoesNotContain("AEAssist4.JobPack.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.Jobs.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("AEAssist4.ImGuiEx.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(files, f => f is not null && f.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase));
 
@@ -334,16 +315,6 @@ public sealed class DancerCombatRunTests
         var enKeys = en.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(zhKeys, enKeys);
         Assert.NotEmpty(zhKeys);
-    }
-
-    internal static IJobPack LoadJobPack()
-    {
-        var path = Path.Combine(PackageDirectory(), "DancerAI.jobpack.dll");
-        Assert.True(File.Exists(path), $"Built jobpack not found: {path}");
-        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
-        var packType = asm.GetTypes()
-            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        return (IJobPack)Activator.CreateInstance(packType)!;
     }
 
     internal static string PackageDirectory() =>
@@ -365,8 +336,7 @@ public sealed class DancerCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Dancer)!;
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(1);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dancer, Level = 100, Role = JobRole.RangedDps });
@@ -406,8 +376,7 @@ public sealed class DancerCombatRunTests
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate,
         Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null)
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Dancer)!;
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -444,8 +413,6 @@ public sealed class DancerCombatRunTests
         finally
         {
             core.Dispose();
-            JobPackRegistry.Unregister("dancer");
-            JobPacks.RegisterAll();
         }
     }
 
@@ -466,7 +433,7 @@ public sealed class DancerCombatRunTests
             category == CombatEntityCategory.Hostile, hp == 0, inCombat, hp, Math.Max(100_000, hp),
             10_000, 10_000, null, IsDummy: dummy), $"Actor {id}");
 
-    private sealed class ProbeSink : JobPack.IJobProbeSink
+    private sealed class ProbeSink : Jobs.IJobProbeSink
     {
         public List<string> Rows { get; } = [];
         public void Append(string channel, string line) => Rows.Add(line);

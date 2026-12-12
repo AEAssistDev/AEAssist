@@ -1,6 +1,6 @@
 # 舞者（7.58 国服）PvE 基线
 
-适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.DancerAI::ai.dnc`，包与职业包位于 `Output/<配置>/ACR/DancerAI/`（`DancerAI.dll`、`DancerAI.jobpack.dll`），职业事实集中在 `DancerJobFacts`。
+适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.DancerAI::ai.dnc`，策略包位于 `Output/<配置>/ACR/DancerAI/`（`DancerAI.dll`），职业事实集中在 `DancerJobFacts`。
 
 ## 倒计时起手
 
@@ -36,12 +36,11 @@
   - `mit.party.curing_waltz`（治疗之华尔兹）
   - `util.anti_kb`（亲疏自行）
 - **自动减伤（`DancerMitigation`）**：识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴，其次在即兴表演期间转即兴表演结束或在临近命中且小队掉血时补治疗之华尔兹。
-- **时间轴与团辅感知**：通过 `AcrTimelineView` 消费 `BurstWindows`、停手窗口（`NextDowntimeInMs`）与终战倾泻（`FightRemainingMs <= 12s`），并结合 `RaidBuffQuery` 感知队友高增伤团辅。`DancerAI.jobpack.dll` 对外提供 `esprit`、`feathers`、`completedSteps`、`isDancing`、`nextStepActionId` 五项时间轴与调试字段。
+- **时间轴与团辅感知**：通过 `AcrTimelineView` 消费 `BurstWindows`、停手窗口（`NextDowntimeInMs`）与终战倾泻（`FightRemainingMs <= 12s`），并结合 `RaidBuffQuery` 感知队友高增伤团辅。内置 `DancerJobDefinition` 对外提供 `esprit`、`feathers`、`completedSteps`、`isDancing`、`nextStepActionId` 五项时间轴与调试字段。
 
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Dancer/AEAssist4.JobPack.Dancer.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.DancerAI/AEAssist.ACR.DancerAI.csproj -c Debug -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.DancerCombatRunTests -class AEAssist4.CombatRoutine.Tests.DancerStrategyBenchmarkTests
 ```

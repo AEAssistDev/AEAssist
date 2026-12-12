@@ -84,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/debug-rpc-preflight.ps
 2. **`ActionPotencyDebugStateProvider`（1 个 section）**：
    - `actions` — 当前 rotation 动作表内每个技能的客户端名称、tooltip 文本、正则解析出的 `potencies`、未解析出威力时的 `macro`，以及 `resolvedId`、`charges`/`maxCharges`、`cooldownRemainingMs`/`cooldownDurationMs`、`isUsable`（`ActionPotencyDebugStateProvider.Project`）
 3. **`PlayerStatsDebugStateProvider`（1 个 section）**：
-   - `stats` — 玩家 `skillSpeed`/`spellSpeed`/`criticalHit`/`directHit`/`determination`，由当前匹配职业包 `IJobClient.StatsDebugFields` 动态注入的量谱字段（如战歌与诗心，无匹配包时不加），以及游戏算出的 `gcdDurationMs`/`gcdRemainingMs`、`gcdBaseMs`（2500ms）和 `gcdReductionMs`（`PlayerStatsDebugStateProvider.Project`）。**问“GCD 为什么是 2415ms”先看这里**
+   - `stats` — 玩家 `skillSpeed`/`spellSpeed`/`criticalHit`/`directHit`/`determination`，由当前职业定义（`JobCatalog.ForGauge`）的 `IJobClient.StatsDebugFields` 动态注入的量谱字段（如战歌与诗心，该职业无此读数时不加），以及游戏算出的 `gcdDurationMs`/`gcdRemainingMs`、`gcdBaseMs`（2500ms）和 `gcdReductionMs`（`PlayerStatsDebugStateProvider.Project`）。**问“GCD 为什么是 2415ms”先看这里**
 4. **`FrameworkDebugStateProvider`（1 个 section）**：
    - `runtime` — `baseDir`、`logDir`、`coreVersion`、`logLevel` 与 `rpc` 状态（`enabled`/`bound`/`url`/`failureReason`）（`FrameworkDebugStateProvider.Project`）
 

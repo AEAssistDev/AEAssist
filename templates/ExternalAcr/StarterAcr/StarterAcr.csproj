@@ -21,7 +21,7 @@
   <!-- Host contracts are provided by AEAssist4 at runtime (Private="false"). -->
   <ItemGroup>
     <ProjectReference Include="$(AEAssistRepoRoot)src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
-    <ProjectReference Include="$(AEAssistRepoRoot)src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" Private="false" />
+    <ProjectReference Include="$(AEAssistRepoRoot)src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" Private="false" />
     <ProjectReference Include="$(AEAssistRepoRoot)acr\src\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" Private="true" />
   </ItemGroup>
 

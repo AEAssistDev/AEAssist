@@ -1,6 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -72,15 +72,15 @@ public sealed class CombatFramePublisher
     // 已经核对过"来源按声明顺序回填"的 generation。换 generation 后的第一帧核对一次，之后不再付这份钱。
     private long _verifiedGeneration;
     private FramePublishDiagnostics _diagnostics;
-    // 量谱钳位诊断用的职业包查找。默认走 `JobPackRegistry`；测试可以注入，避免全局注册表在并行测试里互相覆盖。
-    private readonly Func<JobGaugeKind, IJobPack?> _gaugePackResolver;
+    // 量谱钳位诊断用的职业定义查找。默认走 `JobCatalog`；测试可以注入。
+    private readonly Func<JobGaugeKind, IJobDefinition?> _gaugeDefinitionResolver;
 
-    public CombatFramePublisher(ICombatFrameSnapshotSource source, TargetMemory memory, int entityCapacity = 256, int partyCapacity = 8, int statusCapacity = 512, int eventCapacity = 256, IReadOnlyList<ActionSamplerEntry>? declaredActions = null, int actionStateCapacity = 256, int enemyListCapacity = 64, int blockedTargetCapacity = 16, TargetRejectionMemory? rejections = null, Func<JobGaugeKind, IJobPack?>? gaugePackResolver = null)
+    public CombatFramePublisher(ICombatFrameSnapshotSource source, TargetMemory memory, int entityCapacity = 256, int partyCapacity = 8, int statusCapacity = 512, int eventCapacity = 256, IReadOnlyList<ActionSamplerEntry>? declaredActions = null, int actionStateCapacity = 256, int enemyListCapacity = 64, int blockedTargetCapacity = 16, TargetRejectionMemory? rejections = null, Func<JobGaugeKind, IJobDefinition?>? gaugeDefinitionResolver = null)
     {
         _source = source;
         _memory = memory;
         _rejections = rejections;
-        _gaugePackResolver = gaugePackResolver ?? JobPackRegistry.ForGauge;
+        _gaugeDefinitionResolver = gaugeDefinitionResolver ?? JobCatalog.ForGauge;
         _buffers =
         [
             new Buffer(entityCapacity, partyCapacity, statusCapacity, eventCapacity, actionStateCapacity, enemyListCapacity, blockedTargetCapacity),
@@ -311,12 +311,12 @@ public sealed class CombatFramePublisher
     // 槽位一致性：种类对应的那个槽位必须非空；青魔永远无槽位，HasSlotForKind 返回 false。
     private static bool SlotFilledForKind(in JobGaugePayload value) => value.HasSlotForKind;
 
-    // 对照职业包声明的已知内容上界（如官方 Job Guide 诗人诗心上限 4、灵魂之声 0..100）检查量谱读数；
+    // 对照职业定义声明的已知内容上界（如官方 Job Guide 诗人诗心上限 4、灵魂之声 0..100）检查量谱读数；
     // 越界仅累计诊断计数与最近字段供日志告警，不影响帧发布。
     private void NoteGaugeAnomalies(in JobGaugePayload value)
     {
-        var pack = _gaugePackResolver(value.Kind);
-        if (pack is null)
+        var definition = _gaugeDefinitionResolver(value.Kind);
+        if (definition is null)
             return;
 
         var anomalies = 0L;
@@ -324,13 +324,13 @@ public sealed class CombatFramePublisher
         var lastReading = 0;
 
         // 索引遍历避免 IReadOnlyList 接口枚举器装箱（热路径零分配）。
-        var bounds = pack.Client.GaugeBounds;
+        var bounds = definition.Client.GaugeBounds;
         for (var index = 0; index < bounds.Count; index++)
         {
             var bound = bounds[index];
             if (bound.FieldId == SimulatedGaugeFieldId.None)
                 continue;
-            if (!pack.World.TryReadGaugeField(value, bound.FieldId, out var reading) || reading <= bound.Max)
+            if (!definition.World.TryReadGaugeField(value, bound.FieldId, out var reading) || reading <= bound.Max)
                 continue;
 
             anomalies++;

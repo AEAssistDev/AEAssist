@@ -53,7 +53,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -90,7 +89,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -206,7 +204,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -258,7 +255,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -331,7 +327,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -423,7 +418,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -497,7 +491,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -678,7 +671,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -744,7 +736,6 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 

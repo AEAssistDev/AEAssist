@@ -1,8 +1,8 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Paladin;
-using static AEAssist4.JobPack.Paladin.PaladinActions;
-using static AEAssist4.JobPack.Paladin.PaladinJobFacts;
+using AEAssist4.Jobs.Paladin;
+using static AEAssist4.Jobs.Paladin.PaladinActions;
+using static AEAssist4.Jobs.Paladin.PaladinJobFacts;
 
 namespace AEAssist.ACR.PaladinAI;
 

@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.BlackMage;
+using AEAssist4.Jobs.BlackMage;
 
 namespace AEAssist.ACR.BlackMageAI;
 

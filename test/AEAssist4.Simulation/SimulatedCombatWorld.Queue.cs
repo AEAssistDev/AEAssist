@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 

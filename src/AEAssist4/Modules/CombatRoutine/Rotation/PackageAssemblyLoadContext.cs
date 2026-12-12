@@ -23,18 +23,9 @@ public sealed class PackageAssemblyLoadContext : CollectiblePluginLoadContextBas
     protected override bool IsExcludedFromSharing(string name) =>
         string.Equals(name, PackageCommonAssemblyName, StringComparison.Ordinal);
 
-    protected override Assembly? ResolveContractOrSiblingAssembly(string? name)
-    {
-        if (string.Equals(name, ContractName, StringComparison.Ordinal))
-            return typeof(IRoutinePackage).Assembly;
-
-        // 优先按当前包目录复用 JobPackCatalog 装载的可回收职业包程序集，
-        // 保证同目录入口包与宿主共享同一份职业包身份，且卸载时不会因全局静态缓存阻断 GC 回收。
-        if (name != null && JobPackCatalog.TryResolvePackAssembly(PackageDirectory, name, out var jobPackAssembly))
-            return jobPackAssembly;
-
-        return null;
-    }
+    protected override Assembly? ResolveContractOrSiblingAssembly(string? name) =>
+        // 契约 ABI 必须与宿主共用同一份；职业定义程序集按 `AEAssist4` 共享前缀从宿主解析。
+        string.Equals(name, ContractName, StringComparison.Ordinal) ? typeof(IRoutinePackage).Assembly : null;
 
     public Assembly? ResolveManagedAssembly(AssemblyName assemblyName) => Load(assemblyName);
 

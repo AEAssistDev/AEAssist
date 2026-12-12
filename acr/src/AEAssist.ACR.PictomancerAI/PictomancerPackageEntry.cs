@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Pictomancer;
+using AEAssist4.Jobs.Pictomancer;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.PictomancerAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

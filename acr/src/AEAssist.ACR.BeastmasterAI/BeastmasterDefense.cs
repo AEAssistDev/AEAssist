@@ -1,8 +1,8 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.BeastmasterAI.BeastmasterPolicy;
-using static AEAssist4.JobPack.Beastmaster.BeastmasterActions;
-using static AEAssist4.JobPack.Beastmaster.BeastmasterJobFacts;
+using static AEAssist4.Jobs.Beastmaster.BeastmasterActions;
+using static AEAssist4.Jobs.Beastmaster.BeastmasterJobFacts;
 
 namespace AEAssist.ACR.BeastmasterAI;
 

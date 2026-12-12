@@ -2,11 +2,11 @@
 
 覆盖诗人、机工士、白魔法师、战士、绘灵法师端到端场景、纯优先级规则链、公共库、时间轴五级校验与脚本联动、包生命周期、宿主接线与 UI 行为。对宿主内部面一律经 `AEAssist4.HostTestKit` 访问。
 
-工程依赖：宿主侧直接引用 `AEAssist4`、`Simulation`、`Simulator.Mocks`、`Contracts`、`ImGuiEx`、`HostTestKit`（`Timeline.Scripting` 经 `Timeline.Validator` 传递引入）；ACR 侧引用 `AEAssist4.ACR.Common`、`BardAI`、五个 `JobPack.*`、`Timeline.Validator`，以及 `MachinistAI` / `WhiteMageAI` / `WarriorAI` / `PictomancerAI`（`ReferenceOutputAssembly=false`，仅作构建依赖以确保产物落盘）。
+工程依赖：宿主侧直接引用 `AEAssist4`、`Simulation`、`Simulator.Mocks`、`Contracts`、`ImGuiEx`、`HostTestKit`（`Timeline.Scripting` 经 `Timeline.Validator` 传递引入）；ACR 侧引用 `AEAssist4.ACR.Common`、`BardAI`、`Timeline.Validator`，以及 `MachinistAI` / `WhiteMageAI` / `WarriorAI` / `PictomancerAI`（`ReferenceOutputAssembly=false`，仅作构建依赖以确保产物落盘）。
 
 ## 直属类型
 
-`AcrCommonTests`、`JobPackRegistration`（`ModuleInitializer` 注册五个职业包）、`MachinistCombatRunTests`、`MachinistStrategyBenchmarkTests`、`PackageOutputHygieneTests`、`PictomancerCombatRunTests`、`PictomancerStrategyBenchmarkTests`、`RepositoryRoots`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`UnifiedAcrControlSurfaceTests`、`WarriorCombatRunTests`、`WarriorStrategyBenchmarkTests`、`WhiteMageCombatRunTests`、`WhiteMageStrategyBenchmarkTests`。
+`AcrCommonTests`、`MachinistCombatRunTests`、`MachinistStrategyBenchmarkTests`、`PackageOutputHygieneTests`、`PictomancerCombatRunTests`、`PictomancerStrategyBenchmarkTests`、`RepositoryRoots`、`SimulatedActionKeyTableTests`、`SimulatedActionTableTests`、`UnifiedAcrControlSurfaceTests`、`WarriorCombatRunTests`、`WarriorStrategyBenchmarkTests`、`WhiteMageCombatRunTests`、`WhiteMageStrategyBenchmarkTests`。
 
 ## 目录
 
@@ -24,7 +24,7 @@
 
 1. **仓库与产物路径**：ACR 根以 `AEAssist.ACR.sln` 为标记（`RepositoryRoots.Find()`）；包输出通过 `RepositoryRoots.OutputRoot()` 定位 `Output/<配置>/ACR/`；夹具从构建期复制的 `host-fixtures/` 读取。
 2. **IVT 边界**：ACR 包的 `InternalsVisibleTo` 面向本工程；宿主 `InternalsVisibleTo` 不包含本工程，宿主能力统一经 `HostTestKit` 暴露。
-3. **进程级静态串行化**：`[Collection(CoreLoggerSinkCollection.Name)]`（集合定义类 `CoreLoggerSinkCollection`，`DisableParallelization = true`，集合名 `CoreLoggerSinkCollection.Name = "CoreLogger Dalamud sink"`）是本工程唯一允许修改进程静态（`CoreLogger` 双写 sink、`JobPackRegistry`、`HostSharedAssemblies`）的集合。任何改动 sink、`CoreEntry` 或装载职业包的新测试必须加入该集合，不可另建独占集合（不同独占集合之间仍会被 xUnit 交错调度，导致探针断言空集或重放注册表漂移）。
+3. **进程级静态串行化**：`[Collection(CoreLoggerSinkCollection.Name)]`（集合定义类 `CoreLoggerSinkCollection`，`DisableParallelization = true`，集合名 `CoreLoggerSinkCollection.Name = "CoreLogger Dalamud sink"`）是本工程唯一允许修改进程静态（`CoreLogger` 双写 sink、`HostSharedAssemblies`）的集合。任何改动 sink 或 `CoreEntry` 的新测试必须加入该集合，不可另建独占集合（不同独占集合之间仍会被 xUnit 交错调度，导致探针断言空集或重放注册表漂移）。
 
 ## 验证
 

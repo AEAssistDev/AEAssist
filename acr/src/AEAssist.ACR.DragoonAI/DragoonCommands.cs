@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Dragoon.DragoonActions;
-using static AEAssist4.JobPack.Dragoon.DragoonJobFacts;
+using static AEAssist4.Jobs.Dragoon.DragoonActions;
+using static AEAssist4.Jobs.Dragoon.DragoonJobFacts;
 
 namespace AEAssist.ACR.DragoonAI;
 

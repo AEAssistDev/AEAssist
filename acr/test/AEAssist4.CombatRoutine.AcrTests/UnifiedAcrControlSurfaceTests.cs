@@ -2,7 +2,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -137,7 +137,7 @@ public sealed class UnifiedAcrControlSurfaceTests
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
         var info = Assert.Single(package.GetRotations());
         var rotation = package.CreateRotation(info.RotationId);
-        var pack = JobPackRegistry.For(job);
+        var pack = JobCatalog.For(job);
         var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
         var frozen = rotation.Freeze();
         return (info, rotation, frozen, manifest);
@@ -170,6 +170,5 @@ public sealed class UnifiedAcrControlSurfaceTests
         Assert.True(harness.Publish(frame => captured = frame));
         return captured;
     }
-
 
 }

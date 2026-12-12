@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,8 +21,6 @@ public sealed class SummonerCombatRunTests
     private const int FrameMs = 10;
     private const string PackageFolder = "SummonerAI";
     private const string RotationKey = "AEAssist.ACR.SummonerAI::ai.smn";
-
-    private static IJobPack? _summonerPack;
 
     [Fact]
     public void CountdownSummonsCarbunclePrecastsRuinAndOpensWithSolarBahamutBurst()
@@ -186,14 +184,14 @@ public sealed class SummonerCombatRunTests
     }
 
     [Fact]
-    public void JobPackExposesExpectedMetadataCustomFieldsAndFactsHash()
+    public void JobDefinitionExposesExpectedMetadataCustomFieldsAndFactsHash()
     {
-        var pack = EnsureSummonerJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Summoner)!;
         Assert.Equal("summoner", pack.Id);
         Assert.Equal(JobId.Summoner, pack.Job);
         Assert.Equal(JobGaugeKind.Summoner, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Summoner.SummonerJobFacts", throwOnError: true)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Summoner.SummonerJobFacts", throwOnError: true)!;
         var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
         var computed = Assert.IsType<string>(compute.Invoke(null, null));
         Assert.Equal(computed, pack.FactsHash);
@@ -216,23 +214,6 @@ public sealed class SummonerCombatRunTests
         Assert.True(pack.Client.TryReadTimelineField(payload, "summonRemainingMs", out var rem) && rem == 12_500);
         Assert.True(pack.Client.TryReadTimelineField(payload, "readyMask", out var mask) && mask == 0b11101);
         Assert.Equal(5, pack.Client.StatsDebugFields.Count);
-    }
-
-    internal static IJobPack EnsureSummonerJobPackRegistered()
-    {
-        if (_summonerPack is not null)
-        {
-            JobPackRegistry.Register(_summonerPack);
-            return _summonerPack;
-        }
-
-        var jobPackPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, $"{PackageFolder}.jobpack.dll");
-        Assert.True(File.Exists(jobPackPath), $"Summoner jobpack DLL not found: {jobPackPath}");
-        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(jobPackPath);
-        var packType = asm.GetTypes().Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        _summonerPack = (IJobPack)Activator.CreateInstance(packType)!;
-        JobPackRegistry.Register(_summonerPack);
-        return _summonerPack;
     }
 
     internal static void InstallSummonerPackage(string acrRootDirectory)
@@ -269,8 +250,7 @@ public sealed class SummonerCombatRunTests
         Action<IRotationCallbackHost, long>? inspectRotation = null,
         TimelineSchedule? timeline = null)
     {
-        JobPacks.RegisterAll();
-        var pack = EnsureSummonerJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Summoner)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Summoner, Level = 100, Role = JobRole.MagicDps });
         world.SetSpellSpeed(850);
@@ -366,8 +346,6 @@ public sealed class SummonerCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            EnsureSummonerJobPackRegistered();
         }
     }
 

@@ -1,6 +1,6 @@
 # 机工士 PvE 基线
 
-适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.MachinistAI::ai.mch`，包与职业包位于 `Output/<配置>/ACR/MachinistAI/`（`MachinistAI.dll`、`MachinistAI.jobpack.dll`），职业事实集中在 `MachinistJobFacts`。
+适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.MachinistAI::ai.mch`，策略包位于 `Output/<配置>/ACR/MachinistAI/`（`MachinistAI.dll`），职业事实集中在 `MachinistJobFacts`。
 
 ## 倒计时起手
 

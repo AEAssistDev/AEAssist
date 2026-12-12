@@ -2,8 +2,8 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Paladin;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Paladin;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,26 +81,25 @@ public sealed class PaladinStrategyBenchmarkTests
         var schedule = FightSchedules.Resolve(scheduleName);
         var timelineForAcr = useTimeline ? schedule.Timeline : null;
 
-        JobPackRegistry.Register(new PaladinJobPack());
-        var jobPack = JobPackRegistry.For(JobId.Paladin)
-            ?? throw new InvalidOperationException("Paladin JobPack is not registered.");
+        var jobDefinition = JobCatalog.For(JobId.Paladin)
+            ?? throw new InvalidOperationException("Paladin job definition is missing.");
 
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(seed);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Paladin, Level = 100, Role = JobRole.Tank });
         world.SetCombatStats(RealisticLevel100Stats);
         world.DeclareParty(SimulatedPartySpec.Default);
-        world.DeclareRange(jobPack.World.ActionsForLevel(100));
-        world.DeclareGaugeRules([.. jobPack.World.GaugeRules]);
-        world.DeclareDamageModifiers([.. jobPack.World.DamageModifiers]);
-        world.DeclareRateModifiers([.. jobPack.World.RateModifiers]);
-        world.DeclarePotencyScalings([.. jobPack.World.PotencyScalings]);
-        world.DeclareLinearPotencyScalings([.. jobPack.World.LinearPotencyScalings]);
-        world.DeclareHitScalings([.. jobPack.World.HitScalings]);
-        if (jobPack.World.Potion is { } potion)
+        world.DeclareRange(jobDefinition.World.ActionsForLevel(100));
+        world.DeclareGaugeRules([.. jobDefinition.World.GaugeRules]);
+        world.DeclareDamageModifiers([.. jobDefinition.World.DamageModifiers]);
+        world.DeclareRateModifiers([.. jobDefinition.World.RateModifiers]);
+        world.DeclarePotencyScalings([.. jobDefinition.World.PotencyScalings]);
+        world.DeclareLinearPotencyScalings([.. jobDefinition.World.LinearPotencyScalings]);
+        world.DeclareHitScalings([.. jobDefinition.World.HitScalings]);
+        if (jobDefinition.World.Potion is { } potion)
             world.Declare(potion);
 
-        world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+        world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
         world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, DutyState = DutyState.InProgress, IsHighEndDuty = true });
 
         var party = BuildParty();
@@ -208,8 +207,6 @@ public sealed class PaladinStrategyBenchmarkTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            JobPackRegistry.Register(new PaladinJobPack());
         }
     }
 

@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Viper.ViperActions;
-using static AEAssist4.JobPack.Viper.ViperJobFacts;
+using static AEAssist4.Jobs.Viper.ViperActions;
+using static AEAssist4.Jobs.Viper.ViperJobFacts;
 
 namespace AEAssist.ACR.ViperAI;
 

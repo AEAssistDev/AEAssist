@@ -1,6 +1,6 @@
 # 战士 PvE 循环
 
-适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.WarriorAI::ai.war`，包与职业包位于 `Output/<配置>/ACR/WarriorAI/`（`WarriorAI.dll`、`WarriorAI.jobpack.dll`）。兽魂在时间轴 `jobGauge` 中使用 `beast` 字段。
+适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.WarriorAI::ai.war`，策略包位于 `Output/<配置>/ACR/WarriorAI/`（`WarriorAI.dll`）。兽魂在时间轴 `jobGauge` 中使用 `beast` 字段。
 
 ## 输出与爆发逻辑
 

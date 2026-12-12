@@ -1,8 +1,8 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.WarriorAI.WarriorPolicy;
-using static AEAssist4.JobPack.Warrior.WarriorActions;
-using static AEAssist4.JobPack.Warrior.WarriorJobFacts;
+using static AEAssist4.Jobs.Warrior.WarriorActions;
+using static AEAssist4.Jobs.Warrior.WarriorJobFacts;
 
 namespace AEAssist.ACR.WarriorAI;
 

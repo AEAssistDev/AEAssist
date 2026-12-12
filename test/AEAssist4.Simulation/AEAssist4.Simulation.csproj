@@ -10,7 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AEAssist4\AEAssist4.csproj" />
     <ProjectReference Include="..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
-    <!-- 职业包契约（动作规格、量谱模型与效果声明）：世界与 ACR 包读同一份类型身份。 -->
-    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" />
+    <!-- 职业定义契约（动作规格、量谱模型与效果声明）：世界与 ACR 包读同一份类型身份。 -->
+    <ProjectReference Include="..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" />
   </ItemGroup>
 </Project>

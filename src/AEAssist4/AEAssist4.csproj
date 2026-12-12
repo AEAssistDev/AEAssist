@@ -17,10 +17,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" />
-    <!-- 职业包 ABI：宿主按 `JobPackRegistry` 路由职业包，并从 ACR 目录装载 `*.jobpack.dll`。 -->
-    <ProjectReference Include="..\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" />
-    <!-- 职业事实归职业包（`acr/src/AEAssist4.JobPack.*`），宿主不再发布单独的一份；
-         规划内核也不属于宿主：它在 acr/src/AEAssist4.CombatRoutine.Ai，由包自带。 -->
+    <!-- 内置职业事实：宿主按 `JobCatalog` 路由职业定义，策略包只经该程序集共享这些类型。 -->
+    <ProjectReference Include="..\AEAssist4.Jobs\AEAssist4.Jobs.csproj" />
     <ProjectReference Include="..\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj" />
     <ProjectReference Include="..\AEAssist4.Timeline.Scripting\AEAssist4.Timeline.Scripting.csproj" />
     <ProjectReference Include="..\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj"

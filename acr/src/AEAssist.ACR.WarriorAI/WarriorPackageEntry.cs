@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Warrior;
+using AEAssist4.Jobs.Warrior;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.WarriorAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

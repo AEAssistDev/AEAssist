@@ -8,7 +8,7 @@ public sealed class PackageOutputHygieneTests
     private static readonly string[] ForbiddenExactFiles =
     [
         "AEAssist4.CombatRoutine.Contracts.dll",
-        "AEAssist4.JobPack.Contracts.dll",
+        "AEAssist4.Jobs.dll",
         "AEAssist4.ImGuiEx.dll",
     ];
 
@@ -48,7 +48,6 @@ public sealed class PackageOutputHygieneTests
             .ToArray();
 
         Assert.Contains($"{folder}.dll", files, StringComparer.OrdinalIgnoreCase);
-        Assert.Contains($"{folder}.jobpack.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.Contains("AEAssist4.ACR.Common.dll", files, StringComparer.OrdinalIgnoreCase);
 
         foreach (var forbidden in ForbiddenExactFiles)

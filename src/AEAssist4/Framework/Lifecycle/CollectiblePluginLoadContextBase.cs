@@ -8,7 +8,7 @@ using Dalamud.Plugin;
 namespace AEAssist4.Framework.Lifecycle;
 
 // 可回收插件程序集加载上下文基类：统一宿主共享程序集复用、流式 DLL/PDB 加载与非托管库解析。
-// 由 PackageAssemblyLoadContext 与 JobPackAssemblyLoadContext 共用，避免两份 ALC 逻辑漂移。
+// 供 ACR 入口包（PackageAssemblyLoadContext）复用，避免复制一份 ALC 逻辑。
 [SuppressMessage("AEAssist4", "AEAS0011",
     Justification = "Assembly resolution can overlap the unload drain; HostSharedAssemblies uses ConcurrentDictionary to keep the shared set consistent.")]
 public abstract class CollectiblePluginLoadContextBase : AssemblyLoadContext
@@ -24,7 +24,7 @@ public abstract class CollectiblePluginLoadContextBase : AssemblyLoadContext
         "TerraFX.Interop.Windows",
     ];
 
-    // Core 自身与宿主运行时共享前缀（含 AEAssist4.* 公共契约/ImGuiEx/JobPack.Contracts）；
+    // Core 自身与宿主运行时共享前缀（含 AEAssist4.* 公共契约、Jobs、ImGuiEx）；
     // 子类可通过 IsExcludedFromSharing 排除必须按包热重载的公共库。
     private static readonly string[] SharedAssemblyPrefixes =
     [
@@ -33,7 +33,7 @@ public abstract class CollectiblePluginLoadContextBase : AssemblyLoadContext
     ];
 
     // 宿主共享程序集缓存：种子为 Core 自身引用的 Dalamud/ImGui/Lumina/FFXIVClientStructs，
-    // 避免 ACR / 职业包先于 Core 触发这些程序集加载时产生跨 ALC 类型身份不一致。
+    // 避免 ACR 先于 Core 触发这些程序集加载时产生跨 ALC 类型身份不一致。
     private static readonly ConcurrentDictionary<string, Assembly> HostSharedAssemblies = new(StringComparer.Ordinal);
 
     private readonly AssemblyDependencyResolver _resolver;
@@ -69,7 +69,7 @@ public abstract class CollectiblePluginLoadContextBase : AssemblyLoadContext
         if (ResolveContractOrSiblingAssembly(name) is { } contractOrSibling)
             return contractOrSibling;
 
-        // 首个插件可能先于 Core 使用宿主侧公共依赖（如职业包 ABI），由当前 Core 的上下文按需
+        // 首个插件可能先于 Core 使用宿主侧公共依赖（如契约 ABI），由当前 Core 的上下文按需
         // 解析同一份——冷启动时 Core 整个住在可回收 ALC 里，AppDomain 扫描可能先扫到别处的副本。
         var isShared = IsSharedForThisContext(name);
         if (isShared

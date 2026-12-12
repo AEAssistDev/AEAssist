@@ -2,8 +2,8 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Sage;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Sage;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,20 +88,18 @@ public sealed class SageStrategyBenchmarkTests
 
     private static ScenarioBenchmarkMetrics RunScenario(string scheduleName, bool useTimeline, long durationMs, ulong seed)
     {
-        if (JobPackRegistry.For(JobId.Sage) is null)
-            JobPackRegistry.Register(new SageJobPack());
 
         var schedule = FightSchedules.Resolve(scheduleName);
         var timelineForAcr = useTimeline ? schedule.Timeline : null;
-        var jobPack = new SageJobPack();
+        var jobDefinition = JobCatalog.For(JobId.Sage)!;
 
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(seed);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Sage, Level = 100, Role = JobRole.Healer });
         world.SetCombatStats(RealisticLevel100Stats);
         world.DeclareParty(SimulatedPartySpec.Default);
-        world.DeclareRange(jobPack.World.ActionsForLevel(100));
-        world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+        world.DeclareRange(jobDefinition.World.ActionsForLevel(100));
+        world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
         world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, DutyState = DutyState.InProgress, IsHighEndDuty = true });
 
         var party = BuildParty();
@@ -247,7 +245,6 @@ public sealed class SageStrategyBenchmarkTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 

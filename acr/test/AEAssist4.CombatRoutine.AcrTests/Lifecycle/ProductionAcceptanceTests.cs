@@ -17,14 +17,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
-using AEAssist4.HostTestKit;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 生产验收：经 `RotationManager` 的重载链装载真实包、替换进程级的 `CoreLogger` Dalamud 双写目标，
 // 两件事都动进程静态，所以归 `CoreLoggerSinkCollection`（`DisableParallelization = true`）——并行时
-// `JobPackRegistry` 会在 `ProcScriptDerivationTests` 的重放中途被换掉，读数从 5349 变成 5343。
+// `JobCatalog` 会在 `ProcScriptDerivationTests` 的重放中途被换掉，读数从 5349 变成 5343。
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class ProductionAcceptanceTests
 {
@@ -137,26 +136,17 @@ public sealed class ProductionAcceptanceTests
         Assert.Equal(0, fixture.Manager.Snapshot.LoadedFolderCount);
     }
 
-    // 单目录重载也要重扫职业包：入口 dll 与 `<目录名>.jobpack.dll` 是两条装载链，只换入口不重扫包会留下
-    // 「新入口 + 旧包」的错配，且入口 ALC 拿不到宿主共享表里的那一份。这里铺一个只有包、没有入口的目录：
-    // 入口那一步必然 Failed，但包链必须已把这个职业登记进去。
     [Fact]
-    public void ReloadingOneFolderAlsoRescansJobPacks()
+    public void ReloadingOneFolderPreservesBuiltInJobs()
     {
         using var fixture = new RotationManagerFixture();
-        var packDirectory = Path.Combine(fixture.Manager.AcrRootDirectory, "probe");
-        Directory.CreateDirectory(packDirectory);
-        File.Copy(typeof(TestJobPack).Assembly.Location, Path.Combine(packDirectory, "probe.jobpack.dll"));
-        Assert.Null(JobPackRegistry.For(JobId.Pugilist));
-
-        fixture.Manager.Reload("probe");
-
-        var pack = JobPackRegistry.For(JobId.Pugilist);
-        Assert.NotNull(pack);
-        Assert.Equal("test", pack.Id);
-        Assert.Contains(
-            fixture.Manager.Snapshot.Records,
-            record => record.FolderName == "probe" && record.State == RotationLoadState.Failed);
+        var bard = JobCatalog.For(JobId.Bard);
+        Assert.NotNull(bard);
+        fixture.InstallPackage("first");
+        fixture.Manager.Reload("first");
+        Assert.NotNull(fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Same(bard, JobCatalog.For(JobId.Bard));
+        Assert.Null(JobCatalog.For(JobId.Pugilist));
     }
 
     [Fact]
@@ -1089,7 +1079,6 @@ public sealed class ProductionAcceptanceTests
         public void Dispose()
         {
             Manager.Dispose();
-            JobPacks.RegisterAll();
             try { Directory.Delete(_root, true); } catch (UnauthorizedAccessException) { }
         }
     }
@@ -1281,7 +1270,6 @@ public sealed class ProductionAcceptanceTests
         public void Dispose()
         {
             Manager.Dispose();
-            JobPacks.RegisterAll();
             // 真实现时它订阅了 Dalamud 的语言切换事件，退订由它自己负责。
             Localization?.Dispose();
             var retries = int.TryParse(Environment.GetEnvironmentVariable("AEASSIST_UNLOAD_GC_RETRIES"), out var configured) ? configured : 10;

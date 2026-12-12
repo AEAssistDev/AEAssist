@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 
@@ -85,11 +85,10 @@ public sealed partial class SimulatedCombatWorld
     {
         _sourceLost = false;
         _player = SimulatedPlayer.Default;
-        // 时间口径跟着玩家职业走：在此之前 `_player` 已经是默认玩家，所以这一行读到的是诗人包的那份
-        // （没装包时是中立默认）。下面的 `_gcdDurationMs`/`_nextExclusiveRecastGroup` 都读 `_timing`。
+        // 复唱组与 GCD 依赖默认玩家的时序。
         ResolveJobTiming();
         _currentTarget = new CurrentTargetSnapshot(DefaultTargetObjectId);
-        ResetGaugeModel(CreateDefaultGaugeModel());
+        ResetGaugeModel();
         _encounter = DefaultEncounter;
         _territoryId = 1;
         _runtimeSessionId = 1;
@@ -164,10 +163,8 @@ public sealed partial class SimulatedCombatWorld
         _comboExpiresAtMs = 0;
         _player = player;
         ResolveJobTiming();
-        // 量谱模型也必须同批换掉：`_gaugeModel` 是"当前量谱归谁"的唯一答案，只换时间口径会留下
-        // "机工玩家 + 诗人量谱"的世界——`CurrentGauge` 报 `Kind=Bard`，无包职业还被旧模型回答字段。
-        // 换成新职业的初始量谱（没注册包就是空模型，字段读不到），与 `Reset` 用同一个默认。
-        ResetGaugeModel(CreateDefaultGaugeModel());
+        // 同步清除上一职业的量谱和字段读法。
+        ResetGaugeModel();
     }
 
     /// <summary>设置玩家等级。等级是世界的既有字段（`SimulatedPlayer.Level`），不新增平行的等级字段——

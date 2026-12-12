@@ -1,49 +1,45 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 
 namespace AEAssist4.Simulation;
 
-// 量谱：`SimulatedCombatWorld` 的职业无关转发层，将载荷、效果与计时转发给当前职业包的 `JobGaugeModel`。
-// 未注册职业包使用空量谱（静默跳过效果、条件判不满足）；`GetPayload()` 保证仅单槽位非空以满足发布器契约。
+// 量谱：`SimulatedCombatWorld` 的职业无关转发层，将载荷、效果与计时转发给当前职业定义的 `JobGaugeModel`。
 public sealed partial class SimulatedCombatWorld
 {
-    // 当前职业的模型。它同时是"当前量谱是谁的"这个问题的答案——`null` 表示没有模型管得着这份载荷
-    // （未注册的职业、或空量谱），这时世界只当中转站，原样存原样取。
-    //
-    // 构造器里就要摆上一份：`new SimulatedCombatWorld()` 之后就得有一份可用的量谱（`Reset` 之前
-    // 也有人发布帧），只在 `Reset` 里初始化会让构造出来的世界拿着"Kind = 默认职业但槽位是 null"的
-    // 载荷，而那份载荷会被发布器的槽位断言判为非法——整帧发不出去。
-    //
-    // 默认量谱按**当前玩家的职业**查包：有包就是它的初始资源；没注册包（宿主纯机制测试）
-    // 就是空量谱（`null`），效果静默跳过、字段读不到。
+    // 模型属于当前世界。没有对应模型时只保留显式传入的载荷。
     private JobGaugeModel? _gaugeModel;
 
-    // 没有模型管得着时原样保存的载荷（未注册职业的量谱：世界不解释它，只负责搬运）。
     private JobGaugePayload _unmanagedGauge;
 
-    // 字段初始化器读不到 `_player`（它也是字段初始化器），所以默认量谱与职业包钩子放在构造器里：
-    // 到那时所有字段初始化器都已跑完，`_player` 一定是默认玩家。
-    public SimulatedCombatWorld()
+    public SimulatedCombatWorld() : this(null) { }
+
+    /// <summary>仅在本实例覆盖指定职业的模拟数据与钩子。</summary>
+    public SimulatedCombatWorld(JobId job, IJobWorld world) : this((job, world)) { }
+
+    private SimulatedCombatWorld((JobId Job, IJobWorld World)? local)
     {
+        _override = local;
         ResolveJobTiming();
-        ResetGaugeModel(CreateDefaultGaugeModel());
+        ResetGaugeModel();
     }
 
-    // `Reset` 与构造器用同一个默认：按当前玩家职业查注册表，没包就是空量谱。
-    private JobGaugeModel? CreateDefaultGaugeModel() =>
-        JobPackRegistry.For(_player.Job)?.World.CreateGaugeModel();
+    private IJobWorld? WorldForGauge(JobGaugeKind kind)
+    {
+        var definition = JobCatalog.ForGauge(kind);
+        return _override is { } local && local.Job == definition?.Job ? local.World : definition?.World;
+    }
 
     /// <summary>
     /// setup：装一份量谱。载荷的 <see cref="JobGaugeKind"/> 决定它归哪个职业的模型管；
-    /// 没有注册模型的职业原样存下来（世界不解释它），于是"模拟器举着别的职业的量谱"这件事照旧成立。
+    /// 未知量谱原样保留。
     /// </summary>
     public void SetGauge(JobGaugePayload gauge)
     {
-        _gaugeModel = JobPackRegistry.ForGauge(gauge.Kind)?.World.CreateGaugeModel();
+        _gaugeModel = WorldForGauge(gauge.Kind)?.CreateGaugeModel();
         if (_gaugeModel is null)
         {
             _unmanagedGauge = gauge;
@@ -55,19 +51,16 @@ public sealed partial class SimulatedCombatWorld
         RefreshGaugeEvents();
     }
 
-    // 测试与面板要读的那一份。模型在时由模型包（恰好一个槽位非空），不在时原样还回去。
     private JobGaugePayload CurrentGauge => _gaugeModel?.GetPayload() ?? _unmanagedGauge;
 
-    // 换个模型（`Reset` 与 `SetGauge` 用它）。换的时候把旧模型里那份量谱丢掉——同一时刻只有一个
-    // 职业的量谱是"当前的"，留着旧的就是同一批事实两个出处。
-    private void ResetGaugeModel(JobGaugeModel? model)
+    private void ResetGaugeModel()
     {
-        _gaugeModel = model;
+        _gaugeModel = _jobWorld?.CreateGaugeModel();
         _unmanagedGauge = default;
     }
 
     // 死亡把量谱打回空：模型自己定义的资源全部归零。不是换成 `CreateDefault()`——
-    // 那是训练跑道的初始资源（包里声明的那份），不是死亡后的空量谱。
+    // 训练初始资源不一定为零。
     private void ResetGaugeToStart()
     {
         _gaugeModel?.ResetToEmpty();
@@ -89,17 +82,16 @@ public sealed partial class SimulatedCombatWorld
         return _gaugeModel.TryReadField(field, out value);
     }
 
-    // 从一份指定载荷里读字段（条件与威力表用）：查载荷那个职业的包，由包读自己的槽位。
-    // 不碰任何模型实例——并行的世界只该读自己那份载荷。没包/字段不属于那个职业都返回 false。
-    private static bool TryReadGaugeFieldOf(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
+    // 用载荷所属职业的读法处理施放快照，不读取当前模型的可变状态。
+    private bool TryReadGaugeFieldOf(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
     {
-        if (JobPackRegistry.ForGauge(gauge.Kind) is not { } pack)
+        if (WorldForGauge(gauge.Kind) is not { } world)
         {
             value = 0;
             return false;
         }
 
-        return pack.World.TryReadGaugeField(gauge, field, out value);
+        return world.TryReadGaugeField(gauge, field, out value);
     }
 
     /// <summary>照着一条效果改量谱。没有模型时静默跳过（效果是内容，量谱结构不在）。</summary>

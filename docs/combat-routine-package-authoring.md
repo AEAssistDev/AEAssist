@@ -5,9 +5,9 @@
 ## 边界与 ABI
 
 - **版本握手**：包程序集必须标注 `[assembly: CombatRoutinePackage("PackageId")]`（可选 `ContractVersion`，默认等于 `CombatRoutineContractVersion.Current`）。宿主加载时核对 `ContractVersion` 落在 `[CombatRoutineContractVersion.MinSupported, CombatRoutineContractVersion.Current]`（当前为 `[1, 2]`），不兼容直接拒载。
-- **引用边界（开源源码开发）**：外部 ACR 通过 `<ProjectReference>` 直接引用开源仓库中的 `AEAssist4.CombatRoutine.Contracts`、`AEAssist4.JobPack.Contracts`（均设 `Private=false`），可按需引用 `AEAssist4.ACR.Common`（`Private=true` 随包发布）与 `AEAssist4.ImGuiEx`（`Private=false`），并接入 `AEAssist4.Analyzers`；禁止引用 `AEAssist4` Core 或向包目录复制宿主契约 DLL。模板见 `templates/ExternalAcr/`。
+- **引用边界（开源源码开发）**：外部 ACR 通过 `<ProjectReference>` 直接引用开源仓库中的 `AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Jobs`（均设 `Private=false`），可按需引用 `AEAssist4.ACR.Common`（`Private=true` 随包发布）与 `AEAssist4.ImGuiEx`（`Private=false`），并接入 `AEAssist4.Analyzers`；禁止引用 `AEAssist4` Core 或向包目录复制宿主契约 DLL。模板见 `templates/ExternalAcr/`。已有策略见[迁移步骤](simulation-add-a-job.md)；职业定义由宿主提供，策略不能通过携带 DLL 增加或替换职业。
 - **外部仓库分发**：外部 ACR 不包含在宿主 OSS 发布包内，而是通过 GitHub / Gitee 仓库根目录的 `acr-repo.json`（v1，见 [contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md)）配合 Release 资产或 zip/散文件发布，由用户在「战斗循环 → 外部 ACR」按需探查与下载热重载。
-- **信任与加载**：ACR 是同进程受信任内部 DLL，必须包含唯一 `IRoutinePackage`。宿主仅从 `ACR/{目录名}/{目录名}.dll` 加载，复用默认加载上下文中的 Contracts 与 Dalamud/Lumina 程序集，其余依赖从包目录私有解析；目录内不得复制宿主契约 DLL。
+- **信任与加载**：ACR 是同进程受信任内部 DLL，必须包含唯一 `IRoutinePackage`。宿主仅从 `ACR/{目录名}/{目录名}.dll` 加载，复用宿主的 Contracts、AEAssist4.Jobs 与 Dalamud/Lumina 程序集，其余依赖从包目录私有解析；目录内不得复制宿主契约 DLL。
 - **生命周期借用约束**：`CombatFrame`、借用集合与回调上下文仅在当前回调返回前有效。跨帧只保存标量，禁止缓存 frame、memory、context、delegate 或宿主对象。
 
 ## 框架扩展回调与共通技能
@@ -35,7 +35,7 @@
 「共通技能」页配置对全部职业生效，ACR 无需在动作目录中声明这些技能：
 
 - **手动技能插队**（`QueueManualActions`）：ACR 运行时将 PvE 战斗中手动按下的热栏技能排入下一可用窗口（地面技能保留原生操作）。
-- **自动盾姿**（`AutoTankStance`）：启用战斗调度后，坦克在 PvE 战斗内外自动开启盾姿（无需选择 ACR）；优先读取职业包 `IJobClient.TankStance`，无包时按基础职业回退至宿主内置盾姿映射（剑术师/斧术师/暗黑骑士/绝枪战士）。
+- **自动盾姿**（`AutoTankStance`）：启用战斗调度后，坦克在 PvE 战斗内外自动开启盾姿（无需选择 ACR）；优先读取内置职业定义的 `IJobClient.TankStance`，未提供盾姿时按基础职业回退至宿主内置盾姿映射（剑术师/斧术师/暗黑骑士/绝枪战士）。
 - **恢复**：内丹血量阈值（默认 30%，0 关闭）与醒梦 MP 阈值（默认 80%，0 关闭），PvE 战斗中按职能与阈值自动施放。
 - **自动复活**：默认开启（允许读条复活默认关闭），范围可选仅小队 / 小队和团队 / 所有玩家，在 PvE 战斗内外按「治疗 → 坦克 → 其他职能」与「小队 → 团队 → 其他玩家」排序，跳过超距、视线阻挡或已有复活邀请的目标。
 - **移动**：远敏 PvE 非战斗移动中自动速行（`AutoPeloton`）。

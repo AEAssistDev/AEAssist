@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,38 +50,29 @@ public sealed class BlueMageCombatRunTests
     private const uint BreathOfMagicStatus = 3712;
 
     [Fact]
-    public void BlueMageJobPackDeclaresNoGameGaugeAndProbeHandlesMissingGauge()
+    public void BlueMageJobDefinitionDeclaresNoGameGaugeAndProbeHandlesMissingGauge()
     {
         var builtDir = BuiltPackageDirectory();
-        try
-        {
-            JobPackCatalog.RegisterFolder(builtDir);
-            var pack = Assert.IsAssignableFrom<IJobPack>(JobPackRegistry.For(JobId.BlueMage));
-            Assert.Equal(JobId.BlueMage, pack.Job);
-            Assert.Equal(JobGaugeKind.BlueMage, pack.GaugeKind);
-            Assert.False(string.IsNullOrWhiteSpace(pack.FactsHash));
+        var pack = Assert.IsAssignableFrom<IJobDefinition>(JobCatalog.For(JobId.BlueMage));
+        Assert.Equal(JobId.BlueMage, pack.Job);
+        Assert.Equal(JobGaugeKind.BlueMage, pack.GaugeKind);
+        Assert.False(string.IsNullOrWhiteSpace(pack.FactsHash));
 
-            Assert.False(pack.Client.TryReadGauge(new DummyGaugeSource(), out var payload));
-            Assert.Equal(default, payload);
-            Assert.False(pack.Client.TryReadTimelineField(default, "any", out _));
-            Assert.Empty(pack.Client.StatsDebugFields);
+        Assert.False(pack.Client.TryReadGauge(new DummyGaugeSource(), out var payload));
+        Assert.Equal(default, payload);
+        Assert.False(pack.Client.TryReadTimelineField(default, "any", out _));
+        Assert.Empty(pack.Client.StatsDebugFields);
 
-            var model = pack.World.CreateGaugeModel();
-            Assert.Equal(JobGaugeKind.BlueMage, model.Kind);
-            Assert.Equal(default, model.GetPayload());
-            model.SetPayload(new JobGaugePayload(JobGaugeKind.Bard, 1, null));
-            Assert.Equal(default, model.GetPayload());
-            Assert.False(model.TryReadField(SimulatedGaugeFieldId.ActiveSong, out _));
+        var model = pack.World.CreateGaugeModel();
+        Assert.Equal(JobGaugeKind.BlueMage, model.Kind);
+        Assert.Equal(default, model.GetPayload());
+        model.SetPayload(new JobGaugePayload(JobGaugeKind.Bard, 1, null));
+        Assert.Equal(default, model.GetPayload());
+        Assert.False(model.TryReadField(SimulatedGaugeFieldId.ActiveSong, out _));
 
-            var sink = new ProbeSink();
-            pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobProbeTrigger.Frame, HasGauge = false, Gauge = default }, sink);
-            Assert.Empty(sink.Rows);
-        }
-        finally
-        {
-            JobPackCatalog.UnloadFolder(builtDir);
-            JobPacks.RegisterAll();
-        }
+        var sink = new ProbeSink();
+        pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobProbeTrigger.Frame, HasGauge = false, Gauge = default }, sink);
+        Assert.Empty(sink.Rows);
     }
 
     [Fact]
@@ -238,9 +229,8 @@ public sealed class BlueMageCombatRunTests
         PartyMemberSnapshot[]? allies = null)
     {
         var builtDir = BuiltPackageDirectory();
-        JobPackCatalog.RegisterFolder(builtDir);
-        var pack = JobPackRegistry.For(JobId.BlueMage)
-            ?? throw new InvalidOperationException("BlueMage JobPack failed to load from " + builtDir);
+        var pack = JobCatalog.For(JobId.BlueMage)
+            ?? throw new InvalidOperationException("BlueMage job definition is missing.");
 
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.BlueMage, Level = 80, Role = JobRole.MagicDps });
@@ -336,8 +326,6 @@ public sealed class BlueMageCombatRunTests
         finally
         {
             core.Dispose();
-            JobPackCatalog.UnloadFolder(builtDir);
-            JobPacks.RegisterAll();
         }
     }
 

@@ -1,8 +1,8 @@
 # 蝰蛇剑士（VPR，7.58 国服）PvE 循环
 
-适用 1–100 级 PvE，按有效等级、游戏就绪状态与量谱状态选招。循环键 `AEAssist.ACR.ViperAI::ai.vpr`，包与职业包位于 `Output/<配置>/ACR/ViperAI/`（`ViperAI.dll`、`ViperAI.jobpack.dll`）。量谱在时间轴 `jobGauge` 中公开 `rattlingCoil`、`serpentOffering`、`anguineTribute`、`dreadCombo` 与 `serpentCombo` 五个字段。
+适用 1–100 级 PvE，按有效等级、游戏就绪状态与量谱状态选招。循环键 `AEAssist.ACR.ViperAI::ai.vpr`，策略包位于 `Output/<配置>/ACR/ViperAI/`（`ViperAI.dll`）。量谱在时间轴 `jobGauge` 中公开 `rattlingCoil`、`serpentOffering`、`anguineTribute`、`dreadCombo` 与 `serpentCombo` 五个字段。
 
-## 技能与量谱建模（`AEAssist4.JobPack.Viper`）
+## 技能与量谱建模（`AEAssist4.Jobs.Viper`）
 
 - **状态与倍率**：
   - `猛袭`（3668，+10% 伤害倍率，40s）由 `猛袭利齿` / `猛袭利牙` / `猛袭盘蛇` / `猛袭盘蝰` 施加与续期。
@@ -43,7 +43,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Viper/AEAssist4.JobPack.Viper.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.ViperAI/AEAssist.ACR.ViperAI.csproj -c Debug -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.ViperCombatRunTests -class AEAssist4.CombatRoutine.Tests.ViperStrategyBenchmarkTests
 ```

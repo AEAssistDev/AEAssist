@@ -9,7 +9,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Services;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Dalamud.Interface;
@@ -168,29 +168,18 @@ public static class EvalBardCommand
         var resolvedFflogsDir = ResolveFflogsDir(fflogsDir);
         var fflogsRefs = FflogsBardReferenceLoader.LoadAll(resolvedFflogsDir);
 
-        var previousPacks = JobPackRegistry.All.ToArray();
         var scenarioMetrics = new List<BardScenarioMetrics>(selectedScenarios.Length);
 
-        try
+        foreach (var scenario in selectedScenarios)
         {
-            foreach (var scenario in selectedScenarios)
+            var seedRuns = new List<SingleRunResult>(seeds.Count);
+            foreach (var seed in seeds)
             {
-                var seedRuns = new List<SingleRunResult>(seeds.Count);
-                foreach (var seed in seeds)
-                {
-                    var run = RunSingleScenario(bardFolder, scenario, seed);
-                    seedRuns.Add(run);
-                }
-
-                scenarioMetrics.Add(AggregateSeeds(scenario, seeds, seedRuns));
+                var run = RunSingleScenario(bardFolder, scenario, seed);
+                seedRuns.Add(run);
             }
-        }
-        finally
-        {
-            foreach (var p in JobPackRegistry.All.ToArray())
-                JobPackRegistry.Unregister(p.Id);
-            foreach (var p in previousPacks)
-                JobPackRegistry.Register(p);
+
+            scenarioMetrics.Add(AggregateSeeds(scenario, seeds, seedRuns));
         }
 
         var aggregate = ComputeAggregate(scenarioMetrics);
@@ -293,28 +282,27 @@ public static class EvalBardCommand
             ? schedule.Timeline
             : null;
 
-        var registeredPacks = JobPackCatalog.RegisterFolder(bardFolder);
         var tempConfigDir = Path.Combine(Path.GetTempPath(), "ae-eval-bard-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempConfigDir);
 
         try
         {
-            var jobPack = JobPackRegistry.For(JobId.Bard)
-                ?? throw new InvalidOperationException($"Bard JobPack was not registered from '{bardFolder}'.");
+            var jobDefinition = JobCatalog.For(JobId.Bard)
+                ?? throw new InvalidOperationException($"Bard job definition is missing.");
 
             var world = new SimulatedCombatWorld();
             world.DeclareProcSeed(seed);
             world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Bard, Level = 100, Role = JobRole.RangedDps });
             world.SetCombatStats(RealisticLevel100Stats);
             world.DeclareParty(SimulatedPartySpec.Default);
-            world.DeclareRange(jobPack.World.ActionsForLevel(100));
-            world.DeclareGaugeRules([.. jobPack.World.GaugeRules]);
-            world.DeclareDamageModifiers([.. jobPack.World.DamageModifiers]);
-            world.DeclareRateModifiers([.. jobPack.World.RateModifiers]);
-            world.DeclarePotencyScalings([.. jobPack.World.PotencyScalings]);
-            world.DeclareLinearPotencyScalings([.. jobPack.World.LinearPotencyScalings]);
-            world.DeclareHitScalings([.. jobPack.World.HitScalings]);
-            if (jobPack.World.Potion is { } potion)
+            world.DeclareRange(jobDefinition.World.ActionsForLevel(100));
+            world.DeclareGaugeRules([.. jobDefinition.World.GaugeRules]);
+            world.DeclareDamageModifiers([.. jobDefinition.World.DamageModifiers]);
+            world.DeclareRateModifiers([.. jobDefinition.World.RateModifiers]);
+            world.DeclarePotencyScalings([.. jobDefinition.World.PotencyScalings]);
+            world.DeclareLinearPotencyScalings([.. jobDefinition.World.LinearPotencyScalings]);
+            world.DeclareHitScalings([.. jobDefinition.World.HitScalings]);
+            if (jobDefinition.World.Potion is { } potion)
             {
                 world.Declare(potion);
                 world.SetPotionItemId(BardPotionItemId);
@@ -740,8 +728,6 @@ public static class EvalBardCommand
         }
         finally
         {
-            if (registeredPacks > 0)
-                JobPackCatalog.UnloadFolder(bardFolder);
             try { Directory.Delete(tempConfigDir, recursive: true); } catch { }
         }
     }

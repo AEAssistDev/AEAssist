@@ -13,7 +13,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 同一批事实的两个答案。这条从世界一路断到真实适配器，中间不换任何一个替身。
 //
 // 放在宿主侧而不是 ACR 侧：`MemApiAura` 是 Core 的 internal 类型，`InternalsVisibleTo` 只给了
-// 宿主测试程序集；这条钉子测的是宿主自己的适配器，职业包与它无关。
+// 宿主测试程序集；这条钉子测的是宿主自己的适配器，职业定义与它无关。
 public sealed class CombatFrameAuraTests
 {
     [Fact]

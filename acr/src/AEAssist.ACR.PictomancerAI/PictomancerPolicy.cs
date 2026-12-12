@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Pictomancer.PictomancerActions;
-using static AEAssist4.JobPack.Pictomancer.PictomancerJobFacts;
+using static AEAssist4.Jobs.Pictomancer.PictomancerActions;
+using static AEAssist4.Jobs.Pictomancer.PictomancerJobFacts;
 
 namespace AEAssist.ACR.PictomancerAI;
 

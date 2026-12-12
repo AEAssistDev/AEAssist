@@ -4,7 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,15 +45,15 @@ public sealed class BeastmasterCombatRunTests
     private const uint CapturableDebuffStatusId = 4626;
 
     [Fact]
-    public void JobPackMetadataCustomFieldsAndTimelineReadWork()
+    public void JobDefinitionMetadataCustomFieldsAndTimelineReadWork()
     {
-        var pack = EnsureBeastmasterPackRegistered();
+        var pack = JobCatalog.For(JobId.Beastmaster)!;
         Assert.Equal("beastmaster", pack.Id);
         Assert.Equal(JobId.Beastmaster, pack.Job);
         Assert.Equal(JobGaugeKind.Beastmaster, pack.GaugeKind);
         Assert.Equal(20, pack.World.ActionsForLevel(50).Count);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Beastmaster.BeastmasterJobFacts")
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Beastmaster.BeastmasterJobFacts")
             ?? throw new InvalidOperationException("BeastmasterJobFacts type not found.");
         var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)
             ?? throw new InvalidOperationException("ComputeFactsHash method not found.");
@@ -171,7 +171,7 @@ public sealed class BeastmasterCombatRunTests
     [Fact]
     public void StandardizedCommandsAndMitigationCallbackWorkAsSpecified()
     {
-        var pack = EnsureBeastmasterPackRegistered();
+        var pack = JobCatalog.For(JobId.Beastmaster)!;
         var (info, _, frozen, manifest) = LoadPackageAndExport();
 
         Assert.Equal("ai.bst", info.RotationId.Value);
@@ -239,14 +239,6 @@ public sealed class BeastmasterCombatRunTests
     private static string PackageSourceDir =>
         Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
 
-    private static IJobPack EnsureBeastmasterPackRegistered()
-    {
-        var registered = JobPackCatalog.RegisterFolder(PackageSourceDir, msg => throw new InvalidOperationException(msg));
-        Assert.True(registered > 0, $"Failed to register Beastmaster JobPack from {PackageSourceDir}");
-        return JobPackRegistry.For(JobId.Beastmaster)
-            ?? throw new InvalidOperationException("Beastmaster JobPack is not registered.");
-    }
-
     private static void InstallBeastmasterPackage(string acrRootDirectory)
     {
         var destination = Path.Combine(acrRootDirectory, PackageFolder);
@@ -262,7 +254,7 @@ public sealed class BeastmasterCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 50, uint enemyHp = 10_000_000, uint enemyMaxHp = 10_000_000, bool isDummy = true)
     {
-        var pack = EnsureBeastmasterPackRegistered();
+        var pack = JobCatalog.For(JobId.Beastmaster)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Beastmaster, Level = level, Role = JobRole.MeleeDps });
         world.DeclareRange(pack.World.ActionsForLevel(level));
@@ -380,13 +372,12 @@ public sealed class BeastmasterCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 
     private static (RotationInfo Info, Rotation Rotation, FrozenRotation Frozen, AcrCapabilityManifest Manifest) LoadPackageAndExport()
     {
-        var pack = EnsureBeastmasterPackRegistered();
+        var pack = JobCatalog.For(JobId.Beastmaster)!;
         var assemblyPath = Path.Combine(PackageSourceDir, "BeastmasterAI.dll");
         Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
 

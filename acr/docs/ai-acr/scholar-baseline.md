@@ -1,6 +1,6 @@
 # 学者 PvE 基线
 
-适用 1–100 级 PvE，按国服 7.58 客户端等级与技能表计算伤害、治疗与团辅收益。循环键 `AEAssist.ACR.ScholarAI::ai.sch`，入口包与职业包位于 `Output/<配置>/ACR/ScholarAI/`（`ScholarAI.dll`、`ScholarAI.jobpack.dll`）。
+适用 1–100 级 PvE，按国服 7.58 客户端等级与技能表计算伤害、治疗与团辅收益。循环键 `AEAssist.ACR.ScholarAI::ai.sch`，策略包位于 `Output/<配置>/ACR/ScholarAI/`（`ScholarAI.dll`）。
 
 ## 模块分工
 
@@ -28,7 +28,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Scholar/AEAssist4.JobPack.Scholar.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.ScholarAI/AEAssist.ACR.ScholarAI.csproj -c Debug -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.ScholarCombatRunTests -class AEAssist4.CombatRoutine.Tests.ScholarStrategyBenchmarkTests
 ```

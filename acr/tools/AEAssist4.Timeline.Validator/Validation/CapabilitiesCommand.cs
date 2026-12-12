@@ -5,7 +5,7 @@ using System.Text.Json;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.Timeline.Validator.Validation;
 
@@ -25,7 +25,7 @@ public sealed record ExportedAcrPackage(
 
 /// <summary>
 /// <c>export-capabilities</c> 子命令实现与能力清单解析器：
-/// 通过宿主 <see cref="PackageAssemblyLoadContext"/> 与 <see cref="JobPackCatalog"/> 加载 ACR 包及其职业包，
+/// 通过宿主 <see cref="PackageAssemblyLoadContext"/> 加载 ACR 包，查询内置职业表，
 /// 调用 <see cref="AcrCapabilityExporter.FromRotation"/> 导出标准化能力清单 JSON。
 /// </summary>
 public static class CapabilitiesCommand
@@ -115,75 +115,62 @@ public static class CapabilitiesCommand
 
     private static List<ExportedAcrPackage> LoadAllPackagesFromFolders(List<string> folders, Action<string>? warn)
     {
-        var previousPacks = JobPackRegistry.All.ToArray();
         var exported = new List<ExportedAcrPackage>();
 
-        try
+        foreach (var folder in folders)
         {
-            foreach (var folder in folders)
+            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+            var entryDll = Path.Combine(folder, folderName + ".dll");
+            if (!File.Exists(entryDll))
+                continue;
+
+            var sessionKey = PackageSessionKey.Create(folderName);
+            var alc = new PackageAssemblyLoadContext(entryDll, sessionKey);
+            try
             {
-                var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
-                var entryDll = Path.Combine(folder, folderName + ".dll");
-                if (!File.Exists(entryDll))
-                    continue;
+                var asm = alc.LoadFromAssemblyPath(entryDll);
+                var pkgAttr = asm.GetCustomAttribute<CombatRoutinePackageAttribute>();
+                var contractVersion = pkgAttr?.ContractVersion ?? CombatRoutineContractVersion.Current;
+                var packageTypes = asm.GetTypes()
+                    .Where(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface)
+                    .ToArray();
 
-                var loadedPackCount = JobPackCatalog.RegisterFolder(folder, warn);
-                var sessionKey = PackageSessionKey.Create(folderName);
-                var alc = new PackageAssemblyLoadContext(entryDll, sessionKey);
-                try
+                foreach (var packageType in packageTypes)
                 {
-                    var asm = alc.LoadFromAssemblyPath(entryDll);
-                    var pkgAttr = asm.GetCustomAttribute<CombatRoutinePackageAttribute>();
-                    var contractVersion = pkgAttr?.ContractVersion ?? CombatRoutineContractVersion.Current;
-                    var packageTypes = asm.GetTypes()
-                        .Where(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface)
-                        .ToArray();
-
-                    foreach (var packageType in packageTypes)
+                    var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+                    foreach (var info in package.GetRotations())
                     {
-                        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-                        foreach (var info in package.GetRotations())
+                        var rotation = package.CreateRotation(info.RotationId);
+                        var primaryJob = info.SupportedJobs.Count > 0 ? info.SupportedJobs[0] : default;
+                        IJobDefinition? jobDefinition = null;
+                        foreach (var job in info.SupportedJobs)
                         {
-                            var rotation = package.CreateRotation(info.RotationId);
-                            var primaryJob = info.SupportedJobs.Count > 0 ? info.SupportedJobs[0] : default;
-                            IJobPack? jobPack = null;
-                            foreach (var job in info.SupportedJobs)
-                            {
-                                jobPack = JobPackRegistry.For(job);
-                                if (jobPack is not null)
-                                    break;
-                            }
-
-                            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, jobPack);
-                            var apiDocument = AcrCapabilityExporter.ApiDocumentFromRotation(package.PackageId, info, rotation, jobPack, contractVersion);
-                            var identity = new RotationIdentity(package.PackageId, info.RotationId);
-                            exported.Add(new ExportedAcrPackage(
-                                folderName,
-                                folder,
-                                entryDll,
-                                identity,
-                                info,
-                                primaryJob,
-                                manifest)
-                            {
-                                ApiDocument = apiDocument,
-                            });
+                            jobDefinition = JobCatalog.For(job);
+                            if (jobDefinition is not null)
+                                break;
                         }
+
+                        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, jobDefinition);
+                        var apiDocument = AcrCapabilityExporter.ApiDocumentFromRotation(package.PackageId, info, rotation, jobDefinition, contractVersion);
+                        var identity = new RotationIdentity(package.PackageId, info.RotationId);
+                        exported.Add(new ExportedAcrPackage(
+                            folderName,
+                            folder,
+                            entryDll,
+                            identity,
+                            info,
+                            primaryJob,
+                            manifest)
+                        {
+                            ApiDocument = apiDocument,
+                        });
                     }
                 }
-                finally
-                {
-                    alc.Unload();
-                    if (loadedPackCount > 0)
-                        JobPackCatalog.UnloadFolder(folder);
-                }
             }
-        }
-        finally
-        {
-            // 恢复调用前已经注册的职业包，避免影响同进程其它调用方或测试。
-            foreach (var pack in previousPacks)
-                JobPackRegistry.Register(pack);
+            finally
+            {
+                alc.Unload();
+            }
         }
 
         return exported;

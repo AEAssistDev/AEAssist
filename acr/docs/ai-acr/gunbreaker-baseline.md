@@ -1,6 +1,6 @@
 # 绝枪战士 PvE 循环（7.58 口径）
 
-适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.GunbreakerAI::ai.gnb`，包与职业包位于 `Output/<配置>/ACR/GunbreakerAI/`（`GunbreakerAI.dll`、`GunbreakerAI.jobpack.dll`）。量谱在时间轴 `jobGauge` 中暴露 `ammo`（0–3）与 `ammoComboStep`（0–5）字段。
+适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.GunbreakerAI::ai.gnb`，策略包位于 `Output/<配置>/ACR/GunbreakerAI/`（`GunbreakerAI.dll`）。量谱在时间轴 `jobGauge` 中暴露 `ammo`（0–3）与 `ammoComboStep`（0–5）字段。
 
 ## 输出与爆发逻辑
 
@@ -34,7 +34,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Gunbreaker/AEAssist4.JobPack.Gunbreaker.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.GunbreakerAI/AEAssist.ACR.GunbreakerAI.csproj -c Debug -p:Platform=x64
 ```
 

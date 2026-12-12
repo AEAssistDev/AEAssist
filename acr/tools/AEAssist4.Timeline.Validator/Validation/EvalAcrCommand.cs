@@ -7,7 +7,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -129,26 +129,15 @@ public static class EvalAcrCommand
             baselineReport = JsonSerializer.Deserialize<AcrEvalReport>(File.ReadAllText(comparePath), JsonOptions);
         }
 
-        var previousPacks = JobPackRegistry.All.ToArray();
         var scenarioMetrics = new List<AcrScenarioMetrics>(selectedScenarios.Length);
 
-        try
+        foreach (var scenario in selectedScenarios)
         {
-            foreach (var scenario in selectedScenarios)
-            {
-                var seedRuns = new List<SingleRunResult>(seeds.Count);
-                foreach (var seed in seeds)
-                    seedRuns.Add(RunSingleScenario(profile, jobFolder, scenario, seed));
+            var seedRuns = new List<SingleRunResult>(seeds.Count);
+            foreach (var seed in seeds)
+                seedRuns.Add(RunSingleScenario(profile, jobFolder, scenario, seed));
 
-                scenarioMetrics.Add(AggregateSeeds(profile, scenario, seeds, seedRuns));
-            }
-        }
-        finally
-        {
-            foreach (var p in JobPackRegistry.All.ToArray())
-                JobPackRegistry.Unregister(p.Id);
-            foreach (var p in previousPacks)
-                JobPackRegistry.Register(p);
+            scenarioMetrics.Add(AggregateSeeds(profile, scenario, seeds, seedRuns));
         }
 
         var aggregate = ComputeAggregate(scenarioMetrics);
@@ -231,28 +220,27 @@ public static class EvalAcrCommand
             ? schedule.Timeline
             : null;
 
-        var registeredPacks = JobPackCatalog.RegisterFolder(jobFolder);
         var tempConfigDir = Path.Combine(Path.GetTempPath(), $"ae-eval-{profile.Key}-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempConfigDir);
 
         try
         {
-            var jobPack = JobPackRegistry.For(profile.JobId)
-                ?? throw new InvalidOperationException($"{profile.FolderName} JobPack was not registered from '{jobFolder}'.");
+            var jobDefinition = JobCatalog.For(profile.JobId)
+                ?? throw new InvalidOperationException($"{profile.FolderName} job definition is missing.");
 
             var world = new SimulatedCombatWorld();
             world.DeclareProcSeed(seed);
             world.SetPlayer(SimulatedPlayer.Default with { Job = profile.JobId, Level = profile.MaxLevel, Role = profile.Role });
             world.SetCombatStats(RealisticLevel100Stats);
             world.DeclareParty(SimulatedPartySpec.Default);
-            world.DeclareRange(jobPack.World.ActionsForLevel(profile.MaxLevel));
-            world.DeclareGaugeRules([.. jobPack.World.GaugeRules]);
-            world.DeclareDamageModifiers([.. jobPack.World.DamageModifiers]);
-            world.DeclareRateModifiers([.. jobPack.World.RateModifiers]);
-            world.DeclarePotencyScalings([.. jobPack.World.PotencyScalings]);
-            world.DeclareLinearPotencyScalings([.. jobPack.World.LinearPotencyScalings]);
-            world.DeclareHitScalings([.. jobPack.World.HitScalings]);
-            if (jobPack.World.Potion is { } potion)
+            world.DeclareRange(jobDefinition.World.ActionsForLevel(profile.MaxLevel));
+            world.DeclareGaugeRules([.. jobDefinition.World.GaugeRules]);
+            world.DeclareDamageModifiers([.. jobDefinition.World.DamageModifiers]);
+            world.DeclareRateModifiers([.. jobDefinition.World.RateModifiers]);
+            world.DeclarePotencyScalings([.. jobDefinition.World.PotencyScalings]);
+            world.DeclareLinearPotencyScalings([.. jobDefinition.World.LinearPotencyScalings]);
+            world.DeclareHitScalings([.. jobDefinition.World.HitScalings]);
+            if (jobDefinition.World.Potion is { } potion)
             {
                 world.Declare(potion);
                 if (profile.JobId == JobId.Bard)
@@ -274,7 +262,7 @@ public static class EvalAcrCommand
             }
             else if (profile.JobId != JobId.BlueMage)
             {
-                world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+                world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
             }
 
             world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, DutyState = DutyState.InProgress, IsHighEndDuty = true });
@@ -343,7 +331,7 @@ public static class EvalAcrCommand
 
             var actionNames = new Dictionary<uint, string>();
             var gcdActionIds = new HashSet<uint>();
-            foreach (var spec in jobPack.World.ActionsForLevel(100))
+            foreach (var spec in jobDefinition.World.ActionsForLevel(100))
             {
                 if (spec.Kind == SimulatedActionKind.Gcd)
                     gcdActionIds.Add(spec.ActionId);
@@ -418,8 +406,6 @@ public static class EvalAcrCommand
         }
         finally
         {
-            if (registeredPacks > 0)
-                JobPackCatalog.UnloadFolder(jobFolder);
             try { Directory.Delete(tempConfigDir, recursive: true); } catch { }
         }
     }

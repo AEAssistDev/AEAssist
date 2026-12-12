@@ -8,7 +8,7 @@
 - 领域缩写、技术术语（GCD、oGCD、DI、MemApi、weave 等）与代码标识符（`App.Loc`、`IFramework`）保留英文。
 - 分节标题仅由单个领域缩写或术语构成时保留英文（`// ── GCD ──`）；包含其他英文词时改写为简洁中文（`// ── 施法跟踪 ──`）。
 - 注释只描述现状与当前仍成立的约束，不写阶段码、评审轮次、变更史或主观评价。
-- 每个 `public`/`internal` 顶层类型至少一行中文注释说明职责；稳定 ABI（如 `AEAssist4.CombatRoutine.Contracts`、`AEAssist4.JobPack.Contracts`）的 `public` 成员均须配中文 XML 文档注释。
+- 每个 `public`/`internal` 顶层类型至少一行中文注释说明职责；稳定 ABI（如 `AEAssist4.CombatRoutine.Contracts`、`AEAssist4.Jobs`）的 `public` 成员均须配中文 XML 文档注释。
 - 命名修正仅修改误导性英文标识符；`Contracts` 的公开 ABI 成员不随意改名，若确需变更须同提交更新全仓调用点。
 
 ## i18n 调用点标注

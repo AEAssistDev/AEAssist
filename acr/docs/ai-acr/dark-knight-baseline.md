@@ -1,6 +1,6 @@
 # 暗黑骑士 PvE 循环
 
-适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.DarkKnightAI::ai.drk`，包与职业包位于 `Output/<配置>/ACR/DarkKnightAI/`（`DarkKnightAI.dll`、`DarkKnightAI.jobpack.dll`）。量谱在时间轴 `jobGauge` 中暴露 `blood`、`hasDarkArts`、`darksideRemainingMs`、`shadowRemainingMs`、`deliriumStep` 五个字段。
+适用 1–100 级 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.DarkKnightAI::ai.drk`，策略包位于 `Output/<配置>/ACR/DarkKnightAI/`（`DarkKnightAI.dll`）。量谱在时间轴 `jobGauge` 中暴露 `blood`、`hasDarkArts`、`darksideRemainingMs`、`shadowRemainingMs`、`deliriumStep` 五个字段。
 
 ## 输出与爆发逻辑
 
@@ -34,7 +34,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.DarkKnight/AEAssist4.JobPack.DarkKnight.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.DarkKnightAI/AEAssist.ACR.DarkKnightAI.csproj -c Debug -p:Platform=x64
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr-dir Output/Debug/ACR --acr DarkKnightAI --duration-sec 30
 ```

@@ -1,6 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.AstrologianAI.AstrologianPolicy;
-using static AEAssist4.JobPack.Astrologian.AstrologianActions;
+using static AEAssist4.Jobs.Astrologian.AstrologianActions;
 
 namespace AEAssist.ACR.AstrologianAI;
 

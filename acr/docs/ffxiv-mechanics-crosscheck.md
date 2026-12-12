@@ -1,10 +1,10 @@
 # 世界机制的外部核对表（诗人 Lv100 / Patch 7.5）
 
-本表核对模拟战斗世界与诗人职业包的数值事实，记录多源交叉核对结果、故意差异项与单一来源建模假设。变更客户端版本时按表逐条复核。
+本表核对模拟战斗世界与诗人职业定义的数值事实，记录多源交叉核对结果、故意差异项与单一来源建模假设。变更客户端版本时按表逐条复核。
 
 - **G7.5**：官方 [Bard Job Guide](https://na.finalfantasyxiv.com/jobguide/bard/)（Patch 7.5，Lv100）。
 - **XIV**：[xivanalysis](https://github.com/xivanalysis/xivanalysis)（提交 `f532855`，`dawntrail` 分支；策略基线与评估口径见 `ai-acr/bard-baseline.md` 与 `ai-acr/strategy-optimization-playbook.md`）。
-- **本仓**：`acr/src/AEAssist4.JobPack.Bard/` 与 `src/AEAssist4.JobPack.Contracts/` 现行代码。
+- **本仓**：`src/AEAssist4.Jobs/Bard/` 与 `src/AEAssist4.Jobs/` 现行代码。
 
 ## 1. 状态与时长
 
@@ -37,7 +37,7 @@
 ## 3. 速度公式（精确一致）
 
 - XIV `src/utilities/speedStatMapper.ts`：`attributeMultiplier = 1000 - floor(130 * (speed - 420) / 2780)`，`duration = floor(attributeMultiplier * base / 1000)`。
-- 本仓 `SimulatedActionTiming.SpeedScaledMs`（`src/AEAssist4.JobPack.Contracts/SimulatedActionTiming.cs`）：`base * (1000 + ceil(130 * (420 - speed) / 2780)) / 1000` 向下取整。基准 GCD = `2500ms`（420 技能速度）；1162 技能速度下两边均得 `2415ms`。
+- 本仓 `SimulatedActionTiming.SpeedScaledMs`（`src/AEAssist4.Jobs/SimulatedActionTiming.cs`）：`base * (1000 + ceil(130 * (420 - speed) / 2780)) / 1000` 向下取整。基准 GCD = `2500ms`（420 技能速度）；1162 技能速度下两边均得 `2415ms`。
 
 ## 4. 建模约定与单一来源项
 

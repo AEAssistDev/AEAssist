@@ -5,7 +5,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -138,69 +138,60 @@ public static class TimelineL5Simulator
         metrics["baselinePotency"] = baselineResult.TotalPotency;
         metrics["trajectoryCount"] = trajectories.Count;
 
-        var previousPacks = JobPackRegistry.All.ToArray();
-        try
+        for (var i = 0; i < trajectories.Count; i++)
         {
-            for (var i = 0; i < trajectories.Count; i++)
+            var traj = trajectories[i];
+            var result = ExecuteTrajectory(
+                traj,
+                schedule,
+                pkg,
+                resolvedAcrDir,
+                encounterJson,
+                jobJson,
+                context.EncounterId,
+                sequenceWaitWatches,
+                jobOrigin: jobOrigin,
+                captureTimeline: true);
+
+            if (!result.TimelineActivated)
             {
-                var traj = trajectories[i];
-                var result = ExecuteTrajectory(
-                    traj,
-                    schedule,
-                    pkg,
-                    resolvedAcrDir,
-                    encounterJson,
-                    jobJson,
-                    context.EncounterId,
-                    sequenceWaitWatches,
-                    jobOrigin: jobOrigin,
-                    captureTimeline: true);
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L5,
+                    ValidationSeverity.Error,
+                    "L5-INTERPRETER-REJECTED",
+                    $"Trajectory '{traj.Name}': timeline was not activated or was rejected by TimelineInterpreter ({result.ErrorDetail ?? "unknown reason"}).",
+                    origin));
+                continue;
+            }
 
-                if (!result.TimelineActivated)
+            // 1. 断言减伤命令按时触发且未被 ACR 拒绝。
+            VerifyScheduledMitigations(traj, result, expectedMitigations, origin, findings);
+
+            // 2. 断言 traversed paths 上的序列 wait 节点没有卡死。
+            VerifyNoStuckSequenceWaits(traj, result, sequenceWaitWatches, origin, findings);
+
+            // 3. 断言 burst.off / burst.on 爆发控制窗口被遵守。
+            VerifyBurstControl(traj, result, expectedBurstWindows, origin, findings);
+
+            // 4. 记录主轨迹与基线 DPS 对照。
+            if (i == 0)
+            {
+                metrics["timelinePotency"] = result.TotalPotency;
+                if (baselineResult.TotalPotency > 0)
                 {
-                    findings.Add(new ValidationFinding(
-                        ValidationLevel.L5,
-                        ValidationSeverity.Error,
-                        "L5-INTERPRETER-REJECTED",
-                        $"Trajectory '{traj.Name}': timeline was not activated or was rejected by TimelineInterpreter ({result.ErrorDetail ?? "unknown reason"}).",
-                        origin));
-                    continue;
-                }
-
-                // 1. 断言减伤命令按时触发且未被 ACR 拒绝。
-                VerifyScheduledMitigations(traj, result, expectedMitigations, origin, findings);
-
-                // 2. 断言 traversed paths 上的序列 wait 节点没有卡死。
-                VerifyNoStuckSequenceWaits(traj, result, sequenceWaitWatches, origin, findings);
-
-                // 3. 断言 burst.off / burst.on 爆发控制窗口被遵守。
-                VerifyBurstControl(traj, result, expectedBurstWindows, origin, findings);
-
-                // 4. 记录主轨迹与基线 DPS 对照。
-                if (i == 0)
-                {
-                    metrics["timelinePotency"] = result.TotalPotency;
-                    if (baselineResult.TotalPotency > 0)
+                    var ratio = result.TotalPotency / baselineResult.TotalPotency;
+                    metrics["potencyRatio"] = ratio;
+                    if (ratio < 0.50)
                     {
-                        var ratio = result.TotalPotency / baselineResult.TotalPotency;
-                        metrics["potencyRatio"] = ratio;
-                        if (ratio < 0.50)
-                        {
-                            findings.Add(new ValidationFinding(
-                                ValidationLevel.L5,
-                                ValidationSeverity.Error,
-                                "L5-DPS-REGRESSION",
-                                $"Severe simulated DPS drop on trajectory '{traj.Name}': timeline potency {result.TotalPotency:F0} vs baseline {baselineResult.TotalPotency:F0} ({ratio:P1}).",
-                                origin));
-                        }
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L5,
+                            ValidationSeverity.Error,
+                            "L5-DPS-REGRESSION",
+                            $"Severe simulated DPS drop on trajectory '{traj.Name}': timeline potency {result.TotalPotency:F0} vs baseline {baselineResult.TotalPotency:F0} ({ratio:P1}).",
+                            origin));
                     }
                 }
             }
-        }
-        finally
-        {
-            foreach (var p in previousPacks)
-                JobPackRegistry.Register(p);
         }
 
         return (findings, metrics);
@@ -300,12 +291,11 @@ public static class TimelineL5Simulator
             world.SetPlayer(SimulatedPlayer.Default with { Job = pkg.PrimaryJob, Level = 100, Role = role });
             world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress, IsHighEndDuty = true });
 
-            var packRegistered = JobPackCatalog.RegisterFolder(pkg.FolderPath);
-            var jobPack = JobPackRegistry.For(pkg.PrimaryJob);
-            if (jobPack is not null)
+            var jobDefinition = JobCatalog.For(pkg.PrimaryJob);
+            if (jobDefinition is not null)
             {
-                world.DeclareRange(jobPack.World.ActionsForLevel(100));
-                world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+                world.DeclareRange(jobDefinition.World.ActionsForLevel(100));
+                world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
             }
 
             var driver = new PhaseTrajectoryDriver(schedule, traj);
@@ -425,9 +415,6 @@ public static class TimelineL5Simulator
                     burstSamples,
                     waitTriggeredEver);
             }
-
-            if (packRegistered > 0)
-                JobPackCatalog.UnloadFolder(pkg.FolderPath);
 
             return new TrajectoryRunResult(
                 true,

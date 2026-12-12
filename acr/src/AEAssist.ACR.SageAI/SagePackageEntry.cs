@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Sage;
+using AEAssist4.Jobs.Sage;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.SageAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

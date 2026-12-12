@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +14,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>通过宿主动态加载蝰蛇剑士职业包与 ACR，验证连击、双刃、祖灵降临、飞蛇之尾、命令与减伤。</summary>
+/// <summary>通过宿主动态加载蝰蛇剑士职业定义与 ACR，验证连击、双刃、祖灵降临、飞蛇之尾、命令与减伤。</summary>
 [Collection("CoreLogger Dalamud sink")]
 public sealed class ViperCombatRunTests
 {
@@ -73,28 +73,6 @@ public sealed class ViperCombatRunTests
     private const uint ReadyToReawakenStatus = 3671;
     private const uint FeintStatus = 1195;
 
-    internal static IJobPack EnsureViperJobPackRegistered()
-    {
-        if (JobPackRegistry.For(JobId.Viper) is { } existing)
-            return existing;
-
-        var jobPackPath = Path.Combine(
-            RepositoryRoots.OutputRoot(),
-            "Output",
-            RepositoryRoots.Configuration,
-            "ACR",
-            PackageFolder,
-            "ViperAI.jobpack.dll");
-        if (!File.Exists(jobPackPath))
-            throw new FileNotFoundException("Built Viper jobpack was not found.", jobPackPath);
-
-        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(jobPackPath);
-        var packType = assembly.GetTypes().Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract);
-        var pack = (IJobPack)Activator.CreateInstance(packType)!;
-        JobPackRegistry.Register(pack);
-        return pack;
-    }
-
     internal static void InstallViperPackage(string acrRootDirectory)
     {
         var sourceRoot = Path.Combine(
@@ -118,14 +96,14 @@ public sealed class ViperCombatRunTests
     }
 
     [Fact]
-    public void JobPackMetadataTimelineFieldsAndFactsHashMatch()
+    public void JobDefinitionMetadataTimelineFieldsAndFactsHashMatch()
     {
-        var pack = EnsureViperJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Viper)!;
         Assert.Equal("viper", pack.Id);
         Assert.Equal(JobId.Viper, pack.Job);
         Assert.Equal(JobGaugeKind.Viper, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Viper.ViperJobFacts", throwOnError: true)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Viper.ViperJobFacts", throwOnError: true)!;
         var computed = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
         Assert.True(string.Equals(computed, pack.FactsHash, StringComparison.Ordinal),
             $"FactsHash mismatch. Computed={computed}, Actual={pack.FactsHash}");
@@ -391,7 +369,7 @@ public sealed class ViperCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)
     {
-        var pack = EnsureViperJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Viper)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Viper, Level = 100, Role = JobRole.MeleeDps });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
@@ -442,7 +420,6 @@ public sealed class ViperCombatRunTests
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
         TimelineSchedule? timeline = null)
     {
-        EnsureViperJobPackRegistered();
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -477,8 +454,6 @@ public sealed class ViperCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            EnsureViperJobPackRegistered();
         }
     }
 

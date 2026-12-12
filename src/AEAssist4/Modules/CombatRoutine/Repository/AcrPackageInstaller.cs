@@ -17,7 +17,7 @@ public static class AcrPackageInstaller
     private static readonly HashSet<string> ForbiddenAssemblyNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "AEAssist4.CombatRoutine.Contracts.dll",
-        "AEAssist4.JobPack.Contracts.dll",
+        "AEAssist4.Jobs.dll",
         "AEAssist4.dll",
         "AEAssist4.Loader.dll",
         "AEAssist4.ImGuiEx.dll",

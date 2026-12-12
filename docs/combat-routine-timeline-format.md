@@ -57,7 +57,7 @@
 | `encounter` | `fact`、`op`、`value`(int64) | `fact`：`InCombat` / `CombatElapsedMs` / `CountdownRemainingMs` / `TerritoryId` / `ContentId` / `IsPvp` / `IsHighEndDuty` / `IsLevelSynced` |
 | `phase` | `fact`、`op`、`value` | `fact`：`PhaseId`（`Equal`/`NotEqual` + 字符串）或 `PhaseElapsedMs`（整数比较） |
 | `entity` | `fact`、`op`、`value`、选择器 | `fact`：`Exists` / `HpPercent` / `HpPermille` / `IsTargetable` / `IsCasting` / `CastActionId` / `CastRemainingMs` / `Count`；须至少含 `dataId`、`bnpcNameId` 或 `bossOnly: true` |
-| `jobGauge` | `fact`(string)、`op`、`value`(int64) | `fact` 为职业包解释的不透明字段名，交给 `IJobClient.TryReadTimelineField` 求值（`bardGauge` 为兼容别名） |
+| `jobGauge` | `fact`(string)、`op`、`value`(int64) | `fact` 为职业定义解释的不透明字段名，交给 `IJobClient.TryReadTimelineField` 求值（`bardGauge` 为兼容别名） |
 | `action` | `actionKey`、`fact`、`op`、`value`(int64) | `actionKey` 须命中当前 catalog；`fact`：`Available` / `Unlocked` / `Usable` / `CooldownRemainingMs` / `Charges` / `ResolvedId` |
 | `statusByDataId` / `sourceStatus` | `statusId`(uint32)、目标作用域 | 支持 `targetScope`（`player` / `currentTarget` / `boss` / `anyParty`）与 `targetDataId` / `targetObjectId`、`sourceObjectId`、`minimumRemainingMs` |
 | `target` | `fact`、`op`、`value`(int64)，可选 `objectId`(uint64) | `fact`：`CurrentTargetExists` / `EntityExists` / `HostileCount` / `PartyCount` |

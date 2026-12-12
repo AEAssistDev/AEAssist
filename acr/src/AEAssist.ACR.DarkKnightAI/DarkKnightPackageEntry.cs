@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.DarkKnight;
+using AEAssist4.Jobs.DarkKnight;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.DarkKnightAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

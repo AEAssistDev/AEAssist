@@ -11,7 +11,7 @@
 | `Analyzers/` | Roslyn 诊断规则（`AEAS0001`–`AEAS0011`）与 3 个增量源生成器测试（`AnalyzerTestHarness`、`HostRulesAnalyzerTests`、`ConcurrencyAndSharedStateAnalyzerTests`、`IncrementalGeneratorsTests`） |
 | `Assets/` | 嵌入式测试夹具：`windurst-alexander-adds.json`（供 `WindurstAlexanderTargetRuleTests` 回放） |
 | `Authoring/` | 帧查询、索引差分、AoE 几何与选靶回调、生命周期回调、热键输入、resolver 命名派生 |
-| `Contracts/` | 契约 ABI 冻结、版本握手、v5 构建器校验、时间轴文档 schema v4 校验、职业包注册表与 21 职业量谱映射、目标选择 |
+| `Contracts/` | 契约 ABI 冻结、版本握手、v5 构建器校验、时间轴文档 schema v4 校验、23 个内置职业的双向查询与 22 个量谱分区的映射、目标选择 |
 | `Hosting/` | 框架线程与每帧管线、时间轴加载与解释、目标准入与排序、玩家占用门控、药水解析、在线数据与敌人 AoE 记录 |
 | `Scheduling/` | 决策管线、尝试账本、窗口与暂停线性化、时钟精度与剥离结算、优先请求、减伤与职能技调度、手动动作与热键序列 |
 | `Ui/` | `RotationUi`、`ActionSettings`、`CustomUiTab`、热键捕获/冲突/纹理生命周期、浮层契约与 `ImGuiEx` 纯逻辑 |
@@ -26,9 +26,9 @@
 1. **分析器错误**：`xUnit1051` / `xUnit1031` / `xUnit2013` / `xUnit2029` 在 `Directory.Build.props` 测试工程 `WarningsAsErrors` 属性组设为编译错误。
 2. **无头进程禁触真 ImGui**：测试进程无 ImGui context，调用原生 ImGui 会引发进程级访问违例；UI 测试仅断言纯函数、状态机、订阅表与纹理句柄值。
 3. **串行集合 — CoreLogger sink**：读写进程级 `CoreLogger` Dalamud sink 的测试必须标记 `[Collection("CoreLogger Dalamud sink")]`（定义在 `Contracts/CoreLoggerSinkCollection.cs`），当前包含 `DebugRpcEndToEndTests`、`DebugRpcSettingsTests`、`OverlayHotkeyInvocationTests`、`RotationUiTests`。
-4. **串行集合 — JobPackRegistry**：读写进程级 `JobPackRegistry` 的测试必须标记 `[Collection(JobPackRegistryCollection.Name)]`（`Contracts/JobPackRegistryCollection.cs`，`DisableParallelization = true`），当前包含 `JobGaugeMappingTests`、`JobPackCatalogTests`、`JobPackRegistryTests`、`JobPackWorldGaugeTests`、`JobSimulationHooksTests`。
+4. **测试隔离**：`RuntimePerfGateTests` 使用 `RuntimePerfCollection` 独占共享缓存与 GC。职业测试直接读 `JobCatalog`，自定义钩子只注入当前模拟世界。
 5. **构建与平台对齐**：本工程属于 `AEAssist4.sln`，不属于 `acr/AEAssist.ACR.sln`。`bin/x64/<Cfg>/` 与 `bin/<Cfg>/` 并存，构建与运行务必显式指定 `-p:Platform=x64`，避免 `--no-build` 命中陈旧产物。
-6. **冷启动 ABI 边界**：`JobFactsBoundaryTests.PackageResolvesTheJobPackAbiFromItsOwnColdCoreContext`验证可回收 Core 上下文中的包解析 `IJobPack` 时回到同一 Core ALC。
+6. **冷启动 ABI 边界**：`JobFactsBoundaryTests.PackageResolvesTheJobDefinitionAbiFromItsOwnColdCoreContext`验证可回收 Core 上下文中的包解析 `IJobDefinition` 时回到同一 Core ALC。
 7. **帧构造与接口约束**：`Scheduling/CombatSchedulerTests.cs` 经 `HeadlessCombatHarness` / `CombatFramePublisher.TryPublish` 发布帧；测试源在分区不可用时须如实返回 `false` 且 `count = 0`；给 `IRotationCallbackHost` 增加成员不使用带默认值的参数，避免绕开无参覆写。
 8. **环境依赖**：引用 `$(DalamudDevPath)` 下 dev DLL（`Private=true`）；宿主 `InternalsVisibleTo` 见 `src/AEAssist4/AssemblyInfo.cs` 的 `[assembly: InternalsVisibleTo]`（覆盖本工程、`AEAssist4.CombatRoutine.Benchmarks`、`AEAssist4.Simulator`），ACR 测试走 `AEAssist4.HostTestKit` 公开面。
 

@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
-using static AEAssist4.JobPack.Pictomancer.PictomancerJobFacts;
+using static AEAssist4.Jobs.Pictomancer.PictomancerJobFacts;
 
 namespace AEAssist4.CombatRoutine.Tests;
 

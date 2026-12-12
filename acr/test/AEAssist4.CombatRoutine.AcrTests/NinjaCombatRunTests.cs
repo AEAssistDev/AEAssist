@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,10 +67,10 @@ public sealed class NinjaCombatRunTests
     private const uint KunaisBaneStatusId = 3906;
 
     [Fact]
-    public void JobPackExposesStableFactsHashMatchingOwnFacts()
+    public void JobDefinitionExposesStableFactsHashMatchingOwnFacts()
     {
-        var pack = EnsureNinjaJobPack();
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Ninja.NinjaJobFacts", throwOnError: true)!;
+        var pack = JobCatalog.For(JobId.Ninja)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Ninja.NinjaJobFacts", throwOnError: true)!;
         var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
         var computed = Assert.IsType<string>(compute.Invoke(null, null));
 
@@ -282,9 +282,6 @@ public sealed class NinjaCombatRunTests
     {
         using var directory = new TemporaryDirectory();
         InstallBuiltNinjaPackage(directory.Path);
-        AEAssist4.Framework.JobPackCatalog.RegisterFolder(
-            Path.Combine(directory.Path, PackageFolder),
-            message => throw new InvalidOperationException(message));
         var assemblyPath = Path.Combine(directory.Path, PackageFolder, "NinjaAI.dll");
         var context = new PackageAssemblyLoadContext(assemblyPath, PackageSessionKey.Create("ninja-cmd-test"));
         try
@@ -296,8 +293,8 @@ public sealed class NinjaCombatRunTests
             var info = Assert.Single(package.GetRotations());
             var rotation = package.CreateRotation(info.RotationId);
             var frozen = rotation.Freeze();
-            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, JobPackRegistry.For(JobId.Ninja));
-            var apiDoc = AcrCapabilityExporter.ApiDocumentFromRotation(package.PackageId, info, rotation, JobPackRegistry.For(JobId.Ninja));
+            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, JobCatalog.For(JobId.Ninja));
+            var apiDoc = AcrCapabilityExporter.ApiDocumentFromRotation(package.PackageId, info, rotation, JobCatalog.For(JobId.Ninja));
 
             string[] expectedCommands = ["mit.party.feint", "mit.self.shade_shift", "util.true_north", "util.anti_kb"];
             foreach (var cmd in expectedCommands)
@@ -331,8 +328,6 @@ public sealed class NinjaCombatRunTests
         finally
         {
             context.Unload();
-            AEAssist4.Framework.JobPackCatalog.UnloadFolder(Path.Combine(directory.Path, PackageFolder));
-            EnsureNinjaJobPack();
         }
     }
 
@@ -371,7 +366,7 @@ public sealed class NinjaCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f, uint hp = 100)
     {
-        var pack = EnsureNinjaJobPack();
+        var pack = JobCatalog.For(JobId.Ninja)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Ninja, Level = 100, Role = JobRole.MeleeDps, CurrentHp = hp });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
@@ -424,7 +419,6 @@ public sealed class NinjaCombatRunTests
 
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run)
     {
-        EnsureNinjaJobPack();
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -450,22 +444,7 @@ public sealed class NinjaCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            EnsureNinjaJobPack();
         }
-    }
-
-    private static IJobPack EnsureNinjaJobPack()
-    {
-        if (JobPackRegistry.For(JobId.Ninja) is { } existing)
-            return existing;
-
-        var packDir = BuiltPackageDirectory();
-        AEAssist4.Framework.JobPackCatalog.RegisterFolder(
-            packDir,
-            message => throw new InvalidOperationException(message));
-        return JobPackRegistry.For(JobId.Ninja)
-            ?? throw new InvalidOperationException($"Ninja JobPack could not be loaded from '{packDir}'.");
     }
 
     private static void InstallBuiltNinjaPackage(string acrRootDirectory)

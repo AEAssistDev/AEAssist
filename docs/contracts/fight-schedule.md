@@ -11,7 +11,7 @@
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineResponsePayload.cs` | `TimelineResponsePayload` | 职业无关原始应对轴载荷（`RawJson` / `ScheduleHash` / `Origin`） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineResponseWindows.cs` | `TimelineResponseWindows` | 核对副本轴哈希、提取通用 `burstWindows` 并挂载 `ResponsePayload`（`SchemaVersion = 1`） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineScheduleHash.cs` | `TimelineScheduleHash` | 计算副本轴内容指纹（16 位小写十六进制 SHA-256 前缀） |
-| `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询面；职业包可继承扩展（如 `BardTimeline`） |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询面；ACR 策略可继承扩展（如 `BardTimeline`） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` 与 `TimelinePhaseState PhaseState` |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/EncounterTimelineLoader.cs` | `EncounterTimelineLoader` | 宿主侧加载副本轴并经 `TimelineResponseWindows.Bind` 绑定同目录应对轴 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineService.cs` | `CombatTimelineService` | Core 内当前快照的唯一写入面 |
@@ -86,7 +86,7 @@ Timelines/jobs/{territoryId}/{acrId}/    双文件职业轴（*.job.json，通�
    - 校验 `scheduleHash == TimelineScheduleHash.Of(schedule)`（仅基于副本轴本体计算），不匹配当场抛 `FormatException`；
    - 将 `burstWindows` 写入 `TimelineSchedule.BurstWindows`，原始 JSON 与哈希封装为 `TimelineResponsePayload` 挂到 `TimelineSchedule.ResponsePayload`。
    - 无对应应对轴文件时正常加载，仅爆发时段为空且 `ResponsePayload == null`。
-2. **职业包消费**：宿主负责读文件，ACR 包只读内存快照 `ICombatTimeline.Current`。需要通用爆发时段、DoT 黑名单与停手窗口时通过 `CombatTimeline.FromSchedule(schedule)` 查询（如 `BardTimelineState`）；需要职业专属原始载荷的包可自行读取 `schedule.ResponsePayload` 并复核副本轴哈希。
+2. **ACR 策略消费**：宿主负责读文件，ACR 包只读内存快照 `ICombatTimeline.Current`。需要通用爆发时段、DoT 黑名单与停手窗口时通过 `CombatTimeline.FromSchedule(schedule)` 查询（如 `BardTimelineState`）；需要职业专属原始载荷的包可自行读取 `schedule.ResponsePayload` 并复核副本轴哈希。
 3. **随库应对轴同步**：`test/AEAssist4.Simulation/Schedules/responses/` 下六份文件与模拟测试锁定的副本轴哈希保持一致；副本轴未变时 `scheduleHash` 保持不变。
 
 ## 运行时消费

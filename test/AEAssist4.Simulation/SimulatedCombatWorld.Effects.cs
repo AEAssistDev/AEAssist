@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 
@@ -64,7 +64,7 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>
     /// 规格声明的全部前提是否满足；不满足时通过 <paramref name="unmet"/> 给出是哪一条——
     /// 只说"前提不满足"而不说是哪条，推演跑红时看不出该改什么。
-    /// 若当前职业包声明了 <see cref="IJobSimulationHooks"/>，先询问 <see cref="IJobSimulationHooks.EvaluateCondition"/>：
+    /// 若当前职业定义声明了 <see cref="IJobSimulationHooks"/>，先询问 <see cref="IJobSimulationHooks.EvaluateCondition"/>：
     /// 返回 <c>true</c>/<c>false</c> 时覆写结果，返回 <c>null</c> 时走通用前提表。
     /// </summary>
     private bool PreconditionsMet(in SimulatedActionSpec spec, out SimulatedActionCondition unmet) =>
@@ -240,7 +240,7 @@ public sealed partial class SimulatedCombatWorld
 
     // 层数可以从"动作落下之前"的量谱取（光明神的最终乐章：尾声种类数 → 2964/3863 的层数）。
     // 读法与条件共用同一个字段读取；字段读不到时按 1 层（状态本身仍然挂上，只是没有层数加成）。
-    private static SimulatedAppliedStatus WithGaugeStacks(in SimulatedAppliedStatus status, in JobGaugePayload gauge)
+    private SimulatedAppliedStatus WithGaugeStacks(in SimulatedAppliedStatus status, in JobGaugePayload gauge)
     {
         if (status.StacksFromGauge.Id == SimulatedGaugeFieldId.None)
             return status;

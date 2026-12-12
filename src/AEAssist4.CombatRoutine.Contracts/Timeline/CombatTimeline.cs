@@ -2,7 +2,7 @@ namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
 /// 通用战斗时间轴：限制窗口、目标表、DoT 黑名单、爆发时段与战斗总长。
-/// 只做纯数据查询，不含职业语义；职业包按需在子类上增加自己的查询。
+/// 只做纯数据查询，不含职业语义；职业定义按需在子类上增加自己的查询。
 /// </summary>
 public class CombatTimeline
 {

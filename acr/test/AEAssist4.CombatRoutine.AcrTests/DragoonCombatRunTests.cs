@@ -5,7 +5,7 @@ using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,51 +65,42 @@ public sealed class DragoonCombatRunTests
     private const uint PowerSurgeStatus = 2720;
 
     [Fact]
-    public void JobPackExposesMatchingFactsHashGaugeClientTimelineFieldsAndProbe()
+    public void JobDefinitionExposesMatchingFactsHashGaugeClientTimelineFieldsAndProbe()
     {
-        var pack = LoadJobPack();
+        var pack = JobCatalog.For(JobId.Dragoon)!;
         Assert.Equal("dragoon", pack.Id);
         Assert.Equal(JobId.Dragoon, pack.Job);
         Assert.Equal(JobGaugeKind.Dragoon, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Dragoon.DragoonJobFacts", throwOnError: true)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Dragoon.DragoonJobFacts", throwOnError: true)!;
         var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
         var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
         Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
             $"FactsHash mismatch. Expected '{computedHash}', actual '{pack.FactsHash}'.");
 
-        JobPackRegistry.Register(pack);
-        try
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dragoon, Level = 100, Role = JobRole.MeleeDps });
+        world.DeclareRange(pack.World.ActionsForLevel(100));
+        world.SetGauge(new(JobGaugeKind.Dragoon, 1, null)
         {
-            var world = new SimulatedCombatWorld();
-            world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dragoon, Level = 100, Role = JobRole.MeleeDps });
-            world.DeclareRange(pack.World.ActionsForLevel(100));
-            world.SetGauge(new(JobGaugeKind.Dragoon, 1, null)
-            {
-                Dragoon = new(1, 2, true, 15_000)
-            });
+            Dragoon = new(1, 2, true, 15_000)
+        });
 
-            Assert.True(world.TryReadGauge(out var payload));
-            Assert.True(pack.Client.TryReadTimelineField(payload, "eyeCount", out var eyes));
-            Assert.Equal(1, eyes);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "firstmindsFocus", out var focus));
-            Assert.Equal(2, focus);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "lifeActive", out var life));
-            Assert.Equal(1, life);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "lifeRemainingMs", out var lifeMs));
-            Assert.Equal(15_000, lifeMs);
-            Assert.False(pack.Client.TryReadTimelineField(default, "firstmindsFocus", out _));
+        Assert.True(world.TryReadGauge(out var payload));
+        Assert.True(pack.Client.TryReadTimelineField(payload, "eyeCount", out var eyes));
+        Assert.Equal(1, eyes);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "firstmindsFocus", out var focus));
+        Assert.Equal(2, focus);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "lifeActive", out var life));
+        Assert.Equal(1, life);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "lifeRemainingMs", out var lifeMs));
+        Assert.Equal(15_000, lifeMs);
+        Assert.False(pack.Client.TryReadTimelineField(default, "firstmindsFocus", out _));
 
-            var sink = new ProbeSink();
-            pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
-            Assert.Contains("gauge=Dragoon | eyeCount=1 | firstmindsFocus=2 | lifeActive=1 | lifeRemainingMs=15000",
-                Assert.Single(sink.Rows));
-        }
-        finally
-        {
-            JobPackRegistry.Unregister("dragoon");
-            JobPacks.RegisterAll();
-        }
+        var sink = new ProbeSink();
+        pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+        Assert.Contains("gauge=Dragoon | eyeCount=1 | firstmindsFocus=2 | lifeActive=1 | lifeRemainingMs=15000",
+            Assert.Single(sink.Rows));
     }
 
     [Theory]
@@ -175,39 +166,30 @@ public sealed class DragoonCombatRunTests
     [Fact]
     public void WorldAppliesLifeOfTheDragonDamageAndLifeSurgeGuaranteedCritDirectHit()
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
-        try
-        {
-            var world = World();
-            var target = ResolvedActionTarget.ForObjectId(Enemy);
+        var pack = JobCatalog.For(JobId.Dragoon)!;
+        var world = World();
+        var target = ResolvedActionTarget.ForObjectId(Enemy);
 
-            Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
-            var baseDamage = world.LastDamageAmount;
-            world.Advance(2_500);
+        Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
+        var baseDamage = world.LastDamageAmount;
+        world.Advance(2_500);
 
-            Assert.True(world.TryUseAction(LifeSurgeId, MemActionKind.Action, ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded,
-                world.LastFailureReason);
-            world.Advance(700);
-            Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
-            Assert.True(world.LastDamageWasCritical);
-            Assert.True(world.LastDamageWasDirectHit);
-            Assert.True(world.LastDamageAmount > baseDamage);
-            world.Advance(2_500);
+        Assert.True(world.TryUseAction(LifeSurgeId, MemActionKind.Action, ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded,
+            world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
+        Assert.True(world.LastDamageWasCritical);
+        Assert.True(world.LastDamageWasDirectHit);
+        Assert.True(world.LastDamageAmount > baseDamage);
+        world.Advance(2_500);
 
-            Assert.True(world.TryUseAction(GeirskogulId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
-            Assert.True(world.TryReadGauge(out var payload));
-            Assert.True(payload.Dragoon?.IsLifeOfTheDragonActive);
-            world.Advance(1_000);
+        Assert.True(world.TryUseAction(GeirskogulId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
+        Assert.True(world.TryReadGauge(out var payload));
+        Assert.True(payload.Dragoon?.IsLifeOfTheDragonActive);
+        world.Advance(1_000);
 
-            Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
-            Assert.Contains(world.DamageLog, e => e.SourceId == TrueThrustId && e.Potency > 230f);
-        }
-        finally
-        {
-            JobPackRegistry.Unregister("dragoon");
-            JobPacks.RegisterAll();
-        }
+        Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
+        Assert.Contains(world.DamageLog, e => e.SourceId == TrueThrustId && e.Potency > 230f);
     }
 
     [Theory]
@@ -225,69 +207,60 @@ public sealed class DragoonCombatRunTests
     [Fact]
     public void StandardizedCommandsAndFeintMitigationWorkAndRespectCoverage()
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
-        try
+        var pack = JobCatalog.For(JobId.Dragoon)!;
+        var packageDir = PackageDirectory();
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(packageDir, "DragoonAI.dll"));
+        var packageType = asm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var rotation = package.CreateRotation(info.RotationId);
+        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
+        var frozen = rotation.Freeze();
+
+        string[] expectedCommands = ["mit.party.feint", "util.true_north", "util.anti_kb"];
+        foreach (var cmd in expectedCommands)
         {
-            var packageDir = PackageDirectory();
-            var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(packageDir, "DragoonAI.dll"));
-            var packageType = asm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-            var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var info = Assert.Single(package.GetRotations());
-            var rotation = package.CreateRotation(info.RotationId);
-            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
-            var frozen = rotation.Freeze();
-
-            string[] expectedCommands = ["mit.party.feint", "util.true_north", "util.anti_kb"];
-            foreach (var cmd in expectedCommands)
-            {
-                Assert.Contains(cmd, manifest.CommandNames);
-                Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler for '{cmd}'.");
-                Assert.NotNull(frozen.Commands.Single(c => c.Name == cmd).Spec);
-            }
-
-            var world = World();
-            InRotation(world, mitigate: true, (host, combat, _) =>
-            {
-                combat.IsEnabled = true;
-                world.Advance(100);
-                host.MockFramework.TriggerFrame();
-                var frame = combat.Snapshot.LastFrame;
-                var emptyCtx = new NamedCommandContext(0, default);
-                var callbackCtx = new TestCallbackContext();
-
-                var feintCmd = frozen.CommandHandlers["mit.party.feint"](frame, emptyCtx);
-                Assert.Equal(NamedCommandOutcome.Execute, feintCmd.Outcome);
-                Assert.Equal("feint", feintCmd.Intent.ActionKey.Value);
-
-                var tnCmd = frozen.CommandHandlers["util.true_north"](frame, emptyCtx);
-                Assert.Equal(NamedCommandOutcome.Execute, tnCmd.Outcome);
-                Assert.Equal("true-north", tnCmd.Intent.ActionKey.Value);
-
-                var kbCmd = frozen.CommandHandlers["util.anti_kb"](frame, emptyCtx);
-                Assert.Equal(NamedCommandOutcome.Execute, kbCmd.Outcome);
-                Assert.Equal("arms-length", kbCmd.Intent.ActionKey.Value);
-
-                var mitigation = frozen.Mitigation!(frame, callbackCtx,
-                    new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000));
-                Assert.NotNull(mitigation);
-                Assert.Equal("feint", mitigation.Value.ActionKey.Value);
-                Assert.Equal(ActionTarget.ForObjectId(Enemy), mitigation.Value.Target);
-
-                var coveredFrame = frame with
-                {
-                    Statuses = new StatusSnapshot[] { new(Enemy, FeintStatus, 2, 5_000, 1) }
-                };
-                Assert.Null(frozen.Mitigation(coveredFrame, callbackCtx,
-                    new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000)));
-                return true;
-            });
+            Assert.Contains(cmd, manifest.CommandNames);
+            Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler for '{cmd}'.");
+            Assert.NotNull(frozen.Commands.Single(c => c.Name == cmd).Spec);
         }
-        finally
+
+        var world = World();
+        InRotation(world, mitigate: true, (host, combat, _) =>
         {
-            JobPackRegistry.Unregister("dragoon");
-            JobPacks.RegisterAll();
-        }
+            combat.IsEnabled = true;
+            world.Advance(100);
+            host.MockFramework.TriggerFrame();
+            var frame = combat.Snapshot.LastFrame;
+            var emptyCtx = new NamedCommandContext(0, default);
+            var callbackCtx = new TestCallbackContext();
+
+            var feintCmd = frozen.CommandHandlers["mit.party.feint"](frame, emptyCtx);
+            Assert.Equal(NamedCommandOutcome.Execute, feintCmd.Outcome);
+            Assert.Equal("feint", feintCmd.Intent.ActionKey.Value);
+
+            var tnCmd = frozen.CommandHandlers["util.true_north"](frame, emptyCtx);
+            Assert.Equal(NamedCommandOutcome.Execute, tnCmd.Outcome);
+            Assert.Equal("true-north", tnCmd.Intent.ActionKey.Value);
+
+            var kbCmd = frozen.CommandHandlers["util.anti_kb"](frame, emptyCtx);
+            Assert.Equal(NamedCommandOutcome.Execute, kbCmd.Outcome);
+            Assert.Equal("arms-length", kbCmd.Intent.ActionKey.Value);
+
+            var mitigation = frozen.Mitigation!(frame, callbackCtx,
+                new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000));
+            Assert.NotNull(mitigation);
+            Assert.Equal("feint", mitigation.Value.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(Enemy), mitigation.Value.Target);
+
+            var coveredFrame = frame with
+            {
+                Statuses = new StatusSnapshot[] { new(Enemy, FeintStatus, 2, 5_000, 1) }
+            };
+            Assert.Null(frozen.Mitigation(coveredFrame, callbackCtx,
+                new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000)));
+            return true;
+        });
     }
 
     [Fact]
@@ -296,7 +269,6 @@ public sealed class DragoonCombatRunTests
         var dir = PackageDirectory();
         Assert.True(Directory.Exists(dir), $"Built package directory not found: {dir}");
         Assert.True(File.Exists(Path.Combine(dir, "DragoonAI.dll")));
-        Assert.True(File.Exists(Path.Combine(dir, "DragoonAI.jobpack.dll")));
         Assert.True(File.Exists(Path.Combine(dir, "AEAssist4.ACR.Common.dll")));
         Assert.True(File.Exists(Path.Combine(dir, "timeline-api.md")));
         Assert.True(File.Exists(Path.Combine(dir, "timeline-api.json")));
@@ -305,7 +277,7 @@ public sealed class DragoonCombatRunTests
             .Select(Path.GetFileName)
             .ToArray();
         Assert.DoesNotContain("AEAssist4.CombatRoutine.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
-        Assert.DoesNotContain("AEAssist4.JobPack.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.Jobs.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("AEAssist4.ImGuiEx.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(files, f => f is not null && f.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase));
 
@@ -316,16 +288,6 @@ public sealed class DragoonCombatRunTests
         var enKeys = en.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(zhKeys, enKeys);
         Assert.NotEmpty(zhKeys);
-    }
-
-    internal static IJobPack LoadJobPack()
-    {
-        var path = Path.Combine(PackageDirectory(), "DragoonAI.jobpack.dll");
-        Assert.True(File.Exists(path), $"Built jobpack not found: {path}");
-        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
-        var packType = asm.GetTypes()
-            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        return (IJobPack)Activator.CreateInstance(packType)!;
     }
 
     internal static string PackageDirectory() =>
@@ -347,8 +309,7 @@ public sealed class DragoonCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Dragoon)!;
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(1);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dragoon, Level = 100, Role = JobRole.MeleeDps });
@@ -395,8 +356,7 @@ public sealed class DragoonCombatRunTests
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate,
         Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null)
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Dragoon)!;
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -434,8 +394,6 @@ public sealed class DragoonCombatRunTests
         finally
         {
             core.Dispose();
-            JobPackRegistry.Unregister("dragoon");
-            JobPacks.RegisterAll();
         }
     }
 

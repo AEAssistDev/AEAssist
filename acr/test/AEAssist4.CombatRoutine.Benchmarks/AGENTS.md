@@ -1,6 +1,6 @@
 # AEAssist4.CombatRoutine.Benchmarks — 每帧分配基准
 
-独立 x64 可执行基准，测量 `CombatScheduler` 与五职业决策热路径的每帧字节分配（`B/frame`）及测量窗口 GC 代次增量（`Gen0` / `Gen1` / `Gen2`），不以耗时作回归门禁。无头 harness 取自 `AEAssist4.HostTestKit`，启动时经 `RegisterJobPacks()` 注册五职业包。
+独立 x64 可执行基准，测量 `CombatScheduler` 与五职业决策热路径的每帧字节分配（`B/frame`）及测量窗口 GC 代次增量（`Gen0` / `Gen1` / `Gen2`），不以耗时作回归门禁。无头 harness 取自 `AEAssist4.HostTestKit`；职业事实经宿主 `JobCatalog` 静态查表，无需注册。
 
 要求关闭 Server GC 且运行在 x64 进程（`Program.cs` 顶层语句中的 `GCSettings.IsServerGC` / `Environment.Is64BitProcess` 判断）。默认预热 10 000 帧、测量 100 000 帧（`gate-run.ps1 -Tier perf|std|full` 均按此权威帧数执行），可通过 `AE4_BENCH_WARMUP_FRAMES` / `AE4_BENCH_FRAMES` 覆盖探索（解析失败直接抛异常，不静默回退，局部函数 `BenchFrames` / `WarmupFrames` / `MeasurementFrames`）。
 

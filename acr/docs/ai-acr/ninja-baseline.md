@@ -1,6 +1,6 @@
 # 忍者 PvE 循环（7.58 国服）
 
-适用 1–100 级国服 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.NinjaAI::ai.nin`，包与职业包位于 `Output/<配置>/ACR/NinjaAI/`（`NinjaAI.dll`、`NinjaAI.jobpack.dll`）。忍气与风缠在时间轴 `jobGauge` 中分别使用 `ninki`（0–100）与 `kazematoi`（0–5）字段。
+适用 1–100 级国服 PvE，按有效等级和游戏就绪状态选招。循环键 `AEAssist.ACR.NinjaAI::ai.nin`，策略包位于 `Output/<配置>/ACR/NinjaAI/`（`NinjaAI.dll`）。忍气与风缠在时间轴 `jobGauge` 中分别使用 `ninki`（0–100）与 `kazematoi`（0–5）字段。
 
 ## 输出与爆发逻辑
 
@@ -41,7 +41,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Ninja/AEAssist4.JobPack.Ninja.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.NinjaAI/AEAssist.ACR.NinjaAI.csproj -c Debug -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.NinjaCombatRunTests -class AEAssist4.CombatRoutine.Tests.NinjaStrategyBenchmarkTests
 ```

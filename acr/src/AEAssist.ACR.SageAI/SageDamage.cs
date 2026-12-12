@@ -1,11 +1,11 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Sage;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Sage;
 using static AEAssist.ACR.SageAI.SagePolicy;
-using static AEAssist4.JobPack.Sage.SageActions;
-using static AEAssist4.JobPack.Sage.SageJobFacts;
+using static AEAssist4.Jobs.Sage.SageActions;
+using static AEAssist4.Jobs.Sage.SageJobFacts;
 
 namespace AEAssist.ACR.SageAI;
 

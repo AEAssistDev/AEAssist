@@ -1,6 +1,6 @@
 # 武士 PvE 循环（国服 7.58）
 
-适用 1–100 级 PvE，按有效等级与游戏实时状态选招。循环键 `AEAssist.ACR.SamuraiAI::ai.sam`，包与职业包位于 `Output/<配置>/ACR/SamuraiAI/`（`SamuraiAI.dll`、`SamuraiAI.jobpack.dll`）。时间轴 `jobGauge` 导出 `kenki`（0–100）、`meditation`（0–3）、`sen`（0–7）与 `kaeshi`（0–4）四个字段。
+适用 1–100 级 PvE，按有效等级与游戏实时状态选招。循环键 `AEAssist.ACR.SamuraiAI::ai.sam`，策略包位于 `Output/<配置>/ACR/SamuraiAI/`（`SamuraiAI.dll`）。时间轴 `jobGauge` 导出 `kenki`（0–100）、`meditation`（0–3）、`sen`（0–7）与 `kaeshi`（0–4）四个字段。
 
 ## 输出与爆发逻辑
 
@@ -41,6 +41,5 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Samurai/AEAssist4.JobPack.Samurai.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.SamuraiAI/AEAssist.ACR.SamuraiAI.csproj -c Debug -p:Platform=x64
 ```

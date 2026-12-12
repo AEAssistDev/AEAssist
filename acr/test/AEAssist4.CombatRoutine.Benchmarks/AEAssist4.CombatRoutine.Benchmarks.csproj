@@ -46,11 +46,6 @@
     <ProjectReference Include="..\..\src\AEAssist.ACR.PictomancerAI\AEAssist.ACR.PictomancerAI.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WhiteMageAI\AEAssist.ACR.WhiteMageAI.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WarriorAI\AEAssist.ACR.WarriorAI.csproj" />
-    <!-- 职业包数据面：入口先调 `RegisterJobPacks()`，世界与动作表从注册表读。 -->
-    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Bard\AEAssist4.JobPack.Bard.csproj" />
-    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Machinist\AEAssist4.JobPack.Machinist.csproj" />
-    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Pictomancer\AEAssist4.JobPack.Pictomancer.csproj" />
-    <ProjectReference Include="..\..\src\AEAssist4.JobPack.WhiteMage\AEAssist4.JobPack.WhiteMage.csproj" />
-    <ProjectReference Include="..\..\src\AEAssist4.JobPack.Warrior\AEAssist4.JobPack.Warrior.csproj" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" />
   </ItemGroup>
 </Project>

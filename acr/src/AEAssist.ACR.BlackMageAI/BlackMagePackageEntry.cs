@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.BlackMage;
+using AEAssist4.Jobs.BlackMage;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.BlackMageAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

@@ -68,12 +68,12 @@ public sealed class TimelineScriptingTests
 
         // 将 Contracts DLL 复制到模拟的 Core 目录（模拟 Loader LoadFromStream 场景）。
         var contractsPath = typeof(ITimelineScript).Assembly.Location;
-        var jobPackPath = typeof(AEAssist4.JobPack.IJobPack).Assembly.Location;
+        var jobsPath = typeof(AEAssist4.Jobs.IJobDefinition).Assembly.Location;
         Assert.False(string.IsNullOrEmpty(contractsPath));
-        Assert.False(string.IsNullOrEmpty(jobPackPath));
+        Assert.False(string.IsNullOrEmpty(jobsPath));
 
         File.Copy(contractsPath, Path.Combine(coreDir, "AEAssist4.CombatRoutine.Contracts.dll"));
-        File.Copy(jobPackPath, Path.Combine(coreDir, "AEAssist4.JobPack.Contracts.dll"));
+        File.Copy(jobsPath, Path.Combine(coreDir, "AEAssist4.Jobs.dll"));
 
         // 模拟 Assembly.Location == ""：解析到的 Contracts 引用应走 CreateFromImage（FilePath 为 null）。
         var refs = TimelineScriptMetadataReferences.Resolve(coreDir, static _ => string.Empty);
@@ -214,7 +214,7 @@ public sealed class TimelineScriptingTests
     [InlineData("using System.Runtime.CompilerServices; public sealed class Bad : ITimelineScript { [ModuleInitializer] internal static void Init() {} public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC005")]
     [InlineData("public sealed class Bad : ITimelineScript { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Init() {} public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC005")]
     [InlineData("using System.Runtime.CompilerServices; public sealed class Bad : ITimelineScript { [UnsafeAccessor(UnsafeAccessorKind.Method, Name = \"ToString\")] private static extern string CallToString(object o); public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC005")]
-    [InlineData("using AEAssist4.JobPack; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { JobPackRegistry.Clear(); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("using AEAssist4.Jobs; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = JobCatalog.Has(JobId.Bard); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     [InlineData("using System; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = AppContext.BaseDirectory; } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     [InlineData("using System.Diagnostics; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { Debug.WriteLine(\"hi\"); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     [InlineData("using System.Runtime.ExceptionServices; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = ExceptionDispatchInfo.Capture(new System.Exception()); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]

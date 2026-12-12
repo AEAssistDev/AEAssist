@@ -65,7 +65,7 @@ public sealed class LoaderCoreBridgeParityTests
         Assert.True(CollectiblePluginLoadContextBase.IsSharedAssemblyName("TerraFX.Interop.Windows"));
         Assert.False(CollectiblePluginLoadContextBase.IsSharedAssemblyName("Terrafx.Placeholder"));
         Assert.False(PackageAssemblyLoadContext.IsSharedAssemblyName("AEAssist4.ACR.Common"));
-        Assert.True(PackageAssemblyLoadContext.IsSharedAssemblyName("AEAssist4.JobPack.Contracts"));
+        Assert.True(PackageAssemblyLoadContext.IsSharedAssemblyName("AEAssist4.Jobs"));
     }
 
     private static string FindRepositoryRoot()

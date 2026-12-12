@@ -22,7 +22,7 @@
 ## 约定
 
 1. 包内不读文件、不读系统时钟、不在热路径分配托管内存。
-2. 职业事实与 ID 唯一源在 `AEAssist4.JobPack.Bard`（`BardJobFacts` / `BardActionIds` / `BardJobStatusIds`）。
+2. 职业事实与 ID 唯一源在宿主 `src/AEAssist4.Jobs/Bard/`（`BardJobFacts` / `BardActions` / `BardJobStatusIds`）。
 3. 控件与热键必须在两份 `loc/` 中成对存在。
 
 ## 验证

@@ -1,8 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.HostTestKit;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -401,7 +400,7 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
     }
 
     [Fact]
-    public void AcrCapabilityExporterExportsRotationAndJobPackSurface()
+    public void AcrCapabilityExporterExportsRotationAndJobSurface()
     {
         var info = new RotationInfo(new("ai.test"), "Test Rotation", "Author", [JobId.Bard]);
         var catalog = new ActionCatalog([
@@ -421,8 +420,7 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
             .Command("util.anti_kb", static (_, _) => NamedCommandResult.Completed)
             .Resolver(ResolverLane.Gcd, "gcd", static (_, _) => ResolverResult.NoDecision);
 
-        var pack = new FakeJobPack();
-        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
+        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, JobCatalog.For(JobId.Bard));
 
         Assert.Equal("ai.test", manifest.AcrId);
         Assert.Equal(["heavy-shot", "troubadour"], manifest.ActionKeys);
@@ -430,7 +428,7 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
         Assert.Equal(["mit.party.troubadour", "util.anti_kb"], manifest.CommandNames);
         Assert.Equal(["hotkey.kb"], manifest.HotkeyKeys);
         Assert.Equal(["burst.ready"], manifest.FactNames);
-        Assert.Equal(["ActiveSong", "SoulVoice"], manifest.JobGaugeFields);
+        Assert.Equal(["ActiveSong", "CodaCount", "Repertoire", "SongRemainingMs", "SoulVoice"], manifest.JobGaugeFields);
     }
 
     private static TimelinePhaseState TickTracker(
@@ -463,24 +461,4 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
             IsBoss = isBoss,
             BattleNpcNameId = bnpcNameId,
         };
-
-    private sealed class FakeJobPack : IJobPack
-    {
-        public string Id => "fake";
-        public JobId Job => JobId.Bard;
-        public JobGaugeKind GaugeKind => JobGaugeKind.Bard;
-        public string FactsHash => string.Empty;
-        public IJobWorld World { get; } = new TestJobWorld();
-        public IJobClient Client { get; } = new FakeJobClient();
-    }
-
-    private sealed class FakeJobClient : IJobClient
-    {
-        public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload) { payload = default; return false; }
-        public IReadOnlyList<JobGaugeBound> GaugeBounds => [new(SimulatedGaugeFieldId.SoulVoice, "SoulVoice", 100)];
-        public IReadOnlyList<string> TimelineGaugeFields => ["ActiveSong", "SoulVoice"];
-        public IJobProbeTracker CreateProbeTracker() => new TestJobClient().CreateProbeTracker();
-        public bool TryReadTimelineField(in JobGaugePayload gauge, string field, out long value) { value = 0; return false; }
-        public IReadOnlyList<JobStatsDebugField> StatsDebugFields => [];
-    }
 }

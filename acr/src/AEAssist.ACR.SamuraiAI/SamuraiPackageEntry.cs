@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Samurai;
+using AEAssist4.Jobs.Samurai;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.SamuraiAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

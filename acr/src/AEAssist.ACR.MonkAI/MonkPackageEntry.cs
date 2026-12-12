@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Monk;
+using AEAssist4.Jobs.Monk;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.MonkAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

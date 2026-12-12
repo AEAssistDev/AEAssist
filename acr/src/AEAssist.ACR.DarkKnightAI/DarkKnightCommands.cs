@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.DarkKnight.DarkKnightActions;
-using static AEAssist4.JobPack.DarkKnight.DarkKnightJobFacts;
+using static AEAssist4.Jobs.DarkKnight.DarkKnightActions;
+using static AEAssist4.Jobs.DarkKnight.DarkKnightJobFacts;
 
 namespace AEAssist.ACR.DarkKnightAI;
 

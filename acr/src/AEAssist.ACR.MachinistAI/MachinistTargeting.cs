@@ -1,6 +1,6 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
-using AEAssist4.JobPack.Machinist;
+using AEAssist4.Jobs.Machinist;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist.ACR.MachinistAI;

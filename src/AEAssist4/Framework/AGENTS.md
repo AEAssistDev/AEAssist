@@ -13,7 +13,6 @@
 - `Di/` — 组合根 `ServiceRegistrar` 与 `[Service]`。
 - `Diagnostics/` — `IDebugStateProvider`、回环 HTTP `DebugRpcServer` 与 `runtime` section。
 - `Extension/` — 游戏对象接口扩展方法（`IBattleCharaExtensions`）。
-- `JobPack/` — `JobPackCatalog` 与可回收 `JobPackAssemblyLoadContext`，按目录流式装载/卸载 `<目录名>.jobpack.dll` 并维护 `JobPackRegistry`。
 - `Lifecycle/` — `IFrameworkUpdate`、`IFrameworkUpdateSuppression`。
 - `Localization/` — `ILocalization`、`LocalizationService`。
 - `Log/` — `CoreLogger` 与五个限流门控（`LogChangeGate` / `LogKeyChangeGate` / `LogPeriodicGate` / `LogKeyPeriodicGate` / `LogOnceSet`）。
@@ -23,11 +22,10 @@
 - `Services/` — `Clock`（同时实现 `IClock` 与 `IComputeClock`）、`FrameworkDispatcher`、`TimerManager`、`AtomicJsonStore`、`PotionItemResolver`。
 - `Windows/` — `MainWindow`、`ConfigWindow`、`IWindowHost`、`DalamudWindowHost`、`IUiOverlayRenderer`、`HotkeyIconSkin`、`OverlayGrid`、`OverlayLayout*`、`OverlayItemKind`。
 
-## Di 与 JobPack
+## Di
 
 - `AddCore` 注册顺序固定：Dalamud 单服务 → `[Service]` 与 MemApi → 手工注册（如 `Clock` 同时映射到 `IClock` 与 `IComputeClock`）→ `Configuration` 工厂 → `[Module]`。
 - 三个 `partial void` 钩子（`AddGeneratedDalamudServices` / `AddGeneratedServices` / `AddGeneratedModules`）由源生成器填充；扫不到目标时钩子保持为空且无编译告警。
-- `JobPackCatalog` 为每个包目录建独立可回收 `JobPackAssemblyLoadContext`，流式加载不锁盘；加载失败只记告警降级，不阻断启动或其他包。`TryResolvePackAssembly` 供 `PackageAssemblyLoadContext` 复用同目录职业包程序集身份。
 
 ## 每帧、时钟与单线程
 

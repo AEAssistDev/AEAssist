@@ -1,6 +1,6 @@
 # 驯兽师（BST）Lv 1–50 PvE 循环基线
 
-适用 1–50 级限定职业（FFXIV 7.56/7.58 国服口径），按有效等级、活跃兽笛、技力/魔兽技力与兽心技属性选择动作。循环键 `AEAssist.ACR.BeastmasterAI::ai.bst`，包与职业包位于 `Output/<配置>/ACR/BeastmasterAI/`（`BeastmasterAI.dll`、`BeastmasterAI.jobpack.dll`）。时间轴 `jobGauge` 可查询 7 项自定义字段：`tpGauge`（0..100）、`petTpGauge`（0..100）、`activeBattlehorn`（0..3）、`currentAffinity`（0..6）、`chainCount`（0..10）、`naturalInstinct`（0..3）与 `masteredInstinct`（0..3）。
+适用 1–50 级限定职业（FFXIV 7.56/7.58 国服口径），按有效等级、活跃兽笛、技力/魔兽技力与兽心技属性选择动作。循环键 `AEAssist.ACR.BeastmasterAI::ai.bst`，策略包位于 `Output/<配置>/ACR/BeastmasterAI/`（`BeastmasterAI.dll`）。时间轴 `jobGauge` 可查询 7 项自定义字段：`tpGauge`（0..100）、`petTpGauge`（0..100）、`activeBattlehorn`（0..3）、`currentAffinity`（0..6）、`chainCount`（0..10）、`naturalInstinct`（0..3）与 `masteredInstinct`（0..3）。
 
 ## 输出与兽心协作逻辑
 
@@ -46,7 +46,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Beastmaster/AEAssist4.JobPack.Beastmaster.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.BeastmasterAI/AEAssist.ACR.BeastmasterAI.csproj -c Debug -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.BeastmasterCombatRunTests -class AEAssist4.CombatRoutine.Tests.BeastmasterStrategyBenchmarkTests
 ```

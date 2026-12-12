@@ -5,7 +5,7 @@ using AEAssist.ACR.BardAI.Core;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack.Bard;
+using AEAssist4.Jobs.Bard;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
@@ -327,7 +327,6 @@ public sealed class BardTimelineIntegrationTests
             if (scriptsDir is not null)
                 TryDeleteFile(Path.Combine(scriptsDir, "BardTestHook.cs"));
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 
@@ -493,7 +492,7 @@ public sealed class BardTimelineIntegrationTests
             Assert.Contains(BardActionIds.MagesBallad, submittedActions);
 
             // 验证 BardAI 导出的 timeline-api 文档覆盖全部新参数化命令与 5 项事实。
-            var doc = AEAssist4.JobPack.AcrCapabilityExporter.ApiDocumentFromRotation(
+            var doc = AEAssist4.Jobs.AcrCapabilityExporter.ApiDocumentFromRotation(
                 new PackageId("AEAssist.ACR.BardAI"),
                 new RotationInfo(new RotationId(BardAiRotationEntry.RotationId), "AI Bard", "AEAssist4", [JobId.Bard], 100, 100),
                 new BardAiRotationEntry().Create());
@@ -524,7 +523,6 @@ public sealed class BardTimelineIntegrationTests
             if (scriptsDir is not null)
                 TryDeleteFile(Path.Combine(scriptsDir, "BardParamAndFactsHook.cs"));
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 

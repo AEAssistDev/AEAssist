@@ -1,11 +1,11 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.Framework.MemApi;
 
 // 当前职业量谱载荷构造器（纯函数，便于用假 IMemApiJobGauge 覆盖全部职业分支）。
-// 已注册职业包的职业优先由 JobPackRegistry 映射，其余职业保留宿主兜底；
-// 基础职业、能工采集匠与青魔法师无量谱分区，返回 false（不影响帧发布）。
+// 职业定义随宿主发布，按 `JobCatalog` 查表；没有定义或该职业本就没有量谱分区（基础职业、
+// 能工采集匠、青魔法师）时返回 false（不影响帧发布）。
 internal static class JobGaugeMapping
 {
     // 载荷结构版本。加职业槽位不改已有槽位的结构语义，所以它固定为 1（理由见 JobGaugePayload 的说明）。
@@ -19,7 +19,7 @@ internal static class JobGaugeMapping
 
         try
         {
-            return TryBuildCore(job, source, out payload);
+            return JobCatalog.For(job) is { } definition && definition.Client.TryReadGauge(source, out payload);
         }
         catch
         {
@@ -27,80 +27,6 @@ internal static class JobGaugeMapping
             // 这一帧就是"没有量谱"。异常不能往上抛：发布器遇到异常是整帧跳过，那会把别的分区一起丢掉。
             payload = default;
             return false;
-        }
-    }
-
-    private static bool TryBuildCore(JobId job, IMemApiJobGauge source, out JobGaugePayload payload)
-    {
-        // 职业包先回答。由包负责映射的职业在包缺席时走 default，帧照发、量谱缺失。
-        if (JobPackRegistry.For(job) is { } pack && pack.Client.TryReadGauge(source, out payload))
-            return true;
-
-        switch (job)
-        {
-            case JobId.Paladin:
-                payload = new(JobGaugeKind.Paladin, PayloadSchemaVersion, null) { Paladin = source.Paladin };
-                return true;
-            case JobId.Warrior:
-                // 仅作未注册 WarriorJobPack 时的宿主兜底；装载 WarriorJobPack 后会由上方 JobPackRegistry 优先接管。
-                payload = new(JobGaugeKind.Warrior, PayloadSchemaVersion, null) { Warrior = source.Warrior };
-                return true;
-            case JobId.DarkKnight:
-                payload = new(JobGaugeKind.DarkKnight, PayloadSchemaVersion, null) { DarkKnight = source.DarkKnight };
-                return true;
-            case JobId.Gunbreaker:
-                payload = new(JobGaugeKind.Gunbreaker, PayloadSchemaVersion, null) { Gunbreaker = source.Gunbreaker };
-                return true;
-            case JobId.Monk:
-                payload = new(JobGaugeKind.Monk, PayloadSchemaVersion, null) { Monk = source.Monk };
-                return true;
-            case JobId.Dragoon:
-                payload = new(JobGaugeKind.Dragoon, PayloadSchemaVersion, null) { Dragoon = source.Dragoon };
-                return true;
-            case JobId.Ninja:
-                payload = new(JobGaugeKind.Ninja, PayloadSchemaVersion, null) { Ninja = source.Ninja };
-                return true;
-            case JobId.Samurai:
-                payload = new(JobGaugeKind.Samurai, PayloadSchemaVersion, null) { Samurai = source.Samurai };
-                return true;
-            case JobId.Reaper:
-                payload = new(JobGaugeKind.Reaper, PayloadSchemaVersion, null) { Reaper = source.Reaper };
-                return true;
-            case JobId.Viper:
-                payload = new(JobGaugeKind.Viper, PayloadSchemaVersion, null) { Viper = source.Viper };
-                return true;
-            case JobId.Dancer:
-                payload = new(JobGaugeKind.Dancer, PayloadSchemaVersion, null) { Dancer = source.Dancer };
-                return true;
-            case JobId.BlackMage:
-                payload = new(JobGaugeKind.BlackMage, PayloadSchemaVersion, null) { BlackMage = source.BlackMage };
-                return true;
-            case JobId.Summoner:
-                payload = new(JobGaugeKind.Summoner, PayloadSchemaVersion, null) { Summoner = source.Summoner };
-                return true;
-            case JobId.RedMage:
-                payload = new(JobGaugeKind.RedMage, PayloadSchemaVersion, null) { RedMage = source.RedMage };
-                return true;
-            case JobId.Scholar:
-                payload = new(JobGaugeKind.Scholar, PayloadSchemaVersion, null) { Scholar = source.Scholar };
-                return true;
-            case JobId.Astrologian:
-                payload = new(JobGaugeKind.Astrologian, PayloadSchemaVersion, null) { Astrologian = source.Astrologian };
-                return true;
-            case JobId.Sage:
-                payload = new(JobGaugeKind.Sage, PayloadSchemaVersion, null) { Sage = source.Sage };
-                return true;
-            case JobId.Pictomancer:
-                payload = new(JobGaugeKind.Pictomancer, PayloadSchemaVersion, null) { Pictomancer = source.Pictomancer };
-                return true;
-            case JobId.Beastmaster:
-                payload = new(JobGaugeKind.Beastmaster, PayloadSchemaVersion, null) { Beastmaster = source.Beastmaster };
-                return true;
-            default:
-                // 基础职业（剑术师/秘术师…）、能工采集匠、以及青魔法师都没有量谱分区。
-                // 青魔在游戏侧根本没有这个分区，不是"还没做"——见 JobGaugeKind.BlueMage 的说明。
-                payload = default;
-                return false;
         }
     }
 }

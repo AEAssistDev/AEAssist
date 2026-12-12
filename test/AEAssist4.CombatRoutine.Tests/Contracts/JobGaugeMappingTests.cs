@@ -1,37 +1,16 @@
 ﻿using System.Numerics;
-using System.Reflection;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.HostTestKit;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Sage;
+using AEAssist4.Jobs.WhiteMage;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 22 个带量谱职业载荷测试：有职业包则由包路由，无包走宿主兜底；归属 `JobPackRegistryCollection` 串行运行避免注册表竞争。
-[Collection(JobPackRegistryCollection.Name)]
-public sealed class JobGaugeMappingTests : IDisposable
+// 直接验证内置职业对真实量谱源接口的映射与发布。
+public sealed class JobGaugeMappingTests
 {
-    // 量谱由职业包回答的职业用合成包覆盖宿主路由。生产包实现由 ACR 侧测试验证。
-    private static readonly IJobPack BardPack = new SourceJobPack(
-        JobId.Bard, JobGaugeKind.Bard,
-        source => new(JobGaugeKind.Bard, JobGaugeMapping.PayloadSchemaVersion, source.Bard));
-    private static readonly IJobPack MachinistPack = new SourceJobPack(
-        JobId.Machinist, JobGaugeKind.Machinist,
-        source => new(JobGaugeKind.Machinist, JobGaugeMapping.PayloadSchemaVersion, null) { Machinist = source.Machinist });
-    private static readonly IJobPack WhiteMagePack = new SourceJobPack(
-        JobId.WhiteMage, JobGaugeKind.WhiteMage,
-        source => new(JobGaugeKind.WhiteMage, JobGaugeMapping.PayloadSchemaVersion, null) { WhiteMage = source.WhiteMage });
-
-    public JobGaugeMappingTests()
-    {
-        JobPackRegistry.Clear();
-        JobPackRegistry.Register(BardPack);
-        JobPackRegistry.Register(MachinistPack);
-        JobPackRegistry.Register(WhiteMagePack);
-    }
-
-    public void Dispose() => JobPackRegistry.Clear();
     // JobGaugeKind 的成员名与 JobId 的成员名一一对应（青魔是个例外：它有种类名但没有分区）。
     // 用名字对上，是为了让"加了枚举成员忘了加槽位/忘了接分发"必然打挂下面几条测试。
     private static IEnumerable<(JobId Job, JobGaugeKind Kind)> CombatJobs()
@@ -40,26 +19,58 @@ public sealed class JobGaugeMappingTests : IDisposable
             .Select(kind => (Enum.Parse<JobId>(kind.ToString()), kind));
 
     // 每个战斗职业都装得出载荷：种类对得上、只填了那一个槽位、槽位里的值来自同名源属性。
+    // 白魔与贤者把客户端读到的"已充能多久"换算成"距下一层还差多久"，只有它们的槽位值不照抄源属性。
     [Fact]
     public void EveryCombatJobBuildsAMatchingPayload()
     {
         var source = new FakeJobGauge();
-        var slotNames = new List<string>();
+        var mapped = 0;
         foreach (var (job, kind) in CombatJobs())
         {
             Assert.True(JobGaugeMapping.TryBuild(job, source, out var payload), job.ToString());
             Assert.Equal(kind, payload.Kind);
             Assert.Equal(1, FilledSlotCount(payload));
 
-            // 源接口与载荷的属性同名，所以"装错源属性"能被这条抓住。
-            var name = kind.ToString();
-            var expected = typeof(IJobGaugeSource).GetProperty(name)!.GetValue(source);
-            Assert.Equal(expected, typeof(JobGaugePayload).GetProperty(name)!.GetValue(payload));
-            slotNames.Add(name);
+            if (kind is not (JobGaugeKind.WhiteMage or JobGaugeKind.Sage))
+            {
+                // 源接口与载荷的属性同名，所以"装错源属性"能被这条抓住。
+                var name = kind.ToString();
+                var expected = typeof(IJobGaugeSource).GetProperty(name)!.GetValue(source);
+                Assert.Equal(expected, typeof(JobGaugePayload).GetProperty(name)!.GetValue(payload));
+            }
+
+            mapped++;
         }
 
         // 22 个带量谱职业，一个不少。写死个数是为了让"加了职业但这条没跟着改"当场可见。
-        Assert.Equal(22, slotNames.Count);
+        Assert.Equal(22, mapped);
+    }
+
+    // 白魔的百合剩余量在职业定义里换算：满层记 0，未满层记"距下一朵还差多少"。客户端读到的是已充能时间，
+    // 两者方向相反，所以这条不能并进上面的同名比对。
+    [Theory]
+    [InlineData((int)WhiteMageJobFacts.LilyCap, 12_345, 0)]
+    [InlineData(1, 5_000, (int)(WhiteMageJobFacts.LilyIntervalMs - 5_000))]
+    [InlineData(0, 0, (int)WhiteMageJobFacts.LilyIntervalMs)]
+    [InlineData(0, 999_999, 0)]
+    public void WhiteMageRemainingLilyTimeIsConvertedFromElapsedTime(int lily, int elapsedMs, int expectedRemainingMs)
+    {
+        Assert.True(JobGaugeMapping.TryBuild(JobId.WhiteMage, new FakeJobGauge(lily, elapsedMs), out var payload));
+        Assert.Equal(JobGaugeKind.WhiteMage, payload.Kind);
+        Assert.Equal(expectedRemainingMs, payload.WhiteMage?.LilyRemainingMs);
+    }
+
+    // 贤者同理：蛇胆满层记 0，未满层记"距下一颗还差多少"。
+    [Theory]
+    [InlineData((int)SageJobFacts.AddersgallCap, 12_345, 0)]
+    [InlineData(1, 5_000, (int)(SageJobFacts.AddersgallIntervalMs - 5_000))]
+    [InlineData(0, 0, (int)SageJobFacts.AddersgallIntervalMs)]
+    [InlineData(0, 999_999, 0)]
+    public void SageRemainingAddersgallTimeIsConvertedFromElapsedTime(int addersgall, int elapsedMs, int expectedRemainingMs)
+    {
+        Assert.True(JobGaugeMapping.TryBuild(JobId.Sage, new FakeJobGauge(sageAddersgall: addersgall, sageElapsedMs: elapsedMs), out var payload));
+        Assert.Equal(JobGaugeKind.Sage, payload.Kind);
+        Assert.Equal(expectedRemainingMs, payload.Sage?.AddersgallRemainingMs);
     }
 
     // 没有量谱分区的职业一律报"没有量谱"：基础职业、能工采集匠、以及游戏侧就没有分区的青魔。
@@ -106,7 +117,9 @@ public sealed class JobGaugeMappingTests : IDisposable
             .Count(property => property.GetValue(payload) is not null);
 
     // 每个属性都给一个能一眼认出来的值，装错源属性时断言会立刻发现。
-    private class FakeJobGauge : IMemApiJobGauge
+    // 白魔的百合、贤者的蛇胆各有字段可调，用于覆盖"满层/未满层"的换算分支。
+    private class FakeJobGauge(int lily = 63, int lilyElapsedMs = 65, int sageAddersgall = 69, int sageElapsedMs = 71)
+        : IMemApiJobGauge
     {
         public PaladinGauge Paladin => new(11);
         public WarriorGauge Warrior => new(12);
@@ -126,10 +139,10 @@ public sealed class JobGaugeMappingTests : IDisposable
         public SummonerGauge Summoner => new(56, 57, 58, 59, true, SummonerPet.Carbuncle, SummonerPetGlam.Garuda, SummonerAttunement.Titan,
             true, false, true, false, true, false, true, false);
         public RedMageGauge RedMage => new(60, 61, 62);
-        public WhiteMageGauge WhiteMage => new(63, 64, 65);
+        public WhiteMageGauge WhiteMage => new((byte)lily, 64, lilyElapsedMs);
         public ScholarGauge Scholar => new(66, 67, 68, ScholarDismissedFairy.Selene);
         public AstrologianGauge Astrologian => new(AstrologianCard.Balance, AstrologianCard.Lord, AstrologianCard.None, AstrologianCard.Lady, AstrologianDraw.Umbral);
-        public SageGauge Sage => new(69, 70, true, 71);
+        public SageGauge Sage => new((byte)sageAddersgall, 70, true, sageElapsedMs);
         public PictomancerGauge Pictomancer => new(72, 73, PictomancerCanvasFlags.Weapon, PictomancerCreatureFlags.MadeenPortrait);
         public BeastmasterGauge Beastmaster => new(74, 75, 76, 1, 2, BeastmasterAffinity.Rampant, 3, 0x21, 0x09);
         public bool HasPet => true;
@@ -175,38 +188,5 @@ public sealed class JobGaugeMappingTests : IDisposable
         public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return true; }
         public int CopyEvents(long windowStartMs, long windowEndMs, Span<CombatEvent> destination, out EventLoss loss) { loss = new(EventLossKind.Complete, null); return 0; }
         public bool TryReadGauge(out JobGaugePayload value) => JobGaugeMapping.TryBuild(job, gauges, out value);
-    }
-
-    // 只回答量谱的合成包：世界侧借 `TestJobWorld`（空规则表），读数面按构造时给的读法回答。
-    // 它不是任何真实职业，只为把宿主侧"按 `JobPackRegistry` 路由"这条行为钉住。
-    private sealed class SourceJobPack(JobId job, JobGaugeKind kind, Func<IJobGaugeSource, JobGaugePayload> read) : IJobPack
-    {
-        public string Id => $"mapping-test-{job}";
-        public JobId Job => job;
-        public JobGaugeKind GaugeKind => kind;
-        public string FactsHash => string.Empty;
-        public IJobWorld World { get; } = new TestJobWorld();
-        public IJobClient Client { get; } = new SourceJobClient(read);
-    }
-
-    private sealed class SourceJobClient(Func<IJobGaugeSource, JobGaugePayload> read) : IJobClient
-    {
-        public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
-        {
-            payload = read(source);
-            return true;
-        }
-
-        public IReadOnlyList<JobGaugeBound> GaugeBounds => [];
-
-        public IJobProbeTracker CreateProbeTracker() => new TestProbeTracker();
-
-        public bool TryReadTimelineField(in JobGaugePayload gauge, string field, out long value)
-        {
-            value = 0;
-            return false;
-        }
-
-        public IReadOnlyList<JobStatsDebugField> StatsDebugFields => [];
     }
 }

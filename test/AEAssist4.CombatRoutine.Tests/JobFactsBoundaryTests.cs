@@ -3,19 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.Loader;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>
-/// 职业包在冷启动的 Core 上下文里解析宿主 ABI：Core 可能整包装在可回收 ALC（不在 Default），
-/// 入口包必须回到 Core 的上下文取同一份 <c>IJobPack</c> 类型身份，否则进程里会出现两份。
-/// </summary>
+// 验证职业事实哈希与 ACR 在可回收 Core 上下文中的职业类型身份。
 public sealed class JobFactsBoundaryTests
 {
-    // 冷启动：Core 可能整个装在一个可回收 ALC 里（不在 Default）。此时入口包的依赖必须回到
-    // Core 的上下文解析同一份，否则进程里会出现两份 `IJobPack`/职业包类型身份。
     [Fact]
     public void JobFactsHasherProducesDeterministicSha256Hex()
     {
@@ -54,9 +49,9 @@ public sealed class JobFactsBoundaryTests
     }
 
     [Fact]
-    public void PackageResolvesTheJobPackAbiFromItsOwnColdCoreContext()
+    public void PackageResolvesTheJobDefinitionAbiFromItsOwnColdCoreContext()
     {
-        var abi = typeof(IJobPack).Assembly;
+        var abi = typeof(IJobDefinition).Assembly;
         using var directory = new TemporaryDirectory();
         var entryPath = Path.Combine(directory.Path, "TestPackage.dll");
         File.Copy(typeof(JobFactsBoundaryTests).Assembly.Location, entryPath);

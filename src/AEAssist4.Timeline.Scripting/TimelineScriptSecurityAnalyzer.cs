@@ -28,7 +28,7 @@ public static class TimelineScriptSecurityAnalyzer
         "System.Numerics",
         "System.Text",
         "AEAssist4.CombatRoutine.Contracts",
-        "AEAssist4.JobPack",
+        "AEAssist4.Jobs",
     };
 
     private static readonly string[] BlacklistedNamespacePrefixes =
@@ -53,7 +53,7 @@ public static class TimelineScriptSecurityAnalyzer
         "System.AppContext",
         "System.GC",
         "System.Activator",
-        "AEAssist4.JobPack.JobPackRegistry",
+        "AEAssist4.Jobs.JobCatalog",
     };
 
     private static readonly HashSet<string> ForbiddenTypeMemberNames = new(StringComparer.Ordinal)

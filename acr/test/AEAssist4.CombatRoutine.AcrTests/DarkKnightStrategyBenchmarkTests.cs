@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,29 +88,25 @@ public sealed class DarkKnightStrategyBenchmarkTests
         var schedule = FightSchedules.Resolve(scheduleName);
         var timelineForAcr = useTimeline ? schedule.Timeline : null;
 
-        var warnings = new List<string>();
-        JobPackCatalog.RegisterFolder(BuiltDarkKnightDir, warnings.Add);
-        Assert.Empty(warnings);
-
-        var jobPack = JobPackRegistry.For(JobId.DarkKnight)
-            ?? throw new InvalidOperationException("DarkKnight JobPack is not registered.");
+        var jobDefinition = JobCatalog.For(JobId.DarkKnight)
+            ?? throw new InvalidOperationException("DarkKnight job definition is missing.");
 
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(seed);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.DarkKnight, Level = 100, Role = JobRole.Tank });
         world.SetCombatStats(RealisticLevel100Stats);
         world.DeclareParty(SimulatedPartySpec.Default);
-        world.DeclareRange(jobPack.World.ActionsForLevel(100));
-        world.DeclareGaugeRules([.. jobPack.World.GaugeRules]);
-        world.DeclareDamageModifiers([.. jobPack.World.DamageModifiers]);
-        world.DeclareRateModifiers([.. jobPack.World.RateModifiers]);
-        world.DeclarePotencyScalings([.. jobPack.World.PotencyScalings]);
-        world.DeclareLinearPotencyScalings([.. jobPack.World.LinearPotencyScalings]);
-        world.DeclareHitScalings([.. jobPack.World.HitScalings]);
-        if (jobPack.World.Potion is { } potion)
+        world.DeclareRange(jobDefinition.World.ActionsForLevel(100));
+        world.DeclareGaugeRules([.. jobDefinition.World.GaugeRules]);
+        world.DeclareDamageModifiers([.. jobDefinition.World.DamageModifiers]);
+        world.DeclareRateModifiers([.. jobDefinition.World.RateModifiers]);
+        world.DeclarePotencyScalings([.. jobDefinition.World.PotencyScalings]);
+        world.DeclareLinearPotencyScalings([.. jobDefinition.World.LinearPotencyScalings]);
+        world.DeclareHitScalings([.. jobDefinition.World.HitScalings]);
+        if (jobDefinition.World.Potion is { } potion)
             world.Declare(potion);
 
-        world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+        world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
         world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, DutyState = DutyState.InProgress, IsHighEndDuty = true });
 
         var party = BuildParty();
@@ -230,8 +226,6 @@ public sealed class DarkKnightStrategyBenchmarkTests
         finally
         {
             core.Dispose();
-            JobPackCatalog.UnloadFolder(BuiltDarkKnightDir);
-            JobPacks.RegisterAll();
         }
     }
 

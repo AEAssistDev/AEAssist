@@ -1,6 +1,6 @@
 # FF14 诗人（Bard / BRD）PvE 机制参考
 
-- **适用游戏版本**：FFXIV Patch 7.5，100 级 PvE（以当前 `acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs` 与官方 Job Guide 7.5 数值为准；真机行为以 `WORLD` 探针读数为准）。
+- **适用游戏版本**：FFXIV Patch 7.5，100 级 PvE（以当前 `src/AEAssist4.Jobs/Bard/BardActionTable.cs` 与官方 Job Guide 7.5 数值为准；真机行为以 `WORLD` 探针读数为准）。
 
 ## 1. 职业核心机制
 
@@ -62,4 +62,4 @@
 
 - 官方 [Bard Job Guide](https://na.finalfantasyxiv.com/jobguide/bard/)（Patch 7.5，Lv100 数值）
 - The Balance [Basic Guide](https://www.thebalanceffxiv.com/jobs/ranged/bard/basic-guide/) / [Skills Overview](https://www.thebalanceffxiv.com/jobs/ranged/bard/skills-overview/) / [FAQ](https://www.thebalanceffxiv.com/jobs/ranged/bard/faq/)
-- 仓库实现唯一源：`acr/src/AEAssist4.JobPack.Bard/BardActionTable.cs`、`BardGaugeModel.cs`、`BardGaugeFacts.cs`、`BardJobFacts.cs`
+- 仓库实现唯一源：`src/AEAssist4.Jobs/Bard/BardActionTable.cs`、`BardGaugeModel.cs`、`BardGaugeFacts.cs`、`BardJobFacts.cs`

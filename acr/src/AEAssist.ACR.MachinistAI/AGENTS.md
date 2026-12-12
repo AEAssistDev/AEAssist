@@ -1,6 +1,6 @@
 # AEAssist.ACR.MachinistAI — 机工士包
 
-产物 `Output/<配置>/ACR/MachinistAI/MachinistAI.dll`；1–100 级 PvE 单体与 AoE ACR，`PackageId = "AEAssist.ACR.MachinistAI"`，`RotationId = "ai.mch"`。对宿主 DLL 一律 `Private=false`，职业事实取自 `acr/src/AEAssist4.JobPack.Machinist` 的 `MachinistJobFacts`。循环细节与边界见 [`machinist-baseline.md`](../../docs/ai-acr/machinist-baseline.md)。
+产物 `Output/<配置>/ACR/MachinistAI/MachinistAI.dll`；1–100 级 PvE 单体与 AoE ACR，`PackageId = "AEAssist.ACR.MachinistAI"`，`RotationId = "ai.mch"`。对宿主 DLL 一律 `Private=false`，职业事实取自宿主 `src/AEAssist4.Jobs/Machinist/` 的 `MachinistJobFacts`。循环细节与边界见 [`machinist-baseline.md`](../../docs/ai-acr/machinist-baseline.md)。
 
 ## 直属类型
 

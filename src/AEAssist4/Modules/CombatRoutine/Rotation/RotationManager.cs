@@ -147,7 +147,7 @@ public sealed class RotationManager : IDisposable
         ReloadAll(Directory.EnumerateDirectories(AcrRootDirectory));
     }
 
-    // 严格 break-before-make 全量重载：先原子清空旧会话并卸载目录职业包 ALC，再按新代次加载新包。
+    // 严格 break-before-make 全量重载：先原子清空并关闭旧会话，再按新代次加载目录里的入口包。
     public void ReloadAll(IEnumerable<string> scannedFolders)
     {
         var preferred = _currentRotation?.Identity;
@@ -157,20 +157,9 @@ public sealed class RotationManager : IDisposable
         var previous = Interlocked.Exchange(ref _sessions, EmptySessions);
         Volatile.Write(ref _rotations, []);
         foreach (var session in previous.Values)
-        {
             CloseSession(session);
-            if (!_registry.HasActiveSessionForFolder(session.SessionKey.FolderName)
-                && Path.GetDirectoryName(session.AssemblyPath) is { } previousFolder)
-            {
-                AEAssist4.Framework.JobPackCatalog.UnloadFolder(previousFolder);
-            }
-        }
 
-        // 同步卸载本 ACR 根目录下其余已关闭/无入口的旧职业包可回收 ALC，确保热重载无旧代次残留。
-        AEAssist4.Framework.JobPackCatalog.UnloadDirectory(AcrRootDirectory, _registry.HasActiveSessionForFolder);
-
-        // 第二段：后建。每个目录先用新代次可回收 ALC 加载职业包，再加载入口包（入口 ALC 按目录复用新版职业包）。
-        // 加载失败的目录这轮就是缺席，不再保留它的旧加载。
+        // 第二段：后建。每个目录各自建可回收 ALC 加载入口包；加载失败的目录这轮就是缺席。
         var next = new Dictionary<string, PackageSession>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in scannedFolders.OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
         {
@@ -181,9 +170,6 @@ public sealed class RotationManager : IDisposable
                 AddRecord(folderName, folder, null, RotationLoadState.Failed, "previous session is still closing", default, PackageResultReason.Closing);
                 continue;
             }
-
-            if (Directory.Exists(folder))
-                AEAssist4.Framework.JobPackCatalog.RegisterFolder(folder, message => CoreLogger.Warning(message));
 
             if (TryCreateCandidate(folderName, folder) is { } candidate)
                 next.Add(folderName, candidate);
@@ -204,7 +190,7 @@ public sealed class RotationManager : IDisposable
     }
 
     /// <summary>
-    /// 卸载指定目录的 ACR 与同目录职业包（用于外部 ACR 删除/卸载前释放 ALC 文件句柄与会话）。
+    /// 卸载指定目录的 ACR（用于外部 ACR 删除/卸载前释放 ALC 文件句柄与会话）。
     /// 返回 true 表示该目录当前已无活跃会话或已成功卸载；若旧回调租约未排空则返回 false。
     /// </summary>
     public bool Unload(string folderName)
@@ -242,7 +228,6 @@ public sealed class RotationManager : IDisposable
             return false;
         }
 
-        AEAssist4.Framework.JobPackCatalog.UnloadFolder(folderPath);
         return true;
     }
 
@@ -263,7 +248,7 @@ public sealed class RotationManager : IDisposable
             return false;
         }
 
-        // 第一段：关旧。先卸载旧入口会话，再卸载同目录旧职业包可回收 ALC。
+        // 第一段：关旧。卸载旧入口会话。
         var previousSnapshot = Volatile.Read(ref _sessions);
         if (previousSnapshot.TryGetValue(folderName, out var previous))
         {
@@ -274,7 +259,7 @@ public sealed class RotationManager : IDisposable
             CloseSession(previous);
         }
 
-        // 双重保险：确认旧会话已同步完成 CompleteClose 并从注册表移除，再卸载职业包并建新候选。
+        // 双重保险：确认旧会话已同步完成 CompleteClose 并从注册表移除，再建新候选。
         if (_registry.HasActiveSessionForFolder(folderName))
         {
             CoreLogger.Warning($"RotationManager deferred reload of {folderName}: previous session has not finished closing.");
@@ -282,12 +267,7 @@ public sealed class RotationManager : IDisposable
             return false;
         }
 
-        AEAssist4.Framework.JobPackCatalog.UnloadFolder(folderPath);
-
-        // 第二段：建新。先以新代次可回收 ALC 加载同目录职业包，再加载入口包；入口失败就到此为止。
-        if (Directory.Exists(folderPath))
-            AEAssist4.Framework.JobPackCatalog.RegisterFolder(folderPath, message => CoreLogger.Warning(message));
-
+        // 第二段：建新。以新代次可回收 ALC 加载目录里的入口包；入口失败就到此为止。
         var candidate = TryCreateCandidate(folderName, folderPath);
         if (candidate == null)
             return false;
@@ -596,13 +576,7 @@ public sealed class RotationManager : IDisposable
         var sessions = Interlocked.Exchange(ref _sessions, EmptySessions);
         Volatile.Write(ref _rotations, []);
         foreach (var session in sessions.Values)
-        {
             CloseSession(session);
-            if (Path.GetDirectoryName(session.AssemblyPath) is { } sessionFolder)
-                AEAssist4.Framework.JobPackCatalog.UnloadFolder(sessionFolder);
-        }
-
-        AEAssist4.Framework.JobPackCatalog.UnloadDirectory(AcrRootDirectory);
     }
     // 追加一条诊断记录：构造一份新的、整体换上去（见 `_records` 的注释）。
     // 容量与"挤掉最旧的"语义：上限 200，满了丢最旧的；与"整体替换、不就地改"的发布方式配套。
@@ -618,8 +592,7 @@ public sealed class RotationManager : IDisposable
 
     private const int MaxRecords = 200;
     private string ResolveSettingsDirectory(RotationIdentity identity) => Path.Combine(_pluginInterface.GetPluginConfigDirectory(), "CombatRoutine", "Settings", identity.PackageId.Value, identity.RotationId.Value);
-    // 宿主启动时的职业包目录与 `RotationManager` 的 ACR 根统一委托给 `RuntimePathLayout`。
-    // 公开它是为了让 Core 的启动链（`CoreEntry`）能装载 `*.jobpack.dll`；装载口径本身没有第二个版本。
+    // `RotationManager` 的 ACR 根统一委托给 `RuntimePathLayout`，装载与卸载走同一份口径。
     public static string ResolveAcrRootDirectory(IDalamudPluginInterface pluginInterface)
     {
         var directory = pluginInterface.AssemblyLocation.Directory?.FullName

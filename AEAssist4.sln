@@ -27,7 +27,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.CombatRoutine.Tes
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.HostTestKit", "test\AEAssist4.HostTestKit\AEAssist4.HostTestKit.csproj", "{939C1A9F-6E16-4DDF-AA2C-DC8880ED7506}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.JobPack.Contracts", "src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj", "{0DE94522-D16A-4C81-BC71-940C4D54B964}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.Jobs", "src\AEAssist4.Jobs\AEAssist4.Jobs.csproj", "{0DE94522-D16A-4C81-BC71-940C4D54B964}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AEAssist4.Timeline.Scripting", "src\AEAssist4.Timeline.Scripting\AEAssist4.Timeline.Scripting.csproj", "{131BED88-92AD-4D2D-B7D5-179A42D1A730}"
 EndProject

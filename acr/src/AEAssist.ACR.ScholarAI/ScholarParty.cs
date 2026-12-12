@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Scholar.ScholarJobFacts;
+using static AEAssist4.Jobs.Scholar.ScholarJobFacts;
 
 namespace AEAssist.ACR.ScholarAI;
 

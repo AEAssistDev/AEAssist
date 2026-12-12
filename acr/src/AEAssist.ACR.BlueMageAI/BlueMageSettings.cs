@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.BlueMage;
+using AEAssist4.Jobs.BlueMage;
 
 namespace AEAssist.ACR.BlueMageAI;
 

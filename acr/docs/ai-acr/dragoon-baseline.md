@@ -1,6 +1,6 @@
 # 龙骑士 PvE ACR（国服 7.58）
 
-适用 1–100 级 PvE，按有效等级与游戏实时就绪状态选招。循环键 `AEAssist.ACR.DragoonAI::ai.drg`，包与职业包位于 `Output/<配置>/ACR/DragoonAI/`（`DragoonAI.dll`、`DragoonAI.jobpack.dll`）。量谱在时间轴 `jobGauge` 中暴露 `eyeCount`、`firstmindsFocus`、`lifeActive` 与 `lifeRemainingMs` 四个字段。
+适用 1–100 级 PvE，按有效等级与游戏实时就绪状态选招。循环键 `AEAssist.ACR.DragoonAI::ai.drg`，策略包位于 `Output/<配置>/ACR/DragoonAI/`（`DragoonAI.dll`）。量谱在时间轴 `jobGauge` 中暴露 `eyeCount`、`firstmindsFocus`、`lifeActive` 与 `lifeRemainingMs` 四个字段。
 
 ## 输出与爆发逻辑
 
@@ -39,7 +39,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Dragoon/AEAssist4.JobPack.Dragoon.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.DragoonAI/AEAssist.ACR.DragoonAI.csproj -c Debug -p:Platform=x64
 ```
 

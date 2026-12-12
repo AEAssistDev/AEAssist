@@ -3,7 +3,7 @@ using Xunit;
 // 环境那份技能表侧的动作 id 与 BardAI 包 catalog 声明的 id 是两份独立的声明，这条测试是它们之间唯一的网。
 using BardActions = AEAssist.ACR.BardAI.BardActions;
 
-using AEAssist4.JobPack.Bard;
+using AEAssist4.Jobs.Bard;
 
 namespace AEAssist4.CombatRoutine.Tests;
 

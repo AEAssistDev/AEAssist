@@ -3,7 +3,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,7 +11,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>经宿主加载黑魔法师 ACR 与职业包，验证起手、循环、等级同步、AoE、减伤与命令控制面。</summary>
+/// <summary>经宿主加载黑魔法师 ACR 与职业定义，验证起手、循环、等级同步、AoE、减伤与命令控制面。</summary>
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class BlackMageCombatRunTests
 {
@@ -19,16 +19,13 @@ public sealed class BlackMageCombatRunTests
     private const int FrameMs = 10;
     private const string PackageFolder = "BlackMageAI";
     private const string PackageAssembly = "BlackMageAI.dll";
-    private const string JobPackAssembly = "BlackMageAI.jobpack.dll";
     private const string RotationKey = "AEAssist.ACR.BlackMageAI::ai.blm";
-
-    private static IJobPack? s_cachedJobPack;
 
     [Fact]
     public void FactsHashMatchesComputeFactsHash()
     {
-        var pack = EnsureBlackMageJobPackRegistered();
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.BlackMage.BlackMageJobFacts", throwOnError: true)!;
+        var pack = JobCatalog.For(JobId.BlackMage)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.BlackMage.BlackMageJobFacts", throwOnError: true)!;
         var expected = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
         Assert.Equal(expected, pack.FactsHash);
     }
@@ -148,7 +145,7 @@ public sealed class BlackMageCombatRunTests
     [Fact]
     public void StandardizedControlSurfaceManifestAndCommandsWork()
     {
-        var pack = EnsureBlackMageJobPackRegistered();
+        var pack = JobCatalog.For(JobId.BlackMage)!;
         var packageDir = PackageDirectory();
         var assemblyPath = Path.Combine(packageDir, PackageAssembly);
         Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
@@ -184,25 +181,6 @@ public sealed class BlackMageCombatRunTests
         var antiKb = frozen.CommandHandlers["util.anti_kb"](frame, ctx);
         Assert.Equal(NamedCommandOutcome.Execute, antiKb.Outcome);
         Assert.Equal("surecast", antiKb.Intent.ActionKey.Value);
-    }
-
-    internal static IJobPack EnsureBlackMageJobPackRegistered()
-    {
-        if (JobPackRegistry.For(JobId.BlackMage) is { } existing)
-            return existing;
-
-        if (s_cachedJobPack is null)
-        {
-            var jobPackPath = Path.Combine(PackageDirectory(), JobPackAssembly);
-            Assert.True(File.Exists(jobPackPath), $"Built JobPack assembly not found: {jobPackPath}");
-            var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(jobPackPath);
-            var packType = assembly.GetTypes()
-                .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-            s_cachedJobPack = (IJobPack)Activator.CreateInstance(packType)!;
-        }
-
-        JobPackRegistry.Register(s_cachedJobPack);
-        return s_cachedJobPack;
     }
 
     internal static string PackageDirectory() =>
@@ -246,8 +224,7 @@ public sealed class BlackMageCombatRunTests
         bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null, TimelineSchedule? timeline = null)
     {
-        JobPacks.RegisterAll();
-        var pack = EnsureBlackMageJobPackRegistered();
+        var pack = JobCatalog.For(JobId.BlackMage)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.BlackMage, Level = 100, Role = JobRole.MagicDps });
         world.SetSpellSpeed(850);
@@ -350,8 +327,6 @@ public sealed class BlackMageCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            EnsureBlackMageJobPackRegistered();
         }
     }
 

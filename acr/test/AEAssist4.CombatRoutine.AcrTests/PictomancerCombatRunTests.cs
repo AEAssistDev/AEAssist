@@ -1,7 +1,8 @@
+using AEAssist4.Jobs;
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
-using AEAssist4.JobPack.Pictomancer;
+using AEAssist4.Jobs.Pictomancer;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -169,7 +170,6 @@ public sealed partial class PictomancerCombatRunTests
         Action<IRotationCallbackHost, long>? inspectRotation = null, bool startsOutOfCombat = false,
         TimelineSchedule? timeline = null)
     {
-        JobPacks.RegisterAll();
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Pictomancer, Level = 100, Role = JobRole.MagicDps });
         // 木桩样本的基础复唱约 2.45 秒，帧间隔约 10 毫秒。
@@ -180,7 +180,7 @@ public sealed partial class PictomancerCombatRunTests
             InCombat = inCombat, CombatElapsedMs = inCombat ? 0 : null, CountdownRemainingMs = countdownMs,
             IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null
         });
-        var jobWorld = new PictomancerJobPack().World;
+        var jobWorld = JobCatalog.For(JobId.Pictomancer)!.World;
         world.DeclareRange(jobWorld.ActionsForLevel(level));
         world.DeclareDamageModifiers(jobWorld.DamageModifiers.ToArray());
         if (enemyCount > 0)
@@ -268,7 +268,6 @@ public sealed partial class PictomancerCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 

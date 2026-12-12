@@ -2,8 +2,8 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Paladin;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Paladin;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -509,7 +509,7 @@ public sealed class PaladinCombatRunTests
                 Assert.NotNull(registered.Spec);
                 Assert.False(string.IsNullOrWhiteSpace(registered.Spec!.Summary));
             }
-            Assert.Contains("oath", JobPackRegistry.For(JobId.Paladin)!.Client.TimelineGaugeFields);
+            Assert.Contains("oath", JobCatalog.For(JobId.Paladin)!.Client.TimelineGaugeFields);
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
         });
 
@@ -549,11 +549,10 @@ public sealed class PaladinCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f, uint hp = 100)
     {
-        JobPackRegistry.Register(new PaladinJobPack());
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Paladin, Level = 100, Role = JobRole.Tank, CurrentHp = hp });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
-        var jobWorld = new PaladinJobPack().World;
+        var jobWorld = JobCatalog.For(JobId.Paladin)!.World;
         world.DeclareRange(jobWorld.ActionsForLevel(level));
         world.DeclareDamageModifiers(jobWorld.DamageModifiers.ToArray());
         world.SetCurrentTarget(Enemy);
@@ -633,7 +632,6 @@ public sealed class PaladinCombatRunTests
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
         ICombatHotkeyInput? hotkeyInput = null, TimelineSchedule? timeline = null)
     {
-        JobPackRegistry.Register(new PaladinJobPack());
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -668,8 +666,6 @@ public sealed class PaladinCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            JobPackRegistry.Register(new PaladinJobPack());
         }
     }
 

@@ -104,9 +104,9 @@
 
 ### Zip 归档目录结构兼容
 
-打包 zip 时支持以下任意一种根目录布局：
-- **推荐（包目录包裹）**：`BardAI/BardAI.dll`、`BardAI/BardAI.jobpack.dll`、`BardAI/AEAssist4.ACR.Common.dll`
-- **扁平根目录**：`BardAI.dll`、`BardAI.jobpack.dll`、`AEAssist4.ACR.Common.dll`
+策略通过 `ProjectReference`（`Private=false`）引用宿主的 `AEAssist4.Jobs`。职业定义随宿主发布，不放入 zip 或 `files[]`。以下以使用 `AEAssist4.ACR.Common` 的策略为例，两种根目录布局均可：
+- **推荐（包目录包裹）**：`BardAI/BardAI.dll`、`BardAI/AEAssist4.ACR.Common.dll`
+- **扁平根目录**：`BardAI.dll`、`AEAssist4.ACR.Common.dll`
 
 宿主解压时会自动剥离单个顶层 `{folderName}/` 前缀（若存在），确保最终落盘为 `ACR/{folderName}/{folderName}.dll`。
 
@@ -116,7 +116,7 @@
 
 安装器（`AcrPackageInstaller`）在落盘前强制执行以下校验，任一不通过即中止且不破坏已有目录：
 
-1. **禁止覆盖/携带宿主契约与核心程序集**：包内不得包含 `AEAssist4.CombatRoutine.Contracts.dll`、`AEAssist4.JobPack.Contracts.dll`、`AEAssist4.dll`、`AEAssist4.Loader.dll`、`AEAssist4.ImGuiEx.dll`、`Dalamud.*`、`Lumina*`、`FFXIVClientStructs*`。
+1. **禁止覆盖/携带宿主契约与核心程序集**：包内不得包含 `AEAssist4.CombatRoutine.Contracts.dll`、`AEAssist4.Jobs.dll`、`AEAssist4.dll`、`AEAssist4.Loader.dll`、`AEAssist4.ImGuiEx.dll`、`Dalamud.*`、`Lumina*`、`FFXIVClientStructs*`。
 2. **路径与字符集约束**：所有解压路径必须为合法相对路径（禁止 `..`、盘符或绝对路径），且仅允许 ASCII 字符。
 3. **尺寸上限**：单包解压上限 64 MB、最多 256 个条目。
 4. **入口程序集存在性**：解包后根目录下必须存在 `{folderName}.dll`。

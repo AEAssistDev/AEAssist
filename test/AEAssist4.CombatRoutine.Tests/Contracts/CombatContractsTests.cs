@@ -6,8 +6,6 @@ using ContractGeometry = AEAssist4.CombatRoutine.Contracts.Geometry;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractEntity = AEAssist4.CombatRoutine.Contracts.EntitySnapshot;
 using Contracts = AEAssist4.CombatRoutine.Contracts;
-// 只取这一个合成包类型：`HostTestKit` 里另有若干与契约同名的快照类型，整段 using 会撞名。
-using GaugeBoundsJobPack = AEAssist4.HostTestKit.GaugeBoundsJobPack;
 using Xunit;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
@@ -358,9 +356,7 @@ public sealed class CombatContractsTests
         Assert.Equal(0L, publisher.Diagnostics.DroppedInvalidGauge);
     }
 
-    // 离谱读数只计数不拦截并记录字段名；字段名与上界由 `IJobClient.GaugeBounds` 提供（此处注入合成职业包）。
-    private static readonly GaugeBoundsJobPack BoundsPack = new();
-
+    // 诗人量谱超过内置上界时只做诊断，不拦截帧。
     [Fact]
     public void GaugeReadingsBeyondKnownContentBoundsAreReportedWithoutGating()
     {
@@ -369,8 +365,7 @@ public sealed class CombatContractsTests
             Gauge = new(Contracts.JobGaugeKind.Bard, 1, new(Contracts.BardSong.ArmysPaeon, 20_000, 5, 101,
                 Contracts.BardCoda.Army, Contracts.BardCoda.None, Contracts.BardCoda.None))
         };
-        var publisher = new CombatFramePublisher(
-            source, new TargetMemory(), gaugePackResolver: _ => BoundsPack);
+        var publisher = new CombatFramePublisher(source, new TargetMemory());
 
         Assert.True(publisher.TryPublish(_ => { }));
         Assert.Equal(2L, publisher.Diagnostics.GaugeAnomalies);                             // 两个字段各算一次
@@ -379,16 +374,15 @@ public sealed class CombatContractsTests
         Assert.Equal(0L, publisher.Diagnostics.SkippedFrames);
     }
 
-    // 没有注册包的职业不做钳位诊断：字节上界属于内容知识，宿主不猜。
     [Fact]
-    public void GaugeReadingsAreNotCheckedWithoutAJobPack()
+    public void GaugeReadingsAtTheBardBoundsAreAccepted()
     {
         var source = new Source
         {
-            Gauge = new(Contracts.JobGaugeKind.Bard, 1, new(Contracts.BardSong.ArmysPaeon, 20_000, 5, 101,
+            Gauge = new(Contracts.JobGaugeKind.Bard, 1, new(Contracts.BardSong.ArmysPaeon, 20_000, 4, 100,
                 Contracts.BardCoda.Army, Contracts.BardCoda.None, Contracts.BardCoda.None))
         };
-        var publisher = new CombatFramePublisher(source, new TargetMemory(), gaugePackResolver: _ => null);
+        var publisher = new CombatFramePublisher(source, new TargetMemory());
 
         Assert.True(publisher.TryPublish(_ => { }));
         Assert.Equal(0L, publisher.Diagnostics.GaugeAnomalies);

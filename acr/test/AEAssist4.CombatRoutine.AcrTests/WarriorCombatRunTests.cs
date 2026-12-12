@@ -2,8 +2,8 @@ using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Warrior;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Warrior;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -723,7 +723,7 @@ public sealed class WarriorCombatRunTests
         bool heavySwingReachable, bool maimReachable, bool blocked, uint[] expected)
     {
         var world = World(distance: 4.5f);
-        foreach (var action in new WarriorJobPack().World.ActionsForLevel(100))
+        foreach (var action in JobCatalog.For(JobId.Warrior)!.World.ActionsForLevel(100))
             if (action.ActionId == 31 && heavySwingReachable || action.ActionId == 37 && maimReachable)
                 world.Declare(action with { RangeYalms = 5 });
         world.DeclareLineOfSightBlocked(Enemy, blocked);
@@ -1046,7 +1046,7 @@ public sealed class WarriorCombatRunTests
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Warrior, Level = 100, Role = JobRole.Tank, CurrentHp = hp });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
-        var jobWorld = new WarriorJobPack().World;
+        var jobWorld = JobCatalog.For(JobId.Warrior)!.World;
         world.DeclareRange(jobWorld.ActionsForLevel(level));
         world.DeclareDamageModifiers(jobWorld.DamageModifiers.ToArray());
         world.SetCurrentTarget(Enemy);
@@ -1152,7 +1152,6 @@ public sealed class WarriorCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 

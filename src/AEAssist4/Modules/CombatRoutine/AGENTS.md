@@ -34,7 +34,7 @@
 ## Rotation：包生命周期与 ABI 握手
 
 - 整目录全有或全无：任一步失败走统一清理路径返回 null；校验程序集 `CombatRoutinePackageAttribute` 的 package id 与 `ContractVersion` ∈ `[MinSupported, Current]`，不兼容记 `IncompatibleContractVersion`（`RotationManager.TryCreateCandidate`）。
-- 重载遵循 break-before-make：先停旧会话（拒新回调 → drain → `Exit` → 释放 root → `ALC.Unload`）再装新 DLL，按目录联动刷新 `JobPackCatalog`；`AcrRootDirectory` 由 `RuntimePathLayout.ResolveAcrRootDirectory` 解析。
+- 重载遵循 break-before-make：先停旧会话（拒新回调 → drain → `Exit` → 释放 root → `ALC.Unload`）再装新 DLL；`AcrRootDirectory` 由 `RuntimePathLayout.ResolveAcrRootDirectory` 解析。
 - session 先入 `PackageInvocationRegistry` 再执行包代码；释放路径确保 `context.Unload()`；`_sessions`/`_records` 仅以 `Interlocked.Exchange` + `Volatile` 原子替换；选中失败补投退出走 `OnExitForFailedSelection()`。
 
 ## Timeline：外部 JSON 时间轴

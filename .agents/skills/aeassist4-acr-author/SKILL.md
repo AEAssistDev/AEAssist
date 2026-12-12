@@ -19,10 +19,10 @@ Copy `templates/ExternalAcr/StarterAcr/` into your own ACR repository and point 
    - `RotationInfo.RotationId`: stable lowercase ID (e.g. `new("my.brd")`) used by timelines & settings storage.
 2. **Source `<ProjectReference>` boundary (`Private="false"` on host contracts)**:
    - `$(AEAssistRepoRoot)src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj` -> `<Private>false</Private>`
-   - `$(AEAssistRepoRoot)src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj` -> `<Private>false</Private>`
+   - `$(AEAssistRepoRoot)src\AEAssist4.Jobs\AEAssist4.Jobs.csproj` -> `<Private>false</Private>` (built-in job facts; query via `JobCatalog`, do not re-declare action tables)
    - `$(AEAssistRepoRoot)acr\src\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj` -> `<Private>true</Private>` (shipped inside `ACR/<Name>/`)
    - `$(AEAssistRepoRoot)src\AEAssist4.Analyzers\AEAssist4.Analyzers.csproj` -> `<Analyzer>` (`OutputItemType="Analyzer" ReferenceOutputAssembly="false"`)
-   - **Never** copy `AEAssist4.CombatRoutine.Contracts.dll`, `AEAssist4.JobPack.Contracts.dll`, `AEAssist4*.dll`, or `Dalamud.*.dll` into `ACR/<Name>/`. Duplicate or host assemblies cause type-identity mismatches and are blocked by the repository installer.
+   - **Never** copy `AEAssist4.CombatRoutine.Contracts.dll`, `AEAssist4.Jobs.dll`, `AEAssist4*.dll`, or `Dalamud.*.dll` into `ACR/<Name>/`. Duplicate or host assemblies cause type-identity mismatches and are blocked by the repository installer.
    - Optional references: `AEAssist4.ImGuiEx` (`Private="false"`) for `ICustomUiTab`, or `test\AEAssist4.HostTestKit` + `test\AEAssist4.Simulation` in your test project.
 3. **Compile-time rules (`AEAS0001`–`AEAS0011`)**:
    - All 11 rules are compile errors (`AEAS0001` forbids Chinese characters in C# string literals—put UI text in `loc/zh-CN.json` and `loc/en.json` as `<EmbeddedResource Include="loc\zh-CN.json" WithCulture="false" LogicalName="$(AssemblyName).loc.zh-CN.json" />` and `<EmbeddedResource Include="loc\en.json" WithCulture="false" LogicalName="$(AssemblyName).loc.en.json" />`).

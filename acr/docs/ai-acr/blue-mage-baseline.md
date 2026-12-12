@@ -1,6 +1,6 @@
 # 青魔法师（7.58 国服 Lv 1–80 设限职业）PvE ACR
 
-`BlueMageAI` 的旋转标识为 `AEAssist.ACR.BlueMageAI::ai.blu`，覆盖设限职业青魔法师 1–80 级 PvE 循环。将 `Output/<配置>/ACR/BlueMageAI/` 整个目录（含 `BlueMageAI.dll`、`BlueMageAI.jobpack.dll`、`AEAssist4.ACR.Common.dll` 与时间轴 API 文档）交给 AEAssist4，宿主扫描后按职业装载。
+`BlueMageAI` 的旋转标识为 `AEAssist.ACR.BlueMageAI::ai.blu`，覆盖设限职业青魔法师 1–80 级 PvE 循环。将 `Output/<配置>/ACR/BlueMageAI/` 整个目录（含 `BlueMageAI.dll`、`AEAssist4.ACR.Common.dll` 与时间轴 API 文档）交给 AEAssist4，宿主扫描后按职业装载。
 
 > **青魔无量谱约束**：游戏侧青魔法师没有职业量谱槽位（`JobGaugePayload.HasSlotForKind` 对 `JobGaugeKind.BlueMage` 恒为 `false`）。`BlueMageJobClient.TryReadGauge` 恒返回 `false`，`BlueMageGaugeModel.GetPayload()` 恒返回 `default`，帧内 `frame.JobGauge` 为 `null` 且不影响常规帧发布与决策。
 
@@ -22,7 +22,6 @@
 ## 验证命令
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.BlueMage/AEAssist4.JobPack.BlueMage.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.BlueMageAI/AEAssist.ACR.BlueMageAI.csproj -c Debug -p:Platform=x64
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr-dir Output/Debug/ACR/BlueMageAI --job blu
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.BlueMageCombatRunTests -class AEAssist4.CombatRoutine.Tests.BlueMageStrategyBenchmarkTests

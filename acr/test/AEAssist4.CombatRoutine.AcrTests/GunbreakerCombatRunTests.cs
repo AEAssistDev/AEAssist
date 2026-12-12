@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +14,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>通过宿主加载绝枪战士职业包与 ACR，验证循环、续剑优先级、资源防溢出、减伤、命令与拉怪行为。</summary>
+/// <summary>通过宿主加载绝枪战士职业定义与 ACR，验证循环、续剑优先级、资源防溢出、减伤、命令与拉怪行为。</summary>
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class GunbreakerCombatRunTests
 {
@@ -73,8 +73,8 @@ public sealed class GunbreakerCombatRunTests
     [Fact]
     public void FactsHashMatchesComputedFacts()
     {
-        var pack = LoadJobPack();
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Gunbreaker.GunbreakerJobFacts", throwOnError: true)!;
+        var pack = JobCatalog.For(JobId.Gunbreaker)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts", throwOnError: true)!;
         var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
         var computed = Assert.IsType<string>(compute.Invoke(null, null));
         Assert.True(string.Equals(computed, pack.FactsHash, StringComparison.Ordinal),
@@ -84,7 +84,7 @@ public sealed class GunbreakerCombatRunTests
     [Fact]
     public void GaugeModelExposesAmmoAndComboStepCustomFieldsAndClampsPayload()
     {
-        var pack = LoadJobPack();
+        var pack = JobCatalog.For(JobId.Gunbreaker)!;
         Assert.Equal("gunbreaker", pack.Id);
         Assert.Equal(JobId.Gunbreaker, pack.Job);
         Assert.Equal(JobGaugeKind.Gunbreaker, pack.GaugeKind);
@@ -249,7 +249,7 @@ public sealed class GunbreakerCombatRunTests
         var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
         var info = Assert.Single(package.GetRotations());
         var rotation = package.CreateRotation(info.RotationId);
-        var pack = LoadJobPack();
+        var pack = JobCatalog.For(JobId.Gunbreaker)!;
         var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
         var frozen = rotation.Freeze();
 
@@ -450,15 +450,6 @@ public sealed class GunbreakerCombatRunTests
         Assert.Single(result.Item2);
     }
 
-    private static IJobPack LoadJobPack()
-    {
-        var packPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, $"{PackageFolder}.jobpack.dll");
-        Assert.True(File.Exists(packPath), $"Built Gunbreaker JobPack not found: {packPath}");
-        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(packPath);
-        var packType = asm.GetTypes().Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        return (IJobPack)Activator.CreateInstance(packType)!;
-    }
-
     private static PartyMemberSnapshot PartyAlly(byte slot, ulong id, uint hp, float distance) =>
         new(slot, id, JobId.WhiteMage, 100, hp, 100, 10_000, 10_000, hp == 0)
         {
@@ -492,7 +483,7 @@ public sealed class GunbreakerCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f, uint hp = 100)
     {
-        var pack = LoadJobPack();
+        var pack = JobCatalog.For(JobId.Gunbreaker)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Gunbreaker, Level = 100, Role = JobRole.Tank, CurrentHp = hp });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
@@ -563,8 +554,7 @@ public sealed class GunbreakerCombatRunTests
 
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run)
     {
-        var pack = LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Gunbreaker)!;
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -590,7 +580,6 @@ public sealed class GunbreakerCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 

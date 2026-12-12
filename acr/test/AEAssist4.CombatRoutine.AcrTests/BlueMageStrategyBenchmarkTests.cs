@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -86,9 +86,8 @@ public sealed class BlueMageStrategyBenchmarkTests
     private static ScenarioBenchmarkMetrics RunScenario(string scheduleName, bool useTimeline, long durationMs, ulong seed)
     {
         var builtDir = BlueMageCombatRunTests.BuiltPackageDirectory();
-        JobPackCatalog.RegisterFolder(builtDir);
-        var jobPack = JobPackRegistry.For(JobId.BlueMage)
-            ?? throw new InvalidOperationException("BlueMage JobPack is not registered.");
+        var jobDefinition = JobCatalog.For(JobId.BlueMage)
+            ?? throw new InvalidOperationException("BlueMage job definition is missing.");
 
         var schedule = FightSchedules.Resolve(scheduleName);
         var timelineForAcr = useTimeline ? schedule.Timeline : null;
@@ -98,10 +97,10 @@ public sealed class BlueMageStrategyBenchmarkTests
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.BlueMage, Level = 80, Role = JobRole.MagicDps });
         world.SetCombatStats(RealisticLevel80Stats);
         world.DeclareParty(SimulatedPartySpec.Default);
-        world.DeclareRange(jobPack.World.ActionsForLevel(80));
-        world.DeclareDamageModifiers([.. jobPack.World.DamageModifiers]);
-        world.DeclareRateModifiers([.. jobPack.World.RateModifiers]);
-        world.DeclareHitScalings([.. jobPack.World.HitScalings]);
+        world.DeclareRange(jobDefinition.World.ActionsForLevel(80));
+        world.DeclareDamageModifiers([.. jobDefinition.World.DamageModifiers]);
+        world.DeclareRateModifiers([.. jobDefinition.World.RateModifiers]);
+        world.DeclareHitScalings([.. jobDefinition.World.HitScalings]);
         world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, DutyState = DutyState.InProgress, IsHighEndDuty = true });
 
         var party = BuildParty();
@@ -250,8 +249,6 @@ public sealed class BlueMageStrategyBenchmarkTests
         finally
         {
             core.Dispose();
-            JobPackCatalog.UnloadFolder(builtDir);
-            JobPacks.RegisterAll();
         }
     }
 

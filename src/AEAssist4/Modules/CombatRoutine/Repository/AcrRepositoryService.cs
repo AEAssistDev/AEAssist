@@ -459,7 +459,7 @@ public sealed class AcrRepositoryService : IDisposable
                 return false;
             }
 
-            // 覆盖目标目录前先卸载活跃 ACR/职业包/原生依赖句柄，防止覆盖失败或新旧代次混载。
+            // 覆盖目标目录前先卸载活跃 ACR 会话与原生依赖句柄，防止覆盖失败或新旧代次混载。
             var unloaded = await UnloadBeforeCommitAsync(package.FolderName, effectiveToken).ConfigureAwait(false);
             if (!unloaded)
             {

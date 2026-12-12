@@ -1,6 +1,6 @@
 # 贤者 PvE 基线
 
-适用 1–100 级 PvE，按客户端解锁与同步等级计算伤害与减伤收益。循环键 `AEAssist.ACR.SageAI::ai.sge`，包与职业包位于 `Output/<配置>/ACR/SageAI/`（`SageAI.dll`、`SageAI.jobpack.dll`）。
+适用 1–100 级 PvE，按客户端解锁与同步等级计算伤害与减伤收益。循环键 `AEAssist.ACR.SageAI::ai.sge`，策略包位于 `Output/<配置>/ACR/SageAI/`（`SageAI.dll`）。
 
 ## 模块分工
 
@@ -29,7 +29,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Sage/AEAssist4.JobPack.Sage.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.SageAI/AEAssist.ACR.SageAI.csproj -c Debug -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.SageCombatRunTests -class AEAssist4.CombatRoutine.Tests.SageStrategyBenchmarkTests
 ```

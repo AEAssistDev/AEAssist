@@ -58,7 +58,6 @@ public sealed class VerifyAcrCommandTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -110,7 +109,6 @@ public sealed class VerifyAcrCommandTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 

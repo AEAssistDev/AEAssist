@@ -2,23 +2,23 @@ using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.HostTestKit;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 宿主世界核心机制的合成数据门禁：用 `HostTestKit.TestJobPack` 验证提交、复唱、跳帧与停点不依赖真实职业内容
-// （真实职业数值与内容断言在 ACR 测试集覆盖）。
+// 只声明合成动作，验证提交、复唱、跳帧与停点。
 public sealed class SimulatedCombatWorldCoreTests
 {
     private const ulong TargetObjectId = 7;
 
-    // 合成包的一个 GCD（id 1，威力 100）与一个 oGCD（id 2）：表就是 `TestJobPack.World.Actions`。
-    private static readonly TestJobPack Pack = new();
-    private static readonly SimulatedActionSpec[] Specs = [.. Pack.World.Actions];
+    private static readonly SimulatedActionSpec[] Specs =
+    [
+        SimulatedActionSpec.Gcd(1) with { Potency = 100 },
+        SimulatedActionSpec.Ogcd(2)
+    ];
 
     // 可攻击的训练假人：敌对、可选中、存活、有血量。
     private static SimEntity Dummy() =>
@@ -28,13 +28,14 @@ public sealed class SimulatedCombatWorldCoreTests
     private static SimulatedCombatWorld World()
     {
         var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Pugilist });
         world.DeclareRange(Specs);
         world.SetEntities([Dummy()]);
         world.SetCurrentTarget(TargetObjectId);
         return world;
     }
 
-    // 提交：合成包的动作表进世界后，提交一门已声明的 GCD 就被收下并计数。
+    // 提交：合成动作表进世界后，提交一门已声明的 GCD 就被收下并计数。
     [Fact]
     public void SubmittedActionsComeFromTheDeclaredSyntheticTable()
     {

@@ -1,5 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Scholar;
+using AEAssist4.Jobs.Scholar;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.ScholarAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

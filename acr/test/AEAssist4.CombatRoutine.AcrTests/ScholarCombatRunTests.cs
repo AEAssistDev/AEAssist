@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,8 +20,6 @@ public sealed class ScholarCombatRunTests
     private const ulong FirstAlly = 20;
     private const string PackageFolder = "ScholarAI";
     private const string RotationKey = "AEAssist.ACR.ScholarAI::ai.sch";
-
-    private static IJobPack? _scholarPack;
 
     [Theory]
     [InlineData(1, 17869u, 0u)]
@@ -245,7 +243,7 @@ public sealed class ScholarCombatRunTests
                 "mit.ally.protraction",
                 "util.anti_kb"
             };
-            var pack = EnsureScholarJobPackRegistered();
+            var pack = JobCatalog.For(JobId.Scholar)!;
             var entryAsmPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, $"{PackageFolder}.dll");
             var entryAsm = AssemblyLoadContext.Default.LoadFromAssemblyPath(entryAsmPath);
             var pkgType = entryAsm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
@@ -310,8 +308,8 @@ public sealed class ScholarCombatRunTests
     [Fact]
     public void SimulatedGaugeFactsHashAndProbeAreConsistent()
     {
-        var pack = EnsureScholarJobPackRegistered();
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Scholar.ScholarJobFacts", throwOnError: true)!;
+        var pack = JobCatalog.For(JobId.Scholar)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Scholar.ScholarJobFacts", throwOnError: true)!;
         var computed = (string)factsType.GetMethod("ComputeFactsHash")!.Invoke(null, null)!;
         Assert.Equal(pack.FactsHash, computed);
 
@@ -359,23 +357,6 @@ public sealed class ScholarCombatRunTests
         Assert.True(chain.SubmittedAtMs >= 10_000, $"Expected Chain Stratagem to wait until allowed burst window at 10s, fired at {chain.SubmittedAtMs}ms.");
     }
 
-    internal static IJobPack EnsureScholarJobPackRegistered()
-    {
-        if (_scholarPack is not null)
-        {
-            JobPackRegistry.Register(_scholarPack);
-            return _scholarPack;
-        }
-
-        var jobPackPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, $"{PackageFolder}.jobpack.dll");
-        Assert.True(File.Exists(jobPackPath), $"Scholar jobpack DLL not found: {jobPackPath}");
-        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(jobPackPath);
-        var packType = asm.GetTypes().Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        _scholarPack = (IJobPack)Activator.CreateInstance(packType)!;
-        JobPackRegistry.Register(_scholarPack);
-        return _scholarPack;
-    }
-
     internal static void InstallScholarPackage(string acrRootDirectory)
     {
         var sourceRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
@@ -399,7 +380,7 @@ public sealed class ScholarCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
     {
-        var pack = EnsureScholarJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Scholar)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Scholar, Level = 100, Role = JobRole.Healer });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
@@ -477,8 +458,6 @@ public sealed class ScholarCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            EnsureScholarJobPackRegistered();
         }
     }
 

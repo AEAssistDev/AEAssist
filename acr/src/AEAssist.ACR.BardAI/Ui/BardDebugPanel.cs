@@ -1,7 +1,7 @@
 using AEAssist.ACR.BardAI.Core;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Bard;
+using AEAssist4.Jobs.Bard;
 
 namespace AEAssist.ACR.BardAI.Ui;
 

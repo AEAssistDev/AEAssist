@@ -1,9 +1,9 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.Simulation;
 
-// 职业包模拟扩展钩子与自管量谱适配面：`SimulatedCombatWorld` 的这一部分。
+// 职业定义模拟扩展钩子与自管量谱适配面：`SimulatedCombatWorld` 的这一部分。
 // 未声明钩子的职业不会构造适配器，也不会触发任何额外调用。
 public sealed partial class SimulatedCombatWorld
 {
@@ -16,7 +16,7 @@ public sealed partial class SimulatedCombatWorld
     private ISimulatedWorldView HookWorldView => _hookWorldView ??= new HookWorldViewAdapter(this);
     private ISimulatedWorldMutator HookWorldMutator => _hookWorldMutator ??= new HookWorldMutatorAdapter(this);
 
-    /// <summary>按自定义槽位读取当前职业包自管量谱字段；无模型或槽位未声明时返回 false。</summary>
+    /// <summary>按自定义槽位读取当前职业定义自管量谱字段；无模型或槽位未声明时返回 false。</summary>
     public bool TryReadCustomGaugeField(byte slot, out int value)
     {
         if (_gaugeModel is null)
@@ -28,7 +28,7 @@ public sealed partial class SimulatedCombatWorld
         return _gaugeModel.TryReadCustomField(slot, out value);
     }
 
-    /// <summary>按自定义槽位写入当前职业包自管量谱字段；若声明了元数据则校验槽位存在性与值域上下界。</summary>
+    /// <summary>按自定义槽位写入当前职业定义自管量谱字段；若声明了元数据则校验槽位存在性与值域上下界。</summary>
     public bool TryWriteCustomGaugeField(byte slot, int value)
     {
         if (_gaugeModel is null)
@@ -123,7 +123,7 @@ public sealed partial class SimulatedCombatWorld
 
         public bool TryReadGaugeField(SimulatedGaugeFieldId field, out int value) =>
             world._hasHookCastGauge
-                ? TryReadGaugeFieldOf(world._hookCastGauge, field, out value)
+                ? world.TryReadGaugeFieldOf(world._hookCastGauge, field, out value)
                 : world.TryReadGaugeField(field, out value);
 
         public bool TryReadCustomGaugeField(byte slot, out int value) =>

@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 
@@ -13,7 +13,7 @@ public sealed partial class SimulatedCombatWorld
 
     // ── 技能表声明（setup 阶段）────────────────────────────────────────
     //
-    // 世界的动作机制只有一份输入：环境持有的技能表（职业包声明的动作规格），由环境在场景 setup 时
+    // 世界的动作机制只有一份输入：环境持有的技能表（职业定义声明的动作规格），由环境在场景 setup 时
     // 一次性声明进来。表里没有的动作一律报不可用——"假定就绪"会让所有等待类规则在模拟环境里失去意义。
     // 声明只在 setup 阶段做（`Select` 里），运行中改声明是可复现性的敌人。
 
@@ -26,7 +26,7 @@ public sealed partial class SimulatedCombatWorld
             || spec.RecastGroup is null || spec.RecastGroup == _timing.GcdRecastGroup))
             throw new ArgumentException("附加 GCD 需要战技声明自己的独立复唱组", nameof(spec));
 
-        // 速度只影响"仍使用职业包声明的 GCD 复唱基准"的 GCD；显式声明了别的复唱值的规格（测试/特殊动作）不动。
+        // 速度只影响"仍使用职业定义声明的 GCD 复唱基准"的 GCD；显式声明了别的复唱值的规格（测试/特殊动作）不动。
         // 必须在 Declare 之前 SetSkillSpeed，声明之后改速度不会回头改已经进表的行。
         if (spec.Kind == SimulatedActionKind.Gcd && !spec.UsesAdditionalGlobalCooldown
             && _skillSpeed is { } skillSpeed

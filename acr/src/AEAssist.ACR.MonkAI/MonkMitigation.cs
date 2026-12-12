@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Monk.MonkActions;
-using static AEAssist4.JobPack.Monk.MonkJobFacts;
+using static AEAssist4.Jobs.Monk.MonkActions;
+using static AEAssist4.Jobs.Monk.MonkJobFacts;
 
 namespace AEAssist.ACR.MonkAI;
 

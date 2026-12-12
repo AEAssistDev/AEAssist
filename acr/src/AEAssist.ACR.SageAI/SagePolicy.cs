@@ -1,8 +1,8 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Sage;
-using static AEAssist4.JobPack.Sage.SageActions;
-using static AEAssist4.JobPack.Sage.SageJobFacts;
+using AEAssist4.Jobs.Sage;
+using static AEAssist4.Jobs.Sage.SageActions;
+using static AEAssist4.Jobs.Sage.SageJobFacts;
 
 namespace AEAssist.ACR.SageAI;
 

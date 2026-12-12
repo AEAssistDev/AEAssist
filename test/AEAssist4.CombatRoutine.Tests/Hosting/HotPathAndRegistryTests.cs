@@ -3,14 +3,12 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Services;
-using AEAssist4.HostTestKit;
-using AEAssist4.JobPack;
 using Dalamud.Plugin;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 宿主热路径、ABI 联合体、实体索引、无锁职业包注册表与框架安全边界的业务回归测试。
+// 宿主热路径、ABI 联合体、实体索引与框架安全边界的业务回归测试。
 public sealed class HotPathAndRegistryTests
 {
     [Fact]
@@ -145,43 +143,6 @@ public sealed class HotPathAndRegistryTests
     }
 
     [Fact]
-    public void JobPackRegistryUnregisterAndReplacementCleanBothIndices()
-    {
-        // 使用隔离的自定义枚举值，避免与并行测试中注册的真实职业相互干扰。
-        const JobId testJob = (JobId)240;
-        const JobGaugeKind firstKind = (JobGaugeKind)240;
-        const JobGaugeKind secondKind = (JobGaugeKind)241;
-
-        var first = new SyntheticPack("test-pack-a", testJob, firstKind);
-        var replacement = new SyntheticPack("test-pack-b", testJob, secondKind);
-
-        try
-        {
-            JobPackRegistry.Register(first);
-            Assert.True(JobPackRegistry.Has(testJob));
-            Assert.Same(first, JobPackRegistry.For(testJob));
-            Assert.Same(first, JobPackRegistry.ForGauge(firstKind));
-
-            // 同 Job 替换为新 GaugeKind 时，旧 GaugeKind 映射必须清理，不留悬空条目。
-            JobPackRegistry.Register(replacement);
-            Assert.Same(replacement, JobPackRegistry.For(testJob));
-            Assert.Null(JobPackRegistry.ForGauge(firstKind));
-            Assert.Same(replacement, JobPackRegistry.ForGauge(secondKind));
-
-            // 按包 Id 注销应同步清理双向索引。
-            Assert.True(JobPackRegistry.Unregister("test-pack-b"));
-            Assert.False(JobPackRegistry.Has(testJob));
-            Assert.Null(JobPackRegistry.For(testJob));
-            Assert.Null(JobPackRegistry.ForGauge(secondKind));
-            Assert.False(JobPackRegistry.Unregister("test-pack-b"));
-        }
-        finally
-        {
-            JobPackRegistry.Unregister(testJob);
-        }
-    }
-
-    [Fact]
     public void LocalizationServiceFallsBackGracefullyOnMalformedFormat()
     {
         var pluginInterface = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) =>
@@ -271,16 +232,6 @@ public sealed class HotPathAndRegistryTests
     {
         public long ElapsedMs => 10_000;
         public long ElapsedMicroseconds => 10_000_000;
-    }
-
-    private sealed class SyntheticPack(string id, JobId job, JobGaugeKind gaugeKind) : IJobPack
-    {
-        public string Id { get; } = id;
-        public JobId Job { get; } = job;
-        public JobGaugeKind GaugeKind { get; } = gaugeKind;
-        public string FactsHash => string.Empty;
-        public IJobWorld World { get; } = new TestJobWorld();
-        public IJobClient Client { get; } = new TestJobClient();
     }
 
     private sealed class EntitySource : ICombatFrameSnapshotSource

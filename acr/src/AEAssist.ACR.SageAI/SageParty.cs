@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Sage.SageJobFacts;
+using static AEAssist4.Jobs.Sage.SageJobFacts;
 
 namespace AEAssist.ACR.SageAI;
 

@@ -1,3 +1,4 @@
+using AEAssist4.Jobs;
 using System.Numerics;
 using System.Reflection;
 using System.Text.Json;
@@ -5,27 +6,27 @@ using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Core;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Machinist;
-using AEAssist4.JobPack.Astrologian;
-using AEAssist4.JobPack.Beastmaster;
-using AEAssist4.JobPack.BlackMage;
-using AEAssist4.JobPack.BlueMage;
-using AEAssist4.JobPack.Dancer;
-using AEAssist4.JobPack.DarkKnight;
-using AEAssist4.JobPack.Dragoon;
-using AEAssist4.JobPack.Gunbreaker;
-using AEAssist4.JobPack.Monk;
-using AEAssist4.JobPack.Ninja;
-using AEAssist4.JobPack.Paladin;
-using AEAssist4.JobPack.Reaper;
-using AEAssist4.JobPack.RedMage;
-using AEAssist4.JobPack.Sage;
-using AEAssist4.JobPack.Samurai;
-using AEAssist4.JobPack.Scholar;
-using AEAssist4.JobPack.Summoner;
-using AEAssist4.JobPack.Viper;
-using AEAssist4.JobPack.Warrior;
-using AEAssist4.JobPack.WhiteMage;
+using AEAssist4.Jobs.Machinist;
+using AEAssist4.Jobs.Astrologian;
+using AEAssist4.Jobs.Beastmaster;
+using AEAssist4.Jobs.BlackMage;
+using AEAssist4.Jobs.BlueMage;
+using AEAssist4.Jobs.Dancer;
+using AEAssist4.Jobs.DarkKnight;
+using AEAssist4.Jobs.Dragoon;
+using AEAssist4.Jobs.Gunbreaker;
+using AEAssist4.Jobs.Monk;
+using AEAssist4.Jobs.Ninja;
+using AEAssist4.Jobs.Paladin;
+using AEAssist4.Jobs.Reaper;
+using AEAssist4.Jobs.RedMage;
+using AEAssist4.Jobs.Sage;
+using AEAssist4.Jobs.Samurai;
+using AEAssist4.Jobs.Scholar;
+using AEAssist4.Jobs.Summoner;
+using AEAssist4.Jobs.Viper;
+using AEAssist4.Jobs.Warrior;
+using AEAssist4.Jobs.WhiteMage;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -786,7 +787,7 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
-    public void JobPacksKeepFactsHashInSyncWithJobFactsHasher()
+    public void JobDefinitionsKeepFactsHashInSyncWithJobFactsHasher()
     {
         Assert.Equal(WarriorJobFacts.FactsHash, WarriorJobFacts.ComputeFactsHash());
         Assert.Equal(WhiteMageJobFacts.FactsHash, WhiteMageJobFacts.ComputeFactsHash());
@@ -801,7 +802,7 @@ public sealed class AcrCommonTests
         Assert.Equal(BlackMageJobFacts.FactsHash, BlackMageJobFacts.ComputeFactsHash());
         Assert.Equal(SummonerJobFacts.FactsHash, SummonerJobFacts.ComputeFactsHash());
         Assert.Equal(RedMageJobFacts.FactsHash, RedMageJobFacts.ComputeFactsHash());
-        Assert.Equal(new BlueMageJobPack().FactsHash, BlueMageJobFacts.ComputeFactsHash());
+        Assert.Equal(JobCatalog.For(JobId.BlueMage)!.FactsHash, BlueMageJobFacts.ComputeFactsHash());
         Assert.Equal(BeastmasterJobFacts.FactsHash, BeastmasterJobFacts.ComputeFactsHash());
         Assert.Equal(MonkJobFacts.FactsHash, MonkJobFacts.ComputeFactsHash());
         Assert.Equal(DragoonJobFacts.FactsHash, DragoonJobFacts.ComputeFactsHash());
@@ -858,6 +859,7 @@ public sealed class AcrCommonTests
         var info = Assert.Single(package.GetRotations());
         var rotation = package.CreateRotation(info.RotationId).Freeze();
 
+        Assert.NotNull(rotation.Ui);
         Assert.NotEmpty(rotation.Ui.Changelog);
         Assert.NotEmpty(rotation.StandalonePanels);
         Assert.Contains(rotation.StandalonePanels, p => p is PriorityDebugPanelBase);

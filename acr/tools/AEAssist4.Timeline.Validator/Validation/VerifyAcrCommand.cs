@@ -7,7 +7,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Services;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Dalamud.Interface;
@@ -114,42 +114,30 @@ public static class VerifyAcrCommand
             return (1, emptyReport);
         }
 
-        var previousPacks = JobPackRegistry.All.ToArray();
         var results = new List<VerifyAcrEntryReport>();
         var topErrors = new List<string>();
         var pendingExports = new List<(string FolderName, string? RotationId, bool MultipleInFolder, AcrCapabilityManifest Manifest)>();
 
-        try
+        foreach (var folder in candidateFolders)
         {
-            foreach (var folder in candidateFolders)
-            {
-                var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
-                var folderFilter = string.Equals(folderName, acrFilter, StringComparison.OrdinalIgnoreCase)
-                    ? null
-                    : acrFilter;
+            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+            var folderFilter = string.Equals(folderName, acrFilter, StringComparison.OrdinalIgnoreCase)
+                ? null
+                : acrFilter;
 
-                var folderOutcomes = VerifySingleFolder(folder, folderName, folderFilter, durationSec);
-                foreach (var outcome in folderOutcomes)
+            var folderOutcomes = VerifySingleFolder(folder, folderName, folderFilter, durationSec);
+            foreach (var outcome in folderOutcomes)
+            {
+                results.Add(outcome.Entry);
+                if (outcome.Manifest is not null)
                 {
-                    results.Add(outcome.Entry);
-                    if (outcome.Manifest is not null)
-                    {
-                        pendingExports.Add((
-                            outcome.Entry.FolderName,
-                            outcome.Entry.RotationId,
-                            folderOutcomes.Count > 1,
-                            outcome.Manifest));
-                    }
+                    pendingExports.Add((
+                        outcome.Entry.FolderName,
+                        outcome.Entry.RotationId,
+                        folderOutcomes.Count > 1,
+                        outcome.Manifest));
                 }
             }
-        }
-        finally
-        {
-            // 恢复调用前已经注册的职业包，避免污染同进程后续测试或校验步骤。
-            foreach (var pack in JobPackRegistry.All.ToArray())
-                JobPackRegistry.Unregister(pack.Id);
-            foreach (var pack in previousPacks)
-                JobPackRegistry.Register(pack);
         }
 
         if (results.Count == 0)
@@ -264,20 +252,18 @@ public static class VerifyAcrCommand
 
         try
         {
-            // 先从目标目录装载可选职业包，使 SimulatedCombatWorld 构造时即带有正确的职业表与量谱。
-            var registeredPacks = JobPackCatalog.RegisterFolder(folderPath);
-            var jobPack = JobPackRegistry.For(targetJob);
-            var smokeMode = jobPack is not null ? "simulation" : "contract-only";
+            var jobDefinition = JobCatalog.For(targetJob);
+            var smokeMode = jobDefinition is not null ? "simulation" : "contract-only";
 
             var world = new SimulatedCombatWorld();
             var role = InferJobRole(targetJob);
             world.SetPlayer(SimulatedPlayer.Default with { Job = targetJob, Level = targetLevel, Role = role });
             world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress, IsHighEndDuty = false });
 
-            if (jobPack is not null)
+            if (jobDefinition is not null)
             {
-                world.DeclareRange(jobPack.World.ActionsForLevel(targetLevel));
-                world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+                world.DeclareRange(jobDefinition.World.ActionsForLevel(targetLevel));
+                world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
             }
 
             var boss = CreateTargetDummy(targetJob);
@@ -406,15 +392,15 @@ public static class VerifyAcrCommand
                 var rotJob = loaded.SupportedJobs.Count > 0 ? loaded.SupportedJobs[0] : JobId.Bard;
                 var rotLevel = (byte)Math.Clamp(loaded.MaxLevel, 1, 100);
                 var rotRole = InferJobRole(rotJob);
-                var rotPack = JobPackRegistry.For(rotJob);
-                var rotSmokeMode = rotPack is not null ? "simulation" : "contract-only";
+                var rotDefinition = JobCatalog.For(rotJob);
+                var rotSmokeMode = rotDefinition is not null ? "simulation" : "contract-only";
                 world.Reset();
                 world.SetPlayer(SimulatedPlayer.Default with { Job = rotJob, Level = rotLevel, Role = rotRole });
                 world.SetEncounter(world.Encounter with { InCombat = true, DutyState = DutyState.InProgress, IsHighEndDuty = false });
-                if (rotPack is not null)
+                if (rotDefinition is not null)
                 {
-                    world.DeclareRange(rotPack.World.ActionsForLevel(rotLevel));
-                    world.SetGauge(rotPack.World.CreateGaugeModel().GetPayload());
+                    world.DeclareRange(rotDefinition.World.ActionsForLevel(rotLevel));
+                    world.SetGauge(rotDefinition.World.CreateGaugeModel().GetPayload());
                 }
                 else
                 {
@@ -516,14 +502,10 @@ public static class VerifyAcrCommand
                     Errors: errors), passed ? manifest : null));
             }
 
-            if (registeredPacks > 0)
-                JobPackCatalog.UnloadFolder(folderPath);
-
             return outcomes;
         }
         finally
         {
-            JobPackCatalog.UnloadFolder(folderPath);
             if (Directory.Exists(tempConfigDir))
             {
                 try { Directory.Delete(tempConfigDir, recursive: true); }

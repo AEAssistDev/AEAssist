@@ -1,5 +1,5 @@
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Bard;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Bard;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;

@@ -1,6 +1,6 @@
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 
 namespace AEAssist4.Simulation;
 
@@ -319,7 +319,7 @@ public sealed partial class SimulatedCombatWorld
         Enqueue(kind, expiresAt, (int)runtime.InstanceId);
     }
 
-    // 下一次全局 DoT 网格时刻（节拍来自职业包，中立默认 3 秒）。相位 0 表示刚跳过，下一次要整整一拍之后。
+    // 下一次全局 DoT 网格时刻（节拍来自职业定义，中立默认 3 秒）。相位 0 表示刚跳过，下一次要整整一拍之后。
     private long NextDotTickAt(long atMs) =>
         atMs + (_dotTickPhaseMs == 0 ? _dotTickIntervalMs : _dotTickIntervalMs - _dotTickPhaseMs);
 

@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Reaper;
+using AEAssist4.Jobs.Reaper;
 
 namespace AEAssist.ACR.ReaperAI;
 

@@ -12,7 +12,7 @@
 4. **保底安全与设置尊严优于输出贪婪**：
    - `IsBurstEnabled == false`、`IsAoeEnabled == false`、`AutoMitigationEnabled == false`、限时抑制与 `DotBlacklist` 一律硬拦截。
    - 治疗/减伤/驱散/坦克一仇拉怪/防跌落保护/低等级同步（Lv1–100）及单人无团辅测试合约优先于攒资源。
-   - 严禁未经对账修改 `JobPack.*` 公开常数或破坏 `FactsHash`。
+   - 严禁未经对账修改 `AEAssist4.Jobs.*` 公开常数或破坏 `FactsHash`。
 
 ---
 

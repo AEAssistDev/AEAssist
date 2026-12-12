@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 namespace AEAssist4.ACR.Common;
 
 /// <summary>
-/// 标准化 ACR UI 声明流式构建器，帮助各职业包简洁声明控件、设置、热键、变更、预设、
+/// 标准化 ACR UI 声明流式构建器，帮助各职业策略简洁声明控件、设置、热键、变更、预设、
 /// 更新日志及默认的 <c>controls</c> / <c>hotkeys</c> 浮层窗格。
 /// </summary>
 public sealed class AcrStandardUiBuilder

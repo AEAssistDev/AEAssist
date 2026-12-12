@@ -179,7 +179,6 @@ public sealed class TimelineStudioServerTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -296,7 +295,6 @@ public sealed class TimelineStudioServerTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -424,7 +422,6 @@ public sealed class TimelineStudioServerTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 
@@ -510,7 +507,6 @@ public sealed class TimelineStudioServerTests
         finally
         {
             DeleteTempDir(tempDir);
-            JobPacks.RegisterAll();
         }
     }
 

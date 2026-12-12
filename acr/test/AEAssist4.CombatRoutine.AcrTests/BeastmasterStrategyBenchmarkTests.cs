@@ -3,7 +3,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -100,31 +100,29 @@ public sealed class BeastmasterStrategyBenchmarkTests
 
     private static ScenarioBenchmarkMetrics RunScenario(string scheduleName, bool useTimeline, long durationMs, ulong seed)
     {
-        var registered = JobPackCatalog.RegisterFolder(PackageSourceDir, msg => throw new InvalidOperationException(msg));
-        Assert.True(registered > 0, $"Failed to register Beastmaster JobPack from {PackageSourceDir}");
 
         var schedule = FightSchedules.Resolve(scheduleName);
         var timelineForAcr = useTimeline ? schedule.Timeline : null;
 
-        var jobPack = JobPackRegistry.For(JobId.Beastmaster)
-            ?? throw new InvalidOperationException("Beastmaster JobPack is not registered.");
+        var jobDefinition = JobCatalog.For(JobId.Beastmaster)
+            ?? throw new InvalidOperationException("Beastmaster job definition is missing.");
 
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(seed);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Beastmaster, Level = 50, Role = JobRole.MeleeDps });
         world.SetCombatStats(RealisticLevel50Stats);
         world.DeclareParty(SimulatedPartySpec.Default);
-        world.DeclareRange(jobPack.World.ActionsForLevel(50));
-        world.DeclareGaugeRules([.. jobPack.World.GaugeRules]);
-        world.DeclareDamageModifiers([.. jobPack.World.DamageModifiers]);
-        world.DeclareRateModifiers([.. jobPack.World.RateModifiers]);
-        world.DeclarePotencyScalings([.. jobPack.World.PotencyScalings]);
-        world.DeclareLinearPotencyScalings([.. jobPack.World.LinearPotencyScalings]);
-        world.DeclareHitScalings([.. jobPack.World.HitScalings]);
-        if (jobPack.World.Potion is { } potion)
+        world.DeclareRange(jobDefinition.World.ActionsForLevel(50));
+        world.DeclareGaugeRules([.. jobDefinition.World.GaugeRules]);
+        world.DeclareDamageModifiers([.. jobDefinition.World.DamageModifiers]);
+        world.DeclareRateModifiers([.. jobDefinition.World.RateModifiers]);
+        world.DeclarePotencyScalings([.. jobDefinition.World.PotencyScalings]);
+        world.DeclareLinearPotencyScalings([.. jobDefinition.World.LinearPotencyScalings]);
+        world.DeclareHitScalings([.. jobDefinition.World.HitScalings]);
+        if (jobDefinition.World.Potion is { } potion)
             world.Declare(potion);
 
-        world.SetGauge(jobPack.World.CreateGaugeModel().GetPayload());
+        world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
         world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, DutyState = DutyState.InProgress, IsHighEndDuty = true });
 
         var party = BuildParty();
@@ -234,7 +232,6 @@ public sealed class BeastmasterStrategyBenchmarkTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
         }
     }
 

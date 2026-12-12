@@ -7,7 +7,7 @@
 - 三蛮神常规按 **泰坦 → 迦楼罗 → 伊弗利特** 顺序调度：泰坦阶段全瞬发穿插「山崩」；迦楼罗阶段自动配合「即刻咏唱」使「螺旋气流」瞬发后接 4 发 1.5 秒「绿宝石之仪」；伊弗利特阶段衔接「深红旋风」与「深红强袭」（显式校验 3 米近战射程），再完成「红宝石之仪」。「毁绝」用于移动垫步、团辅填充及能量吸收前防溢出。
 - 启用宿主目标选择器后，AoE 阶段按预期总威力挑选最优目标集群（常规溅射按 5 米圆、亚灵神暗影核爆/炼狱之炎/灵极核爆按 8 米圆计算），并保留当前硬目标。关闭群攻（`AoeDisabled`）时停用带范围溅射的技能，保留单体亚灵神脉冲、坏死爆发/溃烂爆发与毁荡循环。
 - 开启宿主「自动减伤」后，对 25 米内可达的团伤读条来源优先施放「昏乱」（Lv98+ 为 15 秒），已有昏乱覆盖时主动避让；超出昏乱射程或点名时回落到宝石兽「守护之光」。同时注册标准化命令 `mit.party.addle`、`mit.self.radiant_aegis` 与 `util.anti_kb`（均附 `CommandSpec`）。
-- `SummonerAI.jobpack.dll` 提供 `attunement`、`attunementType`、`aetherflow`、`summonRemainingMs` 与 `readyMask` 五项量谱与时间轴字段。
+- 内置 `SummonerJobDefinition` 提供 `attunement`、`attunementType`、`aetherflow`、`summonRemainingMs` 与 `readyMask` 五项量谱与时间轴字段。
 
 机制、等级、咏唱/复唱与威力均以国服 7.58 Lumina EXD 为准。
 
@@ -29,7 +29,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Summoner/AEAssist4.JobPack.Summoner.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.SummonerAI/AEAssist.ACR.SummonerAI.csproj -c Debug -p:Platform=x64
 dotnet acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Debug/AEAssist4.CombatRoutine.AcrTests.dll -automated -noColor -class AEAssist4.CombatRoutine.Tests.SummonerCombatRunTests -class AEAssist4.CombatRoutine.Tests.SummonerStrategyBenchmarkTests
 ```

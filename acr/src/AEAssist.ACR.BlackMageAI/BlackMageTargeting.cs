@@ -1,8 +1,8 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.BlackMage;
-using static AEAssist4.JobPack.BlackMage.BlackMageJobFacts;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.BlackMage;
+using static AEAssist4.Jobs.BlackMage.BlackMageJobFacts;
 
 namespace AEAssist.ACR.BlackMageAI;
 

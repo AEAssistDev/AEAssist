@@ -1,8 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.HostTestKit;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using Xunit;
 using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -10,11 +9,10 @@ using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 端到端业务行为测试：不修改宿主封闭枚举，仅通过自定义职业包的 <see cref="IJobSimulationHooks"/>
-/// 与包内自管量谱元数据驱动自定义施放条件、施放后效果、动态威力、动态复唱与自定义量谱越界校验。
+/// 端到端业务行为测试：不修改宿主封闭枚举，仅通过自定义职业定义的 <see cref="IJobSimulationHooks"/>
+/// 与自管量谱元数据驱动自定义施放条件、施放后效果、动态威力、动态复唱与自定义量谱越界校验。
 /// </summary>
-[Collection(JobPackRegistryCollection.Name)]
-public sealed class JobSimulationHooksTests : IDisposable
+public sealed class JobSimulationHooksTests
 {
     private const uint BuilderActionId = 90_001;
     private const uint FinisherActionId = 90_002;
@@ -31,14 +29,11 @@ public sealed class JobSimulationHooksTests : IDisposable
     private const byte UndeclaredSlot = 9;
     private const ulong TargetId = 7;
 
-    public void Dispose() => JobPackRegistry.Clear();
-
     [Fact]
-    public void CustomJobPackHooksDriveConditionsEffectsPotencyRecastAndCustomGaugeEndToEnd()
+    public void CustomJobHooksDriveConditionsEffectsPotencyRecastAndCustomGaugeEndToEnd()
     {
-        JobPackRegistry.Register(new CustomHookJobPack());
-
-        var world = new SimulatedCombatWorld();
+        var hooks = new CustomHookJobWorld();
+        var world = new SimulatedCombatWorld(JobId.RedMage, hooks);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.RedMage, Level = 100, CurrentMp = 5_000, MaxMp = 10_000 });
         world.SetEntities([
             new SimEntity(new EntitySnapshot(1, 1, CombatEntityCategory.Friendly, Vector3.Zero, 0, 0, null, null, null, null, true, false, false, null, 100, 100, 5_000, 10_000, null), "Player"),
@@ -46,7 +41,7 @@ public sealed class JobSimulationHooksTests : IDisposable
             new SimEntity(new EntitySnapshot(8, 101, CombatEntityCategory.Hostile, new Vector3(2, 0, 3), 1, 0, null, null, null, null, true, true, false, null, 100, 100, 0, 0, null), "Add")
         ]);
         world.SetCurrentTarget(TargetId);
-        world.DeclareRange(new CustomHookJobWorld().Actions);
+        world.DeclareRange(hooks.Actions);
 
         var target = ResolvedActionTarget.ForObjectId(TargetId);
 
@@ -109,17 +104,6 @@ public sealed class JobSimulationHooksTests : IDisposable
         Assert.True(world.TryWriteCustomGaugeField(ComboTierSlot, 1));
         Assert.True(world.IsReady(OverrideCheckActionId));
         Assert.True(world.TryUseAction(OverrideCheckActionId, MemApiActionKind.Action, target).Succeeded);
-    }
-
-    // 纯测试用自定义职业包：不依赖任何宿主新增的 SimulatedGaugeFieldId。
-    private sealed class CustomHookJobPack : IJobPack
-    {
-        public string Id => "test-custom-hooks";
-        public JobId Job => JobId.RedMage;
-        public JobGaugeKind GaugeKind => JobGaugeKind.RedMage;
-        public string FactsHash => "test-custom-hooks-hash";
-        public IJobWorld World { get; } = new CustomHookJobWorld();
-        public IJobClient Client { get; } = new TestJobClient();
     }
 
     // 纯测试用自定义世界声明与钩子挂接点。

@@ -207,7 +207,7 @@ public sealed class EncounterTimelineLoaderTests
         Assert.Equal(EncounterTimelineLoadOutcome.Loaded, result.Outcome);
     }
 
-    // 量谱条件扩展为 `jobGauge` + 不透明字段名（由职业包 `IJobClient.TryReadTimelineField` 解释）；`bardGauge` 作为兼容字段保留。
+    // 量谱条件扩展为 `jobGauge` + 不透明字段名（由职业定义 `IJobClient.TryReadTimelineField` 解释）；`bardGauge` 作为兼容字段保留。
     [Theory]
     [InlineData("jobGauge")]
     [InlineData("bardGauge")]
@@ -221,7 +221,7 @@ public sealed class EncounterTimelineLoaderTests
         var sequence = Assert.IsType<TimelineSequenceNode>(result.Publication!.Root);
         var wait = Assert.IsType<TimelineWaitNode>(sequence.Children[0]);
 
-        // `jobGauge` 与兼容字段 `bardGauge` 均统一映射为 `TimelineJobGaugeCondition`，求值交由职业包处理。
+        // `jobGauge` 与兼容字段 `bardGauge` 均统一映射为 `TimelineJobGaugeCondition`，求值交由职业定义处理。
         Assert.Equal("SoulVoice", Assert.IsType<TimelineJobGaugeCondition>(wait.Condition).Field);
     }
 

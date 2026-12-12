@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Viper;
+using AEAssist4.Jobs.Viper;
 
 namespace AEAssist.ACR.ViperAI;
 

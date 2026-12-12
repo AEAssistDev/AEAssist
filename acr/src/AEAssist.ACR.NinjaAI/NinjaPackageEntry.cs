@@ -1,6 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Ninja;
+using AEAssist4.Jobs.Ninja;
 
 [assembly: CombatRoutinePackage("AEAssist.ACR.NinjaAI", ContractVersion = CombatRoutineContractVersion.Current)]
 

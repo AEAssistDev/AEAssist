@@ -148,7 +148,7 @@ public sealed record TimelineEventCondition(
 /// <summary>动作状态事实条件。</summary>
 public sealed record TimelineActionCondition(ActionCatalogKey ActionKey, TimelineActionFact Fact, TimelineCompareOperator Operator, long Value) : TimelineCondition;
 
-/// <summary>职业量谱事实条件；Field 由当前量谱种类对应的职业包按 IJobWorld.TryReadGaugeField 口径解释，缺失时返回 Unknown。</summary>
+/// <summary>职业量谱事实条件；Field 由当前量谱种类对应职业定义的 IJobWorld.TryReadGaugeField 口径解释，缺失时返回 Unknown。</summary>
 public sealed record TimelineJobGaugeCondition(string Field, TimelineCompareOperator Operator, long Value) : TimelineCondition;
 
 /// <summary>状态存在与剩余时间条件（支持按 ObjectId、TargetScope 或 TargetDataId 解析目标）。</summary>

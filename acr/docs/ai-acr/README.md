@@ -1,6 +1,6 @@
 # ACR 职业循环文档索引
 
-`acr/src/` 下各 PvE 职业包均采用轻量化、零堆分配的纯优先级架构，依托 `AEAssist4.ACR.Common` 共享查询与 `PriorityChain` 原语实现。行为契约见 `../../openspec/specs/`，发布门禁见 `../combat-routine-release-baseline.md`。
+`acr/src/` 下各 PvE 策略包均采用轻量化、零堆分配的纯优先级架构，依托 `AEAssist4.ACR.Common` 共享查询与 `PriorityChain` 原语实现。行为契约见 `../../openspec/specs/`，发布门禁见 `../combat-routine-release-baseline.md`。
 
 ## 各职业基线与复盘
 

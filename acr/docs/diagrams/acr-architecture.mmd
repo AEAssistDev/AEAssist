@@ -16,7 +16,7 @@ flowchart TB
     subgraph BOUND["ABI 边界 · PackageAssemblyLoadContext"]
         direction TB
         PALC["每个包目录一个可回收 ALC<br/>名字里带 session generation"]
-        SHARED["共享宿主已加载的同一份程序集<br/>AEAssist4（含 Contracts / JobPack.Contracts / ImGuiEx）· Dalamud<br/>Lumina · FFXIVClientStructs · InteropGenerator.Runtime · TerraFX.Interop.Windows<br/>并按包目录复用 JobPackCatalog 装载的 *.jobpack.dll"]
+        SHARED["共享宿主已加载的同一份程序集<br/>AEAssist4（含 Contracts / AEAssist4.Jobs / ImGuiEx）· Dalamud<br/>Lumina · FFXIVClientStructs · InteropGenerator.Runtime · TerraFX.Interop.Windows"]
         PREFER["包内依赖优先：先 AssemblyDependencyResolver，<br/>再包目录同级 dll"]
         SYS["System.* / Microsoft.* 一律交回默认上下文"]
         ORDER["解析顺序：Contracts → 宿主共享缓存 → 共享前缀 →<br/>运行时程序集 → 包内依赖"]
@@ -26,7 +26,7 @@ flowchart TB
         ORDER --> SYS
     end
 
-    PKG["ACR 包目录<br/><文件夹名>.dll（如 BardAI.dll）与同级 <文件夹名>.jobpack.dll"]
+    PKG["ACR 包目录<br/>入口 DLL（如 BardAI.dll）与私有依赖"]
 
     subgraph SESSION["包会话与回调租约"]
         direction TB

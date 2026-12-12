@@ -9,16 +9,11 @@
 | `Harness/` | 无头战斗驱动：`HeadlessCombatHarness`、`HarnessExecutionHost`、`HarnessRotation`、`CombatRoutineServiceFixture`（含 `CombatRoutineServiceStubs`、`ReportingExecutionHost`） |
 | `Fixtures/` | 调度与日志替身：`DispatchProxyStub`、`RecordingDispatcher`、`RecordingInput`、`RecordingPluginLog`、`SchedulerDoubles`（`Host`/`Source`/`ItemSource`/`CountdownSource`）、`SchedulerRotations`、`SchedulerScaffold`、`StubLocalization`、`TemporaryDirectory` |
 
-直属 `.cs` 顶层类型（测试用合成职业包，命名空间 `AEAssist4.HostTestKit`）：
-- `TestJobPack.cs`：`TestJobPack`、`TestJobWorld`、`TestJobClient`、`TestGaugeModel`、`TestProbeTracker`（Pugilist/Monk 最小合成包，提供 1 个 GCD + 1 个 oGCD，量谱恒读不到）
-- `GaugeBoundsJobPack.cs`：`GaugeBoundsJobPack`、`GaugeBoundsJobWorld`、`GaugeBoundsJobClient`、`GaugeBoundsGaugeModel`（Bard 合成钳位包，提供 `Repertoire`/`SoulVoice` 上界与读数，用于验证宿主“超界只报不拦”）
-
 ## 本地约定与失败模式
 
-1. **跨半边界**：不引用任何 `acr/` 工程；依赖具体职业包或训练器的夹具留在 ACR 测试工程。
+1. **跨半边界**：不引用任何 `acr/` 工程；依赖具体 ACR 或训练器的夹具留在 ACR 测试工程。
 2. **公开 ABI 契约**：所有公开类型与成员均被 ACR 测试引用，修改签名或名称后需同步重建宿主与 ACR 两侧。
 3. **受控发帧**：`CombatRoutineServiceFixture.Execute` 经 `CombatRoutineService.TryPublishFrame` 转发发帧，不通过私有反射访问发布器；内部 rotation 必须使用 `PackageRotationProxy` 以触发 `ConfigureActions`（`CombatRoutineServiceFixture` 类头注释）。
-4. **注册表隔离**：`TestJobPack` 若写入进程级 `JobPackRegistry`，调用方测试须归入串行集合并在收尾清理；`GaugeBoundsJobPack` 由测试直接注入 `CombatFramePublisher` 的 resolver，不注册进全局 `JobPackRegistry`（`TestJobPack`、`GaugeBoundsJobPack` 类头注释）。
 
 ## 验证
 

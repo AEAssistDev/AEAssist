@@ -4,7 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,19 +63,6 @@ public sealed class DarkKnightCombatRunTests
     private static string BuiltDarkKnightDir =>
         Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
 
-    private static IJobPack EnsureDarkKnightPackRegistered()
-    {
-        var dir = BuiltDarkKnightDir;
-        if (!File.Exists(Path.Combine(dir, PackageFolder + ".dll")))
-            throw new FileNotFoundException("Built DarkKnightAI package was not found.", Path.Combine(dir, PackageFolder + ".dll"));
-
-        var warnings = new List<string>();
-        JobPackCatalog.RegisterFolder(dir, warnings.Add);
-        Assert.Empty(warnings);
-        return JobPackRegistry.For(JobId.DarkKnight)
-            ?? throw new InvalidOperationException("DarkKnight JobPack failed to register.");
-    }
-
     private static void InstallDarkKnightPackageInto(string acrRootDirectory)
     {
         var destination = Path.Combine(acrRootDirectory, PackageFolder);
@@ -92,20 +79,12 @@ public sealed class DarkKnightCombatRunTests
     [Fact]
     public void FactsHashMatchesComputeFactsHash()
     {
-        try
-        {
-            var pack = EnsureDarkKnightPackRegistered();
-            var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.DarkKnight.DarkKnightJobFacts")!;
-            var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-            var expected = Assert.IsType<string>(compute.Invoke(null, null));
-            Assert.True(string.Equals(expected, pack.FactsHash, StringComparison.Ordinal),
-                $"FactsHash mismatch. Expected: {expected}, Actual: {pack.FactsHash}");
-        }
-        finally
-        {
-            JobPackCatalog.UnloadFolder(BuiltDarkKnightDir);
-            JobPacks.RegisterAll();
-        }
+        var pack = JobCatalog.For(JobId.DarkKnight)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.DarkKnight.DarkKnightJobFacts")!;
+        var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
+        var expected = Assert.IsType<string>(compute.Invoke(null, null));
+        Assert.True(string.Equals(expected, pack.FactsHash, StringComparison.Ordinal),
+            $"FactsHash mismatch. Expected: {expected}, Actual: {pack.FactsHash}");
     }
 
     [Theory]
@@ -642,30 +621,22 @@ public sealed class DarkKnightCombatRunTests
     [Fact]
     public void ComboAndDeliriumRespectBloodAndMpMechanics()
     {
-        try
-        {
-            var pack = EnsureDarkKnightPackRegistered();
-            var world = World();
-            Use(world, HardSlashId);
-            Use(world, SyphonStrikeId);
-            Use(world, SouleaterId);
-            Assert.Equal(20, Blood(world));
+        var pack = JobCatalog.For(JobId.DarkKnight)!;
+        var world = World();
+        Use(world, HardSlashId);
+        Use(world, SyphonStrikeId);
+        Use(world, SouleaterId);
+        Assert.Equal(20, Blood(world));
 
-            Use(world, EdgeOfShadowId);
-            Assert.True(DarksideMs(world) > 0);
+        Use(world, EdgeOfShadowId);
+        Assert.True(DarksideMs(world) > 0);
 
-            Use(world, DeliriumId, self: true);
-            Use(world, ScarletDeliriumId);
-            Use(world, ComeuppanceId);
-            Use(world, TorcleaverId);
-            Assert.Equal(50, Blood(world));
-            Assert.Equal(DarkKnightDeliriumStep.ScarletDelirium, DeliriumStep(world));
-        }
-        finally
-        {
-            JobPackCatalog.UnloadFolder(BuiltDarkKnightDir);
-            JobPacks.RegisterAll();
-        }
+        Use(world, DeliriumId, self: true);
+        Use(world, ScarletDeliriumId);
+        Use(world, ComeuppanceId);
+        Use(world, TorcleaverId);
+        Assert.Equal(50, Blood(world));
+        Assert.Equal(DarkKnightDeliriumStep.ScarletDelirium, DeliriumStep(world));
     }
 
     private static byte Blood(SimulatedCombatWorld world)
@@ -701,7 +672,7 @@ public sealed class DarkKnightCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f, uint hp = 100)
     {
-        var pack = EnsureDarkKnightPackRegistered();
+        var pack = JobCatalog.For(JobId.DarkKnight)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.DarkKnight, Level = 100, Role = JobRole.Tank, CurrentHp = hp });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
@@ -778,7 +749,6 @@ public sealed class DarkKnightCombatRunTests
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
         ICombatHotkeyInput? hotkeyInput = null, TimelineSchedule? timeline = null)
     {
-        EnsureDarkKnightPackRegistered();
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -813,8 +783,6 @@ public sealed class DarkKnightCombatRunTests
         finally
         {
             core.Dispose();
-            JobPackCatalog.UnloadFolder(BuiltDarkKnightDir);
-            JobPacks.RegisterAll();
         }
     }
 

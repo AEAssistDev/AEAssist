@@ -42,7 +42,7 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 
 `roots_for_scope.py` 的根 = 「范围内声明的类型被范围外 `.cs` 提到」∪ 显式 `--extra` 根文件。库/CLI 没有单一 `Main`，必须把**反射入口**列进 extra：
 
-- `IRoutinePackage` / `IDalamudPlugin` / `CoreEntry` / `IJobPack` / `*PackageEntry` / `*RotationEntry`
+- `IRoutinePackage` / `IDalamudPlugin` / `CoreEntry` / `IJobDefinition` / `*PackageEntry` / `*RotationEntry`
 - `[Service]` / `[Module]` / `IFrameworkUpdate` 实现、源生成器注册目标
 - `AssemblyInfo.cs`（`InternalsVisibleTo`）、扩展方法宿主（见下条假阳性）
 - 分析器 / 生成器（编译器按特性加载，没有代码引用）
@@ -107,7 +107,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File docs/conventions/check-agent
 
 ## 7. 按工程规范重构
 
-- **命名**：名不副实的英文标识符改成更准确的英文名，同步所有调用点与测试；**不碰 `CombatRoutine.Contracts` / `JobPack.Contracts` 的 public ABI**。
+- **命名**：名不副实的英文标识符改成更准确的英文名，同步所有调用点与测试；**不碰 `CombatRoutine.Contracts` / `Jobs` 的 public ABI**。
 - **一类一文件**：同文件第二个无关顶层类型拆出去（紧密相关的纯值/枚举/消息除外）。
 - **精简注释**（依据 [`docs/conventions/comments-and-i18n.md`](../../../docs/conventions/comments-and-i18n.md)）：
   - 删阶段码、计划号、轮次、日期、用户原话、迁移史、自评、实验读数流水账；保留「为什么」而非「做了什么」。

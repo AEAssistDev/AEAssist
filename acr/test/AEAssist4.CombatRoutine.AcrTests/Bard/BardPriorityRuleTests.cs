@@ -3,7 +3,7 @@ using AEAssist.ACR.BardAI;
 using AEAssist.ACR.BardAI.Core;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack.Bard;
+using AEAssist4.Jobs.Bard;
 using AEAssist4.Simulation;
 using Xunit;
 using ContractsActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;

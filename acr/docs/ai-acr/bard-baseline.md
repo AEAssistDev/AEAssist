@@ -1,6 +1,6 @@
 # 吟游诗人 PvE 基线
 
-适用 100 级 PvE。循环键 `AEAssist.ACR.BardAI::ai.bard`，包与职业包位于 `Output/<配置>/ACR/BardAI/`（`BardAI.dll`、`BardAI.jobpack.dll`），职业事实集中在 `BardJobFacts`。采用基于 `PriorityChain` 与 `readonly ref struct BardContext` 的零堆分配纯优先级架构。
+适用 100 级 PvE。循环键 `AEAssist.ACR.BardAI::ai.bard`，策略包位于 `Output/<配置>/ACR/BardAI/`（`BardAI.dll`），职业事实集中在 `BardJobFacts`。采用基于 `PriorityChain` 与 `readonly ref struct BardContext` 的零堆分配纯优先级架构。
 
 ## 倒计时起手与开窗
 

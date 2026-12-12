@@ -1,6 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.ScholarAI.ScholarPolicy;
-using static AEAssist4.JobPack.Scholar.ScholarActions;
+using static AEAssist4.Jobs.Scholar.ScholarActions;
 
 namespace AEAssist.ACR.ScholarAI;
 

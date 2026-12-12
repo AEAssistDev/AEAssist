@@ -5,7 +5,7 @@ using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,7 +13,7 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>通过动态加载钐镰客职业包与宿主调度验证全链路循环、爆发、时间轴、减伤、命令与包洁净度。</summary>
+/// <summary>通过动态加载钐镰客职业定义与宿主调度验证全链路循环、爆发、时间轴、减伤、命令与包洁净度。</summary>
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class ReaperCombatRunTests
 {
@@ -71,14 +71,14 @@ public sealed class ReaperCombatRunTests
     private const uint FeintStatus = 1195;
 
     [Fact]
-    public void JobPackExposesMatchingFactsHashGaugeModelClientTimelineFieldsAndProbe()
+    public void JobDefinitionExposesMatchingFactsHashGaugeModelClientTimelineFieldsAndProbe()
     {
-        var pack = LoadJobPack();
+        var pack = JobCatalog.For(JobId.Reaper)!;
         Assert.Equal("reaper", pack.Id);
         Assert.Equal(JobId.Reaper, pack.Job);
         Assert.Equal(JobGaugeKind.Reaper, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Reaper.ReaperJobFacts", throwOnError: true)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Reaper.ReaperJobFacts", throwOnError: true)!;
         var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
         var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
         Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
@@ -97,34 +97,25 @@ public sealed class ReaperCombatRunTests
         Assert.True(cloned.TryWriteCustomField(0, 10));
         Assert.True(model.TryReadCustomField(0, out var originalSoulAfterClone) && originalSoulAfterClone == 80);
 
-        JobPackRegistry.Register(pack);
-        try
-        {
-            var world = new SimulatedCombatWorld();
-            world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Reaper, Level = 100, Role = JobRole.MeleeDps });
-            world.DeclareRange(pack.World.ActionsForLevel(100));
-            world.SetGauge(new(JobGaugeKind.Reaper, 1, null) { Reaper = new(70, 50, 1, 3, 12_500) });
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Reaper, Level = 100, Role = JobRole.MeleeDps });
+        world.DeclareRange(pack.World.ActionsForLevel(100));
+        world.SetGauge(new(JobGaugeKind.Reaper, 1, null) { Reaper = new(70, 50, 1, 3, 12_500) });
 
-            Assert.True(world.TryReadGauge(out var payload));
-            Assert.True(pack.Client.TryReadTimelineField(payload, "soul", out var tlSoul) && tlSoul == 70);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "shroud", out var tlShroud) && tlShroud == 50);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "voidShroud", out var tlVoid) && tlVoid == 1);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "lemureShroud", out var tlLemure) && tlLemure == 3);
-            Assert.True(pack.Client.TryReadTimelineField(payload, "enshroudedRemainingMs", out var tlRem) && tlRem == 12_500);
-            Assert.False(pack.Client.TryReadTimelineField(default, "soul", out _));
-            Assert.Equal(["soul", "shroud", "voidShroud", "lemureShroud", "enshroudedRemainingMs"], pack.Client.TimelineGaugeFields);
-            Assert.Equal(5, pack.Client.StatsDebugFields.Count);
+        Assert.True(world.TryReadGauge(out var payload));
+        Assert.True(pack.Client.TryReadTimelineField(payload, "soul", out var tlSoul) && tlSoul == 70);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "shroud", out var tlShroud) && tlShroud == 50);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "voidShroud", out var tlVoid) && tlVoid == 1);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "lemureShroud", out var tlLemure) && tlLemure == 3);
+        Assert.True(pack.Client.TryReadTimelineField(payload, "enshroudedRemainingMs", out var tlRem) && tlRem == 12_500);
+        Assert.False(pack.Client.TryReadTimelineField(default, "soul", out _));
+        Assert.Equal(["soul", "shroud", "voidShroud", "lemureShroud", "enshroudedRemainingMs"], pack.Client.TimelineGaugeFields);
+        Assert.Equal(5, pack.Client.StatsDebugFields.Count);
 
-            var sink = new ProbeSink();
-            pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
-            Assert.Contains("gauge=Reaper | soul=70 | shroud=50 | voidShroud=1 | lemureShroud=3 | enshroudedRemainingMs=12500",
-                Assert.Single(sink.Rows));
-        }
-        finally
-        {
-            JobPackRegistry.Unregister("reaper");
-            JobPacks.RegisterAll();
-        }
+        var sink = new ProbeSink();
+        pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
+        Assert.Contains("gauge=Reaper | soul=70 | shroud=50 | voidShroud=1 | lemureShroud=3 | enshroudedRemainingMs=12500",
+            Assert.Single(sink.Rows));
     }
 
     [Theory]
@@ -292,7 +283,7 @@ public sealed class ReaperCombatRunTests
     [Fact]
     public void StandardizedCommandsManifestAndPackageHygieneAndLocAreSymmetric()
     {
-        var pack = LoadJobPack();
+        var pack = JobCatalog.For(JobId.Reaper)!;
         var packageDir = PackageDirectory();
         var assemblyPath = Path.Combine(packageDir, "ReaperAI.dll");
         Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
@@ -335,10 +326,9 @@ public sealed class ReaperCombatRunTests
             .Select(Path.GetFileName)
             .ToArray();
         Assert.Contains("ReaperAI.dll", files, StringComparer.OrdinalIgnoreCase);
-        Assert.Contains("ReaperAI.jobpack.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.Contains("AEAssist4.ACR.Common.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("AEAssist4.CombatRoutine.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
-        Assert.DoesNotContain("AEAssist4.JobPack.Contracts.dll", files, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AEAssist4.Jobs.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain("AEAssist4.ImGuiEx.dll", files, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(files, f => f is not null && f.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase));
 
@@ -349,16 +339,6 @@ public sealed class ReaperCombatRunTests
         var enKeys = en.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(zhKeys, enKeys);
         Assert.NotEmpty(zhKeys);
-    }
-
-    internal static IJobPack LoadJobPack()
-    {
-        var path = Path.Combine(PackageDirectory(), "ReaperAI.jobpack.dll");
-        Assert.True(File.Exists(path), $"Built jobpack not found: {path}");
-        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
-        var packType = asm.GetTypes()
-            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        return (IJobPack)Activator.CreateInstance(packType)!;
     }
 
     internal static string PackageDirectory() =>
@@ -380,8 +360,7 @@ public sealed class ReaperCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)
     {
-        var pack = JobPackRegistry.For(JobId.Reaper) ?? LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Reaper)!;
         var world = new SimulatedCombatWorld();
         world.DeclareProcSeed(1);
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Reaper, Level = 100, Role = JobRole.MeleeDps });
@@ -438,8 +417,7 @@ public sealed class ReaperCombatRunTests
 
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, ICombatRoutineService, LoadedRotation, T> run)
     {
-        var pack = JobPackRegistry.For(JobId.Reaper) ?? LoadJobPack();
-        JobPackRegistry.Register(pack);
+        var pack = JobCatalog.For(JobId.Reaper)!;
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -464,8 +442,6 @@ public sealed class ReaperCombatRunTests
         finally
         {
             core.Dispose();
-            JobPackRegistry.Unregister("reaper");
-            JobPacks.RegisterAll();
         }
     }
 

@@ -5,7 +5,7 @@ using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,7 +15,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>通过宿主动态加载武士职业包与 ACR，验证连击、三闪居合、天道/燕回返、团伤减伤与命令控制面。</summary>
+/// <summary>通过宿主动态加载武士职业定义与 ACR，验证连击、三闪居合、天道/燕回返、团伤减伤与命令控制面。</summary>
 [Collection("CoreLogger Dalamud sink")]
 public sealed class SamuraiCombatRunTests
 {
@@ -66,14 +66,14 @@ public sealed class SamuraiCombatRunTests
     private const uint FeintStatus = 1195;
 
     [Fact]
-    public void JobPackExposesMatchingFactsHashAndCustomGaugeFields()
+    public void JobDefinitionExposesMatchingFactsHashAndCustomGaugeFields()
     {
-        var pack = EnsureSamuraiJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Samurai)!;
         Assert.Equal("samurai", pack.Id);
         Assert.Equal(JobId.Samurai, pack.Job);
         Assert.Equal(JobGaugeKind.Samurai, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Samurai.SamuraiJobFacts", throwOnError: true)!;
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Samurai.SamuraiJobFacts", throwOnError: true)!;
         var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
         var computed = Assert.IsType<string>(compute.Invoke(null, null));
         Assert.Equal(computed, pack.FactsHash);
@@ -240,7 +240,7 @@ public sealed class SamuraiCombatRunTests
     [Fact]
     public void StandardizedCommandsAndMitigationHandlerWorkEndToEnd()
     {
-        var pack = EnsureSamuraiJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Samurai)!;
         var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
         var assemblyPath = Path.Combine(packageDir, "SamuraiAI.dll");
         Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
@@ -320,26 +320,6 @@ public sealed class SamuraiCombatRunTests
         Assert.Equal("third-eye", mitTengentsu?.ActionKey.Value);
     }
 
-    internal static IJobPack EnsureSamuraiJobPackRegistered()
-    {
-        if (JobPackRegistry.For(JobId.Samurai) is { } registered)
-            return registered;
-
-        var jobPackPath = Path.Combine(
-            RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, "SamuraiAI.jobpack.dll");
-        if (!File.Exists(jobPackPath))
-            throw new FileNotFoundException($"Built Samurai jobpack assembly not found: {jobPackPath}", jobPackPath);
-
-        var assembly = AssemblyLoadContext.Default.Assemblies
-            .FirstOrDefault(a => string.Equals(a.GetName().Name, "SamuraiAI.jobpack", StringComparison.OrdinalIgnoreCase))
-            ?? AssemblyLoadContext.Default.LoadFromAssemblyPath(jobPackPath);
-        var packType = assembly.GetTypes()
-            .Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        var pack = (IJobPack)Activator.CreateInstance(packType)!;
-        JobPackRegistry.Register(pack);
-        return pack;
-    }
-
     internal static void InstallBuiltSamuraiPackage(string acrRootDirectory)
     {
         var sourceDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
@@ -359,7 +339,7 @@ public sealed class SamuraiCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f, uint hp = 100)
     {
-        var pack = EnsureSamuraiJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Samurai)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Samurai, Level = 100, Role = JobRole.MeleeDps, CurrentHp = hp });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
@@ -413,7 +393,6 @@ public sealed class SamuraiCombatRunTests
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
         TimelineSchedule? timeline = null)
     {
-        EnsureSamuraiJobPackRegistered();
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
@@ -447,8 +426,6 @@ public sealed class SamuraiCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            EnsureSamuraiJobPackRegistered();
         }
     }
 

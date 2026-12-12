@@ -15,13 +15,10 @@
   <!-- 召唤师不装载规划内核；宿主对象与职业事实都不复制进包目录。 -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\AEAssist4.CombatRoutine.Contracts\AEAssist4.CombatRoutine.Contracts.csproj" Private="false" />
-    <ProjectReference Include="..\..\..\src\AEAssist4.JobPack.Contracts\AEAssist4.JobPack.Contracts.csproj" Private="false" />
+    <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" Private="false" />
   </ItemGroup>
 
-  <!-- 职业事实归职业包：本包编译期直接读 `SummonerJobFacts` / `SummonerActionTable`，
-       但 `SummonerAI.jobpack.dll` 与本包并列发布在同一个包目录，不再复制一份。 -->
   <ItemGroup>
-    <ProjectReference Include="..\AEAssist4.JobPack.Summoner\AEAssist4.JobPack.Summoner.csproj" Private="false" />
     <ProjectReference Include="..\AEAssist4.ACR.Common\AEAssist4.ACR.Common.csproj" />
   </ItemGroup>
 

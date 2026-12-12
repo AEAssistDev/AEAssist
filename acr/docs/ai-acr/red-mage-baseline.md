@@ -8,7 +8,7 @@
 - 魔元连击与收尾连击优先顺序为：`魔回刺 -> 魔交击斩 -> 魔连攻`（群体 3+ 目标为 `魔划圆斩·一段 -> 二段 -> 三段`）`-> 赤核爆/赤神圣`（优先补齐较低一侧魔元以必定触发赤火炎/赤飞石预备）`-> 焦热 -> 决断`。
 - 启用宿主目标选择器后，副本战斗中按圆形 5m（冲击/散碎/赤核爆/赤神圣/焦热/显贵冲击/荆棘环绕/光芒四射）、圆形 6m（六分反击）、扇形 8m（魔划圆斩三连）及直线 25×4m（决断）计算预期总威力，计入 55% 副目标衰减与排除标记规则。
 - 统一控制面注册标准命令 `mit.party.addle`（昏乱）、`mit.party.magick_barrier`（抗死）与 `util.anti_kb`（沉稳咏唱）；开启宿主「自动减伤」后，优先对可达施法源施放「昏乱」，不可达或已有昏乱覆盖时按需切换团队「抗死」。
-- `RedMageAI.jobpack.dll` 提供 `whiteMana`、`blackMana` 与 `manaStacks` 三个量谱字段与探针追踪，供时间轴条件与独立调试面板 `rdm.debug` 读取。
+- 内置 `RedMageJobDefinition` 提供 `whiteMana`、`blackMana` 与 `manaStacks` 三个量谱字段与探针追踪，供时间轴条件与独立调试面板 `rdm.debug` 读取。
 
 ## 策略机制与时间轴感知
 
@@ -28,7 +28,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.RedMage/AEAssist4.JobPack.RedMage.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.RedMageAI/AEAssist.ACR.RedMageAI.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.RedMageAI/AEAssist.ACR.RedMageAI.csproj -c Release -p:Platform=x64
 ```

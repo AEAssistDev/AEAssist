@@ -13,16 +13,16 @@ ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.Ac
 ### 单一状态与技能表
 
 - 玩家、遭遇、实体、队伍、状态、量谱与复唱状态全部由 `SimulatedCombatWorld` 持有；时间只能通过 `Advance` 推进，不读墙钟，与渲染帧率无关。
-- 动作规格（`SimulatedActionSpec`）由职业包的 `IJobWorld.Actions` 声明注入。未在技能表中声明的动作一律不可用（就绪为假、`TryUseAction` 返回带动作 ID 的失败）。
+- 动作规格（`SimulatedActionSpec`）由职业定义的 `IJobWorld.Actions` 声明注入。未在技能表中声明的动作一律不可用（就绪为假、`TryUseAction` 返回带动作 ID 的失败）。
 - 每个动作的可用性判定共用同一入口，依次检查：
   - **等级门**（`Level`）：低于玩家等级时上报 `Availability.Available`、`IsUnlocked = false`（`Locked`），区别于未声明（`Unavailable` / `NotDeclared`）。
   - **替换门**（`ReplacementMinLevel`）：低于门槛停留在低级形态，达到门槛解析为升级形态。
   - **前提**（`Preconditions`）：`SimulatedActionCondition` 列表全部满足，失败时指出未满足项。
-- 职业包可通过 `IJobWorld.SimulationHooks`（`IJobSimulationHooks`）介入自定义条件判定、动作后效果、动态威力与复唱调整。
+- 职业定义可通过 `IJobWorld.SimulationHooks`（`IJobSimulationHooks`）介入自定义条件判定、动作后效果、动态威力与复唱调整。
 
 ### 量谱、状态落地与概率
 
-- **量谱演化**：动作按 `GaugeEffects` 改量谱；`AdvanceGauge` 推进 `GaugeTimeScope.Timers` 模型的计时并处理 `TryTakeRecastAdvance` 请求；累积规则由 `DeclareGaugeRules` 声明。钳位逻辑与职业规则由职业包的 `JobGaugeModel` 负责。
+- **量谱演化**：动作按 `GaugeEffects` 改量谱；`AdvanceGauge` 推进 `GaugeTimeScope.Timers` 模型的计时并处理 `TryTakeRecastAdvance` 请求；累积规则由 `DeclareGaugeRules` 声明。钳位逻辑与职业规则由职业定义的 `JobGaugeModel` 负责。
 - **状态落地延迟**：`SimulatedCombatWorld.StatusLandDelayMs = 300`。动作在提交时刻捕获资格并入队 `WorldEventKind.StatusLand`，到达 `use + 300ms` 时挂载状态、拍摄 DoT 快照并起算持续时间；帧回填直读世界状态表。
 - **独立确定性采样**：所有概率 proc 经 `SimulatedProcSampler.Judge(seed, source, 绝对时刻, 序号, 分子, 分母)` 裁决，键落在语义位置而非调用次数；单次提交的预检与施加共用同一份 proc 位图（`ProcAllows`）。声明 `SimulatedProcScript` 时由脚本替代采样。
 - **有序择一消耗**：声明 `ConsumeOnlyFirstAvailableStatus` 的动作按序消耗首个在场状态，未声明时消耗全部列举状态。
@@ -69,7 +69,7 @@ ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.Ac
 
 ## 模拟器运行模式（`AEAssist4.Simulator`）
 
-启动时自动调用 `JobPackCatalog.RegisterFromDirectory` 从 ACR 根目录加载所有 `<目录名>.jobpack.dll`（默认定位 `Output/<配置>/ACR`，可用 `--acr=<目录>` 覆盖）。
+模拟器直接使用宿主 `JobCatalog` 中的内置职业，不依赖 ACR 目录。`--acr=<目录>` 只指定策略来源。
 
 ```powershell
 # 交互窗口模式

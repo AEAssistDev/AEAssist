@@ -2,8 +2,8 @@ using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.AstrologianAI.AstrologianPolicy;
-using static AEAssist4.JobPack.Astrologian.AstrologianActions;
-using static AEAssist4.JobPack.Astrologian.AstrologianJobFacts;
+using static AEAssist4.Jobs.Astrologian.AstrologianActions;
+using static AEAssist4.Jobs.Astrologian.AstrologianJobFacts;
 
 namespace AEAssist.ACR.AstrologianAI;
 

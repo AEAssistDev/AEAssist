@@ -1,7 +1,7 @@
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.SageAI.SagePolicy;
-using static AEAssist4.JobPack.Sage.SageActions;
-using static AEAssist4.JobPack.Sage.SageJobFacts;
+using static AEAssist4.Jobs.Sage.SageActions;
+using static AEAssist4.Jobs.Sage.SageJobFacts;
 
 namespace AEAssist.ACR.SageAI;
 

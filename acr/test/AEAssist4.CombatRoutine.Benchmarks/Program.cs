@@ -12,16 +12,15 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.CombatRoutine.Tests;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Bard;
-using AEAssist4.JobPack.Machinist;
-using AEAssist4.JobPack.Pictomancer;
-using AEAssist4.JobPack.Warrior;
-using AEAssist4.JobPack.WhiteMage;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Bard;
+using AEAssist4.Jobs.Machinist;
+using AEAssist4.Jobs.Pictomancer;
+using AEAssist4.Jobs.Warrior;
+using AEAssist4.Jobs.WhiteMage;
 using Core = AEAssist4.CombatRoutine;
 
 // 职业数据由包提供：基准夹具里的世界与动作表都读注册表。
-RegisterJobPacks();
 
 // 帧数默认用门禁那组（一万预热 + 十万测量，本机约十五分钟）；环境变量覆盖只给探索用，
 // 报告照原样写出实际帧数，所以 2 000 帧的报告不会被误读成门禁读数。解析失败一律抛出：
@@ -480,15 +479,6 @@ static string HeavySection(IReadOnlyList<BenchmarkProfile> profiles)
     return string.Join(Environment.NewLine, lines);
 }
 
-static void RegisterJobPacks()
-{
-    JobPackRegistry.Register(new BardJobPack());
-    JobPackRegistry.Register(new MachinistJobPack());
-    JobPackRegistry.Register(new PictomancerJobPack());
-    JobPackRegistry.Register(new WhiteMageJobPack());
-    JobPackRegistry.Register(new WarriorJobPack());
-}
-
 static string FindAcrRoot()
 {
     var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -553,7 +543,6 @@ sealed class PublisherScenario : IFrameScenario
         public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count) { count = entries.Length; for (var index = 0; index < count; index++) destination[index] = new(entries[index].Key, Availability.Available, entries[index].CanonicalId, entries[index].CanonicalId, true, true, 0, 0, 1, 1, 0, 0, 0, 0, 25, (ActionTargetCompatibility)entries[index].TargetCompatibility); return true; }
     }
 }
-
 
 // 时间轴解释器：装载真实形状的树（并行两轴、无限循环里的"等条件 → 派发"），逐帧推进。
 // 稳态应当是 0 B/frame——这条正是 docs/combat-routine-performance.md 的口径。

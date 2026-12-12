@@ -1,6 +1,6 @@
 # 占星术士 PvE 基线
 
-适用 1–100 级 PvE，按国服 7.58 客户端数据与同步等级计算伤害、治疗与发卡收益。循环键 `AEAssist.ACR.AstrologianAI::ai.ast`，包与职业包位于 `Output/<配置>/ACR/AstrologianAI/`（`AstrologianAI.dll`、`AstrologianAI.jobpack.dll`）。
+适用 1–100 级 PvE，按国服 7.58 客户端数据与同步等级计算伤害、治疗与发卡收益。循环键 `AEAssist.ACR.AstrologianAI::ai.ast`，策略包位于 `Output/<配置>/ACR/AstrologianAI/`（`AstrologianAI.dll`）。
 
 ## 模块分工
 
@@ -28,7 +28,6 @@
 ## 验证
 
 ```powershell
-dotnet build acr/src/AEAssist4.JobPack.Astrologian/AEAssist4.JobPack.Astrologian.csproj -c Debug -p:Platform=x64
 dotnet build acr/src/AEAssist.ACR.AstrologianAI/AEAssist.ACR.AstrologianAI.csproj -c Debug -p:Platform=x64
 ```
 

@@ -1,8 +1,8 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
-using AEAssist4.JobPack.Pictomancer;
-using static AEAssist4.JobPack.Pictomancer.PictomancerJobFacts;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Pictomancer;
+using static AEAssist4.Jobs.Pictomancer.PictomancerJobFacts;
 
 namespace AEAssist.ACR.PictomancerAI;
 

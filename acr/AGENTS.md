@@ -2,7 +2,7 @@
 
 ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Directory.Build.props`、文档（`docs/`）、数据（`config/`）与能力规格（`openspec/`）。配置为 `Debug` / `Release`，平台 `x64`。
 
-**跨半依赖**：`acr/` 下全部 `.csproj` 无条件通过 `<ProjectReference>` 引用宿主工程（生产 ACR 与职业包对宿主程序集设 `Private=false`）。`AcrTests.csproj` 支持通过 `HostFixturesDir` 覆盖宿主战斗夹具目录；23 个生产 ACR 工程均启用 `GenerateTimelineApiDocs=true`，编译期自动在包输出目录生成 `timeline-api.md` 与 `timeline-api.json`。
+**跨半依赖**：`acr/` 下全部 `.csproj` 无条件通过 `<ProjectReference>` 引用宿主工程（生产 ACR 对宿主程序集 `AEAssist4.CombatRoutine.Contracts` / `AEAssist4.Jobs` 设 `Private=false`）。`AcrTests.csproj` 支持通过 `HostFixturesDir` 覆盖宿主战斗夹具目录；23 个生产 ACR 工程均启用 `GenerateTimelineApiDocs=true`，编译期自动在包输出目录生成 `timeline-api.md` 与 `timeline-api.json`。
 
 ## 目录表
 
@@ -17,18 +17,9 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 | `src/AEAssist.ACR.ScholarAI` / `AstrologianAI` / `SageAI` | 1–100 级 PvE 学者/占星术士/贤者治疗包 |
 | `src/AEAssist.ACR.DancerAI` / `BlackMageAI` / `SummonerAI` / `RedMageAI` | 1–100 级 PvE 舞者/黑魔法师/召唤师/赤魔法师包 |
 | `src/AEAssist.ACR.MonkAI` / `DragoonAI` / `NinjaAI` / `SamuraiAI` / `ReaperAI` / `ViperAI` | 1–100 级 PvE 武僧/龙骑士/忍者/武士/钐镰客/蝰蛇剑士近战包 |
-| `src/AEAssist.ACR.BlueMageAI` / `BeastmasterAI` | 限定职业包：青魔法师（1–80 级）与驯兽师（1–50 级） |
+| `src/AEAssist.ACR.BlueMageAI` / `BeastmasterAI` | 限定职业策略包：青魔法师（1–80 级）与驯兽师（1–50 级） |
 | `src/AEAssist4.ACR.Common` | 生产包共享的纯值查询（`AcrTimelineView` / `RaidBuffQuery` / `TargetQuery` / `ActionReadyQuery` / `PartyQuery`）、通用守卫、`Priority/`（`PriorityRule` / `PriorityChain` / `DecisionTraceRing`）与 `Ui/`（`AcrStandardUiBuilder` / `PriorityDebugPanelBase` / `PriorityDebugSnapshot`），随包发布 |
-| `src/AEAssist4.JobPack.Bard` | 诗人职业包（`BardAI.jobpack.dll`）：动作表、量谱模型、规则与 `BardJobFacts`、动画锁档位与 `WORLD` 探针 |
-| `src/AEAssist4.JobPack.Machinist` | 机工士职业包（`MachinistAI.jobpack.dll`）：动作表、量谱模型、手写事实与 AoE 复盘探针 |
-| `src/AEAssist4.JobPack.Pictomancer` | 绘灵法师职业包（`PictomancerAI.jobpack.dll`）：动作表、量谱模型、`PictomancerSimulationHooks`、`PictomancerProbeTracker` 与 4 项量谱字段（`palette` / `paint` / `canvasFlags` / `creatureFlags`） |
-| `src/AEAssist4.JobPack.WhiteMage` | 白魔法师职业包（`WhiteMageAI.jobpack.dll`）：动作表、量谱模型、事实与真机读数 |
-| `src/AEAssist4.JobPack.Warrior` | 战士职业包（`WarriorAI.jobpack.dll`）：动作表、兽魂量谱、真机读数与 `WarriorJobClient.TankStance` |
-| `src/AEAssist4.JobPack.Paladin` / `DarkKnight` / `Gunbreaker` | 骑士/暗黑骑士/绝枪战士职业包（`*.jobpack.dll`） |
-| `src/AEAssist4.JobPack.Scholar` / `Astrologian` / `Sage` | 学者/占星术士/贤者职业包（`*.jobpack.dll`） |
-| `src/AEAssist4.JobPack.Dancer` / `BlackMage` / `Summoner` / `RedMage` / `BlueMage` / `Beastmaster` | 舞者/黑魔/召唤/赤魔/青魔/驯兽师职业包（`*.jobpack.dll`） |
-| `src/AEAssist4.JobPack.Monk` / `Dragoon` / `Ninja` / `Samurai` / `Reaper` / `Viper` | 武僧/龙骑士/忍者/武士/钐镰客/蝰蛇剑士职业包（`*.jobpack.dll`） |
-| `test/AEAssist4.CombatRoutine.AcrTests` | 五职业端到端场景、纯优先级规则、时间轴联动、生命周期与 UI 接线测试 |
+| `test/AEAssist4.CombatRoutine.AcrTests` | 职业端到端场景、纯优先级规则、时间轴联动、生命周期与 UI 接线测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准（19 档，覆盖四职业决策热路径——不含绘灵法师——与公共调度原语） |
 | `tools/AEAssist4.Timeline.Validator` | 时间轴 JSON 生成、五级离线校验（L1–L5）、Studio 编辑器、`export-api`、`verify-acr`、`eval-bard` 与 `eval-acr` |
 | `docs/` | ACR 现行参考文档，入口 `docs/README.md` |
@@ -38,9 +29,9 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 ## 引用与输出约定
 
 - 23 个入口包（含四大旧包、坦克/治疗/远敏/法系/近战全职业及青魔/驯兽师）对宿主 DLL 一律 `Private=false`；共享库 `AEAssist4.ACR.Common` 随入口包发布。
-- 23 个职业内容包（`AEAssist4.JobPack.*`）只 `Private=false` 引用宿主的 `Contracts` 与 `JobPack.Contracts`；入口包以 `Private=false` 引用对应职业包；宿主经可回收 `JobPackAssemblyLoadContext` 按目录装载/卸载 `<文件夹名>.jobpack.dll`。
+- 职业事实（动作表、量谱模型与钳位上界、`IJobWorld` / `IJobClient`、`WORLD` 探针）不在本半边：它们是与 ACR 无关的静态客观事实，位于宿主 `src/AEAssist4.Jobs/<Job>/`，入口包只 `Private=false` 引用 `AEAssist4.Jobs` 并直接取用 `JobCatalog`。
 - 可执行工程（`Benchmarks`、`AcrTests`、`Timeline.Validator`）复制宿主运行时 DLL 至输出目录（`Private=true`）。
-- 生产包输出落点：`Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`，同目录并列 `<文件夹名>.jobpack.dll`；工具输出在 `Output/Tools/`。
+- 生产包输出落点：`Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`；工具输出在 `Output/Tools/`。
 
 ## 验证
 

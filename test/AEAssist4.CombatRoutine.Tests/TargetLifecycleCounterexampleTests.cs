@@ -1,7 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using Xunit;
 // 两个同名枚举数值不同，不能混：Contracts 那个是 catalog 声明，MemApi 那个是提交时告诉宿主的种类。

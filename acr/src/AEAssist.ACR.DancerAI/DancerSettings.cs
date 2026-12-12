@@ -1,7 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
-using static AEAssist4.JobPack.Dancer.DancerActions;
-using static AEAssist4.JobPack.Dancer.DancerJobFacts;
+using static AEAssist4.Jobs.Dancer.DancerActions;
+using static AEAssist4.Jobs.Dancer.DancerJobFacts;
 
 namespace AEAssist.ACR.DancerAI;
 

@@ -1,6 +1,6 @@
 using System.Reflection;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using Microsoft.CodeAnalysis;
 
 namespace AEAssist4.Timeline.Scripting;
@@ -8,7 +8,7 @@ namespace AEAssist4.Timeline.Scripting;
 /// <summary>
 /// 受控时间轴 C# 脚本的元数据引用解析器：
 /// 1. 仅放行显式白名单内的 BCL 程序集（从 <c>TRUSTED_PLATFORM_ASSEMBLIES</c> 按精确文件名解析）；
-/// 2. 仅放行 <c>AEAssist4.CombatRoutine.Contracts</c> 与 <c>AEAssist4.JobPack.Contracts</c>；
+/// 2. 仅放行 <c>AEAssist4.CombatRoutine.Contracts</c> 与 <c>AEAssist4.Jobs</c>；
 /// 3. 兼容 Loader <c>LoadFromStream</c> 导致 <see cref="Assembly.Location"/> 为空字符串的场景，回退从核心目录读取字节流构建内存引用；
 /// 4. 严禁暴露宿主 Core、Dalamud、Lumina、FFXIVClientStructs、IO、网络、线程与进程程序集。
 /// </summary>
@@ -41,8 +41,8 @@ public static class TimelineScriptMetadataReferences
             assemblyLocationSelector));
 
         references.Add(ResolveContractAssembly(
-            typeof(IJobPack).Assembly,
-            "AEAssist4.JobPack.Contracts",
+            typeof(IJobDefinition).Assembly,
+            "AEAssist4.Jobs",
             coreAssemblyDirectory,
             assemblyLocationSelector));
 

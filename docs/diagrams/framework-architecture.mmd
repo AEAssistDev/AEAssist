@@ -75,10 +75,10 @@ flowchart TB
     subgraph PROJ["项目与依赖"]
         direction TB
         CONTRACTS["AEAssist4.CombatRoutine.Contracts<br/>纯值 / 接口 / 枚举，不引用 Core、Dalamud、ImGui"]
-        JOBPACK["AEAssist4.JobPack.Contracts<br/>职业包 ABI：IJobPack / IJobWorld / IJobClient / IJobGaugeSource"]
+        JOBS["AEAssist4.Jobs · 23 个内置职业<br/>JobCatalog / IJobDefinition / IJobWorld / IJobClient"]
         SCRIPTING["AEAssist4.Timeline.Scripting<br/>受控时间轴 C# 脚本 Roslyn 编译与沙箱（不引用 Core）"]
         IMGUIEX["AEAssist4.ImGuiEx<br/>ImGui 安全封装（不引用 Core）"]
-        ACRS["AEAssist.ACR.* (BardAI / MachinistAI /<br/>PictomancerAI / WhiteMageAI / WarriorAI)<br/>+ 对应 JobPack.*"]
+        ACRS["AEAssist.ACR.* · 23 个策略入口包"]
     end
 
     DALAMUD --> LOADER
@@ -95,14 +95,15 @@ flowchart TB
     DI --> APP
     PIPE --> MIMPL
     ENTRY --> CONTRACTS
-    ENTRY --> JOBPACK
+    ENTRY --> JOBS
     ENTRY --> SCRIPTING
     ENTRY --> IMGUIEX
     SCRIPTING --> CONTRACTS
-    SCRIPTING --> JOBPACK
+    SIM --> JOBS
+    JOBS --> CONTRACTS
     ACRS -.装入.-> PALC
     PKGDLL -.只编译期依赖 (Private=false).-> CONTRACTS
-    PKGDLL -.只编译期依赖 (Private=false).-> JOBPACK
+    PKGDLL -.只编译期依赖 (Private=false).-> JOBS
 
     classDef host fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
     classDef path fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
@@ -113,4 +114,4 @@ flowchart TB
     class LOADER,SIG,NOCOMPILE,ALC,MOCK,OVR,PALC,PKGDLL,SIM path
     class ENTRY,BUILD,REGISTER,MANUAL,G1,G2,G3,GEN,APP,PIPE core
     class MIF,MIMPL,FFXIV,FACE,LEDGER,PORT,OBJ mem
-    class CONTRACTS,JOBPACK,SCRIPTING,IMGUIEX,ACRS proj
+    class CONTRACTS,JOBS,SCRIPTING,IMGUIEX,ACRS proj

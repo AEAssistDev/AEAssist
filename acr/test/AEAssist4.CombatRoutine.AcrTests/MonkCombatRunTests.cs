@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
-using AEAssist4.JobPack;
+using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +14,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>通过宿主动态加载武僧职业包与 MonkAI，验证身形功力、震脚必杀技、团辅、时间轴、减伤与标准命令。</summary>
+/// <summary>通过宿主动态加载武僧职业定义与 MonkAI，验证身形功力、震脚必杀技、团辅、时间轴、减伤与标准命令。</summary>
 [Collection(CoreLoggerSinkCollection.Name)]
 public sealed class MonkCombatRunTests
 {
@@ -72,199 +72,129 @@ public sealed class MonkCombatRunTests
     [InlineData(100, new uint[] { DragonKickId, TwinSnakesId, DemolishId }, true)]
     public void LevelSyncChoosesAvailableFormComboAndBurstActions(byte level, uint[] expected, bool expectBurst)
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
-        {
-            var world = World(level);
-            if (level >= 50)
-                world.PutOnRecast(PerfectBalanceId, 0);
-            var attempts = Run(world, 10_000);
-            var formGcds = attempts.Where(a => a.ActualId is BootshineId or TrueStrikeId or SnapPunchId
-                or DragonKickId or TwinSnakesId or DemolishId or LeapingOpoId or RisingRaptorId or PouncingCoeurlId);
-            Assert.Equal(expected, formGcds.Take(expected.Length).Select(a => a.ActualId));
+        var world = World(level);
+        if (level >= 50)
+            world.PutOnRecast(PerfectBalanceId, 0);
+        var attempts = Run(world, 10_000);
+        var formGcds = attempts.Where(a => a.ActualId is BootshineId or TrueStrikeId or SnapPunchId
+            or DragonKickId or TwinSnakesId or DemolishId or LeapingOpoId or RisingRaptorId or PouncingCoeurlId);
+        Assert.Equal(expected, formGcds.Take(expected.Length).Select(a => a.ActualId));
 
-            var hasRof = attempts.Any(a => a.ActualId == RiddleOfFireId);
-            var hasBh = attempts.Any(a => a.ActualId == BrotherhoodId);
-            Assert.Equal(expectBurst, hasRof && hasBh);
-        }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+        var hasRof = attempts.Any(a => a.ActualId == RiddleOfFireId);
+        var hasBh = attempts.Any(a => a.ActualId == BrotherhoodId);
+        Assert.Equal(expectBurst, hasRof && hasBh);
     }
 
     [Fact]
     public void FuryStacksAlternateBetweenBuildersAndSpenders()
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
-        {
-            var world = World(100);
-            world.SetStatuses([new(world.Player.ObjectId, FormlessFistStatus, world.Player.ObjectId, 30_000, 1)]);
-            world.PutOnRecast(PerfectBalanceId, 0);
-            world.PutOnRecast(RiddleOfFireId, 0);
-            world.PutOnRecast(BrotherhoodId, 0);
-            world.PutOnRecast(RiddleOfWindId, 0);
+        var world = World(100);
+        world.SetStatuses([new(world.Player.ObjectId, FormlessFistStatus, world.Player.ObjectId, 30_000, 1)]);
+        world.PutOnRecast(PerfectBalanceId, 0);
+        world.PutOnRecast(RiddleOfFireId, 0);
+        world.PutOnRecast(BrotherhoodId, 0);
+        world.PutOnRecast(RiddleOfWindId, 0);
 
-            var attempts = Run(world, 14_500);
-            var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId).ToArray();
+        var attempts = Run(world, 14_500);
+        var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId).ToArray();
 
-            // 第 1 轮：双龙脚 -> 双掌打 -> 破碎拳（积攒 1/1/2 功力）
-            // 第 2 轮：猿舞连击 -> 龙颚正拳 -> 豹袭崩拳（消耗 1/1/1 功力）
-            Assert.Equal(
-                new[] { DragonKickId, TwinSnakesId, DemolishId, LeapingOpoId, RisingRaptorId, PouncingCoeurlId },
-                gcds.Take(6));
-        }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+        // 第 1 轮：双龙脚 -> 双掌打 -> 破碎拳（积攒 1/1/2 功力）
+        // 第 2 轮：猿舞连击 -> 龙颚正拳 -> 豹袭崩拳（消耗 1/1/1 功力）
+        Assert.Equal(
+            new[] { DragonKickId, TwinSnakesId, DemolishId, LeapingOpoId, RisingRaptorId, PouncingCoeurlId },
+            gcds.Take(6));
     }
 
     [Fact]
     public void PerfectBalanceBuildsLunarSolarAndPhantomRushInSequence()
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
-        {
-            var world = World(100);
-            var attempts = Run(world, 85_000);
+        var world = World(100);
+        var attempts = Run(world, 85_000);
 
-            var elixirIndex = Array.FindIndex(attempts, a => a.ActualId == ElixirBurstId);
-            var phoenixIndex = Array.FindIndex(attempts, a => a.ActualId == RisingPhoenixId);
-            var phantomIndex = Array.FindIndex(attempts, a => a.ActualId == PhantomRushId);
+        var elixirIndex = Array.FindIndex(attempts, a => a.ActualId == ElixirBurstId);
+        var phoenixIndex = Array.FindIndex(attempts, a => a.ActualId == RisingPhoenixId);
+        var phantomIndex = Array.FindIndex(attempts, a => a.ActualId == PhantomRushId);
 
-            Assert.True(elixirIndex >= 0, "Expected Elixir Burst to execute.");
-            Assert.True(phoenixIndex > elixirIndex, "Expected Rising Phoenix after Elixir Burst.");
-            Assert.True(phantomIndex > phoenixIndex, "Expected Phantom Rush after both Lunar and Solar Nadi are open.");
-            Assert.Contains(attempts, a => a.ActualId == FiresReplyId);
-            Assert.Contains(attempts, a => a.ActualId == WindsReplyId);
-        }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+        Assert.True(elixirIndex >= 0, "Expected Elixir Burst to execute.");
+        Assert.True(phoenixIndex > elixirIndex, "Expected Rising Phoenix after Elixir Burst.");
+        Assert.True(phantomIndex > phoenixIndex, "Expected Phantom Rush after both Lunar and Solar Nadi are open.");
+        Assert.Contains(attempts, a => a.ActualId == FiresReplyId);
+        Assert.Contains(attempts, a => a.ActualId == WindsReplyId);
     }
 
     [Fact]
     public void ChakraSpenderFiresForbiddenChakraAtFiveAndEnlightenmentInAoe()
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
+        var single = World(100, enemies: 1);
+        single.SetGauge(new(JobGaugeKind.Monk, 1, null)
         {
-            var single = World(100, enemies: 1);
-            single.SetGauge(new(JobGaugeKind.Monk, 1, null)
-            {
-                Monk = new(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
-            });
-            var singleAttempts = Run(single, 3_000);
-            Assert.Contains(singleAttempts, a => a.ActualId == ForbiddenChakraId && a.TargetObjectId == Enemy);
+            Monk = new(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
+        });
+        var singleAttempts = Run(single, 3_000);
+        Assert.Contains(singleAttempts, a => a.ActualId == ForbiddenChakraId && a.TargetObjectId == Enemy);
 
-            var aoe = World(100, enemies: 4);
-            aoe.SetGauge(new(JobGaugeKind.Monk, 1, null)
-            {
-                Monk = new(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
-            });
-            var aoeAttempts = Run(aoe, 3_000);
-            Assert.Contains(aoeAttempts, a => a.ActualId == EnlightenmentId);
-            Assert.Contains(aoeAttempts, a => a.ActualId == ShadowOfTheDestroyerId);
-        }
-        finally
+        var aoe = World(100, enemies: 4);
+        aoe.SetGauge(new(JobGaugeKind.Monk, 1, null)
         {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+            Monk = new(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
+        });
+        var aoeAttempts = Run(aoe, 3_000);
+        Assert.Contains(aoeAttempts, a => a.ActualId == EnlightenmentId);
+        Assert.Contains(aoeAttempts, a => a.ActualId == ShadowOfTheDestroyerId);
     }
 
     [Fact]
     public void DisablingFrameworkAoeKeepsMonkOnSingleTargetInAPack()
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
+        var attempts = RunWithFrames(World(100, enemies: 4), 12_000, (_, elapsed) =>
         {
-            var attempts = RunWithFrames(World(100, enemies: 4), 12_000, (_, elapsed) =>
-            {
-                if (elapsed == 100)
-                    App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
-            });
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
 
-            Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId
-                or FourPointFuryId or RockbreakerId or EnlightenmentId
-                or ElixirBurstId or RisingPhoenixId or PhantomRushId or FiresReplyId or WindsReplyId);
-            Assert.Contains(attempts, a => a.ActualId is DragonKickId or LeapingOpoId);
-        }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+        Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId
+            or FourPointFuryId or RockbreakerId or EnlightenmentId
+            or ElixirBurstId or RisingPhoenixId or PhantomRushId or FiresReplyId or WindsReplyId);
+        Assert.Contains(attempts, a => a.ActualId is DragonKickId or LeapingOpoId);
     }
 
     [Fact]
     public void PrePullMeditationFormShiftAndCountdownPullExecuteInOrder()
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
-        {
-            var world = World(100);
-            world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 6_000 });
+        var world = World(100);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 6_000 });
 
-            var attempts = Run(world, 6_500, ("countdown-pull", true));
-            Assert.Contains(attempts, a => a.ActualId == EnlightenedMeditationId && a.SubmittedAtMs < 6_000);
-            Assert.Contains(attempts, a => a.ActualId == FormShiftId && a.SubmittedAtMs < 6_000);
-            Assert.Contains(attempts, a => a.ActualId == DragonKickId && a.SubmittedAtMs is >= 5_500 and < 6_000);
-        }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+        var attempts = Run(world, 6_500, ("countdown-pull", true));
+        Assert.Contains(attempts, a => a.ActualId == EnlightenedMeditationId && a.SubmittedAtMs < 6_000);
+        Assert.Contains(attempts, a => a.ActualId == FormShiftId && a.SubmittedAtMs < 6_000);
+        Assert.Contains(attempts, a => a.ActualId == DragonKickId && a.SubmittedAtMs is >= 5_500 and < 6_000);
     }
 
     [Fact]
     public void TimelineFightEndUsesSixSidedStarOnFinalGcd()
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
+        var world = World(100);
+        world.SetGauge(new(JobGaugeKind.Monk, 1, null)
         {
-            var world = World(100);
-            world.SetGauge(new(JobGaugeKind.Monk, 1, null)
-            {
-                Monk = new(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
-            });
-            world.PutOnRecast(PerfectBalanceId, 0);
-            world.PutOnRecast(RiddleOfFireId, 0);
-            world.PutOnRecast(BrotherhoodId, 0);
-            world.PutOnRecast(RiddleOfWindId, 0);
-            world.SetEncounter(world.Encounter with { CombatElapsedMs = 100_000 });
+            Monk = new(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
+        });
+        world.PutOnRecast(PerfectBalanceId, 0);
+        world.PutOnRecast(RiddleOfFireId, 0);
+        world.PutOnRecast(BrotherhoodId, 0);
+        world.PutOnRecast(RiddleOfWindId, 0);
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 100_000 });
 
-            var schedule = new TimelineSchedule(
-                lengthMs: 102_000,
-                segments: [],
-                dotBlacklist: [],
-                targets: [],
-                burstWindows: []);
+        var schedule = new TimelineSchedule(
+            lengthMs: 102_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: []);
 
-            var attempts = RunWithTimeline(world, schedule, 2_000, (scenario, elapsed) =>
-                scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 100_000 + elapsed }));
+        var attempts = RunWithTimeline(world, schedule, 2_000, (scenario, elapsed) =>
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 100_000 + elapsed }));
 
-            Assert.Contains(attempts, a => a.ActualId == SixSidedStarId && a.TargetObjectId == Enemy);
-        }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+        Assert.Contains(attempts, a => a.ActualId == SixSidedStarId && a.TargetObjectId == Enemy);
     }
 
     [Theory]
@@ -278,176 +208,131 @@ public sealed class MonkCombatRunTests
         bool feintCovered,
         string? expected)
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
+        InRotation(World(100), (_, loaded) =>
         {
-            InRotation(World(100), (_, loaded) =>
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is FeintId or RiddleOfEarthId or MantraId);
+            var frame = default(CombatFrame) with
             {
-                var rotation = loaded.Rotation;
-                var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is FeintId or RiddleOfEarthId or MantraId);
-                var frame = default(CombatFrame) with
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
                 {
-                    Header = new(500, 1, 1),
-                    Player = default(PlayerSnapshot) with
+                    JobId = JobId.Monk, IsDead = false, ObjectId = 1, Level = 100,
+                    PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
+                },
+                Party = new[]
+                {
+                    new PartyMemberSnapshot(2, 20, JobId.WhiteMage, 100, 100_000, 100_000, 10_000, 10_000, false)
                     {
-                        JobId = JobId.Monk, IsDead = false, ObjectId = 1, Level = 100,
-                        PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
-                    },
-                    Party = new[]
-                    {
-                        new PartyMemberSnapshot(2, 20, JobId.WhiteMage, 100, 100_000, 100_000, 10_000, 10_000, false)
-                        {
-                            PositionYalms = new Vector3(3, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
-                        }
-                    },
-                    Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
-                    EnemyList = new(Availability.Available, new[] { new EnemyListEntry(Enemy, 0) }),
-                    Statuses = feintCovered ? new[] { new StatusSnapshot(Enemy, FeintStatus, 11, 5_000, 1) } : Array.Empty<StatusSnapshot>(),
-                    ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
-                    {
-                        ActionKey = entry.Key,
-                        Availability = Availability.Available,
-                        CanonicalId = entry.CanonicalId,
-                        ResolvedId = entry.CanonicalId,
-                        IsUnlocked = true,
-                        IsUsable = !(entry.CanonicalId == RiddleOfEarthId && roeOnCd)
-                    }).ToArray()
-                };
+                        PositionYalms = new Vector3(3, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
+                    }
+                },
+                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
+                EnemyList = new(Availability.Available, new[] { new EnemyListEntry(Enemy, 0) }),
+                Statuses = feintCovered ? new[] { new StatusSnapshot(Enemy, FeintStatus, 11, 5_000, 1) } : Array.Empty<StatusSnapshot>(),
+                ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
+                {
+                    ActionKey = entry.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = entry.CanonicalId,
+                    ResolvedId = entry.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = !(entry.CanonicalId == RiddleOfEarthId && roeOnCd)
+                }).ToArray()
+            };
 
-                var action = rotation.ResolveMitigation(frame, new MitigationRequest(Enemy, 1000, 2_500), 1);
-                Assert.Equal(expected, action?.ActionKey.Value);
-                return true;
-            });
-        }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+            var action = rotation.ResolveMitigation(frame, new MitigationRequest(Enemy, 1000, 2_500), 1);
+            Assert.Equal(expected, action?.ActionKey.Value);
+            return true;
+        });
     }
 
     [Fact]
     public void StandardizedCommandsAndOverlayPanesWork()
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        EnsureMonkJobPackRegistered();
-        try
+        var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
+        var assemblyPath = Path.Combine(packageDir, "MonkAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var rotation = package.CreateRotation(info.RotationId);
+        var pack = JobCatalog.For(JobId.Monk)!;
+        var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
+        var frozen = rotation.Freeze();
+
+        string[] expectedCommands = ["mit.party.feint", "mit.party.mantra", "mit.self.riddle_of_earth", "util.true_north", "util.anti_kb"];
+        foreach (var cmd in expectedCommands)
         {
-            var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
-            var assemblyPath = Path.Combine(packageDir, "MonkAI.dll");
-            Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
-
-            var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
-            var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-            var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
-            var info = Assert.Single(package.GetRotations());
-            var rotation = package.CreateRotation(info.RotationId);
-            var pack = JobPackRegistry.For(JobId.Monk)!;
-            var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
-            var frozen = rotation.Freeze();
-
-            string[] expectedCommands = ["mit.party.feint", "mit.party.mantra", "mit.self.riddle_of_earth", "util.true_north", "util.anti_kb"];
-            foreach (var cmd in expectedCommands)
-            {
-                Assert.Contains(cmd, manifest.CommandNames);
-                Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler '{cmd}'.");
-            }
-
-            var harness = new HeadlessCombatHarness { NowMs = 5_000 };
-            harness.Player = new PlayerSnapshot(
-                1, JobId.Monk, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
-                IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-                IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
-            harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
-            harness.Entities.Clear();
-            harness.Entities.Add(new EntitySnapshot(7, 7, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 0.5f, 0f,
-                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null));
-            harness.ConfigureActions(frozen.ActionCatalog.Entries.Select(static e =>
-                new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
-
-            CombatFrame frame = default;
-            Assert.True(harness.Publish(f => frame = f));
-            var ctx = new NamedCommandContext(0, default);
-
-            Assert.Equal("feint", frozen.CommandHandlers["mit.party.feint"](frame, ctx).Intent.ActionKey.Value);
-            Assert.Equal("mantra", frozen.CommandHandlers["mit.party.mantra"](frame, ctx).Intent.ActionKey.Value);
-            Assert.Equal("riddle-of-earth", frozen.CommandHandlers["mit.self.riddle_of_earth"](frame, ctx).Intent.ActionKey.Value);
-            Assert.Equal("true-north", frozen.CommandHandlers["util.true_north"](frame, ctx).Intent.ActionKey.Value);
-            Assert.Equal("arms-length", frozen.CommandHandlers["util.anti_kb"](frame, ctx).Intent.ActionKey.Value);
-
-            Assert.NotNull(frozen.Ui);
-            var controlsPane = Assert.Single(frozen.Ui!.Panes, p => p.Kind == OverlayPaneKind.Controls);
-            var hotkeysPane = Assert.Single(frozen.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
-            Assert.Contains("auto-meditation", controlsPane.ItemKeys);
-            Assert.Contains("auto-form-shift", controlsPane.ItemKeys);
-            Assert.Contains("potion", controlsPane.ItemKeys);
-            Assert.Equal(5, hotkeysPane.ItemKeys.Count);
+            Assert.Contains(cmd, manifest.CommandNames);
+            Assert.True(frozen.CommandHandlers.ContainsKey(cmd), $"Missing command handler '{cmd}'.");
         }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
+
+        var harness = new HeadlessCombatHarness { NowMs = 5_000 };
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Monk, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+        harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+        harness.Entities.Clear();
+        harness.Entities.Add(new EntitySnapshot(7, 7, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null));
+        harness.ConfigureActions(frozen.ActionCatalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame frame = default;
+        Assert.True(harness.Publish(f => frame = f));
+        var ctx = new NamedCommandContext(0, default);
+
+        Assert.Equal("feint", frozen.CommandHandlers["mit.party.feint"](frame, ctx).Intent.ActionKey.Value);
+        Assert.Equal("mantra", frozen.CommandHandlers["mit.party.mantra"](frame, ctx).Intent.ActionKey.Value);
+        Assert.Equal("riddle-of-earth", frozen.CommandHandlers["mit.self.riddle_of_earth"](frame, ctx).Intent.ActionKey.Value);
+        Assert.Equal("true-north", frozen.CommandHandlers["util.true_north"](frame, ctx).Intent.ActionKey.Value);
+        Assert.Equal("arms-length", frozen.CommandHandlers["util.anti_kb"](frame, ctx).Intent.ActionKey.Value);
+
+        Assert.NotNull(frozen.Ui);
+        var controlsPane = Assert.Single(frozen.Ui!.Panes, p => p.Kind == OverlayPaneKind.Controls);
+        var hotkeysPane = Assert.Single(frozen.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+        Assert.Contains("auto-meditation", controlsPane.ItemKeys);
+        Assert.Contains("auto-form-shift", controlsPane.ItemKeys);
+        Assert.Contains("potion", controlsPane.ItemKeys);
+        Assert.Equal(5, hotkeysPane.ItemKeys.Count);
     }
 
     [Fact]
-    public void MonkJobPackExposesGaugeFieldsAndMatchingFactsHash()
+    public void MonkJobDefinitionExposesGaugeFieldsAndMatchingFactsHash()
     {
-        var hadMonk = JobPackRegistry.Has(JobId.Monk);
-        var pack = EnsureMonkJobPackRegistered();
-        try
+        var pack = JobCatalog.For(JobId.Monk)!;
+        Assert.Equal("monk", pack.Id);
+        Assert.Equal(JobId.Monk, pack.Job);
+        Assert.Equal(JobGaugeKind.Monk, pack.GaugeKind);
+
+        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Monk.MonkJobFacts")!;
+        var computed = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
+        Assert.Equal(computed, pack.FactsHash);
+
+        string[] expectedFields =
+        [
+            "chakra", "beastChakra1", "beastChakra2", "beastChakra3", "nadi",
+            "opoOpoFury", "raptorFury", "coeurlFury", "blitzRemainingMs"
+        ];
+        Assert.Equal(expectedFields, pack.World.CustomGaugeFields.Select(f => f.Name));
+        Assert.Equal(expectedFields, pack.Client.TimelineGaugeFields);
+
+        var model = pack.World.CreateGaugeModel();
+        model.SetPayload(new JobGaugePayload(JobGaugeKind.Monk, 1, null)
         {
-            Assert.Equal("monk", pack.Id);
-            Assert.Equal(JobId.Monk, pack.Job);
-            Assert.Equal(JobGaugeKind.Monk, pack.GaugeKind);
-
-            var factsType = pack.GetType().Assembly.GetType("AEAssist4.JobPack.Monk.MonkJobFacts")!;
-            var computed = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
-            Assert.Equal(computed, pack.FactsHash);
-
-            string[] expectedFields =
-            [
-                "chakra", "beastChakra1", "beastChakra2", "beastChakra3", "nadi",
-                "opoOpoFury", "raptorFury", "coeurlFury", "blitzRemainingMs"
-            ];
-            Assert.Equal(expectedFields, pack.World.CustomGaugeFields.Select(f => f.Name));
-            Assert.Equal(expectedFields, pack.Client.TimelineGaugeFields);
-
-            var model = pack.World.CreateGaugeModel();
-            model.SetPayload(new JobGaugePayload(JobGaugeKind.Monk, 1, null)
-            {
-                Monk = new MonkGauge(3, MonkBeastChakra.OpoOpo, MonkBeastChakra.Raptor, MonkBeastChakra.None, MonkNadi.Lunar, 1, 0, 2, 12_000)
-            });
-            Assert.True(model.TryReadCustomField(0, out var chakra) && chakra == 3);
-            Assert.True(model.TryReadCustomField(4, out var nadi) && nadi == 1);
-            Assert.True(model.TryReadCustomField(7, out var coeurlFury) && coeurlFury == 2);
-            Assert.True(model.TryWriteCustomField(0, 5));
-            Assert.False(model.TryWriteCustomField(0, 6));
-            var clone = model.Clone();
-            Assert.True(clone.TryReadCustomField(0, out var clonedChakra) && clonedChakra == 5);
-        }
-        finally
-        {
-            if (!hadMonk)
-                JobPackRegistry.Unregister(JobId.Monk);
-        }
-    }
-
-    internal static IJobPack EnsureMonkJobPackRegistered()
-    {
-        if (JobPackRegistry.For(JobId.Monk) is { } existing)
-            return existing;
-
-        var packPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, "MonkAI.jobpack.dll");
-        if (!File.Exists(packPath))
-            throw new FileNotFoundException("Built Monk JobPack assembly not found.", packPath);
-
-        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(packPath);
-        var packType = assembly.GetTypes().Single(t => typeof(IJobPack).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
-        var pack = (IJobPack)Activator.CreateInstance(packType)!;
-        JobPackRegistry.Register(pack);
-        return pack;
+            Monk = new MonkGauge(3, MonkBeastChakra.OpoOpo, MonkBeastChakra.Raptor, MonkBeastChakra.None, MonkNadi.Lunar, 1, 0, 2, 12_000)
+        });
+        Assert.True(model.TryReadCustomField(0, out var chakra) && chakra == 3);
+        Assert.True(model.TryReadCustomField(4, out var nadi) && nadi == 1);
+        Assert.True(model.TryReadCustomField(7, out var coeurlFury) && coeurlFury == 2);
+        Assert.True(model.TryWriteCustomField(0, 5));
+        Assert.False(model.TryWriteCustomField(0, 6));
+        var clone = model.Clone();
+        Assert.True(clone.TryReadCustomField(0, out var clonedChakra) && clonedChakra == 5);
     }
 
     internal static void InstallMonkPackage(string acrRootDirectory)
@@ -469,7 +354,7 @@ public sealed class MonkCombatRunTests
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)
     {
-        var pack = EnsureMonkJobPackRegistered();
+        var pack = JobCatalog.For(JobId.Monk)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Monk, Level = 100, Role = JobRole.MeleeDps });
         world.SetEncounter(world.Encounter with { CombatElapsedMs = 0, IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
@@ -558,8 +443,6 @@ public sealed class MonkCombatRunTests
         finally
         {
             core.Dispose();
-            JobPacks.RegisterAll();
-            EnsureMonkJobPackRegistered();
         }
     }
 
