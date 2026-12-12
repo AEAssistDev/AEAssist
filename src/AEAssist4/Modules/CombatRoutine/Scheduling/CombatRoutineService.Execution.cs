@@ -135,7 +135,12 @@ public sealed partial class CombatRoutineService
             return new(ContractErrorCode.TargetUnavailable, actual, null);
         }
 
-        return new(ContractErrorCode.None, actual, target.Target);
+        return new(ContractErrorCode.None, actual, target.Target)
+        {
+            // 读条动作的确认事件要等读条结束才来，截止时间必须加上它的读条时长，
+            // 否则长读条（复活、LB 等）会在读条中途被误判超时。
+            ExpectedCastTimeMs = _actions.GetCastTimeMs(actual)
+        };
     }
 
     // 目标型 GCD 可以通过游戏队列出手；地面动作直接使用坐标，没有原生排队路径。
