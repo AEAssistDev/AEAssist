@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 爆发技能团辅对齐率、风月/风花/彼岸花覆盖率及零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class SamuraiStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

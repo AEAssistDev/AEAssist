@@ -17,6 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 悔罪连击与调停团辅对齐率及零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class PaladinStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

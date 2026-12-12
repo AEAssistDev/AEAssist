@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 祖灵降临团辅对齐率、猛袭/疾速覆盖率及零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class ViperStrategyBenchmarkTests(ITestOutputHelper output)
 {
     private const ulong DummyId = 10;

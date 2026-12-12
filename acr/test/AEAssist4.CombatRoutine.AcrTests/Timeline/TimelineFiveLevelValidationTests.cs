@@ -539,6 +539,7 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public void L4AndAllLevelsPassWithControlledCSharpScriptsIncludingCheatsheetExamples()
     {
         var tempDir = CreateTempDir();

@@ -18,6 +18,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 星空平均 GCD、生物构想溢出及零预备浪费下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class PictomancerStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

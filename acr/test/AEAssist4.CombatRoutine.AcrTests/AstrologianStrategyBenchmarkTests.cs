@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 占卜/神谕/红王冠入团辅率、焚灼覆盖率、零抽卡/神谕过期与零失败下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class AstrologianStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

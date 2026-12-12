@@ -17,6 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 原初混沌与猛攻团辅对齐率、战场风暴覆盖率及零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class WarriorStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

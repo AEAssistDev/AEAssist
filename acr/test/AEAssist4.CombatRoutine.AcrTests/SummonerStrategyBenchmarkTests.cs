@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 亚灵神平均 GCD、以太超流与毁绝/奥义零浪费下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class SummonerStrategyBenchmarkTests(ITestOutputHelper output)
 {
     private const ulong DummyId = 10;

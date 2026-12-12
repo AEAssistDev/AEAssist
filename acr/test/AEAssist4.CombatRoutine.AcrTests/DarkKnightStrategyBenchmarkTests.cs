@@ -17,6 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 暗影使者与血溅团辅对齐率、暗黑覆盖率及零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class DarkKnightStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

@@ -17,6 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 检验 rPPS、团辅占比、魔法吐息/必灭之炎覆盖率、月之笛爆发对齐与零失败下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class BlueMageStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

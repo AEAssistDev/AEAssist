@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 必杀技（真空波/凤凰舞/梦幻斗舞）与 100 级爆发回应对齐率及零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class MonkStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

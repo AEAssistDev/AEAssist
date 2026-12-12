@@ -45,10 +45,14 @@
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1   # 按 git 改动推断：增量构建受影响工程 + 跑覆盖它们的测试
 #   -Scope host|acr|all   -Project <目录>   -Class <全限定类名>   -Method <全限定方法名>   -NoTest
+#   -Fast                 跳 `[Trait("suite","slow")]`（23 个策略基准类 + Timeline L4/Studio 重例，约省 25% 时长）
+#   -AllTests             关掉「只改一个职业包就只跑 *<Job>*Tests」的收窄
 #   -Full                 收尾门禁 = tools/gate/gate-run.ps1（Release、Rebuild、并行套件；默认 -Tier quick，配 -Configuration Release 跑 -Tier std，含 Perf & GC gate 与 Benchmark gate）
 ```
 
 屏幕输出 ≤40 行，完整构建/测试日志在 `artifacts/agent-logs/`。改到 `Directory.Build.props`、`.editorconfig`、Analyzers 时自动升级为 `all`。
+
+测试由 `.agents/scripts/run-tests.ps1` 分片起多个进程跑（xunit v3 进程内 runner，按类/方法按实测耗时装箱，`artifacts/test-runs/*.timings.json` 缓存耗时；默认 8 分片，ACR 全量 1277 例约 200s，串行约 19 分钟）。并发下偶发失败会自动用空闲进程隔离重试失败方法，只把仍然失败的结果算作失败。单独复跑一类/一片：`powershell -File .agents/scripts/run-tests.ps1 -Dll <测试 dll> -Class <类名> [ -Shards N ]`。
 
 ## 宿主工程
 

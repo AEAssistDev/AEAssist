@@ -184,6 +184,7 @@ public sealed class TimelineStudioServerTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public async Task ValidateEndpointHandlesValidMalformedL3AndL4Errors()
     {
         var ct = TestContext.Current.CancellationToken;

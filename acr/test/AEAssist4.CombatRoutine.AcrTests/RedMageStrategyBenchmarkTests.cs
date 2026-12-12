@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 零预备过期浪费及零动作失败下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class RedMageStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

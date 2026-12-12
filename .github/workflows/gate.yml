@@ -178,9 +178,15 @@ jobs:
 
       # 第 3 条：ACR 测试（五职业端到端场景、生命周期、UI 接线、时间轴与模拟器场景）。
       # 宿主对象走 ProjectReference（抽仓形态是宿主编译产物），与宿主测试无引用关系。
+      # 走分片 runner（与 tools/gate/gate-run.ps1 同一入口）：按类/方法起多个进程，1277 例 ~3 分钟。
+      # 单进程 `dotnet test` 串行要 ~19 分钟，是 gate 超时（30 分钟）的主要来源。
       - name: Test ACR
         shell: powershell
-        run: dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --no-build
+        run: |
+          $runnerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.agents/scripts/run-tests.ps1',
+            '-Dll', 'acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll')
+          & powershell @runnerArgs
+          exit $LASTEXITCODE
 
       # ACR 端到端加载与无头战斗烟雾自检。
       - name: Verify ACR

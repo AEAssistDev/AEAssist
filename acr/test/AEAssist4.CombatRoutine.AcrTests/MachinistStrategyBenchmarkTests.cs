@@ -18,6 +18,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 充能溢出上限及满 6 发野火。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class MachinistStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

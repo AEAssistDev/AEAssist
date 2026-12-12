@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 耀星密度、通晓溢出控制与零失败动作门禁。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class BlackMageStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

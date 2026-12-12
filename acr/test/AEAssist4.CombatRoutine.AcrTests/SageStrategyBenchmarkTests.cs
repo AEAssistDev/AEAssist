@@ -17,6 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 发炎 III 与心神风息入团辅率、均衡注药 III 覆盖率、蛇胆防溢出与零失败动作。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class SageStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

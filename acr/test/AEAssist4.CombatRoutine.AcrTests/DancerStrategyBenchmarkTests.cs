@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 零预备状态过期与零失败下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class DancerStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

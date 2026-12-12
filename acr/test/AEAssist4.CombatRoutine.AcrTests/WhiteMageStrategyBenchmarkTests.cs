@@ -17,6 +17,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 苦难之心与闪飒入团辅率、天辉覆盖率、零百合溢出与零神圣视线过期下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class WhiteMageStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

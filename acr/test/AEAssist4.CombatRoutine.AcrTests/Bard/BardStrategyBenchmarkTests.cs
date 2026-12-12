@@ -19,6 +19,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 爆发对齐率、战歌与 DoT 覆盖率及零预备/纷乱浪费下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class BardStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

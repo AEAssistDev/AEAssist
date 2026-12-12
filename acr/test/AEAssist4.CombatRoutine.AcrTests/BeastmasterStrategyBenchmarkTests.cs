@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// M1S（m1s）与 M2S 双目标（m2s）四类战斗场景，检验 rPPS、团辅占比、兽心协作链占比、兽笛陪伴率及零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class BeastmasterStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

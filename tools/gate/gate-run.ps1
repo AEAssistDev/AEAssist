@@ -164,9 +164,13 @@ if ($Tier -ne 'perf') {
         $group += StartGateProcess 'Timeline schema verify' 'dotnet' @(
             'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll', '--dir', 'test/AEAssist4.Simulation/Schedules')
 
-        # 用 `dotnet <dll>` 而非 apphost `.exe`：agent 沙箱内直接起 exe 会报 0xC0000142。
-        $group += StartGateProcess 'Test ACR' 'dotnet' @(
-            'acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll', '-automated', '-noColor')
+        # 分片跑：run-tests.ps1 用 xunit v3 进程内 runner 按类/方法切多进程（1277 例 ~19 分钟 -> ~3 分钟）。
+        # 单进程 `-automated` 串行是旧路径，只在排查分片问题时用 -Shards 1。
+        $acrTestArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repoRoot '.agents/scripts/run-tests.ps1'),
+            '-Dll', 'acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll')
+        # quick 档跳 `suite=slow`（23 个策略基准类 + Timeline L4/Studio 重例，~25% 时长）；std/full 全跑。
+        if ($Tier -eq 'quick') { $acrTestArgs += @('-TraitNot', 'suite=slow') }
+        $group += StartGateProcess 'Test ACR' 'powershell' $acrTestArgs
     }
 
     if ($runHost) {

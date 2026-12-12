@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 百雷铳与天理人道对齐率及零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class NinjaStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

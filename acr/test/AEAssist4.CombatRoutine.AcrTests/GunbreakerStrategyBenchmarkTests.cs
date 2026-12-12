@@ -18,6 +18,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 续剑防吞与零失败动作下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class GunbreakerStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

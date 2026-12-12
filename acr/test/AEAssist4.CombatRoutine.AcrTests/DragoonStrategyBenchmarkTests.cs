@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 龙枪覆盖率、零预备状态过期与零失败下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class DragoonStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

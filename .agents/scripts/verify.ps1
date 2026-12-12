@@ -27,6 +27,10 @@ param(
     [string]$Configuration = 'Debug',
     [switch]$NoTest,
     [switch]$Full,
+    # 跳 `suite=slow`（23 个策略基准类 + Timeline L4/Studio 重例）：内循环再快 ~25%。
+    [switch]$Fast,
+    # 关掉「只改某个职业包就只跑该职业测试」的收窄，跑 ACR 全量。
+    [switch]$AllTests,
     [int]$MaxLines = 25
 )
 
@@ -124,6 +128,23 @@ else {
     }
 }
 
+# 只改一个职业包（`AEAssist4.JobPack.X` / `AEAssist.ACR.XAI`）时把 ACR 套件收窄到 `*X*Tests`：
+# 内循环从 1277 例降到该职业的几十例。共享库/宿主/工具改动不触发收窄。
+$jobHint = $null
+if (-not $AllTests -and -not $Class -and -not $global -and $changedProj.Count -gt 0) {
+    $jobs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $jobScoped = $true
+    foreach ($p in $changedProj) {
+        $rel = Rel $p
+        $job = $null
+        if ($rel -match '^acr/src/AEAssist4\.JobPack\.([A-Za-z]+)[./]') { $job = $Matches[1] }
+        elseif ($rel -match '^acr/src/AEAssist\.ACR\.([A-Za-z]+)AI[/.]') { $job = $Matches[1] }
+        if (-not $job -or $job -in @('Contracts', 'Common')) { $jobScoped = $false; break }
+        [void]$jobs.Add($job)
+    }
+    if ($jobScoped -and $jobs.Count -eq 1) { $jobHint = @($jobs)[0] }
+}
+
 $buildList = New-Object System.Collections.Generic.List[string]
 if ($NoTest -and $changedProj.Count -gt 0 -and -not $global -and $Scope -eq 'auto') {
     # 只构建：直接构建改动工程本身，不必拉上覆盖它的测试工程。
@@ -172,7 +193,7 @@ if ($failed -or $NoTest -or $runTests.Count -eq 0) {
     exit $(if ($failed) { 1 } else { 0 })
 }
 
-# ── 测试（xunit v3 进程内 runner） ─────────────────────────────────────────
+# ── 测试（分片 xunit v3 进程内 runner，见 run-tests.ps1） ─────────────────
 try {
     $probe = Join-Path $env:TEMP ("ae4probe-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $probe -ErrorAction Stop | Out-Null
@@ -189,24 +210,24 @@ foreach ($k in $runTests) {
     # 用 `dotnet <dll>` 而不是 apphost exe：agent 沙箱里直接启 exe 会报 0xC0000142（DLL 初始化失败）。
     $dll = Join-Path (Split-Path $proj -Parent) "bin\x64\$Configuration\$name.dll"
     $log = Join-Path $logDir "$stamp-test-$name.log"
-    $args2 = @('-noColor')
-    if ($Class) { $args2 += @('-class', $Class) }
-    if ($Method) { $args2 += @('-method', $Method) }
-    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $runner = Join-Path $PSScriptRoot 'run-tests.ps1'
+    $runnerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $runner, '-Dll', $dll)
+    if ($Class) { $runnerArgs += @('-Class', $Class) }
+    if ($Method) { $runnerArgs += @('-Method', $Method) }
+    if ($k -eq 'acr' -and $jobHint -and -not $Class) {
+        $runnerArgs += @('-Class', "*$jobHint*Tests")
+        Write-Host ("note : narrowed ACR suite to *{0}*Tests (only that job pack changed; -AllTests to override)" -f $jobHint)
+    }
+    if ($Fast) { $runnerArgs += @('-TraitNot', 'suite=slow') }
     $ErrorActionPreference = 'Continue'
-    & dotnet $dll @args2 *> $log
+    $out = @(& powershell @runnerArgs 2>&1 | ForEach-Object { [string]$_ })
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    $lines = @(Get-Content $log)
-    $summary = [string]($lines | Where-Object { $_ -match 'Total:\s*\d+' } | Select-Object -Last 1)
-    Write-Host ("test  {0,-48} {1} {2,4}s  {3}" -f $name, $(if ($code -eq 0) { 'ok  ' } else { 'FAIL' }), [int]$sw.Elapsed.TotalSeconds, ($summary -replace '^\s+', ''))
+    $out | Set-Content -LiteralPath $log
+    $out | Where-Object { $_ -match '^(test |  )' } | ForEach-Object { Write-Host $_ }
     if ($code -ne 0) {
         $failed = $true
-        $fails = @($lines | Where-Object { $_ -match '\[FAIL\]' } | ForEach-Object { $_.Trim() } | Sort-Object -Unique)
-        $fails | Select-Object -First $MaxLines | ForEach-Object { Write-Host "  $_" }
-        if ($fails.Count -gt $MaxLines) { Write-Host "  ... $($fails.Count - $MaxLines) more" }
-        if (-not $fails.Count) { $lines | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" } }
-        Write-Host "  log: $(Rel $log)  (search '[FAIL]' for stack traces)"
+        Write-Host "  log: $(Rel $log)"
     }
 }
 

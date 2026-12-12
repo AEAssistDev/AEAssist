@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 神秘环团队增伤收益、死亡烙印覆盖率、零预备过期与零失败下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class ReaperStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;

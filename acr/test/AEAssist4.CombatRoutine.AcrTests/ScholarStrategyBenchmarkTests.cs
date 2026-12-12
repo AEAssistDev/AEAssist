@@ -16,6 +16,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// 连环计入团辅率、蛊毒法覆盖率与零失败提交下限。
 /// </summary>
 [Collection(CoreLoggerSinkCollection.Name)]
+[Trait("suite", "slow")]
 public sealed class ScholarStrategyBenchmarkTests
 {
     private const ulong DummyId = 10;
