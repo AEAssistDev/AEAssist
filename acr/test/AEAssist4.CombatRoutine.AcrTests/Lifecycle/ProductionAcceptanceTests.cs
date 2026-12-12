@@ -44,6 +44,7 @@ public sealed class ProductionAcceptanceTests
     // 全职业生产包（诗人/机工/白魔/战士）可回收 ALC 装载、运行、热重载与卸载回收防泄漏门禁。
     [Theory]
     [InlineData("BardAI", "AEAssist.ACR.BardAI", "ai.bard", JobId.Bard)]
+    [InlineData("PictomancerAI", "AEAssist.ACR.PictomancerAI", "ai.pct", JobId.Pictomancer)]
     [InlineData("MachinistAI", "AEAssist.ACR.MachinistAI", "ai.mch", JobId.Machinist)]
     [InlineData("WhiteMageAI", "AEAssist.ACR.WhiteMageAI", "ai.whm", JobId.WhiteMage)]
     [InlineData("WarriorAI", "AEAssist.ACR.WarriorAI", "ai.war", JobId.Warrior)]
@@ -769,6 +770,7 @@ public sealed class ProductionAcceptanceTests
         Assert.Equal(new RotationId(expectedRotationId), initial.Identity.RotationId);
         Assert.True(fixture.Manager.SelectRotationByKey(initial.Key));
 
+        AssertMitigationSupport(initial, job);
         var initialAssembly = fixture.GetCallbackAssembly(initial.SessionKey);
         Assert.Same(typeof(IRoutinePackage).Assembly, initialAssembly.GetReferencedAssemblies()
             .Select(Assembly.Load).Single(assembly => assembly.GetName().Name == typeof(IRoutinePackage).Assembly.GetName().Name));
@@ -787,6 +789,7 @@ public sealed class ProductionAcceptanceTests
         Assert.Equal(new PackageId(expectedPackageId), reloaded.Identity.PackageId);
         Assert.Equal(new RotationId(expectedRotationId), reloaded.Identity.RotationId);
         Assert.NotEqual(initialSessionKey, reloaded.SessionKey);
+        AssertMitigationSupport(reloaded, job);
 
         var reloadedAssembly = fixture.GetCallbackAssembly(reloaded.SessionKey);
         var reloadedContext = new WeakReference(AssemblyLoadContext.GetLoadContext(reloadedAssembly)!);
@@ -802,9 +805,20 @@ public sealed class ProductionAcceptanceTests
         return (initialContext, reloadedContext);
     }
 
+    private static void AssertMitigationSupport(LoadedRotation loaded, JobId job)
+    {
+        Assert.True(loaded.Rotation.SupportsMitigation, loaded.FolderName);
+        if (job is JobId.Paladin or JobId.Warrior or JobId.DarkKnight or JobId.Gunbreaker)
+        {
+            Assert.True(loaded.Rotation.SupportsTankBusterMitigation, loaded.FolderName);
+            Assert.True(loaded.Rotation.IncludePartyTankBusterTargets, loaded.FolderName);
+        }
+    }
+
     private static PackageSessionTests.TestPackage PackageFor(string folder) => folder switch
     {
         "BardAI" => PackageSessionTests.TestPackage.FromAi(),
+        "PictomancerAI" => PackageSessionTests.TestPackage.FromPictomancer(),
         "MachinistAI" => PackageSessionTests.TestPackage.FromMachinist(),
         "WhiteMageAI" => PackageSessionTests.TestPackage.FromWhiteMage(),
         "WarriorAI" => PackageSessionTests.TestPackage.FromWarrior(),

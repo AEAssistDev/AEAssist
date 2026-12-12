@@ -241,10 +241,26 @@ public sealed class BeastmasterCombatRunTests
         Assert.NotNull(borrowMit);
         Assert.Equal("borrow", borrowMit!.Value.ActionKey.Value);
 
-        var beastTechFrame = BuildFrameForPack(frozen.ActionCatalog, InstinctBeastStatusId);
-        var beastTechMit = frozen.Mitigation!(beastTechFrame, new StubCallbackContext(), request);
-        Assert.NotNull(beastTechMit);
-        Assert.Equal("beast-tech", beastTechMit!.Value.ActionKey.Value);
+        var beastTechFrame = BuildFrameForPack(frozen.ActionCatalog, InstinctBeastStatusId) with
+        {
+            AutoMitigationEnabled = true,
+            ExecutionWindow = default(ExecutionWindow) with { CanSubmitGcd = true }
+        };
+        var gcd = frozen.ResolverHandlers[Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Gcd).Key];
+        var context = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["auto-capture"] = SettingValue.FromBool(false),
+            ["auto-beast-tech"] = SettingValue.FromBool(false)
+        });
+        // 借用后宿主已将本次机制去重，不依赖第二次回调。
+        var followUp = gcd(beastTechFrame, context);
+        Assert.Equal("beast-tech", followUp.Intent.ActionKey.Value);
+        Assert.Equal(ActionKind.Gcd, followUp.Intent.Kind);
+        Assert.Null(frozen.Mitigation(beastTechFrame, context, request));
+        Assert.Equal("beast-tech", gcd(beastTechFrame, context).Intent.ActionKey.Value);
+        Assert.NotEqual("beast-tech", gcd(beastTechFrame with { AutoMitigationEnabled = false }, context).Intent.ActionKey.Value);
+        var late = beastTechFrame with { Header = new(request.ImpactAtMs - 500, 1, 1) };
+        Assert.NotEqual("beast-tech", gcd(late, context).Intent.ActionKey.Value);
 
         Assert.NotNull(pack);
     }

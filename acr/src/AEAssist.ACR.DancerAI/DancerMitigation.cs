@@ -44,7 +44,10 @@ internal static class DancerMitigation
             && FrameQuery.OwnedStatusRemaining(frame, self, ImprovisedFinishStatus) is not > 0
             && DancerPolicy.CanStartImprovisation(frame))
         {
-            return new(Improvisation.Key, ActionTarget.Self);
+            return new(Improvisation.Key, ActionTarget.Self)
+            {
+                IsPreparation = MitigationTiming.CanFollowUp(frame.ExecutionWindow, remaining)
+            };
         }
 
         if (level >= CuringWaltzLevel

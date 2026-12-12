@@ -21,6 +21,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     private const uint DefaultLucidMpThreshold = 6_500;
 
     private readonly AcrTimelineView _timeline = new();
+    public BlueMageMitigation Mitigation { get; } = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
 
@@ -37,6 +38,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     public void Reset()
     {
         _timeline.Reset();
+        Mitigation.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
         WaxingActive = false;
@@ -53,6 +55,8 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timeline.Refresh(timelineSource);
         var inCombat = frame.Encounter.InCombat == true;
+        if (!inCombat || !frame.AutoMitigationEnabled || frame.Player.IsDead == true || frame.Encounter.DutyState != DutyState.InProgress)
+            Mitigation.Reset();
         if (inCombat && !_inCombat)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;
         else if (!inCombat)
@@ -149,6 +153,9 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
         if (healEnabled && waxingLeft == 0 && BlueMageHealing.SelectRaiseGcd(frame) is { } raise)
             return raise;
+
+        if (!forecast && Mitigation.ShouldUseGobskin(frame))
+            return IntentBuild.Gcd(Gobskin.Key, ActionTarget.Self);
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
             return ResolverResult.NoDecision;

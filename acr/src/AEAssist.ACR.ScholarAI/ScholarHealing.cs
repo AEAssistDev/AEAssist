@@ -178,7 +178,7 @@ internal static class ScholarHealing
         if (isMultiHit)
         {
             if (impact < 18_000 && !seraphActive && Ready(frame, SummonSeraph))
-                return new(SummonSeraph.Key, ActionTarget.Self);
+                return PrepareSeraph(frame, impact);
             if (impact < 15_000 && seraphActive && Ready(frame, Consolation) && !HasStatus(frame, self, SeraphicVeilStatus, impact))
                 return new(Consolation.Key, ActionTarget.Self);
             if (impact < 14_000 && Ready(frame, SacredSoil) && !HasStatus(frame, self, SacredSoilAuraStatus, impact)
@@ -208,12 +208,18 @@ internal static class ScholarHealing
         if (request.Severity != TimelineEventSeverity.Low && impact < 18_000 && Ready(frame, Expedient))
             return new(Expedient.Key, ActionTarget.Self);
         if (impact < 18_000 && !seraphActive && Ready(frame, SummonSeraph))
-            return new(SummonSeraph.Key, ActionTarget.Self);
+            return PrepareSeraph(frame, impact);
         if (impact < 15_000 && seraphActive && Ready(frame, Consolation) && !HasStatus(frame, self, SeraphicVeilStatus, impact))
             return new(Consolation.Key, ActionTarget.Self);
 
         return null;
     }
+
+    private static MitigationAction PrepareSeraph(ICombatFrame frame, long impact) =>
+        new(SummonSeraph.Key, ActionTarget.Self)
+        {
+            IsPreparation = MitigationTiming.CanFollowUp(frame.ExecutionWindow, impact)
+        };
 
     private static Vector3? MitigationCenter(ICombatFrame frame, ulong markedTarget)
     {

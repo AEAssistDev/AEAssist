@@ -335,18 +335,23 @@ public sealed class DancerCombatRunTests
             var frame = combat.Snapshot.LastFrame;
             var ctx = new TestCallbackContext();
 
-            var improvAction = frozen.Mitigation!(frame, ctx, new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
+            var request = new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 };
+            var improvAction = frozen.Mitigation!(frame, ctx, request);
             Assert.NotNull(improvAction);
             Assert.Equal("improvisation", improvAction!.Value.ActionKey.Value);
+            Assert.True(improvAction.Value.IsPreparation);
+            var late = request with { ImpactAtMs = frame.Header.SampledAtMs + 1_000 };
+            Assert.False(frozen.Mitigation(frame, ctx, late)?.IsPreparation);
 
             // 停手引导即兴表演期间遇到团伤时，自动减伤打断引导并补即兴表演结束套盾。
             world.SetEntities([Self(), PartyEntity(Ally(FirstAlly, 2, JobId.Warrior, JobRole.Tank))]);
             world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, ImprovisationStatus, world.Player.ObjectId, 12_000, 1)]);
             world.Advance(1_000);
             host.MockFramework.TriggerFrame();
-            var finishAction = frozen.Mitigation!(combat.Snapshot.LastFrame, ctx, new MitigationRequest(Enemy, 1, combat.Snapshot.LastFrame.Header.SampledAtMs + 2_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 });
+            var finishAction = frozen.Mitigation!(combat.Snapshot.LastFrame, ctx, request);
             Assert.NotNull(finishAction);
             Assert.Equal("improvised-finish", finishAction!.Value.ActionKey.Value);
+            Assert.False(finishAction.Value.IsPreparation);
             return 0;
         });
     }

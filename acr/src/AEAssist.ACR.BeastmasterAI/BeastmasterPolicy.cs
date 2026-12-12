@@ -45,10 +45,13 @@ internal static class BeastmasterPolicy
         return ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, BeastmasterDefense defense, AcrTimelineView? timeline = null)
     {
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
+
+        if (level >= BeastTechLevel && defense.ShouldUseBeastTech(frame) && Ready(frame, BeastTech))
+            return IntentBuild.Gcd(BeastTech.Key, ActionTarget.Self);
 
         var target = AttackTarget(frame);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;

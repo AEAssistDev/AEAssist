@@ -330,6 +330,15 @@ public sealed class ScholarCombatRunTests
             var multiHit = new MitigationRequest(0, 0, 4_000) { MarkerKind = DamageMarkerKind.MultiHitStack, MarkerTargetObjectId = ally.ObjectId };
             var multiAction = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, multiHit, combat.Snapshot.Epoch));
             Assert.Equal("summon-seraph", multiAction.ActionKey.Value);
+            Assert.True(multiAction.IsPreparation);
+            var summoned = frame with
+            {
+                Header = new(1_500, 1, 1),
+                JobGauge = new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 50, 20_000, ScholarDismissedFairy.None) { HasPet = true } }
+            };
+            var shield = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(summoned, multiHit, epoch));
+            Assert.Equal("consolation", shield.ActionKey.Value);
+            Assert.False(shield.IsPreparation);
 
             var stack = new MitigationRequest(0, 0, 4_000) { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = ally.ObjectId };
             var stackAction = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, stack, combat.Snapshot.Epoch));

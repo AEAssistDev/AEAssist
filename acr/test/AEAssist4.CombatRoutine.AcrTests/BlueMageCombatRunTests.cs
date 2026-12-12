@@ -201,7 +201,7 @@ public sealed class BlueMageCombatRunTests
         var world = CreateBlueMageWorld(80);
         InRotation(world, mitigate: true, heal: true, (_, combat, rotation) =>
         {
-            var entries = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is AddleId or 18304u or DiamondbackId or ExuviationId or 7559u);
+            var entries = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is AddleId or 18304u or DiamondbackId or ExuviationId or 7559u or 7561u);
             var enemy = Hostile(Enemy, 5).Snapshot;
             var frame = default(CombatFrame) with
             {
@@ -239,8 +239,32 @@ public sealed class BlueMageCombatRunTests
             var mit = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, combat.Snapshot.Epoch));
             Assert.Equal("addle", mit.ActionKey.Value);
 
-            Assert.All(rotation.NamedCommands, cmd => Assert.NotNull(cmd.Spec));
             var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var gcdFrame = frame with
+            {
+                AutoMitigationEnabled = true,
+                Encounter = default(EncounterSnapshot) with { InCombat = true, DutyState = DutyState.InProgress },
+                ExecutionWindow = default(ExecutionWindow) with { CanSubmitGcd = true }
+            };
+            Assert.NotEqual("gobskin", rotation.Resolve(gcdFrame, gcd, epoch).Intent.ActionKey.Value);
+            var stack = new MitigationRequest(0, 0, 4_000) { MarkerKind = DamageMarkerKind.Stack };
+            Assert.Null(rotation.ResolveMitigation(frame, stack, epoch));
+            var shield = rotation.Resolve(gcdFrame, gcd, epoch);
+            Assert.Equal("gobskin", shield.Intent.ActionKey.Value);
+            Assert.Equal(ActionKind.Gcd, shield.Intent.Kind);
+            Assert.NotEqual("gobskin", rotation.Resolve(gcdFrame with { AutoMitigationEnabled = false }, gcd, epoch).Intent.ActionKey.Value);
+            var late = gcdFrame with { Header = new(2_000, 1, 1) };
+            Assert.NotEqual("gobskin", rotation.Resolve(late, gcd, epoch).Intent.ActionKey.Value);
+
+            var weave = gcdFrame with { ExecutionWindow = default(ExecutionWindow) with { CanSubmitOgcd = true, GcdRemainingMs = 1_000 } };
+            var instant = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(weave, stack, epoch));
+            Assert.Equal("swiftcast", instant.ActionKey.Value);
+            Assert.NotEqual("gobskin", rotation.Resolve(late, gcd, epoch).Intent.ActionKey.Value);
+            var swift = late with { Statuses = new[] { new StatusSnapshot(frame.Player.ObjectId, 167, frame.Player.ObjectId, 9_000, 1) } };
+            Assert.Equal("gobskin", rotation.Resolve(swift, gcd, epoch).Intent.ActionKey.Value);
+
+            Assert.All(rotation.NamedCommands, cmd => Assert.NotNull(cmd.Spec));
             Assert.Equal(NamedCommandOutcome.Execute, rotation.InvokeNamedCommand(frame, "mit.party.addle", epoch).Outcome);
             Assert.Equal(NamedCommandOutcome.Execute, rotation.InvokeNamedCommand(frame, "mit.party.gobskin", epoch).Outcome);
             Assert.Equal(NamedCommandOutcome.Execute, rotation.InvokeNamedCommand(frame, "mit.self.diamondback", epoch).Outcome);

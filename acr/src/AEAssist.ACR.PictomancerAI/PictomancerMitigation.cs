@@ -8,7 +8,6 @@ namespace AEAssist.ACR.PictomancerAI;
 /// <summary>响应宿主识别的团伤，按昏乱、现成护盾与可用插槽选择减伤。</summary>
 internal static class PictomancerMitigation
 {
-    private const long MinimumConversionLeadMs = 1_600;
     private const long MitigationApplicationMs = 650;
 
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
@@ -35,7 +34,7 @@ internal static class PictomancerMitigation
 
         return new(TemperaCoat.Key, ActionTarget.Self)
         {
-            IsPreparation = canShieldParty && CanConvertBeforeImpact(frame.ExecutionWindow, remaining)
+            IsPreparation = canShieldParty && MitigationTiming.CanFollowUp(frame.ExecutionWindow, remaining)
         };
     }
 
@@ -52,12 +51,5 @@ internal static class PictomancerMitigation
                 && FrameQuery.HitboxDistanceYalms(frame.Player, ally) is <= TemperaGrassaRadius)
                 return true;
         return false;
-    }
-
-    private static bool CanConvertBeforeImpact(in ExecutionWindow window, long remaining)
-    {
-        var nextSlot = (window.WeaveLockBudgetMs ?? 600) + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
-        var earliest = window.RemainingWeaveCapacity >= 2 ? nextSlot : Math.Max(nextSlot, window.GcdRemainingMs ?? 0);
-        return remaining >= Math.Max(MinimumConversionLeadMs, earliest + MitigationApplicationMs);
     }
 }

@@ -311,6 +311,14 @@ public sealed class AstrologianCombatRunTests
             var request = new MitigationRequest(0, 0, 5_000) { MarkerKind = markerKind, MarkerTargetObjectId = 1 };
             var action = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, combat.Snapshot.Epoch));
             Assert.Equal(expectedKey, action.ActionKey.Value);
+            Assert.False(action.IsPreparation);
+            var withoutCollective = frame with
+            {
+                ActionStates = frame.ActionStates.ToArray().Where(e => e.CanonicalId != CollectiveUnconsciousId).ToArray()
+            };
+            var fallback = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(withoutCollective, request, combat.Snapshot.Epoch));
+            Assert.Equal(hasSuntouched ? "sun-sign" : "neutral-sect", fallback.ActionKey.Value);
+            Assert.Equal(!hasSuntouched, fallback.IsPreparation);
             return true;
         });
     }

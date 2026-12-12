@@ -222,7 +222,7 @@ internal static class AstrologianHealing
 
     public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!TryLevel(frame, out _))
+        if (!TryLevel(frame, out var level))
             return null;
 
         var impact = request.ImpactAtMs - frame.Header.SampledAtMs;
@@ -240,26 +240,19 @@ internal static class AstrologianHealing
         var isHeavy = isMultiHit || request.Severity is TimelineEventSeverity.High or TimelineEventSeverity.Lethal;
 
         // 宿主 Mitigation 管线只接受 oGCD 技能；GCD 预铺（大宇宙/阳星相位）在 Gcd 车道按时间轴前瞻处理。
-        if (isMultiHit)
-        {
-            if (impact < 15_000 && HasStatus(frame, self, SuntouchedStatus) && Ready(frame, SunSign))
-                return new(SunSign.Key, ActionTarget.Self);
-            if (impact < 10_000 && Ready(frame, CollectiveUnconscious))
-                return new(CollectiveUnconscious.Key, ActionTarget.Self);
-            if (impact < 20_000 && Ready(frame, NeutralSect))
-                return new(NeutralSect.Key, ActionTarget.Self);
-        }
-
         if (impact < 15_000 && HasStatus(frame, self, SuntouchedStatus) && Ready(frame, SunSign))
             return new(SunSign.Key, ActionTarget.Self);
         if (impact < 10_000 && Ready(frame, CollectiveUnconscious))
             return new(CollectiveUnconscious.Key, ActionTarget.Self);
-        if (isHeavy && impact < 20_000 && Ready(frame, NeutralSect))
-            return new(NeutralSect.Key, ActionTarget.Self);
-        if (impact < 10_000 && Ready(frame, CelestialOpposition))
+        if (!isHeavy && impact < 10_000 && Ready(frame, CelestialOpposition))
             return new(CelestialOpposition.Key, ActionTarget.Self);
-        if (request.Severity != TimelineEventSeverity.Low && impact < 20_000 && Ready(frame, NeutralSect))
-            return new(NeutralSect.Key, ActionTarget.Self);
+        if ((isHeavy || request.Severity != TimelineEventSeverity.Low) && impact < 20_000 && Ready(frame, NeutralSect))
+            return new(NeutralSect.Key, ActionTarget.Self)
+            {
+                IsPreparation = level >= SunSignLevel && MitigationTiming.CanFollowUp(frame.ExecutionWindow, impact)
+            };
+        if (isHeavy && impact < 10_000 && Ready(frame, CelestialOpposition))
+            return new(CelestialOpposition.Key, ActionTarget.Self);
 
         return null;
     }

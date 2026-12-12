@@ -37,7 +37,7 @@ public sealed class BlueMagePackageEntry : IRoutinePackage, ICombatRoutinePackag
             .Command(BlueMageCommands.CommandExuviation, BlueMageCommands.UtilCleanseExuviation, BlueMageCommands.SpecExuviation)
             .Command(BlueMageCommands.CommandSurecast, BlueMageCommands.UtilAntiKb, BlueMageCommands.SpecSurecast)
             .AoeTargeting(targeting.Select)
-            .Mitigation(BlueMageMitigation.Select)
+            .Mitigation(policy.Mitigation.Select)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.Observe(frame))
             .Resolver(ResolverLane.Gcd, "blue-mage-gcd", policy.Gcd)
