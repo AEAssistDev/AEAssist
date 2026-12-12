@@ -6,7 +6,7 @@
 
 - 装配：`SimulatorEnvironment` (`EnvironmentMember`/`AdapterVerdict`/`AdapterLedgerEntry`/`NarrowPortBinding`/`FrameworkUpdateSuppression`), `MockDalamudHost`
 - 对象视图 (`WorldGameObject.cs`)：`WorldGameObject`, `WorldCharacter`, `WorldBattleChara`, `WorldPlayerCharacter`, `WorldPartyMember`, `WorldObjects`, `WorldObjectFacts`, `WorldObjectReader`, `WorldCustomizeData`
-- Dalamud：`MockBuddyList`, `MockChatGui`, `MockClientState`, `MockCommandManager`, `MockCondition`, `MockDataManager`, `MockDebouncer`, `MockDutyState`, `MockFramework`, `MockGameInteropProvider`, `MockJobGauges`, `MockKeyState`, `MockManifest`, `MockObjectTable`, `MockPartyList`, `MockPlayerState`, `MockPluginInterface` (`MockSanitizer`), `MockPluginLog`, `MockTargetManager`, `MockTextureProvider`, `MockToastGui`, `MockUiBuilder`, `MockWindowHost`
+- Dalamud：`MockBuddyList`, `MockChatGui`, `MockClientState`, `MockCommandManager`, `MockCondition`, `MockDataManager`, `MockDebouncer`, `MockDtrBar`, `MockDutyState`, `MockFramework`, `MockGameInteropProvider`, `MockJobGauges`, `MockKeyState`, `MockManifest`, `MockObjectTable`, `MockPartyList`, `MockPlayerState`, `MockPluginInterface` (`MockSanitizer`), `MockPluginLog`, `MockTargetManager`, `MockTextureProvider`, `MockToastGui`, `MockUiBuilder`, `MockWindowHost`
 - MemApi：`MockMemApiData`, `MockMemApiDuty`, `MockMemApiIcon`, `MockMemApiJobGauge`, `MockTargetFacts`
 
 ## 环境面与替换边界

@@ -24,7 +24,7 @@
 
 ## 局部约定
 
-1. 每帧决策入口只有 `CombatRoutineFrameCoordinator`（优先级 5）；本模块唯一的另一个 `IFrameworkUpdate` 是 `Ui/RotationOverlayRenderer`（优先级 7，仅做布局节流落盘，不参与决策）。
+1. 每帧决策入口只有 `CombatRoutineFrameCoordinator`（优先级 5）。`Ui/RotationOverlayRenderer`（优先级 7，布局节流落盘）和 `Ui/CombatDtrBar`（优先级 8，刷新服务器信息栏）不参与决策。
 2. 调度链时间只来自帧；帧外 stop / reload / 换 scope 使用 `CombatScheduler._lastFrameMs`，不用 `IClock` 或 `TickCount64`。
 3. 执行门位于 `ObserveScope`…`LastFrame` 与 `RunLifecycle` 之后；任一门条件（`IsEnabled`、`IsDead`、`IsBetweenAreas`、`_auras.IsPlayerOccupied()`）不满足即返回且不调用 `OnUpdate`。
 4. 热重载在框架线程同步等待（受 CA2007 约束）；ImGui 回调不得复用跨 ALC 卸载的本帧快照。

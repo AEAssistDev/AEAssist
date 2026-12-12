@@ -15,7 +15,7 @@ public class CoreBridge
 {
     private const string CoreEntryTypeName = "AEAssist4.CoreEntry";
 
-    internal static readonly Type[] EntrySignature =
+    private static readonly Type[] LegacyEntrySignature =
     [
         typeof(IDalamudPluginInterface),
         typeof(ICommandManager),
@@ -37,6 +37,8 @@ public class CoreBridge
         typeof(IGameInteropProvider),
         typeof(IDutyState),
     ];
+
+    internal static readonly Type[] EntrySignature = [.. LegacyEntrySignature, typeof(IDtrBar)];
 
     internal static readonly Type[] EntrySignatureWithRuntimeRoot =
     [
@@ -71,12 +73,13 @@ public class CoreBridge
         IBuddyList buddyList,
         IKeyState keyState,
         IGameInteropProvider gameInteropProvider,
-        IDutyState dutyState)
+        IDutyState dutyState,
+        IDtrBar dtrBar)
     {
         _pluginInterface = pluginInterface;
         _services = [pluginInterface, commandManager, framework, clientState, playerState, dataManager, textureProvider, log,
             objectTable, partyList, targetManager, condition, jobGauges, chatGui, toastGui, buddyList, keyState, gameInteropProvider,
-            dutyState];
+            dutyState, dtrBar];
         _log = log;
     }
 
@@ -106,23 +109,24 @@ public class CoreBridge
                 return;
             }
 
-            // 优先匹配带显式 runtimeRoot 的重载，缺失时回退到无参尾部的 19 项重载。
-            var initWithRoot = entryType.GetMethod("Initialize", EntrySignatureWithRuntimeRoot);
-            if (initWithRoot != null)
+            // 优先匹配带显式 runtimeRoot 的重载，兼容尚未接入 DTR 的旧 Core。
+            var services = _services;
+            var init = entryType.GetMethod("Initialize", EntrySignatureWithRuntimeRoot)
+                ?? entryType.GetMethod("Initialize", EntrySignature);
+            if (init == null)
             {
-                _coreEntry = initWithRoot.Invoke(null, [.. _services, runtimeRoot]) as IDisposable;
+                services = _services[..LegacyEntrySignature.Length];
+                init = entryType.GetMethod("Initialize", [.. LegacyEntrySignature, typeof(string)])
+                    ?? entryType.GetMethod("Initialize", LegacyEntrySignature);
             }
-            else
+            if (init == null)
             {
-                var initMethod = entryType.GetMethod("Initialize", EntrySignature);
-                if (initMethod == null)
-                {
-                    _log.Error("Initialize(Dalamud services...) method not found on CoreEntry");
-                    return;
-                }
+                _log.Error("Initialize(Dalamud services...) method not found on CoreEntry");
+                return;
+            }
 
-                _coreEntry = initMethod.Invoke(null, _services) as IDisposable;
-            }
+            _coreEntry = init.Invoke(null, init.GetParameters().Length == services.Length
+                ? services : [.. services, runtimeRoot]) as IDisposable;
 
             if (_coreEntry == null)
             {

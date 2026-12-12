@@ -15,4 +15,5 @@ public static class UpdatePriorities
     // 500ms 落盘一次。放在 ModuleUpdate 之后是因为它**不参与任何决策**——它只把渲染器攒下的
     // 位置写进 `overlay-layout.json`，早一点晚一点不影响本帧任何结果。
     public const int OverlayLayoutFlush = 7;
+    public const int DtrBar = 8;
 }

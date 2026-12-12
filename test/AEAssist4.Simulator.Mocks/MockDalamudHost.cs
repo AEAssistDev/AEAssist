@@ -33,6 +33,7 @@ public class MockDalamudHost : IDalamudHost
     public IKeyState KeyState { get; }
     public IGameInteropProvider GameInteropProvider { get; } = new MockGameInteropProvider();
     public IDutyState DutyState { get; }
+    public IDtrBar DtrBar { get; } = new MockDtrBar();
 
     public MockFramework MockFramework { get; }
     public MockUiBuilder MockUiBuilder { get; }

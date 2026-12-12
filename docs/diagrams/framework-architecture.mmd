@@ -9,7 +9,7 @@ flowchart TB
     subgraph P1["接入路径 1 · Loader 反射加载"]
         direction TB
         LOADER["AEAssist4.Loader · CoreBridge"]
-        SIG["硬约定入口签名<br/>19 个 Dalamud 服务类型"]
+        SIG["硬约定入口签名<br/>20 个 Dalamud 服务类型"]
         NOCOMPILE["Loader 对 Core 零编译期依赖<br/>只按类型名 AEAssist4.CoreEntry<br/>加签名反射调用"]
         ALC["可卸载 AssemblyLoadContext<br/>OnResolving 在全部已加载程序集里<br/>找共享运行时，兜底读 Core 目录 dll"]
         LOADER --> SIG --> ALC
@@ -50,7 +50,7 @@ flowchart TB
     subgraph FRAME["每帧入口"]
         direction TB
         APP["App.OnFrameworkUpdate<br/>唯一的 IFramework.Update 订阅"]
-        PIPE["启动时收集全部 IFrameworkUpdate，按 Priority 升序固化<br/>0 FrameworkDispatcher · 1 TimerManager<br/>3 MemApiAction · 5 CombatRoutineFrameCoordinator<br/>6 ModuleManager · 7 OverlayLayoutFlush<br/>槽位 2 与 4 空着：编号不复用"]
+        PIPE["启动时收集全部 IFrameworkUpdate，按 Priority 升序固化<br/>0 FrameworkDispatcher · 1 TimerManager<br/>3 MemApiAction · 5 CombatRoutineFrameCoordinator<br/>6 ModuleManager · 7 OverlayLayoutFlush<br/>8 CombatDtrBar · 2 和 4 保留"]
         APP --> PIPE
     end
 

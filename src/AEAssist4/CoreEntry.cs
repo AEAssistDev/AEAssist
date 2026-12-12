@@ -151,10 +151,11 @@ public class CoreEntry : IDisposable
         IBuddyList buddyList,
         IKeyState keyState,
         IGameInteropProvider gameInteropProvider,
-        IDutyState dutyState)
+        IDutyState dutyState,
+        IDtrBar dtrBar)
         => Initialize(pluginInterface, commandManager, framework, clientState, playerState,
             dataManager, textureProvider, log, objectTable, partyList, targetManager, condition,
-            jobGauges, chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState, runtimeRoot: null);
+            jobGauges, chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState, dtrBar, runtimeRoot: null);
 
     // Loader 反射路径：入口签名仅含 Dalamud/BCL 类型（Loader 不引用 Core）。
     // Core 内部据此组装 IDalamudHost，再构建完整容器（含 MemApi 真实适配器），并接收可选的云端/本地运行时根目录。
@@ -178,12 +179,13 @@ public class CoreEntry : IDisposable
         IKeyState keyState,
         IGameInteropProvider gameInteropProvider,
         IDutyState dutyState,
+        IDtrBar dtrBar,
         string? runtimeRoot)
     {
         var host = new DalamudServiceHost(pluginInterface, commandManager, framework,
             clientState, playerState, dataManager, textureProvider, log,
             objectTable, partyList, targetManager, condition, jobGauges,
-            chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState);
+            chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState, dtrBar);
         var provider = ServiceRegistrar.Build(host, runtimeRoot);
         return new CoreEntry(provider, startOnlineData: true);
     }

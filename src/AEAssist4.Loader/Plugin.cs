@@ -29,7 +29,8 @@ public sealed class Plugin : IDalamudPlugin
         IBuddyList buddyList,
         IKeyState keyState,
         IGameInteropProvider gameInteropProvider,
-        IDutyState dutyState)
+        IDutyState dutyState,
+        IDtrBar dtrBar)
     {
         _coreBridge = new CoreBridge(
             pluginInterface,
@@ -50,7 +51,8 @@ public sealed class Plugin : IDalamudPlugin
             buddyList,
             keyState,
             gameInteropProvider,
-            dutyState);
+            dutyState,
+            dtrBar);
         _coreBridge.Load();
     }
 

@@ -32,4 +32,5 @@ public interface IDalamudHost
     IKeyState KeyState { get; }
     IGameInteropProvider GameInteropProvider { get; }
     IDutyState DutyState { get; }
+    IDtrBar DtrBar { get; }
 }

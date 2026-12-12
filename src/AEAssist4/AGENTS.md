@@ -34,7 +34,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 
 ## 每帧管线
 
-- 实现 `IFrameworkUpdate`，`Priority` 取 `Config/UpdatePriorities.cs`：0 `SyncContextDrain`（`FrameworkDispatcher`）、1 `Timer`（`TimerManager`）、3 `MemApiActionTracking`（`MemApiAction`，模拟环境经 `IFrameworkUpdateSuppression` 排除）、5 `CombatRoutine`（`CombatRoutineFrameCoordinator`）、6 `ModuleUpdate`（`ModuleManager`）、7 `OverlayLayoutFlush`（`RotationOverlayRenderer`）。2 与 4 保留为空槽，新服务追加到 7 之后。
+- 实现 `IFrameworkUpdate`，`Priority` 取 `Config/UpdatePriorities.cs`：0 `SyncContextDrain`（`FrameworkDispatcher`）、1 `Timer`（`TimerManager`）、3 `MemApiActionTracking`（`MemApiAction`，模拟环境经 `IFrameworkUpdateSuppression` 排除）、5 `CombatRoutine`（`CombatRoutineFrameCoordinator`）、6 `ModuleUpdate`（`ModuleManager`）、7 `OverlayLayoutFlush`（`RotationOverlayRenderer`）、8 `DtrBar`（`CombatDtrBar`）。2 与 4 保留为空槽，新服务追加到 8 之后。
 - `App.Initialize` 按 `Priority` 升序缓存并逐项 try/catch 派发，单个服务异常不中断同帧其余服务。
 - 除 `App` 外订阅 `IFramework.Update` 触发 `AEAS0003`；漏标 `[Service]` 的 `IFrameworkUpdate` 不会进入管线（无编译告警），排查"Update 不执行"先核对 `IEnumerable<IFrameworkUpdate>`。
 
