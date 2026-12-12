@@ -48,6 +48,7 @@
 - [combat-routine-package-authoring.md](combat-routine-package-authoring.md) — ACR 作者指南：宿主 ABI、加载协议、执行窗口、帧数据与作者 UI。
 - [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md) — 宿主侧模拟世界、Simulator.Mocks 替身降级形态与模拟器运行模式。
 - [imgui-ui-automation.md](imgui-ui-automation.md) — ImGui UI 自动化测试（`--ui-test`）、离屏渲染与布局审计流水线。
+- [ui-islands.md](ui-islands.md) — 浮岛风格界面：设计结论、界面组成、关键决策与原因、验证方式与已知问题（交接用）。
 - [simulation-add-a-job.md](simulation-add-a-job.md) — 迁移策略与新增内置职业：工程引用、契约实现、只读目录与测试。
 - [world-probe.md](world-probe.md) — 真机世界探针：`WORLD` 日志字段、采集流程与逐字段对照。
 - [field-testing.md](field-testing.md) — 真机训练假人测试：构建核对、调试接口预检脚本与读数顺序。
