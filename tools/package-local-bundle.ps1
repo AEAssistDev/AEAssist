@@ -1,0 +1,97 @@
+﻿[CmdletBinding()]
+param(
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration = "Release",
+    [string]$OutZip = ""
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$ConfigurationDir = Join-Path $RepoRoot "Output\$Configuration"
+$LoaderDir = Join-Path $ConfigurationDir "AEAssist4"
+$OssDir = Join-Path $ConfigurationDir "OssRelease"
+$AcrDir = Join-Path $ConfigurationDir "ACR"
+$VersionFile = Join-Path $RepoRoot "version.json"
+
+foreach ($required in @(
+    (Join-Path $LoaderDir "AEAssist4.Loader.dll"),
+    (Join-Path $OssDir "Core\AEAssist4.dll"),
+    (Join-Path $OssDir "Resources"),
+    (Join-Path $OssDir "TimelineSkills"),
+    $AcrDir
+)) {
+    if (-not (Test-Path $required)) {
+        throw "Required artifact not found: $required. Run build-release.bat first."
+    }
+}
+
+$Version = "dev"
+if (Test-Path $VersionFile) {
+    try {
+        $parsed = Get-Content -Path $VersionFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not [string]::IsNullOrWhiteSpace($parsed.version)) {
+            $Version = [string]$parsed.version
+        }
+    } catch {
+        Write-Warning "Could not read version.json; using 'dev'."
+    }
+}
+$VersionTag = ($Version -replace '[^0-9A-Za-z._-]', '-')
+
+if ([string]::IsNullOrWhiteSpace($OutZip)) {
+    $OutZip = Join-Path $ConfigurationDir "AEAssist4-$VersionTag-win-x64.zip"
+} else {
+    $OutZip = [System.IO.Path]::GetFullPath($OutZip)
+}
+
+$StageRoot = Join-Path $ConfigurationDir "LocalBundle"
+$PluginRoot = Join-Path $StageRoot "AEAssist4"
+if (Test-Path $StageRoot) {
+    Remove-Item -Recurse -Force $StageRoot
+}
+New-Item -ItemType Directory -Force -Path $PluginRoot | Out-Null
+
+# 1. Loader 根目录：只带运行时文件（无 pdb/xml）。
+Get-ChildItem -Path $LoaderDir -File |
+    Where-Object { $_.Extension -in @(".dll", ".json") -and $_.Name -notlike "*.pdb" } |
+    Copy-Item -Destination $PluginRoot -Force
+
+# 2. Core / Resources / TimelineSkills 取 OSS staging，保证与发布包一致。
+foreach ($name in @("Core", "Resources", "TimelineSkills")) {
+    Copy-Item -Path (Join-Path $OssDir $name) -Destination $PluginRoot -Recurse -Force
+}
+
+# 3. ACR 包：只带运行时 dll/json，跳过 pdb、md、开发用配置。
+$AcrRoot = Join-Path $PluginRoot "ACR"
+New-Item -ItemType Directory -Force -Path $AcrRoot | Out-Null
+$packages = Get-ChildItem -Path $AcrDir -Directory | Where-Object {
+    Test-Path (Join-Path $_.FullName "$($_.Name).dll")
+}
+foreach ($package in $packages) {
+    $dest = Join-Path $AcrRoot $package.Name
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    Get-ChildItem -Path $package.FullName -File |
+        Where-Object { $_.Extension -in @(".dll", ".json") -and $_.Name -notlike "*.pdb" } |
+        Copy-Item -Destination $dest -Force
+}
+
+# 4. 去掉任何误入的运行日志/临时文件。
+Get-ChildItem -Path $PluginRoot -Recurse -Directory -Filter "Log" | Remove-Item -Recurse -Force
+Get-ChildItem -Path $PluginRoot -Recurse -File -Include "*.log", "*.tmp-*" | Remove-Item -Force
+
+if (Test-Path $OutZip) {
+    Remove-Item -Force $OutZip
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $StageRoot,
+    $OutZip,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $false
+)
+
+$zipInfo = Get-Item $OutZip
+Write-Host ("OK   packaged local bundle -> {0} ({1:N2} MB, {2} ACR packages, version {3})" -f `
+    $zipInfo.FullName, ($zipInfo.Length / 1MB), $packages.Count, $Version)

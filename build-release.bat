@@ -80,7 +80,7 @@ if "%DO_CLEAN%"=="1" (
 )
 
 echo.
-echo === [1/4] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts / Simulation / Mocks) ===
+echo === [1/5] AEAssist4.sln (host: Core / Loader / ImGuiEx / Analyzers / Contracts / Simulation / Mocks) ===
 dotnet build AEAssist4.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
@@ -90,7 +90,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [2/4] acr\AEAssist.ACR.sln (ACR: all ACR entry packages / Common / tools) ===
+echo === [2/5] acr\AEAssist.ACR.sln (ACR: all ACR entry packages / Common / tools) ===
 dotnet build acr\AEAssist.ACR.sln -c %CONFIG% -p:Platform=%PLATFORM% -nologo -v:m %EXTRA%
 if errorlevel 1 (
   echo.
@@ -101,7 +101,7 @@ if errorlevel 1 (
 
 if exist "Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll" (
   echo.
-  echo === [2b/4] Export ACR timeline API docs ===
+  echo === [2b/5] Export ACR timeline API docs ===
   dotnet exec Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll export-api --acr-dir Output\%CONFIG%\ACR
   if errorlevel 1 (
     echo.
@@ -112,7 +112,7 @@ if exist "Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll" (
 )
 
 echo.
-echo === [3/4] Package TimelineSkills bundle ===
+echo === [3/5] Package TimelineSkills bundle ===
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-timeline-skills.ps1 -Configuration %CONFIG%
 if errorlevel 1 (
   echo.
@@ -122,11 +122,21 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [4/4] Package OssRelease bundle ===
+echo === [4/5] Package OssRelease bundle ===
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-oss-release.ps1 -Configuration %CONFIG%
 if errorlevel 1 (
   echo.
   echo [ERR] OssRelease packaging failed.
+  set "EXITCODE=1"
+  goto done
+)
+
+echo.
+echo === [5/5] Package local distribution zip ===
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-local-bundle.ps1 -Configuration %CONFIG%
+if errorlevel 1 (
+  echo.
+  echo [ERR] local distribution zip packaging failed.
   set "EXITCODE=1"
   goto done
 )
@@ -137,6 +147,7 @@ echo  build finished
 echo    host    Output\%CONFIG%\AEAssist4\  (Loader in place, Core in AEAssist4\Core\)
 echo    ACR     Output\%CONFIG%\ACR\BardAI\  MachinistAI\  PictomancerAI\  WhiteMageAI\  WarriorAI\
 echo    oss     Output\%CONFIG%\OssRelease\
+echo    zip     Output\%CONFIG%\AEAssist4-^<version^>-win-x64.zip
 echo    sim     Output\%CONFIG%\Simulator\
 echo    skills  Output\%CONFIG%\TimelineSkills\
 echo    tools   Output\Tools\

@@ -94,6 +94,15 @@ Copy-Item tools/AEAssist4.ReleaseTool/release.config.example.json config/local/r
 
 配置默认 `config/local/release.json`（已被 `.gitignore` 的 `config/local/` 忽略），也可用 `AEASSIST4_RELEASE_CONFIG` 或 CLI `--config <file>` 指定。首次发布或删除/重命名过资源文件后，先跑一次 `.\build-release.bat clean`，避免增量输出里残留旧文件。
 
+### 本地分发 zip
+
+`build-release.bat` 最后一步会调用 `tools/package-local-bundle.ps1`，生成 `Output/<Configuration>/AEAssist4-<version>-win-x64.zip`（通常约 31 MB）：
+
+- 根目录为 `AEAssist4/`，含 Loader 根文件、`Core/`、`Resources/`、`TimelineSkills/` 和全部 23 个 ACR 包；已排除 `.pdb`、`.xml`、`Log/`、`*.log`、`*.tmp-*`。
+- 版本号取自 `version.json`（即下一次发布的版本）；zip 只用于分发，不会上传到 COS。
+- 单独重跑：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-local-bundle.ps1 -Configuration Release`。
+- 接收方解压到 Dalamud 插件目录后即可使用；若要完全避免联网下载，在 Loader 版本窗口点「使用已安装版本」，或把 `{PluginConfigDir}/loader.config.json` 的 `autoUpdate` 设为 `false`。
+
 配置字段（camelCase）：
 
 | 字段 | 说明 |
