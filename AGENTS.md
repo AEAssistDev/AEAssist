@@ -35,6 +35,7 @@
 | FFLogs 数据下载与分析 | skill `fflogs-cn-data` |
 | 模拟世界、离线模拟器、UI 自动化 | `test/AEAssist4.Simulation/`、`test/AEAssist4.Simulator/`、`docs/combat-routine-simulator-fixtures.md`、`docs/imgui-ui-automation.md` |
 | 真机排障（Debug RPC、日志） | skill `aeassist-diagnose`、`docs/field-testing.md` |
+| 运行时自动更新、版本发布 | `docs/runtime-auto-update.md`、`docs/contracts/auto-update-manifest-v1.md`、`src/AEAssist4.Loader/Updater/`、`tools/AEAssist4.ReleaseTool*/` |
 | 分析器、源生成器 | `src/AEAssist4.Analyzers/`（改动会触发全量验证） |
 | 删减、重构 | skill `aeassist-refactor` |
 | 行为契约（WHEN/THEN） | `openspec/specs/`、`acr/openspec/specs/`；skills `openspec-*` |
@@ -59,7 +60,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 | 工程 | 职责 |
 |---|---|
 | `src/AEAssist4` | 宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`；组合根 `Framework/Di/ServiceRegistrar`。 |
-| `src/AEAssist4.Loader` | Dalamud 插件入口，零 Core 编译依赖：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `Initialize`；`OnResolving` 复用宿主共享程序集。 |
+| `src/AEAssist4.Loader` | Dalamud 插件入口，零 Core 编译依赖：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `Initialize`；`OnResolving` 复用宿主共享程序集；`Updater/` 在加载 Core 前提供 COS 版本选择（默认最新，可回退），按所选版本就地更新 OssRelease 与 ACR，失败保留窗口不自动继续。 |
 | `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` + `UiPopup`）、`Layout/`（`Card`、`SegmentedTabs`、`NavRailLayout`）、`Controls/`（`PillToggle`、`SegmentedStateBar`、`MetricGrid` 等）、`Safety/`、`Automation/`，不引用 Core。 |
 | `src/AEAssist4.Analyzers` | 11 条诊断（`AEAS0001`–`AEAS0011`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册）；测试位于 `test/AEAssist4.CombatRoutine.Tests/Analyzers/`。 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口、身份、`CombatRoutineContractVersion` 握手、作者 UI（含 `StandalonePanels` / `Changelog` / `ShortLabelKey`）、参数化 `CommandSpec`、宿主能力门面、帧纯值、时间轴数据/查询面、API 文档模型与 schema 校验器（`Timeline/`）。 |
@@ -77,11 +78,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ## 构建
 
-输出统一落到 `Output\`（`Directory.Build.props` 关闭 TFM/RID 子目录）。`Output/<Config>/` 下含 `AEAssist4/`（Loader，Core 在其 `Core/` 子目录）、`ACR/`、`TimelineSkills/`、`OssRelease/`（OSS 发布 staging + `manifest.json`，含 `Core/` + `Resources/` + `TimelineSkills/`，不含 `ACR/`）、`Simulator/`，日志在 `Output/<Config>/Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建与运行都显式带 `-p:Platform=x64`，否则会命中 `bin/` 下陈旧产物）。
+输出统一落到 `Output\`（`Directory.Build.props` 关闭 TFM/RID 子目录）。`Output/<Config>/` 下含 `AEAssist4/`（Loader，Core 在其 `Core/` 子目录）、`ACR/`、`TimelineSkills/`、`OssRelease/`（OSS 发布 staging：`manifest.json` + `version.json` 描述同一个全量版本，含 `Core/` + `Resources/` + `TimelineSkills/`，不含 `ACR/`）、`Simulator/`，日志在 `Output/<Config>/Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建与运行都显式带 `-p:Platform=x64`，否则会命中 `bin/` 下陈旧产物）。
 
 ```powershell
 .\build-release.bat                                  # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease 打包
+.\publish-release.bat                              # 读取 version.json → 自增 patch → 全量构建 → 发布到 COS 并滚动保留最近 3 个版本；配置 config/local/release.json（模板 tools/AEAssist4.ReleaseTool/release.config.example.json）
 dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程
+dotnet build tools/AEAssist4.ReleaseTool -c Debug -p:Platform=x64   # 版本发布工具（WPF），产物 Output/Tools/ReleaseTool/
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```
 

@@ -1,0 +1,136 @@
+# 运行时自动更新
+
+Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后才下载该版本的完整文件树（`Core/`、`Resources/`、`TimelineSkills/`、`ACR/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
+
+## 触发与加载顺序
+
+`Plugin` 构造时订阅 `UiBuilder.Draw` 并调用 `RuntimeUpdateService.Start()`，网络与文件操作在后台任务执行；`CoreBridge.Load` 与 Dalamud 服务注入仍由 `IFramework.RunOnFrameworkThread` 回到宿主框架线程：
+
+```
+Load config + runtime state
+  → apply pending rollback (if any)
+  → GET versions.json
+  → show version chooser (latest selected; installed/latest tagged)
+  → user confirms
+  → GET <version>/manifest.json
+  → plan (compare local managed files by size+sha256)
+  → download changed files to target.tmp-<guid>, hash/size verify, move
+  → backup replaced + stale files, write pendingApply/runtime-state
+  → delete stale managed files (version switch rollback restores them)
+  → CoreBridge.Load(runtimeRoot) + CoreEntry.Initialize(..., runtimeRoot)
+  → success: confirm pending, cleanup backups/temp; failure: keep window
+```
+
+- **先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
+- **就地更新**：目标是当前解析出的运行时根（Loader 目录或 `{ConfigDir}/Runtime`），不创建 `Runtime/Staging`。
+- **只删受管文件**：state 记录上次成功发布的 `managedFiles`；版本切换时只删除「上次受管、本次清单没有」的文件，且限定 `Core/`、`Resources/`、`TimelineSkills/` 与本次清单中 ACR 包目录。用户自己的 `Timelines/`、`Config/`、`Log/` 等不受影响。
+- **ACR**：清单里 `ACR/<包名>/...` 按整包受管。含 `.acr-source.json` 的目录由外部 ACR 仓库管理，Loader 跳过该包（不下载、不删除）。
+- **时间轴不更新**：`Timelines/` 是用户数据，清单不含该前缀。
+
+## 版本索引与版本目录
+
+- 默认索引 URL：`https://aeassist-4-1257185819.cos.ap-hongkong.myqcloud.com/AEAssist4/Release/versions.json`。
+- 每个版本一个完整目录：`<prefix>/<version>/`，其中包含该版本的 `manifest.json` 与全部文件；切换版本等于用目标版本的清单覆盖本地受管文件。
+- `versions.json` 只列最近的三个版本（发布工具滚动保留），`latest` 是最高版本；索引格式见 [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md)。
+- 版本号是严格的 `major.minor.patch`（如 `1.0.0`、`1.0.1`），由仓库根的 `version.json` 记录「下一次发布」的版本。
+- 下载 URL = 版本目录 + `files[].path`；只允许 `https://`（本机测试允许 `http://localhost`）。
+- 单文件上限 512 MiB，全量上限 4 GiB；`sha256` 缺失或非法即拒绝。
+
+## 安全与恢复
+
+- 所有下载先写同目录 `*.tmp-<guid>`，校验大小与 SHA-256 后再 `File.Move(overwrite)`；任一文件失败则清理临时文件、回滚本次已替换文件并保持 `runtime-state.json` 旧值。
+- `pendingApply` 在移动/删除文件前落盘，包含被替换文件、**被删除的旧版本文件**的备份路径，以及切换前的 `releaseVersion`/`releaseId`/`managedFiles`。进程在更新中途被终止时，下次启动先回滚再探测版本。
+- 备份目录 `{ConfigDir}/RuntimeBackup/<releaseId>`；成功后按 `keepBackupsDays` 保留最近若干天。关闭 `backupBeforeUpdate` 后，被替换/删除的文件在回滚时没有可恢复副本，Loader 会保留当前状态并继续启动。
+- 更新失败不自动加载旧版：窗口保留并显示错误，用户可「重试」或「使用已安装版本」；「使用已安装版本」会先回滚未完成的 `pendingApply`。
+- HTTP 索引/清单上限分别为 256 KiB / 8 MiB；`Content-Length` 与读入字节不一致视为失败。
+
+## 配置
+
+`{ConfigDir}/loader.config.json`（`PluginConfigDir` 即 Dalamud 插件配置目录）：
+
+```json
+{
+  "autoUpdate": false,
+  "indexUrl": "https://aeassist-4-1257185819.cos.ap-hongkong.myqcloud.com/AEAssist4/Release/versions.json",
+  "selectedVersion": "1.0.1",
+  "backupBeforeUpdate": true,
+  "keepBackupsDays": 7
+}
+```
+
+- Debug 构建默认 `autoUpdate=false`（直接加载已安装版本），Release 构建默认 `true`（显示版本选择窗口）；已存在配置文件时以文件为准。
+- `selectedVersion` 记录用户上次选择的版本；每次启动仍默认选中 `latest`，用户手动切换时才写回。
+- 环境变量覆盖：`AEASSIST4_INDEX_URL`（索引地址，便于测试前缀）、`AEASSIST4_SKIP_UPDATE=1`（本次强制跳过版本选择）；旧变量 `AEASSIST4_MANIFEST_URL` 会迁移为索引地址。
+- 运行期状态：`{ConfigDir}/runtime-state.json`，记录 `runtimeRoot`、`releaseVersion`、`managedFiles`、`pendingApply`。
+- 日志：`{ConfigDir}/Updater.log`（超过 2 MB 自动裁剪）；失败的详细信息同时写入 Dalamud 日志。
+
+## 更新窗口
+
+启动窗口（纯 `ImGui` + `ImRaii`，Loader 不引用 Core / `ImGuiEx`）：
+
+- 列出 `versions.json` 的版本，标记「最新」「已安装」，默认选中 `latest`；可刷新索引。
+- 「更新并加载」下载选中版本；选中的是已安装版本时显示「加载已安装版本」。
+- 「使用已安装版本」跳过下载，直接加载本地 Core（先回滚未完成的 `pendingApply`）。
+- 下载阶段显示进度、文件数与当前文件，可取消并改用已安装版本。
+- 任何失败都保留窗口，提供「重试」与（本地有 Core 时）「使用已安装版本」。
+- Core 本身加载失败时窗口保留；若刚应用过更新，Loader 自动回滚并重试一次。
+- 文案键与中英文案见 `src/AEAssist4.Loader/Updater/LoaderLocalization.cs` 与 `Updater/loader-loc.json`。
+
+## 发布工具
+
+`tools/AEAssist4.ReleaseTool`（GUI / CLI）与 `tools/AEAssist4.ReleaseTool.Core`（纯逻辑，供测试）。
+
+### 一键打包 + 发布
+
+```powershell
+# 只做一次：复制配置模板并填写 bucket / region / secretId / secretKey
+New-Item -ItemType Directory -Force config/local | Out-Null
+Copy-Item tools/AEAssist4.ReleaseTool/release.config.example.json config/local/release.json
+.\publish-release.bat                # 版本来自 version.json；成功后自增 patch 并提交/推送 version.json
+.\publish-release.bat pause          # 结束后保留窗口
+```
+
+`publish-release.bat` 先调用 `build-release.bat`（Release/x64 宿主 + ACR + TimelineSkills + OssRelease），再构建并运行 `Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --version-file version.json`。发布成功后 CLI 把 `version.json` 写成下一个 patch 版本，批处理只提交并推送这个文件；发布失败时 `version.json` 不变，可直接重试。
+
+配置默认 `config/local/release.json`（已被 `.gitignore` 的 `config/local/` 忽略），也可用 `AEASSIST4_RELEASE_CONFIG` 或 CLI `--config <file>` 指定。首次发布或删除/重命名过资源文件后，先跑一次 `.\build-release.bat clean`，避免增量输出里残留旧文件。
+
+配置字段（camelCase）：
+
+| 字段 | 说明 |
+|---|---|
+| `bucket` / `region` / `prefix` | COS 目标；默认 `aeassist-4-1257185819` / `ap-hongkong` / `AEAssist4/Release` |
+| `secretId` / `secretKey` | COS 凭据；文件含明文密钥，禁止提交 |
+| `source` / `acr` | 相对仓库根的输入目录；默认 `Output/Release/OssRelease` / `Output/Release/ACR` |
+| `packages` | 要发布的 ACR 包目录名；空列表表示全部非外部包 |
+| `includePdb` / `keepStale` | 是否带 `.pdb`、是否跳过版本目录内的陈旧文件删除 |
+
+版本号不在配置里：CLI 读取 `version.json`（可用 `--version-file` 覆盖），GUI 显示该文件里的「下一版本」。
+
+### 手动 CLI
+
+```powershell
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll                      # GUI
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --validate-only      # 只生成清单
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --dry-run            # 只对比云端
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish            # 发布并自增 version.json
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --config config/local/release.json
+```
+
+优先级：命令行参数 > 配置文件 > 环境变量（`TENCENTCLOUD_SECRET_ID` / `TENCENTCLOUD_SECRET_KEY`）> 默认值。
+
+- 清单写到 `Output/Release/ReleaseManifest.json`（本地对照用，不直接上传为云端 `manifest.json`）。
+- 发布顺序：版本目录普通文件（4 并发）→ `<version>/manifest.json` → `versions.json`（最后切换索引）→ 删除过期版本目录（保留最近 3 个）→ 删除本版本目录内陈旧文件（`--keep-stale` 跳过）。
+- 发布前用 `exists` + `HEAD` 校验云端对象；清单 JSON 的字段名与 Loader 反序列化一致（camelCase）。
+- 日志：`%LOCALAPPDATA%/AEAssist4/release-tool.log`；GUI「打开日志」按钮可直接打开。
+
+## 验证
+
+```powershell
+dotnet build src/AEAssist4.Loader -c Debug -p:Platform=x64
+dotnet build tools/AEAssist4.ReleaseTool -c Debug -p:Platform=x64
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope host
+```
+
+单元测试：`test/AEAssist4.CombatRoutine.Tests/Loader/`（路径规则、索引/清单解析、计划、状态、安装器回滚）；发布工具侧在 `ReleaseTool/`（版本号/索引、配置、清单构建）。
+
+手动端到端：COS 上传一个测试前缀 → 修改 `loader.config.json` 的 `indexUrl` 指向它（或设置 `AEASSIST4_INDEX_URL`）→ 启动游戏观察 `Log/Loader/loader-*.log` → 选择版本并确认 `Core/` 与 `runtime-state.json` 已更新；再模拟断网确认窗口可重试、可改用已安装版本。

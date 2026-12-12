@@ -1,0 +1,68 @@
+namespace AEAssist4.ReleaseTool.Core;
+
+// 本地清单与远端清单的差异：按 path+sha256 判定上传，只清理受管目录内的旧文件。
+public static class ReleaseDiff
+{
+    public static ReleasePlan Compute(ReleaseManifest local, ReleaseManifest? remote, ReleaseDiffOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var plan = new ReleasePlan { FirstPublish = remote is null };
+        var remoteByPath = (remote?.Files ?? [])
+            .ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+
+        var localPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in local.Files.OrderBy(f => f.Path, StringComparer.Ordinal))
+        {
+            localPaths.Add(file.Path);
+            if (remoteByPath.TryGetValue(file.Path, out var existing)
+                && existing.Size == file.Size
+                && string.Equals(existing.Sha256, file.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                plan.Unchanged.Add(file);
+            }
+            else
+            {
+                plan.AddUpload(file);
+            }
+        }
+
+        if (remote is null || options.KeepStale)
+            return plan;
+
+        foreach (var file in remote.Files.OrderBy(f => f.Path, StringComparer.Ordinal))
+        {
+            if (localPaths.Contains(file.Path))
+                continue;
+            if (!ShouldDelete(file.Path, options.SelectedAcrPackages))
+                continue;
+            plan.AddDelete(file);
+        }
+
+        return plan;
+    }
+
+    // 只清理客户端受管目录；ACR 仅清理本次仍在发布的包，未选中的整包保持原样。
+    public static bool ShouldDelete(string path, IReadOnlyCollection<string>? selectedAcrPackages)
+    {
+        if (path.StartsWith("Core/", StringComparison.Ordinal)
+            || path.StartsWith("Resources/", StringComparison.Ordinal)
+            || path.StartsWith("TimelineSkills/", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!path.StartsWith("ACR/", StringComparison.Ordinal))
+            return false;
+
+        var remainder = path["ACR/".Length..];
+        var slash = remainder.IndexOf('/');
+        if (slash <= 0)
+            return false;
+
+        var packageName = remainder[..slash];
+        return selectedAcrPackages is { Count: > 0 }
+            && selectedAcrPackages.Contains(packageName, StringComparer.OrdinalIgnoreCase);
+    }
+}

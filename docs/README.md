@@ -51,12 +51,14 @@
 - [simulation-add-a-job.md](simulation-add-a-job.md) — 迁移策略与新增内置职业：工程引用、契约实现、只读目录与测试。
 - [world-probe.md](world-probe.md) — 真机世界探针：`WORLD` 日志字段、采集流程与逐字段对照。
 - [field-testing.md](field-testing.md) — 真机训练假人测试：构建核对、调试接口预检脚本与读数顺序。
+- [runtime-auto-update.md](runtime-auto-update.md) — Loader 运行时自动更新（COS 清单、就地替换、备份/回滚、更新窗口）与版本发布工具（GUI/CLI）使用流程。
 
 ## 契约
 
 - [contracts/jobs.md](contracts/jobs.md) — 内置职业契约：`IJobDefinition` / `IJobWorld` / `IJobClient` / `IJobGaugeSource` / `IJobSimulationHooks`、无状态要求、量谱方向、`WORLD` 行、时间轴条件与只读目录。
 - [contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md) — 外部 ACR 仓库规范（`acr-repo.json` v1）：GitHub/Gitee 探测顺序、Release/zip/散文件下载回退、安全准入与打包脚本。
 - [contracts/fight-schedule.md](contracts/fight-schedule.md) — 副本轴 JSON 格式（schema 4）、应对轴信封与边界规则。
+- [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md) — 运行时版本索引 `versions.json` 与每版本清单 `manifest.json` v1：字段、路径与模块、版本保留、发布顺序与兼容规则。
 - ACR 侧文档与职业基线见 [acr/docs/README.md](../acr/docs/README.md)。
 
 ## 规范与图

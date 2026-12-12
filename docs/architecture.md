@@ -23,7 +23,8 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 | 工程 | 产物 | 职责 |
 |---|---|---|
 | `src/AEAssist4` | 插件主体 DLL | Core：入口、DI 组合根、`Framework/`、`Modules/` |
-| `src/AEAssist4.Loader` | 插件入口 DLL | `IDalamudPlugin` 壳，零 Core 编译期依赖，纯反射 + 可回收 ALC 加载 Core |
+| `src/AEAssist4.Loader` | 插件入口 DLL | `IDalamudPlugin` 壳，零 Core 编译期依赖，纯反射 + 可回收 ALC 加载 Core；`Updater/` 在加载前从 COS 清单就地更新 OssRelease 与 ACR |
+| `tools/AEAssist4.ReleaseTool` / `.Core` | WPF Exe / 纯逻辑类库 | 版本发布工具：生成发布清单、对比云端、按序上传 COS 并清理旧文件；CLI 入口同一程序集 |
 | `src/AEAssist4.CombatRoutine.Contracts` | 共享契约 DLL | ACR 与宿主之间的 ABI（含 `CombatRoutineContractVersion` 显式版本握手、作者 UI、帧纯值类型、`Timeline/` 下的 `TimelineSchedule`/`TimelineScheduleReader`/`TimelineDocumentValidator`/`CombatTimeline`/`TimelineResponsePayload`） |
 | `src/AEAssist4.Jobs` | 宿主纯库 | 23 个内置职业及公共接口：`IJobDefinition` / `IJobWorld`（含可选 `IJobSimulationHooks`、`CustomGaugeFieldMetadata`）/ `IJobClient` / `IJobGaugeSource`、`JobGaugeModel`、`JobProbeLines`、`JobCatalog`；不引用 Core 与 Simulation |
 | `src/AEAssist4.Timeline.Scripting` | 脚本编译与沙箱 DLL | 时间轴 `scripts[]` 加载期 Roslyn 动态编译、安全扫描、SHA-256 缓存与可回收 `TimelineScriptLoadContext`；仅引用 `Contracts` 与 Roslyn |
@@ -48,6 +49,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 ## 依赖边界
 
 - **Loader 不引用 Core**：运行时以流式读入 `<插件目录>/Core/AEAssist4.dll`（兼容旧式 `AEAssist4/AEAssist4.dll`）进可回收 ALC；`CoreBridge.OnResolving` 优先复用 Default 上下文已加载的 Dalamud/Lumina/ImGui，入口签名仅使用 Dalamud/BCL 类型。
+- **运行时自动更新**：Loader 在加载 Core 前读取 COS `versions.json` 并让用户选择版本（默认最新，可回退），按选中版本的 `manifest.json` 就地更新 `Core/`、`Resources/`、`TimelineSkills/` 与 ACR 包（含 `.acr-source.json` 的外部包除外）；失败保留选择窗口，不自动加载旧版本，用户可重试或恢复切换前版本。索引/清单契约见 [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md)，流程见 [runtime-auto-update.md](runtime-auto-update.md)。
 - **Core 引用**：`CombatRoutine.Contracts`、`AEAssist4.Jobs`、`ImGuiEx`、`Timeline.Scripting`、`Analyzers`（编译期）。
 - **职业定义与策略独立**：宿主不引用任何 `acr/` 工程。Core 和模拟世界通过只读 `JobCatalog` 按 `JobId` 或 `JobGaugeKind` 查询内置定义。重载 ACR 只替换策略，不影响职业事实、动作表和量谱。详见 [contracts/jobs.md](contracts/jobs.md)。
 - **ACR 包依赖**：`Contracts` 与 `AEAssist4.Jobs` 均以 `Private=false` 引用（不复制宿主 DLL 进包目录）；`AEAssist4.ACR.Common` 随包发布。包产出于 `Output/<配置>/ACR/{目录名}/{目录名}.dll`。
@@ -63,7 +65,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 ## 三条接入路径
 
-1. **线上**：Dalamud 加载 `AEAssist4.Loader` → `Plugin` 注入 Dalamud 服务 → `CoreBridge.Load()` 流式加载 Core 并反射 `CoreEntry.Initialize` → Core 组装 `DalamudServiceHost` → `ServiceRegistrar.Build(host)`。
+1. **线上**：Dalamud 加载 `AEAssist4.Loader` → `Plugin` 注入 Dalamud 服务 → `RuntimeUpdateService` 按清单更新运行时（失败则继续旧版本）→ `CoreBridge.Load(runtimeRoot)` 流式加载 Core 并反射 `CoreEntry.Initialize` → Core 组装 `DalamudServiceHost` → `ServiceRegistrar.Build(host)`。
 2. **离线**：`AEAssist4.Simulator` 直接引用 Core，先向 `IServiceCollection` 注册 `MockDalamudHost`，再调用 `CoreEntry.Initialize(services, overrides)` → `ServiceRegistrar.Register(services)` + `SimulatorEnvironment.Apply` 按环境面清单替换实现 → `BuildServiceProvider`。
 3. **ACR 包**：宿主以流式加载 `Output/<配置>/ACR/{目录名}/{目录名}.dll` 进独立可回收 ALC，完成 `CombatRoutineContractVersion` 握手、声明冻结与容量校验后整目录原子发布。
 

@@ -53,7 +53,8 @@ if ($Full) {
 function Rel([string]$p) { $p.Substring($root.Length + 1).Replace('\', '/') }
 
 # ── 工程图：ProjectReference 传递闭包 ───────────────────────────────────────
-$allProj = git ls-files '*.csproj' | Where-Object { Test-Path $_ } | ForEach-Object { (Resolve-Path $_).Path }
+$allProj = @(git ls-files '*.csproj' 2>$null) + @(git ls-files --others --exclude-standard -- 'tools/*.csproj' 2>$null) |
+    Where-Object { $_ -and (Test-Path $_) } | Sort-Object -Unique | ForEach-Object { (Resolve-Path $_).Path }
 $refs = @{}
 foreach ($p in $allProj) {
     $dir = Split-Path $p -Parent

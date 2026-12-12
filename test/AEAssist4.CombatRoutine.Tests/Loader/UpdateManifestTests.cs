@@ -1,0 +1,206 @@
+using System.Text;
+using AEAssist4.Loader.Updater;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests.Loader;
+
+// 清单解析/校验：路径、module、大小与哈希的准入规则。
+public sealed class UpdateManifestTests
+{
+    private const string Sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    [Fact]
+    public void ParsesCoreResourcesTimelineSkillsAndAcrEntriesAndAllowsCoreEntryAssembly()
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "contractVersion": 2,
+          "minLoaderVersion": "0.0.0.1",
+          "releaseVersion": "2026.12.12.1425",
+          "files": [
+            { "path": "Core/AEAssist4.dll", "module": "core", "size": 10, "sha256": "{{Sha}}" },
+            { "path": "Core/Resources/a.png", "module": "core", "size": 20, "sha256": "{{Sha}}" },
+            { "path": "Resources/b.png", "module": "resources", "size": 30, "sha256": "{{Sha}}" },
+            { "path": "TimelineSkills/cli/a.dll", "module": "timeline-skills", "size": 40, "sha256": "{{Sha}}" },
+            { "path": "ACR/BardAI/BardAI.dll", "module": "acr", "size": 50, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        var ok = UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out var manifest, out var error);
+
+        Assert.True(ok, error);
+        Assert.NotNull(manifest);
+        Assert.Equal("2026.12.12.1425", manifest.ReleaseVersion);
+        Assert.Equal(5, manifest.Files.Count);
+    }
+
+    [Fact]
+    public void AcceptsLegacyOssManifestWithoutModuleField()
+    {
+        // 旧版 OSS 打包清单只有 path/size/sha256；Loader 必须按路径推断 module。
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "contractVersion": 2,
+          "files": [
+            { "path": "Core/AEAssist4.dll", "size": 10, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        var ok = UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out var manifest, out var error);
+
+        Assert.True(ok, error);
+        Assert.NotNull(manifest);
+        Assert.Null(manifest.Files[0].Module);
+    }
+
+    [Theory]
+    [InlineData("ACR/BardAI/AEAssist4.dll")]
+    [InlineData("ACR/BardAI/AEAssist4.CombatRoutine.Contracts.dll")]
+    [InlineData("ACR/BardAI/Dalamud.dll")]
+    [InlineData("ACR/BardAI/Lumina.Excel.dll")]
+    public void RejectsAcrPackagesCarryingHostAssemblies(string path)
+    {
+        var ok = UpdateManifestParser.TryParse(BuildManifest(path, "acr"), out _, out var error);
+
+        Assert.False(ok);
+        Assert.Contains("must not be updated", error);
+    }
+
+    [Fact]
+    public void RejectsLoaderAssemblyAnywhere()
+    {
+        var ok = UpdateManifestParser.TryParse(BuildManifest("Core/AEAssist4.Loader.dll", "core"), out _, out var error);
+
+        Assert.False(ok);
+        Assert.Contains("must not be updated", error);
+    }
+
+    [Theory]
+    [InlineData("Core/../escape.dll")]
+    [InlineData("/Core/a.dll")]
+    [InlineData("Core\\a.dll")]
+    [InlineData("Core//a.dll")]
+    [InlineData("Core/.")]
+    [InlineData("Other/a.dll")]
+    public void RejectsUnsafeOrUnmanagedPaths(string path)
+    {
+        var module = path.StartsWith("Other/", StringComparison.Ordinal) ? "other" : "core";
+        var ok = UpdateManifestParser.TryParse(BuildManifest(path, module), out _, out var error);
+
+        Assert.False(ok);
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public void RejectsNonAsciiPath()
+    {
+        var path = "Core/" + char.ConvertFromUtf32(0x8D44) + ".dll";
+        var ok = UpdateManifestParser.TryParse(BuildManifest(path, "core"), out _, out var error);
+
+        Assert.False(ok);
+        Assert.Contains("ASCII", error);
+    }
+
+    [Fact]
+    public void RejectsDuplicatePaths()
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" },
+            { "path": "Core/A.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        var ok = UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out _, out var error);
+
+        Assert.False(ok);
+        Assert.Contains("Duplicate", error);
+    }
+
+    [Theory]
+    [InlineData("Core/a.dll", "resources")]
+    [InlineData("Resources/a.dll", "core")]
+    [InlineData("ACR/BardAI/a.dll", "core")]
+    public void RejectsModuleThatDoesNotMatchPathPrefix(string path, string module)
+    {
+        var ok = UpdateManifestParser.TryParse(BuildManifest(path, module), out _, out var error);
+
+        Assert.False(ok);
+        Assert.Contains("declares module", error);
+    }
+
+    [Fact]
+    public void RejectsUnsupportedSchemaVersion()
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 2,
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        var ok = UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out _, out var error);
+
+        Assert.False(ok);
+        Assert.Contains("schemaVersion", error);
+    }
+
+    [Fact]
+    public void RejectsInvalidShaAndSize()
+    {
+        var json = """
+        {
+          "schemaVersion": 1,
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "abc" }
+          ]
+        }
+        """;
+
+        Assert.False(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out _, out var shaError));
+        Assert.Contains("sha256", shaError);
+
+        var negative = $$"""
+        {
+          "schemaVersion": 1,
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": -1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        Assert.False(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(negative), out _, out var sizeError));
+        Assert.Contains("size", sizeError);
+    }
+
+    [Fact]
+    public void ValidatesReleaseVersionCharacters()
+    {
+        Assert.Null(UpdateManifestParser.ValidateReleaseVersion("2026.12.12_1425-rc1"));
+        Assert.NotNull(UpdateManifestParser.ValidateReleaseVersion("2026/12/12"));
+        Assert.NotNull(UpdateManifestParser.ValidateReleaseVersion(new string('a', 65)));
+    }
+
+    private static byte[] BuildManifest(string path, string module)
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "files": [
+            { "path": "{{path}}", "module": "{{module}}", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        return Encoding.UTF8.GetBytes(json);
+    }
+}

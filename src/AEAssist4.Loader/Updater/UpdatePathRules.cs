@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+
+namespace AEAssist4.Loader.Updater;
+
+// 清单路径安全规则：只接受发布包根相对、ASCII、无穿越的路径；
+// 落盘前还要再对照 module 前缀，避免清单把文件写到运行时根之外。
+internal static class UpdatePathRules
+{
+    public const int MaxPathLength = 512;
+
+    public const int MaxAcrPackageNameLength = 64;
+
+    private static readonly string[] ManagedRoots = ["Core", "Resources", "TimelineSkills", "ACR"];
+
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    // Loader 自身永不作为内容更新，任何模块下都拒绝。
+    private static readonly string[] ForbiddenLoaderPrefixes = ["AEAssist4.Loader"];
+
+    // 只有 ACR 包不得携带宿主契约/核心程序集；Core/Resources/TimelineSkills 里的宿主程序集
+    // 本身就是更新内容（Core/AEAssist4.dll 是入口），不能一并拒绝。
+    private static readonly HashSet<string> ForbiddenAcrFileNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AEAssist4.dll",
+        "AEAssist4.CombatRoutine.Contracts.dll",
+        "AEAssist4.Jobs.dll",
+        "AEAssist4.JobPack.Contracts.dll",
+        "AEAssist4.ImGuiEx.dll",
+    };
+
+    private static readonly string[] ForbiddenFilePrefixes =
+    [
+        "Dalamud",
+        "Lumina",
+        "FFXIVClientStructs",
+        "InteropGenerator",
+        "Serilog",
+        "TerraFX",
+    ];
+
+    public static bool TryNormalize(string? raw, out string normalized, out string? error)
+    {
+        normalized = string.Empty;
+        error = null;
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            error = "path is empty";
+            return false;
+        }
+
+        if (raw.Length > MaxPathLength)
+        {
+            error = $"path is longer than {MaxPathLength} characters";
+            return false;
+        }
+
+        if (raw.Contains('\\', StringComparison.Ordinal))
+        {
+            error = "path must use '/' separators";
+            return false;
+        }
+
+        if (raw[0] == '/')
+        {
+            error = "path must be relative";
+            return false;
+        }
+
+        var segments = raw.Split('/');
+        foreach (var segment in segments)
+        {
+            if (!TryValidateSegment(segment, out var segmentError))
+            {
+                error = segmentError;
+                return false;
+            }
+        }
+
+        var root = segments[0];
+        if (Array.IndexOf(ManagedRoots, root) < 0)
+        {
+            error = $"path must start with one of: {string.Join(", ", ManagedRoots)}";
+            return false;
+        }
+
+        normalized = raw;
+        return true;
+    }
+
+    public static string? GetModuleForPath(string normalizedPath)
+    {
+        if (normalizedPath.StartsWith("Core/", StringComparison.Ordinal))
+            return "core";
+
+        if (normalizedPath.StartsWith("Resources/", StringComparison.Ordinal))
+            return "resources";
+
+        if (normalizedPath.StartsWith("TimelineSkills/", StringComparison.Ordinal))
+            return "timeline-skills";
+
+        if (normalizedPath.StartsWith("ACR/", StringComparison.Ordinal))
+            return "acr";
+
+        return null;
+    }
+
+    public static bool TryValidateAcrPath(string normalizedPath, out string? error)
+    {
+        error = null;
+
+        if (!normalizedPath.StartsWith("ACR/", StringComparison.Ordinal))
+            return true;
+
+        var remainder = normalizedPath["ACR/".Length..];
+        var slash = remainder.IndexOf('/');
+        if (slash <= 0 || slash == remainder.Length - 1)
+        {
+            error = $"ACR path '{normalizedPath}' must be ACR/<package>/<file>.";
+            return false;
+        }
+
+        var package = remainder[..slash];
+        if (!IsValidAcrPackageName(package))
+        {
+            error = $"ACR package folder '{package}' is not a valid folder name.";
+            return false;
+        }
+
+        return true;
+    }
+
+    public static bool IsValidAcrPackageName(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxAcrPackageNameLength)
+            return false;
+
+        if (value is "." or "..")
+            return false;
+
+        foreach (var c in value)
+        {
+            var allowed = c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-';
+            if (!allowed)
+                return false;
+        }
+
+        return true;
+    }
+
+    public static bool IsForbiddenFile(string normalizedPath)
+    {
+        var fileName = normalizedPath[(normalizedPath.LastIndexOf('/') + 1)..];
+
+        foreach (var prefix in ForbiddenLoaderPrefixes)
+        {
+            if (fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        if (!normalizedPath.StartsWith("ACR/", StringComparison.Ordinal))
+            return false;
+
+        if (ForbiddenAcrFileNames.Contains(fileName))
+            return true;
+
+        foreach (var prefix in ForbiddenFilePrefixes)
+        {
+            if (fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    public static bool IsAscii(string value)
+    {
+        foreach (var c in value)
+        {
+            if (c > 0x7F)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryValidateSegment(string segment, out string? error)
+    {
+        error = null;
+
+        if (segment.Length == 0)
+        {
+            error = "path contains an empty segment";
+            return false;
+        }
+
+        if (segment is "." or "..")
+        {
+            error = "path contains a relative segment";
+            return false;
+        }
+
+        if (segment[^1] is '.' or ' ')
+        {
+            error = $"segment '{segment}' must not end with a dot or space";
+            return false;
+        }
+
+        foreach (var c in segment)
+        {
+            if (c < 0x20 || c > 0x7E)
+            {
+                error = "path must contain printable ASCII only";
+                return false;
+            }
+
+            if (c is '<' or '>' or ':' or '"' or '|' or '?' or '*')
+            {
+                error = $"segment '{segment}' contains a reserved character '{c}'";
+                return false;
+            }
+        }
+
+        var deviceName = segment;
+        var dot = deviceName.IndexOf('.');
+        if (dot >= 0)
+            deviceName = deviceName[..dot];
+
+        if (ReservedDeviceNames.Contains(deviceName))
+        {
+            error = $"segment '{segment}' is a reserved Windows device name";
+            return false;
+        }
+
+        return true;
+    }
+}

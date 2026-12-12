@@ -8,6 +8,7 @@
    - 宿主：`dotnet build AEAssist4.sln -c Debug -p:Platform=x64`
    - ACR：`dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64`
    - Release 全量：`.\build-release.bat`
+   - 发布新版本：`.\publish-release.bat`（先按 `tools\AEAssist4.ReleaseTool\release.config.example.json` 填 `config\local\release.json`）
 2. 游戏中打开 `/xlsettings` → Experimental → Dev Plugin Locations → 添加 `Output\<Config>\AEAssist4\AEAssist4.Loader.dll`。
 3. 离线运行模拟器：
    - 窗口模式：`dotnet run --project test/AEAssist4.Simulator -p:Platform=x64`

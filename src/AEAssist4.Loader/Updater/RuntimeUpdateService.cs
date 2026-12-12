@@ -1,0 +1,640 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+namespace AEAssist4.Loader.Updater;
+
+internal sealed record UpdateOutcome(bool Applied, string RuntimeRoot, string? ReleaseVersion, string? Error);
+
+// 启动时内容更新编排器：版本索引 → 用户选择 → 版本清单 → 下载/应用 → 由 Plugin 加载 Core。
+// 这是 Core 启动前的后台 IO 接缝，因此集中豁免 AEAS0010（线程/取消源）与 AEAS0011（互斥/并发原语）。
+[SuppressMessage("AEAssist4", "AEAS0010", Justification = "Loader updates Core content before Core starts; HTTP and file IO run on a background task.")]
+[SuppressMessage("AEAssist4", "AEAS0011", Justification = "The update service owns a single background workflow; state is published as immutable snapshots.")]
+internal sealed class RuntimeUpdateService : IDisposable
+{
+    private const string LockFileName = "update.lock";
+
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IFramework _framework;
+    private readonly IPluginLog _log;
+    private readonly LoaderConfig _config;
+    private readonly UpdateLog _updateLog;
+    private readonly UpdateStateStore _stateStore;
+    private readonly HttpContentClient _client;
+    private readonly UpdateInstaller _installer;
+    private readonly string _configDirectory;
+    private readonly CancellationTokenSource _shutdown = new();
+
+    private UpdateSnapshot _snapshot;
+    private CancellationTokenSource? _runCts;
+    private Task? _runTask;
+    private FileStream? _lockStream;
+    private DateTimeOffset _startedUtc = UpdateClock.UtcNow;
+    private long _lastProgressTicks;
+    private int _completionRaised;
+    private bool _userContinued;
+    private bool _disposed;
+    private bool _choosing;
+    private UpdateVersionCatalog? _catalog;
+    private string? _selectedVersion;
+    private string? _installedVersion;
+    private string? _currentReleaseVersion;
+
+    public RuntimeUpdateService(IDalamudPluginInterface pluginInterface, IFramework framework, IPluginLog log)
+    {
+        _pluginInterface = pluginInterface;
+        _framework = framework;
+        _log = log;
+        _configDirectory = pluginInterface.GetPluginConfigDirectory();
+        Directory.CreateDirectory(_configDirectory);
+
+        _config = LoaderConfig.Load(_configDirectory, DefaultAutoUpdate);
+        _config.SaveDefaultIfMissing(_configDirectory);
+        Localization = new LoaderLocalization(pluginInterface.UiLanguage);
+        _updateLog = new UpdateLog(_configDirectory);
+        _stateStore = new UpdateStateStore(_configDirectory);
+        _client = new HttpContentClient($"AEAssist4.Loader/{typeof(Plugin).Assembly.GetName().Version}");
+        _installer = new UpdateInstaller(_client, _stateStore, _updateLog);
+        _snapshot = UpdateSnapshot.Idle with { LogPath = _updateLog.LogPath };
+    }
+
+    public event Action<UpdateOutcome>? Completed;
+
+    public LoaderLocalization Localization { get; }
+
+    public UpdateSnapshot Snapshot => Volatile.Read(ref _snapshot);
+
+    public string LogPath => _updateLog.LogPath;
+
+    public static bool DefaultAutoUpdate
+    {
+        get
+        {
+#if DEBUG
+            return false;
+#else
+            return true;
+#endif
+        }
+    }
+
+    // 首次启动：读取版本索引并显示选择窗口；不会自动加载最新版。
+    public void Start()
+    {
+        if (_disposed)
+            return;
+
+        _runCts?.Cancel();
+        _choosing = false;
+        _runCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        _startedUtc = UpdateClock.UtcNow;
+        _userContinued = false;
+        Interlocked.Exchange(ref _completionRaised, 0);
+        PublishStage(UpdateStage.Checking);
+        _runTask = Task.Run(() => FetchVersionsAsync(_runCts.Token));
+    }
+
+    public void Retry()
+    {
+        if (_disposed)
+            return;
+
+        Start();
+    }
+
+    // 用户在版本列表中切换选择；立即持久化，下次启动默认沿用。
+    public void SelectVersion(string version)
+    {
+        if (_disposed || !_choosing || _catalog is null || !UpdateVersionNumber.TryParse(version, out _))
+            return;
+
+        if (!_catalog.TryGet(version, out _))
+            return;
+
+        _selectedVersion = version;
+        _config.SelectedVersion = version;
+        _config.Save(_configDirectory);
+        PublishChoosing(ResolveLayout());
+    }
+
+    // 用户确认后：下载选中版本（或直接复用已安装版本），完成时由 Plugin 加载 Core。
+    public void ConfirmSelection()
+    {
+        if (_disposed || !_choosing || _selectedVersion is null || _catalog is null)
+            return;
+
+        var version = _selectedVersion;
+        _choosing = false;
+        _runCts?.Cancel();
+        _runCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        _startedUtc = UpdateClock.UtcNow;
+        Interlocked.Exchange(ref _completionRaised, 0);
+        PublishStage(UpdateStage.Checking, Localization.Get("updater.preparing"));
+        _runTask = Task.Run(() => ApplyVersionAsync(version, _runCts.Token));
+    }
+
+    public void ContinueWithLocal()
+    {
+        if (_disposed || !Snapshot.CanContinueWithLocal)
+            return;
+
+        _userContinued = true;
+        _choosing = false;
+        _runCts?.Cancel();
+
+        var layout = ResolveLayout();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var state = _stateStore.Load();
+                if (state.PendingApply is not null)
+                {
+                    PublishStage(UpdateStage.Applying, Localization.Get("updater.rollback"));
+                    _installer.Rollback(state, layout);
+                }
+            }
+            catch (Exception ex)
+            {
+                _updateLog.Warn($"Rollback before continuing with local content failed: {ex.Message}");
+            }
+
+            Complete(new UpdateOutcome(false, layout.RuntimeRoot, _installedVersion, Localization.Get("updater.cancelled")));
+        });
+    }
+
+    public void ConfirmCoreLoaded()
+    {
+        try
+        {
+            var state = _stateStore.Load();
+            _installer.ConfirmCoreLoaded(state, _config.KeepBackupsDays);
+            _installer.CleanupTemporaryFiles(ResolveLayout());
+        }
+        catch (Exception ex)
+        {
+            _updateLog.Warn($"Post-load cleanup failed: {ex.Message}");
+        }
+    }
+
+    // Core 加载失败（刚应用过更新）时由 Plugin 调用：恢复备份后重新加载。
+    public void RollbackAndRetry(Action onDone)
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var state = _stateStore.Load();
+                var layout = ResolveLayout();
+                PublishStage(UpdateStage.Applying, Localization.Get("updater.rollback"));
+                _installer.Rollback(state, layout);
+            }
+            catch (Exception ex)
+            {
+                _updateLog.Error($"Rollback failed: {ex}");
+            }
+
+            _framework.RunOnFrameworkThread(() =>
+            {
+                try
+                {
+                    onDone();
+                }
+                catch (Exception ex)
+                {
+                    _log.Error($"Reload after rollback failed: {ex}");
+                }
+            });
+        });
+    }
+
+    public void ReportCoreLoadFailure(string message)
+    {
+        PublishFailed(message, canContinueWithLocal: false);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _shutdown.Cancel();
+        _runCts?.Cancel();
+        _lockStream?.Dispose();
+        _lockStream = null;
+        _client.Dispose();
+    }
+
+    private async Task FetchVersionsAsync(CancellationToken cancellationToken)
+    {
+        var layout = ResolveLayout();
+
+        try
+        {
+            if (!_config.AutoUpdate)
+            {
+                _updateLog.Info("Version selection is disabled; loading the installed content.");
+                Complete(new UpdateOutcome(false, layout.RuntimeRoot, _installedVersion, Localization.Get("updater.disabled")));
+                return;
+            }
+
+            if (!_config.TryGetIndexUri(out var indexUri, out var uriError) || indexUri is null)
+            {
+                Fail(new UpdateException(uriError ?? "Invalid version index URL."), layout);
+                return;
+            }
+
+            if (!await AcquireLockAsync(cancellationToken).ConfigureAwait(false))
+            {
+                Fail(new UpdateException(Localization.Get("updater.busy")), layout);
+                return;
+            }
+
+            try
+            {
+                var state = _stateStore.Load();
+                _installedVersion = state.ReleaseVersion;
+                if (state.PendingApply is not null)
+                {
+                    _updateLog.Warn("Found an interrupted apply; rolling back before fetching versions.");
+                    PublishStage(UpdateStage.Applying, Localization.Get("updater.rollback"));
+                    if (!_installer.Rollback(state, layout))
+                    {
+                        Fail(new UpdateException(Localization.Get("updater.rollbackFailed")), layout);
+                        return;
+                    }
+                }
+
+                var fetch = await _client.GetManifestAsync(indexUri, null, cancellationToken).ConfigureAwait(false);
+                if (fetch.Body is null)
+                {
+                    Fail(new UpdateException("Version index response did not include a body."), layout);
+                    return;
+                }
+
+                if (!UpdateVersionCatalog.TryParse(fetch.Body, out var catalog, out var catalogError) || catalog is null)
+                {
+                    Fail(new UpdateException(catalogError ?? "Invalid versions.json."), layout);
+                    return;
+                }
+
+                _catalog = catalog;
+                _selectedVersion = ResolvePreferredVersion(catalog);
+                _choosing = true;
+                PublishChoosing(layout);
+            }
+            finally
+            {
+                ReleaseLock();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 被新的选择/重试或插件卸载取消：由新流程接管。
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, layout);
+        }
+    }
+
+    private async Task ApplyVersionAsync(string version, CancellationToken cancellationToken)
+    {
+        var layout = ResolveLayout();
+
+        try
+        {
+            if (_catalog is null || !_catalog.TryGet(version, out var versionInfo) || versionInfo is null)
+            {
+                Fail(new UpdateException($"Version '{version}' is not in versions.json."), layout);
+                return;
+            }
+
+            if (!_config.TryGetIndexUri(out var indexUri, out var uriError) || indexUri is null)
+            {
+                Fail(new UpdateException(uriError ?? "Invalid version index URL."), layout);
+                return;
+            }
+
+            if (!await AcquireLockAsync(cancellationToken).ConfigureAwait(false))
+            {
+                Fail(new UpdateException(Localization.Get("updater.busy")), layout);
+                return;
+            }
+
+            try
+            {
+                var state = _stateStore.Load();
+                _installedVersion = state.ReleaseVersion;
+                if (state.PendingApply is not null)
+                {
+                    _updateLog.Warn("Found an interrupted apply; rolling back before applying the selected version.");
+                    PublishStage(UpdateStage.Applying, Localization.Get("updater.rollback"));
+                    if (!_installer.Rollback(state, layout))
+                    {
+                        Fail(new UpdateException(Localization.Get("updater.rollbackFailed")), layout);
+                        return;
+                    }
+                }
+
+                var indexBaseUri = new Uri(indexUri, "./");
+                var manifestUri = new Uri(indexBaseUri, version + "/manifest.json");
+                _currentReleaseVersion = version;
+
+                var fetch = await _client.GetManifestAsync(manifestUri, null, cancellationToken).ConfigureAwait(false);
+                if (fetch.Body is null)
+                {
+                    Fail(new UpdateException("Version manifest response did not include a body."), layout);
+                    return;
+                }
+
+                if (!UpdateManifestParser.TryParse(fetch.Body, out var manifest, out var manifestError) || manifest is null)
+                {
+                    Fail(new UpdateException(manifestError ?? "Invalid manifest."), layout);
+                    return;
+                }
+
+                if (!string.Equals(manifest.ReleaseVersion, version, StringComparison.Ordinal))
+                {
+                    Fail(new UpdateException($"Version manifest declares '{manifest.ReleaseVersion}', expected '{version}'."), layout);
+                    return;
+                }
+
+                var versionError = UpdateManifestParser.ValidateMinLoaderVersion(manifest.MinLoaderVersion);
+                if (versionError is not null)
+                    _updateLog.Warn(versionError);
+
+                var currentVersion = typeof(Plugin).Assembly.GetName().Version ?? new Version(0, 0, 0, 0);
+                if (Version.TryParse(manifest.MinLoaderVersion, out var minimum)
+                    && minimum.CompareTo(currentVersion) > 0)
+                {
+                    Fail(
+                        new UpdateException($"{Localization.Get("updater.minLoader")} {minimum} (current {currentVersion})."),
+                        layout);
+                    return;
+                }
+
+                var plan = UpdatePlanner.Create(manifest, layout, state);
+                plan.ManifestETag = fetch.ETag;
+
+                foreach (var skipped in plan.SkippedExternalAcrPackages)
+                    _updateLog.Info($"Skipping externally managed ACR package '{skipped}'.");
+
+                if (plan.IsEmpty && string.Equals(state.ReleaseVersion, version, StringComparison.Ordinal) && CoreExists(layout))
+                {
+                    _updateLog.Info($"Selected release {version} is already installed.");
+                    Complete(new UpdateOutcome(false, layout.RuntimeRoot, version, null));
+                    return;
+                }
+
+                if (plan.IsEmpty)
+                {
+                    ApplyNoOpState(plan, state, layout);
+                    _updateLog.Info($"Content is current (release {version}).");
+                    Complete(new UpdateOutcome(false, layout.RuntimeRoot, version, null));
+                    return;
+                }
+
+                _updateLog.Info(
+                    $"Updating to release {version}: " +
+                    $"{plan.ToDownload.Count} download(s), {plan.StaleManagedFiles.Count} stale file(s), " +
+                    $"{plan.DownloadBytes} byte(s).");
+
+                var fileBaseUri = new Uri(indexBaseUri, version + "/");
+                var progress = new Progress<UpdateProgress>(OnProgress);
+                var result = await _installer
+                    .ApplyAsync(plan, state, _config, fileBaseUri, progress, cancellationToken)
+                    .ConfigureAwait(false);
+
+                _updateLog.Info(
+                    $"Applied release {version}: " +
+                    $"{result.DownloadedFiles} downloaded, {result.DeletedFiles} deleted.");
+
+                Complete(new UpdateOutcome(true, layout.RuntimeRoot, version, null));
+            }
+            finally
+            {
+                ReleaseLock();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 被新的选择/重试或插件卸载取消：已下载的临时文件与 pendingApply 由下一次运行清理或回滚。
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, layout);
+        }
+    }
+
+    private static string ResolvePreferredVersion(UpdateVersionCatalog catalog) => catalog.Latest;
+
+    private void PublishChoosing(RuntimeLayoutSnapshot layout)
+    {
+        if (_catalog is null || _selectedVersion is null)
+            return;
+
+        var options = _catalog.Versions
+            .Select(item => new UpdateVersionOption(
+                item.Version,
+                string.Equals(item.Version, _catalog.Latest, StringComparison.Ordinal),
+                string.Equals(item.Version, _installedVersion, StringComparison.Ordinal),
+                item.FileCount,
+                item.TotalBytes))
+            .ToList();
+
+        Publish(new UpdateSnapshot
+        {
+            Stage = UpdateStage.Choosing,
+            Versions = options,
+            SelectedVersion = _selectedVersion,
+            ReleaseVersion = _installedVersion,
+            CanContinueWithLocal = CoreExists(layout),
+            StartedUtc = _startedUtc,
+            LogPath = _updateLog.LogPath,
+        });
+    }
+
+    private void ApplyNoOpState(UpdatePlan plan, UpdateState state, RuntimeLayoutSnapshot layout)
+    {
+        foreach (var pair in plan.LocalFiles)
+            state.LocalFiles[pair.Key] = pair.Value;
+
+        state.ReleaseVersion = plan.Manifest.ReleaseVersion ?? state.ReleaseVersion;
+        state.ReleaseId = plan.Manifest.ReleaseId ?? state.ReleaseId;
+        state.ManifestETag = plan.ManifestETag;
+        state.RuntimeRoot = layout.RuntimeRoot;
+        state.ManagedFiles = [.. plan.EffectivePaths];
+        state.LastUpdatedUtc = UpdateClock.UtcNow;
+        _stateStore.Save(state);
+    }
+
+    private async Task<bool> AcquireLockAsync(CancellationToken cancellationToken)
+    {
+        var lockPath = Path.Combine(_configDirectory, LockFileName);
+        var deadline = UpdateClock.UtcDateTime.AddMinutes(5);
+
+        while (UpdateClock.UtcDateTime < deadline)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                _lockStream = new FileStream(
+                    lockPath,
+                    FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite,
+                    FileShare.None,
+                    bufferSize: 1,
+                    options: FileOptions.DeleteOnClose);
+                return true;
+            }
+            catch (IOException)
+            {
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private void ReleaseLock()
+    {
+        try
+        {
+            _lockStream?.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 文件锁释放失败不影响后续启动。
+        }
+        finally
+        {
+            _lockStream = null;
+        }
+    }
+
+    private RuntimeLayoutSnapshot ResolveLayout()
+    {
+        var loaderDirectory = _pluginInterface.AssemblyLocation.Directory?.FullName;
+        return RuntimeLayout.Resolve(loaderDirectory, _configDirectory);
+    }
+
+    private static bool CoreExists(RuntimeLayoutSnapshot layout) =>
+        File.Exists(Path.Combine(layout.CoreDirectory, "AEAssist4.dll"));
+
+    private void OnProgress(UpdateProgress progress)
+    {
+        if (_disposed || _userContinued)
+            return;
+
+        var now = UpdateClock.UtcDateTime.Ticks;
+        if (progress.Stage == UpdateStage.Downloading)
+        {
+            var last = Interlocked.Read(ref _lastProgressTicks);
+            if (now - last < TimeSpan.FromMilliseconds(150).Ticks)
+                return;
+
+            Interlocked.Exchange(ref _lastProgressTicks, now);
+        }
+
+        var snapshot = new UpdateSnapshot
+        {
+            Stage = progress.Stage,
+            ReleaseVersion = _currentReleaseVersion,
+            CurrentFile = progress.CurrentFile,
+            CompletedFiles = progress.CompletedFiles,
+            TotalFiles = progress.TotalFiles,
+            CompletedBytes = progress.CompletedBytes,
+            TotalBytes = progress.TotalBytes,
+            CanContinueWithLocal = CoreExists(ResolveLayout()),
+            StartedUtc = _startedUtc,
+            LogPath = _updateLog.LogPath,
+        };
+
+        Publish(snapshot);
+    }
+
+    private void PublishStage(UpdateStage stage, string? message = null)
+    {
+        Publish(new UpdateSnapshot
+        {
+            Stage = stage,
+            Message = message,
+            StartedUtc = _startedUtc,
+            LogPath = _updateLog.LogPath,
+        });
+    }
+
+    private void Publish(UpdateSnapshot snapshot)
+    {
+        _framework.RunOnFrameworkThread(() => Volatile.Write(ref _snapshot, snapshot));
+    }
+
+    private void Fail(Exception exception, RuntimeLayoutSnapshot layout)
+    {
+        if (_disposed || _userContinued)
+            return;
+
+        _updateLog.Error(exception.ToString());
+        _log.Warning($"AEAssist4 update failed: {exception.Message}");
+
+        PublishFailed(exception.Message, CoreExists(layout));
+    }
+
+    private void PublishFailed(string message, bool canContinueWithLocal)
+    {
+        var versions = _catalog is null
+            ? Snapshot.Versions
+            : _catalog.Versions
+                .Select(item => new UpdateVersionOption(
+                    item.Version,
+                    string.Equals(item.Version, _catalog.Latest, StringComparison.Ordinal),
+                    string.Equals(item.Version, _installedVersion, StringComparison.Ordinal),
+                    item.FileCount,
+                    item.TotalBytes))
+                .ToList();
+
+        Publish(new UpdateSnapshot
+        {
+            Stage = UpdateStage.Failed,
+            ReleaseVersion = _installedVersion,
+            SelectedVersion = _selectedVersion,
+            Versions = versions,
+            Error = message,
+            CanContinueWithLocal = canContinueWithLocal,
+            CanRetry = true,
+            StartedUtc = _startedUtc,
+            LogPath = _updateLog.LogPath,
+        });
+    }
+
+    private void Complete(UpdateOutcome outcome)
+    {
+        if (Interlocked.Exchange(ref _completionRaised, 1) == 1)
+            return;
+
+        var snapshot = new UpdateSnapshot
+        {
+            Stage = UpdateStage.Completed,
+            ReleaseVersion = outcome.ReleaseVersion,
+            StartedUtc = _startedUtc,
+            LogPath = _updateLog.LogPath,
+        };
+
+        _framework.RunOnFrameworkThread(() =>
+        {
+            Volatile.Write(ref _snapshot, snapshot);
+            Completed?.Invoke(outcome);
+        });
+    }
+}

@@ -1,14 +1,22 @@
 using System;
+using System.Threading;
+using AEAssist4.Loader.Updater;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Loader;
 
-// IDalamudPlugin 入口：构造注入 Dalamud 服务，转交 CoreBridge 完成纯反射加载。
-// 个数与顺序必须与 CoreBridge.EntrySignature 一致。
+// IDalamudPlugin 入口：先跑启动内容更新（Core/Resources/TimelineSkills/ACR），再转交 CoreBridge 纯反射加载。
+// 服务个数与顺序必须与 CoreBridge.EntrySignature 一致。
 public sealed class Plugin : IDalamudPlugin
 {
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IFramework _framework;
     private readonly CoreBridge _coreBridge;
+    private readonly RuntimeUpdateService _updater;
+    private readonly UpdateWindow _updateWindow;
+    private bool _disposed;
+    private int _coreLoadStarted;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
@@ -32,6 +40,8 @@ public sealed class Plugin : IDalamudPlugin
         IDutyState dutyState,
         IDtrBar dtrBar)
     {
+        _pluginInterface = pluginInterface;
+        _framework = framework;
         _coreBridge = new CoreBridge(
             pluginInterface,
             commandManager,
@@ -53,11 +63,70 @@ public sealed class Plugin : IDalamudPlugin
             gameInteropProvider,
             dutyState,
             dtrBar);
-        _coreBridge.Load();
+
+        _updater = new RuntimeUpdateService(pluginInterface, framework, log);
+        _updateWindow = new UpdateWindow(_updater);
+        _updater.Completed += OnUpdateCompleted;
+        pluginInterface.UiBuilder.Draw += _updateWindow.Draw;
+        _updater.Start();
+    }
+
+    private void OnUpdateCompleted(UpdateOutcome outcome)
+    {
+        if (_disposed)
+            return;
+
+        try
+        {
+            // Core 初始化与 Dalamud 服务交互必须在宿主框架线程；更新流程本身在后台。
+            _framework.RunOnFrameworkThread(() =>
+            {
+                if (!_disposed)
+                    LoadCore(outcome);
+            });
+        }
+        catch (Exception ex)
+        {
+            _updater.ReportCoreLoadFailure($"Failed to dispatch Core load: {ex.Message}");
+        }
+    }
+
+    private void LoadCore(UpdateOutcome outcome)
+    {
+        if (Interlocked.Exchange(ref _coreLoadStarted, 1) != 0)
+            return;
+
+        if (_coreBridge.Load(outcome.RuntimeRoot))
+        {
+            _updater.ConfirmCoreLoaded();
+            return;
+        }
+
+        if (!outcome.Applied)
+        {
+            _updater.ReportCoreLoadFailure("Core assembly failed to load.");
+            return;
+        }
+
+        // 刚应用的更新导致 Core 无法加载：回滚已安装内容后重试一次。
+        _updater.RollbackAndRetry(() =>
+        {
+            if (_coreBridge.Load(outcome.RuntimeRoot))
+            {
+                _updater.ConfirmCoreLoaded();
+                return;
+            }
+
+            _updater.ReportCoreLoadFailure("Core assembly failed to load after rollback.");
+        });
     }
 
     public void Dispose()
     {
+        _disposed = true;
+        _updater.Completed -= OnUpdateCompleted;
+        _pluginInterface.UiBuilder.Draw -= _updateWindow.Draw;
+        _updater.Dispose();
         _coreBridge.Unload();
     }
 }
