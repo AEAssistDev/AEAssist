@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
@@ -35,6 +35,8 @@ internal static class Program
           AEAssist4.Timeline.Validator eval-acr --job <mch|pct|war|whm|bard> [--acr-dir <dir>] [--schedules-dir <dir>] [--seeds 1,2,3] [--scenarios <csv>] [--tag <label>] [--json <out.json>] [--markdown <out.md>] [--compare <baseline.json>] [--fail-below-baseline]
           AEAssist4.Timeline.Validator validate [--level=L1|L2|L3|L4|L5|all] [--encounter <path>] [--job <path>] [--file <path>] [--capabilities <path>] [--acr-dir <dir>] [--profile <name|path>] [--json <report.json>]
           AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
+          AEAssist4.Timeline.Validator analyze-encounter [--encounter <id>] [--reports <url|code:fight,...>] --cache-dir <dir> --out <out.analysis.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
+          AEAssist4.Timeline.Validator compose-encounter --analysis <in.analysis.json> --phase-spec <phases.json> --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--patch <p>]
           AEAssist4.Timeline.Validator generate-job --encounter-file <in.encounter.json> --profile <name|path> --out <out.job.json> [--existing <old.job.json>] [--job-casts <casts.json>]
           AEAssist4.Timeline.Validator inspect --encounter-file <in.encounter.json> [--job-file <in.job.json>] [--profile <name|path>] [--out <report.md>]
         """;
@@ -55,6 +57,8 @@ internal static class Program
                 "eval-acr" => RunEvalAcr(args[1..]),
                 "validate" => RunValidateSubcommand(args[1..]),
                 "generate-encounter" => await RunGenerateEncounterAsync(args[1..]),
+                "analyze-encounter" => await RunAnalyzeEncounterAsync(args[1..]),
+                "compose-encounter" => RunComposeEncounter(args[1..]),
                 "generate-job" => RunGenerateJob(args[1..]),
                 "inspect" => RunInspect(args[1..]),
                 _ => InvalidSubcommand(args[0]),
@@ -211,6 +215,194 @@ internal static class Program
             return 0;
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or HttpRequestException or JsonException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static async Task<int> RunAnalyzeEncounterAsync(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        if (!opts.TryGetValue("out", out var outPath) || string.IsNullOrWhiteSpace(outPath))
+        {
+            Console.Error.WriteLine("error: analyze-encounter requires --out <path>.");
+            return 2;
+        }
+
+        try
+        {
+            int? encounterId = opts.TryGetValue("encounter", out var encStr) && int.TryParse(encStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedEnc)
+                ? parsedEnc
+                : null;
+
+            IReadOnlyList<ReportFightRef> reports = [];
+            FflogsSiteRealm? inferredRealm = null;
+            if (opts.TryGetValue("reports", out var repStr) && !string.IsNullOrWhiteSpace(repStr))
+                (reports, inferredRealm) = FflogsEncounterSampler.ParseReportRefsWithRealm(repStr);
+
+            opts.TryGetValue("cache-dir", out var cacheDir);
+            opts.TryGetValue("credentials", out var credPath);
+            opts.TryGetValue("config", out var configPath);
+
+            FflogsSiteRealm realm;
+            if (opts.TryGetValue("realm", out var rStr) && !string.IsNullOrWhiteSpace(rStr))
+            {
+                var parsedRealm = TimelineCliConfig.ParseRealm(rStr);
+                if (parsedRealm is null)
+                {
+                    Console.Error.WriteLine($"error: invalid --realm '{rStr}'; expected 'cn' or 'global'.");
+                    return 2;
+                }
+                realm = parsedRealm.Value;
+            }
+            else if (inferredRealm is { } urlRealm)
+            {
+                realm = urlRealm;
+            }
+            else if (TimelineCliConfig.ParseRealm(TimelineCliConfig.Load(configPath).FflogsRealm) is { } cfgRealm)
+            {
+                realm = cfgRealm;
+            }
+            else
+            {
+                realm = FflogsSiteRealm.Global;
+            }
+
+            var samplesPerBucket = opts.TryGetValue("samples-per-bucket", out var spbStr) && int.TryParse(spbStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var spb)
+                ? spb
+                : 3;
+
+            var lumina = LuminaLookupAdapter.Empty;
+            if (opts.TryGetValue("lumina-json", out var lumJson) && !string.IsNullOrWhiteSpace(lumJson))
+                lumina = LuminaLookupAdapter.LoadFromJsonFile(lumJson);
+            else if (opts.TryGetValue("lumina-dir", out var lumDir) && !string.IsNullOrWhiteSpace(lumDir))
+                lumina = LuminaLookupAdapter.LoadFromDirectory(lumDir);
+
+            var sampler = new FflogsEncounterSampler();
+            var fights = await sampler.SampleAsync(new FflogsEncounterSampleRequest
+            {
+                EncounterId = encounterId,
+                ExplicitReports = reports,
+                CacheDir = cacheDir,
+                SamplesPerBucket = samplesPerBucket,
+                Realm = realm,
+                CredentialsPath = credPath,
+                CliConfigPath = configPath,
+            });
+
+            var id = opts.TryGetValue("id", out var explicitId) && !string.IsNullOrWhiteSpace(explicitId)
+                ? explicitId
+                : Path.GetFileNameWithoutExtension(outPath).Replace(".analysis", string.Empty, StringComparison.OrdinalIgnoreCase);
+
+            uint? territoryId = opts.TryGetValue("territory-id", out var tidStr) && uint.TryParse(tidStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tid)
+                ? tid
+                : null;
+
+            uint? contentId = opts.TryGetValue("content-id", out var cidStr) && uint.TryParse(cidStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var cid)
+                ? cid
+                : null;
+
+            IReadOnlyDictionary<uint, string>? nameOverrides = null;
+            if (opts.TryGetValue("names", out var namesPath) && !string.IsNullOrWhiteSpace(namesPath))
+                nameOverrides = EncounterAuthoringJson.LoadNameOverrides(namesPath);
+
+            var analysis = MultiLogPhaseAnalyzer.BuildAnalysis(fights, lumina, new EncounterAnalysisOptions
+            {
+                EncounterId = id,
+                Title = opts.TryGetValue("title", out var t) ? t : null,
+                TerritoryId = territoryId,
+                ContentId = contentId,
+                FflogsEncounterId = encounterId,
+                Patch = opts.TryGetValue("patch", out var p) ? p : null,
+                NameOverrides = nameOverrides,
+            });
+
+            var json = EncounterAuthoringJson.Serialize(analysis);
+            var outDir = Path.GetDirectoryName(Path.GetFullPath(outPath));
+            if (!string.IsNullOrEmpty(outDir))
+                Directory.CreateDirectory(outDir);
+            await File.WriteAllTextAsync(outPath, json);
+
+            Console.WriteLine(
+                $"OK   analyzed {fights.Count} fights -> {outPath} "
+                + $"(lengthMs={analysis.LengthMs}, events={analysis.Events.Count}, bosses={analysis.Bosses.Count}, "
+                + $"candidates={analysis.Candidates.Count}, unresolved={analysis.Unresolved.Count})");
+            return 0;
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or HttpRequestException or JsonException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunComposeEncounter(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        if (!opts.TryGetValue("analysis", out var analysisPath) || string.IsNullOrWhiteSpace(analysisPath)
+            || !opts.TryGetValue("phase-spec", out var specPath) || string.IsNullOrWhiteSpace(specPath)
+            || !opts.TryGetValue("out", out var outPath) || string.IsNullOrWhiteSpace(outPath))
+        {
+            Console.Error.WriteLine("error: compose-encounter requires --analysis, --phase-spec and --out.");
+            return 2;
+        }
+
+        try
+        {
+            var analysis = EncounterAuthoringJson.Deserialize<EncounterAnalysisDocument>(File.ReadAllText(analysisPath));
+            var spec = EncounterAuthoringJson.Deserialize<EncounterPhaseSpecDocument>(File.ReadAllText(specPath));
+
+            uint? territoryOverride = opts.TryGetValue("territory-id", out var tidStr) && uint.TryParse(tidStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tid)
+                ? tid
+                : null;
+
+            var options = new EncounterAnalysisOptions
+            {
+                EncounterId = opts.TryGetValue("id", out var id) && !string.IsNullOrWhiteSpace(id) ? id : analysis.EncounterId,
+                Title = opts.TryGetValue("title", out var title) && !string.IsNullOrWhiteSpace(title) ? title : analysis.Title,
+                TerritoryId = territoryOverride ?? analysis.TerritoryId,
+                ContentId = analysis.ContentId,
+                FflogsEncounterId = analysis.FflogsEncounterId,
+                ZoneId = analysis.ZoneId,
+                Patch = opts.TryGetValue("patch", out var patch) && !string.IsNullOrWhiteSpace(patch) ? patch : analysis.Patch,
+                StableTimeStdDevMs = analysis.StableTimeStdDevMs,
+                DivergentTimeStdDevMs = analysis.DivergentTimeStdDevMs,
+            };
+
+            var result = MultiLogPhaseAnalyzer.ComposeFromSpec(analysis, spec, options);
+            var json = MultiLogPhaseAnalyzer.SerializeEncounterJson(result);
+
+            var outDir = Path.GetDirectoryName(Path.GetFullPath(outPath));
+            if (!string.IsNullOrEmpty(outDir))
+                Directory.CreateDirectory(outDir);
+            File.WriteAllText(outPath, json);
+
+            var (l1Findings, context) = TimelineL1Validator.Validate(json, outPath, null, null);
+            var l2Findings = context.Schedule is not null ? TimelineL2Validator.Validate(context, null).Findings : [];
+            var findings = l1Findings.Concat(l2Findings).ToList();
+            foreach (var finding in findings)
+                Console.WriteLine($"{(finding.Severity == ValidationSeverity.Error ? "FAIL" : "WARN")} {finding.Code}: {finding.Message}{(finding.Location is null ? string.Empty : " @ " + finding.Location)}");
+
+            var errors = findings.Count(static f => f.Severity == ValidationSeverity.Error);
+            IReadOnlyList<TimelinePhase> phases = result.Schedule.PhaseGraph?.Phases ?? [];
+            Console.WriteLine(
+                $"{(errors == 0 ? "OK  " : "FAIL")} composed {outPath} "
+                + $"(phases={phases.Count}, events={phases.Sum(static phase => phase.Events.Count)}, "
+                + $"lengthMs={result.Schedule.LengthMs}, warnings={findings.Count - errors}, unresolved={result.Unresolved.Count})");
+            return errors == 0 ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or JsonException)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;

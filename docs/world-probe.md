@@ -6,7 +6,7 @@
 
 ## 开关、输出与工具
 
-- **默认开启**：设置窗口「世界探针」段可实时切换（`ConfigWindow.DrawProbeSection`）；配置在 `ProbeSettings`（`src/AEAssist4/Config/ProbeSettings.cs`：`Enabled = true`、`SampleIntervalMs = 1000`、`IncludeStatuses = true`）。
+- **默认关闭**：这类逐帧读数只用于排障，常开会把日志写满，因此默认不记录。设置窗口「世界探针」段可实时切换（`ConfigWindow.DrawProbeSection`）；配置在 `ProbeSettings`（`src/AEAssist4/Config/ProbeSettings.cs`：`Enabled = false`、`SampleIntervalMs = 1000`、`IncludeStatuses = true`）。
 - **环境变量覆盖**：`AEASSIST_PROBE=0` 强制关闭，`AEASSIST_PROBE=1` 强制开启，均优先于配置。探针独立于调度诊断开关 `_diagnosticsEnabled`。
 - **日志落点**：写入主日志 `Output/<Debug|Release>/Log/<AEAssist4|Simulator>/Log-*.log`（真机部署目录为插件目录下 `Log/Log-*.log`），每行以 `WORLD ` 开头，不另开文件。战斗中约每秒 5–6 行；主日志使用异步 sink，缓冲满时可能丢行。
 - **统计汇总与对照**：退出或卸载插件时 `CoreEntry.Dispose` 经 `CoreEntry.ReleaseCoreResources` 在关闭日志前调用 `_worldProbe.FlushSummary`写出 `WORLD stop`。可用脚本汇总或与离线日志并排对比：
@@ -22,7 +22,7 @@ GCD 输入属性（技能速度、咏唱速度、暴击、直击、信念）与�
 
 1. 核对加载目录中的 `AEAssist4.dll` 修改时间及日志首行 `AEAssist4 initialized ... buildUtc:` / `logDir:`，确认运行的构建包含最新代码。
 2. 检查启动日志是否有 `World probe is not registered` 警告（缺失说明 DI 源生成物未注册 `IWorldProbe`）。
-3. 确认设置窗口「世界探针」已开启且环境变量未设置 `AEASSIST_PROBE=0`。
+3. 确认设置窗口「世界探针」已开启（默认关闭）且环境变量未设置 `AEASSIST_PROBE=0`。
 4. `WORLD start` 在首帧由 `CombatRoutineService` 触发（`CombatRoutineService.RunFrame` 末尾调用 `_probe.ObserveFrame`）；若日志无 `ACR heartbeat`，说明每帧管线未运行。
 
 ## 行格式与种类

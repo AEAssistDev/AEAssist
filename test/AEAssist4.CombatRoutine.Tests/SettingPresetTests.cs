@@ -140,6 +140,7 @@ public sealed class SettingPresetTests
         public bool IsAutoMitigationEnabled { get; set; }
         public bool IsBurstEnabled { get; set; } = true;
         public bool IsAoeEnabled { get; set; } = true;
+        public bool IsOutOfCombatActionsEnabled { get; set; } = true;
         public CombatRoutineSnapshot Snapshot => throw new NotSupportedException();
         public ContractExecutionResult RequestSprint(string source = "ui-sprint") => throw new NotSupportedException();
         public bool InvokeNamedCommand(string name, string? invokerKey = null) => throw new NotSupportedException();

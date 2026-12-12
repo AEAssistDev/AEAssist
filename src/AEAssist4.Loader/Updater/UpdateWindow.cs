@@ -30,7 +30,7 @@ internal sealed class UpdateWindow
             return;
         }
 
-        ImGui.SetNextWindowSize(new Vector2(680, 420), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new Vector2(680, 560), ImGuiCond.FirstUseEver);
         var display = ImGui.GetIO().DisplaySize;
         ImGui.SetNextWindowPos(
             new Vector2(display.X / 2, display.Y / 2),
@@ -110,6 +110,9 @@ internal sealed class UpdateWindow
         }
 
         ImGui.Separator();
+        DrawOptionalModules(snapshot);
+
+        ImGui.Separator();
         var loadOnly = snapshot.SelectedVersion is not null
             && string.Equals(snapshot.SelectedVersion, snapshot.ReleaseVersion, StringComparison.Ordinal);
         if (ImGui.Button(_loc.Get(loadOnly ? "updater.loadSelected" : "updater.updateAndLoad")))
@@ -128,6 +131,32 @@ internal sealed class UpdateWindow
 
         ImGui.Separator();
         ImGui.TextWrapped(_loc.Get("updater.chooseHint"));
+    }
+
+    // 可选内容包：只有勾选的包会被下载/保留；取消勾选会在本次更新中删除其受管文件。
+    private void DrawOptionalModules(UpdateSnapshot snapshot)
+    {
+        if (snapshot.OptionalModules.Count == 0)
+            return;
+
+        ImGui.TextUnformatted(_loc.Get("updater.optionalTitle"));
+        foreach (var module in snapshot.OptionalModules)
+        {
+            var selected = module.IsSelected;
+            if (ImGui.Checkbox(_loc.Get(module.DisplayKey), ref selected))
+                _service.SetOptionalModuleEnabled(module.Id, selected);
+
+            if (module.FileCount > 0)
+            {
+                ImGui.SameLine();
+                ImGui.TextUnformatted(string.Format(
+                    _loc.Get("updater.optionalMeta"),
+                    module.FileCount,
+                    UpdateManifestParser.FormatSize(module.SizeBytes)));
+            }
+        }
+
+        ImGui.TextWrapped(_loc.Get("updater.optionalHint"));
     }
 
     private void DrawDownloading(UpdateSnapshot snapshot)

@@ -60,6 +60,6 @@ Timelines/
 校验：
 
 ```powershell
-python tools/verify_archive.py                      # 全量 L1–L3（13 + 104）
+python tools/verify_archive.py                      # 全量 L1–L2（副本轴）；职业轴清空后不再校验 job
 dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=L3 --encounter acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json --job acr/config/timelines/_baseline/jobs/savage/war/m9s.job.json --capabilities Output/Release/TimelineSkills/capabilities
 ```

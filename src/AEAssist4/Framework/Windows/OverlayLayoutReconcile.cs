@@ -6,7 +6,7 @@ using AEAssist4.Framework.Log;
 namespace AEAssist4.Framework.Windows;
 
 // 布局 reconcile 纯函数（无 I/O、无 ImGui）：对齐磁盘存档与当前声明的窗格/独立面板：
-// ① v2 存档自动升级至 v3（保留已有窗格/主色/穿透，补齐 v3 样式与独立面板默认值）；
+// ① v3/v2 存档自动升级至 v4（保留已有窗格/主色/穿透/样式，补齐独立面板默认值，并把旧的默认不透明窗格迁到透明）；
 // ② 保留用户已调整的顺序、显隐、位置、锁定、透明度、样式参数与独立面板弹出状态；
 // ③ 移除不再声明的项与面板；④ 新增项追加至末尾，新窗格/面板使用互不重叠的默认坐标。
 internal static class OverlayLayoutReconcile
@@ -20,7 +20,7 @@ internal static class OverlayLayoutReconcile
         SettingsOwner owner,
         IReadOnlyList<StandalonePanelDescriptor> declaredPanels)
     {
-        var source = UpgradeFromV2IfNeeded(stored);
+        var source = UpgradeIfNeeded(stored);
 
         var storedPanes = new Dictionary<string, OverlayPaneLayout>(StringComparer.Ordinal);
         if (source is not null)
@@ -78,27 +78,67 @@ internal static class OverlayLayoutReconcile
         };
     }
 
-    // 将 Schema v2（或更早版本）载荷升级为 v3，保留所有用户状态并赋予 v3 默认参数。
-    internal static OverlayLayout? UpgradeFromV2IfNeeded(OverlayLayout? stored)
+    // 将 Schema v3/v2（或更早版本）载荷升级为 v4：保留用户状态；v3 的样式与独立面板原样保留，
+    // v2 补 v3 样式默认值；v4 之前“默认不透明”的窗格迁到透明背景（仅 alpha 恰为 1.0 的窗格，用户调过的值不动）。
+    internal static OverlayLayout? UpgradeIfNeeded(OverlayLayout? stored)
     {
         if (stored is null || stored.SchemaVersion >= OverlayLayoutLimits.SchemaVersion)
             return stored;
 
-        return new OverlayLayout(
+        var panes = stored.SchemaVersion < 4
+            ? MigrateOpaquePanesToTransparent(stored.Panes ?? [])
+            : stored.Panes ?? [];
+
+        var upgraded = new OverlayLayout(
             OverlayLayoutLimits.SchemaVersion,
             stored.Owner,
             stored.Revision,
-            stored.Panes ?? [],
+            panes,
             stored.AccentColor,
-            stored.Clickthrough)
+            stored.Clickthrough);
+
+        if (stored.SchemaVersion < 3)
         {
-            IconSize = OverlayLayoutLimits.DefaultIconSize,
-            PillHeight = OverlayLayoutLimits.DefaultPillHeight,
-            ItemSpacing = OverlayLayoutLimits.DefaultItemSpacing,
-            HideTitleWhenLocked = OverlayLayoutLimits.DefaultHideTitleWhenLocked,
-            HubOpen = OverlayLayoutLimits.DefaultHubOpen,
-            StandalonePanels = [],
+            return upgraded with
+            {
+                IconSize = OverlayLayoutLimits.DefaultIconSize,
+                PillHeight = OverlayLayoutLimits.DefaultPillHeight,
+                ItemSpacing = OverlayLayoutLimits.DefaultItemSpacing,
+                HideTitleWhenLocked = OverlayLayoutLimits.DefaultHideTitleWhenLocked,
+                HubOpen = OverlayLayoutLimits.DefaultHubOpen,
+                StandalonePanels = [],
+            };
+        }
+
+        return upgraded with
+        {
+            IconSize = stored.IconSize,
+            PillHeight = stored.PillHeight,
+            ItemSpacing = stored.ItemSpacing,
+            HideTitleWhenLocked = stored.HideTitleWhenLocked,
+            HubOpen = stored.HubOpen,
+            StandalonePanels = stored.StandalonePanels ?? [],
         };
+    }
+
+    private static IReadOnlyList<OverlayPaneLayout> MigrateOpaquePanesToTransparent(IReadOnlyList<OverlayPaneLayout> panes)
+    {
+        var changed = false;
+        var rows = new OverlayPaneLayout[panes.Count];
+        for (var index = 0; index < panes.Count; index++)
+        {
+            var pane = panes[index];
+            var alpha = pane.Alpha;
+            if (alpha.Equals(1.0))
+            {
+                alpha = OverlayLayoutLimits.DefaultPaneAlpha;
+                changed = true;
+            }
+
+            rows[index] = pane with { Alpha = alpha };
+        }
+
+        return changed ? rows : panes;
     }
 
     // 已有窗格：只动"键集合"与"越界数值"，其余字段原样带过来。
@@ -169,7 +209,7 @@ internal static class OverlayLayoutReconcile
             Visible: declaration.DefaultOpen,
             X: OverlayLayoutLimits.DefaultOriginX + 360f + index * 24f,
             Y: OverlayLayoutLimits.DefaultOriginY + index * 24f,
-            Alpha: OverlayLayoutLimits.DefaultPaneAlpha,
+            Alpha: OverlayLayoutLimits.DefaultPanelAlpha,
             Locked: false);
 
     private static double[] Accent(double[]? stored)

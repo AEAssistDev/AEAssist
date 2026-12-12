@@ -47,7 +47,6 @@ public static partial class MultiLogPhaseAnalyzer
             baseOffsetMs: 0L,
             terminalAligned,
             fights,
-            isTerminalPhase: true,
             options,
             unresolved);
 
@@ -98,7 +97,7 @@ public static partial class MultiLogPhaseAnalyzer
         var p1EndMedian = p1Backbone.Count > 0 ? (long)Math.Round(Median(p1Backbone[^1].Observations.Select(static o => (double)o.Event.OffsetMs))) + 2_000L : split.MedianAnchorMs;
         var p2AnchorMedian = split.MedianAnchorMs;
 
-        var p1Events = MaterializePhaseEvents("p1", 0L, p1Backbone, fights, isTerminalPhase: false, options, unresolved);
+        var p1Events = MaterializePhaseEvents("p1", 0L, p1Backbone, fights, options, unresolved);
         var p1Sync = BuildSyncPoints(p1Backbone, 0L, options);
         var p1Windows = ProjectWindowsIntoPhase(0L, Math.Max(p1EndMedian, p2AnchorMedian), consensusDowntime);
 
@@ -169,7 +168,7 @@ public static partial class MultiLogPhaseAnalyzer
             var minPresence = Math.Max(1, (int)Math.Ceiling(p2FightsShifted.Count * 0.75));
             var p2ShiftedBackbone = p2AlignedShifted.Where(a => a.Observations.Count >= minPresence).ToList();
             var p2Terminal = SelectTerminalEvents(p2AlignedShifted, p2ShiftedBackbone, p2FightsShifted);
-            var p2Events = MaterializePhaseEvents("p2", 0L, p2Terminal, p2FightsShifted, isTerminalPhase: true, options, unresolved);
+            var p2Events = MaterializePhaseEvents("p2", 0L, p2Terminal, p2FightsShifted, options, unresolved);
             var p2Sync = BuildSyncPoints(p2ShiftedBackbone, 0L, options);
 
             phases.Add(new TimelinePhase("p2", "Phase 2", null, p2Downtime, p2Events, [], p2Sync));
@@ -637,7 +636,6 @@ public static partial class MultiLogPhaseAnalyzer
         long baseOffsetMs,
         List<AlignedEvent> alignedEvents,
         List<NormalizedFight> fights,
-        bool isTerminalPhase,
         EncounterAnalysisOptions options,
         List<EncounterUnresolvedEntry> unresolved)
     {
@@ -665,7 +663,9 @@ public static partial class MultiLogPhaseAnalyzer
 
             var seenInFast = aligned.Observations.Any(o => fights[o.FightIndex].Bucket == KillTimeBucket.Fast);
             var seenInSlow = aligned.Observations.Any(o => fights[o.FightIndex].Bucket == KillTimeBucket.Slow);
-            var skippable = isTerminalPhase && fastExists && slowExists && !seenInFast && seenInSlow
+            // 阶段尾巴的机制在快杀日志里根本不会出现（阶段提前结束），所以每一段都要标记可跳过，
+            // 不只是最后一段：人工白轴里对应的就是“正常不用管”的慢杀尾巴。
+            var skippable = fastExists && slowExists && !seenInFast && seenInSlow
                 && aligned.Observations.Average(static o => o.Event.OffsetMs) >= fastMaxDuration - 2_000L;
 
             items.Add((aligned, medianOffset, skippable));

@@ -28,6 +28,9 @@ internal sealed class MainWindow : Window
     private readonly ConfigWindow _configWindow;
     private readonly string? _buildDateText;
 
+    // 主界面最后一次绘制的位置：关闭后 `MainWindowDock` 从这里冒出来，避免图标跳到一个陌生角落。
+    public Vector2 LastPosition { get; private set; } = new(40f, 40f);
+
     public MainWindow(
         ModuleManager moduleManager,
         IDalamudPluginInterface pluginInterface,
@@ -72,6 +75,7 @@ internal sealed class MainWindow : Window
     public override void Draw()
     {
         NavRailLayout.Draw("##main-nav", RailLogicalWidth, DrawLeftPanel, DrawRightPanel);
+        LastPosition = ImGui.GetWindowPos();
     }
 
     private void DrawLeftPanel()

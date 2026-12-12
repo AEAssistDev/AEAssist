@@ -28,6 +28,8 @@ public sealed class TargetSelectorIntegrationTests
         var routine = provider.GetRequiredService<CombatRoutineService>();
         var settings = provider.GetRequiredService<Configuration>().TargetSelector;
         Assert.Contains(provider.GetServices<IModule>(), module => module.Info.Id == "targetselector");
+        // 本用例只验证选敌与帧发布：调度默认已启用，这里显式停用调度。
+        routine.IsEnabled = false;
         Assert.False(routine.IsEnabled);
 
         Publish(provider, routine);

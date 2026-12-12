@@ -8,7 +8,10 @@ namespace AEAssist4.Config;
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 0;
+    // 当前配置版本。反序列化得到的旧文件（缺字段或写着旧版本号）会在启动时按 `Migrate` 一次性改写。
+    public const int CurrentVersion = 1;
+
+    public int Version { get; set; } = CurrentVersion;
 
     // 界面语言覆盖：空串 = 跟随游戏客户端语言（Dalamud `PluginInterface.UiLanguage`）；
     // 非空为显式选择（`zh-CN` / `en`）。只影响插件自己的文案，与游戏语言无关。
@@ -48,6 +51,25 @@ public class Configuration : IPluginConfiguration
         DebugRpc ??= new();
         Probe ??= new();
         return this;
+    }
+
+    // 一次性配置迁移。只在新版本第一次启动时跑：跑完把 Version 推到 CurrentVersion 并落盘，
+    // 否则用户之后主动关闭的东西会被每次启动重新打开。
+    // 返回 true 表示本次改写了配置，调用方负责 Save。
+    public bool Migrate()
+    {
+        if (Version >= CurrentVersion)
+            return false;
+
+        if (Version < 1)
+        {
+            // v1：调度默认运行（原默认 false），世界探针默认关闭（原默认开启，逐帧读数会把日志写满）。
+            CombatRoutine.IsEnabled = true;
+            Probe.Enabled = false;
+        }
+
+        Version = CurrentVersion;
+        return true;
     }
 
     public void Save(IDalamudPluginInterface pluginInterface)

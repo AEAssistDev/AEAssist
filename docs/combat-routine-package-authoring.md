@@ -82,6 +82,7 @@ resolver 可返回 `ResolverResult.RequestPlan(planRequest)` 请求激活已声�
 1. `SupportedJobs` 匹配当前职业（切职自动 `Exit`）。
 2. 玩家存活且未处于读图过渡。
 3. 战斗相关性 gate 通过：玩家自身或当前目标进战（`FrameQuery.IsCurrentTargetInCombat`）；倒计时期间仅接受 `PrePull` 动作，倒计时末尾开怪窗口允许正常起手，已激活 Plan 可继续完成。
+   脱战且无倒计时时常规 resolver 不运行，`Pull` 队列只在宿主「脱战动作」开关（`CombatRoutineSettings.AllowOutOfCombatActions`，默认关闭）开启后才开放，因此"选中敌对目标"本身不会让 ACR 出手。
 
 Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战斗相关性 gate 阻拦。
 

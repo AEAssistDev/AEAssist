@@ -768,8 +768,13 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var red = (float)accent[0];
         var green = (float)accent[1];
         var blue = (float)accent[2];
+        var backgroundAlpha = Math.Clamp(alpha, (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha);
         return UiColors
-            .Push(ImGuiCol.WindowBg, new Vector4(0f, 0f, 0f, Math.Clamp(alpha, (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha)))
+            .Push(ImGuiCol.WindowBg, new Vector4(0f, 0f, 0f, backgroundAlpha))
+            // 标题栏与窗口背景同透明度：否则透明背景上会留下一条深色标题条。
+            .Push(ImGuiCol.TitleBg, new Vector4(0f, 0f, 0f, backgroundAlpha))
+            .Push(ImGuiCol.TitleBgActive, new Vector4(0f, 0f, 0f, backgroundAlpha))
+            .Push(ImGuiCol.TitleBgCollapsed, new Vector4(0f, 0f, 0f, backgroundAlpha))
             .Push(ImGuiCol.Header, Shade(red, green, blue, 0.8f))
             .Push(ImGuiCol.Button, Shade(red, green, blue, 0.55f))
             .Push(ImGuiCol.ButtonHovered, Shade(red, green, blue, 0.75f))

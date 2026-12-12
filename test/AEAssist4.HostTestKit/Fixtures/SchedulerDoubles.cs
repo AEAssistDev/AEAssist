@@ -7,7 +7,7 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 调度器测试用的帧来源与执行宿主替身。
-// `Host` 为可编程执行宿主；`Source` 为默认空分区 + 诗人量谱帧来源；
+// `Host` 为可编程执行宿主；`Source` 为默认空分区 + 诗人量谱帧来源（可选覆写遭遇快照）；
 // `ItemSource` 为道具确认提供"持有 + 指定复唱剩余"快照；`CountdownSource` 额外上报倒计时剩余。
 
 public sealed class Host : IActionExecutionHost
@@ -24,7 +24,7 @@ public sealed class Host : IActionExecutionHost
 }
 
 // 默认帧来源：空分区 + 空手诗人量谱。
-public sealed class Source(IReadOnlyList<CombatEvent> events, long nowMs) : ICombatFrameSnapshotSource
+public sealed class Source(IReadOnlyList<CombatEvent> events, long nowMs, EncounterSnapshot? encounter = null) : ICombatFrameSnapshotSource
 {
     public long MonotonicTimeMs => nowMs;
     public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
@@ -35,6 +35,12 @@ public sealed class Source(IReadOnlyList<CombatEvent> events, long nowMs) : ICom
     public int CopyEvents(long start, long end, Span<CombatEvent> destination, out EventLoss loss) { loss = new(EventLossKind.Complete, null); for (var i = 0; i < events.Count; i++) destination[i] = events[i]; return events.Count; }
     public bool TryReadGauge(out JobGaugePayload gauge) { gauge = new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.None, 0, 0, 0, BardCoda.None, BardCoda.None, BardCoda.None)); return true; }
     public bool TryReadActionState(out ActionStateSnapshot state) { state = default; return true; }
+    public bool TryReadEncounter(out EncounterSnapshot snapshot)
+    {
+        // 未显式给出快照时保持"读不到"，让调用方看到 Unknown，而不是伪造一个进战/脱战状态。
+        snapshot = encounter ?? default;
+        return encounter is not null;
+    }
 }
 
 // 道具确认通道测试用：把配置进来的每个条目都变成"持有 + 指定复唱剩余"的快照。

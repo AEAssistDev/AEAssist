@@ -30,7 +30,7 @@
 ## 战斗相关性 Gate 与开怪窗口
 
 - Plan 与常规 Resolver 在以下任一条件开放：玩家 `InCombat != false`、当前目标 `InCombat == true`（`FrameQuery.IsCurrentTargetInCombat`）、倒计时中、或开怪窗口内。`Forced` 与 utility 不拦；激活中 plan 满足 `combatRelevant || State == Active` 即运行。
-- 非战斗、无倒计时且无激活 plan 时，`Pull` resolver 可借 GCD/oGCD 窗口执行开怪准备。倒计时内常规队列仅接受显式 `PrePull` 动作或 `PlanRequest`；倒计时归零前 GCD 剩余为 0 时按策略上限开放预备能力技插槽，归零后恢复 GCD 优先。
+- 非战斗、无倒计时且无激活 plan 时，`Pull` resolver 只有在宿主「脱战动作」开关（`CombatRoutineSettings.AllowOutOfCombatActions`，默认关闭）开启后才借 GCD/oGCD 窗口执行开怪准备；关闭时选中敌对目标不出手，等倒计时或进战。倒计时内常规队列仅接受显式 `PrePull` 动作或 `PlanRequest`；倒计时归零前 GCD 剩余为 0 时按策略上限开放预备能力技插槽，归零后恢复 GCD 优先。
 - 开怪窗口仅由两种输入打开：倒计时进入 `CombatScheduler.PullLeadMs`（`250ms`），或从 `CombatScheduler.PullReacquireMs`（`2000ms`）内消失；持续 `CombatScheduler.PullWindowMs`（`3000ms`）后自关，中途取消不开窗，换 scope 作废。
 
 ## 提交门、Plan 状态与单次结算

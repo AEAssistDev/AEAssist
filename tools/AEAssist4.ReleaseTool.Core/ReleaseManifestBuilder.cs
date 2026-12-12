@@ -84,6 +84,7 @@ public static partial class ReleaseManifestBuilder
             ContractVersion = ossManifest.ContractVersion,
             MinLoaderVersion = ossManifest.MinLoaderVersion,
             RuntimeIgnoredPaths = ossManifest.RuntimeIgnoredPaths,
+            OptionalModules = ossManifest.OptionalModules,
             ReleaseVersion = options.ReleaseVersion,
             ReleaseId = ReleaseId.Compute(files),
             Files = files,

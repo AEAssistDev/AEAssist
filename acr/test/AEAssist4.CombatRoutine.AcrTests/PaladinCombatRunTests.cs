@@ -660,6 +660,8 @@ public sealed class PaladinCombatRunTests
             App.Resolve<Configuration>().TargetSelector.Enabled = false;
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = false;
+            // 坦克开怪用例按「打开宿主脱战动作」的场景运行；默认关闭的边界由宿主与绘灵法师用例覆盖。
+            combat.IsOutOfCombatActionsEnabled = true;
             host.MockFramework.TriggerFrame();
             return run(host, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
         }

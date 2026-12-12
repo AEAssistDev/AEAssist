@@ -3,7 +3,8 @@
   "jobName": "Paladin",
   "role": "Tank",
   "burstProfile": {
-    "cycleMs": 60000,
+    "cycleMs": 120000,
+    "minorCycleMs": 60000,
     "windowDurationMs": 15000,
     "openerOffsetMs": 5000,
     "minUptimeBeforeDowntimeMs": 8000,

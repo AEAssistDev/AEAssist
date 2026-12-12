@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
@@ -225,11 +225,34 @@ try {
     $Sha256.Dispose()
 }
 
+# 可选内容包：默认带官方时间轴数据，时间轴创作 CLI 默认按需安装；体积/文件数由清单直接统计。
+$OptionalModuleDefaults = [ordered]@{
+    "timelines"       = @{ displayKey = "updater.optional.timelines"; defaultSelected = $true }
+    "timeline-skills" = @{ displayKey = "updater.optional.timelineSkills"; defaultSelected = $false }
+}
+
+$OptionalModules = @(
+    foreach ($optionalId in $OptionalModuleDefaults.Keys) {
+        $optionalFiles = @($FileEntries | Where-Object { $_.module -eq $optionalId })
+        if ($optionalFiles.Count -eq 0) { continue }
+        $optionalBytes = [int64]0
+        foreach ($optionalFile in $optionalFiles) { $optionalBytes += [int64]$optionalFile.size }
+        [ordered]@{
+            id              = $optionalId
+            displayKey      = $OptionalModuleDefaults[$optionalId].displayKey
+            defaultSelected = [bool]$OptionalModuleDefaults[$optionalId].defaultSelected
+            fileCount       = $optionalFiles.Count
+            sizeBytes       = $optionalBytes
+        }
+    }
+)
+
 $Manifest = [ordered]@{
     schemaVersion       = 1
     contractVersion     = $ContractVersion
     minLoaderVersion    = $MinLoaderVersion
     runtimeIgnoredPaths = @("Log/", "OnlineData/", "CombatRoutine/", "ACR/")
+    optionalModules     = $OptionalModules
     files               = $FileEntries
 }
 

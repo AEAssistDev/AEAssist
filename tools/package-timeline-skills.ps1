@@ -1,11 +1,12 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
     [string]$OutDir = "",
     [string]$AcrDir = "",
     [switch]$Zip,
-    [switch]$SkipCapabilityExport
+    [switch]$SkipCapabilityExport,
+    [switch]$SkipSmoke
 )
 
 Set-StrictMode -Version Latest
@@ -51,13 +52,43 @@ Copy-Item -Path (Join-Path $SkillsSrc "install-skills.ps1") -Destination (Join-P
 Copy-Item -Path (Join-Path $SkillsSrc "install-skills.bat") -Destination (Join-Path $OutDir "install-skills.bat") -Force
 Copy-Item -Path (Join-Path $SkillsSrc "open-studio.bat") -Destination (Join-Path $OutDir "open-studio.bat") -Force
 
-# 2. Copy self-contained Timeline.Validator CLI into cli/ (runtime files + whitelisted data dirs only).
+# 2. Copy runtime Timeline.Validator CLI into cli/ (runtime files + whitelisted data dirs only).
+#    下面这些程序集在宿主 csproj 里是 Private=false 的「游戏内由 Dalamud 共享加载」引用，
+#    被 CopyLocalLockFileAssemblies 顺带拷进了 CLI 输出，而 CLI 的任何入口（validate L1-L5 /
+#    studio / export-api / export-capabilities / verify-acr / generate-*）都不会触达：
+#    TerraFX 是 D3D11/COM 互操作（27 MB），Harmony/Iced/BCnEncoder/Reloaded/HexaGen 是游戏内
+#    注入、x86 反汇编与纹理路径，MCP/AI/Reactive 是宿主插件侧的运行时；ImPlot/ImGuizmo 是宿主
+#    Studio 面板的图表绑定，CLI 自带的 web Studio 用不到；Roslyn 与宿主 Core 完全同版本，打包后
+#    由 SharedAssemblyResolver 从 Loader 同级的 Core/ 解析，不重复入包。剔除后 cli/ 从约 78 MB
+#    降到约 28 MB。要动这份名单先看第 6 步的打包冒烟：它用打包后的 cli/ 真跑 L1-L5 + verify-acr
+#    + Studio，漏拷任何真正需要的程序集都会当场失败。
+#    注意 FFXIVClientStructs.dll 与 InteropGenerator.Runtime.dll 不在名单里：L5 激活 ACR 时
+#    Dalamud 类型链会隐式拉起它们，删掉会让 L5 报 L5-INTERPRETER-REJECTED。
+$CliDroppedAssemblies = @(
+    "TerraFX.Interop.Windows.dll",
+    "0Harmony.dll",
+    "Iced.dll",
+    "BCnEncoder.dll",
+    "Reloaded.Hooks.Definitions.dll",
+    "Reloaded.Memory.dll",
+    "HexaGen.Runtime.dll",
+    "ModelContextProtocol.Core.dll",
+    "Microsoft.Extensions.AI.Abstractions.dll",
+    "System.Reactive.dll",
+    "Microsoft.Extensions.ObjectPool.dll",
+    "Dalamud.Bindings.ImPlot.dll",
+    "Dalamud.Bindings.ImGuizmo.dll",
+    "Microsoft.CodeAnalysis.dll",
+    "Microsoft.CodeAnalysis.CSharp.dll"
+)
 $CliDest = Join-Path $OutDir "cli"
 New-Item -ItemType Directory -Force -Path $CliDest | Out-Null
 Get-ChildItem -Path $ValidatorOut -File |
-    Where-Object { $_.Extension -notin @(".pdb", ".xml") } |
+    Where-Object { $_.Extension -notin @(".pdb", ".xml") -and $_.Name -notin $CliDroppedAssemblies } |
     Copy-Item -Destination $CliDest -Force
-foreach ($cliDataDir in @("job-profiles", "Resources", "zh-Hans")) {
+# 只带走运行期真正读取的数据目录：job-profiles 由 generate-job 从 cli/ 或 bundle 根读取；
+# Resources/（宿主图标，L5 无 UI 不需要）与 zh-Hans/（Roslyn 卫星资源，Roslyn 已共享）不复制。
+foreach ($cliDataDir in @("job-profiles")) {
     $src = Join-Path $ValidatorOut $cliDataDir
     if (Test-Path $src) {
         Copy-Item -Path $src -Destination $CliDest -Recurse -Force
@@ -82,17 +113,93 @@ if (-not $SkipCapabilityExport -and (Test-Path $AcrDir)) {
     }
 }
 
-# 5. Drop runtime logs re-created by the capability export.
-$CliLog = Join-Path $CliDest "Log"
-if (Test-Path $CliLog) {
-    Remove-Item -Recurse -Force $CliLog
+# 5. Runtime logs are re-created by both the capability export above and the smoke below; the final
+#    sweep at the end of this script drops them so the shipped cli/ stays clean.
+
+# 6. Smoke the packaged CLI with the real user-facing entry points: a missing runtime assembly
+#    must fail the packaging here instead of on the user's machine.
+function Invoke-CliBundleSmoke {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$CliDir,
+        [Parameter(Mandatory)][string]$CapabilitiesDir,
+        [Parameter(Mandatory)][string]$AcrDir
+    )
+
+    $CliDll = Join-Path $CliDir "AEAssist4.Timeline.Validator.dll"
+    $Encounter = Join-Path $RepoRoot "acr\config\timelines\_baseline\encounters\savage\m10s.encounter.json"
+    $Job = Join-Path $RepoRoot "acr\config\timelines\_baseline\jobs\savage\ai.mch\m10s.job.json"
+
+    if (-not (Test-Path $Encounter) -or -not (Test-Path $Job)) {
+        Write-Warning "SKIP CLI smoke: baseline encounter/job not found under acr\config\timelines\_baseline."
+        return
+    }
+
+    # L1-L5 with --acr-dir: only this path activates the ACR and the L5 simulation, which is what
+    # implicitly pulls Dalamud/FFXIVClientStructs. Without --acr-dir L5 silently skips and a broken
+    # bundle would still pass.
+    & dotnet $CliDll validate --level=all --encounter $Encounter --job $Job --capabilities $CapabilitiesDir --acr-dir $AcrDir
+    if ($LASTEXITCODE -ne 0) {
+        throw "CLI smoke failed: validate L1-L5 exited with $LASTEXITCODE"
+    }
+
+    $AcrPackage = Get-ChildItem -Path $AcrDir -Directory |
+        Where-Object { Test-Path (Join-Path $_.FullName ($_.Name + ".dll")) } |
+        Select-Object -First 1
+    if ($null -ne $AcrPackage) {
+        & dotnet $CliDll verify-acr --acr-dir $AcrDir --acr $AcrPackage.Name --duration-sec 5
+        if ($LASTEXITCODE -ne 0) {
+            throw "CLI smoke failed: verify-acr $($AcrPackage.Name) exited with $LASTEXITCODE"
+        }
+    }
+
+    # Studio is the GUI entry users launch from the Loader; if its dependencies are missing the
+    # HTTP listener never comes up.
+    $Port = Get-Random -Minimum 53100 -Maximum 53900
+    $StudioProcess = Start-Process -FilePath "dotnet" `
+        -ArgumentList @("`"$CliDll`"", "studio", "--no-open", "--port", "$Port") `
+        -PassThru -WindowStyle Hidden
+    try {
+        $Ready = $false
+        for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            Start-Sleep -Milliseconds 500
+            try {
+                $Response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/" -TimeoutSec 2
+                if ($Response.StatusCode -eq 200) {
+                    $Ready = $true
+                    break
+                }
+            } catch {
+                # The listener is still starting; keep polling until the attempt budget is spent.
+            }
+        }
+        if (-not $Ready) {
+            throw "CLI smoke failed: studio server did not answer on http://127.0.0.1:$Port/"
+        }
+    } finally {
+        if (-not $StudioProcess.HasExited) {
+            Stop-Process -Id $StudioProcess.Id -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    Write-Host "OK   CLI smoke: L1-L5 + verify-acr + studio"
 }
-Get-ChildItem -Path $CliDest -Recurse -File -Filter "*.log" | Remove-Item -Force
+
+if (-not $SkipSmoke) {
+    Invoke-CliBundleSmoke -CliDir $CliDest -CapabilitiesDir $CapsDest -AcrDir $AcrDir
+}
+
+# 7. Drop runtime logs left by the capability export and the smoke run.
+# `cli/Log` is created by whichever command runs with the CLI directory as cwd, so clear every
+# "Log" directory under the bundle, not just the top-level one.
+Get-ChildItem -Path $CliDest -Recurse -Directory -Filter "Log" -ErrorAction SilentlyContinue |
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+Get-ChildItem -Path $CliDest -Recurse -File -Filter "*.log" -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
 
 Write-Host "OK   packaged TimelineSkills -> $OutDir"
 
-if ($Zip) {
-    $ZipPath = "$OutDir.zip"
+if ($Zip) {    $ZipPath = "$OutDir.zip"
     if (Test-Path $ZipPath) {
         Remove-Item -Force $ZipPath
     }

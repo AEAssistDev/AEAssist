@@ -135,6 +135,39 @@ public sealed class ReleaseManifestBuilderTests
         Assert.Equal(ReleaseId.Compute([a, b]), ReleaseId.Compute([b, a]));
     }
 
+    [Fact]
+    public void CarriesOptionalModulesThroughFromOssManifest()
+    {
+        using var temp = new TemporaryDirectory();
+        var oss = CreateOss(temp.Path, ("Core/a.dll", "aaa"));
+        var manifestPath = Path.Combine(oss, "manifest.json");
+        var ossManifest = ReleaseManifestJson.Read(manifestPath);
+        ossManifest.OptionalModules =
+        [
+            new ReleaseOptionalModule
+            {
+                Id = "timelines",
+                DisplayKey = "updater.optional.timelines",
+                DefaultSelected = true,
+                FileCount = 118,
+                SizeBytes = 4321,
+            },
+        ];
+        ReleaseManifestJson.Write(manifestPath, ossManifest);
+
+        var result = ReleaseManifestBuilder.Build(new ReleaseBuildOptions
+        {
+            OssDirectory = oss,
+            AcrDirectory = Path.Combine(temp.Path, "ACR"),
+            ReleaseVersion = "1.0.0",
+        }, cancellationToken: TestContext.Current.CancellationToken);
+
+        var module = Assert.Single(result.Manifest.OptionalModules);
+        Assert.Equal("timelines", module.Id);
+        Assert.True(module.DefaultSelected);
+        Assert.Equal(4321, module.SizeBytes);
+    }
+
     internal static string CreateOss(string root, params (string Path, string Content)[] files)
     {
         var oss = Path.Combine(root, "OssRelease");

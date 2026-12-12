@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "encounterId": "m10s",
+  "title": "阿卡狄亚零式登天斗技场 重量级2",
+  "author": "aeassist4-encounter-timeline skill",
+  "notes": "依据 9 份通关日志的共识切段。本场是双 boss：Red Hot（bnpc 19287，主目标，0-526s 可选中，血量 100%→0.5%）与 Deep Blue（19288，89.9s 登场，独立血池 100%→0），两者血量互不重置、需同时击杀。9/9 场都有三段强制不可选中窗：89.5-152.8s（Red Hot 离场，Deep Blue 单独登场）、162.5-178.2s（Xtreme Spectacular 转场）、339.4-392.9s（深海坟场/Watery Grave）。因此按「Red Hot 单挑 → Deep Blue 单挑 → 双体同场 → 深海坟场 + 终盘」分 4 段；锚点都取该段开场那个 boss 技能的读条（46539 Deep Blue 首个技能、46458 兄弟同心=双体同场开场、46570 Watery Grave 19136 首个读条），不按血量百分比切。",
+  "phases": [
+    {
+      "id": "p1",
+      "name": "P1 赤热 Red Hot 单挑",
+      "rationale": "开场只有 Red Hot 可攻击：炽焰冲击 46518（9.9s）、浪顶炽火 46522-46526、空中旋火 46528/46529、旋绕巨火 46530/46531、火浪回切 46537/46538、斗志昂扬 46520 都在本段；89.5s 起 Red Hot 强制不可选中（9/9 场，持续到 152.8s），Deep Blue 89.9s 登场，本段在其首个技能前结束。",
+      "transitions": [
+        {
+          "to": "p2",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 46539,
+            "occurrence": 1,
+            "bnpcNameId": 19288
+          },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "name": "P2 深蓝 Deep Blue 单挑",
+      "start": {
+        "actionId": 46539,
+        "occurrence": 1
+      },
+      "rationale": "以 Deep Blue（19288）首读条 46539「惊涛骇浪」（9 场中位 94.6s）开段：这是 Red Hot 不可选中（89.5-152.8s）期间唯一可攻击目标，机制为 46541 破势乘浪、46519/44486 深海冲击、46540 惊涛骇浪；段尾是 Xtreme Spectacular（46553/46554 → 46500 极限炫技 → 46556 → 47050，158-175s）与 162.5-178.2s 的不可选中转场，双体同场从下一段开始。",
+      "transitions": [
+        {
+          "to": "p3",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 46458,
+            "occurrence": 1
+          },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "name": "P3 双体同场",
+      "start": {
+        "actionId": 46458,
+        "occurrence": 1
+      },
+      "rationale": "以 46458/46459「兄弟同心」（9/9 场中位 179.7s，紧接 178.2s 转场结束）开段：本段两个 boss 同时可攻击，机制为狂浪腾空 47255/47256（Insane Air）、火浪急转/水浪急转 46575-46578、深蓝/炽红返场 46579/46580、混合爆炸 46587、惊涛骇浪 46539 第二轮（260.7s）与兄弟同心第二轮（238.8s），血量从约 59% 压到约 29%。",
+      "transitions": [
+        {
+          "to": "p4",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 46570,
+            "occurrence": 1,
+            "bnpcNameId": 19136
+          },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "name": "P4 深海坟场与终盘",
+      "start": {
+        "actionId": 46570,
+        "occurrence": 1
+      },
+      "rationale": "以 Watery Grave（19136）首次读条 46570（日志内名 unknown_b5ea，9/9 场中位 336.7s）开段：随后 Red Hot 自 339.4s 起强制不可选中 53s（9/9 场，直到 392.9s），段内是 46533-46536/46545/46546 极限浪波与 44487 混合爆破（每约 8.5s 一次）的黑水坟场；392.9s 恢复可选中后进入终盘——46512/46513 救生、46566-46569 狂浪腾空、46510/46511 极限火蛇夺浪，直到 505-516s 两个 boss 血量见底。"
+    }
+  ]
+}

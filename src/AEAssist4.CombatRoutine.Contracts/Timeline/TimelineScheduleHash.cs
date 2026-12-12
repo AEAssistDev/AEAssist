@@ -141,6 +141,9 @@ public static class TimelineScheduleHash
                 builder.Append(trigger.ActionId.ToString(CultureInfo.InvariantCulture))
                     .Append(':').Append(trigger.EntityDataId?.ToString(CultureInfo.InvariantCulture) ?? "-")
                     .Append(':').Append(trigger.BnpcNameId?.ToString(CultureInfo.InvariantCulture) ?? "-");
+                // 仅在“第 N 次”语义生效时追加，保持既有单次触发文档的哈希不变。
+                if (trigger.Occurrence > 1)
+                    builder.Append(':').Append(trigger.Occurrence.ToString(CultureInfo.InvariantCulture));
                 break;
             case TimelinePhaseTriggerKind.ActorSpawn:
                 builder.Append(trigger.NameId.ToString(CultureInfo.InvariantCulture))

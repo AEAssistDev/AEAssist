@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -44,6 +45,8 @@ internal sealed class RuntimeUpdateService : IDisposable
     private string? _selectedVersion;
     private string? _installedVersion;
     private string? _currentReleaseVersion;
+    private readonly Dictionary<string, UpdateManifest> _choiceManifests = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string>? _enabledOptionalModules;
 
     public RuntimeUpdateService(IDalamudPluginInterface pluginInterface, IFramework framework, IPluginLog log)
     {
@@ -119,6 +122,33 @@ internal sealed class RuntimeUpdateService : IDisposable
         _selectedVersion = version;
         _config.SelectedVersion = version;
         _config.Save(_configDirectory);
+        PublishChoosing(ResolveLayout());
+
+        // 选到还没预取过清单的版本时后台补取，只为拿到可选包体积；失败不影响确认流程。
+        if (!_choiceManifests.ContainsKey(version))
+            _ = Task.Run(() => PrefetchChoiceManifestAsync(version));
+    }
+
+    // 用户在版本选择阶段勾选/取消可选内容包；立即持久化，下次启动沿用。
+    public void SetOptionalModuleEnabled(string id, bool enabled)
+    {
+        if (_disposed || !_choosing || string.IsNullOrWhiteSpace(id) || _selectedVersion is null)
+            return;
+
+        if (!_choiceManifests.TryGetValue(_selectedVersion, out var manifest)
+            || manifest.OptionalModules is not { } entries
+            || !entries.Any(entry => string.Equals(entry.Id, id, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        _enabledOptionalModules ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (enabled)
+            _enabledOptionalModules.Add(id);
+        else
+            _enabledOptionalModules.Remove(id);
+
+        PersistOptionalModuleSelection();
         PublishChoosing(ResolveLayout());
     }
 
@@ -288,6 +318,13 @@ internal sealed class RuntimeUpdateService : IDisposable
                 _selectedVersion = ResolvePreferredVersion(catalog);
                 _choosing = true;
                 PublishChoosing(layout);
+
+                // 预取清单让可选包体积在版本选择窗口立即可见；失败时窗口只显示版本列表。
+                if (_selectedVersion is not null)
+                {
+                    var preferred = _selectedVersion;
+                    _ = Task.Run(() => PrefetchChoiceManifestAsync(preferred));
+                }
             }
             finally
             {
@@ -380,8 +417,14 @@ internal sealed class RuntimeUpdateService : IDisposable
                     return;
                 }
 
-                var plan = UpdatePlanner.Create(manifest, layout, state);
+                var plan = UpdatePlanner.Create(manifest, layout, state, enabledOptionalModules: ResolveEnabledOptionalModules(manifest, layout));
                 plan.ManifestETag = fetch.ETag;
+
+                _choiceManifests[version] = manifest;
+                state.EnabledOptionalModules = [.. (_enabledOptionalModules ?? [])];
+
+                foreach (var skipped in plan.SkippedOptionalModules)
+                    _updateLog.Info($"Skipping optional module '{skipped}' (not selected).");
 
                 foreach (var skipped in plan.SkippedExternalAcrPackages)
                     _updateLog.Info($"Skipping externally managed ACR package '{skipped}'.");
@@ -435,6 +478,121 @@ internal sealed class RuntimeUpdateService : IDisposable
 
     private static string ResolvePreferredVersion(UpdateVersionCatalog catalog) => catalog.Latest;
 
+    // 版本选择阶段预取清单，仅用于展示可选内容包的体积与文件数。
+    private async Task PrefetchChoiceManifestAsync(string version)
+    {
+        try
+        {
+            if (!_config.TryGetIndexUri(out var indexUri, out _) || indexUri is null)
+                return;
+
+            var manifestUri = new Uri(new Uri(indexUri, "./"), version + "/manifest.json");
+            var fetch = await _client.GetManifestAsync(manifestUri, null, _shutdown.Token).ConfigureAwait(false);
+            if (fetch.Body is null)
+            {
+                _updateLog.Warn($"Could not prefetch manifest for {version}: empty body");
+                return;
+            }
+
+            if (!UpdateManifestParser.TryParse(fetch.Body, out var manifest, out var manifestError) || manifest is null)
+            {
+                _updateLog.Warn($"Could not prefetch manifest for {version}: {manifestError ?? "invalid manifest"}");
+                return;
+            }
+
+            if (!string.Equals(manifest.ReleaseVersion, version, StringComparison.Ordinal))
+                return;
+
+            _choiceManifests[version] = manifest;
+
+            if (!_choosing || !string.Equals(_selectedVersion, version, StringComparison.Ordinal))
+                return;
+
+            await _framework.RunOnFrameworkThread(() =>
+            {
+                PublishChoosing(ResolveLayout());
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // 插件卸载/切换版本时放弃预取。
+        }
+        catch (Exception ex)
+        {
+            _updateLog.Warn($"Prefetching manifest for {version} failed: {ex.Message}");
+        }
+    }
+
+    // 已勾选集合：优先用内存中选择，其次用持久化选择，最后按「本地已安装或清单默认值」迁移一次。
+    private HashSet<string> ResolveEnabledOptionalModules(UpdateManifest manifest, RuntimeLayoutSnapshot layout)
+    {
+        if (_enabledOptionalModules is not null)
+            return _enabledOptionalModules;
+
+        var state = _stateStore.Load();
+        if (state.EnabledOptionalModules is { } persisted)
+        {
+            _enabledOptionalModules = new HashSet<string>(persisted, StringComparer.OrdinalIgnoreCase);
+            return _enabledOptionalModules;
+        }
+
+        var enabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var module in manifest.OptionalModules ?? [])
+        {
+            if (module.DefaultSelected || HasInstalledFileForModule(manifest, layout, module.Id))
+                enabled.Add(module.Id);
+        }
+
+        _enabledOptionalModules = enabled;
+
+        // 迁移结果立即落盘，避免旧版本 Content 被反复判定为“新用户”。
+        state.EnabledOptionalModules = [.. enabled];
+        _stateStore.Save(state);
+        _updateLog.Info($"Initialized optional modules: {string.Join(", ", enabled)}");
+        return enabled;
+    }
+
+    // 判断某可选包是否已在本地安装过文件（迁移时保留老用户已有的内容）。
+    private static bool HasInstalledFileForModule(UpdateManifest manifest, RuntimeLayoutSnapshot layout, string moduleId)
+    {
+        foreach (var file in manifest.Files)
+        {
+            var module = file.Module ?? UpdatePathRules.GetModuleForPath(file.Path);
+            if (!string.Equals(module, moduleId, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            try
+            {
+                if (File.Exists(UpdatePlanner.MapTarget(layout, file.Path)))
+                    return true;
+            }
+            catch (ArgumentException)
+            {
+                // 清单路径非法会由校验拦下；这里只是探测，忽略即可。
+            }
+        }
+
+        return false;
+    }
+
+    private void PersistOptionalModuleSelection()
+    {
+        try
+        {
+            var state = _stateStore.Load();
+            state.EnabledOptionalModules = _enabledOptionalModules is null ? null : [.. _enabledOptionalModules];
+            _stateStore.Save(state);
+        }
+        catch (Exception ex)
+        {
+            _updateLog.Warn($"Persisting optional module selection failed: {ex.Message}");
+        }
+    }
+
+    private bool IsOptionalModuleSelected(UpdateOptionalModuleEntry entry) =>
+        _enabledOptionalModules is null ? entry.DefaultSelected : _enabledOptionalModules.Contains(entry.Id);
+
+
     private void PublishChoosing(RuntimeLayoutSnapshot layout)
     {
         if (_catalog is null || _selectedVersion is null)
@@ -449,10 +607,21 @@ internal sealed class RuntimeUpdateService : IDisposable
                 item.TotalBytes))
             .ToList();
 
+        var optionalModules = _choiceManifests.TryGetValue(_selectedVersion, out var choiceManifest)
+            && choiceManifest.OptionalModules is { } entries
+            ? entries.Select(entry => new UpdateOptionalModuleOption(
+                entry.Id,
+                entry.DisplayKey,
+                IsOptionalModuleSelected(entry),
+                entry.FileCount,
+                entry.SizeBytes)).ToList()
+            : [];
+
         Publish(new UpdateSnapshot
         {
             Stage = UpdateStage.Choosing,
             Versions = options,
+            OptionalModules = optionalModules,
             SelectedVersion = _selectedVersion,
             ReleaseVersion = _installedVersion,
             CanContinueWithLocal = CoreExists(layout),

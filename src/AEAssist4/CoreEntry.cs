@@ -22,6 +22,7 @@ public class CoreEntry : IDisposable
 {
     private readonly IWindowHost? _windowHost;
     private readonly MainWindow? _mainWindow;
+    private readonly MainWindowDock? _mainWindowDock;
     private readonly ConfigWindow? _configWindow;
     private readonly IUiOverlayRenderer[]? _overlayRenderers;
     private readonly IUiBuilder? _uiBuilder;
@@ -74,11 +75,14 @@ public class CoreEntry : IDisposable
                 CoreLogger.Warning($"Debug RPC could not be initialized: {exception.Message}");
             }
 
-            // 窗口壳通过 IWindowHost 隔离（WindowSystem.Draw 在 Dalamud 进程外阻塞），此处统一注册主窗口与设置窗口。
+            // 窗口壳通过 IWindowHost 隔离（WindowSystem.Draw 在 Dalamud 进程外阻塞），此处统一注册主窗口、恢复图标与设置窗口。
             _windowHost = provider.GetRequiredService<IWindowHost>();
             _mainWindow = provider.GetRequiredService<MainWindow>();
+            _mainWindowDock = provider.GetRequiredService<MainWindowDock>();
             _configWindow = provider.GetRequiredService<ConfigWindow>();
             _windowHost.Add(_mainWindow);
+            // 主界面关闭后留下的 AE2Logo 小图标；点击它把主界面恢复回来。
+            _windowHost.Add(_mainWindowDock);
             // 设置窗口也要注册：只把 IsOpen 置位而不注册， Dalamud 的"打开设置"按钮点了不会有任何反应。
             _windowHost.Add(_configWindow);
 

@@ -491,18 +491,20 @@ public static class TimelineScheduleReader
                 }
 
             case "ability-cast" or "AbilityCast" or "abilityCast":
-                EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId");
+                EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId", "occurrence");
                 return TimelinePhaseTrigger.AbilityCast(
                     RequiredUInt(trigger, "actionId", origin),
                     OptionalUInt(trigger, "entityDataId", origin),
-                    OptionalUInt(trigger, "bnpcNameId", origin));
+                    OptionalUInt(trigger, "bnpcNameId", origin),
+                    ReadOccurrence(trigger, origin, phaseId));
 
             case "action-effect" or "ActionEffect" or "actionEffect":
-                EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId");
+                EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId", "occurrence");
                 return TimelinePhaseTrigger.ActionEffect(
                     RequiredUInt(trigger, "actionId", origin),
                     OptionalUInt(trigger, "entityDataId", origin),
-                    OptionalUInt(trigger, "bnpcNameId", origin));
+                    OptionalUInt(trigger, "bnpcNameId", origin),
+                    ReadOccurrence(trigger, origin, phaseId));
 
             case "actor-spawn" or "ActorSpawn" or "actorSpawn":
                 EnsureOnlyProperties(trigger, origin, "kind", "nameId", "entityDataId");
@@ -787,6 +789,17 @@ public static class TimelineScheduleReader
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt32(out var result) || result == 0)
             throw new FormatException($"Timeline schedule {origin} field '{name}' must be a positive integer or null.");
         return result;
+    }
+
+    private static int ReadOccurrence(JsonElement element, string origin, string phaseId)
+    {
+        if (!element.TryGetProperty("occurrence", out var value) || value.ValueKind == JsonValueKind.Null)
+            return 1;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var occurrence)
+            || occurrence is < 1 or > TimelinePhaseTrigger.MaxOccurrence)
+            throw new FormatException(
+                $"Timeline schedule {origin} phase '{phaseId}' occurrence must be an integer in [1, {TimelinePhaseTrigger.MaxOccurrence}].");
+        return occurrence;
     }
 
     private static uint? OptionalUIntAllowZero(JsonElement element, string name, string origin)

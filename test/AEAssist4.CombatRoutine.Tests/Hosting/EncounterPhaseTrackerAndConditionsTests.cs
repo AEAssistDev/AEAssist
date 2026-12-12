@@ -303,6 +303,51 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
     }
 
     [Fact]
+    public void PhaseTrackerRequiresObservedOccurrenceCountBeforeTransition()
+    {
+        var graph = new TimelinePhaseGraph("p1",
+        [
+            new TimelinePhase(
+                "p1",
+                "Opening",
+                null,
+                [],
+                [],
+                [
+                    new TimelinePhaseTransition(
+                        "p2",
+                        TimelinePhaseTrigger.AbilityCast(5001, entityDataId: 100, occurrence: 2),
+                        Priority: 0),
+                ],
+                []),
+            new TimelinePhase("p2", "Second", null, [], [], [], []),
+        ]);
+
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(graph);
+
+        var harness = new HeadlessCombatHarness { NowMs = 1000 };
+        harness.Entities.Clear();
+        harness.Entities.Add(Entity(10, 100, hp: 900, maxHp: 1000, isBoss: true));
+
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.CastStarted, 10, 5001, harness.NowMs, 1, 1));
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // 同一技能的第 1 次读条已计数但未达标，下一次读条才推进。
+        harness.Events.Clear();
+        harness.NowMs = 2500;
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        harness.Events.Clear();
+        harness.NowMs = 4000;
+        harness.Events.Add(new CombatEvent(CombatEventKind.CastStarted, 10, 5001, harness.NowMs, 1, 2));
+        var transitioned = TickTracker(tracker, harness, inCombat: true);
+        Assert.Equal("p2", transitioned.PhaseId);
+        Assert.Equal(1, transitioned.TransitionCount);
+    }
+
+    [Fact]
     public void JobLoweringDeterministicallyLowersBurstMitigationAndRules()
     {
         var encounterSchedule = new TimelineSchedule(

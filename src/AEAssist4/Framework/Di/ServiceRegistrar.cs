@@ -72,7 +72,18 @@ public static partial class ServiceRegistrar
                 CoreLogger.Warning(message);
             }
 
-            return (configuration ?? new Configuration()).Normalize();
+            configuration = (configuration ?? new Configuration()).Normalize();
+            // 旧配置按版本一次性迁移（默认开关随版本变化），并立刻落盘：迁移只该生效一次。
+            if (configuration.Migrate())
+            {
+                var message = $"Plugin configuration migrated to v{Configuration.CurrentVersion}: "
+                    + $"acrEnabled={configuration.CombatRoutine.IsEnabled} probeEnabled={configuration.Probe.Enabled}";
+                log?.Info(message);
+                CoreLogger.Info(message);
+                configuration.Save(pluginInterface);
+            }
+
+            return configuration;
         });
 
         // [Module] 标记的各模块 IModuleStartup / IModule → 源生成调用，注册模块自身服务/IModule

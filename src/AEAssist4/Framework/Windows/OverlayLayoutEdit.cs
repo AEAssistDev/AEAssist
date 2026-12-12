@@ -171,7 +171,7 @@ internal static class OverlayLayoutEdit
             Visible: nextPoppedNew || defaultOpen,
             X: OverlayLayoutLimits.DefaultOriginX + 360f + panels.Count * 24f,
             Y: OverlayLayoutLimits.DefaultOriginY + panels.Count * 24f,
-            Alpha: OverlayLayoutLimits.DefaultPaneAlpha,
+            Alpha: OverlayLayoutLimits.DefaultPanelAlpha,
             Locked: false);
         return layout with { StandalonePanels = [.. panels, added] };
     }
@@ -189,7 +189,7 @@ internal static class OverlayLayoutEdit
             Visible: visible,
             X: OverlayLayoutLimits.DefaultOriginX + 360f + panels.Count * 24f,
             Y: OverlayLayoutLimits.DefaultOriginY + panels.Count * 24f,
-            Alpha: OverlayLayoutLimits.DefaultPaneAlpha,
+            Alpha: OverlayLayoutLimits.DefaultPanelAlpha,
             Locked: false);
         return layout with { StandalonePanels = [.. panels, added] };
     }

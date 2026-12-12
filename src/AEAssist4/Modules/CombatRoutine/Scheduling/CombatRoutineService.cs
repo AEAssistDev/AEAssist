@@ -170,6 +170,20 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
     }
 
+    // 脱战动作总闸：默认关闭，开了才允许 ACR 在脱战且无倒计时时跑 Pull 队列（预铺/自动开怪）。
+    public bool IsOutOfCombatActionsEnabled
+    {
+        get => _configuration.CombatRoutine.AllowOutOfCombatActions;
+        set
+        {
+            if (IsOutOfCombatActionsEnabled == value)
+                return;
+            _configuration.CombatRoutine.AllowOutOfCombatActions = value;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: outOfCombatActions={value}");
+        }
+    }
+
     private void SetEnabled(bool value)
     {
         if (_enabled == value)

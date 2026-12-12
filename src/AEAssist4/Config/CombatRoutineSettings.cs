@@ -8,7 +8,11 @@ public sealed class CombatRoutineSettings
     internal const int MaximumSecondWindHpThresholdPercent = 90;
     internal const int DefaultLucidDreamingMpThresholdPercent = 80;
     internal const int MaximumLucidDreamingMpThresholdPercent = 100;
-    public bool IsEnabled { get; set; }
+    // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
+    public bool IsEnabled { get; set; } = true;
+    // 脱战动作：允许 ACR 在既未进战、也没有倒计时的情况下执行 Pull 队列（脱战预铺、自动开怪）。
+    // 默认关闭——否则选中一个敌对目标就会立刻开打，与"倒计时/进战才启动"的默认预期相反。
+    public bool AllowOutOfCombatActions { get; set; }
     public string SelectedRotationKey { get; set; } = string.Empty;
     public string LastReloadFolder { get; set; } = string.Empty;
     public bool AuthoringDiagnosticsExpanded { get; set; } = true;

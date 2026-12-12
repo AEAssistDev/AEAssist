@@ -37,7 +37,15 @@ internal sealed record FrameworkCombatToggle(
         static combat => combat.IsAoeEnabled,
         static (combat, enabled) => combat.IsAoeEnabled = enabled);
 
-    public static IReadOnlyList<FrameworkCombatToggle> All { get; } = [AutoMitigation, Burst, Aoe];
+    public static readonly FrameworkCombatToggle OutOfCombat = new(
+        KeyPrefix + "out-of-combat",
+        "combat.out_of_combat_enabled", // 脱战动作
+        "combat.out_of_combat_enabled_short", // 脱战
+        "combat.out_of_combat_enabled_hint", // 允许所有 ACR 在脱战且无倒计时时预铺/自动开怪；关闭时只有倒计时或进战才启动
+        static combat => combat.IsOutOfCombatActionsEnabled,
+        static (combat, enabled) => combat.IsOutOfCombatActionsEnabled = enabled);
+
+    public static IReadOnlyList<FrameworkCombatToggle> All { get; } = [AutoMitigation, Burst, Aoe, OutOfCombat];
 
     public string OverlayKey(IReadOnlyList<UiControl> controls, IReadOnlyList<RotationHotkey> hotkeys)
     {

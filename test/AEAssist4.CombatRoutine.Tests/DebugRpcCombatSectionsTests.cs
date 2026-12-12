@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Diagnostics;
@@ -94,6 +94,7 @@ public sealed class DebugRpcCombatSectionsTests
         public bool IsAutoMitigationEnabled { get; set; }
         public bool IsBurstEnabled { get; set; } = true;
         public bool IsAoeEnabled { get; set; } = true;
+        public bool IsOutOfCombatActionsEnabled { get; set; } = true;
         public CombatRoutineSnapshot Snapshot { get; } = snapshot;
         public ActionExecutionResult RequestSprint(string source = "ui-sprint") => default;
         public bool InvokeNamedCommand(string name, string? invokerKey = null) => false;

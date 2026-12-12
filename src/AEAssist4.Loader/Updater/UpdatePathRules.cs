@@ -30,7 +30,6 @@ internal static class UpdatePathRules
         "AEAssist4.dll",
         "AEAssist4.CombatRoutine.Contracts.dll",
         "AEAssist4.Jobs.dll",
-        "AEAssist4.JobPack.Contracts.dll",
         "AEAssist4.ImGuiEx.dll",
     };
 

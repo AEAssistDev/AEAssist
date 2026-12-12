@@ -73,10 +73,10 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(120f, first.Y);
         // 新窗格的每行个数来自它自己的声明，不是第一个窗格的。
         Assert.Equal(2, second.PerRow);
-        // 首次出现全可见、不锁、不透明（头号故障就是没人能看见它）。
+        // 首次出现全可见、不锁、透明背景（快捷栏默认只显示图标）。
         Assert.True(second.Visible);
         Assert.False(second.Locked);
-        Assert.Equal(1.0, second.Alpha, 3);
+        Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, second.Alpha, 3);
         Assert.Equal(["x", "y"], second.Order);
         Assert.Empty(second.Hidden);
 
@@ -107,7 +107,7 @@ public sealed class OverlayLayoutReconcileTests
         var pane = Assert.Single(OverlayLayoutReconcile.Apply(stored, declared, Owner).Panes);
 
         Assert.Equal(1, pane.PerRow);              // < 1 → 1
-        Assert.Equal(0.99, pane.Alpha, 3);         // 已在 0.2..1.0 里：不动
+        Assert.Equal(0.99, pane.Alpha, 3);         // 已在 0.0..1.0 里：不动
     }
 
     // 首次加载（磁盘上什么都没有）：每个声明的窗格都要有一份默认布局，不是空列表。
@@ -129,7 +129,7 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal("p1", pane.PaneKey);
         Assert.True(pane.Visible);
         Assert.False(pane.Locked);
-        Assert.Equal(1.0, pane.Alpha, 3);
+        Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, pane.Alpha, 3);
         Assert.Equal(["a", "b"], pane.Order);
         Assert.Empty(pane.Hidden);
         // 第一个窗格落在默认原点；其余窗格按 `OverlayGrid.BelowPane` 往下排。
@@ -152,7 +152,7 @@ public sealed class OverlayLayoutReconcileTests
     }
 
     [Fact]
-    public void V2LayoutAutomaticallyUpgradesToV3WithDefaults()
+    public void V2LayoutAutomaticallyUpgradesToV4WithDefaults()
     {
         var v2 = new OverlayLayout(
             SchemaVersion: 2,
@@ -165,7 +165,7 @@ public sealed class OverlayLayoutReconcileTests
         var declared = new[] { Pane("p1", items: ["a", "b"]) };
         var upgraded = OverlayLayoutReconcile.Apply(v2, declared, Owner);
 
-        Assert.Equal(3, upgraded.SchemaVersion);
+        Assert.Equal(4, upgraded.SchemaVersion);
         Assert.Equal(12, upgraded.Revision);
         Assert.True(upgraded.Clickthrough);
         Assert.Equal([0.9, 0.2, 0.3], upgraded.AccentColor);
@@ -185,8 +185,29 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(["b", "a"], pane.Order);
     }
 
+    // v3 的“默认不透明”窗格升级到 v4 后改为透明背景；用户显式调过的 alpha 原样保留。
     [Fact]
-    public void V3OutOfRangeDimensionsAreClamped()
+    public void V3OpaquePanesMigrateToTransparentAndUserAlphaIsKept()
+    {
+        var v3 = new OverlayLayout(
+            SchemaVersion: 3,
+            Owner,
+            Revision: 7,
+            [Pane("p1", order: ["a"], alpha: 1.0), Pane("p2", order: ["b"], alpha: 0.6)],
+            [0.2, 0.4, 0.6],
+            Clickthrough: false);
+
+        var reconciled = OverlayLayoutReconcile.Apply(
+            v3,
+            [Pane("p1", items: ["a"]), Pane("p2", items: ["b"])],
+            Owner);
+
+        Assert.Equal(0.0, reconciled.Panes[0].Alpha, 3);
+        Assert.Equal(0.6, reconciled.Panes[1].Alpha, 3);
+    }
+
+    [Fact]
+    public void V4OutOfRangeDimensionsAreClamped()
     {
         var stored = Layout(Pane("p1", order: ["a"])) with
         {
@@ -235,11 +256,11 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal("panel.added", added.PanelKey);
         Assert.True(added.PoppedOut);
         Assert.True(added.Visible);
-        Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, added.Alpha, 3);
+        Assert.Equal(OverlayLayoutLimits.DefaultPanelAlpha, added.Alpha, 3);
     }
 
     [Fact]
-    public void OverlayLayoutEditHandlesV3StyleHubAndStandalonePanels()
+    public void OverlayLayoutEditHandlesV4StyleHubAndStandalonePanels()
     {
         var initial = OverlayLayoutReconcile.Apply(null, [Pane("p1", items: ["a"])], Owner,
             [new StandalonePanelDescriptor("debug", "title.debug", DefaultOpen: true, DefaultPoppedOut: false)]);

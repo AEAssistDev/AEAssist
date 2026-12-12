@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "encounterId": "m12s-p2",
+  "title": "阿卡狄亚零式登天斗技场 重量级4（后半）",
+  "author": "aeassist4-encounter-timeline skill",
+  "notes": "后半对应 FFLogs encounter 105「Lindwurm II」（513s）：新 Boss 满血开局，0-10.9s 只有入场与刷怪、没有任何伤害机制，10.9s 境中奇焰 46376 是本段第一个 Boss 读条；36.7s 召唤有翼灾变的 lindschrat（19204）；193.5s 起 5 个魔力球（19205-19209）与魔力球苏醒；506.7s 血量归零。candidates 里没有任何 untargetable-start 或 boss 更替候选，全场技能沿同一条血量轴连续推进（心象投影 48098 / 时空重现 46316 / 自我复制 46296 反复出现但不是阶段分界），因此不强行拆段。",
+  "phases": [
+    {
+      "id": "p1",
+      "name": "P3 林德沃姆·后半",
+      "rationale": "encounter 105 全程单段：满血 → 0%，无强制不可选中、无 Boss 更替（0-193s 只有 Lindwurm 19202 与召唤物，193.5s 的魔力球是机制实体不是 Boss）。若勉强按血量切块会与「不把同一 Boss 的连续技能拆段」冲突。",
+      "start": { "actionId": 46376, "occurrence": 1 }
+    }
+  ]
+}

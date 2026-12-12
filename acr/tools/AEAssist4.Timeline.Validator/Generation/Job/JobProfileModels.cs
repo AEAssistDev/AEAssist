@@ -9,6 +9,17 @@ public sealed record BurstProfileSpec
     [JsonPropertyName("cycleMs")]
     public long CycleMs { get; init; } = 120_000;
 
+    /// <summary>
+    /// 小爆发周期（毫秒）：主循环每 <see cref="CycleMs"/> 一次，这个循环在中点再补一个小爆发窗（60s 职业填 60_000）。
+    /// 0 表示没有小爆发，只按主循环排窗。
+    /// </summary>
+    [JsonPropertyName("minorCycleMs")]
+    public long MinorCycleMs { get; init; }
+
+    /// <summary>小爆发窗时长（毫秒），默认 8 秒，实际取值不超过半个小爆发周期。</summary>
+    [JsonPropertyName("minorWindowDurationMs")]
+    public long MinorWindowDurationMs { get; init; } = 8_000;
+
     [JsonPropertyName("windowDurationMs")]
     public long WindowDurationMs { get; init; } = 20_000;
 

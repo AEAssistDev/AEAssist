@@ -17,8 +17,10 @@ public static partial class MultiLogPhaseAnalyzer
         foreach (var actor in fight.Actors)
         {
             if (string.Equals(actor.Type, "Player", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(actor.Type, "Pet", StringComparison.OrdinalIgnoreCase)
                 || IsKnownPlayerSubType(actor.SubType))
             {
+                // 玩家召唤物（仙子、宝石兽、巴哈姆特等）的技能属于玩家侧，不能当作 Boss 机制。
                 playerIds.Add(actor.Id);
                 if (!string.IsNullOrWhiteSpace(actor.SubType) && TankSubTypes.Contains(actor.SubType))
                     tankIds.Add(actor.Id);
@@ -41,14 +43,34 @@ public static partial class MultiLogPhaseAnalyzer
             }
         }
 
+        // 主 Boss 判定：优先 FFLogs 标注 subType=Boss 的演员。同一场战斗里可能同时存在同名分身、
+        // 召唤物或被复用的 NPC 条目，只按事件数量投票会选中错的演员，导致整场血量曲线失真。
         long primaryBossId = 0;
         var maxCount = -1;
         foreach (var kv in enemyEventCounts)
         {
+            if (!enemyActors.TryGetValue(kv.Key, out var candidate)
+                || !string.Equals(candidate.SubType, "Boss", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (kv.Value > maxCount)
             {
                 maxCount = kv.Value;
                 primaryBossId = kv.Key;
+            }
+        }
+
+        if (primaryBossId == 0)
+        {
+            foreach (var kv in enemyEventCounts)
+            {
+                if (kv.Value > maxCount)
+                {
+                    maxCount = kv.Value;
+                    primaryBossId = kv.Key;
+                }
             }
         }
 
@@ -269,7 +291,7 @@ public static partial class MultiLogPhaseAnalyzer
 
             var classified = ClassifyEvent(
                 actionId,
-                bc.ResolvedAbilityName ?? luminaInfo?.Name,
+                luminaInfo?.Name ?? bc.ResolvedAbilityName,
                 bcRel,
                 castMs,
                 impactOffsetMs,
@@ -312,7 +334,7 @@ public static partial class MultiLogPhaseAnalyzer
             }
 
             // 忽略普通平砍（无名称或明确 melee / attack 名称且低伤害单目标、无特殊类型）。
-            var name = c.ResolvedAbilityName ?? (lumina.TryGetAction(actionId, out var li) ? li.Name : null);
+            var name = (lumina.TryGetAction(actionId, out var li) ? li.Name : null) ?? c.ResolvedAbilityName;
             if (IsAutoAttack(name, hits))
                 continue;
 
@@ -341,7 +363,7 @@ public static partial class MultiLogPhaseAnalyzer
             var first = damageToPlayers[dIdx];
             var actionId = first.ResolvedAbilityId;
             var luminaInfo = lumina.TryGetAction(actionId, out var lInfo3) ? lInfo3 : null;
-            var name = first.ResolvedAbilityName ?? luminaInfo?.Name;
+            var name = luminaInfo?.Name ?? first.ResolvedAbilityName;
 
             var cluster = new List<FflogsEncounterEvent> { first };
             consumedDamage.Add(dIdx);
@@ -380,7 +402,39 @@ public static partial class MultiLogPhaseAnalyzer
                 first.ResolvedAbilityType));
         }
 
-        result.Sort(static (left, right) => left.OffsetMs.CompareTo(right.OffsetMs));
+        result.Sort(static (left, right) =>
+        {
+            var cmp = left.OffsetMs.CompareTo(right.OffsetMs);
+            return cmp != 0 ? cmp : left.ActionId.CompareTo(right.ActionId);
+        });
+        return DeduplicateMirroredCasts(result);
+    }
+
+    // 同一战斗里可能存在与 Boss 同名、由 Boss 本体驱动的镜像 NPC；它们会把同一次机制重复上报。
+    // 时间线事件不含施法者信息，同一技能在 ±50ms 内只保留一条，避免 occurrence 计数被重复项撑爆。
+    private static List<NormalizedEvent> DeduplicateMirroredCasts(List<NormalizedEvent> events)
+    {
+        var result = new List<NormalizedEvent>(events.Count);
+        foreach (var item in events)
+        {
+            var duplicate = false;
+            for (var i = result.Count - 1; i >= 0; i--)
+            {
+                var previous = result[i];
+                if (previous.OffsetMs < item.OffsetMs - 50)
+                    break;
+
+                if (previous.ActionId == item.ActionId)
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (!duplicate)
+                result.Add(item);
+        }
+
         return result;
     }
 

@@ -17,7 +17,7 @@ FF7.4 起全部高难（零式 + 极神）与全版本绝本：
 | 极神 `extreme/` | 7.4 / 7.5 讨伐战 | 格莱杨拉波尔歼殛战 `ex74`、恩欧歼殛战 `ex75` |
 | 绝本 `ultimate/` | 4.1–7.5 | 巴哈姆特绝境战 `ucob`、究极神兵绝境战 `uwu`、亚历山大绝境战 `tea`、幻想龙诗绝境战 `dsr`、欧米茄绝境验证战 `top`、光暗未来绝境战 `fru`、妖星乱舞绝境战 `dmad` |
 
-职业应对轴覆盖 8 个 ACR：`ai.war`（战士）、`ai.pld`（骑士）、`ai.whm`（白魔）、`ai.sch`（学者）、`ai.brd`（诗人）、`ai.mch`（机工）、`ai.sam`（武士）、`ai.blm`（黑魔）。当前共 **13 份副本轴 + 104 份职业应对轴 + 8 份职业攻略 + 13 份可读报告**，全量统计见 `reports/summary.md`。
+职业应对轴覆盖 8 个 ACR：`ai.war`（战士）、`ai.pld`（骑士）、`ai.whm`（白魔）、`ai.sch`（学者）、`ai.brd`（诗人）、`ai.mch`（机工）、`ai.sam`（武士）、`ai.blm`（黑魔）。当前共 **13 份副本轴 + 8 份职业攻略 + 13 份可读报告**；104 份职业应对轴已清空，等待按「AI 依据副本轴与攻略推理出计划 + 脚本只做机械合成与校验」的新流程重排。
 
 ## 文件命名与布局
 
@@ -25,7 +25,7 @@ FF7.4 起全部高难（零式 + 极神）与全版本绝本：
 acr/config/timelines/_baseline/
   timeline-repo.json     # 仓库清单（schema v1，official: true）
   encounters/<savage|extreme|ultimate>/<slug>.encounter.json
-  jobs/<savage|extreme|ultimate>/<acrId>/<slug>.job.json
+  jobs/<savage|extreme|ultimate>/<acrId>/<slug>.job.json   # 当前为空，待新流程重排
   guides/ai.<job>.md
   reports/<slug>.md      # 每个副本一份可读「应对轴」渲染（副本机制表 + 8 职业减伤/爆发表）
   reports/summary.md     # 全量统计：事件数、威胁分布、各职业减伤/爆发条目数

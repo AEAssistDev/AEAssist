@@ -6,26 +6,25 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 
 子目录 `Updater/`：自动更新（版本索引/版本选择/清单/计划/安装/状态/窗口/本地化/HTTP）。
 
-- `Plugin.cs` — `Plugin`：`IDalamudPlugin` 入口，构造注入 20 项 Dalamud 服务；构造时订阅 `UiBuilder.Draw` 显示更新窗口并 `RuntimeUpdateService.Start()`，更新成功后在框架线程以 `UpdateOutcome.RuntimeRoot` 调 `CoreBridge.Load`（失败则等用户在窗口重试/继续）；`Dispose` 取消订阅并调用 `Unload()`。
+- `Plugin.cs` — `Plugin`：`IDalamudPlugin` 入口，构造注入 20 项 Dalamud 服务；构造时订阅 `UiBuilder.Draw` 显示更新窗口并 `RuntimeUpdateService.Start()`，更新成功后在框架线程以 `UpdateOutcome.RuntimeRoot` 调 `CoreBridge.Load`；`Dispose` 取消订阅并 `Unload()`。
 - `CoreBridge.cs` — `CoreBridge`：`EntrySignature` 与构造参数、`_services` 逐位同序；管理可回收 ALC、程序集解析与反射调用；`Load(runtimeRoot)` 在传入运行目录时不再自行探测。
-- `Updater/RuntimeUpdateService.cs` — 状态机：配置 → 回滚残留 → 读索引 → 等待用户选择（可手动重试/「使用已安装版本」）→ 版本清单 → 计划 → 安装 → 加载 Core → 确认/回滚；失败保留窗口，不自动加载旧 Core。
-- `Updater/UpdateInstaller.cs` — 下载临时文件、SIZE/SHA-256 校验、`File.Move` 替换、备份（含被删旧版本文件）、`pendingApply` 落盘（含切换前版本快照）、回滚与清理。
-- `Updater/UpdatePlanner.cs` — 按大小/SHA-256 与 `state.ManagedFiles` 计算 `ToDownload` / `ToKeep`；只删除受管且不再发布的文件。
-- `Updater/UpdateManifest.cs` / `UpdatePathRules.cs` — 清单模型、JSON 解析（`module` 缺省按路径推断）与路径安全规则。
+- `Updater/RuntimeUpdateService.cs` — 状态机：配置 → 回滚残留 → 读索引 → 用户选版本/勾选可选内容包 → 版本清单 → 计划 → 安装 → 加载 Core → 确认/回滚；失败保留窗口。可选包选择存 `runtime-state.json` 的 `enabledOptionalModules`，首次遇到 `optionalModules` 清单按「本地已存在或 `defaultSelected`」迁移。
+- `Updater/UpdateInstaller.cs` — 下载临时文件、SIZE/SHA-256 校验、`File.Move` 替换、备份（含被删旧版本文件）、`pendingApply` 落盘、回滚与清理。
+- `Updater/UpdatePlanner.cs` — 按大小/SHA-256 与 `state.ManagedFiles` 计算 `ToDownload` / `ToKeep`；只删除受管且不再发布的文件；未勾选的可选包整包跳过下载并清理其旧受管文件。
+- `Updater/UpdateManifest.cs` / `UpdatePathRules.cs` — 清单模型（含可选包 `optionalModules`）、JSON 解析（`module` 缺省按路径推断）与路径安全规则。
 - `Updater/RuntimeLayout.cs` — `RuntimeLayout.Resolve`：Loader 目录可写则就地更新，否则回退 `{PluginConfigDir}/Runtime`。
 - `Updater/UpdateState.cs` / `LoaderConfig.cs` / `UpdateLog.cs` / `HttpContentClient.cs` / `UpdateClock.cs` — 持久状态、配置、文件日志、带重定向/上限的 HTTPS 客户端与（AEAS0008 豁免的）时钟。
 - `Updater/UpdateWindow.cs` / `LoaderLocalization.cs` / `loader-loc.json` — 更新窗口（纯 `ImGui` + `ImRaii`，不依赖 Core）与 JSON 文案；中文文案不得写成 C# 字面量（`AEAS0001`）。
 - `AEAssist4.Loader.json` — 插件清单源，`Name` 决定 `InternalName`。
 - `AEAssist4.Loader.csproj` — 使用 `Dalamud.CN.NET.Sdk`，输出至 `Output/$(Configuration)/AEAssist4/`，接入 `AEAssist4.Analyzers`。
-- `DalamudPackager.targets` — 覆盖 SDK 默认打包目标（`MakeZip="false"`），在构建期生成 `AEAssist4.Loader.json` 清单（补全 `InternalName`、`AssemblyVersion`、`DalamudApiLevel`）而不产出 zip。
+- `DalamudPackager.targets` — 覆盖 SDK 默认打包目标（`MakeZip="false"`），构建期生成补全 `InternalName`/`AssemblyVersion`/`DalamudApiLevel` 的清单，不产出 zip。
 
 ## 反射加载与 ALC
 
 - Core 以 `LoadFromStream` 从内存字节加载进独立可回收 `AssemblyLoadContext("AEAssist4Core", true)`（`CoreBridge.Load`、`CoreBridge.LoadAssemblyFromFile`），不锁盘、不进 `Default` 上下文。
 - Core 路径按 `{loaderDir}/Core/AEAssist4.dll` → `{loaderDir}/AEAssist4/AEAssist4.dll` → `{pluginConfigDir}/Runtime/Core/AEAssist4.dll` 探测，并将解析出的 `runtimeRoot`（默认即 Loader 所在目录；Core、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 与 `Log/` 均相对此根目录解析）优先经 `EntrySignatureWithRuntimeRoot`（20 项服务 + `string? runtimeRoot`）传给 `CoreEntry.Initialize`。`LegacyEntrySignature` 兼容旧 Core 的 19 项服务，两种签名都支持省略运行目录。
 - 自动更新在 Core 加载前完成：`RuntimeUpdateService.Start()` 先读 `versions.json` 并停在选择窗口；用户确认后下载/应用，完成时在框架线程以 `UpdateOutcome.RuntimeRoot` 调用 `CoreBridge.Load(runtimeRoot)`。任何失败都保留窗口，不自动加载旧 Core（用户可重试或点「使用已安装版本」）。
-- `CoreBridge.OnResolving`仅对宿主运行时共享程序集前缀复用已加载实例：`Dalamud`、`Lumina`、`FFXIVClientStructs`、`InteropGenerator.Runtime`、`Serilog`、`TerraFX.Interop.Windows`（`CoreBridge.SharedAssemblyPrefixes`）。
-- 复用通过扫描 `AppDomain.CurrentDomain.GetAssemblies()` 完成（`CoreBridge.OnResolving` 末段），不局限于 `AssemblyLoadContext.Default.Assemblies`。
+- `CoreBridge.OnResolving` 只对宿主运行时共享程序集前缀（`Dalamud`、`Lumina`、`FFXIVClientStructs`、`InteropGenerator.Runtime`、`Serilog`、`TerraFX.Interop.Windows`）在 `AppDomain.CurrentDomain.GetAssemblies()` 中复用已加载实例，不局限于 `AssemblyLoadContext.Default`。
 - Core 自有依赖（`Contracts` / `ImGuiEx` / `ME.DI` 等）优先从已解析的 `Core` 目录（含文化子目录）与 `runtimeRoot` 流式加载进收集上下文，避免热重载后跨代次绑定旧契约程序集。
 
 ## 宿主服务顺序
@@ -35,7 +34,7 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 
 ## 运行时自动更新
 
-- 版本索引来自 COS（默认 `https://aeassist-4-1257185819.cos.ap-hongkong.myqcloud.com/AEAssist4/Release/versions.json`），每个版本在 `<prefix>/<version>/` 下全量存放；索引与清单契约见 [docs/contracts/auto-update-manifest-v1.md](../../docs/contracts/auto-update-manifest-v1.md)，使用流程见 [docs/runtime-auto-update.md](../../docs/runtime-auto-update.md)。
+- 版本索引来自 COS（默认 `https://aeassist-4-1257185819.cos.ap-hongkong.myqcloud.com/AEAssist4/Release/versions.json`），版本目录全量存放；契约见 [auto-update-manifest-v1.md](../../docs/contracts/auto-update-manifest-v1.md)，流程见 [runtime-auto-update.md](../../docs/runtime-auto-update.md)。
 - 启动时先读索引并停在版本选择窗口（默认选中 `latest`，即使已是最新也不自动加载；`selectedVersion` 只记录上次选择）；用户确认后才下载/应用并加载 Core。
 - 运行时根：Loader 目录可写则就地更新（`Core/` 等与 Loader 同目录），否则回退到 `{PluginConfigDir}/Runtime`；`RuntimeLayout.Resolve` 是唯一判定点。不得更新 `Timelines/`。
 - 只替换/删除「所选版本清单内文件」与「`runtime-state.json` 记录的 `managedFiles`」；含 `.acr-source.json` 的 ACR 包整包跳过（不下载、不删除）。

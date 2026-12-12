@@ -26,6 +26,9 @@ internal sealed class UpdatePlan
 
     public List<string> SkippedExternalAcrPackages { get; } = [];
 
+    // 因未勾选可选包而跳过的文件所属包（日志用）。
+    public List<string> SkippedOptionalModules { get; } = [];
+
     public Dictionary<string, LocalFileStamp> LocalFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public long DownloadBytes { get; set; }
@@ -39,15 +42,38 @@ internal static class UpdatePlanner
 {
     public const string ExternalAcrMarkerFileName = ".acr-source.json";
 
-    public static UpdatePlan Create(UpdateManifest manifest, RuntimeLayoutSnapshot layout, UpdateState state)
+    public static UpdatePlan Create(
+        UpdateManifest manifest,
+        RuntimeLayoutSnapshot layout,
+        UpdateState state,
+        IReadOnlyCollection<string>? enabledOptionalModules = null)
     {
         var plan = new UpdatePlan { Manifest = manifest, Layout = layout };
         var effective = new List<UpdateFileEntry>(manifest.Files.Count);
         var skippedPackages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var optionalModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (manifest.OptionalModules is { Count: > 0 } optionalEntries)
+        {
+            foreach (var entry in optionalEntries)
+                optionalModules.Add(entry.Id);
+        }
+
+        // 未显式给出选择时按清单默认值；老清单没有 optionalModules，于是全部走必需路径。
+        var enabled = enabledOptionalModules is null
+            ? new HashSet<string>(
+                (manifest.OptionalModules ?? []).Where(static entry => entry.DefaultSelected).Select(static entry => entry.Id),
+                StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(enabledOptionalModules, StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in manifest.Files)
         {
             var module = file.Module ?? UpdatePathRules.GetModuleForPath(file.Path);
+            if (module is not null && optionalModules.Contains(module) && !enabled.Contains(module))
+            {
+                if (!plan.SkippedOptionalModules.Contains(module, StringComparer.OrdinalIgnoreCase))
+                    plan.SkippedOptionalModules.Add(module);
+                continue;
+            }
             if (string.Equals(module, "acr", StringComparison.Ordinal))
             {
                 var package = GetAcrPackage(file.Path);

@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "encounterId": "uwu",
+  "title": "究极神兵绝境战",
+  "author": "aeassist4-encounter-timeline skill (AI 分析 FFLogs + 人工白轴核对)",
+  "notes": "阶段切分按“Boss 更替 / 转场”切，而不是按血量百分比：前四段是迦楼罗、伊弗利特、泰坦三个独立 Boss 加 LB 转场，后三段是究极神兵的三次运。每段锚点取该段开场那个技能的读条，并让同一技能同时充当上一段的转移条件，使运行时阶段时钟与时间轴偏移同源。转场段没有可用的天气/台词触发，因此以追踪爆炸（11509，泰坦死后的转场爆炸）为锚点，究极（11147）落在段内约 40s。",
+  "phases": [
+    {
+      "id": "p1",
+      "name": "P1 风神 迦楼罗",
+      "rationale": "开场到迦楼罗退场。螺旋气流（11091）、下行突风（11088）、寒风之啸（11092）、烈风刃（11080）、大气爆发（11093）都在本段；另有落羽（11085 飞翎雨）、气旋/大龙卷风、超级气旋等召唤物机制，减伤要跟着这些走。",
+      "transitions": [
+        {
+          "to": "p2",
+          "trigger": { "kind": "ability-cast", "actionId": 11103, "bnpcNameId": 8730 },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "name": "P2 火神 伊弗利特",
+      "rationale": "以深红旋风（Crimson Cyclone，11103，伊弗利特登场冲锋）开段。地狱之火炎（11102，段内约 7s/70s 两次）、灼热咆哮（11099）、光辉炎柱（11105）、烈焰焚烧（11094）、火狱之炎（11096）、地热喷发（11098）属本段；灼热咆哮的持续跳伤是坦克与治疗的主要压力点。",
+      "start": { "actionId": 11103, "occurrence": 1 },
+      "transitions": [
+        {
+          "to": "p3",
+          "trigger": { "kind": "ability-cast", "actionId": 11517, "bnpcNameId": 8727 },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "name": "P3 土神 泰坦",
+      "rationale": "以大地粉碎（Geocrush，11517，泰坦登场）开段。大地之怒（11152）、碎岩（11106）、山崩（11107）、大怒震（11111，段内约 38s）、地裂（11119/11120）、怒震（11288，持续每秒跳伤）、花岗岩牢狱（11115）属本段；泰坦死后进入 LB 转场。",
+      "start": { "actionId": 11517, "occurrence": 1 },
+      "transitions": [
+        {
+          "to": "p4",
+          "trigger": { "kind": "ability-cast", "actionId": 11509 },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "name": "P4 转场（LB3）",
+      "rationale": "泰坦退场到一运开场之间的转场：追踪爆炸（11509）、雾散爆发（11122）、毒雾（11123）、冥暗（11124，17s 读条的 DPS 检查）与究极（11147，需 TLB 或团减）。这一段固定发生、不随血量跳过，因此单独成段便于给 LB 与团队减伤定位。",
+      "start": { "actionId": 11509, "occurrence": 1 },
+      "transitions": [
+        {
+          "to": "p5",
+          "trigger": { "kind": "ability-cast", "actionId": 11143, "occurrence": 1 },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p5",
+      "name": "P5 一运",
+      "rationale": "以魔导核爆（11143）开段。追击之究极幻想（11126）、吸附式以太炸弹（11129）与引爆吸附式炸弹（11130）、追踪射线（11131）、青磷放射（11132）属本段；三柱神幻影的家长会机制（11475/11476/11477）也会在此之前出现。",
+      "start": { "actionId": 11143, "occurrence": 1 },
+      "transitions": [
+        {
+          "to": "p6",
+          "trigger": { "kind": "ability-cast", "actionId": 11596, "occurrence": 1 },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p6",
+      "name": "P6 二运",
+      "rationale": "以爆击之究极幻想（11596）开段：第二次运的固定序列，含魔导核爆（11143）与大地之重 / 台风眼等幻影机制，直到乱击之究极幻想。",
+      "start": { "actionId": 11596, "occurrence": 1 },
+      "transitions": [
+        {
+          "to": "p7",
+          "trigger": { "kind": "ability-cast", "actionId": 11597, "occurrence": 1 },
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "id": "p7",
+      "name": "P7 三运",
+      "rationale": "以乱击之究极幻想（11597）开段：以太波动（11144）强制击退、转阶段究极（11147）、三柱神家长会（11475 风 / 11476 火 / 11477 土，各自接大气爆发 11093、觉醒地狱之火炎 11102、大地之怒 11152）、以太炸弹（11145）与引爆吸附式炸弹（11130）直到战斗结束。",
+      "start": { "actionId": 11597, "occurrence": 1 }
+    }
+  ]
+}

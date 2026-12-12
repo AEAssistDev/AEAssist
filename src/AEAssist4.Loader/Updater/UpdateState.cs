@@ -21,6 +21,9 @@ internal sealed class UpdateState
 
     public List<string> ManagedFiles { get; set; } = [];
 
+    // 用户勾选的可选内容包；null = 尚未迁移，Loader 会按「本地已存在该包或清单默认勾选」初始化一次。
+    public List<string>? EnabledOptionalModules { get; set; }
+
     public Dictionary<string, LocalFileStamp> LocalFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public PendingApply? PendingApply { get; set; }

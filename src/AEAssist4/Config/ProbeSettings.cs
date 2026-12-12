@@ -1,11 +1,11 @@
 namespace AEAssist4.Config;
 
 // 真机世界探针（WorldProbe）设置：按固定节奏输出每帧世界状态到主日志（以 WORLD 开头），用于对照离线模拟环境。
-// 默认开启；可通过设置界面或环境变量 AEASSIST_PROBE=0 关闭。
+// 默认关闭：这类逐帧读数只用于排障，常开会把日志写满；需要时在设置界面开启，或用环境变量 AEASSIST_PROBE=1 打开。
 public sealed class ProbeSettings
 {
-    // 开关。默认 true。
-    public bool Enabled { get; set; } = true;
+    // 开关。默认 false。
+    public bool Enabled { get; set; }
 
     // `WORLD tick` / `WORLD cd` 的采样间隔（毫秒）。其余行是事件驱动（每次提交/每次动作事件），不受它影响。
     // 调到 250 以下不会更真实，只会更快把日志写满；调到 60 秒以上会漏掉整段 GCD 的细节。

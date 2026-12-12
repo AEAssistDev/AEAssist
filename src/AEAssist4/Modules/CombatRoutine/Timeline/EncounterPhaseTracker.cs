@@ -25,6 +25,10 @@ public sealed class EncounterPhaseTracker
     private ulong _lastRuntimeSessionId;
 
     private bool[] _syncFired = [];
+
+    /// <summary>当前阶段内“第 N 次读条/判定”计数，按阶段索引惰性分配，进入阶段时清空。</summary>
+    private Dictionary<(uint ActionId, uint EntityDataId, uint BnpcNameId), int>?[] _occurrenceCounts = [];
+
     private readonly ulong[] _knownActors = new ulong[MaxKnownActors];
     private int _knownActorCount;
     private readonly TargetabilityEntry[] _targetability = new TargetabilityEntry[MaxTargetabilityCache];
@@ -42,6 +46,7 @@ public sealed class EncounterPhaseTracker
             _phases = [];
             _initialPhaseIndex = -1;
             _syncFired = [];
+            _occurrenceCounts = [];
             Reset();
             return;
         }
@@ -93,6 +98,7 @@ public sealed class EncounterPhaseTracker
 
         _phases = compiled;
         _syncFired = maxSyncPoints > 0 ? new bool[maxSyncPoints] : [];
+        _occurrenceCounts = new Dictionary<(uint ActionId, uint EntityDataId, uint BnpcNameId), int>?[compiled.Length];
         Reset();
     }
 
@@ -107,6 +113,8 @@ public sealed class EncounterPhaseTracker
         _lastRuntimeSessionId = 0;
         if (_syncFired.Length > 0)
             Array.Clear(_syncFired);
+        for (var index = 0; index < _occurrenceCounts.Length; index++)
+            _occurrenceCounts[index]?.Clear();
         _knownActorCount = 0;
         _targetabilityCount = 0;
         CurrentState = _phaseIndex >= 0 && _phaseIndex < _phases.Length
@@ -169,6 +177,8 @@ public sealed class EncounterPhaseTracker
                 _transitionCount++;
                 if (_syncFired.Length > 0)
                     Array.Clear(_syncFired);
+                if ((uint)targetIndex < (uint)_occurrenceCounts.Length)
+                    _occurrenceCounts[targetIndex]?.Clear();
                 rawElapsed = 0;
                 break;
             }
@@ -235,14 +245,21 @@ public sealed class EncounterPhaseTracker
             case TimelinePhaseTriggerKind.AbilityCast:
             {
                 var events = frame.Events.Events.Span;
+                var observed = 0;
                 for (var index = 0; index < events.Length; index++)
                 {
                     ref readonly var ev = ref events[index];
                     if (ev.Kind != CombatEventKind.CastStarted || ev.ActionId != trigger.ActionId)
                         continue;
-                    if (MatchesActorFilter(in frame, ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                    if (!MatchesActorFilter(in frame, ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                        continue;
+                    if (trigger.Occurrence <= 1)
                         return true;
+                    observed++;
                 }
+
+                if (trigger.Occurrence > 1)
+                    return AccumulateOccurrence(in trigger, observed);
 
                 var entities = frame.Entities.Span;
                 for (var index = 0; index < entities.Length; index++)
@@ -258,15 +275,20 @@ public sealed class EncounterPhaseTracker
             case TimelinePhaseTriggerKind.ActionEffect:
             {
                 var events = frame.Events.Events.Span;
+                var observed = 0;
                 for (var index = 0; index < events.Length; index++)
                 {
                     ref readonly var ev = ref events[index];
                     if (ev.Kind != CombatEventKind.ActionEffect || ev.ActionId != trigger.ActionId)
                         continue;
-                    if (MatchesActorFilter(in frame, ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                    if (!MatchesActorFilter(in frame, ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                        continue;
+                    if (trigger.Occurrence <= 1)
                         return true;
+                    observed++;
                 }
-                return false;
+
+                return trigger.Occurrence > 1 && AccumulateOccurrence(in trigger, observed);
             }
 
             case TimelinePhaseTriggerKind.ActorSpawn:
@@ -373,6 +395,23 @@ public sealed class EncounterPhaseTracker
             return false;
 
         return MatchesEntityFilter(in entity, entityDataId, bnpcNameId, defaultBossOnly: false);
+    }
+
+    /// <summary>
+    /// 累加当前阶段“第 N 次”触发器的计数并判断是否达标；只在 <c>Occurrence &gt; 1</c> 时走这里，
+    /// 字典按阶段惰性分配、进入阶段清空，普通单次触发器不产生任何分配。
+    /// </summary>
+    private bool AccumulateOccurrence(in TimelinePhaseTrigger trigger, int observed)
+    {
+        if ((uint)_phaseIndex >= (uint)_occurrenceCounts.Length)
+            return false;
+
+        var counters = _occurrenceCounts[_phaseIndex] ??= [];
+        var key = (trigger.ActionId, trigger.EntityDataId ?? 0, trigger.BnpcNameId ?? 0);
+        counters.TryGetValue(key, out var counted);
+        counted += observed;
+        counters[key] = counted;
+        return counted >= trigger.Occurrence;
     }
 
     private static bool MatchesEntityFilter(

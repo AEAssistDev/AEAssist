@@ -20,6 +20,9 @@ internal sealed record UpdateSnapshot
 
     public IReadOnlyList<UpdateVersionOption> Versions { get; init; } = [];
 
+    // 版本选择阶段展示的按需内容包（来自所选版本的清单）。
+    public IReadOnlyList<UpdateOptionalModuleOption> OptionalModules { get; init; } = [];
+
     public string? CurrentFile { get; init; }
 
     public string? Message { get; init; }
@@ -64,3 +67,11 @@ internal sealed record UpdateVersionOption(
     bool IsInstalled,
     int FileCount,
     long TotalBytes);
+
+// 可选内容包的一行：体积与文件数由发布清单预先统计。
+internal sealed record UpdateOptionalModuleOption(
+    string Id,
+    string DisplayKey,
+    bool IsSelected,
+    int FileCount,
+    long SizeBytes);

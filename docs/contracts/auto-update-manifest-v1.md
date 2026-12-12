@@ -72,11 +72,32 @@ Loader 与发布工具共用同一份 JSON；本文件是**现行公开契约**�
 | `releaseId` | 是 | 当前发布标识；Loader 用于备份目录名。 |
 | `generatedAtUtc` | 是 | ISO-8601 UTC 时间，仅诊断。 |
 | `files[].path` | 是 | 相对版本目录的 `/` 路径；重复即整单拒绝。 |
-| `files[].module` | 否 | `core` / `resources` / `timeline-skills` / `acr`；缺省时按路径推断，与旧清单兼容。 |
+| `files[].module` | 否 | `core` / `resources` / `timelines` / `timeline-skills` / `acr`；缺省时按路径推断，与旧清单兼容。 |
 | `files[].size` | 是 | 字节数；下载后必须一致。 |
 | `files[].sha256` | 是 | 64 位小写十六进制；下载后必须一致。 |
 
 `ACR/` 路径由 `ACR/<包目录>/<包 DLL>` 组成；包名取首段目录。含 `.acr-source.json` 的包不进入发布清单。
+
+### 可选内容包 `optionalModules`
+
+```json
+"optionalModules": [
+  { "id": "timelines", "displayKey": "updater.optional.timelines", "defaultSelected": true, "fileCount": 118, "sizeBytes": 4327922 },
+  { "id": "timeline-skills", "displayKey": "updater.optional.timelineSkills", "defaultSelected": false, "fileCount": 90, "sizeBytes": 29883288 }
+]
+```
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `optionalModules[].id` | 是 | 与 `files[].module` 对应；小写字母/数字/连字符，不得为 `core` / `resources`（永远必需）。 |
+| `optionalModules[].displayKey` | 是 | Loader 文案键，取 `Updater/loader-loc.json`。 |
+| `optionalModules[].defaultSelected` | 是 | 首次安装时的默认勾选状态。 |
+| `optionalModules[].fileCount` / `sizeBytes` | 是 | 发布时统计的规模，仅用于版本选择窗口展示。 |
+
+- 勾选的包正常下载；取消勾选的包**不下载**，且其此前由 Loader 管理的文件会在本次应用时删除（即「卸载该包」）。
+- 选择持久化在 `runtime-state.json` 的 `enabledOptionalModules`；首次升级到带该字段的清单时按「本地已存在该包文件或 `defaultSelected`」迁移一次，老用户已有的内容不会被误删。
+- 清单没有 `optionalModules`（旧清单）时所有条目都按必需下载，行为与旧版一致。
+- 每个声明的包必须在 `files` 中至少出现一次（`fileCount > 0` 时），空包声明会被拒绝。
 
 ## 兼容与扩展
 

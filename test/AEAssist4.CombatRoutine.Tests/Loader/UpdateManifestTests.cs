@@ -215,6 +215,70 @@ public sealed class UpdateManifestTests
         Assert.NotNull(UpdateManifestParser.ValidateReleaseVersion(new string('a', 65)));
     }
 
+    [Fact]
+    public void ParsesOptionalModules()
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "optionalModules": [
+            { "id": "timelines", "displayKey": "updater.optional.timelines", "defaultSelected": true, "sizeBytes": 4321, "fileCount": 1 },
+            { "id": "timeline-skills", "displayKey": "updater.optional.timelineSkills", "defaultSelected": false, "sizeBytes": 100, "fileCount": 1 }
+          ],
+          "files": [
+            { "path": "Timelines/_baseline/jobs/savage/war/m9s.job.json", "module": "timelines", "size": 1, "sha256": "{{Sha}}" },
+            { "path": "TimelineSkills/cli/a.dll", "module": "timeline-skills", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        var ok = UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out var manifest, out var error);
+
+        Assert.True(ok, error);
+        Assert.NotNull(manifest!.OptionalModules);
+        Assert.Equal(["timelines", "timeline-skills"], manifest.OptionalModules.Select(module => module.Id));
+        Assert.True(manifest.OptionalModules[0].DefaultSelected);
+        Assert.False(manifest.OptionalModules[1].DefaultSelected);
+    }
+
+    [Fact]
+    public void RejectsOptionalModuleThatMustStayRequired()
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "optionalModules": [
+            { "id": "core", "displayKey": "updater.optional.core", "defaultSelected": false, "sizeBytes": 1, "fileCount": 0 }
+          ],
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        Assert.False(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out _, out var error));
+        Assert.Contains("must stay required", error);
+    }
+
+    [Fact]
+    public void RejectsOptionalModuleWithoutMatchingFiles()
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "optionalModules": [
+            { "id": "ghost", "displayKey": "updater.optional.ghost", "defaultSelected": true, "sizeBytes": 1, "fileCount": 3 }
+          ],
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        Assert.False(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out _, out var error));
+        Assert.Contains("not represented", error);
+    }
+
     private static byte[] BuildManifest(string path, string module)
     {
         var json = $$"""

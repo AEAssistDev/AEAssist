@@ -25,7 +25,7 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 | 开关 | UI 位置（`ConfigWindow.cs`） | 默认值 | 生效时机 |
 |---|---|---|---|
 | 调试接口 | 设置窗口「调试接口」→「启用调试接口」 | 关（端口 `27183`，不扫端口） | 当帧调用 `Start()`/`Stop()` |
-| 世界探针 | 设置窗口「世界探针」→「记录世界探针日志」 | 开 | 当帧重读 `ProbeSettings` |
+| 世界探针 | 设置窗口「世界探针」→「记录世界探针日志」 | 关 | 当帧重读 `ProbeSettings` |
 
 环境变量 `AEASSIST_PROBE=0` 会优先于配置关闭探针；真机测试前确认未设置该变量。发现文件不存在即表示端点未启动，不做端口扫描。
 

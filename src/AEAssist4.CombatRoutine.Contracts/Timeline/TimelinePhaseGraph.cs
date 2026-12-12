@@ -55,6 +55,12 @@ public sealed record TimelinePhaseTrigger
     /// <summary><see cref="TimelinePhaseTriggerKind.AbilityCast"/> / <see cref="TimelinePhaseTriggerKind.ActionEffect"/> 使用的技能 ID。</summary>
     public uint ActionId { get; private init; }
 
+    /// <summary>
+    /// 读条/效果触发器要求第几次出现（从进入当前阶段起计数，1 表示任意一次）。仅
+    /// <see cref="TimelinePhaseTriggerKind.AbilityCast"/> 与 <see cref="TimelinePhaseTriggerKind.ActionEffect"/> 使用。
+    /// </summary>
+    public int Occurrence { get; private init; } = 1;
+
     /// <summary><see cref="TimelinePhaseTriggerKind.ActorSpawn"/> 使用的实体名称 ID。</summary>
     public uint NameId { get; private init; }
 
@@ -104,7 +110,11 @@ public sealed record TimelinePhaseTrigger
     }
 
     /// <summary>构造读条触发器。</summary>
-    public static TimelinePhaseTrigger AbilityCast(uint actionId, uint? entityDataId = null, uint? bnpcNameId = null)
+    /// <param name="actionId">技能 ID。</param>
+    /// <param name="entityDataId">可选：施法者的 DataId。</param>
+    /// <param name="bnpcNameId">可选：施法者的 BNpcNameId。</param>
+    /// <param name="occurrence">要求第几次读条出现（进入阶段起计数，1 表示任意一次）。</param>
+    public static TimelinePhaseTrigger AbilityCast(uint actionId, uint? entityDataId = null, uint? bnpcNameId = null, int occurrence = 1)
     {
         if (actionId == 0)
             throw new ArgumentOutOfRangeException(nameof(actionId), actionId, "ActionId must be non-zero.");
@@ -114,11 +124,16 @@ public sealed record TimelinePhaseTrigger
             ActionId = actionId,
             EntityDataId = entityDataId,
             BnpcNameId = bnpcNameId,
+            Occurrence = ValidateOccurrence(occurrence),
         };
     }
 
     /// <summary>构造效果判定触发器。</summary>
-    public static TimelinePhaseTrigger ActionEffect(uint actionId, uint? entityDataId = null, uint? bnpcNameId = null)
+    /// <param name="actionId">技能 ID。</param>
+    /// <param name="entityDataId">可选：施法者的 DataId。</param>
+    /// <param name="bnpcNameId">可选：施法者的 BNpcNameId。</param>
+    /// <param name="occurrence">要求第几次效果判定出现（进入阶段起计数，1 表示任意一次）。</param>
+    public static TimelinePhaseTrigger ActionEffect(uint actionId, uint? entityDataId = null, uint? bnpcNameId = null, int occurrence = 1)
     {
         if (actionId == 0)
             throw new ArgumentOutOfRangeException(nameof(actionId), actionId, "ActionId must be non-zero.");
@@ -128,7 +143,18 @@ public sealed record TimelinePhaseTrigger
             ActionId = actionId,
             EntityDataId = entityDataId,
             BnpcNameId = bnpcNameId,
+            Occurrence = ValidateOccurrence(occurrence),
         };
+    }
+
+    /// <summary>触发器的 occurrence 上限：超过该值的“第 N 次”多半是规格写错。</summary>
+    public const int MaxOccurrence = 64;
+
+    private static int ValidateOccurrence(int occurrence)
+    {
+        if (occurrence is < 1 or > MaxOccurrence)
+            throw new ArgumentOutOfRangeException(nameof(occurrence), occurrence, "Occurrence must be in [1, 64].");
+        return occurrence;
     }
 
     /// <summary>构造实体生成触发器。</summary>
@@ -196,8 +222,8 @@ public sealed record TimelinePhaseTrigger
     {
         TimelinePhaseTriggerKind.Time => string.Create(CultureInfo.InvariantCulture, $"time {AtMs}ms"),
         TimelinePhaseTriggerKind.HpBelow => string.Create(CultureInfo.InvariantCulture, $"hp<{HpPercent:0.##}%"),
-        TimelinePhaseTriggerKind.AbilityCast => string.Create(CultureInfo.InvariantCulture, $"cast {ActionId}"),
-        TimelinePhaseTriggerKind.ActionEffect => string.Create(CultureInfo.InvariantCulture, $"effect {ActionId}"),
+        TimelinePhaseTriggerKind.AbilityCast => string.Create(CultureInfo.InvariantCulture, $"cast {ActionId}x{Occurrence}"),
+        TimelinePhaseTriggerKind.ActionEffect => string.Create(CultureInfo.InvariantCulture, $"effect {ActionId}x{Occurrence}"),
         TimelinePhaseTriggerKind.ActorSpawn => string.Create(CultureInfo.InvariantCulture, $"spawn {NameId}/{EntityDataId ?? 0}"),
         TimelinePhaseTriggerKind.TargetableChanged => string.Create(CultureInfo.InvariantCulture, $"targetable={Targetable}"),
         TimelinePhaseTriggerKind.VoiceLine => $"line \"{Text}\"",

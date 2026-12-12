@@ -71,7 +71,7 @@ dotnet $CliDll generate-job `
 
 The generator automatically:
 - Computes `encounterHash` matching `TimelineScheduleHash.Of(schedule)`
-- Schedules `burstPlan.windows` (`allowed` vs `forbidden` hold-resume across downtime when burst count is preserved)
+- Schedules `burstPlan.windows` (`allowed` vs `forbidden` hold-resume across downtime when burst count is preserved). Bursts are two-tier: `burstProfile.cycleMs` is the main 120s loop for every job (it aligns with party buffs), and the optional `burstProfile.minorCycleMs` adds one `mini-burst` window (`reason: "minor-cycle"`) between two main bursts for jobs that really do have a 60s mini burst (samurai, paladin, warrior). If a job's bursts are not true 60s loops, raising `minorCycleMs` is wrong — fix the profile instead.
 - Schedules `mitigationPlan` across all phases & branches with shortest-path cooldown reachability and exclusivity-group checks
 - Declares boolean `variables` and `rules` for unordered phase-pool convergence (e.g. `done_<phaseId>`)
 

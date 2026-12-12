@@ -27,6 +27,9 @@ public sealed record EncounterAnalysisOptions
     /// <summary>可选版本补丁标签。</summary>
     public string? Patch { get; init; }
 
+    /// <summary>机制名覆盖表（技能 ID → 显示名）：用于游戏数据与 FFLogs 都缺名字、只剩 <c>unknown_&lt;hex&gt;</c> 占位名的技能。</summary>
+    public IReadOnlyDictionary<uint, string>? NameOverrides { get; init; }
+
     /// <summary>无 <c>targetabilityupdate</c> 时基于全队攻击间隙推断停手的阈值（毫秒）。</summary>
     public long DowntimeGapThresholdMs { get; init; } = 4_000;
 

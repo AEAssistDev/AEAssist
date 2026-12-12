@@ -140,6 +140,45 @@ public sealed class JobTimelineGeneratorTests
     }
 
     [Fact]
+    public void SixtySecondJobsKeepTheOneHundredTwentySecondMainCycleAndPlaceMiniBurstsInBetween()
+    {
+        // 三个 60s 小爆发职业（武士/骑士/战士）的主循环仍是 120s，60s 只是两次主爆发之间的小开窗。
+        foreach (var name in new[] { "samurai", "paladin", "warrior" })
+        {
+            var profile = JobProfileLoader.Load(name);
+            Assert.Equal(120_000L, profile.BurstProfile.CycleMs);
+            Assert.Equal(60_000L, profile.BurstProfile.MinorCycleMs);
+
+            var schedule = new TimelineSchedule(300_000, [], [], [], []);
+            var jobDoc = JobTimelineGenerator.Generate(schedule, profile, new JobGenerationOptions
+            {
+                EncounterId = "mini-burst",
+                FastKillDurationMs = 300_000,
+                MedianKillDurationMs = 300_000,
+            });
+
+            var major = jobDoc.BurstPlan.Windows.Where(static w => w.Action == "burst").ToList();
+            var minor = jobDoc.BurstPlan.Windows.Where(static w => w.Action == "mini-burst").ToList();
+            Assert.True(major.Count >= 2, $"{name}: expected at least two main bursts");
+            Assert.True(minor.Count >= 2, $"{name}: expected at least two mini bursts");
+
+            // 主爆发严格 120s；小爆发也严格 120s，且恰好落在两次主爆发的中点。
+            Assert.All(major.Zip(major.Skip(1)), pair => Assert.Equal(120_000L, pair.Second.StartMs - pair.First.StartMs));
+            Assert.All(minor.Zip(minor.Skip(1)), pair => Assert.Equal(120_000L, pair.Second.StartMs - pair.First.StartMs));
+            Assert.All(minor, m => Assert.Contains(major, b => b.StartMs + 60_000L == m.StartMs));
+
+            // 运行时要求 burstPlan 窗口有序且互不重叠，这里直接按该规则断言。
+            var ordered = jobDoc.BurstPlan.Windows.ToList();
+            for (var index = 1; index < ordered.Count; index++)
+                Assert.True(ordered[index].StartMs >= ordered[index - 1].EndMs,
+                    $"{name}: overlapping burst windows [{ordered[index - 1].StartMs},{ordered[index - 1].EndMs}) and [{ordered[index].StartMs},{ordered[index].EndMs})");
+
+            var jobJson = JobTimelineSerializer.Serialize(jobDoc);
+            TimelineDocumentValidator.Validate(jobJson, $"{name}-mini.job.json", requireAcrId: true);
+        }
+    }
+
+    [Fact]
     public void EnforcesWarriorExclusivityGroupAndBranchPoolCooldownReachability()
     {
         var warrior = JobProfileLoader.Load("warrior");

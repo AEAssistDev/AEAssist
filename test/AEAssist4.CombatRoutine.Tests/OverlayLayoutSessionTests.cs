@@ -42,7 +42,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(2, pane.PerRow);
         Assert.Equal(0.6, pane.Alpha, 3);
         // 集合字段是往返里最容易丢的那一类：丢了几条、顺序变了、或者变成 null。
-        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], pane.Order);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], pane.Order);
         Assert.Equal(["a"], pane.Hidden);
         // 第二格没被改过，但它也得跟着全局透明度一起变。
         Assert.Equal(0.6, layout.Panes[1].Alpha, 3);
@@ -76,7 +76,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(48f, pane.Y);
         Assert.Equal(2, pane.PerRow);
         Assert.Equal(0.6, pane.Alpha, 3);
-        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], pane.Order);
+        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], pane.Order);
         Assert.Equal(["a"], pane.Hidden);
     }
 
@@ -125,7 +125,8 @@ public sealed class OverlayLayoutSessionTests
         {
             Assert.True(pane.Visible);
             Assert.False(pane.Locked);
-            Assert.Equal(OverlayLayoutLimits.DefaultPaneAlpha, pane.Alpha, 3);
+            // 两个弹出式快捷栏默认透明背景。
+            Assert.Equal(0.0, pane.Alpha, 3);
         });
         Assert.False(layout.Clickthrough);
         // 第二格往下排（尺寸自适应之后判据是纵向错开，不再是比较 X）。
@@ -154,7 +155,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(OverlayPaneKind.Controls, controls.Kind);
         Assert.Equal(OverlayPaneKind.Hotkeys, hotkeys.Kind);
         // Controls 窗只收 Toggle：同一声明里的 Slider 与 Button 一个都不许出现。
-        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], controls.ItemKeys);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], controls.ItemKeys);
         // Hotkeys 窗收全部热键，顺序即声明序。
         Assert.Equal(["fire", "burst"], hotkeys.ItemKeys);
         // 合成出来的那两格才是浮层真正要画的东西：布局里也必须是这两格（不是一份没人用的声明）。
@@ -183,7 +184,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal("pane.a.title", session.Panes[0].TitleKey);
         Assert.Equal(string.Empty, session.Panes[1].TitleKey);
         Assert.Equal(OverlayPaneKind.Controls, session.Panes[0].Kind);
-        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], session.Panes[0].ItemKeys);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], session.Panes[0].ItemKeys);
         Assert.Equal(["b"], session.Panes[1].ItemKeys);
         Assert.Equal(2, session.OverlayLayout.Panes.Count);
     }
@@ -212,12 +213,13 @@ public sealed class OverlayLayoutSessionTests
         Assert.Collection(layout.Order,
             key => Assert.Equal("combat.auto_mitigation", items[key].LabelKey),
             key => Assert.Equal("combat.burst_enabled", items[key].LabelKey),
-            key => Assert.Equal("combat.aoe_enabled", items[key].LabelKey));
+            key => Assert.Equal("combat.aoe_enabled", items[key].LabelKey),
+            key => Assert.Equal("combat.out_of_combat_enabled", items[key].LabelKey));
         Assert.All(items.Values, item => Assert.Equal(OverlayItemRenderKind.Toggle, item.RenderKind));
     }
 
     [Fact]
-    public async Task V2JsonFileMigratesToV3WithoutDroppingExistingPanes()
+    public async Task V2JsonFileMigratesToV4WithoutDroppingExistingPanes()
     {
         using var directory = new TemporaryDirectory();
         var overlayPath = Path.Combine(directory.Path, RotationUiService.OverlayLayoutFile);
@@ -266,7 +268,7 @@ public sealed class OverlayLayoutSessionTests
 
         var layout = await WaitForLayout(session, candidate => candidate.Panes[0].Locked);
 
-        Assert.Equal(3, layout.SchemaVersion);
+        Assert.Equal(4, layout.SchemaVersion);
         Assert.True(layout.Clickthrough);
         Assert.Equal([0.2, 0.8, 0.4], layout.AccentColor);
         Assert.Equal(OverlayLayoutLimits.DefaultIconSize, layout.IconSize);
@@ -282,7 +284,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(2, paneA.PerRow);
         Assert.Equal(0.65, paneA.Alpha, 3);
         Assert.True(paneA.Locked);
-        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], paneA.Order);
+        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], paneA.Order);
         Assert.Equal(["a"], paneA.Hidden);
 
         var panel = Assert.Single(layout.StandalonePanels);
@@ -292,7 +294,7 @@ public sealed class OverlayLayoutSessionTests
     }
 
     [Fact]
-    public async Task V3FieldsAndStandalonePanelsSurviveReload()
+    public async Task StyleFieldsAndStandalonePanelsSurviveReload()
     {
         using var directory = new TemporaryDirectory();
         var service = new RotationUiService();

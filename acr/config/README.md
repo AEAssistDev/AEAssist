@@ -15,7 +15,7 @@
 |---|---|
 | `acrId` | ACR 包 id，必须与包内 `AcrId` 一致（如 `ai.war`） |
 | `jobName` / `role` | 职业名与角色；`role` 参与排轴（`Tank` 对致死死刑叠第二层、`Ranged` 不强制高威胁减伤） |
-| `burstProfile` | 爆发周期、窗口长度、开场偏移、药水冷却与偏好分钟 |
+| `burstProfile` | 爆发周期、窗口长度、开场偏移、药水冷却与偏好分钟；`cycleMs` 是主循环（全职业 120s，对齐团辅），只有主循环之间还有一次短爆发的职业才填 `minorCycleMs`（武士/骑士/战士为 60s），脚本据此在两次主爆发中点补一个 `mini-burst` 窗 |
 | `mitigationProfile[]` | 每条减伤：`command`（ACR 可绑定命令）、`actionKey`（ACR 声明的动作键，须与 `timeline-api.json` 中 `actionKeys` 一致）、`cooldownMs`、`durationMs`、`leadMs`、`scope`（`party`/`self`/`ally`）与 `effectiveAgainst`（`Raidwide`/`MultiHit`/`Bleed`/`TankBuster`/`Stack`/`Spread`/`Knockback`）、可选的 `effectiveDamageTypes`、`exclusivityGroup` |
 
 `actionKey` 与 `command` 必须能在对应 ACR 的能力清单中找到，否则 L3 报 `L3-UNKNOWN-ACTION` / `L3-CAPABILITY-COMMAND-UNKNOWN`（如学者、黑魔的击退键是 `surecast` 而非 `arms-length`）。

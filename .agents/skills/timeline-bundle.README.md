@@ -31,9 +31,34 @@ TimelineSkills/
     render_timeline_html.py
   cli/
     AEAssist4.Timeline.Validator.dll   # Offline generator, inspector, studio server, capability exporter, deployer & L1-L5 validator
+    # ...only the assemblies the CLI actually loads at runtime (~28 MB after pruning; Roslyn comes from ../Core)
   job-profiles/                        # Default burst & mitigation profiles (bard, machinist, warrior, whitemage)
   capabilities/                        # Exported ACR capability manifests (acr-capabilities.<acrId>.json)
 ```
+
+`cli/` ships only what every entry point can reach. `tools/package-timeline-skills.ps1` copies the
+`Output/<Config>/Tools/Timeline.Validator` build output (a framework-dependent `net10.0-windows`
+build: no .NET runtime is bundled, the user machine's .NET 10 install is used) minus a short drop list:
+`TerraFX.Interop.Windows` (D3D11/COM, the single largest file), `0Harmony`, `Iced`,
+`BCnEncoder`, `Reloaded.*`, `HexaGen.Runtime`, `ModelContextProtocol.Core`,
+`Microsoft.Extensions.AI.Abstractions`, `System.Reactive`, `Microsoft.Extensions.ObjectPool`,
+`Dalamud.Bindings.ImPlot`, `Dalamud.Bindings.ImGuizmo`, and `Microsoft.CodeAnalysis*.dll`. Those are host-side engine/plugin
+dependencies the CLI never touches, but they land in the build output because
+`AEAssist4.csproj` references them (as `Private="false"` runtime-shared assemblies) and the
+validator sets `CopyLocalLockFileAssemblies=true`.
+
+Roslyn (`Microsoft.CodeAnalysis.dll`, `Microsoft.CodeAnalysis.CSharp.dll`, ~9.6 MB) is not copied:
+the bundle sits next to the Core's `timeline-scripting` module, and
+`acr/tools/AEAssist4.Timeline.Validator/SharedAssemblyResolver.cs` resolves those two assemblies from
+`../Core` at run time (C# timeline scripts still compile through the same Roslyn version as the game).
+
+Keep `FFXIVClientStructs.dll` and `Dalamud.dll` / `Lumina*.dll` / `Dalamud.Bindings.ImGui.dll`:
+`verify-acr`, `export-api`/`export-capabilities` and `validate --level=L5` with an `--acr-dir`
+all load ACR packages, which puts the ACR's own `Dalamud`-typed code path into play. Deleting
+`FFXIVClientStructs.dll` (or `InteropGenerator.Runtime.dll`) makes L5 fail with
+`L5-INTERPRETER-REJECTED` (empty trajectory) even though L1-L4 still "pass". The packaging
+script's `-SkipSmoke` switch disables the post-copy smoke test otherwise run against the packaged
+`cli/` (L1-L5 with an ACR, `verify-acr`, and the Studio server).
 
 ## Quick Setup (One-Click Installer)
 

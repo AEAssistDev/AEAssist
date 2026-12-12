@@ -258,10 +258,14 @@ public static partial class MultiLogPhaseAnalyzer
                     writer.WriteNumber("entityDataId", cEdid);
                 if (trigger.BnpcNameId is { } cBnid)
                     writer.WriteNumber("bnpcNameId", cBnid);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
                 break;
             case TimelinePhaseTriggerKind.ActionEffect:
                 writer.WriteString("kind", "action-effect");
                 writer.WriteNumber("actionId", trigger.ActionId);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
                 break;
             case TimelinePhaseTriggerKind.TargetableChanged:
                 writer.WriteString("kind", "targetable-changed");

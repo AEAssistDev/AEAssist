@@ -41,7 +41,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 ## 窗口与浮层
 
 - `Window` 子类须落在 `Framework/Windows/`、`internal sealed`、标 `[Service]`（`AEAS0005`），标题使用 `###` 固定 ImGui ID。
-- 窗口注册集中在 `CoreEntry` 私有构造函数：`IWindowHost.Add(MainWindow)`、`Add(ConfigWindow)`，并将 `IWindowHost.Draw` 与全部 `IEnumerable<IUiOverlayRenderer>`（由 `Modules/CombatRoutine/Ui/RotationOverlayRenderer` 等模块提供）统一订阅到 `IUiBuilder.Draw`。
+- 窗口注册集中在 `CoreEntry` 私有构造函数：`IWindowHost.Add(MainWindow)`、`Add(MainWindowDock)`、`Add(ConfigWindow)`，并将 `IWindowHost.Draw` 与全部 `IEnumerable<IUiOverlayRenderer>`（由 `Modules/CombatRoutine/Ui/RotationOverlayRenderer` 等模块提供）统一订阅到 `IUiBuilder.Draw`。
 - 战斗浮层为运行期动态窗格，通过 `IUiOverlayRenderer` 解耦，不是 `Window` 子类。
 
 ## 配置
@@ -49,7 +49,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 - `Configuration`（命名空间 `AEAssist4.Config`，避免 CS0118）包含 `Version`、`UiLanguage`、`CombatRoutine`、`TargetSelector`、`DutyActions`、`RecordEnemyAoes`、`DebugRpc`、`Probe`，经 `IPluginConfiguration` 持久化。
 - `UiLanguage` 为界面语言的显式覆盖（空串 = 跟随游戏客户端语言，`zh-CN` / `en` 为具体选择），只影响插件文案、不改游戏语言；设置窗口改完立即 `ILocalization.Reload()` 并落盘。
 - ACR 宿主设置归 `CombatRoutineSettings`；`PotionStat` 枚举值对应 `ItemFood.Params[0].BaseParam.RowId`，`PotionChoices` 为 0 或缺失代表未选择。
-- `DebugRpcSettings.Enabled` 默认 false、`Port` 默认 27183；`ProbeSettings` 默认开启，`SampleIntervalMs = 1000`、`IncludeStatuses = true`。
+- `DebugRpcSettings.Enabled` 默认 false、`Port` 默认 27183；`ProbeSettings` 默认关闭（排障才开），`SampleIntervalMs = 1000`、`IncludeStatuses = true`。
 - `Config/UpdatePriorities.cs` 与 `Config/ModuleOrder.cs` 集中维护编号与模块展示顺序。
 
 ## i18n 与线程

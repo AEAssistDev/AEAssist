@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 
@@ -351,5 +352,67 @@ public sealed class TimelineDocumentValidatorTests
             }
             """;
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(duplicateEvent, "dup-ev.json"));
+    }
+
+    [Fact]
+    public void PhaseTriggerOccurrenceRoundTripsThroughReaderAndRejectsOutOfRange()
+    {
+        const string withOccurrence = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "schedule": {
+                "lengthMs": 600000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    {
+                      "id": "p1",
+                      "transitions": [
+                        { "targetPhaseId": "p2", "trigger": { "kind": "ability-cast", "actionId": 9917, "occurrence": 2 } }
+                      ]
+                    },
+                    { "id": "p2" }
+                  ]
+                }
+              }
+            }
+            """;
+
+        TimelineDocumentValidator.Validate(withOccurrence, "occurrence.json");
+        using var document = JsonDocument.Parse(withOccurrence);
+        var schedule = TimelineScheduleReader.Read(document.RootElement.GetProperty("schedule"), "occurrence.json");
+        var transition = Assert.Single(schedule.PhaseGraph!.Phases[0].Transitions);
+        Assert.Equal(2, transition.Trigger.Occurrence);
+        Assert.Contains("x2", transition.Trigger.Describe(), StringComparison.Ordinal);
+
+        // 单次触发器不写 occurrence，哈希保持一致（既有文档不会因新字段失效）。
+        var first = TimelinePhaseTrigger.AbilityCast(9917);
+        var explicitFirst = TimelinePhaseTrigger.AbilityCast(9917, occurrence: 1);
+        Assert.Equal(first.Occurrence, explicitFirst.Occurrence);
+
+        // 越界的“第 N 次”直接拒绝。
+        const string occurrenceOutOfRange = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "schedule": {
+                "lengthMs": 600000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    {
+                      "id": "p1",
+                      "transitions": [
+                        { "targetPhaseId": "p2", "trigger": { "kind": "ability-cast", "actionId": 9917, "occurrence": 0 } }
+                      ]
+                    },
+                    { "id": "p2" }
+                  ]
+                }
+              }
+            }
+            """;
+        Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(occurrenceOutOfRange, "bad-occurrence.json"));
     }
 }

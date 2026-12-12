@@ -48,7 +48,7 @@ Allowed properties per phase:
 | `entryTrigger` | `Trigger?` | Optional entry trigger metadata |
 | `windows` | `PhaseWindow[]` | `{ offsetMs, durationMs, window, targetId? }`, sorted & non-overlapping per `targetId` |
 | `events` | `Event[]` | Phase-local mechanics ordered by non-decreasing `offsetMs` |
-| `transitions` | `Transition[]` | `{ targetPhaseId, trigger, priority? }` (highest `priority` wins on ties; declaration order breaks ties) |
+| `transitions` | `Transition[]` | `{ targetPhaseId, trigger, priority? }` (highest `priority` wins on ties; declaration order breaks ties). Tooling also reads priority to pick the "typical path" when it has to place job-timeline entries: a checkpoint-restart edge (initial phase → a later segment's first phase) must carry a *lower* priority than the sequential edge, otherwise the typical path skips the phases in between |
 | `syncPoints` | `SyncPoint[]` | `{ expectedOffsetMs, windowBeforeMs?, windowAfterMs?, trigger }` |
 | `reentrant` | `bool` | `true` allows re-entering the phase (e.g., unordered phase pools) |
 
@@ -56,8 +56,8 @@ Allowed properties per phase:
 
 - `time`: `{ "kind": "time", "atMs": <long>=0 }`
 - `hp-below`: `{ "kind": "hp-below", "hpPercent": <0..100], "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
-- `ability-cast`: `{ "kind": "ability-cast", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
-- `action-effect`: `{ "kind": "action-effect", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
+- `ability-cast`: `{ "kind": "ability-cast", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }`
+- `action-effect`: `{ "kind": "action-effect", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }` (`occurrence` counts that action's casts/effects since entering the current phase; default `1`)
 - `actor-spawn`: `{ "kind": "actor-spawn", "nameId"?: <uint>, "entityDataId"?: <uint> }` (at least one of `nameId > 0` or `entityDataId > 0` is required)
 - `targetable-changed`: `{ "kind": "targetable-changed", "targetable": <bool>, "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
 - `voice-line`: `{ "kind": "voice-line", "text": "<string>" }`

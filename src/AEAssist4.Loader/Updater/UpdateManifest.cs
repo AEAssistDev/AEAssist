@@ -24,6 +24,24 @@ internal sealed class UpdateManifest
     public List<UpdateFileEntry> Files { get; init; } = [];
 
     public List<string> RuntimeIgnoredPaths { get; init; } = [];
+
+    // 可选的按需内容包（官方时间轴数据、时间轴创作 CLI 等）：Loader 只安装用户勾选的包。
+    // 旧清单没有该字段时视为全部必需，保持加法兼容。
+    public List<UpdateOptionalModuleEntry>? OptionalModules { get; init; } = [];
+}
+
+// 一个可选内容包：`Id` 与文件条目的 `module` 字段一一对应；体积/文件数由发布工具预先统计供 UI 展示。
+internal sealed class UpdateOptionalModuleEntry
+{
+    public required string Id { get; init; }
+
+    public required string DisplayKey { get; init; }
+
+    public bool DefaultSelected { get; init; }
+
+    public long SizeBytes { get; init; }
+
+    public int FileCount { get; init; }
 }
 
 internal sealed class UpdateFileEntry
@@ -212,6 +230,100 @@ internal static class UpdateManifestParser
                 error = $"Manifest total size exceeds {MaxTotalBytes} bytes.";
                 return false;
             }
+        }
+
+        return TryValidateOptionalModules(manifest, out error);
+    }
+
+    // 可选包声明只做形状校验：Id 必须与 `files[].module` 对应，`core`/`resources` 永远必需。
+    private static bool TryValidateOptionalModules(UpdateManifest manifest, out string? error)
+    {
+        error = null;
+        var modules = manifest.OptionalModules;
+        if (modules is null || modules.Count == 0)
+            return true;
+
+        if (modules.Count > 64)
+        {
+            error = $"Manifest declares too many optional modules ({modules.Count} > 64).";
+            return false;
+        }
+
+        var fileModules = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in manifest.Files)
+        {
+            var module = UpdatePathRules.GetModuleForPath(file.Path);
+            if (module is not null)
+                fileModules.Add(module);
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var module in modules)
+        {
+            if (module is null)
+            {
+                error = "Manifest contains a null optionalModules entry.";
+                return false;
+            }
+
+            if (!IsModuleId(module.Id))
+            {
+                error = $"Invalid optional module id '{module.Id}'.";
+                return false;
+            }
+
+            if (!seen.Add(module.Id))
+            {
+                error = $"Duplicate optional module '{module.Id}'.";
+                return false;
+            }
+
+            if (string.Equals(module.Id, "core", StringComparison.Ordinal)
+                || string.Equals(module.Id, "resources", StringComparison.Ordinal))
+            {
+                error = $"Optional module '{module.Id}' must stay required.";
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(module.DisplayKey))
+            {
+                error = $"Optional module '{module.Id}' is missing 'displayKey'.";
+                return false;
+            }
+
+            if (module.SizeBytes < 0 || module.SizeBytes > MaxTotalBytes)
+            {
+                error = $"Optional module '{module.Id}' has an invalid size ({module.SizeBytes}).";
+                return false;
+            }
+
+            if (module.FileCount < 0 || module.FileCount > MaxFileCount)
+            {
+                error = $"Optional module '{module.Id}' has an invalid file count ({module.FileCount}).";
+                return false;
+            }
+
+            if (module.FileCount > 0 && !fileModules.Contains(module.Id))
+            {
+                error = $"Optional module '{module.Id}' is not represented in 'files'.";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // 模块 id 用小写字母/数字/连字符，和清单里 `module` 字段的取值保持一致。
+    private static bool IsModuleId(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 32)
+            return false;
+
+        foreach (var c in value)
+        {
+            var allowed = c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-';
+            if (!allowed)
+                return false;
         }
 
         return true;

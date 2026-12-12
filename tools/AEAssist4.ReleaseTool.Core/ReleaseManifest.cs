@@ -18,5 +18,22 @@ public sealed class ReleaseManifest
 
     public List<string> RuntimeIgnoredPaths { get; init; } = [];
 
+    // 从 OSS 清单原样透传：可选内容包声明（Loader 只安装用户勾选的包）。
+    public List<ReleaseOptionalModule> OptionalModules { get; set; } = [];
+
     public List<ReleaseFileEntry> Files { get; set; } = [];
+}
+
+// 可选内容包声明；体积/文件数由 OSS 打包步骤统计，发布工具不再重算。
+public sealed class ReleaseOptionalModule
+{
+    public string Id { get; init; } = string.Empty;
+
+    public string DisplayKey { get; init; } = string.Empty;
+
+    public bool DefaultSelected { get; init; }
+
+    public int FileCount { get; init; }
+
+    public long SizeBytes { get; init; }
 }

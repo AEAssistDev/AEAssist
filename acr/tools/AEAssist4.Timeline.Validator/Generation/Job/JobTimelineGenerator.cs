@@ -297,14 +297,19 @@ public static class JobTimelineGenerator
             cursor = effectiveStart + bp.CycleMs;
         }
 
+        // 小爆发：60s 职业在两次主爆发之间还有一个较短的开窗，只补位、不与主爆发/停手窗重叠。
+        ScheduleMinorBursts(bp, windows, slices, downtime, lengthMs);
+
         // 记录药水对齐与可选 FFLogs 实操样本对比说明。
         var allowedCount = windows.Count(static w => w.Mode == "allowed");
+        var minorCount = windows.Count(static w => w.Action == "mini-burst");
         var holdCount = windows.Count(static w => w.Mode == "forbidden");
         var potionMinutes = bp.PotionPreferredMinutes.Count > 0
             ? string.Join(",", bp.PotionPreferredMinutes)
             : "none";
 
-        var claim = $"Scheduled {allowedCount} burst windows and {holdCount} downtime holds (cycle={bp.CycleMs}ms, potionPreferredMin=[{potionMinutes}]).";
+        var claim = $"Scheduled {allowedCount} burst windows ({minorCount} minor) and {holdCount} downtime holds "
+                    + $"(cycle={bp.CycleMs}ms, minorCycle={bp.MinorCycleMs}ms, potionPreferredMin=[{potionMinutes}]).";
         if (options.ObservedBurstCastMs is { Count: > 0 } observed)
         {
             var matched = windows
@@ -315,6 +320,47 @@ public static class JobTimelineGenerator
 
         evidence.Add(new EncounterEvidenceEntry("burst-schedule", claim));
         return windows;
+    }
+
+    /// <summary>
+    /// 排小爆发窗：按 <see cref="BurstProfileSpec.MinorCycleMs"/> 在两次主爆发之间补一段较短的开窗，
+    /// 与主爆发窗、停手窗或不可选中时段重叠时直接跳过（运行时要求 burstPlan 窗口互不重叠）。
+    /// </summary>
+    private static void ScheduleMinorBursts(
+        BurstProfileSpec bp,
+        List<BurstPlanWindowEntry> windows,
+        List<PhaseSlice> slices,
+        List<TimelineInterval> downtime,
+        long lengthMs)
+    {
+        if (bp.MinorCycleMs <= 0 || bp.MinorWindowDurationMs <= 0)
+            return;
+
+        var duration = Math.Min(bp.MinorWindowDurationMs, Math.Max(1_000L, bp.MinorCycleMs / 2));
+        for (var start = bp.OpenerOffsetMs + bp.MinorCycleMs; start + 3_000L <= lengthMs; start += bp.MinorCycleMs)
+        {
+            var end = Math.Min(start + duration, lengthMs);
+            if (windows.Any(w => start < w.EndMs && end > w.StartMs))
+                continue;
+            if (downtime.Any(d => start < d.EndMs && end > d.StartMs))
+                continue;
+
+            var (phase, offset) = MapToPhase(slices, start);
+            windows.Add(new BurstPlanWindowEntry
+            {
+                StartMs = start,
+                EndMs = end,
+                Mode = "allowed",
+                PhaseId = phase,
+                OffsetMs = offset,
+                Action = "mini-burst",
+                Reason = "minor-cycle",
+                Origin = "auto",
+                Locked = false,
+            });
+        }
+
+        windows.Sort(static (left, right) => left.StartMs.CompareTo(right.StartMs));
     }
 
     private static List<MitigationPlanEntry> ScheduleMitigations(

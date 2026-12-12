@@ -14,7 +14,7 @@ public sealed record OverlayPaneLayout(
     float Y,
     // 每行几个项。
     int PerRow,
-    // 窗格背景不透明度（0.2..1.0）。
+    // 窗格背景不透明度（0.0..1.0；0 为全透明，只留图标/文字）。
     double Alpha,
     // 是否锁定（锁定后不可拖动；窗格本来就不能手动缩放）。
     bool Locked,
@@ -35,12 +35,12 @@ public sealed record StandalonePanelLayout(
     float X,
     // 独立浮动窗口左上角 Y。
     float Y,
-    // 背景不透明度（0.2..1.0）。
+    // 背景不透明度（0.0..1.0）。
     double Alpha,
     // 是否锁定不可拖动。
     bool Locked);
 
-// 浮层布局文件的载荷（Schema v3）：per-ACR 的全局外观（主色、鼠标穿透、尺寸与标题栏策略、总览窗开关）
+// 浮层布局文件的载荷（Schema v4）：per-ACR 的全局外观（主色、鼠标穿透、尺寸与标题栏策略、总览窗开关）
 // + 每窗格布局 + 独立面板布局。
 public sealed record OverlayLayout(
     // 载荷格式版本（由 `AtomicJsonStore` 的信封另有一份格式版本，这里是载荷自己的）。
@@ -79,15 +79,15 @@ public sealed record OverlayLayout(
 // 渲染器与设置页只读这里的常量——同一个区间写第二遍就必然写歪一次。
 internal static class OverlayLayoutLimits
 {
-    // 载荷格式版本（v3）；读取 v2 存档时在 reconcile 阶段自动升级至 v3。
-    internal const int SchemaVersion = 3;
+    // 载荷格式版本（v4）；读取 v3/v2 存档时在 reconcile 阶段自动升级至 v4。
+    internal const int SchemaVersion = 4;
 
     // 每行个数的区间。
     internal const int MinPerRow = 1;
     internal const int MaxPerRow = 12;
 
-    // 背景不透明度的区间。
-    internal const double MinAlpha = 0.2;
+    // 背景不透明度的区间（0 表示只画内容、不画背景）。
+    internal const double MinAlpha = 0.0;
     internal const double MaxAlpha = 1.0;
 
     // 热键图标边长区间与默认值（逻辑像素）。
@@ -119,8 +119,11 @@ internal static class OverlayLayoutLimits
     internal const float EstimatedRowHeight = 56;
     internal const float EstimatedPanePadding = 16;
 
-    // 新窗格的默认透明度：首次出现不透明。"半透明开局"会让浮层看不见。
-    internal const double DefaultPaneAlpha = 1.0;
+    // 新窗格（热键 / 开关两个弹出快捷栏）的默认透明度：透明背景，只留图标与文字。
+    internal const double DefaultPaneAlpha = 0.0;
+
+    // ACR 独立工具面板的默认透明度：面板承载完整内容，仍默认不透明。
+    internal const double DefaultPanelAlpha = 1.0;
 
     // 没存过主色时的默认值。返回新数组而不是共享一个静态数组。
     internal static double[] DefaultAccentColor() => [0.35, 0.65, 0.95];

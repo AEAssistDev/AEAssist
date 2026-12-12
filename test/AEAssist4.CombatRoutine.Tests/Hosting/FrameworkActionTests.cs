@@ -48,7 +48,7 @@ public sealed class FrameworkActionTests
     {
         var world = TankStanceWorld(JobId.Warrior, 48, 91, inCombat: false);
         world.SetEncounter(world.Encounter with { CountdownRemainingMs = 5000 });
-        var settings = new CombatRoutineSettings { AutoTankStance = true };
+        var settings = new CombatRoutineSettings { IsEnabled = false, AutoTankStance = true };
 
         var attempts = Run(world, settings, beforeFrame: (routine, index) =>
         {

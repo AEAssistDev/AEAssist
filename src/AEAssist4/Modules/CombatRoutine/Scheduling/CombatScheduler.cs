@@ -572,7 +572,11 @@ public sealed class CombatScheduler
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
         var pullOnly = !playable && !countdownRunning;
-        if (rotation is null || pullOnly && _plan.State == PlanState.Active)
+        // 脱战且没有倒计时时默认连 Pull 队列也不跑：只选中敌对目标不该立刻出招，
+        // 要等倒计时开始（预拉/开怪窗口）或真正进战。需要脱战预铺/自动开怪的包由宿主开关显式放行。
+        // 没有配置对象（`settings == null`，如纯调度器夹具）时沿用旧行为，避免把"未接配置"误当成"用户关闭"。
+        var outOfCombatActionsBlocked = pullOnly && _settings?.AllowOutOfCombatActions == false;
+        if (rotation is null || outOfCombatActionsBlocked || pullOnly && _plan.State == PlanState.Active)
             return default;
         var (intent, stopFrame) = _resolvers.Resolve(
             rotation,
