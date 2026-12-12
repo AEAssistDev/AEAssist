@@ -167,25 +167,10 @@ internal sealed class ScholarPolicy
     {
         if (level < SummonEosLevel || FrameQuery.RecentlyUsedAction(frame, SummonEos.Key, 2000))
             return false;
-        if (gauge is { SeraphRemainingMs: > 0 } || gauge is { DismissedFairy: not ScholarDismissedFairy.None })
-            return false;
-        if (HasStatus(frame, frame.Player.ObjectId, DissipationStatus))
-            return false;
-
-        return IsFairyAbilityBlocked(frame, WhisperingDawn)
-            || IsFairyAbilityBlocked(frame, FeyIllumination)
-            || IsFairyAbilityBlocked(frame, FeyBlessing)
-            || IsFairyAbilityBlocked(frame, SummonSeraph);
+        // 只在明确无宠时补召；遣散记录和妖精技能冷却都不能证明在场状态。
+        return gauge is { HasPet: false, SeraphRemainingMs: <= 0 }
+            && !HasStatus(frame, frame.Player.ObjectId, DissipationStatus);
     }
-
-    private static bool IsFairyAbilityBlocked(ICombatFrame frame, ActionCatalogEntry entry) =>
-        FrameQuery.Action(frame, entry.Key) is
-        {
-            Availability: Availability.Available,
-            IsUnlocked: true,
-            IsOffCooldown: true,
-            IsUsable: false
-        };
 
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
         FrameQuery.Status(frame, target, id) is { } status && (status.RemainingMs is null || status.RemainingMs > afterMs);

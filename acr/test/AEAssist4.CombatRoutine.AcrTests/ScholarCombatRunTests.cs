@@ -93,7 +93,7 @@ public sealed class ScholarCombatRunTests
     {
         var first = Ally(FirstAlly, 2, 60, 4);
         var world = World(100, first, Ally(FirstAlly + 1, 3, 62, 5), Ally(FirstAlly + 2, 4, 64, 6));
-        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 0, 0, ScholarDismissedFairy.None) });
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 0, 0, ScholarDismissedFairy.None) { HasPet = true } });
         world.SetStatuses([new StatusSnapshot(first.ObjectId, 999, Enemy, 15_000, 1) { CanDispel = true }]);
 
         var run = Run(world, 6_000);
@@ -109,7 +109,7 @@ public sealed class ScholarCombatRunTests
     {
         var tank = Ally(FirstAlly, 2, 30, 5);
         var world = World(100, tank);
-        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(2, 0, 0, ScholarDismissedFairy.None) });
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(2, 0, 0, ScholarDismissedFairy.None) { HasPet = true } });
 
         var run = Run(world, 4_500);
 
@@ -132,10 +132,40 @@ public sealed class ScholarCombatRunTests
     }
 
     [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, false)]
-    public void AutoSummonEosFiresOnlyWhenFairyIsMissingAndNotDissipated(bool fairyMissing, bool dissipated, bool expectedSummon)
+    [InlineData(4)]
+    [InlineData(19)]
+    [InlineData(100)]
+    public void MissingFairyIsSummonedOnceEvenWithoutReadyFairyAbilities(byte level)
+    {
+        var world = World(level);
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(0, 0, 0, ScholarDismissedFairy.Eos) });
+        var run = Run(world, 8_000, burstEnabled: false);
+        Assert.Single(run, a => a.ActualId == 17215);
+        Assert.True(Gauge(world).HasPet);
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(100)]
+    public void DissipationReturnsFairyAtExpiry(byte level)
+    {
+        var world = World(level);
+        Assert.True(world.TryUseAction(3587, Framework.MemApi.NativeActionKind.Action,
+            Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded);
+        Assert.False(Gauge(world).HasPet);
+        world.Advance(29_999);
+        Assert.False(Gauge(world).HasPet);
+        world.Advance(1);
+        Assert.True(Gauge(world).HasPet);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, true, false)]
+    public void AutoSummonEosFiresOnlyWhenFairyIsMissingAndNotDissipated(
+        bool fairyAbilitiesBlocked, bool dissipated, bool petPresent, bool expectedSummon)
     {
         InRotation(World(), mitigate: false, heal: true, (_, _, rotation) =>
         {
@@ -144,7 +174,7 @@ public sealed class ScholarCombatRunTests
             {
                 var usable = entry.CanonicalId switch
                 {
-                    16537 or 16538 or 16543 or 16545 => !fairyMissing && !dissipated,
+                    16537 or 16538 or 16543 or 16545 => !fairyAbilitiesBlocked && !dissipated,
                     _ => true
                 };
                 return default(ActionStateSnapshot) with
@@ -154,7 +184,7 @@ public sealed class ScholarCombatRunTests
                     CanonicalId = entry.CanonicalId,
                     ResolvedId = entry.CanonicalId,
                     IsUnlocked = true,
-                    IsOffCooldown = true,
+                    IsOffCooldown = fairyAbilitiesBlocked || entry.CanonicalId is not (16537 or 16538 or 16543 or 16545),
                     IsUsable = usable,
                     IsResourceSufficient = true
                 };
@@ -170,7 +200,10 @@ public sealed class ScholarCombatRunTests
                     IsDead: false, InCombat: true, CurrentTargetObjectId: null),
                 JobGauge = new(JobGaugeKind.Scholar, 1, null)
                 {
-                    Scholar = new(0, 0, 0, dissipated ? ScholarDismissedFairy.Eos : ScholarDismissedFairy.None)
+                    Scholar = new(0, 0, 0, ScholarDismissedFairy.Eos)
+                    {
+                        HasPet = petPresent
+                    }
                 },
                 Statuses = dissipated
                     ? new[] { new StatusSnapshot(1, 791, 1, 20_000, 1) }
@@ -247,7 +280,7 @@ public sealed class ScholarCombatRunTests
                     IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
                     IsDead: false, InCombat: true, CurrentTargetObjectId: 7),
                 Party = new[] { ally },
-                JobGauge = new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 50, 0, ScholarDismissedFairy.None) },
+                JobGauge = new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 50, 0, ScholarDismissedFairy.None) { HasPet = true } },
                 ActionStates = states
             };
 
@@ -301,6 +334,10 @@ public sealed class ScholarCombatRunTests
         Assert.Contains("gauge=Scholar", line);
         Assert.Contains("aetherflow=3", line);
         Assert.Contains("seraphTimerMs=22000", line);
+        Assert.Contains("hasPet=1", line);
+        world.Advance(22_000);
+        Assert.Equal(0, Gauge(world).SeraphRemainingMs);
+        Assert.True(Gauge(world).HasPet);
     }
 
     [Fact]
@@ -366,6 +403,8 @@ public sealed class ScholarCombatRunTests
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Scholar, Level = 100, Role = JobRole.Healer });
         world.SetEncounter(world.Encounter with { IsLevelSynced = level < 100, SyncedLevel = level < 100 ? level : null });
+        if (level >= 4)
+            world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(0, 0, 0, ScholarDismissedFairy.None) { HasPet = true } });
         world.DeclareRange(pack.World.ActionsForLevel(level));
         world.DeclareRateModifiers([.. pack.World.RateModifiers]);
         world.SetCurrentTarget(Enemy);

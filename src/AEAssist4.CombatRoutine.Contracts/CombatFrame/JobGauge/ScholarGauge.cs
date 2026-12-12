@@ -26,4 +26,12 @@ public readonly record struct ScholarGauge(
     // 炽天使（Seraph）剩余毫秒。
     long SeraphRemainingMs,
     // 被遣散的妖精。
-    ScholarDismissedFairy DismissedFairy);
+    ScholarDismissedFairy DismissedFairy)
+{
+    /// <summary>是否有一只妖精（朝日/夕月小仙女、炽天使）真正在场。</summary>
+    /// <remarks>
+    /// 量谱的 <see cref="DismissedFairy"/> 记的是"上一次被遣散的妖精"，不能证明妖精此刻在场；
+    /// 真机由宿主读取宠物列表，模拟世界由召唤、转化及回归结算。
+    /// </remarks>
+    public bool HasPet { get; init; }
+}

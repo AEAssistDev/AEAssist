@@ -16,7 +16,7 @@ internal sealed class ScholarJobClient : IJobClient
     ];
 
     public IReadOnlyList<string> TimelineGaugeFields { get; } =
-        ["aetherflow", "fairyGauge", "seraphTimerMs"];
+        ["aetherflow", "fairyGauge", "seraphTimerMs", "hasPet"];
 
     public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
     {
@@ -32,7 +32,7 @@ internal sealed class ScholarJobClient : IJobClient
         if (gauge.Kind != JobGaugeKind.Scholar || gauge.Scholar is not { } reading)
             return false;
 
-        foreach (var metadata in Fields)
+        foreach (var metadata in SnapshotFields)
         {
             if (!string.Equals(field, metadata.Name, StringComparison.Ordinal))
                 continue;

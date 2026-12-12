@@ -30,7 +30,7 @@ internal static class SummonerOpener
         var remaining = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs;
         if (context.StepKey == EnsureCarbuncle)
         {
-            if (gauge.ReturnSummon != SummonerPet.None || gauge.SummonRemainingMs > 0
+            if (gauge.HasCarbuncle || gauge.SummonRemainingMs > 0
                 || frame.Player.IsMoving == true || frame.Player.IsCasting == true
                 || !SummonerPolicy.Ready(frame, SummonCarbuncle))
                 return PlanStepResult.Skip;

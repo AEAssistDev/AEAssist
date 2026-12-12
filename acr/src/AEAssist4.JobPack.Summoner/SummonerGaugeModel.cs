@@ -111,7 +111,8 @@ internal sealed class SummonerGaugeModel : JobGaugeModel
                 _gauge = gauge with
                 {
                     ReturnSummon = (SummonerPet)effect.Value,
-                    ReturnSummonGlam = SummonerPetGlam.Carbuncle
+                    ReturnSummonGlam = SummonerPetGlam.Carbuncle,
+                    HasPet = effect.Value != 0
                 };
                 break;
 
@@ -277,7 +278,7 @@ internal sealed class SummonerGaugeModel : JobGaugeModel
         switch ((byte)field)
         {
             case 200:
-                value = gauge.ReturnSummon == SummonerPet.Carbuncle ? 1 : 0;
+                value = gauge.HasCarbuncle ? 1 : 0;
                 return true;
             case 201:
                 value = DemiCycleStep;

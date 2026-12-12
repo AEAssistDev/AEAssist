@@ -26,7 +26,7 @@ internal static class SummonerMitigation
             return new(Addle.Key, ActionTarget.ForObjectId(request.CasterObjectId));
 
         if (level >= RadiantAegisLevel
-            && frame.JobGauge?.Summoner is { ReturnSummon: SummonerPet.Carbuncle, SummonRemainingMs: <= 0 }
+            && frame.JobGauge?.Summoner is { SummonRemainingMs: <= 0 } pet && pet.HasCarbuncle
             && FrameQuery.OwnedStatusRemaining(frame, self, RadiantAegisStatus) is not > 0
             && SummonerPolicy.Ready(frame, RadiantAegis))
         {

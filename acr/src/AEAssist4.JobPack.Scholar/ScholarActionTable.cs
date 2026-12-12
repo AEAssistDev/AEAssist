@@ -10,6 +10,7 @@ namespace AEAssist4.JobPack.Scholar;
 /// <summary>学者等级同步后的动作表、威力、DoT、暴击团辅与状态效果。</summary>
 public static class ScholarActionTable
 {
+    internal const int DissipationDurationMs = 30_000;
     private const long DotDurationMs = 30_000;
     private const long BanefulDotDurationMs = 15_000;
 
@@ -82,7 +83,7 @@ public static class ScholarActionTable
         Ability(Dissipation, 60, 180_000) with
         {
             Preconditions = [InCombat()],
-            AppliedStatuses = [SelfStatus(DissipationStatus, 30_000)]
+            AppliedStatuses = [SelfStatus(DissipationStatus, DissipationDurationMs)]
         },
         Ability(Excogitation, 62, 45_000) with { AppliedStatuses = [new(ExcogitationStatus, 45_000)] },
         Ability(ChainStratagem, 66, 120_000) with

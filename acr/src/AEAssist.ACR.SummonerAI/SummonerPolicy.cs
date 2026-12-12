@@ -72,7 +72,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         AttunementStacks = gauge?.Attunement ?? 0;
         AttunementType = gauge?.AttunementType ?? SummonerAttunement.None;
         SummonRemainingMs = Math.Max(0, gauge?.SummonRemainingMs ?? 0);
-        HasCarbuncle = gauge?.ReturnSummon == SummonerPet.Carbuncle;
+        HasCarbuncle = gauge?.HasCarbuncle == true;
         IsIfritReady = gauge?.IsIfritReady == true;
         IsTitanReady = gauge?.IsTitanReady == true;
         IsGarudaReady = gauge?.IsGarudaReady == true;
@@ -135,7 +135,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             return PickPrecombatGcd(frame, level, gauge);
 
         // 宝石兽未同行时优先补召。
-        if (gauge.ReturnSummon == SummonerPet.None && gauge.SummonRemainingMs <= 0 && gauge.Attunement == 0
+        if (!gauge.HasCarbuncle && gauge.SummonRemainingMs <= 0 && gauge.Attunement == 0
             && (frame.Player.IsMoving != true || Remaining(frame, SwiftcastStatus) > 0)
             && Ready(frame, SummonCarbuncle, forecast: forecast))
             return SelfGcd(SummonCarbuncle);
@@ -246,7 +246,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
             return ResolverResult.NoDecision;
 
-        if (gauge.ReturnSummon == SummonerPet.None && gauge.SummonRemainingMs <= 0
+        if (!gauge.HasCarbuncle && gauge.SummonRemainingMs <= 0
             && frame.Player.IsMoving != true && Ready(frame, SummonCarbuncle))
             return SelfGcd(SummonCarbuncle);
 

@@ -153,7 +153,11 @@ internal sealed class MemApiJobGauge : IMemApiJobGauge
             return new SummonerGauge(g.AttunementCount, Ms(g.AttunementTimerRemaining), Ms(g.SummonTimerRemaining),
                 g.AetherflowStacks, g.HasAetherflowStacks, MapPet(g.ReturnSummon), MapPetGlam(g.ReturnSummonGlam), MapAttunement(g.AttunementType),
                 g.IsBahamutReady, g.IsPhoenixReady, g.IsIfritReady, g.IsTitanReady, g.IsGarudaReady,
-                g.IsIfritAttuned, g.IsTitanAttuned, g.IsGarudaAttuned);
+                g.IsIfritAttuned, g.IsTitanAttuned, g.IsGarudaAttuned)
+            {
+                // `ReturnSummon` 在宝石兽离场后仍可能保留旧值，宠物在场只能问宠物列表。
+                HasPet = HasPet
+            };
         }
     }
 
@@ -180,7 +184,11 @@ internal sealed class MemApiJobGauge : IMemApiJobGauge
         get
         {
             var g = _jobGauges.Get<SCHGauge>();
-            return new ScholarGauge(g.Aetherflow, g.FairyGauge, Ms(g.SeraphTimer), MapDismissedFairy(g.DismissedFairy));
+            return new ScholarGauge(g.Aetherflow, g.FairyGauge, Ms(g.SeraphTimer), MapDismissedFairy(g.DismissedFairy))
+            {
+                // DismissedFairy 只是"上一次被遣散的妖精"，妖精在不在场只能问宠物列表。
+                HasPet = HasPet
+            };
         }
     }
 

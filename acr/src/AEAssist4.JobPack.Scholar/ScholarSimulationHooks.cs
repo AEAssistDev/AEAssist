@@ -13,6 +13,7 @@ internal sealed class ScholarSimulationHooks : IJobSimulationHooks
         var aetherflow = Read(world, AetherflowSlot);
         var fairyGauge = Read(world, FairyGaugeSlot);
         var seraphMs = Read(world, SeraphTimerSlot);
+        var hasPet = Read(world, HasPetSlot) != 0;
         var dissipation = world.HasPlayerStatus(DissipationStatus);
         var seraphism = world.HasPlayerStatus(SeraphismStatus);
 
@@ -20,13 +21,13 @@ internal sealed class ScholarSimulationHooks : IJobSimulationHooks
         {
             167 or 188 or 189 => aetherflow > 0, // 能量吸收、野战治疗阵、生命活性法
             3583 or 7434 => aetherflow > 0 || world.HasPlayerStatus(RecitationStatus), // 不屈、深谋（秘策可免耗）
-            3587 => world.InCombat && seraphMs <= 0 && !dissipation && !seraphism, // 转化
-            7437 => fairyGauge >= 10 && seraphMs <= 0 && !dissipation, // 以太契约
-            16537 or 16538 => !dissipation, // 仙光的低语、异想的幻光
-            16543 => seraphMs <= 0 && !dissipation, // 异想的祥光
-            16545 => seraphMs <= 0 && !dissipation, // 炽天召唤
+            3587 => hasPet && world.InCombat && seraphMs <= 0 && !dissipation && !seraphism, // 转化
+            7437 => hasPet && fairyGauge >= 10 && seraphMs <= 0 && !dissipation, // 以太契约
+            16537 or 16538 => hasPet && !dissipation, // 仙光的低语、异想的幻光
+            16543 => hasPet && seraphMs <= 0 && !dissipation, // 异想的祥光
+            16545 => hasPet && seraphMs <= 0 && !dissipation, // 炽天召唤
             16546 => seraphMs > 0, // 慰藉
-            37014 => world.InCombat && !dissipation, // 炽天附体
+            37014 => hasPet && world.InCombat && !dissipation, // 炽天附体
             17215 => !dissipation && seraphMs <= 0, // 朝日召唤
             _ => null
         };
@@ -55,8 +56,14 @@ internal sealed class ScholarSimulationHooks : IJobSimulationHooks
 
         switch (id)
         {
+            case 17215: // 朝日召唤读条完成
+                mutator.TryWriteCustomGaugeField(HasPetSlot, 1);
+                break;
+
             case 166: // 以太超流：回蓝在表内（20% MaxMp），这里填充 3 层以太超流
             case 3587: // 转化：填充 3 层以太超流
+                if (id == Dissipation.CanonicalId)
+                    mutator.TryWriteCustomGaugeField(FairyReturnSlot, ScholarActionTable.DissipationDurationMs);
                 mutator.TryWriteCustomGaugeField(AetherflowSlot, AetherflowCap);
                 break;
 
@@ -100,7 +107,7 @@ internal sealed class ScholarSimulationHooks : IJobSimulationHooks
     private static void SpendAetherflowAndGainFairy(ISimulatedWorldView world, ISimulatedWorldMutator mutator)
     {
         Add(world, mutator, AetherflowSlot, -1, AetherflowCap);
-        if (world.PlayerLevel >= FairyGaugeLevel && !world.HasPlayerStatus(DissipationStatus))
+        if (world.PlayerLevel >= FairyGaugeLevel && Read(world, HasPetSlot) != 0 && !world.HasPlayerStatus(DissipationStatus))
             Add(world, mutator, FairyGaugeSlot, FairyGaugeGain, FairyGaugeCap);
     }
 

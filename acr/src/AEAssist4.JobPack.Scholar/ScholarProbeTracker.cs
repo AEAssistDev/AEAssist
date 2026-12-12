@@ -26,7 +26,7 @@ internal sealed class ScholarProbeTracker : IJobProbeTracker
         _last = gauge;
         JobProbeLines.Begin(_builder, "gauge", context.NowMs);
         JobProbeLines.AppendGauge(_builder, context.Gauge);
-        foreach (var field in Fields)
+        foreach (var field in SnapshotFields)
             JobProbeLines.Field(_builder, field.Name, Read(gauge, field.Slot));
         sink.Append("gauge", _builder.ToString());
     }

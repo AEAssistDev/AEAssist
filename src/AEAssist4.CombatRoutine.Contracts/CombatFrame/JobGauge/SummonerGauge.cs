@@ -81,4 +81,17 @@ public readonly record struct SummonerGauge(
     // 是否已与泰坦同调。
     bool IsTitanAttuned,
     // 是否已与迦楼罗同调。
-    bool IsGarudaAttuned);
+    bool IsGarudaAttuned)
+{
+    /// <summary>
+    /// 是否已有一只召唤兽（宝石兽）真正在场。
+    /// </summary>
+    /// <remarks>
+    /// 量谱的 <see cref="ReturnSummon"/> 只是角色表里的外观字段，宠物离场后不一定归零，
+    /// 不能当作"在场"判据。此值由宿主按宠物列表直接判定；模拟世界由召唤动作结算。
+    /// </remarks>
+    public bool HasPet { get; init; }
+
+    /// <summary>宝石兽是否可参与战斗（在场，或量谱仍把它记为当前召唤兽）。</summary>
+    public bool HasCarbuncle => HasPet || ReturnSummon == SummonerPet.Carbuncle;
+}
