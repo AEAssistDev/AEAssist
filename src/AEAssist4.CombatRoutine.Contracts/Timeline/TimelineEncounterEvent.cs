@@ -108,6 +108,22 @@ public sealed record TimelineEncounterEvent
         Tags = tags is null ? [] : tags.ToArray();
     }
 
+    /// <summary>与规范 <see cref="ActionId"/> 表示同一机制分支的可选技能 ID。</summary>
+    public IReadOnlyList<uint> ActionIds { get; init; } = [];
+
+    /// <summary>判断技能 ID 是否为此事件的规范 ID 或互斥变体 ID。</summary>
+    public bool MatchesActionId(uint actionId)
+    {
+        if (ActionId == actionId)
+            return true;
+        foreach (var alias in ActionIds)
+        {
+            if (alias == actionId)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>事件唯一标识。</summary>
     public string Id { get; }
 

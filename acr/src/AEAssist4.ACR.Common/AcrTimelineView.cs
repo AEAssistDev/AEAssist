@@ -224,7 +224,7 @@ public sealed class AcrTimelineView
         for (var i = 0; i < globalEvents.Count; i++)
         {
             var ev = globalEvents[i];
-            if (ev.ActionId == actionId)
+            if (ev.MatchesActionId(actionId))
             {
                 matched = ev;
                 return true;
@@ -244,7 +244,7 @@ public sealed class AcrTimelineView
                 for (var j = 0; j < phaseEvents.Count; j++)
                 {
                     var ev = phaseEvents[j];
-                    if (ev.ActionId == actionId)
+                    if (ev.MatchesActionId(actionId))
                     {
                         matched = ev;
                         return true;

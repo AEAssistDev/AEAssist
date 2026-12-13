@@ -737,6 +737,13 @@ public sealed class AcrCommonTests
         Assert.Equal("rw-global", matchedGlobal?.Id);
         Assert.True(view.TryMatchCastEvent(5003, out var matchedTb));
         Assert.Equal("tb-p2", matchedTb?.Id);
+        var aliasEvent = phaseEvent with { ActionIds = [5012] };
+        var aliasGraph = new TimelinePhaseGraph("p2", [new TimelinePhase("p2", "Phase 2", null, [], [aliasEvent], [], [])]);
+        var aliasSchedule = new TimelineSchedule(120_000, [], [], [], [], [], aliasGraph);
+        var aliasView = new AcrTimelineView();
+        aliasView.Refresh(new PhaseTimeline(aliasSchedule, new TimelinePhaseState("p2", 1_500, 1)));
+        Assert.True(aliasView.TryMatchCastEvent(5012, out var matchedAlias));
+        Assert.Same(aliasEvent, matchedAlias);
 
         var tank = new PartyMemberSnapshot(2, 20, JobId.Paladin, 100, 100_000, 100_000, 10_000, 10_000, false)
         {

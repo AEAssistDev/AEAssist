@@ -415,4 +415,50 @@ public sealed class TimelineDocumentValidatorTests
             """;
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(occurrenceOutOfRange, "bad-occurrence.json"));
     }
+
+    [Fact]
+    public void EncounterActionIdVariantsRoundTripAndRejectInvalidAliases()
+    {
+        const string valid = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "schedule": {
+                "lengthMs": 600000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1", "events": [
+                      { "id": "branch", "offsetMs": 1000, "actionId": 10, "actionIds": [11, 12], "kind": "mechanic" }
+                    ] }
+                  ]
+                }
+              }
+            }
+            """;
+
+        TimelineDocumentValidator.Validate(valid, "variants.json");
+        using var document = JsonDocument.Parse(valid);
+        var schedule = TimelineScheduleReader.Read(document.RootElement.GetProperty("schedule"), "variants.json");
+        var variant = Assert.Single(schedule.PhaseGraph!.Phases[0].Events);
+        Assert.Equal(new uint[] { 11, 12 }, variant.ActionIds);
+        Assert.True(variant.MatchesActionId(10));
+        Assert.True(variant.MatchesActionId(11));
+        Assert.False(variant.MatchesActionId(13));
+
+        var withoutAliases = valid.Replace(", \"actionIds\": [11, 12]", "", StringComparison.Ordinal);
+        using var legacyDocument = JsonDocument.Parse(withoutAliases);
+        var legacySchedule = TimelineScheduleReader.Read(legacyDocument.RootElement.GetProperty("schedule"), "legacy.json");
+        Assert.NotEqual(TimelineScheduleHash.Of(legacySchedule), TimelineScheduleHash.Of(schedule));
+        var reversed = valid.Replace("[11, 12]", "[12, 11]", StringComparison.Ordinal);
+        using var reversedDocument = JsonDocument.Parse(reversed);
+        var reversedSchedule = TimelineScheduleReader.Read(reversedDocument.RootElement.GetProperty("schedule"), "reversed.json");
+        Assert.Equal(TimelineScheduleHash.Of(schedule), TimelineScheduleHash.Of(reversedSchedule));
+
+        foreach (var aliases in new[] { "[0]", "[10]", "[11, 11]", "[\"11\"]" })
+        {
+            var invalid = valid.Replace("[11, 12]", aliases, StringComparison.Ordinal);
+            Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(invalid, "bad-variants.json"));
+        }
+    }
 }
