@@ -150,6 +150,47 @@ public sealed class ProductionAcceptanceTests
         Assert.Null(JobCatalog.For(JobId.Pugilist));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MissingPlayerDefersSelectionUntilJobIsAvailable(bool loggedIn)
+    {
+        using var fixture = new RotationManagerFixture { IsLoggedIn = loggedIn, CurrentJob = null };
+        fixture.InstallPackage("first");
+        fixture.Manager.ReloadAll();
+        var key = Assert.Single(fixture.Manager.Snapshot.LoadedRotations).Key;
+        Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Null(fixture.Ui.Current);
+        Assert.False(fixture.Manager.SelectRotationByKey(key));
+
+        fixture.Configuration.CombatRoutine.SelectedRotationKey = key;
+        fixture.Manager.Reload("first");
+        fixture.Manager.ProcessFrameRequests();
+        Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Null(fixture.Ui.Current);
+
+        fixture.IsLoggedIn = true;
+        fixture.CurrentJob = JobId.Bard;
+        fixture.Manager.ProcessFrameRequests();
+        var rotation = Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
+        Assert.Same(rotation, fixture.Manager.Snapshot.CurrentRotation);
+        Assert.NotNull(fixture.Ui.Current);
+        Assert.Same(rotation.Ui, fixture.Ui.Current);
+
+        fixture.IsLoggedIn = false;
+        fixture.CurrentJob = null;
+        fixture.Manager.ProcessFrameRequests();
+        Assert.Null(fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Null(fixture.Ui.Current);
+        Assert.Equal(key, fixture.Configuration.CombatRoutine.SelectedRotationKey);
+
+        fixture.IsLoggedIn = true;
+        fixture.CurrentJob = JobId.Bard;
+        fixture.Manager.ProcessFrameRequests();
+        Assert.Same(rotation, fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Same(rotation.Ui, fixture.Ui.Current);
+    }
+
     [Fact]
     public void JobMismatchBlocksSelectionAndRestoreFiltersCandidates()
     {
@@ -199,10 +240,16 @@ public sealed class ProductionAcceptanceTests
         fixture.Manager.ProcessFrameRequests();
         Assert.Same(current, fixture.Manager.Snapshot.CurrentRotation);
 
-        // 暂时读不到职业时保持当前选择。
+        // 切图时保留当前循环，但不展示职业窗口，职业恢复后重新绑定同一个 UI。
         fixture.CurrentJob = null;
         fixture.Manager.ProcessFrameRequests();
         Assert.Same(current, fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Null(fixture.Ui.Current);
+        Assert.False(fixture.Manager.SelectRotationByKey(current.Key));
+        fixture.CurrentJob = JobId.Bard;
+        fixture.Manager.ProcessFrameRequests();
+        Assert.Same(current, fixture.Manager.Snapshot.CurrentRotation);
+        Assert.Same(current.Ui, fixture.Ui.Current);
     }
 
     // 作者的 `OnEnter` 抛异常必须使 selection 失败并补一次 Exit（`combat-routine-rotation-loading` 规格），且必须留下日志。
@@ -768,6 +815,7 @@ public sealed class ProductionAcceptanceTests
         var initial = Assert.Single(fixture.Manager.Snapshot.LoadedRotations);
         Assert.Equal(new PackageId(expectedPackageId), initial.Identity.PackageId);
         Assert.Equal(new RotationId(expectedRotationId), initial.Identity.RotationId);
+        Assert.Equal(initial.Rotation.Name, initial.DisplayName);
         Assert.True(fixture.Manager.SelectRotationByKey(initial.Key));
 
         AssertMitigationSupport(initial, job);
@@ -1203,8 +1251,13 @@ public sealed class ProductionAcceptanceTests
             var commands = DispatchProxyStub.Create<ICommandManager>((method, _) => method.Name is "AddHandler" or "RemoveHandler" ? false : DispatchProxyStub.Default(method.ReturnType));
             var chatGui = DispatchProxyStub.Create<IChatGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
             var toastGui = DispatchProxyStub.Create<IToastGui>((method, _) => DispatchProxyStub.Default(method.ReturnType));
-            // 职业缩写可测试中修改：null 表示未知（未登录），驱动宿主职业匹配/退出逻辑。
-            var client = DispatchProxyStub.Create<IMemApiClient>((method, _) => method.Name == "get_CurrentJob" ? CurrentJob : DispatchProxyStub.Default(method.ReturnType));
+            // 登录和职业分开控制，区分登出与切图期间暂时取不到角色。
+            var client = DispatchProxyStub.Create<IMemApiClient>((method, _) => method.Name switch
+            {
+                "get_IsLoggedIn" => IsLoggedIn,
+                "get_CurrentJob" => CurrentJob,
+                _ => DispatchProxyStub.Default(method.ReturnType),
+            });
             if (realLocalization)
             {
                 Dispatcher = new FrameworkDispatcher();
@@ -1214,7 +1267,7 @@ public sealed class ProductionAcceptanceTests
                 var host = DispatchProxyStub.Create<IDalamudHost>((method, _) => method.Name == "get_PluginInterface" ? PluginInterface : DispatchProxyStub.Default(method.ReturnType));
                 Localization = new LocalizationService(host, Dispatcher);
             }
-            Manager = new RotationManager(_combatRoutine, client, new RotationUiService(), Localization ?? localization ?? new StubLocalization(), PluginInterface, commands, chatGui, toastGui, Configuration, HostServices(), new TimelineInterpreter());
+            Manager = new RotationManager(_combatRoutine, client, Ui, Localization ?? localization ?? new StubLocalization(), PluginInterface, commands, chatGui, toastGui, Configuration, HostServices(), new TimelineInterpreter());
         }
 
         public string Root { get; }
@@ -1226,7 +1279,9 @@ public sealed class ProductionAcceptanceTests
         public Configuration Configuration { get; } = new();
         public FrameworkDispatcher? Dispatcher { get; }
         public LocalizationService? Localization { get; }
-        public JobId? CurrentJob { get; set; }
+        public RotationUiService Ui { get; } = new();
+        public bool IsLoggedIn { get; set; } = true;
+        public JobId? CurrentJob { get; set; } = JobId.Bard;
 
         // 语言切换在线上由 Dalamud 抬事件、`LocalizationService` 投递到框架线程、每帧排空。这里点事件 +
         // 当场排空一次，等价于「下一帧到了」；投递出去的回调抛异常时由排空方接住并记 Error，不冒泡到调用方。

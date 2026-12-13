@@ -22,16 +22,18 @@ public sealed class MemApiClient : IMemApiClient
     public bool IsLoggedIn => _clientState.IsLoggedIn;
 
     public PlayerInfo? LocalPlayer =>
-        _clientState.IsLoggedIn
+        _clientState.IsLoggedIn && _objectTable.LocalPlayer is { } player
             ? new PlayerInfo(
                 _playerState.CharacterName,
                 (byte)_playerState.Level,
-                ToJobId(_playerState.ClassJob.RowId),
+                ToJobId(player.ClassJob.RowId),
                 _playerState.EntityId)
             : null;
 
-    // 当前职业（ClassJob RowId → JobId）：未登录或行数据超出已知职业表时为 null（视为未知，宿主据此跳过职业匹配逻辑）。
-    public JobId? CurrentJob => _clientState.IsLoggedIn ? ToJobId(_playerState.ClassJob.RowId) : null;
+    // 切图和登录期间 PlayerState 可能保留旧职业；与战斗帧一样只认当前本地角色。
+    public JobId? CurrentJob => _clientState.IsLoggedIn && _objectTable.LocalPlayer is { } player
+        ? ToJobId(player.ClassJob.RowId)
+        : null;
 
     private static JobId? ToJobId(uint rowId) => Enum.IsDefined((JobId)rowId) ? (JobId)rowId : null;
 

@@ -152,6 +152,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     public void OnFrameworkUpdate()
     {
+        _ui.FlushCapsuleSettings();
         _hubWindow.TickHotkeyRecording();
 
         if (_dirtySinceMs is not { } dirtySince)

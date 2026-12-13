@@ -32,6 +32,9 @@ public class Configuration : IPluginConfiguration
     /// <summary>毛玻璃的模糊强度（0 = 不模糊）。</summary>
     public float GlassBlur { get; set; } = AEAssist4.ImGuiEx.Effects.UiGlass.DefaultBlur;
 
+    // null 表示尚未从首个激活的 ACR 迁移，不能在配置初始化时填入默认位置。
+    public StatusCapsuleSettings? StatusCapsule { get; set; }
+
     public CombatRoutineSettings CombatRoutine { get; set; } = new();
 
     public TargetSelectorSettings TargetSelector { get; set; } = new();
@@ -53,6 +56,7 @@ public class Configuration : IPluginConfiguration
     public Configuration Normalize()
     {
         UiLanguage ??= string.Empty;
+        StatusCapsule = StatusCapsule?.Normalize();
         CombatRoutine ??= new();
         CombatRoutine.SelectedRotationKey ??= string.Empty;
         CombatRoutine.LastReloadFolder ??= string.Empty;
