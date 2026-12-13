@@ -1,6 +1,6 @@
 # 运行时自动更新
 
-Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后只下载该版本里必需的 `Core/`、`Resources/` 与用户勾选的可选包（默认含 `Timelines/`，不含时间轴创作 CLI `TimelineSkills/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
+Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时，Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后只下载该版本里必需的 `Core/`、`Resources/` 与用户勾选的可选包（默认含 `Timelines/`，不含时间轴创作 CLI `TimelineSkills/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
 
 ## 触发与加载顺序
 
@@ -21,7 +21,7 @@ Load config + runtime state
   → success: confirm pending, cleanup backups/temp; failure: keep window
 ```
 
-- **先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
+- **启用更新时先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
 - **就地更新**：目标是当前解析出的运行时根（Loader 目录或 `{ConfigDir}/Runtime`），不创建 `Runtime/Staging`。
 - **目录布局与发布包一致**：清单里的 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 一律落到运行时根下的同名子目录；`CoreDirectory` 在全新安装时就是 `{root}/Core`，`Core/*` 不会再平铺到 Loader 旁边。读取侧仍兼容平铺与旧 `AEAssist4/` 布局，更新成功后安装器把这些平铺受管文件迁入 `Core/`。
 - **只删受管文件**：state 记录上次成功发布的 `managedFiles`；版本切换时只删除「上次受管、本次清单没有」的文件，且限定 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/_baseline/` 与本次清单中 ACR 包目录。用户配置 `Config/`、日志 `Log/` 与第三方时间轴仓库 `Timelines/<其它仓库>/` 不受影响。
@@ -59,7 +59,7 @@ Load config + runtime state
 }
 ```
 
-- Debug 构建默认 `autoUpdate=false`（直接加载已安装版本），Release 构建默认 `true`（显示版本选择窗口）；已存在配置文件时以文件为准。
+- Debug 构建忽略 `autoUpdate`，不创建或改写共享配置。Release 构建默认 `autoUpdate=true`，可通过配置关闭。跳过更新时不显示检查或版本选择窗口；本地 Core 加载失败仍会显示错误。
 - `selectedVersion` 记录用户上次选择的版本；每次启动仍默认选中 `latest`，用户手动切换时才写回。
 - 环境变量覆盖：`AEASSIST4_INDEX_URL`（索引地址，便于测试前缀）、`AEASSIST4_SKIP_UPDATE=1`（本次强制跳过版本选择）；旧变量 `AEASSIST4_MANIFEST_URL` 会迁移为索引地址。
 - 运行期状态：`{ConfigDir}/runtime-state.json`，记录 `runtimeRoot`、`releaseVersion`、`managedFiles`、`pendingApply`。

@@ -56,8 +56,13 @@ internal sealed class RuntimeUpdateService : IDisposable
         _configDirectory = pluginInterface.GetPluginConfigDirectory();
         Directory.CreateDirectory(_configDirectory);
 
-        _config = LoaderConfig.Load(_configDirectory, DefaultAutoUpdate);
+        _config = LoaderConfig.Load(_configDirectory);
+#if DEBUG
+        // 两种构建共用配置目录。Debug 只加载本地内容，不读取线上版本，也不写入 Release 的默认配置。
+        _config.AutoUpdate = false;
+#else
         _config.SaveDefaultIfMissing(_configDirectory);
+#endif
         Localization = new LoaderLocalization(pluginInterface.UiLanguage);
         _updateLog = new UpdateLog(_configDirectory);
         _stateStore = new UpdateStateStore(_configDirectory);
@@ -74,19 +79,7 @@ internal sealed class RuntimeUpdateService : IDisposable
 
     public string LogPath => _updateLog.LogPath;
 
-    public static bool DefaultAutoUpdate
-    {
-        get
-        {
-#if DEBUG
-            return false;
-#else
-            return true;
-#endif
-        }
-    }
-
-    // 首次启动：读取版本索引并显示选择窗口；不会自动加载最新版。
+    // 仅在线更新进入检查阶段；本地加载期间保持窗口隐藏，失败仍可显示诊断。
     public void Start()
     {
         if (_disposed)
@@ -98,7 +91,7 @@ internal sealed class RuntimeUpdateService : IDisposable
         _startedUtc = UpdateClock.UtcNow;
         _userContinued = false;
         Interlocked.Exchange(ref _completionRaised, 0);
-        PublishStage(UpdateStage.Checking);
+        PublishStage(_config.AutoUpdate ? UpdateStage.Checking : UpdateStage.Idle);
         _runTask = Task.Run(() => FetchVersionsAsync(_runCts.Token));
     }
 
@@ -746,7 +739,8 @@ internal sealed class RuntimeUpdateService : IDisposable
 
     private void Publish(UpdateSnapshot snapshot)
     {
-        _framework.RunOnFrameworkThread(() => Volatile.Write(ref _snapshot, snapshot));
+        // 不可变快照可直接发布，避免排队的旧阶段在 Completed 之后才覆盖 UI 状态。
+        Volatile.Write(ref _snapshot, snapshot);
     }
 
     private void Fail(Exception exception, RuntimeLayoutSnapshot layout)
@@ -802,7 +796,7 @@ internal sealed class RuntimeUpdateService : IDisposable
 
         _framework.RunOnFrameworkThread(() =>
         {
-            Volatile.Write(ref _snapshot, snapshot);
+            Publish(snapshot);
             Completed?.Invoke(outcome);
         });
     }

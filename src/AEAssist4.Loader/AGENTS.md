@@ -39,7 +39,7 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 - 运行时根：Loader 目录可写则就地更新（`Core/` 等与 Loader 同目录），否则回退到 `{PluginConfigDir}/Runtime`；`RuntimeLayout.Resolve` 是唯一判定点。Core 的落点固定为 `{运行时根}/Core`：全新安装不再把 `Core/*` 平铺到 Loader 旁边，旧平铺受管文件在更新成功后由安装器迁入 `Core/`，读取侧（`CoreBridge` / `RuntimePathLayout`）仍回退根目录与旧 `AEAssist4/`。不得更新 `Timelines/`。
 - 只替换/删除「所选版本清单内文件」与「`runtime-state.json` 记录的 `managedFiles`」；含 `.acr-source.json` 的 ACR 包整包跳过（不下载、不删除）。
 - 每次替换/删除前把 `pendingApply` 写入 `runtime-state.json`（备份目录 `{ConfigDir}/RuntimeBackup/<releaseId>`，含被删除旧版本文件的副本与切换前版本信息），成功加载 Core 后确认清理；失败或崩溃残留由 `Rollback` 恢复。
-- 配置 `{ConfigDir}/loader.config.json`（`autoUpdate`、`indexUrl`、`selectedVersion`、`backupBeforeUpdate`、`keepBackupsDays`），Debug 默认关闭、Release 默认开启；`AEASSIST4_INDEX_URL` 覆盖索引地址，`AEASSIST4_SKIP_UPDATE=1` 本次强制跳过，旧 `AEASSIST4_MANIFEST_URL`/`manifestUrl` 自动迁移。
+- 配置 `{ConfigDir}/loader.config.json`（`autoUpdate`、`indexUrl`、`selectedVersion`、`backupBeforeUpdate`、`keepBackupsDays`），Debug 强制跳过在线更新且不写共享配置、Release 默认开启；`AEASSIST4_INDEX_URL` 覆盖索引地址，`AEASSIST4_SKIP_UPDATE=1` 本次强制跳过，旧 `AEASSIST4_MANIFEST_URL`/`manifestUrl` 自动迁移。
 - 中文文案放 `Updater/loader-loc.json`（嵌入资源），代码里只允许英文 `App.Loc` 键（`AEAS0001`）；所有网络/哈希在 `Task.Run` 内执行，`[SuppressMessage]` 显式豁免 `AEAS0010`，不得新增每帧同步 IO。
 
 ## 失败路径与诊断
