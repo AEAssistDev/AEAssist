@@ -23,7 +23,31 @@ internal sealed class WhiteMageHealing
     // 同一轮连续分摊的节制可跨到下一个穿插窗口，过期后恢复常规血线判断。
     private long? _stackCaressUntilMs;
 
-    public void Reset() => _stackCaressUntilMs = null;
+    // 标记减伤与治疗前瞻可能在不同穿插窗口发现同一波伤害。
+    private Preplacement? _asylum;
+    private Preplacement? _bell;
+
+    public void Reset()
+    {
+        _stackCaressUntilMs = null;
+        _asylum = null;
+        _bell = null;
+    }
+
+    // 与宿主合并标记和读条的 400ms 容差一致。纯标记没有动作 ID，只能按落点关联。
+    private readonly record struct Preplacement(uint EnemyActionId, long ImpactAtMs, ActionCatalogKey Skill, uint Status)
+    {
+        public bool Covers(ICombatFrame frame, uint actionId, long impactAtMs)
+        {
+            if ((EnemyActionId != 0 && actionId != 0 && EnemyActionId != actionId)
+                || Math.Abs(ImpactAtMs - impactAtMs) > 400)
+                return false;
+
+            // 返回意图不代表成功施放。远处的庇护所可能不覆盖自己，此时以技能冷却为准。
+            return FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, Status) > 0
+                || FrameQuery.Action(frame, Skill) is { CooldownRemainingMs: > 0 } or { IsOffCooldown: false };
+        }
+    }
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
@@ -93,7 +117,7 @@ internal sealed class WhiteMageHealing
             return IntentBuild.Ogcd(Caress.Key, target: ActionTarget.Self);
 
         var self = frame.Player.ObjectId;
-        var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs, out var partyKind, out var partySeverity);
+        var incoming = HealerThreatQuery.NextPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs);
 
         if (heal)
         {
@@ -112,17 +136,21 @@ internal sealed class WhiteMageHealing
         if (heal)
         {
             // 多段/流血伤害即将命中前预放礼仪之铃；临近到期且仍需抬血时手动引爆剩余层数。
-            if (incomingParty
-                && (partyKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || partySeverity >= TimelineEventSeverity.High)
+            if (incoming is not null
+                && (incoming.Kind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || incoming.Severity >= TimelineEventSeverity.High)
                 && partyImpactMs <= 5_000
-                && CanPlaceBell(frame))
+                && CanPlaceBell(frame)
+                && _asylum?.Covers(frame, incoming.ActionId, frame.Header.SampledAtMs + partyImpactMs) != true)
             {
                 var bellTarget = party.BestCenter(BellRadius, 100, 1)?.Position ?? frame.Player.PositionYalms;
                 if (bellTarget is { } bellPos && Geometry.IsFinite(bellPos))
+                {
+                    _bell = new(incoming.ActionId, frame.Header.SampledAtMs + partyImpactMs, Bell.Key, BellStatus);
                     return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(bellPos));
+                }
             }
 
-            if (TryDetonateBell(frame, party, incomingParty, partyImpactMs) is { } detonateBell)
+            if (TryDetonateBell(frame, party, incoming is not null, partyImpactMs) is { } detonateBell)
                 return detonateBell;
 
             var heavyHurt = party.HurtNearPlayer(GroupHealRadius, GroupGcdHp);
@@ -183,11 +211,21 @@ internal sealed class WhiteMageHealing
 
         // 明确的分摊标记优先于时间轴的通用多段提示。预放无需等队伍掉血。
         var stack = request.MarkerKind == DamageMarkerKind.Stack;
+        if ((stack && _bell?.Covers(frame, request.EnemyActionId, request.ImpactAtMs) == true)
+            || (!multiStack && request.IsMultiHit && _asylum?.Covers(frame, request.EnemyActionId, request.ImpactAtMs) == true))
+            return null;
+
         if ((stack || multiStack || request.IsMultiHit)
             && context.ReadBool(WhiteMageSettings.Heal)
             && (stack ? CanPlaceAsylum(frame) : CanPlaceBell(frame))
             && GroundHealCenter(frame, request.MarkerTargetObjectId) is { } center)
+        {
+            if (stack)
+                _asylum = new(request.EnemyActionId, request.ImpactAtMs, Asylum.Key, AsylumStatus);
+            else
+                _bell = new(request.EnemyActionId, request.ImpactAtMs, Bell.Key, BellStatus);
             return new(stack ? Asylum.Key : Bell.Key, ActionTarget.ForLocation(center));
+        }
 
         if (HasStatus(frame, self, ConfessionStatus, impact)
             || HasStatus(frame, self, TemperanceStatus, impact) || HasStatus(frame, self, TemperancePartyStatus, impact))
@@ -246,7 +284,7 @@ internal sealed class WhiteMageHealing
         var self = frame.Player.ObjectId;
         if (delayCaress || frame.Header.SampledAtMs > deadline || HasStatus(frame, self, DivineCaressStatus))
         {
-            Reset();
+            _stackCaressUntilMs = null;
             return false;
         }
 

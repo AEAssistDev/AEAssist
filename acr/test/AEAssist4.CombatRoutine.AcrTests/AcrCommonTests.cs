@@ -624,6 +624,8 @@ public sealed class AcrCommonTests
             {
                 ["heal"] = SettingValue.FromBool(false),
                 ["esuna"] = SettingValue.FromBool(false),
+                ["moving_lily"] = SettingValue.FromBool(true),
+                ["delay_caress"] = SettingValue.FromBool(false),
             }));
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal(fillerEntry.Key, result.Intent.ActionKey);
@@ -747,6 +749,12 @@ public sealed class AcrCommonTests
         Assert.Equal(3_500L, impactMs);
         Assert.Equal(TimelineEncounterEventKind.MultiHit, kind);
         Assert.Equal(TimelineEventSeverity.Lethal, severity);
+
+        // 实时读条比阶段事件更早时，保留该读条的动作 ID 和实际剩余时间。
+        var live = frame with { Entities = new[] { boss with { CastActionId = 5001 } } };
+        var damage = HealerThreatQuery.NextPartyDamage(live, view, 2_000, 4_000, out var liveImpact);
+        Assert.Equal(5001u, damage?.ActionId);
+        Assert.Equal(2_800L, liveImpact);
 
         Assert.True(HealerThreatQuery.TryFindIncomingTankBuster(ifaceFrame, view, 2_000, 4_500, 30f, out var tbTarget, out var tbImpact, out var tbType));
         Assert.Equal(20ul, tbTarget);

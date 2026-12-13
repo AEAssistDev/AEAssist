@@ -308,6 +308,72 @@ public sealed class WhiteMageCombatRunTests
         });
     }
 
+    [Theory]
+    [InlineData(9002u, 3_100, true, false)]  // 同一波，庇护所放在远处，只有冷却可见。
+    [InlineData(0u, 3_400, true, false)]     // 纯标记的落点与时间轴有少量偏差。
+    [InlineData(9001u, 3_100, true, true)]   // 同时落地的另一技能。
+    [InlineData(9002u, 4_100, true, true)]   // 相同技能的下一波。
+    [InlineData(9002u, 3_100, false, true)]  // 上一窗口的庇护所未成功施放。
+    public void StackAsylumOnlySuppressesBellForTheSameConfirmedHit(
+        uint markerAction, int timelineImpactMs, bool placed, bool expectBell)
+    {
+        InRotation(World(100), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var frame = StackMitigationFrame(rotation, 100, bellReady: true);
+            var request = new MitigationRequest(0, markerAction, 3_600)
+                { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1, IsMultiHit = markerAction != 0 };
+            var epoch = combat.Snapshot.Epoch;
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, epoch));
+            Assert.Equal("asylum", first.ActionKey.Value);
+            var nextFrame = frame with
+            {
+                Header = new(1_500, 1, 1),
+                Encounter = frame.Encounter with { CombatElapsedMs = 1_000 },
+                ActionStates = frame.ActionStates.ToArray().Select(a => placed && a.CanonicalId == 3569
+                    ? a with { IsUsable = false, CooldownRemainingMs = 89_000 } : a).ToArray()
+            };
+            var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var next = rotation.Resolve(nextFrame, ogcd, epoch);
+            Assert.Equal(expectBell, next.Outcome == ResolverOutcome.Execute && next.Intent.ActionKey.Value == "liturgy-of-the-bell");
+            return true;
+        }, MultiHitTimeline(timelineImpactMs));
+    }
+
+    [Theory]
+    [InlineData(9002u, true)]
+    [InlineData(9001u, false)]
+    public void EarlierTimelineBellOnlyCoversItsOwnStack(uint markerAction, bool covered)
+    {
+        InRotation(World(100), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var frame = StackMitigationFrame(rotation, 100, bellReady: true);
+            var epoch = combat.Snapshot.Epoch;
+            var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var first = rotation.Resolve(frame, ogcd, epoch);
+            Assert.Equal(ResolverOutcome.Execute, first.Outcome);
+            Assert.Equal("liturgy-of-the-bell", first.Intent.ActionKey.Value);
+
+            var nextFrame = frame with
+            {
+                Header = new(1_500, 1, 1),
+                Statuses = new[] { new StatusSnapshot(1, WhiteMageJobFacts.BellStatus, 1, 19_000, 5) }
+            };
+            var request = new MitigationRequest(0, markerAction, 3_600)
+                { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 };
+            var next = rotation.ResolveMitigation(nextFrame, request, epoch);
+            if (covered)
+                Assert.Null(next);
+            else
+                Assert.Equal("asylum", Assert.IsType<MitigationAction>(next).ActionKey.Value);
+            return true;
+        }, MultiHitTimeline(3_100));
+    }
+
+    private static StaticCombatTimeline MultiHitTimeline(int impactMs) =>
+        new(new TimelineSchedule(60_000, [], [], [], [],
+            [new TimelineEncounterEvent("mh", 100, 9002, "Hit", impactMs - 100, impactMs,
+                TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.High)]));
+
     private static CombatFrame StackMitigationFrame(IRotationCallbackHost rotation, byte level,
         bool bellReady = false, bool temperanceReady = true) => default(CombatFrame) with
     {
