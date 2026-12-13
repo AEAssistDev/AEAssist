@@ -45,12 +45,6 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
                     context.ReadBool(RedMageSettings.Displace));
                 policy.Observe(frame);
             })
-            .Resolver(ResolverLane.Pull, "redmage-pull", (frame, _) =>
-            {
-                var result = policy.PickGcd(frame);
-                policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "rdm-pull", in result);
-                return result;
-            })
             .Resolver(ResolverLane.Gcd, "redmage-gcd", (frame, _) => policy.Gcd(frame))
             .Resolver(ResolverLane.Ogcd, "redmage-ogcd", (frame, _) => policy.Ogcd(frame));
     }

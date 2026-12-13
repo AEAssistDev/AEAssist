@@ -61,12 +61,6 @@ public sealed class ViperPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
                 _timeline.Refresh(_timelineSource);
                 debugState.Observe(frame);
             })
-            .Resolver(ResolverLane.Pull, "viper-pull", (frame, context) =>
-            {
-                var result = ViperPolicy.Pull(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "vpr-pull", in result);
-                return result;
-            })
             .Resolver(ResolverLane.Gcd, "viper-gcd", (frame, context) =>
             {
                 var result = ViperPolicy.Gcd(frame, context, _timeline);

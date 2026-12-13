@@ -22,6 +22,46 @@ public sealed class SummonerCombatRunTests
     private const string PackageFolder = "SummonerAI";
     private const string RotationKey = "AEAssist.ACR.SummonerAI::ai.smn";
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void OnlySummonsCarbuncleOutOfCombatByDefault(int enemyCount)
+    {
+        var attempts = Run(100, enemyCount, duration: 10_000, startsOutOfCombat: true);
+
+        var summon = Assert.Single(attempts);
+        Assert.Equal(25798u, summon.ActualId);
+        Assert.Equal(1ul, summon.TargetObjectId);
+    }
+
+    [Fact]
+    public void ProactiveAttackPullsWithRuinAfterSummoningCarbuncle()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 10_000, startsOutOfCombat: true,
+            enableProactiveAttack: true);
+
+        Assert.Equal(25798u, attempts[0].ActualId);
+        Assert.Equal(1ul, attempts[0].TargetObjectId);
+        Assert.Equal(3579u, attempts[1].ActualId);
+        Assert.Equal(Dummy, attempts[1].TargetObjectId);
+    }
+
+    [Fact]
+    public void AlreadyEngagedTargetAllowsRuinWithoutProactiveAttack()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 5_000, startsOutOfCombat: true, prepare: world =>
+        {
+            world.SetGauge(ReadyCarbuncleGauge());
+            var entities = world.Entities.ToArray();
+            entities[1] = entities[1] with { Snapshot = entities[1].Snapshot with { InCombat = true } };
+            world.SetEntities(entities);
+        });
+
+        Assert.Equal(3579u, attempts[0].ActualId);
+        Assert.Equal(Dummy, attempts[0].TargetObjectId);
+        Assert.InRange(attempts[0].SubmittedAtMs, 0, 600);
+    }
+
     [Fact]
     public void CountdownSummonsCarbunclePrecastsRuinAndOpensWithSolarBahamutBurst()
     {
@@ -30,6 +70,8 @@ public sealed class SummonerCombatRunTests
 
         Assert.Equal(25798u, gcds[0].ActualId); // 宝石兽召唤
         Assert.Equal(3579u, gcds[1].ActualId); // 毁荡预读开怪
+        Assert.Equal(Dummy, gcds[1].TargetObjectId);
+        Assert.True(gcds[1].SubmittedAtMs < 15_000);
         Assert.Equal(36992u, gcds[2].ActualId); // 烈日龙神召唤
 
         var searing = Assert.Single(attempts, x => x.ActualId == 25801);
@@ -278,13 +320,13 @@ public sealed class SummonerCombatRunTests
         bool disableAoe = false, Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null,
         Action<IRotationCallbackHost, long>? inspectRotation = null,
-        TimelineSchedule? timeline = null)
+        TimelineSchedule? timeline = null, bool startsOutOfCombat = false, bool enableProactiveAttack = false)
     {
         var pack = JobCatalog.For(JobId.Summoner)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Summoner, Level = 100, Role = JobRole.MagicDps });
         world.SetSpellSpeed(850);
-        var inCombat = countdownMs is null;
+        var inCombat = countdownMs is null && !startsOutOfCombat;
         world.SetEncounter(world.Encounter with
         {
             InCombat = inCombat,
@@ -346,6 +388,8 @@ public sealed class SummonerCombatRunTests
             combat.IsEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
             combat.IsBurstEnabled = true;
+            if (enableProactiveAttack)
+                combat.IsProactiveAttackEnabled = true;
 
             var confirmed = new Dictionary<AttemptId, ActionAttempt>();
             for (var elapsed = 0; elapsed < duration; elapsed += FrameMs)
@@ -355,6 +399,8 @@ public sealed class SummonerCombatRunTests
                     world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
                 if (countdownMs is { } countdown && elapsed < countdown && elapsed + FrameMs >= countdown)
                     world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
+                if (startsOutOfCombat && world.Encounter.InCombat == false && world.TotalDamageDealt > 0)
+                    world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
 
                 host.MockFramework.TriggerFrame();
                 host.MockFramework.TriggerFrame();

@@ -90,7 +90,7 @@ internal static class WarriorEnmity
                 continue;
 
             if (useArea && area is { } aoe)
-                best = IntentBuild.Gcd(aoe.Key, ActionTarget.Self);
+                best = ResolverResult.Execute(new(aoe.Key, ActionKind.Gcd, ActionLane.Gcd, ActionTarget.Self) { DungeonTrash = true });
             else if (canThrow && throwInRange)
                 best = TargetedIntent(Tomahawk, enemy.ObjectId);
             else if (canSwing && distance <= MeleeRange && frame.IsActionTargetReachable(HeavySwing.Key, enemy.ObjectId) == true)

@@ -458,7 +458,8 @@ public sealed class CombatScheduler
         DutyAction,
         Plan,
         HighRequest,
-        Resolver
+        Resolver,
+        Pull
     }
 
     private FrameDecision SelectIntent(in CombatFrame frame, in CombatFrame packageFrame, ExecutionHostState hostState,
@@ -583,11 +584,7 @@ public sealed class CombatScheduler
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
         var pullOnly = !playable && !countdownRunning;
-        // 脱战且没有倒计时时默认连 Pull 队列也不跑：只选中敌对目标不该立刻出招，
-        // 要等倒计时开始（预拉/开怪窗口）或真正进战。需要脱战预铺/自动开怪的包由宿主开关显式放行。
-        // 没有配置对象（`settings == null`，如纯调度器夹具）时沿用旧行为，避免把"未接配置"误当成"用户关闭"。
-        var outOfCombatActionsBlocked = pullOnly && _settings?.AllowOutOfCombatActions == false;
-        if (rotation is null || outOfCombatActionsBlocked || pullOnly && _plan.State == PlanState.Active)
+        if (rotation is null || pullOnly && _plan.State == PlanState.Active)
             return default;
         var (intent, stopFrame) = _resolvers.Resolve(
             rotation,
@@ -595,6 +592,7 @@ public sealed class CombatScheduler
             _epoch,
             LastWindow,
             pullOnly: pullOnly,
+            allowProactiveAttack: _settings?.ProactiveAttackEnabled == true,
             prePullOnly: !playable && countdownRunning,
             castGate: castGate);
         if (stopFrame)
@@ -603,7 +601,7 @@ public sealed class CombatScheduler
         {
             if (!playable && countdownRunning && !IsPrePullAllowed(intent.Value, LastWindow))
                 return default;
-            return new(intent, DecisionSource.Resolver, null, false);
+            return new(intent, pullOnly ? DecisionSource.Pull : DecisionSource.Resolver, null, false);
         }
         // resolver 链没给出动作：把刚才给 GCD 让位的那一步交出去。这一帧它只是排在 GCD 后面，没有被丢掉。
         return deferredPlanIntent is { } deferred ? new(deferred, DecisionSource.Plan, null, false) : default;
@@ -798,9 +796,14 @@ public sealed class CombatScheduler
             castDeferred = true;
             return default;
         }
-        if (!manual && frame.AoeDisabled &&
-            CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, frozen.ActualId) == ContractErrorCode.AoeDisabled)
-            return Fail(ContractErrorCode.AoeDisabled, intent);
+        // 冻结后再按实际技能复核：自身准备技可能已变为造成范围伤害的替换技。
+        var preparationOnly = decision.Source == DecisionSource.Pull && _settings?.ProactiveAttackEnabled != true;
+        if (!manual && (frame.AoeDisabled || preparationOnly))
+        {
+            var rejection = CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, frozen.ActualId, preparationOnly);
+            if (rejection != ContractErrorCode.None)
+                return Fail(rejection, intent);
+        }
         // 手动候选在同一调用栈内已实时验证，暂时不可用时选择器会继续看其他动作。
         var liveError = manual ? ContractErrorCode.None : host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
         if (liveError != ContractErrorCode.None)

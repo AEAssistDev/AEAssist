@@ -99,6 +99,7 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
             session.StepFrame(2);
             session.ArrangeWindow(Popup2Win, 80f, 260f);
 
+            session.Locate(Popup2Win, UiWidgetRole.PillToggle, label: App.Loc("combat.proactive_attack")).ExpectCount(0); // 主动攻击
             var pills = new[]
             {
                 (Key: "dot", Label: App.Loc("ai.bard.short.dot")),
@@ -197,6 +198,15 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
 
             ui.ApplyOverlayLayout(Arrange(ui.OverlayLayout, locked: false));
             session.StepFrame(4);
+            var attack = session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-proactive-attack");
+            var attackBefore = session.CombatRoutine.IsProactiveAttackEnabled;
+            attack.ExpectChecked(attackBefore);
+            attack.Click();
+            attack.ExpectChecked(!attackBefore);
+            Require(session.Configuration.CombatRoutine.ProactiveAttackEnabled == !attackBefore, "Capsule did not update attack permission");
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(16);
+            session.Locate(MainWin, UiWidgetRole.PillToggle, idContains: "##proactive-attack").ExpectChecked(!attackBefore);
             session.CaptureFullViewport("19a_capsule_running.png", auditLayout: false);
             ui.ApplyOverlayLayout(Arrange(ui.OverlayLayout, locked: true));
             session.StepFrame(4);
@@ -210,7 +220,31 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
             session.Locate(CapsuleWin, UiWidgetRole.Button, label: App.Loc("combat.capsule_resume")).ExpectVisible();
             session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
             session.StepFrame(3);
+            attack.ExpectChecked(!attackBefore);
+            attack.Click();
+            attack.ExpectChecked(attackBefore);
+            Require(session.CombatRoutine.IsPaused && session.CombatRoutine.IsProactiveAttackEnabled == attackBefore,
+                "Changing attack permission must not resume a paused rotation");
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(16);
             session.CaptureFullViewport("19b_capsule_paused.png", auditLayout: false);
+
+            var fold = session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-fold");
+            fold.Click();
+            session.StepFrame(24);
+            session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-stop").Click();
+            session.StepFrame(4);
+            attack.Click();
+            attack.ExpectChecked(!attackBefore);
+            Require(session.CombatRoutine.IsStopped && !session.CombatRoutine.IsEnabled,
+                "Changing attack permission must not start a stopped rotation");
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(16);
+            session.CaptureFullViewport("19b_capsule_stopped_compact.png", auditLayout: false);
+            attack.Click();
+            attack.ExpectChecked(attackBefore);
+            fold.Click();
+            session.StepFrame(24);
             session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-toggle").Click();
             session.StepFrame(3);
             session.Locate(CapsuleWin, UiWidgetRole.Button, label: App.Loc("combat.state_pause")).ExpectVisible();

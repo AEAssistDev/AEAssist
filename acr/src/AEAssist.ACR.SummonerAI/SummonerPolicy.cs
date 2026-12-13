@@ -251,6 +251,12 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             && frame.Player.IsMoving != true && Ready(frame, SummonCarbuncle))
             return SelfGcd(SummonCarbuncle);
 
+        // 补召以自身为目标；攻击意图由宿主按目标战斗状态和主动攻击开关放行。
+        return OpeningAttack(frame, level);
+    }
+
+    private static ResolverResult OpeningAttack(ICombatFrame frame, byte level)
+    {
         if (!TryAttackTarget(frame, null, out var target, out var native))
             return ResolverResult.NoDecision;
 

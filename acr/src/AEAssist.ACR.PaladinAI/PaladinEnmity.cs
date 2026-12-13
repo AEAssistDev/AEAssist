@@ -90,7 +90,7 @@ internal static class PaladinEnmity
                 continue;
 
             if (useArea && area is { } aoe)
-                best = IntentBuild.Gcd(aoe.Key, ActionTarget.Self);
+                best = ResolverResult.Execute(new(aoe.Key, ActionKind.Gcd, ActionLane.Gcd, ActionTarget.Self) { DungeonTrash = true });
             else if (canLob && lobInRange)
                 best = TargetedIntent(ShieldLob, enemy.ObjectId);
             else if (canSwing && distance <= MeleeRange && frame.IsActionTargetReachable(FastBlade.Key, enemy.ObjectId) == true)

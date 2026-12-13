@@ -82,7 +82,7 @@ resolver 可返回 `ResolverResult.RequestPlan(planRequest)` 请求激活已声�
 1. `SupportedJobs` 匹配当前职业（切职自动 `Exit`）。
 2. 玩家存活且未处于读图过渡。
 3. 战斗相关性 gate 通过：玩家自身或当前目标进战（`FrameQuery.IsCurrentTargetInCombat`）；倒计时期间仅接受 `PrePull` 动作，倒计时末尾开怪窗口允许正常起手，已激活 Plan 可继续完成。
-   脱战且无倒计时时常规 resolver 不运行，`Pull` 队列只在宿主「脱战动作」开关（`CombatRoutineSettings.AllowOutOfCombatActions`，默认关闭）开启后才开放，因此"选中敌对目标"本身不会让 ACR 出手。
+   调度运行时，若玩家和当前目标均未进战、无倒计时、不在开怪窗口且无激活的 Plan，宿主只调用 `Pull` 队列。职业 ACR 自行决定是否准备或开怪。宿主「主动攻击」默认关闭，关闭时仍允许非伤害的自身或友方准备动作。坦克在迷宫道中的自动拉怪独立受职业开关控制，拉怪意图（包括自身中心 AoE）须标记 `DungeonTrash`。请在动作目录中正确声明目标类型、`IsOffensiveAoe` 和 `AoeReplacementId`。开启仅授予开怪权限，不会启动或恢复循环。倒计时起手与跟随已进战的目标参战不受该开关影响。
 
 Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战斗相关性 gate 阻拦。
 

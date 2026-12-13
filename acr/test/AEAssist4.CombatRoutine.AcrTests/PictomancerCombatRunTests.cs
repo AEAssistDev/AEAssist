@@ -25,6 +25,7 @@ public sealed partial class PictomancerCombatRunTests
         Assert.Equal(new uint[] { 34664, 34668, 34669, 34688 }, gcds.Take(4).Select(x => x.ActualId));
         Assert.All(gcds.Take(3), x => Assert.Equal(1ul, x.TargetObjectId));
         Assert.Equal(Dummy, gcds[3].TargetObjectId);
+        Assert.True(gcds[3].SubmittedAtMs < 15_000);
         var starry = Assert.Single(attempts, x => x.ActualId == 34675);
         var burst = gcds.Where(x => x.SubmittedAtMs >= starry.SubmittedAtMs
             && x.SubmittedAtMs < starry.SubmittedAtMs + 20_000).Select(x => x.ActualId).ToArray();
@@ -171,7 +172,7 @@ public sealed partial class PictomancerCombatRunTests
         bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null,
         Action<IRotationCallbackHost, long>? inspectRotation = null, bool startsOutOfCombat = false,
-        TimelineSchedule? timeline = null, bool allowOutOfCombatActions = false)
+        TimelineSchedule? timeline = null, bool enableProactiveAttack = false)
     {
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Pictomancer, Level = 100, Role = JobRole.MagicDps });
@@ -242,7 +243,8 @@ public sealed partial class PictomancerCombatRunTests
             combat.IsEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
             combat.IsBurstEnabled = !dutyTargeting;
-            combat.IsOutOfCombatActionsEnabled = allowOutOfCombatActions;
+            if (enableProactiveAttack)
+                combat.IsProactiveAttackEnabled = true;
             var confirmed = new Dictionary<AttemptId, ActionAttempt>();
             for (var elapsed = 0; elapsed < duration; elapsed += FrameMs)
             {

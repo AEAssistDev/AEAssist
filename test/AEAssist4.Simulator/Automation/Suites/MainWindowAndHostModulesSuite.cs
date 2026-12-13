@@ -48,6 +48,15 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-quick-actions").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-system-health").ExpectVisible();
+            var attack = session.Locate(MainWin, UiWidgetRole.PillToggle, idContains: "##proactive-attack");
+            var before = session.CombatRoutine.IsProactiveAttackEnabled;
+            attack.ExpectChecked(before);
+            attack.Click();
+            attack.ExpectChecked(!before);
+            attack.Click();
+            attack.ExpectChecked(before);
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(16);
             session.CaptureWindow(MainWin, "01_home_dashboard.png");
 
             // 主窗导航底栏的按钮把右侧切到宿主设置页，再点一次回到模块页

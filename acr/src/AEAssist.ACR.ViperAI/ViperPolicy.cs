@@ -19,14 +19,12 @@ internal static class ViperPolicy
     private const long TimelineBurstHoldMaxWaitMs = 35_000;
     private const int AoeThreshold = 3;
 
-    public static ResolverResult Pull(ICombatFrame frame, IResolverContext context)
+    private static ResolverResult CountdownPull(ICombatFrame frame, IResolverContext context, long countdown)
     {
-        if (!TryLevel(frame, out var level) || level < WrithingSnapLevel)
+        if (countdown > CountdownLeadMs || !TryLevel(frame, out var level) || level < WrithingSnapLevel)
             return ResolverResult.NoDecision;
 
-        if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown
-            && countdown <= CountdownLeadMs
-            && context.ReadBool(ViperSettings.CountdownPull)
+        if (context.ReadBool(ViperSettings.CountdownPull)
             && TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach)
             && target is ({ IsBoss: true } or { IsDummy: true })
             && Ready(frame, WrithingSnap, native))
@@ -39,10 +37,10 @@ internal static class ViperPolicy
 
     public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
     {
-        if (!TryState(frame, out var level, out var gauge))
-            return ResolverResult.NoDecision;
+        if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
+            return CountdownPull(frame, context, countdown);
 
-        if (frame.ExecutionWindow.PrePullOpenMs is > 0)
+        if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
         if (!TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach))

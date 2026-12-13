@@ -19,7 +19,7 @@
 - **干预与保护**：开启「自动减伤」且 ≥ 62 级时，对 30 码内存活队友在死刑点名时（经统一坦克无敌覆盖与干预/保护状态检查确认未受保护后）提前施放「干预」，或常规战斗中优先自保后保护血量最低且 ≤ 50% 的队友；同时暴露 `mit.ally.intervention` 与 `mit.ally.cover` 标准命令。
 - **标准控制面命令（均附 `CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.divine_veil`、`mit.party.passage_of_arms`、`mit.self.rampart`、`mit.self.sentinel`、`mit.self.sheltron`、`mit.self.bulwark`、`mit.self.hallowed_ground`、`mit.ally.intervention`、`mit.ally.cover`、`util.anti_kb`。
 - **面板控件与热键（`PaladinSettings`）**：
-  - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭）：迷宫非 Boss/木桩/禁打目标阶段，全蚀斩/日珥斩拉近处怪、投盾拉远处怪、挑衅补漏怪。
+  - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭；不受宿主「主动攻击」开关影响）：迷宫非 Boss/木桩/禁打目标阶段，全蚀斩/日珥斩拉近处怪、投盾拉远处怪、挑衅补漏怪。
   - `countdown-pull`（倒计时远程开怪，默认关闭）：在宿主预拉窗口内对 Boss 或木桩预读圣灵（≤ 1500ms）或低等级投盾（≤ 500ms）。
   - `potion`（双数分钟爆发力量药，默认关闭）：在首轮或双数分钟战逃反应期间自动饮用力量药。
   - 热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）：退避给另一名坦克。

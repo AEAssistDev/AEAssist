@@ -6,8 +6,7 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 「脱战动作」开关：默认关闭时，脱战且没有倒计时连 Pull 队列都不跑——选中敌对目标不会让 ACR 立刻出手。
-// 打开后恢复旧的脱战预铺 / 自动开怪能力；倒计时始终是开怪信号，不受开关影响。
+// 脱战时只有 ACR 声明的 Pull 队列可发起动作，倒计时仍按预拉规则处理。
 public sealed class OutOfCombatGateTests
 {
     // 真机脱战时游戏明确报 InCombat=false；帧来源不覆写遭遇快照时是 Unknown，走不到这条 gate。
@@ -15,23 +14,22 @@ public sealed class OutOfCombatGateTests
         new(false, null, null, 1, null, DutyState.None, 0, false, false, null, null);
 
     [Fact]
-    public void OutOfCombatFramesDoNotRunThePullLaneByDefault()
+    public void OutOfCombatFramesSkipRegularResolvers()
     {
         var scheduler = new CombatScheduler(new CombatRoutineSettings(), null);
-        var rotation = new PullRotation();
+        var rotation = new TestRotation(Intent(10));
         var host = new Host();
 
         WithOutOfCombatFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false));
 
         Assert.Empty(scheduler.Attempts);
-        // 整条 Pull 链都不跑，而不是"跑了但被提交门挡回"。
         Assert.Equal(0, rotation.Calls);
     }
 
     [Fact]
-    public void OutOfCombatActionsSwitchRunsThePullLane()
+    public void SelfPreparationRunsWithProactiveAttackOff()
     {
-        var scheduler = new CombatScheduler(new CombatRoutineSettings { AllowOutOfCombatActions = true }, null);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings(), null);
         var rotation = new PullRotation();
         var host = new Host();
 
@@ -42,13 +40,73 @@ public sealed class OutOfCombatGateTests
     }
 
     [Fact]
-    public void CountdownRunsTheResolverChainEvenWhenOutOfCombatActionsAreOff()
+    public void BlockedAttackStillAllowsTheNextResolverToPrepareOnSelfByObjectId()
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings(), null);
+        var rotation = new AttackThenPrepareRotation();
+        var host = new Host();
+
+        WithOutOfCombatFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false));
+
+        Assert.Equal(Intent(11).ActionKey, Assert.Single(scheduler.Attempts).ActionKey);
+    }
+
+    [Theory]
+    [InlineData(ActionTargetKind.CurrentTarget)]
+    [InlineData(ActionTargetKind.ObjectId)]
+    [InlineData(ActionTargetKind.Self)]
+    public void ProactiveAttackGatesBothTargetedAttacksAndSelfCenteredDamage(ActionTargetKind target)
+    {
+        var settings = new CombatRoutineSettings();
+        var scheduler = new CombatScheduler(settings, null);
+        var rotation = new PullRotation(target, aoe: target == ActionTargetKind.Self);
+        var host = new Host();
+
+        WithOutOfCombatFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false));
+        Assert.Equal(0, host.Requests);
+        settings.ProactiveAttackEnabled = true;
+        WithOutOfCombatFrame(frame => scheduler.ExecuteFrame(frame, State(200), host, rotation, true, false), 200);
+        Assert.Equal(1, host.Requests);
+    }
+
+    [Fact]
+    public void PreparationThatResolvesToAnOffensiveAoeIsBlockedBeforeSubmission()
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings(), null);
+        var host = new Host();
+        var rotation = new PullRotation(aoeReplacementId: 10);
+        WithOutOfCombatFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false));
+        Assert.Equal(0, host.Requests);
+        Assert.Empty(scheduler.Attempts);
+    }
+
+    [Fact]
+    public void ProactiveAttackDoesNotBypassDisabledPausedOrStoppedStates()
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { ProactiveAttackEnabled = true }, null);
+        var rotation = new PullRotation(ActionTargetKind.CurrentTarget);
+        var host = new Host();
+        void Tick(long now, bool enabled = true, bool paused = false) =>
+            WithOutOfCombatFrame(frame => scheduler.ExecuteFrame(frame, State(now), host, rotation, enabled, paused), now);
+
+        Tick(100, enabled: false);
+        Tick(200, paused: true);
+        scheduler.Stop();
+        Tick(300);
+        Assert.Equal(0, host.Requests);
+        Assert.Equal(0, rotation.Calls);
+        scheduler.Resume();
+        Tick(400);
+        Assert.Equal(1, host.Requests);
+    }
+
+    [Fact]
+    public void CountdownRunsRegularResolversButRejectsPlainActions()
     {
         var scheduler = new CombatScheduler(new CombatRoutineSettings(), null);
         var rotation = new TestRotation(Intent(10));
         var host = new Host();
 
-        // 倒计时是开怪信号：开关关着也照常进入 resolver 链（是否出手由倒计时窗口的 PrePull 规则决定）。
         WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false),
             countdownMs: 13_000, nowMs: 100);
 
@@ -56,26 +114,37 @@ public sealed class OutOfCombatGateTests
         Assert.Empty(scheduler.Attempts);
     }
 
-    [Fact]
-    public void SchedulerWithoutSettingsKeepsTheOldOutOfCombatBehaviour()
-    {
-        // 纯夹具路径（不注入配置）没有用户开关可读，保持旧行为：脱战也能跑 Pull 队列。
-        var scheduler = new CombatScheduler();
-        var rotation = new PullRotation();
-        var host = new Host();
-
-        WithOutOfCombatFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false));
-
-        Assert.Single(scheduler.Attempts);
-    }
-
     private static void WithOutOfCombatFrame(Action<CombatFrame> callback, long nowMs = 100) =>
         new CombatFramePublisher(new Source([], nowMs, OutOfCombat), new TargetMemory(), eventCapacity: 16)
             .TryPublish(callback);
 
-    // 只注册 Pull lane 的 rotation 替身：用来观察脱战时整条链是否被调用。
-    private sealed class PullRotation() : TestRotation(Intent(10))
+    // 两个任意目标类动作分别指向外部对象和玩家，验证拦截不会吞掉后续准备。
+    private sealed class AttackThenPrepareRotation() : TestRotation(Intent(10)), IRotationCallbackHost
     {
+        public ActionCatalog ActionCatalog { get; } = new([
+            new ActionCatalogEntry(Intent(10).ActionKey, ActionKind.Ogcd, 10, ActionTargetCompatibility.Any, false),
+            new ActionCatalogEntry(Intent(11).ActionKey, ActionKind.Ogcd, 11, ActionTargetCompatibility.Any, false)
+        ]);
+
+        public override IReadOnlyList<ResolverRegistration> ResolverRegistrations =>
+            [new("attack", ResolverLane.Pull), new("prepare", ResolverLane.Pull)];
+
+        public override ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) =>
+            ResolverResult.Execute(resolverKey == "attack"
+                ? Intent(10) with { Target = ActionTarget.ForObjectId(8) }
+                : Intent(11) with { Target = ActionTarget.ForObjectId(frame.Player.ObjectId) });
+    }
+
+    // 只注册 Pull lane 的 rotation 替身：用来观察脱战时整条链是否被调用。
+    private sealed class PullRotation(ActionTargetKind target = ActionTargetKind.Self, bool aoe = false, uint aoeReplacementId = 0)
+        : TestRotation(Intent(10) with { Target = target == ActionTargetKind.ObjectId ? ActionTarget.ForObjectId(8) : new(target) }), IRotationCallbackHost
+    {
+        public ActionCatalog ActionCatalog { get; } = new([
+            new ActionCatalogEntry(Intent(10).ActionKey, ActionKind.Ogcd, 10,
+                target == ActionTargetKind.Self ? ActionTargetCompatibility.Self : ActionTargetCompatibility.Hostile,
+                aoeReplacementId != 0) { IsOffensiveAoe = aoe, AoeReplacementId = aoeReplacementId }
+        ]);
+
         public override IReadOnlyList<ResolverRegistration> ResolverRegistrations =>
             [new("pull", ResolverLane.Pull)];
     }

@@ -38,12 +38,6 @@ public sealed class DragoonPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Mitigation(DragoonMitigation.Select)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.Observe(frame))
-            .Resolver(ResolverLane.Pull, "dragoon-pull", (frame, context) =>
-            {
-                var result = policy.Pull(frame, context);
-                policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "drg-pull", in result);
-                return result;
-            })
             .Resolver(ResolverLane.Gcd, "dragoon-gcd", (frame, context) => policy.Gcd(frame, context))
             .Resolver(ResolverLane.Ogcd, "dragoon-ogcd", (frame, context) => policy.Ogcd(frame, context));
     }

@@ -12,37 +12,24 @@ internal static class BeastmasterPolicy
     private const long PrePullBattlehornLeadMs = 3_000;
     private const long ProcMarginMs = 250;
 
-    public static ResolverResult Pull(ICombatFrame frame, IResolverContext context)
-    {
-        if (!TryLevel(frame, out _))
-            return ResolverResult.NoDecision;
-
-        if (frame.ExecutionWindow.PrePullOpenMs is > 0 and <= PrePullBattlehornLeadMs
-            && context.ReadBool(BeastmasterSettings.AutoSummonBattlehorn)
-            && frame.JobGauge?.Beastmaster is { ActiveBattlehorn: 0 }
-            && Ready(frame, Battlehorn1))
-        {
-            return ResolverResult.Execute(
-                IntentBuild.Ogcd(Battlehorn1.Key, target: ActionTarget.Self, prePull: true).Intent with { AllowIdleOgcd = true });
-        }
-
-        return ResolverResult.NoDecision;
-    }
-
     public static ResolverResult Always(ICombatFrame frame, IResolverContext context)
     {
-        if (!TryLevel(frame, out _) || frame.Encounter.InCombat != true)
+        var window = frame.ExecutionWindow;
+        var prePull = frame.Encounter.InCombat != true;
+        if (prePull && window.PrePullOpenMs is not (> 0 and <= PrePullBattlehornLeadMs))
             return ResolverResult.NoDecision;
 
-        if (context.ReadBool(BeastmasterSettings.AutoSummonBattlehorn)
-            && frame.JobGauge?.Beastmaster is { ActiveBattlehorn: 0 }
-            && Ready(frame, Battlehorn1))
+        if ((!window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
+            || !TryLevel(frame, out _)
+            || !context.ReadBool(BeastmasterSettings.AutoSummonBattlehorn)
+            || frame.JobGauge?.Beastmaster is not { ActiveBattlehorn: 0 }
+            || !Ready(frame, Battlehorn1))
         {
-            return ResolverResult.Execute(
-                IntentBuild.Ogcd(Battlehorn1.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
+            return ResolverResult.NoDecision;
         }
 
-        return ResolverResult.NoDecision;
+        var summon = IntentBuild.Ogcd(Battlehorn1.Key, target: ActionTarget.Self, prePull: prePull);
+        return prePull ? summon : ResolverResult.Execute(summon.Intent with { AllowIdleOgcd = true });
     }
 
     public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, BeastmasterDefense defense, AcrTimelineView? timeline = null)

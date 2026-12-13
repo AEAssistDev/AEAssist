@@ -73,12 +73,6 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
                 debugState.Observe(frame);
                 defense.Observe(frame);
             })
-            .Resolver(ResolverLane.Pull, "beastmaster-pull", (frame, context) =>
-            {
-                var result = BeastmasterPolicy.Pull(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "bst-pull", in result);
-                return result;
-            })
             .Resolver(ResolverLane.Always, "beastmaster-always", (frame, context) =>
             {
                 var result = BeastmasterPolicy.Always(frame, context);

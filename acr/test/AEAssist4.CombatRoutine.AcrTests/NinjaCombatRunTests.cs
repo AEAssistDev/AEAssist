@@ -299,11 +299,14 @@ public sealed class NinjaCombatRunTests
     }
 
     [Theory]
-    [InlineData(null, false)]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void CountdownSuitonDefaultsOnAndHonorsCancellation(bool? enabled, bool cancelled)
+    [InlineData(null, null)]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, 2_000)]
+    [InlineData(true, 2_800)]
+    [InlineData(true, 4_200)]
+    [InlineData(true, 4_600)]
+    public void CountdownSuitonDefaultsOnAndHonorsCancellation(bool? enabled, int? cancelAtMs)
     {
         var world = World();
         world.SetEncounter(world.Encounter with { CountdownRemainingMs = 6000, InCombat = false, CombatElapsedMs = null });
@@ -313,21 +316,34 @@ public sealed class NinjaCombatRunTests
             idleEnemy with { Snapshot = idleEnemy.Snapshot with { InCombat = false } }
         ]);
 
-        var attempts = RunWithFrames(world, 6500, (scenario, elapsed) =>
+        var attempts = RunWithFrames(world, 6_500, (scenario, elapsed) =>
         {
-            if (cancelled && elapsed == 2000)
+            if (elapsed == cancelAtMs)
+            {
+                if (elapsed > 2_500)
+                    Assert.True(scenario.TryGetStatus(MudraStatusId, (uint)scenario.Player.ObjectId, out _));
                 scenario.SetEncounter(scenario.Encounter with { CountdownRemainingMs = null });
+            }
         }, enabled is { } value ? [("countdown-pull", value)] : []);
 
-        if (enabled != false && !cancelled)
+        if (enabled != false && cancelAtMs is null)
         {
             var suiton = Assert.Single(attempts, a => a.ActualId == NinjutsuId && a.SubmittedAtMs < 6000);
             Assert.InRange(suiton.SubmittedAtMs, 4000, 5999);
             Assert.True(world.TryGetStatus(ShadowWalkerStatusId, (uint)world.Player.ObjectId, out _));
         }
+        else if (cancelAtMs is > 2_500)
+        {
+            Assert.Contains(attempts, a => a.ActualId == TenId);
+            if (cancelAtMs >= 4_200)
+                Assert.Contains(attempts, a => a.ActualId == ChiId);
+            if (cancelAtMs == 4_600)
+                Assert.Contains(attempts, a => a.ActualId == JinId);
+            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs >= cancelAtMs.Value || a.ActualId == NinjutsuId);
+        }
         else
         {
-            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 6000);
+            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 6_000);
         }
     }
 

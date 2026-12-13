@@ -191,6 +191,35 @@ public sealed class ViperCombatRunTests
         Assert.Single(attempts, a => a.ActualId == FourthLegacyId);
     }
 
+    [Theory]
+    [InlineData(true, 2_000, true, 12f, true)]
+    [InlineData(null, 2_000, true, 12f, false)]
+    [InlineData(true, null, true, 12f, false)]
+    [InlineData(true, 2_000, false, 12f, false)]
+    [InlineData(true, 2_000, true, 40f, false)]
+    public void CountdownWrithingSnapRequiresOptInAndEligibleTarget(bool? enabled, int? countdownMs,
+        bool dummy, float distance, bool shouldPull)
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = countdownMs });
+        var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            enemy with { Snapshot = enemy.Snapshot with { InCombat = false, IsDummy = dummy } }
+        ]);
+
+        var attempts = RunWithTimeline(world, null, 1_900, null, countdownPull: enabled);
+        if (!shouldPull)
+        {
+            Assert.Empty(attempts);
+            return;
+        }
+
+        var opener = Assert.Single(attempts);
+        Assert.Equal(WrithingSnapId, opener.ActualId);
+        Assert.InRange(opener.SubmittedAtMs, 1_500, 1_999);
+    }
+
     [Fact]
     public void OutOfMeleeUsesUncoiledFuryWithFollowupsThenWrithingSnap()
     {
@@ -626,9 +655,11 @@ public sealed class ViperCombatRunTests
         RunWithTimeline(world, null, duration, beforeFrame);
 
     private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
-        Action<SimulatedCombatWorld, int>? beforeFrame) =>
+        Action<SimulatedCombatWorld, int>? beforeFrame, bool? countdownPull = null) =>
         InRotation(world, (host, loaded) =>
         {
+            if (countdownPull is { } enabled)
+                Assert.True(loaded.Ui.SetControl("countdown-pull", SettingValue.FromBool(enabled)));
             loaded.Ui.PublishFrame();
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;

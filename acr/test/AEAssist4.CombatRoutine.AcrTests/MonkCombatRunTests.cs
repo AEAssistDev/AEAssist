@@ -203,6 +203,27 @@ public sealed class MonkCombatRunTests
         Assert.Contains(attempts, a => a.ActualId is DragonKickId or LeapingOpoId);
     }
 
+    [Theory]
+    [InlineData(true, 4, true)]
+    [InlineData(false, 4, false)]
+    [InlineData(true, 5, false)]
+    public void IdleWithoutTargetOnlyMeditatesWhenEnabledAndBelowCap(bool enabled, byte chakra, bool shouldMeditate)
+    {
+        var world = World(enemies: 0);
+        world.SetCurrentTarget(null);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null });
+        world.SetGauge(new(JobGaugeKind.Monk, 1, null)
+        {
+            Monk = new(chakra, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
+        });
+
+        var attempts = Run(world, 4_000, ("auto-meditation", enabled));
+        if (shouldMeditate)
+            Assert.Equal(EnlightenedMeditationId, Assert.Single(attempts).ActualId);
+        else
+            Assert.Empty(attempts);
+    }
+
     [Fact]
     public void PrePullMeditationFormShiftAndCountdownPullExecuteInOrder()
     {

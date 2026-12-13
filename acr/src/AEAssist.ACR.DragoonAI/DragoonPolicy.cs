@@ -87,29 +87,6 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         HasDraconianFire = Remaining(frame, DraconianFireStatus) > 0;
     }
 
-    public ResolverResult Pull(ICombatFrame frame, IResolverContext context)
-    {
-        if (!TryState(frame, out _, out _))
-            return ResolverResult.NoDecision;
-
-        if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
-            return CountdownPull(frame, context);
-
-        if (!TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach))
-            return ResolverResult.NoDecision;
-
-        if (target.InCombat != true && frame.Encounter.InCombat != true)
-            return ResolverResult.NoDecision;
-
-        var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
-        if (ReadyOnTarget(frame, TrueThrust, target, distance, MeleeRange, native))
-            return HostileGcd(TrueThrust, target);
-
-        return ReadyOnTarget(frame, PiercingTalon, target, distance, RangedReach, native)
-            ? HostileGcd(PiercingTalon, target)
-            : ResolverResult.NoDecision;
-    }
-
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null)
     {
         var result = TrySuggested(frame, ActionKind.Gcd, context, out var suggested)
@@ -128,7 +105,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         return result;
     }
 
-    internal void RecordDecision(long sampledAtMs, ResolverLane lane, string ruleId, in ResolverResult result)
+    private void RecordDecision(long sampledAtMs, ResolverLane lane, string ruleId, in ResolverResult result)
     {
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);

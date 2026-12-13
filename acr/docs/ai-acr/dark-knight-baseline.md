@@ -17,7 +17,7 @@
 - **队友死刑与紧急保护**：开启「自动减伤」且达到解锁等级时，对 30 码内受死刑点名或低血量（`<= 50%`）存活队友依次提供至黑之夜与献奉。
 - **命名命令（`CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.dark_missionary`、`mit.self.rampart`、`mit.self.shadow_wall`、`mit.self.dark_mind`、`mit.self.oblation`、`mit.self.blackest_night`、`mit.self.living_dead`、`mit.ally.blackest_night`、`mit.ally.oblation`、`util.anti_kb`。
 - **面板控件与热键（`DarkKnightSettings`）**：
-  - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭）
+  - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭；不受宿主「主动攻击」开关影响）
   - `countdown-pull`（倒计时伤残开怪，默认关闭）
   - `potion`（双数分钟爆发力量药，默认关闭）
   - 热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）：退避给另一名坦克。

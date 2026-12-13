@@ -275,6 +275,13 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         if (target.InCombat == true && pull.Outcome == ResolverOutcome.Execute)
             return pull;
 
+        // 先对自身补画，准备完成后仍返回攻击意图，由宿主决定是否允许主动开怪。
+        var paint = PrepareCanvases(frame, level, gauge);
+        return paint.Outcome == ResolverOutcome.Execute ? paint : pull;
+    }
+
+    private static ResolverResult PrepareCanvases(ICombatFrame frame, byte level, PictomancerGauge gauge)
+    {
         if (!frame.AoeDisabled)
         {
             if (CreatureMotif(gauge, level) is { } creature && Ready(frame, creature))
@@ -284,7 +291,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         }
         if (!frame.BurstDisabled && (gauge.CanvasFlags & PictomancerCanvasFlags.Landscape) == 0 && Ready(frame, StarrySkyMotif))
             return Paint(StarrySkyMotif);
-        return pull;
+        return ResolverResult.NoDecision;
     }
 
     private static ResolverResult OpeningAttack(ICombatFrame frame, byte level, PictomancerGauge gauge, ulong target, ulong? native)

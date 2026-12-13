@@ -90,7 +90,7 @@ internal static class DarkKnightEnmity
                 continue;
 
             if (useArea && area is { } aoe)
-                best = IntentBuild.Gcd(aoe.Key, ActionTarget.Self);
+                best = ResolverResult.Execute(new(aoe.Key, ActionKind.Gcd, ActionLane.Gcd, ActionTarget.Self) { DungeonTrash = true });
             else if (canThrow && throwInRange)
                 best = TargetedIntent(Unmend, enemy.ObjectId);
             else if (canSlash && distance <= MeleeRange && frame.IsActionTargetReachable(HardSlash.Key, enemy.ObjectId) == true)

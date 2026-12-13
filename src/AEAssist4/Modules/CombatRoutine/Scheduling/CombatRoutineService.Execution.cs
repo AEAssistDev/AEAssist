@@ -202,7 +202,9 @@ public sealed partial class CombatRoutineService
         var targetsDead = frameworkRaise || deadPartyMember;
         var friendlyTarget = compatibility == ActionTargetCompatibility.Friendly
             && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
-        var checkExplicitTarget = targetsDead || frameworkInterrupt || intent.DungeonTrash;
+        // 自身中心的拉怪 AoE 锁定玩家，不能把施法者当作迷宫小怪校验。
+        var dungeonTrashTarget = intent.DungeonTrash && compatibility != ActionTargetCompatibility.Self;
+        var checkExplicitTarget = targetsDead || frameworkInterrupt || dungeonTrashTarget;
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
             && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget))
             return ReportUnavailableAction(intent, actual, target, checkExplicitTarget);
@@ -218,7 +220,7 @@ public sealed partial class CombatRoutineService
                 || live.IsDead != targetsDead
                 || (frameworkRaise && !FrameworkRaiseDecision.AllowsTarget(_execution.LastFrame, live, _configuration.CombatRoutine.EffectiveRaiseScope))
                 || (frameworkInterrupt && !FrameworkInterruptDecision.IsInterruptibleCast(live))
-                || (intent.DungeonTrash && !TargetSelection.IsDungeonTrash(live))
+                || (dungeonTrashTarget && !TargetSelection.IsDungeonTrash(live))
                 || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))
             {
                 _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);

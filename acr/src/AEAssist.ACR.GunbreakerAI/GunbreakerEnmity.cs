@@ -98,7 +98,7 @@ internal static class GunbreakerEnmity
                 continue;
 
             if (useArea && area is { } aoe)
-                best = IntentBuild.Gcd(aoe.Key, ActionTarget.Self);
+                best = ResolverResult.Execute(new(aoe.Key, ActionKind.Gcd, ActionLane.Gcd, ActionTarget.Self) { DungeonTrash = true });
             else if (canRanged && rangedInRange)
                 best = TargetedIntent(LightningShot, enemy.ObjectId);
             else if (canMelee && distance <= MeleeRange && frame.IsActionTargetReachable(KeenEdge.Key, enemy.ObjectId) == true)

@@ -38,15 +38,34 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
         session.RecordStep("Cycle SegmentedStateBar Running -> Paused -> Stopped -> Running", () =>
         {
             var svc = session.CombatRoutine;
+            var attack = session.Locate(MainWin, UiWidgetRole.PillToggle, idContains: "##proactive-attack");
+            var stop = session.Locate(MainWin, UiWidgetRole.StateSegment, idContains: "##state-stop").ExpectVisible();
+            var pill = attack.ExpectVisible();
+            Require(pill.Min.X >= stop.Max.X && pill.Min.Y == stop.Min.Y && pill.Max.Y == stop.Max.Y,
+                "Attack toggle must follow Stop on the same row with matching height");
+            var before = svc.IsProactiveAttackEnabled;
+            attack.ExpectChecked(before);
 
             session.Locate(MainWin, UiWidgetRole.StateSegment, idContains: "##state-pause").Click();
             Require(svc.IsEnabled && svc.IsPaused && !svc.IsStopped, "Expected Paused state");
 
             session.Locate(MainWin, UiWidgetRole.StateSegment, idContains: "##state-stop").Click();
             Require(!svc.IsEnabled && svc.IsStopped, "Expected Stopped state");
+            attack.Click();
+            attack.ExpectChecked(!before);
+            Require(svc.IsStopped && !svc.IsEnabled && svc.IsProactiveAttackEnabled == !before,
+                "Changing attack permission must not start the rotation");
 
             session.Locate(MainWin, UiWidgetRole.StateSegment, idContains: "##state-run").Click();
             Require(svc.IsEnabled && !svc.IsPaused && !svc.IsStopped, "Expected Running state");
+            attack.ExpectChecked(!before);
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(16);
+            session.CaptureWindow(MainWin, "06a_combat_attack_enabled.png");
+            attack.Click();
+            attack.ExpectChecked(before);
+            Require(session.Configuration.CombatRoutine.ProactiveAttackEnabled == before && svc.IsEnabled && !svc.IsPaused,
+                "Changing attack permission must not interrupt the running rotation");
         });
 
         session.RecordStep("Interact with Overview policy controls and capture overview", () =>
@@ -54,6 +73,7 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##combat-module-tabs-0").Click();
 
             var cr = session.Configuration.CombatRoutine;
+            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.proactive_attack")).ExpectCount(0); // 主动攻击
             var tripleBefore = cr.AllowTripleWeave;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.allow_triple_weave")).Click();
             Require(cr.AllowTripleWeave == !tripleBefore, "AllowTripleWeave did not flip");
@@ -71,7 +91,7 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
 
         session.RecordStep("Expand Developer tree nodes and capture developer tab", () =>
         {
-            session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##combat-module-tabs-2").Click();
+            session.Locate(MainWin, UiWidgetRole.Tab, label: App.Loc("combat.tab_dev")).Click();
 
             session.Locate(MainWin, UiWidgetRole.TreeNode, label: App.Loc("combat.dev_acr_info")).Click();
             session.Locate(MainWin, UiWidgetRole.TreeNode, label: App.Loc("combat.dev_runtime_state")).Click();

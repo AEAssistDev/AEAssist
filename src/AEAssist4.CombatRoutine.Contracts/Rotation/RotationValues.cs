@@ -217,7 +217,7 @@ public readonly record struct ActionIntent(
     // 允许在开怪倒计时最后 [0, CombatScheduler.PrePullLeadMs) 窗口内提交（默认 false，防止提前开怪）。
     bool PrePull = false)
 {
-    /// <summary>按迷宫小怪规则准入显式敌对目标，允许补到尚未进入本地敌人列表的怪。</summary>
+    /// <summary>迷宫小怪仇恨动作（含自身中心 AoE）。坦克自动拉怪独立于主动攻击开关；显式敌对目标按迷宫小怪规则准入。</summary>
     public bool DungeonTrash { get; init; }
     /// <summary>允许姿态或挑衅等能力技在 GCD 空闲时立即提交。</summary>
     public bool AllowIdleOgcd { get; init; }

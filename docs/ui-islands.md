@@ -16,11 +16,11 @@
 
 | 界面 | 作用 | 入口代码 |
 |---|---|---|
-| 状态胶囊 | 状态点 + 状态文字 + ACR 名 + 暂停/继续 + 停止 + 快捷 + 设置；可收成只剩状态与两个按钮的精简模式 | `Modules/CombatRoutine/Ui/StatusCapsule.cs` |
+| 状态胶囊 | 状态点 + 状态文字 + ACR 名 + 暂停/继续 + 停止 + 主动攻击 + 快捷 + 设置；精简模式保留状态、暂停/继续、停止与主动攻击 | `Modules/CombatRoutine/Ui/StatusCapsule.cs` |
 | 快捷面板 | 起手、当前时间轴、两块浮层的显隐、"调整位置"开关 | `StatusCapsule.cs`（经 `IslandFlyout`） |
 | 设置面板 | 循环 / 热键 / 外观 / 日志四页；搜索、已修改标记、单项恢复；左下角是主界面与宿主设置的开关 | `Modules/CombatRoutine/Ui/SettingsDrawer.cs`、`SettingRows.cs` |
 | 热键面板、开关面板 | 战斗浮层：一排 44 像素热键格；4×2 紧凑胶囊开关 | `Modules/CombatRoutine/Ui/RotationOverlayRenderer.cs` |
-| 主窗口 | 左导航 + 右内容；宿主设置和[更新日志](runtime-auto-update.md#主窗口更新日志)均为内嵌页，升级后首次打开显示增量，手动进入回看全部。版本卡片内按新增功能、功能优化、职业调整、问题修复分组，仅显示有内容的分类 | `Framework/Windows/MainWindow.cs`、`ConfigWindow.cs`、`ReleaseNotesPage.cs` |
+| 主窗口 | 首页和战斗循环页共用「运行 / 暂停 / 停止 / 主动攻击」胶囊栏，主动攻击独立切换并与状态胶囊同步，不在执行策略和 AI 控制中重复显示。左导航 + 右内容；宿主设置和[更新日志](runtime-auto-update.md#主窗口更新日志)均为内嵌页，升级后首次打开显示增量，手动进入回看全部。版本卡片内按新增功能、功能优化、职业调整、问题修复分组，仅显示有内容的分类 | `Framework/Windows/MainWindow.cs`、`ConfigWindow.cs`、`ReleaseNotesPage.cs` |
 | ACR 总览 | 更新日志、设置、热键、样式、独立面板；设置面板内嵌它的页 | `Modules/CombatRoutine/Ui/AcrHubWindow.cs` |
 
 以上路径都在 `src/AEAssist4/` 下。窗口之间"谁开谁关"集中在 `Framework/Windows/HostWindowSwitchboard.cs`。
