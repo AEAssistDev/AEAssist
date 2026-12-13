@@ -35,6 +35,15 @@ internal sealed class NinjaPolicy
 
     public void Reset() => _mudraGoal = MudraGoal.None;
 
+    public void Observe(ICombatFrame frame)
+    {
+        // 取消倒计时后双方仍脱战时宿主不再调度 GCD，不能等到下次结印才清理旧意图。
+        if (_mudraGoal != MudraGoal.None && frame.Encounter.InCombat != true
+            && frame.ExecutionWindow.PrePullOpenMs is not > 0 && frame.Encounter.CountdownRemainingMs is not > 0
+            && !FrameQuery.IsCurrentTargetInCombat(frame))
+            Reset();
+    }
+
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
     {
         if (!TryLevel(frame, out var level))
@@ -75,7 +84,8 @@ internal sealed class NinjaPolicy
         if (frame.Encounter.InCombat != true)
         {
             if (_mudraGoal == MudraGoal.Suiton && HasStatus(frame, MudraStatus)
-                && context.ReadBool(NinjaSettings.CountdownPull) && target is ({ IsBoss: true } or { IsDummy: true }))
+                && context.ReadBool(NinjaSettings.CountdownPull)
+                && target is { InCombat: true } and ({ IsBoss: true } or { IsDummy: true }))
                 return ContinuePrePullSuiton(frame, level, target, distance, hostile, 0);
             if (!HasStatus(frame, MudraStatus))
                 _mudraGoal = MudraGoal.None;

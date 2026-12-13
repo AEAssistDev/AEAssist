@@ -14,7 +14,7 @@ internal static class AstrologianDamage
 {
     private const long DotRefreshMs = 2400;
     private const long DotMovementRefreshMs = 7500;
-    private const long OpenerDivinationMs = 4500;
+    internal const long OpenerDivinationMs = 4500;
     private const long MinDotLifeFightEndMs = 12_000;
     private const long MinDotLifeDowntimeMs = 9_000;
     private const long HoldCardMaxWindowMs = 38_000;
@@ -139,6 +139,7 @@ internal static class AstrologianDamage
 
     public static ResolverResult Ogcd(
         ICombatFrame frame,
+        AstrologianStar star,
         byte level,
         AcrTimelineView timeline,
         long timelineNowMs)
@@ -159,6 +160,13 @@ internal static class AstrologianDamage
         var hasPartySupport = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true) > 0;
         var openerReady = target is not ({ IsBoss: true } or { IsDummy: true })
             || frame.Encounter.CombatElapsedMs is not (>= 0 and < OpenerDivinationMs);
+
+        if (star.Linked)
+        {
+            var openerDelay = openerReady ? 0 : OpenerDivinationMs - (frame.Encounter.CombatElapsedMs ?? 0);
+            if (AstrologianStar.Preplace(frame, timeline, timelineNowMs, Math.Max(divinationCd, openerDelay)) is { } placement)
+                return placement;
+        }
 
         var shouldDivination = !frame.BurstDisabled
             && divinationReady
@@ -213,7 +221,9 @@ internal static class AstrologianDamage
         var shouldDraw = drawReady && !hasUnspentOffensiveCard;
 
         ResolverResult? detonateResult = null;
-        if (!frame.AoeDisabled && ShouldDetonateEarthlyStar(
+        if (!star.Linked && !frame.AoeDisabled && star.GiantRemainingMs is > 0 and { } remaining
+            && ShouldDetonateEarthlyStar(
+                remaining,
                 frame,
                 timeline,
                 timelineNowMs,
@@ -223,17 +233,17 @@ internal static class AstrologianDamage
                 fightRemainingMs,
                 nextDowntimeInMs))
         {
-            detonateResult = AstrologianHealing.TryDetonateEarthlyStar(frame, allowImmatureEmergency: true);
+            detonateResult = star.TryDetonate(frame);
         }
 
         Vector3? starLocation = null;
-        if (!frame.AoeDisabled
-            && AstrologianHealing.CanPlaceEarthlyStar(frame)
+        if (!star.Linked && !frame.AoeDisabled
+            && AstrologianStar.CanPlace(frame)
             && fightRemainingMs >= 4_000
             && nextDowntimeInMs >= 4_000
             && ShouldPlaceEarthlyStarForDamage(frame, timeline, timelineNowMs, fightRemainingMs))
         {
-            starLocation = ResolveStarLocation(frame, in target);
+            starLocation = AstrologianStar.TargetPosition(frame, star.WaitOnTrash);
         }
 
         var ctx = new OgcdContext(
@@ -323,6 +333,7 @@ internal static class AstrologianDamage
     }
 
     private static bool ShouldDetonateEarthlyStar(
+        long starRemaining,
         ICombatFrame frame,
         AcrTimelineView timeline,
         long timelineNowMs,
@@ -332,22 +343,8 @@ internal static class AstrologianDamage
         long fightRemainingMs,
         long nextDowntimeInMs)
     {
-        var self = frame.Player.ObjectId;
-        var giantRemaining = FrameQuery.OwnedStatusRemaining(frame, self, GiantDominanceStatus);
-        var earthlyRemaining = FrameQuery.OwnedStatusRemaining(frame, self, EarthlyDominanceStatus);
-        if (giantRemaining is null && earthlyRemaining is null)
-            return false;
-
-        if (fightRemainingMs <= 2_500 || nextDowntimeInMs <= 2_500)
+        if (fightRemainingMs <= 2_500 || nextDowntimeInMs <= 2_500 || starRemaining <= 2_000)
             return true;
-
-        // 真机：GiantDominance (1248) 10s；模拟世界：EarthlyDominance (1224) 20s 后段 (<=10s) 为巨星阶段。
-        var inGiantPhase = giantRemaining is not null || earthlyRemaining <= GiantDominanceDurationMs;
-        var starRemaining = giantRemaining ?? earthlyRemaining ?? 0;
-        if (starRemaining <= 2_000)
-            return true;
-        if (!inGiantPhase)
-            return false;
 
         // 若未来 8s 内有时间轴/读条团伤且巨星在伤害落地后仍不会过期，则留到吃伤后再炸掉这口 720 威力群抬。
         if (!divinationActive
@@ -359,17 +356,6 @@ internal static class AstrologianDamage
         }
 
         return divinationActive || hasPartySupport || starRemaining <= 3_500 || nextBurstInMs > 12_000;
-    }
-
-    private static Vector3? ResolveStarLocation(ICombatFrame frame, in EntitySnapshot target)
-    {
-        if (target.PositionYalms is { } targetPos && Geometry.IsFinite(targetPos)
-            && FrameQuery.HitboxDistanceYalms(frame.Player, target) is { } dist && dist <= HealRange)
-        {
-            return targetPos;
-        }
-
-        return frame.Player.PositionYalms is { } selfPos && Geometry.IsFinite(selfPos) ? selfPos : null;
     }
 
     private static long EstimateNextBurstInMs(

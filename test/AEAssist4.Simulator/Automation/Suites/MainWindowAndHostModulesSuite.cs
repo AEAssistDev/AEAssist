@@ -17,11 +17,46 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
         session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
         session.StepFrame(2);
 
-        session.RecordStep("Home dashboard is visible on startup", () =>
+        session.RecordStep("Upgrade shows only new releases once; manual history includes older versions", () =>
+        {
+            session.StepFrame(18);
+            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_since", "1.0.1", "1.0.3")).ExpectVisible(); // 升级范围
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "release-notes-1.0.3").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "release-notes-1.0.2").ExpectCount(1);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "release-notes-1.0.1").ExpectCount(0);
+            Require(session.Configuration.LastSeenReleaseVersion == "1.0.3", "Displayed notes must be acknowledged");
+            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_feature")).ExpectVisible(); // 新增功能
+            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_job")).At(0).ExpectVisible(); // 职业调整
+            session.Locate(MainWin, UiWidgetRole.Text, label: App.Loc("main.release_notes_fix")).At(0).ExpectVisible(); // 问题修复
+            session.CaptureWindow(MainWin, "00_release_notes.png");
+
+            session.MainWindow.IsOpen = false;
+            session.MainWindow.OnClose(); // MockWindowHost 不派发窗口生命周期事件。
+            session.StepFrame(2);
+            session.MainWindow.IsOpen = true;
+            session.StepFrame(3);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("main.release_notes")).Click(); // 更新日志
+            session.StepFrame(3);
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "release-notes-1.0.1").ExpectCount(1);
+            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.home")).Click(); // 首页
+            session.StepFrame(18);
+        });
+
+        session.RecordStep("Home dashboard is visible after closing release notes", () =>
         {
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-quick-actions").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-system-health").ExpectVisible();
+            var attack = session.Locate(MainWin, UiWidgetRole.PillToggle, idContains: "##proactive-attack");
+            var before = session.CombatRoutine.IsProactiveAttackEnabled;
+            attack.ExpectChecked(before);
+            attack.Click();
+            attack.ExpectChecked(!before);
+            attack.Click();
+            attack.ExpectChecked(before);
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(16);
             session.CaptureWindow(MainWin, "01_home_dashboard.png");
 
             // 主窗导航底栏的按钮把右侧切到宿主设置页，再点一次回到模块页
@@ -152,6 +187,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             // 设置页分成了五张卡片，比默认窗口高：把主窗口拉高到一屏放得下，最后一张卡片里的开关才在可见范围内。
             session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
             session.StepFrame(12);
+
+            session.Locate(MainWin, UiWidgetRole.SliderInt, label: App.Loc("config.dock_icon_size")).SetSlider("64"); // 悬浮图标大小
+            Require(session.Configuration.DockIconSize == 64, "Dock icon size did not change");
+            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("config.dock_icon_reset")).Click(); // 重置大小
+            Require(session.Configuration.DockIconSize == 48, "Dock icon size did not reset to 48");
+            session.CaptureWindow(MainWin, "06a_dock_icon_size.png");
 
             // 最后两张卡片在一屏之外：把鼠标放到内容区上滚轮滚到底（走的就是 UiScroll 的平滑滚动）。
             var mainWin = session.RequireWindow(MainWin);

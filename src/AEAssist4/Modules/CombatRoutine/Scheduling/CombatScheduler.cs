@@ -105,6 +105,8 @@ public sealed class CombatScheduler
     internal long ActivePlanProgressSequence => _plan.ActivePlan?.ProgressSequence ?? 0;
     public ExecutionWindow LastWindow { get; private set; }
     public PriorityRequestHistory PriorityRequestHistory => _priority.History;
+    // 时间轴在本帧结算前读取账本，不能借用上帧回调已过期的切片。
+    internal ExecutionHistory TimelineHistory => _attempts.Snapshot();
     public ContractExecutionResult LastResult { get; private set; }
 
     // 最近一次包侧视图对应的帧（含窗口与两份历史），供帧间命名流程（UI/热键/timeline 触发）复用。
@@ -154,8 +156,11 @@ public sealed class CombatScheduler
     }
 
     public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation)
+        => SubmitPriorityRequest(template, ownerSession, epoch, source, frame, host, rotation, allowIdleOgcd: false);
+
+    internal PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation, bool allowIdleOgcd)
     {
-        var result = SubmitPriorityRequestCore(template, ownerSession, epoch, source, frame, host, rotation);
+        var result = SubmitPriorityRequestCore(template, ownerSession, epoch, source, frame, host, rotation, allowIdleOgcd);
         // 统一在此处记录被拒日志，覆盖全部请求入口（见 SchedulerDiagnostics.LogRequestRejected）。
         _diagnostics.LogRequestRejected(template.SourceKey, template.ActionKey.Value, result.Outcome, result.Reason, frame.Header.SampledAtMs);
 
@@ -163,14 +168,14 @@ public sealed class CombatScheduler
     }
 
     // 仅校验帧管线停机与 epoch 一致性；身份/模板/目录/容量校验在门面完成。
-    private PriorityRequestResult SubmitPriorityRequestCore(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation)
+    private PriorityRequestResult SubmitPriorityRequestCore(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation, bool allowIdleOgcd)
     {
         if (_stopped) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
         if (!ReferenceEquals(rotation, _resolvers.Owner) && _priority.Session != rotation.SessionKey)
             _priority.Session = rotation.SessionKey;
         if (epoch != _epoch)
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
-        return _priority.SubmitCore(template, ownerSession, epoch, source, ApplyActionToggles(frame), host, rotation);
+        return _priority.SubmitCore(template, ownerSession, epoch, source, ApplyActionToggles(frame), host, rotation, allowIdleOgcd);
     }
 
     internal PriorityRequestResult CancelPriorityRequest(RequestId requestId, PackageSessionKey ownerSession, long nowMs)
@@ -453,7 +458,8 @@ public sealed class CombatScheduler
         DutyAction,
         Plan,
         HighRequest,
-        Resolver
+        Resolver,
+        Pull
     }
 
     private FrameDecision SelectIntent(in CombatFrame frame, in CombatFrame packageFrame, ExecutionHostState hostState,
@@ -570,15 +576,15 @@ public sealed class CombatScheduler
         if (high is not null)
             return new(high.Intent, DecisionSource.HighRequest, high, false);
 
+        // 固定序列等待时保留后续步骤的资源。已为 GCD 让位的计划动作仍可在本帧提交。
+        if (_plan.ActivePlan is { State: PlanState.Active, AllowResolverFallback: false })
+            return deferredPlanIntent is { } pending ? new(pending, DecisionSource.Plan, null, false) : default;
+
         // 玩家与当前目标均未进战时，只开放主动开怪队列。倒计时期间改由常规队列提交显式声明的预拉动作。
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
         var pullOnly = !playable && !countdownRunning;
-        // 脱战且没有倒计时时默认连 Pull 队列也不跑：只选中敌对目标不该立刻出招，
-        // 要等倒计时开始（预拉/开怪窗口）或真正进战。需要脱战预铺/自动开怪的包由宿主开关显式放行。
-        // 没有配置对象（`settings == null`，如纯调度器夹具）时沿用旧行为，避免把"未接配置"误当成"用户关闭"。
-        var outOfCombatActionsBlocked = pullOnly && _settings?.AllowOutOfCombatActions == false;
-        if (rotation is null || outOfCombatActionsBlocked || pullOnly && _plan.State == PlanState.Active)
+        if (rotation is null || pullOnly && _plan.State == PlanState.Active)
             return default;
         var (intent, stopFrame) = _resolvers.Resolve(
             rotation,
@@ -586,6 +592,7 @@ public sealed class CombatScheduler
             _epoch,
             LastWindow,
             pullOnly: pullOnly,
+            allowProactiveAttack: _settings?.ProactiveAttackEnabled == true,
             prePullOnly: !playable && countdownRunning,
             castGate: castGate);
         if (stopFrame)
@@ -594,7 +601,7 @@ public sealed class CombatScheduler
         {
             if (!playable && countdownRunning && !IsPrePullAllowed(intent.Value, LastWindow))
                 return default;
-            return new(intent, DecisionSource.Resolver, null, false);
+            return new(intent, pullOnly ? DecisionSource.Pull : DecisionSource.Resolver, null, false);
         }
         // resolver 链没给出动作：把刚才给 GCD 让位的那一步交出去。这一帧它只是排在 GCD 后面，没有被丢掉。
         return deferredPlanIntent is { } deferred ? new(deferred, DecisionSource.Plan, null, false) : default;
@@ -789,9 +796,14 @@ public sealed class CombatScheduler
             castDeferred = true;
             return default;
         }
-        if (!manual && frame.AoeDisabled &&
-            CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, frozen.ActualId) == ContractErrorCode.AoeDisabled)
-            return Fail(ContractErrorCode.AoeDisabled, intent);
+        // 冻结后再按实际技能复核：自身准备技可能已变为造成范围伤害的替换技。
+        var preparationOnly = decision.Source == DecisionSource.Pull && _settings?.ProactiveAttackEnabled != true;
+        if (!manual && (frame.AoeDisabled || preparationOnly))
+        {
+            var rejection = CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, frozen.ActualId, preparationOnly);
+            if (rejection != ContractErrorCode.None)
+                return Fail(rejection, intent);
+        }
         // 手动候选在同一调用栈内已实时验证，暂时不可用时选择器会继续看其他动作。
         var liveError = manual ? ContractErrorCode.None : host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
         if (liveError != ContractErrorCode.None)

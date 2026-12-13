@@ -7,7 +7,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <summary>
 /// 共享 <see cref="TimelineDocumentValidator"/> 的 schema v4 校验测试：
 /// 覆盖合法 v4 文档、拒绝 v3 及更早版本、encounter/job 双格式、坏 JSON、未知顶层字段、
-/// 以及 <c>phase</c> / <c>entity</c> / <c>statusByDataId</c> / <c>sourceStatus</c> / <c>event.actorDataId</c> 新条件。
+/// 以及 <c>phase</c> / <c>entity</c> / <c>statusByDataId</c> / <c>sourceStatus</c> / <c>event.actorDataId</c> 新条件，
+/// 和策略树 <c>scope</c> / <c>confirmed</c> 的可满足形状。
 /// </summary>
 public sealed class TimelineDocumentValidatorTests
 {
@@ -178,6 +179,194 @@ public sealed class TimelineDocumentValidatorTests
             """;
 
         TimelineDocumentValidator.Validate(json, "bard.job.json", requireAcrId: true);
+    }
+
+    [Fact]
+    public void AcceptsPhaseBoundScopeAndConfirmationThatImmediatelyFollowsItsCommand()
+    {
+        const string json = """
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "ai.mch",
+              "encounterId": "m10s",
+              "schedule": {
+                "lengthMs": 600000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [ { "id": "p1" } ]
+                }
+              },
+              "root": {
+                "kind": "sequence",
+                "children": [
+                  {
+                    "kind": "scope",
+                    "timeoutMs": 4000,
+                    "holdBurst": true,
+                    "phaseBound": true,
+                    "children": [
+                      {
+                        "kind": "action",
+                        "actions": [ { "kind": "command", "name": "mit.party.tactician" } ]
+                      },
+                      { "kind": "confirmed", "actionKey": "tactician" }
+                    ]
+                  }
+                ]
+              }
+            }
+            """;
+
+        // 内联 schedule 的阶段图即证明；显式声明 true 同样成立。
+        TimelineDocumentValidator.Validate(json, "confirmed.job.json", requireAcrId: true);
+        TimelineDocumentValidator.Validate(json, "confirmed.job.json", requireAcrId: true, encounterHasPhaseGraph: true);
+
+        // 作用域内再包一层有序 sequence 仍满足“在 scope 内并紧跟目标 action”。
+        const string nested = """
+            {
+              "schemaVersion": 4,
+              "acrId": "ai.mch",
+              "root": {
+                "kind": "sequence",
+                "children": [
+                  {
+                    "kind": "scope",
+                    "timeoutMs": 4000,
+                    "children": [
+                      {
+                        "kind": "sequence",
+                        "children": [
+                          {
+                            "kind": "action",
+                            "actions": [ { "kind": "command", "name": "mit.party.tactician" } ]
+                          },
+                          { "kind": "confirmed", "actionKey": "tactician" }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+            """;
+        TimelineDocumentValidator.Validate(nested, "confirmed-nested.job.json", requireAcrId: true);
+    }
+
+    [Fact]
+    public void RejectsConfirmationOutsideScopeOrWithoutItsTargetActionImmediatelyBefore()
+    {
+        static void AssertRejected(string root, string expected)
+        {
+            var json = $$"""
+                { "schemaVersion": 4, "acrId": "ai.mch", "root": {{root}} }
+                """;
+            var error = Assert.Throws<FormatException>(
+                () => TimelineDocumentValidator.Validate(json, "confirmed-shape.json"));
+            Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+        }
+
+        // 作用域外没有超时与阶段边界，确认无法归属到本次尝试。
+        AssertRejected(
+            """
+            { "kind": "sequence", "children": [
+              { "kind": "action", "actions": [ { "kind": "command", "name": "mit.party.tactician" } ] },
+              { "kind": "confirmed", "actionKey": "tactician" }
+            ] }
+            """,
+            "inside a scope");
+
+        // 中间隔着别的节点：确认与目标 action 不是同一次紧邻尝试。
+        AssertRejected(
+            """
+            { "kind": "scope", "timeoutMs": 4000, "children": [
+              { "kind": "action", "actions": [ { "kind": "command", "name": "mit.party.tactician" } ] },
+              { "kind": "delay", "durationMs": 100 },
+              { "kind": "confirmed", "actionKey": "tactician" }
+            ] }
+            """,
+            "immediately follow");
+
+        // 作用域首个子节点没有可确认的目标 action。
+        AssertRejected(
+            """
+            { "kind": "scope", "timeoutMs": 4000, "children": [
+              { "kind": "confirmed", "actionKey": "tactician" },
+              { "kind": "action", "actions": [ { "kind": "command", "name": "mit.party.tactician" } ] }
+            ] }
+            """,
+            "immediately follow");
+
+        // 只有命令会记录可匹配的动作尝试；setting/hotkey 不能作为确认目标。
+        AssertRejected(
+            """
+            { "kind": "scope", "timeoutMs": 4000, "children": [
+              { "kind": "action", "actions": [ { "kind": "setting", "mutationKey": "burst.on" } ] },
+              { "kind": "confirmed", "actionKey": "tactician" }
+            ] }
+            """,
+            "immediately follow");
+
+        // 并行分支不保证 action 先于确认推进。
+        AssertRejected(
+            """
+            { "kind": "scope", "timeoutMs": 4000, "children": [
+              { "kind": "parallel", "mode": "WaitAll", "children": [
+                { "kind": "action", "actions": [ { "kind": "command", "name": "mit.party.tactician" } ] },
+                { "kind": "confirmed", "actionKey": "tactician" }
+              ] }
+            ] }
+            """,
+            "parallel");
+    }
+
+    [Fact]
+    public void RejectsPhaseBoundScopeWithoutEncounterPhaseGraph()
+    {
+        const string withoutSchedule = """
+            {
+              "schemaVersion": 4,
+              "acrId": "ai.mch",
+              "root": {
+                "kind": "scope",
+                "timeoutMs": 4000,
+                "phaseBound": true,
+                "children": [ { "kind": "delay", "durationMs": 100 } ]
+              }
+            }
+            """;
+
+        // 调用方明确知道配套副本轴没有阶段图。
+        var error = Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(
+            withoutSchedule, "phasebound.job.json", requireAcrId: true, encounterHasPhaseGraph: false));
+        Assert.Contains("phaseGraph", error.Message, StringComparison.Ordinal);
+
+        const string withScheduleWithoutGraph = """
+            {
+              "schemaVersion": 4,
+              "acrId": "ai.mch",
+              "schedule": { "lengthMs": 60000 },
+              "root": {
+                "kind": "scope",
+                "timeoutMs": 4000,
+                "phaseBound": true,
+                "children": [ { "kind": "delay", "durationMs": 100 } ]
+              }
+            }
+            """;
+
+        // 内联 schedule 没有 phaseGraph 时由校验器自行判定并拒绝。
+        error = Assert.Throws<FormatException>(
+            () => TimelineDocumentValidator.Validate(withScheduleWithoutGraph, "phasebound.job.json"));
+        Assert.Contains("phaseGraph", error.Message, StringComparison.Ordinal);
+
+        // 不声明 phaseBound 的作用域不要求阶段图；未知上下文不额外拒绝。
+        var unbound = withScheduleWithoutGraph.Replace(
+            "\"phaseBound\": true", "\"phaseBound\": false", StringComparison.Ordinal);
+        TimelineDocumentValidator.Validate(unbound, "phasebound.job.json");
+        TimelineDocumentValidator.Validate(withoutSchedule, "phasebound.job.json");
+        TimelineDocumentValidator.Validate(
+            withoutSchedule, "phasebound.job.json", requireAcrId: true, encounterHasPhaseGraph: true);
     }
 
     [Theory]
@@ -414,5 +603,51 @@ public sealed class TimelineDocumentValidatorTests
             }
             """;
         Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(occurrenceOutOfRange, "bad-occurrence.json"));
+    }
+
+    [Fact]
+    public void EncounterActionIdVariantsRoundTripAndRejectInvalidAliases()
+    {
+        const string valid = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "schedule": {
+                "lengthMs": 600000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1", "events": [
+                      { "id": "branch", "offsetMs": 1000, "actionId": 10, "actionIds": [11, 12], "kind": "mechanic" }
+                    ] }
+                  ]
+                }
+              }
+            }
+            """;
+
+        TimelineDocumentValidator.Validate(valid, "variants.json");
+        using var document = JsonDocument.Parse(valid);
+        var schedule = TimelineScheduleReader.Read(document.RootElement.GetProperty("schedule"), "variants.json");
+        var variant = Assert.Single(schedule.PhaseGraph!.Phases[0].Events);
+        Assert.Equal(new uint[] { 11, 12 }, variant.ActionIds);
+        Assert.True(variant.MatchesActionId(10));
+        Assert.True(variant.MatchesActionId(11));
+        Assert.False(variant.MatchesActionId(13));
+
+        var withoutAliases = valid.Replace(", \"actionIds\": [11, 12]", "", StringComparison.Ordinal);
+        using var legacyDocument = JsonDocument.Parse(withoutAliases);
+        var legacySchedule = TimelineScheduleReader.Read(legacyDocument.RootElement.GetProperty("schedule"), "legacy.json");
+        Assert.NotEqual(TimelineScheduleHash.Of(legacySchedule), TimelineScheduleHash.Of(schedule));
+        var reversed = valid.Replace("[11, 12]", "[12, 11]", StringComparison.Ordinal);
+        using var reversedDocument = JsonDocument.Parse(reversed);
+        var reversedSchedule = TimelineScheduleReader.Read(reversedDocument.RootElement.GetProperty("schedule"), "reversed.json");
+        Assert.Equal(TimelineScheduleHash.Of(schedule), TimelineScheduleHash.Of(reversedSchedule));
+
+        foreach (var aliases in new[] { "[0]", "[10]", "[11, 11]", "[\"11\"]" })
+        {
+            var invalid = valid.Replace("[11, 12]", aliases, StringComparison.Ordinal);
+            Assert.Throws<FormatException>(() => TimelineDocumentValidator.Validate(invalid, "bad-variants.json"));
+        }
     }
 }

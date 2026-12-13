@@ -19,9 +19,9 @@
 | 2 | 人工/AI 写 `specs/<分类>/<slug>.phases.json` | **唯一需要判断的产物**：阶段名、每阶段 rationale、`start` 锚点、`transitions[]` 触发条件。规范见下方「阶段规格 schema」 |
 | 3 | `Timeline.Validator compose-encounter --analysis <analysis.json> --phase-spec <phases.json> --out <slug>.encounter.json` | 纯机械合成：按每场日志各自的阶段边界切事件、相对新阶段锚点重排偏移、合成 syncPoints/窗口、跑 L1+L2 后才落盘 |
 
-阶段锚点必须**取“新阶段开场的那个技能读条”**，并让同一技能同时充当上一阶段的转移条件——运行时进入新阶段会重置阶段时钟，这样时间轴偏移与转移时刻严格同源，不会整段提前或滞后。`atMs` 锚点会就近吸附 5s 内的已有事件（`toleranceMs` 可调），所以不必手算时间。
+一般以新阶段开场的真实读条为零点。若旧 Boss 的退场取决于输出，且与下个读条间存在空档，则先用独立转场节点结束旧阶段，保留已经发生的跨段结算。禁止从开战时间或全场击杀速度推断退场。`atMs` 只用于离线定位（默认吸附 5s 内的已有事件）。
 
-跨场观测落在不同阶段的事件（多数派 <100%）会记入 `unresolved[].kind == "straddling-phase-boundary"`，按多数派归入对应阶段，少数派观测丢弃。
+先按每场实际边界切段，再按阶段内的技能序号对齐、按局部时长分桶。保留因早退而在部分场次不可见的尾段机制，标记 `skippable`。同步点只选观测到 `begincast` 的稳定事件，`cast`/伤害结算不能替代读条。旧分析缺乏 `castStarts` 和 `targetability`，请重新 analyze。
 
 `specs/` 是作者输入，随仓库保存以便复核阶段划分依据；它不参与运行时加载。
 
@@ -34,7 +34,38 @@
 }
 ```
 
-已按本流程重做并全量通过的案例：`specs/ultimate/uwu.phases.json`（7 阶段：风 / 火 / 土 / 转场 LB3 / 一运 / 二运 / 三运）+ `specs/ultimate/uwu.names.json`，合成的 `uwu.encounter.json` 跑 `validate --level=all` 五级全过。
+### 全量独立回放
+
+每个日志段都有同名 `*.replay.json`。将各组报告按 `--reports` 分批缓存为 `<缓存根>/<slug>/<报告码>_<战斗号>.json`（也支持平铺到缓存根）。原始缓存不入库。下面命令只读缓存，缺样本或任一轨迹不符就停止。输出放在 `artifacts/timeline-gen/replays/`。
+
+```powershell
+python acr/config/timelines/tools/replay-baselines.py --cache-dir artifacts/timeline-gen/migration
+python acr/config/timelines/tools/replay-baselines.py --cache-dir artifacts/timeline-gen/migration --set holdout m9s m12s
+```
+
+默认跑所有非空样本组，先原样回放，再逐个屏蔽主读条。`--normal-only` 只跑原样，`--joined-only` 只查 M12S 连续路径。M12S 将 104、105 分别回放以检查前半和检查点重开，再按组内顺序配对、重编号演员、串接两段真实读条以检查连续路径。拼接不是同场击杀，不计入实战样本；不推断中场时长。当前结果和局限见[汇总](../_baseline/reports/summary.md)。
+
+#### 单本示例（UWU：7 个主阶段 + 3 个退场节点）
+
+作者另写 `specs/ultimate/uwu.replay.json`，从原始日志指定有序的 `boundaries`（开场、真实读条、读条前最后退场、备用读条）和已核实的 `dataIds`。不得从待测轴生成回放输入。`fights` 为合成集；`holdout` 用于检查快慢、延长和异常路径；一旦依其结果调整条件，需用未参与调整的 `confirmation` 再验证。按各组 `报告码_战斗号` 转成 `报告码:战斗号` 用 `analyze-encounter --reports` 分组缓存，禁止把验证集并入合成数据。
+
+```powershell
+$cli = 'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll'
+$oracle = 'acr/config/timelines/tools/specs/ultimate/uwu.replay.json'
+$enc = 'acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json'
+dotnet $cli validate --level=all --encounter $enc
+if ($LASTEXITCODE) { throw 'validation failed' }
+foreach ($set in 'training','holdout','confirmation') {
+    $cache = if ($set -eq 'training') { 'artifacts/timeline-gen/cache' } else { 'artifacts/timeline-gen/uwu-holdout' }
+    foreach ($drop in 0,11103,11517,11122,11143,11596,11597) {
+        dotnet $cli replay-encounter --encounter $enc --oracle $oracle --cache-dir $cache --set $set `
+            --drop-first-cast $drop --json "artifacts/timeline-gen/uwu-$set-$drop.json"
+        if ($LASTEXITCODE) { throw "replay failed: $set / $drop" }
+    }
+}
+```
+
+正常与逐一漏读条轨迹都须满足阶段顺序完全一致、入段时间及初始阶段时钟各误差 ≤500ms。`--drop-first-cast` 只屏蔽追踪器输入，不删除判据中的原始锚点；备用读条允许迟入段，但必须恢复正确的时钟。L5 是合成轨迹，回放是事件投影，两者都不能代替实机核查对象表、退场帧 HP 和读条可见性。最后按新哈希重生成并验证配套职业轴。
 
 ### 阶段规格 schema（`specs/<分类>/<slug>.phases.json`）
 
@@ -47,18 +78,88 @@
   "notes": "整份划分的整体说明",
   "phases": [
     { "id": "p1", "name": "P1 风神 迦楼罗", "rationale": "为什么这些内容属于本阶段",
-      "transitions": [ { "to": "p2", "trigger": { "kind": "ability-cast", "actionId": 11103, "bnpcNameId": 8730 }, "priority": 0 } ] },
+      "transitions": [ { "to": "p2", "trigger": { "kind": "ability-cast", "actionId": 11103 }, "priority": 2 },
+                       { "to": "p2", "trigger": { "kind": "ability-cast", "actionId": 11102 }, "entryOffsetMs": 7282 } ] },
     { "id": "p2", "name": "P2 火神 伊弗利特", "rationale": "...",
       "start": { "actionId": 11103, "occurrence": 1 },
-      "transitions": [ { "to": "p3", "trigger": { "kind": "ability-cast", "actionId": 11517, "bnpcNameId": 8727 } } ] }
+      "transitions": [] }
   ]
 }
 ```
 
 - `start`：`{actionId, occurrence}` 或 `{atMs, toleranceMs}`；首阶段可省略（锚点 0）。
-- `trigger`：`ability-cast` / `action-effect` / `action-sync` 支持 `actionId`（+ `bnpcNameId` 过滤来源 NPC）、`hp-below` 支持 `hpPercent`、`targetable-changed` 支持 `targetable`，均受最大嵌套深度 16 限制。
-- `trigger.occurrence`：**第 N 次读条/判定**才触发（进入当前阶段起计数，默认 1）。同一技能在一个副本里多次出现、而阶段边界只对应其中某一次时用它，例如 UCoB 的 `9917` 第 2 次进 P3、`9942` 第 4 次进 P4。合成器会为 `occurrence > 1` 的转移自动补一条时间兜底 `any[ cast(#N), time(目标锚点 + 5s) ]`，避免观测缺失时状态机永远卡在旧阶段；运行时 `EncounterPhaseTracker` 按阶段内累计计数判定。
+- `start.retirementGameId` 配合 `actionId` 定位该读条前的退场，`windowGameId` 从指定 FFLogs 演员的边沿提取阶段内停手窗。运行时使用独立核实的 `entityDataId` 或 `bnpcNameId`，绝不能把 FFLogs gameID 当作名称 ID。`all` 中同过滤器的 `hp-below` 与 `targetable-changed:false` 必须由同一实例满足，低血量本身不切 P。
+- 多目标用 `windowGameIds` 取全部指定演员都不可选中的交集，不与 `windowGameId` 混填。`[]` 表示缺少可靠边沿，不推断停手窗。短暂离场也可能是零血（TEA），用外层 `all(time, all(hp-below, targetable-changed))` 限制最早退场，时间到达本身不能切段；保留内层同实例判断。
+- `trigger.occurrence` 是当前阶段内第 N 次读条/判定（默认 1），与用于离线定位的 `start.occurrence` 区分；两者都只是阶段内位置，不是机制身份。没有隐式定时兜底；`priority` 高者优先，同优先级按声明顺序。只在已确认的固定转场使用显式 `time`。备用边的 `entryOffsetMs` 是命中时目标阶段已流逝的时间，不是延迟执行；使用新字段需同步升级宿主和校验器。
 - 阶段数、`initialPhaseId` 由数组顺序推断（`phases[0]` 为初始阶段）。
+
+## 双轴试点：把职业决策绑定到副本机制
+
+副本轴描述发生的事；职业策略只描述本职业何时等待、何时放弃、如何响应。`generate-job` 仍然生成通用草案；`compose-job` 从人工审过的策略合成，**不会自动移植旧脚本**。下面命令只写工作区，不发布。新节点要求同步升级宿主和校验器。
+
+```powershell
+$tools = 'acr/config/timelines/tools'
+$out = 'artifacts/strategy'
+$cli = 'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll'
+$enc = 'acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json'
+# 可选：只统计本地导出，源数据与报告均不进仓库。默认七个场地，固定数据快照有预期计数。
+python -B "$tools/audit-legacy.py" --meta ../AEAssist3.CloudTriggerline.json --links ../AEAssist3.CloudTriggerlineLinkData.json --out "$out/legacy.json"
+python -B "$tools/test_audit_legacy.py"
+dotnet $cli audit-mechanics --encounter-file $enc --out "$out/audits/m10s.json"
+foreach ($job in 'mch','bard') {
+    dotnet $cli compose-job --encounter-file $enc --strategy "$tools/specs/savage/m10s.$job.strategy.json" --out "$out/m10s.$job.job.json"
+    if ($LASTEXITCODE) { throw 'compose-job failed' }
+    dotnet $cli validate --level=all --encounter $enc --job "$out/m10s.$job.job.json" --acr-dir Output/Debug/ACR --json "$out/$job.validation.json"
+    if ($LASTEXITCODE) { throw 'validation failed' }
+}
+```
+
+`audit-mechanics` 逐条输出 `references`（`eventId`、`offsetMs`、`isResolvable`、失败分类 `failure`）与 `gaps`；`compose-job` 把每个 `mechanicWindow` 解析成 `evidence.bindings`（`reference`、`eventId`、`skippable`、`fromMs`、`untilMs`）并写入 `encounterHash`。这两条命令只证明“按当前副本轴内容解析到这条事件”，不证明跨版本语义稳定。
+
+1. **旧需求与新机制分开盘点。** 把旧轴当玩家意图线索：先写清目标与成功标准，再找当前机制、动作与可观测事实的映射。`audit-legacy.py` 只解析数据，不执行脚本、旧正则或自定义类型；按场地比较读条 ID 或名称，重复候选、无候选、复合表达式分别复核；仅名缺口用摘要定位，类型统计保留类型标识；死亡重置、死亡停用和显式团灭分开统计。证据如何定级、未观测信号如何处理见下节「证据等级与报告口径」。`audit-mechanics` 只审查现有副本轴内可引用的事件；它没有缺口不等于覆盖了所有旧需求。
+2. **先绑定再展开。** 在 v4 职业树中用 `mechanicWindow` 引用 `phaseId + actionId`，重复出现时必须加从 1 起的 `occurrence`（按阶段内起点、结算排序，同时同结算拒绝）。`anchor` 为 `start` 或 `impact`；`offsetMs` 可负，`widthMs` 必须正，最终窗口不能跨入上一阶段。`occurrence` 是阶段内按时间排序的第 N 个候选位置，不是机制身份：插入、删除或改 ID 都可能让它改指另一事件。无序号且候选多、序号越界、同刻不可区分或归属矛盾时 `compose-job` 失败，诊断给出候选与范围；更新后若无法证明语义连续，标“无法证明”，不按时间或次序猜替代。每次副本轴更新都重编译并复核 `evidence.bindings` 的序号、事件、窗口、`skippable` 和 `encounterHash`。
+3. **按动态阶段时钟判断。** 展开为 `PhaseId`、阶段内 `[fromMs, untilMs)` 与可选 `when` 同帧满足。窗口失效不补发，也不会让后继动作自动跳过等待；独立机制用并行分支，不串在可跳过的尾段后。`scope` 按进入帧起算 `timeoutMs`，到期或 `phaseBound` 换段时丢弃剩余子树，继续外层；成功后才应执行的动作必须放在作用域**内部**。`holdBurst` 仅在等待期间叠加禁用，不写玩家开关，不撤销已经发出的请求。显式跨段时省略 `phaseBound`，必须保留超时。
+4. **确认发生，不推断因果。** `confirmed` 必须位于作用域内，并紧跟在派发该命令的 `action` 节点之后；并行分支里或隔了其他节点的确认无法归属到具体尝试，校验直接拒绝。运行时等待进入后本人同一个 attempt 的 `Submitted → Confirmed` 与指定 `actionKey`，不认旧提交的迟到确认；历史被挤出容量（`CutoffMs` 覆盖等待段）时报“无法判定”，不算成功也不算普通未确认。调度结算晚于时间轴，通常下一帧才可见。它证明动作发生，不证明是哪条命令导致的。没有确认不能重发或当作成功。L5 区分独立纯阶段窗后首条作用域命令的派发接受、确认次数、未确认超时和抑制帧数。复杂树与复合守卫仍须专门的分支测试。
+
+### 证据等级与报告口径
+
+历史轴只是需求线索，不是事实来源。每条候选意图先写清目标（等待什么、放弃什么、响应什么、成功标准），再找当前的机制、动作与可观测事实；映射不成立时改目标或标未支持，不照搬旧时间、旧动作或旧阶段归属。把历史线索转成当前事实时，证据按三级记录：
+
+| 等级 | 来源 | 能支撑 | 不能支撑 |
+|---|---|---|---|
+| 已核实 | 当前代码、契约、本仓 JSON 与跑通的命令 | 当前行为与格式 | 历史战斗里的具体机制 |
+| 类别级聚合 | `audit-legacy.py` 的计数与类型统计（`legacy.json`） | “存在哪类需求”与影响面排序 | 具体机制、时间与条件组合；此类结论一律标为类别级推断 |
+| 逐条复核 | 多场原始日志与客户端观测 | 把单条意图绑定到具体事件、时刻与可观测信号 | 未抽样的场次与版本 |
+
+未做逐条复核的条目保持“待验证”，不写成确定动作；来源冲突时保留各来源，人工裁决后才可发布。`audit-mechanics` 只审查当前副本轴内可引用的事件，它没有报缺口也不表示覆盖了所有旧需求。
+
+只有宿主当前帧实际采集并传入的事实才能作为条件。生产帧源目前只发布 `RequestAccepted`；`ActionEffect` 有类型但未接入，`MapEffect`、`TargetIcon`、`Tether` 没有可靠采集源，`WeatherId` 可观测但阶段触发没有对应条件。旧轴出现这些信号时按“未支持/待证据”记录，不新增可执行条件，也不拿 GameLog 文本充当结构化来源。
+
+离线与实战证据分层报告，任一层通过都不能替代另一层：
+
+| 层 | 证据 | 证明 | 不证明 |
+|---|---|---|---|
+| L1/L2 | 结构与阶段图校验 | 文档形状、阶段图可下沉 | 机制语义与实战时机 |
+| L3 | 能力绑定与 CD 推导 | 引用动作在当前 ACR 能力面内 | 策略在真实时间轴上的收益 |
+| L4 | 脚本沙箱与帧预算 | `scripts[]` 可加载、不超预算 | 战斗效果 |
+| L5 | 合成轨迹仿真 | 派发、确认、超时、阶段换段与抑制计数 | 真实日志路径与实体可见性 |
+| 回放 | `replay-encounter` 历史日志投影 | 阶段与事件在样本日志上可复现 | 实战帧内事实与因果 |
+| 真机 | 游戏内观测 | 实体 ID、命令来源、增益覆盖与输出收益 | 未采样场次 |
+
+缺少真机证据时标记“实战待验证”，不得把离线全绿写成实战验收；未覆盖的取消、超时、缺失事实与运行复位分支列“未验收”。
+
+### M10S 回归与证据边界
+
+[机工](specs/savage/m10s.mch.strategy.json) / [诗人](specs/savage/m10s.bard.strategy.json)：P1 在 46520 结算前请求职业团减。P3 以 46570 附近的阶段窗、`delayPrison`、本人新超荷或军神歌确认、实体 19292 可选中共同决定是否延后爆发。机工至少等待 10 秒再检查所有匹配实体均明确不可选；缺失不是不可选。诗人等 P4 第六次 44487 的预计起点前 1.5 秒。两者最长抑制 56 秒；外层也有期限。这里只是试点，不是完整战斗排程。
+
+```powershell
+# 仅在更新样本时重提取；先与已归档夹具比较，不从待测轴生成输入。
+python -B "$tools/extract-m10s-strategy.py" --cache-dir artifacts/timeline-gen/migration/m10s --out "$out/m10s-strategy.json"
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope acr -Class '*M10StrategyTests*'
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope host -Class '*TimelineStrategyScopeTests*'
+```
+
+通用 L5 用真实 ACR 做合成轨迹，但不生成水牢；`scopeHoldFrames=0` 不是水牢分支通过的证据。另取 [回放清单](specs/savage/m10s.replay.json) 的 9+15 场真实阶段读条、可选性边沿和玩家施法时间，用合成提交/确认驱动解释器。24 场并非每场都有这两个职业，未观测到动作按无证据处理。另测提前 20 秒、关开关、缺数据、过期、超时和脱战。上述检查不替代真机对实体 ID、命令来源、实际增益覆盖率与输出收益的验证。
 
 ## 一键（旧：不分阶段的机械生成）
 
@@ -68,13 +169,15 @@ bash acr/config/timelines/tools/regenerate.sh
 
 该路径下 `finalize.py` 会把所有事件平铺进 `phases[0]`，只适合**确实没有阶段区分**的副本；有阶段轴的副本请走上面的 `analyze-encounter` + `compose-encounter`。
 
-## 分步
+## 旧流程分步
+
+不要对动态阶段基准执行下表的一键归档或报表生成。旧报表按静态轴排版，会覆盖逐本回放结果；旧复检也不包含真实日志回放。M12S 合并步骤可独立用于上方 `compose-encounter` 的两份分段产物。
 
 | 步骤 | 脚本 | 说明 |
 |---|---|---|
 | 1 | `gen-encounters.sh <tag> <slug...>` | FFLogs 采样生成副本草稿；可多 tag 并行；读 `../fights.tsv` |
 | 2 | `finalize.py <out> <fights.json> <lumina.json> <slug> <draft>` | 剔除普攻、250ms 同技能去重、同名 1s 合并、中文名/读条补全；**结果平铺进 `phases[0]`** |
-| — | `merge-encounter-parts.py --part a.encounter.json --part b.encounter.json --link-action 46376 --restart-action 46376` | 同一副本被 FFLogs 拆成多段时拼接（如 m12s 的 104/105）。阶段按段顺序重编号、事件 id 加前缀；**事件偏移不平移**——运行时进入阶段会把阶段时钟归零，阶段内偏移一律相对本阶段起点，只有 `schedule.segments` 按前段 `lengthMs` 平移；`--link-action` 把前段末阶段接到后段首阶段（连续打通），`--restart-action` 同一条边也从初始阶段接一份（后半灭团检查点重来）。合并后仍要跑 `validate --level=all` |
+| — | `merge-encounter-parts.py --part a.encounter.json --part b.encounter.json --link-action 46376 --restart-action 46376 --recovery-action 46296 --recovery-offset-ms 14569 --out m12s.encounter.json` | 合并 104/105。重编号阶段与事件，只有 `schedule.segments` 平移，阶段内偏移不变。连续、检查点重开均以 46376 起算；漏读时由 46296 恢复到后半 14.569 秒。合并后跑 `validate --level=all` 和两段回放。 |
 | 3 | `stage.py` | 校验通过的副本轴归档到 `encounters/<分类>/` |
 | 4 | `genjobs.py <enc...>` | 按 `job-profiles/*.json` 排职业轴，L3 回修后归档到 `jobs/<分类>/<acrId>/` |
 | 5 | `apply_guides.py` | 把 `guides/*.md` 的来源 URL 回填到各 `.job.json` 的 `evidence` |

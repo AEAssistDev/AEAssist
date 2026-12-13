@@ -6,6 +6,7 @@ public sealed class TargetSelectorSettings
 {
     // 控制自动切换或清除硬目标。
     public bool Enabled { get; set; }
+    public bool DisableOnDeath { get; set; }
     public bool PrioritizeAttackMarkers { get; set; }
     public bool ExcludeIgnoreMarkedTargets { get; set; }
     public bool ExcludeTrainingDummies { get; set; }

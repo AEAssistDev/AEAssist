@@ -1,3 +1,4 @@
+using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
@@ -66,6 +67,18 @@ internal sealed class MemApiIcon : IMemApiIcon
 
         textureWrap = texture.GetWrapOrDefault();
         return textureWrap != null;
+    }
+
+    public bool TryGetGameTexture(string path, out IDalamudTextureWrap? textureWrap)
+    {
+        textureWrap = _textureProvider.GetFromGame(path).GetWrapOrDefault();
+        return textureWrap is not null;
+    }
+
+    public bool TryGetLogo(out IDalamudTextureWrap? textureWrap)
+    {
+        textureWrap = _textureProvider.GetFromManifestResource(typeof(ResourcePaths).Assembly, ResourcePaths.Logo).GetWrapOrDefault();
+        return textureWrap is not null;
     }
 
     public uint GetJobIconIdByJob(byte jobId) => (uint)jobId + 62000;

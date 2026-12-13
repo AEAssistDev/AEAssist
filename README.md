@@ -1,17 +1,119 @@
-# AEAssist4
+<p align="center">
+  <img src="src/AEAssist4/Branding/AE2Logo.png" width="156" height="156" alt="AEAssist Logo">
+</p>
 
-基于 Dalamud 的 FFXIV 插件，面向本地开发与测试，不发布到 Dalamud 公共插件仓库。
+<h1 align="center">AEAssist4</h1>
+
+<p align="center">
+  基于 Dalamud 的《最终幻想 XIV》战斗辅助插件<br>
+  <sub>23 个职业循环包　 /　 战斗时间轴　 /　 离线模拟器</sub>
+</p>
+
+<p align="center">
+  <a href="#功能介绍"><strong>功能介绍</strong></a>　·　<a href="#快速开始">快速开始</a>　·　<a href="docs/README.md">宿主文档</a>　·　<a href="acr/docs/README.md">ACR 文档</a>　·　<a href="CONTRIBUTING.md">参与贡献</a>
+</p>
+
+## 功能介绍
+
+**职业循环（ACR）**<br>
+内置 23 个职业循环包。战斗中，当前职业的策略会根据技能冷却、职业量谱和目标状态选择下一招，由宿主负责执行。
+
+**副本与职业时间轴**<br>
+用副本轴标记机制，用职业轴安排技能。例如，在首领发动全屏攻击前安排减伤，或把爆发留到下一个输出窗口。两种时间轴可以分开维护，也可以写在同一份文件里。
+
+**自动选敌**<br>
+根据副本、临危受命（FATE）、狩猎或木桩练习等场景选择目标。选敌开关独立于职业循环，暂停循环后也可以继续自动选敌。
+
+**信息栏快捷控制**<br>
+在 Dalamud 服务器信息栏查看循环和选敌状态。左键启动、暂停或恢复循环，<kbd>Shift</kbd> + 左键停止循环，右键单独切换自动选敌。
+
+**离线战斗模拟**<br>
+不用启动游戏就能运行职业循环。调整技能优先级后，可以单独测试一个职业，也可以批量检查职业包能否正常加载。
 
 ## 快速开始
 
-1. 使用 .NET 10 SDK 构建宿主与 ACR：
-   - 宿主：`dotnet build AEAssist4.sln -c Debug -p:Platform=x64`
-   - ACR：`dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64`
-   - Release 全量：`.\build-release.bat`
-   - 发布新版本：`.\publish-release.bat`（先按 `tools\AEAssist4.ReleaseTool\release.config.example.json` 填 `config\local\release.json`）
-2. 游戏中打开 `/xlsettings` → Experimental → Dev Plugin Locations → 添加 `Output\<Config>\AEAssist4\AEAssist4.Loader.dll`。
-3. 离线运行模拟器：
-   - 窗口模式：`dotnet run --project test/AEAssist4.Simulator -p:Platform=x64`
-   - 无头健康校验：`dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke`
+AEAssist4 面向本地开发与测试，不在 Dalamud 公共插件仓库发布。首次运行可以先用模拟器检查职业包，无需启动游戏。
 
-全仓约定见 [AGENTS.md](AGENTS.md)，宿主文档索引见 [docs/README.md](docs/README.md)，ACR 文档索引见 [acr/docs/README.md](acr/docs/README.md)。
+**开发环境**　Windows x64 · .NET 10 SDK · Node.js 20+ · FFXIV 与 XIVLauncherCN 的 Dalamud 开发依赖
+
+在仓库根目录打开 PowerShell，依次构建宿主和职业循环包（ACR）：
+
+```powershell
+dotnet build AEAssist4.sln -c Debug -p:Platform=x64
+dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64
+```
+
+### 离线运行
+
+直接打开模拟器窗口，或展开下方示例，从命令行测试指定职业。
+
+```powershell
+dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll
+```
+
+<details>
+<summary>命令行示例：检查职业包加载、测试吟游诗人循环</summary>
+
+**检查加载** — 模拟器推进 10 帧，输出帧数和已加载的职业包数量。
+
+```powershell
+dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
+```
+
+**测试单个职业** — 以吟游诗人为例，将 `BardAI` 换成要测试的职业包目录名即可。
+
+```powershell
+dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke --folder=BardAI
+```
+
+更多参数见[模拟器运行模式](docs/combat-routine-simulator-fixtures.md)。
+
+</details>
+
+### 游戏内加载
+
+输入 `/xlsettings`，进入 **Experimental → Dev Plugin Locations**。在仓库根目录运行以下命令，将输出的完整路径添加到开发插件列表：
+
+```powershell
+(Resolve-Path .\Output\Debug\AEAssist4\AEAssist4.Loader.dll).Path
+```
+
+## 开发指南
+
+**职业循环**　从[现有职业包](acr/src/)入手，对照 [ACR 编写指南](docs/combat-routine-package-authoring.md)和[职业动作与量谱](docs/contracts/jobs.md)，调整技能优先级。
+
+**战斗时间轴**　按[时间轴格式](docs/combat-routine-timeline-format.md)编排爆发和减伤，再通过[时间轴仓库](docs/contracts/timeline-repository-v1.md)管理与分发。
+
+**宿主与调试**　查看[宿主架构](docs/architecture.md)了解动作调度。遇到目标选择或运行异常时，参考[自动选敌规则](docs/target-selector.md)和[真机排障指南](docs/field-testing.md)。
+
+<details>
+<summary><strong>提交前验证</strong></summary>
+
+以下脚本按 Git 改动选择需要构建的工程和对应测试：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1
+```
+
+[仓库约定](AGENTS.md) · [测试规范](docs/conventions/testing.md) · [发布门禁](docs/combat-routine-release-baseline.md)
+
+</details>
+
+<details>
+<summary><strong>维护者：构建 Release 与发布新版本</strong></summary>
+
+只需本地构建和打包时，运行：
+
+```powershell
+.\build-release.bat
+```
+
+宿主的 `Output/Release/OssRelease/` 包含 Core 和时间轴工具包，**不包含 ACR**。详见[运行时更新机制](docs/runtime-auto-update.md)。
+
+正式发布前，按[配置示例](tools/AEAssist4.ReleaseTool/release.config.example.json)填写本地 `config/local/release.json`。以下命令会上传版本、递增补丁版本号并提交推送：
+
+```powershell
+.\publish-release.bat
+```
+
+</details>

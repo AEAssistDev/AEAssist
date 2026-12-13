@@ -51,13 +51,26 @@ public sealed class RedMageCombatRunTests
     private const uint EmboldenPartyStatusId = 1297;
 
     [Fact]
-    public void CountdownPrecastsVeraeroIIIAndExecutesBurstWithFinisherCombo()
+    public void ManaficationEnablesAllThreeBladesAtMaxRange()
     {
-        var attempts = Run(100, enemyCount: 1, duration: 48_000, countdownMs: 15_000);
+        var attempts = Run(100, 1, 32_000, countdownMs: 15_000, distance: 25f);
+        var blades = attempts.Where(x => x.ActualId is ManaficationId or 45960 or 45961 or 45962
+            or EnchantedRiposteId or EnchantedZwerchhauId or EnchantedRedoublementId).Select(x => x.ActualId).Take(4).ToArray();
+        Assert.Equal(new uint[] { ManaficationId, 45960, 45961, 45962 }, blades);
+    }
+
+    [Theory]
+    [InlineData(15000)]
+    [InlineData(20000)]
+    public void CountdownPrecastsVerthunderIIIAndExecutesBurstWithFinisherCombo(int countdown)
+    {
+        var attempts = Run(100, enemyCount: 1, duration: countdown + 33_000, countdownMs: countdown,
+            expectCompletedOpener: true);
         var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).ToArray();
 
-        Assert.Equal(VeraeroIIIId, gcds[0].ActualId);
-        Assert.Equal(VerthunderIIIId, gcds[1].ActualId);
+        uint[] expected = [7518, VerthunderIIIId, VeraeroIIIId, FlecheId, GrandImpactId, ContreSixteId, 7561, VeraeroIIIId, EmboldenId, ManaficationId, 45960, 7506, 45961, 16527, 45962, VerflareId, 16527, 7506, ScorchId, PrefulgenceId, ViceOfThornsId, ResolutionId];
+        Assert.True(attempts.Select(a => a.ActualId).Take(expected.Length).SequenceEqual(expected), string.Join(", ", attempts.Take(23).Select(a => $"{a.ActualId}@{a.SubmittedAtMs}")));
+        Assert.InRange(attempts[1].SubmittedAtMs, countdown - 4_500L, countdown - 4_500L + FrameMs);
 
         Assert.Contains(attempts, x => x.ActualId == EmboldenId);
         Assert.Contains(attempts, x => x.ActualId == ManaficationId);
@@ -65,9 +78,9 @@ public sealed class RedMageCombatRunTests
         Assert.Contains(attempts, x => x.ActualId == PrefulgenceId);
         Assert.Contains(attempts, x => x.ActualId == FlecheId);
         Assert.Contains(attempts, x => x.ActualId == ContreSixteId);
-        Assert.Contains(gcds, x => x.ActualId == EnchantedRiposteId);
-        Assert.Contains(gcds, x => x.ActualId == EnchantedZwerchhauId);
-        Assert.Contains(gcds, x => x.ActualId == EnchantedRedoublementId);
+        Assert.Contains(gcds, x => x.ActualId == 45960);
+        Assert.Contains(gcds, x => x.ActualId == 45961);
+        Assert.Contains(gcds, x => x.ActualId == 45962);
         Assert.Contains(gcds, x => x.ActualId is VerflareId or VerholyId);
         Assert.Contains(gcds, x => x.ActualId == ScorchId);
         Assert.Contains(gcds, x => x.ActualId == ResolutionId);
@@ -77,9 +90,9 @@ public sealed class RedMageCombatRunTests
     [Theory]
     [InlineData(15, 1, false, new uint[] { JoltId, VeraeroId, JoltId })]
     [InlineData(50, 1, false, new uint[] { JoltId, VeraeroId, VerthunderId })]
-    [InlineData(100, 1, false, new uint[] { JoltIIIId, VeraeroIIIId, EnchantedRiposteId })]
+    [InlineData(100, 1, false, new uint[] { JoltIIIId, VeraeroIIIId, 45960 })]
     [InlineData(100, 3, false, new uint[] { VerthunderIIId, ImpactId })]
-    [InlineData(100, 3, true, new uint[] { JoltIIIId, VeraeroIIIId, EnchantedRiposteId })]
+    [InlineData(100, 3, true, new uint[] { JoltIIIId, VeraeroIIIId, 45960 })]
     public void FillerFollowsEffectiveLevelAndAoeSwitch(byte level, int enemyCount, bool disableAoe, uint[] expected)
     {
         var attempts = Run(level, enemyCount, duration: 10_000, disableAoe: disableAoe,
@@ -103,6 +116,53 @@ public sealed class RedMageCombatRunTests
         });
 
         Assert.Equal(expected, attempts.First(x => x.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Fact]
+    public void SustainedShortCooldownWeaveDelay()
+    {
+        var attempts = Run(100, 1, 295_000, countdownMs: 15_000);
+        var delays = new List<string>();
+        foreach (var (id, cooldown) in new[] { (FlecheId, 25_000), (ContreSixteId, 35_000) })
+        {
+            var uses = attempts.Where(a => a.ActualId == id).Select(a => a.SubmittedAtMs).ToArray();
+            Assert.True(uses.Length >= 7);
+            foreach (var (before, after) in uses.Zip(uses.Skip(1)))
+            {
+                if (after < 45_000) continue;
+                var delay = after - before - cooldown;
+                if (delay > 2_000) delays.Add($"{id} at {after}: {delay} ms");
+            }
+        }
+        Assert.True(delays.Count == 0, string.Join(", ", delays));
+    }
+
+    [Fact]
+    public void SustainedBurstCoversTwoResolutionsAfterOpener()
+    {
+        var attempts = Run(100, 1, 295_000, countdownMs: 15_000);
+        var windows = attempts.Where(a => a.ActualId == EmboldenId).Skip(1).ToArray();
+        Assert.Contains(attempts, a => a.ActualId == 7562 && a.SubmittedAtMs >= 45_000);
+        Assert.True(windows.Length >= 2, string.Join(",", windows.Select(a => a.SubmittedAtMs)));
+        foreach (var window in windows)
+        {
+            var previous = attempts.Last(a => a.ActionKind == ActionKind.Gcd && a.SubmittedAtMs < window.SubmittedAtMs);
+            var next = attempts.Where(a => a.SubmittedAtMs > window.SubmittedAtMs).Take(2).ToArray();
+            if (previous.ActualId == EnchantedZwerchhauId)
+            {
+                Assert.Equal(EnchantedRedoublementId, next[0].ActualId);
+                Assert.Equal(ManaficationId, next[1].ActualId);
+            }
+            else
+            {
+                Assert.Equal(EnchantedRedoublementId, previous.ActualId);
+                Assert.Equal(ManaficationId, next[0].ActualId);
+            }
+            var actions = attempts.Where(a => a.SubmittedAtMs >= window.SubmittedAtMs
+                && a.SubmittedAtMs < window.SubmittedAtMs + 20_000).ToArray();
+            Assert.True(actions.Count(a => a.ActualId == ResolutionId) >= 2,
+                string.Join(", ", attempts.Where(a => a.SubmittedAtMs >= window.SubmittedAtMs - 20000 && a.SubmittedAtMs < window.SubmittedAtMs + 20000).Select(a => $"{a.ActualId}@{a.SubmittedAtMs - window.SubmittedAtMs}")));
+        }
     }
 
     [Fact]
@@ -240,7 +300,7 @@ public sealed class RedMageCombatRunTests
         bool disableAoe = false,
         bool dutyTargeting = false,
         Action<SimulatedCombatWorld>? prepare = null,
-        Action<SimulatedCombatWorld>? inspect = null)
+        Action<SimulatedCombatWorld>? inspect = null, float distance = 2.5f, bool expectCompletedOpener = false)
     {
         var redMagePack = JobCatalog.For(JobId.RedMage)!;
         var world = new SimulatedCombatWorld();
@@ -267,7 +327,7 @@ public sealed class RedMageCombatRunTests
 
         var hostiles = Enumerable.Range(0, enemyCount).Select(index => new SimEntity(
             new((ulong)index + Dummy, (uint)index + 1, CombatEntityCategory.Hostile,
-                dutyTargeting ? PackPosition(index) : new Vector3(0, 0, 2.5f + index * 0.2f), 0.5f,
+                dutyTargeting ? PackPosition(index) : new Vector3(0, 0, distance + index * 0.2f), 0.5f,
                 0, false, false, null, null, true, true, false, inCombat, 10_000_000, 10_000_000,
                 0, 0, null, IsDummy: !dutyTargeting && index == 0)
             { HasIgnoreMarker = dutyTargeting && enemyCount == 10 && index == 3 }, $"Enemy {index}"));
@@ -328,6 +388,8 @@ public sealed class RedMageCombatRunTests
                 }
             }
 
+            if (expectCompletedOpener)
+                Assert.Equal(PlanState.Completed, combat.Snapshot.PlanState);
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts,
                 action => action.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);

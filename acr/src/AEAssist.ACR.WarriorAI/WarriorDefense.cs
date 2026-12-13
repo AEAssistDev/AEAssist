@@ -55,7 +55,8 @@ internal static class WarriorDefense
 
         if (!TankMitigationQuery.HasBossCastThreat(frame))
         {
-            if (hp <= 50 && Ready(frame, Rampart))
+            if (hp <= 50 && Ready(frame, Rampart)
+                && !TankMitigationPlanner.HoldFallbackRampart(frame, Reprisal, ReprisalStatus))
                 return SelfOgcd(Rampart);
             if (hp <= 25 && Ready(frame, Vengeance))
                 return SelfOgcd(Vengeance);

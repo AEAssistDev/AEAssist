@@ -304,7 +304,7 @@ public static partial class MultiLogPhaseAnalyzer
                 GetBossHpBefore(hpSamples, bcRel),
                 bc.ResolvedAbilityType);
 
-            result.Add(classified);
+            result.Add(classified with { CastStarted = true });
         }
 
         // 2. 处理无 begincast 的瞬发 cast（仅限技能 ID > 0 且未配对的）。

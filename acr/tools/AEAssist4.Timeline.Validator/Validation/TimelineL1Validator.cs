@@ -72,7 +72,12 @@ public static class TimelineL1Validator
                 var isEncounterOnly = encounterJson is null && (docKind == "encounter"
                     || (docKind is null && !root.TryGetProperty("acrId", out _) && root.TryGetProperty("schedule", out _)));
 
-                TimelineDocumentValidator.Validate(root, origin, requireAcrId: !isEncounterOnly);
+                // 配套副本轴已解析时用它的 phaseGraph 判定 phaseBound；未知时交给共享校验器按内联 schedule 推断。
+                TimelineDocumentValidator.Validate(
+                    root,
+                    origin,
+                    requireAcrId: !isEncounterOnly,
+                    encounterHasPhaseGraph: schedule is null ? null : schedule.PhaseGraph is not null);
 
                 if (root.TryGetProperty("acrId", out var acrEl) && acrEl.ValueKind == JsonValueKind.String)
                     acrId = acrEl.GetString();

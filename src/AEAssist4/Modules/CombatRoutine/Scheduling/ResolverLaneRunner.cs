@@ -22,6 +22,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
         long epoch,
         in ExecutionWindow window,
         bool pullOnly = false,
+        bool allowProactiveAttack = false,
         bool prePullOnly = false,
         CastSubmissionGate castGate = default)
     {
@@ -66,7 +67,8 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                         && (result.Intent.Lane == ActionLane.Utility || !ExecutionWindowGates.Allows(result.Intent, window))))
                     continue;
                 if (result.Outcome == ResolverOutcome.Execute &&
-                    (CombatActionToggleGate.RejectionReason(callbackFrame, result.Intent, rotation.ActionCatalog) != ErrorCode.None
+                    (CombatActionToggleGate.RejectionReason(callbackFrame, result.Intent, rotation.ActionCatalog,
+                        preparationOnly: pullOnly && !allowProactiveAttack) != ErrorCode.None
                      || castGate.Blocks(callbackFrame, result.Intent)))
                     continue;
                 if (result.Outcome != ResolverOutcome.NoDecision)

@@ -57,6 +57,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node for embedded release notes
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       # 仓库没有 global.json：任何 .NET 10 SDK 都能构建。
       - name: Setup .NET 10
@@ -125,6 +132,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node for embedded release notes
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4

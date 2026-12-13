@@ -135,6 +135,8 @@ internal static class DarkKnightPolicy
             return defense;
         if (DarkKnightDefense.AllyEmergency(frame, level) is { } allyDefense)
             return allyDefense;
+        if (TankMitigationPlanner.TrashMitigation(frame, Rampart, RampartStatus, Reprisal, ReprisalStatus) is { } trash)
+            return trash;
         if (DarkKnightEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
             return enmity;
 

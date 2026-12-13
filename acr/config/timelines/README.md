@@ -21,6 +21,8 @@ Timelines/
   <third-party-id>/            # 第三方仓库，玩家/作者自行安装
 ```
 
+本地开发同样由构建流程铺好这份数据：`build-release.bat` 打包完 `OssRelease` 后，会把同一份官方 `_baseline` 复制到 `Output/<Config>/Timelines/_baseline/`，从 `Output/<Config>/` 启动的宿主与模拟器因此能直接读到官方时间轴；该步骤只重建 `_baseline`，旁边的第三方仓库目录不会被删除。
+
 ## 仓库命名规则
 
 | 规则 | 说明 |

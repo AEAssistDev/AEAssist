@@ -106,6 +106,21 @@ public sealed class UpdatePlannerTests
     }
 
     [Fact]
+    public void EmbeddedLogoUpgradeOnlyRetiresManagedResources()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(temp.Path);
+        Directory.CreateDirectory(layout.ResourcesDirectory);
+        File.WriteAllText(Path.Combine(layout.ResourcesDirectory, "AE2Logo.png"), "old");
+        File.WriteAllText(Path.Combine(layout.ResourcesDirectory, "custom.png"), "external");
+
+        var state = new UpdateState { ManagedFiles = ["Resources/AE2Logo.png"] };
+        var plan = UpdatePlanner.Create(Manifest(Entry("Core/AEAssist4.dll", "core", "new")), layout, state);
+
+        Assert.Equal("Resources/AE2Logo.png", Assert.Single(plan.StaleManagedFiles));
+    }
+
+    [Fact]
     public void ExternalAcrPackageIsSkippedEntirely()
     {
         using var temp = new TemporaryDirectory();

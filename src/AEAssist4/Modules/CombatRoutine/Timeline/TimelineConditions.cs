@@ -97,7 +97,9 @@ public enum TimelineEntityFact : byte
     /// <summary>读条剩余毫秒。</summary>
     CastRemainingMs,
     /// <summary>匹配的实体数量。</summary>
-    Count
+    Count,
+    /// <summary>至少一个匹配实体明确可选中；未观测到实体或仅有未知与否定时不推定可用。</summary>
+    AnyTargetable
 }
 
 /// <summary>状态条件的目标解析范围。</summary>

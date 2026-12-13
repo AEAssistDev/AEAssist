@@ -91,7 +91,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _targetOutline = targetOutline;
         _rotationManager = rotationManager;
         _pathLayout = pathLayout;
-        _skin = new HotkeyIconSkin(icons, pathLayout);
+        _skin = new HotkeyIconSkin(icons);
         _hubWindow = new AcrHubWindow(dispatcher, hotkeyCapture, _skin, clock);
         Func<OverlayLayout, bool> applyLayout = mutated => _ui.Current is { } session && ApplyImmediateLayout(session, mutated);
         _drawer = new SettingsDrawer(dispatcher, clock, BuildLayout, applyLayout, _hubWindow, hostWindows);
@@ -152,6 +152,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     public void OnFrameworkUpdate()
     {
+        _ui.FlushCapsuleSettings();
         _hubWindow.TickHotkeyRecording();
 
         if (_dirtySinceMs is not { } dirtySince)
@@ -818,16 +819,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         if (_action.MaxCharges(item.ActionId) <= 1)
             return;
         var charges = (int)_action.CurrentCharges(item.ActionId);
-        if (_skin.ChargePip(charges) is not { } chargeHandle)
-            return;
         var pip = HotkeyIconSkin.TileSideFor(iconSize) * 0.3f;
         // 右下角现在是键位角标，充能层数挪到右上角。
-        drawList.AddImage(chargeHandle,
-            new Vector2(iconMax.X - pip - 2f * scale, iconMin.Y + 2f * scale),
-            new Vector2(iconMax.X - 2f * scale, iconMin.Y + pip + 2f * scale),
-            Vector2.Zero,
-            Vector2.One,
-            ImGui.GetColorU32(0xFFFFFFFFu));
+        _skin.DrawCharge(drawList, charges, new Vector2(iconMax.X - pip - 2f * scale, iconMin.Y + 2f * scale), pip);
     }
 
     private bool IsHotkeyActive(string key)

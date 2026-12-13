@@ -104,6 +104,31 @@ public sealed class DragoonCombatRunTests
     }
 
     [Theory]
+    [InlineData(null, false)]
+    [InlineData(2_000, true)]
+    public void IdleDummyOnlyReceivesPiercingTalonAtCountdownEnd(int? countdownMs, bool shouldPull)
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = countdownMs });
+        var dummy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(0, 0, 12), 100_000, dummy: true);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100_000),
+            dummy with { Snapshot = dummy.Snapshot with { InCombat = false } }
+        ]);
+
+        var attempts = Run(world, 1_900);
+        if (!shouldPull)
+        {
+            Assert.Empty(attempts);
+            return;
+        }
+
+        var opener = Assert.Single(attempts);
+        Assert.Equal(PiercingTalonId, opener.ActualId);
+        Assert.InRange(opener.SubmittedAtMs, 1_500, 1_999);
+    }
+
+    [Theory]
     [InlineData(5, new uint[] { TrueThrustId, VorpalThrustId, TrueThrustId }, null)]
     [InlineData(35, new uint[] { TrueThrustId, DisembowelId, TrueThrustId }, LanceChargeId)]
     [InlineData(60, new uint[] { TrueThrustId, DisembowelId, ChaosThrustId, WheelingThrustId }, GeirskogulId)]

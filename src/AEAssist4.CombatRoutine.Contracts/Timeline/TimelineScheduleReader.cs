@@ -243,7 +243,7 @@ public static class TimelineScheduleReader
             if (entry.ValueKind != JsonValueKind.Object)
                 throw new FormatException($"Timeline schedule {origin} has a non-object event entry.");
             EnsureOnlyProperties(entry, origin,
-                "id", "offsetMs", "actionId", "name", "castMs", "impactOffsetMs",
+                "id", "offsetMs", "actionId", "actionIds", "name", "castMs", "impactOffsetMs",
                 "kind", "damageType", "severity", "phaseId", "skippable", "tags");
 
             var id = RequiredString(entry, "id", origin);
@@ -258,6 +258,7 @@ public static class TimelineScheduleReader
             previousOffset = offsetMs;
 
             var actionId = OptionalUIntAllowZero(entry, "actionId", origin) ?? 0u;
+            var actionIds = ReadActionIds(entry, origin, id, actionId);
             var name = OptionalString(entry, "name", origin);
             var castMs = OptionalLong(entry, "castMs", origin) ?? 0L;
             var impactOffsetMs = OptionalLong(entry, "impactOffsetMs", origin) ?? castMs;
@@ -285,7 +286,10 @@ public static class TimelineScheduleReader
             {
                 events.Add(new TimelineEncounterEvent(
                     id, offsetMs, actionId, name, castMs, impactOffsetMs,
-                    kind, damageType, severity, phaseId, skippable, tags));
+                    kind, damageType, severity, phaseId, skippable, tags)
+                {
+                    ActionIds = actionIds,
+                });
             }
             catch (ArgumentException exception)
             {
@@ -294,6 +298,29 @@ public static class TimelineScheduleReader
         }
 
         return events;
+    }
+
+    private static IReadOnlyList<uint> ReadActionIds(JsonElement entry, string origin, string id, uint actionId)
+    {
+        if (!entry.TryGetProperty("actionIds", out var element) || element.ValueKind == JsonValueKind.Null)
+            return [];
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new FormatException($"Timeline schedule {origin} event '{id}' field 'actionIds' must be an array.");
+
+        var aliases = new List<uint>(element.GetArrayLength());
+        var seen = new HashSet<uint> { actionId };
+        foreach (var item in element.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Number || !item.TryGetUInt32(out var alias) || alias == 0)
+                throw new FormatException($"Timeline schedule {origin} event '{id}' actionIds entries must be non-zero uint values.");
+            if (actionId == 0)
+                throw new FormatException($"Timeline schedule {origin} event '{id}' with actionIds must declare a non-zero actionId.");
+            if (!seen.Add(alias))
+                throw new FormatException($"Timeline schedule {origin} event '{id}' declares duplicate actionId variant '{alias}'.");
+            aliases.Add(alias);
+        }
+
+        return aliases;
     }
 
     private static IReadOnlyList<string> ReadTags(JsonElement entry, string origin)
@@ -420,12 +447,15 @@ public static class TimelineScheduleReader
         {
             if (entry.ValueKind != JsonValueKind.Object)
                 throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has a non-object transition entry.");
-            EnsureOnlyProperties(entry, origin, "targetPhaseId", "trigger", "priority");
+            EnsureOnlyProperties(entry, origin, "targetPhaseId", "trigger", "priority", "entryOffsetMs");
 
             var targetPhaseId = RequiredString(entry, "targetPhaseId", origin);
             var trigger = ReadPhaseTrigger(RequiredProperty(entry, "trigger", origin), origin, phaseId, depth: 0);
             var priority = OptionalInt(entry, "priority", origin) ?? 0;
-            transitions.Add(new TimelinePhaseTransition(targetPhaseId, trigger, priority));
+            var offset = OptionalLong(entry, "entryOffsetMs", origin) ?? 0;
+            if (offset is < 0 or > int.MaxValue)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has invalid entryOffsetMs.");
+            transitions.Add(new TimelinePhaseTransition(targetPhaseId, trigger, priority) { EntryOffsetMs = offset });
         }
 
         return transitions;

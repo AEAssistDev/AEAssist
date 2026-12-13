@@ -1,3 +1,5 @@
+using AEAssist4.Config;
+using AEAssist4.Simulator.DalamudMock;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.CombatRoutine.Contracts;
@@ -42,7 +44,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(2, pane.PerRow);
         Assert.Equal(0.6, pane.Alpha, 3);
         // 集合字段是往返里最容易丢的那一类：丢了几条、顺序变了、或者变成 null。
-        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], pane.Order);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], pane.Order);
         Assert.Equal(["a"], pane.Hidden);
         // 第二格没被改过，但它也得跟着全局透明度一起变。
         Assert.Equal(0.6, layout.Panes[1].Alpha, 3);
@@ -55,7 +57,7 @@ public sealed class OverlayLayoutSessionTests
     {
         using var directory = new TemporaryDirectory();
         var oldLayout = new OverlayLayout(OverlayLayoutLimits.SchemaVersion, new(Identity), 1,
-            [new("pane.a", true, 320, 48, 2, 0.6, true, ["b", "a"], ["a"])],
+            [new("pane.a", true, 320, 48, 2, 0.6, true, ["b", "host.combat.out-of-combat", "a", "host.combat.proactive-attack"], ["a", "host.combat.out-of-combat", "host.combat.proactive-attack"])],
             OverlayLayoutLimits.DefaultAccentColor(), false);
         await using (var store = new AtomicJsonStore<OverlayLayout>(
             Path.Combine(directory.Path, RotationUiService.OverlayLayoutFile), 1, oldLayout))
@@ -76,7 +78,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(48f, pane.Y);
         Assert.Equal(2, pane.PerRow);
         Assert.Equal(0.6, pane.Alpha, 3);
-        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], pane.Order);
+        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], pane.Order);
         Assert.Equal(["a"], pane.Hidden);
     }
 
@@ -96,6 +98,8 @@ public sealed class OverlayLayoutSessionTests
         var mitigationKey = FrameworkCombatToggle.AutoMitigation.Key;
         var burstKey = FrameworkCombatToggle.Burst.Key;
         var aoeKey = FrameworkCombatToggle.Aoe.Key;
+        Assert.DoesNotContain("host.combat.proactive-attack", firstItems.Keys);
+        Assert.DoesNotContain("host.combat.proactive-attack", secondItems.Keys);
 
         overlay.SetToggle(first, firstItems[mitigationKey], true);
         overlay.SetToggle(first, firstItems[burstKey], false);
@@ -157,7 +161,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(OverlayPaneKind.Controls, controls.Kind);
         Assert.Equal(OverlayPaneKind.Hotkeys, hotkeys.Kind);
         // Controls 窗只收 Toggle：同一声明里的 Slider 与 Button 一个都不许出现。
-        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], controls.ItemKeys);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], controls.ItemKeys);
         // Hotkeys 窗收全部热键，顺序即声明序。
         Assert.Equal(["fire", "burst"], hotkeys.ItemKeys);
         // 合成出来的那两格才是浮层真正要画的东西：布局里也必须是这两格（不是一份没人用的声明）。
@@ -186,7 +190,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal("pane.a.title", session.Panes[0].TitleKey);
         Assert.Equal(string.Empty, session.Panes[1].TitleKey);
         Assert.Equal(OverlayPaneKind.Controls, session.Panes[0].Kind);
-        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], session.Panes[0].ItemKeys);
+        Assert.Equal(["a", "b", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], session.Panes[0].ItemKeys);
         Assert.Equal(["b"], session.Panes[1].ItemKeys);
         Assert.Equal(2, session.OverlayLayout.Panes.Count);
     }
@@ -215,8 +219,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Collection(layout.Order,
             key => Assert.Equal("combat.auto_mitigation", items[key].LabelKey),
             key => Assert.Equal("combat.burst_enabled", items[key].LabelKey),
-            key => Assert.Equal("combat.aoe_enabled", items[key].LabelKey),
-            key => Assert.Equal("combat.out_of_combat_enabled", items[key].LabelKey));
+            key => Assert.Equal("combat.aoe_enabled", items[key].LabelKey));
         Assert.All(items.Values, item => Assert.Equal(OverlayItemRenderKind.Toggle, item.RenderKind));
     }
 
@@ -286,7 +289,7 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(2, paneA.PerRow);
         Assert.Equal(0.65, paneA.Alpha, 3);
         Assert.True(paneA.Locked);
-        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key, FrameworkCombatToggle.OutOfCombat.Key], paneA.Order);
+        Assert.Equal(["b", "a", FrameworkCombatToggle.AutoMitigation.Key, FrameworkCombatToggle.Burst.Key, FrameworkCombatToggle.Aoe.Key], paneA.Order);
         Assert.Equal(["a"], paneA.Hidden);
 
         var panel = Assert.Single(layout.StandalonePanels);
@@ -338,6 +341,70 @@ public sealed class OverlayLayoutSessionTests
         Assert.Equal(600f, panel.X);
         Assert.Equal(150f, panel.Y);
         Assert.True(panel.Locked);
+    }
+
+    [Fact]
+    public async Task CapsuleMigratesOnlyFromActiveRotationAndFollowsSwitchesAndReloads()
+    {
+        using var firstDir = new TemporaryDirectory();
+        using var secondDir = new TemporaryDirectory();
+        using var configDir = new TemporaryDirectory();
+        var secondId = new RotationIdentity(new PackageId("other"), new RotationId("other"));
+        await SeedLegacyLayout(firstDir.Path, Identity, 1004, 46);
+        await SeedLegacyLayout(secondDir.Path, secondId, 1020, 42);
+
+        var config = new Configuration();
+        var plugin = new MockPluginInterface(null!, configDir.Path);
+        using var service = new RotationUiService(config, plugin);
+        await using var first = service.CreateSession(Identity, PackageSessionKey.Create("first"), firstDir.Path, Definition(), new HashSet<string>());
+        await using var second = service.CreateSession(secondId, PackageSessionKey.Create("second"), secondDir.Path, Definition(), new HashSet<string>());
+        // 非当前职业先完成读盘，不能抢走迁移来源。
+        Assert.Equal(1020f, (await WaitForLayout(second, l => l.Revision == 1)).CapsuleX);
+        Assert.Null(config.StatusCapsule);
+        service.SetCurrent(first);
+        Assert.Null(config.StatusCapsule);
+        var initial = await WaitForLayout(first, l => l.Revision == 1);
+        Assert.Equal(1004f, config.StatusCapsule?.X);
+        Assert.Equal(46f, config.StatusCapsule?.Y);
+        service.SetCurrent(second);
+        Assert.Equal(initial.CapsuleX, second.OverlayLayout.CapsuleX);
+        Assert.Equal(initial.CapsuleY, second.OverlayLayout.CapsuleY);
+        Assert.Equal(1020f, second.OverlayLayout.Panes[0].X);
+
+        var moved = OverlayLayoutEdit.SetCapsulePosition(second.OverlayLayout, 310, 85);
+        Assert.True(second.ApplyOverlayLayout(moved with { CapsuleVisible = false, CapsuleCompact = true }));
+        service.SetCurrent(null);
+        service.SetCurrent(first);
+        Assert.Equal(1004f, first.OverlayLayout.Panes[0].X);
+        Assert.Equal(310f, first.OverlayLayout.CapsuleX);
+        Assert.Equal(85f, first.OverlayLayout.CapsuleY);
+        Assert.False(first.OverlayLayout.CapsuleVisible);
+        Assert.True(first.OverlayLayout.CapsuleCompact);
+
+        // 启动时先使用全局设置，随后读回旧职业布局也不能覆盖它。
+        Assert.Null(plugin.GetPluginConfig());
+        service.FlushCapsuleSettings();
+        var saved = Assert.IsType<Configuration>(new MockPluginInterface(null!, configDir.Path).GetPluginConfig());
+        using var restarted = new RotationUiService(saved.Normalize());
+        await using var reopened = restarted.CreateSession(Identity, PackageSessionKey.Create("reopen"), firstDir.Path, Definition(), new HashSet<string>());
+        restarted.SetCurrent(reopened);
+        Assert.Equal(310f, reopened.OverlayLayout.CapsuleX);
+        var restored = await WaitForLayout(reopened, l => l.Revision == 1);
+        Assert.Equal(1004f, restored.Panes[0].X);
+        Assert.Equal(310f, restored.CapsuleX);
+        Assert.Equal(85f, restored.CapsuleY);
+        Assert.False(restored.CapsuleVisible);
+        Assert.True(restored.CapsuleCompact);
+    }
+
+    private static async Task SeedLegacyLayout(string directory, RotationIdentity identity, float x, float y)
+    {
+        var layout = new OverlayLayout(OverlayLayoutLimits.SchemaVersion, new(identity), 1,
+            [new("pane.a", true, x, y, 2, 0.6, true, ["a", "b"], [])], OverlayLayoutLimits.DefaultAccentColor(), false)
+            { CapsuleX = x, CapsuleY = y };
+        await using var store = new AtomicJsonStore<OverlayLayout>(Path.Combine(directory, RotationUiService.OverlayLayoutFile), 1, layout);
+        store.QueueSave(layout, layout.Revision, TestContext.Current.CancellationToken);
+        Assert.Equal(layout.Revision, (await store.DrainAsync()).LastSavedRevision);
     }
 
     private static readonly RotationIdentity Identity = new(new PackageId("package"), new RotationId("rotation"));

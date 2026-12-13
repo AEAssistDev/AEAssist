@@ -490,6 +490,19 @@ public sealed class DancerCombatRunTests
     }
 
     [Fact]
+    public void SelectingAnIdleEnemyWithoutCountdownDoesNotStartADanceOrAttack()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = null });
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100_000, inCombat: false),
+            Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000, inCombat: false)
+        ]);
+
+        Assert.Empty(Run(world, 2_000));
+    }
+
+    [Fact]
     public void CountdownOpenerWaitsWhenOutOfFinishRangeEarlyAndCompletesOnApproach()
     {
         var ally = Ally(FirstAlly, 2, JobId.Dragoon, JobRole.MeleeDps);

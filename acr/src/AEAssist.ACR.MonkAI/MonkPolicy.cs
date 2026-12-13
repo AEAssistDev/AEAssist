@@ -143,9 +143,6 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
         var prePullMs = frame.ExecutionWindow.PrePullOpenMs ?? frame.Encounter.CountdownRemainingMs;
         var target = AttackTarget(frame);
-        var hasPullContext = prePullMs is > 0 || target is ({ IsHostile: true } or { IsDummy: true });
-        if (!hasPullContext)
-            return ResolverResult.NoDecision;
 
         if (prePullMs is > 0 and <= PullLeadMs
             && context.ReadBool(MonkSettings.CountdownPull)

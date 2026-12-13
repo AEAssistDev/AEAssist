@@ -108,6 +108,22 @@ public sealed record TimelineEncounterEvent
         Tags = tags is null ? [] : tags.ToArray();
     }
 
+    /// <summary>与规范 <see cref="ActionId"/> 表示同一机制分支的可选技能 ID。</summary>
+    public IReadOnlyList<uint> ActionIds { get; init; } = [];
+
+    /// <summary>判断技能 ID 是否为此事件的规范 ID 或互斥变体 ID。</summary>
+    public bool MatchesActionId(uint actionId)
+    {
+        if (ActionId == actionId)
+            return true;
+        foreach (var alias in ActionIds)
+        {
+            if (alias == actionId)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>事件唯一标识。</summary>
     public string Id { get; }
 
@@ -125,6 +141,9 @@ public sealed record TimelineEncounterEvent
 
     /// <summary>相对事件起点的实际判定命中偏移（毫秒）。</summary>
     public long ImpactOffsetMs { get; }
+
+    /// <summary>相对阶段或全局起点的命中时刻；缺少实测延迟时按读条结束估计。</summary>
+    public long ImpactAtMs => OffsetMs + Math.Min(long.MaxValue - OffsetMs, ImpactOffsetMs > 0 ? ImpactOffsetMs : CastMs);
 
     /// <summary>机制分类。</summary>
     public TimelineEncounterEventKind Kind { get; }

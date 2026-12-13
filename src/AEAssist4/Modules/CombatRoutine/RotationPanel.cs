@@ -15,6 +15,7 @@ using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
 
@@ -90,22 +91,8 @@ internal sealed partial class RotationPanel
             Id = "combat-header-card",
             ContentsAction = () =>
             {
-                var currentState = SegmentedStateBar.MapState(
-                    _combatRoutine.IsEnabled,
-                    _combatRoutine.IsPaused,
-                    _combatRoutine.IsStopped);
-
-                var nextState = SegmentedStateBar.Draw(
-                    "combat-state-bar",
-                    currentState,
-                    App.Loc("combat.state_run"),   // 运行
-                    App.Loc("combat.state_pause"), // 暂停
-                    App.Loc("combat.state_stop")); // 停止
-
-                if (nextState != currentState)
-                    ApplyControlState(_combatRoutine, nextState);
-
-                UiLayout.SameLine(() => DrawRotationSelector(snapshot));
+                DrawControlBar("combat-state-bar", _combatRoutine);
+                DrawRotationSelector(snapshot);
 
                 if (_combatRoutine.NoCastingStatusId is { } statusId)
                     StatusBadge.Warning(App.Loc("combat.no_casting_status", statusId)); // 临时停手（状态 ID {0}）
@@ -117,6 +104,27 @@ internal sealed partial class RotationPanel
                 }
             },
         }.Draw();
+    }
+
+    // 首页和战斗循环页共用一排胶囊。主动攻击是独立权限，不是第四种调度状态。
+    internal static void DrawControlBar(string id, ICombatRoutineService combatRoutine)
+    {
+        const float height = 26f;
+        var current = SegmentedStateBar.MapState(combatRoutine.IsEnabled, combatRoutine.IsPaused, combatRoutine.IsStopped);
+        var next = SegmentedStateBar.Draw(id, current,
+            App.Loc("combat.state_run"),   // 运行
+            App.Loc("combat.state_pause"), // 暂停
+            App.Loc("combat.state_stop"),  // 停止
+            height);
+        if (next != current)
+            ApplyControlState(combatRoutine, next);
+
+        ImGui.SameLine(0f, 6f * ImGuiHelpers.GlobalScale);
+        var label = App.Loc("combat.proactive_attack"); // 主动攻击
+        var enabled = combatRoutine.IsProactiveAttackEnabled;
+        if (PillToggle.Draw("##proactive-attack", label, enabled, UiColors.StateRunning, PillToggle.MeasureScreen(label, height, 12f)))
+            combatRoutine.IsProactiveAttackEnabled = !enabled;
+        UiTooltip.ForLast(App.Loc("combat.proactive_attack_hint")); // 主动攻击仅在调度运行时生效
     }
 
     internal static void ApplyControlState(ICombatRoutineService combatRoutine, CombatControlState next)
@@ -399,13 +407,28 @@ internal sealed partial class RotationPanel
 
     private void DrawRotationSelector(RotationManagerSnapshot snapshot)
     {
-        var preview = snapshot.CurrentRotation?.DisplayName ?? App.Loc("combat.none"); // 无
-        UiLayout.Width(260f, () =>
+        var job = _rotationManager.CurrentJob;
+        bool IsAvailable(LoadedRotation rotation) => job is { } currentJob
+            && RotationManager.SupportsJob(rotation, currentJob) && !rotation.Rotation.Faulted;
+
+        var preview = snapshot.CurrentRotation is { } current && IsAvailable(current)
+            ? current.DisplayName : App.Loc("combat.none"); // 无
+        // 先为标签留宽，空间不足时让下拉框换行，不挤掉状态栏。
+        var label = App.Loc("combat.select_rotation"); // 选择当前 ACR
+        var labelWidth = ImGui.CalcTextSize(label).X + ImGui.GetStyle().ItemInnerSpacing.X;
+        var room = ImGui.GetWindowPos().X + ImGui.GetContentRegionMax().X - ImGui.GetItemRectMax().X - ImGui.GetStyle().ItemSpacing.X;
+        if (room >= labelWidth + 140f * ImGuiHelpers.GlobalScale)
+            ImGui.SameLine();
+        var width = (ImGui.GetContentRegionAvail().X - labelWidth) / ImGuiHelpers.GlobalScale;
+        UiLayout.Width(Math.Clamp(width, 80f, 260f), () =>
         {
-            UiSelect.Combo(App.Loc("combat.select_rotation"), preview, () => // 选择当前 ACR
+            UiSelect.Combo(label, preview, () =>
             {
                 foreach (var rotation in snapshot.LoadedRotations)
                 {
+                    if (!IsAvailable(rotation))
+                        continue;
+
                     var selected = string.Equals(rotation.Key, snapshot.CurrentRotationKey, StringComparison.OrdinalIgnoreCase);
                     if (UiSelect.Selectable($"{rotation.DisplayName}##{rotation.Key}", selected))
                         _rotationManager.SelectRotationByKey(rotation.Key);
@@ -672,7 +695,6 @@ internal sealed partial class RotationPanel
         DrawFrameworkToggle(FrameworkCombatToggle.AutoMitigation);
         UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Burst));
         UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Aoe));
-        DrawFrameworkToggle(FrameworkCombatToggle.OutOfCombat);
     }
 
     private void DrawFrameworkToggle(FrameworkCombatToggle toggle)

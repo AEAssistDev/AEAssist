@@ -42,9 +42,9 @@ internal sealed class LoaderConfig
     // 旧版字段：仅用于从根 manifest.json 配置迁移到 versions.json。
     public string? ManifestUrl { get; set; }
 
-    public static LoaderConfig Load(string configDirectory, bool defaultAutoUpdate)
+    public static LoaderConfig Load(string configDirectory)
     {
-        var config = new LoaderConfig { AutoUpdate = defaultAutoUpdate };
+        var config = new LoaderConfig();
         var path = Path.Combine(configDirectory, "loader.config.json");
 
         try

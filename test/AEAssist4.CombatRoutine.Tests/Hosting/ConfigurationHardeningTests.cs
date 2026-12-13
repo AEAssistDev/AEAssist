@@ -16,6 +16,23 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class ConfigurationHardeningTests
 {
     [Fact]
+    public void DockIconDefaultsTo48AndPersistsWithinBounds()
+    {
+        using var directory = new TemporaryDirectory();
+        var plugin = new MockPluginInterface(null!, directory.Path);
+        var config = new Configuration();
+        Assert.Equal(48, config.DockIconSize);
+        config.DockIconSize = -1;
+        Assert.Equal(24, config.DockIconSize);
+        config.DockIconSize = 1000;
+        Assert.Equal(96, config.DockIconSize);
+        config.DockIconSize = 57;
+        config.Save(plugin);
+        var loaded = Assert.IsType<Configuration>(new MockPluginInterface(null!, directory.Path).GetPluginConfig());
+        Assert.Equal(57, loaded.Normalize().DockIconSize);
+    }
+
+    [Fact]
     public void CorruptPluginConfigFallsBackToNormalizedDefaultsAndLogsWarning()
     {
         var warnings = new List<string>();

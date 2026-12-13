@@ -41,12 +41,6 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
             .Resolver(ResolverLane.Always, "blackmage-idle-ogcd", (frame, _) =>
                 frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
                     ? policy.IdleOgcd(frame) : ResolverResult.NoDecision)
-            .Resolver(ResolverLane.Pull, "blackmage-pull", (frame, _) =>
-            {
-                var result = policy.PickGcd(frame);
-                policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "blm-pull", in result);
-                return result;
-            })
             .Resolver(ResolverLane.Gcd, "blackmage-gcd", (frame, _) => policy.Gcd(frame))
             .Resolver(ResolverLane.Ogcd, "blackmage-ogcd", (frame, _) => policy.Ogcd(frame));
     }

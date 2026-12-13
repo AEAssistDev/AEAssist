@@ -631,13 +631,23 @@ public static partial class MultiLogPhaseAnalyzer
         return merged;
     }
 
+    // 当前阶段已经结束的样本不可能再观察到后续读条；和中途漏记的事件分开处理。
+    private static bool IsTruncatedTail(AlignedEvent aligned, List<NormalizedFight> fights)
+    {
+        if (aligned.Observations.Count == fights.Count)
+            return false;
+        var atMs = Median(aligned.Observations.Select(static o => (double)o.Event.OffsetMs));
+        return fights.Where((fight, i) => fight.DurationMs <= atMs + 500 && !aligned.Observations.Any(o => o.FightIndex == i)).Any();
+    }
+
     private static List<TimelineEncounterEvent> MaterializePhaseEvents(
         string phaseId,
         long baseOffsetMs,
         List<AlignedEvent> alignedEvents,
         List<NormalizedFight> fights,
         EncounterAnalysisOptions options,
-        List<EncounterUnresolvedEntry> unresolved)
+        List<EncounterUnresolvedEntry> unresolved,
+        bool phaseLocal = false)
     {
         var fastExists = fights.Any(static f => f.Bucket == KillTimeBucket.Fast);
         var slowExists = fights.Any(static f => f.Bucket == KillTimeBucket.Slow);
@@ -665,7 +675,7 @@ public static partial class MultiLogPhaseAnalyzer
             var seenInSlow = aligned.Observations.Any(o => fights[o.FightIndex].Bucket == KillTimeBucket.Slow);
             // 阶段尾巴的机制在快杀日志里根本不会出现（阶段提前结束），所以每一段都要标记可跳过，
             // 不只是最后一段：人工白轴里对应的就是“正常不用管”的慢杀尾巴。
-            var skippable = fastExists && slowExists && !seenInFast && seenInSlow
+            var skippable = phaseLocal ? IsTruncatedTail(aligned, fights) : fastExists && slowExists && !seenInFast && seenInSlow
                 && aligned.Observations.Average(static o => o.Event.OffsetMs) >= fastMaxDuration - 2_000L;
 
             items.Add((aligned, medianOffset, skippable));
@@ -710,7 +720,7 @@ public static partial class MultiLogPhaseAnalyzer
 
         foreach (var aligned in backbone)
         {
-            if (aligned.Key.ActionId == 0)
+            if (aligned.Key.ActionId == 0 || !aligned.Observations.All(static o => o.Event.CastStarted))
                 continue;
             var relOffsets = aligned.Observations.Select(o => (double)Math.Max(0L, o.Event.OffsetMs - baseOffsetMs)).ToList();
             if (StdDev(relOffsets) >= options.StableTimeStdDevMs)

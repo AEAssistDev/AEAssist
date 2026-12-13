@@ -49,7 +49,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 ## 依赖边界
 
 - **Loader 不引用 Core**：运行时以流式读入 `<插件目录>/Core/AEAssist4.dll`（兼容旧式 `AEAssist4/AEAssist4.dll`）进可回收 ALC；`CoreBridge.OnResolving` 优先复用 Default 上下文已加载的 Dalamud/Lumina/ImGui，入口签名仅使用 Dalamud/BCL 类型。
-- **运行时自动更新**：Loader 在加载 Core 前读取 COS `versions.json` 并让用户选择版本（默认最新，可回退），按选中版本的 `manifest.json` 就地更新 `Core/`、`Resources/`、`TimelineSkills/` 与 ACR 包（含 `.acr-source.json` 的外部包除外）；失败保留选择窗口，不自动加载旧版本，用户可重试或恢复切换前版本。索引/清单契约见 [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md)，流程见 [runtime-auto-update.md](runtime-auto-update.md)。
+- **运行时自动更新**：Loader 在加载 Core 前读取 COS `versions.json` 并让用户选择版本（默认最新，可回退），按选中版本的 `manifest.json` 就地更新 `Core/`、`TimelineSkills/` 与 ACR 包（含 `.acr-source.json` 的外部包除外）；失败保留选择窗口，不自动加载旧版本，用户可重试或恢复切换前版本。索引/清单契约见 [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md)，流程见 [runtime-auto-update.md](runtime-auto-update.md)。
 - **Core 引用**：`CombatRoutine.Contracts`、`AEAssist4.Jobs`、`ImGuiEx`、`Timeline.Scripting`、`Analyzers`（编译期）。
 - **职业定义与策略独立**：宿主不引用任何 `acr/` 工程。Core 和模拟世界通过只读 `JobCatalog` 按 `JobId` 或 `JobGaugeKind` 查询内置定义。重载 ACR 只替换策略，不影响职业事实、动作表和量谱。详见 [contracts/jobs.md](contracts/jobs.md)。
 - **ACR 包依赖**：`Contracts` 与 `AEAssist4.Jobs` 均以 `Private=false` 引用（不复制宿主 DLL 进包目录）；`AEAssist4.ACR.Common` 随包发布。包产出于 `Output/<配置>/ACR/{目录名}/{目录名}.dll`。
@@ -58,7 +58,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 ### Core 内部目录分工
 
-- **顶层**：`App`（静态门面与唯一 `IFramework.Update` 订阅点）、`CoreEntry`（三个 `Initialize` 重载汇聚点）、`IDalamudHost` / `DalamudServiceHost`、`Resources/`。
+- **顶层**：`App`（静态门面与唯一 `IFramework.Update` 订阅点）、`CoreEntry`（Loader 和模拟器的 `Initialize` 重载汇聚点）、`IDalamudHost` / `DalamudServiceHost`、`Branding/`（Logo 嵌入 Core 程序集）。
 - **`Config/`**：`Configuration`、`CombatRoutineSettings`、`UpdatePriorities`、`loc/`（i18n JSON）。
 - **`Framework/`**：顶层 `RuntimePathLayout.cs` 统一解析运行期路径，以及 14 个子目录——`Async/`、`Automation/`、`Di/`、`Diagnostics/`、`Extension/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`OnlineData/`、`Services/`、`Windows/`。`Windows/` 通过通用动态浮层接口 `IUiOverlayRenderer` 与业务模块解耦，不引用模块命名空间。
 - **`Modules/`**：6 个业务模块目录——`Actions/`、`Automation/`、`CombatRoutine/`、`Home/`、`OnlineData/`、`TargetSelector/`（目录名不参与命名空间）。`RotationOverlayRenderer` 位于 `Modules/CombatRoutine/Ui/`，实现 `IUiOverlayRenderer` 并经容器 `IEnumerable<IUiOverlayRenderer>` 接入 `CoreEntry`。

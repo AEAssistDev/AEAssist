@@ -44,7 +44,8 @@ public sealed partial class CombatRoutineService
                 return result.Outcome != NamedCommandOutcome.Rejected;
 
             var sourceKey = invokerKey ?? name;
-            return SubmitPriorityRequest(CodePathRequest(sourceKey, result.Intent), InvocationKind.NamedCommand, sourceKey).Outcome == PriorityRequestSubmitOutcome.Accepted;
+            return SubmitPriorityRequest(CodePathRequest(sourceKey, result.Intent), InvocationKind.NamedCommand,
+                sourceKey, result.Intent.AllowIdleOgcd).Outcome == PriorityRequestSubmitOutcome.Accepted;
         }
         catch (Exception exception)
         {
@@ -69,11 +70,15 @@ public sealed partial class CombatRoutineService
         ConfirmPolicy: intent.ConfirmPolicy);
 
     public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey)
+        => SubmitPriorityRequest(template, sourceKind, sourceKey, allowIdleOgcd: false);
+
+    // 命令转成强制请求时保留显式的空闲许可；普通模板仍须等待插槽，不改变公开契约。
+    private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd)
     {
         if (_rotation is null) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
         var frame = _execution.LastFrame;
         frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs), AoeDisabled = !IsAoeEnabled };
-        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), frame, this, _rotation.Rotation);
+        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), frame, this, _rotation.Rotation, allowIdleOgcd);
     }
 
     // 宿主通用动作请求；药水由 ACR catalog 声明 CanonicalId=0 并按用户配置解析。
@@ -197,7 +202,9 @@ public sealed partial class CombatRoutineService
         var targetsDead = frameworkRaise || deadPartyMember;
         var friendlyTarget = compatibility == ActionTargetCompatibility.Friendly
             && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
-        var checkExplicitTarget = targetsDead || frameworkInterrupt || intent.DungeonTrash;
+        // 自身中心的拉怪 AoE 锁定玩家，不能把施法者当作迷宫小怪校验。
+        var dungeonTrashTarget = intent.DungeonTrash && compatibility != ActionTargetCompatibility.Self;
+        var checkExplicitTarget = targetsDead || frameworkInterrupt || dungeonTrashTarget;
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
             && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget))
             return ReportUnavailableAction(intent, actual, target, checkExplicitTarget);
@@ -213,7 +220,7 @@ public sealed partial class CombatRoutineService
                 || live.IsDead != targetsDead
                 || (frameworkRaise && !FrameworkRaiseDecision.AllowsTarget(_execution.LastFrame, live, _configuration.CombatRoutine.EffectiveRaiseScope))
                 || (frameworkInterrupt && !FrameworkInterruptDecision.IsInterruptibleCast(live))
-                || (intent.DungeonTrash && !TargetSelection.IsDungeonTrash(live))
+                || (dungeonTrashTarget && !TargetSelection.IsDungeonTrash(live))
                 || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))
             {
                 _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
@@ -280,6 +287,8 @@ public sealed partial class CombatRoutineService
             _hotbarPresses.Pulse(_actions, adjusted, state.NowMs);
 
         var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.NativeActionKind.Item : Framework.MemApi.NativeActionKind.Action, target);
+        if (result.Succeeded && intent.PrePull && actualId == AEAssist4.Jobs.RedMage.RedMageActions.Acceleration.CanonicalId)
+            _actions.SchedulePrepullAccelerationRemoval(Math.Max(0L, (_execution.LastFrame.Encounter.CountdownRemainingMs ?? 15_000) - 10_000));
         if (result.Succeeded && before is not null)
             _hotbarPresses.Track(before, _actions.ReadActionQueue(), adjusted, target.ObjectId, _execution.LastFrame, state);
         if (result.Succeeded)

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
+using AEAssist4.Timeline.Validator.Validation;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
@@ -20,6 +21,21 @@ public sealed class EncounterGeneratorTests
         new(4, 0, "DpsTwo", "Player", "Machinist"),
         new(99, 12345, "Synthetic Boss", "NPC", "Boss"),
     ];
+
+    [Fact]
+    public void ReplayUsesObservedStartsNotCompletionsAndChecksRecoveryClock()
+    {
+        var fight = BuildTimedFight("replay", 1, 120000, 0);
+        var oracle = new ReplayOracle(101, ["replay_1"], new() { [12345] = 12345 }, [new("a"), new("b", 10001, Recovery: 10002)]);
+        static TimelinePhaseGraph Graph(long recovery) => new("a", [
+            new("a", null, null, [], [], [new("b", TimelinePhaseTrigger.AbilityCast(10001)),
+                new("b", TimelinePhaseTrigger.AbilityCast(10002)) { EntryOffsetMs = recovery }], []),
+            new("b", null, null, [], [], [], []),
+        ]);
+        Assert.True(EncounterReplay.Replay(Graph(0), oracle, fight).Passed);
+        Assert.False(EncounterReplay.Replay(Graph(0), oracle, fight, 10001).Passed);
+        Assert.True(EncounterReplay.Replay(Graph(20000), oracle, fight, 10001).Passed);
+    }
 
     [Fact]
     public void PureTimedFightClassifiesDamagePopulatesLuminaAndEmitsSyncPoints()

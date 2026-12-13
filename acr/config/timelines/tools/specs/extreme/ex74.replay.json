@@ -1,0 +1,55 @@
+{
+  "encounterId": 1083,
+  "fights": [
+    "pWY3MLhn2yDcG6jt_13",
+    "zdWFHCwDA3BKn4kQ_14",
+    "pFf7Db3qYc1HKgah_5",
+    "BJ6yWtwFMAvqnP2k_20",
+    "mbF2hVv4yRK9WTj7_7",
+    "JvDAa1frnHT76xcG_2",
+    "wrqmKZpHPV8Ndvbc_5",
+    "h6DPdgYmQZM8J4ka_10",
+    "RtJg7CQdDHnGKWqB_4"
+  ],
+  "dataIds": {},
+  "boundaries": [
+    {
+      "phase": "p1"
+    },
+    {
+      "phase": "p2",
+      "cast": 45628,
+      "recovery": 45681
+    },
+    {
+      "phase": "p3",
+      "cast": 45660,
+      "recovery": 45715
+    },
+    {
+      "phase": "p4",
+      "cast": 45648,
+      "recovery": 45709
+    },
+    {
+      "phase": "p5",
+      "cast": 45700,
+      "recovery": 46489
+    }
+  ],
+  "holdout": [
+    "43gJNYhfMcD9zHVt_10",
+    "9CT6qrKYnzJfFhLy_3",
+    "NhzaMQTXPVnK1cJ6_2",
+    "bPWfCBwctXMrZqHK_5",
+    "B8fAznYw9dgx2VCK_2",
+    "TNDF4jagt68Gymb7_1",
+    "LMwFgtyDz7qHBRWK_13",
+    "Kjz8WpgckvVqrh7M_6",
+    "hYQnP4gk3TzVmCBG_7",
+    "DpfXGC9rdtxjvc3a_28",
+    "yWrRTng7Pmxt9aFb_41",
+    "QxK4rqPFVZJdWgCN_9",
+    "83yMnTZ4cFzaGRrq_28"
+  ]
+}

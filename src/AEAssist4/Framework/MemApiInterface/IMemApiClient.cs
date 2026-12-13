@@ -11,7 +11,7 @@ public interface IMemApiClient
     /// <summary>本地玩家信息</summary>
     PlayerInfo? LocalPlayer { get; }
 
-    /// <summary>本地玩家当前职业；未登录或职业行数据未知为 null（视为未知职业）</summary>
+    /// <summary>本地玩家当前职业；未登录、本地角色不可用或职业行数据未知时为 null</summary>
     JobId? CurrentJob { get; }
 
     /// <summary>本地玩家是否死亡</summary>

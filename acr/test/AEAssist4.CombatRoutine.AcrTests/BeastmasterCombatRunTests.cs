@@ -141,6 +141,52 @@ public sealed class BeastmasterCombatRunTests
     }
 
     [Fact]
+    public void CountdownSummonsBattlehornOnceAtThreeSecondsWithoutAnEnemyTarget()
+    {
+        var world = BeforePull(4_000);
+
+        var summon = Assert.Single(Run(world, 3_900));
+        Assert.Equal(Battlehorn1Id, summon.ActualId);
+        Assert.Equal(world.Player.ObjectId, summon.TargetObjectId);
+        Assert.Equal(1_000L, summon.SubmittedAtMs);
+        Assert.True(world.TryReadGauge(out var gauge));
+        Assert.True(gauge.Beastmaster is { ActiveBattlehorn: 1 });
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 2)]
+    public void CountdownRespectsAutoSummonAndDoesNotReplaceAnActiveFamiliar(bool enabled, byte activeHorn)
+    {
+        var world = BeforePull(3_000);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Beastmaster, 1, null)
+        {
+            Beastmaster = new BeastmasterGauge { ActiveBattlehorn = activeHorn }
+        });
+
+        Assert.Empty(Run(world, 2_900, ("auto-summon-battlehorn", enabled)));
+    }
+
+    [Fact]
+    public void BattlehornComingOffCooldownAfterCountdownDoesNotTriggerAnIdleSummon()
+    {
+        var world = BeforePull(1_000);
+        world.PutOnRecast(Battlehorn1Id, elapsedMs: 0);
+
+        Assert.Empty(Run(world, 3_000));
+    }
+
+    private static SimulatedCombatWorld BeforePull(int countdownMs)
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = countdownMs });
+        world.SetCurrentTarget(null);
+        var self = world.Entities[0];
+        world.SetEntities([self with { Snapshot = self.Snapshot with { InCombat = false } }]);
+        return world;
+    }
+
+    [Fact]
     public void AutoSummonsBattlehorn1AndExecutes123ComboToBuildTpAndPetTp()
     {
         var world = World(50);

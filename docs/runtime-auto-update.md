@@ -1,6 +1,19 @@
 # 运行时自动更新
 
-Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后只下载该版本里必需的 `Core/`、`Resources/` 与用户勾选的可选包（默认含 `Timelines/`，不含时间轴创作 CLI `TimelineSkills/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
+Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时，Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后只下载该版本里必需的 `Core/` 与用户勾选的可选包（默认含 `Timelines/`，不含时间轴创作 CLI `TimelineSkills/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
+
+## 主界面版本号
+
+- Core 在构建时将仓库根的 `version.json` 版本写入 `AssemblyInformationalVersion`，构建日期写入 `BuildDate`。发布脚本指定 `-VersionFile` 时，构建和打包使用同一份版本文件。Loader 仍独立维护自己的程序集版本。
+- Debug 显示构建版本和 `Debug` 标识。Release 在线加载优先显示实际安装的版本；直接加载本地内容或回滚后，只有运行目录和 Core 的 SHA-256 匹配安装记录时才采用记录中的版本。无匹配记录、旧 Loader 或模拟器使用 Core 自带的构建版本。构建日期不受下载和解压时间影响。
+
+## 主窗口更新日志
+
+- Release 升级后首次打开主窗口，右侧按版本从新到旧显示「上次已读版本 < 版本 ≤ 实际运行版本」的条目。只打开设置、只显示悬浮图标或未打开窗口就退出不会标为已读；从左侧「更新日志」可以回看全部历史。它与职业面板里各 ACR 自己的日志独立。
+- 配置字段 `LastSeenReleaseVersion` 只在首次建立基线和实际绘制日志后保存。没有记录时，Core 在 Loader 确认前读取匹配本次版本的 `runtime-state.json → pendingApply.previousReleaseVersion`；新装或无法确定旧版本时从当前版本开始，不主动显示历史。回退不降低已读版本，Debug 仅允许手动查看。
+- 构建 Core 时，`tools/generate-release-notes.mjs`（Node.js 20+）从 `tools/release-notes.seed.json` 的历史基线继续，按主线版本文件的变更划分发布区间。每次递增**之前**的版本号标记刚发布的内容；下次构建包含上次递增后至 HEAD 的非合并提交，包括合入分支的改动。发布前先提交功能代码，发布成功后单独提交版本递增，使用一键发布脚本时后者自动完成。未提交的工作区改动不进入日志。
+- [提交规范](../CONTRIBUTING.md)由本地 Hook、PR 检查和发布预检共用。公开条目按「新增功能」「功能优化」「职业调整」「问题修复」分组，同版中文文案去重。职业范围优先归入职业调整，内部类型或范围默认不展示。可在正文用多条 `Release-Note: 中文说明` 覆盖标题，`Release-Note-en: English text` 按顺序全部配对或全部省略；缺少英文时保留中文。`Release-Note: skip` 单独使用。无公开条目的版本显示维护提示。
+- 运行 `node tools/generate-release-notes.mjs version.json --check` 严格预览本版，省略 `--check` 输出完整 JSON。开发构建缺少 Git 历史时回退到已有基线。一键发布要求完整历史，构建前检查本次未发布的非合并提交；旧版本宽松解析，不改写历史。结果嵌入 Core，用户无需 Git、Node 或联网读取日志。
 
 ## 触发与加载顺序
 
@@ -21,9 +34,9 @@ Load config + runtime state
   → success: confirm pending, cleanup backups/temp; failure: keep window
 ```
 
-- **先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
+- **启用更新时先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
 - **就地更新**：目标是当前解析出的运行时根（Loader 目录或 `{ConfigDir}/Runtime`），不创建 `Runtime/Staging`。
-- **目录布局与发布包一致**：清单里的 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 一律落到运行时根下的同名子目录；`CoreDirectory` 在全新安装时就是 `{root}/Core`，`Core/*` 不会再平铺到 Loader 旁边。读取侧仍兼容平铺与旧 `AEAssist4/` 布局，更新成功后安装器把这些平铺受管文件迁入 `Core/`。
+- **目录布局与发布包一致**：新版本不再分发独立的 `Resources/`；Loader 仍兼容旧清单中的该目录。清单里的 `Core/`、`TimelineSkills/`、`Timelines/`、`ACR/` 一律落到运行时根下的同名子目录；`CoreDirectory` 在全新安装时就是 `{root}/Core`，`Core/*` 不会再平铺到 Loader 旁边。读取侧仍兼容平铺与旧 `AEAssist4/` 布局，更新成功后安装器把这些平铺受管文件迁入 `Core/`。
 - **只删受管文件**：state 记录上次成功发布的 `managedFiles`；版本切换时只删除「上次受管、本次清单没有」的文件，且限定 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/_baseline/` 与本次清单中 ACR 包目录。用户配置 `Config/`、日志 `Log/` 与第三方时间轴仓库 `Timelines/<其它仓库>/` 不受影响。
 - **ACR**：清单里 `ACR/<包名>/...` 按整包受管。含 `.acr-source.json` 的目录由外部 ACR 仓库管理，Loader 跳过该包（不下载、不删除）。
 - **官方时间轴随包更新**：`Timelines/_baseline/**` 由清单 `module: timelines` 受管（官方仓库），随版本增删；清单只接受该前缀，其它 `Timelines/*` 路径被拒绝，第三方仓库永远不进入受管集合。
@@ -59,7 +72,7 @@ Load config + runtime state
 }
 ```
 
-- Debug 构建默认 `autoUpdate=false`（直接加载已安装版本），Release 构建默认 `true`（显示版本选择窗口）；已存在配置文件时以文件为准。
+- Debug 构建忽略 `autoUpdate`，不创建或改写共享配置。Release 构建默认 `autoUpdate=true`，可通过配置关闭。跳过更新时不显示检查或版本选择窗口；本地 Core 加载失败仍会显示错误。
 - `selectedVersion` 记录用户上次选择的版本；每次启动仍默认选中 `latest`，用户手动切换时才写回。
 - 环境变量覆盖：`AEASSIST4_INDEX_URL`（索引地址，便于测试前缀）、`AEASSIST4_SKIP_UPDATE=1`（本次强制跳过版本选择）；旧变量 `AEASSIST4_MANIFEST_URL` 会迁移为索引地址。
 - 运行期状态：`{ConfigDir}/runtime-state.json`，记录 `runtimeRoot`、`releaseVersion`、`managedFiles`、`pendingApply`。
@@ -91,7 +104,7 @@ Copy-Item tools/AEAssist4.ReleaseTool/release.config.example.json config/local/r
 .\publish-release.bat                # 版本来自 version.json；成功后自增 patch 并提交/推送 version.json
 ```
 
-`publish-release.bat` 只是启动器（`powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-release.ps1 %*`），实际流程在 `tools/publish-release.ps1`：`build-release.bat`（Release/x64 宿主 + ACR + TimelineSkills + OssRelease + 本地分发 zip）→ 构建发布工具 → `Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --version-file version.json` → 提交并推送 `version.json`。每个阶段的完整输出写进 `artifacts/agent-logs/publish-release.{build,tool,publish,git}.log`；发布成功后 CLI 把 `version.json` 写成下一个 patch 版本。
+`publish-release.bat` 只是启动器（`powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-release.ps1 %*`），实际流程在 `tools/publish-release.ps1`：提交检查与更新日志预览 → `build-release.bat`（Release/x64 宿主 + ACR + TimelineSkills + OssRelease + 本地分发 zip）→ 构建发布工具 → `Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --version-file version.json` → 提交并推送 `version.json`。每个阶段的完整输出写进 `artifacts/agent-logs/publish-release.{notes,build,tool,publish,git}.log`；发布成功后 CLI 把 `version.json` 写成下一个 patch 版本，脚本以 `chore(release): 递增下一次发布版本号` 单独提交。
 
 脚本结束时会用 Windows 消息框汇报结果：成功（信息）、完成但有警告（警告，例如 COS 已发布但 `git push` 失败）、失败（错误，弹窗里直接给出阶段名、原因、该阶段日志末 25 行与完整日志路径）。CI 或自动化调用加 `-NoPrompt`（或设 `AEASSIST4_RELEASE_NOPROMPT=1`）跳过弹窗，只把相同结论打印到控制台；退出码非 0 表示「发布未完成」。发布失败时 `version.json` 不变，可直接重试。
 
@@ -101,7 +114,7 @@ Copy-Item tools/AEAssist4.ReleaseTool/release.config.example.json config/local/r
 
 `build-release.bat` 最后一步会调用 `tools/package-local-bundle.ps1`，生成 `Output/<Configuration>/AEAssist4-<version>-win-x64.zip`（通常约 31 MB）：
 
-- 根目录为 `AEAssist4/`，含 Loader 根文件、`Core/`、`Resources/`、`TimelineSkills/` 和全部 23 个 ACR 包；已排除 `.pdb`、`.xml`、`Log/`、`*.log`、`*.tmp-*`。
+- 根目录为 `AEAssist4/`，含 Loader 根文件、`Core/`、`TimelineSkills/`、`Timelines/` 和全部 23 个 ACR 包；已排除 `.pdb`、`.xml`、`Log/`、`*.log`、`*.tmp-*`。
 - 版本号取自 `version.json`（即下一次发布的版本）；zip 只用于分发，不会上传到 COS。
 - 单独重跑：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-local-bundle.ps1 -Configuration Release`。
 - 接收方解压到 Dalamud 插件目录后即可使用；若要完全避免联网下载，在 Loader 版本窗口点「使用已安装版本」，或把 `{PluginConfigDir}/loader.config.json` 的 `autoUpdate` 设为 `false`。

@@ -6,7 +6,9 @@ namespace AEAssist4.CombatRoutine.Contracts;
 /// 外部时间轴、副本轴与职业应对轴 JSON（schema v4）的共享结构校验器。
 /// 仅依赖纯 BCL <see cref="System.Text.Json"/>，零宿主 Core 依赖，供宿主与离线校验工具共享唯一真相：
 /// 版本号、顶层字段白名单、<c>acrId</c> 约束、变量/条件/动作值类型（含 <c>phase</c> / <c>entity</c> /
-/// <c>statusByDataId</c> / <c>jobGauge</c>）、职业下沉计划以及 <c>schedule</c> 段语义。
+/// <c>statusByDataId</c> / <c>jobGauge</c>）、职业下沉计划、<c>schedule</c> 段语义，
+/// 以及策略树中 <c>scope</c> / <c>confirmed</c> 的可满足形状（确认必须在作用域内紧跟目标 action；
+/// <c>phaseBound</c> 必须关联带 <c>phaseGraph</c> 的副本轴）。
 /// </summary>
 public static class TimelineDocumentValidator
 {
@@ -81,7 +83,7 @@ public static class TimelineDocumentValidator
     private static readonly string[] PhaseFacts =
         ["PhaseId", "PhaseElapsedMs"];
     private static readonly string[] EntityFacts =
-        ["Exists", "HpPercent", "HpPermille", "IsTargetable", "IsCasting", "CastActionId", "CastRemainingMs", "Count"];
+        ["Exists", "HpPercent", "HpPermille", "IsTargetable", "IsCasting", "CastActionId", "CastRemainingMs", "Count", "AnyTargetable"];
     private static readonly string[] StatusTargetScopes =
         ["player", "currentTarget", "boss", "anyParty"];
     private static readonly string[] BurstModes =
@@ -98,7 +100,15 @@ public static class TimelineDocumentValidator
     /// 是否强制要求顶层 <c>acrId</c> 且使用宿主职业/统一时间轴顶层字段白名单（宿主单文件加载传 true；
     /// 离线校验工具同时兼容纯副本轴，传 false）。
     /// </param>
-    public static void Validate(string json, string origin = "<inline>", bool requireAcrId = false)
+    /// <param name="encounterHasPhaseGraph">
+    /// 配套副本轴是否提供 <c>phaseGraph</c>；未显式提供时才由文档内联 <c>schedule</c> 推断。
+    /// <see langword="null"/> 表示调用方无法判定（独立职业轴尚未解析配套副本轴），此时不因 <c>phaseBound</c> 拒绝。
+    /// </param>
+    public static void Validate(
+        string json,
+        string origin = "<inline>",
+        bool requireAcrId = false,
+        bool? encounterHasPhaseGraph = null)
     {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentNullException.ThrowIfNull(origin);
@@ -115,14 +125,27 @@ public static class TimelineDocumentValidator
 
         using (document)
         {
-            Validate(document.RootElement, origin, requireAcrId);
+            Validate(document.RootElement, origin, requireAcrId, encounterHasPhaseGraph);
         }
     }
 
     /// <summary>
     /// 校验已解析的根 <see cref="JsonElement"/>；任何不合法之处均抛 <see cref="FormatException"/>。
     /// </summary>
-    public static void Validate(JsonElement root, string origin = "<inline>", bool requireAcrId = false)
+    /// <param name="root">已解析的根元素。</param>
+    /// <param name="origin">诊断信息中的来源标识（文件路径或 <c>&lt;inline&gt;</c>）。</param>
+    /// <param name="requireAcrId">
+    /// 是否强制要求顶层 <c>acrId</c> 且使用宿主职业/统一时间轴顶层字段白名单。
+    /// </param>
+    /// <param name="encounterHasPhaseGraph">
+    /// 配套副本轴是否提供 <c>phaseGraph</c>；未显式提供时才由文档内联 <c>schedule</c> 推断。
+    /// <see langword="null"/> 表示调用方无法判定，此时不因 <c>phaseBound</c> 拒绝。
+    /// </param>
+    public static void Validate(
+        JsonElement root,
+        string origin = "<inline>",
+        bool requireAcrId = false,
+        bool? encounterHasPhaseGraph = null)
     {
         ArgumentNullException.ThrowIfNull(origin);
 
@@ -162,6 +185,11 @@ public static class TimelineDocumentValidator
         var hasJobResponse = root.TryGetProperty("jobResponse", out var jobResponseElement);
         var hasRules = root.TryGetProperty("rules", out var rulesElement);
         var hasScripts = root.TryGetProperty("scripts", out var scriptsElement);
+
+        // 只有调度段自带 phaseGraph 才能证明阶段绑定可用；其余情形交给调用方声明，未知时不额外拒绝。
+        var phaseGraphAvailable = encounterHasPhaseGraph;
+        if (phaseGraphAvailable is null && hasSchedule)
+            phaseGraphAvailable = HasPhaseGraph(scheduleElement);
 
         var isJobDocument = docKind == "job"
             || (docKind is null && (hasAcrId || hasRoot || hasBurstPlan || hasMitigationPlan || hasJobResponse || hasRules || hasScripts));
@@ -216,7 +244,11 @@ public static class TimelineDocumentValidator
             ValidateScripts(scriptsElement, origin);
 
         if (hasRoot)
-            ValidateNode(rootNode, origin, 0);
+            ValidateNode(rootNode, origin, 0, new NodeValidationState(
+                InsideScope: false,
+                OrderedParent: true,
+                PreviousSibling: null,
+                EncounterHasPhaseGraph: phaseGraphAvailable));
     }
 
     private static void ValidateAcrId(JsonElement root, string origin, bool required)
@@ -445,7 +477,7 @@ public static class TimelineDocumentValidator
         return true;
     }
 
-    private static void ValidateNode(JsonElement node, string origin, int depth)
+    private static void ValidateNode(JsonElement node, string origin, int depth, NodeValidationState state)
     {
         if (depth > MaxNestingDepth)
             throw new FormatException($"{origin}: trigger tree is nested deeper than {MaxNestingDepth} levels.");
@@ -456,11 +488,11 @@ public static class TimelineDocumentValidator
         switch (kind)
         {
             case "sequence":
-                ValidateChildren(node, origin, depth);
+                ValidateChildren(node, origin, depth, state, ordered: true);
                 break;
 
             case "parallel":
-                ValidateChildren(node, origin, depth);
+                ValidateChildren(node, origin, depth, state, ordered: false);
                 if (node.TryGetProperty("mode", out var modeElement))
                 {
                     if (modeElement.ValueKind != JsonValueKind.String
@@ -482,9 +514,41 @@ public static class TimelineDocumentValidator
 
                 if (times is < 0 or > MaxLoopTimes)
                     throw new FormatException($"{origin}: loop times must be 0..{MaxLoopTimes}.");
-                ValidateChildren(node, origin, depth);
+                ValidateChildren(node, origin, depth, state, ordered: true);
                 if (times == 0 && !HasBlockingNode(node))
                     throw new FormatException($"{origin}: an infinite loop needs at least one wait or delay.");
+                break;
+
+            case "scope":
+                EnsureOnlyProperties(node, origin, ["kind", "timeoutMs", "holdBurst", "phaseBound", "children"]);
+                RequireInt64(node, "timeoutMs", origin);
+                if (node.GetProperty("timeoutMs").GetInt64() is <= 0 or > MaxDelayMs)
+                    throw new FormatException($"{origin}: scope timeoutMs must be 1..{MaxDelayMs}.");
+                OptionalBoolean(node, "holdBurst", origin);
+                OptionalBoolean(node, "phaseBound", origin);
+                if (node.TryGetProperty("phaseBound", out var phaseBoundElement)
+                    && phaseBoundElement.ValueKind == JsonValueKind.True
+                    && state.EncounterHasPhaseGraph is false)
+                {
+                    throw new FormatException(
+                        $"{origin}: scope phaseBound requires a companion encounter timeline with a phaseGraph.");
+                }
+                ValidateChildren(node, origin, depth, state with { InsideScope = true }, ordered: true);
+                break;
+
+            case "confirmed":
+                EnsureOnlyProperties(node, origin, ["kind", "actionKey"]);
+                RequireNonBlankString(node, "actionKey", origin);
+                if (!state.InsideScope)
+                    throw new FormatException($"{origin}: confirmed node must be inside a scope node.");
+                if (!state.OrderedParent)
+                    throw new FormatException(
+                        $"{origin}: confirmed node must follow its target action in an ordered branch, not in a parallel node.");
+                if (state.PreviousSibling is not { } previousSibling || !IsCommandActionNode(previousSibling))
+                {
+                    throw new FormatException(
+                        $"{origin}: confirmed node must immediately follow the action node that dispatches its command.");
+                }
                 break;
 
             case "wait":
@@ -514,21 +578,66 @@ public static class TimelineDocumentValidator
         }
     }
 
-    private static void ValidateChildren(JsonElement node, string origin, int depth)
+    private static void ValidateChildren(
+        JsonElement node,
+        string origin,
+        int depth,
+        NodeValidationState state,
+        bool ordered)
     {
         if (!node.TryGetProperty("children", out var children) || children.ValueKind != JsonValueKind.Array)
             throw new FormatException($"{origin}: node children must be an array.");
         if (children.GetArrayLength() == 0)
             throw new FormatException($"{origin}: node children must not be empty.");
+        JsonElement? previousSibling = null;
         foreach (var child in children.EnumerateArray())
-            ValidateNode(child, origin, depth + 1);
+        {
+            ValidateNode(child, origin, depth + 1, state with
+            {
+                OrderedParent = ordered,
+                PreviousSibling = previousSibling,
+            });
+            previousSibling = child;
+        }
     }
+
+    // `confirmed` 的因果关系只能来自同一作用域内紧邻的命令动作，其他位置无法证明确认属于哪次尝试。
+    private static bool IsCommandActionNode(JsonElement node)
+    {
+        if (node.ValueKind != JsonValueKind.Object
+            || !node.TryGetProperty("kind", out var kindElement)
+            || kindElement.ValueKind != JsonValueKind.String
+            || kindElement.GetString() != "action"
+            || !node.TryGetProperty("actions", out var actions)
+            || actions.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        foreach (var action in actions.EnumerateArray())
+        {
+            if (action.ValueKind == JsonValueKind.Object
+                && action.TryGetProperty("kind", out var actionKindElement)
+                && actionKindElement.ValueKind == JsonValueKind.String
+                && actionKindElement.GetString() == "command")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasPhaseGraph(JsonElement schedule) =>
+        schedule.ValueKind == JsonValueKind.Object
+        && schedule.TryGetProperty("phaseGraph", out var phaseGraph)
+        && phaseGraph.ValueKind == JsonValueKind.Object;
 
     private static bool HasBlockingNode(JsonElement node)
     {
         if (node.TryGetProperty("kind", out var kindElement)
             && kindElement.ValueKind == JsonValueKind.String
-            && kindElement.GetString() is "wait" or "delay")
+            && kindElement.GetString() is "wait" or "delay" or "confirmed")
         {
             return true;
         }
@@ -921,6 +1030,13 @@ public static class TimelineDocumentValidator
             throw new FormatException($"{origin}: {name} must be a boolean.");
         }
     }
+
+    /// <summary>节点树校验时沿父子链传递的形状上下文：是否在作用域内、父节点是否按序执行、前一个兄弟节点与阶段图可用性。</summary>
+    private readonly record struct NodeValidationState(
+        bool InsideScope,
+        bool OrderedParent,
+        JsonElement? PreviousSibling,
+        bool? EncounterHasPhaseGraph);
 
     private static bool Contains(string[] values, string target)
     {

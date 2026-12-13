@@ -12,8 +12,8 @@ public interface ICombatRoutineService
     bool IsAutoMitigationEnabled { get; set; }
     bool IsBurstEnabled { get; set; }
     bool IsAoeEnabled { get; set; }
-    /// <summary>脱战动作开关：默认关闭；开启后 ACR 才在脱战且无倒计时时执行预铺/开怪（Pull 队列）。</summary>
-    bool IsOutOfCombatActionsEnabled { get; set; }
+    /// <summary>允许 ACR 在脱战且无倒计时时主动开怪；不改变调度运行状态。</summary>
+    bool IsProactiveAttackEnabled { get; set; }
     /// <summary>当前生效的禁咏唱/临时停手状态 id；无停手状态时为 null（供用户面轻量查询，避免构造全量 Snapshot）。</summary>
     uint? NoCastingStatusId => null;
     CombatRoutineSnapshot Snapshot { get; }

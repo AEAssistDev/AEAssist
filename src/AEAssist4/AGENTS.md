@@ -5,7 +5,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
 ## 本目录顶层类型
 
 - `App` — 全局静态门面：`Resolve<T>()` / `GetServices<T>()` / `Loc()`，缓存 `IServiceProvider`、`BaseDirectory`、`CoreDirectory`、`ResourcesDirectory`、`LogDirectory`，持有 Core 唯一的 `IFramework.Update` 订阅点。
-- `CoreEntry` — 三个 `Initialize` 重载（Loader 反射路径无参/带 `runtimeRoot` 双重载，与 Simulator `IServiceCollection` + `overrides` 路径）；由 `RuntimePathLayout` 以 Loader 所在目录为基准统一解析运行目录、静态资源、ACR 根、`TimelineSkills`、`Timelines` 与日志目录（开发布局日志落 `Output/<Cfg>/Log/<Role>`，生产布局统一落 `{RuntimeRoot}/Log`，时间轴与外部 ACR 目录均落在 Loader 同级，并保留旧 `{pluginConfigDir}/Timelines` 只读兼容），装配模块、Debug RPC、窗口与浮层，挂接 `App.Shutdown`，启动时打开 `MainWindow`。
+- `CoreEntry` — `Initialize` 保留 Loader 旧签名，新签名在 `runtimeRoot` 后接收 `releaseVersion`，模拟器仍走 `IServiceCollection` + `overrides`；由 `RuntimePathLayout` 以 Loader 所在目录为基准统一解析运行目录、静态资源、ACR 根、`TimelineSkills`、`Timelines` 与日志目录（开发布局日志落 `Output/<Cfg>/Log/<Role>`，生产布局统一落 `{RuntimeRoot}/Log`，时间轴与外部 ACR 目录均落在 Loader 同级，并保留旧 `{pluginConfigDir}/Timelines` 只读兼容），装配模块、Debug RPC、窗口与浮层，挂接 `App.Shutdown`，启动时打开 `MainWindow`。
 - `IDalamudHost` — 宿主服务袋（含 `IGameInteropProvider`、`IDutyState` 等）。
 - `DalamudServiceHost` — `IDalamudHost` 实现；`UiBuilder` 由 `IDalamudPluginInterface` 派生，构造参数比 `IDalamudHost` 属性少 1 个，数量与顺序与 Loader 的 `EntrySignature` 逐位一致。
 - `AssemblyInfo.cs` — 仅声明 `InternalsVisibleTo`（`AEAssist4.CombatRoutine.Tests`、`AEAssist4.CombatRoutine.Benchmarks`、`AEAssist4.Simulator`），无顶层类型。
@@ -23,7 +23,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
   - `Automation/` — 新月岛辅助职业副本技能自动配置页。
   - `TargetSelector/` — 默认按场景自动选敌（副本固定 / FATE / 狩猎 / 深层迷宫 / 野外与住宅区木桩）、通用排序与多套副本规则（`WindurstAlexander` / `MesoTerminal` / `MandragoraCrew` / `PilgrimsTraverse` / `TitanHardTargetRule`），见 `docs/target-selector.md`。
   - `OnlineData/` — 在线数据中心页面（同步状态、来源与 AoE 名单检索）。
-- `Resources/` — 技能图、图标框等构建资源，由 csproj `Content` 复制到输出目录 `Core/Resources/`（仅保留运行期图标资源）。
+- `Branding/AE2Logo.png` — 内嵌到 Core，主窗口与模拟器共用。热键皮肤优先使用游戏图集，否则用 ImGui 绘制，不分发 `Resources/`。
 
 ## 组合与注册
 

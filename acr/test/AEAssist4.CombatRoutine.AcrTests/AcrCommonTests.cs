@@ -565,6 +565,172 @@ public sealed class AcrCommonTests
         });
     }
 
+    [Theory]
+    [InlineData(JobId.Paladin)]
+    [InlineData(JobId.Warrior)]
+    [InlineData(JobId.DarkKnight)]
+    [InlineData(JobId.Gunbreaker)]
+    public void TanksUseReprisalForFourHittableTrashEnemiesWithoutACastOrSelectedTarget(JobId job)
+    {
+        static EntitySnapshot Trash(ulong id, float x) => HostileEntity(id, new Vector3(x, 0, 0)) with
+        {
+            IsBoss = false,
+            IsDummy = false,
+            HasIgnoreMarker = false,
+            HitboxRadiusYalms = 0.5f,
+        };
+
+        WithLoadedPackage($"{job}AI", null, (_, rotation) =>
+        {
+            var resolver = Assert.Single(rotation.Resolvers, r => r.Lane == ResolverLane.Ogcd);
+            var resolve = rotation.ResolverHandlers[resolver.Key];
+            var ui = Assert.IsType<RotationUi>(rotation.Ui);
+            var context = new ResolverContext(1, default, ui.Controls.Concat(ui.Settings).ToDictionary(c => c.Key, c => c.DefaultValue));
+            var entry = Assert.Single(rotation.ActionCatalog.Entries, e => e.CanonicalId == WarriorActions.Reprisal.CanonicalId);
+            var ready = ReadyState(entry, entry.CanonicalId);
+            var firstThree = new[] { Trash(11, -3), Trash(12, 1), Trash(13, 3) };
+            var edge = Trash(14, 5.5f);
+            var baseline = BaseFrame();
+            var frame = baseline with
+            {
+                Encounter = baseline.Encounter with { IsDungeon = true, IsHighEndDuty = false, IsDutyStarted = true, InBossBattle = false },
+                Player = BasePlayer(job, 100, isDead: false) with { Role = JobRole.Tank },
+                Entities = firstThree.Append(edge).ToArray(),
+                ExecutionWindow = OpenWindow(),
+                AutoMitigationEnabled = true,
+                ActionStates = new[] { ready },
+            };
+
+            var result = resolve(frame, context);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(entry.Key, result.Intent.ActionKey);
+            Assert.Equal(ActionTarget.Self, result.Intent.Target);
+
+            var five = frame with { Entities = firstThree.Append(edge).Append(Trash(15, 2)).ToArray(), AoeDisabled = true };
+            Assert.Equal(entry.Key, resolve(five, context).Intent.ActionKey);
+
+            void AssertNoReprisal(CombatFrame sample)
+            {
+                var decision = resolve(sample, context);
+                if (decision.Outcome == ResolverOutcome.Execute)
+                    Assert.NotEqual(entry.Key, decision.Intent.ActionKey);
+            }
+
+            // 转火小怪或 Boss 暂时离场时，仍应为 Boss 团伤保留雪仇。
+            var adds = frame with { CurrentTarget = new(11), Player = frame.Player with { CurrentTargetObjectId = 11 } };
+            var battle = adds with { Encounter = adds.Encounter with { InBossBattle = true } };
+            AssertNoReprisal(battle);
+
+            var boss = Trash(20, 3) with { IsBoss = true };
+            EntitySnapshot[] WithBoss(EntitySnapshot enemy) => firstThree.Append(edge).Append(enemy).ToArray();
+            var pending = adds with { Encounter = adds.Encounter with { InBossBattle = false } };
+            AssertNoReprisal(pending with
+            {
+                Entities = WithBoss(boss with { PositionYalms = new Vector3(25, 0, 0), IsTargetable = false }),
+            });
+            AssertNoReprisal(adds with { Entities = WithBoss(boss) });
+            var idle = pending with { Entities = WithBoss(boss with { InCombat = false }) };
+            Assert.Equal(entry.Key, resolve(idle, context).Intent.ActionKey);
+            var defeated = pending with { Entities = WithBoss(boss with { IsDead = true }) };
+            Assert.Equal(entry.Key, resolve(defeated, context).Intent.ActionKey);
+
+            var raidwide = new MitigationRequest(boss.ObjectId, 1000, 2_500) { Severity = TimelineEventSeverity.High };
+            Assert.NotNull(rotation.Mitigation);
+            var mitigation = rotation.Mitigation(battle with { Entities = WithBoss(boss) }, context, raidwide);
+            Assert.Equal(entry.Key, mitigation?.ActionKey);
+
+            AssertNoReprisal(frame with { Entities = firstThree });
+            AssertNoReprisal(frame with { AutoMitigationEnabled = false });
+            AssertNoReprisal(frame with { Encounter = frame.Encounter with { InCombat = false } });
+            AssertNoReprisal(frame with { ActionStates = new[] { ready with { IsUsable = false, IsOffCooldown = false } } });
+            AssertNoReprisal(frame with
+            {
+                Entities = firstThree.Concat(new[]
+                {
+                    Trash(14, 5.51f),
+                    Trash(15, 2) with { IsBoss = true, InCombat = false },
+                    Trash(16, 2) with { IsDummy = true },
+                    Trash(17, 2) with { IsDead = true },
+                    Trash(18, 2) with { IsTargetable = false },
+                    Trash(19, 2) with { HasIgnoreMarker = true },
+                }).ToArray(),
+            });
+        });
+    }
+
+    [Theory]
+    [InlineData(JobId.Paladin)]
+    [InlineData(JobId.Warrior)]
+    [InlineData(JobId.DarkKnight)]
+    [InlineData(JobId.Gunbreaker)]
+    public void TanksAlternateRampartAndReprisalOnlyForFourHealthyTrashEnemies(JobId job)
+    {
+        WithLoadedPackage($"{job}AI", null, (_, rotation) =>
+        {
+            var resolver = Assert.Single(rotation.Resolvers, r => r.Lane == ResolverLane.Ogcd);
+            var resolve = rotation.ResolverHandlers[resolver.Key];
+            var ui = Assert.IsType<RotationUi>(rotation.Ui);
+            var context = new ResolverContext(1, default, ui.Controls.Concat(ui.Settings).ToDictionary(c => c.Key, c => c.DefaultValue));
+            var rampart = WarriorActions.Rampart;
+            var reprisal = WarriorActions.Reprisal;
+            var wall = ReadyState(rampart, rampart.CanonicalId);
+            var debuff = ReadyState(reprisal, reprisal.CanonicalId);
+            var wallCd = wall with { IsUsable = false, IsOffCooldown = false };
+            var debuffCd = debuff with { IsUsable = false, IsOffCooldown = false };
+            static EntitySnapshot Mob(ulong id, uint hp) => HostileEntity(id, new Vector3(3, 0, 0)) with
+            {
+                IsBoss = false, IsDummy = false, HasIgnoreMarker = false, CurrentHp = hp, MaxHp = 100,
+            };
+            var pack = new[] { Mob(11, 100), Mob(12, 100), Mob(13, 100), Mob(14, 40) };
+            var baseline = BaseFrame();
+            var frame = baseline with
+            {
+                Encounter = baseline.Encounter with { IsDungeon = true, IsHighEndDuty = false, IsDutyStarted = true, InBossBattle = false },
+                Player = BasePlayer(job, 100, isDead: false) with { Role = JobRole.Tank },
+                Entities = pack,
+                ExecutionWindow = OpenWindow(),
+                AutoMitigationEnabled = true,
+                ActionStates = new[] { wall, debuff },
+            };
+
+            ActionCatalogKey? Pick(CombatFrame sample)
+            {
+                var decision = resolve(sample, context);
+                return decision.Outcome == ResolverOutcome.Execute ? decision.Intent.ActionKey : null;
+            }
+
+            Assert.Equal(wall.ActionKey, Pick(frame));
+            Assert.Equal(wall.ActionKey, Pick(frame with { ActionStates = new[] { wall, debuffCd } }));
+            var afterWall = frame with { ActionStates = new[] { wallCd, debuff } };
+            Assert.Equal(debuff.ActionKey, Pick(afterWall));
+            Assert.Null(Pick(afterWall with { Statuses = new[] { new StatusSnapshot(PlayerId, WarriorJobFacts.RampartStatus, PlayerId, 1, 1) } }));
+            Assert.Null(Pick(frame with { ActionStates = new[] { wallCd, debuffCd } }));
+            Assert.Null(Pick(frame with { AutoMitigationEnabled = false }));
+            Assert.Null(Pick(frame with { Encounter = frame.Encounter with { InBossBattle = true } }));
+            Assert.Null(Pick(frame with { Entities = pack.Append(Mob(21, 100) with { IsBoss = true }).ToArray() }));
+
+            var low = frame with { Player = frame.Player with { CurrentHp = 50_000 } };
+            var covered = low with { Statuses = new[] { new StatusSnapshot(14, WarriorJobFacts.ReprisalStatus, PlayerId, 1, 1) } };
+            Assert.Null(Pick(covered));
+            Assert.Equal(wall.ActionKey, Pick(low));
+            var finishing = low with { Entities = new[] { Mob(11, 100), Mob(12, 100), Mob(13, 100), Mob(14, 39) } };
+            Assert.Null(Pick(finishing));
+            Assert.Null(Pick(finishing with { ActionStates = new[] { wallCd, debuff } }));
+            Assert.Equal(wall.ActionKey, Pick(frame with { Entities = pack.Prepend(Mob(15, 10)).ToArray() }));
+            Assert.Equal(wall.ActionKey, Pick(finishing with { Encounter = frame.Encounter with { InBossBattle = true } }));
+
+            var shortAction = job switch
+            {
+                JobId.Paladin => PaladinActions.Sheltron,
+                JobId.Warrior => WarriorActions.Intuition,
+                JobId.DarkKnight => DarkKnightActions.TheBlackestNight,
+                _ => GunbreakerActions.HeartOfStone,
+            };
+            var shortReady = ReadyState(shortAction, shortAction.CanonicalId);
+            Assert.Equal(shortAction.Key, Pick(finishing with { ActionStates = new[] { wall, debuff, shortReady } }));
+        });
+    }
+
     [Fact]
     public void WarriorShirkCommandSkipsBlockedTankAndWhiteMageAttacksNativeAcceptedFriendlyTarget()
     {
@@ -624,6 +790,8 @@ public sealed class AcrCommonTests
             {
                 ["heal"] = SettingValue.FromBool(false),
                 ["esuna"] = SettingValue.FromBool(false),
+                ["moving_lily"] = SettingValue.FromBool(true),
+                ["delay_caress"] = SettingValue.FromBool(false),
             }));
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal(fillerEntry.Key, result.Intent.ActionKey);
@@ -682,16 +850,33 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
+    public void PhaseWindowsFollowActualEntryAndDoNotLeakAcrossPhases()
+    {
+        var graph = new TimelinePhaseGraph("p1", [
+            new("p1", null, null, [new(2000, 3000, TimelineWindowFlags.Untargetable)], [], [], []),
+            new("p2", null, null, [], [], [], []),
+        ]);
+        var schedule = new TimelineSchedule(120000, [], [], [], [], [], graph);
+        var view = new AcrTimelineView();
+        view.Refresh(new PhaseTimeline(schedule, new("p1", 1500, 0)));
+        Assert.Equal(500, view.NextDowntimeInMs(71000));
+        view.Refresh(new PhaseTimeline(schedule, new("p1", 2000, 0)));
+        Assert.True(view.IsDowntimeAt(71500));
+        view.Refresh(new PhaseTimeline(schedule, new("p2", 0, 1)));
+        Assert.False(view.IsDowntimeAt(71600));
+    }
+
+    [Fact]
     public void AcrTimelineViewAndHealerThreatQueryInspectGlobalPhaseAndLiveCastsZeroAlloc()
     {
         var globalEvent = new TimelineEncounterEvent(
-            "rw-global", 10_000, 5001, "Raidwide", 4_000, 14_000,
+            "rw-global", 10_000, 5001, "Raidwide", 4_000, 4_000,
             TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High);
         var phaseEvent = new TimelineEncounterEvent(
-            "mh-p2", 2_000, 5002, "MultiHit", 3_000, 5_000,
+            "mh-p2", 2_000, 5002, "MultiHit", 3_000, 3_000,
             TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.Lethal, "p2");
         var tbEvent = new TimelineEncounterEvent(
-            "tb-p2", 8_000, 5003, "Buster", 4_000, 12_000,
+            "tb-p2", 8_000, 5003, "Buster", 4_000, 4_000,
             TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p2");
 
         var graph = new TimelinePhaseGraph(
@@ -718,6 +903,13 @@ public sealed class AcrCommonTests
         Assert.Equal("rw-global", matchedGlobal?.Id);
         Assert.True(view.TryMatchCastEvent(5003, out var matchedTb));
         Assert.Equal("tb-p2", matchedTb?.Id);
+        var aliasEvent = phaseEvent with { ActionIds = [5012] };
+        var aliasGraph = new TimelinePhaseGraph("p2", [new TimelinePhase("p2", "Phase 2", null, [], [aliasEvent], [], [])]);
+        var aliasSchedule = new TimelineSchedule(120_000, [], [], [], [], [], aliasGraph);
+        var aliasView = new AcrTimelineView();
+        aliasView.Refresh(new PhaseTimeline(aliasSchedule, new TimelinePhaseState("p2", 1_500, 1)));
+        Assert.True(aliasView.TryMatchCastEvent(5012, out var matchedAlias));
+        Assert.Same(aliasEvent, matchedAlias);
 
         var tank = new PartyMemberSnapshot(2, 20, JobId.Paladin, 100, 100_000, 100_000, 10_000, 10_000, false)
         {
@@ -747,6 +939,12 @@ public sealed class AcrCommonTests
         Assert.Equal(3_500L, impactMs);
         Assert.Equal(TimelineEncounterEventKind.MultiHit, kind);
         Assert.Equal(TimelineEventSeverity.Lethal, severity);
+
+        // 实时读条比阶段事件更早时，保留该读条的动作 ID 和实际剩余时间。
+        var live = frame with { Entities = new[] { boss with { CastActionId = 5001 } } };
+        var damage = HealerThreatQuery.NextPartyDamage(live, view, 2_000, 4_000, out var liveImpact);
+        Assert.Equal(5001u, damage?.ActionId);
+        Assert.Equal(2_800L, liveImpact);
 
         Assert.True(HealerThreatQuery.TryFindIncomingTankBuster(ifaceFrame, view, 2_000, 4_500, 30f, out var tbTarget, out var tbImpact, out var tbType));
         Assert.Equal(20ul, tbTarget);

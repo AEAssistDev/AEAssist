@@ -16,11 +16,11 @@
 
 | 界面 | 作用 | 入口代码 |
 |---|---|---|
-| 状态胶囊 | 状态点 + 状态文字 + ACR 名 + 暂停/继续 + 停止 + 快捷 + 设置；可收成只剩状态与两个按钮的精简模式 | `Modules/CombatRoutine/Ui/StatusCapsule.cs` |
+| 状态胶囊 | 状态点 + 状态文字 + ACR 名 + 暂停/继续 + 停止 + 主动攻击 + 快捷 + 设置；精简模式保留状态、暂停/继续、停止与主动攻击 | `Modules/CombatRoutine/Ui/StatusCapsule.cs` |
 | 快捷面板 | 起手、当前时间轴、两块浮层的显隐、"调整位置"开关 | `StatusCapsule.cs`（经 `IslandFlyout`） |
 | 设置面板 | 循环 / 热键 / 外观 / 日志四页；搜索、已修改标记、单项恢复；左下角是主界面与宿主设置的开关 | `Modules/CombatRoutine/Ui/SettingsDrawer.cs`、`SettingRows.cs` |
 | 热键面板、开关面板 | 战斗浮层：一排 44 像素热键格；4×2 紧凑胶囊开关 | `Modules/CombatRoutine/Ui/RotationOverlayRenderer.cs` |
-| 主窗口 | 左导航 + 右内容；宿主设置是其中一页，不再是独立窗口 | `Framework/Windows/MainWindow.cs`、`ConfigWindow.cs` |
+| 主窗口 | 首页和战斗循环页共用「运行 / 暂停 / 停止 / 主动攻击」胶囊栏，主动攻击独立切换并与状态胶囊同步，不在执行策略和 AI 控制中重复显示。左导航 + 右内容；宿主设置和[更新日志](runtime-auto-update.md#主窗口更新日志)均为内嵌页，升级后首次打开显示增量，手动进入回看全部。版本卡片内按新增功能、功能优化、职业调整、问题修复分组，仅显示有内容的分类 | `Framework/Windows/MainWindow.cs`、`ConfigWindow.cs`、`ReleaseNotesPage.cs` |
 | ACR 总览 | 更新日志、设置、热键、样式、独立面板；设置面板内嵌它的页 | `Modules/CombatRoutine/Ui/AcrHubWindow.cs` |
 
 以上路径都在 `src/AEAssist4/` 下。窗口之间"谁开谁关"集中在 `Framework/Windows/HostWindowSwitchboard.cs`。
@@ -62,6 +62,8 @@
 
 ## 5. 存档与默认值
 
+- 主窗口收起后的悬浮图标默认 48×48，在「设置 → 界面效果」可调至 24–96 逻辑像素，点击与拖动区域同步缩放。主窗口恢复按钮和模拟器共用 Core 内嵌的 `Branding/AE2Logo.png`。热键边框、充能数字分别从游戏的 `IconA_Frame`、`IconA_ChargeIcon` 图集按帧取图；图集不可用时用 ImGui 绘制。无需随插件分发图片目录。
+- 状态胶囊的位置、显隐与精简模式由宿主 `Configuration.StatusCapsule` 统一保存。首次使用沿用第一个激活的 ACR 的旧布局；之后切换或重载 ACR 不再改变胶囊位置。热键、开关及独立面板仍按 ACR 保存。
 - 浮层布局存档在 `Framework/Windows/OverlayLayout.cs`，当前 `SchemaVersion = 6`。版本 5 换了浮岛默认值（暗底 0.72、图标 44、胶囊高 26、间距 4、热键每行 8），版本 6 引入"默认锁定"。迁移在 `OverlayLayoutReconcile.cs`：只替换仍停在旧默认值上的参数，用户自己调过的值不动。
 - **改任何默认值都必须升版本并写迁移**，同时用一份真实旧存档做测试输入。模拟器每次都是全新存档，看不出"老用户没变化"这类问题。
 - 界面效果的配置在 `Config/Configuration.cs`：`GlassEffect`、`GlassOpacity`（窗口）、`GlassPanelOpacity`（浮层）、`GlassCardOpacity`（卡片）、`GlassBlur`。由 `CoreEntry` 启动时写进 `UiGlass`。

@@ -295,7 +295,7 @@ public sealed class BlackMageCombatRunTests
             targetInCombat: true);
         frozen.Update?.Invoke(frame, lifecycleCtx);
 
-        var decision = frozen.ResolverHandlers["Pull:blackmage-pull"](frame, resolverCtx);
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Equal("high-thunder", decision.Intent.ActionKey.Value);
     }

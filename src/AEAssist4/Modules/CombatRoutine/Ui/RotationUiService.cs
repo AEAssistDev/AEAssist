@@ -1,8 +1,10 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
+using Dalamud.Plugin;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
@@ -115,11 +117,44 @@ public readonly record struct HostInputState(
 
 // 作者 UI 服务：创建并持有当前会话（设定持久化 + 热键求值）。
 [Service(typeof(IRotationUiService))]
-public sealed partial class RotationUiService : IRotationUiService
+public sealed partial class RotationUiService : IRotationUiService, IDisposable
 {
     // 同一个热键两次成功派发之间的最小间隔（宿主保底，作者声明只能把它拉长）。
     // 按键是物理输入，人手抖、键位双击都会让"按一下"变成"按两下"，而热键背后往往是消耗资源或打断循环的行为。
     internal const long MinRefireIntervalMs = 1_000;
+
+    private readonly Configuration _configuration;
+    private readonly IDalamudPluginInterface? _pluginInterface;
+    private bool _capsuleDirty;
+
+    public RotationUiService(Configuration? configuration = null, IDalamudPluginInterface? pluginInterface = null)
+    {
+        _configuration = configuration ?? new Configuration();
+        _pluginInterface = pluginInterface;
+    }
+
+    public void FlushCapsuleSettings()
+    {
+        if (!_capsuleDirty || _pluginInterface is null)
+            return;
+        _capsuleDirty = false;
+        _configuration.Save(_pluginInterface);
+    }
+
+    public void Dispose() => FlushCapsuleSettings();
+
+    private void UpdateCapsule(OverlayLayout layout)
+    {
+        var settings = new StatusCapsuleSettings
+        {
+            X = layout.CapsuleX, Y = layout.CapsuleY,
+            Visible = layout.CapsuleVisible, Compact = layout.CapsuleCompact,
+        }.Normalize();
+        if (_configuration.StatusCapsule == settings)
+            return;
+        _configuration.StatusCapsule = settings;
+        _capsuleDirty = true;
+    }
 
     private IRotationUiSession? _current;
     private long _gateSequence;
@@ -139,6 +174,8 @@ public sealed partial class RotationUiService : IRotationUiService
             _gateSequence++;
         }
         _current = session;
+        if (session is Session active)
+            active.SyncCapsule();
     }
 
     internal void RecordGateBlock(HotkeyGateReason reason, HotkeyChord blockedChord, long monotonicMs)

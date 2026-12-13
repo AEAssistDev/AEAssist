@@ -171,17 +171,16 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
     }
 
-    // 脱战动作总闸：默认关闭，开了才允许 ACR 在脱战且无倒计时时跑 Pull 队列（预铺/自动开怪）。
-    public bool IsOutOfCombatActionsEnabled
+    public bool IsProactiveAttackEnabled
     {
-        get => _configuration.CombatRoutine.AllowOutOfCombatActions;
+        get => _configuration.CombatRoutine.ProactiveAttackEnabled;
         set
         {
-            if (IsOutOfCombatActionsEnabled == value)
+            if (IsProactiveAttackEnabled == value)
                 return;
-            _configuration.CombatRoutine.AllowOutOfCombatActions = value;
+            _configuration.CombatRoutine.ProactiveAttackEnabled = value;
             _configuration.Save(_pluginInterface);
-            CoreLogger.Info($"ACR state: outOfCombatActions={value}");
+            CoreLogger.Info($"ACR state: proactiveAttackEnabled={value}");
         }
     }
 
@@ -322,6 +321,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _targetSelectionDiagnostics = _targetSelectionDiagnostics.WithEnemyListUnavailableFrame();
         var isDead = _client.IsDead;
         var betweenAreas = _auras.IsBetweenAreas();
+        if (isDead && !betweenAreas && _configuration.TargetSelector is { Enabled: true, DisableOnDeath: true } targeting)
+        {
+            targeting.Enabled = false;
+            _configuration.Save(_pluginInterface);
+        }
+
         // 骑乘/过场等占用状态禁止提交动作（如骑乘用动作会下坐骑）。判据为 MemApiAura.IsPlayerOccupied。
         var occupied = _auras.IsPlayerOccupied();
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
@@ -362,7 +367,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             CoreLogger.Info($"ACR state: executionGate={executionEnabled} enabled={IsEnabled} dead={isDead} betweenAreas={betweenAreas} occupied={occupied} paused={IsPaused} stopped={IsStopped}");
         timeline.SetPaused(effectivePaused || IsStopped || !executionEnabled);
         if (_rotation is { } active)
-            _timelineCoordinator?.Tick(in frame, active, timeline, dispatcher);
+        {
+            var timelineFrame = frame with { ExecutionHistory = _execution.TimelineHistory };
+            _timelineCoordinator?.Tick(in timelineFrame, active, timeline, dispatcher);
+        }
 
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
         if (finalBurstDisabled != frame.BurstDisabled)

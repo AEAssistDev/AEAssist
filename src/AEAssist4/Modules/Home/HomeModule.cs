@@ -79,20 +79,7 @@ public class HomeModule : IModule
 
                 UiLayout.Spacer();
 
-                var currentState = SegmentedStateBar.MapState(
-                    _combatRoutine.IsEnabled,
-                    _combatRoutine.IsPaused,
-                    _combatRoutine.IsStopped);
-
-                var nextState = SegmentedStateBar.Draw(
-                    "home-state-bar",
-                    currentState,
-                    App.Loc("combat.state_run"),   // 运行
-                    App.Loc("combat.state_pause"), // 暂停
-                    App.Loc("combat.state_stop")); // 停止
-
-                if (nextState != currentState)
-                    RotationPanel.ApplyControlState(_combatRoutine, nextState);
+                RotationPanel.DrawControlBar("home-state-bar", _combatRoutine);
 
                 UiLayout.Spacer();
                 DrawPotionIndicator(job);

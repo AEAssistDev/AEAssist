@@ -81,6 +81,8 @@ public static class TimelineScheduleHash
                         .Append(',').Append(transition.Priority.ToString(CultureInfo.InvariantCulture))
                         .Append(',');
                     AppendTrigger(builder, transition.Trigger);
+                    if (transition.EntryOffsetMs != 0)
+                        builder.Append(",entry=").Append(transition.EntryOffsetMs.ToString(CultureInfo.InvariantCulture));
                     builder.Append('\n');
                 }
 
@@ -113,8 +115,10 @@ public static class TimelineScheduleHash
             .Append(',').Append(((byte)ev.Severity).ToString(CultureInfo.InvariantCulture))
             .Append(',').Append(ev.PhaseId ?? "-")
             .Append(',').Append(ev.Skippable ? '1' : '0')
-            .Append(',').Append(string.Join("|", ev.Tags))
-            .Append('\n');
+            .Append(',').Append(string.Join("|", ev.Tags));
+        if (ev.ActionIds.Count > 0)
+            builder.Append(",actionIds=").Append(string.Join("|", ev.ActionIds.Order()));
+        builder.Append('\n');
     }
 
     private static void AppendTrigger(StringBuilder builder, TimelinePhaseTrigger? trigger)

@@ -18,6 +18,53 @@ namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 public sealed class TimelineFiveLevelValidationTests
 {
     [Fact]
+    public void L5RejectsEncounterStuckInInitialPhase()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = Path.Combine(dir, "stuck.encounter.json");
+            File.WriteAllText(path, """
+                {"schemaVersion":4,"kind":"encounter","id":"stuck","title":"Stuck","territoryId":777,
+                 "schedule":{"lengthMs":60000,"segments":[],"targets":[],"dotBlacklist":[],
+                   "phaseGraph":{"initialPhaseId":"a","phases":[{"id":"a","transitions":[
+                   {"targetPhaseId":"b","trigger":{"kind":"time","atMs":90000}}]},{"id":"b"}]}}}
+                """);
+            var report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = path, Level = "L5" });
+            Assert.Contains(report.Findings, f => f.Code == "L5-PHASE-TRACKER-STUCK");
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
+    [Fact]
+    public void L5CanRetireAfterAnInitialTargetabilityGuard()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = Path.Combine(dir, "guarded.encounter.json");
+            var retirement = TimelinePhaseTrigger.All([
+                TimelinePhaseTrigger.Time(12000),
+                TimelinePhaseTrigger.All([TimelinePhaseTrigger.HpBelow(1, 11347),
+                    TimelinePhaseTrigger.TargetableChanged(false, 11347)])]);
+            var graph = new TimelinePhaseGraph("a", [
+                new("a", null, null, [], [], [new("b", retirement)], []),
+                new("b", null, null, [], [], [], []),
+            ]);
+            File.WriteAllText(path, MultiLogPhaseAnalyzer.SerializeEncounterJson(BuildEncounter("guarded", 60000, graph)));
+            var report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = path, Level = "L5" });
+            Assert.True(report.Passed, string.Join("; ", report.Findings.Select(f => f.Message)));
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
+    [Fact]
     public void ExportCapabilitiesExportsAllFourRealAcrManifests()
     {
         var acrDir = CapabilitiesCommand.TryResolveAcrDirectory(null);
@@ -119,6 +166,85 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
+    public void L1RequiresCompanionPhaseGraphForPhaseBoundScopes()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            // 无 phaseGraph 的副本轴：phaseBound 引用不到任何阶段代次，L1 必须拒绝这条永不可能满足的形状。
+            var plainPath = Path.Combine(tempDir, "phase-bound-plain.encounter.json");
+            File.WriteAllText(plainPath, """
+                {"schemaVersion":4,"kind":"encounter","id":"phase-bound-plain","title":"Plain","territoryId":777,
+                 "schedule":{"lengthMs":60000,"segments":[],"targets":[],"dotBlacklist":[],"events":[]}}
+                """);
+            var plainJobPath = Path.Combine(tempDir, "phase-bound-plain.job.json");
+            File.WriteAllText(plainJobPath, PhaseBoundJobJson("phase-bound-plain", ScheduleHash(plainPath)));
+
+            var rejected = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = plainPath,
+                JobPath = plainJobPath,
+                Level = "L1",
+            });
+
+            Assert.False(rejected.Passed);
+            Assert.Contains(rejected.Findings, static f =>
+                f.Level == ValidationLevel.L1
+                && f.Code == "L1-JOB-SCHEMA"
+                && f.Message.Contains("phaseBound", StringComparison.Ordinal));
+
+            // 同一份职业轴配上带 phaseGraph 的副本轴即可通过：阶段绑定才是可满足的。
+            var graphPath = Path.Combine(tempDir, "phase-bound-graph.encounter.json");
+            File.WriteAllText(graphPath, """
+                {"schemaVersion":4,"kind":"encounter","id":"phase-bound-graph","title":"Graph","territoryId":777,
+                 "schedule":{"lengthMs":60000,"segments":[],"targets":[],"dotBlacklist":[],"events":[],
+                   "phaseGraph":{"initialPhaseId":"p1","phases":[{"id":"p1"}]}}}
+                """);
+            var graphJobPath = Path.Combine(tempDir, "phase-bound-graph.job.json");
+            File.WriteAllText(graphJobPath, PhaseBoundJobJson("phase-bound-graph", ScheduleHash(graphPath)));
+
+            var accepted = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = graphPath,
+                JobPath = graphJobPath,
+                Level = "L1",
+            });
+
+            Assert.True(accepted.Passed, accepted.Summary);
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void StrategyComposerRequiresCompanionPhaseGraphForPhaseBoundScopes()
+    {
+        const string strategy = """
+            {"schemaVersion":4,"kind":"job","id":"bard-phase-bound","acrId":"ai.bard","encounterId":"phase-bound-compose",
+             "root":{"kind":"scope","timeoutMs":4000,"phaseBound":true,"children":[
+            {"kind":"wait","condition":{"kind":"phase","fact":"PhaseId","op":"Equal","value":"p1" } } ] } }
+            """;
+
+        var withoutGraph = new TimelineSchedule(60_000, [], [], [], [], []);
+        var rejection = Assert.Throws<FormatException>(
+            () => StrategyComposer.Compose("phase-bound-compose", withoutGraph, strategy));
+        Assert.Contains("phaseBound", rejection.Message, StringComparison.Ordinal);
+
+        var withGraph = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [],
+            [],
+            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", null, null, [], [], [], [])]));
+        var composed = StrategyComposer.Compose("phase-bound-compose", withGraph, strategy);
+        Assert.Contains("\"phaseBound\": true", composed, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void L2RejectsUnreachableDeadPhase()
     {
         var tempDir = CreateTempDir();
@@ -204,6 +330,36 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void L3BurstWarningsFollowTheRetirementPathRatherThanTheRecoveryShortcut()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var graph = new TimelinePhaseGraph("a", [
+                new("a", null, null, [], [], [new("gap", TimelinePhaseTrigger.Time(10000), 3),
+                    new("b", TimelinePhaseTrigger.AbilityCast(42))], []),
+                new("gap", null, null, [], [], [new("b", TimelinePhaseTrigger.Time(10000))], []),
+                new("b", null, null, [new(0, 5000, TimelineWindowFlags.Untargetable)], [], [], []),
+            ]);
+            var encJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(BuildEncounter("gap", 60000, graph));
+            var encPath = Path.Combine(dir, "gap.encounter.json");
+            var jobPath = Path.Combine(dir, "gap.job.json");
+            File.WriteAllText(encPath, encJson);
+            var job = JobTimelineGenerator.GenerateFromEncounterJson(encJson, JobProfileLoader.Load("bard"),
+                new JobGenerationOptions { EncounterId = "gap" });
+            var plan = new BurstPlanDocument { Windows = [new() { StartMs = 10000, EndMs = 15000 }, new() { StartMs = 20000, EndMs = 25000 }] };
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(job with { BurstPlan = plan }));
+            var report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = encPath, JobPath = jobPath, Level = "L3" });
+            var warning = Assert.Single(report.Findings, f => f.Code == "L3-BURST-DOWNTIME-OVERLAP");
+            Assert.Contains("[20000,25000)", warning.Message);
+        }
+        finally
+        {
+            DeleteTempDir(dir);
         }
     }
 
@@ -327,6 +483,172 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "mit.party.troubadour", null)]
+    [InlineData(true, "mit.party.troubadour", "L5-UNCONFIRMED-COMMAND")]
+    [InlineData(false, "bard.set_dot_mode", "L5-SCOPE-COMMAND")]
+    public void L5DistinguishesScopeDispatchFromObservedExecution(bool onCooldown, string command, string? failure)
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
+            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
+            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
+            // 行吟冷却中仍会接受请求，但无法出手；set_dot_mode 缺参数则直接拒绝。
+            var preUse = onCooldown ? """
+                {"kind":"sequence","children":[{"kind":"delay","durationMs":2000},
+                 {"kind":"action","actions":[{"kind":"command","name":"mit.party.troubadour"}]}]},
+                """ : "";
+            var strategy = $$"""
+                {"schemaVersion":4,"kind":"job","id":"scope-check","acrId":"ai.bard","encounterId":"valid-sim",
+                 "root":{"kind":"parallel","mode":"WaitAll","children":[{{preUse}}
+                   {"kind":"sequence","children":[
+                    {"kind":"mechanicWindow","phaseId":"p1","actionId":1001,"anchor":"start","widthMs":1000},
+                    {"kind":"scope","timeoutMs":4000,"children":[
+                        {"kind":"action","actions":[{"kind":"command","name":"{{command}}"}]},
+                        {"kind":"confirmed","actionKey":"troubadour"}]}]}]}
+                }
+                """;
+            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+            var report = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+            });
+            if (failure is not null)
+            {
+                Assert.Contains(report.Findings, f => f.Code == failure);
+                Assert.Equal(onCooldown ? 1 : 0, report.Metrics!["normal.acceptedScopeCommands"]);
+                if (command == "bard.set_dot_mode")
+                    Assert.Contains(report.Findings, static f => f.Code == "L5-MITIGATION-REJECTED");
+            }
+            else
+            {
+                Assert.True(report.Passed, report.Summary);
+                Assert.Equal(1, report.Metrics!["normal.acceptedScopeCommands"]);
+                Assert.Equal(1, report.Metrics["normal.confirmations"]);
+            }
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
+    [Fact]
+    public void L5DerivesExpectedScopeActionWithoutMitigationPlan()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
+            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
+            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
+            // 反例：mitigationPlan 为空、命令被拒，旧口径没有任何期望动作可对照，只能报 PASS；
+            // 机制窗在 scope 内且确认紧跟命令，形状本身合法，也不会触发 L5-SCOPE-COMMAND/L5-STUCK-WAIT。
+            var strategy = """
+                {"schemaVersion":4,"kind":"job","id":"scope-empty-plan","acrId":"ai.bard","encounterId":"valid-sim",
+                 "mitigationPlan":[],
+                 "root":{"kind":"scope","timeoutMs":120000,"children":[
+                   {"kind":"mechanicWindow","phaseId":"p1","actionId":1001,"anchor":"start","widthMs":1000},
+                   {"kind":"action","actions":[{"kind":"command","name":"bard.set_dot_mode"}]},
+                   {"kind":"confirmed","actionKey":"troubadour"}]}
+                }
+                """;
+            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+
+            var report = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+            });
+
+            Assert.False(report.Passed);
+            Assert.Contains(report.Findings, static f => f.Code == "L5-MITIGATION-REJECTED");
+            Assert.Single(report.Findings, static f => f.Severity == ValidationSeverity.Error);
+            Assert.DoesNotContain(report.Findings, static f => f.Code == "L5-SCOPE-COMMAND");
+            Assert.DoesNotContain(report.Findings, static f => f.Code == "L5-STUCK-WAIT");
+            Assert.Equal(1, report.Metrics!["strategyWatches"]);
+            // 确认查询撞上历史裁剪：只暴露未知计数与告警，不能升级成失败或漏确认错误。
+            Assert.True(report.Metrics["normal.undecidableConfirmations"] >= 1);
+            Assert.Contains(report.Findings, static f =>
+                f.Code == "L5-CONFIRMATION-UNDECIDABLE" && f.Severity == ValidationSeverity.Warning);
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
+    [Fact]
+    public void L5DiagnosesStrategyCommandsWithoutAWatch()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
+            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
+            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
+            // 作用域里的命令没有机制窗或确认路径可派生期望动作：L5 必须显式报告未覆盖，而不是静默通过。
+            var strategy = """
+                {"schemaVersion":4,"kind":"job","id":"scope-unwatched","acrId":"ai.bard","encounterId":"valid-sim",
+                 "root":{"kind":"scope","timeoutMs":4000,"children":[
+                   {"kind":"action","actions":[{"kind":"command","name":"mit.party.troubadour"}]},
+                   {"kind":"confirmed","actionKey":"troubadour"}]}
+                }
+                """;
+            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+
+            var report = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+            });
+
+            Assert.True(report.Passed, report.Summary);
+            Assert.Contains(report.Findings, static f =>
+                f.Code == "L5-STRATEGY-COMMAND-UNWATCHED"
+                && f.Severity == ValidationSeverity.Warning
+                && f.Message.Contains("mit.party.troubadour", StringComparison.Ordinal));
+            Assert.Equal(0, report.Metrics!["strategyWatches"]);
+            Assert.Equal(1, report.Metrics["strategyCommandGaps"]);
+            Assert.Equal(0, report.Metrics["normal.undecidableConfirmations"]);
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
+    [Fact]
+    public void L5ReportsPhaseBoundScopeExitMetric()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
+            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
+            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
+            // phaseBound 作用域在阶段代次变化时提前结束：原因要作为 L5 轨迹指标暴露，不能混进超时或失败。
+            var strategy = """
+                {"schemaVersion":4,"kind":"job","id":"scope-phase-bound","acrId":"ai.bard","encounterId":"valid-sim",
+                 "root":{"kind":"scope","timeoutMs":120000,"phaseBound":true,"children":[
+                   {"kind":"wait","condition":{"kind":"constant","value":"False"}}]}}
+                """;
+            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+
+            var report = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+            });
+
+            Assert.True(report.Passed, report.Summary);
+            Assert.Equal(1, report.Metrics!["normal.phaseBoundScopeExits"]);
+        }
+        finally
+        {
+            DeleteTempDir(dir);
         }
     }
 
@@ -772,6 +1094,20 @@ public sealed class TimelineFiveLevelValidationTests
         var jobPath = Path.Combine(dir, "valid-sim.job.json");
         File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc));
         return (encPath, jobPath, jobDoc);
+    }
+
+    // 只要 scope 带 phaseBound，它的可满足性完全取决于配套副本轴是否真有阶段图。
+    private static string PhaseBoundJobJson(string encounterId, string encounterHash) => $$"""
+        {"schemaVersion":4,"kind":"job","acrId":"ai.bard","id":"bard-phase-bound","encounterId":"{{encounterId}}",
+         "encounterHash":"{{encounterHash}}",
+         "root":{"kind":"scope","timeoutMs":4000,"phaseBound":true,"children":[
+           {"kind":"wait","condition":{"kind":"phase","fact":"PhaseId","op":"Equal","value":"p1" } } ] } }
+        """;
+
+    private static string ScheduleHash(string encounterPath)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(encounterPath));
+        return TimelineScheduleHash.Of(TimelineScheduleReader.Read(doc.RootElement.GetProperty("schedule"), encounterPath));
     }
 
     private static EncounterGenerationResult BuildEncounter(string id, long lengthMs, TimelinePhaseGraph graph)

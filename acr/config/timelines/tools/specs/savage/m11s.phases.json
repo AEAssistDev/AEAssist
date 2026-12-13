@@ -2,34 +2,71 @@
   "schemaVersion": 1,
   "encounterId": "m11s",
   "title": "阿卡狄亚零式登天斗技场 重量级3",
-  "author": "aeassist4-encounter-timeline skill",
-  "notes": "依据 9 份通关日志的共识切段。本场只有唯一 boss The Tyrant（bnpc 19180），全程 0-622s 可选中、血量从 100% 单调压到 0.39%，9 场里没有任何强制不可选中窗，也没有血池重置（Comet 19181 是 HP 恒 100 的机制 add）。因此按攻略的变身节点分 2 段：开场 Trophy Weapons 兵器段（0-225.7s，占全程约 36%）与 46120「万劫不朽的统治」（Immortal Reign，9/9 场中位 225.7s）变身之后的强化段。判定依据是变身读条之后 46103-46109（铸兵突袭/重打击）与 46090-46099（铸兵轰击/彗星）系列兵器机制彻底消失，替换为 46123-46175 的 Behemoth 式机制（火焰流/星轨链/兽焰连尾击/流星雨/Comet/王者陨石/登天碎地）。",
+  "author": "AEAssist4 · FFLogs CN",
+  "notes": "以彗星雨校准开场偏差；铸兵之令顺序随机，不作为分段依据。 每场按实测边界切段，备用读条按相对时距中位数校时。",
   "phases": [
     {
       "id": "p1",
-      "name": "P1 第一阶段：兵器库",
-      "rationale": "以天顶的主宰 46086 开场，兵器段机制都在本段：历战之兵武 46102、铸兵突袭 46103-46106/46403-46405、重打击/斩波/重斩波 46107-46109、铸兵轰击 46090-46096、彗星 46100、彗星风暴 46099、统治的战舞 46110-46113、霸王飓风/大漩涡 46116/46117/46118；本段末是 46120 变身读条。",
+      "name": "P1 兵器库开场",
+      "rationale": "以彗星雨校准开场偏差；铸兵之令顺序随机，不作为分段依据。",
+      "windowGameIds": [],
       "transitions": [
+        {
+          "to": "p2",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 46098
+          }
+        },
         {
           "to": "p2",
           "trigger": {
             "kind": "ability-cast",
-            "actionId": 46120,
-            "occurrence": 1,
-            "bnpcNameId": 19180
+            "actionId": 46099
           },
-          "priority": 0
+          "entryOffsetMs": 5128
         }
       ]
     },
     {
       "id": "p2",
-      "name": "P2 第二阶段：万劫不朽的统治",
+      "name": "P1 彗星雨与兵器库后段",
+      "rationale": "彗星雨（46098）读条起算，9 场开战后 69.4–76.8s；漏读由 46099 恢复，实测相距 5120–5136ms。",
+      "start": {
+        "actionId": 46098,
+        "occurrence": 1
+      },
+      "windowGameIds": [],
+      "transitions": [
+        {
+          "to": "p3",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 46120
+          }
+        },
+        {
+          "to": "p3",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 46121
+          },
+          "entryOffsetMs": 7177
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "name": "P2 万劫不朽的统治",
+      "rationale": "万劫不朽的统治（46120）读条起算，9 场开战后 218.4–226.5s；漏读由 46121 恢复，实测相距 7161–7183ms。",
       "start": {
         "actionId": 46120,
         "occurrence": 1
       },
-      "rationale": "以 46120「万劫不朽的统治」（Immortal Reign，9/9 场中位 225.7s）开段：攻略标注这一读条是「Transforms the boss」，紧接举世无双的霸王 46121/46122（232.9s）。此后是强化段的火焰流 46123-46126、星轨链 46130/46131、兽焰连尾击 46127-46129、流星雨 46132、Comet 46133 轰击（295.6s 起，Comet add 19181 登场）、绝命分断击 46143（357.6s，场地分割）、王者陨石 46144/46145、登天碎地 46154-46161、陨石狂奔/遮天陨石 46162/46163 与四向回旋火 46170-46175，直到 621.7s 本体血量见底。"
+      "windowGameIds": [],
+      "transitions": []
     }
   ]
 }

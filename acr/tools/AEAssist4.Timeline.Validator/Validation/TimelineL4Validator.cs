@@ -397,6 +397,11 @@ public static class TimelineL4Validator
                 }
                 break;
 
+            case TimelineScopeNode scope:
+                foreach (var child in scope.Children)
+                    CollectScriptEntries(child, conditionEntries, actionEntries);
+                break;
+
             case TimelineSequenceNode seq:
                 foreach (var child in seq.Children)
                     CollectScriptEntries(child, conditionEntries, actionEntries);

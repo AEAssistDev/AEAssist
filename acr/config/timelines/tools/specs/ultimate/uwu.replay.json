@@ -1,0 +1,19 @@
+{
+  "encounterId": 1074,
+  "fights": ["HnYtbw1yGB9kLPAz_11", "Qw2nL9KpN6X14hd7_24", "DcKtA2x13XHCdqVL_12", "8Gmwgq2DTnARpYHP_28", "DXkMLZGv427KHbhR_8", "rxBLMkHXZy9NzqwG_16", "z47N6fKTVDrZPxnc_2", "mRH29c4pfDJMvFzC_8", "7JXYdCrMVw82QNgx_141"],
+  "holdout": ["aMc2pfrnqKbRVx6G_35", "143Dg9KG8h6kZWtn_3", "4CzQ1gkPfAy7vmFK_7", "Jma4HxXcfyGbw38Q_86", "vGbYCwDk9Aa7PqpL_11", "zqtBFMm7p8fwhnGD_2", "tTV3FhBdnfwRZcXx_1", "awvmPgFH6WcNQnj1_10", "fX7Tpq29CNamtQDw_628", "zAtGQNYy4MdHhVk7_13", "6KqcGhp2V43arPNn_18", "mDw9bG4TR8gfcJrd_10", "DXpWfCjBTzPLxVYF_13", "q6dDkGr34WN1Y9jA_17", "Kc2pwPARMjHdra8t_39"],
+  "confirmation": ["3HQWKVx7dFjCz6Gr_8", "Ryc2db3WqL7g8GPF_2", "fnBrtdHzjvqp6LYX_1", "kfqdxpV6Amw3WR1H_3", "hvX4Dztn8M13jYWG_1", "Wr3yXtFPgDfjcT97_5", "g1PJ6M3AwFBTYbrR_5", "px48KjT31dzMFZcD_8", "ghAPCqtj2MYGNb84_55", "WYg6dZh87wGLMNJ1_26", "VW3APktTLrZnmFQK_10", "mdCbM21F63NTkDQZ_8", "NCL9nFJAqmvGcgKQ_7", "rFgx6bM1HJhNX4Kv_20", "B1Dx8nTyMvVQfRg6_4", "2TGw93V7t6AyR8nr_61"],
+  "dataIds": { "8722": 8722, "8730": 8730, "8727": 8727, "8734": 8734 },
+  "boundaries": [
+    { "phase": "p1" },
+    { "phase": "wind-end", "cast": 11103, "retirement": 8722 },
+    { "phase": "p2", "cast": 11103, "recovery": 11102 },
+    { "phase": "fire-end", "cast": 11517, "retirement": 8730 },
+    { "phase": "p3", "cast": 11517, "recovery": 11152 },
+    { "phase": "earth-end", "cast": 11122, "retirement": 8727 },
+    { "phase": "p4", "cast": 11122 },
+    { "phase": "p5", "cast": 11143, "recovery": 11131 },
+    { "phase": "p6", "cast": 11596, "recovery": 11108 },
+    { "phase": "p7", "cast": 11597, "recovery": 11097 }
+  ]
+}

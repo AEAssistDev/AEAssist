@@ -106,7 +106,10 @@ public sealed class LoadedRotation
     public int MinLevel => Rotation.MinLevel;
     public int MaxLevel => Rotation.MaxLevel;
     public string Kind => Rotation.Kind;
-    public string DisplayName => string.IsNullOrWhiteSpace(Rotation.Author) ? Rotation.Name : $"{Rotation.Name} ({Rotation.Author})";
+    // 内置 ACR 仅显示名称，第三方 ACR 保留作者以便区分同名循环。
+    public string DisplayName => string.IsNullOrWhiteSpace(Rotation.Author) || Rotation.Author == "AEAssist4"
+        ? Rotation.Name
+        : $"{Rotation.Name} ({Rotation.Author})";
 }
 
 // RotationManager 的不可变状态快照（供 UI 渲染）。

@@ -2,74 +2,102 @@
   "schemaVersion": 1,
   "encounterId": "m9s",
   "title": "阿卡狄亚零式登天斗技场 重量级1",
-  "author": "aeassist4-encounter-timeline skill",
-  "notes": "依据 9 份通关日志的共识切段。本场只有一个可攻击主目标 Vamp Fatale（bnpc 19167），全程 0-506s 可选中、血量从 100% 单调压到 0.75% 且从不重置；唯一的中期强制不可选中是棺材匠 Coffinmaker（19168）的表演窗（9/9 场，68.5s 起、113-122s 结束，窗内本体血量冻结在 82.57%，棺材匠自身 100%→0）。因此按「开场 → 棺材匠段 → 圆形场地第一轮 → 终盘第二轮」分 4 段。两次场地切换读条 45888/45889「致命的闭幕曲」（Finale Fatale，攻略标注为群体伤害 + 圆形擂台）各在 9/9 场出现，中位 166.7s / 384.8s。288.9s 锯齿军团（45932/45963/45965）与 404.2s 铁笼（45977-45979）出现的 add 期间本体全程可选中且血量持续下降，因此不单独成段，只作为段内内容。",
+  "author": "AEAssist4 · FFLogs CN",
+  "notes": "棺匠段合并本体和小怪的可选中窗口。两轮闭幕曲可能都读 45889，不以技能变体判轮次，改用首轮全场杀伤与后段掉落定位。 每场按实测边界切段，备用读条按相对时距中位数校时。",
   "phases": [
     {
       "id": "p1",
-      "name": "P1 第一阶段：方形擂台开场",
-      "rationale": "棺匠登场前的开场循环：魅亡之音 45956、硬核之声 45914/45951、血魅的靴踏音 45898/45940、粗暴之雨 45917/45955、施虐的尖啸 45875/45926 都在本段，全部由本体 Vamp Fatale 释放，9 场时间轴一致。",
+      "name": "P1 方形擂台开场",
+      "rationale": "棺匠段合并本体和小怪的可选中窗口。两轮闭幕曲可能都读 45889，不以技能变体判轮次，改用首轮全场杀伤与后段掉落定位。",
+      "windowGameId": 19167,
       "transitions": [
+        {
+          "to": "p2",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 46853
+          }
+        },
         {
           "to": "p2",
           "trigger": {
             "kind": "ability-cast",
-            "actionId": 46853,
-            "occurrence": 1,
-            "bnpcNameId": 19168
+            "actionId": 46854
           },
-          "priority": 0
+          "entryOffsetMs": 7222
         }
       ]
     },
     {
       "id": "p2",
       "name": "P2 棺材匠段",
+      "rationale": "前进（46853）读条起算，9 场开战后 63.8–64.5s；漏读由 46854 恢复，实测相距 7219–7267ms。",
       "start": {
         "actionId": 46853,
         "occurrence": 1
       },
-      "rationale": "以棺材匠 Coffinmaker（19168）首读条 46853「前进」（9 场中位 64.1s）开段：本段内棺材匠连读 46853/46854 与 45927-45930 的「前进/冲出」，Vamp Fatale 在 68.5s 起强制不可选中（9/9 场，113-122s 才恢复可选中），必须击杀棺材匠（其血量 100%→0，boss-hp-depleted 候选 121.7s）；随后是 Crowd Kill（45886 全场杀伤，9/9 场中位 147.9s）与 Finale Fatale 前的收尾。",
+      "windowGameIds": [
+        19167,
+        19168
+      ],
       "transitions": [
+        {
+          "to": "p3",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 45886
+          }
+        },
         {
           "to": "p3",
           "trigger": {
             "kind": "ability-cast",
-            "actionId": 45888,
-            "occurrence": 1
+            "actionId": 45939
           },
-          "priority": 0
+          "entryOffsetMs": 25829
         }
       ]
     },
     {
       "id": "p3",
-      "name": "P3 圆形擂台",
+      "name": "P3 全场杀伤与圆形擂台",
+      "rationale": "全场杀伤（45886）读条起算，9 场开战后 147.5–148.2s；漏读由 45939 恢复，实测相距 25796–25848ms。",
       "start": {
-        "actionId": 45888,
+        "actionId": 45886,
         "occurrence": 1
       },
-      "rationale": "以 45888「致命的闭幕曲」（Finale Fatale，9/9 场中位 166.7s）开段：攻略标注这一读条是群体伤害 + 场地变圆形，之后的内容是 Aetherletting（45967-45971 以太流失，178.9-214s）、Insatiable Thirst（45892 贪欲无厌 265.9s）、第二轮锯齿军团（45932 蹂躏 288.9s / 45963 掉落 290.4s / 45965 刚刺发射 297.6s）与第三轮施虐的尖啸（279-285s），本段末本体血量压到约 64%。",
+      "windowGameId": 19167,
       "transitions": [
+        {
+          "to": "p4",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 45963
+          }
+        },
         {
           "to": "p4",
           "trigger": {
             "kind": "ability-cast",
-            "actionId": 45889,
-            "occurrence": 1
+            "actionId": 45965
           },
-          "priority": 0
+          "entryOffsetMs": 7605
         }
       ]
     },
     {
       "id": "p4",
-      "name": "P4 终盘第二轮",
+      "name": "P4 掉落与第二轮终盘",
+      "rationale": "掉落（45963）读条起算，9 场开战后 290.0–290.7s；漏读由 45965 恢复，实测相距 7576–7658ms。",
       "start": {
-        "actionId": 45889,
+        "actionId": 45963,
         "occurrence": 1
       },
-      "rationale": "以第二次 Finale Fatale 的 45889「致命的闭幕曲」（9/9 场中位 384.8s）开段：其后是碎烂脉冲 45939（391.9s/395.8s）、笼中地狱 45973（397s）、血锁牢狱 45974、音速流散/集聚 45980/45981、血蝠死斗 45984（449.9s）、嗜血抓挠 45988-45991 与以太碎击/碎拍 45992/45993，直到 500.7s 本体血量见底；这一整段在第一次 Finale Fatale 之后从未出现过。"
+      "windowGameId": 19167,
+      "transitions": []
     }
   ]
 }

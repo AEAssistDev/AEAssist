@@ -38,12 +38,17 @@ public sealed class LoaderCoreBridgeParityTests
                 .GetValue(null)!;
             var entrySignatureWithRoot = (Type[])bridgeType.GetField("EntrySignatureWithRuntimeRoot", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)!
                 .GetValue(null)!;
+            var entrySignatureWithVersion = (Type[])bridgeType.GetField("EntrySignatureWithReleaseVersion", BindingFlags.NonPublic | BindingFlags.Static)!
+                .GetValue(null)!;
             var loaderSharedPrefixes = (string[])bridgeType.GetField("SharedAssemblyPrefixes", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)!
                 .GetValue(null)!;
 
             var initNoRoot = typeof(CoreEntry).GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static, null, entrySignature, null);
             var initWithRoot = typeof(CoreEntry).GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static, null, entrySignatureWithRoot, null);
 
+            var initWithVersion = typeof(CoreEntry).GetMethod("Initialize", entrySignatureWithVersion);
+            Assert.NotNull(initWithVersion);
+            Assert.Equal(typeof(IDisposable), initWithVersion.ReturnType);
             Assert.NotNull(initNoRoot);
             Assert.NotNull(initWithRoot);
             Assert.Equal(typeof(IDisposable), initNoRoot.ReturnType);

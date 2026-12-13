@@ -91,7 +91,7 @@ public static class TimelineJobLowering
         // 3. mitigationPlan：解析 eventId -> (phaseId, offsetMs - leadMs)，生成等待+派发分支。
         if (jobRoot.TryGetProperty("mitigationPlan", out var mitigationEl))
         {
-            var mitigationBranches = LowerMitigationPlan(mitigationEl, eventLookup, origin);
+            var mitigationBranches = LowerMitigationPlan(mitigationEl, eventLookup, baseSchedule?.PhaseGraph, origin);
             branches.AddRange(mitigationBranches);
         }
 
@@ -243,6 +243,7 @@ public static class TimelineJobLowering
     private static List<TimelineNode> LowerMitigationPlan(
         JsonElement mitigationEl,
         Dictionary<string, (TimelineEncounterEvent Event, string? PhaseId)> eventLookup,
+        TimelinePhaseGraph? graph,
         string origin)
     {
         if (mitigationEl.ValueKind != JsonValueKind.Array)
@@ -285,17 +286,28 @@ public static class TimelineJobLowering
             return cmp != 0 ? cmp : left.DeclarationIndex.CompareTo(right.DeclarationIndex);
         });
 
+        var recoverable = graph?.Phases.SelectMany(p => p.Transitions).Where(t => t.EntryOffsetMs > 0)
+            .Select(t => t.TargetPhaseId).ToHashSet(StringComparer.Ordinal);
         var nodes = new List<TimelineNode>(lowered.Count);
         for (var index = 0; index < lowered.Count; index++)
         {
             var item = lowered[index];
-            TimelineCondition condition = item.PhaseId is not null
-                ? new TimelineAllCondition(
-                [
-                    new TimelinePhaseCondition(TimelinePhaseFact.PhaseId, TimelineCompareOperator.Equal, PhaseId: item.PhaseId),
-                    new TimelinePhaseCondition(TimelinePhaseFact.PhaseElapsedMs, TimelineCompareOperator.GreaterOrEqual, item.TriggerOffsetMs),
-                ])
-                : new TimelineEncounterCondition(TimelineEncounterFact.CombatElapsedMs, TimelineCompareOperator.GreaterOrEqual, item.TriggerOffsetMs);
+            TimelineCondition condition;
+            if (item.PhaseId is null)
+                condition = new TimelineEncounterCondition(TimelineEncounterFact.CombatElapsedMs, TimelineCompareOperator.GreaterOrEqual, item.TriggerOffsetMs);
+            else
+            {
+                var phase = new TimelinePhaseCondition(TimelinePhaseFact.PhaseId, TimelineCompareOperator.Equal, PhaseId: item.PhaseId);
+                var due = new TimelinePhaseCondition(TimelinePhaseFact.PhaseElapsedMs, TimelineCompareOperator.GreaterOrEqual, item.TriggerOffsetMs);
+                // 备用锚点会跳过一段阶段时钟；不得把已结算的前序机制补发到同一帧。
+                var (ev, ownerPhase) = eventLookup[item.EventId];
+                // 瞬发/零提前量仍需容纳一次帧采样，不要求恰好命中某个毫秒。
+                var deadline = Math.Max(ev.ImpactAtMs, item.TriggerOffsetMs + Math.Min(250L, long.MaxValue - item.TriggerOffsetMs));
+                condition = recoverable?.Contains(item.PhaseId) == true && ownerPhase == item.PhaseId
+                    ? new TimelineAllCondition([phase, due, new TimelinePhaseCondition(TimelinePhaseFact.PhaseElapsedMs,
+                        TimelineCompareOperator.LessOrEqual, deadline)])
+                    : new TimelineAllCondition([phase, due]);
+            }
 
             nodes.Add(new TimelineSequenceNode(
             [

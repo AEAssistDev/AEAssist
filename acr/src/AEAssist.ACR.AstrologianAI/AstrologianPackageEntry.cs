@@ -30,13 +30,15 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
             .Command("mit.party.collective_unconscious", AstrologianCommands.MitPartyCollectiveUnconscious, AstrologianCommands.SpecCollectiveUnconscious)
             .Command("mit.party.neutral_sect", AstrologianCommands.MitPartyNeutralSect, AstrologianCommands.SpecNeutralSect)
             .Command("mit.party.macrocosmos", AstrologianCommands.MitPartyMacrocosmos, AstrologianCommands.SpecMacrocosmos)
-            .Command("mit.party.earthly_star", AstrologianCommands.MitPartyEarthlyStar, AstrologianCommands.SpecEarthlyStar)
+            .Command("mit.party.earthly_star", policy.PlaceOrDetonateStar, AstrologianCommands.SpecEarthlyStar)
+            .Command(AstrologianSettings.HotkeyDetonateStar, AstrologianCommands.DetonateStar, AstrologianCommands.SpecDetonateStar)
             .Command("mit.ally.exaltation", AstrologianCommands.MitAllyExaltation, AstrologianCommands.SpecExaltation)
             .Command("mit.ally.celestial_intersection", AstrologianCommands.MitAllyCelestialIntersection, AstrologianCommands.SpecCelestialIntersection)
             .Command("util.anti_kb", AstrologianCommands.UtilAntiKb, AstrologianCommands.SpecSurecast)
             .Mitigation(AstrologianHealing.Mitigation)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.ObserveFrame(frame))
+            .Resolver(ResolverLane.Always, "astrologian-countdown", policy.Countdown)
             .Resolver(ResolverLane.Gcd, "astrologian-gcd", policy.Gcd)
             .Resolver(ResolverLane.Ogcd, "astrologian-ogcd", policy.Ogcd);
     }

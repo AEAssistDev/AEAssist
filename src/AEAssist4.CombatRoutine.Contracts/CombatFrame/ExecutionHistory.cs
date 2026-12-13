@@ -71,7 +71,8 @@ public readonly record struct ExecutionHistoryEntry(
 public readonly record struct ExecutionHistory(
     // 历史条目；仅当前 callback 内有效。
     ReadOnlyMemory<ExecutionHistoryEntry> Entries,
-    // 最早保留条目的时刻（截断窗口）；0 表示不裁剪。
+    // 截断水位：已被挤出容量的最旧记录的发生时刻；0 表示还没裁剪过。
+    // 不是当前最早保留条目的时刻——保留条目都晚于它，只用于判断某段窗口内的记录是否可能已被丢弃。
     long CutoffMs = 0);
 
 /// <summary>仅从指定证据状态查询近期动作；Submitted 不会被当作 Confirmed。</summary>

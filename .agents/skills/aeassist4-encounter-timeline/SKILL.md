@@ -88,11 +88,12 @@ dotnet $CliDll compose-encounter `
 
 Rules for the phase spec you author:
 
-- Anchor each phase on **the opening cast of the new boss/add set**, and use that same cast as the previous phase's transition trigger. Entering a phase resets the phase clock at runtime, so this keeps timeline offsets and the transition instant on one clock.
+- Prefer the opening **observed `begincast`** of the new boss/add set, not a `cast` completion or damage event. If the old boss retires first, represent the gap with a separate phase. Use `start: {actionId, retirementGameId}` to find the final retirement before that cast and `windowGameId` on phases for actor-local downtime. Re-analyze old logs to obtain `castStarts` and `targetability`.
+- For simultaneous targets use `windowGameIds` instead of `windowGameId`: downtime is their intersection; `[]` explicitly disables inference. A brief disappearance can occur at zero HP (TEA). When justified, gate a same-instance retirement pair with an outer `all(time, all(hp-below, targetable-changed))`, not three independent predicates.
 - `start` may be `{actionId, occurrence}` or `{atMs, toleranceMs}`; `atMs` snaps to the nearest existing event within tolerance (default 5000 ms), so do not hand-tune timestamps.
 - Give every phase a `rationale` explaining *why* the content belongs there (HP gates, boss swaps, untargetable transitions, fixed-time phases). Write it for the next editor, not for the machine.
 - The first phase may omit `start` (anchor 0). Phase order = array order, `phases[0]` is `initialPhaseId`.
-- Where logs disagree about which phase an event belongs to, compose keeps the majority assignment and records `straddling-phase-boundary` in `unresolved`; mention it to the user instead of silently accepting it.
+- Compose splits each fight first, then re-counts abilities per phase. Review `skippable` tails, unresolved timing, the fastest and slowest **per-phase** paths and late extensions. Keep recovery edges below normal paths in priority. Never infer a fixed HP threshold from a single extension.
 
 ```json
 {
@@ -103,17 +104,20 @@ Rules for the phase spec you author:
   "notes": "整体划分依据",
   "phases": [
     { "id": "p1", "name": "P1", "rationale": "…",
-      "transitions": [ { "to": "p2", "trigger": { "kind": "ability-cast", "actionId": 11103, "bnpcNameId": 8730 }, "priority": 0 } ] },
+      "transitions": [ { "to": "p2", "trigger": { "kind": "ability-cast", "actionId": 11103 }, "priority": 2 },
+                       { "to": "p2", "trigger": { "kind": "ability-cast", "actionId": 11102 }, "entryOffsetMs": 7282 } ] },
     { "id": "p2", "name": "P2", "rationale": "…",
       "start": { "actionId": 11103, "occurrence": 1 },
-      "transitions": [ { "to": "p3", "trigger": { "kind": "ability-cast", "actionId": 11517, "bnpcNameId": 8727 } } ] }
+      "transitions": [] }
   ]
 }
 ```
 
-Trigger kinds: `ability-cast` / `action-effect` (`actionId`, optional `bnpcNameId` to disambiguate the caster, optional `occurrence` for "the Nth cast"), `hp-below` (`hpPercent`), `targetable-changed` (`targetable`), `actor-spawn` (`bnpcNameId`), `time` (`atMs`), `voice-line` (`text`), `variable` (`name`/`value`), plus `any` / `all` with `children[]`; max nesting depth 16. Prefer `bnpcNameId` on `hp-below` — the boss-only default matches any hostile entity, so a small add reaching the same percentage would flip the phase early.
+Compose accepts `ability-cast` / `action-effect` (`actionId`, optional `occurrence`), `hp-below` (`hpPercent`), `targetable-changed` (`targetable`), `time` (`atMs`), `variable` (`variableName`/`variableValue`), plus `any` / `all` with `children[]`. An event kind being legal does not guarantee the host publishes it. For retirement use `all` of `hp-below` and `targetable-changed:false` with identical verified `entityDataId` or `bnpcNameId` filters to match one instance. Never copy FFLogs gameID into a name filter. Keep an independent opening cast edge if retirement is missed.
 
-`trigger.occurrence` (1–64, default 1) counts casts of that action since entering the current phase; use it when one ability reappears throughout the fight but only one instance marks the boundary — e.g. UCoB enters P3 on `9917` cast #2 and P4 on `9942` cast #4. The composer adds a `time` backstop (`any[cast, time(targetAnchor + 5s)]`) for any `occurrence > 1` transition so a missed observation cannot strand the state machine in the old phase; verify the backstop lands *after* the intended cast before shipping.
+`trigger.occurrence` (1–64, default 1) counts from phase entry. There is no automatic time backstop. Use a verified secondary cast with `entryOffsetMs` equal to the time already elapsed in the destination phase. Allow a timer only after an independently confirmed fixed checkpoint.
+
+Before shipping, run `dotnet $CliDll replay-encounter --encounter <file> --oracle <oracle> --cache-dir <cache> --set <training|holdout|confirmation> --json <report>` on disjoint kills, then repeat with `--drop-first-cast <id>` for each main cast. Author the oracle separately from the schedule: `encounterId` (numeric), `fights`, `holdout`, `confirmation` (arrays of `reportCode_fightId` cache stems), `dataIds` (verified gameID → DataId), `boundaries` (ordered `{phase, cast?, retirement?, recovery?}`; first phase at pull). Require exact order and both entry time and entry clock within 500ms. Do not call synthetic L5 trajectories real-log verification, or log replay a live-client test. Rebuild paired job hashes after changes.
 
 #### One duty split across several FFLogs encounters
 
@@ -122,7 +126,7 @@ FFLogs sometimes splits a single duty into consecutive encounters (e.g. M12S is 
 ```powershell
 python acr/config/timelines/tools/merge-encounter-parts.py `
   --part composed/m12s.encounter.json --part composed/m12s-p2.encounter.json `
-  --link-action 46376 --restart-action 46376 `
+  --link-action 46376 --restart-action 46376 --recovery-action 46296 --recovery-offset-ms 14569 `
   --out composed/m12s.merged.encounter.json
 ```
 

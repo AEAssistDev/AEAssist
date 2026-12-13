@@ -118,6 +118,25 @@ public sealed partial class RotationUiService
             _preferenceStore.QueueSave(new(Owner.Rotation, _preferences.ToDictionary(x => x.Key.ToString(), x => StoredValue.From(x.Value), StringComparer.Ordinal)), ++_preferenceRevision);
             return true;
         }
+        // 会话切换和异步存档恢复都要合入宿主胶囊。未激活包和加载中的默认布局不得抢先迁移。
+        public void SyncCapsule()
+        {
+            if (_ownerService is not { } service || !ReferenceEquals(service.Current, this))
+                return;
+            if (service._configuration.StatusCapsule is { } shared)
+            {
+                _overlayLayout = _overlayLayout with
+                {
+                    CapsuleX = shared.X, CapsuleY = shared.Y,
+                    CapsuleVisible = shared.Visible, CapsuleCompact = shared.Compact,
+                };
+            }
+            else if (_overlayRecovered || _overlayDirty)
+            {
+                service.UpdateCapsule(_overlayLayout);
+            }
+        }
+
         // 布局更新（调用方须为框架线程，由渲染器在 IFrameworkUpdate 节流后调用，避免 Draw 内触发文件流）。
         public bool ApplyOverlayLayout(OverlayLayout mutated)
         {
@@ -125,7 +144,14 @@ public sealed partial class RotationUiService
             var revision = ++_overlayRevision;
             _overlayLayout = mutated with { Revision = revision };
             _overlayDirty = true;
-            _overlayStore.QueueSave(_overlayLayout, revision);
+            if (_ownerService is { } service && ReferenceEquals(service.Current, this))
+                service.UpdateCapsule(_overlayLayout);
+            // 保留旧字段的读取能力，但不把全局坐标和偏好复制到各职业的存档。
+            _overlayStore.QueueSave(_overlayLayout with
+            {
+                CapsuleX = null, CapsuleY = null,
+                CapsuleVisible = OverlayLayoutLimits.DefaultCapsuleVisible, CapsuleCompact = false,
+            }, revision);
             return true;
         }
         // 首次 reconcile 收敛到这一处：`Panes` 与 `_standalonePanels` 是声明面，存档为 null 时各自拿到默认值。
@@ -180,6 +206,7 @@ private void ApplyRecoveredValues()
                     ? MigrateOverlay()
                     : OverlayLayoutReconcile.Apply(loaded.Payload, Panes, Owner, _standalonePanels);
                 _overlayRecovered = true;
+                SyncCapsule();
             }
         }
         private static void Replace<TKey, TValue>(Dictionary<TKey, TValue> destination, Dictionary<TKey, TValue> source) where TKey : notnull { destination.Clear(); foreach (var pair in source) destination.Add(pair.Key, pair.Value); }

@@ -53,7 +53,8 @@ internal static class DarkKnightDefense
         if (guarded || TankMitigationQuery.HasBossCastThreat(frame))
             return null;
 
-        if (hp <= 50 && Ready(frame, Rampart))
+        if (hp <= 50 && Ready(frame, Rampart)
+            && !TankMitigationPlanner.HoldFallbackRampart(frame, Reprisal, ReprisalStatus))
             return SelfOgcd(Rampart);
         if (hp <= 25 && Ready(frame, ShadowWall))
             return SelfOgcd(ShadowWall);

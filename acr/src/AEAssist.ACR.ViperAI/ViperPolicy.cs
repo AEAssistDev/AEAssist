@@ -19,14 +19,12 @@ internal static class ViperPolicy
     private const long TimelineBurstHoldMaxWaitMs = 35_000;
     private const int AoeThreshold = 3;
 
-    public static ResolverResult Pull(ICombatFrame frame, IResolverContext context)
+    private static ResolverResult CountdownPull(ICombatFrame frame, IResolverContext context, long countdown)
     {
-        if (!TryLevel(frame, out var level) || level < WrithingSnapLevel)
+        if (countdown > CountdownLeadMs || !TryLevel(frame, out var level) || level < WrithingSnapLevel)
             return ResolverResult.NoDecision;
 
-        if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown
-            && countdown <= CountdownLeadMs
-            && context.ReadBool(ViperSettings.CountdownPull)
+        if (context.ReadBool(ViperSettings.CountdownPull)
             && TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach)
             && target is ({ IsBoss: true } or { IsDummy: true })
             && Ready(frame, WrithingSnap, native))
@@ -39,10 +37,10 @@ internal static class ViperPolicy
 
     public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
     {
-        if (!TryState(frame, out var level, out var gauge))
-            return ResolverResult.NoDecision;
+        if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
+            return CountdownPull(frame, context, countdown);
 
-        if (frame.ExecutionWindow.PrePullOpenMs is > 0)
+        if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
         if (!TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach))
@@ -78,10 +76,15 @@ internal static class ViperPolicy
         var raid = ViperPartyBurst.Read(frame, target, timeline, nowMs, inOwnBurst);
         var coilCap = level >= EnhancedRattleLevel ? RattlingCoilCap : BaseRattlingCoilCap;
 
+        // 追击仍显示就绪，不代表宿主还有插槽。GCD 已转好时即使 0/0 空闲窗允许能力技，也要先推进战技。
+        var canWeaveFollowup = frame.Encounter.InCombat == true
+            && frame.ExecutionWindow is { GcdRemainingMs: > 0, CanSubmitOgcd: true };
+
         // 1. 祖灵降临期间：只推进灵牙一式~四式与祖灵大蛇牙，并让每发传承能力技先落地。
         if (reawakenedMs > 0 && gauge.AnguineTribute > 0)
         {
-            if (HasPendingLegacyReady(frame, level, gauge, followupReach, native) && reawakenedMs > gcdMs + ProcMarginMs)
+            if (canWeaveFollowup && reawakenedMs > gcdMs + ProcMarginMs
+                && HasPendingLegacyReady(frame, level, gauge, followupReach, native))
                 return ResolverResult.NoDecision;
 
             var reawakenGcd = PickReawakenedGcd(frame, level, gauge, target, meleeReach, native);
@@ -89,8 +92,8 @@ internal static class ViperPolicy
                 return WeaponSkill(gen, hostile);
         }
 
-        // 2. 防止双牙/蛇尾追击尚未打完就被下一段连击覆写（除临近停手/终战极急情况）。
-        if (HasPendingOgcdFollowup(frame, level, gauge, followupReach, aoeHits, native))
+        // 2. 仅在能插入时为双牙、蛇尾等追击让路。
+        if (canWeaveFollowup && HasPendingOgcdFollowup(frame, level, gauge, followupReach, aoeHits, native))
             return ResolverResult.NoDecision;
 
         // 3. 双刃盘蛇/盘蝰连段中途：必须先打完剩余盘蛇/盘蝰，避免被普通连击或飞蛇打断逻辑。

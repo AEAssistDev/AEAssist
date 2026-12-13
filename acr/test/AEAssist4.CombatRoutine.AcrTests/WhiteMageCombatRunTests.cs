@@ -121,16 +121,23 @@ public sealed class WhiteMageCombatRunTests
 
     [Theory]
     [InlineData(DamageMarkerKind.MultiHitStack, true, 25862u, "liturgy-of-the-bell")]
-    [InlineData(DamageMarkerKind.Stack, true, 25862u, "plenary-indulgence")]
+    [InlineData(DamageMarkerKind.Stack, true, 25862u, "asylum")]
+    [InlineData(DamageMarkerKind.Stack, false, 25862u, "plenary-indulgence")]
+    [InlineData(DamageMarkerKind.Stack, true, 25862u, "plenary-indulgence", false)]
+    [InlineData(DamageMarkerKind.Stack, true, 25862u, "asylum", true, true)]
+    [InlineData(DamageMarkerKind.None, true, 25862u, "liturgy-of-the-bell", true, true)]
+    [InlineData(DamageMarkerKind.Spread, true, 25862u, "plenary-indulgence")]
+    [InlineData(DamageMarkerKind.None, true, 25862u, "plenary-indulgence")]
     [InlineData(DamageMarkerKind.MultiHitStack, false, 25862u, "plenary-indulgence")]
     [InlineData(DamageMarkerKind.MultiHitStack, true, 28509u, "plenary-indulgence")]
-    public void MultiHitMitigationPlacesBellAtTheMarkedPartyMemberWhenAvailable(
-        DamageMarkerKind kind, bool heal, uint resolvedBell, string expected)
+    public void MitigationPreplacesGroundHealByMarkerOrFallsBackToPartyMitigation(
+        DamageMarkerKind kind, bool heal, uint resolvedBell, string expected,
+        bool asylumReady = true, bool multiHit = false)
     {
         var ally = Ally(FirstAlly, 2, 100, 5);
         InRotation(World(100, ally), mitigate: true, heal, (_, combat, rotation) =>
         {
-            var entries = rotation.ActionCatalog.Entries.Where(entry => entry.CanonicalId is 25862 or 7433);
+            var entries = rotation.ActionCatalog.Entries.Where(entry => entry.CanonicalId is 3569 or 25862 or 7433);
             var frame = default(CombatFrame) with
             {
                 Header = new(500, 1, 1),
@@ -142,16 +149,418 @@ public sealed class WhiteMageCombatRunTests
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
                 {
                     ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
-                    ResolvedId = entry.CanonicalId == 25862 ? resolvedBell : entry.CanonicalId, IsUnlocked = true, IsUsable = true
+                    ResolvedId = entry.CanonicalId == 25862 ? resolvedBell : entry.CanonicalId,
+                    IsUnlocked = true, IsUsable = entry.CanonicalId != 3569 || asylumReady
                 }).ToArray()
             };
-            var request = new MitigationRequest(0, 0, 2_500) { MarkerKind = kind, MarkerTargetObjectId = ally.ObjectId };
+            var request = new MitigationRequest(0, 0, 2_500)
+            {
+                MarkerKind = kind, MarkerTargetObjectId = ally.ObjectId, IsMultiHit = multiHit
+            };
             var action = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, combat.Snapshot.Epoch));
             Assert.Equal(expected, action.ActionKey.Value);
-            Assert.Equal(expected == "liturgy-of-the-bell" ? ActionTarget.ForLocation(ally.PositionYalms!.Value) : ActionTarget.Self, action.Target);
+            var groundHeal = expected is "asylum" or "liturgy-of-the-bell";
+            Assert.Equal(groundHeal ? ActionTarget.ForLocation(ally.PositionYalms!.Value) : ActionTarget.Self, action.Target);
+            if (groundHeal)
+            {
+                var onSelf = request with { MarkerTargetObjectId = frame.Player.ObjectId };
+                var placed = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, onSelf, combat.Snapshot.Epoch));
+                Assert.Equal(expected, placed.ActionKey.Value);
+                Assert.Equal(ActionTarget.ForLocation(Vector3.Zero), placed.Target);
+            }
             return true;
         });
     }
+
+    [Theory]
+    [InlineData(100, 2_500, true)]
+    [InlineData(100, 1_100, false)]
+    [InlineData(90, 2_500, false)]
+    public void MultiHitStackWithBellOnCooldownUsesTemperanceThenCaressAtFullHp(
+        byte level, long leadMs, bool preparation)
+    {
+        InRotation(World(level), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var frame = StackMitigationFrame(rotation, level);
+            var request = new MitigationRequest(0, 0, frame.Header.SampledAtMs + leadMs)
+            {
+                MarkerKind = DamageMarkerKind.MultiHitStack, MarkerTargetObjectId = 1
+            };
+            var epoch = combat.Snapshot.Epoch;
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, epoch));
+            Assert.Equal("temperance", first.ActionKey.Value);
+            Assert.Equal(preparation, first.IsPreparation);
+
+            // 节制已生效但神爱抚还没解锁或状态尚未下发，不重复交减伤。
+            frame = frame with
+            {
+                Header = new(1_200, 1, 1),
+                Statuses = new[] { new StatusSnapshot(1, WhiteMageJobFacts.TemperanceStatus, 1, 19_500, 1) }
+            };
+            Assert.Null(rotation.ResolveMitigation(frame, request, epoch));
+            if (level < 100)
+                return true;
+
+            frame = frame with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WhiteMageJobFacts.TemperanceStatus, 1, 19_000, 1),
+                    new StatusSnapshot(1, WhiteMageJobFacts.DivineGraceStatus, 1, 29_000, 1)
+                }
+            };
+            if (preparation)
+            {
+                var second = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, epoch));
+                Assert.Equal("divine-caress", second.ActionKey.Value);
+                Assert.Equal(ActionTarget.Self, second.Target);
+                Assert.False(second.IsPreparation);
+            }
+            else
+            {
+                // 标记已经过期，下一次正常的穿插窗口仍能接上神爱抚。
+                var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+                var next = rotation.Resolve(frame with { Header = new(2_600, 1, 1) }, ogcd, epoch);
+                Assert.Equal(ResolverOutcome.Execute, next.Outcome);
+                Assert.Equal("divine-caress", next.Intent.ActionKey.Value);
+                var expired = rotation.Resolve(frame with { Header = new(8_000, 1, 1) }, ogcd, epoch);
+                Assert.NotEqual(ResolverOutcome.Execute, expired.Outcome);
+            }
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DelayCaressWaitsForGroupDamageEvenWhenEnabledAfterTemperance(bool enableAfterTemperance)
+    {
+        InRotation(World(), mitigate: true, heal: true, (host, combat, rotation) =>
+        {
+            void EnableDelay()
+            {
+                var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+                Assert.True(ui.SetControl("delay_caress", SettingValue.FromBool(true)));
+                ui.PublishFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            if (!enableAfterTemperance)
+                EnableDelay();
+            var frame = StackMitigationFrame(rotation, 100);
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack };
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, combat.Snapshot.Epoch));
+            Assert.Equal("temperance", first.ActionKey.Value);
+            Assert.Equal(enableAfterTemperance, first.IsPreparation);
+
+            if (enableAfterTemperance)
+                EnableDelay();
+            var epoch = combat.Snapshot.Epoch;
+            frame = frame with
+            {
+                Header = new(1_200, 1, 1),
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WhiteMageJobFacts.TemperanceStatus, 1, 19_000, 1),
+                    new StatusSnapshot(1, WhiteMageJobFacts.DivineGraceStatus, 1, 29_000, 1)
+                }
+            };
+            Assert.Null(rotation.ResolveMitigation(frame, request, epoch));
+            var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            Assert.NotEqual(ResolverOutcome.Execute, rotation.Resolve(frame, ogcd, epoch).Outcome);
+            frame = frame with
+            {
+                Header = new(3_100, 1, 1),
+                Party = new[] { Ally(FirstAlly, 2, 80, 4), Ally(FirstAlly + 1, 3, 78, 5), Ally(FirstAlly + 2, 4, 81, 6) }
+            };
+            Assert.NotEqual(ResolverOutcome.Execute, rotation.Resolve(frame, ogcd, epoch).Outcome);
+            frame = frame with
+            {
+                Header = new(3_500, 1, 1),
+                Party = new[] { Ally(FirstAlly, 2, 80, 4), Ally(FirstAlly + 1, 3, 78, 5), Ally(FirstAlly + 2, 4, 80, 6) }
+            };
+            var next = rotation.Resolve(frame, ogcd, epoch);
+            Assert.Equal(ResolverOutcome.Execute, next.Outcome);
+            Assert.Equal("divine-caress", next.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, true, "liturgy-of-the-bell")]
+    [InlineData(DamageMarkerKind.MultiHitStack, false, false, "plenary-indulgence")]
+    [InlineData(DamageMarkerKind.Stack, false, true, "asylum")]
+    [InlineData(DamageMarkerKind.None, false, true, "plenary-indulgence")]
+    public void OnlyMultiHitStackWithBellOnCooldownPromotesTemperance(
+        DamageMarkerKind kind, bool bellReady, bool temperanceReady, string expected)
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var frame = StackMitigationFrame(rotation, 100, bellReady, temperanceReady);
+            var request = new MitigationRequest(0, 0, 3_000)
+            {
+                MarkerKind = kind, MarkerTargetObjectId = 1, IsMultiHit = kind == DamageMarkerKind.None
+            };
+            var action = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, combat.Snapshot.Epoch));
+            Assert.Equal(expected, action.ActionKey.Value);
+            Assert.False(action.IsPreparation);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(9002u, 3_100, true, false)]  // 同一波，庇护所放在远处，只有冷却可见。
+    [InlineData(0u, 3_400, true, false)]     // 纯标记的落点与时间轴有少量偏差。
+    [InlineData(9001u, 3_100, true, true)]   // 同时落地的另一技能。
+    [InlineData(9002u, 4_100, true, true)]   // 相同技能的下一波。
+    [InlineData(9002u, 3_100, false, true)]  // 上一窗口的庇护所未成功施放。
+    public void StackAsylumOnlySuppressesBellForTheSameConfirmedHit(
+        uint markerAction, int timelineImpactMs, bool placed, bool expectBell)
+    {
+        InRotation(World(100), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var frame = StackMitigationFrame(rotation, 100, bellReady: true);
+            var request = new MitigationRequest(0, markerAction, 3_600)
+                { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1, IsMultiHit = markerAction != 0 };
+            var epoch = combat.Snapshot.Epoch;
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, epoch));
+            Assert.Equal("asylum", first.ActionKey.Value);
+            var nextFrame = frame with
+            {
+                Header = new(1_500, 1, 1),
+                Encounter = frame.Encounter with { CombatElapsedMs = 1_000 },
+                ActionStates = frame.ActionStates.ToArray().Select(a => placed && a.CanonicalId == 3569
+                    ? a with { IsUsable = false, CooldownRemainingMs = 89_000 } : a).ToArray()
+            };
+            var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var next = rotation.Resolve(nextFrame, ogcd, epoch);
+            Assert.Equal(expectBell, next.Outcome == ResolverOutcome.Execute && next.Intent.ActionKey.Value == "liturgy-of-the-bell");
+            return true;
+        }, MultiHitTimeline(timelineImpactMs));
+    }
+
+    [Theory]
+    [InlineData(9002u, true)]
+    [InlineData(9001u, false)]
+    public void EarlierTimelineBellOnlyCoversItsOwnStack(uint markerAction, bool covered)
+    {
+        InRotation(World(100), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var frame = StackMitigationFrame(rotation, 100, bellReady: true);
+            var epoch = combat.Snapshot.Epoch;
+            var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var first = rotation.Resolve(frame, ogcd, epoch);
+            Assert.Equal(ResolverOutcome.Execute, first.Outcome);
+            Assert.Equal("liturgy-of-the-bell", first.Intent.ActionKey.Value);
+
+            var nextFrame = frame with
+            {
+                Header = new(1_500, 1, 1),
+                Statuses = new[] { new StatusSnapshot(1, WhiteMageJobFacts.BellStatus, 1, 19_000, 5) }
+            };
+            var request = new MitigationRequest(0, markerAction, 3_600)
+                { MarkerKind = DamageMarkerKind.Stack, MarkerTargetObjectId = 1 };
+            var next = rotation.ResolveMitigation(nextFrame, request, epoch);
+            if (covered)
+                Assert.Null(next);
+            else
+                Assert.Equal("asylum", Assert.IsType<MitigationAction>(next).ActionKey.Value);
+            return true;
+        }, MultiHitTimeline(3_100));
+    }
+
+    private static StaticCombatTimeline MultiHitTimeline(int impactMs) =>
+        new(new TimelineSchedule(60_000, [], [], [], [],
+            [new TimelineEncounterEvent("mh", 100, 9002, "Hit", impactMs - 100, impactMs,
+                TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.High)]));
+
+    private static CombatFrame PlenaryFrame(IRotationCallbackHost rotation, bool temperanceCooling = true)
+    {
+        var frame = StackMitigationFrame(rotation, 100, bellReady: false, temperanceReady: false);
+        var spells = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 16534 or 131 or 133 or 124)
+            .Select(e => default(ActionStateSnapshot) with
+            {
+                ActionKey = e.Key, Availability = Availability.Available, CanonicalId = e.CanonicalId,
+                ResolvedId = e.CanonicalId == 133 ? 37010u : e.CanonicalId, IsUnlocked = true, IsUsable = true,
+                CastTimeMs = e.CanonicalId == 16534 ? 0 : 2_000
+            });
+        return frame with
+        {
+            Party = PlenaryParty(100, 100, 100),
+            ActionStates = frame.ActionStates.ToArray().Select(s => s.CanonicalId == 16536 && temperanceCooling
+                ? s with { CooldownRemainingMs = 45_000 } : s).Concat(spells).ToArray()
+        };
+    }
+
+    private static PartyMemberSnapshot[] PlenaryParty(uint hp1, uint hp2, uint hp3, bool spread = false) =>
+        [Ally(20, 2, hp1, 3), Ally(21, 3, hp2, spread ? -16 : 5), Ally(22, 4, hp3, spread ? 16 : 6)];
+
+    [Fact]
+    public void StackPlenaryWaitsForDamageAndRearmsAfterConfirmedHeal()
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var frame = PlenaryFrame(rotation) with
+            {
+                JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(2, 0, 5_000) }
+            };
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack };
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, epoch));
+            Assert.Equal("plenary-indulgence", first.ActionKey.Value);
+            Assert.False(first.IsPreparation);
+
+            frame = frame with
+            {
+                Header = new(1_000, 1, 1),
+                Statuses = new[] { new StatusSnapshot(1, WhiteMageJobFacts.ConfessionStatus, 1, 9_500, 1) }
+            };
+            Assert.Null(rotation.ResolveMitigation(frame, request, epoch));
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, epoch).Outcome);
+            frame = frame with { Header = new(3_050, 1, 1), Party = PlenaryParty(89, 87, 100) };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, epoch).Outcome);
+            frame = frame with { Header = new(3_100, 1, 1), Party = PlenaryParty(89, 87, 88) };
+            var heal = rotation.Resolve(frame, gcd, epoch);
+            Assert.Equal("afflatus-rapture", heal.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, heal.Intent.Target);
+
+            var confirmed = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 1, ActorObjectId = 1, ActionKey = heal.Intent.ActionKey,
+                OccurredAtMs = 3_200, State = ExecutionHistoryState.Confirmed
+            };
+            frame = frame with { Header = new(3_300, 1, 1), ExecutionHistory = new(new[] { confirmed }) };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, epoch).Outcome);
+            frame = frame with { Header = new(5_800, 1, 1), Party = PlenaryParty(74, 73, 72) };
+            Assert.Equal("afflatus-rapture", rotation.Resolve(frame, gcd, epoch).Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(false, false, false, 6_000, "cure-iii")]
+    [InlineData(true, false, false, 6_000, "medica-ii")]
+    [InlineData(true, true, false, 6_000, "medica")]
+    [InlineData(true, false, true, 6_000, null)]
+    [InlineData(false, false, false, 1_000, null)]
+    public void StackPlenaryWithoutLiliesChecksCoverageHotMovementAndCastTime(
+        bool spread, bool hot, bool moving, long remaining, string? expected)
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var frame = PlenaryFrame(rotation);
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack };
+            Assert.NotNull(rotation.ResolveMitigation(frame, request, epoch));
+            var statuses = new List<StatusSnapshot> { new(1, WhiteMageJobFacts.ConfessionStatus, 1, remaining, 1) };
+            if (hot)
+                statuses.Add(new(1, WhiteMageJobFacts.MedicaIIIStatus, 1, 10_000, 1));
+            frame = frame with
+            {
+                Header = new(3_100, 1, 1), Player = frame.Player with { IsMoving = moving },
+                Statuses = statuses.ToArray(), Party = PlenaryParty(90, 89, 90, spread)
+            };
+            var result = rotation.Resolve(frame, gcd, epoch);
+            if (expected == null)
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            else
+                Assert.Equal(expected, result.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    // 告解必须覆盖真正出手前的等待和读条；GCD 与动画锁同时倒数，不重复扣除。
+    [Theory]
+    [InlineData(0, 0, 2_100, false, 0, "cure-iii")]
+    [InlineData(490, 0, 2_100, false, 0, null)]
+    [InlineData(490, 400, 2_700, false, 0, "cure-iii")]
+    [InlineData(0, 420, 2_450, false, 0, null)]
+    [InlineData(490, 0, 500, true, 0, null)]
+    [InlineData(490, 0, 650, true, 0, "afflatus-rapture")]
+    [InlineData(490, 0, 650, false, 1_000, "cure-iii")]
+    [InlineData(490, 0, 650, false, 300, null)]
+    [InlineData(490, 0, 350, false, 1_000, null)]
+    public void StackPlenaryBudgetsQueueAndAnimationLockBeforeCasting(
+        int gcdMs, int lockMs, int remaining, bool lily, int swiftcastMs, string? expected)
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var frame = PlenaryFrame(rotation);
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack };
+            Assert.NotNull(rotation.ResolveMitigation(frame, request, epoch));
+            var window = new CombatScheduler().CalculateWindow(new ExecutionHostState(8_100, 1, gcdMs, 2_500, lockMs, false));
+            Assert.True(window.CanSubmitGcd);
+            var statuses = new List<StatusSnapshot> { new(1, WhiteMageJobFacts.ConfessionStatus, 1, remaining, 1) };
+            if (swiftcastMs > 0)
+                statuses.Add(new(1, WhiteMageJobFacts.SwiftcastStatus, 1, swiftcastMs, 1));
+            frame = frame with
+            {
+                Header = new(8_100, 1, 1), ExecutionWindow = window, Statuses = statuses.ToArray(),
+                JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new((byte)(lily ? 1 : 0), 0, 5_000) },
+                Party = PlenaryParty(90, 89, 90)
+            };
+            var result = rotation.Resolve(frame, gcd, epoch);
+            if (expected is null)
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            else
+                Assert.Equal(expected, result.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(DamageMarkerKind.MultiHitStack, false, true, 1)]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, false, 1)]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, true, 2)]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, true, 0)]
+    [InlineData(DamageMarkerKind.None, true, true, 1)]
+    public void StackPlenaryRequiresBothCooldownsAutoHealAndOwnStatus(
+        DamageMarkerKind marker, bool cooling, bool autoHeal, ulong source)
+    {
+        InRotation(World(), mitigate: true, heal: autoHeal, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var frame = PlenaryFrame(rotation, cooling);
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = marker, IsMultiHit = true };
+            Assert.Equal("plenary-indulgence", Assert.IsType<MitigationAction>(
+                rotation.ResolveMitigation(frame, request, epoch)).ActionKey.Value);
+            frame = frame with
+            {
+                Header = new(3_100, 1, 1), Party = PlenaryParty(85, 85, 85),
+                Statuses = source == 0 ? Array.Empty<StatusSnapshot>()
+                    : new[] { new StatusSnapshot(1, WhiteMageJobFacts.ConfessionStatus, source, 7_000, 1) }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, epoch).Outcome);
+            return true;
+        });
+    }
+
+    private static CombatFrame StackMitigationFrame(IRotationCallbackHost rotation, byte level,
+        bool bellReady = false, bool temperanceReady = true) => default(CombatFrame) with
+    {
+        Header = new(500, 1, 1),
+        AutoMitigationEnabled = true,
+        Encounter = default(EncounterSnapshot) with { InCombat = true },
+        Player = default(PlayerSnapshot) with
+        {
+            JobId = JobId.WhiteMage, IsDead = false, ObjectId = 1, Level = level, PositionYalms = Vector3.Zero,
+            CurrentHp = 100, MaxHp = 100
+        },
+        ExecutionWindow = default(ExecutionWindow) with { RemainingWeaveCapacity = 2, CanSubmitOgcd = true },
+        ActionStates = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 3569 or 25862 or 7433 or 16536 or 37011)
+            .Select(e => default(ActionStateSnapshot) with
+            {
+                ActionKey = e.Key, Availability = Availability.Available, CanonicalId = e.CanonicalId,
+                ResolvedId = e.CanonicalId, IsUnlocked = e.CanonicalId != 37011 || level >= 100,
+                IsUsable = e.CanonicalId switch { 25862 => bellReady, 16536 => temperanceReady, _ => true },
+                CooldownRemainingMs = e.CanonicalId == 25862 && !bellReady ? 60_000 : 0
+            }).ToArray()
+    };
 
     [Fact]
     public void TimelinePreMitigatesTankBusterAndBellPrePlacesAndDetonatesNearExpiry()
@@ -358,6 +767,54 @@ public sealed class WhiteMageCombatRunTests
 
         Assert.DoesNotContain(run, a => a.ActualId is 16533u or 25859u or 139u or 25860u);
         Assert.Contains(run, a => a.ActualId == expectedLilySpell);
+    }
+
+    [Theory]
+    [InlineData(100, true, true, 3, 0, 1)]
+    [InlineData(74, true, false, 3, 0, 1)]
+    [InlineData(100, false, true, 3, 2, 1)]
+    [InlineData(100, true, true, 2, 1, 0)]
+    [InlineData(74, true, false, 1, 0, 0)]
+    [InlineData(100, false, true, 2, 0, 0)]
+    [InlineData(100, false, true, 3, 3, 0)]
+    [InlineData(100, true, false, 3, 3, 0)]
+    public void MovingLilyOffOnlySpendsAtCapWithBloodLilySpace(
+        byte level, bool hasTarget, bool aoeEnabled, byte lily, byte bloodLily, int expectedSpent)
+    {
+        var world = World(level);
+        world.SetPlayer(world.Player with { IsMoving = true });
+        world.SetEncounter(world.Encounter with { InCombat = true });
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(lily, bloodLily, 15_000) });
+        world.SetStatuses([new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, world.Player.ObjectId, 20_000, 1)]);
+        if (!hasTarget)
+        {
+            world.SetCurrentTarget(null);
+            world.SetEntities([Self()]);
+            world.SetEnemyList([]);
+        }
+
+        // 跨过多个 GCD，验证满花消耗一朵后会保留剩下两朵。
+        var run = Run(world, 6_000, aoeEnabled: aoeEnabled, movingLily: false);
+
+        Assert.Equal(expectedSpent, run.Count(a => a.ActualId is 16531u or 16534u));
+        Assert.Equal(lily - expectedSpent, Gauge(world).Lily);
+    }
+
+    [Theory]
+    [InlineData(false, 16531u)]
+    [InlineData(true, 16534u)]
+    public void MovingLilyOffStillHealsInjuredAllies(bool group, uint expectedSpell)
+    {
+        var world = group
+            ? World(100, Ally(FirstAlly, 2, 63, 4), Ally(FirstAlly + 1, 3, 62, 5), Ally(FirstAlly + 2, 4, 62, 6))
+            : World(100, Ally(FirstAlly, 2, 30, 5));
+        world.SetPlayer(world.Player with { IsMoving = true });
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 20_000) });
+
+        var run = Run(world, 2_500, movingLily: false);
+
+        var target = group ? world.Player.ObjectId : FirstAlly;
+        Assert.Contains(run, a => a.ActualId == expectedSpell && a.TargetObjectId == target);
     }
 
     [Fact]
@@ -580,14 +1037,16 @@ public sealed class WhiteMageCombatRunTests
         Assert.True(glare4.SubmittedAtMs <= misery.SubmittedAtMs, "Expected expiring Sacred Sight Glare IV to fire before Afflatus Misery.");
     }
 
-    [Fact]
-    public void SmoothLilyBloodFeedSpendsLilyOutsideBurstBeforeCapping()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SmoothLilyBloodFeedSpendsLilyOutsideBurstBeforeCapping(bool movingLily)
     {
         var world = World();
         world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 15_000) });
         world.SetStatuses([new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, world.Player.ObjectId, 25_000, 1)]);
 
-        var run = Run(world, 3_000, burstEnabled: false);
+        var run = Run(world, 3_000, burstEnabled: false, movingLily: movingLily);
 
         Assert.Contains(run, a => a.ActualId == 16534u && a.TargetObjectId == world.Player.ObjectId);
     }
@@ -612,7 +1071,8 @@ public sealed class WhiteMageCombatRunTests
     }
 
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true,
-        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null) =>
+        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null,
+        bool movingLily = true) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
             App.Resolve<Configuration>().CombatRoutine.LucidDreamingMpThresholdPercent = lucidThreshold;
@@ -631,10 +1091,11 @@ public sealed class WhiteMageCombatRunTests
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        }, timeline);
+        }, timeline, movingLily);
 
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate, bool heal,
-        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null)
+        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null,
+        bool movingLily = true)
     {
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
@@ -670,6 +1131,8 @@ public sealed class WhiteMageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             if (!heal)
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
+            if (!movingLily)
+                Assert.True(ui.SetControl("moving_lily", SettingValue.FromBool(false)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);

@@ -14,7 +14,7 @@ public sealed class ConfigurationMigrationTests
         Assert.Equal(Configuration.CurrentVersion, configuration.Version);
         Assert.True(configuration.CombatRoutine.IsEnabled);
         Assert.False(configuration.Probe.Enabled);
-        Assert.False(configuration.CombatRoutine.AllowOutOfCombatActions);
+        Assert.False(configuration.CombatRoutine.ProactiveAttackEnabled);
         Assert.False(configuration.Migrate());
     }
 

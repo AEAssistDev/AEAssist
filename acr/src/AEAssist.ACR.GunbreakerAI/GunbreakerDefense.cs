@@ -54,7 +54,8 @@ internal static class GunbreakerDefense
 
         if (hp <= 55 && Ready(frame, Camouflage))
             return SelfOgcd(Camouflage);
-        if (hp <= 50 && Ready(frame, Rampart))
+        if (hp <= 50 && Ready(frame, Rampart)
+            && !TankMitigationPlanner.HoldFallbackRampart(frame, Reprisal, ReprisalStatus))
             return SelfOgcd(Rampart);
         if (hp <= 25 && Ready(frame, Nebula))
             return SelfOgcd(Nebula);

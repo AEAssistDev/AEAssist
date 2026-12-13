@@ -47,6 +47,8 @@ public class CoreBridge
         typeof(string),
     ];
 
+    internal static readonly Type[] EntrySignatureWithReleaseVersion = [.. EntrySignatureWithRuntimeRoot, typeof(string)];
+
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly object[] _services;
     private readonly IPluginLog _log;
@@ -84,7 +86,7 @@ public class CoreBridge
         _log = log;
     }
 
-    public bool Load(string? runtimeRoot = null)
+    public bool Load(string? runtimeRoot = null, string? releaseVersion = null)
     {
         var loaded = false;
         try
@@ -110,9 +112,10 @@ public class CoreBridge
                 return false;
             }
 
-            // 优先匹配带显式 runtimeRoot 的重载，兼容尚未接入 DTR 的旧 Core。
+            // 优先传实际发布版本，兼容仅接收路径或尚未接入 DTR 的旧 Core。
             var services = _services;
-            var init = entryType.GetMethod("Initialize", EntrySignatureWithRuntimeRoot)
+            var init = entryType.GetMethod("Initialize", EntrySignatureWithReleaseVersion)
+                ?? entryType.GetMethod("Initialize", EntrySignatureWithRuntimeRoot)
                 ?? entryType.GetMethod("Initialize", EntrySignature);
             if (init == null)
             {
@@ -126,8 +129,13 @@ public class CoreBridge
                 return false;
             }
 
-            _coreEntry = init.Invoke(null, init.GetParameters().Length == services.Length
-                ? services : [.. services, resolvedRuntimeRoot]) as IDisposable;
+            object?[] arguments = (init.GetParameters().Length - services.Length) switch
+            {
+                2 => [.. services, resolvedRuntimeRoot, releaseVersion],
+                1 => [.. services, resolvedRuntimeRoot],
+                _ => services,
+            };
+            _coreEntry = init.Invoke(null, arguments) as IDisposable;
 
             if (_coreEntry == null)
             {

@@ -372,24 +372,35 @@ public sealed class EncounterTimelineLoader
 
                 if (isJobFile)
                 {
+                    TimelineSchedule? encounterSchedule = null;
+                    string? jobEncounterId = null;
+                    if (root.TryGetProperty("encounterId", out var encIdEl)
+                        && encIdEl.ValueKind == JsonValueKind.String
+                        && encIdEl.GetString() is { Length: > 0 } encounterId)
+                    {
+                        jobEncounterId = encounterId;
+                        if (!TryResolveEncounterSchedule(filePath, encounterId, out encounterSchedule, out var encOutcome, out var encDiagnostic))
+                            return new(encOutcome, null, filePath, encDiagnostic);
+                    }
+
                     try
                     {
-                        TimelineDocumentValidator.Validate(root, filePath, requireAcrId: true);
+                        // 配套副本轴解析在先，才能把 phaseGraph 可用性下传；否则 phaseBound 无法区分
+                        // "绑定真实阶段图" 与 "引用了不存在阶段的永不可能形状"。
+                        TimelineDocumentValidator.Validate(
+                            root,
+                            filePath,
+                            requireAcrId: true,
+                            encounterHasPhaseGraph: encounterSchedule is null ? null : encounterSchedule.PhaseGraph is not null);
                     }
                     catch (FormatException ex)
                     {
                         return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, $"Schema error: {ex.Message}");
                     }
 
-                    TimelineSchedule? encounterSchedule = null;
-                    if (root.TryGetProperty("encounterId", out var encIdEl)
-                        && encIdEl.ValueKind == JsonValueKind.String
-                        && encIdEl.GetString() is { Length: > 0 } encounterId)
+                    if (encounterSchedule is not null)
                     {
-                        if (!TryResolveEncounterSchedule(filePath, encounterId, out encounterSchedule, out var encOutcome, out var encDiagnostic))
-                            return new(encOutcome, null, filePath, encDiagnostic);
-
-                        var actualHash = TimelineScheduleHash.Of(encounterSchedule!);
+                        var actualHash = TimelineScheduleHash.Of(encounterSchedule);
                         var declaredHash = root.TryGetProperty("encounterHash", out var hashEl) && hashEl.ValueKind == JsonValueKind.String
                             ? hashEl.GetString()
                             : null;
@@ -399,7 +410,7 @@ public sealed class EncounterTimelineLoader
                                 EncounterTimelineLoadOutcome.InvalidJson,
                                 null,
                                 filePath,
-                                $"Encounter hash mismatch for '{encounterId}': expected '{declaredHash ?? "<missing>"}', actual '{actualHash}'.");
+                                $"Encounter hash mismatch for '{jobEncounterId}': expected '{declaredHash ?? "<missing>"}', actual '{actualHash}'.");
                         }
                     }
 
@@ -845,6 +856,13 @@ public sealed class EncounterTimelineLoader
 
             case TimelineWaitNode wait:
                 return ValidateCondition(wait.Condition, actionKeys, variableNames, factNames, out diagnostic);
+
+            case TimelineConfirmedNode confirmed when !actionKeys.Contains(confirmed.ActionKey.Value):
+                diagnostic = $"Timeline confirmation references undeclared action '{confirmed.ActionKey.Value}'.";
+                return false;
+
+            case TimelineScopeNode scope:
+                return ValidateNodes(scope.Children, mutationKeys, commandNames, hotkeyKeys, actionKeys, variableNames, factNames, out diagnostic);
 
             case TimelineSequenceNode sequence:
                 return ValidateNodes(sequence.Children, mutationKeys, commandNames, hotkeyKeys, actionKeys, variableNames, factNames, out diagnostic);

@@ -75,6 +75,30 @@ public sealed partial class CombatSchedulerTests
         Assert.NotEqual(activation, scheduler.ActivePlanSnapshot!.Value.ActivationId);
     }
 
+    // 固定序列等待时不借用常规循环，终止后同帧恢复。未声明独占的计划继续允许补位。
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WaitingPlanCanReserveActionsUntilItEnds(bool reserve)
+    {
+        var scheduler = new CombatScheduler();
+        var plan = PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)
+            .WithSteps([new("step")]).WithCallback((_, _) => PlanStepResult.Wait);
+        scheduler.RegisterPlans([reserve ? plan.WithoutResolverFallback() : plan]);
+        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("plan", "test")));
+        var rotation = new PlanAndResolverRotation([PlanStepResult.Wait, PlanStepResult.Complete],
+            [ResolverResult.Execute(Intent(30, ActionLane.Gcd))]);
+        var host = new Host();
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0, duration: 0), host, rotation, true, false));
+        if (reserve)
+        {
+            Assert.Empty(scheduler.Attempts);
+            WithFrame(frame => scheduler.ExecuteFrame(frame, State(110, gcd: 0, duration: 0), host, rotation, true, false), nowMs: 110);
+            Assert.Equal(PlanState.Completed, scheduler.PlanState);
+        }
+        Assert.Equal(30u, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
     // 打断必须清掉已绑定的 attempt，使当前步在下一帧重新求值而非沿用旧结论。
     [Fact]
     public void InterruptingAPlanLetsTheCurrentStepBeReevaluated()
@@ -261,6 +285,26 @@ public sealed partial class CombatSchedulerTests
     }
 
     // 取消倒计时（消失前最后读数 > 0）不等于归零，不得触发偏移步骤；重新 `/countdown` 后须可再激活。
+    [Fact]
+    public void CompletedOpenerCanRunAgainOnlyOnNextCountdown()
+    {
+        var scheduler = new CombatScheduler();
+        scheduler.RegisterPlans([PlanDefinition.Create("opener", PlanKind.Opener, PlanActivationPolicy.Countdown)
+            .WithSteps([new("pull", CountdownOffsetMs: 1_500)])
+            .WithCallback((_, _) => PlanStepResult.Complete)]);
+        var rotation = new CapturingPlanRotation([PlanStepResult.Complete, PlanStepResult.Complete]);
+        var host = new Host();
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false), countdownMs: 500, nowMs: 100);
+        Assert.Equal(PlanState.Completed, scheduler.PlanState);
+        var first = scheduler.ActivePlanSnapshot!.Value.ActivationId;
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(200), host, rotation, true, false), countdownMs: 400, nowMs: 200);
+        Assert.Equal(first, scheduler.ActivePlanSnapshot!.Value.ActivationId);
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(600), host, rotation, true, false), countdownMs: null, nowMs: 600);
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(700), host, rotation, true, false), countdownMs: 6500, nowMs: 700);
+        Assert.Equal(PlanState.Active, scheduler.PlanState);
+        Assert.NotEqual(first, scheduler.ActivePlanSnapshot!.Value.ActivationId);
+    }
+
     [Fact]
     public void ACancelledCountdownNeverFiresTheOpenerAndLetsItReactivate()
     {

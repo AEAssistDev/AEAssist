@@ -4,22 +4,15 @@ using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-/// <summary>验证脱战动作开关、脱战准备与首发攻击的提交边界。</summary>
+/// <summary>验证脱战准备与首发攻击的提交边界。</summary>
 public sealed partial class PictomancerCombatRunTests
 {
-    [Fact]
-    public void DoesNotActOutOfCombatWhenTheHostSwitchIsOff()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void OnlyPaintsAllThreeCanvasesOutOfCombatByDefault(int enemyCount)
     {
-        // 默认「脱战动作」关闭：选中敌对目标后不出手，等倒计时或真正进战。
-        var attempts = Run(100, enemyCount: 1, duration: 10_000, startsOutOfCombat: true);
-        Assert.Empty(attempts);
-    }
-
-    [Fact]
-    public void PaintsAllThreeCanvasesOutOfCombatWhenTheHostSwitchIsOn()
-    {
-        var attempts = Run(100, enemyCount: 0, duration: 10_000, startsOutOfCombat: true,
-            allowOutOfCombatActions: true);
+        var attempts = Run(100, enemyCount, duration: 10_000, startsOutOfCombat: true);
         Assert.Equal(new uint[] { 34664, 34668, 34669 }, attempts.Select(x => x.ActualId));
         Assert.All(attempts, x => Assert.Equal(1ul, x.TargetObjectId));
     }
@@ -43,29 +36,22 @@ public sealed partial class PictomancerCombatRunTests
     }
 
     [Fact]
-    public void SelectedEnemyNotInCombatDoesNotStartTheRotationOnItsOwn()
-    {
-        var attempts = Run(100, enemyCount: 1, duration: 18_000, startsOutOfCombat: true);
-        Assert.DoesNotContain(attempts, x => x.TargetObjectId == Dummy);
-    }
-
-    [Fact]
-    public void PullsTheSelectedEnemyWhenTheHostSwitchIsOn()
+    public void ProactiveAttackPullsTheSelectedEnemyAfterPaintingAllThreeCanvases()
     {
         var attempts = Run(100, enemyCount: 1, duration: 18_000, startsOutOfCombat: true,
-            allowOutOfCombatActions: true);
+            enableProactiveAttack: true);
 
-        var firstAttack = attempts.First(x => x.TargetObjectId == Dummy);
-        Assert.Equal(34650u, firstAttack.ActualId);
-        Assert.InRange(firstAttack.SubmittedAtMs, 0, 5_000);
+        Assert.Equal(new uint[] { 34664, 34668, 34669, 34650 }, attempts.Take(4).Select(x => x.ActualId));
+        Assert.All(attempts.Take(3), x => Assert.Equal(1ul, x.TargetObjectId));
+        Assert.Equal(Dummy, attempts[3].TargetObjectId);
+        Assert.InRange(attempts[3].SubmittedAtMs, 0, 5_000);
     }
 
     [Fact]
     public void ContinuesPaintingButDoesNotPullATargetOutOfRange()
     {
-        // 出射程仍只补画布：脱战预铺需要显式打开宿主开关。
         var attempts = Run(100, enemyCount: 1, duration: 10_000, startsOutOfCombat: true,
-            allowOutOfCombatActions: true, prepare: world =>
+            enableProactiveAttack: true, prepare: world =>
             {
                 var entities = world.Entities.ToArray();
                 entities[1] = entities[1] with { Snapshot = entities[1].Snapshot with { PositionYalms = new Vector3(40, 0, 0) } };

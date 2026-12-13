@@ -2,26 +2,43 @@
   "schemaVersion": 1,
   "encounterId": "m12s",
   "title": "阿卡狄亚零式登天斗技场 重量级4（前半）",
-  "author": "aeassist4-encounter-timeline skill",
-  "notes": "m12s 在 FFLogs 上被拆成两个 encounter（104 Lindwurm 398s / 105 Lindwurm II 513s），两段各自独立分析后由 merge-encounter-parts.py 按时间拼接。本文件只覆盖前半（encounter 104）。前半内部只有一个真实分界：210.1s 起 Boss 强制不可选中 12.3s（9/9 日志一致），期间连续出现「盛大登场」46240-46245、「震场」46244-46246、「野性分裂」48649、「细胞飞散」46257/47395、「分裂灾变」46247，对应血量 45.8% 处的分裂转场，之后 236.6s 以「补天之手」46295 重新开局。",
+  "author": "AEAssist4 · FFLogs CN",
+  "notes": "采用本体野性分裂，不使用不同分身先后顺序可变的入场读条。 每场按实测边界切段，备用读条按相对时距中位数校时。",
   "phases": [
     {
       "id": "p1",
       "name": "P1 林德沃姆",
-      "rationale": "开场到 45.8% 血量：10.7s 补天之手 46295 起手，涵盖 26-99s 的细胞落地/细胞爆炸/大爆炸、117-176s 的细胞附身·中期与蜕鳞/巨蟒绞缠、204s 细胞附身·晚期。血量从 100% 稳定压到 45.8%，无强制转场。",
+      "rationale": "采用本体野性分裂，不使用不同分身先后顺序可变的入场读条。",
+      "windowGameId": 19195,
       "transitions": [
         {
           "to": "p2",
-          "trigger": { "kind": "ability-cast", "actionId": 46240 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 48649
+          }
+        },
+        {
+          "to": "p2",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 46244
+          },
+          "entryOffsetMs": 6148
         }
       ]
     },
     {
       "id": "p2",
       "name": "P2 野性分裂",
-      "rationale": "210.1s Boss 不可选中 12.3s 是唯一一致的分界；盛大登场/震场/野性分裂/细胞飞散这一串转场技能之后，236.6s 补天之手重新开场，血量从 45.8% 继续压到 391s 的 0.46%（boss-hp-depleted 候选 391.3s）。",
-      "start": { "actionId": 46240, "occurrence": 1 }
+      "rationale": "野性分裂（48649）读条起算，9 场开战后 209.7–210.9s；漏读由 46244 恢复，实测相距 6138–6217ms。",
+      "start": {
+        "actionId": 48649,
+        "occurrence": 1
+      },
+      "windowGameId": 19195,
+      "transitions": []
     }
   ]
 }

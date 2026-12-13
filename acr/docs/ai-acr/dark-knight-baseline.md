@@ -13,11 +13,12 @@
 
 ## 防御、拉怪与设置
 
+- 开启「自动减伤」后，战斗中自身周围 5 码内至少有 4 只血量各自 ≥ 40% 的小怪时优先开铁壁，铁壁冷却时用雪仇，两者等对方效果结束再补。按小怪碰撞体判定，无需选中目标或等待读条。附近有小怪但达标数不足时，半血兜底也会保留铁壁，短减照常判断。进入 Boss 战或检测到存活的敌对 Boss 已进战时，沿用原有减伤逻辑。
 - **自动减伤与深恶痛绝**：宿主的「自动减伤」通过统一坦克减伤规划器控制分层减伤与魔力纪律——死刑提前开启铁壁/暗影卫/暗影墙（魔法死刑优先弃明投暗）并附带 `IsPreparation`、临近命中叠加至黑之夜，纯物理死刑跳过仅魔减的弃明投暗；常规兜底仅在低血量（至黑之夜 `<= 50%` 且无即将落地的早期 Boss 死刑或 `<= 35%`）开启，避免高血量空耗 `3000` MP，Boss 读条窗口内暂留大减给死刑规划器；高威胁 AoE 支持雪仇与暗黑布道先后叠加；**自动开启盾姿（深恶痛绝）由宿主统一管理**。
 - **队友死刑与紧急保护**：开启「自动减伤」且达到解锁等级时，对 30 码内受死刑点名或低血量（`<= 50%`）存活队友依次提供至黑之夜与献奉。
 - **命名命令（`CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.dark_missionary`、`mit.self.rampart`、`mit.self.shadow_wall`、`mit.self.dark_mind`、`mit.self.oblation`、`mit.self.blackest_night`、`mit.self.living_dead`、`mit.ally.blackest_night`、`mit.ally.oblation`、`util.anti_kb`。
 - **面板控件与热键（`DarkKnightSettings`）**：
-  - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭）
+  - `auto-pull`（自动拉怪并维持一仇，迷宫道中，默认关闭；不受宿主「主动攻击」开关影响）
   - `countdown-pull`（倒计时伤残开怪，默认关闭）
   - `potion`（双数分钟爆发力量药，默认关闭）
   - 热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）：退避给另一名坦克。

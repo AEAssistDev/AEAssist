@@ -13,10 +13,12 @@ namespace AEAssist4.Framework.Windows;
 // 键位角标贴在右下角并略微伸出格子。边长跟随 OverlayLayout.IconSize。
 internal sealed class HotkeyIconSkin
 {
-    private const string FrameFile = "iconframe.png";
-    private const string DisabledFrameFile = "icona_frame_disabled.png";
-    private const string ActiveFrameFile = "activeaction.png";
-    private static readonly string[] ChargeFiles = ["Charge0.png", "Charge1.png", "Charge2.png", "Charge3.png"];
+    private const string FrameAtlas = "ui/uld/IconA_Frame_hr1.tex";
+    private const string ChargeAtlas = "ui/uld/IconA_ChargeIcon_hr1.tex";
+    private static readonly string[] ChargeLabels = ["0", "1", "2", "3"];
+
+    // 图集只传递当前绘制帧的句柄；UV 取子图内部，避免线性采样混入邻格。
+    internal readonly record struct Sprite(ImTextureID Handle, Vector2 Uv0, Vector2 Uv1);
 
     // 格子圆角、角标伸出格子的距离与角标内边距（逻辑像素，取自设计稿）。
     internal const float TileRadius = 9f;
@@ -33,21 +35,9 @@ internal sealed class HotkeyIconSkin
     private const int MaxSplitCacheEntries = 256;
 
     private readonly IMemApiIcon _icons;
-    private readonly RuntimePathLayout? _pathLayout;
-    private readonly string[] _chargePaths = new string[4];
     private readonly Dictionary<string, (string First, string Second)> _splitCache = new(StringComparer.Ordinal);
-    private string? _cachedResourcesDir;
-    private string? _cachedBaseDir;
-    private string _framePath = string.Empty;
-    private string _disabledFramePath = string.Empty;
-    private string _activeFramePath = string.Empty;
 
-    public HotkeyIconSkin(IMemApiIcon icons, RuntimePathLayout? pathLayout = null)
-    {
-        _icons = icons;
-        _pathLayout = pathLayout;
-        EnsurePaths();
-    }
+    public HotkeyIconSkin(IMemApiIcon icons) => _icons = icons;
 
     // 格子绘制返回结果：供调用方在不分配闭包的情况下直接叠加冷却与充能。
     internal readonly record struct TileDrawResult(bool Pressed, Vector2 IconMin, Vector2 IconMax);
@@ -90,11 +80,12 @@ internal sealed class HotkeyIconSkin
         var drawMin = min - new Vector2(grow, grow);
         var drawMax = max + new Vector2(grow, grow);
 
+        var frame = icon.HasValue ? Frame(enabled, active) : null;
         if (icon is { } handle)
         {
             // 禁用的图标压暗并半透明；按住时逐渐压暗作为按下反馈。
             var shade = (uint)Math.Clamp(255f - 55f * pressT, 0f, 255f);
-            var tint = !enabled ? 0x99808080u : 0xFF000000u | (shade << 16) | (shade << 8) | shade;
+            var tint = !enabled && frame is null ? 0x99808080u : 0xFF000000u | (shade << 16) | (shade << 8) | shade;
             drawList.AddImageRounded(handle, drawMin, drawMax, Vector2.Zero, Vector2.One, ImGui.GetColorU32(tint), rounding); // 经 GetColorU32 才会跟着面板淡入淡出
         }
         else
@@ -107,9 +98,14 @@ internal sealed class HotkeyIconSkin
                 DrawLabel(drawList, min, max, label, enabled, scale);
         }
 
+        if (frame is { } border)
+            drawList.AddImage(border.Handle, drawMin, drawMax, border.Uv0, border.Uv1, ImGui.GetColorU32(0xFFFFFFFFu));
+        else if (icon.HasValue && !active)
+            drawList.AddRect(drawMin, drawMax, ImGui.GetColorU32(UiColors.IslandBorder), rounding);
+
         if (troubled)
             drawList.AddRect(min, max, ImGui.GetColorU32(UiColors.Warning), rounding, ImDrawFlags.None, 1.5f * scale);
-        else if (active)
+        else if (active && frame is null)
             drawList.AddRect(min, max, ImGui.GetColorU32(ImGuiCol.ButtonActive), rounding, ImDrawFlags.None, 2f * scale);
         else if (hoverT > 0f)
             drawList.AddRect(drawMin, drawMax, ImGui.GetColorU32(UiColors.IslandGrip with { W = hoverT }), rounding, ImDrawFlags.None, MathF.Max(1f, scale));
@@ -186,45 +182,43 @@ internal sealed class HotkeyIconSkin
         UiFont.Draw(drawList, new Vector2(badgeMin.X + BadgePadX * scale, badgeMin.Y + BadgePadY * scale), ImGui.GetColorU32(ink), badge, size);
     }
 
-    internal ImTextureID? ChargePip(int charges)
+    // 国服 IconA_Frame 高清图集为 852×288。左上两格分别是普通和禁用框，右侧是高亮框。
+    internal Sprite? Frame(bool enabled, bool active)
     {
-        if ((uint)charges >= (uint)_chargePaths.Length)
+        if (!_icons.TryGetGameTexture(FrameAtlas, out var atlas) || atlas is null)
             return null;
-        EnsurePaths();
-        return LoadPath(_chargePaths[charges]);
+        var origin = active ? new Vector2(488, 8) : new Vector2(enabled ? 4 : 100, 4);
+        var extent = new Vector2(active ? 128 : 88);
+        var size = new Vector2(852, 288);
+        return new Sprite(atlas.Handle, origin / size, (origin + extent) / size);
     }
 
-    internal ImTextureID? Frame(bool enabled, bool active)
+    // IconA_ChargeIcon 的两行各有五格，第一行 0..4；本控件只展示 0..3。
+    internal Sprite? ChargePip(int charges)
     {
-        EnsurePaths();
-        return LoadPath(active ? _activeFramePath : enabled ? _framePath : _disabledFramePath);
+        if ((uint)charges >= (uint)ChargeLabels.Length
+            || !_icons.TryGetGameTexture(ChargeAtlas, out var atlas) || atlas is null)
+            return null;
+        var start = new Vector2(charges * 40 + 1, 1);
+        var size = new Vector2(200, 80);
+        return new Sprite(atlas.Handle, start / size, (start + new Vector2(38)) / size);
     }
 
-    private void EnsurePaths()
+    internal void DrawCharge(ImDrawListPtr drawList, int charges, Vector2 min, float side)
     {
-        var currentResources = !string.IsNullOrEmpty(_pathLayout?.ResourcesDirectory)
-            ? _pathLayout.ResourcesDirectory
-            : App.ResourcesDirectory;
-        var currentBase = !string.IsNullOrEmpty(_pathLayout?.RuntimeRoot)
-            ? _pathLayout.RuntimeRoot
-            : App.BaseDirectory;
-        if (string.Equals(_cachedResourcesDir, currentResources, StringComparison.Ordinal)
-            && string.Equals(_cachedBaseDir, currentBase, StringComparison.Ordinal))
+        if ((uint)charges >= (uint)ChargeLabels.Length)
             return;
+        var max = min + new Vector2(side);
+        if (ChargePip(charges) is { } sprite)
+        {
+            drawList.AddImage(sprite.Handle, min, max, sprite.Uv0, sprite.Uv1, ImGui.GetColorU32(0xFFFFFFFFu));
+            return;
+        }
 
-        _cachedResourcesDir = currentResources;
-        _cachedBaseDir = currentBase;
-        var resourcesDir = string.IsNullOrEmpty(currentResources)
-            ? Path.Combine(currentBase, "Resources")
-            : currentResources;
-        var iconDir = Path.Combine(resourcesDir, "Spells", "Icon");
-        _framePath = Path.Combine(iconDir, FrameFile);
-        _disabledFramePath = Path.Combine(iconDir, DisabledFrameFile);
-        _activeFramePath = Path.Combine(iconDir, ActiveFrameFile);
-        for (var i = 0; i < ChargeFiles.Length; i++)
-            _chargePaths[i] = Path.Combine(iconDir, ChargeFiles[i]);
+        // 图集加载中或模拟器没有游戏数据时，保留可读的充能数字。
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(0xE0201814u), side * 0.25f);
+        var fontSize = MathF.Min(UiFont.TinySize, side);
+        DrawCentered(drawList, min.X, max.X, min.Y + (side - fontSize) * 0.5f, ChargeLabels[charges], fontSize,
+            ImGui.GetColorU32(charges == 0 ? UiColors.Warning : UiColors.IslandText));
     }
-
-    private ImTextureID? LoadPath(string path)
-        => _icons.TryGetTexture(path, out var texture) && texture is not null ? texture.Handle : null;
 }

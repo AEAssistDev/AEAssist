@@ -33,7 +33,7 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
             .Command("mit.ally.benison", WhiteMageCommands.MitAllyBenison)
             .Command("mit.ally.aquaveil", WhiteMageCommands.MitAllyAquaveil)
             .Command("util.anti_kb", WhiteMageCommands.UtilAntiKb)
-            .Mitigation(WhiteMageHealing.Mitigation)
+            .Mitigation(policy.Healing.Mitigation)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.ObserveFrame(frame))
             .Resolver(ResolverLane.Gcd, "white-mage-gcd", policy.Gcd)

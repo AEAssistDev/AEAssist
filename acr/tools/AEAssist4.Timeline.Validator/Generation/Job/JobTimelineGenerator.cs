@@ -698,7 +698,7 @@ public static class JobTimelineGenerator
         var cursorId = graph.InitialPhaseId;
         var currentStart = 0L;
 
-        while (cursorId is not null && byId.TryGetValue(cursorId, out var phase) && visited.Add(cursorId))
+        while (cursorId is not null && currentStart < schedule.LengthMs && byId.TryGetValue(cursorId, out var phase) && visited.Add(cursorId))
         {
             var dur = EstimateTypicalPhaseDuration(phase, schedule.LengthMs - currentStart);
             var end = Math.Min(schedule.LengthMs, currentStart + dur);
@@ -706,8 +706,9 @@ public static class JobTimelineGenerator
 
             foreach (var w in phase.Windows)
             {
-                if ((w.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) != 0)
-                    downtime.Add(new TimelineInterval(currentStart + w.OffsetMs, Math.Min(schedule.LengthMs, currentStart + w.OffsetMs + w.DurationMs)));
+                if (w.TargetId is null && w.OffsetMs < end - currentStart
+                    && (w.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) != 0)
+                    downtime.Add(new TimelineInterval(currentStart + w.OffsetMs, Math.Min(end, currentStart + w.OffsetMs + w.DurationMs)));
             }
 
             currentStart = end;
@@ -723,6 +724,8 @@ public static class JobTimelineGenerator
 
         return (slices, MergeIntervals(downtime));
     }
+
+    internal static List<TimelineInterval> TypicalDowntime(TimelineSchedule schedule) => ProjectTypicalPath(schedule).Downtime;
 
     private static long EstimateTypicalPhaseDuration(TimelinePhase phase, long remainingMs)
     {
@@ -930,14 +933,18 @@ public static class JobTimelineGenerator
 
         private static long ComputeMinDuration(TimelinePhase phase)
         {
-            var maxEvent = phase.Events.Count > 0 ? phase.Events.Max(static e => e.OffsetMs) : 0L;
+            // 可跳过尾巴不能为下一阶段提供保证可用的冷却时间。
+            var maxEvent = phase.Events.Where(static e => !e.Skippable).Select(static e => e.OffsetMs).DefaultIfEmpty().Max();
             var maxWin = phase.Windows.Count > 0 ? phase.Windows.Max(static w => w.OffsetMs + w.DurationMs) : 0L;
-            var maxTime = phase.Transitions
+            var firstTime = phase.Transitions
                 .Where(static t => t.Trigger.Kind == TimelinePhaseTriggerKind.Time)
                 .Select(static t => t.Trigger.AtMs)
-                .DefaultIfEmpty(0L)
-                .Max();
-            return Math.Max(maxEvent, Math.Max(maxWin, maxTime));
+                .DefaultIfEmpty(long.MaxValue)
+                .Min();
+            // 固定时间边是最迟离场上限，不给更早的读条/退场路径额外加时。
+            if (firstTime != long.MaxValue && phase.Transitions.All(static t => t.Trigger.Kind == TimelinePhaseTriggerKind.Time))
+                return firstTime;
+            return Math.Min(firstTime, Math.Max(maxEvent, maxWin));
         }
     }
 }

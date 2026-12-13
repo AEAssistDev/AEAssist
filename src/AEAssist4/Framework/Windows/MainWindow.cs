@@ -1,7 +1,6 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Di;
-using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.ImGuiEx.Automation;
@@ -30,9 +29,12 @@ internal sealed class MainWindow : Window
     private readonly RotationManager _rotationManager;
     private readonly IMemApiClient _client;
     private readonly ConfigWindow _configWindow;
-    private readonly string? _buildDateText;
+    private readonly ReleaseNotesPage _releaseNotes;
+    private enum NotesView { Closed, Recent, History }
+    private NotesView _notesView;
+    private readonly string _versionText;
+    private readonly string _stackedVersionText;
     private IslandTheme.Scope _theme;
-    private string? _versionText;
     private bool _openedForSettings;
 
     /// <summary>右侧是否正显示宿主设置页（而不是某个模块）。</summary>
@@ -58,11 +60,13 @@ internal sealed class MainWindow : Window
 
         _openedForSettings = !IsOpen;
         IsOpen = true;
+        _notesView = NotesView.Closed;
         SettingsOpen = true;
     }
 
     public override void OnClose()
     {
+        _notesView = NotesView.Closed;
         SettingsOpen = false;
         _openedForSettings = false;
     }
@@ -77,7 +81,8 @@ internal sealed class MainWindow : Window
         RotationManager rotationManager,
         IMemApiClient client,
         ConfigWindow configWindow,
-        RuntimePathLayout? pathLayout = null)
+        ReleaseNotesPage releaseNotes,
+        CoreVersionInfo version)
         : base("AEAssist4##MainWindow")
     {
         _moduleManager = moduleManager;
@@ -86,6 +91,7 @@ internal sealed class MainWindow : Window
         _rotationManager = rotationManager;
         _client = client;
         _configWindow = configWindow;
+        _releaseNotes = releaseNotes;
         // 标题栏只留关闭按钮：卫月的三条杠菜单（固定窗口、鼠标穿透）对主界面没有用，还容易和关闭按钮点混。
         AllowPinning = false;
         AllowClickthrough = false;
@@ -95,23 +101,8 @@ internal sealed class MainWindow : Window
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
 
-        // 生产流式加载下 typeof(CoreEntry).Assembly.Location 为空，优先读取注入布局并回退到 CoreEntry 解析策略。
-        var baseDir = pathLayout?.RuntimeRoot
-            ?? (string.IsNullOrEmpty(App.BaseDirectory)
-                ? pluginInterface.AssemblyLocation?.Directory?.FullName
-                : App.BaseDirectory);
-        var assemblyLocation = CoreEntry.ResolveAssemblyFilePath(baseDir, pluginInterface.AssemblyLocation?.FullName);
-        if (!string.IsNullOrEmpty(assemblyLocation))
-        {
-            try
-            {
-                _buildDateText = File.GetLastWriteTime(assemblyLocation).ToString("yyyy-MM-dd");
-            }
-            catch (Exception ex)
-            {
-                CoreLogger.Warning($"{ex}");
-            }
-        }
+        _versionText = version.DisplayText;
+        _stackedVersionText = _versionText.Replace(" · ", "\n", StringComparison.Ordinal);
     }
 
     public override void PreDraw()
@@ -128,6 +119,8 @@ internal sealed class MainWindow : Window
     public override void Draw()
     {
         UiGlass.WindowBackdrop();
+        if (!SettingsOpen && _releaseNotes.Pending && _notesView == NotesView.Closed)
+            _notesView = NotesView.Recent;
         NavRailLayout.Draw("##main-nav", RailLogicalWidth, DrawLeftPanel, DrawRightPanel);
         LastPosition = ImGui.GetWindowPos();
     }
@@ -136,29 +129,36 @@ internal sealed class MainWindow : Window
     {
         var scale = ImGuiHelpers.GlobalScale;
         var manifest = _pluginInterface.Manifest;
-        // 抬头：插件名一行，版本与构建日期合成一行弱化小字。
+        // 抬头：宽字体或版本号较长时，将构建日期整体换到下一行。
         var inset = 12f * scale;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + inset);
         UiText.Label(manifest.Name ?? "AEAssist4");
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + inset);
-        UiText.Disabled(_versionText ??= string.IsNullOrEmpty(_buildDateText)
-            ? $"v{manifest.AssemblyVersion}"
-            : $"v{manifest.AssemblyVersion} · {_buildDateText}");
+        UiText.Disabled(ImGui.CalcTextSize(_versionText).X <= ImGui.GetContentRegionAvail().X ? _versionText : _stackedVersionText);
         UiLayout.Placeholder(new Vector2(1f, 8f * scale));
 
         var modules = _moduleManager.Modules;
         for (var i = 0; i < modules.Count; i++)
         {
             var module = modules[i];
-            var isSelected = !SettingsOpen && _moduleManager.SelectedModule == module;
+            var isSelected = !SettingsOpen && _notesView == NotesView.Closed && _moduleManager.SelectedModule == module;
 
             using var id = ImRaii.PushId(i);
             if (NavRailLayout.Item("##main-nav-item", App.Loc(module.Info.LocKey), isSelected, role: UiWidgetRole.Selectable)) // LocKey 取值如 "module.home"→"首页"、"module.combat"→"战斗循环"
             {
                 _moduleManager.SelectModule(i);
+                _notesView = NotesView.Closed;
                 SettingsOpen = false;
                 _openedForSettings = false;
             }
+        }
+
+        if (NavRailLayout.Item("##main-release-notes", App.Loc("main.release_notes"), // 更新日志
+                _notesView != NotesView.Closed, role: UiWidgetRole.Selectable))
+        {
+            _notesView = NotesView.History;
+            SettingsOpen = false;
+            _openedForSettings = false;
         }
 
         DrawRailFooter();
@@ -219,6 +219,7 @@ internal sealed class MainWindow : Window
             : App.Loc("main.open_settings");        // 宿主设置
         if (ScaledButton.Draw($"{settingsLabel}##main-footer-settings", widthLogical: MathF.Max(1f, availW / scale)))
         {
+            _notesView = NotesView.Closed;
             SettingsOpen = !SettingsOpen;
             _openedForSettings = false;
         }
@@ -227,8 +228,16 @@ internal sealed class MainWindow : Window
     private void DrawRightPanel()
     {
         // 切换左侧模块时右侧内容淡入并滑到位。
-        using var page = UiLayout.PageEnter("##main-page", SettingsOpen ? -2 : _moduleManager.SelectedIndex);
-        if (SettingsOpen)
+        var pageId = _notesView switch
+        {
+            NotesView.Recent => -3,
+            NotesView.History => -4,
+            _ => SettingsOpen ? -2 : _moduleManager.SelectedIndex,
+        };
+        using var page = UiLayout.PageEnter("##main-page", pageId);
+        if (_notesView != NotesView.Closed)
+            _releaseNotes.Draw(_notesView == NotesView.Recent);
+        else if (SettingsOpen)
             _configWindow.DrawContent();
         else
             _moduleManager.SelectedModule?.DrawContent();

@@ -78,7 +78,7 @@ internal readonly ref struct WhiteMageParty
     public static bool InReach(ICombatFrame frame, in PartyMemberSnapshot member) =>
         PartyQuery.IsAllyReachable(frame, member, HealRange);
 
-    private static bool Covered(in Ally ally, Vector3? center, ulong centerObjectId, float radius, int hp) =>
+    internal static bool Covered(in Ally ally, Vector3? center, ulong centerObjectId, float radius, int hp) =>
         ally.Hp <= hp && (ally.Id == centerObjectId || (center is { } origin && ally.Position is { } position
             && new AoeCircle(origin, radius).Distance(position) <= 0));
 

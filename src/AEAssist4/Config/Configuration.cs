@@ -13,9 +13,24 @@ public class Configuration : IPluginConfiguration
 
     public int Version { get; set; } = CurrentVersion;
 
+    // 更新日志的已读版本上限，独立于配置结构版本。回退或调试构建不降低它。
+    public string? LastSeenReleaseVersion { get; set; }
+
     // 界面语言覆盖：空串 = 跟随游戏客户端语言（Dalamud `PluginInterface.UiLanguage`）；
     // 非空为显式选择（`zh-CN` / `en`）。只影响插件自己的文案，与游戏语言无关。
     public string UiLanguage { get; set; } = string.Empty;
+
+    internal const int DefaultDockIconSize = 48;
+    internal const int MinDockIconSize = 24;
+    internal const int MaxDockIconSize = 96;
+    private int _dockIconSize = DefaultDockIconSize;
+
+    // 主窗口收起后的悬浮图标边长（逻辑像素）。配置反序列化和手动输入共用同一范围。
+    public int DockIconSize
+    {
+        get => _dockIconSize;
+        set => _dockIconSize = Math.Clamp(value, MinDockIconSize, MaxDockIconSize);
+    }
 
     // 毛玻璃背景与鼠标背景光（默认开）；关掉后窗口恢复不透明底色。
     public bool GlassEffect { get; set; } = true;
@@ -31,6 +46,9 @@ public class Configuration : IPluginConfiguration
 
     /// <summary>毛玻璃的模糊强度（0 = 不模糊）。</summary>
     public float GlassBlur { get; set; } = AEAssist4.ImGuiEx.Effects.UiGlass.DefaultBlur;
+
+    // null 表示尚未从首个激活的 ACR 迁移，不能在配置初始化时填入默认位置。
+    public StatusCapsuleSettings? StatusCapsule { get; set; }
 
     public CombatRoutineSettings CombatRoutine { get; set; } = new();
 
@@ -53,6 +71,7 @@ public class Configuration : IPluginConfiguration
     public Configuration Normalize()
     {
         UiLanguage ??= string.Empty;
+        StatusCapsule = StatusCapsule?.Normalize();
         CombatRoutine ??= new();
         CombatRoutine.SelectedRotationKey ??= string.Empty;
         CombatRoutine.LastReloadFolder ??= string.Empty;

@@ -78,6 +78,8 @@ public sealed class RotationManager : IDisposable
         AcrRootDirectory = Path.GetFullPath(directory);
     }
     public WeakReference? LastFailedCandidateContext { get; private set; }
+    internal JobId? CurrentJob => _client.CurrentJob;
+
     public RotationManagerSnapshot Snapshot
     {
         get
@@ -113,19 +115,36 @@ public sealed class RotationManager : IDisposable
         SetCurrentRotation(null);
     }
 
-    // 未知职业保留当前选择；切回有已加载 ACR 的职业时，即使之前没有运行中的 ACR 也恢复选择。
+    // 登出时退出循环；切图期间暂时取不到角色时只解绑 UI 和热键，保留循环会话。
     private void UpdateRotationForJob()
     {
         var job = _client.CurrentJob;
         var jobChanged = job != _observedJob;
         _observedJob = job;
         if (job is not { } current)
+        {
+            if (_currentRotation is not { } active)
+                return;
+            if (!_client.IsLoggedIn)
+            {
+                InvokeLifecycle(active, PackageCallbackKind.Exit, active.Rotation.OnExit);
+                SetCurrentRotation(null);
+            }
+            else if (_uiService.Current is not null)
+            {
+                _uiService.SetCurrent(null);
+            }
             return;
+        }
 
         if (_currentRotation is { } rotation)
         {
             if (SupportsJob(rotation, current))
+            {
+                if (jobChanged)
+                    _uiService.SetCurrent(rotation.Ui);
                 return;
+            }
             CoreLogger.Warning($"Rotation {rotation.Key} no longer supports current job {current}; exiting rotation.");
             InvokeLifecycle(rotation, PackageCallbackKind.Exit, rotation.Rotation.OnExit);
             SetCurrentRotation(null);
@@ -138,7 +157,7 @@ public sealed class RotationManager : IDisposable
         RestoreOrSelectFallbackRotation(current);
     }
 
-    private static bool SupportsJob(LoadedRotation rotation, JobId job)
+    internal static bool SupportsJob(LoadedRotation rotation, JobId job)
         => rotation.SupportedJobs.Contains(job);
 
     public void ReloadAll()
@@ -496,6 +515,9 @@ public sealed class RotationManager : IDisposable
             SetCurrentRotation(null);
             return false;
         }
+        var job = _client.CurrentJob;
+        if (job is not { } current)
+            return false;
         if (ReferenceEquals(rotation, _currentRotation))
             return true;
 
@@ -506,8 +528,7 @@ public sealed class RotationManager : IDisposable
             return false;
         }
         // 选择校验：职业已知且不匹配时拒绝激活，保证"激活的 rotation 一定支持当前职业"这一宿主不变量。
-        var job = _client.CurrentJob;
-        if (job is { } current && !SupportsJob(rotation, current))
+        if (!SupportsJob(rotation, current))
         {
             CoreLogger.Warning($"Rotation {rotation.Key} does not support current job {current}; selection rejected.");
             return false;
@@ -526,7 +547,7 @@ public sealed class RotationManager : IDisposable
         SetCurrentRotation(rotation);
         if (persist)
             SaveSelectedRotation(rotation.Key);
-        CoreLogger.Info($"ACR rotation selected: key={rotation.Key} folder={rotation.FolderName} job={job?.ToString() ?? "<unknown>"} persisted={persist}");
+        CoreLogger.Info($"ACR rotation selected: key={rotation.Key} folder={rotation.FolderName} job={current} persisted={persist}");
         return true;
     }
     // 挑一个 rotation 顶上（只在当前没有选中时动手）。
@@ -539,11 +560,10 @@ public sealed class RotationManager : IDisposable
             return;
         // 重载已对这个职业做过选择；下一帧只在职业变化时重新尝试。
         _observedJob = job;
-        IEnumerable<LoadedRotation> all = Volatile.Read(ref _rotations);
-        // 恢复/回退只在支持当前职业的 rotation 里挑；职业未知（未登录）时不过滤，保持登录前行为不变。
-        if (job is { } current)
-            all = all.Where(rotation => SupportsJob(rotation, current));
-        var candidates = all.ToArray();
+        // 未登录或本地角色尚未出现时，只加载包，不恢复上次选择，也不回退到首个职业。
+        if (job is not { } current)
+            return;
+        var candidates = Volatile.Read(ref _rotations).Where(rotation => SupportsJob(rotation, current)).ToArray();
         var selected =
             (preferred is { } identity ? candidates.FirstOrDefault(rotation => rotation.Identity == identity) : null)
             ?? candidates.FirstOrDefault(rotation => string.Equals(rotation.Key, _configuration.CombatRoutine.SelectedRotationKey, StringComparison.OrdinalIgnoreCase))

@@ -8,16 +8,49 @@ using static AEAssist4.Jobs.WhiteMage.WhiteMageJobFacts;
 namespace AEAssist.ACR.WhiteMageAI;
 
 /// <summary>由血线、在途持续治疗、时间轴前瞻与覆盖决定治疗优先级，团伤减伤走宿主的伤害机制回调。</summary>
-internal static class WhiteMageHealing
+internal sealed class WhiteMageHealing
 {
-    private const int CriticalHp = 25;
+    internal const int CriticalHp = 25;
     private const int EmergencyGcdHp = 35;
     private const int CriticalGroupHp = 45;
     private const int SingleGcdHp = 55;
     private const int GroupGcdHp = 65;
     private const int GroupAbilityHp = 80;
-    private const int GroupSize = 3;
+    internal const int GroupSize = 3;
     private const long BellExpiringMs = 2_500;
+    private const byte CaressLevel = 100;
+
+    // 同一轮连续分摊的节制可跨到下一个穿插窗口，过期后恢复常规血线判断。
+    private long? _stackCaressUntilMs;
+
+    // 标记减伤与治疗前瞻可能在不同穿插窗口发现同一波伤害。
+    private Preplacement? _asylum;
+    private Preplacement? _bell;
+
+    public WhiteMageStackPlenary StackPlenary { get; } = new();
+
+    public void Reset()
+    {
+        _stackCaressUntilMs = null;
+        StackPlenary.Reset();
+        _asylum = null;
+        _bell = null;
+    }
+
+    // 与宿主合并标记和读条的 400ms 容差一致。纯标记没有动作 ID，只能按落点关联。
+    private readonly record struct Preplacement(uint EnemyActionId, long ImpactAtMs, ActionCatalogKey Skill, uint Status)
+    {
+        public bool Covers(ICombatFrame frame, uint actionId, long impactAtMs)
+        {
+            if ((EnemyActionId != 0 && actionId != 0 && EnemyActionId != actionId)
+                || Math.Abs(ImpactAtMs - impactAtMs) > 400)
+                return false;
+
+            // 返回意图不代表成功施放。远处的庇护所可能不覆盖自己，此时以技能冷却为准。
+            return FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, Status) > 0
+                || FrameQuery.Action(frame, Skill) is { CooldownRemainingMs: > 0 } or { IsOffCooldown: false };
+        }
+    }
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
@@ -71,10 +104,11 @@ internal static class WhiteMageHealing
         return null;
     }
 
-    public static ResolverResult? Ogcd(
+    public ResolverResult? Ogcd(
         ICombatFrame frame,
         in WhiteMageParty party,
         bool heal,
+        bool delayCaress,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
@@ -82,8 +116,11 @@ internal static class WhiteMageHealing
         if (!heal && !mitigate)
             return null;
 
+        if (mitigate && CanFollowStackTemperance(frame, delayCaress))
+            return IntentBuild.Ogcd(Caress.Key, target: ActionTarget.Self);
+
         var self = frame.Player.ObjectId;
-        var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs, out var partyKind, out var partySeverity);
+        var incoming = HealerThreatQuery.NextPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs);
 
         if (heal)
         {
@@ -102,17 +139,21 @@ internal static class WhiteMageHealing
         if (heal)
         {
             // 多段/流血伤害即将命中前预放礼仪之铃；临近到期且仍需抬血时手动引爆剩余层数。
-            if (incomingParty
-                && (partyKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || partySeverity >= TimelineEventSeverity.High)
+            if (incoming is not null
+                && (incoming.Kind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || incoming.Severity >= TimelineEventSeverity.High)
                 && partyImpactMs <= 5_000
-                && CanPlaceBell(frame))
+                && CanPlaceBell(frame)
+                && _asylum?.Covers(frame, incoming.ActionId, frame.Header.SampledAtMs + partyImpactMs) != true)
             {
                 var bellTarget = party.BestCenter(BellRadius, 100, 1)?.Position ?? frame.Player.PositionYalms;
                 if (bellTarget is { } bellPos && Geometry.IsFinite(bellPos))
+                {
+                    _bell = new(incoming.ActionId, frame.Header.SampledAtMs + partyImpactMs, Bell.Key, BellStatus);
                     return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(bellPos));
+                }
             }
 
-            if (TryDetonateBell(frame, party, incomingParty, partyImpactMs) is { } detonateBell)
+            if (TryDetonateBell(frame, party, incoming is not null, partyImpactMs) is { } detonateBell)
                 return detonateBell;
 
             var heavyHurt = party.HurtNearPlayer(GroupHealRadius, GroupGcdHp);
@@ -122,8 +163,8 @@ internal static class WhiteMageHealing
                 || HasStatus(frame, self, BellStatus);
 
             if (hurt >= GroupSize && (heavyHurt >= GroupSize || !hasActiveHot)
-                && Ready(frame, Asylum) && party.BestCenter(AsylumRadius, GroupAbilityHp, GroupSize) is { Position: { } asylum }
-                && Geometry.IsFinite(asylum) && !HasStatus(frame, self, AsylumStatus))
+                && CanPlaceAsylum(frame) && party.BestCenter(AsylumRadius, GroupAbilityHp, GroupSize) is { Position: { } asylum }
+                && Geometry.IsFinite(asylum))
             {
                 return IntentBuild.Ogcd(Asylum.Key, target: ActionTarget.ForLocation(asylum));
             }
@@ -156,28 +197,63 @@ internal static class WhiteMageHealing
         return null;
     }
 
-    public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!TryLevel(frame, out _))
+        if (!TryLevel(frame, out var level))
             return null;
         var impact = request.ImpactAtMs - frame.Header.SampledAtMs;
         var self = frame.Player.ObjectId;
         if (impact <= 0)
             return null;
 
-        // 连续分摊/多段机制前预放礼仪之铃。已有团减时，铃仍可在白魔连续受伤时提供恢复。
-        if ((request.MarkerKind == DamageMarkerKind.MultiHitStack || request.IsMultiHit)
+        // 第二段必须在节制的防重复检查之前处理，且须等神爱抚的前置状态实际生效。
+        var multiStack = request.MarkerKind == DamageMarkerKind.MultiHitStack;
+        var delayCaress = multiStack && context.ReadBool(WhiteMageSettings.DelayCaress);
+        if (multiStack && CanFollowStackTemperance(frame, delayCaress))
+            return new(Caress.Key, ActionTarget.Self);
+
+        // 明确的分摊标记优先于时间轴的通用多段提示。预放无需等队伍掉血。
+        var stack = request.MarkerKind == DamageMarkerKind.Stack;
+        if ((stack && _bell?.Covers(frame, request.EnemyActionId, request.ImpactAtMs) == true)
+            || (!multiStack && request.IsMultiHit && _asylum?.Covers(frame, request.EnemyActionId, request.ImpactAtMs) == true))
+            return null;
+
+        if ((stack || multiStack || request.IsMultiHit)
             && context.ReadBool(WhiteMageSettings.Heal)
-            && CanPlaceBell(frame) && BellCenter(frame, request.MarkerTargetObjectId) is { } center)
-            return new(Bell.Key, ActionTarget.ForLocation(center));
+            && (stack ? CanPlaceAsylum(frame) : CanPlaceBell(frame))
+            && GroundHealCenter(frame, request.MarkerTargetObjectId) is { } center)
+        {
+            if (stack)
+                _asylum = new(request.EnemyActionId, request.ImpactAtMs, Asylum.Key, AsylumStatus);
+            else
+                _bell = new(request.EnemyActionId, request.ImpactAtMs, Bell.Key, BellStatus);
+            return new(stack ? Asylum.Key : Bell.Key, ActionTarget.ForLocation(center));
+        }
 
         if (HasStatus(frame, self, ConfessionStatus, impact)
             || HasStatus(frame, self, TemperanceStatus, impact) || HasStatus(frame, self, TemperancePartyStatus, impact))
             return null;
 
+        // 仅明确的连续分摊在铃铛冷却时优先节制。场上已有铃铛时不额外交节制。
+        var stackWithoutBell = multiStack && !HasStatus(frame, self, BellStatus) && OnCooldown(frame, Bell);
+        if (stackWithoutBell && Ready(frame, Temperance))
+        {
+            var followUp = level >= CaressLevel && !delayCaress;
+            if (followUp)
+                _stackCaressUntilMs = request.ImpactAtMs + (frame.ExecutionWindow.GcdDurationMs is > 0 and { } gcd ? gcd : 2_500);
+            return new(Temperance.Key, ActionTarget.Self)
+            {
+                IsPreparation = followUp && MitigationTiming.CanFollowUp(frame.ExecutionWindow, impact)
+            };
+        }
+
         // 全大赦 60s（-10%/10s），节制 120s（-10%/20s）；低威胁或近落点优先用短 CD 全大赦，留节制给重伤害或长窗。
         if (impact < 10_000 && Ready(frame, Plenary))
+        {
+            if (stackWithoutBell && OnCooldown(frame, Temperance) && context.ReadBool(WhiteMageSettings.Heal))
+                StackPlenary.Begin(frame, request.ImpactAtMs);
             return new(Plenary.Key, ActionTarget.Self);
+        }
         if (request.Severity != TimelineEventSeverity.Low && impact < 20_000 && Ready(frame, Temperance))
             return new(Temperance.Key, ActionTarget.Self);
         return null;
@@ -205,10 +281,32 @@ internal static class WhiteMageHealing
         return null;
     }
 
+    private bool CanFollowStackTemperance(ICombatFrame frame, bool delayCaress)
+    {
+        if (_stackCaressUntilMs is not { } deadline)
+            return false;
+
+        var self = frame.Player.ObjectId;
+        if (delayCaress || frame.Header.SampledAtMs > deadline || HasStatus(frame, self, DivineCaressStatus))
+        {
+            _stackCaressUntilMs = null;
+            return false;
+        }
+
+        return HasStatus(frame, self, DivineGraceStatus) && Ready(frame, Caress);
+    }
+
+    private static bool OnCooldown(ICombatFrame frame, ActionCatalogEntry action) =>
+        FrameQuery.Action(frame, action.Key) is { IsUnlocked: true } state
+        && state.ResolvedId == action.CanonicalId && (state.IsOffCooldown == false || state.CooldownRemainingMs > 0);
+
+    private static bool CanPlaceAsylum(ICombatFrame frame) =>
+        Ready(frame, Asylum) && !HasStatus(frame, frame.Player.ObjectId, AsylumStatus);
+
     private static bool CanPlaceBell(ICombatFrame frame) => Ready(frame, Bell) && !HasStatus(frame, frame.Player.ObjectId, BellStatus)
         && FrameQuery.Action(frame, Bell.Key)?.ResolvedId == Bell.CanonicalId;
 
-    private static Vector3? BellCenter(ICombatFrame frame, ulong markedTarget)
+    private static Vector3? GroundHealCenter(ICombatFrame frame, ulong markedTarget)
     {
         foreach (ref readonly var member in frame.Party.Span)
             if (member.ObjectId == markedTarget && WhiteMageParty.InReach(frame, member)

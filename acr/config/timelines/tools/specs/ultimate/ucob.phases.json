@@ -2,65 +2,228 @@
   "schemaVersion": 1,
   "encounterId": "ucob",
   "title": "巴哈姆特绝境战",
-  "author": "aeassist4-encounter-timeline skill",
-  "notes": "阶段按“boss 更替 + 长时间不可选中”切，不按血线切：双塔尼亚（Twintania，gameId=8159）开场并在 132.4s 被打到 1% 以下（9/9 场），144.1s 天崩地裂换奈尔·神·达尔纳斯（Nael Deus Darnus，8161，五龙 8163–8167 在 159.8s 出现）；283.4s 巴哈姆特·原初（Bahamut Prime，8168）登场，323.7s 起进入 核爆吐息 循环；572.9–795.0s 是 222.1s 的强制不可选中窗口（全副本最长），窗口里双塔尼亚与奈尔的技能（液体地狱/旋风/死刑/月流冲/凶鸟冲）整套重演、血量冻结在 40.03%，是独立的一段；784.7s 万亿核爆 之后 795.0s 重新可选，809.8s 转生之炎 把血条重置到 94.4%，进入百京核爆终盘。中间的 346.8–360.8s（14.1s）与 512.6–531.9s（19.3s）两个短不可选中窗口是同一个 boss 的位移/换位，不单独成段。每段锚点取该段开场那个技能的读条，并让同一技能同时充当上一段的转移条件。",
+  "author": "AEAssist4 · FFLogs CN",
+  "notes": "双塔尼亚与奈尔各自退场；八重奏后复活双体参与窗口推导，备用读条取原初阶段内第二次。 每场按实测边界切段，备用读条按相对时距中位数校时。退场阈值是同一实例不可选中时的血量保护，不是单独的转场条件。",
   "phases": [
     {
       "id": "p1",
       "name": "P1 双塔尼亚",
-      "rationale": "开场到双塔尼亚死亡并接天崩地裂。双塔尼亚（gameId=8159）首个读条是 垂直下落（9896，7.0s 首次观测），其后 旋风（9898，11.1s）、火球（9900，16.3s）、死刑（9897，20.4s/55.9s/101.9s）、液体地狱（9901，35.9s 起 25 次）、魔力炼成（9902，41.7s 起）、魔力爆散（9903，47.4s 起）都在本段；血量在 132.4s 被打到 1% 以下（9/9 场，中位 132.4s）是本段结束的硬证据。144.1s 的 天崩地裂（9912）是 Ragnarok（6358）登场读条，本段在它处收束。",
+      "rationale": "双塔尼亚与奈尔各自退场；八重奏后复活双体参与窗口推导，备用读条取原初阶段内第二次。",
+      "windowGameId": 8159,
+      "transitions": [
+        {
+          "to": "p1-end",
+          "priority": 3,
+          "trigger": {
+            "kind": "all",
+            "children": [
+              {
+                "kind": "hp-below",
+                "entityDataId": 8159,
+                "hpPercent": 2
+              },
+              {
+                "kind": "targetable-changed",
+                "entityDataId": 8159,
+                "targetable": false
+              }
+            ]
+          }
+        },
+        {
+          "to": "p2",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9922
+          }
+        },
+        {
+          "to": "p2",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9930
+          },
+          "entryOffsetMs": 20038
+        }
+      ]
+    },
+    {
+      "id": "p1-end",
+      "name": "P1 双塔尼亚 · 退场",
+      "rationale": "仅在 8159 不可选中且同实例血量低于 2% 时结束旧段；漏采退场可由下一段读条直接接续。",
+      "start": {
+        "actionId": 9922,
+        "occurrence": 1,
+        "retirementGameId": 8159
+      },
+      "windowGameId": 8161,
       "transitions": [
         {
           "to": "p2",
-          "trigger": { "kind": "ability-cast", "actionId": 9912, "bnpcNameId": 6358 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9922
+          }
+        },
+        {
+          "to": "p2",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9930
+          },
+          "entryOffsetMs": 20038
         }
       ]
     },
     {
       "id": "p2",
       "name": "P2 奈尔与五龙",
-      "rationale": "以 天崩地裂（9912，144.1s，Ragnarok gameId=6358 的首次读条）开段：换 boss 到奈尔·神·达尔纳斯（8161，150.7s 首次读条）并进入 P2 的固定序列——热离子爆发（9913，148.0s 起 4 次）、陨石流（9920）、月华冲（9921，155.6s）、巴哈姆特之爪（9909，157.7s 起 15 次）、龙神的加护（9922）、以及 159.8s 同时登场的五龙：雷光链（9927，Thunderwing 8165）、寒冰球（9926，Iceclaw 8164）、死亡风暴（9929，Tail of Darkness 8166）、救世之翼（9930，Fang of Light 8167）、烈火球（9925，Firehorn 8163），还有 钢铁战车（9915）、热离子光束（9917，第 1 次在 204.8s）、凶鸟冲（9918）、凶鸟尖喙（9910，266.0s）。这一段以五龙全部落地结束。",
-      "start": { "actionId": 9912, "occurrence": 1 },
+      "rationale": "龙神的加护（9922）读条起算，9 场开战后 158.9–184.5s；漏读由 9930 恢复，实测相距 19998–20079ms。",
+      "start": {
+        "actionId": 9922,
+        "occurrence": 1
+      },
+      "windowGameId": 8161,
+      "transitions": [
+        {
+          "to": "p2-end",
+          "priority": 3,
+          "trigger": {
+            "kind": "all",
+            "children": [
+              {
+                "kind": "hp-below",
+                "entityDataId": 8161,
+                "hpPercent": 2
+              },
+              {
+                "kind": "targetable-changed",
+                "entityDataId": 8161,
+                "targetable": false
+              }
+            ]
+          }
+        },
+        {
+          "to": "p3",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9941
+          }
+        },
+        {
+          "to": "p3",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9954
+          },
+          "entryOffsetMs": 7136
+        }
+      ]
+    },
+    {
+      "id": "p2-end",
+      "name": "P2 奈尔与五龙 · 退场",
+      "rationale": "仅在 8161 不可选中且同实例血量低于 2% 时结束旧段；漏采退场可由下一段读条直接接续。",
+      "start": {
+        "actionId": 9941,
+        "occurrence": 1,
+        "retirementGameId": 8161
+      },
+      "windowGameId": 8168,
       "transitions": [
         {
           "to": "p3",
-          "trigger": { "kind": "ability-cast", "actionId": 9917, "occurrence": 2 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9941
+          }
+        },
+        {
+          "to": "p3",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9954
+          },
+          "entryOffsetMs": 7136
         }
       ]
     },
     {
       "id": "p3",
       "name": "P3 巴哈姆特·原初",
-      "rationale": "以 热离子光束（9917，第 2 次，296.7s，9/9 场都有）开段：巴哈姆特·原初（gameId=8168）在 283.4s 出现、289.6s 首读 核爆吐息（9940），换 boss 后第一条保留下来的特征读条就是 9917 第 2 次，故以它作锚点（比 9940 的第 1 条保留观测 323.7s 更贴近换 boss 时刻）。本段是巴哈姆特·原初的完整循环：核爆吐息（9940，323.7s 起 11 次）、夷为平地（9941，327.8s 起）、进军/黑炎/灾厄/天地/连击/群龙 的七~八重奏（9954/9955/9956/9957/9958/9959，334.9s 起）、百万核爆（9949/9950/9951）、十亿核爆（9942，398.9s/450.0s/513.4s）、超新星（9919）、第七灵灾（9937）与灵灾之焰（9939）、风暴之翼（9943/9944）、低温俯冲（9931–9936）、热离子光束（9917，392.2s 起）；346.8–360.8s、512.6–531.9s 的短不可选中是位移，不切段。血条从 97.8% 一路压到 40.03%。",
-      "start": { "actionId": 9917, "occurrence": 2 },
+      "rationale": "夷为平地（9941）读条起算，9 场开战后 293.7–367.6s；漏读由 9954 恢复，实测相距 7113–7159ms。",
+      "start": {
+        "actionId": 9941,
+        "occurrence": 1
+      },
+      "windowGameId": 8168,
       "transitions": [
         {
           "to": "p4",
-          "trigger": { "kind": "ability-cast", "actionId": 9942, "occurrence": 4 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9959
+          }
+        },
+        {
+          "to": "p4",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9923,
+            "occurrence": 2
+          },
+          "entryOffsetMs": 12397
         }
       ]
     },
     {
       "id": "p4",
-      "name": "P4 双塔尼亚与奈尔 复活",
-      "rationale": "以 十亿核爆（9942，第 4 次，573.4s）开段：572.9s 起整场进入 222.1s 的强制不可选中（全副本最长，共识 ≥70% 日志），巴哈姆特·原初离场，血量冻结在 40.03% 直到 784.7s。窗口里是双塔尼亚＋奈尔整套技能重演，这是“独立一段”的直接证据：液体地狱（9901，第 26–45 次）、旋风（9898，第 4–7 次）、死刑（9897，第 4–5 次）、垂直下落（9896，第 4–5 次）、魔力炼成/爆散（9902/9903）来自 P1，月流冲（9921，第 2 次）、凶鸟冲（9918，第 3–4 次）、凶鸟尖喙（9910）、钢铁战车（9915）来自 P2；本段独有的是 群龙的八重奏（9959，597.8s）、龙神的加护（9960，656.3s）、低温俯冲（9931–9937，621.8s 起）、万亿核爆（9961，784.7s）收束。795.0s 重新可选，809.8s 转生之炎 才进下一段。",
-      "start": { "actionId": 9942, "occurrence": 4 },
+      "name": "P4 八重奏与双体复活",
+      "rationale": "群龙的八重奏（9959）读条起算，9 场开战后 563.5–637.5s；漏读由 9923 恢复，实测相距 12382–12429ms。",
+      "start": {
+        "actionId": 9959,
+        "occurrence": 1
+      },
+      "windowGameIds": [
+        8168,
+        8161,
+        8159
+      ],
       "transitions": [
         {
           "to": "p5",
-          "trigger": { "kind": "ability-cast", "actionId": 9970, "bnpcNameId": 8169 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9964
+          }
+        },
+        {
+          "to": "p5",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 9962
+          },
+          "entryOffsetMs": 8133
         }
       ]
     },
     {
       "id": "p5",
-      "name": "P5 转生之炎 终盘",
-      "rationale": "以 转生之炎（9970，809.8s，Phoenix gameId=8169 的首次读条）开段：这是把血条从 40.03% 重置到 94.4% 的那次读条（随后 死亡轮回 9962 在 837.8s 时血量样本已是 94.38%），所以它不是同一血条上的机制，只能单独成段。末段机制是 百京核爆（9967/9968/9969，850.3s 起持续到 1058.3s，hp 81.6%→0.36%）、死亡轮回（9962/9963，837.8s 起）、无尽顿悟（9964，829.7s/884.8s/918.1s/967.9s）、unknown_2707（9991，815.6s，游戏 Action 表缺条目，保留原名）。",
-      "start": { "actionId": 9970, "occurrence": 1 }
+      "name": "P5 黄金巴哈姆特",
+      "rationale": "无尽顿悟（9964）读条起算，9 场开战后 780.3–869.2s；漏读由 9962 恢复，实测相距 8109–8287ms。",
+      "start": {
+        "actionId": 9964,
+        "occurrence": 1
+      },
+      "windowGameId": 8168,
+      "transitions": []
     }
   ]
 }

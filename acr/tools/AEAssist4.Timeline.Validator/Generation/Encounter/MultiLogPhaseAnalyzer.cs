@@ -132,7 +132,8 @@ public static partial class MultiLogPhaseAnalyzer
         TimelineEncounterEventKind Kind,
         TimelineDamageType DamageType,
         TimelineEventSeverity Severity,
-        double? BossHpPercentBefore);
+        double? BossHpPercentBefore,
+        bool CastStarted = false);
 
     private sealed record EventObservation(int FightIndex, FflogsEncounterEvent? Raw, NormalizedEvent Event)
     {

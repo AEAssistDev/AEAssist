@@ -23,12 +23,26 @@ public static class HealerThreatQuery
         out TimelineEventSeverity severity,
         TimelineEventSeverity minSeverity = TimelineEventSeverity.Low)
     {
-        soonestImpactInMs = long.MaxValue;
-        kind = TimelineEncounterEventKind.Raidwide;
-        severity = TimelineEventSeverity.Low;
-        if (timeline is null)
-            return false;
+        var damage = NextPartyDamage(frame, timeline, timelineNowMs, withinMs, out soonestImpactInMs, minSeverity);
+        kind = damage?.Kind ?? TimelineEncounterEventKind.Raidwide;
+        severity = damage?.Severity ?? TimelineEventSeverity.Low;
+        return damage is not null;
+    }
 
+    /// <summary>返回最早落地的团伤定义及其实际剩余时间，保留用于关联减伤请求的敌方动作 ID。</summary>
+    public static TimelineEncounterEvent? NextPartyDamage(
+        ICombatFrame frame,
+        AcrTimelineView? timeline,
+        long timelineNowMs,
+        long withinMs,
+        out long soonestImpactInMs,
+        TimelineEventSeverity minSeverity = TimelineEventSeverity.Low)
+    {
+        soonestImpactInMs = long.MaxValue;
+        if (timeline is null)
+            return null;
+
+        TimelineEncounterEvent? next = null;
         var tlRemain = timeline.NextEncounterEventInMs(
             timelineNowMs,
             TimelineEventKindMask.PartyDamage,
@@ -37,8 +51,7 @@ public static class HealerThreatQuery
         if (tlEvent is not null && tlRemain <= withinMs)
         {
             soonestImpactInMs = tlRemain;
-            kind = tlEvent.Kind;
-            severity = tlEvent.Severity;
+            next = tlEvent;
         }
 
         foreach (ref readonly var enemy in frame.Entities.Span)
@@ -77,12 +90,11 @@ public static class HealerThreatQuery
             if (castRemain < soonestImpactInMs)
             {
                 soonestImpactInMs = castRemain;
-                kind = castEvent.Kind;
-                severity = castEvent.Severity;
+                next = castEvent;
             }
         }
 
-        return soonestImpactInMs <= withinMs;
+        return next;
     }
 
     /// <summary>

@@ -14,11 +14,11 @@ using Dalamud.Interface.Utility.Raii;
 namespace AEAssist4.CombatRoutine;
 
 // 状态胶囊：常驻屏幕的一条小胶囊，一眼看出循环在不在跑（状态点 + 文字，不只靠颜色），
-// 并把最常用的三件事放在手边——暂停/继续、停止、打开快捷面板与全部设置。
-// 位置与显隐存在 OverlayLayout 里；没摆过时贴在屏幕顶部居中。它不受"鼠标穿透"影响，永远点得动。
+// 可暂停/继续、停止、切换主动攻击，或打开快捷面板与全部设置。
+// 位置、显隐和精简模式由宿主统一保存，合入当前 OverlayLayout；没摆过时贴在屏幕顶部居中。它不受"鼠标穿透"影响，永远点得动。
 // 三种状态除了颜色还各有一种环绕光：运行是一颗长拖尾的光绕着胶囊匀速转，暂停是两段短光慢转，停止是一段暗光更慢地转。
 // "快捷"面板是一扇自己管开合的浮出面板（IslandFlyout）：在里面显示 / 隐藏浮层、解锁位置都不会把它关掉。
-// 精简模式：点最右边的尖角把胶囊收成"状态 + 暂停 / 继续 + 停止"，再点一次展开；收放时宽度平滑变化。
+// 精简模式：点最右边的尖角把胶囊收成"状态 + 暂停 / 继续 + 停止 + 主动攻击"，再点一次展开；收放时宽度平滑变化。
 internal sealed class StatusCapsule
 {
     internal const string WindowId = "###aeassist-status-capsule";
@@ -230,6 +230,15 @@ internal sealed class StatusCapsule
                 RotationPanel.ApplyControlState(_combatRoutine, CombatControlState.Stopped);
             UiTooltip.ForLast(stopLabel);
 
+            ImGui.SameLine();
+            var allowAttack = _combatRoutine.IsProactiveAttackEnabled;
+            var attackLabel = allowAttack
+                ? App.Loc("combat.capsule_attack_on")  // 主动攻击：开
+                : App.Loc("combat.capsule_attack_off"); // 主动攻击：关
+            if (IslandButton.Draw("##capsule-proactive-attack", attackLabel, IslandButtonKind.Tab, _accent, isOn: allowAttack, rowHeight: row))
+                _combatRoutine.IsProactiveAttackEnabled = !allowAttack;
+            UiTooltip.ForLast(App.Loc("combat.proactive_attack_hint")); // 主动攻击仅在调度运行时生效
+
             if (expanded)
             {
                 using var tailFade = UiLayout.WithAlpha(ImGui.GetStyle().Alpha * MathF.Max(0.02f, UiAnim.Enter(ImGui.GetID("##capsule-tail-fade"))));
@@ -265,7 +274,7 @@ internal sealed class StatusCapsule
                 UiLayout.Placeholder(new Vector2(MathF.Floor((_tailWidth > 0f ? _tailWidth : 150f * scale) * full), row));
             }
 
-            // 收起 / 展开：精简模式只留状态、暂停 / 继续、停止。收起时把从胶囊展开的两个面板一并关掉。
+            // 收起 / 展开：精简模式保留状态、暂停 / 继续、停止与主动攻击。收起时把从胶囊展开的两个面板一并关掉。
             ImGui.SameLine();
             var foldLabel = compact
                 ? App.Loc("combat.capsule_expand")    // 展开胶囊

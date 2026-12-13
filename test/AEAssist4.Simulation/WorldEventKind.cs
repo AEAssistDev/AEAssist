@@ -61,4 +61,7 @@ public enum WorldEventKind : byte
 
     // 战斗结束（时间轴总长）。
     CombatEnd = 17,
+
+    // 按预定时刻主动取消自身状态，SourceOrdinal 为状态 ID。
+    RemoveOwnedStatus = 18,
 }

@@ -11,8 +11,8 @@ rem    build-release.bat clean                  dotnet clean both solutions firs
 rem    build-release.bat pause                  keep the window open at the end
 rem    build-release.bat /p:NuGetAudit=false    extra args go to dotnet build
 rem
-rem  Output: Output\Release\ (AEAssist4\, ACR\, Simulator\), tools in
-rem  Output\Tools\ (configuration independent).
+rem  Output: Output\Release\ (AEAssist4\, ACR\, Simulator\, Timelines\), tools
+rem  in Output\Tools\ (configuration independent).
 rem
 rem  NOTE: keep this file ASCII-only. cmd.exe parses batch files with the
 rem  OEM code page, so non-ASCII text here breaks the parser on some hosts.
@@ -132,6 +132,16 @@ if errorlevel 1 (
 )
 
 echo.
+echo === [4b/5] Stage official timelines into the dev runtime layout ===
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\stage-dev-timelines.ps1 -Configuration %CONFIG%
+if errorlevel 1 (
+  echo.
+  echo [ERR] dev Timelines staging failed.
+  set "EXITCODE=1"
+  goto done
+)
+
+echo.
 echo === [5/5] Package local distribution zip ===
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-local-bundle.ps1 -Configuration %CONFIG%
 if errorlevel 1 (
@@ -146,6 +156,7 @@ echo ============================================================
 echo  build finished
 echo    host    Output\%CONFIG%\AEAssist4\  (Loader in place, Core in AEAssist4\Core\)
 echo    ACR     Output\%CONFIG%\ACR\BardAI\  MachinistAI\  PictomancerAI\  WhiteMageAI\  WarriorAI\
+echo    axes    Output\%CONFIG%\Timelines\_baseline\  (also used by the Simulator)
 echo    oss     Output\%CONFIG%\OssRelease\
 echo    zip     Output\%CONFIG%\AEAssist4-^<version^>-win-x64.zip
 echo    sim     Output\%CONFIG%\Simulator\

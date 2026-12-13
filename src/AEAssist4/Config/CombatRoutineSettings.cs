@@ -10,9 +10,6 @@ public sealed class CombatRoutineSettings
     internal const int MaximumLucidDreamingMpThresholdPercent = 100;
     // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
     public bool IsEnabled { get; set; } = true;
-    // 脱战动作：允许 ACR 在既未进战、也没有倒计时的情况下执行 Pull 队列（脱战预铺、自动开怪）。
-    // 默认关闭——否则选中一个敌对目标就会立刻开打，与"倒计时/进战才启动"的默认预期相反。
-    public bool AllowOutOfCombatActions { get; set; }
     public string SelectedRotationKey { get; set; } = string.Empty;
     public string LastReloadFolder { get; set; } = string.Empty;
     public bool AuthoringDiagnosticsExpanded { get; set; } = true;
@@ -26,6 +23,8 @@ public sealed class CombatRoutineSettings
     public bool BurstEnabled { get; set; } = true;
     // 所有 ACR 共用的进攻性AoE开关。
     public bool AoeEnabled { get; set; } = true;
+    // 主动攻击默认关闭。仅限制 ACR 的脱战开怪，不限制对自身的准备技能。
+    public bool ProactiveAttackEnabled { get; set; }
     // 控制职业循环的副本读条减伤和自动防护。
     public bool AutoMitigation { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。

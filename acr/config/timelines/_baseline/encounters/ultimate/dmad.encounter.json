@@ -10,13 +10,7 @@
   "patch": "7.51",
   "schedule": {
     "lengthMs": 1108000,
-    "segments": [
-      {
-        "startMs": 198583,
-        "endMs": 1105633,
-        "window": "untargetable"
-      }
-    ],
+    "segments": [],
     "dotBlacklist": [],
     "targets": [],
     "phaseGraph": {
@@ -25,13 +19,6 @@
         {
           "id": "p1",
           "name": "P1 \u51EF\u592B\u5361",
-          "windows": [
-            {
-              "offsetMs": 198583,
-              "durationMs": 17580,
-              "window": "untargetable"
-            }
-          ],
           "events": [
             {
               "id": "p1_ev_1_50179",
@@ -542,12 +529,39 @@
           ],
           "transitions": [
             {
+              "targetPhaseId": "p1-end",
+              "priority": 3,
+              "trigger": {
+                "kind": "all",
+                "children": [
+                  {
+                    "kind": "hp-below",
+                    "hpPercent": 20,
+                    "entityDataId": 19504
+                  },
+                  {
+                    "kind": "targetable-changed",
+                    "targetable": false,
+                    "entityDataId": 19504
+                  }
+                ]
+              }
+            },
+            {
               "targetPhaseId": "p2",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 49740,
-                "bnpcNameId": 19506
+                "actionId": 49740
+              }
+            },
+            {
+              "targetPhaseId": "p2",
+              "priority": 0,
+              "entryOffsetMs": 13224,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 47804
               }
             }
           ],
@@ -562,30 +576,21 @@
               }
             },
             {
-              "expectedOffsetMs": 25348,
+              "expectedOffsetMs": 27001,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 50173
+                "actionId": 48370
               }
             },
             {
-              "expectedOffsetMs": 35830,
+              "expectedOffsetMs": 42337,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47785
-              }
-            },
-            {
-              "expectedOffsetMs": 46768,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47786
+                "actionId": 47782
               }
             },
             {
@@ -598,48 +603,30 @@
               }
             },
             {
-              "expectedOffsetMs": 68757,
+              "expectedOffsetMs": 78074,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 49739
+                "actionId": 48370
               }
             },
             {
-              "expectedOffsetMs": 83195,
+              "expectedOffsetMs": 93089,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47765
+                "actionId": 50179
               }
             },
             {
-              "expectedOffsetMs": 101374,
+              "expectedOffsetMs": 128338,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 50401
-              }
-            },
-            {
-              "expectedOffsetMs": 119078,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47783
-              }
-            },
-            {
-              "expectedOffsetMs": 136485,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 49739
+                "actionId": 50722
               }
             },
             {
@@ -652,21 +639,51 @@
               }
             },
             {
-              "expectedOffsetMs": 160368,
+              "expectedOffsetMs": 161659,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47802
+                "actionId": 48370
               }
             },
             {
-              "expectedOffsetMs": 174464,
+              "expectedOffsetMs": 182313,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47797
+                "actionId": 47764
+              }
+            }
+          ]
+        },
+        {
+          "id": "p1-end",
+          "name": "P1 \u51EF\u592B\u5361 \u00B7 \u9000\u573A",
+          "windows": [
+            {
+              "offsetMs": 0,
+              "durationMs": 10338,
+              "window": "untargetable"
+            }
+          ],
+          "transitions": [
+            {
+              "targetPhaseId": "p2",
+              "priority": 2,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 49740
+              }
+            },
+            {
+              "targetPhaseId": "p2",
+              "priority": 0,
+              "entryOffsetMs": 13224,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 47804
               }
             }
           ]
@@ -674,13 +691,6 @@
         {
           "id": "p2",
           "name": "P2 \u51EF\u592B\u5361\uFF08\u7EC8\u672B\u53CC\u8155\uFF09",
-          "windows": [
-            {
-              "offsetMs": 0,
-              "durationMs": 168746,
-              "window": "untargetable"
-            }
-          ],
           "events": [
             {
               "id": "p2_ev_1_49740",
@@ -870,10 +880,10 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_18_47809",
+              "id": "p2_ev_18_47810",
               "offsetMs": 55091,
-              "actionId": 47809,
-              "name": "\u548F\u5531\u5371\u673A\u00B7\u6563\u788E",
+              "actionId": 47810,
+              "name": "\u548F\u5531\u5371\u673A\u00B7\u6CE2\u52A8",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "TankBuster",
@@ -892,10 +902,10 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_20_47810",
+              "id": "p2_ev_20_47809",
               "offsetMs": 55091,
-              "actionId": 47810,
-              "name": "\u548F\u5531\u5371\u673A\u00B7\u6CE2\u52A8",
+              "actionId": 47809,
+              "name": "\u548F\u5531\u5371\u673A\u00B7\u6563\u788E",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "TankBuster",
@@ -1390,10 +1400,19 @@
           "transitions": [
             {
               "targetPhaseId": "p3",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 50167
+              }
+            },
+            {
+              "targetPhaseId": "p3",
+              "priority": 0,
+              "entryOffsetMs": 36598,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 47842
               }
             }
           ],
@@ -1417,78 +1436,6 @@
               }
             },
             {
-              "expectedOffsetMs": 33441,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47806
-              }
-            },
-            {
-              "expectedOffsetMs": 43452,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47806
-              }
-            },
-            {
-              "expectedOffsetMs": 54465,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47806
-              }
-            },
-            {
-              "expectedOffsetMs": 64490,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47806
-              }
-            },
-            {
-              "expectedOffsetMs": 75524,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47806
-              }
-            },
-            {
-              "expectedOffsetMs": 85526,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47806
-              }
-            },
-            {
-              "expectedOffsetMs": 96549,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47806
-              }
-            },
-            {
-              "expectedOffsetMs": 106556,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47806
-              }
-            },
-            {
               "expectedOffsetMs": 121509,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
@@ -1507,12 +1454,12 @@
               }
             },
             {
-              "expectedOffsetMs": 150631,
+              "expectedOffsetMs": 151076,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47840
+                "actionId": 50311
               }
             }
           ]
@@ -1523,7 +1470,7 @@
           "windows": [
             {
               "offsetMs": 0,
-              "durationMs": 43801,
+              "durationMs": 43637,
               "window": "untargetable"
             }
           ],
@@ -1551,25 +1498,34 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_3_49890",
-              "offsetMs": 43770,
-              "actionId": 49890,
-              "name": "_rsv_49890_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "id": "p3_ev_3_49891",
+              "offsetMs": 43762,
+              "actionId": 49891,
+              "name": "_rsv_49891_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 2992,
               "impactOffsetMs": 2992,
               "kind": "Mechanic",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Low",
+              "skippable": true
             }
           ],
           "transitions": [
             {
               "targetPhaseId": "p4",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 49891,
-                "bnpcNameId": 19509
+                "actionId": 49890
+              }
+            },
+            {
+              "targetPhaseId": "p4",
+              "priority": 0,
+              "entryOffsetMs": 4235,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 50516
               }
             }
           ],
@@ -1599,17 +1555,17 @@
           "name": "P4 \u5361\u5965\u65AF\u4E0E\u827E\u514B\u65AF\u8FEA\u65AF",
           "windows": [
             {
-              "offsetMs": 0,
-              "durationMs": 301383,
+              "offsetMs": 291797,
+              "durationMs": 9631,
               "window": "untargetable"
             }
           ],
           "events": [
             {
-              "id": "p4_ev_1_49891",
+              "id": "p4_ev_1_49890",
               "offsetMs": 0,
-              "actionId": 49891,
-              "name": "_rsv_49891_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "actionId": 49890,
+              "name": "_rsv_49890_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 2992,
               "impactOffsetMs": 2992,
               "kind": "Mechanic",
@@ -1617,8 +1573,19 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_2_50516",
-              "offsetMs": 4229,
+              "id": "p4_ev_2_49891",
+              "offsetMs": 45,
+              "actionId": 49891,
+              "name": "_rsv_49891_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 2995,
+              "impactOffsetMs": 2995,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4_ev_3_50516",
+              "offsetMs": 4235,
               "actionId": 50516,
               "name": "unknown_c554",
               "castMs": 2993,
@@ -1628,8 +1595,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_3_47858",
-              "offsetMs": 17408,
+              "id": "p4_ev_4_47858",
+              "offsetMs": 17434,
               "actionId": 47858,
               "name": "_rsv_47858_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4997,
@@ -1639,8 +1606,8 @@
               "severity": "High"
             },
             {
-              "id": "p4_ev_4_47890",
-              "offsetMs": 34612,
+              "id": "p4_ev_5_47890",
+              "offsetMs": 34656,
               "actionId": 47890,
               "name": "_rsv_47890_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 7000,
@@ -1650,8 +1617,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_5_47859",
-              "offsetMs": 41497,
+              "id": "p4_ev_6_47859",
+              "offsetMs": 41541,
               "actionId": 47859,
               "name": "_rsv_47859_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1661,8 +1628,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_6_47860",
-              "offsetMs": 42525,
+              "id": "p4_ev_7_47860",
+              "offsetMs": 42568,
               "actionId": 47860,
               "name": "_rsv_47860_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1672,8 +1639,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_7_47881",
-              "offsetMs": 45733,
+              "id": "p4_ev_8_47881",
+              "offsetMs": 45778,
               "actionId": 47881,
               "name": "_rsv_47881_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4997,
@@ -1683,8 +1650,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_8_47884",
-              "offsetMs": 50812,
+              "id": "p4_ev_9_47884",
+              "offsetMs": 50846,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1694,8 +1661,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_9_47884",
-              "offsetMs": 53845,
+              "id": "p4_ev_10_47884",
+              "offsetMs": 53886,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1705,8 +1672,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_10_50517",
-              "offsetMs": 56448,
+              "id": "p4_ev_11_50517",
+              "offsetMs": 56466,
               "actionId": 50517,
               "name": "unknown_c555",
               "castMs": 0,
@@ -1716,8 +1683,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_11_49878",
-              "offsetMs": 58543,
+              "id": "p4_ev_12_49878",
+              "offsetMs": 58561,
               "actionId": 49878,
               "name": "_rsv_49878_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 3891,
@@ -1727,8 +1694,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_12_47869",
-              "offsetMs": 58702,
+              "id": "p4_ev_13_47869",
+              "offsetMs": 58714,
               "actionId": 47869,
               "name": "_rsv_47869_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4997,
@@ -1738,19 +1705,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_13_47871",
-              "offsetMs": 64370,
-              "actionId": 47871,
-              "name": "_rsv_47871_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
               "id": "p4_ev_14_47871",
-              "offsetMs": 66378,
+              "offsetMs": 64396,
               "actionId": 47871,
               "name": "_rsv_47871_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1760,8 +1716,19 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_15_47862",
-              "offsetMs": 68491,
+              "id": "p4_ev_15_47871",
+              "offsetMs": 66401,
+              "actionId": 47871,
+              "name": "_rsv_47871_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4_ev_16_47862",
+              "offsetMs": 68521,
               "actionId": 47862,
               "name": "_rsv_47862_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1771,8 +1738,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_16_47861",
-              "offsetMs": 69517,
+              "id": "p4_ev_17_47861",
+              "offsetMs": 69547,
               "actionId": 47861,
               "name": "_rsv_47861_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1782,8 +1749,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_17_47891",
-              "offsetMs": 78918,
+              "id": "p4_ev_18_47891",
+              "offsetMs": 78935,
               "actionId": 47891,
               "name": "_rsv_47891_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 7991,
@@ -1793,8 +1760,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_18_47872",
-              "offsetMs": 78963,
+              "id": "p4_ev_19_47872",
+              "offsetMs": 78992,
               "actionId": 47872,
               "name": "_rsv_47872_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 5001,
@@ -1804,8 +1771,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_19_47843",
-              "offsetMs": 79723,
+              "id": "p4_ev_20_47843",
+              "offsetMs": 79749,
               "actionId": 47843,
               "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1815,8 +1782,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_20_47843",
-              "offsetMs": 81731,
+              "id": "p4_ev_21_47843",
+              "offsetMs": 81753,
               "actionId": 47843,
               "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1826,19 +1793,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_21_47843",
-              "offsetMs": 83733,
-              "actionId": 47843,
-              "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 0,
-              "impactOffsetMs": 4024,
-              "kind": "Raidwide",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
               "id": "p4_ev_22_47843",
-              "offsetMs": 85736,
+              "offsetMs": 83762,
               "actionId": 47843,
               "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1849,18 +1805,18 @@
             },
             {
               "id": "p4_ev_23_47843",
-              "offsetMs": 87743,
+              "offsetMs": 85774,
               "actionId": 47843,
               "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
-              "impactOffsetMs": 4025,
+              "impactOffsetMs": 4024,
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
               "id": "p4_ev_24_47843",
-              "offsetMs": 89749,
+              "offsetMs": 87786,
               "actionId": 47843,
               "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1870,8 +1826,19 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_25_47864",
-              "offsetMs": 90794,
+              "id": "p4_ev_25_47843",
+              "offsetMs": 89794,
+              "actionId": 47843,
+              "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 0,
+              "impactOffsetMs": 4025,
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4_ev_26_47864",
+              "offsetMs": 90783,
               "actionId": 47864,
               "name": "_rsv_47864_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1881,8 +1848,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_26_47843",
-              "offsetMs": 91752,
+              "id": "p4_ev_27_47843",
+              "offsetMs": 91797,
               "actionId": 47843,
               "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1892,8 +1859,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_27_49892",
-              "offsetMs": 92170,
+              "id": "p4_ev_28_49892",
+              "offsetMs": 92186,
               "actionId": 49892,
               "name": "_rsv_49892_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1903,8 +1870,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_28_49893",
-              "offsetMs": 92188,
+              "id": "p4_ev_29_49893",
+              "offsetMs": 92212,
               "actionId": 49893,
               "name": "_rsv_49893_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1914,8 +1881,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_29_47843",
-              "offsetMs": 93770,
+              "id": "p4_ev_30_47843",
+              "offsetMs": 93801,
               "actionId": 47843,
               "name": "_rsv_47843_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1925,8 +1892,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_30_47844",
-              "offsetMs": 101792,
+              "id": "p4_ev_31_47844",
+              "offsetMs": 101822,
               "actionId": 47844,
               "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1936,19 +1903,8 @@
               "severity": "High"
             },
             {
-              "id": "p4_ev_31_47844",
-              "offsetMs": 102014,
-              "actionId": 47844,
-              "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
               "id": "p4_ev_32_47844",
-              "offsetMs": 102238,
+              "offsetMs": 102045,
               "actionId": 47844,
               "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1959,7 +1915,7 @@
             },
             {
               "id": "p4_ev_33_47844",
-              "offsetMs": 102461,
+              "offsetMs": 102268,
               "actionId": 47844,
               "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1970,7 +1926,7 @@
             },
             {
               "id": "p4_ev_34_47844",
-              "offsetMs": 102684,
+              "offsetMs": 102493,
               "actionId": 47844,
               "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1981,7 +1937,7 @@
             },
             {
               "id": "p4_ev_35_47844",
-              "offsetMs": 102906,
+              "offsetMs": 102713,
               "actionId": 47844,
               "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -1992,7 +1948,7 @@
             },
             {
               "id": "p4_ev_36_47844",
-              "offsetMs": 103129,
+              "offsetMs": 102937,
               "actionId": 47844,
               "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2003,7 +1959,7 @@
             },
             {
               "id": "p4_ev_37_47844",
-              "offsetMs": 103350,
+              "offsetMs": 103160,
               "actionId": 47844,
               "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2013,8 +1969,19 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_38_47881",
-              "offsetMs": 104375,
+              "id": "p4_ev_38_47844",
+              "offsetMs": 103384,
+              "actionId": 47844,
+              "name": "_rsv_47844_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4_ev_39_47881",
+              "offsetMs": 104409,
               "actionId": 47881,
               "name": "_rsv_47881_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4996,
@@ -2024,8 +1991,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_39_47884",
-              "offsetMs": 109449,
+              "id": "p4_ev_40_47884",
+              "offsetMs": 109476,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2035,8 +2002,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_40_47884",
-              "offsetMs": 112481,
+              "id": "p4_ev_41_47884",
+              "offsetMs": 112517,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2046,8 +2013,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_41_49890",
-              "offsetMs": 114341,
+              "id": "p4_ev_42_49890",
+              "offsetMs": 114356,
               "actionId": 49890,
               "name": "_rsv_49890_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 2995,
@@ -2057,8 +2024,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_42_49891",
-              "offsetMs": 114348,
+              "id": "p4_ev_43_49891",
+              "offsetMs": 114356,
               "actionId": 49891,
               "name": "_rsv_49891_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 2995,
@@ -2068,8 +2035,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_43_47881",
-              "offsetMs": 121565,
+              "id": "p4_ev_44_47881",
+              "offsetMs": 121581,
               "actionId": 47881,
               "name": "_rsv_47881_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4997,
@@ -2079,8 +2046,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_44_47845",
-              "offsetMs": 123480,
+              "id": "p4_ev_45_47845",
+              "offsetMs": 123478,
               "actionId": 47845,
               "name": "_rsv_47845_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4994,
@@ -2090,8 +2057,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_45_50545",
-              "offsetMs": 126571,
+              "id": "p4_ev_46_50545",
+              "offsetMs": 126612,
               "actionId": 50545,
               "name": "_rsv_50545_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4997,
@@ -2101,8 +2068,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_46_50546",
-              "offsetMs": 126571,
+              "id": "p4_ev_47_50546",
+              "offsetMs": 126612,
               "actionId": 50546,
               "name": "_rsv_50546_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4997,
@@ -2112,8 +2079,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_47_47884",
-              "offsetMs": 126643,
+              "id": "p4_ev_48_47884",
+              "offsetMs": 126667,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2123,8 +2090,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_48_47884",
-              "offsetMs": 129675,
+              "id": "p4_ev_49_47884",
+              "offsetMs": 129699,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2134,8 +2101,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_49_47866",
-              "offsetMs": 137822,
+              "id": "p4_ev_50_47866",
+              "offsetMs": 137867,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2145,7 +2112,7 @@
               "severity": "Medium"
             },
             {
-              "id": "p4_ev_50_47846",
+              "id": "p4_ev_51_47846",
               "offsetMs": 142148,
               "actionId": 47846,
               "name": "_rsv_47846_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -2156,8 +2123,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_51_47866",
-              "offsetMs": 142207,
+              "id": "p4_ev_52_47866",
+              "offsetMs": 142162,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2167,8 +2134,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_52_47867",
-              "offsetMs": 147763,
+              "id": "p4_ev_53_47867",
+              "offsetMs": 147785,
               "actionId": 47867,
               "name": "_rsv_47867_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 2998,
@@ -2178,19 +2145,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_53_47848",
-              "offsetMs": 147804,
-              "actionId": 47848,
-              "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
               "id": "p4_ev_54_47848",
-              "offsetMs": 148426,
+              "offsetMs": 147816,
               "actionId": 47848,
               "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2200,8 +2156,19 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_55_47849",
-              "offsetMs": 148917,
+              "id": "p4_ev_55_47848",
+              "offsetMs": 148442,
+              "actionId": 47848,
+              "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4_ev_56_47849",
+              "offsetMs": 148932,
               "actionId": 47849,
               "name": "_rsv_47849_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 1475,
@@ -2211,8 +2178,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_56_47848",
-              "offsetMs": 149139,
+              "id": "p4_ev_57_47848",
+              "offsetMs": 149156,
               "actionId": 47848,
               "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2222,7 +2189,7 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_57_47850",
+              "id": "p4_ev_58_47850",
               "offsetMs": 150591,
               "actionId": 47850,
               "name": "_rsv_47850_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -2233,8 +2200,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_58_47847",
-              "offsetMs": 157252,
+              "id": "p4_ev_59_47847",
+              "offsetMs": 157278,
               "actionId": 47847,
               "name": "_rsv_47847_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4996,
@@ -2244,8 +2211,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_59_47868",
-              "offsetMs": 157873,
+              "id": "p4_ev_60_47868",
+              "offsetMs": 157893,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2255,8 +2222,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_60_49893",
-              "offsetMs": 157962,
+              "id": "p4_ev_61_49893",
+              "offsetMs": 157981,
               "actionId": 49893,
               "name": "_rsv_49893_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2266,8 +2233,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_61_49892",
-              "offsetMs": 157962,
+              "id": "p4_ev_62_49892",
+              "offsetMs": 157981,
               "actionId": 49892,
               "name": "_rsv_49892_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2277,8 +2244,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_62_47881",
-              "offsetMs": 163127,
+              "id": "p4_ev_63_47881",
+              "offsetMs": 163151,
               "actionId": 47881,
               "name": "_rsv_47881_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4994,
@@ -2288,8 +2255,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_63_47868",
-              "offsetMs": 164947,
+              "id": "p4_ev_64_47868",
+              "offsetMs": 164968,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2299,8 +2266,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_64_47851",
-              "offsetMs": 165678,
+              "id": "p4_ev_65_47851",
+              "offsetMs": 165703,
               "actionId": 47851,
               "name": "_rsv_47851_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2310,8 +2277,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_65_47884",
-              "offsetMs": 168205,
+              "id": "p4_ev_66_47884",
+              "offsetMs": 168235,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2321,8 +2288,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_66_47884",
-              "offsetMs": 171233,
+              "id": "p4_ev_67_47884",
+              "offsetMs": 171266,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2332,8 +2299,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_67_47873",
-              "offsetMs": 171282,
+              "id": "p4_ev_68_47873",
+              "offsetMs": 171322,
               "actionId": 47873,
               "name": "_rsv_47873_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4998,
@@ -2343,19 +2310,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_68_47848",
-              "offsetMs": 178251,
-              "actionId": 47848,
-              "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
               "id": "p4_ev_69_47848",
-              "offsetMs": 178844,
+              "offsetMs": 178263,
               "actionId": 47848,
               "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2365,8 +2321,19 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_70_47849",
-              "offsetMs": 179335,
+              "id": "p4_ev_70_47848",
+              "offsetMs": 178886,
+              "actionId": 47848,
+              "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4_ev_71_47849",
+              "offsetMs": 179375,
               "actionId": 47849,
               "name": "_rsv_47849_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 1476,
@@ -2376,8 +2343,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_71_47848",
-              "offsetMs": 179558,
+              "id": "p4_ev_72_47848",
+              "offsetMs": 179598,
               "actionId": 47848,
               "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2387,8 +2354,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_72_47868",
-              "offsetMs": 188381,
+              "id": "p4_ev_73_47868",
+              "offsetMs": 188424,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2398,8 +2365,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_73_47866",
-              "offsetMs": 189944,
+              "id": "p4_ev_74_47866",
+              "offsetMs": 189982,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2409,8 +2376,8 @@
               "severity": "Medium"
             },
             {
-              "id": "p4_ev_74_47868",
-              "offsetMs": 193458,
+              "id": "p4_ev_75_47868",
+              "offsetMs": 193495,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2420,8 +2387,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_75_47866",
-              "offsetMs": 195019,
+              "id": "p4_ev_76_47866",
+              "offsetMs": 195054,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2431,8 +2398,8 @@
               "severity": "Medium"
             },
             {
-              "id": "p4_ev_76_47873",
-              "offsetMs": 198527,
+              "id": "p4_ev_77_47873",
+              "offsetMs": 198548,
               "actionId": 47873,
               "name": "_rsv_47873_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4994,
@@ -2442,8 +2409,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_77_47868",
-              "offsetMs": 198539,
+              "id": "p4_ev_78_47868",
+              "offsetMs": 198576,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2453,8 +2420,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_78_47852",
-              "offsetMs": 199919,
+              "id": "p4_ev_79_47852",
+              "offsetMs": 199959,
               "actionId": 47852,
               "name": "_rsv_47852_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 3983,
@@ -2464,8 +2431,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_79_47854",
-              "offsetMs": 200007,
+              "id": "p4_ev_80_47854",
+              "offsetMs": 200003,
               "actionId": 47854,
               "name": "_rsv_47854_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4996,
@@ -2475,8 +2442,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_80_47866",
-              "offsetMs": 200098,
+              "id": "p4_ev_81_47866",
+              "offsetMs": 200138,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2486,8 +2453,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_81_47881",
-              "offsetMs": 204373,
+              "id": "p4_ev_82_47881",
+              "offsetMs": 204414,
               "actionId": 47881,
               "name": "_rsv_47881_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4993,
@@ -2497,8 +2464,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_82_50362",
-              "offsetMs": 207047,
+              "id": "p4_ev_83_50362",
+              "offsetMs": 207082,
               "actionId": 50362,
               "name": "Blackblood",
               "castMs": 0,
@@ -2508,8 +2475,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_83_47884",
-              "offsetMs": 209450,
+              "id": "p4_ev_84_47884",
+              "offsetMs": 209487,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2519,8 +2486,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_84_47884",
-              "offsetMs": 212485,
+              "id": "p4_ev_85_47884",
+              "offsetMs": 212514,
               "actionId": 47884,
               "name": "_rsv_47884_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2530,8 +2497,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_85_47868",
-              "offsetMs": 222651,
+              "id": "p4_ev_86_47868",
+              "offsetMs": 222677,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2541,8 +2508,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_86_47866",
-              "offsetMs": 224209,
+              "id": "p4_ev_87_47866",
+              "offsetMs": 224237,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2552,8 +2519,8 @@
               "severity": "Medium"
             },
             {
-              "id": "p4_ev_87_49892",
-              "offsetMs": 224789,
+              "id": "p4_ev_88_49892",
+              "offsetMs": 224834,
               "actionId": 49892,
               "name": "_rsv_49892_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2563,8 +2530,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_88_49893",
-              "offsetMs": 224789,
+              "id": "p4_ev_89_49893",
+              "offsetMs": 224834,
               "actionId": 49893,
               "name": "_rsv_49893_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2574,8 +2541,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_89_47868",
-              "offsetMs": 227730,
+              "id": "p4_ev_90_47868",
+              "offsetMs": 227757,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2585,8 +2552,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_90_47866",
-              "offsetMs": 229292,
+              "id": "p4_ev_91_47866",
+              "offsetMs": 229335,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2596,8 +2563,8 @@
               "severity": "Medium"
             },
             {
-              "id": "p4_ev_91_47868",
-              "offsetMs": 232810,
+              "id": "p4_ev_92_47868",
+              "offsetMs": 232834,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2607,8 +2574,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_92_47866",
-              "offsetMs": 234370,
+              "id": "p4_ev_93_47866",
+              "offsetMs": 234392,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2618,8 +2585,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_93_48486",
-              "offsetMs": 238983,
+              "id": "p4_ev_94_48486",
+              "offsetMs": 239023,
               "actionId": 48486,
               "name": "_rsv_48486_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4996,
@@ -2629,8 +2596,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_94_47871",
-              "offsetMs": 244665,
+              "id": "p4_ev_95_47871",
+              "offsetMs": 244709,
               "actionId": 47871,
               "name": "_rsv_47871_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2640,8 +2607,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_95_47848",
-              "offsetMs": 246228,
+              "id": "p4_ev_96_47848",
+              "offsetMs": 246268,
               "actionId": 47848,
               "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2651,8 +2618,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_96_47871",
-              "offsetMs": 246672,
+              "id": "p4_ev_97_47871",
+              "offsetMs": 246714,
               "actionId": 47871,
               "name": "_rsv_47871_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2662,8 +2629,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_97_47848",
-              "offsetMs": 246846,
+              "id": "p4_ev_98_47848",
+              "offsetMs": 246856,
               "actionId": 47848,
               "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2673,8 +2640,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_98_47849",
-              "offsetMs": 247335,
+              "id": "p4_ev_99_47849",
+              "offsetMs": 247348,
               "actionId": 47849,
               "name": "_rsv_47849_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 1478,
@@ -2684,8 +2651,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_99_47848",
-              "offsetMs": 247557,
+              "id": "p4_ev_100_47848",
+              "offsetMs": 247571,
               "actionId": 47848,
               "name": "_rsv_47848_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2695,8 +2662,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_100_47868",
-              "offsetMs": 256193,
+              "id": "p4_ev_101_47868",
+              "offsetMs": 256213,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2706,8 +2673,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_101_47866",
-              "offsetMs": 257774,
+              "id": "p4_ev_102_47866",
+              "offsetMs": 257819,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2717,8 +2684,8 @@
               "severity": "Medium"
             },
             {
-              "id": "p4_ev_102_47853",
-              "offsetMs": 257896,
+              "id": "p4_ev_103_47853",
+              "offsetMs": 257918,
               "actionId": 47853,
               "name": "_rsv_47853_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 3986,
@@ -2728,8 +2695,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_103_47854",
-              "offsetMs": 257985,
+              "id": "p4_ev_104_47854",
+              "offsetMs": 257977,
               "actionId": 47854,
               "name": "_rsv_47854_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4997,
@@ -2739,8 +2706,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_104_47868",
-              "offsetMs": 263276,
+              "id": "p4_ev_105_47868",
+              "offsetMs": 263232,
               "actionId": 47868,
               "name": "_rsv_47868_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2750,8 +2717,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_105_47866",
-              "offsetMs": 264858,
+              "id": "p4_ev_106_47866",
+              "offsetMs": 264903,
               "actionId": 47866,
               "name": "_rsv_47866_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2761,8 +2728,8 @@
               "severity": "Medium"
             },
             {
-              "id": "p4_ev_106_50483",
-              "offsetMs": 265035,
+              "id": "p4_ev_107_50483",
+              "offsetMs": 265049,
               "actionId": 50483,
               "name": "unknown_c533",
               "castMs": 0,
@@ -2772,8 +2739,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_107_47887",
-              "offsetMs": 269228,
+              "id": "p4_ev_108_47887",
+              "offsetMs": 269251,
               "actionId": 47887,
               "name": "_rsv_47887_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 2999,
@@ -2783,8 +2750,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_108_47855",
-              "offsetMs": 271147,
+              "id": "p4_ev_109_47855",
+              "offsetMs": 271152,
               "actionId": 47855,
               "name": "_rsv_47855_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4998,
@@ -2794,8 +2761,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_109_47885",
-              "offsetMs": 272309,
+              "id": "p4_ev_110_47885",
+              "offsetMs": 272321,
               "actionId": 47885,
               "name": "_rsv_47885_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 3000,
@@ -2805,8 +2772,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_110_47874",
-              "offsetMs": 272679,
+              "id": "p4_ev_111_47874",
+              "offsetMs": 272709,
               "actionId": 47874,
               "name": "_rsv_47874_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4999,
@@ -2816,8 +2783,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_111_47885",
-              "offsetMs": 275298,
+              "id": "p4_ev_112_47885",
+              "offsetMs": 275314,
               "actionId": 47885,
               "name": "_rsv_47885_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 3000,
@@ -2827,8 +2794,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_112_47856",
-              "offsetMs": 276359,
+              "id": "p4_ev_113_47856",
+              "offsetMs": 276365,
               "actionId": 47856,
               "name": "_rsv_47856_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 1500,
@@ -2838,8 +2805,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_113_47856",
-              "offsetMs": 277675,
+              "id": "p4_ev_114_47856",
+              "offsetMs": 277699,
               "actionId": 47856,
               "name": "_rsv_47856_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 217,
@@ -2849,8 +2816,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_114_47875",
-              "offsetMs": 277759,
+              "id": "p4_ev_115_47875",
+              "offsetMs": 277798,
               "actionId": 47875,
               "name": "_rsv_47875_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2860,8 +2827,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_115_47885",
-              "offsetMs": 278324,
+              "id": "p4_ev_116_47885",
+              "offsetMs": 278339,
               "actionId": 47885,
               "name": "_rsv_47885_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 3000,
@@ -2871,8 +2838,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_116_47856",
-              "offsetMs": 278991,
+              "id": "p4_ev_117_47856",
+              "offsetMs": 279017,
               "actionId": 47856,
               "name": "_rsv_47856_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 180,
@@ -2882,8 +2849,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_117_47856",
-              "offsetMs": 280286,
+              "id": "p4_ev_118_47856",
+              "offsetMs": 280331,
               "actionId": 47856,
               "name": "_rsv_47856_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 180,
@@ -2893,8 +2860,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_118_47856",
-              "offsetMs": 281759,
+              "id": "p4_ev_119_47856",
+              "offsetMs": 281804,
               "actionId": 47856,
               "name": "_rsv_47856_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 1500,
@@ -2904,8 +2871,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_119_47889",
-              "offsetMs": 282496,
+              "id": "p4_ev_120_47889",
+              "offsetMs": 282536,
               "actionId": 47889,
               "name": "_rsv_47889_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 3984,
@@ -2915,8 +2882,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_120_47877",
-              "offsetMs": 282846,
+              "id": "p4_ev_121_47877",
+              "offsetMs": 282884,
               "actionId": 47877,
               "name": "_rsv_47877_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4997,
@@ -2926,8 +2893,8 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_121_47875",
-              "offsetMs": 283249,
+              "id": "p4_ev_122_47875",
+              "offsetMs": 283287,
               "actionId": 47875,
               "name": "_rsv_47875_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2937,8 +2904,8 @@
               "severity": "High"
             },
             {
-              "id": "p4_ev_122_47878",
-              "offsetMs": 287916,
+              "id": "p4_ev_123_47878",
+              "offsetMs": 287930,
               "actionId": 47878,
               "name": "_rsv_47878_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 0,
@@ -2951,11 +2918,19 @@
           "transitions": [
             {
               "targetPhaseId": "p5",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 49884,
-                "bnpcNameId": 18475
+                "actionId": 49884
+              }
+            },
+            {
+              "targetPhaseId": "p5",
+              "priority": 0,
+              "entryOffsetMs": 9985,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 47892
               }
             }
           ],
@@ -2966,11 +2941,11 @@
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 49891
+                "actionId": 49890
               }
             },
             {
-              "expectedOffsetMs": 17408,
+              "expectedOffsetMs": 17434,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -2979,7 +2954,7 @@
               }
             },
             {
-              "expectedOffsetMs": 34612,
+              "expectedOffsetMs": 34656,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -2988,7 +2963,7 @@
               }
             },
             {
-              "expectedOffsetMs": 45733,
+              "expectedOffsetMs": 45778,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -2997,16 +2972,16 @@
               }
             },
             {
-              "expectedOffsetMs": 56448,
+              "expectedOffsetMs": 58561,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 50517
+                "actionId": 49878
               }
             },
             {
-              "expectedOffsetMs": 78918,
+              "expectedOffsetMs": 78935,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -3015,61 +2990,7 @@
               }
             },
             {
-              "expectedOffsetMs": 89749,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47843
-              }
-            },
-            {
-              "expectedOffsetMs": 101792,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47844
-              }
-            },
-            {
-              "expectedOffsetMs": 112481,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47884
-              }
-            },
-            {
-              "expectedOffsetMs": 123480,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47845
-              }
-            },
-            {
-              "expectedOffsetMs": 137822,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47866
-              }
-            },
-            {
-              "expectedOffsetMs": 148426,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47848
-              }
-            },
-            {
-              "expectedOffsetMs": 163127,
+              "expectedOffsetMs": 104409,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -3078,25 +2999,43 @@
               }
             },
             {
-              "expectedOffsetMs": 178251,
+              "expectedOffsetMs": 121581,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47848
+                "actionId": 47881
               }
             },
             {
-              "expectedOffsetMs": 188381,
+              "expectedOffsetMs": 147785,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47868
+                "actionId": 47867
               }
             },
             {
-              "expectedOffsetMs": 198527,
+              "expectedOffsetMs": 163151,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 47881
+              }
+            },
+            {
+              "expectedOffsetMs": 179375,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 47849
+              }
+            },
+            {
+              "expectedOffsetMs": 198548,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -3105,52 +3044,25 @@
               }
             },
             {
-              "expectedOffsetMs": 209450,
+              "expectedOffsetMs": 239023,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47884
+                "actionId": 48486
               }
             },
             {
-              "expectedOffsetMs": 222651,
+              "expectedOffsetMs": 257918,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47868
+                "actionId": 47853
               }
             },
             {
-              "expectedOffsetMs": 232810,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47868
-              }
-            },
-            {
-              "expectedOffsetMs": 244665,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47871
-              }
-            },
-            {
-              "expectedOffsetMs": 256193,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47868
-              }
-            },
-            {
-              "expectedOffsetMs": 269228,
+              "expectedOffsetMs": 269251,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -3159,7 +3071,7 @@
               }
             },
             {
-              "expectedOffsetMs": 280286,
+              "expectedOffsetMs": 280331,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -3172,13 +3084,6 @@
         {
           "id": "p5",
           "name": "P5 \u51EF\u592B\u5361\u4E0E\u65B0\u751F\u827E\u514B\u65AF\u8FEA\u65AF",
-          "windows": [
-            {
-              "offsetMs": 0,
-              "durationMs": 161118,
-              "window": "untargetable"
-            }
-          ],
           "events": [
             {
               "id": "p5_ev_1_49884",
@@ -3214,7 +3119,40 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_4_47892",
+              "id": "p5_ev_4_47768",
+              "offsetMs": 9587,
+              "actionId": 47768,
+              "name": "\u6269\u5927\u5927\u51B0\u5C01",
+              "castMs": 5009,
+              "impactOffsetMs": 4960,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_5_47776",
+              "offsetMs": 9591,
+              "actionId": 47776,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 5000,
+              "impactOffsetMs": 4960,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_6_47777",
+              "offsetMs": 9591,
+              "actionId": 47777,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 5000,
+              "impactOffsetMs": 4960,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_7_47892",
               "offsetMs": 9985,
               "actionId": 47892,
               "name": "_rsv_47892_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3225,7 +3163,40 @@
               "severity": "Lethal"
             },
             {
-              "id": "p5_ev_5_47902",
+              "id": "p5_ev_8_47776",
+              "offsetMs": 14576,
+              "actionId": 47776,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_9_47777",
+              "offsetMs": 14576,
+              "actionId": 47777,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_10_47768",
+              "offsetMs": 14579,
+              "actionId": 47768,
+              "name": "\u6269\u5927\u5927\u51B0\u5C01",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_11_47902",
               "offsetMs": 15114,
               "actionId": 47902,
               "name": "_rsv_47902_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3236,7 +3207,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_6_47904",
+              "id": "p5_ev_12_47904",
               "offsetMs": 15114,
               "actionId": 47904,
               "name": "_rsv_47904_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3247,7 +3218,40 @@
               "severity": "Lethal"
             },
             {
-              "id": "p5_ev_7_47764",
+              "id": "p5_ev_13_47774",
+              "offsetMs": 24550,
+              "actionId": 47774,
+              "name": "\u6269\u5927\u5927\u51B0\u5C01",
+              "castMs": 5001,
+              "impactOffsetMs": 4960,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_14_47771",
+              "offsetMs": 24550,
+              "actionId": 47771,
+              "name": "\u6269\u5927\u5927\u51B0\u5C01",
+              "castMs": 5001,
+              "impactOffsetMs": 4960,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_15_47775",
+              "offsetMs": 24550,
+              "actionId": 47775,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 4993,
+              "impactOffsetMs": 4960,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_16_47764",
               "offsetMs": 24554,
               "actionId": 47764,
               "name": "\u7384\u4E4E\u4E4E\u9B54\u6CD5",
@@ -3258,7 +3262,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_8_47892",
+              "id": "p5_ev_17_47892",
               "offsetMs": 24988,
               "actionId": 47892,
               "name": "_rsv_47892_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3269,7 +3273,40 @@
               "severity": "Lethal"
             },
             {
-              "id": "p5_ev_9_47903",
+              "id": "p5_ev_18_47771",
+              "offsetMs": 29544,
+              "actionId": 47771,
+              "name": "\u6269\u5927\u5927\u51B0\u5C01",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_19_47774",
+              "offsetMs": 29544,
+              "actionId": 47774,
+              "name": "\u6269\u5927\u5927\u51B0\u5C01",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_20_47775",
+              "offsetMs": 29550,
+              "actionId": 47775,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_21_47903",
               "offsetMs": 30041,
               "actionId": 47903,
               "name": "_rsv_47903_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3280,7 +3317,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_10_47905",
+              "id": "p5_ev_22_47905",
               "offsetMs": 30041,
               "actionId": 47905,
               "name": "_rsv_47905_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3291,29 +3328,7 @@
               "severity": "Lethal"
             },
             {
-              "id": "p5_ev_11_47775",
-              "offsetMs": 39672,
-              "actionId": 47775,
-              "name": "\u5288\u556A\u556A\u66B4\u96F7",
-              "castMs": 5000,
-              "impactOffsetMs": 4959,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p5_ev_12_47768",
-              "offsetMs": 39695,
-              "actionId": 47768,
-              "name": "\u6269\u5927\u5927\u51B0\u5C01",
-              "castMs": 4996,
-              "impactOffsetMs": 4966,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p5_ev_13_47764",
+              "id": "p5_ev_23_47764",
               "offsetMs": 39707,
               "actionId": 47764,
               "name": "\u7384\u4E4E\u4E4E\u9B54\u6CD5",
@@ -3324,18 +3339,18 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_14_47776",
-              "offsetMs": 39730,
-              "actionId": 47776,
-              "name": "\u5288\u556A\u556A\u66B4\u96F7",
-              "castMs": 4999,
-              "impactOffsetMs": 4957,
+              "id": "p5_ev_24_47768",
+              "offsetMs": 39708,
+              "actionId": 47768,
+              "name": "\u6269\u5927\u5927\u51B0\u5C01",
+              "castMs": 5000,
+              "impactOffsetMs": 4959,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p5_ev_15_47777",
+              "id": "p5_ev_25_47777",
               "offsetMs": 39730,
               "actionId": 47777,
               "name": "\u5288\u556A\u556A\u66B4\u96F7",
@@ -3346,7 +3361,18 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_16_47892",
+              "id": "p5_ev_26_47776",
+              "offsetMs": 39730,
+              "actionId": 47776,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 4999,
+              "impactOffsetMs": 4957,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_27_47892",
               "offsetMs": 39970,
               "actionId": 47892,
               "name": "_rsv_47892_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3357,19 +3383,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p5_ev_17_47775",
-              "offsetMs": 44631,
-              "actionId": 47775,
-              "name": "\u5288\u556A\u556A\u66B4\u96F7",
-              "castMs": 5000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p5_ev_18_47768",
-              "offsetMs": 44680,
+              "id": "p5_ev_28_47768",
+              "offsetMs": 44697,
               "actionId": 47768,
               "name": "\u6269\u5927\u5927\u51B0\u5C01",
               "castMs": 5000,
@@ -3379,8 +3394,8 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_19_47776",
-              "offsetMs": 44718,
+              "id": "p5_ev_29_47776",
+              "offsetMs": 44724,
               "actionId": 47776,
               "name": "\u5288\u556A\u556A\u66B4\u96F7",
               "castMs": 5000,
@@ -3390,8 +3405,8 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_20_47777",
-              "offsetMs": 44718,
+              "id": "p5_ev_30_47777",
+              "offsetMs": 44724,
               "actionId": 47777,
               "name": "\u5288\u556A\u556A\u66B4\u96F7",
               "castMs": 5000,
@@ -3401,7 +3416,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_21_50516",
+              "id": "p5_ev_31_50516",
               "offsetMs": 47860,
               "actionId": 50516,
               "name": "unknown_c554",
@@ -3412,7 +3427,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_22_50068",
+              "id": "p5_ev_32_50068",
               "offsetMs": 56107,
               "actionId": 50068,
               "name": "_rsv_50068_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3423,7 +3438,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_23_50069",
+              "id": "p5_ev_33_50069",
               "offsetMs": 56107,
               "actionId": 50069,
               "name": "_rsv_50069_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3434,7 +3449,7 @@
               "severity": "Medium"
             },
             {
-              "id": "p5_ev_24_50070",
+              "id": "p5_ev_34_50070",
               "offsetMs": 56107,
               "actionId": 50070,
               "name": "_rsv_50070_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3445,7 +3460,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_25_50517",
+              "id": "p5_ev_35_50517",
               "offsetMs": 64701,
               "actionId": 50517,
               "name": "unknown_c555",
@@ -3456,7 +3471,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_26_47780",
+              "id": "p5_ev_36_47780",
               "offsetMs": 66795,
               "actionId": 47780,
               "name": "\u9B54\u6CD5\u50A8\u5B58",
@@ -3467,18 +3482,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_27_47899",
-              "offsetMs": 70082,
-              "actionId": 47899,
-              "name": "_rsv_47899_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p5_ev_28_47897",
+              "id": "p5_ev_37_47897",
               "offsetMs": 70082,
               "actionId": 47897,
               "name": "_rsv_47897_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3489,7 +3493,29 @@
               "severity": "Lethal"
             },
             {
-              "id": "p5_ev_29_50654",
+              "id": "p5_ev_38_47899",
+              "offsetMs": 70082,
+              "actionId": 47899,
+              "name": "_rsv_47899_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_39_47775",
+              "offsetMs": 73036,
+              "actionId": 47775,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 5000,
+              "impactOffsetMs": 4959,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_40_50654",
               "offsetMs": 73036,
               "actionId": 50654,
               "name": "\u5288\u556A\u556A\u66B4\u96F7",
@@ -3500,7 +3526,18 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_30_47895",
+              "id": "p5_ev_41_47775",
+              "offsetMs": 78027,
+              "actionId": 47775,
+              "name": "\u5288\u556A\u556A\u66B4\u96F7",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_42_47895",
               "offsetMs": 79080,
               "actionId": 47895,
               "name": "_rsv_47895_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3511,7 +3548,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_31_49738",
+              "id": "p5_ev_43_49738",
               "offsetMs": 83192,
               "actionId": 49738,
               "name": "\u6251\u817E\u817E\u7A76\u6781",
@@ -3522,7 +3559,7 @@
               "severity": "Lethal"
             },
             {
-              "id": "p5_ev_32_47765",
+              "id": "p5_ev_44_47765",
               "offsetMs": 91035,
               "actionId": 47765,
               "name": "\u6269\u5927\u5927\u51B0\u5C01",
@@ -3533,18 +3570,29 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_33_47768",
-              "offsetMs": 100112,
+              "id": "p5_ev_45_47768",
+              "offsetMs": 91063,
               "actionId": 47768,
               "name": "\u6269\u5927\u5927\u51B0\u5C01",
-              "castMs": 4998,
-              "impactOffsetMs": 4998,
+              "castMs": 4996,
+              "impactOffsetMs": 4966,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p5_ev_34_47781",
+              "id": "p5_ev_46_47768",
+              "offsetMs": 96054,
+              "actionId": 47768,
+              "name": "\u6269\u5927\u5927\u51B0\u5C01",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p5_ev_47_47781",
               "offsetMs": 102217,
               "actionId": 47781,
               "name": "\u9B54\u6CD5\u653E\u51FA",
@@ -3555,18 +3603,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_35_47768",
-              "offsetMs": 105110,
-              "actionId": 47768,
-              "name": "\u6269\u5927\u5927\u51B0\u5C01",
-              "castMs": 5000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p5_ev_36_47908",
+              "id": "p5_ev_48_47908",
               "offsetMs": 108679,
               "actionId": 47908,
               "name": "_rsv_47908_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3577,7 +3614,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_37_47908",
+              "id": "p5_ev_49_47908",
               "offsetMs": 113664,
               "actionId": 47908,
               "name": "_rsv_47908_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -3588,7 +3625,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_38_50173",
+              "id": "p5_ev_50_50173",
               "offsetMs": 120603,
               "actionId": 50173,
               "name": "Enhanced Thrill Of War II",
@@ -3599,7 +3636,7 @@
               "severity": "Low"
             },
             {
-              "id": "p5_ev_39_49738",
+              "id": "p5_ev_51_49738",
               "offsetMs": 122026,
               "actionId": 49738,
               "name": "\u6251\u817E\u817E\u7A76\u6781",
@@ -3612,12 +3649,39 @@
           ],
           "transitions": [
             {
+              "targetPhaseId": "p5-end",
+              "priority": 3,
+              "trigger": {
+                "kind": "all",
+                "children": [
+                  {
+                    "kind": "hp-below",
+                    "hpPercent": 25,
+                    "entityDataId": 18475
+                  },
+                  {
+                    "kind": "targetable-changed",
+                    "targetable": false,
+                    "entityDataId": 18475
+                  }
+                ]
+              }
+            },
+            {
               "targetPhaseId": "p6",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47936,
-                "bnpcNameId": 19511
+                "actionId": 47936
+              }
+            },
+            {
+              "targetPhaseId": "p6",
+              "priority": 0,
+              "entryOffsetMs": 16531,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 49471
               }
             }
           ],
@@ -3686,12 +3750,42 @@
               }
             },
             {
-              "expectedOffsetMs": 113664,
+              "expectedOffsetMs": 122026,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47908
+                "actionId": 49738
+              }
+            }
+          ]
+        },
+        {
+          "id": "p5-end",
+          "name": "P5 \u51EF\u592B\u5361\u4E0E\u65B0\u751F\u827E\u514B\u65AF\u8FEA\u65AF \u00B7 \u9000\u573A",
+          "windows": [
+            {
+              "offsetMs": 0,
+              "durationMs": 30999,
+              "window": "untargetable"
+            }
+          ],
+          "transitions": [
+            {
+              "targetPhaseId": "p6",
+              "priority": 2,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 47936
+              }
+            },
+            {
+              "targetPhaseId": "p6",
+              "priority": 0,
+              "entryOffsetMs": 16531,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 49471
               }
             }
           ]
@@ -3699,13 +3793,6 @@
         {
           "id": "p6",
           "name": "P6 \u51EF\u592B\u5361\uFF08\u7A76\u6781\u8FDE\u53D1\uFF09",
-          "windows": [
-            {
-              "offsetMs": 0,
-              "durationMs": 213292,
-              "window": "untargetable"
-            }
-          ],
           "events": [
             {
               "id": "p6_ev_1_47936",
@@ -4357,18 +4444,7 @@
               "severity": "High"
             },
             {
-              "id": "p6_ev_60_47939",
-              "offsetMs": 77573,
-              "actionId": 47939,
-              "name": "_rsv_47939_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "High"
-            },
-            {
-              "id": "p6_ev_61_47940",
+              "id": "p6_ev_60_47940",
               "offsetMs": 77573,
               "actionId": 47940,
               "name": "_rsv_47940_-1_4_0_0_SE2DC5B04_EE2DC5B04",
@@ -4377,6 +4453,17 @@
               "kind": "Mechanic",
               "damageType": "Magical",
               "severity": "Low"
+            },
+            {
+              "id": "p6_ev_61_47939",
+              "offsetMs": 77573,
+              "actionId": 47939,
+              "name": "_rsv_47939_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High"
             },
             {
               "id": "p6_ev_62_47941",
@@ -4456,7 +4543,18 @@
               "severity": "Low"
             },
             {
-              "id": "p6_ev_69_50773",
+              "id": "p6_ev_69_50772",
+              "offsetMs": 91864,
+              "actionId": 50772,
+              "name": "\u9B54\u51FB",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p6_ev_70_50773",
               "offsetMs": 91864,
               "actionId": 50773,
               "name": "\u9B54\u51FB",
@@ -4467,7 +4565,7 @@
               "severity": "Medium"
             },
             {
-              "id": "p6_ev_70_50771",
+              "id": "p6_ev_71_50771",
               "offsetMs": 91864,
               "actionId": 50771,
               "name": "\u9B54\u51FB",
@@ -4476,17 +4574,6 @@
               "kind": "MultiHit",
               "damageType": "Magical",
               "severity": "Lethal"
-            },
-            {
-              "id": "p6_ev_71_50772",
-              "offsetMs": 91864,
-              "actionId": 50772,
-              "name": "\u9B54\u51FB",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "Medium"
             },
             {
               "id": "p6_ev_72_50770",
@@ -5182,7 +5269,18 @@
               "severity": "Low"
             },
             {
-              "id": "p6_ev_135_50773",
+              "id": "p6_ev_135_50771",
+              "offsetMs": 138941,
+              "actionId": 50771,
+              "name": "\u9B54\u51FB",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p6_ev_136_50773",
               "offsetMs": 138941,
               "actionId": 50773,
               "name": "\u9B54\u51FB",
@@ -5193,7 +5291,7 @@
               "severity": "Medium"
             },
             {
-              "id": "p6_ev_136_50772",
+              "id": "p6_ev_137_50772",
               "offsetMs": 138941,
               "actionId": 50772,
               "name": "\u9B54\u51FB",
@@ -5202,17 +5300,6 @@
               "kind": "MultiHit",
               "damageType": "Magical",
               "severity": "Medium"
-            },
-            {
-              "id": "p6_ev_137_50771",
-              "offsetMs": 138941,
-              "actionId": 50771,
-              "name": "\u9B54\u51FB",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Low"
             },
             {
               "id": "p6_ev_138_50770",
@@ -5270,9 +5357,9 @@
               "severity": "Low"
             },
             {
-              "id": "p6_ev_143_50771",
+              "id": "p6_ev_143_50772",
               "offsetMs": 145176,
-              "actionId": 50771,
+              "actionId": 50772,
               "name": "\u9B54\u51FB",
               "castMs": 0,
               "impactOffsetMs": 0,
@@ -5281,9 +5368,9 @@
               "severity": "Low"
             },
             {
-              "id": "p6_ev_144_50772",
+              "id": "p6_ev_144_50771",
               "offsetMs": 145176,
-              "actionId": 50772,
+              "actionId": 50771,
               "name": "\u9B54\u51FB",
               "castMs": 0,
               "impactOffsetMs": 0,
@@ -5314,10 +5401,10 @@
               "severity": "Lethal"
             },
             {
-              "id": "p6_ev_147_47927",
+              "id": "p6_ev_147_47928",
               "offsetMs": 156584,
-              "actionId": 47927,
-              "name": "_rsv_47927_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "actionId": 47928,
+              "name": "_rsv_47928_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4993,
               "impactOffsetMs": 4963,
               "kind": "Mechanic",
@@ -5325,10 +5412,10 @@
               "severity": "Low"
             },
             {
-              "id": "p6_ev_148_47928",
+              "id": "p6_ev_148_47927",
               "offsetMs": 156584,
-              "actionId": 47928,
-              "name": "_rsv_47928_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "actionId": 47927,
+              "name": "_rsv_47927_-1_4_0_0_SE2DC5B04_EE2DC5B04",
               "castMs": 4993,
               "impactOffsetMs": 4963,
               "kind": "Mechanic",
@@ -5424,22 +5511,22 @@
               "severity": "Lethal"
             },
             {
-              "id": "p6_ev_157_47927",
+              "id": "p6_ev_157_47928",
               "offsetMs": 172924,
-              "actionId": 47927,
-              "name": "_rsv_47927_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 5000,
+              "actionId": 47928,
+              "name": "_rsv_47928_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 4993,
               "impactOffsetMs": 4962,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p6_ev_158_47928",
+              "id": "p6_ev_158_47927",
               "offsetMs": 172924,
-              "actionId": 47928,
-              "name": "_rsv_47928_-1_4_0_0_SE2DC5B04_EE2DC5B04",
-              "castMs": 4993,
+              "actionId": 47927,
+              "name": "_rsv_47927_-1_4_0_0_SE2DC5B04_EE2DC5B04",
+              "castMs": 5000,
               "impactOffsetMs": 4962,
               "kind": "Mechanic",
               "damageType": "Physical",
@@ -5532,6 +5619,18 @@
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
+            },
+            {
+              "id": "p6_ev_167_50714",
+              "offsetMs": 212113,
+              "actionId": 50714,
+              "name": "unknown_c61a",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
             }
           ],
           "syncPoints": [
@@ -5545,84 +5644,57 @@
               }
             },
             {
-              "expectedOffsetMs": 12298,
+              "expectedOffsetMs": 16531,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 50770
+                "actionId": 49471
               }
             },
             {
-              "expectedOffsetMs": 22546,
+              "expectedOffsetMs": 29719,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47951
+                "actionId": 47952
               }
             },
             {
-              "expectedOffsetMs": 35599,
+              "expectedOffsetMs": 51414,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47954
+                "actionId": 47938
               }
             },
             {
-              "expectedOffsetMs": 46074,
+              "expectedOffsetMs": 81921,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 50770
+                "actionId": 47936
               }
             },
             {
-              "expectedOffsetMs": 65540,
+              "expectedOffsetMs": 96454,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47941
+                "actionId": 47931
               }
             },
             {
-              "expectedOffsetMs": 77573,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47941
-              }
-            },
-            {
-              "expectedOffsetMs": 87718,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47937
-              }
-            },
-            {
-              "expectedOffsetMs": 98986,
+              "expectedOffsetMs": 106474,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 47932
-              }
-            },
-            {
-              "expectedOffsetMs": 109057,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47933
               }
             },
             {
@@ -5635,21 +5707,12 @@
               }
             },
             {
-              "expectedOffsetMs": 134312,
+              "expectedOffsetMs": 146511,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47957
-              }
-            },
-            {
-              "expectedOffsetMs": 144374,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 50770
+                "actionId": 47925
               }
             },
             {
@@ -5662,21 +5725,12 @@
               }
             },
             {
-              "expectedOffsetMs": 169753,
+              "expectedOffsetMs": 172924,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 47927
-              }
-            },
-            {
-              "expectedOffsetMs": 180994,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47926
               }
             },
             {
@@ -5696,62 +5750,96 @@
   "evidence": [
     {
       "kind": "phase-spec",
-      "claim": "Phase segmentation authored by aeassist4-encounter-timeline skill: p1 -\u003E p2 -\u003E p3 -\u003E p4 -\u003E p5 -\u003E p6 (6 phases, 440 events).",
+      "claim": "Phase segmentation authored by AEAssist4 \u00B7 FFLogs CN: p1 -\u003E p1-end -\u003E p2 -\u003E p3 -\u003E p4 -\u003E p5 -\u003E p5-end -\u003E p6 (8 phases, 454 events).",
       "sources": [
         "aeassist4-encounter-analysis-v1",
         "dmad"
       ],
       "metrics": {
-        "eventCount": 440,
+        "eventCount": 454,
+        "p1-end.anchorMedianMs": 198583,
+        "p1-end.events": 0,
+        "p1-end.maxDurationMs": 17621,
+        "p1-end.minDurationMs": 17580,
+        "p1-end.syncPoints": 0,
         "p1.anchorMedianMs": 0,
         "p1.events": 46,
-        "p1.syncPoints": 13,
+        "p1.maxDurationMs": 199021,
+        "p1.minDurationMs": 198206,
+        "p1.syncPoints": 10,
         "p2.anchorMedianMs": 216163,
         "p2.events": 64,
-        "p2.syncPoints": 13,
+        "p2.maxDurationMs": 169194,
+        "p2.minDurationMs": 168280,
+        "p2.syncPoints": 5,
         "p3.anchorMedianMs": 384990,
         "p3.events": 3,
+        "p3.maxDurationMs": 43822,
+        "p3.minDurationMs": 43728,
         "p3.syncPoints": 2,
-        "p4.anchorMedianMs": 428802,
-        "p4.events": 122,
-        "p4.syncPoints": 23,
+        "p4.anchorMedianMs": 428758,
+        "p4.events": 123,
+        "p4.maxDurationMs": 308111,
+        "p4.minDurationMs": 301062,
+        "p4.syncPoints": 16,
+        "p5-end.anchorMedianMs": 857212,
+        "p5-end.events": 0,
+        "p5-end.maxDurationMs": 34143,
+        "p5-end.minDurationMs": 34088,
+        "p5-end.syncPoints": 0,
         "p5.anchorMedianMs": 730214,
-        "p5.events": 39,
+        "p5.events": 51,
+        "p5.maxDurationMs": 127077,
+        "p5.minDurationMs": 126828,
         "p5.syncPoints": 8,
         "p6.anchorMedianMs": 891309,
-        "p6.events": 166,
-        "p6.syncPoints": 17,
-        "phaseCount": 6,
-        "syncPointCount": 76
+        "p6.events": 167,
+        "p6.maxDurationMs": 215929,
+        "p6.minDurationMs": 208989,
+        "p6.syncPoints": 12,
+        "phaseCount": 8,
+        "syncPointCount": 53
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p1 P1 \u51EF\u592B\u5361 starts at 0.0s (initial phase): \u5F00\u573A\u5230 198.6s \u5F3A\u5236\u4E0D\u53EF\u9009\u4E2D\uFF08candidate untargetable-start\uFF0C9 \u573A\u5171\u8BC6\uFF0C\u6301\u7EED\u5230\u6218\u6597\u7ED3\u675F\u7684\u539F\u59CB\u8BB0\u5F55\u7531 boss \u76EE\u6807\u5207\u6362\u9020\u6210\uFF0C\u4EC5\u53D6\u8D77\u70B9\uFF09\u3002\u6BB5\u5185 50179/50401 \u6076\u72E0\u72E0\u6BC1\u8361\uFF08TankBuster\uFF09\u300150173 Enhanced Thrill Of War II\u300148370 \u4F17\u795E\u4E4B\u50CF\u300147764/47768 \u7384\u4E4E\u4E4E\u9B54\u6CD5/\u6269\u5927\u5927\u51B0\u5C01\u300147785 \u6CE2\u52A8\u5F39\u300147779/47778 \u547C\u5566\u5566\u7206\u708E\u300147782/47783 \u8FDE\u73AF\u73AF\u9677\u9631\u300147784 \u6CE2\u52A8\u70AE\u300147786 \u7206\u70B8\u300149739 \u8D85\u9A71\u52A8\uFF0866.7\u201370.9s TankBuster\uFF09\u300147788 \u91CD\u529B\u5F39\u300147792 \u5CA9\u77F3\u5F39\u300147791 \u5F3A\u91CD\u529B\u300147801/47802 \u5530\u5566\u5566\u4F20\u9001\u300147797/47798 \u5723\u6BCD/\u7761\u9B54\u7684\u795E\u6C14\u300147795 \u5723\u6BCD\u9882\u300147796 \u61D2\u60F0\u7684\u795E\u6C14\uFF1B35.5s Graven Image(19505) \u4EE5 47785 \u6CE2\u52A8\u5F39\u767B\u573A\uFF0C\u662F\u540C\u4E00\u9636\u6BB5\u7684\u53EC\u5524\u7269\u3002",
+      "claim": "p1 P1 \u51EF\u592B\u5361 starts at 0.0s (initial phase): \u51EF\u592B\u5361\u5404\u5F62\u6001\u5206\u522B\u8DDF\u8E2A\uFF1B\u53CC\u4F53\u5148\u540E\u5DEE\u4E0D\u8DB3\u4E00\u5E27\u5230\u6570\u5E27\uFF0C\u9009\u5361\u5965\u65AF\u4E3A\u4E3B\u951A\uFF0C\u53E6\u9009\u540E\u7EED\u8BFB\u6761\u6062\u590D\u3002",
       "sources": [
         "dmad"
       ],
       "metrics": {
         "anchorMedianMs": 0,
         "eventCount": 46,
-        "syncPointCount": 13
+        "syncPointCount": 10
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p2 P2 \u51EF\u592B\u5361\uFF08\u7EC8\u672B\u53CC\u8155\uFF09 starts at 216.2s (median anchor): \u51EF\u592B\u5361(19506) 208.5s \u51FA\u73B0\uFF0C\u4EE5 49740 \u7EC8\u672B\u53CC\u8155\u9996\u4E2A\u8BFB\u6761\uFF08215.8s \u9996\u8BFB\uFF0C9/9 \u573A\uFF0Coffsets 215.8\u2013216.6s\uFF09\u5F00\u6BB5\uFF0C\u5230 376.2s \u8840\u91CF\u89C1\u5E95\uFF08boss-hp-depleted\uFF0C9/9 \u573A\uFF1B\u8BE5 actor lastMs=383.4s\uFF09\u3002\u6BB5\u5185 47804 \u9057\u5F03\u672B\u4E16\u300147806 \u5149\u4E4B\u6CE2\u52A8\u300147808/47809/47810 \u548F\u5531\u5371\u673A\uFF08\u9A71\u52A8/\u6563\u788E/\u6CE2\u52A8\uFF09\u300147826/47827/47830/47831/47832/47833 \u8FC7\u53BB\u7EC8\u7ED3\u4E0E\u672A\u6765\u7EC8\u7ED3\u300147836/47837 \u6D88\u706D\u4E4B\u811A\u300147805 \u5236\u88C1\u4E4B\u5149\uFF08337.7s Raidwide\uFF09\u300147839/47840 \u5F02\u4E09\u89D2\u300147821/47822/50311/47823 \u7834\u574F\u4E4B\u7FFC\uFF0C\u4EE5\u53CA\u7B2C\u4E8C\u6B21 49740\uFF08373.5s\uFF09\u3002",
+      "claim": "p1-end P1 \u51EF\u592B\u5361 \u00B7 \u9000\u573A starts at 198.6s (median anchor): \u4EC5\u5728 19504 \u4E0D\u53EF\u9009\u4E2D\u4E14\u540C\u5B9E\u4F8B\u8840\u91CF\u4F4E\u4E8E 20% \u65F6\u7ED3\u675F\u65E7\u6BB5\uFF1B\u6F0F\u91C7\u9000\u573A\u53EF\u7531\u4E0B\u4E00\u6BB5\u8BFB\u6761\u76F4\u63A5\u63A5\u7EED\u3002",
+      "sources": [
+        "dmad"
+      ],
+      "metrics": {
+        "anchorMedianMs": 198583,
+        "eventCount": 0,
+        "syncPointCount": 0
+      }
+    },
+    {
+      "kind": "phase-boundary",
+      "claim": "p2 P2 \u51EF\u592B\u5361\uFF08\u7EC8\u672B\u53CC\u8155\uFF09 starts at 216.2s (median anchor): \u7EC8\u672B\u53CC\u8155\uFF0849740\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 215.8\u2013216.6s\uFF1B\u6F0F\u8BFB\u7531 47804 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 13196\u201313244ms\u3002",
       "sources": [
         "dmad"
       ],
       "metrics": {
         "anchorMedianMs": 216163,
         "eventCount": 64,
-        "syncPointCount": 13
+        "syncPointCount": 5
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p3 P3 \u8F6C\u573A\uFF08\u51EF\u592B\u5361\u2192\u5361\u5965\u65AF/\u827E\u514B\u65AF\u8FEA\u65AF\uFF09 starts at 385.0s (median anchor): \u51EF\u592B\u5361(19506) \u5728 376.2s \u8840\u91CF\u89C1\u5E95\uFF0C\u6B64\u540E 52s \u5185\u53EA\u6709\u4E24\u6B21\u8BFB\u6761\uFF1A50167 \u75BC\u98D5\u98D5\u66B4\u98CE\uFF08384.1\u2013385.5s\uFF0C9/9 \u573A\uFF09\u4E0E 47842\uFF08420.7\u2013422.1s\uFF0C9/9 \u573A\uFF09\uFF0C\u968F\u540E 427.9s \u5361\u5965\u65AF/\u827E\u514B\u65AF\u8FEA\u65AF\u767B\u573A\u3002\u6309\u201C\u5927\u8F6C\u573A\uFF08\u957F\u95F4\u9694 \u002B \u8840\u91CF\u91CD\u7F6E \u002B boss \u66F4\u66FF\uFF09\u201D\u5355\u5217\uFF0C\u907F\u514D\u628A\u8FD9\u6BB5\u7A7A\u7A97\u7B97\u8FDB P2 \u5C3E\u90E8\u6216 P4 \u5934\u90E8\uFF1B\u4E24\u6B21\u8BFB\u6761\u8DE8\u573A\u7A33\u5B9A\uFF0C\u53EF\u76F4\u63A5\u4F5C\u4E3A actionId \u951A\u70B9\uFF0C\u4E0D\u9700\u8981 atMs\u3002",
+      "claim": "p3 P3 \u8F6C\u573A\uFF08\u51EF\u592B\u5361\u2192\u5361\u5965\u65AF/\u827E\u514B\u65AF\u8FEA\u65AF\uFF09 starts at 385.0s (median anchor): \u75BC\u98D5\u98D5\u66B4\u98CE\uFF0850167\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 384.1\u2013385.5s\uFF1B\u6F0F\u8BFB\u7531 47842 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 36576\u201336625ms\u3002",
       "sources": [
         "dmad"
       ],
@@ -5763,38 +5851,50 @@
     },
     {
       "kind": "phase-boundary",
-      "claim": "p4 P4 \u5361\u5965\u65AF\u4E0E\u827E\u514B\u65AF\u8FEA\u65AF starts at 428.8s (median anchor): 427.75s \u4E24\u4E2A boss \u540C\u65F6\u51FA\u73B0\uFF0C\u827E\u514B\u65AF\u8FEA\u65AF(19509) \u4EE5 49891\u3001\u5361\u5965\u65AF(19508) \u4EE5 49890 \u5404\u8BFB\u4E00\u6B21 the Decisive Battle\uFF08427.9s \u9996\u8BFB\uFF0C9/9 \u573A\uFF09\uFF1B\u5355\u573A\u65E5\u5FD7\u91CC 49891 \u7565\u65E9\u4E8E 49890\uFF08\u76F8\u5DEE \u003C50ms\uFF09\uFF0C\u6545\u53D6 49891 \u4F5C\u951A\u70B9\uFF0C49890 \u7D27\u968F\u5176\u540E\u843D\u5728\u6BB5\u5185\u3002\u6BB5\u5185 50516/50517 unknown_c554/c555\u300147858\u300147890\u300147859/47860\u300147881\u300147884\u300149878\u300147869/47870/47871\u300147861/47862\u300147872/47891\u300147843\u300147864\u300149892/49893\u300147844/47845\u300147866/47867\u300147848/47849/47850\u300147847\u300147851\u300147852\u300147854\u300147873\u300147868 Nothingness\uFF08black hole 19512 \u4E8E 585.9s \u9996\u6B21\u51FA\u73B0\u3001\u53CD\u590D 10 \u6B21\u81F3 691.3s\uFF0C\u662F\u6BB5\u5185\u673A\u5236\uFF09\u300147887/47885/47874/47856/47875/47889/47877/47878\u300150718\u3002\u5361\u5965\u65AF 707.1s\u3001\u827E\u514B\u65AF\u8FEA\u65AF 715.9s \u8840\u91CF\u89C1\u5E95\uFF08\u5747 9/9 \u573A\uFF09\uFF0C720.2/727.0s \u4E3A\u4E24 actor \u6700\u540E\u4E8B\u4EF6\u3002",
+      "claim": "p4 P4 \u5361\u5965\u65AF\u4E0E\u827E\u514B\u65AF\u8FEA\u65AF starts at 428.8s (median anchor): _rsv_49890_-1_4_0_0_SE2DC5B04_EE2DC5B04\uFF0849890\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 427.9\u2013429.3s\uFF1B\u6F0F\u8BFB\u7531 50516 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 4185\u20134287ms\u3002",
       "sources": [
         "dmad"
       ],
       "metrics": {
-        "anchorMedianMs": 428802,
-        "eventCount": 122,
-        "syncPointCount": 23
+        "anchorMedianMs": 428758,
+        "eventCount": 123,
+        "syncPointCount": 16
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p5 P5 \u51EF\u592B\u5361\u4E0E\u65B0\u751F\u827E\u514B\u65AF\u8FEA\u65AF starts at 730.2s (median anchor): \u51EF\u592B\u5361(18475) 724.2s \u51FA\u73B0\u3001\u4EE5 49884 Kefka Says \u9996\u4E2A\u8BFB\u6761\uFF08729.4s \u9996\u8BFB\uFF0C9/9 \u573A\uFF09\u5F00\u6BB5\uFF1B10s \u540E\u65B0\u751F\u827E\u514B\u65AF\u8FEA\u65AF(19510) 739.4s \u8BFB 47892 Grand Cross\uFF0C\u4E24\u8005\u540C\u6BB5\u3002\u6BB5\u5185 50173 Enhanced Thrill Of War II\uFF08738.4s\uFF09\u300147776/47777 \u5288\u556A\u556A\u66B4\u96F7\u300147764/47768 \u7384\u4E4E\u4E4E\u9B54\u6CD5/\u6269\u5927\u5927\u51B0\u5C01\uFF08\u4E0E P1 \u540C\u540D\u673A\u5236\uFF0C\u7531 18475 \u590D\u8BFB\uFF09\u300147892 Grand Cross\uFF08740.2/754.3/769.2s\uFF09\u300147902/47903/47904/47905\u300150066\u201350070/50081/50082\uFF08785s \u8D77 Neo Exdeath \u5206\u8EAB 2000031 \u7B49\u96C6\u4F53\u8BFB Edge of Death/White/Black Antilight\uFF0C\u662F\u540C\u6BB5\u5206\u8EAB\u7FA4\uFF09\u300147900/47901\u300147780 \u9B54\u6CD5\u50A8\u5B58\u300147897/47899\u300150654\u300147895\u300149738 \u6251\u817E\u817E\u7A76\u6781\uFF08813.4s\uFF09\u300147896/47898\u300147906/47907\u300147765\u300147781 \u9B54\u6CD5\u653E\u51FA\u300147894\u300147908/47909\uFF1B\u51EF\u592B\u5361(18475) lastMs=864.8s\uFF0C\u5206\u8EAB\u5728 839.8s \u524D\u7ED3\u675F\u3002",
+      "claim": "p5 P5 \u51EF\u592B\u5361\u4E0E\u65B0\u751F\u827E\u514B\u65AF\u8FEA\u65AF starts at 730.2s (median anchor): _rsv_49884_-1_4_0_0_SE2DC5B04_EE2DC5B04\uFF0849884\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 729.4\u2013736.7s\uFF1B\u6F0F\u8BFB\u7531 47892 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 9944\u201310036ms\u3002",
       "sources": [
         "dmad"
       ],
       "metrics": {
         "anchorMedianMs": 730214,
-        "eventCount": 39,
+        "eventCount": 51,
         "syncPointCount": 8
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p6 P6 \u51EF\u592B\u5361\uFF08\u7A76\u6781\u8FDE\u53D1\uFF09 starts at 891.3s (median anchor): \u51EF\u592B\u5361(19511) 887.2s \u51FA\u73B0\uFF0C\u4EE5 47936 Ultima Repeater \u9996\u4E2A\u8BFB\u6761\uFF08890.3s \u9996\u8BFB\uFF0C9/9 \u573A\uFF09\u5F00\u6BB5\u81F3\u6218\u6597\u7ED3\u675F\u3002\u6BB5\u5185 47937\u300150770 unknown_c652\u300150771/50772/50773 \u9B54\u51FB\u300149471 \u6D2A\u6C34\u300149539 unknown_c183\u300147951\u300149769\u300147952\u300147953/47954/47955/47956/47957/47958\u300147938\u300149742/49743\u300147939/47940/47941\u300147946/47947\u300147931/47932/47933/47934/47935\u300147925/47926/47927/47928/47929\u300147930\u300150714 unknown_c61a\uFF081105.8s \u6536\u5C3E\uFF09\uFF1Bboss \u8840\u91CF\u5728 1101.4s \u89C1\u5E95\uFF084/9 \u573A\u6709\u8BB0\u5F55\uFF09\uFF0C\u6218\u6597 1108s \u7ED3\u675F\u3002",
+      "claim": "p5-end P5 \u51EF\u592B\u5361\u4E0E\u65B0\u751F\u827E\u514B\u65AF\u8FEA\u65AF \u00B7 \u9000\u573A starts at 857.2s (median anchor): \u4EC5\u5728 18475 \u4E0D\u53EF\u9009\u4E2D\u4E14\u540C\u5B9E\u4F8B\u8840\u91CF\u4F4E\u4E8E 25% \u65F6\u7ED3\u675F\u65E7\u6BB5\uFF1B\u6F0F\u91C7\u9000\u573A\u53EF\u7531\u4E0B\u4E00\u6BB5\u8BFB\u6761\u76F4\u63A5\u63A5\u7EED\u3002",
+      "sources": [
+        "dmad"
+      ],
+      "metrics": {
+        "anchorMedianMs": 857212,
+        "eventCount": 0,
+        "syncPointCount": 0
+      }
+    },
+    {
+      "kind": "phase-boundary",
+      "claim": "p6 P6 \u51EF\u592B\u5361\uFF08\u7A76\u6781\u8FDE\u53D1\uFF09 starts at 891.3s (median anchor): _rsv_47936_-1_4_0_0_SE2DC5B04_EE2DC5B04\uFF0847936\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 890.3\u2013897.8s\uFF1B\u6F0F\u8BFB\u7531 49471 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 16524\u201316587ms\u3002",
       "sources": [
         "dmad"
       ],
       "metrics": {
         "anchorMedianMs": 891309,
-        "eventCount": 166,
-        "syncPointCount": 17
+        "eventCount": 167,
+        "syncPointCount": 12
       }
     }
   ],
@@ -5804,156 +5904,6 @@
       "kind": "missing-data-id",
       "detail": "Boss \u0027Kefka\u0027 (gameID=19504) has no Lumina DataId mapping.",
       "currentDefault": "Omitted from schedule.targets rather than guessing DataId=0."
-    },
-    {
-      "id": "straddling-47771-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47771) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47774-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47774) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47768-3",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47768) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47771-2",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47771) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47774-2",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47774) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47768-4",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47768) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47776-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47776) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47777-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47777) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47776-2",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47776) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47777-2",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47777) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47775-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47775) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47775-2",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47775) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-49890-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event _rsv_49890_-1_4_0_0_SE2DC5B04_EE2DC5B04 (49890) is observed in different phases across logs (7/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47776-3",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47776) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47777-3",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47777) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47776-4",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47776) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47777-4",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47777) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47768-5",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47768) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47768-6",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47768) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47771-3",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47771) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47774-3",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47774) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47771-4",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47771) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47774-4",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 (47774) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47775-3",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47775) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-47775-4",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 (47775) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
     },
     {
       "id": "unconverged-p1-47793-1",
@@ -6112,58 +6062,100 @@
       "currentDefault": "Using median offset 91422ms."
     },
     {
+      "id": "unconverged-p4-49891-1",
+      "kind": "unconverged-timing",
+      "detail": "Event _rsv_49891_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=47530ms.",
+      "currentDefault": "Using median offset 45ms."
+    },
+    {
       "id": "unconverged-p4-47859-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47859_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=12746ms.",
-      "currentDefault": "Using median offset 41497ms."
+      "detail": "Event _rsv_47859_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=12739ms.",
+      "currentDefault": "Using median offset 41541ms."
     },
     {
       "id": "unconverged-p4-47860-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47860_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=12747ms.",
-      "currentDefault": "Using median offset 42525ms."
+      "detail": "Event _rsv_47860_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=12739ms.",
+      "currentDefault": "Using median offset 42568ms."
     },
     {
       "id": "unconverged-p4-47862-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47862_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=12722ms.",
-      "currentDefault": "Using median offset 68491ms."
+      "detail": "Event _rsv_47862_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=12730ms.",
+      "currentDefault": "Using median offset 68521ms."
     },
     {
       "id": "unconverged-p4-47861-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47861_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=12723ms.",
-      "currentDefault": "Using median offset 69517ms."
+      "detail": "Event _rsv_47861_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=12730ms.",
+      "currentDefault": "Using median offset 69547ms."
     },
     {
       "id": "unconverged-p4-47869-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47869_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=87316ms.",
-      "currentDefault": "Using median offset 58702ms."
+      "detail": "Event _rsv_47869_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=87311ms.",
+      "currentDefault": "Using median offset 58714ms."
     },
     {
       "id": "unconverged-p4-47846-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47846_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=32328ms.",
+      "detail": "Event _rsv_47846_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=32331ms.",
       "currentDefault": "Using median offset 142148ms."
     },
     {
       "id": "unconverged-p4-47847-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47847_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=31644ms.",
-      "currentDefault": "Using median offset 157252ms."
+      "detail": "Event _rsv_47847_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=31625ms.",
+      "currentDefault": "Using median offset 157278ms."
     },
     {
       "id": "unconverged-p4-47850-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47850_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=32325ms.",
+      "detail": "Event _rsv_47850_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=32328ms.",
       "currentDefault": "Using median offset 150591ms."
     },
     {
       "id": "unconverged-p4-47851-1",
       "kind": "unconverged-timing",
-      "detail": "Event _rsv_47851_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=31652ms.",
-      "currentDefault": "Using median offset 165678ms."
+      "detail": "Event _rsv_47851_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p4 has high timing variance sigma_t=31634ms.",
+      "currentDefault": "Using median offset 165703ms."
+    },
+    {
+      "id": "unconverged-p5-47776-1",
+      "kind": "unconverged-timing",
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=7059ms.",
+      "currentDefault": "Using median offset 9591ms."
+    },
+    {
+      "id": "unconverged-p5-47777-1",
+      "kind": "unconverged-timing",
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=7059ms.",
+      "currentDefault": "Using median offset 9591ms."
+    },
+    {
+      "id": "unconverged-p5-47768-1",
+      "kind": "unconverged-timing",
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=10301ms.",
+      "currentDefault": "Using median offset 9587ms."
+    },
+    {
+      "id": "unconverged-p5-47776-2",
+      "kind": "unconverged-timing",
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=7055ms.",
+      "currentDefault": "Using median offset 14576ms."
+    },
+    {
+      "id": "unconverged-p5-47777-2",
+      "kind": "unconverged-timing",
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=7055ms.",
+      "currentDefault": "Using median offset 14576ms."
+    },
+    {
+      "id": "unconverged-p5-47768-2",
+      "kind": "unconverged-timing",
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=10301ms.",
+      "currentDefault": "Using median offset 14579ms."
     },
     {
       "id": "unconverged-p5-47902-1",
@@ -6178,6 +6170,12 @@
       "currentDefault": "Using median offset 15114ms."
     },
     {
+      "id": "unconverged-p5-47775-1",
+      "kind": "unconverged-timing",
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=11093ms.",
+      "currentDefault": "Using median offset 24550ms."
+    },
+    {
       "id": "unconverged-p5-47903-1",
       "kind": "unconverged-timing",
       "detail": "Event _rsv_47903_-1_4_0_0_SE2DC5B04_EE2DC5B04 in p5 has high timing variance sigma_t=7470ms.",
@@ -6190,52 +6188,82 @@
       "currentDefault": "Using median offset 30041ms."
     },
     {
-      "id": "unconverged-p5-47776-5",
+      "id": "unconverged-p5-47771-1",
       "kind": "unconverged-timing",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=34429ms.",
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=23656ms.",
+      "currentDefault": "Using median offset 24550ms."
+    },
+    {
+      "id": "unconverged-p5-47774-1",
+      "kind": "unconverged-timing",
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=23656ms.",
+      "currentDefault": "Using median offset 24550ms."
+    },
+    {
+      "id": "unconverged-p5-47775-2",
+      "kind": "unconverged-timing",
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=11095ms.",
+      "currentDefault": "Using median offset 29550ms."
+    },
+    {
+      "id": "unconverged-p5-47771-2",
+      "kind": "unconverged-timing",
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=23664ms.",
+      "currentDefault": "Using median offset 29544ms."
+    },
+    {
+      "id": "unconverged-p5-47774-2",
+      "kind": "unconverged-timing",
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=23664ms.",
+      "currentDefault": "Using median offset 29544ms."
+    },
+    {
+      "id": "unconverged-p5-47776-3",
+      "kind": "unconverged-timing",
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=20321ms.",
       "currentDefault": "Using median offset 39730ms."
     },
     {
-      "id": "unconverged-p5-47777-5",
+      "id": "unconverged-p5-47777-3",
       "kind": "unconverged-timing",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=34429ms.",
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=20321ms.",
       "currentDefault": "Using median offset 39730ms."
     },
     {
-      "id": "unconverged-p5-47768-7",
+      "id": "unconverged-p5-47768-3",
       "kind": "unconverged-timing",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=33889ms.",
-      "currentDefault": "Using median offset 39695ms."
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=25836ms.",
+      "currentDefault": "Using median offset 39708ms."
     },
     {
-      "id": "unconverged-p5-47776-6",
+      "id": "unconverged-p5-47776-4",
       "kind": "unconverged-timing",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=34420ms.",
-      "currentDefault": "Using median offset 44718ms."
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=20316ms.",
+      "currentDefault": "Using median offset 44724ms."
     },
     {
-      "id": "unconverged-p5-47777-6",
+      "id": "unconverged-p5-47777-4",
       "kind": "unconverged-timing",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=34420ms.",
-      "currentDefault": "Using median offset 44718ms."
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=20316ms.",
+      "currentDefault": "Using median offset 44724ms."
     },
     {
-      "id": "unconverged-p5-47768-8",
+      "id": "unconverged-p5-47768-4",
       "kind": "unconverged-timing",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=33880ms.",
-      "currentDefault": "Using median offset 44680ms."
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=25840ms.",
+      "currentDefault": "Using median offset 44697ms."
     },
     {
-      "id": "unconverged-p5-47775-5",
+      "id": "unconverged-p5-47775-3",
       "kind": "unconverged-timing",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=38507ms.",
-      "currentDefault": "Using median offset 39672ms."
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=30421ms.",
+      "currentDefault": "Using median offset 73036ms."
     },
     {
-      "id": "unconverged-p5-47775-6",
+      "id": "unconverged-p5-47775-4",
       "kind": "unconverged-timing",
-      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=38509ms.",
-      "currentDefault": "Using median offset 44631ms."
+      "detail": "Event \u5288\u556A\u556A\u66B4\u96F7 in p5 has high timing variance sigma_t=30422ms.",
+      "currentDefault": "Using median offset 78027ms."
     },
     {
       "id": "unconverged-p5-47899-1",
@@ -6256,16 +6284,16 @@
       "currentDefault": "Using median offset 79080ms."
     },
     {
-      "id": "unconverged-p5-47768-9",
+      "id": "unconverged-p5-47768-5",
       "kind": "unconverged-timing",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=28488ms.",
-      "currentDefault": "Using median offset 100112ms."
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=21645ms.",
+      "currentDefault": "Using median offset 91063ms."
     },
     {
-      "id": "unconverged-p5-47768-10",
+      "id": "unconverged-p5-47768-6",
       "kind": "unconverged-timing",
-      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=28482ms.",
-      "currentDefault": "Using median offset 105110ms."
+      "detail": "Event \u6269\u5927\u5927\u51B0\u5C01 in p5 has high timing variance sigma_t=21644ms.",
+      "currentDefault": "Using median offset 96054ms."
     }
   ]
 }

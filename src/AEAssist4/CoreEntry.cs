@@ -16,7 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AEAssist4;
 
-// Core 入口点：两个 Initialize 重载（Loader 反射路径由 Dalamud 服务构造，Simulator 路径预注册服务集合），
+// Core 入口点：Initialize 重载（Loader 反射路径由 Dalamud 服务构造，Simulator 路径预注册服务集合），
 // 完成模块注册、窗口注册与生命周期绑定。
 public class CoreEntry : IDisposable
 {
@@ -124,7 +124,7 @@ public class CoreEntry : IDisposable
                 _ = _aoeRecorder.Start();
             }
 
-            CoreLogger.Info($"AEAssist4 initialized: {pluginInterface.Manifest.Name}, baseDir: {layout.RuntimeRoot}, coreDir: {layout.CoreDirectory}, logDir: {layout.LogDirectory}, buildUtc: {DescribeBuildUtc(layout.RuntimeRoot, pluginInterface.AssemblyLocation?.FullName)}");
+            CoreLogger.Info($"AEAssist4 initialized: {pluginInterface.Manifest.Name}, version: {provider.GetRequiredService<CoreVersionInfo>().DisplayText}, baseDir: {layout.RuntimeRoot}, coreDir: {layout.CoreDirectory}, logDir: {layout.LogDirectory}, buildUtc: {DescribeBuildUtc(layout.RuntimeRoot, pluginInterface.AssemblyLocation?.FullName)}");
         }
         catch
         {
@@ -183,12 +183,40 @@ public class CoreEntry : IDisposable
         IDutyState dutyState,
         IDtrBar dtrBar,
         string? runtimeRoot)
+        => Initialize(pluginInterface, commandManager, framework, clientState, playerState,
+            dataManager, textureProvider, log, objectTable, partyList, targetManager, condition,
+            jobGauges, chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState, dtrBar, runtimeRoot, releaseVersion: null);
+
+    // 新 Loader 传入实际选中或恢复的发布版本；旧 Loader 和模拟器仍可只用构建信息。
+    public static IDisposable Initialize(
+        IDalamudPluginInterface pluginInterface,
+        ICommandManager commandManager,
+        IFramework framework,
+        IClientState clientState,
+        IPlayerState playerState,
+        IDataManager dataManager,
+        ITextureProvider textureProvider,
+        IPluginLog log,
+        IObjectTable objectTable,
+        IPartyList partyList,
+        ITargetManager targetManager,
+        ICondition condition,
+        IJobGauges jobGauges,
+        IChatGui chatGui,
+        IToastGui toastGui,
+        IBuddyList buddyList,
+        IKeyState keyState,
+        IGameInteropProvider gameInteropProvider,
+        IDutyState dutyState,
+        IDtrBar dtrBar,
+        string? runtimeRoot,
+        string? releaseVersion)
     {
         var host = new DalamudServiceHost(pluginInterface, commandManager, framework,
             clientState, playerState, dataManager, textureProvider, log,
             objectTable, partyList, targetManager, condition, jobGauges,
             chatGui, toastGui, buddyList, keyState, gameInteropProvider, dutyState, dtrBar);
-        var provider = ServiceRegistrar.Build(host, runtimeRoot);
+        var provider = ServiceRegistrar.Build(host, runtimeRoot, releaseVersion);
         return new CoreEntry(provider, startOnlineData: true);
     }
 
