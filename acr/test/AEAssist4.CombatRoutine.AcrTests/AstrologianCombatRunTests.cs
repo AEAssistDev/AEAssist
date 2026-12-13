@@ -53,6 +53,7 @@ public sealed class AstrologianCombatRunTests
     private const uint BalanceStatus = 3887;
     private const uint SpearStatus = 3889;
     private const uint EarthlyDominanceStatus = 1224;
+    private const uint GiantDominanceStatus = 1248;
     private const uint SuntouchedStatus = 3895;
 
     [Fact]
@@ -344,6 +345,7 @@ public sealed class AstrologianCombatRunTests
             "mit.party.collective_unconscious",
             "mit.party.neutral_sect",
             "mit.party.macrocosmos",
+            "ast.detonate_star",
             "mit.party.earthly_star",
             "mit.ally.exaltation",
             "mit.ally.celestial_intersection",
@@ -388,7 +390,27 @@ public sealed class AstrologianCombatRunTests
         Assert.Equal("collective-unconscious", frozen.CommandHandlers["mit.party.collective_unconscious"](frame, emptyCtx).Intent.ActionKey.Value);
         Assert.Equal("neutral-sect", frozen.CommandHandlers["mit.party.neutral_sect"](frame, emptyCtx).Intent.ActionKey.Value);
         Assert.Equal("macrocosmos", frozen.CommandHandlers["mit.party.macrocosmos"](frame, emptyCtx).Intent.ActionKey.Value);
-        Assert.Equal("earthly-star", frozen.CommandHandlers["mit.party.earthly_star"](frame, emptyCtx).Intent.ActionKey.Value);
+        var place = frozen.CommandHandlers["mit.party.earthly_star"];
+        var detonate = frozen.CommandHandlers["ast.detonate_star"];
+        Assert.Equal(NamedCommandResult.Rejected, place(frame, emptyCtx));
+        Assert.Equal(NamedCommandResult.Rejected, detonate(frame, emptyCtx));
+        frame = WithStarTarget(frame);
+        var placed = place(frame, emptyCtx);
+        Assert.Equal("earthly-star", placed.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForLocation(new Vector3(8, 0, 0)), placed.Intent.Target);
+        var linked = new NamedCommandContext(0, default,
+            new Dictionary<string, SettingValue> { ["divination_star"] = SettingValue.FromBool(true) });
+        Assert.Equal(NamedCommandResult.Rejected, place(frame, linked));
+        foreach (var phase in new[] { EarthlyDominanceStatus, GiantDominanceStatus })
+        {
+            var active = frame with { Statuses = new[] { new StatusSnapshot(1, phase, 1, 9_000, 1) } };
+            Assert.Equal(NamedCommandResult.Rejected, place(active, linked));
+            if (phase == EarthlyDominanceStatus)
+                Assert.Equal(NamedCommandResult.Rejected, place(active, emptyCtx));
+            var manual = detonate(active, linked);
+            Assert.Equal("stellar-detonation", manual.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, manual.Intent.Target);
+        }
         Assert.Equal("exaltation", frozen.CommandHandlers["mit.ally.exaltation"](frame, emptyCtx).Intent.ActionKey.Value);
         Assert.Equal("celestial-intersection", frozen.CommandHandlers["mit.ally.celestial_intersection"](frame, emptyCtx).Intent.ActionKey.Value);
         Assert.Equal("surecast", frozen.CommandHandlers["util.anti_kb"](frame, emptyCtx).Intent.ActionKey.Value);
@@ -413,43 +435,202 @@ public sealed class AstrologianCombatRunTests
         Assert.True(div.SubmittedAtMs >= 10_000, $"Expected Divination to wait until allowed burst window at 10s, fired at {div.SubmittedAtMs}ms.");
     }
 
-    [Fact]
-    public void EarthlyStarDoesNotDetonatePrematurelyInEarthlyDominanceAndDetonatesWhenMatureOrCritical()
+    private static CombatFrame WithStarTarget(CombatFrame frame) => frame with
     {
-        var first = Ally(FirstAlly, 2, 70, 4, JobId.Paladin, JobRole.Tank);
-        var second = Ally(FirstAlly + 1, 3, 70, 5, JobId.Dragoon, JobRole.MeleeDps);
-        var third = Ally(FirstAlly + 2, 4, 72, 6, JobId.Bard, JobRole.RangedDps);
+        CurrentTarget = new(Enemy),
+        Entities = new[] { default(EntitySnapshot) with
+        {
+            ObjectId = Enemy, Category = CombatEntityCategory.Hostile, IsHostile = true,
+            IsDead = false, IsTargetable = true, PositionYalms = new Vector3(8, 0, 0)
+        } }
+    };
 
-        var immatureWorld = World(100, first, second, third);
-        // 放置地星刚 2 秒（剩余 18s，处于前 10s 未成熟阶段），将贵妇与天星冲日设为冷却。
-        immatureWorld.SetStatuses([
-            new StatusSnapshot(Enemy, CombustIIIStatus, immatureWorld.Player.ObjectId, 25_000, 1),
-            new StatusSnapshot(immatureWorld.Player.ObjectId, EarthlyDominanceStatus, immatureWorld.Player.ObjectId, 18_000, 1)
+    [Theory]
+    [InlineData(EarthlyDominanceStatus, 9_000, 70, false, false)]
+    [InlineData(EarthlyDominanceStatus, 9_000, 38, false, false)]
+    [InlineData(EarthlyDominanceStatus, 18_000, 38, false, false)]
+    [InlineData(GiantDominanceStatus, 8_000, 70, false, true)]
+    [InlineData(GiantDominanceStatus, 8_000, 38, true, false)]
+    public void StarDetonationRespectsPhaseAndDivinationMode(uint phase, long remaining, uint hp, bool linked, bool detonate)
+    {
+        var world = World(100, Ally(FirstAlly, 2, hp, 4), Ally(FirstAlly + 1, 3, hp, 5), Ally(FirstAlly + 2, 4, hp, 6));
+        world.SetStatuses([
+            new StatusSnapshot(Enemy, CombustIIIStatus, world.Player.ObjectId, 25_000, 1),
+            new StatusSnapshot(world.Player.ObjectId, phase, world.Player.ObjectId, remaining, 1)
         ]);
-        var immatureRun = Run(immatureWorld, 2_500);
-        // 天星冲日可能会放一次，但未成熟地星在常规 70% 血线下绝不能秒炸！
-        Assert.DoesNotContain(immatureRun, a => a.ActualId is StellarDetonationId or EarthlyStarId);
+        var run = Run(world, 5_000, linked: linked);
+        Assert.Equal(detonate, run.Any(a => a.ActualId == StellarDetonationId));
+    }
 
-        var matureWorld = World(100, first, second, third);
-        // 进入后 10s 巨星阶段（剩余 8s），常规群抬应引爆巨星。
-        matureWorld.SetStatuses([
-            new StatusSnapshot(Enemy, CombustIIIStatus, matureWorld.Player.ObjectId, 25_000, 1),
-            new StatusSnapshot(matureWorld.Player.ObjectId, EarthlyDominanceStatus, matureWorld.Player.ObjectId, 8_000, 1)
-        ]);
-        var matureRun = Run(matureWorld, 5_000);
-        Assert.Contains(matureRun, a => a.ActualId == StellarDetonationId);
+    [Fact]
+    public void LinkedStarWaitsForDivinationAndExpiresInsideTheBuffWithoutDetonation()
+    {
+        var world = World();
+        var timeline = new TimelineSchedule(90_000, [], [], [],
+            [new TimelineBurstWindow(20_000, 45_000, TimelineBurstMode.Allowed)]);
+        world.SetSchedule(new FightSchedule(timeline));
+        var run = Run(world, 42_000, timeline: new StaticCombatTimeline(timeline), linked: true);
+        var placed = Assert.Single(run, a => a.ActualId == EarthlyStarId).SubmittedAtMs;
+        var divination = Assert.Single(run, a => a.ActualId == DivinationId).SubmittedAtMs;
+        Assert.InRange(placed, 10_000L, divination - 1);
+        Assert.InRange(placed + 20_000, divination, divination + 19_999);
+        Assert.DoesNotContain(run, a => a.ActualId == StellarDetonationId);
+    }
 
-        var criticalWorld = World(
-            100,
-            Ally(FirstAlly, 2, 38, 4, JobId.Paladin, JobRole.Tank),
-            Ally(FirstAlly + 1, 3, 40, 5, JobId.Dragoon, JobRole.MeleeDps),
-            Ally(FirstAlly + 2, 4, 42, 6, JobId.Bard, JobRole.RangedDps));
-        criticalWorld.SetStatuses([
-            new StatusSnapshot(Enemy, CombustIIIStatus, criticalWorld.Player.ObjectId, 25_000, 1),
-            new StatusSnapshot(criticalWorld.Player.ObjectId, EarthlyDominanceStatus, criticalWorld.Player.ObjectId, 18_000, 1)
-        ]);
-        var criticalRun = Run(criticalWorld, 5_000);
-        Assert.Contains(criticalRun, a => a.ActualId == StellarDetonationId);
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LinkedStarFollowsBurstToggleAndPrecedesOpener(bool burstEnabled)
+    {
+        var run = Run(World(), 25_000, burstEnabled: burstEnabled, linked: true);
+        Assert.DoesNotContain(run, a => a.ActualId == StellarDetonationId);
+        if (!burstEnabled)
+        {
+            Assert.DoesNotContain(run, a => a.ActualId is EarthlyStarId or DivinationId);
+            return;
+        }
+        var placed = Assert.Single(run, a => a.ActualId == EarthlyStarId);
+        var divination = Assert.Single(run, a => a.ActualId == DivinationId);
+        Assert.True(placed.SubmittedAtMs < divination.SubmittedAtMs);
+        Assert.True(placed.SubmittedAtMs + 20_000 >= divination.SubmittedAtMs);
+    }
+
+    [Fact]
+    public void CountdownPlacesStarBeforePullAndReservesTheNextOneForSecondDivination()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 8_000 });
+        var self = Self();
+        var enemy = Hostile(Enemy, 3, dummy: true);
+        world.SetEntities([self with { Snapshot = self.Snapshot with { InCombat = false } },
+            enemy with { Snapshot = enemy.Snapshot with { InCombat = false } }]);
+        InRotation(world, mitigate: false, heal: true, (host, combat, _) =>
+        {
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+            var stars = new HashSet<long>();
+            var buffs = new HashSet<long>();
+            for (var elapsed = -8_000; elapsed < 145_000; elapsed += 100)
+            {
+                world.Advance(100);
+                if (elapsed == 0)
+                    world.SetEntities([self, enemy]);
+                world.SetEncounter(world.Encounter with
+                {
+                    InCombat = elapsed >= 0,
+                    CountdownRemainingMs = elapsed < 0 ? -elapsed : null,
+                    CombatElapsedMs = elapsed >= 0 ? elapsed : null
+                });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+                foreach (var attempt in combat.Snapshot.Attempts)
+                {
+                    if (attempt.State != ActionAttemptState.Confirmed)
+                        continue;
+                    if (attempt.ActualId == EarthlyStarId)
+                        stars.Add(attempt.SubmittedAtMs);
+                    if (attempt.ActualId == DivinationId)
+                        buffs.Add(attempt.SubmittedAtMs);
+                    Assert.NotEqual(StellarDetonationId, attempt.ActualId);
+                }
+            }
+            Assert.Equal(2, stars.Count);
+            Assert.Equal(2, buffs.Count);
+            Assert.InRange(buffs.Min() - stars.Min(), 8_000L, 13_000L);
+            Assert.InRange(buffs.Max() - stars.Max(), 7_000L, 13_000L);
+            return true;
+        }, linked: true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrashStarRequiresContinuousPlayerStandstillEvenWhenChangingTargets(bool groupHealing)
+    {
+        InRotation(World(), mitigate: false, heal: groupHealing, (_, combat, rotation) =>
+        {
+            var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var frame = WithStarTarget(default(CombatFrame) with
+            {
+                Player = default(PlayerSnapshot) with
+                {
+                    ObjectId = 1, JobId = JobId.Astrologian, Level = 100, IsDead = false,
+                    PositionYalms = Vector3.Zero, CurrentHp = 100, MaxHp = 100
+                },
+                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 60_000 },
+                Party = groupHealing ? new[] { Ally(20, 2, 60, 3), Ally(21, 3, 60, 4), Ally(22, 4, 60, 5) } : Array.Empty<PartyMemberSnapshot>(),
+                ActionStates = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId == EarthlyStarId)
+                    .Select(e => default(ActionStateSnapshot) with
+                    {
+                        ActionKey = e.Key, Availability = Availability.Available, CanonicalId = e.CanonicalId,
+                        ResolvedId = e.CanonicalId, IsUnlocked = true, IsUsable = true
+                    }).ToArray()
+            });
+            var enemy = frame.Entities.Span[0];
+            bool Places(long ms, bool moving, ulong id = Enemy, bool boss = false, bool dummy = false)
+            {
+                var sample = frame with
+                {
+                    Header = new(ms, 1, 1),
+                    Player = frame.Player with { IsMoving = moving },
+                    CurrentTarget = new(id),
+                    Entities = new[] { enemy with { ObjectId = id, IsBoss = boss, IsDummy = dummy, IsMoving = true } }
+                };
+                var result = rotation.Resolve(sample, ogcd, combat.Snapshot.Epoch);
+                return result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey.Value == "earthly-star";
+            }
+
+            Assert.False(Places(100, true));
+            Assert.False(Places(200, false));
+            Assert.False(Places(1_699, false));
+            Assert.False(Places(1_700, true));
+            Assert.False(Places(1_800, false));
+            Assert.False(Places(3_299, false, Enemy + 1));
+            Assert.True(Places(3_300, false, Enemy + 1));
+            Assert.False(Places(3_301, true));
+            Assert.True(Places(3_302, true, boss: true));
+            Assert.True(Places(3_303, true, dummy: true));
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StarPrepullUsesCurrentHostileAndWaitsUntilFiveAndAHalfSeconds()
+    {
+        InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var pull = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Always).Key;
+            var frame = WithStarTarget(default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = default(PlayerSnapshot) with
+                {
+                    ObjectId = 1, JobId = JobId.Astrologian, Level = 100, IsDead = false, PositionYalms = Vector3.Zero
+                },
+                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 6_000 },
+                ActionStates = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is DivinationId or EarthlyStarId)
+                    .Select(e => default(ActionStateSnapshot) with
+                    {
+                        ActionKey = e.Key, Availability = Availability.Available, CanonicalId = e.CanonicalId,
+                        ResolvedId = e.CanonicalId, IsUnlocked = true, IsUsable = true, CooldownRemainingMs = 0
+                    }).ToArray()
+            });
+            var epoch = combat.Snapshot.Epoch;
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, pull, epoch).Outcome);
+            frame = frame with { Header = new(1_000, 1, 1), Encounter = frame.Encounter with { CountdownRemainingMs = 5_500 } };
+            frame = frame with
+            {
+                Player = frame.Player with { IsMoving = true },
+                Entities = new[] { frame.Entities.Span[0] with { IsBoss = false, IsDummy = false } }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame with { CurrentTarget = default }, pull, epoch).Outcome);
+            var placed = rotation.Resolve(frame, pull, epoch);
+            Assert.Equal("earthly-star", placed.Intent.ActionKey.Value);
+            Assert.True(placed.Intent.PrePull);
+            Assert.Equal(ActionTarget.ForLocation(new Vector3(8, 0, 0)), placed.Intent.Target);
+            return true;
+        }, linked: true);
     }
 
     [Fact]
@@ -520,11 +701,13 @@ public sealed class AstrologianCombatRunTests
         });
     }
 
-    [Fact]
-    public void TimelineFightEndSkipsDotAndDetonatesEarthlyStar()
+    [Theory]
+    [InlineData(EarthlyDominanceStatus, false)]
+    [InlineData(GiantDominanceStatus, true)]
+    public void TimelineFightEndSkipsDotAndOnlyDetonatesMatureStar(uint phase, bool detonate)
     {
         var world = World();
-        world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, EarthlyDominanceStatus, world.Player.ObjectId, 15_000, 1)]);
+        world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, phase, world.Player.ObjectId, 9_000, 1)]);
         var timeline = new TimelineSchedule(
             2_000,
             [],
@@ -536,7 +719,7 @@ public sealed class AstrologianCombatRunTests
         var run = Run(world, 2_000, timeline: new StaticCombatTimeline(timeline));
 
         Assert.DoesNotContain(run, a => a.ActualId == CombustIIIId);
-        Assert.Contains(run, a => a.ActualId == StellarDetonationId);
+        Assert.Equal(detonate, run.Any(a => a.ActualId == StellarDetonationId));
     }
 
     [Fact]
@@ -592,7 +775,7 @@ public sealed class AstrologianCombatRunTests
     }
 
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true,
-        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null) =>
+        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null, bool linked = false) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
             App.Resolve<Configuration>().CombatRoutine.LucidDreamingMpThresholdPercent = lucidThreshold;
@@ -611,10 +794,10 @@ public sealed class AstrologianCombatRunTests
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        }, timeline);
+        }, timeline, linked);
 
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate, bool heal,
-        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null)
+        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null, bool linked = false)
     {
         var pack = JobCatalog.For(JobId.Astrologian)!;
         using var directory = new TemporaryDirectory();
@@ -650,6 +833,8 @@ public sealed class AstrologianCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             if (!heal)
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
+            if (linked)
+                Assert.True(ui.SetControl("divination_star", SettingValue.FromBool(true)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);

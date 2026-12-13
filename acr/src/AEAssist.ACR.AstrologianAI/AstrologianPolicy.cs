@@ -8,10 +8,12 @@ namespace AEAssist.ACR.AstrologianAI;
 /// <summary>先裁决治疗、驱散与减伤，再将空余 GCD 与能力技窗口交给输出及发卡策略（零分配）。</summary>
 internal sealed class AstrologianPolicy
 {
+    private const long TrashStandstillMs = 1_500;
     private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
     private long _lastObservedSampledAtMs = NeverMs;
+    private long? _stationarySinceMs;
     private long _combatStartSampledAtMs = NeverMs;
 
     public DecisionTraceRing Trace { get; } = new(24);
@@ -34,8 +36,39 @@ internal sealed class AstrologianPolicy
         _timeline.Refresh(_timelineSource);
     }
 
+    // 真机 1224 和 1248 各 10 秒。只有实测到长于 10 秒的连续状态时，才兼容模拟器的单段 20 秒计时。
+    private bool _combinedStarTimer;
+    private long? _giantRemainingMs;
+
+    private bool WaitOnTrash => _stationarySinceMs is not { } since || _lastObservedSampledAtMs - since < TrashStandstillMs;
+
+    private AstrologianStar Star(ICallbackContext context) =>
+        new(context.ReadBool(AstrologianSettings.DivinationStar), _giantRemainingMs, WaitOnTrash);
+
+    public NamedCommandResult PlaceOrDetonateStar(ICombatFrame frame, INamedCommandContext context)
+    {
+        ObserveFrame(frame);
+        return AstrologianCommands.MitPartyEarthlyStar(frame, context, WaitOnTrash);
+    }
+
+    public ResolverResult Countdown(ICombatFrame frame, IResolverContext context)
+    {
+        var countdown = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs ?? 0;
+        if (countdown is <= 0 or > 10_000 || frame.Encounter.InCombat == true
+            || !context.ReadBool(AstrologianSettings.DivinationStar))
+            return ResolverResult.NoDecision;
+
+        ObserveFrame(frame);
+        var cooldown = FrameQuery.Action(frame, Divination.Key)?.CooldownRemainingMs ?? 0;
+        return AstrologianStar.Preplace(frame, _timeline, 0, Math.Max(AstrologianDamage.OpenerDivinationMs, cooldown - countdown), countdown)
+            ?? ResolverResult.NoDecision;
+    }
+
     public void Reset()
     {
+        _stationarySinceMs = null;
+        _combinedStarTimer = false;
+        _giantRemainingMs = null;
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
@@ -60,6 +93,12 @@ internal sealed class AstrologianPolicy
         if (_lastObservedSampledAtMs == sampledAtMs)
             return;
 
+        // 只跟踪玩家自身，切换目标不影响计时。移动、死亡或无法确认静止时重新计时。
+        if (frame.Player.IsMoving != false || frame.Player.IsDead == true)
+            _stationarySinceMs = null;
+        else if (_stationarySinceMs is null || sampledAtMs < _lastObservedSampledAtMs)
+            _stationarySinceMs = sampledAtMs;
+
         _lastObservedSampledAtMs = sampledAtMs;
         _timeline.Refresh(_timelineSource);
         if (frame.Encounter.InCombat == true)
@@ -71,6 +110,11 @@ internal sealed class AstrologianPolicy
         {
             _combatStartSampledAtMs = NeverMs;
         }
+
+        var earthly = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, EarthlyDominanceStatus);
+        _combinedStarTimer = earthly > EarthlyDominanceDurationMs || (_combinedStarTimer && earthly > 0);
+        _giantRemainingMs = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, GiantDominanceStatus)
+            ?? (_combinedStarTimer && earthly <= GiantDominanceDurationMs ? earthly : null);
 
         var gauge = frame.JobGauge?.Astrologian;
         Card1 = gauge?.Card1 ?? AstrologianCard.None;
@@ -103,10 +147,11 @@ internal sealed class AstrologianPolicy
             return ResolverResult.NoDecision;
 
         var allies = new AstrologianParty(frame);
+        var star = Star(context);
         var heal = context.ReadBool(AstrologianSettings.Heal);
         var timelineNowMs = GetTimelineNowMs(frame);
 
-        if (frame.ExecutionWindow.CanSubmitOgcd && AstrologianHealing.Ogcd(frame, allies, heal, _timeline, timelineNowMs) is not null)
+        if (frame.ExecutionWindow.CanSubmitOgcd && AstrologianHealing.Ogcd(frame, allies, heal, star, _timeline, timelineNowMs) is not null)
             return ResolverResult.NoDecision;
         if (heal && AstrologianHealing.Gcd(frame, allies, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
@@ -120,10 +165,10 @@ internal sealed class AstrologianPolicy
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (AstrologianHealing.Ogcd(frame, allies, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (AstrologianHealing.Ogcd(frame, allies, heal, star, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
-            if (AstrologianDamage.Ogcd(frame, level, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
+            if (AstrologianDamage.Ogcd(frame, star, level, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
                 return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
         }
 
@@ -138,8 +183,9 @@ internal sealed class AstrologianPolicy
 
         var allies = new AstrologianParty(frame);
         var timelineNowMs = GetTimelineNowMs(frame);
-        var result = AstrologianHealing.Ogcd(frame, allies, context.ReadBool(AstrologianSettings.Heal), _timeline, timelineNowMs)
-            ?? AstrologianDamage.Ogcd(frame, level, _timeline, timelineNowMs);
+        var star = Star(context);
+        var result = AstrologianHealing.Ogcd(frame, allies, context.ReadBool(AstrologianSettings.Heal), star, _timeline, timelineNowMs)
+            ?? AstrologianDamage.Ogcd(frame, star, level, _timeline, timelineNowMs);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "ast-ogcd", result.Intent.ActionKey);
         return result;

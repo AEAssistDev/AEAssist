@@ -1,4 +1,3 @@
-using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.AstrologianAI.AstrologianPolicy;
@@ -91,6 +90,7 @@ internal static class AstrologianHealing
         ICombatFrame frame,
         in AstrologianParty party,
         bool heal,
+        AstrologianStar star,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
@@ -126,8 +126,7 @@ internal static class AstrologianHealing
                 return IntentBuild.Ogcd(MinorArcana.Key, target: ActionTarget.Self);
             if (Ready(frame, CelestialOpposition))
                 return IntentBuild.Ogcd(CelestialOpposition.Key, target: ActionTarget.Self);
-            // 地星未成熟（前 10s）仅在危急血线急救，常规群抬绝不秒炸小地星。
-            if (TryDetonateEarthlyStar(frame, allowImmatureEmergency: emergencyGroup) is { } detonate)
+            if (star.TryDetonate(frame) is { } detonate)
                 return detonate;
             if (TryDetonateHoroscope(frame, hurt, heavyHurt > 0 || emergencyGroup) is { } detonateHoroscope)
                 return detonateHoroscope;
@@ -150,12 +149,8 @@ internal static class AstrologianHealing
             {
                 if (CanActivateHoroscope(frame))
                     return IntentBuild.Ogcd(Horoscope.Key, target: ActionTarget.Self);
-                if (CanPlaceEarthlyStar(frame)
-                    && party.BestCenter(EarthlyStarRadius, GroupAbilityHp, GroupSize) is { Position: { } starPos }
-                    && Geometry.IsFinite(starPos))
-                {
+                if (!star.Linked && AstrologianStar.CanPlace(frame) && AstrologianStar.TargetPosition(frame, star.WaitOnTrash) is { } starPos)
                     return IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(starPos));
-                }
             }
         }
 
@@ -172,13 +167,10 @@ internal static class AstrologianHealing
                 return IntentBuild.Ogcd(CelestialIntersection.Key, target: injured.Target(frame));
         }
 
-        // 即使全队满血，若时间轴显示 12 秒内有团伤且地星尚未放置，提前预放地星蓄力成巨星。
-        if (heal && incomingParty && partyImpactMs is >= 3_500 and <= 12_000 && CanPlaceEarthlyStar(frame))
-        {
-            var starTarget = party.BestCenter(EarthlyStarRadius, 100, 1)?.Position ?? frame.Player.PositionYalms;
-            if (starTarget is { } starPos && Geometry.IsFinite(starPos))
-                return IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(starPos));
-        }
+        // 普通模式下可为团伤预放，所有地星都落在当前敌人脚下。
+        if (heal && !star.Linked && incomingParty && partyImpactMs is >= 3_500 and <= 12_000
+            && AstrologianStar.CanPlace(frame) && AstrologianStar.TargetPosition(frame, star.WaitOnTrash) is { } ground)
+            return IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(ground));
 
         // 死刑前瞻单保：敌方读条或时间轴死刑在 4.5s 内落地时，先给目标坦克挂擢升/交错。
         if (mitigate
@@ -261,42 +253,6 @@ internal static class AstrologianHealing
     {
         var self = frame.Player.ObjectId;
         return HasStatus(frame, self, EarthlyDominanceStatus) || HasStatus(frame, self, GiantDominanceStatus);
-    }
-
-    internal static bool IsGiantStarMature(ICombatFrame frame)
-    {
-        var self = frame.Player.ObjectId;
-        if (HasStatus(frame, self, GiantDominanceStatus))
-            return true;
-
-        var earthlyRemaining = FrameQuery.OwnedStatusRemaining(frame, self, EarthlyDominanceStatus);
-        return earthlyRemaining is <= GiantDominanceDurationMs;
-    }
-
-    internal static bool CanPlaceEarthlyStar(ICombatFrame frame) =>
-        Ready(frame, EarthlyStar)
-        && !HasStarStatus(frame)
-        && FrameQuery.Action(frame, EarthlyStar.Key)?.ResolvedId == EarthlyStar.CanonicalId;
-
-    internal static ResolverResult? TryDetonateEarthlyStar(ICombatFrame frame, bool allowImmatureEmergency = true)
-    {
-        var self = frame.Player.ObjectId;
-        if (!HasStatus(frame, self, EarthlyDominanceStatus) && !HasStatus(frame, self, GiantDominanceStatus))
-            return null;
-
-        if (!allowImmatureEmergency && !IsGiantStarMature(frame))
-            return null;
-
-        if (Ready(frame, StellarDetonation))
-            return IntentBuild.Ogcd(StellarDetonation.Key, target: ActionTarget.Self);
-
-        if (ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, EarthlyStar.Key), EarthlyStar, frame.AoeDisabled, out var resolved)
-            && resolved == StellarDetonationId)
-        {
-            return IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.Self);
-        }
-
-        return null;
     }
 
     private static bool CanActivateHoroscope(ICombatFrame frame)

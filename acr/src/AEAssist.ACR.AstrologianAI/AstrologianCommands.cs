@@ -24,9 +24,14 @@ internal static class AstrologianCommands
         UsageExample: "context.InvokeCommand(\"mit.party.macrocosmos\");");
 
     public static readonly CommandSpec SpecEarthlyStar = new(
-        "Place Earthly Star at the player position, or detonate it via Stellar Detonation when active.",
+        "Place Earthly Star at the current enemy or trigger a mature star outside Divination-linked mode.",
         Category: "mitigation",
         UsageExample: "context.InvokeCommand(\"mit.party.earthly_star\");");
+
+    public static readonly CommandSpec SpecDetonateStar = new(
+        "Detonate an existing Earthly Star in either phase. Never places a new star.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"ast.detonate_star\");");
 
     public static readonly CommandSpec SpecExaltation = new(
         "Apply Exaltation single-target mitigation and delayed heal to the current ally or lowest tank.",
@@ -61,36 +66,36 @@ internal static class AstrologianCommands
         return NamedCommandResult.Execute(IntentBuild.Gcd(Macrocosmos.Key, target: ActionTarget.Self).Intent);
     }
 
-    public static NamedCommandResult MitPartyEarthlyStar(ICombatFrame frame, INamedCommandContext context)
+    public static NamedCommandResult MitPartyEarthlyStar(ICombatFrame frame, INamedCommandContext context, bool waitOnTrash)
     {
         if (!AstrologianPolicy.TryLevel(frame, out _))
             return NamedCommandResult.Rejected;
 
-        var self = frame.Player.ObjectId;
-        var hasStar = AstrologianPolicy.HasStatus(frame, self, EarthlyDominanceStatus)
-            || AstrologianPolicy.HasStatus(frame, self, GiantDominanceStatus);
-
-        if (hasStar)
-        {
-            if (ActionReadyQuery.IsOffCooldownForCommand(frame, StellarDetonation))
-                return NamedCommandResult.Execute(IntentBuild.Ogcd(StellarDetonation.Key, target: ActionTarget.Self).Intent);
-            if (FrameQuery.Action(frame, EarthlyStar.Key) is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: StellarDetonationId }
-                && !frame.AoeDisabled)
-            {
-                return NamedCommandResult.Execute(IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.Self).Intent);
-            }
+        if (context.TryGetSetting(AstrologianSettings.DivinationStar, out _) && context.ReadBool(AstrologianSettings.DivinationStar))
             return NamedCommandResult.Rejected;
-        }
+        if (AstrologianHealing.HasStarStatus(frame))
+            return AstrologianPolicy.HasStatus(frame, frame.Player.ObjectId, GiantDominanceStatus)
+                ? DetonateStar(frame, context) : NamedCommandResult.Rejected;
 
         if (!ActionReadyQuery.IsOffCooldownForCommand(frame, EarthlyStar)
             || FrameQuery.Action(frame, EarthlyStar.Key)?.ResolvedId != EarthlyStar.CanonicalId
-            || frame.Player.PositionYalms is not { } pos
-            || !Geometry.IsFinite(pos))
-        {
+            || AstrologianStar.TargetPosition(frame, waitOnTrash) is not { } pos)
             return NamedCommandResult.Rejected;
-        }
 
         return NamedCommandResult.Execute(IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(pos)).Intent);
+    }
+
+    public static NamedCommandResult DetonateStar(ICombatFrame frame, INamedCommandContext context)
+    {
+        if (!AstrologianPolicy.TryLevel(frame, out _) || !AstrologianHealing.HasStarStatus(frame))
+            return NamedCommandResult.Rejected;
+
+        if (ActionReadyQuery.IsOffCooldownForCommand(frame, StellarDetonation))
+            return NamedCommandResult.Execute(IntentBuild.Ogcd(StellarDetonation.Key, target: ActionTarget.Self).Intent);
+        if (FrameQuery.Action(frame, EarthlyStar.Key)?.ResolvedId == StellarDetonationId
+            && ActionReadyQuery.IsOffCooldownForCommand(frame, EarthlyStar))
+            return NamedCommandResult.Execute(IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.Self).Intent);
+        return NamedCommandResult.Rejected;
     }
 
     public static NamedCommandResult MitAllyExaltation(ICombatFrame frame, INamedCommandContext context) =>
