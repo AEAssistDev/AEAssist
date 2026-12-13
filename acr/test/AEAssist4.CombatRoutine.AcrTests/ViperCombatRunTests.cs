@@ -446,6 +446,86 @@ public sealed class ViperCombatRunTests
             $"Expected Uncoiled Fury ({uncoiled.SubmittedAtMs}ms) to spend a coil before Serpent's Ire ({ire.SubmittedAtMs}ms).");
     }
 
+    private static ActionStateSnapshot ReadyState(ActionCatalogEntry entry) =>
+        default(ActionStateSnapshot) with
+        {
+            ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
+            ResolvedId = entry.CanonicalId, IsUnlocked = true, IsUsable = true, IsOffCooldown = true
+        };
+
+    private static CombatFrame FollowupFrame() => default(CombatFrame) with
+    {
+        Header = new(1_500, 10, 1),
+        Encounter = default(EncounterSnapshot) with { InCombat = true },
+        Player = default(PlayerSnapshot) with
+        {
+            JobId = JobId.Viper, IsDead = false, ObjectId = 1, Level = 100,
+            PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
+        },
+        CurrentTarget = new CurrentTargetSnapshot(Enemy),
+        Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot }
+    };
+
+    // Issue #5：即使快照仍将双牙标为可用，也不能在排队窗或 GCD 已停转时继续等它。
+    [Theory]
+    [InlineData(499, 2980, TwinfangBiteId, ViperDreadCombo.SwiftskinsCoil, HuntersCoilId)]
+    [InlineData(0, 2980, TwinbloodBiteId, ViperDreadCombo.None, SteelFangsId)]
+    [InlineData(0, 0, TwinfangBiteId, ViperDreadCombo.None, SteelFangsId)]
+    [InlineData(0, 0, TwinbloodThreshId, ViperDreadCombo.HuntersDen, SwiftskinsDenId)]
+    public void ReadyTwinFollowupCannotStallQueuedOrIdleGcd(int remaining, int duration, uint followup,
+        ViperDreadCombo combo, uint nextGcd)
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var actions = rotation.ActionCatalog.Entries;
+            var window = new CombatScheduler().CalculateWindow(new ExecutionHostState(1_500, 1, remaining, duration, 0, false, GcdCycle: 123));
+            Assert.True(window.CanSubmitGcd);
+            var frame = FollowupFrame() with
+            {
+                ExecutionWindow = window,
+                ActionStates = actions.Where(e => e.CanonicalId == followup || e.CanonicalId == nextGcd).Select(ReadyState).ToArray(),
+                JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null) { Viper = new(1, 10, 0, combo, ViperSerpentCombo.None) },
+            };
+            var result = rotation.Resolve(frame, gcd, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(actions.Single(e => e.CanonicalId == nextGcd).Key, result.Intent.ActionKey);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void LegacyDoesNotBlockTheNextGenerationWhenWeaveWindowCloses()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var actions = rotation.ActionCatalog.Entries;
+            var scheduler = new CombatScheduler();
+            var frame = FollowupFrame() with
+            {
+                ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(1_500, 1, 1_100, 1_680, 0, false)),
+                ActionStates = actions.Where(e => e.CanonicalId is FirstLegacyId or SecondGenerationId).Select(ReadyState).ToArray(),
+                Statuses = new[] { new StatusSnapshot(1, ReawakenedStatus, 1, 10_000, 1) },
+                JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null) { Viper = new(0, 0, 4, ViperDreadCombo.None, ViperSerpentCombo.FirstLegacy) },
+            };
+            Assert.True(frame.ExecutionWindow.CanSubmitOgcd);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, 1).Outcome);
+            Assert.Equal(actions.Single(e => e.CanonicalId == FirstLegacyId).Key, rotation.Resolve(frame, ogcd, 1).Intent.ActionKey);
+
+            var queued = frame with { ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(2_200, 1, 400, 1_680, 0, false)) };
+            Assert.True(queued.ExecutionWindow.CanSubmitGcd);
+            Assert.False(queued.ExecutionWindow.CanSubmitOgcd);
+            var result = rotation.Resolve(queued, gcd, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(actions.Single(e => e.CanonicalId == SecondGenerationId).Key, result.Intent.ActionKey);
+            return true;
+        });
+    }
+
     [Fact]
     public void SwiftskinsCoilAndDenPrioritizeTwinbloodWhenVenomStatusIsDelayed()
     {
@@ -459,13 +539,6 @@ public sealed class ViperCombatRunTests
             var twinbloodBiteKey = catalog.Single(e => e.CanonicalId == TwinbloodBiteId).Key;
             var twinbloodThreshKey = catalog.Single(e => e.CanonicalId == TwinbloodThreshId).Key;
 
-            static ActionStateSnapshot ReadyState(ActionCatalogEntry entry) =>
-                default(ActionStateSnapshot) with
-                {
-                    ActionKey = entry.Key, Availability = Availability.Available, CanonicalId = entry.CanonicalId,
-                    ResolvedId = entry.CanonicalId, IsUnlocked = true, IsUsable = true, IsOffCooldown = true
-                };
-
             var singleActionStates = catalog
                 .Where(e => e.CanonicalId is TwinfangBiteId or TwinbloodBiteId)
                 .Select(ReadyState)
@@ -475,18 +548,7 @@ public sealed class ViperCombatRunTests
                 .Select(ReadyState)
                 .ToArray();
 
-            var baseFrame = default(CombatFrame) with
-            {
-                Header = new(1_500, 10, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true },
-                Player = default(PlayerSnapshot) with
-                {
-                    JobId = JobId.Viper, IsDead = false, ObjectId = 1, Level = 100,
-                    PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
-                },
-                CurrentTarget = new CurrentTargetSnapshot(Enemy),
-                Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot }
-            };
+            var baseFrame = FollowupFrame();
 
             // 单体：第 2 段疾速盘蛇后 DreadCombo 已归零，且延迟状态下尚无威能 buff，仍应先打双牙乱击。
             var singleFrame = baseFrame with
