@@ -28,6 +28,9 @@ public sealed class TimelineInterpreter(
     private int[] _payloadCounts = [];
     private TimelineCondition[] _conditions = [];
     private TimelineTriggerAction[] _actions = [];
+    private TimelineNode[] _strategyNodes = [];
+    // 按策略节点存放进入时的阶段代次或历史水位；不保留任何帧切片。
+    private long[] _entryMarkers = [];
     private TimelineVariableDefinition[] _variables = [];
 
     // 运行状态：与 _kinds 同长，Publish/reset 时整体复位。
@@ -67,6 +70,15 @@ public sealed class TimelineInterpreter(
     /// <summary>当前 run 的 generation：随 <see cref="ResetRun"/> 递增，供 <see cref="RotationFactStore"/> 隔离跨战斗命名事实。</summary>
     public long RunGeneration => _runGeneration;
 
+    /// <summary>本帧仍在等待的限时作用域请求抑制爆发，不改用户开关和旧式爆发窗。</summary>
+    public bool ScopeHoldsBurst { get; private set; }
+    /// <summary>本场成功等到新动作确认的次数。</summary>
+    public int Confirmations { get; private set; }
+    /// <summary>本场因超时退出的作用域数，不计入成功确认。</summary>
+    public int ScopeTimeouts { get; private set; }
+    /// <summary>显式命令紧接确认节点、但在收到确认之前超时的次数（不计单纯等待职业循环）。</summary>
+    public int UnconfirmedCommands { get; private set; }
+
     /// <summary>装载一份发布：编译节点树、校验结构与规模、复位全部运行状态与变量。</summary>
     public TimelineRejectionReason Publish(TimelinePublication publication, PackageSessionKey currentSessionKey)
     {
@@ -96,6 +108,8 @@ public sealed class TimelineInterpreter(
         _payloadCounts = program.PayloadCounts;
         _conditions = program.Conditions;
         _actions = program.Actions;
+        _strategyNodes = program.StrategyNodes;
+        _entryMarkers = new long[_strategyNodes.Length];
         // 状态数组与派发缓冲一次分配到位：之后逐帧推进只做下标读写。
         _done = new bool[program.NodeCount];
         _cursor = new int[program.NodeCount];
@@ -167,6 +181,7 @@ public sealed class TimelineInterpreter(
             scriptHost.OnFrame(in frame);
         }
 
+        ScopeHoldsBurst = false;
         Advance(0, frame, frame.Header.SampledAtMs, scriptHost);
     }
 
@@ -206,18 +221,46 @@ public sealed class TimelineInterpreter(
 
         switch (_kinds[index])
         {
+            case NodeKind.Scope:
+            {
+                var slot = _payloadIndex[index];
+                var scope = (TimelineScopeNode)_strategyNodes[slot];
+                if (_deadlineMs[index] == Unset)
+                {
+                    _deadlineMs[index] = nowMs + scope.TimeoutMs;
+                    _entryMarkers[slot] = PhaseState.TransitionCount;
+                }
+                if (scope.PhaseBound && _entryMarkers[slot] != PhaseState.TransitionCount)
+                    return _done[index] = true;
+                if (nowMs >= _deadlineMs[index])
+                {
+                    var cursor = _cursor[index];
+                    if (cursor > 0 && scope.Children[cursor] is TimelineConfirmedNode
+                        && scope.Children[cursor - 1] is TimelineActionNode action
+                        && Array.Exists(action.Actions, static a => a is NamedCommandInvocationAction))
+                        UnconfirmedCommands++;
+                    ScopeTimeouts++;
+                    return _done[index] = true;
+                }
+                goto case NodeKind.Sequence;
+            }
             case NodeKind.Sequence:
             {
                 for (; _cursor[index] < _childCounts[index]; _cursor[index]++)
                 {
                     if (!Advance(Child(index, _cursor[index]), frame, nowMs, scriptHost))
+                    {
+                        if (_kinds[index] == NodeKind.Scope && ((TimelineScopeNode)_strategyNodes[_payloadIndex[index]]).HoldBurst)
+                            ScopeHoldsBurst = true;
                         return false;
+                    }
                 }
                 return _done[index] = true;
             }
 
             case NodeKind.Parallel:
             {
+                var inheritedHold = ScopeHoldsBurst;
                 for (var offset = 0; offset < _childCounts[index]; offset++)
                 {
                     var child = Child(index, offset);
@@ -227,7 +270,10 @@ public sealed class TimelineInterpreter(
                         continue;
                     // FirstWins：整体当场完成，其余分支不再推进（作废）。
                     if (_parallelModes[index] == TimelineParallelMode.FirstWins)
+                    {
+                        ScopeHoldsBurst = inheritedHold;
                         return _done[index] = true;
+                    }
                 }
                 for (var offset = 0; offset < _childCounts[index]; offset++)
                 {
@@ -260,6 +306,23 @@ public sealed class TimelineInterpreter(
                     }
                     _cursor[index]++;
                 }
+                return _done[index] = true;
+            }
+
+            case NodeKind.Confirmed:
+            {
+                var slot = _payloadIndex[index];
+                var history = frame.ExecutionHistory.Entries.Span;
+                if (_deadlineMs[index] == Unset)
+                {
+                    _deadlineMs[index] = nowMs;
+                    _entryMarkers[slot] = history.IsEmpty ? 0 : history[^1].Sequence;
+                    return false;
+                }
+                var key = ((TimelineConfirmedNode)_strategyNodes[slot]).ActionKey;
+                if (!HasConfirmed(history, key, frame.Player.ObjectId, _entryMarkers[slot], _deadlineMs[index]))
+                    return false;
+                Confirmations++;
                 return _done[index] = true;
             }
 
@@ -296,6 +359,26 @@ public sealed class TimelineInterpreter(
         }
     }
 
+    // 反查同一 attempt 的提交，避免旧请求的迟到确认、被拒、历史截断或重复终态造成误判。
+    private static bool HasConfirmed(ReadOnlySpan<ExecutionHistoryEntry> entries, ActionCatalogKey key,
+        ulong actor, long watermark, long enteredAtMs)
+    {
+        for (var i = entries.Length - 1; i >= 0 && entries[i].Sequence > watermark; i--)
+        {
+            ref readonly var terminal = ref entries[i];
+            if (terminal.State != ExecutionHistoryState.Confirmed || terminal.ActionKey != key || terminal.ActorObjectId != actor)
+                continue;
+            for (var j = i - 1; j >= 0 && entries[j].Sequence > watermark; j--)
+            {
+                ref readonly var start = ref entries[j];
+                if (start.State == ExecutionHistoryState.Submitted && start.AttemptId == terminal.AttemptId
+                    && start.ActorObjectId == actor && start.ActionKey == key && start.OccurredAtMs >= enteredAtMs)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     // 取某个复合节点的第 offset 个子节点：子节点在扁平数组里隔着各自的子树，要经 _childIndices 查。
     private int Child(int index, int offset) => _childIndices[_childStarts[index] + offset];
 
@@ -326,6 +409,8 @@ public sealed class TimelineInterpreter(
     {
         // 全部复位路径收口于此并递增 _runGeneration，使事实与树/变量保持同一 run 边界。
         _runGeneration++;
+        ScopeHoldsBurst = false;
+        Confirmations = ScopeTimeouts = UnconfirmedCommands = 0;
         _running = false;
         // 事实来源也属于这一次 run：run 结束后不再保留上一次的引用，下一次 run 只能读它自己被告知的那份。
         _facts = null;
@@ -370,7 +455,7 @@ public sealed class TimelineInterpreter(
     // ─────────────────────────── 编译 ───────────────────────────
     // 把节点树按 DFS 前序摊平。父节点写完立刻写它的整棵子树，所以子区间恒为 [index+1, SubtreeEnd[index])。
 
-    private enum NodeKind : byte { Sequence, Parallel, Loop, Wait, Delay, Action }
+    private enum NodeKind : byte { Sequence, Parallel, Loop, Wait, Delay, Action, Scope, Confirmed }
 
     private readonly record struct Program(
         NodeKind[] Kinds,
@@ -385,6 +470,7 @@ public sealed class TimelineInterpreter(
         int[] PayloadCounts,
         TimelineCondition[] Conditions,
         TimelineTriggerAction[] Actions,
+        TimelineNode[] StrategyNodes,
         int NodeCount,
         int ActionCount);
 
@@ -418,6 +504,7 @@ public sealed class TimelineInterpreter(
             builder.PayloadCounts.ToArray(),
             builder.Conditions.ToArray(),
             builder.Actions.ToArray(),
+            builder.StrategyNodes.ToArray(),
             builder.NodeCount,
             builder.ActionCount);
         return TimelineRejectionReason.None;
@@ -437,6 +524,7 @@ public sealed class TimelineInterpreter(
         public readonly List<int> PayloadCounts = [];
         public readonly List<TimelineCondition> Conditions = [];
         public readonly List<TimelineTriggerAction> Actions = [];
+        public readonly List<TimelineNode> StrategyNodes = [];
         public int NodeCount => Kinds.Count;
         public int ActionCount { get; private set; }
 
@@ -516,6 +604,23 @@ public sealed class TimelineInterpreter(
                     // _firedFrame 保证每帧最多一轮；没有就是作者写错了，装载期直接拒。
                     return loop.Times != 0 || HasBlockingLeaf(loopIndex);
 
+                case TimelineScopeNode scope:
+                    if (scope.TimeoutMs is <= 0 or > TimelineLimits.MaxDelayMs)
+                        return false;
+                    var scopeIndex = Reserve(NodeKind.Scope);
+                    PayloadIndex[scopeIndex] = StrategyNodes.Count;
+                    StrategyNodes.Add(scope);
+                    return EmitChildren(scopeIndex, scope.Children);
+
+                case TimelineConfirmedNode confirmed:
+                    if (string.IsNullOrWhiteSpace(confirmed.ActionKey.Value))
+                        return false;
+                    var confirmedIndex = Reserve(NodeKind.Confirmed);
+                    PayloadIndex[confirmedIndex] = StrategyNodes.Count;
+                    StrategyNodes.Add(confirmed);
+                    SubtreeEnds[confirmedIndex] = Kinds.Count;
+                    return true;
+
                 case TimelineWaitNode wait:
                     if (!TimelineConditionEvaluator.Validate(wait.Condition))
                         return false;
@@ -568,7 +673,7 @@ public sealed class TimelineInterpreter(
         private bool HasBlockingLeaf(int index)
         {
             for (var slot = index + 1; slot < SubtreeEnds[index]; slot++)
-                if (Kinds[slot] is NodeKind.Wait or NodeKind.Delay)
+                if (Kinds[slot] is NodeKind.Wait or NodeKind.Delay or NodeKind.Confirmed)
                     return true;
             return false;
         }

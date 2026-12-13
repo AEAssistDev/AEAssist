@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 4, "kind": "job", "acrId": "ai.mch", "encounterId": "m10s",
+  "id": "m10s-mch-prison", "title": "M10S 机工 · 水牢延后试点",
+  "variables": [{ "name": "delayPrison", "kind": "Bool", "default": true }],
+  "root": { "kind": "parallel", "mode": "WaitAll", "children": [
+    { "kind": "sequence", "children": [
+      { "kind": "mechanicWindow", "phaseId": "p1", "actionId": 46520, "anchor": "impact", "offsetMs": -6000, "widthMs": 1500 },
+      { "kind": "scope", "timeoutMs": 4000, "phaseBound": true, "children": [
+        { "kind": "action", "actions": [{ "kind": "command", "name": "mit.party.tactician" }] },
+        { "kind": "confirmed", "actionKey": "tactician" }
+      ] }
+    ] },
+    { "kind": "sequence", "children": [
+      { "kind": "mechanicWindow", "phaseId": "p3", "actionId": 46570, "anchor": "start", "offsetMs": -7000, "widthMs": 8000,
+        "when": { "kind": "variable", "name": "delayPrison", "op": "Equal", "value": true } },
+      { "kind": "scope", "timeoutMs": 70000, "children": [
+        { "kind": "confirmed", "actionKey": "hypercharge" },
+        { "kind": "mechanicWindow", "phaseId": "p3", "actionId": 46570, "anchor": "start", "offsetMs": -2000, "widthMs": 10000,
+          "when": { "kind": "all", "operands": [
+            { "kind": "variable", "name": "delayPrison", "op": "Equal", "value": true },
+            { "kind": "entity", "fact": "AnyTargetable", "dataId": 19292, "op": "Equal", "value": 1 }
+          ] } },
+        { "kind": "scope", "timeoutMs": 56000, "holdBurst": true, "children": [
+          { "kind": "delay", "durationMs": 10000 },
+          { "kind": "wait", "condition": { "kind": "entity", "fact": "AnyTargetable", "dataId": 19292, "op": "Equal", "value": 0 } }
+        ] }
+      ] }
+    ] }
+  ] }
+}

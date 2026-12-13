@@ -81,7 +81,7 @@ public static class TimelineDocumentValidator
     private static readonly string[] PhaseFacts =
         ["PhaseId", "PhaseElapsedMs"];
     private static readonly string[] EntityFacts =
-        ["Exists", "HpPercent", "HpPermille", "IsTargetable", "IsCasting", "CastActionId", "CastRemainingMs", "Count"];
+        ["Exists", "HpPercent", "HpPermille", "IsTargetable", "IsCasting", "CastActionId", "CastRemainingMs", "Count", "AnyTargetable"];
     private static readonly string[] StatusTargetScopes =
         ["player", "currentTarget", "boss", "anyParty"];
     private static readonly string[] BurstModes =
@@ -487,6 +487,21 @@ public static class TimelineDocumentValidator
                     throw new FormatException($"{origin}: an infinite loop needs at least one wait or delay.");
                 break;
 
+            case "scope":
+                EnsureOnlyProperties(node, origin, ["kind", "timeoutMs", "holdBurst", "phaseBound", "children"]);
+                RequireInt64(node, "timeoutMs", origin);
+                if (node.GetProperty("timeoutMs").GetInt64() is <= 0 or > MaxDelayMs)
+                    throw new FormatException($"{origin}: scope timeoutMs must be 1..{MaxDelayMs}.");
+                OptionalBoolean(node, "holdBurst", origin);
+                OptionalBoolean(node, "phaseBound", origin);
+                ValidateChildren(node, origin, depth);
+                break;
+
+            case "confirmed":
+                EnsureOnlyProperties(node, origin, ["kind", "actionKey"]);
+                RequireNonBlankString(node, "actionKey", origin);
+                break;
+
             case "wait":
                 if (!node.TryGetProperty("condition", out var condition))
                     throw new FormatException($"{origin}: wait condition is required.");
@@ -528,7 +543,7 @@ public static class TimelineDocumentValidator
     {
         if (node.TryGetProperty("kind", out var kindElement)
             && kindElement.ValueKind == JsonValueKind.String
-            && kindElement.GetString() is "wait" or "delay")
+            && kindElement.GetString() is "wait" or "delay" or "confirmed")
         {
             return true;
         }

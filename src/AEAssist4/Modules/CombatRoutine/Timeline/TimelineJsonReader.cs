@@ -73,6 +73,12 @@ internal static class TimelineJsonReader
                 return new TimelineLoopNode(element.GetProperty("times").GetInt32(), ParseChildren(element));
             case "wait":
                 return new TimelineWaitNode(ParseCondition(element.GetProperty("condition")));
+            case "scope":
+                return new TimelineScopeNode(element.GetProperty("timeoutMs").GetInt64(),
+                    element.TryGetProperty("holdBurst", out var hold) && hold.GetBoolean(),
+                    element.TryGetProperty("phaseBound", out var bound) && bound.GetBoolean(), ParseChildren(element));
+            case "confirmed":
+                return new TimelineConfirmedNode(new ActionCatalogKey(element.GetProperty("actionKey").GetString()!));
             case "delay":
                 return new TimelineDelayNode(element.GetProperty("durationMs").GetInt64());
             case "action":

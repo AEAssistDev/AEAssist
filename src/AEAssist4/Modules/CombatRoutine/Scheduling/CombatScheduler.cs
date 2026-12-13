@@ -105,6 +105,8 @@ public sealed class CombatScheduler
     internal long ActivePlanProgressSequence => _plan.ActivePlan?.ProgressSequence ?? 0;
     public ExecutionWindow LastWindow { get; private set; }
     public PriorityRequestHistory PriorityRequestHistory => _priority.History;
+    // 时间轴在本帧结算前读取账本，不能借用上帧回调已过期的切片。
+    internal ExecutionHistory TimelineHistory => _attempts.Snapshot();
     public ContractExecutionResult LastResult { get; private set; }
 
     // 最近一次包侧视图对应的帧（含窗口与两份历史），供帧间命名流程（UI/热键/timeline 触发）复用。

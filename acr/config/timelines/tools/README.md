@@ -93,6 +93,45 @@ foreach ($set in 'training','holdout','confirmation') {
 - `trigger.occurrence` 是当前阶段内第 N 次读条/判定（默认 1），与用于离线定位的 `start.occurrence` 区分。没有隐式定时兜底；`priority` 高者优先，同优先级按声明顺序。只在已确认的固定转场使用显式 `time`。备用边的 `entryOffsetMs` 是命中时目标阶段已流逝的时间，不是延迟执行；使用新字段需同步升级宿主和校验器。
 - 阶段数、`initialPhaseId` 由数组顺序推断（`phases[0]` 为初始阶段）。
 
+## 双轴试点：把职业决策绑定到副本机制
+
+副本轴描述发生的事；职业策略只描述本职业何时等待、何时放弃、如何响应。`generate-job` 仍然生成通用草案；`compose-job` 从人工审过的策略合成，**不会自动移植旧脚本**。下面命令只写工作区，不发布。新节点要求同步升级宿主和校验器。
+
+```powershell
+$tools = 'acr/config/timelines/tools'
+$out = 'artifacts/strategy'
+$cli = 'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll'
+$enc = 'acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json'
+# 可选：只统计本地导出，源数据与报告均不进仓库。默认七个场地，固定数据快照有预期计数。
+python -B "$tools/audit-legacy.py" --meta ../AEAssist3.CloudTriggerline.json --links ../AEAssist3.CloudTriggerlineLinkData.json --out "$out/legacy.json"
+python -B "$tools/test_audit_legacy.py"
+dotnet $cli audit-mechanics --encounter-file $enc --out "$out/audits/m10s.json"
+foreach ($job in 'mch','bard') {
+    dotnet $cli compose-job --encounter-file $enc --strategy "$tools/specs/savage/m10s.$job.strategy.json" --out "$out/m10s.$job.job.json"
+    if ($LASTEXITCODE) { throw 'compose-job failed' }
+    dotnet $cli validate --level=all --encounter $enc --job "$out/m10s.$job.job.json" --acr-dir Output/Debug/ACR --json "$out/$job.validation.json"
+    if ($LASTEXITCODE) { throw 'validation failed' }
+}
+```
+
+1. **旧需求与新机制分开盘点。** `audit-legacy.py` 只解析数据，不执行脚本、旧正则或自定义类型。按场地比较读条 ID 或名称；重复候选、无候选、复合表达式分别复核。仅名缺口用摘要定位；类型统计保留类型标识。死亡重置、死亡停用和显式团灭分开统计。`audit-mechanics` 只审查现有副本轴内可引用的事件；它没有缺口不等于覆盖了所有旧需求。新机制要先核对多场原始日志和客户端可观测性，不能按旧名称猜 ID。
+2. **先绑定再展开。** 在 v4 职业树中用 `mechanicWindow` 引用 `phaseId + actionId`，重复出现时必须加从 1 起的 `occurrence`（按阶段内起点、结算排序，同时同结算拒绝）。`anchor` 为 `start` 或 `impact`；`offsetMs` 可负，`widthMs` 必须正，最终窗口不能跨入上一阶段。每次副本轴更新都重编译并复核 `evidence.bindings` 的序号、事件、窗口、`skippable` 和 `encounterHash`。序号并不保证机制含义永不变化。
+3. **按动态阶段时钟判断。** 展开为 `PhaseId`、阶段内 `[fromMs, untilMs)` 与可选 `when` 同帧满足。窗口失效不补发，也不会让后继动作自动跳过等待；独立机制用并行分支，不串在可跳过的尾段后。`scope` 按进入帧起算 `timeoutMs`，到期或 `phaseBound` 换段时丢弃剩余子树，继续外层；成功后才应执行的动作必须放在作用域**内部**。`holdBurst` 仅在等待期间叠加禁用，不写玩家开关，不撤销已经发出的请求。显式跨段时省略 `phaseBound`，必须保留超时。
+4. **确认发生，不推断因果。** `confirmed` 等待进入后本人同一个 attempt 的 `Submitted → Confirmed` 和指定 `actionKey`，不认旧提交的迟到确认。调度结算晚于时间轴，通常下一帧才可见。它证明动作发生，不证明是哪条命令导致的。命令后紧跟确认并设超时；没有确认不能重发或当作成功。L5 区分独立纯阶段窗后首条作用域命令的派发接受、确认次数、未确认超时和抑制帧数。复杂树与复合守卫仍须专门的分支测试。
+
+### M10S 回归与证据边界
+
+[机工](specs/savage/m10s.mch.strategy.json) / [诗人](specs/savage/m10s.bard.strategy.json)：P1 在 46520 结算前请求职业团减。P3 以 46570 附近的阶段窗、`delayPrison`、本人新超荷或军神歌确认、实体 19292 可选中共同决定是否延后爆发。机工至少等待 10 秒再检查所有匹配实体均明确不可选；缺失不是不可选。诗人等 P4 第六次 44487 的预计起点前 1.5 秒。两者最长抑制 56 秒；外层也有期限。这里只是试点，不是完整战斗排程。
+
+```powershell
+# 仅在更新样本时重提取；先与已归档夹具比较，不从待测轴生成输入。
+python -B "$tools/extract-m10s-strategy.py" --cache-dir artifacts/timeline-gen/migration/m10s --out "$out/m10s-strategy.json"
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope acr -Class '*M10StrategyTests*'
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope host -Class '*TimelineStrategyScopeTests*'
+```
+
+通用 L5 用真实 ACR 做合成轨迹，但不生成水牢；`scopeHoldFrames=0` 不是水牢分支通过的证据。另取 [回放清单](specs/savage/m10s.replay.json) 的 9+15 场真实阶段读条、可选性边沿和玩家施法时间，用合成提交/确认驱动解释器。24 场并非每场都有这两个职业，未观测到动作按无证据处理。另测提前 20 秒、关开关、缺数据、过期、超时和脱战。上述检查不替代真机对实体 ID、命令来源、实际增益覆盖率与输出收益的验证。
+
 ## 一键（旧：不分阶段的机械生成）
 
 ```bash

@@ -29,6 +29,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     private bool _disposed;
     private string? _explicitTimelinesDirectory;
     private bool _timelineHoldsBurst;
+    private bool _scopeHoldsBurst;
     private PackageSessionKey _timelineOwner;
     private uint _lastTerritoryId;
     private TimelinePublication? _activeTimeline;
@@ -77,7 +78,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     public IReadOnlyList<string> CandidateNames => _timelineCandidateNames;
     public int CandidateCount => _timelineCandidates.Count;
     public string? ActiveTimelineName => _activeTimelineName;
-    public bool HoldsBurst => _timelineHoldsBurst;
+    public bool HoldsBurst => _timelineHoldsBurst || _scopeHoldsBurst;
 
     public string EffectiveTimelinesDirectory =>
         _explicitTimelinesDirectory
@@ -146,6 +147,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
             _timelineReloadRequested = false;
             DisposeTimelineScript();
             _timelineHoldsBurst = false;
+            _scopeHoldsBurst = false;
             _lastTerritoryId = frame.Header.TerritoryId;
             _timelineOwner = active.SessionKey;
             _appliedTimelineOverride = _timelineOverride;
@@ -187,6 +189,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         var run = timeline.RunGeneration;
         var scriptHost = _scriptHost;
         timeline.Tick(frame, active.Rotation.FactSource, scriptHost);
+        _scopeHoldsBurst = timeline.ScopeHoldsBurst;
         if (timeline.RunGeneration != run || timeline.RunGeneration != _lastObservedRunGeneration)
         {
             _timelineHoldsBurst = false;
@@ -259,6 +262,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         DisposeTimelineScript();
         _timelineOwner = default;
         _timelineHoldsBurst = false;
+        _scopeHoldsBurst = false;
         _timelineReloadRequested = false;
         _appliedTimelineOverride = null;
         _timelineOverride = null;

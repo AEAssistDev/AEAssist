@@ -407,6 +407,56 @@ public sealed class TimelineFiveLevelValidationTests
         }
     }
 
+    [Theory]
+    [InlineData(false, "mit.party.troubadour", null)]
+    [InlineData(true, "mit.party.troubadour", "L5-UNCONFIRMED-COMMAND")]
+    [InlineData(false, "bard.set_dot_mode", "L5-SCOPE-COMMAND")]
+    public void L5DistinguishesScopeDispatchFromObservedExecution(bool onCooldown, string command, string? failure)
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
+            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
+            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
+            // 行吟冷却中仍会接受请求，但无法出手；set_dot_mode 缺参数则直接拒绝。
+            var preUse = onCooldown ? """
+                {"kind":"sequence","children":[{"kind":"delay","durationMs":2000},
+                 {"kind":"action","actions":[{"kind":"command","name":"mit.party.troubadour"}]}]},
+                """ : "";
+            var strategy = $$"""
+                {"schemaVersion":4,"kind":"job","id":"scope-check","acrId":"ai.bard","encounterId":"valid-sim",
+                 "root":{"kind":"parallel","mode":"WaitAll","children":[{{preUse}}
+                   {"kind":"sequence","children":[
+                    {"kind":"mechanicWindow","phaseId":"p1","actionId":1001,"anchor":"start","widthMs":1000},
+                    {"kind":"scope","timeoutMs":4000,"children":[
+                        {"kind":"action","actions":[{"kind":"command","name":"{{command}}"}]},
+                        {"kind":"confirmed","actionKey":"troubadour"}]}]}]}
+                }
+                """;
+            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+            var report = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+            });
+            if (failure is not null)
+            {
+                Assert.Contains(report.Findings, f => f.Code == failure);
+                Assert.Equal(onCooldown ? 1 : 0, report.Metrics!["normal.acceptedScopeCommands"]);
+            }
+            else
+            {
+                Assert.True(report.Passed, report.Summary);
+                Assert.Equal(1, report.Metrics!["normal.acceptedScopeCommands"]);
+                Assert.Equal(1, report.Metrics["normal.confirmations"]);
+            }
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
     [Fact]
     public void L5DetectsFastKillStuckWaitAndBranchRegression()
     {

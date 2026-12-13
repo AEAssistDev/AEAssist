@@ -213,6 +213,16 @@ public static class TimelineL3Validator
                 WalkCondition(waitNode.Condition, origin, actionKeys, factNames, gaugeFields, findings);
                 break;
 
+            case TimelineConfirmedNode confirmed when !actionKeys.Contains(confirmed.ActionKey.Value):
+                findings.Add(new ValidationFinding(ValidationLevel.L3, ValidationSeverity.Error, "L3-UNKNOWN-ACTION",
+                    $"Timeline confirmation references undeclared actionKey '{confirmed.ActionKey.Value}'.", origin));
+                break;
+
+            case TimelineScopeNode scope:
+                foreach (var child in scope.Children)
+                    WalkNode(child, origin, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, gaugeFields, findings);
+                break;
+
             case TimelineSequenceNode seq:
                 foreach (var c in seq.Children)
                     WalkNode(c, origin, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, gaugeFields, findings);
@@ -480,6 +490,10 @@ public static class TimelineL3Validator
     {
         switch (node)
         {
+            case TimelineScopeNode scope:
+                CollectPotionNodeUses(new TimelineSequenceNode(scope.Children), currentPhaseId, currentOffsetMs, uses);
+                break;
+
             case TimelineSequenceNode seq:
                 var phase = currentPhaseId;
                 var offset = currentOffsetMs;

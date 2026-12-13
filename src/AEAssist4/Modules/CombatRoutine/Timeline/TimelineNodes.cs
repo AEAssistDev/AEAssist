@@ -41,6 +41,12 @@ public sealed record TimelineLoopNode(
 public sealed record TimelineWaitNode(
     TimelineCondition Condition) : TimelineNode;
 
+/// <summary>限时顺序作用域。超时或离开绑定阶段时放弃剩余子节点；爆发抑制仅在等待期间有效。</summary>
+public sealed record TimelineScopeNode(long TimeoutMs, bool HoldBurst, bool PhaseBound, TimelineNode[] Children) : TimelineNode;
+
+/// <summary>等待本玩家进入节点后新提交并确认的动作，不把派发或只提交视为成功。</summary>
+public sealed record TimelineConfirmedNode(ActionCatalogKey ActionKey) : TimelineNode;
+
 /// <summary>延迟节点：阻塞到进入该节点之后经过指定毫秒。时间取自帧时钟，不用真实时钟。</summary>
 public sealed record TimelineDelayNode(
     // 延迟毫秒（必须 ≥ 0）。

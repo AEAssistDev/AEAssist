@@ -362,7 +362,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             CoreLogger.Info($"ACR state: executionGate={executionEnabled} enabled={IsEnabled} dead={isDead} betweenAreas={betweenAreas} occupied={occupied} paused={IsPaused} stopped={IsStopped}");
         timeline.SetPaused(effectivePaused || IsStopped || !executionEnabled);
         if (_rotation is { } active)
-            _timelineCoordinator?.Tick(in frame, active, timeline, dispatcher);
+        {
+            var timelineFrame = frame with { ExecutionHistory = _execution.TimelineHistory };
+            _timelineCoordinator?.Tick(in timelineFrame, active, timeline, dispatcher);
+        }
 
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
         if (finalBurstDisabled != frame.BurstDisabled)

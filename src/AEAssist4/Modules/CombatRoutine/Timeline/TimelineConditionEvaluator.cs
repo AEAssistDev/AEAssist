@@ -130,6 +130,21 @@ public static class TimelineConditionEvaluator
     private static TimelineTruth EntityFact(TimelineEntityCondition condition, in CombatFrame frame)
     {
         var entities = frame.Entities.Span;
+        if (condition.Fact == TimelineEntityFact.AnyTargetable)
+        {
+            var matched = false;
+            var unknown = false;
+            foreach (ref readonly var entity in entities)
+            {
+                if (!MatchesEntitySelector(in entity, condition))
+                    continue;
+                matched = true;
+                if (entity.IsTargetable == true)
+                    return Compare(1, condition.Operator, condition.Value);
+                unknown |= entity.IsTargetable is null;
+            }
+            return matched && !unknown ? Compare(0, condition.Operator, condition.Value) : TimelineTruth.Unknown;
+        }
         if (condition.Fact == TimelineEntityFact.Count)
         {
             var count = 0L;

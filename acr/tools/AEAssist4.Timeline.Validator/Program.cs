@@ -39,6 +39,8 @@ internal static class Program
           AEAssist4.Timeline.Validator analyze-encounter [--encounter <id>] [--reports <url|code:fight,...>] --cache-dir <dir> --out <out.analysis.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator compose-encounter --analysis <in.analysis.json> --phase-spec <phases.json> --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--patch <p>]
           AEAssist4.Timeline.Validator generate-job --encounter-file <in.encounter.json> --profile <name|path> --out <out.job.json> [--existing <old.job.json>] [--job-casts <casts.json>]
+          AEAssist4.Timeline.Validator audit-mechanics --encounter-file <in.encounter.json> --out <report.json>
+          AEAssist4.Timeline.Validator compose-job --encounter-file <in.encounter.json> --strategy <strategy.json> --out <out.job.json>
           AEAssist4.Timeline.Validator inspect --encounter-file <in.encounter.json> [--job-file <in.job.json>] [--profile <name|path>] [--out <report.md>]
         """;
 
@@ -62,6 +64,7 @@ internal static class Program
                 "analyze-encounter" => await RunAnalyzeEncounterAsync(args[1..]),
                 "compose-encounter" => RunComposeEncounter(args[1..]),
                 "generate-job" => RunGenerateJob(args[1..]),
+                "audit-mechanics" or "compose-job" => RunStrategy(args[1..], args[0] == "compose-job"),
                 "inspect" => RunInspect(args[1..]),
                 _ => InvalidSubcommand(args[0]),
             };
@@ -428,6 +431,44 @@ internal static class Program
             return errors == 0 ? 0 : 1;
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or JsonException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunStrategy(string[] args, bool compose)
+    {
+        if (!TryParseOptions(args, out var opts, out var err)
+            || !opts.TryGetValue("encounter-file", out var encounter) || string.IsNullOrWhiteSpace(encounter)
+            || !opts.TryGetValue("out", out var output) || string.IsNullOrWhiteSpace(output)
+            || (compose && string.IsNullOrWhiteSpace(opts.GetValueOrDefault("strategy"))))
+        {
+            Console.Error.WriteLine(err ?? "Expected --encounter-file and --out; compose-job also requires --strategy.");
+            return 2;
+        }
+        try
+        {
+            var path = Path.GetFullPath(output);
+            if (new[] { encounter, opts.GetValueOrDefault("strategy") }.Any(p => p is not null
+                && string.Equals(Path.GetFullPath(p), path, StringComparison.OrdinalIgnoreCase)))
+                throw new FormatException("Output must not overwrite an input.");
+            using var doc = JsonDocument.Parse(File.ReadAllText(encounter));
+            var root = doc.RootElement;
+            TimelineDocumentValidator.Validate(root, encounter, requireAcrId: false);
+            if (!root.TryGetProperty("id", out var id) || string.IsNullOrWhiteSpace(id.GetString())
+                || !root.TryGetProperty("schedule", out var scheduleElement))
+                throw new FormatException("Expected an encounter with id and schedule.");
+            var schedule = TimelineScheduleReader.Read(scheduleElement, encounter);
+            var json = compose
+                ? StrategyComposer.Compose(id.GetString()!, schedule, File.ReadAllText(opts["strategy"]))
+                : StrategyComposer.Audit(schedule);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, json);
+            Console.WriteLine($"OK   {output}");
+            return 0;
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or JsonException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;

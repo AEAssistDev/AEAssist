@@ -846,6 +846,13 @@ public sealed class EncounterTimelineLoader
             case TimelineWaitNode wait:
                 return ValidateCondition(wait.Condition, actionKeys, variableNames, factNames, out diagnostic);
 
+            case TimelineConfirmedNode confirmed when !actionKeys.Contains(confirmed.ActionKey.Value):
+                diagnostic = $"Timeline confirmation references undeclared action '{confirmed.ActionKey.Value}'.";
+                return false;
+
+            case TimelineScopeNode scope:
+                return ValidateNodes(scope.Children, mutationKeys, commandNames, hotkeyKeys, actionKeys, variableNames, factNames, out diagnostic);
+
             case TimelineSequenceNode sequence:
                 return ValidateNodes(sequence.Children, mutationKeys, commandNames, hotkeyKeys, actionKeys, variableNames, factNames, out diagnostic);
 

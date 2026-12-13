@@ -166,6 +166,17 @@ public static class TimelineL5Simulator
 
             // 1. 断言减伤命令按时触发且未被 ACR 拒绝。
             VerifyScheduledMitigations(traj, result, expectedMitigations, origin, findings);
+            metrics[$"{traj.Name}.confirmations"] = result.Confirmations;
+            metrics[$"{traj.Name}.unconfirmedCommands"] = result.UnconfirmedCommands;
+            metrics[$"{traj.Name}.acceptedScopeCommands"] = result.AcceptedScopeCommands;
+            if (result.ScopeCommandFailure is { } failure)
+                findings.Add(new ValidationFinding(ValidationLevel.L5, ValidationSeverity.Error, "L5-SCOPE-COMMAND",
+                    $"Trajectory '{traj.Name}': {failure}", origin));
+            metrics[$"{traj.Name}.scopeTimeouts"] = result.ScopeTimeouts;
+            metrics[$"{traj.Name}.scopeHoldFrames"] = result.ScopeHoldFrames;
+            if (result.UnconfirmedCommands > 0)
+                findings.Add(new ValidationFinding(ValidationLevel.L5, ValidationSeverity.Error, "L5-UNCONFIRMED-COMMAND",
+                    $"Trajectory '{traj.Name}': {result.UnconfirmedCommands} command confirmations expired.", origin));
 
             // 2. 断言 traversed paths 上的序列 wait 节点没有卡死。
             VerifyNoStuckSequenceWaits(traj, result, sequenceWaitWatches, origin, findings);
@@ -362,6 +373,9 @@ public static class TimelineL5Simulator
             var phaseVisits = new List<PhaseVisitRecord>();
             var burstSamples = new List<(long ElapsedMs, bool BurstDisabled)>();
             var waitTriggeredEver = new Dictionary<int, bool>();
+            var scopeHoldFrames = 0;
+            var acceptedScopeCommands = 0;
+            string? scopeCommandFailure = null;
             string? lastPhaseId = null;
             long lastPhaseTransitionCount = -1;
             PhaseVisitRecord? currentVisit = null;
@@ -375,6 +389,7 @@ public static class TimelineL5Simulator
                 world.SetEntities(BuildWorldEntities(world.Player, bossEntity, initialParty, driver, elapsed, currentPhaseId, currentPhaseElapsed));
                 world.SetCurrentTarget(BossObjectId);
 
+                var dispatchStart = dispatches.Count;
                 world.Advance(StepMs);
                 host.MockFramework.TriggerFrame();
 
@@ -395,16 +410,33 @@ public static class TimelineL5Simulator
                 }
 
                 var lastFrame = combat.Snapshot.LastFrame;
+                if (interpreter.ScopeHoldsBurst)
+                    scopeHoldFrames++;
                 burstSamples.Add((elapsed, lastFrame.BurstDisabled));
 
                 if (captureTimeline && sequenceWaitWatches.Count > 0)
                 {
+                    var nextDispatch = dispatchStart;
                     foreach (var watch in sequenceWaitWatches)
                     {
                         if (!waitTriggeredEver.GetValueOrDefault(watch.Id)
                             && TimelineConditionEvaluator.Evaluate(watch.Condition, in lastFrame, interpreter.Variables, null, state) == TimelineTruth.True)
                         {
                             waitTriggeredEver[watch.Id] = true;
+                            // 独立分支的首个等待首次满足时，紧邻作用域的首条命令必须在同帧被接受。
+                            // 按树的派发顺序消费，不能用前一帧或另一条同名命令重复抵账。
+                            if (watch.ImmediateScope)
+                            {
+                                while (nextDispatch < dispatches.Count && (dispatches[nextDispatch].Kind != BindingKind.Command
+                                    || dispatches[nextDispatch].Name != watch.DownstreamCommand))
+                                    nextDispatch++;
+                                if (nextDispatch == dispatches.Count)
+                                    scopeCommandFailure ??= $"Missing scope command '{watch.DownstreamCommand}' at {elapsed}ms.";
+                                else if (dispatches[nextDispatch++].Outcome != BindingDispatchOutcome.Accepted)
+                                    scopeCommandFailure ??= $"Scope command '{watch.DownstreamCommand}' not accepted at {elapsed}ms.";
+                                else
+                                    acceptedScopeCommands++;
+                            }
                         }
                     }
                 }
@@ -429,7 +461,9 @@ public static class TimelineL5Simulator
                 phaseVisits,
                 dispatches,
                 burstSamples,
-                waitTriggeredEver);
+                waitTriggeredEver,
+                interpreter.Confirmations, interpreter.ScopeTimeouts, scopeHoldFrames, interpreter.UnconfirmedCommands,
+                acceptedScopeCommands, scopeCommandFailure);
         }
         finally
         {
@@ -497,7 +531,7 @@ public static class TimelineL5Simulator
     {
         foreach (var watch in watches)
         {
-            if (watch.DownstreamCommand is null)
+            if (watch.ImmediateScope || watch.DownstreamCommand is null)
                 continue;
 
             if (!result.WaitConditionSatisfied.GetValueOrDefault(watch.Id))
@@ -729,15 +763,26 @@ public static class TimelineL5Simulator
         var watches = new List<SequenceWaitWatch>();
         var nextId = 0;
 
-        void Visit(TimelineNode node, bool inFirstWins)
+        void Visit(TimelineNode node, bool inFirstWins, bool startsImmediately)
         {
             switch (node)
             {
+                case TimelineScopeNode scope:
+                    Visit(new TimelineSequenceNode(scope.Children), inFirstWins, false);
+                    break;
+
                 case TimelineSequenceNode seq when !inFirstWins:
                     for (var i = 0; i < seq.Children.Length; i++)
                     {
                         if (seq.Children[i] is TimelineWaitNode wait)
                         {
+                            // 只重算纯阶段窗；变量、实体和脚本在派发后的快照中不一定等于解释器读到的值。
+                            if (startsImmediately && i == 0 && seq.Children.Length > 1
+                                && wait.Condition is TimelineAllCondition { Operands: [TimelinePhaseCondition,
+                                    TimelinePhaseCondition, TimelinePhaseCondition] }
+                                && seq.Children[1] is TimelineScopeNode { Children: [TimelineActionNode
+                                    { Actions: [NamedCommandInvocationAction command] }, TimelineConfirmedNode, ..] })
+                                watches.Add(new SequenceWaitWatch(nextId++, wait.Condition, command.Name, ImmediateScope: true));
                             string? downstreamCmd = null;
                             for (var j = i + 1; j < seq.Children.Length; j++)
                             {
@@ -753,7 +798,7 @@ public static class TimelineL5Simulator
                         }
                         else
                         {
-                            Visit(seq.Children[i], inFirstWins);
+                            Visit(seq.Children[i], inFirstWins, startsImmediately && i == 0);
                         }
                     }
                     break;
@@ -761,12 +806,12 @@ public static class TimelineL5Simulator
                 case TimelineParallelNode par:
                     var fw = inFirstWins || par.Mode == TimelineParallelMode.FirstWins;
                     foreach (var c in par.Children)
-                        Visit(c, fw);
+                        Visit(c, fw, startsImmediately);
                     break;
             }
         }
 
-        Visit(root, inFirstWins: false);
+        Visit(root, inFirstWins: false, startsImmediately: true);
         return watches;
     }
 
@@ -922,7 +967,7 @@ public static class TimelineL5Simulator
 
     private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command);
 
-    private sealed record SequenceWaitWatch(int Id, TimelineCondition Condition, string? DownstreamCommand);
+    private sealed record SequenceWaitWatch(int Id, TimelineCondition Condition, string? DownstreamCommand, bool ImmediateScope = false);
 
     private sealed class PhaseVisitRecord(string phaseId, long enterWorldMs, long maxElapsedMs, long entryOffsetMs = 0)
     {
@@ -941,7 +986,9 @@ public static class TimelineL5Simulator
         List<PhaseVisitRecord> PhaseVisits,
         List<RecordedDispatch> Dispatches,
         List<(long ElapsedMs, bool BurstDisabled)> BurstSamples,
-        Dictionary<int, bool> WaitConditionSatisfied);
+        Dictionary<int, bool> WaitConditionSatisfied,
+        int Confirmations = 0, int ScopeTimeouts = 0, int ScopeHoldFrames = 0, int UnconfirmedCommands = 0,
+        int AcceptedScopeCommands = 0, string? ScopeCommandFailure = null);
 
     private sealed class PhaseTrajectoryDriver
     {
