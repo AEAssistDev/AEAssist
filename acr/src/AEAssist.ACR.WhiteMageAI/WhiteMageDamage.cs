@@ -64,7 +64,8 @@ internal static class WhiteMageDamage
         byte level,
         WhiteMageGauge? gauge,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        bool allowLilyForDamage)
     {
         var self = frame.Player.ObjectId;
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
@@ -80,7 +81,7 @@ internal static class WhiteMageDamage
                 return IntentBuild.Gcd(Holy.Key, ActionTarget.Self);
 
             // 不可选中停手期（仅限战斗中）：提前消耗百合攒血百合，零损失进入下一波爆发。
-            if (frame.Encounter.InCombat == true
+            if (allowLilyForDamage && frame.Encounter.InCombat == true
                 && !frame.AoeDisabled
                 && level >= BloodLilyLevel
                 && gauge is { Lily: > 0, BloodLily: < LilyCap })
@@ -141,7 +142,8 @@ internal static class WhiteMageDamage
             && !HasStatus(frame, self, ThinAirStatus)
             && !HasStatus(frame, self, LucidDreamingStatus);
         var canCastFiller = !conserveMpForDot && CanCastOnTarget(frame, Filler, nativeTarget);
-        var shouldSpendLilyForBlood = level >= BloodLilyLevel
+        var shouldSpendLilyForBlood = allowLilyForDamage
+            && level >= BloodLilyLevel
             && !bloodFull
             && gauge is { Lily: > 0 } lilies
             && ((!frame.AoeDisabled

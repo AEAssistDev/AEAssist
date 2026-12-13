@@ -9,6 +9,8 @@ internal static class WhiteMageSettings
 {
     public const string Heal = "heal";
     public const string Esuna = "esuna";
+    public const string MovingLily = "moving_lily";
+    public const string DelayCaress = "delay_caress";
 
     public const string HotkeyTemperance = "mit.party.temperance";
     public const string HotkeyLiturgy = "mit.party.liturgy";
@@ -40,6 +42,22 @@ internal static class WhiteMageSettings
                 defaultValue: true,
                 sectionKey: "ai.whm.section.healing", // 治疗与驱散
                 descriptionKey: "ai.whm.esuna_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                MovingLily,
+                "ai.whm.moving_lily", // 移动蓝花
+                "ai.whm.short.moving_lily", // 移动蓝花
+                defaultValue: true,
+                sectionKey: "ai.whm.section.healing", // 治疗与驱散
+                descriptionKey: "ai.whm.moving_lily_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DelayCaress,
+                "ai.whm.delay_caress", // 神爱延迟
+                "ai.whm.short.delay_caress", // 神爱延迟
+                defaultValue: false,
+                sectionKey: "ai.whm.section.healing", // 治疗与驱散
+                descriptionKey: "ai.whm.delay_caress_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyTemperance,
