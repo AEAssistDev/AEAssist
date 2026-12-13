@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.ImGuiEx.Effects;
@@ -15,18 +16,18 @@ namespace AEAssist4.Framework.Windows;
 [Service]
 internal sealed class MainWindowDock : Window
 {
-    private const float IconLogicalSize = 32f;
-
+    private readonly Configuration _configuration;
     private readonly MainWindow _mainWindow;
     private readonly IMemApiIcon _icons;
     private bool _dragged;
     private bool _placed;
 
-    public MainWindowDock(MainWindow mainWindow, IMemApiIcon icons)
+    public MainWindowDock(MainWindow mainWindow, IMemApiIcon icons, Configuration configuration)
         : base("AEAssist4###MainWindowDock")
     {
         _mainWindow = mainWindow;
         _icons = icons;
+        _configuration = configuration;
 
         // 只留图标本身：无标题栏/背景/边框，点击与拖动都由图标那一块区域处理。
         BgAlpha = 0f;
@@ -55,10 +56,11 @@ internal sealed class MainWindowDock : Window
 
     public override void Draw()
     {
-        var size = new Vector2(IconLogicalSize * ImGuiHelpers.GlobalScale);
+        var logicalSize = _configuration.DockIconSize;
+        var size = new Vector2(logicalSize * ImGuiHelpers.GlobalScale);
         var topLeft = ImGui.GetCursorScreenPos();
         if (TryGetLogoHandle(out var handle))
-            UiImage.Scaled(handle, IconLogicalSize);
+            UiImage.Scaled(handle, logicalSize);
         else
             DrawFallback(topLeft, size);
 

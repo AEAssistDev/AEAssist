@@ -17,6 +17,18 @@ public class Configuration : IPluginConfiguration
     // 非空为显式选择（`zh-CN` / `en`）。只影响插件自己的文案，与游戏语言无关。
     public string UiLanguage { get; set; } = string.Empty;
 
+    internal const int DefaultDockIconSize = 48;
+    internal const int MinDockIconSize = 24;
+    internal const int MaxDockIconSize = 96;
+    private int _dockIconSize = DefaultDockIconSize;
+
+    // 主窗口收起后的悬浮图标边长（逻辑像素）。配置反序列化和手动输入共用同一范围。
+    public int DockIconSize
+    {
+        get => _dockIconSize;
+        set => _dockIconSize = Math.Clamp(value, MinDockIconSize, MaxDockIconSize);
+    }
+
     // 毛玻璃背景与鼠标背景光（默认开）；关掉后窗口恢复不透明底色。
     public bool GlassEffect { get; set; } = true;
 

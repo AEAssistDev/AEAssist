@@ -153,6 +153,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.ArrangeWindow(MainWin, 40f, 10f, 920f, 870f);
             session.StepFrame(12);
 
+            session.Locate(MainWin, UiWidgetRole.SliderInt, label: App.Loc("config.dock_icon_size")).SetSlider("64"); // 悬浮图标大小
+            Require(session.Configuration.DockIconSize == 64, "Dock icon size did not change");
+            session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("config.dock_icon_reset")).Click(); // 重置大小
+            Require(session.Configuration.DockIconSize == 48, "Dock icon size did not reset to 48");
+            session.CaptureWindow(MainWin, "06a_dock_icon_size.png");
+
             // 最后两张卡片在一屏之外：把鼠标放到内容区上滚轮滚到底（走的就是 UiScroll 的平滑滚动）。
             var mainWin = session.RequireWindow(MainWin);
             session.Input.MoveMouse(mainWin.Pos + new System.Numerics.Vector2(mainWin.Size.X * 0.6f, mainWin.Size.Y * 0.5f));

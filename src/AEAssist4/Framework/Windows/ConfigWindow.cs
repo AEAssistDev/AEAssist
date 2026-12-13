@@ -111,6 +111,7 @@ internal sealed class ConfigWindow
     private void DrawAppearanceSection()
     {
         UiText.Label(App.Loc("config.appearance_section")); // 界面效果
+        DrawDockIconSize();
         ConfigCheckbox.Draw(App.Loc("config.glass_effect"), _configuration.GlassEffect, enabled => // 毛玻璃背景与鼠标光
         {
             _configuration.GlassEffect = enabled;
@@ -164,6 +165,34 @@ internal sealed class ConfigWindow
             UiGlass.PanelOpacity = _configuration.GlassPanelOpacity;
             UiGlass.CardOpacity = _configuration.GlassCardOpacity;
             UiGlass.Blur = _configuration.GlassBlur;
+            _configuration.Save(_pluginInterface);
+        }
+    }
+
+    private void DrawDockIconSize()
+    {
+        var label = App.Loc("config.dock_icon_size"); // 悬浮图标大小
+        var reset = App.Loc("config.dock_icon_reset"); // 重置大小
+        var style = ImGui.GetStyle();
+        var scale = Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+        var reserved = ImGui.CalcTextSize(label).X + ImGui.CalcTextSize(reset).X
+            + style.ItemInnerSpacing.X + style.ItemSpacing.X + 2f * style.FramePadding.X;
+        var width = (ImGui.GetContentRegionAvail().X - reserved) / scale;
+        var size = _configuration.DockIconSize;
+        using (UiLayout.WithItemWidth(Math.Clamp(width, 100f, ComboWidth)))
+        {
+            if (UiInput.SliderInt(label, ref size, Configuration.MinDockIconSize, Configuration.MaxDockIconSize))
+                _configuration.DockIconSize = size;
+            if (ImGui.IsItemDeactivatedAfterEdit())
+                _configuration.Save(_pluginInterface);
+            UiTooltip.ForLast(App.Loc("config.dock_icon_size_hint")); // 调整主窗口收起后的图标大小；按住 Ctrl 点击可输入数值。
+        }
+
+        if (width >= 100f)
+            ImGui.SameLine();
+        if (ScaledButton.Draw(reset))
+        {
+            _configuration.DockIconSize = Configuration.DefaultDockIconSize;
             _configuration.Save(_pluginInterface);
         }
     }
