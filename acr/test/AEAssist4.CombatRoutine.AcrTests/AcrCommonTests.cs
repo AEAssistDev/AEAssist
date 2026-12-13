@@ -658,6 +658,79 @@ public sealed class AcrCommonTests
         });
     }
 
+    [Theory]
+    [InlineData(JobId.Paladin)]
+    [InlineData(JobId.Warrior)]
+    [InlineData(JobId.DarkKnight)]
+    [InlineData(JobId.Gunbreaker)]
+    public void TanksAlternateRampartAndReprisalOnlyForFourHealthyTrashEnemies(JobId job)
+    {
+        WithLoadedPackage($"{job}AI", null, (_, rotation) =>
+        {
+            var resolver = Assert.Single(rotation.Resolvers, r => r.Lane == ResolverLane.Ogcd);
+            var resolve = rotation.ResolverHandlers[resolver.Key];
+            var ui = Assert.IsType<RotationUi>(rotation.Ui);
+            var context = new ResolverContext(1, default, ui.Controls.Concat(ui.Settings).ToDictionary(c => c.Key, c => c.DefaultValue));
+            var rampart = WarriorActions.Rampart;
+            var reprisal = WarriorActions.Reprisal;
+            var wall = ReadyState(rampart, rampart.CanonicalId);
+            var debuff = ReadyState(reprisal, reprisal.CanonicalId);
+            var wallCd = wall with { IsUsable = false, IsOffCooldown = false };
+            var debuffCd = debuff with { IsUsable = false, IsOffCooldown = false };
+            static EntitySnapshot Mob(ulong id, uint hp) => HostileEntity(id, new Vector3(3, 0, 0)) with
+            {
+                IsBoss = false, IsDummy = false, HasIgnoreMarker = false, CurrentHp = hp, MaxHp = 100,
+            };
+            var pack = new[] { Mob(11, 100), Mob(12, 100), Mob(13, 100), Mob(14, 40) };
+            var baseline = BaseFrame();
+            var frame = baseline with
+            {
+                Encounter = baseline.Encounter with { IsDungeon = true, IsHighEndDuty = false, IsDutyStarted = true, InBossBattle = false },
+                Player = BasePlayer(job, 100, isDead: false) with { Role = JobRole.Tank },
+                Entities = pack,
+                ExecutionWindow = OpenWindow(),
+                AutoMitigationEnabled = true,
+                ActionStates = new[] { wall, debuff },
+            };
+
+            ActionCatalogKey? Pick(CombatFrame sample)
+            {
+                var decision = resolve(sample, context);
+                return decision.Outcome == ResolverOutcome.Execute ? decision.Intent.ActionKey : null;
+            }
+
+            Assert.Equal(wall.ActionKey, Pick(frame));
+            Assert.Equal(wall.ActionKey, Pick(frame with { ActionStates = new[] { wall, debuffCd } }));
+            var afterWall = frame with { ActionStates = new[] { wallCd, debuff } };
+            Assert.Equal(debuff.ActionKey, Pick(afterWall));
+            Assert.Null(Pick(afterWall with { Statuses = new[] { new StatusSnapshot(PlayerId, WarriorJobFacts.RampartStatus, PlayerId, 1, 1) } }));
+            Assert.Null(Pick(frame with { ActionStates = new[] { wallCd, debuffCd } }));
+            Assert.Null(Pick(frame with { AutoMitigationEnabled = false }));
+            Assert.Null(Pick(frame with { Encounter = frame.Encounter with { InBossBattle = true } }));
+            Assert.Null(Pick(frame with { Entities = pack.Append(Mob(21, 100) with { IsBoss = true }).ToArray() }));
+
+            var low = frame with { Player = frame.Player with { CurrentHp = 50_000 } };
+            var covered = low with { Statuses = new[] { new StatusSnapshot(14, WarriorJobFacts.ReprisalStatus, PlayerId, 1, 1) } };
+            Assert.Null(Pick(covered));
+            Assert.Equal(wall.ActionKey, Pick(low));
+            var finishing = low with { Entities = new[] { Mob(11, 100), Mob(12, 100), Mob(13, 100), Mob(14, 39) } };
+            Assert.Null(Pick(finishing));
+            Assert.Null(Pick(finishing with { ActionStates = new[] { wallCd, debuff } }));
+            Assert.Equal(wall.ActionKey, Pick(frame with { Entities = pack.Prepend(Mob(15, 10)).ToArray() }));
+            Assert.Equal(wall.ActionKey, Pick(finishing with { Encounter = frame.Encounter with { InBossBattle = true } }));
+
+            var shortAction = job switch
+            {
+                JobId.Paladin => PaladinActions.Sheltron,
+                JobId.Warrior => WarriorActions.Intuition,
+                JobId.DarkKnight => DarkKnightActions.TheBlackestNight,
+                _ => GunbreakerActions.HeartOfStone,
+            };
+            var shortReady = ReadyState(shortAction, shortAction.CanonicalId);
+            Assert.Equal(shortAction.Key, Pick(finishing with { ActionStates = new[] { wall, debuff, shortReady } }));
+        });
+    }
+
     [Fact]
     public void WarriorShirkCommandSkipsBlockedTankAndWhiteMageAttacksNativeAcceptedFriendlyTarget()
     {

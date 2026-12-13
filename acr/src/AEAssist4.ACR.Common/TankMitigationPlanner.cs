@@ -48,34 +48,66 @@ public readonly ref struct TankSelfMitigationSet
 /// <summary>四名坦克共用的死刑、团伤与小怪群减伤规划器（零堆分配）。</summary>
 public static class TankMitigationPlanner
 {
-    private const int TrashReprisalThreshold = 4;
+    private const int TrashCountThreshold = 4;
+    private const int TrashMinHpPercent = 40;
+    private const long TrashStatusDelayMs = 1_500;
+
+    private enum TrashMitigationState { NotApplicable, Hold, Ready }
     private const long PreparationMarginMs = 1_400;
     private const int EmergencyInvulnHpPercent = 55;
 
-    /// <summary>仅在非 Boss 战中主动对至少四只小怪使用雪仇。</summary>
-    public static ResolverResult? TrashReprisal(ICombatFrame frame, in ActionCatalogEntry reprisalAction)
+    /// <summary>小怪群优先铁壁，铁壁不可用时接雪仇。两者的持续时间不重叠。</summary>
+    public static ResolverResult? TrashMitigation(
+        ICombatFrame frame, in ActionCatalogEntry rampart, uint rampartStatus,
+        in ActionCatalogEntry reprisal, uint reprisalStatus)
     {
-        if (!frame.AutoMitigationEnabled || frame.Encounter.InCombat != true || frame.Encounter.InBossBattle == true
-            || !FrameQuery.ActionReady(frame, reprisalAction.Key)
-            || frame.Player.PositionYalms is not { } position)
+        if (!frame.AutoMitigationEnabled || frame.Encounter.InCombat != true || frame.Encounter.InBossBattle == true)
             return null;
 
+        var rampartReady = FrameQuery.ActionReady(frame, rampart.Key);
+        if ((!rampartReady && !FrameQuery.ActionReady(frame, reprisal.Key))
+            || TankMitigationQuery.HasStatusCoveringImpact(frame, frame.Player.ObjectId, rampartStatus, 0)
+            || FrameQuery.RecentlyUsedAction(frame, rampart.Key, TrashStatusDelayMs)
+            || EvaluateTrash(frame, reprisal.Key, reprisalStatus) != TrashMitigationState.Ready)
+            return null;
+
+        return IntentBuild.Ogcd(rampartReady ? rampart.Key : reprisal.Key, target: ActionTarget.Self);
+    }
+
+    /// <summary>自身半血时也遵守小怪数量和雪仇覆盖限制，Boss 战仍按原有血量兜底。</summary>
+    public static bool HoldFallbackRampart(ICombatFrame frame, in ActionCatalogEntry reprisal, uint reprisalStatus) =>
+        EvaluateTrash(frame, reprisal.Key, reprisalStatus) == TrashMitigationState.Hold;
+
+    private static TrashMitigationState EvaluateTrash(ICombatFrame frame, ActionCatalogKey reprisal, uint reprisalStatus)
+    {
+        if (frame.Encounter.InBossBattle == true || frame.Player.PositionYalms is not { } position)
+            return TrashMitigationState.NotApplicable;
+
         var circle = new AoeCircle(position, TankMitigationQuery.ReprisalRadiusYalms);
-        var hits = 0;
+        var hasTrash = false;
+        var covered = false;
+        var healthy = 0;
         foreach (ref readonly var enemy in frame.Entities.Span)
         {
-            // Boss 战标记可能晚于实体进战。即使小怪已够数，也要检查后面的远处或暂不可选的 Boss。
+            // 不能在数够四只时提前返回，远处或暂不可选的 Boss 也可能已进战。
             if (enemy is { IsBoss: true, InCombat: true, IsDead: not true, IsHostile: true })
-                return null;
+                return TrashMitigationState.NotApplicable;
 
-            if (hits < TrashReprisalThreshold && enemy is { IsDead: false, IsTargetable: true }
-                && TargetSelection.IsDungeonTrash(enemy) && circle.Contains(enemy))
-                hits++;
+            if (enemy.IsDead != false || enemy.IsTargetable != true
+                || !TargetSelection.IsDungeonTrash(enemy) || !circle.Contains(enemy))
+                continue;
+
+            hasTrash = true;
+            covered |= TankMitigationQuery.HasStatusCoveringImpact(frame, enemy.ObjectId, reprisalStatus, 0);
+            if (FrameQuery.HpPercent(enemy) is >= TrashMinHpPercent)
+                healthy++;
         }
 
-        return hits >= TrashReprisalThreshold
-            ? IntentBuild.Ogcd(reprisalAction.Key, target: ActionTarget.Self)
-            : null;
+        if (!hasTrash)
+            return TrashMitigationState.NotApplicable;
+        if (healthy < TrashCountThreshold || covered || FrameQuery.RecentlyUsedAction(frame, reprisal, TrashStatusDelayMs))
+            return TrashMitigationState.Hold;
+        return TrashMitigationState.Ready;
     }
 
     /// <summary>

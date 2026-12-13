@@ -15,7 +15,7 @@
 
 ## 防御、拉怪与设置
 
-- 开启「自动减伤」后，战斗中自身周围 5 码内能命中至少 4 只小怪时主动使用雪仇。按小怪碰撞体判定，无需选中目标或等待读条。进入 Boss 战或检测到存活的敌对 Boss 已进战时，停用此规则，雪仇仍按原有团减逻辑使用。
+- 开启「自动减伤」后，战斗中自身周围 5 码内至少有 4 只血量各自 ≥ 40% 的小怪时优先开铁壁，铁壁冷却时用雪仇，两者等对方效果结束再补。按小怪碰撞体判定，无需选中目标或等待读条。附近有小怪但达标数不足时，半血兜底也会保留铁壁，短减照常判断。进入 Boss 战或检测到存活的敌对 Boss 已进战时，沿用原有减伤逻辑。
 - **自动减伤与钢铁信念**：接入统一 `TankMitigationQuery` / `TankMitigationPlanner` Boss 读条感知分层减伤。宿主的「自动减伤」统一控制自身常规自保（神圣领域、圣盾阵/盾阵、壁垒、极致防御/预警、铁壁；常规兜底在 Boss 死刑读条较早时暂留圣盾阵与长减，无 Boss 威胁且忠义 ≥ 95 时自动泄圣盾阵防溢出）、死刑分层减伤（Boss/高伤死刑提前开铁壁/极致防御/壁垒并设 `IsPreparation`，临近命中再叠加圣盾阵）与 AoE 团减（近身优先雪仇，高威胁或多段分摊再叠圣光幕帘）；**自动开启盾姿（钢铁信念）由宿主统一管理**。
 - **干预与保护**：开启「自动减伤」且 ≥ 62 级时，对 30 码内存活队友在死刑点名时（经统一坦克无敌覆盖与干预/保护状态检查确认未受保护后）提前施放「干预」，或常规战斗中优先自保后保护血量最低且 ≤ 50% 的队友；同时暴露 `mit.ally.intervention` 与 `mit.ally.cover` 标准命令。
 - **标准控制面命令（均附 `CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.divine_veil`、`mit.party.passage_of_arms`、`mit.self.rampart`、`mit.self.sentinel`、`mit.self.sheltron`、`mit.self.bulwark`、`mit.self.hallowed_ground`、`mit.ally.intervention`、`mit.ally.cover`、`util.anti_kb`。
