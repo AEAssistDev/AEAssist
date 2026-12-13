@@ -24,7 +24,7 @@ action、本地化、输入与图标 SHALL 使用封闭的 DTO 与宿主签发�
 
 #### Scenario: 包提交 Resources 相对路径
 - **WHEN** 一个热键的 `IconFile` 是 `Resources/` 下的相对路径（如 `Spells/Potion.png`）
-- **THEN** 声明被接受，宿主只在自己的资源目录里解析它
+- **THEN** 声明被接受；`Spells/Potion.png`、`Spells/LB.png`、`Spells/Sprint.png` 映射为游戏图标，其他路径只在宿主的可选资源目录里解析
 
 ### Requirement: Standard 面渲染 rotation 的控制项、设置与热键
 

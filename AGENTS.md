@@ -79,7 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 ## 构建
 
-输出统一落到 `Output\`（`Directory.Build.props` 关闭 TFM/RID 子目录）。`Output/<Config>/` 下含 `AEAssist4/`（Loader，Core 在其 `Core/` 子目录）、`ACR/`、`TimelineSkills/`、`OssRelease/`（OSS 发布 staging：`manifest.json` + `version.json` 描述同一个全量版本，含 `Core/` + `Resources/` + `TimelineSkills/`，不含 `ACR/`）、`Simulator/`，日志在 `Output/<Config>/Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建与运行都显式带 `-p:Platform=x64`，否则会命中 `bin/` 下陈旧产物）。
+输出统一落到 `Output\`（`Directory.Build.props` 关闭 TFM/RID 子目录）。`Output/<Config>/` 下含 `AEAssist4/`（Loader，Core 在其 `Core/` 子目录）、`ACR/`、`TimelineSkills/`、`OssRelease/`（OSS 发布 staging：`manifest.json` + `version.json` 描述同一个全量版本，含 `Core/` + `TimelineSkills/` + `Timelines/`，不含 `ACR/`）、`Simulator/`，日志在 `Output/<Config>/Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建与运行都显式带 `-p:Platform=x64`，否则会命中 `bin/` 下陈旧产物）。
 
 ```powershell
 .\build-release.bat                                  # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease 打包 → 本地分发 zip

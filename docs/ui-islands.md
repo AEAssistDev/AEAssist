@@ -62,6 +62,7 @@
 
 ## 5. 存档与默认值
 
+- 主窗口恢复按钮和模拟器共用 Core 内嵌的 `Branding/AE2Logo.png`。热键边框、充能数字分别从游戏的 `IconA_Frame`、`IconA_ChargeIcon` 图集按帧取图；图集不可用时用 ImGui 绘制。无需随插件分发图片目录。
 - 状态胶囊的位置、显隐与精简模式由宿主 `Configuration.StatusCapsule` 统一保存。首次使用沿用第一个激活的 ACR 的旧布局；之后切换或重载 ACR 不再改变胶囊位置。热键、开关及独立面板仍按 ACR 保存。
 - 浮层布局存档在 `Framework/Windows/OverlayLayout.cs`，当前 `SchemaVersion = 6`。版本 5 换了浮岛默认值（暗底 0.72、图标 44、胶囊高 26、间距 4、热键每行 8），版本 6 引入"默认锁定"。迁移在 `OverlayLayoutReconcile.cs`：只替换仍停在旧默认值上的参数，用户自己调过的值不动。
 - **改任何默认值都必须升版本并写迁移**，同时用一份真实旧存档做测试输入。模拟器每次都是全新存档，看不出"老用户没变化"这类问题。
