@@ -321,6 +321,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _targetSelectionDiagnostics = _targetSelectionDiagnostics.WithEnemyListUnavailableFrame();
         var isDead = _client.IsDead;
         var betweenAreas = _auras.IsBetweenAreas();
+        if (isDead && !betweenAreas && _configuration.TargetSelector is { Enabled: true, DisableOnDeath: true } targeting)
+        {
+            targeting.Enabled = false;
+            _configuration.Save(_pluginInterface);
+        }
+
         // 骑乘/过场等占用状态禁止提交动作（如骑乘用动作会下坐骑）。判据为 MemApiAura.IsPlayerOccupied。
         var occupied = _auras.IsPlayerOccupied();
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;

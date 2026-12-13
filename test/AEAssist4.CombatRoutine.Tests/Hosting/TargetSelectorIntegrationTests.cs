@@ -20,6 +20,29 @@ namespace AEAssist4.CombatRoutine.Tests;
 // 使用真实的目标适配器、DI 和发布回调验证框架内切换。
 public sealed class TargetSelectorIntegrationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeathDisablesTargetingOnlyWhenConfiguredAndRevivalRespectsTheSwitch(bool disableOnDeath)
+    {
+        var world = World();
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var settings = provider.GetRequiredService<Configuration>().TargetSelector;
+        settings.Enabled = true;
+        settings.DisableOnDeath = disableOnDeath;
+        var player = world.Player;
+        world.SetPlayer(player with { CurrentHp = 0 });
+        Publish(provider, routine);
+        Assert.Null(world.CurrentTargetObjectId);
+        Assert.Equal(!disableOnDeath, settings.Enabled);
+
+        world.SetPlayer(player);
+        Publish(provider, routine);
+        Assert.Equal(disableOnDeath ? (ulong?)null : 11UL, world.CurrentTargetObjectId);
+        Assert.Equal(disableOnDeath, settings.DisableOnDeath);
+    }
+
     [Fact]
     public void SelectorRunsWithSchedulerDisabledAndPublishesConfirmedTargetInTheSameFrame()
     {

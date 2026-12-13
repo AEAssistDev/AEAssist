@@ -29,6 +29,7 @@ internal sealed class TargetSelectorModule(Configuration configuration, IDalamud
             changed |= ConfigCheckbox.Draw(App.Loc("target_selector.exclude_ignore_markers"), settings.ExcludeIgnoreMarkedTargets, value => settings.ExcludeIgnoreMarkedTargets = value); // 排除带禁止标记的目标
             changed |= ConfigCheckbox.Draw(App.Loc("target_selector.exclude_training_dummies"), settings.ExcludeTrainingDummies, value => settings.ExcludeTrainingDummies = value); // 排除训练假人
             changed |= ConfigCheckbox.Draw(App.Loc("target_selector.keep_current_target"), settings.KeepCurrentTarget, value => settings.KeepCurrentTarget = value); // 当前有目标时不切换
+            changed |= ConfigCheckbox.Draw(App.Loc("target_selector.disable_on_death"), settings.DisableOnDeath, value => settings.DisableOnDeath = value); // 死亡时自动关闭
 
             UiLayout.Spacer();
             changed |= DrawPriority(settings);

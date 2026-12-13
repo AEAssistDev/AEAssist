@@ -110,6 +110,7 @@
   "dtr.hold": "（停手）",
   "dtr.tooltip": "AEAssist4\n左键：启用、暂停或恢复战斗循环\nShift + 左键：停止战斗循环\n右键：开启或关闭自动选敌",
   "target_selector.enabled": "自动选择敌人",
+  "target_selector.disable_on_death": "死亡时自动关闭",
   "target_selector.prioritize_attack_markers": "优先选中攻击标记目标",
   "target_selector.exclude_ignore_markers": "排除带禁止标记的目标",
   "target_selector.exclude_training_dummies": "排除训练假人",

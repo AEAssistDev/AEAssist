@@ -110,6 +110,7 @@
   "dtr.hold": " (HOLD)",
   "dtr.tooltip": "AEAssist4\nLeft-click to start, pause or resume the rotation\nShift + left-click to stop the rotation\nRight-click to toggle automatic targeting",
   "target_selector.enabled": "Automatically select enemies",
+  "target_selector.disable_on_death": "Turn off automatic targeting on death",
   "target_selector.prioritize_attack_markers": "Prioritize attack-marked targets",
   "target_selector.exclude_ignore_markers": "Exclude ignore-marked targets",
   "target_selector.exclude_training_dummies": "Exclude training dummies",
