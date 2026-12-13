@@ -126,6 +126,8 @@ internal static class WarriorPolicy
             return defense;
         if (WarriorDefense.AllyEmergency(frame, level) is { } allyDefense)
             return allyDefense;
+        if (TankMitigationPlanner.TrashReprisal(frame, Reprisal) is { } reprisal)
+            return reprisal;
         if (WarriorEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
             return enmity;
 

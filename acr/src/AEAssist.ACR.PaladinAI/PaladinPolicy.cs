@@ -31,6 +31,7 @@ internal static class PaladinPolicy
     [
         new("pld.ogcd.defense-personal", OgcdDefensePersonal),
         new("pld.ogcd.defense-ally", OgcdDefenseAlly),
+        new("pld.ogcd.trash-reprisal", OgcdTrashReprisal),
         new("pld.ogcd.enmity", OgcdEnmity),
         new("pld.ogcd.blade-of-honor", OgcdBladeOfHonor),
         new("pld.ogcd.fight-or-flight", OgcdFightOrFlight),
@@ -367,6 +368,9 @@ internal static class PaladinPolicy
 
     private static ResolverResult OgcdDefenseAlly(in PaladinOgcdContext ctx) =>
         PaladinDefense.AllyEmergency(ctx.Frame, ctx.Level) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdTrashReprisal(in PaladinOgcdContext ctx) =>
+        TankMitigationPlanner.TrashReprisal(ctx.Frame, Reprisal) ?? ResolverResult.NoDecision;
 
     private static ResolverResult OgcdEnmity(in PaladinOgcdContext ctx) =>
         PaladinEnmity.Ogcd(ctx.Frame, ctx.Context) is { Outcome: ResolverOutcome.Execute } enmity

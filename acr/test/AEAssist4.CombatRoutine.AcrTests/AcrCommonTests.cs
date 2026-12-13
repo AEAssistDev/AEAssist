@@ -565,6 +565,97 @@ public sealed class AcrCommonTests
         });
     }
 
+    [Theory]
+    [InlineData(JobId.Paladin)]
+    [InlineData(JobId.Warrior)]
+    [InlineData(JobId.DarkKnight)]
+    [InlineData(JobId.Gunbreaker)]
+    public void TanksUseReprisalForFourHittableTrashEnemiesWithoutACastOrSelectedTarget(JobId job)
+    {
+        static EntitySnapshot Trash(ulong id, float x) => HostileEntity(id, new Vector3(x, 0, 0)) with
+        {
+            IsBoss = false,
+            IsDummy = false,
+            HasIgnoreMarker = false,
+            HitboxRadiusYalms = 0.5f,
+        };
+
+        WithLoadedPackage($"{job}AI", null, (_, rotation) =>
+        {
+            var resolver = Assert.Single(rotation.Resolvers, r => r.Lane == ResolverLane.Ogcd);
+            var resolve = rotation.ResolverHandlers[resolver.Key];
+            var ui = Assert.IsType<RotationUi>(rotation.Ui);
+            var context = new ResolverContext(1, default, ui.Controls.Concat(ui.Settings).ToDictionary(c => c.Key, c => c.DefaultValue));
+            var entry = Assert.Single(rotation.ActionCatalog.Entries, e => e.CanonicalId == WarriorActions.Reprisal.CanonicalId);
+            var ready = ReadyState(entry, entry.CanonicalId);
+            var firstThree = new[] { Trash(11, -3), Trash(12, 1), Trash(13, 3) };
+            var edge = Trash(14, 5.5f);
+            var frame = BaseFrame() with
+            {
+                Player = BasePlayer(job, 100, isDead: false) with { Role = JobRole.Tank },
+                Entities = firstThree.Append(edge).ToArray(),
+                ExecutionWindow = OpenWindow(),
+                AutoMitigationEnabled = true,
+                ActionStates = new[] { ready },
+            };
+
+            var result = resolve(frame, context);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(entry.Key, result.Intent.ActionKey);
+            Assert.Equal(ActionTarget.Self, result.Intent.Target);
+
+            var five = frame with { Entities = firstThree.Append(edge).Append(Trash(15, 2)).ToArray(), AoeDisabled = true };
+            Assert.Equal(entry.Key, resolve(five, context).Intent.ActionKey);
+
+            void AssertNoReprisal(CombatFrame sample)
+            {
+                var decision = resolve(sample, context);
+                if (decision.Outcome == ResolverOutcome.Execute)
+                    Assert.NotEqual(entry.Key, decision.Intent.ActionKey);
+            }
+
+            // 转火小怪或 Boss 暂时离场时，仍应为 Boss 团伤保留雪仇。
+            var adds = frame with { CurrentTarget = new(11), Player = frame.Player with { CurrentTargetObjectId = 11 } };
+            var battle = adds with { Encounter = adds.Encounter with { InBossBattle = true } };
+            AssertNoReprisal(battle);
+
+            var boss = Trash(20, 3) with { IsBoss = true };
+            EntitySnapshot[] WithBoss(EntitySnapshot enemy) => firstThree.Append(edge).Append(enemy).ToArray();
+            var pending = adds with { Encounter = adds.Encounter with { InBossBattle = false } };
+            AssertNoReprisal(pending with
+            {
+                Entities = WithBoss(boss with { PositionYalms = new Vector3(25, 0, 0), IsTargetable = false }),
+            });
+            AssertNoReprisal(adds with { Entities = WithBoss(boss) });
+            var idle = pending with { Entities = WithBoss(boss with { InCombat = false }) };
+            Assert.Equal(entry.Key, resolve(idle, context).Intent.ActionKey);
+            var defeated = pending with { Entities = WithBoss(boss with { IsDead = true }) };
+            Assert.Equal(entry.Key, resolve(defeated, context).Intent.ActionKey);
+
+            var raidwide = new MitigationRequest(boss.ObjectId, 1000, 2_500) { Severity = TimelineEventSeverity.High };
+            Assert.NotNull(rotation.Mitigation);
+            var mitigation = rotation.Mitigation(battle with { Entities = WithBoss(boss) }, context, raidwide);
+            Assert.Equal(entry.Key, mitigation?.ActionKey);
+
+            AssertNoReprisal(frame with { Entities = firstThree });
+            AssertNoReprisal(frame with { AutoMitigationEnabled = false });
+            AssertNoReprisal(frame with { Encounter = frame.Encounter with { InCombat = false } });
+            AssertNoReprisal(frame with { ActionStates = new[] { ready with { IsUsable = false, IsOffCooldown = false } } });
+            AssertNoReprisal(frame with
+            {
+                Entities = firstThree.Concat(new[]
+                {
+                    Trash(14, 5.51f),
+                    Trash(15, 2) with { IsBoss = true, InCombat = false },
+                    Trash(16, 2) with { IsDummy = true },
+                    Trash(17, 2) with { IsDead = true },
+                    Trash(18, 2) with { IsTargetable = false },
+                    Trash(19, 2) with { HasIgnoreMarker = true },
+                }).ToArray(),
+            });
+        });
+    }
+
     [Fact]
     public void WarriorShirkCommandSkipsBlockedTankAndWhiteMageAttacksNativeAcceptedFriendlyTarget()
     {
