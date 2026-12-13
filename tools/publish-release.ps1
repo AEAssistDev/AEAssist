@@ -188,7 +188,14 @@ try {
     $stage = '检查提交与更新日志'
     $activeLog = $notesLog
     $code = Invoke-Logged -Title $stage -LogPath $notesLog -Action {
-        & .\tools\run-node.cmd tools/generate-release-notes.mjs $versionPath --check
+        # Node 按 UTF-8 输出，Windows PowerShell 5.1 默认按控制台代码页解码子进程输出。
+        $previousEncoding = [Console]::OutputEncoding
+        try {
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            & .\tools\run-node.cmd tools/generate-release-notes.mjs $versionPath --check
+        } finally {
+            [Console]::OutputEncoding = $previousEncoding
+        }
     }
     if ($code -ne 0) { throw '提交信息或发布历史校验失败，请查看更新日志预检报告。' }
 
