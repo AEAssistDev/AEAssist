@@ -28,6 +28,16 @@ public sealed class PlanDefinition
     /// <summary>整个 plan 的截止时间（毫秒），null 表示不限制。</summary>
     public long? DeadlineMs { get; }
 
+    /// <summary>激活期间是否允许常规 resolver 填补步骤之间的空档。默认允许。</summary>
+    public bool AllowResolverFallback { get; private set; } = true;
+
+    /// <summary>由计划独占常规循环的出招机会，避免等待下一步时提前消耗预留技能。</summary>
+    public PlanDefinition WithoutResolverFallback()
+    {
+        AllowResolverFallback = false;
+        return this;
+    }
+
     /// <summary>不可变 step 序列；在 freeze 时由宿主深拷贝。</summary>
     public IReadOnlyList<PlanStepDeclaration> Steps => _steps ?? [];
 

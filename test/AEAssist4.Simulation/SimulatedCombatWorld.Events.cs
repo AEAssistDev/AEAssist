@@ -187,6 +187,9 @@ public sealed partial class SimulatedCombatWorld
             case WorldEventKind.StatusLand:
                 HandleStatusLand(value);
                 break;
+            case WorldEventKind.RemoveOwnedStatus:
+                RemoveOwnedStatus((uint)value.SourceOrdinal);
+                break;
             default:
                 // 其余都是求值点：状态已经在结算里按精确时刻落定，这里不做任何离散动作。
                 break;

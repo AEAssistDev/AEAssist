@@ -336,10 +336,14 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && fightRemainingMs > 8_000)
             return SelfAbility(Embolden, allowIdle: true);
 
-        // Reserve the second blade's single weave until the late window.
+        // 第二剑只有一个插槽。短 CD 已转好时留到第三剑后双插鼓励、魔元化，避免拖到收尾。
         if (doubleWindow && secondBlade && emboldenReady && !waitForAllyEmbolden
             && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 8_000)
+        {
+            if (Ready(frame, Fleche, native)) return Strike(Fleche);
+            if (Ready(frame, ContreSixte, native)) return Strike(ContreSixte);
             return default;
+        }
 
         // 鼓励的冷却可能先于自身状态回报。缺失冷却数据时不能用 EmboldenCooldown 的默认值。
         var justEmboldened = FrameQuery.Action(frame, Embolden.Key) is
@@ -386,6 +390,12 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             return Strike(Fleche);
         if (level >= ContreSixteLevel && Ready(frame, ContreSixte, native))
             return Strike(ContreSixte);
+
+        // 本窗口还能插入即将转好的短 CD 时，避免用低优先级能力技占掉最后一个插槽。
+        var weaveMs = Math.Max(600L, bladeWindow.WeaveLockBudgetMs ?? 600) + (bladeWindow.EstimatedLatencyMs ?? 0);
+        if (sustained && bladeWindow.GcdRemainingMs is { } left
+            && ShortCooldownSoon(frame, Math.Min(weaveMs, left - weaveMs)))
+            return ResolverResult.NoDecision;
 
         // 5. 促进：不覆盖已有促进/显贵冲击/连续咏唱，防满层溢出或服务爆发/移动。
         var dualcast = HasStatus(frame, DualcastStatus);

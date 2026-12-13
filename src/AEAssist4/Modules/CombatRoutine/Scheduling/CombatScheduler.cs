@@ -570,6 +570,10 @@ public sealed class CombatScheduler
         if (high is not null)
             return new(high.Intent, DecisionSource.HighRequest, high, false);
 
+        // 固定序列等待时保留后续步骤的资源。已为 GCD 让位的计划动作仍可在本帧提交。
+        if (_plan.ActivePlan is { State: PlanState.Active, AllowResolverFallback: false })
+            return deferredPlanIntent is { } pending ? new(pending, DecisionSource.Plan, null, false) : default;
+
         // 玩家与当前目标均未进战时，只开放主动开怪队列。倒计时期间改由常规队列提交显式声明的预拉动作。
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;

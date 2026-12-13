@@ -80,13 +80,9 @@ public sealed partial class SimulatedCombatWorld
             : ActionRangeCheck.Ok;
     }
 
-    public void SchedulePrepullAccelerationRemoval(long delayMs)
-    {
-        var index = IndexOfStatus(_statuses, _statusCount, _player.ObjectId, AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus);
-        if (index < 0) return;
-        _statuses[index] = _statuses[index] with { RemainingMs = (int)delayMs };
-        _statusRuntimes[index] = _statusRuntimes[index] with { ExpiresAtMs = _clock.ElapsedMs + delayMs };
-    }
+    // 提交动作时促进尚未落地，等到实际取消时刻再查找状态。
+    public void SchedulePrepullAccelerationRemoval(long delayMs) =>
+        Enqueue(WorldEventKind.RemoveOwnedStatus, _clock.ElapsedMs + delayMs, (int)AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus);
 
     public float GetActionRange(uint spellId) => TryFindSpec(spellId, out var spec) ? spec.RangeYalms : 0f;
 

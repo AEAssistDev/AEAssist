@@ -75,6 +75,30 @@ public sealed partial class CombatSchedulerTests
         Assert.NotEqual(activation, scheduler.ActivePlanSnapshot!.Value.ActivationId);
     }
 
+    // 固定序列等待时不借用常规循环，终止后同帧恢复。未声明独占的计划继续允许补位。
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WaitingPlanCanReserveActionsUntilItEnds(bool reserve)
+    {
+        var scheduler = new CombatScheduler();
+        var plan = PlanDefinition.Create("plan", PlanKind.Sequence, PlanActivationPolicy.Explicit)
+            .WithSteps([new("step")]).WithCallback((_, _) => PlanStepResult.Wait);
+        scheduler.RegisterPlans([reserve ? plan.WithoutResolverFallback() : plan]);
+        Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("plan", "test")));
+        var rotation = new PlanAndResolverRotation([PlanStepResult.Wait, PlanStepResult.Complete],
+            [ResolverResult.Execute(Intent(30, ActionLane.Gcd))]);
+        var host = new Host();
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0, duration: 0), host, rotation, true, false));
+        if (reserve)
+        {
+            Assert.Empty(scheduler.Attempts);
+            WithFrame(frame => scheduler.ExecuteFrame(frame, State(110, gcd: 0, duration: 0), host, rotation, true, false), nowMs: 110);
+            Assert.Equal(PlanState.Completed, scheduler.PlanState);
+        }
+        Assert.Equal(30u, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
     // 打断必须清掉已绑定的 attempt，使当前步在下一帧重新求值而非沿用旧结论。
     [Fact]
     public void InterruptingAPlanLetsTheCurrentStepBeReevaluated()

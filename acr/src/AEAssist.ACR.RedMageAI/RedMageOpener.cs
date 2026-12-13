@@ -5,7 +5,7 @@ using static AEAssist4.Jobs.RedMage.RedMageJobFacts;
 
 namespace AEAssist.ACR.RedMageAI;
 
-/// <summary>倒计时起手计划：按实际咏唱时间预读赤暴风（或当前等级最高长读条魔法）对齐零秒开怪。</summary>
+/// <summary>倒计时起手计划：满级自定义起手预读赤暴雷并按固定序列爆发，常规起手按等级选择预读魔法。</summary>
 internal static class RedMageOpener
 {
     internal const string AutoPull = "countdown-pull";
@@ -16,6 +16,7 @@ internal static class RedMageOpener
 
     public static PlanDefinition Build() => PlanDefinition.Create(
             "redmage-countdown", PlanKind.Opener, PlanActivationPolicy.Countdown)
+        .WithoutResolverFallback()
         .WithSteps([
             new("prepare-acceleration", CountdownOffsetMs: 15_000),
             new(PrecastStep, CountdownOffsetMs: PullLeadMs),
@@ -46,8 +47,12 @@ internal static class RedMageOpener
                 return PlanStepResult.Skip;
             var self = index is 4 or 6 or 7;
             var gcd = index is 0 or 2 or 5 or 8 or 10 or 12 or 13 or 16 or 19;
-            if (!TargetQuery.TryAttackTarget(frame, out _, out var enemy, SpellRange)) return PlanStepResult.Complete;
-            if (!RedMagePolicy.Ready(frame, action, self ? null : enemy)) return PlanStepResult.Wait;
+            if (!TargetQuery.TryAttackTarget(frame, out var aimed, out var enemy, SpellRange)) return PlanStepResult.Complete;
+            if (action.Key == Engagement.Key && !RedMagePolicy.CanReach(frame, action, aimed, MeleeRange))
+                return PlanStepResult.Skip;
+            // GCD 队列尚未开放时先声明槽位，宿主据此暂停步骤预算；真正可提交时再校验可用性。
+            if ((!gcd || frame.ExecutionWindow.CanSubmitGcd) && !RedMagePolicy.Ready(frame, action, self ? null : enemy))
+                return PlanStepResult.Wait;
             return PlanStepResult.Execute(gcd ? IntentBuild.Gcd(action.Key).Intent : self
                 ? IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent : IntentBuild.Ogcd(action.Key).Intent);
         }

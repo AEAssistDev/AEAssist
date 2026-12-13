@@ -60,6 +60,7 @@ internal sealed class ActivePlan
     // 逐帧日志要的标量读数：不走 Snapshot 只是为了少一次结构体拷贝，历史视图本身已经缓存。
     /// <summary>plan 声明键。</summary>
     public string PlanKey => _definition.Key;
+    public bool AllowResolverFallback => _definition.AllowResolverFallback;
     /// <summary>当前步骤键；plan 已结束时为空串（那时步骤下标已经越界，不能读 Step）。</summary>
     public string StepKey => State == PlanState.Active ? Step.Key : string.Empty;
     /// <summary>当前步骤下标。</summary>

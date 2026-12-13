@@ -62,13 +62,15 @@ public sealed class RedMageCombatRunTests
     [Theory]
     [InlineData(15000)]
     [InlineData(20000)]
-    public void CountdownPrecastsVeraeroIIIAndExecutesBurstWithFinisherCombo(int countdown)
+    public void CountdownPrecastsVerthunderIIIAndExecutesBurstWithFinisherCombo(int countdown)
     {
-        var attempts = Run(100, enemyCount: 1, duration: countdown + 33_000, countdownMs: countdown);
+        var attempts = Run(100, enemyCount: 1, duration: countdown + 33_000, countdownMs: countdown,
+            expectCompletedOpener: true);
         var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).ToArray();
 
         uint[] expected = [7518, VerthunderIIIId, VeraeroIIIId, FlecheId, GrandImpactId, ContreSixteId, 7561, VeraeroIIIId, EmboldenId, ManaficationId, 45960, 7506, 45961, 16527, 45962, VerflareId, 16527, 7506, ScorchId, PrefulgenceId, ViceOfThornsId, ResolutionId];
         Assert.True(attempts.Select(a => a.ActualId).Take(expected.Length).SequenceEqual(expected), string.Join(", ", attempts.Take(23).Select(a => $"{a.ActualId}@{a.SubmittedAtMs}")));
+        Assert.InRange(attempts[1].SubmittedAtMs, countdown - 4_500L, countdown - 4_500L + FrameMs);
 
         Assert.Contains(attempts, x => x.ActualId == EmboldenId);
         Assert.Contains(attempts, x => x.ActualId == ManaficationId);
@@ -298,7 +300,7 @@ public sealed class RedMageCombatRunTests
         bool disableAoe = false,
         bool dutyTargeting = false,
         Action<SimulatedCombatWorld>? prepare = null,
-        Action<SimulatedCombatWorld>? inspect = null, float distance = 2.5f)
+        Action<SimulatedCombatWorld>? inspect = null, float distance = 2.5f, bool expectCompletedOpener = false)
     {
         var redMagePack = JobCatalog.For(JobId.RedMage)!;
         var world = new SimulatedCombatWorld();
@@ -386,6 +388,8 @@ public sealed class RedMageCombatRunTests
                 }
             }
 
+            if (expectCompletedOpener)
+                Assert.Equal(PlanState.Completed, combat.Snapshot.PlanState);
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts,
                 action => action.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
