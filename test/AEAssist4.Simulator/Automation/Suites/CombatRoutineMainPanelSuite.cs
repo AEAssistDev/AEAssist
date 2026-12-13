@@ -1,3 +1,4 @@
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.ImGuiEx.Automation;
 
 namespace AEAssist4.Simulator.Automation.Suites;
@@ -19,8 +20,15 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
         {
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.combat")).Click();
 
-            session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("combat.select_rotation"))
-                .SelectCombo("Bard");
+            session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("combat.select_rotation")).Click();
+            var options = session.Locate(role: UiWidgetRole.Selectable).InPopup();
+            var available = session.Rotations.Snapshot.LoadedRotations
+                .Where(r => r.SupportedJobs.Contains(JobId.Bard) && !r.Rotation.Faulted).ToArray();
+            options.ExpectCount(available.Length);
+            foreach (var rotation in available)
+                options.WithIdEndsWith($"##{rotation.Key}").ExpectVisible();
+
+            options.WithLabelContains("Bard").Click();
 
             var current = session.Rotations.Snapshot.CurrentRotation;
             Require(current is not null && string.Equals(current.FolderName, "BardAI", StringComparison.OrdinalIgnoreCase),

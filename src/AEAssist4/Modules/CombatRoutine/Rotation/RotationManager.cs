@@ -78,6 +78,8 @@ public sealed class RotationManager : IDisposable
         AcrRootDirectory = Path.GetFullPath(directory);
     }
     public WeakReference? LastFailedCandidateContext { get; private set; }
+    internal JobId? CurrentJob => _client.CurrentJob;
+
     public RotationManagerSnapshot Snapshot
     {
         get
@@ -155,7 +157,7 @@ public sealed class RotationManager : IDisposable
         RestoreOrSelectFallbackRotation(current);
     }
 
-    private static bool SupportsJob(LoadedRotation rotation, JobId job)
+    internal static bool SupportsJob(LoadedRotation rotation, JobId job)
         => rotation.SupportedJobs.Contains(job);
 
     public void ReloadAll()

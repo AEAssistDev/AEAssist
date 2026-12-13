@@ -399,13 +399,21 @@ internal sealed partial class RotationPanel
 
     private void DrawRotationSelector(RotationManagerSnapshot snapshot)
     {
-        var preview = snapshot.CurrentRotation?.DisplayName ?? App.Loc("combat.none"); // 无
+        var job = _rotationManager.CurrentJob;
+        bool IsAvailable(LoadedRotation rotation) => job is { } currentJob
+            && RotationManager.SupportsJob(rotation, currentJob) && !rotation.Rotation.Faulted;
+
+        var preview = snapshot.CurrentRotation is { } current && IsAvailable(current)
+            ? current.DisplayName : App.Loc("combat.none"); // 无
         UiLayout.Width(260f, () =>
         {
             UiSelect.Combo(App.Loc("combat.select_rotation"), preview, () => // 选择当前 ACR
             {
                 foreach (var rotation in snapshot.LoadedRotations)
                 {
+                    if (!IsAvailable(rotation))
+                        continue;
+
                     var selected = string.Equals(rotation.Key, snapshot.CurrentRotationKey, StringComparison.OrdinalIgnoreCase);
                     if (UiSelect.Selectable($"{rotation.DisplayName}##{rotation.Key}", selected))
                         _rotationManager.SelectRotationByKey(rotation.Key);
