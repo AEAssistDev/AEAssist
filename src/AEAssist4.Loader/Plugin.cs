@@ -96,7 +96,7 @@ public sealed class Plugin : IDalamudPlugin
         if (Interlocked.Exchange(ref _coreLoadStarted, 1) != 0)
             return;
 
-        if (_coreBridge.Load(outcome.RuntimeRoot))
+        if (_coreBridge.Load(outcome.RuntimeRoot, outcome.ReleaseVersion))
         {
             _updater.ConfirmCoreLoaded();
             return;
@@ -109,9 +109,9 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         // 刚应用的更新导致 Core 无法加载：回滚已安装内容后重试一次。
-        _updater.RollbackAndRetry(() =>
+        _updater.RollbackAndRetry(restoredVersion =>
         {
-            if (_coreBridge.Load(outcome.RuntimeRoot))
+            if (_coreBridge.Load(outcome.RuntimeRoot, restoredVersion))
             {
                 _updater.ConfirmCoreLoaded();
                 return;

@@ -8,6 +8,11 @@
     <OutputPath>$(MSBuildThisFileDirectory)..\..\Output\$(Configuration)\AEAssist4\Core\</OutputPath>
     <Platforms>x64</Platforms>
     <GenerateDependencyFile>false</GenerateDependencyFile>
+    <!-- 仅给 Core 写入展示版本；不改变程序集绑定版本、Loader 或 ACR 契约版本。 -->
+    <AEAssistVersionFile Condition="'$(AEAssistVersionFile)' == ''">$(RepoRoot)version.json</AEAssistVersionFile>
+    <CoreBuildVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(AEAssistVersionFile)')), '&quot;version&quot;\s*:\s*&quot;([0-9]+\.[0-9]+\.[0-9]+)&quot;').Groups[1].Value)</CoreBuildVersion>
+    <InformationalVersion>$(CoreBuildVersion)</InformationalVersion>
+    <CoreBuildDate Condition="'$(CoreBuildDate)' == ''">$([System.DateTime]::Now.ToString('yyyy-MM-dd'))</CoreBuildDate>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
@@ -77,6 +82,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="BuildDate" Value="$(CoreBuildDate)" />
     <EmbeddedResource Include="Config\loc\*.json" />
   </ItemGroup>
 
@@ -84,4 +90,7 @@
     <EmbeddedResource Include="Branding\AE2Logo.png" LogicalName="AEAssist4.Branding.AE2Logo.png" />
   </ItemGroup>
 
+  <Target Name="ValidateCoreBuildVersion" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(CoreBuildVersion)' == ''" Text="Expected a major.minor.patch version in $(AEAssistVersionFile)." />
+  </Target>
 </Project>

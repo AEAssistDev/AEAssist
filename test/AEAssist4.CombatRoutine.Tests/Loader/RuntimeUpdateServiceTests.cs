@@ -23,6 +23,17 @@ public sealed class RuntimeUpdateServiceTests
         if (config is not null)
             File.WriteAllText(path, config);
 
+        var core = Path.Combine(temp.Path, "Core", "AEAssist4.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(core)!);
+        File.WriteAllText(core, "installed");
+        Assert.True(FileHashing.TryComputeSha256(core, out var size, out var sha));
+        new UpdateStateStore(temp.Path).Save(new UpdateState
+        {
+            RuntimeRoot = temp.Path,
+            ReleaseVersion = "1.2.3",
+            LocalFiles = { ["Core/AEAssist4.dll"] = new LocalFileStamp { Size = size, Sha256 = sha } },
+        });
+
         var plugin = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch
         {
             "GetPluginConfigDirectory" => temp.Path,
@@ -56,6 +67,11 @@ public sealed class RuntimeUpdateServiceTests
         }
 
         Assert.False(outcome.Applied);
+#if DEBUG
+        Assert.Null(outcome.ReleaseVersion);
+#else
+        Assert.Equal("1.2.3", outcome.ReleaseVersion);
+#endif
         Assert.Equal(temp.Path, outcome.RuntimeRoot);
         Assert.Equal(UpdateStage.Completed, service.Snapshot.Stage);
         Assert.Equal(config, File.Exists(path) ? File.ReadAllText(path) : null);

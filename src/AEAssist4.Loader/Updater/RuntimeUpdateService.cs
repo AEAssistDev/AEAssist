@@ -173,6 +173,7 @@ internal sealed class RuntimeUpdateService : IDisposable
         var layout = ResolveLayout();
         _ = Task.Run(() =>
         {
+            string? localVersion = null;
             try
             {
                 var state = _stateStore.Load();
@@ -181,13 +182,14 @@ internal sealed class RuntimeUpdateService : IDisposable
                     PublishStage(UpdateStage.Applying, Localization.Get("updater.rollback"));
                     _installer.Rollback(state, layout);
                 }
+                localVersion = ResolveInstalledVersion(state, layout);
             }
             catch (Exception ex)
             {
                 _updateLog.Warn($"Rollback before continuing with local content failed: {ex.Message}");
             }
 
-            Complete(new UpdateOutcome(false, layout.RuntimeRoot, _installedVersion, Localization.Get("updater.cancelled")));
+            Complete(new UpdateOutcome(false, layout.RuntimeRoot, localVersion, Localization.Get("updater.cancelled")));
         });
     }
 
@@ -206,16 +208,18 @@ internal sealed class RuntimeUpdateService : IDisposable
     }
 
     // Core 加载失败（刚应用过更新）时由 Plugin 调用：恢复备份后重新加载。
-    public void RollbackAndRetry(Action onDone)
+    public void RollbackAndRetry(Action<string?> onDone)
     {
         _ = Task.Run(() =>
         {
+            string? restoredVersion = null;
             try
             {
                 var state = _stateStore.Load();
                 var layout = ResolveLayout();
                 PublishStage(UpdateStage.Applying, Localization.Get("updater.rollback"));
-                _installer.Rollback(state, layout);
+                if (_installer.Rollback(state, layout))
+                    restoredVersion = ResolveInstalledVersion(state, layout);
             }
             catch (Exception ex)
             {
@@ -226,7 +230,7 @@ internal sealed class RuntimeUpdateService : IDisposable
             {
                 try
                 {
-                    onDone();
+                    onDone(restoredVersion);
                 }
                 catch (Exception ex)
                 {
@@ -263,7 +267,12 @@ internal sealed class RuntimeUpdateService : IDisposable
             if (!_config.AutoUpdate)
             {
                 _updateLog.Info("Version selection is disabled; loading the installed content.");
-                Complete(new UpdateOutcome(false, layout.RuntimeRoot, _installedVersion, Localization.Get("updater.disabled")));
+#if DEBUG
+                string? localVersion = null;
+#else
+                var localVersion = ResolveInstalledVersion(_stateStore.Load(), layout);
+#endif
+                Complete(new UpdateOutcome(false, layout.RuntimeRoot, localVersion, Localization.Get("updater.disabled")));
                 return;
             }
 
@@ -282,7 +291,6 @@ internal sealed class RuntimeUpdateService : IDisposable
             try
             {
                 var state = _stateStore.Load();
-                _installedVersion = state.ReleaseVersion;
                 if (state.PendingApply is not null)
                 {
                     _updateLog.Warn("Found an interrupted apply; rolling back before fetching versions.");
@@ -294,6 +302,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                     }
                 }
 
+                _installedVersion = state.ReleaseVersion;
                 var fetch = await _client.GetManifestAsync(indexUri, null, cancellationToken).ConfigureAwait(false);
                 if (fetch.Body is null)
                 {
@@ -361,7 +370,6 @@ internal sealed class RuntimeUpdateService : IDisposable
             try
             {
                 var state = _stateStore.Load();
-                _installedVersion = state.ReleaseVersion;
                 if (state.PendingApply is not null)
                 {
                     _updateLog.Warn("Found an interrupted apply; rolling back before applying the selected version.");
@@ -373,6 +381,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                     }
                 }
 
+                _installedVersion = state.ReleaseVersion;
                 var indexBaseUri = new Uri(indexUri, "./");
                 var manifestUri = new Uri(indexBaseUri, version + "/manifest.json");
                 _currentReleaseVersion = version;
@@ -683,6 +692,18 @@ internal sealed class RuntimeUpdateService : IDisposable
         {
             _lockStream = null;
         }
+    }
+
+    // 本地包与在线安装可能共用配置目录；仅当实际 Core 匹配安装记录时才采用其版本。
+    internal static string? ResolveInstalledVersion(UpdateState state, RuntimeLayoutSnapshot layout)
+    {
+        if (!UpdateVersionNumber.TryParse(state.ReleaseVersion, out _) || state.PendingApply is not null
+            || !string.Equals(state.RuntimeRoot, layout.RuntimeRoot, StringComparison.OrdinalIgnoreCase)
+            || !state.LocalFiles.TryGetValue("Core/AEAssist4.dll", out var stamp) || stamp is null)
+            return null;
+
+        var path = Path.Combine(layout.CoreDirectory, "AEAssist4.dll");
+        return FileHashing.Matches(path, stamp.Size, stamp.Sha256) ? state.ReleaseVersion : null;
     }
 
     private RuntimeLayoutSnapshot ResolveLayout()

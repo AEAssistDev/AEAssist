@@ -22,8 +22,8 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射方式�
 ## 反射加载与 ALC
 
 - Core 以 `LoadFromStream` 从内存字节加载进独立可回收 `AssemblyLoadContext("AEAssist4Core", true)`（`CoreBridge.Load`、`CoreBridge.LoadAssemblyFromFile`），不锁盘、不进 `Default` 上下文。
-- Core 路径按 `{loaderDir}/Core/AEAssist4.dll` → `{loaderDir}/AEAssist4/AEAssist4.dll` → `{pluginConfigDir}/Runtime/Core/AEAssist4.dll` 探测，并将解析出的 `runtimeRoot`（默认即 Loader 所在目录；Core、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 与 `Log/` 均相对此根目录解析）优先经 `EntrySignatureWithRuntimeRoot`（20 项服务 + `string? runtimeRoot`）传给 `CoreEntry.Initialize`。`LegacyEntrySignature` 兼容旧 Core 的 19 项服务，两种签名都支持省略运行目录。
-- 自动更新在 Core 加载前完成：`RuntimeUpdateService.Start()` 先读 `versions.json` 并停在选择窗口；用户确认后下载/应用，完成时在框架线程以 `UpdateOutcome.RuntimeRoot` 调用 `CoreBridge.Load(runtimeRoot)`。任何失败都保留窗口，不自动加载旧 Core（用户可重试或点「使用已安装版本」）。
+- Core 路径按 `{loaderDir}/Core/AEAssist4.dll` → `{loaderDir}/AEAssist4/AEAssist4.dll` → `{pluginConfigDir}/Runtime/Core/AEAssist4.dll` 探测，并将解析出的 `runtimeRoot`（默认即 Loader 所在目录；Core、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 与 `Log/` 均相对此根目录解析）优先经 `EntrySignatureWithReleaseVersion`（20 项服务 + `string? runtimeRoot` + `string? releaseVersion`）传入实际发布版本，旧版回退到 `EntrySignatureWithRuntimeRoot`（20 项服务 + `string? runtimeRoot`）传给 `CoreEntry.Initialize`。`LegacyEntrySignature` 兼容旧 Core 的 19 项服务，两种签名都支持省略运行目录。
+- 自动更新在 Core 加载前完成：`RuntimeUpdateService.Start()` 先读 `versions.json` 并停在选择窗口；用户确认后下载/应用，完成时在框架线程以 `UpdateOutcome.RuntimeRoot` 调用 `CoreBridge.Load(runtimeRoot, releaseVersion)`。任何失败都保留窗口，不自动加载旧 Core（用户可重试或点「使用已安装版本」）。
 - `CoreBridge.OnResolving` 只对宿主运行时共享程序集前缀（`Dalamud`、`Lumina`、`FFXIVClientStructs`、`InteropGenerator.Runtime`、`Serilog`、`TerraFX.Interop.Windows`）在 `AppDomain.CurrentDomain.GetAssemblies()` 中复用已加载实例，不局限于 `AssemblyLoadContext.Default`。
 - Core 自有依赖（`Contracts` / `ImGuiEx` / `ME.DI` 等）优先从已解析的 `Core` 目录（含文化子目录）与 `runtimeRoot` 流式加载进收集上下文，避免热重载后跨代次绑定旧契约程序集。
 

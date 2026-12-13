@@ -13,7 +13,7 @@ $ConfigurationDir = Join-Path $RepoRoot "Output\$Configuration"
 $LoaderDir = Join-Path $ConfigurationDir "AEAssist4"
 $OssDir = Join-Path $ConfigurationDir "OssRelease"
 $AcrDir = Join-Path $ConfigurationDir "ACR"
-$VersionFile = Join-Path $RepoRoot "version.json"
+$VersionFile = if ([string]::IsNullOrWhiteSpace($env:AEAssistVersionFile)) { Join-Path $RepoRoot "version.json" } else { $env:AEAssistVersionFile }
 
 foreach ($required in @(
     (Join-Path $LoaderDir "AEAssist4.Loader.dll"),

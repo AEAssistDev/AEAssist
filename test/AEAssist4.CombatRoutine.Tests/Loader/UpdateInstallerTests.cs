@@ -84,10 +84,16 @@ public sealed class UpdateInstallerTests
         File.WriteAllText(target, "new");
         File.WriteAllText(added, "new");
 
+        Assert.True(FileHashing.TryComputeSha256(backupPath, out var size, out var sha));
         var state = new UpdateState
         {
+            RuntimeRoot = layout.RuntimeRoot,
+            ReleaseVersion = "1.0.3",
             PendingApply = new PendingApply
             {
+                HasPreviousSnapshot = true,
+                PreviousReleaseVersion = "1.0.2",
+                PreviousLocalFiles = { ["Core/AEAssist4.dll"] = new LocalFileStamp { Size = size, Sha256 = sha } },
                 BackupDirectory = Path.Combine(temp.Path, "config", "RuntimeBackup", "r1"),
                 Entries =
                 [
@@ -103,6 +109,9 @@ public sealed class UpdateInstallerTests
         Assert.Equal("old", File.ReadAllText(target));
         Assert.False(File.Exists(added));
         Assert.Null(state.PendingApply);
+        Assert.Equal("1.0.2", RuntimeUpdateService.ResolveInstalledVersion(state, layout));
+        File.WriteAllText(target, "zip");
+        Assert.Null(RuntimeUpdateService.ResolveInstalledVersion(state, layout));
     }
 
     [Fact]

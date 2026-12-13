@@ -58,7 +58,7 @@ AEAssist4 是基于 Dalamud 的 FFXIV 插件，IoC 使用 `Microsoft.Extensions.
 
 ### Core 内部目录分工
 
-- **顶层**：`App`（静态门面与唯一 `IFramework.Update` 订阅点）、`CoreEntry`（三个 `Initialize` 重载汇聚点）、`IDalamudHost` / `DalamudServiceHost`、`Branding/`（Logo 嵌入 Core 程序集）。
+- **顶层**：`App`（静态门面与唯一 `IFramework.Update` 订阅点）、`CoreEntry`（Loader 和模拟器的 `Initialize` 重载汇聚点）、`IDalamudHost` / `DalamudServiceHost`、`Branding/`（Logo 嵌入 Core 程序集）。
 - **`Config/`**：`Configuration`、`CombatRoutineSettings`、`UpdatePriorities`、`loc/`（i18n JSON）。
 - **`Framework/`**：顶层 `RuntimePathLayout.cs` 统一解析运行期路径，以及 14 个子目录——`Async/`、`Automation/`、`Di/`、`Diagnostics/`、`Extension/`、`Lifecycle/`、`Localization/`、`Log/`、`MemApi/`、`MemApiInterface/`、`Modules/`、`OnlineData/`、`Services/`、`Windows/`。`Windows/` 通过通用动态浮层接口 `IUiOverlayRenderer` 与业务模块解耦，不引用模块命名空间。
 - **`Modules/`**：6 个业务模块目录——`Actions/`、`Automation/`、`CombatRoutine/`、`Home/`、`OnlineData/`、`TargetSelector/`（目录名不参与命名空间）。`RotationOverlayRenderer` 位于 `Modules/CombatRoutine/Ui/`，实现 `IUiOverlayRenderer` 并经容器 `IEnumerable<IUiOverlayRenderer>` 接入 `CoreEntry`。

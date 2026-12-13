@@ -2,6 +2,11 @@
 
 Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时，Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后只下载该版本里必需的 `Core/` 与用户勾选的可选包（默认含 `Timelines/`，不含时间轴创作 CLI `TimelineSkills/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
 
+## 主界面版本号
+
+- Core 在构建时将仓库根的 `version.json` 版本写入 `AssemblyInformationalVersion`，构建日期写入 `BuildDate`。发布脚本指定 `-VersionFile` 时，构建和打包使用同一份版本文件。Loader 仍独立维护自己的程序集版本。
+- Debug 显示构建版本和 `Debug` 标识。Release 在线加载优先显示实际安装的版本；直接加载本地内容或回滚后，只有运行目录和 Core 的 SHA-256 匹配安装记录时才采用记录中的版本。无匹配记录、旧 Loader 或模拟器使用 Core 自带的构建版本。构建日期不受下载和解压时间影响。
+
 ## 触发与加载顺序
 
 `Plugin` 构造时订阅 `UiBuilder.Draw` 并调用 `RuntimeUpdateService.Start()`，网络与文件操作在后台任务执行；`CoreBridge.Load` 与 Dalamud 服务注入仍由 `IFramework.RunOnFrameworkThread` 回到宿主框架线程：

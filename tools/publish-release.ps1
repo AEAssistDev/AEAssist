@@ -176,7 +176,14 @@ try {
 
     $stage = '构建 Release 产物'
     $activeLog = $buildLog
-    $code = Invoke-Logged -Title '构建 Release 产物 (build-release.bat)' -LogPath $buildLog -Action { cmd.exe /c build-release.bat }
+    # 自定义 -VersionFile 也要传给 Core 构建和本地分发包，发布成功自增前锁定同一份版本输入。
+    $previousVersionFile = $env:AEAssistVersionFile
+    try {
+        $env:AEAssistVersionFile = $versionPath
+        $code = Invoke-Logged -Title '构建 Release 产物 (build-release.bat)' -LogPath $buildLog -Action { cmd.exe /c build-release.bat }
+    } finally {
+        $env:AEAssistVersionFile = $previousVersionFile
+    }
     if ($code -ne 0) { throw "构建失败（退出码 $code）。" }
 
     $stage = '构建发布工具'

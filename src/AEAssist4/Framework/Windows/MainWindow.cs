@@ -1,7 +1,6 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Di;
-using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.ImGuiEx.Automation;
@@ -30,9 +29,9 @@ internal sealed class MainWindow : Window
     private readonly RotationManager _rotationManager;
     private readonly IMemApiClient _client;
     private readonly ConfigWindow _configWindow;
-    private readonly string? _buildDateText;
+    private readonly string _versionText;
+    private readonly string _stackedVersionText;
     private IslandTheme.Scope _theme;
-    private string? _versionText;
     private bool _openedForSettings;
 
     /// <summary>右侧是否正显示宿主设置页（而不是某个模块）。</summary>
@@ -77,7 +76,7 @@ internal sealed class MainWindow : Window
         RotationManager rotationManager,
         IMemApiClient client,
         ConfigWindow configWindow,
-        RuntimePathLayout? pathLayout = null)
+        CoreVersionInfo version)
         : base("AEAssist4##MainWindow")
     {
         _moduleManager = moduleManager;
@@ -95,23 +94,8 @@ internal sealed class MainWindow : Window
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
 
-        // 生产流式加载下 typeof(CoreEntry).Assembly.Location 为空，优先读取注入布局并回退到 CoreEntry 解析策略。
-        var baseDir = pathLayout?.RuntimeRoot
-            ?? (string.IsNullOrEmpty(App.BaseDirectory)
-                ? pluginInterface.AssemblyLocation?.Directory?.FullName
-                : App.BaseDirectory);
-        var assemblyLocation = CoreEntry.ResolveAssemblyFilePath(baseDir, pluginInterface.AssemblyLocation?.FullName);
-        if (!string.IsNullOrEmpty(assemblyLocation))
-        {
-            try
-            {
-                _buildDateText = File.GetLastWriteTime(assemblyLocation).ToString("yyyy-MM-dd");
-            }
-            catch (Exception ex)
-            {
-                CoreLogger.Warning($"{ex}");
-            }
-        }
+        _versionText = version.DisplayText;
+        _stackedVersionText = _versionText.Replace(" · ", "\n", StringComparison.Ordinal);
     }
 
     public override void PreDraw()
@@ -136,14 +120,12 @@ internal sealed class MainWindow : Window
     {
         var scale = ImGuiHelpers.GlobalScale;
         var manifest = _pluginInterface.Manifest;
-        // 抬头：插件名一行，版本与构建日期合成一行弱化小字。
+        // 抬头：宽字体或版本号较长时，将构建日期整体换到下一行。
         var inset = 12f * scale;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + inset);
         UiText.Label(manifest.Name ?? "AEAssist4");
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + inset);
-        UiText.Disabled(_versionText ??= string.IsNullOrEmpty(_buildDateText)
-            ? $"v{manifest.AssemblyVersion}"
-            : $"v{manifest.AssemblyVersion} · {_buildDateText}");
+        UiText.Disabled(ImGui.CalcTextSize(_versionText).X <= ImGui.GetContentRegionAvail().X ? _versionText : _stackedVersionText);
         UiLayout.Placeholder(new Vector2(1f, 8f * scale));
 
         var modules = _moduleManager.Modules;
