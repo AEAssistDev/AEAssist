@@ -7,6 +7,14 @@ Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时�
 - Core 在构建时将仓库根的 `version.json` 版本写入 `AssemblyInformationalVersion`，构建日期写入 `BuildDate`。发布脚本指定 `-VersionFile` 时，构建和打包使用同一份版本文件。Loader 仍独立维护自己的程序集版本。
 - Debug 显示构建版本和 `Debug` 标识。Release 在线加载优先显示实际安装的版本；直接加载本地内容或回滚后，只有运行目录和 Core 的 SHA-256 匹配安装记录时才采用记录中的版本。无匹配记录、旧 Loader 或模拟器使用 Core 自带的构建版本。构建日期不受下载和解压时间影响。
 
+## 主窗口更新日志
+
+- Release 升级后首次打开主窗口，右侧按版本从新到旧显示「上次已读版本 < 版本 ≤ 实际运行版本」的条目。只打开设置、只显示悬浮图标或未打开窗口就退出不会标为已读；从左侧「更新日志」可以回看全部历史。它与职业面板里各 ACR 自己的日志独立。
+- 配置字段 `LastSeenReleaseVersion` 只在首次建立基线和实际绘制日志后保存。没有记录时，Core 在 Loader 确认前读取匹配本次版本的 `runtime-state.json → pendingApply.previousReleaseVersion`；新装或无法确定旧版本时从当前版本开始，不主动显示历史。回退不降低已读版本，Debug 仅允许手动查看。
+- 构建 Core 时，`tools/generate-release-notes.mjs`（Node.js 20+）从 `tools/release-notes.seed.json` 的历史基线继续，按主线版本文件的变更划分发布区间。每次递增**之前**的版本号标记刚发布的内容；下次构建包含上次递增后至 HEAD 的非合并提交，包括合入分支的改动。发布前先提交功能代码，发布成功后单独提交版本递增，使用一键发布脚本时后者自动完成。未提交的工作区改动不进入日志。
+- [提交规范](../CONTRIBUTING.md)由本地 Hook、PR 检查和发布预检共用。公开条目按「新增功能」「功能优化」「职业调整」「问题修复」分组，同版中文文案去重。职业范围优先归入职业调整，内部类型或范围默认不展示。可在正文用多条 `Release-Note: 中文说明` 覆盖标题，`Release-Note-en: English text` 按顺序全部配对或全部省略；缺少英文时保留中文。`Release-Note: skip` 单独使用。无公开条目的版本显示维护提示。
+- 运行 `node tools/generate-release-notes.mjs version.json --check` 严格预览本版，省略 `--check` 输出完整 JSON。开发构建缺少 Git 历史时回退到已有基线。一键发布要求完整历史，构建前检查本次未发布的非合并提交；旧版本宽松解析，不改写历史。结果嵌入 Core，用户无需 Git、Node 或联网读取日志。
+
 ## 触发与加载顺序
 
 `Plugin` 构造时订阅 `UiBuilder.Draw` 并调用 `RuntimeUpdateService.Start()`，网络与文件操作在后台任务执行；`CoreBridge.Load` 与 Dalamud 服务注入仍由 `IFramework.RunOnFrameworkThread` 回到宿主框架线程：
@@ -96,7 +104,7 @@ Copy-Item tools/AEAssist4.ReleaseTool/release.config.example.json config/local/r
 .\publish-release.bat                # 版本来自 version.json；成功后自增 patch 并提交/推送 version.json
 ```
 
-`publish-release.bat` 只是启动器（`powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-release.ps1 %*`），实际流程在 `tools/publish-release.ps1`：`build-release.bat`（Release/x64 宿主 + ACR + TimelineSkills + OssRelease + 本地分发 zip）→ 构建发布工具 → `Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --version-file version.json` → 提交并推送 `version.json`。每个阶段的完整输出写进 `artifacts/agent-logs/publish-release.{build,tool,publish,git}.log`；发布成功后 CLI 把 `version.json` 写成下一个 patch 版本。
+`publish-release.bat` 只是启动器（`powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-release.ps1 %*`），实际流程在 `tools/publish-release.ps1`：提交检查与更新日志预览 → `build-release.bat`（Release/x64 宿主 + ACR + TimelineSkills + OssRelease + 本地分发 zip）→ 构建发布工具 → `Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --version-file version.json` → 提交并推送 `version.json`。每个阶段的完整输出写进 `artifacts/agent-logs/publish-release.{notes,build,tool,publish,git}.log`；发布成功后 CLI 把 `version.json` 写成下一个 patch 版本，脚本以 `chore(release): 递增下一次发布版本号` 单独提交。
 
 脚本结束时会用 Windows 消息框汇报结果：成功（信息）、完成但有警告（警告，例如 COS 已发布但 `git push` 失败）、失败（错误，弹窗里直接给出阶段名、原因、该阶段日志末 25 行与完整日志路径）。CI 或自动化调用加 `-NoPrompt`（或设 `AEASSIST4_RELEASE_NOPROMPT=1`）跳过弹窗，只把相同结论打印到控制台；退出码非 0 表示「发布未完成」。发布失败时 `version.json` 不变，可直接重试。
 

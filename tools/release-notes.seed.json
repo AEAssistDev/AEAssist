@@ -1,0 +1,22 @@
+{
+  "through": "60d9c2cd9582b90da363f5de935e2bc0d900cd0a",
+  "releases": {
+    "1.0.1": [
+      { "category": "feature", "zh": "坦克和治疗现在会根据时间轴中的机制类型安排减伤。", "en": "Tanks and healers now plan mitigation based on the type of incoming mechanic on the timeline." }
+    ],
+    "1.0.2": [
+      { "category": "improvement", "zh": "状态胶囊、热键、开关和设置面板改用统一的浮岛界面。", "en": "The status capsule, hotkeys, toggles and settings panel now share the same floating panel design." },
+      { "category": "job", "zh": "修正了 23 个职业的循环、爆发时机和等级同步问题。", "en": "Fixed rotation, burst timing and level sync issues across 23 jobs." },
+      { "category": "fix", "zh": "修复了限定职业和两段自动减伤的问题。内丹和醒梦改由插件统一安排。", "en": "Fixed limited job and two-stage mitigation issues. The plugin now coordinates Second Wind and Lucid Dreaming across jobs." }
+    ],
+    "1.0.3": [
+      { "category": "feature", "zh": "可以在设置中调整主窗口悬浮图标大小，也可以一键恢复默认的 48 像素。", "en": "Resize the floating icon in Settings or reset it to the default size of 48 pixels." },
+      { "category": "improvement", "zh": "主界面显示实际运行的版本和构建日期，方便在回退版本后核对。", "en": "The main window shows the running version and build date, so you can check which version is active after a rollback." },
+      { "category": "job", "zh": "白魔法师：根据分摊类型提前安排治疗，避免同一波分摊重复放置庇护所和礼仪之铃。新增移动蓝花和神爱延迟开关。", "en": "White Mage: Plan healing by stack type without repeating Asylum or Liturgy of the Bell for the same stack. Added movement lily and delayed Divine Caress options." },
+      { "category": "job", "zh": "占星术士：修正地星成熟判断，支持占卜前预放、手动引爆和小怪移动时的施放限制。", "en": "Astrologian: Fixed Earthly Star timing. You can now place it before Divination, detonate manually and restrict placement while mobs move." },
+      { "category": "job", "zh": "赤魔法师：可切换起手，支持魔元化远程剑技。修复倒计时起手被常规循环打断的问题。", "en": "Red Mage: Added opener choices and ranged melee actions during Manafication. The normal rotation no longer interrupts countdown openers." },
+      { "category": "job", "zh": "蝰蛇剑士：修复双牙和祖灵追击阻塞下一次公共冷却技能的问题。", "en": "Viper: Twin Fang and Legacy follow-ups no longer block the next global cooldown." },
+      { "category": "fix", "zh": "时间轴会根据首领退场和读条动态切换阶段，已同步调整 13 个副本。", "en": "Timelines now switch phases based on boss departures and casts. Updated 13 encounters accordingly." }
+    ]
+  }
+}

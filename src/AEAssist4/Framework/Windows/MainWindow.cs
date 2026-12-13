@@ -29,6 +29,9 @@ internal sealed class MainWindow : Window
     private readonly RotationManager _rotationManager;
     private readonly IMemApiClient _client;
     private readonly ConfigWindow _configWindow;
+    private readonly ReleaseNotesPage _releaseNotes;
+    private enum NotesView { Closed, Recent, History }
+    private NotesView _notesView;
     private readonly string _versionText;
     private readonly string _stackedVersionText;
     private IslandTheme.Scope _theme;
@@ -57,11 +60,13 @@ internal sealed class MainWindow : Window
 
         _openedForSettings = !IsOpen;
         IsOpen = true;
+        _notesView = NotesView.Closed;
         SettingsOpen = true;
     }
 
     public override void OnClose()
     {
+        _notesView = NotesView.Closed;
         SettingsOpen = false;
         _openedForSettings = false;
     }
@@ -76,6 +81,7 @@ internal sealed class MainWindow : Window
         RotationManager rotationManager,
         IMemApiClient client,
         ConfigWindow configWindow,
+        ReleaseNotesPage releaseNotes,
         CoreVersionInfo version)
         : base("AEAssist4##MainWindow")
     {
@@ -85,6 +91,7 @@ internal sealed class MainWindow : Window
         _rotationManager = rotationManager;
         _client = client;
         _configWindow = configWindow;
+        _releaseNotes = releaseNotes;
         // 标题栏只留关闭按钮：卫月的三条杠菜单（固定窗口、鼠标穿透）对主界面没有用，还容易和关闭按钮点混。
         AllowPinning = false;
         AllowClickthrough = false;
@@ -112,6 +119,8 @@ internal sealed class MainWindow : Window
     public override void Draw()
     {
         UiGlass.WindowBackdrop();
+        if (!SettingsOpen && _releaseNotes.Pending && _notesView == NotesView.Closed)
+            _notesView = NotesView.Recent;
         NavRailLayout.Draw("##main-nav", RailLogicalWidth, DrawLeftPanel, DrawRightPanel);
         LastPosition = ImGui.GetWindowPos();
     }
@@ -132,15 +141,24 @@ internal sealed class MainWindow : Window
         for (var i = 0; i < modules.Count; i++)
         {
             var module = modules[i];
-            var isSelected = !SettingsOpen && _moduleManager.SelectedModule == module;
+            var isSelected = !SettingsOpen && _notesView == NotesView.Closed && _moduleManager.SelectedModule == module;
 
             using var id = ImRaii.PushId(i);
             if (NavRailLayout.Item("##main-nav-item", App.Loc(module.Info.LocKey), isSelected, role: UiWidgetRole.Selectable)) // LocKey 取值如 "module.home"→"首页"、"module.combat"→"战斗循环"
             {
                 _moduleManager.SelectModule(i);
+                _notesView = NotesView.Closed;
                 SettingsOpen = false;
                 _openedForSettings = false;
             }
+        }
+
+        if (NavRailLayout.Item("##main-release-notes", App.Loc("main.release_notes"), // 更新日志
+                _notesView != NotesView.Closed, role: UiWidgetRole.Selectable))
+        {
+            _notesView = NotesView.History;
+            SettingsOpen = false;
+            _openedForSettings = false;
         }
 
         DrawRailFooter();
@@ -201,6 +219,7 @@ internal sealed class MainWindow : Window
             : App.Loc("main.open_settings");        // 宿主设置
         if (ScaledButton.Draw($"{settingsLabel}##main-footer-settings", widthLogical: MathF.Max(1f, availW / scale)))
         {
+            _notesView = NotesView.Closed;
             SettingsOpen = !SettingsOpen;
             _openedForSettings = false;
         }
@@ -209,8 +228,16 @@ internal sealed class MainWindow : Window
     private void DrawRightPanel()
     {
         // 切换左侧模块时右侧内容淡入并滑到位。
-        using var page = UiLayout.PageEnter("##main-page", SettingsOpen ? -2 : _moduleManager.SelectedIndex);
-        if (SettingsOpen)
+        var pageId = _notesView switch
+        {
+            NotesView.Recent => -3,
+            NotesView.History => -4,
+            _ => SettingsOpen ? -2 : _moduleManager.SelectedIndex,
+        };
+        using var page = UiLayout.PageEnter("##main-page", pageId);
+        if (_notesView != NotesView.Closed)
+            _releaseNotes.Draw(_notesView == NotesView.Recent);
+        else if (SettingsOpen)
             _configWindow.DrawContent();
         else
             _moduleManager.SelectedModule?.DrawContent();

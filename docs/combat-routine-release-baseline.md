@@ -67,7 +67,9 @@ openspec validate --all --strict
 
 ## CI
 
-自动化流水线为 `.github/workflows/gate.yml`（仅支持 `workflow_dispatch` 手动触发，未配置 `push`/`pull_request` 自动触发；日常门禁在本地运行 `tools/gate/gate-run.ps1` 或 `.agents/scripts/verify.ps1 -Full`），拆分为 `host` 与 `acr` 两个独立 job，均运行在自建 runner `[self-hosted, windows, x64, dalamud-dev]`，所有 `run` 步骤显式指定 `shell: powershell`（Windows PowerShell 5.1）。
+PR 提交检查独立运行：`.github/workflows/commit-messages.yml` 在 GitHub 托管的 Ubuntu 上检查[提交规范](../CONTRIBUTING.md)并运行更新日志测试，无需 Dalamud。
+
+构建门禁流水线为 `.github/workflows/gate.yml`（仅支持 `workflow_dispatch` 手动触发，未配置 `push`/`pull_request` 自动触发；日常门禁在本地运行 `tools/gate/gate-run.ps1` 或 `.agents/scripts/verify.ps1 -Full`），拆分为 `host` 与 `acr` 两个独立 job，均运行在自建 runner `[self-hosted, windows, x64, dalamud-dev]`，所有 `run` 步骤显式指定 `shell: powershell`（Windows PowerShell 5.1）。
 
 | job | 步骤名 | 执行命令 / 口径 |
 |---|---|---|

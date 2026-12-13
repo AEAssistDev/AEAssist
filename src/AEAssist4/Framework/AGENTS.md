@@ -4,6 +4,8 @@
 
 ## 本目录顶层类型
 
+- `CoreVersionInfo`（`CoreVersionInfo.cs`）— 主窗口版本展示及实际运行版本号。
+- `ReleaseNotes` / `ReleaseNote`（`ReleaseNotes.cs`）— 读取内嵌发布历史及旧版升级快照；`Windows/ReleaseNotesPage` 在主窗口展示后保存已读版本。
 - `RuntimePathLayout`（`RuntimePathLayout.cs`）— `public sealed record RuntimePathLayout(RuntimeRoot, CoreDirectory, ResourcesDirectory, AcrRootDirectory, TimelineSkillsDirectory, TimelinesDirectory, LogDirectory)`；提供 `Resolve`、`ResolveTimelineSkillsDirectory`、`ResolveTimelinesDirectory`、`ResolveAcrRootDirectory`、`ResolveCoreAssemblyFilePath`，以 Loader 运行目录为锚点解析 `Core/`、`Resources/`、`ACR/`、`TimelineSkills/`、`Timelines/` 与 `Log/`（兼容 `Output/<Cfg>/` 开发布局与旧式 `{pluginConfigDir}/Timelines` / 上两级 `ACR`）。`CoreDirectory` 的规范落点始终是 `{RuntimeRoot}/Core`（缺失时也返回它，不回退根目录），旧 `AEAssist4/` 仅在真实存在时沿用；平铺布局靠 `ResolveCoreAssemblyFilePath` 的根目录探测兼容，规则须与 Loader 的 `RuntimeLayout` 逐条一致（`Loader/RuntimeLayoutParityTests` 锁定）。
 
 ## 直属子目录

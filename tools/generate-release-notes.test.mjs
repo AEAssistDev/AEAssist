@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { collectNotes, parseCommit } from './commit-policy.mjs'
+import { generate } from './generate-release-notes.mjs'
+
+// 临时 Git 操作不得使用调用方（如 Git Hook）的索引、工作树或分支。
+for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES'])
+  delete process.env[key]
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const parse = message => {
+  const { notes, errors } = parseCommit(message)
+  assert.deepEqual(errors, [])
+  return notes
+}
+
+test('public titles are labelled and categorized; internal changes and bodies stay private', () => {
+  for (const [subject, category, zh] of [
+    ['feat(ui): 支持调整图标\n\ninternal details', 'feature', '界面：支持调整图标。'],
+    ['fix(whm): 避免重复治疗。', 'job', '白魔法师：避免重复治疗。'],
+    ['fix(target): 修复选敌延迟', 'fix', '自动选敌：修复选敌延迟。'],
+    ['perf(core): 降低内存占用', 'improvement', '核心框架：降低内存占用。'],
+    ['improve(settings): 简化布局', 'improvement', '插件设置：简化布局。'],
+    ['balance(acr): 调整爆发时机', 'job', '职业循环：调整爆发时机。'],
+    ['feat(bst): 支持驯兽师', 'job', '驯兽师：支持驯兽师。'],
+  ]) {
+    const notes = parse(subject)
+    assert.equal(notes.length, 1)
+    assert.equal(notes[0].category, category)
+    assert.equal(notes[0].zh, zh)
+    assert.equal(notes[0].en, zh)
+  }
+  for (const type of ['chore', 'docs', 'test', 'ci', 'build', 'style', 'refactor'])
+    assert.deepEqual(parse(`${type}(ui): 调整内部结构`), [])
+  assert.deepEqual(parse('fix(build): 修复打包路径'), [])
+  assert.deepEqual(parse('fix(ui): 调整内部结构\n\nRelease-Note: skip'), [])
+})
+
+test('multi-line bilingual notes override the title and preserve pairing', () => {
+  const notes = parse('refactor(ui): 重构尺寸计算\r\n\r\nRelease-Note: 可以调整大小\r\nRelease-Note: 可以重置大小\r\nRelease-Note-en: Resize\r\nRelease-Note-en: Reset')
+  assert.deepEqual(notes.map(n => [n.zh, n.en]), [['界面：可以调整大小', 'UI: Resize'], ['界面：可以重置大小', 'UI: Reset']])
+  assert.equal(parse('fix(brd): 修复技能判断\n\nRelease-Note: 吟游诗人：修复歌曲中断')[0].zh, '吟游诗人：修复歌曲中断')
+})
+
+test('reject malformed titles and ambiguous release trailers; historical aliases remain readable', () => {
+  for (const message of ['Merge branch', 'fix: 缺少范围', 'feat(bard): 支持新歌曲', 'fix(mch,ui): 范围错误',
+    'balance(ui): 更改界面布局', 'other(ui): 类型错误', 'fix(ui): 修复一些问题', 'fix(ui): invalid', 'fix(ui):缺少空格',
+    'feat(ui): 支持调整图标\n\nRelease-Note:', 'feat(ui): 支持调整图标\n\nRelease-Note: skip\nRelease-Note: 同时说明',
+    'feat(ui): 支持调整图标\n\nRelease-Note-en: Hello', 'fix(ui): 修复显示\n\nRelease-Notes: 错字',
+    'fix(ui): 修复显示\n\nRelease-Note: 第一条\nRelease-Note: 第二条\nRelease-Note-en: Only one'])
+    assert.ok(parseCommit(message).errors.length, message)
+  assert.equal(parseCommit('fix(bard): 旧版歌曲修正').notes[0].zh, '吟游诗人：旧版歌曲修正。')
+})
+
+function repository(t) {
+  const parent = resolve(tmpdir())
+  const repo = mkdtempSync(join(parent, 'aeassist-notes-'))
+  t.after(() => {
+    assert.equal(dirname(resolve(repo)), parent)
+    rmSync(repo, { recursive: true, force: true })
+  })
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8', windowsHide: true, stdio: 'pipe' }).trim()
+  git('init', '-q', '-b', 'main')
+  git('config', 'core.hooksPath', '.githooks')
+  return { repo, git, commit: message => git('commit', '--allow-empty', '-qm', message) }
+}
+
+test('the actual Git hook checks editor templates, normal commits, auto-bumps and merges', t => {
+  const { repo, git, commit } = repository(t)
+  for (const dir of ['.githooks', 'tools']) mkdirSync(join(repo, dir))
+  for (const file of ['.githooks/commit-msg', 'tools/check-commits.mjs', 'tools/commit-policy.mjs'])
+    copyFileSync(join(root, file), join(repo, file))
+  chmodSync(join(repo, '.githooks/commit-msg'), 0o755)
+  assert.throws(() => commit('fix(ui): 修复问题'), /明确说明/)
+  assert.throws(() => commit('Merge branch'), /标题格式/)
+  commit('chore(release): 递增下一次发布版本号')
+  const base = git('rev-parse', 'HEAD')
+  git('switch', '-qc', 'topic')
+  commit('feat(ui): 新增窗口入口\n\n# Release-Note: skip')
+  git('switch', '-q', 'main')
+  git('merge', '--no-ff', '-qm', 'Merge branch', 'topic')
+  assert.equal(collectNotes(repo, base, 'HEAD', true).length, 1)
+  const cli = () => execFileSync(process.execPath, [join(repo, 'tools/check-commits.mjs'), '--range', base,
+    git('rev-parse', 'HEAD')], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+  assert.match(cli(), /检查通过/)
+  git('commit', '--allow-empty', '--no-verify', '-qm', 'bad message')
+  assert.throws(cli, /标题格式/)
+})
+
+test('merges, release boundaries, sorting, deduplication and strict checks only for unpublished commits', t => {
+  const { repo, git, commit } = repository(t)
+  const path = join(repo, 'version.json')
+  const bump = version => {
+    writeFileSync(path, JSON.stringify({ version }))
+    git('add', 'version.json')
+    commit('chore(release): 递增下一次发布版本号')
+  }
+  bump('1.0.9')
+  const seed = { through: git('rev-parse', 'HEAD'), releases: { '1.0.8': [] } }
+  git('switch', '-qc', 'topic')
+  commit('feat(ui): 新增图标')
+  commit('feat(ui): 新增图标')
+  commit('old unstructured message')
+  git('switch', '-q', 'main')
+  git('merge', '--no-ff', '-qm', 'Merge branch', 'topic')
+  bump('1.0.10')
+  commit('fix(ui): 只在新版本出现')
+  commit('feat(ui): 新增日志页')
+  commit('balance(brd): 调整歌曲顺序')
+  commit('improve(settings): 简化设置')
+  const result = generate(repo, path, seed, true)
+  assert.deepEqual(result['1.0.8'], [])
+  assert.deepEqual(result['1.0.9'].map(x => x.zh), ['界面：新增图标。'])
+  assert.deepEqual(result['1.0.10'].map(x => x.category), ['feature', 'improvement', 'job', 'fix'])
+  assert.deepEqual(generate(repo, path, seed, true), result)
+  commit('bad commit')
+  assert.throws(() => generate(repo, path, seed, true), /标题格式/)
+  assert.throws(() => generate(repo, path, { ...seed, through: 'missing' }, true))
+})
+
+test('a shallow checkout can build locally but cannot supply a release preview', t => {
+  const { repo, git, commit } = repository(t)
+  const path = join(repo, 'version.json')
+  writeFileSync(path, JSON.stringify({ version: '1.0.3' }))
+  git('add', 'version.json')
+  commit('chore(release): 设置版本基线')
+  const seed = { through: git('rev-parse', 'HEAD'), releases: { '1.0.2': [] } }
+  commit('fix(core): 修复设置保存失败')
+  // 在临时仓库标记浅边界，基线即使存在，发布也必须拒绝残缺的历史。
+  writeFileSync(join(repo, '.git', 'shallow'), seed.through + '\n')
+  assert.equal(generate(repo, path, seed)['1.0.3'].length, 1)
+  assert.throws(() => generate(repo, path, seed, true), /full Git history/)
+})

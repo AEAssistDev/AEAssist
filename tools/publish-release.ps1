@@ -4,6 +4,7 @@
 
 .DESCRIPTION
   打包逻辑仍由既有脚本负责，本脚本只按顺序调用并把每一步的完整输出写进 artifacts\agent-logs\：
+    0. 检查待发布的提交信息，预览面向用户的更新日志
     1. build-release.bat                          宿主 + ACR + TimelineSkills + OssRelease + 本地分发 zip
     2. dotnet build tools\AEAssist4.ReleaseTool   发布工具（CLI）
     3. AEAssist4.ReleaseTool --publish            版本号取自 version.json；成功后自增 patch
@@ -33,11 +34,12 @@ Set-Location $repo
 
 $logDir = Join-Path $repo 'artifacts\agent-logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$notesLog = Join-Path $logDir 'publish-release.notes.log'
 $buildLog = Join-Path $logDir 'publish-release.build.log'
 $toolLog = Join-Path $logDir 'publish-release.tool.log'
 $publishLog = Join-Path $logDir 'publish-release.publish.log'
 $gitLog = Join-Path $logDir 'publish-release.git.log'
-foreach ($log in @($buildLog, $toolLog, $publishLog, $gitLog)) {
+foreach ($log in @($notesLog, $buildLog, $toolLog, $publishLog, $gitLog)) {
     Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
 }
 
@@ -174,14 +176,24 @@ try {
     Write-Host "   version : $version  (from $versionPath; auto bumps patch on success)"
     Write-Host '============================================================' -ForegroundColor Cyan
 
+    $stage = '检查提交与更新日志'
+    $activeLog = $notesLog
+    $code = Invoke-Logged -Title $stage -LogPath $notesLog -Action {
+        & .\tools\run-node.cmd tools/generate-release-notes.mjs $versionPath --check
+    }
+    if ($code -ne 0) { throw '提交信息或发布历史校验失败，请查看更新日志预检报告。' }
+
     $stage = '构建 Release 产物'
     $activeLog = $buildLog
     # 自定义 -VersionFile 也要传给 Core 构建和本地分发包，发布成功自增前锁定同一份版本输入。
+    $previousNotesMode = $env:AEAssistNotesMode
     $previousVersionFile = $env:AEAssistVersionFile
     try {
+        $env:AEAssistNotesMode = 'strict'
         $env:AEAssistVersionFile = $versionPath
         $code = Invoke-Logged -Title '构建 Release 产物 (build-release.bat)' -LogPath $buildLog -Action { cmd.exe /c build-release.bat }
     } finally {
+        $env:AEAssistNotesMode = $previousNotesMode
         $env:AEAssistVersionFile = $previousVersionFile
     }
     if ($code -ne 0) { throw "构建失败（退出码 $code）。" }
@@ -215,7 +227,7 @@ try {
 
         & git diff --cached --quiet -- $VersionFile
         if ($LASTEXITCODE -ne 0) {
-            if ((Invoke-GitLogged -GitArgs @('commit', '-m', 'chore(release): bump version.json', '--', $VersionFile)) -ne 0) {
+            if ((Invoke-GitLogged -GitArgs @('commit', '-m', 'chore(release): 递增下一次发布版本号', '--', $VersionFile)) -ne 0) {
                 throw 'git commit 失败。'
             }
         } else {

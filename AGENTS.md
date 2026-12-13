@@ -54,18 +54,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 
 屏幕输出 ≤40 行，完整构建/测试日志在 `artifacts/agent-logs/`。改到 `Directory.Build.props`、`.editorconfig`、Analyzers 时自动升级为 `all`。
 
-测试由 `.agents/scripts/run-tests.ps1` 分片起多个进程跑（xunit v3 进程内 runner，按类/方法按实测耗时装箱，`artifacts/test-runs/*.timings.json` 缓存耗时；默认 8 分片，ACR 全量 1277 例约 200s，串行约 19 分钟）。并发下偶发失败会自动用空闲进程隔离重试失败方法，只把仍然失败的结果算作失败。单独复跑一类/一片：`powershell -File .agents/scripts/run-tests.ps1 -Dll <测试 dll> -Class <类名> [ -Shards N ]`。
+`.agents/scripts/run-tests.ps1` 按类/方法历史耗时分片（默认 8 片，xunit v3），自动隔离重试并发失败项；用 `-Dll <测试 dll> -Class <类名> [-Shards N]` 复跑。
 
 ## 宿主工程
 
 | 工程 | 职责 |
 |---|---|
 | `src/AEAssist4` | 宿主业务逻辑、UI 与配置，不实现 `IDalamudPlugin`；组合根 `Framework/Di/ServiceRegistrar`。 |
-| `src/AEAssist4.Loader` | Dalamud 插件入口，零 Core 编译依赖：按类型名 `AEAssist4.CoreEntry` + 签名反射调用 `Initialize`；`OnResolving` 复用宿主共享程序集；`Updater/` 在加载 Core 前提供 COS 版本选择（默认最新，可回退），按所选版本就地更新 OssRelease 与 ACR，失败保留窗口不自动继续。 |
-| `src/AEAssist4.ImGuiEx` | `Primitives/`（DPI + `ImRaii` + `UiPopup`）、`Layout/`（`Card`、`SegmentedTabs`、`NavRailLayout`、`IslandPanel`、`IslandFlyout`、全局主题 `IslandTheme`）、`Controls/`（`PillToggle`、`ChipToggle`、`IslandButton`、`IslandSwitch`、`IslandSearchBox`、`SegmentedStateBar`、`MetricGrid` 等）、`Effects/`（`UiFx` 翻转、呼吸与环绕光动效，`UiAnim` 线性过渡）、`Safety/`、`Automation/`，不引用 Core。 |
+| `src/AEAssist4.Loader` | Dalamud 入口，零 Core 编译依赖；反射调用 `CoreEntry.Initialize`，复用共享程序集。`Updater/` 先选版本再就地更新，失败保留窗口。 |
+| `src/AEAssist4.ImGuiEx` | 浮岛控件、布局、主题与动效，含 `Primitives/`、`Layout/`、`Controls/`、`Effects/`、`Safety/`、`Automation/`；不引用 Core。见该工程 `AGENTS.md`。 |
 | `src/AEAssist4.Analyzers` | 11 条诊断（`AEAS0001`–`AEAS0011`）+ 3 个 `IIncrementalGenerator`（DI 与每帧注册）；测试位于 `test/AEAssist4.CombatRoutine.Tests/Analyzers/`。 |
-| `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口、身份、`CombatRoutineContractVersion` 握手、作者 UI（含 `StandalonePanels` / `Changelog` / `ShortLabelKey`）、参数化 `CommandSpec`、宿主能力门面、帧纯值、时间轴数据/查询面、API 文档模型与 schema 校验器（`Timeline/`）。 |
-| `src/AEAssist4.Jobs` | 内置职业事实纯库（静态、与 ACR 无关）：`IJobDefinition` / `JobCatalog` 与每职业目录 `<Job>/{<Job>JobDefinition,<Job>JobWorld,<Job>JobClient,<Job>ActionTable,<Job>GaugeModel,…}`；`IJobWorld`（含可选 `IJobSimulationHooks`、`CustomGaugeFieldMetadata`）/ `IJobClient`（含 `TankStance`、`GaugeBounds`）/ `IJobProbeTracker` / `IJobGaugeSource`、世界数据模型、`JobProbeLines`。 |
+| `src/AEAssist4.CombatRoutine.Contracts` | 独立 ABI：包入口与版本握手、作者 UI、命令、宿主能力、帧快照、时间轴及 API schema，见该工程 `AGENTS.md`。 |
+| `src/AEAssist4.Jobs` | 内置职业事实纯库：`IJobDefinition`、`JobCatalog`、每职业目录、`Simulation/` 量谱及模拟钩子；见该工程 `AGENTS.md`。 |
 | `src/AEAssist4.Timeline.Scripting` | 时间轴 `scripts[]` 的加载期 Roslyn 动态编译：白名单元数据引用、`TimelineScriptSecurityAnalyzer` 沙箱、可回收 `TimelineScriptLoadContext`。 |
 | `test/AEAssist4.Simulation` | 零 Dalamud/Lumina 依赖的模拟战斗世界：唯一持有可变战斗状态，由虚拟时钟推进，经 `ICombatFrameSnapshotSource` 回填帧、`IMemApiAction` 应答动作。 |
 | `test/AEAssist4.Simulator.Mocks` | 独立纯库：Dalamud/MemApi 替身、`WorldGameObject` 与 `SimulatorEnvironment`。 |
@@ -82,18 +82,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1  
 输出统一落到 `Output\`（`Directory.Build.props` 关闭 TFM/RID 子目录）。`Output/<Config>/` 下含 `AEAssist4/`（Loader，Core 在其 `Core/` 子目录）、`ACR/`、`TimelineSkills/`、`OssRelease/`（OSS 发布 staging：`manifest.json` + `version.json` 描述同一个全量版本，含 `Core/` + `TimelineSkills/` + `Timelines/`，不含 `ACR/`）、`Simulator/`，日志在 `Output/<Config>/Log/`；工具落 `Output/Tools/`。配置 `Debug`/`Release`，平台固定 `x64`（构建与运行都显式带 `-p:Platform=x64`，否则会命中 `bin/` 下陈旧产物）。
 
 ```powershell
-.\build-release.bat                                  # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease 打包 → 本地分发 zip
-.\publish-release.bat                              # 读取 version.json → 自增 patch → 全量构建 → 发布到 COS 并滚动保留最近 3 个版本 → 结束弹窗汇报结果（-NoPrompt 关弹窗）；配置 config/local/release.json（模板 tools/AEAssist4.ReleaseTool/release.config.example.json）
+.\build-release.bat     # Release 全量：AEAssist4.sln → acr/AEAssist.ACR.sln → TimelineSkills → OssRelease 打包 → 本地分发 zip
+.\publish-release.bat   # 预检日志 → 构建并发布当前版本到 COS → 递增 patch 并提交推送；配置 config/local/release.json
 dotnet build src/AEAssist4 -c Debug -p:Platform=x64  # 单工程
 dotnet build tools/AEAssist4.ReleaseTool -c Debug -p:Platform=x64   # 版本发布工具（WPF），产物 Output/Tools/ReleaseTool/
 dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke
 ```
 
-CI 门禁定义在 `.github/workflows/gate.yml`（仅 `workflow_dispatch` 手动触发；日常本机跑 `tools/gate/gate-run.ps1 -Tier quick|perf|std|full -Subset host|acr|all`），宿主步骤见 `docs/combat-routine-release-baseline.md`，ACR 步骤见 `acr/docs/combat-routine-release-baseline.md`。
+`.github/workflows/gate.yml` 仅手动触发。日常跑 `tools/gate/gate-run.ps1 -Tier quick|perf|std|full -Subset host|acr|all`，见两侧 `docs/combat-routine-release-baseline.md`。
 
 ## 环境要求
 
-.NET 10 SDK；Node ≥ 20（codemap MCP）；FFXIV + XIVLauncherCN（dev DLL 位于 `%AppData%\XIVLauncherCN\addon\Hooks\dev\`）；Windows 10+ x64。
+.NET 10 SDK；Node ≥ 20（codemap、提交检查、Core 构建）；FFXIV + XIVLauncherCN（dev DLL 位于 `%AppData%\XIVLauncherCN\addon\Hooks\dev\`）；Windows 10+ x64。
+
+## 提交与更新日志
+
+仅按用户要求提交。遵守 [CONTRIBUTING.md](CONTRIBUTING.md)：`type(scope): 中文描述`，说明用户能感知的变化，技术细节放正文；多项变化用多条 `Release-Note:`，英文逐条配对或省略。提交前用 `node tools/check-commits.mjs --file <消息文件>` 检查，不绕过 Hook、不改写历史。PR 自动检查；发布前用 `node tools/generate-release-notes.mjs version.json --check` 预览。
 
 ## 全仓约定
 
@@ -114,7 +118,7 @@ CI 门禁定义在 `.github/workflows/gate.yml`（仅 `workflow_dispatch` 手动
 ## 文档与 Agent 资产
 
 - 宿主索引 `docs/README.md`；架构 `docs/architecture.md`；ACR 索引 `acr/docs/README.md`；文档规则 `docs/conventions/documentation.md`。
-- `.agents/` 是 agent 资产唯一来源：`skills/`（Antigravity / Codex / Gemini CLI 直接读；Claude Code 经 `.agents/scripts/link-tool-dirs.ps1` 建的 `.claude/skills` 联接读；`aeassist4-*` 时间轴 skill 另由 `tools/package-timeline-skills.ps1` 打包发布）、`plugins/aeassist-dev/`（codemap MCP，缓存在 `.agents/cache/`）、`scripts/`（`rules` / `verify` / `codemap` / `link-tool-dirs` / `transcript-stats`）。仓库根 `.mcp.json` 与 `CLAUDE.md` 提供跨工具兼容入口。
+- `.agents/` 是 agent 资产唯一来源：`skills/`（Claude Code 经 `.agents/scripts/link-tool-dirs.ps1` 联接；时间轴 skill 经 `tools/package-timeline-skills.ps1` 发布）、`plugins/aeassist-dev/`（codemap）、`scripts/`。根 `.mcp.json` 与 `CLAUDE.md` 供跨工具使用。
 - `artifacts/` 只放可丢弃的产物与日志（已 gitignore）；不要整读其中文件，也不要把源码副本放进去。
 
 ## 目录与命名空间错位

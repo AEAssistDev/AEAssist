@@ -1,0 +1,12 @@
+#!/bin/sh
+# 真正的合并提交不展示；普通提交不能靠伪造 Merge 标题跳过检查。
+if test -f "$(git rev-parse --git-path MERGE_HEAD)"; then exit 0; fi
+runtime=node
+if ! command -v node >/dev/null 2>&1; then
+    runtime=$(git config --local --get aeassist.nodePath)
+    if ! test -x "$runtime"; then
+        echo '需要 Node.js 20+，请检查 PATH 或 aeassist.nodePath，见 CONTRIBUTING.md。' >&2
+        exit 1
+    fi
+fi
+exec "$runtime" tools/check-commits.mjs --file "$1"
