@@ -332,7 +332,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
         // 1. 战斗中未指定舞伴时优先补上闭式舞姿
         if (autoPartner && level >= ClosedPositionLevel && !HasStatus(frame, ClosedPositionStatus)
-            && Ready(frame, ClosedPosition) && BestPartner(frame) is { } partnerId)
+            && FrameQuery.ActionReadyForExplicitTarget(frame, ClosedPosition.Key) && BestPartner(frame) is { } partnerId)
         {
             return ResolverResult.Execute(
                 IntentBuild.Ogcd(ClosedPosition.Key, target: ActionTarget.ForObjectId(partnerId)).Intent with { AllowIdleOgcd = true });

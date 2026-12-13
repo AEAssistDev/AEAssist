@@ -178,6 +178,37 @@ public sealed class DancerCombatRunTests
         Assert.True(world.TryGetStatus(ClosedPositionStatus, (uint)world.Player.ObjectId, out _));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ClosedPositionChecksTheChosenAllyWhenAnEnemyIsSelected(bool offCooldown)
+    {
+        var ally = Ally(FirstAlly, 2, JobId.Dragoon, JobRole.MeleeDps);
+        InRotation(World(100, ally), mitigate: false, (_, combat, rotation) =>
+        {
+            var frame = combat.Snapshot.LastFrame with
+            {
+                CurrentTarget = new(Enemy),
+                ActionIndex = default,
+                ActionStates = new[] { default(ActionStateSnapshot) with
+                {
+                    ActionKey = DancerActions.ClosedPosition.Key, CanonicalId = ClosedPositionId,
+                    Availability = Availability.Available, ResolvedId = ClosedPositionId,
+                    IsUnlocked = true, IsUsable = false, IsOffCooldown = offCooldown, IsResourceSufficient = true
+                } }
+            };
+            var key = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var result = rotation.Resolve(frame, key, combat.Snapshot.Epoch);
+            Assert.Equal(offCooldown ? ResolverOutcome.Execute : ResolverOutcome.NoDecision, result.Outcome);
+            if (offCooldown)
+            {
+                Assert.Equal(DancerActions.ClosedPosition.Key, result.Intent.ActionKey);
+                Assert.Equal(ActionTarget.ForObjectId(FirstAlly), result.Intent.Target);
+            }
+            return true;
+        });
+    }
+
     [Fact]
     public void AutoClosedPositionPrefersCasterOverTankWhenNoMeleeOrRangedPresent()
     {

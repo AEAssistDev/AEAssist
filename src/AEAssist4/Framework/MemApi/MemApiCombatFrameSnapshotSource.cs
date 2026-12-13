@@ -37,7 +37,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     IPotionItemResolver potions,
     IClock clock,
     IMemApiData data,
-    Configuration? configuration = null) : ICombatFrameSnapshotSource
+    Configuration? configuration = null,
+    IBuddyList? buddyList = null) : ICombatFrameSnapshotSource
 {
     private bool _wasLoggedIn;
     private uint _territoryId;
@@ -179,32 +180,21 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             return true;
 
         var localPlayer = objectTable.LocalPlayer;
-        for (var index = 0; index < partyList.Length; index++)
+        Span<ulong> partyIds = stackalloc ulong[16];
+        var length = partyList.Length;
+        for (var index = 0; index < length; index++)
         {
             var member = partyList[index];
             if (member == null || member.EntityId == 0)
                 continue;
+            if (count < partyIds.Length)
+                partyIds[count] = member.EntityId;
             if (count < destination.Length)
             {
                 var character = _battleCharasCaptured
                     ? (_entityIdToBattleChara.TryGetValue(member.EntityId, out var battle) ? battle : null)
                     : member.GameObject as ICharacter;
-                // 读条事实在 IBattleChara 上，位置/朝向/hitbox/职业在 ICharacter 上，两边都从同一个对象读。
-                var cast = character is IBattleChara battleChara ? NativeBattleCast.Read(battleChara.Address) : null;
-                destination[count] = new PartyMemberSnapshot((byte)(index + 1), member.EntityId,
-                    character == null ? null : ToJobId(character.ClassJob.RowId),
-                    character?.Level, character?.CurrentHp, character?.MaxHp, character?.CurrentMp, character?.MaxMp, character?.CurrentHp == 0)
-                {
-                    // 角色/位置/朝向/hitbox/读条都是同一批属性读——作者不必拿 ObjectId 回实体表反查。
-                    Role = character is null ? null : ToJobRole(MemApiCombat.ReadClassJobRole(character.ClassJob)),
-                    PositionYalms = character?.Position,
-                    FacingRadians = character?.Rotation,
-                    HitboxRadiusYalms = character?.HitboxRadius,
-                    IsCasting = cast?.IsCasting,
-                    CastActionId = CastingActionId(cast),
-                    CastRemainingMs = CastRemainingMs(cast, member.EntityId == localPlayer?.EntityId),
-                    IsTargetable = character?.IsTargetable
-                };
+                destination[count] = ToPartyMember((byte)(index + 1), member.EntityId, character, member.EntityId == localPlayer?.EntityId);
             }
             count++;
         }
@@ -212,26 +202,43 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         // 单人时以玩家自身作为 1 号小队成员兜底，保证 PartySlot 目标可用（所以槽位是从 1 数起的）。
         if (count == 0 && localPlayer is { } player)
         {
+            partyIds[0] = player.EntityId;
             if (!destination.IsEmpty)
-            {
-                var cast = NativeBattleCast.Read(player.Address);
-                destination[0] = new PartyMemberSnapshot(1, player.EntityId, ToJobId(player.ClassJob.RowId), player.Level,
-                    player.CurrentHp, player.MaxHp, player.CurrentMp, player.MaxMp, player.CurrentHp == 0)
-                {
-                    Role = ToJobRole(MemApiCombat.ReadClassJobRole(player.ClassJob)),
-                    PositionYalms = player.Position,
-                    FacingRadians = player.Rotation,
-                    HitboxRadiusYalms = player.HitboxRadius,
-                    IsCasting = cast?.IsCasting,
-                    CastActionId = CastingActionId(cast),
-                    CastRemainingMs = CastRemainingMs(cast, local: true),
-                    IsTargetable = player.IsTargetable
-                };
-            }
+                destination[0] = ToPartyMember(1, player.EntityId, player, local: true);
             count = 1;
         }
 
+        var firstBuddy = count;
+        var nextSlot = (byte)(Math.Max(length, count) + 1);
+        count = AppendBattleBuddies(partyIds, count);
+        for (var i = firstBuddy; i < count && i < destination.Length; i++)
+        {
+            var id = (uint)partyIds[i];
+            var character = _battleCharasCaptured
+                ? (_entityIdToBattleChara.TryGetValue(id, out var battle) ? battle : null)
+                : objectTable.SearchByEntityId(id) as ICharacter;
+            destination[i] = ToPartyMember(nextSlot++, id, character, local: false);
+        }
+
         return true;
+    }
+
+    private static PartyMemberSnapshot ToPartyMember(byte slot, uint id, ICharacter? character, bool local)
+    {
+        // 读条事实在 IBattleChara 上，位置/朝向/hitbox/职业在 ICharacter 上，两边都从同一个对象读。
+        var cast = character is IBattleChara battle ? NativeBattleCast.Read(battle.Address) : null;
+        return new PartyMemberSnapshot(slot, id, character == null ? null : ToJobId(character.ClassJob.RowId),
+            character?.Level, character?.CurrentHp, character?.MaxHp, character?.CurrentMp, character?.MaxMp, character?.CurrentHp == 0)
+        {
+            Role = character is null ? null : ToJobRole(MemApiCombat.ReadClassJobRole(character.ClassJob)),
+            PositionYalms = character?.Position,
+            FacingRadians = character?.Rotation,
+            HitboxRadiusYalms = character?.HitboxRadius,
+            IsCasting = cast?.IsCasting,
+            CastActionId = CastingActionId(cast),
+            CastRemainingMs = CastRemainingMs(cast, local),
+            IsTargetable = character?.IsTargetable
+        };
     }
 
     public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count)
@@ -752,7 +759,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             destination[count++] = selfId;
 
         if (partyList is null)
-            return count;
+            return AppendBattleBuddies(destination, count);
 
         var length = partyList.Length;
         for (var index = 0; index < length && count < destination.Length; index++)
@@ -760,6 +767,22 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             var entityId = partyList[index]?.EntityId ?? 0;
             if (entityId != 0 && entityId != localPlayerId)
                 destination[count++] = entityId;
+        }
+        return AppendBattleBuddies(destination, count);
+    }
+
+    // 亲信和任务辅助队员在战斗伙伴栏中，宠物与陆行鸟不计入小队。
+    private int AppendBattleBuddies(Span<ulong> destination, int count)
+    {
+        if (buddyList is null)
+            return count;
+
+        var length = buddyList.Length;
+        for (var index = 0; index < length && count < destination.Length; index++)
+        {
+            var id = buddyList[index]?.EntityId ?? 0;
+            if (id is not (0 or 0xE0000000) && !ContainsPartyMember(destination[..count], id))
+                destination[count++] = id;
         }
         return count;
     }
