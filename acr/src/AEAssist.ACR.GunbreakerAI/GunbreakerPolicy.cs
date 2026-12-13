@@ -184,6 +184,8 @@ internal static class GunbreakerPolicy
             return defense;
         if (GunbreakerDefense.AllyEmergency(frame, level) is { } allyDefense)
             return allyDefense;
+        if (TankMitigationPlanner.TrashReprisal(frame, Reprisal) is { } reprisal)
+            return reprisal;
         if (GunbreakerEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
             return enmity;
 

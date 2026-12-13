@@ -40,6 +40,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     Configuration? configuration = null) : ICombatFrameSnapshotSource
 {
     private bool _wasLoggedIn;
+    private bool _engagedBossThisFrame;
+    private bool _dungeonBossActive;
     private uint _territoryId;
     private ulong _runtimeSessionId;
     // 避免同一帧反复查询 IMemApiCombat 时的接口虚调用与重复读 LocalPlayer。
@@ -64,10 +66,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     public CombatFrameHeader ReadHeader(long sampledAtMs)
     {
         ClearFrameCaches();
+        _engagedBossThisFrame = false;
         if (clientState.IsLoggedIn != _wasLoggedIn)
         {
             _wasLoggedIn = clientState.IsLoggedIn;
             _runtimeSessionId++;
+            _dungeonBossActive = false;
             _userTargetInitialized = false;
         }
 
@@ -75,6 +79,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         if (territoryId != _territoryId)
         {
             _territoryId = territoryId;
+            _dungeonBossActive = false;
             _userTargetInitialized = false;
         }
         return new CombatFrameHeader(sampledAtMs, territoryId, _runtimeSessionId);
@@ -144,7 +149,15 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             count = _frameObjects.Count;
             var copyCount = Math.Min(count, destination.Length);
             for (var index = 0; index < copyCount; index++)
-                destination[index] = ToSnapshot(_frameObjects[index], localPlayerId, localPlayerMaxHp, targetMarkers, activePartyIds, useFrameMap: true);
+            {
+                var obj = _frameObjects[index];
+                destination[index] = ToSnapshot(obj, localPlayerId, localPlayerMaxHp, targetMarkers, activePartyIds, useFrameMap: true);
+                // 暂不可选时攻击探针可能失败，此时也接受战斗 NPC 的原生敌对标志。
+                if (destination[index] is { IsBoss: true, IsDummy: false, InCombat: true, IsDead: false }
+                    && obj is IBattleChara { ObjectKind: ObjectKind.BattleNpc } npc
+                    && (destination[index].IsHostile == true || (npc.StatusFlags & StatusFlags.Hostile) != 0))
+                    _engagedBossThisFrame = true;
+            }
 
             _battleCharasCaptured = true;
             return true;
@@ -390,21 +403,33 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         var effectiveLevel = isLevelSynced == true ? playerState.EffectiveLevel : 0;
         byte? syncLevel = effectiveLevel is > 0 and <= byte.MaxValue ? (byte)effectiveLevel : null;
         var betweenAreas = condition[ConditionFlag.BetweenAreas];
+        bool? isDungeon = info is { ContentType.IsValid: true } content ? content.ContentType.RowId == DungeonContentType : null;
+        var bossBattle = ResolveBossBattle(isDungeon, duty.InBossBattle(), inCombat, betweenAreas || condition[ConditionFlag.BetweenAreas51],
+            ref _dungeonBossActive, _engagedBossThisFrame);
         encounter = new EncounterSnapshot(inCombat, CombatElapsedMs(inCombat), countdownMs, clientState.TerritoryType,
             info?.RowId, duty.IsOver() ? DutyState.Complete : duty.IsBoundByDuty() ? DutyState.InProgress : DutyState.None,
             duty.GetWeatherId(), duty.IsPvP(), duty.IsHighEndDuty(), isLevelSynced, syncLevel)
         {
-            InBossBattle = duty.InBossBattle(),
+            // BoundByDuty 不能区分迷宫拉怪与首领；其他副本仍沿用原判定。
+            InBossBattle = bossBattle,
             InMission = duty.InMission(),
             InDeepDungeon = duty.InDeepDungeon(),
             // 宿主自己就用它 gate 整条执行链；作者拿到它才能解释"这帧为什么什么都没发生"。
             IsBetweenAreas = betweenAreas,
             IsDutyStarted = duty.IsDutyStarted(),
-            IsDungeon = info is { ContentType.IsValid: true } content ? content.ContentType.RowId == DungeonContentType : null,
+            IsDungeon = isDungeon,
             ActiveFateId = !betweenAreas && !condition[ConditionFlag.BetweenAreas51]
                 ? ReadActiveFateId() : null
         };
         return true;
+    }
+
+    // 首领转阶段可从实体表消失；同一场战斗保留已确认的首领状态。
+    internal static bool ResolveBossBattle(bool? isDungeon, bool dutyBattle, bool inCombat, bool betweenAreas,
+        ref bool dungeonBossActive, bool engagedBoss)
+    {
+        dungeonBossActive = inCombat && !betweenAreas && (dungeonBossActive || engagedBoss);
+        return isDungeon == true ? dungeonBossActive : dutyBattle;
     }
 
     // 国服 ContentType 表的迷宫挑战行。

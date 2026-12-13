@@ -45,11 +45,38 @@ public readonly ref struct TankSelfMitigationSet
     public ReadOnlySpan<uint> InvulnStatuses { get; init; }
 }
 
-/// <summary>四名坦克共用的死刑分层叠加与团伤协同减伤规划器（零堆分配）。</summary>
+/// <summary>四名坦克共用的死刑、团伤与小怪群减伤规划器（零堆分配）。</summary>
 public static class TankMitigationPlanner
 {
+    private const int TrashReprisalThreshold = 4;
     private const long PreparationMarginMs = 1_400;
     private const int EmergencyInvulnHpPercent = 55;
+
+    /// <summary>仅在非 Boss 战中主动对至少四只小怪使用雪仇。</summary>
+    public static ResolverResult? TrashReprisal(ICombatFrame frame, in ActionCatalogEntry reprisalAction)
+    {
+        if (!frame.AutoMitigationEnabled || frame.Encounter.InCombat != true || frame.Encounter.InBossBattle == true
+            || !FrameQuery.ActionReady(frame, reprisalAction.Key)
+            || frame.Player.PositionYalms is not { } position)
+            return null;
+
+        var circle = new AoeCircle(position, TankMitigationQuery.ReprisalRadiusYalms);
+        var hits = 0;
+        foreach (ref readonly var enemy in frame.Entities.Span)
+        {
+            // Boss 战标记可能晚于实体进战。即使小怪已够数，也要检查后面的远处或暂不可选的 Boss。
+            if (enemy is { IsBoss: true, InCombat: true, IsDead: not true, IsHostile: true })
+                return null;
+
+            if (hits < TrashReprisalThreshold && enemy is { IsDead: false, IsTargetable: true }
+                && TargetSelection.IsDungeonTrash(enemy) && circle.Contains(enemy))
+                hits++;
+        }
+
+        return hits >= TrashReprisalThreshold
+            ? IntentBuild.Ogcd(reprisalAction.Key, target: ActionTarget.Self)
+            : null;
+    }
 
     /// <summary>
     /// 为自身死刑选择减伤：在重死刑或 Boss 读条时支持先开长减（设 <c>IsPreparation</c>），
