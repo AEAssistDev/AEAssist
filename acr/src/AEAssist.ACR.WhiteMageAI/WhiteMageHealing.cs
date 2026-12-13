@@ -10,13 +10,13 @@ namespace AEAssist.ACR.WhiteMageAI;
 /// <summary>由血线、在途持续治疗、时间轴前瞻与覆盖决定治疗优先级，团伤减伤走宿主的伤害机制回调。</summary>
 internal sealed class WhiteMageHealing
 {
-    private const int CriticalHp = 25;
+    internal const int CriticalHp = 25;
     private const int EmergencyGcdHp = 35;
     private const int CriticalGroupHp = 45;
     private const int SingleGcdHp = 55;
     private const int GroupGcdHp = 65;
     private const int GroupAbilityHp = 80;
-    private const int GroupSize = 3;
+    internal const int GroupSize = 3;
     private const long BellExpiringMs = 2_500;
     private const byte CaressLevel = 100;
 
@@ -27,9 +27,12 @@ internal sealed class WhiteMageHealing
     private Preplacement? _asylum;
     private Preplacement? _bell;
 
+    public WhiteMageStackPlenary StackPlenary { get; } = new();
+
     public void Reset()
     {
         _stackCaressUntilMs = null;
+        StackPlenary.Reset();
         _asylum = null;
         _bell = null;
     }
@@ -232,10 +235,8 @@ internal sealed class WhiteMageHealing
             return null;
 
         // 仅明确的连续分摊在铃铛冷却时优先节制。场上已有铃铛时不额外交节制。
-        if (multiStack && !HasStatus(frame, self, BellStatus)
-            && FrameQuery.Action(frame, Bell.Key) is { IsUnlocked: true } bell
-            && bell.ResolvedId == Bell.CanonicalId && (bell.IsOffCooldown == false || bell.CooldownRemainingMs > 0)
-            && Ready(frame, Temperance))
+        var stackWithoutBell = multiStack && !HasStatus(frame, self, BellStatus) && OnCooldown(frame, Bell);
+        if (stackWithoutBell && Ready(frame, Temperance))
         {
             var followUp = level >= CaressLevel && !delayCaress;
             if (followUp)
@@ -248,7 +249,11 @@ internal sealed class WhiteMageHealing
 
         // 全大赦 60s（-10%/10s），节制 120s（-10%/20s）；低威胁或近落点优先用短 CD 全大赦，留节制给重伤害或长窗。
         if (impact < 10_000 && Ready(frame, Plenary))
+        {
+            if (stackWithoutBell && OnCooldown(frame, Temperance) && context.ReadBool(WhiteMageSettings.Heal))
+                StackPlenary.Begin(frame, request.ImpactAtMs);
             return new(Plenary.Key, ActionTarget.Self);
+        }
         if (request.Severity != TimelineEventSeverity.Low && impact < 20_000 && Ready(frame, Temperance))
             return new(Temperance.Key, ActionTarget.Self);
         return null;
@@ -290,6 +295,10 @@ internal sealed class WhiteMageHealing
 
         return HasStatus(frame, self, DivineGraceStatus) && Ready(frame, Caress);
     }
+
+    private static bool OnCooldown(ICombatFrame frame, ActionCatalogEntry action) =>
+        FrameQuery.Action(frame, action.Key) is { IsUnlocked: true } state
+        && state.ResolvedId == action.CanonicalId && (state.IsOffCooldown == false || state.CooldownRemainingMs > 0);
 
     private static bool CanPlaceAsylum(ICombatFrame frame) =>
         Ready(frame, Asylum) && !HasStatus(frame, frame.Player.ObjectId, AsylumStatus);

@@ -42,35 +42,6 @@ internal readonly ref struct AstrologianParty
         return count;
     }
 
-    public Ally? BestCenter(float radius, int hp, int minimumHits)
-    {
-        Ally? best = null;
-        var hits = minimumHits - 1;
-        if (ReadSelf(_frame) is { Position: { } origin } self)
-        {
-            var count = HurtAround(origin, radius, hp, self.Id);
-            if (count > hits)
-            {
-                hits = count;
-                best = self;
-            }
-        }
-
-        foreach (ref readonly var member in _frame.Party.Span)
-        {
-            if (!TryRead(_frame, member, out var ally) || ally.Position is not { } position || !Geometry.IsFinite(position))
-                continue;
-            var count = HurtAround(position, radius, hp, ally.Id);
-            if (count > hits)
-            {
-                hits = count;
-                best = ally;
-            }
-        }
-
-        return best;
-    }
-
     /// <summary>
     /// 按 7.5x 规则选择太阳神之衡（近战/坦克优先）或战争神之枪（远程/法系优先）的目标；无符合队友时回退自身。
     /// </summary>

@@ -374,6 +374,172 @@ public sealed class WhiteMageCombatRunTests
             [new TimelineEncounterEvent("mh", 100, 9002, "Hit", impactMs - 100, impactMs,
                 TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.High)]));
 
+    private static CombatFrame PlenaryFrame(IRotationCallbackHost rotation, bool temperanceCooling = true)
+    {
+        var frame = StackMitigationFrame(rotation, 100, bellReady: false, temperanceReady: false);
+        var spells = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 16534 or 131 or 133 or 124)
+            .Select(e => default(ActionStateSnapshot) with
+            {
+                ActionKey = e.Key, Availability = Availability.Available, CanonicalId = e.CanonicalId,
+                ResolvedId = e.CanonicalId == 133 ? 37010u : e.CanonicalId, IsUnlocked = true, IsUsable = true,
+                CastTimeMs = e.CanonicalId == 16534 ? 0 : 2_000
+            });
+        return frame with
+        {
+            Party = PlenaryParty(100, 100, 100),
+            ActionStates = frame.ActionStates.ToArray().Select(s => s.CanonicalId == 16536 && temperanceCooling
+                ? s with { CooldownRemainingMs = 45_000 } : s).Concat(spells).ToArray()
+        };
+    }
+
+    private static PartyMemberSnapshot[] PlenaryParty(uint hp1, uint hp2, uint hp3, bool spread = false) =>
+        [Ally(20, 2, hp1, 3), Ally(21, 3, hp2, spread ? -16 : 5), Ally(22, 4, hp3, spread ? 16 : 6)];
+
+    [Fact]
+    public void StackPlenaryWaitsForDamageAndRearmsAfterConfirmedHeal()
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var frame = PlenaryFrame(rotation) with
+            {
+                JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(2, 0, 5_000) }
+            };
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack };
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(frame, request, epoch));
+            Assert.Equal("plenary-indulgence", first.ActionKey.Value);
+            Assert.False(first.IsPreparation);
+
+            frame = frame with
+            {
+                Header = new(1_000, 1, 1),
+                Statuses = new[] { new StatusSnapshot(1, WhiteMageJobFacts.ConfessionStatus, 1, 9_500, 1) }
+            };
+            Assert.Null(rotation.ResolveMitigation(frame, request, epoch));
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, epoch).Outcome);
+            frame = frame with { Header = new(3_050, 1, 1), Party = PlenaryParty(89, 87, 100) };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, epoch).Outcome);
+            frame = frame with { Header = new(3_100, 1, 1), Party = PlenaryParty(89, 87, 88) };
+            var heal = rotation.Resolve(frame, gcd, epoch);
+            Assert.Equal("afflatus-rapture", heal.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.Self, heal.Intent.Target);
+
+            var confirmed = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 1, ActorObjectId = 1, ActionKey = heal.Intent.ActionKey,
+                OccurredAtMs = 3_200, State = ExecutionHistoryState.Confirmed
+            };
+            frame = frame with { Header = new(3_300, 1, 1), ExecutionHistory = new(new[] { confirmed }) };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, epoch).Outcome);
+            frame = frame with { Header = new(5_800, 1, 1), Party = PlenaryParty(74, 73, 72) };
+            Assert.Equal("afflatus-rapture", rotation.Resolve(frame, gcd, epoch).Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(false, false, false, 6_000, "cure-iii")]
+    [InlineData(true, false, false, 6_000, "medica-ii")]
+    [InlineData(true, true, false, 6_000, "medica")]
+    [InlineData(true, false, true, 6_000, null)]
+    [InlineData(false, false, false, 1_000, null)]
+    public void StackPlenaryWithoutLiliesChecksCoverageHotMovementAndCastTime(
+        bool spread, bool hot, bool moving, long remaining, string? expected)
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var frame = PlenaryFrame(rotation);
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack };
+            Assert.NotNull(rotation.ResolveMitigation(frame, request, epoch));
+            var statuses = new List<StatusSnapshot> { new(1, WhiteMageJobFacts.ConfessionStatus, 1, remaining, 1) };
+            if (hot)
+                statuses.Add(new(1, WhiteMageJobFacts.MedicaIIIStatus, 1, 10_000, 1));
+            frame = frame with
+            {
+                Header = new(3_100, 1, 1), Player = frame.Player with { IsMoving = moving },
+                Statuses = statuses.ToArray(), Party = PlenaryParty(90, 89, 90, spread)
+            };
+            var result = rotation.Resolve(frame, gcd, epoch);
+            if (expected == null)
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            else
+                Assert.Equal(expected, result.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    // 告解必须覆盖真正出手前的等待和读条；GCD 与动画锁同时倒数，不重复扣除。
+    [Theory]
+    [InlineData(0, 0, 2_100, false, 0, "cure-iii")]
+    [InlineData(490, 0, 2_100, false, 0, null)]
+    [InlineData(490, 400, 2_700, false, 0, "cure-iii")]
+    [InlineData(0, 420, 2_450, false, 0, null)]
+    [InlineData(490, 0, 500, true, 0, null)]
+    [InlineData(490, 0, 650, true, 0, "afflatus-rapture")]
+    [InlineData(490, 0, 650, false, 1_000, "cure-iii")]
+    [InlineData(490, 0, 650, false, 300, null)]
+    [InlineData(490, 0, 350, false, 1_000, null)]
+    public void StackPlenaryBudgetsQueueAndAnimationLockBeforeCasting(
+        int gcdMs, int lockMs, int remaining, bool lily, int swiftcastMs, string? expected)
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var frame = PlenaryFrame(rotation);
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack };
+            Assert.NotNull(rotation.ResolveMitigation(frame, request, epoch));
+            var window = new CombatScheduler().CalculateWindow(new ExecutionHostState(8_100, 1, gcdMs, 2_500, lockMs, false));
+            Assert.True(window.CanSubmitGcd);
+            var statuses = new List<StatusSnapshot> { new(1, WhiteMageJobFacts.ConfessionStatus, 1, remaining, 1) };
+            if (swiftcastMs > 0)
+                statuses.Add(new(1, WhiteMageJobFacts.SwiftcastStatus, 1, swiftcastMs, 1));
+            frame = frame with
+            {
+                Header = new(8_100, 1, 1), ExecutionWindow = window, Statuses = statuses.ToArray(),
+                JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new((byte)(lily ? 1 : 0), 0, 5_000) },
+                Party = PlenaryParty(90, 89, 90)
+            };
+            var result = rotation.Resolve(frame, gcd, epoch);
+            if (expected is null)
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            else
+                Assert.Equal(expected, result.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(DamageMarkerKind.MultiHitStack, false, true, 1)]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, false, 1)]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, true, 2)]
+    [InlineData(DamageMarkerKind.MultiHitStack, true, true, 0)]
+    [InlineData(DamageMarkerKind.None, true, true, 1)]
+    public void StackPlenaryRequiresBothCooldownsAutoHealAndOwnStatus(
+        DamageMarkerKind marker, bool cooling, bool autoHeal, ulong source)
+    {
+        InRotation(World(), mitigate: true, heal: autoHeal, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var frame = PlenaryFrame(rotation, cooling);
+            var request = new MitigationRequest(0, 0, 3_000) { MarkerKind = marker, IsMultiHit = true };
+            Assert.Equal("plenary-indulgence", Assert.IsType<MitigationAction>(
+                rotation.ResolveMitigation(frame, request, epoch)).ActionKey.Value);
+            frame = frame with
+            {
+                Header = new(3_100, 1, 1), Party = PlenaryParty(85, 85, 85),
+                Statuses = source == 0 ? Array.Empty<StatusSnapshot>()
+                    : new[] { new StatusSnapshot(1, WhiteMageJobFacts.ConfessionStatus, source, 7_000, 1) }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, epoch).Outcome);
+            return true;
+        });
+    }
+
     private static CombatFrame StackMitigationFrame(IRotationCallbackHost rotation, byte level,
         bool bellReady = false, bool temperanceReady = true) => default(CombatFrame) with
     {

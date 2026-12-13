@@ -10,6 +10,8 @@ internal static class AstrologianSettings
     public const string Heal = "heal";
     public const string Esuna = "esuna";
 
+    public const string DivinationStar = "divination_star";
+    public const string HotkeyDetonateStar = "ast.detonate_star";
     public const string HotkeyCollectiveUnconscious = "mit.party.collective_unconscious";
     public const string HotkeyNeutralSect = "mit.party.neutral_sect";
     public const string HotkeyExaltation = "mit.ally.exaltation";
@@ -41,6 +43,14 @@ internal static class AstrologianSettings
                 sectionKey: "ai.ast.section.healing", // 治疗与驱散
                 descriptionKey: "ai.ast.esuna_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                DivinationStar,
+                "ai.ast.divination_star", // 占卜地星
+                "ai.ast.short.divination_star", // 占卜地星
+                defaultValue: false,
+                sectionKey: "ai.ast.section.healing", // 治疗与驱散
+                descriptionKey: "ai.ast.divination_star_hint",
+                includeInOverlay: true)
             .AddHotkey(
                 HotkeyCollectiveUnconscious,
                 "ai.ast.hotkey.collective_unconscious", // 命运之轮
@@ -68,6 +78,14 @@ internal static class AstrologianSettings
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
                 new Binding(BindingKind.Command, HotkeySurecast),
                 iconActionId: AstrologianActions.Surecast.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyDetonateStar,
+                "ai.ast.hotkey.detonate_star", // 引爆地星
+                new HotkeyChord(VirtualKeys.VK_5, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyDetonateStar),
+                iconActionId: AstrologianActions.StellarDetonation.CanonicalId,
+                combatOnly: false, // 倒计时预放后也允许主动引爆；命令自身校验两阶段状态。
                 includeInOverlay: true)
             .AddChangelog(
                 "4.1.0",

@@ -56,7 +56,7 @@ internal sealed class PriorityRequestFacade
     }
 
     // 提交核心：会话/模板/目录/容量校验，全部过了才入队。返回结构化结果，日志由调用方记。
-    public PriorityRequestResult SubmitCore(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation)
+    public PriorityRequestResult SubmitCore(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation, bool allowIdleOgcd)
     {
         // 调用方（CombatScheduler）已在进来前判过 `_stopped` 与 epoch；这里只管会话与模板。
         if (ownerSession != rotation.SessionKey || ownerSession != Session || source.Rotation.PackageId.Value is null || source.Kind is not (InvocationKind.Resolver or InvocationKind.NamedCommand or InvocationKind.Hotkey or InvocationKind.Timeline or InvocationKind.PriorityRequestSource))
@@ -80,7 +80,10 @@ internal sealed class PriorityRequestFacade
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.BurstDisabled);
         if (frame.AoeDisabled && catalog.HasOffensiveAoe(FrameQuery.Action(frame, catalog.Key)?.ResolvedId))
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.AoeDisabled);
-        var intent = new ActionIntent(template.ActionKey, catalog.Kind, template.Lane, template.Target, template.Weave, template.DeadlineMs, Source: template.SourceKey, ConfirmPolicy: template.ConfirmPolicy);
+        var intent = new ActionIntent(template.ActionKey, catalog.Kind, template.Lane, template.Target, template.Weave, template.DeadlineMs, Source: template.SourceKey, ConfirmPolicy: template.ConfirmPolicy)
+        {
+            AllowIdleOgcd = allowIdleOgcd && source.Kind == InvocationKind.NamedCommand && catalog.Kind == ActionKind.Ogcd,
+        };
         var frozen = host.Freeze(intent, frame);
         if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null)
             return new(PriorityRequestSubmitOutcome.Rejected, null, frozen.ErrorCode == ContractErrorCode.SourceUnavailable ? PriorityRequestReason.SourceUnavailable : PriorityRequestReason.InvalidTarget);

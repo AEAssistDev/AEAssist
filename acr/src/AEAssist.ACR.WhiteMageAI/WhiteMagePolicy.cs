@@ -58,6 +58,7 @@ internal sealed class WhiteMagePolicy
         _timeline.Refresh(_timelineSource);
         if (frame.Encounter.InCombat == true)
         {
+            Healing.StackPlenary.Observe(frame);
             if (_combatStartSampledAtMs == NeverMs)
                 _combatStartSampledAtMs = sampledAtMs;
         }
@@ -97,6 +98,9 @@ internal sealed class WhiteMagePolicy
         var delayCaress = context.ReadBool(WhiteMageSettings.DelayCaress);
         var lilies = frame.JobGauge?.WhiteMage;
         var timelineNowMs = GetTimelineNowMs(frame);
+        // 全大赦期间优先把群疗落在伤害之后，保留濒死目标的急救优先级。
+        if (heal && allies.Lowest is not { Hp: <= WhiteMageHealing.CriticalHp } && Healing.StackPlenary.GroupHeal(frame, allies) is { } groupHeal)
+            return groupHeal;
         if (frame.ExecutionWindow.CanSubmitOgcd && Healing.Ogcd(frame, allies, heal, delayCaress, _timeline, timelineNowMs) is not null)
             return ResolverResult.NoDecision;
         if (heal && WhiteMageHealing.Gcd(frame, allies, lilies, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
@@ -107,9 +111,9 @@ internal sealed class WhiteMagePolicy
             return healing;
 
         // 关闭移动蓝花后，移动时仅满蓝花可用于攒血百合。输出侧仍检查血百合是否已满。
-        var allowLilyForDamage = frame.Player.IsMoving != true
-            || lilies is { Lily: >= LilyCap }
-            || context.ReadBool(WhiteMageSettings.MovingLily);
+        var allowLilyForDamage = !(heal && Healing.StackPlenary.Active)
+            && (frame.Player.IsMoving != true || lilies is { Lily: >= LilyCap }
+                || context.ReadBool(WhiteMageSettings.MovingLily));
         if (WhiteMageDamage.Gcd(frame, level, lilies, _timeline, timelineNowMs, allowLilyForDamage) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 

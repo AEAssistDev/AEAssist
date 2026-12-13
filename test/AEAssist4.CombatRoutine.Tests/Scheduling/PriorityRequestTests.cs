@@ -44,6 +44,22 @@ public sealed class PriorityRequestTests
         Assert.Equal(intent.DeadlineMs, template.DeadlineMs);
     }
 
+    [Theory]
+    [InlineData(false, 0, 0, 0)]
+    [InlineData(true, 0, 0, 1)]
+    [InlineData(true, 0, 100, 0)]
+    [InlineData(true, 400, 0, 0)]
+    public void OnlyOptedInCommandsMayUseAnIdleOgcdWindow(bool allowIdle, int remaining, int animationLock, int expected)
+    {
+        var setup = Setup(idle: true);
+        var request = setup.Scheduler.SubmitPriorityRequest(Template("one"), setup.Rotation.SessionKey, setup.Scheduler.Epoch,
+            Invocation(setup.Rotation), setup.Frame, setup.Host, setup.Rotation, allowIdle);
+        Assert.Equal(PriorityRequestSubmitOutcome.Accepted, request.Outcome);
+        new CombatFramePublisher(new Source(100), new TargetMemory()).TryPublish(frame =>
+            setup.Scheduler.ExecuteFrame(frame, new(100, 7, remaining, 2500, animationLock, false), setup.Host, setup.Rotation, true, false));
+        Assert.Equal(expected, setup.Host.Requests);
+    }
+
     [Fact]
     public void EqualPriorityUsesCreationOrderAndReplacementIsAtomic()
     {
