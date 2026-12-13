@@ -569,7 +569,11 @@ internal static class Program
             if (opts.TryGetValue("job-file", out var jobFile) && !string.IsNullOrWhiteSpace(jobFile))
             {
                 var jobJson = File.ReadAllText(jobFile);
-                TimelineDocumentValidator.Validate(jobJson, jobFile, requireAcrId: true);
+                TimelineDocumentValidator.Validate(
+                    jobJson,
+                    jobFile,
+                    requireAcrId: true,
+                    encounterHasPhaseGraph: schedule.PhaseGraph is not null);
                 job = JobTimelineSerializer.Deserialize(jobJson);
             }
 

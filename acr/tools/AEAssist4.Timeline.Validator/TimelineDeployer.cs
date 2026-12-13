@@ -81,6 +81,7 @@ public static class TimelineDeployer
 
         string territoryFolder = "default";
         string? encounterIdFromEncounter = null;
+        TimelineSchedule? deployedEncounterSchedule = null;
 
         if (hasEncounter)
         {
@@ -98,6 +99,8 @@ public static class TimelineDeployer
                 territoryFolder = tid.ToString(CultureInfo.InvariantCulture);
 
             encounterIdFromEncounter = ReadEncounterId(root, encSourcePath, ".encounter");
+            if (root.TryGetProperty("schedule", out var deployedScheduleElement))
+                deployedEncounterSchedule = TimelineScheduleReader.Read(deployedScheduleElement, encSourcePath);
             var encDestDir = Path.Combine(timelinesDir, repositoryId, "encounters", territoryFolder);
             encounterTargetPath = Path.GetFullPath(Path.Combine(encDestDir, $"{encounterIdFromEncounter}.encounter.json"));
 
@@ -115,10 +118,18 @@ public static class TimelineDeployer
                 throw new FileNotFoundException($"Job file not found: {jobSourcePath}", jobSourcePath);
 
             var jobJson = File.ReadAllText(jobSourcePath);
-            TimelineDocumentValidator.Validate(jobJson, jobSourcePath, requireAcrId: true);
-
             using var jobDoc = JsonDocument.Parse(jobJson);
             var root = jobDoc.RootElement;
+
+            // 只有职业轴声明的 encounterId 命中本次部署的副本轴，副本轴才是它的配套轴；
+            // 配套轴已知时下传 phaseGraph 可用性，未知时交给校验器按文档内联 schedule 推断。
+            var hasCompanionEncounter = deployedEncounterSchedule is not null
+                && string.Equals(TryGetNonEmptyString(root, "encounterId"), encounterIdFromEncounter, StringComparison.Ordinal);
+            TimelineDocumentValidator.Validate(
+                root,
+                jobSourcePath,
+                requireAcrId: true,
+                encounterHasPhaseGraph: hasCompanionEncounter ? deployedEncounterSchedule!.PhaseGraph is not null : null);
 
             if (!hasEncounter && TryReadTerritoryId(root, out var jobTid))
                 territoryFolder = jobTid.ToString(CultureInfo.InvariantCulture);

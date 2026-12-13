@@ -14,7 +14,7 @@
       { "kind": "mechanicWindow", "phaseId": "p3", "actionId": 46570, "anchor": "start", "offsetMs": -17000, "widthMs": 18000,
         "when": { "kind": "variable", "name": "delayPrison", "op": "Equal", "value": true } },
       { "kind": "scope", "timeoutMs": 80000, "children": [
-        { "kind": "confirmed", "actionKey": "armys-paeon" },
+        { "kind": "wait", "condition": { "kind": "statusByDataId", "statusId": 2218, "targetScope": "player" } },
         { "kind": "mechanicWindow", "phaseId": "p3", "actionId": 46570, "anchor": "start", "offsetMs": -2000, "widthMs": 10000,
           "when": { "kind": "all", "operands": [
             { "kind": "variable", "name": "delayPrison", "op": "Equal", "value": true },

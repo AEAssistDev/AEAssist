@@ -228,8 +228,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
                 || gauge is { Heat: < 2 * MachinistJobFacts.HeatCost });
         var poolForWildfire = wildfireSoon && !overheated && !wildfireUp && !freeHeat && !fullMetal
             && strategy.EffectiveRemainingMs > DowntimeAbilityDumpMs;
-        // 野火一经确认，下一格必须接超荷；不能让刚退场的人偶或其他能力技拆开这对插入。
-        if (canHeat && wildfireUp)
+        // 野火一经确认，下一格必须接超荷，不能让刚退场的人偶或其他能力技拆开这对插入；
+        // 但爆发关闭时不得借残留野火抢在清层与工具之前，否则会从这条旁路开新一轮过热。
+        if (burst && canHeat && wildfireUp)
             return Self(MachinistActions.Hypercharge);
 
         if (burst && strategy.TimelineBurstAllowed && strategy.EffectiveRemainingMs >= DowntimeBarrelMinMs

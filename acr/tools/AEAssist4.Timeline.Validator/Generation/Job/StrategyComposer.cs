@@ -30,7 +30,12 @@ public static class StrategyComposer
         job["encounterHash"] = TimelineScheduleHash.Of(schedule);
         job["evidence"] = new JsonObject { ["bindings"] = bindings };
         var json = job.ToJsonString(Options);
-        TimelineDocumentValidator.Validate(json, "strategy", requireAcrId: true);
+        // 展开后的策略与它绑定的副本轴一起校验：phaseBound 只有在副本轴真有阶段图时才可满足。
+        TimelineDocumentValidator.Validate(
+            json,
+            "strategy",
+            requireAcrId: true,
+            encounterHasPhaseGraph: schedule.PhaseGraph is not null);
         using var result = JsonDocument.Parse(json);
         var owner = PackageSessionKey.Create(result.RootElement.GetProperty("acrId").GetString()!);
         var publication = TimelineJobLowering.Lower(result.RootElement, schedule, owner);

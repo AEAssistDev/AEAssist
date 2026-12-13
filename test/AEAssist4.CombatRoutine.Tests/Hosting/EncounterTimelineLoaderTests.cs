@@ -343,6 +343,40 @@ public sealed class EncounterTimelineLoaderTests
     }
 
     [Fact]
+    public void JobPhaseBoundRequiresCompanionEncounterPhaseGraph()
+    {
+        using var dir = new TemporaryDirectory();
+        var encDir = Path.Combine(dir.Path, "Timelines", "encounters", "default");
+        Directory.CreateDirectory(encDir);
+        var encPath = Path.Combine(encDir, "phase-bound.encounter.json");
+        var jobDir = Path.Combine(dir.Path, "Timelines", "jobs", "1228", "bard");
+        Directory.CreateDirectory(jobDir);
+        var jobPath = Path.Combine(jobDir, "phase-bound.job.json");
+
+        File.WriteAllText(encPath,
+            """{"schemaVersion":4,"kind":"encounter","id":"phase-bound","schedule":{"lengthMs":60000,"segments":[]}}""");
+        File.WriteAllText(jobPath, PhaseBoundJobJson(encPath, "phase-bound"));
+
+        var rejected = LoadFrom(dir.Path, jobPath);
+        Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, rejected.Outcome);
+        Assert.Contains("phaseBound", rejected.Diagnostic);
+
+        // 配套副本轴补上 phaseGraph 后，同一份职业轴即可加载。
+        File.WriteAllText(encPath,
+            """{"schemaVersion":4,"kind":"encounter","id":"phase-bound","schedule":{"lengthMs":60000,"segments":[],"phaseGraph":{"initialPhaseId":"p1","phases":[{"id":"p1"}]}}}""");
+        File.WriteAllText(jobPath, PhaseBoundJobJson(encPath, "phase-bound"));
+
+        var loaded = LoadFrom(dir.Path, jobPath);
+        Assert.Equal(EncounterTimelineLoadOutcome.Loaded, loaded.Outcome);
+
+        // 没有配套副本轴的独立职业轴无法判定阶段图：保持 unknown，不因 phaseBound 误拒。
+        var standalonePath = Path.Combine(jobDir, "phase-bound-standalone.job.json");
+        File.WriteAllText(standalonePath,
+            """{"schemaVersion":4,"kind":"job","acrId":"bard","root":{"kind":"scope","timeoutMs":4000,"phaseBound":true,"children":[{"kind":"wait","condition":{"kind":"phase","fact":"PhaseId","op":"Equal","value":"p1"}}]}}""");
+        Assert.Equal(EncounterTimelineLoadOutcome.Loaded, LoadFrom(dir.Path, standalonePath).Outcome);
+    }
+
+    [Fact]
     public void LoadsDualFileEncounterAndJobTimelinesAndRejectsEncounterHashMismatch()
     {
         using var dir = new TemporaryDirectory();
@@ -460,6 +494,25 @@ public sealed class EncounterTimelineLoaderTests
     {
         Directory.CreateDirectory(Path.Combine(root, "Timelines", scenario));
         File.WriteAllText(Path.Combine(root, "Timelines", scenario, file), content);
+    }
+
+    // 只要 scope 带 phaseBound，它的可满足性就取决于配套副本轴是否真有阶段图。
+    private static string PhaseBoundJobJson(string encounterPath, string encounterId)
+    {
+        using var encDoc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(encounterPath));
+        var hash = TimelineScheduleHash.Of(
+            TimelineScheduleReader.Read(encDoc.RootElement.GetProperty("schedule"), encounterPath));
+        return $$"""
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "bard",
+              "encounterId": "{{encounterId}}",
+              "encounterHash": "{{hash}}",
+              "root": { "kind": "scope", "timeoutMs": 4000, "phaseBound": true,
+                "children": [ { "kind": "wait", "condition": { "kind": "phase", "fact": "PhaseId", "op": "Equal", "value": "p1" } } ] }
+            }
+            """;
     }
 
 }

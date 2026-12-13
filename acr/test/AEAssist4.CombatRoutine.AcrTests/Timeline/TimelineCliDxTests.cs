@@ -388,6 +388,45 @@ public sealed class TimelineCliDxTests
     }
 
     [Fact]
+    public void TimelineDeployerRejectsPhaseBoundJobWhenCompanionEncounterHasNoPhaseGraph()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var srcDir = Path.Combine(tempDir, "src");
+            Directory.CreateDirectory(srcDir);
+            var encPath = Path.Combine(srcDir, "phase-bound.encounter.json");
+            File.WriteAllText(encPath, BuildEncounterJson("phase-bound", territoryId: 1261));
+            var jobPath = Path.Combine(srcDir, "phase-bound.job.json");
+            File.WriteAllText(jobPath, BuildPhaseBoundJobJson("phase-bound"));
+            var timelinesDir = Path.Combine(tempDir, "Timelines");
+
+            var rejection = Assert.Throws<FormatException>(() => TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+            }));
+            Assert.Contains("phaseBound", rejection.Message, StringComparison.Ordinal);
+
+            // 同一对文件把配套副本轴换成带 phaseGraph 的版本即可部署。
+            File.WriteAllText(encPath, BuildEncounterJson("phase-bound", territoryId: 1261, phaseGraph: true));
+            var deployed = TimelineDeployer.Deploy(new TimelineDeployOptions
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                TimelinesDir = timelinesDir,
+            });
+            Assert.NotNull(deployed.JobTargetPath);
+            Assert.True(File.Exists(deployed.JobTargetPath));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
     public void TimelineDeployerRejectsScriptPathTraversal()
     {
         var tempDir = CreateTempDir();
@@ -411,9 +450,12 @@ public sealed class TimelineCliDxTests
         }
     }
 
-    private static string BuildEncounterJson(string id, uint? territoryId)
+    private static string BuildEncounterJson(string id, uint? territoryId, bool phaseGraph = false)
     {
         var tidLine = territoryId is { } tid ? $"  \"territoryId\": {tid},\n" : string.Empty;
+        var graphLine = phaseGraph
+            ? ", \"phaseGraph\": { \"initialPhaseId\": \"p1\", \"phases\": [ { \"id\": \"p1\" } ] }"
+            : string.Empty;
         return $$"""
             {
               "schemaVersion": 4,
@@ -425,11 +467,23 @@ public sealed class TimelineCliDxTests
                 "segments": [],
                 "dotBlacklist": [],
                 "targets": [],
-                "events": []
+                "events": []{{graphLine}}
               }
             }
             """;
     }
+
+    private static string BuildPhaseBoundJobJson(string encounterId) => $$"""
+        {
+          "schemaVersion": 4,
+          "kind": "job",
+          "acrId": "ai.bard",
+          "id": "{{encounterId}}-bard",
+          "encounterId": "{{encounterId}}",
+          "root": { "kind": "scope", "timeoutMs": 4000, "phaseBound": true,
+            "children": [ { "kind": "wait", "condition": { "kind": "phase", "fact": "PhaseId", "op": "Equal", "value": "p1" } } ] }
+        }
+        """;
 
     private static string BuildJobJson(string acrId, string encounterId, IReadOnlyList<string> scripts)
     {

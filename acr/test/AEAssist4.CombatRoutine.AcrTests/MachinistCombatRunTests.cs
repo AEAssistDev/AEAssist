@@ -452,6 +452,34 @@ public sealed class MachinistCombatRunTests
         Assert.Contains(held, x => x.Id == AutomatonQueen);
     }
 
+    [Fact]
+    public void BurstDisabledDoesNotLetAnActiveWildfireBypassChargeDrainBeforeHypercharge()
+    {
+        var trace = Run(20_000, enableBurst: false, prepare: world =>
+        {
+            // 关闭爆发后野火仍可能挂在目标上（刚打出的野火或时间轴暂缓爆发）。
+            // 此时野火分支不得越过「先清伤害能力技」的普通热量前置，直接抢超荷。
+            var player = SimulatedPlayer.Default.ObjectId;
+            world.SetStatuses([new StatusSnapshot(DummyId, WildfireStatus, player, WildfireDurationMs, 0)]);
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            foreach (var action in new[] { Drill, AirAnchor, ChainSaw, Reassemble, BarrelStabilizer })
+            {
+                if (world.IsDeclared(action, out _))
+                    world.PutOnRecast(action, 0);
+            }
+        });
+
+        var beforeHeat = trace.TakeWhile(x => x.Id != Hypercharge).ToArray();
+        Assert.True(beforeHeat.Count(x => x.Id == DoubleCheck) >= 2,
+            $"Expected both DoubleCheck charges before Hypercharge. Trace: {string.Join(", ", trace.Select(x => $"{x.Id}@{x.Ms}"))}");
+        Assert.True(beforeHeat.Count(x => x.Id == Checkmate) >= 2,
+            $"Expected both Checkmate charges before Hypercharge. Trace: {string.Join(", ", trace.Select(x => $"{x.Id}@{x.Ms}"))}");
+        Assert.Contains(trace, x => x.Id == Hypercharge);
+    }
+
     [Theory]
     [InlineData(28_000, 0, AirAnchor, ChainSaw)]
     [InlineData(2_000, 0, FullMetalField, AirAnchor)]
