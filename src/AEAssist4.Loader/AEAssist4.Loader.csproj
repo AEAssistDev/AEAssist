@@ -19,6 +19,11 @@
                        OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <!-- Dalamud 开发插件优先从 Loader 旁的 images 目录读取图标。 -->
+  <ItemGroup>
+    <None Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- 更新窗口文案：C# 字面量禁中文（AEAS0001），中英文案统一放嵌入资源。 -->
   <ItemGroup>
     <EmbeddedResource Include="Updater\loader-loc.json" LogicalName="AEAssist4.Loader.loc.json" />
