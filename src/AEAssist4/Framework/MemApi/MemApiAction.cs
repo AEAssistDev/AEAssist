@@ -46,8 +46,10 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     private uint? _skillSpeed;
     private uint? _spellSpeed;
 
-    public MemApiAction(IDataManager dataManager, IObjectTable objectTable, IPlayerState playerState)
+    private readonly AEAssist4.Framework.Services.IClock _clock;
+    public MemApiAction(IDataManager dataManager, IObjectTable objectTable, IPlayerState playerState, AEAssist4.Framework.Services.IClock clock)
     {
+        _clock = clock;
         _dataManager = dataManager;
         _objectTable = objectTable;
         _playerState = playerState;
@@ -55,8 +57,26 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
     int IFrameworkUpdate.Priority => UpdatePriorities.MemApiActionTracking;
 
+    private long _removeAt;
+    private uint _accelerationOwner;
+    public void SchedulePrepullAccelerationRemoval(long delayMs)
+    {
+        _accelerationOwner = _objectTable.LocalPlayer?.EntityId ?? 0;
+        _removeAt = _clock.ElapsedMs + delayMs;
+    }
+
     unsafe void IFrameworkUpdate.OnFrameworkUpdate()
     {
+        if (_removeAt != 0 && _clock.ElapsedMs >= _removeAt)
+        {
+            var due = _removeAt;
+            _removeAt = 0;
+            if (_clock.ElapsedMs - due < 1000 && _objectTable.LocalPlayer is { } player
+                && player.EntityId == _accelerationOwner && player.Address != 0)
+            {
+                StatusManager.ExecuteStatusOff(AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus, player.EntityId);
+            }
+        }
         var am = ReadableInstance();
         if (am != null)
         {

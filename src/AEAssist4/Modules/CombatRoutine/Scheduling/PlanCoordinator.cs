@@ -12,6 +12,7 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
     private const long ReRequestAfterAbortCooldownMs = 500;
     private readonly Dictionary<string, PlanDefinition> _plans = [];
     private readonly HashSet<(string PlanKey, uint Territory, ulong RuntimeSession)> _activatedOpeners = [];
+    private bool _countdownObserved;
     private long _activationSequence;
     private ActivePlan? _activePlan;
     // 本 GCD 周期的关闸状态：由 plan 的 HoldGcdCycle 意图设置，记录周期号与发起它的那次激活。
@@ -131,6 +132,15 @@ internal sealed class PlanCoordinator(SchedulerDiagnostics diagnostics)
     // 倒计时观测与取消处理：必须在 CheckBoundaries 之前运行，取消时撤销该 opener 的去重记录。
     public void ObserveCountdown(in CombatFrame frame, long nowMs)
     {
+        // 同一场景可以多次开倒计时。只在上一轮倒计时消失后释放该类起手的去重记录。
+        var counting = frame.Encounter.CountdownRemainingMs is >= 0;
+        if (_countdownObserved && !counting)
+        {
+            foreach (var definition in _plans.Values)
+                if (definition.ActivationPolicy == PlanActivationPolicy.Countdown)
+                    _activatedOpeners.Remove((definition.Key, frame.Header.TerritoryId, frame.Header.RuntimeSessionId));
+        }
+        _countdownObserved = counting;
         if (_activePlan is not { State: PlanState.Active } plan)
             return;
         plan.ObserveCountdown(frame);

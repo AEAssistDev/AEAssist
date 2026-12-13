@@ -10,6 +10,7 @@ internal sealed class RedMageSimulationHooks : IJobSimulationHooks
 {
     public bool? EvaluateCondition(uint id, ISimulatedWorldView world)
     {
+        id = NormalizeBlade(id);
         var white = Read(world, WhiteManaSlot);
         var black = Read(world, BlackManaSlot);
         var stacks = Read(world, ManaStacksSlot);
@@ -23,14 +24,14 @@ internal sealed class RedMageSimulationHooks : IJobSimulationHooks
 
         if (id == EnchantedZwerchhau.CanonicalId)
         {
-            var comboOk = world.LastComboActionId == EnchantedRiposte.CanonicalId
+            var comboOk = NormalizeBlade(world.LastComboActionId) == EnchantedRiposte.CanonicalId
                 || world.LastComboActionId == Riposte.CanonicalId;
             return comboOk && (hasSwordplay || (white >= ZwerchhauManaCost && black >= ZwerchhauManaCost));
         }
 
         if (id == EnchantedRedoublement.CanonicalId)
         {
-            var comboOk = world.LastComboActionId == EnchantedZwerchhau.CanonicalId
+            var comboOk = NormalizeBlade(world.LastComboActionId) == EnchantedZwerchhau.CanonicalId
                 || world.LastComboActionId == Zwerchhau.CanonicalId;
             return comboOk && (hasSwordplay || (white >= RedoublementManaCost && black >= RedoublementManaCost));
         }
@@ -129,6 +130,7 @@ internal sealed class RedMageSimulationHooks : IJobSimulationHooks
 
     private static void ApplyManaAndComboEffects(uint id, ISimulatedWorldView world, ISimulatedWorldMutator mutator)
     {
+        id = NormalizeBlade(id);
         if (id == Jolt.CanonicalId || id == JoltII.CanonicalId || id == JoltIII.CanonicalId)
         {
             AddMana(world, mutator, whiteDelta: 2, blackDelta: 2);

@@ -73,11 +73,19 @@ public sealed partial class SimulatedCombatWorld
 
         // 几何只算到"够不够远"这一档，不扣碰撞箱半径：先判超距，再判声明过的视线阻挡
         // （真机上这两件事由 `GetActionInRangeOrLoS` 分别报 566 / 562）。
-        if (Vector3.Distance(_player.PositionYalms, position) > spec.RangeYalms)
+        if (Vector3.Distance(_player.PositionYalms, position) > GetActionRange(spellId))
             return ActionRangeCheck.OutOfRange;
         return IsLineOfSightBlocked(frozenTarget.ObjectId)
             ? ActionRangeCheck.LineOfSightBlocked
             : ActionRangeCheck.Ok;
+    }
+
+    public void SchedulePrepullAccelerationRemoval(long delayMs)
+    {
+        var index = IndexOfStatus(_statuses, _statusCount, _player.ObjectId, AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus);
+        if (index < 0) return;
+        _statuses[index] = _statuses[index] with { RemainingMs = (int)delayMs };
+        _statusRuntimes[index] = _statusRuntimes[index] with { ExpiresAtMs = _clock.ElapsedMs + delayMs };
     }
 
     public float GetActionRange(uint spellId) => TryFindSpec(spellId, out var spec) ? spec.RangeYalms : 0f;

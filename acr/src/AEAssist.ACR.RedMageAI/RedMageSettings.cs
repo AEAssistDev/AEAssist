@@ -7,6 +7,10 @@ namespace AEAssist.ACR.RedMageAI;
 internal static class RedMageSettings
 {
     public const string AutoPull = RedMageOpener.AutoPull;
+    public const string CustomOpener = "custom-opener";
+    public const string Corps = "auto-corps";
+    public const string Engage = "auto-engagement";
+    public const string Displace = "auto-displacement";
     public const string OverlayPaneControls = "controls";
 
     /// <summary>赤魔法师声明的完整 UI、更新日志与浮层窗格。</summary>
@@ -23,6 +27,14 @@ internal static class RedMageSettings
                 sectionKey: "ai.rdm.section.opener", // 开怪与起手
                 descriptionKey: "ai.rdm.countdown_pull_hint",
                 includeInOverlay: true)
+            .AddToggle(CustomOpener, "ai.rdm.custom_opener", "ai.rdm.short.custom_opener", defaultValue: true,
+                sectionKey: "ai.rdm.section.opener", descriptionKey: "ai.rdm.custom_opener_hint", includeInOverlay: true)
+            .AddToggle(Corps, "ai.rdm.corps", "ai.rdm.short.corps", defaultValue: true,
+                sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.corps_hint", includeInOverlay: true)
+            .AddToggle(Engage, "ai.rdm.engage", "ai.rdm.short.engage", defaultValue: true,
+                sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.engage_hint", includeInOverlay: true)
+            .AddToggle(Displace, "ai.rdm.displace", "ai.rdm.short.displace", defaultValue: false,
+                sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.displace_hint", includeInOverlay: true)
             .AddChangelog(
                 "7.58.0",
                 "2026-12-11",

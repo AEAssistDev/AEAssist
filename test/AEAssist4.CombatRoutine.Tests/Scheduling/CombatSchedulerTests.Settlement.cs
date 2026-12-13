@@ -262,6 +262,26 @@ public sealed partial class CombatSchedulerTests
 
     // 取消倒计时（消失前最后读数 > 0）不等于归零，不得触发偏移步骤；重新 `/countdown` 后须可再激活。
     [Fact]
+    public void CompletedOpenerCanRunAgainOnlyOnNextCountdown()
+    {
+        var scheduler = new CombatScheduler();
+        scheduler.RegisterPlans([PlanDefinition.Create("opener", PlanKind.Opener, PlanActivationPolicy.Countdown)
+            .WithSteps([new("pull", CountdownOffsetMs: 1_500)])
+            .WithCallback((_, _) => PlanStepResult.Complete)]);
+        var rotation = new CapturingPlanRotation([PlanStepResult.Complete, PlanStepResult.Complete]);
+        var host = new Host();
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(100), host, rotation, true, false), countdownMs: 500, nowMs: 100);
+        Assert.Equal(PlanState.Completed, scheduler.PlanState);
+        var first = scheduler.ActivePlanSnapshot!.Value.ActivationId;
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(200), host, rotation, true, false), countdownMs: 400, nowMs: 200);
+        Assert.Equal(first, scheduler.ActivePlanSnapshot!.Value.ActivationId);
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(600), host, rotation, true, false), countdownMs: null, nowMs: 600);
+        WithCountdownFrame(frame => scheduler.ExecuteFrame(frame, State(700), host, rotation, true, false), countdownMs: 6500, nowMs: 700);
+        Assert.Equal(PlanState.Active, scheduler.PlanState);
+        Assert.NotEqual(first, scheduler.ActivePlanSnapshot!.Value.ActivationId);
+    }
+
+    [Fact]
     public void ACancelledCountdownNeverFiresTheOpenerAndLetsItReactivate()
     {
         var scheduler = new CombatScheduler();

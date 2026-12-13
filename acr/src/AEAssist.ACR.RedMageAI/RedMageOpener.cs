@@ -11,30 +11,72 @@ internal static class RedMageOpener
     internal const string AutoPull = "countdown-pull";
     private const string PrecastStep = "precast-spell";
     private const int PullLeadMs = 5200;
+    private const int CustomLeadMs = 4500;
+    private static readonly ActionCatalogEntry[] Sequence = [VeraeroIII, Fleche, GrandImpact, ContreSixte, Swiftcast, VeraeroIII, Embolden, Manafication, EnchantedRiposte, CorpsACorps, EnchantedZwerchhau, Engagement, EnchantedRedoublement, Verflare, Engagement, CorpsACorps, Scorch, Prefulgence, ViceOfThorns, Resolution];
 
     public static PlanDefinition Build() => PlanDefinition.Create(
             "redmage-countdown", PlanKind.Opener, PlanActivationPolicy.Countdown)
         .WithSteps([
-            new(PrecastStep, CountdownOffsetMs: PullLeadMs)
+            new("prepare-acceleration", CountdownOffsetMs: 15_000),
+            new(PrecastStep, CountdownOffsetMs: PullLeadMs),
+            .. Sequence.Select((_, i) => new PlanStepDeclaration($"burst-{i}"))
         ]).WithCallback(Advance);
 
     private static PlanStepResult Advance(ICombatFrame frame, IPlanContext context)
     {
-        if (!RedMagePolicy.TryState(frame, out var level, out _)
-            || frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
+        if (!RedMagePolicy.TryState(frame, out var level, out _))
+            return PlanStepResult.Complete;
+        var custom = context.ReadBool(RedMageSettings.CustomOpener);
+        if (context.StepKey.StartsWith("burst-", StringComparison.Ordinal))
+        {
+            if (!custom || level < 100 || frame.BurstDisabled || frame.AoeDisabled || !context.ReadBool(AutoPull))
+                return PlanStepResult.Complete;
+            if (frame.Encounter.InCombat != true) return PlanStepResult.Wait;
+            var index = int.Parse(context.StepKey.AsSpan(6), System.Globalization.CultureInfo.InvariantCulture);
+            var action = Sequence[index];
+            if ((action.Key == CorpsACorps.Key && !context.ReadBool(RedMageSettings.Corps))
+                || (action.Key == Engagement.Key && !context.ReadBool(RedMageSettings.Engage)))
+                return PlanStepResult.Skip;
+            if (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, ManaficationStatus) > 0)
+                action = index switch { 8 => RangedRiposte, 10 => RangedZwerchhau, 12 => RangedRedoublement, _ => action };
+            // 手动或普通循环已经开启魔源化时，不再等第二次冷却。
+            if (index == 7 && (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MagickedSwordplayStatus) > 0
+                || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, ManaficationStatus) > 0
+                || FrameQuery.Action(frame, Manafication.Key)?.CooldownRemainingMs > 80_000))
+                return PlanStepResult.Skip;
+            var self = index is 4 or 6 or 7;
+            var gcd = index is 0 or 2 or 5 or 8 or 10 or 12 or 13 or 16 or 19;
+            if (!TargetQuery.TryAttackTarget(frame, out _, out var enemy, SpellRange)) return PlanStepResult.Complete;
+            if (!RedMagePolicy.Ready(frame, action, self ? null : enemy)) return PlanStepResult.Wait;
+            return PlanStepResult.Execute(gcd ? IntentBuild.Gcd(action.Key).Intent : self
+                ? IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent : IntentBuild.Ogcd(action.Key).Intent);
+        }
+        if (frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
             return PlanStepResult.Complete;
 
         if (!context.ReadBool(AutoPull) || frame.Player.IsMoving == true || frame.Player.IsCasting == true
             || !TargetQuery.TryAttackTarget(frame, out _, out var target, SpellRange))
             return PlanStepResult.Skip;
 
-        var opener = PickOpenerSpell(frame, level, target);
+        if (context.StepKey == "prepare-acceleration")
+        {
+            if (!custom || level < 100 || frame.AoeDisabled || frame.BurstDisabled
+                || frame.Encounter.CountdownRemainingMs is not (> 10_000 and <= 15_000)
+                || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, AccelerationStatus) > 0
+                || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, GrandImpactReadyStatus) > 0
+                || !RedMagePolicy.Ready(frame, Acceleration))
+                return PlanStepResult.Skip;
+            return PlanStepResult.Execute(new(Acceleration.Key, ActionKind.Ogcd, ActionLane.Ogcd,
+                ActionTarget.Self, PrePull: true));
+        }
+
+        var opener = custom && level >= 100 && !frame.BurstDisabled && !frame.AoeDisabled ? VerthunderIII : PickOpenerSpell(frame, level, target);
         if (opener is not { } spell)
             return PlanStepResult.Skip;
 
         var remaining = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs;
         var castMs = FrameQuery.Action(frame, spell.Key)?.CastTimeMs ?? LongSpellCastMs;
-        var lead = Math.Min(PullLeadMs, castMs + (frame.ExecutionWindow.EstimatedLatencyMs ?? 0));
+        var lead = Math.Min(custom ? CustomLeadMs : PullLeadMs, castMs + (frame.ExecutionWindow.EstimatedLatencyMs ?? 0));
         if (remaining > lead)
             return PlanStepResult.Wait;
 

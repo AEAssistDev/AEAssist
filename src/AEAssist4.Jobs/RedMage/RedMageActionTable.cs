@@ -144,6 +144,10 @@ public static class RedMageActionTable
             {
                 ComboDurationMs = ComboDurationMs
             },
+            Melee(RangedRiposte, 1, enchantedRipostePotency, EnchantedMeleeShortRecastMs, SpellRange) with
+            {
+                ComboDurationMs = ComboDurationMs
+            },
             Melee(Zwerchhau, ZwerchhauLevel, 100, StandardRecastMs, MeleeRange) with
             {
                 ComboFromActionId = Riposte.CanonicalId,
@@ -156,6 +160,12 @@ public static class RedMageActionTable
                 ComboPotency = enchantedZwerchhauCombo,
                 ComboDurationMs = ComboDurationMs
             },
+            Melee(RangedZwerchhau, ZwerchhauLevel, enchantedZwerchhauBase, EnchantedMeleeShortRecastMs, SpellRange) with
+            {
+                ComboFromActionId = RangedRiposte.CanonicalId,
+                ComboPotency = enchantedZwerchhauCombo,
+                ComboDurationMs = ComboDurationMs
+            },
             Melee(Redoublement, RedoublementLevel, 100, StandardRecastMs, MeleeRange) with
             {
                 ComboFromActionId = Zwerchhau.CanonicalId,
@@ -164,6 +174,11 @@ public static class RedMageActionTable
             Melee(EnchantedRedoublement, RedoublementLevel, enchantedRedoublementBase, EnchantedRedoublementRecastMs, MeleeRange) with
             {
                 ComboFromActionId = EnchantedZwerchhau.CanonicalId,
+                ComboPotency = enchantedRedoublementCombo
+            },
+            Melee(RangedRedoublement, RedoublementLevel, enchantedRedoublementBase, EnchantedRedoublementRecastMs, SpellRange) with
+            {
+                ComboFromActionId = RangedZwerchhau.CanonicalId,
                 ComboPotency = enchantedRedoublementCombo
             },
             Melee(Moulinet, MoulinetLevel, 60, StandardRecastMs, MoulinetRange) with
