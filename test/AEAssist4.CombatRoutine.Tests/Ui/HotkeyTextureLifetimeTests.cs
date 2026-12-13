@@ -53,18 +53,42 @@ public sealed class HotkeyTextureLifetimeTests
         AssertRequest(source, icons.LastRequest);
     }
 
+    [Fact]
+    public void CoreContainsTheDockLogoAsPng()
+    {
+        using var logo = typeof(ResourcePaths).Assembly.GetManifestResourceStream(ResourcePaths.Logo);
+        Assert.NotNull(logo);
+        Span<byte> signature = stackalloc byte[8];
+        logo.ReadExactly(signature);
+        Assert.True(signature.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }));
+    }
+
     [Theory]
-    [InlineData(true, false, "iconframe.png")]
-    [InlineData(false, false, "icona_frame_disabled.png")]
-    [InlineData(true, true, "activeaction.png")]
-    [InlineData(false, true, "activeaction.png")]
-    public void FramesRecoverAfterLoadingOrEviction(bool enabled, bool active, string fileName)
+    [InlineData("Spells/LB.png", 103, false)]
+    [InlineData(@"Spells\Sprint.png", 104, false)]
+    [InlineData("spells/potion.png", 20709, true)]
+    public void LegacyFileNamesUseGameIconsWithoutLocalFiles(string path, int id, bool hq)
+    {
+        var icons = new FrameIcons();
+        AssertFrameLifetime(icons, () => HotkeyIconResolver.Resolve(icons, path, 0, 0));
+        Assert.Equal($"icon:{id}", icons.LastRequest);
+        Assert.Equal(hq, icons.LastHq);
+    }
+
+    [Theory]
+    [InlineData(true, false, 4, 4, 88)]
+    [InlineData(false, false, 100, 4, 88)]
+    [InlineData(true, true, 488, 8, 128)]
+    [InlineData(false, true, 488, 8, 128)]
+    public void FramesRecoverAfterLoadingOrEviction(bool enabled, bool active, int x, int y, int side)
     {
         var icons = new FrameIcons();
         var skin = new HotkeyIconSkin(icons);
-
-        AssertFrameLifetime(icons, () => skin.Frame(enabled, active));
-        Assert.Equal(fileName, Path.GetFileName(icons.LastRequest));
+        AssertFrameLifetime(icons, () => skin.Frame(enabled, active)?.Handle);
+        Assert.Equal("ui/uld/IconA_Frame_hr1.tex", icons.LastRequest);
+        var frame = Assert.IsType<HotkeyIconSkin.Sprite>(skin.Frame(enabled, active));
+        Assert.Equal(new Vector2(x / 852f, y / 288f), frame.Uv0);
+        Assert.Equal(new Vector2((x + side) / 852f, (y + side) / 288f), frame.Uv1);
     }
 
     [Theory]
@@ -76,9 +100,12 @@ public sealed class HotkeyTextureLifetimeTests
     {
         var icons = new FrameIcons();
         var skin = new HotkeyIconSkin(icons);
-
-        AssertFrameLifetime(icons, () => skin.ChargePip(charges));
-        Assert.Equal($"Charge{charges}.png", Path.GetFileName(icons.LastRequest));
+        AssertFrameLifetime(icons, () => skin.ChargePip(charges)?.Handle);
+        Assert.Equal("ui/uld/IconA_ChargeIcon_hr1.tex", icons.LastRequest);
+        var pip = Assert.IsType<HotkeyIconSkin.Sprite>(skin.ChargePip(charges));
+        Assert.InRange(pip.Uv0.X, charges / 5f, (charges + 1) / 5f);
+        Assert.InRange(pip.Uv1.X, pip.Uv0.X, (charges + 1) / 5f);
+        Assert.InRange(pip.Uv1.Y, pip.Uv0.Y, 0.5f);
     }
 
     [Fact]
@@ -122,6 +149,7 @@ public sealed class HotkeyTextureLifetimeTests
     private sealed class FrameIcons : IMemApiIcon
     {
         public int Frame { get; private set; }
+        public bool LastHq { get; private set; }
         public string? LastRequest { get; private set; }
         private IDalamudTextureWrap? _texture;
 
@@ -135,7 +163,13 @@ public sealed class HotkeyTextureLifetimeTests
             => Get($"action:{spellId}", out textureWrap);
 
         public bool GetIconTexture(int iconId, out IDalamudTextureWrap? textureWrap, bool hq = true)
-            => Get($"icon:{iconId}", out textureWrap);
+        {
+            LastHq = hq;
+            return Get($"icon:{iconId}", out textureWrap);
+        }
+
+        public bool TryGetGameTexture(string path, out IDalamudTextureWrap? textureWrap)
+            => Get(path, out textureWrap);
 
         public bool TryGetTexture(string path, out IDalamudTextureWrap? textureWrap)
             => Get(path, out textureWrap);

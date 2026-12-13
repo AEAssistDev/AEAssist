@@ -18,7 +18,6 @@ $VersionFile = Join-Path $RepoRoot "version.json"
 foreach ($required in @(
     (Join-Path $LoaderDir "AEAssist4.Loader.dll"),
     (Join-Path $OssDir "Core\AEAssist4.dll"),
-    (Join-Path $OssDir "Resources"),
     (Join-Path $OssDir "TimelineSkills"),
     (Join-Path $OssDir "Timelines"),
     $AcrDir
@@ -59,8 +58,8 @@ Get-ChildItem -Path $LoaderDir -File |
     Where-Object { $_.Extension -in @(".dll", ".json") -and $_.Name -notlike "*.pdb" } |
     Copy-Item -Destination $PluginRoot -Force
 
-# 2. Core / Resources / TimelineSkills 取 OSS staging，保证与发布包一致。
-foreach ($name in @("Core", "Resources", "TimelineSkills", "Timelines")) {
+# 2. Core / TimelineSkills / Timelines 取 OSS staging，保证与发布包一致。
+foreach ($name in @("Core", "TimelineSkills", "Timelines")) {
     Copy-Item -Path (Join-Path $OssDir $name) -Destination $PluginRoot -Recurse -Force
 }
 

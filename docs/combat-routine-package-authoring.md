@@ -137,7 +137,7 @@ plan 无对外绑定名，仅能由 ACR 自身通过 resolver 或 command 按 pl
 
 - 同一热键两次成功派发间隔不少于 **1 秒**（宿主兜底，`RepeatDelayMs`/`RepeatIntervalMs` 只能更长）。
 - `CombatOnly == false` 的热键在 freeze 期限制为只能绑定 `Command`/`Mutation`。
-- 图标解析顺序（`HotkeyIconResolver`）：`IconFile`（宿主 `Resources/` 下相对路径；拒绝绝对路径、URI 与 `..`）→ `IconId` → `IconActionId` → `PriorityRequest` 绑定动作的 `CanonicalId` → 退回文本。
+- 图标解析顺序（`HotkeyIconResolver`）：`IconFile`（`Spells/LB.png`、`Spells/Sprint.png`、`Spells/Potion.png` 映射到游戏图标，其余为可选的外部 `Resources/` 下相对路径；拒绝绝对路径、URI 与 `..`）→ `IconId` → `IconActionId` → `PriorityRequest` 绑定动作的 `CanonicalId` → 退回文本。
 
 ### 设置访问失败语义
 

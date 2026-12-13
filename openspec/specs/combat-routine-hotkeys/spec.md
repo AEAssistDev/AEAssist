@@ -132,9 +132,9 @@
 - **WHEN** 一个热键声明 `IconId = 0`、`IconActionId = 0` 且没有 `IconFile`，并绑定到已声明的优先级请求模板
 - **THEN** 宿主用该模板动作的规范 id 推出技能图标，不要求作者填任何图标字段
 
-#### Scenario: 复杂动作使用 Resources 图片
+#### Scenario: 复杂动作使用内置图标别名
 - **WHEN** 一个热键声明 `IconFile = "Spells/Potion.png"`（起手序列、药水这类没有单一技能 id 的热键）
-- **THEN** 宿主从自己的 `Resources/` 目录取图显示；文件不存在时退回文本，派发行为不变
+- **THEN** 宿主将该内置路径映射到游戏药水图标，不依赖本地 PNG；图标不可用时继续后续解析，最终退回文本，派发行为不变
 
 #### Scenario: 图标路径越界
 - **WHEN** 一个热键的 `IconFile` 是绝对路径、URI 或含 `..`

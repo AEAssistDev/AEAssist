@@ -17,7 +17,6 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 }
 
 $CoreSrc = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\Core"
-$ResourcesSrc = Join-Path $CoreSrc "Resources"
 $TimelineSkillsSrc = Join-Path $RepoRoot "Output\$Configuration\TimelineSkills"
 $TimelinesSrc = Join-Path $RepoRoot "acr\config\timelines\_baseline"
 $LoaderManifestPath = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\AEAssist4.Loader.json"
@@ -25,9 +24,6 @@ $ContractVersionSource = Join-Path $RepoRoot "src\AEAssist4.CombatRoutine.Contra
 
 if (-not (Test-Path (Join-Path $CoreSrc "AEAssist4.dll"))) {
     throw "Core output not found: $CoreSrc. Build AEAssist4.sln ($Configuration|x64) first."
-}
-if (-not (Test-Path $ResourcesSrc)) {
-    throw "Core Resources directory not found: $ResourcesSrc. Build AEAssist4.sln ($Configuration|x64) first."
 }
 if (-not (Test-Path (Join-Path $TimelineSkillsSrc "cli\AEAssist4.Timeline.Validator.dll")) -or
     -not (Test-Path (Join-Path $TimelineSkillsSrc "open-studio.bat"))) {
@@ -44,19 +40,19 @@ if (Test-Path $OutDir) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $CoreDest = Join-Path $OutDir "Core"
-$ResourcesDest = Join-Path $OutDir "Resources"
 $TimelineSkillsDest = Join-Path $OutDir "TimelineSkills"
 $TimelinesDest = Join-Path $OutDir "Timelines\_baseline"
-New-Item -ItemType Directory -Force -Path $CoreDest, $ResourcesDest, $TimelineSkillsDest, $TimelinesDest | Out-Null
+New-Item -ItemType Directory -Force -Path $CoreDest, $TimelineSkillsDest, $TimelinesDest | Out-Null
 
 # 1. Stage Core runtime assemblies (excluding Resources, Loader, docs XML, deps.json, and optional PDBs).
 $AllowedExtensions = if ($IncludePdb) { @(".dll", ".pdb") } else { @(".dll") }
 $CoreSrcFull = (Resolve-Path $CoreSrc).Path
-$ResourcesSrcPrefix = (Resolve-Path $ResourcesSrc).Path.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+# Ignore stale resources left behind by an incremental build of an older revision.
+$LegacyResourcesPrefix = (Join-Path $CoreSrcFull "Resources") + [System.IO.Path]::DirectorySeparatorChar
 
 Get-ChildItem -Path $CoreSrcFull -Recurse -File | ForEach-Object {
     $full = $_.FullName
-    if ($full.StartsWith($ResourcesSrcPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    if ($full.StartsWith($LegacyResourcesPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
         return
     }
     if ($_.Name -like "AEAssist4.Loader.*") {
@@ -75,19 +71,7 @@ Get-ChildItem -Path $CoreSrcFull -Recurse -File | ForEach-Object {
     Copy-Item -Path $full -Destination $destPath -Force
 }
 
-# 2. Stage static Resources tree once at the runtime root.
-$ResourcesSrcFull = (Resolve-Path $ResourcesSrc).Path
-Get-ChildItem -Path $ResourcesSrcFull -Recurse -File | ForEach-Object {
-    $rel = $_.FullName.Substring($ResourcesSrcFull.Length).TrimStart('\', '/')
-    $destPath = Join-Path $ResourcesDest $rel
-    $destDir = Split-Path -Parent $destPath
-    if (-not (Test-Path $destDir)) {
-        New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-    }
-    Copy-Item -Path $_.FullName -Destination $destPath -Force
-}
-
-# 3. Stage TimelineSkills bundle (excluding *.xml and optional PDBs).
+# 2. Stage TimelineSkills bundle (excluding *.xml and optional PDBs).
 $TimelineSkillsSrcFull = (Resolve-Path $TimelineSkillsSrc).Path
 $TimelineSkillsExcludedExtensions = if ($IncludePdb) { @(".xml") } else { @(".xml", ".pdb") }
 Get-ChildItem -Path $TimelineSkillsSrcFull -Recurse -File | ForEach-Object {
@@ -103,7 +87,7 @@ Get-ChildItem -Path $TimelineSkillsSrcFull -Recurse -File | ForEach-Object {
     Copy-Item -Path $_.FullName -Destination $destPath -Force
 }
 
-# 3b. Stage the official baseline timeline repository (`Timelines/_baseline`, schema v1 manifest + schema v4 axes).
+# 3. Stage the official baseline timeline repository (`Timelines/_baseline`, schema v1 manifest + schema v4 axes).
 # 副本轴为发布必需项；职业轴（jobs/）允许整目录缺失——官方职业轴正在重排，空仓库只带副本轴。
 $TimelinesSrcFull = (Resolve-Path $TimelinesSrc).Path
 foreach ($child in @("timeline-repo.json", "encounters")) {
@@ -134,7 +118,6 @@ $RequiredFiles = @(
     "Core\AEAssist4.dll",
     "Core\AEAssist4.CombatRoutine.Contracts.dll",
     "Core\AEAssist4.Jobs.dll",
-    "Resources\Spells\Icon\iconframe.png",
     "TimelineSkills\open-studio.bat",
     "TimelineSkills\cli\AEAssist4.Timeline.Validator.dll",
     "Timelines\_baseline\timeline-repo.json"
@@ -172,8 +155,8 @@ foreach ($file in $StagedFiles) {
     if ($file.Extension -eq ".log") {
         throw "Runtime log file must not be staged for OSS upload: $rel"
     }
-    if ($file.Extension -eq ".json" -and ($rel.StartsWith("Core\", [System.StringComparison]::OrdinalIgnoreCase) -or $rel.StartsWith("Resources\", [System.StringComparison]::OrdinalIgnoreCase))) {
-        throw "Unexpected metadata JSON file under Core/Resources in OSS payload: $rel"
+    if ($file.Extension -eq ".json" -and $rel.StartsWith("Core\", [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unexpected metadata JSON file under Core in OSS payload: $rel"
     }
     if (-not $IncludePdb -and $file.Extension -eq ".pdb") {
         throw "Unexpected PDB file in OSS payload without -IncludePdb: $rel"
@@ -205,8 +188,6 @@ try {
             $relPosix = $_.FullName.Substring($OutDirFull.Length).TrimStart('\', '/') -replace '\\', '/'
             $moduleName = if ($relPosix.StartsWith("Core/", [System.StringComparison]::Ordinal)) {
                 "core"
-            } elseif ($relPosix.StartsWith("Resources/", [System.StringComparison]::Ordinal)) {
-                "resources"
             } elseif ($relPosix.StartsWith("TimelineSkills/", [System.StringComparison]::Ordinal)) {
                 "timeline-skills"
             } elseif ($relPosix.StartsWith("Timelines/", [System.StringComparison]::Ordinal)) {
@@ -273,4 +254,4 @@ $ManifestPath = Join-Path $OutDirFull "manifest.json"
 
 $TotalBytes = ($StagedFiles | Measure-Object -Property Length -Sum).Sum
 $TotalMB = [math]::Round($TotalBytes / 1MB, 2)
-Write-Host ("OK   packaged OssRelease -> {0} ({1} files, {2} MB, includes Core + Resources + TimelineSkills + Timelines)" -f $OutDirFull, $FileEntries.Count, $TotalMB)
+Write-Host ("OK   packaged OssRelease -> {0} ({1} files, {2} MB, includes Core + TimelineSkills + Timelines)" -f $OutDirFull, $FileEntries.Count, $TotalMB)

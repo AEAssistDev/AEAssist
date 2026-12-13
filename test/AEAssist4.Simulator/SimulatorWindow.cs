@@ -1,8 +1,9 @@
 using System.Diagnostics;
-using System.Drawing;
 using AEAssist4;
 using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Log;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Simulator.Automation;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Simulation;
@@ -48,10 +49,7 @@ public class SimulatorWindow : GameWindow
     private RotationManager? _rotationManager;
     public bool SmokeSucceeded { get; private set; }
 
-    // 从 Resources/AE2Logo.png 加载的 Logo 纹理，显示在模拟器工具面板顶部。
-    private int _logoTexture;
-    private int _logoWidth;
-    private int _logoHeight;
+    private readonly GlIconProvider _icons = new();
 
     public SimulatorWindow(
         bool smokeMode = false,
@@ -123,6 +121,7 @@ public class SimulatorWindow : GameWindow
                 s.AddSingleton(_world);
                 SimulatorEnvironment.Apply(s, _world);
                 ReplaceSingleton<IWindowHost>(s, new MockWindowHost());
+                ReplaceSingleton<IMemApiIcon>(s, _icons);
             });
 
             _moduleManager = App.Resolve<ModuleManager>();
@@ -134,8 +133,6 @@ public class SimulatorWindow : GameWindow
                 _combatSmoke = new CombatSmokeCheck(_targetFolder);
 
             CoreLogger.Info("SimulatorWindow: CoreEntry initialized");
-
-            LoadLogo();
 
             GL.ClearColor(0.1f, 0.1f, 0.15f, 1.0f);
             CoreLogger.Info("SimulatorWindow: OnLoad complete");
@@ -312,11 +309,10 @@ public class SimulatorWindow : GameWindow
 
     private void DrawLogo()
     {
-        if (_logoTexture == 0 || _logoWidth <= 0)
+        if (!_icons.TryGetLogo(out var logo) || logo is null || logo.Width <= 0)
             return;
-        var panelWidth = ImGui.GetContentRegionAvail().X;
-        var scale = panelWidth / _logoWidth;
-        ImGui.Image(ImGuiRenderer.WrapTexture(_logoTexture), new System.Numerics.Vector2(_logoWidth * scale, _logoHeight * scale));
+        var width = ImGui.GetContentRegionAvail().X;
+        ImGui.Image(logo.Handle, new System.Numerics.Vector2(width, width * logo.Height / logo.Width));
     }
 
     private void DrawKeyboard()
@@ -361,45 +357,9 @@ public class SimulatorWindow : GameWindow
         CoreLogger.Info("SimulatorWindow stopping");
         _coreEntry?.Dispose();
         _imGuiRenderer?.Dispose();
-        if (_logoTexture != 0) GL.DeleteTexture(_logoTexture);
+        _icons.Dispose();
         ImGui.DestroyContext();
         base.OnUnload();
-    }
-
-    private void LoadLogo()
-    {
-        var logoPath = Path.Combine(AppContext.BaseDirectory, "Resources", "AE2Logo.png");
-        if (!File.Exists(logoPath))
-        {
-            CoreLogger.Info($"SimulatorWindow: logo not found at {logoPath}");
-            return;
-        }
-
-        try
-        {
-            using var bmp = new Bitmap(logoPath);
-            _logoWidth = bmp.Width;
-            _logoHeight = bmp.Height;
-
-            var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
-            var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-
-            _logoTexture = GL.GenTexture();
-            GL.BindTexture(TextureTarget.Texture2D, _logoTexture);
-            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
-            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
-            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
-            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
-            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, bmp.Width, bmp.Height, 0,
-                PixelFormat.Bgra, PixelType.UnsignedByte, data.Scan0);
-
-            bmp.UnlockBits(data);
-            CoreLogger.Info($"SimulatorWindow: logo loaded ({bmp.Width}x{bmp.Height})");
-        }
-        catch (Exception ex)
-        {
-            CoreLogger.Error($"SimulatorWindow: failed to load logo: {ex.Message}");
-        }
     }
 
     private IntPtr GetSimulatorWindowHandle()

@@ -23,7 +23,7 @@ Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHo
   - `Automation/` — 新月岛辅助职业副本技能自动配置页。
   - `TargetSelector/` — 默认按场景自动选敌（副本固定 / FATE / 狩猎 / 深层迷宫 / 野外与住宅区木桩）、通用排序与多套副本规则（`WindurstAlexander` / `MesoTerminal` / `MandragoraCrew` / `PilgrimsTraverse` / `TitanHardTargetRule`），见 `docs/target-selector.md`。
   - `OnlineData/` — 在线数据中心页面（同步状态、来源与 AoE 名单检索）。
-- `Resources/` — 技能图、图标框等构建资源，由 csproj `Content` 复制到输出目录 `Core/Resources/`（仅保留运行期图标资源）。
+- `Branding/AE2Logo.png` — 内嵌到 Core，主窗口与模拟器共用。热键皮肤优先使用游戏图集，否则用 ImGui 绘制，不分发 `Resources/`。
 
 ## 组合与注册
 

@@ -81,15 +81,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Resources\AE2Logo.png">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Resources\Spells\Icon\*.*">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Resources\Spells\*.png">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
+    <EmbeddedResource Include="Branding\AE2Logo.png" LogicalName="AEAssist4.Branding.AE2Logo.png" />
   </ItemGroup>
 
 </Project>

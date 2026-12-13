@@ -1,6 +1,6 @@
 # 运行时自动更新
 
-Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时，Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后只下载该版本里必需的 `Core/`、`Resources/` 与用户勾选的可选包（默认含 `Timelines/`，不含时间轴创作 CLI `TimelineSkills/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
+Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时，Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后只下载该版本里必需的 `Core/` 与用户勾选的可选包（默认含 `Timelines/`，不含时间轴创作 CLI `TimelineSkills/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
 
 ## 触发与加载顺序
 
@@ -23,7 +23,7 @@ Load config + runtime state
 
 - **启用更新时先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
 - **就地更新**：目标是当前解析出的运行时根（Loader 目录或 `{ConfigDir}/Runtime`），不创建 `Runtime/Staging`。
-- **目录布局与发布包一致**：清单里的 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/`、`ACR/` 一律落到运行时根下的同名子目录；`CoreDirectory` 在全新安装时就是 `{root}/Core`，`Core/*` 不会再平铺到 Loader 旁边。读取侧仍兼容平铺与旧 `AEAssist4/` 布局，更新成功后安装器把这些平铺受管文件迁入 `Core/`。
+- **目录布局与发布包一致**：新版本不再分发独立的 `Resources/`；Loader 仍兼容旧清单中的该目录。清单里的 `Core/`、`TimelineSkills/`、`Timelines/`、`ACR/` 一律落到运行时根下的同名子目录；`CoreDirectory` 在全新安装时就是 `{root}/Core`，`Core/*` 不会再平铺到 Loader 旁边。读取侧仍兼容平铺与旧 `AEAssist4/` 布局，更新成功后安装器把这些平铺受管文件迁入 `Core/`。
 - **只删受管文件**：state 记录上次成功发布的 `managedFiles`；版本切换时只删除「上次受管、本次清单没有」的文件，且限定 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/_baseline/` 与本次清单中 ACR 包目录。用户配置 `Config/`、日志 `Log/` 与第三方时间轴仓库 `Timelines/<其它仓库>/` 不受影响。
 - **ACR**：清单里 `ACR/<包名>/...` 按整包受管。含 `.acr-source.json` 的目录由外部 ACR 仓库管理，Loader 跳过该包（不下载、不删除）。
 - **官方时间轴随包更新**：`Timelines/_baseline/**` 由清单 `module: timelines` 受管（官方仓库），随版本增删；清单只接受该前缀，其它 `Timelines/*` 路径被拒绝，第三方仓库永远不进入受管集合。
@@ -101,7 +101,7 @@ Copy-Item tools/AEAssist4.ReleaseTool/release.config.example.json config/local/r
 
 `build-release.bat` 最后一步会调用 `tools/package-local-bundle.ps1`，生成 `Output/<Configuration>/AEAssist4-<version>-win-x64.zip`（通常约 31 MB）：
 
-- 根目录为 `AEAssist4/`，含 Loader 根文件、`Core/`、`Resources/`、`TimelineSkills/` 和全部 23 个 ACR 包；已排除 `.pdb`、`.xml`、`Log/`、`*.log`、`*.tmp-*`。
+- 根目录为 `AEAssist4/`，含 Loader 根文件、`Core/`、`TimelineSkills/`、`Timelines/` 和全部 23 个 ACR 包；已排除 `.pdb`、`.xml`、`Log/`、`*.log`、`*.tmp-*`。
 - 版本号取自 `version.json`（即下一次发布的版本）；zip 只用于分发，不会上传到 COS。
 - 单独重跑：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-local-bundle.ps1 -Configuration Release`。
 - 接收方解压到 Dalamud 插件目录后即可使用；若要完全避免联网下载，在 Loader 版本窗口点「使用已安装版本」，或把 `{PluginConfigDir}/loader.config.json` 的 `autoUpdate` 设为 `false`。

@@ -87,7 +87,7 @@ Get-ChildItem -Path $ValidatorOut -File |
     Where-Object { $_.Extension -notin @(".pdb", ".xml") -and $_.Name -notin $CliDroppedAssemblies } |
     Copy-Item -Destination $CliDest -Force
 # 只带走运行期真正读取的数据目录：job-profiles 由 generate-job 从 cli/ 或 bundle 根读取；
-# Resources/（宿主图标，L5 无 UI 不需要）与 zh-Hans/（Roslyn 卫星资源，Roslyn 已共享）不复制。
+# zh-Hans/（Roslyn 卫星资源，Roslyn 已共享）不复制。
 foreach ($cliDataDir in @("job-profiles")) {
     $src = Join-Path $ValidatorOut $cliDataDir
     if (Test-Path $src) {

@@ -9,6 +9,13 @@ namespace AEAssist4.CombatRoutine.Ui;
 // 取不到时返回 null 由调用方退回文本，不影响派发行为。
 internal static class HotkeyIconResolver
 {
+    // 旧 ACR 的内置文件名映射到国服 GeneralAction 图标和巧力之幻药 HQ，避免再查找已移除的文件。
+    private static readonly Dictionary<string, int> BuiltInIcons = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Spells/LB.png"] = 103, [@"Spells\LB.png"] = 103,
+        ["Spells/Sprint.png"] = 104, [@"Spells\Sprint.png"] = 104,
+        ["Spells/Potion.png"] = 20709, [@"Spells\Potion.png"] = 20709,
+    };
     private const int MaxCachedIconPaths = 128;
     private static string? _cachedResourcesDir;
     private static string? _cachedBaseDir;
@@ -27,9 +34,15 @@ internal static class HotkeyIconResolver
     {
         if (!string.IsNullOrEmpty(iconFile))
         {
-            var path = ResolveIconFilePath(iconFile, resourcesDirectory);
-            if (icons.TryGetTexture(path, out var fileTexture) && fileTexture is not null)
+            if (BuiltInIcons.TryGetValue(iconFile, out var builtIn))
+            {
+                if (icons.GetIconTexture(builtIn, out var gameIcon, hq: builtIn == 20709) && gameIcon is not null)
+                    return gameIcon.Handle;
+            }
+            else if (icons.TryGetTexture(ResolveIconFilePath(iconFile, resourcesDirectory), out var fileTexture) && fileTexture is not null)
+            {
                 return fileTexture.Handle;
+            }
         }
 
         if (iconId > 0 && icons.GetIconTexture((int)iconId, out var iconTexture) && iconTexture is not null)

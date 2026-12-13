@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Numerics;
+using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Simulator.Rendering;
 using Dalamud.Bindings.ImGui;
@@ -8,7 +9,7 @@ using OpenTK.Graphics.OpenGL4;
 
 namespace AEAssist4.Simulator.Automation;
 
-// 模拟器 UI 自动化专用 OpenGL 图标提供器：支持加载本地 PNG 资源（iconframe / activeaction 等），
+// 模拟器和 UI 自动化共用的 OpenGL 图标提供器：读取内嵌 Logo 和外部 ACR 自定义 PNG，
 // 并为游戏内技能与图标 ID 确定性生成高对比度程序化技能图标，使热键面板截图具备真实可读性。
 internal sealed class GlIconProvider : IMemApiIcon, IDisposable
 {
@@ -54,7 +55,13 @@ internal sealed class GlIconProvider : IMemApiIcon, IDisposable
         return true;
     }
 
+    public bool TryGetLogo(out IDalamudTextureWrap? textureWrap)
+        => TryLoadPng(ResourcePaths.Logo, true, out textureWrap);
+
     public bool TryGetTexture(string path, out IDalamudTextureWrap? textureWrap)
+        => TryLoadPng(path, false, out textureWrap);
+
+    private bool TryLoadPng(string path, bool embedded, out IDalamudTextureWrap? textureWrap)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -68,7 +75,7 @@ internal sealed class GlIconProvider : IMemApiIcon, IDisposable
             return true;
         }
 
-        if (_missingPaths.Contains(path) || !File.Exists(path))
+        if (_missingPaths.Contains(path) || (!embedded && !File.Exists(path)))
         {
             _missingPaths.Add(path);
             textureWrap = null;
@@ -77,7 +84,10 @@ internal sealed class GlIconProvider : IMemApiIcon, IDisposable
 
         try
         {
-            using var bmp = new Bitmap(path);
+            using var stream = embedded
+                ? typeof(ResourcePaths).Assembly.GetManifestResourceStream(path) ?? throw new FileNotFoundException(path)
+                : File.OpenRead(path);
+            using var bmp = new Bitmap(stream);
             var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
             var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly,
                 System.Drawing.Imaging.PixelFormat.Format32bppArgb);
