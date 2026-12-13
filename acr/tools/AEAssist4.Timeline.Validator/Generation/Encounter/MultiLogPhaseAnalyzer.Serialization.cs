@@ -177,6 +177,8 @@ public static partial class MultiLogPhaseAnalyzer
                         writer.WriteStartObject();
                         writer.WriteString("targetPhaseId", tr.TargetPhaseId);
                         writer.WriteNumber("priority", tr.Priority);
+                        if (tr.EntryOffsetMs != 0)
+                            writer.WriteNumber("entryOffsetMs", tr.EntryOffsetMs);
                         writer.WritePropertyName("trigger");
                         WriteTrigger(writer, tr.Trigger);
                         writer.WriteEndObject();
@@ -264,12 +266,20 @@ public static partial class MultiLogPhaseAnalyzer
             case TimelinePhaseTriggerKind.ActionEffect:
                 writer.WriteString("kind", "action-effect");
                 writer.WriteNumber("actionId", trigger.ActionId);
+                if (trigger.EntityDataId is { } effectData)
+                    writer.WriteNumber("entityDataId", effectData);
+                if (trigger.BnpcNameId is { } effectName)
+                    writer.WriteNumber("bnpcNameId", effectName);
                 if (trigger.Occurrence > 1)
                     writer.WriteNumber("occurrence", trigger.Occurrence);
                 break;
             case TimelinePhaseTriggerKind.TargetableChanged:
                 writer.WriteString("kind", "targetable-changed");
                 writer.WriteBoolean("targetable", trigger.Targetable);
+                if (trigger.EntityDataId is { } targetData)
+                    writer.WriteNumber("entityDataId", targetData);
+                if (trigger.BnpcNameId is { } targetName)
+                    writer.WriteNumber("bnpcNameId", targetName);
                 break;
             case TimelinePhaseTriggerKind.Variable:
                 writer.WriteString("kind", "variable");

@@ -238,7 +238,11 @@ public sealed record TimelinePhaseTrigger
 public sealed record TimelinePhaseTransition(
     string TargetPhaseId,
     TimelinePhaseTrigger Trigger,
-    int Priority = 0);
+    int Priority = 0)
+{
+    /// <summary>备用锚点恢复时，目标阶段已经流逝的毫秒数。</summary>
+    public long EntryOffsetMs { get; init; }
+}
 
 /// <summary>阶段内时钟校准点：在期望偏移窗口内匹配触发器后，把阶段流逝时钟校准到 <see cref="ExpectedOffsetMs"/>。</summary>
 public sealed record TimelinePhaseSyncPoint(

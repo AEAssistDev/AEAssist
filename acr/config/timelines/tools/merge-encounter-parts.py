@@ -7,7 +7,7 @@
   python acr/config/timelines/tools/merge-encounter-parts.py \
       --part artifacts/timeline-gen/composed/m12s.encounter.json \
       --part artifacts/timeline-gen/composed/m12s-p2.encounter.json \
-      --link-action 46376 --restart-action 46376 \
+      --link-action 46376 --restart-action 46376 --recovery-action 46296 --recovery-offset-ms 14569 \
       --out artifacts/timeline-gen/composed/m12s.merged.encounter.json
 
 规则（纯机械，不做任何分析）：
@@ -60,7 +60,22 @@ def trigger(action_id, bnpc):
     return edge
 
 
-def append_transition(phase, target_id, edge, priority=None):
+def rename_provenance(part, mapping):
+    """重命名报告中的阶段引用，但保留原始日志段 ID 和该段内的时间坐标。"""
+    def remap(text):
+        return re.sub(r'\bp\d+\b', lambda m: mapping.get(m[0], m[0]), text)
+
+    for issue in part.get('unresolved') or []:
+        for key in ('id', 'detail'):
+            if key in issue:
+                issue[key] = remap(issue[key])
+    for entry in part.get('evidence') or []:
+        entry['claim'] = remap(entry['claim'])
+        if entry.get('metrics'):
+            entry['metrics'] = {remap(k): v for k, v in entry['metrics'].items()}
+
+
+def append_transition(phase, target_id, edge, priority=None, elapsed=0):
     """同一条转移边只加一次（重复跑同一份规格不会叠加）。
 
     priority 省略时取「已有转移条数」，即声明顺序；检查点重来的边要显式传负数，
@@ -76,6 +91,7 @@ def append_transition(phase, target_id, edge, priority=None):
         'targetPhaseId': target_id,
         'priority': len(existing) if priority is None else priority,
         'trigger': edge,
+        **({'entryOffsetMs': elapsed} if elapsed else {}),
     })
     phase['transitions'] = existing
     return True
@@ -85,11 +101,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--part', action='append', required=True, help='分段 encounter JSON，按时间顺序给')
     parser.add_argument('--link-action', type=int, required=True, help='第二段开场技能的 actionId')
-    parser.add_argument('--link-bnpc', type=int, default=None, help='可选：限制触发来源 NPC 的 gameId')
+    parser.add_argument('--link-bnpc', type=int, default=None, help='可选：限制触发来源 NPC 的 BNpcNameId（不是 gameId）')
+    parser.add_argument('--recovery-action', type=int, help='后半漏读开场时的替代读条')
+    parser.add_argument('--recovery-offset-ms', type=int, help='替代读条开始时已流逝的后半阶段时间')
     parser.add_argument('--restart-action', type=int, default=None,
                         help='可选：灭团/检查点重来后从初始阶段跳回末段首阶段的 actionId（默认同 --link-action）')
     parser.add_argument('--out', required=True)
     args = parser.parse_args()
+    if (args.recovery_action is not None or args.recovery_offset_ms is not None) and (
+            not args.recovery_action or args.recovery_action <= 0 or not args.recovery_offset_ms
+            or args.recovery_offset_ms <= 0 or args.recovery_action in (args.link_action, args.restart_action)):
+        parser.error('指定不同于开场读条的正数 recovery-action 和正数 recovery-offset-ms')
 
     parts = [load(p) for p in args.part]
     merged = parts[0]
@@ -116,6 +138,7 @@ def main():
         for index, phase in enumerate(part_graph['phases']):
             mapping[phase['id']] = 'p%d' % (len(phases) + index + 1)
         first_new_id = mapping[part_graph['phases'][0]['id']]
+        rename_provenance(part, mapping)
 
         for phase in part_graph['phases']:
             phase['id'] = mapping[phase['id']]
@@ -132,11 +155,15 @@ def main():
         # priority 取 -1，让职业轴生成器的典型路径仍按「前半 → 后半」顺序推进，不会跳过中间阶段。
         append_transition(initial_phase, first_new_id,
                           trigger(restart_action, args.link_bnpc), priority=-1)
+        if args.recovery_action:
+            for source in (phases[-1], initial_phase):
+                append_transition(source, first_new_id, trigger(args.recovery_action, args.link_bnpc),
+                                  priority=-2, elapsed=args.recovery_offset_ms)
 
         phases.extend(part_graph['phases'])
         length += part_length
         merged['unresolved'] = list(merged.get('unresolved') or []) + list(part.get('unresolved') or [])
-        merged['evidence'] = list(merged.get('evidence') or []) + [{
+        merged['evidence'] = list(merged.get('evidence') or []) + list(part.get('evidence') or []) + [{
             'kind': 'phase-merge',
             'claim': 'Merged consecutive FFLogs encounter %s after the previous part; phase offsets stay '
                      'relative to each part start (the phase clock resets on entry), only schedule segments '

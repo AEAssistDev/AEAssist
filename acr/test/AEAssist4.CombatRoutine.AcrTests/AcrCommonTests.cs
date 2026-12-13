@@ -684,16 +684,33 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
+    public void PhaseWindowsFollowActualEntryAndDoNotLeakAcrossPhases()
+    {
+        var graph = new TimelinePhaseGraph("p1", [
+            new("p1", null, null, [new(2000, 3000, TimelineWindowFlags.Untargetable)], [], [], []),
+            new("p2", null, null, [], [], [], []),
+        ]);
+        var schedule = new TimelineSchedule(120000, [], [], [], [], [], graph);
+        var view = new AcrTimelineView();
+        view.Refresh(new PhaseTimeline(schedule, new("p1", 1500, 0)));
+        Assert.Equal(500, view.NextDowntimeInMs(71000));
+        view.Refresh(new PhaseTimeline(schedule, new("p1", 2000, 0)));
+        Assert.True(view.IsDowntimeAt(71500));
+        view.Refresh(new PhaseTimeline(schedule, new("p2", 0, 1)));
+        Assert.False(view.IsDowntimeAt(71600));
+    }
+
+    [Fact]
     public void AcrTimelineViewAndHealerThreatQueryInspectGlobalPhaseAndLiveCastsZeroAlloc()
     {
         var globalEvent = new TimelineEncounterEvent(
-            "rw-global", 10_000, 5001, "Raidwide", 4_000, 14_000,
+            "rw-global", 10_000, 5001, "Raidwide", 4_000, 4_000,
             TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High);
         var phaseEvent = new TimelineEncounterEvent(
-            "mh-p2", 2_000, 5002, "MultiHit", 3_000, 5_000,
+            "mh-p2", 2_000, 5002, "MultiHit", 3_000, 3_000,
             TimelineEncounterEventKind.MultiHit, TimelineDamageType.Magical, TimelineEventSeverity.Lethal, "p2");
         var tbEvent = new TimelineEncounterEvent(
-            "tb-p2", 8_000, 5003, "Buster", 4_000, 12_000,
+            "tb-p2", 8_000, 5003, "Buster", 4_000, 4_000,
             TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p2");
 
         var graph = new TimelinePhaseGraph(

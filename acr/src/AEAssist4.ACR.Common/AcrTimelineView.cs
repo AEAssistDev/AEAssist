@@ -24,12 +24,8 @@ public sealed class AcrTimelineView
     /// <summary>按引用比较刷新时间轴视图；底层快照未变更时零分配直接返回。</summary>
     public void Refresh(ICombatTimeline? source)
     {
+        SetSchedule(source?.Current);
         _phaseState = source?.PhaseState ?? default;
-        var schedule = source?.Current;
-        if (ReferenceEquals(schedule, _source))
-            return;
-
-        SetSchedule(schedule);
     }
 
     /// <summary>显式替换底层时间轴快照（传入 null 回退为空时间轴）。</summary>
@@ -39,6 +35,7 @@ public sealed class AcrTimelineView
             return;
 
         _source = schedule;
+        _phaseState = default;
         _timeline = CombatTimeline.FromSchedule(schedule);
     }
 
@@ -65,9 +62,36 @@ public sealed class AcrTimelineView
 
     /// <summary>查询当前时刻是否处于不可选中、无敌或行动锁定窗口。</summary>
     public bool IsDowntimeAt(long timelineNowMs) =>
-        _timeline.IsInside(
+        IsInside(
             timelineNowMs,
             TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable | TimelineWindowFlags.ActionLocked);
+
+    private IReadOnlyList<TimelinePhaseScript> CurrentWindows()
+    {
+        if (_timeline.PhaseGraph is { } graph && _phaseState.PhaseId is { } id)
+            for (var i = 0; i < graph.Phases.Count; i++)
+                if (graph.Phases[i].Id == id)
+                    return graph.Phases[i].Windows;
+        return Array.Empty<TimelinePhaseScript>();
+    }
+
+    private bool IsInside(long nowMs, TimelineWindowFlags mask)
+    {
+        if (_timeline.IsInside(nowMs, mask))
+            return true;
+        var windows = CurrentWindows();
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var window = windows[i];
+            var age = _phaseState.PhaseElapsedMs - window.OffsetMs;
+            var flags = window.Window;
+            if ((flags & TimelineWindowFlags.PlayerDead) != 0)
+                flags |= TimelineWindowFlags.ActionLocked;
+            if (window.TargetId is null && (flags & mask) != 0 && age >= 0 && age < window.DurationMs)
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>返回当前正在生效的 <see cref="TimelineBurstMode.Allowed"/> 窗口结束时刻；不在允许窗内时返回 null。</summary>
     public long? CurrentAllowedBurstEndMs(long timelineNowMs)
@@ -120,13 +144,24 @@ public sealed class AcrTimelineView
                 earliest = window.StartMs;
         }
 
+        var local = CurrentWindows();
+        for (var i = 0; i < local.Count; i++)
+        {
+            var window = local[i];
+            var delta = window.OffsetMs - _phaseState.PhaseElapsedMs;
+            if (window.TargetId is not null || delta <= 0 || timelineNowMs > long.MaxValue - delta
+                || (window.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) == 0)
+                continue;
+            if (earliest is null || timelineNowMs + delta < earliest.Value)
+                earliest = timelineNowMs + delta;
+        }
         return earliest;
     }
 
     /// <summary>返回距离下一个不可选中/无敌停手窗口的剩余毫秒数；若当前已在停手窗内返回 0，无未来停手窗返回 <see cref="long.MaxValue"/>。</summary>
     public long NextDowntimeInMs(long timelineNowMs)
     {
-        if (_timeline.IsInside(timelineNowMs, TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable))
+        if (IsInside(timelineNowMs, TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable))
             return 0;
 
         return NextUntargetableStartMs(timelineNowMs) is { } start ? Math.Max(0, start - timelineNowMs) : long.MaxValue;
@@ -236,8 +271,7 @@ public sealed class AcrTimelineView
             if (ev.Severity < minSeverity || !MatchesKind(ev.Kind, kinds))
                 continue;
 
-            var impactMs = ev.ImpactOffsetMs > 0 ? ev.ImpactOffsetMs : ev.OffsetMs + ev.CastMs;
-            var remaining = impactMs - elapsedMs;
+            var remaining = ev.ImpactAtMs - elapsedMs;
             if (remaining < 0 || remaining >= bestRemaining)
                 continue;
 

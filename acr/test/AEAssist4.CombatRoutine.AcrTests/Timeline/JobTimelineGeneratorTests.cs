@@ -18,6 +18,22 @@ namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 /// </summary>
 public sealed class JobTimelineGeneratorTests
 {
+    [Fact]
+    public void SkippedTailCannotFundAnotherPartyCooldown()
+    {
+        static TimelineEncounterEvent Hit(string id, long at, string phase, bool optional = false) =>
+            new(id, at, 201, id, 3000, 3000, TimelineEncounterEventKind.Raidwide,
+                TimelineDamageType.Magical, TimelineEventSeverity.High, phase, optional);
+        var graph = new TimelinePhaseGraph("a", [
+            new("a", null, null, [], [Hit("first", 5000, "a"), Hit("tail", 130000, "a", true)],
+                [new("b", TimelinePhaseTrigger.AbilityCast(202))], []),
+            new("b", null, null, [], [Hit("next", 5000, "b")], [], []),
+        ]);
+        var job = JobTimelineGenerator.Generate(new TimelineSchedule(180000, [], [], [], [], [], graph),
+            JobProfileLoader.Load("bard"), new JobGenerationOptions { EncounterId = "fast-phase" });
+        Assert.Single(job.MitigationPlan, m => m.EventId is "first" or "next" && m.Command == "mit.party.troubadour");
+    }
+
     [Theory]
     [InlineData("bard")]
     [InlineData("machinist")]

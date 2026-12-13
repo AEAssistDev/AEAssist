@@ -2,65 +2,232 @@
   "schemaVersion": 1,
   "encounterId": "fru",
   "title": "光暗未来绝境战",
-  "author": "aeassist4-encounter-timeline skill",
-  "notes": "按 boss 更替切 5 段：破坏者(17819) → 霜之篡位者(17823) → 暗之巫女(17831) → 霜之篡位者(17833)+暗之巫女(17835) → 潘多拉(17839)。每段锚点取该 boss 首个读条，并让同一 actionId 充当上一段 transitions 的 trigger。Fatebreaker's image(17820 等)、crystal of light/darkness(17827/17828)、ice veil(17829)、delight's hourglass(17832)、fragment of fate(17841)、great wyrm(17834) 都是同一段内的召唤物/镜像，不另立阶段；本场不存在“同一 boss 连续技能被拆段”的情况，因此只有 5 段。",
+  "author": "AEAssist4 · FFLogs CN",
+  "notes": "破坏者退场缺少可靠不可选中边沿，以霜之篡位者读条接续；双体最后一轮才使用低血量保护。 每场按实测边界切段，备用读条按相对时距中位数校时。退场阈值是同一实例不可选中时的血量保护，不是单独的转场条件。",
   "phases": [
     {
       "id": "p1",
       "name": "P1 破坏者",
-      "rationale": "开场到破坏者血量见底：boss-hp-depleted 中位 154.6s，9/9 场都观测到 <=1%。40148 暴风破 8.0s 为首个 boss 读条；段内 40145/40146 暴风破连击、40168 连锁爆印铭刻（19.9s TankBuster）、40158/40157 爆破领域、40159 罪爆炎（50.7s Raidwide）、40151/40150 光轮召唤、40163/40161 燃烧击、40170 光焰圆光（82.1s/117.5s Raidwide）。49.5s 起 Fatebreaker's image(17820) 镜像读 40330/40329 暴风破与 40160 罪暴雷，136s 前后 40122–40135 一串“爆炸/燃烧击/雷燃爆”是镜像自爆；这些与 17819 同属一个 boss，不拆段。",
+      "rationale": "破坏者退场缺少可靠不可选中边沿，以霜之篡位者读条接续；双体最后一轮才使用低血量保护。",
+      "windowGameId": 17819,
       "transitions": [
         {
           "to": "p2",
-          "trigger": { "kind": "ability-cast", "actionId": 40191, "bnpcNameId": 17823 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40191
+          }
+        },
+        {
+          "to": "p2",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40192
+          },
+          "entryOffsetMs": 6640
         }
       ]
     },
     {
       "id": "p2",
       "name": "P2 霜之篡位者",
-      "rationale": "以 40191 四剑斩（霜之篡位者 17823 的首个读条，157.6s/168.0s 两簇，9/9 场）开段，到暗之巫女登场。段内 40197 钻石星尘、40198 冰柱冲击、40206 光之海啸、40200/40201 冰针、40208/40209 罪神圣、40211 神圣射线、40212 光之失控、40218 光流侵蚀、40224 绝对零度、40225 寒波；357–371s 出现 crystal of light(17827)/crystal of darkness(17828)/ice veil(17829) 三个召唤物（对应 boss-first-cast 40255/40258/40259），最后由 40226 融合光波（425.4s）收尾。召唤物不另立段。",
-      "start": { "actionId": 40191, "occurrence": 1 },
+      "rationale": "四剑斩（40191）读条起算，9 场开战后 156.1–171.8s；漏读由 40192 恢复，实测相距 6606–6648ms。",
+      "start": {
+        "actionId": 40191,
+        "occurrence": 1
+      },
+      "windowGameIds": [
+        17823,
+        17829
+      ],
       "transitions": [
         {
           "to": "p3",
-          "trigger": { "kind": "ability-cast", "actionId": 40265, "bnpcNameId": 17831 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40265
+          }
+        },
+        {
+          "to": "p3",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40266
+          },
+          "entryOffsetMs": 8240
         }
       ]
     },
     {
       "id": "p3",
       "name": "P3 暗之巫女",
-      "rationale": "以 40265 地狱审判（暗之巫女 17831 的首个读条，427.7s 首读，9/9 场）开段，到霜之篡位者第二次登场。段内 40266 时间压缩·绝（447.9s Raidwide）、40293/40294/40295 限速/神速/减速、40276/40277 黑暗爆炎/黑暗神圣、40291/40235/40292 罪熔毁、40279 黑暗冰封、40270/40271/40272 黑暗狂水、40282 脉冲星震波、40290 黑色光环、40296/40297 启示、40181/40182/40183 暗夜舞蹈、40300/40335 记忆终结；458.8s 起 delight's hourglass(17832) 读 40291 罪熔毁（candidate），仍是同一 boss 的召唤物机制。",
-      "start": { "actionId": 40265, "occurrence": 1 },
+      "rationale": "地狱审判（40265）读条起算，9 场开战后 427.7–443.4s；漏读由 40266 恢复，实测相距 8233–8269ms。",
+      "start": {
+        "actionId": 40265,
+        "occurrence": 1
+      },
+      "windowGameId": 17831,
+      "transitions": [
+        {
+          "to": "p3-end",
+          "priority": 3,
+          "trigger": {
+            "kind": "all",
+            "children": [
+              {
+                "kind": "hp-below",
+                "entityDataId": 17831,
+                "hpPercent": 25
+              },
+              {
+                "kind": "targetable-changed",
+                "entityDataId": 17831,
+                "targetable": false
+              }
+            ]
+          }
+        },
+        {
+          "to": "p4",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40246
+          }
+        },
+        {
+          "to": "p4",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40237
+          },
+          "entryOffsetMs": 14220
+        }
+      ]
+    },
+    {
+      "id": "p3-end",
+      "name": "P3 暗之巫女 · 退场",
+      "rationale": "仅在 17831 不可选中且同实例血量低于 25% 时结束旧段；漏采退场可由下一段读条直接接续。",
+      "start": {
+        "actionId": 40246,
+        "occurrence": 1,
+        "retirementGameId": 17831
+      },
+      "windowGameId": 17833,
       "transitions": [
         {
           "to": "p4",
-          "trigger": { "kind": "ability-cast", "actionId": 40246, "bnpcNameId": 17833 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40246
+          }
+        },
+        {
+          "to": "p4",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40237
+          },
+          "entryOffsetMs": 14220
         }
       ]
     },
     {
       "id": "p4",
       "name": "P4 霜之篡位者与暗之巫女（未来改写）",
-      "rationale": "以 40246 赋形（霜之篡位者 17833 的第二形态首个读条，599.7s 首读，9/9 场）开段，到潘多拉登场。段内 40174 忘却的此岸、40237/40238 天光轮回、40239 光与暗的龙诗、40228/40227/40229/40230 神圣之翼、40247/40248/40249/40302/40303/40304 死亡轮回与无尽顿悟、40250 无尽顿悟（Raidwide）、40240/40298 时间结晶、40241 圣龙气息、40299 巨漩涡、40251/40252/40253 光之巨浪、40281 寂灭；613.9s fragment of fate(17841)、616.9s great wyrm(17834)、619.9s 暗之巫女(17835) 在同一段内出场（candidate），与 17833 组成双 boss 段，不拆。",
-      "start": { "actionId": 40246, "occurrence": 1 },
+      "rationale": "赋形（40246）读条起算，9 场开战后 599.7–615.6s；漏读由 40237 恢复，实测相距 14188–14232ms。",
+      "start": {
+        "actionId": 40246,
+        "occurrence": 1
+      },
+      "windowGameIds": [
+        17833,
+        17835
+      ],
+      "transitions": [
+        {
+          "to": "p4-end",
+          "priority": 3,
+          "trigger": {
+            "kind": "all",
+            "children": [
+              {
+                "kind": "hp-below",
+                "entityDataId": 17835,
+                "hpPercent": 2
+              },
+              {
+                "kind": "targetable-changed",
+                "entityDataId": 17835,
+                "targetable": false
+              }
+            ]
+          }
+        },
+        {
+          "to": "p5",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40306
+          }
+        },
+        {
+          "to": "p5",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40307
+          },
+          "entryOffsetMs": 10071
+        }
+      ]
+    },
+    {
+      "id": "p4-end",
+      "name": "P4 霜之篡位者与暗之巫女（未来改写） · 退场",
+      "rationale": "仅在 17835 不可选中且同实例血量低于 2% 时结束旧段；漏采退场可由下一段读条直接接续。",
+      "start": {
+        "actionId": 40306,
+        "occurrence": 1,
+        "retirementGameId": 17835
+      },
+      "windowGameIds": [
+        17833,
+        17835
+      ],
       "transitions": [
         {
           "to": "p5",
-          "trigger": { "kind": "ability-cast", "actionId": 40306, "bnpcNameId": 17839, "occurrence": 1 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40306
+          }
+        },
+        {
+          "to": "p5",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 40307
+          },
+          "entryOffsetMs": 10071
         }
       ]
     },
     {
       "id": "p5",
       "name": "P5 潘多拉",
-      "rationale": "以 40306 光尘之剑（潘多拉 17839 的首个读条，842.3s 首读，9/9 场）开段至战斗结束。段内 40118/40307/40308/40309 光之波动与暗之波动、40310/40311/40312 死亡轮回、40319 复乐园、40233/40313/40315/40314/39880/39879 光与暗的孤翼、40316/40234 星灵之剑、40317/40318 光之波涛与暗之波涛、40326 潘多拉魔盒（949.6s Raidwide）；1099.8s 的 40327/40328 失乐园是结束前最后的终盘读条。",
-      "start": { "actionId": 40306, "occurrence": 1 }
+      "rationale": "光尘之剑（40306）读条起算，9 场开战后 842.3–859.1s；漏读由 40307 恢复，实测相距 10061–10096ms。",
+      "start": {
+        "actionId": 40306,
+        "occurrence": 1
+      },
+      "windowGameId": 17839,
+      "transitions": []
     }
   ]
 }

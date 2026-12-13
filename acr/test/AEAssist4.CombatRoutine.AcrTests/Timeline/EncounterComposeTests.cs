@@ -12,6 +12,48 @@ namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 public sealed class EncounterComposeTests
 {
     [Fact]
+    public void DowntimeRequiresEveryDesignatedTargetAndCanEndBeforeTheNextCast()
+    {
+        var source = BuildTwoPhaseAnalysis();
+        var analysis = source with { Fights = source.Fights.Select(f => f with { Targetability = [
+            new(12, 1, 1, 30_000, false, 1, 0), new(13, 2, 1, 34_000, false, 1, 0),
+            new(12, 1, 1, 40_000, true, 1, 0), new(13, 2, 1, 42_000, true, 1, 0),
+        ] }).ToList() };
+        var spec = new EncounterPhaseSpecDocument(1, source.EncounterId, [
+            new("a", WindowGameIds: [12, 13]),
+            new("between", Start: new(ActionId: 2000, RetirementGameId: 13), WindowGameIds: [12, 13]),
+            new("b", Start: new(ActionId: 2000), WindowGameIds: []),
+        ]);
+        var phases = MultiLogPhaseAnalyzer.ComposeFromSpec(analysis, spec).Schedule.PhaseGraph!.Phases;
+        Assert.Empty(phases[0].Windows);
+        var down = Assert.Single(phases[1].Windows);
+        Assert.Equal(0, down.OffsetMs);
+        Assert.Equal(6_000, down.DurationMs);
+        Assert.Empty(phases[2].Windows);
+    }
+
+    [Fact]
+    public void SlowTailDoesNotConsumeTheNextPhasesFirstCast()
+    {
+        var source = BuildTwoPhaseAnalysis();
+        var analysis = source with { Events = [
+            source.Events[1] with { CastStarts = [true, true] },
+            source.Events[2] with { OffsetsMs = [90_000, 61_000], CastStarts = [false, false] },
+            source.Events[2] with { Occurrence = 2, OffsetsMs = [null, 92_000], CastStarts = [false, false] },
+        ] };
+        var spec = new EncounterPhaseSpecDocument(1, source.EncounterId, [
+            new("a", Transitions: [new("b", new("ability-cast", ActionId: 2000))]),
+            new("b", Start: new(ActionId: 2000)),
+        ]);
+        var phases = MultiLogPhaseAnalyzer.ComposeFromSpec(analysis, spec).Schedule.PhaseGraph!.Phases;
+        Assert.True(Assert.Single(phases[0].Events).Skippable);
+        Assert.Equal(30_000, Assert.Single(phases[1].Events, e => e.ActionId == 3000).OffsetMs);
+        Assert.Equal(2000u, Assert.Single(phases[1].SyncPoints).Trigger.ActionId);
+        var invalid = spec with { Phases = [new("a", Transitions: [new("b", new("ability-cast", ActionId: 3000))]), spec.Phases[1]] };
+        Assert.Contains("begincast", Assert.Throws<InvalidOperationException>(() => MultiLogPhaseAnalyzer.ComposeFromSpec(analysis, invalid)).Message);
+    }
+
+    [Fact]
     public void ComposeFromSpecSplitsEventsAtAuthoredBoundaryAndReanchorsOffsets()
     {
         var analysis = BuildTwoPhaseAnalysis();

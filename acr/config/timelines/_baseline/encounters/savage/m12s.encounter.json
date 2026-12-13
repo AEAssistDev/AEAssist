@@ -10,13 +10,7 @@
   "patch": "7.4",
   "schedule": {
     "lengthMs": 911000,
-    "segments": [
-      {
-        "startMs": 210062,
-        "endMs": 222415,
-        "window": "untargetable"
-      }
-    ],
+    "segments": [],
     "dotBlacklist": [],
     "targets": [],
     "phaseGraph": {
@@ -25,13 +19,6 @@
         {
           "id": "p1",
           "name": "P1 林德沃姆",
-          "windows": [
-            {
-              "offsetMs": 210062,
-              "durationMs": 458,
-              "window": "untargetable"
-            }
-          ],
           "events": [
             {
               "id": "p1_ev_1_46295",
@@ -276,18 +263,7 @@
               "severity": "Lethal"
             },
             {
-              "id": "p1_ev_23_46250",
-              "offsetMs": 88988,
-              "actionId": 46250,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "Lethal"
-            },
-            {
-              "id": "p1_ev_24_46255",
+              "id": "p1_ev_23_46255",
               "offsetMs": 88988,
               "actionId": 46255,
               "name": "指向性冲击波",
@@ -296,6 +272,17 @@
               "kind": "Mechanic",
               "damageType": "Magical",
               "severity": "Low"
+            },
+            {
+              "id": "p1_ev_24_46250",
+              "offsetMs": 88988,
+              "actionId": 46250,
+              "name": "细胞爆炸",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "Lethal"
             },
             {
               "id": "p1_ev_25_46239",
@@ -989,70 +976,24 @@
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
-            },
-            {
-              "id": "p1_ev_88_46241",
-              "offsetMs": 209919,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_89_46243",
-              "offsetMs": 209919,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_90_48649",
-              "offsetMs": 209919,
-              "actionId": 48649,
-              "name": "野性分裂",
-              "castMs": 1998,
-              "impactOffsetMs": 1963,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_91_46241",
-              "offsetMs": 210231,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_92_46243",
-              "offsetMs": 210231,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
             }
           ],
           "transitions": [
             {
               "targetPhaseId": "p2",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46240
+                "actionId": 48649
+              }
+            },
+            {
+              "targetPhaseId": "p2",
+              "priority": 0,
+              "entryOffsetMs": 6148,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 46244
               }
             },
             {
@@ -1062,6 +1003,15 @@
                 "kind": "ability-cast",
                 "actionId": 46376
               }
+            },
+            {
+              "targetPhaseId": "p3",
+              "priority": -2,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 46296
+              },
+              "entryOffsetMs": 14569
             }
           ],
           "syncPoints": [
@@ -1075,30 +1025,12 @@
               }
             },
             {
-              "expectedOffsetMs": 26271,
+              "expectedOffsetMs": 29335,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47044
-              }
-            },
-            {
-              "expectedOffsetMs": 41421,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46230
-              }
-            },
-            {
-              "expectedOffsetMs": 53464,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47045
+                "actionId": 46229
               }
             },
             {
@@ -1120,21 +1052,12 @@
               }
             },
             {
-              "expectedOffsetMs": 88094,
+              "expectedOffsetMs": 95119,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46190
-              }
-            },
-            {
-              "expectedOffsetMs": 98160,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46294
+                "actionId": 46239
               }
             },
             {
@@ -1161,7 +1084,7 @@
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46268
+                "actionId": 46273
               }
             },
             {
@@ -1174,30 +1097,21 @@
               }
             },
             {
-              "expectedOffsetMs": 161977,
+              "expectedOffsetMs": 162071,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46398
+                "actionId": 46259
               }
             },
             {
-              "expectedOffsetMs": 171979,
+              "expectedOffsetMs": 176516,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46398
-              }
-            },
-            {
-              "expectedOffsetMs": 183675,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 47556
+                "actionId": 46274
               }
             },
             {
@@ -1217,18 +1131,18 @@
           "windows": [
             {
               "offsetMs": 0,
-              "durationMs": 11585,
+              "durationMs": 12208,
               "window": "untargetable"
             }
           ],
           "events": [
             {
-              "id": "p2_ev_1_46240",
+              "id": "p2_ev_1_46241",
               "offsetMs": 0,
-              "actionId": 46240,
+              "actionId": 46241,
               "name": "盛大登场",
               "castMs": 3000,
-              "impactOffsetMs": 2982,
+              "impactOffsetMs": 0,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
@@ -1245,12 +1159,12 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_3_46241",
-              "offsetMs": 312,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
+              "id": "p2_ev_3_48649",
+              "offsetMs": 0,
+              "actionId": 48649,
+              "name": "野性分裂",
+              "castMs": 1998,
+              "impactOffsetMs": 1963,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
@@ -1268,29 +1182,7 @@
             },
             {
               "id": "p2_ev_5_46241",
-              "offsetMs": 579,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 1788,
-              "impactOffsetMs": 1781,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_6_46243",
-              "offsetMs": 580,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 2278,
-              "impactOffsetMs": 2269,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_7_46241",
-              "offsetMs": 2671,
+              "offsetMs": 312,
               "actionId": 46241,
               "name": "盛大登场",
               "castMs": 3000,
@@ -1300,8 +1192,30 @@
               "severity": "Low"
             },
             {
+              "id": "p2_ev_6_46240",
+              "offsetMs": 623,
+              "actionId": 46240,
+              "name": "盛大登场",
+              "castMs": 3000,
+              "impactOffsetMs": 2982,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_7_46243",
+              "offsetMs": 623,
+              "actionId": 46243,
+              "name": "盛大登场",
+              "castMs": 3500,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
               "id": "p2_ev_8_46243",
-              "offsetMs": 3162,
+              "offsetMs": 934,
               "actionId": 46243,
               "name": "盛大登场",
               "castMs": 3500,
@@ -1312,7 +1226,7 @@
             },
             {
               "id": "p2_ev_9_46241",
-              "offsetMs": 3296,
+              "offsetMs": 935,
               "actionId": 46241,
               "name": "盛大登场",
               "castMs": 3000,
@@ -1323,18 +1237,29 @@
             },
             {
               "id": "p2_ev_10_46243",
-              "offsetMs": 3474,
+              "offsetMs": 1204,
               "actionId": 46243,
               "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
+              "castMs": 2278,
+              "impactOffsetMs": 2269,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
               "id": "p2_ev_11_46241",
-              "offsetMs": 3564,
+              "offsetMs": 1204,
+              "actionId": 46241,
+              "name": "盛大登场",
+              "castMs": 1788,
+              "impactOffsetMs": 1781,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_12_46241",
+              "offsetMs": 3296,
               "actionId": 46241,
               "name": "盛大登场",
               "castMs": 3000,
@@ -1344,19 +1269,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_12_46243",
-              "offsetMs": 3787,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
               "id": "p2_ev_13_46243",
-              "offsetMs": 4056,
+              "offsetMs": 3785,
               "actionId": 46243,
               "name": "盛大登场",
               "castMs": 3500,
@@ -1366,30 +1280,63 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_14_46245",
-              "offsetMs": 5524,
-              "actionId": 46245,
-              "name": "震场",
-              "castMs": 982,
-              "impactOffsetMs": 979,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_15_48650",
-              "offsetMs": 5525,
-              "actionId": 48650,
-              "name": "震场",
-              "castMs": 0,
+              "id": "p2_ev_14_46241",
+              "offsetMs": 3919,
+              "actionId": 46241,
+              "name": "盛大登场",
+              "castMs": 3000,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p2_ev_16_46244",
-              "offsetMs": 5525,
+              "id": "p2_ev_15_46243",
+              "offsetMs": 4097,
+              "actionId": 46243,
+              "name": "盛大登场",
+              "castMs": 3500,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_16_46241",
+              "offsetMs": 4188,
+              "actionId": 46241,
+              "name": "盛大登场",
+              "castMs": 3000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_17_46243",
+              "offsetMs": 4409,
+              "actionId": 46243,
+              "name": "盛大登场",
+              "castMs": 3500,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_18_46243",
+              "offsetMs": 4680,
+              "actionId": 46243,
+              "name": "盛大登场",
+              "castMs": 3500,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_19_46244",
+              "offsetMs": 6148,
               "actionId": 46244,
               "name": "震场",
               "castMs": 982,
@@ -1399,8 +1346,30 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_17_46448",
-              "offsetMs": 5571,
+              "id": "p2_ev_20_46245",
+              "offsetMs": 6148,
+              "actionId": 46245,
+              "name": "震场",
+              "castMs": 982,
+              "impactOffsetMs": 979,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_21_48650",
+              "offsetMs": 6148,
+              "actionId": 48650,
+              "name": "震场",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_22_46448",
+              "offsetMs": 6194,
               "actionId": 46448,
               "name": "unknown_b570",
               "castMs": 0,
@@ -1410,8 +1379,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_18_46447",
-              "offsetMs": 5612,
+              "id": "p2_ev_23_46447",
+              "offsetMs": 6234,
               "actionId": 46447,
               "name": "unknown_b56f",
               "castMs": 0,
@@ -1421,8 +1390,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_19_46245",
-              "offsetMs": 6504,
+              "id": "p2_ev_24_46245",
+              "offsetMs": 7129,
               "actionId": 46245,
               "name": "震场",
               "castMs": 1000,
@@ -1432,8 +1401,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_20_46257",
-              "offsetMs": 7397,
+              "id": "p2_ev_25_46257",
+              "offsetMs": 8019,
               "actionId": 46257,
               "name": "细胞飞散",
               "castMs": 1500,
@@ -1443,8 +1412,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_21_47395",
-              "offsetMs": 7397,
+              "id": "p2_ev_26_47395",
+              "offsetMs": 8019,
               "actionId": 47395,
               "name": "细胞飞散",
               "castMs": 1800,
@@ -1454,8 +1423,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_22_46257",
-              "offsetMs": 8869,
+              "id": "p2_ev_27_46257",
+              "offsetMs": 9490,
               "actionId": 46257,
               "name": "细胞飞散",
               "castMs": 1500,
@@ -1465,8 +1434,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_23_46256",
-              "offsetMs": 8957,
+              "id": "p2_ev_28_46256",
+              "offsetMs": 9579,
               "actionId": 46256,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1476,8 +1445,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_24_47395",
-              "offsetMs": 9180,
+              "id": "p2_ev_29_47395",
+              "offsetMs": 9803,
               "actionId": 47395,
               "name": "细胞飞散",
               "castMs": 1800,
@@ -1487,8 +1456,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_25_46247",
-              "offsetMs": 17906,
+              "id": "p2_ev_30_46247",
+              "offsetMs": 18523,
               "actionId": 46247,
               "name": "分裂灾变",
               "castMs": 0,
@@ -1498,8 +1467,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_26_46251",
-              "offsetMs": 19067,
+              "id": "p2_ev_31_46251",
+              "offsetMs": 19681,
               "actionId": 46251,
               "name": "分裂灾变",
               "castMs": 0,
@@ -1509,8 +1478,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_27_46248",
-              "offsetMs": 21518,
+              "id": "p2_ev_32_46248",
+              "offsetMs": 22116,
               "actionId": 46248,
               "name": "滴液灾变",
               "castMs": 0,
@@ -1520,8 +1489,8 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_28_46201",
-              "offsetMs": 22706,
+              "id": "p2_ev_33_46201",
+              "offsetMs": 23328,
               "actionId": 46201,
               "name": "unknown_b479",
               "castMs": 0,
@@ -1531,8 +1500,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_29_46295",
-              "offsetMs": 25827,
+              "id": "p2_ev_34_46295",
+              "offsetMs": 26444,
               "actionId": 46295,
               "name": "补天之手",
               "castMs": 4996,
@@ -1542,8 +1511,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_30_48832",
-              "offsetMs": 39975,
+              "id": "p2_ev_35_48832",
+              "offsetMs": 40599,
               "actionId": 48832,
               "name": "细胞附身·末期",
               "castMs": 2990,
@@ -1553,8 +1522,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_31_46238",
-              "offsetMs": 43986,
+              "id": "p2_ev_36_46238",
+              "offsetMs": 44611,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 3000,
@@ -1564,8 +1533,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_32_46238",
-              "offsetMs": 45978,
+              "id": "p2_ev_37_46238",
+              "offsetMs": 46594,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 3000,
@@ -1575,8 +1544,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_33_46185",
-              "offsetMs": 46124,
+              "id": "p2_ev_38_46185",
+              "offsetMs": 46749,
               "actionId": 46185,
               "name": "极饿伸展",
               "castMs": 986,
@@ -1586,8 +1555,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_34_46238",
-              "offsetMs": 46971,
+              "id": "p2_ev_39_46238",
+              "offsetMs": 47596,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 3000,
@@ -1597,8 +1566,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_35_46237",
-              "offsetMs": 47192,
+              "id": "p2_ev_40_46237",
+              "offsetMs": 47817,
               "actionId": 46237,
               "name": "极饿伸展",
               "castMs": 10594,
@@ -1608,8 +1577,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_36_46238",
-              "offsetMs": 47950,
+              "id": "p2_ev_41_46238",
+              "offsetMs": 48575,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 1028,
@@ -1619,8 +1588,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_37_46238",
-              "offsetMs": 48966,
+              "id": "p2_ev_42_46238",
+              "offsetMs": 49574,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 3000,
@@ -1630,8 +1599,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_38_46238",
-              "offsetMs": 49954,
+              "id": "p2_ev_43_46238",
+              "offsetMs": 50579,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 3000,
@@ -1641,8 +1610,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_39_46238",
-              "offsetMs": 50932,
+              "id": "p2_ev_44_46238",
+              "offsetMs": 51557,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 3000,
@@ -1652,8 +1621,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_40_46238",
-              "offsetMs": 51911,
+              "id": "p2_ev_45_46238",
+              "offsetMs": 52536,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 1027,
@@ -1663,8 +1632,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_41_46238",
-              "offsetMs": 52938,
+              "id": "p2_ev_46_46238",
+              "offsetMs": 53563,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 3000,
@@ -1674,8 +1643,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_42_46238",
-              "offsetMs": 54894,
+              "id": "p2_ev_47_46238",
+              "offsetMs": 55519,
               "actionId": 46238,
               "name": "细胞落地",
               "castMs": 3000,
@@ -1685,8 +1654,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_43_46190",
-              "offsetMs": 57265,
+              "id": "p2_ev_48_46190",
+              "offsetMs": 57889,
               "actionId": 46190,
               "name": "unknown_b46e",
               "castMs": 0,
@@ -1696,8 +1665,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_44_46252",
-              "offsetMs": 57952,
+              "id": "p2_ev_49_46252",
+              "offsetMs": 58571,
               "actionId": 46252,
               "name": "细胞亡语",
               "castMs": 0,
@@ -1707,8 +1676,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_45_46250",
-              "offsetMs": 58186,
+              "id": "p2_ev_50_46250",
+              "offsetMs": 58808,
               "actionId": 46250,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1718,8 +1687,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_46_46261",
-              "offsetMs": 63060,
+              "id": "p2_ev_51_46261",
+              "offsetMs": 63645,
               "actionId": 46261,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1729,8 +1698,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_47_46261",
-              "offsetMs": 64111,
+              "id": "p2_ev_52_46261",
+              "offsetMs": 64714,
               "actionId": 46261,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1740,8 +1709,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_48_46261",
-              "offsetMs": 65158,
+              "id": "p2_ev_53_46261",
+              "offsetMs": 65781,
               "actionId": 46261,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1751,8 +1720,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_49_46260",
-              "offsetMs": 65809,
+              "id": "p2_ev_54_46260",
+              "offsetMs": 66291,
               "actionId": 46260,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1762,8 +1731,8 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_50_46260",
-              "offsetMs": 65969,
+              "id": "p2_ev_55_46260",
+              "offsetMs": 66593,
               "actionId": 46260,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1773,8 +1742,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_51_46260",
-              "offsetMs": 66471,
+              "id": "p2_ev_56_46260",
+              "offsetMs": 66874,
               "actionId": 46260,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1784,8 +1753,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_52_46239",
-              "offsetMs": 68290,
+              "id": "p2_ev_57_46239",
+              "offsetMs": 68913,
               "actionId": 46239,
               "name": "大爆炸",
               "castMs": 2500,
@@ -1795,8 +1764,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_53_46239",
-              "offsetMs": 70789,
+              "id": "p2_ev_58_46239",
+              "offsetMs": 71413,
               "actionId": 46239,
               "name": "大爆炸",
               "castMs": 2500,
@@ -1806,8 +1775,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_54_47555",
-              "offsetMs": 74464,
+              "id": "p2_ev_59_47555",
+              "offsetMs": 75089,
               "actionId": 47555,
               "name": "溅血",
               "castMs": 2990,
@@ -1817,8 +1786,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_55_47558",
-              "offsetMs": 79944,
+              "id": "p2_ev_60_47558",
+              "offsetMs": 80567,
               "actionId": 47558,
               "name": "溅血",
               "castMs": 0,
@@ -1828,8 +1797,8 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_56_46284",
-              "offsetMs": 81594,
+              "id": "p2_ev_61_46284",
+              "offsetMs": 82218,
               "actionId": 46284,
               "name": "unknown_b4cc",
               "castMs": 0,
@@ -1839,8 +1808,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_57_47044",
-              "offsetMs": 90717,
+              "id": "p2_ev_62_47044",
+              "offsetMs": 91340,
               "actionId": 47044,
               "name": "unknown_b7c4",
               "castMs": 0,
@@ -1850,8 +1819,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_58_46229",
-              "offsetMs": 93788,
+              "id": "p2_ev_63_46229",
+              "offsetMs": 94411,
               "actionId": 46229,
               "name": "致命灾变",
               "castMs": 11992,
@@ -1861,8 +1830,19 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_59_46230",
-              "offsetMs": 106506,
+              "id": "p2_ev_64_46230",
+              "offsetMs": 106483,
+              "actionId": 46230,
+              "name": "致命灾变",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p2_ev_65_46230",
+              "offsetMs": 109528,
               "actionId": 46230,
               "name": "致命灾变",
               "castMs": 0,
@@ -1872,8 +1852,19 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_60_46230",
-              "offsetMs": 109540,
+              "id": "p2_ev_66_46232",
+              "offsetMs": 112436,
+              "actionId": 46232,
+              "name": "致命灾变",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p2_ev_67_46230",
+              "offsetMs": 115413,
               "actionId": 46230,
               "name": "致命灾变",
               "castMs": 0,
@@ -1883,8 +1874,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_61_47045",
-              "offsetMs": 117883,
+              "id": "p2_ev_68_47045",
+              "offsetMs": 118506,
               "actionId": 47045,
               "name": "unknown_b7c5",
               "castMs": 0,
@@ -1894,8 +1885,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_62_46278",
-              "offsetMs": 127063,
+              "id": "p2_ev_69_46278",
+              "offsetMs": 127686,
               "actionId": 46278,
               "name": "喋血",
               "castMs": 2995,
@@ -1905,8 +1896,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_63_44489",
-              "offsetMs": 132543,
+              "id": "p2_ev_70_44489",
+              "offsetMs": 133166,
               "actionId": 44489,
               "name": "喋血",
               "castMs": 0,
@@ -1916,8 +1907,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_64_46239",
-              "offsetMs": 139179,
+              "id": "p2_ev_71_46239",
+              "offsetMs": 139802,
               "actionId": 46239,
               "name": "大爆炸",
               "castMs": 2501,
@@ -1927,8 +1918,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_65_46292",
-              "offsetMs": 141229,
+              "id": "p2_ev_72_46292",
+              "offsetMs": 141842,
               "actionId": 46292,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -1938,8 +1929,8 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_66_46293",
-              "offsetMs": 141229,
+              "id": "p2_ev_73_46293",
+              "offsetMs": 141842,
               "actionId": 46293,
               "name": "细胞轰炸",
               "castMs": 0,
@@ -1949,8 +1940,8 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_67_46239",
-              "offsetMs": 141674,
+              "id": "p2_ev_74_46239",
+              "offsetMs": 142297,
               "actionId": 46239,
               "name": "大爆炸",
               "castMs": 2500,
@@ -1960,8 +1951,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_68_47548",
-              "offsetMs": 146837,
+              "id": "p2_ev_75_47548",
+              "offsetMs": 147448,
               "actionId": 47548,
               "name": "灾变吐息",
               "castMs": 985,
@@ -1971,8 +1962,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_69_46290",
-              "offsetMs": 151301,
+              "id": "p2_ev_76_46290",
+              "offsetMs": 151924,
               "actionId": 46290,
               "name": "灾变吐息",
               "castMs": 0,
@@ -1982,8 +1973,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_70_46289",
-              "offsetMs": 151329,
+              "id": "p2_ev_77_46289",
+              "offsetMs": 151953,
               "actionId": 46289,
               "name": "灾变吐息",
               "castMs": 0,
@@ -1993,8 +1984,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_71_47548",
-              "offsetMs": 151420,
+              "id": "p2_ev_78_47548",
+              "offsetMs": 151995,
               "actionId": 47548,
               "name": "灾变吐息",
               "castMs": 980,
@@ -2004,8 +1995,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_72_44489",
-              "offsetMs": 161476,
+              "id": "p2_ev_79_44489",
+              "offsetMs": 162076,
               "actionId": 44489,
               "name": "喋血",
               "castMs": 0,
@@ -2015,8 +2006,8 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_73_46239",
-              "offsetMs": 168135,
+              "id": "p2_ev_80_46239",
+              "offsetMs": 168741,
               "actionId": 46239,
               "name": "大爆炸",
               "castMs": 2500,
@@ -2026,8 +2017,8 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_74_46293",
-              "offsetMs": 170183,
+              "id": "p2_ev_81_46293",
+              "offsetMs": 170787,
               "actionId": 46293,
               "name": "细胞轰炸",
               "castMs": 0,
@@ -2037,8 +2028,8 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_75_46292",
-              "offsetMs": 170183,
+              "id": "p2_ev_82_46292",
+              "offsetMs": 170787,
               "actionId": 46292,
               "name": "细胞爆炸",
               "castMs": 0,
@@ -2048,8 +2039,8 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_76_46239",
-              "offsetMs": 170627,
+              "id": "p2_ev_83_46239",
+              "offsetMs": 171234,
               "actionId": 46239,
               "name": "大爆炸",
               "castMs": 2500,
@@ -2057,6 +2048,114 @@
               "kind": "Mechanic",
               "damageType": "Magical",
               "severity": "Low"
+            },
+            {
+              "id": "p2_ev_84_47548",
+              "offsetMs": 176313,
+              "actionId": 47548,
+              "name": "灾变吐息",
+              "castMs": 981,
+              "impactOffsetMs": 979,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_85_46290",
+              "offsetMs": 176313,
+              "actionId": 46290,
+              "name": "灾变吐息",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_86_46287",
+              "offsetMs": 176420,
+              "actionId": 46287,
+              "name": "追猎重击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_87_47559",
+              "offsetMs": 176420,
+              "actionId": 47559,
+              "name": "追猎重击",
+              "castMs": 799,
+              "impactOffsetMs": 799,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_88_46289",
+              "offsetMs": 180859,
+              "actionId": 46289,
+              "name": "灾变吐息",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_89_47548",
+              "offsetMs": 180864,
+              "actionId": 47548,
+              "name": "灾变吐息",
+              "castMs": 982,
+              "impactOffsetMs": 976,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_90_46288",
+              "offsetMs": 181008,
+              "actionId": 46288,
+              "name": "追猎重击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_91_47559",
+              "offsetMs": 181008,
+              "actionId": 47559,
+              "name": "追猎重击",
+              "castMs": 757,
+              "impactOffsetMs": 757,
+              "kind": "Raidwide",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p2_ev_92_46275",
+              "offsetMs": 185559,
+              "actionId": 46275,
+              "name": "喋血",
+              "castMs": 3000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
             }
           ],
           "syncPoints": [
@@ -2066,70 +2165,79 @@
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46240
+                "actionId": 46241
               }
             },
             {
-              "expectedOffsetMs": 17906,
+              "expectedOffsetMs": 26444,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46247
+                "actionId": 46295
               }
             },
             {
-              "expectedOffsetMs": 63060,
+              "expectedOffsetMs": 40599,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46261
+                "actionId": 48832
               }
             },
             {
-              "expectedOffsetMs": 74464,
+              "expectedOffsetMs": 52536,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47555
+                "actionId": 46238
               }
             },
             {
-              "expectedOffsetMs": 90717,
+              "expectedOffsetMs": 68913,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47044
+                "actionId": 46239
               }
             },
             {
-              "expectedOffsetMs": 117883,
+              "expectedOffsetMs": 94411,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47045
+                "actionId": 46229
               }
             },
             {
-              "expectedOffsetMs": 132543,
+              "expectedOffsetMs": 127686,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 44489
+                "actionId": 46278
               }
             },
             {
-              "expectedOffsetMs": 161476,
+              "expectedOffsetMs": 139802,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 44489
+                "actionId": 46239
+              }
+            },
+            {
+              "expectedOffsetMs": 168741,
+              "windowBeforeMs": 3000,
+              "windowAfterMs": 3000,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 46239
               }
             }
           ],
@@ -2141,6 +2249,15 @@
                 "kind": "ability-cast",
                 "actionId": 46376
               }
+            },
+            {
+              "targetPhaseId": "p3",
+              "priority": -2,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 46296
+              },
+              "entryOffsetMs": 14569
             }
           ]
         },
@@ -2534,18 +2651,7 @@
               "severity": "High"
             },
             {
-              "id": "p3_ev_36_46313",
-              "offsetMs": 125136,
-              "actionId": 46313,
-              "name": "细胞附身",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_37_46312",
+              "id": "p3_ev_36_46312",
               "offsetMs": 125136,
               "actionId": 46312,
               "name": "重猛击",
@@ -2554,6 +2660,17 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "High"
+            },
+            {
+              "id": "p3_ev_37_46313",
+              "offsetMs": 125136,
+              "actionId": 46313,
+              "name": "细胞附身",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
             },
             {
               "id": "p3_ev_38_46375",
@@ -2963,29 +3080,7 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_75_46338",
-              "offsetMs": 208618,
-              "actionId": 46338,
-              "name": "林德布鲁姆暴风",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_76_46340",
-              "offsetMs": 208618,
-              "actionId": 46340,
-              "name": "横向烈炎",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_77_46337",
+              "id": "p3_ev_75_46337",
               "offsetMs": 208618,
               "actionId": 46337,
               "name": "林德布鲁姆狂水",
@@ -2996,10 +3091,32 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_78_46339",
+              "id": "p3_ev_76_46339",
               "offsetMs": 208618,
               "actionId": 46339,
               "name": "纵向震雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p3_ev_77_46340",
+              "offsetMs": 208618,
+              "actionId": 46340,
+              "name": "横向烈炎",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p3_ev_78_46338",
+              "offsetMs": 208618,
+              "actionId": 46338,
+              "name": "林德布鲁姆暴风",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
@@ -3018,7 +3135,18 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_80_46337",
+              "id": "p3_ev_80_46339",
+              "offsetMs": 213702,
+              "actionId": 46339,
+              "name": "纵向震雷",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p3_ev_81_46337",
               "offsetMs": 213702,
               "actionId": 46337,
               "name": "林德布鲁姆狂水",
@@ -3029,21 +3157,10 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_81_46338",
+              "id": "p3_ev_82_46338",
               "offsetMs": 213702,
               "actionId": 46338,
               "name": "林德布鲁姆暴风",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_82_46339",
-              "offsetMs": 213702,
-              "actionId": 46339,
-              "name": "纵向震雷",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
@@ -3205,23 +3322,23 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_97_46351",
+              "id": "p3_ev_97_48098",
               "offsetMs": 295128,
-              "actionId": 46351,
-              "name": "力量喷涌",
-              "castMs": 4994,
-              "impactOffsetMs": 4988,
+              "actionId": 48098,
+              "name": "心象投影",
+              "castMs": 3997,
+              "impactOffsetMs": 3965,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_98_46352",
+              "id": "p3_ev_98_46354",
               "offsetMs": 295128,
-              "actionId": 46352,
+              "actionId": 46354,
               "name": "力量喷涌",
               "castMs": 4994,
-              "impactOffsetMs": 4988,
+              "impactOffsetMs": 4987,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
@@ -3238,23 +3355,23 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_100_46354",
+              "id": "p3_ev_100_46351",
               "offsetMs": 295128,
-              "actionId": 46354,
+              "actionId": 46351,
               "name": "力量喷涌",
               "castMs": 4994,
-              "impactOffsetMs": 4987,
+              "impactOffsetMs": 4988,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_101_48098",
+              "id": "p3_ev_101_46352",
               "offsetMs": 295128,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3997,
-              "impactOffsetMs": 3965,
+              "actionId": 46352,
+              "name": "力量喷涌",
+              "castMs": 4994,
+              "impactOffsetMs": 4988,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
@@ -3524,18 +3641,7 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_126_46328",
-              "offsetMs": 399214,
-              "actionId": 46328,
-              "name": "林德布鲁姆闪耀",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_127_46330",
+              "id": "p3_ev_126_46330",
               "offsetMs": 399214,
               "actionId": 46330,
               "name": "林德布鲁姆震雷",
@@ -3544,6 +3650,17 @@
               "kind": "MultiHit",
               "damageType": "Magical",
               "severity": "High"
+            },
+            {
+              "id": "p3_ev_127_46328",
+              "offsetMs": 399214,
+              "actionId": 46328,
+              "name": "林德布鲁姆闪耀",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Magical",
+              "severity": "Low"
             },
             {
               "id": "p3_ev_128_46364",
@@ -3579,23 +3696,23 @@
               "severity": "Low"
             },
             {
-              "id": "p3_ev_131_48303",
-              "offsetMs": 416249,
-              "actionId": 48303,
-              "name": "蛇踢",
-              "castMs": 4998,
-              "impactOffsetMs": 4985,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_132_48098",
+              "id": "p3_ev_131_48098",
               "offsetMs": 416249,
               "actionId": 48098,
               "name": "心象投影",
               "castMs": 3981,
               "impactOffsetMs": 3960,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p3_ev_132_48303",
+              "offsetMs": 416249,
+              "actionId": 48303,
+              "name": "蛇踢",
+              "castMs": 4998,
+              "impactOffsetMs": 4985,
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
@@ -3808,6 +3925,30 @@
               "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low"
+            },
+            {
+              "id": "p3_ev_152_46387",
+              "offsetMs": 499453,
+              "actionId": 46387,
+              "name": "境中奇狱",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
+            },
+            {
+              "id": "p3_ev_153_46388",
+              "offsetMs": 499453,
+              "actionId": 46388,
+              "name": "境中奇狱",
+              "castMs": 5000,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low",
+              "skippable": true
             }
           ],
           "syncPoints": [
@@ -3821,48 +3962,39 @@
               }
             },
             {
-              "expectedOffsetMs": 12252,
+              "expectedOffsetMs": 14569,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46297
+                "actionId": 46296
               }
             },
             {
-              "expectedOffsetMs": 25977,
+              "expectedOffsetMs": 25978,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46303
+                "actionId": 46298
               }
             },
             {
-              "expectedOffsetMs": 43319,
+              "expectedOffsetMs": 47420,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46297
+                "actionId": 46298
               }
             },
             {
-              "expectedOffsetMs": 54103,
+              "expectedOffsetMs": 59655,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46368
-              }
-            },
-            {
-              "expectedOffsetMs": 66675,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46374
+                "actionId": 46373
               }
             },
             {
@@ -3875,12 +4007,12 @@
               }
             },
             {
-              "expectedOffsetMs": 91850,
+              "expectedOffsetMs": 92072,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46306
+                "actionId": 46296
               }
             },
             {
@@ -3893,12 +4025,12 @@
               }
             },
             {
-              "expectedOffsetMs": 125136,
+              "expectedOffsetMs": 125611,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46312
+                "actionId": 46375
               }
             },
             {
@@ -3911,39 +4043,12 @@
               }
             },
             {
-              "expectedOffsetMs": 150240,
+              "expectedOffsetMs": 170381,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46384
-              }
-            },
-            {
-              "expectedOffsetMs": 160878,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46318
-              }
-            },
-            {
-              "expectedOffsetMs": 174655,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46342
-              }
-            },
-            {
-              "expectedOffsetMs": 190596,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46334
+                "actionId": 46341
               }
             },
             {
@@ -3956,30 +4061,21 @@
               }
             },
             {
-              "expectedOffsetMs": 219316,
+              "expectedOffsetMs": 221189,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46381
+                "actionId": 46376
               }
             },
             {
-              "expectedOffsetMs": 230376,
+              "expectedOffsetMs": 235948,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46368
-              }
-            },
-            {
-              "expectedOffsetMs": 242984,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46374
+                "actionId": 46373
               }
             },
             {
@@ -3992,12 +4088,12 @@
               }
             },
             {
-              "expectedOffsetMs": 273877,
+              "expectedOffsetMs": 276551,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46306
+                "actionId": 48098
               }
             },
             {
@@ -4028,12 +4124,12 @@
               }
             },
             {
-              "expectedOffsetMs": 346889,
+              "expectedOffsetMs": 349653,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 47577
+                "actionId": 48098
               }
             },
             {
@@ -4043,15 +4139,6 @@
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 48098
-              }
-            },
-            {
-              "expectedOffsetMs": 394181,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46327
               }
             },
             {
@@ -4073,48 +4160,39 @@
               }
             },
             {
-              "expectedOffsetMs": 428466,
+              "expectedOffsetMs": 431544,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46318
+                "actionId": 48098
               }
             },
             {
-              "expectedOffsetMs": 439031,
+              "expectedOffsetMs": 456595,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46357
+                "actionId": 46345
               }
             },
             {
-              "expectedOffsetMs": 449417,
+              "expectedOffsetMs": 470362,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46318
+                "actionId": 46373
               }
             },
             {
-              "expectedOffsetMs": 464750,
+              "expectedOffsetMs": 485953,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 46368
-              }
-            },
-            {
-              "expectedOffsetMs": 477357,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46374
+                "actionId": 46188
               }
             }
           ]
@@ -4125,45 +4203,79 @@
   "evidence": [
     {
       "kind": "phase-spec",
-      "claim": "Phase segmentation authored by aeassist4-encounter-timeline skill: p1 -> p2 (2 phases, 168 events).",
+      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN: p1 -> p2 (2 phases, 179 events).",
       "sources": [
         "aeassist4-encounter-analysis-v1",
         "m12s"
       ],
       "metrics": {
-        "eventCount": 168,
+        "eventCount": 179,
         "p1.anchorMedianMs": 0,
-        "p1.events": 92,
-        "p1.syncPoints": 16,
-        "p2.anchorMedianMs": 210520,
-        "p2.events": 76,
-        "p2.syncPoints": 8,
+        "p1.events": 87,
+        "p1.maxDurationMs": 210851,
+        "p1.minDurationMs": 209748,
+        "p1.syncPoints": 12,
+        "p2.anchorMedianMs": 210151,
+        "p2.events": 92,
+        "p2.maxDurationMs": 187845,
+        "p2.minDurationMs": 174971,
+        "p2.syncPoints": 9,
         "phaseCount": 2,
-        "syncPointCount": 24
+        "syncPointCount": 21
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p1 P1 林德沃姆 starts at 0.0s (initial phase): 开场到 45.8% 血量：10.7s 补天之手 46295 起手，涵盖 26-99s 的细胞落地/细胞爆炸/大爆炸、117-176s 的细胞附身·中期与蜕鳞/巨蟒绞缠、204s 细胞附身·晚期。血量从 100% 稳定压到 45.8%，无强制转场。",
+      "claim": "p1 P1 林德沃姆 starts at 0.0s (initial phase): 采用本体野性分裂，不使用不同分身先后顺序可变的入场读条。",
       "sources": [
         "m12s"
       ],
       "metrics": {
         "anchorMedianMs": 0,
-        "eventCount": 92,
-        "syncPointCount": 16
+        "eventCount": 87,
+        "syncPointCount": 12
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p2 P2 野性分裂 starts at 210.5s (median anchor): 210.1s Boss 不可选中 12.3s 是唯一一致的分界；盛大登场/震场/野性分裂/细胞飞散这一串转场技能之后，236.6s 补天之手重新开场，血量从 45.8% 继续压到 391s 的 0.46%（boss-hp-depleted 候选 391.3s）。",
+      "claim": "p2 P2 野性分裂 starts at 210.2s (median anchor): 野性分裂（48649）读条起算，9 场开战后 209.7–210.9s；漏读由 46244 恢复，实测相距 6138–6217ms。",
       "sources": [
         "m12s"
       ],
       "metrics": {
-        "anchorMedianMs": 210520,
-        "eventCount": 76,
-        "syncPointCount": 8
+        "anchorMedianMs": 210151,
+        "eventCount": 92,
+        "syncPointCount": 9
+      }
+    },
+    {
+      "kind": "phase-spec",
+      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN: p3 (1 phases, 153 events).",
+      "sources": [
+        "aeassist4-encounter-analysis-v1",
+        "m12s-p2"
+      ],
+      "metrics": {
+        "eventCount": 153,
+        "p3.anchorMedianMs": 10999,
+        "p3.events": 153,
+        "p3.maxDurationMs": 501425,
+        "p3.minDurationMs": 488975,
+        "p3.syncPoints": 27,
+        "phaseCount": 1,
+        "syncPointCount": 27
+      }
+    },
+    {
+      "kind": "phase-boundary",
+      "claim": "p3 P3 林德沃姆·后半 starts at 11.0s (median anchor): 境中奇焰（46376）读条起算，9 场开战后 10.7–11.4s；漏读由 46296 恢复，实测相距 14375–14607ms。",
+      "sources": [
+        "m12s-p2"
+      ],
+      "metrics": {
+        "anchorMedianMs": 10999,
+        "eventCount": 153,
+        "syncPointCount": 27
       }
     },
     {
@@ -4188,100 +4300,28 @@
       "currentDefault": "Omitted from schedule.targets rather than guessing DataId=0."
     },
     {
-      "id": "straddling-46235-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event unknown_b49b (46235) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46954-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 极饿伸展 (46954) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46230-4",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 致命灾变 (46230) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46232-2",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 致命灾变 (46232) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46234-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event unknown_b49a (46234) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46953-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 极饿伸展 (46953) is observed in different phases across logs (5/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46261-13",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 细胞爆炸 (46261) is observed in different phases across logs (6/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46243-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 盛大登场 (46243) is observed in different phases across logs (7/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-48649-1",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 野性分裂 (48649) is observed in different phases across logs (7/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46243-2",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 盛大登场 (46243) is observed in different phases across logs (7/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46261-14",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 细胞爆炸 (46261) is observed in different phases across logs (7/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
-      "id": "straddling-46261-15",
-      "kind": "straddling-phase-boundary",
-      "detail": "Event 细胞爆炸 (46261) is observed in different phases across logs (8/9 in the majority phase); minority observations are excluded from the phase timeline.",
-      "currentDefault": "Assigned to the majority phase."
-    },
-    {
       "id": "unconverged-p2-47548-1",
       "kind": "unconverged-timing",
-      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=10084ms.",
-      "currentDefault": "Using median offset 146837ms."
+      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=10153ms.",
+      "currentDefault": "Using median offset 147448ms."
     },
     {
       "id": "unconverged-p2-46290-1",
       "kind": "unconverged-timing",
-      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=9568ms.",
-      "currentDefault": "Using median offset 151301ms."
+      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=9591ms.",
+      "currentDefault": "Using median offset 151924ms."
     },
     {
       "id": "unconverged-p2-46289-1",
       "kind": "unconverged-timing",
-      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=11055ms.",
-      "currentDefault": "Using median offset 151329ms."
+      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=11159ms.",
+      "currentDefault": "Using median offset 151953ms."
     },
     {
       "id": "unconverged-p2-47548-2",
       "kind": "unconverged-timing",
-      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=10093ms.",
-      "currentDefault": "Using median offset 151420ms."
+      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=10161ms.",
+      "currentDefault": "Using median offset 151995ms."
     },
     {
       "id": "missing-data-id-19202",
@@ -4290,39 +4330,39 @@
       "currentDefault": "Omitted from schedule.targets rather than guessing DataId=0."
     },
     {
-      "id": "unconverged-p1-46300-3",
+      "id": "unconverged-p3-46300-3",
       "kind": "unconverged-timing",
-      "detail": "Event 有翼灾变 in p1 has high timing variance sigma_t=5469ms.",
+      "detail": "Event 有翼灾变 in p3 has high timing variance sigma_t=5469ms.",
       "currentDefault": "Using median offset 47434ms."
     },
     {
-      "id": "unconverged-p1-46319-2",
+      "id": "unconverged-p3-46319-2",
       "kind": "unconverged-timing",
-      "detail": "Event 重猛击 in p1 has high timing variance sigma_t=126149ms.",
+      "detail": "Event 重猛击 in p3 has high timing variance sigma_t=126149ms.",
       "currentDefault": "Using median offset 161074ms."
     },
     {
-      "id": "unconverged-p1-48733-2",
+      "id": "unconverged-p3-48733-2",
       "kind": "unconverged-timing",
-      "detail": "Event 重猛击 in p1 has high timing variance sigma_t=126150ms.",
+      "detail": "Event 重猛击 in p3 has high timing variance sigma_t=126150ms.",
       "currentDefault": "Using median offset 162591ms."
     },
     {
-      "id": "unconverged-p1-46369-1",
+      "id": "unconverged-p3-46369-1",
       "kind": "unconverged-timing",
-      "detail": "Event 双重飞踢 in p1 has high timing variance sigma_t=190482ms.",
+      "detail": "Event 双重飞踢 in p3 has high timing variance sigma_t=190482ms.",
       "currentDefault": "Using median offset 236048ms."
     },
     {
-      "id": "unconverged-p1-46319-3",
+      "id": "unconverged-p3-46319-3",
       "kind": "unconverged-timing",
-      "detail": "Event 重猛击 in p1 has high timing variance sigma_t=9924ms.",
+      "detail": "Event 重猛击 in p3 has high timing variance sigma_t=9924ms.",
       "currentDefault": "Using median offset 428478ms."
     },
     {
-      "id": "unconverged-p1-48733-3",
+      "id": "unconverged-p3-48733-3",
       "kind": "unconverged-timing",
-      "detail": "Event 重猛击 in p1 has high timing variance sigma_t=9924ms.",
+      "detail": "Event 重猛击 in p3 has high timing variance sigma_t=9924ms.",
       "currentDefault": "Using median offset 429994ms."
     }
   ]

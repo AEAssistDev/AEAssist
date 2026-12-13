@@ -81,6 +81,8 @@ public static class TimelineScheduleHash
                         .Append(',').Append(transition.Priority.ToString(CultureInfo.InvariantCulture))
                         .Append(',');
                     AppendTrigger(builder, transition.Trigger);
+                    if (transition.EntryOffsetMs != 0)
+                        builder.Append(",entry=").Append(transition.EntryOffsetMs.ToString(CultureInfo.InvariantCulture));
                     builder.Append('\n');
                 }
 

@@ -65,12 +65,12 @@ public static partial class MultiLogPhaseAnalyzer
             options.DivergentTimeStdDevMs,
             segments,
             targets,
-            fights.Select(static (f, index) => new EncounterAnalysisFight(
+            fights.Select((f, index) => new EncounterAnalysisFight(
                 f.ReportCode,
                 f.FightId,
                 f.DurationMs,
                 f.Bucket.ToString(),
-                f.DowntimeWindows)).ToArray(),
+                f.DowntimeWindows, ExtractTargetability(entries[index].Bundle))).ToArray(),
             bosses,
             candidates,
             events,
@@ -83,11 +83,13 @@ public static partial class MultiLogPhaseAnalyzer
         foreach (var item in aligned)
         {
             var offsets = new long?[fightCount];
+            var castStarts = new bool[fightCount];
             var hpValues = new List<double>(item.Observations.Count);
             double? castMs = null;
             foreach (var observation in item.Observations)
             {
                 offsets[observation.FightIndex] = observation.Event.OffsetMs;
+                castStarts[observation.FightIndex] = observation.Event.CastStarted;
                 if (observation.Event.BossHpPercentBefore is { } hp)
                     hpValues.Add(hp);
                 if (observation.Event.CastMs > 0)
@@ -113,7 +115,7 @@ public static partial class MultiLogPhaseAnalyzer
                 (long)Math.Round(castMs ?? rep.CastMs),
                 rep.ImpactOffsetMs,
                 hpValues.Count > 0 ? Math.Round(Median(hpValues), 2) : null,
-                offsets));
+                offsets, castStarts));
         }
 
         return result;

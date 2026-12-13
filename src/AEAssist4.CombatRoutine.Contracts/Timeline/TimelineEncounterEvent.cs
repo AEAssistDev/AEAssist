@@ -126,6 +126,9 @@ public sealed record TimelineEncounterEvent
     /// <summary>相对事件起点的实际判定命中偏移（毫秒）。</summary>
     public long ImpactOffsetMs { get; }
 
+    /// <summary>相对阶段或全局起点的命中时刻；缺少实测延迟时按读条结束估计。</summary>
+    public long ImpactAtMs => OffsetMs + Math.Min(long.MaxValue - OffsetMs, ImpactOffsetMs > 0 ? ImpactOffsetMs : CastMs);
+
     /// <summary>机制分类。</summary>
     public TimelineEncounterEventKind Kind { get; }
 

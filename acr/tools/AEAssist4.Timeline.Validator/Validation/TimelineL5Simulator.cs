@@ -211,7 +211,7 @@ public static class TimelineL5Simulator
             tracker.SetGraph(schedule.PhaseGraph);
 
             var driver = new PhaseTrajectoryDriver(schedule, traj);
-            var reachedAny = false;
+            var visited = new HashSet<string>(StringComparer.Ordinal);
 
             for (long elapsed = 0; elapsed <= traj.SimDurationMs; elapsed += StepMs)
             {
@@ -252,16 +252,22 @@ public static class TimelineL5Simulator
 
                 var state = tracker.Tick(in frame);
                 if (state.PhaseId is not null)
-                    reachedAny = true;
+                    visited.Add(state.PhaseId);
             }
 
-            if (schedule.PhaseGraph is not null && !reachedAny)
+            if (schedule.PhaseGraph is not { } graph)
+                continue;
+            var last = graph.Phases.FirstOrDefault(p => p.Id == tracker.CurrentState.PhaseId);
+            // 缩短击杀与慢血量扰动可能在合法的中间阶段结束，不能据此宣称全程可达。
+            // 基准轨迹及显式分支必须实际抵达终点；不能把初始节点本身当成成功。
+            var complete = traj.Name == "normal" || traj.BranchChoiceByPhase.Count != 0;
+            if (last is null || (complete && (last.Transitions.Count != 0 || traj.BranchChoiceByPhase.Keys.Any(id => !visited.Contains(id)))))
             {
                 findings.Add(new ValidationFinding(
                     ValidationLevel.L5,
                     ValidationSeverity.Error,
                     "L5-PHASE-TRACKER-STUCK",
-                    $"EncounterPhaseTracker failed to enter any phase during trajectory '{traj.Name}'."));
+                    $"Trajectory '{traj.Name}' did not complete its phase path. Last: '{last?.Id}', visited: {string.Join(", ", visited)}."));
             }
         }
     }
@@ -377,7 +383,7 @@ public static class TimelineL5Simulator
                 {
                     if (!string.Equals(state.PhaseId, lastPhaseId, StringComparison.Ordinal) || state.TransitionCount != lastPhaseTransitionCount)
                     {
-                        currentVisit = new PhaseVisitRecord(state.PhaseId, elapsed, state.PhaseElapsedMs);
+                        currentVisit = new PhaseVisitRecord(state.PhaseId, elapsed, state.PhaseElapsedMs, state.PhaseElapsedMs);
                         phaseVisits.Add(currentVisit);
                         lastPhaseId = state.PhaseId;
                         lastPhaseTransitionCount = state.TransitionCount;
@@ -450,10 +456,10 @@ public static class TimelineL5Simulator
 
             foreach (var visit in matchingVisits)
             {
-                if (visit.MaxElapsedMs < item.TriggerOffsetMs + 500)
+                if (visit.MaxElapsedMs < item.TriggerOffsetMs + 500 || visit.EntryOffsetMs > item.DeadlineMs)
                     continue;
 
-                var expectedWorldMs = visit.EnterWorldMs + item.TriggerOffsetMs;
+                var expectedWorldMs = visit.EnterWorldMs + Math.Max(0, item.TriggerOffsetMs - visit.EntryOffsetMs);
                 var dispatched = result.Dispatches.FirstOrDefault(d =>
                     d.Kind == BindingKind.Command
                     && string.Equals(d.Name, item.Command, StringComparison.Ordinal)
@@ -711,7 +717,8 @@ public static class TimelineL5Simulator
             var leadMs = entry.TryGetProperty("leadMs", out var leadEl) && leadEl.ValueKind != JsonValueKind.Null ? leadEl.GetInt64() : 0L;
             var offsetMs = entry.TryGetProperty("offsetMs", out var offEl) && offEl.ValueKind != JsonValueKind.Null ? offEl.GetInt64() : resolved.Ev.OffsetMs;
             var phaseId = entry.TryGetProperty("phaseId", out var phaseEl) && phaseEl.ValueKind != JsonValueKind.Null ? phaseEl.GetString() : resolved.PhaseId;
-            result.Add(new ExpectedMitigation(eventId, phaseId, Math.Max(0L, offsetMs - leadMs), cmdEl.GetString()!));
+            var due = Math.Max(0L, offsetMs - leadMs);
+            result.Add(new ExpectedMitigation(eventId, phaseId, due, Math.Max(due, resolved.Ev.ImpactAtMs), cmdEl.GetString()!));
         }
 
         return result;
@@ -913,14 +920,15 @@ public static class TimelineL5Simulator
 
     private sealed record ExpectedBurstWindow(long StartMs, long EndMs, bool Allowed);
 
-    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, string Command);
+    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command);
 
     private sealed record SequenceWaitWatch(int Id, TimelineCondition Condition, string? DownstreamCommand);
 
-    private sealed class PhaseVisitRecord(string phaseId, long enterWorldMs, long maxElapsedMs)
+    private sealed class PhaseVisitRecord(string phaseId, long enterWorldMs, long maxElapsedMs, long entryOffsetMs = 0)
     {
         public string PhaseId { get; } = phaseId;
         public long EnterWorldMs { get; } = enterWorldMs;
+        public long EntryOffsetMs { get; } = entryOffsetMs;
         public long MaxElapsedMs { get; set; } = maxElapsedMs;
     }
 
@@ -1023,9 +1031,10 @@ public static class TimelineL5Simulator
             var tr = phase.Transitions[chosenIdx];
             if (tr.Trigger.Kind == TimelinePhaseTriggerKind.AbilityCast)
             {
-                var triggerAt = EstimateTriggerOffset(phase) + _traj.PerturbMs;
+                var triggerAt = EstimateTriggerOffset(phase) + _traj.PerturbMs + tr.EntryOffsetMs;
                 triggerAt = Math.Max(500L, triggerAt);
-                if (phaseElapsed >= triggerAt && phaseElapsed < triggerAt + 400)
+                var since = phaseElapsed - triggerAt;
+                if (since >= 0 && since / 1000 < tr.Trigger.Occurrence && since % 1000 < 400)
                     return tr.Trigger.ActionId;
             }
 
@@ -1051,6 +1060,29 @@ public static class TimelineL5Simulator
                 return [];
 
             var tr = phase.Transitions[chosenIdx];
+            // 只给合成轨迹提供生命周期边沿；真实身份与时序必须另经 replay-encounter 校验。
+            var retirement = tr.Trigger;
+            long earliest = 0;
+            // 暂离后会复活的首领：外层 time 只限制最早退场，内层仍为同实例的 HP + 可选中边沿。
+            if (retirement.Kind == TimelinePhaseTriggerKind.All && retirement.Children.Count == 2
+                && retirement.Children.FirstOrDefault(c => c.Kind == TimelinePhaseTriggerKind.Time) is { } guard
+                && retirement.Children.FirstOrDefault(c => c.Kind == TimelinePhaseTriggerKind.All) is { } inner)
+            {
+                earliest = guard.AtMs;
+                retirement = inner;
+            }
+            if (retirement.Kind == TimelinePhaseTriggerKind.All && retirement.Children.Count == 2
+                && retirement.Children.FirstOrDefault(c => c.Kind == TimelinePhaseTriggerKind.HpBelow) is { } hp
+                && retirement.Children.Any(c => c.Kind == TimelinePhaseTriggerKind.TargetableChanged && !c.Targetable))
+            {
+                var retired = phaseElapsed >= Math.Max(earliest, EstimateTriggerOffset(phase) + _traj.PerturbMs);
+                return [default(EntitySnapshot) with
+                {
+                    ObjectId = 0x5000_0002UL, DataId = hp.EntityDataId ?? PrimaryBossDataId, BattleNpcNameId = hp.BnpcNameId,
+                    Category = CombatEntityCategory.Hostile, IsBoss = true, IsHostile = true, InCombat = true,
+                    IsTargetable = !retired, CurrentHp = retired ? 1u : BossMaxHp, MaxHp = BossMaxHp,
+                }];
+            }
             if (tr.Trigger.Kind == TimelinePhaseTriggerKind.ActorSpawn)
             {
                 var triggerAt = Math.Max(500L, EstimateTriggerOffset(phase) + _traj.PerturbMs);

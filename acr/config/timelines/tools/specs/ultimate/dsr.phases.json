@@ -2,91 +2,288 @@
   "schemaVersion": 1,
   "encounterId": "dsr",
   "title": "幻想龙诗绝境战",
-  "author": "aeassist4-encounter-timeline skill",
-  "notes": "按 Boss 更替切 7 段：骑神托尔丹（12604）→ 邪龙尼德霍格（12605）→ 龙眼双瞳（12609/12610）→ 战女神之枪与苍穹骑士团（11810）→ 二度骑神托尔丹（12611，至天之阵）→ 双龙尼德霍格与赫拉斯瓦尔格（12612/12613）→ 天龙托尔丹（12616）。每段锚点取该段开场技能读条，并让同一技能充当上一段的转移条件。最后一段前有 11.9s 强制不可选中（candidates untargetable-start 797.2s），双龙死亡后切场景，天龙托尔丹 834.6s 入场、838.9s 首次读条（十亿核爆剑系列）。",
+  "author": "AEAssist4 · FFLogs CN",
+  "notes": "按检查点后开战计时。龙眼和双龙以真实施法定位，不以单眼或单龙低血量跳过另一目标。沙里贝尔退场最后一次血量可能滞后近 1 秒（检查集 13.08%），以 20% 配合不可选中边沿排除满血短暂消失。 每场按实测边界切段，备用读条按相对时距中位数校时。退场阈值是同一实例不可选中时的血量保护，不是单独的转场条件。",
   "phases": [
     {
       "id": "p1",
       "name": "P1 骑神托尔丹",
-      "rationale": "开场到骑神托尔丹（King Thordan，gameId=12604）退场。firstCast=8.9s / 25544 阿斯卡隆之仁·隐秘。本段含苍穹骑士团 add：Ser Grinnaux（12602，firstCast=49.1s / 25563 空间破碎）、Ser Zephirin（12592，110.8s）、Ser Charibert（12603，121.2s）与 holy comet（12591，134.6s / 25577 神圣彗星）；candidates 记录 6/9 场在 181.2s 把该 Boss 打到 <=1%，对应本段终点。",
+      "rationale": "按检查点后开战计时。龙眼和双龙以真实施法定位，不以单眼或单龙低血量跳过另一目标。沙里贝尔退场最后一次血量可能滞后近 1 秒（检查集 13.08%），以 20% 配合不可选中边沿排除满血短暂消失。",
+      "windowGameId": 12604,
       "transitions": [
         {
           "to": "p2",
-          "trigger": { "kind": "ability-cast", "actionId": 26376, "bnpcNameId": 12605 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 26381
+          }
+        },
+        {
+          "to": "p2",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 26385
+          },
+          "entryOffsetMs": 18910
         }
       ]
     },
     {
       "id": "p2",
       "name": "P2 邪龙尼德霍格",
-      "rationale": "以邪龙尼德霍格（Nidhogg，gameId=12605）的灭绝之诗（26376）开段，bosses/candidates 记 firstCast=177.2s / 26376。本段是单龙作战：堕天龙炎冲（26381）、武神枪（26378）、腾龙枪（26379/26380）、追魂炮（26396）、黑暗龙炎冲（26385/26391/26392/26393/26394）、邪尾/锐牙大回旋（26390/26389），段末 293.1s 绝命怒嚎（29750），随后龙眼登场。",
-      "start": { "actionId": 26376, "occurrence": 1 },
+      "rationale": "堕天龙炎冲（26381）读条起算，9 场开战后 192.7–215.6s；漏读由 26385 恢复，实测相距 18874–18932ms。",
+      "start": {
+        "actionId": 26381,
+        "occurrence": 1
+      },
+      "windowGameId": 12605,
       "transitions": [
         {
           "to": "p3",
-          "trigger": { "kind": "ability-cast", "actionId": 29050 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 25584
+          }
+        },
+        {
+          "to": "p3",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 25585
+          },
+          "entryOffsetMs": 5302
         }
       ]
     },
     {
       "id": "p3",
       "name": "P3 龙眼与英灵",
-      "rationale": "以龙眼双瞳登场开段：right eye（12610）与 left eye（12609）均在 303.2s 首次读条 29050（游戏表无条目，保留 unknown_717a），candidates 同时记录两条 boss-first-cast。伴随英灵机制：盟友的思念（26821，Haurchefant 13117）、巫女的思念（26822，Ysayle 13118）、Estinien（13119，苦闷怒嚎 26810）、Alphinaud（13769）、邪龙爪牙（26814）；段末 398.4s 战女神之枪（11810）入场，进入骑士团段。",
-      "start": { "actionId": 29050, "occurrence": 1 },
+      "rationale": "unknown_63f0（25584）读条起算，9 场开战后 309.3–342.6s；漏读由 25585 恢复，实测相距 5290–5324ms。",
+      "start": {
+        "actionId": 25584,
+        "occurrence": 1
+      },
+      "windowGameIds": [
+        12609,
+        12610
+      ],
       "transitions": [
         {
           "to": "p4",
-          "trigger": { "kind": "ability-cast", "actionId": 25314, "bnpcNameId": 11810 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 25314
+          }
+        },
+        {
+          "to": "p4",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 25316
+          },
+          "entryOffsetMs": 535
         }
       ]
     },
     {
       "id": "p4",
       "name": "P4 苍穹骑士团（战女神之枪）",
-      "rationale": "以战女神之枪（spear of the Fury，gameId=11810）登场开段，bosses 记 firstCast=398.4s / 25368 冲击波；段内 405.6s 战女神之枪（25314）与空间牢狱（25313）、苍穹光翼（25366）、纯洁心灵（25316）拉开骑士团机制。本段含冲击波（25368，27 连）、苍穹刻印（25370）、贯穿（26971）、unknown_6317（25367），段末 451.5s 二度骑神托尔丹（12611）以圣徒洗礼入场。",
-      "start": { "actionId": 25314, "occurrence": 1 },
+      "rationale": "战女神之枪（25314）读条起算，9 场开战后 386.6–423.2s；漏读由 25316 恢复，实测相距 534–539ms。",
+      "start": {
+        "actionId": 25314,
+        "occurrence": 1
+      },
+      "windowGameId": 12603,
+      "transitions": [
+        {
+          "to": "p4-end",
+          "priority": 3,
+          "trigger": {
+            "kind": "all",
+            "children": [
+              {
+                "kind": "hp-below",
+                "entityDataId": 12603,
+                "hpPercent": 20
+              },
+              {
+                "kind": "targetable-changed",
+                "entityDataId": 12603,
+                "targetable": false
+              }
+            ]
+          }
+        },
+        {
+          "to": "p5",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 27526
+          }
+        },
+        {
+          "to": "p5",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 27527
+          },
+          "entryOffsetMs": 7128
+        }
+      ]
+    },
+    {
+      "id": "p4-end",
+      "name": "P4 苍穹骑士团（战女神之枪） · 退场",
+      "rationale": "仅在 12603 不可选中且同实例血量低于 20% 时结束旧段；漏采退场可由下一段读条直接接续。",
+      "start": {
+        "actionId": 27526,
+        "occurrence": 1,
+        "retirementGameId": 12603
+      },
+      "windowGameId": 12611,
       "transitions": [
         {
           "to": "p5",
-          "trigger": { "kind": "ability-cast", "actionId": 27526, "bnpcNameId": 12611 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 27526
+          }
+        },
+        {
+          "to": "p5",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 27527
+          },
+          "entryOffsetMs": 7128
         }
       ]
     },
     {
       "id": "p5",
       "name": "P5 骑神托尔丹·至天之阵",
-      "rationale": "以二度登场的骑神托尔丹（King Thordan，gameId=12611）的圣徒洗礼（27526）开段，bosses/candidates 记 firstCast=451.5s / 27526。本段是至天之阵：龙眼之光（27527）、至天之阵：风枪（27529）与死刻（27538）、圆桌骑士（25581）、死亡风暴（27540）、救世之翼（27541/27542）、陨石圣星（27543）、天火（25310/25311）、圣锁（25312）、阿斯卡隆之仁·揭示（25546/25547）、圣坛核爆（25572/25573）、苍天火液（27537）、无维空间（25306）；段末 614.0s 双龙入场。",
-      "start": { "actionId": 27526, "occurrence": 1 },
+      "rationale": "圣徒洗礼（27526）读条起算，9 场开战后 451.5–489.0s；漏读由 27527 恢复，实测相距 7114–7159ms。",
+      "start": {
+        "actionId": 27526,
+        "occurrence": 1
+      },
+      "windowGameId": 12611,
+      "transitions": [
+        {
+          "to": "p5-end",
+          "priority": 3,
+          "trigger": {
+            "kind": "all",
+            "children": [
+              {
+                "kind": "hp-below",
+                "entityDataId": 12611,
+                "hpPercent": 5
+              },
+              {
+                "kind": "targetable-changed",
+                "entityDataId": 12611,
+                "targetable": false
+              }
+            ]
+          }
+        },
+        {
+          "to": "p6",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 27960
+          }
+        },
+        {
+          "to": "p6",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 27969
+          },
+          "entryOffsetMs": 17421
+        }
+      ]
+    },
+    {
+      "id": "p5-end",
+      "name": "P5 骑神托尔丹·至天之阵 · 退场",
+      "rationale": "仅在 12611 不可选中且同实例血量低于 5% 时结束旧段；漏采退场可由下一段读条直接接续。",
+      "start": {
+        "actionId": 27960,
+        "occurrence": 1,
+        "retirementGameId": 12611
+      },
+      "windowGameIds": [
+        12612,
+        12613
+      ],
       "transitions": [
         {
           "to": "p6",
-          "trigger": { "kind": "ability-cast", "actionId": 27946, "bnpcNameId": 12612 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 27960
+          }
+        },
+        {
+          "to": "p6",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 27969
+          },
+          "entryOffsetMs": 17421
         }
       ]
     },
     {
       "id": "p6",
       "name": "P6 双龙（尼德霍格与赫拉斯瓦尔格）",
-      "rationale": "以双龙同时登场开段：尼德霍格（12612）与赫拉斯瓦尔格（12613）均在 614.0s 入场、619.3s 首次读条 27946/27938（真龙爪击）。本段是双龙合战：真龙爪击、圣龙的吐息（27956/27957）、邪炎俯冲/圣力俯冲（27966/27967）、交错吐息（27965）、火焰/寒冰/黑暗吐息（27958/27959/27963）、冰结环（27960）、灭杀的誓言（27953）、冰结（29751，持续跳伤）；candidates 记录 789.7/795.7s 双 Boss 血量见底，797.2s 起 11.9s 强制不可选中转场。",
-      "start": { "actionId": 27946, "occurrence": 1 },
+      "rationale": "冰结环（27960）读条起算，9 场开战后 625.6–685.4s；漏读由 27969 恢复，实测相距 17392–17462ms。",
+      "start": {
+        "actionId": 27960,
+        "occurrence": 1
+      },
+      "windowGameIds": [
+        12612,
+        12613
+      ],
       "transitions": [
         {
           "to": "p7",
-          "trigger": { "kind": "ability-cast", "actionId": 28059, "bnpcNameId": 12616 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 28059
+          }
+        },
+        {
+          "to": "p7",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 29453
+          },
+          "entryOffsetMs": 21200
         }
       ]
     },
     {
       "id": "p7",
       "name": "P7 天龙托尔丹",
-      "rationale": "以天龙托尔丹（Dragon-king Thordan，gameId=12616）的百京核爆剑（28059）开段，bosses/candidates 记 834.6s 入场、838.9s 首读条。本段为终局：百京核爆剑（28059，每 ~79s 一次，共 3 次）、十亿核爆剑（28115）、冲击波（29156）、unknown_72b5（29365，多 unit 同步读条）；candidates 记录 6/9 场在 1061.6s 把该 Boss 打到 <=1%。",
-      "start": { "actionId": 28059, "occurrence": 1 }
+      "rationale": "百京核爆剑（28059）读条起算，9 场开战后 838.9–909.8s；漏读由 29453 恢复，实测相距 21181–21235ms。",
+      "start": {
+        "actionId": 28059,
+        "occurrence": 1
+      },
+      "windowGameId": 12616,
+      "transitions": []
     }
   ]
 }

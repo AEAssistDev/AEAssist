@@ -565,7 +565,8 @@ public static class TimelineL3Validator
         if (windowsEl.ValueKind != JsonValueKind.Array)
             return;
 
-        var downtime = CollectDowntimeIntervals(schedule);
+        // 与爆发规划共用同一条典型路径。按最少边数搜索会把漏读条的恢复边当成常规路径，跳过退场窗口。
+        var downtime = JobTimelineGenerator.TypicalDowntime(schedule);
         if (downtime.Count == 0)
             return;
 
@@ -605,64 +606,6 @@ public static class TimelineL3Validator
 
             idx++;
         }
-    }
-
-    private static List<TimelineInterval> CollectDowntimeIntervals(TimelineSchedule schedule)
-    {
-        var intervals = new List<TimelineInterval>();
-        foreach (var seg in schedule.Segments)
-        {
-            if ((seg.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) != 0)
-                intervals.Add(new TimelineInterval(seg.StartMs, seg.EndMs));
-        }
-
-        if (schedule.PhaseGraph is { } graph)
-        {
-            var starts = ComputeReferenceStartTimes(graph, schedule.LengthMs);
-            foreach (var phase in graph.Phases)
-            {
-                if (!starts.TryGetValue(phase.Id, out var baseStart))
-                    continue;
-                foreach (var win in phase.Windows)
-                {
-                    if ((win.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) != 0)
-                        intervals.Add(new TimelineInterval(baseStart + win.OffsetMs, Math.Min(schedule.LengthMs, baseStart + win.OffsetMs + win.DurationMs)));
-                }
-            }
-        }
-
-        return intervals;
-    }
-
-    private static Dictionary<string, long> ComputeReferenceStartTimes(TimelinePhaseGraph graph, long lengthMs)
-    {
-        var starts = new Dictionary<string, long>(StringComparer.Ordinal) { [graph.InitialPhaseId] = 0L };
-        var byId = graph.Phases.ToDictionary(static p => p.Id, StringComparer.Ordinal);
-        var queue = new Queue<string>();
-        queue.Enqueue(graph.InitialPhaseId);
-
-        while (queue.Count > 0)
-        {
-            var id = queue.Dequeue();
-            if (!byId.TryGetValue(id, out var phase))
-                continue;
-            var curStart = starts[id];
-            var maxEvent = phase.Events.Count > 0 ? phase.Events.Max(static e => e.OffsetMs + Math.Max(1_000L, e.CastMs)) : 0L;
-            var maxWin = phase.Windows.Count > 0 ? phase.Windows.Max(static w => w.OffsetMs + w.DurationMs) : 0L;
-            var maxTime = phase.Transitions.Where(static t => t.Trigger.Kind == TimelinePhaseTriggerKind.Time).Select(static t => t.Trigger.AtMs).DefaultIfEmpty(0L).Max();
-            var dur = Math.Max(1_000L, Math.Max(maxEvent, Math.Max(maxWin, maxTime)));
-
-            foreach (var tr in phase.Transitions)
-            {
-                if (!starts.ContainsKey(tr.TargetPhaseId))
-                {
-                    starts[tr.TargetPhaseId] = Math.Min(lengthMs, curStart + dur);
-                    queue.Enqueue(tr.TargetPhaseId);
-                }
-            }
-        }
-
-        return starts;
     }
 
     private static MitigationSkillMeta? ResolveMitigationMetadata(string command, JobProfileDocument? profile)

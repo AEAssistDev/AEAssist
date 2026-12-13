@@ -14,7 +14,12 @@ public sealed record EncounterAnalysisFight(
     int FightId,
     long DurationMs,
     string? Bucket,
-    IReadOnlyList<TimelineInterval> DowntimeWindows);
+    IReadOnlyList<TimelineInterval> DowntimeWindows,
+    IReadOnlyList<EncounterTargetability>? Targetability = null);
+
+/// <summary>角色可选中边沿与同一实例最近的血量证据；GameId 仅用来查询报告。</summary>
+public sealed record EncounterTargetability(long GameId, long ActorId, long Instance, long OffsetMs,
+    bool Targetable, double? HpPercent, long? HpAgeMs);
 
 /// <summary>某个 Boss 在单场战斗中的血量采样（绝对值，用于阶段切分佐证）。</summary>
 public sealed record EncounterAnalysisHpSample(
@@ -53,7 +58,8 @@ public sealed record EncounterAnalysisEvent(
     long CastMs,
     long ImpactOffsetMs,
     double? HpBeforePercent,
-    IReadOnlyList<long?> OffsetsMs);
+    IReadOnlyList<long?> OffsetsMs,
+    IReadOnlyList<bool>? CastStarts = null);
 
 /// <summary>
 /// 供作者（人或 AI）选用阶段切点的候选锚点，只描述可观测事实，不携带任何阶段猜测。
@@ -103,7 +109,8 @@ public sealed record EncounterPhaseAnchor(
     uint? ActionId = null,
     int? Occurrence = null,
     long? AtMs = null,
-    long? ToleranceMs = null);
+    long? ToleranceMs = null,
+    long? RetirementGameId = null);
 
 /// <summary>阶段规格中的一条转移边（<c>kind</c> 决定使用哪些字段）。</summary>
 public sealed record EncounterTriggerSpec(
@@ -116,13 +123,17 @@ public sealed record EncounterTriggerSpec(
     string? VariableValue = null,
     uint? BnpcNameId = null,
     IReadOnlyList<EncounterTriggerSpec>? Children = null,
-    int? Occurrence = null);
+    int? Occurrence = null,
+    uint? EntityDataId = null);
 
-/// <summary>阶段规格中的一条转移边：目标阶段、优先级与触发条件。</summary>
+/// <summary>
+/// 阶段规格中的一条转移边。备用锚点迟到时，EntryOffsetMs 表示目标阶段已经过去的时间。
+/// </summary>
 public sealed record EncounterPhaseTransitionSpec(
     string To,
     EncounterTriggerSpec Trigger,
-    int Priority = 0);
+    int Priority = 0,
+    long EntryOffsetMs = 0);
 
 /// <summary>阶段规格中的单个阶段：ID、显示名、起点、作者理由与转移边。</summary>
 public sealed record EncounterPhaseSpecPhase(
@@ -131,7 +142,9 @@ public sealed record EncounterPhaseSpecPhase(
     string? Rationale = null,
     EncounterPhaseAnchor? Start = null,
     IReadOnlyList<EncounterPhaseTransitionSpec>? Transitions = null,
-    bool? Reentrant = null);
+    bool? Reentrant = null,
+    long? WindowGameId = null,
+    IReadOnlyList<long>? WindowGameIds = null);
 
 /// <summary>
 /// 作者（人或 AI）编写的阶段规格：只声明阶段边界与跳转条件，事件、同步点与停手窗由脚本机械推导。

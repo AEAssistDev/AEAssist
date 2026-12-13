@@ -18,6 +18,53 @@ namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 public sealed class TimelineFiveLevelValidationTests
 {
     [Fact]
+    public void L5RejectsEncounterStuckInInitialPhase()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = Path.Combine(dir, "stuck.encounter.json");
+            File.WriteAllText(path, """
+                {"schemaVersion":4,"kind":"encounter","id":"stuck","title":"Stuck","territoryId":777,
+                 "schedule":{"lengthMs":60000,"segments":[],"targets":[],"dotBlacklist":[],
+                   "phaseGraph":{"initialPhaseId":"a","phases":[{"id":"a","transitions":[
+                   {"targetPhaseId":"b","trigger":{"kind":"time","atMs":90000}}]},{"id":"b"}]}}}
+                """);
+            var report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = path, Level = "L5" });
+            Assert.Contains(report.Findings, f => f.Code == "L5-PHASE-TRACKER-STUCK");
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
+    [Fact]
+    public void L5CanRetireAfterAnInitialTargetabilityGuard()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var path = Path.Combine(dir, "guarded.encounter.json");
+            var retirement = TimelinePhaseTrigger.All([
+                TimelinePhaseTrigger.Time(12000),
+                TimelinePhaseTrigger.All([TimelinePhaseTrigger.HpBelow(1, 11347),
+                    TimelinePhaseTrigger.TargetableChanged(false, 11347)])]);
+            var graph = new TimelinePhaseGraph("a", [
+                new("a", null, null, [], [], [new("b", retirement)], []),
+                new("b", null, null, [], [], [], []),
+            ]);
+            File.WriteAllText(path, MultiLogPhaseAnalyzer.SerializeEncounterJson(BuildEncounter("guarded", 60000, graph)));
+            var report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = path, Level = "L5" });
+            Assert.True(report.Passed, string.Join("; ", report.Findings.Select(f => f.Message)));
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
+    [Fact]
     public void ExportCapabilitiesExportsAllFourRealAcrManifests()
     {
         var acrDir = CapabilitiesCommand.TryResolveAcrDirectory(null);
@@ -204,6 +251,36 @@ public sealed class TimelineFiveLevelValidationTests
         finally
         {
             DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void L3BurstWarningsFollowTheRetirementPathRatherThanTheRecoveryShortcut()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var graph = new TimelinePhaseGraph("a", [
+                new("a", null, null, [], [], [new("gap", TimelinePhaseTrigger.Time(10000), 3),
+                    new("b", TimelinePhaseTrigger.AbilityCast(42))], []),
+                new("gap", null, null, [], [], [new("b", TimelinePhaseTrigger.Time(10000))], []),
+                new("b", null, null, [new(0, 5000, TimelineWindowFlags.Untargetable)], [], [], []),
+            ]);
+            var encJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(BuildEncounter("gap", 60000, graph));
+            var encPath = Path.Combine(dir, "gap.encounter.json");
+            var jobPath = Path.Combine(dir, "gap.job.json");
+            File.WriteAllText(encPath, encJson);
+            var job = JobTimelineGenerator.GenerateFromEncounterJson(encJson, JobProfileLoader.Load("bard"),
+                new JobGenerationOptions { EncounterId = "gap" });
+            var plan = new BurstPlanDocument { Windows = [new() { StartMs = 10000, EndMs = 15000 }, new() { StartMs = 20000, EndMs = 25000 }] };
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(job with { BurstPlan = plan }));
+            var report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = encPath, JobPath = jobPath, Level = "L3" });
+            var warning = Assert.Single(report.Findings, f => f.Code == "L3-BURST-DOWNTIME-OVERLAP");
+            Assert.Contains("[20000,25000)", warning.Message);
+        }
+        finally
+        {
+            DeleteTempDir(dir);
         }
     }
 

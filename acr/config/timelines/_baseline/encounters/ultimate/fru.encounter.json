@@ -19,6 +19,13 @@
         {
           "id": "p1",
           "name": "P1 \u7834\u574F\u8005",
+          "windows": [
+            {
+              "offsetMs": 35698,
+              "durationMs": 45190,
+              "window": "untargetable"
+            }
+          ],
           "events": [
             {
               "id": "p1_ev_1_40145",
@@ -585,49 +592,48 @@
           "transitions": [
             {
               "targetPhaseId": "p2",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40191,
-                "bnpcNameId": 17823
+                "actionId": 40191
+              }
+            },
+            {
+              "targetPhaseId": "p2",
+              "priority": 0,
+              "entryOffsetMs": 6640,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 40192
               }
             }
           ],
           "syncPoints": [
             {
-              "expectedOffsetMs": 15018,
+              "expectedOffsetMs": 19874,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40145
+                "actionId": 40168
               }
             },
             {
-              "expectedOffsetMs": 28966,
+              "expectedOffsetMs": 31730,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40173
+                "actionId": 40155
               }
             },
             {
-              "expectedOffsetMs": 40953,
+              "expectedOffsetMs": 57537,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40158
-              }
-            },
-            {
-              "expectedOffsetMs": 57123,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40145
+                "actionId": 40151
               }
             },
             {
@@ -640,21 +646,12 @@
               }
             },
             {
-              "expectedOffsetMs": 78215,
+              "expectedOffsetMs": 82134,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40166
-              }
-            },
-            {
-              "expectedOffsetMs": 103298,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40171
+                "actionId": 40170
               }
             },
             {
@@ -665,30 +662,29 @@
                 "kind": "ability-cast",
                 "actionId": 40170
               }
-            },
-            {
-              "expectedOffsetMs": 133510,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40173
-              }
-            },
-            {
-              "expectedOffsetMs": 147142,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40169
-              }
             }
           ]
         },
         {
           "id": "p2",
           "name": "P2 \u971C\u4E4B\u7BE1\u4F4D\u8005",
+          "windows": [
+            {
+              "offsetMs": 28879,
+              "durationMs": 36963,
+              "window": "untargetable"
+            },
+            {
+              "offsetMs": 125620,
+              "durationMs": 29036,
+              "window": "untargetable"
+            },
+            {
+              "offsetMs": 179036,
+              "durationMs": 25751,
+              "window": "untargetable"
+            }
+          ],
           "events": [
             {
               "id": "p2_ev_1_40191",
@@ -1904,11 +1900,19 @@
           "transitions": [
             {
               "targetPhaseId": "p3",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40265,
-                "bnpcNameId": 17831
+                "actionId": 40265
+              }
+            },
+            {
+              "targetPhaseId": "p3",
+              "priority": 0,
+              "entryOffsetMs": 8240,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 40266
               }
             }
           ],
@@ -1923,12 +1927,12 @@
               }
             },
             {
-              "expectedOffsetMs": 12208,
+              "expectedOffsetMs": 15646,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40176
+                "actionId": 40180
               }
             },
             {
@@ -1950,30 +1954,21 @@
               }
             },
             {
-              "expectedOffsetMs": 50036,
+              "expectedOffsetMs": 68072,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40209
+                "actionId": 40210
               }
             },
             {
-              "expectedOffsetMs": 67983,
+              "expectedOffsetMs": 79783,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40176
-              }
-            },
-            {
-              "expectedOffsetMs": 79088,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40176
+                "actionId": 40179
               }
             },
             {
@@ -1982,29 +1977,20 @@
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40204
+                "actionId": 40205
               }
             },
             {
-              "expectedOffsetMs": 107610,
+              "expectedOffsetMs": 117561,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40206
+                "actionId": 40212
               }
             },
             {
-              "expectedOffsetMs": 130470,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40218
-              }
-            },
-            {
-              "expectedOffsetMs": 141923,
+              "expectedOffsetMs": 136931,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -2022,21 +2008,12 @@
               }
             },
             {
-              "expectedOffsetMs": 166113,
+              "expectedOffsetMs": 169066,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40175
-              }
-            },
-            {
-              "expectedOffsetMs": 179932,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40333
+                "actionId": 40224
               }
             },
             {
@@ -2073,15 +2050,6 @@
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 40258
-              }
-            },
-            {
-              "expectedOffsetMs": 257272,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40226
               }
             }
           ]
@@ -2973,12 +2941,39 @@
           ],
           "transitions": [
             {
+              "targetPhaseId": "p3-end",
+              "priority": 3,
+              "trigger": {
+                "kind": "all",
+                "children": [
+                  {
+                    "kind": "hp-below",
+                    "hpPercent": 25,
+                    "entityDataId": 17831
+                  },
+                  {
+                    "kind": "targetable-changed",
+                    "targetable": false,
+                    "entityDataId": 17831
+                  }
+                ]
+              }
+            },
+            {
               "targetPhaseId": "p4",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40246,
-                "bnpcNameId": 17833
+                "actionId": 40246
+              }
+            },
+            {
+              "targetPhaseId": "p4",
+              "priority": 0,
+              "entryOffsetMs": 14220,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 40237
               }
             }
           ],
@@ -3002,7 +2997,7 @@
               }
             },
             {
-              "expectedOffsetMs": 35147,
+              "expectedOffsetMs": 41232,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -3011,7 +3006,7 @@
               }
             },
             {
-              "expectedOffsetMs": 45214,
+              "expectedOffsetMs": 52210,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -3020,21 +3015,12 @@
               }
             },
             {
-              "expectedOffsetMs": 55909,
+              "expectedOffsetMs": 63035,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40292
-              }
-            },
-            {
-              "expectedOffsetMs": 66376,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40287
+                "actionId": 40286
               }
             },
             {
@@ -3056,57 +3042,60 @@
               }
             },
             {
-              "expectedOffsetMs": 100241,
+              "expectedOffsetMs": 103319,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40272
+                "actionId": 40296
               }
             },
             {
-              "expectedOffsetMs": 110811,
+              "expectedOffsetMs": 118951,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40271
+                "actionId": 40273
               }
             },
             {
-              "expectedOffsetMs": 121255,
+              "expectedOffsetMs": 139140,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40297
+                "actionId": 40282
+              }
+            }
+          ]
+        },
+        {
+          "id": "p3-end",
+          "name": "P3 \u6697\u4E4B\u5DEB\u5973 \u00B7 \u9000\u573A",
+          "windows": [
+            {
+              "offsetMs": 0,
+              "durationMs": 5394,
+              "window": "untargetable"
+            }
+          ],
+          "transitions": [
+            {
+              "targetPhaseId": "p4",
+              "priority": 2,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 40246
               }
             },
             {
-              "expectedOffsetMs": 131336,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "targetPhaseId": "p4",
+              "priority": 0,
+              "entryOffsetMs": 14220,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40297
-              }
-            },
-            {
-              "expectedOffsetMs": 147830,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40300
-              }
-            },
-            {
-              "expectedOffsetMs": 157891,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40335
+                "actionId": 40237
               }
             }
           ]
@@ -3114,6 +3103,13 @@
         {
           "id": "p4",
           "name": "P4 \u971C\u4E4B\u7BE1\u4F4D\u8005\u4E0E\u6697\u4E4B\u5DEB\u5973\uFF08\u672A\u6765\u6539\u5199\uFF09",
+          "windows": [
+            {
+              "offsetMs": 94286,
+              "durationMs": 48842,
+              "window": "untargetable"
+            }
+          ],
           "events": [
             {
               "id": "p4_ev_1_40246",
@@ -3402,18 +3398,7 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_27_40288",
-              "offsetMs": 39865,
-              "actionId": 40288,
-              "name": "\u788E\u7075\u4E00\u51FB",
-              "castMs": 2992,
-              "impactOffsetMs": 2988,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p4_ev_28_40213",
+              "id": "p4_ev_27_40213",
               "offsetMs": 39865,
               "actionId": 40213,
               "name": "\u4FB5\u8680\u5149",
@@ -3421,6 +3406,17 @@
               "impactOffsetMs": 0,
               "kind": "Raidwide",
               "damageType": "Magical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4_ev_28_40288",
+              "offsetMs": 39865,
+              "actionId": 40288,
+              "name": "\u788E\u7075\u4E00\u51FB",
+              "castMs": 2992,
+              "impactOffsetMs": 2988,
+              "kind": "Mechanic",
+              "damageType": "Physical",
               "severity": "Low"
             },
             {
@@ -3567,18 +3563,7 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_42_40248",
-              "offsetMs": 65322,
-              "actionId": 40248,
-              "name": "\u6B7B\u4EA1\u8F6E\u56DE",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "Medium"
-            },
-            {
-              "id": "p4_ev_43_40303",
+              "id": "p4_ev_42_40303",
               "offsetMs": 65322,
               "actionId": 40303,
               "name": "\u6B7B\u4EA1\u8F6E\u56DE",
@@ -3589,9 +3574,20 @@
               "severity": "High"
             },
             {
-              "id": "p4_ev_44_40303",
+              "id": "p4_ev_43_40248",
+              "offsetMs": 65322,
+              "actionId": 40248,
+              "name": "\u6B7B\u4EA1\u8F6E\u56DE",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p4_ev_44_40248",
               "offsetMs": 66390,
-              "actionId": 40303,
+              "actionId": 40248,
               "name": "\u6B7B\u4EA1\u8F6E\u56DE",
               "castMs": 0,
               "impactOffsetMs": 0,
@@ -3600,9 +3596,9 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_45_40248",
+              "id": "p4_ev_45_40303",
               "offsetMs": 66390,
-              "actionId": 40248,
+              "actionId": 40303,
               "name": "\u6B7B\u4EA1\u8F6E\u56DE",
               "castMs": 0,
               "impactOffsetMs": 0,
@@ -3710,18 +3706,7 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_55_40240",
-              "offsetMs": 80170,
-              "actionId": 40240,
-              "name": "\u65F6\u95F4\u7ED3\u6676",
-              "castMs": 9996,
-              "impactOffsetMs": 9990,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p4_ev_56_40298",
+              "id": "p4_ev_55_40298",
               "offsetMs": 80170,
               "actionId": 40298,
               "name": "\u65F6\u95F4\u7ED3\u6676",
@@ -3730,6 +3715,17 @@
               "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "Lethal"
+            },
+            {
+              "id": "p4_ev_56_40240",
+              "offsetMs": 80170,
+              "actionId": 40240,
+              "name": "\u65F6\u95F4\u7ED3\u6676",
+              "castMs": 9996,
+              "impactOffsetMs": 9990,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
             },
             {
               "id": "p4_ev_57_40174",
@@ -3754,10 +3750,10 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_59_40295",
+              "id": "p4_ev_59_40294",
               "offsetMs": 99939,
-              "actionId": 40295,
-              "name": "\u51CF\u901F",
+              "actionId": 40294,
+              "name": "\u795E\u901F",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
@@ -3765,10 +3761,10 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_60_40294",
+              "id": "p4_ev_60_40295",
               "offsetMs": 99939,
-              "actionId": 40294,
-              "name": "\u795E\u901F",
+              "actionId": 40295,
+              "name": "\u51CF\u901F",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
@@ -4205,18 +4201,7 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_100_40247",
-              "offsetMs": 143216,
-              "actionId": 40247,
-              "name": "\u6B7B\u4EA1\u8F6E\u56DE",
-              "castMs": 3972,
-              "impactOffsetMs": 3967,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p4_ev_101_40302",
+              "id": "p4_ev_100_40302",
               "offsetMs": 143216,
               "actionId": 40302,
               "name": "\u6B7B\u4EA1\u8F6E\u56DE",
@@ -4227,24 +4212,35 @@
               "severity": "Low"
             },
             {
-              "id": "p4_ev_102_40303",
-              "offsetMs": 148065,
-              "actionId": 40303,
+              "id": "p4_ev_101_40247",
+              "offsetMs": 143216,
+              "actionId": 40247,
               "name": "\u6B7B\u4EA1\u8F6E\u56DE",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "High"
+              "castMs": 3972,
+              "impactOffsetMs": 3967,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
             },
             {
-              "id": "p4_ev_103_40248",
+              "id": "p4_ev_102_40248",
               "offsetMs": 148065,
               "actionId": 40248,
               "name": "\u6B7B\u4EA1\u8F6E\u56DE",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High"
+            },
+            {
+              "id": "p4_ev_103_40303",
+              "offsetMs": 148065,
+              "actionId": 40303,
+              "name": "\u6B7B\u4EA1\u8F6E\u56DE",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
               "damageType": "Magical",
               "severity": "High"
             },
@@ -4359,58 +4355,65 @@
               "severity": "Lethal"
             },
             {
-              "id": "p4_ev_114_40231",
-              "offsetMs": 169238,
-              "actionId": 40231,
-              "name": "unknown_9d27",
-              "castMs": 0,
+              "id": "p4_ev_114_40245",
+              "offsetMs": 160400,
+              "actionId": 40245,
+              "name": "\u7EDD\u5BF9\u96F6\u5EA6",
+              "castMs": 10000,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Low",
+              "skippable": true
             },
             {
-              "id": "p4_ev_115_40232",
-              "offsetMs": 170127,
-              "actionId": 40232,
-              "name": "unknown_9d28",
-              "castMs": 0,
+              "id": "p4_ev_115_40305",
+              "offsetMs": 160400,
+              "actionId": 40305,
+              "name": "\u8BB0\u5FC6\u7EC8\u7ED3",
+              "castMs": 10000,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
               "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p4_ev_116_40114",
-              "offsetMs": 240714,
-              "actionId": 40114,
-              "name": "\u653B\u51FB",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p4_ev_117_40115",
-              "offsetMs": 241431,
-              "actionId": 40115,
-              "name": "unknown_9cb3",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Low",
+              "skippable": true
             }
           ],
           "transitions": [
             {
+              "targetPhaseId": "p4-end",
+              "priority": 3,
+              "trigger": {
+                "kind": "all",
+                "children": [
+                  {
+                    "kind": "hp-below",
+                    "hpPercent": 2,
+                    "entityDataId": 17835
+                  },
+                  {
+                    "kind": "targetable-changed",
+                    "targetable": false,
+                    "entityDataId": 17835
+                  }
+                ]
+              }
+            },
+            {
               "targetPhaseId": "p5",
-              "priority": 0,
+              "priority": 2,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40306,
-                "bnpcNameId": 17839
+                "actionId": 40306
+              }
+            },
+            {
+              "targetPhaseId": "p5",
+              "priority": 0,
+              "entryOffsetMs": 10071,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 40307
               }
             }
           ],
@@ -4443,39 +4446,30 @@
               }
             },
             {
-              "expectedOffsetMs": 43216,
+              "expectedOffsetMs": 46022,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40289
+                "actionId": 40283
               }
             },
             {
-              "expectedOffsetMs": 54658,
+              "expectedOffsetMs": 60460,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40285
+                "actionId": 40247
               }
             },
             {
-              "expectedOffsetMs": 65322,
+              "expectedOffsetMs": 80170,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40248
-              }
-            },
-            {
-              "expectedOffsetMs": 75485,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40250
+                "actionId": 40240
               }
             },
             {
@@ -4488,7 +4482,7 @@
               }
             },
             {
-              "expectedOffsetMs": 102124,
+              "expectedOffsetMs": 106180,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -4497,66 +4491,106 @@
               }
             },
             {
-              "expectedOffsetMs": 112606,
+              "expectedOffsetMs": 118010,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40299
+                "actionId": 40253
               }
             },
             {
-              "expectedOffsetMs": 124342,
+              "expectedOffsetMs": 132899,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40288
+                "actionId": 40332
               }
             },
             {
-              "expectedOffsetMs": 135485,
+              "expectedOffsetMs": 143216,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40230
+                "actionId": 40247
+              }
+            }
+          ]
+        },
+        {
+          "id": "p4-end",
+          "name": "P4 \u971C\u4E4B\u7BE1\u4F4D\u8005\u4E0E\u6697\u4E4B\u5DEB\u5973\uFF08\u672A\u6765\u6539\u5199\uFF09 \u00B7 \u9000\u573A",
+          "windows": [
+            {
+              "offsetMs": 0,
+              "durationMs": 82319,
+              "window": "untargetable"
+            }
+          ],
+          "events": [
+            {
+              "id": "p4-end_ev_1_40231",
+              "offsetMs": 8734,
+              "actionId": 40231,
+              "name": "unknown_9d27",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4-end_ev_2_40232",
+              "offsetMs": 9629,
+              "actionId": 40232,
+              "name": "unknown_9d28",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4-end_ev_3_40114",
+              "offsetMs": 80179,
+              "actionId": 40114,
+              "name": "\u653B\u51FB",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            },
+            {
+              "id": "p4-end_ev_4_40115",
+              "offsetMs": 80893,
+              "actionId": 40115,
+              "name": "unknown_9cb3",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "Mechanic",
+              "damageType": "Physical",
+              "severity": "Low"
+            }
+          ],
+          "transitions": [
+            {
+              "targetPhaseId": "p5",
+              "priority": 2,
+              "trigger": {
+                "kind": "ability-cast",
+                "actionId": 40306
               }
             },
             {
-              "expectedOffsetMs": 148065,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "targetPhaseId": "p5",
+              "priority": 0,
+              "entryOffsetMs": 10071,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40248
-              }
-            },
-            {
-              "expectedOffsetMs": 158245,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40250
-              }
-            },
-            {
-              "expectedOffsetMs": 169238,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40231
-              }
-            },
-            {
-              "expectedOffsetMs": 240714,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40114
+                "actionId": 40307
               }
             }
           ]
@@ -7380,57 +7414,39 @@
               }
             },
             {
-              "expectedOffsetMs": 21070,
+              "expectedOffsetMs": 24914,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40118
+                "actionId": 40310
               }
             },
             {
-              "expectedOffsetMs": 31252,
+              "expectedOffsetMs": 37208,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40308
+                "actionId": 40319
               }
             },
             {
-              "expectedOffsetMs": 51607,
+              "expectedOffsetMs": 66203,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40320
+                "actionId": 40316
               }
             },
             {
-              "expectedOffsetMs": 61617,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40115
-              }
-            },
-            {
-              "expectedOffsetMs": 72751,
+              "expectedOffsetMs": 77388,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 40317
-              }
-            },
-            {
-              "expectedOffsetMs": 84074,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
-              "trigger": {
-                "kind": "ability-cast",
-                "actionId": 40234
               }
             },
             {
@@ -7461,34 +7477,34 @@
               }
             },
             {
-              "expectedOffsetMs": 134266,
+              "expectedOffsetMs": 138142,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40118
+                "actionId": 40310
               }
             },
             {
-              "expectedOffsetMs": 146207,
+              "expectedOffsetMs": 154582,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40311
+                "actionId": 40319
               }
             },
             {
-              "expectedOffsetMs": 168969,
+              "expectedOffsetMs": 178331,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40320
+                "actionId": 40316
               }
             },
             {
-              "expectedOffsetMs": 184878,
+              "expectedOffsetMs": 189510,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
@@ -7497,39 +7513,39 @@
               }
             },
             {
-              "expectedOffsetMs": 196198,
+              "expectedOffsetMs": 204003,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40234
+                "actionId": 40306
               }
             },
             {
-              "expectedOffsetMs": 213127,
+              "expectedOffsetMs": 214065,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40114
+                "actionId": 40118
               }
             },
             {
-              "expectedOffsetMs": 223332,
+              "expectedOffsetMs": 228902,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40115
+                "actionId": 40310
               }
             },
             {
-              "expectedOffsetMs": 236965,
+              "expectedOffsetMs": 245386,
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
                 "kind": "ability-cast",
-                "actionId": 40311
+                "actionId": 40327
               }
             }
           ]
@@ -7540,90 +7556,134 @@
   "evidence": [
     {
       "kind": "phase-spec",
-      "claim": "Phase segmentation authored by aeassist4-encounter-timeline skill: p1 -\u003E p2 -\u003E p3 -\u003E p4 -\u003E p5 (5 phases, 612 events).",
+      "claim": "Phase segmentation authored by AEAssist4 \u00B7 FFLogs CN: p1 -\u003E p2 -\u003E p3 -\u003E p3-end -\u003E p4 -\u003E p4-end -\u003E p5 (7 phases, 614 events).",
       "sources": [
         "aeassist4-encounter-analysis-v1",
         "fru"
       ],
       "metrics": {
-        "eventCount": 612,
+        "eventCount": 614,
         "p1.anchorMedianMs": 0,
         "p1.events": 51,
-        "p1.syncPoints": 10,
+        "p1.maxDurationMs": 171785,
+        "p1.minDurationMs": 156076,
+        "p1.syncPoints": 6,
         "p2.anchorMedianMs": 167953,
         "p2.events": 110,
-        "p2.syncPoints": 19,
+        "p2.maxDurationMs": 271741,
+        "p2.minDurationMs": 271248,
+        "p2.syncPoints": 15,
+        "p3-end.anchorMedianMs": 601068,
+        "p3-end.events": 0,
+        "p3-end.maxDurationMs": 10641,
+        "p3-end.minDurationMs": 10587,
+        "p3-end.syncPoints": 0,
         "p3.anchorMedianMs": 439694,
         "p3.events": 80,
-        "p3.syncPoints": 14,
+        "p3.maxDurationMs": 161727,
+        "p3.minDurationMs": 160913,
+        "p3.syncPoints": 10,
+        "p4-end.anchorMedianMs": 772257,
+        "p4-end.events": 4,
+        "p4-end.maxDurationMs": 82379,
+        "p4-end.minDurationMs": 82277,
+        "p4-end.syncPoints": 0,
         "p4.anchorMedianMs": 611683,
-        "p4.events": 117,
-        "p4.syncPoints": 16,
+        "p4.events": 115,
+        "p4.maxDurationMs": 162943,
+        "p4.minDurationMs": 160299,
+        "p4.syncPoints": 11,
         "p5.anchorMedianMs": 854636,
         "p5.events": 254,
-        "p5.syncPoints": 19,
-        "phaseCount": 5,
-        "syncPointCount": 78
+        "p5.maxDurationMs": 265768,
+        "p5.minDurationMs": 254501,
+        "p5.syncPoints": 17,
+        "phaseCount": 7,
+        "syncPointCount": 59
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p1 P1 \u7834\u574F\u8005 starts at 0.0s (initial phase): \u5F00\u573A\u5230\u7834\u574F\u8005\u8840\u91CF\u89C1\u5E95\uFF1Aboss-hp-depleted \u4E2D\u4F4D 154.6s\uFF0C9/9 \u573A\u90FD\u89C2\u6D4B\u5230 \u003C=1%\u300240148 \u66B4\u98CE\u7834 8.0s \u4E3A\u9996\u4E2A boss \u8BFB\u6761\uFF1B\u6BB5\u5185 40145/40146 \u66B4\u98CE\u7834\u8FDE\u51FB\u300140168 \u8FDE\u9501\u7206\u5370\u94ED\u523B\uFF0819.9s TankBuster\uFF09\u300140158/40157 \u7206\u7834\u9886\u57DF\u300140159 \u7F6A\u7206\u708E\uFF0850.7s Raidwide\uFF09\u300140151/40150 \u5149\u8F6E\u53EC\u5524\u300140163/40161 \u71C3\u70E7\u51FB\u300140170 \u5149\u7130\u5706\u5149\uFF0882.1s/117.5s Raidwide\uFF09\u300249.5s \u8D77 Fatebreaker\u0027s image(17820) \u955C\u50CF\u8BFB 40330/40329 \u66B4\u98CE\u7834\u4E0E 40160 \u7F6A\u66B4\u96F7\uFF0C136s \u524D\u540E 40122\u201340135 \u4E00\u4E32\u201C\u7206\u70B8/\u71C3\u70E7\u51FB/\u96F7\u71C3\u7206\u201D\u662F\u955C\u50CF\u81EA\u7206\uFF1B\u8FD9\u4E9B\u4E0E 17819 \u540C\u5C5E\u4E00\u4E2A boss\uFF0C\u4E0D\u62C6\u6BB5\u3002",
+      "claim": "p1 P1 \u7834\u574F\u8005 starts at 0.0s (initial phase): \u7834\u574F\u8005\u9000\u573A\u7F3A\u5C11\u53EF\u9760\u4E0D\u53EF\u9009\u4E2D\u8FB9\u6CBF\uFF0C\u4EE5\u971C\u4E4B\u7BE1\u4F4D\u8005\u8BFB\u6761\u63A5\u7EED\uFF1B\u53CC\u4F53\u6700\u540E\u4E00\u8F6E\u624D\u4F7F\u7528\u4F4E\u8840\u91CF\u4FDD\u62A4\u3002",
       "sources": [
         "fru"
       ],
       "metrics": {
         "anchorMedianMs": 0,
         "eventCount": 51,
-        "syncPointCount": 10
+        "syncPointCount": 6
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p2 P2 \u971C\u4E4B\u7BE1\u4F4D\u8005 starts at 168.0s (median anchor): \u4EE5 40191 \u56DB\u5251\u65A9\uFF08\u971C\u4E4B\u7BE1\u4F4D\u8005 17823 \u7684\u9996\u4E2A\u8BFB\u6761\uFF0C157.6s/168.0s \u4E24\u7C07\uFF0C9/9 \u573A\uFF09\u5F00\u6BB5\uFF0C\u5230\u6697\u4E4B\u5DEB\u5973\u767B\u573A\u3002\u6BB5\u5185 40197 \u94BB\u77F3\u661F\u5C18\u300140198 \u51B0\u67F1\u51B2\u51FB\u300140206 \u5149\u4E4B\u6D77\u5578\u300140200/40201 \u51B0\u9488\u300140208/40209 \u7F6A\u795E\u5723\u300140211 \u795E\u5723\u5C04\u7EBF\u300140212 \u5149\u4E4B\u5931\u63A7\u300140218 \u5149\u6D41\u4FB5\u8680\u300140224 \u7EDD\u5BF9\u96F6\u5EA6\u300140225 \u5BD2\u6CE2\uFF1B357\u2013371s \u51FA\u73B0 crystal of light(17827)/crystal of darkness(17828)/ice veil(17829) \u4E09\u4E2A\u53EC\u5524\u7269\uFF08\u5BF9\u5E94 boss-first-cast 40255/40258/40259\uFF09\uFF0C\u6700\u540E\u7531 40226 \u878D\u5408\u5149\u6CE2\uFF08425.4s\uFF09\u6536\u5C3E\u3002\u53EC\u5524\u7269\u4E0D\u53E6\u7ACB\u6BB5\u3002",
+      "claim": "p2 P2 \u971C\u4E4B\u7BE1\u4F4D\u8005 starts at 168.0s (median anchor): \u56DB\u5251\u65A9\uFF0840191\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 156.1\u2013171.8s\uFF1B\u6F0F\u8BFB\u7531 40192 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 6606\u20136648ms\u3002",
       "sources": [
         "fru"
       ],
       "metrics": {
         "anchorMedianMs": 167953,
         "eventCount": 110,
-        "syncPointCount": 19
+        "syncPointCount": 15
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p3 P3 \u6697\u4E4B\u5DEB\u5973 starts at 439.7s (median anchor): \u4EE5 40265 \u5730\u72F1\u5BA1\u5224\uFF08\u6697\u4E4B\u5DEB\u5973 17831 \u7684\u9996\u4E2A\u8BFB\u6761\uFF0C427.7s \u9996\u8BFB\uFF0C9/9 \u573A\uFF09\u5F00\u6BB5\uFF0C\u5230\u971C\u4E4B\u7BE1\u4F4D\u8005\u7B2C\u4E8C\u6B21\u767B\u573A\u3002\u6BB5\u5185 40266 \u65F6\u95F4\u538B\u7F29\u00B7\u7EDD\uFF08447.9s Raidwide\uFF09\u300140293/40294/40295 \u9650\u901F/\u795E\u901F/\u51CF\u901F\u300140276/40277 \u9ED1\u6697\u7206\u708E/\u9ED1\u6697\u795E\u5723\u300140291/40235/40292 \u7F6A\u7194\u6BC1\u300140279 \u9ED1\u6697\u51B0\u5C01\u300140270/40271/40272 \u9ED1\u6697\u72C2\u6C34\u300140282 \u8109\u51B2\u661F\u9707\u6CE2\u300140290 \u9ED1\u8272\u5149\u73AF\u300140296/40297 \u542F\u793A\u300140181/40182/40183 \u6697\u591C\u821E\u8E48\u300140300/40335 \u8BB0\u5FC6\u7EC8\u7ED3\uFF1B458.8s \u8D77 delight\u0027s hourglass(17832) \u8BFB 40291 \u7F6A\u7194\u6BC1\uFF08candidate\uFF09\uFF0C\u4ECD\u662F\u540C\u4E00 boss \u7684\u53EC\u5524\u7269\u673A\u5236\u3002",
+      "claim": "p3 P3 \u6697\u4E4B\u5DEB\u5973 starts at 439.7s (median anchor): \u5730\u72F1\u5BA1\u5224\uFF0840265\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 427.7\u2013443.4s\uFF1B\u6F0F\u8BFB\u7531 40266 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 8233\u20138269ms\u3002",
       "sources": [
         "fru"
       ],
       "metrics": {
         "anchorMedianMs": 439694,
         "eventCount": 80,
-        "syncPointCount": 14
+        "syncPointCount": 10
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p4 P4 \u971C\u4E4B\u7BE1\u4F4D\u8005\u4E0E\u6697\u4E4B\u5DEB\u5973\uFF08\u672A\u6765\u6539\u5199\uFF09 starts at 611.7s (median anchor): \u4EE5 40246 \u8D4B\u5F62\uFF08\u971C\u4E4B\u7BE1\u4F4D\u8005 17833 \u7684\u7B2C\u4E8C\u5F62\u6001\u9996\u4E2A\u8BFB\u6761\uFF0C599.7s \u9996\u8BFB\uFF0C9/9 \u573A\uFF09\u5F00\u6BB5\uFF0C\u5230\u6F58\u591A\u62C9\u767B\u573A\u3002\u6BB5\u5185 40174 \u5FD8\u5374\u7684\u6B64\u5CB8\u300140237/40238 \u5929\u5149\u8F6E\u56DE\u300140239 \u5149\u4E0E\u6697\u7684\u9F99\u8BD7\u300140228/40227/40229/40230 \u795E\u5723\u4E4B\u7FFC\u300140247/40248/40249/40302/40303/40304 \u6B7B\u4EA1\u8F6E\u56DE\u4E0E\u65E0\u5C3D\u987F\u609F\u300140250 \u65E0\u5C3D\u987F\u609F\uFF08Raidwide\uFF09\u300140240/40298 \u65F6\u95F4\u7ED3\u6676\u300140241 \u5723\u9F99\u6C14\u606F\u300140299 \u5DE8\u6F29\u6DA1\u300140251/40252/40253 \u5149\u4E4B\u5DE8\u6D6A\u300140281 \u5BC2\u706D\uFF1B613.9s fragment of fate(17841)\u3001616.9s great wyrm(17834)\u3001619.9s \u6697\u4E4B\u5DEB\u5973(17835) \u5728\u540C\u4E00\u6BB5\u5185\u51FA\u573A\uFF08candidate\uFF09\uFF0C\u4E0E 17833 \u7EC4\u6210\u53CC boss \u6BB5\uFF0C\u4E0D\u62C6\u3002",
+      "claim": "p3-end P3 \u6697\u4E4B\u5DEB\u5973 \u00B7 \u9000\u573A starts at 601.1s (median anchor): \u4EC5\u5728 17831 \u4E0D\u53EF\u9009\u4E2D\u4E14\u540C\u5B9E\u4F8B\u8840\u91CF\u4F4E\u4E8E 25% \u65F6\u7ED3\u675F\u65E7\u6BB5\uFF1B\u6F0F\u91C7\u9000\u573A\u53EF\u7531\u4E0B\u4E00\u6BB5\u8BFB\u6761\u76F4\u63A5\u63A5\u7EED\u3002",
+      "sources": [
+        "fru"
+      ],
+      "metrics": {
+        "anchorMedianMs": 601068,
+        "eventCount": 0,
+        "syncPointCount": 0
+      }
+    },
+    {
+      "kind": "phase-boundary",
+      "claim": "p4 P4 \u971C\u4E4B\u7BE1\u4F4D\u8005\u4E0E\u6697\u4E4B\u5DEB\u5973\uFF08\u672A\u6765\u6539\u5199\uFF09 starts at 611.7s (median anchor): \u8D4B\u5F62\uFF0840246\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 599.7\u2013615.6s\uFF1B\u6F0F\u8BFB\u7531 40237 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 14188\u201314232ms\u3002",
       "sources": [
         "fru"
       ],
       "metrics": {
         "anchorMedianMs": 611683,
-        "eventCount": 117,
-        "syncPointCount": 16
+        "eventCount": 115,
+        "syncPointCount": 11
       }
     },
     {
       "kind": "phase-boundary",
-      "claim": "p5 P5 \u6F58\u591A\u62C9 starts at 854.6s (median anchor): \u4EE5 40306 \u5149\u5C18\u4E4B\u5251\uFF08\u6F58\u591A\u62C9 17839 \u7684\u9996\u4E2A\u8BFB\u6761\uFF0C842.3s \u9996\u8BFB\uFF0C9/9 \u573A\uFF09\u5F00\u6BB5\u81F3\u6218\u6597\u7ED3\u675F\u3002\u6BB5\u5185 40118/40307/40308/40309 \u5149\u4E4B\u6CE2\u52A8\u4E0E\u6697\u4E4B\u6CE2\u52A8\u300140310/40311/40312 \u6B7B\u4EA1\u8F6E\u56DE\u300140319 \u590D\u4E50\u56ED\u300140233/40313/40315/40314/39880/39879 \u5149\u4E0E\u6697\u7684\u5B64\u7FFC\u300140316/40234 \u661F\u7075\u4E4B\u5251\u300140317/40318 \u5149\u4E4B\u6CE2\u6D9B\u4E0E\u6697\u4E4B\u6CE2\u6D9B\u300140326 \u6F58\u591A\u62C9\u9B54\u76D2\uFF08949.6s Raidwide\uFF09\uFF1B1099.8s \u7684 40327/40328 \u5931\u4E50\u56ED\u662F\u7ED3\u675F\u524D\u6700\u540E\u7684\u7EC8\u76D8\u8BFB\u6761\u3002",
+      "claim": "p4-end P4 \u971C\u4E4B\u7BE1\u4F4D\u8005\u4E0E\u6697\u4E4B\u5DEB\u5973\uFF08\u672A\u6765\u6539\u5199\uFF09 \u00B7 \u9000\u573A starts at 772.3s (median anchor): \u4EC5\u5728 17835 \u4E0D\u53EF\u9009\u4E2D\u4E14\u540C\u5B9E\u4F8B\u8840\u91CF\u4F4E\u4E8E 2% \u65F6\u7ED3\u675F\u65E7\u6BB5\uFF1B\u6F0F\u91C7\u9000\u573A\u53EF\u7531\u4E0B\u4E00\u6BB5\u8BFB\u6761\u76F4\u63A5\u63A5\u7EED\u3002",
+      "sources": [
+        "fru"
+      ],
+      "metrics": {
+        "anchorMedianMs": 772257,
+        "eventCount": 4,
+        "syncPointCount": 0
+      }
+    },
+    {
+      "kind": "phase-boundary",
+      "claim": "p5 P5 \u6F58\u591A\u62C9 starts at 854.6s (median anchor): \u5149\u5C18\u4E4B\u5251\uFF0840306\uFF09\u8BFB\u6761\u8D77\u7B97\uFF0C9 \u573A\u5F00\u6218\u540E 842.3\u2013859.1s\uFF1B\u6F0F\u8BFB\u7531 40307 \u6062\u590D\uFF0C\u5B9E\u6D4B\u76F8\u8DDD 10061\u201310096ms\u3002",
       "sources": [
         "fru"
       ],
       "metrics": {
         "anchorMedianMs": 854636,
         "eventCount": 254,
-        "syncPointCount": 19
+        "syncPointCount": 17
       }
     }
   ],

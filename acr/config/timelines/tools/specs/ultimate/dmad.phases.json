@@ -2,78 +2,254 @@
   "schemaVersion": 1,
   "encounterId": "dmad",
   "title": "妖星乱舞绝境战",
-  "author": "aeassist4-encounter-timeline skill",
-  "notes": "按 boss 更替 + 强制不可选中 + 大转场切 6 段：凯夫卡(19504) → 凯夫卡(19506) → 转场 → 卡奥斯(19508)+艾克斯迪斯(19509) → 凯夫卡(18475)+新生艾克斯迪斯(19510) → 凯夫卡(19511)。198.6s 有 9 场共识的强制不可选中，切出第二形态凯夫卡；376.2s 凯夫卡(19506) 血量见底后 52s 只有两次跨场稳定读条（384.1–385.5s / 420.7–422.1s），单列为转场段；427.75s 卡奥斯与艾克斯迪斯同时出现，707.1s/715.9s 分别血量见底；black hole(19512) 585.9s 起反复读 Nothingness，是第四段内机制而非新阶段；Neo Exdeath 分身(2000031 等) 785s 起是第五段内的分身群。",
+  "author": "AEAssist4 · FFLogs CN",
+  "notes": "凯夫卡各形态分别跟踪；双体先后差不足一帧到数帧，选卡奥斯为主锚，另选后续读条恢复。 每场按实测边界切段，备用读条按相对时距中位数校时。退场阈值是同一实例不可选中时的血量保护，不是单独的转场条件。",
   "phases": [
     {
       "id": "p1",
       "name": "P1 凯夫卡",
-      "rationale": "开场到 198.6s 强制不可选中（candidate untargetable-start，9 场共识，持续到战斗结束的原始记录由 boss 目标切换造成，仅取起点）。段内 50179/50401 恶狠狠毁荡（TankBuster）、50173 Enhanced Thrill Of War II、48370 众神之像、47764/47768 玄乎乎魔法/扩大大冰封、47785 波动弹、47779/47778 呼啦啦爆炎、47782/47783 连环环陷阱、47784 波动炮、47786 爆炸、49739 超驱动（66.7–70.9s TankBuster）、47788 重力弹、47792 岩石弹、47791 强重力、47801/47802 唰啦啦传送、47797/47798 圣母/睡魔的神气、47795 圣母颂、47796 懒惰的神气；35.5s Graven Image(19505) 以 47785 波动弹登场，是同一阶段的召唤物。",
+      "rationale": "凯夫卡各形态分别跟踪；双体先后差不足一帧到数帧，选卡奥斯为主锚，另选后续读条恢复。",
+      "windowGameId": 19504,
+      "transitions": [
+        {
+          "to": "p1-end",
+          "priority": 3,
+          "trigger": {
+            "kind": "all",
+            "children": [
+              {
+                "kind": "hp-below",
+                "entityDataId": 19504,
+                "hpPercent": 20
+              },
+              {
+                "kind": "targetable-changed",
+                "entityDataId": 19504,
+                "targetable": false
+              }
+            ]
+          }
+        },
+        {
+          "to": "p2",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 49740
+          }
+        },
+        {
+          "to": "p2",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 47804
+          },
+          "entryOffsetMs": 13224
+        }
+      ]
+    },
+    {
+      "id": "p1-end",
+      "name": "P1 凯夫卡 · 退场",
+      "rationale": "仅在 19504 不可选中且同实例血量低于 20% 时结束旧段；漏采退场可由下一段读条直接接续。",
+      "start": {
+        "actionId": 49740,
+        "occurrence": 1,
+        "retirementGameId": 19504
+      },
+      "windowGameId": 19506,
       "transitions": [
         {
           "to": "p2",
-          "trigger": { "kind": "ability-cast", "actionId": 49740, "bnpcNameId": 19506, "occurrence": 1 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 49740
+          }
+        },
+        {
+          "to": "p2",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 47804
+          },
+          "entryOffsetMs": 13224
         }
       ]
     },
     {
       "id": "p2",
       "name": "P2 凯夫卡（终末双腕）",
-      "rationale": "凯夫卡(19506) 208.5s 出现，以 49740 终末双腕首个读条（215.8s 首读，9/9 场，offsets 215.8–216.6s）开段，到 376.2s 血量见底（boss-hp-depleted，9/9 场；该 actor lastMs=383.4s）。段内 47804 遗弃末世、47806 光之波动、47808/47809/47810 咏唱危机（驱动/散碎/波动）、47826/47827/47830/47831/47832/47833 过去终结与未来终结、47836/47837 消灭之脚、47805 制裁之光（337.7s Raidwide）、47839/47840 异三角、47821/47822/50311/47823 破坏之翼，以及第二次 49740（373.5s）。",
-      "start": { "actionId": 49740, "occurrence": 1 },
+      "rationale": "终末双腕（49740）读条起算，9 场开战后 215.8–216.6s；漏读由 47804 恢复，实测相距 13196–13244ms。",
+      "start": {
+        "actionId": 49740,
+        "occurrence": 1
+      },
+      "windowGameId": 19506,
       "transitions": [
         {
           "to": "p3",
-          "trigger": { "kind": "ability-cast", "actionId": 50167, "occurrence": 1 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 50167
+          }
+        },
+        {
+          "to": "p3",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 47842
+          },
+          "entryOffsetMs": 36598
         }
       ]
     },
     {
       "id": "p3",
       "name": "P3 转场（凯夫卡→卡奥斯/艾克斯迪斯）",
-      "rationale": "凯夫卡(19506) 在 376.2s 血量见底，此后 52s 内只有两次读条：50167 疼飕飕暴风（384.1–385.5s，9/9 场）与 47842（420.7–422.1s，9/9 场），随后 427.9s 卡奥斯/艾克斯迪斯登场。按“大转场（长间隔 + 血量重置 + boss 更替）”单列，避免把这段空窗算进 P2 尾部或 P4 头部；两次读条跨场稳定，可直接作为 actionId 锚点，不需要 atMs。",
-      "start": { "actionId": 50167, "occurrence": 1 },
+      "rationale": "疼飕飕暴风（50167）读条起算，9 场开战后 384.1–385.5s；漏读由 47842 恢复，实测相距 36576–36625ms。",
+      "start": {
+        "actionId": 50167,
+        "occurrence": 1
+      },
+      "windowGameId": 19508,
       "transitions": [
         {
           "to": "p4",
-          "trigger": { "kind": "ability-cast", "actionId": 49891, "bnpcNameId": 19509, "occurrence": 1 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 49890
+          }
+        },
+        {
+          "to": "p4",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 50516
+          },
+          "entryOffsetMs": 4235
         }
       ]
     },
     {
       "id": "p4",
       "name": "P4 卡奥斯与艾克斯迪斯",
-      "rationale": "427.75s 两个 boss 同时出现，艾克斯迪斯(19509) 以 49891、卡奥斯(19508) 以 49890 各读一次 the Decisive Battle（427.9s 首读，9/9 场）；单场日志里 49891 略早于 49890（相差 <50ms），故取 49891 作锚点，49890 紧随其后落在段内。段内 50516/50517 unknown_c554/c555、47858、47890、47859/47860、47881、47884、49878、47869/47870/47871、47861/47862、47872/47891、47843、47864、49892/49893、47844/47845、47866/47867、47848/47849/47850、47847、47851、47852、47854、47873、47868 Nothingness（black hole 19512 于 585.9s 首次出现、反复 10 次至 691.3s，是段内机制）、47887/47885/47874/47856/47875/47889/47877/47878、50718。卡奥斯 707.1s、艾克斯迪斯 715.9s 血量见底（均 9/9 场），720.2/727.0s 为两 actor 最后事件。",
-      "start": { "actionId": 49891, "occurrence": 1 },
+      "rationale": "_rsv_49890_-1_4_0_0_SE2DC5B04_EE2DC5B04（49890）读条起算，9 场开战后 427.9–429.3s；漏读由 50516 恢复，实测相距 4185–4287ms。",
+      "start": {
+        "actionId": 49890,
+        "occurrence": 1
+      },
+      "windowGameIds": [
+        19508,
+        19509
+      ],
       "transitions": [
         {
           "to": "p5",
-          "trigger": { "kind": "ability-cast", "actionId": 49884, "bnpcNameId": 18475, "occurrence": 1 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 49884
+          }
+        },
+        {
+          "to": "p5",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 47892
+          },
+          "entryOffsetMs": 9985
         }
       ]
     },
     {
       "id": "p5",
       "name": "P5 凯夫卡与新生艾克斯迪斯",
-      "rationale": "凯夫卡(18475) 724.2s 出现、以 49884 Kefka Says 首个读条（729.4s 首读，9/9 场）开段；10s 后新生艾克斯迪斯(19510) 739.4s 读 47892 Grand Cross，两者同段。段内 50173 Enhanced Thrill Of War II（738.4s）、47776/47777 劈啪啪暴雷、47764/47768 玄乎乎魔法/扩大大冰封（与 P1 同名机制，由 18475 复读）、47892 Grand Cross（740.2/754.3/769.2s）、47902/47903/47904/47905、50066–50070/50081/50082（785s 起 Neo Exdeath 分身 2000031 等集体读 Edge of Death/White/Black Antilight，是同段分身群）、47900/47901、47780 魔法储存、47897/47899、50654、47895、49738 扑腾腾究极（813.4s）、47896/47898、47906/47907、47765、47781 魔法放出、47894、47908/47909；凯夫卡(18475) lastMs=864.8s，分身在 839.8s 前结束。",
-      "start": { "actionId": 49884, "occurrence": 1 },
+      "rationale": "_rsv_49884_-1_4_0_0_SE2DC5B04_EE2DC5B04（49884）读条起算，9 场开战后 729.4–736.7s；漏读由 47892 恢复，实测相距 9944–10036ms。",
+      "start": {
+        "actionId": 49884,
+        "occurrence": 1
+      },
+      "windowGameId": 18475,
+      "transitions": [
+        {
+          "to": "p5-end",
+          "priority": 3,
+          "trigger": {
+            "kind": "all",
+            "children": [
+              {
+                "kind": "hp-below",
+                "entityDataId": 18475,
+                "hpPercent": 25
+              },
+              {
+                "kind": "targetable-changed",
+                "entityDataId": 18475,
+                "targetable": false
+              }
+            ]
+          }
+        },
+        {
+          "to": "p6",
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 47936
+          }
+        },
+        {
+          "to": "p6",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 49471
+          },
+          "entryOffsetMs": 16531
+        }
+      ]
+    },
+    {
+      "id": "p5-end",
+      "name": "P5 凯夫卡与新生艾克斯迪斯 · 退场",
+      "rationale": "仅在 18475 不可选中且同实例血量低于 25% 时结束旧段；漏采退场可由下一段读条直接接续。",
+      "start": {
+        "actionId": 47936,
+        "occurrence": 1,
+        "retirementGameId": 18475
+      },
+      "windowGameId": 19511,
       "transitions": [
         {
           "to": "p6",
-          "trigger": { "kind": "ability-cast", "actionId": 47936, "bnpcNameId": 19511, "occurrence": 1 },
-          "priority": 0
+          "priority": 2,
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 47936
+          }
+        },
+        {
+          "to": "p6",
+          "trigger": {
+            "kind": "ability-cast",
+            "actionId": 49471
+          },
+          "entryOffsetMs": 16531
         }
       ]
     },
     {
       "id": "p6",
       "name": "P6 凯夫卡（究极连发）",
-      "rationale": "凯夫卡(19511) 887.2s 出现，以 47936 Ultima Repeater 首个读条（890.3s 首读，9/9 场）开段至战斗结束。段内 47937、50770 unknown_c652、50771/50772/50773 魔击、49471 洪水、49539 unknown_c183、47951、49769、47952、47953/47954/47955/47956/47957/47958、47938、49742/49743、47939/47940/47941、47946/47947、47931/47932/47933/47934/47935、47925/47926/47927/47928/47929、47930、50714 unknown_c61a（1105.8s 收尾）；boss 血量在 1101.4s 见底（4/9 场有记录），战斗 1108s 结束。",
-      "start": { "actionId": 47936, "occurrence": 1 }
+      "rationale": "_rsv_47936_-1_4_0_0_SE2DC5B04_EE2DC5B04（47936）读条起算，9 场开战后 890.3–897.8s；漏读由 49471 恢复，实测相距 16524–16587ms。",
+      "start": {
+        "actionId": 47936,
+        "occurrence": 1
+      },
+      "windowGameId": 19511,
+      "transitions": []
     }
   ]
 }

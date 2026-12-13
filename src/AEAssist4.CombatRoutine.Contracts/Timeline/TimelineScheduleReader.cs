@@ -420,12 +420,15 @@ public static class TimelineScheduleReader
         {
             if (entry.ValueKind != JsonValueKind.Object)
                 throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has a non-object transition entry.");
-            EnsureOnlyProperties(entry, origin, "targetPhaseId", "trigger", "priority");
+            EnsureOnlyProperties(entry, origin, "targetPhaseId", "trigger", "priority", "entryOffsetMs");
 
             var targetPhaseId = RequiredString(entry, "targetPhaseId", origin);
             var trigger = ReadPhaseTrigger(RequiredProperty(entry, "trigger", origin), origin, phaseId, depth: 0);
             var priority = OptionalInt(entry, "priority", origin) ?? 0;
-            transitions.Add(new TimelinePhaseTransition(targetPhaseId, trigger, priority));
+            var offset = OptionalLong(entry, "entryOffsetMs", origin) ?? 0;
+            if (offset is < 0 or > int.MaxValue)
+                throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has invalid entryOffsetMs.");
+            transitions.Add(new TimelinePhaseTransition(targetPhaseId, trigger, priority) { EntryOffsetMs = offset });
         }
 
         return transitions;

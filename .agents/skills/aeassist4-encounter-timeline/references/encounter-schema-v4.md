@@ -48,7 +48,7 @@ Allowed properties per phase:
 | `entryTrigger` | `Trigger?` | Optional entry trigger metadata |
 | `windows` | `PhaseWindow[]` | `{ offsetMs, durationMs, window, targetId? }`, sorted & non-overlapping per `targetId` |
 | `events` | `Event[]` | Phase-local mechanics ordered by non-decreasing `offsetMs` |
-| `transitions` | `Transition[]` | `{ targetPhaseId, trigger, priority? }` (highest `priority` wins on ties; declaration order breaks ties). Tooling also reads priority to pick the "typical path" when it has to place job-timeline entries: a checkpoint-restart edge (initial phase → a later segment's first phase) must carry a *lower* priority than the sequential edge, otherwise the typical path skips the phases in between |
+| `transitions` | `Transition[]` | `{ targetPhaseId, trigger, priority?, entryOffsetMs? }`. Highest priority first, declaration order for ties. Keep recovery/checkpoint edges below the typical path used by job planning. `entryOffsetMs` (0..2147483647, default 0) sets elapsed time **on arrival**, not a delay. Nonzero offsets change the schedule fingerprint and require an updated host. |
 | `syncPoints` | `SyncPoint[]` | `{ expectedOffsetMs, windowBeforeMs?, windowAfterMs?, trigger }` |
 | `reentrant` | `bool` | `true` allows re-entering the phase (e.g., unordered phase pools) |
 

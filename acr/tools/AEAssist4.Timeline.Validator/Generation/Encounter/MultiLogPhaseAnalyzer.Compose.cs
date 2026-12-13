@@ -78,19 +78,11 @@ public static partial class MultiLogPhaseAnalyzer
         {
             ends[p] = new long[fights.Count];
             for (var i = 0; i < fights.Count; i++)
-                ends[p][i] = p + 1 < phaseCount ? anchors[p + 1][i] : lengthMs;
+                ends[p][i] = p + 1 < phaseCount ? anchors[p + 1][i] : fights[i].DurationMs;
         }
 
-        // 2b. 各阶段锚点中位数，供“第 N 次”触发器的兜底时间使用。
-        var anchorMsById = new Dictionary<string, long>(phaseCount, StringComparer.Ordinal);
-        for (var p = 0; p < phaseCount; p++)
-            anchorMsById[spec.Phases[p].Id] = (long)Math.Round(Median(anchors[p].Select(static a => (double)a)));
-
-        // 3. 按每场战斗的锚点把对齐事件投票分配到阶段。
-        var phaseEvents = new List<AlignedEvent>[phaseCount];
-        for (var p = 0; p < phaseCount; p++)
-            phaseEvents[p] = [];
-        AssignAlignedEventsToPhases(analysis, anchors, phaseEvents, unresolved);
+        // 3. 先逐场切段，再从零计数；慢杀多出的同名技能不得挤掉后续阶段的观测。
+        var localEvents = SplitObservations(analysis, anchors);
 
         // 4. 逐阶段生成事件、同步点、停手窗与转移边。
         var phases = new List<TimelinePhase>(phaseCount);
@@ -101,24 +93,25 @@ public static partial class MultiLogPhaseAnalyzer
         for (var p = 0; p < phaseCount; p++)
         {
             var specPhase = spec.Phases[p];
-            var isTerminal = p == phaseCount - 1;
-            var phaseFights = BuildPhaseFights(fights, anchors[p], ends[p]);
+            var phaseFights = BuildPhaseFights(fights, anchors[p], ends[p], localEvents[p]);
+            var phaseEvents = AlignEventsAcrossLogs(phaseFights);
             var minPresence = Math.Max(1, (int)Math.Ceiling(fights.Count * 0.75));
-            var backbone = phaseEvents[p].Where(a => a.Observations.Count >= minPresence).ToList();
-            // 与旧单阶段路径一致：骨干（>=75% 日志）＋ 仅慢速桶出现的尾段机制（标 skippable）。
-            var selected = SelectTerminalEvents(phaseEvents[p], backbone, phaseFights);
+            var backbone = phaseEvents.Where(a => a.Observations.Count >= minPresence).ToList();
+            var selected = phaseEvents.Where(a => a.Observations.Count >= minPresence || IsTruncatedTail(a, phaseFights)).ToList();
             var materialized = MaterializePhaseEvents(
                 specPhase.Id,
                 0L,
                 selected,
                 phaseFights,
                 options,
-                unresolved);
+                unresolved,
+                phaseLocal: true);
 
             var syncPoints = BuildSyncPoints(backbone, 0L, options);
             var windows = ComposeWindows(
                 analysis.Fights
-                    .SelectMany((fight, index) => fight.DowntimeWindows.Select(w => (FightIndex: index, Window: w)))
+                    .SelectMany((fight, index) => PhaseDowntime(fight, specPhase, anchors[p][index], ends[p][index])
+                        .Select(w => (FightIndex: index, Window: w)))
                     .Where(entry => entry.FightIndex < fights.Count)
                     .Select(entry => (entry.FightIndex, Window: ClipWindow(entry.Window, anchors[p][entry.FightIndex], ends[p][entry.FightIndex])))
                     .Where(entry => entry.Window is not null)
@@ -126,7 +119,7 @@ public static partial class MultiLogPhaseAnalyzer
                 Math.Max(1_000L, (long)Math.Round(Median(Enumerable.Range(0, fights.Count).Select(i => (double)(ends[p][i] - anchors[p][i]))))),
                 fights.Count);
 
-            var transitions = ResolveTransitions(specPhase, phaseIds, anchorMsById[specPhase.Id], anchorMsById);
+            var transitions = ResolveTransitions(specPhase, phaseIds, analysis);
             phases.Add(new TimelinePhase(
                 specPhase.Id,
                 specPhase.Name,
@@ -141,6 +134,8 @@ public static partial class MultiLogPhaseAnalyzer
             totalSyncPoints += syncPoints.Count;
             metrics[$"{specPhase.Id}.events"] = materialized.Count;
             metrics[$"{specPhase.Id}.syncPoints"] = syncPoints.Count;
+            metrics[$"{specPhase.Id}.minDurationMs"] = phaseFights.Min(f => f.DurationMs);
+            metrics[$"{specPhase.Id}.maxDurationMs"] = phaseFights.Max(f => f.DurationMs);
             metrics[$"{specPhase.Id}.anchorMedianMs"] = Math.Round(Median(anchors[p].Select(static a => (double)a)));
 
             var boundary = Median(anchors[p].Select(static a => (double)a));
@@ -171,7 +166,7 @@ public static partial class MultiLogPhaseAnalyzer
         var graph = new TimelinePhaseGraph(spec.Phases[0].Id, phases);
         var schedule = new TimelineSchedule(
             lengthMs,
-            analysis.Segments,
+            spec.Phases.Any(static p => p.WindowGameId.HasValue || p.WindowGameIds is not null) ? [] : analysis.Segments,
             [],
             analysis.Targets.ToArray(),
             [],
@@ -194,7 +189,7 @@ public static partial class MultiLogPhaseAnalyzer
     private static string BuildPhaseClaim(EncounterPhaseSpecPhase phase, double anchorMedianMs, bool isInitial)
     {
         var name = string.IsNullOrWhiteSpace(phase.Name) ? string.Empty : " " + phase.Name;
-        var start = isInitial
+        var start = isInitial && phase.Start is null
             ? "0.0s (initial phase)"
             : (anchorMedianMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "s (median anchor)";
         var claim = phase.Id + name + " starts at " + start;
@@ -257,6 +252,8 @@ public static partial class MultiLogPhaseAnalyzer
             }
 
             var value = offset ?? (long)Math.Round(median);
+            if (anchorSpec.RetirementGameId is { } gameId)
+                value = ResolveRetirement(analysis.Fights[i], gameId, offset, previousAnchors?[i] ?? 0);
             if (previousAnchors is not null && value <= previousAnchors[i])
             {
                 unresolved.Add(new EncounterUnresolvedEntry(
@@ -344,62 +341,23 @@ public static partial class MultiLogPhaseAnalyzer
         return 0;
     }
 
-    private static void AssignAlignedEventsToPhases(
-        EncounterAnalysisDocument analysis,
-        long[][] anchors,
-        List<AlignedEvent>[] phaseEvents,
-        List<EncounterUnresolvedEntry> unresolved)
+    private static List<NormalizedEvent>[][] SplitObservations(EncounterAnalysisDocument analysis, long[][] anchors)
     {
-        var phaseCount = anchors.Length;
+        var result = anchors.Select(row => row.Select(_ => new List<NormalizedEvent>()).ToArray()).ToArray();
         foreach (var analysisEvent in analysis.Events)
         {
-            var votes = new int[phaseCount];
-            for (var i = 0; i < analysis.Fights.Count && i < analysisEvent.OffsetsMs.Count; i++)
-            {
-                if (analysisEvent.OffsetsMs[i] is { } offset)
-                    votes[PhaseIndexForOffset(anchors, i, offset)]++;
-            }
-
-            var totalVotes = votes.Sum();
-            if (totalVotes == 0)
-                continue;
-
-            var assigned = 0;
-            for (var p = 1; p < phaseCount; p++)
-            {
-                if (votes[p] > votes[assigned])
-                    assigned = p;
-            }
-
-            if (votes[assigned] < totalVotes)
-            {
-                unresolved.Add(new EncounterUnresolvedEntry(
-                    $"straddling-{analysisEvent.ActionId}-{analysisEvent.Occurrence}",
-                    "straddling-phase-boundary",
-                    $"Event {analysisEvent.Name ?? analysisEvent.ActionId.ToString(CultureInfo.InvariantCulture)} "
-                    + $"({analysisEvent.ActionId}) is observed in different phases across logs ({votes[assigned]}/{totalVotes} in the majority phase); "
-                    + "minority observations are excluded from the phase timeline.",
-                    $"Assigned to the majority phase."));
-            }
-
-            var observations = new List<EventObservation>();
             for (var i = 0; i < analysis.Fights.Count && i < analysisEvent.OffsetsMs.Count; i++)
             {
                 if (analysisEvent.OffsetsMs[i] is not { } offset)
                     continue;
-                if (PhaseIndexForOffset(anchors, i, offset) != assigned)
-                    continue;
-                observations.Add(new EventObservation(i, ToNormalizedEvent(analysisEvent, offset - anchors[assigned][i])));
+                var phase = PhaseIndexForOffset(anchors, i, offset);
+                result[phase][i].Add(ToNormalizedEvent(analysisEvent, offset - anchors[phase][i]) with
+                {
+                    CastStarted = analysisEvent.CastStarts?[i] == true,
+                });
             }
-
-            if (observations.Count == 0)
-                continue;
-
-            phaseEvents[assigned].Add(new AlignedEvent(
-                (analysisEvent.ActionId, analysisEvent.Occurrence),
-                observations[0].Event,
-                observations));
         }
+        return result;
     }
 
     private static NormalizedEvent ToNormalizedEvent(EncounterAnalysisEvent source, long relativeOffsetMs) =>
@@ -421,7 +379,7 @@ public static partial class MultiLogPhaseAnalyzer
             : throw new InvalidOperationException(
                 $"Analysis event {name ?? actionId.ToString(CultureInfo.InvariantCulture)} ({actionId}) has unsupported {typeof(TEnum).Name} '{text}'.");
 
-    private static List<NormalizedFight> BuildPhaseFights(List<NormalizedFight> fights, long[] anchors, long[] ends)
+    private static List<NormalizedFight> BuildPhaseFights(List<NormalizedFight> fights, long[] anchors, long[] ends, List<NormalizedEvent>[] events)
     {
         var result = new List<NormalizedFight>(fights.Count);
         for (var i = 0; i < fights.Count; i++)
@@ -435,11 +393,11 @@ public static partial class MultiLogPhaseAnalyzer
                 EncounterName = source.EncounterName,
                 ZoneId = source.ZoneId,
                 DurationMs = Math.Max(1_000L, ends[i] - anchors[i]),
-                Bucket = source.Bucket,
-                BucketString = source.BucketString,
+                Events = events[i].OrderBy(static e => e.OffsetMs).ToList(),
             });
         }
 
+        AssignBuckets(result.OrderBy(static f => f.DurationMs).ToList());
         return result;
     }
 
@@ -493,8 +451,7 @@ public static partial class MultiLogPhaseAnalyzer
     private static IReadOnlyList<TimelinePhaseTransition> ResolveTransitions(
         EncounterPhaseSpecPhase phase,
         HashSet<string> phaseIds,
-        long sourceAnchorMs,
-        IReadOnlyDictionary<string, long> anchorMsById)
+        EncounterAnalysisDocument analysis)
     {
         if (phase.Transitions is not { Count: > 0 })
             return [];
@@ -509,42 +466,31 @@ public static partial class MultiLogPhaseAnalyzer
             if (transition.Trigger is null)
                 throw new InvalidOperationException($"Phase '{phase.Id}' transition to '{transition.To}' is missing a trigger.");
 
-            var trigger = WrapOccurrenceBackstop(
-                ResolveTrigger(transition.Trigger, phase.Id),
-                transition.Trigger,
-                sourceAnchorMs,
-                transition.To,
-                anchorMsById);
+            var trigger = ResolveTrigger(transition.Trigger, phase.Id);
+            if (transition.EntryOffsetMs is < 0 or > int.MaxValue)
+                throw new InvalidOperationException($"Phase '{phase.Id}' has invalid entryOffsetMs.");
+            if (analysis.Events.Any(e => e.CastStarts is not null))
+                ValidateCastEvidence(trigger, phase.Id, analysis);
 
             result.Add(new TimelinePhaseTransition(
                 transition.To,
                 trigger,
-                transition.Priority));
+                transition.Priority)
+            {
+                EntryOffsetMs = transition.EntryOffsetMs,
+            });
         }
 
         return result;
     }
 
-    /// <summary>
-    /// “第 N 次读条”无法确认时补一条时间兜底：若第 N 次观测缺失（例如读条在上一阶段就已开始），
-    /// 阶段仍会在目标锚点后 5 秒推进，避免状态机永久卡在旧阶段。
-    /// </summary>
-    private static TimelinePhaseTrigger WrapOccurrenceBackstop(
-        TimelinePhaseTrigger trigger,
-        EncounterTriggerSpec spec,
-        long sourceAnchorMs,
-        string targetPhaseId,
-        IReadOnlyDictionary<string, long> anchorMsById)
+    private static void ValidateCastEvidence(TimelinePhaseTrigger trigger, string phaseId, EncounterAnalysisDocument analysis)
     {
-        if (spec.Occurrence is not > 1)
-            return trigger;
-        if (spec.Kind is not ("ability-cast" or "action-effect"))
-            return trigger;
-        if (!anchorMsById.TryGetValue(targetPhaseId, out var targetAnchorMs))
-            return trigger;
-
-        var backstopMs = Math.Max(1_500L, targetAnchorMs - sourceAnchorMs + 5_000L);
-        return TimelinePhaseTrigger.Any([trigger, TimelinePhaseTrigger.Time(backstopMs)]);
+        if (trigger.Kind == TimelinePhaseTriggerKind.AbilityCast && !analysis.Events.Any(e =>
+            e.ActionId == trigger.ActionId && e.CastStarts?.Contains(true) == true))
+            throw new InvalidOperationException($"Phase '{phaseId}': action {trigger.ActionId} has no observed begincast.");
+        foreach (var child in trigger.Children)
+            ValidateCastEvidence(child, phaseId, analysis);
     }
 
     private static TimelinePhaseTrigger ResolveTrigger(EncounterTriggerSpec spec, string phaseId)
@@ -558,24 +504,24 @@ public static partial class MultiLogPhaseAnalyzer
                 return TimelinePhaseTrigger.HpBelow(
                     (float)(spec.HpPercent
                         ?? throw new InvalidOperationException($"Phase '{phaseId}' has an 'hp-below' trigger without hpPercent.")),
-                    null,
+                    spec.EntityDataId,
                     spec.BnpcNameId);
             case "ability-cast":
                 return TimelinePhaseTrigger.AbilityCast(
                     spec.ActionId ?? throw new InvalidOperationException($"Phase '{phaseId}' has an 'ability-cast' trigger without actionId."),
-                    null,
+                    spec.EntityDataId,
                     spec.BnpcNameId,
                     spec.Occurrence ?? 1);
             case "action-effect":
                 return TimelinePhaseTrigger.ActionEffect(
                     spec.ActionId ?? throw new InvalidOperationException($"Phase '{phaseId}' has an 'action-effect' trigger without actionId."),
-                    null,
+                    spec.EntityDataId,
                     spec.BnpcNameId,
                     spec.Occurrence ?? 1);
             case "targetable-changed":
                 return TimelinePhaseTrigger.TargetableChanged(
                     spec.Targetable ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'targetable-changed' trigger without targetable."),
-                    null,
+                    spec.EntityDataId,
                     spec.BnpcNameId);
             case "variable":
                 return TimelinePhaseTrigger.Variable(

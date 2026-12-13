@@ -13,6 +13,79 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class EncounterPhaseTrackerAndConditionsTests
 {
     [Fact]
+    public void RetirementDetectsBossAfterManyMechanicActors()
+    {
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(new TimelinePhaseGraph("a", [
+            new("a", null, null, [], [], [new("b", TimelinePhaseTrigger.TargetableChanged(false, entityDataId: 100))], []),
+            new("b", null, null, [], [], [], []),
+        ]));
+        var h = new HeadlessCombatHarness { NowMs = 1000 };
+        h.Entities.Clear();
+        for (uint id = 1; id <= 160; id++)
+            h.Entities.Add(Entity(id, 101, 100, 100));
+        h.Entities.Add(Entity(161, 100, 1, 1000));
+        Assert.Equal("a", TickTracker(tracker, h, true).PhaseId);
+        h.NowMs += 100;
+        h.Entities[^1] = h.Entities[^1] with { IsTargetable = false };
+        Assert.Equal("b", TickTracker(tracker, h, true).PhaseId);
+    }
+
+    [Fact]
+    public void RetirementRequiresBothSignalsFromOneInstanceAndRecoveryKeepsElapsedTime()
+    {
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(new TimelinePhaseGraph("boss",
+        [
+            new("boss", null, null, [], [], [new("gap", TimelinePhaseTrigger.All([
+                TimelinePhaseTrigger.HpBelow(1, entityDataId: 100), TimelinePhaseTrigger.TargetableChanged(false, entityDataId: 100)]))], []),
+            new("gap", null, null, [], [], [new("next", TimelinePhaseTrigger.AbilityCast(42)) { EntryOffsetMs = 7282 }], []),
+            new("next", null, null, [], [], [new("end", TimelinePhaseTrigger.AbilityCast(42))], []),
+            new("end", null, null, [], [], [], []),
+        ]));
+        var h = new HeadlessCombatHarness { NowMs = 1000 };
+        h.Entities.Clear();
+        h.Entities.Add(Entity(10, 100, 1, 1000));
+        h.Entities.Add(Entity(11, 100, 800, 1000));
+        Assert.Equal("boss", TickTracker(tracker, h, true).PhaseId);
+        h.NowMs += 100;
+        h.Entities[1] = h.Entities[1] with { IsTargetable = false };
+        Assert.Equal("boss", TickTracker(tracker, h, true).PhaseId);
+        h.NowMs += 100;
+        h.Entities[0] = h.Entities[0] with { IsTargetable = false };
+        Assert.Equal("gap", TickTracker(tracker, h, true).PhaseId);
+        h.NowMs += 13000;
+        h.Entities.Add(Entity(12, 200, 1000, 1000, isCasting: true, castActionId: 42));
+        Assert.Equal(7282, TickTracker(tracker, h, true).PhaseElapsedMs);
+        h.NowMs += 100;
+        Assert.Equal(new TimelinePhaseState("next", 7382, 2), TickTracker(tracker, h, true));
+    }
+
+    [Fact]
+    public void OnePolledCastCountsOnceEvenWithAnEventAndMultipleFrames()
+    {
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(new TimelinePhaseGraph("a", [
+            new("a", null, null, [], [], [new("b", TimelinePhaseTrigger.AbilityCast(42, occurrence: 2))], []),
+            new("b", null, null, [], [], [], []),
+        ]));
+        var h = new HeadlessCombatHarness { NowMs = 1000 };
+        h.Entities.Clear();
+        h.Entities.Add(Entity(10, 100, 500, 1000, isCasting: true, castActionId: 42));
+        h.Events.Add(new CombatEvent(CombatEventKind.CastStarted, 10, 42, h.NowMs, 1, 1));
+        Assert.Equal("a", TickTracker(tracker, h, true).PhaseId);
+        h.Events.Clear();
+        h.NowMs += 100;
+        Assert.Equal("a", TickTracker(tracker, h, true).PhaseId);
+        h.NowMs += 100;
+        h.Entities[0] = Entity(10, 100, 500, 1000);
+        Assert.Equal("a", TickTracker(tracker, h, true).PhaseId);
+        h.NowMs += 100;
+        h.Entities[0] = Entity(10, 100, 500, 1000, isCasting: true, castActionId: 42);
+        Assert.Equal("b", TickTracker(tracker, h, true).PhaseId);
+    }
+
+    [Fact]
     public void PhaseTrackerTransitionsOnHpBelowAndPriorityOrder()
     {
         var graph = new TimelinePhaseGraph("p1",
@@ -345,6 +418,34 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
         var transitioned = TickTracker(tracker, harness, inCombat: true);
         Assert.Equal("p2", transitioned.PhaseId);
         Assert.Equal(1, transitioned.TransitionCount);
+    }
+
+    [Fact]
+    public void RecoverySkipsExpiredMitigationButStillCoversPendingImpact()
+    {
+        var schedule = new TimelineSchedule(60_000, [], [], [], [], [], new TimelinePhaseGraph("a", [
+            new("a", null, null, [], [], [new("b", TimelinePhaseTrigger.Time(1000)) { EntryOffsetMs = 7282 }], []),
+            new("b", null, null, [], [
+                new("expired", 2000, 10, null, 2000, 2000, TimelineEncounterEventKind.Raidwide,
+                    TimelineDamageType.Magical, TimelineEventSeverity.High),
+                new("pending", 6000, 11, null, 3000, 3000, TimelineEncounterEventKind.Raidwide,
+                    TimelineDamageType.Magical, TimelineEventSeverity.High),
+            ], [], []),
+        ]));
+        using var doc = JsonDocument.Parse("""
+            {"schemaVersion":4,"acrId":"ai.bard","mitigationPlan":[
+                {"eventId":"expired","command":"old"},{"eventId":"pending","command":"current"}]}
+            """);
+        var owner = PackageSessionKey.Create("ai.bard");
+        var interpreter = new TimelineInterpreter();
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(TimelineJobLowering.Lower(doc.RootElement, schedule, owner), owner));
+        var harness = new HeadlessCombatHarness { NowMs = 1000,
+            Encounter = new EncounterSnapshot(true, 0, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100) };
+        Assert.True(harness.Publish(frame => interpreter.Tick(in frame)));
+        harness.NowMs += 1000;
+        Assert.True(harness.Publish(frame => interpreter.Tick(in frame)));
+        var action = Assert.Single(interpreter.DrainDispatched().ToArray());
+        Assert.Equal("current", Assert.IsType<NamedCommandInvocationAction>(action).Name);
     }
 
     [Fact]

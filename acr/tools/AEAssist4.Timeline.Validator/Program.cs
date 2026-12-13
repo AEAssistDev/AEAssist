@@ -34,6 +34,7 @@ internal static class Program
           AEAssist4.Timeline.Validator eval-bard [--acr-dir <dir>] [--schedules-dir <dir>] [--fflogs-dir <dir>] [--seeds 1,2,3,4,5] [--scenarios <csv>] [--tag <label>] [--json <out.json>] [--markdown <out.md>] [--compare <baseline.json>] [--fail-below-baseline]
           AEAssist4.Timeline.Validator eval-acr --job <mch|pct|war|whm|bard> [--acr-dir <dir>] [--schedules-dir <dir>] [--seeds 1,2,3] [--scenarios <csv>] [--tag <label>] [--json <out.json>] [--markdown <out.md>] [--compare <baseline.json>] [--fail-below-baseline]
           AEAssist4.Timeline.Validator validate [--level=L1|L2|L3|L4|L5|all] [--encounter <path>] [--job <path>] [--file <path>] [--capabilities <path>] [--acr-dir <dir>] [--profile <name|path>] [--json <report.json>]
+          AEAssist4.Timeline.Validator replay-encounter --encounter <path> --oracle <path> --cache-dir <dir> [--set training|holdout|confirmation] [--json <report.json>] [--drop-first-cast <actionId>]
           AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator analyze-encounter [--encounter <id>] [--reports <url|code:fight,...>] --cache-dir <dir> --out <out.analysis.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator compose-encounter --analysis <in.analysis.json> --phase-spec <phases.json> --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--patch <p>]
@@ -56,6 +57,7 @@ internal static class Program
                 "eval-bard" => RunEvalBard(args[1..]),
                 "eval-acr" => RunEvalAcr(args[1..]),
                 "validate" => RunValidateSubcommand(args[1..]),
+                "replay-encounter" => RunReplay(args[1..]),
                 "generate-encounter" => await RunGenerateEncounterAsync(args[1..]),
                 "analyze-encounter" => await RunAnalyzeEncounterAsync(args[1..]),
                 "compose-encounter" => RunComposeEncounter(args[1..]),
@@ -336,6 +338,29 @@ internal static class Program
             return 0;
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or HttpRequestException or JsonException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunReplay(string[] args)
+    {
+        if (!TryParseOptions(args, out var options, out var error)
+            || !options.TryGetValue("encounter", out var encounter)
+            || !options.TryGetValue("oracle", out var oracle)
+            || !options.TryGetValue("cache-dir", out var cache))
+        {
+            Console.Error.WriteLine(error.Length > 0 ? error : "replay-encounter requires --encounter, --oracle and --cache-dir.");
+            return 2;
+        }
+        try
+        {
+            var drop = uint.Parse(options.GetValueOrDefault("drop-first-cast", "0"), CultureInfo.InvariantCulture);
+            return EncounterReplay.Run(encounter, oracle, cache, options.GetValueOrDefault("json"), drop, options.GetValueOrDefault("set", "training"));
+        }
+        catch (Exception ex) when (ex is IOException or FormatException or InvalidOperationException or JsonException
+            or ArgumentException or OverflowException or KeyNotFoundException)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
