@@ -140,12 +140,22 @@ public sealed class RedMageCombatRunTests
     {
         var attempts = Run(100, 1, 295_000, countdownMs: 15_000);
         var windows = attempts.Where(a => a.ActualId == EmboldenId).Skip(1).ToArray();
+        Assert.Contains(attempts, a => a.ActualId == 7562 && a.SubmittedAtMs >= 45_000);
         Assert.True(windows.Length >= 2, string.Join(",", windows.Select(a => a.SubmittedAtMs)));
         foreach (var window in windows)
         {
             var previous = attempts.Last(a => a.ActionKind == ActionKind.Gcd && a.SubmittedAtMs < window.SubmittedAtMs);
-            Assert.Equal(EnchantedRedoublementId, previous.ActualId);
-            Assert.Equal(ManaficationId, attempts.First(a => a.SubmittedAtMs > window.SubmittedAtMs).ActualId);
+            var next = attempts.Where(a => a.SubmittedAtMs > window.SubmittedAtMs).Take(2).ToArray();
+            if (previous.ActualId == EnchantedZwerchhauId)
+            {
+                Assert.Equal(EnchantedRedoublementId, next[0].ActualId);
+                Assert.Equal(ManaficationId, next[1].ActualId);
+            }
+            else
+            {
+                Assert.Equal(EnchantedRedoublementId, previous.ActualId);
+                Assert.Equal(ManaficationId, next[0].ActualId);
+            }
             var actions = attempts.Where(a => a.SubmittedAtMs >= window.SubmittedAtMs
                 && a.SubmittedAtMs < window.SubmittedAtMs + 20_000).ToArray();
             Assert.True(actions.Count(a => a.ActualId == ResolutionId) >= 2,

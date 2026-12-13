@@ -225,7 +225,8 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var doubleWindow = IsRepeatBurst(frame, level, nowMs) && !frame.BurstDisabled
             && !fightEnding && !downtimeImminent && emboldenLeft == 0;
         // 两段短复唱后进入第三剑，在其窗口依次织入鼓励和魔元化。
-        var holdForEmbolden = doubleWindow ? swordplay == 0 && emboldenCd is > 3_000 and <= 40_000
+        var holdForEmbolden = doubleWindow ? swordplay == 0 && emboldenCd <= 40_000
+            && emboldenCd > ThirdBladeWeaveLeadMs(frame)
             && Math.Min(white, black) < 100
             : !manaficationRange && !frame.BurstDisabled && !fightEnding && !downtimeImminent
             && swordplay == 0 && emboldenLeft == 0 && raidBuffLeft == 0
@@ -324,18 +325,40 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var waitForBlade = _countdownPull && level >= ManaficationLevel && !_firstBlade && nowMs < 12_000;
         var doubleWindow = IsRepeatBurst(frame, level, nowMs) && !fightEnding && !downtimeImminent;
         var thirdBlade = gauge.ManaStacks >= ManaStacksCap;
-        if ((!doubleWindow || thirdBlade)
+        var secondBlade = gauge.ManaStacks == 2 && (combo == Zwerchhau.CanonicalId || combo == EnchantedZwerchhau.CanonicalId);
+        var bladeWindow = frame.ExecutionWindow;
+        var lateSecond = secondBlade && emboldenCd == 0
+            && bladeWindow.GcdRemainingMs is { } bladeLeft && bladeLeft <= EnchantedMeleeShortRecastMs / 2
+            && bladeLeft >= Math.Max(600L, bladeWindow.WeaveLockBudgetMs ?? 600)
+                + (bladeWindow.EstimatedLatencyMs ?? 0) + (bladeWindow.SafetyMarginMs ?? 0);
+        if ((!doubleWindow || thirdBlade || lateSecond)
             && !waitForBlade && emboldenReady && !waitForAllyEmbolden && !timelineBurstHold && !downtimeBurstHold
             && fightRemainingMs > 8_000)
             return SelfAbility(Embolden, allowIdle: true);
 
-        // 2. 魔元化：优先对齐鼓励爆发，不覆盖活跃魔法剑术或近战连击，防止魔元溢出。
+        // Reserve the second blade's single weave until the late window.
+        if (doubleWindow && secondBlade && emboldenReady && !waitForAllyEmbolden
+            && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 8_000)
+            return default;
+
+        // 鼓励的冷却可能先于自身状态回报。缺失冷却数据时不能用 EmboldenCooldown 的默认值。
+        var justEmboldened = FrameQuery.Action(frame, Embolden.Key) is
+            { IsUnlocked: true, CooldownRemainingMs: > EmboldenRecastMs - 2_200 and <= EmboldenRecastMs };
+        var pairedWindow = doubleWindow && thirdBlade && (emboldenLeft > 0 || justEmboldened);
+        // 漏掉第二插时等收尾结束再补，不能打断赤核爆、赤神圣或焦热。
+        var recoverAfterFinisher = doubleWindow && !inCombo && emboldenLeft > 0;
         var manaHigh = Math.Min(gauge.WhiteMana, gauge.BlackMana) >= 50 && Math.Max(gauge.WhiteMana, gauge.BlackMana) >= 82;
         if (!frame.BurstDisabled && level >= ManaficationLevel && swordplay == 0 && !HasStatus(frame, MagickedSwordplayStatus)
-            && ((!doubleWindow && !inCombo && !manaHigh) || (doubleWindow && emboldenLeft > 0 && thirdBlade))
+            && ((!doubleWindow && !inCombo && !manaHigh) || pairedWindow || recoverAfterFinisher)
             && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 8_000
-            && !waitForAllyEmbolden && Ready(frame, Manafication))
-            return SelfAbility(Manafication, allowIdle: true);
+            && (!waitForAllyEmbolden || pairedWindow || recoverAfterFinisher))
+        {
+            if (Ready(frame, Manafication))
+                return SelfAbility(Manafication, allowIdle: true);
+            if (pairedWindow && FrameQuery.Action(frame, Manafication.Key) is
+                { IsUnlocked: true, CooldownRemainingMs: >= 0 and <= 300 })
+                return ResolverResult.NoDecision;
+        }
 
         // 起手后优先消化短 CD，但不抢第三剑双插或即将过期的触发。
         var sustained = nowMs >= 30_000 || (_combatStartSampledAtMs != long.MinValue
@@ -420,6 +443,14 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
                 return SelfAbility(Swiftcast, allowIdle: moving);
         }
 
+        // 醒梦只用普通循环剩下的插入位，不占起手、剑技和鼓励双插。
+        if (sustained && level >= LucidDreamingLevel && frame.Player.CurrentMp is <= 8_000
+            && !inCombo && swordplay == 0 && emboldenLeft == 0 && (frame.BurstDisabled || emboldenCd > 5_000)
+            && frame.ExecutionWindow.GcdRemainingMs > (frame.ExecutionWindow.WeaveLockBudgetMs ?? 600)
+                + (frame.ExecutionWindow.EstimatedLatencyMs ?? 0) + (frame.ExecutionWindow.SafetyMarginMs ?? 0)
+            && !HasStatus(frame, LucidDreamingStatus) && Ready(frame, LucidDreaming))
+            return SelfAbility(LucidDreaming);
+
         return ResolverResult.NoDecision;
     }
 
@@ -441,6 +472,16 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && cd > left - weave - 200 && nextWeave - cd > 1_000;
         return (level >= FlecheLevel && WouldDrift(Fleche))
             || (!frame.AoeDisabled && level >= ContreSixteLevel && WouldDrift(ContreSixte));
+    }
+
+    // 以第三剑双插的最晚安全起点倒推第一剑，包含当前技能队列剩余时间。
+    private static long ThirdBladeWeaveLeadMs(ICombatFrame frame)
+    {
+        var window = frame.ExecutionWindow;
+        var lockMs = Math.Max(600L, window.WeaveLockBudgetMs ?? 600);
+        var reserve = 2 * lockMs + (window.EstimatedLatencyMs ?? 0) + (window.SafetyMarginMs ?? 0);
+        var latest = Math.Max(0L, EnchantedRedoublementRecastMs - reserve);
+        return Math.Max(0L, window.GcdRemainingMs ?? 0) + 2L * EnchantedMeleeShortRecastMs + latest;
     }
 
     private bool IsRepeatBurst(ICombatFrame frame, byte level, long elapsed) => level >= ResolutionLevel
