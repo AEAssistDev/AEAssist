@@ -157,6 +157,15 @@ $gitNote = ''
 $failureText = ''
 
 try {
+    # 双击发布时可能只有 GitHub Desktop 自带的 Git；run-node.cmd 也依赖它读取 aeassist.nodePath。
+    if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+        $desktopGit = Get-ChildItem -Path "$env:LOCALAPPDATA\GitHubDesktop\app-*\resources\app\git\cmd\git.exe" -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if (-not $desktopGit) {
+            throw '找不到 Git，请安装 Git for Windows 并将 git.exe 所在目录加入 PATH。'
+        }
+        $env:Path = "$($desktopGit.DirectoryName);$env:Path"
+    }
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
         throw '找不到 dotnet，请安装 .NET 10 SDK 并加入 PATH。'
     }
