@@ -22,10 +22,20 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private bool _autoDisplace;
     private bool _reserveCorps;
     private bool _reserveDisplace;
+    private bool _autoHeal;
+    private int _healHpThreshold = (int)RedMageSettings.DefaultHealThreshold;
 
     public void SetActions(bool corps, bool engage, bool displace, bool reserveCorps, bool reserveDisplace) =>
         (_autoCorps, _autoEngage, _autoDisplace, _reserveCorps, _reserveDisplace) =
             (corps, engage, displace, reserveCorps, reserveDisplace);
+
+    /// <summary>更新自动治疗开关与血量阈值（百分比，已由滑块约束在 1–100）。</summary>
+    public void SetHeal(bool heal, double thresholdPercent)
+    {
+        _autoHeal = heal;
+        var valid = double.IsFinite(thresholdPercent) ? thresholdPercent : RedMageSettings.DefaultHealThreshold;
+        _healHpThreshold = (int)Math.Clamp(Math.Round(valid), 1, 100);
+    }
     private bool _countdownPull;
     internal bool CustomOpener { get; set; } = true;
     private bool _firstBlade;
@@ -88,9 +98,60 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
     public ResolverResult Gcd(ICombatFrame frame)
     {
+        if (TryHeal(frame, out var heal))
+        {
+            RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "rdm-heal", in heal);
+            return heal;
+        }
+
         var result = TrySuggested(frame, ActionKind.Gcd, out var suggested) ? suggested : PickGcd(frame);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "rdm-gcd", in result);
         return result;
+    }
+
+    /// <summary>
+    /// 战斗中自身或可达队友血量低于阈值时，在非魔元/收尾连击且可站桩或持有瞬发时，对血量最低者施放赤治疗。
+    /// </summary>
+    private bool TryHeal(ICombatFrame frame, out ResolverResult result)
+    {
+        result = ResolverResult.NoDecision;
+        if (!_autoHeal || frame.Encounter.InCombat != true || !frame.ExecutionWindow.CanSubmitGcd
+            || !TryState(frame, out var level, out var gauge)
+            || level < VercureLevel || IsInCombo(in gauge, NormalizedCombo(frame)) || !Ready(frame, Vercure))
+            return false;
+
+        if (frame.Player.IsMoving == true
+            && FrameQuery.Action(frame, Vercure.Key) is not { CastTimeMs: 0 }
+            && Remaining(frame, DualcastStatus) <= 0
+            && Remaining(frame, SwiftcastStatus) <= 0)
+            return false;
+
+        ulong targetId = 0;
+        var lowest = _healHpThreshold;
+        if (frame.Player is { IsDead: false, ObjectId: not 0 } player
+            && FrameQuery.HpPercent(player) is { } selfHp && selfHp < lowest)
+        {
+            lowest = selfHp;
+            targetId = player.ObjectId;
+        }
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (!PartyQuery.IsAllyReachable(frame, member, HealRange)
+                || FrameQuery.HpPercent(member) is not { } hp || hp >= lowest)
+                continue;
+            lowest = hp;
+            targetId = member.ObjectId;
+        }
+
+        if (targetId == 0)
+            return false;
+
+        var target = targetId == frame.Player.ObjectId
+            ? ActionTarget.Self
+            : ActionTarget.ForObjectId(targetId);
+        result = IntentBuild.Gcd(Vercure.Key, target);
+        return true;
     }
 
     public ResolverResult Ogcd(ICombatFrame frame)
@@ -318,11 +379,8 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inBurst = emboldenLeft > 0 || raidBuffLeft > 0 || fightEnding;
         var swordplay = Stacks(frame, MagickedSwordplayStatus);
-        var combo = frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? NormalizeBlade(comboId) : 0u;
-        var inCombo = gauge.ManaStacks > 0 || combo == Riposte.CanonicalId || combo == EnchantedRiposte.CanonicalId
-            || combo == Zwerchhau.CanonicalId || combo == EnchantedZwerchhau.CanonicalId
-            || combo == EnchantedMoulinet.CanonicalId || combo == EnchantedMoulinetDeux.CanonicalId
-            || combo == Verflare.CanonicalId || combo == Verholy.CanonicalId || combo == Scorch.CanonicalId;
+        var combo = NormalizedCombo(frame);
+        var inCombo = IsInCombo(in gauge, combo);
 
         // 1. 鼓励：避开队友同源鼓励与时间轴禁爆发/停手窗口，开窗即织入以覆盖整轮近战与能力技爆发。
         var waitForBlade = _countdownPull && level >= ManaficationLevel && !_firstBlade && nowMs < 12_000;
@@ -529,6 +587,16 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         return RoutineGuard.TryActiveLevel(frame, JobId.RedMage, MinLevel, MaxLevel, out level)
             && frame.JobGauge?.RedMage is not null;
     }
+
+    private static uint NormalizedCombo(ICombatFrame frame) =>
+        frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? NormalizeBlade(comboId) : 0u;
+
+    private static bool IsInCombo(in RedMageGauge gauge, uint combo) =>
+        gauge.ManaStacks > 0
+        || combo == Riposte.CanonicalId || combo == EnchantedRiposte.CanonicalId
+        || combo == Zwerchhau.CanonicalId || combo == EnchantedZwerchhau.CanonicalId
+        || combo == EnchantedMoulinet.CanonicalId || combo == EnchantedMoulinetDeux.CanonicalId
+        || combo == Verflare.CanonicalId || combo == Verholy.CanonicalId || combo == Scorch.CanonicalId;
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry action, ulong? native = null, bool forecast = false)
     {
